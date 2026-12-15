@@ -82,8 +82,8 @@ wt '        if !ok {' \
    '        if false && !ok { // knife' \
    only_plain_settings_keys_pass_and_a_program_key_is_named
 # WT18 git runs in the author's repo whatever its settings name (filter, alternateRefsCommand)
-wt '    repo_safe(&base_dir)?;' \
-   '    let _ = repo_safe(&base_dir); // knife' \
+wt '    repo_safe(base_dir)?;' \
+   '    let _ = repo_safe(base_dir); // knife' \
    an_authors_repo_naming_a_program_is_not_run_git_in
 # WT19 (M2) a registered tree is run git in wherever its .git file points
 wt '    repo_safe(repo_top)?;' \
@@ -113,6 +113,44 @@ wt '    "rerere.enabled",' \
 wt '        .args(["-c", "rerere.enabled=false"])' \
    '        .args(["-c", "rerere.knife=false"])' \
    the_real_repos_settings_keys_are_on_the_list
+# NT1 git tidies by itself after aibd's fetch or merge, and empties what a link points at
+wt '        .args(NO_TIDY)' \
+   '        .args(&NO_TIDY[..0])' \
+   git_run_by_aibd_never_tidies_the_repository
+# NT1b the same by the ways of the flow (claim, done, 合回, fetch)
+wt '        .args(NO_TIDY)' \
+   '        .args(&NO_TIDY[..0])' \
+   a_claim_a_done_a_merge_back_and_a_fetch_empty_no_linked_folder
+# NT3 the fetch of a seat's head goes into a submodule of the author's folder, and runs what that one names
+wt '                "--no-recurse-submodules",' \
+   '                "--recurse-submodules=on-demand",' \
+   a_program_a_submodules_settings_name_never_runs
+# NT4 the reads of a folder's files ask inside a submodule (every one of them)
+wt 'pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=dirty";' \
+   'pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=none";' \
+   a_program_a_submodules_settings_name_never_runs
+# NT5 the other way: a submodule at another commit is not said any more
+wt 'pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=dirty";' \
+   'pub(crate) const NOT_INSIDE: &str = "--ignore-submodules=all";' \
+   a_program_a_submodules_settings_name_never_runs
+# NT6 what is left in a folder asks inside
+wt '    let st = git(tree, hooks, &["status", "--porcelain", NOT_INSIDE])?;' \
+   '    let st = git(tree, hooks, &["status", "--porcelain"])?;' \
+   a_program_a_submodules_settings_name_never_runs
+# NT7 the look before a merge asks inside
+wt '    let args = ["status", "--porcelain", "--untracked-files=no", NOT_INSIDE];' \
+   '    let args = ["status", "--porcelain", "--untracked-files=no"];' \
+   a_program_a_submodules_settings_name_never_runs
+# NT8 a merge goes into a submodule, with that one's settings
+wt '    if has_submodule(&base_dir, hooks)? {' \
+   '    if has_submodule(&base_dir, hooks)? && false {' \
+   a_program_a_submodules_settings_name_never_runs
+# NT9 the look before a rollback asks inside
+python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
+   '        wt::NOT_INSIDE,' \
+   '        // knife' \
+   --expect-fail a_program_a_submodules_settings_name_never_runs \
+   -- cargo test -p aibd --locked --lib a_program_a_submodules_settings_name_never_runs
 # WT-H1 the seat list does not say the copy's head (N-webonly 第 4 件: a page asks a receipt of it)
 wt '        head: sha,' \
    '        head: String::new(), // knife' \

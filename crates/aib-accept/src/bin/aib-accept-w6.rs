@@ -234,6 +234,8 @@ fn run_once(
     let cfg = private.join(format!("mcp-{sid}.json"));
     let gate = private.join(format!("gate-{sid}.json"));
     let (aibd_s, data_s) = (aibd_exe.to_string_lossy(), data.to_string_lossy());
+    let pass = private.join(format!("pass-{sid}"));
+    write(&pass, NOT_A_SEAT)?;
     write(&cfg, &w6::talk_config(&aibd_s, &data_s))?;
     write(&gate, &w6::gate_settings(&aibd_s, &data_s))?;
     let argv = w6::host_argv(
@@ -269,7 +271,7 @@ fn run_once(
             cmd.env_remove(&k);
         }
     }
-    cmd.env("AIB_SEAT_TOKEN", NOT_A_SEAT);
+    cmd.env("AIB_SEAT_TOKEN_FILE", &pass);
     if let Some(s) = stub {
         cmd.env(STUB_ENV, s);
     }

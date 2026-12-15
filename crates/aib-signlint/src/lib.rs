@@ -29,6 +29,7 @@
 use std::collections::BTreeSet;
 
 pub mod gates;
+pub mod runtime;
 pub mod ticket;
 
 /// What a finding says about its rule.
@@ -59,7 +60,7 @@ pub struct Finding {
 }
 
 /// Rule code, whether `--ack` may name it, one line on what it is.
-pub const RULES: [(&str, bool, &str); 8] = [
+pub const RULES: [(&str, bool, &str); 9] = [
     (
         "S1",
         true,
@@ -92,6 +93,11 @@ pub const RULES: [(&str, bool, &str); 8] = [
         "用能力線的單:出現票名 / fd 名、直接 ssh、用 <<-",
     ),
     ("R1", false, "開頭 30 行沒有「# 可丟環境: … 收據: …」"),
+    (
+        "C1",
+        false,
+        "codesign 簽章沒帶 --options runtime,或帶了 --entitlements",
+    ),
 ];
 
 /// Whether `--ack` may name `code`.
@@ -174,6 +180,7 @@ pub fn lint(text: &str, name: &str) -> Vec<Finding> {
     let whole_restore = is_restore_name(name);
     lint_script(text, 0, whole_restore, &mut out);
     ticket::lint(text, &mut out);
+    runtime::lint(text, &mut out);
     out.sort_by(|a, b| (a.line, a.rule).cmp(&(b.line, b.rule)));
     out.dedup();
     out

@@ -19,9 +19,17 @@
 //! bite; they do not defend against a hostile test (Codex review, design §7.3).
 
 pub mod anchor;
+pub mod count;
 pub mod names;
 pub mod outcome;
 pub mod parity;
 pub mod read_sh;
 pub mod runner;
 pub mod spec;
+
+/// A console program of one's own to send Ctrl-Break to, for `aib-xtask`'s test of a stop.
+#[cfg(windows)]
+pub use aib_sys::job;
+/// Being asked to stop, for `aib-xtask`, which reaches aib-sys through this crate only
+/// (`xtask/src/deps.rs`, `SYS_VIA`).
+pub use aib_sys::stop;

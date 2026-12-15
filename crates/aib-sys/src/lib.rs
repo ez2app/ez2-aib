@@ -13,6 +13,7 @@
 //! | T1 | IOHID `PMU tdie*` temperature events ([`thermal`]) | **private SPI**, looked up with `dlsym`, may disappear |
 //! | T2 | `notify_get_state("com.apple.system.thermalpressurelevel")` ([`thermal`]) | **public** (`notify.h`) |
 //! | P1–P5 | Secure Enclave owner keys (`presence_macos`, macOS only): `SecKeyCreateRandomKey`, `SecKeyCreateWithData`, `SecKeyCreateSignature`, `LAContext` | public, except P2 restores a key by its token object id (`"toid"`), a **private attribute** — callers verify every signature under the registered public key (a matching reported key alone proves nothing) |
+//! | P6–P7 | Secure Enclave sealer keys (`presence_macos::create_sealer` / `seal` / `unseal`, macOS only): `SecKeyCreateRandomKey` with only `kSecAccessControlPrivateKeyUsage` and `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, `SecKeyCreateEncryptedData` / `SecKeyCreateDecryptedData` (`kSecKeyAlgorithmECIESEncryptionCofactorVariableIVX963SHA256AESGCM`): a customer Ez2 host key's passphrase sealed to this Mac, opened with no window (PLAN-onekey-per-customer-afb95-1212 §3). No wall against a same-user program | public, except the key is restored by `"toid"` as P2 |
 //! | H1 | `ProcessIdToSessionId`, `WTSGetActiveConsoleSessionId` ([`hello`], Windows only): is this process in the active console session; the rest of `hello` (code mapping, DER / ECCPUBLICBLOB, prompt text) is plain Rust on every platform. The NCrypt Passport key calls come in W1b (S102, DESIGN-S102-windows-hello-56cda-1115 r1) | **public** (`processthreadsapi.h`, `winbase.h`) |
 //! | H2 | `NCryptOpenStorageProvider(MS_NGC_KEY_STORAGE_PROVIDER)`, `NCryptCreatePersistedKey(ECDSA_P256)`, `NCryptFinalizeKey`, `NCryptOpenKey`, `NCryptExportKey(ECCPUBLICBLOB)`, `NCryptSetProperty(Use Context)`, `NCryptSignHash`, `NCryptDeleteKey`, `NCryptFreeObject`, `BCryptHash(SHA256)` ([`hello_ncrypt`], Windows only, W1b): the Windows Hello owner key; **unverified until W0** on a Hello laptop. `BCryptImportKeyPair(ECCPUBLICBLOB)`, `BCryptVerifySignature`, `BCryptDestroyKey` ([`hello_ncrypt::verify`], S10-3b-1): checks a signature with the stored public key, no Hello, runs in CI | **public** (`ncrypt.h`, `bcrypt.h`) |
 //! | R1 | `RegSetKeyValueW`, `RegGetValueW`, `RegDeleteKeyValueW` on the current user's `Software\Microsoft\Windows\CurrentVersion\Run` only, plus `OpenProcessToken` / `GetTokenInformation(TokenElevation)` ([`winrun`], Windows only): `aibd setup` (COND-win-installer-3e53b r1) | **public** (`winreg.h`, `securitybaseapi.h`) |
@@ -24,10 +25,18 @@
 //! | C1 | `CredWriteW` / `CredReadW` / `CredDeleteW` / `CredFree` (generic credential `<service>:<account>`, `CRED_PERSIST_LOCAL_MACHINE`) ([`credstore`], Windows only); `SecItemDelete` (`presence_macos` K4, macOS only): an API key of a second account kept in the system's store, not a plain file (6770f IFACE-account-relay r1; 3e53b PRE-READ-multi-account M2). No wall against a same-user program | public (`wincred.h`, `SecItem.h`) |
 //! | F1 | `CreateFileW(FILE_READ_ATTRIBUTES, share read \| write \| delete, FILE_FLAG_BACKUP_SEMANTICS [\| FILE_FLAG_OPEN_REPARSE_POINT])`, `GetFileInformationByHandleEx(FileIdInfo, FileBasicInfo)` on that handle ([`fileid`], Windows; `lstat` / `stat` on Unix): which file or folder a path names now, by its volume and 128-bit id, never its creation time (disk-clean; 3e53b PRE-READ-fileid-3e53b-1128) | **public** (`fileapi.h`, `winbase.h`) |
 //! | F3 | `GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED \| VOLUME_NAME_NT)` and `SetFileInformationByHandle(FileDispositionInfo)` on an open handle (`fileid::final_path`, `fileid::remove_open`, Windows only): where a file aibd opened under a seat's folder really is, and taking back one it made in the wrong place, by its handle (media attach; afb95 REVIEW-pr965-567822b5f2 L1) | **public** (`fileapi.h`, `winbase.h`) |
+//! | F5 | `GetFileInformationByHandleEx(FileIdInfo, FileBasicInfo)`, `SetFileInformationByHandle(FileRenameInfo)` with `ReplaceIfExists` 0, and `(FileDispositionInfoEx)` with `DELETE \| POSIX_SEMANTICS \| IGNORE_READONLY_ATTRIBUTE`, each on a handle aibd opened (`fileid::of_open`, `fileid::rename_open`, `fileid::remove_now`, Windows only): AI Dev Flow cleans a build folder and moves a file into its trash and back by the handle it looked at, never by a path, never over another file (FLOW 3.4.4, 6.3) | **public** (`fileapi.h`, `winbase.h`) |
+//! | F4 | `renameatx_np(RENAME_EXCL)` (macOS), `renameat2(RENAME_NOREPLACE)` (Linux), `MoveFileExW` with no flag (Windows), `GetFileInformationByHandle` (`nNumberOfLinks`, Windows), `fsetxattr` / `fgetxattr(com.apple.quarantine)` (macOS) ([`attachfile`]): a file the person dropped on the page is moved into a seat's `附件/` never over a file there, only when it has one name, and marked as downloaded (SPEC-paste-any-file-39ac5-1211; afb95 REVIEW-spec-paste-any-file L1) | **public** (`stdio.h`, `sys/xattr.h`, `winbase.h`, `fileapi.h`) |
 //! | F2 | `GetCompressedFileSizeW` ([`ondisk`], Windows; `st_blocks` on Unix): how much of the disk a file takes, so a sparse disk image is not shown as terabytes (disk-clean sizes; f163c REVIEW-chain-6770f-f163c-1b78c277 L2) | **public** (`fileapi.h`) |
+//! | K1 | `signal(SIGINT, SIGTERM, SIGHUP)` (Unix), `SetConsoleCtrlHandler` (Windows) with a handler that only stores a flag ([`stop`]): `aib-knife` in place stops what it runs and puts the changed file back before it ends (afb95 12-12 M2) | **public** (POSIX `signal.h`, `consoleapi.h`) |
 //! | B1 | `setpriority(PRIO_DARWIN_PROCESS, 0, 0)` in a child before `exec` (`background`, macOS only): the child leaves the background tier aibd's launchd job puts it in | **public** (`sys/resource.h`) |
 //! | D1 | `CFUserNotificationCreate` with one text field, `CFUserNotificationReceiveResponse`, `CFUserNotificationGetResponseValue` (macOS); `CreateWindowExW` (topmost: text, edit box, OK / Cancel), `SetWindowLongPtrW(GWLP_WNDPROC)` on the edit box so paste does nothing, `SetTimer`, `IsDialogMessageW`, `CreateFontW`, `ProcessIdToSessionId` (Windows) ([`typed`]): the red-level delete's own window where the owner types a fixed phrase before the fingerprint (DECISION-cleanup-catalog r2, 3e53b PRE-READ-confirm-typed-3e53b-1128). Not a wall: a same-user program can send keys; the fingerprint after it is | public (`CFUserNotification.h`, `winuser.h`, `wingdi.h`) |
-//! | SC1 | `CGPreflightScreenCaptureAccess` (CoreGraphics), then the system's own `/usr/sbin/screencapture -i -x -t png <file>` started in aibd's own 0700 folder ([`capture`], macOS only; elsewhere `Unsupported`): the person picks a part of the screen with the system crosshair for the page's 📸 (5b560 12-08). aibd never calls a capture API itself (the W-4 source guard stays); it starts the system program, which shows the crosshair, and reads its file back | public (`CGWindow.h`, macOS 10.15+); the program by absolute path, empty environment |
+//! | SC1 | `CGPreflightScreenCaptureAccess` (CoreGraphics), then the system's own `/usr/sbin/screencapture -i -x -t png <file>` into a fresh name in aibd's own 0700 folder ([`capture`], macOS only; elsewhere `Unsupported`): the person picks a part of the screen with the system crosshair for the page's 📸 (5b560 12-08). Run inside `aib-capture` ([`capture::capture_main`]), which aibd starts disclaimed (SC3); aibd reads the file back. aibd's own `CGPreflightScreenCaptureAccess` (its hidden `screen-preflight`) only refuses 📸 while aibd itself is ticked (afb95 H) | public (`CGWindow.h`, macOS 10.15+); the program by absolute path, empty environment |
+//! | SC2 | `CGRequestScreenCaptureAccess` (CoreGraphics) in `aib-capture ask` ([`capture::capture_main`]), then the system's own `/usr/bin/open` with one fixed address from aibd, the Screen Recording pane (`x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture`) ([`capture::open_pane`], macOS only; elsewhere `Unsupported`): only when the person presses the page's 「打開螢幕錄製設定」 (5b560 12-09). The system shows its own window and lists `aib-capture` (never aibd); the person ticks it. Taking a picture never calls it (SC1 only reads the permission) | public (`CGWindow.h`, macOS 10.15+); the program by absolute path, environment HOME only |
+//! | SC3 | `responsibility_spawnattrs_setdisclaim` on a `posix_spawn` (one place, [`disclaim`], macOS only), looked up with `dlsym`; `responsibility_get_pid_responsible_for_pid` in its test: aibd starts `aib-capture` answering for itself, so the Screen Recording tick is `aib-capture`'s and no seat under aibd borrows it (afb95 DESIGN-screen-perm-seat-inherit-fix r0; 5b560 VERIFY 12-09). Missing or refused ⇒ nothing started, never a plain spawn | **private SPI** (`spawn_private.h`), may disappear: then 📸 is `capture_unavailable` |
+//! | DBT1 | `clock_gettime(CLOCK_MONOTONIC)` (macOS), `clock_gettime(CLOCK_BOOTTIME)` (Linux), `QueryInterruptTime` (Windows) ([`bootclock`]): milliseconds since boot with sleep counted, for AI Dev Flow's time spans (FLOW 1.1 做法 r2 M3); Windows and Linux as documented, not yet measured across a sleep | **public** (`time.h`, `realtimeapiset.h`) |
+//! | PW1 | on battery, low power ([`power`]): IOKit, `NSProcessInfo`, WinRT | public |
+//! | K1 | `RegisterHotKey(NULL, 1..=3, MOD_CONTROL \| … \| MOD_NOREPEAT)`, `GetMessageW`, `OpenInputDesktop` / `GetUserObjectInformationW(UOI_NAME)` / `CloseDesktop` ([`hotkey`], Windows only; elsewhere not there yet): at most three system-wide keys the person set, held by a process of their own (`aibd hotkey-run`) that ends with aibd. The system tells only of those keys: no hook, no raw input, no key state (`test_only_calls` refuses their names); nothing is told while the lock screen is up | public (`winuser.h`) |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
 //! T1 reading would cause an action, so it fails closed (error, never 0 or a guess).
@@ -69,10 +78,14 @@
 //! (owner keys, DECISION-t135b-objc2-deps) may depend on this crate; `aib-forkcount` only through aib-procwatch
 //! (checked by `aib-xtask deps`).
 
+pub mod attachfile;
 #[cfg(target_os = "macos")]
 pub mod background;
+pub mod bootclock;
 pub mod capture;
 pub mod credstore;
+#[cfg(target_os = "macos")]
+pub mod disclaim;
 // DESIGN-durable-replace-c2f0b-1128: flush, then rename (Windows MoveFileExW WRITE_THROUGH)
 pub mod durable;
 pub mod fake;
@@ -88,6 +101,7 @@ pub mod hello_ncrypt;
 // test_only_calls checks this line)
 #[cfg(test)]
 mod hello_measure;
+pub mod hotkey;
 #[cfg(windows)]
 pub mod job;
 pub mod list;
@@ -95,6 +109,7 @@ pub mod list;
 mod macos;
 pub mod noindex;
 pub mod ondisk;
+pub mod power;
 #[cfg(target_os = "macos")]
 pub mod presence_macos;
 pub mod prio;
@@ -108,6 +123,7 @@ pub mod session;
 pub mod settle;
 #[cfg(target_os = "macos")]
 pub mod stdio_only;
+pub mod stop;
 pub mod sysdir;
 #[cfg(test)]
 mod test_only_calls;
@@ -115,6 +131,7 @@ pub mod thermal;
 #[cfg(target_os = "macos")]
 mod thermal_macos;
 pub mod typed;
+pub mod winhold;
 pub mod winlink;
 pub mod winrun;
 pub mod winsddl;
@@ -258,6 +275,11 @@ pub trait ProcessInfo: Send + Sync {
     fn unique_ids(&self, pid: u32) -> Result<UniqueIds, SysError>;
     /// M2.
     fn bsd_info(&self, pid: u32) -> Result<BsdInfo, SysError>;
+    /// The start time in seconds, of a process of another account too where
+    /// the platform can read that (macOS; M2 alone is refused there).
+    fn start_sec(&self, pid: u32) -> Result<u64, SysError> {
+        self.bsd_info(pid).map(|b| b.start_sec)
+    }
     /// M3: current children of `ppid`. A gone parent gives an empty list
     /// (the OS cannot tell the two apart here).
     fn children(&self, ppid: u32) -> Result<Vec<u32>, SysError>;

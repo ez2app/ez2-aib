@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! §7-2 寫回人格 at the door, the owner's approve (S2-2 part 2; ebab8 11-23 09:11 常設規則: a
 //! built-in-page gate has a test that sends the request): a waiting proposal is written back

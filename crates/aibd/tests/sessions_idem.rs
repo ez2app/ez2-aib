@@ -36,6 +36,8 @@ struct Daemon {
 }
 
 async fn start(dir: &Path) -> Daemon {
+    // on Linux a seat stops clean only when it was started through aibd itself
+    aibd::platform::reaper::use_exe(env!("CARGO_BIN_EXE_aibd").into());
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let (st_tx, st_rx) = tokio::sync::oneshot::channel::<Started>();
     let c = Config {

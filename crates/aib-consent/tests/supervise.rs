@@ -241,6 +241,54 @@ fn requests_right_after_keep_waiting_are_not_asked() {
     assert!(r["requests_ignored"].as_u64().unwrap_or(0) >= 1, "{r}");
 }
 
+// knife: what a job wrote last is in the log and the record when its end is told. The end is
+// looked for without a pause between, so it is seen while the pipe is still full.
+#[test]
+fn the_last_output_is_there_when_the_end_is_told() {
+    let d = scratch("last");
+    let mut j = job(&d, "printf '%060000d' 0; echo; echo last", NO);
+    j.tick = Duration::ZERO;
+    for i in 0..60 {
+        let r = supervise(&j);
+        assert_eq!(s(&r, "result"), "exited", "{r}");
+        assert_eq!(r["bytes"], 60006, "reason: every_byte_counted run {i}: {r}");
+        let log = std::fs::metadata(d.join("job.log")).expect("log").len();
+        assert_eq!(log, 60006, "reason: every_byte_in_the_log run {i}");
+    }
+}
+
+// knife: somebody who left the job's group keeps its output open: the end is told all the same,
+// after a short wait, and the record says that the log may not be whole
+#[test]
+fn an_output_kept_open_is_said_in_the_record() {
+    let d = scratch("open");
+    let me = std::env::current_exe().expect("exe");
+    let mut j = job(
+        &d,
+        "\"$ME\" --exact keeps_the_output --ignored --test-threads=1 & \
+         until [ -e left.txt ]; do /bin/sleep 0.05; done; echo mine",
+        NO,
+    );
+    j.env = vec![("ME".into(), me.display().to_string())];
+    let r = supervise(&j);
+    assert_eq!(s(&r, "result"), "exited", "{r}");
+    assert_eq!(r["output_cut"], true, "reason: the_open_output_is_said {r}");
+    let log = std::fs::read_to_string(d.join("job.log")).expect("log");
+    assert!(log.contains("mine"), "reason: its_own_words_are_there");
+    let r = supervise(&job(&d, "echo mine", NO));
+    assert_eq!(r["output_cut"], false, "reason: closed_is_not_cut {r}");
+}
+
+/// Run as a child by [`an_output_kept_open_is_said_in_the_record`]: leave the job's group and
+/// keep the output for a while.
+#[test]
+#[ignore = "run by an_output_kept_open_is_said_in_the_record as the one that keeps it"]
+fn keeps_the_output() {
+    nix::unistd::setsid().expect("setsid");
+    std::fs::write("left.txt", "").expect("left");
+    std::thread::sleep(Duration::from_secs(6));
+}
+
 // knife: a pinned program runs from the checked bytes, not from a path that can change
 #[test]
 fn the_checked_script_runs_from_a_pipe() {

@@ -168,8 +168,15 @@ pub fn read_where(
     Ok((tree.to_path_buf(), "HEAD".into(), false))
 }
 
-/// `git diff` that runs no program the repo names (external diff, textconv).
-const DIFF_SAFE: &[&str] = &["diff", "--no-ext-diff", "--no-textconv", "--no-color"];
+/// `git diff` that runs no program the repo names (external diff, textconv). Not `--text`
+/// (afb95 69d83763a L1): a picture is one line here, not all this page shows.
+const DIFF_SAFE: &[&str] = &[
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--ignore-submodules=none",
+];
 
 /// What the commits since `base` changed (`git diff base head`, committed only), cut at
 /// [`DIFF_MAX`].
@@ -641,6 +648,9 @@ mod tests {
         std::fs::create_dir_all(&hooks).expect("mk");
         let base = crate::seat_worktree::git(&repo, &hooks, &["rev-parse", "HEAD"]).expect("head");
         std::fs::write(repo.join("a.txt"), "two\n").expect("w");
+        let picture = [&b"\0picture\n"[..], &[b'x'; 64]].concat();
+        std::fs::write(repo.join("0.png"), picture).expect("w");
+        git(&repo, &["add", "."]);
         git(&repo, &["commit", "-qam", "change a"]);
         // a repo that names an external diff program: never run
         let marker = d.path().join("ran");
@@ -652,6 +662,10 @@ mod tests {
         assert!(
             diff["patch"].as_str().is_some_and(|p| p.contains("+two")),
             "reason: diff_not_against_base {diff}"
+        );
+        assert!(
+            diff["patch"].as_str().is_some_and(|p| !p.contains("xxxx")),
+            "reason: a_picture_fills_the_page"
         );
         assert!(!marker.exists(), "reason: external_diff_ran");
         assert!(

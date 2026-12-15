@@ -437,9 +437,12 @@ pub async fn after_start(st: AppState) -> usize {
     .await;
     let Ok(Ok(todo)) = listed else {
         tracing::warn!("rejoin: seats not read; none picked up again");
+        // AI Dev Flow (甲段其餘 §B): nobody came back; its tasks wait to be called back
+        crate::dev_flow_resume::at_start(&st, &[]).await;
         return 0;
     };
     let mut started = 0;
+    let mut back = Vec::new();
     for (seat, meta, what, older, gone) in todo {
         for mut p in gone {
             tracing::info!(seat = %seat.seat_id, process = %p,
@@ -466,6 +469,7 @@ pub async fn after_start(st: AppState) -> usize {
         match done {
             Ok(session_id) => {
                 started += 1;
+                back.push(seat.seat_id.clone());
                 if !st.sessions.mark_rejoined(&session_id) {
                     // it ended before it could be watched (a 0.1 s exit)
                     let rec = st.sessions.get(&session_id);
@@ -509,6 +513,9 @@ pub async fn after_start(st: AppState) -> usize {
             }
         }
     }
+    // AI Dev Flow (甲段其餘 §B): a seat brought back to a task gets the flow's note; a task whose
+    // seat is not back (a crash among them) waits to be called back
+    crate::dev_flow_resume::at_start(&st, &back).await;
     started
 }
 
@@ -550,6 +557,8 @@ pub async fn restart(
         return Err(NotRestarted::Running);
     };
     let session_id = restart_once(st, seat_id).await?;
+    // AI Dev Flow (甲段其餘 §B): the person called it back; a task waiting for that gets the note
+    crate::dev_flow_resume::called_back(st, seat_id).await;
     note(
         st,
         "seat.restarted",
@@ -690,12 +699,6 @@ async fn rejoin_with(
         return Err(why);
     }
     let mode = plan(&meta, crate::seat_input::dgrs_input_on())?;
-    let personas = st.personas.clone();
-    let cards = tokio::task::spawn_blocking(move || personas.cards())
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .ok_or(Skip::PersonaGone)?;
     let uid = meta.persona_uid.clone().ok_or(Skip::PersonaGone)?;
     // an old uid opens as the one it was merged into; an archived persona is not revived
     let (db, asked) = (st.messages.clone(), uid);
@@ -704,6 +707,15 @@ async fn rejoin_with(
         .ok()
         .and_then(Result::ok)
         .ok_or(Skip::PersonaGone)?;
+    // the cards as an open reads them: the built-in persona starts again with a cards file that
+    // cannot be read, as it opens (001c4 r25 run 2); any other persona is not started then
+    let (personas, u) = (st.personas.clone(), uid.clone());
+    let cards =
+        tokio::task::spawn_blocking(move || crate::personas::open_cards(personas.as_ref(), &u))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(Skip::PersonaGone)?;
     let card = cards
         .into_iter()
         .find(|c| c.uid == uid)
@@ -783,7 +795,7 @@ async fn rejoin_with(
     if meta.provider == "codex" {
         // N-ws-ask-codex: codex takes the server as settings; claude's --mcp-config is no
         // codex flag
-        argv.extend(crate::seats::codex_talk_args(&exe, &data));
+        argv.extend(crate::seats::codex_talk_args(&exe, &data, &mode));
     } else if "claude" == meta.provider {
         // claude's own flags: the other programs end at once on a flag they do not know
         if aib_seatopen::sandboxed(&mode, cfg!(unix))
@@ -888,18 +900,25 @@ pub const START_REASONS: &[&str] = &[
     "grok_safety_flags",
     "grok_user_setup",
     "grok_compat_env",
+    "grok_work_os",
     "copilot_version",
     "copilot_safety_flags",
     "copilot_mcp",
     "copilot_hooks",
     "copilot_home",
     "copilot_pin",
+    "copilot_work_os",
     "agy_version",
     "agy_safety_flags",
     "agy_hooks",
     "agy_mcp",
     "agy_plugins",
+    "agy_folder",
+    "agy_windows",
+    "agy_work_os",
     "brand_unrecognised",
+    // `--version` gave no answer: not the brand's `*_version`, which says it is another one
+    "version_unread",
 ];
 
 /// The one of [`START_REASONS`] a start's refusal `message` ends with as `(code)`, if any:
@@ -917,6 +936,9 @@ pub(crate) fn start_reason(message: &str) -> Option<&'static str> {
 /// [`Skip::Refused`] when the start's `session_error` message ends with one of
 /// [`START_REASONS`] as `(code)`, else [`Skip::Start`].
 fn start_skip(e: &serde_json::Value) -> Skip {
+    if let Some(c) = e["code"].as_str().and_then(crate::site_bind::start_code) {
+        return Skip::Refused(c);
+    }
     e["message"]
         .as_str()
         .and_then(start_reason)
@@ -980,7 +1002,7 @@ mod tests {
         assert_eq!(said("(codex_version) in front only"), "start_failed");
         // Andy 11-29 (n=60): the other brands' gates are named too, as the gate writes them
         assert_eq!(
-            said("agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.19 only) (agy_version)"),
+            said("agy seat not started: Antigravity is now \"1.2.17\", not measured by AIB yet (AIB runs 1.5.29 only) (agy_version)"),
             "agy_version",
             "reason: agy_version_not_named"
         );
@@ -995,7 +1017,7 @@ mod tests {
         // every code a gate in sessions.rs ends a refusal with is one a restart names
         let gates = include_str!("sessions.rs");
         let gates = gates.split("\nmod tests {").next().unwrap();
-        for brand in ["grok_", "copilot_", "agy_"] {
+        for brand in ["grok_", "copilot_", "agy_", "version_"] {
             let mut rest = gates;
             while let Some(at) = rest.find(&format!("({brand}")) {
                 let code: String = rest[at + 1..]
@@ -1212,6 +1234,28 @@ mod tests {
             );
         }
         assert_eq!(Skip::ModeUnknownWaits.as_str(), "seat_mode_unknown_waits");
+    }
+
+    /// 001c4 r25 run 2: the built-in persona starts again with a cards file that cannot be
+    /// read (as it opens): rejoin_with reads the cards as an open does, for the uid it opens
+    /// as, never the whole file first ([`crate::personas::open_cards`] is tested in personas).
+    #[test]
+    fn the_built_in_persona_starts_again_with_a_broken_cards_file() {
+        let src = include_str!("revive.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
+        let at = code.find("async fn rejoin_with(").unwrap();
+        let with = &code[at..at + code[at..].find("\n}\n").unwrap()];
+        assert!(
+            !with.contains("personas.cards()"),
+            "reason: whole_file_read_at_restart"
+        );
+        let merged = with
+            .find("crate::seat_next_apply::open_uid(&db, &asked)")
+            .expect("reason: no_open_uid");
+        let read = with
+            .find("crate::personas::open_cards(personas.as_ref(), &u)")
+            .expect("reason: builtin_not_started_on_a_broken_file");
+        assert!(merged < read, "reason: cards_read_before_the_uid_is_known");
     }
 
     /// 3e53b 11-29 L1: rejoin_with reads the record again after the waiting change; aibd's own

@@ -54,8 +54,8 @@ pu '    if now != *approved {' \
    '    if now.repo != approved.repo {' \
    what_changed_since_the_fingerprint_is_not_pushed
 # RP33 a .github change is pushed
-pu '    if github_tree(&scratch.0, hooks, HEAD_REF) != github_tree(&scratch.0, hooks, MAIN_REF) {' \
-   '    if github_tree(&scratch.0, hooks, HEAD_REF) != github_tree(&scratch.0, hooks, HEAD_REF) {' \
+pu '    if github_tree(&scratch.0, hooks, &now.sha) != github_tree(&scratch.0, hooks, &main) {' \
+   '    if github_tree(&scratch.0, hooks, &now.sha) != github_tree(&scratch.0, hooks, &now.sha) {' \
    a_github_change_a_leak_or_a_rewound_branch_is_not_pushed
 # RP34 a leak is pushed
 pu '        Some(1) => Err(no(StatusCode::CONFLICT, "push_leak")),' \

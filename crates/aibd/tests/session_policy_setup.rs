@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! W-10 (IFACE-w10-session-policy-c2f0b-1125 r5): the page reads the session policy's state,
 //! then writes one with the native programs found, after a fresh owner check each time; aibd
@@ -58,6 +57,21 @@ async fn state(d: &Daemon, cred: &str) -> Reply {
     r
 }
 
+/// A program file of this system: the name it has here, and bytes that read as native.
+fn native(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    }
+}
+
+const NATIVE: &[u8] = if cfg!(windows) {
+    b"MZ\x90\x00"
+} else {
+    b"\x7fELF\x02\x01\x01\0"
+};
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
     let windows = Arc::new(AtomicUsize::new(0));
@@ -70,7 +84,7 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
     let bin = dir.path().join("w10-look");
     std::fs::create_dir_all(&bin).unwrap();
     // claude: a native executable; codex: only an npm launcher
-    std::fs::write(bin.join("claude"), b"\x7fELF\x02\x01\x01\0").unwrap();
+    std::fs::write(bin.join(native("claude")), NATIVE).unwrap();
     std::fs::write(bin.join("codex.cmd"), b"@node codex.js %*").unwrap();
     aibd::session_policy_setup::test_search_dirs(Some(vec![bin.clone()]));
     // codesign stands in: a fake ELF is no maker's; macOS answers a made-up Team ID
@@ -165,7 +179,7 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
 
     // 3e53b L2: what the owner approved is the text found then; a look that now finds more (a
     // native codex put down after the window) is another ask, so the ticket does not write it
-    std::fs::write(bin.join("codex"), b"\x7fELF\x02\x01\x01\0").unwrap();
+    std::fs::write(bin.join(native("codex")), NATIVE).unwrap();
     let r = act(
         &d,
         &page,
@@ -174,7 +188,7 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
     .await;
     assert_eq!(r.code, 403, "reason: approved_other_text {}", r.body);
     assert!(!file.exists(), "reason: written_with_another_look");
-    std::fs::remove_file(bin.join("codex")).unwrap();
+    std::fs::remove_file(bin.join(native("codex"))).unwrap();
 
     // a ticket that is not this one: refused, nothing written
     let r = act(
@@ -205,7 +219,7 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
     assert_eq!(names, ["claude"], "reason: launcher_written {written}");
     assert_eq!(
         written["programs"][0]["path"],
-        bin.join("claude").to_str().unwrap()
+        bin.join(native("claude")).to_str().unwrap()
     );
     let r = state(&d, &page).await;
     assert_eq!(r.json["policy"], "loaded", "{}", r.body);
@@ -241,7 +255,7 @@ async fn the_page_writes_the_policy_once_after_a_fresh_owner_check() {
     std::fs::remove_file(&file).unwrap();
 
     // no native program: nothing to approve, no window
-    std::fs::remove_file(bin.join("claude")).unwrap();
+    std::fs::remove_file(bin.join(native("claude"))).unwrap();
     let r = act(&d, &page, json!({"type": "session_policy_init"})).await;
     assert_eq!(r.code, 409, "{}", r.body);
     assert_eq!(r.json["code"], "policy_no_native", "{}", r.body);

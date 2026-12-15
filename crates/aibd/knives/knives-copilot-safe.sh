@@ -24,8 +24,8 @@ python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs \
   -- cargo test -p aib-seatopen --locked --lib 'pipe::tests::only_the_read_copilot_version_starts'
 # c-gate-flags (the gate does not check the safe flags)
 python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
-  '    if let Some(why) = aib_seatopen::copilot_safe_refusal(argv) {' \
-  '    if let Some(why) = aib_seatopen::copilot_safe_refusal(argv).filter(|_| false) {' \
+  '    } else if let Some(why) = aib_seatopen::copilot_safe_refusal(argv) {' \
+  '    } else if let Some(why) = aib_seatopen::copilot_safe_refusal(argv).filter(|_| false) {' \
   --expect-fail 'sessions::tests::a_copilot_seat_is_checked_at_the_gate' \
   -- cargo test -p aibd --locked --lib 'sessions::tests::a_copilot_seat_is_checked_at_the_gate'
 # c-gate-version (the gate takes a version not read)

@@ -24,14 +24,14 @@ python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs \
   -- cargo test -p aib-seatopen --locked --lib 'pipe::tests::a_grok_safe_seat_missing_any_flag_is_refused'
 # g-version (another 1.0.7x version is taken)
 python3 -I scripts/knife.py crates/aib-seatopen/src/pipe.rs \
-  '            .strip_prefix("grok 1.0.70")' \
-  '            .strip_prefix("grok 1.0.7").map(|r| r.trim_start_matches(char::is_numeric))' \
+  '        ["grok 1.0.70", "grok 1.0.112"].iter().any(|p| {' \
+  '        ["grok 1.0.7", "grok 1.0.112"].iter().any(|p| {' \
   --expect-fail 'pipe::tests::only_the_measured_grok_version_starts' \
   -- cargo test -p aib-seatopen --locked --lib 'pipe::tests::only_the_measured_grok_version_starts'
 # g-gate-flags (the gate does not check the safe flags)
 python3 -I scripts/knife.py crates/aibd/src/sessions.rs \
-  '    if let Some(why) = aib_seatopen::grok_safe_refusal(argv) {' \
-  '    if let Some(why) = aib_seatopen::grok_safe_refusal(argv).filter(|_| false) {' \
+  '    } else if let Some(why) = aib_seatopen::grok_safe_refusal(argv) {' \
+  '    } else if let Some(why) = aib_seatopen::grok_safe_refusal(argv).filter(|_| false) {' \
   --expect-fail 'sessions::tests::a_grok_seat_is_checked_at_the_gate' \
   -- cargo test -p aibd --locked --lib 'sessions::tests::a_grok_seat_is_checked_at_the_gate'
 # g-gate-version (the gate takes any version)
@@ -66,8 +66,8 @@ python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs \
   -- cargo test -p aibd --locked --lib 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported'
 # g-left (a finished turn's unclean stop forgotten); three lines: the cut branch (08de5 r5 M1) has the same `if`
 python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs \
-  $'            let ex = r.exit_wait().wait(TURN_EXIT_WAIT);\n            let s = r.stop(TURN_GRACE);\n            if !matches!(s.status, StopStatus::Clean) {' \
-  $'            let ex = r.exit_wait().wait(TURN_EXIT_WAIT);\n            let s = r.stop(TURN_GRACE);\n            if !matches!(s.status, StopStatus::Clean) && s.survivors.is_empty() {' \
+  $'            let ex = r.exit_wait().wait(TURN_EXIT_WAIT);\n            let s = r.stop(TURN_GRACE);\n            st.stopped(&s);\n            if !matches!(s.status, StopStatus::Clean) {' \
+  $'            let ex = r.exit_wait().wait(TURN_EXIT_WAIT);\n            let s = r.stop(TURN_GRACE);\n            st.stopped(&s);\n            if !matches!(s.status, StopStatus::Clean) && s.survivors.is_empty() {' \
   --expect-fail 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported' \
   -- cargo test -p aibd --locked --lib 'turn_wire::tests::every_turn_goes_through_aibds_spawn_and_its_stop_is_reported'
 # g-prompt-left (the prompt file left after the turn)

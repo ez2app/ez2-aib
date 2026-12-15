@@ -581,22 +581,46 @@ pub trait Steps {
     }
 }
 
+/// Whether the card that asked may still; a word when not.
+pub type Still = Box<dyn Fn() -> Result<(), &'static str>>;
+
 pub struct HostSteps {
     pub place: opstore::OpPlace,
     pub paths: HostPaths,
+    /// Asked under the host lock before the clone: whether the card that asked for the site may
+    /// still. `None`: the opening was not asked for on a card.
+    pub still: Option<Still>,
+    /// The word [`HostSteps::still`] refused with: nothing was made.
+    pub refused: Option<&'static str>,
+}
+
+/// The code of the new site, picked under the lock right before the clone; the card is asked
+/// first, and its refusal kept in `refused`.
+fn pick(
+    still: Option<&Still>,
+    refused: &mut Option<&'static str>,
+    code: &str,
+    taken: &[String],
+) -> Result<String, String> {
+    if let Some(Err(word)) = still.map(|s| s()) {
+        *refused = Some(word);
+        return Err(format!("{word}: the card may not any more"));
+    }
+    sitecreatecmd::chosen(code)(taken)
 }
 
 impl Steps for HostSteps {
     fn apply(&mut self, plan: &Value, domain: &str, code: &str) -> Result<(), String> {
         let records = self.paths.records.to_string_lossy().into_owned();
         let tenant = sitecreatecmd::plan_tenant(plan);
+        let (still, refused) = (&self.still, &mut self.refused);
         sitecreatecmd::apply_by(
             &self.place,
             plan,
             domain,
             &self.paths.creating,
             || sitecreatecmd::see(domain, &records, tenant),
-            sitecreatecmd::chosen(code),
+            |taken| pick(still.as_ref(), refused, code, taken),
             opstore::BY_CUSTOMER_KEY,
             &mut HostRunner,
         )
@@ -836,6 +860,8 @@ pub fn run_cmd(domain: &str, code: &str) -> Result<u8, String> {
     let mut steps = HostSteps {
         place: opstore::OpPlace::host()?,
         paths: HostPaths::host(),
+        still: None,
+        refused: None,
     };
     let state = run(
         &places,
@@ -878,6 +904,25 @@ mod tests {
                 proc_root: d.join("proc"),
                 boot_id: d.join("boot_id"),
             },
+        }
+    }
+
+    /// Asked under the lock, before the code is picked and anything is cloned.
+    #[test]
+    fn a_card_stopped_while_it_waited_opens_no_site() {
+        let (stopped, fine): (Still, Still) =
+            (Box::new(|| Err("card_stopped")), Box::new(|| Ok(())));
+        let mut refused = None;
+        let no = pick(Some(&stopped), &mut refused, "site9", &[]);
+        assert!(
+            no.is_err_and(|e| e.starts_with("card_stopped: ")),
+            "reason: opened"
+        );
+        assert_eq!(refused, Some("card_stopped"), "reason: refused_word");
+        for still in [Some(&fine), None] {
+            let mut refused = None;
+            let code = pick(still, &mut refused, "site9", &[]);
+            assert_eq!((code.as_deref(), refused), (Ok("site9"), None));
         }
     }
 

@@ -7,7 +7,7 @@
 //! (`AIBD_TREE_SOURCE`), then takes the touched card from the file into its node table. So the
 //! file and the table say the same thing and every aib-plan rule holds as it is.
 //!
-//! - Who: a seat's own token (`AIB_SEAT_TOKEN`; aibd knows the seat, 5d33a L1), or the start-up
+//! - Who: a seat's own token (`aib_plan::via_aibd::seat_pass`; aibd knows the seat, 5d33a L1), or the start-up
 //!   token with a self-reported `seat` (as `aib-plan --by` today). A page credential: 403.
 //! - The marker `<tree file>.aibd` says "aibd holds the tree": aib-plan sees it and comes here.
 //! - L2: aibd remembers the file's mtime and SHA-256 after each of its own writes; a change it

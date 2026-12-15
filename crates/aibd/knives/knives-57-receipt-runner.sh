@@ -13,7 +13,7 @@ rn() { python3 -I scripts/knife.py crates/aibd/src/receipt_runner.rs "$1" "$2" -
 rn '    v.as_deref() == Some("1")' '    v.is_some() // knife' \
    the_switch_is_off_until_it_is_one
 # RN2 a machine with no sandbox (Windows) is picked
-rn '    hosts.iter().find(|h| h.os == "mac")' '    hosts.iter().find(|h| !h.os.is_empty()) // knife' \
+rn '    hosts.iter().find(|h| h.os == OS)' '    hosts.iter().find(|h| !h.os.is_empty()) // knife' \
    a_receipt_goes_to_a_pinned_mac_or_nowhere
 # RN3 a head that changes rust-toolchain.toml or .cargo/config.toml gets a card
 rn '    if changed.iter().any(|(_, p)| path_refused(p)) || !lock_ok(head_lock) {' \

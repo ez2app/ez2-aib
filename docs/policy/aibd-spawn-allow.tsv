@@ -12,14 +12,14 @@ crates/aibd/src/time_saved.rs	act	1	POST act time_saved (read-only, cached)
 crates/aibd/src/provider_login.rs	act	1	POST act provider_relogin (fingerprint)
 crates/aibd/src/repo_push.rs	act	2	POST act repo_push (fingerprint)
 crates/aibd/src/pr_api.rs	act	1	act pr_open (switch off by default)
-crates/aibd/src/sessions.rs	act	2	POST sessions / seat open gate; dequeue thread; grok/copilot turn check
+crates/aibd/src/sessions.rs	act	1	POST sessions / seat open gate; dequeue thread; grok/copilot turn check
 crates/aibd/src/platform/tree.rs	act	1	start_tree: the seat program (sessions launch); selfcheck at boot
-crates/aibd/src/seats.rs	act	1	start_session → init_work_repo git init
+crates/aibd/src/seats.rs	act	2	start_session → init_work_repo git init + 2s Keychain probe for apiKeyHelper
 crates/aibd/src/test_host_web.rs	act	1	POST act test_host_add / remove (fingerprint)
 crates/aibd/src/receipt_link.rs	act	2	act receipt_* ssh; bg thread aibd-receipt-poll; boot ssh-keygen
 crates/aibd/src/touch.rs	act	2	date for fingerprint window text on act / pair POSTs
 crates/aibd/src/drive_wake.rs	bg	1	threads aibd-drive-wake (600 s) / aibd-drive-refresh (300 s)
-crates/aibd/src/ctl.rs	boot	5	aibd ctl client
+crates/aibd/src/ctl.rs	boot	6	aibd ctl client + MCP helper
 crates/aibd/src/platform/mod.rs	boot	3	open_in_browser from aibd ctl web
 crates/aibd/src/platform/macos_launchd.rs	boot	1	install / start / stop CLI
 crates/aibd/src/platform/macos_codesign.rs	boot	1	aibd update CLI
@@ -28,4 +28,19 @@ crates/aibd/src/platform/check_tree.rs	boot	1	hidden __check-tree mode
 crates/aibd/src/platform/windows.rs	unsure	2	whoami / icacls via restrict_dir / write_private_file (~20 callers, a first write during a GET not ruled out)
 crates/aibd/src/provider_fetch.rs	unsure	1	Curl::fetch only reached from tests today
 crates/aibd/src/relogin_browser.rs	act	1	POST /act provider_relogin_open (seat_input act; built-in page of this pairing, its own running login round) → the chosen browser
-crates/aibd/src/account_relay.rs	act	1	POST /act account add (add_act → spawn_blocking codex login --with-api-key, key on stdin)
+crates/aibd/src/account_relay.rs	act	2	POST /act account add (add_act → spawn_blocking codex login --with-api-key, key on stdin) and log out (logout_act → run_logout)
+crates/aibd/src/consent_cap.rs	act	1	aibd-consent's own process, for a sheet the owner approved: /usr/bin/ssh to the sheet's gate host; aibd answers no request from it
+crates/aibd/src/disk_clean_dev.rs	act	1	POST act disk scan (scan_act → snapshots_now): /usr/bin/tmutil listlocalsnapshots, with a time limit
+crates/aibd/src/ez2_host.rs	act	1	POST acts of the Ez2 host card and the site seat (say_env: the system ssh to the host's gate); bg: site_bind_watch while a site waits for its card
+crates/aibd/src/host_exec.rs	act	1	a host seat's host_exec and the owner's managed host remove (run_in: the system ssh)
+crates/aibd/src/hotkeys.rs	act	1	POST act hotkeys (settings saved) and once at boot: the second aibd that holds the keys
+crates/aibd/src/managed_server.rs	act	1	POST act managed_host_add: ssh-keygen looks the host up in known_hosts
+crates/aibd/src/managed_test.rs	act	1	POST acts of a partner's machine: ssh-keygen makes the partner key when there is none
+crates/aibd/src/platform/macos_consent.rs	bg	4	the look at the approval agent (thread, from boot): sysctl, launchctl print-disabled, date; the fourth is the agent's own process becoming its runner
+crates/aibd/src/sealed_key.rs	act	2	POST act ez2 key (ensure_customer_key): ssh-keygen makes or opens a customer's key
+crates/aibd/src/session_policy_swap.rs	get	1	GET /api/v1/session-policy → state → state_fields → what_adds → version_kept: `--version` of a program, once for a file as it is, then kept; also a seat's open
+crates/aibd/src/site_seat.rs	act	1	POST acts of the site seat and the host card (run_env: the system ssh to the host's entry)
+crates/aibd/src/agy_acp.rs	act	1	agy work seat ACP bridge subprocess (spawned only on seat start/turn)
+crates/aibd/src/agy_hands.rs	act	4	agy work seat sandboxed tool execution (git/search/shell inside hands box)
+crates/aibd/src/agy_work.rs	act	1	agy work seat sandboxed brain subprocess (spawned on seat start)
+crates/aibd/src/copilot_wire.rs	act	1	copilot work seat auth token lookup via gh cli on seat start

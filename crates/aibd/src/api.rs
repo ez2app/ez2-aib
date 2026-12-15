@@ -106,14 +106,26 @@ pub fn router(state: AppState, guard_cfg: Arc<GuardConfig>) -> Router {
 /// never mounted).
 pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
     use guard::{
-        ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DOC, EVENTS, EVENTS_STREAM, FLOWS,
-        GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN, NODE_ASSIGNMENTS, NODE_PREVIEW_TREE,
-        NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE, PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT,
-        PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM, PAIR_REISSUE, PAIR_REVOKE,
-        PAIR_STATUS, PERSONAS, PREFS, PREVIEW, PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP,
-        PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE,
-        SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT, SESSION_POLICY, SLOTS,
-        THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION,
+        ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DEV_FLOW_AFTERCLEAN, DEV_FLOW_BOARD,
+        DEV_FLOW_COUNCIL, DEV_FLOW_COUNCIL_OUTSIDE, DEV_FLOW_CUSTOM_CELL, DEV_FLOW_CUSTOM_CELLS,
+        DEV_FLOW_ITEM, DEV_FLOW_ITEM_CARD, DEV_FLOW_ITEM_CUSTOM, DEV_FLOW_ITEM_GRAPH,
+        DEV_FLOW_ITEM_LOOKBACKS, DEV_FLOW_ITEM_PROMPT, DEV_FLOW_ITEM_SPANS, DEV_FLOW_ITEM_STEPS,
+        DEV_FLOW_ITEM_TESTERS, DEV_FLOW_ITEM_TICKETS, DEV_FLOW_ITEM_TIMELINE, DEV_FLOW_PROJECT,
+        DEV_FLOW_PROJECTS, DEV_FLOW_PROJECT_BREAKDOWN, DEV_FLOW_PROJECT_CELLS,
+        DEV_FLOW_PROJECT_COUNCILS, DEV_FLOW_PROJECT_FOLDER, DEV_FLOW_PROJECT_ITEMS,
+        DEV_FLOW_PROJECT_ROLLBACKS, DEV_FLOW_PROJECT_SEATS, DEV_FLOW_PROJECT_SETTINGS,
+        DEV_FLOW_PROJECT_SUMMARY, DEV_FLOW_PROJECT_TALK, DEV_FLOW_PROJECT_TEAM,
+        DEV_FLOW_PROJECT_TREE, DEV_FLOW_PROJECT_WAITING, DEV_FLOW_PROJECT_WAITS,
+        DEV_FLOW_RESOURCES, DEV_FLOW_RULEBOOK, DEV_FLOW_RULEBOOKS, DEV_FLOW_RULEBOOK_CHANGES,
+        DEV_FLOW_RULEBOOK_CONNECT, DEV_FLOW_RULEBOOK_GRAPH, DEV_FLOW_RULEBOOK_PROMPT, DOC, EVENTS,
+        EVENTS_STREAM, FILE, FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN,
+        NODE_ASSIGNMENTS, NODE_PREVIEW_TREE, NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE,
+        PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
+        PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, POWER, PREFS, PREVIEW, PREVIEW_DRYRUN,
+        PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN,
+        SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT,
+        SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE,
+        VERSION, WEB_PREVIEW_REDEEM,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -130,6 +142,11 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
             .layer(axum::extract::DefaultBodyLimit::max(
                 crate::media::ACT_BODY_MAX,
             ))
+            .fallback(nope),
+        // SPEC-paste-any-file: a file's own bytes, streamed; the route counts them itself (at
+        // most 1 GiB, Content-Length a must), so only it has no body limit
+        FILE => post(crate::attach_file::put)
+            .layer(axum::extract::DefaultBodyLimit::disable())
             .fallback(nope),
         CONTACTS => get(crate::contacts_api::list).fallback(nope),
         FLOWS => get(crate::contacts_api::flows).fallback(nope),
@@ -162,6 +179,47 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         THREADS => get(crate::messages::thread).fallback(nope),
         SLOTS => get(crate::slots::list).fallback(nope),
         USAGE => get(crate::usage::list).fallback(nope),
+        DEV_FLOW_PROJECTS => get(crate::dev_flow::list).fallback(nope),
+        DEV_FLOW_PROJECT => get(crate::dev_flow::one).fallback(nope),
+        DEV_FLOW_ITEM => get(crate::dev_flow_api::item).fallback(nope),
+        DEV_FLOW_ITEM_TICKETS => get(crate::dev_flow_api::tickets).fallback(nope),
+        DEV_FLOW_ITEM_STEPS => get(crate::dev_flow_api::steps).fallback(nope),
+        DEV_FLOW_ITEM_SPANS => get(crate::dev_flow_api::spans).fallback(nope),
+        DEV_FLOW_PROJECT_ITEMS => get(crate::dev_flow_api::project_items).fallback(nope),
+        DEV_FLOW_RULEBOOK => get(crate::dev_flow_api::rulebook).fallback(nope),
+        DEV_FLOW_RULEBOOK_PROMPT => get(crate::dev_flow_api::rulebook_prompt).fallback(nope),
+        DEV_FLOW_PROJECT_SETTINGS => get(crate::dev_flow_api::project_settings).fallback(nope),
+        DEV_FLOW_RULEBOOKS => get(crate::dev_flow_api::rulebooks).fallback(nope),
+        DEV_FLOW_RULEBOOK_CHANGES => get(crate::dev_flow_api::rulebook_changes).fallback(nope),
+        DEV_FLOW_ITEM_PROMPT => get(crate::dev_flow_api::item_prompt).fallback(nope),
+        DEV_FLOW_ITEM_LOOKBACKS => get(crate::dev_flow_api::lookbacks).fallback(nope),
+        DEV_FLOW_ITEM_TIMELINE => get(crate::dev_flow_timeline::timeline).fallback(nope),
+        DEV_FLOW_ITEM_CARD => get(crate::dev_flow_card::card).fallback(nope),
+        DEV_FLOW_PROJECT_TALK => get(crate::dev_flow_talk::talk).fallback(nope),
+        DEV_FLOW_RESOURCES => get(crate::dev_flow_queue::resources).fallback(nope),
+        DEV_FLOW_AFTERCLEAN => get(crate::dev_flow_afterclean::afterclean).fallback(nope),
+        DEV_FLOW_PROJECT_TREE => get(crate::dev_flow_board::tree).fallback(nope),
+        DEV_FLOW_PROJECT_WAITING => get(crate::dev_flow_board::waiting).fallback(nope),
+        DEV_FLOW_PROJECT_SEATS => get(crate::dev_flow_seats::seats).fallback(nope),
+        DEV_FLOW_PROJECT_CELLS => get(crate::dev_flow_cells::cells).fallback(nope),
+        DEV_FLOW_BOARD => get(crate::dev_flow_board::board).fallback(nope),
+        DEV_FLOW_PROJECT_BREAKDOWN => get(crate::dev_flow_split::breakdown).fallback(nope),
+        DEV_FLOW_PROJECT_SUMMARY => get(crate::dev_flow_summary::summary).fallback(nope),
+        DEV_FLOW_PROJECT_TEAM => get(crate::dev_flow_team::team).fallback(nope),
+        DEV_FLOW_PROJECT_WAITS => get(crate::dev_flow_four::waits).fallback(nope),
+        DEV_FLOW_PROJECT_ROLLBACKS => get(crate::dev_flow_rollback::rollbacks).fallback(nope),
+        DEV_FLOW_PROJECT_FOLDER => get(crate::dev_flow_move::folder).fallback(nope),
+        DEV_FLOW_RULEBOOK_GRAPH => get(crate::dev_flow_graph::graph).fallback(nope),
+        DEV_FLOW_RULEBOOK_CONNECT => get(crate::dev_flow_graph::connect).fallback(nope),
+        DEV_FLOW_ITEM_GRAPH => get(crate::dev_flow_graph::item_graph).fallback(nope),
+        POWER => get(crate::dev_flow_graph::power).fallback(nope),
+        DEV_FLOW_COUNCIL => get(crate::dev_flow_council::council).fallback(nope),
+        DEV_FLOW_COUNCIL_OUTSIDE => get(crate::dev_flow_council::outside).fallback(nope),
+        DEV_FLOW_PROJECT_COUNCILS => get(crate::dev_flow_council::councils).fallback(nope),
+        DEV_FLOW_CUSTOM_CELLS => get(crate::dev_flow_custom::cells).fallback(nope),
+        DEV_FLOW_CUSTOM_CELL => get(crate::dev_flow_custom::cell).fallback(nope),
+        DEV_FLOW_ITEM_CUSTOM => get(crate::dev_flow_custom::item).fallback(nope),
+        DEV_FLOW_ITEM_TESTERS => get(crate::dev_flow_testers::testers).fallback(nope),
         SEAT => get(seats::get_one).delete(seats::archive).fallback(nope),
         SEAT_TREE => get(crate::tree_read::tree).fallback(nope),
         SEAT_TREE_LOG => get(crate::tree_read::log).fallback(nope),
@@ -174,6 +232,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
             .delete(sessions::delete_one)
             .fallback(nope),
         SESSION_OUTPUT => get(sessions::output).fallback(nope),
+        SESSION_OUTPUT_SEGMENTS => get(sessions::output_segments).fallback(nope),
         PAIR_CODES => post(pair_api::create_code).fallback(nope),
         PAIR_CODE => get(pair_api::get_code)
             .delete(pair_api::cancel)
@@ -191,6 +250,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         SESSION_POLICY => get(crate::session_policy_setup::state).fallback(nope),
         OWNER_CHECK => get(crate::owner_probe_win::state).fallback(nope),
         GUIDE => get(crate::guide::get).fallback(nope),
+        WEB_PREVIEW_REDEEM => post(crate::web_preview::redeem).fallback(nope),
         _ => return None,
     })
 }
@@ -235,6 +295,9 @@ async fn health() -> Json<serde_json::Value> {
         "preview_history": crate::preview::history_of(&preview_swaps),
         "preview_swaps": preview_swaps,
         "version": env!("CARGO_PKG_VERSION"),
+        // a local candidate's label (pv19-r1), shown by the page next to the version; null on a
+        // published build. Never compared: the update check reads `version` (Andy 12-08 17:3x)
+        "local_label": crate::selfcheck::LOCAL_LABEL,
         "started_at": p.map(|p| p.started_at),
         "instance_id": p.map(|p| p.instance_id.as_str()),
         // S107-userhtml: who serves `/` (user folder / built-in / none)

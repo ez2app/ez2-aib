@@ -32,6 +32,7 @@ aib-login-ticket = { path = "../aib-login-ticket" }
 aib-signlint = { path = "../aib-signlint" }
 aib-notify = { path = "../aib-notify" }
 aib-plugin = { path = "../aib-plugin" }
+aib-public-leak = { path = "../aib-public-leak" }
 aib-seatopen = { path = "../aib-seatopen" }
 aib-store = { path = "../aib-store" }
 # N-web-dmbridge: imported text cleaned with the approval window's rule (5d33a BOUNDARY §5)
@@ -92,7 +93,7 @@ tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
 
 [target."cfg(unix)".dependencies]
-nix = { version = "0.31.3", features = ["signal", "process", "user", "fs"] }
+nix = { version = "0.31.3", features = ["signal", "process", "user", "fs", "dir"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # consent_run.rs: the owner-approval agent run by aibd (PLAN-consent-frontdoor r9): the 1.x queue,
@@ -102,4 +103,4 @@ aib-consent = { path = "../aib-consent" }
 # prove the stale-errno bug. aibd itself lists through aib-sys. Do not drop it
 # as unused without removing that knife (043dd G1 N1).
 libproc = "0.15.0"
-nix = { version = "0.31.3", features = ["signal", "process", "event", "user", "fs"] }
+nix = { version = "0.31.3", features = ["signal", "process", "event", "user", "fs", "dir"] }

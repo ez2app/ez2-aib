@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! A11 × 7b (ebab8 11-23 09:00 condition on seats.rs page_open): a seat that would open with
 //! full permission (完全權限, mode dgrs) from a template is asked of the owner at least once on

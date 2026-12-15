@@ -85,7 +85,7 @@ k 'data-greach="1" ${H.busy ? '\''disabled'\'' : '\'''\''}>' 'data-greach="1" >'
 # HR9 檢查完不重讀指引(6770f IFACE-host-reach r0)
 k '    H.busy = false; render(); guideLoad(true).then(() => render()).catch(() => {}); // 讀回 reach_at / 打勾' '    H.busy = false; render(); // 讀回 reach_at / 打勾'
 # HR10 檢查失敗不說原因(6770f IFACE-host-reach r0)
-k '    try { const r = await act('\''host_reach'\'', {}); H.r = r && typeof r === '\''object'\'' ? r : null; } catch (e) { H.err = errText(e); }' '    try { const r = await act('\''host_reach'\'', {}); H.r = r && typeof r === '\''object'\'' ? r : null; } catch (e) { H.err = '\'''\''; }'
+k '    try { const r = await act('\''host_reach'\'', {}); H.r = r && typeof r === '\''object'\'' ? r : null; H.t = Date.now(); } catch (e) { H.err = errText(e); }' '    try { const r = await act('\''host_reach'\'', {}); H.r = r && typeof r === '\''object'\'' ? r : null; H.t = Date.now(); } catch (e) { H.err = '\'''\''; }'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-cleanlog5-fc7f9: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-cleanlog5-fc7f9: 全咬"

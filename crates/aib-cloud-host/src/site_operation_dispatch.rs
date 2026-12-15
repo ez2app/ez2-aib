@@ -963,8 +963,8 @@ pub(crate) fn proof_text(plan_id: &str, der: &[u8]) -> String {
     format!("{plan_id} {}\n", hex(der))
 }
 
-fn op_text(s: &Stored, plan_id: &str, op: &str) -> String {
-    format!("{op}\n{}\n{}\n{plan_id}\n", s.tenant, s.serial)
+fn op_text(t: &Tenant, plan_id: &str, op: &str) -> String {
+    format!("{op}\n{}\n{}\n{plan_id}\n", t.name, t.serial)
 }
 
 /// The operation's state: the root worker's result file when there is one, else what the gate wrote.
@@ -1002,10 +1002,10 @@ fn silent(at: OpPlace, op: &str, now: u64) -> bool {
 /// A used plan's operation: its record, or — when the gate stopped between consuming the plan
 /// and writing the record (08de5 REVIEW L2) — the record written now and the operation marked
 /// needs_recovery, so the page and `site-op-status` stop at an answer instead of `queued`.
-fn existing(at: OpPlace, s: &Stored, plan_id: &str, op: &str, now: u64) -> Answer {
+pub(crate) fn existing(at: OpPlace, t: &Tenant, plan_id: &str, op: &str, now: u64) -> Answer {
     let ops = at.store.join("ops");
     if std::fs::symlink_metadata(ops.join(op)).is_err() {
-        let _ = put_new(&ops, op, &op_text(s, plan_id, op));
+        let _ = put_new(&ops, op, &op_text(t, plan_id, op));
         let _ = put_new(&ops, &format!("{op}.nostart"), "nostart\n");
     }
     let st = state_of(at, op, now);
@@ -1055,6 +1055,10 @@ pub(crate) fn stop_code(at: OpPlace, op: &str, st: &str) -> String {
         String::new()
     }
 }
+
+/// The most of a stored plan anybody reads: five people vouched for, every name and domain as long
+/// as it may be, fit.
+pub(crate) const PLAN_MAX: u64 = 4096;
 
 /// Plan actions whose target is a site code (f163c dispatch L1, ebab8 12-03 11:32 a): two of
 /// them on one site are never in flight together, whatever the actions — an archive still
@@ -1155,9 +1159,13 @@ fn busy_except(at: OpPlace, action: &str, target: &str, except: Option<&str>) ->
 /// What [`busy`] needs of a stored plan: its action and target, the text being its id. Lenient
 /// on the ninth line, so a plan an older gate stored (an archive of eight lines) still names
 /// its own target instead of holding every target (f163c / 3e53b M1 on 59edd2926a).
-fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
+pub(crate) fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
     use sha2::Digest;
-    let text = read_small(&at.store.join("plans").join(plan_id), at.store_uid, 1024)?;
+    let text = read_small(
+        &at.store.join("plans").join(plan_id),
+        at.store_uid,
+        PLAN_MAX,
+    )?;
     if hex(&sha2::Sha256::digest(text.as_bytes())) != plan_id {
         return None;
     }
@@ -1167,7 +1175,10 @@ fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
     let v1 = l.first() == Some(&"ez2-site-plan-v1") && (8..=9).contains(&l.len());
     let v2 = l.first() == Some(&"ez2-site-plan-v2")
         && crate::site_push_plan::PlanV2::parse(&text).is_some();
-    if !v1 && !v2 {
+    // so does a v3 plan; its actions hold no site ([`CODE_ACTIONS`]): a key is taken away whatever
+    // else runs there
+    let v3 = crate::signedplan::PlanV3::parse(&text).is_some();
+    if !v1 && !v2 && !v3 {
         return None;
     }
     Some(((*l.get(3)?).to_owned(), (*l.get(4)?).to_owned()))
@@ -1175,18 +1186,34 @@ fn plan_target(at: OpPlace, plan_id: &str) -> Option<(String, String)> {
 
 /// `site-apply <json>`
 pub fn apply(at: OpPlace, t: &Tenant, json: &str, now: u64, worker: &dyn Worker) -> Answer {
-    if !enabled(at) || !store_ok(at) {
+    if !store_ok(at) {
         return Err(());
     }
     let p = proof::parse_apply_proof(json.as_bytes()).map_err(|_| ())?;
     let _lock = StoreLock::take(at).ok_or(())?;
-    let text = read_small(&at.store.join("plans").join(&p.plan_id), at.store_uid, 1024).ok_or(())?;
+    let text = read_small(
+        &at.store.join("plans").join(&p.plan_id),
+        at.store_uid,
+        PLAN_MAX,
+    )
+    .ok_or(())?;
+    // the three on a customer's own access have their own checks, the switch among them
+    if text.starts_with("ez2-site-plan-v3\n") {
+        return crate::signedplan::apply(at, t, &text, &p, now, worker);
+    }
+    if !enabled(at) {
+        return Err(());
+    }
     let s = Stored::parse(&text).ok_or(())?;
     if s.id() != p.plan_id || s.tenant != t.name || s.serial != t.serial {
         return Err(());
     }
-    let owner =
-        (at.read_policy)(&at.etc.join("owners").join(t.name), at.root_uid, 8192).ok_or(())?;
+    let owner = (at.read_policy)(
+        &at.etc.join("owners").join(t.name),
+        at.root_uid,
+        proof::OWNER_FILE_MAX,
+    )
+    .ok_or(())?;
     let zone = zone(at, t.name);
     let plan = s.proof_plan().ok_or(())?;
     // a plan already used: prove it is still this owner's signature, then answer the same operation
@@ -1207,7 +1234,7 @@ pub fn apply(at: OpPlace, t: &Tenant, json: &str, now: u64, worker: &dyn Worker)
             &p.plan_id,
             &new_op_id(now).ok_or(())?,
         ) {
-            Ok(replay::Consumption::Existing(op)) => existing(at, &s, &p.plan_id, &op, now),
+            Ok(replay::Consumption::Existing(op)) => existing(at, t, &p.plan_id, &op, now),
             _ => Err(()),
         };
     }
@@ -1237,29 +1264,38 @@ pub fn apply(at: OpPlace, t: &Tenant, json: &str, now: u64, worker: &dyn Worker)
     let op = new_op_id(now).ok_or(())?;
     match replay::consume(&at.store.join("consumed"), &p.plan_id, &op) {
         Ok(replay::Consumption::New) => {}
-        Ok(replay::Consumption::Existing(old)) => return existing(at, &s, &p.plan_id, &old, now),
+        Ok(replay::Consumption::Existing(old)) => return existing(at, t, &p.plan_id, &old, now),
         Err(_) => return Err(()),
     }
+    Ok(start(at, t, &p, &op, worker))
+}
+
+/// The plan `p` was just consumed by `op`: its record and the signature, then root's worker.
+pub(crate) fn start(
+    at: OpPlace,
+    t: &Tenant,
+    p: &proof::ApplyProof,
+    op: &str,
+    worker: &dyn Worker,
+) -> String {
     // consumed and fsynced: from here the answer is always this operation id
     let ops = at.store.join("ops");
     // the owner's signature beside the record, bound to this plan: the root worker reads it and
     // verifies it again against root's own owner file before it changes anything (ebab8 21:3x;
     // the store is the gate account's, so the worker does not take the gate's word for it)
-    if put_new(&ops, &op, &op_text(&s, &p.plan_id, &op)).is_err()
+    if put_new(&ops, op, &op_text(t, &p.plan_id, op)).is_err()
         || put_new(
             &ops,
             &format!("{op}.proof"),
             &proof_text(&p.plan_id, &p.signature),
         )
         .is_err()
-        || worker.start(&op).is_err()
+        || worker.start(op).is_err()
     {
         let _ = put_new(&ops, &format!("{op}.nostart"), "nostart\n");
-        return Ok(format!(
-            "operation {op} needs_recovery\ncode worker_not_started\n"
-        ));
+        return format!("operation {op} needs_recovery\ncode worker_not_started\n");
     }
-    Ok(format!("operation {op} queued\n"))
+    format!("operation {op} queued\n")
 }
 
 /// `site-op-status <operation_id>`
@@ -1281,6 +1317,8 @@ pub fn status(at: OpPlace, t: &Tenant, op: &str, now: u64) -> Answer {
             let push = st == "succeeded"
                 && r.lines()
                     .any(|l| matches!(l, "action push" | "action push-undo"));
+            // a signed login link says until when its link works (SPEC-site-login-card r8)
+            let login = st == "succeeded" && r.lines().any(|l| l == "action login-link");
             // closed result words only: action, site_code, domain, retain_until; waiting_dns
             // adds the four DNS lines (SPEC-custom-domain-fields §2), each in its own grammar
             for line in r.lines().skip(1) {
@@ -1301,6 +1339,9 @@ pub fn status(at: OpPlace, t: &Tenant, op: &str, now: u64) -> Answer {
                     ["active", v] if push => matches!(v, "yes" | "no"),
                     ["reload", v] if push => matches!(v, "ok" | "not_ready"),
                     ["check", v] if push => matches!(v, "ok" | "restored" | "undone"),
+                    ["expires_at", v] if login => {
+                        (1..=20).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
+                    }
                     ["action" | "site_code" | "domain" | "retain_until", v] => {
                         v.len() <= 64
                             && v.bytes()
@@ -1901,6 +1942,11 @@ mod tests {
                 include_str!("../fixtures/site-ops/status-push-undo-succeeded.txt"),
                 "reason: fixture_status_push_undo_succeeded",
             ),
+            (
+                include_str!("../fixtures/site-ops/result-login-link-succeeded.txt"),
+                include_str!("../fixtures/site-ops/status-login-link-succeeded.txt"),
+                "reason: fixture_status_login_link_succeeded",
+            ),
         ] {
             write(&d.base.join("results").join(op), result);
             assert_eq!(pinned(&status(at, &t, op, NOW + 2).unwrap()), want, "{why}");
@@ -1955,6 +2001,49 @@ mod tests {
             s.ends_with("action push\ncheck ok\n"),
             "reason: push_line_grammar {s}"
         );
+    }
+
+    /// A signed login link's result says until when the link works; no other result carries
+    /// that line past the gate (SPEC-site-login-card r8).
+    #[test]
+    fn expires_at_passes_for_a_login_link_result_only() {
+        let d = dirs(true);
+        let p = place(&d);
+        let at = at!(p);
+        let t = tenant();
+        let (sk, line) = key();
+        write(&d.base.join("etc/owners/acmetrade"), &line);
+        mkdir(&d.base.join("etc").join(crate::gate::ARCHIVED_DIR), 0o755);
+        write(
+            &d.base
+                .join("etc")
+                .join(crate::gate::ARCHIVED_DIR)
+                .join("abcdefgh"),
+            "archived\n",
+        );
+        let remove = plan(at, &t, "remove", "abcdefgh", NOW).unwrap();
+        let w = Starts(Default::default(), true, None);
+        let a = apply(at, &t, &sign(&sk, &remove, "acmetrade"), NOW + 1, &w).unwrap();
+        let op = a.split(' ').nth(1).unwrap();
+        let results = d.base.join("results").join(op);
+        write(
+            &results,
+            "succeeded\naction login-link\ndomain shop.example.test\nexpires_at 1800000600\n",
+        );
+        let s = status(at, &t, op, NOW + 2).unwrap();
+        assert!(
+            s.ends_with("action login-link\ndomain shop.example.test\nexpires_at 1800000600\n"),
+            "reason: login_expires_at {s}"
+        );
+        for other in [
+            "succeeded\naction remove\nexpires_at 1800000600\n",
+            "succeeded\naction login-link\nexpires_at 18000006x0\n",
+            "succeeded\naction login-link\nexpires_at \n",
+        ] {
+            write(&results, other);
+            let s = status(at, &t, op, NOW + 2).unwrap();
+            assert!(!s.contains("expires_at"), "reason: expires_at_kept {s}");
+        }
     }
 
     #[test]

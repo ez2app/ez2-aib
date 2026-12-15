@@ -565,9 +565,15 @@ pub enum GoLiveEnd {
 /// be given back after the run is [`GoLiveEnd::Left`]: a person looks at the entry and the lock.
 pub fn golive_locked(
     lock: (&crate::opstore::LockPaths, &str, u32),
+    still: &dyn Fn() -> Result<(), &'static str>,
     go: impl FnOnce() -> GoLiveEnd,
 ) -> GoLiveEnd {
     let (p, op, pid) = lock;
+    // the card again, now that the lock is held: it may have been stopped while this waited
+    let go = || match still() {
+        Ok(()) => go(),
+        Err(code) => GoLiveEnd::Failed(code, "the card may not any more".to_owned()),
+    };
     match crate::opstore::under_lock(p, op, pid, || Ok(go())) {
         Ok(end) => end,
         Err(e) if e.starts_with("done, but") => GoLiveEnd::Left(e),
@@ -1094,6 +1100,8 @@ pub fn health_step(
     if let Some(tenant) = aib_cloud::site::record_tenant(opening) {
         record["tenant_id"] = json!(tenant);
     }
+    crate::sitehostkey::carry(opening, &mut record);
+    crate::siteinfocmd::carry_disk(opening, &mut record);
     let text = serde_json::to_string_pretty(&record).map_err(|e| e.to_string())? + "\n";
     match fs::read_to_string(&path) {
         Ok(there) if there == text => {}
@@ -2300,13 +2308,19 @@ mod tests {
         let mut h = host(|_: &[String]| {
             Ok("HTTP/2 200\r\nlink: <https://b4.example.test/wp-json/>; rel=\"https://api.w.org/\"\r\n".to_owned())
         });
-        let opening =
-            json!({ "started_at": 1_794_379_200_u64, "step": "health", "tenant_id": "t-acme1" });
+        let key =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILK/JPZx85tar1/lgiJqSA3k5avArA4RAZ091XWRkGh5";
+        let opening = json!({
+            "started_at": 1_794_379_200_u64, "step": "health", "tenant_id": "t-acme1",
+            "ssh_hostkey": key, "disk_gb": 20,
+        });
         health_step(&mut h, &paths, &s, &opening).unwrap();
         let rec: Value =
             serde_json::from_str(&fs::read_to_string(paths.records.join("s-b4test.json")).unwrap())
                 .unwrap();
         assert_eq!(aib_cloud::site::record_tenant(&rec), Some("t-acme1"));
+        assert_eq!(crate::sitehostkey::recorded(&rec), Some(key));
+        assert_eq!(rec["disk_gb"], 20, "reason: site_disk");
         assert!(aib_cloud::site::record_gaps(&rec).is_empty());
     }
 
@@ -3112,7 +3126,7 @@ mod tests {
         );
         std::fs::write(&p.lock, &held).unwrap();
         let mut ran = false;
-        let end = golive_locked((&p, me, 5151), || {
+        let end = golive_locked((&p, me, 5151), &|| Ok(()), || {
             ran = true;
             GoLiveEnd::Live
         });
@@ -3126,7 +3140,7 @@ mod tests {
             "reason: golive_holder_kept"
         );
         std::fs::remove_file(&p.lock).unwrap();
-        let end = golive_locked((&p, me, 5151), || {
+        let end = golive_locked((&p, me, 5151), &|| Ok(()), || {
             if p.lock.exists() {
                 GoLiveEnd::Live
             } else {
@@ -3135,6 +3149,21 @@ mod tests {
         });
         assert_eq!(end, GoLiveEnd::Live, "reason: golive_holds_the_lock");
         assert!(!p.lock.exists(), "reason: golive_gives_the_lock_back");
+        // a card stopped while it waited for the lock: asked with the lock held, nothing is done
+        let (asked, mut ran) = (std::cell::Cell::new(false), false);
+        let still = || {
+            asked.set(p.lock.exists());
+            Err("card_stopped")
+        };
+        let end = golive_locked((&p, me, 5151), &still, || {
+            ran = true;
+            GoLiveEnd::Live
+        });
+        assert!(
+            asked.get() && !ran && matches!(end, GoLiveEnd::Failed("card_stopped", _)),
+            "reason: golive_of_a_stopped_card {end:?}"
+        );
+        assert!(!p.lock.exists(), "reason: golive_refused_gives_it_back");
         let _ = std::fs::remove_dir_all(&d);
     }
 

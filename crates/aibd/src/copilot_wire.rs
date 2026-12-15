@@ -55,6 +55,91 @@ pub fn mcp_off(listed: &str) -> Result<Vec<String>, String> {
 
 pub use crate::turn_wire::{turn_prompt, user_text};
 
+/// Build `copilot` CLI flags for a sandboxed `work` seat (`DESIGN-copilot-work-001c4-1214`).
+pub fn work_args(base: &[String]) -> Vec<String> {
+    let mut out = base.to_vec();
+    for flag in [
+        "--disable-builtin-mcps",
+        "--allow-all-tools",
+        "--deny-tool",
+        "shell(git *)",
+        "--deny-tool",
+        "write(.git/**)",
+    ] {
+        out.push(flag.to_owned());
+    }
+    out
+}
+
+/// Build environment overrides for a `copilot` `work` seat (`COPILOT_HOME`, `HTTPS_PROXY`).
+pub fn work_env(env: &mut Vec<(String, String)>, copilot_home: &Path, tunnel_port: u16) {
+    let drop_keys = [
+        "COPILOT_HOME",
+        "COPILOT_CLI_DIST_DIR",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "HOME",
+        "XDG_CACHE_HOME",
+        "TMPDIR",
+    ];
+    env.retain(|(k, _)| !drop_keys.iter().any(|d| k.eq_ignore_ascii_case(d)));
+    let home_s = copilot_home.to_string_lossy().into_owned();
+    env.push(("HOME".to_owned(), home_s.clone()));
+    env.push((
+        "XDG_CACHE_HOME".to_owned(),
+        copilot_home.join("cache").to_string_lossy().into_owned(),
+    ));
+    env.push((
+        "TMPDIR".to_owned(),
+        copilot_home.join("tmp").to_string_lossy().into_owned(),
+    ));
+    env.push(("COPILOT_HOME".to_owned(), home_s));
+    let proxy = format!("http://127.0.0.1:{tunnel_port}");
+    env.push(("HTTPS_PROXY".to_owned(), proxy.clone()));
+    env.push(("HTTP_PROXY".to_owned(), proxy));
+    env.push((
+        "SSL_CERT_FILE".to_owned(),
+        "/private/etc/ssl/cert.pem".to_owned(),
+    ));
+    env.push((
+        "NODE_EXTRA_CA_CERTS".to_owned(),
+        "/private/etc/ssl/cert.pem".to_owned(),
+    ));
+    let is_secondary_acct = copilot_home
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with("copilot-"));
+    if !is_secondary_acct
+        && !env.iter().any(|(k, _)| {
+            matches!(
+                k.as_str(),
+                "COPILOT_GITHUB_TOKEN" | "GH_TOKEN" | "GITHUB_TOKEN"
+            )
+        })
+    {
+        if let Some(tok) = read_gh_token() {
+            env.push(("COPILOT_GITHUB_TOKEN".to_owned(), tok));
+        }
+    }
+}
+
+fn read_gh_token() -> Option<String> {
+    for bin in ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "gh"] {
+        if let Ok(out) = std::process::Command::new(bin)
+            .args(["auth", "token"])
+            .output()
+        {
+            if out.status.success() {
+                let tok = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                if !tok.is_empty() {
+                    return Some(tok);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Build `copilot` args for one turn: the seat's words, and `--resume=<sid>` once turn 1
 /// gave its `sessionId`. No prompt: it goes on stdin.
 pub fn turn_args(base_argv: &[String], session_id: Option<&str>) -> Vec<String> {
@@ -95,9 +180,32 @@ pub fn translate_line(raw: &str, session_id_out: &mut Option<String>) -> Option<
                 .and_then(Value::as_str)
                 .and_then(crate::usage::model_shape)
             {
+                crate::model_seen::clear_unavailable("copilot", model);
                 out["message"]["model"] = json!(model);
             }
             Some(out.to_string())
+        }
+        "session.error" => {
+            let msg = v
+                .pointer("/data/message")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if msg.is_empty() {
+                return None;
+            }
+            if let Some(id) = crate::model_seen::parse_unavailable_model(msg) {
+                crate::model_seen::mark_unavailable("copilot", &id);
+            }
+            Some(
+                json!({
+                    "type": "assistant",
+                    "message": {
+                        "role": "assistant",
+                        "content": [{"type": "text", "text": msg}]
+                    }
+                })
+                .to_string(),
+            )
         }
         "result" => {
             // the id goes into the next turn's words: a UUID only (3e53b REVIEW-copilot L1)
@@ -581,6 +689,21 @@ impl Brand for Copilot {
             .into_iter()
             .collect()
     }
+    /// None: the seat's words take every tool away, and no measured turn printed one.
+    fn tools(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn tool_used(&self) -> fn(&Value) -> Option<String> {
+        |line| {
+            let kind = line.get("type").and_then(Value::as_str)?;
+            (kind.starts_with("tool.") || kind.starts_with("subagent.")).then(|| {
+                line.pointer("/data/toolName")
+                    .and_then(Value::as_str)
+                    .unwrap_or(kind)
+                    .to_owned()
+            })
+        }
+    }
     fn finish(&mut self) -> Vec<String> {
         Vec::new()
     }
@@ -594,6 +717,33 @@ pub fn brand() -> Box<dyn Brand> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_args_and_work_env_pin_copilot_home_proxy_and_deny_git() {
+        let base = vec![
+            "copilot".to_owned(),
+            "--output-format".to_owned(),
+            "json".to_owned(),
+        ];
+        let args = work_args(&base);
+        assert!(args.contains(&"--disable-builtin-mcps".to_owned()));
+        assert!(args.contains(&"--allow-all-tools".to_owned()));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--deny-tool", "shell(git *)"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--deny-tool", "write(.git/**)"]));
+
+        let mut env = vec![("COPILOT_HOME".to_owned(), "/bad".to_owned())];
+        work_env(&mut env, Path::new("/tmp/copilot-state"), 19002);
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "COPILOT_HOME" && v == "/tmp/copilot-state"));
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "HTTPS_PROXY" && v == "http://127.0.0.1:19002"));
+    }
 
     #[test]
     fn copilot_binary_name_matches_plain_and_path() {
@@ -1223,5 +1373,20 @@ mod tests {
                 "reason: prompt_flag_in_words {a:?}"
             );
         }
+    }
+
+    /// A copilot seat has no tools: a line of a tool or a worker is on no list, named or not.
+    #[test]
+    fn any_copilot_tool_is_off_the_list() {
+        let used = |v: serde_json::Value| Copilot::default().tool_used()(&v);
+        assert!(Copilot::default().tools().is_empty());
+        assert_eq!(
+            used(json!({"type": "tool.execution_start", "data": {"toolName": "bash"}})).as_deref(),
+            Some("bash"),
+            "reason: copilot_tool_unseen"
+        );
+        assert!(used(json!({"type": "tool.execution_start"})).is_some());
+        assert!(used(json!({"type": "subagent.started", "data": {}})).is_some());
+        assert_eq!(used(json!({"type": "assistant.message", "data": {}})), None);
     }
 }

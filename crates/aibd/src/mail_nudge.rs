@@ -213,6 +213,16 @@ pub enum Step {
 
 /// `takes_input`: the seat's mode takes input now; `under_hour`: the seat has reminders left
 /// this hour.
+/// Whether a seat of `mode` is written a reminder: a seat that takes input, but not a 管理網站
+/// seat (it takes the owner's words only: no aibd line is typed into it, afb95 12-11 item 6,
+/// aeb5c 12-11).
+pub fn nudge_takes(mode: Option<&str>, dgrs_on: bool) -> bool {
+    if mode == Some(crate::site_seat::MODE) {
+        return false;
+    }
+    crate::seat_input::mode_takes_input(mode, dgrs_on)
+}
+
 pub fn step(takes_input: bool, under_hour: bool) -> Step {
     if takes_input && under_hour {
         Step::Write
@@ -327,8 +337,7 @@ pub async fn nudge(st: AppState, seat: String) {
         .iter()
         .find(|m| m.seat_id == seat)
         .and_then(|m| m.mode.clone());
-    let takes =
-        crate::seat_input::mode_takes_input(mode.as_deref(), crate::seat_input::dgrs_input_on());
+    let takes = nudge_takes(mode.as_deref(), crate::seat_input::dgrs_input_on());
     let how = step(takes, !takes || hour().take(&seat, Instant::now()));
     if how == Step::Write {
         let pairs: Vec<(&str, &str)> = rows

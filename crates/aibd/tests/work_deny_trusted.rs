@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! 3e53b 11-29 15:33 / 15:43 N1: a claude work seat, at open and at 重開, is started with aibd's
 //! own `<data>/trusted` in the sandbox's denyRead, and the status-line gate folded in after it

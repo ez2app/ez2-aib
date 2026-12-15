@@ -49,7 +49,7 @@ k '(rc === '\''site_receipt_bad'\'' && fd ? '\''(欄位 '\'' + fd + '\'')'\'' : 
 # SR12 欄位不核形狀(6770f 382fd2404c 拒絕形狀 {code, field})
 k 'typeof e.body.field === '\''string'\'' && /^[a-z_.]{1,40}$/.test(e.body.field) ? e.body.field : '\'''\''' 'typeof e.body.field === '\''string'\'' ? e.body.field : '\'''\'''
 # SR13 page_only 沒字(6770f 382fd2404c 拒絕形狀 {code, field})
-k 'page_only: '\''只有這台 AIB 的內建頁能登記測試容器'\'', ' ''
+k 'page_only: '\''只有這台 AIB 的內建頁能登記測試站'\'', ' ''
 # SSO1 送出別席的 seat_id(ebab8 22:39 已開席改帳號順序)
 k 'await act('\''seat_acct_order'\'', { seat_id: s.seat_id, ids });' 'await act('\''seat_acct_order'\'', { seat_id: S.seats[0].seat_id, ids });'
 # SSO2 改完沒重讀(ebab8 22:39 已開席改帳號順序)

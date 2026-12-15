@@ -1,6 +1,6 @@
 //! 「補登」換掉版本不對的那一筆 (Andy's n=60 try 11-29: Antigravity never opened; 3e53b 04:51 定稿;
 //! PLAN-n60four-08de5-1129 第 1 件). The session policy named `~/.local/bin/agy`, an old 1.2.17
-//! left there; the one AIB measured, 1.5.19, sat in `/opt/homebrew/bin`. Both are signed by the
+//! left there; the one AIB measured then, 1.5.19, sat in `/opt/homebrew/bin`. Both are signed by the
 //! same maker, the look takes the first signed one it meets, and a name already in the file is
 //! never changed by an add (session_policy_add N2): the seat was refused at every open
 //! (`agy_version`) and nothing on the page could put it right.
@@ -700,7 +700,7 @@ mod tests {
     fn an_entry_of_an_unmeasured_version_is_swapped_for_the_measured_one_in_a_fixed_folder() {
         let d = tempfile::tempdir().unwrap();
         let old = put(&d.path().join("local"), "agy", "1.2.17\n");
-        let new = put(&d.path().join("brew"), "agy", "1.5.19\n");
+        let new = put(&d.path().join("brew"), "agy", "1.5.29\n");
         let dirs = vec![d.path().join("local"), d.path().join("brew")];
         let ran = Mutex::new(Vec::new());
         let text = policy(&[("agy", old.as_path(), Some("TEAM123456"))]);
@@ -713,7 +713,7 @@ mod tests {
         );
         assert_eq!(
             (s.old_version.as_str(), s.new_version.as_str()),
-            ("1.2.17", "1.5.19"),
+            ("1.2.17", "1.5.29"),
             "reason: versions_not_said"
         );
         assert_eq!(s.signer.as_deref(), Some("TEAM123456"));
@@ -725,7 +725,7 @@ mod tests {
             "reason: measured_entry_swapped"
         );
         // the only better one is not its maker's: not taken, and never run
-        std::fs::write(&new, "UNSIGNED 1.5.19\n").unwrap();
+        std::fs::write(&new, "UNSIGNED 1.5.29\n").unwrap();
         ran.lock().unwrap().clear();
         let text = policy(&[("agy", old.as_path(), Some("TEAM123456"))]);
         assert!(
@@ -737,7 +737,7 @@ mod tests {
             ["1.2.17\n"],
             "reason: unsigned_file_run"
         );
-        std::fs::write(&new, "1.5.19\n").unwrap();
+        std::fs::write(&new, "1.5.29\n").unwrap();
         // the entry names another signer than the file has: left alone
         let text = policy(&[("agy", old.as_path(), Some("OTHERTEAM1"))]);
         assert!(
@@ -797,7 +797,7 @@ mod tests {
             new: new_p.clone(),
             signer: Some("EQHXZ8M8AV".into()),
             old_version: "1.2.17".into(),
-            new_version: "1.5.19".into(),
+            new_version: "1.5.29".into(),
             new_sha256: "cd".repeat(32),
         };
         let (a, b) = path_span(&old, "agy").expect("reason: entry_path_not_found");
@@ -841,7 +841,7 @@ mod tests {
             old_p.as_str(),
             new_p.as_str(),
             "1.2.17",
-            "1.5.19",
+            "1.5.29",
             "EQHXZ8M8AV",
             "cdcdcdcdcdcdcdcd",
         ] {
@@ -873,9 +873,9 @@ mod tests {
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
             p
         };
-        let good = prog("good.sh", "echo 1.5.19");
+        let good = prog("good.sh", "echo 1.5.29");
         for _ in 0..3 {
-            assert_eq!(version_kept(&good), "1.5.19\n");
+            assert_eq!(version_kept(&good), "1.5.29\n");
         }
         assert_eq!(runs(&good), 1, "reason: answering_program_run_again");
         let silent = prog("silent.sh", "exit 3");
@@ -902,10 +902,10 @@ mod tests {
             version_word("\n grok 1.0.70 (f50904eaee6c)\nmore\n"),
             "grok 1.0.70 (f50904eaee6c)"
         );
-        assert_eq!(version_word("1.5.19\u{1b}[31m\u{202e}"), "1.5.1931m");
+        assert_eq!(version_word("1.5.29\u{1b}[31m\u{202e}"), "1.5.2931m");
         assert_eq!(version_word(""), "");
         assert_eq!(version_word(&"9".repeat(200)).len(), 40);
-        assert_eq!(says_measured("agy", "1.5.19\n"), Some(true));
+        assert_eq!(says_measured("agy", "1.5.29\n"), Some(true));
         assert_eq!(says_measured("agy", "1.2.17\n"), Some(false));
         assert_eq!(says_measured("agy", ""), Some(false));
         assert_eq!(says_measured("claude", "2.1.332"), None);

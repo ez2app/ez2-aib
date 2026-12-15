@@ -1,0 +1,15 @@
+[package]
+name = "aib-capture"
+description = "The one program that holds macOS Screen Recording for AIB (afb95 DESIGN-screen-perm-seat-inherit-fix r0): aibd starts it disclaimed for the page's 📸, so no seat under aibd borrows the permission. Four modes: preflight, ask, select <fresh name in the capture folder>, expect."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# afb95 H: the capture calls stay in aib-sys (xtask SYS_ALLOWED)
+aib-sys = { path = "../aib-sys" }
+
+[lints]
+workspace = true

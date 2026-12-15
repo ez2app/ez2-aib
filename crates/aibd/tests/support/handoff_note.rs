@@ -23,7 +23,12 @@ fn find_db(dir: &Path) -> PathBuf {
 pub fn said(root: &Path, seat: &str) -> String {
     let store = aib_store::Store::open(&find_db(root)).unwrap();
     let cwd = store.seat_meta(seat).unwrap().unwrap().cwd;
-    let note = format!("{}/交接-{seat}.md", cwd.trim_end_matches('/'));
+    // joined, not written with a '/': Windows takes none in a `\\?\` path
+    let note = Path::new(&cwd)
+        .join(format!("交接-{seat}.md"))
+        .to_str()
+        .unwrap()
+        .to_owned();
     std::fs::create_dir_all(&cwd).unwrap();
     std::fs::write(&note, "handoff").unwrap();
     // set as seat_handoff sets it: a host seat may not call the act itself (host_seat_tools_only)

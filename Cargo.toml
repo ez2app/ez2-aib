@@ -19,6 +19,7 @@ members = [
     "crates/aib-flaky",
     "xtask",
     "crates/aib-cloud-host",
+    "crates/aib-cloud-mail",
     "crates/aib-login-ticket",
     "crates/aib-cloud-cli",
     "crates/aib-signlint",
@@ -56,10 +57,11 @@ members = [
     "crates/aib-mergecheck",
     "crates/aib-notify",
     "crates/aib-wincheck",
+    "crates/aib-capture",
 ]
 
 [workspace.package]
-version = "0.2.0-preview.20"
+version = "0.2.0-preview.21"
 edition = "2021"
 license = "Apache-2.0"
 rust-version = "1.99"

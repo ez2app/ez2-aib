@@ -23,6 +23,20 @@ fn args_of(cwd: &std::path::Path) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// The seat's starts once there are `n`, each a whole line: "running" is said before the fake
+/// provider has written its argv.
+async fn started(cwd: &std::path::Path, n: usize, reason: &str) -> Vec<(String, Vec<String>)> {
+    let end = Instant::now() + Duration::from_secs(15);
+    loop {
+        let t = std::fs::read_to_string(cwd.join("fake-provider-args.log")).unwrap_or_default();
+        if t.ends_with('\n') && t.lines().count() >= n {
+            return args_of(cwd);
+        }
+        assert!(Instant::now() < end, "reason: {reason} {t:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 fn after(a: &[String], flag: &str) -> Option<String> {
     a.iter().position(|w| w == flag).map(|i| a[i + 1].clone())
 }
@@ -41,8 +55,8 @@ async fn a_running_seat_comes_back_with_its_conversation_after_aibd_restarts() {
         .call("DELETE", &format!("/api/v1/sessions/{sb}"), None, None)
         .await;
     assert!(r.code < 300, "{} {}", r.code, r.body);
+    let first = started(&wa, 1, "first_start_not_seen").await;
     d.shutdown().await;
-    let first = args_of(&wa);
     assert_eq!(first.len(), 1, "{first:?}");
     let conv = after(&first[0].1, "--session-id").unwrap();
     // the seat had a turn: claude kept its conversation (the fake provider keeps none)
@@ -67,7 +81,7 @@ async fn a_running_seat_comes_back_with_its_conversation_after_aibd_restarts() {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let again = args_of(&wa);
+    let again = started(&wa, 2, "second_start_not_seen").await;
     assert_eq!(again.len(), 2, "{again:?}");
     assert_eq!(
         after(&again[1].1, "--resume").as_deref(),
