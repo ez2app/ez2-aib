@@ -3435,8 +3435,8 @@
       const next = L.slice(i + 1).concat(L.slice(0, Math.max(0, i))).find((a) => a !== inUse && a.state === 'ok');
       head = `接力順序 ${L.map((_, q) => ACH_NO[q] || q + 1).join('→')} · 用到上限自動換下一個 · ${got}`;
       accts = L.map((a, q) => {
-        const name = a.label || (a.first ? '原本的登入' : a.id), r = typeof arReset === 'function' ? arReset(a, nowS) : 0;
-        const tag = inUse && inUse.id === a.id ? '<span class="actag use">使用中</span>' : a.state === 'limit' ? `<span class="actag full">上限${r ? ' · ' + esc(arHm(r)) + ' 恢復' : ''}</span>` : a.state === 'relogin' ? '<span class="actag full">要重綁</span>' : next && next.id === a.id ? '<span class="actag next">下一個</span>' : '<span class="actag next">待命</span>';
+        const name = a.label || (a.first ? '原本的登入' : a.id), lu = Number(a.limited_until), r = lu > nowS ? lu : typeof arReset === 'function' ? arReset(a, nowS) : 0; // limited_until(含 regain 日期)優先;跨日寫 M/D HH:MM
+        const tag = inUse && inUse.id === a.id ? '<span class="actag use">使用中</span>' : a.state === 'limit' ? `<span class="actag full">上限${r ? ' · ' + esc(new Date(r * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(r) : acMdHm(r * 1000)) + ' 恢復' : ''}</span>` : a.state === 'relogin' ? '<span class="actag full">要重綁</span>' : next && next.id === a.id ? '<span class="actag next">下一個</span>' : '<span class="actag next">待命</span>';
         const uRows = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? mine : []);
         return `<div class="acpa"><div class="acpl"><span class="acpe">${esc((ACH_NO[q] || q + 1 + '.') + ' ' + name)}</span><span class="acplan unk">方案未知</span>${tag}</div>${achMini(uRows)}</div>`;
       }).join('');
@@ -3523,7 +3523,7 @@
     const A = S.ar || (S.ar = { ord: {}, msg: {}, del: '' });
     if (A.loading || (!force && A.at && Date.now() - A.at < 60000)) return;
     A.loading = true;
-    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {}, seat_accounts: r && r.seat_accounts && typeof r.seat_accounts === 'object' && !Array.isArray(r.seat_accounts) ? r.seat_accounts : {}, seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : {}, seat_relay_owner: r && Array.isArray(r.seat_relay_owner) ? r.seat_relay_owner : [] }; A.err = ''; }
+    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? arHeld(r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts))) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {}, seat_accounts: r && r.seat_accounts && typeof r.seat_accounts === 'object' && !Array.isArray(r.seat_accounts) ? r.seat_accounts : {}, seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : {}, seat_relay_owner: r && Array.isArray(r.seat_relay_owner) ? r.seat_relay_owner : [] }; A.err = ''; }
     catch (e) { A.err = arErr(e); }
     A.loading = false; A.at = Date.now();
     if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render(); // 開席視窗的帳號區(soHtml)與已開席的帳號順序(soSeatHtml)也讀這份
@@ -3549,6 +3549,9 @@
   // Andy 09:1x「每一個子帳號也應該要能選定自己獨立的瀏覽器」:每組存自己的瀏覽器(頁面 localStorage + 6770f acct_browser),重綁 / 加帳號開網址用這組的
   const arOn = (pv) => !!(arHas('acct_list') && S.ar && S.ar.d && S.ar.d.plugin_on && arAccts(pv).L.length); // 這家有帳號接力的清單
   function arInUse(pv) { const P = arAccts(pv).P, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; return L.find((a) => a.state === 'ok') || null; }
+  // 9ad07 12-15(Andy:順序是唯一規則):limited_until 還沒到的那組就是到上限(含 18992 讀到 regain 到 2027-01-01 的),aibd 的 state 還寫 ok 也一樣
+  //   ⇒ 讀進來就改成 limit:不寫「待命」、不當「下一個」、不當使用中(arInUse / 接力卡 / 點點都照 state)
+  function arHeld(L) { const nowS = Date.now() / 1000; for (const P of L) for (const a of P.accounts) if (a && a.state === 'ok' && Number(a.limited_until) > nowS) a.state = 'limit'; return L; }
   function arReset(a, nowS) { const t = (Array.isArray(a.usage) ? a.usage : []).filter((x) => x && typeof x.used_pct === 'number' && x.used_pct >= 100 && Number(x.resets_at) > nowS).map((x) => Number(x.resets_at)); return t.length ? Math.max(...t) : 0; }
   function arState(a, inUse, nowS) {
     // 18992 7f9ee9eb7c:limited_until = 這組什麼時候放出來(unix 秒);沒給才退用用量的重置時間。跨日寫 M/D HH:MM

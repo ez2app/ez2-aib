@@ -14291,37 +14291,22 @@ lateChecks.push((async () => {
   await A._enGo(R[1]);
   ok(calls[1] === 'acct_enable {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已重新啟用 Claude「公司 Key」'), 'reason: r40_acct_enable_flow ' + JSON.stringify(calls));
 })());
-// r40 AI 登入的「Key 優先(訂閱當備用)」(9ad07;DESIGN-keys-first-page-18992-1215):keys_first 且 api_key 的家才畫;開先講一次再本人驗證、關直接送;第一組是訂閱就提示、給排到前面
+// 順序就是唯一規則(Andy 12-15,9ad07 轉;18992 拿掉 acct_keys_first 與自動提升 / 收回):r40 AI 登入不再有 Key 優先開關、確認窗、「把 Key 排到前面」;
+// limited_until 還沒到的那組 = 到上限(含 regain 到 2027-01-01),aibd 的 state 還寫 ok 也一樣(r40 寫用完了 · 何時恢復,舊頁不寫待命、不當下一個 / 使用中)
 lateChecks.push((async () => {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
-  const calls = [], box = { innerHTML: '', querySelector: () => ({ focus() {} }) };
-  let KFV = false, err = null;
-  const CL = [];
-  const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, Error, Object, document: { getElementById: () => box, querySelector: () => null, addEventListener: (t, f) => { if (t === 'click') CL.push(f); } } };
-  ctx.window.r40owner = { act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); if (err) throw err; if (t === 'acct_keys_first') KFV = b.on; return { done: true, keys_first: b.on }; }, said: () => '' };
+  ok(!/acct_keys_first|data-r40kf|r40kfw|Key 優先|kfGo|kfOrder/.test(ac), 'reason: r40_acct_no_keys_first');
+  const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, Error, Object, document: { getElementById: () => null, querySelector: () => null, addEventListener: () => {} } };
   vm.createContext(ctx); vm.runInContext(ac, ctx);
-  const A = ctx.window.r40acct;
-  A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [
-    { provider: 'claude', api_key: true, keys_first: KFV, accounts: [{ id: 'claude', first: true, method: 'oauth', usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', usage: [] }] },
-    { provider: 'grok', api_key: false, keys_first: false, accounts: [{ id: 'grok', first: true, method: 'oauth', usage: [] }] },
-    { provider: 'codex', api_key: true, accounts: [{ id: 'codex', first: true, method: 'oauth', usage: [] }] }] } : {}) });
+  const A = ctx.window.r40acct, far = Math.floor(Date.now() / 1000) + 86400 * 20, d = new Date(far * 1000), w = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', api_key: true, keys_first: true, accounts: [{ id: 'claude', first: true, method: 'oauth', state: 'ok', usage: [] }, { id: 'claude:k', label: 'Ez2SHOP', method: 'api_key', state: 'ok', limited_until: far, usage: [] }] }] } : {}) });
   await new Promise((r) => setTimeout(r, 5));
-  const h0 = A.body() || '';
-  ok(h0.includes('<b>Claude · Key 優先(訂閱當備用)</b><button type="button" class="tg" role="switch" aria-checked="false" aria-label="Claude Key 優先(訂閱當備用)" data-r40kf="claude"></button><small>訂閱優先:訂閱用到上限才用 Key,訂閱一恢復就自動搬回第一。</small>')
-    && !h0.includes('data-r40kf="grok"') && !h0.includes('data-r40kf="codex"') && h0.indexOf('data-r40kf') < h0.indexOf('<h4>先用哪個') && !h0.includes('r40kfw'), 'reason: r40_acct_kf_rows ' + h0.slice(0, 400));
-  { const g = { dataset: { r40kf: 'claude' }, disabled: false, hasAttribute: (x) => x === 'data-r40kf' }; for (const f of CL) f({ target: { closest: (q) => (q.includes('[data-r40kf]') ? g : null) }, preventDefault() {}, stopImmediatePropagation() {} }); } // 點開關(關著)⇒ 先講一次,不送
-  const asked = calls.length === 0 && box.innerHTML.includes('<div class="ov"><div class="sys" role="dialog"') && box.innerHTML.includes('要按一次指紋。已經開著的席不會中途換帳號,下次清空或重開時才照新的順序。') && box.innerHTML.includes('data-r40kfok');
-  await A._kfGo('claude', true); await new Promise((r) => setTimeout(r, 5));
-  const h1 = A.body() || '';
-  ok(asked && calls[0] === 'acct_keys_first {"provider":"claude","on":true}' && h1.includes('aria-checked="true"') && h1.includes('先照順序用 API Key;Key 都用到上限才用訂閱。訂閱恢復時不會自動搬回第一。') && h1.includes('Claude 已改成 Key 優先;第一個還是訂閱,要先用 Key 請把 Key 排到前面'), 'reason: r40_acct_kf_on ' + JSON.stringify(calls));
-  ok(h1.includes('<small class="r40kfw" data-st="color:var(--red)">Key 優先開著,但第一個是訂閱:要先用 Key 請把 Key 排到前面。 <button type="button" data-r40kford="claude"') && (h1.match(/r40kfw/g) || []).length === 1, 'reason: r40_acct_kf_warn');
-  await A._kfOrder('claude');
-  ok(calls[1] === 'acct_order {"provider":"claude","ids":["claude:k","claude"]}', 'reason: r40_acct_kf_order ' + calls[1]);
-  await A._kfGo('claude', false); await new Promise((r) => setTimeout(r, 5));
-  ok(calls[2] === 'acct_keys_first {"provider":"claude","on":false}' && (A.body() || '').includes('Claude 已改回訂閱優先'), 'reason: r40_acct_kf_off ' + calls[2]);
-  err = { code: 'HTTP 409', body: { reason: 'no_key_account' } }; await A._kfGo('claude', true);
-  const b1 = A.body() || ''; err = { body: { reason: 'keys_first_off_already' } }; await A._kfGo('claude', false);
-  ok(b1.includes('沒打開 Key 優先:這一家還沒有 API Key 帳號') && (A.body() || '').includes('Claude 本來就是訂閱優先'), 'reason: r40_acct_kf_why');
+  const h = A.body() || '';
+  ok(!/Key 優先|data-r40kf/.test(h) && h.includes('<b>Claude Ez2SHOP</b><span class="st bad">用完了 · ' + w + ' 恢復</span>'), 'reason: r40_acct_held_is_limit ' + h.slice(0, 500));
+  const wsrc = ws.slice(ws.indexOf('  function arHeld('), ws.indexOf('\n', ws.indexOf('  function arHeld(')));
+  const sb = {}; vm.createContext(sb); vm.runInContext(wsrc + '\nthis.f = arHeld;', sb);
+  const L = sb.f([{ accounts: [{ id: 'a', state: 'ok', limited_until: far }, { id: 'b', state: 'ok', limited_until: 1 }, { id: 'c', state: 'relogin', limited_until: far }] }]);
+  ok(L[0].accounts.map((x) => x.state).join() === 'limit,ok,relogin' && ws.includes("providers: r && Array.isArray(r.providers) ? arHeld(r.providers.filter("), 'reason: ar_held_is_limit ' + JSON.stringify(L));
 })());
 // 席實際用的帳號與要本人按才換的席(18992 d6db661e8a,9ad07):接力卡先讀 seat_running 再讀 seat_accounts;seat_relay_owner 的席不寫自動輪替;r40 幾位在用照 seat_running 數
 {

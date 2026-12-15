@@ -280,16 +280,6 @@ k r40/r40-host.js "<iframe class=\"r40ezf\" data-r40ezf title=\"Ez2 主機\" src
 k ws.js "  const R40_EZ = R40_FRAME && document.documentElement.dataset.part === 'ez2';" "  const R40_EZ = false;"
 # CK135 打開整頁不接 Ez2 那一框(r40_ez_page)
 k r40/r40-data.js "if (k === 'host') window.r40host.full();" ""
-# CK136 Key 優先開關畫給不收 Key 的家(r40_acct_kf_rows;9ad07 Key 優先)
-k r40/r40-acct.js "P.api_key === true && typeof P.keys_first === 'boolean'" "typeof P.keys_first === 'boolean'"
-# CK137 開 Key 優先不先講一次就送(r40_acct_kf_on)
-k r40/r40-acct.js "if (P.keys_first === true) kfGo(pv, false); else kfAsk(pv);" "kfGo(pv, P.keys_first !== true);"
-# CK138 開著第一組是訂閱不提示(r40_acct_kf_warn)
-k r40/r40-acct.js "L.length && L[0].method !== 'api_key' && L.some((a) => a.method === 'api_key')" "false"
-# CK139 排到前面不是 Key 在前(r40_acct_kf_order)
-k r40/r40-acct.js "const ids = L.filter((a) => a.method === 'api_key').concat(L.filter((a) => a.method !== 'api_key')).map((a) => a.id);" "const ids = L.map((a) => a.id);"
-# CK140 已經是那個狀態當成錯(r40_acct_kf_why)
-k r40/r40-acct.js "if (c === 'keys_first_off_already') { ST.msg = N + ' 本來就是訂閱優先'; ST.bad = false; }" "if (false) { }"
 # CK141 藍沒配 39ac5 的 --gold3(r40_look_accent_set;9ad07 佈景補色)
 k r40/r40-extra.css "--gold2:#8ac2ff;--gold3:#3596e7;" "--gold2:#8ac2ff;"
 # CK142 小工具列的框線寫死金色(r40_look_accent_set)
@@ -332,3 +322,7 @@ k r40/r40-chat-data.js "if (Number.isFinite(v)) resPush('cpu'," "if (true) resPu
 k r40/r40-chat-data.js "parent.postMessage({ r40resfill: 1 }, location.origin);" "void 0;"
 # CK161 外框不轉 {res}(r40_cpu_refill)
 k r40/r40-data.js "CW.f.contentWindow.postMessage({ res: (r && r.value) || 'real' }, location.origin); }" "}"
+# CK162 limited_until 還沒到但 state ok 的那組照樣寫剩幾 %(r40_acct_held_is_limit;9ad07 12-15 到上限照實)
+k r40/r40-acct.js "if (a.state === 'limit' || left === 0 || Number(a.limited_until) > nowS) {" "if (a.state === 'limit' || left === 0) {"
+# CK163 舊頁把 regain 還沒到的那組寫成待命(ar_held_is_limit)
+k ws.js "if (a && a.state === 'ok' && Number(a.limited_until) > nowS) a.state = 'limit'; return L; }" "return L; }"
