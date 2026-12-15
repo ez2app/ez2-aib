@@ -1,7 +1,9 @@
 //! S89-events-push (a9136 11-18, ORDER-workspace-519d0-1118 第三波 2; ADR 0003): events over
 //! SSE, so a page stops asking every 2 seconds. `GET /api/v1/events/stream[?cursor=N]
-//! [&aggregate_id=…]` (or the `Last-Event-ID` header) answers `text/event-stream`: every stored
-//! event after the cursor, then each new one as it is written. Each SSE message is one event,
+//! [&aggregate_id=…][&types=a,b][&from=now]` (or the `Last-Event-ID` header) answers
+//! `text/event-stream`: every stored event after the cursor, then each new one as it is written.
+//! `types` (b58db 12-16) sends only those types, stored or pushed; `from=now` starts after the
+//! newest stored event (nothing older sent; a reconnect's `Last-Event-ID` still wins). Each SSE message is one event,
 //! `id:` its `global_seq`, `data:` the same object `GET /api/v1/events` lists.
 //!
 //! No timer: the store calls [`woke`] after each write it made ([`aib_store::Store::on_write`]),
@@ -103,10 +105,40 @@ fn grew_due(session: &str, now: std::time::Instant) -> bool {
     true
 }
 
+/// The type of a grew notice.
+pub const GREW_TYPE: &str = "session.output_grew";
+/// The types only pushed, never stored: a stream that names only these reads no stored event.
+pub const PUSHED_ONLY: [&str; 2] = [GREW_TYPE, crate::seat_watch::EVENT];
+
+/// Which types a stream sends (b58db 12-16): every one, or those `types=` named.
+#[derive(Clone, Debug)]
+pub struct Kinds(Option<Vec<String>>);
+
+impl Kinds {
+    /// `types=` read by the rule `GET /api/v1/events` reads it by; `None` when refused.
+    pub fn of(raw: Option<&str>) -> Option<Self> {
+        match raw.map(crate::api::events_types) {
+            None => Some(Self(None)),
+            Some(Some(t)) => Some(Self(Some(t))),
+            Some(None) => None,
+        }
+    }
+    /// Whether an event of type `t` is sent.
+    pub fn wants(&self, t: &str) -> bool {
+        self.0.as_ref().is_none_or(|v| v.iter().any(|x| x == t))
+    }
+    /// Whether a stored event can be one it sends (not when it names only pushed types).
+    pub fn reads_store(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|v| v.iter().any(|x| !PUSHED_ONLY.contains(&x.as_str())))
+    }
+}
+
 /// A grew notice as SSE: no `id:` (it is not stored and a reconnect does not ask for it).
 fn sse_grew(session: &str, last: i64, seg: u32) -> Event {
     let data = serde_json::json!({
-        "type": "session.output_grew",
+        "type": GREW_TYPE,
         "payload": {"session_id": session, "last": last, "seg": seg},
     });
     Event::default().data(data.to_string())
@@ -132,6 +164,10 @@ pub struct StreamQuery {
     /// The built-in page asks to be told of the system-wide keys ([`crate::hotkeys`]).
     #[serde(default)]
     keys: u8,
+    /// b58db 12-16: only these types, comma separated ([`Kinds`]).
+    types: Option<String>,
+    /// b58db 12-16: `now` ⇒ after the newest stored event; a cursor with it is refused.
+    from: Option<String>,
 }
 
 /// Where a stream starts: `Last-Event-ID` (a reconnect) wins over `?cursor=`; neither ⇒ 0.
@@ -187,6 +223,37 @@ pub async fn stream(
             &crate::guard::request_id(),
         );
     };
+    let bad = |field: &str| {
+        crate::guard::error_response(
+            aib_core::ErrorCode::InvalidRequest,
+            &format!("{field} is not one this stream takes"),
+            &crate::guard::request_id(),
+        )
+    };
+    let Some(kinds) = Kinds::of(q.types.as_deref()) else {
+        return bad("types");
+    };
+    let from_now = match (q.from.as_deref(), q.cursor) {
+        (None, _) => false,
+        (Some("now"), None) => true,
+        (Some("now"), Some(_)) => return bad("cursor with from"),
+        (Some(_), _) => return bad("from"),
+    };
+    let newest = if from_now {
+        let s = st.store.clone();
+        match tokio::task::spawn_blocking(move || s.latest_seq()).await {
+            Ok(Ok(n)) => Some(n),
+            _ => {
+                return crate::guard::error_response(
+                    aib_core::ErrorCode::Internal,
+                    "the newest event could not be read",
+                    &crate::guard::request_id(),
+                )
+            }
+        }
+    } else {
+        None
+    };
     let Some(slot) = Slot::take() else {
         let body = serde_json::json!({
             "code": "too_many_streams",
@@ -196,18 +263,22 @@ pub async fn stream(
         return (axum::http::StatusCode::TOO_MANY_REQUESTS, axum::Json(body)).into_response();
     };
     let mut wake = tick.subscribe();
-    let mut grew = GREW.get().map(tokio::sync::broadcast::Sender::subscribe);
+    let mut grew = GREW
+        .get()
+        .filter(|_| kinds.wants(GREW_TYPE))
+        .map(tokio::sync::broadcast::Sender::subscribe);
     // the stuck-alert plugin's facts (COUNCIL-r40-chat-next6 2, condition B): a built-in page's
     // stream only; listening keeps the minute pass running
-    let (mut watch_rx, listening) = if crate::seat_watch::reads(&c).await {
-        (
-            Some(crate::seat_watch::subscribe()),
-            Some(crate::seat_watch::Listening::start(&st)),
-        )
-    } else {
-        (None, None)
-    };
-    let mut cursor = start_at(&headers, q.cursor);
+    let (mut watch_rx, listening) =
+        if kinds.wants(crate::seat_watch::EVENT) && crate::seat_watch::reads(&c).await {
+            (
+                Some(crate::seat_watch::subscribe()),
+                Some(crate::seat_watch::Listening::start(&st)),
+            )
+        } else {
+            (None, None)
+        };
+    let mut cursor = start_at(&headers, newest.or(q.cursor));
     let (tx, rx) = mpsc::channel(BUFFER);
     let store = st.store.clone();
     let only = q.aggregate_id;
@@ -226,26 +297,32 @@ pub async fn stream(
             }
             // mark seen before reading: a write during the read wakes the next round
             wake.borrow_and_update();
-            loop {
-                let (s, o) = (store.clone(), only.clone());
-                let got = tokio::task::spawn_blocking(move || match o {
-                    Some(id) => s.events_for_after(&id, cursor, PAGE),
-                    None => s.events_after(cursor, PAGE),
-                })
-                .await;
-                let Ok(Ok(evs)) = got else {
-                    return;
-                };
-                let n = evs.len();
-                for e in evs {
-                    cursor = e.global_seq;
-                    // full ⇒ the page is too slow: end, it reconnects and catches up
-                    if tx.try_send(Ok(sse_of(&e))).is_err() {
+            // only pushed types named: nothing stored is read
+            if kinds.reads_store() {
+                loop {
+                    let (s, o) = (store.clone(), only.clone());
+                    let got = tokio::task::spawn_blocking(move || match o {
+                        Some(id) => s.events_for_after(&id, cursor, PAGE),
+                        None => s.events_after(cursor, PAGE),
+                    })
+                    .await;
+                    let Ok(Ok(evs)) = got else {
                         return;
+                    };
+                    let n = evs.len();
+                    for e in evs {
+                        cursor = e.global_seq;
+                        if !kinds.wants(&e.event_type) {
+                            continue;
+                        }
+                        // full ⇒ the page is too slow: end, it reconnects and catches up
+                        if tx.try_send(Ok(sse_of(&e))).is_err() {
+                            return;
+                        }
                     }
-                }
-                if n < PAGE as usize {
-                    break;
+                    if n < PAGE as usize {
+                        break;
+                    }
                 }
             }
             loop {
@@ -347,6 +424,37 @@ mod tests {
         assert_eq!(start_at(&h, Some(-3)), 0);
         h.insert("last-event-id", "42".parse().unwrap());
         assert_eq!(start_at(&h, Some(7)), 42);
+    }
+
+    /// b58db 12-16: `types=` keeps those types, stored or pushed; one naming only pushed types
+    /// reads no stored event; a name the events read refuses is refused.
+    #[test]
+    fn a_stream_sends_only_the_types_it_named() {
+        let all = Kinds::of(None).unwrap();
+        assert!(all.wants("seat.opened") && all.wants(GREW_TYPE) && all.reads_store());
+        let watch = Kinds::of(Some("seat.watch")).unwrap();
+        assert!(watch.wants("seat.watch"), "reason: named_type_dropped");
+        assert!(
+            !watch.wants("seat.opened") && !watch.wants(GREW_TYPE),
+            "reason: other_type_sent"
+        );
+        assert!(!watch.reads_store(), "reason: pushed_only_reads_store");
+        let both = Kinds::of(Some("seat.watch,seat.opened")).unwrap();
+        assert!(both.reads_store(), "reason: stored_type_not_read");
+        assert!(both.wants("seat.opened") && !both.wants("seat.closed"));
+        assert!(
+            Kinds::of(Some("Seat.Watch")).is_none(),
+            "reason: bad_types_taken"
+        );
+        assert!(Kinds::of(Some("")).is_none(), "reason: bad_types_taken");
+        // the pushed ones are only listened to when named
+        let src = include_str!("events_push.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        assert!(
+            code.contains(concat!(".filter(|_| kinds.wants(", "GREW_TYPE))"))
+                && code.contains(concat!("if kinds.wants(crate::seat_watch::", "EVENT)")),
+            "reason: unnamed_pushed_type_listened"
+        );
     }
 
     /// N1: at most STREAMS_MAX open at once; one closing frees its place.
