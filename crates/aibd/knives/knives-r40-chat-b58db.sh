@@ -121,4 +121,10 @@ k r40/r40-acct.js "const rl = a.method !== 'api_key' && RL[pv] ?" "const rl = RL
 k r40/r40-acct.js "let c = String(i.value || '').trim(); i.value = '';" "let c = String(i.value || '').trim();"
 # CK56 不是 https 的登入網址也照開(r40_acct_oauth_bad_url)
 k r40/r40-acct.js "const okUrl = (u) => (typeof u === 'string' && /^https:\\/\\/[a-z0-9.-]+\\//i.test(u) ? u : '');" "const okUrl = (u) => String(u || '');"
+# CK57 曲線一分鐘才量一次(展開看不到它動;r40_gauge_not_live;Andy 12-15 r40r)
+k r40/r40-chat-data.js "host(); setInterval(host, 10000);" "host(); setInterval(host, 60000);"
+# CK58 真量測又走 r40b 的重播(r40_gauge_not_live)
+k r40/chat-gauge13.js "const x=REC.live?raw(k,t):raw(k,(t+REC.span)%REC.span);" "const x=raw(k,(t+REC.span)%REC.span);"
+# CK59 沒有前幾名也畫「最吃記憶體的」空標題(r40_gauge_demo_words)
+k r40/chat-gauge13.js '${T&&T.length?`<h5>' '${T?`<h5>'
 [ -z "$KNIFE_MISS" ] || exit 1
