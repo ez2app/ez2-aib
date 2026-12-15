@@ -78,7 +78,7 @@ k shell.js $'(p.d===\'—\'?r40data.todo(p.id===\'aiflow\'?\'flow.date\':\'proj.
 # RS29 畫面底下又空出預覽工具列的 54px(r40_no_toolbar_gap;9ad07 12-15)
 k r40-extra.css ":root{--bar:0px}" ":root{--bar:54px}"
 # RS30 角色後端沒有,卻寫「還沒設」充數(r40_todo_marked_people)
-k shell.js "<dd>\${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>" "<dd>\${a.role?ROLES[a.role]:'還沒設'}</dd>"
+k shell.js $'<dd>${a.role?ROLES[a.role]:r40data.todo(\'people.role\')}</dd>' $'<dd>${a.role?ROLES[a.role]:\'還沒設\'}</dd>'
 # RS31 全新用戶又用 r40b 的假人格 aib000/001/002,開席 persona_missing、一直「開啟中…」(r40_newuser_real_personas;9ad07 12-15 急件)
 k shell.js "A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(" "A:(S0real?D.people:NEWP).map("
 # RS32 開席失敗又畫成「開啟中…」(r40_open_fail_retry)
@@ -102,9 +102,7 @@ k shell.js '<button type="button" aria-pressed="false" data-todo="theme.more">�
 # RS41 左下外掛開關又只換樣子、不跳還沒接上(r40_todo_click_blocks_shell)
 k shell.js 'data-lbtg data-todo="plug.list"></button>' 'data-lbtg></button>'
 # RS42 按到還沒接上，外框自己的 click 照跑(語系 tile 走進假翻譯)(r40_todo_click_blocks_shell)
-k r40-data.js "e.preventDefault(); e.stopImmediatePropagation();
-    const lg = " "e.preventDefault(); e.stopPropagation();
-    const lg = "
+k r40-data.js $'e.preventDefault(); e.stopImmediatePropagation();\n    const lg = ' $'e.preventDefault(); e.stopPropagation();\n    const lg = '
 # RS43 上方「網站」頁又列示範網站(r40_shell_demo_not_fake)
 k shell.js "const DEMO={site:[]," "const DEMO={site:['門市官網'],"
 # RS44 「還沒接上」放回 #nst,在對話窗裡被暗底蓋住(r40_todo_click_blocks_shell)
@@ -124,8 +122,7 @@ k r40-fold.js "if (gone.has(f.folder_id)) return { type: 'folder_restore'" "if (
 # RS51 別的視窗改了分類夾,對話框的串流聽到也不告訴外框(r40_frame_flag)
 w "if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))" "if (false && blk.includes('\"nav_folders.changed\"'))"
 # RS52 外框收分類夾通知不核來源(r40_pm_recv_origin)
-k r40-fold.js "      if (e.origin !== location.origin) return;
-      if (!e.data || e.data.r40fold !== 1) return;" "      if (!e.data || e.data.r40fold !== 1) return;"
+k r40-fold.js $'      if (e.origin !== location.origin) return;\n      if (!e.data || e.data.r40fold !== 1) return;' '      if (!e.data || e.data.r40fold !== 1) return;'
 # RS53 送了一筆後重讀,中間有別的視窗寫了也照比照送,把別人刪的夾建回來(r40_fold_race_stops)
 k r40-fold.js "if (typeof r.rev !== 'number' || t2.rev !== r.rev) {" "if (false) {"
 # RS54 那一家查不到模型清單時,預設模型又寫回「沒有版號紀錄」(r40_model_none_dash)
@@ -183,7 +180,7 @@ k r40-data.js "    if (tasks.length) put();" "    void tasks;"
 # RS80 那一列的日期拿第一個專案的，不是最新的(r40_flow_row)
 k r40-data.js ".sort((a, b) => Date.parse(b) - Date.parse(a))[0];" "[0];"
 # RS81 小項又寫死「/ 10」(r40_shell_tree_real_stations)
-k shell.js "\${dn(n)} / \${n.s.length}" "\${dn(n)} / 10"
+k shell.js '${dn(n)} / ${n.s.length}' '${dn(n)} / 10'
 # RS82 百分比又照十站算(七站的規章到不了 100%)(r40_shell_tree_pc_by_length)
 k shell.js "a+(x.s.length?dn(x)/x.s.length:0),0)/L.length*100)" "a+dn(x),0)/L.length*10)"
 # RS83 按樹裡別的專案不帶 pj,流程頁開錯專案(r40_shell_tree_split_rules)
@@ -245,7 +242,7 @@ k r40-chat-data.js "if (SHOT_ID.test(u) && IMG[u]) { ids.push(u); continue; }" "
 # RS111 圖送不出去時整句都沒了(r40_grp_img_fail_drops_text)
 k r40-chat-data.js "if (body === IMG_ONLY) throw e; delete b.media; };" "throw e; };"
 # RS112 截圖回來的不是 png 也照樣放進要送的圖(r40_grp_shot_flow)
-k r40-chat-data.js "|| !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(r.data_base64)) throw new Error" ") throw new Error"
+k r40-chat-data.js '|| !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(r.data_base64)) throw new Error' ') throw new Error'
 # RS113 截好的圖沒放進要送的圖(r40_grp_shot_flow)
 k r40-chat-data.js "if (window.__compose) window.__compose.add(id); };" "};"
 # RS114 只有圖、又送不進去時，圖跟著不見(要再截一次)(r40_grp_img_fail_drops_text)
