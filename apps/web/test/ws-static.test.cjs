@@ -12432,7 +12432,7 @@ const shortcutChecks = (async () => {
   ok(body.includes("const vp = VER.base === null && S.verP; if (vp) S.verP = null;") && body.includes("await (vp || soft(get('/api/v1/version')))"), 'reason: perf_vercheck_asks_version_again');
 }
 // 9ad07 12-15 ⌘R 慢(B):開頁每席只讀最後 SEG_FIRST 行;往上捲、跟上新行照舊每次 SEG_N
-ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.exec(ws)[1]) <= 200 && ws.includes("      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);") && !ws.includes("get(segBase(id) + '?limit=' + SEG_N)"), 'reason: perf_first_screen_reads_500_lines');
+ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.exec(ws)[1]) <= 200 && ws.includes("      const r = await get(segBase(id) + '?limit=' + SEG_FIRST + outMb());") && !ws.includes("get(segBase(id) + '?limit=' + SEG_N)"), 'reason: perf_first_screen_reads_500_lines');
 // aeb5c REVIEW ff148d45a M2:@ 清單關著不建(每分鐘 4.8k 節點);打 @ 時 atFill 才填
 {
   const sw = ws.slice(ws.indexOf('  function sharedWin() {'), ws.indexOf('  function sharedWin() {') + 4000);
@@ -12470,7 +12470,7 @@ ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.
     const asked = [], total = o.total;
     const row = (n) => ({ n, sequence: n, seg: 1, type: 'session.output', occurred_at: 't', payload: { line: '{}' } });
     const box = {
-      S: { version: o.noVer ? undefined : { capabilities: { routes: o.routes || ['/api/v1/sessions/{id}/output/segments'] } }, out: {}, tlFree: !!o.free },
+      S: { version: o.noVer ? undefined : { capabilities: Object.assign({ routes: o.routes || ['/api/v1/sessions/{id}/output/segments'] }, o.mb ? { output_max_bytes: true } : {}) }, out: {}, tlFree: !!o.free },
       esc: (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
       render() {}, renderSoft() {}, guideNudge() { box.nudged = (box.nudged || 0) + 1; }, token: () => 'tok', TAB: '0123456789abcdef',
       get: (p) => {
@@ -12483,16 +12483,35 @@ ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.
         else if (a != null) { L = []; for (let n = Number(a) + 1; n <= Math.min(total, Number(a) + lim); n++) L.push(row(n)); }
         else { L = []; for (let n = Math.max(1, total - lim + 1); n <= total; n++) L.push(row(n)); }
         if (o.mangle) L = o.mangle(L, p);
-        return Promise.resolve({ output: L, next: L.length ? L[L.length - 1].n : null, prev: L.length ? L[0].n : null, more_before: L.length ? L[0].n > 1 : false });
+        // R2 假 aibd:帶 max_bytes ⇒ 一次最多 fit 行(after 從舊的留、其餘從新的留),trunc 裡的行截掉並標 truncated;不帶 ⇒ 全文
+        let more_after;
+        if (q.get('max_bytes') != null && o.fit && L.length > o.fit) { if (a != null) { L = L.slice(0, o.fit); more_after = true; } else L = L.slice(-o.fit); }
+        if (o.trunc) L = L.map((x) => (o.trunc.includes(x.n) ? Object.assign({}, x, { payload: q.get('max_bytes') != null ? { line: '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu_' + x.n + '","content":"aaaa', truncated: true, line_bytes: 40960 } : { line: JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu_' + x.n, content: '全文' }] } }) } }) : x));
+        return Promise.resolve(Object.assign({ output: L, next: L.length ? L[L.length - 1].n : null, prev: L.length ? L[0].n : null, more_before: L.length ? L[0].n > 1 : false }, more_after ? { more_after } : {}));
       },
       fetch: (u, i) => { asked.push('FETCH ' + u + ' ' + ((i && i.headers && i.headers.Authorization) || '')); return Promise.resolve(o.file || { ok: false, status: 403, json: () => Promise.resolve({ code: 'owner_page_only' }), headers: { get: () => '' } }); },
       FileReader: function () { this.readAsDataURL = (b) => { this.result = o.dataUrl || 'data:image/png;base64,AAAA'; this.onload(); }; }, TextDecoder, Uint8Array,
     };
-    vm.createContext(box); vm.runInContext((o.src ? o.src(ws.slice(gA, gB)) : ws.slice(gA, gB)) + '\nthis.X = { loadOutSeg, loadOutBefore, segBar, segOn, segKnown, outText, outFilesHtml, outFileOpen, OUT_IMG, segLoadList };', box);
+    vm.createContext(box); vm.runInContext((o.src ? o.src(ws.slice(gA, gB)) : ws.slice(gA, gB)) + '\nthis.X = { loadOutSeg, loadOutBefore, outLineFull, segBar, segOn, segKnown, outText, outFilesHtml, outFileOpen, OUT_IMG, segLoadList };', box);
     return { X: box.X, S: box.S, asked, box };
   };
   const ns = (o) => o.items.map((x) => x.n);
   const contiguous = (a) => a.every((n, i) => !i || n === a[i - 1] + 1);
+  // 18992 R2(435d715767):capabilities.output_max_bytes ⇒ 三種讀都帶 max_bytes=262144;after 停在中間(more_after)接著讀;截掉的那一行點開不帶 max_bytes 讀一行
+  lateChecks.push((async () => {
+    let T = mkSeg({ total: 30, mb: true, fit: 10 }); await T.X.loadOutSeg('s1'); const o = T.S.out.s1;
+    const T0 = mkSeg({ total: 30 }); await T0.X.loadOutSeg('s1');
+    ok(T.asked[0] === '/api/v1/sessions/s1/output?limit=100&max_bytes=262144' && T0.asked[0] === '/api/v1/sessions/s1/output?limit=100' && ns(o).join() === '21,22,23,24,25,26,27,28,29,30' && o.more === true && o.prev === 21, 'reason: out_max_bytes_first ' + T.asked[0] + ' ' + T0.asked[0]);
+    const T2 = mkSeg({ total: 55, mb: true, fit: 10 }); T2.S.out.s1 = o; await T2.X.loadOutSeg('s1');
+    const af = T2.asked.filter((p) => p.includes('after='));
+    ok(af.join(' ') === '/api/v1/sessions/s1/output?after=30&limit=500&max_bytes=262144 /api/v1/sessions/s1/output?after=40&limit=500&max_bytes=262144 /api/v1/sessions/s1/output?after=50&limit=500&max_bytes=262144' && ns(o)[ns(o).length - 1] === 55 && contiguous(ns(o)) && !o.gap, 'reason: out_max_bytes_after_goes_on ' + af.join(' ') + ' ' + ns(o).slice(-3));
+    await T2.X.loadOutBefore('s1');
+    ok(T2.asked[T2.asked.length - 1] === '/api/v1/sessions/s1/output?before=21&limit=500&max_bytes=262144' && ns(o)[0] === 11 && contiguous(ns(o)) && o.more === true && !o.gap, 'reason: out_max_bytes_before ' + T2.asked[T2.asked.length - 1]);
+    const T3 = mkSeg({ total: 30, mb: true, fit: 10, trunc: [25] }); await T3.X.loadOutSeg('s1'); const it = T3.S.out.s1.items.find((x) => x.n === 25); it._j = null; it._big = { tr: true };
+    const was = it.payload.truncated === true && it.payload.line_bytes === 40960;
+    const got = await T3.X.outLineFull('s1', 25);
+    ok(was && got === true && T3.asked[T3.asked.length - 1] === '/api/v1/sessions/s1/output?after=24&limit=1' && !it.payload.truncated && it.payload.line.includes('全文') && it._j === undefined && it._big === undefined, 'reason: out_truncated_line_reads_whole ' + T3.asked[T3.asked.length - 1]);
+  })());
   lateChecks.push((async () => {
     // 開頁:只讀最後 500 行,不從第 1 行讀起
     let T = mkSeg({ total: 45102 }); await T.X.loadOutSeg('s1'); let o = T.S.out.s1;
@@ -13953,6 +13972,20 @@ lateChecks.push((async () => {
   await A._enGo(R[1]);
   ok(calls[1] === 'acct_enable {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已重新啟用 Claude「公司 Key」'), 'reason: r40_acct_enable_flow ' + JSON.stringify(calls));
 })());
+// R2:這次讀才截掉的那一行(payload.truncated + line_bytes)收成一行「點開讀全文」,工具列寫「結果很長」;存的時候就截的(cut)照舊
+{
+  const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
+  const sb = { S: {} };
+  vm.createContext(sb);
+  const c1 = ws.indexOf('  const BIG_PEEK = '), c2 = ws.indexOf('\n', ws.indexOf('  const bigWord = ')) + 1;
+  vm.runInContext(`const esc = (x) => String(x).replace(/"/g, '&quot;');${ws.slice(c1, c2)}${fnSrc('bigRowHtml')} this.bigOut = bigOut; this.bigRowHtml = bigRowHtml; this.bigSet = bigSet;`, sb);
+  const it = { n: 25, payload: { line: '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu_25","content":"aaaa', truncated: true, line_bytes: 40960 } };
+  const b = sb.bigOut(it, it.payload), h = sb.bigRowHtml(it, it.payload, b, 'k', 's1');
+  const cut = { n: 3, payload: { line: '{"type":"user","x":"' + 'a'.repeat(3000), cut: true } }, hc = sb.bigRowHtml(cut, cut.payload, sb.bigOut(cut, cut.payload), 'k3', 's1');
+  sb.S.bigFull = { 's1:25': 1 }; const hl = sb.bigRowHtml(it, it.payload, b, 'k', 's1');
+  ok(b && b.tr === true && b.id === 'tu_25' && b.kb === 40 && h.includes('data-bigfull="s1" data-n="25"') && h.includes('這一則很長(約 40 KB),先沒讀全文 · 點開讀全文') && hc.includes('data-bigout="k3"') && !hc.includes('bigfull') && hl.includes(' disabled>') && hl.includes('讀取中…'), 'reason: out_truncated_row ' + h);
+  ok(ws.includes("res.big.tr ? '結果很長,下面點開讀全文' : '結果太大'") && ws.includes("const bf = x.closest('[data-bigfull]'); if (bf) { outLineFull(bf.dataset.bigfull, Number(bf.dataset.n)); return; }"), 'reason: out_truncated_click_wired');
+}
 // 每輪用量(18992 081c57d44b turn_usage;Andy 12-15:底列時間後面、複製前面 ——「18:03:06 · 🔑 12.3k token | 複製 | ☆」)
 {
   const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };

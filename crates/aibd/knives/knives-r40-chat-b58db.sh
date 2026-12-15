@@ -150,3 +150,11 @@ k ws.js "    if (!sum) return '';" ""
 [ -z "$KNIFE_MISS" ] || exit 1
 # CK70 收起的卡那一行沒有 token(turn_usage_on_folded_card;9ad07 12-15)
 k ws.js "\${open ? '' : tuHtml(tu)}<span class=\"msg-chv\"" "<span class=\"msg-chv\""
+# CK71 aibd 有 output_max_bytes 也不帶(out_max_bytes_first;18992 435d715767 R2)
+k ws.js "output_max_bytes === true ? '&max_bytes=' + OUT_MB : ''" "output_max_bytes === 'x' ? '&max_bytes=' + OUT_MB : ''"
+# CK72 往下讀停在中間(more_after)就不接著讀(out_max_bytes_after_goes_on)
+k ws.js "if (L.length < SEG_N && !(r.more_after === true && L.length)) break;" "if (L.length < SEG_N) break;"
+# CK73 讀全文那一行也帶 max_bytes ⇒ 又拿到截過的(out_truncated_line_reads_whole)
+k ws.js "'?after=' + (n - 1) + '&limit=1');" "'?after=' + (n - 1) + '&limit=1' + outMb());"
+# CK74 截掉的那一行當成「太大不顯示」(out_truncated_row)
+k ws.js "    if (p.truncated === true) {" "    if (false) {"

@@ -487,6 +487,10 @@
     return segOn();
   }
   const segBase = (id) => '/api/v1/sessions/' + encodeURIComponent(id) + '/output';
+  // 18992 R2(435d715767;DESIGN-r2-output-bytes):aibd 說 capabilities.output_max_bytes ⇒ 每次讀最多 OUT_MB 位元組(開頁、往下、往上都帶);
+  // 停在中間的 after 讀會說 more_after ⇒ 接著讀;單行太長 aibd 截掉並標 payload.truncated + line_bytes,點開才不帶 max_bytes 讀那一行全文
+  const OUT_MB = 262144;
+  const outMb = () => (S.version && S.version.capabilities && S.version.capabilities.output_max_bytes === true ? '&max_bytes=' + OUT_MB : '');
   const segNum = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
   // 一批行要自己接得上(n 每次 +1);回 [行, 接不接得上]
   function segRun(L) {
@@ -502,7 +506,7 @@
     let o = S.out[id];
     if (!o || !o.seg) {
       // 開頁:不帶 before / after = 最後 SEG_FIRST 行(不是從第 1 行讀起)
-      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);
+      const r = await get(segBase(id) + '?limit=' + SEG_FIRST + outMb());
       const [L, ok] = segRun(r.output);
       o = S.out[id] = { seg: true, items: L, next: segNum(r.next), prev: segNum(r.prev), more: r.more_before === true, gap: !ok };
       segLoadList(id);
@@ -513,14 +517,14 @@
     if (S.segInfo[id] && S.segInfo[id].dirty) segLoadList(id); // 開新段 / 收段 / 停存 / 續存的事件來過
     let added = 0;
     for (let i = 0; i < 6; i++) {
-      const r = await get(segBase(id) + '?after=' + (o.next == null ? 0 : o.next) + '&limit=' + SEG_N);
+      const r = await get(segBase(id) + '?after=' + (o.next == null ? 0 : o.next) + '&limit=' + SEG_N + outMb());
       const [L, ok] = segRun(r.output);
       if (!ok || (L.length && L[0].n !== (o.next == null ? 1 : o.next + 1))) o.gap = true; // 漏一批或重一批
       const fresh = segUp(L, o.next, Infinity); // 重的那幾行不再放進來
       o.items.push(...fresh); added += fresh.length;
       if (fresh.length && o.prev == null) o.prev = fresh[0].n;
       const nx = segNum(r.next); if (nx != null) o.next = nx;
-      if (L.length < SEG_N) break;
+      if (L.length < SEG_N && !(r.more_after === true && L.length)) break; // 位元組到了先停(more_after)⇒ 接著讀
     }
     // 貼底跟著新行走時,前面的留 SEG_KEEP 行;往上看(S.tlFree)時不丟,免得正在看的被拿掉
     if (o.items.length > SEG_KEEP && !S.tlFree) { o.items.splice(0, o.items.length - SEG_KEEP); o.prev = o.items[0].n; o.more = true; }
@@ -532,11 +536,25 @@
     if (n > 0 && typeof guideNudge === 'function') guideNudge();
     return n > 0;
   }
+  // R2:被這次讀截掉的那一行,不帶 max_bytes 讀它一行(?after=n-1&limit=1,aibd 現有的路);換掉這一行、清解析快取再畫
+  async function outLineFull(sid, n) {
+    const o = S.out[sid], it = o && Array.isArray(o.items) ? o.items.find((x) => x.n === n) : null;
+    if (!it || !Number.isInteger(n) || n < 1) return false;
+    S.bigFull = S.bigFull || {}; const k = sid + ':' + n; if (S.bigFull[k] === 1) return false;
+    S.bigFull[k] = 1; render();
+    try {
+      const r = await get(segBase(sid) + '?after=' + (n - 1) + '&limit=1');
+      const x = Array.isArray(r.output) ? r.output.find((y) => y && y.n === n) : null;
+      if (!x || !x.payload || x.payload.truncated === true) throw new Error('沒讀到這一行');
+      it.payload = x.payload; delete it._j; delete it._big; delete S.bigFull[k];
+      return true;
+    } catch (e) { S.bigFull[k] = '沒讀到,再點一次'; return false; } finally { render(); }
+  }
   async function loadOutBefore(id) {
     const o = S.out[id]; if (!o || !o.seg || !o.more || o.prev == null || o.loadingBefore) return 0;
     o.loadingBefore = true;
     try {
-      const r = await get(segBase(id) + '?before=' + o.prev + '&limit=' + SEG_N);
+      const r = await get(segBase(id) + '?before=' + o.prev + '&limit=' + SEG_N + outMb());
       const [L, ok] = segRun(r.output);
       if (!ok || (L.length && L[L.length - 1].n !== o.prev - 1)) o.gap = true;
       const old = segUp(L, null, o.prev);
@@ -6112,12 +6130,14 @@
   function bigOut(it, p) {
     if (it._big !== undefined) return it._big;
     const s = String(p.line || ''); let b = null;
-    if (p.cut === true || /^\s*\{"type":/.test(s)) { const m = /"tool_use_id"\s*:\s*"([A-Za-z0-9_-]{1,100})"/.exec(s); b = { id: m ? m[1] : '', kb: Math.max(1, Math.round(s.length / 1024)), cut: p.cut === true }; }
+    if (p.truncated === true) { const m = /"tool_use_id"\s*:\s*"([A-Za-z0-9_-]{1,100})"/.exec(s), lb = Number(p.line_bytes); b = { id: m ? m[1] : '', kb: Math.max(1, Math.round((lb > 0 ? lb : s.length) / 1024)), cut: false, tr: true }; } // R2:這次讀才截的,全文還在
+    else if (p.cut === true || /^\s*\{"type":/.test(s)) { const m = /"tool_use_id"\s*:\s*"([A-Za-z0-9_-]{1,100})"/.exec(s); b = { id: m ? m[1] : '', kb: Math.max(1, Math.round(s.length / 1024)), cut: p.cut === true }; }
     it._big = b; return b;
   }
   const bigSet = (R, it, p) => { const b = bigOut(it, p); if (b && b.id) R.set(b.id, { text: '', err: false, big: b }); };
   const bigWord = (b) => '約 ' + b.kb + ' KB' + (b.cut ? ' 以上' : '');
-  function bigRowHtml(it, p, b, key) {
+  function bigRowHtml(it, p, b, key, sid) {
+    if (b.tr) { const ld = S.bigFull && S.bigFull[sid + ':' + it.n], why = ld && ld !== 1 ? ' · ' + ld : ''; return `<div class="out big"><button type="button" class="bigx" data-bigfull="${esc(sid)}" data-n="${esc(String(it.n))}"${ld === 1 ? ' disabled' : ''}>這一則很長(約 ${esc(String(b.kb))} KB),先沒讀全文 · ${ld === 1 ? '讀取中…' : '點開讀全文'}${esc(why)}</button></div>`; }
     const open = !!(S.bigOpen && S.bigOpen.has(key)), s = String(p.line || '');
     return `<div class="out big"><button type="button" class="bigx" data-bigout="${esc(key)}" aria-expanded="${open}">一則工具結果太大(${esc(bigWord(b))}),已截斷,不顯示${open ? '' : ' · 點開看前 2 KB'}</button>${open ? `<pre class="bigpeek">${esc(s.slice(0, BIG_PEEK))}${s.length > BIG_PEEK ? '…' : ''}</pre>` : ''}</div>`;
   }
@@ -6127,7 +6147,7 @@
   const OUT_LOST = { text: '', err: false, lost: true };
   function wkHtml(c, res) {
     const id = String(c.id || ''), open = id && S.wkOpen && S.wkOpen.has(id), all = id && S.wkAll && S.wkAll.has(id);
-    const st = !res ? '<span class="wkst run">執行中</span>' : res.lost ? '<span class="wkst soft">沒有存</span>' : res.big ? `<span class="wkst soft">結果太大</span>` : res.err ? (String(res.text || '').trim() ? '<span class="wkst soft" title="指令跑完了,但回了不是 0 的結束碼(例:搜尋沒對到)。不一定是壞事,點開看輸出">回了失敗碼</span>' : '<span class="wkst bad">出錯</span>') : '<span class="wkst">▸</span>';
+    const st = !res ? '<span class="wkst run">執行中</span>' : res.lost ? '<span class="wkst soft">沒有存</span>' : res.big ? `<span class="wkst soft">${res.big.tr ? '結果很長,下面點開讀全文' : '結果太大'}</span>` : res.err ? (String(res.text || '').trim() ? '<span class="wkst soft" title="指令跑完了,但回了不是 0 的結束碼(例:搜尋沒對到)。不一定是壞事,點開看輸出">回了失敗碼</span>' : '<span class="wkst bad">出錯</span>') : '<span class="wkst">▸</span>';
     let body = '';
     if (open) {
       if (!res) body = '<div class="wkr na">還沒有結果</div>';
@@ -6262,7 +6282,7 @@
       if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err" data-k="e:${esc(String(it.event_id || it.sequence || it.occurred_at))}"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
       let j = null;
       j = lineJ(it, p);
-      if (!j || typeof j !== 'object') { const b = !j && bigOut(it, p); if (b) rows.push({ t: it.occurred_at, h: bigRowHtml(it, p, b, 'big:' + sid + ':' + (it.sequence ?? it.occurred_at)) }); else if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
+      if (!j || typeof j !== 'object') { const b = !j && bigOut(it, p); if (b) rows.push({ t: it.occurred_at, h: bigRowHtml(it, p, b, 'big:' + sid + ':' + (it.sequence ?? it.occurred_at), sid) }); else if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
       if (j.type === 'system' && j.subtype === 'init') { errAt = []; lastTx = null; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
         let tn = 0;
@@ -15899,6 +15919,7 @@
       }
     }
     const wa = x.closest('[data-wkall]'); if (wa) { S.wkAll = S.wkAll || new Set(); const k = wa.dataset.wkall; if (S.wkAll.has(k)) S.wkAll.delete(k); else S.wkAll.add(k); return render(); }
+    const bf = x.closest('[data-bigfull]'); if (bf) { outLineFull(bf.dataset.bigfull, Number(bf.dataset.n)); return; }
     const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) { S.bigOpen = S.bigOpen || new Set(); const k = bo.dataset.bigout; if (S.bigOpen.has(k)) S.bigOpen.delete(k); else S.bigOpen.add(k); return render(); }
     const wk = x.closest('[data-wk]'); if (wk && wk.dataset.wk) { S.wkOpen = S.wkOpen || new Set(); const k = wk.dataset.wk; if (S.wkOpen.has(k)) S.wkOpen.delete(k); else S.wkOpen.add(k); return render(); }
     const sp = x.closest('[data-stop]');
