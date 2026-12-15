@@ -476,5 +476,13 @@ k r40/widgets/stuck-alert/stuck-alert.js "ctx.badge.all(err ? {" "ctx.badge.all(
 k r40/widgets/r40-badge.js "if (M.has('*')) { out.push(M.get('*'));" "if (false) { out.push(M.get('*'));"
 # CK238 舊 aibd(404)也標讀不到(r40_stuck_unreadable)
 k r40/widgets/r40-badge.js "e.status === 404 ? null" "false ? null"
+# CK239 卡住提醒的串流沒帶 types,別種事件也收(r40_badge_stream_types;18992 f48c3b72bf)
+k r40/widgets/r40-badge.js "let r = await open(W.old ? STREAM_OLD : STREAM_NEW);" "let r = await open(STREAM_OLD);"
+# CK240 回 400 沒退回只帶 cursor 的寫法(r40_badge_stream_types)
+k r40/widgets/r40-badge.js "if (!W.old && r.status === 400) { W.old = true; r = await open(STREAM_OLD); }" "if (false) { W.old = true; }"
+# CK241 退回舊寫法後重連又先試新的(r40_badge_stream_types)
+k r40/widgets/r40-badge.js "await open(W.old ? STREAM_OLD : STREAM_NEW)" "await open(STREAM_NEW)"
+# CK242 串流改用 from=now:舊 aibd 忽略它、從 0 重播全部(r40_badge_stream_types)
+k r40/widgets/r40-badge.js "STREAM_NEW = '/api/v1/events/stream?cursor=9007199254740991&types=seat.watch'" "STREAM_NEW = '/api/v1/events/stream?types=seat.watch&from=now'"
 # CK243 卡住提醒自己讀時鐘(r40_stuck_no_own_timer;規格 r6 §2.3,aeb5c 測試座)
 k r40/widgets/stuck-alert/stuck-alert.js "if (now) last = now; now = last;" "now = now || Date.now();"

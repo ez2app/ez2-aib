@@ -5,7 +5,9 @@
    - 角標不擋點頭像：它在頭像裡面，點它就是點頭像。
    - ctx.minute(cb):全頁一個分鐘計時;分頁藏起來就停，回來馬上叫一次。外掛不准自己開計時器。
    - 資料流 seat.watch@1:先 GET /api/v1/seat-watch,之後收事件串流裡的 seat.watch(aibd 每分鐘比一次，只推變了的;{seat_id, gone} = 不在工作)。
-     串流從「現在」開始(cursor 給最大值，不重播舊事件);分頁藏起來就關、回來先重讀一次再開。舊 aibd 沒有這支(404)⇒ 不畫角標;
+     串流只要 seat.watch、從「現在」開始:?cursor=最大值&types=seat.watch(18992 f48c3b72bf:別種事件 aibd 不送、不重播舊事件)。
+     不用 from=now:舊 aibd 不認得 types / from 不會回 400,而是忽略、從 0 重播全部;帶 cursor 最大值,舊 aibd 就照舊只收之後推的、自己濾。
+     萬一回 400(types 不收)⇒ 改用只帶 cursor 的,這一頁之後都用舊的;分頁藏起來就關、回來先重讀一次再開。舊 aibd 沒有這支(404)⇒ 不畫角標;
      其他讀不到(403 使用者資料夾頁 / 5xx / 連不上)⇒ 訂閱者收到 (空, {code:'unreadable', status}),外掛用 ctx.badge.all() 在每個頭像標「讀不到」,不准畫成沒卡住(規格 r6 §7,afb95 3)。
    - hosts@1:GET /api/v1/hosts(誰拿著 / 排第一個等哪台測試機;aibd 自己快取 60 秒),外掛要用才讀，不定時。
    - 閒置 0 次重畫：角標的樣子沒變就不碰 DOM;沒有角標的頭像什麼都不畫。
@@ -78,7 +80,8 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(minT); minT = 0; } else if (MIN.size) minTick(); });
 
   /* ---------- seat.watch@1:讀一次 + 事件串流 ---------- */
-  const W = { facts: new Map(), ok: null, err: null, subs: new Set(), ctl: null, gen: 0, back: 0 };
+  const W = { facts: new Map(), ok: null, err: null, subs: new Set(), ctl: null, gen: 0, back: 0, old: false };
+  const STREAM_NEW = '/api/v1/events/stream?cursor=9007199254740991&types=seat.watch', STREAM_OLD = '/api/v1/events/stream?cursor=9007199254740991';
   const emit = () => { for (const cb of [...W.subs]) { try { cb(W.facts, W.err); } catch (e) { /* 一個壞了不連累別的 */ } } };
   function take(f) {
     if (!f || typeof f !== 'object' || !f.seat_id) return false;
@@ -105,8 +108,9 @@
     const ctl = new AbortController(); W.ctl = ctl;
     let fed = false;
     try {
-      // cursor 給最大值:只收之後推的 seat.watch,不重播存著的事件
-      const r = await fetch('/api/v1/events/stream?cursor=9007199254740991', { headers: tabH({ Accept: 'text/event-stream', Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit', signal: ctl.signal });
+      const open = (u) => fetch(u, { headers: tabH({ Accept: 'text/event-stream', Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit', signal: ctl.signal });
+      let r = await open(W.old ? STREAM_OLD : STREAM_NEW);
+      if (!W.old && r.status === 400) { W.old = true; r = await open(STREAM_OLD); } // types 不收
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
       const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) {
