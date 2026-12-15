@@ -78,6 +78,8 @@ await shot('3b-sent');
 await ev(`(()=>{const i=${CD}.querySelector('#inp');i.focus();i.value='@';i.setSelectionRange(1,1);i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()`); await zz(1200);
 await shot('4a-at-menu');
 const picked = await ev(`(()=>{const d=${CD};const b=[...d.querySelectorAll('#atpop [data-seat]')].find(x=>/AIB 夥伴/.test(x.getAttribute('aria-label')||x.innerText));if(!b)return 'no item';for(const ty of ['pointerdown','mousedown','pointerup','mouseup'])b.dispatchEvent(new MouseEvent(ty,{bubbles:true}));b.click();return d.querySelector('#inp').value})()`);
+// Andy 12-15:點一下只是選取(可多選),Enter 才補名字
+await zz(300); await s('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
 await zz(600);
 await ev(`(()=>{const i=${CD}.querySelector('#inp');i.value=i.value.replace(/\\s*$/,' ')+'這句點名';i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()`); await zz(600);
 const typed = await ev(`${CD}.querySelector('#inp').value`);

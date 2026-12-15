@@ -12772,6 +12772,15 @@ lateChecks.push((async () => {
   ok(ws.includes("if (C[b] > 1 && raw.split('@' + b).slice(1).some((t) => !/^[·・]/.test(t))) amb.add(b);") && ws.includes("say('有兩位以上叫 ' + amb.join('、') + ',這句沒送;請從 @ 選單選(名字後面有席碼),或打 @席碼', 'err')") && !ws.includes('今晚的共同對話要 @ 誰'), 'reason: r40_same_name_hint');
   // 9ad07 12-15 急件 to_not_a_member:共同對話建好之後才開好的席要補進成員(讀串時、送出前、aibd 說不是成員時再補一次重送)
   ok(cd.includes('if (missing().length) openThread(SE).catch(') && cd.includes("members().then(() =>") && cd.includes("if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); }") && cd.includes('const known = (L) => L.filter((s) => FULL()[s.id]);') && !cd.includes('if (tid) openThread([s])'), 'reason: r40_late_seat_not_member');
+  // Andy 12-15 @ 選單鍵盤:預設全部、方向鍵照位置移、Shift / 點一下 = 加進或拿出、Enter 補名字、Esc 關;選取規則在 vm 裡跑
+  {
+    const m = cd.match(/  const AS = \{ open: false, sel: new Set\(\), cur: '' \};[\s\S]*?\n  function atToggle\(k\) \{[\s\S]*?\n  \}/);
+    ok(!!m, 'reason: r40_at_keys_missing');
+    const b = { getComputedStyle: () => ({ display: '' }), document: {} }; vm.runInNewContext((m ? m[0] : '') + ';this.T = atToggle; this.A = AS;', b);
+    b.A.sel = new Set(['all']); b.T('s1'); const a1 = [...b.A.sel].join(); b.T('s2'); const a2 = [...b.A.sel].join(); b.T('s1'); b.T('s2'); const a3 = [...b.A.sel].join(); b.T('s1'); b.T('all'); const a4 = [...b.A.sel].join();
+    ok(a1 === 's1' && a2 === 's1,s2' && a3 === 'all' && a4 === 'all', 'reason: r40_at_pick_rules ' + [a1, a2, a3, a4].join(' | '));
+    ok(cd.includes("if (e.shiftKey) atToggle(k); else AS.sel = new Set([k]);") && cd.includes("else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); atCommit(p); }") && cd.includes("else if (e.key === 'Escape')") && cd.includes("const words = K.map((k) => (k === 'all' ? '全部' : (window.__atWord ? window.__atWord(k) : k)));") && ws.includes('window.__atWord = (k) => atWord(k); window.__atClose = () => { S.atOpen = false;'), 'reason: r40_at_keys_wiring');
+  }
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }
@@ -12779,7 +12788,7 @@ lateChecks.push((async () => {
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
   // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 8 && ws.includes('const P = present().filter(inRoom);') && ws.includes("return !R || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 10 && ws.includes('const P = present().filter(inRoom);') && ws.includes("return !R || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

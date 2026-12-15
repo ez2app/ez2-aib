@@ -144,6 +144,79 @@
   }
   turns(); setInterval(turns, 3000);
 
+  /* ---------- @ 選單的鍵盤與多選(Andy 12-15 原話:「@預設選 全部,應該可以用 上/下/左/右 選要對話的 ai,shift按住加上下左右、
+     或點選可多選、或取消選取多ai,enter 後就將選中的回對話,準備送出接下來要打的對話」)----------
+     格子 = #atpop 裡看得到的 [data-gzall](r40b 的「@全部」)和 [data-at](ws.js 的席);'all' = 全部。
+     打開時選「全部」;方向鍵照畫面上的位置移一格(選取跟著走);Shift + 方向鍵 = 經過的那格加進 / 拿出選取;點一下 = 加進 / 拿出;
+     選了任何一位就不再是「全部」,全部拿掉就回到「全部」;Enter 把選的補成「@名字 」;Esc 關、不補 */
+  const AS = { open: false, sel: new Set(), cur: '' };
+  const atBox = () => { const p = document.getElementById('atpop'); return p && !p.hidden && p.offsetParent !== null ? p : null; };
+  const keyOf = (x) => (x.dataset.gzall || x.dataset.at === 'all' ? 'all' : x.dataset.at);
+  const cells = (p) => [...p.children].filter((x) => (x.dataset.gzall || x.dataset.at) && !x.hidden && getComputedStyle(x).display !== 'none');
+  function atFix(p) {
+    const C = cells(p), K = C.map(keyOf);
+    if (!AS.open) { AS.open = true; AS.sel = new Set([K.includes('all') ? 'all' : K[0]].filter(Boolean)); AS.cur = [...AS.sel][0] || ''; }
+    for (const k of [...AS.sel]) if (!K.includes(k)) AS.sel.delete(k);
+    if (!AS.sel.size && K.length) AS.sel.add(K.includes('all') ? 'all' : K[0]);
+    if (!K.includes(AS.cur)) AS.cur = [...AS.sel][0] || K[0] || '';
+    for (const x of C) { const k = keyOf(x); x.classList.toggle('atsel', AS.sel.has(k)); x.classList.toggle('atcur', k === AS.cur); x.setAttribute('aria-selected', AS.sel.has(k) ? 'true' : 'false'); }
+    p.setAttribute('role', 'listbox'); p.setAttribute('aria-multiselectable', 'true');
+    return C;
+  }
+  function atToggle(k) {
+    if (k === 'all') AS.sel = new Set(['all']);
+    else { AS.sel.delete('all'); AS.sel.has(k) ? AS.sel.delete(k) : AS.sel.add(k); if (!AS.sel.size) AS.sel.add('all'); }
+  }
+  // 照畫面位置找下一格:左右 = 同一列最近的;上下 = 上一列 / 下一列裡橫向最近的
+  function atMove(C, dir) {
+    const R = (x) => x.getBoundingClientRect(), cur = C.find((x) => keyOf(x) === AS.cur) || C[0]; if (!cur) return null;
+    const a = R(cur), cx = (r) => r.left + r.width / 2, cy = (r) => r.top + r.height / 2, row = (r) => Math.abs(cy(r) - cy(a)) < a.height / 2;
+    let L = C.filter((x) => x !== cur).map((x) => [x, R(x)]);
+    if (dir === 'ArrowLeft') L = L.filter(([, r]) => row(r) && cx(r) < cx(a)).sort((p, q) => cx(q[1]) - cx(p[1]));
+    else if (dir === 'ArrowRight') L = L.filter(([, r]) => row(r) && cx(r) > cx(a)).sort((p, q) => cx(p[1]) - cx(q[1]));
+    else {
+      const up = dir === 'ArrowUp', M = L.filter(([, r]) => (up ? cy(r) < cy(a) - a.height / 2 : cy(r) > cy(a) + a.height / 2));
+      if (!M.length) return null;
+      const y = up ? Math.max(...M.map(([, r]) => cy(r))) : Math.min(...M.map(([, r]) => cy(r)));
+      L = M.filter(([, r]) => Math.abs(cy(r) - y) < a.height / 2).sort((p, q) => Math.abs(cx(p[1]) - cx(a)) - Math.abs(cx(q[1]) - cx(a)));
+    }
+    return L.length ? L[0][0] : null;
+  }
+  function atCommit(p) {
+    const i = document.getElementById('inp'); if (!i) return;
+    const K = cells(p).map(keyOf).filter((k) => AS.sel.has(k));
+    const words = K.map((k) => (k === 'all' ? '全部' : (window.__atWord ? window.__atWord(k) : k)));
+    const c = i.selectionStart == null ? i.value.length : i.selectionStart, head = i.value.slice(0, c).replace(/[@＠][^\s@＠]*$/, ''), tail = i.value.slice(c);
+    const put = (head && !/\s$/.test(head) ? head + ' ' : head) + words.map((w) => '@' + w).join(' ') + ' ';
+    i.value = put + tail; i.setSelectionRange(put.length, put.length);
+    AS.open = false; i.dispatchEvent(new Event('input', { bubbles: true }));
+    if (window.__atClose) window.__atClose();
+    i.focus();
+  }
+  addEventListener('keydown', (e) => {
+    if (!e.target || e.target.id !== 'inp' || e.isComposing || e.keyCode === 229) return;
+    const p = atBox(); if (!p) { AS.open = false; return; }
+    const C = atFix(p); if (!C.length) return;
+    if (/^Arrow(Up|Down|Left|Right)$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault(); e.stopPropagation();
+      const n = atMove(C, e.key); if (!n) return;
+      const k = keyOf(n); AS.cur = k;
+      if (e.shiftKey) atToggle(k); else AS.sel = new Set([k]);
+      atFix(p); n.scrollIntoView && n.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); atCommit(p); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); AS.open = false; if (window.__atClose) window.__atClose(); }
+  }, true);
+  // 點一下 = 加進 / 拿出選取(不直接補字;Enter 才補)。比 ws.js 和 r40b 的點選都早接到,別的不再處理這一下
+  const atCell = (e) => { const p = atBox(), x = p && e.target && e.target.closest && e.target.closest('#atpop [data-gzall], #atpop [data-at]'); return x && p.contains(x) ? x : null; };
+  addEventListener('pointerdown', (e) => { const x = atCell(e); if (!x) return; e.preventDefault(); e.stopPropagation(); const p = atBox(); atFix(p); const k = keyOf(x); AS.cur = k; atToggle(k); atFix(p); const i = document.getElementById('inp'); if (i) i.focus(); }, true);
+  for (const t of ['mousedown', 'pointerup', 'mouseup', 'click']) addEventListener(t, (e) => { if (atCell(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // 選單打開、打字過濾、ws.js 重畫選單、r40b 補上「@全部」之後:重畫選取(一個畫格最多一次)
+  let atRaf = 0;
+  const atRepaint = () => { if (atRaf) return; atRaf = requestAnimationFrame(() => { atRaf = 0; const p = atBox(); if (p) atFix(p); else AS.open = false; }); };
+  addEventListener('input', (e) => { if (e.target && e.target.id === 'inp') atRepaint(); }, true);
+  new MutationObserver((L) => { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); })
+    .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
+
   /* ---------- 框線曲線:GET /api/v1/host 只有「現在」的記憶體、空間(MAP K10) ----------
      chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。
      CPU、溫度沒有資料:留空陣列,C8a 會當「讀不到」不畫(R40_TODO res.cpu / res.temp);十分鐘曲線也沒有,

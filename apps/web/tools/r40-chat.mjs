@@ -91,6 +91,8 @@ const BR = vm.runInNewContext('(' + m[1] + ')');
 const BK = { claude: 'bc', codex: 'bx', agy: 'bg', grok: 'bk', copilot: 'bp' };
 fs.writeFileSync(path.join(out, 'chat-brands.css'), '/* r40-chat C9:群組品牌小標(原本 chat-group40 用 JS 塞的 <style>) */\n' + Object.entries(BR).map(([k, u]) => `.gz-bm.${BK[k] || 'bn'} i{background-image:url("${u}")}`).join('') + '\n');
 fs.writeFileSync(path.join(out, 'chat-brands.js'), HEAD('ws.js RELOG_LOGO') + 'window.__BRANDS=' + JSON.stringify(BR) + ';\n');
+// C17(Andy 12-15 @ 選單鍵盤):選了的格子 = 金框 + 淡金底(同 r40b 的「@全部」);鍵盤停的那一格 = 焦點框
+css += '\n#atpop .atsel{border-color:#e8b83a!important;background:color-mix(in srgb,#e8b83a 16%,transparent)!important}#atpop .atcur{outline:2px solid #e8b83a;outline-offset:2px}\n';
 fs.writeFileSync(path.join(out, 'chat.css'), '/* 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(chat-css40.css + meet40.css + mg29/chat.css) */\n' + css.trim() + '\n');
 const tags = JS.map(([n]) => `<script src="${n}"></script>`).join('\n');
 fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>

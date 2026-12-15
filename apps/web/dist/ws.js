@@ -16119,6 +16119,8 @@
   function dropHintOff() { const on = !!S.dropHint && S.hint === S.dropHint; S.dropHint = ''; if (!on) return; S.hint = ''; S.hintKind = ''; render(); }
   // b58db 12-15(r40 M2):r40 對話層自己送共同對話(r40-chat-data.js __say),「已送給 / 沒送出」寫回這裡的提示列;只在 r40 框裡給
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };
+  // b58db 12-15(Andy:@ 選單用方向鍵 / Shift 多選 / Enter 補名字 / Esc 關):r40-chat-data.js 管選取,這裡給它補名字的字和關選單
+  if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { window.__atWord = (k) => atWord(k); window.__atClose = () => { S.atOpen = false; const p = document.getElementById('atpop'); if (p) p.hidden = true; }; }
   if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); S.dropHint = S.hint; render(); }; }
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
