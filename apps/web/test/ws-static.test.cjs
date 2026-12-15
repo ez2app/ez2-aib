@@ -13968,6 +13968,9 @@ lateChecks.push((async () => {
   K._apply({ accent: 'gold' }); LS['aib.r40.look'] = '{"accent":"<x>"}';
   ok(!('accent' in root.dataset) && K._read().accent === 'gold', 'reason: r40_look_apply');
   ok(ON.includes('storage') && ON.includes('click:cap') && cd.includes("lk.src = 'r40-look.js';"), 'reason: r40_look_frame_follows');
+  const accOk = (k) => { const r = (xc.match(new RegExp(':root\\[data-accent=' + k + '\\]\\{([^}]*)\\}')) || [])[1] || ''; return ['--gold:', '--gold2:', '--gold3:', '--gold-soft:', '--gold-pale:', '--gold-line:', '--gold-ink:', '--goldbg:', '--ink:'].every((v) => r.includes(v)); }; // 39ac5 的金色那一組藍 / 綠都要配到
+  const wc = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.css'), 'utf8');
+  ok(accOk('blue') && accOk('green') && !/:root\[data-theme=light\]\[data-accent=[a-z]+\]\{[^}]*--gold2:/.test(xc) && !/#c9982f(?!\))|#f0d68c(?!\))/.test(wc), 'reason: r40_look_accent_set');
   ok(xc.includes(':root[data-accent=blue]{--gold:#4da6ff;') && xc.includes(':root[data-accent=green]{--gold:#58c78b;') && xc.includes(':root[data-theme=light][data-accent] .logo') && !/zoom\s*:/.test(xc), 'reason: r40_look_css');
   ok(rd.includes("lk.src = 'r40-look.js';") && rd.includes('if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;') && rd.includes("'theme.size': { why: 'not_wired'") && !/\bdraw\(|render\(|style=|sessionStorage/.test(lk), 'reason: r40_look_not_hooked');
 }

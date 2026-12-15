@@ -1,8 +1,8 @@
 /* r40 對話框上緣小工具列(b58db 12-15,SPEC-chatbar-widgets-9ad07-1215)。格子的底照右上那組(.gs)的金邊黑膠囊;燈管 / 行事曆的樣子在 nixie.css / calendar.css(艦長室照搬) */
-.cbfix,.cbx{position:absolute;top:0;transform:translateY(-50%);display:flex;align-items:center;gap:6px;height:32px;padding:0 6px;background:#14110a;border:2px solid #000;border-radius:999px;box-shadow:0 0 0 2px #c9982f;color:#f0d68c;box-sizing:border-box;z-index:3;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cbfix,.cbx{position:absolute;top:0;transform:translateY(-50%);display:flex;align-items:center;gap:6px;height:32px;padding:0 6px;background:#14110a;border:2px solid #000;border-radius:999px;box-shadow:0 0 0 2px var(--gold3,#c9982f);color:var(--gold-pale,#f0d68c);box-sizing:border-box;z-index:3;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cbfix[hidden],.cbx[hidden]{display:none}
 .cbx{overflow:hidden;justify-content:flex-end}
-.cbfix.cbtarget,.cbx.cbtarget{box-shadow:0 0 0 2px #f0d68c,0 0 12px rgba(240,214,140,.55)}
+.cbfix.cbtarget,.cbx.cbtarget{box-shadow:0 0 0 2px var(--gold-pale,#f0d68c),0 0 12px rgba(240,214,140,.55)}
 .cbc{position:relative;display:inline-flex;align-items:center;flex:none;border-radius:999px;cursor:grab;touch-action:none}
 .cbc>button:not(.cbrm){font:inherit;color:inherit;background:none;border:0;padding:2px 6px;border-radius:999px;cursor:pointer;white-space:nowrap}
 .cbc .nixie{padding:1px 5px}
@@ -11,18 +11,18 @@
 .cbc .cbg[data-l="2"],.cbc .cbtemp[data-l="2"]{color:#ff6257}
 .cbc .cbtemp[data-l="h"]{color:var(--gold,#e8b93a)}
 .cbc.lit{box-shadow:0 0 0 1px #ffcf5a,0 0 10px rgba(255,170,60,.6)}
-.cbrm{position:absolute;top:-9px;right:-7px;width:16px;height:16px;padding:0;border-radius:50%;border:1px solid #000;background:#c9982f;color:#14110a;font-size:11px;line-height:14px;cursor:pointer;opacity:0;pointer-events:none}
+.cbrm{position:absolute;top:-9px;right:-7px;width:16px;height:16px;padding:0;border-radius:50%;border:1px solid #000;background:var(--gold3,#c9982f);color:#14110a;font-size:11px;line-height:14px;cursor:pointer;opacity:0;pointer-events:none}
 .cbc:hover .cbrm,.cbc:focus-within .cbrm{opacity:1;pointer-events:auto}
-.cbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;border-radius:999px;padding:0 7px;cursor:pointer;flex:none}
-.cbc button:focus-visible,.cbadd:focus-visible,.cbp:focus-visible{outline:2px solid #f0d68c;outline-offset:1px}
+.cbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);border-radius:999px;padding:0 7px;cursor:pointer;flex:none}
+.cbc button:focus-visible,.cbadd:focus-visible,.cbp:focus-visible{outline:2px solid var(--gold-pale,#f0d68c);outline-offset:1px}
 /* 加小工具的面板 */
-.cbpal{position:fixed;z-index:40;width:min(320px,calc(100vw - 24px));padding:10px 12px;background:#14110a;border:2px solid #000;border-radius:12px;box-shadow:0 0 0 2px #c9982f,0 8px 24px rgba(0,0,0,.5);color:#f0d68c;font-size:12.5px}
+.cbpal{position:fixed;z-index:40;width:min(320px,calc(100vw - 24px));padding:10px 12px;background:#14110a;border:2px solid #000;border-radius:12px;box-shadow:0 0 0 2px var(--gold3,#c9982f),0 8px 24px rgba(0,0,0,.5);color:var(--gold-pale,#f0d68c);font-size:12.5px}
 .cbpal h5{margin:0 0 4px;font-size:13px}
 .cbhint{margin:0 0 8px;color:#bfa767;line-height:1.4}
 .cbrow{display:flex;flex-wrap:wrap;gap:6px}
 .cbp{font:inherit;color:inherit;background:#1e1910;border:1px solid #6b5420;border-radius:999px;padding:3px 10px;cursor:grab;touch-action:none}
-.cbp.on{border-color:#f0d68c;background:#2a2212}
-.cbghost{position:fixed;z-index:50;pointer-events:none;padding:3px 10px;border-radius:999px;background:#14110a;border:1px solid #f0d68c;color:#f0d68c;font-size:12.5px;opacity:.9}
+.cbp.on{border-color:var(--gold-pale,#f0d68c);background:#2a2212}
+.cbghost{position:fixed;z-index:50;pointer-events:none;padding:3px 10px;border-radius:999px;background:#14110a;border:1px solid var(--gold-pale,#f0d68c);color:var(--gold-pale,#f0d68c);font-size:12.5px;opacity:.9}
 /* 行事曆彈窗:蓋整個對話頁;下面多一段今天 / 本週排程 */
 .cbcaldlg{position:fixed}
 .cbsched{padding:8px 14px 12px;border-top:1px solid rgba(0,0,0,.15)}

@@ -10,12 +10,14 @@ html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 .nt.bad b:before{background:var(--red,#ee8078)}
 
 /* b58db 12-15 左下「佈景」的重點色(R40_TODO theme.more;r40-look.js 寫 <html data-accent>,外框與對話框都載這支 css)
-   換 --gold / --goldbg / --ink;淺色底下 shell.css 寫死的深金字(#8a6300)一併換。寫死成金色的邊框、頁籤不在變數裡(39ac5 的 shell.css / chat.css) */
-:root[data-accent=blue]{--gold:#4da6ff;--gold2:#89c4ff;--goldbg:#0f1d2e;--ink:#071320;--gold-ink:#071320}
-:root[data-accent=green]{--gold:#58c78b;--gold2:#8ae0b0;--goldbg:#0f1f16;--ink:#08190f;--gold-ink:#08190f}
-:root[data-theme=light][data-accent=blue]{--gold:#2f7fd8;--gold2:#1a56a8;--goldbg:#e3eefc;--ink:#fff;--gold-ink:#fff}
-:root[data-theme=light][data-accent=green]{--gold:#23935a;--gold2:#146c3f;--goldbg:#e0f3e8;--ink:#fff;--gold-ink:#fff}
-:root[data-theme=light][data-accent] .logo,:root[data-theme=light][data-accent] .hint,:root[data-theme=light][data-accent] .sp h3,:root[data-theme=light][data-accent] .pill.on,:root[data-theme=light][data-accent] .pill[aria-expanded=true],:root[data-theme=light][data-accent] .ic [aria-pressed=true]{color:var(--gold2)}
+   換 --gold 與 39ac5 的金色那一組(--gold2 / --gold3 / --gold-soft / --gold-pale / --gold-line / --gold-ink)、--goldbg / --ink;
+   藍 / 綠的這一組照金色那組跟 --gold 的關係配(色相跟著換,飽和度照比例,亮度照金色那組在 --gold 上下的位置),金色佈景的值不動。
+   淺色底:39ac5 淺色沒另給那一組(照深色那份),藍 / 綠也一樣;shell.css 寫死的深金字(#8a6300)換成 --r40acc-tx(深藍 / 深綠) */
+:root[data-accent=blue]{--gold:#4da6ff;--gold2:#8ac2ff;--gold3:#3596e7;--gold-soft:#9ac1e8;--gold-pale:#97c9fe;--gold-line:#21415b;--goldbg:#101b26;--ink:#031221;--gold-ink:#031221}
+:root[data-accent=green]{--gold:#58c78b;--gold2:#8edeb5;--gold3:#4bab72;--gold-soft:#99caaf;--gold-pale:#9dddbb;--gold-line:#294233;--goldbg:#131c17;--ink:#09160f;--gold-ink:#09160f}
+:root[data-theme=light][data-accent=blue]{--gold:#2f7fd8;--goldbg:#e3eefc;--ink:#fff;--gold-ink:#fff;--r40acc-tx:#1a56a8}
+:root[data-theme=light][data-accent=green]{--gold:#23935a;--goldbg:#e0f3e8;--ink:#fff;--gold-ink:#fff;--r40acc-tx:#146c3f}
+:root[data-theme=light][data-accent] .logo,:root[data-theme=light][data-accent] .hint,:root[data-theme=light][data-accent] .sp h3,:root[data-theme=light][data-accent] .pill.on,:root[data-theme=light][data-accent] .pill[aria-expanded=true],:root[data-theme=light][data-accent] .ic [aria-pressed=true]{color:var(--r40acc-tx)}
 
 /* b58db 12-15 左下「主機」網站「收回網站鑰匙」先問一次:問句一行、按鈕下一行(.sub>span 原本左右撐開) */
 .lb9 .sub>.r40take{flex-direction:column;align-items:flex-start;gap:6px;padding:6px 0;color:var(--text)}

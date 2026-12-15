@@ -290,3 +290,7 @@ k r40/r40-acct.js "L.length && L[0].method !== 'api_key' && L.some((a) => a.meth
 k r40/r40-acct.js "const ids = L.filter((a) => a.method === 'api_key').concat(L.filter((a) => a.method !== 'api_key')).map((a) => a.id);" "const ids = L.map((a) => a.id);"
 # CK140 已經是那個狀態當成錯(r40_acct_kf_why)
 k r40/r40-acct.js "if (c === 'keys_first_off_already') { ST.msg = N + ' 本來就是訂閱優先'; ST.bad = false; }" "if (false) { }"
+# CK141 藍沒配 39ac5 的 --gold3(r40_look_accent_set;9ad07 佈景補色)
+k r40/r40-extra.css "--gold2:#8ac2ff;--gold3:#3596e7;" "--gold2:#8ac2ff;"
+# CK142 小工具列的框線寫死金色(r40_look_accent_set)
+k r40/widgets/r40-widgets.css ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);" ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;"
