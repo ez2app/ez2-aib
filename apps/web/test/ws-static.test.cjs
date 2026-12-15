@@ -13840,7 +13840,26 @@ lateChecks.push((async () => {
   ok(html.indexOf('<script src="widgets/wx.js"></script>') > 0 && html.indexOf('<script src="widgets/wx.js"></script>') < html.indexOf('<script src="widgets/calendar.js"></script>') && W('wx.js').includes('window.WX = api') && W('wx.js').startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室'), 'reason: r40_widget_wx_not_copied');
   ok(cal.includes("wxkey: ['天氣:授權碼要重搬',") && cal.includes("wxnone: ['天氣:地點不支援',") && cal.includes("wxhttp: ['天氣:氣象單位沒回應',") && cal.includes("wxerr: ['天氣:讀不到',") && cal.includes("W.err === 'none' ? U('wxnone') : W.err === 'http' ? U('wxhttp') : U('wxerr')"), 'reason: r40_widget_wx_error_words');
   ok(wj.includes("weather: window.WX && WXOK ? wxGet : undefined,") && wj.includes("WXOK = !(e && e.status === 404);") && wj.includes("if (WXOK === null && window.WX) { wxProbe().then(() => calOpen(from)); return; }") && wj.includes("if (!d || d.code || !d.days) throw d || {}; return d;"), 'reason: r40_widget_wx_drawn_without_backend');
-  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週排程')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,"), 'reason: r40_widget_calendar_sched');
+  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週')") && wj.includes("el('button', 'cbrec cbsoon', '⏱ 排程外掛還在開發中')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,"), 'reason: r40_widget_calendar_sched');
+  // 行事曆定稿(Andy 12-15,9ad07 轉;樣稿 cal-mock-9ad07):照搬那支只開三個口(r40-widgets.mjs C4–C6),外觀在 r40-widgets.css 蓋,不手改照搬的檔
+  { const tool = fs.readFileSync(path.join(__dirname, '../tools/r40-widgets.mjs'), 'utf8'), wc = W('r40-widgets.css');
+    ok(["'C4');", "'C5');", "'C6');"].every((x) => tool.includes(x)) && cal.includes("if (opt.mark) { const mk = opt.mark(yy, mm, dd) || [];") && cal.includes("if (opt.detail) { const ex = opt.detail(py, pm, pd); if (ex) dt.append(ex); }") && cal.includes("if (opt.after) opt.after(root); }")
+      && wj.includes("mark: calMarks, detail: calDetail, footFold: ['紅字 = 台灣放假日;節氣、農曆依香港天文台。', '看完整說明'], after: calSide });"), 'reason: r40_widget_cal_hooks');
+    // ws.css 的短名 .o(膠囊)會套到上下月的格子 ⇒ 蓋回來;今天 = 重點色框 + 淡底(不整格紅);重點色跟佈景
+    ok(wc.includes('.cbcaldlg .ez2cal-c,.cbcaldlg .ez2cal-c.o{border:0;border-top:1px solid var(--line);border-left:1px solid var(--line);border-radius:0;background:none;') && wc.includes('.cbcaldlg .ez2cal-c.today{background:var(--cbtint);box-shadow:inset 0 0 0 2px var(--gold,#e8b93a)}')
+      && wc.includes('--cbtint:color-mix(in srgb,var(--gold,#e8b93a) 14%,transparent)') && wc.includes('border:1px solid var(--gold3,#c9982f);border-radius:16px;') && !/#c9982f(?!\))|#e8b93a(?!\))/.test(wc), 'reason: r40_widget_cal_look');
+    // 🔑 帳號恢復日:acct_list 的 limited_until(未來的才標)、有 Key 才標每月 1 號歸零;點日子寫當天紀錄,沒有寫「這一天沒有紀錄」;右下只放最近恢復 + 排程(不放假數字)
+    const a = wj.indexOf('  const PVN = {'), b = wj.indexOf('  function calDetail(');
+    const t = (y, m, d, h, mi) => Math.round(new Date(y, m - 1, d, h, mi).getTime() / 1000), fut = new Date(Date.now() + 86400000 * 3), past = t(2020, 1, 1, 0, 0);
+    const R = { providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', limited_until: Math.round(fut.getTime() / 1000) }, { id: 'claude:k', label: 'Ez2SHOP', method: 'api_key', limited_until: past }] }] };
+    const sb = { post: () => Promise.resolve(R), Date, Number, String, Promise };
+    vm.createContext(sb); vm.runInContext(wj.slice(a, b) + '\nthis.CAL = CAL; this.acct = calAcct; this.marks = calMarks;', sb);
+    lateChecks.push(sb.acct().then(() => {
+      const m1 = sb.marks(fut.getFullYear(), fut.getMonth() + 1, fut.getDate()), m0 = sb.marks(2020, 1, 1), first = sb.marks(2027, 3, 1);
+      ok(sb.CAL.back.length === 1 && sb.CAL.back[0].name === 'Claude 原本的登入' && m1.some((x) => x.icon === '🔑' && /^Claude 原本的登入 恢復 · \d\d:\d\d$/.test(x.title)) && !m0.some((x) => x.title.includes('Ez2SHOP')) && first.length === 1 && first[0].title === 'Key 每月用量歸零', 'reason: r40_widget_cal_keys ' + JSON.stringify([sb.CAL.back, m1, first]));
+      sb.CAL.key = false; ok(sb.marks(2027, 3, 1).length === 0, 'reason: r40_widget_cal_keys_no_key');
+    }));
+    ok(wj.includes("if (!L.length) box.append(el('div', 'cbnone', '這一天沒有紀錄'));") && wj.includes("'🔑 最近恢復:' + n.name + ' · ' + md(n.at) + ' ' + hm(n.at)") && !/位 AI 正在做事|範例數字|本週在開發流程走完/.test(wj), 'reason: r40_widget_cal_day'); }
   ok(wj.includes('left = u && u.width && u.right < g.right ? u.right + 8 :') && wj.includes("lineEl.classList.toggle('cbmore', lineEl.scrollWidth > lineEl.clientWidth + 1);") && wj.includes("lineEl.scrollLeft += e.deltaY;"), 'reason: r40_widget_covers_pull');
 }
 // 帳號接力讀 acct_list 新欄位(18992 7f9ee9eb7c,9ad07 12-15 Andy「用量 / 費用上限 / 到期都沒正確取得」)

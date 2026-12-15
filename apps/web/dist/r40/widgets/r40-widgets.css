@@ -36,10 +36,44 @@
 .cbp{font:inherit;color:inherit;background:#1e1910;border:1px solid #6b5420;border-radius:999px;padding:3px 10px;cursor:grab;touch-action:none}
 .cbp.on{border-color:var(--gold-pale,#f0d68c);background:#2a2212}
 .cbghost{position:fixed;z-index:50;pointer-events:none;padding:3px 10px;border-radius:999px;background:#14110a;border:1px solid var(--gold-pale,#f0d68c);color:var(--gold-pale,#f0d68c);font-size:12.5px;opacity:.9}
-/* 行事曆彈窗:蓋整個對話頁;下面多一段今天 / 本週排程 */
+/* 行事曆彈窗(Andy 12-15 定稿,樣稿 cal-mock-9ad07):艦長室那份(calendar.css,照搬不手改)在這裡蓋成 AIB 的深色金框;重點色跟著佈景換(--gold / --gold3)
+   上下月的格子:ws.css 有一條短名 .o(膠囊)會套到萬年曆的 .ez2cal-c.o ⇒ 這裡全部蓋回來(原本 11/29、1/1 被灰色模糊圓蓋住) */
 .cbcaldlg{position:fixed}
-.cbsched{padding:8px 14px 12px;border-top:1px solid rgba(0,0,0,.15)}
-.cbsched h5{margin:0 0 6px;font-size:13px}
-.cbsched .gdash{font:inherit;font-size:14px;color:inherit;background:none;border:1px dashed currentColor;border-radius:8px;padding:2px 14px;cursor:pointer;opacity:.75}
+.cbcaldlg .ez2cal{--p:#17140c;--ink:#ece6d6;--mut:#8f8670;--red:#ff7a6b;--sat:#6fd39a;--line:#3a3220;--cbtint:color-mix(in srgb,var(--gold,#e8b93a) 14%,transparent);
+  width:min(620px,100%);border:1px solid var(--gold3,#c9982f);border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6),0 0 0 4px var(--cbtint);
+  grid-template-columns:1fr 1fr;font-family:inherit}
+.cbcaldlg .ez2cal>:not(.ez2cal-dt):not(.cbsched){grid-column:1/-1}
+.cbcaldlg .ez2cal>.cbsched{order:1}.cbcaldlg .ez2cal>.ez2cal-fd,.cbcaldlg .ez2cal>.ez2cal-ft{order:2}
+.cbcaldlg .ez2cal-hd{background:none;color:var(--ink);gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.cbcaldlg .ez2cal-hd b{color:var(--gold,#e8b93a);font-size:22px}.cbcaldlg .ez2cal-hd span{color:var(--mut);opacity:1}
+.cbcaldlg .ez2cal button,.cbcaldlg .ez2cal input{border:1px solid var(--gold3,#c9982f);border-radius:999px;background:transparent;color:var(--gold,#e8b93a);padding:4px 12px;font-size:13px}
+.cbcaldlg .ez2cal button:hover{background:var(--cbtint)}
+.cbcaldlg .ez2cal-hd>button:not(.x):not(:nth-of-type(3)),.cbcaldlg .ez2cal .x{width:30px;height:30px;padding:0;display:grid;place-items:center;font-size:13px}
+.cbcaldlg .ez2cal input{background:#1b1810;color:var(--ink);border-color:var(--line);width:6.4em;padding:4px 10px}
+.cbcaldlg .ez2cal-wk div{font-weight:500;color:var(--mut);border-color:var(--line)}
+.cbcaldlg .ez2cal-wk div:first-child{color:var(--red)}.cbcaldlg .ez2cal-wk div:last-child{color:var(--sat)}
+.cbcaldlg .ez2cal-c,.cbcaldlg .ez2cal-c.o{border:0;border-top:1px solid var(--line);border-left:1px solid var(--line);border-radius:0;background:none;padding:6px 2px 16px;min-height:62px;display:grid;gap:1px;white-space:normal;align-items:initial}
+.cbcaldlg .ez2cal-c:nth-child(7n+1){border-left:0}
+.cbcaldlg .ez2cal-c:hover{background:var(--cbtint)}
+.cbcaldlg .ez2cal-c .n{font-size:18px;font-weight:600}
+.cbcaldlg .ez2cal-c.o{opacity:.4}.cbcaldlg .ez2cal-c.o .n{color:var(--mut)}
+.cbcaldlg .ez2cal-c .l.t{color:#7fb6ff}.cbcaldlg .ez2cal-c .l.f{color:var(--mut)}
+.cbcaldlg .ez2cal-c.today{background:var(--cbtint);box-shadow:inset 0 0 0 2px var(--gold,#e8b93a)}
+.cbcaldlg .ez2cal-c.today .n{color:var(--gold,#e8b93a)!important}.cbcaldlg .ez2cal-c.today .l{color:var(--ink)!important}
+.cbcaldlg .ez2cal-c.pick:not(.today){box-shadow:inset 0 0 0 1px var(--gold3,#c9982f)}
+.cbcaldlg .ez2cal-c .dots{position:absolute;left:0;right:0;bottom:3px;display:flex;justify-content:center;gap:2px;font-size:10px;line-height:1}
+.cbcaldlg .ez2cal-dt{grid-column:1;border-top:1px solid var(--line);padding:14px 18px}
+.cbcaldlg .ez2cal-dt .tag{background:#2a2416;color:var(--ink)}.cbcaldlg .ez2cal-dt .tag.off{background:var(--red);color:#1a0c08}
+.cbcaldlg .ez2cal a{color:var(--gold3,#c9982f)}
+.cbday{margin-top:4px;font-size:13px}.cbnone{color:var(--mut);font-size:12px}
+.cbsched{grid-column:2;margin:14px 18px 14px 0;padding:10px 12px;align-self:start;background:#1b1810;border:1px solid var(--line);border-radius:12px;font-size:13px}
+.cbsched h5{margin:0 0 6px;font-size:12px;color:var(--gold,#e8b93a);font-weight:600;letter-spacing:.5px}
+.cbrec{padding:2px 0}
+.cbcaldlg .ez2cal .cbsoon{display:block;width:100%;text-align:left;border:0;padding:2px 0;border-radius:0;color:var(--mut);font-size:12px;background:none;cursor:pointer}
+.ez2cal-fd{border-top:1px solid var(--line);color:var(--mut);font-size:11px}
+.ez2cal-fd summary{padding:8px 18px;cursor:pointer;list-style:none;display:flex;gap:6px}.ez2cal-fd summary::-webkit-details-marker{display:none}
+.ez2cal-fd .more{color:var(--gold3,#c9982f);text-decoration:underline}.ez2cal-fd[open] .more{display:none}
+.ez2cal-fd .ez2cal-ft{padding:0 18px 10px}
+@media (max-width:520px){.cbcaldlg .ez2cal{grid-template-columns:1fr}.cbcaldlg .ez2cal-dt,.cbsched{grid-column:1}.cbsched{margin:0 12px 12px}}
 @media (max-width:560px){.cbbar{margin:0 3px}}
 @media (prefers-reduced-motion:reduce){.cbghost,.cbarw svg{transition:none}}

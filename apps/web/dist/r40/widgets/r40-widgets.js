@@ -13,6 +13,7 @@
   const KEY = 'aib.r40.chatbar';
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
   const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+  const post = (p, b) => fetch(p, { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' }).then((r) => (r.ok ? r.json() : Promise.reject(Object.assign(new Error('HTTP ' + r.status), { status: r.status }))));
   const get = (p) => fetch(p, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' }).then((r) => (r.ok ? r.json() : Promise.reject(Object.assign(new Error('HTTP ' + r.status), { status: r.status }))));
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const todo = (t) => { if (window.__r40Todo) window.__r40Todo(t); };
@@ -192,19 +193,51 @@
     navigator.geolocation.getCurrentPosition((pos) => { const a = pos.coords.latitude, o = pos.coords.longitude; let best = null, bd = 25;   // 離最近的城市超過約 5 度(人在別國)⇒ 不換
       for (const p of PL) if (p.lat != null) { const d = (p.lat - a) ** 2 + ((p.lon - o) * Math.cos(a * Math.PI / 180)) ** 2; if (d < bd) { bd = d; best = p; } }
       if (!best) return; try { localStorage.setItem('ez2.wx.auto', best.id); } catch (e) { /* 存不了 */ } if (calPanel === panel && panel.place) panel.place(best.id); }, () => {}, { maximumAge: 6 * 3600 * 1000, timeout: 10000 }); }
+  // 帳號恢復日(Andy 12-15 行事曆定稿):acct_list 每組的 limited_until(到上限的那組什麼時候放出來,含 18992 讀到的 regain access on 日期)
+  // ⇒ 那天標 🔑「<帳號> 恢復 · 時:分」;有 Key 帳號時每月 1 號標「Key 每月用量歸零」。其他(幾位 AI 在做、本週走完幾項)後台還沒有按日讀的口:不放、不寫假數字
+  const PVN = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity', gemini: 'Gemini' };
+  const CAL = { at: 0, back: [], key: false };
+  const hm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const calAcct = () => (Date.now() - CAL.at < 60000 ? Promise.resolve() : post('/api/v1/act', { type: 'acct_list' }).then((r) => {
+    const back = [], nowS = Date.now() / 1000; let key = false;
+    for (const P of (r && Array.isArray(r.providers) ? r.providers : [])) for (const a of (P && Array.isArray(P.accounts) ? P.accounts : [])) {
+      if (!a) continue; if (a.method === 'api_key') key = true;
+      const u = Number(a.limited_until); if (u > nowS) back.push({ at: new Date(u * 1000), name: String(a.label || (a.first ? (PVN[P.provider] || P.provider) + ' 原本的登入' : a.id)) });
+    }
+    back.sort((x, y) => x.at - y.at); CAL.back = back; CAL.key = key; CAL.at = Date.now();
+  }, () => { CAL.back = []; CAL.key = false; CAL.at = Date.now(); })); // 舊 aibd / 外掛沒開:沒有恢復日可標
+  const sameDay = (d, y, m, dd) => d.getFullYear() === y && d.getMonth() + 1 === m && d.getDate() === dd;
+  const calMarks = (y, m, d) => {
+    const L = CAL.back.filter((b) => sameDay(b.at, y, m, d)).map((b) => ({ icon: '🔑', k: 'key', title: b.name + ' 恢復 · ' + hm(b.at) }));
+    if (CAL.key && d === 1) L.push({ icon: '🔑', k: 'key', title: 'Key 每月用量歸零' });
+    return L;
+  };
+  function calDetail(y, m, d) {
+    const box = el('div', 'cbday'), L = calMarks(y, m, d);
+    if (!L.length) box.append(el('div', 'cbnone', '這一天沒有紀錄'));
+    for (const x of L) box.append(el('div', 'cbrec', x.icon + ' ' + x.title));
+    return box;
+  }
+  function calSide(root) {
+    const sc = el('section', 'cbsched'); sc.append(el('h5', '', '今天 / 本週'));
+    const n = CAL.back[0], md = (d) => (d.getMonth() + 1) + '/' + d.getDate();
+    sc.append(el('div', 'cbrec', n ? '🔑 最近恢復:' + n.name + ' · ' + md(n.at) + ' ' + hm(n.at) : '🔑 沒有帳號在等恢復'));
+    const b = el('button', 'cbrec cbsoon', '⏱ 排程外掛還在開發中'); b.type = 'button'; b.dataset.todo = 'sched'; b.title = '排程外掛還在開發中'; b.addEventListener('click', (e) => { e.stopPropagation(); todo('排程外掛還在開發中'); });
+    sc.append(b); root.append(sc);
+  }
   function calOpen(from) {
     if (!window.CALENDAR || !window.CALENDAR.mount) return todo();
     if (WXOK === null && window.WX) { wxProbe().then(() => calOpen(from)); return; }
+    if (Date.now() - CAL.at >= 60000) { calAcct().then(() => calOpen(from)); return; }
     calClose(); calFrom = from; calBox = el('div', 'caldlg cbcaldlg'); calBox.setAttribute('role', 'dialog'); calBox.setAttribute('aria-modal', 'true'); calBox.setAttribute('aria-label', '行事曆');
     document.body.append(calBox);
     // 艦長室 showCalendar 同一個呼叫(含天氣 / 地點 / 自動偵測);天氣由 aibd 代理(001c4,形狀同艦長室 /api/wx),aibd 沒有這支 ⇒ 不給 weather,面板就不畫天氣
+    // mark / detail / footFold / after:r40-widgets.mjs 的 C4–C6(🔑 恢復日、點日子的當天紀錄、底部一行可展開、右下今天 / 本週)
     calPanel = window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,
       weather: window.WX && WXOK ? wxGet : undefined,
-      place: wxPlace(), onPlace: (id) => { try { localStorage.setItem('ez2.wx.place', id); } catch (e) { /* 存不了:這次有效 */ } } });
+      place: wxPlace(), onPlace: (id) => { try { localStorage.setItem('ez2.wx.place', id); } catch (e) { /* 存不了:這次有效 */ } },
+      mark: calMarks, detail: calDetail, footFold: ['紅字 = 台灣放假日;節氣、農曆依香港天文台。', '看完整說明'], after: calSide });
     if (window.WX && WXOK && window.CALENDAR.regionOf) wxDetect(calPanel, window.CALENDAR.regionOf('zh-TW'));
-    const sc = el('section', 'cbsched'); sc.append(el('h5', '', '今天 / 本週排程'));
-    const b = el('button', 'g gdash', '—'); b.type = 'button'; b.dataset.todo = 'sched'; b.title = '排程外掛還在開發中'; b.setAttribute('aria-label', '今天 / 本週排程:排程外掛還在開發中'); b.addEventListener('click', (e) => { e.stopPropagation(); todo('排程外掛還在開發中'); });
-    sc.append(b); (calPanel && calPanel.el || calBox).append(sc);
     calBox.addEventListener('pointerdown', (e) => { if (e.target === calBox) calClose(); });
   }
 

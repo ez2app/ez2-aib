@@ -312,3 +312,15 @@ k r40/widgets/r40-widgets.js "  function setOpen(on) { if (P.open === on) return
 k r40/widgets/r40-widgets.js "if (drag.moved && e.target.closest && e.target.closest('.gs,.cbpal')) { e.stopPropagation(); e.preventDefault(); }" "if (false) { }"
 # CK151 原本只收曲線的 ＞ 還在(r40_widget_one_bar)
 k r40/widgets/r40-widgets.css ".gs>.gf,.gs>.gw{display:none}" ".gs>.gw{display:none}"
+# CK152 上下月的格子又被 ws.css 的 .o 蓋成灰色圓(r40_widget_cal_look;Andy 12-15 行事曆定稿)
+k r40/widgets/r40-widgets.css ".cbcaldlg .ez2cal-c,.cbcaldlg .ez2cal-c.o{border:0;" ".cbcaldlg .ez2cal-c{border:0;"
+# CK153 今天整格紅(r40_widget_cal_look)
+k r40/widgets/r40-widgets.css ".cbcaldlg .ez2cal-c.today{background:var(--cbtint);box-shadow:inset 0 0 0 2px var(--gold,#e8b93a)}" ".cbcaldlg .ez2cal-c.today{box-shadow:inset 0 0 0 2px var(--gold,#e8b93a)}"
+# CK154 過了的恢復日也標(r40_widget_cal_keys)
+k r40/widgets/r40-widgets.js "const u = Number(a.limited_until); if (u > nowS) back.push(" "const u = Number(a.limited_until); if (u > 0) back.push("
+# CK155 沒有 Key 也標每月歸零(r40_widget_cal_keys_no_key)
+k r40/widgets/r40-widgets.js "    if (CAL.key && d === 1) L.push(" "    if (d === 1) L.push("
+# CK156 點沒紀錄的日子什麼都不寫(r40_widget_cal_day)
+k r40/widgets/r40-widgets.js "    if (!L.length) box.append(el('div', 'cbnone', '這一天沒有紀錄'));" ""
+# CK157 照搬那支沒開日子標記的口(r40_widget_cal_hooks)
+k r40/widgets/calendar.js "if (opt.mark) { const mk = opt.mark(yy, mm, dd) || [];" "if (false) { const mk = [];"

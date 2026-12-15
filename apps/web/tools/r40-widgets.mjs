@@ -43,6 +43,13 @@ cal = once(cal, "    wxkey: ['天氣要{src}授權碼，尚未設定',", "    wx
 cal = once(cal, "    wxnone: ['這個地區還沒接氣象單位資料',", "    wxnone: ['天氣:地點不支援',", 'C2b');
 cal = once(cal, "    wxerr: ['天氣暫時取不到',", "    wxhttp: ['天氣:氣象單位沒回應', 'Weather: the weather service did not answer', '天気:気象機関から応答がありません', '날씨: 기상청이 응답하지 않습니다'],\n    wxerr: ['天氣:讀不到',", 'C2c');
 cal = once(cal, "W.err === 'none' ? U('wxnone') : U('wxerr')", "W.err === 'none' ? U('wxnone') : W.err === 'http' ? U('wxhttp') : U('wxerr')", 'C3');
+// C4–C6(Andy 12-15 行事曆定稿,9ad07 轉;樣稿 cal-mock-9ad07):艦長室這支沒有「在日子上標記」「點日子多寫幾行」的口,開三個最小的口,不給就跟原本一樣
+//   C4 opt.mark(y, m, d) ⇒ [{icon, title, k}]:畫在格子底下一排(🔑 帳號恢復日、Key 每月歸零),停留看全文
+//   C5 opt.detail(y, m, d) ⇒ 一個節點:接在點選那天的農曆 / 節日後面(當天紀錄;沒有就「這一天沒有紀錄」)
+//   C6 opt.footFold [短句, 展開鈕的字]:底部資料來源收成一行、按了才展開全文;opt.after(root):每次重畫完叫一次(右下「今天 / 本週」那一格才不會被重畫洗掉)
+cal = once(cal, "        c.append(h('div', 'n', String(dd)), lab); c.onclick =", "        c.append(h('div', 'n', String(dd)), lab); if (opt.mark) { const mk = opt.mark(yy, mm, dd) || []; if (mk.length) { const ds = h('div', 'dots'); for (const m of mk) { const s = h('span', 'mk' + (m.k ? ' ' + m.k : ''), m.icon || ''); s.title = m.title || ''; ds.append(s); } c.append(ds); c.title = (c.title ? c.title + ' · ' : '') + mk.map(m => m.title).join(' · '); } } c.onclick =", 'C4');
+cal = once(cal, "      if (opt.weather && WXM) { const S = WXM.SRC[region], sn", "      if (opt.detail) { const ex = opt.detail(py, pm, pd); if (ex) dt.append(ex); }\n      if (opt.weather && WXM) { const S = WXM.SRC[region], sn", 'C5');
+cal = once(cal, "ft.append(' · ', cb); } root.append(dt, ft); }", "ft.append(' · ', cb); } if (opt.footFold) { const fd = h('details', 'ez2cal-fd'), sm = h('summary'); sm.append(h('span', '', opt.footFold[0]), h('span', 'more', opt.footFold[1])); fd.append(sm, ft); root.append(dt, fd); } else root.append(dt, ft); if (opt.after) opt.after(root); }", 'C6');
 fs.writeFileSync(path.join(OUT, 'calendar.js'), HEAD('page/doll/calendar.js') + cal);
 const dlg = pick(/\.caldlg/).join('\n');
 if (!dlg) die('.caldlg 規則沒找到');
