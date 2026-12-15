@@ -148,17 +148,26 @@ impl Sink {
         let turn = (stream == "stdout" && !cut && !self.wired)
             .then(|| {
                 let dir = crate::output_seg::root(&self.store).join(&self.session);
-                crate::turn_usage::pending(&dir, &self.session, without_eol(raw))
+                crate::turn_usage::pending(&dir, &self.session, without_eol(raw)).or_else(|| {
+                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(raw))
+                })
             })
             .flatten();
+        // a codex turn's goes under aibd's own result line for it (the page reads it there)
+        let (own_turn, shown_turn) = match turn {
+            Some(t) if t.after_shown() => (None, Some(t)),
+            t => (t, None),
+        };
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
         let _ = match &own {
-            Some(l) => self.keep(&mut st, stream, l.as_bytes(), cut, turn.as_ref()),
-            None => self.keep(&mut st, stream, raw, cut, turn.as_ref()),
+            Some(l) => self.keep(&mut st, stream, l.as_bytes(), cut, own_turn.as_ref()),
+            None => self.keep(&mut st, stream, raw, cut, own_turn.as_ref()),
         };
         for l in &more {
             // counted against the session's cap as a line of its own
-            let _ = self.keep(&mut st, stream, l.as_bytes(), false, None);
+            let result = l.contains("\"type\":\"result\"");
+            let t = shown_turn.as_ref().filter(|_| result);
+            let _ = self.keep(&mut st, stream, l.as_bytes(), false, t);
         }
         drop(st);
     }

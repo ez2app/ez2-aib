@@ -11,9 +11,18 @@
 //!   they were then.
 //! - The cost: a key account's only, the turn's own ([`crate::account_relay::turn_cost`]), said
 //!   as aibd's own reckoning (本機估算).
+//! - codex (9ad07 12-15; FACTS-codex-turn-usage-18992-1215): its `thread/tokenUsage/updated`
+//!   says the thread's running `total` (on through a resume) and the last request's `last`
+//!   (one request, not the turn). A turn is its last `total` less the last one before its
+//!   `turn/started`; a notice of another turn is not counted (a resume first says the old
+//!   turn's again). Cached input and reasoning are parts of input and output: given apart
+//!   (`detail`), never added in. No cost (codex says none). Kept under aibd's own `result`
+//!   line for the turn ([`crate::codex_wire::Shown`]).
 
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 /// The file beside the segments.
 pub const FILE: &str = "turn-usage.jsonl";
@@ -98,6 +107,139 @@ pub fn record_of(v: &Value, n: i64, seat: &str, at: &str, acct: Option<Value>) -
 pub struct Pending {
     file: std::path::PathBuf,
     rec: Value,
+    /// Written under aibd's own `result` line made for the turn (codex), not under the
+    /// program's line it was heard on.
+    shown: bool,
+}
+
+impl Pending {
+    /// Whether the record goes under aibd's own `result` line made after the heard one.
+    pub fn after_shown(&self) -> bool {
+        self.shown
+    }
+}
+
+/// codex's counts, in this order.
+const CODEX_KEYS: [&str; 6] = [
+    "totalTokens",
+    "inputTokens",
+    "outputTokens",
+    "cachedInputTokens",
+    "cacheWriteInputTokens",
+    "reasoningOutputTokens",
+];
+
+fn codex_counts(v: &Value) -> [u64; 6] {
+    CODEX_KEYS.map(|k| v.get(k).and_then(Value::as_u64).unwrap_or(0))
+}
+
+fn less(a: [u64; 6], b: [u64; 6]) -> [u64; 6] {
+    let mut d = [0u64; 6];
+    for (i, x) in d.iter_mut().enumerate() {
+        *x = a[i].saturating_sub(b[i]);
+    }
+    d
+}
+
+/// One codex session's thread as heard: the last total before the running turn, that turn,
+/// and its last total.
+#[derive(Debug, Default, Clone)]
+struct CodexRun {
+    base: [u64; 6],
+    turn: Option<String>,
+    end: Option<[u64; 6]>,
+}
+
+fn codex_runs() -> &'static Mutex<HashMap<String, CodexRun>> {
+    static R: OnceLock<Mutex<HashMap<String, CodexRun>>> = OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+/// A stdout line of codex session `session`: the thread's totals are followed; at the running
+/// turn's `turn/completed`, that turn's own use (`{input, output, total, detail, models}`),
+/// `None` for any other line or a turn that used nothing. Only lines that name one of the three
+/// are parsed.
+pub fn codex_heard(session: &str, raw: &[u8]) -> Option<Value> {
+    let named = |w: &[u8]| raw.windows(w.len()).any(|x| x == w);
+    if raw.first() != Some(&b'{')
+        || !(named(b"tokenUsage/updated") || named(b"turn/started") || named(b"turn/completed"))
+    {
+        return None;
+    }
+    let v = serde_json::from_slice::<Value>(raw).ok()?;
+    let method = v.get("method").and_then(Value::as_str)?;
+    if !matches!(
+        method,
+        "thread/tokenUsage/updated" | "turn/started" | "turn/completed"
+    ) {
+        return None;
+    }
+    let mut g = codex_runs().lock().unwrap_or_else(|e| e.into_inner());
+    let run = g.entry(session.to_owned()).or_default();
+    match method {
+        "thread/tokenUsage/updated" => {
+            let total = codex_counts(v.pointer("/params/tokenUsage/total")?);
+            let id = v.pointer("/params/turnId").and_then(Value::as_str);
+            match (run.turn.as_deref(), id) {
+                (Some(t), Some(i)) if t == i => run.end = Some(total),
+                // no turn running: what was used before the next one (a resume's first word)
+                (None, _) => run.base = total,
+                // another turn's while one runs: not this turn's
+                _ => {}
+            }
+            None
+        }
+        "turn/started" => {
+            run.turn = v
+                .pointer("/params/turn/id")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            run.end = None;
+            None
+        }
+        "turn/completed" => {
+            let ran = run.turn.take();
+            let id = v.pointer("/params/turn/id").and_then(Value::as_str);
+            let end = run.end.take()?;
+            if ran.as_deref() != id {
+                return None;
+            }
+            let d = less(end, run.base);
+            run.base = end;
+            if d == [0; 6] {
+                return None;
+            }
+            Some(json!({"input": d[1], "output": d[2], "total": d[0],
+                "detail": {"cached_input": d[3], "cache_write_input": d[4],
+                    "reasoning_output": d[5]},
+                "models": {}, "from": "codex"}))
+        }
+        _ => None,
+    }
+}
+
+/// A codex turn's record: its use, the account as it was; never a cost.
+pub fn codex_record(used: Value, n: i64, seat: &str, at: &str, acct: Option<Value>) -> Value {
+    let mut r = used;
+    r["n"] = json!(n);
+    r["seat"] = json!(seat);
+    r["at"] = json!(at);
+    r["account"] = acct.unwrap_or(Value::Null);
+    r
+}
+
+/// A codex stdout line of `session` about to be kept in `dir`: at a turn's end, its record,
+/// to go under aibd's own `result` line for it.
+pub fn pending_codex(dir: &Path, session: &str, raw: &[u8]) -> Option<Pending> {
+    let used = codex_heard(session, raw)?;
+    let seat = crate::usage::board().seat_of(session)?;
+    let acct = crate::account_relay::turn_account(&seat);
+    let at = crate::sessions::now_rfc3339();
+    Some(Pending {
+        file: dir.join(FILE),
+        rec: codex_record(used, 0, &seat, &at, acct),
+        shown: true,
+    })
 }
 
 /// A stdout line of session `session` about to be kept in `dir`: when it is claude's own
@@ -115,6 +257,7 @@ pub fn pending(dir: &Path, session: &str, raw: &[u8]) -> Option<Pending> {
     Some(Pending {
         file: dir.join(FILE),
         rec,
+        shown: false,
     })
 }
 
@@ -299,6 +442,130 @@ mod tests {
         let mut none = vec![at(1, result), at(5, result)];
         attach(dir.path(), &mut none);
         assert!(none.iter().all(|i| i.get("turn_usage").is_none()));
+    }
+
+    /// codex (FACTS-codex-turn-usage-18992-1215, measured on codex 0.174.0 against a fake
+    /// provider): a turn is its last total less the last one before it began; a turn that ran
+    /// a tool (two requests) is not cut to its last request; a resume's first notice (the old
+    /// turn's again) is not counted; another turn's notice is not; cached input and reasoning
+    /// are given apart, never added in.
+    #[test]
+    fn a_codex_turn_is_its_last_total_less_the_one_before_it() {
+        let used = |turn: &str, total: [u64; 6], last: [u64; 6]| {
+            let b = |c: [u64; 6]| {
+                let mut o = Map::new();
+                for (k, x) in CODEX_KEYS.iter().zip(c) {
+                    o.insert((*k).into(), json!(x));
+                }
+                Value::Object(o)
+            };
+            json!({"method": "thread/tokenUsage/updated", "params": {"threadId": "th",
+                "turnId": turn, "tokenUsage": {"total": b(total), "last": b(last),
+                "modelContextWindow": 258_400}}})
+            .to_string()
+        };
+        let started =
+            |t: &str| json!({"method": "turn/started", "params": {"turn": {"id": t}}}).to_string();
+        let done = |t: &str| {
+            json!({"method": "turn/completed", "params": {"turn": {"id": t, "status": "completed"}}})
+                .to_string()
+        };
+        let hear = |s: &str, l: &str| codex_heard(s, l.as_bytes());
+        let k = |n: u64| [1010 * n, 1000 * n, 10 * n, 100 * n, 0, 3 * n];
+        // two turns of one request each: the second is its own, not the thread's
+        let s = "s_codex_t1";
+        assert_eq!(hear(s, &started("a1")), None);
+        assert_eq!(hear(s, &used("a1", k(1), k(1))), None);
+        let one = hear(s, &done("a1")).expect("reason: turn_not_said");
+        assert_eq!(one["total"], 1010);
+        assert_eq!(one["input"], 1000, "reason: cached_added");
+        assert_eq!(one["output"], 10, "reason: reasoning_added");
+        assert_eq!(one["detail"]["cached_input"], 100);
+        assert_eq!(one["detail"]["reasoning_output"], 3);
+        hear(s, &started("a2"));
+        hear(s, &used("a2", k(3), k(2)));
+        assert_eq!(
+            hear(s, &done("a2")).unwrap()["total"],
+            2020,
+            "reason: total_used_as_turn"
+        );
+        // a turn that ran a tool: two requests, the turn is both
+        let s = "s_codex_t2";
+        hear(s, &started("b1"));
+        hear(
+            s,
+            &used(
+                "b1",
+                [1017, 1000, 10, 100, 0, 3],
+                [1017, 1000, 10, 100, 0, 3],
+            ),
+        );
+        hear(
+            s,
+            &used(
+                "b1",
+                [3044, 3000, 30, 300, 0, 9],
+                [2027, 2000, 20, 200, 0, 6],
+            ),
+        );
+        assert_eq!(
+            hear(s, &done("b1")).unwrap()["total"],
+            3044,
+            "reason: tool_turn_undercounted"
+        );
+        // a resumed thread: its first notice is the old turn's again, then the new turn's
+        let s = "s_codex_t3";
+        assert_eq!(
+            hear(
+                s,
+                &used(
+                    "b1",
+                    [3044, 3000, 30, 300, 0, 9],
+                    [2027, 2000, 20, 200, 0, 6]
+                )
+            ),
+            None
+        );
+        hear(s, &started("c1"));
+        hear(
+            s,
+            &used(
+                "c1",
+                [6081, 6000, 60, 600, 0, 18],
+                [3037, 3000, 30, 300, 0, 9],
+            ),
+        );
+        let c = hear(s, &done("c1")).unwrap();
+        assert_eq!(c["total"], 3037, "reason: resume_replay_counted");
+        // another turn's notice while one runs is not this turn's
+        let s = "s_codex_t4";
+        hear(s, &started("d1"));
+        hear(s, &used("d1", k(1), k(1)));
+        hear(s, &used("zz", k(9), k(9)));
+        assert_eq!(
+            hear(s, &done("d1")).unwrap()["total"],
+            1010,
+            "reason: other_turn_counted"
+        );
+        // a turn with no notice says nothing; nor does a line that names none of the three
+        hear(s, &started("d2"));
+        assert_eq!(hear(s, &done("d2")), None);
+        assert_eq!(hear(s, r#"{"method":"item/completed"}"#), None);
+        // the record: the account as it was, never a cost, aibd's result line its place
+        let key =
+            json!({"id": "codex:k1", "label": "Key-X", "method": "api_key", "key_last4": "1234"});
+        let r = codex_record(one, 5, "seat_c", "2026-12-15T12:00:00Z", Some(key));
+        assert_eq!(r["account"]["label"], "Key-X");
+        assert!(r.get("cost_usd").is_none(), "reason: codex_cost_given");
+        let out = include_str!("session_output.rs");
+        assert!(
+            out.contains("crate::turn_usage::pending_codex(&dir, &self.session, without_eol(raw))"),
+            "reason: codex_turn_not_heard"
+        );
+        assert!(
+            out.contains("let t = shown_turn.as_ref().filter(|_| result);"),
+            "reason: codex_turn_not_under_its_result"
+        );
     }
 
     /// The output read gives a turn's use to a page only, never to a seat's token; the

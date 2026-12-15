@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TU1–TU12 (18992 12-15; TU10–TU12 b58db 12-15 via 9ad07: the turn is written before its line; Andy 18:1x via 9ad07, DESIGN-turn-usage-18992-1215): each turn's own use
+# TU1–TU19 (18992 12-15; TU10–TU12 b58db 12-15 via 9ad07: the turn is written before its line; TU13–TU19 codex, FACTS-codex-turn-usage-18992-1215; Andy 18:1x via 9ad07, DESIGN-turn-usage-18992-1215): each turn's own use
 # (every model of it; an older claude's usage line), the account it ran on as it was, a cost
 # for a key account only; kept owner-only beside the segments; the page is given it, a seat's
 # token never, and the account's id never.
@@ -20,6 +20,9 @@ acct() { python3 -I scripts/knife.py "$T" "$1" "$2" \
 gate() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail turn_usage::tests::the_turn_usage_is_not_given_to_a_seat_token \
   -- cargo test -p aibd --locked --lib turn_usage::tests::the_turn_usage_is_not_given_to_a_seat_token; }
+codex_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail turn_usage::tests::a_codex_turn_is_its_last_total_less_the_one_before_it \
+  -- cargo test -p aibd --locked --lib turn_usage::tests::a_codex_turn_is_its_last_total_less_the_one_before_it; }
 first() { python3 -I scripts/knife.py "$G" "$1" "$2" \
   --expect-fail output_seg::tests::what_goes_beside_a_record_is_there_before_the_record \
   -- cargo test -p aibd --locked --lib output_seg::tests::what_goes_beside_a_record_is_there_before_the_record; }
@@ -47,3 +50,17 @@ first $'        before(n);\n        match o.file.write_all(rec.as_bytes()) {\n  
 first '        before(n);' '        before(n + 1);'
 # TU12 a turn given on a line that is not a result (reason: turn_on_another_line)
 acct '        if !result {' '        if !result && false {'
+# TU13 a codex turn read from its last request only (a tool turn cut short; reason: tool_turn_undercounted)
+codex_ "$T" '            let total = codex_counts(v.pointer("/params/tokenUsage/total")?);' '            let total = codex_counts(v.pointer("/params/tokenUsage/last")?);'
+# TU14 a resume's first notice counted into the next turn (reason: resume_replay_counted)
+codex_ "$T" '                (None, _) => run.base = total,' '                (None, _) => run.base = less(total, total),'
+# TU15 another turn's notice counted (reason: other_turn_counted)
+codex_ "$T" '                (Some(t), Some(i)) if t == i => run.end = Some(total),' '                (Some(t), Some(i)) if t == i || !i.is_empty() => run.end = Some(total),'
+# TU16 cached input added to input (reason: cached_added)
+codex_ "$T" '            Some(json!({"input": d[1], "output": d[2], "total": d[0],' '            Some(json!({"input": d[1] + d[3], "output": d[2], "total": d[0],'
+# TU17 the thread's total given as the turn's (reason: total_used_as_turn)
+codex_ "$T" '            run.base = end;' '            run.base = less(end, end);'
+# TU18 a codex turn not under aibd's result line for it (reason: codex_turn_not_under_its_result)
+codex_ "$O" '            let t = shown_turn.as_ref().filter(|_| result);' '            let t = shown_turn.as_ref().filter(|_| result && false);'
+# TU19 a codex line not heard for its turn (reason: codex_turn_not_heard)
+codex_ "$O" '                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(raw))' '                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(&raw[..0]))'
