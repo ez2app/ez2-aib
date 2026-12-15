@@ -34,12 +34,13 @@
 
   // K1:dev-flow/projects → [{id,t,d,k}];日期、項數後端沒有
   const projects = (b) => ((b && b.projects) || []).map((p) => ({ id: String(p.id), t: String(p.name || ''), d: DASH, k: DASH }));
-  // K2:personas + seats?all=1 → r40b 的 people(u n c at d s b r h)
-  function people(pb, sb) {
+  // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
+  function people(pb, sb, ssb) {
     const seats = (sb && sb.seats) || [];
+    const live = new Set(((ssb && ssb.sessions) || []).filter((x) => x.state === 'running' || x.state === 'pending').map((x) => x.seat_id));
     return ((pb && pb.personas) || []).map((p) => {
       const mine = seats.filter((s) => s.persona && s.persona.uid === p.uid)
-        .map((s) => ({ id: code(s.seat_id), m: s.model || '', at: fmt(s.updated_at), mode: s.mode || '', ai: s.provider || '', on: !old(s), old: old(s), t: Date.parse(s.updated_at || '') || 0 }))
+        .map((s) => ({ id: code(s.seat_id), m: s.model || '', at: fmt(s.updated_at), mode: s.mode || '', ai: s.provider || '', on: !old(s) && live.has(s.seat_id), old: old(s), t: Date.parse(s.updated_at || '') || 0 }))
         .sort((a, b) => b.t - a.t);
       const at = mine.length ? mine[0].t : 0;
       return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: mine.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: [] };
@@ -95,17 +96,18 @@
       if (m) m.textContent = '這一頁要先在 AIB 首頁配對。請從 AIB 打開。';
       return;
     }
-    const [pj, pe, se, br, ve] = await Promise.all([
+    const [pj, pe, se, br, ve, ss] = await Promise.all([
       get('/api/v1/dev-flow/projects').catch(() => null), // 外掛關著(409 plugin_off)= 沒有專案
       get('/api/v1/personas'),
       get('/api/v1/seats?all=1'),
       get('/api/v1/brains').catch(() => null),
       get('/api/v1/version').catch(() => null),
+      get('/api/v1/sessions').catch(() => null),
     ]);
     api.VN = { cur: String((ve && ve.version) || ''), at: '', next: '' };
     const vs = document.getElementById('ver');
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
-    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj), people: people(pe, se), brains: brains(br) };
+    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj), people: people(pe, se, ss), brains: brains(br) };
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
     api.real = api.D.people.some((a) => a.s.length) || api.D.projects.length > 0;
     const d = document.getElementById('data');

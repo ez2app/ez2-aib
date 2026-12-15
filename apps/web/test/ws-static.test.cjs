@@ -12874,8 +12874,9 @@ lateChecks.push((async () => {
     const pe = C.people({ personas: [{ uid: 'u1', display_name: '甲', usual_brain: 'b1' }, { uid: 'u2', display_name: '乙' }] }, { seats: [
       { seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' }, provider: 'claude', model: 'm1', mode: 'dgrs', updated_at: '2026-12-10T01:00:00Z' },
       { seat_id: 'seat_cccc3333dddd4444', state: 'ARCHIVED', persona: { uid: 'u1' }, provider: 'codex', model: 'm2', mode: 'safe', updated_at: '2026-12-12T01:00:00Z' },
-      { seat_id: 'seat_eeee5555ffff6666', state: 'open', persona: null, provider: 'grok', updated_at: '2026-12-13T01:00:00Z' }] });
-    ok(pe.length === 2 && pe[0].u === 'u1' && pe[0].b === 'b1' && pe[0].s.length === 2 && pe[0].s[0].id === 'cccc3' && pe[0].s[0].old === true && pe[0].s[0].on === false && pe[0].s[1].on === true && pe[0].s[1].ai === 'claude' && pe[0].at === Date.parse('2026-12-12T01:00:00Z') && pe[1].s.length === 0 && pe[1].d === '' && Array.isArray(pe[1].h), 'reason: r40_conv_people');
+      { seat_id: 'seat_eeee5555ffff6666', state: 'open', persona: null, provider: 'grok', updated_at: '2026-12-13T01:00:00Z' }] },
+      { sessions: [{ seat_id: 'seat_aaaa1111bbbb2222', state: 'running' }, { seat_id: 'seat_cccc3333dddd4444', state: 'running' }] });
+    ok(pe.length === 2 && pe[0].u === 'u1' && pe[0].b === 'b1' && pe[0].s.length === 2 && pe[0].s[0].id === 'cccc3' && pe[0].s[0].old === true && pe[0].s[0].on === false && pe[0].s[1].on === true && pe[0].s[1].ai === 'claude' && C.people({ personas: [{ uid: 'u1' }] }, { seats: [{ seat_id: 'seat_x', state: 'open', persona: { uid: 'u1' } }] }, { sessions: [{ seat_id: 'seat_x', state: 'stopped' }] })[0].s[0].on === false && pe[0].at === Date.parse('2026-12-12T01:00:00Z') && pe[1].s.length === 0 && pe[1].d === '' && Array.isArray(pe[1].h), 'reason: r40_conv_people');
     const br = C.brains({ brains: [{ uid: 'storage.gallery', name: '00.Ez2_圖庫' }] });
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
   }

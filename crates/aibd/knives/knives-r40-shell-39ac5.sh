@@ -15,8 +15,8 @@ k r40-data.js "el.style.cssText = v || ''" 'void v'
 k shell.js 'data-st="font-size:15.5px' 'style="font-size:15.5px'
 # RS3 開發流程外掛那一列的假日期又回來(r40_fake_data_left)
 k shell.js "{id:'aiflow',t:AF.t,d:'—',k:'—'}" "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}"
-# RS4 封存的席當成開著(r40_conv_people)
-k r40-data.js 'on: !old(s), old: old(s)' 'on: true, old: false'
+# RS4 沒在跑的席也算「使用中」(r40_conv_people)
+k r40-data.js 'on: !old(s) && live.has(s.seat_id), old: old(s)' 'on: !old(s), old: old(s)'
 # RS5 專案的日期、項數拿建立時間 / 0 充數(r40_conv_projects)
 k r40-data.js 'd: DASH, k: DASH' 'd: fmt(p.created_at), k: 0'
 # RS6 localStorage 鍵又跟產品撞(r40_storage_key)
