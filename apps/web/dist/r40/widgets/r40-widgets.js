@@ -58,7 +58,7 @@
   for (const [k, n] of [['cpu', 'CPU'], ['mem', '記憶體'], ['disk', '空間'], ['temp', '熱度']]) reg({ id: 'g:' + k, title: n, icon: '', gauge: true, mount(box) {
     const w = gwOf(k); if (w) box.append(w);
     return () => { const g = gsEl(), x = gwOf(k); if (g && x) g.append(x); }; // 拿掉 = 放回 .gs 底下(藏著),它照樣自己量
-  }, has: () => !!gText(k), warn: () => { const g = document.querySelector(`.gs [data-g="${k}"]`); if (!g) return false;
+  }, has: () => (k === 'cpu' ? !!(window.__RES && window.__RES.cpuOn) || (!!gText(k) && gText(k) !== '—') : !!gText(k)), warn: () => { const g = document.querySelector(`.gs [data-g="${k}"]`); if (!g) return false;
     if (k === 'disk') { const m = /剩\s*(\d+)G/.exec(gText(k)); return !!m && Number(m[1]) < 20; } // Andy:空間 <20G 亮
     return Number(g.dataset.l) > 0; } });
 
@@ -104,7 +104,8 @@
     for (const id of [...MOUNT.keys()]) if (!keep.has(id)) drop(id);
     sync(lineEl, ln); sync(fixEl, fx);
     for (const [id, m] of MOUNT) m.cell.classList.toggle('lit', lit.includes(id));
-    for (const g of gs.querySelectorAll('.cbz .gw [data-g]')) if (g.tabIndex !== 0) g.tabIndex = 0; // chat-gauge13 的 fit 會把它沒排到的設 -1;在條上的都要按得到
+    for (const g of gs.querySelectorAll('.cbz .gw [data-g]')) if (g.tabIndex !== 0) g.tabIndex = 0;
+    { const c = gs.querySelector('.cbz [data-g="cpu"] span'); if (c && !c.textContent) { c.textContent = '—'; c.parentNode.title = 'CPU:aibd 剛開,下一次量才有數字'; } } // 新 aibd 第一次問是 null:先寫「—」,chat-gauge13 有點了會蓋掉 // chat-gauge13 的 fit 會把它沒排到的設 -1;在條上的都要按得到
     gs.dataset.cbopen = open ? '1' : '0'; lineEl.hidden = !open;
     const al = P.open ? '收起來:只留「|」右邊固定的' : '展開:看「|」左邊收合的小工具';
     if (arrow.getAttribute('aria-label') !== al) { arrow.setAttribute('aria-label', al); arrow.title = al; arrow.setAttribute('aria-expanded', String(P.open)); }

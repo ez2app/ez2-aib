@@ -343,6 +343,11 @@
         if (CW && CW.f && CW.f.contentWindow) CW.f.contentWindow.postMessage({ at: want }, location.origin);
       }, 600);
     }
+    // 曲線那幾格第一次有點(例:CPU 第一次問是 null、下一次才有):對話框請外框送一次 {res},chat-gauge13 整張重畫才會幫那格開曲線(9ad07 12-15 CPU)
+    addEventListener('message', (e) => {
+      if (e.origin !== location.origin) return;
+      if (e.data && e.data.r40resfill && CW && CW.f && e.source === CW.f.contentWindow) { const r = document.getElementById('res'); CW.f.contentWindow.postMessage({ res: (r && r.value) || 'real' }, location.origin); }
+    });
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫

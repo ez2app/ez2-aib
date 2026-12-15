@@ -13832,10 +13832,24 @@ lateChecks.push((async () => {
     ok(wj.includes("arrow.after(lineEl, bar, fixEl, add);") && wj.includes("gs.insertBefore(arrow, gf ? gf.nextSibling : gs.firstChild);") && wc.includes('.gs>.gf,.gs>.gw{display:none}') && wc.includes('.gs .cbz .gw.off{grid-template-columns:1fr;opacity:1;pointer-events:auto}')
       && !/hd\.append\(fixEl|\.cbfix,\.cbx\{position:absolute/.test(wj + wc), 'reason: r40_widget_one_bar');
     ok(wj.includes("const fx = lit.concat(P.fix.filter(shows)), ln = open ? P.line.filter((id) => shows(id) && !lit.includes(id)) : [];") && wj.includes("const shows = (id) => { if (!usable(id)) return false; const d = REG.get(id); return !d.has || !!d.has(); };")
-      && wj.includes("}, has: () => !!gText(k), warn:") && wj.includes("const w = gwOf(k); if (w) box.append(w);") && !wj.includes("'讀不到')") && !wj.includes("el('button', 'cbg')"), 'reason: r40_widget_unreadable_shown');
+      && wj.includes("}, has: () => (k === 'cpu' ? !!(window.__RES && window.__RES.cpuOn) || (!!gText(k) && gText(k) !== '—') : !!gText(k)), warn:") && wj.includes("const w = gwOf(k); if (w) box.append(w);") && !wj.includes("'讀不到')") && !wj.includes("el('button', 'cbg')"), 'reason: r40_widget_unreadable_shown');
     ok(wj.includes("if (t.dataset.cbarw) setOpen(!P.open);") && wj.includes("arrow.setAttribute('aria-expanded', String(P.open))") && wc.includes('.cbarw[aria-expanded=false] svg{transform:rotate(180deg)}'), 'reason: r40_widget_arrow');
     ok(wj.includes("if (drag.moved && e.target.closest && e.target.closest('.gs,.cbpal')) { e.stopPropagation(); e.preventDefault(); }") && wj.includes("for (const [z, box] of [['fix', fixEl], ['line', lineEl]])") && wj.includes("dragOpen = true; paint();"), 'reason: r40_widget_drag_zones');
     ok(wj.includes("'拖到「|」右邊 = 固定,一直看得到;拖到「|」左邊 = 收合,按 ＞ 展開才看得到。") && !wj.includes('拖到最左邊那段'), 'reason: r40_widget_pal_words'); }
+  // CPU(18992 709f361cbb,9ad07 12-15):/api/v1/host 有 cpu ⇒ 那一格出現(null 先寫「—」);數字進曲線、top 前 5 名進 10 分鐘面板;第一次有點時請外框送 {res} 讓 chat-gauge13 重畫;沒有 cpu 欄位(舊 aibd)不出現
+  { const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, 10000);');
+    const mk = (answers) => { const sent = [], box = { window: {}, parent: { postMessage: (m) => sent.push(m) }, location: { origin: 'o' }, document: { hidden: false }, sessionStorage: { getItem: () => null, setItem: () => {} }, Date, Math, Number, String, JSON, Array, Object };
+      let i = 0; box.api = (m, p) => (p === '/api/v1/host' ? Promise.resolve(answers[Math.min(i++, answers.length - 1)]) : Promise.reject({ status: 404 }));
+      vm.createContext(box); vm.runInContext(cd.slice(a, b).replace('window.__RES =', 'window.__RES = this.RES =') + '\nthis.host = host;', box); return { box, sent }; };
+    const H = (cpu) => Object.assign({ memory: { total_bytes: 100, available_bytes: 60 }, disk: { total_bytes: 1e11, available_bytes: 5e10 } }, cpu === undefined ? {} : { cpu });
+    const n = mk([H({ used_pct: null, top: [] }), H({ used_pct: 37.26, top: [{ name: 'node', pid: 1, pct: 20.04 }, { name: 'x' }, { name: 'a', pct: 1 }, { name: 'b', pct: 1 }, { name: 'c', pct: 1 }, { name: 'd', pct: 1 }, { name: 'e', pct: 1 }] })]), o = mk([H()]);
+    lateChecks.push((async () => {
+      await n.box.host(); const c0 = n.box.RES.cpu.length, on0 = n.box.RES.cpuOn; n.box.window.__gauge = {}; await n.box.host(); await o.box.host();
+      ok(c0 === 0 && on0 === true && n.box.RES.cpu.length === 1 && n.box.RES.cpu[0][1] === 37.3 && JSON.stringify(n.box.RES.topc[0][1]) === '[["node",20],["a",1],["b",1],["c",1],["d",1]]' && n.sent.length === 1 && n.sent[0].r40resfill === 1
+        && o.box.RES.cpuOn === false && o.box.RES.cpu.length === 0, 'reason: r40_cpu_from_host ' + JSON.stringify([c0, n.box.RES.cpu, n.box.RES.topc, n.sent, o.box.RES.cpuOn]));
+    })());
+    ok(rd.includes("if (e.data && e.data.r40resfill && CW && CW.f && e.source === CW.f.contentWindow) { const r = document.getElementById('res'); CW.f.contentWindow.postMessage({ res: (r && r.value) || 'real' }, location.origin); }") && wj.includes("if (c && !c.textContent) { c.textContent = '—';"), 'reason: r40_cpu_refill'); }
   // 天氣(9ad07 12-15:艦長室萬年曆本來就帶,照搬 = 要有):wx.js 原樣;aibd 有 /api/v1/wx 才給 weather,404 = 不畫
   ok(html.indexOf('<script src="widgets/wx.js"></script>') > 0 && html.indexOf('<script src="widgets/wx.js"></script>') < html.indexOf('<script src="widgets/calendar.js"></script>') && W('wx.js').includes('window.WX = api') && W('wx.js').startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室'), 'reason: r40_widget_wx_not_copied');
   ok(cal.includes("wxkey: ['天氣:授權碼要重搬',") && cal.includes("wxnone: ['天氣:地點不支援',") && cal.includes("wxhttp: ['天氣:氣象單位沒回應',") && cal.includes("wxerr: ['天氣:讀不到',") && cal.includes("W.err === 'none' ? U('wxnone') : W.err === 'http' ? U('wxhttp') : U('wxerr')"), 'reason: r40_widget_wx_error_words');

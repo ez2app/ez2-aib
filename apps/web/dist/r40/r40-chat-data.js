@@ -284,11 +284,13 @@
      chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。live = true ⇒ gauge 照真的時間取點(C26),不重播。
      看得到這一頁時每 10 秒讀一次 GET /api/v1/host(記憶體、空間)與 /api/v1/budget 的溫度(001c4;沒有這支 = 404 就不再問);
      點 = [秒, 值],留最近 11 分鐘,存在 sessionStorage(重新整理不會從頭量)。aibd 沒有歷史:從這一頁打開才開始量。
-     CPU 使用率、前幾名程式 aibd 沒給:留空,gauge 照「讀不到」不畫(後端還沒給,列給 9ad07)。 */
+     CPU(18992 709f361cbb,9ad07 12-15):/api/v1/host 的 cpu {used_pct 整台 0–100、top [{name, pid, pct}] 前 5 名};aibd 開後第一次問 used_pct 是 null(下一次才有)
+     ⇒ 有 cpu 欄位就記 RES.cpuOn(小工具列那一格先寫「—」),有數字才加點;top 給 10 分鐘面板的「最吃 CPU 的」。舊 aibd 沒有 cpu 欄位 = 那一格不出現。
+     chat-gauge13 只在整張重畫(all)時才幫「之前沒有點」的那格開曲線 ⇒ 某一格第一次有點時請外框送 {res} 讓它重畫一次(r40-data 轉)。 */
   const RES_KEEP = 660, RES_KEY = 'aib.r40.res';
   const RES = window.__RES = { live: true, span: 600, at: '—', to: '—', cpu: [], temp: [], mem: [], disk: [], topc: [[0, []]], topm: [[0, []]] };
   const hmOfS = (t) => { const d = new Date(t * 1000); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  try { const o = JSON.parse(sessionStorage.getItem(RES_KEY) || 'null'); const cut = Date.now() / 1000 - RES_KEEP; if (o && typeof o === 'object') for (const k of ['mem', 'disk', 'temp']) if (Array.isArray(o[k])) RES[k] = o[k].filter((x) => Array.isArray(x) && x[0] > cut && x.slice(1).every((v) => typeof v === 'number')); } catch (e) { /* 讀不到就從現在量 */ }
+  try { const o = JSON.parse(sessionStorage.getItem(RES_KEY) || 'null'); const cut = Date.now() / 1000 - RES_KEEP; if (o && typeof o === 'object') for (const k of ['mem', 'disk', 'temp', 'cpu']) if (Array.isArray(o[k])) RES[k] = o[k].filter((x) => Array.isArray(x) && x[0] > cut && x.slice(1).every((v) => typeof v === 'number')); } catch (e) { /* 讀不到就從現在量 */ }
   const resMark = () => { const f = RES.mem[0] || RES.disk[0] || RES.temp[0]; RES.at = f ? hmOfS(f[0]) : '—'; RES.to = hmOfS(Date.now() / 1000); };
   resMark();
   const resPush = (k, pt) => { const L = RES[k], cut = pt[0] - RES_KEEP; L.push(pt); while (L.length && L[0][0] < cut) L.shift(); };
@@ -298,16 +300,23 @@
     hostBusy = true;
     const t = Math.round(Date.now() / 1000);
     try {
-      const h = await api('GET', '/api/v1/host');
+      const h = await api('GET', '/api/v1/host'), was = RES.cpu.length + ':' + RES.mem.length + ':' + RES.disk.length;
+      if (h.cpu && typeof h.cpu === 'object') {
+        RES.cpuOn = true; const v = h.cpu.used_pct == null ? NaN : Number(h.cpu.used_pct);
+        if (Number.isFinite(v)) resPush('cpu', [t, Math.round(Math.min(100, Math.max(0, v)) * 10) / 10]);
+        const top = (Array.isArray(h.cpu.top) ? h.cpu.top : []).filter((x) => x && x.name && Number.isFinite(Number(x.pct))).slice(0, 5).map((x) => [String(x.name), Math.round(Number(x.pct) * 10) / 10]);
+        RES.topc = [[t, top]];
+      } else RES.cpuOn = false;
       if (h.memory && h.memory.total_bytes) resPush('mem', [t, Math.round((1 - h.memory.available_bytes / h.memory.total_bytes) * 1000) / 10]);
       if (h.disk && h.disk.total_bytes) resPush('disk', [t, Math.round(h.disk.available_bytes / 1e8) / 10, Math.round(h.disk.total_bytes / 1e9)]);
+      if (window.__gauge && was.split(':').some((n, i) => n === '0' && RES[['cpu', 'mem', 'disk'][i]].length)) parent.postMessage({ r40resfill: 1 }, location.origin);
     } catch (e) { /* 下一輪再試 */ }
     if (budgetOk) {
       try { const b = await api('GET', '/api/v1/budget'); const c = b && b.temp && b.temp.cpu_c; if (typeof c === 'number') resPush('temp', [t, c]); }
       catch (e) { if (e && (e.status === 404 || /404|not_found/.test(String(e.code || '')))) budgetOk = false; }
     }
     resMark();
-    try { sessionStorage.setItem(RES_KEY, JSON.stringify({ mem: RES.mem, disk: RES.disk, temp: RES.temp })); } catch (e) { /* 存不了:這一頁照樣量 */ }
+    try { sessionStorage.setItem(RES_KEY, JSON.stringify({ mem: RES.mem, disk: RES.disk, temp: RES.temp, cpu: RES.cpu })); } catch (e) { /* 存不了:這一頁照樣量 */ }
     hostBusy = false;
   }
   host(); setInterval(host, 10000);

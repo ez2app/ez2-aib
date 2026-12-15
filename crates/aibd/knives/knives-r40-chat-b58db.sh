@@ -303,7 +303,7 @@ k r40/r40-acct.js "    if (SR) return Object.values(SR).filter((v) => v === a.id
 # CK146 又多一條獨立的線(r40_widget_one_bar;Andy 12-15 只留一條)
 k r40/widgets/r40-widgets.js "    arrow.after(lineEl, bar, fixEl, add);" "    (window.__dlg.hd).append(lineEl, bar, fixEl, add);"
 # CK147 曲線格讀不到還出現(r40_widget_unreadable_shown;CPU 讀不到不掛)
-k r40/widgets/r40-widgets.js "  }, has: () => !!gText(k), warn:" "  }, has: () => true, warn:"
+k r40/widgets/r40-widgets.js "(!!gText(k) && gText(k) !== '—') : !!gText(k)), warn:" "(!!gText(k) && gText(k) !== '—') : true), warn:"
 # CK148 收起時收合段照樣畫(r40_widget_unreadable_shown)
 k r40/widgets/r40-widgets.js "ln = open ? P.line.filter((id) => shows(id) && !lit.includes(id)) : [];" "ln = P.line.filter((id) => shows(id) && !lit.includes(id));"
 # CK149 箭頭不記住(r40_widget_place)
@@ -324,3 +324,11 @@ k r40/widgets/r40-widgets.js "    if (CAL.key && d === 1) L.push(" "    if (d ==
 k r40/widgets/r40-widgets.js "    if (!L.length) box.append(el('div', 'cbnone', '這一天沒有紀錄'));" ""
 # CK157 照搬那支沒開日子標記的口(r40_widget_cal_hooks)
 k r40/widgets/calendar.js "if (opt.mark) { const mk = opt.mark(yy, mm, dd) || [];" "if (false) { const mk = [];"
+# CK158 舊 aibd 沒有 cpu 欄位也當有(r40_cpu_from_host;18992 709f361cbb)
+k r40/r40-chat-data.js "      } else RES.cpuOn = false;" "      } else RES.cpuOn = true;"
+# CK159 used_pct 是 null 也加一個點(畫成 0)(r40_cpu_from_host)
+k r40/r40-chat-data.js "if (Number.isFinite(v)) resPush('cpu'," "if (true) resPush('cpu',"
+# CK160 第一次有點不請外框重畫(CPU 那格永遠沒曲線)(r40_cpu_from_host)
+k r40/r40-chat-data.js "parent.postMessage({ r40resfill: 1 }, location.origin);" "void 0;"
+# CK161 外框不轉 {res}(r40_cpu_refill)
+k r40/r40-data.js "CW.f.contentWindow.postMessage({ res: (r && r.value) || 'real' }, location.origin); }" "}"
