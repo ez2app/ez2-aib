@@ -2,13 +2,13 @@
 
 use aib_knife::count::CountFile;
 use aib_knife::parity::verify_bash_parity;
-use aib_knife::runner::{go_on, restore, run_sh_file, run_spec_file, Source};
+use aib_knife::runner::{go_on, report_files, restore, run_files, run_sh_file, run_spec_file, Source};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
+        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
     );
     ExitCode::from(3)
 }
@@ -33,6 +33,9 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("run") {
+        return run_cmd(&args[1..]);
+    }
     let mut repo = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut source: Option<Source> = None;
     let mut sh_file: Option<PathBuf> = None;
@@ -170,6 +173,61 @@ fn main() -> ExitCode {
     });
     match res {
         Ok((sum, noop_ran)) => ExitCode::from(sum.exit_code(noop_ran, sum.total()) as u8),
+        Err(e) => {
+            eprintln!("aib-knife error: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// `aib-knife run`: every anchor of every script counted first, each command's baseline before
+/// its knives, one pass over all scripts (PV22 甲段 step 0; runner::run_files). Exit 0 only when
+/// every script is ALL-BIT, 1 otherwise, 2 when the tree cannot be made, 3 a bad call.
+fn run_cmd(args: &[String]) -> ExitCode {
+    let mut repo = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut source: Option<Source> = None;
+    let mut files: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo" => {
+                let Some(v) = args.get(i + 1) else {
+                    return usage();
+                };
+                repo = PathBuf::from(v);
+                i += 2;
+            }
+            "--from-commit" => {
+                let Some(v) = args.get(i + 1) else {
+                    return usage();
+                };
+                source = Some(Source::Commit(v.clone()));
+                i += 2;
+            }
+            "--from-worktree" => {
+                source = Some(Source::Worktree);
+                i += 1;
+            }
+            s if s.starts_with('-') => {
+                eprintln!("unknown flag: {s}");
+                return usage();
+            }
+            p => {
+                files.push(p.to_owned());
+                i += 1;
+            }
+        }
+    }
+    let Some(src) = source else {
+        return usage();
+    };
+    if files.is_empty() {
+        return usage();
+    }
+    // what the knife files' own `umask 022` does under bash
+    aib_sys::run_group::umask_022();
+    match run_files(&repo, &files, &src) {
+        Ok(runs) => ExitCode::from(report_files(&runs) as u8),
         Err(e) => {
             eprintln!("aib-knife error: {e}");
             ExitCode::from(2)
