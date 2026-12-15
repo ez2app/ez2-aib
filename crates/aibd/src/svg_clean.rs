@@ -506,6 +506,9 @@ fn node(n: &Node, parent: &str, still: bool, out: &mut String, dropped: &mut Vec
                 }
             }
         }
+        // aeb5c 12-16 M: what is checked is what is written; a comment is a space first, so
+        // `ur/**/l(` is never joined into a url after the check
+        let css = without_comments(&css);
         if let Err(why) = css_ok(&css) {
             dropped.push(format!("element style ({why})"));
             return;
@@ -635,12 +638,14 @@ fn css_ok(css: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// `css` without its `/* … */` comments (an unclosed one to the end).
+/// `css` with each `/* … */` comment (an unclosed one to the end) a space: nothing it split is
+/// joined (aeb5c 12-16 M), and `animation/**/:` is a property the still copy sees (L1).
 fn without_comments(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
     while let Some(k) = rest.find("/*") {
         out.push_str(&rest[..k]);
+        out.push(' ');
         rest = rest[k + 2..]
             .find("*/")
             .map_or("", |e| &rest[k + 2 + e + 2..]);
@@ -651,10 +656,8 @@ fn without_comments(css: &str) -> String {
 
 /// `css` without its `@keyframes` blocks and `animation…` properties (the still copy).
 fn without_motion(css: &str) -> String {
-    // aeb5c 12-16 L1: `animation/**/:` is a property too
-    let uncommented = without_comments(css);
-    let mut out = String::with_capacity(uncommented.len());
-    let mut rest = uncommented.as_str();
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
     loop {
         let lower = rest.to_ascii_lowercase();
         let at = ["@keyframes", "@-webkit-keyframes"]
@@ -822,6 +825,11 @@ mod tests {
             (
                 "smil_by_url",
                 r#"<animate attributeName="fill" by="url(//evil.example/p)" dur="1s"/>"#,
+                "evil",
+            ),
+            (
+                "url_split",
+                "<style>rect{fill:ur/**/l(//evil.example/x.svg#a)}</style>",
                 "evil",
             ),
             (
