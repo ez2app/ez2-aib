@@ -12995,7 +12995,16 @@ lateChecks.push((async () => {
   ok(md('a **粗** b') === 'a <b class="md-b">粗</b> b' && md('a**b') === 'a**b' && md('** x **') === '** x **', 'reason: md_bold');
   ok(md('看 `a **b** c`') === '看 <code class="md-c">a **b** c</code>', 'reason: md_code_before_bold');
   ok(md('```rust\nfn x() {}\n  <y>\n```\n後') === '<pre class="md-pre"><code>fn x() {}\n  &lt;y&gt;</code></pre>後', 'reason: md_fence');
-  ok(md('```\n沒關') === '<pre class="md-pre"><code>沒關</code></pre>', 'reason: md_fence_unclosed');
+  ok(md('```\n沒關') === '```\n沒關' && md('```a\n```b\nc\n```\nd') === '<pre class="md-pre"><code>```b\nc</code></pre>d', 'reason: md_fence_unclosed'); // afb95 N1:沒收尾的開頭當普通字
+  // afb95 L1 / M1:病態行(一則 32 KiB 的上限)都要很快畫完;原本的標題、連結正規式是 n³ / n²,會卡死頁面
+  { const K = 32 * 1024, slow = [];
+    const bad = { head: '# a' + ' '.repeat(K - 4) + 'x', head2: '## ' + ' '.repeat(K - 4) + '#', link: '[a'.repeat(K / 2), link2: '[' + 'a'.repeat(150) + '](', linkUrl: '[x](http://' + 'a'.repeat(K - 12), bold: '**a '.repeat(K / 4), code: '`a'.repeat(K / 2), list: '- ' + '*'.repeat(K - 2), fence: '```a\n'.repeat(K / 5) };
+    bad.link2 = bad.link2.repeat(Math.floor(K / bad.link2.length));
+    // 由短到長:1 KiB、4 KiB、32 KiB;短的就慢了就不再試長的(回溯的寫法在 32 KiB 要跑幾小時,不能讓整支測試卡住)
+    const took = (t) => { let best = Infinity; for (let r = 0; r < 3; r++) { const t0 = process.hrtime.bigint(); md(t); best = Math.min(best, Number(process.hrtime.bigint() - t0) / 1e6); } return best; };
+    for (const [k, t] of Object.entries(bad)) for (const n of [1024, 4096, K]) { const ms = took(t.slice(0, n - 1) + t.slice(-1)); if (ms > 50) { slow.push(k + '@' + n + ' ' + ms.toFixed(0) + 'ms'); break; } }
+    ok(slow.length === 0, 'reason: md_no_slow_line ' + slow.join(', '));
+    ok(md('# 標題 ##  ') === '<div class="md-h md-h1">標題</div>' && md('## a#b') === '<div class="md-h md-h2">a#b</div>' && md('# ##') === '# ##' && md('[t](#x) [u](/y)') === 't u', 'reason: md_heading_trim'); }
   ok(md('# 大\n## 中\n### 小\n#不是') === '<div class="md-h md-h1">大</div><div class="md-h md-h2">中</div><div class="md-h md-h3">小</div>#不是', 'reason: md_heading');
   ok(md('前\n- a\n* **b**\n後') === '前<ul class="md-ul"><li>a</li><li><b class="md-b">b</b></li></ul>後', 'reason: md_ul');
   ok(md('1. a\n2. b') === '<ol class="md-ol"><li>a</li><li>b</li></ol>' && md('3) x') === '<ol class="md-ol" start="3"><li>x</li></ol>', 'reason: md_ol');

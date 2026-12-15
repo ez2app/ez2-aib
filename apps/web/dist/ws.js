@@ -117,21 +117,28 @@
   // 原文的任何字都不會變成標籤或屬性(ol 的 start 只放數字)。範圍:**粗體**、`行內碼`、``` 區塊、- / * / 1. 清單、# / ## / ### 標題;[字](網址) 只留字,不做外部連結。
   // 輸入框與草稿不轉;預覽列、第一行照舊純文字。r40 共同對話的泡泡經 window.__aibMd 共用同一份。
   const mdInline = (s) => s.split(/(`[^`\n]+`)/).map((p, k) => (k % 2 ? `<code class="md-c">${p.slice(1, -1)}</code>` : p
-    .replace(/\[([^\]\n]+)\]\((?:https?:|mailto:|\/|\.\/|#)[^()\s]*\)/gi, '$1')
+    .replace(/\[([^[\]\n]{1,200})\]\((?:https?:|mailto:|\/|\.\/|#)[^()\s]{0,2048}\)/gi, '$1')
     .replace(/\*\*(?=\S)(.+?)\*\*/g, (m, b) => (/\s$/.test(b) ? m : `<b class="md-b">${b}</b>`)))).join('');
   function mdHtml(src) {
     const L = esc(src).replace(/\r\n?/g, '\n').split('\n'), seg = [];
+    // 最後一個收尾 ``` 在哪一行:開頭後面沒有收尾的就當普通字(afb95 N1),一次算好,不每個開頭都往後找
+    let lastClose = -1;
+    L.forEach((x, k) => { if (/^\s*```\s*$/.test(x)) lastClose = k; });
     for (let i = 0; i < L.length;) {
       const ln = L[i];
-      if (/^\s*```/.test(ln)) {
+      if (/^\s*```/.test(ln) && lastClose > i) {
         const code = [];
         for (i++; i < L.length && !/^\s*```\s*$/.test(L[i]); i++) code.push(L[i]);
         i++;
         seg.push({ b: true, h: `<pre class="md-pre"><code>${code.join('\n')}</code></pre>` });
         continue;
       }
-      const hd = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(ln);
-      if (hd) { seg.push({ b: true, h: `<div class="md-h md-h${hd[1].length}">${mdInline(hd[2])}</div>` }); i++; continue; }
+      // 標題:只用不回溯的 /^(#{1,3})\s+(.*)$/ 抓,結尾的空白和 # 用迴圈去掉(afb95 L1:原本一條 \s*#*\s*$ 的正規式在長空白行是 n³,會卡死頁面)
+      const hd = /^(#{1,3})\s+(.*)$/.exec(ln);
+      let ht = hd ? hd[2].trimEnd() : '';
+      while (ht.endsWith('#')) ht = ht.slice(0, -1);
+      ht = ht.trimEnd();
+      if (hd && ht) { seg.push({ b: true, h: `<div class="md-h md-h${hd[1].length}">${mdInline(ht)}</div>` }); i++; continue; }
       const ul = /^\s*[-*]\s+/, ol = /^\s*(\d{1,9})[.)]\s+/;
       if (ul.test(ln) || ol.test(ln)) {
         const isO = !ul.test(ln), re = isO ? ol : ul, first = isO ? Number(ol.exec(ln)[1]) : 1, li = [];
