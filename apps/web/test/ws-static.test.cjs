@@ -13075,6 +13075,9 @@ lateChecks.push((async () => {
   // 9ad07 12-15(Andy:點了主機 / AI 登入 / 任一功能項後「功能」滑上去沒反應):面板(#lbp z 30)開著時,底部那一排(.lbb,平常 z 3)要疊到面板上面,浮出的四顆才看得到、點得到
   { const css = r('shell.css'), zl = (css.match(/#lbp\{position:fixed;z-index:(\d+);/) || [])[1], zb = (css.match(/body:has\(#lbp\.up\) \.who \.lbb\{z-index:(\d+)\}/) || [])[1];
     ok(zl && zb && Number(zb) > Number(zl), 'reason: r40_lb_bar_above_open_panel ' + JSON.stringify({ zl, zb })); }
+  // 9ad07 12-15(Andy:左上 logo hover 不正確):版本提示浮在頂列(.head)裡,頂列要比左欄頂上那一排(.tree .ph sticky z 6)高,提示才不被蓋
+  { const css = r('shell.css'), zp = (css.match(/\.tree \.ph\{position:sticky;top:0;z-index:(\d+);/) || [])[1], zh = [...css.matchAll(/\.head\.head\{[^}]*?z-index:(\d+)\}/g)].map((m) => Number(m[1])).pop();
+    ok(zp && zh > Number(zp), 'reason: r40_logo_tip_above_side ' + JSON.stringify({ zp, zh })); }
   // 9ad07 12-15(Andy 截圖):左欄開著的席沒帶 model 不寫「沒有版號紀錄」(r40b 那句只給舊席);查不到名字就整段不寫
   { const sh = r('shell.js'), m1 = sh.match(/const modelName=\(b,m\)=>[^\n]*?;(?=\nconst modelOpts)/), m2 = sh.match(/const liveModel=\(b,m\)=>[^\n]*;/); let good = false;
     if (m1 && m2) { try { const f = require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','—']],codex:[['gpt-6','GPT 6']]};${m1[0]}${m2[0]}return liveModel})()`); good = f('codex', '') === '' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', '') === '—'; } catch (e) { good = false; } }
