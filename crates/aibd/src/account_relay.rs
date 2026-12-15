@@ -1350,8 +1350,11 @@ pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
 /// the first account in its order that is not at its limit and usable here, as a new seat does;
 /// so once an account ranked higher frees, a seat started again goes back to it. The order is
 /// never moved here (only the owner's 存順序 moves it), and a seat already running is not
-/// touched. Returns `true` when `seat_id` was bound to a different account.
-pub fn account_at_start(seat_id: &str, family_name: &str) -> bool {
+/// touched. A seat started again with its conversation (`keeps_conversation`: resumed) keeps
+/// the account it had while that one is still in its order and not at its limit or disabled
+/// (9ad07 (b) 12-15: its conversation stays where it was); a new or cleared seat follows the
+/// order. Returns `true` when `seat_id` was bound to a different account.
+pub fn account_at_start(seat_id: &str, family_name: &str, keeps_conversation: bool) -> bool {
     if family(family_name).is_none() {
         return false;
     }
@@ -1363,9 +1366,14 @@ pub fn account_at_start(seat_id: &str, family_name: &str) -> bool {
     }
     let _g = lock();
     let mut book = read_book(&home);
-    if start_in_book(&mut book, seat_id, family_name, now(), |id| {
-        usable(&home, id)
-    }) {
+    if start_in_book(
+        &mut book,
+        seat_id,
+        family_name,
+        now(),
+        keeps_conversation,
+        |id| usable(&home, id),
+    ) {
         let _ = write_book(&home, &book);
         return true;
     }
@@ -1373,12 +1381,15 @@ pub fn account_at_start(seat_id: &str, family_name: &str) -> bool {
 }
 
 /// [`account_at_start`] on a book: `seat_id` bound to the first account of its order not at
-/// its limit (usable first, as [`Book::pick_for`]); the order as it was. Whether it moved.
+/// its limit (usable first, as [`Book::pick_for`]); the order as it was. A seat that
+/// `keeps_conversation` stays on its account while that one is in its order, usable and not at
+/// its limit or disabled. Whether it moved.
 pub fn start_in_book(
     book: &mut Book,
     seat_id: &str,
     family_name: &str,
     now: u64,
+    keeps_conversation: bool,
     usable: impl Fn(&str) -> bool,
 ) -> bool {
     let cur = book
@@ -1386,6 +1397,13 @@ pub fn start_in_book(
         .get(seat_id)
         .cloned()
         .unwrap_or_else(|| first_id(family_name));
+    if keeps_conversation
+        && !book.full(&cur, now)
+        && usable(&cur)
+        && book.ordered_with(family_name, Some(seat_id)).contains(&cur)
+    {
+        return false;
+    }
     match book.pick_for(family_name, Some(seat_id), now, usable) {
         Ok(next) if next != cur => {
             book.seats.insert(seat_id.to_owned(), next);
@@ -6261,7 +6279,14 @@ mod tests {
         b.order.insert("claude".into(), order.clone());
         // APP at its limit until 5_000: a new seat takes GMAIL, the order stays
         b.limits.insert("claude:app".into(), Limit { until: 5_000 });
-        assert!(start_in_book(&mut b, "s_new", "claude", 1_000, |_| true));
+        assert!(start_in_book(
+            &mut b,
+            "s_new",
+            "claude",
+            1_000,
+            false,
+            |_| true
+        ));
         assert_eq!(b.seats["s_new"], "claude:gm", "reason: limited_taken");
         assert_eq!(b.ordered("claude"), order, "reason: order_moved_on_limit");
         // its turn goes well on GMAIL: nothing puts GMAIL first (there is no such step left)
@@ -6274,11 +6299,18 @@ mod tests {
             assert!(!src.contains(gone), "reason: order_moved_by_aibd {gone}");
         }
         // APP frees: a seat started again goes back to it; the order is as it was
-        assert!(start_in_book(&mut b, "s_new", "claude", 5_001, |_| true));
+        assert!(start_in_book(
+            &mut b,
+            "s_new",
+            "claude",
+            5_001,
+            false,
+            |_| true
+        ));
         assert_eq!(b.seats["s_new"], "claude:app", "reason: not_back_to_first");
         assert_eq!(b.ordered("claude"), order, "reason: order_moved_on_free");
         assert!(
-            !start_in_book(&mut b, "s_new", "claude", 5_002, |_| true),
+            !start_in_book(&mut b, "s_new", "claude", 5_002, false, |_| true),
             "reason: moved_when_on_first"
         );
         // a seat bound to GMAIL while it runs is not touched by APP freeing (only its start is)
@@ -6366,6 +6398,134 @@ mod tests {
         // an older book that kept 「Key 優先」 is read, the word left out
         let old: Book = serde_json::from_str(r#"{"keys_first": ["claude"]}"#).unwrap();
         assert_eq!(old, Book::default(), "reason: old_book_unread");
+    }
+
+    /// 9ad07 (b) 12-15: a seat started again with its conversation keeps the account it had, so
+    /// the conversation stays in that account's folder; it changes only when that account is at
+    /// its limit, disabled, not usable here or gone. A new or cleared seat follows the order.
+    #[test]
+    fn a_seat_with_its_conversation_keeps_its_account_until_that_one_is_at_its_limit() {
+        let mut b = Book {
+            accounts: vec![acct("claude:app", "APP"), acct("claude:gm", "GMAIL")],
+            ..Book::default()
+        };
+        let order = vec![
+            "claude:app".to_owned(),
+            "claude:gm".to_owned(),
+            "claude:first".to_owned(),
+        ];
+        b.order.insert("claude".into(), order.clone());
+        b.seats.insert("s_conv".into(), "claude:gm".into());
+        // APP (ranked first) is free: resumed, the seat stays on GMAIL
+        assert!(
+            !start_in_book(&mut b, "s_conv", "claude", 1_000, true, |_| true),
+            "reason: resumed_seat_moved"
+        );
+        assert_eq!(b.seats["s_conv"], "claude:gm", "reason: resumed_seat_moved");
+        // the same seat cleared (no conversation kept): the order, so APP
+        let mut cleared = b.clone();
+        assert!(start_in_book(
+            &mut cleared,
+            "s_conv",
+            "claude",
+            1_000,
+            false,
+            |_| true
+        ));
+        assert_eq!(
+            cleared.seats["s_conv"], "claude:app",
+            "reason: cleared_not_in_order"
+        );
+        // a new seat follows the order, its first start or with a conversation never had
+        assert!(start_in_book(
+            &mut b,
+            "s_new",
+            "claude",
+            1_000,
+            false,
+            |_| true
+        ));
+        assert_eq!(b.seats["s_new"], "claude:app", "reason: new_not_in_order");
+        // GMAIL at its limit: the resumed seat goes to the first free one in order
+        let mut lim = b.clone();
+        lim.limits
+            .insert("claude:gm".into(), Limit { until: 5_000 });
+        assert!(start_in_book(
+            &mut lim,
+            "s_conv",
+            "claude",
+            1_000,
+            true,
+            |_| true
+        ));
+        assert_eq!(lim.seats["s_conv"], "claude:app", "reason: kept_at_limit");
+        // its limit over: resumed again on APP it stays on APP (the conversation is there now)
+        assert!(!start_in_book(
+            &mut lim,
+            "s_conv",
+            "claude",
+            6_000,
+            true,
+            |_| true
+        ));
+        assert_eq!(
+            lim.seats["s_conv"], "claude:app",
+            "reason: resumed_seat_moved"
+        );
+        // GMAIL disabled: it moves
+        let mut off = b.clone();
+        off.disabled.insert(
+            "claude:gm".into(),
+            Disabled {
+                at: 1,
+                by: "page:ab".into(),
+            },
+        );
+        assert!(start_in_book(
+            &mut off,
+            "s_conv",
+            "claude",
+            1_000,
+            true,
+            |_| true
+        ));
+        assert_eq!(
+            off.seats["s_conv"], "claude:app",
+            "reason: kept_when_disabled"
+        );
+        // GMAIL not usable here: it moves
+        let mut gone = b.clone();
+        assert!(start_in_book(
+            &mut gone,
+            "s_conv",
+            "claude",
+            1_000,
+            true,
+            |id| id != "claude:gm"
+        ));
+        assert_eq!(
+            gone.seats["s_conv"], "claude:app",
+            "reason: kept_when_unusable"
+        );
+        // GMAIL deleted (out of every order): it moves
+        let mut del = b.clone();
+        del.accounts.retain(|a| a.id != "claude:gm");
+        assert!(start_in_book(
+            &mut del,
+            "s_conv",
+            "claude",
+            1_000,
+            true,
+            |_| true
+        ));
+        assert_eq!(
+            del.seats["s_conv"], "claude:app",
+            "reason: kept_when_deleted"
+        );
+        // none of it moved the order
+        for x in [&b, &cleared, &lim, &off, &gone] {
+            assert_eq!(x.ordered("claude"), order, "reason: order_moved_on_start");
+        }
     }
 
     #[test]
