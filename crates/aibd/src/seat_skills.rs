@@ -117,10 +117,11 @@ pub fn begin(session: &str) -> Arc<Asked> {
     a
 }
 
-/// Each seat's list by seat: `(when, commands)`.
-type Kept = BTreeMap<String, (String, Vec<Value>)>;
+/// Each seat's list by seat: `(when, the session that said it, commands)` (afb95 N3: the page
+/// tells which opening of the seat it is from).
+type Kept = BTreeMap<String, (String, String, Vec<Value>)>;
 
-/// Each seat's list: `(when, commands)`.
+/// Each seat's list: `(when, session, commands)`.
 fn kept() -> &'static Mutex<Kept> {
     static K: OnceLock<Mutex<Kept>> = OnceLock::new();
     K.get_or_init(Default::default)
@@ -143,10 +144,10 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
         .unwrap_or_else(|e| e.into_inner())
         .remove(session);
     if let Some(seat) = crate::usage::board().seat_of(session) {
-        kept()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(seat, (crate::sessions::now_rfc3339(), list));
+        kept().lock().unwrap_or_else(|e| e.into_inner()).insert(
+            seat,
+            (crate::sessions::now_rfc3339(), session.to_owned(), list),
+        );
     }
     if let Some(a) = waiting {
         a.tell();
@@ -206,14 +207,17 @@ fn shown(c: &Value) -> Option<Value> {
     }))
 }
 
-/// `seat_skills {seat_id}` for the page: `{seat_id, skills, at}`; `skills: null` with `why`
+/// `seat_skills {seat_id}` for the page: `{seat_id, skills, at, session}` (`session`: the one that
+/// said them, so a list from an earlier opening is told); `skills: null` with `why`
 /// when the seat has not said them (not a claude seat, not started since, or no answer).
 pub fn list_body(body: &Value) -> Value {
     let Some(seat) = body.get("seat_id").and_then(Value::as_str) else {
         return json!({"code": "bad_seat_skills"});
     };
     match kept().lock().unwrap_or_else(|e| e.into_inner()).get(seat) {
-        Some((at, list)) => json!({"seat_id": seat, "skills": list, "at": at}),
+        Some((at, session, list)) => {
+            json!({"seat_id": seat, "skills": list, "at": at, "session": session})
+        }
         None => json!({"seat_id": seat, "skills": null, "why": "not_said"}),
     }
 }
@@ -334,6 +338,8 @@ mod tests {
             b["skills"][0]["name"], "compact",
             "reason: not_kept_for_seat"
         );
+        // afb95 N3: which opening of the seat said them
+        assert_eq!(b["session"], "s_skills_t1", "reason: session_not_said");
         assert_eq!(
             list_body(&json!({"seat_id": "seat_none"}))["why"],
             "not_said"
@@ -360,5 +366,23 @@ mod tests {
         let input = include_str!("seat_input.rs");
         assert!(input.contains("        Some(crate::seat_skills::LIST) => {"));
         assert!(input.contains("    crate::seat_skills::LIST,\n"));
+    }
+
+    /// afb95 REVIEW-seat-skills-3e013bea95 ②: a preview token reads no seat's skills: the act
+    /// gate refuses a preview every act but the style's state, before the page acts are matched.
+    #[test]
+    fn a_preview_reads_no_seats_skills() {
+        let input = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let gate = input
+            .find(concat!(
+                "    if page.preview && kind.as_deref() != Some(crate::web_custom::",
+                "STATE) {\n        return refuse(\n            StatusCode::FORBIDDEN,\n            \"preview_read_only\","
+            ))
+            .expect("reason: preview_reads_skills");
+        let arm = input
+            .find(concat!("        Some(crate::seat_skills::", "LIST) => {"))
+            .unwrap();
+        assert!(gate < arm, "reason: preview_reads_skills");
+        assert_ne!(super::LIST, crate::web_custom::STATE);
     }
 }

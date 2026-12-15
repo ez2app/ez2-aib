@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK12 (18992 12-15; SK10–SK12 origin, 9ad07 12-15 the page's AIB group; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
+# SK1–SK14 (18992 12-15; SK13 SK14 afb95 12-16 a preview reads none, the session said; SK10–SK12 origin, 9ad07 12-15 the page's AIB group; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
 # skills are read from the answer to aibd's own initialize only, claude's internal and terminal
 # commands left out, a non-builtin one said custom; only a claude stream-json seat is asked; the
 # answer is never kept as output; the first text waits for it, never past its end.
@@ -32,10 +32,18 @@ wait_ "$K" '        while !self.answered() {' '        while !self.answered() ||
 # SK8 the wait not measured from the start (reason: waits_past_its_end)
 wait_ "$K" '            .begin(Some(since + crate::timers::SEAT_SKILLS_WAIT.max_lifetime));' '            .begin(Some(Instant::now() + crate::timers::SEAT_SKILLS_WAIT.max_lifetime + (since - since)));'
 # SK9 the list not kept under the seat (reason: not_kept_for_seat)
-wait_ "$K" '            .insert(seat, (crate::sessions::now_rfc3339(), list));' '            .insert(seat + "-x", (crate::sessions::now_rfc3339(), list));'
+wait_ "$K" $'        kept().lock().unwrap_or_else(|e| e.into_inner()).insert(\n            seat,\n' $'        kept().lock().unwrap_or_else(|e| e.into_inner()).insert(\n            seat + "-x",\n'
 # SK10 a name that only looks like aibd's plugin's said aib (reason: look_alike_said_aib)
 read_ '    } else if name.starts_with(AIB_PLUGIN) && aib.iter().any(|a| a == name) {' '    } else if name.starts_with(AIB_PLUGIN) || aib.iter().any(|a| a == name) {'
 # SK11 claude's own said aib or custom (reason: a builtin's origin)
 read_ $'    if builtin {\n        "claude"' $'    if builtin && name.is_empty() {\n        "claude"'
 # SK12 the page given the wrong origin (reason: origin of claude's own)
 read_ '        "origin": origin(name, builtin, crate::seat_plugins::aib_names()),' '        "origin": origin(name, !builtin, crate::seat_plugins::aib_names()),'
+# SK13 (afb95 REVIEW-seat-skills-3e013bea95 ②) a preview token reads a seat's skills (reason: preview_reads_skills)
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '    if page.preview && kind.as_deref() != Some(crate::web_custom::STATE) {' \
+  '    if page.preview && kind.as_deref() != Some(crate::web_custom::STATE) && kind.as_deref() != Some(crate::seat_skills::LIST) {' \
+  --expect-fail seat_skills::tests::a_preview_reads_no_seats_skills \
+  -- cargo test -p aibd --locked --lib seat_skills::tests::a_preview_reads_no_seats_skills
+# SK14 (afb95 N3) the page not told which opening of the seat said them (reason: session_not_said)
+wait_ "$K" '            (crate::sessions::now_rfc3339(), session.to_owned(), list),' '            (crate::sessions::now_rfc3339(), session.to_owned() + "-x", list),'
