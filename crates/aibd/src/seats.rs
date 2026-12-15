@@ -4313,7 +4313,8 @@ fn claude_folders() -> Vec<std::path::PathBuf> {
 }
 
 /// `<id>.jsonl` in a project of one of `roots` other than `not`: (the project folder's name,
-/// the file). Only an id aibd gives (hex and `-`).
+/// the file); the newest when more than one has it (9ad07 12-15: the conversation's last turns
+/// are in the folder it ran in last). Only an id aibd gives (hex and `-`).
 fn transcript_in(
     roots: &[std::path::PathBuf],
     not: Option<&std::path::Path>,
@@ -4326,7 +4327,7 @@ fn transcript_in(
     roots
         .iter()
         .filter(|r| Some(r.as_path()) != not)
-        .find_map(|root| {
+        .filter_map(|root| {
             std::fs::read_dir(root.join("projects"))
                 .ok()?
                 .flatten()
@@ -4335,30 +4336,51 @@ fn transcript_in(
                     p.is_file().then(|| (e.file_name(), p))
                 })
         })
+        .max_by_key(|(_, p)| std::fs::metadata(p).and_then(|m| m.modified()).ok())
 }
 
 /// afb95 2A N1: a seat moved to another account keeps its whole conversation: `<id>.jsonl`
-/// copied from the folder it is in into the same project of `to`, owner-only, never over a
-/// file there and never through a link. Whether it is there now (else the last turns as data).
+/// copied from the folder it ran in last into the same project of `to`, owner-only, never
+/// through a link. A copy already in `to` is kept unless the one elsewhere is newer (9ad07
+/// 12-15: it is the one the seat left there, and resuming it would drop the turns since); then
+/// it is renamed `<id>.jsonl.old-<unix seconds>` and kept. Whether it was copied now (a copy
+/// kept: resumed as it is; none: the last turns as data).
 pub fn carry_transcript(roots: &[std::path::PathBuf], to: &std::path::Path, id: &str) -> bool {
     let Some((proj, src)) = transcript_in(roots, Some(to), id) else {
         return false;
     };
-    let plain = std::fs::symlink_metadata(&src)
-        .is_ok_and(|m| m.file_type().is_file() && m.len() <= TRANSCRIPT_MAX);
-    if !plain {
+    let Ok(sm) = std::fs::symlink_metadata(&src) else {
+        return false;
+    };
+    if !(sm.file_type().is_file() && sm.len() <= TRANSCRIPT_MAX) {
         return false;
     }
+    let dir = to.join("projects").join(proj);
+    let dest = dir.join(format!("{id}.jsonl"));
+    let old = match std::fs::symlink_metadata(&dest) {
+        Err(_) => None,
+        Ok(dm) => {
+            let older = dm.file_type().is_file()
+                && matches!((sm.modified(), dm.modified()), (Ok(s), Ok(d)) if s > d);
+            if !older {
+                return false;
+            }
+            let at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            Some(dir.join(format!("{id}.jsonl.old-{at}")))
+        }
+    };
     let Ok(bytes) = std::fs::read(&src) else {
         return false;
     };
-    let dir = to.join("projects").join(proj);
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
-    let dest = dir.join(format!("{id}.jsonl"));
-    if std::fs::symlink_metadata(&dest).is_ok() {
-        return false;
+    if let Some(kept) = old {
+        if std::fs::symlink_metadata(&kept).is_ok() || std::fs::rename(&dest, &kept).is_err() {
+            return false;
+        }
     }
     crate::platform::write_private_file(&dest, &bytes).is_ok()
 }
@@ -4581,8 +4603,12 @@ pub(crate) async fn start_session(
     req.env.extend(own_grok);
     // account-relay (Andy 12-15, the order is the only rule): the seat starts on the first
     // account of its order not at its limit, so it goes back to one ranked higher once it frees.
+    // 9ad07 12-15 (b): a seat picking its conversation up again goes on with its account
+    // (its turns are kept in that account's folder) unless that one is at its limit
+    let keeps_conversation = (claude && req.argv.iter().any(|w| w == aib_seatopen::RESUME_FLAG))
+        || (relay_family == "grok" && req.argv.iter().any(|w| w == "-r"));
     let switched_account = if !relay_family.is_empty() {
-        crate::account_relay::account_at_start(seat_id, &relay_family)
+        crate::account_relay::account_at_start(seat_id, &relay_family, keeps_conversation)
     } else {
         false
     };
@@ -4627,8 +4653,9 @@ pub(crate) async fn start_session(
                 let roots = claude_folders();
                 // afb95 2A N1: the whole conversation carried into the second account's
                 // folder it moved to (aibd's own; never into the user's own ~/.claude)
+                // 9ad07 12-15: also when a copy is there already but older than the one the
+                // seat ran on last (resuming that copy would drop the turns since)
                 let carried = mode != crate::site_seat::MODE
-                    && resume_flips(look_in.as_deref(), &id)
                     && claude_cfg_dir
                         .as_deref()
                         .is_some_and(|to| carry_transcript(&roots, to, &id));
@@ -4947,6 +4974,58 @@ mod tests {
             std::fs::read_to_string(&got).unwrap(),
             "mine",
             "reason: written_over"
+        );
+        // 9ad07 12-15: a copy there older than the conversation elsewhere (the seat went on
+        // on the other account) is replaced, the old one kept beside it
+        let f = std::fs::File::options().write(true).open(&got).unwrap();
+        f.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000))
+            .unwrap();
+        drop(f);
+        assert!(
+            carry_transcript(&roots, b.path(), "c0ffee-01"),
+            "reason: older_copy_resumed"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&got).unwrap(),
+            "{\"type\":\"user\"}\n",
+            "reason: older_copy_resumed"
+        );
+        let kept: Vec<String> = std::fs::read_dir(got.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("c0ffee-01.jsonl.old-"))
+            .collect();
+        assert_eq!(kept.len(), 1, "reason: older_copy_not_kept {kept:?}");
+        assert_eq!(
+            std::fs::read_to_string(got.parent().unwrap().join(&kept[0])).unwrap(),
+            "mine",
+            "reason: older_copy_not_kept"
+        );
+        // the newest of the other folders is the one carried
+        let n = tempfile::tempdir().unwrap();
+        let np = n.path().join("projects").join("-Users-x-work");
+        std::fs::create_dir_all(&np).unwrap();
+        std::fs::write(np.join("c0ffee-02.jsonl"), "new").unwrap();
+        std::fs::write(proj.join("c0ffee-02.jsonl"), "old").unwrap();
+        let f = std::fs::File::options()
+            .write(true)
+            .open(proj.join("c0ffee-02.jsonl"))
+            .unwrap();
+        f.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000))
+            .unwrap();
+        drop(f);
+        let three = vec![
+            a.path().to_path_buf(),
+            n.path().to_path_buf(),
+            b.path().to_path_buf(),
+        ];
+        assert!(carry_transcript(&three, b.path(), "c0ffee-02"));
+        assert_eq!(
+            std::fs::read_to_string(b.path().join("projects/-Users-x-work/c0ffee-02.jsonl"))
+                .unwrap(),
+            "new",
+            "reason: older_folder_carried"
         );
         // a link is not followed
         let c = tempfile::tempdir().unwrap();
