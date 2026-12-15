@@ -7375,9 +7375,8 @@
     return T.length ? [...new Set(T.map((s) => String(s.provider || '').toLowerCase()))] : null;
   }
   const slOn = (x, P) => { const en = (Array.isArray(x.enabled_for) ? x.enabled_for : []).map((p) => String(p).toLowerCase()), on = (p) => en.includes(p) || (p === 'claude' && x.kind === 'linked'); return P ? P.some(on) : en.length > 0 || x.kind === 'linked'; };
-  // Andy 12-15(經 9ad07):清單分兩組 ——「AIB 指令」(上面 skill_list 那份)與「這位 AI 的 skill」(那一席的 AI 自己說的 skill / 指令;
-  // 18992 3e013bea95 act seat_skills {seat_id} → {skills:[{name, desc, hint, aliases, kind: builtin|custom}]};沒說過 = {skills:null, why:'not_said'};頁面限定)。
-  // 席位視窗 = 這一席;共同對話 = @ 到的那幾席(沒 @ 誰不列,寫一行叫人先 @)。兩組都有的名字只列在「AIB 指令」。選了一樣放進「/<名字> 」,照一般文字送
+  // 這一席的 AI 自己說的 skill / 指令(18992 3e013bea95 act seat_skills {seat_id} → {skills:[{name, desc, hint, aliases, kind, origin}]};沒說過 = {skills:null, why:'not_said'};頁面限定)。
+  // 席位視窗 = 這一席;共同對話 = @ 到的那幾席(沒 @ 誰不列,寫一行叫人先 @)。選了一樣放進「/<名字> 」,照一般文字送;怎麼分組見下面 slItems
   const SSK = {}, SSK_TTL = 60000, SSK_RETRY = 8000, SSK_MAX = 300;
   function slSeatIds(text) {
     if (slWhere() === 'seat') return [S.mode];
@@ -7396,16 +7395,32 @@
     }));
   }
   const slHit = (q, x, desc, al) => !q || x.name.toLowerCase().includes(q) || String(desc || '').toLowerCase().includes(q) || (Array.isArray(al) && al.some((a) => String(a).toLowerCase().includes(q)));
+  // Andy 12-15(經 9ad07):由上而下四組 —— 最近使用(這一頁,最多 10 個、最新在上、跨組;現在沒有的不列)/ 自訂(skill_list 啟用的 + seat_skills origin custom)/
+  // AIB(origin aib;空的整組不顯示)/ 品牌(origin claude,標題寫牌子)。同名只列在最前面那組(自訂 → AIB → 品牌);最近使用裡的照樣也列在原組。
+  // 18992 c9c962dac5:seat_skills 每筆有 origin;舊 aibd 沒有 ⇒ builtin 算品牌、其他算自訂
+  // 最近使用先只記在這一頁(這一段的規矩:存放只走 aibd,沒有 act 不寫瀏覽器儲存;chat_tools_use_browser_storage)。重新整理會清空,要留住得等 aibd 給 act
+  const SL_REC_MAX = 10;
+  const slRecent = () => (Array.isArray(SL.rec) ? SL.rec : []);
+  function slRecentAdd(name) { SL.rec = [String(name)].concat(slRecent().filter((x) => x !== String(name))).slice(0, SL_REC_MAX); }
+  const sskOrigin = (x) => (x.origin === 'claude' || x.origin === 'aib' || x.origin === 'custom' ? x.origin : x.kind === 'builtin' ? 'claude' : 'custom');
+  function slBrand() {
+    const ids = slSeatIds(SL.ctx), B = [];
+    for (const id of ids) { const sx = typeof seatById === 'function' ? seatById(id) : null, k = sx && typeof pvKey === 'function' ? pvKey(sx.provider || 'claude') : '', n = (typeof ADD_BRANDS !== 'undefined' && (ADD_BRANDS.find(([a]) => a === k) || [])[1]) || 'AI'; if (!B.includes(n)) B.push(n); }
+    return B.length ? B.join(' / ') : 'AI 內建';
+  }
   function slItems() {
     const P = slProvs(SL.ctx), q = SL.q.toLowerCase();
     const pre = (x) => (q && x.name.toLowerCase().startsWith(q) ? 0 : 1), ord = (a, b) => pre(a) - pre(b) || a.name.localeCompare(b.name);
-    const A = (SL.list || []).filter((x) => slOn(x, P) && slHit(q, x, x.description)).sort(ord).slice(0, SL_MAX).map((x) => Object.assign({ g: 'a' }, x));
-    const have = new Set((SL.list || []).filter((x) => slOn(x, P)).map((x) => x.name.toLowerCase())), seen = new Set(), B = [];
-    for (const id of slSeatIds(SL.ctx)) for (const x of (SSK[id] && SSK[id].list) || []) {
-      const k = x.name.toLowerCase(); if (have.has(k) || seen.has(k) || !slHit(q, x, x.desc, x.aliases)) continue;
-      seen.add(k); B.push({ g: 's', name: x.name, description: String(x.desc || ''), hint: String(x.hint || ''), kind: x.kind === 'builtin' ? 'builtin' : 'custom' });
-    }
-    return A.concat(B.sort(ord).slice(0, SL_MAX));
+    const seen = new Set(), A = [], X = [], B = [];
+    const take = (arr, x) => { const k = x.name.toLowerCase(); if (seen.has(k)) return; seen.add(k); arr.push(x); };
+    for (const x of (SL.list || []).filter((y) => slOn(y, P))) take(A, Object.assign({ g: 'a' }, x));
+    const own = [];
+    for (const id of slSeatIds(SL.ctx)) for (const x of (SSK[id] && SSK[id].list) || []) own.push({ name: x.name, description: String(x.desc || ''), hint: String(x.hint || ''), aliases: Array.isArray(x.aliases) ? x.aliases : [], o: sskOrigin(x) });
+    for (const o of ['custom', 'aib', 'claude']) for (const x of own.filter((y) => y.o === o)) take(o === 'custom' ? A : o === 'aib' ? X : B, Object.assign({ g: o === 'custom' ? 'a' : o === 'aib' ? 'x' : 's' }, x));
+    const hit = (x) => slHit(q, x, x.description, x.aliases), all = A.concat(X, B), by = new Map(all.map((x) => [x.name.toLowerCase(), x]));
+    const Rc = slRecent().map((n) => by.get(n.toLowerCase())).filter((x) => x && hit(x)).map((x) => Object.assign({}, x, { from: x.g, g: 'r' })); // 現在沒有 / 關了的不列
+    const cut = (arr) => arr.filter(hit).sort(ord).slice(0, SL_MAX);
+    return Rc.concat(cut(A), cut(X), cut(B));
   }
   // 「這位 AI 的 skill」那組沒有項目時的一行
   function sskWhy() {
@@ -7416,7 +7431,7 @@
     if (O.some((o) => !o || (o.list === undefined && !o.err))) return '讀這位 AI 的 skill 中…';
     const bad = O.find((o) => o.err); if (bad) return '讀不到這位 AI 的 skill:' + bad.err;
     if (O.every((o) => o.list == null)) return '這一席沒提供(Claude 的席開好幾秒後才會說;其他 AI 還不會說)';
-    return '這位 AI 沒有另外的 skill';
+    return '這位 AI 沒有內建的指令';
   }
   function slWhy() {
     if (SL.state === 'no_act') return '這一版 AIB 還沒有 skill 清單(要新版 AIB)';
@@ -7430,11 +7445,12 @@
   const SL_NONE = '<div class="slpop" id="slpop" hidden></div>'; // 關著也留一個空位:清單長在工具列上面,縮圖列照舊緊貼輸入框
   function slPopHtml() {
     if (!SL.open || SL.mode !== S.mode || !slWhere()) return SL_NONE;
-    const L = slItems(), A = L.filter((x) => x.g === 'a'), B = L.filter((x) => x.g === 's');
-    const sel = Math.min(SL.sel, L.length - 1), many = slSeatIds(SL.ctx).length > 1;
-    const row = (x, k) => `<div class="slr${k === sel ? ' on' : ''}" role="option" aria-selected="${k === sel}" data-slpick="${esc(x.name)}"><b>/${esc(x.name)}</b>${x.hint ? `<i class="slhint">${esc(x.hint.replace(/\s+/g, ' ').slice(0, 60))}</i>` : ''}${x.g === 's' && x.kind === 'custom' ? '<em class="slkind">自訂</em>' : ''}<small>${esc(String(x.description || '').replace(/\s+/g, ' ').slice(0, 160))}</small></div>`;
-    const grp = (t, X, off, why, fine) => (X.length || !SL.q || !fine ? `<div class="slg" role="presentation">${esc(t)}</div>${X.length ? X.map((x, k) => row(x, k + off)).join('') : `<div class="slwhy">${esc(why())}</div>`}` : '');
-    const body = grp('AIB 指令', A, 0, slWhy, !!SL.list && !SL.err) + grp(many ? '這幾位 AI 的 skill' : '這位 AI 的 skill', B, A.length, sskWhy, !/^讀不到/.test(sskWhy()));
+    const L = slItems(), G = (g) => L.filter((x) => x.g === g), Rc = G('r'), A = G('a'), X = G('x'), B = G('s');
+    const sel = Math.min(SL.sel, L.length - 1), brand = slBrand(), GN = { a: '自訂', x: 'AIB', s: brand };
+    const row = (x, k) => `<div class="slr${k === sel ? ' on' : ''}" role="option" aria-selected="${k === sel}" data-slpick="${esc(x.name)}"><b>/${esc(x.name)}</b>${x.hint ? `<i class="slhint">${esc(x.hint.replace(/\s+/g, ' ').slice(0, 60))}</i>` : ''}${x.g === 'r' ? `<em class="slkind">${esc(GN[x.from] || '')}</em>` : ''}<small>${esc(String(x.description || '').replace(/\s+/g, ' ').slice(0, 160))}</small></div>`;
+    // 沒有項目的組:最近使用 / AIB 整組不顯示;自訂 / 品牌沒打字時寫一行原因(打了字只在讀不到時寫)
+    const grp = (t, Xs, off, why, fine) => (Xs.length ? `<div class="slg" role="presentation">${esc(t)}</div>${Xs.map((x, k) => row(x, k + off)).join('')}` : why && (!SL.q || !fine) ? `<div class="slg" role="presentation">${esc(t)}</div><div class="slwhy">${esc(why())}</div>` : '');
+    const body = grp('最近使用', Rc, 0) + grp('自訂', A, Rc.length, slWhy, !!SL.list && !SL.err) + grp('AIB', X, Rc.length + A.length) + grp(brand, B, Rc.length + A.length + X.length, sskWhy, !/^讀不到/.test(sskWhy()));
     if (!body) return SL_NONE; // 打了字兩組都沒有符合 = 不擋眼(例:打路徑);打了字時,沒符合的那組只在讀不到時寫原因
     return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${body}${L.length ? '<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div>' : ''}</div>`;
   }
@@ -7457,6 +7473,7 @@
     const i = document.getElementById('inp'); if (!i) return;
     const pos = i.selectionStart, before = i.value.slice(0, pos), m = SL_RE.exec(before); if (!m) return;
     const head = '/' + name + ' ' + m[1];
+    slRecentAdd(name); // 最近使用(這台)
     i.value = head + i.value.slice(pos); SL.open = false;
     i.focus(); i.setSelectionRange(head.length, head.length);
     i.dispatchEvent(new Event('input', { bubbles: true })); slPaint();

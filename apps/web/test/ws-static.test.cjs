@@ -11704,7 +11704,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     const seats = { s1: { seat_id: 's1', provider: 'claude' }, s2: { seat_id: 's2', provider: 'codex' } };
     const c = vm.createContext({ S: Object.assign({ mode: 's1' }, o.S || {}), Object, String, Number, Set, Date, Promise, Array, Math, Event: function (t) { this.type = t; },
       esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), errText: (e) => 'err:' + (e && e.code),
-      hasAct: (t) => (o.acts === undefined ? null : o.acts.includes(t)), imeBusy: (e) => !!e.isComposing, seatById: (id) => seats[id] || null,
+      hasAct: (t) => (o.acts === undefined ? null : o.acts.includes(t)), imeBusy: (e) => !!e.isComposing, seatById: (id) => seats[id] || null, pvKey: (p) => String(p).toLowerCase(), ADD_BRANDS: [['claude', 'Claude'], ['codex', 'Codex']],
       targets: (t) => (o.targets || []).map((k) => seats[k]),
       act: (t, body) => { acts.push([t, body]); if (t === 'seat_skills') return o.sskFail ? Promise.reject({ code: o.sskFail }) : Promise.resolve((o.ssk || {})[body.seat_id] || { skills: null, why: 'not_said' }); return o.fail ? Promise.reject({ code: o.fail }) : Promise.resolve(o.res || { state: 'ok', skills: SKS }); },
       document: { getElementById: (id) => (id === 'inp' ? inp : id === 'slpop' ? pop : null), querySelector: () => null } });
@@ -11761,14 +11761,22 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     const fl = mkS({ acts: ['skill_list'], fail: 'boom' }); fl.type('/'); await flushS(); fl.type('/x'); await flushS();
     ok(/讀不到 skill 清單:err:boom/.test(fl.pop.outerHTML) && fl.acts.length === 1, 'reason: slash_load_error_reason ' + fl.pop.outerHTML + ' ' + fl.acts.length);
     const cn = mkS({ acts: ['skill_list'], S: { mode: 's2' }, res: { state: 'ok', skills: SKS.slice(0, 2) } }); cn.type('/'); await flushS(); ok(/只有 Claude 的席用得到/.test(cn.pop.outerHTML), 'reason: slash_provider_reason ' + cn.pop.outerHTML);
-    // Andy 12-15(經 9ad07)兩組:「AIB 指令」+「這位 AI 的 skill」(18992 3e013bea95 seat_skills;兩組同名只列在 AIB 指令;名字 / 說明 / 提示當純文字)
-    const OWN = { s1: { seat_id: 's1', skills: [{ name: 'compact', desc: '壓縮對話', hint: '<指示>', aliases: [], kind: 'builtin' }, { name: 'review-pr', desc: '同名', kind: 'custom' }, { name: 'my-cmd', desc: '<b>x</b>', aliases: ['mc'], kind: 'custom' }] }, s2: { seat_id: 's2', skills: [{ name: 'codex-own', desc: 'c', kind: 'custom' }] } };
+    // Andy 12-15(經 9ad07)四組:最近使用 / 自訂(skill_list + origin custom)/ AIB(origin aib,空的不顯示)/ 品牌(origin claude,標題寫牌子);同名只列在最前面那組;舊 aibd 沒 origin:builtin → 品牌、其他 → 自訂
+    const OWN = { s1: { seat_id: 's1', skills: [{ name: 'compact', desc: '壓縮對話', hint: '<指示>', aliases: [], kind: 'builtin', origin: 'claude' }, { name: 'review-pr', desc: '同名', kind: 'custom', origin: 'custom' }, { name: 'my-cmd', desc: '<b>x</b>', aliases: ['mc'], kind: 'custom', origin: 'custom' }, { name: 'aib-handoff', desc: '交接', kind: 'custom', origin: 'aib' }, { name: 'dup-x', desc: 'aib 那份', origin: 'aib' }, { name: 'dup-x', desc: '品牌那份', kind: 'builtin', origin: 'claude' }, { name: 'old-b', desc: '舊內建', kind: 'builtin' }, { name: 'old-c', desc: '舊自訂', kind: 'custom' }] }, s2: { seat_id: 's2', skills: [{ name: 'codex-own', desc: 'c', kind: 'builtin', origin: 'claude' }] } };
     const g = mkS({ acts: ['skill_list', 'seat_skills'], ssk: OWN }); g.type('/'); await flushS(); await flushS();
-    const gh = g.pop.outerHTML, ia = gh.indexOf('>AIB 指令<'), ib = gh.indexOf('>這位 AI 的 skill<');
-    ok(ia > 0 && ib > ia && JSON.stringify(names(gh)) === '["refactor","review-pr","compact","my-cmd"]' && gh.indexOf('data-slpick="compact"') > ib && (gh.match(/<em class="slkind">自訂<\/em>/g) || []).length === 1 && gh.includes('<i class="slhint">&lt;指示&gt;</i>') && gh.includes('&lt;b&gt;x&lt;/b&gt;') && JSON.stringify(g.acts.filter((x) => x[0] === 'seat_skills')) === '[["seat_skills",{"seat_id":"s1"}]]', 'reason: slash_two_groups ' + gh);
-    g.type('/mc'); ok(JSON.stringify(names(g.pop.outerHTML)) === '["my-cmd"]' && !g.pop.outerHTML.includes('AIB 指令'), 'reason: slash_own_alias_filter ' + g.pop.outerHTML);
-    g.type('/'); g.F.slKey(kev('ArrowDown')); g.F.slKey(kev('ArrowDown')); g.F.slKey(kev('ArrowDown'));
-    ok(g.F.slKey(kev('Enter')) === true && g.inp.value === '/my-cmd ' && g.acts.filter((x) => x[0] === 'seat_skills').length === 1, 'reason: slash_own_pick ' + JSON.stringify(g.inp.value) + ' ' + g.acts.length);
+    const gh = g.pop.outerHTML, hd = [...gh.matchAll(/<div class="slg" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]);
+    ok(JSON.stringify(hd) === '["自訂","AIB","Claude"]' && JSON.stringify(names(gh)) === '["my-cmd","old-c","refactor","review-pr","aib-handoff","dup-x","compact","old-b"]' && gh.includes('<i class="slhint">&lt;指示&gt;</i>') && gh.includes('&lt;b&gt;x&lt;/b&gt;') && gh.includes('aib 那份') && !gh.includes('品牌那份') && JSON.stringify(g.acts.filter((x) => x[0] === 'seat_skills')) === '[["seat_skills",{"seat_id":"s1"}]]', 'reason: slash_four_groups ' + JSON.stringify(hd) + ' ' + names(gh));
+    g.type('/mc'); ok(JSON.stringify(names(g.pop.outerHTML)) === '["my-cmd"]' && !g.pop.outerHTML.includes('>AIB<'), 'reason: slash_own_alias_filter ' + g.pop.outerHTML);
+    g.type('/'); for (let k = 0; k < 6; k++) g.F.slKey(kev('ArrowDown'));
+    ok(g.F.slKey(kev('Enter')) === true && g.inp.value === '/compact ' && g.acts.filter((x) => x[0] === 'seat_skills').length === 1, 'reason: slash_own_pick ' + JSON.stringify(g.inp.value) + ' ' + g.acts.length);
+    // 最近使用:選過的最新在上、跨組、標原組;原組照列;現在沒有的不列
+    g.type('/ref'); g.F.slKey(kev('Enter')); g.type('/');
+    let rh = g.pop.outerHTML, rhd = [...rh.matchAll(/<div class="slg" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]);
+    ok(JSON.stringify(rhd) === '["最近使用","自訂","AIB","Claude"]' && JSON.stringify(names(rh).slice(0, 2)) === '["refactor","compact"]' && names(rh).filter((n) => n === 'refactor').length === 2 && /data-slpick="refactor"><b>\/refactor<\/b><em class="slkind">自訂<\/em>/.test(rh) && /data-slpick="compact"><b>\/compact<\/b><i class="slhint">&lt;指示&gt;<\/i><em class="slkind">Claude<\/em>/.test(rh), 'reason: slash_recent ' + JSON.stringify(rhd) + ' ' + names(rh));
+    g.F.SL.list = g.F.SL.list.filter((x) => x.name !== 'refactor'); g.type('/');
+    ok(JSON.stringify(names(g.pop.outerHTML).slice(0, 1)) === '["compact"]' && !names(g.pop.outerHTML).includes('refactor'), 'reason: slash_recent_gone_not_listed ' + names(g.pop.outerHTML));
+    const ga = mkS({ acts: ['skill_list', 'seat_skills'], ssk: { s1: { skills: OWN.s1.skills.filter((x) => x.origin !== 'aib') } } }); ga.type('/'); await flushS(); await flushS();
+    ok(!ga.pop.outerHTML.includes('>AIB<') && ga.pop.outerHTML.includes('>Claude<'), 'reason: slash_aib_group_hidden_when_empty ' + ga.pop.outerHTML);
     const ns1 = mkS({ acts: ['skill_list', 'seat_skills'] }); ns1.type('/'); await flushS(); await flushS();
     ok(/這一席沒提供/.test(ns1.pop.outerHTML), 'reason: slash_own_not_said ' + ns1.pop.outerHTML);
     const na = mkS({ acts: ['skill_list'] }); na.type('/'); await flushS();
@@ -11778,7 +11786,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     const s0 = mkS({ acts: ['skill_list', 'seat_skills'], S: { mode: 'shared' }, ssk: OWN }); s0.type('/'); await flushS();
     ok(/先 @ 一位 AI,才列得出它自己的 skill/.test(s0.pop.outerHTML) && !s0.acts.some((x) => x[0] === 'seat_skills'), 'reason: slash_own_shared_no_target ' + s0.pop.outerHTML);
     const s2 = mkS({ acts: ['skill_list', 'seat_skills'], S: { mode: 'shared' }, ssk: OWN, targets: ['s1', 's2'] }); s2.type('@甲 @乙 /'); await flushS(); await flushS();
-    ok(s2.pop.outerHTML.includes('>這幾位 AI 的 skill<') && names(s2.pop.outerHTML).includes('codex-own') && names(s2.pop.outerHTML).includes('compact') && s2.acts.filter((x) => x[0] === 'seat_skills').length === 2, 'reason: slash_own_shared_targets ' + names(s2.pop.outerHTML));
+    ok(s2.pop.outerHTML.includes('>Claude / Codex<') && names(s2.pop.outerHTML).includes('codex-own') && names(s2.pop.outerHTML).includes('compact') && s2.acts.filter((x) => x[0] === 'seat_skills').length === 2, 'reason: slash_own_shared_targets ' + names(s2.pop.outerHTML));
   })());
   // 接線:輸入框打字叫 slTyped;keydown 第一件就問 slKey;點清單一項 = slPut;席位視窗與共同對話都有清單的位置
   ok(ws.includes("    slTyped(e.target); // r10 打「/」叫出 skill 清單") && ws.includes("    if (slKey(e)) { e.preventDefault(); e.stopPropagation(); return; }") && ws.includes("const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick);"), 'reason: slash_not_wired');

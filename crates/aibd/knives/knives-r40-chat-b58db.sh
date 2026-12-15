@@ -158,8 +158,8 @@ k ws.js "if (L.length < SEG_N && !(r.more_after === true && L.length)) break;" "
 k ws.js "'?after=' + (n - 1) + '&limit=1');" "'?after=' + (n - 1) + '&limit=1' + outMb());"
 # CK74 截掉的那一行當成「太大不顯示」(out_truncated_row)
 k ws.js "    if (p.truncated === true) {" "    if (false) {"
-# CK75 兩組同名也列在「這位 AI 的 skill」(slash_two_groups;Andy 12-15 經 9ad07,18992 3e013bea95 seat_skills)
-k ws.js "if (have.has(k) || seen.has(k) || !slHit(q, x, x.desc, x.aliases)) continue;" "if (seen.has(k) || !slHit(q, x, x.desc, x.aliases)) continue;"
+# CK75 同名在後面的組又列一次(slash_four_groups;Andy 12-15 經 9ad07,18992 3e013bea95 seat_skills)
+k ws.js "const k = x.name.toLowerCase(); if (seen.has(k)) return; seen.add(k); arr.push(x);" "const k = x.name.toLowerCase(); seen.add(k); arr.push(x);"
 # CK76 打別名篩不到(slash_own_alias_filter)
 k ws.js " || (Array.isArray(al) && al.some((a) => String(a).toLowerCase().includes(q)));" ";"
 # CK77 這一席沒說過也寫成「沒有另外的 skill」(slash_own_not_said)
@@ -168,3 +168,9 @@ k ws.js "    if (O.every((o) => o.list == null)) return" "    if (false) return"
 k ws.js "    return [...new Set(T.map((s) => s && s.seat_id).filter(Boolean))];" "    return [];"
 # CK79 啟用技能的卡又說「所有 Claude 席之後都會照做」(sk_words_claim_aib_seats;9ad07 12-15,18992 實量 AIB 開的席讀不到)
 k ws.js "b.on ? '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)'" "b.on ? '所有 Claude 席之後都會照這份指令做'"
+# CK80 舊 aibd 沒 origin 時內建的也算自訂(slash_four_groups;18992 c9c962dac5)
+k ws.js "x.kind === 'builtin' ? 'claude' : 'custom');" "'custom');"
+# CK81 最近使用列出現在沒有的(slash_recent_gone_not_listed)
+k ws.js ".map((n) => by.get(n.toLowerCase())).filter((x) => x && hit(x))" ".map((n) => by.get(n.toLowerCase()) || { name: n, g: 'a', description: '' }).filter((x) => x && hit(x))"
+# CK82 同名先給品牌、不先給 AIB(slash_four_groups:自訂 → AIB → 品牌)
+k ws.js "for (const o of ['custom', 'aib', 'claude'])" "for (const o of ['custom', 'claude', 'aib'])"
