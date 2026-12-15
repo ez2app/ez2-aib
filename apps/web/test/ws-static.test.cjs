@@ -14531,6 +14531,8 @@ lateChecks.push((async () => {
     const a = bx.rv({ meeting: { cid: 'dfcn_1', rv: 'ask' } }), o = bx.rv({ meeting: { cid: 'dfcn_1', rv: 'ok', exit: 'back:code' } }), n = bx.rv({ meeting: { cid: 'dfcn_1', rv: '' } });
     ok(a.includes('data-r40rv="you_ok" data-r40rvc="dfcn_1">照結論開工') && a.includes('>再討論</button>') && o.includes('已決定:照結論開工(退回去改)') && !o.includes('<button') && n === '' && bx.rv({ meeting: { cid: 'dfcn_1', rv: 'back' } }).includes('已決定:再討論'), 'reason: r40_council_review_buttons vm');
     ok(cd.includes("already_reviewed: '這場已經決定過了(可能是另一個分頁按的),畫面重讀一次'"), 'reason: r40_council_review_already');
+    // aeb5c L(REVIEW-r40-council-replay-walk-b58db-aeb5c-1216):system:aibd 代貼的作者寫「AIB」,不畫成「AI system」;頭像不能點開個別對話
+    ok(cg.includes("name=(id)=>id==='andy'?'你':id==='system'?'AIB':") && cg.includes("${id==='system'?'':`<small>${E(id)}</small>`}") && cg.includes('<button class="gz-ab" ${id===\'system\'?\'disabled \':\'\'}data-gzgo="${E(id)}" '), 'reason: r40_system_post_is_aib');
     // 18992 6da491997:按完 aibd 在串裡貼一則 council_kind review(「你決定:…」)⇒ 系統的一行小字,不是泡泡
     const ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
     ok(cd.includes("else if (ck === 'review') { m.kind = 'review'; m.from_seat = 'system'; m.sender_kind = 'system'; }") && cg.includes("if(m.kind==='review'){rows.push({id:m.id,k,c:'gz-d gz-rvl',h:`<span>${E(bare(m.body))}</span>`});p=null;continue}") && /\.gz-d\.gz-rvl span\{font-size:12px/.test(ex), 'reason: r40_council_review_line'); }
