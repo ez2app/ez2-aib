@@ -337,6 +337,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           kt() { python3 -I scripts/knife.py xtask/src/tidy_scan.rs "$1" "$2" \
@@ -442,6 +443,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           ik() { python3 -I scripts/knife.py "crates/aib-idea/src/$1" "$2" "$3" --expect-fail "$4" \
@@ -564,6 +566,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           rk() { python3 -I scripts/knife.py "crates/aib-review/src/$1" "$2" "$3" --expect-fail "$4" \
@@ -644,6 +647,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           pk() { python3 -I scripts/knife.py "crates/aib-persona/src/$1" "$2" "$3" --expect-fail "$5" \
                    -- cargo test -p aib-persona --locked $4 "$5"; }
@@ -715,6 +719,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           tk() { python3 -I scripts/knife.py crates/aib-thermal/src/lib.rs "$1" "$2" --expect-fail "$3" \
@@ -790,6 +795,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           fk() { python3 -I scripts/knife.py crates/aib-flaky/src/gh.rs "$1" "$2" --expect-fail "$3" \
                    -- cargo test -p aib-flaky --locked --test flaky "$3"; }
@@ -863,6 +869,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           pl() { python3 -I scripts/knife.py crates/aib-public-leak/src/lib.rs "$1" "$2" --expect-fail "$3" \
@@ -963,6 +970,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           fc() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
@@ -1087,6 +1095,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           tt() { python3 -I scripts/knife.py crates/aib-sys/src/thermal.rs "$1" "$2" --expect-fail "$3" \
@@ -1134,6 +1143,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           tg() { python3 -I scripts/knife.py crates/aibd/src/thermal.rs "$1" "$2" --expect-fail "$3" \
@@ -1192,6 +1202,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           ik() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
@@ -1275,6 +1286,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           sk() { python3 -I scripts/knife.py crates/aib-store/src/seats.rs "$1" "$2" --expect-fail "$3" \
@@ -1436,6 +1448,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           mk() { python3 -I scripts/knife.py crates/aib-store/src/seat_meta.rs "$1" "$2" --expect-fail "$3" \
@@ -1504,6 +1517,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           lk() { python3 -I scripts/knife.py crates/aibd/src/alive.rs "$1" "$2" --expect-fail "$3" \
@@ -1598,6 +1612,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           gk() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
@@ -1694,6 +1709,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           # H1 the child does not wait for the go byte: the program runs while held
@@ -1786,6 +1802,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           ak() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$4" \
@@ -1898,6 +1915,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           fk() { python3 -I scripts/knife.py crates/aib-core/src/firstline.rs "$1" "$2" --expect-fail "$3" \
@@ -1945,6 +1963,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           ok() { python3 -I scripts/knife.py crates/aib-seatopen/src/lib.rs "$1" "$2" --expect-fail "$3" \
@@ -1999,7 +2018,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: for f in xtask/knives/*.sh; do echo "== $f"; bash "$f"; done
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"; for f in xtask/knives/*.sh; do echo "== $f"; bash "$f"; done
       # aib-stalehead (seat continuity MVP-1, DECISION-seat-continuity v2 §1 #1): the stale-head gate
       # before a dm / a review's first line goes out. SL3 from the DECISION table; each broken on purpose
       # turns its own test red (§15.17)
@@ -2012,6 +2031,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           hk() { python3 -I scripts/knife.py crates/aib-stalehead/src/lib.rs "$1" "$2" --expect-fail "$3" \
@@ -2048,6 +2068,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           ek() { python3 -I scripts/knife.py crates/aib-expect/src/lib.rs "$1" "$2" --expect-fail "$3" \
@@ -2223,6 +2244,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           dk() { python3 -I scripts/knife.py "crates/aib-dmq/src/$1" "$2" "$3" --expect-fail "$5" \
@@ -2256,6 +2278,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           sk() { python3 -I scripts/knife.py "crates/aib-dmq-store/src/$1" "$2" "$3" --expect-fail "$4" \
@@ -2292,6 +2315,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           rk() { python3 -I scripts/knife.py crates/aib-dmq-store/src/recv.rs "$1" "$2" --expect-fail "$3" \
@@ -2327,6 +2351,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           tk() { python3 -I scripts/knife.py crates/aib-release/src/trial.rs "$1" "$2" --expect-fail "$3" \
@@ -2362,6 +2387,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           sk() { python3 -I scripts/knife.py "crates/aib-seatops/src/$1" "$2" "$3" --expect-fail "$5" \
@@ -2400,6 +2426,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           hk() { python3 -I scripts/knife.py crates/aib-release/src/host_build.rs "$1" "$2" --expect-fail "$3" \
@@ -2443,7 +2470,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: umask 022; ./scripts/knives-web.sh
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"; umask 022; ./scripts/knives-web.sh
       # Pairing (ADR 0006 §7): each knife breaks one rule and must turn its own
       # test red; the whole flow test is the positive path.
       - name: pairing knives (macOS)
@@ -2454,7 +2481,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: umask 022; ./scripts/knives-pairing.sh
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"; umask 022; ./scripts/knives-pairing.sh
       # Static files (ADR 0006 §6): each knife breaks one rule and must turn its own test red.
       - name: static file knives (macOS)
         if: env.RUN == 'true' && runner.os == 'macOS' && !contains(steps.kgate.outputs.skip_files || ',', ',scripts/knives-static.sh,')
@@ -2464,7 +2491,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: umask 022; ./scripts/knives-static.sh
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"; umask 022; ./scripts/knives-static.sh
       # ErrorCode::ALL (a63ab 11-10): E1 / E2 are build-time knives (knife-build.py: the
       # build must stop on that const assert's own panic), E0 is their negative arm,
       # E3 / E4 turn the contract-order test red.
@@ -2476,7 +2503,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: umask 022; ./scripts/knives-errorcode.sh
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"; umask 022; ./scripts/knives-errorcode.sh
       # Sign-off script lint (DEV 4.6 r2 §9 P2): each knife takes one rule away and
       # must turn its own test red.
       - name: aib-signlint knives (macOS)
@@ -2487,7 +2514,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: umask 022; ./scripts/knives-signlint.sh
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"; umask 022; ./scripts/knives-signlint.sh
       # aib-approve (ebb36 11-13, PLAN-b2 T135-a): the approval policy core. Each knife takes one
       # check away and must turn its own test red; every knife still builds under -D warnings.
       - name: aib-approve knives (macOS)
@@ -2498,7 +2525,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: umask 022; ./scripts/knives-approve.sh
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"; umask 022; ./scripts/knives-approve.sh
       # aib-reflect R4 (043dd 11-12): each knife takes one check of the gate or of aib-policy away
       # and must turn that check's own test red (RULES §21: knives live here, not in scripts/).
       - name: aib-reflect knives (macOS)
@@ -2510,6 +2537,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           # FILE is written out (not a variable): aib-xtask knife-anchors reads every
@@ -2625,6 +2653,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           # FILE is written out (not a variable): aib-xtask knife-anchors reads every
@@ -2732,6 +2761,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           pk() { python3 -I scripts/knife.py crates/aib-plan/src/gate.rs "$1" "$2" --expect-fail "$3" \
@@ -2775,6 +2805,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           sl() { python3 -I scripts/knife.py crates/aib-slice/src/lib.rs "$1" "$2" --expect-fail "$3" \
@@ -3539,6 +3570,7 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/knife-disk-guard.sh"  # afb95 ci-knife-disk r1 (i)
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
           set -eu
           sk() { python3 -I scripts/knife.py "crates/aib-consent/src/$1" "$2" "$3" --expect-fail "$4" \
