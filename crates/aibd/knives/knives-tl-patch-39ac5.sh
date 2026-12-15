@@ -116,6 +116,8 @@ p aib-page.js "if (!P.acts.includes('page_perf_report')) return null;" "if (fals
 w "  const TAB = PG ? PG.TAB : (() => {" "  const TAB = (() => {"
 # TP52 主頁把 aib-page.js 放到後面才載(ws.js 讀不到)(perf_aib_page_loaded_first)
 p index.html '<script src="aib-page.js"></script>' '<script src="aib-page.js" defer></script>'
+# TP53 r40 對話框裡照樣畫 Ez2 那盒、發 ez2_host_list(r40_frame_no_ez2)
+w "document.documentElement.dataset && document.documentElement.dataset.frame === 'r40') return '';" "document.documentElement.dataset && document.documentElement.dataset.frame === 'r40-off') return '';"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \

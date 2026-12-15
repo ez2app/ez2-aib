@@ -14108,6 +14108,8 @@
     return `<div class="hsc ezc ${dead ? 'bad' : soon ? 'key' : 'ok'}"><div class="ezhd"><span class="hscd"></span><span class="ezht"><b class="hscn">${esc(G ? ezGroupTitle(G) : ezName(h))}</b><span class="hscs">${esc(side)}</span></span>${menu}</div><div class="hscx">${codes}${note}${warn}${ask}${dead || (R.lc && R.lc.mode === 'create' && !R.lc.plan) ? '' : ezOkHtml()}${can ? `<div class="ezseg">${ezCan(h, 'sites') ? seg('sites', 'tabSites') : ''}${ezCan(h, 'plan') ? seg('plan', 'tabPlan') : ''}</div>${body}` : ''}<div class="ezfoot">${esc(ezW('fingerNote'))}</div></div></div>`;
   }
   function ezHtml() {
+    // r40 對話框(<html data-frame="r40">)只看得到中間那格:Ez2 那盒不畫、也不發 ez2_host_list / ez2_host_run(9ad07 12-15,b58db 實測舊頭每開一次對話框就讀一輪)
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.dataset && document.documentElement.dataset.frame === 'r40') return '';
     if (typeof hasAct !== 'function' || hasAct('ez2_host_add') !== true) return '';
     const E = ezS();
     if (E.list === null && !E.ld && hasAct('ez2_host_list') === true) { E.ld = true; ezLoad().finally(() => { E.ld = false; }); }

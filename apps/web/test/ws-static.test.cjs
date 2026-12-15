@@ -13275,6 +13275,10 @@ lateChecks.push((async () => {
 // ---------- 新外框是唯一入口、不假裝存、四語(9ad07 12-15 PLAN-8小時換主版;39ac5)----------
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
+  // 9ad07 12-15(b58db 實測):r40 對話框不畫 Ez2 那盒、不發 ez2_host_list / ez2_host_run —— ezHtml 在框裡實跑一次:回空字、沒叫 act
+  { const i = ws.indexOf('  function ezHtml() {'), j = ws.indexOf("    const E = ezS();", i), body = ws.slice(i, j);
+    let calls = 0; const run = (frame) => new Function('document', 'hasAct', 'ezS', body + '    ezS(); return "drawn";\n  }\nreturn ezHtml();')({ documentElement: { dataset: frame ? { frame: 'r40' } : {} } }, () => true, () => { calls++; return { list: null }; });
+    ok(i > 0 && j > i && run(true) === '' && calls === 0 && run(false) === 'drawn' && calls === 1, 'reason: r40_frame_no_ez2'); }
   // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
   // 9ad07 12-15 第 4 片:r40 對話框裡左右欄與頂列看不到(chat.css .frame>* 藏起來),不畫也不組字;只有中間那格
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));

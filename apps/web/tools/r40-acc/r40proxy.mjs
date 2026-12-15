@@ -17,9 +17,12 @@ http.createServer((q, r) => {
     p.on('error', (e) => { r.writeHead(502); r.end(String(e)); });
     // R40_SLOW_OPEN=毫秒:thread_open 的回應晚這麼久才回(重現「共同對話還在建、席陸續開好」那一段,9ad07 12-15 急件)
     // R40_SLOW_SEAT=毫秒:seat_open 隨機晚 0..毫秒 才送出(席陸續開好)
-    const slow = Number(process.env.R40_SLOW_OPEN || 0), slowSeat = Number(process.env.R40_SLOW_SEAT || 0);
-    if ((!slow && !slowSeat) || q.method !== 'POST') { q.pipe(p); return; }
+    // R40_LOG_ACTS=檔名:每一個 POST /api/v1/act 記一行「送出的頁(referer 的路徑) act 名」(39ac5 12-15:數對話框開著時發了幾次 ez2_host_*)
+    const slow = Number(process.env.R40_SLOW_OPEN || 0), slowSeat = Number(process.env.R40_SLOW_SEAT || 0), logActs = process.env.R40_LOG_ACTS || '';
+    const from = (() => { try { return new URL(q.headers.referer || '').pathname; } catch (e) { return '?'; } })();
+    if ((!slow && !slowSeat && !logActs) || q.method !== 'POST') { q.pipe(p); return; }
     const B = []; q.on('data', (d) => B.push(d)); q.on('end', () => { const b = Buffer.concat(B), t = b.toString(); const go = () => p.end(b);
+      if (logActs && q.url.startsWith('/api/v1/act')) fs.appendFileSync(logActs, from + ' ' + ((/"type":"([a-z0-9_]+)"/.exec(t) || [])[1] || '?') + '\n');
       if (slow && /"type":"thread_open"/.test(t)) setTimeout(go, slow); else if (slowSeat && /"type":"seat_open"/.test(t)) setTimeout(go, Math.random() * slowSeat); else go(); });
     return;
   }
