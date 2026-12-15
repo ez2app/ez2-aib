@@ -71,6 +71,8 @@ k 'AIB</span>${pvBox()}${npSq()}</div>' 'AIB</span>${pvBox()}</div>'
 k '      if (S.q.trim() && npTabGet() !== '\''talk'\'') npTabSet('\''talk'\'');' ''
 # NM31 頂列「預覽」不翻(np_head_pv_lang)
 k '    ['\''預覽'\'', '\''Previews'\'', '\''プレビュー'\'', '\''미리보기'\''],' ''
+# NM32 頂列搜尋框的「搜尋」不翻(np_head_pv_lang;afb95 N2)
+k '    ['\''搜尋'\'', '\''Search'\'', '\''検索'\'', '\''검색'\''],' ''
 # NM0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name NM0 \
   --mark apps/web/dist/ws.js '// 有動作:重算到期時間、重掛那一個計時器;正在倒數就馬上換回「使用中」。遮住時不算(只有按「打開畫面」才打開)' \
