@@ -26,7 +26,7 @@ k crates/aibd/src/static_files.rs '        (Some(b), _) if accepts(h, "br") => (
 k crates/aibd/src/static_files.rs '            name.eq_ignore_ascii_case(coding) && !zero' '            name.eq_ignore_ascii_case(coding) && (!zero || true) // knife' \
   precompressed_files_follow_accept_encoding
 # T6 the index loses its content security policy
-k crates/aibd/src/static_files.rs '            .header(header::CONTENT_SECURITY_POLICY, PAGE_CSP)' '            // knife: no CSP' \
+k crates/aibd/src/static_files.rs '        let (csp, xfo) = html_policy(a.path);' '        let (csp, xfo) = html_policy(a.path); let csp = &csp[..0]; // knife: no CSP (csp still used: -D warnings)' \
   index_has_a_strong_etag_no_cache_and_a_strict_policy
 # T7 HEAD sends the body
 k crates/aibd/src/static_files.rs '    let body = if method == Method::HEAD {' '    let body = if method == Method::HEAD && false { // knife' \
@@ -56,6 +56,8 @@ k crates/aibd/src/static_files.rs '            t == "*" || known.iter().any(|k| 
 k crates/aibd/src/static_files.rs '    h.insert(BUILD_HEADER, HeaderValue::from_static(BUILD));' '    let _ = (BUILD_HEADER, BUILD); // knife' \
   api_answers_carry_the_build
 # T16 the page policy drops data: fonts (1ced7 A3 L1)
-k crates/aibd/src/static_files.rs "font-src 'self' data:; " '/*knife*/' \
+# (PAGE_CSP and FRAME_CSP both say font-src: the knife cuts PAGE_CSP's first line short to a
+# policy with no font-src and leaves the rest of the old text in an unused `_KNIFE` const)
+k crates/aibd/src/static_files.rs "pub const PAGE_CSP: &str = \"default-src 'self'; script-src 'self'; style-src 'self'; \\" "pub const PAGE_CSP: &str = \"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'\"; /* knife: no font-src */ const _KNIFE: &str = \"\\" \
   every_html_file_gets_the_page_policy
 echo "static knives: 16/16 bite"
