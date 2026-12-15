@@ -584,3 +584,5 @@ k r40/r40-chat-data.js ">照結論開工</button>" ">照結論走</button>"
 # CK289 system:aibd 代貼的作者又畫成「AI system」像一位 AI(r40_system_post_is_aib)
 #   切產生出來的 chat-group40.js,先撞 r40_regen_equals_dist;源頭驗法同 CK268:C36a 換回原字 → 重產 → 只紅 r40_system_post_is_aib
 k r40/chat-group40.js "id==='system'?'AIB':(seat(id)" "(seat(id)"
+# CK290 按「照結論開工」順便把開會卡收成一行(只 stopPropagation,同在 document 捕獲的 chat-group40 照樣收泡泡)(r40_council_review_no_fold)
+k r40/r40-chat-data.js 'e.preventDefault(); e.stopImmediatePropagation();' 'e.preventDefault(); e.stopPropagation();'

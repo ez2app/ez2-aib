@@ -391,7 +391,8 @@
   }
   document.addEventListener('click', (e) => {
     const b = e.target && e.target.closest && e.target.closest('[data-r40rv],[data-r40rvagain]'); if (!b) return;
-    e.preventDefault(); e.stopPropagation();
+    // chat-group40 也掛在 document 的捕獲階段:只 stopPropagation 擋不住它,鈕在泡泡(.gz-b)裡 ⇒ 它會把開會卡收成一行(r40x ee0be55819 真走看到)
+    e.preventDefault(); e.stopImmediatePropagation();
     if (b.dataset.r40rv) { b.disabled = true; rvGo(b.dataset.r40rvc, b.dataset.r40rv); return; }
     const t = MT[b.dataset.r40rvagain]; cnOpen(t && t.q ? t.q : '遇事不決', 0);
   }, true);
