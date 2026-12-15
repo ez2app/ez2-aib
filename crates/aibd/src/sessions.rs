@@ -3817,6 +3817,74 @@ pub struct OutputQuery {
     after: Option<i64>,
     before: Option<i64>,
     limit: Option<u32>,
+    /// R2 (DESIGN-r2-output-bytes §1): at most this many bytes of records, in
+    /// [`OUTPUT_MAX_BYTES`]; none: the read is as before, byte for byte.
+    max_bytes: Option<u32>,
+}
+
+/// R2 §1: what `max_bytes` may be.
+pub const OUTPUT_MAX_BYTES: std::ops::RangeInclusive<u32> = 1024..=1_048_576;
+/// R2 §2: most bytes of one record's line given when `max_bytes` is asked (never more than
+/// `max_bytes` itself).
+pub const OUTPUT_LINE_MAX: usize = 16 * 1024;
+
+/// R2 §2: a record's `payload.line` past `max` bytes is cut at a character's start (never in
+/// the middle of one), said `truncated` with its whole length `line_bytes`. The whole line is
+/// still stored: read without `max_bytes`, it is given in full. `cut` (cut when stored) stays.
+fn cut_line(item: &mut serde_json::Value, max: usize) {
+    let Some(p) = item
+        .get_mut("payload")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    let Some(line) = p.get("line").and_then(serde_json::Value::as_str) else {
+        return;
+    };
+    let whole = line.len();
+    if whole <= max {
+        return;
+    }
+    let mut at = max;
+    while !line.is_char_boundary(at) {
+        at -= 1;
+    }
+    let kept = line[..at].to_owned();
+    p.insert("line".into(), serde_json::Value::String(kept));
+    p.insert("truncated".into(), serde_json::Value::Bool(true));
+    p.insert("line_bytes".into(), serde_json::json!(whole));
+}
+
+/// R2 §1: what of `items` (oldest first) fits in `max` bytes (each record as JSON), counted
+/// from the newest back, or from the oldest on when `forward` (an `after=` read); the first
+/// counted is given even when it alone is over (a page never stalls). Lines are cut first
+/// ([`cut_line`]). Returns whether any was left out, and the bytes given.
+fn fit_bytes(items: &mut Vec<serde_json::Value>, max: usize, forward: bool) -> (bool, usize) {
+    let line_max = max.min(OUTPUT_LINE_MAX);
+    for it in items.iter_mut() {
+        cut_line(it, line_max);
+    }
+    let sizes: Vec<usize> = items.iter().map(|v| v.to_string().len()).collect();
+    let (mut take, mut used) = (0usize, 0usize);
+    while take < sizes.len() {
+        let size = sizes[if forward {
+            take
+        } else {
+            sizes.len() - 1 - take
+        }];
+        if take > 0 && used.saturating_add(size) > max {
+            break;
+        }
+        used = used.saturating_add(size);
+        take += 1;
+    }
+    let left = items.len() - take;
+    if forward {
+        items.truncate(take);
+    } else {
+        *items = items.split_off(left);
+    }
+    (left > 0, used)
 }
 
 /// Which records a read asks for: `n` in `lo ..= hi`, never more than `limit` of them. Every step
@@ -3844,7 +3912,10 @@ fn output_window(q: &OutputQuery, limit: i64, last: i64) -> (i64, i64) {
 /// `n`; neither: the last ones. `prev` is the first given, `more_before` whether there is more
 /// before it. Both ⇒ 400. A new session reads its segment files ([`crate::output_seg`], `n` and
 /// `seg` on each); a session of an older aibd its `session.output` events, the same way
-/// (`n` = `sequence`).
+/// (`n` = `sequence`). R2: `max_bytes` (1024-1048576) gives fewer when they do not fit, from
+/// the newest back (`after=`: from the oldest on), at least one; `prev` / `next` are then the
+/// first / last given, so the next read goes on from there, nothing skipped; `more_after`
+/// says an `after=` read stopped short; `max_bytes` and `bytes` (given) come back.
 pub async fn output(
     State(st): State<AppState>,
     UrlPath(id): UrlPath<String>,
@@ -3855,6 +3926,10 @@ pub async fn output(
     let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_))));
     if q.after.is_some() && q.before.is_some() {
         return ApiError::new(ErrorCode::InvalidRequest, "give after or before, not both")
+            .into_response();
+    }
+    if q.max_bytes.is_some_and(|m| !OUTPUT_MAX_BYTES.contains(&m)) {
+        return ApiError::new(ErrorCode::InvalidRequest, "max_bytes is 1024-1048576")
             .into_response();
     }
     let limit = i64::from(q.limit.unwrap_or(500).clamp(1, 1000));
@@ -3875,7 +3950,7 @@ pub async fn output(
                 let first = store.events_of(&agg, 0, 1)?.first().map(|e| e.sequence);
                 Ok((evs, first))
             })?;
-            let (items, first) = match kept {
+            let (mut items, first) = match kept {
                 crate::output_seg::Kept::Segments(dir, told) => {
                     let segs = crate::output_seg::segments(&dir, &told, live);
                     let last = crate::output_seg::last_n(&segs);
@@ -3903,6 +3978,12 @@ pub async fn output(
                     (items, first)
                 }
             };
+            // R2: only what fits; `prev` / `next` / `more_before` below then follow what is given
+            let fit = q.max_bytes.map(|m| {
+                let forward = q.after.is_some();
+                let (left, used) = fit_bytes(&mut items, m as usize, forward);
+                (m, used, left && forward)
+            });
             let n_of = |v: Option<&serde_json::Value>| v.and_then(|x| x["n"].as_i64());
             let (lo, hi) = (n_of(items.first()), n_of(items.last()));
             // a follower's cursor never goes back to null: with nothing new it stays where it was
@@ -3911,9 +3992,15 @@ pub async fn output(
                 (Some(lo), Some(first)) => lo > first,
                 _ => false,
             };
-            Ok(Some(serde_json::json!({
+            let mut v = serde_json::json!({
                 "output": items, "next": next, "prev": lo, "more_before": more_before,
-            })))
+            });
+            if let Some((m, used, more_after)) = fit {
+                v["max_bytes"] = serde_json::json!(m);
+                v["bytes"] = serde_json::json!(used);
+                v["more_after"] = serde_json::json!(more_after);
+            }
+            Ok(Some(v))
         })
         .await;
     match res {
@@ -4059,6 +4146,68 @@ pub fn rejoin_failed(
 #[cfg(test)]
 mod tests {
 
+    /// R2 (DESIGN-r2-output-bytes §1 §2): a read with `max_bytes` gives what fits, counted
+    /// from the newest back (or the oldest on), at least one; a line past the most is cut at a
+    /// character's start and says so; without `max_bytes` nothing is cut.
+    #[test]
+    fn an_output_read_gives_only_what_fits_in_its_bytes() {
+        let rec = |n: i64, line: &str| {
+            serde_json::json!({"n": n, "type": "session.output",
+                "payload": {"stream": "stdout", "line": line, "cut": false}})
+        };
+        let size = rec(1, &"a".repeat(100)).to_string().len();
+        let page: Vec<serde_json::Value> = (1..=10).map(|n| rec(n, &"a".repeat(100))).collect();
+        // backwards: the newest three fit in three records' bytes
+        let mut back = page.clone();
+        let (left, used) = fit_bytes(&mut back, size * 3 + size / 2, false);
+        let ns: Vec<i64> = back.iter().filter_map(|v| v["n"].as_i64()).collect();
+        assert_eq!(ns, vec![8, 9, 10], "reason: newest_not_kept");
+        assert!(left, "reason: left_out_not_said");
+        assert_eq!(used, size * 3, "reason: bytes_miscounted");
+        // forwards: the oldest three
+        let mut on = page.clone();
+        let (left, _) = fit_bytes(&mut on, size * 3 + size / 2, true);
+        let ns: Vec<i64> = on.iter().filter_map(|v| v["n"].as_i64()).collect();
+        assert_eq!(ns, vec![1, 2, 3], "reason: oldest_not_kept");
+        assert!(left, "reason: left_out_not_said");
+        // all of it fits: nothing left out
+        let mut all = page.clone();
+        assert!(
+            !fit_bytes(&mut all, size * 10, false).0,
+            "reason: fit_said_left"
+        );
+        assert_eq!(all.len(), 10, "reason: fit_cut");
+        // one over the most alone is still given, its line cut at a character's start
+        let wide = "中".repeat(400);
+        let mut one = vec![rec(1, "x"), rec(2, &wide)];
+        let (left, _) = fit_bytes(&mut one, 1024, false);
+        assert_eq!(one.len(), 1, "reason: none_given");
+        assert!(left, "reason: left_out_not_said");
+        let p = &one[0]["payload"];
+        assert_eq!(
+            p["line"].as_str().map(str::len),
+            Some(1023),
+            "reason: cut_mid_char"
+        );
+        assert_eq!(p["truncated"], true, "reason: cut_not_said");
+        assert_eq!(p["line_bytes"], 1200, "reason: whole_length_not_said");
+        assert_eq!(p["cut"], false, "reason: stored_cut_changed");
+        // a line is never given past OUTPUT_LINE_MAX, however many bytes are asked
+        let mut long = vec![rec(1, &"b".repeat(OUTPUT_LINE_MAX + 5))];
+        fit_bytes(&mut long, *OUTPUT_MAX_BYTES.end() as usize, false);
+        assert_eq!(
+            long[0]["payload"]["line"].as_str().map(str::len),
+            Some(OUTPUT_LINE_MAX),
+            "reason: line_past_its_most"
+        );
+        // a line within the most is as it was
+        let mut short = vec![rec(1, "ok")];
+        fit_bytes(&mut short, 1024, false);
+        assert_eq!(short[0], rec(1, "ok"), "reason: short_line_changed");
+        assert!(OUTPUT_MAX_BYTES.contains(&1024) && OUTPUT_MAX_BYTES.contains(&1_048_576));
+        assert!(!OUTPUT_MAX_BYTES.contains(&1023) && !OUTPUT_MAX_BYTES.contains(&1_048_577));
+    }
+
     /// aeb5c REVIEW-seat-output-segments M1: no `after=` / `before=` / `limit` gives more than
     /// `limit` records or a number below 1, the extremes included.
     #[test]
@@ -4067,6 +4216,7 @@ mod tests {
             after,
             before,
             limit: None,
+            max_bytes: None,
         };
         let edge = [
             i64::MIN,

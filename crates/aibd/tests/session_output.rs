@@ -402,3 +402,136 @@ async fn a_programs_own_result_line_reaches_the_page_without_why() {
     );
     d.shutdown().await;
 }
+
+/// R2 (DESIGN-r2-output-bytes, b58db 12-15: a page drawn again after ⌘R waited on 0.9-1.9 MB per
+/// seat): `max_bytes` gives what fits, newest first backwards and oldest first forwards; walking
+/// `before=prev` / `after=next` gives every record once, none skipped; a line past it is cut at
+/// a character's start, the whole still read without `max_bytes`; a read without it is as before;
+/// out of range ⇒ 400; the version says it can.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_output_read_with_max_bytes_gives_what_fits_and_goes_on_from_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = start(dir.path()).await;
+    let mut say: Vec<String> = Vec::new();
+    for _ in 0..12 {
+        say.push("fill:300:a".into());
+        say.push(r"out:\n".into());
+    }
+    say.push(format!(r"out:{}\n", "中".repeat(400)));
+    let say: Vec<&str> = say.iter().map(String::as_str).collect();
+    let id = d.run(&say).await;
+    let items = d.output(&id).await;
+    let last = items.len() as i64;
+    let get = |q: String| {
+        let path = format!("/api/v1/sessions/{id}/output?{q}");
+        let d = &d;
+        async move { d.call("GET", &path, None).await }
+    };
+    // a read without max_bytes is as before: no new keys
+    let (_, plain) = get("limit=500".into()).await;
+    assert!(
+        plain.get("max_bytes").is_none() && plain.get("more_after").is_none(),
+        "reason: plain_read_changed {plain}"
+    );
+    assert_eq!(plain["output"].as_array().unwrap().len() as i64, last);
+    // backwards from the end: fewer than all, and walking before=prev reads each once
+    let (code, page) = get("max_bytes=1024".into()).await;
+    assert_eq!(code, 200, "{page}");
+    assert!(page["bytes"].as_u64().unwrap() > 0, "{page}");
+    assert_eq!(page["max_bytes"], 1024, "{page}");
+    assert_eq!(
+        page["more_before"], true,
+        "reason: more_before_not_said {page}"
+    );
+    let mut seen: Vec<i64> = Vec::new();
+    let mut page = page;
+    for _ in 0..200 {
+        let got = page["output"].as_array().unwrap();
+        assert!(!got.is_empty(), "reason: none_given {page}");
+        let ns: Vec<i64> = got.iter().map(|e| e["n"].as_i64().unwrap()).collect();
+        assert_eq!(
+            Some(ns[0]),
+            page["prev"].as_i64(),
+            "reason: prev_not_first_given {page}"
+        );
+        seen.splice(0..0, ns);
+        if page["more_before"] != true {
+            break;
+        }
+        page = get(format!("before={}&max_bytes=1024", ns_first(&page)))
+            .await
+            .1;
+    }
+    assert_eq!(
+        seen,
+        (1..=last).collect::<Vec<_>>(),
+        "reason: skipped_backwards"
+    );
+    // forwards from the start: next goes on from the last given
+    let mut seen: Vec<i64> = Vec::new();
+    let mut after = 0;
+    for _ in 0..200 {
+        let (_, page) = get(format!("after={after}&max_bytes=1024")).await;
+        let got = page["output"].as_array().unwrap();
+        seen.extend(got.iter().map(|e| e["n"].as_i64().unwrap()));
+        assert_eq!(
+            page["next"].as_i64(),
+            seen.last().copied().or(Some(after)),
+            "reason: next_past_given {page}"
+        );
+        after = page["next"].as_i64().unwrap();
+        if page["more_after"] != true {
+            assert!(got.is_empty() || after == last, "{page}");
+            if after == last {
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        seen,
+        (1..=last).collect::<Vec<_>>(),
+        "reason: skipped_forwards"
+    );
+    // the wide line: cut at a character's start and said so; whole without max_bytes
+    let wide = items
+        .iter()
+        .find(|e| {
+            e["payload"]["line"]
+                .as_str()
+                .is_some_and(|l| l.starts_with('中'))
+        })
+        .unwrap()["n"]
+        .as_i64()
+        .unwrap();
+    let (_, page) = get(format!("after={}&limit=1&max_bytes=1024", wide - 1)).await;
+    let p = &page["output"][0]["payload"];
+    assert_eq!(
+        p["line"].as_str().unwrap().len(),
+        1023,
+        "reason: cut_mid_char {page}"
+    );
+    assert_eq!(
+        (&p["truncated"], &p["line_bytes"]),
+        (&Value::Bool(true), &Value::from(1200))
+    );
+    let (_, page) = get(format!("after={}&limit=1", wide - 1)).await;
+    assert_eq!(
+        page["output"][0]["payload"]["line"].as_str().unwrap().len(),
+        1200
+    );
+    // out of range ⇒ 400
+    for m in ["1023", "1048577", "0", "-1"] {
+        let (code, v) = get(format!("max_bytes={m}")).await;
+        assert_eq!(code, 400, "reason: range_not_checked {m} {v}");
+    }
+    let (_, v) = d.call("GET", "/api/v1/version", None).await;
+    assert_eq!(
+        v["capabilities"]["output_max_bytes"], true,
+        "reason: not_said_in_version"
+    );
+    d.shutdown().await;
+}
+
+fn ns_first(page: &Value) -> i64 {
+    page["prev"].as_i64().unwrap()
+}
