@@ -466,3 +466,5 @@ k r40/r40-plug.js "if (!psOk(f, v)) { P.msg" "if (false) { P.msg"
 k r40/r40-plug.js "if (c === 'revision_conflict') await psLoad(id);" "if (false) await psLoad(id);"
 # CK233 改好設定沒叫外掛重讀(r40_plug_settings)
 k r40/r40-plug.js "if (window.r40badge && window.r40badge.reload) window.r40badge.reload(id);" "if (false) window.r40badge.reload(id);"
+# CK234 結束 AIB 的 health 迴圈沒擋重複進入(r40_set_quit_once;afb95 REVIEW-batch-1216 N3)
+k r40/r40-set.js "if (Q.asking) return;" ";"

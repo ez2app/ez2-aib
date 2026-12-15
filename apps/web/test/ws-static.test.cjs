@@ -14483,6 +14483,14 @@ lateChecks.push((async () => {
     const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd2 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
     ok(C === null && bg.includes("const BUILTIN = ['stuck-alert'];") && bg.includes('/api/v1/events/stream?cursor=9007199254740991') && bg.includes("document.addEventListener('visibilitychange', () => { if (document.hidden) watchClose(); else if (W.subs.size) watchOpen(); });")
       && src.includes("const bdg = (id) => (window.r40badge ? window.r40badge.html(id) : '');") && rd2.includes("bg.src = 'widgets/r40-badge.js';") && !/localStorage|sessionStorage\.setItem/.test(bg), 'reason: r40_badge_wiring'); }
+  // 結束 AIB 的 health 迴圈(afb95 REVIEW-batch-1216 N3):別的分頁連送很多則,只開一個
+  { const tick = () => new Promise((q) => setTimeout(q, 5));
+    const ss = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-set.js'), 'utf8');
+    let n = 0; const bq = { document: { getElementById: () => null, addEventListener: () => {}, querySelector: () => null, body: { innerHTML: 'old' }, title: '' }, Promise, String, Array, Object, JSON, Date, Error, Math, Number,
+      setTimeout: () => 0, clearTimeout: () => {}, clearInterval: () => {}, S: { open: [] }, fetch: async () => { n++; return { ok: true, json: async () => ({ quitting: true }) }; } };
+    bq.window = bq; vm.createContext(bq); vm.runInContext(ss, bq); const T = bq.r40set._t;
+    for (let i = 0; i < 6; i++) T.aqHeard(i ? 'quit' : 'maybe'); await tick();
+    ok(n === 1 && T.Q.asking === true && T.Q.heard === 'quit', 'reason: r40_set_quit_once ' + JSON.stringify([n, T.Q.asking, T.Q.heard])); }
   // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
   { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
     const ks = Object.keys(P4['zh-TW'] || {}).sort().join();

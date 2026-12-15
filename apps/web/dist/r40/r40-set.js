@@ -138,7 +138,7 @@
     endTitle: 'AIB 已結束', endBody: '可以關掉這個分頁;要再開請按桌面上的 AIB 捷徑。', maybeTitle: 'AIB 可能已經結束', maybeBody: '送出後沒收到回答。重新整理頁面看看;要再開請按桌面上的 AIB 捷徑。',
   };
   const aqW = (k, x) => (x === undefined ? AQW[k] : AQW[k].replace('{x}', String(x)));
-  const Q = { ask: false, busy: false, err: '', ended: false, heard: null };
+  const Q = { ask: false, busy: false, asking: false, err: '', ended: false, heard: null };
   // 開著的夥伴:外框 S.open 裡開好的(r40 左欄「AI 在做什麼」同一份)
   const running = () => { try { return S.open.filter((o) => o.st === 'ok').length; } catch (e) { return 0; } }; // eslint-disable-line no-undef
   function aqHtml() {
@@ -184,11 +184,16 @@
   // 別的分頁說結束了:先問 AIB 還在不在(health,每秒一次、最多 15 秒);連不上才換卡;說 quitting = 正在收尾,繼續等;答得到又沒說 quitting = 沒在結束,照舊
   async function aqHeard(kind) {
     if (Q.ended) return; if (Q.heard !== 'quit') Q.heard = kind;
+    if (Q.asking) return; // 正在查就不再開新的(afb95 REVIEW-batch-1216 N3:連送很多則不會同時跑很多個迴圈);quit 蓋過 maybe 照記在 Q.heard
+    Q.asking = true;
+    try { await aqPoll(); } finally { Q.asking = false; }
+  }
+  async function aqPoll() {
     const f = window.fetch;
     for (let i = 0; i < 15; i++) {
       let up = false, winding = false;
       try { const r = await f('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); up = !!(r && r.ok); if (up) { try { const j = await r.json(); winding = !!(j && j.quitting === true); } catch (e) { winding = false; } } } catch (e) { up = false; }
-      if (!up) { aqEnd(true, kind === 'maybe'); return; }
+      if (!up) { aqEnd(true, Q.heard === 'maybe'); return; }
       if (!winding) { Q.heard = null; return; }
       await new Promise((res) => setTimeout(res, 1000));
     }
