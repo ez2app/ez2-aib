@@ -726,10 +726,12 @@ pub fn gate_settings(aibd_exe: &str, data_dir: &str) -> String {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SeatHooks {
     /// [`SHEETGUARD_ENV`]: the `aib-seathook` program; its `sheetguard` judges every Bash call
-    /// before it runs (PreToolUse, matcher `Bash`, 10 s). The program must be one that knows
-    /// `sheetguard`: an older one answers 2 to it, which refuses every Bash call. Named but not
-    /// there (or not executable): every Bash call is refused, and says so (c2f0b / f163c L1: a
-    /// guard that is switched on never passes everything in silence).
+    /// before it runs (PreToolUse, matcher `Bash`, 10 s, `onFailure: "block"`). The program
+    /// must be one that knows `sheetguard`: an older one answers 2 to it, which refuses every
+    /// Bash call. Named but not there (or not executable): every Bash call is refused, and says
+    /// so (c2f0b / f163c L1: a guard that is switched on never passes everything in silence).
+    /// Timed out or crashed (any answer but 0 and 2): the call is refused too (afb95 12-15,
+    /// Andy 「改」; without `onFailure` Claude Code runs it, VERIFY-sheetguard-onfailure-9ad07).
     pub sheetguard: Option<String>,
     /// [`DM_GATE_ENV`]: the 1.x mail gate script, run at Stop as the seat's old code and only
     /// in a seat that has one (`AIB_SEAT_CODE`, a moved seat: its 1.x letters are still in the
@@ -801,9 +803,13 @@ pub fn seat_settings(aibd_exe: &str, data_dir: &str, more: &SeatHooks) -> String
         let cmd = format!(
             "test -x {p} || {{ echo \"sheetguard missing: \"{p} >&2; exit 2; }}; exec {p} sheetguard"
         );
+        // afb95 REVIEW-sheetguard-timeout-preexisting r1 (Andy 12-15 「改」; measured in
+        // VERIFY-sheetguard-onfailure-9ad07-1215): a PreToolUse hook that times out or exits
+        // other than 0 / 2 lets the call run unless `onFailure` is "block"; the guard fails
+        // closed, as a missing program already does
         hooks["PreToolUse"] = serde_json::json!([{
             "matcher": "Bash",
-            "hooks": [{ "type": "command", "command": cmd, "timeout": 10 }],
+            "hooks": [{ "type": "command", "command": cmd, "timeout": 10, "onFailure": "block" }],
         }]);
     }
     serde_json::json!({ "hooks": hooks }).to_string()
@@ -7225,11 +7231,31 @@ mod tests {
                 "type": "command",
                 "command": "test -x '/o/bin/aib-seathook' || { echo \"sheetguard missing: \"'/o/bin/aib-seathook' >&2; exit 2; }; exec '/o/bin/aib-seathook' sheetguard",
                 "timeout": 10,
+                "onFailure": "block",
             }]}]),
             "reason: sheetguard_hook"
         );
+        // afb95 12-15 (VERIFY-sheetguard-onfailure-9ad07-1215): without onFailure a timed-out
+        // or crashed guard lets the Bash call run
+        assert_eq!(
+            v["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"], "block",
+            "reason: sheetguard_fails_open"
+        );
         let stop = v["hooks"]["Stop"].as_array().unwrap();
         assert_eq!(stop.len(), 2, "reason: stop_hooks {stop:?}");
+        // the other side: only the guard fails closed; aibd's own gate and the mail gate let
+        // the turn end when they cannot run (a Stop hook that refused would hold the seat)
+        for (ev, list) in v["hooks"].as_object().unwrap() {
+            if ev == "PreToolUse" {
+                continue;
+            }
+            for h in list.as_array().unwrap() {
+                assert!(
+                    h["hooks"][0].get("onFailure").is_none(),
+                    "reason: fail_closed_spread {ev}"
+                );
+            }
+        }
         assert_eq!(
             stop[0], plain["hooks"]["Stop"][0],
             "reason: own_gate_not_first"
