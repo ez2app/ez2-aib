@@ -10679,10 +10679,12 @@
   const tlKey = (c) => (c.nodeType === 1 ? c.outerHTML : '#' + c.nodeValue);
   const TLM = { renders: 0, fresh: 0, kept: 0, morphed: 0, skipped: 0, hide: false, boxMorphed: 0 }; // 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)
   const TL_STATE = /\b(fold|open|on|unread|live|warn|stall|has-err|sel|hl|new)\b/g;
-  function tlRowKey(c, seen) {
+  function tlRowKey(c, seen, plain) {
     let base;
-    if (c.nodeType !== 1) base = '#t';
-    else { const a = (n) => c.getAttribute(n); const k = a('data-mkey') || a('data-k') || a('data-pid') || a('data-th') || a('data-tlmore'); base = k != null ? 'k:' + k : 'c:' + c.tagName + '.' + String(a('class') || '').replace(TL_STATE, '').replace(/\s+/g, ' ').trim(); }
+    // 沒 key 的列(回合做完、事件行…)掛在前面最近那一則有 key 的列後面算序號:上限 200 從最前面掉一則時,後面沒 key 的列序號不整串位移、不被配到別處而整串搬動(39ac5 12-15 實量:超過 200 則後每次重畫搬約 30 則)
+    const at = plain ? '' : '@' + (seen.get('\u0000') || '');
+    if (c.nodeType !== 1) base = '#t' + at;
+    else { const a = (n) => c.getAttribute(n); const k = a('data-mkey') || a('data-k') || a('data-pid') || a('data-th') || a('data-tlmore'); if (k != null) { base = 'k:' + k; seen.set('\u0000', base); } else base = 'c:' + c.tagName + '.' + String(a('class') || '').replace(TL_STATE, '').replace(/\s+/g, ' ').trim() + at; }
     const n = seen.get(base) || 0; seen.set(base, n + 1); return base + '#' + n;
   }
   // 在舊節點 o 上改成新節點 n 的樣子;輸入框類換整個(值與焦點另有 fkSet 照顧);使用者自己點開的 details(open 屬性)不收
@@ -10710,21 +10712,24 @@
   }
   function tlPatch(o, n) {
     if (TLM.hide) { TLM.skipped++; return 0; } // 蓋住的時間線(r40 群組清單開著):舊的留著,不換
-    const pool = new Map(), so = new Map(), sn = new Map();
-    for (const c of o.childNodes) pool.set(tlRowKey(c, so), c);
+    // 先照「掛在前面那則有 key 的列後面」配;配不到(例如最後那列跑著的,前面一直多新的)再照同類第幾個配
+    const pool = new Map(), pl = new Map(), so = new Map(), sp = new Map(), sn = new Map(), snp = new Map(), used = new Set();
+    for (const c of o.childNodes) { pool.set(tlRowKey(c, so), c); pl.set(tlRowKey(c, sp, true), c); }
     const seq = []; let fresh = 0, morphed = 0;
     for (const c of [...n.childNodes]) {
-      const k = tlRowKey(c, sn), h = tlKey(c), old = pool.get(k);
-      if (old && old.__h === h) { pool.delete(k); seq.push(old); continue; }
+      const h = tlKey(c), k2 = tlRowKey(c, snp, true); let old = pool.get(tlRowKey(c, sn));
+      if (!old || used.has(old)) old = k2[0] === 'k' ? null : pl.get(k2);
+      if (old && used.has(old)) old = null;
+      if (old && old.__h === h) { used.add(old); seq.push(old); continue; }
       if (old && old.nodeType === c.nodeType && (c.nodeType !== 1 || old.tagName === c.tagName)) {
-        pool.delete(k);
+        used.add(old);
         if (c.nodeType === 1) tlMorph(old, c); else old.nodeValue = c.nodeValue;
         old.__h = h; seq.push(old); morphed++; continue;
       }
       c.__h = h; seq.push(c); fresh++;
     }
     const keep = new Set(seq);
-    for (const c of [...o.childNodes]) if (!keep.has(c)) c.remove();
+    for (const c of [...o.childNodes]) if (!keep.has(c) && !(c.nodeType === 1 && c.getAttribute('data-tlend') != null)) c.remove(); // 「回到最新」鈕不在 HTML 裡(tlEndMark 畫完才補在最後):留著,不每次拿掉再補
     for (let i = 0; i < seq.length; i++) if (o.childNodes[i] !== seq[i]) o.insertBefore(seq[i], o.childNodes[i] || null);
     TLM.renders++; TLM.fresh += fresh; TLM.morphed += morphed; TLM.kept += seq.length - fresh - morphed;
     return fresh;

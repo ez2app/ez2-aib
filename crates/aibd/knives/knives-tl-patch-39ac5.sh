@@ -13,7 +13,7 @@ w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 w "        if (lk && lk === T) tlPatch(o, n);" "        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); }"
 # TP2 同 key 的列不就地改,整則換新(串流中的那則每個字都換一次節點)(tl_stream_only_new_and_live_rows)
 w "      if (old && old.nodeType === c.nodeType && (c.nodeType !== 1 || old.tagName === c.tagName)) {" "      if (false) {"
-# TP3 不認訊息 id,只靠序號配(前面補進更早的,後面每列都被改一遍)(tl_prepend_keeps_rows)
+# TP3 不認訊息 id,只靠序號配(前面補進更早的,後面每列都被改一遍)(tl_cap_drop_front_no_moves 先咬;tl_prepend_keeps_rows)
 w "const k = a('data-mkey') || a('data-k') || a('data-pid') || a('data-th') || a('data-tlmore');" "const k = null;"
 # TP4 串流事件又每則都往後延 250ms 重畫(事件密時一秒好幾次)(tl_stream_redraw_once_per_second)
 w "  function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 0; PUSH.at = Date.now(); tick(); }, Math.max(250, POKE_GAP - (Date.now() - (PUSH.at || 0)))); }" "  function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }"
@@ -37,6 +37,10 @@ w "    return tlCap('shared', foldMsgList(allRows, 'shared'));" "    return fold
 w "      if (op.classList && op.classList.contains('box') && op.classList.contains('ctr')) {" "      if (false) {"
 # TP14 對話框裡有輸入框的兄弟(送出列)也照 HTML 配:送出後框留原字、鈕一直灰(box_siblings_with_inputs_rebuilt)
 w "        const ctl = (c) => c.nodeType === 1 && (" "        const ctl = (c) => false && ("
+# TP15 沒 key 的列不掛前一則有 key 的列:上限從前面掉一則時整串搬(tl_cap_drop_front_no_moves)
+w "    const at = plain ? '' : '@' + (seen.get('\\u0000') || '');" "    const at = '';"
+# TP16 「回到最新」鈕每次重畫拿掉再補(tl_end_button_stays_last)
+w " && !(c.nodeType === 1 && c.getAttribute('data-tlend') != null)) c.remove();" ") c.remove();"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \

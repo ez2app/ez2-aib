@@ -8552,6 +8552,13 @@ const shortcutChecks = (async () => {
     ok(!bad && root.replaced === 0, 'reason: tl_stream_keeps_old_rows ' + bad);
     // 正在跑的那一列(會變的字):第一次出現換新一次,之後同一個節點、同一個文字節點,只有字變
     ok(F.TLM.fresh - before === 50 + 1 && tl.childNodes.length === 52, 'reason: tl_stream_only_new_and_live_rows ' + (F.TLM.fresh - before));
+    // 上限 200 從最前面掉:有 key 的訊息和沒 key 的事件行(回合做完)交錯,沒 key 的照前一則有 key 的配 ⇒ 留下的一則都不搬,只多新的那兩列(39ac5 12-15 實量:沒錨定時每次重畫搬約 30 則)
+    { const ev = '<div class="ev ok">✓ 做完</div>', pair = (i) => row(i) + ev; const win = (a) => { let h = ''; for (let i = a; i < a + 100; i++) h += pair(i); return h; };
+      const rc = page(wrap(win(0))); const tlc = rc.querySelectorAll('div')[1], TC = { x: tlc, k: F.fkKey(tlc) }; F.fkSet(rc, wrap(win(0)), null, TC);
+      let moved = 0, fr = 0;
+      for (let a = 1; a <= 20; a++) { const keep = [...tlc.childNodes].slice(2); keep.forEach((c) => { c.removedOnce = false; }); const f0 = F.TLM.fresh; F.fkSet(rc, wrap(win(a)), null, TC); fr += F.TLM.fresh - f0; moved += keep.filter((c) => c.removedOnce).length; if (tlc.childNodes[0] !== keep[0]) moved += 1000; }
+      ok(moved === 0 && fr === 40 && tlc.childNodes.length === 200, 'reason: tl_cap_drop_front_no_moves ' + JSON.stringify({ moved, fr })); const te = new El('button'); te.setAttribute('data-tlend', '1'); tlc.appendChild(te); F.fkSet(rc, wrap(win(21)), null, TC); F.fkSet(rc, wrap(win(22)), null, TC);
+      ok(tlc.childNodes[tlc.childNodes.length - 1] === te && tlc.childNodes.length === 201, 'reason: tl_end_button_stays_last'); connectedRoot = root; }
     { const live = tl.childNodes[51], tx = live.childNodes[0].childNodes[0], tx0 = tx.textSet || 0, m0 = F.TLM.morphed;
       F.fkSet(root, wrap(rows + '<div class="msg runl"><b>跑著 51 秒,有輸出</b></div>'), null, TK);
       ok(tl.childNodes[51] === live && live.childNodes[0].childNodes[0] === tx && tx.text === '跑著 51 秒,有輸出' && tx.textSet === tx0 + 1 && F.TLM.morphed === m0 + 1, 'reason: tl_live_row_text_only'); }
