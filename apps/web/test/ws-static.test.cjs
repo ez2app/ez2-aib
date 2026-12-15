@@ -12944,11 +12944,18 @@ lateChecks.push((async () => {
   const ty = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
   const added = [];
   const box = { sessionStorage: { getItem: () => '' }, location: { search: '' }, URLSearchParams, setTimeout, Promise,
-    document: { readyState: 'complete', scripts: [], body: { appendChild: (s) => { added.push(s.src); setTimeout(() => s.onload && s.onload(), 0); } }, createElement: () => ({}), addEventListener() {} } };
+    document: { readyState: 'complete', scripts: [], body: { appendChild: (s) => { added.push(s.src); setTimeout(() => s.onload && s.onload(), 0); } }, createElement: (t) => ({ tag: t, dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }), addEventListener() {} } };
   box.window = box; vm.runInNewContext(fdat, box);
   const api = box.r40flow, C = api && api._conv;
   ok(!!C && typeof api.load === 'function' && typeof api.fill === 'function', 'reason: r40_flow_conv_missing');
   ok(Object.values(api.TODO).every((v) => /^(no_backend|not_wired|loading)$/.test(v.why) && v.say.length > 2), 'reason: r40_flow_todo_table');
+  // 後端沒有的格子(F7):r40flow.dash(key) 給一個 data-todo 的「—」;鍵不在 TODO 表就丟錯
+  { const d = api.dash('flow.git'); let bad = false; try { api.dash('flow.nope'); } catch (e) { bad = /TODO 表沒有/.test(e.message); }
+    ok(d.dataset.todo === 'flow.git' && d.textContent === '—' && d.className === 'r40-todo' && bad, 'reason: r40_flow_dash'); }
+  const fjs7 = fs.readFileSync(path.join(__dirname, '../dist/r40/flow.js'), 'utf8');
+  ok(fjs7.includes('if(x&&x.nodeType)e.append(x);else e.textContent=x') && fjs7.includes("r40flow.dash('flow.gone')") && fjs7.includes("r40flow.dash('flow.tests')") && fjs7.includes("r40flow.dash('flow.git')"), 'reason: r40_flow_dash_used');
+  ok(!/'Andy','18992'|'9ad07':'#338ced'|DOES=\{'9ad07'/.test(fjs7) && fjs7.includes("const W=['',...new Set(R.seats.map(s=>s[0]).filter(Boolean))]") && fjs7.includes('for(const w of (W.length>1?W:[]))'), 'reason: r40_flow_no_r40b_seats');
+  ok(!fjs7.includes("'預計一共 '+hm(tot)") && fjs7.includes(`'預計一共 '+(R.eta.some(e=>(v=>typeof v==="number"&&isFinite(v))(e[2]))?hm(tot):'—')`) && !fjs7.includes("el('span','r dim',hm(e[2]))"), 'reason: r40_flow_eta_no_nan');
   // flow.js(r40-flow.mjs F6):站數照真規章，不寫死十站;「Mac 測試全過」「6 位」「新版已裝」這些假字不在
   const fjs6 = fs.readFileSync(path.join(__dirname, '../dist/r40/flow.js'), 'utf8');
   ok(fjs6.includes('a.length*R.cols.length]') && !fjs6.includes('a.length*10]') && fjs6.includes("+' / '+R.cols.length") && !fjs6.includes("+' / 10'"), 'reason: r40_flow_steps_real_stations');

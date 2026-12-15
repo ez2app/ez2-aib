@@ -106,6 +106,8 @@
     return { code, s2: ro >= 0 ? ro : rv > code ? rv : code, you: k.indexOf('review_person') }; }
   const api = { R, TODO, real: false, project: null, errors: [], si: { code: -1, s2: -1, you: -1 },
     todo: (key) => (TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="這個功能還沒接上">${DASH}</span>` : ''), isTodo: (key) => !!TODO[key],
+    // flow.js 用的「—」元素(F7):後端沒有的格子;按了跳「這個功能還沒接上」。鍵不在 TODO 表就丟錯(不准悄悄畫一個認不得的格子)
+    dash: (key) => { if (!TODO[key]) throw new Error('r40flow.dash:TODO 表沒有 ' + key); const e = document.createElement('span'); e.className = 'r40-todo'; e.dataset.todo = key; e.title = '這個功能還沒接上'; e.tabIndex = 0; e.setAttribute('role', 'button'); e.textContent = DASH; return e; },
     _conv: { tree, cols, rules, rb, flow, roles, stOfCard, stOfKids, seats, team, now, eta, log, rev, you, spec, blank } };
   const put = (o) => { for (const k of Object.keys(R)) if (k in o) R[k] = o[k]; }; // 換內容，不換 R 本身(flow.js 拿的是同一個物件)
   const D = '/api/v1/dev-flow';
@@ -150,6 +152,10 @@
     return R;
   };
   window.r40flow = api;
+  // 按到「—」(data-todo):跳一行「這個功能還沒接上」,不送任何 act(同 r40-data.js)
+  const say = (t) => { let b = document.getElementById('r40todo'); if (!b) { b = document.createElement('div'); b.id = 'r40todo'; b.setAttribute('role', 'status'); b.className = 'r40-todo-say'; Object.assign(b.style, { position: 'fixed', left: '50%', bottom: '24px', transform: 'translateX(-50%)', padding: '8px 14px', borderRadius: '10px', background: '#2a2a2e', color: '#f3f3f3', zIndex: 99, font: '14px system-ui' }); document.body.appendChild(b); }
+    b.textContent = '這個功能還沒接上:' + t; b.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { b.hidden = true; }, 2600); };
+  if (typeof document.addEventListener === 'function') document.addEventListener('click', (e) => { const t = e.target && e.target.closest && e.target.closest('[data-todo]'); if (!t) return; e.preventDefault(); e.stopPropagation(); say((TODO[t.dataset.todo] || {}).say || t.dataset.todo); }, true);
   // 開頁：有憑證就讀;讀完才放 flow.js(若 flow.html 沒自己放),之後補 st 再重畫
   const qs = (() => { try { return new URLSearchParams(location.search).get('project') || ''; } catch (e) { return ''; } })();
   const boot = (src) => new Promise((ok) => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = ok; document.body.appendChild(s); });

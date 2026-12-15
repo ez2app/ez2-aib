@@ -7,6 +7,7 @@
 //   F3 第二段 <script> → flow.js;開頭的 const R={…}(12-14 那一刻的記錄快照，假資料)→ const R=r40flow.R(r40-flow-data.js)
 //   F5 steps() 遇到沒有 st 的任務當成還沒走(R40-0 樹還沒接上)
 //   F4 模板裡的 style="…" → data-st="…"(r40-st.js 套上)
+//   F7 沒有值不畫假的:「—」可按(data-todo)、預計沒有數字不算 NaN、時間紀錄的篩選鈕從真的席名來(b58db F1–F4;aeb5c)
 //   F6 站數照真規章：十站、「Mac 測試全過」「6 位」「新版已裝」這些寫死的字改成由 R.cols / r40flow.si 算(9ad07 12-15;aeb5c)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,6 +71,31 @@ if (!js.startsWith('\nconst R={')) die('F3:第二段 script 不是 const R= 開�
   ];
   for (const [k, a, b] of F6) { if (js.split(a).length !== 2) die('F6 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
   if (/[^.\w]10 站|Mac 測試全過|新版已裝/.test(js)) die('F6:還有寫死十站的字');
+}
+// F7 沒有值不畫假的(b58db REVIEW-r40flow F1–F4;aeb5c):
+//    el() 收得下元素(r40flow.dash(key) 回一個 data-todo 的「—」,按了跳「還沒接上」);後端沒有的格子改用它;
+//    預計 / 經過沒有數字時畫「—」,不算 NaN;時間紀錄的篩選鈕從真的席名來，沒有就不畫;r40b 的五個席碼顏色 / 分工拿掉。
+{
+  const num = '(v=>typeof v==="number"&&isFinite(v))';
+  const F7 = [
+    ['el', "el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}", "el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined){if(x&&x.nodeType)e.append(x);else e.textContent=x}return e}"],
+    ['kpi-gone', "['經過時間','—','還沒接上']", "['經過時間',r40flow.dash('flow.gone'),'還沒接上']"],
+    ['kpi-os', "['Win、Linux 實跑','—','還沒接上']", "['Win、Linux 實跑',r40flow.dash('flow.tests'),'還沒接上']"],
+    ['tests', "'最近:'+R.tests.filter(t=>t[3]<2).slice(-1).map(t=>t[0]+' '+['要改','全過'][t[3]])+',排隊 '+R.tests.filter(t=>t[3]===2).length+' 個'", "(R.tests.length?'最近:'+R.tests.filter(t=>t[3]<2).slice(-1).map(t=>t[0]+' '+['要改','全過'][t[3]])+',排隊 '+R.tests.filter(t=>t[3]===2).length+' 個':r40flow.dash('flow.tests'))"],
+    ['git', "'從 '+R.first+' 起 '+R.ncom+' 次,都在本機,還沒推到 GitHub'", "(R.ncom?'從 '+R.first+' 起 '+R.ncom+' 次,都在本機,還沒推到 GitHub':r40flow.dash('flow.git'))"],
+    ['eta-mx', 'Math.max(...R.eta.flatMap(e=>[e[2],e[3]]),1)', `Math.max(...R.eta.flatMap(e=>[e[2],e[3]]).filter(${num}),1)`],
+    ['eta-tot', 'const tot=R.eta.reduce((a,e)=>a+e[2],0)', `const tot=R.eta.reduce((a,e)=>a+(${num}(e[2])?e[2]:0),0)`],
+    ['eta-sum', "'預計一共 '+hm(tot)", `'預計一共 '+(R.eta.some(e=>${num}(e[2]))?hm(tot):'—')`],
+    ['eta-w', "i.style.width=e[3]/mx*100+'%'", `i.style.width=(${num}(e[3])?e[3]:0)/mx*100+'%'`],
+    ['eta-l', "u.style.left='calc('+e[2]/mx*100+'% - 2px)'", `u.style.left='calc('+(${num}(e[2])?e[2]:0)/mx*100+'% - 2px)'`],
+    ['eta-est', "el('span','r dim',hm(e[2]))", `el('span','r dim',${num}(e[2])?hm(e[2]):'—')`],
+    ['eta-took', "e[3]?hm(e[3]):'—'", `${num}(e[3])&&e[3]?hm(e[3]):'—'`],
+    ['who', "const W=['','Andy','18992','aeb5c','afb95','001c4']", "const W=['',...new Set(R.seats.map(s=>s[0]).filter(Boolean))]"],
+    ['who-none', "for(const w of W){const c=el('button','',w||'全部')", "for(const w of (W.length>1?W:[])){const c=el('button','',w||'全部')"],
+    ['sc', "const SC={'9ad07':'#338ced','18992':'#e76624','aeb5c':'#00a888','afb95':'#d28e05','001c4':'#e24d8b'},DOES={'9ad07':'寫做法、程式','18992':'審架構','aeb5c':'驗收','afb95':'審安全','001c4':'編譯、測試'},", 'const SC={},DOES={},'],
+  ];
+  for (const [k, a, b] of F7) { if (js.split(a).length !== 2) die('F7 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
+  if (/'Andy','18992'|'9ad07':'#338ced'/.test(js)) die('F7:r40b 的席名還在');
 }
 // F1、F4
 css = css.replace(/\[style="/g, '[data-st="');
