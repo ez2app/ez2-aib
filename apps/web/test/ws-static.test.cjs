@@ -12146,6 +12146,8 @@ const shortcutChecks = (async () => {
   ok(ws.includes('  setTimeout(() => fileSig(true).then((f) => { if (!VER.files) VER.files = f; }).catch(() => {}), VER_LATER);') && !ws.includes('\n  fileSig().then(') && !body.includes('await fileSig();\n') && body.indexOf('if (!VER.files) return;') > 0 && body.indexOf('if (!VER.files) return;') < body.indexOf('VER.busy = true;'), 'reason: perf_ws_js_downloaded_twice');
   ok(body.includes("const vp = VER.base === null && S.verP; if (vp) S.verP = null;") && body.includes("await (vp || soft(get('/api/v1/version')))"), 'reason: perf_vercheck_asks_version_again');
 }
+// 9ad07 12-15 ⌘R 慢(B):開頁每席只讀最後 SEG_FIRST 行;往上捲、跟上新行照舊每次 SEG_N
+ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.exec(ws)[1]) <= 200 && ws.includes("      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);") && !ws.includes("get(segBase(id) + '?limit=' + SEG_N)"), 'reason: perf_first_screen_reads_500_lines');
 // 9ad07 12-15 ⌘R 慢(A):接回失敗要往回讀 1,500 筆事件,不跟首屏搶 ⇒ 第一次延後 REJOIN_LATER 才讀(setTimeout,不靠 requestIdleCallback)
 {
   const a = ws.indexOf('  async function loadRejoin() {'), body = ws.slice(a, ws.indexOf('\n  }\n', a));
@@ -12188,21 +12190,21 @@ const shortcutChecks = (async () => {
   lateChecks.push((async () => {
     // 開頁:只讀最後 500 行,不從第 1 行讀起
     let T = mkSeg({ total: 45102 }); await T.X.loadOutSeg('s1'); let o = T.S.out.s1;
-    ok(T.asked[0] === '/api/v1/sessions/s1/output?limit=500' && o.items.length === 500 && o.items[0].n === 44603 && o.next === 45102 && o.prev === 44603 && o.more === true && !o.gap, 'reason: seg_loads_from_first_line ' + T.asked[0]);
+    ok(T.asked[0] === '/api/v1/sessions/s1/output?limit=100' && o.items.length === 100 && o.items[0].n === 45003 && o.next === 45102 && o.prev === 45003 && o.more === true && !o.gap, 'reason: seg_loads_from_first_line ' + T.asked[0]);
     ok(T.asked.includes('/api/v1/sessions/s1/output/segments'), 'reason: seg_list_not_read');
     // 往上捲:每次接在前面,接得上、不漏不重;讀到第 1 行就沒有「更早的」
     T = mkSeg({ total: 1300 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1;
     for (let i = 0; i < 5; i++) await T.X.loadOutBefore('s1');
-    ok(ns(o)[0] === 1 && ns(o).length === 1300 && contiguous(ns(o)) && o.more === false && !o.gap && T.asked.filter((p) => p.includes('before=')).length === 2, 'reason: seg_scroll_up_gap_or_dup ' + JSON.stringify([ns(o)[0], ns(o).length, o.more, T.asked]));
+    ok(ns(o)[0] === 1 && ns(o).length === 1300 && contiguous(ns(o)) && o.more === false && !o.gap && T.asked.filter((p) => p.includes('before=')).length === 3, 'reason: seg_scroll_up_gap_or_dup ' + JSON.stringify([ns(o)[0], ns(o).length, o.more, T.asked]));
     // 跟上新行:after=next,只收新的
     T = mkSeg({ total: 600 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; T.S.out.s1.next = 600;
     const mk2 = mkSeg({ total: 650 }); mk2.S.out.s1 = o; await mk2.X.loadOutSeg('s1');
     ok(T.box.nudged === 1 && mk2.box.nudged === 1, 'reason: seg_guide_not_nudged ' + JSON.stringify([T.box.nudged, mk2.box.nudged]));
-    ok(mk2.asked[0] === '/api/v1/sessions/s1/output?after=600&limit=500' && ns(o).length === 550 && contiguous(ns(o)) && o.next === 650 && !o.gap, 'reason: seg_follow_wrong ' + JSON.stringify([mk2.asked, ns(o).length]));
+    ok(mk2.asked[0] === '/api/v1/sessions/s1/output?after=600&limit=500' && ns(o).length === 150 && contiguous(ns(o)) && o.next === 650 && !o.gap, 'reason: seg_follow_wrong ' + JSON.stringify([mk2.asked, ns(o).length]));
     // aibd 給的批次漏一行 / 重一行 ⇒ 標 gap,畫面有「重讀」
     T = mkSeg({ total: 1300, mangle: (L, p) => (p.includes('before=') ? L.slice(0, -1) : L) }); await T.X.loadOutSeg('s1'); await T.X.loadOutBefore('s1');
     ok(T.S.out.s1.gap === true && T.X.segBar('s1').includes('data-segreload="s1"'), 'reason: seg_scroll_up_gap_or_dup missed');
-    T = mkSeg({ total: 650, mangle: (L, p) => (p.includes('after=') ? [L[0]].concat(L) : p.includes('limit=500') && !p.includes('after=') && !p.includes('before=') ? L.filter((x) => x.n <= 600) : L) }); await T.X.loadOutSeg('s1'); await T.X.loadOutSeg('s1');
+    T = mkSeg({ total: 650, mangle: (L, p) => (p.includes('after=') ? [L[0]].concat(L) : p.includes('limit=100') && !p.includes('after=') && !p.includes('before=') ? L.filter((x) => x.n <= 600) : L) }); await T.X.loadOutSeg('s1'); await T.X.loadOutSeg('s1');
     o = T.S.out.s1; ok(o.gap === true && contiguous(ns(o).slice(-10)) && new Set(ns(o)).size === ns(o).length, 'reason: seg_dup_kept ' + JSON.stringify(ns(o).slice(-12)));
     // 段狀態:cut、changed 要說;paused 要警告(寫剩幾 GB)
     T = mkSeg({ total: 10, segs: { segments: [{ seg: 1, first: 1, last: 5, state: 'cut' }, { seg: 2, first: 6, last: 8, state: 'changed' }, { seg: 3, first: 9, last: 10, state: 'open' }], last: 10, store: { state: 'paused', free_gib: 9 } } });
@@ -12227,7 +12229,7 @@ const shortcutChecks = (async () => {
     await T.X.outFileOpen('s1|../../etc', true); ok(T.asked.length === 1, 'reason: seg_file_name_not_checked');
     // version 還沒回來:先讀 version,再照分段讀最後 500 行;讀不到 version 才走舊路(aeb5c M1)
     T = mkSeg({ total: 1300, noVer: true }); ok(await T.X.segKnown() === true && T.asked[0] === '/api/v1/version', 'reason: seg_version_not_waited ' + JSON.stringify(T.asked));
-    await T.X.loadOutSeg('s1'); ok(T.asked[1] === '/api/v1/sessions/s1/output?limit=500', 'reason: seg_version_not_waited first ' + T.asked[1]);
+    await T.X.loadOutSeg('s1'); ok(T.asked[1] === '/api/v1/sessions/s1/output?limit=100', 'reason: seg_version_not_waited first ' + T.asked[1]);
     T = mkSeg({ total: 10, noVer: true, verBad: true }); ok(await T.X.segKnown() === false && T.S.version === undefined, 'reason: seg_version_down_taken_as_new');
     T = mkSeg({ total: 10 }); ok(await T.X.segKnown() === true && !T.asked.length, 'reason: seg_version_asked_again');
     // 9ad07 12-15 ⌘R 慢(C):背景那個 version 請求在路上 ⇒ 等它、不另打一次;這分頁上次有分段 ⇒ 先走分段不等 version;version 說沒分段 ⇒ 分段讀的丟掉
@@ -12245,9 +12247,9 @@ const shortcutChecks = (async () => {
     // 往上看也有上限(afb95 N1):最多 20000 行,最新的先收起、回到底部再讀;到上限時新行先不讀
     {
       const H = mkSeg({ total: 40000, free: true }); await H.X.loadOutSeg('s1'); for (let i = 0; i < 44; i++) await H.X.loadOutBefore('s1'); const ho = H.S.out.s1;
-      ok(ho.items.length === 20000 && contiguous(ns(ho)) && ho.next === ho.items[ho.items.length - 1].n && ho.items[0].n === 40000 - (500 + 44 * 500) + 1, 'reason: seg_hard_cap ' + JSON.stringify([ho.items.length, ho.items[0].n, ho.next]));
+      ok(ho.items.length === 20000 && contiguous(ns(ho)) && ho.next === ho.items[ho.items.length - 1].n && ho.items[0].n === 40000 - (100 + 44 * 500) + 1, 'reason: seg_hard_cap ' + JSON.stringify([ho.items.length, ho.items[0].n, ho.next]));
       const n0 = H.asked.length; await H.X.loadOutSeg('s1'); ok(H.asked.length === n0, 'reason: seg_hard_cap_follow ' + JSON.stringify(H.asked.slice(n0)));
-      H.S.tlFree = false; await H.X.loadOutSeg('s1'); ok(ho.items.length <= 4000 && contiguous(ns(ho)) && H.asked[n0] === '/api/v1/sessions/s1/output?after=' + 37500 + '&limit=500', 'reason: seg_hard_cap_back_to_bottom ' + JSON.stringify([ho.items.length, H.asked[n0]]));
+      H.S.tlFree = false; await H.X.loadOutSeg('s1'); ok(ho.items.length <= 4000 && contiguous(ns(ho)) && H.asked[n0] === '/api/v1/sessions/s1/output?after=' + 37900 + '&limit=500', 'reason: seg_hard_cap_back_to_bottom ' + JSON.stringify([ho.items.length, H.asked[n0]]));
     }
     // 換席清別席開著的檔;一席最多開 8 個(舊的先丟)
     {

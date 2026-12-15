@@ -407,6 +407,8 @@
   // ---------- 席輸出分段(DECISION-seat-output-no-cap-5b560-1211;API-seat-output-segments-001c4-1211 r2)----------
   // 行號 n 從 1 起、不跳號、不重用 ⇒ 頁面用「接得上」核漏行 / 重行;接不上就標 gap,畫面說「有幾行沒讀到」並給重讀。
   const SEG_ROUTE = '/api/v1/sessions/{id}/output/segments', SEG_N = 500, SEG_KEEP = 4000;
+  // 9ad07 12-15 ⌘R 慢(B):開頁每席只讀最後 SEG_FIRST 行(Andy 那台一席最後 500 行 0.9–1.9 MB、首屏 DOM 4 萬多);更早的照舊往上捲才讀(每次 SEG_N 行)
+  const SEG_FIRST = 100;
   // 往上看也有上限(afb95 REVIEW 69abd064b0 N1):一席最多留 SEG_HARD 行;開著的檔一席最多 OUT_FILE_KEEP 個,換席就清別席的
   const SEG_HARD = 20000, OUT_FILE_KEEP = 8;
   const hasRoute = (r) => { const c = S.version && S.version.capabilities; return c && Array.isArray(c.routes) ? c.routes.includes(r) : null; };
@@ -447,8 +449,8 @@
     if (S.outSid !== id) { S.outSid = id; outFilesKeep(id); } // 換席:別席開著的檔(含截圖)清掉
     let o = S.out[id];
     if (!o || !o.seg) {
-      // 開頁:不帶 before / after = 最後 SEG_N 行(不是從第 1 行讀起)
-      const r = await get(segBase(id) + '?limit=' + SEG_N);
+      // 開頁:不帶 before / after = 最後 SEG_FIRST 行(不是從第 1 行讀起)
+      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);
       const [L, ok] = segRun(r.output);
       o = S.out[id] = { seg: true, items: L, next: segNum(r.next), prev: segNum(r.prev), more: r.more_before === true, gap: !ok };
       segLoadList(id);
