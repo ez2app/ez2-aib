@@ -134,6 +134,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::ORDER,
     crate::account_relay::LOGOUT,
     crate::account_relay::USE,
+    crate::account_relay::DISABLE,
+    crate::account_relay::ENABLE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::account_relay::KEY_CAP,
@@ -1487,6 +1489,32 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::account_relay::use_act(st, body, by).await;
+        }
+        // an account stopped at once (Andy 12-15 緊急停用): it only lowers, so no fingerprint, but
+        // the built-in page in this pairing only; used again: then the owner's fingerprint too
+        Some(crate::account_relay::DISABLE) => {
+            let disable_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if disable_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account is disabled from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::disable_act(st, body, by).await;
+        }
+        Some(crate::account_relay::ENABLE) => {
+            let enable_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if enable_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "an account is used again from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::enable_act(st, body, by).await;
         }
         // one account logged out by its provider's own logout (afb95 OPINION-acct-use-and-logout
         // B): the built-in page in this pairing only, then the owner's fingerprint
@@ -3692,6 +3720,62 @@ mod tests {
 
     /// account-relay (3e53b PRE-READ-multi-account 共通): accounts are added, removed and
     /// ordered from the built-in page in this pairing only, before anything is asked or made.
+    /// DESIGN-acct-disable §4: disabling and using again come from the built-in page in this
+    /// pairing only, the gate before the act; using again asks the owner's fingerprint,
+    /// disabling does not (it only lowers).
+    #[test]
+    fn an_account_is_disabled_and_used_again_from_the_built_in_page_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        for (arm_line, flag, act) in [
+            (
+                "        Some(crate::account_relay::DISABLE) => {",
+                "disable_not_from_this_page",
+                "crate::account_relay::disable_act(st, body, by).await",
+            ),
+            (
+                "        Some(crate::account_relay::ENABLE) => {",
+                "enable_not_from_this_page",
+                "crate::account_relay::enable_act(st, body, by).await",
+            ),
+        ] {
+            let at = src.find(arm_line).expect("reason: arm_moved");
+            let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+            let gate = arm
+                .find(&format!(
+                    "held_as_user_page(&page).await || page.carried;\n            if {flag} {{\n                return refuse("
+                ))
+                .expect("reason: a_user_page_or_a_carried_pairing_disables");
+            let acted = arm.find(act).expect("reason: arm_does_not_act");
+            assert!(gate < acted, "reason: acted_before_the_gate {flag}");
+        }
+        assert!(PAGE_ACTS.contains(&crate::account_relay::DISABLE));
+        assert!(PAGE_ACTS.contains(&crate::account_relay::ENABLE));
+        let relay = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let body = |name: &str| {
+            let at = relay.find(name).expect("act");
+            relay[at..at + relay[at..].find("\n}\n").unwrap()].to_owned()
+        };
+        let enable = body("pub async fn enable_act(");
+        let asked = enable
+            .find(concat!(
+                "    if !crate::owner_ok::approved_for(&ticket, &ask) {\n",
+                "        return crate::repos::not_approved();"
+            ))
+            .expect("reason: enabled_without_the_fingerprint");
+        let removed = enable
+            .find("b.disabled.remove(&id)")
+            .expect("reason: enable_does_not_enable");
+        assert!(asked < removed, "reason: enabled_before_the_fingerprint");
+        let parents = concat!(
+            "    if accounts_are_parents() {\n",
+            "        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);"
+        );
+        assert!(
+            body("pub async fn disable_act(").contains(parents) && enable.contains(parents),
+            "reason: a_preview_disables_its_parents"
+        );
+    }
+
     #[test]
     fn accounts_change_from_the_built_in_page_in_this_pairing_only() {
         let src = include_str!("seat_input.rs").replace("\r\n", "\n");

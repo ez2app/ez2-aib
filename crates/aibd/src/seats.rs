@@ -2683,6 +2683,17 @@ pub async fn page_open(
     {
         return not_logged_in(&req.provider);
     }
+    // DESIGN-acct-disable §2.1: every account of the family disabled opens no seat
+    if crate::account_relay::all_disabled(&req.provider) {
+        let body = serde_json::json!({
+            "code": crate::account_relay::DISABLED,
+            "reason": crate::account_relay::DISABLED,
+            "provider": req.provider,
+            "message": "這一家的帳號都停用了,沒有開席",
+            "request_id": crate::guard::request_id(),
+        });
+        return (StatusCode::CONFLICT, Json(body)).into_response();
+    }
     // account-relay (6770f IFACE r1): every account of the family at its limit opens no seat
     if let Some(until) = crate::account_relay::all_full(&req.provider) {
         let body = serde_json::json!({
@@ -4106,6 +4117,10 @@ async fn open_checked_inner(
                 Err(crate::account_relay::AssignError::Full(until)) => {
                     response["accounts_all_limited_until"] = serde_json::json!(until);
                 }
+                // disabled since the check above: the start gate below refuses its start
+                Err(crate::account_relay::AssignError::Disabled) => {
+                    response["accounts_all_disabled"] = serde_json::json!(true);
+                }
                 Err(crate::account_relay::AssignError::Unwritten) => {
                     tracing::error!("seat open: the account book could not be written");
                     archive_unstarted(&st, &seat_id, "account_unwritten", "aibd:account_unwritten")
@@ -4560,6 +4575,14 @@ pub(crate) async fn start_session(
     } else {
         false
     };
+    // DESIGN-acct-disable §2.2: the last check, the plugin on or off: a seat whose account the
+    // owner disabled does not start (on, the step above has moved it to one not disabled)
+    if !relay_family.is_empty() {
+        if let Err(why) = crate::account_relay::start_gate(seat_id, &relay_family) {
+            return Err(serde_json::json!({"code": why, "reason": why,
+                "message": "這一席用的帳號已停用,沒有開(換一組帳號或重新啟用)"}));
+        }
+    }
     // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
     // account's folder, only when its guard files are the first account's; never a key (M2)
     let mut claude_cfg_dir: Option<std::path::PathBuf> = None;

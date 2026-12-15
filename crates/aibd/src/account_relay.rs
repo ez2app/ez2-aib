@@ -47,6 +47,14 @@ pub const OP_LOGOUT: &str = "acct.logout";
 /// same level as the order, its fingerprint counted.
 pub const USE: &str = "acct_use";
 pub const OP_USE: &str = "acct.use";
+/// An account stopped at once (Andy 12-15 18:0x 緊急停用; DESIGN-acct-disable-18992-1215): it
+/// only lowers what can happen, so no fingerprint; the built-in page of this pairing only.
+pub const DISABLE: &str = "acct_disable";
+/// A disabled account used again: the owner's fingerprint, as `acct_use`.
+pub const ENABLE: &str = "acct_enable";
+pub const OP_ENABLE: &str = "acct.enable";
+/// What is refused for an account the owner disabled.
+pub const DISABLED: &str = "account_disabled";
 /// One family's own logout (afb95 B, 5b560 12-09): its fixed args and the login file it ends.
 pub struct Logout {
     pub family: &'static str,
@@ -212,6 +220,13 @@ pub struct Limit {
     pub until: u64,
 }
 
+/// An account the owner disabled ([`DISABLE`]): when, and which page did it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Disabled {
+    pub at: u64,
+    pub by: String,
+}
+
 /// What aibd keeps about the accounts (`<AIB home>/state/accounts/book.json`): no secret.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Book {
@@ -257,6 +272,10 @@ pub struct Book {
     /// family's order; read through [`Book::ordered_with`]). Cleared when the seat is archived.
     #[serde(default)]
     pub seat_order: BTreeMap<String, Vec<String>>,
+    /// Accounts the owner disabled: never picked, relayed to or chosen, and a seat on one does
+    /// not start (DESIGN-acct-disable-18992-1215). An older aibd drops it when it writes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub disabled: BTreeMap<String, Disabled>,
 }
 
 impl Book {
@@ -398,7 +417,18 @@ impl Book {
     }
 
     fn full(&self, id: &str, now: u64) -> bool {
+        // a disabled account is never one to go on with (pick, relay, reassign, promote)
+        if self.disabled.contains_key(id) {
+            return true;
+        }
         self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached_at(id, now)
+    }
+
+    /// Every account of `family` disabled: no seat of it opens.
+    pub fn all_disabled(&self, family: &str) -> bool {
+        self.ordered(family)
+            .iter()
+            .all(|id| self.disabled.contains_key(id))
     }
 
     /// The account a new seat of `family` opens with: the first in order not at its limit;
@@ -596,6 +626,12 @@ pub fn snapshot_of(b: &Book) -> Book {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
         first_labels: b.first_labels.clone(),
+        disabled: b
+            .disabled
+            .iter()
+            .filter(|(id, _)| kept(id))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
         accounts,
         ..Book::default()
     }
@@ -1006,6 +1042,11 @@ pub fn fold_key_helper(
 pub fn key_main(id: &str) -> std::process::ExitCode {
     if !(id_ok(id) && id.starts_with("claude:")) {
         return std::process::ExitCode::from(2);
+    }
+    // a disabled account's key is not handed out (the book of this user's AIB home)
+    let book = crate::plugins_page::home_now().map(|h| read_book(&h));
+    if book.is_some_and(|b| !key_given(&b, id)) {
+        return std::process::ExitCode::from(1);
     }
     match aib_sys::credstore::get(KEY_SERVICE, id) {
         Ok(Some(mut k)) if key_ok("claude", std::str::from_utf8(&k).unwrap_or("")) => {
@@ -1422,6 +1463,58 @@ pub fn env_for(f: &Family, acct: &Path, first: &Path) -> Result<(String, String)
     Ok((f.env.to_owned(), acct.to_string_lossy().into_owned()))
 }
 
+/// The last check before a seat of `family_name` starts (DESIGN-acct-disable §2.2): the account
+/// it would run on (the book's, none = the first) is not disabled, the plugin on or off; in a
+/// preview on its parent's accounts, nor in the parent's book now (one disabled after the
+/// snapshot). `Err(DISABLED)` refuses the start.
+pub fn start_gate(seat_id: &str, family_name: &str) -> Result<(), &'static str> {
+    if family(family_name).is_none() {
+        return Ok(());
+    }
+    let Some(home) = crate::plugins_page::home_now() else {
+        return Ok(());
+    };
+    let parent = parent_home().map(read_book);
+    gate_of(&read_book(&home), parent.as_ref(), seat_id, family_name)
+}
+
+/// [`start_gate`] on the books read.
+pub fn gate_of(
+    book: &Book,
+    parent: Option<&Book>,
+    seat_id: &str,
+    family_name: &str,
+) -> Result<(), &'static str> {
+    let id = book
+        .seats
+        .get(seat_id)
+        .cloned()
+        .unwrap_or_else(|| first_id(family_name));
+    let off = |b: &Book| b.disabled.contains_key(&id);
+    if off(book) || parent.is_some_and(off) {
+        return Err(DISABLED);
+    }
+    Ok(())
+}
+
+/// Is key account `id`'s key handed out ([`key_main`])? Not when the owner disabled it: a seat
+/// running on it gets no key the next time its program asks (DESIGN-acct-disable §2.3).
+pub fn key_given(book: &Book, id: &str) -> bool {
+    !book.disabled.contains_key(id)
+}
+
+/// Every account of `family_name` disabled (the plugin on or off: a disabled account is not
+/// run either way).
+pub fn all_disabled(family_name: &str) -> bool {
+    if family(family_name).is_none() {
+        return false;
+    }
+    let Some(home) = crate::plugins_page::home_now() else {
+        return false;
+    };
+    read_book(&home).all_disabled(family_name)
+}
+
 /// Every account of `family_name` at its limit, with the plugin on: the earliest it frees.
 pub fn all_full(family_name: &str) -> Option<u64> {
     family(family_name)?;
@@ -1437,6 +1530,8 @@ pub fn all_full(family_name: &str) -> Option<u64> {
 pub enum AssignError {
     /// Every account of the family is at its limit, until then.
     Full(u64),
+    /// Every account of the family is disabled.
+    Disabled,
     /// The book could not be written: which account the seat uses is not known.
     Unwritten,
 }
@@ -1481,7 +1576,13 @@ fn assign_in(
         }
         let id = b
             .pick_for(family_name, Some(seat_id), t, |id| usable(home, id))
-            .map_err(AssignError::Full)?;
+            .map_err(|until| {
+                if b.all_disabled(family_name) {
+                    AssignError::Disabled
+                } else {
+                    AssignError::Full(until)
+                }
+            })?;
         if id != first_id(family_name) {
             b.seats.insert(seat_id.to_owned(), id);
         }
@@ -2799,6 +2900,9 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "cap_usd": book.key_caps_usd.get(id.as_str()).copied(),
                     "spent_usd": book.spent_at(id, t),
                     "cap_reached": book.cap_reached_at(id, t),
+                    // DESIGN-acct-disable §5: 「已停用 · HH:MM」
+                    "disabled_at": book.disabled.get(id.as_str()).map(|d| d.at),
+                    "disabled_by": book.disabled.get(id.as_str()).map(|d| d.by.clone()),
                     // agy (5B): logged in by hand into its folder; null for the others
                     "logged_in": (*name == "agy").then(|| usable(home, id)),
                 })
@@ -2826,6 +2930,7 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
             "api_key": f.is_some_and(|f| f.api_key),
             "accounts": accounts,
             "all_full": all_full,
+            "all_disabled": book.all_disabled(name),
             "earliest_reset": if all_full { book.pick(name, t).err() } else { None },
             "oauth_earliest_reset": oauth_earliest_reset,
             "last_relay": book.last_relay.get(*name).cloned(),
@@ -3636,6 +3741,7 @@ pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
         }
         b.limits.remove(&id);
         b.browsers.remove(&id);
+        b.disabled.remove(&id);
         b.seats.retain(|_, x| *x != id);
         true
     });
@@ -3995,6 +4101,9 @@ pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
     if !order.contains(&id) {
         return refuse(StatusCode::NOT_FOUND, "no_account");
     }
+    if book.disabled.contains_key(&id) {
+        return refuse(StatusCode::CONFLICT, DISABLED);
+    }
     if order.first() == Some(&id) {
         return crate::repos::nothing_to_do("in_use_already");
     }
@@ -4034,6 +4143,128 @@ pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
         "account_relay",
         "account.used",
         json!({"provider": provider}),
+    )
+    .await;
+    Json(json!({"done": true})).into_response()
+}
+
+/// The live seats whose program runs account `id` now (the account it started with; else the
+/// book's): the seats the page lists when `id` is disabled.
+pub fn seats_on(book: &Book, live: &[String], id: &str) -> Vec<String> {
+    let run = running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    live.iter()
+        .filter(|s| {
+            run.get(*s)
+                .or_else(|| book.seats.get(*s))
+                .map(String::as_str)
+                == Some(id)
+        })
+        .cloned()
+        .collect()
+}
+
+/// `acct_disable {provider, id}` (Andy 12-15 18:0x 緊急停用; DESIGN-acct-disable-18992-1215 §2
+/// §4): the account is not picked, relayed to or chosen any more, a seat on it does not start
+/// again and a key account's key is not handed out; seats running on it are listed, not
+/// stopped (§3 waits for afb95). No fingerprint: it only lowers.
+pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
+    if accounts_are_parents() {
+        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);
+    }
+    let Some((provider, id, None)) = asked_remove(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_disable");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if family(&provider).is_none() {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let at = now();
+    let done = with_book(&home, |b| {
+        if !b.ordered(&provider).contains(&id) {
+            return Err("no_account");
+        }
+        if b.disabled.contains_key(&id) {
+            return Ok(false);
+        }
+        b.disabled
+            .insert(id.clone(), Disabled { at, by: by.clone() });
+        Ok(true)
+    });
+    match done {
+        Ok(Ok(true)) => {}
+        Ok(Ok(false)) => return crate::repos::nothing_to_do("disabled_already"),
+        Ok(Err(why)) => return refuse(StatusCode::NOT_FOUND, why),
+        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
+    }
+    let book = read_book(&home);
+    let on = seats_on(&book, &live_seats(&st), &id);
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.disabled",
+        json!({"provider": provider, "label": book.label(&id), "by": by, "seats_on": on}),
+    )
+    .await;
+    Json(json!({"done": true, "disabled_at": at, "seats_on": on})).into_response()
+}
+
+/// `acct_enable {provider, id, ticket?}`: a disabled account used again, after the owner's
+/// fingerprint (DESIGN-acct-disable §4).
+pub async fn enable_act(st: AppState, body: Value, by: String) -> Response {
+    if accounts_are_parents() {
+        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);
+    }
+    let Some((provider, id, ticket)) = asked_remove(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_enable");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if family(&provider).is_none() {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let book = read_book(&home);
+    if !book.ordered(&provider).contains(&id) {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    }
+    if !book.disabled.contains_key(&id) {
+        return crate::repos::nothing_to_do("not_disabled");
+    }
+    let label = book.label(&id);
+    let bound = json!({"provider": provider, "id": id});
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_ENABLE,
+        resource: format!("重新啟用 {provider} 的「{label}」"),
+        params: serde_json::to_vec(&bound).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let shown = json!([{"k": "家", "v": provider}, {"k": "重新啟用", "v": label},
+            {"k": "", "v": "啟用後新席與接力會再用到這一組"}]);
+        return asked_with_ticket(&ask, shown).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());
+    match done {
+        Ok(true) => {}
+        Ok(false) => return crate::repos::nothing_to_do("not_disabled"),
+        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.enabled",
+        json!({"provider": provider, "label": label}),
     )
     .await;
     Json(json!({"done": true})).into_response()
@@ -5353,6 +5584,141 @@ mod tests {
             KEY_SPENT_LOCAL,
             "reason: local_spend_not_said"
         );
+    }
+
+    /// DESIGN-acct-disable §2.1 §2.4: a disabled account is never picked for a new seat,
+    /// relayed to or reassigned to; used again, it is.
+    #[test]
+    fn a_disabled_account_is_never_picked_relayed_to_or_used() {
+        let off = || Disabled {
+            at: 1,
+            by: "page:ab".into(),
+        };
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "A"), acct("claude:b", "B")],
+            ..Book::default()
+        };
+        b.order.insert(
+            "claude".into(),
+            vec!["claude:a".into(), "claude:first".into(), "claude:b".into()],
+        );
+        assert_eq!(b.pick("claude", 100), Ok("claude:a".into()));
+        b.disabled.insert("claude:a".into(), off());
+        assert_eq!(
+            b.pick("claude", 100),
+            Ok("claude:first".into()),
+            "reason: disabled_picked"
+        );
+        assert_eq!(
+            b.pick_for("claude", Some("s1"), 100, |_| true),
+            Ok("claude:first".into()),
+            "reason: disabled_picked"
+        );
+        assert_eq!(
+            b.relay_to("claude", "s1", "claude:first", 100, |_| true)
+                .as_deref(),
+            Some("claude:b"),
+            "reason: disabled_relayed_to"
+        );
+        assert_eq!(
+            b.next_after_usable("claude", "claude:first", 100, |_| true)
+                .as_deref(),
+            Some("claude:b"),
+            "reason: disabled_relayed_to"
+        );
+        assert!(!b.all_disabled("claude"));
+        b.disabled.insert("claude:first".into(), off());
+        b.disabled.insert("claude:b".into(), off());
+        assert!(b.all_disabled("claude"), "reason: all_disabled_not_said");
+        assert!(b.pick("claude", 100).is_err());
+        // used again: picked again
+        b.disabled.remove("claude:a");
+        assert!(!b.all_disabled("claude"));
+        assert_eq!(b.pick("claude", 100), Ok("claude:a".into()));
+    }
+
+    /// DESIGN-acct-disable §2.2 §2.3 §2.5: a seat whose account is disabled does not start (the
+    /// first account too; in a preview, one its parent disabled since), a disabled key is not
+    /// handed out, and a preview's snapshot keeps what its parent disabled.
+    #[test]
+    fn a_seat_on_a_disabled_account_does_not_start() {
+        let off = || Disabled {
+            at: 1,
+            by: "page:ab".into(),
+        };
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "A")],
+            ..Book::default()
+        };
+        b.seats.insert("s1".into(), "claude:a".into());
+        assert_eq!(gate_of(&b, None, "s1", "claude"), Ok(()));
+        assert_eq!(gate_of(&b, None, "s2", "claude"), Ok(()));
+        b.disabled.insert("claude:a".into(), off());
+        assert_eq!(
+            gate_of(&b, None, "s1", "claude"),
+            Err(DISABLED),
+            "reason: disabled_started"
+        );
+        assert_eq!(gate_of(&b, None, "s2", "claude"), Ok(()));
+        b.disabled.insert("claude:first".into(), off());
+        assert_eq!(
+            gate_of(&b, None, "s2", "claude"),
+            Err(DISABLED),
+            "reason: first_disabled_started"
+        );
+        // a preview: its own book says nothing, its parent's does now
+        let mut own = Book::default();
+        own.seats.insert("s1".into(), "claude:a".into());
+        assert_eq!(gate_of(&own, None, "s1", "claude"), Ok(()));
+        assert_eq!(
+            gate_of(&own, Some(&b), "s1", "claude"),
+            Err(DISABLED),
+            "reason: parents_disabled_not_read"
+        );
+        assert!(!key_given(&b, "claude:a"), "reason: disabled_key_given");
+        assert!(key_given(&b, "claude:k9"));
+        let snap = snapshot_of(&b);
+        assert!(
+            snap.disabled.contains_key("claude:a") && snap.disabled.contains_key("claude:first"),
+            "reason: snapshot_drops_disabled"
+        );
+        // the list says when
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("state/accounts")).unwrap();
+        with_book(t.path(), |x| *x = b.clone()).unwrap();
+        let body = list_body(t.path(), true, &[], &json!({}), 10);
+        let claude = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "claude")
+            .unwrap()
+            .clone();
+        let row = claude["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "claude:a")
+            .cloned()
+            .unwrap();
+        assert_eq!(row["disabled_at"], 1, "reason: disabled_at_not_listed");
+        assert_eq!(claude["all_disabled"], true);
+        // the start, the key and the choice read it (the code that does)
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        assert!(
+            code.contains(concat!("    if book.is_some_and(|b| !key_given(", "&b, id)) {"))
+                && code.contains("    if book.disabled.contains_key(&id) {\n        return refuse(StatusCode::CONFLICT, DISABLED);"),
+            "reason: key_or_choice_not_refused"
+        );
+        let seats = include_str!("seats.rs");
+        let gate = seats
+            .find("crate::account_relay::start_gate(seat_id, &relay_family)")
+            .expect("reason: start_not_gated");
+        let env = seats
+            .find("match crate::account_relay::seat_env(seat_id) {")
+            .unwrap();
+        assert!(gate < env, "reason: started_before_the_gate");
     }
 
     /// 18992 12-15 (9ad07): a key is charged the turn's own cost, never the conversation's
