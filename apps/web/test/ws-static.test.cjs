@@ -11198,11 +11198,17 @@ const shortcutChecks = (async () => {
   hs = draw(true); hs = draw(false); ok(opened(hs).includes('第 13 段'), 'reason: sf_run_resets_newest ' + JSON.stringify(opened(hs)));
   box.S.msgOpen['o:ev_13:0'] = true; box.S.out.s1.items.push(say('第 14 段')); hs = draw(false);
   ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 14 段"]', 'reason: sf_prev_newest_reset ' + JSON.stringify(opened(hs)));
+  // 9ad07 12-15(Andy:往上看的時候,正在看的不被新訊息關掉):往上看時新一段進來、席開始跑,原本開著的最新一段不收;回到最新才收
+  box.S.tlFree = true; box.S.out.s1.items.push(say('第 15 段')); hs = draw(false);
+  ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 14 段","第 15 段"]', 'reason: sf_reading_up_keeps_open ' + JSON.stringify(opened(hs)));
+  hs = draw(true); ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 14 段","第 15 段"]', 'reason: sf_reading_up_run_keeps_open ' + JSON.stringify(opened(hs)));
+  box.S.tlFree = false; hs = draw(false); ok(JSON.stringify(opened(hs)) === '["第 3 段 &lt;x>","第 15 段"]' && !box.S.msgKeep, 'reason: sf_back_to_end_folds_kept ' + JSON.stringify(opened(hs)));
   // 300 段:最新在全部列上判;只畫 200 列裡也只有最新那段開
   box.S.out.s1.items.length = 0; box.S.msgOpen = {}; box.S.lastMsg = {}; for (let i = 1; i <= 300; i++) box.S.out.s1.items.push(say('段' + i));
   const capped = box.tlCap('seat:seat_1', draw(false));
   ok((capped.match(/data-mkey=/g) || []).length === 100 && (capped.match(/class="msg out fold"/g) || []).length === 99 && /class="msg out"[^]*段300/.test(capped), 'reason: sf_judged_before_cap');
   ok(ws.includes("tlCap('seat:' + s.seat_id, seatFold(rows, 'seat:' + s.seat_id))"), 'reason: sf_wired_seatwin');
+  ok((ws.match(/foldUnkeep\(M?O\);\n {4,6}if \((?:lastKey && )?(?:was|LM)\[scope\] && (?:was|LM)\[scope\] !== (?:newest|lastKey)\) \{ if \(S\.tlFree\) foldKeep\(M?O, (?:was|LM)\[scope\]\); else delete/g) || []).length === 3 && ws.includes('S.msgOpen[k] = open; if (S.msgKeep) S.msgKeep.delete(k);'), 'reason: fold_keep_wired_three');
   ok(ws.includes("const mEl = x.closest('.msg[data-mkey]');") && ws.includes("        mEl.classList.toggle('fold', !open);\n        if (open && mEl.dataset.lazy) render();"), 'reason: sf_click_shared_handler');
   // tlCap 只產生畫得出來的列
   { let n = 0; const fs2 = Array.from({ length: 450 }, (_, i) => () => { n++; return '<p>' + i + '</p>'; }); box.S.tlWin = {}; const h = box.tlCap('seat:lazy', fs2); ok(n === 200 && h.includes('<p>449</p>') && !h.includes('<p>249</p>'), 'reason: tlcap_builds_drawn_only ' + n); }

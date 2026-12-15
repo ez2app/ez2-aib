@@ -53,6 +53,12 @@ w "        return () => r.mk(open); // 交函式給 tlCap" "        return r.mk(
 w "    if (Math.abs(d) >= 1) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }" "    if (false) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }"
 # TP22 「回到最新」不寫新進來幾則(tl_reading_up_anchor_and_new_count)
 w "w = n > 0 ? uiW('tl_new').replace('{n}', n) : uiW('tl_end');" "w = uiW('tl_end');"
+# TP23 席窗往上看時,新的一段進來,原本開著的最新一段照樣收(sf_reading_up_keeps_open)
+w "if (was[scope] && was[scope] !== newest) { if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; }" "if (was[scope] && was[scope] !== newest) { delete O[was[scope]]; }"
+# TP24 回到最新不還原往上看時留開的段(sf_back_to_end_folds_kept)
+w "  function foldUnkeep(O) { if (S.tlFree || !S.msgKeep) return;" "  function foldUnkeep(O) { return;"
+# TP25 共同對話往上看時,原本開著的最新一則照樣收(fold_keep_wired_three)
+w "      if (LM[scope] && LM[scope] !== lastKey) { if (S.tlFree) foldKeep(MO, LM[scope]); else delete MO[LM[scope]];" "      if (LM[scope] && LM[scope] !== lastKey) { delete MO[LM[scope]];"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \

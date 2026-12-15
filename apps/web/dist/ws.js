@@ -6238,12 +6238,17 @@
 
   // 「最新一段」在全部列上判(只畫最近 200 列之前),所以只畫 200 列不會讓別段變成「最新」
   // 最新一段換了(新一段進來、或開始跑):前一個最新的開 / 收記錄清掉,回到預設
+  // 9ad07 12-15(Andy:「被向上滑展開的過往對話,代表用戶正在查看,下方的對話不應該把正在看的對話推擠與關閉」):
+  // 往上看(S.tlFree)時,新的一段進來或席開始跑,原本開著的最新一段不收:先記成點開(foldKeep),回到最新再還原(foldUnkeep)
+  function foldKeep(O, k) { if (!k || O[k] === false || O[k] === true) return; O[k] = true; (S.msgKeep = S.msgKeep || new Set()).add(k); }
+  function foldUnkeep(O) { if (S.tlFree || !S.msgKeep) return; for (const k of S.msgKeep) if (O[k] === true) delete O[k]; S.msgKeep = null; }
   function seatFold(rows, scope) {
     const busy = rows.some((r) => r.run);
     let newest = '';
     if (!busy) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }
     const was = (S.lastMsg = S.lastMsg || {}), O = (S.msgOpen = S.msgOpen || {});
-    if (was[scope] && was[scope] !== newest) delete O[was[scope]]; // 新的最新一段一定還沒被點過(舊段不會變回最新),不用清
+    foldUnkeep(O);
+    if (was[scope] && was[scope] !== newest) { if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; } // 新的最新一段一定還沒被點過(舊段不會變回最新),不用清
     was[scope] = newest;
     return rows.map((r) => (r.mk ? () => r.mk(r.key === newest ? O[r.key] !== false : O[r.key] === true) : r.h)); // 卡的 HTML 留到 tlCap 決定畫哪 200 列才產生
   }
@@ -6756,7 +6761,8 @@
       let lastKey = '';
       if (!hasRun) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { lastKey = rows[i].key; break; }
       const LM = (S.lastMsg = S.lastMsg || {}), MO = (S.msgOpen = S.msgOpen || {});
-      if (LM[scope] && LM[scope] !== lastKey) { delete MO[LM[scope]]; if (lastKey) delete MO[lastKey]; }
+      foldUnkeep(MO);
+      if (LM[scope] && LM[scope] !== lastKey) { if (S.tlFree) foldKeep(MO, LM[scope]); else delete MO[LM[scope]]; if (lastKey) delete MO[lastKey]; } // 往上看時原本開著的不收(foldKeep)
       LM[scope] = lastKey;
       return rows.map((r) => {
         if (!r.mk) return r.h;
@@ -8044,7 +8050,8 @@
     let lastKey = '';
     for (let i = items.length - 1; i >= 0; i--) if (items[i].key) { lastKey = items[i].key; break; }
     const LM = (S.lastMsg = S.lastMsg || {}), MO = (S.msgOpen = S.msgOpen || {});
-    if (lastKey && LM[scope] && LM[scope] !== lastKey) { delete MO[LM[scope]]; delete MO[lastKey]; }
+    foldUnkeep(MO);
+    if (lastKey && LM[scope] && LM[scope] !== lastKey) { if (S.tlFree) foldKeep(MO, LM[scope]); else delete MO[LM[scope]]; delete MO[lastKey]; } // 往上看時原本開著的不收(foldKeep)
     if (lastKey) LM[scope] = lastKey;
     const rows = items.map((r) => !r.mk ? r.h : r.mk((S.hlPid && r.pid === S.hlPid) || (r.key === lastKey ? MO[r.key] !== false : MO[r.key] === true)));
     return dayFold(POSTS, rows, S.nt && S.nt.thread_id);
@@ -15691,7 +15698,7 @@
       if (folded || x.closest('.who')) {
         const k = mEl.dataset.mkey, open = folded;
         S.msgOpen = S.msgOpen || {};
-        S.msgOpen[k] = open;
+        S.msgOpen[k] = open; if (S.msgKeep) S.msgKeep.delete(k); // 自己點過的照自己的,回到最新不還原
         mEl.classList.toggle('fold', !open);
         if (open && mEl.dataset.lazy) render(); // 席窗收起的卡沒畫全文:點開要重畫一次
         return;
