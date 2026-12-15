@@ -241,6 +241,9 @@
     paint(); addEventListener('resize', paint);
     if (window.ResizeObserver) { const hd = window.__dlg && window.__dlg.hd, ro = new ResizeObserver(() => fit(gs)); if (hd) ro.observe(hd); } // 分頁一開始藏著(寬 0)⇒ 露出來時重算收合段多寬
     setInterval(() => { if (!document.hidden) paint(); }, 2000); // 曲線格有沒有數字、溫度、警戒都會變;paint 只搬有變的格子
+    // 主機列等其他插槽(外掛規格 v1 §2):r40-slots.js 帶 ctx,主機外掛 widgets/aib-host/ 由它載
+    const sl = document.createElement('script'); sl.src = 'widgets/r40-slots.js'; document.head.append(sl);
+    const sp = document.createElement('script'); sp.src = 'widgets/r40-space.js'; document.head.append(sp); // 上緣「空間」格的門檻與清理面板(本機)
     get('/api/v1/plugins').then((L) => { const A = Array.isArray(L) ? L : (L && L.plugins) || []; installed = new Set(A.filter((x) => x && x.kind === 'widget' && x.id).map((x) => String(x.id))); paint(); }, () => { /* 舊 aibd 沒有清單:畫第一方三個 */ });
   }
   start();

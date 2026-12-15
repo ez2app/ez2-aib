@@ -79,7 +79,7 @@
     // 已讀時間(18992 §5 read_at {讀者: 時間 | null}):有時間用時間;沒有(舊標記、或不給看)= -1,畫成「時間不明」,不拿現在頂替
     for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const a = RA ? RA[s] : (typeof x === 'object' && x ? x.at : null), t = (a && Date.parse(a)) || -1; if (s) reads[who(s)] = t; }
     const m = { id: p.message_id, post_id: p.message_id, message_id: p.message_id, from_seat: f, sender_kind: k, body: p.body == null ? '' : String(p.body).replace(/@seat_([0-9a-f]{16})\b/g, (x, h) => '@' + nameOf(h.slice(0, 5))), created: p.created, calls: (p.calls || []).map((c) => ({ seat: 'seat_' + code(c.seat), status: c.status || c.state })), reads, to };
-    if (Array.isArray(p.media) && p.media.length) { m.imgs = p.media.map(String).map(imgOf); if (m.body === IMG_ONLY) m.body = ''; }
+    if (Array.isArray(p.media) && p.media.length) { metaOf(p.media_meta); m.imgs = p.media.map(String).map(imgOf); if (m.body === IMG_ONLY) m.body = ''; }
     if (p.reply_to) m.re = p.reply_to;
     // 表情(18992 §2 rx [{emoji, by, at}])→ r40b 的 [[表情, 誰, 時間]];情緒(§3 mood [[e, 詞, 為什麼]])照 r40b 原樣(畫的時候 r40b 自己 esc)
     if (Array.isArray(p.rx) && p.rx.length) m.rx = p.rx.filter((r) => r && typeof r.emoji === 'string' && r.by).map((r) => [r.emoji, who(r.by), Date.parse(r.at || '') || 0]);
@@ -148,26 +148,55 @@
   };
   const IMG_ONLY = '(圖片)';
   const IMG = window.__IMG || (window.__IMG = {});
-  const imgKey = (id) => 'r40img:' + id;
   async function putImgs(L) {
     const ids = [];
     for (const u of L) {
       const m = /^data:([^;,]+);base64,/.exec(u); if (!m) throw new Error('這張圖讀不到');
       const r = await act({ type: 'media_put', data_base64: u.slice(u.indexOf(',') + 1), mime: m[1] });
       if (!r || !r.media_id) throw new Error('AIB 沒回圖');
-      IMG[r.media_id] = u; try { sessionStorage.setItem(imgKey(r.media_id), u); } catch (e) { /* 太大就只留在這一頁 */ }
+      IMG[r.media_id] = u; SRCID.set(u, r.media_id); // 只留在這一頁的記憶體;重新整理後照 GET /api/v1/media/<id> 讀回(不存瀏覽器,R32)
       ids.push(r.media_id);
     }
     return ids;
   }
-  const imgOf = (id) => { if (!IMG[id]) { try { const u = sessionStorage.getItem(imgKey(id)); if (u) IMG[id] = u; } catch (e) { /* 沒有 */ } } return IMG[id] ? id : NO_IMG; };
-  /* 讀不到的圖:一張小灰格寫「—」(data URL,CSP img-src 有 data:);點了在 chat-group40 開大圖,看到的也是「—」 */
-  const NO_IMG = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#2a2d33"/><text x="80" y="68" font-size="28" fill="#9aa0a6" text-anchor="middle">—</text></svg>');
+  /* 讀回貼文上的圖(18992 f8fda1a58 GET /api/v1/media/{id};afb95 權限表 §5;COUNCIL 第 5 項條件 E):
+     帶憑證 fetch → blob → data URL(頁面的 CSP img-src 只收 'self' data:,blob: 會被擋;所以不用 objectURL),不直接把網址放進 <img src>
+     - 只讀捲進畫面的(IntersectionObserver;先畫一張這張圖專屬的灰格,讀到就只換那幾個 <img> 的 src,不重畫整串)
+     - 同一張只讀一次;讀到的只在這一頁的記憶體,不存瀏覽器;格子大小由 chat.css 固定(object-fit),圖到了版面不跳
+     - 404 media_not_found = 「這張圖已經不在了」;401 / 403 = 「沒權限看」;舊 aibd(沒有這條路)/ 連不上 = 「—」 */
+  const MEDIA_ID = /^md_[0-9a-f]{16}(\.[a-z0-9]{2,4})?$/;
+  // 真實比例(18992 1e55b6e758 media_meta [{id, mime, bytes, w, h}];9ad07 12-16):只有一張圖的那一格照圖的長寬定(長邊 260px,短邊至少 80px);
+  // 兩三張的拼格照 chat.css 固定格裁切;舊 aibd 沒有 media_meta、或 w / h 是 null ⇒ 照現在的固定格
+  const META = new Map(), SRCID = new Map();
+  const metaOf = (L) => { for (const x of Array.isArray(L) ? L : []) { const w = Number(x && x.w), h = Number(x && x.h); if (x && x.id && w > 0 && h > 0) META.set(String(x.id), { w, h }); } };
+  const fit = (w, h, max = 260, min = 80) => { const r = w / h; return r >= 1 ? [max, Math.max(min, Math.round(max / r))] : [Math.max(min, Math.round(max * r)), max]; };
+  const sizeBox = (e, id) => { const m = META.get(id), b = m && e.closest && e.closest('.gz-i.n1 button'); if (!b) return; const [W, H] = fit(m.w, m.h), ws = W + 'px', ar = W + ' / ' + H; if (b.style.width !== ws || b.style.aspectRatio !== ar) { b.style.maxWidth = '100%'; b.style.width = ws; b.style.height = 'auto'; b.style.aspectRatio = ar; } };
+  const box = (t) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#2a2d33"/>${t}</svg>`);
+  const word = (w) => box(`<text x="80" y="66" font-size="${w.length > 2 ? 14 : 28}" fill="#9aa0a6" text-anchor="middle">${w}</text>`);
+  const NO_IMG = word('—'), IMG_GONE = word('這張圖已經不在了'), IMG_DENY = word('沒權限看');
+  const PH = new Map(), PHID = new Map(), MSTATE = new Map(); // id → 灰格;灰格 → id;id → 'wait' | 'load' | 'done' | 'bad'
+  const ph = (id) => { let u = PH.get(id); if (!u) { u = box(`<!--${id}-->`); PH.set(id, u); PHID.set(u, id); } return u; };
+  const swap = (id, u) => { const o = PH.get(id); IMG[id] = u; SRCID.set(u, id); if (!o) return; for (const d of [document]) for (const e of d.querySelectorAll('img')) if (e.getAttribute('src') === o) e.setAttribute('src', u); };
+  const asData = (b) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
+  async function mediaLoad(id) {
+    if (MSTATE.get(id) !== 'wait') return; MSTATE.set(id, 'load');
+    try {
+      const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h);
+      const r = await fetch('/api/v1/media/' + encodeURIComponent(id), { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' });
+      if (!r.ok) { const j = await r.json().catch(() => null), c = j && j.code; MSTATE.set(id, 'bad'); swap(id, r.status === 404 && c === 'media_not_found' ? IMG_GONE : r.status === 401 || r.status === 403 ? IMG_DENY : NO_IMG); return; }
+      const b = await r.blob(); if (!/^image\/(png|jpeg|webp|gif)$/.test(b.type)) { MSTATE.set(id, 'bad'); swap(id, NO_IMG); return; } // 不收 SVG / 其他
+      MSTATE.set(id, 'done'); swap(id, await asData(b));
+    } catch (e) { MSTATE.set(id, 'bad'); swap(id, NO_IMG); }
+  }
+  const IO = typeof IntersectionObserver === 'function' ? new IntersectionObserver((L) => { for (const x of L) if (x.isIntersecting) { IO.unobserve(x.target); const id = PHID.get(x.target.getAttribute('src')); if (id) mediaLoad(id); } }, { rootMargin: '200px' }) : null;
+  const watchImgs = (root) => { for (const e of (root.querySelectorAll ? root.querySelectorAll('img') : [])) { const src = e.getAttribute('src'), id = PHID.get(src) || SRCID.get(src); if (id) sizeBox(e, id); if (PHID.has(src) && MSTATE.get(id) === 'wait') { if (IO) IO.observe(e); else mediaLoad(id); } } };
+  const imgWatch = () => { if (typeof MutationObserver !== 'function' || !document.body) return; new MutationObserver((M) => { for (const m of M) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.tagName === 'IMG') watchImgs(n.parentNode || n); else watchImgs(n); } }).observe(document.body, { childList: true, subtree: true }); watchImgs(document.body); };
+  if (typeof document.addEventListener === 'function' && !document.body) document.addEventListener('DOMContentLoaded', imgWatch); else imgWatch(); // 這支可能比 <body> 先跑
+  const imgOf = (id) => { if (IMG[id]) return id; if (!MEDIA_ID.test(id)) return NO_IMG; if (!MSTATE.has(id)) MSTATE.set(id, 'wait'); IMG[id] = ph(id); return id; };
   /* chat-group40 的 own() 叫這支:to = ['seat_<五碼>', …] */
   window.__say = (body, to) => {
     const c = (window.__compose && window.__compose.take()) || { re: '', imgs: [] };
-    // 人貼的圖(GAP 第 8 列):先 media_put 存進 aibd,thread_send 帶 media:[id](1–4 張,只有內建頁能貼)。aibd 還沒有讀回圖的路,
-    // 這一頁記住自己貼的(__IMG,sessionStorage 盡量留),重新整理後讀不到的畫成「—」、點了說還沒接上(R40_TODO grp.img)
+    // 人貼的圖(GAP 第 8 列):先 media_put 存進 aibd,thread_send 帶 media:[id](1–4 張,只有內建頁能貼);重新整理後照 imgOf 從 aibd 讀回
     const imgs = (c.imgs || []).slice(0, 4);
     if (/遇事不決/.test(body || '')) say();
     if (!String(body || '').trim() && imgs.length) body = IMG_ONLY;

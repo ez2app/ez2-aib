@@ -45,6 +45,14 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .gz-av .r40src svg{width:11px;height:11px}
 .gz-av .r40src:hover{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--gold)}
 .r40srcm{max-width:430px}
+/* 頭像右上角的外掛角標(widgets/r40-badge.js,插槽 seat-badge;規格 r5 §2.3):14 × 14,最多兩個;點它就是點頭像(它在頭像裡面)。
+   info = 在等(不算卡住)、warn = 等別席回覆太久、alert = 開不起來 / 撞上限 / 太久沒有輸出 */
+.r40bdg{position:absolute;right:-5px;top:-4px;display:flex;gap:2px;z-index:1;pointer-events:auto}
+.r40bdg[hidden]{display:none}
+.r40bdg i{width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font:700 9px/1 system-ui,sans-serif;font-style:normal;box-shadow:0 0 0 1.5px var(--panel);background:#3b4250;color:#e6e8eb}
+.r40bdg i.lv-warn{background:#f0b429;color:#231a05}
+.r40bdg i.lv-alert{background:#e5484d;color:#fff}
+.gz-av .r40bdg i{box-shadow:0 0 0 2px var(--panel)}
 .r40srcl{display:flex;flex-direction:column;gap:6px;margin:10px 0}
 .r40srco{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid #c3c6ce;border-radius:10px;background:#fff;color:#1b1c20;font:inherit;cursor:pointer}
 .r40srco b{font-weight:600}
@@ -61,3 +69,30 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 :root[data-theme=light] .cd .pjt{color:var(--gold-tx)}
 :root[data-theme=light] .cd .pjt.why{color:#a35b00}
 .pjhr{border:0;border-top:1px solid var(--line);margin:18px 0 4px}
+/* 緊急停用確認窗的兩個勾選(r40-acct dzDraw):一列一個、沒勾的圈看得到、不能勾的變淡 */
+.sys[data-r40dzdlg] .ck{display:flex;gap:10px;align-items:center;margin:8px 0;cursor:pointer}
+.sys[data-r40dzdlg] .ck input[type=checkbox]:not(:checked){border-color:#8a8478}
+.sys[data-r40dzdlg] .ck:has(input:disabled){opacity:.45;cursor:default}
+.sys[data-r40dzdlg] ul{margin:6px 0 10px;padding-left:18px}
+/* 設定頁下半(r40-set.js):做完 / 沒做成的一句、降級前的白話說明 */
+.r40setm{margin-top:10px;font-size:13px;color:#3fcf8e}
+.r40setm.bad{color:#ff8a8a}
+.r40setw{margin-top:8px}
+.r40nan{align-items:center}
+.r40nan input{width:64px;height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit}
+.r40aqrun{color:#3fcf8e}
+.sys .s.red{color:var(--red,#ff7b72);border-color:currentColor}
+.r40aqend{max-width:520px;margin:18vh auto;padding:0 24px;color:var(--text,#e6e8eb);font:15px/1.6 system-ui,sans-serif}
+.r40aqend h1{font-size:22px;margin:0 0 10px}
+/* 設定頁的預覽清單(r40-set.js) */
+.r40pvs{display:grid;gap:10px;margin-top:10px}
+.r40pv{border:1px solid var(--line2);border-radius:10px;padding:10px 12px}
+.r40pv.run{border-color:color-mix(in srgb,#3fcf8e 55%,var(--line2))}
+.r40pv1{display:flex;align-items:center;gap:8px}
+.r40pv1 .r40pvsw{margin:0 0 0 auto;align-items:center;gap:6px}
+.r40pvsts{display:flex;gap:6px;margin-top:6px;font-size:12px}
+.r40pvst{padding:1px 8px;border-radius:10px;border:1px solid var(--line2);color:var(--dim,#8a8f98)}
+.r40pvst.dn{color:#3fcf8e;border-color:currentColor}
+.r40pvst.nw{color:var(--gold);border-color:currentColor}
+.r40pvwarn{margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid #f0b429;font-size:13px}
+.r40pvf input{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;min-width:0;flex:1}

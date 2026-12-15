@@ -213,6 +213,8 @@ js = once(js, "const pinned=()=>PIN.map(u=>S.A.find(a=>a.u===u)).filter(Boolean)
 js = once(js, "function ai(){const find=S.aq.trim()||S.cat||cfAt(),all=aiList(),L=find?all:all.filter(a=>!PIN.includes(a.u)),n=Math.max(1,Math.ceil(L.length/PAGE)),P=pinned();", "function ai(){pjAuto();const find=S.aq.trim()||S.cat||cfAt(),PJ=find?[]:pjAI(),PU=new Set(PJ.map(x=>x.a.u)),all=aiList(),L=find?all:all.filter(a=>!PIN.includes(a.u)&&!PU.has(a.u)),n=Math.max(1,Math.ceil(L.length/PAGE)),P=pinned().filter(a=>!PU.has(a.u));", 'S31b');
 js = once(js, "find?'':`<div class=\"sec\"><b>固定</b>", "find?'':`${PJ.length?`<div class=\"sec\"><b>${S.ps.size>1?'勾選專案的':'這個專案的'}</b><span class=\"dim sm\">做過的 AI 已經幫你勾好,不要的取消就好</span></div><div class=\"cards\" id=\"pjai\">${PJ.map(cardP).join('')}</div><hr class=\"pjhr\">`:''}<div class=\"sec\"><b>固定</b>", 'S31c');
 js = once(js, "const s=d.pj?S.ps:S.as,k=d.pj||d.ai;t.checked?s.add(k):s.delete(k);draw()}", "const s=d.pj?S.ps:S.as,k=d.pj||d.ai;t.checked?s.add(k):s.delete(k);if(d.ai)S.auto?.delete(k);draw()}", 'S31d');
+// S32(b58db 12-16,9ad07 派工:舊頁 ⚙️ 設定的本人確認方式 / 自動接續上限 / AI 互傳上限 / 結束 AIB / 預覽清單搬進新畫面):設定頁最下面接 r40-set.js 畫的那一塊。r40-set 沒載好就不畫
+js = once(js, '完全權限</button></div></section></div></div></div>`;', '完全權限</button></div></section>${window.r40set?window.r40set.html():\'\'}</div></div></div>`;', 'S32');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

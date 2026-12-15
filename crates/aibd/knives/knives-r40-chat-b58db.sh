@@ -347,8 +347,114 @@ k r40/r40-src.js "const away = !!P && (P.state === 'pin_full' || P.state === 'pi
 # CK173 選「預設」不送 id:null(r40_src_pin_act;18992 seat_acct_pin)
 k r40/r40-src.js "act: (key, id) => ['seat_acct_pin', { seat_id: key, id: id || null }]," "act: (key, id) => ['seat_acct_pin', { seat_id: key, id }],"
 # CK176 aibd 說 level full 還畫成能用(r40_src_level)
-k r40/r40-src.js "const atLimit = (a) => a.level === 'full' || " "const atLimit = (a) => "
+k r40/r40-src.js "const atLimit = (a) => a.level ? a.level === 'full' || " "const atLimit = (a) => a.level ? false || "
+# CK185 有 level 還自己用 % 算顏色(r40_src_level_only;9ad07 12-15「有 level 就用 level」)
+k r40/r40-src.js "const nearLimit = (a) => { if (a.level) return a.level === 'near'; " "const nearLimit = (a) => { if (a.level === 'near') return true; "
 # CK174 點兩下小標漏給頭像(打開本席)(r40_src_click_eaten)
 k r40/r40-src.js "  for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) window.addEventListener(k, onClick, true);" "  window.addEventListener('click', onClick, true);"
 # CK175 外框沒載 r40-src.js(r40_src_hooked)
 k r40/r40-data.js "sc.src = 'r40-src.js';" "sc.src = '';"
+# CK177 主機外掛自己 fetch(沒走 ctx;規格 §7 狗糧)(r40_host_plugin_only_ctx;9ad07 SPEC-host-plugin-seat-source B)
+k r40/widgets/aib-host/aib-host.js "const S = window.__r40Slots; if (!S) return;" "const S = window.__r40Slots; if (!S) return; fetch('/api/v1/x');"
+# CK178 共用 rAF 不限 30 fps(r40_hostbar_one_raf;效能守則 4)
+k r40/widgets/r40-slots.js "if (t - rafLast >= 33) {" "if (true) {"
+# CK179 風扇改回每格改 SVG 屬性(會重新排版)(r40_hostbar_anim_compositor;效能守則 5)
+k r40/widgets/aib-host/aib-host.js "R.fan.style.transform = \`rotate(\${A.fan.toFixed(1)}deg)\`;" "R.fan.setAttribute('transform', \`rotate(\${A.fan.toFixed(1)})\`);"
+# CK180 連不上的主機不畫成暗灰(r40_host_states)
+k r40/widgets/aib-host/aib-host.js "(!h || h.state === 'offline' ? 'off' :" "(!h ? 'off' :"
+# CK181 「確認清理」假裝能按(真的刪還沒接上)(r40_host_clean_not_faked)
+k r40/widgets/aib-host/aib-host.js "data-hpl=\"clean\" disabled title" "data-hpl=\"clean\" title"
+# CK182 ctx.act 不擋清單外的動作(r40_hostbar_ctx_rules;規格 §3.1)
+k r40/widgets/r40-slots.js "if (!perm.includes(type)) return Promise.reject(" "if (false) return Promise.reject("
+# CK183 小工具列不載插槽(主機列不出現)(r40_hostbar_loaded)
+k r40/widgets/r40-widgets.js "sl.src = 'widgets/r40-slots.js';" "sl.src = '';"
+# CK184 極光顏色每一格都換(沒分段)(r40_host_aurora_steps)
+k r40/widgets/aib-host/aib-host.js "const t = Math.round(Math.min(1, ld / 100) * 20) / 20, f = (x) => Math.round(x);" "const t = Math.min(1, ld / 100), f = (x) => x;"
+# CK186 不認得的 why 碼直接印給人看(r40_host_r4_shapes;18992 r4 §8)
+k r40/widgets/aib-host/aib-host.js "return h.kind === 'ez2' ? String(w) : ''; };" "return String(w); };"
+# CK187 門檻還帶主機送(全機一份，不帶 host)(r40_host_limits_global)
+k r40/widgets/aib-host/aib-host.js "ctx.act('host_limits_get', {})" "ctx.act('host_limits_get', { host: k })"
+# CK188 心跳只送一次，不在 45 秒內重送(r40_hostbar_watch;plugin_watch)
+k r40/widgets/r40-slots.js "if (vis) w.t = setTimeout(() => beat(id), 40000);" "if (vis) w.t = 0;"
+# CK189 還沒有讀數(waiting)畫成正常(r40_host_states)
+k r40/widgets/aib-host/aib-host.js "h.state === 'waiting' ? 'wait' : " ""
+# CK190 外掛權限字缺 hosts.read(plg_perm_four_lang)
+k ws.js "'hosts.read': '讀其他主機的狀態', " ""
+# CK191 要看一眼(🟠)的也預設勾(r40_space_local_panel)
+k r40/widgets/r40-space.js "if (x && x.id && !x.in_use && !x.done && lv(x.level) <= 2) S.pick[String(x.id)] = true;" "if (x && x.id && !x.in_use && !x.done && lv(x.level) <= 3) S.pick[String(x.id)] = true;"
+# CK192 不能清(🔴)的還能勾(r40_space_local_panel)
+k r40/widgets/r40-space.js "off = x.in_use || x.done || l === 4;" "off = x.in_use || x.done;"
+# CK193 沒勾停席也能勾接續(r40_acct_disable_rejoin_gate;afb95 / 18992 1493ca73d9)
+k r40/r40-acct.js "const canRe = !!(D && D.rejoin_can) && z.stop;" "const canRe = !!(D && D.rejoin_can);"
+# CK194 確認窗沒照 dry 的 said 逐行印(r40_acct_disable_dry;afb95 N2)
+k r40/r40-acct.js "      : said.map((l) => \`<p>\${esc(l)}</p>\`).join('')" "      : ''"
+# CK195 停用後手上有測試機的席沒顯眼列出(r40_acct_disable_flow;18992 q_616e 1)
+k r40/r40-acct.js "\${ST.lease && ST.lease.length ? " "\${false ? "
+# CK196 開席錯誤 account_book_unread 沒有字(open_why_account_book_unread)
+k ws.js "    account_book_unread: ['讀不到帳號紀錄,這次沒開席', " "    account_book_unread_x: ['讀不到帳號紀錄,這次沒開席', "
+# CK197 讀回的不是 png / jpeg / webp / gif(例:SVG)也照畫(r40_media_read;COUNCIL 5 條件 E)
+k r40/r40-chat-data.js "if (!/^image\/(png|jpeg|webp|gif)\$/.test(b.type))" "if (!/^image\//.test(b.type))"
+# CK198 同一張圖讀兩次(r40_media_read)
+k r40/r40-chat-data.js "    if (MSTATE.get(id) !== 'wait') return; MSTATE.set(id, 'load');" "    MSTATE.set(id, 'load');"
+# CK199 圖被收回(404 media_not_found)沒說「這張圖已經不在了」(r40_media_read)
+k r40/r40-chat-data.js "r.status === 404 && c === 'media_not_found' ? IMG_GONE" "false ? IMG_GONE"
+# CK200 貼文的 media_meta 沒讀(單張圖照固定格,不是真實比例;r40_media_ratio,9ad07 12-16)
+k r40/r40-chat-data.js "metaOf(p.media_meta); m.imgs" "m.imgs"
+# CK201 長寬比算反(r40_media_ratio)
+k r40/r40-chat-data.js "return r >= 1 ? [max, Math.max(min, Math.round(max / r))]" "return r < 1 ? [max, Math.max(min, Math.round(max / r))]"
+# CK202 停用後「誰拿著測試機」讀 /api/v1/hosts 的 owner,不是 seat(r40_acct_disable_flow,18992 12-16)
+k r40/r40-acct.js "const o = h && bare(h.seat);" "const o = h && bare(h.owner);"
+# CK203 卡住提醒在門檻內就亮(r40_stuck_judge;COUNCIL-r40-chat-next6 2 條件 B)
+k r40/widgets/stuck-alert/stuck-alert.js "if (!base || now - base < th) return null;" "if (!base) return null;"
+# CK204 撞到額度上限沒亮(r40_stuck_judge)
+k r40/widgets/stuck-alert/stuck-alert.js "if (lim) return { level: 'alert'" "if (false && lim) return { level: 'alert'"
+# CK205 亮的角標沒有原因字(r40_stuck_judge)
+k r40/widgets/stuck-alert/stuck-alert.js "glyph: '!', title: '開不起來' }" "glyph: '!', title: '' }"
+# CK206 角標的 title 當 HTML 放(r40_badge_frame;規格 r5 §2.3)
+k r40/widgets/r40-badge.js "'<': '&lt;'" "'<': '<'"
+# CK207 卡住提醒自己開計時器(r40_stuck_no_own_timer;規格 r5「不准自己開計時器」)
+k r40/widgets/stuck-alert/stuck-alert.js "const off2 = ctx.minute(run);" "const off2 = ((t) => () => clearInterval(t))(setInterval(run, 60000));"
+# CK208 角標樣子沒變也重畫(r40_badge_frame;閒置 0 次重畫)
+k r40/widgets/r40-badge.js "if (e.innerHTML !== h) { e.innerHTML = h; n++; }" "{ e.innerHTML = h; n++; }"
+# CK209 第三方也能掛 seat-badge(r40_badge_frame;r5 只給第一方)
+k r40/widgets/r40-badge.js "if (!d || !BUILTIN.includes(d.id) || d.slot !== 'seat-badge'" "if (!d || d.slot !== 'seat-badge'"
+# CK210 重新整理後不讀 acct_list 的 lease_left(r40_acct_lease_after_reload;18992 d6151f7da9)
+k r40/r40-acct.js "if (a && Array.isArray(a.lease_left)) for" "if (a && Array.isArray(a.lease_left_x)) for"
+# CK211 lease_left 的席對不到測試機也列(r40_acct_lease_after_reload;對不到就不顯示)
+k r40/r40-acct.js "return h.length ? leaseLine(x, h) : '';" "return leaseLine(x, h);"
+# CK212 本人確認改用登入密碼不用先看說明(r40_set_owner_method;舊頁 omSet 照舊要按兩次)
+k r40/r40-set.js "else if (set && m === 'biometry' && O.ask) act =" "else if (false) act ="
+# CK213 Windows 本人確認方式沒寫去哪改(r40_set_owner_method)
+k r40/r40-set.js "if (m === 'windows_hello') now += OM.winHow;" "if (false) now += OM.winHow;"
+# CK214 別頁改本人確認方式被擋沒說只有內建頁能改(r40_set_owner_method)
+k r40/r40-set.js "page_only: 'pageOnly' };" "page_only_x: 'pageOnly' };"
+# CK215 設定頁沒接 r40-set 那一塊(r40_set_wiring;產生器規則 S32)
+k ../tools/r40-split.mjs "'S32');" "'S32x');"
+# CK216 自動接續上限收 100 次(r40_set_next_auto;aibd 只收 0–99)
+k r40/r40-set.js "const naOk = (n) => Number.isInteger(n) && n >= 0 && n <= 99;" "const naOk = (n) => Number.isInteger(n) && n >= 0;"
+# CK217 自動接續上限打開時沒有次數格(r40_set_next_auto)
+k r40/r40-set.js "const num = on ? " "const num = false ? "
+# CK218 別頁改自動接續上限被擋沒說只能在這台改(r40_set_next_auto)
+k r40/r40-set.js "N.off = codeOf(e) === 'page_only'; }" "N.off = false; }"
+# CK219 AI 互傳上限檔位跟數字對不上也照畫(r40_set_talk_limit;舊頁 tlTake 不猜)
+k r40/r40-set.js "if (!c || !rd || (r.level === 'off') !== (n === null)) return null;" "if (!c || !rd) return null;"
+# CK220 AI 互傳上限沒寫整艙與 40 輪仍在(r40_set_talk_limit)
+k r40/r40-set.js "esc(TLW.keep.replace('{c}'" "esc(''.replace('{c}'"
+# CK221 AI 互傳上限送不認得的檔位(r40_set_talk_limit)
+k r40/r40-set.js "if (TL.busy || !has(TL_SET) || !TL_LV.includes(level)) return;" "if (TL.busy || !has(TL_SET)) return;"
+# CK222 結束 AIB 沒先開警告窗就送(r40_set_quit;舊頁 aqGo 要先看過說明)
+k r40/r40-set.js "if (Q.busy || !Q.ask || !has(AQ_ACT)) return;" "if (Q.busy || !has(AQ_ACT)) return;"
+# CK223 結束 AIB 沒收到回答也說「已結束」並關頁(r40_set_quit;要寫「可能已經結束」、不關頁)
+k r40/r40-set.js "if (done) aqEnd(false, false); else if (lost) aqEnd(false, true);" "if (done || lost) aqEnd(false, false);"
+# CK224 結束後沒告訴同一台其他 AIB 分頁(r40_set_quit)
+k r40/r40-set.js "if (!fromOther && typeof BroadcastChannel === 'function')" "if (false && typeof BroadcastChannel === 'function')"
+# CK225 開預覽沒帶 sha256(同意沒綁這一版;r40_set_previews)
+k r40/r40-set.js "sha256: String(x.sha256 || ''), consent: true, idempotency_key: idem() }, '開預覽「'" "consent: true, idempotency_key: idem() }, '開預覽「'"
+# CK226 關預覽沒先講會停幾席(r40_set_previews)
+k r40/r40-set.js "\`裡面開著的 \${n} 席會全部停下\`" "'裡面開著的席會全部停下'"
+# CK227 預覽區自己也畫預覽清單(r40_set_previews)
+k r40/r40-set.js "if (PV.zone || !PV.L) return '';" "if (!PV.L) return '';"
+# CK228 開著的預覽也能下架(r40_set_previews)
+k r40/r40-set.js "if (x.running) { PV.msg = { bad: true, text: '先關掉再下架' }; return repaint(); }" "if (false) { return repaint(); }"
+# CK229 打開預覽的網址不核是不是本機(r40_set_previews)
+k r40/r40-set.js "const openTab = (u) => { if (u && LOCAL.test(u))" "const openTab = (u) => { if (u)"

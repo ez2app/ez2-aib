@@ -1,0 +1,260 @@
+/* r40 外掛插槽(外框這一側)與頁面端 ctx(b58db 12-15;18992 外掛規格 v1 r2 §2、§3.1,9ad07 同意;Andy 主機外掛 SPEC-host-plugin-seat-source B)
+   - 插槽 hostbar:輸入框右上框線上的主機列(樣稿 ~/wt.noindex/host-mock-9ad07/host-bar-fullpage.html):「＞ 收合… | 固定… ＋」,收起「＜ | 固定… ＋」。
+     per: "host" ⇒ 外框照資料流的主機清單畫幾格，每格叫外掛的 mount(el, ctx)(ctx.key = 主機名),回傳 unmount();50 ms 內要回來，丟例外那一格不出現。
+     ＋ 點了才出小膠囊：直立 / 橫式 / 加主機(只有圖示，滑過有字);拖過「|」換段;版面記在這台瀏覽器(aib.r40.hostbar;規格 §3.4 之後搬到 aibd)。
+   - 插槽 panel(for hostbar):點一格開面板，外框給盒子，外掛 panel.mount(el, ctx);開著時 ctx.watch({focus}) 讓那台 10 秒取樣。
+   - ctx:read / subscribe(同一頁同一流只有一條請求)、act(回 202 由外框的本人驗證窗處理，外掛拿不到 ticket)、settings / store(aibd act,沒有就丟 not_wired)、
+     watch(plugin_watch 心跳)、raf(全頁共用一個、≤ 30 fps、分頁藏起來或那一格收著就不叫)、visible / reducedMotion / lang / theme、open(只收 panel / page / add_host)。
+   - 資料流讀口 GET /api/v1/plugins/<id>/data/<stream>;讀不到(舊 aibd 404)⇒ 主機列整條不出現。外掛被關(GET /api/v1/plugins 說 off)也不出現。
+   效能守則 4–6:動畫只有這一個 rAF;資料來了只改變了的屬性;閒置時不整塊重畫(主機清單變了才加減那一格)。 */
+(function () {
+  'use strict';
+  const KEY = 'aib.r40.hostbar';
+  const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
+  const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+  const get = (p) => fetch(p, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' }).then((r) => (r.ok ? r.json() : Promise.reject(Object.assign(new Error('HTTP ' + r.status), { status: r.status }))));
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const P0 = () => { try { return window.parent && window.parent !== window ? window.parent : null; } catch (e) { return null; } };
+  const reduced = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  /* ---------- 共用 rAF(≤ 30 fps;分頁藏起來不叫;每個登記自己帶 visible) ---------- */
+  const RAF = new Set(); let rafId = 0, rafLast = 0;
+  function rafTick(t) {
+    rafId = 0;
+    if (document.hidden || !RAF.size) return;
+    if (t - rafLast >= 33) { const dt = Math.min(0.1, (t - (rafLast || t)) / 1000); rafLast = t; for (const r of [...RAF]) if (r.on()) { try { r.cb(dt, t); } catch (e) { RAF.delete(r); } } }
+    rafId = requestAnimationFrame(rafTick);
+  }
+  const rafKick = () => { if (!rafId && !document.hidden && RAF.size) { rafLast = 0; rafId = requestAnimationFrame(rafTick); } };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) rafKick(); });
+
+  /* ---------- 資料流:同一頁同一流一條請求 ---------- */
+  const STREAMS = new Map(); // key `${id}/${stream}` → {data, ok, subs:Set, t, focus:Set}
+  function streamOf(id, name) {
+    const k = id + '/' + name; let s = STREAMS.get(k);
+    if (!s) { s = { id, name, data: undefined, ok: null, subs: new Set(), t: 0, focus: new Set(), cad: 30 }; STREAMS.set(k, s); }
+    return s;
+  }
+  async function pull(s) {
+    clearTimeout(s.t); s.t = 0;
+    if (document.hidden) return; // 沒有頁面在前景就停;回來再讀
+    try {
+      const r = await get('/api/v1/plugins/' + encodeURIComponent(s.id) + '/data/' + encodeURIComponent(s.name));
+      // 回什麼就給什麼(不包 data;18992 6e6786c313):{plugin_on, stream, asof, hosts};plugin_on:false = 外掛關著。取樣間隔逐台給 ⇒ 取最短的(最少 5 秒)
+      s.ok = true; s.data = r; s.on = !(r && r.plugin_on === false);
+      const C = (r && Array.isArray(r.hosts) ? r.hosts : []).map((h) => Number(h && h.cadence_s)).filter((n) => n > 0);
+      s.cad = Math.max(5, C.length ? Math.min(...C) : Number(r && r.cadence_s) || 30);
+    } catch (e) { s.ok = false; s.data = null; s.cad = 120; } // 403(使用者的頁 / 席的憑證)、404(舊 aibd)⇒ 主機列不出現
+    for (const cb of [...s.subs]) { try { cb(s.data); } catch (e) { /* 一個訂閱壞了不連累別的 */ } }
+    if (s.subs.size) s.t = setTimeout(() => pull(s), (s.focus.size ? 10 : s.cad) * 1000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const s of STREAMS.values()) if (s.subs.size && !s.t) pull(s); });
+
+  /* ---------- 心跳 plugin_watch(18992 r4 §8):有人在看才取樣;45 秒內要再送一次，藏起來送 visible:false ---------- */
+  const WATCH = new Map(); // id → {t, focus, on}
+  function beat(id) {
+    const w = WATCH.get(id); if (!w) return;
+    clearTimeout(w.t); w.t = 0;
+    const vis = !document.hidden, o = owner(), body = { id, visible: vis }; if (vis && w.focus) body.focus = w.focus;
+    if (o) o.act('plugin_watch', body, '').then((r) => { if (r && typeof r.plugin_on === 'boolean' && r.plugin_on !== w.on) { w.on = r.plugin_on; HB.paint(); } }, () => { /* 舊 aibd 沒有心跳 */ });
+    if (vis) w.t = setTimeout(() => beat(id), 40000);
+  }
+  const watchOn = (id) => { if (!WATCH.has(id)) { WATCH.set(id, { t: 0, focus: null, on: null }); beat(id); } };
+  document.addEventListener('visibilitychange', () => { for (const id of WATCH.keys()) beat(id); });
+
+  /* ---------- ctx ---------- */
+  const owner = () => { const p = P0(); return (p && p.r40owner) || window.r40owner || null; };
+  function makeCtx(plug, extra) {
+    let dead = false;
+    const perm = (plug.permissions && Array.isArray(plug.permissions.acts)) ? plug.permissions.acts : [];
+    const data = (plug.permissions && Array.isArray(plug.permissions.data)) ? plug.permissions.data : [];
+    const offs = new Set();
+    const act = async (type, body) => {
+      if (dead) throw Object.assign(new Error('unmounted'), { code: 'unmounted' });
+      const o = owner(); if (!o) throw Object.assign(new Error('not_wired'), { code: 'not_wired' });
+      return o.act(type, body || {}, (plug.title || plug.id) + ':' + type);
+    };
+    const ctx = {
+      key: extra && extra.key, slot: extra && extra.slot,
+      get visible() { return !dead && !document.hidden && (!extra || !extra.visible || extra.visible()); },
+      get reducedMotion() { return reduced(); },
+      get lang() { return document.documentElement.lang || 'zh-TW'; },
+      get theme() { const h = document.documentElement; return { theme: h.dataset.theme || 'dark', accent: h.dataset.accent || 'gold' }; },
+      get style() { return HB.P.style; },
+      read(name) { if (!data.includes(name)) return Promise.reject(Object.assign(new Error('not_declared'), { code: 'not_declared' })); const s = streamOf(plug.id, name); return s.ok === null ? pull(s).then(() => s.data) : Promise.resolve(s.data); },
+      subscribe(name, cb) {
+        if (dead || !data.includes(name)) return () => {};
+        const s = streamOf(plug.id, name); s.subs.add(cb);
+        if (s.ok !== null) { try { cb(s.data); } catch (e) { /* 照樣訂 */ } } else if (!s.t) pull(s);
+        const off = () => { s.subs.delete(cb); offs.delete(off); }; offs.add(off); return off;
+      },
+      act(type, body) { if (!perm.includes(type)) return Promise.reject(Object.assign(new Error('not_permitted'), { code: 'not_permitted' })); return act(type, body); },
+      // aibd 還沒有 plugin_settings_* / plugin_store_*(18992 12-15:先別接)⇒ 一律 not_wired,外掛自己寫「這個功能還沒接上」
+      settings: { get: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })), set: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })) },
+      store: { get: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })), set: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })) },
+      watch(o) {
+        const f = o && o.focus ? String(o.focus) : null;
+        for (const s of STREAMS.values()) if (s.id === plug.id) { const had = s.focus.size; if (f) s.focus.add(f); else s.focus.clear(); if (!had && s.focus.size && s.subs.size) pull(s); }
+        if (!WATCH.has(plug.id)) WATCH.set(plug.id, { t: 0, focus: null, on: null });
+        WATCH.get(plug.id).focus = f; beat(plug.id); // focus = 主機暱稱;沒有就不帶這個鍵
+      },
+      raf(cb) { if (dead) return () => {}; const r = { cb, on: () => ctx.visible }; RAF.add(r); rafKick(); const off = () => { RAF.delete(r); offs.delete(off); }; offs.add(off); return off; },
+      open(target) { if (!dead) openTarget(plug, target, extra); },
+      _kill() { dead = true; for (const f of [...offs]) f(); },
+    };
+    return ctx;
+  }
+  function openTarget(plug, target, extra) {
+    const p = P0();
+    if (target === 'panel' && extra && extra.key) return HB.panel(extra.key);
+    if (target === 'page') { try { if (p && !p.document.querySelector('#lbp.up[aria-label="主機"]') && typeof p.lbOpen === 'function') p.lbOpen('host'); } catch (e) { /* 外框沒有 */ } return; }
+    if (target === 'add_host') { try { if (p && p.r40host && p.r40host.addHost) p.r40host.addHost(); else if (p && typeof p.lbOpen === 'function') p.lbOpen('host'); } catch (e) { /* 外框沒有 */ } }
+  }
+
+  /* ---------- 登記(規格 §2.2:第一方照 reg,mount 多收 ctx) ---------- */
+  const REG = new Map();
+  let installed = null; // aibd 外掛清單:Map id → on;舊 aibd 沒清單 = null
+  function reg(d) { if (!d || !d.id || d.slot !== 'hostbar') return; REG.set(d.id, d); HB.want(d); }
+  get('/api/v1/plugins').then((L) => { const A = Array.isArray(L) ? L : (L && L.plugins) || []; installed = new Map(A.filter((x) => x && x.name).map((x) => [String(x.name), x.on !== false])); HB.paint(); }, () => { installed = null; HB.paint(); });
+  // 開關:資料流 / 心跳說 plugin_on:false 為準;GET /api/v1/plugins 那一列 on:false 也算關(null = 開關檔讀不到，看資料流)
+  const pluginOn = (id) => { const w = WATCH.get(id); if (w && w.on === false) return false; for (const s of STREAMS.values()) if (s.id === id && s.on === false) return false; return installed ? installed.get(id) !== false : true; };
+
+  /* ---------- 主機列 ---------- */
+  const ICON = {
+    v: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="2" width="8" height="16" rx="2"/><circle cx="10" cy="14" r="1.6"/><path d="M8 5h4M8 7.5h4"/></svg>',
+    h: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="6" width="16" height="8" rx="2"/><circle cx="14.5" cy="10" r="1.6"/><path d="M5 8.5v3M7.5 8.5v3"/></svg>',
+    add: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="5" width="14" height="10" rx="2"/><path d="M10 7.5v5M7.5 10h5"/></svg>',
+  };
+  const HB = {
+    P: (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p && p.v === 1) return { v: 1, open: !!p.open, fix: Array.isArray(p.fix) ? p.fix.map(String) : null, order: Array.isArray(p.order) ? p.order.map(String) : [], style: p.style === 'h' ? 'h' : 'v' }; } catch (e) { /* 壞的照預設 */ } return { v: 1, open: false, fix: null, order: [], style: 'v' }; })(),
+    save() { try { localStorage.setItem(KEY, JSON.stringify(HB.P)); } catch (e) { /* 存不了就只這一頁 */ } },
+    plug: null, keys: [], cells: new Map(), root: null, pop: null, tip: null, sel: null, panelOff: null, hov: null,
+    want(d) { HB.plug = d; watchOn(d.id); const s = streamOf(d.id, d.stream); s.subs.add(HB.onData); if (s.ok !== null) HB.onData(s.data); else pull(s); },
+    onData(D) {
+      const d = HB.plug; if (!d) return;
+      const L = D == null ? [] : (d.hosts ? d.hosts(D) : []);
+      HB.keys = L.map(String); HB.paint();
+    },
+    build() {
+      if (HB.root) return HB.root;
+      const r = el('div', 'hb'); r.setAttribute('role', 'toolbar'); r.setAttribute('aria-label', '主機');
+      const arw = el('button', 'hbarw'); arw.type = 'button'; arw.dataset.hb = 'arw';
+      const fold = el('div', 'hbz hbfold'), bar = el('span', 'hbbar'), fix = el('div', 'hbz hbfix');
+      fold.dataset.hbz = 'fold'; fix.dataset.hbz = 'fix'; bar.setAttribute('aria-hidden', 'true');
+      const add = el('button', 'hbadd', '＋'); add.type = 'button'; add.dataset.hb = 'add'; add.title = '加主機 · 樣式'; add.setAttribute('aria-haspopup', 'true'); add.setAttribute('aria-expanded', 'false');
+      const ap = el('div', 'hbaddpop'); ap.hidden = true; ap.setAttribute('role', 'menu');
+      ap.innerHTML = `<button type="button" class="hbic" role="menuitemradio" data-hbst="v" title="直立" aria-label="直立">${ICON.v}</button><button type="button" class="hbic" role="menuitemradio" data-hbst="h" title="橫式" aria-label="橫式">${ICON.h}</button><span class="hbvs" aria-hidden="true"></span><button type="button" class="hbic" role="menuitem" data-hb="addhost" title="加一台主機" aria-label="加一台主機">${ICON.add}</button>`;
+      r.append(arw, fold, bar, fix, add, ap);
+      const pop = el('div', 'hbpop'); pop.hidden = true; pop.setAttribute('role', 'dialog');
+      const tip = el('div', 'hbtip'); tip.hidden = true; tip.setAttribute('role', 'tooltip');
+      HB.root = r; HB.pop = pop; HB.tip = tip; HB.fold = fold; HB.fix = fix; HB.arw = arw; HB.add = add; HB.ap = ap;
+      r.addEventListener('click', HB.click); r.addEventListener('pointerover', HB.over); r.addEventListener('pointerleave', () => { HB.hov = null; HB.showTip(); });
+      r.addEventListener('pointerdown', HB.down);
+      fold.addEventListener('wheel', (e) => { if (fold.scrollWidth <= fold.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); fold.scrollLeft += e.deltaY; }, { passive: false }); // 收合段太長:滾輪左右捲
+      document.addEventListener('pointerdown', (e) => { if (!HB.root || HB.root.contains(e.target) || (HB.pop && HB.pop.contains(e.target))) return; if (!HB.ap.hidden) HB.addOpen(false); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!HB.ap.hidden) HB.addOpen(false); else if (HB.sel) HB.panel(null); } });
+      return r;
+    },
+    host() { const t = document.getElementById('inp'); return t && t.parentElement; },
+    place() {
+      const h = HB.host(), t = document.getElementById('inp'); if (!h || !t || !HB.root) return;
+      if (HB.root.parentElement !== h) { h.append(HB.root, HB.pop, HB.tip); }
+      const right = Math.max(0, h.clientWidth - (t.offsetLeft + t.offsetWidth)) + 18;
+      if (HB.root.style.right !== right + 'px') { HB.root.style.right = right + 'px'; HB.pop.style.right = right + 'px'; }
+      // 寬度不蓋到輸入框上面那一排鈕(截圖 / 待決 / 指令):找它們最右邊，主機列左緣停在它右邊 12px;太窄就收合段自己捲
+      const hr = h.getBoundingClientRect(); let lim = hr.left + 40;
+      for (const sib of h.parentElement ? h.parentElement.children : []) { if (sib === h) continue; const r = sib.getBoundingClientRect(); if (r.width && r.bottom > hr.top - 30 && r.top < hr.top + 4) for (const c of sib.querySelectorAll('button,a,[role=button]')) { const q = c.getBoundingClientRect(); if (q.width && q.bottom > hr.top - 30) lim = Math.max(lim, q.right + 12); } }
+      const mw = Math.max(160, Math.round(hr.right - right - lim)) + 'px'; if (HB.root.style.maxWidth !== mw) HB.root.style.maxWidth = mw;
+    },
+    fixed(k) { const f = HB.P.fix; return f ? f.includes(k) : HB.keys.indexOf(k) < 2; }, // 沒存過:前兩台固定，其他收合(樣稿)
+    ordered() { const o = HB.P.order; return HB.keys.slice().sort((a, b) => { const i = o.indexOf(a), j = o.indexOf(b); return (i < 0 ? 1e6 + HB.keys.indexOf(a) : i) - (j < 0 ? 1e6 + HB.keys.indexOf(b) : j); }); },
+    visible(k) { return HB.P.open || HB.fixed(k) || HB.drag; },
+    cellOf(k) {
+      let c = HB.cells.get(k); if (c) return c.el;
+      const d = HB.plug, e = el('div', 'hbh'); e.dataset.hbk = k; e.tabIndex = 0; e.setAttribute('role', 'button');
+      const ctx = makeCtx(d, { key: k, slot: 'hostbar', visible: () => HB.root && HB.root.isConnected && HB.visible(k) });
+      let off = null; const t0 = performance.now();
+      try { off = d.mount(e, ctx); } catch (x) { off = null; }
+      if (typeof off !== 'function' || performance.now() - t0 > 50) { ctx._kill(); if (typeof off === 'function') try { off(); } catch (x) { /* 已經壞了 */ } return null; } // 規格 §2.2:丟例外 / 超過 50 ms ⇒ 這一格不出現
+      HB.cells.set(k, { el: e, off, ctx }); return e;
+    },
+    drop(k) { const c = HB.cells.get(k); if (!c) return; try { c.off(); } catch (x) { /* 照收 */ } c.ctx._kill(); c.el.remove(); HB.cells.delete(k); if (HB.sel === k) HB.panel(null); },
+    restyle() { for (const k of [...HB.cells.keys()]) HB.drop(k); HB.paint(); },
+    on() { const d = HB.plug, s = d && streamOf(d.id, d.stream); return !!(d && s && s.ok && pluginOn(d.id) && HB.keys.length); },
+    paint() {
+      if (!HB.plug) return;
+      if (!HB.on()) { if (HB.root) { HB.root.hidden = true; HB.panel(null); } for (const k of [...HB.cells.keys()]) HB.drop(k); return; }
+      HB.build(); HB.place(); if (HB.root.hidden) HB.root.hidden = false;
+      for (const k of [...HB.cells.keys()]) if (!HB.keys.includes(k)) HB.drop(k);
+      const want = { fold: [], fix: [] };
+      for (const k of HB.ordered()) { const c = HB.cellOf(k); if (c) want[HB.fixed(k) ? 'fix' : 'fold'].push(c); }
+      for (const [z, L] of [[HB.fold, want.fold], [HB.fix, want.fix]]) L.forEach((c, i) => { if (z.children[i] !== c) z.insertBefore(c, z.children[i] || null); });
+      const open = HB.P.open || !!HB.drag;
+      HB.root.classList.toggle('closed', !open); HB.root.classList.toggle('v', HB.P.style === 'v');
+      const a = open ? '＞' : '＜'; if (HB.arw.textContent !== a) { HB.arw.textContent = a; HB.arw.title = open ? '收起收合的主機' : '展開收合的主機'; HB.arw.setAttribute('aria-expanded', String(open)); }
+      HB.fold.hidden = !want.fold.length && !HB.drag;
+      for (const b of HB.ap.querySelectorAll('[data-hbst]')) { const on = b.dataset.hbst === HB.P.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
+      rafKick();
+    },
+    addOpen(v) { HB.ap.hidden = !v; HB.add.setAttribute('aria-expanded', String(!!v)); },
+    click(e) {
+      if (HB.dragged) { HB.dragged = false; e.preventDefault(); return; }
+      const b = e.target.closest('[data-hb],[data-hbst],[data-hbk]'); if (!b) return;
+      if (b.dataset.hb === 'arw') { HB.P.open = !HB.P.open; HB.save(); HB.paint(); return; }
+      if (b.dataset.hb === 'add') { HB.addOpen(HB.ap.hidden); return; }
+      if (b.dataset.hbst) { if (HB.P.style !== b.dataset.hbst) { HB.P.style = b.dataset.hbst; HB.save(); HB.restyle(); } return; }
+      if (b.dataset.hb === 'addhost') { HB.addOpen(false); openTarget(HB.plug, 'add_host'); return; }
+      if (b.dataset.hbk) HB.panel(HB.sel === b.dataset.hbk ? null : b.dataset.hbk);
+    },
+    over(e) { const c = e.target.closest && e.target.closest('[data-hbk]'); const k = c ? c.dataset.hbk : null; if (k !== HB.hov) { HB.hov = k; HB.showTip(); } },
+    showTip() {
+      const t = HB.tip; if (!t) return;
+      const k = HB.hov, c = k && HB.cells.get(k), d = HB.plug;
+      if (!c || k === HB.sel || HB.drag || !d.tip) { if (!t.hidden) t.hidden = true; return; }
+      const h = d.tip(k); if (!h) { t.hidden = true; return; }
+      if (t.innerHTML !== h) t.innerHTML = h;
+      const hr = HB.host().getBoundingClientRect(), r = c.el.getBoundingClientRect();
+      t.style.left = (r.left + r.width / 2 - hr.left) + 'px'; t.style.top = (r.top - hr.top - 8) + 'px'; t.hidden = false;
+    },
+    panel(k) {
+      if (HB.panelOff) { try { HB.panelOff.off(); } catch (x) { /* 照收 */ } HB.panelOff.ctx.watch({ focus: null }); HB.panelOff.ctx._kill(); HB.panelOff = null; }
+      for (const c of HB.cells.values()) c.el.classList.remove('sel');
+      HB.sel = k || null;
+      if (!k || !HB.cells.has(k) || !HB.plug.panel) { if (HB.pop) { HB.pop.hidden = true; HB.pop.textContent = ''; } return; }
+      HB.cells.get(k).el.classList.add('sel');
+      const box = HB.pop; box.textContent = ''; box.setAttribute('aria-label', k);
+      const ctx = makeCtx(HB.plug, { key: k, slot: 'panel', visible: () => HB.sel === k });
+      let off = null; try { off = HB.plug.panel.mount(box, ctx, () => HB.panel(null)); } catch (x) { off = null; }
+      if (typeof off !== 'function') { ctx._kill(); box.hidden = true; HB.sel = null; return; }
+      HB.panelOff = { off, ctx }; ctx.watch({ focus: k }); box.hidden = false; HB.fitPop(); HB.showTip();
+    },
+    fitPop() { const h = HB.host(); if (!h || !HB.pop || HB.pop.hidden) return; const m = Math.max(160, Math.round(h.getBoundingClientRect().top - 30 - 12)) + 'px'; if (HB.pop.style.maxHeight !== m) HB.pop.style.maxHeight = m; }, // 面板在主機列上面，高度不超過輸入框上緣到框頂
+    // 拖過「|」換段 / 排順序(pointer 事件，三家瀏覽器一樣)
+    down(e) {
+      const c = e.target.closest && e.target.closest('[data-hbk]'); if (!c || e.button !== 0) return;
+      const x0 = e.clientX, y0 = e.clientY, k = c.dataset.hbk; let on = false;
+      const mv = (ev) => {
+        if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        if (!on) { on = true; HB.drag = k; c.classList.add('drag'); HB.paint(); HB.showTip(); }
+        const zs = [HB.fold, HB.fix].map((z) => [z, z.getBoundingClientRect()]);
+        let best = null; for (const [z, r] of zs) { const dx = ev.clientX < r.left ? r.left - ev.clientX : ev.clientX > r.right ? ev.clientX - r.right : 0; if (!best || dx < best[1]) best = [z, dx]; }
+        const z = best[0], sib = [...z.children].find((x) => x !== c && ev.clientX < x.getBoundingClientRect().left + x.getBoundingClientRect().width / 2) || null;
+        if (c.parentElement !== z || c.nextElementSibling !== sib) z.insertBefore(c, sib);
+      };
+      const up = () => {
+        removeEventListener('pointermove', mv, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true);
+        if (!on) return;
+        c.classList.remove('drag'); HB.drag = null; HB.dragged = true; setTimeout(() => { HB.dragged = false; }, 0);
+        const fix = [...HB.fix.children].map((x) => x.dataset.hbk), fold = [...HB.fold.children].map((x) => x.dataset.hbk);
+        HB.P.fix = fix; HB.P.order = fold.concat(fix); HB.save(); HB.paint();
+      };
+      addEventListener('pointermove', mv, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+    },
+  };
+  addEventListener('resize', () => { HB.place(); HB.fitPop(); });
+  setInterval(() => { if (!document.hidden && HB.root && !HB.root.hidden) HB.place(); }, 2000); // 輸入框長高 / 分頁換寬:只改 right
+  window.__r40Slots = { reg, _hb: HB, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH };
+  // 第一方的主機外掛跟頁面一起出貨
+  const s = document.createElement('script'); s.src = 'widgets/aib-host/aib-host.js'; document.head.append(s);
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'widgets/aib-host/aib-host.css'; document.head.append(l);
+})();

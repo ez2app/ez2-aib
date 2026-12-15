@@ -4039,7 +4039,14 @@
   const PLG_SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
   // 說明先照使用者的語言從卡上挑(內建外掛的卡四語都有,R22);卡上挑不到才用原句
   const plgSum = (p) => { const pc = p && typeof icObj === 'function' ? icObj(p.card) : null, pt = pc && typeof icPick === 'function' ? icPick(pc, 'summary').text : ''; if (pt) return pt; const s = String((p && p.summary) || ''); return (typeof askLang === 'function' ? askLang() : 'zh-TW') === 'zh-TW' ? (PLG_SUM_ZH[s] || s) : s; };
-  const PLG_PERM = { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位' };
+  // 外掛權限字(四語,R22;hosts.read / limits.write / accounts.relay = 18992 q_85f2 12-15);照使用者的語言挑，缺的退回中文
+  const PLG_PERM_4 = {
+    'zh-TW': { 'processes.priority': '調整 AIB 行程優先級', 'files.delete.listed': '清理表內指定快取檔', 'seats.close.idle': '收起閒置 AI 席位', 'hosts.read': '讀其他主機的狀態', 'limits.write': '改主機空間門檻', 'accounts.relay': '換用下一組 AI 登入帳號接力' },
+    en: { 'processes.priority': 'Adjust AIB process priority', 'files.delete.listed': 'Clean the cache files on its list', 'seats.close.idle': 'Close idle AI seats', 'hosts.read': 'Read the status of other hosts', 'limits.write': 'Change the hosts\' disk space threshold', 'accounts.relay': 'Switch to the next AI login to keep going' },
+    ja: { 'processes.priority': 'AIB プロセスの優先度を調整', 'files.delete.listed': 'リストにあるキャッシュファイルを削除', 'seats.close.idle': '使っていない AI 席を閉じる', 'hosts.read': '他のホストの状態を読む', 'limits.write': 'ホストの空き容量のしきい値を変更', 'accounts.relay': '次の AI ログインに切り替えて続ける' },
+    ko: { 'processes.priority': 'AIB 프로세스 우선순위 조정', 'files.delete.listed': '목록에 있는 캐시 파일 정리', 'seats.close.idle': '쉬고 있는 AI 자리 닫기', 'hosts.read': '다른 호스트 상태 읽기', 'limits.write': '호스트 저장 공간 기준 변경', 'accounts.relay': '다음 AI 로그인으로 바꿔 이어서 작업' },
+  };
+  const PLG_PERM = new Proxy({}, { get: (_, k) => { const L = typeof askLang === 'function' ? askLang() : 'zh-TW', T = PLG_PERM_4[L] || PLG_PERM_4['zh-TW']; return typeof k === 'string' ? T[k] || PLG_PERM_4['zh-TW'][k] : undefined; } });
   // why = 為什麼是候選(6770f aib-cleanlog LEVELS 封閉碼;receipt_tree / target / red_receipt 是 kind 不是 why);不認得的寫「其他」,不印碼
   const CLEAN_WHY = { old_version: '舊版本夾', old_release: 'AIB 舊版殘留', download_cache: '下載快取', app_cache: '應用程式快取', log: '紀錄檔', merged_tree: '已合併的工作樹',
     build_cache: '編譯快取', green_done: '收據綠、跑完的樹', emergency: '緊急清理', node_modules: '套件夾(npm 套件)', test_browser_profile: '測試用瀏覽器資料', xcode_cache: 'Xcode 快取', old_bundle: '舊的交件包', container_image: '容器映像', snapshot: '系統快照', old_evidence: '舊的證據檔', unmerged_tree: '還沒合的工作樹', backup: '備份', vm_image: '虛擬機映像', video: '影片', browser_data: '瀏覽器資料', device_backup: '手機 / 裝置備份', trash_emptied: '垃圾桶清空', trash_seven_days: '垃圾桶滿 7 天', idle_2h: '閒置超過 2 小時', red_48h: '紅收據留滿 48 小時' };
@@ -10619,6 +10626,7 @@
     unknown_act_type: ['這一版 AIB 還沒有這個動作', 'This version of AIB does not have this action yet', 'この版の AIB にはこの操作がまだありません', '이 버전의 AIB에는 아직 이 동작이 없습니다'],
     pair_touch_limited: ['剛才確認太多次,晚點再按', 'Too many confirmations just now; try again later', '確認が多すぎます。しばらくしてから押してください', '방금 확인이 너무 많았습니다. 나중에 다시 누르세요'],
     project_settings_changed: ['倉裡的專案設定(CLAUDE.md、.claude、git 設定)在登記後改過;先確認是你同意的改動,再重新登記這個倉', 'The repository’s project settings (CLAUDE.md, .claude, git config) changed after it was registered; check the change is yours, then register the repository again', 'リポジトリのプロジェクト設定(CLAUDE.md、.claude、git の設定)が登録後に変わりました。自分が認めた変更か確認してから、リポジトリを登録し直してください', '저장소의 프로젝트 설정(CLAUDE.md, .claude, git 설정)이 등록 후 바뀌었습니다. 본인이 허락한 변경인지 확인한 뒤 저장소를 다시 등록하세요'],
+    account_book_unread: ['讀不到帳號紀錄,這次沒開席', 'The account records could not be read, so no seat was opened', 'アカウントの記録を読めなかったため、席を開きませんでした', '계정 기록을 읽지 못해 좌석을 열지 않았습니다'], // 18992 q_616e
     pair_touch_busy: ['已經有一個確認視窗開著,先回那一個', 'A confirmation window is already open; answer that one first', '確認ウィンドウがすでに開いています。先にそちらに答えてください', '확인 창이 이미 열려 있습니다. 먼저 그 창에 답하세요'],
   };
   const FP_REF_AGAIN = ['pair_touch_limited', 'pair_touch_busy'];

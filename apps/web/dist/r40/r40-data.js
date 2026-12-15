@@ -178,6 +178,10 @@
     const pm = document.createElement('script');
     pm.src = 'r40-perm.js';
     document.body.append(pm);
+    // 頂列「設定」頁下半:本人確認方式、自動接續上限、AI 互傳上限、結束 AIB(b58db 12-16;r40-set.js,shell.js 的 set() 叫它)
+    const se = document.createElement('script');
+    se.src = 'r40-set.js';
+    document.body.append(se);
     // 左下「GitHub」接登記倉、連一個倉庫、存權杖(b58db 12-15;r40-gh.js)
     const gh = document.createElement('script');
     gh.src = 'r40-gh.js';
@@ -206,6 +210,10 @@
     const sc = document.createElement('script');
     sc.src = 'r40-src.js';
     document.body.append(sc);
+    // 頭像右上角的外掛角標插槽 seat-badge 與第一方的卡住提醒(widgets/r40-badge.js;規格 r5 §2.3,COUNCIL-r40-chat-next6 2)
+    const bg = document.createElement('script');
+    bg.src = 'widgets/r40-badge.js';
+    document.body.append(bg);
     const s = document.createElement('script');
     s.src = 'shell.js';
     s.onload = () => {
@@ -311,7 +319,7 @@
     // 分類夾:讀寫都走 AIB(DESIGN-分類夾正式版 r2);AIB 沒有 folder_put 就只有「全部」
     // 左下「AI 登入」:shell.js 不改,把面板內容換成讀 acct_list 的那份;舊 aibd(沒有 acct_list)照原本那段
     //   r40-acct.js 跟 shell.js 一起非同步載入,誰先到不一定:還沒到就讓它載完自己叫
-    const acctHook = () => { if (!window.r40acct || typeof LBP !== 'object' || !LBP.ai || LBP.ai.__r40) return; const orig = LBP.ai.body; LBP.ai.body = () => { const h = window.r40acct.body(); return h == null ? orig() : h; }; LBP.ai.__r40 = 1; window.r40acct.init({ act }); };
+    const acctHook = () => { if (!window.r40acct || typeof LBP !== 'object' || !LBP.ai || LBP.ai.__r40) return; const orig = LBP.ai.body; LBP.ai.body = () => { const h = window.r40acct.body(); return h == null ? orig() : h; }; LBP.ai.__r40 = 1; window.r40acct.init({ act, get }); };
     if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;
     // 左下「外掛」:同上，換成讀 plugin_list 的那份(r40-plug.js);舊 aibd 照原本那段
     const plugHook = () => { if (!window.r40plug || typeof LBP !== 'object' || !LBP.plug || LBP.plug.__r40) return; const orig = LBP.plug.body; LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; }; LBP.plug.__r40 = 1; window.r40plug.init({ act }); };
@@ -333,6 +341,8 @@
     // 席位面板的「權限」:shell.js 的 perm() 換成 r40-perm.js(PI / RISK 是 shell 的表,照它畫)
     const permHook = () => { if (!window.r40perm || typeof perm !== 'function' || perm.__r40) return; window.__r40PI = PI; window.__r40RISK = RISK; perm = window.r40perm.open; perm.__r40 = 1; window.r40perm.init({ act, get, ver: () => api._ver }); };
     if (window.r40perm) permHook(); else window.__r40permHook = permHook;
+    const setHook = () => { if (!window.r40set || window.r40set.__r40) return; window.r40set.__r40 = 1; window.r40set.init({ act, get, ver: () => api._ver }); window.r40set.repaint(); };
+    if (window.r40set) setHook(); else window.__r40setHook = setHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {
@@ -362,7 +372,7 @@
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫
-    const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了' };
+    const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席' };
     // 沒開成的那一位:按一下就用同一組設定重開(9ad07 12-15 急件 b)
     document.addEventListener('click', (e) => {
       const b = e.target && e.target.closest && e.target.closest('[data-room]'); if (!b) return;

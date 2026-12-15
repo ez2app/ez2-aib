@@ -224,6 +224,7 @@
 
   window.r40host = {
     init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = typeof o.ver === 'function' ? o.ver : null; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="主機"], .lbfull[aria-label="主機"]')) load(true); }, 30000); },
+    addHost() { if (!window.r40owner) return; F.err = ''; fOpen(); }, // 主機列 ＋ 小膠囊的「加主機」(aib-host 外掛 ctx.open('add_host')):現有的登記流程
     body, load, _st: ST, _step: step, _bad: fBad, _rows: rows, _check: check, _go: fGo, _F: () => F, _take: take, full, // ws-static 在 vm 裡實跑
   };
   if (window.__r40hostHook) window.__r40hostHook();
