@@ -554,6 +554,13 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// afb95 REVIEW-turnusage-18e5cac309 M1: the built-in page in this pairing, the one that reads
+/// the accounts' labels, key ends and what each turn spent: not a preview, not a pairing carried
+/// over an update, not a user folder page (one an AI can write). One test for every place.
+pub async fn page_reads_accounts(page: &crate::pairing::PageAccess) -> bool {
+    !page.preview && !page.carried && !held_as_user_page(page).await
+}
+
 /// S107-userhtml (519d0 03:5x §3) and S89-talk-2b L1 (5d33a): a page is held to what a user
 /// folder page may do when its credential was got by one (marked at redeem), or when a user
 /// page serves `/` now — a credential paired on the built-in page sits in the tab's

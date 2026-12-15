@@ -575,9 +575,24 @@ mod tests {
         let src = include_str!("sessions.rs");
         let at = src.find("pub async fn output(").unwrap();
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        // afb95 REVIEW-turnusage M1: the built-in page in this pairing only, by the one test
         let gate = body
-            .find("let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_))));")
+            .find(concat!(
+                "Some(axum::Extension(crate::guard::Caller::Page(p))) => {\n",
+                "            crate::seat_input::page_reads_accounts(&p).await\n        }\n        _ => false,"
+            ))
             .expect("reason: seat_token_gets_turn_usage");
+        let input = include_str!("seat_input.rs");
+        let one = &input[input
+            .find("pub async fn page_reads_accounts(")
+            .expect("reason: other_page_gets_turn_usage")..];
+        assert!(
+            one[..one.find("\n}\n").unwrap()].contains(concat!(
+                "    !page.preview && !page.carried && !held_as_user_page(",
+                "page).await\n"
+            )),
+            "reason: other_page_gets_turn_usage"
+        );
         let used = body
             .find("if page {\n                        crate::turn_usage::attach(&dir, &mut items);")
             .expect("reason: turn_usage_not_attached");

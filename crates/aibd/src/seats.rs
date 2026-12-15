@@ -4371,6 +4371,15 @@ pub fn carry_transcript(roots: &[std::path::PathBuf], to: &std::path::Path, id: 
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
+    // afb95 REVIEW-limitrejoin N: making the folder follows a link on the way (`projects` or
+    // the project linked elsewhere): it must still be under `to` once made, or nothing is written
+    let under = matches!(
+        (dir.canonicalize(), to.canonicalize()),
+        (Ok(d), Ok(t)) if d.starts_with(&t)
+    );
+    if !under {
+        return false;
+    }
     if let Some(kept) = old {
         if std::fs::symlink_metadata(&kept).is_ok() || std::fs::rename(&dest, &kept).is_err() {
             return false;
@@ -5037,6 +5046,18 @@ mod tests {
         assert!(
             !carry_transcript(&[c.path().to_path_buf()], to.path(), "beef"),
             "reason: link_carried"
+        );
+        // a `projects` linked out of the new folder: nothing written there (afb95 N)
+        let out = tempfile::tempdir().unwrap();
+        let to2 = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(out.path(), to2.path().join("projects")).unwrap();
+        assert!(
+            !carry_transcript(&roots, to2.path(), "c0ffee-01"),
+            "reason: carried_through_a_link"
+        );
+        assert!(
+            !out.path().join("-Users-x-work/c0ffee-01.jsonl").exists(),
+            "reason: carried_through_a_link"
         );
         // only an id aibd gives
         std::fs::write(proj.join("notes.jsonl"), "{}\n").unwrap();

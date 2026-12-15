@@ -2661,6 +2661,8 @@ pub fn record_turn_end(
 
 /// Does a seat go on without a handoff (A6's one exception, afb95 2A)? Only when its last turn,
 /// after the last text written to it, failed on its account's limit, and it is not in a turn.
+/// The two times are compared as text: both are written by [`crate::sessions::now_rfc3339`]
+/// (UTC, the same width), so the order of the text is the order of the times (afb95 N).
 pub fn stuck_at_limit(failed_at: Option<&str>, last_input: Option<&str>, in_turn: bool) -> bool {
     !in_turn && failed_at.is_some_and(|f| last_input.is_some_and(|t| f >= t))
 }
