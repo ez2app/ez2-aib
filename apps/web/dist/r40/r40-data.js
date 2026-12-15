@@ -23,7 +23,7 @@
   const tok = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   async function get(p) {
     const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store' });
-    if (!r.ok) throw new Error(p + ' ' + r.status);
+    if (!r.ok) throw Object.assign(new Error(p + ' ' + r.status), { status: r.status });
     return r.json();
   }
   const pad = (n) => String(n).padStart(2, '0');
@@ -168,12 +168,16 @@
       }, 0);
     }, true);
   }
+  // 9ad07 12-15(DESIGN C5):沒有配對 ⇒ 直接到產品的配對畫面(同分頁),配好 ws.js r40Go() 帶回這一頁;預覽的開門票 #pv= 一起帶過去
+  function toPair() {
+    // 防繞圈:10 秒內第二次被送回來(首頁說配好了、這裡卻讀不到)就停在這一頁說明,不再來回跳
+    let back = 0; try { back = Number(sessionStorage.getItem('aib.r40.topair') || 0); sessionStorage.setItem('aib.r40.topair', String(Date.now())); } catch (e) { /* 存不了就不擋 */ }
+    if (Date.now() - back < 10000) { const m = document.getElementById('app') || document.body; if (m) m.textContent = '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。'; return; }
+    const h = /^#pv=[A-Za-z0-9_-]{43}$/.test(location.hash || '') ? location.hash : '';
+    location.replace('/?to=r40' + h);
+  }
   async function boot() {
-    if (!tok()) {
-      const m = document.getElementById('app');
-      if (m) m.textContent = '這一頁要先在 AIB 首頁配對。請從 AIB 打開。';
-      return;
-    }
+    if (!tok()) return toPair();
     const [pj, pe, se, br, ve, ss] = await Promise.all([
       get('/api/v1/dev-flow/projects').catch(() => null), // 外掛關著(409 plugin_off)= 沒有專案
       get('/api/v1/personas'),
@@ -194,6 +198,6 @@
     if (d) d.value = api.real ? 'real' : 'new';
     startShell();
   }
-  const go = () => boot().catch((e) => { const m = document.getElementById('app'); if (m) m.textContent = '讀不到 AIB 的資料,請重新整理。'; console.error(e); });
+  const go = () => boot().catch((e) => { if (e && e.status === 401) { try { sessionStorage.removeItem(KEY); } catch (x) { /* 拿不掉也照樣去配對 */ } return toPair(); } const m = document.getElementById('app'); if (m) m.textContent = '讀不到 AIB 的資料,請重新整理。'; console.error(e); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
 })();

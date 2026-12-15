@@ -12745,7 +12745,16 @@ lateChecks.push((async () => {
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
   // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 2 && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 4 && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
+  {
+    const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+    ok(/if \(!tok\(\)\) return toPair\(\);/.test(rd) && rd.includes("location.replace('/?to=r40' + h)") && !rd.includes('請從 AIB 打開'), 'reason: r40_shell_no_token_pairs');
+    ok(/e\.status === 401\) \{ try \{ sessionStorage\.removeItem\(KEY\).*?\} return toPair\(\);/.test(rd), 'reason: r40_shell_401_pairs');
+    ok(/S\.paired = true; S\.pair = null; PAIR_HOLD\.on = false;\n\s*if \(await r40Go\(\)\) return;/.test(ws), 'reason: r40_paired_goes_shell');
+    const g = ws.slice(ws.indexOf('async function r40Go()'), ws.indexOf('async function tick(force)'));
+    ok(g.includes("q.get('to') === 'r40' || inPreview()") && g.includes(".preview === true") && g.includes("q.get('home') === '1') return false") && g.includes("location.replace('/r40/shell.html')"), 'reason: r40_go_rule');
+  }
   ok(!ws.includes('data-nppop') && !ws.includes('npCustomProjs') && !ws.includes("f.id === 'np-addf'"), 'reason: np_fake_save_back');
   const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');
   ok(a > 0 && b > a, 'reason: np_lang_table_missing');

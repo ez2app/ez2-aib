@@ -37,6 +37,17 @@ k chat-boot.js "  window.__TITLE = '共同對話';" "  window.__TITLE = '共同�
 k flow.js 'const R=r40flow.R;' 'const R={"rb":{}};'
 # RS13 分隔室不看 /now(r40_rooms_from_now)
 k chat-boot.js "const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };" "const ROOM = { decide: 'think', reply: 'wait', busy: 'think' };"
+# RS14 沒權杖又只出一行字、不去配對(r40_shell_no_token_pairs;9ad07 12-15 入口)
+k r40-data.js "    if (!tok()) return toPair();" "    if (!tok()) { document.body.textContent = '請從 AIB 打開。'; return; }"
+# RS15 權杖失效不去重新配對(r40_shell_401_pairs)
+k r40-data.js "if (e && e.status === 401) {" "if (e && e.status === 999) {"
+# RS16 首頁配好不回 r40 外框(r40_paired_goes_shell;ws.js)
+w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+w "        if (await r40Go()) return; //" "        if (false && await r40Go()) return; //"
+# RS17 正式版首頁也被帶去 r40(只認 ?to=r40 與預覽版;r40_go_rule)
+w "let go = q.get('to') === 'r40' || inPreview();" "let go = true;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
