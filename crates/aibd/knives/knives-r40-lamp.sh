@@ -104,5 +104,13 @@ tb svg-check.cjs "  if (/(^|[;{\\s\"'])animation(-name)?\\s*:/i.test(s)) p.push(
 tb svg-check.cjs "decode(String(svg)).replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');" "decode(String(svg));" the_still_copy_is_there_and_does_not_move
 # SV14 判外連前不拿 CSS 註解(ur/**/l( 混過去)
 tb svg-check.cjs "low = s.toLowerCase().replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');" "low = s.toLowerCase();" every_bad_icon_has_a_problem_and_no_good_icon_has_one
+# CR1 一場會少了結論卡也算齊(council-replay check)
+tb council-replay.cjs "  if (kinds.ask !== 1 || kinds.answer !== 3 || kinds.sum !== 1 || kinds.meeting !== 1) f.push(" "  if (false) f.push(" the_council_replay_has_every_part_and_the_aibd_shapes
+# CR2 沒有互相回覆也算齊
+tb council-replay.cjs "  if (mutual.length < 2) f.push(" "  if (false) f.push(" the_council_replay_has_every_part_and_the_aibd_shapes
+# CR3 開會卡的回答跟串裡的不一樣也不核
+tb council-replay.cjs "if (!p || p.body !== a.text) f.push(" "if (false) f.push(" the_council_replay_has_every_part_and_the_aibd_shapes
+# CR4 圖壞了也不核
+tb council-replay.cjs "      if (b.toString('latin1', 1, 4) !== 'PNG' ||" "      if (false && b.toString('latin1', 1, 4) !== 'PNG' ||" the_council_replay_has_every_part_and_the_aibd_shapes
 # SV7 少一份結果也算過
 tb svg-check.cjs "    if (!r) { out.push([b.name, false, 'no result']); continue; }" "    if (!r) continue;" a_cleaner_that_lets_things_through_or_refuses_all_is_caught

@@ -201,6 +201,26 @@ test('the_still_copy_is_there_and_does_not_move', () => {
   eq(bad(SV.judge(sneaky)), 'script', 'script left in the still copy');
 });
 
+// 可重播的一場遇事不決(給 b58db 走查):每一樣都在、形狀照 aibd;拿掉任何一樣 check 要說出來
+const CR = require('./testbed/council-replay.cjs');
+test('the_council_replay_has_every_part_and_the_aibd_shapes', () => {
+  eq(CR.check(CR.DOC).join(' | '), '', 'replay as shipped');
+  const cut = (f) => { const d = JSON.parse(JSON.stringify(CR.DOC)); f(d); return CR.check(d).join(' | '); };
+  const has = (s, re, what) => { if (!re.test(s)) throw new Error(what + ' not caught: ' + s); };
+  has(cut((d) => { d.steps = d.steps.filter((s) => s.post.council_kind !== 'sum'); }), /council posts/, 'no conclusion');
+  has(cut((d) => { for (const s of d.steps) delete s.post.mood; }), /no mood/, 'no mood');
+  has(cut((d) => { d.rx = {}; }), /no expression/, 'no expression');
+  has(cut((d) => { for (const s of d.steps) { delete s.post.media; delete s.post.media_meta; } }), /no picture/, 'no picture');
+  has(cut((d) => { for (const s of d.steps) if (!s.post.auto) delete s.post.reply_to; }), /answering another seat/, 'no mutual reply');
+  has(cut((d) => { d.council.answers[0].text = 'x'; }), /council answer/, 'card differs from the thread');
+  has(cut((d) => { d.steps[1].post.mood = [['🙂', '好', '']]; }), /has no mood/, 'mood on an aibd post');
+  has(cut((d) => { const m = Object.values(d.media)[0]; m.b64 = Buffer.from('not a png').toString('base64'); }), /not a PNG/, 'broken picture');
+  // 照時間長出來:開會卡在最後才讀得到,表情跟著時間
+  if (CR.at(10).thread.posts.length !== 1 || CR.at(10).council) throw new Error('at 10 s only the ask');
+  if (!CR.at(200).council || CR.at(200).thread.posts.length !== CR.DOC.steps.length) throw new Error('at 200 s all');
+  if ((CR.at(80).thread.posts.find((p) => p.council_kind === 'answer') || {}).rx[0].emoji !== '👍') throw new Error('rx by time');
+});
+
 (async () => {
   for (const j of jobs) await j();
   fs.rmSync(tmp, { recursive: true, force: true });
