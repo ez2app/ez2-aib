@@ -33,6 +33,8 @@ html[data-part=ez2],html[data-part=ez2] body{height:auto;min-height:100%;overflo
 html[data-part=ez2] #app{padding:12px 14px}
 html[data-part=ez2] .r40ez{max-width:none;margin:0}
 /* 39ac5 12-15(q_25a88):AI 頁最上面「這個專案的」AI:卡上小字、和下面其他 AI 之間一條線;不能直接用的寫原因(等你色) */
-.cd .pjt{display:block;margin:6px 56px 0 0;font-size:12px;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cd .pjt{display:block;margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--gold)}
 .cd .pjt.why{color:#f0b429}
+:root[data-theme=light] .cd .pjt{color:var(--gold-tx)}
+:root[data-theme=light] .cd .pjt.why{color:#a35b00}
 .pjhr{border:0;border-top:1px solid var(--line);margin:18px 0 4px}
