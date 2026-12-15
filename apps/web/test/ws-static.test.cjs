@@ -13315,7 +13315,9 @@ lateChecks.push((async () => {
   }
   // 39ac5 12-16:正式版配好就進新畫面 ⇒ 新畫面設定頁要走得到舊畫面(/?home=1),舊頁 ⚙️ 設定裡新畫面還沒有的那幾塊才找得到
   { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
-    ok(sh.includes('<section class="oldset"><h2>其他設定</h2><p>本人確認方式、自動接續上限、AI 互傳上限、結束 AIB,這一版還在舊畫面。</p><a class="s" href="/?home=1"'), 'reason: r40_set_old_page_link'); }
+    ok(sh.includes('<section class="oldset"><h2>其他設定</h2><p>這幾項這一版還在舊畫面:</p><ul class="oldl">') && sh.includes('</ul><a class="s" href="/?home=1"'), 'reason: r40_set_old_page_link');
+    // 舊畫面才有的五項(9ad07 q_487):每項前面畫 R40_TODO 的「—」,鍵在表裡
+    { const dt = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'); ok(['set.owner', 'set.auto', 'set.relay', 'set.quit', 'set.preview'].every((k) => sh.includes("${r40data.todo('" + k + "')}") && dt.includes("'" + k + "': { why: 'not_wired'")), 'reason: r40_set_old_todo'); } }
   ok(!ws.includes('data-nppop') && !ws.includes('npCustomProjs') && !ws.includes("f.id === 'np-addf'"), 'reason: np_fake_save_back');
   const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');
   ok(a > 0 && b > a, 'reason: np_lang_table_missing');

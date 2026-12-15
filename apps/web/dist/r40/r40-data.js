@@ -38,6 +38,12 @@
     // 39ac5 12-15 查過:aibd 沒有翻語系的 act 或讀口(也沒有語系包的讀寫),不是「還沒接」是後端沒有
     'lang.add': { why: 'no_backend', say: '用自己的 AI 翻新語系(AIB 還沒有翻譯語系的功能)' },
     'seat.src': { why: 'not_wired', say: '頭像左下的算力來源:指定某一組要 aibd 的 acct_list.seat_pinned 與 act seat_acct_pin(18992 7c5dae45fc);這台 aibd 沒有,小標照常顯示實際來源,只是不能換' },
+    // 舊畫面才有的設定(39ac5 12-16 實開舊頁 ⚙️ 設定對過;9ad07 q_487):新畫面設定頁「其他設定」每項前面畫「—」,搬過來一項刪一個鍵
+    'set.owner': { why: 'not_wired', say: '本人確認方式(Touch ID / Windows Hello / 手勢):這一版還在舊畫面' },
+    'set.auto': { why: 'not_wired', say: '自動接續上限:這一版還在舊畫面' },
+    'set.relay': { why: 'not_wired', say: 'AI 互傳上限:這一版還在舊畫面' },
+    'set.quit': { why: 'not_wired', say: '結束 AIB:這一版還在舊畫面' },
+    'set.preview': { why: 'not_wired', say: '預覽清單(各版本的預覽):這一版還在舊畫面' },
     'theme.size': { why: 'not_wired', say: '佈景的字的大小:r40 的字都寫死 px,要先改成跟著一個大小變數(shell.css / chat.css),整頁 zoom 會讓量位置擺的窗跑掉' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };

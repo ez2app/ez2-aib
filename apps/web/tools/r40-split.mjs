@@ -214,8 +214,9 @@ js = once(js, "function ai(){const find=S.aq.trim()||S.cat||cfAt(),all=aiList(),
 js = once(js, "find?'':`<div class=\"sec\"><b>固定</b>", "find?'':`${PJ.length?`<div class=\"sec\"><b>${S.ps.size>1?'勾選專案的':'這個專案的'}</b><span class=\"dim sm\">做過的 AI 已經幫你勾好,不要的取消就好</span></div><div class=\"cards\" id=\"pjai\">${PJ.map(cardP).join('')}</div><hr class=\"pjhr\">`:''}<div class=\"sec\"><b>固定</b>", 'S31c');
 js = once(js, "const s=d.pj?S.ps:S.as,k=d.pj||d.ai;t.checked?s.add(k):s.delete(k);draw()}", "const s=d.pj?S.ps:S.as,k=d.pj||d.ai;t.checked?s.add(k):s.delete(k);if(d.ai)S.auto?.delete(k);draw()}", 'S31d');
 // S32(39ac5 12-16,9ad07:正式版配好就進新畫面,R19 要舊頁的東西都走得到):設定頁最下面一塊「其他設定」,連到舊畫面(/?home=1,同分頁、憑證照樣在)。
-//   12-16 實開舊頁 ⚙️ 設定對過:本人確認方式、自動接續上限、AI 互傳上限、結束 AIB 新畫面還沒有,先從這裡走過去
-js = once(js, "data-mode=\"dgrs\" aria-pressed=\"${S.mode==='dgrs'}\">完全權限</button></div></section>", "data-mode=\"dgrs\" aria-pressed=\"${S.mode==='dgrs'}\">完全權限</button></div></section><section class=\"oldset\"><h2>其他設定</h2><p>本人確認方式、自動接續上限、AI 互傳上限、結束 AIB,這一版還在舊畫面。</p><a class=\"s\" href=\"/?home=1\" data-st=\"display:inline-block;margin-top:12px\">打開舊畫面</a></section>", 'S32');
+//   12-16 實開舊頁 ⚙️ 設定對過:本人確認方式、自動接續上限、AI 互傳上限、結束 AIB、預覽清單新畫面還沒有,先從這裡走過去;
+//   每項前面畫 R40_TODO 的「—」(set.*,9ad07 12-16 q_487):按了說還沒接上,搬過來一項刪一個鍵
+js = once(js, "data-mode=\"dgrs\" aria-pressed=\"${S.mode==='dgrs'}\">完全權限</button></div></section>", "data-mode=\"dgrs\" aria-pressed=\"${S.mode==='dgrs'}\">完全權限</button></div></section><section class=\"oldset\"><h2>其他設定</h2><p>這幾項這一版還在舊畫面:</p><ul class=\"oldl\"><li>${r40data.todo('set.owner')} 本人確認方式</li><li>${r40data.todo('set.auto')} 自動接續上限</li><li>${r40data.todo('set.relay')} AI 互傳上限</li><li>${r40data.todo('set.quit')} 結束 AIB</li><li>${r40data.todo('set.preview')} 預覽清單</li></ul><a class=\"s\" href=\"/?home=1\" data-st=\"display:inline-block;margin-top:12px\">打開舊畫面</a></section>", 'S32');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
