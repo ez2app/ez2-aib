@@ -472,9 +472,169 @@ pub fn id_ok(id: &str) -> bool {
             .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
 }
 
-/// The folder of a second account; `None` for an id aibd would not give ([`id_ok`]).
+/// The folder of a second account; `None` for an id aibd would not give ([`id_ok`]). In a
+/// preview that took its parent's accounts ([`take_parent_accounts`]), the parent's folder: the
+/// same logins, the book stays the preview's own.
 pub fn folder_of(home: &Path, id: &str) -> Option<PathBuf> {
-    id_ok(id).then(|| root(home).join(id.replace(':', "-")))
+    folder_in(home, parent_home(), id)
+}
+
+/// [`folder_of`] with the parent's AIB home given: the account folders are there when it is.
+pub fn folder_in(home: &Path, parent: Option<&Path>, id: &str) -> Option<PathBuf> {
+    let at = parent.unwrap_or(home);
+    id_ok(id).then(|| root(at).join(id.replace(':', "-")))
+}
+
+// ---- a preview's accounts (DESIGN-usage-limit-relay-18992-1215 §3, afb95 r1) ----
+
+/// The variable a preview is told its parent's accounts snapshot in; only the parent sets it,
+/// at the preview's start ([`hand_accounts`]).
+pub const ENV_PARENT_ACCOUNTS: &str = "AIBD_PARENT_ACCOUNTS";
+/// The snapshot's file in the preview's data folder.
+pub const SNAPSHOT_FILE: &str = "accounts-snapshot.json";
+
+/// What a preview took from its parent: the parent's AIB home (where the account folders are)
+/// and when the snapshot was made.
+static FROM_PARENT: std::sync::OnceLock<(PathBuf, u64)> = std::sync::OnceLock::new();
+
+fn parent_home() -> Option<&'static Path> {
+    FROM_PARENT.get().map(|(h, _)| h.as_path())
+}
+
+/// `{at}` when this preview runs on its parent's accounts (afb95 r1 N3: the page says 「帳號沿用
+/// 正式版(… 的副本)」, so Andy knows a preview's seats burn the same quota); else `null`.
+pub fn from_parent_said() -> Value {
+    FROM_PARENT
+        .get()
+        .map_or(Value::Null, |(_, at)| json!({"at": at}))
+}
+
+/// Whether accounts are added, removed or logged out here: never in a preview on its parent's
+/// accounts (their folders are the parent's).
+pub fn accounts_are_parents() -> bool {
+    FROM_PARENT.get().is_some()
+}
+
+/// The parent's book as a preview gets it: OAuth accounts only (afb95 r1: a key is read by
+/// another program and is not handed on), their order, names, browsers and limits; nothing of
+/// the parent's seats.
+pub fn snapshot_of(b: &Book) -> Book {
+    let accounts: Vec<Account> = b
+        .accounts
+        .iter()
+        .filter(|a| a.method == "oauth" && id_ok(&a.id))
+        .cloned()
+        .collect();
+    let kept = |id: &str| id.ends_with(":first") || accounts.iter().any(|a| a.id == id);
+    Book {
+        order: b
+            .order
+            .iter()
+            .map(|(f, ids)| (f.clone(), ids.iter().filter(|i| kept(i)).cloned().collect()))
+            .collect(),
+        limits: b
+            .limits
+            .iter()
+            .filter(|(id, _)| kept(id))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        browsers: b
+            .browsers
+            .iter()
+            .filter(|(id, _)| kept(id))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        first_labels: b.first_labels.clone(),
+        accounts,
+        ..Book::default()
+    }
+}
+
+/// Parent side, at a preview's start: the snapshot written owner-only into the preview's data
+/// folder, its path for [`ENV_PARENT_ACCOUNTS`]; `None` (the preview runs on the first account
+/// alone, as before) when there is no AIB home here or it could not be written.
+pub fn hand_accounts(data: &Path) -> Option<PathBuf> {
+    let home = crate::plugins_page::home_now()?;
+    let snap = json!({
+        "v": 1,
+        "home": home.to_str()?,
+        "at": now(),
+        "on": crate::plugins_page::builtin_on(&home, PLUGIN),
+        "book": snapshot_of(&read_book(&home)),
+    });
+    let p = data.join(SNAPSHOT_FILE);
+    crate::platform::write_private_file(&p, snap.to_string().as_bytes()).ok()?;
+    Some(p)
+}
+
+/// Is the snapshot file one to read (afb95 r1 N2): a plain file, not a link, this user's,
+/// owner-only. Windows: a plain file that is no reparse point (owner and ACL not checked yet;
+/// not_yet_windows_verified).
+pub fn snapshot_file_ok(p: &Path) -> bool {
+    let Ok(m) = std::fs::symlink_metadata(p) else {
+        return false;
+    };
+    if !m.file_type().is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        m.uid() == nix::unistd::getuid().as_raw() && m.mode() & 0o777 == 0o600
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+/// Preview side, at its start: the parent's snapshot ([`ENV_PARENT_ACCOUNTS`]) taken when the
+/// file passes [`snapshot_file_ok`] and reads: its book becomes this preview's own book (written
+/// here, never back), the account-relay switch follows the parent's, and the account folders
+/// are the parent's (each still checked by [`env_for`] at every start). Anything wrong: nothing
+/// taken, the first account alone. The time of the snapshot when taken.
+pub fn take_parent_accounts(home: &Path) -> Option<u64> {
+    let p = PathBuf::from(std::env::var_os(ENV_PARENT_ACCOUNTS)?);
+    let (parent, at, on, book) = read_snapshot(&p)?;
+    write_book(home, &taken_book(read_book(home), &book)).ok()?;
+    aib_plugin::set_switch(&aib_plugin::switches_file(home), PLUGIN, on).ok()?;
+    FROM_PARENT.set((parent, at)).ok()?;
+    Some(at)
+}
+
+/// The preview's book after taking `parent`'s: the accounts, their order, names, browsers and
+/// limits are only what a snapshot carries, whatever the file says; the preview's own seats
+/// (which account each opened with, its relays and waits) stay its own across restarts.
+pub fn taken_book(own: Book, parent: &Book) -> Book {
+    Book {
+        seats: own.seats,
+        relayed: own.relayed,
+        waiting: own.waiting,
+        last_relay: own.last_relay,
+        seat_order: own.seat_order,
+        ..snapshot_of(parent)
+    }
+}
+
+/// The snapshot read: `(parent AIB home, at, on, book)`; `None` for a file not to read or not
+/// of this shape.
+pub fn read_snapshot(p: &Path) -> Option<(PathBuf, u64, bool, Book)> {
+    if !snapshot_file_ok(p) {
+        return None;
+    }
+    let bytes = std::fs::read(p).ok().filter(|b| b.len() <= 1_048_576)?;
+    let v: Value = serde_json::from_slice(&bytes).ok()?;
+    if v["v"] != 1 {
+        return None;
+    }
+    let parent = PathBuf::from(v["home"].as_str()?);
+    let book: Book = serde_json::from_value(v["book"].clone()).ok()?;
+    (parent.is_absolute() && parent.is_dir()).then_some((
+        parent,
+        v["at"].as_u64()?,
+        v["on"].as_bool()?,
+        book,
+    ))
 }
 
 /// The first account's folder of `family` for the user `user_home` (the variable aibd runs
@@ -2375,7 +2535,10 @@ pub async fn list_act(st: AppState) -> Response {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
     );
-    Json(list_body(&home, on, &live, &rows, now())).into_response()
+    let mut body = list_body(&home, on, &live, &rows, now());
+    // afb95 r1 N3: a preview on its parent's accounts says so, and since when
+    body["from_parent"] = from_parent_said();
+    Json(body).into_response()
 }
 
 /// An API key as its family writes them (printable; codex: `sk-`, 20–200 characters; claude:
@@ -2793,8 +2956,15 @@ pub fn oauth_refusal(
     crate::provider_login::gate(provider, in_preview, on_windows, now).err()
 }
 
+/// A preview on its parent's accounts adds, removes and logs out none: the folders are the
+/// parent's (DESIGN-usage-limit-relay §3).
+pub const PREVIEW_PARENTS: &str = "preview_accounts_are_the_parents";
+
 /// `acct_add`, for the built-in page `by` (the request body is never written anywhere: A2).
 pub async fn add_act(st: AppState, mut body: Value, by: String) -> Response {
+    if accounts_are_parents() {
+        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);
+    }
     let Some(req) = asked_add(&mut body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_add");
     };
@@ -3064,6 +3234,9 @@ pub fn using(book: &Book, live: &[String], id: &str) -> Vec<String> {
 }
 
 pub async fn remove_act(st: AppState, body: Value, by: String) -> Response {
+    if accounts_are_parents() {
+        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);
+    }
     let Some((provider, id, ticket)) = asked_remove(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_remove");
     };
@@ -3328,6 +3501,9 @@ fn busy(n: usize) -> Response {
 /// `acct_logout {provider, id, ticket?}`: one account's login ended by its provider's own
 /// logout (path 甲 only, never by deleting its files), after the owner's fingerprint.
 pub async fn logout_act(st: AppState, body: Value, by: String) -> Response {
+    if accounts_are_parents() {
+        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);
+    }
     let Some((provider, id, ticket)) = asked_remove(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_logout");
     };
@@ -4252,6 +4428,123 @@ mod tests {
         assert_eq!(limit_of(&q, 100), None, "reason: under_limit_taken_full");
         let q = json!({"status": "rejected", "windows": [{"name": "x", "used_pct": 99.0}]});
         assert_eq!(limit_of(&q, 100), Some(3700));
+    }
+
+    /// 用量上限 §3 (afb95 r1): a preview gets the parent's OAuth accounts only, their order,
+    /// names, browsers and limits, nothing of the parent's seats; the folders are the parent's.
+    #[test]
+    fn a_preview_gets_the_parents_oauth_accounts_only() {
+        let key = Account {
+            method: "api_key".into(),
+            ..acct("claude:k1", "K")
+        };
+        let mut b = Book::default();
+        b.accounts.push(acct("claude:o1", "O"));
+        b.accounts.push(key);
+        b.order.insert(
+            "claude".into(),
+            vec![
+                "claude:k1".into(),
+                "claude:o1".into(),
+                "claude:first".into(),
+            ],
+        );
+        b.limits.insert("claude:o1".into(), Limit { until: 9 });
+        b.limits.insert("claude:k1".into(), Limit { until: 9 });
+        b.seats.insert("seat_a".into(), "claude:o1".into());
+        b.relayed.insert("seat_a".into(), 1);
+        b.waiting.insert("seat_a".into(), 1);
+        b.key_spent_usd.insert("claude:k1".into(), 1.0);
+        let s = snapshot_of(&b);
+        let ids: Vec<&str> = s.accounts.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["claude:o1"], "reason: key_handed_on");
+        assert_eq!(
+            s.order["claude"],
+            ["claude:o1", "claude:first"],
+            "reason: order_wrong"
+        );
+        assert!(
+            s.limits.contains_key("claude:o1") && !s.limits.contains_key("claude:k1"),
+            "reason: key_limit_handed_on"
+        );
+        assert!(
+            s.seats.is_empty() && s.relayed.is_empty() && s.waiting.is_empty(),
+            "reason: parents_seats_handed_on"
+        );
+        assert!(s.key_spent_usd.is_empty());
+        // a restart: the preview's own seats stay, the parent's key does not come in
+        let mut own = Book::default();
+        own.seats.insert("seat_p".into(), "claude:o1".into());
+        own.accounts.push(acct("claude:gone", "G"));
+        let t = taken_book(own, &b);
+        assert_eq!(t.seats.len(), 1, "reason: own_seats_lost");
+        assert!(t.seats.contains_key("seat_p") && !t.seats.contains_key("seat_a"));
+        let ids: Vec<&str> = t.accounts.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["claude:o1"], "reason: taken_book_not_snapshot");
+        let (home, parent) = (Path::new("/p/home"), Path::new("/parent/home"));
+        assert_eq!(
+            folder_in(home, Some(parent), "claude:o1"),
+            Some(parent.join("state/accounts/claude-o1")),
+            "reason: folder_not_parents"
+        );
+        assert_eq!(
+            folder_in(home, None, "claude:o1"),
+            Some(home.join("state/accounts/claude-o1"))
+        );
+    }
+
+    /// afb95 r1 N2: the snapshot is read only when it is a plain file of this user, owner-only,
+    /// of its shape, naming a parent folder that is there.
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_is_read_only_as_the_parent_wrote_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("parent");
+        std::fs::create_dir_all(&parent).unwrap();
+        let mut b = Book::default();
+        b.accounts.push(acct("claude:o1", "O"));
+        let body = |v: u64, home: &Path| {
+            json!({"v": v, "home": home.to_str().unwrap(), "at": 7, "on": true, "book": b})
+                .to_string()
+        };
+        let p = dir.path().join(SNAPSHOT_FILE);
+        crate::platform::write_private_file(&p, body(1, &parent).as_bytes()).unwrap();
+        let (home, at, on, got) = read_snapshot(&p).expect("reason: snapshot_not_read");
+        assert_eq!((home, at, on), (parent.clone(), 7, true));
+        assert_eq!(got.accounts.len(), 1);
+        // others may read it
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(read_snapshot(&p).is_none(), "reason: open_file_read");
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        // a link to it
+        let link = dir.path().join("link.json");
+        std::os::unix::fs::symlink(&p, &link).unwrap();
+        assert!(read_snapshot(&link).is_none(), "reason: link_read");
+        // another shape, a parent that is not there
+        crate::platform::write_private_file(&p, body(2, &parent).as_bytes()).unwrap();
+        assert!(read_snapshot(&p).is_none(), "reason: other_version_read");
+        crate::platform::write_private_file(&p, body(1, &dir.path().join("gone")).as_bytes())
+            .unwrap();
+        assert!(read_snapshot(&p).is_none(), "reason: missing_parent_read");
+    }
+
+    /// A preview on its parent's accounts adds, removes and logs out none: the refusal comes
+    /// before anything else in each of the three.
+    #[test]
+    fn a_preview_on_its_parents_accounts_adds_removes_and_logs_out_none() {
+        let src = include_str!("account_relay.rs");
+        for act in ["add_act(", "remove_act(", "logout_act("] {
+            let body = src
+                .split(&format!("pub async fn {act}"))
+                .nth(1)
+                .unwrap_or_else(|| panic!("{act}"));
+            let first = body.lines().nth(1).unwrap_or_default().trim();
+            assert_eq!(
+                first, "if accounts_are_parents() {",
+                "reason: parents_folders_touched {act}"
+            );
+        }
     }
 
     /// 9ad07 12-15: the words of a used-up account, as the programs printed them here, are a

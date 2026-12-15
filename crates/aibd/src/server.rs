@@ -333,6 +333,15 @@ pub async fn run(
     // a preview takes the passes its parent hands down stdin (Andy 11-19 08:5x)
     if crate::preview::is_preview() {
         crate::preview::read_passes(pairing.clone());
+        // 用量上限 §3: the parent's accounts, when it handed a snapshot that reads
+        let took = tokio::task::spawn_blocking(|| {
+            crate::plugins_page::home_now()
+                .and_then(|h| crate::account_relay::take_parent_accounts(&h))
+        })
+        .await
+        .ok()
+        .flatten();
+        tracing::info!(took = took.is_some(), "preview: the parent's accounts");
     }
     if channel == crate::pairing::ConfirmChannel::TouchId {
         // every start checks the key (stored public key, asks for the owner, own files); a key
