@@ -14076,7 +14076,7 @@ lateChecks.push((async () => {
   vm.createContext(box); vm.runInContext(hs, box);
   const now = Math.floor(Date.now() / 1000);
   box.window.r40host.init({ ver: () => ({ capabilities: { acts: ['managed_host_list', 'managed_host_add', 'host_reach', 'ez2_host_list'] } }),
-    get: async (p) => { calls.push('GET ' + p); return { hosts: [{ name: 'linmini', state: 'offline' }, { name: 'win1', state: 'busy', queue_len: 2 }] }; },
+    get: async (p) => { calls.push('GET ' + p); return { hosts: [{ name: 'lin-b', state: 'offline' }, { name: 'win1', state: 'busy', queue_len: 2 }] }; },
     act: async (b) => { calls.push(b.type); if (b.type === 'managed_host_list') return { hosts: [
       { id: 'h1', name: 'eu01', kind: 'server', addr: '192.0.2.20', port: 22, user: 'aibreach', reach: { code: 'ok', at: now - 60 } },
       { id: 'h2', name: 'eu02', kind: 'server', addr: '192.0.2.21', port: 2222, user: 'aibreach', reach: { code: 'no_answer', at: now - 60 } },
@@ -14090,9 +14090,9 @@ lateChecks.push((async () => {
   const h = box.window.r40host.body();
   ok(calls.join(',') === 'managed_host_list,GET /api/v1/hosts,ez2_host_list', 'reason: r40_host_reads ' + calls.join(','));
   ok(h.includes('<div class="it"><b>這台 Mac</b><span class="st ok">● 在線</span><small>本機</small></div>') && /<b>eu01<\/b><span class="st ok">● 上次連得上 · \d\d:\d\d<\/span><div class="sub"><span><span>shop-&lt;b&gt;<\/span><span class="st ok">可用<\/span><\/span><span><span>正式站 live-x<\/span><span class="st dim">還沒檢查<\/span><\/span><\/div><small>2 個網站 · 伺服器\(只檢查連線\) · aibreach@192\.0\.2\.20<\/small>/.test(h)
-    && /<b>eu02<\/b><span class="st bad">✕ 上次連不上/.test(h) && h.includes('aibreach@192.0.2.21:2222') && h.includes('<b>new1</b><span class="st dim">還沒檢查</span>') && h.includes('<b>其他網站</b>') && h.includes('<b>linmini</b><span class="st bad">✕ 離線</span>') && h.includes('<small>AIB 主機 · 2 排隊</small>')
+    && /<b>eu02<\/b><span class="st bad">✕ 上次連不上/.test(h) && h.includes('aibreach@192.0.2.21:2222') && h.includes('<b>new1</b><span class="st dim">還沒檢查</span>') && h.includes('<b>其他網站</b>') && h.includes('<b>lin-b</b><span class="st bad">✕ 離線</span>') && h.includes('<small>AIB 主機 · 2 排隊</small>')
     && h.includes('<b>Ez2 主機 #AB12</b><span class="st ok">● 可用</span>') && h.includes('<b>Ez2 主機 #CD34</b><span class="st bad">✕ 過期了</span>') && h.includes('data-r40hadd') && h.includes('data-r40hchk') && !/示範資料/.test(h), 'reason: r40_host_rows ' + h);
-  ok(JSON.stringify(LBH.map((x) => x[0])) === '["eu02","linmini","Ez2 主機 #CD34"]', 'reason: r40_host_warn_not_real ' + JSON.stringify(LBH));
+  ok(JSON.stringify(LBH.map((x) => x[0])) === '["eu02","lin-b","Ez2 主機 #CD34"]', 'reason: r40_host_warn_not_real ' + JSON.stringify(LBH));
   await box.window.r40host._check();
   ok(/<b>eu02<\/b><span class="st ok">● 連得上<\/span>/.test(box.window.r40host.body()), 'reason: r40_host_check_not_used');
   const B = box.window.r40host._bad, base = { name: 'web-1', user: 'aibreach', addr: '192.0.2.20', port: '', hostkey: '', from: '' };
@@ -14292,16 +14292,16 @@ lateChecks.push((async () => {
   let plug = null; const box = { window: { __r40Slots: { reg: (d) => { plug = d; } } }, document: {}, Math, Date, JSON, String, Number, Array, Object };
   vm.createContext(box); vm.runInContext(ah, box);
   const t = Math.floor(Date.now() / 1000), D = { hosts: [
-    { name: 'andymini', kind: 'lease', state: 'ok', os: 'macOS 15.6', sampled_at: t, cpu: { used_pct: 78 }, mem: { used_pct: 61 }, disk: { free_gb: 70, total_gb: 228 }, temp: { max_c: 62 }, lease: { seat: 'ebab8', run: '編譯', queue: 1 } },
+    { name: 'mac-a', kind: 'lease', state: 'ok', os: 'macOS 15.6', sampled_at: t, cpu: { used_pct: 78 }, mem: { used_pct: 61 }, disk: { free_gb: 70, total_gb: 228 }, temp: { max_c: 62 }, lease: { seat: 'ebab8', run: '編譯', queue: 1 } },
     { name: 'pro13', kind: 'lease', state: 'offline', why: 'ssh_config_owner_key', sampled_at: t },
     { name: 'eu01', kind: 'lease', state: 'ok', sampled_at: t, cpu: { used_pct: 20 }, disk: { free_gb: 18, total_gb: 160 }, temp: { speed_limit_pct: 80 }, low: true },
     { name: 'ez-shop', kind: 'ez2', state: 'ok', why: '到期 2027-03-01' }, { name: 'm1', kind: 'managed', state: 'waiting' }, { name: 'win1', kind: 'lease', state: 'unsupported', why: 'not_yet_windows_verified' },
     { name: 'x9', kind: 'lease', state: 'offline', why: 'made_up_code' }, { kind: 'x' }] };
   plug._t.feed(D);
-  ok(JSON.stringify(plug.hosts(D)) === '["andymini","pro13","eu01","ez-shop","m1","win1","x9"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
+  ok(JSON.stringify(plug.hosts(D)) === '["mac-a","pro13","eu01","ez-shop","m1","win1","x9"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
   const st = plug.hosts(D).map((k) => plug._t.stOf(D.hosts.find((h) => h.name === k))).join();
   ok(st === 'busy,off,lowd,ok,wait,uns,off', 'reason: r40_host_states ' + st);
-  ok(plug.tip('andymini').includes('CPU 78% · 記憶體 61%') && plug.tip('andymini').includes('現在:ebab8 在用:編譯 · 排隊 1') && plug.tip('andymini').includes('測試機 · macOS 15.6 · ') && plug.tip('andymini').includes('溫度 62°')
+  ok(plug.tip('mac-a').includes('CPU 78% · 記憶體 61%') && plug.tip('mac-a').includes('現在:ebab8 在用:編譯 · 排隊 1') && plug.tip('mac-a').includes('測試機 · macOS 15.6 · ') && plug.tip('mac-a').includes('溫度 62°')
     && plug.tip('pro13').includes('連不上</div><div class="d">這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU') && !plug.tip('eu01').includes('現在:'), 'reason: r40_host_tip ' + plug.tip('pro13'));
   // 18992 r4:waiting / unsupported 有字;不認得的 why 碼不印出來;溫度照 max_c / speed_limit_pct;清理清單照 rows / skipped / total_gb
   ok(plug.tip('m1').includes('等第一筆讀數') && plug.tip('win1').includes('Windows 主機這一版還沒驗過，先不讀') && plug.tip('win1').split('這一版還不讀').length === 2 && plug.tip('x9').includes('連不上') && !plug.tip('x9').includes('made_up_code')
