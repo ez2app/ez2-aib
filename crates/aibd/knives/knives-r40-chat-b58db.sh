@@ -95,4 +95,6 @@ k ws.js "const acNo5h = (L) => !achPick(L, '5h') && L.some((x) => x && x.name ==
 k ws.js "r = lu > nowS ? lu : arReset(a, nowS);" "r = arReset(a, nowS);"
 # CK43 到期不顯示 aibd 說的 expires_said(acct_expires_said_not_shown)
 k ws.js "typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am" "false ? a.expires_said : am"
+# CK44 帳號接力那行不照 aibd 的 said 寫(ar_relay_said_not_shown;afb95 N2)
+k ws.js "typeof P.last_relay.said === 'string' && P.last_relay.said ? P.last_relay.said : ''" "''"
 [ -z "$KNIFE_MISS" ] || exit 1

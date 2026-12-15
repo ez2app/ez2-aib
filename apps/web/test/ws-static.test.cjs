@@ -6628,6 +6628,7 @@ lateChecks.push((async () => {
     c.acts = ALL.slice(); calls.length = 0;
     { const d3 = new Date(P.last_relay.at * 1000), hm3 = String(d3.getHours()).padStart(2, '0') + ':' + String(d3.getMinutes()).padStart(2, '0');
       ok(h.includes('<div class="arnote">' + hm3 + ' 從「原本」換到「&lt;i&gt;公司&lt;/i&gt;」(@ab12)') && !/NaN/.test(h), 'reason: ar_last_relay ' + h); }
+    { P.last_relay.said = '沒有交接,直接接續換到 <b>B</b>'; P.last_relay.how = 'rejoined'; const h3 = c.arHtml('claude'); ok(h3.includes(' 沒有交接,直接接續換到 &lt;b&gt;B&lt;/b&gt;(@ab12)</div>') && !h3.includes('從「原本」'), 'reason: ar_relay_said_not_shown'); delete P.last_relay.said; delete P.last_relay.how; }
     { const keep = P.last_relay.at; P.last_relay.at = new Date(Date.now() - 60000).toISOString(); ok(!/NaN/.test(c.arHtml('claude')) && /換到/.test(c.arHtml('claude')), 'reason: ar_last_relay_iso'); P.last_relay.at = 'junk'; ok(!/NaN|換到/.test(c.arHtml('claude')), 'reason: ar_last_relay_junk'); P.last_relay.at = keep; }
     P.all_full = true; P.earliest_reset = soon; h = c.arHtml('claude'); const hm = new Date(soon * 1000); const want = String(hm.getHours()).padStart(2, '0') + ':' + String(hm.getMinutes()).padStart(2, '0');
     ok(h.includes('全部帳號都到上限,最快 ' + want + ' 恢復'), 'reason: ar_all_full'); P.all_full = false;
