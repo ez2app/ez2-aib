@@ -10705,7 +10705,8 @@
   // 同 key 第幾個再加序號。HTML 跟上次一樣 ⇒ 不碰;不一樣 ⇒ 在舊節點上只改變的那幾處(tlMorph:屬性逐一比、文字節點改字、
   // 子節點同位置同標籤往下比),外層節點身分不變,串流中的那則只是文字變長;對不上的才換新。__h = 這一列上次畫的原樣(還沒套 data-sty)
   const tlKey = (c) => (c.nodeType === 1 ? c.outerHTML : '#' + c.nodeValue);
-  const TLM = { renders: 0, fresh: 0, kept: 0, morphed: 0, skipped: 0, hide: false, boxMorphed: 0 }; // 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)
+  // 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)
+  const TLM = { renders: 0, fresh: 0, kept: 0, morphed: 0, skipped: 0, hide: false, boxMorphed: 0 };
   const TL_STATE = /\b(fold|open|on|unread|live|warn|stall|has-err|sel|hl|new)\b/g;
   const FK_CTL = /^(INPUT|TEXTAREA|SELECT)$/; // 輸入框類:值、勾選是活的,不照 HTML 判斷一不一樣 ⇒ 本身不配(整個換新);裡面有的那一塊每次都就地改(改到輸入框類就換新)
   const fkCtl = (c) => c.nodeType === 1 && FK_CTL.test(c.tagName);

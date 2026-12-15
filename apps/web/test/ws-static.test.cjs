@@ -8489,7 +8489,7 @@ const shortcutChecks = (async () => {
   }
   const doc = { activeElement: null, createElement: (t) => new El(t) };
   const ctx = vm.createContext({ document: doc, applySty: (o) => { const v = o.getAttribute('data-sty'); if (v == null) return; o.removeAttribute('data-sty'); o.stySet = v; } });
-  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n(?:  const (?:FK_CTL|fkCtl|fkHasCtl) = [^\n]*\n)*/) || [''])[0];
+  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n(?:  \/\/ [^\n]*\n)?  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n(?:  const (?:FK_CTL|fkCtl|fkHasCtl) = [^\n]*\n)*/) || [''])[0];
   vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + tlPre + fnSrc('tlRowKey') + fnSrc('tlMorph') + fnSrc('tlPatch') + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet, tlPatch, TLM };', ctx);
   const F = ctx.F;
   ok(typeof F.fkTake === 'function' && typeof F.fkSet === 'function' && typeof F.fkSync === 'function', 'reason: fk_fns_missing');
