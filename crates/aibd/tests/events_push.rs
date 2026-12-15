@@ -153,7 +153,15 @@ async fn a_stream_from_now_sends_only_the_types_it_named() {
         "reason: other_type_sent {got}"
     );
 
-    for q in ["?types=Seat.Opened", "?from=then", "?from=now&cursor=1"] {
+    // b58db / 9ad07 12-16: a parameter the stream does not take, or one that does not read
+    for q in [
+        "?types=Seat.Opened",
+        "?from=then",
+        "?from=now&cursor=1",
+        "?typez=seat.opened",
+        "?cursor=1&since=now",
+        "?cursor=abc",
+    ] {
         let t3 = token.clone();
         let said = tokio::task::spawn_blocking(move || {
             let mut s = open_q(addr, &t3, q, None);

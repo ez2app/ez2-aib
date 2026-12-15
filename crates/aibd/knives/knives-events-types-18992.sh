@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# TY1–TY10 (18992 12-16; b58db via 9ad07 12-16, the stuck-alert page's stream): the event stream
+# TY1–TY12 (18992 12-16; b58db via 9ad07 12-16, the stuck-alert page's stream): the event stream
 # takes types= (the rule GET /api/v1/events reads it by) and sends only those types, stored or
 # pushed; one naming only pushed types reads no stored event and listens to no unnamed push;
 # from=now starts after the newest stored event; a bad types / from / cursor with from is refused.
@@ -34,3 +34,7 @@ live '    let mut cursor = start_at(&headers, newest.or(q.cursor));' '    let mu
 live '        (Some("now"), Some(_)) => return bad("cursor with from"),' '        (Some("now"), Some(_)) => true,'
 # TY10 a from other than now taken (reason: bad_query_taken)
 live '        (Some(_), _) => return bad("from"),' '        (Some(_), _) => false,'
+# TY11 (b58db / 9ad07 12-16) a parameter the stream does not take is taken (reason: bad_query_taken)
+live '#[serde(deny_unknown_fields)]' '#[serde(rename_all = "snake_case")]'
+# TY12 a parameter that does not read is taken as none (reason: bad_query_taken)
+live '    let Ok(Query(q)) = q else {' '    let Ok(Query(q)) = q.or_else(|_| serde_json::from_str("{}").map(Query)) else {'

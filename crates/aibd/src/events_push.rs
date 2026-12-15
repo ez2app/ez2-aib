@@ -157,7 +157,10 @@ pub fn close() {
     woke();
 }
 
+/// b58db / 9ad07 12-16: a parameter this stream does not take is refused (400), so a page can tell
+/// an aibd that reads `types=` / `from=` from an older one that would have sent everything.
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StreamQuery {
     cursor: Option<i64>,
     aggregate_id: Option<String>,
@@ -214,7 +217,7 @@ pub async fn stream(
     State(st): State<AppState>,
     Extension(c): Extension<crate::guard::Caller>,
     headers: HeaderMap,
-    Query(q): Query<StreamQuery>,
+    q: Result<Query<StreamQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
     let Some(tick) = TICK.get() else {
         return crate::guard::error_response(
@@ -229,6 +232,10 @@ pub async fn stream(
             &format!("{field} is not one this stream takes"),
             &crate::guard::request_id(),
         )
+    };
+    // a parameter not taken, or one that does not read (cursor=abc): 400 in the API's shape
+    let Ok(Query(q)) = q else {
+        return bad("a parameter");
     };
     let Some(kinds) = Kinds::of(q.types.as_deref()) else {
         return bad("types");
