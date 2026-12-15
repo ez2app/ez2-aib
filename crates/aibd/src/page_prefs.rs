@@ -180,6 +180,31 @@ mod tests {
         json!({"type": "prefs_set", "name": name, "expected_revision": rev, "value": value})
     }
 
+    /// afb95 REVIEW-batch-1216 2②: the act's gate reads NAMES, so every name kept here (one
+    /// added later too) is set by the built-in page in this pairing only.
+    #[test]
+    fn every_name_kept_here_is_set_by_the_built_in_page_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find(concat!("Some(crate::contacts_api::", "PREFS_SET) => {"))
+            .unwrap();
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        assert!(
+            arm.contains(concat!(
+                ".is_some_and(|n| crate::page_prefs::",
+                "NAMES.contains(&n));"
+            )),
+            "reason: gate_not_by_names"
+        );
+        assert!(
+            arm.contains(concat!(
+                "if page.carried || held_as_user_page(",
+                "&page).await {"
+            )),
+            "reason: gate_lets_pages_write"
+        );
+    }
+
     /// A pin list is kept in the person's order, by revision; a stale revision is 409 and
     /// changes nothing; the two lists are apart; a broken file is never overwritten.
     #[test]

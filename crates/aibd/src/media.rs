@@ -305,14 +305,82 @@ fn webp_strip(b: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The one GIF application extension kept: the loop count of an animation.
+const GIF_LOOP: &[u8; 11] = b"NETSCAPE2.0";
+
+/// Where a GIF's data sub-blocks starting at `i` end (after their 0 terminator).
+fn gif_blocks_end(b: &[u8], mut i: usize) -> Option<usize> {
+    loop {
+        let n = usize::from(*b.get(i)?);
+        i = i.checked_add(1)?;
+        if n == 0 {
+            return Some(i);
+        }
+        i = i.checked_add(n)?;
+    }
+}
+
+/// A GIF without its application extensions (XMP rides in one, `XMP DataXMP`; the loop count's
+/// `NETSCAPE2.0` kept) and its comments (afb95 REVIEW-batch-1216 N1); `None` when it has none
+/// or its blocks do not read to the trailer.
+fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
+    let table = |packed: u8| {
+        if packed & 0x80 == 0 {
+            0
+        } else {
+            3usize << ((packed & 7) + 1)
+        }
+    };
+    let mut i = 13usize.checked_add(table(*b.get(10)?))?;
+    let (head, mut keep, mut dropped) = (i, Vec::new(), false);
+    loop {
+        match *b.get(i)? {
+            0x3b => break,
+            0x21 => {
+                let label = *b.get(i + 1)?;
+                let end = gif_blocks_end(b, i + 2)?;
+                let app = label == 0xff;
+                let looped =
+                    app && b.get(i + 2) == Some(&11) && b.get(i + 3..i + 14) == Some(&GIF_LOOP[..]);
+                if (app && !looped) || label == 0xfe {
+                    dropped = true;
+                } else {
+                    keep.push((i, end));
+                }
+                i = end;
+            }
+            0x2c => {
+                let at = i;
+                i = i.checked_add(10)?.checked_add(table(*b.get(i + 9)?))?;
+                // the LZW code size, then the pixels' sub-blocks
+                let end = gif_blocks_end(b, i.checked_add(1)?)?;
+                keep.push((at, end));
+                i = end;
+            }
+            _ => return None,
+        }
+    }
+    if !dropped {
+        return None;
+    }
+    let mut out = b.get(..head)?.to_vec();
+    for (at, end) in keep {
+        out.extend_from_slice(b.get(at..end)?);
+    }
+    out.extend_from_slice(b.get(i..)?);
+    Some(out)
+}
+
 /// `b` without what may say where or by what it was taken (9ad07 12-16 condition E): a JPEG's
-/// APP1 / APP13, a PNG's eXIf and text chunks, a WebP's EXIF and XMP (its VP8X flags told).
-/// `b` as it is when it has none, when its parts do not read, and for a GIF: never cut short.
+/// APP1 / APP13, a PNG's eXIf and text chunks, a WebP's EXIF and XMP (its VP8X flags told), a
+/// GIF's application extensions but its loop count, and its comments. `b` as it is when it has
+/// none and when its parts do not read: never cut short.
 pub fn without_meta(b: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     let stripped = match sniff(b) {
         Some("image/jpeg") => jpeg_strip(b),
         Some("image/png") => png_strip(b),
         Some("image/webp") => webp_strip(b),
+        Some("image/gif") => gif_strip(b),
         _ => None,
     };
     match stripped {
@@ -1539,6 +1607,46 @@ mod tests {
                 "reason: changed_what_had_none"
             );
         }
+    }
+
+    /// afb95 REVIEW-batch-1216 N1: a GIF's XMP (an application extension) and comment go, its
+    /// loop count (NETSCAPE2.0), screen, frame and pixels stay byte for byte.
+    #[test]
+    fn a_gifs_xmp_and_comment_go_and_its_loop_count_stays() {
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[3, 0, 2, 0, 0x80, 0, 0]); // 3 x 2, a table of 2 colours
+        gif.extend_from_slice(&[0, 0, 0, 255, 255, 255]);
+        let looped = [b"\x21\xff\x0bNETSCAPE2.0".as_slice(), &[3, 1, 0, 0, 0]].concat();
+        gif.extend_from_slice(&looped);
+        let xmp = [b"\x21\xff\x0bXMP DataXMP".as_slice(), b"\x05GPS!!\x00"].concat();
+        gif.extend_from_slice(&xmp);
+        gif.extend_from_slice(b"\x21\xfe\x03GPS\x00");
+        let frame = [
+            b"\x21\xf9\x04\x00\x00\x00\x00\x00".as_slice(),
+            &[0x2c, 0, 0, 0, 0, 3, 0, 2, 0, 0],
+            &[2, 2, 0x44, 0x01, 0],
+        ]
+        .concat();
+        gif.extend_from_slice(&frame);
+        gif.push(0x3b);
+        assert_eq!(size_of(&gif), Some((3, 2)), "reason: gif_size");
+        let out = without_meta(&gif).into_owned();
+        assert!(!out.windows(3).any(|w| w == b"GPS"), "reason: gif_xmp_kept");
+        assert!(!out.windows(3).any(|w| w == b"XMP"), "reason: gif_xmp_kept");
+        assert_eq!(
+            out,
+            [&gif[..19], &looped[..], &frame[..], &[0x3b]].concat(),
+            "reason: gif_rest_changed"
+        );
+        // one with only its loop count: as it is
+        let plain = [&gif[..19], &looped[..], &frame[..], &[0x3b]].concat();
+        assert!(
+            matches!(without_meta(&plain), std::borrow::Cow::Borrowed(_)),
+            "reason: gif_loop_dropped"
+        );
+        // blocks that do not read to the trailer: as it is
+        let cut = &gif[..gif.len() - 3];
+        assert!(matches!(without_meta(cut), std::borrow::Cow::Borrowed(_)));
     }
 
     /// A picture kept before its place was taken out at the door is read back without it.

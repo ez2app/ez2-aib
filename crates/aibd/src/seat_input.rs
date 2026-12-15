@@ -1103,18 +1103,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             return crate::contacts_api::contact_set(st, body, me).await;
         }
         Some(crate::contacts_api::PREFS_SET) => {
-            // 9ad07 DESIGN-r40-pick-recent: the pins are the person's; a page an AI can write
-            // (a user folder's) or one carried over an update does not set them (afb95)
-            let pins = body
+            // afb95 REVIEW-batch-1216 2②: every name page_prefs keeps (its NAMES, the pins and
+            // any added later) is the person's: a page an AI can write (a user folder's) or one
+            // carried over an update sets none
+            let page_pref = body
                 .get("name")
                 .and_then(Value::as_str)
                 .is_some_and(|n| crate::page_prefs::NAMES.contains(&n));
-            if pins {
+            if page_pref {
                 if page.carried || held_as_user_page(&page).await {
                     return refuse(
                         StatusCode::FORBIDDEN,
                         "page_only",
-                        "the pins are set from the built-in page in this pairing only",
+                        "the page's settings are set from the built-in page in this pairing only",
                     );
                 }
                 return crate::contacts_api::pins_set(st, body).await;

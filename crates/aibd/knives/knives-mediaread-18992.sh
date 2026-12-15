@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# MR1–MR17 (afb95 TABLE-chat-access-afb95-1216 §5; 9ad07 12-16 condition E): GET
+# MR1–MR20 (afb95 TABLE-chat-access-afb95-1216 §5; 9ad07 12-16 condition E): GET
 # /api/v1/media/{id} gives a picture on a post to the built-in page and a carried pairing's page
 # only, with nosniff, default-src 'none' and private, no-store; a picture's place and camera are
-# taken out; one too many pixels is refused; a picture on a post, or kept within the hour, is
+# taken out (a GIF's XMP and comment too, its loop count kept); one too many pixels is refused; a picture on a post, or kept within the hour, is
 # never pruned. Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -75,3 +75,9 @@ rd crates/aibd/src/threads.rs '        if let Some(meta) = p.item.get("media_met
 # MR17 a picture's size is not read from its header (red on no_meta)
 rd "$M" '                let (w, h) = size_of(&b).unzip();' \
         '                let (w, h) = size_of(&b).filter(|_| false).unzip();'
+# MR18 (afb95 REVIEW-batch-1216 N1) a GIF's XMP kept (red on gif_xmp_kept)
+un '        Some("image/gif") => gif_strip(b),' '        Some("image/gif") => gif_strip(b).filter(|_| false),' a_gifs_xmp_and_comment_go_and_its_loop_count_stays
+# MR19 a GIF's loop count dropped with the rest (red on gif_rest_changed)
+un '                if (app && !looped) || label == 0xfe {' '                if (app && !(looped && false)) || label == 0xfe {' a_gifs_xmp_and_comment_go_and_its_loop_count_stays
+# MR20 a GIF's comment kept (red on gif_xmp_kept)
+un '                if (app && !looped) || label == 0xfe {' '                if (app && !looped) || label == 0xfd {' a_gifs_xmp_and_comment_go_and_its_loop_count_stays
