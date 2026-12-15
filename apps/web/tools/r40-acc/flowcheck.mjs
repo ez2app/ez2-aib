@@ -32,7 +32,7 @@ const tree = await get(`/api/v1/dev-flow/projects/${pid}/tree`);
 fs.writeFileSync(`${out}/tree-api.json`, JSON.stringify(tree, null, 1));
 
 // 2. 開頁
-const CHROME = process.env.R40_CHROME || '/Users/andyimkt/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const CHROME = process.env.R40_CHROME || (process.env.HOME || '') + '/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const prof = fs.mkdtempSync('/tmp/r40flow-prof-'), PORT = Number(process.env.R40_CDP_PORT || 9491);
 const c = spawn(CHROME, ['--headless', '--disable-gpu', `--user-data-dir=${prof}`, `--remote-debugging-port=${PORT}`, '--lang=zh-TW', 'about:blank'], { stdio: 'ignore' }); KIDS.add(c);
 let t; for (let i = 0; i < 40 && !t; i++) { await zz(250); try { t = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((x) => x.type === 'page'); } catch {} }

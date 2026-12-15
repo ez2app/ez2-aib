@@ -13,7 +13,7 @@ const [accFile, out] = process.argv.slice(2);
 if (!accFile || !out) { console.error('用法: node entrywalk.mjs <acc.json> <截圖夾>'); process.exit(2); }
 const acc = JSON.parse(fs.readFileSync(accFile, 'utf8')), BASE = acc.url.replace(/\/$/, ''), TOK = fs.readFileSync(acc.token, 'utf8').trim();
 fs.mkdirSync(out, { recursive: true });
-const CHROME = process.env.R40_CHROME || '/Users/andyimkt/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const CHROME = process.env.R40_CHROME || (process.env.HOME || '') + '/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const zz = (ms) => new Promise((r) => setTimeout(r, ms));
 const res = [];
 const want = (k, v, why = '') => { res.push((v ? 'ok   ' : 'FAIL ') + k + (why && !v ? ' — ' + why : '')); };

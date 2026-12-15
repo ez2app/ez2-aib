@@ -9,7 +9,7 @@ for (const ev of ['exit', 'SIGINT', 'SIGTERM', 'uncaughtException', 'unhandledRe
 const [html, accFile, out] = process.argv.slice(2);
 const acc = JSON.parse(fs.readFileSync(accFile, 'utf8')), cred = fs.readFileSync(acc.cred, 'utf8').trim();
 fs.mkdirSync(out, { recursive: true });
-const CHROME = process.env.R40_CHROME || '/Users/andyimkt/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const CHROME = process.env.R40_CHROME || (process.env.HOME || '') + '/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const PORT = Number(process.env.R40_CDP_PORT || 9499), prof = fs.mkdtempSync('/tmp/r40real-prof-');
 const c = spawn(CHROME, ['--headless', '--disable-gpu', `--user-data-dir=${prof}`, `--remote-debugging-port=${PORT}`, '--lang=zh-TW', 'about:blank'], { stdio: 'ignore' }); KIDS.add(c);
 const zz = (ms) => new Promise((r) => setTimeout(r, ms));

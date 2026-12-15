@@ -13,7 +13,7 @@ if (!base || !got || !out) { console.error('用法: node shotdiff.mjs <shots40> 
 const LIMIT = Number(process.env.R40_DIFF_LIMIT || 0.5); // %
 // r40b 的截圖底下有 54px 的預覽工具列(position:fixed,#app 高 = 視窗 − 54);真頁面用 (W, H−54) 截,基準圖切掉底下 54px 再比
 const CROP = Number(process.env.R40_CROP_BOTTOM ?? 54);
-const CHROME = process.env.R40_CHROME || '/Users/andyimkt/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const CHROME = process.env.R40_CHROME || (process.env.HOME || '') + '/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const PORT = Number(process.env.R40_CDP_PORT || 9493);
 const masks = maskFile ? JSON.parse(fs.readFileSync(maskFile, 'utf8')) : {};
 // R40_EMIT_MASK=<檔>:把這次有差的地方寫成遮罩(用來量 r40b 自己重跑一次會動的區塊)

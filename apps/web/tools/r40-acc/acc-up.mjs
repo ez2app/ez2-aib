@@ -18,7 +18,7 @@ const [AIBD, FAKE] = A;
 if (!AIBD || !FAKE || !fs.existsSync(AIBD) || !fs.existsSync(FAKE)) { console.error('用法: node acc-up.mjs <aibd> <aibd-fake-provider> [--port N] [--dir D] [--seed data.json]'); process.exit(2); }
 const PREVIEW = A.includes('--preview'), PORT = Number(opt('--port', 7461)), DIR = path.resolve(opt('--dir', '/tmp/r40acc')), SEED = opt('--seed', '');
 if (!DIR.startsWith('/tmp/')) { console.error('--dir 要在 /tmp 底下'); process.exit(2); }
-const CHROME = process.env.R40_CHROME || '/Users/andyimkt/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const CHROME = process.env.R40_CHROME || (process.env.HOME || '') + '/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const zz = (ms) => new Promise((r) => setTimeout(r, ms));
 const BASE = `http://127.0.0.1:${PORT}`;
 
