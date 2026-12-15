@@ -13,7 +13,7 @@ const col=(id)=>id==='andy'?'#e8b83a':COL[Math.max(0,ix(id))%COL.length];
 const BK={claude:'bc',codex:'bx',agy:'bg',grok:'bk',copilot:'bp'},BN={claude:'Claude',codex:'Codex',agy:'Antigravity',grok:'Grok',copilot:'Copilot'},bk=(id)=>{const k=seat(id)?.ai;return BK[k]?k:''};
 /* r40-chat C9:品牌小標移到 chat-brands.css */
 const bm=(id)=>bk(id)?`<span class="gz-bm ${BK[bk(id)]}"><i></i></span>`:'';
-const av=(id,c='')=>`<span class="gz-av ${c}" data-st="--c:${col(id)}" aria-hidden="true">${id==='andy'?IC.crown:E(ch(name(id)))}${c.includes('s')&&!c.includes('k')?'':bm(id)}</span>`;
+const av=(id,c='')=>`<span class="gz-av ${c}" data-st="--c:${col(id)}" aria-hidden="true">${id==='andy'?IC.crown:E(ch(name(id)))}${c.includes('s')&&!c.includes('k')?'':bm(id)+((window.parent.r40src&&window.parent.r40src.tag(id))||'')}</span>`;
 const hm=(t)=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const day=(t)=>{const d=new Date(t),n=new Date(),k=(x)=>x.toDateString();if(k(d)===k(n))return '今天';if(k(d)===k(new Date(n-864e5)))return '昨天';return (d.getMonth()+1)+'/'+d.getDate()};
 const one=(t)=>String(t||'').replace(/\s+/g,' ').trim();

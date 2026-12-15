@@ -353,4 +353,7 @@
   window.__r40Poke = () => { if (pokeT) return; pokeT = setTimeout(() => { pokeT = 0; pull(); }, 300); };
   const loop = () => { sync(); pull(); setTimeout(loop, document.hidden ? 30000 : 8000); };
   setTimeout(loop, 300);
+  // 對話框頭像左下的算力來源小標(外框 r40-src.js 畫的):點它在捕獲階段交給外框開選來源的窗，頭像的單擊 / 雙擊照舊
+  const srcClick = (e) => { try { if (parent.r40src) parent.r40src.onClick(e); } catch (x) { /* 外框還沒載好 */ } };
+  for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) addEventListener(k, srcClick, true);
 })();

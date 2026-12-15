@@ -338,3 +338,15 @@ k r40/r40-extra.css "--gold-hov:#132435;--gold-cap:#0a1218;" "--gold-hov:#132435
 k r40/r40-extra.css ";--gold-arrow:#68d39a}" "}"
 # CK169 淺色藍的深字沒換(還是深金)(r40_look_css)
 k r40/r40-extra.css "--gold-ink:#fff;--gold-tx:#1a56a8}" "--gold-ink:#fff}"
+# CK170 算力來源小標不照實際上色(到上限 / 快用完也畫綠)(r40_src_tag_kinds;9ad07 SPEC-host-plugin-seat-source A)
+k r40/r40-src.js "const st = atLimit(a) ? 'lim' : away || nearLimit(a) ? 'warn' : 'ok';" "const st = 'ok';"
+# CK171 讀不到這一席的來源還留一個空小標的位子不藏(r40_src_unknown_hidden)
+k r40/r40-src.js "if (!x) return \`<span class=\"r40src\" data-r40src=\"\${esc(id)}\" hidden></span>\`;" "if (!x) return '<span class=\"r40src\"></span>';"
+# CK172 指定那組到上限、暫用下一組不出警告色(r40_src_pinned_away)
+k r40/r40-src.js "const away = !!(pin && pin.id !== a.id && atLimit(pin))" "const away = false"
+# CK173 選「預設」不送 ids:null(r40_src_pin_act)
+k r40/r40-src.js "act: (key, id) => ['seat_acct_order', { seat_id: key, ids: id ? [id] : null }]," "act: (key, id) => ['seat_acct_order', { seat_id: key, ids: [id] }],"
+# CK174 點兩下小標漏給頭像(打開本席)(r40_src_click_eaten)
+k r40/r40-src.js "  for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) window.addEventListener(k, onClick, true);" "  window.addEventListener('click', onClick, true);"
+# CK175 外框沒載 r40-src.js(r40_src_hooked)
+k r40/r40-data.js "sc.src = 'r40-src.js';" "sc.src = '';"

@@ -203,6 +203,8 @@ css = once(css, ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 2
   const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(f3cb55|dfac2c|231a05|2b2514|14110a|8a6300)(?![0-9a-f])/i); if (left) { console.error('S30:還有寫死的金色 ' + left[0]); process.exit(1); }
   css = once(css, ":root{--gold2:#f6d778;", ":root{--gold-hi:#f3cb55;--gold-lo:#dfac2c;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold2:#f6d778;", 'S30');
 }
+// S31(b58db 12-15,9ad07 SPEC-host-plugin-seat-source A):左欄頭像左下 = 算力來源小標(r40-src.js 畫;右下品牌照舊)。r40-src 沒載好就不畫
+js = once(js, '<span class="sbm k-${o.brand}"><i></i></span></span>`;', '<span class="sbm k-${o.brand}"><i></i></span>${window.r40src?window.r40src.tag(o.code):\'\'}</span>`;', 'S31');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

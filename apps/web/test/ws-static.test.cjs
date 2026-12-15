@@ -14222,6 +14222,43 @@ lateChecks.push((async () => {
   ok(JSON.stringify(a.acts[0]) === '["session_stop",{"session_id":"se1"}]' && JSON.stringify(b.acts[0]) === '["seat_restart",{"seat_id":"seat_41eda0123456789a","idem_key":"u1"}]', 'reason: r40_seat_power_act_shape ' + JSON.stringify([a.acts, b.acts]));
   ok(rd.includes("sw.src = 'r40-seat.js';") && sw.includes("${s.run || !s.canGo || busy ? 'disabled' : ''}>開啟本席") && sw.includes("${!s.run || !s.canStop || busy ? 'disabled' : ''}>關閉本席"), 'reason: r40_seat_power_lit (static)');
 })());
+// r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)
+lateChecks.push((async () => {
+  const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');
+  const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), gp = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8');
+  const W = {}, box = { innerHTML: '', querySelector: () => null }, acts = [];
+  const ctx = { window: {}, sessionStorage: { getItem: () => '' }, fetch: () => Promise.reject(new Error('no')), setInterval: () => 0, Date, Promise, String, Math, Number, Object, Array, JSON,
+    document: { hidden: false, getElementById: () => box, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} }, S: { open: [{ code: 'aaaaa', n: '主軸' }] } };
+  ctx.window.addEventListener = (t, f) => { W[t] = f; };
+  ctx.window.r40owner = { act: async (t, b) => { acts.push([t, b]); return {}; }, said: () => '' };
+  vm.createContext(ctx); vm.runInContext(sc, ctx);
+  const X = ctx.window.r40src, now = Math.floor(Date.now() / 1000);
+  const D = (pin) => ({ providers: [{ provider: 'claude', accounts: [
+    { id: 'claude:first', first: true, method: 'oauth', state: 'ok', usage: [{ name: 'seven_day', used_pct: 45 }] },
+    { id: 'claude:k1', method: 'api_key', label: 'K1', key_last4: '9f3a', state: 'ok', cap_usd: 50, spent_usd: 42 },
+    { id: 'claude:o2', method: 'oauth', label: 'G', state: 'ok', limited_until: now + 3600 },
+    { id: 'claude:k2', method: 'api_key', label: 'K2', state: 'ok', spent_usd: 1 }] }],
+    seat_orders: pin || {}, seat_running: { seat_aaaaa0123456789a: 'claude:first', seat_bbbbb0123456789a: 'claude:k1', seat_ccccc0123456789a: 'claude:o2', seat_ddddd0123456789a: 'claude:k2' } });
+  X._set(D());
+  const t = (id) => X.tag(id);
+  ok(t('aaaaa').includes('class="r40src k-sub st-ok"') && t('bbbbb').includes('class="r40src k-key st-warn"') && t('ccccc').includes('class="r40src k-sub st-lim"') && t('seat_ddddd0123456789a').includes('class="r40src k-key st-ok"')
+    && t('bbbbb').includes('本月已用 $42.00 / 上限 $50.00') && t('ccccc').includes('到上限 · '), 'reason: r40_src_tag_kinds ' + t('bbbbb'));
+  ok(/^<span class="r40src" data-r40src="zzzzz" hidden><\/span>$/.test(t('zzzzz')), 'reason: r40_src_unknown_hidden ' + t('zzzzz'));
+  X._set({ providers: D().providers }); const noSR = t('aaaaa');
+  ok(noSR.includes(' hidden>'), 'reason: r40_src_needs_seat_running ' + noSR);
+  // 指定 o2(到上限)但在跑 k2 = 暫用 → 警告色;指定 k2(能用)但在跑 first = 等下次重開，不是警告
+  X._set(D({ seat_ddddd0123456789a: { provider: 'claude', custom: ['claude:o2'] }, seat_aaaaa0123456789a: { provider: 'claude', custom: ['claude:k2'] } }));
+  const away = t('ddddd'), wait = t('aaaaa');
+  ok(away.includes('st-warn') && away.includes('指定的「G」到上限 · ') && away.includes('照順序暫用這一組') && wait.includes('st-ok') && wait.includes('已指定「K2」,這一席下次重開時換過去'), 'reason: r40_src_pinned_away ' + away + wait);
+  ok(JSON.stringify(X._pin.act('seat_a', 'claude:k2')) === '["seat_acct_order",{"seat_id":"seat_a","ids":["claude:k2"]}]' && JSON.stringify(X._pin.act('seat_a', '')) === '["seat_acct_order",{"seat_id":"seat_a","ids":null}]'
+    && X._pin.get({ seat_pinned: { s: 'claude:k1' }, seat_orders: { s: { custom: ['claude:k2'] } } }, 's') === 'claude:k1' && !X._pin.can({ providers: [] }), 'reason: r40_src_pin_act');
+  // 小標的點擊在捕獲階段吃掉(頭像的單擊 / 雙擊不收到)
+  let stop = 0; const ev = (type, hit) => ({ type, target: { closest: () => (hit ? { hidden: false, dataset: { r40src: 'aaaaa' } } : null) }, preventDefault() {}, stopImmediatePropagation() { stop++; } });
+  for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) { if (W[k]) W[k](ev(k, true)); if (W[k]) W[k](ev(k, false)); }
+  ok(stop === 4 && W.click === X.onClick, 'reason: r40_src_click_eaten ' + stop);
+  ok(rd.includes("sc.src = 'r40-src.js';") && sh.includes("${window.r40src?window.r40src.tag(o.code):''}</span>`;") && gp.includes("bm(id)+((window.parent.r40src&&window.parent.r40src.tag(id))||'')}</span>`;")
+    && cd.includes("for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) addEventListener(k, srcClick, true);") && rd.includes("'seat.src': { why: 'not_wired'"), 'reason: r40_src_hooked');
+})());
 // r40 AI 登入的 OAuth(b58db 12-15;9ad07 排):加一組(acct_add method oauth)/ 重綁(provider_relogin + account_id)照 ws.js relogin()
 lateChecks.push((async () => {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');

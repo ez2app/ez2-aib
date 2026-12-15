@@ -15,7 +15,7 @@
   },
   "shell.js": {
    "tool": "r40-split",
-   "sha256": "1e584cf1c3381bf0ebff8ee506ad31ca5be598526ff3a83ec06588e5904f61ea"
+   "sha256": "ba2eead4afa76c84353712194795616614375de83bc45455ac9126a1c95b449a"
   },
   "chat-brands.css": {
    "tool": "r40-chat",
@@ -39,7 +39,7 @@
   },
   "chat-group40.js": {
    "tool": "r40-chat",
-   "sha256": "35fee653bf596ce6c4e9d2b1e0cab21bd689af099698ef2cf18286c184c7634d"
+   "sha256": "742397e2fe45984f66541c1b9acd7bc234c02cda1f5dc04e869b241ac8a42f5f"
   },
   "chat-lock40.js": {
    "tool": "r40-chat",

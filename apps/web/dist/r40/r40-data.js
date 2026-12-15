@@ -37,6 +37,7 @@
     'theme.more': { why: 'no_backend', say: '佈景的重點色與字的大小' },
     // 39ac5 12-15 查過:aibd 沒有翻語系的 act 或讀口(也沒有語系包的讀寫),不是「還沒接」是後端沒有
     'lang.add': { why: 'no_backend', say: '用自己的 AI 翻新語系(AIB 還沒有翻譯語系的功能)' },
+    'seat.src': { why: 'not_wired', say: '頭像左下的算力來源:指定某一組要 aibd 的 seat_pinned 或 seat_orders(18992 設計中);這台 aibd 沒有,小標照常顯示實際來源,只是不能換' },
     'theme.size': { why: 'not_wired', say: '佈景的字的大小:r40 的字都寫死 px,要先改成跟著一個大小變數(shell.css / chat.css),整頁 zoom 會讓量位置擺的窗跑掉' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
@@ -195,6 +196,10 @@
     const sw = document.createElement('script');
     sw.src = 'r40-seat.js';
     document.body.append(sw);
+    // 頭像左下的算力來源小標與選來源的窗(r40-src.js;9ad07 SPEC-host-plugin-seat-source A)。shell.js 的 sav() 叫它,要先載
+    const sc = document.createElement('script');
+    sc.src = 'r40-src.js';
+    document.body.append(sc);
     const s = document.createElement('script');
     s.src = 'shell.js';
     s.onload = () => {
