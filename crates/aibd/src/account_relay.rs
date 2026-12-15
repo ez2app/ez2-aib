@@ -1014,7 +1014,8 @@ pub fn promote_on_success(seat_id: &str) {
     }
     let _g = lock();
     let mut book = read_book(&home);
-    let Some(acct_id) = book.seats.get(seat_id).cloned() else {
+    // the account the seat's program ran the turn on (9ad07 pv22b C), not the book's next one
+    let Some(acct_id) = known_in_use(&book, seat_id) else {
         return;
     };
     let Some(fam) = acct_id.split(':').next().map(str::to_owned) else {
@@ -1158,8 +1159,253 @@ pub fn limit_of(q: &Value, now: u64) -> Option<u64> {
             .filter_map(|w| w["resets_at"].as_u64())
             .filter(|r| *r > now)
             .max()
-            .unwrap_or(now + 3600),
+            .unwrap_or(now + GUESS_S),
     )
+}
+
+/// How long an account is taken as full when its limit's own words say no time (9ad07 pv22b
+/// 1): the account's next reading replaces it ([`reading_in_book`]).
+pub const GUESS_S: u64 = 3600;
+
+/// The offset (seconds east of UTC) of a zone a limit's words name: only zones with no summer
+/// time, so the offset is the same every day of the year; any other zone is not guessed.
+fn zone_offset(name: &str) -> Option<i64> {
+    match name.to_ascii_lowercase().as_str() {
+        "utc" | "etc/utc" | "gmt" | "etc/gmt" | "z" => Some(0),
+        "asia/taipei" | "asia/shanghai" | "asia/hong_kong" | "asia/singapore"
+        | "asia/kuala_lumpur" | "asia/manila" => Some(8 * 3600),
+        "asia/tokyo" | "asia/seoul" => Some(9 * 3600),
+        _ => None,
+    }
+}
+
+/// Days since 1970-01-01 of a civil date (proleptic Gregorian).
+fn days_of(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The civil year of a day count since 1970-01-01.
+fn year_of(days: i64) -> i64 {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    yoe + era * 400 + i64::from(m <= 2)
+}
+
+/// Leading ASCII digits of `s` (at most `max`) as a number, and the rest.
+fn digits(s: &str, max: usize) -> Option<(i64, &str)> {
+    let n = s.bytes().take(max).take_while(u8::is_ascii_digit).count();
+    if n == 0 {
+        return None;
+    }
+    Some((s[..n].parse().ok()?, &s[n..]))
+}
+
+/// `12pm`, `3:30am`, `00:00`: seconds into the day, and the rest.
+fn clock(s: &str) -> Option<(i64, &str)> {
+    let (h, rest) = digits(s, 2)?;
+    let (mi, rest) = match rest.strip_prefix(':') {
+        Some(r) => {
+            let (mi, r) = digits(r, 2)?;
+            (mi, r)
+        }
+        None => (0, rest),
+    };
+    let (h, rest) = if let Some(r) = rest.strip_prefix("am") {
+        ((1..=12).contains(&h).then_some(h % 12)?, r)
+    } else if let Some(r) = rest.strip_prefix("pm") {
+        ((1..=12).contains(&h).then_some(h % 12 + 12)?, r)
+    } else {
+        (h, rest)
+    };
+    ((0..24).contains(&h) && (0..60).contains(&mi)).then_some((h * 3600 + mi * 60, rest))
+}
+
+/// The zone after the time: `(Asia/Taipei)` or a bare word (`UTC.`).
+fn zone_after(s: &str) -> Option<i64> {
+    let s = s.trim_start();
+    let word = match s.strip_prefix('(') {
+        Some(r) => &r[..r.find(')')?],
+        None => s
+            .split(|c: char| c.is_whitespace() || matches!(c, '.' | ',' | ';' | ')'))
+            .next()?,
+    };
+    zone_offset(word.trim())
+}
+
+/// When a limit's own words say it frees (Unix seconds, after `now`), read from the CLI's or the
+/// API's sentence (9ad07 pv22b 1): `resets 12pm (Asia/Taipei)`, `resets 3:30am (UTC)`,
+/// `resets Dec 18, 8pm (Asia/Taipei)`, `resets Dec 18 at 8pm (…)`, `regain access on
+/// 2027-01-01 at 00:00 UTC`. A zone not in [`zone_offset`], or none: `None`, never guessed.
+pub fn reset_from_text(line: &str, now: u64) -> Option<u64> {
+    let low = line.to_ascii_lowercase();
+    let now_i = i64::try_from(now).ok()?;
+    let at = if let Some(i) = low.find("regain access on ") {
+        let s = &low[i + "regain access on ".len()..];
+        let (y, s) = digits(s, 4)?;
+        let (m, s) = digits(s.strip_prefix('-')?, 2)?;
+        let (d, s) = digits(s.strip_prefix('-')?, 2)?;
+        if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+            return None;
+        }
+        let s = s.trim_start();
+        let s = s.strip_prefix("at ").unwrap_or(s);
+        let (secs, s) = clock(s.trim_start())?;
+        days_of(y, m, d) * 86_400 + secs - zone_after(s)?
+    } else {
+        let i = low.find("resets ")?;
+        let s = low[i + "resets ".len()..].trim_start();
+        const MONTHS: [&str; 12] = [
+            "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+        ];
+        let month = MONTHS
+            .iter()
+            .position(|m| s.starts_with(m))
+            .and_then(|p| i64::try_from(p).ok());
+        match month {
+            Some(m0) => {
+                let s = s.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+                let (d, s) = digits(s.trim_start(), 2)?;
+                if !(1..=31).contains(&d) {
+                    return None;
+                }
+                let s = s.trim_start_matches(',').trim_start();
+                let s = s.strip_prefix("at ").unwrap_or(s);
+                let (secs, s) = clock(s.trim_start())?;
+                let off = zone_after(s)?;
+                let year = year_of((now_i + off).div_euclid(86_400));
+                let at = |y| days_of(y, m0 + 1, d) * 86_400 + secs - off;
+                // a date already a day past is next year's (`resets Jan 2` said on Dec 31)
+                if at(year) + 86_400 < now_i {
+                    at(year + 1)
+                } else {
+                    at(year)
+                }
+            }
+            None => {
+                let (secs, s) = clock(s)?;
+                let off = zone_after(s)?;
+                let today = (now_i + off).div_euclid(86_400) * 86_400 - off;
+                if today + secs > now_i {
+                    today + secs
+                } else {
+                    today + secs + 86_400
+                }
+            }
+        }
+    };
+    u64::try_from(at).ok().filter(|t| *t > now)
+}
+
+/// The quota a limit's words say ([`saw_rate_limit`]): at its limit, until the time they say
+/// (none read: [`GUESS_S`], replaced by the account's next reading). `said` marks it as words,
+/// not a reading: it never shows as the account's usage and never frees an account.
+pub fn limit_said(line: &str, now: u64) -> Value {
+    let mut w = json!({"status": "limited"});
+    if let Some(r) = reset_from_text(line, now) {
+        w["resets_at"] = json!(r);
+    }
+    json!({"status": "limited", "windows": [w], "said": true})
+}
+
+/// A quota `q` seen for account `id` from `seat`, put in the book: at its limit ⇒ until the time
+/// it says (replacing what was kept, a guess or not) and the seat waits; a reading not at its
+/// limit ⇒ the account is free again. Words ([`limit_said`]) never free one. Whether the book
+/// changed.
+pub fn reading_in_book(b: &mut Book, id: &str, seat: &str, q: &Value, t: u64) -> bool {
+    match limit_of(q, t) {
+        Some(until) => {
+            let same =
+                b.limits.get(id).is_some_and(|l| l.until == until) && b.waiting.contains_key(seat);
+            b.limits.insert(id.to_owned(), Limit { until });
+            b.waiting.entry(seat.to_owned()).or_insert(t);
+            !same
+        }
+        None => {
+            let reading = q["said"].as_bool() != Some(true)
+                && q["windows"].as_array().is_some_and(|w| !w.is_empty());
+            reading && b.limits.remove(id).is_some()
+        }
+    }
+}
+
+/// The account each seat's running program was started with, by seat id (9ad07 pv22b C): the
+/// book's `seats` is the account a seat goes on with *next* and moves (a relay, a promote, a
+/// reclaim) while the program keeps the folder it started with, so what the program says is
+/// put on this one.
+fn running() -> &'static std::sync::Mutex<BTreeMap<String, String>> {
+    static R: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, String>>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+/// The account of `f` that `env` (a program's environment) runs: the one whose folder is its
+/// `f.env`; else the first.
+pub fn account_of_env(home: &Path, b: &Book, f: &Family, env: &[(String, String)]) -> String {
+    if let Some((_, v)) = env.iter().rev().find(|(k, _)| k == f.env) {
+        let p = Path::new(v);
+        if let Some(a) = b
+            .accounts
+            .iter()
+            .filter(|a| a.family == f.name)
+            .find(|a| folder_of(home, &a.id).as_deref() == Some(p))
+        {
+            return a.id.clone();
+        }
+    }
+    first_id(f.name)
+}
+
+/// A seat's program started with `env`: what it says from now on is its account's.
+pub fn started_with(seat_id: &str, family_name: &str, env: &[(String, String)]) {
+    let (Some(f), Some(home)) = (family(family_name), crate::plugins_page::home_now()) else {
+        return;
+    };
+    let id = account_of_env(&home, &read_book(&home), f, env);
+    running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(seat_id.to_owned(), id);
+}
+
+/// The account `seat` runs now: the one its program started with when aibd saw it start (of
+/// this family), else the book's, else the first.
+pub fn in_use_of(run: Option<&str>, b: &Book, seat: &str, family_name: &str) -> String {
+    let fam = format!("{family_name}:");
+    run.filter(|id| id.starts_with(&fam))
+        .map(str::to_owned)
+        .or_else(|| b.seats.get(seat).cloned())
+        .unwrap_or_else(|| first_id(family_name))
+}
+
+/// The account `seat` runs, when known: its program's start as aibd saw it, else the book's.
+fn known_in_use(b: &Book, seat: &str) -> Option<String> {
+    running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat)
+        .cloned()
+        .or_else(|| b.seats.get(seat).cloned())
+}
+
+/// [`in_use_of`] with this aibd's own record of the seat's start.
+pub fn in_use(b: &Book, seat: &str, family_name: &str) -> String {
+    let run = running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat)
+        .cloned();
+    in_use_of(run.as_deref(), b, seat, family_name)
 }
 
 /// Each account's last quota windows, as its own seats said them (since aibd started).
@@ -1219,16 +1465,13 @@ pub fn is_rate_limit_line(line: &str) -> bool {
 }
 
 /// Record a CLI rate-limit / quota-exceeded error for `seat_id` / `family_name` so `account_relay`
-/// marks that account limited (default 1h cooldown via [`limit_of`]) and relays to the next account.
+/// marks the account the seat runs limited until the time the error says ([`limit_said`]; none
+/// said: [`GUESS_S`], replaced by the account's next reading) and relays to the next account.
 pub fn saw_rate_limit(seat_id: Option<&str>, family_name: &str, line: &str) {
     if !is_rate_limit_line(line) {
         return;
     }
-    let q = json!({
-        "status": "limited",
-        "windows": [],
-    });
-    saw_quota(seat_id, family_name, &q);
+    saw_quota(seat_id, family_name, &limit_said(line, now()));
 }
 
 /// Record probed quota windows for a specific account id (e.g. secondary Antigravity accounts).
@@ -1242,7 +1485,9 @@ pub fn record_seen_usage(account_id: &str, rows: Vec<Value>) {
         .insert(account_id.to_owned(), Value::Array(rows));
 }
 
-/// Variant of [`saw_rate_limit`] when only `seat_id` is known (derives family from `book.seats`).
+/// Variant of [`saw_rate_limit`] when only `seat_id` is known: the family of the account its
+/// program started with, else of the book's (a seat on its family's first account has no book
+/// entry: then nothing is known and nothing is marked).
 pub fn saw_rate_limit_seat(seat_id: &str, line: &str) {
     if !is_rate_limit_line(line) {
         return;
@@ -1250,19 +1495,17 @@ pub fn saw_rate_limit_seat(seat_id: &str, line: &str) {
     let Some(home) = crate::plugins_page::home_now() else {
         return;
     };
-    let book = read_book(&home);
-    if let Some(fam) = book
-        .seats
-        .get(seat_id)
-        .and_then(|id| id.split(':').next())
-        .map(str::to_owned)
+    if let Some(fam) = known_in_use(&read_book(&home), seat_id)
+        .and_then(|id| id.split(':').next().map(str::to_owned))
     {
         saw_rate_limit(Some(seat_id), &fam, line);
     }
 }
 
-/// A seat said its account's quota (`usage::apply`): an account at its limit is written so new
-/// seats skip it, and the seat is marked to relay.
+/// A seat said its account's quota (`usage::apply`), put on the account the seat's program runs
+/// ([`in_use`], 9ad07 pv22b C): at its limit ⇒ written so new seats skip it, until the time it
+/// says, and the seat is marked to relay; a reading not at its limit frees the account
+/// ([`reading_in_book`]).
 pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     let (Some(seat), Some(_)) = (seat_id, family(family_name)) else {
         return;
@@ -1273,31 +1516,24 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     if !crate::plugins_page::builtin_on(&home, PLUGIN) {
         return;
     }
-    if let Some(w) = q["windows"].as_array() {
-        let id = read_book(&home)
-            .seats
-            .get(seat)
-            .cloned()
-            .unwrap_or_else(|| first_id(family_name));
+    let t = now();
+    let mut probe = read_book(&home);
+    let id = in_use(&probe, seat, family_name);
+    // words are not a reading: they never show as the account's usage
+    if let (Some(w), false) = (q["windows"].as_array(), q["said"].as_bool() == Some(true)) {
         seen()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(id, Value::Array(w.clone()));
+            .insert(id.clone(), Value::Array(w.clone()));
     }
-    let t = now();
-    let Some(until) = limit_of(q, t) else {
+    // nothing written when nothing changes (a reading comes with every turn)
+    if !reading_in_book(&mut probe, &id, seat, q, t) {
         return;
-    };
-    let _ = with_book(&home, |b| {
-        let id = b
-            .seats
-            .get(seat)
-            .cloned()
-            .unwrap_or_else(|| first_id(family_name));
-        b.limits.insert(id, Limit { until });
-        b.waiting.entry(seat.to_owned()).or_insert(t);
-    });
-    ensure_started(None);
+    }
+    let _ = with_book(&home, |b| reading_in_book(b, &id, seat, q, t));
+    if limit_of(q, t).is_some() {
+        ensure_started(None);
+    }
 }
 
 /// The relay of one seat that is waiting (`等接替`): which account it goes on with, written in
@@ -1312,11 +1548,8 @@ pub fn relay_pick(
         if !may_relay(b, seat, t) {
             return None;
         }
-        let from = b
-            .seats
-            .get(seat)
-            .cloned()
-            .unwrap_or_else(|| first_id(family_name));
+        // the account the seat's program runs (9ad07 pv22b C), not the book's next one
+        let from = in_use(b, seat, family_name);
         let to = b.relay_to(family_name, seat, &from, t, |id| usable(home, id))?;
         let direction = relay_direction(&b.ordered_with(family_name, Some(seat)), &from, &to);
         if to == first_id(family_name) {
@@ -1507,7 +1740,7 @@ fn handoff_read_back(st: &AppState, seat_id: &str, cwd: &str) -> Option<crate::s
 /// the stop and the start ([`relay_go`]) take a `Relayable`, never a seat's record: a seat that
 /// was not judged cannot be stopped for the next account, whatever the code around it does.
 mod judged {
-    use super::{family, first_id, may_relay, relay_mode, relay_ready, still_waits, Book};
+    use super::{family, in_use_of, may_relay, relay_mode, relay_ready, still_waits, Book};
 
     /// A seat that still waits and whose mode aibd itself may start: never a host seat, never a
     /// seat whose mode is not read ([`relay_mode`]). Made by [`waits`] only.
@@ -1532,20 +1765,27 @@ mod judged {
 
     /// Does the seat still wait, and may aibd start it by itself? Nothing is read or changed
     /// here: the record, the book and the time are the caller's.
+    #[cfg(test)]
     pub fn waits(
         seat_id: &str,
         meta: Option<&aib_store::SeatMeta>,
         book: &Book,
         now: u64,
     ) -> Result<Waits, &'static str> {
-        let from = meta.and_then(|m| {
-            family(&m.provider).map(|f| {
-                book.seats
-                    .get(seat_id)
-                    .cloned()
-                    .unwrap_or_else(|| first_id(f.name))
-            })
-        });
+        waits_running(seat_id, meta, book, None, now)
+    }
+
+    /// [`waits`] with the account the seat's program started with (`run`, 9ad07 pv22b C): the
+    /// seat waits while *that* one is full, whatever account the book names next.
+    pub fn waits_running(
+        seat_id: &str,
+        meta: Option<&aib_store::SeatMeta>,
+        book: &Book,
+        run: Option<&str>,
+        now: u64,
+    ) -> Result<Waits, &'static str> {
+        let from =
+            meta.and_then(|m| family(&m.provider).map(|f| in_use_of(run, book, seat_id, f.name)));
         // gone, not a relay family, or its own account freed: nothing to relay
         if !still_waits(
             meta.is_some(),
@@ -1627,7 +1867,12 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         .flatten();
     let t = now();
     let book = read_book(home);
-    let waits = match judged::waits(seat_id, meta.as_ref(), &book, t) {
+    let run = running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat_id)
+        .cloned();
+    let waits = match judged::waits_running(seat_id, meta.as_ref(), &book, run.as_deref(), t) {
         Ok(w) => w,
         Err(why) => {
             if why == "no_longer_waits" {
@@ -3826,6 +4071,148 @@ mod tests {
         assert_eq!(limit_of(&q, 100), None, "reason: under_limit_taken_full");
         let q = json!({"status": "rejected", "windows": [{"name": "x", "used_pct": 99.0}]});
         assert_eq!(limit_of(&q, 100), Some(3700));
+    }
+
+    /// 9ad07 pv22b 1: a limit's own words say when it frees; a zone not known, or none, is not
+    /// guessed (11:57:57 Asia/Taipei on 12-15, the weekly limit Andy saw free at 12:00).
+    #[test]
+    fn a_limit_frees_when_its_words_say() {
+        const NOW: u64 = 1_797_307_077; // 2026-12-15 11:57:57 +08
+        let weekly = "You've hit your weekly limit \u{b7} resets 12pm (Asia/Taipei)";
+        assert_eq!(
+            reset_from_text(weekly, NOW),
+            Some(1_797_307_200),
+            "reason: noon_not_read"
+        );
+        // the same words a second after noon: tomorrow's noon, never one already past
+        assert_eq!(
+            reset_from_text(weekly, 1_797_307_201),
+            Some(1_797_393_600),
+            "reason: past_time_not_next_day"
+        );
+        assert_eq!(
+            reset_from_text("resets 3:30am (Asia/Taipei)", NOW),
+            Some(1_797_363_000),
+            "reason: am_minutes_not_read"
+        );
+        assert_eq!(
+            reset_from_text("resets Dec 18, 8pm (Asia/Taipei)", NOW),
+            Some(1_797_595_200),
+            "reason: date_not_read"
+        );
+        assert_eq!(
+            reset_from_text("resets Dec 18 at 8pm (Asia/Taipei)", NOW),
+            Some(1_797_595_200)
+        );
+        // a date said on Dec 31 for Jan 2 is next year's
+        assert_eq!(
+            reset_from_text("resets Jan 2 at 9am (UTC)", 1_798_711_200),
+            Some(1_798_880_400),
+            "reason: date_not_next_year"
+        );
+        let api = "API Error: 400 You have reached your specified API usage limits. You will \
+            regain access on 2027-01-01 at 00:00 UTC.";
+        assert_eq!(
+            reset_from_text(api, NOW),
+            Some(1_798_761_600),
+            "reason: regain_not_read"
+        );
+        // not guessed: a zone with summer time, no zone, no time
+        assert_eq!(
+            reset_from_text("resets 12pm (America/New_York)", NOW),
+            None,
+            "reason: unknown_zone_guessed"
+        );
+        assert_eq!(
+            reset_from_text("resets 12pm", NOW),
+            None,
+            "reason: no_zone_guessed"
+        );
+        assert_eq!(reset_from_text("Usage limit reached", NOW), None);
+        // the words put in a quota: the time read, else an hour
+        assert_eq!(limit_of(&limit_said(weekly, NOW), NOW), Some(1_797_307_200));
+        assert_eq!(
+            limit_of(&limit_said("HTTP 429 Too Many Requests", NOW), NOW),
+            Some(NOW + GUESS_S)
+        );
+    }
+
+    /// 9ad07 pv22b 1: the account's next reading replaces what was kept (a guess or not, never
+    /// the later of the two); a reading not at its limit frees it; words never free one.
+    #[test]
+    fn the_next_reading_replaces_a_kept_limit() {
+        let mut b = Book::default();
+        b.limits.insert("claude:a".into(), Limit { until: 9_000 });
+        let full = json!({"windows": [{"used_pct": 100.0, "resets_at": 2_000}]});
+        assert!(reading_in_book(&mut b, "claude:a", "s1", &full, 1_000));
+        assert_eq!(
+            b.limits["claude:a"].until, 2_000,
+            "reason: reading_kept_later_guess"
+        );
+        assert!(b.waiting.contains_key("s1"));
+        // words (no reading) at a free account: never free it
+        let words = json!({"said": true, "windows": [{"used_pct": 10.0}]});
+        assert!(!reading_in_book(&mut b, "claude:a", "s1", &words, 1_000));
+        assert!(
+            b.limits.contains_key("claude:a"),
+            "reason: words_freed_account"
+        );
+        // an empty reading frees nothing either
+        assert!(!reading_in_book(
+            &mut b,
+            "claude:a",
+            "s1",
+            &json!({"windows": []}),
+            1_000
+        ));
+        assert!(b.limits.contains_key("claude:a"));
+        let allowed = json!({"status": "allowed",
+            "windows": [{"used_pct": 40.0, "status": "allowed", "resets_at": 5_000}]});
+        assert!(reading_in_book(&mut b, "claude:a", "s1", &allowed, 1_500));
+        assert!(
+            !b.limits.contains_key("claude:a"),
+            "reason: reading_did_not_free"
+        );
+        // nothing left to free: nothing changed (the book is not written)
+        assert!(!reading_in_book(&mut b, "claude:a", "s1", &allowed, 1_500));
+    }
+
+    /// 9ad07 pv22b C: what a seat says is its program's account, not the book's next one.
+    #[test]
+    fn a_seat_s_limit_goes_on_the_account_its_program_runs() {
+        let mut b = Book::default();
+        b.seats.insert("s1".into(), "claude:b".into());
+        assert_eq!(
+            in_use_of(Some("claude:a"), &b, "s1", "claude"),
+            "claude:a",
+            "reason: book_taken_over_program"
+        );
+        // another family's record is not this one's
+        assert_eq!(in_use_of(Some("codex:x"), &b, "s1", "claude"), "claude:b");
+        assert_eq!(in_use_of(None, &b, "s1", "claude"), "claude:b");
+        assert_eq!(in_use_of(None, &b, "s2", "claude"), "claude:first");
+        let t = tempfile::tempdir().unwrap();
+        b.accounts.push(acct("claude:a", "A"));
+        b.accounts.push(acct("claude:b", "B"));
+        let f = family("claude").unwrap();
+        let dir = folder_of(t.path(), "claude:a").unwrap();
+        let env = |v: &Path| {
+            vec![(
+                "CLAUDE_CONFIG_DIR".to_owned(),
+                v.to_string_lossy().into_owned(),
+            )]
+        };
+        assert_eq!(
+            account_of_env(t.path(), &b, f, &env(&dir)),
+            "claude:a",
+            "reason: env_folder_not_read"
+        );
+        assert_eq!(
+            account_of_env(t.path(), &b, f, &env(Path::new("/elsewhere"))),
+            "claude:first",
+            "reason: other_folder_taken_as_account"
+        );
+        assert_eq!(account_of_env(t.path(), &b, f, &[]), "claude:first");
     }
 
     #[cfg(unix)]

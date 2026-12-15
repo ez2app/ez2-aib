@@ -4718,10 +4718,16 @@ pub(crate) async fn start_session(
             }));
         }
     }
+    // 9ad07 pv22b C: what this program says (its limits, its spend) is put on the account it
+    // starts with, not on the one the book names next
+    let started_env = crate::account_relay::family(&relay_family).map(|_| req.env.clone());
     let s = st.sessions.clone();
     let seat = seat_id.to_owned();
     match tokio::task::spawn_blocking(move || s.start_gated(Some(seat), req, asked)).await {
         Ok(Ok(rec)) => {
+            if let Some(env) = &started_env {
+                crate::account_relay::started_with(seat_id, &relay_family, env);
+            }
             if mode == crate::site_seat::MODE {
                 crate::site_bind_watch::started(st, seat_id);
                 // an end between the look and the start found no program to stop

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# PV1–PV9 (18992 12-15; 9ad07 pv22b 1 + C): a limit frees when its own words say (a zone not
+# known is never guessed, a time past is tomorrow's, a date past is next year's); the account's
+# next reading replaces what was kept and a reading not at its limit frees it, words never; what
+# a seat says is put on the account its program started with, not the book's next one.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+F=crates/aibd/src/account_relay.rs
+# the test name written out: the knife contract reads only $1..$9
+words() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+  --expect-fail account_relay::tests::a_limit_frees_when_its_words_say \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_limit_frees_when_its_words_say; }
+reading() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+  --expect-fail account_relay::tests::the_next_reading_replaces_a_kept_limit \
+  -- cargo test -p aibd --locked --lib account_relay::tests::the_next_reading_replaces_a_kept_limit; }
+ran() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+  --expect-fail account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs; }
+# PV1 the time the words say not put in the quota (reason: an hour kept, 12:57:57 for 12:00)
+words '    if let Some(r) = reset_from_text(line, now) {' '    if let Some(r) = reset_from_text(line, now).filter(|_| false) {'
+# PV2 pm read as am (reason: noon_not_read)
+words '        ((1..=12).contains(&h).then_some(h % 12 + 12)?, r)' '        ((1..=12).contains(&h).then_some(h % 12 + 12 * i64::from(h < 0))?, r)'
+# PV3 a time already past not taken as tomorrow's (reason: past_time_not_next_day)
+words '                    today + secs + 86_400' '                    today + secs + 86_400 * i64::from(secs < 0)'
+# PV4 a date already past not taken as next year's (reason: date_not_next_year)
+words '                    at(year + 1)' '                    at(year)'
+# PV5 a zone not known guessed as UTC (reason: unknown_zone_guessed)
+words $'        "asia/tokyo" | "asia/seoul" => Some(9 * 3600),\n        _ => None,' $'        "asia/tokyo" | "asia/seoul" => Some(9 * 3600),\n        _ => Some(0),'
+# PV6 a reading keeps the later of the kept time and its own (reason: reading_kept_later_guess)
+reading '        Some(until) => {' '        Some(until) => {
+            let until = until.max(b.limits.get(id).map_or(0, |l| l.until));'
+# PV7 a reading not at its limit frees nothing (reason: reading_did_not_free)
+reading '            reading && b.limits.remove(id).is_some()' '            reading && b.limits.get(id).is_none() && b.limits.remove(id).is_some()'
+# PV8 words free an account (reason: words_freed_account)
+reading '            let reading = q["said"].as_bool() != Some(true)' '            let reading = q["said"].as_bool() != Some(true) || q["said"].is_boolean()'
+# PV9 the book's next account taken over the program's (reason: book_taken_over_program)
+ran '    run.filter(|id| id.starts_with(&fam))' '    run.filter(|id| id.starts_with(&fam) && id.is_empty())'
+# PV10 a program's folder not read as its account (reason: env_folder_not_read)
+ran '            .find(|a| folder_of(home, &a.id).as_deref() == Some(p))' '            .find(|a| folder_of(home, &a.id).as_deref() == Some(p) && a.id.is_empty())'
+echo "knives-pv22b: 全咬"
