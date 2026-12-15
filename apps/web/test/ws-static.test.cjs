@@ -12788,7 +12788,7 @@ lateChecks.push((async () => {
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
   // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 10 && ws.includes('const P = present().filter(inRoom);') && ws.includes("return !R || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 10 && ws.includes('const P = present().filter(inRoom);') && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

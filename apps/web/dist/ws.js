@@ -6841,7 +6841,7 @@
     const b = typeof carryBlocked === 'function' && document.querySelector(`[data-send="${kind}"]`); if (b) b.disabled = !!S.sending || carryBlocked(kind).length > 0;
   }
   // b58db 12-15(GAP 第 16 列):r40 對話框的 @ 選單照 r40b 只列這一間開著的席(chat-group40 的 __SEATS),不列整個艙在跑的席
-  const inRoom = (s) => { const R = typeof R40_FRAME !== 'undefined' && R40_FRAME && typeof window !== 'undefined' ? window.__SEATS : null; return !R || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id)); };
+  const inRoom = (s) => { const R = typeof R40_FRAME !== 'undefined' && R40_FRAME && typeof window !== 'undefined' ? window.__SEATS : null; return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id)); }; // aeb5c L:__SEATS 還沒載完(空)⇒ 先列在場的
   function sharedWin() {
     const P = present().filter(inRoom);
     const rows = sharedRows();
