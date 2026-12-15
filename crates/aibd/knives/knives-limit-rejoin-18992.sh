@@ -39,7 +39,7 @@ once "$F" $'        None if stuck => relay_rejoin(st, home, judged, t).await,\n 
 # RJ8 the record kept after the relay: a second relay with no turn of its own (reason: record_kept_after_relay)
 once "$F" $'        .unwrap_or_else(std::sync::PoisonError::into_inner)\n        .remove(seat_id);\n    let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {' $'        .unwrap_or_else(std::sync::PoisonError::into_inner)\n        .remove(&format!("{seat_id}-kept"));\n    let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {'
 # RJ9 the page told a handoff was read (reason: page_not_told)
-once "$F" '"handoff": false, "how": "rejoined"' '"handoff": true, "how": "rejoined"'
+once "$F" '"handoff": false, "how": how.word()' '"handoff": true, "how": how.word()'
 # RJ10 the context file kept (reason: context_file_kept)
 once "$F" '    if let Some(p) = ctx {' '    if let Some(p) = ctx.filter(|_| false) {'
 # RJ11 a turn that went well not read (reason: turn_end_not_read)

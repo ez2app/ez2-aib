@@ -1936,12 +1936,39 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     }
 }
 
+/// How a relay went on: after a handoff (a new conversation reads it), or §2A's rejoin of the
+/// same conversation with no handoff. Said in the `account.relay` event and in the book's
+/// `last_relay` (9ad07 12-15: the page's 「HH:MM 從 A 換到 B」 line).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayHow {
+    Handoff,
+    Rejoined,
+}
+
+impl RelayHow {
+    pub fn word(self) -> &'static str {
+        match self {
+            RelayHow::Handoff => "handoff",
+            RelayHow::Rejoined => "rejoined",
+        }
+    }
+
+    /// The page's words for it; nothing for a handoff (the line says enough).
+    pub fn said(self, to_label: &str) -> Option<String> {
+        match self {
+            RelayHow::Handoff => None,
+            RelayHow::Rejoined => Some(rejoin_said(to_label)),
+        }
+    }
+}
+
 /// The relay of one seat that is waiting (`等接替`): which account it goes on with, written in
-/// the book with the time; `None` when it may not relay now (A4) or nothing is free.
+/// the book with the time and how; `None` when it may not relay now (A4) or nothing is free.
 pub fn relay_pick(
     home: &Path,
     seat: &str,
     family_name: &str,
+    how: RelayHow,
     t: u64,
 ) -> Option<(String, String, &'static str)> {
     with_book(home, |b| {
@@ -1963,7 +1990,7 @@ pub fn relay_pick(
         b.last_relay.insert(
             family_name.to_owned(),
             json!({"from_label": fl, "to_label": tl, "seat": seat, "at": t,
-                "direction": direction}),
+                "direction": direction, "how": how.word(), "said": how.said(&tl)}),
         );
         Some((fl, tl, direction))
     })
@@ -2426,8 +2453,9 @@ async fn relay_rejoin(
 ) -> Result<(), &'static str> {
     let seat_id = judged.seat_id();
     stop_for_relay(st, seat_id).await?;
+    let how = RelayHow::Rejoined;
     let (from_label, to_label, direction) =
-        relay_pick(home, seat_id, judged.family(), t).ok_or("all_full")?;
+        relay_pick(home, seat_id, judged.family(), how, t).ok_or("all_full")?;
     // once: a second relay needs a turn of its own that fails on the next account's limit
     limit_failed()
         .lock()
@@ -2452,7 +2480,7 @@ async fn relay_rejoin(
         "account.relay",
         json!({"provider": judged.family(), "from_label": from_label, "to_label": to_label,
             "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed,
-            "handoff": false, "how": "rejoined", "said": rejoin_said(&to_label)}),
+            "handoff": false, "how": how.word(), "said": how.said(&to_label)}),
     )
     .await;
     Ok(())
@@ -2500,8 +2528,9 @@ async fn relay_go(
 ) -> Result<(), &'static str> {
     let seat_id = judged.seat_id();
     stop_for_relay(st, seat_id).await?;
+    let how = RelayHow::Handoff;
     let (from_label, to_label, direction) =
-        relay_pick(home, seat_id, judged.family(), t).ok_or("all_full")?;
+        relay_pick(home, seat_id, judged.family(), how, t).ok_or("all_full")?;
     let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;
     let Ok(session) = crate::revive::start_fresh(st, seat_id, conv.clone()).await else {
         // stopped, not started: the kept resume id is the old one (重開 goes back to it), and
@@ -2548,7 +2577,8 @@ async fn relay_go(
         "account_relay",
         "account.relay",
         json!({"provider": judged.family(), "from_label": from_label, "to_label": to_label,
-            "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed}),
+            "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed,
+            "handoff": true, "how": how.word(), "said": how.said(&to_label)}),
     )
     .await;
     Ok(())
@@ -4344,14 +4374,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            relay_pick(t.path(), "s9", "codex", 5000),
+            relay_pick(t.path(), "s9", "codex", RelayHow::Handoff, 5000),
             Some(("主帳號".into(), "第二組".into(), "forward"))
         );
         let b = read_book(t.path());
         assert_eq!(b.seats.get("s9").map(String::as_str), Some("codex:a"));
         assert_eq!(b.relayed.get("s9"), Some(&5000));
         assert_eq!(
-            relay_pick(t.path(), "s9", "codex", 5100),
+            relay_pick(t.path(), "s9", "codex", RelayHow::Rejoined, 5100),
             None,
             "reason: second_relay"
         );
@@ -6173,6 +6203,31 @@ mod tests {
         );
     }
 
+    /// 9ad07 12-15: the book's `last_relay` says how the relay went (as the `account.relay`
+    /// event does), for the page's 「HH:MM 從 A 換到 B」 line: a handoff says nothing more, a
+    /// rejoin says no handoff was read.
+    #[test]
+    fn the_last_relay_says_how_it_went() {
+        let t = tempfile::tempdir().unwrap();
+        with_book(t.path(), |b| {
+            b.accounts = vec![acct("codex:a", "第二組")];
+        })
+        .unwrap();
+        assert!(relay_pick(t.path(), "s1", "codex", RelayHow::Handoff, 5000).is_some());
+        let last = read_book(t.path()).last_relay["codex"].clone();
+        assert_eq!(last["how"], "handoff", "reason: how_not_kept");
+        assert_eq!(last["said"], Value::Null, "reason: handoff_said_something");
+        assert_eq!(last["to_label"], "第二組");
+        assert!(relay_pick(t.path(), "s2", "codex", RelayHow::Rejoined, 5001).is_some());
+        let last = read_book(t.path()).last_relay["codex"].clone();
+        assert_eq!(last["how"], "rejoined", "reason: how_not_kept");
+        assert_eq!(
+            last["said"], "沒有交接，直接接續換到 第二組",
+            "reason: rejoin_not_said"
+        );
+        assert_eq!(last["seat"], "s2");
+    }
+
     /// 3e53b 21:55: a seat with no order of its own stays on the account it relayed to when an
     /// earlier one frees (a relay happens only when the account in use is full), and goes back
     /// to the earlier one the next time it is full; the relay says `back`.
@@ -6195,7 +6250,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(
-            relay_pick(t.path(), "s1", "codex", 2000),
+            relay_pick(t.path(), "s1", "codex", RelayHow::Rejoined, 2000),
             Some(("第二組".into(), "主帳號".into(), "back")),
             "reason: freed_earlier_account_not_taken_back"
         );
