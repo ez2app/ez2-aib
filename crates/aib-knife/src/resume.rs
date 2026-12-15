@@ -31,6 +31,8 @@ pub struct ResumeConfig {
     pub ledger_path: Option<PathBuf>,
     pub baseline_cache_path: Option<PathBuf>,
     pub progress_path: Option<PathBuf>,
+    pub run_id: Option<String>,
+    pub shard_total: Option<usize>,
     pub ttl_secs: u64,
 }
 
@@ -59,6 +61,14 @@ impl ResumeConfig {
                     .and_then(|p| p.parent())
                     .map(|dir| dir.join("latest-progress.json"))
             });
+        let run_id = std::env::var("AIB_KNIFE_RUN_ID")
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let shard_total = std::env::var("AIB_KNIFE_SHARD_TOTAL")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .filter(|&n| n > 0);
         let ttl_days = std::env::var("AIB_KNIFE_CACHE_TTL_DAYS")
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
@@ -71,6 +81,8 @@ impl ResumeConfig {
             ledger_path,
             baseline_cache_path,
             progress_path,
+            run_id,
+            shard_total,
             ttl_secs: ttl_days.saturating_mul(86_400),
         }
     }
@@ -154,12 +166,22 @@ pub struct ResumeStats {
     pub resume_from_name: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+struct InFlightKnife {
+    uid: String,
+    knife_name: String,
+    crate_key: String,
+    tree_hash: String,
+}
+
 pub struct ResumeLedger {
     pub cfg: ResumeConfig,
     script_label: String,
+    shard_done_offset: usize,
     entries: HashMap<String, LedgerEntry>,
     crate_hashes: Mutex<HashMap<String, String>>,
     baseline_done: Mutex<HashSet<String>>,
+    in_flight: Mutex<Option<InFlightKnife>>,
     write_lock: Mutex<()>,
     pub stats: Mutex<ResumeStats>,
 }
@@ -286,12 +308,26 @@ impl ResumeLedger {
             }
         }
 
+        let mut shard_done_offset = 0usize;
+        if let (Some(pp), Some(rid)) = (&cfg.progress_path, &cfg.run_id) {
+            if let Ok(bytes) = fs::read(pp) {
+                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                    if v.get("run_id").and_then(|x| x.as_str()) == Some(rid.as_str()) {
+                        shard_done_offset =
+                            v.get("done_knives").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+                    }
+                }
+            }
+        }
+
         Self {
             cfg,
             script_label,
+            shard_done_offset,
             entries,
             crate_hashes: Mutex::new(HashMap::new()),
             baseline_done: Mutex::new(baseline_done),
+            in_flight: Mutex::new(None),
             write_lock: Mutex::new(()),
             stats: Mutex::new(ResumeStats::default()),
         }
@@ -490,9 +526,86 @@ impl ResumeLedger {
         self.write_progress_snapshot();
     }
 
-    pub fn format_progress_subline(s: &ResumeStats) -> String {
-        let done = s.reused_bit + s.ran;
-        let total = s.total.max(done);
+    pub fn set_in_flight(&self, uid: &str, knife_name: &str, crate_key: &str, tree_hash: &str) {
+        let mut g = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+        *g = Some(InFlightKnife {
+            uid: uid.to_owned(),
+            knife_name: knife_name.to_owned(),
+            crate_key: crate_key.to_owned(),
+            tree_hash: tree_hash.to_owned(),
+        });
+    }
+
+    pub fn clear_in_flight(&self) {
+        let mut g = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+        *g = None;
+    }
+
+    /// On SIGTERM/SIGINT stop, persist the currently running knife as TIMEOUT so Fail-First hits it first.
+    pub fn record_in_flight_timeout(&self, elapsed_secs: f64) {
+        let maybe = {
+            let mut g = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+            g.take()
+        };
+        if let Some(f) = maybe {
+            self.record_result(
+                &f.uid,
+                &f.knife_name,
+                &f.crate_key,
+                0.0,
+                elapsed_secs,
+                "TIMEOUT",
+                &f.tree_hash,
+            );
+        }
+    }
+
+    /// Deduplicate ledger JSONL to latest record per knife_uid and drop entries past TTL.
+    pub fn compact_ledger(&self) {
+        let Some(p) = &self.cfg.ledger_path else {
+            return;
+        };
+        let _wg = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(txt) = fs::read_to_string(p) else {
+            return;
+        };
+        let now = now_epoch_secs();
+        let mut latest: HashMap<String, (u64, String)> = HashMap::new();
+        for line in txt.lines() {
+            let t = line.trim();
+            if t.is_empty() {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(t) {
+                let Some(uid) = v.get("knife_uid").and_then(|x| x.as_str()) else {
+                    continue;
+                };
+                let ts = v.get("finished_at").and_then(|x| x.as_u64()).unwrap_or(0);
+                if ts > 0 && now.saturating_sub(ts) > self.cfg.ttl_secs {
+                    continue;
+                }
+                latest.insert(uid.to_owned(), (ts, t.to_owned()));
+            }
+        }
+        let mut rows: Vec<(u64, String, String)> = latest
+            .into_iter()
+            .map(|(uid, (ts, raw))| (ts, uid, raw))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let mut buf = String::new();
+        for (_, _, raw) in rows {
+            buf.push_str(&raw);
+            buf.push('\n');
+        }
+        let tmp = p.with_extension("jsonl.tmp");
+        if fs::write(&tmp, buf).is_ok() {
+            let _ = aib_sys::durable::replace(&tmp, p);
+        }
+    }
+
+    pub fn format_progress_subline(&self, s: &ResumeStats) -> String {
+        let done = self.shard_done_offset + s.reused_bit + s.ran;
+        let total = self.cfg.shard_total.unwrap_or(s.total).max(done);
         let pct = if total > 0 {
             (done as f64 * 100.0 / total as f64).min(100.0)
         } else {
@@ -524,15 +637,16 @@ impl ResumeLedger {
             return;
         };
         let s = self.stats.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let done = s.reused_bit + s.ran;
-        let total = s.total.max(done);
+        let done = self.shard_done_offset + s.reused_bit + s.ran;
+        let total = self.cfg.shard_total.unwrap_or(s.total).max(done);
         let pct = if total > 0 {
             ((done as f64 * 100.0 / total as f64) * 10.0).round() / 10.0
         } else {
             100.0
         };
-        let progress_line = Self::format_progress_subline(&s);
+        let progress_line = self.format_progress_subline(&s);
         let doc = serde_json::json!({
+            "run_id": self.cfg.run_id,
             "script": self.script_label,
             "done_knives": done,
             "total_knives": total,
@@ -564,6 +678,7 @@ impl ResumeLedger {
         if !self.cfg.is_active() {
             return;
         }
+        self.compact_ledger();
         let s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
         let last_bit = s.last_bit_uid.as_deref().unwrap_or("-");
         let resume_from = s.resume_from_uid.as_deref().unwrap_or("-");
@@ -578,7 +693,7 @@ impl ResumeLedger {
             last_bit,
             resume_from
         );
-        println!("{}", Self::format_progress_subline(&s));
+        println!("{}", self.format_progress_subline(&s));
     }
 }
 
@@ -617,6 +732,8 @@ mod tests {
             ledger_path: Some(ledger_file.clone()),
             baseline_cache_path: None,
             progress_path: None,
+            run_id: None,
+            shard_total: None,
             ttl_secs: 14 * 86_400,
         };
         let k = sample_knife("k001", "crates/demo/src/lib.rs");
@@ -663,6 +780,8 @@ mod tests {
             ledger_path: Some(ledger_file),
             baseline_cache_path: None,
             progress_path: None,
+            run_id: None,
+            shard_total: None,
             ttl_secs: 14 * 86_400,
         };
         let k_fail = sample_knife("k_fail", "crates/demo/src/lib.rs");
@@ -709,6 +828,8 @@ mod tests {
             ledger_path: Some(ledger_file),
             baseline_cache_path: None,
             progress_path: Some(progress_file.clone()),
+            run_id: None,
+            shard_total: None,
             ttl_secs: 14 * 86_400,
         };
         let l = ResumeLedger::open(cfg, "demo.sh".into());
@@ -731,5 +852,61 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("1/2 刀 (50%)"));
+    }
+
+    #[test]
+    fn cumulative_shard_progress_and_sigterm_timeout_and_compaction() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("crates/demo/src")).unwrap();
+        fs::write(dir.path().join("crates/demo/src/lib.rs"), "pub fn x() {}\n").unwrap();
+        let ledger_file = dir.path().join("ledger.jsonl");
+        let progress_file = dir.path().join("latest-progress.json");
+
+        let cfg = ResumeConfig {
+            tree_cache_on: true,
+            baseline_once_on: false,
+            fail_first_on: true,
+            ledger_path: Some(ledger_file.clone()),
+            baseline_cache_path: None,
+            progress_path: Some(progress_file.clone()),
+            run_id: Some("run-999-1".into()),
+            shard_total: Some(10),
+            ttl_secs: 14 * 86_400,
+        };
+
+        // Script 1 finishes 2 knives (written twice to test compaction)
+        let l1 = ResumeLedger::open(cfg.clone(), "s1.sh".into());
+        let k1 = sample_knife("k1", "crates/demo/src/lib.rs");
+        let u1 = knife_uid("s1.sh", &k1, 0);
+        let h1 = l1.knife_tree_hash(dir.path(), &k1);
+        l1.record_result(&u1, "k1", "crates/demo", 0.1, 0.2, "BIT", &h1);
+        l1.record_result(&u1, "k1", "crates/demo", 0.1, 0.3, "BIT", &h1);
+
+        // Script 2 in same run_id picks up offset=2 and simulates SIGTERM on k2
+        let l2 = ResumeLedger::open(cfg.clone(), "s2.sh".into());
+        let k2 = sample_knife("k2", "crates/demo/src/lib.rs");
+        let u2 = knife_uid("s2.sh", &k2, 0);
+        let h2 = l2.knife_tree_hash(dir.path(), &k2);
+        l2.set_in_flight(&u2, "k2", "crates/demo", &h2);
+        l2.record_in_flight_timeout(42.0);
+        l2.compact_ledger();
+
+        let doc: serde_json::Value =
+            serde_json::from_slice(&fs::read(&progress_file).unwrap()).unwrap();
+        assert_eq!(doc["done_knives"], 3);
+        assert_eq!(doc["total_knives"], 10);
+        assert_eq!(doc["resume_from_uid"], u2);
+
+        // Compacted ledger should have exactly 2 deduplicated lines (u1 + u2)
+        let lines: Vec<String> = fs::read_to_string(&ledger_file)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(lines.len(), 2);
+
+        // Next run classifies u2 as TimeoutBreakpoint (Fail-First priority)
+        let l3 = ResumeLedger::open(cfg, "s2.sh".into());
+        assert_eq!(l3.classify(&u2, &h2), ResumeState::TimeoutBreakpoint);
     }
 }
