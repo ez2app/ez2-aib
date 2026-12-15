@@ -104,6 +104,8 @@ pub const RUNS_DRY: &[&str] = &[
     crate::skills_page::VERSION_READ,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
+    // 9ad07 12-16: a plugin's settings read (its write is refused while dry)
+    crate::plugin_settings::GET,
     STATE,
 ];
 /// Whether a page act of `kind` is refused (501) before it is looked at: dry and not in
@@ -828,6 +830,7 @@ mod tests {
             crate::session_policy_add::KIND,
             crate::disk_clean_red::APPLY_RED,
             crate::account_relay::ORDER,
+            crate::plugin_settings::SET,
             // the guide's hide act by its name: only api / seat_input / server read the guide
             // (guide.rs no_gate_reads_the_guide); still a page act, so a rename turns this red
             GUIDE_HIDE,

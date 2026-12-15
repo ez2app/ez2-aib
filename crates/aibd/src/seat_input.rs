@@ -51,6 +51,8 @@ pub const PAGE_ACTS: &[&str] = &[
     KIND,
     crate::contacts_api::CONTACT_SET,
     crate::contacts_api::PREFS_SET,
+    crate::plugin_settings::GET,
+    crate::plugin_settings::SET,
     crate::messages::SEND,
     crate::messages::READ,
     crate::messages::DONE,
@@ -1120,6 +1122,23 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 return crate::contacts_api::pins_set(st, body).await;
             }
             return crate::contacts_api::prefs_set(st, body).await;
+        }
+        // 9ad07 12-16 plugin_settings (DESIGN-plugin-settings-18992-1216-r1 §4): a plugin's
+        // settings are the person's; read and set from the built-in page in this pairing only
+        Some(crate::plugin_settings::GET | crate::plugin_settings::SET) => {
+            let settings_from_user_page = held_as_user_page(&page).await;
+            if settings_from_user_page || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a plugin's settings are read and set from the built-in page in this pairing only",
+                );
+            }
+            return if kind.as_deref() == Some(crate::plugin_settings::GET) {
+                crate::plugin_settings::get_act(st, body).await
+            } else {
+                crate::plugin_settings::set_act(st, body).await
+            };
         }
         // S89-talk-2a: the message library's three writes
         Some(crate::messages::SEND) => return crate::messages::send(st, page, body).await,
