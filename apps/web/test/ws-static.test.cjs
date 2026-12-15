@@ -12751,6 +12751,7 @@ lateChecks.push((async () => {
   vm.runInNewContext(at[0], box);
   const bad = box.window.__atBad;
   ok(bad('@seat_d0e06aaaaaaaaaaa 看一下') === '' && bad('@d0e06 看') === '' && bad('@小明 看') === '' && bad('沒有 at') === '', 'reason: r40_m2_at_seat_full_id_blocked');
+  ok(bad('新用戶第一句(不 @)') === '' && box.window.__noAt('新用戶第一句(不 @)') && bad('a @ b') === '', 'reason: r40_m2_bare_at_is_a_mention');
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }

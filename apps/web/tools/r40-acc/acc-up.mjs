@@ -26,18 +26,20 @@ const BASE = `http://127.0.0.1:${PORT}`;
 fs.rmSync(DIR, { recursive: true, force: true });
 for (const d of ['data', 'home/.ez2-aib/identity', 'bin']) fs.mkdirSync(path.join(DIR, d), { recursive: true });
 for (const p of ['claude', 'codex', 'copilot', 'grok', 'agy']) { fs.copyFileSync(path.resolve(FAKE), path.join(DIR, 'bin', p)); fs.chmodSync(path.join(DIR, 'bin', p), 0o755); }
-if (!SEED || !fs.existsSync(SEED)) { console.error('要給 --seed data.json'); process.exit(2); }
-const D = JSON.parse(fs.readFileSync(SEED, 'utf8'));
+// --empty:全新用戶(空 data、沒有人格卡檔、不開外掛、不種);aibd 自己帶內建的「AIB 夥伴」
+const EMPTY = A.includes('--empty');
+if (!EMPTY && (!SEED || !fs.existsSync(SEED))) { console.error('要給 --seed data.json(或 --empty)'); process.exit(2); }
+const D = EMPTY ? {} : JSON.parse(fs.readFileSync(SEED, 'utf8'));
 const sha = (u) => (u.repeat(64).replace(/[^0-9a-f]/g, 'c') + 'c'.repeat(64)).slice(0, 64);
 const CARDS = path.join(DIR, 'home/.ez2-aib/identity/cards.json'), cards = {};
 for (const p of D.people || []) cards[p.u] = { uid: p.u, display_name: p.n, persona_sha: sha(p.u) };
-fs.writeFileSync(CARDS, JSON.stringify({ schema_version: 'aib-cards/v2', cards }));
+if (!EMPTY) fs.writeFileSync(CARDS, JSON.stringify({ schema_version: 'aib-cards/v2', cards }));
 const POLICY = path.join(DIR, 'policy.json');
 fs.writeFileSync(POLICY, JSON.stringify({ programs: ['claude', 'codex', 'copilot', 'grok', 'agy'].map((name) => ({ name, path: path.join(DIR, 'bin', name) })), env: [] }));
 // 假的登入記號(aibd 開席前看 HOME 裡有沒有登入檔,S/workspace.rs:104):只在測試 HOME,內容是空的,假 provider 不讀它
 fs.writeFileSync(path.join(DIR, 'home/.claude.json'), JSON.stringify({ oauthAccount: {} }));
 for (const d of ['.codex', '.grok']) { fs.mkdirSync(path.join(DIR, 'home', d), { recursive: true }); fs.writeFileSync(path.join(DIR, 'home', d, 'auth.json'), '{}'); }
-const ENV = { PATH: `${DIR}/bin:/usr/bin:/bin`, HOME: `${DIR}/home`, AIBD_DATA_DIR: `${DIR}/data`, AIBD_BIND: `127.0.0.1:${PORT}`, AIBD_PAIRING: 'terminal-unverified', AIBD_SESSION_POLICY: POLICY, ...(A.includes('--preview') ? {} : { AIBD_SEAT_HOME: `${DIR}/home` }), AIBD_PERSONA_CARDS: CARDS, ...(PREVIEW ? { AIBD_PREVIEW: '1' } : {}),
+const ENV = { PATH: `${DIR}/bin:/usr/bin:/bin`, HOME: `${DIR}/home`, AIBD_DATA_DIR: `${DIR}/data`, AIBD_BIND: `127.0.0.1:${PORT}`, AIBD_PAIRING: 'terminal-unverified', AIBD_SESSION_POLICY: POLICY, ...(A.includes('--preview') ? {} : { AIBD_SEAT_HOME: `${DIR}/home` }), ...(EMPTY ? {} : { AIBD_PERSONA_CARDS: CARDS }), ...(PREVIEW ? { AIBD_PREVIEW: '1' } : {}),
   // 同時跑的上限:沒給時 aibd 照記憶體算(這台 4),種子 8 席會有 4 席排隊、頁面出「卡住」;給成種子席數,替身不花錢
   AIBD_MAX_SESSIONS: String(Math.min(64, Math.max(8, (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on)).length))), LANG: 'zh_TW.UTF-8' };
 
@@ -76,8 +78,8 @@ const credFile = path.join(DIR, 'cred'); fs.writeFileSync(credFile, cred, { mode
 const H = { authorization: 'Bearer ' + cred, 'content-type': 'application/json', origin: BASE };
 const act = async (b) => { const r = await fetch(BASE + '/api/v1/act', { method: 'POST', headers: H, body: JSON.stringify(b) }); return [r.status, await r.json().catch(() => ({}))]; };
 const seeded = { projects: 0, seats: 0, errors: [] };
-{ const [st, j] = await act({ type: 'plugin_set', name: 'ai-dev-flow', on: true }); if (st >= 300) seeded.errors.push(['plugin', 'ai-dev-flow', st, j.code || j.error]); }
-{
+if (!EMPTY) { const [st, j] = await act({ type: 'plugin_set', name: 'ai-dev-flow', on: true }); if (st >= 300) seeded.errors.push(['plugin', 'ai-dev-flow', st, j.code || j.error]); }
+if (!EMPTY) {
   for (const p of (D.projects || []).slice().reverse()) { const [st, j] = await act({ type: 'dev_flow_project_create', name: p.t, idem_key: 'acc-p-' + p.id }); if (st < 300) seeded.projects++; else seeded.errors.push(['project', p.t, st, j.code || j.error]); }
   const on = (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on).map((x) => ({ u: p.u, m: x.m })));
   for (const o of on) { const prov = /^gpt|codex/.test(o.m) ? 'codex' : 'claude'; const [st, j] = await act({ type: 'seat_open', provider: prov, mode: 'safe', persona_uid: o.u, model: o.m, idem_key: 'acc-' + o.u + '-' + seeded.seats + '-' + seeded.errors.length }); if (st < 300) seeded.seats++; else seeded.errors.push(['seat', o.u, st, j.code || j.error]); }

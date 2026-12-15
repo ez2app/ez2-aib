@@ -66,7 +66,8 @@
   const wsSay = (m, k) => { if (typeof window.__wsSay === 'function') window.__wsSay(m, k); };
   const nameOf = (c) => { const x = SE.find((s) => s.id === c); return x ? x.n : c; };
   /* chat-group40 own() / allHint() 用(r40-chat.mjs C11 / C12):沒 @ 就說「會送給全部 N 位」;@ 了卻對不上在場的席 ⇒ 照產品擋下來、說為什麼 */
-  const AT = /(?:^|[\s(（,，、])[@＠]([^\s@＠]+)/g;
+  // 點名 = @ 後面緊接著字(「(不 @)」「a @ b」不算點名)
+  const AT = /(?:^|[\s(（,，、])[@＠]([^\s@＠()（）,，、.。!！?？:：;；]+)/g;
   window.__noAt = (v) => !!String(v || '').trim() && !String(v).match(AT);
   window.__atBad = (v) => {
     const L = [...String(v || '').matchAll(AT)].map((m) => m[1]);
