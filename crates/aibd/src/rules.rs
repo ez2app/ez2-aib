@@ -343,8 +343,10 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
         return match crate::owner_ok::ask(&ask) {
             crate::owner_ok::Asked::Ticket(t) => (
                 StatusCode::ACCEPTED,
-                Json(json!({"done": false, "ticket": t, "reason": "owner_check_pending",
-                    "words": "改 AI 資源規矩", "shown": [{"k": "改", "v": words}]})),
+                Json(
+                    json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                    "words": "改 AI 資源規矩", "shown": [{"k": "改", "v": words}]}),
+                ),
             )
                 .into_response(),
             crate::owner_ok::Asked::Unavailable(why) => {
@@ -373,8 +375,10 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
         json!({"by": by, "diff": changed, "applied": applied}),
     )
     .await;
-    Json(json!({"done": true, "ok": true, "changed": changed, "rules": new.to_json(),
-        "applied": applied, "undo": undo_word()}))
+    Json(
+        json!({"done": true, "ok": true, "changed": changed, "rules": new.to_json(),
+        "applied": applied, "undo": undo_word()}),
+    )
     .into_response()
 }
 
@@ -404,10 +408,7 @@ pub fn window_text(changed: &[Value]) -> String {
         .map(|c| {
             format!(
                 "{} {} → {}",
-                c["name"]
-                    .as_str()
-                    .and_then(name_words)
-                    .unwrap_or("?"),
+                c["name"].as_str().and_then(name_words).unwrap_or("?"),
                 value_words(&c["from"]).unwrap_or_else(|| "?".into()),
                 value_words(&c["to"]).unwrap_or_else(|| "?".into())
             )
@@ -489,8 +490,7 @@ fn still_low(st: &AppState) -> Vec<Value> {
             .into_iter()
             .filter(|s| s.state == "running")
             .filter(|s| {
-                aib_sys::prio::nice_of(s.pid)
-                    .is_ok_and(|n| n >= aib_sys::background::LOW_NICE)
+                aib_sys::prio::nice_of(s.pid).is_ok_and(|n| n >= aib_sys::background::LOW_NICE)
             })
             .map(|s| json!({"session": s.id, "seat": s.seat_id}))
             .collect()
@@ -559,7 +559,10 @@ mod tests {
         );
         // afb95 M1 + M5: the background level is not chosen yet, from the page or the file
         assert_eq!(
-            asked(&old, &json!({"type":"rules_set","l1":{"level":"background"}})),
+            asked(
+                &old,
+                &json!({"type":"rules_set","l1":{"level":"background"}})
+            ),
             Err("l1.level background_not_ready".into())
         );
         let (r, bad) = parse(r#"{"l1":{"level":"background"}}"#);
@@ -618,10 +621,7 @@ mod tests {
         assert!(!h.rules.l1_on, "a seat's own edit is not taken");
         assert!(h.tampered);
         // nothing written by this aibd yet: the file is taken as it is
-        let mut fresh = Held {
-            written: None,
-            ..h
-        };
+        let mut fresh = Held { written: None, ..h };
         refresh(&mut fresh, &f, Instant::now());
         assert!(fresh.rules.l1_on);
         assert!(!fresh.tampered);
@@ -660,7 +660,9 @@ mod tests {
     #[test]
     fn a_change_is_written_only_after_its_fingerprint() {
         let src = include_str!("rules.rs").replace("\r\n", "\n");
-        let at = src.find("pub async fn page_act(").expect("reason: page_act_moved");
+        let at = src
+            .find("pub async fn page_act(")
+            .expect("reason: page_act_moved");
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         let asked = body
             .find("crate::owner_ok::ask(&ask)")
@@ -669,6 +671,9 @@ mod tests {
             .find("if !crate::owner_ok::approved_for(ticket, &ask) {\n        return crate::repos::not_approved();")
             .expect("reason: written_without_the_fingerprint");
         let saved = body.find("save(&n2)").expect("reason: no_save");
-        assert!(asked < used && used < saved, "reason: saved_before_the_fingerprint");
+        assert!(
+            asked < used && used < saved,
+            "reason: saved_before_the_fingerprint"
+        );
     }
 }
