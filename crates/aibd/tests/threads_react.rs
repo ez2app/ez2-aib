@@ -137,8 +137,20 @@ async fn an_emoji_on_a_post_of_its_own_thread_once_and_calling_no_one() {
 
     // no post, no call, nothing in a member's inbox (afb95 N1, X7)
     assert_eq!(after.len(), before_posts.len(), "reason: react_posted");
+    // the same calls, to the same seats: a call made before may have been delivered since,
+    // so its status and revision are not compared
+    let called = |p: &Value| -> Vec<(Value, Value)> {
+        p["calls"]
+            .as_array()
+            .map(|c| {
+                c.iter()
+                    .map(|x| (x["message_id"].clone(), x["seat"].clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
     for (x, y) in after.iter().zip(&before_posts) {
-        assert_eq!(x["calls"], y["calls"], "reason: react_called");
+        assert_eq!(called(x), called(y), "reason: react_called");
     }
     let inbox = shape(&act(&d, &tb, json!({"type": "message_inbox"})).await);
     assert_eq!(inbox, before_inbox, "reason: react_delivered");

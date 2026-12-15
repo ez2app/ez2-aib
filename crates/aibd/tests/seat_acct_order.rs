@@ -75,8 +75,10 @@ async fn a_seat_s_kept_order_is_read_and_an_open_with_one_says_it_was_not_taken(
         b["seat_order"].get(&seat).is_none(),
         "reason: retired_order_taken {b}"
     );
-    assert_eq!(
-        b["seats"][&seat], "claude:first",
+    // on the family's order: its first account, which the book keeps as no entry
+    // (account_relay::assign_in writes only an account other than the first)
+    assert!(
+        b["seats"].get(&seat).is_none(),
         "reason: retired_order_taken {b}"
     );
     // an order naming no account: the same, no refusal
