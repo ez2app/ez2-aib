@@ -14,11 +14,11 @@ k r40-data.js "el.style.cssText = v || ''" 'void v'
 # RS2 模板又寫回行內 style(r40_shell_inline_style)
 k shell.js 'data-st="font-size:15.5px' 'style="font-size:15.5px'
 # RS3 開發流程外掛那一列的假日期又回來(r40_fake_data_left)
-k shell.js "{id:'aiflow',t:AF.t,d:'—',k:'—'}" "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}"
+k shell.js "{id:'aiflow',t:AF.t,...r40data.flowRow()}" "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}"
 # RS4 沒在跑的席也算「使用中」(r40_conv_people)
 k r40-data.js 'on: !old(s) && live.has(s.seat_id), old: old(s)' 'on: !old(s), old: old(s)'
 # RS5 專案的日期、項數拿建立時間 / 0 充數(r40_conv_projects)
-k r40-data.js "d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: DASH" "d: fmt(p.created_at), k: 0"
+k r40-data.js "d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: ever ? (n ? String(n) : '') : DASH" "d: fmt(p.created_at), k: 0"
 # RS6 localStorage 鍵又跟產品撞(r40_storage_key)
 k shell.js "localStorage.getItem('aib.r40.lang'" "localStorage.getItem('aib.lang'"
 # RS7 外框又有行內 script(r40_shell_inline_code)
