@@ -13487,6 +13487,10 @@ lateChecks.push((async () => {
   if (C) {
     const pj = C.projects({ projects: [{ id: 'p1', name: '<b>x</b>', station: 'plan' }] });
     ok(pj.length === 1 && pj[0].id === 'p1' && pj[0].t === '<b>x</b>' && pj[0].d === '—' && pj[0].k === '—', 'reason: r40_conv_projects');
+    // proj.date(39ac5 12-15):看板有最後一步就寫那個時間，沒走過寫空(外框「沒有使用紀錄」),看板讀不到才是 —;幾位 AI 做過仍是 —
+    const pjb = C.projects({ projects: [{ id: 'p1', name: 'a' }, { id: 'p2', name: 'b' }, { id: 'p3', name: 'c' }] }, { projects: [{ id: 'p1', last_at: '2026-12-15T03:04:05Z' }, { id: 'p2' }] });
+    ok(/^2026-12-15 \d\d:04/.test(pjb[0].d) && pjb[1].d === '' && pjb[2].d === '' && pjb.every((x) => x.k === '—') && !/created_at/.test(dat.slice(dat.indexOf('const projects = '), dat.indexOf('const projects = ') + 600)), 'reason: r40_conv_project_date_from_board ' + JSON.stringify(pjb));
+    ok(dat.includes("get('/api/v1/dev-flow/board').catch(() => null)") && dat.includes('projects: projects(pj, bd), people:') && !dat.includes("'people.cat'"), 'reason: r40_project_date_wired');
     const pe = C.people({ personas: [{ uid: 'u1', display_name: '甲', usual_brain: 'b1' }, { uid: 'u2', display_name: '乙' }] }, { seats: [
       { seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' }, provider: 'claude', model: 'm1', mode: 'dgrs', updated_at: '2026-12-10T01:00:00Z' },
       { seat_id: 'seat_cccc3333dddd4444', state: 'ARCHIVED', persona: { uid: 'u1' }, provider: 'codex', model: 'm2', mode: 'safe', updated_at: '2026-12-12T01:00:00Z' },

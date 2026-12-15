@@ -7,9 +7,8 @@
 (function () {
   'use strict';
   const R40_TODO = {
-    'proj.date': { why: 'no_backend', say: '專案的最後日期' },
-    'proj.count': { why: 'no_backend', say: '專案的項數' },
-    'people.cat': { why: 'not_wired', say: 'AI 的分類(要接 folders_get tab=ai)' },
+    'proj.date': { why: 'not_wired', say: '專案的最後日期(這版 AIB 沒有開發流程看板)' },
+    'proj.count': { why: 'no_backend', say: '一個專案有幾位 AI 做過' },
     'people.hist': { why: 'no_backend', say: '一位 AI 做過哪些專案' },
     'brain.folder': { why: 'no_backend', say: '第二大腦對到哪個資料夾' },
     tok: { why: 'no_backend', say: '每一席每小時的 token' },
@@ -48,8 +47,12 @@
   const code = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
   const old = (s) => String(s.state || '').toUpperCase() === 'ARCHIVED';
 
-  // K1:dev-flow/projects → [{id,t,d,k}];日期、項數後端沒有
-  const projects = (b) => ((b && b.projects) || []).map((p) => ({ id: String(p.id), t: String(p.name || ''), d: DASH, k: DASH }));
+  // K1:dev-flow/projects → [{id,t,d,k}]。d(最近)= 開發流程看板(dev-flow/board)那個專案最後一步的時間(39ac5 12-15,R40_TODO proj.date);
+  //   還沒走過一步 = 空，外框寫「沒有使用紀錄」;看板讀不到(舊 aibd)= DASH(還沒接上)。k(幾位 AI 做過)後端沒有(proj.count)
+  const projects = (b, bd) => {
+    const B = bd && Array.isArray(bd.projects) ? new Map(bd.projects.filter((x) => x && x.id != null).map((x) => [String(x.id), x])) : null;
+    return ((b && b.projects) || []).map((p) => { const r = B && B.get(String(p.id)); return { id: String(p.id), t: String(p.name || ''), d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: DASH }; });
+  };
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
   function people(pb, sb, ssb) {
     const seats = (sb && sb.seats) || [];
@@ -289,8 +292,9 @@
   }
   async function boot() {
     if (!tok()) return toPair();
-    const [pj, pe, se, br, ve, ss] = await Promise.all([
+    const [pj, bd, pe, se, br, ve, ss] = await Promise.all([
       get('/api/v1/dev-flow/projects').catch(() => null), // 外掛關著(409 plugin_off)= 沒有專案
+      get('/api/v1/dev-flow/board').catch(() => null), // 各專案最後一步的時間(proj.date)
       get('/api/v1/personas'),
       get('/api/v1/seats?all=1'),
       get('/api/v1/brains').catch(() => null),
@@ -302,7 +306,7 @@
     fillFull(se);
     const vs = document.getElementById('ver');
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
-    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj), people: people(pe, se, ss), brains: brains(br) };
+    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj, bd), people: people(pe, se, ss), brains: brains(br) };
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
     api.real = api.D.people.some((a) => a.s.length) || api.D.projects.length > 0;
     const d = document.getElementById('data');

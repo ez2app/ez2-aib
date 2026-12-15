@@ -18,7 +18,7 @@ k shell.js "{id:'aiflow',t:AF.t,d:'—',k:'—'}" "{id:'aiflow',t:AF.t,d:'2026-1
 # RS4 沒在跑的席也算「使用中」(r40_conv_people)
 k r40-data.js 'on: !old(s) && live.has(s.seat_id), old: old(s)' 'on: !old(s), old: old(s)'
 # RS5 專案的日期、項數拿建立時間 / 0 充數(r40_conv_projects)
-k r40-data.js 'd: DASH, k: DASH' 'd: fmt(p.created_at), k: 0'
+k r40-data.js "d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: DASH" "d: fmt(p.created_at), k: 0"
 # RS6 localStorage 鍵又跟產品撞(r40_storage_key)
 k shell.js "localStorage.getItem('aib.r40.lang'" "localStorage.getItem('aib.lang'"
 # RS7 外框又有行內 script(r40_shell_inline_code)
@@ -163,6 +163,10 @@ k r40-plug.js "if (changed && typeof draw === 'function') draw();" "if (typeof d
 k r40-plug.js "return ERR[c] || (c ? '沒成功:' + c : '連不上 AIB');" "return c || '連不上 AIB';"
 # RS73 外框沒載 r40-plug.js(r40_plug → r40_plug_wired)
 k r40-data.js "pl.src = 'r40-plug.js';" "pl.src = '';"
+# RS74 專案的「最近」不讀開發流程看板(r40_project_date_wired)
+k r40-data.js "projects: projects(pj, bd), people:" "projects: projects(pj), people:"
+# RS75 看板沒有最後一步時拿別的日期充數(r40_conv_project_date_from_board)
+k r40-data.js "(r && r.last_at ? fmt(r.last_at) : '')" "(r && r.last_at ? fmt(r.last_at) : fmt(new Date().toISOString()))"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
