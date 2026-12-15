@@ -165,7 +165,13 @@ async fn the_workspace_reads_the_tree_the_host_and_what_aibd_can_do() {
             keys,
             // `builtin` (08de5 11-26): true only for the one persona of a machine with no cards
             // `last_open_at` (15f4807ae1, pick-recent): the newest start of any of its seats
-            ["builtin", "display_name", "last_open_at", "uid", "usual_brain"],
+            [
+                "builtin",
+                "display_name",
+                "last_open_at",
+                "uid",
+                "usual_brain"
+            ],
             "reason: persona_says_more {p}"
         );
         assert!(p["usual_brain"].is_null(), "{p}");
