@@ -3464,7 +3464,7 @@
     const A = S.ar || (S.ar = { ord: {}, msg: {}, del: '' });
     if (A.loading || (!force && A.at && Date.now() - A.at < 60000)) return;
     A.loading = true;
-    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {}, seat_accounts: r && r.seat_accounts && typeof r.seat_accounts === 'object' && !Array.isArray(r.seat_accounts) ? r.seat_accounts : {} }; A.err = ''; }
+    try { const r = await act('acct_list', {}); A.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers.filter((p) => p && typeof p.provider === 'string' && Array.isArray(p.accounts)) : [], seat_orders: r && r.seat_orders && typeof r.seat_orders === 'object' && !Array.isArray(r.seat_orders) ? r.seat_orders : {}, seat_accounts: r && r.seat_accounts && typeof r.seat_accounts === 'object' && !Array.isArray(r.seat_accounts) ? r.seat_accounts : {}, seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : {}, seat_relay_owner: r && Array.isArray(r.seat_relay_owner) ? r.seat_relay_owner : [] }; A.err = ''; }
     catch (e) { A.err = arErr(e); }
     A.loading = false; A.at = Date.now();
     if (S.ftab === 'login' || S.add || (S.pt && S.pt.seat)) render(); // 開席視窗的帳號區(soHtml)與已開席的帳號順序(soSeatHtml)也讀這份
@@ -6218,40 +6218,53 @@
       zh: {
         title: isKeyErr ? bn + ' API Key 餘額不足或金鑰無效' : bn + ' 目前使用的帳號已達到使用上限',
         relayTitle: '已自動輪替到下一組可用帳號',
+        ownerTitle: '下一組可用帳號',
         relayFoot: '驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號；OAuth 恢復後自動切回',
+        ownerFoot: '這一席不會自動換帳號，要你按「立即切換」才會換',
         switchBtn: '⚡ 立即切換並重送剛才這句',
         acct: '帳號', plan: '方案', exp: '到期',
       },
       en: {
         title: isKeyErr ? bn + ' API Key has insufficient balance or is invalid' : 'The current ' + bn + ' account has reached its usage limit',
         relayTitle: 'Automatically queued next available account',
+        ownerTitle: 'Next available account',
         relayFoot: 'Once verified working, promoted to #1 for all conversations of this brand; auto-reclaims OAuth on recovery',
+        ownerFoot: 'This seat does not switch on its own: it switches when you press “Switch now”',
         switchBtn: '⚡ Switch now & resend last message',
         acct: 'Account', plan: 'Plan', exp: 'Expires',
       },
       ja: {
         title: isKeyErr ? bn + ' API Key の残高不足または無効なキーです' : '現在使用中の ' + bn + ' アカウントが上限に達しました',
         relayTitle: '次の利用可能なアカウントに自動輪替します',
+        ownerTitle: '次の利用可能なアカウント',
         relayFoot: '動作確認後に全会話の第 1 順位へ自動昇格し同ブランドへ適用します',
+        ownerFoot: 'この席は自動では切り替わりません。「今すぐ切替」を押すと切り替わります',
         switchBtn: '⚡ 今すぐ切替して直前の送信を再送',
         acct: 'アカウント', plan: 'プラン', exp: '期限',
       },
       ko: {
         title: isKeyErr ? bn + ' API Key 잔액 부족 또는 유효하지 않은 키입니다' : '현재 사용 중인 ' + bn + ' 계정이 사용 한도에 도달했습니다',
         relayTitle: '다음 사용 가능한 계정으로 자동 전환 대기 중',
+        ownerTitle: '다음 사용 가능한 계정',
         relayFoot: '정상 작동 확인 후 같은 브랜드 전체 대화의 1순위로 자동 승격됩니다',
+        ownerFoot: '이 좌석은 자동으로 전환되지 않습니다. "지금 전환"을 눌러야 전환됩니다',
         switchBtn: '⚡ 지금 전환하고 방금 메시지 다시 보내기',
         acct: '계정', plan: '요금제', exp: '만료',
       },
     }[lang] || {
       title: isKeyErr ? bn + ' API Key 餘額不足或金鑰無效' : bn + ' 目前使用的帳號已達到使用上限',
       relayTitle: '已自動輪替到下一組可用帳號',
+      ownerTitle: '下一組可用帳號',
       relayFoot: '驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號；OAuth 恢復後自動切回',
+      ownerFoot: '這一席不會自動換帳號，要你按「立即切換」才會換',
       switchBtn: '⚡ 立即切換並重送剛才這句',
       acct: '帳號', plan: '方案', exp: '到期',
     };
     const pk = bk === 'agy' ? 'gemini' : bk;
-    const seatAcctId = (seatId && S.ar && S.ar.d && S.ar.d.seat_accounts && S.ar.d.seat_accounts[seatId]) || '';
+    // 9ad07 12-15 ①:席的程式開時實際用的帳號(seat_running)優先,帳本現綁的(seat_accounts)只在 aibd 沒看到它開時用
+    const seatAcctId = (seatId && S.ar && S.ar.d && ((S.ar.d.seat_running && S.ar.d.seat_running[seatId]) || (S.ar.d.seat_accounts && S.ar.d.seat_accounts[seatId]))) || '';
+    // 9ad07 12-15 ③:接力要本人按的席(dgrs 輸入關著、host 等)不寫「自動輪替」
+    const byOwner = !!(seatId && S.ar && S.ar.d && Array.isArray(S.ar.d.seat_relay_owner) && S.ar.d.seat_relay_owner.includes(seatId));
     const curKey = seatAcctId && !seatAcctId.endsWith(':first') ? seatAcctId : pk;
     const m = typeof acuMetaFor === 'function' ? acuMetaFor(curKey, pk) : { account: '', plan: '', renews: '' };
     const mine = ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === (ACU_ENGINE[pk] || bk));
@@ -6267,7 +6280,7 @@
     const nextBars = typeof achMini === 'function' ? achMini(nextRows) : '';
     const nextDisp = nm2.account || nextAcct.label || nextAcct.id;
     const switchBtn = seatId ? `<div class="qlact"><button type="button" class="k g" data-qlswitch="${esc(seatId)}"${S.sending ? ' disabled' : ''}>${esc(L.switchBtn)}</button></div>` : '';
-    const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(L.relayTitle)}：${esc(nextAcct.label || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(L.relayFoot)}</div>${switchBtn}</div>`;
+    const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(byOwner ? L.ownerTitle : L.relayTitle)}：${esc(nextAcct.label || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(byOwner ? L.ownerFoot : L.relayFoot)}</div>${switchBtn}</div>`;
     return limitBox + relayBox;
   }
   function outCard(lg, key, text, at, open, act) {

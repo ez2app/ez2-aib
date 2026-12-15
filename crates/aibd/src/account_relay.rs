@@ -2964,6 +2964,10 @@ fn live_seats(st: &AppState) -> Vec<String> {
 /// `usage` is each account's quota windows by account id ([`usage_rows`]).
 pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) -> Value {
     let book = read_book(home);
+    let run = running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     let mut providers = Vec::new();
     for name in aib_seatopen::AIB2_BRANDS {
         let f = family(name);
@@ -2976,11 +2980,13 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
             .iter()
             .map(|id| {
                 let a = book.account(id);
+                // 9ad07 12-15 ①: a seat counts on the account its program started with
                 let using = live
                     .iter()
                     .filter(|s| {
-                        book.seats
-                            .get(*s)
+                        run.get(*s)
+                            .filter(|x| x.split(':').next() == Some(*name))
+                            .or_else(|| book.seats.get(*s))
                             .map_or(*id == first_id(name), |x| x == id)
                     })
                     .count();
@@ -3069,6 +3075,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
     json!({"state": "ok", "plugin_on": on, "providers": providers,
         "seat_orders": seat_orders,
         "seat_accounts": book.seats,
+        // 9ad07 12-15 ①: what each live seat's program runs now (the card shows this one)
+        "seat_running": seats_running(live, &run),
         "terms_note": "請確認各家服務條款是否允許多帳號"})
 }
 
@@ -3095,6 +3103,21 @@ pub async fn list_act(st: AppState) -> Response {
     }
     let rows = usage_rows(on, &crate::usage::quotas().body(), &by_account);
     let mut body = list_body(&home, on, &live, &rows, now());
+    // 9ad07 12-15 ③: the live seats whose relay waits for the owner's 「立即切換」
+    let dgrs_on = crate::seat_input::dgrs_input_on();
+    let mut owner = Vec::new();
+    for seat in &live {
+        let (store, id) = (st.store.clone(), seat.clone());
+        let meta = tokio::task::spawn_blocking(move || store.seat_meta(&id))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten();
+        if relay_needs_owner(meta.as_ref(), dgrs_on) {
+            owner.push(seat.clone());
+        }
+    }
+    body["seat_relay_owner"] = json!(owner);
     // afb95 r1 N3: a preview on its parent's accounts says so, and since when
     body["from_parent"] = from_parent_said();
     Json(body).into_response()
@@ -4371,6 +4394,30 @@ pub fn seats_on_account(book: &Book, live: &[String], id: &str) -> Vec<String> {
         .collect()
 }
 
+/// Each live seat's account as its program started with it, by seat (9ad07 12-15 ①: aeb5c ran
+/// Key-Ez2SHOP while the book had it on GMAIL, and the card named GMAIL). The book's `seats` is
+/// the account a seat goes on with next; a seat aibd did not see start is left out (the page
+/// falls back to the book's).
+pub fn seats_running(live: &[String], run: &BTreeMap<String, String>) -> Value {
+    let mut out = serde_json::Map::new();
+    for seat in live {
+        if let Some(id) = run.get(seat) {
+            out.insert(seat.clone(), json!(id));
+        }
+    }
+    Value::Object(out)
+}
+
+/// Does a seat's relay wait for the owner's 「立即切換」 (9ad07 12-15 ③)? A dgrs seat while this
+/// machine keeps dgrs input off, and a seat [`relay_mode`] never relays (a host seat, a mode
+/// not read, no record): its card must not say the next account is taken on its own.
+pub fn relay_needs_owner(meta: Option<&aib_store::SeatMeta>, dgrs_on: bool) -> bool {
+    match meta.map(relay_mode) {
+        Some(Ok(dgrs)) => dgrs && !dgrs_on,
+        Some(Err(_)) | None => true,
+    }
+}
+
 /// `acct_disable {provider, id}` (Andy 12-15 18:0x 緊急停用; DESIGN-acct-disable-18992-1215 §2
 /// §4): the account is not picked, relayed to or chosen any more, a seat on it does not start
 /// again and a key account's key is not handed out; seats running on it are listed, not
@@ -5439,6 +5486,146 @@ mod tests {
 
     /// 用量上限 §3 (afb95 r1): a preview gets the parent's OAuth accounts only, their order,
     /// names, browsers and limits, nothing of the parent's seats; the folders are the parent's.
+    /// 9ad07 12-15 ① (aeb5c 18:18): the book had the seat on GMAIL while its program ran
+    /// Key-Ez2SHOP; the list says the program's account per seat and counts the seat on it, the
+    /// book's next account left as `seat_accounts`. A seat aibd did not see start: the book's.
+    #[test]
+    fn the_list_says_the_account_a_seats_program_started_with_not_the_books() {
+        let shop = Account {
+            method: "api_key".into(),
+            ..acct("claude:sh1", "Key-Ez2SHOP")
+        };
+        let mut b = Book {
+            accounts: vec![acct("claude:gm1", "GMAIL"), shop],
+            ..Book::default()
+        };
+        b.order.insert(
+            "claude".into(),
+            vec![
+                "claude:gm1".into(),
+                "claude:sh1".into(),
+                "claude:first".into(),
+            ],
+        );
+        b.seats.insert("seat_run_t1".into(), "claude:gm1".into());
+        b.seats.insert("seat_run_t2".into(), "claude:gm1".into());
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("state/accounts")).unwrap();
+        with_book(t.path(), |x| *x = b.clone()).unwrap();
+        running()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert("seat_run_t1".into(), "claude:sh1".into());
+        let live = vec!["seat_run_t1".to_owned(), "seat_run_t2".to_owned()];
+        let body = list_body(t.path(), true, &live, &json!({}), 10);
+        assert_eq!(
+            body["seat_running"]["seat_run_t1"], "claude:sh1",
+            "reason: running_account_not_said"
+        );
+        assert!(
+            body["seat_running"].get("seat_run_t2").is_none(),
+            "reason: unseen_start_guessed"
+        );
+        assert_eq!(body["seat_accounts"]["seat_run_t1"], "claude:gm1");
+        let claude = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "claude")
+            .unwrap();
+        let using = |id: &str| {
+            claude["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["id"] == id)
+                .unwrap()["seats_using"]
+                .clone()
+        };
+        assert_eq!(using("claude:sh1"), 1, "reason: seat_counted_on_book");
+        assert_eq!(using("claude:gm1"), 1, "reason: seat_counted_on_book");
+        // a start of another family is not this family's account
+        running()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert("seat_run_t2".into(), "codex:x".into());
+        let body = list_body(t.path(), true, &live, &json!({}), 10);
+        let claude = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "claude")
+            .unwrap();
+        let gm = claude["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "claude:gm1")
+            .unwrap();
+        assert_eq!(gm["seats_using"], 1, "reason: other_family_start_counted");
+        running()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|k, _| !k.starts_with("seat_run_t"));
+    }
+
+    /// 9ad07 12-15 ③: the card says 「要你按『立即切換』才會換」 for a seat whose relay waits
+    /// for the owner (a dgrs seat while dgrs input is off here; a host seat, a mode not read,
+    /// no record), and the next account taken on its own for the others.
+    #[test]
+    fn a_seat_that_waits_for_the_owner_is_told_so_on_its_limit_card() {
+        let seat = |mode: Option<&str>| aib_store::SeatMeta {
+            seat_id: "seat_a".into(),
+            provider: "claude".into(),
+            role: None,
+            cwd: "/w".into(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: Some("p".into()),
+            brain_route: None,
+            updated_at: String::new(),
+            mode: mode.map(str::to_owned),
+            axis_id: None,
+            cabin: None,
+        };
+        let dgrs = seat(Some("dgrs"));
+        assert!(
+            relay_needs_owner(Some(&dgrs), false),
+            "reason: dgrs_off_said_auto"
+        );
+        assert!(
+            !relay_needs_owner(Some(&dgrs), true),
+            "reason: dgrs_on_said_owner"
+        );
+        for auto in ["safe", "work"] {
+            assert!(
+                !relay_needs_owner(Some(&seat(Some(auto))), false),
+                "reason: auto_said_owner {auto}"
+            );
+        }
+        assert!(
+            relay_needs_owner(Some(&seat(Some("host"))), true),
+            "reason: host_said_auto"
+        );
+        assert!(
+            relay_needs_owner(Some(&seat(None)), true),
+            "reason: unread_said_auto"
+        );
+        assert!(relay_needs_owner(None, true), "reason: no_record_said_auto");
+        // the list says it per live seat
+        let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let at = src
+            .find("pub async fn list_act(")
+            .expect("reason: act_moved");
+        let act = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(
+            act.contains(concat!("body[\"seat_relay_", "owner\"] = json!(owner);")),
+            "reason: owner_list_not_said"
+        );
+    }
+
     #[test]
     fn a_preview_gets_the_parents_oauth_accounts_only() {
         let key = Account {
@@ -5680,6 +5867,16 @@ mod tests {
             reset_from_text(api, NOW),
             Some(1_798_761_600),
             "reason: regain_not_read"
+        );
+        // 9ad07 12-15 ② (aeb5c 18:18, Key-Ez2SHOP): the workspace's words are the same date
+        let ws = "API Error: 400 You have reached your specified workspace API usage limits. \
+            You will regain access on 2027-01-01 at 00:00 UTC.";
+        assert!(is_usage_limit_text(ws), "reason: workspace_limit_not_told");
+        assert!(is_rate_limit_line(ws), "reason: workspace_limit_not_seen");
+        assert_eq!(
+            limit_of(&limit_said(ws, NOW), NOW),
+            Some(1_798_761_600),
+            "reason: workspace_regain_not_kept"
         );
         // not guessed: a zone with summer time, no zone, no time
         assert_eq!(
