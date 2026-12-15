@@ -2,7 +2,9 @@
 
 use aib_knife::count::CountFile;
 use aib_knife::parity::verify_bash_parity;
-use aib_knife::runner::{go_on, report_files, restore, run_files, run_sh_file, run_spec_file, Source};
+use aib_knife::runner::{
+    go_on, report_files, restore, run_files, run_sh_file, run_spec_file, Source,
+};
 use std::path::PathBuf;
 use std::process::ExitCode;
 

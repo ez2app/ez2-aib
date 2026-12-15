@@ -10,7 +10,9 @@ use crate::outcome::{
     decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
 };
 use crate::read_sh::{parse_sh, ShItem};
-use crate::resume::{crate_key_for, knife_uid, ResumeConfig, ResumeLedger, ResumeState};
+use crate::resume::{
+    crate_key_for, hash_whole_tree, knife_uid, ResumeConfig, ResumeLedger, ResumeState,
+};
 use crate::spec::{parse as parse_spec, Knife};
 use aib_sys::run_group::run_with_timeout;
 use sha2::{Digest, Sha256};
@@ -425,20 +427,6 @@ impl Place {
             Place::Here(p, _) => run_cmd_in(p, cmd, timeout_s, None, None, None),
         }
     }
-
-    /// After a knife that leaves the place in doubt: a fresh root; in place there is none, so the
-    /// run stops (the restore note stays for the next run when the file did not read back).
-    fn renew(self, repo: &Path, src: &Source) -> Result<Self, String> {
-        match self {
-            Place::Temp(r) => {
-                r.cleanup();
-                Self::open(repo, src)
-            }
-            Place::Here(..) => {
-                Err("in place: the tree is in doubt after that knife, stopped".into())
-            }
-        }
-    }
 }
 
 fn sha256_bytes(b: &[u8]) -> [u8; 32] {
@@ -734,15 +722,50 @@ fn tail_lines(s: &str, n: usize) -> String {
     lines[start..].join("\n")
 }
 
-/// Group knives by effective command so the same test binary runs consecutively
-/// and keeps each worker's incremental target warm (DESIGN §5.2).
-pub fn group_knives_by_cmd(knives: Vec<Knife>) -> Vec<Knife> {
-    let mut buckets: BTreeMap<Vec<String>, Vec<Knife>> = BTreeMap::new();
-    for k in knives {
-        let (cmd, _) = effective_cmd(&k);
-        buckets.entry(cmd).or_default().push(k);
+/// What is under test, for the resume ledger (9ad07 M1): a commit is its git tree (what `git
+/// archive` gives), a working tree every file of it ([`hash_whole_tree`]). Empty when it cannot
+/// be told; then nothing is reused.
+pub fn tree_id_of(repo: &Path, src: &Source) -> String {
+    match src {
+        Source::Commit(sha) => {
+            let t = git_tree_sha(repo, sha);
+            if t.len() >= 40 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
+                format!("git-tree:{t}")
+            } else {
+                String::new()
+            }
+        }
+        Source::Worktree | Source::InPlace => hash_whole_tree(repo),
     }
-    buckets.into_values().flatten().collect()
+}
+
+/// One command and its knives (uid, knife), in the order they came.
+type CmdBlock = (Vec<String>, Vec<(String, Knife)>);
+
+/// The order the knives of one run go in (9ad07 L1). Knives of one command stay together (the
+/// same test binary back to back keeps the incremental target warm, DESIGN §5.2), so its
+/// baseline runs once; with fail-first the ones that failed, timed out or changed go first,
+/// and the same command stays together inside each of those groups. Sorting by rank alone
+/// split the commands and ran a baseline again at every switch.
+pub fn order_knives(ledger: &ResumeLedger, tagged: Vec<(String, Knife)>) -> Vec<(String, Knife)> {
+    let mut by_cmd: Vec<CmdBlock> = Vec::new();
+    for pair in tagged {
+        let cmd = effective_cmd(&pair.1).0;
+        match by_cmd.iter_mut().find(|(c, _)| *c == cmd) {
+            Some((_, grp)) => grp.push(pair),
+            None => by_cmd.push((cmd, vec![pair])),
+        }
+    }
+    let mut out: Vec<(String, Knife)> = by_cmd.into_iter().flat_map(|(_, g)| g).collect();
+    if ledger.cfg.fail_first_on && ledger.cfg.is_active() {
+        // stable: the command groups above keep their order inside each rank
+        out.sort_by_key(|(uid, k)| {
+            ledger
+                .classify(uid, &ledger.knife_tree_hash(k))
+                .priority_rank()
+        });
+    }
+    out
 }
 
 fn rustc_version_line() -> String {
@@ -852,7 +875,9 @@ fn run_worker_batch(
     Ok(())
 }
 
-/// After a knife that leaves the tree in doubt: a fresh one in place of `place`.
+/// After a knife that leaves the place in doubt: a fresh root in place of `place` (the old one is
+/// cleaned up once the new one is there); in place there is none, so the run stops (the restore
+/// note stays for the next run when the file did not read back).
 fn renew(place: &mut Place, repo: &Path, src: &Source) -> Result<(), String> {
     if let Place::Here(..) = place {
         return Err("in place: the tree is in doubt after that knife, stopped".into());
@@ -883,7 +908,7 @@ fn run_batch_in(
 
     for (uid, k) in &knives {
         let tree_hash = if ledger.cfg.is_active() {
-            ledger.knife_tree_hash(repo, k)
+            ledger.knife_tree_hash(k)
         } else {
             String::new()
         };
@@ -911,12 +936,15 @@ fn run_batch_in(
             let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
             g.not_run += 1;
             g.baseline_red += 1;
-            println!("NOT-RUN {} reason=baseline(same command, red above)", k.name);
+            println!(
+                "NOT-RUN {} reason=baseline(same command, red above)",
+                k.name
+            );
             continue;
         }
         if run_noop && baseline_ok.as_ref() != Some(&cmd) {
             let bkey = if ledger.cfg.baseline_once_on {
-                ledger.baseline_key(repo, k, &cmd)
+                ledger.baseline_key(&cmd)
             } else {
                 String::new()
             };
@@ -1142,38 +1170,27 @@ pub fn run_knives_with_workers_for_script(
     if *src == Source::InPlace && workers > 1 {
         return Err("in place: one worker (they would share the tree)".into());
     }
-    let ledger = Arc::new(ResumeLedger::open(
-        ResumeConfig::from_env(),
-        script_label.to_owned(),
-    ));
+    let cfg = ResumeConfig::from_env();
+    println!("{}", cfg.describe());
+    let tree_id = if cfg.is_active() {
+        tree_id_of(repo, src)
+    } else {
+        String::new()
+    };
+    let ledger = Arc::new(ResumeLedger::open(cfg, script_label.to_owned()).on_tree(tree_id));
     let total = knives.len() + pre_not_run;
     {
         let mut s = ledger.stats.lock().unwrap_or_else(|e| e.into_inner());
         s.total = knives.len();
     }
-    let mut tagged: Vec<(String, Knife)> = knives
-        .into_iter()
-        .enumerate()
-        .map(|(idx, k)| (knife_uid(script_label, &k, idx), k))
-        .collect();
-    if ledger.cfg.fail_first_on && ledger.cfg.is_active() {
-        tagged.sort_by_key(|(uid, k)| {
-            let h = ledger.knife_tree_hash(repo, k);
-            ledger.classify(uid, &h).priority_rank()
-        });
-    } else {
-        // Keep stable command grouping while preserving each knife's stable UID
-        let mut by_cmd: Vec<Vec<(String, Knife)>> = Vec::new();
-        for pair in tagged {
-            let cmd = effective_cmd(&pair.1).0;
-            if let Some(grp) = by_cmd.iter_mut().find(|g| effective_cmd(&g[0].1).0 == cmd) {
-                grp.push(pair);
-            } else {
-                by_cmd.push(vec![pair]);
-            }
-        }
-        tagged = by_cmd.into_iter().flatten().collect();
-    }
+    let tagged = order_knives(
+        &ledger,
+        knives
+            .into_iter()
+            .enumerate()
+            .map(|(idx, k)| (knife_uid(script_label, &k, idx), k))
+            .collect(),
+    );
     let w = workers.max(1).min(tagged.len().max(1));
     let summary = Arc::new(Mutex::new(Summary {
         not_run: pre_not_run,
@@ -1465,6 +1482,10 @@ pub struct FileRun {
     pub summary: Summary,
 }
 
+/// A script that passed its precheck: its index in the runs, knives, controls (line, words), and
+/// whether it leaves before its first knife on this system.
+type ReadyScript = (usize, Vec<Knife>, Vec<(usize, Vec<String>)>, bool);
+
 /// `aib-knife run`: many knife scripts in one pass over one isolated tree (one warm build).
 /// 1. every script is read from the tree itself (the same source as the code it cuts);
 /// 2. every anchor of every script is counted first; a script with one anchor not there exactly
@@ -1486,7 +1507,7 @@ pub fn run_files(
     }
     let mut place = Place::open(repo, src)?;
     let mut runs: Vec<FileRun> = Vec::new();
-    let mut ready: Vec<(usize, Vec<Knife>, Vec<(usize, Vec<String>)>, bool)> = Vec::new();
+    let mut ready: Vec<ReadyScript> = Vec::new();
     for f in files {
         let text = resolve_safe_target(place.root(), f)
             .map_err(|e| e.to_string())
@@ -1495,7 +1516,9 @@ pub fn run_files(
             Err(e) => {
                 runs.push(FileRun {
                     path: f.clone(),
-                    verdict: FileVerdict::Unreadable(vec![format!("not readable in the tree: {e}")]),
+                    verdict: FileVerdict::Unreadable(vec![format!(
+                        "not readable in the tree: {e}"
+                    )]),
                     summary: Summary::default(),
                 });
                 continue;
@@ -1560,17 +1583,40 @@ pub fn run_files(
     if precheck_only {
         ready.clear();
     }
+    // one run: the switches printed once, the tree named once, green baselines shared by its
+    // scripts and by nothing after it (9ad07 M2)
+    let cfg = ResumeConfig::from_env();
+    if !ready.is_empty() {
+        println!("{}", cfg.describe());
+    }
+    let tree_id = if cfg.is_active() && !ready.is_empty() {
+        tree_id_of(repo, src)
+    } else {
+        String::new()
+    };
+    let mut first_ledger: Option<Arc<ResumeLedger>> = None;
     for (i, knives, controls, left_here) in ready {
         let path = runs[i].path.clone();
         println!("FILE-START {path}");
         let (control_green, control_red, undecided) = run_controls(repo, src, &controls)?;
         // one ledger per script, as run_sh_file keys it (the script's path in the tree)
-        let ledger = Arc::new(ResumeLedger::open(ResumeConfig::from_env(), path.clone()));
-        let tagged: Vec<(String, Knife)> = group_knives_by_cmd(knives)
-            .into_iter()
-            .enumerate()
-            .map(|(idx, k)| (knife_uid(&path, &k, idx), k))
-            .collect();
+        let mut ledger = ResumeLedger::open(cfg.clone(), path.clone()).on_tree(tree_id.clone());
+        if let Some(first) = &first_ledger {
+            ledger = ledger.sharing_baselines(first);
+        }
+        let ledger = Arc::new(ledger);
+        first_ledger.get_or_insert_with(|| ledger.clone());
+        // the uid by the knife's place in its script, as run_sh_file keys it, then ordered
+        let tagged = order_knives(
+            &ledger,
+            knives
+                .into_iter()
+                .enumerate()
+                .map(|(idx, k)| (knife_uid(&path, &k, idx), k))
+                .collect(),
+        );
+        // the resume summary counts the script's knives (it said total=0)
+        ledger.stats.lock().unwrap_or_else(|e| e.into_inner()).total = tagged.len();
         let sum = Arc::new(Mutex::new(Summary {
             not_run: undecided,
             left_here,
@@ -1578,7 +1624,15 @@ pub fn run_files(
             control_red,
             ..Summary::default()
         }));
-        run_batch_in(repo, src, &mut place, tagged, true, sum.clone(), ledger.clone())?;
+        run_batch_in(
+            repo,
+            src,
+            &mut place,
+            tagged,
+            true,
+            sum.clone(),
+            ledger.clone(),
+        )?;
         ledger.print_summary();
         let s = sum.lock().unwrap_or_else(|e| e.into_inner()).clone();
         runs[i].verdict = verdict_of(&s);
@@ -2221,7 +2275,9 @@ mod tests {
         let test_cmd = r#"sh -c 'grep -q ok a.txt && echo "test t::a ... ok" || { echo "test t::a ... FAILED"; exit 1; }'"#;
         let always_red = r#"sh -c 'echo "test t::a ... FAILED"; exit 1'"#;
         let line = |old: &str, new: &str, cmd: &str| {
-            format!("python3 -I scripts/knife.py a.txt '{old}' '{new}' --expect-fail t::a -- {cmd}\n")
+            format!(
+                "python3 -I scripts/knife.py a.txt '{old}' '{new}' --expect-fail t::a -- {cmd}\n"
+            )
         };
         fs::write(d.join("k-bit.sh"), line("ok", "no", test_cmd)).unwrap();
         fs::write(d.join("k-base.sh"), line("ok", "no", always_red)).unwrap();
@@ -2238,7 +2294,11 @@ mod tests {
         assert_eq!(report_files(&pre[..2]), 0);
         let runs = run_files(d, &files, &Source::Worktree, false).unwrap();
         let v: Vec<&str> = runs.iter().map(|r| r.verdict.tag()).collect();
-        assert_eq!(v, ["ALL-BIT", "BASELINE-RED", "ANCHOR-STOP", "RED"], "{runs:?}");
+        assert_eq!(
+            v,
+            ["ALL-BIT", "BASELINE-RED", "ANCHOR-STOP", "RED"],
+            "{runs:?}"
+        );
         assert_eq!(runs[0].summary.bit, 1);
         assert_eq!((runs[1].summary.bit, runs[1].summary.baseline_red), (0, 1));
         assert_eq!(runs[2].summary, Summary::default());
@@ -2265,5 +2325,154 @@ mod tests {
         let want = "node --no-concurrent-sparkplug apps/web/test/ws-static.test.cjs";
         assert_eq!(cmd.join(" "), want, "flag_off");
         assert_eq!(t, 60);
+    }
+
+    /// 9ad07 12-16 L1: knives of one command stay together, with fail-first too, so a baseline
+    /// runs once per command (in each rank), not at every switch.
+    #[test]
+    fn knives_of_one_command_stay_together_inside_each_fail_first_rank() {
+        let state = tempfile::tempdir().unwrap();
+        let cfg = ResumeConfig {
+            tree_cache_on: false,
+            baseline_once_on: false,
+            fail_first_on: true,
+            ledger_path: Some(state.path().join("ledger.jsonl")),
+            progress_path: None,
+            run_id: None,
+            shard_total: None,
+            ttl_secs: 86_400,
+        };
+        let k = |name: &str, test: &str| Knife {
+            name: name.into(),
+            file: "crates/demo/src/lib.rs".into(),
+            old: "a".into(),
+            new: "b".into(),
+            expect_fail: "t::a".into(),
+            cmd: vec!["cargo".into(), "test".into(), test.into()],
+            timeout_s: 10,
+        };
+        let knives = [
+            k("A", "one"),
+            k("B", "two"),
+            k("C", "one"),
+            k("D", "two"),
+            k("E", "one"),
+        ];
+        let tagged = |l: &ResumeLedger| -> Vec<(String, Knife)> {
+            assert!(
+                l.cfg.is_active(),
+                "fail-first only orders a run with a ledger"
+            );
+            knives
+                .iter()
+                .enumerate()
+                .map(|(i, kn)| (knife_uid("s.sh", kn, i), kn.clone()))
+                .collect()
+        };
+        let names =
+            |v: &[(String, Knife)]| v.iter().map(|(_, k)| k.name.clone()).collect::<Vec<_>>();
+        let switches =
+            |v: &[(String, Knife)]| 1 + v.windows(2).filter(|w| w[0].1.cmd != w[1].1.cmd).count();
+        // all new: one block per command, so two baselines for two commands
+        let l1 = ResumeLedger::open(cfg.clone(), "s.sh".into()).on_tree("git-tree:t".into());
+        let o = order_knives(&l1, tagged(&l1));
+        assert_eq!(names(&o), ["A", "C", "E", "B", "D"]);
+        assert_eq!(switches(&o), 2);
+        // B and C failed last time: they go first, and each rank keeps its commands together
+        for (uid, kn) in tagged(&l1) {
+            if kn.name == "B" || kn.name == "C" {
+                l1.record_result(
+                    &uid,
+                    &kn.name,
+                    "crates/demo",
+                    0.0,
+                    1.0,
+                    "SURVIVED",
+                    &l1.knife_tree_hash(&kn),
+                );
+            }
+        }
+        let l2 = ResumeLedger::open(cfg.clone(), "s.sh".into()).on_tree("git-tree:t".into());
+        let o = order_knives(&l2, tagged(&l2));
+        assert_eq!(names(&o), ["C", "B", "A", "E", "D"]);
+        // fail-first off: the same blocks, in the order the script has them
+        let off = ResumeLedger::open(
+            ResumeConfig {
+                fail_first_on: false,
+                ..cfg
+            },
+            "s.sh".into(),
+        )
+        .on_tree("git-tree:t".into());
+        assert_eq!(
+            names(&order_knives(&off, tagged(&off))),
+            ["A", "C", "E", "B", "D"]
+        );
+    }
+
+    /// 9ad07 12-16 M1: a commit is named by its own git tree, whatever is checked out; a working
+    /// tree by every file in it; what cannot be told is empty (and then nothing is reused).
+    #[cfg(unix)]
+    #[test]
+    fn a_commit_is_named_by_its_own_tree_not_by_the_checkout() {
+        let repo = tempfile::tempdir().unwrap();
+        let d = repo.path();
+        let git = |args: &[&str]| {
+            let o = std::process::Command::new("git")
+                .arg("-C")
+                .arg(d)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+            String::from_utf8(o.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        fs::create_dir_all(d.join("crates/aibd/src")).unwrap();
+        fs::write(
+            d.join("crates/aibd/src/lib.rs"),
+            "pub fn page() -> u8 { 1 }\n",
+        )
+        .unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "one"]);
+        let sha1 = git(&["rev-parse", "HEAD"]);
+        let id1 = tree_id_of(d, &Source::Commit(sha1.clone()));
+        assert!(
+            id1.starts_with("git-tree:") && id1.len() == "git-tree:".len() + sha1.len(),
+            "{id1}"
+        );
+        let wt1 = tree_id_of(d, &Source::Worktree);
+        // an edit not committed: the commit is the same tree, the working tree is not
+        fs::write(
+            d.join("crates/aibd/src/lib.rs"),
+            "pub fn page() -> u8 { 2 }\n",
+        )
+        .unwrap();
+        assert_eq!(tree_id_of(d, &Source::Commit(sha1.clone())), id1);
+        let wt2 = tree_id_of(d, &Source::Worktree);
+        assert_ne!(wt1, wt2);
+        assert_eq!(tree_id_of(d, &Source::InPlace), wt2);
+        // committed: another tree
+        git(&["commit", "-qam", "two"]);
+        let sha2 = git(&["rev-parse", "HEAD"]);
+        assert_ne!(tree_id_of(d, &Source::Commit(sha2)), id1);
+        assert_eq!(tree_id_of(d, &Source::Commit(sha1)), id1);
+        // not a commit here
+        assert_eq!(tree_id_of(d, &Source::Commit("0".repeat(40))), "");
     }
 }
