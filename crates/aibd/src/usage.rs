@@ -513,6 +513,11 @@ impl Board {
         r
     }
 
+    /// The seat a session runs for, when the board knows it.
+    pub fn seat_of(&self, session: &str) -> Option<String> {
+        self.lock().1.get(session).and_then(|u| u.seat_id.clone())
+    }
+
     /// A session started for a seat (or for none).
     pub fn bind(&self, session: &str, seat: Option<&str>) {
         let mut g = self.lock();

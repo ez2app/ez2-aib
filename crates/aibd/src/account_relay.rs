@@ -2000,6 +2000,21 @@ fn known_in_use(b: &Book, seat: &str) -> Option<String> {
         .or_else(|| b.seats.get(seat).cloned())
 }
 
+/// The account `seat`'s program runs now, as a turn says it (DESIGN-turn-usage §2):
+/// `{id, label, method, key_last4}`; none when aibd does not know which.
+pub fn turn_account(seat: &str) -> Option<Value> {
+    let home = crate::plugins_page::home_now()?;
+    let book = read_book(&home);
+    let id = known_in_use(&book, seat)?;
+    let a = book.account(&id);
+    Some(json!({
+        "id": id,
+        "label": book.label(&id),
+        "method": a.map_or("oauth", |a| a.method.as_str()),
+        "key_last4": a.and_then(|a| a.key_last4.clone()),
+    }))
+}
+
 /// [`in_use_of`] with this aibd's own record of the seat's start.
 pub fn in_use(b: &Book, seat: &str, family_name: &str) -> String {
     let run = running()

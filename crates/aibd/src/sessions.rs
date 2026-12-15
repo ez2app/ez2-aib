@@ -3830,7 +3830,10 @@ pub async fn output(
     State(st): State<AppState>,
     UrlPath(id): UrlPath<String>,
     Query(q): Query<OutputQuery>,
+    caller: Option<axum::Extension<crate::guard::Caller>>,
 ) -> Response {
+    // DESIGN-turn-usage §4: a turn's use and account go to a page, never to a seat's token
+    let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_))));
     if q.after.is_some() && q.before.is_some() {
         return ApiError::new(ErrorCode::InvalidRequest, "give after or before, not both")
             .into_response();
@@ -3858,10 +3861,11 @@ pub async fn output(
                     let segs = crate::output_seg::segments(&dir, &told, live);
                     let last = crate::output_seg::last_n(&segs);
                     let (lo, hi) = output_window(&q, limit, last);
-                    (
-                        crate::output_seg::records(&dir, &segs, lo, hi),
-                        crate::output_seg::first_n(&segs),
-                    )
+                    let mut items = crate::output_seg::records(&dir, &segs, lo, hi);
+                    if page {
+                        crate::turn_usage::attach(&dir, &mut items);
+                    }
+                    (items, crate::output_seg::first_n(&segs))
                 }
                 crate::output_seg::Kept::Events((evs, first)) => {
                     let items = evs

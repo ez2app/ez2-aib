@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# TU1–TU9 (18992 12-15; Andy 18:1x via 9ad07, DESIGN-turn-usage-18992-1215): each turn's own use
+# (every model of it; an older claude's usage line), the account it ran on as it was, a cost
+# for a key account only; kept owner-only beside the segments; the page is given it, a seat's
+# token never, and the account's id never.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+T=crates/aibd/src/turn_usage.rs
+S=crates/aibd/src/sessions.rs
+O=crates/aibd/src/session_output.rs
+# the test names written out: the knife contract reads only $1..$9
+use_() { python3 -I scripts/knife.py "$T" "$1" "$2" \
+  --expect-fail turn_usage::tests::a_turns_usage_is_its_own_not_the_conversations \
+  -- cargo test -p aibd --locked --lib turn_usage::tests::a_turns_usage_is_its_own_not_the_conversations; }
+acct() { python3 -I scripts/knife.py "$T" "$1" "$2" \
+  --expect-fail turn_usage::tests::a_turn_says_its_account_and_a_keys_cost_only \
+  -- cargo test -p aibd --locked --lib turn_usage::tests::a_turn_says_its_account_and_a_keys_cost_only; }
+gate() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail turn_usage::tests::the_turn_usage_is_not_given_to_a_seat_token \
+  -- cargo test -p aibd --locked --lib turn_usage::tests::the_turn_usage_is_not_given_to_a_seat_token; }
+# TU1 a turn that used nothing kept (reason: empty_turn_kept)
+use_ $'    if total == [0; 4] {\n        return None;' $'    if total == [0; 4] && false {\n        return None;'
+# TU2 one model's use only (a subagent's left out; reason: a_models_use_left_out)
+use_ '            for (name, m) in per {' '            for (name, m) in per.iter().take(1) {'
+# TU3 the cache written left out (reason: cache_write_left_out)
+use_ '"cache_write": c[3]' '"cache_write": c[3] * 0'
+# TU4 an older claude's usage not read (reason: older_usage_not_read)
+use_ '        None => total = counts(v.get("usage")?, USAGE_KEYS),' '        None => total = counts(v.get("usage")?, SINCE_KEYS),'
+# TU5 an OAuth turn given a cost (reason: oauth_cost_given)
+acct $'    if key {\n        if let Some(c)' $'    if key || !key {\n        if let Some(c)'
+# TU6 the account's id given to the page (reason: account_id_given)
+acct '            a.remove("id");' '            a.remove("id-x");'
+# TU7 the file others may read (reason: others_may_read)
+acct '        o.mode(0o600);' '        o.mode(0o644);'
+# TU8 a seat's token given a turn's use (reason: seat_token_gets_turn_usage)
+gate "$S" '    let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_))));' '    let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_)))) || true;'
+# TU9 the result line not heard (reason: turn_not_heard)
+gate "$O" '            crate::turn_usage::heard(&dir, &self.session, without_eol(raw), n);' '            crate::turn_usage::heard(&dir, &self.session, without_eol(&raw[..0]), n);'

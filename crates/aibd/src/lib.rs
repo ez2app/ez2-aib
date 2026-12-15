@@ -296,6 +296,7 @@ pub mod touch;
 pub mod tree_read;
 pub mod trusted_hosts;
 pub mod trusted_seats;
+pub mod turn_usage;
 pub mod turn_wire;
 pub mod turns;
 pub mod update_check;

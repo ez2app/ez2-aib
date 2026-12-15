@@ -138,30 +138,38 @@ impl Sink {
             })
             .flatten();
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        match &own {
+        let kept_n = match &own {
             Some(l) => self.keep(&mut st, stream, l.as_bytes(), cut),
             None => self.keep(&mut st, stream, raw, cut),
-        }
+        };
         for l in &more {
             // counted against the session's cap as a line of its own
-            self.keep(&mut st, stream, l.as_bytes(), false);
+            let _ = self.keep(&mut st, stream, l.as_bytes(), false);
+        }
+        drop(st);
+        // DESIGN-turn-usage: a turn's use, beside the segments under its result line's `n`
+        // (the program's own line, after the output lock is let go)
+        if let (Some(n), "stdout", false, false) = (kept_n, stream, cut, self.wired) {
+            let dir = crate::output_seg::root(&self.store).join(&self.session);
+            crate::turn_usage::heard(&dir, &self.session, without_eol(raw), n);
         }
     }
 
     /// One line under the lock: into the segments, and, when it is what the seat says, as an
     /// event too while [`MAX_TALK`] lasts (its end counts as one byte).
-    fn keep(&self, st: &mut State, stream: &'static str, raw: &[u8], cut: bool) {
+    /// The record's `n` in the segments, when it went there.
+    fn keep(&self, st: &mut State, stream: &'static str, raw: &[u8], cut: bool) -> Option<i64> {
         let b = without_eol(raw);
         // T80: known key formats never reach the store or a segment
         let text = crate::secret_mask::mask(&String::from_utf8_lossy(b)).into_owned();
-        if let Some(w) = st.seg.as_mut() {
+        let at_n = st.seg.as_mut().and_then(|w| {
             w.append(
                 LINE,
                 serde_json::json!({"stream": stream, "line": text, "cut": cut}),
-            );
-        }
+            )
+        });
         if st.silent || !(stream == "stdout" && says(b, cut)) {
-            return;
+            return at_n;
         }
         let n = u64::try_from(text.len())
             .unwrap_or(u64::MAX)
@@ -169,10 +177,12 @@ impl Sink {
         if st.talk.saturating_add(n) > MAX_TALK {
             st.silent = true;
             let kept = st.talk;
-            return self.full(st, stream, "all", kept, MAX_TALK);
+            self.full(st, stream, "all", kept, MAX_TALK);
+            return at_n;
         }
         st.talk += n;
         self.store_line(st, stream, &text, cut);
+        at_n
     }
 
     fn store_line(&self, st: &mut State, stream: &'static str, text: &str, cut: bool) {
