@@ -266,3 +266,9 @@ k r40/r40-look.js "addEventListener('storage', (e) => { if (e.key === KEY) { app
 k r40/r40-extra.css ":root[data-accent=blue]{--gold:#4da6ff;" ":root[data-accent=blue]{--x:#4da6ff;"
 # CK128 佈景面板沒掛上(r40_look_not_hooked)
 k r40/r40-data.js "if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;" "if (window.r40look) lookHook();"
+# CK129 收回網站鑰匙不先問一次(r40_host_take_asks;9ad07 (6) 站容器收回)
+k r40/r40-host.js "    if (ST.rdel === c.id) return" "    if (false) return"
+# CK130 收回不走本人驗證 / 不送 id(r40_host_take_flow)
+k r40/r40-host.js "const r = await window.r40owner.act('managed_host_remove', { id }," "const r = await window.r40owner.act('managed_host_remove', {},"
+# CK131 收回沒成功不照 ws.js 說原因(r40_host_take_why)
+k r40/r40-host.js "ST.msg = '沒有拿掉:' + ((window.r40owner.said(e)) || RM_WHY[c] || c || '連不上');" "ST.msg = '沒有拿掉:' + (c || '連不上');"

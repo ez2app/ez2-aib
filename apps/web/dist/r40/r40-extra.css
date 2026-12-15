@@ -16,3 +16,6 @@ html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 :root[data-theme=light][data-accent=blue]{--gold:#2f7fd8;--gold2:#1a56a8;--goldbg:#e3eefc;--ink:#fff;--gold-ink:#fff}
 :root[data-theme=light][data-accent=green]{--gold:#23935a;--gold2:#146c3f;--goldbg:#e0f3e8;--ink:#fff;--gold-ink:#fff}
 :root[data-theme=light][data-accent] .logo,:root[data-theme=light][data-accent] .hint,:root[data-theme=light][data-accent] .sp h3,:root[data-theme=light][data-accent] .pill.on,:root[data-theme=light][data-accent] .pill[aria-expanded=true],:root[data-theme=light][data-accent] .ic [aria-pressed=true]{color:var(--gold2)}
+
+/* b58db 12-15 左下「主機」網站「收回網站鑰匙」先問一次:問句一行、按鈕下一行(.sub>span 原本左右撐開) */
+.lb9 .sub>.r40take{flex-direction:column;align-items:flex-start;gap:6px;padding:6px 0;color:var(--text)}

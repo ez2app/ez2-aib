@@ -14012,6 +14012,16 @@ lateChecks.push((async () => {
   ok(got[0] === '' && /小寫英數/.test(got[1]) && /只收 IP|要填 IP/.test(got[2]) && /1–65535/.test(got[3]) && /使用者/.test(got[4]) && /ssh-ed25519/.test(got[5]) && /限定來源/.test(got[6]), 'reason: r40_host_add_checks ' + JSON.stringify(got));
   ok(hs.includes("await window.r40owner.act('managed_host_add', body,") && hs.includes("const body = { from: 'manual', name: F.name, hostname: F.addr, port: Number(F.port || 22), user: F.user };") && hs.includes('<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40ht" data-r40hdlg') && hs.includes("F.err = '沒有加:'") && hs.includes('data-r40hcopy'), 'reason: r40_host_add_not_ws_flow');
   ok(rd.includes("hs.src = 'r40-host.js';") && rd.includes('if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;') && hs.includes('if (window.__r40hostHook) window.__r40hostHook();') && !/\bdraw\(|render\(|localStorage|style=/.test(hs), 'reason: r40_host_not_hooked');
+  // 網站「收回網站鑰匙」(ws.js hsSiteHtml / hsRemove):先問一次,managed_host_remove {id} 走本人驗證,結果字照 ws.js
+  const own = [], H = box.window.r40host, act0 = async (b) => (b.type === 'managed_host_list' ? { hosts: [{ id: 'h1', name: 'eu01', kind: 'server' }, { id: 'c1', name: 'shop-<b>', kind: 'test_container', source: 'site', via: 'h1' }] } : {});
+  box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); if (own.length > 1) throw { body: { reason: 'host_busy' } }; return { done: true, stopped: 2, path: 'hop', verified: true }; }, said: () => '' };
+  H.init({ ver: () => ({ capabilities: { acts: ['managed_host_list', 'managed_host_remove'] } }), act: act0 }); await H.load(true);
+  const t1 = H.body(); H._st.rdel = 'c1'; const t2 = H.body();
+  ok(t1.includes('<span>shop-&lt;b&gt; · <button type="button" data-r40hrdel="c1"') && t2.includes('收回「shop-&lt;b&gt;」的鑰匙?立刻生效:用它的夥伴之後連不到,正在跑的會被停掉。') && t2.includes('data-r40hrno') && t2.includes('data-r40hrok="c1"') && !t2.includes('data-r40hrdel="c1"'), 'reason: r40_host_take_asks ' + t2);
+  await H._take('c1');
+  ok(JSON.stringify(own[0].body) === '{"id":"c1"}' && own[0].type === 'managed_host_remove' && H._st.msg === '已拿掉「shop-<b>」;用它的夥伴已收回、正在跑的已停(2 個)。已確認這把鑰匙連不進去;這台被 AI 用過,要乾淨請刪站重開,跳板上的通道會在刪站時一起拿掉' && !H._st.bad && H._st.rdel === '', 'reason: r40_host_take_flow ' + H._st.msg);
+  await H.load(true); await H._take('c1');
+  ok(H._st.msg === '沒有拿掉:這台正在跑指令,先等跑完或收席再收回' && H._st.bad, 'reason: r40_host_take_why ' + H._st.msg);
 })());
 // r40 左下「功能 → SKILL」(r40-skill.js,b58db 12-15;9ad07 q_a94dedd4112c7e7e):r40b 的列、真的 skill_list、開關走本人驗證、只重畫面板、一分鐘一份跟「/」共用
 lateChecks.push((async () => {
