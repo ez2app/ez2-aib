@@ -21,17 +21,18 @@
   /** 一列:{n 名稱, s 狀態字, c ok | bad | dim, p 每週剩幾 %(條的長度), note 小字} */
   function row(pv, a, k, nowS) {
     const n = (NAME[pv] || pv) + ' ' + (a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)));
+    const del = !a.first ? { pv, id: a.id, label: a.label || '帳號 ' + (k + 1), key: a.method === 'api_key' } : null;
     const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, label: a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)), browser: typeof a.browser === 'string' ? a.browser : '' } : null;
     const w = week(a), left = w ? Math.max(0, Math.min(100, Math.round(100 - w.used_pct))) : null;
     const notes = [];
     if (w && w.stale === true && Date.parse(w.observed_at || '') > 0) notes.push(md(Date.parse(w.observed_at)) + ' ' + hm(Date.parse(w.observed_at) / 1000) + ' 量的');
-    if (a.state === 'relogin') return { n, s: '要重綁', c: 'bad', p: left || 0, note: notes.join(' · '), rl };
+    if (a.state === 'relogin') return { n, s: '要重綁', c: 'bad', p: left || 0, note: notes.join(' · '), rl, del };
     if (a.state === 'limit' || left === 0) {
       const lu = Number(a.limited_until), r = lu > nowS ? lu : w && Number(w.resets_at) > nowS ? Number(w.resets_at) : 0;
-      return { n, s: '用完了' + (r ? ' · ' + when(r, nowS) + ' 恢復' : ''), c: 'bad', p: 0, note: notes.join(' · '), rl };
+      return { n, s: '用完了' + (r ? ' · ' + when(r, nowS) + ' 恢復' : ''), c: 'bad', p: 0, note: notes.join(' · '), rl, del };
     }
-    if (left === null) return { n, s: '沒量過', c: 'dim', p: 0, note: notes.join(' · '), rl };
-    return { n, s: '剩 ' + left + '%', c: left < 15 ? 'bad' : 'ok', p: left, note: notes.join(' · '), rl };
+    if (left === null) return { n, s: '沒量過', c: 'dim', p: 0, note: notes.join(' · '), rl, del };
+    return { n, s: '剩 ' + left + '%', c: left < 15 ? 'bad' : 'ok', p: left, note: notes.join(' · '), rl, del };
   }
   /** acct_list → 照接力順序的一份清單(每家照自己的順序,家與家照 aibd 給的順序) */
   function rows(d, nowS) {
@@ -57,8 +58,9 @@
     const R = rows(ST.d, Math.floor(Date.now() / 1000));
     ST.rows = R;
     const busy = LG.cur && !LG.cur.done;
-    const rlb = (r, k) => (r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '');
-    const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div>${r.note || r.rl ? `<small>${esc(r.note)}${r.note && r.rl ? ' · ' : ''}${rlb(r, k)}</small>` : ''}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
+    // 每組的動作在小字那一行,展開就看得到(Andy 12-15:緊急停用 / 刪除);緊急停用等 18992 後端(R40_TODO lb.ai.disable);主帳號沒有刪除
+    const acts = (r, k) => [r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', `<button type="button" data-todo="lb.ai.disable" data-st="${RLB};color:var(--dim)">緊急停用</button>`, r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">刪除</button>` : ''].filter(Boolean).join(' · ');
+    const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div><small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small></div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
     return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${list}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
   }
   async function load() {
@@ -203,6 +205,35 @@
     catch (e) { L.msg = lwhy(e && e.code); L.bad = true; }
     c = ''; L.busy = false; lgDraw();
   }
+  /* ---------- 刪除一組(acct_remove,本人驗證)----------
+     先出 r40b 的確認窗(.ov > .sys),按「刪除」才送;字照 ws.js 帳號接力的刪除確認 */
+  let rmAt = null;
+  function rmAsk(r) {
+    const box = document.getElementById('over'); if (!box || !r || !r.del || !window.r40owner) return;
+    rmAt = r.del;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rmt" data-r40rmdlg><h2 id="r40rmt">刪除 ${esc(r.n)}</h2>`
+      + `<p>確定刪除「${esc(r.del.label)}」?這組的登入${r.del.key ? '與金鑰' : ''}會真的刪掉,不能救回。</p>`
+      + `<div class="acts"><button class="s" type="button" data-r40rmno>取消</button><button class="s red" type="button" data-r40rmok>刪除(要本人驗證)</button></div></div></div>`;
+    box.querySelector('[data-r40rmno]').focus();
+  }
+  function rmShut() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40rmdlg]')) box.innerHTML = ''; }
+  async function rmGo() {
+    const d = rmAt; if (!d) return;
+    rmAt = null; rmShut();
+    const N = NAME[d.pv] || d.pv;
+    try { await window.r40owner.act('acct_remove', { provider: d.pv, id: d.id }, '刪除 ' + N + ' 帳號「' + d.label + '」'); ST.msg = '已刪除 ' + N + ' 帳號「' + d.label + '」'; ST.bad = false; }
+    catch (e) { ST.msg = '沒刪除「' + d.label + '」:' + (window.r40owner.said(e) || lwhy(e && e.code)); ST.bad = true; }
+    ST.at = 0; load(); repaint();
+  }
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest && e.target.closest('[data-r40rm],[data-r40rmno],[data-r40rmok]');
+    if (!g) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (g.hasAttribute('data-r40rm')) rmAsk(ST.rows[+g.dataset.r40rm]);
+    else if (g.hasAttribute('data-r40rmno')) { rmAt = null; rmShut(); }
+    else rmGo();
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('[data-r40rmdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); rmAt = null; rmShut(); } }, true);
   document.addEventListener('change', (e) => { if (e.target && e.target.closest && e.target.closest('[data-r40acdlg]')) addSync(); }, true);
   document.addEventListener('click', (e) => {
     const g = e.target.closest && e.target.closest('[data-r40rl],[data-r40lgx],[data-r40lgsend],[data-r40lgcp]');
@@ -225,7 +256,7 @@
 
   window.r40acct = {
     init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="AI 登入"]')) load(); }, 30000); },
-    body, _row: row, _rows: rows, _login: login, _lg: LG, // ws-static 在 vm 裡實跑
+    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, // ws-static 在 vm 裡實跑
   };
   if (window.__r40acctHook) window.__r40acctHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();

@@ -127,4 +127,10 @@ k r40/r40-chat-data.js "host(); setInterval(host, 10000);" "host(); setInterval(
 k r40/chat-gauge13.js "const x=REC.live?raw(k,t):raw(k,(t+REC.span)%REC.span);" "const x=raw(k,(t+REC.span)%REC.span);"
 # CK59 沒有前幾名也畫「最吃記憶體的」空標題(r40_gauge_demo_words)
 k r40/chat-gauge13.js '${T&&T.length?`<h5>' '${T?`<h5>'
+# CK60 刪除又收回 ⌄ 選單(展開看不到;ar_delete_direct;Andy 12-15)
+k ws.js "const direct = A.del === key ? '' :" "const direct = true ? '' :"
+# CK61 r40 AI 登入主帳號也出刪除(r40_acct_delete_direct)
+k r40/r40-acct.js "const del = !a.first ? {" "const del = true ? {"
+# CK62 r40 刪除不先確認就送(r40_acct_delete_no_confirm)
+k r40/r40-acct.js "    rmAt = r.del;" "    rmAt = r.del; rmGo();"
 [ -z "$KNIFE_MISS" ] || exit 1

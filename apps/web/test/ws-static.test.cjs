@@ -6606,13 +6606,14 @@ lateChecks.push((async () => {
     // ebab8 09:13(Andy 09:1x「保留外框、只去重複」):每組一行 順序 · 名稱 · 方式 · 狀態;動作收進 ⋯;說明收進 ⓘ;框內沒有用量條
     const hmu = (k) => { c.S.ar.menu = k; const x = c.arHtml('claude'); c.S.ar.menu = ''; return x; };
     ok(/<span class="arhow">Key…WXYZ<\/span>/.test(h) && /<span class="arhow">OAuth<\/span>/.test(h) && /title="這台原本的登入 · 2 席在用"/.test(h), 'reason: ar_rows ' + h.slice(0, 600));
-    ok(!/data-ardel=|data-armv=|data-arrelog=/.test(h) && /data-armenu="claude:a1"/.test(h) && /data-armenu="claude:a2"/.test(h), 'reason: ar_actions_not_in_menu');
+    // 9ad07 12-15(Andy):刪除不收在 ⌄ 選單,展開就看得到(下面 ar_delete_direct);其他動作照舊收在選單
+    ok(!/data-armv=|data-arrelog=/.test(h) && /data-armenu="claude:a1"/.test(h) && /data-armenu="claude:a2"/.test(h), 'reason: ar_actions_not_in_menu');
     // Andy 11-28 11:53「不需要 ... 直接點擊展開即可」:沒有 … 鈕;整列可點、可用鍵盤、標 aria-expanded、列尾小箭頭
     ok(!/armore|⋯/.test(h) && /<div class="arrow[^"]*" draggable="[a-z]+" data-arrow="claude:a1" data-armenu="claude:a1" tabindex="0" aria-expanded="false" aria-label="[^"]*點一下展開動作"/.test(h) && ws.includes("${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${miniHtml}${menu}") && /data-arrow="claude:a1"[^>]*><span class="arline" title="[^"]*"><span class="evdrag argrip"/.test(h), 'reason: ar_row_not_clickable ' + h.slice(h.indexOf('data-arrow'), h.indexOf('data-arrow') + 400));
     { const m0 = c.S.ar.menu; c.S.ar.menu = 'claude:a1'; const ho = c.arHtml('claude'); c.S.ar.menu = m0; ok(/data-armenu="claude:a1" tabindex="0" aria-expanded="true" aria-label="[^"]*點一下收起動作"/.test(ho) && /data-armenu="claude:a2" tabindex="0" aria-expanded="false"/.test(ho), 'reason: ar_row_expanded_not_said'); }
     { const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(css.includes('.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;') && css.includes('.arline .arnm{flex:0 1 auto;min-width:4em}') && css.includes('.arline .arbr{flex:0 2 auto;min-width:64px;max-width:110px}') && css.includes('@container (max-width:340px){.arrow .arline .arhow{display:none}}') && css.includes('.arbox{container-type:inline-size}'), 'reason: ar_row_browser_drops_to_second_line'); }
     ok(/<span class="arline" title="原本的登入 · OAuth · 使用中 · 這台原本的登入 · 2 席在用">/.test(h), 'reason: ar_row_cut_text_no_hover ' + (h.match(/<span class="arline"[^>]*>/) || [''])[0]);
-    ok(!/data-ardel="claude:a1"/.test(hmu('claude:a1')) && /data-ardel="claude:a2"/.test(hmu('claude:a2')) && !/data-ardel="claude:a2"/.test(hmu('claude:a1')), 'reason: ar_menu_delete');
+    ok(!/data-ardel="claude:a1"/.test(h) && /<div class="arsub ardo"><button type="button" class="k" disabled title="緊急停用:這一版 AIB 還沒有\(後端設計中\)">緊急停用<\/button><button type="button" class="k" data-ardel="claude:a2"/.test(h) && !/data-ardel=/.test((hmu('claude:a2').match(/<span class="armenu" role="menu">(?:<button[^>]*>[^<]*<\/button>)*<\/span>/) || ['x'])[0]) && /<span class="armenu" role="menu">/.test(hmu('claude:a2')), 'reason: ar_delete_direct ' + (h.match(/<div class="arsub ardo">.{0,300}/g) || []).join(' ## '));
     ok(/data-armv="claude:a1:-1" disabled/.test(hmu('claude:a1')) && /data-armv="claude:a3:1" disabled/.test(hmu('claude:a3')) && /draggable="true" data-arrow="claude:a2"/.test(h), 'reason: ar_order_controls');
     ok(/data-arrelog="claude:a1"/.test(hmu('claude:a1')) && !/data-arrelog/.test(hmu('claude:a2')), 'reason: ar_relog_only_oauth');
     c.loginNo = (pv) => (pv === 'claude' ? '預覽版不開瀏覽器登入' : ''); ok(/data-arrelog="claude:a1" disabled title="預覽版不開瀏覽器登入">重綁</.test(hmu('claude:a1')), 'reason: ar_relog_not_grey_when_login_not_allowed'); c.loginNo = undefined;
@@ -13900,4 +13901,22 @@ lateChecks.push((async () => {
   ok(g.includes('${T&&T.length?`<h5>') && g.includes('${REC&&REC.live?`從 ${REC.at} 開始量') && g.includes("<span>${n<62?REC.at+' 開始量':'10 分鐘前'}</span>"), 'reason: r40_gauge_demo_words');
   ok(cd.includes("sessionStorage.setItem(RES_KEY,") && cd.includes('while (L.length && L[0][0] < cut) L.shift();'), 'reason: r40_gauge_ring');
 }
+// 帳號接力每組展開就看得到「刪除」(Andy 12-15 via 9ad07):r40 AI 登入那一份;主帳號沒有;先確認窗、按刪除才送 acct_remove
+lateChecks.push((async () => {
+  const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const calls = [], box = { innerHTML: '', querySelector: () => ({ focus() {} }) };
+  const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, document: { getElementById: () => box, querySelector: () => null, addEventListener: () => {} } };
+  ctx.window.r40owner = { act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); return {}; }, said: () => '' };
+  vm.createContext(ctx); vm.runInContext(ac, ctx);
+  const A = ctx.window.r40acct;
+  A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', usage: [] }] }] } : {}) });
+  await new Promise((r) => setTimeout(r, 5));
+  const h = A.body() || '';
+  ok(!/data-r40rm="0"/.test(h) && /data-r40rm="1"/.test(h) && (h.match(/data-todo="lb\.ai\.disable"/g) || []).length === 2 && rd.includes("'lb.ai.disable': { why: 'no_backend'"), 'reason: r40_acct_delete_direct ' + h.slice(0, 300));
+  const R = A._rows({ providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', usage: [] }] }] }, 0);
+  A._rmAsk(Object.assign({}, R[1], { n: 'Claude 公司 Key' }));
+  const asked = calls.length === 0 && box.innerHTML.includes('<div class="ov"><div class="sys" role="dialog"') && box.innerHTML.includes('確定刪除「公司 Key」?這組的登入與金鑰會真的刪掉,不能救回。');
+  await A._rmGo();
+  ok(asked && calls[0] === 'acct_remove {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已刪除 Claude 帳號「公司 Key」'), 'reason: r40_acct_delete_no_confirm ' + JSON.stringify(calls));
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
