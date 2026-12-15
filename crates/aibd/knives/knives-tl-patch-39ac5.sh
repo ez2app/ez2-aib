@@ -35,9 +35,11 @@ w "    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = tru
 w "    return tlCap('shared', foldMsgList(allRows, 'shared'));" "    return foldMsgList(allRows, 'shared').join('');"
 # TP13 對話框這一層的頭像列等兄弟又每次整塊換新(box_siblings_morphed_not_rebuilt)
 w "      if (op.classList && op.classList.contains('box') && op.classList.contains('ctr')) {" "      if (false) {"
+# TP14 對話框裡有輸入框的兄弟(送出列)也照 HTML 配:送出後框留原字、鈕一直灰(box_siblings_with_inputs_rebuilt)
+w "        const ctl = (c) => c.nodeType === 1 && (" "        const ctl = (c) => false && ("
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
-  --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新幾則、留下幾則(監測與量測腳本讀)' \
+  --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \
   --run 'test the_page_is_checked_without_a_browser=1' --tail the_page_is_checked \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS TP0 對照刀不綠" >&2; }
 

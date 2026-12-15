@@ -10756,8 +10756,10 @@
       const same = new Map(), sameRev = new Map();
       if (op.classList && op.classList.contains('box') && op.classList.contains('ctr')) {
         const pool = new Map(), so = new Map(), sn = new Map();
-        for (const c of op.childNodes) if (!map.has(c) && c.__h != null) pool.set(tlRowKey(c, so), c);
-        for (const c of np.childNodes) if (!rev.has(c)) { const k = tlRowKey(c, sn), o = pool.get(k); if (o && o.nodeType === c.nodeType && (c.nodeType !== 1 || o.tagName === c.tagName)) { pool.delete(k); same.set(o, c); sameRev.set(c, o); } }
+        // 裡面有輸入框類的兄弟不配:框裡的字、鈕的 disabled 是活的,跟上次畫的 HTML 一樣不代表畫面一樣(39ac5 12-15 實跑:送出後焦點框留原字、送出鈕一直灰)
+        const ctl = (c) => c.nodeType === 1 && (/^(INPUT|TEXTAREA|SELECT)$/.test(c.tagName) || ['input', 'textarea', 'select'].some((t) => c.querySelectorAll(t).length));
+        for (const c of op.childNodes) if (!map.has(c) && c.__h != null && !ctl(c)) pool.set(tlRowKey(c, so), c);
+        for (const c of np.childNodes) if (!rev.has(c) && !ctl(c)) { const k = tlRowKey(c, sn), o = pool.get(k); if (o && o.nodeType === c.nodeType && (c.nodeType !== 1 || o.tagName === c.tagName)) { pool.delete(k); same.set(o, c); sameRev.set(c, o); } }
       }
       const stay = (c) => map.has(c) || same.has(c);
       for (const c of [...op.childNodes]) if (!stay(c)) c.remove(); // 這一層只留要留的(框沒離開頁面,焦點、捲動不動)

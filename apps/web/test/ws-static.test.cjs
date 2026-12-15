@@ -8586,6 +8586,12 @@ const shortcutChecks = (async () => {
       const quiet = q4('pp') === pp0 && q4('hd') === hd0 && r4.all().length === all0 && F.TLM.boxMorphed === b0 && r4.replaced === 0;
       const b1 = pp0.childNodes[1].childNodes[1].childNodes[0]; F.fkSet(r4, bx(ppw('a', '閒') + ppw('b', '跑'), row(0)), null, T4);
       ok(quiet && q4('pp') === pp0 && pp0.childNodes[1].childNodes[1].childNodes[0] === b1 && b1.text === '跑' && F.TLM.boxMorphed === b0 + 1 && r4.all().length === all0, 'reason: box_siblings_morphed_not_rebuilt'); }
+    // 有輸入框的兄弟(送出列)不照 HTML 配:框裡的字、鈕的 disabled 是活的;焦點框沒留住時照舊整塊換新(39ac5 12-15 實跑:送出後框留原字、鈕一直灰)
+    { const bs = (d) => '<div class="box ctr"><div id="tl" class="tl">' + row(0) + '</div><div class="send"><textarea id="inp"></textarea><button' + (d ? ' disabled' : '') + '>送出</button></div></div>';
+      const r9 = page(bs(false)); const q9 = (c) => r9.querySelectorAll('div').find((d) => String(d.getAttribute('class') || '').split(' ').includes(c)); const tl9 = q9('tl'), T9 = { x: tl9, k: F.fkKey(tl9) }; doc.activeElement = null;
+      F.fkSet(r9, bs(false), null, T9); const s0 = q9('send'), i0 = r9.querySelectorAll('textarea')[0]; i0.value = '測一則'; F.fkSet(r9, bs(true), null, T9); F.fkSet(r9, bs(false), null, T9);
+      const i1 = r9.querySelectorAll('textarea')[0];
+      ok(q9('send') !== s0 && i1 !== i0 && i1.value !== '測一則' && q9('tl') === tl9, 'reason: box_siblings_with_inputs_rebuilt ' + JSON.stringify({ same: q9('send') === s0, v: i1 && i1.value })); }
     // 前面補進更早的一則(看更早):有 key 的列一個都不動;沒有 key 的列(靠序號配)不多建節點,只多一則
     { const r3 = page(wrap('')); const tl3 = r3.querySelectorAll('div')[1], T3 = { x: tl3, k: F.fkKey(tl3) };
       const kr = (k) => '<div class="msg" data-mkey="' + k + '"><p>' + k + '</p></div>';
