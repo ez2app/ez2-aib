@@ -370,6 +370,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::VERSION_READ,
     crate::skills_page::VERSION_REVERT,
     crate::skills_page::VERSION_DELETE,
+    crate::skills_page::ACCEPT,
     crate::item_icons::APPROVE,
     crate::picks_page::LIST,
     crate::picks_page::RATE,
@@ -2199,7 +2200,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::skills_page::VERSIONS
             | crate::skills_page::VERSION_READ
             | crate::skills_page::VERSION_REVERT
-            | crate::skills_page::VERSION_DELETE,
+            | crate::skills_page::VERSION_DELETE
+            | crate::skills_page::ACCEPT,
         ) => {
             let skills_from_user_page = held_as_user_page(&page).await;
             if skills_from_user_page || page.carried {

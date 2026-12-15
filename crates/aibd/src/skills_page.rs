@@ -55,6 +55,9 @@ pub const VERSIONS: &str = "skill_versions";
 pub const VERSION_READ: &str = "skill_version_read";
 pub const VERSION_REVERT: &str = "skill_version_revert";
 pub const VERSION_DELETE: &str = "skill_version_delete";
+/// The page's 「有新版」 button: a skill turned on is given to new seats as this content
+/// (Andy 12-16 「甲」; [`crate::seat_plugins::accept`]). No fingerprint, the built-in page only.
+pub const ACCEPT: &str = "skill_accept";
 /// The operations the owner approves.
 pub const OP_SAVE: &str = "skill.save";
 pub const OP_TOGGLE: &str = "skill.toggle";
@@ -761,16 +764,89 @@ pub fn list(r: &Roots, lang: &str) -> Value {
 /// `skill_read`: the source's text, or an old copy's when the source has none.
 pub fn read(r: &Roots, body: &Value) -> Result<Value, Fail> {
     let name = checked_name(body)?;
-    let (dir, from) = match source_dir(r, name) {
-        Ok(d) => (d, "source"),
-        Err((StatusCode::NOT_FOUND, _)) if entry(r, name) == Entry::Local => {
-            (r.claude.join(name), "local")
-        }
-        Err(e) => return Err(e),
-    };
+    let (dir, from) = skill_dir(r, name)?;
     let b = read_file(&dir)?.ok_or((StatusCode::NOT_FOUND, "no_skill"))?;
     let text = String::from_utf8(b).map_err(|_| (StatusCode::CONFLICT, "text"))?;
     Ok(json!({"name": name, "sha256": sha(text.as_bytes()), "text": text, "from": from}))
+}
+
+/// Andy 12-16 「甲」 (9ad07): what the owner saved is approved; turned on with the content shown
+/// (`sha`), that content is, only while it still is that SHA.
+fn approve_after(data: &Path, r: &Roots, body: &Value, done: &Result<Done, Fail>) {
+    match done {
+        Ok(Done::Saved { name, .. }) => {
+            crate::seat_plugins::approve_saved(data, r, name);
+        }
+        Ok(Done::Toggled { name, on: true, .. }) => {
+            if let Some(c) = body["sha"].as_str() {
+                if crate::seat_plugins::accept(data, r, name, c).is_err() {
+                    tracing::warn!(skill = %name, "skill turned on, its content not approved");
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A tree SHA as the page sends it: 64 lowercase hex.
+fn sha_ok(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A skill's folder and where it is (`source` / `local`).
+fn skill_dir(r: &Roots, name: &str) -> Result<(PathBuf, &'static str), Fail> {
+    match source_dir(r, name) {
+        Ok(d) => Ok((d, "source")),
+        Err((StatusCode::NOT_FOUND, _)) if entry(r, name) == Entry::Local => {
+            Ok((r.claude.join(name), "local"))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Each file of a skill: its path, SHA-256 and size (b58db 12-16: the page lists what is added,
+/// gone or changed before the 「有新版」 button).
+fn file_rows(files: &crate::seat_plugins::Files) -> Vec<Value> {
+    files
+        .iter()
+        .map(|(p, b)| json!({"path": p, "sha256": sha(b), "size": b.len()}))
+        .collect()
+}
+
+/// `skill_read`; with `approved: true` the copy Andy approved (Andy 12-16 「甲」): its SKILL.md
+/// as `text` (null with `too_big` over [`MAX_TEXT`]), its tree SHA and when, `from: "approved"`;
+/// with `files: true` (either) every file's path, SHA and size too.
+fn read_more(r: &Roots, data: &Path, body: &Value) -> Result<Value, Fail> {
+    let name = checked_name(body)?;
+    let rows = body["files"] == true;
+    if body["approved"] == true {
+        let (a, files) = crate::seat_plugins::approved_files(data, name)
+            .ok_or((StatusCode::NOT_FOUND, "not_approved"))?;
+        let md = files
+            .get("SKILL.md")
+            .ok_or((StatusCode::NOT_FOUND, "no_skill"))?;
+        let big = md.len() > MAX_TEXT;
+        let text = (!big).then(|| String::from_utf8(md.clone()).ok()).flatten();
+        let mut v = json!({
+            "name": name,
+            "sha256": sha(md),
+            "text": text,
+            "too_big": big,
+            "from": "approved",
+            "tree": a.sha,
+            "at": a.at,
+        });
+        if rows {
+            v["files"] = json!(file_rows(&files));
+        }
+        return Ok(v);
+    }
+    let mut v = read(r, body)?;
+    if rows {
+        let (dir, _) = skill_dir(r, name)?;
+        v["files"] = json!(crate::seat_plugins::read_tree(&dir).map(|f| file_rows(&f)));
+    }
+    Ok(v)
 }
 
 fn checked_name(body: &Value) -> Result<&str, Fail> {
@@ -1086,6 +1162,16 @@ pub fn toggle(
     let on = body["on"]
         .as_bool()
         .ok_or((StatusCode::BAD_REQUEST, "on"))?;
+    // 9ad07 12-16 (「甲」): turning on may name the content shown (its tree SHA), approved with
+    // it when it still is; in the ask, so the fingerprint binds it
+    let carry = match &body["sha"] {
+        Value::Null => None,
+        v => Some(
+            v.as_str()
+                .filter(|s| on && sha_ok(s))
+                .ok_or((StatusCode::BAD_REQUEST, "bad_sha"))?,
+        ),
+    };
     let target = source_dir(r, name)?;
     // at the ask and again at the press (this runs on both): a text changed in between is
     // read again here
@@ -1107,13 +1193,18 @@ pub fn toggle(
     let full = current_sha(r, name)?;
     let s8 = sha8(&full);
     let words = if on { "啟用" } else { "關閉" };
+    let mut params = json!({"name": name, "provider": PROVIDER, "on": on,
+        "sha256": full, "sha8": s8});
+    let mut resource = format!("技能 {name} · {words} · 內文 {s8}");
+    if let Some(c) = carry {
+        params["carry_sha"] = json!(c);
+        resource.push_str(&format!(" · 帶進席 {}", &c[..12]));
+    }
     let a = Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_TOGGLE,
-        resource: format!("技能 {name} · {words} · 內文 {s8}"),
-        params: serde_json::to_vec(&json!({"name": name, "provider": PROVIDER, "on": on,
-            "sha256": full, "sha8": s8}))
-        .unwrap_or_default(),
+        resource,
+        params: serde_json::to_vec(&params).unwrap_or_default(),
         by: by.to_owned(),
     };
     let Some(ticket) = body["ticket"].as_str() else {
@@ -1542,14 +1633,21 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
                 .filter(|l| aib_plugin::card::lang_ok(l))
                 .unwrap_or(DEFAULT_LANG)
                 .to_owned();
-            return match tokio::task::spawn_blocking(move || list(&r, &lang)).await {
+            let data = crate::registry::data_of(&st);
+            let listed = move || {
+                let mut v = list(&r, &lang);
+                crate::seat_plugins::add_carry(&data, &r, &mut v);
+                v
+            };
+            return match tokio::task::spawn_blocking(listed).await {
                 Ok(v) => Json(v).into_response(),
                 Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "read"),
             };
         }
+        ACCEPT => return accept_act(&st, r, &body).await,
         READ | VERSIONS | VERSION_READ => {
             let got = match kind {
-                READ => read(&r, &body),
+                READ => read_more(&r, &crate::registry::data_of(&st), &body),
                 VERSIONS => versions(&r, &body),
                 _ => version_read(&r, &body),
             };
@@ -1611,6 +1709,7 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
         }
         _ => Err((StatusCode::BAD_REQUEST, "type")),
     };
+    approve_after(&crate::registry::data_of(&st), &r, &body, &done);
     match done {
         Ok(d) => answer(&st, d, &by).await,
         Err((_, NOT_APPROVED)) => crate::repos::not_approved(),
@@ -1739,6 +1838,45 @@ async fn answer(st: &AppState, d: Done, by: &str) -> Response {
         "v": v.get("v").or_else(|| v.get("v_new"))});
     crate::seats::side_event(st, "skills", kind, ev).await;
     Json(v).into_response()
+}
+
+/// `skill_accept {name, sha}`: 200 `{name, sha, at}`; 409 `skill_changed` with `now_sha` when
+/// the content is no longer what the page showed; 404 `not_on`.
+async fn accept_act(st: &AppState, r: Roots, body: &Value) -> Response {
+    let Some(name) = body["name"]
+        .as_str()
+        .filter(|n| name_ok(n))
+        .map(str::to_owned)
+    else {
+        return refuse(StatusCode::BAD_REQUEST, "name");
+    };
+    let Some(sha) = body["sha"]
+        .as_str()
+        .filter(|s| sha_ok(s))
+        .map(str::to_owned)
+    else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_sha");
+    };
+    let data = crate::registry::data_of(st);
+    let done =
+        tokio::task::spawn_blocking(move || crate::seat_plugins::accept(&data, &r, &name, &sha))
+            .await;
+    use crate::seat_plugins::AcceptRefused as A;
+    match done {
+        Ok(Ok(a)) => Json(json!({"name": body["name"], "sha": a.sha, "at": a.at})).into_response(),
+        Ok(Err((A::Changed, now))) => (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "code": "conflict",
+                "reason": "skill_changed",
+                "now_sha": now,
+                "request_id": crate::guard::request_id(),
+            })),
+        )
+            .into_response(),
+        Ok(Err((A::NotOn, _))) => refuse(StatusCode::NOT_FOUND, "not_on"),
+        Ok(Err((A::Io, _))) | Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "write"),
+    }
 }
 
 fn refuse(status: StatusCode, reason: &str) -> Response {
@@ -2285,13 +2423,116 @@ mod tests {
             "| crate::skills_page::VERSIONS\n",
             "| crate::skills_page::VERSION_READ\n",
             "| crate::skills_page::VERSION_REVERT\n",
-            "| crate::skills_page::VERSION_DELETE,",
+            "| crate::skills_page::VERSION_DELETE\n",
+            "| crate::skills_page::ACCEPT,",
             "held_as_user_page(&page).await",
+            "            if skills_from_user_page || page.carried {\n",
             "|| page.carried",
             "skills_built_in_page_only",
         ] {
             assert!(arm.contains(want), "reason: gate_lost {want}");
         }
+    }
+
+    /// Andy 12-16 「甲」 (b58db 12-16): `skill_read {approved: true}` reads the copy Andy approved,
+    /// not the content now; `files: true` lists each file of either.
+    #[test]
+    fn the_approved_copy_is_read_beside_the_content_now() {
+        let (h, r) = home_with(&[("s", &text("s", "d"))]);
+        std::fs::create_dir_all(&r.claude).unwrap();
+        make_link(&r.source.join("s"), &r.claude.join("s")).unwrap();
+        let data = h.path().join("data");
+        let approved = json!({"name": "s", "approved": true, "files": true});
+        assert_eq!(
+            read_more(&r, &data, &approved).unwrap_err(),
+            (StatusCode::NOT_FOUND, "not_approved")
+        );
+        // the upgrade approves what is on, then the source changes
+        assert!(crate::seat_plugins::sync(&data, Some(&r)).is_some());
+        std::fs::write(r.source.join("s").join(FILE), text("s", "changed")).unwrap();
+        std::fs::write(r.source.join("s").join("extra.md"), "x").unwrap();
+        let a = read_more(&r, &data, &approved).unwrap();
+        assert_eq!(a["text"], text("s", "d"), "reason: approved_not_read {a}");
+        assert_eq!(a["from"], "approved");
+        assert_eq!(a["too_big"], false);
+        assert_eq!(a["files"][0]["path"], FILE, "reason: approved_files {a}");
+        assert_eq!(a["files"].as_array().map(Vec::len), Some(1));
+        let n = read_more(&r, &data, &json!({"name": "s", "files": true})).unwrap();
+        assert_eq!(n["text"], text("s", "changed"), "reason: now_not_read");
+        assert_eq!(
+            n["files"].as_array().map(Vec::len),
+            Some(2),
+            "reason: files_now {n}"
+        );
+        assert!(read_more(&r, &data, &json!({"name": "s"}))
+            .unwrap()
+            .get("files")
+            .is_none());
+        crate::seat_plugins::remove_all(&data).unwrap();
+    }
+
+    /// 9ad07 12-16 (「甲」): the owner's save approves what was saved (not a file it did not
+    /// show); a turn-on with the SHA shown approves it, with another SHA it does not.
+    #[test]
+    fn a_save_or_a_turn_on_with_its_sha_is_approved() {
+        let (h, r) = home_with(&[("s", &text("s", "d")), ("t", &text("t", "d"))]);
+        std::fs::create_dir_all(&r.claude).unwrap();
+        make_link(&r.source.join("s"), &r.claude.join("s")).unwrap();
+        let data = h.path().join("data");
+        let tree = |n: &str| {
+            crate::seat_plugins::tree_of(
+                &crate::seat_plugins::read_tree(&r.source.join(n)).unwrap(),
+            )
+        };
+        let state = |n: &str| crate::seat_plugins::carry_of(&data, n, &tree(n)).0.word();
+        let save_as = |n: &str, t: &str| {
+            let base = sha(&std::fs::read(r.source.join(n).join(FILE)).unwrap());
+            let seen = Mutex::new(Vec::new());
+            let body = json!({"name": n, "text": t, "base_sha": base});
+            let tk = ticket_of(&save(&r, &body, BY, asker(&seen), |_, _| true).unwrap());
+            let done = save(
+                &r,
+                &json!({"ticket": tk}),
+                BY,
+                |_| unreachable!(),
+                |_, _| true,
+            );
+            assert!(matches!(done, Ok(Done::Saved { .. })), "{done:?}");
+            approve_after(&data, &r, &json!({"ticket": tk}), &done);
+        };
+        assert!(crate::seat_plugins::sync(&data, Some(&r)).is_some());
+        // saved from the page: approved, not 「有新版」
+        save_as("s", &text("s", "saved"));
+        assert_eq!(state("s"), "same", "reason: saved_said_newer");
+        // a file the save did not show changed too: not approved by the save
+        std::fs::write(r.source.join("s").join("run.sh"), "x").unwrap();
+        save_as("s", &text("s", "saved again"));
+        assert_eq!(state("s"), "newer", "reason: unseen_file_approved");
+        // turned on with another SHA: not approved; with the SHA shown: approved
+        let turn_on = |c: &str| {
+            let seen = Mutex::new(Vec::new());
+            let body = json!({"name": "t", "provider": PROVIDER, "on": true, "sha": c});
+            let tk = ticket_of(&toggle(&r, &body, BY, asker(&seen), |_, _| true).unwrap());
+            let asked = seen.lock().unwrap()[0].clone();
+            assert!(asked.resource.contains(&c[..12]), "reason: sha_not_in_ask");
+            let mut press = body.clone();
+            press["ticket"] = json!(tk);
+            let done = toggle(&r, &press, BY, |_| unreachable!(), |_, _| true);
+            assert!(
+                matches!(done, Ok(Done::Toggled { on: true, .. })),
+                "{done:?}"
+            );
+            approve_after(&data, &r, &press, &done);
+            remove_link(&r.claude.join("t")).unwrap();
+        };
+        turn_on("0".repeat(64).as_str());
+        assert_eq!(state("t"), "new", "reason: wrong_sha_approved");
+        turn_on(tree("t").as_str());
+        assert_eq!(state("t"), "same", "reason: shown_sha_not_approved");
+        let bad = json!({"name": "t", "provider": PROVIDER, "on": true, "sha": "ABC"});
+        let e = toggle(&r, &bad, BY, |_| unreachable!(), |_, _| true).unwrap_err();
+        assert_eq!(e, (StatusCode::BAD_REQUEST, "bad_sha"));
+        crate::seat_plugins::remove_all(&data).unwrap();
     }
 
     /// Only Claude is linked today.

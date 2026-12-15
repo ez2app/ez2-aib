@@ -831,6 +831,7 @@ mod tests {
             crate::disk_clean_red::APPLY_RED,
             crate::account_relay::ORDER,
             crate::plugin_settings::SET,
+            crate::skills_page::ACCEPT,
             // the guide's hide act by its name: only api / seat_input / server read the guide
             // (guide.rs no_gate_reads_the_guide); still a page act, so a rename turns this red
             GUIDE_HIDE,

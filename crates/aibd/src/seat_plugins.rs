@@ -164,12 +164,15 @@ pub enum Source {
     Dir(PathBuf),
     /// aibd's own.
     Bundled(usize),
+    /// Files already read (the copy Andy approved, [`approved_only`]).
+    Files(Files),
 }
 
 impl Source {
     fn files(&self) -> Option<Files> {
         match self {
             Source::Dir(d) => read_tree(d),
+            Source::Files(f) => Some(f.clone()),
             Source::Bundled(i) => Some(
                 BUNDLED
                     .get(*i)?
@@ -238,7 +241,7 @@ pub struct Report {
     pub skipped: Vec<String>,
 }
 
-fn lock() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -270,7 +273,9 @@ fn sync_with(
             return None;
         }
     }
-    let user = roots.map(enabled).unwrap_or_default();
+    let user = roots
+        .map(|r| approved_only(&root, enabled(r)))
+        .unwrap_or_default();
     let mut n = 0usize;
     for (plugin, wanted) in [(AIB, aib), (USER, user)] {
         match sync_one(&root, plugin, &wanted) {
@@ -452,6 +457,273 @@ pub fn sync_one(
     Ok(report)
 }
 
+// ---- the copy Andy approved (Andy 12-16 「甲」 via 9ad07; afb95 REVIEW-seat-plugins-09b3551323 M1)
+//
+// A skill of the person's (`aib-user`) is given as the copy Andy last approved: the same
+// content as now, it is given as it is; changed since, the approved copy is given and the
+// page says there is a new one; never approved, it is not given. Pressing the page's button
+// ([`accept`]) approves the content of that moment, bound to its SHA. The first sync after
+// the upgrade (no book yet) approves what is on then. aibd's own skills (`aib`) are not
+// gated: they are the table.
+
+/// The approved copies, under `<data>/seat-plugins/`.
+pub const APPROVED: &str = "approved";
+/// The book of approved SHAs (beside [`APPROVED`]).
+pub const APPROVED_BOOK: &str = "approved.json";
+
+/// One approved skill: its tree SHA ([`tree_of`]) and when.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Approved {
+    pub sha: String,
+    pub at: String,
+}
+
+/// How a skill turned on is given now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Carry {
+    /// Its content is the approved copy.
+    Same,
+    /// Changed since: the approved copy is given.
+    Newer,
+    /// Never approved: not given.
+    New,
+}
+
+impl Carry {
+    pub fn word(self) -> &'static str {
+        match self {
+            Carry::Same => "same",
+            Carry::Newer => "newer",
+            Carry::New => "new",
+        }
+    }
+}
+
+/// The book, or `None` when it was never written (or is not read whole).
+pub fn approved_book(root: &Path) -> Option<BTreeMap<String, Approved>> {
+    let b = std::fs::read(root.join(APPROVED_BOOK)).ok()?;
+    serde_json::from_slice(&b).ok()
+}
+
+fn write_approved_book(root: &Path, book: &BTreeMap<String, Approved>) -> std::io::Result<()> {
+    std::fs::create_dir_all(root)?;
+    let tmp = root.join(format!(".{APPROVED_BOOK}.tmp"));
+    std::fs::write(&tmp, serde_json::to_vec(book).unwrap_or_default())?;
+    std::fs::rename(&tmp, root.join(APPROVED_BOOK))
+}
+
+/// The approved copy of `name`, only when it is still the SHA the book says.
+fn approved_copy(root: &Path, name: &str, sha: &str) -> Option<Files> {
+    read_tree(&root.join(APPROVED).join(name)).filter(|f| tree_of(f) == sha)
+}
+
+/// Keep `files` as the approved copy of `name` (the old one moved to `.trash/`).
+fn keep_approved(root: &Path, name: &str, files: &Files) -> std::io::Result<()> {
+    let dir = root.join(APPROVED);
+    std::fs::create_dir_all(&dir)?;
+    let old = dir.join(name);
+    if std::fs::symlink_metadata(&old).is_ok() {
+        park(&old, &root.join(TRASH), &format!("approved-{name}"))?;
+    }
+    write_copy(&dir, name, files)
+}
+
+/// `wanted` (the person's skills turned on) as they are given: the approved copy of each,
+/// none for one never approved. Called with [`lock`] held.
+pub fn approved_only(root: &Path, wanted: BTreeMap<String, Source>) -> BTreeMap<String, Source> {
+    let first = approved_book(root).is_none();
+    let mut book = approved_book(root).unwrap_or_default();
+    let mut out = BTreeMap::new();
+    for (name, src) in wanted {
+        let Some(files) = src.files() else {
+            continue;
+        };
+        let now = tree_of(&files);
+        if first {
+            // the upgrade: what is on now counts as approved (Andy: 不要一升級就全部標新版)
+            match keep_approved(root, &name, &files) {
+                Ok(()) => {
+                    book.insert(
+                        name.clone(),
+                        Approved {
+                            sha: now,
+                            at: crate::sessions::now_rfc3339(),
+                        },
+                    );
+                    out.insert(name, Source::Files(files));
+                }
+                Err(e) => {
+                    tracing::warn!(skill = %name, error = %e, "seat_plugins approved copy not kept")
+                }
+            }
+            continue;
+        }
+        match book.get(&name) {
+            Some(a) if a.sha == now => {
+                out.insert(name, Source::Files(files));
+            }
+            Some(a) => match approved_copy(root, &name, &a.sha) {
+                Some(old) => {
+                    out.insert(name, Source::Files(old));
+                }
+                None => tracing::warn!(skill = %name, "seat_plugins approved copy lost: not given"),
+            },
+            None => {}
+        }
+    }
+    if first {
+        if let Err(e) = write_approved_book(root, &book) {
+            tracing::warn!(error = %e, "seat_plugins approved book not written");
+        }
+    }
+    out
+}
+
+/// How `name`, whose content is `now` (its tree SHA) now, is given; with the approval kept.
+pub fn carry_of(data: &Path, name: &str, now: &str) -> (Carry, Option<Approved>) {
+    let a = approved_book(&data.join(DIR)).and_then(|mut b| b.remove(name));
+    let c = match &a {
+        Some(a) if a.sha == now => Carry::Same,
+        Some(_) => Carry::Newer,
+        None => Carry::New,
+    };
+    (c, a)
+}
+
+/// `skill_list`'s rows of the skills turned on get `carry`: `{state, now_sha, approved_sha,
+/// approved_at}` (state [`Carry::word`]); a skill not read whole (not given) gets none.
+pub fn add_carry(data: &Path, r: &skills_page::Roots, list: &mut serde_json::Value) {
+    let on = enabled(r);
+    // the page read before any seat started since the upgrade: what is on now is approved
+    {
+        let _one = lock();
+        upgraded(&data.join(DIR), r);
+    }
+    let Some(rows) = list["skills"].as_array_mut() else {
+        return;
+    };
+    for row in rows {
+        let Some(files) = row["name"]
+            .as_str()
+            .and_then(|n| on.get(n))
+            .and_then(Source::files)
+        else {
+            continue;
+        };
+        let now = tree_of(&files);
+        let name = row["name"].as_str().unwrap_or_default().to_owned();
+        let (c, a) = carry_of(data, &name, &now);
+        row["carry"] = serde_json::json!({
+            "state": c.word(),
+            "now_sha": now,
+            "approved_sha": a.as_ref().map(|a| a.sha.clone()),
+            "approved_at": a.map(|a| a.at),
+        });
+    }
+}
+
+/// The approved copy of `name` and its approval; none when never approved or the copy is no
+/// longer the SHA the book says.
+pub fn approved_files(data: &Path, name: &str) -> Option<(Approved, Files)> {
+    let root = data.join(DIR);
+    let a = approved_book(&root)?.remove(name)?;
+    let files = approved_copy(&root, name, &a.sha)?;
+    Some((a, files))
+}
+
+/// Why an approval is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcceptRefused {
+    /// The skill is not turned on (or not read whole).
+    NotOn,
+    /// Its content is no longer the SHA the page showed.
+    Changed,
+    /// Not written.
+    Io,
+}
+
+/// The page's button: approve `name` as it is now, only when that is still `sha` (what the
+/// person looked at).
+pub fn accept(
+    data: &Path,
+    r: &skills_page::Roots,
+    name: &str,
+    sha: &str,
+) -> Result<Approved, (AcceptRefused, Option<String>)> {
+    let _one = lock();
+    let root = data.join(DIR);
+    let Some(files) = enabled(r).remove(name).and_then(|s| s.files()) else {
+        return Err((AcceptRefused::NotOn, None));
+    };
+    let now = tree_of(&files);
+    if now != sha {
+        return Err((AcceptRefused::Changed, Some(now)));
+    }
+    approve(&root, r, name, &files).map_err(|_| (AcceptRefused::Io, None))
+}
+
+/// The upgrade, once: with no book yet, what is on now is approved (before any other approval
+/// is written, so one approval never turns the rest new). Called with [`lock`] held.
+fn upgraded(root: &Path, r: &skills_page::Roots) {
+    if approved_book(root).is_none() {
+        approved_only(root, enabled(r));
+    }
+}
+
+/// Keep `files` as the approved copy of `name` and write it in the book. Called with [`lock`]
+/// held.
+fn approve(
+    root: &Path,
+    r: &skills_page::Roots,
+    name: &str,
+    files: &Files,
+) -> std::io::Result<Approved> {
+    upgraded(root, r);
+    let mut book = approved_book(root).unwrap_or_default();
+    keep_approved(root, name, files)?;
+    let a = Approved {
+        sha: tree_of(files),
+        at: crate::sessions::now_rfc3339(),
+    };
+    book.insert(name.to_owned(), a.clone());
+    write_approved_book(root, &book)?;
+    Ok(a)
+}
+
+/// After the owner saved `name`'s SKILL.md from the built-in page (fingerprinted; 9ad07 12-16:
+/// what the owner typed is approved): its content now is approved, only when every other file
+/// in it is the approved copy's (a new skill: SKILL.md alone), so a file the owner never saw
+/// is not approved with it. Whether it was approved.
+pub fn approve_saved(data: &Path, r: &skills_page::Roots, name: &str) -> bool {
+    let _one = lock();
+    let root = data.join(DIR);
+    let Some(files) = skills_page::source_dir(r, name)
+        .ok()
+        .and_then(|d| read_tree(&d))
+    else {
+        return false;
+    };
+    upgraded(&root, r);
+    let others = |f: &Files| -> Vec<(String, Vec<u8>)> {
+        f.iter()
+            .filter(|(p, _)| p.as_str() != "SKILL.md")
+            .map(|(p, b)| (p.clone(), b.clone()))
+            .collect()
+    };
+    let seen = approved_book(&root)
+        .and_then(|mut b| b.remove(name))
+        .and_then(|a| approved_copy(&root, name, &a.sha));
+    let unseen = match &seen {
+        Some(old) => others(old) != others(&files),
+        None => !others(&files).is_empty(),
+    };
+    if unseen {
+        tracing::warn!(skill = %name, "seat_plugins saved, not approved: another file changed");
+        return false;
+    }
+    approve(&root, r, name, &files).is_ok()
+}
+
 /// Write `files` as `<skills>/<name>`: first as `.tmp-<name>`, made read-only, then renamed
 /// into place and its folder made read-only last.
 fn write_copy(skills: &Path, name: &str, files: &Files) -> std::io::Result<()> {
@@ -539,7 +811,7 @@ fn writable(p: &Path, is_dir: bool) -> std::io::Result<()> {
 }
 
 /// Remove `p` and all under it, making each writable first; links are removed, never followed.
-fn remove_all(p: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_all(p: &Path) -> std::io::Result<()> {
     let m = std::fs::symlink_metadata(p)?;
     if !m.is_dir() {
         if m.is_file() {
@@ -726,6 +998,115 @@ mod tests {
             "reason: not_given_once_held"
         );
         assert!(!dir.join("evil2").exists(), "reason: odd_part_kept_after");
+        remove_all(&h).unwrap();
+    }
+
+    /// Andy 12-16 「甲」: a person's skill changed since Andy approved it is given as the approved
+    /// copy, one never approved is not given; the page's button approves only the content it
+    /// showed; the upgrade approves what is on then.
+    #[test]
+    fn a_skill_changed_or_new_is_given_only_once_accepted() {
+        let (h, r) = home("approve");
+        let data = h.join("data");
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+        let sha_of = |n: &str| tree_of(&read_tree(&r.source.join(n)).unwrap());
+        skill(&r.source, "one", "");
+        turn_on(&r, "one");
+        let first = SKILL.replace("NAME", "one");
+        let copy = user_skills(&data).join("one").join("SKILL.md");
+        // the upgrade: what is on then is approved and given
+        assert!(
+            sync_with(&data, Some(&r), BTreeMap::new()).is_some(),
+            "reason: upgrade_not_approved"
+        );
+        assert_eq!(read(&copy), first, "reason: upgrade_not_approved");
+        let old = sha_of("one");
+        // ① changed in its source: the approved copy is given, the page says newer
+        std::fs::write(
+            r.source.join("one").join("SKILL.md"),
+            first.clone() + "more\n",
+        )
+        .unwrap();
+        sync_with(&data, Some(&r), BTreeMap::new()).unwrap();
+        assert_eq!(read(&copy), first, "reason: changed_given_unapproved");
+        let now = sha_of("one");
+        assert_eq!(
+            carry_of(&data, "one", &now),
+            (
+                Carry::Newer,
+                approved_book(&data.join(DIR)).unwrap().remove("one")
+            ),
+            "reason: not_said_newer"
+        );
+        // ② turned on after the upgrade: not given until accepted
+        skill(&r.source, "two", "");
+        turn_on(&r, "two");
+        sync_with(&data, Some(&r), BTreeMap::new()).unwrap();
+        assert!(
+            std::fs::symlink_metadata(user_skills(&data).join("two")).is_err(),
+            "reason: new_given_unapproved"
+        );
+        assert_eq!(
+            carry_of(&data, "two", &sha_of("two")).0,
+            Carry::New,
+            "reason: not_said_new"
+        );
+        // ④ an accept of the content the page showed before it changed: refused, nothing kept
+        assert_eq!(
+            accept(&data, &r, "one", &old),
+            Err((AcceptRefused::Changed, Some(now.clone()))),
+            "reason: stale_sha_taken"
+        );
+        sync_with(&data, Some(&r), BTreeMap::new()).unwrap();
+        assert_eq!(read(&copy), first, "reason: stale_sha_taken");
+        assert_eq!(
+            accept(&data, &r, "off", &now).map_err(|e| e.0),
+            Err(AcceptRefused::NotOn),
+            "reason: not_on_taken"
+        );
+        // accepted at the content shown: the next start has it, the page says same
+        assert_eq!(
+            accept(&data, &r, "one", &now).map(|a| a.sha),
+            Ok(now.clone())
+        );
+        assert!(accept(&data, &r, "two", &sha_of("two")).is_ok());
+        sync_with(&data, Some(&r), BTreeMap::new()).unwrap();
+        assert!(
+            read(&copy).ends_with("more\n"),
+            "reason: accepted_not_given"
+        );
+        assert_eq!(
+            read(&user_skills(&data).join("two").join("SKILL.md")),
+            SKILL.replace("NAME", "two"),
+            "reason: accepted_not_given"
+        );
+        // the list's rows: the skills on get carry, one off none
+        skill(&r.source, "off", "");
+        let mut v =
+            serde_json::json!({"skills": [{"name": "one"}, {"name": "two"}, {"name": "off"}]});
+        add_carry(&data, &r, &mut v);
+        assert_eq!(
+            v["skills"][0]["carry"]["state"], "same",
+            "reason: carry_row {v}"
+        );
+        assert_eq!(v["skills"][0]["carry"]["now_sha"], now.as_str());
+        assert_eq!(v["skills"][0]["carry"]["approved_sha"], now.as_str());
+        assert!(
+            v["skills"][2].get("carry").is_none(),
+            "reason: carry_row {v}"
+        );
+        // a page read before any start since the upgrade: what is on is approved, not new
+        let fresh = h.join("data2");
+        let mut v = serde_json::json!({"skills": [{"name": "one"}, {"name": "two"}]});
+        add_carry(&fresh, &r, &mut v);
+        assert_eq!(
+            (
+                &v["skills"][0]["carry"]["state"],
+                &v["skills"][1]["carry"]["state"]
+            ),
+            (&serde_json::json!("same"), &serde_json::json!("same")),
+            "reason: upgrade_said_new {v}"
+        );
         remove_all(&h).unwrap();
     }
 
