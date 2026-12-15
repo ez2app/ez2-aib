@@ -19,6 +19,7 @@
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
     'lb.host': { why: 'not_wired', say: '左下「主機」:主機清單與狀態(要接 test_host_list / managed_host_list / host_reach)' },
+    'lb.host.add': { why: 'no_backend', say: '左下「主機」的「+ 新增一台主機」:這一版 AIB 沒有 managed_host_add(要新版 AIB)' },
     'lb.ai.disable.stop': { why: 'no_backend', say: '緊急停用時「一併停下在用它的 AI」(18992 提案,等 afb95 定)' },
     'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
@@ -158,6 +159,10 @@
     const pl = document.createElement('script');
     pl.src = 'r40-plug.js';
     document.body.append(pl);
+    // 左下「主機」接真的主機清單、檢查連線、登記伺服器(b58db 12-15;r40-host.js)
+    const hs = document.createElement('script');
+    hs.src = 'r40-host.js';
+    document.body.append(hs);
     // 左下「功能 → SKILL」接技能清單與開關(b58db 12-15;r40-skill.js,skill_list 跟對話框的「/」共用)
     const sk = document.createElement('script');
     sk.src = 'r40-skill.js';
@@ -283,6 +288,9 @@
     // 左下「SKILL」:同上,把面板內容換成讀 skill_list 的那份;舊 aibd(沒有 skill_list)照原本那段
     const skillHook = () => { if (!window.r40skill || typeof LBP !== 'object' || !LBP.skill || LBP.skill.__r40) return; const orig = LBP.skill.body; LBP.skill.body = () => { const h = window.r40skill.body(); return h == null ? orig() : h; }; LBP.skill.__r40 = 1; window.r40skill.init({ act, ver: () => api._ver }); };
     if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;
+    // 左下「主機」:同上;LBP.host 整頁打開也用這一份
+    const hostHook = () => { if (!window.r40host || typeof LBP !== 'object' || !LBP.host || LBP.host.__r40) return; const orig = LBP.host.body; LBP.host.body = () => { const h = window.r40host.body(); return h == null ? orig() : h; }; LBP.host.__r40 = 1; window.r40host.init({ act, get, ver: () => api._ver }); };
+    if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {

@@ -216,3 +216,15 @@ k r40/r40-skill.js "    if (ST.d && ST.d.list.some((x) => x.name === name)) retu
 k r40/r40-skill.js "a8 && a8 !== h ? '⚠️ 跟頁面上的 ' + h + ' 不一樣,按取消' : '啟用時' + truth(true, o.name)" "'啟用時' + truth(true, o.name)"
 # CK103 沒存成窗不開回來,打的字丟掉(r40_skill_new_not_ws_flow)
 k r40/r40-skill.js "      edOpen();" "      ED.busy = false;"
+# CK104 主機列不照 reach.code 寫狀態(r40_host_rows;9ad07 R40_TODO lb.host)
+k r40/r40-host.js "    if (c === 'ok') return ['● ' + (at ? '上次連得上 · ' + when(at) : '連得上'), 'ok'];" ""
+# CK105 網站沒排在它所在的伺服器底下(r40_host_rows)
+k r40/r40-host.js "const [s, c] = step(h), mine = sites.filter((x) => x.via === h.id);" "const [s, c] = step(h), mine = [];"
+# CK106 「主機」那顆的驚嘆號不照真的連不上(r40_host_warn_not_real)
+k r40/r40-host.js "for (const n of down) LBH.push([n, '連不上', 'bad', '', []]);" ""
+# CK107 檢查連線的結果沒用上(r40_host_check_not_used)
+k r40/r40-host.js "G.r = r && typeof r === 'object' ? r : null; G.t = Date.now();" "G.t = 0;"
+# CK108 登記伺服器不擋網域名(r40_host_add_checks)
+k r40/r40-host.js "    if (!ipOk(F.addr)) return WHY.host_addr_not_ip;" ""
+# CK109 主機面板沒掛上(r40_host_not_hooked)
+k r40/r40-data.js "if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;" "if (window.r40host) hostHook();"

@@ -13895,6 +13895,40 @@ lateChecks.push((async () => {
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
+// r40 左下「主機」(r40-host.js,b58db 12-15;9ad07 R40_TODO lb.host):r40b 的列、真的伺服器 / 站容器 / AIB 主機 / Ez2 主機、檢查連線、登記伺服器同 ws.js hsCheck
+lateChecks.push((async () => {
+  const hs = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-host.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const calls = [], LBH = [];
+  const box = { window: {}, LBH, navigator: { userAgent: 'Mac' }, Date, JSON, Promise, Object, Error, String, Number, Array, Math, setTimeout, setInterval: () => 0,
+    document: { hidden: false, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, getElementById: () => null } };
+  vm.createContext(box); vm.runInContext(hs, box);
+  const now = Math.floor(Date.now() / 1000);
+  box.window.r40host.init({ ver: () => ({ capabilities: { acts: ['managed_host_list', 'managed_host_add', 'host_reach', 'ez2_host_list'] } }),
+    get: async (p) => { calls.push('GET ' + p); return { hosts: [{ name: 'linmini', state: 'offline' }, { name: 'win1', state: 'busy', queue_len: 2 }] }; },
+    act: async (b) => { calls.push(b.type); if (b.type === 'managed_host_list') return { hosts: [
+      { id: 'h1', name: 'eu01', kind: 'server', addr: '192.0.2.20', port: 22, user: 'aibreach', reach: { code: 'ok', at: now - 60 } },
+      { id: 'h2', name: 'eu02', kind: 'server', addr: '192.0.2.21', port: 2222, user: 'aibreach', reach: { code: 'no_answer', at: now - 60 } },
+      { id: 'h3', name: 'new1', kind: 'server', addr: '192.0.2.22', user: 'u' },
+      { id: 'c1', name: 'shop-<b>', kind: 'test_container', source: 'site', via: 'h1', probe_state: 'ok' },
+      { id: 'c2', name: 'live-x', kind: 'test_container', source: 'site_live', via: 'h1' },
+      { id: 'c3', name: 'lost', kind: 'test_container', source: 'site', via: 'gone' }] };
+      if (b.type === 'ez2_host_list') return { hosts: [{ id: 'e1', code: 'AB12', expires_at: now + 86400 * 5 }, { id: 'e2', code: 'CD34', state: 'expired' }] };
+      if (b.type === 'host_reach') return { hosts: [{ name: 'eu02', code: 'ok' }] }; return {}; } });
+  await box.window.r40host.load(true);
+  const h = box.window.r40host.body();
+  ok(calls.join(',') === 'managed_host_list,GET /api/v1/hosts,ez2_host_list', 'reason: r40_host_reads ' + calls.join(','));
+  ok(h.includes('<div class="it"><b>這台 Mac</b><span class="st ok">● 在線</span><small>本機</small></div>') && /<b>eu01<\/b><span class="st ok">● 上次連得上 · \d\d:\d\d<\/span><div class="sub"><span><span>shop-&lt;b&gt;<\/span><span class="st ok">可用<\/span><\/span><span><span>正式站 live-x<\/span><span class="st dim">還沒檢查<\/span><\/span><\/div><small>2 個網站 · 伺服器\(只檢查連線\) · aibreach@192\.0\.2\.20<\/small>/.test(h)
+    && /<b>eu02<\/b><span class="st bad">✕ 上次連不上/.test(h) && h.includes('aibreach@192.0.2.21:2222') && h.includes('<b>new1</b><span class="st dim">還沒檢查</span>') && h.includes('<b>其他網站</b>') && h.includes('<b>linmini</b><span class="st bad">✕ 離線</span>') && h.includes('<small>AIB 主機 · 2 排隊</small>')
+    && h.includes('<b>Ez2 主機 #AB12</b><span class="st ok">● 可用</span>') && h.includes('<b>Ez2 主機 #CD34</b><span class="st bad">✕ 過期了</span>') && h.includes('data-r40hadd') && h.includes('data-r40hchk') && !/示範資料/.test(h), 'reason: r40_host_rows ' + h);
+  ok(JSON.stringify(LBH.map((x) => x[0])) === '["eu02","linmini","Ez2 主機 #CD34"]', 'reason: r40_host_warn_not_real ' + JSON.stringify(LBH));
+  await box.window.r40host._check();
+  ok(/<b>eu02<\/b><span class="st ok">● 連得上<\/span>/.test(box.window.r40host.body()), 'reason: r40_host_check_not_used');
+  const B = box.window.r40host._bad, base = { name: 'web-1', user: 'aibreach', addr: '192.0.2.20', port: '', hostkey: '', from: '' };
+  const got = [{}, { name: '-x' }, { addr: 'example.com' }, { port: '70000' }, { user: 'Root' }, { hostkey: 'ssh-rsa AAAA' }, { from: 'x' }].map((o) => B(Object.assign({}, base, o)));
+  ok(got[0] === '' && /小寫英數/.test(got[1]) && /只收 IP|要填 IP/.test(got[2]) && /1–65535/.test(got[3]) && /使用者/.test(got[4]) && /ssh-ed25519/.test(got[5]) && /限定來源/.test(got[6]), 'reason: r40_host_add_checks ' + JSON.stringify(got));
+  ok(hs.includes("await window.r40owner.act('managed_host_add', body,") && hs.includes("const body = { from: 'manual', name: F.name, hostname: F.addr, port: Number(F.port || 22), user: F.user };") && hs.includes('<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40ht" data-r40hdlg') && hs.includes("F.err = '沒有加:'") && hs.includes('data-r40hcopy'), 'reason: r40_host_add_not_ws_flow');
+  ok(rd.includes("hs.src = 'r40-host.js';") && rd.includes('if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;') && hs.includes('if (window.__r40hostHook) window.__r40hostHook();') && !/\bdraw\(|render\(|localStorage|style=/.test(hs), 'reason: r40_host_not_hooked');
+})());
 // r40 左下「功能 → SKILL」(r40-skill.js,b58db 12-15;9ad07 q_a94dedd4112c7e7e):r40b 的列、真的 skill_list、開關走本人驗證、只重畫面板、一分鐘一份跟「/」共用
 lateChecks.push((async () => {
   const sk = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-skill.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
