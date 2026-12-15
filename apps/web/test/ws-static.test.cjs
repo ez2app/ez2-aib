@@ -13972,6 +13972,8 @@ lateChecks.push((async () => {
   const card2 = hs.find((h) => h.includes('最後一段')) || '', card1 = hs.find((h) => h.includes('第一段')) || '', old = hs.find((h) => h.includes('舊的')) || '', ev2 = hs.filter((h) => h.includes('這一回合做完'))[1] || '';
   ok(card2.includes('<div class="tm">T<span class="tku" title="輸入 10,000 · 輸出 2,000 · 快取讀 300 · 快取寫 0\nAPI Key「公司」 …WXYZ\n約 $0.12(本機估算)"') && card2.includes('> · 🔑 12.3k token</span><span class="oact"><cp><fv></span>') && !card1.includes('tku'), 'reason: turn_usage_not_on_last_card ' + card2.slice(-420));
   ok(ev2.includes(' · 👤 999 token</span>') && ev2.includes('title="輸入 500 · 輸出 400 · 快取讀 0 · 快取寫 99\n帳號「Max 2」"') && !ev2.includes('約 $'), 'reason: turn_usage_tool_only_turn ' + ev2);
+  const fold2 = rows.find((r) => r.rawTx === '最後一段').mk(false), open2 = card2;
+  ok(/<span class="msg-tm">T<\/span><span class="tku"[^>]*> · 🔑 12.3k token<\/span><span class="msg-chv"/.test(fold2) && (open2.match(/class="tku"/g) || []).length === 1 && !rows.find((r) => r.rawTx === '第一段').mk(false).includes('tku'), 'reason: turn_usage_on_folded_card ' + fold2);
   ok(!old.includes('tku') && !hs.filter((h) => h.includes('這一回合做完'))[2].includes('tku') && sb.tuHtml({ input: 0, output: 0 }) === '' && sb.tuHtml(null) === '' && /> · 1.2M token</.test(sb.tuHtml({ input: 1234567 })), 'reason: turn_usage_drawn_without_it');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

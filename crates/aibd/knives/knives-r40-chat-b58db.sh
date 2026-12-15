@@ -148,3 +148,5 @@ k ws.js "(key ? '🔑 ' : '👤 ')" "'🔑 '"
 # CK69 沒有用量也畫「0 token」(turn_usage_drawn_without_it)
 k ws.js "    if (!sum) return '';" ""
 [ -z "$KNIFE_MISS" ] || exit 1
+# CK70 收起的卡那一行沒有 token(turn_usage_on_folded_card;9ad07 12-15)
+k ws.js "\${open ? '' : tuHtml(tu)}<span class=\"msg-chv\"" "<span class=\"msg-chv\""
