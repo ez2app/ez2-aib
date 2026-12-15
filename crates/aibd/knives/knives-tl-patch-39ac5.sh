@@ -9,6 +9,10 @@ KNIFE_MISS=
 w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
+# p <apps/web/dist 底下的檔> <錨> <改成>:共用的 aib-page.js 與各頁程式(片 5b)
+p() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
 # TP1 對話區又整塊換(串流進一則,舊的全部拆掉重建)(tl_stream_keeps_old_rows)
 w "        if (lk && lk === T) tlPatch(o, n);" "        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); }"
 # TP2 同 key 的列不就地改,整則換新(串流中的那則每個字都換一次節點)(tl_stream_only_new_and_live_rows)
@@ -90,12 +94,28 @@ w "long_tasks: lt ? perfCap(PERF.lt - PERF.lt0, 100000) : null," "long_tasks: lt
 w "probe: null, browser: br[0], browser_major: br[1]," "probe: null, browser: br[0], browser_major: br[1], ua: String(w.navigator && w.navigator.userAgent),"
 # TP41 請求不帶 X-AIB-Tab(18992 B6 分不出分頁)(perf_tab_header)
 w "    if (t) h['X-AIB-Tab'] = TAB; //" "    if (0) h['X-AIB-Tab'] = TAB; //"
-# TP42 aibd 回不認得的名字,提示把欄位名直接放上畫面(perf_note_from_aibd_over)
-w "PERF.over.map((k) => w.names[k] || w.other)" "PERF.over.map((k) => w.names[k] || k)"
+# TP42 aibd 回不認得的名字,提示把欄位名直接放上畫面(aib_page_perf → aib_page_note_from_over、perf_note_from_aibd_over;那一行在共用的 aib-page.js)
+p aib-page.js "(over || []).map((k) => s.names[k] || s.other)" "(over || []).map((k) => s.names[k] || k)"
 # TP43 重畫花的時間沒量(render_ms 永遠 0)(perf_wired)
 w "    PERF.rms += perfNow() - pfT0;" "    PERF.rms += 0;"
-# TP44 Edge 被當成 Chrome(perf_browser_from_ua)
-w "if (/Edg(?:e|A|iOS)?\/\d/.test(u)) return ['edge'" "if (/Edg(?:e|A|iOS)?\/\d/.test('')) return ['edge'"
+# TP44 Edge 被當成 Chrome(perf_browser_from_ua;判法在共用的 aib-page.js)
+p aib-page.js "if (/Edg(?:e|A|iOS)?\/\d/.test(u)) return ['edge'" "if (/Edg(?:e|A|iOS)?\/\d/.test('')) return ['edge'"
+# TP45 共用 tabH 不加 X-AIB-Tab(perf_tab_only_with_credential)
+p aib-page.js "const tabH = (h) => { if (h && h.Authorization) h['X-AIB-Tab'] = TAB; return h; };" "const tabH = (h) => h;"
+# TP46 外框讀資料又不帶分頁號(perf_tab_every_credentialed_fetch)
+p r40/r40-data.js "    const r = await fetch(p, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store' });" "    const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store' });"
+# TP47 開發流程的事件串流不帶分頁號(perf_tab_every_credentialed_fetch)
+p dev-flow.js "const h = tabH({ Accept: 'text/event-stream', Authorization: 'Bearer ' + token() });" "const h = { Accept: 'text/event-stream', Authorization: 'Bearer ' + token() };"
+# TP48 外框不送效能報告(aib_page_perf → aib_page_started_on_shell_and_flow)
+p r40/r40-data.js "      if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });" "      void 0;"
+# TP49 外框 / 流程頁的 draw 包了卻不數次數(aib_page_perf → aib_page_reports_flat)
+p aib-page.js "finally { P.r++; P.rms += now() - t0; }" "finally { P.rms += now() - t0; }"
+# TP50 aibd 沒有 page_perf_report 也照送(aib_page_perf → aib_page_old_aibd_not_sent)
+p aib-page.js "if (!P.acts.includes('page_perf_report')) return null;" "if (false) return null;"
+# TP51 ws.js 不用同一頁共用的分頁號、自己另產一個(perf_tab_shared_with_ws)
+w "  const TAB = PG ? PG.TAB : (() => {" "  const TAB = (() => {"
+# TP52 主頁把 aib-page.js 放到後面才載(ws.js 讀不到)(perf_aib_page_loaded_first)
+p index.html '<script src="aib-page.js"></script>' '<script src="aib-page.js" defer></script>'
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \

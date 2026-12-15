@@ -37,7 +37,8 @@
   const R40_BACK = 'aib.r40.back'; // ⌘R 重整前的頂列分頁與開著的對話(sessionStorage,這一個分頁自己的)
   const tok = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   async function get(p) {
-    const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store' });
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const r = await fetch(p, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store' });
     if (!r.ok) throw Object.assign(new Error(p + ' ' + r.status), { status: r.status });
     return r.json();
   }
@@ -122,13 +123,18 @@
     document.body.append(sw);
     const s = document.createElement('script');
     s.src = 'shell.js';
-    s.onload = () => { try { afterShell(); } catch (e) { console.error('r40 afterShell', e); } };
+    s.onload = () => {
+      try { afterShell(); } catch (e) { console.error('r40 afterShell', e); }
+      // 外框沒有 ws.js:效能報告由共用的 aib-page.js 量、送(page=shell;重畫次數數 shell.js 的 draw)
+      if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });
+    };
     document.body.append(s);
   }
 
   /* ---------- shell.js 載入以後(b58db R40-0):shell.js 的頂層 const / function(S、MODELS、openAll …)在全域語彙範圍,這裡拿得到 ---------- */
   const act = async (b) => {
-    const r = await fetch('/api/v1/act', { method: 'POST', headers: { Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }, body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const r = await fetch('/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; throw e; } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
     return j;

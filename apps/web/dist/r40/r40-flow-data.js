@@ -95,7 +95,8 @@
   const blank = () => ({ rb: { every: [], flows: [], st: {}, back: {} }, green: DASH, spend: [], spall: {}, res: [], seats: [], rules: [], eta: [], gone: 0, tree: { no: '', k: '總綱', name: DASH, test: '', kids: [], st: [] }, cols: [], now: [], live: {}, items: [], log: [], nlog: 0, com: [], ncom: 0, rev: [], nrev: 0, you: [], spec: [], team: [], tests: [], at: DASH, first: DASH, head: DASH });
 
   async function get(p) {
-    const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store' });
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const r = await fetch(p, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store' });
     if (!r.ok) { const e = new Error(p + ' ' + r.status); e.status = r.status; throw e; }
     return r.json();
   }
@@ -169,6 +170,8 @@
     if (tok()) { try { await api.load(qs); } catch (e) { api.errors.push(String(e.message || e)); } }
     if (document.readyState === 'loading') await new Promise((ok) => document.addEventListener('DOMContentLoaded', ok, { once: true }));
     if (!mine()) { await boot('meet40.js'); await boot('flow.js'); }
+    // 流程頁沒有 ws.js:效能報告由共用的 aib-page.js 量、送(page=flow;重畫次數數 flow.js 的 draw)
+    if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });
     if (api.real) { await api.fill(); if (typeof window.draw === 'function') window.draw(1); }
   })();
 })();

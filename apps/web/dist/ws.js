@@ -26,8 +26,10 @@
   const PAGE_N = (() => { try { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return String(Date.now()) + Math.random().toString(16).slice(2); } })(); // 配對碼送出中(一次只送一個)
   // 憑證一律經 usercss.js 的 U.cred(全頁唯一讀配對的地方;預覽頁只認只讀預覽 token,afb95 REVIEW-spec r4 L1-2)
   const token = () => CSU.cred();
-  // 頁面效能監測的分頁號(001c4 §17.1 tab):開頁時隨機 16 位 hex,只在記憶體;每支帶憑證的請求放在 X-AIB-Tab,aibd 拿來把讀數分到分頁(18992 B6)。不是憑證、不含任何碼
-  const TAB = (() => { try { const a = new Uint8Array(8); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return (Date.now().toString(16) + Math.floor(Math.random() * 1e9).toString(16)).padStart(16, '0').slice(-16); } })();
+  // 頁面效能監測的分頁號(001c4 §17.1 tab):開頁時隨機 16 位 hex,只在記憶體;每支帶憑證的請求放在 X-AIB-Tab,aibd 拿來把讀數分到分頁(18992 B6)。不是憑證、不含任何碼。
+  // 同一頁的程式共用 aib-page.js 的那一個(9ad07 12-15「做成一個共用小函式」);那支沒載到(舊快取的 html)才自己產
+  const PG = typeof AIB_PAGE === 'object' && AIB_PAGE && /^[0-9a-f]{16}$/.test(AIB_PAGE.TAB) ? AIB_PAGE : null;
+  const TAB = PG ? PG.TAB : (() => { try { const a = new Uint8Array(8); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return (Date.now().toString(16) + Math.floor(Math.random() * 1e9).toString(16)).padStart(16, '0').slice(-16); } })();
   class ApiError extends Error {
     constructor(status, code, message) { super(message || code || String(status)); this.status = status; this.code = code || ''; }
   }
@@ -16803,12 +16805,12 @@
   // 只數、不改畫面:數元件用自己的 MutationObserver,重畫次數與花的時間在 render 裡記
   const PERF = { full: false, fullN: 0, vk: null, vkAt: Date.now(), born: Date.now(), r: 0, nodes: 0, long: 0, lt: 0, ltOk: false, rms: 0, r0: 0, n0: 0, l0: 0, lt0: 0, rm0: 0, over: [], log: [], box: null, open: false, last: null };
   const PERF_GAP = 60000, PERF_KEEP = 60;
-  // aibd 回的 over 名字 → 白話;不認得的名字寫「效能數字」,不把欄位名放上畫面
+  // aibd 回的 over 名字 → 白話那一行在 aib-page.js(overLine);這裡只放紀錄表的字
   const PERF_SAY = {
-    'zh-TW': { names: { heap_mb: '記憶體用量', dom_nodes: '畫面元件總數', renders_per_min: '每分鐘重畫次數', nodes_added_per_min: '每分鐘新增的畫面元件', long_tasks: '卡住的次數', long_task_ms: '卡住的時間', render_ms: '重畫花的時間', timeline_rows: '對話列數', renderer_mb: '視窗的記憶體用量', gets_per_min: '每分鐘讀取次數' }, other: '效能數字', line: (x) => `這一頁的${x}一直在漲 · 重新整理這一頁就可以放掉`, tail: '按這裡看最近的紀錄', head: '這一頁最近的效能紀錄(每分鐘一筆)', cols: ['時間', '重畫', '新增元件', '記憶體 MB', '卡住毫秒', '重畫毫秒'], na: '量不到', naWhy: '這個瀏覽器量不到', naNote: '量不到:這個瀏覽器量不到這一格(只有 Chrome、Edge 這類瀏覽器量得到),不是 0', close: '收起' },
-    en: { names: { heap_mb: 'memory use', dom_nodes: 'element count', renders_per_min: 'redraws per minute', nodes_added_per_min: 'elements added per minute', long_tasks: 'number of freezes', long_task_ms: 'time frozen', render_ms: 'redraw time', timeline_rows: 'conversation rows', renderer_mb: 'window memory', gets_per_min: 'reads per minute' }, other: 'performance numbers', line: (x) => `This page's ${x} keeps rising · reloading this page frees it`, tail: 'Click to see recent records', head: 'Recent performance records of this page (one a minute)', cols: ['Time', 'Redraws', 'Elements added', 'Memory MB', 'Frozen ms', 'Redraw ms'], na: 'n/a', naWhy: 'This browser cannot measure it', naNote: 'n/a: this browser cannot measure this (only Chrome, Edge and similar can); it is not 0', close: 'Hide' },
-    ja: { names: { heap_mb: 'メモリ使用量', dom_nodes: '要素の総数', renders_per_min: '1 分あたりの描き直し', nodes_added_per_min: '1 分あたりの追加要素', long_tasks: '固まった回数', long_task_ms: '固まった時間', render_ms: '描き直しの時間', timeline_rows: '会話の行数', renderer_mb: 'ウィンドウのメモリ', gets_per_min: '1 分あたりの読み込み' }, other: 'パフォーマンスの数値', line: (x) => `このページの${x}が増え続けています · ページを再読み込みすると解放されます`, tail: 'クリックで最近の記録', head: 'このページの最近の記録(1 分ごと)', cols: ['時刻', '描き直し', '追加要素', 'メモリ MB', '固まった ms', '描き直し ms'], na: '測れない', naWhy: 'このブラウザでは測れません', naNote: '測れない:このブラウザではこの項目を測れません(Chrome、Edge などのみ)。0 ではありません', close: '閉じる' },
-    ko: { names: { heap_mb: '메모리 사용량', dom_nodes: '요소 총수', renders_per_min: '1분당 다시 그린 횟수', nodes_added_per_min: '1분당 추가된 요소', long_tasks: '멈춘 횟수', long_task_ms: '멈춘 시간', render_ms: '다시 그리는 시간', timeline_rows: '대화 줄 수', renderer_mb: '창 메모리', gets_per_min: '1분당 읽기 횟수' }, other: '성능 수치', line: (x) => `이 페이지의 ${x}이(가) 계속 늘고 있습니다 · 페이지를 새로 고치면 풀립니다`, tail: '눌러서 최근 기록 보기', head: '이 페이지의 최근 성능 기록(1분에 한 번)', cols: ['시간', '다시 그림', '추가 요소', '메모리 MB', '멈춘 ms', '그리기 ms'], na: '측정 불가', naWhy: '이 브라우저에서는 잴 수 없습니다', naNote: '측정 불가: 이 브라우저에서는 이 항목을 잴 수 없습니다(Chrome, Edge 등만 가능). 0이 아닙니다', close: '접기' },
+    'zh-TW': { tail: '按這裡看最近的紀錄', head: '這一頁最近的效能紀錄(每分鐘一筆)', cols: ['時間', '重畫', '新增元件', '記憶體 MB', '卡住毫秒', '重畫毫秒'], na: '量不到', naWhy: '這個瀏覽器量不到', naNote: '量不到:這個瀏覽器量不到這一格(只有 Chrome、Edge 這類瀏覽器量得到),不是 0', close: '收起' },
+    en: { tail: 'Click to see recent records', head: 'Recent performance records of this page (one a minute)', cols: ['Time', 'Redraws', 'Elements added', 'Memory MB', 'Frozen ms', 'Redraw ms'], na: 'n/a', naWhy: 'This browser cannot measure it', naNote: 'n/a: this browser cannot measure this (only Chrome, Edge and similar can); it is not 0', close: 'Hide' },
+    ja: { tail: 'クリックで最近の記録', head: 'このページの最近の記録(1 分ごと)', cols: ['時刻', '描き直し', '追加要素', 'メモリ MB', '固まった ms', '描き直し ms'], na: '測れない', naWhy: 'このブラウザでは測れません', naNote: '測れない:このブラウザではこの項目を測れません(Chrome、Edge などのみ)。0 ではありません', close: '閉じる' },
+    ko: { tail: '눌러서 최근 기록 보기', head: '이 페이지의 최근 성능 기록(1분에 한 번)', cols: ['시간', '다시 그림', '추가 요소', '메모리 MB', '멈춘 ms', '그리기 ms'], na: '측정 불가', naWhy: '이 브라우저에서는 잴 수 없습니다', naNote: '측정 불가: 이 브라우저에서는 이 항목을 잴 수 없습니다(Chrome, Edge 등만 가능). 0이 아닙니다', close: '접기' },
   };
   const perfSay = () => PERF_SAY[typeof askLang === 'function' ? askLang() : 'zh-TW'] || PERF_SAY['zh-TW'];
   // 9ad07 轉 b58db 12-15(「一分鐘新增 2402 個畫面元件」是假警報):整頁第一次畫、換窗(換席 / 共同對話 / 某一串)後 3 秒內(第一次進那一席,
@@ -16825,34 +16827,13 @@
   }
   function perfNow() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); } // render 也用(宣告會提前,開頁早期的 render 讀得到)
   const perfCap = (n, hi) => Math.max(0, Math.min(hi, Math.round(n)));
-  // page 照路徑對表(不送網址、不送查詢字串);frame:放在別的頁的框裡就是 inner(r40 對話框)
-  function perfPage(path) {
-    const p = String(path || '');
-    if (/\/r40\/chat\.html$/.test(p)) return 'chat';
-    if (/\/r40\/shell\.html$/.test(p)) return 'shell';
-    if (/\/r40\/flow\.html$/.test(p)) return 'flow';
-    if (/^\/(?:index\.html)?$/.test(p)) return 'home';
-    return 'other';
-  }
-  function perfFrame(w) { try { return w.self !== w.top ? 'inner' : 'top'; } catch (e) { return 'inner'; } }
-  // §18.1 browser / browser_major:由 UA 粗分成固定清單,不送整串 UA。WebView2 看 window.chrome.webview;
-  // WKWebView(Mac 的 AIB 視窗)沒有 Version/…Safari/ 那段
-  function perfBrowser(ua, w) {
-    const u = String(ua || ''), m = (re) => { const x = re.exec(u); return x ? Math.min(999, Number(x[1])) : null; };
-    if (w && w.chrome && w.chrome.webview) return ['webview2', m(/Edg\/(\d+)/)];
-    if (/Edg(?:e|A|iOS)?\/\d/.test(u)) return ['edge', m(/Edg(?:e|A|iOS)?\/(\d+)/)];
-    if (/(?:Firefox|FxiOS)\/\d/.test(u)) return ['firefox', m(/(?:Firefox|FxiOS)\/(\d+)/)];
-    if (/(?:Chrome|CriOS)\/\d/.test(u)) return [/OPR\/|Opera|Vivaldi|SamsungBrowser|YaBrowser|Whale\//.test(u) || (w && w.navigator && w.navigator.brave) ? 'chromium_other' : 'chrome', m(/(?:Chrome|CriOS)\/(\d+)/)];
-    if (/AppleWebKit\//.test(u)) return /Version\/\d+[^ ]* (?:Mobile\/\S+ )?Safari\//.test(u) ? ['safari', m(/Version\/(\d+)/)] : ['webview_wk', null];
-    return ['other', null];
-  }
   // 一份報告(鍵照 §17.1 + §18.1;數字都是這 60 秒內的)。量不到的送 null,不送 0
   function perfSample(now) {
     const mem = typeof performance !== 'undefined' && performance.memory ? performance.memory : null;
-    const w = typeof window !== 'undefined' ? window : {}, br = perfBrowser(w.navigator && w.navigator.userAgent, w), lt = PERF.ltOk;
+    const w = typeof window !== 'undefined' ? window : {}, br = PG ? PG.browser(w.navigator && w.navigator.userAgent, w) : ['other', null], lt = PERF.ltOk; // page / frame / browser 由 aib-page.js 判(外框、流程頁同一份)
     const tl = typeof document !== 'undefined' && document.getElementById ? document.getElementById('tl') : null;
     const s = {
-      tab: TAB, page: perfPage(w.location && w.location.pathname), frame: perfFrame(w),
+      tab: TAB, page: PG ? PG.page(w.location && w.location.pathname) : 'other', frame: PG ? PG.frame(w) : 'top',
       heap_mb: mem ? perfCap(mem.usedJSHeapSize / 1048576, 65536) : null, heap_limit_mb: mem ? perfCap(mem.jsHeapSizeLimit / 1048576, 65536) : null,
       dom_nodes: perfCap(typeof document !== 'undefined' ? document.getElementsByTagName('*').length : 0, 5000000),
       renders_per_min: perfCap(PERF.r - PERF.r0, 100000), nodes_added_per_min: perfCap(PERF.nodes - PERF.n0, 50000000),
@@ -16869,11 +16850,10 @@
     if (!PERF.over.length) { if (b) b.hidden = true; return; }
     if (!b) { b = PERF.box = document.createElement('div'); b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b); b.addEventListener('click', (e) => { if (e.target.closest('[data-perfx]')) PERF.open = false; else if (!e.target.closest('.perflog')) PERF.open = !PERF.open; perfPaint(); }); }
     b.hidden = false;
-    const nm = [...new Set(PERF.over.map((k) => w.names[k] || w.other))].join('、');
     const na = `<span title="${esc(w.naWhy)}">${esc(w.na)}</span>`, cell = (v) => (v == null ? na : esc(String(v)));
     const row = (x) => `<tr><td>${tfs(x.at, fullT(x.at).slice(11), false)}</td><td>${cell(x.renders_per_min)}</td><td>${cell(x.nodes_added_per_min)}</td><td>${cell(x.heap_mb)}</td><td>${cell(x.long_task_ms)}</td><td>${cell(x.render_ms)}</td></tr>`;
     const anyNa = PERF.log.some((x) => x.heap_mb == null || x.long_task_ms == null);
-    b.innerHTML = `<b>${esc(w.line(nm))}</b> <span>${esc(w.tail)}</span>${PERF.open ? `<div class="perflog"><div class="perfh">${esc(w.head)} <button type="button" class="k sm2" data-perfx="1">${esc(w.close)}</button></div><table><thead><tr>${w.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${PERF.log.slice().reverse().map(row).join('')}</tbody></table>${anyNa ? `<div class="perfh">${esc(w.naNote)}</div>` : ''}</div>` : ''}`;
+    b.innerHTML = `${PG ? `<b>${esc(PG.overLine(PERF.over, typeof askLang === 'function' ? askLang() : 'zh-TW'))}</b> ` : ''}<span>${esc(w.tail)}</span>${PERF.open ? `<div class="perflog"><div class="perfh">${esc(w.head)} <button type="button" class="k sm2" data-perfx="1">${esc(w.close)}</button></div><table><thead><tr>${w.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${PERF.log.slice().reverse().map(row).join('')}</tbody></table>${anyNa ? `<div class="perfh">${esc(w.naNote)}</div>` : ''}</div>` : ''}`;
   }
   // 送出去的是攤平的 §17.1 鍵(body 就是 {type:'page_perf_report', ...s});頁上紀錄另加時間
   function perfTick() {

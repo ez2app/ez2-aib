@@ -44,7 +44,8 @@
     const t = token();
     if (!t) return null;
     try {
-      const r = await fetch(path, { headers: { Accept: 'application/json', Authorization: 'Bearer ' + t }, cache: 'no-store', credentials: 'omit' });
+      const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+      const r = await fetch(path, { headers: tabH({ Accept: 'application/json', Authorization: 'Bearer ' + t }), cache: 'no-store', credentials: 'omit' });
       const j = r.ok ? await r.json() : null;
       return j && typeof j === 'object' ? j : null;
     } catch (e) { return null; }

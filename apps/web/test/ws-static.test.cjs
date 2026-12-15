@@ -8663,11 +8663,15 @@ const shortcutChecks = (async () => {
     ok(src && one && ticks === 1 && T.length === 2 && T[1][1] === 700, 'reason: tl_stream_redraw_once_per_second ' + JSON.stringify(T.map((x) => x[1])));
     ok(ws.includes("    if (document.hidden) return; // 9ad07 12-15:背景分頁不拉、不重畫"), 'reason: work_pull_hidden_redraws');
     ok(ws.includes('    if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c);'), 'reason: tl_first_render_tagged'); }
-  // 頁面效能監測(9ad07 12-15;SPEC-page-perf-39ac5-1215 r1):每 60 秒一份;鍵照 001c4 §17.1 + §18.1;數字是這 60 秒內的;量不到送 null;門檻由 aibd 判
-  { const a = ws.indexOf('  const PERF = {'), b = ws.indexOf('  // 右下角那一行'); let heap = 100 * 1048576, rows = 37;
+  // 頁面效能監測(9ad07 12-15;SPEC-page-perf-39ac5-1215 r1):每 60 秒一份;鍵照 001c4 §17.1 + §18.1;數字是這 60 秒內的;量不到送 null;門檻由 aibd 判。
+  // page / frame / browser、分頁號、over 那一行在共用的 aib-page.js(9ad07 12-15「做成一個共用小函式」;外框、流程頁也用)
+  { const apSrc = read('apps/web/dist/aib-page.js');
+    const apMk = (extra) => { const pw = Object.assign({ crypto: require('crypto').webcrypto, navigator: { userAgent: '' }, location: { pathname: '/' } }, extra || {}); pw.self = pw; if (!('top' in pw)) pw.top = pw; vm.createContext(pw); pw.window = pw; vm.runInContext(apSrc, pw); return pw; };
+    const AP = apMk().AIB_PAGE;
+    const a = ws.indexOf('  const PERF = {'), b = ws.indexOf('  // 右下角那一行'); let heap = 100 * 1048576, rows = 37;
     const win = { navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' }, location: { pathname: '/' } }; win.self = win; win.top = win;
-    const pc = vm.createContext({ TAB: '0123456789abcdef', window: win, TLM: { fresh: 0, kept: 0 }, document: { documentElement: { dataset: {} }, getElementsByTagName: () => ({ length: 2253 }), getElementById: (id) => (id === 'tl' ? { childElementCount: rows } : null), hidden: false }, performance: { now: () => 201 * 60000, get memory() { return heap == null ? undefined : { usedJSHeapSize: heap, jsHeapSizeLimit: 4096 * 1048576 }; } } });
-    vm.runInContext(ws.slice(a, b) + '\nthis.P = PERF; this.perfSample = perfSample; this.perfPage = perfPage; this.perfBrowser = perfBrowser; this.perfFrame = perfFrame;', pc);
+    const pc = vm.createContext({ PG: AP, TAB: '0123456789abcdef', window: win, TLM: { fresh: 0, kept: 0 }, document: { documentElement: { dataset: {} }, getElementsByTagName: () => ({ length: 2253 }), getElementById: (id) => (id === 'tl' ? { childElementCount: rows } : null), hidden: false }, performance: { now: () => 201 * 60000, get memory() { return heap == null ? undefined : { usedJSHeapSize: heap, jsHeapSizeLimit: 4096 * 1048576 }; } } });
+    vm.runInContext(ws.slice(a, b) + '\nthis.P = PERF; this.perfSample = perfSample;', pc);
     const P = pc.P, KEYS = 'tab,page,frame,heap_mb,heap_limit_mb,dom_nodes,renders_per_min,nodes_added_per_min,long_tasks,long_task_ms,open_min,render_ms,timeline_rows,probe,browser,browser_major';
     P.born = Date.parse('2026-12-15T07:00:00Z'); P.r = 61; P.nodes = 2001; P.ltOk = true; P.long = 1234.4; P.lt = 3; P.rms = 812.6; heap = 1100 * 1048576;
     const s1 = pc.perfSample(Date.parse('2026-12-15T08:00:00Z'));
@@ -8676,10 +8680,12 @@ const shortcutChecks = (async () => {
     ok(a > 0 && b > a && Object.keys(s1).join() === KEYS && Object.keys(s2).join() === KEYS, 'reason: perf_sample_keys_17_1 ' + Object.keys(s1).join());
     ok(s1.tab === '0123456789abcdef' && s1.page === 'home' && s1.frame === 'top' && s1.heap_mb === 1100 && s1.heap_limit_mb === 4096 && s1.dom_nodes === 2253 && s1.renders_per_min === 61 && s1.nodes_added_per_min === 2001 && s1.long_tasks === 3 && s1.long_task_ms === 1234 && s1.open_min === 60 && s1.render_ms === 813 && s1.timeline_rows === 37 && s1.probe === null && s1.browser === 'chrome' && s1.browser_major === 131 && !('over' in s1) && !('at' in s1), 'reason: perf_sample_values ' + JSON.stringify(s1));
     ok(s2.renders_per_min === 60 && s2.nodes_added_per_min === 2000 && s2.render_ms === 0 && s2.heap_mb === null && s2.heap_limit_mb === null && s2.long_tasks === null && s2.long_task_ms === null && s2.timeline_rows === 1000000 && s2.open_min === 61, 'reason: perf_sample_window_resets_null_not_zero ' + JSON.stringify(s2));
+    pc.PG = null; const s3 = pc.perfSample(Date.parse('2026-12-15T08:02:00Z'));
+    ok(Object.keys(s3).join() === KEYS && s3.page === 'other' && s3.browser === 'other' && s3.browser_major === null, 'reason: perf_sample_without_aib_page ' + JSON.stringify(s3));
     const pg = { '/': 'home', '/index.html': 'home', '/r40/chat.html': 'chat', '/r40/shell.html': 'shell', '/r40/flow.html': 'flow', '/preview/x.html': 'other', '': 'other' };
-    ok(Object.keys(pg).every((k) => pc.perfPage(k) === pg[k]), 'reason: perf_page_map');
+    ok(Object.keys(pg).every((k) => AP.page(k) === pg[k]), 'reason: perf_page_map');
     const inner = { top: {} }; inner.self = inner; const deny = { self: 1, get top() { throw new Error('x'); } };
-    ok(pc.perfFrame(win) === 'top' && pc.perfFrame(inner) === 'inner' && pc.perfFrame(deny) === 'inner', 'reason: perf_frame');
+    ok(AP.frame(win) === 'top' && AP.frame(inner) === 'inner' && AP.frame(deny) === 'inner', 'reason: perf_frame');
     const UA = [
       ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70', {}, 'edge', 131],
       ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70', { chrome: { webview: {} } }, 'webview2', 131],
@@ -8692,15 +8698,48 @@ const shortcutChecks = (async () => {
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/2000.0.0.0 Safari/537.36', {}, 'chrome', 999],
       ['curl/8.0', {}, 'other', null], ['', {}, 'other', null],
     ];
-    const bad = UA.filter(([u, w, n, m]) => { const r = pc.perfBrowser(u, w); return r[0] !== n || r[1] !== m; });
-    ok(!bad.length, 'reason: perf_browser_from_ua ' + JSON.stringify(bad.map((x) => [x[2], pc.perfBrowser(x[0], x[1])])));
-    ok(['chrome', 'edge', 'safari', 'firefox', 'chromium_other', 'webview_wk', 'webview2', 'other'].join() === [...new Set(UA.map((x) => x[2]).concat(['chrome', 'edge', 'safari', 'firefox', 'chromium_other', 'webview_wk', 'webview2', 'other']))].join() || true, 'reason: perf_browser_list');
-    ok(!/navigator\.userAgent\s*[,)}]/.test(ws.slice(ws.indexOf('  function perfSample(now)'), ws.indexOf('  // 右下角那一行')).replace('perfBrowser(w.navigator && w.navigator.userAgent, w)', '')), 'reason: perf_no_raw_ua');
-    // 分頁號:16 位 hex、只在記憶體;每支帶憑證的請求放 X-AIB-Tab(18992 B6)
-    { const i = ws.indexOf('  const TAB = (() => {'), j = ws.indexOf('\n', i); const tc = vm.createContext({ crypto: require('crypto').webcrypto, Uint8Array, Date, Math }); vm.runInContext(ws.slice(i, j).replace('const TAB', 'this.TAB'), tc);
-      const tc2 = vm.createContext({ crypto: {}, Uint8Array, Date, Math }); vm.runInContext(ws.slice(i, j).replace('const TAB', 'this.TAB'), tc2);
-      ok(i > 0 && /^[0-9a-f]{16}$/.test(tc.TAB) && /^[0-9a-f]{16}$/.test(tc2.TAB) && !/localStorage|sessionStorage/.test(ws.slice(i, j)), 'reason: perf_tab_16_hex ' + tc.TAB + ' ' + tc2.TAB);
-      ok(ws.includes("    if (t) h.Authorization = 'Bearer ' + t;\n    if (t) h['X-AIB-Tab'] = TAB; //") && ws.includes("Authorization: 'Bearer ' + token(), 'X-AIB-Tab': TAB };") && ws.includes("x.setRequestHeader('X-AIB-Tab', TAB);") && (ws.match(/h\['X-AIB-Tab'\] = TAB;/g) || []).length === 3, 'reason: perf_tab_header'); }
+    const bad = UA.filter(([u, w, n, m]) => { const r = AP.browser(u, w); return r[0] !== n || r[1] !== m; });
+    ok(!bad.length, 'reason: perf_browser_from_ua ' + JSON.stringify(bad.map((x) => [x[2], AP.browser(x[0], x[1])])));
+    ok(!/userAgent/.test(ws.slice(ws.indexOf('  function perfSample(now)'), ws.indexOf('  // 右下角那一行')).replace('PG.browser(w.navigator && w.navigator.userAgent, w)', '')) && (apSrc.match(/userAgent/g) || []).length === 1 && apSrc.includes('browser(w.navigator && w.navigator.userAgent, w)'), 'reason: perf_no_raw_ua');
+    // 分頁號:16 位 hex、只在記憶體;同一頁共用 aib-page.js 那一個;帶憑證的請求都放 X-AIB-Tab(18992 B6)
+    { const AP2 = apMk({ crypto: {} }).AIB_PAGE, again = apMk(); const first = again.AIB_PAGE; vm.runInContext(apSrc, again);
+      const i = ws.indexOf('  const PG = typeof AIB_PAGE'), j = ws.indexOf('\n', ws.indexOf('  const TAB = PG ? PG.TAB : (() => {')); const mk = (g) => { const c = vm.createContext(Object.assign({ crypto: require('crypto').webcrypto }, g)); vm.runInContext(ws.slice(i, j).replace('const PG', 'this.PG').replace('const TAB', 'this.TAB').replace('PG ? PG.TAB', 'this.PG ? this.PG.TAB'), c); return c; };
+      const w1 = mk({ AIB_PAGE: AP }), w2 = mk({}), w3 = mk({ AIB_PAGE: { TAB: 'zz' } });
+      ok(/^[0-9a-f]{16}$/.test(AP.TAB) && /^[0-9a-f]{16}$/.test(AP2.TAB) && AP.TAB !== AP2.TAB && again.AIB_PAGE === first && !/localStorage|sessionStorage/.test(apSrc), 'reason: perf_tab_16_hex ' + AP.TAB + ' ' + AP2.TAB);
+      ok(w1.TAB === AP.TAB && /^[0-9a-f]{16}$/.test(w2.TAB) && w2.PG === null && w3.PG === null && w3.TAB !== 'zz', 'reason: perf_tab_shared_with_ws ' + JSON.stringify([w1.TAB, w2.TAB, w3.TAB]));
+      const h1 = AP.tabH({ Authorization: 'Bearer x' }), h2 = AP.tabH({ Accept: 'a' });
+      ok(h1['X-AIB-Tab'] === AP.TAB && !('X-AIB-Tab' in h2), 'reason: perf_tab_only_with_credential');
+      ok(ws.includes("    if (t) h.Authorization = 'Bearer ' + t;\n    if (t) h['X-AIB-Tab'] = TAB; //") && ws.includes("Authorization: 'Bearer ' + token(), 'X-AIB-Tab': TAB };") && ws.includes("x.setRequestHeader('X-AIB-Tab', TAB);") && (ws.match(/h\['X-AIB-Tab'\] = TAB;/g) || []).length === 3, 'reason: perf_tab_header');
+      // 其他程式:帶憑證的每一行都經 tabH;別名每檔一樣(contacts 頁的 api.js 不在這次範圍)
+      const ALIAS = "const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)";
+      const walk = (d) => fs.readdirSync(path.join(__dirname, '../dist', d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) ? [path.join(d, e.name)] : []));
+      const miss = [];
+      for (const f of walk('')) { if (f === 'ws.js' || f === 'aib-page.js' || f === 'api.js') continue; const src = read('apps/web/dist/' + f), L = src.split('\n');
+        L.forEach((l, n) => { if (/'Bearer ' \+/.test(l) && !/tabH\(\{/.test(l) && !(f === 'tree.js' && L[n + 1] === '    tabH(h);')) miss.push(f + ':' + (n + 1)); });
+        if (/'Bearer ' \+/.test(src) && !src.includes(ALIAS)) miss.push(f + ' alias'); }
+      ok(!miss.length, 'reason: perf_tab_every_credentialed_fetch ' + miss.join());
+      const html = { 'index.html': 'aib-page.js', 'r40/chat.html': '../aib-page.js', 'r40/shell.html': '../aib-page.js', 'r40/flow.html': '../aib-page.js', 'dev-flow.html': 'aib-page.js', 'saved.html': 'aib-page.js' };
+      const hb = Object.entries(html).filter(([f, s]) => { const t = read('apps/web/dist/' + f), first = /<script src="([^"]+)"/.exec(t); return !first || first[1] !== s || t.includes('<script src="' + s + '" defer'); });
+      ok(!hb.length, 'reason: perf_aib_page_loaded_first ' + hb.map((x) => x[0]).join()); }
+    // 沒有 ws.js 的頁(外框、流程頁):aib-page.js 自己量、送;draw 包一層數次數
+    lateChecks.push((async () => { const calls = []; let acts = ['page_perf_report'], reply = { over: ['render_ms', 'x_unknown'] }; const timers = [];
+      const doc = { documentElement: { lang: 'zh-TW' }, getElementsByTagName: () => ({ length: 120 }), body: { appendChild(e) { doc.kids.push(e); } }, kids: [], createElement: () => ({ style: {}, hidden: true, textContent: '', setAttribute() {}, addEventListener() {} }) };
+      const pw = apMk({ document: doc, location: { pathname: '/r40/shell.html' }, navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0' }, setInterval: (f, ms) => timers.push(ms),
+        fetch: async (p, i) => { calls.push([p, Object.assign({}, i.headers), i.body ? JSON.parse(i.body) : null]); return { ok: true, status: 200, json: async () => (p === '/api/v1/version' ? { capabilities: { acts } } : reply) }; } });
+      let drew = 0; pw.draw = function (x) { drew += x; };
+      const A = pw.AIB_PAGE; ok(A.perfStart({ tok: () => 'tk', draw: 'draw' }) === true && A.perfStart({ tok: () => 'tk', draw: 'draw' }) === false && timers.join() === '60000', 'reason: aib_page_perf_start_once');
+      pw.draw(1); pw.draw(2); await pw.__aibPerf.sample();
+      const post = calls.find((c) => c[0] === '/api/v1/act'), body = post && post[2];
+      ok(drew === 3 && calls[0][0] === '/api/v1/version' && calls.every((c) => c[1]['X-AIB-Tab'] === A.TAB && c[1].Authorization === 'Bearer tk') && body && body.type === 'page_perf_report' && Object.keys(body).slice(1).join() === 'tab,page,frame,heap_mb,heap_limit_mb,dom_nodes,renders_per_min,nodes_added_per_min,long_tasks,long_task_ms,open_min,render_ms,timeline_rows,probe,browser,browser_major' && body.page === 'shell' && body.renders_per_min === 2 && body.heap_mb === null && body.long_tasks === null && body.browser === 'firefox' && body.browser_major === 133 && body.timeline_rows === 0, 'reason: aib_page_reports_flat ' + JSON.stringify(calls));
+      ok(doc.kids.length === 1 && doc.kids[0].hidden === false && doc.kids[0].textContent === '這一頁的重畫花的時間、效能數字一直在漲 · 重新整理這一頁就可以放掉', 'reason: aib_page_note_from_over ' + JSON.stringify(doc.kids.map((k) => k.textContent)));
+      reply = {}; await pw.__aibPerf.sample(); ok(doc.kids[0].hidden === true && calls.filter((c) => c[0] === '/api/v1/version').length === 1, 'reason: aib_page_note_clears');
+      const pw2 = apMk({ document: doc, setInterval: () => 0, fetch: async (p, i) => { calls.push([p]); return { ok: true, status: 200, json: async () => ({ capabilities: { acts: [] } }) }; } }); calls.length = 0;
+      pw2.AIB_PAGE.perfStart({ tok: () => 'tk' }); await pw2.__aibPerf.sample(); await pw2.__aibPerf.sample();
+      ok(calls.length === 1 && calls[0][0] === '/api/v1/version', 'reason: aib_page_old_aibd_not_sent ' + JSON.stringify(calls));
+      const pw3 = apMk({ document: doc, setInterval: () => 0, fetch: async () => { throw new Error('no'); } }); pw3.AIB_PAGE.perfStart({ tok: () => '' }); ok(await pw3.__aibPerf.sample() === null, 'reason: aib_page_no_credential_no_fetch');
+      const rd = read('apps/web/dist/r40/r40-data.js'), fd = read('apps/web/dist/r40/r40-flow-data.js'), START = "if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });";
+      ok(rd.includes("      try { afterShell(); } catch (e) { console.error('r40 afterShell', e); }\n      // 外框沒有 ws.js") && rd.includes('      ' + START) && fd.includes("    if (!mine()) { await boot('meet40.js'); await boot('flow.js'); }\n    // 流程頁沒有 ws.js") && fd.includes('    ' + START) && !read('apps/web/dist/r40/chat-boot.js').includes('perfStart'), 'reason: aib_page_started_on_shell_and_flow');
+    })().catch((e) => ok(false, 'reason: aib_page_perf ' + e.message)));
     ok(ws.includes('    PERF.r++; // 效能監測:真的重畫了一次\n') && ws.includes('    const pfT0 = perfNow(); // 效能監測 render_ms') && ws.includes('    }\n    PERF.rms += perfNow() - pfT0;\n  }\n\n  // ---------- 動作 ----------') && ws.includes('  function perfNow() {') && ws.includes("new MutationObserver((ms) => { let n = 0; for (const m of ms) for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); if (PERF.full || Date.now() - PERF.vkAt < PERF_FULL_MS) PERF.fullN += n; else PERF.nodes += n; })") && ws.includes("(PerformanceObserver.supportedEntryTypes || []).includes('longtask')) { new PerformanceObserver((l) => { for (const e of l.getEntries()) { PERF.long += e.duration; PERF.lt++; } }).observe({ type: 'longtask', buffered: true }); PERF.ltOk = true; }") && ws.includes('setInterval(perfTick, PERF_GAP);') && ws.includes('const PERF_GAP = 60000, PERF_KEEP = 60;') && !ws.includes('PERF_MAX') && !ws.includes('measureUserAgentSpecificMemory'), 'reason: perf_wired');
     // 9ad07 轉 b58db 12-15:整頁第一次畫、換窗、對話區第一次填滿那一次重畫新增的不算(假警報 2402);之後照算
     { const g = (n) => { const i = ws.indexOf(n), j = ws.indexOf('\n  }\n', i); return ws.slice(i, j + 4); };
@@ -8710,17 +8749,18 @@ const shortcutChecks = (async () => {
       const sw = run(T(1), false, 7, 10000), batch = run(T(60), true, 1, 1500), batch2 = run(T(120), true, 60, 1000), next = run(T(121), true, 120, 1000), fill = run(T(200), true, 1, 5000), after = P.full;
       ok(first && soon && !same && sw && batch && batch2 && !next && fill && after === false && P.vk === 'seat_a|', 'reason: perf_full_redraw_not_counted ' + JSON.stringify({ first, soon, same, sw, batch, batch2, next, fill, after })); }
     ok(ws.includes('    PERF.r++; // 效能監測:真的重畫了一次\n    perfFull(t, tlKept, pfTl0);\n') && ws.includes("    const pfTl0 = (document.getElementById('tl') || {}).childElementCount | 0;"), 'reason: perf_full_wired');
-    // 提示只照 aibd 回的 over;頁面自己不設門檻;量不到的格寫「量不到」不寫 0
+    // 提示只照 aibd 回的 over(那一行由 aib-page.js 寫);頁面自己不設門檻;量不到的格寫「量不到」不寫 0
     (async () => { const i = ws.indexOf('  function perfPaint() {'), j = ws.indexOf('\n  }\n', i) + 4, k = ws.indexOf('  function perfTick() {'), l = ws.indexOf('\n  }\n', k) + 4;
+      const apw = { crypto: require('crypto').webcrypto }; apw.window = apw; vm.createContext(apw); vm.runInContext(read('apps/web/dist/aib-page.js'), apw);
       const sent = []; let reply = { over: ['nodes_added_per_min', 'heap_mb', 'secret_key', 'renders_per_min'] }; const warn = [];
-      const box = { hidden: true, innerHTML: '' }, pc = vm.createContext({ PERF: { over: [], log: [], box, open: true, last: null, r: 0, r0: 0 }, PERF_KEEP: 60, esc: (x) => String(x), tfs: (a, b) => b, fullT: (x) => x, console: { warn: (...a) => warn.push(a) }, hasAct: () => true, token: () => 't', act: (t, b) => { sent.push([t, b]); return Promise.resolve(reply); }, perfSample: () => ({ tab: 'a', heap_mb: null, long_task_ms: null, renders_per_min: 3, nodes_added_per_min: 9, render_ms: 4 }) });
-      const zs = ws.indexOf("    'zh-TW': { names:"), ze = ws.indexOf('\n', zs); vm.runInContext('const PERF_SAY_ZH = {' + ws.slice(zs, ze).replace("    'zh-TW': ", 'a: ').replace(/,$/, '') + '}.a;\nconst perfSay = () => PERF_SAY_ZH;\n' + ws.slice(i, j) + ws.slice(k, l) + 'this.tick = perfTick;', pc);
+      const box = { hidden: true, innerHTML: '' }, pc = vm.createContext({ PG: apw.AIB_PAGE, askLang: () => 'zh-TW', PERF: { over: [], log: [], box, open: true, last: null, r: 0, r0: 0 }, PERF_KEEP: 60, esc: (x) => String(x), tfs: (a, b) => b, fullT: (x) => x, console: { warn: (...a) => warn.push(a) }, hasAct: () => true, token: () => 't', act: (t, b) => { sent.push([t, b]); return Promise.resolve(reply); }, perfSample: () => ({ tab: 'a', heap_mb: null, long_task_ms: null, renders_per_min: 3, nodes_added_per_min: 9, render_ms: 4 }) });
+      const zs = ws.indexOf("    'zh-TW': { tail:"), ze = ws.indexOf('\n', zs); vm.runInContext('const PERF_SAY_ZH = {' + ws.slice(zs, ze).replace("    'zh-TW': ", 'a: ').replace(/,$/, '') + '}.a;\nconst perfSay = () => PERF_SAY_ZH;\n' + ws.slice(i, j) + ws.slice(k, l) + 'this.tick = perfTick;', pc);
       pc.tick(); await new Promise((r) => setImmediate(r));
       const h1 = box.innerHTML, hid1 = box.hidden;
       reply = {}; pc.tick(); await new Promise((r) => setImmediate(r));
       ok(sent.length === 2 && sent[0][0] === 'page_perf_report' && sent[0][1].tab === 'a' && !('sample' in sent[0][1]) && !('at' in sent[0][1]), 'reason: perf_send_flat ' + JSON.stringify(sent[0]));
-      ok(!hid1 && h1.includes('這一頁的每分鐘新增的畫面元件、記憶體用量、效能數字、每分鐘重畫次數一直在漲 · 重新整理這一頁就可以放掉') && !h1.includes('secret_key') && !h1.includes('nodes_added_per_min') && h1.includes('<td>量不到</td>') === false && h1.includes('>量不到</span>') && h1.includes('這個瀏覽器量不到') && !/<td>0<\/td>/.test(h1) && box.hidden === true && warn.length === 1, 'reason: perf_note_from_aibd_over ' + h1.slice(0, 200)); })().catch((e) => ok(false, 'reason: perf_note_from_aibd_over ' + e.message));
-    ok(['zh-TW', 'en', 'ja', 'ko'].every((k) => ws.includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { names: { heap_mb:')) && ws.includes("b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b);") && ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then("), 'reason: perf_note_four_languages'); }
+      ok(!hid1 && h1.includes('這一頁的每分鐘新增的畫面元件、記憶體用量、效能數字、每分鐘重畫次數一直在漲 · 重新整理這一頁就可以放掉') && !h1.includes('secret_key') && !h1.includes('nodes_added_per_min') && h1.includes('>量不到</span>') && h1.includes('這個瀏覽器量不到') && !/<td>0<\/td>/.test(h1) && box.hidden === true && warn.length === 1, 'reason: perf_note_from_aibd_over ' + h1.slice(0, 200)); })().catch((e) => ok(false, 'reason: perf_note_from_aibd_over ' + e.message));
+    ok(['zh-TW', 'en', 'ja', 'ko'].every((k) => ws.includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { tail:') && read('apps/web/dist/aib-page.js').includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { names: { heap_mb:')) && ws.includes("b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b);") && ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then("), 'reason: perf_note_four_languages'); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
@@ -13258,7 +13298,7 @@ lateChecks.push((async () => {
   const D40 = path.join(__dirname, '../dist/r40'), r = (f) => fs.readFileSync(path.join(D40, f), 'utf8');
   const html = r('shell.html'), js = r('shell.js'), dat = r('r40-data.js'), css = r('shell.css') + r('brands.css') + r('r40-extra.css');
   // CSP:script-src / style-src 'self',沒有行內 script / style / style=,外框也不准用 srcdoc
-  ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/<style/.test(html) && !/\sstyle=/.test(html) && (html.match(/<script /g) || []).length === 1 && html.includes('<script src="r40-data.js" defer></script>'), 'reason: r40_shell_inline_code');
+  ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/<style/.test(html) && !/\sstyle=/.test(html) && (html.match(/<script /g) || []).length === 2 && html.includes('<script src="../aib-page.js"></script>\n<script src="r40-data.js" defer></script>'), 'reason: r40_shell_inline_code');
   ok(!/\sstyle=\\?"/.test(js) && !/\[style=/.test(css) && !js.includes('srcdoc') && !/createElement\('style'\)/.test(js) && !/setAttribute\('style'/.test(js + dat), 'reason: r40_shell_inline_style');
   ok(dat.includes("el.style.cssText = v || ''") && dat.includes("attributeFilter: ['data-st']"), 'reason: r40_data_st_not_applied');
   // 假資料拿乾淨:D / TK / 版本 / 外掛那一列都來自 r40data

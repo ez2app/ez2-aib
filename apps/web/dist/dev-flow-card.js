@@ -41,7 +41,8 @@
   async function call(method, path, body, signal) {
     const t = token();
     if (!t) return { ok: false, status: 401, body: {} };
-    const init = { method, headers: { Accept: 'application/json', Authorization: 'Bearer ' + t }, cache: 'no-store', credentials: 'omit' };
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const init = { method, headers: tabH({ Accept: 'application/json', Authorization: 'Bearer ' + t }), cache: 'no-store', credentials: 'omit' };
     if (signal) init.signal = signal;
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     let r;

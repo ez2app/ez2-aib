@@ -20,7 +20,8 @@
   window.__r40Todo = say; // chat-gauge13 C8d 的「—」按下去用
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
   async function api(method, path, body) {
-    const h = { Authorization: 'Bearer ' + tok() };
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const h = tabH({ Authorization: 'Bearer ' + tok() });
     if (body) h['Content-Type'] = 'application/json';
     const r = await fetch(path, { method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
