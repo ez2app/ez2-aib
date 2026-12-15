@@ -29,8 +29,18 @@ pub const FILE: &str = "page_prefs.json";
 pub const PINS_AI: &str = "pins_ai";
 /// The pick-a-project page's pins (project ids).
 pub const PINS_PROJECT: &str = "pins_project";
+/// The chat box's tool row (b58db 12-16): `{fix, line, open}`.
+pub const CHATBAR: &str = "chatbar";
+/// The weather's city codes (b58db 12-16): `{place, auto}`; never a position.
+pub const WX: &str = "wx";
+/// The input box's host row (b58db 12-16): `{open, fix, order, style}`.
+pub const HOSTBAR: &str = "hostbar";
 /// The names this version keeps.
-pub const NAMES: [&str; 2] = [PINS_AI, PINS_PROJECT];
+pub const NAMES: [&str; 5] = [PINS_AI, PINS_PROJECT, CHATBAR, WX, HOSTBAR];
+/// The ids in a row (chatbar's fix and line together; hostbar's fix, its order) at most.
+pub const ROW_MAX: usize = 64;
+/// One city code at most, in bytes.
+pub const CITY_MAX: usize = 64;
 /// Pins in one list at most.
 pub const PINS_MAX: usize = 200;
 /// One pin's id at most, in bytes.
@@ -77,10 +87,15 @@ fn load(path: &Path) -> Result<Doc, BookError> {
     Ok(doc)
 }
 
-/// The empty value of `name` (before the person set it).
+/// The empty value of `name` (before the person set it): `[]` for a pin list, `{}` for the
+/// others (the page then moves its browser's copy in once).
 fn empty(name: &str) -> Value {
     debug_assert!(NAMES.contains(&name));
-    json!([])
+    if name == PINS_AI || name == PINS_PROJECT {
+        json!([])
+    } else {
+        json!({})
+    }
 }
 
 /// `name`'s value and revision (its empty value at revision 0 when never set).
@@ -151,9 +166,116 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         .get("expected_revision")
         .and_then(Value::as_u64)
         .ok_or_else(|| bad("expected_revision is required"))?;
-    let list = obj
-        .get("value")
-        .and_then(Value::as_array)
+    let value = obj.get("value").ok_or_else(|| bad("value is required"))?;
+    let checked = match name {
+        CHATBAR => chatbar_ok(value),
+        WX => wx_ok(value),
+        HOSTBAR => hostbar_ok(value),
+        PINS_AI | PINS_PROJECT => pins_ok(value),
+        _ => Err(bad("no such preference")),
+    };
+    checked.map(|()| (name, expected, value.clone()))
+}
+
+/// The keys of `v`, exactly `keys` (each there, no other).
+fn exactly<'a>(v: &'a Value, keys: &[&str]) -> Result<&'a serde_json::Map<String, Value>, Refused> {
+    let o = v
+        .as_object()
+        .ok_or_else(|| bad(format!("value is {{{}}}", keys.join(", "))))?;
+    if o.len() != keys.len() || !keys.iter().all(|k| o.contains_key(*k)) {
+        return Err(bad(format!("value has exactly {}", keys.join(", "))));
+    }
+    Ok(o)
+}
+
+/// A list of ids, each `ok`, none twice in `seen` (shared across lists when one is given).
+fn ids_in<'a>(
+    v: &'a Value,
+    ok: fn(&str) -> bool,
+    seen: &mut std::collections::HashSet<&'a str>,
+    what: &str,
+) -> Result<usize, Refused> {
+    let list = v
+        .as_array()
+        .ok_or_else(|| bad(format!("{what} is a list")))?;
+    for x in list {
+        let one = x
+            .as_str()
+            .filter(|s| ok(s))
+            .ok_or_else(|| bad(format!("an id in {what} is not one")))?;
+        if !seen.insert(one) {
+            return Err(bad("an id is listed once"));
+        }
+    }
+    Ok(list.len())
+}
+
+/// A host's name (as `/api/v1/hosts`): 1 to 64 bytes of ASCII letters, digits, `_ . -`.
+pub fn host_ok(s: &str) -> bool {
+    (1..=PIN_MAX).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
+/// `chatbar`: `{fix, line, open}`; fix and line lists of ids ([`pin_ok`]), [`ROW_MAX`] in all,
+/// none twice across both; open a bool.
+fn chatbar_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["fix", "line", "open"])?;
+    let mut seen = std::collections::HashSet::new();
+    let n = ids_in(&o["fix"], pin_ok, &mut seen, "fix")?
+        + ids_in(&o["line"], pin_ok, &mut seen, "line")?;
+    if n > ROW_MAX {
+        return Err(bad(format!("at most {ROW_MAX} in fix and line")));
+    }
+    if !o["open"].is_boolean() {
+        return Err(bad("open is true or false"));
+    }
+    Ok(())
+}
+
+/// `wx`: `{place, auto}`, each a city code (1 to [`CITY_MAX`] bytes, no control character) or
+/// null.
+fn wx_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["place", "auto"])?;
+    for k in ["place", "auto"] {
+        let ok = match &o[k] {
+            Value::Null => true,
+            Value::String(c) => {
+                (1..=CITY_MAX).contains(&c.len()) && !c.chars().any(char::is_control)
+            }
+            _ => false,
+        };
+        if !ok {
+            return Err(bad(format!("{k} is a city code or null")));
+        }
+    }
+    Ok(())
+}
+
+/// `hostbar`: `{open, fix, order, style}`; fix null (never arranged) or a list of host names,
+/// order a list of them, each at most [`ROW_MAX`] and none twice; style `v` or `h`.
+fn hostbar_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["open", "fix", "order", "style"])?;
+    if !o["open"].is_boolean() {
+        return Err(bad("open is true or false"));
+    }
+    if !o["fix"].is_null() && ids_in(&o["fix"], host_ok, &mut Default::default(), "fix")? > ROW_MAX
+    {
+        return Err(bad(format!("at most {ROW_MAX} in fix")));
+    }
+    if ids_in(&o["order"], host_ok, &mut Default::default(), "order")? > ROW_MAX {
+        return Err(bad(format!("at most {ROW_MAX} in order")));
+    }
+    if !matches!(o["style"].as_str(), Some("v" | "h")) {
+        return Err(bad("style is v or h"));
+    }
+    Ok(())
+}
+
+/// A pin list: 0 to [`PINS_MAX`] ids, each [`pin_ok`], none twice.
+fn pins_ok(v: &Value) -> Result<(), Refused> {
+    let list = v
+        .as_array()
         .ok_or_else(|| bad("value must be a list of ids"))?;
     if list.len() > PINS_MAX {
         return Err(bad(format!("at most {PINS_MAX} pins")));
@@ -168,7 +290,7 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
             return Err(bad("a pin is listed once"));
         }
     }
-    Ok((name, expected, Value::Array(list.clone())))
+    Ok(())
 }
 
 #[cfg(test)]
@@ -243,7 +365,7 @@ mod tests {
         // a name of a later aibd is kept on a write
         let raw = std::fs::read_to_string(data.join(FILE)).unwrap();
         let mut doc: Value = serde_json::from_str(&raw).unwrap();
-        doc["prefs"]["chatbar"] = json!({"value": {"x": 1}, "revision": 3});
+        doc["prefs"]["later_name"] = json!({"value": {"x": 1}, "revision": 3});
         std::fs::write(data.join(FILE), doc.to_string()).unwrap();
         set(data, PINS_PROJECT, 0, json!(["proj.a"]))
             .unwrap()
@@ -251,7 +373,7 @@ mod tests {
         let after: Value =
             serde_json::from_str(&std::fs::read_to_string(data.join(FILE)).unwrap()).unwrap();
         assert_eq!(
-            after["prefs"]["chatbar"]["revision"], 3,
+            after["prefs"]["later_name"]["revision"], 3,
             "reason: later_name_lost"
         );
         #[cfg(unix)]
@@ -275,6 +397,73 @@ mod tests {
             "{not json",
             "reason: broken_overwritten"
         );
+    }
+
+    /// b58db 12-16: chatbar, wx and hostbar take their own shape only: every key, no other, ids
+    /// of their kind each once, the row's limit.
+    #[test]
+    fn the_page_rows_take_their_shape_only() {
+        let bar =
+            |fix: Value, line: Value, open: Value| json!({"fix": fix, "line": line, "open": open});
+        let host = |fix: Value, order: Value, style: &str| json!({"open": true, "fix": fix, "order": order, "style": style});
+        let ids = |n: usize| (0..n).map(|i| format!("g:{i}")).collect::<Vec<_>>();
+        let names = |n: usize| (0..n).map(|i| format!("h-{i}")).collect::<Vec<_>>();
+        for (name, value) in [
+            (
+                CHATBAR,
+                bar(json!(["g:mem"]), json!(["calendar"]), json!(true)),
+            ),
+            (
+                CHATBAR,
+                bar(json!(ids(40)), json!(ids(64)[40..].to_vec()), json!(false)),
+            ),
+            (WX, json!({"place": "臺北市", "auto": null})),
+            (WX, json!({"place": null, "auto": null})),
+            (HOSTBAR, host(json!(null), json!(["h-a", "h.b_c"]), "v")),
+            (HOSTBAR, host(json!(names(64)), json!(names(64)), "h")),
+        ] {
+            assert!(
+                parse_set(&ask(name, 0, value.clone())).is_ok(),
+                "reason: good_refused {name} {value}"
+            );
+        }
+        for (name, value) in [
+            // chatbar: a key missing or more, an id twice (across both), over the row, not a bool
+            (CHATBAR, json!({"fix": [], "line": []})),
+            (
+                CHATBAR,
+                json!({"fix": [], "line": [], "open": true, "v": 2}),
+            ),
+            (
+                CHATBAR,
+                bar(json!(["g:mem"]), json!(["g:mem"]), json!(true)),
+            ),
+            (
+                CHATBAR,
+                bar(json!(ids(40)), json!(ids(65)[40..].to_vec()), json!(true)),
+            ),
+            (CHATBAR, bar(json!(["a b"]), json!([]), json!(true))),
+            (CHATBAR, bar(json!([]), json!([]), json!(1))),
+            (CHATBAR, json!({})),
+            // wx: a position, a control character, too long, a number
+            (WX, json!({"place": "臺北市", "auto": null, "lat": 25.03})),
+            (WX, json!({"place": "臺北\n市", "auto": null})),
+            (WX, json!({"place": "x".repeat(CITY_MAX + 1), "auto": null})),
+            (WX, json!({"place": 7, "auto": null})),
+            (WX, json!({"place": "", "auto": null})),
+            // hostbar: a ':' in a name, twice, over, another style, open missing
+            (HOSTBAR, host(json!(["h:a"]), json!([]), "v")),
+            (HOSTBAR, host(json!(null), json!(["a", "a"]), "v")),
+            (HOSTBAR, host(json!(null), json!(names(65)), "v")),
+            (HOSTBAR, host(json!(null), json!([]), "grid")),
+            (HOSTBAR, json!({"fix": null, "order": [], "style": "v"})),
+        ] {
+            let r = parse_set(&ask(name, 0, value.clone()));
+            assert!(
+                matches!(&r, Err(Refused(400, "invalid_request", _))),
+                "reason: bad_shape_taken {name} {value} {r:?}"
+            );
+        }
     }
 
     /// Only a list of aibd-shaped ids, each once, at most 200; only the names it keeps; only
