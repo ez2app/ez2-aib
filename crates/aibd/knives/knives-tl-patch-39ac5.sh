@@ -71,6 +71,10 @@ w "    perfFull(t, tlKept, pfTl0);" "    // perfFull"
 w "    if (now - PERF.vkAt < PERF_FULL_MS || (t && !tlKept)" "    if ((t && !tlKept)"
 # TP34 監測又不分整頁重畫,全部算(perf_wired)
 w "if (PERF.full || Date.now() - PERF.vkAt < PERF_FULL_MS) PERF.fullN += n; else PERF.nodes += n;" "PERF.nodes += n;"
+# TP35 GET 讀回來一樣也算資料變了(輪詢每次都畫)(tick_data_gen_counts_changes)
+w "DATA_TICK.test(path) && DATA.last.get(path) !== tx)" "DATA_TICK.test(path) && true)"
+# TP36 tick 收尾不管資料變沒變都畫(tick_skips_when_nothing_changed)
+w "if (force || again || !S.paired || DATA.gen !== g0 || tickSig() !== st0 || Date.now() - DATA.drawAt > 30000) render(); else DATA.skip++;" "render();"
 # TP23 席窗往上看時,新的一段進來,原本開著的最新一段照樣收(sf_reading_up_keeps_open)
 w "if (was[scope] && was[scope] !== newest) { if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; }" "if (was[scope] && was[scope] !== newest) { delete O[was[scope]]; }"
 # TP24 回到最新不還原往上看時留開的段(sf_back_to_end_folds_kept)

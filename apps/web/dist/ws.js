@@ -29,6 +29,11 @@
   class ApiError extends Error {
     constructor(status, code, message) { super(message || code || String(status)); this.status = status; this.code = code || ''; }
   }
+  // 9ad07 12-15 第 4 片(定時輪詢資料沒變就不畫):tick 自己讀的那幾條(席、session、/now、輸出、串、樹)讀回來的原文跟上次同一條路徑比,
+  // 不一樣 gen 就加一。背景那一批(用量、溫度、收件匣、聯絡人…)、事件、指引讀回來各自走 renderSoft,不算在這裡(用量每次都帶現在時間,一定不一樣)。
+  // tick 收尾看 gen 沒動、狀態列沒變、30 秒內畫過 ⇒ 不重畫。實測(沒有串流、每 2 秒輪詢、停著 60 秒):見提交說明
+  const DATA = { gen: 0, last: new Map(), drawAt: 0, skip: 0 };
+  const DATA_TICK = /^\/api\/v1\/(?:seats|sessions|session|now|threads|tree|nodes)(?:[/?]|$)/;
   async function call(method, path, body, opt) {
     if (LOOK && method !== 'GET' && !(path === '/api/v1/act' && body && body.type === 'web_state')) throw new ApiError(0, 'look_only', '這是預覽頁,只能看');
     const h = { Accept: 'application/json' };
@@ -44,8 +49,9 @@
       if (!S.__build) S.__build = bld;
       else if (S.__build !== bld && !S.__reloading) { S.__reloading = true; try { location.reload(); } catch (_) { /* ignore */ } }
     }
-    let j = {};
-    try { j = await r.json(); } catch (e) { j = {}; }
+    let j = {}, tx = '';
+    try { tx = await r.text(); j = JSON.parse(tx); } catch (e) { j = {}; }
+    if (method === 'GET' && r.ok && DATA_TICK.test(path) && DATA.last.get(path) !== tx) { if (DATA.last.size > 300) DATA.last.clear(); DATA.last.set(path, tx); DATA.gen++; }
     if (j && typeof j === 'object' && !Array.isArray(j) && typeof dryNote === 'function') dryNote(j); // 08de5 預覽試跑:回應帶 dry_run 就亮色帶
     if (!r.ok) { const er = new ApiError(r.status, j.code, j.message); er.reason = j.reason || ''; er.body = j; throw er; }
     j.__status = r.status;
@@ -15221,6 +15227,7 @@
     if (railHold()) return; // 待機(圓球 / 側欄在場):不畫主畫面,還原時補一次
     if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; } // 9ad07 12-15:背景分頁不畫;回前景(visibilitychange)一次補齊
     if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame(renderSoft.q); else clearTimeout(renderSoft.q); renderSoft.q = 0; } // 排著的 renderSoft 這次一起畫掉
+    DATA.drawAt = Date.now(); // 第 4 片:tick 資料沒變時,30 秒內畫過就不再畫(「幾分鐘前」這類字最多 30 秒更新一次)
     CSU.pair(!!S.pair); // 配對畫面不套用戶樣式
     if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
@@ -16718,6 +16725,7 @@
   async function tick(force) {
     if (PAIRING.shortcutChecking) return;
     if (busy) { if (force) again = true; return; }
+    const g0 = DATA.gen, st0 = tickSig();
     // 背景分頁不跑 tick;開了通知才每 15 秒輕拉一次(只 slots / inbox,pnBgPull)。其他動作(含 hoFirstFlush)等回到前景
     if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); } catch (e) { /* 背景輕拉失敗就等下一次 */ } finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; } // aeb5c N1:輕拉中回到前景的 tick(true) 不吃掉
     busy = true;
@@ -16764,8 +16772,10 @@
       else if (e && e.status === 403) { S.banner = '沒有權限:' + ((e && e.code) || '?'); S.bannerKind = 'err'; }
       else if (e && e.status === 0) { if (S.aq && S.aq.heard && !S.aq.ended) aqEnd(true, S.aq.heard === 'maybe'); else if (S.aq && (S.aq.done || S.aq.lost)) S.banner = null; else { S.banner = '連不上 AIB(重試中)'; S.bannerKind = 'err'; } } // 6770f A6(c2f0b FINDINGS-andywin-nowin A6,Andy 人眼):按了結束、aibd 回 quitting 之後斷線是預期的,不再同時寫「連不上 AIB(重試中)」
       else { S.banner = '讀取出錯:' + ((e && (e.code || e.message)) || '?'); S.bannerKind = 'err'; }
-    } finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } // 加一席的小視窗開著時不重畫(選單會被關掉)
+    } finally { busy = false; if (!S.add) { if (force || again || !S.paired || DATA.gen !== g0 || tickSig() !== st0 || Date.now() - DATA.drawAt > 30000) render(); else DATA.skip++; } if (again) { again = false; setTimeout(() => tick(true), 0); } } // 加一席的小視窗開著時不重畫(選單會被關掉);資料沒變不重畫(第 4 片)
   }
+  // tick 自己改、不是讀回來的那幾樣(橫幅、配對畫面、開著哪一窗):變了也要畫
+  function tickSig() { return [S.banner || '', S.bannerKind || '', S.pair ? S.pair.view : '', S.mode, S.paired ? 1 : 0, S.boot ? 1 : 0].join('|'); }
   let workPullBusy = false;
   setInterval(async () => {
     if (railSlow('work')) return;
@@ -16848,7 +16858,7 @@
   if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { let n = 0; for (const m of ms) for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); if (PERF.full || Date.now() - PERF.vkAt < PERF_FULL_MS) PERF.fullN += n; else PERF.nodes += n; }).observe(document.documentElement, { childList: true, subtree: true });
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) PERF.long += e.duration; }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* 不支援 longtask 的瀏覽器:卡住毫秒寫 0 */ }
   setInterval(perfTick, PERF_GAP);
-  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { renders: PERF.r, nodes: PERF.nodes, full_nodes: PERF.fullN, long_ms: Math.round(PERF.long), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
+  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { renders: PERF.r, nodes: PERF.nodes, full_nodes: PERF.fullN, tick_skipped: DATA.skip, long_ms: Math.round(PERF.long), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
   const PUSH = { started: false, off: false, busy: false, last: '', fails: 0, t: 0 };
   // 9ad07 12-15:串流事件再多,重畫最多每秒一次(原本每則都往後延 250ms 再整頁重畫;事件密時一秒好幾次)。已經排了就不再排,第一則也至少等 250ms 收齊
   const POKE_GAP = 1000;

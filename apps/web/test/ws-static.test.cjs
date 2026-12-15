@@ -3390,6 +3390,15 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(ws.includes("    if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame(renderSoft.q); else clearTimeout(renderSoft.q); renderSoft.q = 0; } // 排著的 renderSoft 這次一起畫掉")
         && ws.indexOf('if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame') > ws.indexOf("document.hidden) { S.bgDirty = true; return; }", ws.indexOf('  function render() {')), 'reason: render_cancels_queued_soft');
       ok(ws.includes("        if (!S.bgBusy) renderSoft(); // 第 4 片"), 'reason: inbox_waits_for_bg_batch');
+      // 第 4 片(9ad07 12-15「定時輪詢資料沒變就不畫」):tick 自己讀的那幾條原文跟上次一樣不算變,背景那一批(用量…)不算;
+      // tick 收尾資料、狀態列都沒變且 30 秒內畫過 ⇒ 不畫
+      { const c0 = ws.indexOf('  const DATA = { gen: 0'), c1 = ws.indexOf('\n  }\n', ws.indexOf('  async function call(method, path, body, opt) {')) + 4;
+        const mk = (bodies) => { const bx = { S: {}, LOOK: false, ApiError: class extends Error {}, token: () => '', JSON, Map, typeof: 0 };
+          let k = 0; bx.fetch = async (p) => { const t = bodies[k++]; return { ok: true, status: 200, headers: { get: () => '' }, text: async () => t }; }; vm.createContext(bx); vm.runInContext(ws.slice(c0, c1) + '\nthis.call = call; this.DATA = DATA;', bx); return bx; };
+        const bx = mk(['{"a":1}', '{"a":1}', '{"a":2}', '{"t":1}', '{"t":2}', '{"u":1}', '{"u":2}', '{"o":1}', '{"o":2}']);
+        (async () => { const g = []; for (const p of ['/api/v1/now', '/api/v1/now', '/api/v1/now', '/api/v1/thermal', '/api/v1/thermal', '/api/v1/usage', '/api/v1/usage', '/api/v1/sessions/s1/output?after=0', '/api/v1/sessions/s1/output?after=0']) { await bx.call('GET', p); g.push(bx.DATA.gen); }
+          ok(g.join() === '1,1,2,2,2,2,2,3,4', 'reason: tick_data_gen_counts_changes ' + g.join()); })().catch((e) => ok(false, 'reason: tick_data_gen_counts_changes ' + e.message)); }
+      ok(ws.includes("if (force || again || !S.paired || DATA.gen !== g0 || tickSig() !== st0 || Date.now() - DATA.drawAt > 30000) render(); else DATA.skip++;") && ws.includes("    const g0 = DATA.gen, st0 = tickSig();") && ws.includes("    DATA.drawAt = Date.now();"), 'reason: tick_skips_when_nothing_changed');
       // act() 輪詢/讀取/輸入類不重讀 guideLoad()、只有會改指引事實的寫入 act 才重讀
       let agCalls = 0;
       const aBox = { S: { gInit: true }, call: () => Promise.resolve({ ok: true }), guideLoad: () => { agCalls++; return Promise.resolve(); }, renderSoft: () => {}, Object, Set };
