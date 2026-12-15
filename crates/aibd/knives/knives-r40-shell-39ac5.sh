@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# r40 外框(feat/r40b-shell-39ac5-1215;9ad07 12-15「外框那一層 + r40-data.js + R40_TODO 骨架」;DESIGN-r40b-port-39ac5-1215 r0)
+# 每一把改壞 apps/web/dist/r40 一處,要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;
+# 後面的 reason 是 ws-static 裡守這一處的那一條。收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼。
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/r40/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS r40/$1: $2" >&2; }; }
+# RS1 data-st 沒用 CSSOM 套上,CSP 下版面全跑掉(r40_data_st_not_applied)
+k r40-data.js "el.style.cssText = v || ''" 'void v'
+# RS2 模板又寫回行內 style(r40_shell_inline_style)
+k shell.js 'data-st="font-size:15.5px' 'style="font-size:15.5px'
+# RS3 開發流程外掛那一列的假日期又回來(r40_fake_data_left)
+k shell.js "{id:'aiflow',t:AF.t,d:'—',k:'—'}" "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}"
+# RS4 封存的席當成開著(r40_conv_people)
+k r40-data.js 'on: !old(s), old: old(s)' 'on: true, old: false'
+# RS5 專案的日期、項數拿建立時間 / 0 充數(r40_conv_projects)
+k r40-data.js 'd: DASH, k: DASH' 'd: fmt(p.created_at), k: 0'
+# RS6 localStorage 鍵又跟產品撞(r40_storage_key)
+k shell.js "localStorage.getItem('aib.r40.lang'" "localStorage.getItem('aib.lang'"
+# RS7 外框又有行內 script(r40_shell_inline_code)
+k shell.html '<script src="r40-data.js" defer></script>' '<script>1</script><script src="r40-data.js" defer></script>'
+# RS8 第二大腦的 uid 與名字對反(r40_conv_brains)
+k r40-data.js '[String(x.uid), String(x.name || x.uid)]' '[String(x.name), String(x.uid)]'
+# RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
+cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
+  --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
+  --run 'test the_page_is_checked_without_a_browser=1' --tail the_page_is_checked \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RS0 對照刀不綠" >&2; }
+
+# 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
+if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-shell-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-r40-shell-39ac5: 全咬"

@@ -12847,4 +12847,37 @@ lateChecks.push((async () => {
   // 「+ AI 夥伴」在專案 / AI / 設定頁也要開得出視窗(真的開席走這個視窗)
   { const f = ws.slice(ws.indexOf('  function newUiHtml('), ws.indexOf('  function render()')); ok(/const addDlg = S\.add && tab !== 'talk' \? guideDim\(addHtml\(\)\) : '';/.test(f) && f.includes('<main class="np-body">${addDlg}'), 'reason: np_add_dialog_hidden'); }
 }
+// r40 外框(39ac5 12-15,DESIGN-r40b-port r0;r40-split.mjs 從 r40b 拆出來):CSP 下要能跑、假資料拿乾淨、「還沒接上」只登記在一張表
+{
+  const D40 = path.join(__dirname, '../dist/r40'), r = (f) => fs.readFileSync(path.join(D40, f), 'utf8');
+  const html = r('shell.html'), js = r('shell.js'), dat = r('r40-data.js'), css = r('shell.css') + r('brands.css') + r('r40-extra.css');
+  // CSP:script-src / style-src 'self',沒有行內 script / style / style=,外框也不准用 srcdoc
+  ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html) && !/<style/.test(html) && !/\sstyle=/.test(html) && (html.match(/<script /g) || []).length === 1 && html.includes('<script src="r40-data.js" defer></script>'), 'reason: r40_shell_inline_code');
+  ok(!/\sstyle=\\?"/.test(js) && !/\[style=/.test(css) && !js.includes('srcdoc') && !/createElement\('style'\)/.test(js) && !/setAttribute\('style'/.test(js + dat), 'reason: r40_shell_inline_style');
+  ok(dat.includes("el.style.cssText = v || ''") && dat.includes("attributeFilter: ['data-st']"), 'reason: r40_data_st_not_applied');
+  // 假資料拿乾淨:D / TK / 版本 / 外掛那一列都來自 r40data
+  ok(js.includes("const D=r40data.D,CHAT='';") && js.includes('const TK=r40data.TK;') && js.includes('const VN=r40data.VN') && js.includes('kids:r40data.flowTree()') && !/const D=\{"asof"/.test(js) && !/const TK=\{"at"/.test(js) && !js.includes("d:'2026-12-14',k:3"), 'reason: r40_fake_data_left');
+  // localStorage 鍵都帶 aib.r40.(C8)
+  ok([...js.matchAll(/localStorage\.(?:get|set|remove)Item\('([^']+)'/g)].every((m) => m[1].startsWith('aib.r40.')), 'reason: r40_storage_key');
+  // 「還沒接上」:頁面上用到的鍵都在表裡;表裡每個鍵都有 why 與一句話
+  const T = vm.runInNewContext('(' + dat.slice(dat.indexOf('const R40_TODO = ') + 17, dat.indexOf('};', dat.indexOf('const R40_TODO = ')) + 1) + ')');
+  ok(Object.values(T).every((v) => /^(no_backend|not_wired)$/.test(v.why) && v.say.length > 2), 'reason: r40_todo_table');
+  ok([...(js + dat).matchAll(/r40data\.todo\('([^']+)'\)|data-todo="([a-z.]+)"/g)].map((m) => m[1] || m[2]).every((k) => T[k]), 'reason: r40_todo_unknown_key');
+  // 轉接:真 aibd 的形狀 → r40b 的形狀(在 vm 裡實跑)
+  const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
+  box.window = box; vm.runInNewContext(dat, box);
+  const C = box.r40data && box.r40data._conv;
+  ok(!!C, 'reason: r40_conv_missing');
+  if (C) {
+    const pj = C.projects({ projects: [{ id: 'p1', name: '<b>x</b>', station: 'plan' }] });
+    ok(pj.length === 1 && pj[0].id === 'p1' && pj[0].t === '<b>x</b>' && pj[0].d === '—' && pj[0].k === '—', 'reason: r40_conv_projects');
+    const pe = C.people({ personas: [{ uid: 'u1', display_name: '甲', usual_brain: 'b1' }, { uid: 'u2', display_name: '乙' }] }, { seats: [
+      { seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' }, provider: 'claude', model: 'm1', mode: 'dgrs', updated_at: '2026-12-10T01:00:00Z' },
+      { seat_id: 'seat_cccc3333dddd4444', state: 'ARCHIVED', persona: { uid: 'u1' }, provider: 'codex', model: 'm2', mode: 'safe', updated_at: '2026-12-12T01:00:00Z' },
+      { seat_id: 'seat_eeee5555ffff6666', state: 'open', persona: null, provider: 'grok', updated_at: '2026-12-13T01:00:00Z' }] });
+    ok(pe.length === 2 && pe[0].u === 'u1' && pe[0].b === 'b1' && pe[0].s.length === 2 && pe[0].s[0].id === 'cccc3' && pe[0].s[0].old === true && pe[0].s[0].on === false && pe[0].s[1].on === true && pe[0].s[1].ai === 'claude' && pe[0].at === Date.parse('2026-12-12T01:00:00Z') && pe[1].s.length === 0 && pe[1].d === '' && Array.isArray(pe[1].h), 'reason: r40_conv_people');
+    const br = C.brains({ brains: [{ uid: 'storage.gallery', name: '00.Ez2_圖庫' }] });
+    ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
+  }
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

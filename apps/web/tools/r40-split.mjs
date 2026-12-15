@@ -1,0 +1,103 @@
+// r40b → 產品外框(39ac5 12-15,DESIGN-r40b-port-39ac5-1215 r0 §5;9ad07「可以動」:外框那一層 + r40-data.js + R40_TODO 骨架)
+// 用法(倉根):node apps/web/tools/r40-split.mjs <index-r40b.html> [輸出資料夾,預設 apps/web/dist/r40]
+// 只拆外框(A 層)。r40b 的程式一字不動，只換下面列出的點，每一點都要剛好找到一次，找不到或找到兩次就停:
+//   S1 行內 <style>            → shell.css
+//   S2 行內 <script>           → shell.js(由 r40-data.js 拿到真資料後才載入)
+//   S3 const D=…,CHAT="…"      → const D=r40data.D,CHAT=''(假資料拿掉;對話層另一片做)
+//   S4 const TK=…              → const TK=r40data.TK(每席 token 歷史:後端還沒有)
+//   S5 AF 的 kids 示範樹       → r40data.flowTree()
+//   S6 品牌圖用 JS 塞 <style>  → brands.css(CSP 不准頁面自己塞 <style>)
+//   S7 style="…"              → data-st="…"(CSP 不准行內 style;r40-data.js 用 CSSOM 套上)
+//   S8 iframe srcdoc=CHAT      → src="chat.html"(對話層那一片接)
+//   S9 預覽工具列 .bar         → 留著給程式讀值，加 hidden(K12)
+//   S10 localStorage 的 'aib.X' → 'aib.r40.X'(C8,不跟產品其他頁撞)
+//   S11 開發流程外掛那一列寫死的日期、項數 → r40data.todo 的「—」
+//   S12 左上字牌寫死的版本(VN)        → r40data.VN(GET /api/v1/version)
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const [src, outArg] = process.argv.slice(2);
+if (!src) { console.error('用法:node apps/web/tools/r40-split.mjs <index-r40b.html> [輸出資料夾]'); process.exit(2); }
+const out = outArg || 'apps/web/dist/r40';
+const html = fs.readFileSync(src, 'utf8');
+const once = (s, a, b, why) => {
+  const n = s.split(a).length - 1;
+  if (n !== 1) { console.error(`${why}:應該剛好 1 處，找到 ${n} 處`); process.exit(1); }
+  return s.replace(a, () => b);
+};
+const between = (s, a, b, from = 0) => { const i = s.indexOf(a, from); const j = s.indexOf(b, i + a.length); if (i < 0 || j < 0) throw new Error('找不到 ' + a); return [i, j]; };
+
+// S1:外層只有一個 <style>、一個 <script>(CHAT 字串裡的 < 都是 \u003c,不會被當成標籤)
+const [st0, st1] = between(html, '<style>', '</style>');
+let css = html.slice(st0 + 7, st1);
+const [b0] = between(html, '<body>', '<script>');
+const [sc0, sc1] = between(html, '<script>', '</script>', b0);
+let body = html.slice(b0 + 6, sc0).trim();
+let js = html.slice(sc0 + 8, sc1);
+const head = html.slice(0, st0).replace(/<title>[^<]*<\/title>/, '<title>AIB</title>');
+if ((html.match(/<script\b/g) || []).length !== 1 || (html.match(/<style\b/g) || []).length !== 1) { console.error('外層的 <script> / <style> 不是各一個'); process.exit(1); }
+
+const L = js.split('\n');
+const lineOf = (re, why) => { const i = L.findIndex((l) => re.test(l)); if (i < 0 || L.findIndex((l, k) => k > i && re.test(l)) >= 0) { console.error(why + ':行數不是剛好 1'); process.exit(1); } return i; };
+// S3
+const iD = lineOf(/^const D=\{"asof"/, 'S3');
+const iC = L[iD].indexOf(',CHAT="');
+if (iC < 0 || !L[iD].endsWith('";')) { console.error('S3:CHAT 不在 D 那一行的尾巴'); process.exit(1); }
+const chat = L[iD].slice(iC + 6, -1);
+L[iD] = "const D=r40data.D,CHAT='';";
+// S4
+const iT = lineOf(/^const TK=\{/, 'S4');
+L[iT] = 'const TK=r40data.TK;';
+// S5
+const iA = lineOf(/^const AF=\{id:'aiflow',t:'AI 開發流程外掛',kids:\[/, 'S5');
+{
+  const a = L[iA].indexOf('kids:') + 5;
+  let d = 0, k = a;
+  for (; k < L[iA].length; k++) { const c = L[iA][k]; if (c === '[') d++; else if (c === ']' && --d === 0) break; else if (c === '"') { k++; while (L[iA][k] !== '"') { if (L[iA][k] === '\\') k++; k++; } } }
+  L[iA] = L[iA].slice(0, a) + 'r40data.flowTree()' + L[iA].slice(k + 1);
+}
+// S6
+const iB = lineOf(/^\{const z=document\.createElement\('style'\);z\.textContent=Object\.entries\(/, 'S6');
+let brands = '';
+vm.runInNewContext(L[iB], { document: { createElement: () => ({}), head: { append: (z) => { brands = z.textContent; } } }, Object });
+if (!brands.includes('.sbm.k-claude')) { console.error('S6:沒算出品牌 css'); process.exit(1); }
+L[iB] = '/* r40-split S6:品牌圖移到 brands.css */';
+js = L.join('\n');
+// S8
+js = once(js, "f.srcdoc=CHAT.replace('/*SEATS*/',", "f.src='chat.html';void(", 'S8');
+// S7:模板裡的 style=" 與 css 選擇器裡的 [style="
+const keys = new Set();
+const nSt = (js.match(/style="/g) || []).length + (js.match(/style=\\"/g) || []).length;
+js = js.replace(/(\s)style=(\\?)"/g, '$1data-st=$2"').replace(/'style="border:0"'/g, '\'data-st="border:0"\'');
+css = css.replace(/\[style="/g, '[data-st="');
+if (/\sstyle=\\?"/.test(js) || /\[style=/.test(css)) { console.error('S7:還有 style= 沒換到'); process.exit(1); }
+// S11、S12
+let nVN = 0;
+js = once(js, "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}", "{id:'aiflow',t:AF.t,d:'—',k:'—'}", 'S11');
+js = js.replace(/const VN=\{cur:'[^']*',at:'[^']*',next:'[^']*'\}/, () => { nVN++; return 'const VN=r40data.VN'; });
+if (nVN !== 1) { console.error('S12:VN 不是剛好 1 處'); process.exit(1); }
+// S9
+body = once(body, '<div class="bar">', '<div class="bar" hidden>', 'S9');
+if (/\sstyle=/.test(body)) { console.error('body 有行內 style'); process.exit(1); }
+// S10
+js = js.replace(/localStorage\.(getItem|setItem|removeItem)\('aib\.([a-z.]+)'/g, (m, f, k) => { keys.add(k); return `localStorage.${f}('aib.r40.${k}'`; });
+
+fs.mkdirSync(out, { recursive: true });
+const shell = `${head.trim()}
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="brands.css">
+<link rel="stylesheet" href="r40-extra.css">
+<script src="r40-data.js" defer></script>
+</head>
+<body>
+${body}
+</body>
+</html>
+`;
+fs.writeFileSync(path.join(out, 'shell.html'), shell);
+fs.writeFileSync(path.join(out, 'shell.css'), css.trim() + '\n');
+fs.writeFileSync(path.join(out, 'brands.css'), brands + '\n');
+fs.writeFileSync(path.join(out, 'shell.js'), '// 由 apps/web/tools/r40-split.mjs 從 r40b 拆出來(外框 A 層);要改請改拆法或 r40b 原稿，不要手改這個檔\n' + js.trim() + '\n');
+console.log(JSON.stringify({ out, shellJs: js.length, css: css.length, brands: brands.length, styleAttrs: nSt, lsKeys: [...keys], chatBytes: chat.length }));
+if (process.env.R40_CHAT_OUT) fs.writeFileSync(process.env.R40_CHAT_OUT, JSON.parse(chat));

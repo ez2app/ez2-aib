@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIB</title>
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="brands.css">
+<link rel="stylesheet" href="r40-extra.css">
+<script src="r40-data.js" defer></script>
+</head>
+<body>
+<main id="app"></main>
+<div id="chat" hidden></div><div id="nst" role="status" aria-label="通知"></div><div id="lockbox"></div><div id="lkm" class="lock"></div><div id="over"></div><div id="pop"></div>
+<div class="bar" hidden>
+  <strong>預覽 r40</strong><span>按什麼都不會真的改設定</span>
+  <label>身份<select id="data"><option value="real">你(真實項目)</option><option value="new">全新用戶</option></select></label>
+  <label>外掛<select id="plg"><option value="std">流程和排程</option><option value="none">都關掉</option><option value="many">多裝幾個(看收合)</option></select></label>
+  <label>電腦<select id="os"><option value="mac">Mac</option><option value="win">Windows</option></select></label>
+  <label>進來方式<select id="ent"><option value="auto">AIB 自動打開</option><option value="url">自己打網址</option></select></label>
+  <label>資源<select id="res"><option value="real">這台 Mac 的真實紀錄</option><option value="hot">很吃緊</option></select></label>
+ <label>AI 動作<select id="act"><option value="real">真實紀錄</option><option value="fast">真實紀錄,快 10 倍</option><option value="demo">每一間都看一次</option></select></label>
+  <label>版本<select id="ver"><option value="new">有新版</option><option value="same">已是最新</option></select></label><button id="grp">直接看群組對話</button><button id="again">從頭再走</button><button id="say">寫想法</button><span class="num" id="tm"></span>
+</div>
+</body>
+</html>
