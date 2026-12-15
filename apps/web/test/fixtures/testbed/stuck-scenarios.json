@@ -1,5 +1,5 @@
 {
- "_": "測試座 卡住提醒情境(aeb5c 12-16)。fact 欄位照 18992 12-16 對齊的 seat.watch@1(seat_watch.rs Fact,921218b116);hosts 照 b58db 讀同一顆頭的 {name, state, seat(短碼), queue_len, queue_first}。兩者都沒拿原檔對過，見交件沒驗。at 是開始後幾分幾秒。",
+ "_": "測試座 卡住提醒情境(aeb5c 12-16)。fact 欄位逐一對過 r40w e5bdea6efb crates/aibd/src/seat_watch.rs 的 Fact;hosts 每台的欄位照同一顆頭 crates/aibd/src/hosts.rs host_json(seat / queue_first 是短碼)。at 是開始後幾分幾秒。",
  "scenarios": [
   {
    "name": "s1_quiet_lights_after_the_threshold_with_how_long",
@@ -226,8 +226,18 @@
      "name": "andymini",
      "state": "busy",
      "seat": "aaaa0",
+     "what": null,
      "queue_len": 0,
-     "queue_first": null
+     "queue_first": null,
+     "expect_end_epoch": null,
+     "start_epoch": null,
+     "run_id": null,
+     "hot": false,
+     "unleased_busy": false,
+     "low_disk": false,
+     "disk_free_gb": 26,
+     "load_per_core": 0.1,
+     "why": null
     }
    ],
    "steps": [],
@@ -555,8 +565,18 @@
      "name": "andymini",
      "state": "busy",
      "seat": "bbbb0",
+     "what": null,
      "queue_len": 1,
-     "queue_first": "aaaa0"
+     "queue_first": "aaaa0",
+     "expect_end_epoch": null,
+     "start_epoch": null,
+     "run_id": null,
+     "hot": false,
+     "unleased_busy": false,
+     "low_disk": false,
+     "disk_free_gb": 26,
+     "load_per_core": 0.1,
+     "why": null
     }
    ],
    "seats": [
