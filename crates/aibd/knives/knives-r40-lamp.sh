@@ -101,6 +101,8 @@ tb svg-check.cjs "  if (/<\\s*([a-z]+:)?(animate|animatetransform|animatemotion|
 # SV12 認不出只寫 animation: 的(keyframes 放外面也算會動)
 tb svg-check.cjs "  if (/(^|[;{\\s\"'])animation(-name)?\\s*:/i.test(s)) p.push('css_animation');" "" the_still_copy_is_there_and_does_not_move
 # SV13 CSS 註解夾在 animation 與冒號中間就認不出(18992 1d0c7ed079 讀碼 L1 同一個盲點)
-tb svg-check.cjs ".replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');" ";" the_still_copy_is_there_and_does_not_move
+tb svg-check.cjs "decode(String(svg)).replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');" "decode(String(svg));" the_still_copy_is_there_and_does_not_move
+# SV14 判外連前不拿 CSS 註解(ur/**/l( 混過去)
+tb svg-check.cjs "low = s.toLowerCase().replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');" "low = s.toLowerCase();" every_bad_icon_has_a_problem_and_no_good_icon_has_one
 # SV7 少一份結果也算過
 tb svg-check.cjs "    if (!r) { out.push([b.name, false, 'no result']); continue; }" "    if (!r) continue;" a_cleaner_that_lets_things_through_or_refuses_all_is_caught

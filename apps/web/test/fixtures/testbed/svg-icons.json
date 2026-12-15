@@ -120,6 +120,14 @@
   {
    "name": "not_svg",
    "svg": "<html><body><script>alert(1)</script></body></html>"
+  },
+  {
+   "name": "style_url_split_by_comment",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style>rect{fill:ur/**/l(//e.example/x.svg#a)}</style><rect width=\"10\" height=\"10\"/></svg>"
+  },
+  {
+   "name": "style_import_split_by_comment",
+   "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style>@im/**/port '//e.example/x.css';rect{fill:red}</style><rect width=\"10\" height=\"10\"/></svg>"
   }
  ],
  "good": [

@@ -19,7 +19,8 @@ const MAX = 32 * 1024;
 const decode = (s) => s.replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(+d));
 function problems(svg) {
   if (typeof svg !== 'string') return ['not_text'];
-  const p = [], s = decode(svg), low = s.toLowerCase();
+  // 判外連 / @import 前先拿掉 CSS 註解:清洗器若在某一份拿掉註解,ur/**/l( 就變成 url((18992 9b0b9cf444 靜止版)
+  const p = [], s = decode(svg), low = s.toLowerCase().replace(/\/\*[\s\S]*?\*\//g, '');
   if (Buffer.byteLength(svg, 'utf8') > MAX) p.push('too_big');
   if (!/^\s*(<\?xml[^>]*\?>\s*)?<svg[\s>]/i.test(s)) p.push('not_svg_root');
   if (!/<svg\b[^>]*\bviewbox\s*=/i.test(s)) p.push('no_viewbox');
@@ -27,7 +28,7 @@ function problems(svg) {
   if (/<[^>]*\s(on[a-z]+)\s*=/i.test(s)) p.push('on_attr');
   if (/<\s*([a-z]+:)?(foreignobject|iframe|object|embed)\b/i.test(s)) p.push('foreign_element');
   if (/javascript\s*:/i.test(s)) p.push('javascript_url');
-  if (/@import/i.test(s)) p.push('css_import');
+  if (/@import/.test(low)) p.push('css_import');
   for (const m of low.matchAll(/url\(\s*['"]?([^'")\s]*)/g)) if (!m[1].startsWith('#')) { p.push('external_url'); break; }
   for (const m of s.matchAll(/\s(?:xlink:)?href\s*=\s*(['"])(.*?)\1/gi)) if (!m[2].trim().startsWith('#')) { p.push('external_href'); break; }
   if (/<\s*(set|animate)\b[^>]*attributename\s*=\s*['"](xlink:)?href['"]/i.test(s)) p.push('smil_sets_href');
