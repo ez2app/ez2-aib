@@ -22,7 +22,6 @@
     'lb.ai.disable.stop': { why: 'no_backend', say: '緊急停用時「一併停下在用它的 AI」(18992 提案,等 afb95 定)' },
     'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
-    'lb.skill.add': { why: 'not_wired', say: '左下「SKILL」的「+ 新增技能」:要接 skill_save 的編輯窗(r40-skill.js 先做清單與開關)' },
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
     'res.gauge': { why: 'not_wired', say: '這台電腦的即時狀況(這一次讀不到 /api/v1/host)' },

@@ -199,7 +199,7 @@ k r40/r40-skill.js "    if (ST.err === 'old') return null;" ""
 # CK94 SKILL 面板沒掛上(r40_skill_not_hooked)
 k r40/r40-data.js "if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;" "if (window.r40skill) skillHook();"
 # CK95 本人驗證窗丟掉頁面給的實話行(r40_owner_more_lines)
-k r40/r40-owner.js ".concat(Array.isArray(more) ? more : [])" ""
+k r40/r40-owner.js ".concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : [])" ""
 # CK96 對話框的「/」不跟 SKILL 面板共用那一份(slash_not_shared_with_r40_skill)
 k ws.js "    const PK = slShared();" "    const PK = null;"
 # CK97 aibd 說 AIB 開的 AI 讀得到(seat_plugins)時,確認窗還寫「讀不到」(sk_words_ignore_seat_plugins;18992 6b18f27661)
@@ -210,3 +210,9 @@ k r40/r40-skill.js "return !!(v && v.capabilities && v.capabilities.seat_plugins
 k ws.js "if (r && typeof r.kept === 'number') return; }" "}"
 # CK100 舊 aibd 回 400 就停,不照逐筆刪(hist_clear_keeps_starred)
 k ws.js "    catch (e) { if (!(e && e.status === 400)) { say('沒清成:' + errText(e), 'err'); return; } }" "    catch (e) { say('沒清成:' + errText(e), 'err'); return; }"
+# CK101 新增技能擋名字少了清單裡已有的(r40_skill_new_bad_name_allowed;9ad07 12-15)
+k r40/r40-skill.js "    if (ST.d && ST.d.list.some((x) => x.name === name)) return" "    if (false) return"
+# CK102 驗證窗不對照 aibd 的 sha8(r40_skill_new_not_ws_flow)
+k r40/r40-skill.js "a8 && a8 !== h ? '⚠️ 跟頁面上的 ' + h + ' 不一樣,按取消' : '啟用時' + truth(true, o.name)" "'啟用時' + truth(true, o.name)"
+# CK103 沒存成窗不開回來,打的字丟掉(r40_skill_new_not_ws_flow)
+k r40/r40-skill.js "      edOpen();" "      ED.busy = false;"

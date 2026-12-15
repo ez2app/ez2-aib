@@ -13900,7 +13900,7 @@ lateChecks.push((async () => {
   const sk = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-skill.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
   const mk = (reply, ver) => {
     const calls = [], own = [], H = [];
-    const box = { window: {}, Date, JSON, Promise, Object, Error, String, Number, Array, Math, setTimeout,
+    const box = { window: {}, Date, JSON, Promise, Object, Error, String, Number, Array, Math, setTimeout, TextEncoder,
       document: { documentElement: { lang: 'zh-TW' }, querySelector: () => null, addEventListener: (t, f) => { H.push(f); } } };
     vm.createContext(box); vm.runInContext(sk, box);
     box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); return { claude: 'ok' }; }, said: () => '' };
@@ -13918,7 +13918,7 @@ lateChecks.push((async () => {
   ok(a.calls.length === 1, 'reason: r40_skill_list_not_kept_a_minute ' + JSON.stringify(a.calls));
   ok(h.includes('<div class="it"><b>截圖讀圖</b><span></span><button type="button" class="tg" role="switch" aria-checked="true" aria-label="截圖讀圖" data-r40sktg="0"></button><small>看得懂你貼的圖</small></div>')
     && h.includes('aria-checked="false" aria-label="tests" data-r40sktg="1"></button>') && h.includes('>只有本機副本</span><small>&lt;b&gt;x&lt;/b&gt;</small>') && /data-r40sktg="3" disabled title=/.test(h)
-    && h.includes('<button type="button" class="add" data-todo="lb.skill.add">+ 新增技能</button>') && !/示範資料|給所有 AI 用/.test(h) && h.includes('AIB 開的 AI 目前還讀不到'), 'reason: r40_skill_rows_not_r40b ' + h);
+    && h.includes('<button type="button" class="add" data-r40skadd>+ 新增技能</button>') && !/示範資料|給所有 AI 用/.test(h) && h.includes('AIB 開的 AI 目前還讀不到'), 'reason: r40_skill_rows_not_r40b ' + h);
   await a.K._tog(a.K._st.rows[1]); await new Promise((ok2) => setTimeout(ok2, 5));
   const o = a.own[0] || {};
   ok(o.type === 'skill_toggle' && JSON.stringify(o.body) === '{"name":"tests","provider":"claude","on":true}' && Array.isArray(o.more) && /AIB 開的 AI 目前還讀不到/.test(JSON.stringify(o.more)) && a.calls.length === 2 && /已啟用 tests/.test(a.K.body()), 'reason: r40_skill_toggle ' + JSON.stringify([a.own, a.calls]));
@@ -13929,8 +13929,13 @@ lateChecks.push((async () => {
   await b.K.list().catch(() => {});
   ok(b.K.body() === null, 'reason: r40_skill_old_aibd_not_todo');
   ok(!/\bdraw\(|render\(|localStorage|sessionStorage|style=/.test(sk) && sk.includes("if (!p || p.getAttribute('aria-label') !== 'SKILL') return;"), 'reason: r40_skill_redraws_whole_page');
-  ok(rd.includes("sk.src = 'r40-skill.js';") && rd.includes("if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;") && sk.includes('if (window.__r40skillHook) window.__r40skillHook();') && rd.includes("'lb.skill.add': {") && rd.includes('window.r40skill.init({ act, ver: () => api._ver });'), 'reason: r40_skill_not_hooked');
-  ok(ow.includes(".concat(Array.isArray(more) ? more : [])"), 'reason: r40_owner_more_lines');
+  ok(rd.includes("sk.src = 'r40-skill.js';") && rd.includes("if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;") && sk.includes('if (window.__r40skillHook) window.__r40skillHook();') && !rd.includes("'lb.skill.add'") && rd.includes('window.r40skill.init({ act, ver: () => api._ver });'), 'reason: r40_skill_not_hooked');
+  ok(ow.includes(".concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : [])"), 'reason: r40_owner_more_lines');
+  // + 新增技能(9ad07 12-15):同 ws.js skBad 的擋法,外加清單裡已有的名字;內文 = ws.js skDlgVal 的 frontmatter;驗證窗對照 aibd 的 sha8;沒存成窗開回來
+  { const E = a.K._edBad, t = (n, d, b) => '---\nname: ' + n + '\ndescription: ' + JSON.stringify(d) + '\n---\n\n' + b;
+    const got = [['Abc', 'x'], ['a-', 'x'], ['lpt9', 'x'], ['ok-one', ''], ['ok-one', 'a\u200bb'], ['tests', 'x'], ['ok-one', 'x']].map(([n, d]) => E(n, d, t(n, d, 'hi')));
+    ok(/小寫/.test(got[0]) && /頭尾/.test(got[1]) && /保留名/.test(got[2]) && /說明要寫一句/.test(got[3]) && /看不見的控制字元/.test(got[4]) && /已經有叫 tests/.test(got[5]) && got[6] === '', 'reason: r40_skill_new_bad_name_allowed ' + JSON.stringify(got)); }
+  ok(sk.includes("const edText = (name, desc, body) => '---\\nname: ' + name + '\\ndescription: ' + JSON.stringify(desc) + '\\n---\\n\\n' + body;") && sk.includes("await window.r40owner.act('skill_save', { name: o.name, text }, '新增技能 ' + o.name, lines);") && sk.includes("a8 && a8 !== h ? '⚠️ 跟頁面上的 ' + h + ' 不一樣,按取消' : '啟用時' + truth(true, o.name)") && sk.includes('<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40skt" data-r40skdlg') && sk.includes("ED.err = '沒存:'") && /edOpen\(\);\n    \}\n    list\(true\)/.test(sk), 'reason: r40_skill_new_not_ws_flow');
   ok(ws.includes("const P = window.parent !== window && window.parent.r40skill; return P && typeof P.list === 'function' ? P : null;") && ws.includes('const PK = slShared();') && ws.includes('return PK.list().then((r) =>'), 'reason: slash_not_shared_with_r40_skill');
 })());
 // r40 共用「本人驗證」(r40-owner.js,b58db 12-15):202 + 單號 → 問 tickets → 過了帶單重送;拒絕 / 取消 / 沒有 tickets 那支
