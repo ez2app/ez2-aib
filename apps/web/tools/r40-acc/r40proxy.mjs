@@ -4,6 +4,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 const [dist, up, port = '7462'] = process.argv.slice(2);
 const U = new URL(up), ROOT = path.resolve(dist);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -24,7 +25,10 @@ http.createServer((q, r) => {
   }
   const u0 = decodeURIComponent(q.url.split('?')[0].split('#')[0]), f = path.resolve(ROOT, '.' + (u0 === '/' ? '/index.html' : u0)); // 首頁 = 產品配對頁(入口走 /?to=r40)
   if (!f.startsWith(ROOT + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { r.writeHead(404); r.end('404'); return; }
-  r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store',
+  // R40_ETAG=1:跟 aibd static_files.rs 一樣送 no-cache + 內容 ETag、帶 If-None-Match 對得上回 304(量 ⌘R 快取用;預設照舊 no-store)
+  const etag = process.env.R40_ETAG ? '"' + crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex').slice(0, 32) + '"' : '';
+  if (etag && q.headers['if-none-match'] === etag) { r.writeHead(304, { etag, 'cache-control': 'no-cache' }); r.end(); return; }
+  r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': etag ? 'no-cache' : 'no-store', ...(etag ? { etag } : {}),
     'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'" });
   fs.createReadStream(f).pipe(r);
 }).listen(Number(port), '127.0.0.1', () => console.log('r40proxy http://127.0.0.1:' + port + '/r40/shell.html → ' + up));

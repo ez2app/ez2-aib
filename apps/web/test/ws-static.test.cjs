@@ -12149,6 +12149,8 @@ const shortcutChecks = (async () => {
 // 9ad07 12-15 ⌘R 慢(A):接回失敗要往回讀 1,500 筆事件,不跟首屏搶 ⇒ 第一次延後 REJOIN_LATER 才讀(setTimeout,不靠 requestIdleCallback)
 {
   const a = ws.indexOf('  async function loadRejoin() {'), body = ws.slice(a, ws.indexOf('\n  }\n', a));
+  const w = ws.indexOf('  async function loadWorktree() {'), wb = ws.slice(w, ws.indexOf('\n  }\n', w));
+  ok(wb.indexOf('if (WTR.cur < 0 && !WTR.go) {') > 0 && wb.indexOf('if (WTR.cur < 0 && !WTR.go) {') < wb.indexOf('WTR.busy = true;') && wb.includes('setTimeout(() => { WTR.go = true; loadWorktree()') && ws.indexOf('  const REJOIN_LATER = ') < w, 'reason: perf_worktree_reads_events_at_boot');
   ok(ws.includes('  const REJOIN_LATER = 3000;') && body.indexOf('if (EVR.cur < 0 && !EVR.go) {') > 0 && body.indexOf('if (EVR.cur < 0 && !EVR.go) {') < body.indexOf('EVR.busy = true;') && body.includes('setTimeout(() => { EVR.go = true; loadRejoin()') && !/requestIdleCallback/.test(body), 'reason: perf_rejoin_reads_events_at_boot');
 }
 // 39ac5 12-11 席輸出分段(DECISION-seat-output-no-cap-5b560-1211;API-seat-output-segments-001c4-1211 r2 §7 的頁面刀):假的 aibd 回應

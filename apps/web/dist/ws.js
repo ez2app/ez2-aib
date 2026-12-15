@@ -4969,6 +4969,11 @@
   const treeBtn = (s) => (hasTree(s) && !TREE_HOLD ? `<button type="button" class="ppo" data-tree-seat="${esc(s.seat_id)}" data-tree-name="${esc(seatName(s))}" title="只讀看 @${esc(seatName(s))} 自己那一份:改了什麼、提交、檔案">改動</button>` : '');
   async function loadWorktree() {
     if (WTR.off || WTR.busy) return;
+    // 9ad07 12-15 ⌘R 慢(A):跟 loadRejoin 一樣,第一次往回讀 1,500 筆事件延後 REJOIN_LATER,不跟首屏搶
+    if (WTR.cur < 0 && !WTR.go) {
+      if (!WTR.t) WTR.t = setTimeout(() => { WTR.go = true; loadWorktree().then(() => renderSoft(), () => {}); }, REJOIN_LATER);
+      return;
+    }
     WTR.busy = true;
     try {
       if (WTR.cur < 0) WTR.cur = Math.max(0, (await evTail()) - 1500);
