@@ -341,5 +341,25 @@ async fn a_readers_time_is_when_it_first_read_up_to_the_post() {
         first <= second,
         "reason: times_out_of_order {first} {second}"
     );
+    // a member seat reads that the person read it, not when (9ad07 / afb95 §5 M1)
+    let ta = aibd::seat_token::tokens().issue(&a).unwrap();
+    let v = act(&d, &ta, json!({"type": "thread_view", "thread_id": t})).await;
+    assert_eq!(v.code, 200, "{}", v.body);
+    let seen = v.json["posts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["message_id"] == ids[4].as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(
+        seen["read_by"],
+        json!([me]),
+        "reason: read_by_hidden_from_seat"
+    );
+    assert!(
+        seen.get("read_at").and_then(|r| r.get(&me)).is_none(),
+        "reason: person_time_to_a_seat {seen}"
+    );
     d.shutdown().await;
 }

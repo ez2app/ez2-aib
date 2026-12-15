@@ -1308,21 +1308,42 @@ fn with_read_at(
     pos: Option<i64>,
     marks: &[(String, String, i64)],
     moves: &[(String, i64, String)],
+    person_times: bool,
 ) {
     let Some(p) = pos else {
         return;
     };
     let mut at = Map::new();
     for r in readers_of(pos, marks) {
+        // the person's times only to whom may see them (9ad07 / afb95 §5 M1): read_by still
+        // says the person read it
+        if r.starts_with("human:") && !person_times {
+            continue;
+        }
         let first = moves
             .iter()
             .find(|(who, moved_to, _)| *who == r && *moved_to >= p)
             .map(|(_, _, when)| json!(when));
         at.insert(r, first.unwrap_or(Value::Null));
     }
-    if let Some(m) = o.as_object_mut() {
+    if let (false, Some(m)) = (at.is_empty(), o.as_object_mut()) {
         m.insert("read_at".into(), Value::Object(at));
     }
+}
+
+/// The switch that shows the person's read times to seats and user folder pages too (9ad07
+/// 12-15: until Andy says so, the built-in page alone sees them): `AIBD_READ_AT_TO_ALL=1` in
+/// aibd's environment at its start. Not a fence (one user's seats; read_by already says the
+/// person read it): a setting, so widening it needs no change of code.
+pub const READ_AT_TO_ALL_ENV: &str = "AIBD_READ_AT_TO_ALL";
+
+static READ_AT_TO_ALL: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var(READ_AT_TO_ALL_ENV).is_ok_and(|v| v == "1"));
+
+/// Whether reader `s` sees the person's read times: the built-in page, or everyone with the
+/// switch on.
+pub fn sees_person_times(s: &Sender, to_all: bool) -> bool {
+    (s.is_person() && !s.safe) || to_all
 }
 
 /// Whether one more reaction fits: `seen` are the times (unix seconds) of this sender's in this
@@ -1465,6 +1486,7 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
     };
     let dgrs_reader = !s.is_person() && !s.safe;
     let switch_on = crate::seat_input::dgrs_input_on();
+    let person_times = sees_person_times(&s, *READ_AT_TO_ALL);
     let (db, tid, me) = (st.messages.clone(), t.thread_id.clone(), s.key.clone());
     let got = blocking(move || {
         let (posts, more) = db.posts_page(&tid, cursor.as_deref(), aib_store::PAGE_MAX)?;
@@ -1505,7 +1527,7 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
                     let body = body && (!s.host || p.from_key == s.key || host_reads(p));
                     let mut o = post_object(p, *at, &deliveries, &marks, &s.key, body);
                     with_reactions(&mut o, &p.message_id, &rx);
-                    with_read_at(&mut o, *at, &marks, &moves);
+                    with_read_at(&mut o, *at, &marks, &moves, person_times);
                     o
                 })
                 .collect::<Vec<_>>()),
@@ -2523,7 +2545,7 @@ mod tests {
         ];
         let at = |p: i64| {
             let mut o = json!({});
-            with_read_at(&mut o, Some(p), &marks, &moves);
+            with_read_at(&mut o, Some(p), &marks, &moves, true);
             o["read_at"].clone()
         };
         assert_eq!(at(1)["human:a"], "T1", "reason: not_the_first_move");
@@ -2534,7 +2556,56 @@ mod tests {
         assert!(at(3).get("seat:short").is_none(), "reason: not_read_named");
         assert_eq!(at(1)["seat:short"], "T0");
         let mut none = json!({});
-        with_read_at(&mut none, None, &marks, &moves);
+        with_read_at(&mut none, None, &marks, &moves, true);
         assert!(none.get("read_at").is_none());
+        // a seat or a user folder page: no person's time, the seats' still
+        let mut seat_view = json!({});
+        with_read_at(&mut seat_view, Some(1), &marks, &moves, false);
+        assert!(
+            seat_view["read_at"].get("human:a").is_none(),
+            "reason: person_time_to_a_seat {seat_view}"
+        );
+        assert_eq!(
+            seat_view["read_at"]["seat:short"], "T0",
+            "reason: seat_time_hidden"
+        );
+        let mut only_person = json!({});
+        with_read_at(&mut only_person, Some(5), &marks, &moves, false);
+        assert!(
+            only_person.get("read_at").is_none(),
+            "reason: empty_read_at"
+        );
+    }
+
+    /// 9ad07 / afb95 §5 M1: the built-in page sees the person's read times; a seat or a user
+    /// folder page only with the switch on.
+    #[test]
+    fn the_persons_read_times_are_the_built_in_pages() {
+        let who = |key: &str, safe: bool| Sender {
+            key: key.into(),
+            safe,
+            cabin: None,
+            with_body: true,
+            user_page: safe,
+            host: false,
+            auto_reply_to: None,
+            auto_failed: None,
+        };
+        let page = who("human:0123456789abcdef", false);
+        let user = who("human:0123456789abcdef", true);
+        let seat = who("seat:a", false);
+        assert!(
+            sees_person_times(&page, false),
+            "reason: built_in_page_refused"
+        );
+        assert!(
+            !sees_person_times(&user, false),
+            "reason: person_time_to_user_page"
+        );
+        assert!(
+            !sees_person_times(&seat, false),
+            "reason: person_time_to_a_seat"
+        );
+        assert!(sees_person_times(&seat, true), "reason: switch_not_read");
     }
 }

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RD1–RD5 (18992 12-15; DESIGN-r40-chat-backend-18992-1215 §5, afb95 REVIEW §5): a read move
+# RD1–RD9 (18992 12-15; DESIGN-r40-chat-backend-18992-1215 §5, afb95 REVIEW §5): a read move
 # forward is kept with its time; a post's read_at names each reader's first move at or past it,
-# null for a mark from before (never now); a read back moves nothing; read_by is unchanged.
+# null for a mark from before (never now); a read back moves nothing; read_by is unchanged; the
+# person's times to the built-in page only unless AIBD_READ_AT_TO_ALL=1 (9ad07, afb95 M1).
 # Not knifed: the moves dropped with the texts after BODY_KEEP_DAYS (reconcile at start; no test
 # waits 90 days).
 set -eu
@@ -26,4 +27,15 @@ unit '            .find(|(who, moved_to, _)| *who == r && *moved_to >= p)' '    
 # RD5 the move not kept (reason: move_not_kept)
 e2e '                db.move_read_mark(&tid, &me, &p.message_id, a, &when, now_unix())?;' '                db.set_read_mark(&tid, &me, &p.message_id)?;
                 let _ = (a, &when);'
+who() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+  --expect-fail threads::tests::the_persons_read_times_are_the_built_in_pages \
+  -- cargo test -p aibd --locked --lib threads::tests::the_persons_read_times_are_the_built_in_pages; }
+# RD6 the person's time shown to a seat (9ad07 / afb95 §5 M1; reason: person_time_to_a_seat)
+e2e '        if r.starts_with("human:") && !person_times {' '        if r.starts_with("human:") && !person_times && r.is_empty() {'
+# RD7 stricter, the other side: the built-in page not shown it (reason: built_in_page_refused)
+who '    (s.is_person() && !s.safe) || to_all' '    (s.is_person() && !s.safe && to_all) || to_all'
+# RD8 a user folder page shown it (reason: person_time_to_user_page)
+who '    (s.is_person() && !s.safe) || to_all' '    (s.is_person() || !s.safe) && (s.is_person() || to_all)'
+# RD9 the switch not read (reason: switch_not_read)
+who '    (s.is_person() && !s.safe) || to_all' '    (s.is_person() && !s.safe) || (to_all && s.is_person())'
 echo "knives-thread-read-at: 全咬"
