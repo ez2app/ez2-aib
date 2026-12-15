@@ -1,0 +1,44 @@
+// r40 對話框上緣小工具(9ad07 12-15 派工;SPEC-chatbar-widgets-9ad07-1215;外掛宣告照 001c4 DESIGN-resource-budget §19.6 / §20)
+// 燈管時鐘、萬年行事曆的樣式與邏輯「照搬」艦長室(~/.ez2-aib/plugins/captain-room/page,只讀),不手畫:
+//   - nixie.css:index.html 裡 .nixie / @keyframes nx* 的規則原樣抄出
+//   - nixie-tick.js:index.html「真空管 HH:MM:SS」那一段原樣抄出,只換兩個地方:找元素改成參數、EZ2_PREF.reduce() 改成 prefers-reduced-motion
+//   - calendar.js:doll/calendar.js 原樣(Apache-2.0),只把「自己塞 <style>」那一行拿掉(框的 CSP style-src 'self' 不收行內樣式)
+//   - calendar.css:calendar.js 裡的 CSS 常數 + index.html 的 .caldlg 規則
+// 用法(在倉根):node apps/web/tools/r40-widgets.mjs <captain-room/page 資料夾>
+import fs from 'node:fs';
+import path from 'node:path';
+const src = process.argv[2];
+if (!src || !fs.existsSync(path.join(src, 'index.html'))) { console.error('用法: node apps/web/tools/r40-widgets.mjs <captain-room/page>'); process.exit(2); }
+const OUT = 'apps/web/dist/r40/widgets';
+const die = (m) => { console.error('r40-widgets: ' + m); process.exit(1); };
+const once = (s, a, b, why) => { const n = s.split(a).length - 1; if (n !== 1) die(`${why}:應該剛好 1 處,找到 ${n} 處`); return s.replace(a, () => b); };
+const html = fs.readFileSync(path.join(src, 'index.html'), 'utf8');
+const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
+// CSS 規則照大括號配對切開
+const rules = []; for (let i = 0; i < css.length;) { const j = css.indexOf('{', i); if (j < 0) break; let d = 0, k = j; for (; k < css.length; k++) { if (css[k] === '{') d++; else if (css[k] === '}' && --d === 0) break; } rules.push(css.slice(i, k + 1).trim()); i = k + 1; }
+const pick = (re) => rules.filter((r) => re.test(r.replace(/\/\*[\s\S]*?\*\//g, '')));
+let nix = pick(/\.nixie|@keyframes nx/).join('\n');
+nix = nix.replace(/, \.chip\.heat \.hl/g, ''); // 艦長室同一條規則順便藏熱度膠囊的字,r40 沒有那顆
+if (!/\.nixie \.nt \{/.test(nix) || !/@keyframes nxDot/.test(nix)) die('nixie 規則沒抄到');
+const HEAD = (from) => `/* 由 apps/web/tools/r40-widgets.mjs 從艦長室 ${from} 照搬;要改請改來源或搬法,不要手改 */\n`;
+fs.mkdirSync(OUT, { recursive: true });
+fs.writeFileSync(path.join(OUT, 'nixie.css'), HEAD('page/index.html') + nix + '\n');
+// 燈管時鐘的那一段
+const a = html.indexOf("{ const box = document.getElementById('nixieClock');"), b = html.indexOf('  // ---- 10-29 Andy:頂列二段收合', a);
+if (a < 0 || b < 0) die('燈管時鐘那一段沒找到');
+let tick = html.slice(a, b).trim();
+tick = once(tick, "{ const box = document.getElementById('nixieClock');", "window.__nixieMount = (box) => {", 'N1');
+tick = once(tick, 'still = EZ2_PREF.reduce();', "still = matchMedia('(prefers-reduced-motion: reduce)').matches;", 'N2');
+tick = once(tick, "tick(); setTimeout(() => { tick(); setInterval(() => { if (!document.hidden) tick(); }, 1000); }, 1000 - Date.now() % 1000);\n    } }",
+  "let iv = 0; const st = setTimeout(() => { tick(); iv = setInterval(() => { if (!document.hidden) tick(); }, 1000); }, 1000 - Date.now() % 1000); tick();\n      return () => { clearTimeout(st); clearInterval(iv); box.textContent = ''; };\n    } };", 'N3');
+fs.writeFileSync(path.join(OUT, 'nixie-tick.js'), HEAD('page/index.html「真空管 HH:MM:SS」') + tick + '\n');
+// 萬年行事曆
+let cal = fs.readFileSync(path.join(src, 'doll/calendar.js'), 'utf8');
+const ci = cal.indexOf('const CSS = `') + 'const CSS = `'.length, cj = cal.indexOf('`;', ci); if (ci < 13 || cj < 0) die('calendar CSS 沒找到');
+const calCss = cal.slice(ci, cj); if (calCss.includes('${')) die('calendar CSS 有插值');
+cal = once(cal, "if (!doc.getElementById('ez2cal-css')) { const st = doc.createElement('style'); st.id = 'ez2cal-css'; st.textContent = CSS; doc.head.appendChild(st); }", "/* r40:樣式在 widgets/calendar.css(框的 CSP 不收行內 <style>) */", 'C1');
+fs.writeFileSync(path.join(OUT, 'calendar.js'), HEAD('page/doll/calendar.js') + cal);
+const dlg = pick(/\.caldlg/).join('\n');
+if (!dlg) die('.caldlg 規則沒找到');
+fs.writeFileSync(path.join(OUT, 'calendar.css'), HEAD('page/doll/calendar.js 的 CSS 常數 + index.html .caldlg') + calCss + '\n' + dlg + '\n');
+console.log(JSON.stringify({ out: OUT, nixie_css: nix.length, tick: tick.length, calendar: cal.length, calendar_css: calCss.length + dlg.length }));

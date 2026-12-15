@@ -65,4 +65,16 @@ k r40/r40-chat-data.js "m.kind = 'ask'; m.from_seat = 'andy';" "m.kind = 'ask';"
 k ws.js "${S.atOpen ? '>' + atItems(P) : 'hidden>'}" "${S.atOpen ? '>' : 'hidden>'}${atItems(P)}"
 # CK28 用量上限的貼文沒換字(r40_usage_limit_words;18992 7b7579b28f)
 k r40/r40-chat-data.js "if (p.auto === 'turn_failed' && p.usage_limit && typeof p.usage_limit === 'object') m.body" "if (false) m.body"
+# CK29 溫度讀不到寫成 0°(r40_widget_temp_null_not_unreadable;SPEC-chatbar-widgets §3)
+k r40/widgets/r40-widgets.js "const t = TEMP.c == null ? '🌡 讀不到'" "const t = false ? '🌡 讀不到'"
+# CK30 沒裝的小工具也畫出來(r40_widget_not_installed_shown)
+k r40/widgets/r40-widgets.js "(installed ? installed.has(id) : BUILTIN.includes(id))" "true"
+# CK31 固定段超過 3 格不擠到展開條(r40_widget_place)
+k r40/widgets/r40-widgets.js "if (P.fix.length > FIX_MAX) P.line.unshift(...P.fix.splice(FIX_MAX));" ""
+# CK32 拖曳改用 HTML5 拖放(r40_widget_chromium_only;三家瀏覽器)
+k r40/widgets/r40-widgets.js "document.addEventListener('pointercancel'," "document.addEventListener('dragend',"
+# CK33 空間警戒線不是 20G(r40_widget_disk_warn_20g)
+k r40/widgets/r40-widgets.js "Number(m[1]) < 20" "Number(m[1]) < 10"
+# CK34 固定段壓到中間的 ▲(r40_widget_covers_pull)
+k r40/widgets/r40-widgets.js "while (u && u.width && fx.length && fixEl.getBoundingClientRect().right > u.left - 8)" "while (false)"
 [ -z "$KNIFE_MISS" ] || exit 1

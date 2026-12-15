@@ -126,6 +126,9 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <link rel="stylesheet" href="chat.css">
 <link rel="stylesheet" href="chat-brands.css">
 <link rel="stylesheet" href="r40-extra.css">
+<link rel="stylesheet" href="widgets/nixie.css">
+<link rel="stylesheet" href="widgets/calendar.css">
+<link rel="stylesheet" href="widgets/r40-widgets.css">
 <script src="../usercss.js"></script>
 <script src="r40-st.js"></script>
 <script src="chat-boot.js"></script>
@@ -136,6 +139,9 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <script src="../ws.js"></script>
 <script src="chat-brands.js"></script>
 ${tags}
+<script src="widgets/nixie-tick.js"></script>
+<script src="widgets/calendar.js"></script>
+<script src="widgets/r40-widgets.js"></script>
 </body>
 </html>
 `);

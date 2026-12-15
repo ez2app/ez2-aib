@@ -13242,4 +13242,37 @@ lateChecks.push((async () => {
     ok(JSON.stringify(api.si) === '{"code":3,"s2":5,"you":-1}', 'reason: r40_flow_si_after_load');
   })());
 }
+// 對話框上緣小工具列(SPEC-chatbar-widgets-9ad07-1215,b58db):外掛宣告、沒裝不畫、拖放 / 存設定、溫度讀不到、三家瀏覽器、艦長室照搬
+{
+  const W = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/widgets', f), 'utf8');
+  const wj = W('r40-widgets.js'), html = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+  const ids = ['nixie-clock', 'calendar', 'temperature'];
+  ok(ids.every((id) => { const d = JSON.parse(W(id + '/plugin.json')); return d.id === id && d.kind === 'widget' && d.compute_tier === null && d.entry === 'r40-widgets.js#' + id && wj.includes(`reg({ id: '${id}'`); }), 'reason: r40_widget_plugin_decl');
+  ok(['widgets/nixie.css', 'widgets/calendar.css', 'widgets/r40-widgets.css'].every((f) => html.includes(`<link rel="stylesheet" href="${f}">`)) && ['widgets/nixie-tick.js', 'widgets/calendar.js', 'widgets/r40-widgets.js'].every((f) => html.includes(`<script src="${f}"></script>`)), 'reason: r40_widget_files_not_loaded');
+  // 艦長室照搬:搬法只動 N1–N3 / C1,其餘原樣(來源不在倉裡,這裡看搬法留下的記號)
+  const nx = W('nixie-tick.js'), cal = W('calendar.js');
+  ok(nx.startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室') && nx.includes('window.__nixieMount = (box) => {') && !nx.includes('EZ2_PREF') && cal.includes('function mount(el, opt = {})') && cal.includes("root.className = 'ez2cal'") && !/createElement\('style'\)|ez2cal-css/.test(cal) && W('calendar.css').includes('.ez2cal'), 'reason: r40_widget_copy_changed');
+  // CSP(style-src 'self'):不放 style 屬性 / <style>;三家瀏覽器:pointer 事件,不用 HTML5 拖放、不用 Chromium 才有的
+  ok(![wj, nx, cal].some((t) => /setAttribute\(\s*'style'|style="|['"`]<style|draggable|dataTransfer|ondragstart|userAgentData|scrollIntoViewIfNeeded/.test(t)) && wj.includes("addEventListener('pointerdown'") && wj.includes("addEventListener('pointercancel'"), 'reason: r40_widget_chromium_only');
+  ok(wj.includes("const t = TEMP.c == null ? '🌡 讀不到'") && wj.includes("if (e && e.status === 404) tempGone = true;") && !/TEMP\.c \|\| 0|Number\(x\.cpu_c \|\| 0\)/.test(wj), 'reason: r40_widget_temp_null_not_unreadable');
+  ok(wj.includes("if (k === 'disk') { const m = /剩\\s*(\\d+)G/.exec") && wj.includes('Number(m[1]) < 20'), 'reason: r40_widget_disk_warn_20g');
+  // 沒裝不畫:有清單照清單,舊 aibd(沒清單)= 第一方三個;曲線四格一直都能拖
+  { const a = wj.indexOf('  const REG = new Map()'), b = wj.indexOf('  window.__r40Widgets = {');
+    const box = {}; vm.createContext(box); vm.runInContext('let installed = null;' + wj.slice(a, b).replace('let installed = null;', '') + '\nthis.reg = reg; this.u = usable; this.set = (x) => { installed = x; };', box);
+    for (const id of [...ids, 'g:cpu', 'x-other']) box.reg({ id });
+    const old = ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'x-other'].map(box.u).join(); box.set(new Set(['calendar', 'x-other']));
+    const now = ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'x-other', 'nope'].map(box.u).join();
+    ok(old === 'true,true,true,true,false' && now === 'false,true,false,true,true,false', 'reason: r40_widget_not_installed_shown ' + old + ' | ' + now); }
+  // 放上去 / 排順序 / 拿掉 / 存起來;固定段超過 3 格擠到展開條
+  { const a = wj.indexOf('  const P = (() =>'), b = wj.indexOf('  window.__r40Widgets.place = place;');
+    const store = {}, box = { KEY: 'aib.r40.chatbar', FIX_MAX: 3, paint: () => {}, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } } };
+    vm.createContext(box); vm.runInContext(wj.slice(a, b) + '\nthis.P = P; this.place = place;', box);
+    box.place('g:cpu', 'fix', 0); box.place('g:mem', 'fix', 1); const f1 = box.P.fix.join() + '|' + box.P.line.join();
+    box.place('calendar', ''); box.place('temperature', 'fix', 0); const f2 = box.P.fix.join() + '|' + box.P.line.join();
+    ok(f1 === 'g:cpu,g:mem,nixie-clock|calendar,temperature' && f2 === 'temperature,g:cpu,g:mem|nixie-clock' && store['aib.r40.chatbar'] === JSON.stringify({ fix: box.P.fix, line: box.P.line }), 'reason: r40_widget_place ' + f1 + ' ' + f2);
+    store['aib.r40.chatbar'] = '{bad'; const b2 = { ...box }; vm.createContext(b2); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', b2);
+    ok(b2.P.fix.join() === 'nixie-clock,calendar' && b2.P.line.join() === 'temperature', 'reason: r40_widget_bad_prefs'); }
+  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週排程')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose })"), 'reason: r40_widget_calendar_sched');
+  ok(wj.includes('while (u && u.width && fx.length && fixEl.getBoundingClientRect().right > u.left - 8)') && wj.includes('const mid = u && u.left > f && u.right < g.left'), 'reason: r40_widget_covers_pull');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
