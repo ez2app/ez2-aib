@@ -64,6 +64,10 @@ k shell.js '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>' '<span>${d.n}.${i+1} ${es
 k r40-chat-data.js "if (e.source !== parent || e.origin !== location.origin || !e.data) return;" "if (e.source !== parent || !e.data) return;"
 # RS25 流程頁 origin 核反,外框送的 {fl} 收不到(r40_flow_pm_same_origin_passes;afb95 N1)
 k flow.js "if(e.origin!==location.origin||e.source!==parent)return;" "if(e.origin===location.origin||e.source!==parent)return;"
+# RS26 人與席不照 r40b 排(在跑的先、再新到舊),最近 8 位漏掉在跑的(r40_people_order;aeb5c VERIFY-r40-0 M3)
+k r40-data.js "(b.s.some((x) => x.on) - a.s.some((x) => x.on)) || " ""
+# RS27 在跑的席不算「開了」,共同對話寫「還沒有開 AI」(r40_live_seats_open;aeb5c VERIFY-r40-0 M1)
+k r40-data.js "      if (!x.on || S.open.some((o) => o.code === x.id)) continue;" "      if (true || S.open.some((o) => o.code === x.id)) continue;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

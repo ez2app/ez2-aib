@@ -42,8 +42,10 @@
         .map((s) => ({ id: code(s.seat_id), m: s.model || '', at: fmt(s.updated_at), mode: s.mode || '', ai: s.provider || '', on: !old(s) && live.has(s.seat_id), old: old(s), t: Date.parse(s.updated_at || '') || 0 }))
         .sort((a, b) => b.t - a.t);
       const at = mine.length ? mine[0].t : 0;
-      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: mine.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: [] };
-    });
+      // 排法照 r40b 的 data.py(aeb5c VERIFY-r40-0 M3):席 = 在跑的先、再新到舊,取 4 席;人 = 有在跑的席先、再新到舊、再名字
+      const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t)).slice(0, 4);
+      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: [] };
+    }).sort((a, b) => (b.s.some((x) => x.on) - a.s.some((x) => x.on)) || (b.at - a.at) || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0));
   }
   // K3:brains → {uid: name}
   const brains = (b) => Object.fromEntries(((b && b.brains) || []).map((x) => [String(x.uid), String(x.name || x.uid)]));
@@ -119,6 +121,14 @@
     window.R40_OPEN = () => S.open.filter((o) => o.st === 'ok').map(chatSeat);
     // 已經在 AIB 首頁配對過才會走到這裡:r40b 的模擬指紋登入跳過,直接進主畫面
     if (S && S.v === 'login') { S.v = 'main'; S.msg = ''; last = Date.now(); draw(); }
+    // aeb5c VERIFY-r40-0 M1:已經在跑(running / pending)的席算「開了」,第一次進、重新載入都一樣(r40b 原檔開 #talk 就看到開著的席)
+    let live = 0;
+    for (const a of api.D.people) for (const x of a.s) {
+      if (!x.on || S.open.some((o) => o.code === x.id)) continue;
+      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: '', seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: modelName(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
+      live++;
+    }
+    if (live) draw();
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     openAll = function (L) {

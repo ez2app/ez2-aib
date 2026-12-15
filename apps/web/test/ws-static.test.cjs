@@ -12923,7 +12923,13 @@ lateChecks.push((async () => {
       { seat_id: 'seat_cccc3333dddd4444', state: 'ARCHIVED', persona: { uid: 'u1' }, provider: 'codex', model: 'm2', mode: 'safe', updated_at: '2026-12-12T01:00:00Z' },
       { seat_id: 'seat_eeee5555ffff6666', state: 'open', persona: null, provider: 'grok', updated_at: '2026-12-13T01:00:00Z' }] },
       { sessions: [{ seat_id: 'seat_aaaa1111bbbb2222', state: 'running' }, { seat_id: 'seat_cccc3333dddd4444', state: 'running' }] });
-    ok(pe.length === 2 && pe[0].u === 'u1' && pe[0].b === 'b1' && pe[0].s.length === 2 && pe[0].s[0].id === 'cccc3' && pe[0].s[0].old === true && pe[0].s[0].on === false && pe[0].s[1].on === true && pe[0].s[1].ai === 'claude' && C.people({ personas: [{ uid: 'u1' }] }, { seats: [{ seat_id: 'seat_x', state: 'open', persona: { uid: 'u1' } }] }, { sessions: [{ seat_id: 'seat_x', state: 'stopped' }] })[0].s[0].on === false && pe[0].at === Date.parse('2026-12-12T01:00:00Z') && pe[1].s.length === 0 && pe[1].d === '' && Array.isArray(pe[1].h), 'reason: r40_conv_people');
+    ok(pe.length === 2 && pe[0].u === 'u1' && pe[0].b === 'b1' && pe[0].s.length === 2 && pe[0].s[0].id === 'aaaa1' && pe[0].s[0].on === true && pe[0].s[0].ai === 'claude' && pe[0].s[1].id === 'cccc3' && pe[0].s[1].old === true && pe[0].s[1].on === false && C.people({ personas: [{ uid: 'u1' }] }, { seats: [{ seat_id: 'seat_x', state: 'open', persona: { uid: 'u1' } }] }, { sessions: [{ seat_id: 'seat_x', state: 'stopped' }] })[0].s[0].on === false && pe[0].at === Date.parse('2026-12-12T01:00:00Z') && pe[1].s.length === 0 && pe[1].d === '' && Array.isArray(pe[1].h), 'reason: r40_conv_people');
+    { const sx = (id, u, at) => ({ seat_id: 'seat_' + id, state: 'open', persona: { uid: u }, updated_at: at });
+      const po = C.people({ personas: [{ uid: 'old', display_name: '丙' }, { uid: 'new', display_name: '乙' }, { uid: 'run', display_name: '甲' }] },
+        { seats: [sx('o0000', 'old', '2026-12-01T00:00:00Z'), sx('n0000', 'new', '2026-12-14T00:00:00Z'), sx('r0000', 'run', '2026-12-02T00:00:00Z'), ...[1, 2, 3, 4, 5].map((i) => sx('m000' + i, 'run', '2026-11-1' + i + 'T00:00:00Z'))] },
+        { sessions: [{ seat_id: 'seat_r0000', state: 'running' }] });
+      ok(po.map((x) => x.u).join() === 'run,new,old' && po[0].s.length === 4 && po[0].s[0].id === 'r0000' && po[0].s[1].id === 'm0005', 'reason: r40_people_order: ' + po.map((x) => x.u + ':' + x.s.map((y) => y.id).join('/')).join(' ')); }
+    ok(/for \(const a of api\.D\.people\) for \(const x of a\.s\) \{\n\s*if \(!x\.on \|\| S\.open\.some\(\(o\) => o\.code === x\.id\)\) continue;\n\s*S\.open\.push\(\{[^\n]*st: 'ok' \}\);/.test(r('r40-data.js')), 'reason: r40_live_seats_open');
     const br = C.brains({ brains: [{ uid: 'storage.gallery', name: '00.Ez2_圖庫' }] });
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
   }
