@@ -262,7 +262,11 @@ async fn authenticated_events_cursor_works() {
         .unwrap();
     let (s, j, _) = send(a, r).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(j, serde_json::json!({"events": [], "next_cursor": 0}));
+    // b58db R1 (9d77a3da7e): every events read says `latest_cursor`
+    assert_eq!(
+        j,
+        serde_json::json!({"events": [], "latest_cursor": 0, "next_cursor": 0})
+    );
 }
 
 #[tokio::test]
