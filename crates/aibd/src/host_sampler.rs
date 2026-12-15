@@ -81,7 +81,7 @@ pub fn why_from_stderr(text: &str) -> &'static str {
 }
 /// Forced over `~/.ssh/config` on every sampler ssh and its `-G`, before `--` (the first value
 /// on the command line wins).
-pub const FORCED: [&str; 10] = [
+pub const FORCED: [&str; 11] = [
     "ControlMaster=no",
     "ControlPath=none",
     "ControlPersist=no",
@@ -93,6 +93,8 @@ pub const FORCED: [&str; 10] = [
     "UpdateHostKeys=no",
     // only the keys named for this host, never the account's defaults (9ad07 R33)
     "IdentitiesOnly=yes",
+    // the local agent never offered to the far end (9ad07 12-15 q_ff226)
+    "ForwardAgent=no",
 ];
 /// `ssh -G`'s answer by then, or no connection.
 pub const CONFIG_LIMIT: Duration = Duration::from_secs(3);
@@ -526,6 +528,7 @@ pub fn config_ok(text: &str) -> Result<Reach, &'static str> {
         && is("permitlocalcommand", &["no", "false"])
         && is("stricthostkeychecking", &["true", "yes"])
         && is("identitiesonly", &["yes", "true"])
+        && is("forwardagent", &["no", "false"])
         && unset("remotecommand");
     if !forced {
         return Err(OVERRIDE_FAILED);
@@ -991,6 +994,7 @@ mod tests {
             "StrictHostKeyChecking=yes",
             "UpdateHostKeys=no",
             "IdentitiesOnly=yes",
+            "ForwardAgent=no",
         ] {
             assert!(
                 FORCED.contains(&need),
@@ -1032,7 +1036,8 @@ mod tests {
     fn a_host_connection_is_opened_only_when_ssh_g_shows_the_forced_values() {
         let ok = "user bob\nhostname 10.0.0.9\nport 2222\ncontrolmaster false\n\
                   permitlocalcommand no\nstricthostkeychecking true\ncontrolpersist no\n\
-                  identitiesonly yes\nidentityfile ~/.ssh/seat_key\nproxyjump jumper\n";
+                  identitiesonly yes\nforwardagent no\nidentityfile ~/.ssh/seat_key\n\
+                  proxyjump jumper\n";
         assert_eq!(
             config_ok(ok),
             Ok(Reach {
@@ -1084,6 +1089,11 @@ mod tests {
             "reason: default_keys_taken"
         );
         assert_eq!(
+            config_ok(&with("forwardagent", "yes")),
+            Err(OVERRIDE_FAILED),
+            "reason: agent_forward_taken"
+        );
+        assert_eq!(
             config_ok(&with("identityfile", "/Users/x/.ssh/id_rsa")),
             Err(OWNER_KEY),
             "reason: owner_key_taken"
@@ -1106,7 +1116,7 @@ mod tests {
             &cfg,
             "Host alias\n  HostName 10.0.0.9\n  User bob\n  Port 2222\n  ControlMaster auto\n  \
              ControlPath ~/.ssh/cm-%r@%h:%p\n  ControlPersist 15m\n  StrictHostKeyChecking accept-new\n  \
-             PermitLocalCommand yes\n  LocalCommand true\n  RemoteCommand ls\n  IdentityFile ~/.ssh/seat_key\n\
+             PermitLocalCommand yes\n  LocalCommand true\n  RemoteCommand ls\n  IdentityFile ~/.ssh/seat_key\n  ForwardAgent yes\n\
              Host px\n  ProxyCommand nc %h %p\nHost own\n  HostName 10.0.0.9\n  IdentityFile ~/.ssh/id_rsa\n\
              Host bare\n  HostName 10.0.0.9\n",
         )
