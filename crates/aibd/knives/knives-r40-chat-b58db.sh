@@ -174,3 +174,7 @@ k ws.js "x.kind === 'builtin' ? 'claude' : 'custom');" "'custom');"
 k ws.js ".map((n) => by.get(n.toLowerCase())).filter((x) => x && hit(x))" ".map((n) => by.get(n.toLowerCase()) || { name: n, g: 'a', description: '' }).filter((x) => x && hit(x))"
 # CK82 同名先給品牌、不先給 AIB(slash_four_groups:自訂 → AIB → 品牌)
 k ws.js "for (const o of ['custom', 'aib', 'claude'])" "for (const o of ['custom', 'claude', 'aib'])"
+# CK83 codex 席合計自己加、不用供應商給的 total(turn_usage_codex_total;18992 483d4a94cd)
+k ws.js "const sum = cx ? nn(u.total) || k[0] + k[1] :" "const sum = cx ? k[0] + k[1] :"
+# CK84 codex 席 hover 寫成快取讀 / 寫(沒有「其中」)(turn_usage_codex_total)
+k ws.js "    const parts = cx ?" "    const parts = false ?"

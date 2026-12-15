@@ -14036,6 +14036,9 @@ lateChecks.push((async () => {
   ok(ev2.includes(' · 👤 999 token</span>') && ev2.includes('title="輸入 500 · 輸出 400 · 快取讀 0 · 快取寫 99\n帳號「Max 2」"') && !ev2.includes('約 $'), 'reason: turn_usage_tool_only_turn ' + ev2);
   const fold2 = rows.find((r) => r.rawTx === '最後一段').mk(false), open2 = card2;
   ok(/<span class="msg-tm">T<\/span><span class="tku"[^>]*> · 🔑 12.3k token<\/span><span class="msg-chv"/.test(fold2) && (open2.match(/class="tku"/g) || []).length === 1 && !rows.find((r) => r.rawTx === '第一段').mk(false).includes('tku'), 'reason: turn_usage_on_folded_card ' + fold2);
+  // codex 席(18992 483d4a94cd):合計用 total、hover 寫「其中」快取 / 推理、不寫錢;from 缺省照 claude
+  const cxh = sb.tuHtml({ input: 9000, output: 1200, total: 10500, detail: { cached_input: 4000, cache_write_input: 0, reasoning_output: 300 }, models: {}, from: 'codex', account: { label: '工作', method: 'oauth' }, cost_usd: 1 });
+  ok(cxh.includes('> · 👤 10.5k token</span>') && cxh.includes('title="輸入 9,000 · 輸出 1,200 · 其中快取 4,000 · 其中推理 300\n帳號「工作」"') && !cxh.includes('約 $') && /> · 1.2k token</.test(sb.tuHtml({ input: 1000, output: 200, from: 'codex' })), 'reason: turn_usage_codex_total ' + cxh);
   ok(!old.includes('tku') && !hs.filter((h) => h.includes('這一回合做完'))[2].includes('tku') && sb.tuHtml({ input: 0, output: 0 }) === '' && sb.tuHtml(null) === '' && /> · 1.2M token</.test(sb.tuHtml({ input: 1234567 })), 'reason: turn_usage_drawn_without_it');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

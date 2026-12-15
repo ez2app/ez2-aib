@@ -6393,13 +6393,18 @@
   function tuHtml(u) {
     if (!u || typeof u !== 'object') return '';
     const tuNum = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n));
-    const k = ['input', 'output', 'cache_read', 'cache_write'].map((x) => Math.max(0, Math.round(Number(u[x]) || 0))), sum = k[0] + k[1] + k[2] + k[3];
+    const nn = (v) => Math.max(0, Math.round(Number(v) || 0)), k = ['input', 'output', 'cache_read', 'cache_write'].map((x) => nn(u[x]));
+    // 18992 483d4a94cd:codex 席是 {input, output, total, detail:{cached_input, reasoning_output…}, from:'codex'};合計用供應商給的 total,
+    // 快取 / 推理是輸入 / 輸出的「其中」(子集,不能再加);沒有 cost。from 缺省 = claude(四項相加)
+    const cx = u.from === 'codex', D = cx && u.detail && typeof u.detail === 'object' ? u.detail : {};
+    const sum = cx ? nn(u.total) || k[0] + k[1] : k[0] + k[1] + k[2] + k[3];
     if (!sum) return '';
     const A = u.account && typeof u.account === 'object' ? u.account : null, key = !!A && A.method === 'api_key';
     const who = !A ? '' : key ? 'API Key「' + String(A.label || '') + '」' + (A.key_last4 ? ' …' + String(A.key_last4).slice(-4) : '') : '帳號「' + String(A.label || '原本的登入') + '」';
     const cost = typeof u.cost_usd === 'number' && isFinite(u.cost_usd) ? '約 $' + u.cost_usd.toFixed(2) + '(' + String(u.cost_said || '本機估算') + ')' : '';
     const f = (n) => n.toLocaleString('en-US');
-    const tip = ['輸入 ' + f(k[0]), '輸出 ' + f(k[1]), '快取讀 ' + f(k[2]), '快取寫 ' + f(k[3])].join(' · ') + (who ? '\n' + who : '') + (cost ? '\n' + cost : '');
+    const parts = cx ? ['輸入 ' + f(k[0]), '輸出 ' + f(k[1]), '其中快取 ' + f(nn(D.cached_input)), '其中推理 ' + f(nn(D.reasoning_output))] : ['輸入 ' + f(k[0]), '輸出 ' + f(k[1]), '快取讀 ' + f(k[2]), '快取寫 ' + f(k[3])];
+    const tip = parts.join(' · ') + (who ? '\n' + who : '') + (cost && !cx ? '\n' + cost : '');
     return `<span class="tku" title="${esc(tip)}" aria-label="${esc('這一輪 ' + f(sum) + ' token;' + tip.replace(/\n/g, ';'))}"> · ${A ? (key ? '🔑 ' : '👤 ') : ''}${tuNum(sum)} token</span>`;
   }
   // 收起的卡那一行也帶「· 🔑 12.3k token」(9ad07 12-15:不必展開才看得到);展開的照舊畫在底列時間後
