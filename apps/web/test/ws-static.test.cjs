@@ -6570,7 +6570,7 @@ lateChecks.push((async () => {
     fingerAct: async (t, body, wait, extra) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body))]); if (extra) extra({ ticket: 't1' }); calls.push(['resend:' + t, JSON.parse(JSON.stringify(body))]); if (c.fail) throw c.fail; return c.fres || { done: true }; },
     document: { getElementById: (id) => (id === 'ardlg' ? c.dlg || null : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
   vm.createContext(c);
-  vm.runInContext(ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arFoldSet = arFoldSet; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename; this.arOn = arOn; this.arDisable = arDisable;', c);
+  vm.runInContext(ws.slice(ws.indexOf('  const acMdHm = '), ws.indexOf('\n', ws.indexOf('  const acMdHm = '))) + '\n' /* 跨日寫 M/D HH:MM 用得到(23 點後 +1 小時就跨日) */ + ws.slice(a, b) + '\nthis.arHtml = arHtml; this.arFoldSet = arFoldSet; this.arLoad = arLoad; this.arMove = arMove; this.arWrite = arWrite; this.arDlg = arDlg; this.arAdd = arAdd; this.arFind = arFind; this.arErr = arErr; this.arInUse = arInUse; this.arBrowserSet = arBrowserSet; this.arBrowserNow = arBrowserNow; this.arRename = arRename; this.arOn = arOn; this.arDisable = arDisable;', c);
   c.acts = ['other']; c.S.ar = undefined; ok(c.arHtml('claude') === '', 'reason: ar_old_aibd_shows');
   const iso = (m) => new Date(Date.now() - m * 60000).toISOString(), soon = Math.floor(Date.now() / 1000) + 5400;
   const P = { provider: 'claude', all_full: false, accounts: [
