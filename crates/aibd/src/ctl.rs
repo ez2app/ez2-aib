@@ -6487,8 +6487,14 @@ mod tests {
                 .unwrap(),
             b"\x89PNG\r\n\x1a\nrest"
         );
+        // a relative path to a file that is there (cargo runs a test in the crate's folder): only
+        // the absolute check refuses it (SG11 MISSed on "shot.png", which no read finds anyway)
         assert!(
-            seat_images_of(&json!(["shot.png"])).is_err(),
+            std::path::Path::new("Cargo.toml").is_file(),
+            "reason: no_relative_file_here"
+        );
+        assert!(
+            seat_images_of(&json!(["Cargo.toml"])).is_err(),
             "reason: relative_read"
         );
         assert!(
