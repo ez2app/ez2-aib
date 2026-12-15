@@ -12148,6 +12148,11 @@ const shortcutChecks = (async () => {
 }
 // 9ad07 12-15 ⌘R 慢(B):開頁每席只讀最後 SEG_FIRST 行;往上捲、跟上新行照舊每次 SEG_N
 ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.exec(ws)[1]) <= 200 && ws.includes("      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);") && !ws.includes("get(segBase(id) + '?limit=' + SEG_N)"), 'reason: perf_first_screen_reads_500_lines');
+// aeb5c REVIEW ff148d45a M2:@ 清單關著不建(每分鐘 4.8k 節點);打 @ 時 atFill 才填
+{
+  const sw = ws.slice(ws.indexOf('  function sharedWin() {'), ws.indexOf('  function sharedWin() {') + 4000);
+  ok(sw.includes("const atpop = `<div class=\"atpop\" id=\"atpop\" ${S.atOpen ? '>' + atItems(P) : 'hidden>'}</div>`;") && ws.includes("      if (m) atFill(p);") && ws.includes("const atFill = (p) => { if (p && !p.querySelector('[data-at]') && S.mode === 'shared') p.innerHTML = atItems(present().filter(inRoom)); };"), 'reason: perf_atpop_built_closed');
+}
 // 18992 R1:aibd 有 events_tail + events_types ⇒ 開頁一個請求(tail=1&types=…),不再二分法找尾巴;沒有就照舊
 {
   const w = ws.indexOf('  async function loadWorktree() {'), wb = ws.slice(w, ws.indexOf('\n  }\n', w));

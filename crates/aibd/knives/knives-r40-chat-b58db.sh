@@ -61,4 +61,6 @@ k ws.js "'seat.tick_skipped', 'seat.merge_unsafe']).join(',');" "'seat.tick_skip
 k r40/r40-chat-data.js "    if (cid in MT) return MT[cid] || null;" "    if (false) return MT[cid] || null;"
 # CK26 遇事不決的問題又畫成「系統」(r40_council_not_mapped;afb95 §4)
 k r40/r40-chat-data.js "m.kind = 'ask'; m.from_seat = 'andy';" "m.kind = 'ask';"
+# CK27 @ 清單關著也每次重建(perf_atpop_built_closed;aeb5c M2)
+k ws.js "${S.atOpen ? '>' + atItems(P) : 'hidden>'}" "${S.atOpen ? '>' : 'hidden>'}${atItems(P)}"
 [ -z "$KNIFE_MISS" ] || exit 1
