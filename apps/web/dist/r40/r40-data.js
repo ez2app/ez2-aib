@@ -24,6 +24,8 @@
     'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
+    'lb.gh.repo': { why: 'no_backend', say: '左下「GitHub」每個倉的連線狀態:aibd 還沒給倉的 GitHub 位址、有沒有存權杖、在途 PR 數(頁面讀 PR 的 gh_view 只給信任席)' },
+    'lb.gh.account': { why: 'no_backend', say: '左下「GitHub」的帳號:aibd 還沒給這台 gh 登入的是哪個帳號' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
     'res.gauge': { why: 'not_wired', say: '這台電腦的即時狀況(這一次讀不到 /api/v1/host)' },
     // not_built(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」,按下去說「排程外掛還在開發中」,不說「還沒接上」
@@ -163,6 +165,10 @@
     const up = document.createElement('script');
     up.src = 'r40-upd.js';
     document.body.append(up);
+    // 左下「GitHub」接登記倉、連一個倉庫、存權杖(b58db 12-15;r40-gh.js)
+    const gh = document.createElement('script');
+    gh.src = 'r40-gh.js';
+    document.body.append(gh);
     // 左下「主機」接真的主機清單、檢查連線、登記伺服器(b58db 12-15;r40-host.js)
     const hs = document.createElement('script');
     hs.src = 'r40-host.js';
@@ -298,6 +304,9 @@
     // 左上 AIB 的新版 / 升級窗:shell.js 的 upDlg 換成 r40-upd.js 的真流程;VN 是 shell 讀的同一個物件
     const updHook = () => { if (!window.r40upd || typeof upDlg !== 'function' || upDlg.__r40) return; upDlg = window.r40upd.dlg; upDlg.__r40 = 1; window.r40upd.init({ act, ver: () => api._ver, VN: api.VN }); };
     if (window.r40upd) updHook(); else window.__r40updHook = updHook;
+    // 左下「GitHub」:同「主機」;舊 aibd(version 沒有 repos)照原本那段
+    const ghHook = () => { if (!window.r40gh || typeof LBP !== 'object' || !LBP.gh || LBP.gh.__r40) return; const orig = LBP.gh.body; LBP.gh.body = () => { const h = window.r40gh.body(); return h == null ? orig() : h; }; LBP.gh.__r40 = 1; window.r40gh.init({ act, get, ver: () => api._ver }); };
+    if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {

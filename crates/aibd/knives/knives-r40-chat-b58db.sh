@@ -238,3 +238,11 @@ k r40/r40-upd.js "url: typeof i.url === 'string' && UPD_URL.test(i.url) ? i.url 
 k r40/r40-upd.js "paint(); poll(D, 450); }" "paint(); }"
 # CK114 升級窗沒換成真的(r40_upd_not_hooked)
 k r40/r40-data.js "upDlg = window.r40upd.dlg;" ""
+# CK115 GitHub 面板沒寫「—」、假裝已連(r40_gh_rows;9ad07 R40_TODO lb.gh)
+k r40/r40-gh.js "<span class=\"st dim\">\${todo('lb.gh.repo')}</span>" "<span class=\"st ok\">● 已連</span>"
+# CK116 倉名不先正規化(r40_gh_repo_name_not_ws)
+k r40/r40-gh.js "const norm = (v) => String(v || '').replace(REPO_DASH, '-')" "const norm = (v) => String(v || '').replace(/^$/, '-')"
+# CK117 權杖留在輸入框(r40_gh_token_kept)
+k r40/r40-gh.js "let token = String(inp.value || '').trim(); inp.value = '';" "let token = String(inp.value || '').trim();"
+# CK118 GitHub 面板沒掛上(r40_gh_not_hooked)
+k r40/r40-data.js "if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;" "if (window.r40gh) ghHook();"

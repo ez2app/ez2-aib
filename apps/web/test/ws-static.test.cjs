@@ -13895,6 +13895,22 @@ lateChecks.push((async () => {
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
+// r40 左下「GitHub」(r40-gh.js,b58db 12-15;9ad07 R40_TODO lb.gh):登記倉、連一個倉庫同 ws.js repoReg、存權杖同 ws.js ghTokGo;後端沒有的寫「—」
+{
+  const gh = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-gh.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const box = { window: { r40data: { todo: (k) => '<span data-todo="' + k + '">—</span>' } }, URLSearchParams, Object, String, Array, document: { querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, getElementById: () => null } };
+  vm.createContext(box); vm.runInContext(gh, box);
+  const G = box.window.r40gh;
+  let V = { repos: [{ name: 'ez2-aib' }, { name: '<x>' }], capabilities: { acts: ['repo_register', 'repo_gh_token'] } };
+  G.init({ act: async () => ({}), ver: () => V });
+  const h = G.body();
+  ok(h.includes('<div class="it"><b>ez2-aib</b><span class="st dim"><span data-todo="lb.gh.repo">—</span></span><small>登記的倉 · <button type="button" data-r40ghtok="0"') && h.includes('<b>&lt;x&gt;</b>') && h.includes('<b>帳號</b><span class="st dim"><span data-todo="lb.gh.account">—</span></span>') && h.includes('data-r40ghadd') && !/示範資料|andyimkt/.test(h), 'reason: r40_gh_rows ' + h);
+  V = { capabilities: { acts: [] } }; ok(G.body() === null, 'reason: r40_gh_old_aibd_not_todo');
+  ok(G._norm('EZ2−ＡＩＢ') === 'ez2-aib' && /第 4 個字「 」是空白/.test(G._nameBad('ez2 aib')) && G._nameBad('ez2-aib') === '', 'reason: r40_gh_repo_name_not_ws');
+  ok(!/target_name/.test(G._tokUrl('ez2-aib')) && /contents=write/.test(G._tokUrl('ez2-aib')) && /expires_in=90/.test(G._tokUrl('ez2-aib')), 'reason: r40_gh_token_url');
+  ok(gh.includes("let token = String(inp.value || '').trim(); inp.value = '';") && (gh.match(/delete body\.token;/g) || []).length === 2 && !/console\.|localStorage|sessionStorage/.test(gh) && gh.includes("await window.r40owner.act('repo_gh_token', body,") && gh.includes("await window.r40owner.act('repo_register', { name, path },"), 'reason: r40_gh_token_kept');
+  ok(rd.includes("gh.src = 'r40-gh.js';") && rd.includes('if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;') && rd.includes("'lb.gh.repo': { why: 'no_backend'") && rd.includes("'lb.gh.account': { why: 'no_backend'") && !/\bdraw\(|render\(|style=/.test(gh), 'reason: r40_gh_not_hooked');
+}
 // r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的
 lateChecks.push((async () => {
   const up = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-upd.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
