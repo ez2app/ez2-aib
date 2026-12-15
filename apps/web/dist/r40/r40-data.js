@@ -89,6 +89,10 @@
     const at = bd.projects.map((x) => (x && x.last_at) || '').filter((v) => Number.isFinite(Date.parse(v))).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
     return { d: at ? fmt(at) : '', k: String(bd.projects.reduce((a, x) => a + (x && Number.isFinite(x.total) ? x.total : 0), 0)) };
   };
+  // 一席現在為什麼不能直接用(seats?all=1 的 state / queue / start_refused_why;aibd seats.rs read_all);能用 = 空
+  const seatWhy = (s) => { const st = String(s.state || '').toUpperCase();
+    if (st === 'ARCHIVED') return '已封存'; if (st === 'SUSPENDED') return '已停用'; if (st === 'ERROR') return '出錯了'; if (st === 'RECOVERING') return '恢復中';
+    if (s.queue) return '排隊等空位'; if (s.start_refused_why) return '上次沒啟動成功'; return ''; };
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
   function people(pb, sb, ssb, bd) {
     const seats = (sb && sb.seats) || [];
@@ -100,7 +104,9 @@
       const at = mine.length ? mine[0].t : 0;
       // 排法照 r40b 的 data.py(aeb5c VERIFY-r40-0 M3):席 = 在跑的先、再新到舊,取 4 席;人 = 有在跑的席先、再新到舊、再名字
       const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t)).slice(0, 4);
-      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: hist(bd, seats, p.uid) };
+      // w(39ac5 12-15,q_25a88):這位的席裡現在不能直接用的 {席五碼: 白話原因};專案頁勾了專案、AI 頁把那個專案的席排最上時，有原因的照排、不預勾
+      const w = {}; for (const s of seats) if (s.persona && s.persona.uid === p.uid) { const y = seatWhy(s); if (y) w[code(s.seat_id)] = y; }
+      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: hist(bd, seats, p.uid), w };
     }).sort((a, b) => (b.s.some((x) => x.on) - a.s.some((x) => x.on)) || (b.at - a.at) || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0));
   }
   // K3:brains → {uid: name}

@@ -209,6 +209,24 @@ k chat.css "px 16px 12px;border:2px solid var(--gold3)" "px 16px 12px;border:2px
 k shell.css ".head .tab[aria-selected=true]{background:linear-gradient(var(--gold-hi),var(--gold-lo))" ".head .tab[aria-selected=true]{background:linear-gradient(#f3cb55,#dfac2c)"
 # RS96 收合鈕的三角又寫死黃色(r40_regen_equals_dist 先咬;r40_gold_vars_more)
 k chat.css "border:6px solid transparent;border-bottom:7px solid var(--gold-arrow);" "border:6px solid transparent;border-bottom:7px solid #f3c64b;"
+# RS100 停用的席沒有原因(AI 頁會預勾一個已停用的席)(r40_people_seat_why)
+k r40-data.js "if (st === 'SUSPENDED') return '已停用';" "if (st === 'SUSPENDED') return '';"
+# RS101 專案的 AI 有原因(排隊 / 停用 / 出錯)也預勾(r40_regen_equals_dist 先咬;r40_pj_ai_auto)
+k shell.js "if(x.why||S.as.has(a.u))continue;" "if(S.as.has(a.u))continue;"
+# RS102 換專案時上次自動勾的沒拿掉(r40_regen_equals_dist 先咬;r40_pj_ai_auto)
+k shell.js "(S.auto||new Set()).forEach(u=>S.as.delete(u));" ""
+# RS103 勾多個專案時同一位列兩次(r40_regen_equals_dist 先咬;r40_pj_ai_auto)
+k shell.js "if(seen.has(a.u))return;" ""
+# RS104 自己再勾一次的自動那位，換專案時被拿掉(r40_regen_equals_dist 先咬;r40_pj_ai_section)
+k shell.js "if(d.ai)S.auto?.delete(k);" ""
+# RS105 專案的 AI 在下面「最近使用」又出現一次(r40_regen_equals_dist 先咬;r40_pj_ai_section)
+k shell.js "&&!PU.has(a.u)),n=" "),n="
+# RS106 專案裡的 AI 不照最近做的先排(r40_regen_equals_dist 先咬;r40_pj_ai_auto)
+k shell.js "x[1][1]<y[1][1]?1:" "x[1][1]>y[1][1]?1:"
+# RS107 專案用過的席已封存也接那一席(r40_regen_equals_dist 先咬;r40_pj_ai_auto)
+k shell.js "s.id===x.id&&!s.old))pickSeat" "s.id===x.id))pickSeat"
+# RS108 「這個專案的」和其他 AI 之間沒有分隔線(r40_pj_ai_tag)
+k r40-extra.css ".pjhr{border:0;border-top:1px solid var(--line);margin:18px 0 4px}" ".pjhr{display:none}"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

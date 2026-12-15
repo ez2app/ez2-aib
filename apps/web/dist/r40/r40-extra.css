@@ -32,3 +32,7 @@ html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 html[data-part=ez2],html[data-part=ez2] body{height:auto;min-height:100%;overflow:auto;margin:0}
 html[data-part=ez2] #app{padding:12px 14px}
 html[data-part=ez2] .r40ez{max-width:none;margin:0}
+/* 39ac5 12-15(q_25a88):AI 頁最上面「這個專案的」AI:卡上小字、和下面其他 AI 之間一條線;不能直接用的寫原因(等你色) */
+.cd .pjt{display:block;margin:6px 56px 0 0;font-size:12px;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cd .pjt.why{color:#f0b429}
+.pjhr{border:0;border-top:1px solid var(--line);margin:18px 0 4px}
