@@ -99,9 +99,17 @@ pub fn logout_runs_on(family_name: &str, os: &str, first: bool) -> bool {
 }
 /// A codex `config.toml` is read for its login store up to this many bytes.
 pub const CONFIG_MAX: u64 = 1024 * 1024;
-/// A seat's own account order (IFACE-seat-account-order-08de5-1128 r1): the built-in page of
-/// this pairing only, no fingerprint (only accounts the owner already added are put in order).
-pub const SEAT_ORDER: &str = "seat_acct_order";
+/// The act a seat's own account order was set with (IFACE-seat-account-order-08de5-1128 r1),
+/// retired (9ad07 12-15 乙: whose money a seat spends is [`PIN`], with the owner's fingerprint);
+/// named here so a test can say no page act takes it.
+pub const SEAT_ORDER_RETIRED: &str = "seat_acct_order";
+/// A seat's own 算力來源 (SPEC-host-plugin-seat-source A, Andy 12-15): one account put first for
+/// that seat, or back to the family's order. Whose money a seat spends: the built-in page of this
+/// pairing only, then the owner's fingerprint, counted (as `acct_use`).
+pub const PIN: &str = "seat_acct_pin";
+pub const OP_PIN: &str = "acct.seat_pin";
+/// A key at this share of its monthly cap is 快用完 on the page (SPEC A: ≥ 80%).
+pub const NEAR_CAP: f64 = 0.8;
 /// The families a seat may have an order of its own in (first version: claude, codex).
 pub const SEAT_ORDER_FAMILIES: [&str; 5] = ["claude", "codex", "agy", "grok", "copilot"];
 
@@ -497,6 +505,51 @@ impl Book {
             return true;
         }
         self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached_at(id, now)
+    }
+
+    /// The account a seat put first for itself (its own order's first, [`PIN`]).
+    pub fn pinned(&self, seat: &str) -> Option<&String> {
+        self.seat_order.get(seat).and_then(|o| o.first())
+    }
+
+    /// 「到上限」 (at its limit, its cap or disabled), 「快用完」 (a key at [`NEAR_CAP`] of its
+    /// cap this month) or 「正常」: `"full"`, `"near"`, `"ok"`.
+    pub fn level(&self, id: &str, now: u64) -> &'static str {
+        if self.full(id, now) {
+            return "full";
+        }
+        let near = self
+            .key_caps_usd
+            .get(id)
+            .is_some_and(|cap| *cap > 0.0 && self.spent_at(id, now) >= cap * NEAR_CAP);
+        if near {
+            "near"
+        } else {
+            "ok"
+        }
+    }
+
+    /// A pinned seat's 算力來源 as the page shows it: `"pin_gone"` (that account is no longer
+    /// one of the family's), `"pin_full"` (at its limit: the seat goes on with the next in
+    /// order), `"on_pin"` (it runs on it now) or `"pin_next_start"` (it takes it at its next
+    /// start). `None` when the seat pinned none.
+    pub fn pin_state(
+        &self,
+        seat: &str,
+        running: Option<&String>,
+        now: u64,
+    ) -> Option<&'static str> {
+        let pin = self.pinned(seat)?;
+        let fam = pin.split(':').next().unwrap_or_default();
+        Some(if !self.ordered(fam).contains(pin) {
+            "pin_gone"
+        } else if self.full(pin, now) {
+            "pin_full"
+        } else if running.or_else(|| self.seats.get(seat)) == Some(pin) {
+            "on_pin"
+        } else {
+            "pin_next_start"
+        })
     }
 
     /// Every account of `family` disabled: no seat of it opens.
@@ -1397,7 +1450,13 @@ pub fn start_in_book(
         .get(seat_id)
         .cloned()
         .unwrap_or_else(|| first_id(family_name));
+    // SPEC A: a seat whose own 算力來源 is free again goes back to it at its start, its
+    // conversation carried (only then does a resumed seat change accounts while its own is free)
+    let back_to_pin = book.pinned(seat_id).is_some_and(|p| {
+        *p != cur && !book.full(p, now) && usable(p) && book.ordered(family_name).contains(p)
+    });
     if keeps_conversation
+        && !back_to_pin
         && !book.full(&cur, now)
         && usable(&cur)
         && book.ordered_with(family_name, Some(seat_id)).contains(&cur)
@@ -1523,16 +1582,12 @@ pub enum AssignError {
 /// At a seat's open: which account it uses (written in the book). The plugin off, or a family
 /// without accounts: the first one, as today. A book that cannot be written is an error, not the
 /// first account said as chosen (council seatacct A, 08de5 11-28).
-pub fn assign(
-    seat_id: &str,
-    family_name: &str,
-    order: Option<&[String]>,
-) -> Result<(), AssignError> {
+pub fn assign(seat_id: &str, family_name: &str) -> Result<(), AssignError> {
     let Some(home) = crate::plugins_page::home_now() else {
         return Ok(());
     };
     let on = crate::plugins_page::builtin_on(&home, PLUGIN) && family(family_name).is_some();
-    assign_in(&home, on, seat_id, family_name, order, now())
+    assign_in(&home, on, seat_id, family_name, now())
 }
 
 /// [`assign`] in `home`, the plugin `on` or not, at `t`.
@@ -1541,7 +1596,6 @@ fn assign_in(
     on: bool,
     seat_id: &str,
     family_name: &str,
-    order: Option<&[String]>,
     t: u64,
 ) -> Result<(), AssignError> {
     // nothing written when nothing changes: the plugin off and no book entry for this seat
@@ -1552,11 +1606,6 @@ fn assign_in(
         b.seats.remove(seat_id);
         if !on {
             return Ok(());
-        }
-        // the order the page opened it with (checked before the seat was made), kept first so
-        // the account below is picked by it
-        if let Some(o) = order {
-            b.seat_order.insert(seat_id.to_owned(), o.to_vec());
         }
         let id = b
             .pick_for(family_name, Some(seat_id), t, |id| usable(home, id))
@@ -2881,6 +2930,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "key_last4": a.and_then(|a| a.key_last4.clone()),
                     "first": *id == first_id(name),
                     "state": if book.full(id, t) { "limit" } else { "ok" },
+                    // SPEC A: the 算力來源 badge's colour (正常 / 快用完 / 到上限)
+                    "level": book.level(id, t),
                     // 9ad07 12-15 A: when an account at its limit frees (幾點恢復)
                     "limited_until": book.limits.get(id.as_str()).map(|l| l.until).filter(|u| *u > t),
                     // 9ad07 12-15 B, D: a key has no end; its spend is aibd's own count
@@ -2944,6 +2995,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
     }
     json!({"state": "ok", "plugin_on": on, "providers": providers,
         "seat_orders": seat_orders,
+        // SPEC A: each seat's own 算力來源 and how it stands (the badge's 警告色 is pin_full)
+        "seat_pinned": seat_pins(&book, &run, t),
         "seat_accounts": book.seats,
         // 9ad07 12-15 ①: what each live seat's program runs now (the card shows this one)
         "seat_running": seats_running(live, &run),
@@ -4186,6 +4239,153 @@ pub fn seats_running(live: &[String], run: &BTreeMap<String, String>) -> Value {
     Value::Object(out)
 }
 
+/// Each seat that pinned its own 算力來源 (SPEC A): `{seat: {"id", "label", "state"}}`, the
+/// state as [`Book::pin_state`] with the account its program started with.
+pub fn seat_pins(book: &Book, run: &BTreeMap<String, String>, now: u64) -> Value {
+    let mut out = serde_json::Map::new();
+    for seat in book.seat_order.keys() {
+        let (Some(pin), Some(state)) =
+            (book.pinned(seat), book.pin_state(seat, run.get(seat), now))
+        else {
+            continue;
+        };
+        out.insert(
+            seat.clone(),
+            json!({"id": pin, "label": book.label(pin), "state": state}),
+        );
+    }
+    Value::Object(out)
+}
+
+/// `seat_acct_pin`'s body: `(seat_id, id, ticket)`, `id` `None` = back to the family's order
+/// (「預設(照 AI 登入順序)」). Nothing else is read.
+pub fn asked_pin(body: &Value) -> Option<(String, Option<String>, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "seat_id" | "id" | "ticket"))
+    {
+        return None;
+    }
+    let seat = o.get("seat_id")?.as_str()?.to_owned();
+    let id = match o.get("id")? {
+        Value::Null => None,
+        Value::String(i) => Some(i.clone()),
+        _ => return None,
+    };
+    let ticket = match o.get("ticket") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(t)) => Some(t.clone()),
+        Some(_) => return None,
+    };
+    Some((seat, id, ticket))
+}
+
+/// [`PIN`] on a book: `seat` put on `id` alone (its own order `[id]`), or back to the family's
+/// order; checked again under the book's lock. `Err` with the fixed reason.
+pub fn pin_in_book(
+    b: &mut Book,
+    seat: &str,
+    family_name: &str,
+    id: Option<&str>,
+) -> Result<(), &'static str> {
+    match id {
+        Some(id) => {
+            if !b.ordered(family_name).iter().any(|x| x == id) {
+                return Err("order_changed");
+            }
+            b.seat_order.insert(seat.to_owned(), vec![id.to_owned()]);
+        }
+        None => {
+            b.seat_order.remove(seat);
+        }
+    }
+    Ok(())
+}
+
+/// `act seat_acct_pin {seat_id, id | null, ticket?}` (SPEC-host-plugin-seat-source A): the
+/// account this seat spends, put first for it alone; at its limit the seat goes on with the next
+/// in order and back to it at a start once it frees. The ticket binds the seat, the family and
+/// the id; it takes effect at the seat's next start (its conversation carried).
+pub async fn pin_act(st: AppState, body: Value, by: String) -> Response {
+    let Some((seat_id, id, ticket)) = asked_pin(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_seat_acct_pin");
+    };
+    let (store, sid) = (st.store.clone(), seat_id.clone());
+    let read = tokio::task::spawn_blocking(move || -> aib_store::Result<_> {
+        Ok((store.seat(&sid)?, store.seat_meta(&sid)?))
+    })
+    .await;
+    let Ok(Ok((seat, meta))) = read else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "seat_not_read");
+    };
+    let (Some(seat), Some(meta)) = (seat, meta) else {
+        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
+    };
+    if aib_store::ARCHIVED == seat.state {
+        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
+    }
+    let provider = meta.provider.clone();
+    if !SEAT_ORDER_FAMILIES.contains(&provider.as_str()) || family(&provider).is_none() {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if let Some(i) = &id {
+        if !book.ordered(&provider).contains(i) {
+            return refuse(StatusCode::NOT_FOUND, "no_account");
+        }
+        if book.disabled.contains_key(i) {
+            return refuse(StatusCode::CONFLICT, DISABLED);
+        }
+    }
+    let now_pin = book.seat_order.get(&seat_id).cloned();
+    let asked = id.clone().map(|i| vec![i]);
+    if now_pin == asked {
+        return crate::repos::nothing_to_do("pinned_already");
+    }
+    let code = crate::seats::seat_code(&seat_id);
+    let label = id.as_deref().map(|i| book.label(i));
+    // the ticket binds the seat, the family and the id
+    let bound = json!({"seat_id": seat_id, "provider": provider, "id": id});
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_PIN,
+        resource: match &label {
+            Some(l) => format!("席 {code} 改用 {provider} 的「{l}」"),
+            None => format!("席 {code} 回到 {provider} 的預設順序"),
+        },
+        params: serde_json::to_vec(&bound).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let shown = json!([{"k": "席", "v": code}, {"k": "家", "v": provider},
+            {"k": "算力來源", "v": label.clone().unwrap_or_else(|| "預設(照 AI 登入順序)".to_owned())},
+            {"k": "", "v": "這一席下次重開生效，對話照樣帶過去;這一組到上限時照順序暫用下一組，恢復後重開回來"}]);
+        return asked_with_ticket(&ask, shown).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    let (fam, sid, want) = (provider.clone(), seat_id.clone(), id.clone());
+    let done = with_book(&home, move |b| pin_in_book(b, &sid, &fam, want.as_deref()));
+    match done {
+        Ok(Ok(())) => {}
+        Ok(Err(reason)) => return refuse(StatusCode::CONFLICT, reason),
+        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.seat_pinned",
+        json!({"seat": code, "provider": provider, "old": now_pin, "new": id}),
+    )
+    .await;
+    Json(json!({"done": true, "next_start": true})).into_response()
+}
+
 /// Does a seat's relay wait for the owner's 「立即切換」 (9ad07 12-15 ③)? A dgrs seat while this
 /// machine keeps dgrs input off, and a seat [`relay_mode`] never relays (a host seat, a mode
 /// not read, no record): its card must not say the next account is taken on its own.
@@ -4392,77 +4592,9 @@ pub async fn order_act(st: AppState, body: Value, by: String) -> Response {
     Json(json!({"done": true})).into_response()
 }
 
-// ---- a seat's own account order (IFACE-seat-account-order-08de5-1128 r1) ----
-
-/// A seat's order as asked: every id an account of `family_name` now, each once, 1 to
-/// [`PER_FAMILY_MAX`]; only [`SEAT_ORDER_FAMILIES`]. The refusal's fixed reason when not.
-pub fn seat_order_check(
-    book: &Book,
-    family_name: &str,
-    ids: &[String],
-) -> Result<(), &'static str> {
-    if !SEAT_ORDER_FAMILIES.contains(&family_name) || family(family_name).is_none() {
-        return Err("not_supported");
-    }
-    if ids.is_empty() {
-        return Err("seat_order_empty");
-    }
-    if ids.len() > PER_FAMILY_MAX {
-        return Err("seat_order_too_long");
-    }
-    if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
-        return Err("seat_order_duplicate");
-    }
-    let accounts = book.ordered(family_name);
-    if ids.iter().any(|id| !accounts.contains(id)) {
-        return Err("order_changed");
-    }
-    Ok(())
-}
-
-/// The HTTP status of a [`seat_order_check`] reason.
-pub fn seat_order_status(reason: &str) -> StatusCode {
-    match reason {
-        "not_supported" | "order_changed" => StatusCode::CONFLICT,
-        _ => StatusCode::BAD_REQUEST,
-    }
-}
-
-/// What [`set_seat_order`] did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SeatOrderSet {
-    /// The same as kept: nothing changed.
-    Unchanged,
-    /// Changed from `old` to `new` (`None` = the family's order).
-    Changed {
-        old: Option<Vec<String>>,
-        new: Option<Vec<String>>,
-    },
-}
-
-/// Sets (`Some`) or clears (`None`) `seat`'s order in the book, checked again under the book's
-/// lock; nothing else in the book is touched (3e53b D1).
-pub fn set_seat_order(
-    home: &Path,
-    seat: &str,
-    family_name: &str,
-    ids: Option<Vec<String>>,
-) -> std::io::Result<Result<SeatOrderSet, &'static str>> {
-    with_book(home, |b| {
-        if let Some(i) = &ids {
-            seat_order_check(b, family_name, i)?;
-        }
-        let old = b.seat_order.get(seat).cloned();
-        if old == ids {
-            return Ok(SeatOrderSet::Unchanged);
-        }
-        match &ids {
-            Some(i) => b.seat_order.insert(seat.to_owned(), i.clone()),
-            None => b.seat_order.remove(seat),
-        };
-        Ok(SeatOrderSet::Changed { old, new: ids })
-    })
-}
+// ---- a seat's own account order (IFACE-seat-account-order-08de5-1128 r1): only read now;
+// 9ad07 12-15 (乙): its act and the open's account_order are retired, a seat's own account is
+// [`PIN`] with the owner's fingerprint; an order kept in a book is still read ([`Book::ordered_with`]) ----
 
 /// A seat archived: its own order goes with it (council seatacct D1). Nothing written when it
 /// had none.
@@ -4480,79 +4612,6 @@ fn forget_seat_order_in(home: &Path, seat: &str) {
     if with_book(home, |b| b.seat_order.remove(seat)).is_err() {
         tracing::warn!(seat_id = %seat, "a seat's account order could not be cleared");
     }
-}
-
-/// `seat_acct_order`'s body: `(seat_id, ids)`, `ids` `None` = back to the family's order.
-pub fn asked_seat_order(body: &Value) -> Option<(String, Option<Vec<String>>)> {
-    let o = body.as_object()?;
-    if o.keys()
-        .any(|k| !matches!(k.as_str(), "type" | "seat_id" | "ids"))
-    {
-        return None;
-    }
-    let seat = o.get("seat_id")?.as_str()?.to_owned();
-    let ids = match o.get("ids")? {
-        Value::Null => None,
-        Value::Array(a) => Some(
-            a.iter()
-                .map(|v| v.as_str().map(str::to_owned))
-                .collect::<Option<Vec<_>>>()?,
-        ),
-        _ => return None,
-    };
-    Some((seat, ids))
-}
-
-/// `act seat_acct_order` (the caller, [`crate::seat_input`], let only this pairing's built-in
-/// page through): a seat's own order, or back to the family's; takes effect the next time the
-/// seat picks an account (a relay or an open), never stopping a turn.
-pub async fn seat_order_act(st: AppState, body: Value) -> Response {
-    let Some((seat_id, ids)) = asked_seat_order(&body) else {
-        return refuse(StatusCode::BAD_REQUEST, "bad_seat_acct_order");
-    };
-    let (store, id) = (st.store.clone(), seat_id.clone());
-    let read = tokio::task::spawn_blocking(move || -> aib_store::Result<_> {
-        Ok((store.seat(&id)?, store.seat_meta(&id)?))
-    })
-    .await;
-    let Ok(Ok((seat, meta))) = read else {
-        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "seat_not_read");
-    };
-    let (Some(seat), Some(meta)) = (seat, meta) else {
-        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
-    };
-    if aib_store::ARCHIVED == seat.state {
-        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
-    }
-    if !SEAT_ORDER_FAMILIES.contains(&meta.provider.as_str()) {
-        return refuse(StatusCode::CONFLICT, "not_supported");
-    }
-    let home = match home_or_refuse() {
-        Ok(h) => h,
-        Err(r) => return *r,
-    };
-    let (h, sid, fam, asked) = (home.clone(), seat_id.clone(), meta.provider.clone(), ids);
-    let set = tokio::task::spawn_blocking(move || set_seat_order(&h, &sid, &fam, asked)).await;
-    let changed = match set {
-        Ok(Ok(Ok(c))) => c,
-        Ok(Ok(Err(reason))) => return refuse(seat_order_status(reason), reason),
-        Ok(Err(_)) | Err(_) => {
-            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written")
-        }
-    };
-    let order = read_book(&home).ordered_with(&meta.provider, Some(&seat_id));
-    let SeatOrderSet::Changed { old, new } = changed else {
-        return Json(json!({"done": true, "unchanged": true, "order": order})).into_response();
-    };
-    crate::seats::side_event(
-        &st,
-        "account_relay",
-        "account.seat_ordered",
-        json!({"seat": crate::seats::seat_code(&seat_id), "provider": meta.provider,
-            "old": old, "new": new}),
-    )
-    .await;
-    Json(json!({"done": true, "order": order})).into_response()
 }
 
 /// The folder of `account_id` for `provider_relogin` (none = the first account): `Err` when it
@@ -6528,6 +6587,135 @@ mod tests {
         }
     }
 
+    /// SPEC-host-plugin-seat-source A (Andy 12-15): a seat's own 算力來源 comes first for it;
+    /// at its limit the seat goes on with the next in order (a resumed one stays there, not
+    /// hopping), and once it frees the seat goes back to it at its next start, its conversation
+    /// with it. The page reads which one, how it stands, and each account's 正常 / 快用完 / 到上限.
+    #[test]
+    fn a_seat_s_own_account_comes_first_and_it_goes_back_once_that_one_frees() {
+        let mut b = Book {
+            accounts: vec![acct("claude:app", "APP"), acct("claude:gm", "GMAIL")],
+            ..Book::default()
+        };
+        b.order.insert(
+            "claude".into(),
+            vec![
+                "claude:app".into(),
+                "claude:gm".into(),
+                "claude:first".into(),
+            ],
+        );
+        assert_eq!(
+            pin_in_book(&mut b, "s1", "claude", Some("claude:gm")),
+            Ok(())
+        );
+        assert_eq!(b.pinned("s1").map(String::as_str), Some("claude:gm"));
+        assert_eq!(
+            pin_in_book(&mut b, "s1", "claude", Some("claude:zz")),
+            Err("order_changed"),
+            "reason: unknown_pinned"
+        );
+        assert_eq!(b.pinned("s1").map(String::as_str), Some("claude:gm"));
+        // a new seat with its own: it, not the family's first
+        assert!(start_in_book(&mut b, "s1", "claude", 1_000, false, |_| {
+            true
+        }));
+        assert_eq!(b.seats["s1"], "claude:gm", "reason: pin_not_first");
+        assert_eq!(b.pin_state("s1", None, 1_000), Some("on_pin"));
+        // its own at its limit: the next in order, a warning on the page
+        b.limits.insert("claude:gm".into(), Limit { until: 5_000 });
+        assert!(start_in_book(&mut b, "s1", "claude", 2_000, true, |_| true));
+        assert_eq!(b.seats["s1"], "claude:app", "reason: pin_full_kept");
+        assert_eq!(
+            b.pin_state("s1", None, 2_000),
+            Some("pin_full"),
+            "reason: pin_full_not_said"
+        );
+        // still at its limit: resumed, it stays on the one it went on with
+        assert!(!start_in_book(&mut b, "s1", "claude", 3_000, true, |_| {
+            true
+        }));
+        assert_eq!(b.seats["s1"], "claude:app");
+        // it frees: back to it at the next start, a resumed one too (its conversation carried)
+        assert_eq!(b.pin_state("s1", None, 6_000), Some("pin_next_start"));
+        assert!(
+            start_in_book(&mut b, "s1", "claude", 6_000, true, |_| true),
+            "reason: not_back_to_pin"
+        );
+        assert_eq!(b.seats["s1"], "claude:gm", "reason: not_back_to_pin");
+        // free but not usable here: not gone back to, a resumed seat stays where it was
+        b.seats.insert("s1".into(), "claude:first".into());
+        assert!(!start_in_book(&mut b, "s1", "claude", 6_000, true, |id| id != "claude:gm"));
+        assert_eq!(b.seats["s1"], "claude:first", "reason: unusable_pin_taken");
+        // the running account is what the state is told by
+        let app = "claude:app".to_owned();
+        assert_eq!(b.pin_state("s1", Some(&app), 6_000), Some("pin_next_start"));
+        let gm = "claude:gm".to_owned();
+        assert_eq!(
+            b.pin_state("s1", Some(&gm), 6_000),
+            Some("on_pin"),
+            "reason: running_not_read"
+        );
+        // back to the family's order: no pin, the order again
+        assert_eq!(pin_in_book(&mut b, "s1", "claude", None), Ok(()));
+        assert_eq!(b.pinned("s1"), None, "reason: pin_not_cleared");
+        assert_eq!(b.pin_state("s1", None, 6_000), None);
+        assert!(start_in_book(&mut b, "s1", "claude", 6_000, false, |_| {
+            true
+        }));
+        assert_eq!(b.seats["s1"], "claude:app", "reason: cleared_pin_kept");
+        // its account deleted: said so
+        b.seat_order.insert("s2".into(), vec!["claude:gm".into()]);
+        let mut del = b.clone();
+        del.accounts.retain(|a| a.id != "claude:gm");
+        assert_eq!(
+            del.pin_state("s2", None, 6_000),
+            Some("pin_gone"),
+            "reason: pin_gone_not_said"
+        );
+        let pins = seat_pins(&b, &BTreeMap::new(), 6_000);
+        assert_eq!(pins["s2"]["id"], "claude:gm");
+        assert_eq!(pins["s2"]["label"], "GMAIL");
+        assert_eq!(pins["s2"]["state"], "pin_next_start");
+        assert!(pins.get("s1").is_none());
+        // 正常 / 快用完 (≥ 80% of a key's cap this month) / 到上限
+        b.key_caps_usd.insert("claude:app".into(), 10.0);
+        b.key_spent_usd.insert("claude:app".into(), 7.99);
+        assert_eq!(b.level("claude:app", 6_000), "ok", "reason: near_too_soon");
+        b.key_spent_usd.insert("claude:app".into(), 8.0);
+        assert_eq!(
+            b.level("claude:app", 6_000),
+            "near",
+            "reason: near_not_said"
+        );
+        b.key_spent_usd.insert("claude:app".into(), 10.0);
+        assert_eq!(
+            b.level("claude:app", 6_000),
+            "full",
+            "reason: full_not_said"
+        );
+        assert_eq!(b.level("claude:gm", 6_000), "ok");
+        // the act's body: nothing else read
+        let ok =
+            json!({"type": "seat_acct_pin", "seat_id": "s1", "id": "claude:gm", "ticket": "t"});
+        assert_eq!(
+            asked_pin(&ok),
+            Some(("s1".into(), Some("claude:gm".into()), Some("t".into())))
+        );
+        assert_eq!(
+            asked_pin(&json!({"seat_id": "s1", "id": null})),
+            Some(("s1".into(), None, None))
+        );
+        for bad in [
+            json!({"seat_id": "s1"}),
+            json!({"seat_id": "s1", "id": 3}),
+            json!({"seat_id": "s1", "id": "claude:gm", "ticket": 1}),
+            json!({"seat_id": "s1", "id": "claude:gm", "ids": ["x"]}),
+        ] {
+            assert_eq!(asked_pin(&bad), None, "reason: bad_body_read {bad}");
+        }
+    }
+
     #[test]
     fn every_family_lists_its_settings_and_never_a_login() {
         for f in &FAMILIES {
@@ -6970,13 +7158,13 @@ mod tests {
     #[test]
     fn an_account_book_not_written_is_an_error_not_the_first_account() {
         let h = tempfile::tempdir().unwrap();
-        assert_eq!(assign_in(h.path(), true, "s1", "claude", None, 100), Ok(()));
+        assert_eq!(assign_in(h.path(), true, "s1", "claude", 100), Ok(()));
         assert!(book_file(h.path()).is_file(), "reason: book_not_written");
         let bad = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(bad.path().join("state")).unwrap();
         std::fs::write(root(bad.path()), b"not a folder").unwrap();
         assert_eq!(
-            assign_in(bad.path(), true, "s1", "claude", None, 100),
+            assign_in(bad.path(), true, "s1", "claude", 100),
             Err(AssignError::Unwritten),
             "reason: unwritten_book_taken_as_chosen"
         );
@@ -7016,52 +7204,6 @@ mod tests {
             custom,
             Ok("codex:b2".into()),
             "reason: open_ignores_seat_order"
-        );
-    }
-
-    /// §4: each refusal of the table, the order that results, and nothing but the seat's own
-    /// entry changed (3e53b D1).
-    #[test]
-    fn a_seat_s_order_is_checked_and_only_its_own_entry_is_written() {
-        let f = so_fixture();
-        for c in f["seat_acct_order"].as_array().unwrap() {
-            let h = tempfile::tempdir().unwrap();
-            let before = so_book(&f);
-            write_book(h.path(), &before).unwrap();
-            let fam = c["provider"].as_str().unwrap();
-            let ids = (!c["ids"].is_null()).then(|| strs(&c["ids"]));
-            let got = set_seat_order(h.path(), "s_new", fam, ids.clone()).unwrap();
-            let after = read_book(h.path());
-            match c["code"].as_str() {
-                Some(code) => {
-                    assert_eq!(got, Err(code), "reason: seat_order_not_refused {c}");
-                    assert_eq!(after, before, "reason: refused_but_written {c}");
-                }
-                None => {
-                    assert!(got.is_ok(), "{c} {got:?}");
-                    assert_eq!(
-                        after.ordered_with(fam, Some("s_new")),
-                        strs(&c["order"]),
-                        "reason: seat_order_not_used {c}"
-                    );
-                    let (mut a, mut b) = (after.clone(), before.clone());
-                    a.seat_order.remove("s_new");
-                    b.seat_order.remove("s_new");
-                    assert_eq!(a, b, "reason: other_fields_changed {c}");
-                }
-            }
-        }
-        // the same again: unchanged
-        let h = tempfile::tempdir().unwrap();
-        write_book(h.path(), &so_book(&f)).unwrap();
-        let one = Some(vec!["codex:a1".to_owned()]);
-        assert!(matches!(
-            set_seat_order(h.path(), "s1", "codex", one.clone()).unwrap(),
-            Ok(SeatOrderSet::Changed { .. })
-        ));
-        assert_eq!(
-            set_seat_order(h.path(), "s1", "codex", one).unwrap(),
-            Ok(SeatOrderSet::Unchanged)
         );
     }
 
@@ -7107,30 +7249,6 @@ mod tests {
         assert_eq!(
             b.relay_to("codex", "s_custom", "codex:b2", 100, |_| false),
             None
-        );
-    }
-
-    /// §3: a seat opened with an order keeps it and opens on its first account.
-    #[test]
-    fn an_open_with_an_order_keeps_it_and_takes_its_first_account() {
-        let f = so_fixture();
-        let h = tempfile::tempdir().unwrap();
-        write_book(h.path(), &so_book(&f)).unwrap();
-        let order = vec!["codex:b2".to_owned()];
-        assert_eq!(
-            assign_in(h.path(), true, "s9", "codex", Some(&order), 100),
-            Ok(())
-        );
-        let b = read_book(h.path());
-        assert_eq!(
-            b.seats.get("s9").map(String::as_str),
-            Some("codex:b2"),
-            "reason: open_ignores_seat_order"
-        );
-        assert_eq!(
-            b.seat_order.get("s9"),
-            Some(&order),
-            "reason: order_not_kept"
         );
     }
 
@@ -7191,7 +7309,7 @@ mod tests {
     /// nor open a seat with one; only the page's own acts can.
     #[test]
     fn a_conversation_cannot_ask_for_a_seat_s_account_order() {
-        assert!(!crate::assistant::REQUEST_ACTS.contains(&SEAT_ORDER));
+        assert!(!crate::assistant::REQUEST_ACTS.contains(&PIN));
         assert!(!crate::assistant::SEAT_OPEN_FIELDS.contains(&"account_order"));
         assert_eq!(
             crate::assistant::may_request(
@@ -7201,7 +7319,12 @@ mod tests {
             Err(crate::assistant::RequestRefused::Field),
             "reason: conversation_sets_seat_order"
         );
-        assert!(crate::seat_input::PAGE_ACTS.contains(&SEAT_ORDER));
+        assert!(crate::seat_input::PAGE_ACTS.contains(&PIN));
+        // 9ad07 12-15 (乙): the act without a fingerprint is gone
+        assert!(
+            !crate::seat_input::PAGE_ACTS.contains(&SEAT_ORDER_RETIRED),
+            "reason: unfingerprinted_order_act_kept"
+        );
     }
 
     /// LO1 (afb95 B: acct_busy): a seat on the account counts; the first account is every seat

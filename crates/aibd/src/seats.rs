@@ -28,6 +28,9 @@ pub const MAX_BODY: usize = 4 * 1024;
 pub const MAX_NAME: usize = 128;
 /// Longest `Idempotency-Key`.
 pub const MAX_KEY: usize = 128;
+/// An open's `warn` when the page sent `account_order` (9ad07 12-15 乙): not taken, the seat
+/// opens on the family's order; its own account is chosen with the owner's fingerprint after.
+pub const ACCOUNT_ORDER_RETIRED: &str = "account_order_retired";
 pub const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 pub const REPLAYED_HEADER: &str = "idempotent-replayed";
 const CREATE_SCOPE: &str = "POST /api/v1/seats";
@@ -2648,20 +2651,9 @@ pub async fn page_open(
         )
         .into_response();
     }
-    // a seat's own account order (IFACE-seat-account-order §3): checked before anything is
-    // made, with the same fixed reasons as seat_acct_order
-    if let Some(ids) = req.account_order.as_deref() {
-        let book = crate::plugins_page::home_now()
-            .map(|h| crate::account_relay::read_book(&h))
-            .unwrap_or_default();
-        if let Err(reason) = crate::account_relay::seat_order_check(&book, &req.provider, ids) {
-            return Refusal(
-                reason,
-                "account_order: accounts of this brand now, each once, 1 to 8 (claude, codex only); no seat was made",
-            )
-            .into_response();
-        }
-    }
+    // a page's account_order (IFACE-seat-account-order §3) is retired (9ad07 12-15 乙): the
+    // seat opens on the family's order, the answer says so (warn account_order_retired); its
+    // own account is chosen after, with the owner's fingerprint (seat_acct_pin)
     // N-ws-codex-work (5d33a PREREAD-codexwork-1a40bef6 L1): refused before a tree is opened
     // (own_tree / repo register one in the person's .git/worktrees); check_open says it again
     if !works_off_another(&req.provider)
@@ -4119,11 +4111,11 @@ async fn open_checked_inner(
             // Its errors said, not dropped (council seatacct A, 08de5 11-28): a book not written
             // starts nothing (the seat would run on an account no one chose); every account
             // full since the check above is said in the answer
-            match crate::account_relay::assign(
-                &seat_id,
-                &req.provider,
-                req.account_order.as_deref(),
-            ) {
+            // 9ad07 12-15 (乙): an order the page sent is not taken (no fingerprint), only said
+            if req.account_order.is_some() {
+                response["warn"] = serde_json::json!(ACCOUNT_ORDER_RETIRED);
+            }
+            match crate::account_relay::assign(&seat_id, &req.provider) {
                 Ok(()) => {}
                 Err(crate::account_relay::AssignError::Full(until)) => {
                     response["accounts_all_limited_until"] = serde_json::json!(until);
@@ -6084,15 +6076,14 @@ mod tests {
     #[test]
     fn a_host_seat_takes_its_account_order_and_does_not_start_unwritten() {
         let src = include_str!("seats.rs");
-        // (1) the page's order is checked with no word of the mode, and given to the account
-        // step for every seat
+        // (1) a page's order is no longer checked or taken (9ad07 12-15 乙): the open goes on,
+        // the account step is given none and the answer says it was not taken
         let page = &src[src.find("pub async fn page_open(").unwrap()..];
         let page = &page[..page.find("\n}\n").unwrap()];
-        let check = &page[page
-            .find("if let Some(ids) = req.account_order")
-            .expect("check")..];
-        let check = &check[..check.find("seat_order_check(").expect("checked")];
-        assert!(!check.contains("host"), "reason: host_order_refused");
+        assert!(
+            !page.contains(concat!("seat_order_", "check(")),
+            "reason: retired_order_refuses_open"
+        );
         let open = &src[src.find("async fn open_checked_inner(").unwrap()..];
         let open = &open[..open.find("\n}\n").unwrap()];
         let hosts = open.find("db.seat_hosts_set(").expect("hosts kept");
@@ -6103,8 +6094,12 @@ mod tests {
         assert!(hosts < assign && assign < start, "reason: order");
         let step = &open[assign..start];
         assert!(
-            step.contains("req.account_order.as_deref()"),
-            "reason: order_not_given"
+            step.starts_with("crate::account_relay::assign(&seat_id, &req.provider)"),
+            "reason: retired_order_taken"
+        );
+        assert!(
+            open.contains("response[\"warn\"] = serde_json::json!(ACCOUNT_ORDER_RETIRED);"),
+            "reason: retired_order_not_said"
         );
         // (2) not written: archived before it starts, for a host seat as for any
         assert!(

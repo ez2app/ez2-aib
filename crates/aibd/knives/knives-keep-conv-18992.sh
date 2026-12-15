@@ -20,7 +20,7 @@ w() { python3 -I scripts/knife.py "$W" "$1" "$2" \
   --expect-fail the_page_says_the_order_is_the_only_rule \
   -- cargo test -p aibd --locked --test limit_card_page the_page_says_the_order_is_the_only_rule; }
 # KV1 a resumed seat follows the order like a new one (reason: resumed_seat_moved)
-k $'    if keeps_conversation\n        && !book.full' $'    if keeps_conversation && false\n        && !book.full'
+k $'    if keeps_conversation\n        && !back_to_pin' $'    if keeps_conversation && false\n        && !back_to_pin'
 # KV2 a resumed seat stays on an account at its limit (reason: kept_at_limit)
 k $'        && !book.full(&cur, now)\n        && usable(&cur)' $'        && (!book.full(&cur, now) || true)\n        && usable(&cur)'
 # KV3 a resumed seat stays on an account not usable here (reason: kept_when_unusable)

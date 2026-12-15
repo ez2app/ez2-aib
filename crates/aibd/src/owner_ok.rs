@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 63] = [
+pub const ACTIONS: [(&str, &str); 64] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::repos::OP_REGISTER, "登記倉"),
@@ -213,6 +213,10 @@ pub const ACTIONS: [(&str, &str); 63] = [
     (crate::account_relay::OP_ORDER, "改 AI 帳號的接力順序"),
     (crate::account_relay::OP_LOGOUT, "登出一組 AI 帳號"),
     (crate::account_relay::OP_USE, "改之後的席用的 AI 帳號"),
+    (
+        crate::account_relay::OP_PIN,
+        "改這一席用的 AI 帳號(算力來源)",
+    ),
     // AI Dev Flow (FLOW 1.2 做法 r3 §2A)
     (crate::dev_flow_api::OP_ACCEPT, "AI 開發流程:驗收通過"),
     // FLOW 4.1 (做法 r3 §2): the person's 確認草稿 locks one version of a project's draft
@@ -1074,6 +1078,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::account_relay::OP_LOGOUT, Idle::Checked),
     // the account first already is in_use_already before the ask
     (crate::account_relay::OP_USE, Idle::Checked),
+    // the seat's own one already is pinned_already before the ask
+    (crate::account_relay::OP_PIN, Idle::Checked),
     // every press is a new plan the gate made; a plan used once or past its time is refused
     // before the ask (site_op_plan_unknown)
     (crate::site_op_web::OP, Idle::Changes),
@@ -1219,6 +1225,8 @@ pub const WIRED: &[&str] = &[
     crate::account_relay::OP_LOGOUT,
     // r9-3: the account next seats open with, the same level as the order (afb95 A), counted
     crate::account_relay::OP_USE,
+    // SPEC A: one seat's own 算力來源 (whose money it spends), counted as acct_use
+    crate::account_relay::OP_PIN,
     // G3: a site opened / archived on an Ez2 host; the key signs the gate's plan bytes
     // ([`ask_signing`]), the window shows the plan's own action and domain
     crate::site_op_web::OP,
@@ -3882,6 +3890,7 @@ mod tests {
             crate::account_relay::OP_ORDER,
             crate::account_relay::OP_LOGOUT,
             crate::account_relay::OP_USE,
+            crate::account_relay::OP_PIN,
             crate::repo_push::OP,
             crate::pr_open::OP,
             crate::repos::OP_REGISTER,
