@@ -86,7 +86,7 @@ judge '                self.dgrs && !dgrs_on,' '                self.dgrs && (!d
 # PV21 放寬 B: the pass does not ask this machine's dgrs switch (reason: dgrs_switch_not_asked)
 judge $'        crate::seat_input::dgrs_input_on(),\n    )?;' $'        crate::seat_input::dgrs_input_on() || t > 0,\n    )?;'
 # PV25 afb95 N1: a bad total counted (reason: bad_total_counted)
-python3 -I scripts/knife.py "$F" '    if !(total.is_finite() && total >= 0.0) {' '    if !(total.is_finite() || total.is_nan()) {' \
+python3 -I scripts/knife.py "$F" '    if !(add.is_finite() && add >= 0.0) {' '    if !(add.is_finite() || add.is_nan()) {' \
   --expect-fail account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to
 # PV26 afb95 N2: a far time kept (reason: far_reset_kept)
