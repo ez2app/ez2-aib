@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# UL1–UL10 (18992 12-15; DESIGN-usage-limit-relay-18992-1215 §1, 9ad07 from Andy's r40o
+# UL1–UL11 (18992 12-15; DESIGN-usage-limit-relay-18992-1215 §1, 9ad07 from Andy's r40o
 # screenshot): a turn that failed on its account's limit comes back in aibd's words (the account's
 # own name, when it frees in the page's zone), usage_limit on the post, none of the program's
 # English; a 429, a bad key or a failed login keep 「沒做成:<原因>」.
@@ -29,6 +29,8 @@ e2e "$R" '        Some(why) if limit.is_some() => (why.clone(), Vec::new()),' ' 
 words '        let at = i64::try_from(at).ok()?.checked_add(off * 3600)?;' '        let at = i64::try_from(at).ok()?.checked_add(off * 0)?;'
 # UL4 a time made up when none was said (reason: unknown_made_up)
 words '    let when = l.resets_at.and_then(|at| {' '    let when = l.resets_at.or(Some(0)).and_then(|at| {'
+# UL11 an account with no name said as 「」 (afb95 §1 N; reason: empty_name_said)
+words '        Some("") => who.push_str("「(未命名)」"),' '        Some("") => who.push_str("「」"),'
 # UL5 usage_limit not written on the post (reason: usage_limit_not_on_post)
 e2e "$T" '            post_item.insert("usage_limit".into(), l.clone());' '            post_item.insert("usage_limit_x".into(), l.clone());'
 # UL6 usage_limit not read back (reason: usage_limit_not_on_post)

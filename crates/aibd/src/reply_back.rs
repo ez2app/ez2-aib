@@ -387,8 +387,11 @@ pub fn limit_words(l: &crate::account_relay::LimitSaid, tz: &Value) -> String {
         who.push(' ');
     }
     who.push_str("帳號");
-    if let Some(n) = l.label.as_deref().filter(|n| !n.is_empty()) {
-        who.push_str(&format!("「{n}」"));
+    // afb95 §1 N: an account the book has no name for is said so, never 「」
+    match l.label.as_deref() {
+        Some("") => who.push_str("「(未命名)」"),
+        Some(n) => who.push_str(&format!("「{n}」")),
+        None => {}
     }
     let when = l.resets_at.and_then(|at| {
         let off = tz["offset_hours"].as_i64()?;
@@ -447,6 +450,16 @@ mod tests {
             limit_words(&bare, &tz),
             "帳號用量到上限。",
             "reason: unknown_made_up"
+        );
+        let unnamed = LimitSaid {
+            family: Some("codex".into()),
+            label: Some(String::new()),
+            resets_at: None,
+        };
+        assert_eq!(
+            limit_words(&unnamed, &tz),
+            "Codex 帳號「(未命名)」用量到上限。",
+            "reason: empty_name_said"
         );
         assert_eq!(
             limit_item(&full),
