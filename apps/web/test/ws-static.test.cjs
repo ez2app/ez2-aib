@@ -8463,6 +8463,8 @@ const shortcutChecks = (async () => {
     get classList() { const s = String(this.getAttribute('class') || '').split(/\s+/); return { contains: (x) => s.includes(x) }; }
     set nodeValue(v) { if (this.tagName === '#TEXT') { this.text = String(v); this.textSet = (this.textSet || 0) + 1; } }
     replaceChild(nw, old) { const i = this.childNodes.indexOf(old); nw.remove(); old.remove(); this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, nw); nw.parentElement = this; return old; }
+    get parentNode() { return this.parentElement; }
+    get nextSibling() { const p = this.parentElement; if (!p) return null; return p.childNodes[p.childNodes.indexOf(this) + 1] || null; }
     get outerHTML() { const w = new El('x'); w.childNodes = [this]; const h = w.html; w.childNodes = []; return h; }
     hasAttribute(n) { return this.attributes.some((a) => a.name === n); }
     getAttribute(n) { const a = this.attributes.find((x) => x.name === n); return a ? a.value : null; }
@@ -8487,7 +8489,7 @@ const shortcutChecks = (async () => {
   }
   const doc = { activeElement: null, createElement: (t) => new El(t) };
   const ctx = vm.createContext({ document: doc, applySty: (o) => { const v = o.getAttribute('data-sty'); if (v == null) return; o.removeAttribute('data-sty'); o.stySet = v; } });
-  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n/) || [''])[0];
+  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n(?:  const (?:FK_CTL|fkCtl|fkHasCtl) = [^\n]*\n)*/) || [''])[0];
   vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + tlPre + fnSrc('tlRowKey') + fnSrc('tlMorph') + fnSrc('tlPatch') + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet, tlPatch, TLM };', ctx);
   const F = ctx.F;
   ok(typeof F.fkTake === 'function' && typeof F.fkSet === 'function' && typeof F.fkSync === 'function', 'reason: fk_fns_missing');
@@ -8515,7 +8517,7 @@ const shortcutChecks = (async () => {
     root = page(OT); const tl2 = root.querySelectorAll('div')[1]; doc.activeElement = null;
     ok(F.fkSet(root, NT, null, { x: tl2, k: F.fkKey(tl2) }) === false && F.fkSet.t === true && root.querySelectorAll('div')[1] === tl2 && root.replaced === 0, 'reason: fk_keeps_tl_alone');
     root = page(OT); const tl3 = root.querySelectorAll('div')[1];
-    F.fkSet(root, '<div class="w"><section><div id="tl"></div></section></div>', null, { x: tl3, k: F.fkKey(tl3) }); ok(F.fkSet.t === false && root.replaced === 1, 'reason: fk_tl_moved_rebuilds');
+    F.fkSet(root, '<div class="w"><section><div id="tl"></div></section></div>', null, { x: tl3, k: F.fkKey(tl3) }); ok(F.fkSet.t === false && root.html === '<div class="w"><section><div id="tl"></div></section></div>' && !root.all().includes(tl3), 'reason: fk_tl_moved_rebuilds ' + root.html); // 12-15 起:不整頁換新,逐層就地改;捲動節點沒留住
     // aeb5c REVIEW-preview-scroll-0b29656480 M1 FK10′:輸入框已離開頁面(舊樹裡的節點)⇒ 不算它;捲動節點照留(不整塊換)
     { const old = page(OT); const ob = old.querySelectorAll('textarea')[0]; ob.value = 'ab'; old.querySelectorAll('div')[0].remove();
       const r4 = page(OT); const tl4 = r4.querySelectorAll('div')[1]; const k4 = F.fkSet(r4, NT, { x: ob, k: F.fkKey(ob) }, { x: tl4, k: F.fkKey(tl4) });
@@ -8593,12 +8595,32 @@ const shortcutChecks = (async () => {
       const quiet = q4('pp') === pp0 && q4('hd') === hd0 && r4.all().length === all0 && F.TLM.boxMorphed === b0 && r4.replaced === 0;
       const b1 = pp0.childNodes[1].childNodes[1].childNodes[0]; F.fkSet(r4, bx(ppw('a', '閒') + ppw('b', '跑'), row(0)), null, T4);
       ok(quiet && q4('pp') === pp0 && pp0.childNodes[1].childNodes[1].childNodes[0] === b1 && b1.text === '跑' && F.TLM.boxMorphed === b0 + 1 && r4.all().length === all0, 'reason: box_siblings_morphed_not_rebuilt'); }
+    // 整頁逐層配(9ad07 12-15;aeb5c 實量 r40 框 .lcol 整欄每次換新):左右欄一樣就不碰、變一處只改那一處;別的程式塞進來的節點留在原位;
+    // 被別的程式改過屬性的節點,下次照 HTML 改回來(跟以前整塊換新一樣);沒有焦點框、沒有時間線的畫面也一樣
+    { const up = (l, r2, rows2) => '<div class="upper"><div class="lcol"><p class="a">左 ' + l + '</p><p>二</p></div><div class="box ctr"><div id="tl" class="tl">' + rows2 + '</div></div><div class="rcol"><i>' + r2 + '</i></div></div>';
+      const rP = page(up(1, '右', row(0))); const qP = (c) => rP.querySelectorAll('div').find((d) => String(d.getAttribute('class') || '').split(' ').includes(c));
+      const tlP = qP('tl'), TP = { x: tlP, k: F.fkKey(tlP) }; doc.activeElement = null;
+      F.fkSet(rP, up(1, '右', row(0)), null, TP); F.fkSet(rP, up(1, '右', row(0)), null, TP);
+      const l0 = qP('lcol'), r0 = qP('rcol'), all0 = rP.all(); all0.forEach((c) => { c.removedOnce = false; });
+      for (let i = 0; i < 10; i++) F.fkSet(rP, up(1, '右', row(0)), null, TP);
+      const still = rP.all().length === all0.length && all0.every((c) => !c.removedOnce) && qP('lcol') === l0 && qP('rcol') === r0;
+      const i0 = r0.childNodes[0]; F.fkSet(rP, up(1, '右變', row(0)), null, TP);
+      const one = qP('rcol') === r0 && r0.childNodes[0] === i0 && i0.childNodes[0].text === '右變' && qP('lcol') === l0;
+      const box = qP('box'), fo = new El('div'); fo.setAttribute('class', 'frh'); box.appendChild(fo); fo.removedOnce = false;
+      for (let i = 0; i < 3; i++) F.fkSet(rP, up(1, '右變', row(0)), null, TP);
+      const foKept = fo.parentElement === box && !fo.removedOnce && box.childNodes.filter((c) => c === fo).length === 1;
+      const pa = l0.childNodes[0]; pa.setAttribute('class', 'a hacked'); F.fkSet(rP, up(1, '右變', row(0)), null, TP);
+      const reset = l0.childNodes[0] === pa && pa.getAttribute('class') === 'a';
+      const rN = page('<div class="w"><p>一</p><b>二</b></div>'); F.fkSet(rN, '<div class="w"><p>一</p><b>二</b></div>', null, null); const w0 = rN.childNodes[0], b0 = w0.childNodes[1];
+      F.fkSet(rN, '<div class="w"><p>一</p><b>三</b></div>', null, null); const noKeep = rN.childNodes[0] === w0 && w0.childNodes[1] === b0 && b0.childNodes[0].text === '三' && rN.replaced === 0;
+      ok(still && one && foKept && reset && noKeep, 'reason: page_siblings_paired_not_rebuilt ' + JSON.stringify({ still, one, foKept, reset, noKeep, dbg: [rP.all().length, all0.length, all0.filter((c) => c.removedOnce).map((c) => c.tagName + (c.getAttribute ? c.getAttribute('class') : '')), qP('lcol') === l0, rN.replaced, rN.childNodes[0] === w0] })); connectedRoot = root; }
     // 有輸入框的兄弟(送出列)不照 HTML 配:框裡的字、鈕的 disabled 是活的;焦點框沒留住時照舊整塊換新(39ac5 12-15 實跑:送出後框留原字、鈕一直灰)
     { const bs = (d) => '<div class="box ctr"><div id="tl" class="tl">' + row(0) + '</div><div class="send"><textarea id="inp"></textarea><button' + (d ? ' disabled' : '') + '>送出</button></div></div>';
       const r9 = page(bs(false)); const q9 = (c) => r9.querySelectorAll('div').find((d) => String(d.getAttribute('class') || '').split(' ').includes(c)); const tl9 = q9('tl'), T9 = { x: tl9, k: F.fkKey(tl9) }; doc.activeElement = null;
       F.fkSet(r9, bs(false), null, T9); const s0 = q9('send'), i0 = r9.querySelectorAll('textarea')[0]; i0.value = '測一則'; F.fkSet(r9, bs(true), null, T9); F.fkSet(r9, bs(false), null, T9);
       const i1 = r9.querySelectorAll('textarea')[0];
-      ok(q9('send') !== s0 && i1 !== i0 && i1.value !== '測一則' && q9('tl') === tl9, 'reason: box_siblings_with_inputs_rebuilt ' + JSON.stringify({ same: q9('send') === s0, v: i1 && i1.value })); }
+      const bt = r9.querySelectorAll('button')[0];
+      ok(i1 !== i0 && i1.value !== '測一則' && bt.getAttribute('disabled') == null && q9('tl') === tl9, 'reason: box_siblings_with_inputs_rebuilt ' + JSON.stringify({ same: q9('send') === s0, v: i1 && i1.value, d: bt.getAttribute('disabled') })); }
     // 前面補進更早的一則(看更早):有 key 的列一個都不動;沒有 key 的列(靠序號配)不多建節點,只多一則
     { const r3 = page(wrap('')); const tl3 = r3.querySelectorAll('div')[1], T3 = { x: tl3, k: F.fkKey(tl3) };
       const kr = (k) => '<div class="msg" data-mkey="' + k + '"><p>' + k + '</p></div>';
@@ -8633,7 +8655,7 @@ const shortcutChecks = (async () => {
     const s2 = pc.perfSample(Date.parse('2026-12-15T08:01:00Z'));
     ok(a > 0 && b > a && s1.v === 1 && s1.page === 'main' && s1.up_s === 12060 && s1.dom === 2253 && s1.renders === 61 && s1.nodes === 2001 && s1.long_ms === 1234 && s1.tl_fresh === 3 && s1.tl_kept === 97 && s1.heap_mb === 1100 && s1.mem_mb === null && s1.over.join() === 'renders,nodes,mem_mb', 'reason: perf_sample_over ' + JSON.stringify(s1));
     ok(s2.renders === 60 && s2.nodes === 2000 && s2.long_ms === 0 && s2.tl_fresh === 0 && s2.over.length === 0, 'reason: perf_sample_window_resets ' + JSON.stringify(s2));
-    ok(ws.includes('    PERF.r++; // 效能監測:真的重畫了一次\n') && ws.includes('new MutationObserver((ms) => { for (const m of ms) PERF.nodes += m.addedNodes.length; })') && ws.includes("observe({ type: 'longtask', buffered: true })") && ws.includes('setInterval(perfTick, PERF_GAP);') && ws.includes('const PERF_GAP = 60000, PERF_KEEP = 60;') && ws.includes('const PERF_MAX = { renders: 60, nodes: 2000, mem_mb: 1024 };'), 'reason: perf_wired');
+    ok(ws.includes('    PERF.r++; // 效能監測:真的重畫了一次\n') && ws.includes("new MutationObserver((ms) => { for (const m of ms) for (const x of m.addedNodes) PERF.nodes += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); })") && ws.includes("observe({ type: 'longtask', buffered: true })") && ws.includes('setInterval(perfTick, PERF_GAP);') && ws.includes('const PERF_GAP = 60000, PERF_KEEP = 60;') && ws.includes('const PERF_MAX = { renders: 60, nodes: 2000, mem_mb: 1024 };'), 'reason: perf_wired');
     ok(['zh-TW', 'en', 'ja', 'ko'].every((k) => ws.includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { renders: (n) =>')) && ws.includes("b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b);"), 'reason: perf_note_four_languages'); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
@@ -8660,7 +8682,8 @@ const shortcutChecks = (async () => {
   const fallback = (oldH, newH, label, pre) => {
     const root = page(oldH), box = root.querySelectorAll('textarea')[0]; doc.activeElement = box; const Fk = F.fkTake(root); if (pre) pre(box);
     const kept = F.fkSet(root, newH, Fk);
-    ok(kept === false && root.replaced === 1 && root.querySelectorAll('textarea')[0] !== box, 'reason: ' + label + ' ' + JSON.stringify({ kept, rp: root.replaced }));
+    const ex = new El('div'); ex.innerHTML = newH; // 12-15 起:沒留住焦點框時不整塊換新,逐層就地改;結果要跟新的 HTML 一樣、框是新的
+    ok(kept === false && root.html === ex.html && root.querySelectorAll('textarea')[0] !== box, 'reason: ' + label + ' ' + JSON.stringify({ kept, rp: root.replaced, h: root.html }));
   };
   fallback('<div><textarea data-ansfor="c1"></textarea></div>', '<div><textarea data-ansfor="c1"></textarea></div><div><textarea data-ansfor="c1"></textarea></div>', 'fk_ambiguous_falls_back');
   fallback('<div><textarea id="inp"></textarea></div>', '<section><textarea id="inp"></textarea></section>', 'fk_path_tag_mismatch_falls_back');
