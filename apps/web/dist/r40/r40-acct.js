@@ -265,7 +265,7 @@
         + `<label class="ck"><input type="checkbox" data-r40dzstop${z.stop ? ' checked' : ''}> 一併停下正在用它的席</label>`
         + `<label class="ck"><input type="checkbox" data-r40dzre${z.rejoin ? ' checked' : ''}${canRe ? '' : ' disabled'}> 停完直接換下一個帳號接續</label>`;
     box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40dzt" data-r40dzdlg><h2 id="r40dzt">緊急停用 ${esc(z.n)}</h2>${mid}`
-      + '<small>之後要再用,按「重新啟用」(要本人驗證)。</small>'
+      + '<p><small>之後要再用,按「重新啟用」(要本人驗證)。</small></p>'
       + `<div class="acts"><button class="s" type="button" data-r40dzno>取消</button><button class="s red" type="button" data-r40dzok${z.loading || z.err ? ' disabled' : ''}>停用</button></div></div></div>`;
   }
   async function dzDry() {

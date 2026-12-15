@@ -55,3 +55,8 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40srco.on{border-color:#1667d9;box-shadow:0 0 0 1px #1667d9;background:#eef4fe}
 .r40srco:disabled{opacity:.6;cursor:default}
 .r40srcm .bad{color:#b3362d}
+/* 緊急停用確認窗的兩個勾選(r40-acct dzDraw):一列一個、沒勾的圈看得到、不能勾的變淡 */
+.sys[data-r40dzdlg] .ck{display:flex;gap:10px;align-items:center;margin:8px 0;cursor:pointer}
+.sys[data-r40dzdlg] .ck input[type=checkbox]:not(:checked){border-color:#8a8478}
+.sys[data-r40dzdlg] .ck:has(input:disabled){opacity:.45;cursor:default}
+.sys[data-r40dzdlg] ul{margin:6px 0 10px;padding-left:18px}
