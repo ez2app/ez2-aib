@@ -26,13 +26,13 @@ read_ '    let builtin = c.get("builtin").and_then(Value::as_bool) == Some(true)
 # SK5 another program asked (reason: codex_asked)
 read_ '    claude && stream' '    (claude || stream) && stream'
 # SK6 the answer kept as output (reason: answer_kept_as_output)
-wait_ "$O" $'        if stream == "stdout" && crate::seat_skills::heard(&self.session, without_eol(raw)) {\n            return;' $'        if stream == "stdout" && crate::seat_skills::heard(&self.session, without_eol(raw)) && false {\n            return;'
+wait_ crates/aibd/src/session_output.rs $'        if stream == "stdout" && crate::seat_skills::heard(&self.session, without_eol(raw)) {\n            return;' $'        if stream == "stdout" && crate::seat_skills::heard(&self.session, without_eol(raw)) && false {\n            return;'
 # SK7 the first text waits on after the answer came (reason: waited_after_answer)
-wait_ "$K" '        while !self.answered() {' '        while !self.answered() || since.elapsed().as_secs() < 3 {'
+wait_ crates/aibd/src/seat_skills.rs '        while !self.answered() {' '        while !self.answered() || since.elapsed().as_secs() < 3 {'
 # SK8 the wait not measured from the start (reason: waits_past_its_end)
-wait_ "$K" '            .begin(Some(since + crate::timers::SEAT_SKILLS_WAIT.max_lifetime));' '            .begin(Some(Instant::now() + crate::timers::SEAT_SKILLS_WAIT.max_lifetime + (since - since)));'
+wait_ crates/aibd/src/seat_skills.rs '            .begin(Some(since + crate::timers::SEAT_SKILLS_WAIT.max_lifetime));' '            .begin(Some(Instant::now() + crate::timers::SEAT_SKILLS_WAIT.max_lifetime + (since - since)));'
 # SK9 the list not kept under the seat (reason: not_kept_for_seat)
-wait_ "$K" $'        kept().lock().unwrap_or_else(|e| e.into_inner()).insert(\n            seat,\n' $'        kept().lock().unwrap_or_else(|e| e.into_inner()).insert(\n            seat + "-x",\n'
+wait_ crates/aibd/src/seat_skills.rs $'        kept().lock().unwrap_or_else(|e| e.into_inner()).insert(\n            seat,\n' $'        kept().lock().unwrap_or_else(|e| e.into_inner()).insert(\n            seat + "-x",\n'
 # SK10 a name that only looks like aibd's plugin's said aib (reason: look_alike_said_aib)
 read_ '    } else if name.starts_with(AIB_PLUGIN) && aib.iter().any(|a| a == name) {' '    } else if name.starts_with(AIB_PLUGIN) || aib.iter().any(|a| a == name) {'
 # SK11 claude's own said aib or custom (reason: a builtin's origin)
@@ -46,4 +46,4 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   --expect-fail seat_skills::tests::a_preview_reads_no_seats_skills \
   -- cargo test -p aibd --locked --lib seat_skills::tests::a_preview_reads_no_seats_skills
 # SK14 (afb95 N3) the page not told which opening of the seat said them (reason: session_not_said)
-wait_ "$K" '            (crate::sessions::now_rfc3339(), session.to_owned(), list),' '            (crate::sessions::now_rfc3339(), session.to_owned() + "-x", list),'
+wait_ crates/aibd/src/seat_skills.rs '            (crate::sessions::now_rfc3339(), session.to_owned(), list),' '            (crate::sessions::now_rfc3339(), session.to_owned() + "-x", list),'

@@ -32,9 +32,9 @@ p '                lease.push_str(l);' '                lease.push_str(&l[..0]);
 # HE7 the runner's _work dropped from the never-listed names (reason: never_listed_shown)
 p 'pub const NEVER: [&str; 3] = ["rv-18992-", "drafts-18992", "_work"];' 'pub const NEVER: [&str; 3] = ["rv-18992-", "drafts-18992", "_wrk"];'
 # HE8 the remote word lists no bundle (reason: remote_plan_wrong)
-w "$S" 'echo "AIBP bundle ${b##*/} ${k:-x}"; done;' 'echo "AIBP bundl ${b##*/} ${k:-x}"; done;'
+w crates/aibd/src/host_sampler.rs 'echo "AIBP bundle ${b##*/} ${k:-x}"; done;' 'echo "AIBP bundl ${b##*/} ${k:-x}"; done;'
 # HE9 any old folder listed, not only tgt-* (reason: remote_plan_wrong: xb-*/pw, .codex/cache)
-w "$S" "-mindepth 1 -maxdepth 1 -type d -name 'tgt-*' |" "-mindepth 1 -maxdepth 1 -type d -name '[!.]*' |"
+w crates/aibd/src/host_sampler.rs "-mindepth 1 -maxdepth 1 -type d -name 'tgt-*' |" "-mindepth 1 -maxdepth 1 -type d -name '[!.]*' |"
 # HE10 any old file listed, not only *.bundle (reason: remote_plan_wrong: wallpaper.jpg)
-w "$S" "-mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 |" "-mindepth 1 -maxdepth 1 -type f -name '*' -mmin +10080 |"
+w crates/aibd/src/host_sampler.rs "-mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 |" "-mindepth 1 -maxdepth 1 -type f -name '*' -mmin +10080 |"
 echo "knives-host-clean: 全咬"

@@ -31,25 +31,25 @@ store '            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND to_key 
              AND rowid > ?2' '            "SELECT {COLS} FROM messages WHERE thread_id = ?1
              AND rowid > ?2'
 # AF5 a delivery row taken as the edge (reason: after_not_a_post)
-e2e "$F" '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {' '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid)
+e2e crates/aibd/src/threads.rs '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {' '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid)
                 .or_else(|e| if e.0 == StatusCode::BAD_REQUEST { Ok(()) } else { Err(e) })
             {'
 # AF6 another thread's post taken as the edge (reason: after_not_found)
-e2e "$F" '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {' '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid)
+e2e crates/aibd/src/threads.rs '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {' '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid)
                 .or_else(|e| if e.1 == REPLY_NOT_FOUND { Ok(()) } else { Err(e) })
             {'
 # AF7 a delivery row said not found (reason: after_not_a_post)
-e2e "$F" '        Some(Err(StatusCode::BAD_REQUEST)) => {' '        Some(Err(StatusCode::IM_A_TEAPOT)) => {'
+e2e crates/aibd/src/threads.rs '        Some(Err(StatusCode::BAD_REQUEST)) => {' '        Some(Err(StatusCode::IM_A_TEAPOT)) => {'
 # AF8 cursor and after both taken (reason: cursor_and_after)
-e2e "$F" '        (Some(_), Some(_)) => Err((' '        (Some(_), Some(_)) if false => Err(('
+e2e crates/aibd/src/threads.rs '        (Some(_), Some(_)) => Err((' '        (Some(_), Some(_)) if false => Err(('
 # AF9 a bad form read (reason: after_not_a_post)
-e2e "$F" '        (_, Some(a)) if !post_id_ok(&a) => Err((' '        (_, Some(a)) if !post_id_ok(&a) && a.is_empty() => Err(('
+e2e crates/aibd/src/threads.rs '        (_, Some(a)) if !post_id_ok(&a) => Err((' '        (_, Some(a)) if !post_id_ok(&a) && a.is_empty() => Err(('
 # AF10 after not said back (reason: after_not_said)
-e2e "$F" '                o.insert("after".into(), json!(a));' '                o.insert("after".into(), json!(a.is_empty()));'
+e2e crates/aibd/src/threads.rs '                o.insert("after".into(), json!(a));' '                o.insert("after".into(), json!(a.is_empty()));'
 # AF11 after not used: the whole read (reason: after_wrong)
-e2e "$F" '    let newer = after.clone();' '    let newer = after.clone().filter(|_| false);'
+e2e crates/aibd/src/threads.rs '    let newer = after.clone();' '    let newer = after.clone().filter(|_| false);'
 # AF12 a seat's thread_view not given it (reason: seat_after_wrong)
-e2e "$F" '            let after = body.get("after").and_then(Value::as_str).map(str::to_owned);' '            let after = body.get("after").and_then(Value::as_str).map(str::to_owned).filter(String::is_empty);'
+e2e crates/aibd/src/threads.rs '            let after = body.get("after").and_then(Value::as_str).map(str::to_owned);' '            let after = body.get("after").and_then(Value::as_str).map(str::to_owned).filter(String::is_empty);'
 # AF13 the page's GET not given it (reason: after_wrong)
 e2e crates/aibd/src/messages.rs 'view_as(st, s, &thread_id, q.cursor, q.after)' 'view_as(st, s, &thread_id, q.cursor, q.after.filter(|_| false))'
 # AF14 the version does not name it (reason: reads_not_named)

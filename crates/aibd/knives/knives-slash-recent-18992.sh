@@ -12,14 +12,14 @@ qr() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail chat_keep::tests::the_slash_menus_recent_names_are_kept_and_read_back \
   -- cargo test -p aibd --locked --lib chat_keep::tests::the_slash_menus_recent_names_are_kept_and_read_back; }
 # QR1 more than ten kept (reason: past_ten_kept)
-qr "$K" '    if list.len() > SLASH_RECENT_MAX {' '    if list.len() > SLASH_RECENT_MAX + 1 {'
+qr crates/aibd/src/chat_keep.rs '    if list.len() > SLASH_RECENT_MAX {' '    if list.len() > SLASH_RECENT_MAX + 1 {'
 # QR2 a name that is not a command's kept (reason: bad_name_kept)
-qr "$K" '            .filter(|n| slash_name_ok(n))' '            .filter(|n| slash_name_ok(n) || !n.is_empty())'
+qr crates/aibd/src/chat_keep.rs '            .filter(|n| slash_name_ok(n))' '            .filter(|n| slash_name_ok(n) || !n.is_empty())'
 # QR3 a plugin's part not checked (reason: bad_name_kept :x)
-qr "$K" "            crate::skills_page::name_ok(p) && crate::skills_page::name_ok(s) && !s.contains(':')" "            crate::skills_page::name_ok(p) || crate::skills_page::name_ok(s) && !s.contains(':')"
+qr crates/aibd/src/chat_keep.rs "            crate::skills_page::name_ok(p) && crate::skills_page::name_ok(s) && !s.contains(':')" "            crate::skills_page::name_ok(p) || crate::skills_page::name_ok(s) && !s.contains(':')"
 # QR4 a name kept twice (reason: not_kept)
-qr "$K" '        if !names.iter().any(|x| x == n) {' '        if !names.iter().any(|x| x == n) || !n.is_empty() {'
+qr crates/aibd/src/chat_keep.rs '        if !names.iter().any(|x| x == n) {' '        if !names.iter().any(|x| x == n) || !n.is_empty() {'
 # QR5 the read gives something else (reason: none_yet_not_empty / not_kept)
-qr "$K" '            Ok(json!({ "names": load(dir)?.slash_recent }))' '            Ok(json!({ "names": load(dir)?.cats }))'
+qr crates/aibd/src/chat_keep.rs '            Ok(json!({ "names": load(dir)?.slash_recent }))' '            Ok(json!({ "names": load(dir)?.cats }))'
 # QR6 not on the page's list (the built-in page's act; reason: act listed)
-qr "$I" '    crate::chat_keep::SLASH_RECENT_SET,' '    // crate::chat_keep::SLASH_RECENT_SET,'
+qr crates/aibd/src/seat_input.rs '    crate::chat_keep::SLASH_RECENT_SET,' '    // crate::chat_keep::SLASH_RECENT_SET,'

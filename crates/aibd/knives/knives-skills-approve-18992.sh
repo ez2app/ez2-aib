@@ -33,8 +33,8 @@ sv_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   -- cargo test -p aibd --locked --lib skills_page::tests::a_save_or_a_turn_on_with_its_sha_is_approved; }
 S=crates/aibd/src/skills_page.rs
 # AV7 saved from the page, still 「有新版」 (reason: saved_said_newer)
-sv_ "$S" '            crate::seat_plugins::approve_saved(data, r, name);' '            let _ = (data, r, name);'
+sv_ crates/aibd/src/skills_page.rs '            crate::seat_plugins::approve_saved(data, r, name);' '            let _ = (data, r, name);'
 # AV8 turned on with another SHA, approved all the same (reason: wrong_sha_approved)
-sv_ "$S" '                if crate::seat_plugins::accept(data, r, name, c).is_err() {' '                if crate::seat_plugins::accept(data, r, name, &crate::seat_plugins::tree_of(&crate::seat_plugins::read_tree(&r.source.join(name)).unwrap_or_default())).is_err() && !c.is_empty() {'
+sv_ crates/aibd/src/skills_page.rs '                if crate::seat_plugins::accept(data, r, name, c).is_err() {' '                if crate::seat_plugins::accept(data, r, name, &crate::seat_plugins::tree_of(&crate::seat_plugins::read_tree(&r.source.join(name)).unwrap_or_default())).is_err() && !c.is_empty() {'
 # AV9 a file the save did not show approved with it (reason: unseen_file_approved)
-sv_ "$K" '        Some(old) => others(old) != others(&files),' '        Some(old) => others(old) != others(old),'
+sv_ crates/aibd/src/seat_plugins.rs '        Some(old) => others(old) != others(&files),' '        Some(old) => others(old) != others(old),'
