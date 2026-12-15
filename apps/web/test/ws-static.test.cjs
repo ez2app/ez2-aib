@@ -12762,6 +12762,8 @@ lateChecks.push((async () => {
     ok(c.W('seat_37c47104f13158c1') === 'AIB 夥伴' && c.W('seat_ab12c00000000000') === '小明' && c.W('seat_d1d1d00000000000') === 'seat_d1d1d00000000000', 'reason: r40_at_menu_shows_seat_id');
     ok(c.N('@AIB 夥伴 看一下') === '@seat_37c47104f13158c1  看一下' && c.N('@同名 甲 好') === '@同名 甲 好' && ws.includes('  function targets(text) {\n    text = atNorm(text);'), 'reason: r40_at_name_not_sent ' + c.N('@AIB 夥伴 看一下'));
   }
+  // 9ad07 12-15:表情照 r40b 畫(八個),aibd 沒有 reaction ⇒ 選了說還沒接上、不改本頁資料
+  ok(cg.includes('<div class="gz-pk">${[\'👍\',\'❤️\',\'😂\',\'😮\',\'😢\',\'🙏\',\'🎉\',\'🤔\']') && cg.includes("function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}"), 'reason: r40_react_fakes_a_click');
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }

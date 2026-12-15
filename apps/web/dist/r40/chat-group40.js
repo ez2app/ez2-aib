@@ -95,7 +95,7 @@ const files=(L)=>{for(const f of L)if(/^image\//.test(f.type)){const r=new FileR
 document.addEventListener('paste',(e)=>{const L=[...(e.clipboardData?.files||[])].filter((f)=>/^image\//.test(f.type));if(L.length&&!box.hidden){e.preventDefault();e.stopPropagation();files(L)}},true);
 document.addEventListener('dragover',(e)=>{if(!box.hidden)e.preventDefault()},true);
 document.addEventListener('drop',(e)=>{if(e.dataTransfer?.files.length&&!box.hidden){e.preventDefault();e.stopPropagation();files(e.dataTransfer.files)}},true);
-function react(b){const v=b.dataset.gzrx,i=v.indexOf(':'),m=PO.find((x)=>x.id===v.slice(0,i)),e=v.slice(i+1);m.rx=m.rx||[];const j=m.rx.findIndex((r)=>r[0]===e&&r[1]==='andy');j<0?m.rx.push([e,'andy',Date.now()]):m.rx.splice(j,1);card(null);draw()}
+function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}const v=b.dataset.gzrx,i=v.indexOf(':'),m=PO.find((x)=>x.id===v.slice(0,i)),e=v.slice(i+1);m.rx=m.rx||[];const j=m.rx.findIndex((r)=>r[0]===e&&r[1]==='andy');j<0?m.rx.push([e,'andy',Date.now()]):m.rx.splice(j,1);card(null);draw()}
 /* 收這一則(或整串):盯住被點的那一則的上緣,收完它還在原地 */
 function fold1(k){const x=Q(`[data-id="${k}"]`,list)||Q(`[data-k="${k}"]`,list),top=box.getBoundingClientRect().top,y=x?Math.max(x.getBoundingClientRect().top,top+34):0;stick=false;off.add(k);shut.add(k);pin.delete(k);keepShut();draw();const z=Q(`[data-gzopen="${k}"]`,list);if(z){box.scrollTop+=z.getBoundingClientRect().top-y;z.focus({preventScroll:true})}sv=box.scrollTop;stick=atEnd();if(stick)mine=box.scrollTop;bars()}
 function tapFold(b){if(String(getSelection())||b.closest('.gz-ty'))return;const x=b.closest('[data-id]');if(x)fold1(x.dataset.id)}
