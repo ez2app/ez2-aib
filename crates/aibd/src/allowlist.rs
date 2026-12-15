@@ -708,6 +708,34 @@ pub fn seat_owned(name: &str) -> bool {
         || env_name_eq(SEAT_CODE_ENV, name)
 }
 
+/// A name aibd itself sets on a seat's start after the gate (`seats.rs`: `seat_git_env` /
+/// `work_git_env`, `work_audit::git_identity`, a work seat's `PATH`): a seat asks for no env, so
+/// at a queued seat's dequeue these are aibd's, not asked for, and the gate does not judge them
+/// again (9ad07 12-16 andymini: every queued seat ended `policy_refused` once every seat got
+/// `GIT_CONFIG_*`, 548a00a29).
+pub fn seat_set_after_gate(name: &str) -> bool {
+    const NAMES: [&str; 8] = [
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_TERMINAL_PROMPT",
+        "GIT_CONFIG_COUNT",
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+        "PATH",
+    ];
+    let numbered = |prefix: &str| {
+        name.len() > prefix.len()
+            && name
+                .get(..prefix.len())
+                .is_some_and(|p| env_name_eq(p, prefix))
+            && name[prefix.len()..].bytes().all(|b| b.is_ascii_digit())
+    };
+    NAMES.iter().any(|n| env_name_eq(n, name))
+        || numbered("GIT_CONFIG_KEY_")
+        || numbered("GIT_CONFIG_VALUE_")
+}
+
 pub fn env_allowed<'a>(
     p: &SessionPolicy,
     mut names: impl Iterator<Item = &'a str>,
@@ -830,6 +858,36 @@ mod tests {
 
     /// B4-1b-2b: the env names aibd sets for a seat are refused from a request, even when
     /// the policy file lists them (a session cannot pass itself off as another seat's).
+    /// 9ad07 12-16: what aibd sets on a seat's start after the gate, and nothing a request
+    /// might name besides
+    #[test]
+    fn the_names_aibd_gives_a_seat_after_the_gate() {
+        let seat = crate::seats::seat_git_env(false, std::path::Path::new("/h"));
+        let work = crate::seats::work_git_env(std::path::Path::new("/h"));
+        for (k, _) in seat.iter().chain(&work) {
+            assert!(seat_set_after_gate(k), "reason: git_env_regated {k}");
+        }
+        for k in [
+            "GIT_AUTHOR_EMAIL",
+            "GIT_COMMITTER_NAME",
+            "PATH",
+            "GIT_CONFIG_KEY_12",
+        ] {
+            assert!(seat_set_after_gate(k), "reason: set_after_gate {k}");
+        }
+        for k in [
+            "GIT_CONFIG_KEY_",
+            "GIT_CONFIG_KEY_1x",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_SSH_COMMAND",
+            "AIB_SEAT_ID",
+            "MY_VAR",
+            "GIT_CONFIG_VALUE",
+        ] {
+            assert!(!seat_set_after_gate(k), "reason: not_aibds {k}");
+        }
+    }
+
     #[test]
     fn a_seat_s_own_env_names_are_never_allowed_from_a_request() {
         let p = SessionPolicy {

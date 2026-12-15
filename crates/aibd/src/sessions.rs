@@ -2571,11 +2571,14 @@ impl Sessions {
         };
         let mut argv = q.rec.argv.clone();
         argv[0] = asked.clone();
-        // the seat's own names were set by aibd after the gate (B4-1b-2b), never asked for
+        // the seat's own names were set by aibd after the gate (B4-1b-2b), never asked for; nor
+        // the git / PATH names aibd gives a seat's start (a seat asks for no env)
+        let seat = q.rec.seat_id.is_some();
         let env = q
             .env
             .iter()
             .filter(|(k, _)| !allowlist::seat_owned(k))
+            .filter(|(k, _)| !(seat && allowlist::seat_set_after_gate(k)))
             .cloned()
             .collect();
         let req = Request {
