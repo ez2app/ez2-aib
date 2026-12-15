@@ -146,6 +146,19 @@ pub fn is_unread(item: &Map<String, Value>) -> bool {
     )
 }
 
+/// Whether a message is still open to its receiver: what its seat_inbox lists
+/// (aib_store `open_to`: queued, delivered or read, and not failed). Read is open: a seat that
+/// looked at its inbox has not closed its letters (9ad07 12-15: 27 open, the page said 0).
+pub fn is_open(item: &Map<String, Value>) -> bool {
+    let listed = matches!(
+        item.get("status")
+            .and_then(Value::as_str)
+            .and_then(Status::parse),
+        Some(Status::Queued | Status::Delivered | Status::Read)
+    );
+    listed && item.get("failed").and_then(Value::as_bool) != Some(true)
+}
+
 /// The message object of interface r1; `body` only when `with_body`; `unread` for `me`.
 pub fn object(row: &MessageRow, me: &str, with_body: bool) -> Value {
     let st = status_of(row);
@@ -1067,9 +1080,14 @@ pub const INBOX: &str = "message_inbox";
 /// words is still open until its redeliver fails it; and whatever else writes a row for a host
 /// seat one day is not read by it either). A user folder page's row is not the owner's.
 pub fn host_inbox_shows(r: &MessageRow) -> bool {
-    r.from_key.starts_with("human:")
-        && r.item.get("sender_kind").and_then(Value::as_str) == Some("human")
-        && r.item.get("user_page").and_then(Value::as_bool) != Some(true)
+    host_inbox_shows_of(&r.from_key, &r.item)
+}
+
+/// [`host_inbox_shows`] of a message's sender and item (the counts read facts, not rows).
+pub fn host_inbox_shows_of(from_key: &str, item: &Map<String, Value>) -> bool {
+    from_key.starts_with("human:")
+        && item.get("sender_kind").and_then(Value::as_str) == Some("human")
+        && item.get("user_page").and_then(Value::as_bool) != Some(true)
 }
 
 /// Whether a host seat reads this row by its id (`message_read` gives the text back; 3e53b

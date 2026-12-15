@@ -11183,6 +11183,72 @@ mod tests {
         text(&v["project"]["id"])
     }
 
+    /// 39ac5 r40: the board names every AI that ever filed a ticket on a project, once each with
+    /// its last time, the latest first; the person's tickets are no AI's; a project nobody
+    /// worked on names none.
+    #[test]
+    fn the_board_names_every_ai_that_worked_on_a_project_latest_first() {
+        let h = here();
+        let p = h.project();
+        let fruit = id_of(h.page(&add(&p, "Fruit", "s1")));
+        let pear = id_of(h.page(&add_under(&p, &fruit, "Pear", "u1")));
+        let plum = id_of(h.page(&add_under(&p, &fruit, "Plum", "u2")));
+        ok(h.page(&assign(&pear, "write", A, "w-pear")));
+        ok(h.page(&assign(&plum, "write", B, "w-plum")));
+        let at = |seat: &str, body: &Value, now: &str| {
+            let mut f = h.fresh_as(TICKET_ID_PREFIX);
+            f.now = now.to_owned();
+            ok(seat_answer(&h.cx(true), seat, &h.naming(body), f));
+        };
+        at(
+            A,
+            &file(&pear, "claim", "mine", "c1"),
+            "2026-12-11T09:01:00.000Z",
+        );
+        at(
+            B,
+            &file(&plum, "claim", "mine", "c2"),
+            "2026-12-11T09:02:00.000Z",
+        );
+        at(
+            A,
+            &file(&pear, "done", DONE_TEXT, "d1"),
+            "2026-12-11T09:03:00.000Z",
+        );
+        // the person's verdict is a ticket too, and no AI's
+        let body = accept(&pear, VERDICT_OK, "v1");
+        let t = asked(h.page(&body));
+        ok(h.page(&with_ticket(&body, &t)));
+        let board = board_of(&h);
+        let row = board
+            .iter()
+            .find(|r| r["id"] == json!(p))
+            .expect("reason: no_row");
+        let ever: Vec<(String, String)> = row["ai_ever"]
+            .as_array()
+            .expect("reason: no_ai_ever")
+            .iter()
+            .map(|a| (text(&a["seat"]), text(&a["at"])))
+            .collect();
+        let want = vec![
+            (A.to_owned(), "2026-12-11T09:03:00.000Z".to_owned()),
+            (B.to_owned(), "2026-12-11T09:02:00.000Z".to_owned()),
+        ];
+        assert_eq!(ever, want, "reason: ai_ever");
+        for a in row["ai_ever"].as_array().expect("reason: no_ai_ever") {
+            assert!(
+                a.get("persona_name").is_some(),
+                "reason: no_persona_name {a}"
+            );
+        }
+        let q = second_project(&h);
+        let other = board_of(&h)
+            .into_iter()
+            .find(|r| r["id"] == json!(q))
+            .expect("reason: no_second");
+        assert_eq!(other["ai_ever"], json!([]), "reason: other_projects_ai");
+    }
+
     /// 3.3.1: the tree's rows are the items 5.1.4 reads, each parent before what is under it;
     /// a small item put aside is `cancelled` with what is under it, never `running`, and its
     /// tasks count nowhere; a task accepted is `done` and counts in its small item and the

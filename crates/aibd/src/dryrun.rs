@@ -84,6 +84,7 @@ pub const RUNS_DRY: &[&str] = &[
     crate::disk_clean::EMPTY,
     crate::disk_clean::LOG,
     crate::account_relay::LIST,
+    crate::seat_skills::LIST,
     crate::seat_rank::SHOW,
     crate::brain_note::LIST,
     crate::perm_tpl::LIST,

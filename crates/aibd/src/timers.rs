@@ -341,6 +341,13 @@ pub static SEAT_INPUT_WRITE_WAIT: Timer = Timer::operation(
     "only while a typed text is written to a seat's stdin: wait for the write, answer 202 delivery pending at 5 s (S89-input L1, 5d33a / 0eed7; M1 on 29e68425)",
 );
 
+pub static SEAT_SKILLS_WAIT: Timer = Timer::operation(
+    "seat.skills_wait",
+    secs(3),
+    secs(3),
+    "only while a claude seat's first text waits for the answer to aibd's initialize (its skill list, DESIGN-seat-skills-18992-1215): woken by the answer, give up 3 s after the session started and write the text all the same",
+);
+
 /// One machine's probe for GET /api/v1/hosts: at the limit its ssh is killed.
 pub static HOSTS_PROBE_WAIT: Timer = Timer::operation(
     "hosts.probe_wait",
@@ -711,6 +718,7 @@ pub static ALL: &[&Timer] = &[
     &DRIVE_ACT_CHILD_WAIT,
     &DRIVE_ACT_OUT_WAIT,
     &SEAT_INPUT_WRITE_WAIT,
+    &SEAT_SKILLS_WAIT,
     &HOSTS_PROBE_WAIT,
     &ACCOUNT_KEY_LOGIN,
     &ACCOUNT_LOGOUT,

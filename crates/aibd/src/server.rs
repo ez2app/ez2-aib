@@ -333,6 +333,29 @@ pub async fn run(
     // a preview takes the passes its parent hands down stdin (Andy 11-19 08:5x)
     if crate::preview::is_preview() {
         crate::preview::read_passes(pairing.clone());
+        // 用量上限 §3: the parent's accounts, when it handed a snapshot that reads
+        let took = tokio::task::spawn_blocking(|| {
+            crate::plugins_page::home_now()
+                .and_then(|h| crate::account_relay::take_parent_accounts(&h))
+        })
+        .await
+        .ok()
+        .flatten();
+        tracing::info!(took = took.is_some(), "preview: the parent's accounts");
+    }
+    // Andy 12-15 18:2x 「可歸零」: the key spend the old way counted, cleared once (not in a
+    // preview: its book is its own and holds no key)
+    if !crate::preview::is_preview() {
+        let reset = tokio::task::spawn_blocking(|| {
+            crate::plugins_page::home_now()
+                .map(|h| crate::account_relay::reset_spend_once(&h, None))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(r) = reset {
+            tracing::info!(reset = ?r, "account book: the key spend reset of 12-15");
+        }
     }
     if channel == crate::pairing::ConfirmChannel::TouchId {
         // every start checks the key (stored public key, asks for the owner, own files); a key
