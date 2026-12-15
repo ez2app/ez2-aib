@@ -152,6 +152,7 @@ for (const t of acts) {
   // 頁面效能回報(9ad07 12-15;SPEC-page-perf-39ac5-1215,aibd 半由 001c4 / 18992 做):頁面看 version.acts 有它才送,沒有就只留在這一頁。合進來後拿掉這行
   if (t === 'page_perf_report' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then("), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 帳號緊急停用(18992 42e4ee1177 feat/acct-disable-18992-1215,9ad07 12-15 說可以先接):頁面看 version.acts 有它才畫可按的鈕、才送,沒有就灰著寫還沒有。合進來後拿掉這行
+  if (t === 'seat_skills' && !rust.includes('"' + t + '"')) { ok(ws.includes("    if (hasAct('seat_skills') !== true) return Promise.resolve();"), 'reason: branch_only_act_not_gated ' + t); continue; } // 18992 3e013bea95,還沒進這條分支的 aibd
   if (/^acct_(disable|enable)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const stopB = off ? (arHas('acct_enable') ?") && ws.includes(": arHas('acct_disable') ? `<button type=\"button\" class=\"k n\" data-ardis="), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
@@ -11703,7 +11704,7 @@ const shortcutChecks = (async () => {
       esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), errText: (e) => 'err:' + (e && e.code),
       hasAct: (t) => (o.acts === undefined ? null : o.acts.includes(t)), imeBusy: (e) => !!e.isComposing, seatById: (id) => seats[id] || null,
       targets: (t) => (o.targets || []).map((k) => seats[k]),
-      act: (t, body) => { acts.push([t, body]); return o.fail ? Promise.reject({ code: o.fail }) : Promise.resolve(o.res || { state: 'ok', skills: SKS }); },
+      act: (t, body) => { acts.push([t, body]); if (t === 'seat_skills') return o.sskFail ? Promise.reject({ code: o.sskFail }) : Promise.resolve((o.ssk || {})[body.seat_id] || { skills: null, why: 'not_said' }); return o.fail ? Promise.reject({ code: o.fail }) : Promise.resolve(o.res || { state: 'ok', skills: SKS }); },
       document: { getElementById: (id) => (id === 'inp' ? inp : id === 'slpop' ? pop : null), querySelector: () => null } });
     c.globalThis = c;
     vm.runInContext(ws.slice(a, b) + 'this.F = { SL, slTyped, slKey, slPut, slPopHtml, slItems };', c);
@@ -11758,6 +11759,24 @@ const shortcutChecks = (async () => {
     const fl = mkS({ acts: ['skill_list'], fail: 'boom' }); fl.type('/'); await flushS(); fl.type('/x'); await flushS();
     ok(/讀不到 skill 清單:err:boom/.test(fl.pop.outerHTML) && fl.acts.length === 1, 'reason: slash_load_error_reason ' + fl.pop.outerHTML + ' ' + fl.acts.length);
     const cn = mkS({ acts: ['skill_list'], S: { mode: 's2' }, res: { state: 'ok', skills: SKS.slice(0, 2) } }); cn.type('/'); await flushS(); ok(/只有 Claude 的席用得到/.test(cn.pop.outerHTML), 'reason: slash_provider_reason ' + cn.pop.outerHTML);
+    // Andy 12-15(經 9ad07)兩組:「AIB 指令」+「這位 AI 的 skill」(18992 3e013bea95 seat_skills;兩組同名只列在 AIB 指令;名字 / 說明 / 提示當純文字)
+    const OWN = { s1: { seat_id: 's1', skills: [{ name: 'compact', desc: '壓縮對話', hint: '<指示>', aliases: [], kind: 'builtin' }, { name: 'review-pr', desc: '同名', kind: 'custom' }, { name: 'my-cmd', desc: '<b>x</b>', aliases: ['mc'], kind: 'custom' }] }, s2: { seat_id: 's2', skills: [{ name: 'codex-own', desc: 'c', kind: 'custom' }] } };
+    const g = mkS({ acts: ['skill_list', 'seat_skills'], ssk: OWN }); g.type('/'); await flushS(); await flushS();
+    const gh = g.pop.outerHTML, ia = gh.indexOf('>AIB 指令<'), ib = gh.indexOf('>這位 AI 的 skill<');
+    ok(ia > 0 && ib > ia && JSON.stringify(names(gh)) === '["refactor","review-pr","compact","my-cmd"]' && gh.indexOf('data-slpick="compact"') > ib && (gh.match(/<em class="slkind">自訂<\/em>/g) || []).length === 1 && gh.includes('<i class="slhint">&lt;指示&gt;</i>') && gh.includes('&lt;b&gt;x&lt;/b&gt;') && JSON.stringify(g.acts.filter((x) => x[0] === 'seat_skills')) === '[["seat_skills",{"seat_id":"s1"}]]', 'reason: slash_two_groups ' + gh);
+    g.type('/mc'); ok(JSON.stringify(names(g.pop.outerHTML)) === '["my-cmd"]' && !g.pop.outerHTML.includes('AIB 指令'), 'reason: slash_own_alias_filter ' + g.pop.outerHTML);
+    g.type('/'); g.F.slKey(kev('ArrowDown')); g.F.slKey(kev('ArrowDown')); g.F.slKey(kev('ArrowDown'));
+    ok(g.F.slKey(kev('Enter')) === true && g.inp.value === '/my-cmd ' && g.acts.filter((x) => x[0] === 'seat_skills').length === 1, 'reason: slash_own_pick ' + JSON.stringify(g.inp.value) + ' ' + g.acts.length);
+    const ns1 = mkS({ acts: ['skill_list', 'seat_skills'] }); ns1.type('/'); await flushS(); await flushS();
+    ok(/這一席沒提供/.test(ns1.pop.outerHTML), 'reason: slash_own_not_said ' + ns1.pop.outerHTML);
+    const na = mkS({ acts: ['skill_list'] }); na.type('/'); await flushS();
+    ok(/這一版 AIB 還不會列 AI 自己的 skill/.test(na.pop.outerHTML) && !na.acts.some((x) => x[0] === 'seat_skills'), 'reason: slash_own_no_act ' + na.pop.outerHTML);
+    const sf = mkS({ acts: ['skill_list', 'seat_skills'], sskFail: 'page_only' }); sf.type('/'); await flushS(); await flushS();
+    ok(/讀不到這位 AI 的 skill:err:page_only/.test(sf.pop.outerHTML), 'reason: slash_own_error ' + sf.pop.outerHTML);
+    const s0 = mkS({ acts: ['skill_list', 'seat_skills'], S: { mode: 'shared' }, ssk: OWN }); s0.type('/'); await flushS();
+    ok(/先 @ 一位 AI,才列得出它自己的 skill/.test(s0.pop.outerHTML) && !s0.acts.some((x) => x[0] === 'seat_skills'), 'reason: slash_own_shared_no_target ' + s0.pop.outerHTML);
+    const s2 = mkS({ acts: ['skill_list', 'seat_skills'], S: { mode: 'shared' }, ssk: OWN, targets: ['s1', 's2'] }); s2.type('@甲 @乙 /'); await flushS(); await flushS();
+    ok(s2.pop.outerHTML.includes('>這幾位 AI 的 skill<') && names(s2.pop.outerHTML).includes('codex-own') && names(s2.pop.outerHTML).includes('compact') && s2.acts.filter((x) => x[0] === 'seat_skills').length === 2, 'reason: slash_own_shared_targets ' + names(s2.pop.outerHTML));
   })());
   // 接線:輸入框打字叫 slTyped;keydown 第一件就問 slKey;點清單一項 = slPut;席位視窗與共同對話都有清單的位置
   ok(ws.includes("    slTyped(e.target); // r10 打「/」叫出 skill 清單") && ws.includes("    if (slKey(e)) { e.preventDefault(); e.stopPropagation(); return; }") && ws.includes("const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick);"), 'reason: slash_not_wired');

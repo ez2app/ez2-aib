@@ -7375,10 +7375,48 @@
     return T.length ? [...new Set(T.map((s) => String(s.provider || '').toLowerCase()))] : null;
   }
   const slOn = (x, P) => { const en = (Array.isArray(x.enabled_for) ? x.enabled_for : []).map((p) => String(p).toLowerCase()), on = (p) => en.includes(p) || (p === 'claude' && x.kind === 'linked'); return P ? P.some(on) : en.length > 0 || x.kind === 'linked'; };
+  // Andy 12-15(經 9ad07):清單分兩組 ——「AIB 指令」(上面 skill_list 那份)與「這位 AI 的 skill」(那一席的 AI 自己說的 skill / 指令;
+  // 18992 3e013bea95 act seat_skills {seat_id} → {skills:[{name, desc, hint, aliases, kind: builtin|custom}]};沒說過 = {skills:null, why:'not_said'};頁面限定)。
+  // 席位視窗 = 這一席;共同對話 = @ 到的那幾席(沒 @ 誰不列,寫一行叫人先 @)。兩組都有的名字只列在「AIB 指令」。選了一樣放進「/<名字> 」,照一般文字送
+  const SSK = {}, SSK_TTL = 60000, SSK_RETRY = 8000, SSK_MAX = 300;
+  function slSeatIds(text) {
+    if (slWhere() === 'seat') return [S.mode];
+    const T = typeof targets === 'function' ? targets(text) : [];
+    return [...new Set(T.map((s) => s && s.seat_id).filter(Boolean))];
+  }
+  function sskLoad(ids) {
+    if (hasAct('seat_skills') !== true) return Promise.resolve();
+    return Promise.all(ids.map((id) => {
+      const o = SSK[id] || (SSK[id] = { list: undefined, why: '', err: '', at: 0, busy: false });
+      if (o.busy || (o.at && Date.now() - o.at < (o.list ? SSK_TTL : SSK_RETRY))) return null; // 還沒說(席剛開)隔幾秒可以再問;說過了一分鐘內不重讀
+      o.busy = true;
+      return act('seat_skills', { seat_id: id }).then((r) => {
+        o.list = Array.isArray(r && r.skills) ? r.skills.filter((x) => x && typeof x.name === 'string' && x.name).slice(0, SSK_MAX) : null; o.why = String((r && r.why) || ''); o.err = '';
+      }, (e) => { o.err = errText(e); }).then(() => { o.busy = false; o.at = Date.now(); });
+    }));
+  }
+  const slHit = (q, x, desc, al) => !q || x.name.toLowerCase().includes(q) || String(desc || '').toLowerCase().includes(q) || (Array.isArray(al) && al.some((a) => String(a).toLowerCase().includes(q)));
   function slItems() {
-    const P = slProvs(SL.ctx), q = SL.q.toLowerCase(), hit = (x) => !q || x.name.toLowerCase().includes(q) || String(x.description || '').toLowerCase().includes(q);
-    const pre = (x) => (q && x.name.toLowerCase().startsWith(q) ? 0 : 1);
-    return (SL.list || []).filter((x) => slOn(x, P) && hit(x)).sort((a, b) => pre(a) - pre(b) || a.name.localeCompare(b.name)).slice(0, SL_MAX);
+    const P = slProvs(SL.ctx), q = SL.q.toLowerCase();
+    const pre = (x) => (q && x.name.toLowerCase().startsWith(q) ? 0 : 1), ord = (a, b) => pre(a) - pre(b) || a.name.localeCompare(b.name);
+    const A = (SL.list || []).filter((x) => slOn(x, P) && slHit(q, x, x.description)).sort(ord).slice(0, SL_MAX).map((x) => Object.assign({ g: 'a' }, x));
+    const have = new Set((SL.list || []).filter((x) => slOn(x, P)).map((x) => x.name.toLowerCase())), seen = new Set(), B = [];
+    for (const id of slSeatIds(SL.ctx)) for (const x of (SSK[id] && SSK[id].list) || []) {
+      const k = x.name.toLowerCase(); if (have.has(k) || seen.has(k) || !slHit(q, x, x.desc, x.aliases)) continue;
+      seen.add(k); B.push({ g: 's', name: x.name, description: String(x.desc || ''), hint: String(x.hint || ''), kind: x.kind === 'builtin' ? 'builtin' : 'custom' });
+    }
+    return A.concat(B.sort(ord).slice(0, SL_MAX));
+  }
+  // 「這位 AI 的 skill」那組沒有項目時的一行
+  function sskWhy() {
+    if (hasAct('seat_skills') !== true) return '這一版 AIB 還不會列 AI 自己的 skill(要新版 AIB)';
+    const ids = slSeatIds(SL.ctx);
+    if (!ids.length) return '先 @ 一位 AI,才列得出它自己的 skill';
+    const O = ids.map((id) => SSK[id]);
+    if (O.some((o) => !o || (o.list === undefined && !o.err))) return '讀這位 AI 的 skill 中…';
+    const bad = O.find((o) => o.err); if (bad) return '讀不到這位 AI 的 skill:' + bad.err;
+    if (O.every((o) => o.list == null)) return '這一席沒提供(Claude 的席開好幾秒後才會說;其他 AI 還不會說)';
+    return '這位 AI 沒有另外的 skill';
   }
   function slWhy() {
     if (SL.state === 'no_act') return '這一版 AIB 還沒有 skill 清單(要新版 AIB)';
@@ -7392,10 +7430,13 @@
   const SL_NONE = '<div class="slpop" id="slpop" hidden></div>'; // 關著也留一個空位:清單長在工具列上面,縮圖列照舊緊貼輸入框
   function slPopHtml() {
     if (!SL.open || SL.mode !== S.mode || !slWhere()) return SL_NONE;
-    const L = slItems();
-    if (!L.length) return SL.q && SL.list && !SL.err ? SL_NONE : `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單"><div class="slwhy">${esc(slWhy())}</div></div>`; // 打了字沒有符合 = 不擋眼(例:打路徑)
-    const sel = Math.min(SL.sel, L.length - 1);
-    return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${L.map((x, k) => `<div class="slr${k === sel ? ' on' : ''}" role="option" aria-selected="${k === sel}" data-slpick="${esc(x.name)}"><b>/${esc(x.name)}</b><small>${esc(String(x.description || '').replace(/\s+/g, ' ').slice(0, 160))}</small></div>`).join('')}<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div></div>`;
+    const L = slItems(), A = L.filter((x) => x.g === 'a'), B = L.filter((x) => x.g === 's');
+    const sel = Math.min(SL.sel, L.length - 1), many = slSeatIds(SL.ctx).length > 1;
+    const row = (x, k) => `<div class="slr${k === sel ? ' on' : ''}" role="option" aria-selected="${k === sel}" data-slpick="${esc(x.name)}"><b>/${esc(x.name)}</b>${x.hint ? `<i class="slhint">${esc(x.hint.replace(/\s+/g, ' ').slice(0, 60))}</i>` : ''}${x.g === 's' && x.kind === 'custom' ? '<em class="slkind">自訂</em>' : ''}<small>${esc(String(x.description || '').replace(/\s+/g, ' ').slice(0, 160))}</small></div>`;
+    const grp = (t, X, off, why, fine) => (X.length || !SL.q || !fine ? `<div class="slg" role="presentation">${esc(t)}</div>${X.length ? X.map((x, k) => row(x, k + off)).join('') : `<div class="slwhy">${esc(why())}</div>`}` : '');
+    const body = grp('AIB 指令', A, 0, slWhy, !!SL.list && !SL.err) + grp(many ? '這幾位 AI 的 skill' : '這位 AI 的 skill', B, A.length, sskWhy, !/^讀不到/.test(sskWhy()));
+    if (!body) return SL_NONE; // 打了字兩組都沒有符合 = 不擋眼(例:打路徑);打了字時,沒符合的那組只在讀不到時寫原因
+    return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${body}${L.length ? '<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div>' : ''}</div>`;
   }
   // 只換清單那一塊(打字中不整頁重畫,不掉焦點、不吃注音)
   function slPaint() {
@@ -7409,7 +7450,7 @@
     if (!m) { if (SL.open) { SL.open = false; slPaint(); } return; }
     if (SL.q !== m[2] || !SL.open) SL.sel = 0;
     SL.q = m[2]; SL.ctx = before; SL.mode = S.mode; SL.open = true;
-    slPaint(); slLoad().then(() => { if (SL.open) slPaint(); });
+    slPaint(); slLoad().then(() => { if (SL.open) slPaint(); }); sskLoad(slSeatIds(SL.ctx)).then(() => { if (SL.open) slPaint(); });
   }
   // 把游標前的「(@甲 )/字」換成「/<名字> (@甲 )」:/ 一定在最前面(在 @ 後面的不會執行);游標放在後面;草稿照輸入框的 input 事件記
   function slPut(name) {

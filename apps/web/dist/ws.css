@@ -2751,6 +2751,10 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .slpop .slr.on,.slpop .slr:hover{background:color-mix(in srgb,var(--gold) 12%,var(--panel))}
 .slpop[hidden]{display:none}
 .slpop .slwhy{padding:6px 10px;color:var(--dim);font-size:12px}
+.slpop .slg{padding:6px 10px 2px;color:var(--dim);font-size:11px;font-weight:600;letter-spacing:.04em}
+.slpop .slg~.slg{margin-top:4px;border-top:1px solid color-mix(in srgb,var(--gold2) 30%,transparent);padding-top:8px}
+.slpop .slr .slhint{font-style:normal;color:var(--dim);white-space:nowrap;font-size:12px}
+.slpop .slr .slkind{font-style:normal;font-size:10px;padding:0 5px;border:1px solid var(--line,#555);border-radius:6px;color:var(--dim);white-space:nowrap}
 .slpop .slft{position:sticky;bottom:0;padding:4px 10px 2px;margin-top:4px;border-top:1px solid var(--line2);background:var(--panel);color:var(--dim);font-size:11px}
 /* 管這個站的 AI:網站細節裡的一區;名字與按鈕一列,確認與選角色在同一位底下展開 */
 .bnd{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.bnd>*{padding:8px 10px}.bnd>*+*{border-top:1px solid var(--line2)}

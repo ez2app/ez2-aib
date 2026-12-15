@@ -158,3 +158,11 @@ k ws.js "if (L.length < SEG_N && !(r.more_after === true && L.length)) break;" "
 k ws.js "'?after=' + (n - 1) + '&limit=1');" "'?after=' + (n - 1) + '&limit=1' + outMb());"
 # CK74 截掉的那一行當成「太大不顯示」(out_truncated_row)
 k ws.js "    if (p.truncated === true) {" "    if (false) {"
+# CK75 兩組同名也列在「這位 AI 的 skill」(slash_two_groups;Andy 12-15 經 9ad07,18992 3e013bea95 seat_skills)
+k ws.js "if (have.has(k) || seen.has(k) || !slHit(q, x, x.desc, x.aliases)) continue;" "if (seen.has(k) || !slHit(q, x, x.desc, x.aliases)) continue;"
+# CK76 打別名篩不到(slash_own_alias_filter)
+k ws.js " || (Array.isArray(al) && al.some((a) => String(a).toLowerCase().includes(q)));" ";"
+# CK77 這一席沒說過也寫成「沒有另外的 skill」(slash_own_not_said)
+k ws.js "    if (O.every((o) => o.list == null)) return" "    if (false) return"
+# CK78 共同對話 @ 了席也不列它們的 skill(slash_own_shared_targets)
+k ws.js "    return [...new Set(T.map((s) => s && s.seat_id).filter(Boolean))];" "    return [];"
