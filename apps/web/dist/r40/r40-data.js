@@ -12,8 +12,7 @@
     'people.hist': { why: 'no_backend', say: '一位 AI 做過哪些專案' },
     'brain.folder': { why: 'no_backend', say: '第二大腦對到哪個資料夾' },
     tok: { why: 'no_backend', say: '每一席每小時的 token' },
-    'flow.tree': { why: 'not_wired', say: '開發流程的樹(要接 /api/v1/dev-flow/tree)' },
-    'flow.date': { why: 'not_wired', say: '開發流程外掛那一列的日期與項數' },
+    'flow.date': { why: 'not_wired', say: '開發流程外掛那一列的日期與任務數(這版 AIB 沒有開發流程看板)' },
     'people.role': { why: 'no_backend', say: '人的角色(寫程式 / 審查 / 驗收);人格卡沒有這一欄' },
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
@@ -53,6 +52,20 @@
     const B = bd && Array.isArray(bd.projects) ? new Map(bd.projects.filter((x) => x && x.id != null).map((x) => [String(x.id), x])) : null;
     return ((b && b.projects) || []).map((p) => { const r = B && B.get(String(p.id)); return { id: String(p.id), t: String(p.name || ''), d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: DASH }; });
   };
+  // K16:左欄「AI 開發流程外掛」的樹(39ac5 12-15,9ad07 定，原 R40_TODO flow.tree):每個開發流程專案一組 → 大項 → 小項;
+  //   小項的站 = 那個專案規章的格子(r40-flow-core.js,和流程頁同一份;不寫死十站):co 站名、s 每站 0 還沒到 / 1 有任務在這站或過了 / 2 底下任務都過了,
+  //   g = 底下有任務正在做的那一站。沒有任何項目的專案不列(專案頁已經列了)。外框的 tnode 讀 n.lv(層的名字)、n.co(站名)。
+  function flowGroup(no, p, T, keys, names) {
+    const FC = window.r40flowcore, at = (n) => { if (n.k === '任務') return T.live[n.no]; for (const t of n.kids) if (T.live[t.no] != null) return T.live[t.no]; return undefined; };
+    const leaf = (n) => { const o = { no: n.no, n: n.name, lv: n.k, s: FC.stUp(keys, n).slice(), co: names }; const g = at(n); if (g != null) o.g = g; return o; };
+    return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '專案', c: T.top.kids.map((n) => (n.k === '大項' ? { no: n.no, n: n.name, lv: '大項', c: n.kids.map(leaf) } : leaf(n))) };
+  }
+  // 「AI 開發流程外掛」那一列(原 R40_TODO flow.date):d = 看板上所有專案最後一步裡最新的(還沒走過一步 = 空，外框寫「沒有使用紀錄」);k = 全部任務數。看板讀不到 = DASH
+  const flowRow = (bd) => {
+    if (!bd || !Array.isArray(bd.projects)) return { d: DASH, k: DASH };
+    const at = bd.projects.map((x) => (x && x.last_at) || '').filter((v) => Number.isFinite(Date.parse(v))).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+    return { d: at ? fmt(at) : '', k: String(bd.projects.reduce((a, x) => a + (x && Number.isFinite(x.total) ? x.total : 0), 0)) };
+  };
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
   function people(pb, sb, ssb) {
     const seats = (sb && sb.seats) || [];
@@ -70,17 +83,22 @@
   // K3:brains → {uid: name}
   const brains = (b) => Object.fromEntries(((b && b.brains) || []).map((x) => [String(x.uid), String(x.name || x.uid)]));
 
+  const FT = [], FPJ = {};
+  let FROW = { d: DASH, k: DASH };
   const api = {
     D: { asof: '', projects: [], people: [], brains: {} },
     TK: { at: '', h: {} },
     VN: { cur: '', at: '', next: '' },
     TODO: R40_TODO,
     real: false,
-    flowTree: () => [],
+    // 外框一載入就拿這個陣列(AF.kids);讀到樹以後就地換內容再 draw()(不換陣列本身)
+    flowTree: () => FT,
+    flowRow: () => FROW,
+    flowPj: (no) => FPJ[no] || '',
     // 還沒接上的格子:畫「—」,按下去跳一行
     todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${TODO_TEXT['zh-TW']}">${DASH}</span>` : ''),
     isTodo: (key) => !!R40_TODO[key],
-    _conv: { projects, people, brains }, // ws-static 在 vm 裡實跑這三支
+    _conv: { projects, people, brains, flowGroup, flowRow }, // ws-static 在 vm 裡實跑這幾支
   };
   window.r40data = api;
 
@@ -182,8 +200,46 @@
     new MutationObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; markDash(app); }); }).observe(app, { subtree: true, childList: true, characterData: true });
   }
 
+  // K16 的讀法(只讀 GET):外框載好以後在背景讀，不擋外框。每個專案的 tree + items(同時最多 4 個專案)、規章各讀一次;
+  //   先畫樹(站都還是 0),再讀每個任務的卡(同時最多 6 張)補站的狀態，再畫一次。一個專案讀不到就不列它，記在 r40data.flowErr。
+  const DF = '/api/v1/dev-flow';
+  const pool = async (L, n, f) => { let i = 0; await Promise.all(Array.from({ length: Math.min(n, L.length) }, async () => { while (i < L.length) { const k = i++; await f(L[k], k); } })); };
+  async function flowFill(pj, g = get) {
+    const FC = window.r40flowcore; if (!FC) return;
+    const L = ((pj && pj.projects) || []).filter((p) => p && p.id != null), books = {}, got = [];
+    const book = (id) => books[id] || (books[id] = g(`${DF}/rulebooks/${encodeURIComponent(id)}`).catch((e) => { api.flowErr.push(String(e.message || e)); return null; }));
+    await pool(L, 4, async (p, i) => {
+      try {
+        const id = encodeURIComponent(String(p.id)), [tb, ib] = await Promise.all([g(`${DF}/projects/${id}/tree`), g(`${DF}/projects/${id}/items`)]);
+        if (!tb || !Array.isArray(tb.rows) || !tb.rows.length) return;
+        const B = await book((ib && ib.rulebook) || p.ruleset || 'builtin:general'), keys = FC.cellKeys(B);
+        got[i] = { p, T: FC.tree(p, tb, ib, keys), keys, names: FC.cols(B) };
+      } catch (e) { api.flowErr.push(String(e.message || e)); }
+    });
+    const G = got.filter(Boolean);
+    const put = () => {
+      const out = G.map((x, i) => flowGroup(String(i + 1), x.p, x.T, x.keys, x.names));
+      for (const k of Object.keys(FPJ)) delete FPJ[k];
+      G.forEach((x, i) => { FPJ[String(i + 1)] = String(x.p.id); });
+      FT.splice(0, FT.length, ...out);
+      if (typeof draw === 'function') draw();
+    };
+    if (!G.length) return;
+    put();
+    const tasks = G.flatMap((x) => [...x.T.node.values()].filter((n) => n.k === '任務').map((n) => [x, n]));
+    await pool(tasks, 6, async ([x, n]) => { try { n.st = FC.stOfCard(x.keys, await g(`${DF}/items/${encodeURIComponent(n.id)}/card`)); } catch (e) { api.flowErr.push(String(e.message || e)); } });
+    if (tasks.length) put();
+  }
+  api.flowErr = [];
+  api._flowFill = flowFill;
+
   function afterShell() {
     watchDash();
+    // 左欄「AI 開發流程外掛」的樹(K16):共用的 r40-flow-core.js 載好才讀
+    const fc = document.createElement('script');
+    fc.src = 'r40-flow-core.js';
+    fc.onload = () => { flowFill(api._pj).catch((e) => api.flowErr.push(String(e.message || e))); };
+    document.body.append(fc);
     /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, liveModel, sdKeep, close, to, notify, draw, chatSeat, last, TABS, CW */
     models(MODELS, api._ver);
     // shell.js 一載入就用 r40b 的清單挑了預設模型:換成真的清單以後,挑不到的改成那一家的第一個(可能是「—」)
@@ -306,6 +362,8 @@
     fillFull(se);
     const vs = document.getElementById('ver');
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
+    api._pj = pj;
+    FROW = flowRow(bd);
     api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj, bd), people: people(pe, se, ss), brains: brains(br) };
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
     api.real = api.D.people.some((a) => a.s.length) || api.D.projects.length > 0;

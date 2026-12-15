@@ -134,6 +134,7 @@ fs.writeFileSync(path.join(out, 'flow.html'), `${head.trim().replace('<html lang
 <link rel="stylesheet" href="r40-extra.css">
 <script src="../aib-page.js"></script>
 <script src="r40-st.js"></script>
+<script src="r40-flow-core.js"></script>
 <script src="r40-flow-data.js"></script>
 ${markup}
 </html>

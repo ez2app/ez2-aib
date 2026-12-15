@@ -169,6 +169,24 @@ k r40-data.js "projects: projects(pj, bd), people:" "projects: projects(pj), peo
 k r40-data.js "(r && r.last_at ? fmt(r.last_at) : '')" "(r && r.last_at ? fmt(r.last_at) : fmt(new Date().toISOString()))"
 # RS76 左上更新燈又寫死黃(正式版也亮黃)(r40_update_light_by_kind)
 k shell.js "<div class=\"brandt big hasnew\${VN.kind==='green'?'':' upd-yellow'} " "<div class=\"brandt big hasnew upd-yellow "
+# RS77 沒有任何項目的專案也列成一組(r40_flow_tree_groups)
+k r40-data.js "if (!tb || !Array.isArray(tb.rows) || !tb.rows.length) return;" "if (!tb) return;"
+# RS78 左欄的專案那一層又叫「大項」(r40_flow_tree_groups)
+k r40-data.js "return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '專案'," "return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '大項',"
+# RS79 讀了樹就停，不讀任務卡補站的狀態(r40_flow_tree_reads)
+k r40-data.js "    if (tasks.length) put();" "    void tasks;"
+# RS80 那一列的日期拿第一個專案的，不是最新的(r40_flow_row)
+k r40-data.js ".sort((a, b) => Date.parse(b) - Date.parse(a))[0];" "[0];"
+# RS81 小項又寫死「/ 10」(r40_shell_tree_real_stations)
+k shell.js "\${dn(n)} / \${n.s.length}" "\${dn(n)} / 10"
+# RS82 百分比又照十站算(七站的規章到不了 100%)(r40_shell_tree_pc_by_length)
+k shell.js "a+(x.s.length?dn(x)/x.s.length:0),0)/L.length*100)" "a+dn(x),0)/L.length*10)"
+# RS83 按樹裡別的專案不帶 pj,流程頁開錯專案(r40_shell_tree_split_rules)
+k shell.js "return pj?{op:'node',no:g.length>2?g.pop():'',pj}:" "return pj?{op:'node',no:g.pop()}:"
+# RS84 流程頁收到別的專案也照舊交給 flow.js(在這個專案裡找同編號)(r40_flow_other_project_reopens)
+k r40-flow-data.js "|| m.pj === api.project) return;" ") return;"
+# RS85 小項的站不照底下任務算(全 0)(r40_flow_core_st_up)
+k r40-flow-core.js "n.st = stOfKids(keys, n.kids.map((k) => stUp(keys, k))); return n.st;" "n.st = keys.map(() => 0); return n.st;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

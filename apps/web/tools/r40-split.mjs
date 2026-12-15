@@ -156,6 +156,17 @@ js = once(js, "function brandt(){", "/* 39ac5 12-15(b58db 轉 9ad07):燈色照 V
 js = once(js, '<div class="brandt big hasnew upd-yellow ${VN.seen?', "<div class=\"brandt big hasnew${VN.kind==='green'?'':' upd-yellow'} ${VN.seen?", 'S24b');
 js = once(js, 'aria-label="AIB · 目前版本 ${cur} · 有預覽版 ${VN.next}"', "aria-label=\"AIB · 目前版本 ${cur} · ${VN.kind==='green'?'有新版本':'有預覽版'} ${VN.next}\"", 'S24c');
 js = once(js, '<div class="ulist"><div class="ul upd-yellow"><i aria-hidden="true">預覽</i>預覽版 <b>${VN.next}</b></div></div>', "<div class=\"ulist\">${VN.kind==='green'?`<div class=\"ul upd-green\"><i aria-hidden=\"true\">✓</i>正式版 <b>${VN.next}</b></div>`:`<div class=\"ul upd-yellow\"><i aria-hidden=\"true\">預覽</i>預覽版 <b>${VN.next}</b></div>`}</div>", 'S24d');
+// S25(9ad07 12-15,R40_TODO flow.tree / flow.date):左欄「AI 開發流程外掛」的樹 = 每個專案一組 → 大項 → 小項(r40-data.js K16)。
+//   層的名字讀 n.lv、站讀 n.co(那個專案的真規章，不寫死十站;沒有就照 r40b 的 CO)、幾站過了 / 百分比照 n.s 的長度;
+//   那一列 = r40data.flowRow()(最新的最後一步 + 全部任務數);按樹裡別的專案帶 pj(r40data.flowPj),流程頁換成那個專案
+js = once(js, "{id:'aiflow',t:AF.t,d:'—',k:'—'}", "{id:'aiflow',t:AF.t,...r40data.flowRow()}", "S25a");
+js = once(js, "${p.k?` · ${p.k==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.count'):p.k} 位 AI 做過`:''}", "${p.k?` · ${p.id==='aiflow'?(p.k==='—'?r40data.todo('flow.date'):'共 '+p.k+' 個任務'):(p.k==='—'?r40data.todo('proj.count'):p.k)+' 位 AI 做過'}`:''}", "S25b");
+js = once(js, "pc=L=>L.length?Math.round(L.reduce((a,x)=>a+dn(x),0)/L.length*10):0", "pc=L=>L.length?Math.round(L.reduce((a,x)=>a+(x.s.length?dn(x)/x.s.length:0),0)/L.length*100):0", "S25c");
+js = once(js, "dn(n)===10?'ok'", "n.s.length&&dn(n)===n.s.length?'ok'", "S25d");
+js = once(js, "['','大項','小項','任務'][d]", "(n.lv||['','大項','小項','任務'][d])", "S25e");
+js = once(js, "${dn(n)} / 10", "${dn(n)} / ${n.s.length}", "S25f");
+js = once(js, "${CO.map((c,i)=>`<li class=\"s${n.s[i]}", "${(n.co||CO).map((c,i)=>`<li class=\"s${n.s[i]}", "S25g");
+js = once(js, "if(id.startsWith('aiflow/'))return{op:'node',no:id.split('/').pop()};", "if(id.startsWith('aiflow/')){const g=id.split('/'),pj=r40data.flowPj?.(g[1]);return pj?{op:'node',no:g.length>2?g.pop():'',pj}:{op:'node',no:g.pop()}}", "S25h");
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;

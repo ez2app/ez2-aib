@@ -13345,7 +13345,7 @@ lateChecks.push((async () => {
     // 9ad07 12-15 記憶體:流程頁按 × 拿掉的預覽圖當場 revoke(送出的還掛在記錄上，不收);createObjectURL 只有這一處
     { const fj = r('flow.js'); ok(fj.includes('q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}') && fj.split('URL.createObjectURL(').length === 2 && fj.split('URL.revokeObjectURL(').length === 2, 'reason: r40_flow_att_revoked'); }
     ok(r('shell.js').includes('<span>${esc(d.n)}.${i+1} ${esc(x)}</span>') && !r('shell.js').includes('${d.n}.'), 'reason: r40_flow_list_esc'); }
-  ok(r('shell.js').includes("(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p.d.slice(0,16))") && r('shell.js').includes("${p.k==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.count'):p.k} 位 AI 做過"), 'reason: r40_todo_marked_proj');
+  ok(r('shell.js').includes("(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p.d.slice(0,16))") && r('shell.js').includes("${p.id==='aiflow'?(p.k==='—'?r40data.todo('flow.date'):'共 '+p.k+' 個任務'):(p.k==='—'?r40data.todo('proj.count'):p.k)+' 位 AI 做過'}"), 'reason: r40_todo_marked_proj');
   ok(/\n:root\{--bar:0px\}\n/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_no_toolbar_gap');
   ok(r('shell.js').includes("<dd>${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>") && r('shell.js').includes("安裝於 ${VN.at||r40data.todo('ver.at')}") && !r('shell.js').includes(":'還沒設'}</dd><dt>最近"), 'reason: r40_todo_marked_people');
   { const sh = r('shell.js'), rd = r('r40-data.js');
@@ -13491,6 +13491,43 @@ lateChecks.push((async () => {
     const pjb = C.projects({ projects: [{ id: 'p1', name: 'a' }, { id: 'p2', name: 'b' }, { id: 'p3', name: 'c' }] }, { projects: [{ id: 'p1', last_at: '2026-12-15T03:04:05Z' }, { id: 'p2' }] });
     ok(/^2026-12-15 \d\d:04/.test(pjb[0].d) && pjb[1].d === '' && pjb[2].d === '' && pjb.every((x) => x.k === '—') && !/created_at/.test(dat.slice(dat.indexOf('const projects = '), dat.indexOf('const projects = ') + 600)), 'reason: r40_conv_project_date_from_board ' + JSON.stringify(pjb));
     ok(dat.includes("get('/api/v1/dev-flow/board').catch(() => null)") && dat.includes('projects: projects(pj, bd), people:') && !dat.includes("'people.cat'"), 'reason: r40_project_date_wired');
+    // flow.tree / flow.date(39ac5 12-15,9ad07 定):左欄「AI 開發流程外掛」= 每個專案一組 → 大項 → 小項,站照那個專案的真規章(r40-flow-core.js 共用);
+    //   那一列 = 看板上最新的最後一步 + 全部任務數。aibd 用流程層同一份 fixtures(dev-flow-reads.json)在 vm 裡實跑。
+    ok(r('flow.html').indexOf('<script src="r40-flow-core.js"></script>') > 0 && r('flow.html').indexOf('<script src="r40-flow-core.js"></script>') < r('flow.html').indexOf('<script src="r40-flow-data.js"></script>') && read('apps/web/tools/r40-flow.mjs').includes('<script src="r40-flow-core.js"></script>\n<script src="r40-flow-data.js"></script>'), 'reason: r40_flow_core_loaded_first');
+    ok(!/function (tree|stOfCard|stOfKids)\(/.test(r('r40-flow-data.js')) && r('r40-flow-data.js').includes('= window.r40flowcore;') && !/function (tree|stOfCard|stOfKids)\(/.test(dat) && dat.includes("fc.src = 'r40-flow-core.js';"), 'reason: r40_flow_core_shared');
+    ok(!('flow.tree' in box.r40data.TODO) && 'flow.date' in box.r40data.TODO && box.r40data.flowTree() === box.r40data.flowTree(), 'reason: r40_flow_tree_todo_gone');
+    { const fr = C.flowRow({ projects: [{ id: 'a', last_at: '2026-12-14T01:00:00Z', total: 3 }, { id: 'b', last_at: '2026-12-15T02:30:00Z', total: 4 }, { id: 'c', total: 0 }] });
+      ok(/^2026-12-15 \d\d:30/.test(fr.d) && fr.k === '7' && JSON.stringify(C.flowRow({ projects: [{ id: 'a', total: 2 }] })) === '{"d":"","k":"2"}' && JSON.stringify(C.flowRow(null)) === '{"d":"—","k":"—"}', 'reason: r40_flow_row ' + JSON.stringify(fr)); }
+    { const FXs = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/r40-flow/dev-flow-reads.json'), 'utf8'));
+      vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-flow-core.js'), 'utf8'), box);
+      let drawn = 0; box.draw = () => { drawn++; };
+      const seen = [], g = async (p) => { seen.push(p); if (p.includes('/projects/empty/')) return p.endsWith('/tree') ? { rows: [] } : { items: [] }; if (p.includes('/projects/bad/')) throw new Error(p + ' 500'); const v = FXs.get[decodeURIComponent(p)] || FXs.get[p]; if (!v || v.status !== 200) throw new Error('fixture ' + p); return v.body; };
+      lateChecks.push((async () => {
+        const FT = box.r40data.flowTree();
+        await box.r40data._flowFill({ projects: [{ id: 'empty', name: '空的' }, { id: FXs.project, name: '真專案' }, { id: 'bad', name: '壞的' }] }, g);
+        const G = FT[0] || {}, big = G.c || [], small = big.flatMap((b) => b.c || []), cols7 = '領任務,寫做法,審做法,寫程式,交完成單,審成果(另一個 AI),回頭看';
+        ok(FT.length === 1 && G.no === '1' && G.lv === '專案' && G.n === '真專案' && box.r40data.flowPj('1') === FXs.project && box.r40data.flowPj('2') === '', 'reason: r40_flow_tree_groups ' + JSON.stringify(FT).slice(0, 300));
+        ok(JSON.stringify(big.map((b) => [b.no, b.lv])) === '[["1","大項"],["2","大項"]]' && JSON.stringify(small.map((x) => [x.no, x.lv])) === '[["1.1","小項"],["2.1","小項"]]' && small.every((x) => !x.c && x.co.join() === cols7 && x.s.length === 7 && x.s.every((v) => v === 0 || v === 1 || v === 2)), 'reason: r40_flow_tree_shape ' + JSON.stringify(small));
+        const FC = box.r40flowcore, keys = FC.cellKeys(FXs.get['/api/v1/dev-flow/rulebooks/builtin:general'].body), rows = FXs.get['/api/v1/dev-flow/projects/' + FXs.project + '/tree'].body.rows;
+        const kidsOf = (pid) => rows.filter((x) => x.parent === pid && x.task).map((x) => FC.stOfCard(keys, FXs.get['/api/v1/dev-flow/items/' + x.id + '/card'].body));
+        const smallRows = rows.filter((x) => x.level === 2 && !x.task);
+        const up = { k: '小項', kids: [{ k: '任務', st: [2, 1, 0] }, { k: '任務', st: [2, 2, 0] }] }, upBig = { k: '大項', kids: [up, { k: '小項', kids: [] }] };
+        ok(JSON.stringify(FC.stUp(['a', 'b', 'c'], upBig)) === '[1,1,0]' && JSON.stringify(up.st) === '[2,1,0]' && JSON.stringify(upBig.kids[1].st) === '[0,0,0]', 'reason: r40_flow_core_st_up');
+        ok(smallRows.length === 2 && JSON.stringify(small.map((x) => x.s)) === JSON.stringify(smallRows.map((x) => FC.stOfKids(keys, kidsOf(x.id)))), 'reason: r40_flow_tree_st_from_cards ' + JSON.stringify(small.map((x) => x.s)));
+        ok(drawn === 2 && seen.filter((p) => p.endsWith('/card')).length === rows.filter((x) => x.task).length && seen.filter((p) => p.includes('/rulebooks/')).length === 1 && box.r40data.flowErr.some((e) => e.includes('/projects/bad/')), 'reason: r40_flow_tree_reads ' + drawn + ' ' + JSON.stringify(seen));
+      })());
+    }
+    // 外框那一邊(r40-split S25):層名讀 n.lv、站讀 n.co、幾站 / 百分比照 n.s 的長度(七站的規章也能 100%);樹裡別的專案帶 pj
+    { const sj = r('shell.js'), sp = read('apps/web/tools/r40-split.mjs');
+      ok(sj.includes("{id:'aiflow',t:AF.t,...r40data.flowRow()}") && sj.includes("(n.lv||['','大項','小項','任務'][d])") && sj.includes('${dn(n)} / ${n.s.length}') && sj.includes('${(n.co||CO).map((c,i)=>') && !sj.includes('${dn(n)} / 10') && !sj.includes("dn(n)===10?'ok'"), 'reason: r40_shell_tree_real_stations');
+      ok(sj.includes("const g=id.split('/'),pj=r40data.flowPj?.(g[1]);return pj?{op:'node',no:g.length>2?g.pop():'',pj}:{op:'node',no:g.pop()}") && ['S25a', 'S25b', 'S25c', 'S25d', 'S25e', 'S25f', 'S25g', 'S25h'].every((k) => sp.includes('"' + k + '"')), 'reason: r40_shell_tree_split_rules');
+      const ln = sj.split('\n').find((l) => l.startsWith('const slv=n=>'));
+      const F = ln && new Function(ln + ';return {pc,stt};')();
+      const seven = (k) => ({ s: Array.from({ length: 7 }, (_, i) => (i < k ? 2 : 0)) });
+      ok(!!F && F.stt(seven(7)) === 'ok' && F.stt(seven(3)) === 'half' && F.stt(seven(0)) === 'no' && F.stt({ s: [] }) === 'no' && F.pc([seven(7)]) === 100 && F.pc([seven(7), seven(0)]) === 50 && F.pc([{ s: [] }]) === 0 && F.pc([{ s: [2, 2, 2, 2, 2, 0, 0, 0, 0, 0] }]) === 50, 'reason: r40_shell_tree_pc_by_length'); }
+    // 流程頁收到別的專案(pj)就換成那個專案重開，讀完跳到那一項;同一個專案照舊交給 flow.js
+    { const fd = r('r40-flow-data.js');
+      ok(fd.includes("if (!m || m.op !== 'node' || !m.pj || !/^[A-Za-z0-9_-]{1,80}$/.test(String(m.pj)) || m.pj === api.project) return;") && fd.includes("location.replace('flow.html?project=' + encodeURIComponent(m.pj)") && fd.includes('window.draw(1); jump(); }'), 'reason: r40_flow_other_project_reopens'); }
     const pe = C.people({ personas: [{ uid: 'u1', display_name: '甲', usual_brain: 'b1' }, { uid: 'u2', display_name: '乙' }] }, { seats: [
       { seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' }, provider: 'claude', model: 'm1', mode: 'dgrs', updated_at: '2026-12-10T01:00:00Z' },
       { seat_id: 'seat_cccc3333dddd4444', state: 'ARCHIVED', persona: { uid: 'u1' }, provider: 'codex', model: 'm2', mode: 'safe', updated_at: '2026-12-12T01:00:00Z' },
@@ -13518,7 +13555,7 @@ lateChecks.push((async () => {
   const added = [];
   const box = { sessionStorage: { getItem: () => '' }, location: { search: '' }, URLSearchParams, setTimeout, Promise,
     document: { readyState: 'complete', scripts: [], body: { appendChild: (s) => { added.push(s.src); setTimeout(() => s.onload && s.onload(), 0); } }, createElement: (t) => ({ tag: t, dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }), addEventListener() {} } };
-  box.window = box; vm.runInNewContext(fdat, box);
+  box.window = box; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-flow-core.js'), 'utf8'), box); vm.runInNewContext(fdat, box); // 共用轉換先載(flow.html 的順序)
   const api = box.r40flow, C = api && api._conv;
   ok(!!C && typeof api.load === 'function' && typeof api.fill === 'function', 'reason: r40_flow_conv_missing');
   ok(Object.values(api.TODO).every((v) => /^(no_backend|not_wired|loading)$/.test(v.why) && v.say.length > 2), 'reason: r40_flow_todo_table');
