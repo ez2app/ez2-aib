@@ -13306,9 +13306,12 @@ lateChecks.push((async () => {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
     ok(/if \(!tok\(\)\) return toPair\(\);/.test(rd) && rd.includes("location.replace('/?to=r40' + h)") && !rd.includes('請從 AIB 打開'), 'reason: r40_shell_no_token_pairs');
     ok(/e\.status === 401\) \{ try \{ sessionStorage\.removeItem\(KEY\).*?\} return toPair\(\);/.test(rd), 'reason: r40_shell_401_pairs');
-    ok(/S\.paired = true; S\.pair = null; PAIR_HOLD\.on = false;\n\s*if \(await r40Go\(\)\) return;/.test(ws), 'reason: r40_paired_goes_shell');
-    const g = ws.slice(ws.indexOf('async function r40Go()'), ws.indexOf('async function tick(force)'));
-    ok(g.includes("q.get('to') === 'r40' || inPreview()") && g.includes(".preview === true") && g.includes("q.get('home') === '1') return false") && g.includes("location.replace('/r40/shell.html')"), 'reason: r40_go_rule');
+    ok(/S\.paired = true; S\.pair = null; PAIR_HOLD\.on = false;\n\s*if \(await r40Go\(st\)\) return;/.test(ws), 'reason: r40_paired_goes_shell');
+    const g = ws.slice(ws.indexOf('async function r40Go('), ws.indexOf('async function tick(force)'));
+    // 39ac5 12-16(9ad07 轉 Andy):正式版配好也進新畫面;?home=1、子框、用戶資料夾頁的配對留在舊頁(實跑 r40Go)
+    lateChecks.push((async () => { const go = async (search, frame, st) => { const b = { went: [], URLSearchParams, R40_FRAME: frame, location: { search, replace: (u) => b.went.push(u) }, fetch: async () => { throw new Error('不該問 health'); } }; vm.createContext(b); vm.runInContext(g + '\nthis.f = r40Go;', b); const r = await b.f(st); return r + ':' + b.went.join(); };
+      const R = [await go('', false, { state: 'confirmed' }), await go('?to=r40', false, {}), await go('?home=1', false, {}), await go('', true, {}), await go('', false, { user_page: true }), await go('?x=1&home=1', false, {})];
+      ok(R.join('|') === 'true:/r40/shell.html|true:/r40/shell.html|false:|false:|false:|false:', 'reason: r40_go_rule ' + R.join('|')); })());
   }
   ok(!ws.includes('data-nppop') && !ws.includes('npCustomProjs') && !ws.includes("f.id === 'np-addf'"), 'reason: np_fake_save_back');
   const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');

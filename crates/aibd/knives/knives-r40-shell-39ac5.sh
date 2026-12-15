@@ -46,8 +46,12 @@ w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
 w "        if (await r40Go()) return; //" "        if (false && await r40Go()) return; //"
-# RS17 正式版首頁也被帶去 r40(只認 ?to=r40 與預覽版;r40_go_rule)
-w "let go = q.get('to') === 'r40' || inPreview();" "let go = true;"
+# RS17 正式版配好又留在舊畫面(回到 12-15 只認 ?to=r40 的寫法;39ac5 12-16 Andy 要正式版也進新畫面)(r40_go_rule)
+w "    location.replace('/r40/shell.html');" "    if (new URLSearchParams(location.search || '').get('to') !== 'r40') return false; location.replace('/r40/shell.html');"
+# RS115 用戶資料夾頁的配對也被帶去新畫面(新畫面讀不到它要的資料)(r40_go_rule)
+w "    if (st && st.user_page) return false;" ""
+# RS116 ?home=1 也被帶去新畫面,舊畫面再也回不去(r40_go_rule)
+w "    if (q.get('home') === '1') return false;" ""
 # RS18 flow.html 又自己放 flow.js,真資料還沒讀完 flow.js 就算好樹(r40_flow_waits_for_data;aeb5c 12-15)
 k flow.html '</html>' '<script src="flow.js"></script></html>'
 # RS19 外框送席的資料又用 '*'(r40_pm_send_origin;afb95 M2)
