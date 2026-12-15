@@ -10,8 +10,8 @@ cd "$(git rev-parse --show-toplevel)"
 k() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
-# SO1 opening a seat reads from its first line (red on seg_loads_from_first_line)
-k apps/web/dist/ws.js "      const r = await get(segBase(id) + '?limit=' + SEG_N);" "      const r = await get(segBase(id) + '?after=0&limit=' + SEG_N);"
+# SO1 opening a seat reads from its first line (red on seg_loads_from_first_line; 001c4 12-15 re-anchored: c27ff6f278 SEG_FIRST, aa71ce3cb9 outMb())
+k apps/web/dist/ws.js "      const r = await get(segBase(id) + '?limit=' + SEG_FIRST + outMb());" "      const r = await get(segBase(id) + '?after=0&limit=' + SEG_FIRST + outMb());"
 # SO2 a batch read on scroll that does not end right before the first line shown passes (red on seg_scroll_up_gap_or_dup)
 k apps/web/dist/ws.js "      if (!ok || (L.length && L[L.length - 1].n !== o.prev - 1)) o.gap = true;" ""
 # SO3 a line sent twice is kept twice (red on seg_dup_kept)
