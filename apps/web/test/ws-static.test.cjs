@@ -12869,6 +12869,15 @@ lateChecks.push((async () => {
   // reply_to(18992 27552697be,afb95 N2):回覆帶 reply_to、舊 aibd 退回只送字並說明;原句找不到寫「原訊息已不在」
   ok(cd.includes('if (r) b.reply_to = r.id;') && cd.includes("if (b.reply_to && e && e.code === 'field_not_allowed') { delete b.reply_to;") && cg.includes(`:m.re?'<div class="gz-q"><span>原訊息已不在</span></div>':''}`), 'reason: r40_reply_to_not_sent');
   ok(cd.includes("addEventListener('click', (e) => { const x = atCell(e); if (!x) return;") && !/addEventListener\('pointerdown', \(e\) => \{ const x = atCell/.test(cd), 'reason: r40_at_pick_needs_real_pointer');
+  // 39ac5 12-15:資源曲線一格都讀不到 ⇒ 「—」、按下去說還沒接上(R40_TODO res.gauge),不留空黑框
+  { const gg = pr('chat-gauge13.js'), rd = pr('r40-data.js'); ok(gg.includes(`if(!s.length&&!d){d=document.createElement('button');d.type='button';d.className='g gdash';d.dataset.todo='res.gauge';d.textContent='—'`) && cd.includes('window.__r40Todo = say;') && rd.includes("'res.gauge': { why: 'not_wired'"), 'reason: r40_gauge_empty_box'); }
+  // 9ad07 12-15 page-perf:r40 對話層不陪著 ws.js 一直跑
+  { const cr = pr('chat-room40.js');
+    ok(cd.includes('const atWatch = (on) => { if (on && !atObs)') && cd.includes('atWatch(AS.open); }); };') && !/new MutationObserver\(\(L\) => \{ if \(L\.some/.test(cd), 'reason: r40_perf_at_observer_always_on');
+    ok(cr.includes("src[s.id].querySelector('.lg')?.className||''") && !cr.includes('src[s.id].innerHTML.length'), 'reason: r40_perf_room_sig_html_length');
+    ok(cr.includes("{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}") && !cr.includes("b.title=tip(b.dataset.rs);return}"), 'reason: r40_perf_room_title_every_tick');
+    ok(cd.includes("window.__r40Poke = () => { if (pokeT) return;") && cd.includes("setTimeout(loop, document.hidden ? 30000 : 8000)") && ws.includes("if (R40_FRAME && blk.includes('\"thread.posted\"') && typeof window.__r40Poke === 'function') window.__r40Poke();"), 'reason: r40_perf_thread_pull_every_2s'); }
+  ok(cd.includes("if (known(SE).length > ROOM_MAX) { const e = new Error('too_many');") && cd.includes('const ROOM_MAX = 32;'), 'reason: r40_room_over_32_says_invalid_request');
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }
@@ -12876,7 +12885,7 @@ lateChecks.push((async () => {
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
   // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 11 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 12 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

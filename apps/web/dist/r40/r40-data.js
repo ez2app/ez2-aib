@@ -23,6 +23,7 @@
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
+    'res.gauge': { why: 'not_wired', say: '這台電腦的即時狀況(這一次讀不到 /api/v1/host)' },
     sched: { why: 'no_backend', say: '排程外掛:排程清單、下次跑的時間、跑過的紀錄' },
     'plug.page': { why: 'no_backend', say: '外掛帶來的上方頁(網站、檔案、備份、用量)' },
     'plug.list': { why: 'no_backend', say: '左下「外掛」:每個外掛開或關、找更多外掛' },

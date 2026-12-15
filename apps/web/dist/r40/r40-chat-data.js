@@ -17,6 +17,7 @@
     p.className = 'r40-todo-say'; p.setAttribute('role', 'status'); p.textContent = '這個功能還沒接上';
     document.body.append(p); setTimeout(() => p.remove(), 2600);
   };
+  window.__r40Todo = say; // chat-gauge13 C8d 的「—」按下去用
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
   async function api(method, path, body) {
     const h = { Authorization: 'Bearer ' + tok() };
@@ -59,9 +60,12 @@
     if (L.length && !(r.thread && r.thread.members) && !r.members) for (const s of L) MEM.add(full(s.id));
   }
   const missing = () => known(SE).filter((s) => !MEM.has(full(s.id)));
-  async function members() { if (!tid) await openThread(SE); else if (missing().length) await openThread(SE); }
+  // aibd 一串最多 32 位成員(threads.rs MEMBERS_MAX);超過就說白話,不送(以前只看到 invalid_request)
+  const ROOM_MAX = 32;
+  async function members() { if (known(SE).length > ROOM_MAX) { const e = new Error('too_many'); e.code = 'too_many'; throw e; } if (!tid) await openThread(SE); else if (missing().length) await openThread(SE); }
+  let again = false;
   async function pull() {
-    if (busy) return; busy = true;
+    if (busy) { again = true; return; } busy = true; again = false;
     try {
       if (!tid) await openThread(SE);
       const t = await api('GET', '/api/v1/threads/' + encodeURIComponent(tid));
@@ -74,7 +78,7 @@
         sig = s; PO.length = 0; PO.push(...L);
         if (window.__grp) window.__grp.changed(fresh.length > 0, fresh.some((m) => m.from_seat === 'andy'));
       }
-    } catch (e) { console.warn('r40 對話:', e.code || e.message); } finally { busy = false; }
+    } catch (e) { console.warn('r40 對話:', e.code || e.message); } finally { busy = false; if (again) setTimeout(pull, 0); }
   }
   /* 「已送給 / 沒送出」那一行:寫進產品 ws.js 自己的提示列(ws.js 在 r40 框裡給 window.__wsSay) */
   const wsSay = (m, k) => { if (typeof window.__wsSay === 'function') window.__wsSay(m, k); };
@@ -132,7 +136,7 @@
     const send = () => { b.thread_id = tid; return act(b).catch((e) => { if (b.reply_to && e && e.code === 'field_not_allowed') { delete b.reply_to; reNote = ';引用那一句這一版還沒接上,只送了字'; return act(b); } throw e; }); };
     members().then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }) : null))
       .then(() => send().catch((e) => { if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); } throw e; }))
-      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡' + reNote, reNote ? 'err' : ''); }, (e) => { say(); wsSay('沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
+      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡' + reNote, reNote ? 'err' : ''); }, (e) => { say(); wsSay(e && e.code === 'too_many' ? `沒送出:共同對話一間最多 ${ROOM_MAX} 位 AI,這一間開了 ${known(SE).length} 位;先關掉幾位再送` : '沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
   };
 
   /* 正在打字:GET /api/v1/usage 每列有 turn_started_at(回合中 = 時間,結束 = null;ws.js turnOf 也以它為準)。
@@ -217,11 +221,13 @@
   addEventListener('click', (e) => { const x = atCell(e); if (!x) return; e.preventDefault(); e.stopPropagation(); const p = atBox(); atFix(p); const k = keyOf(x); AS.cur = k; atToggle(k); atFix(p); const i = document.getElementById('inp'); if (i) i.focus(); }, true);
   // 選單打開、打字過濾、ws.js 重畫選單、r40b 補上「@全部」之後:重畫選取(一個畫格最多一次)
   let atRaf = 0;
-  const atRepaint = () => { if (atRaf) return; atRaf = requestAnimationFrame(() => { atRaf = 0; const p = atBox(); if (p) atFix(p); else AS.open = false; }); };
+  // 效能(9ad07 12-15 page-perf):整頁的 MutationObserver 只在選單開著時掛,關了就拿掉(ws.js 一直重畫時不陪著跑)
+  let atObs = null;
+  const atWatch = (on) => { if (on && !atObs) { atObs = new MutationObserver(atMut); atObs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] }); } else if (!on && atObs) { atObs.disconnect(); atObs = null; } };
+  const atRepaint = () => { if (atRaf) return; atRaf = requestAnimationFrame(() => { atRaf = 0; const p = atBox(); if (p) atFix(p); else AS.open = false; atWatch(AS.open); }); };
   // 這一次輸入後游標前不是「@字」⇒ 選單算關過,下一次打 @ 重新從「全部」開始(就算同一個畫格內關了又開)
   addEventListener('input', (e) => { const i = e.target; if (!i || i.id !== 'inp') return; if (!/(^|\s)[@＠][^\s@＠]*$/.test(i.value.slice(0, i.selectionStart == null ? i.value.length : i.selectionStart))) AS.open = false; atRepaint(); }, true);
-  new MutationObserver((L) => { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); })
-    .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
+  function atMut(L) { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); }
 
   /* ---------- 框線曲線:GET /api/v1/host 只有「現在」的記憶體、空間(MAP K10) ----------
      chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。
@@ -256,6 +262,11 @@
   });
   const sync = () => { let L = []; try { L = parent.R40_OPEN ? parent.R40_OPEN() : []; } catch (e) { return; } L.forEach(add); };
 
-  const loop = () => { sync(); pull(); setTimeout(loop, document.hidden ? 15000 : 2000); };
+  // 效能(9ad07 12-15 page-perf):aibd 的 thread GET 只有往前翻的 cursor、沒有 since(一次最多 PAGE_MAX 100 則),
+  // 所以改成「有新貼文才讀」:ws.js 在 r40 框裡收到 SSE thread.posted 就叫 __r40Poke(合併 300ms);
+  // 已讀、送達的變化沒有事件,另外 8 秒補讀一次(背景分頁 30 秒)
+  let pokeT = 0;
+  window.__r40Poke = () => { if (pokeT) return; pokeT = setTimeout(() => { pokeT = 0; pull(); }, 300); };
+  const loop = () => { sync(); pull(); setTimeout(loop, document.hidden ? 30000 : 8000); };
   setTimeout(loop, 300);
 })();

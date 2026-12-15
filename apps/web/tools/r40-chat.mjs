@@ -55,6 +55,11 @@ for (const [name, f] of JS) {
   if (name === 'chat-room40.js') s = once(s, "src[i.dataset.pph.replace(/^seat_/,'')]=w", "src[i.dataset.pph.replace(/^seat_/,'').slice(0,5)]=w", 'C10a');
   // C14 群組泡泡的內文走產品 ws.js 的 markdown 顯示(window.__aibMd:先整段跳脫再轉;沒有就照舊 E)(18992 12-15)
   if (name === 'chat-group40.js') s = once(s, "const body=(t)=>{let h=E(t).replace(ALLG,", "const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,", 'C14');
+  // C19(9ad07 12-15 page-perf):分隔室的簽章不放 ws.js 頭像的 HTML 長度(title 帶時間,一直在變 ⇒ 每 400ms 整塊重建);
+  // 改放 [席、房間、頭像的 class(狀態環、品牌、危險)、進度值]:長相真的變了才重建
+  if (name === 'chat-room40.js') s = once(s, "src[s.id].innerHTML.length,", "src[s.id].querySelector('.lg')?.className||'',", 'C19');
+  // C20(page-perf 實測:d5d0 對話框 34 秒裡 .rm 有 13932 次 mutation,全是 title 每 400ms 重設同一個值):字一樣就不寫
+  if (name === 'chat-room40.js') s = once(s, "for(const b of box.querySelectorAll('[data-rs]'))b.title=tip(b.dataset.rs);return}", "for(const b of box.querySelectorAll('[data-rs]')){const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}return}", 'C20');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
     s = once(s, "on=!!b&&!box.hidden&&window.__isAll(i?.value)", "on=!!b&&!box.hidden&&(window.__isAll(i?.value)||!!(window.__noAt&&window.__noAt(i?.value)))", 'C11');
@@ -79,6 +84,8 @@ for (const [name, f] of JS) {
     s = once(s, "const at=(k,t)=>{if(k==='temp'&&OS!=='mac')return null;", "const at=(k,t)=>{if(!REC||!(REC[k]&&REC[k].length)||(k==='temp'&&OS!=='mac'))return null;", 'C8a');
     s = once(s, "const clock=()=>(240+(Date.now()-t0)/1000)%REC.span;", "const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", 'C8b');
     s = once(s, '${REC.at}–${REC.to}', "${REC?REC.at:'—'}–${REC?REC.to:'—'}", 'C8c');
+    // C8d(39ac5 12-15):一格都讀不到(序列和 /host 都沒有)⇒ 不留空黑框,照 R40 規矩寫「—」、按下去說還沒接上(R40_TODO res.gauge)
+    s = once(s, "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}", "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}{let d=bx.querySelector('[data-todo=\"res.gauge\"]');if(!s.length&&!d){d=document.createElement('button');d.type='button';d.className='g gdash';d.dataset.todo='res.gauge';d.textContent='—';d.title='這台電腦的即時狀況:讀不到';d.setAttribute('aria-label',d.title);d.addEventListener('click',(e)=>{e.stopPropagation();window.__r40Todo&&window.__r40Todo()});bx.append(d)}else if(s.length&&d)d.remove()}", 'C8d');
   }
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');
