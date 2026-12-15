@@ -13240,6 +13240,22 @@ lateChecks.push((async () => {
     if (m1 && m2) { try { const f = require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','—']],codex:[['gpt-6','GPT 6']]};${m1[0]}${m2[0]}return liveModel})()`); good = f('codex', '') === '' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', '') === '—'; } catch (e) { good = false; } }
     const d = r('r40-data.js');
     ok(good && d.includes('model: liveModel(x.ai, x.m), brain: a.b') && d.includes('model: liveModel(a.brand, a.model), brain: a.brain') && sh.includes("${(o.pj||o.model)?`<small> · ${esc(o.pj?T(o.pj):(o.model||'').replace(/^Claude /,''))}</small>`:''}"), 'reason: r40_live_seat_no_version_line'); }
+  // 9ad07 12-15(Andy:「⌘R 快,但不會回到預覽的多 AI,會被帶回專案」):重整前記下頂列分頁、開著的對話、左欄;重整後頂列照記下的,對話等框回 {room} 才停
+  { const d = r('r40-data.js'), a0 = d.indexOf("    // 9ad07 12-15(Andy:「⌘R 快"), a1 = d.indexOf('\n    }\n', d.indexOf('    if (back && back.room) {', a0)) + 7;
+    const run = (saved, open) => { const ss = new Map(saved ? [['aib.r40.back', saved]] : []), L = {}, posted = [], T = []; let draws = 0, kept = 0;
+      const box = { R40_BACK: 'aib.r40.back', TABS: [['proj'], ['ai'], ['talk'], ['set']], S: { tab: 'proj', room: '', open }, CW: { f: { contentWindow: { postMessage: (m) => posted.push(m.at) } } }, live: 0,
+        sdKeep: () => { kept++; }, draw: () => { draws++; }, sessionStorage: { getItem: (k) => (ss.has(k) ? ss.get(k) : null), setItem: (k, v) => ss.set(k, v) }, addEventListener: (k, f) => { L[k] = f; },
+        setInterval: (f) => { T.push(f); return T.length; }, clearInterval: (i) => { T[i - 1] = null; }, location: { origin: 'o' } };
+      vm.runInNewContext(d.slice(a0, a1), box); return { box, ss, L, posted, T, get draws() { return draws; }, get kept() { return kept; } }; };
+    const op = [{ k: 'a1', code: 'aaaaa' }, { k: 'b2', code: 'bbbbb' }];
+    let x = run(null, op); x.box.S.tab = 'talk'; x.box.S.room = 'b2'; x.L.pagehide && x.L.pagehide();
+    ok(a0 > 0 && a1 > a0 && x.ss.get('aib.r40.back') === '{"tab":"talk","room":"bbbbb"}' && x.kept === 1, 'reason: r40_reload_saves_place ' + x.ss.get('aib.r40.back'));
+    x = run('{"tab":"talk","room":"bbbbb"}', op);
+    ok(x.box.S.tab === 'talk' && x.draws === 1, 'reason: r40_reload_restores_tab ' + x.box.S.tab);
+    x.T[0](); x.T[0](); const p1 = x.posted.length; x.box.S.room = 'b2'; x.T[0]();
+    ok(p1 === 2 && x.posted.every((c) => c === 'bbbbb') && x.T[0] === null, 'reason: r40_reload_restores_room ' + JSON.stringify(x.posted));
+    x = run('{"tab":"nope","room":"zzzzz"}', op); x.T[0] && x.T[0]();
+    ok(x.box.S.tab === 'proj' && x.posted.length === 0 && x.T[0] === null, 'reason: r40_reload_bad_saved_ignored'); }
   ok(r('shell.js').includes('data-lbtg data-todo="plug.list"></button>') && r('shell.js').includes('const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">') && r('r40-data.js').includes("'plug.list': {") && /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\n    const lg = /.test(r('r40-data.js')) && r('r40-data.js').includes("const box = document.body;\n    if (!box) return;\n    const p = document.createElement('div');\n    p.className = 'r40-todo-say';") && /\n\.r40-todo-say\{position:fixed;/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_todo_click_blocks_shell');
   // 分類夾接 AIB(r40-fold.js):純函式在 vm 裡實跑,一種改法一筆 folder_*
   {

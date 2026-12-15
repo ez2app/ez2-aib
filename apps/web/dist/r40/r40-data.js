@@ -34,6 +34,7 @@
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
   const DASH = '—';
   const KEY = 'aib.page_credential';
+  const R40_BACK = 'aib.r40.back'; // ⌘R 重整前的頂列分頁與開著的對話(sessionStorage,這一個分頁自己的)
   const tok = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   async function get(p) {
     const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store' });
@@ -169,7 +170,7 @@
 
   function afterShell() {
     watchDash();
-    /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, liveModel, sdKeep, close, to, notify, draw, chatSeat, last */
+    /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, liveModel, sdKeep, close, to, notify, draw, chatSeat, last, TABS, CW */
     models(MODELS, api._ver);
     // shell.js 一載入就用 r40b 的清單挑了預設模型:換成真的清單以後,挑不到的改成那一家的第一個(可能是「—」)
     if (S && MODELS[S.aidef] && !MODELS[S.aidef].some((x) => x[0] === S.modef)) { S.modef = MODELS[S.aidef][0][0]; if (typeof applyDef === 'function') applyDef(); }
@@ -190,7 +191,20 @@
       S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: '', seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: liveModel(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
       live++;
     }
-    if (live) draw();
+    // 9ad07 12-15(Andy:「⌘R 快,但不會回到預覽的多 AI,會被帶回專案」):重整前記下頂列分頁、開著的對話,左欄(SD.at / SD.tab)
+    //   跟著寫進 aib.r40.sd;重整後頂列照記下的,對話等框裡那一席的鈕出來再換過去(框回 {room} 就停,最多 30 秒)
+    addEventListener('pagehide', () => { try { const o = S.open.find((x) => x.k === S.room); sessionStorage.setItem(R40_BACK, JSON.stringify({ tab: S.tab, room: o ? o.code : '' })); sdKeep(); } catch (e) {} });
+    let back = null; try { back = JSON.parse(sessionStorage.getItem(R40_BACK) || 'null'); } catch (e) {}
+    if (back && TABS.some((x) => x[0] === back.tab)) S.tab = back.tab;
+    if (live || back) draw();
+    if (back && back.room) {
+      let n = 0; const want = back.room;
+      const t = setInterval(() => {
+        const o = S.open.find((x) => x.k === S.room);
+        if ((o && o.code === want) || ++n > 50 || !S.open.some((x) => x.code === want)) return clearInterval(t);
+        if (CW && CW.f && CW.f.contentWindow) CW.f.contentWindow.postMessage({ at: want }, location.origin);
+      }, 600);
+    }
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫

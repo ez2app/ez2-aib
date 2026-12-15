@@ -135,6 +135,12 @@ k r40-data.js "model: liveModel(x.ai, x.m), brain: a.b" "model: modelName(x.ai, 
 k shell.css "body:has(#lbp.up) .who .lbb{z-index:31}" "body:has(#lbp.up) .who .lbb{z-index:3}"
 # RS59 左上 logo 的版本提示又被左欄頂上那一排蓋住(r40_logo_tip_above_side;Andy 12-15)
 k shell.css ".head.head{z-index:7}" ".head.head{z-index:6}"
+# RS60 重整前不記頂列分頁與開著的對話(r40_reload_saves_place;Andy 12-15「⌘R 會被帶回專案」)
+k r40-data.js "sessionStorage.setItem(R40_BACK, JSON.stringify({ tab: S.tab, room: o ? o.code : '' })); sdKeep();" "sdKeep();"
+# RS61 重整後頂列不照記下的(r40_reload_restores_tab)
+k r40-data.js "if (back && TABS.some((x) => x[0] === back.tab)) S.tab = back.tab;" "if (false) S.tab = back.tab;"
+# RS62 重整後不把框換回原本開著的那一席(r40_reload_restores_room)
+k r40-data.js "if (CW && CW.f && CW.f.contentWindow) CW.f.contentWindow.postMessage({ at: want }, location.origin);" "if (false) CW.f.contentWindow.postMessage({ at: want }, location.origin);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
