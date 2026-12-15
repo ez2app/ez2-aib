@@ -1,6 +1,8 @@
-# AIB 外掛規格 v1(草稿 r3)
+# AIB 外掛規格 v1(草稿 r4)
 
 狀態：草稿 r3(照 afb95 權限段審稿 4 M + 6 N 改,pending/REVIEW-plugin-spec-v1-r2-perm-afb95-1215.md sha256 8ba97304…);第三方相關的碼(iframe 外框、`/plugins/<id>/w/` 路由、授權紀錄)照 r3 寫。主機外掛(第一方)的後端已開工。
+
+**r4 改了什麼**(afb95 r3 審稿 pending/REVIEW-plugin-spec-v1-r3-perm-afb95-1215.md sha256 566544e6…;001c4 PV22):M5 授權紀錄不綁 version / 清單雜湊,改簽 (name, 簽發者金鑰 id, 授權 permissions JCS, 起始 version),升版 permissions 沒變大照跑、不叫 helper;M6 驗授權照 1.x `approve_grants`:se-pub 重算公鑰、不准互動的試簽探弱鑰、helper 只認系統錨定路徑、kid 登記只算提示、非 Mac v1 第三方一律不跑;N7 威脅表寫清 MessageChannel 防哪一種;N8 `file_changed` 不自動恢復;加第一方插槽 `saved-card`(省時看板,001c4 DESIGN-pv22-three-plugins T4)。
 
 **r3 改了什麼**(afb95 審稿):M1 `net: []` / CSP 改寫成「提示」,防線是 `data` 宣告 + 安裝窗明講「可能被送到網路上」;M2 外框改用 MessageChannel 握手、之後只認那條 port,第二次 load 就收掉;M3 選**甲**:第三方授權紀錄用 se-sign 簽,驗不過 ⇒ 列出不跑 `grant_unsigned`;`owner_when` 的值在用的那一刻再驗;M4 路由逐檔核簽過的 `files` 表;Q1 第一方三條件寫進 §6;Q3 路徑規則寫進 2.2;N1–N6 照改。
 
@@ -81,6 +83,9 @@ v1 的決定:
 | `tab` | 上方頁籤 | 一個頁籤 | AI 開發流程 |
 | `calendar-day` | 行事曆每一天的格子 | 小標記 ≤ 3 個 | 排程 |
 | `panel` | 從上面任一格點開的面板 / 整頁 | 由外框給大小 | 主機面板 |
+| `saved-card` | 省時看板頁(saved)上,每個外掛一張卡 | 寬 = 看板欄寬,高 ≤ 160 px;點開走 `{"slot": "panel", "for": "saved-card"}` | timesave-shadow / precheck / shards |
+
+`saved-card`(001c4 PV22 T4,9ad07 同意):v1 只給第一方 bundle(寫死在 `BUILTIN`)。看板是 aibd 的內建頁、不是外掛:外掛關著時外框不 mount,由看板自己畫一張「已關」卡;外掛開著但資料流讀不到 ⇒ 卡上寫「讀不到」,不准寫 0。這類外掛沒有定時取樣器:讀一次只讀帳本尾端 ≤ 256 KB、計算 < 50 ms、回傳 ≤ 64 KB、快取 10 s;只有頁面在看、而且有一輪正在跑時才 10 s 更新一次(比第 5 節更省,不加寬)。
 
 `slots` 寫法:`[{"slot": "hostbar", "per": "host"}, {"slot": "panel", "for": "hostbar"}, {"slot": "rail", "opens": "page"}]`。
 `per: "host"` 表示每台主機一格(外框照資料流裡的主機清單畫幾格)。
@@ -98,7 +103,7 @@ v1 的決定:
 - **綁文件不綁視窗**(afb95 M2):只核 `event.source === contentWindow` 綁不住,iframe 換頁後 WindowProxy 不變。改成:iframe 第一次 `load` 後,外框 `new MessageChannel()`,用 `postMessage({aib:"hello"}, "*", [port2])` 把 port 交出去;之後外框**只認 port1 來的訊息**、資料流只從 port1 送,不再對 window 用 `'*'` 推任何東西。文件換掉,port 跟著沒了。外框聽 iframe 的 `load`:第一次之後再有 `load` ⇒ unmount、關 port、記 `plugin.navigated {id, slot}`、該格標「外掛換頁,已收掉」,到下次載入前不再開。這是縮小傷害,不是防線(見 §4)。
 - **邊條**(N4):第三方的格子外框畫一條外掛蓋不到的「第三方:<名字>」邊條(在 iframe 外)。
 - **路由 `GET /plugins/<id>/w/<path>`**:iframe 的 `src` 一律走這支,只送靜態檔。
-  - **防線:逐檔核簽過的 `files` 表**(afb95 M4)。只送 `files` 表裡有的路徑;每次送之前算 sha256 跟簽過的值比。表外的路徑 ⇒ 404;內容不符 ⇒ 404 + 記 `plugin.file_changed {id, path}`,整個外掛停到重新驗證(`problem: "file_changed"`)。外掛夾使用者可寫、簽章只在安裝時核,所以每次送都要比。
+  - **防線:逐檔核簽過的 `files` 表**(afb95 M4)。只送 `files` 表裡有的路徑;每次送之前算 sha256 跟簽過的值比。表外的路徑 ⇒ 404;內容不符 ⇒ 404 + 記 `plugin.file_changed {id, path}`,整個外掛停到重新驗證(`problem: "file_changed"`)。外掛夾使用者可寫、簽章只在安裝時核,所以每次送都要比。**停了不自動恢復**(N8):之後檔案雜湊又對上也不算(不然 AI 能來回切換),要本人在設定頁重新打開(走 §4 的授權),或重新安裝並驗證。
   - **第二層:路徑規則**(afb95 Q3)。`<id>` 先過 `[a-z0-9-]{1,64}`;百分比解碼剛好一次,解完還有 `%` ⇒ 404;逐段拒:空段、`.`、`..`、含 `\`、NUL、`:`(Windows ADS)、結尾是點或空白、Windows 保留名(CON、PRN、AUX、NUL、COM1–9、LPT1–9,不分大小寫、帶副檔名也算)、含 `~`(短檔名);不跟連結:dirfd + openat 逐段 `O_NOFOLLOW`(同 #965 做法),不用 canonicalize 後比字串;Windows 用 `FILE_FLAG_OPEN_REPARSE_POINT` 逐段核沒有 reparse 屬性(not_yet_windows_verified)。
   - **回應 header**:`Content-Type` 照副檔名白名單(`.html .js .css .json .svg .png .webp .woff2`,其他 ⇒ 404);`X-Content-Type-Options: nosniff`;`Cache-Control: no-store`;CSP 每個回應都帶:`Content-Security-Policy: default-src 'none'; script-src <origin>/plugins/<id>/w/; style-src <origin>/plugins/<id>/w/; img-src <origin>/plugins/<id>/w/ data:; connect-src 'none'; frame-ancestors 'self'; sandbox allow-scripts`(N1:路徑比對,別的外掛的檔、aibd 自己的腳本都不放行;這支路由不轉址,路徑比對有效)。不用 srcdoc、不靠外掛檔裡的 meta。刀量的是這支路由實際送出的 header 與 404。
 
@@ -166,6 +171,7 @@ v1 的決定:
   | 第三方拿不到頁面憑證 / 同源資料(不透明 origin) | 防線 |
   | 第三方拿不到 ticket、不能代按 Touch ID(確認走系統窗,在瀏覽器外) | 防線 |
   | 第三方叫不到清單外的 act | 防線(條件:2.2 的 MessageChannel) |
+  | MessageChannel + 第二次 load 收掉 | 縮小傷害:防的是**正常的**外掛被連結帶去別的網頁、那頁拿到 port;作者本身惡意、第一次 load 前就換頁,換到的頁拿得到 port,但能做的不超過外掛自己宣告的 `data` / `acts`(N7) |
   | `data` 宣告(給哪些資料流) | **真正的防線**:沒給的資料它碰不到 |
   | `net: []` / CSP `connect-src 'none'` | **只是提示**:自己換頁、WebRTC、DNS 預取都擋不到 |
   | 第一方的 `permissions` | 只是提示;防線是倉內審 + 發版簽章(§6) |
@@ -178,8 +184,9 @@ v1 的決定:
 - `files`:v1 第三方一律空。v1 第三方沒有背景程式(第 3.3 節),碰不到檔案系統,這格由沙盒實際擋住。
 - 權限只宣告現在真的要用的;還沒做的功能(例如真的刪檔)等那一顆送審時再加,不提早宣告。
 - **瀏覽器儲存**:不准寫。第三方在不透明 origin,localStorage / IndexedDB / cookie 本來就拿不到;第一方也照這條,只用 `ctx.settings` / `ctx.store`(r40 小工具列要搬,見 3.4)。
-- **第三方的授權紀錄要簽**(afb95 M3,選甲):開關檔 `switches.json` 同使用者 AI 寫得到,不算防線。第三方安裝 / 打開 / 加權限時,本人驗證通過後用 aib-sehelper `se-sign` 簽 `(name, version, 清單檔 JCS 雜湊, 授權的 permissions 的 JCS)`,存成 `<home>/state/aib-plugin/grants/<name>.json`。aibd 每次載入第三方外掛都驗這張;驗不過、沒有、對不上目前清單檔 ⇒ 列出、不跑、`problem: "grant_unsigned"`。只有 `switches.json` 說開、沒有簽過的紀錄 ⇒ 一樣不跑。關掉不用簽(降低能做的事)。
-- **升版**(N5):簽章對、permissions 沒變大 ⇒ 舊授權照用(紀錄裡的版本改由 aibd 再簽一次,不用本人);變大(任何新 act / data / hosts)⇒ 舊紀錄不算,本人重驗。降版要本人指名。
+- **第三方的授權紀錄要簽**(afb95 M3 選甲;r4 照 M5 改):開關檔 `switches.json` 同使用者 AI 寫得到,不算防線。第三方安裝 / 打開 / 加權限時,本人驗證通過後用 aib-sehelper `se-sign` 簽 `(name, 清單檔簽發者金鑰 id, 授權的 permissions 的 JCS, 起始 version)`,存成 `<home>/state/aib-plugin/grants/<name>.json`。**不綁 version 與清單檔雜湊**:SE 鑰每次簽都要本人(aib-sehelper.swift:21–22、103),aibd 不能自己再簽。aibd 每次載入第三方外掛都驗:清單檔有信任金鑰的有效簽章、簽發者金鑰 id 同紀錄、`version` ≥ 起始版、清單 `permissions` ⊆ 授權 ⇒ 照跑,不叫 helper。驗不過、沒有紀錄、permissions 超出授權 ⇒ 列出、不跑、`problem: "grant_unsigned"`。只有 `switches.json` 說開、沒有簽過的紀錄 ⇒ 一樣不跑。關掉不用簽(降低能做的事)。
+- **驗授權紀錄**(afb95 M6,照 1.x `approve_grants` 踩過的坑,#419 R1 M1):① 公鑰一律用 `se-pub` 從 SE 鑰本體重算,不採信紀錄或鑰檔裡的 `public_key` 欄;② 每次驗都先做一次**不准互動的試簽**:簽得出來 ⇒ 那把鑰沒帶本人 ACL ⇒ `problem: "weak_key"`,紀錄不算、外掛不跑;③ helper 只認系統錨定的固定路徑(root 擁有、往上每一層都不可寫,同 approve_grants「系統錨定驗單第 1 張」),不吃 `EZ2_AIB_STATE_ROOT` / `PATH`;沒裝 ⇒ 第三方一律不跑;④ kid 登記檔只算提示;簽單鑰換過時,驗證窗第一行寫「簽單鑰換過了」;⑤ **不是 Mac(沒有 SE)⇒ v1 第三方不能打開、一律不跑**,不退回較弱的做法;Windows 另外設計(not_yet_windows_verified)。
+- **升版 / 降版**(r4 照 M5):清單簽章對、簽發者沒換、permissions ⊆ 授權 ⇒ 照跑,不用重簽;permissions 變大(任何新 act / data / hosts)、降到起始版以下、換了簽發者金鑰 ⇒ 本人重驗、簽一張新的。
 - **`owner_when` 的值**:`settings.json` 裡的值 AI 改得到。v1 沒有真的刪檔;規則先寫定:用到 `owner_when` 的值的那一刻(例如真的刪)再要一次本人驗證,或照上面簽。細節留到真刪那顆送 afb95 審。
 
 ---
@@ -222,6 +229,7 @@ v1 的決定:
 
 - **假 aibd**(`aib-plugin-devhost`,Rust 小程式):送外框頁、用 fixture 檔當資料流、記錄每個 `ctx.act` 呼叫,本人驗證用替身(回 yes / no 可設)。第三方開發只要它就能跑自己的小工具。
 - **清單檔刀**:每個欄位型別錯 / 缺 / 多一個未知欄位,各自一把;`first_party` 自稱、`requires_aib` 不合、`compute_tier` 數字。
+- **授權刀**(M5 / M6 / N8):升版 permissions 一樣 ⇒ 照跑、不叫 helper;加一個 data ⇒ `grant_unsigned`;降到起始版以下 ⇒ 不跑;不帶 ACL 的鑰簽得出試簽 ⇒ `weak_key`;helper 在可寫路徑 ⇒ 不跑;`file_changed` 後雜湊又對上 ⇒ 仍停。
 - **權限刀**:第三方叫清單外的動作 ⇒ 拒;拿 ticket ⇒ 拿不到;寫 localStorage ⇒ 例外;`/plugins/<id>/w/` 實際送出的 header 少 `connect-src 'none'` 或 `sandbox` ⇒ 紅(量回應,不看設定);第三方寫 `kind: "service"` ⇒ 不跑;`owner_when` 型別錯 ⇒ 整份不採用。
 - **簽章刀**:清單檔改一個字(不含 signature 欄)⇒ 簽章不對、不跑;欄位換順序、空白不同 ⇒ JCS 後一樣、照跑。
 - **預算刀**:替身取樣器每輪 0.3 s ⇒ 降頻;第三方三次 ⇒ 停用;第一方三次 ⇒ 只降頻、標紅、仍開著;沒有心跳 ⇒ 計時器不存在。
@@ -250,7 +258,7 @@ v1 的決定:
 - 預設開關(9ad07 定,`"default": "auto"`,只寫在內建表):這台已登記非本機主機(aib-lease 測試機或 managed 主機)⇒ 開;沒有 ⇒ 關。開關檔已有它的值就照使用者的。
 - 權限只宣告 v1 真的用的:`host_clean_plan` 只列不刪;真的刪檔那顆送 afb95 時再加 `files.delete.listed`。
 - 主機:aib-lease 測試機 + managed 主機全讀數;Ez2 主機只有狀態(面板寫「Ez2 主機只看狀態」)。「＋ 加主機」開主機整頁現有的新增流程。
-- 取樣器沿用連線:每台一條長住 ssh(系統 ssh 絕對路徑、BatchMode、不帶 agent、不轉發),遠端跑固定的讀行迴圈,aibd 每輪只寫一個字觸發;不靠 ControlMaster(Windows 沒有、host_ssh 刻意關)。遠端指令是程式裡的常數,**不插入任何登記欄位的字**(名字、位址、使用者都只進 ssh 的參數,不進遠端指令);`words` 寫 `limits.write`,看的人才知道 `host_limits_set` 會改東西(N6)。
+- 取樣器沿用連線:每台一條長住 ssh(系統 ssh 絕對路徑、BatchMode、不帶 agent、不轉發),遠端跑固定的讀行迴圈,aibd 每輪只寫一個字觸發;不靠 ControlMaster(Windows 沒有、host_ssh 刻意關)。遠端指令是程式裡的常數,**不插入任何登記欄位的字**(名字、位址、使用者都只進 ssh 的參數,不進遠端指令);`words` 寫 `limits.write`,看的人才知道 `host_limits_set` 會改東西(N6)。每條連線在 `--` 前強制 `ControlMaster=no`、`ControlPath=none`、`ControlPersist=no`、`PermitLocalCommand=no`、`RemoteCommand=none`、`RequestTTY=no`、`ForwardX11=no`、`StrictHostKeyChecking=yes`、`UpdateHostKeys=no`;開新連線前跑一次 `ssh -G`(3 s):強制值沒生效、有 ProxyCommand、失敗或逾時 ⇒ 不連;面板顯示 -G 算出的實際 host:port、user、跳板(只給內建頁);關的時候殺整個行程群組(afb95 取樣器審稿 M1–M3、N1)。縮小傷害,不是防線。
 - 讀數:macOS `sysctl` / `vm_stat` / `df` / `pmset -g therm`;Linux `/proc/stat`、`/proc/meminfo`、`df`;Windows 遠端 not_yet_windows_verified。
 - 門檻:`host_limits_set` 時由 aibd 把門檻寫進 aib-lease 自己的設定(跟 hosts 檔同處),aib-lease 讀不到用 15 G(9ad07 定第 4 點)。
 - 清理:`host_clean_plan` 只列(四類白名單:舊版 AI 工具、快取、跑完的編譯暫存、已交付打包檔;正在用的跳過);真的刪另一顆,送 afb95。
