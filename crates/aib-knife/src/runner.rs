@@ -846,11 +846,7 @@ fn run_worker_batch(
                     k.name
                 );
             }
-            {
-                let mut s = ledger.stats.lock().unwrap_or_else(|e| e.into_inner());
-                s.reused_bit += 1;
-                s.clock_saved_secs += prev_secs;
-            }
+            ledger.record_reused(uid, &k.name, prev_secs);
             continue;
         }
 
@@ -995,11 +991,6 @@ fn run_worker_batch(
                 status_label,
                 &tree_hash,
             );
-            let mut s = ledger.stats.lock().unwrap_or_else(|e| e.into_inner());
-            s.ran += 1;
-            if status_label != "BIT" {
-                s.failed += 1;
-            }
         }
         {
             let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());

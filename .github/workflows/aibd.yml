@@ -4319,6 +4319,7 @@ jobs:
           AIB_KNIFE_FAIL_FIRST: ${{ vars.AIB_KNIFE_FAIL_FIRST || 'on' }}
           AIB_KNIFE_LEDGER_FILE: ${{ runner.temp }}/knife-ledger/ledger.jsonl
           AIB_KNIFE_BASELINE_CACHE_FILE: ${{ runner.temp }}/knife-ledger/baseline.cache
+          AIB_KNIFE_PROGRESS_FILE: ${{ runner.temp }}/knife-ledger/latest-progress.json
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
@@ -4368,7 +4369,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p knife-secs
-          grep -E '^KNIVES-RESUME-SUMMARY:' "$RUNNER_TEMP/knives-run.out" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          grep -E '^(KNIVES-RESUME-SUMMARY:|↳ 小刀：)' "$RUNNER_TEMP/knives-run.out" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           grep -E '^KNIVES-(SCRIPT|PLAN|OK|RED|NONE) ' "$RUNNER_TEMP/knives-run.out" > "knife-secs/cell-${{ strategy.job-index }}.txt" 2>/dev/null || true
           wc -l knife-secs/*.txt || true
           # which scripts the plan was wrong about (far over their seconds in the table, or heavy
@@ -4542,6 +4543,7 @@ jobs:
           AIB_KNIFE_FAIL_FIRST: ${{ vars.AIB_KNIFE_FAIL_FIRST || 'on' }}
           AIB_KNIFE_LEDGER_FILE: ${{ runner.temp }}/knife-ledger/ledger.jsonl
           AIB_KNIFE_BASELINE_CACHE_FILE: ${{ runner.temp }}/knife-ledger/baseline.cache
+          AIB_KNIFE_PROGRESS_FILE: ${{ runner.temp }}/knife-ledger/latest-progress.json
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
@@ -4586,7 +4588,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p knife-secs
-          grep -E '^KNIVES-RESUME-SUMMARY:' "$RUNNER_TEMP/knives-run.out" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          grep -E '^(KNIVES-RESUME-SUMMARY:|↳ 小刀：)' "$RUNNER_TEMP/knives-run.out" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           grep -E '^KNIVES-(SCRIPT|PLAN|OK|RED|NONE) ' "$RUNNER_TEMP/knives-run.out" > "knife-secs/cell-macos-${{ strategy.job-index }}.txt" 2>/dev/null || true
           wc -l knife-secs/*.txt || true
       - uses: actions/upload-artifact@v4
