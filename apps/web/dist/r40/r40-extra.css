@@ -45,6 +45,14 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .gz-av .r40src svg{width:11px;height:11px}
 .gz-av .r40src:hover{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--gold)}
 .r40srcm{max-width:430px}
+/* 頭像右上角的外掛角標(widgets/r40-badge.js,插槽 seat-badge;規格 r5 §2.3):14 × 14,最多兩個;點它就是點頭像(它在頭像裡面)。
+   info = 在等(不算卡住)、warn = 等別席回覆太久、alert = 開不起來 / 撞上限 / 太久沒有輸出 */
+.r40bdg{position:absolute;right:-5px;top:-4px;display:flex;gap:2px;z-index:1;pointer-events:auto}
+.r40bdg[hidden]{display:none}
+.r40bdg i{width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font:700 9px/1 system-ui,sans-serif;font-style:normal;box-shadow:0 0 0 1.5px var(--panel);background:#3b4250;color:#e6e8eb}
+.r40bdg i.lv-warn{background:#f0b429;color:#231a05}
+.r40bdg i.lv-alert{background:#e5484d;color:#fff}
+.gz-av .r40bdg i{box-shadow:0 0 0 2px var(--panel)}
 .r40srcl{display:flex;flex-direction:column;gap:6px;margin:10px 0}
 .r40srco{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid #c3c6ce;border-radius:10px;background:#fff;color:#1b1c20;font:inherit;cursor:pointer}
 .r40srco b{font-weight:600}

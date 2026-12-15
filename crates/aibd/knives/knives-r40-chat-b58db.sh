@@ -404,3 +404,17 @@ k r40/r40-chat-data.js "metaOf(p.media_meta); m.imgs" "m.imgs"
 k r40/r40-chat-data.js "return r >= 1 ? [max, Math.max(min, Math.round(max / r))]" "return r < 1 ? [max, Math.max(min, Math.round(max / r))]"
 # CK202 停用後「誰拿著測試機」讀 /api/v1/hosts 的 owner,不是 seat(r40_acct_disable_flow,18992 12-16)
 k r40/r40-acct.js "const o = h && bare(h.seat);" "const o = h && bare(h.owner);"
+# CK203 卡住提醒在門檻內就亮(r40_stuck_judge;COUNCIL-r40-chat-next6 2 條件 B)
+k r40/widgets/stuck-alert/stuck-alert.js "if (!base || now - base < th) return null;" "if (!base) return null;"
+# CK204 撞到額度上限沒亮(r40_stuck_judge)
+k r40/widgets/stuck-alert/stuck-alert.js "if (lim) return { level: 'alert'" "if (false && lim) return { level: 'alert'"
+# CK205 亮的角標沒有原因字(r40_stuck_judge)
+k r40/widgets/stuck-alert/stuck-alert.js "glyph: '!', title: '開不起來' }" "glyph: '!', title: '' }"
+# CK206 角標的 title 當 HTML 放(r40_badge_frame;規格 r5 §2.3)
+k r40/widgets/r40-badge.js "'<': '&lt;'" "'<': '<'"
+# CK207 卡住提醒自己開計時器(r40_stuck_no_own_timer;規格 r5「不准自己開計時器」)
+k r40/widgets/stuck-alert/stuck-alert.js "const off2 = ctx.minute(run);" "const off2 = ((t) => () => clearInterval(t))(setInterval(run, 60000));"
+# CK208 角標樣子沒變也重畫(r40_badge_frame;閒置 0 次重畫)
+k r40/widgets/r40-badge.js "if (e.innerHTML !== h) { e.innerHTML = h; n++; }" "{ e.innerHTML = h; n++; }"
+# CK209 第三方也能掛 seat-badge(r40_badge_frame;r5 只給第一方)
+k r40/widgets/r40-badge.js "if (!d || !BUILTIN.includes(d.id) || d.slot !== 'seat-badge'" "if (!d || d.slot !== 'seat-badge'"

@@ -84,11 +84,13 @@
   };
   const cls = (x) => 'r40src k-' + x.kind + ' st-' + x.st;
   // shell.js sav() / chat-group40 av() 呼叫;還沒讀到資料先放一個藏起來的位子，讀到再填
+  // 右上角的外掛角標(widgets/r40-badge.js,插槽 seat-badge)跟著同一條路畫
+  const bdg = (id) => (window.r40badge ? window.r40badge.html(id) : '');
   function tag(id) {
     if (!D) load();
     const x = D ? info(id) : null;
-    if (!x) return `<span class="r40src" data-r40src="${esc(id)}" hidden></span>`;
-    return `<span class="${cls(x)}" data-r40src="${esc(id)}" title="${esc(x.tip)}">${ICON[x.kind]}</span>`;
+    if (!x) return `<span class="r40src" data-r40src="${esc(id)}" hidden></span>` + bdg(id);
+    return `<span class="${cls(x)}" data-r40src="${esc(id)}" title="${esc(x.tip)}">${ICON[x.kind]}</span>` + bdg(id);
   }
   // 只換變了的屬性(效能守則 5):外框與對話框兩份文件
   function paintIn(doc) {

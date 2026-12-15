@@ -14348,6 +14348,50 @@ lateChecks.push((async () => {
     ok(JSON.stringify(b1.style) === '{"maxWidth":"100%","width":"260px","height":"auto","aspectRatio":"260 / 146"}' && b2.style.width === '130px' && b2.style.aspectRatio === '130 / 260'
       && JSON.stringify(b3.style) === '{}' && JSON.stringify(b4.style) === '{}' && JSON.stringify(Y.fit(5000, 100)) === '[260,80]'
       && cd.includes('metaOf(p.media_meta); m.imgs = p.media.map(String).map(imgOf);') && cd.includes('const src = e.getAttribute(\'src\'), id = PHID.get(src) || SRCID.get(src); if (id) sizeBox(e, id);'), 'reason: r40_media_ratio ' + JSON.stringify([b1.style, b2.style])); }
+  // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
+  { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');
+    const sx = { window: {}, Date, Math, Number, String, Array, Map, Set, Promise }; sx.window = sx; vm.createContext(sx); vm.runInContext(sa, sx);
+    const J = sx.__r40Stuck._t.judge, now = Date.parse('2026-12-16T10:30:00Z'), ago = (m) => new Date(now - m * 60000).toISOString();
+    const H = [{ name: 'mac-a', state: 'busy', seat: 'ab12c', queue_first: 'cd34e' }, { name: 'lin-b', state: 'free' }];
+    const r = {
+      inside: J({ seat_id: 'seat_zz9qq00', in_turn: true, last_output_at: ago(19), last_input_at: ago(40) }, now, 20, []),
+      quiet: J({ seat_id: 'seat_zz9qq00', in_turn: true, last_output_at: ago(25), last_input_at: ago(40) }, now, 20, []),
+      lim: J({ seat_id: 'seat_zz9qq00', in_turn: true, last_output_at: ago(1), limit_at: ago(1) }, now, 20, []),
+      fail: J({ seat_id: 'seat_zz9qq00', start_failed: true }, now, 20, []),
+      rcpt: J({ seat_id: 'seat_zz9qq00', in_turn: true, last_output_at: ago(30), receipt_in_flight: true }, now, 20, []),
+      held: J({ seat_id: 'seat_ab12c00', in_turn: true, last_output_at: ago(30) }, now, 20, H),
+      queued: J({ seat_id: 'seat_cd34e00', in_turn: true, last_output_at: ago(30) }, now, 20, H),
+      need: J({ seat_id: 'seat_zz9qq00', in_turn: true, last_output_at: ago(30) }, now, 20, undefined),
+      reply: J({ seat_id: 'seat_zz9qq00', in_turn: false, now_state: 'reply', now_at: ago(21) }, now, 20, []),
+      reply0: J({ seat_id: 'seat_zz9qq00', in_turn: false, now_state: 'reply', now_at: ago(3) }, now, 20, []),
+      idle: J({ seat_id: 'seat_zz9qq00', in_turn: false, now_state: 'clear', last_output_at: ago(300) }, now, 20, []),
+    };
+    const lit = Object.values(r).filter((b) => b && b.level);
+    ok(r.inside === null && r.reply0 === null && r.idle === null && r.quiet?.level === 'alert' && r.quiet?.title === '25 分鐘沒有輸出' && r.lim?.level === 'alert' && /^撞到額度上限\(\d\d:\d\d\)$/.test(r.lim?.title)
+      && r.fail?.title === '開不起來' && r.rcpt?.level === 'info' && r.rcpt?.title.includes('在等收據') && r.held?.title === '在用測試機「mac-a」,不算卡住' && r.queued?.title === '在排測試機「mac-a」,不算卡住'
+      && r.need?.need === 'hosts' && r.reply?.level === 'warn' && r.reply?.title === '等別席回覆 21 分鐘' && lit.every((b) => b.title && b.glyph) && sx.__r40Stuck._t.mins(undefined) === 20 && sx.__r40Stuck._t.mins(3) === 20, 'reason: r40_stuck_judge ' + JSON.stringify(r));
+    ok(!/setInterval|setTimeout|requestAnimationFrame|fetch\s*\(|\/api\//.test(sa) && sa.includes("ctx.minute(run)") && sa.includes("ctx.subscribe('seat.watch@1'") && sa.includes("ctx.read('hosts@1')"), 'reason: r40_stuck_no_own_timer');
+    // 外框:只收第一方、角標當字放、同一頭像最多 2 個、樣子沒變不碰 DOM、外掛關著不出現
+    const els = [], mk = (id) => { const e = { dataset: { r40bdg: id }, _h: '', hidden: true, n: 0 }; Object.defineProperty(e, 'innerHTML', { get: () => e._h, set: (v) => { e._h = v; e.n++; } }); els.push(e); return e; };
+    const doc = { hidden: false, documentElement: { lang: 'zh-TW' }, head: { append: () => {} }, createElement: () => ({}), addEventListener: () => {}, querySelector: () => null, querySelectorAll: (q) => (q === '[data-r40bdg]' ? els : []) };
+    const tm = []; const bx = { document: doc, sessionStorage: { getItem: () => 'T' }, fetch: async () => ({ ok: true, json: async () => [{ name: 'stuck-alert', on: true }] }), Map, Set, Promise, String, Array, Object, Date, Math, JSON, Error, performance: { now: () => 0 },
+      setTimeout: (f, t) => { tm.push(t); return tm.length; }, clearTimeout: () => {}, AbortController: function () { this.signal = {}; this.abort = () => {}; } };
+    bx.window = bx; vm.createContext(bx); vm.runInContext(bg, bx); await new Promise((q) => setTimeout(q, 5));
+    const R = bx.r40badge, X = R._t; let C = null; R.reg({ id: 'stuck-alert', slot: 'seat-badge', permissions: { data: ['seat.watch@1'] }, mount: (c) => { C = c; return () => {}; } });
+    let other = null; R.reg({ id: 'made-up', slot: 'seat-badge', mount: (c) => { other = c; return () => {}; } });
+    const e1 = mk('ab12c'), e2 = mk('zz9qq');
+    C.badge.set('seat_ab12c0000', { level: 'alert', glyph: '!', title: '<img src=x onerror=1>' + 'x'.repeat(100) });
+    const n1 = e1.n + e2.n; C.badge.set('seat_ab12c0000', { level: 'alert', glyph: '!', title: '<img src=x onerror=1>' + 'x'.repeat(100) }); const n2 = e1.n + e2.n;
+    const p0 = e1.n + e2.n; R.paint(); R.paint(); const p1 = e1.n + e2.n;
+    const h = R.html('ab12c'), mins = []; C.minute((t) => mins.push(t)); C.minute(() => {});
+    let sett = ''; await C.settings.get().catch((e) => { sett = e.code; }); let rd = ''; await C.read('hosts@1').catch((e) => { rd = e.code; });
+    C.badge.clear('seat_ab12c0000');
+    ok(C && other === null && n1 === 1 && n2 === 1 && p1 === p0 && e2.n === 0 && h.includes('title="&lt;img src=x onerror=1&gt;xxx') && !h.includes('<img') && (h.match(/x/g) || []).length < 90 && e1.hidden === true && e1._h === ''
+      && R.html('andy') === '' && R.html('zz9qq').includes(' hidden>') && mins.length === 1 && tm.filter((t) => t > 1000).length === 1 && sett === 'not_wired' && rd === 'not_declared', 'reason: r40_badge_frame ' + h + JSON.stringify([n1, n2, tm, sett, rd]));
+    X.setInstalled(new Map([['stuck-alert', false]])); X.unmount('stuck-alert'); C = null; X.mount('stuck-alert');
+    const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd2 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+    ok(C === null && bg.includes("const BUILTIN = ['stuck-alert'];") && bg.includes('/api/v1/events/stream?cursor=9007199254740991') && bg.includes("document.addEventListener('visibilitychange', () => { if (document.hidden) watchClose(); else if (W.subs.size) watchOpen(); });")
+      && src.includes("const bdg = (id) => (window.r40badge ? window.r40badge.html(id) : '');") && rd2.includes("bg.src = 'widgets/r40-badge.js';") && !/localStorage|sessionStorage\.setItem/.test(bg), 'reason: r40_badge_wiring'); }
   // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
   { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
     const ks = Object.keys(P4['zh-TW'] || {}).sort().join();

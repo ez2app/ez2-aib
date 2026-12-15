@@ -200,6 +200,10 @@
     const sc = document.createElement('script');
     sc.src = 'r40-src.js';
     document.body.append(sc);
+    // 頭像右上角的外掛角標插槽 seat-badge 與第一方的卡住提醒(widgets/r40-badge.js;規格 r5 §2.3,COUNCIL-r40-chat-next6 2)
+    const bg = document.createElement('script');
+    bg.src = 'widgets/r40-badge.js';
+    document.body.append(bg);
     const s = document.createElement('script');
     s.src = 'shell.js';
     s.onload = () => {
