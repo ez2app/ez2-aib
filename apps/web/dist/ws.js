@@ -396,7 +396,7 @@
         if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
         inboxTake(ib);
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
-        renderSoft();
+        if (!S.bgBusy) renderSoft(); // 第 4 片:下面那批(thermal / metrics / contacts…)還沒回來 ⇒ 等它回來一起畫,一次 tick 少畫一次
       }).catch(() => {});
       if (S.version === undefined) (S.verP = soft(get('/api/v1/version', bopt))).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; if (typeof railLoad === 'function') queueMicrotask(railLoad); S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); if (typeof ppFirst === 'function') ppFirst(); }).catch(() => {}); // ppFirst:拿到版本(知道有沒有人格提案)才讀得了;推送接上時可能還沒拿到
       Promise.allSettled([
@@ -14854,7 +14854,15 @@
     gkSave({ on: g.on, keys: gkOnly(Object.assign({}, g.keys, { [k]: v })) }); return true;
   }
   // GKEY-END
+  // 9ad07 12-15 第 4 片(合併重畫):背景讀回來的 renderSoft 不馬上畫,排到下一格(rAF)才畫,同一格叫幾次都只畫一次;
+  // 排著的時候已經 render() 過(使用者動作、tick)就取消,不再多畫一次。擋不擋(對話框開著、在別的輸入框打字)照舊,到要畫的那一格才判
   function renderSoft() {
+    if (renderSoft.q) return;
+    const raf = typeof requestAnimationFrame === 'function';
+    renderSoft.raf = raf; renderSoft.q = raf ? requestAnimationFrame(renderSoftNow) : setTimeout(renderSoftNow, 16);
+  }
+  function renderSoftNow() {
+    renderSoft.q = 0;
     if (S.pair || S.add || (S.upd && S.upd.dlg) || (typeof document !== 'undefined' && document.querySelector && document.querySelector('dialog[open]'))) {
       const gb = typeof document !== 'undefined' && document.querySelector && document.querySelector('.gbox');
       if (gb && typeof guideHtml === 'function') { const h = guideHtml(); if (h) gb.outerHTML = h; }
@@ -15207,6 +15215,7 @@
     if (pressHold()) return; // 按住一顆鈕時不換掉它
     if (railHold()) return; // 待機(圓球 / 側欄在場):不畫主畫面,還原時補一次
     if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; } // 9ad07 12-15:背景分頁不畫;回前景(visibilitychange)一次補齊
+    if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame(renderSoft.q); else clearTimeout(renderSoft.q); renderSoft.q = 0; } // 排著的 renderSoft 這次一起畫掉
     CSU.pair(!!S.pair); // 配對畫面不套用戶樣式
     if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑

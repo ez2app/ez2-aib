@@ -3378,11 +3378,18 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       ok(!cBox.X.guideHtml().includes('data-ggo='), 'reason: guide_unsure_must_not_render_btn');
       // renderSoft: S.add 或 dialog[open] 開著時不呼叫 render()
       let rCalls = 0;
-      const rsBox = { S: { add: { step: 1 } }, render: () => { rCalls++; }, guideHtml: () => '<div class="gbox">ok</div>', document: { querySelector: () => null, activeElement: null } };
+      const fq = []; const flush = () => { while (fq.length) fq.shift()(); };
+      const rsBox = { S: { add: { step: 1 } }, render: () => { rCalls++; }, guideHtml: () => '<div class="gbox">ok</div>', document: { querySelector: () => null, activeElement: null }, requestAnimationFrame: (f) => fq.push(f) };
       vm.createContext(rsBox);
       vm.runInContext(ws.slice(ws.indexOf('  function renderSoft()'), ws.indexOf('  function render()')) + '\nthis.rs = renderSoft;', rsBox);
-      rsBox.rs(); ok(rCalls === 0, 'reason: rendersoft_must_skip_when_add_open');
-      rsBox.S.add = null; rsBox.rs(); ok(rCalls === 1, 'reason: rendersoft_must_render_when_idle');
+      rsBox.rs(); flush(); ok(rCalls === 0, 'reason: rendersoft_must_skip_when_add_open');
+      rsBox.S.add = null; rsBox.rs(); flush(); ok(rCalls === 1, 'reason: rendersoft_must_render_when_idle');
+      // 第 4 片(9ad07 12-15 合併重畫):同一格叫三次只畫一次;到那一格才判擋不擋(排著時開了對話框 ⇒ 不畫)
+      rCalls = 0; rsBox.rs(); rsBox.rs(); rsBox.rs(); const queued = fq.length; flush(); ok(queued === 1 && rCalls === 1, 'reason: rendersoft_one_per_frame ' + JSON.stringify({ queued, rCalls }));
+      rCalls = 0; rsBox.rs(); rsBox.S.add = { step: 1 }; flush(); rsBox.S.add = null; ok(rCalls === 0, 'reason: rendersoft_blocked_at_frame');
+      ok(ws.includes("    if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame(renderSoft.q); else clearTimeout(renderSoft.q); renderSoft.q = 0; } // 排著的 renderSoft 這次一起畫掉")
+        && ws.indexOf('if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame') > ws.indexOf("document.hidden) { S.bgDirty = true; return; }", ws.indexOf('  function render() {')), 'reason: render_cancels_queued_soft');
+      ok(ws.includes("        if (!S.bgBusy) renderSoft(); // 第 4 片"), 'reason: inbox_waits_for_bg_batch');
       // act() 輪詢/讀取/輸入類不重讀 guideLoad()、只有會改指引事實的寫入 act 才重讀
       let agCalls = 0;
       const aBox = { S: { gInit: true }, call: () => Promise.resolve({ ok: true }), guideLoad: () => { agCalls++; return Promise.resolve(); }, renderSoft: () => {}, Object, Set };

@@ -55,6 +55,12 @@ w "    if (Math.abs(d) >= 1) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }" 
 w "w = n > 0 ? uiW('tl_new').replace('{n}', n) : uiW('tl_end');" "w = uiW('tl_end');"
 # TP26 往上看時錨在只露一截的那則(它變矮,正在讀的那則就被推走)(tl_anchor_row_starting_in_view)
 w "      if (r.top >= top - 1) return part && r.top >= tr.bottom ? part : a;" "      return a;"
+# TP27 背景讀回來的 renderSoft 又每次馬上畫(同一格叫幾次畫幾次)(rendersoft_one_per_frame)
+w "    if (renderSoft.q) return;" "    return renderSoftNow();"
+# TP28 render() 不取消排著的 renderSoft(畫完下一格又畫一次)(render_cancels_queued_soft)
+w "    if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame(renderSoft.q); else clearTimeout(renderSoft.q); renderSoft.q = 0; } // 排著的 renderSoft 這次一起畫掉" "    // 排著的 renderSoft 這次一起畫掉"
+# TP29 收件匣先回來就先畫一次,下面那批回來再畫一次(inbox_waits_for_bg_batch)
+w "        if (!S.bgBusy) renderSoft(); // 第 4 片" "        renderSoft(); // 第 4 片"
 # TP23 席窗往上看時,新的一段進來,原本開著的最新一段照樣收(sf_reading_up_keeps_open)
 w "if (was[scope] && was[scope] !== newest) { if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; }" "if (was[scope] && was[scope] !== newest) { delete O[was[scope]]; }"
 # TP24 回到最新不還原往上看時留開的段(sf_back_to_end_folds_kept)
