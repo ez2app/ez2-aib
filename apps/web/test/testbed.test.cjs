@@ -96,6 +96,77 @@ test('own_timers_and_the_system_clock_are_refused', async () => {
   }
 });
 
+// ---- 自訂格子(DESIGN-r40-ai-slots):情境前後一致 + 重播抓得到壞實作 ----
+const SL = require('./testbed/slots.cjs');
+const SREF = path.join(__dirname, 'testbed/ref-slots.js'), SREF_SRC = fs.readFileSync(SREF, 'utf8');
+// from / to 可以是陣列(一次改幾處:兩道一樣的守門要一起拿掉，不然是等價變種，咬不到)
+async function slMutant(from, to) {
+  let src = SREF_SRC;
+  [].concat(from).forEach((x, i) => { if (src.split(x).length !== 2) throw new Error('slots mutant anchor not found once: ' + x); src = src.replace(x, [].concat(to)[i]); });
+  const f = path.join(tmp, 's' + (++nMut) + '.js'); fs.writeFileSync(f, src); return SL.runAll(f);
+}
+test('every_slot_scenario_has_checks_and_the_reference_passes_them_all', async () => {
+  const doc = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/testbed/slots-scenarios.json'), 'utf8'));
+  if (doc.scenarios.length < 11) throw new Error('slot scenarios went missing: ' + doc.scenarios.length);
+  for (const sc of doc.scenarios) if (!sc.checks.length) throw new Error(sc.name + ' has no checks');
+  const rs = await SL.runAll(SREF);
+  eq(rs.length, doc.scenarios.length, 'every slot scenario ran');
+  eq(JSON.stringify(failed(rs)), '[]', 'reference');
+});
+test('a_slot_implementation_that_breaks_a_rule_is_caught', async () => {
+  const cases = [
+    ['const WAIT_MS = 3000;', 'const WAIT_MS = 2000;', 'sl1_three_second_threshold'],
+    ['const WAIT_MS = 3000;', 'const WAIT_MS = 3500;', 'sl1_three_second_threshold'],
+    // 換狀態不重算:舊的計時器不取消、到期也不核狀態還一樣(兩道都拿掉)
+    [["      if (tm.has(seat)) { o.clearTimeout(tm.get(seat)); tm.delete(seat); }", 'if (st.get(seat) === key) out.set(seat, key);'], ['', 'out.set(seat, st.get(seat));'], 'sl2_a_short_flicker_never_moves'],
+    ["      if (key === 'idle') { out.delete(seat); return; }", "      if (key === 'idle') return;", 'sl3_done_goes_home'],
+    ["      const order = ['you', ...want]", "      const order = [...(prefs && prefs.order ? [] : ['you']), ...want, ...(prefs && prefs.order ? ['you'] : [])]", 'sl4_waiting_for_you_is_always_first'],
+    ["        cell(home).shadows.push({ seat, alert: moved === 'you' });", "        cell(home).shadows.push({ seat, alert: false });", 'sl4_waiting_for_you_is_always_first'],
+    ['return id && slotOf(id) ? id : null;', 'return id || null;', 'sl5_a_deleted_slot_leaves_its_ai_homeless'],
+    ["        if (stay) { cell(home).seats.push(seat); if (moved === 'you') cell('you').seats.push(seat); continue; }", '', 'sl6_stay_home_while_working'],
+    ["        if (stay) { cell(home).seats.push(seat); if (moved === 'you') cell('you').seats.push(seat); continue; }", "        if (stay) { cell(home).seats.push(seat); continue; }", 'sl6_stay_home_while_working'],
+    ['if (on && animating.length < 3) animating.push(k);', 'if (on) animating.push(k);', 'sl7_at_most_three_slots_move'],
+    ['if (!reduced && !hidden) for (const k of order) {', 'if (!hidden) for (const k of order) {', 'sl8_reduced_motion_and_hidden_stop_all'],
+    ['if (!reduced && !hidden) for (const k of order) {', 'if (!reduced) for (const k of order) {', 'sl8_reduced_motion_and_hidden_stop_all'],
+    ["const m = s.anim || 'hover';", "const m = s.anim || 'always';", 'sl9_default_moves_only_on_hover'],
+    ["(m === 'working' && cells[k].seats.some((x) => st.get(x) !== 'idle'))", "(m === 'working')", 'sl10_moves_while_its_ai_works'],
+    ["add: prefs ? 'ok' : 'unsupported'", "add: 'ok'", 'sl11_old_aibd_draws_no_custom_slot'],
+    // 沒有家的 AI 也被 3 秒門檻擋住(預設排法被改;只有「該在哪一格」這道核得到)
+    ['        if (!home) { cell(key).seats.push(seat); continue; }', "        if (!home) { cell(moved || 'idle').seats.push(seat); continue; }", 'sl11_old_aibd_draws_no_custom_slot'],
+    // 舊 aibd(沒有 ai_slots)當成「有、但是空的」
+    ['let prefs = o.prefs, reduced', 'let prefs = o.prefs || { slots: [], order: [], home: {} }, reduced', 'sl11_old_aibd_draws_no_custom_slot'],
+  ];
+  for (const [a, b, n] of cases) has(await slMutant(a, b), n);
+  // 自己讀系統時鐘(不等計時器)也抓
+  const rs = await slMutant("      tm.set(seat, o.setTimeout(", "      Date.now(); tm.set(seat, o.setTimeout(");
+  if (!rs.some((r) => r.fails.some((f) => /system clock/.test(f)))) throw new Error('clock read not caught');
+});
+
+// ---- SVG 圖示：挑毛病的不漏、不誤殺;判法不放過假清洗 ----
+const SV = require('./testbed/svg-check.cjs');
+test('every_bad_icon_has_a_problem_and_no_good_icon_has_one', () => {
+  const c = SV.corpus();
+  if (c.bad.length < 30 || c.good.length < 4) throw new Error('svg corpus went missing');
+  for (const b of c.bad) if (!SV.problems(b.svg).length) throw new Error('no problem found in bad icon ' + b.name);
+  for (const g of c.good) { const p = SV.problems(g.svg); if (p.length) throw new Error('good icon ' + g.name + ' flagged: ' + p.join(', ')); }
+});
+test('a_cleaner_that_lets_things_through_or_refuses_all_is_caught', () => {
+  const c = SV.corpus(), all = [...c.bad, ...c.good], R = (f) => Object.fromEntries(all.map((x) => [x.name, f(x)]));
+  const bad = (rs) => rs.filter((r) => !r[1]).map((r) => r[0]);
+  // 什麼都照收 ⇒ 每一份 bad 都紅
+  eq(bad(SV.judge(R((x) => ({ ok: true, out: x.svg })))).length, c.bad.length, 'passthrough');
+  // 什麼都拒 ⇒ 每一份 good 都紅
+  eq(bad(SV.judge(R(() => ({ ok: false, why: 'no' })))).length, c.good.length, 'refuse all');
+  // 該拒的拒、該收的收 ⇒ 全過
+  const ok = R((x) => (c.good.includes(x) ? { ok: true, out: x.svg } : { ok: false, why: 'refused' }));
+  eq(bad(SV.judge(ok)).length, 0, 'right cleaner');
+  // 拒收卻沒說原因、少一份結果、把動畫一起清掉 ⇒ 紅
+  const noWhy = Object.assign({}, ok, { script: { ok: false } }); eq(bad(SV.judge(noWhy)).join(), 'script', 'a refusal without a reason');
+  const miss = Object.assign({}, ok); delete miss.onload_root; eq(bad(SV.judge(miss)).join(), 'onload_root', 'a missing result');
+  const flat = Object.assign({}, ok, { smil_rotate: { ok: true, out: c.good[0].svg.replace(/<animateTransform[^>]*\/>/, '') } });
+  eq(bad(SV.judge(flat)).join(), 'smil_rotate', 'animation stripped');
+});
+
 (async () => {
   for (const j of jobs) await j();
   fs.rmSync(tmp, { recursive: true, force: true });

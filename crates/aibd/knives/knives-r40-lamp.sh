@@ -38,7 +38,7 @@ tb testbed.cjs "    if (k.reason === null) { if (b) fails.push(" "    if (k.reas
 # TB2 亮了就算，不看有沒有寫原因
 tb testbed.cjs "    if (!b.title.includes(REASON[k.reason])) fails.push(" "    if (false) fails.push(" a_badge_without_its_reason_or_how_long_is_caught
 # TB3 分頁藏起來分鐘照走
-tb testbed.cjs "      while (next <= ms) { st.now = next; if (!st.hidden) fire(); else st.ticksHidden++; next += MIN; }" "      while (next <= ms) { st.now = next; fire(); next += MIN; }" the_minute_ticks_once_a_whole_minute_and_stops_while_hidden
+tb testbed.cjs "        st.now = next; if (!st.hidden) fire(); else st.ticksHidden++; next += MIN;" "        st.now = next; fire(); next += MIN;" the_minute_ticks_once_a_whole_minute_and_stops_while_hidden
 # TB4 顯示回來不補叫
 tb testbed.cjs "if (was && !st.hidden) fire(); }" "}" the_minute_ticks_once_a_whole_minute_and_stops_while_hidden
 # TB5 沒有檢查點的情境算過
@@ -59,3 +59,34 @@ tb testbed.cjs "      if (s.unreadable) x.load([], { code: 'unreadable', status:
 tb testbed.cjs "    if (LEVEL[k.reason] && b.level !== LEVEL[k.reason]) fails.push(" "    if (false) fails.push(" waiting_for_a_machine_or_a_receipt_lit_is_caught
 # TB13 每個頭像的「讀不到」(badge.all)不算進頭像看到的
 tb testbed.cjs "    const b = x.badges.get('*') || (k.all ? undefined : x.badges.get(k.seat));" "    const b = k.all ? undefined : x.badges.get(k.seat);" every_scenario_has_checks_and_the_reference_passes_them_all
+# 自訂格子(DESIGN-r40-ai-slots)的重播 slots.cjs 與 SVG 判法 svg-check.cjs:鬆一處 ⇒ 抓壞實作 / 假清洗的那一條要紅
+# TS1 「該在哪一格」不核
+tb slots.cjs "  for (const [s, c] of Object.entries(Object.assign({}, k.in, k.also_in))) if (!cell(c).seats.includes(s)) f.push(" "  for (const [s, c] of Object.entries(Object.assign({}, k.in, k.also_in))) if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
+# TS2 在動的格數不核(減少動態照動也過)
+tb slots.cjs "  if ('animating_count' in k && (v.animating || []).length !== k.animating_count) f.push(" "  if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
+# TS3 家裡的影子亮不亮不核
+tb slots.cjs "    else if (!!sh.alert !== w.alert) f.push(" "    else if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
+# TS4 「等你決定」第一格不核
+tb slots.cjs "  if (k.first && (v.order || [])[0] !== k.first) f.push(" "  if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
+# TS5 舊 aibd 的「不支援」不核
+tb slots.cjs "  if (k.add && v.add !== k.add) f.push(" "  if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
+# TS6 讀系統時鐘只記數不判紅
+tb slots.cjs "  if (env.clockReads) fails.push(" "  if (false) fails.push(" a_slot_implementation_that_breaks_a_rule_is_caught
+# TS7 改格子 / 刪格子那一步沒送給實作(參考答案的 sl5 就紅)
+tb slots.cjs "      if ('prefs' in s) inst.prefs(" "      if (false) inst.prefs(" every_slot_scenario_has_checks_and_the_reference_passes_them_all
+# TS8 假計時器到期不叫(參考答案的 sl1 就紅)
+tb testbed.cjs "        if (tAt <= mAt) { st.now = Math.max(st.now, tAt); T.delete(t.id); t.f(); continue; }" "        if (tAt <= mAt) { st.now = Math.max(st.now, tAt); T.delete(t.id); continue; }" every_slot_scenario_has_checks_and_the_reference_passes_them_all
+# SV1 on* 事件屬性挑不出
+tb svg-check.cjs "  if (/<[^>]*\s(on[a-z]+)\s*=/i.test(s)) p.push('on_attr');" "" every_bad_icon_has_a_problem_and_no_good_icon_has_one
+# SV2 script 挑不出
+tb svg-check.cjs "  if (/<\s*([a-z]+:)?script\b/i.test(s)) p.push('script');" "" every_bad_icon_has_a_problem_and_no_good_icon_has_one
+# SV3 外部 url(…) 挑不出(只認 #內部)
+tb svg-check.cjs "if (!m[1].startsWith('#')) { p.push('external_url'); break; }" "if (false) { p.push('external_url'); break; }" every_bad_icon_has_a_problem_and_no_good_icon_has_one
+# SV4 SMIL 改 href 挑不出
+tb svg-check.cjs "  if (/<\s*(set|animate)\b[^>]*attributename\s*=\s*['\"](xlink:)?href['\"]/i.test(s)) p.push('smil_sets_href');" "" every_bad_icon_has_a_problem_and_no_good_icon_has_one
+# SV5 拒收不說原因也算過
+tb svg-check.cjs "    if (r.ok === false) { out.push([b.name, !!r.why," "    if (r.ok === false) { out.push([b.name, true," a_cleaner_that_lets_things_through_or_refuses_all_is_caught
+# SV6 動畫被一起清掉也算過
+tb svg-check.cjs "lost = g.keep.filter((k) => !String(r.out).includes(k));" "lost = [];" a_cleaner_that_lets_things_through_or_refuses_all_is_caught
+# SV7 少一份結果也算過
+tb svg-check.cjs "    if (!r) { out.push([b.name, false, 'no result']); continue; }" "    if (!r) continue;" a_cleaner_that_lets_things_through_or_refuses_all_is_caught

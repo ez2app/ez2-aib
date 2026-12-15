@@ -18,6 +18,7 @@ function clock(startIso) {
   if (!Number.isFinite(t0)) throw new Error('testbed: bad start ' + startIso);
   const subs = new Set();
   const st = { now: t0, hidden: false, ticks: 0, ticksHidden: 0 };
+  const T = new Map(); T.seq = 0;
   const fire = () => { for (const cb of [...subs]) { st.ticks++; cb(st.now); } };
   return {
     t0,
@@ -26,13 +27,23 @@ function clock(startIso) {
     get hidden() { return st.hidden; },
     get ticks() { return st.ticks; },
     get ticksHidden() { return st.ticksHidden; },
-    // 走到 ms(絕對時間);途中每個整分叫一次
+    // 走到 ms(絕對時間);途中每個整分叫一次分鐘計時，到期的假計時器照時間先後叫(同一刻先計時器、再分鐘)
     advanceTo(ms) {
       if (ms < st.now) throw new Error('testbed: time goes forward only');
       let next = Math.floor(st.now / MIN) * MIN + MIN;
-      while (next <= ms) { st.now = next; if (!st.hidden) fire(); else st.ticksHidden++; next += MIN; }
+      for (;;) {
+        const t = [...T.values()].sort((a, b) => a.at - b.at || a.id - b.id)[0];
+        const tAt = t && t.at <= ms ? t.at : Infinity, mAt = next <= ms ? next : Infinity;
+        if (tAt === Infinity && mAt === Infinity) break;
+        if (tAt <= mAt) { st.now = Math.max(st.now, tAt); T.delete(t.id); t.f(); continue; }
+        st.now = next; if (!st.hidden) fire(); else st.ticksHidden++; next += MIN;
+      }
       st.now = ms;
     },
+    // 假的 setTimeout / clearTimeout(給允許用計時器的頁面程式，例如自訂格子的 3 秒門檻;外掛不給)
+    setTimeout(f, ms) { const id = ++T.seq; T.set(id, { id, at: st.now + Math.max(0, Number(ms) || 0), f }); return id; },
+    clearTimeout(id) { T.delete(id); },
+    pending: () => T.size,
     advance(ms) { this.advanceTo(st.now + ms); },
     setHidden(h) { const was = st.hidden; st.hidden = !!h; if (was && !st.hidden) fire(); },
     minute(cb) { subs.add(cb); return () => subs.delete(cb); },
