@@ -262,6 +262,59 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// The newest `global_seq` (0 when there is none): one read of the key's end.
+    pub fn latest_seq(&self) -> Result<i64> {
+        let c = self.read()?;
+        Ok(
+            c.query_row("SELECT COALESCE(MAX(global_seq), 0) FROM events", [], |r| {
+                r.get(0)
+            })?,
+        )
+    }
+
+    /// b58db R1 (DESIGN-page-perf-backend): the events with `cursor < global_seq <= upto`, of
+    /// `aggregate_id` and of `types` when given, oldest first, at most `limit`: the first ones,
+    /// or with `tail` the last ones. `type` is not indexed: a filtered read scans (the page asks
+    /// once at a reload).
+    pub fn events_where(
+        &self,
+        cursor: i64,
+        upto: i64,
+        limit: u32,
+        aggregate_id: Option<&str>,
+        types: Option<&[String]>,
+        tail: bool,
+    ) -> Result<Vec<StoredEvent>> {
+        let c = self.read()?;
+        let list = types.map(|t| serde_json::to_string(t).unwrap_or_else(|_| "[]".into()));
+        let order = if tail { "DESC" } else { "ASC" };
+        let mut st = c.prepare(&format!(
+            "SELECT global_seq, event_id, aggregate_type, aggregate_id, sequence, type,
+                    schema_version, correlation_id, occurred_at, payload
+             FROM (SELECT * FROM events WHERE global_seq > ?1 AND global_seq <= ?2
+                   AND (?3 IS NULL OR aggregate_id = ?3)
+                   AND (?4 IS NULL OR type IN (SELECT value FROM json_each(?4)))
+                   ORDER BY global_seq {order} LIMIT ?5)
+             ORDER BY global_seq"
+        ))?;
+        let rows = st.query_map(params![cursor, upto, aggregate_id, list, limit], |r| {
+            let payload: String = r.get(9)?;
+            Ok(StoredEvent {
+                global_seq: r.get(0)?,
+                event_id: r.get(1)?,
+                aggregate_type: r.get(2)?,
+                aggregate_id: r.get(3)?,
+                sequence: r.get(4)?,
+                event_type: r.get(5)?,
+                schema_version: r.get(6)?,
+                correlation_id: r.get(7)?,
+                occurred_at: r.get(8)?,
+                payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// The last `limit` events of the given types, oldest first (N-ws-dismiss-persist: the
     /// slots' dismissals replayed at start). No index on `type`: one scan, at start only.
     pub fn events_of_types(&self, types: &[&str], limit: u32) -> Result<Vec<StoredEvent>> {

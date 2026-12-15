@@ -320,3 +320,80 @@ fn a_seats_events_since_a_time_are_read_from_near_it() {
     let bad = s.events_of_seat_since("ran", "a", "yesterday", 9);
     assert!(bad.is_err(), "reason: no_time_read_as_all");
 }
+
+/// b58db R1 (DESIGN-page-perf-backend): the newest seq in one read, and events of some types /
+/// one aggregate between a cursor and that seq, the first or (tail) the last few, oldest first.
+#[test]
+fn events_where_keeps_types_aggregate_and_bounds() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    assert_eq!(s.latest_seq().unwrap(), 0, "reason: empty_latest");
+    let rows = [
+        ("a", 1, "seat.created"),
+        ("b", 1, "slot.dismissed"),
+        ("b", 2, "seat.created"),
+        ("a", 2, "slot.dismissed"),
+        ("a", 3, "seat.rejoin_failed"),
+    ];
+    for (i, (agg, seq, t)) in rows.iter().enumerate() {
+        s.append(vec![NewEvent {
+            event_type: (*t).into(),
+            ..ev(agg, *seq, &format!("e{i}"))
+        }])
+        .unwrap();
+    }
+    let latest = s.latest_seq().unwrap();
+    assert_eq!(latest, 5, "reason: latest_wrong");
+    let ids = |cursor, upto, limit, agg: Option<&str>, types: Option<&[&str]>, tail| {
+        let types: Option<Vec<String>> = types.map(|t| t.iter().map(|x| (*x).to_owned()).collect());
+        s.events_where(cursor, upto, limit, agg, types.as_deref(), tail)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.event_id)
+            .collect::<Vec<_>>()
+    };
+    let dismissed: &[&str] = &["slot.dismissed"];
+    assert_eq!(
+        ids(0, latest, 10, None, Some(dismissed), false),
+        ["e1", "e3"],
+        "reason: types_not_kept"
+    );
+    assert_eq!(
+        ids(0, latest, 1, None, Some(dismissed), false),
+        ["e1"],
+        "reason: not_first"
+    );
+    assert_eq!(
+        ids(0, latest, 1, None, Some(dismissed), true),
+        ["e3"],
+        "reason: tail_not_last"
+    );
+    assert_eq!(
+        ids(
+            0,
+            latest,
+            10,
+            Some("a"),
+            Some(&["slot.dismissed", "seat.rejoin_failed"][..]),
+            false
+        ),
+        ["e3", "e4"],
+        "reason: aggregate_not_kept"
+    );
+    assert_eq!(
+        ids(0, 3, 10, None, Some(dismissed), false),
+        ["e1"],
+        "reason: past_upto"
+    );
+    assert_eq!(
+        ids(2, latest, 10, None, Some(dismissed), false),
+        ["e3"],
+        "reason: cursor_not_kept"
+    );
+    assert_eq!(
+        ids(0, latest, 2, None, None, true),
+        ["e3", "e4"],
+        "reason: tail_untyped"
+    );
+    assert!(ids(0, latest, 10, None, Some(&["no.such"][..]), false).is_empty());
+}

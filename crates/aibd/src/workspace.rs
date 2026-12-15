@@ -492,8 +492,15 @@ pub fn version_body_with(
     })
 }
 
-/// The read forms `capabilities.reads` names: `thread_after` is `GET /api/v1/threads/{t_…}?after=`.
-pub const READS: &[&str] = &["thread_after"];
+/// The read forms `capabilities.reads` names: `thread_after` is `GET /api/v1/threads/{t_…}?after=`;
+/// `events_latest_cursor`, `events_types` and `events_tail` are `GET /api/v1/events`'s
+/// `latest_cursor`, `types=` and `tail=1` (b58db R1).
+pub const READS: &[&str] = &[
+    "thread_after",
+    "events_latest_cursor",
+    "events_types",
+    "events_tail",
+];
 
 pub async fn version(State(st): State<AppState>) -> Response {
     // the login looks read files and may ask the keychain: off the runtime (§六)
@@ -2039,7 +2046,12 @@ mod tests {
             .contains(&json!(crate::guard::TREE)));
         assert_eq!(
             v["capabilities"]["reads"],
-            json!(["thread_after"]),
+            json!([
+                "thread_after",
+                "events_latest_cursor",
+                "events_types",
+                "events_tail"
+            ]),
             "reason: reads_not_named"
         );
     }
