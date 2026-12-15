@@ -14,12 +14,16 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 fn open(addr: SocketAddr, token: &str, last: Option<i64>) -> TcpStream {
+    open_q(addr, token, "", last)
+}
+
+fn open_q(addr: SocketAddr, token: &str, query: &str, last: Option<i64>) -> TcpStream {
     let mut s = TcpStream::connect(addr).unwrap();
     s.set_read_timeout(Some(Duration::from_millis(200)))
         .unwrap();
     let extra = last.map_or(String::new(), |n| format!("Last-Event-ID: {n}\r\n"));
     let req = format!(
-        "GET /api/v1/events/stream HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {token}\r\n{extra}\r\n",
+        "GET /api/v1/events/stream{query} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {token}\r\n{extra}\r\n",
         addr.port()
     );
     s.write_all(req.as_bytes()).unwrap();
@@ -107,4 +111,60 @@ async fn a_page_gets_new_events_pushed_and_resumes_after_its_last_id() {
     let stop = tokio::time::timeout(Duration::from_secs(15), d.shutdown()).await;
     assert!(stop.is_ok(), "reason: stop_waits_on_stream");
     drop(s);
+}
+
+/// b58db 12-16: `?types=…&from=now` sends only the types named and nothing stored before the
+/// stream opened; a types, from or cursor-with-from it does not take is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_from_now_sends_only_the_types_it_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let (addr, token) = d.addr_token();
+    let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
+
+    let t2 = token.clone();
+    let (s, head) = tokio::task::spawn_blocking(move || {
+        let mut s = open_q(addr, &t2, "?types=seat.opened&from=now", None);
+        // the answer's head: where it starts was read before it
+        let head = read_until(&mut s, |t| t.contains("text/event-stream"));
+        (s, head)
+    })
+    .await
+    .unwrap();
+    assert!(head.contains("text/event-stream"), "{head}");
+    let (b, _) = d.open("safe", &seat_dir(dir.path(), "b")).await;
+    let b2 = b.clone();
+    let got = tokio::task::spawn_blocking(move || {
+        let mut s = s;
+        read_until(&mut s, |t| t.contains(&b2))
+    })
+    .await
+    .unwrap();
+    let got = format!("{head}{got}");
+    assert!(got.contains(&b), "reason: named_type_not_pushed {got}");
+    assert!(!got.contains(&a), "reason: replayed_before_now {got}");
+    let data: Vec<&str> = got
+        .lines()
+        .filter_map(|l| l.strip_prefix("data:"))
+        .collect();
+    assert!(!data.is_empty());
+    assert!(
+        data.iter().all(|l| l.contains(r#""type":"seat.opened""#)),
+        "reason: other_type_sent {got}"
+    );
+
+    for q in ["?types=Seat.Opened", "?from=then", "?from=now&cursor=1"] {
+        let t3 = token.clone();
+        let said = tokio::task::spawn_blocking(move || {
+            let mut s = open_q(addr, &t3, q, None);
+            read_until(&mut s, |t| t.contains("\r\n\r\n"))
+        })
+        .await
+        .unwrap();
+        assert!(
+            said.starts_with("HTTP/1.1 400"),
+            "reason: bad_query_taken {q} {said}"
+        );
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(15), d.shutdown()).await;
 }
