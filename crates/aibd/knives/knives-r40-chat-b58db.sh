@@ -539,3 +539,19 @@ k r40/r40-slotpal.js "const c = typeof color === 'string' && HEX.test(color) ? c
 k r40/chat-room40.js "b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}" "b.append(i,c);"
 # CK269 角標沒對齊頭像格(r40_rooms_badge)
 k r40/r40-extra.css ".rmb>.r40bdg{right:calc(50% - var(--d) / 2 - 6px);top:-5px}" ""
+# CK270 打「遇事不決」又跳回「還沒接上」(r40_council_start_says_todo)
+k r40/r40-chat-data.js "if (/遇事不決/.test(body || '')) { cnOpen(String(body || '').trim(), imgs.length); return; }" "if (/遇事不決/.test(body || '')) say();"
+# CK271 每按一次「開始」換一個 idem_key(重送開兩場)(r40_council_body)
+k r40/r40-chat-data.js "summarizer: full(sum), idem_key: CN.idem };" "summarizer: full(sum), idem_key: cnId() };"
+# CK272 一次請 8 位也送(r40_council_limits)
+k r40/r40-chat-data.js "if (who.length < CN_MIN || who.length > CN_MAX) return cnMsg(" "if (!who.length) return cnMsg("
+# CK273 不是成員時不補就放棄(r40_council_errors)
+k r40/r40-chat-data.js "if (e && e.code === 'not_a_member') { MEM.clear(); await openThread(SE); b.thread_id = tid; await act(b); } else throw e;" "throw e;"
+# CK274 取消就把打的字丟掉(r40_council_cancel_loses_text)
+k r40/r40-chat-data.js "if (back && v) { const i = document.getElementById('inp');" "if (false) { const i = document.getElementById('inp');"
+# CK275 結論卡不分「同意了 / 要改 / 不改」(r40_meeting_not_mapped)
+k r40/r40-chat-data.js "kb.agreed ? '同意了:' + String(kb.agreed).trim() : ''," "'',"
+# CK276 結論貼文照登 go / revise / stop 英文字(r40_council_sum_words)
+k r40/r40-chat-data.js "m.body = m.body.replace(/^結論:(go|revise|stop)\b/, (x, v) => '結論:' + VERDICT[v]);" ""
+# CK277 seat:seat: 重複前綴認不出是哪一席(r40_council_sum_words)
+k r40/r40-chat-data.js "replace(/^(seat:)+/, '')" "replace(/^seat:/, '')"

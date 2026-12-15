@@ -4,7 +4,7 @@
    - window.__say() → thread_send(@ 誰就 to 誰;沒 @ 就只寫進對話、不點名;@ 全部 = "all")
    - window.__act   保持同一個物件(chat-group40 一開始就抓住它):chat-boot 每 15 秒換一個新的物件進來,這裡把內容搬進原本那個
    - 外框送來的 add / nm / at(r40b 的 chat-pre40 原本處理的三種),再加上每一輪跟外框對一次開好的席(框還在載入時 add 會漏)
-   畫面用五碼(照 r40b);送出時換回完整 seat_id(外框的 R40_FULL)。圖片、引用、遇事不決:跳「這個功能還沒接上」,文字照送。 */
+   畫面用五碼(照 r40b);送出時換回完整 seat_id(外框的 R40_FULL)。打的字含「遇事不決」⇒ 開小窗發起 thread_council(下面「遇事不決」那一段)。 */
 (function () {
   'use strict';
   // 外框「佈景」的重點色、字的大小:對話框也套同一份(r40-look.js 讀 localStorage aib.r40.look,外框換了靠 storage 事件跟上)
@@ -13,7 +13,8 @@
   const TITLE = window.__TITLE || '共同對話';
   const FULL = () => { try { return parent.R40_FULL || {}; } catch (e) { return {}; } };
   const full = (c) => FULL()[c] || ('seat_' + c);
-  const code = (s) => String(s || '').replace(/^seat:/, '').replace(/^seat_/, '').slice(0, 5);
+  // aibd 有時給 seat:seat:seat_<16 碼>(r40w 3cbb5e9e2f 的結論貼文;已回 18992):前綴重複幾次都剝掉
+  const code = (s) => String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5);
   // t:那一格自己的一句(還沒開發的外掛，如「排程外掛還在開發中」;9ad07 12-15);沒給 = 這個功能還沒接上
   const say = (t) => {
     const p = document.createElement('div');
@@ -28,7 +29,7 @@
     if (body) h['Content-Type'] = 'application/json';
     const r = await fetch(path, { method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(j.code || ('HTTP ' + r.status)); e.code = j.code; e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error(j.code || ('HTTP ' + r.status)); e.code = j.code; e.status = r.status; e.why = typeof j.message === 'string' ? j.message : ''; throw e; }
     return j;
   }
   const act = (b) => api('POST', '/api/v1/act', b);
@@ -55,14 +56,18 @@
   // {title, summary, people, rows, end};還沒拿到先照一般貼文畫,拿到了把簽章清掉、下一次讀串就換成卡
   const MT = {};
   const hmOf = (t) => { const d = new Date(t); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const VERDICT = { go: '可以開工', revise: '改了再開工', stop: '不要開工' };
   function meetMap(c) {
     const q = String(c.question || (c.settings && c.settings.question) || '').split('\n').find((x) => x.trim()) || '遇事不決';
-    const k = c.conclusion, kb = k && k.body, sum = typeof kb === 'string' ? kb : kb && typeof kb === 'object' ? String(kb.summary || kb.text || kb.body || '') : '';
+    // 結論(dev_flow_council.rs council_json:conclusion {verdict, body {verdict, per_member, agreed, changes, not_changed}, by, at})
+    const k = c.conclusion, kb = k && k.body && typeof k.body === 'object' ? k.body : {}, vd = VERDICT[(k && k.verdict) || kb.verdict] || '';
+    const sum = k ? [vd ? '結論:' + vd : '', String(kb.agreed || '').trim()].filter(Boolean).join('\n') : '';
+    const end = k ? [kb.agreed ? '同意了:' + String(kb.agreed).trim() : '', kb.changes ? '要改:' + String(kb.changes).trim() : '', ...(Array.isArray(kb.not_changed) ? kb.not_changed : []).filter((x) => x && x.what).map((x) => '不改:' + String(x.what) + (x.why ? '(' + String(x.why) + ')' : ''))].filter(Boolean) : [];
     const people = (c.members || []).filter((x) => x && !x.excluded && x.member).map((x) => code(x.member));
     if (k && k.by && !people.includes(code(k.by))) people.push(code(k.by));
     const rows = (c.answers || []).map((a) => ({ id: code(a.member), at: hmOf(a.at), text: String(a.text || '') }));
     if (sum) rows.push({ id: code(k.by), at: hmOf(k.at), text: sum, kind: 'sum' });
-    return { title: '遇事不決:' + q.slice(0, 60), summary: sum || String(c.exit || ''), people, rows, end: [] };
+    return { title: '遇事不決:' + (q.replace(/^\s*遇事不決[:：\s]*/, '') || q).slice(0, 60), summary: sum || String(c.exit || ''), people, rows, end };
   }
   function meetOf(cid) {
     if (cid in MT) return MT[cid] || null;
@@ -93,7 +98,7 @@
     if (ck && p.council) {
       m.t = String(p.council);
       if (ck === 'ask') { m.kind = 'ask'; m.from_seat = 'andy'; m.sender_kind = 'human'; if (Array.isArray(p.members)) m.ask = p.members.map(code); }
-      else if (ck === 'sum') m.kind = 'sum';
+      else if (ck === 'sum') { m.kind = 'sum'; m.body = m.body.replace(/^結論:(go|revise|stop)\b/, (x, v) => '結論:' + VERDICT[v]); }
       else if (ck === 'meeting') { const mt = meetOf(m.t); if (mt) m.meeting = mt; }
     }
     return m;
@@ -193,12 +198,111 @@
   const imgWatch = () => { if (typeof MutationObserver !== 'function' || !document.body) return; new MutationObserver((M) => { for (const m of M) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.tagName === 'IMG') watchImgs(n.parentNode || n); else watchImgs(n); } }).observe(document.body, { childList: true, subtree: true }); watchImgs(document.body); };
   if (typeof document.addEventListener === 'function' && !document.body) document.addEventListener('DOMContentLoaded', imgWatch); else imgWatch(); // 這支可能比 <body> 先跑
   const imgOf = (id) => { if (IMG[id]) return id; if (!MEDIA_ID.test(id)) return NO_IMG; if (!MSTATE.has(id)) MSTATE.set(id, 'wait'); IMG[id] = ph(id); return id; };
+  /* ---------- 遇事不決(Andy 12-16 03:50;9ad07 派工;18992 §4 thread_council,threads_council.rs:87)----------
+     打的字含「遇事不決」⇒ 不當一般貼文送,開一個小窗:問題 = 打的那句(可改)、請誰回答(預設這一間開著的席)、誰來總結、掛在哪個項目,
+     按「開始」送 thread_council {thread_id, item, question, members, summarizer, idem_key}。idem_key 開窗時定一次,同一窗重按 / 重送拿同一場會。
+     之後 aibd 自己把問題、各席回答、結論、開會卡貼回這一串(auto:"council"),畫面照 toLocal 收。
+     項目:aibd 要一個開發流程的項目(council 掛在項目上);讀 GET /api/v1/dev-flow/projects 與 /projects/{id}/items 給人選,上次選的記在這一頁的記憶體 */
+  const CN_WHY = {
+    page_only: '只有這台親手配對的內建頁能發起遇事不決', not_a_member: '有一位不在這一間,已重新整理成員,再按一次「開始」',
+    summarizer_is_author: '總結的那位正在寫這個項目,換一位總結', item_not_found: '這個項目已經不在了,換一個', plugin_off: '開發流程外掛關著:遇事不決要掛在開發流程的項目上,先到「功能」把它打開',
+    dev_flow_unavailable: '開發流程的資料讀不到,現在不能開會', members_count: '一場會請 2 到 7 位回答', member_twice: '同一位點了兩次',
+    seat_not_open: '有一位已經關掉了,重新選', council_seat_has_powers: '管主機或網站的席不能開會,也不能總結,換一位', question: '問題最多 2000 個字', idem_conflict: '這一場已經用別的內容送過了,關掉重開一次', invalid_request: '內容不對:',
+  };
+  const CN_MIN = 2, CN_MAX = 7, CN_QMAX = 2000; // aib-core council.rs MEMBERS_MIN / MEMBERS_MAX、問題字數
+  const CN = { el: null, idem: '', proj: '', item: '', items: {}, projs: null };
+  const cnE = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const cnId = () => 'r40cn-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  async function cnProjs() {
+    if (CN.projs) return CN.projs;
+    const r = await api('GET', '/api/v1/dev-flow/projects');
+    CN.projs = (r.projects || []).filter((x) => x && x.id).map((x) => ({ id: String(x.id), name: String(x.name || x.id) }));
+    return CN.projs;
+  }
+  async function cnItems(pid) {
+    if (CN.items[pid]) return CN.items[pid];
+    const r = await api('GET', '/api/v1/dev-flow/projects/' + encodeURIComponent(pid) + '/items');
+    CN.items[pid] = (r.items || []).filter((x) => x && x.id).map((x) => ({ id: String(x.id), name: String(x.name || x.id), level: Number(x.level) || 0 }));
+    return CN.items[pid];
+  }
+  const cnQ = (sel) => CN.el && CN.el.querySelector(sel);
+  const cnMsg = (t, bad) => { const e = cnQ('[data-r40cnmsg]'); if (e) { e.textContent = t || ''; e.classList.toggle('bad', !!bad); } };
+  function cnClose(back) {
+    if (!CN.el) return;
+    const q = cnQ('[data-r40cnq]'), v = q ? q.value : '';
+    CN.el.remove(); CN.el = null;
+    // 取消:打的字放回輸入框,不丟掉
+    if (back && v) { const i = document.getElementById('inp'); if (i && !i.value) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); } }
+  }
+  async function cnFillItems() {
+    const ps = cnQ('[data-r40cnp]'), is = cnQ('[data-r40cni]'); if (!ps || !is) return;
+    CN.proj = ps.value; is.innerHTML = '<option value="">讀取中…</option>'; is.disabled = true;
+    try {
+      const L = CN.proj ? await cnItems(CN.proj) : [];
+      if (!CN.el) return;
+      is.innerHTML = L.length ? L.map((x) => `<option value="${cnE(x.id)}"${x.id === CN.item ? ' selected' : ''}>${'　'.repeat(Math.min(x.level, 4))}${cnE(x.name)}</option>`).join('') : '<option value="">這個專案還沒有項目</option>';
+      is.disabled = !L.length; CN.item = is.value;
+    } catch (e) { if (CN.el) { is.innerHTML = '<option value="">—</option>'; cnMsg(CN_WHY[e.code] || '項目讀不到:' + (e.code || e.message), true); } }
+  }
+  async function cnOpen(q, hadImgs) {
+    cnClose(false);
+    CN.idem = cnId();
+    const L = SE.filter((s) => FULL()[s.id]);
+    const d = document.createElement('div');
+    d.className = 'r40cn'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', '遇事不決'); d.dataset.r40cn = '1';
+    d.innerHTML = `<form class="r40cnf" data-r40cnf><h3>遇事不決</h3><p class="r40cnh">請幾位 AI 各自回答同一個問題,再由一位整理成結論;問題、回答、結論都會回到這一串。</p>
+      <label class="r40cnl">問題<textarea data-r40cnq rows="3" maxlength="${CN_QMAX}">${cnE(q)}</textarea></label>
+      <fieldset class="r40cnm"><legend>請誰回答(2 到 7 位)</legend>${L.length ? L.map((s, i) => `<label><input type="checkbox" data-r40cnwho="${cnE(s.id)}"${i < CN_MAX ? ' checked' : ''}> ${cnE(s.n)} <small>${cnE(s.id)}</small></label>`).join('') : '<p>這一間還沒有開好的 AI</p>'}${L.length === 1 ? '<p>開會要至少 2 位 AI,這一間只有 1 位</p>' : ''}</fieldset>
+      <label class="r40cnl">誰來總結<select data-r40cns>${L.map((s) => `<option value="${cnE(s.id)}">${cnE(s.n)}(${cnE(s.id)})</option>`).join('')}</select></label>
+      <div class="r40cnl">掛在哪個項目<div class="r40cnpi"><select data-r40cnp aria-label="專案"><option value="">讀取中…</option></select><select data-r40cni aria-label="項目" disabled><option value="">—</option></select></div></div>
+      ${hadImgs ? '<p class="r40cnh">附的圖不會帶進開會,問題只送字。</p>' : ''}
+      <p class="r40cnmsg" data-r40cnmsg role="status"></p>
+      <div class="r40cnb"><button type="button" data-r40cnx>取消</button><button type="submit" data-r40cngo${L.length >= CN_MIN ? '' : ' disabled'}>開始</button></div></form>`;
+    document.body.append(d); CN.el = d;
+    d.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cnClose(true); } });
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-r40cnx]')) cnClose(true); });
+    d.addEventListener('change', (e) => { if (e.target.matches('[data-r40cnp]')) cnFillItems(); else if (e.target.matches('[data-r40cni]')) CN.item = e.target.value; });
+    d.querySelector('[data-r40cnf]').addEventListener('submit', (e) => { e.preventDefault(); cnGo(); });
+    const t = cnQ('[data-r40cnq]'); if (t) t.focus();
+    try {
+      const P = await cnProjs(); if (!CN.el) return;
+      const ps = cnQ('[data-r40cnp]');
+      if (!P.length) { ps.innerHTML = '<option value="">還沒有專案</option>'; cnMsg('遇事不決要掛在一個專案的項目上;先到「專案」建一個', true); return; }
+      if (!P.some((x) => x.id === CN.proj)) CN.proj = P[0].id;
+      ps.innerHTML = P.map((x) => `<option value="${cnE(x.id)}"${x.id === CN.proj ? ' selected' : ''}>${cnE(x.name)}</option>`).join('');
+      await cnFillItems();
+    } catch (e) { if (CN.el) { cnQ('[data-r40cnp]').innerHTML = '<option value="">—</option>'; cnMsg(CN_WHY[e.code] || '專案讀不到:' + (e.code || e.message), true); } }
+  }
+  let cnBusy = false;
+  async function cnGo() {
+    if (!CN.el || cnBusy) return;
+    const q = (cnQ('[data-r40cnq]').value || '').trim(), who = [...CN.el.querySelectorAll('[data-r40cnwho]:checked')].map((x) => x.dataset.r40cnwho);
+    const sum = cnQ('[data-r40cns]') && cnQ('[data-r40cns]').value, item = cnQ('[data-r40cni]') && cnQ('[data-r40cni]').value;
+    if (!q) return cnMsg('問題是空的', true);
+    if (who.length < CN_MIN || who.length > CN_MAX) return cnMsg(CN_WHY.members_count + `,現在選了 ${who.length} 位`, true);
+    if ([...q].length > CN_QMAX) return cnMsg(CN_WHY.question, true);
+    if (!sum) return cnMsg('選一位總結', true);
+    if (!item) return cnMsg('選一個項目', true);
+    const b = { type: 'thread_council', thread_id: tid, item, question: q, members: who.map(full), summarizer: full(sum), idem_key: CN.idem };
+    cnBusy = true; const go = cnQ('[data-r40cngo]'); if (go) go.disabled = true; cnMsg('送出中…');
+    try {
+      await members(); b.thread_id = tid;
+      try { await act(b); } catch (e) { if (e && e.code === 'not_a_member') { MEM.clear(); await openThread(SE); b.thread_id = tid; await act(b); } else throw e; }
+      CN.item = item; cnClose(false); sig = ''; pull();
+      wsSay(`已請 ${who.length} 位 AI 開會,${nameOf(sum)} 總結;回答和結論會回到這一串`);
+    } catch (e) {
+      const c = (e && e.code) || '', w = CN_WHY[c];
+      cnMsg(c === 'invalid_request' ? w + (e.why || c) : w || (e && e.status === 404 && !c ? '這一版 AIB 還沒有遇事不決,要等更新' : '沒送出:' + (c || (e && e.message) || '連不上')), true);
+      console.warn('r40 遇事不決:', c || (e && e.message));
+    } finally { cnBusy = false; const g = cnQ('[data-r40cngo]'); if (g) g.disabled = false; }
+  }
+  window.__r40Council = { open: cnOpen, go: cnGo, close: cnClose, st: CN };
   /* chat-group40 的 own() 叫這支:to = ['seat_<五碼>', …] */
   window.__say = (body, to) => {
     const c = (window.__compose && window.__compose.take()) || { re: '', imgs: [] };
     // 人貼的圖(GAP 第 8 列):先 media_put 存進 aibd,thread_send 帶 media:[id](1–4 張,只有內建頁能貼);重新整理後照 imgOf 從 aibd 讀回
     const imgs = (c.imgs || []).slice(0, 4);
-    if (/遇事不決/.test(body || '')) say();
+    if (/遇事不決/.test(body || '')) { cnOpen(String(body || '').trim(), imgs.length); return; }
     if (!String(body || '').trim() && imgs.length) body = IMG_ONLY;
     const r = c.re && PO.find((x) => x.id === c.re);
     if (!to.length && r && r.from_seat.startsWith('seat_')) to = [r.from_seat];

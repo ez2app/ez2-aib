@@ -13234,6 +13234,10 @@ lateChecks.push((async () => {
   const ask = box.f({ message_id: 'q_a', sender_kind: 'system', from_seat: 'system:aibd', body: '要選哪一個?', created: 't', auto: 'council', council_kind: 'ask', council: 'cn_1', members: ['seat:1234500000000000', 'seat:6789000000000000'] });
   const ans = box.f({ message_id: 'q_b', sender_kind: 'seat', from_seat: 'seat:1234500000000000', body: '甲', created: 't', auto: 'council', council_kind: 'answer', council: 'cn_1', reply_to: 'q_a' });
   const sum = box.f({ message_id: 'q_c', sender_kind: 'seat', from_seat: 'seat:6789000000000000', body: '選甲', created: 't', auto: 'council', council_kind: 'sum', council: 'cn_1', reply_to: 'q_a' });
+  { const cdc = cd.match(/  const code = \(s\) => [^\n]*\n/)[0]; const bc = {}; vm.createContext(bc); vm.runInContext(cdc + 'this.c = code;', bc);
+    box.code = bc.c; box.VERDICT = { go: '可以開工', revise: '改了再開工', stop: '不要開工' };
+    const sv = box.f({ message_id: 'q_s', sender_kind: 'seat', from_seat: 'seat:seat:seat_046dcbc32c5f8a75', body: '結論:revise\n選甲', created: 't', auto: 'council', council_kind: 'sum', council: 'cn_1', reply_to: 'q_a', verdict: 'revise' });
+    ok(sv.from_seat === 'seat_046dc' && sv.body === '結論:改了再開工\n選甲' && sv.kind === 'sum' && cd.includes("const VERDICT = { go: '可以開工', revise: '改了再開工', stop: '不要開工' };"), 'reason: r40_council_sum_words ' + JSON.stringify([sv.from_seat, sv.body])); }
   ok(ask.from_seat === 'andy' && ask.kind === 'ask' && ask.t === 'cn_1' && JSON.stringify(ask.ask) === '["12345","67890"]' && ans.t === 'cn_1' && ans.re === 'q_a' && !ans.kind && sum.kind === 'sum' && sum.t === 'cn_1', 'reason: r40_council_not_mapped ' + JSON.stringify([ask, ans.t, sum.kind]));
   ok(cg.includes("<time>${t>0?hm(t):'時間不明'}</time>") && !/Date\.now\(\)/.test(cd.slice(a, b)), 'reason: r40_read_time_is_now');
   const ra = cd.slice(cd.indexOf('  window.__r40React = async'), cd.indexOf('  /* __act 保持同一個物件 */'));
@@ -13242,8 +13246,13 @@ lateChecks.push((async () => {
   // 開會卡:GET councils/{id} → r40b 開會卡的 {title, summary, people, rows}
   { const a2 = cd.indexOf('  const MT = {};'), b2 = cd.indexOf('  // 讀者 / 按表情的人');
     const bx = { code: box.code, n: 0, api: () => { bx.n++; return new Promise(() => {}); }, window: {} }; vm.createContext(bx); vm.runInContext(cd.slice(a2, b2) + '\nthis.mm = meetMap; this.mo = meetOf; this.MT = MT;', bx);
-    const mt = bx.mm({ question: '要選甲還是乙?\n細節', members: [{ member: 'seat_1234500000000000' }, { member: 'seat_6789000000000000' }, { member: 'seat_5555500000000000', excluded: true }], answers: [{ member: 'seat_1234500000000000', text: '甲', at: '2026-12-15T08:00:00Z' }], conclusion: { by: 'seat_6789000000000000', body: { summary: '選甲' }, at: '2026-12-15T08:05:00Z' } });
-    ok(mt.title === '遇事不決:要選甲還是乙?' && mt.summary === '選甲' && mt.people.join() === '12345,67890' && mt.rows.length === 2 && mt.rows[0].id === '12345' && mt.rows[0].text === '甲' && mt.rows[1].kind === 'sum', 'reason: r40_meeting_not_mapped ' + JSON.stringify(mt));
+    // 結論的樣子照 r40w 3cbb5e9e2f 真後端實測(b58db 12-16):conclusion {verdict, body {verdict, per_member, agreed, changes, not_changed}, by: 'seat:seat_…', at}
+    const mt = bx.mm({ question: '遇事不決:要選甲還是乙?\n細節', members: [{ member: 'seat_1234500000000000' }, { member: 'seat_6789000000000000' }, { member: 'seat_5555500000000000', excluded: true }], answers: [{ member: 'seat_1234500000000000', text: '甲', at: '2026-12-15T08:00:00Z' }],
+      conclusion: { verdict: 'revise', by: 'seat:seat_6789000000000000', at: '2026-12-15T08:05:00Z', body: { verdict: 'revise', per_member: [{ member: 'seat_1234500000000000', said: '甲' }], agreed: '選甲', changes: '名稱先改', not_changed: [{ what: '不換乙', why: '乙還沒測' }] } } });
+    ok(mt.title === '遇事不決:要選甲還是乙?' && mt.summary === '結論:改了再開工\n選甲' && mt.people.join() === '12345,67890' && mt.rows.length === 2 && mt.rows[0].id === '12345' && mt.rows[0].text === '甲' && mt.rows[1].kind === 'sum' && mt.rows[1].id === '67890'
+      && JSON.stringify(mt.end) === JSON.stringify(['同意了:選甲', '要改:名稱先改', '不改:不換乙(乙還沒測)']), 'reason: r40_meeting_not_mapped ' + JSON.stringify(mt));
+    const m0 = bx.mm({ question: 'q', members: [], answers: [], conclusion: null, exit: '收斂失敗' });
+    ok(m0.summary === '收斂失敗' && !m0.end.length, 'reason: r40_meeting_not_mapped no conclusion ' + JSON.stringify(m0));
     ok(bx.mo('cn_1') === null && bx.mo('cn_1') === null && bx.n === 1, 'reason: r40_meeting_read_every_time'); }
 }
   // GAP 第 5 列:三個點只給「這一回合在跑」的席(usage turn_started_at → window.__turn),讀不到才退回 /now
@@ -14500,6 +14509,15 @@ lateChecks.push((async () => {
       && warn.includes('裡面開著的 2 席會全部停下') && v1.owned[1].startsWith('preview_stop {"id":"p1"') && p1.includes('已確認完全關掉,裡面的資料留著') && v1.acts.includes('preview_open') && v1.opened[1] === 'http://127.0.0.1:7681/r40/shell.html#t=x'
       && v1.owned[2] === 'preview_add {"name":"試新頁","what":"看看"}' && p2.includes('先關掉再下架') && !v2.owned.length && v3.T.pvHtml() === '' && v4.over.innerHTML.includes('只有內建頁、而且是這次親手配對的才能開非正式區') && v4.opened.length === 0, 'reason: r40_set_previews ' + JSON.stringify([v1.owned, v1.opened, v1.acts]) + p0.slice(0, 300));
     ok(sp.includes("'S34'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}") && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
+  // 遇事不決從對話框發起(Andy 12-16 03:50;9ad07 派工;18992 §4 thread_council,r40w 3cbb5e9e2f 真後端走過):打的字含「遇事不決」⇒ 開小窗,不當一般貼文、不跳「還沒接上」
+  { const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    const i = cd.indexOf('  /* ---------- 遇事不決('), j = cd.indexOf('  window.__r40Council = '), cm = i > 0 && j > i ? cd.slice(i, j) : '';
+    ok(cd.includes("if (/遇事不決/.test(body || '')) { cnOpen(String(body || '').trim(), imgs.length); return; }") && !/遇事不決\/\.test\(body \|\| ''\)\) say\(\)/.test(cd), 'reason: r40_council_start_says_todo');
+    ok(cm.includes("const b = { type: 'thread_council', thread_id: tid, item, question: q, members: who.map(full), summarizer: full(sum), idem_key: CN.idem };") && /CN\.idem = cnId\(\);/.test(cm) && (cm.match(/CN\.idem = /g) || []).length === 1, 'reason: r40_council_body');
+    ok(cm.includes('const CN_MIN = 2, CN_MAX = 7, CN_QMAX = 2000;') && cm.includes('if (who.length < CN_MIN || who.length > CN_MAX) return cnMsg(') && cm.includes("${i < CN_MAX ? ' checked' : ''}") && cm.includes("if (!item) return cnMsg('選一個項目', true);"), 'reason: r40_council_limits');
+    ok(cm.includes("if (e && e.code === 'not_a_member') { MEM.clear(); await openThread(SE); b.thread_id = tid; await act(b); }") && cm.includes("summarizer_is_author: '總結的那位正在寫這個項目,換一位總結'") && cm.includes("members_count: '一場會請 2 到 7 位回答'") && !cm.includes('還沒接上'), 'reason: r40_council_errors');
+    ok(cm.includes("if (back && v) { const i = document.getElementById('inp'); if (i && !i.value) {") && cm.includes("if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cnClose(true); }"), 'reason: r40_council_cancel_loses_text');
+    ok(cm.includes("api('GET', '/api/v1/dev-flow/projects')") && cm.includes("'/api/v1/dev-flow/projects/' + encodeURIComponent(pid) + '/items'") && !/localStorage|sessionStorage\.setItem/.test(cm) && /\.r40cn\{position:fixed;inset:0;z-index:9000/.test(ex), 'reason: r40_council_items'); }
   // 卡住提醒的角標也上「AI 在做什麼」那排(b58db 12-16,9ad07 排程;r40w 真後端實看：左欄亮、這排沒有位子):C30 在按鈕上接外框 r40badge.html(席),樣子掛在 r40-extra.css
   { const rm = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8'), cm = fs.readFileSync(path.join(__dirname, '../tools/r40-chat.mjs'), 'utf8'), ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
     ok(rm.includes("c.textContent=s.id;b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}") && cm.includes("'C30'")
