@@ -23,7 +23,8 @@
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
     'res.gauge': { why: 'not_wired', say: '這台電腦的即時狀況(這一次讀不到 /api/v1/host)' },
-    sched: { why: 'no_backend', say: '排程外掛:排程清單、下次跑的時間、跑過的紀錄' },
+    // not_built(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」,按下去說「排程外掛還在開發中」,不說「還沒接上」
+    sched: { why: 'not_built', say: '排程外掛還在開發中' },
     'plug.page': { why: 'no_backend', say: '外掛帶來的上方頁(網站、檔案、備份、用量)' },
     'plug.list': { why: 'not_wired', say: '左下「外掛」:這一版 AIB 沒有外掛區(舊 aibd 才會看到)' },
     'plug.more': { why: 'no_backend', say: '找更多外掛:這一版 AIB 沒有官方外掛目錄' },
@@ -121,7 +122,8 @@
     const p = document.createElement('div');
     p.className = 'r40-todo-say';
     p.setAttribute('role', 'status');
-    p.textContent = TODO_TEXT[lg] || TODO_TEXT[lg.split('-')[0]] || TODO_TEXT['zh-TW'];
+    const it = R40_TODO[t.dataset.todo];
+    p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg] || TODO_TEXT[lg.split('-')[0]] || TODO_TEXT['zh-TW'];
     box.append(p);
     setTimeout(() => p.remove(), 2600);
   }, true);

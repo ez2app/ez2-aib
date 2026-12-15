@@ -13307,7 +13307,12 @@ lateChecks.push((async () => {
   ok([...js.matchAll(/localStorage\.(?:get|set|remove)Item\('([^']+)'/g)].every((m) => m[1].startsWith('aib.r40.')), 'reason: r40_storage_key');
   // 「還沒接上」:頁面上用到的鍵都在表裡;表裡每個鍵都有 why 與一句話
   const T = vm.runInNewContext('(' + dat.slice(dat.indexOf('const R40_TODO = ') + 17, dat.indexOf('};', dat.indexOf('const R40_TODO = ')) + 1) + ')');
-  ok(Object.values(T).every((v) => /^(no_backend|not_wired)$/.test(v.why) && v.say.length > 2), 'reason: r40_todo_table');
+  ok(Object.values(T).every((v) => /^(no_backend|not_wired|not_built)$/.test(v.why) && v.say.length > 2), 'reason: r40_todo_table');
+  // 排程(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」⇒ 左欄、上方頁、對話框的排程格都寫「排程外掛還在開發中」,按「—」也說這句(not_built),不說「還沒接上」
+  { const sj = r('shell.js'), dt = r('r40-data.js'), wd = read('apps/web/dist/r40/widgets/r40-widgets.js'), cd = r('r40-chat-data.js');
+    ok(T.sched && T.sched.why === 'not_built' && T.sched.say === '排程外掛還在開發中' && dt.includes("p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg]"), 'reason: r40_sched_not_built');
+    ok(sj.includes("a==='sched'?`${r40data.todo('sched')} 排程外掛還在開發中`") && sj.includes("page:()=>pgSched(") && sj.includes("pgSched=body=>`<div class=\"page pgp\"><h2>排程</h2><p class=\"dim\">${r40data.todo('sched')} 排程外掛還在開發中</p>") && !sj.includes('排程:這個功能還沒接上') && read('apps/web/tools/r40-split.mjs').includes('"S26b"'), 'reason: r40_sched_words_shell');
+    ok(wd.includes("todo('排程外掛還在開發中')") && wd.includes("const todo = (t) => { if (window.__r40Todo) window.__r40Todo(t); };") && !wd.includes('排程:讀不到') && cd.includes("p.textContent = typeof t === 'string' && t ? t : '這個功能還沒接上';"), 'reason: r40_sched_words_chat'); }
   ok([...(js + dat).matchAll(/r40data\.todo\('([^']+)'\)|data-todo="([a-z.]+)"/g)].map((m) => m[1] || m[2]).every((k) => T[k]), 'reason: r40_todo_unknown_key');
   // 對話層、流程層(R40-0):用產品的 ws.js、不帶假 aibd、沒有行內程式;流程頁的記錄快照拿掉
   const chat = r('chat.html'), flow = r('flow.html'), fjs = r('flow.js'), all40 = fs.readdirSync(D40).filter((f) => f.endsWith('.js')).map((f) => r(f)).join('\n');

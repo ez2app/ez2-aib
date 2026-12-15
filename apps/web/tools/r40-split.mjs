@@ -134,7 +134,7 @@ js = once(js, "pin:[...SD.pin],cat:SD.cat,in:SD.in,tb:SD.tb,at:SD.at}))}catch(e)
 js = once(js, "const modelName=(b,m)=>!m?'沒有版號紀錄':", "const modelName=(b,m)=>!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):", 'S23');
 // S21(9ad07 G4/G10 外框去假):排程清單、上方外掛頁、外掛清單、佈景、新增語系裡 r40b 的示範內容 → 還沒接上
 { const m = js.match(/const JOBS=\[\{.*?\}\];/); if (!m || js.split(m[0]).length !== 2) { console.error('S21a:JOBS 不是剛好一處'); process.exit(1); } js = js.replace(m[0], () => 'const JOBS=[]; /* S21a:r40b 的示範排程不放;正式版接排程外掛 */'); }
-js = once(js, "a==='sched'?'示範內容:AI 排程外掛還沒做好,先看位子和樣子':`示範內容:以後的外掛會把「${ti().n}」放在這裡`", "a==='sched'?`${r40data.todo('sched')} 排程:這個功能還沒接上`:`${r40data.todo('plug.page')} 「${esc(ti().n)}」:這個功能還沒接上`", 'S21b');
+js = once(js, "a==='sched'?'示範內容:AI 排程外掛還沒做好,先看位子和樣子':`示範內容:以後的外掛會把「${ti().n}」放在這裡`", "a==='sched'?`${r40data.todo('sched')} 排程外掛還在開發中`:`${r40data.todo('plug.page')} 「${esc(ti().n)}」:這個功能還沒接上`", 'S21b');
 js = once(js, '<p class="dim">示範內容:以後的外掛會把「${esc(t)}」放在這裡。</p>', '<p class="dim">${r40data.todo(\'plug.page\')} 「${esc(t)}」:這個功能還沒接上</p>', 'S21c');
 js = once(js, '/* 排程分頁:AI 排程還沒寫,內容是示範 */', '/* 排程分頁:AI 排程還沒寫,產品先標還沒接上(S21) */', 'S21g');
 js = once(js, '預覽不會真的翻:譯文是示範。正式版', '產品先標還沒接上(S21f)。正式版', 'S21h');
@@ -167,6 +167,9 @@ js = once(js, "['','大項','小項','任務'][d]", "(n.lv||['','大項','小項
 js = once(js, "${dn(n)} / 10", "${dn(n)} / ${n.s.length}", "S25f");
 js = once(js, "${CO.map((c,i)=>`<li class=\"s${n.s[i]}", "${(n.co||CO).map((c,i)=>`<li class=\"s${n.s[i]}", "S25g");
 js = once(js, "if(id.startsWith('aiflow/'))return{op:'node',no:id.split('/').pop()};", "if(id.startsWith('aiflow/')){const g=id.split('/'),pj=r40data.flowPj?.(g[1]);return pj?{op:'node',no:g.length>2?g.pop():'',pj}:{op:'node',no:g.pop()}}", "S25h");
+// S26(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」:上方「排程」頁寫「排程外掛還在開發中」(R40_TODO sched not_built),不用「還沒接上」那一頁
+js = once(js, "page:()=>pgDemo('排程',", "page:()=>pgSched(", "S26a");
+js = once(js, "const pgDemo=(t,body)=>`<div class=\"page pgp\"><h2>${esc(t)}</h2><p class=\"dim\">${r40data.todo('plug.page')} 「${esc(t)}」:這個功能還沒接上</p>${body||''}</div>`", "const pgDemo=(t,body)=>`<div class=\"page pgp\"><h2>${esc(t)}</h2><p class=\"dim\">${r40data.todo('plug.page')} 「${esc(t)}」:這個功能還沒接上</p>${body||''}</div>`,pgSched=body=>`<div class=\"page pgp\"><h2>排程</h2><p class=\"dim\">${r40data.todo('sched')} 排程外掛還在開發中</p>${body||''}</div>`", "S26b");
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;

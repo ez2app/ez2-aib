@@ -274,7 +274,7 @@ const jobRow=(j,q)=>{const k='s:'+j.i,N=nm(k,j.n),op=SD.o.has(k),a=S.open[j.i%Ma
 const noneT=()=>`<div class="none nct"><p>還沒有${ti().n}</p></div>`;
 const tabBody=()=>{const a=tbAt();if(a==='ai')return projs().map(p=>tgrp(p,'top')).join('');const L=tree0(),G=SD.cat.some(c=>ctab(c)===a),body=(L.map(x=>x.cat?tgrp(x,topQ()):ti().row(x,topQ())).join('')||noneT())+(L.some(x=>!x.cat)||G?'':`<button class="nca" data-ca="">${IC2.add}分類</button>`);
  const Z=ti().chips;if(Z){const C=Z.count;return (Z.show()?`<div class="chips" role="group" aria-label="${esc(Z.n||'篩選')}">${Z.list.filter(([k])=>k==='all'||C(k)).map(([k,t])=>`<button data-sdt="${esc(k)}" aria-pressed="${SD.tab===k}">${esc(t)} ${C(k)}</button>`).join('')}</div>`:'')+body}
- return `<p class="none tbn">${a==='sched'?`${r40data.todo('sched')} 排程:這個功能還沒接上`:`${r40data.todo('plug.page')} 「${esc(ti().n)}」:這個功能還沒接上`}</p>${body}`};
+ return `<p class="none tbn">${a==='sched'?`${r40data.todo('sched')} 排程外掛還在開發中`:`${r40data.todo('plug.page')} 「${esc(ti().n)}」:這個功能還沒接上`}</p>${body}`};
 /* 底部按鈕:分頁登記 foot();main 的那顆是主要的;tab = 換到上方那一頁,go = 外掛自己的動作 */
 let tabFoot=()=>(ti().foot?.()||[]).map((b,i)=>`<button ${b.tab?`data-tab="${esc(b.tab)}"`:`data-tfoot="${tbAt()}:${i}"`}${b.main?' class="pri"':''}${b.off?` disabled title="${esc(b.off)}"`:''}>${IC2[b.icon]||''}${esc(b.t)}</button>`).join('');
 const curG=()=>[...flatG().map(ky),...(ti().fold&&!pgm()?ti().list().map(ky):[])];
@@ -414,9 +414,9 @@ document.addEventListener('dblclick',e=>{const b=e.target.closest?.('.who .pr[da
    登記欄位加 top(可選):{n 名稱, icon 圖示, page() 打開什麼}。上方照外掛裝的順序排在 AI、預覽、設定前面;
    外掛關掉,上方頁和左欄分頁一起收;登入後「這次要做哪些專案?」也跟著專案外掛,關掉就直接到選 AI。 */
 const plOn=p=>{const v=$('#plg')?.value||'std';return v==='many'||v==='std'&&!p.x};
-const pgDemo=(t,body)=>`<div class="page pgp"><h2>${esc(t)}</h2><p class="dim">${r40data.todo('plug.page')} 「${esc(t)}」:這個功能還沒接上</p>${body||''}</div>`;
+const pgDemo=(t,body)=>`<div class="page pgp"><h2>${esc(t)}</h2><p class="dim">${r40data.todo('plug.page')} 「${esc(t)}」:這個功能還沒接上</p>${body||''}</div>`,pgSched=body=>`<div class="page pgp"><h2>排程</h2><p class="dim">${r40data.todo('sched')} 排程外掛還在開發中</p>${body||''}</div>`;
 TBI.proj.top={n:'專案',icon:'proj'};
-TBI.sched.top={n:'排程',icon:'sched',page:()=>pgDemo('排程',`<ul>${JOBS.map(j=>`<li><span><b>${esc(nm('s:'+j.i,j.n))}</b><br><small>${esc(j.w)}</small></span><small class="${j.r==='bad'?'bad':''}">${esc(j.x)}</small></li>`).join('')}</ul>`)};
+TBI.sched.top={n:'排程',icon:'sched',page:()=>pgSched(`<ul>${JOBS.map(j=>`<li><span><b>${esc(nm('s:'+j.i,j.n))}</b><br><small>${esc(j.w)}</small></span><small class="${j.r==='bad'?'bad':''}">${esc(j.x)}</small></li>`).join('')}</ul>`)};
 for(const t of['site','file','bak','use'])TBI[t].top={n:TBI[t].n,icon:t,page:()=>pgDemo(TBI[t].n,`<ul>${DEMO[t].map(x=>`<li><span><b>${esc(x)}</b></span></li>`).join('')}</ul>`)};
 const tabsNow=()=>[...PLG.filter(p=>p.id!=='ai'&&plOn(p)&&TBI[p.id]?.top).map(p=>[p.id,TBI[p.id].top.n,TBI[p.id].by||p.by||p.t]),...TABS.filter(t=>t[0]!=='proj')];
 const topPages=()=>Object.fromEntries(PLG.filter(p=>plOn(p)&&TBI[p.id]?.top?.page).map(p=>[p.id,TBI[p.id].top.page]));

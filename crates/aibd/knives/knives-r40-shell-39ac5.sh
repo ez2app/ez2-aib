@@ -187,6 +187,12 @@ k shell.js "return pj?{op:'node',no:g.length>2?g.pop():'',pj}:" "return pj?{op:'
 k r40-flow-data.js "|| m.pj === api.project) return;" ") return;"
 # RS85 小項的站不照底下任務算(全 0)(r40_flow_core_st_up)
 k r40-flow-core.js "n.st = stOfKids(keys, n.kids.map((k) => stUp(keys, k))); return n.st;" "n.st = keys.map(() => 0); return n.st;"
+# RS86 按排程的「—」又說「這個功能還沒接上」(r40_sched_not_built)
+k r40-data.js "p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg]" "p.textContent = TODO_TEXT[lg]"
+# RS87 上方「排程」頁又用「還沒接上」那一頁(r40_sched_words_shell)
+k shell.js "page:()=>pgSched(" "page:()=>pgDemo('排程',"
+# RS88 對話框的排程格按下去不帶那一句(r40_sched_words_chat)
+k widgets/r40-widgets.js "todo('排程外掛還在開發中')" "todo()"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

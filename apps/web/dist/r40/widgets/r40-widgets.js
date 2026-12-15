@@ -13,7 +13,7 @@
   const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
   const get = (p) => fetch(p, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' }).then((r) => (r.ok ? r.json() : Promise.reject(Object.assign(new Error('HTTP ' + r.status), { status: r.status }))));
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
-  const todo = () => { if (window.__r40Todo) window.__r40Todo(); };
+  const todo = (t) => { if (window.__r40Todo) window.__r40Todo(t); };
 
   /* ---------- 登記 ---------- */
   const REG = new Map(), BUILTIN = ['nixie-clock', 'calendar', 'temperature'];
@@ -31,7 +31,7 @@
       if (b.textContent !== txt) b.textContent = txt; if (b.title !== full) { b.title = full; b.setAttribute('aria-label', full); } };
     b.addEventListener('click', (e) => { if (!drag.moved) calOpen(b); e.stopPropagation(); });
     draw(); const iv = setInterval(() => { if (!document.hidden) draw(); }, 60000); box.append(b); return () => clearInterval(iv);
-  }, warn: () => false }); // 排程前 5 分鐘亮:排程還沒有後端(r40-data sched no_backend)⇒ 先不亮
+  }, warn: () => false }); // 排程前 5 分鐘亮:排程外掛還在開發中(r40-data sched not_built)⇒ 先不亮
   // 溫度(001c4 §20.2.1):GET /api/v1/budget 的 temp {cpu_c, at, source, level, why?};level ok / warn / hot / critical / unmeasured,門檻在後端、這裡只看 level
   // 讀不到(unmeasured、沒有 temp、舊 aibd)寫「讀不到」,不畫成 0;why 照後端給的寫在提示裡(要裝哪個外掛)
   // Andy 12-15:warn =「高於平常閒置,有人在用」不是故障 ⇒ 提示色、不自己亮出來;hot / critical 才是警告(曲線格同一套顏色)
@@ -195,7 +195,7 @@
       place: wxPlace(), onPlace: (id) => { try { localStorage.setItem('ez2.wx.place', id); } catch (e) { /* 存不了:這次有效 */ } } });
     if (window.WX && WXOK && window.CALENDAR.regionOf) wxDetect(calPanel, window.CALENDAR.regionOf('zh-TW'));
     const sc = el('section', 'cbsched'); sc.append(el('h5', '', '今天 / 本週排程'));
-    const b = el('button', 'g gdash', '—'); b.type = 'button'; b.dataset.todo = 'sched'; b.title = '排程:讀不到'; b.setAttribute('aria-label', '今天 / 本週排程:讀不到'); b.addEventListener('click', (e) => { e.stopPropagation(); todo(); });
+    const b = el('button', 'g gdash', '—'); b.type = 'button'; b.dataset.todo = 'sched'; b.title = '排程外掛還在開發中'; b.setAttribute('aria-label', '今天 / 本週排程:排程外掛還在開發中'); b.addEventListener('click', (e) => { e.stopPropagation(); todo('排程外掛還在開發中'); });
     sc.append(b); (calPanel && calPanel.el || calBox).append(sc);
     calBox.addEventListener('pointerdown', (e) => { if (e.target === calBox) calClose(); });
   }

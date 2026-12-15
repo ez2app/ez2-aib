@@ -12,9 +12,10 @@
   const FULL = () => { try { return parent.R40_FULL || {}; } catch (e) { return {}; } };
   const full = (c) => FULL()[c] || ('seat_' + c);
   const code = (s) => String(s || '').replace(/^seat:/, '').replace(/^seat_/, '').slice(0, 5);
-  const say = () => {
+  // t:那一格自己的一句(還沒開發的外掛，如「排程外掛還在開發中」;9ad07 12-15);沒給 = 這個功能還沒接上
+  const say = (t) => {
     const p = document.createElement('div');
-    p.className = 'r40-todo-say'; p.setAttribute('role', 'status'); p.textContent = '這個功能還沒接上';
+    p.className = 'r40-todo-say'; p.setAttribute('role', 'status'); p.textContent = typeof t === 'string' && t ? t : '這個功能還沒接上';
     document.body.append(p); setTimeout(() => p.remove(), 2600);
   };
   window.__r40Todo = say; // chat-gauge13 C8d 的「—」按下去用
