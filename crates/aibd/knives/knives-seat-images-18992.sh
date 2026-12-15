@@ -83,9 +83,12 @@ md '        seat_clean(&b)?;' \
 e2e '            Some(Some(r)) if r.thread_id == t.thread_id && r.body_sha256 == sha => {' \
     '            Some(Some(r)) if r.thread_id == t.thread_id && r.body_sha256 == sha && body.get("images").is_none() => {'
 # SG19 four pictures at the most and the longest words do not fit one act (afb95 r0 N3; red on full_post_refused)
-md 'pub const SEAT_IMAGES_TOTAL_MAX: usize = 9 * 1024 * 1024;' \
-   'pub const SEAT_IMAGES_TOTAL_MAX: usize = 12 * 1024 * 1024;' \
-   a_seats_images_are_checked_before_anything_is_kept
+# (on the post: the media tests size their pictures from this constant, so only a post that has to fit
+# ACT_BODY_MAX can tell; 12 MiB in base64 is 16 MiB, over it)
+python3 -I scripts/knife.py crates/aibd/src/media.rs 'pub const SEAT_IMAGES_TOTAL_MAX: usize = 9 * 1024 * 1024;' \
+  'pub const SEAT_IMAGES_TOTAL_MAX: usize = 12 * 1024 * 1024;' \
+  --expect-fail a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_them \
+  -- cargo test -p aibd --locked --test seat_images a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_them
 # SG20 the bytes of a seat's pictures not counted (afb95 r0 N2; red on bytes_not_kept)
 md '    if q.len() + sizes.len() > SEAT_IMAGES_PER_WINDOW || bytes > SEAT_BYTES_PER_WINDOW {' \
    '    if q.len() + sizes.len() > SEAT_IMAGES_PER_WINDOW || bytes > SEAT_BYTES_PER_WINDOW * 2 {' \
