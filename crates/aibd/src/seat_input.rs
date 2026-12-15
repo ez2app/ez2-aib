@@ -193,6 +193,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::chat_keep::FAV_CATS_GET,
     crate::chat_keep::FAV_CATS_SET,
     crate::chat_keep::FAV_PIN_ORDER,
+    crate::chat_keep::SLASH_RECENT_GET,
+    crate::chat_keep::SLASH_RECENT_SET,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -1116,7 +1118,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::chat_keep::FAV_MOVE
             | crate::chat_keep::FAV_CATS_GET
             | crate::chat_keep::FAV_CATS_SET
-            | crate::chat_keep::FAV_PIN_ORDER,
+            | crate::chat_keep::FAV_PIN_ORDER
+            | crate::chat_keep::SLASH_RECENT_GET
+            | crate::chat_keep::SLASH_RECENT_SET,
         ) => {
             let keep_from_user_page = held_as_user_page(&page).await;
             if keep_from_user_page {

@@ -21,6 +21,12 @@ pub const FAV_CATS_GET: &str = "fav_cats_get";
 pub const FAV_CATS_SET: &str = "fav_cats_set";
 /// r9-2 (aeb5c MOCK-cmdbar ②④⑥, 18992 12-09): the pinned favourites' order, whole.
 pub const FAV_PIN_ORDER: &str = "fav_pin_order";
+/// 9ad07 12-15: the 「/」 menu's 最近使用, kept across a reload (the page keeps nothing in the
+/// browser): the whole list, newest first.
+pub const SLASH_RECENT_GET: &str = "slash_recent_get";
+pub const SLASH_RECENT_SET: &str = "slash_recent_set";
+/// Names kept in 最近使用 at most; more is refused, none dropped unasked.
+pub const SLASH_RECENT_MAX: usize = 10;
 pub const HISTORY_LIST: &str = "send_history_list";
 pub const HISTORY_DELETE: &str = "send_history_delete";
 
@@ -66,6 +72,9 @@ struct Doc {
     /// The person's own categories, in their order.
     #[serde(default)]
     cats: Vec<String>,
+    /// The 「/」 menu's 最近使用, newest first ([`SLASH_RECENT_SET`]).
+    #[serde(default)]
+    slash_recent: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -270,6 +279,11 @@ pub fn act(dir: &Path, kind: &str, body: &Value) -> Result<Value, Refused> {
         }
         FAV_CATS_SET => cats_set(dir, body),
         FAV_PIN_ORDER => pin_order(dir, body),
+        SLASH_RECENT_GET => {
+            only(body, &[])?;
+            Ok(json!({ "names": load(dir)?.slash_recent }))
+        }
+        SLASH_RECENT_SET => slash_recent_set(dir, body),
         _ => Err(bad("not an act of the chat tools")),
     }
 }
@@ -582,6 +596,47 @@ fn pin_order(dir: &Path, body: &Value) -> Result<Value, Refused> {
 }
 
 /// `fav_cats_set` (5b560 12-09 point 4): the person's own categories, whole, in order.
+/// A 「/」 name as a seat says it: a skill's name ([`crate::skills_page::name_ok`]), or a
+/// plugin's `<plugin>:<name>`, both parts such a name (FACTS-claude-initialize-commands:
+/// `aib:aib-handoff`).
+pub fn slash_name_ok(n: &str) -> bool {
+    match n.split_once(':') {
+        Some((p, s)) => {
+            crate::skills_page::name_ok(p) && crate::skills_page::name_ok(s) && !s.contains(':')
+        }
+        None => crate::skills_page::name_ok(n),
+    }
+}
+
+/// `slash_recent_set {names}`: the whole list, newest first; at most [`SLASH_RECENT_MAX`], each
+/// a [`slash_name_ok`] name (one twice is kept once, at its first place).
+fn slash_recent_set(dir: &Path, body: &Value) -> Result<Value, Refused> {
+    only(body, &["names"])?;
+    let list = body
+        .get("names")
+        .and_then(Value::as_array)
+        .ok_or(bad("names is a list"))?;
+    if list.len() > SLASH_RECENT_MAX {
+        return Err(bad("at most 10 names"));
+    }
+    let mut names: Vec<String> = Vec::with_capacity(list.len());
+    for n in list {
+        let n = n
+            .as_str()
+            .filter(|n| slash_name_ok(n))
+            .ok_or(bad("a name is not a command's name"))?;
+        if !names.iter().any(|x| x == n) {
+            names.push(n.to_owned());
+        }
+    }
+    let mut d = load(dir)?;
+    if d.slash_recent != names {
+        d.slash_recent = names;
+        save(dir, &d)?;
+    }
+    Ok(json!({ "done": true }))
+}
+
 fn cats_set(dir: &Path, body: &Value) -> Result<Value, Refused> {
     only(body, &["cats"])?;
     let list = body
@@ -678,6 +733,88 @@ mod tests {
 
     fn a(dir: &Path, kind: &str, body: Value) -> Result<Value, Refused> {
         act(dir, kind, &body)
+    }
+
+    /// 9ad07 12-15: the 「/」 menu's 最近使用 is kept in the file, read back after a reload;
+    /// names only (a skill's, or a plugin's `<plugin>:<name>`), at most ten, the rest of the
+    /// file untouched.
+    #[test]
+    fn the_slash_menus_recent_names_are_kept_and_read_back() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let get = |d: &Path| a(d, SLASH_RECENT_GET, json!({"type": SLASH_RECENT_GET})).unwrap();
+        assert_eq!(get(d)["names"], json!([]), "reason: none_yet_not_empty");
+        a(
+            d,
+            FAV_CATS_SET,
+            json!({"type": FAV_CATS_SET, "cats": ["工作"]}),
+        )
+        .unwrap();
+        let set = |d: &Path, names: Value| {
+            a(
+                d,
+                SLASH_RECENT_SET,
+                json!({"type": SLASH_RECENT_SET, "names": names}),
+            )
+        };
+        set(
+            d,
+            json!(["compact", "aib:aib-handoff", "compact", "add-dir"]),
+        )
+        .unwrap();
+        assert_eq!(
+            get(d)["names"],
+            json!(["compact", "aib:aib-handoff", "add-dir"]),
+            "reason: not_kept"
+        );
+        assert_eq!(
+            a(d, FAV_CATS_GET, json!({"type": FAV_CATS_GET})).unwrap()["cats"],
+            json!(["工作"]),
+            "reason: rest_of_file_changed"
+        );
+        let ten: Vec<String> = (0..10).map(|i| format!("c{i}")).collect();
+        set(d, json!(ten)).unwrap();
+        let eleven: Vec<String> = (0..11).map(|i| format!("c{i}")).collect();
+        assert_eq!(
+            set(d, json!(eleven)).unwrap_err().1,
+            "invalid_request",
+            "reason: past_ten_kept"
+        );
+        assert_eq!(get(d)["names"].as_array().unwrap().len(), 10);
+        for bad_name in [
+            json!("Compact"),
+            json!("a b"),
+            json!("x:y:z"),
+            json!(":x"),
+            json!("../x"),
+            json!(7),
+            json!(""),
+        ] {
+            assert_eq!(
+                set(d, json!([bad_name])).unwrap_err().1,
+                "invalid_request",
+                "reason: bad_name_kept {bad_name}"
+            );
+        }
+        assert_eq!(
+            get(d)["names"].as_array().unwrap().len(),
+            10,
+            "reason: refused_set_wrote"
+        );
+        assert!(
+            set(d, json!(["compact"]))
+                .and(a(
+                    d,
+                    SLASH_RECENT_SET,
+                    json!({"type": SLASH_RECENT_SET, "names": [], "x": 1})
+                ))
+                .is_err(),
+            "reason: other_key_taken"
+        );
+        // the page's list in seat_input: the built-in page only, as the favourites
+        let input = include_str!("seat_input.rs");
+        assert!(input.contains("    crate::chat_keep::SLASH_RECENT_SET,\n"));
+        assert!(input.contains("            | crate::chat_keep::SLASH_RECENT_SET,\n"));
     }
 
     const TOKENS: [&str; 6] = [
