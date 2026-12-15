@@ -2933,7 +2933,7 @@
     }
     const isNew = o.mode === 'new';
     S.skEd = { mode: isNew ? 'new' : 'edit', name: isNew ? '' : o.name, base: o.base || '', busy: false, seq: 0 };
-    d.innerHTML = `<div class="dw"><div class="dh"><div class="dh1"><span class="kid">🧩</span><span data-skt></span><button type="button" class="x" data-skx="1" aria-label="關閉">✕</button></div></div><div class="db skform">${isNew ? '<label>名字<input class="skin" data-skf="name" autocomplete="off" spellcheck="false" maxlength="64" placeholder="小寫英文、數字、-"></label><label>說明<input class="skin" data-skf="desc" maxlength="300" placeholder="一句話說這個技能做什麼"></label><label>內文<textarea class="skin" data-skf="body" rows="14" spellcheck="false"></textarea></label>' : '<label>SKILL.md 全文<textarea class="skin" data-skf="text" rows="18" spellcheck="false"></textarea></label>'}<div class="sknote">啟用時你在 AIB 外自己開的 Claude 會照這份指令做(AIB 開的 AI 目前還讀不到,正在接)· 改動不會自動推上共用倉</div><div class="skchk" data-skchk></div><div class="skfoot"><span class="sksha" data-sksha></span><button type="button" class="k g" data-sksave="1" disabled>${SK_SAVE}</button></div></div></div>`;
+    d.innerHTML = `<div class="dw"><div class="dh"><div class="dh1"><span class="kid">🧩</span><span data-skt></span><button type="button" class="x" data-skx="1" aria-label="關閉">✕</button></div></div><div class="db skform">${isNew ? '<label>名字<input class="skin" data-skf="name" autocomplete="off" spellcheck="false" maxlength="64" placeholder="小寫英文、數字、-"></label><label>說明<input class="skin" data-skf="desc" maxlength="300" placeholder="一句話說這個技能做什麼"></label><label>內文<textarea class="skin" data-skf="body" rows="14" spellcheck="false"></textarea></label>' : '<label>SKILL.md 全文<textarea class="skin" data-skf="text" rows="18" spellcheck="false"></textarea></label>'}<div class="sknote">${esc('啟用時' + skTruth(true, ''))} · 改動不會自動推上共用倉</div><div class="skchk" data-skchk></div><div class="skfoot"><span class="sksha" data-sksha></span><button type="button" class="k g" data-sksave="1" disabled>${SK_SAVE}</button></div></div></div>`;
     d.querySelector('[data-skt]').textContent = isNew ? '新增技能' : '改寫技能 ' + o.name;
     if (!isNew) d.querySelector('[data-skf="text"]').value = String(o.text || '');
     if (!isNew) S.skEd.orig = String(o.text || ''); // f163c AUDIT-empty-finger #1:沒改字不能存、不叫指紋
@@ -7700,6 +7700,10 @@
     await ctFavLoad();
     CT.hist = (CT.hist || []).filter(ctHistKeep); CT.histConf = false; CT.histSel = 0; render(); ctHistScroll();
     if (!ctHas('send_history_delete') || !ctHas('send_history_list')) return;
+    // 18992 18de1207aa:{all, keep_starred} 一個請求刪掉沒加星的(星 = 是某則最愛的字,跟 ctHistKeep 同一個認法),回 {deleted, kept}。
+    // 舊 aibd 不收 keep_starred 這個鍵,回 400、什麼都沒刪 ⇒ 照下面逐筆刪;其他錯照實說
+    try { const r = await act('send_history_delete', { all: true, keep_starred: true }); if (r && typeof r.kept === 'number') return; }
+    catch (e) { if (!(e && e.status === 400)) { say('沒清成:' + errText(e), 'err'); return; } }
     let left = 0;
     try { const r = await act('send_history_list', {}); for (const h of (r && Array.isArray(r.history) ? r.history : [])) if (h && typeof h.text === 'string' && !ctHistKeep(h) && h.n != null) { try { await act('send_history_delete', { n: h.n }); } catch (e) { left++; } } }
     catch (e) { say('沒清成:' + errText(e), 'err'); return; }
@@ -10275,9 +10279,9 @@
     acct_enable: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''), a = typeof arFind === 'function' ? arFind({ pv: b.provider, id: b.id }) : null; return ['重新啟用 ' + nm + ' 帳號「' + String((a && (a.label || (a.first ? '原本的登入' : ''))) || b.id || '') + '」', [['代號', String(b.id || ''), true], ['', '啟用後新席與接力會再用到這一組']]]; },
     acct_order: (b) => { const nm = (typeof AR_NAME !== 'undefined' && AR_NAME[b.provider]) || String(b.provider || ''); const lab = (b.ids || []).map((id) => { const a = typeof arFind === 'function' ? arFind({ pv: b.provider, id }) : null; return String((a && (a.label || (a.first ? '原本的登入' : ''))) || id); }); return ['改 ' + nm + ' 帳號接替順序', [['順序', lab.join(' → '), true], ['', '第 1 組到上限時,新開的席改用下一組']]]; },
     // Skill 管理(3e53b PRE-READ 1a):卡上寫做什麼 + 名字 + 內文 sha256 前 8(頁面編輯框同一個 8 碼)+ 一句所有 AI 都會照做
-    skill_save: (b, first) => { const P = (typeof S !== 'undefined' && S.skPend) || {}, a8 = String((first && first.sha8) || ''), h8 = a8 || String(P.sha8 || ''); return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', h8, true], ['', a8 && P.sha8 && a8 !== P.sha8 ? '⚠️ 跟頁面上的 ' + P.sha8 + ' 不一樣,按取消' : '啟用時你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)']]]; },
+    skill_save: (b, first) => { const P = (typeof S !== 'undefined' && S.skPend) || {}, a8 = String((first && first.sha8) || ''), h8 = a8 || String(P.sha8 || ''); return [(P.op === 'new' ? '新增技能 ' : '改寫技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', h8, true], ['', a8 && P.sha8 && a8 !== P.sha8 ? '⚠️ 跟頁面上的 ' + P.sha8 + ' 不一樣,按取消' : '啟用時' + skTruth(true, b.name)]]]; },
     // 9ad07 12-15(18992 實量):AIB 開的 Claude 席帶 --setting-sources project,local,讀不到使用者層的 skill ⇒ 卡上只說終端機自己開的 Claude 會照做
-    skill_toggle: (b, first) => [(b.on ? '啟用技能 ' : '關閉技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String((first && first.sha8) || ''), true], ['給', 'Claude'], ['', b.on ? '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)' : '你在 AIB 外自己開的 Claude 不再讀這份指令(它若是守門技能,守門也一起停)']]],
+    skill_toggle: (b, first) => [(b.on ? '啟用技能 ' : '關閉技能 ') + String(b.name || ''), [['技能', String(b.name || ''), true], ['內文 sha256 前 8', String((first && first.sha8) || ''), true], ['給', 'Claude'], ['', skTruth(b.on, b.name)]]],
     skill_version_revert: (b, first) => { const P = (typeof S !== 'undefined' && S.skvPend) || {}, F = first || {}, fv = Number(F.from_v) || 0, fh = typeof F.hash8 === 'string' ? F.hash8 : typeof F.sha8 === 'string' ? F.sha8 : '', from = fv || P.from, h8 = fh || P.hash8, odd = (fv && P.from && fv !== P.from) || (fh && P.hash8 && fh !== P.hash8); return ['技能 ' + String(b.name || '') + ' 回退到 v' + Number(b.v), [['技能', String(b.name || ''), true], ['從', from ? 'v' + from + '(現用)' : '現用版'], ['到', 'v' + Number(b.v) + '(內容雜湊前 8 ' + String(h8 || '?') + ')', true], ['', odd ? '⚠️ 跟頁面上的版本 / 雜湊不一樣(別處剛改過),按取消重新讀' : '回退會產生新的一版' + (P.drop ? ';最舊的 v' + P.drop + ' 會刪掉,不能救回' : '')]]]; }, // Andy 11-28 08:4x 版本歷史;f163c L3:aibd 202 給的 from_v / hash8 優先
     skill_version_delete: (b, first) => { const P = (typeof S !== 'undefined' && S.skvPend) || {}, fh = first && typeof first.hash8 === 'string' ? first.hash8 : first && typeof first.sha8 === 'string' ? first.sha8 : '', h8 = fh || P.hash8; return ['刪除技能 ' + String(b.name || '') + ' 的 v' + Number(b.v), [['技能', String(b.name || ''), true], ['版本', 'v' + Number(b.v) + '(內容雜湊前 8 ' + String(h8 || '?') + ')', true], ['', fh && P.hash8 && fh !== P.hash8 ? '⚠️ 跟頁面上的雜湊不一樣(別處剛改過),按取消重新讀' : '只刪這一版,不能救回;現用版不受影響']]]; },
     // IFACE-skill-import-versions r1 §2 §4:git 讀入 / 更新的卡用 aibd 202 的 shown(來源、sha 前 8、檔數、腳本、內容雜湊都是 aibd 算的);這兩條只在舊後端沒給 shown 時頂著
@@ -10363,6 +10367,13 @@
     clean_empty: () => { const T = typeof S !== 'undefined' && S.opt && S.opt.trash ? S.opt.trash : null; return ['立刻清空 AIB 垃圾桶', [['範圍', T ? String(T.items || 0) + ' 項 · ' + (typeof optSize === 'function' ? optSize(T.bytes || 0) : '') : '垃圾桶全部項目', true], ['警告', '永久清除、不能救回', true]]]; },
   };
   { const f0 = FP_WHAT.skill_save; FP_WHAT.skill_save = (b, first) => { const r = f0(b, first), P = (typeof S !== 'undefined' && S.skPend) || {}; if (Number(P.drop) > 0) r[1].push(['', '已有 10 版:存了之後最舊的 v' + Number(P.drop) + ' 會刪掉,不能救回']); r[1].push(['', '說明(description)所有席每次對話開頭都會讀到']); return r; }; } // 3e53b r2 // Andy 11-28 08:4x 最多 10 版
+  // 技能開了誰讀得到(確認窗、編輯窗、r40 SKILL 面板同一句;r40-skill.js 有同一份):
+  //   aibd 說 capabilities.seat_plugins(18992 6b18f27661,外掛線上)= AIB 開的 AI 下次開或重開時也照做,名字是 aib-user:<名>;沒有 = 照實說還讀不到(6f5dc590a)
+  function skTruth(on, name) {
+    const sp = typeof S !== 'undefined' && !!S && !!S.version && !!S.version.capabilities && S.version.capabilities.seat_plugins === true, nm = String(name || '') || '<名字>';
+    if (on) return '你在 AIB 外自己開的 Claude 會照這份指令做;' + (sp ? 'AIB 開的 AI 下次開或重開時也會照做(名字顯示成 aib-user:' + nm + ')' : 'AIB 開的 AI 目前還讀不到(正在接)');
+    return '你在 AIB 外自己開的 Claude 不再讀這份指令' + (sp ? ';AIB 開的 AI 下次開或重開時也不再讀' : '') + '(它若是守門技能,守門也一起停)';
+  }
   // 8b09a REVIEW-fpcard N1:卡上只放前 N 字時說共幾字,讓人知道沒看完
   function fpClip(t, n) { const a = Array.from(t); return a.length > n ? a.slice(0, n).join('') + '…(共 ' + a.length + ' 字)' : t; }
   const FPC = { cur: null, hide: 0 };

@@ -6112,6 +6112,7 @@ lateChecks.push((async () => {
     fingerAct: async (t, body) => { calls.push(['finger:' + t, JSON.parse(JSON.stringify(body)), c.dlg && c.dlg.f('text') ? c.dlg.f('text').readOnly : c.dlg && c.dlg.f('body') ? c.dlg.f('body').readOnly : null, c.S.skPend && c.S.skPend.sha8]); if (c.fail) throw c.fail; return { ok: true }; },
     document: { getElementById: (id) => (id === 'skdlg' ? c.dlg : null), createElement: () => (c.dlg = mkDlg()), body: { appendChild: () => {} } } };
   vm.createContext(c);
+  { const i = ws.indexOf('  function skTruth(on, name) {'); vm.runInContext(ws.slice(i, ws.indexOf('\n  }\n', i) + 4), c); }
   vm.runInContext(ws.slice(a, b) + '\nthis.skillHtml = skillHtml; this.skDlg = skDlg; this.skDlgCheck = skDlgCheck; this.skSave = skSave; this.skOpen = skOpen; this.skWrite = skWrite; this.skLoad = skLoad;', c);
   const sha8 = (t) => require('crypto').createHash('sha256').update(Buffer.from(t, 'utf8')).digest('hex').slice(0, 8);
   // 舊 aibd:不呼叫、不出新增鈕、照舊說這一版還沒有
@@ -6152,13 +6153,14 @@ lateChecks.push((async () => {
       const s2 = { shown: [{ k: '技能', v: 'x' }, { k: '', v: '已有 10 版:最舊的 v3 會刪掉,不能救回' }, { k: '', v: '完成後會停用' }], words: 'AIBD' }, o2 = fo.fpcOpen('skill_save', {}, s2, Date.now() + 60000);
       ok(o2.what === 'PAGE' && JSON.stringify(o2.lines) === JSON.stringify([['技能', 'x', true], ['', '所有 AI 都會照這份指令做'], ['', '已有 10 版:最舊的 v3 會刪掉,不能救回'], ['', '完成後會停用']]), 'reason: sk_card_drops_aibd_drop_line ' + JSON.stringify(o2.lines));
       ok(fo.fpcOpen('skill_git_update', {}, sh, Date.now() + 60000).what === 'AIBD', 'reason: skg_card_not_aibd'); }
-    const fc = { S: { skPend: { op: 'new', sha8: '1234abcd' } }, String }; vm.createContext(fc); vm.runInContext('this.W = {' + lines.join('') + '\n};', fc);
+    const fc = { S: { skPend: { op: 'new', sha8: '1234abcd' } }, String }; vm.createContext(fc); { const i = ws.indexOf('  function skTruth(on, name) {'); vm.runInContext(ws.slice(i, ws.indexOf('\n  }\n', i) + 4).replace('function skTruth', 'this.skTruth = function'), fc); } vm.runInContext('this.W = {' + lines.join('') + '\n};', fc);
     const flat = (w) => w[0] + '|' + w[1].map((x) => x[0] + '=' + x[1]).join('|');
     ok(flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })) === '新增技能 my-skill|技能=my-skill|內文 sha256 前 8=1234abcd|=啟用時你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)', 'reason: sk_card_save ' + flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })));
     ok(/內文 sha256 前 8=ffff0000\|=⚠️ 跟頁面上的 1234abcd 不一樣,按取消/.test(flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: 'ffff0000' }))), 'reason: sk_card_sha_mismatch_not_said');
     ok(/內文 sha256 前 8=1234abcd/.test(flat(fc.W.skill_save({ name: 'x' }, {}))), 'reason: sk_card_page_sha_when_aibd_silent');
     fc.S.skPend.op = 'edit'; ok(/^改寫技能 x\|/.test(flat(fc.W.skill_save({ name: 'x' }, {}))), 'reason: sk_card_edit_word');
     ok(/^關閉技能 x\|技能=x\|內文 sha256 前 8=aa11bb22\|給=Claude\|=你在 AIB 外自己開的 Claude 不再讀這份指令/.test(flat(fc.W.skill_toggle({ name: 'x', on: false }, { sha8: 'aa11bb22' }))) && /^啟用技能 x/.test(flat(fc.W.skill_toggle({ name: 'x', on: true }, {}))), 'reason: sk_card_toggle');
+    fc.S.version = { capabilities: { seat_plugins: true } }; ok(flat(fc.W.skill_toggle({ name: 'x', on: true }, {})).endsWith('=你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 下次開或重開時也會照做(名字顯示成 aib-user:x)') && /AIB 開的 AI 下次開或重開時也不再讀\(它若是守門技能/.test(flat(fc.W.skill_toggle({ name: 'x', on: false }, {}))) && /=啟用時你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 下次開或重開時也會照做\(名字顯示成 aib-user:my-skill\)$/.test(flat(fc.W.skill_save({ name: 'my-skill' }, {}))), 'reason: sk_words_ignore_seat_plugins ' + flat(fc.W.skill_toggle({ name: 'x', on: true }, {}))); delete fc.S.version;
     ok(/^刪除技能 x\|技能=x\|內文 sha256 前 8=cc33dd44\|=搬到共用倉外的垃圾桶/.test(flat(fc.W.skill_delete({ name: 'x' }, { sha8: 'cc33dd44' }))), 'reason: sk_card_delete');
   }
   c.reply.skill_list = { skills: c.S.sk.list };
@@ -11688,7 +11690,7 @@ const shortcutChecks = (async () => {
   ok(ws.includes("document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); });"), 'reason: cmd_hover_not_wired');
 }
 // 9ad07 12-15(18992 實量:AIB 開的 Claude 席讀不到使用者層 skill):啟用 / 關閉 / 存 / 編輯框不再說「所有 Claude 席 / 所有 AI 都會照做」
-ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includes('關掉後 Claude 席不再讀這份指令') && !ws.includes("'所有 AI 都會照這份指令做'") && !ws.includes('>所有 AI 都會照這份指令做') && ws.includes("b.on ? '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)' : '你在 AIB 外自己開的 Claude 不再讀這份指令"), 'reason: sk_words_claim_aib_seats');
+ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includes('關掉後 Claude 席不再讀這份指令') && !ws.includes("'所有 AI 都會照這份指令做'") && !ws.includes('>所有 AI 都會照這份指令做') && ws.includes("['', skTruth(b.on, b.name)]]],") && ws.includes("'啟用時' + skTruth(true, b.name)") && ws.includes("${esc('啟用時' + skTruth(true, ''))} · 改動不會自動推上共用倉"), 'reason: sk_words_claim_aib_seats');
 // Andy 12-15(經 9ad07,附圖 md_dbbcd4a88a3b559a)送出紀錄面板:最新在最下面、打開選最下面;↑↓ 兩端循環;✕ 關;清空先確認、只刪沒加星的;不露 seat_ 全碼
 {
   const h0 = ws.indexOf('  function ctHistTo(to) {'), h1 = ws.indexOf('  function ctHistPut(i) {');
@@ -11696,7 +11698,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
   const calls = [], says = [];
   const cx = vm.createContext({ CT: { hist: null, histSel: 0, favs: [{ text: '有星那則' }] }, S: {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), tfs: (a) => 'T' + a, seatName: (x) => x.name, seatById: (id) => (id === 'seat_9ad0767f8dc2bb6e' ? { name: 'AIB2整合統籌' } : null),
     ctHas: () => true, ctFavLoad: async () => cx.CT.favs, render: () => {}, requestAnimationFrame: () => {}, document: { querySelector: () => null }, errText: (e) => String(e && e.code), say: (m) => says.push(m),
-    act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); return t === 'send_history_list' ? { history: [{ n: 7, text: '最新那則' }, { n: 6, text: '有星那則' }, { n: 5, text: '最舊那則' }] } : { deleted: 1 }; } });
+    act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); if (b && b.keep_starred) { if (cx.KS) return { deleted: 2, kept: 1 }; throw Object.assign(new Error('bad'), { status: 400 }); } return t === 'send_history_list' ? { history: [{ n: 7, text: '最新那則' }, { n: 6, text: '有星那則' }, { n: 5, text: '最舊那則' }] } : { deleted: 1 }; } });
   vm.runInContext(ws.slice(h0, h1) + 'this.F = { ctHistHtml, ctHistTo, ctHistClear };', cx);
   cx.CT.hist = [{ text: '最新那則', at: 3, to: 'seat:seat_9ad0767f8dc2bb6e' }, { text: '有星那則', at: 2, to: 'shared' }, { text: '最舊那則', at: 1, to: 'seat:seat_ab12c0000000000' }];
   const h = cx.F.ctHistHtml(), ord = [...h.matchAll(/<span class="cthx">([^<]*)<\/span>/g)].map((m) => m[1]);
@@ -11707,7 +11709,11 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
   ok(hc.includes('會刪除 2 筆沒有加星的送出紀錄;加了星(最愛)的會留著。這個動作不能復原。') && hc.includes('data-cthclr="no">取消</button>') && hc.includes('data-cthclr="yes">刪除</button>'), 'reason: hist_clear_confirm ' + hc);
   lateChecks.push((async () => {
     await cx.F.ctHistClear();
-    ok(JSON.stringify(cx.CT.hist.map((x) => x.text)) === '["有星那則"]' && cx.CT.histConf === false && JSON.stringify(calls) === JSON.stringify(['send_history_list {}', 'send_history_delete {"n":7}', 'send_history_delete {"n":5}']) && !calls.some((c) => /"all"/.test(c)), 'reason: hist_clear_keeps_starred ' + JSON.stringify(calls));
+    ok(JSON.stringify(cx.CT.hist.map((x) => x.text)) === '["有星那則"]' && cx.CT.histConf === false && JSON.stringify(calls) === JSON.stringify(['send_history_delete {"all":true,"keep_starred":true}', 'send_history_list {}', 'send_history_delete {"n":7}', 'send_history_delete {"n":5}']) && !calls.some((c) => /"all":true}/.test(c)), 'reason: hist_clear_keeps_starred ' + JSON.stringify(calls));
+    // 新 aibd(18992 18de1207aa):一個請求就好,不再逐筆
+    calls.length = 0; cx.KS = true; cx.CT.hist = [{ text: '最新那則', at: 3 }, { text: '有星那則', at: 2 }];
+    await cx.F.ctHistClear();
+    ok(JSON.stringify(calls) === JSON.stringify(['send_history_delete {"all":true,"keep_starred":true}']) && JSON.stringify(cx.CT.hist.map((x) => x.text)) === '["有星那則"]', 'reason: hist_clear_not_one_request ' + JSON.stringify(calls));
   })());
   // 鍵:↑ 舊一則、↓ 新一則,兩端循環;打開選最新(最下面)並捲過去;Esc 先關確認;點清空先確認、✕ 關
   ok(ws.includes("CT.histSel = (CT.histSel + (e.key === 'ArrowUp' ? 1 : n - 1)) % n; render(); ctHistScroll(); }") && ws.includes("CT.histOpen = true; CT.histSel = 0; CT.histConf = false; render(); ctHistScroll();") && ws.includes("if (CT.histConf) CT.histConf = false; else CT.histOpen = false;") && ws.includes("if (x.closest('[data-cthclear]')) { e.stopPropagation(); ctFavLoad().then(() => { CT.histConf = true; render(); }); return; }") && ws.includes("if (x.closest('[data-cthclose]')) { e.stopPropagation(); CT.histOpen = false;") && !ws.includes("act('send_history_delete', { all: true })"), 'reason: hist_keys_and_clicks');
@@ -13892,13 +13898,13 @@ lateChecks.push((async () => {
 // r40 左下「功能 → SKILL」(r40-skill.js,b58db 12-15;9ad07 q_a94dedd4112c7e7e):r40b 的列、真的 skill_list、開關走本人驗證、只重畫面板、一分鐘一份跟「/」共用
 lateChecks.push((async () => {
   const sk = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-skill.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
-  const mk = (reply) => {
+  const mk = (reply, ver) => {
     const calls = [], own = [], H = [];
     const box = { window: {}, Date, JSON, Promise, Object, Error, String, Number, Array, Math, setTimeout,
       document: { documentElement: { lang: 'zh-TW' }, querySelector: () => null, addEventListener: (t, f) => { H.push(f); } } };
     vm.createContext(box); vm.runInContext(sk, box);
     box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); return { claude: 'ok' }; }, said: () => '' };
-    box.window.r40skill.init({ act: async (b) => { calls.push(b.type); const r = reply(calls.length); if (r instanceof Error) throw r; return r; } });
+    box.window.r40skill.init({ ver, act: async (b) => { calls.push(b.type); const r = reply(calls.length); if (r instanceof Error) throw r; return r; } });
     return { K: box.window.r40skill, calls, own };
   };
   const L = { state: 'ok', skills: [
@@ -13916,11 +13922,14 @@ lateChecks.push((async () => {
   await a.K._tog(a.K._st.rows[1]); await new Promise((ok2) => setTimeout(ok2, 5));
   const o = a.own[0] || {};
   ok(o.type === 'skill_toggle' && JSON.stringify(o.body) === '{"name":"tests","provider":"claude","on":true}' && Array.isArray(o.more) && /AIB 開的 AI 目前還讀不到/.test(JSON.stringify(o.more)) && a.calls.length === 2 && /已啟用 tests/.test(a.K.body()), 'reason: r40_skill_toggle ' + JSON.stringify([a.own, a.calls]));
+  const sp = mk(() => JSON.parse(JSON.stringify(L)), () => ({ capabilities: { seat_plugins: true } }));
+  await sp.K.list(); sp.K.body(); await sp.K._tog(sp.K._st.rows[1]);
+  ok(sp.K.body().includes('AIB 開的 AI 下次開或重開時也會照做</p>') && JSON.stringify(sp.own[0].more) === JSON.stringify([['', '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 下次開或重開時也會照做(名字顯示成 aib-user:tests)']]), 'reason: r40_skill_ignores_seat_plugins ' + JSON.stringify(sp.own));
   const b = mk(() => Object.assign(new Error('unknown_act'), { code: 'unknown_act' }));
   await b.K.list().catch(() => {});
   ok(b.K.body() === null, 'reason: r40_skill_old_aibd_not_todo');
   ok(!/\bdraw\(|render\(|localStorage|sessionStorage|style=/.test(sk) && sk.includes("if (!p || p.getAttribute('aria-label') !== 'SKILL') return;"), 'reason: r40_skill_redraws_whole_page');
-  ok(rd.includes("sk.src = 'r40-skill.js';") && rd.includes("if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;") && sk.includes('if (window.__r40skillHook) window.__r40skillHook();') && rd.includes("'lb.skill.add': {"), 'reason: r40_skill_not_hooked');
+  ok(rd.includes("sk.src = 'r40-skill.js';") && rd.includes("if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;") && sk.includes('if (window.__r40skillHook) window.__r40skillHook();') && rd.includes("'lb.skill.add': {") && rd.includes('window.r40skill.init({ act, ver: () => api._ver });'), 'reason: r40_skill_not_hooked');
   ok(ow.includes(".concat(Array.isArray(more) ? more : [])"), 'reason: r40_owner_more_lines');
   ok(ws.includes("const P = window.parent !== window && window.parent.r40skill; return P && typeof P.list === 'function' ? P : null;") && ws.includes('const PK = slShared();') && ws.includes('return PK.list().then((r) =>'), 'reason: slash_not_shared_with_r40_skill');
 })());

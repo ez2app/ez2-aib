@@ -282,7 +282,7 @@
     const plugHook = () => { if (!window.r40plug || typeof LBP !== 'object' || !LBP.plug || LBP.plug.__r40) return; const orig = LBP.plug.body; LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; }; LBP.plug.__r40 = 1; window.r40plug.init({ act }); };
     if (window.r40plug) plugHook(); else window.__r40plugHook = plugHook;
     // 左下「SKILL」:同上,把面板內容換成讀 skill_list 的那份;舊 aibd(沒有 skill_list)照原本那段
-    const skillHook = () => { if (!window.r40skill || typeof LBP !== 'object' || !LBP.skill || LBP.skill.__r40) return; const orig = LBP.skill.body; LBP.skill.body = () => { const h = window.r40skill.body(); return h == null ? orig() : h; }; LBP.skill.__r40 = 1; window.r40skill.init({ act }); };
+    const skillHook = () => { if (!window.r40skill || typeof LBP !== 'object' || !LBP.skill || LBP.skill.__r40) return; const orig = LBP.skill.body; LBP.skill.body = () => { const h = window.r40skill.body(); return h == null ? orig() : h; }; LBP.skill.__r40 = 1; window.r40skill.init({ act, ver: () => api._ver }); };
     if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;

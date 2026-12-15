@@ -2,7 +2,8 @@
 // r40b 的面板(side40.js LBP.skill):一句說明,每個技能一列 名稱 · 開關 · 一行說明(lbIt + lbTg 的 HTML 照搬),底下「+ 新增技能」。
 // 資料走 ws.js Skill 頁同一份 skill_list({state, skills[] {name, description, kind, enabled_for, card}}):
 //   kind linked / source_only 才有開關(skill_toggle,provider claude,要本人驗證,走 r40owner);local 等其他種類寫狀態不給開關(同 ws.js skState)
-//   r40b 那句「每個技能給所有 AI 用」不是真的:開了只有 AIB 外自己開的 Claude 會照做,AIB 開的 AI 還讀不到(同 ws.js 6f5dc590a 的實話)
+//   r40b 那句「每個技能給所有 AI 用」不照搬,寫實話(同 ws.js skTruth):aibd 說 capabilities.seat_plugins(18992 6b18f27661)= AIB 開的 AI 下次開或重開時也照做(名字 aib-user:<名>);
+//   沒有 = 只有 AIB 外自己開的 Claude 會照做,AIB 開的 AI 還讀不到(6f5dc590a)
 // 只重畫這一塊:開關 / 讀完清單只換 #lbp .pb 的內容,不叫 shell.js 的整頁重畫。
 // skill_list 留一分鐘,左下面板和對話框的「/」(ws.js slLoad,在 chat.html 框裡)共用這一份:框裡叫 parent.r40skill.list()。
 // shell.js(39ac5)不改:載入後由 r40-data.js 把 LBP.skill.body 換成這裡的 body;舊 aibd(沒有 skill_list)照 shell.js 原本那段(還沒接上)。
@@ -10,7 +11,7 @@
   'use strict';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const TTL = 60000;
-  const ST = { act: null, d: null, err: '', at: 0, p: null, busy: '', msg: '', bad: false };
+  const ST = { act: null, ver: null, d: null, err: '', at: 0, p: null, busy: '', msg: '', bad: false };
   const one = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
   const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
   const isOn = (x) => Array.isArray(x && x.enabled_for) && x.enabled_for.includes('claude');
@@ -23,6 +24,12 @@
     for (const k of [lg, lg.split('-')[0], 'zh-TW', 'en']) { const t = v[k]; if (str(t)) return t.trim(); if (t && typeof t === 'object' && str(t.text)) return t.text.trim(); }
     for (const k in v) { const t = v[k]; if (str(t)) return t.trim(); if (t && typeof t === 'object' && str(t.text)) return t.text.trim(); }
     return '';
+  }
+  const seatsRead = () => { const v = ST.ver && ST.ver(); return !!(v && v.capabilities && v.capabilities.seat_plugins === true); };
+  function truth(on, name) {
+    const sp = seatsRead();
+    if (on) return '你在 AIB 外自己開的 Claude 會照這份指令做;' + (sp ? 'AIB 開的 AI 下次開或重開時也會照做(名字顯示成 aib-user:' + name + ')' : 'AIB 開的 AI 目前還讀不到(正在接)');
+    return '你在 AIB 外自己開的 Claude 不再讀這份指令' + (sp ? ';AIB 開的 AI 下次開或重開時也不再讀' : '') + '(它若是守門技能,守門也一起停)';
   }
   const card = (x) => (x && x.card && typeof x.card === 'object' && !Array.isArray(x.card) ? x.card : {});
   const WHY = { owner_check_unavailable: '這台現在叫不出本人驗證', page_only: '只有這台 AIB 的內建頁能改技能', skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', not_found: '找不到這個技能(可能被別處刪掉),重新讀', forbidden: '這個登入不能改技能' };
@@ -56,7 +63,7 @@
     if (!ST.act) return null;
     if (ST.err === 'old') return null;
     if (!ST.p && (!ST.d || Date.now() - ST.at >= TTL)) list().catch(() => {});
-    const head = '<p class="demo">開了的技能:你在 AIB 外自己開的 Claude 會照著做;AIB 開的 AI 目前還讀不到(正在接)</p>';
+    const head = `<p class="demo">開了的技能:你在 AIB 外自己開的 Claude 會照著做;${seatsRead() ? 'AIB 開的 AI 下次開或重開時也會照做' : 'AIB 開的 AI 目前還讀不到(正在接)'}</p>`;
     const add = '<button type="button" class="add" data-todo="lb.skill.add">+ 新增技能</button>';
     const msg = ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : '';
     if (!ST.d) return `${head}<p class="demo">${ST.err ? '技能清單讀不到(' + esc(ST.err) + ')' : '讀取中…'}</p>${add}`;
@@ -76,9 +83,8 @@
     if (!x || ST.busy || !canTog(x) || !window.r40owner) return;
     const on = !isOn(x), n = x.name;
     ST.busy = n; ST.msg = ''; repaint();
-    const truth = on ? '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)' : '你在 AIB 外自己開的 Claude 不再讀這份指令(它若是守門技能,守門也一起停)';
     try {
-      const r = await window.r40owner.act('skill_toggle', { name: n, provider: 'claude', on }, (on ? '啟用技能 ' : '關閉技能 ') + n, [['', truth]]);
+      const r = await window.r40owner.act('skill_toggle', { name: n, provider: 'claude', on }, (on ? '啟用技能 ' : '關閉技能 ') + n, [['', truth(on, n)]]);
       const cl = r && r.claude;
       ST.msg = (on ? '已啟用 ' : '已關閉 ') + n + (cl === 'not_ours' ? ';Claude 那邊不是 AIB 建的連結,沒動它' : cl === 'local_copy' ? ';Claude 那邊是舊的本機副本,沒動它' : cl === 'link_left' ? ';Claude 的啟用連結沒拿掉,要手動清' : '');
       ST.bad = false;
@@ -95,7 +101,7 @@
   }, true);
 
   window.r40skill = {
-    init(o) { ST.act = o.act; },
+    init(o) { ST.act = o.act; ST.ver = typeof o.ver === 'function' ? o.ver : null; },
     body, list, _row: row, _tog: tog, _st: ST, // ws-static 在 vm 裡實跑
   };
   if (window.__r40skillHook) window.__r40skillHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著

@@ -167,7 +167,7 @@ k ws.js "    if (O.every((o) => o.list == null)) return" "    if (false) return"
 # CK78 共同對話 @ 了席也不列它們的 skill(slash_own_shared_targets)
 k ws.js "    return [...new Set(T.map((s) => s && s.seat_id).filter(Boolean))];" "    return [];"
 # CK79 啟用技能的卡又說「所有 Claude 席之後都會照做」(sk_words_claim_aib_seats;9ad07 12-15,18992 實量 AIB 開的席讀不到)
-k ws.js "b.on ? '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)'" "b.on ? '所有 Claude 席之後都會照這份指令做'"
+k ws.js "['', skTruth(b.on, b.name)]]]," "['', b.on ? '所有 Claude 席之後都會照這份指令做' : skTruth(b.on, b.name)]]],"
 # CK80 舊 aibd 沒 origin 時內建的也算自訂(slash_four_groups;18992 c9c962dac5)
 k ws.js "x.kind === 'builtin' ? 'claude' : 'custom');" "'custom');"
 # CK81 最近使用列出現在沒有的(slash_recent_gone_not_listed)
@@ -193,7 +193,7 @@ k ws.js "    if (ctHas('slash_recent_set')) act('slash_recent_set', { names: SL.
 # CK91 SKILL 面板 skill_list 不留一分鐘,每次重畫都讀(r40_skill_list_not_kept_a_minute;9ad07 q_a94dedd4112c7e7e)
 k r40/r40-skill.js "if (!force && ST.d && Date.now() - ST.at < TTL) return Promise.resolve(ST.d);" ""
 # CK92 開關沒走本人驗證 / 少了實話那一行(r40_skill_toggle)
-k r40/r40-skill.js "(on ? '啟用技能 ' : '關閉技能 ') + n, [['', truth]]);" "(on ? '啟用技能 ' : '關閉技能 ') + n);"
+k r40/r40-skill.js "(on ? '啟用技能 ' : '關閉技能 ') + n, [['', truth(on, n)]]);" "(on ? '啟用技能 ' : '關閉技能 ') + n);"
 # CK93 舊 aibd 沒有 skill_list 卻畫成讀不到,不照原本那段(r40_skill_old_aibd_not_todo)
 k r40/r40-skill.js "    if (ST.err === 'old') return null;" ""
 # CK94 SKILL 面板沒掛上(r40_skill_not_hooked)
@@ -202,3 +202,11 @@ k r40/r40-data.js "if (window.r40skill) skillHook(); else window.__r40skillHook 
 k r40/r40-owner.js ".concat(Array.isArray(more) ? more : [])" ""
 # CK96 對話框的「/」不跟 SKILL 面板共用那一份(slash_not_shared_with_r40_skill)
 k ws.js "    const PK = slShared();" "    const PK = null;"
+# CK97 aibd 說 AIB 開的 AI 讀得到(seat_plugins)時,確認窗還寫「讀不到」(sk_words_ignore_seat_plugins;18992 6b18f27661)
+k ws.js "const sp = typeof S !== 'undefined' && !!S && !!S.version && !!S.version.capabilities && S.version.capabilities.seat_plugins === true," "const sp = false,"
+# CK98 r40 SKILL 面板同上(r40_skill_ignores_seat_plugins)
+k r40/r40-skill.js "return !!(v && v.capabilities && v.capabilities.seat_plugins === true);" "return false;"
+# CK99 清空在新 aibd 還逐筆刪(hist_clear_not_one_request;18992 18de1207aa keep_starred)
+k ws.js "if (r && typeof r.kept === 'number') return; }" "}"
+# CK100 舊 aibd 回 400 就停,不照逐筆刪(hist_clear_keeps_starred)
+k ws.js "    catch (e) { if (!(e && e.status === 400)) { say('沒清成:' + errText(e), 'err'); return; } }" "    catch (e) { say('沒清成:' + errText(e), 'err'); return; }"
