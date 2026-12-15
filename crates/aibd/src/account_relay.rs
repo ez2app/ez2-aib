@@ -4242,7 +4242,7 @@ pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
 
 /// The live seats whose program runs account `id` now (the account it started with; else the
 /// book's): the seats the page lists when `id` is disabled.
-pub fn seats_on(book: &Book, live: &[String], id: &str) -> Vec<String> {
+pub fn seats_on_account(book: &Book, live: &[String], id: &str) -> Vec<String> {
     let run = running()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -4295,7 +4295,7 @@ pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
         Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
     }
     let book = read_book(&home);
-    let on = seats_on(&book, &live_seats(&st), &id);
+    let on = seats_on_account(&book, &live_seats(&st), &id);
     crate::seats::side_event(
         &st,
         "account_relay",
