@@ -12148,6 +12148,22 @@ const shortcutChecks = (async () => {
 }
 // 9ad07 12-15 ⌘R 慢(B):開頁每席只讀最後 SEG_FIRST 行;往上捲、跟上新行照舊每次 SEG_N
 ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.exec(ws)[1]) <= 200 && ws.includes("      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);") && !ws.includes("get(segBase(id) + '?limit=' + SEG_N)"), 'reason: perf_first_screen_reads_500_lines');
+// 18992 R1:aibd 有 events_tail + events_types ⇒ 開頁一個請求(tail=1&types=…),不再二分法找尾巴;沒有就照舊
+{
+  const w = ws.indexOf('  async function loadWorktree() {'), wb = ws.slice(w, ws.indexOf('\n  }\n', w));
+  const used = [...new Set([...wb.matchAll(/e\.type === '([a-z_.]+)'/g)].map((x) => x[1]))];
+  const tl = ws.slice(ws.indexOf('  const WTR_T = () =>'), ws.indexOf('  async function loadWorktree() {'));
+  ok(used.length >= 7 && used.every((t) => tl.includes("'" + t + "'")) && tl.includes('Object.keys(ACT_EV)'), 'reason: perf_worktree_types_cover_loop ' + used.filter((t) => !tl.includes("'" + t + "'")).join());
+  const a1 = ws.indexOf('  const evCap = (k) =>'), b1 = ws.indexOf('  const EVR_T = ') ; const r0 = ws.indexOf('  async function loadRejoin() {'), r1 = ws.indexOf('\n  }\n', r0) + 4;
+  const mk = (reads) => { const asked = []; const bx = { S: { version: { capabilities: { reads } }, rejoin: {} }, asked, setTimeout, renderSoft() {}, REJOIN_LATER: 0,
+    get: (u) => { asked.push(u); if (u.includes('tail=1')) return Promise.resolve({ events: [{ type: 'seat.rejoin_failed', occurred_at: 't', payload: { seat_id: 's1', exit_code: 1 } }], next_cursor: 900 }); if (u.includes('limit=1')) return Promise.resolve({ events: Number(/cursor=(\d+)/.exec(u)[1]) < 900 ? [{}] : [] }); return Promise.resolve({ events: [], next_cursor: 900 }); } };
+    vm.createContext(bx); vm.runInContext(ws.slice(ws.indexOf('  const EVR = {'), ws.indexOf('  async function evTail()')) + ws.slice(ws.indexOf('  async function evTail()'), ws.indexOf('\n  }\n', ws.indexOf('  async function evTail()')) + 4) + ws.slice(r0, r1) + '\nthis.go = async () => { EVR.go = true; await loadRejoin(); };', bx); return bx; };
+  lateChecks.push((async () => {
+    let b = mk(['events_latest_cursor', 'events_types', 'events_tail']); await b.go();
+    ok(b.asked.length === 1 && b.asked[0] === '/api/v1/events?tail=1&limit=500&types=seat.rejoin_failed' && b.S.rejoin.s1, 'reason: perf_events_tail_not_used ' + JSON.stringify(b.asked));
+    b = mk([]); await b.go(); ok(b.asked.length > 5 && !b.asked.some((u) => u.includes('tail=') || u.includes('types=')), 'reason: perf_events_tail_on_old_aibd ' + JSON.stringify(b.asked.slice(0, 3)));
+  })());
+}
 // 9ad07 12-15 ⌘R 慢(A):接回失敗要往回讀 1,500 筆事件,不跟首屏搶 ⇒ 第一次延後 REJOIN_LATER 才讀(setTimeout,不靠 requestIdleCallback)
 {
   const a = ws.indexOf('  async function loadRejoin() {'), body = ws.slice(a, ws.indexOf('\n  }\n', a));
@@ -12824,10 +12840,10 @@ lateChecks.push((async () => {
   ok(cd.includes("+ ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0) + (m.meeting ? ':mt' : '')).join('|');"), 'reason: r40_react_not_redrawn');
   // 開會卡:GET councils/{id} → r40b 開會卡的 {title, summary, people, rows}
   { const a2 = cd.indexOf('  const MT = {};'), b2 = cd.indexOf('  // 讀者 / 按表情的人');
-    const bx = { code: box.code, api: () => new Promise(() => {}), window: {} }; vm.createContext(bx); vm.runInContext(cd.slice(a2, b2) + '\nthis.mm = meetMap; this.mo = meetOf; this.MT = MT;', bx);
+    const bx = { code: box.code, n: 0, api: () => { bx.n++; return new Promise(() => {}); }, window: {} }; vm.createContext(bx); vm.runInContext(cd.slice(a2, b2) + '\nthis.mm = meetMap; this.mo = meetOf; this.MT = MT;', bx);
     const mt = bx.mm({ question: '要選甲還是乙?\n細節', members: [{ member: 'seat_1234500000000000' }, { member: 'seat_6789000000000000' }, { member: 'seat_5555500000000000', excluded: true }], answers: [{ member: 'seat_1234500000000000', text: '甲', at: '2026-12-15T08:00:00Z' }], conclusion: { by: 'seat_6789000000000000', body: { summary: '選甲' }, at: '2026-12-15T08:05:00Z' } });
     ok(mt.title === '遇事不決:要選甲還是乙?' && mt.summary === '選甲' && mt.people.join() === '12345,67890' && mt.rows.length === 2 && mt.rows[0].id === '12345' && mt.rows[0].text === '甲' && mt.rows[1].kind === 'sum', 'reason: r40_meeting_not_mapped ' + JSON.stringify(mt));
-    ok(bx.mo('cn_1') === null && bx.mo('cn_1') === null && Object.keys(bx.MT).join() === 'cn_1', 'reason: r40_meeting_read_every_time'); }
+    ok(bx.mo('cn_1') === null && bx.mo('cn_1') === null && bx.n === 1, 'reason: r40_meeting_read_every_time'); }
 }
   // GAP 第 5 列:三個點只給「這一回合在跑」的席(usage turn_started_at → window.__turn),讀不到才退回 /now
   ok(cg.includes("function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id))") && cg.includes("Object.keys(window.__turn||ACT).length)typing()") && cd.includes("if (r.turn_started_at) T[c] = Date.parse(r.turn_started_at)") && cd.includes("window.__turn = null"), 'reason: r40_typing_not_turn');

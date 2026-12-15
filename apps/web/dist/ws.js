@@ -4648,7 +4648,11 @@
   // 席接回失敗(0eed7 L7,a9136 f2f57e36 事件 seat.rejoin_failed {seat_id, session_id, exit_code, signal}):
   // 頁面從事件帳找最近的,這席之後又有一場開起來就不再顯示。事件帳舊的在前:第一次先找到尾巴,只回頭讀最近 1,500 筆
   const EVR = { cur: -1, busy: false, off: false };
-  async function evAfter(c, n) { return get('/api/v1/events?cursor=' + c + '&limit=' + n); }
+  // 18992 R1(capabilities.reads):events_types ⇒ 只讀要的那幾種;events_tail ⇒ 開頁一個請求拿那幾種的最後幾筆 + next_cursor(= 最新),不用二分法找尾巴、不往回讀 1,500 筆
+  const evCap = (k) => { const c = S.version && S.version.capabilities; return !!(c && Array.isArray(c.reads) && c.reads.includes(k)); };
+  async function evAfter(c, n, types) { return get('/api/v1/events?cursor=' + c + '&limit=' + n + (types && evCap('events_types') ? '&types=' + types : '')); }
+  async function evFirst(types) { return evCap('events_tail') && evCap('events_types') ? get('/api/v1/events?tail=1&limit=500&types=' + types) : null; }
+  const EVR_T = 'seat.rejoin_failed';
   async function evTail() {
     let lo = 0, step = 1024;
     while ((await evAfter(lo + step, 1)).events.length && step < 1 << 26) { lo += step; step *= 2; }
@@ -4696,9 +4700,10 @@
     }
     EVR.busy = true;
     try {
-      if (EVR.cur < 0) EVR.cur = Math.max(0, (await evTail()) - 1500);
+      let pre = null;
+      if (EVR.cur < 0) { pre = await evFirst(EVR_T); if (!pre) EVR.cur = Math.max(0, (await evTail()) - 1500); }
       for (let k = 0; k < 4; k++) {
-        const r = await evAfter(EVR.cur, 500), ev = (r && r.events) || [];
+        const r = pre || await evAfter(EVR.cur, 500, EVR_T), ev = (r && r.events) || []; pre = null;
         for (const e of ev) if (e.type === 'seat.rejoin_failed' && e.payload && e.payload.seat_id) S.rejoin[e.payload.seat_id] = { at: e.occurred_at, code: e.payload.exit_code, sig: e.payload.signal, session: e.payload.session_id };
         if (r && r.next_cursor != null) EVR.cur = Number(r.next_cursor);
         if (ev.length < 500) break;
@@ -4969,6 +4974,8 @@
     ? `<button type="button" class="ib tkstop on" data-tickpause="0" title="自動送全部暫停中(設定都留著);按這裡恢復">⏸ 自動送已暫停 · 恢復</button>`
     : `<button type="button" class="ib tkstop" data-tickpause="1" title="急停:馬上停掉所有席的自動送(設定留著,之後可恢復)">⏸ 全部暫停自動送(${S.ticks.size} 席)</button>`);
   const treeBtn = (s) => (hasTree(s) && !TREE_HOLD ? `<button type="button" class="ppo" data-tree-seat="${esc(s.seat_id)}" data-tree-name="${esc(seatName(s))}" title="只讀看 @${esc(seatName(s))} 自己那一份:改了什麼、提交、檔案">改動</button>` : '');
+  // 這一圈讀的事件種類(R1 types=):下面迴圈裡每一種都要在這裡(ws-static perf_worktree_types_cover_loop 核)
+  const WTR_T = () => Object.keys(ACT_EV).concat(['seat.opened', 'seat.worktree_kept', 'seat.worktree_removed', 'seat.tick_stuck', 'seat.tick_sent', 'seat.tick_skipped', 'seat.merge_unsafe']).join(',');
   async function loadWorktree() {
     if (WTR.off || WTR.busy) return;
     // 9ad07 12-15 ⌘R 慢(A):跟 loadRejoin 一樣,第一次往回讀 1,500 筆事件延後 REJOIN_LATER,不跟首屏搶
@@ -4978,9 +4985,10 @@
     }
     WTR.busy = true;
     try {
-      if (WTR.cur < 0) WTR.cur = Math.max(0, (await evTail()) - 1500);
+      let pre = null;
+      if (WTR.cur < 0) { pre = await evFirst(WTR_T()); if (!pre) WTR.cur = Math.max(0, (await evTail()) - 1500); }
       for (let k = 0; k < 4; k++) {
-        const r = await evAfter(WTR.cur, 500), ev = (r && r.events) || [];
+        const r = pre || await evAfter(WTR.cur, 500, WTR_T()), ev = (r && r.events) || []; pre = null;
         for (const e of ev) if (ACT_EV[e.type]) actKeep(e); // 收據 / 送回倉 / 受信任(519d0 22:19):這一圈不管 aibd 槽位有沒有都讀
         // 519d0 自測 H1:seat.opened 的 opened_by.with_seat = 這一席是借誰的資料夾開的(或開在誰倉裡的自己一棵樹)⇒ 它不是資料夾主人,不能再被 with_seat
         for (const e of ev) if (e.type === 'seat.opened' && e.payload && e.payload.seat_id && e.payload.opened_by && e.payload.opened_by.with_seat) S.seatGuest[e.payload.seat_id] = String(e.payload.opened_by.with_seat);

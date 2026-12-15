@@ -53,4 +53,12 @@ k r40/chat-group40.js "<time>${t>0?hm(t):'時間不明'}</time>" "<time>${hm(t)}
 k r40/chat-group40.js "(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);" "window.__dlg.go(b.dataset.gzgo);"
 # CK22 連點兩下不開數據與設定(r40_avatar_double_click)
 k r40/chat-room40.js "two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)" "two=false;tap={id,at:c};window.__dlg.go(id);if(two)"
+# CK23 aibd 有 events_tail 也照舊二分法找尾巴(perf_events_tail_not_used;18992 R1)
+k ws.js "return evCap('events_tail') && evCap('events_types') ? get(" "return false ? get("
+# CK24 工作樹那圈的種類清單漏一種(perf_worktree_types_cover_loop)
+k ws.js "'seat.tick_skipped', 'seat.merge_unsafe']).join(',');" "'seat.tick_skipped']).join(',');"
+# CK25 開會卡每次讀串都打一次 councils(r40_meeting_read_every_time)
+k r40/r40-chat-data.js "    if (cid in MT) return MT[cid] || null;" "    if (false) return MT[cid] || null;"
+# CK26 遇事不決的問題又畫成「系統」(r40_council_not_mapped;afb95 §4)
+k r40/r40-chat-data.js "m.kind = 'ask'; m.from_seat = 'andy';" "m.kind = 'ask';"
 [ -z "$KNIFE_MISS" ] || exit 1
