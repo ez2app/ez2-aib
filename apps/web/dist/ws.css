@@ -2915,3 +2915,12 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 /* 39ac5 12-15:新外框頂列左邊(AIB 字後面)放回「預覽 N」與搜尋框,框縮成膠囊 */
 .np-head-l .pvbtn{white-space:nowrap;flex-shrink:0}
 .np-head-l .np-sq{width:min(180px,16vw);min-width:90px;padding:5px 12px;font-size:13px;border-radius:999px}
+/* 頁面效能監測(9ad07 12-15):超過門檻才出現的右下角一行;點開看最近每分鐘一筆的紀錄 */
+.perfnote{position:fixed;right:12px;bottom:12px;z-index:9000;max-width:min(560px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--panel,#1a1d24);color:var(--text,#eee);border:1px solid var(--gold,#e6b93a);box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;cursor:pointer}
+.perfnote[hidden]{display:none}
+.perfnote b{color:var(--gold,#e6b93a)}
+.perfnote .perflog{margin-top:8px;max-height:40vh;overflow:auto;cursor:default}
+.perfnote .perfh{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:4px;color:var(--dim,#aaa)}
+.perfnote table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.perfnote th,.perfnote td{padding:2px 6px;text-align:right;border-bottom:1px solid var(--line,#333)}
+.perfnote th:first-child,.perfnote td:first-child{text-align:left}

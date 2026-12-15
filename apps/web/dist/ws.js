@@ -10637,7 +10637,7 @@
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
   const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
-  const SC_SELF = ['.tl', '.adlg', '.nnext'];
+  const SC_SELF = ['.tl', '.adlg', '.nnext', '.perflog']; // .perflog:效能紀錄在 body 底下,render 不碰它
   function scKeep(root) {
     const out = [];
     if (!root || !root.querySelectorAll) return out;
@@ -15077,6 +15077,7 @@
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
+    PERF.r++; // 效能監測:真的重畫了一次
     if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c); // 對話區整個換新了(換窗、第一次):每一則記下原樣,下一次才比得上(data-sty 等下一輪才套,這時還是原樣)
     if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); } // 只掛在對話框上、不攔;判到滑鼠才掛會攔的那支(tlWheelWatch)
     if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
@@ -16541,6 +16542,61 @@
   // 來一則就重拉一次;接著時不輪詢(a9136 12:3x,ADR 0003)。沒有這條(404 / 405 / 501)就照舊每 2 秒;
   // 斷了照 Last-Event-ID 重連,間隔 1、2、4… 秒,最多 30 秒,這段時間每 2 秒輪詢;
   // 429 too_many_streams(同時超過 16 條)也退避重連,但只 15 秒輪詢一次,免得多開分頁一起狂打
+  // ---------- 頁面效能監測(9ad07 12-15;Andy「找出問題、不能帶給用戶、效能要能隨時監測管理」)----------
+  // 每 60 秒量一次這一頁自己的數字(規格:pending/SPEC-page-perf-39ac5-1215.md);超過門檻在右下角寫一行白話、記一筆;
+  // aibd 有 page_perf_report 才送(沒有就只留在這一頁)。只數、不改畫面:數元件用自己的 MutationObserver,重畫次數在 render 裡加一
+  const PERF = { r: 0, nodes: 0, long: 0, r0: 0, n0: 0, l0: 0, f0: 0, k0: 0, mem: null, log: [], box: null, open: false, last: null };
+  const PERF_GAP = 60000, PERF_KEEP = 60;
+  const PERF_MAX = { renders: 60, nodes: 2000, mem_mb: 1024 };
+  const PERF_SAY = {
+    'zh-TW': { renders: (n) => `這一頁一分鐘重畫了 ${n} 次`, nodes: (n) => `這一頁一分鐘新增了 ${n} 個畫面元件`, mem_mb: (n) => `這一頁用了 ${n} MB 記憶體`, tail: '太多了,可能會變慢、變熱;重新整理這一頁就會恢復。按這裡看最近的紀錄', head: '這一頁最近的效能紀錄(每分鐘一筆)', cols: ['時間', '重畫', '新增元件', '記憶體 MB', '卡住毫秒'], close: '收起' },
+    en: { renders: (n) => `This page redrew ${n} times in a minute`, nodes: (n) => `This page added ${n} elements in a minute`, mem_mb: (n) => `This page uses ${n} MB of memory`, tail: 'That is too much; it may get slow or hot. Reloading this page fixes it. Click to see recent records', head: 'Recent performance records of this page (one a minute)', cols: ['Time', 'Redraws', 'Elements added', 'Memory MB', 'Blocked ms'], close: 'Hide' },
+    ja: { renders: (n) => `このページは 1 分間に ${n} 回描き直しました`, nodes: (n) => `このページは 1 分間に ${n} 個の要素を追加しました`, mem_mb: (n) => `このページは ${n} MB のメモリを使っています`, tail: '多すぎます。遅くなったり熱くなったりします。ページを再読み込みすると戻ります。クリックで最近の記録', head: 'このページの最近の記録(1 分ごと)', cols: ['時刻', '描き直し', '追加要素', 'メモリ MB', '停止ミリ秒'], close: '閉じる' },
+    ko: { renders: (n) => `이 페이지가 1분 동안 ${n}번 다시 그렸습니다`, nodes: (n) => `이 페이지가 1분 동안 요소 ${n}개를 추가했습니다`, mem_mb: (n) => `이 페이지가 메모리 ${n} MB를 쓰고 있습니다`, tail: '너무 많아 느려지거나 뜨거워질 수 있습니다. 페이지를 새로 고치면 돌아옵니다. 눌러서 최근 기록 보기', head: '이 페이지의 최근 성능 기록(1분에 한 번)', cols: ['시간', '다시 그림', '추가 요소', '메모리 MB', '멈춘 ms'], close: '접기' },
+  };
+  const perfSay = () => PERF_SAY[typeof askLang === 'function' ? askLang() : 'zh-TW'] || PERF_SAY['zh-TW'];
+  const perfMb = (b) => (typeof b === 'number' && Number.isFinite(b) ? Math.round(b / 1048576) : null);
+  // 一筆紀錄(欄位照 SPEC;數字都是這 60 秒內的)
+  function perfSample(now) {
+    const mem = typeof performance !== 'undefined' && performance.memory ? performance.memory : null;
+    const s = {
+      v: 1, page: document.documentElement.dataset.frame === 'r40' ? 'r40_chat' : 'main', at: new Date(now).toISOString(),
+      up_s: Math.round((typeof performance !== 'undefined' ? performance.now() : 0) / 1000),
+      heap_mb: mem ? perfMb(mem.usedJSHeapSize) : null, mem_mb: PERF.mem,
+      dom: typeof document !== 'undefined' ? document.getElementsByTagName('*').length : 0,
+      renders: PERF.r - PERF.r0, nodes: PERF.nodes - PERF.n0, long_ms: Math.round(PERF.long - PERF.l0),
+      tl_fresh: TLM.fresh - PERF.f0, tl_kept: TLM.kept - PERF.k0,
+      hidden: typeof document !== 'undefined' && !!document.hidden, over: [],
+    };
+    PERF.r0 = PERF.r; PERF.n0 = PERF.nodes; PERF.l0 = PERF.long; PERF.f0 = TLM.fresh; PERF.k0 = TLM.kept;
+    if (s.renders > PERF_MAX.renders) s.over.push('renders');
+    if (s.nodes > PERF_MAX.nodes) s.over.push('nodes');
+    if ((s.mem_mb != null ? s.mem_mb : s.heap_mb || 0) > PERF_MAX.mem_mb) s.over.push('mem_mb');
+    return s;
+  }
+  // 右下角那一行:只在超過門檻時出現,下一分鐘回到正常就收;放在 body 底下(不在 #app 裡,重畫不會動到它)
+  function perfPaint() {
+    const s = PERF.last, w = perfSay(); let b = PERF.box;
+    if (!s || !s.over.length) { if (b) b.hidden = true; return; }
+    if (!b) { b = PERF.box = document.createElement('div'); b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b); b.addEventListener('click', (e) => { if (e.target.closest('[data-perfx]')) PERF.open = false; else if (!e.target.closest('.perflog')) PERF.open = !PERF.open; perfPaint(); }); }
+    b.hidden = false;
+    const v = { renders: s.renders, nodes: s.nodes, mem_mb: s.mem_mb != null ? s.mem_mb : s.heap_mb };
+    const row = (x) => `<tr><td>${tfs(x.at, fullT(x.at).slice(11), false)}</td><td>${x.renders}</td><td>${x.nodes}</td><td>${x.mem_mb != null ? x.mem_mb : x.heap_mb != null ? x.heap_mb : '—'}</td><td>${x.long_ms}</td></tr>`;
+    b.innerHTML = `<b>${esc(s.over.map((k) => w[k](v[k])).join(';'))}</b> <span>${esc(w.tail)}</span>${PERF.open ? `<div class="perflog"><div class="perfh">${esc(w.head)} <button type="button" class="k sm2" data-perfx="1">${esc(w.close)}</button></div><table><thead><tr>${w.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${PERF.log.slice().reverse().map(row).join('')}</tbody></table></div>` : ''}`;
+  }
+  function perfTick() {
+    const s = perfSample(Date.now()); PERF.last = s;
+    PERF.log.push(s); if (PERF.log.length > PERF_KEEP) PERF.log.shift();
+    if (s.over.length) console.warn('[ws] 效能超過門檻', JSON.stringify(s));
+    try { perfPaint(); } catch (e) { /* 提示壞了不擋頁面 */ }
+    if (hasAct('page_perf_report') === true && token()) act('page_perf_report', { sample: s }).catch(() => {});
+    // 整頁真實記憶體:跨來源隔離的頁才量得到(aibd 加 COOP / COEP 之後);結果給下一筆用
+    try { if (typeof self !== 'undefined' && self.crossOriginIsolated && performance.measureUserAgentSpecificMemory) performance.measureUserAgentSpecificMemory().then((m) => { PERF.mem = perfMb(m.bytes); }, () => {}); } catch (e) { /* 量不到就留 null */ }
+  }
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { for (const m of ms) PERF.nodes += m.addedNodes.length; }).observe(document.documentElement, { childList: true, subtree: true });
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) PERF.long += e.duration; }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* 不支援 longtask 的瀏覽器:卡住毫秒寫 0 */ }
+  setInterval(perfTick, PERF_GAP);
+  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { renders: PERF.r, nodes: PERF.nodes, long_ms: Math.round(PERF.long), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
   const PUSH = { started: false, off: false, busy: false, last: '', fails: 0, t: 0 };
   // 9ad07 12-15:串流事件再多,重畫最多每秒一次(原本每則都往後延 250ms 再整頁重畫;事件密時一秒好幾次)。已經排了就不再排,第一則也至少等 250ms 收齊
   const POKE_GAP = 1000;

@@ -149,6 +149,8 @@ for (const t of acts) {
   if (/^web_(state|apply|discard|restore|preview|design_open)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes('const csCan = (t) => hasAct(t) === true;') && ws.includes("    if (!csCan(type)) return;") && ws.includes("    if (!csCan('web_state')) return Promise.resolve();"), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 免密登入卡(SPEC-site-login-card-39ac5-1211-r7;aibd 半 18992、主機半 001c4):三個 act 都在 version.acts 才畫鈕、才送,舊 aibd 照舊灰「即將開放」。合進來後拿掉這行
   if (/^site_login_(admins|open|recent)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const lgCan = (h, s) => hasAct('site_login_admins') === true && hasAct('site_login_open') === true && hasAct('site_login_recent') === true &&") && ws.includes("const login = !lgOn ? soon('login') :"), 'reason: login_soon_on_old_aibd ' + t); continue; }
+  // 頁面效能回報(9ad07 12-15;SPEC-page-perf-39ac5-1215,aibd 半由 001c4 / 18992 做):頁面看 version.acts 有它才送,沒有就只留在這一頁。合進來後拿掉這行
+  if (t === 'page_perf_report' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', { sample: s }).catch(() => {});"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -8570,6 +8572,18 @@ const shortcutChecks = (async () => {
     ok(src && one && ticks === 1 && T.length === 2 && T[1][1] === 700, 'reason: tl_stream_redraw_once_per_second ' + JSON.stringify(T.map((x) => x[1])));
     ok(ws.includes("    if (document.hidden) return; // 9ad07 12-15:背景分頁不拉、不重畫"), 'reason: work_pull_hidden_redraws');
     ok(ws.includes('    if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c);'), 'reason: tl_first_render_tagged'); }
+  // 頁面效能監測(9ad07 12-15;SPEC-page-perf-39ac5-1215):每 60 秒一筆;數字是這 60 秒內的;門檻 重畫 >60、新增元件 >2000、記憶體 >1024 MB
+  { const a = ws.indexOf('  const PERF = {'), b = ws.indexOf('  // 右下角那一行'); let heap = 100 * 1048576;
+    const pc = vm.createContext({ TLM: { fresh: 0, kept: 0 }, document: { documentElement: { dataset: {} }, getElementsByTagName: () => ({ length: 2253 }), hidden: false }, performance: { now: () => 201 * 60000, get memory() { return { usedJSHeapSize: heap }; } } });
+    vm.runInContext(ws.slice(a, b) + '\nthis.P = PERF; this.perfSample = perfSample;', pc);
+    const P = pc.P; P.r = 61; P.nodes = 2001; P.long = 1234.4; pc.TLM.fresh = 3; pc.TLM.kept = 97; heap = 1100 * 1048576;
+    const s1 = pc.perfSample(Date.parse('2026-12-15T08:00:00Z'));
+    P.r += 60; P.nodes += 2000; heap = 1024 * 1048576;
+    const s2 = pc.perfSample(Date.parse('2026-12-15T08:01:00Z'));
+    ok(a > 0 && b > a && s1.v === 1 && s1.page === 'main' && s1.up_s === 12060 && s1.dom === 2253 && s1.renders === 61 && s1.nodes === 2001 && s1.long_ms === 1234 && s1.tl_fresh === 3 && s1.tl_kept === 97 && s1.heap_mb === 1100 && s1.mem_mb === null && s1.over.join() === 'renders,nodes,mem_mb', 'reason: perf_sample_over ' + JSON.stringify(s1));
+    ok(s2.renders === 60 && s2.nodes === 2000 && s2.long_ms === 0 && s2.tl_fresh === 0 && s2.over.length === 0, 'reason: perf_sample_window_resets ' + JSON.stringify(s2));
+    ok(ws.includes('    PERF.r++; // 效能監測:真的重畫了一次\n') && ws.includes('new MutationObserver((ms) => { for (const m of ms) PERF.nodes += m.addedNodes.length; })') && ws.includes("observe({ type: 'longtask', buffered: true })") && ws.includes('setInterval(perfTick, PERF_GAP);') && ws.includes('const PERF_GAP = 60000, PERF_KEEP = 60;') && ws.includes('const PERF_MAX = { renders: 60, nodes: 2000, mem_mb: 1024 };'), 'reason: perf_wired');
+    ok(['zh-TW', 'en', 'ja', 'ko'].every((k) => ws.includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { renders: (n) =>')) && ws.includes("b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b);"), 'reason: perf_note_four_languages'); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;

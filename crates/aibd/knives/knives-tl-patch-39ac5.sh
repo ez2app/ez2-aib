@@ -21,6 +21,12 @@ w "  function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 
 w "    if (document.hidden) return; // 9ad07 12-15:背景分頁不拉、不重畫" "    // 9ad07 12-15:背景分頁不拉、不重畫"
 # TP6 第一次整個換新時不記原樣,下一次每則又換一次(tl_first_render_tagged)
 w "    if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c);" "    if (false) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c);"
+# TP7 重畫了沒記(效能監測的重畫次數永遠 0)(perf_wired)
+w "    PERF.r++; // 效能監測:真的重畫了一次" "    // 效能監測:真的重畫了一次"
+# TP8 門檻放掉:一分鐘重畫再多也不提示(perf_sample_over)
+w "if (s.renders > PERF_MAX.renders) s.over.push('renders');" "if (s.renders > 1e9) s.over.push('renders');"
+# TP9 每一筆不歸零,數字越積越大(不是這 60 秒內的)(perf_sample_window_resets)
+w "    PERF.r0 = PERF.r; PERF.n0 = PERF.nodes;" "    PERF.n0 = PERF.nodes;"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新幾則、留下幾則(監測與量測腳本讀)' \
