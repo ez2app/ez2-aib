@@ -25,6 +25,7 @@
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
     sched: { why: 'no_backend', say: '排程外掛:排程清單、下次跑的時間、跑過的紀錄' },
     'plug.page': { why: 'no_backend', say: '外掛帶來的上方頁(網站、檔案、備份、用量)' },
+    'plug.list': { why: 'no_backend', say: '左下「外掛」:每個外掛開或關、找更多外掛' },
     'theme.more': { why: 'no_backend', say: '佈景的重點色與字的大小' },
     'lang.add': { why: 'not_wired', say: '用自己的 AI 翻新語系(要接 i18n 翻譯)' },
   };
@@ -85,9 +86,11 @@
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('[data-todo]');
     if (!t) return;
-    e.preventDefault(); e.stopPropagation();
+    // 外框自己也在 document 的捕獲階段聽 click(語系、外掛開關…):這支先登記，用 stopImmediatePropagation 才擋得住它們
+    e.preventDefault(); e.stopImmediatePropagation();
     const lg = (document.documentElement.lang || 'zh-TW');
-    const box = document.getElementById('nst');
+    // 放 body:#nst 有 z-index 12,放裡面會被對話窗的暗底(.ov z 20)蓋住(39ac5 12-15 真頁面實走：新增語系窗裡按了看不到)
+    const box = document.body;
     if (!box) return;
     const p = document.createElement('div');
     p.className = 'r40-todo-say';

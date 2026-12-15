@@ -277,7 +277,7 @@ let tabFoot=()=>(ti().foot?.()||[]).map((b,i)=>`<button ${b.tab?`data-tab="${esc
 const curG=()=>[...flatG().map(ky),...(ti().fold&&!pgm()?ti().list().map(ky):[])];
 document.addEventListener('change',e=>{if(e.target.id==='plg'&&S&&S.v==='main')draw()});
 /* ---------- 分類是左欄自己的功能:任何分頁只要登記「裡面是什麼」,就有同一套分類 ---------- */
-const DEMO={site:['門市官網','活動報名頁','舊版備份站'],file:['報價單範本','商品照片','合約草稿'],bak:['網站每日備份','資料庫每週備份'],use:['Claude','Codex','Grok']};
+const DEMO={site:[],file:[],bak:[],use:[]}; /* S21j:r40b 的示範網站、檔案、備份、用量不放;頁上標還沒接上 */
 const demoRow=(d,q)=>`<section class="pjs dmo ${q===topQ()?'':'tn'}" data-g="${d.ky}">${rw(d.ky,q,nm(d.ky,d.n),`<div class="pr lv0"><span class="dmi">${SVT(d.t)}</span><span class="t">${esc(nm(d.ky,d.n))}</span></div>`)}</section>`;
 /* n = 叫什麼、u = 單位、q = 第一層順序的名字、list = 裡面有哪些、row = 一列怎麼畫 */
 /* 分頁登記(做法-左欄分頁登記欄位 r2):
@@ -458,8 +458,8 @@ const lbSv=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${LBI[k]}</svg>`;
 const LBH=[]; /* S20d:r40b 的示範主機(含「linmini 連不上」那個驚嘆號)不放 */
 const lbDown=()=>LBH.filter(h=>h[2]==='bad').map(h=>h[0]);
 const lbIt=(n,st,c,note,extra='')=>`<div class="it"><b>${esc(n)}</b>${st?`<span class="st ${c}">${esc(st)}</span>`:'<span></span>'}${extra}${note?`<small>${esc(note)}</small>`:''}</div>`;
-const lbTg=(on,n)=>`<button type="button" class="tg" role="switch" aria-checked="${on}" aria-label="${esc(n)}" data-lbtg></button>`;
-const lbAdd=t=>`<button type="button" class="add">${esc(t)}</button>`;
+const lbTg=(on,n)=>`<button type="button" class="tg" role="switch" aria-checked="${on}" aria-label="${esc(n)}" data-lbtg data-todo="plug.list"></button>`;
+const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">${esc(t)}</button>`;
 const LBP={
  host:{t:'主機',full:1,body:()=>`<p class="demo">${r40data.todo('lb.host')} 主機清單與每台狀態:這個功能還沒接上</p><button type="button" class="add" data-todo="lb.host">+ 新增一台主機</button>`},
  ai:{t:'AI 登入',body:()=>`<p class="demo">${r40data.todo('lb.ai')} 各家 AI 帳號、順序與剩多少:這個功能還沒接上</p><button type="button" class="add" data-todo="lb.ai">+ 登入另一個帳號</button>`},

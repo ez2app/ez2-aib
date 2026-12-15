@@ -134,6 +134,9 @@ js = once(js, "a==='sched'?'示範內容:AI 排程外掛還沒做好,先看位�
 js = once(js, '<p class="dim">示範內容:以後的外掛會把「${esc(t)}」放在這裡。</p>', '<p class="dim">${r40data.todo(\'plug.page\')} 「${esc(t)}」:這個功能還沒接上</p>', 'S21c');
 js = once(js, '/* 排程分頁:AI 排程還沒寫,內容是示範 */', '/* 排程分頁:AI 排程還沒寫,產品先標還沒接上(S21) */', 'S21g');
 js = once(js, '預覽不會真的翻:譯文是示範。正式版', '產品先標還沒接上(S21f)。正式版', 'S21h');
+js = once(js, 'aria-label="${esc(n)}" data-lbtg></button>`', 'aria-label="${esc(n)}" data-lbtg data-todo="plug.list"></button>`', 'S21i1');
+js = once(js, 'const lbAdd=t=>`<button type="button" class="add">${esc(t)}</button>`', 'const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">${esc(t)}</button>`', 'S21i2');
+js = once(js, "const DEMO={site:['門市官網','活動報名頁','舊版備份站'],file:['報價單範本','商品照片','合約草稿'],bak:['網站每日備份','資料庫每週備份'],use:['Claude','Codex','Grok']};", "const DEMO={site:[],file:[],bak:[],use:[]}; /* S21j:r40b 的示範網站、檔案、備份、用量不放;頁上標還沒接上 */", 'S21j');
 js = once(js, "'帶來:上方「網站」(示範)'", "'帶來:上方「網站」'", 'S21d1');
 js = once(js, "'帶來:上方「備份」(示範)'", "'帶來:上方「備份」'", 'S21d2');
 js = once(js, '<button type="button" class="on" aria-pressed="true">金(預設)</button><button type="button" aria-pressed="false">藍</button><button type="button" aria-pressed="false">綠</button></div><p class="demo">重點色、字的大小是示範,還不會換。</p><h4>字的大小</h4><div class="seg"><button type="button" aria-pressed="false">小</button><button type="button" class="on" aria-pressed="true">中</button><button type="button" aria-pressed="false">大</button>',
