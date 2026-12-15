@@ -11,7 +11,7 @@ copilot:same('claude-opus-5.5','claude-sonnet-5.5','claude-fable-5.2','claude-ha
 grok:[['grok-4.7','Grok 4.7'],['grok-4.6','Grok 4.6'],['grok-4.5','Grok 4.5'],['grok-4.7-build-fast','Grok 4.7 Build Fast']],
 agy:[...['Neon','Carbon','Hydrogen'].flatMap(f=>(f==='Carbon'?['High','Medium','Low']:['XHigh','High','Medium','Low']).map(l=>[`gemini-4-${f}-${l}`.toLowerCase(),`Gemini 4 ${f} (${l})`])),...['Opus','Sonnet'].flatMap(f=>['High','Medium','Low'].map(l=>[`claude-${f}-5-5-${l}`.toLowerCase(),`Claude ${f} 5.5 (${l})`]))]};
 const BN={...AIS,grok:'Grok(這台還沒登入)'};
-const modelName=(b,m)=>!m?'沒有版號紀錄':(MODELS[b]?.find(x=>x[0]===m)?.[1]||m);
+const modelName=(b,m)=>!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):(MODELS[b]?.find(x=>x[0]===m)?.[1]||m);
 const modelOpts=a=>{const L=MODELS[a.brand]||[];return opts([...(a.model?[]:[['','沿用原本的(沒有版號紀錄)']]),...L,...(a.model&&!L.some(x=>x[0]===a.model)?[[a.model,a.model]]:[])],a.model)};
 const pickSeat=(a,id)=>{const s=a.s.find(x=>x.id===id);a.seat=id;if(s){a.brand=s.ai;a.model=s.m||''}else if(!a.model)a.model=MODELS[a.brand][0][0]};
 /* 換品牌不能接著用原本的席位,所以改成開新席位 */

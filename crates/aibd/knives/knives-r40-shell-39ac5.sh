@@ -123,6 +123,8 @@ k r40-fold.js "      if (e.origin !== location.origin) return;
       if (!e.data || e.data.r40fold !== 1) return;" "      if (!e.data || e.data.r40fold !== 1) return;"
 # RS53 送了一筆後重讀,中間有別的視窗寫了也照比照送,把別人刪的夾建回來(r40_fold_race_stops)
 k r40-fold.js "if (typeof r.rev === 'number' && t2.rev !== r.rev) {" "if (false) {"
+# RS54 那一家查不到模型清單時,預設模型又寫回「沒有版號紀錄」(r40_model_none_dash)
+k shell.js "!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):" "!m?'沒有版號紀錄':"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
