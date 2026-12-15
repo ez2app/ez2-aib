@@ -124,8 +124,8 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, PLUGIN_DATA, POWER, PREFS, PREVIEW,
         PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS,
         SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SEAT_WATCH, SESSION,
-        SESSIONS, SESSION_OUTPUT, SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, THERMAL, THREADS,
-        THREAD_LIST, TREE, USAGE, VERSION, WEB_PREVIEW_REDEEM,
+        SESSIONS, SESSION_OUTPUT, SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, SLOT_ICON,
+        THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION, WEB_PREVIEW_REDEEM,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -168,6 +168,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         PREVIEW_UP => get(crate::preview_tree::up_tree).fallback(nope),
         DOC => get(crate::docs::read).fallback(nope),
         MEDIA => get(crate::media::read).fallback(nope),
+        SLOT_ICON => get(crate::slot_icons::read).fallback(nope),
         SEAT_WATCH => get(crate::seat_watch::list).fallback(nope),
         SEARCH => get(crate::search::search).fallback(nope),
         PREVIEW => get(crate::preview::status).fallback(nope),

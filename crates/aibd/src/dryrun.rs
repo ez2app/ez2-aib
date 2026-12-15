@@ -460,6 +460,8 @@ pub const GET_READS: &[&str] = &[
     crate::guard::PLUGIN_DATA,
     // afb95 TABLE-chat-access §5: a picture on a post, read only
     crate::guard::MEDIA,
+    // DESIGN-r40-ai-slots §9: a slot's icon, read only
+    crate::guard::SLOT_ICON,
     // COUNCIL-r40-chat-next6 2: the seats' facts, read only
     crate::guard::SEAT_WATCH,
 ];
@@ -831,6 +833,7 @@ mod tests {
             crate::disk_clean_red::APPLY_RED,
             crate::account_relay::ORDER,
             crate::plugin_settings::SET,
+            crate::slot_icons::PUT,
             // the guide's hide act by its name: only api / seat_input / server read the guide
             // (guide.rs no_gate_reads_the_guide); still a page act, so a rename turns this red
             GUIDE_HIDE,

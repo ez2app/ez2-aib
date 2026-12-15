@@ -35,8 +35,23 @@ pub const CHATBAR: &str = "chatbar";
 pub const WX: &str = "wx";
 /// The input box's host row (b58db 12-16): `{open, fix, order, style}`.
 pub const HOSTBAR: &str = "hostbar";
+/// The custom slots of 「AI 在做什麼」 (DESIGN-r40-ai-slots, 9ad07 / 39ac5 12-16):
+/// `{slots, order, home}`.
+pub const AI_SLOTS: &str = "ai_slots";
 /// The names this version keeps.
-pub const NAMES: [&str; 5] = [PINS_AI, PINS_PROJECT, CHATBAR, WX, HOSTBAR];
+pub const NAMES: [&str; 6] = [PINS_AI, PINS_PROJECT, CHATBAR, WX, HOSTBAR, AI_SLOTS];
+/// Custom slots at most (§1).
+pub const SLOTS_MAX: usize = 12;
+/// A slot's name at most, in characters (§1).
+pub const SLOT_NAME_MAX: usize = 8;
+/// Seats with a home at most.
+pub const HOMES_MAX: usize = 200;
+/// The state slots' keys (chat-room40's R), `you` (等你決定) always first in `order`.
+pub const STATES: [&str; 8] = [
+    "you", "code", "run", "review", "look", "think", "wait", "idle",
+];
+/// When a slot's icon moves (§9): on hover, while its AI works, always.
+pub const ANIMS: [&str; 3] = ["hover", "busy", "always"];
 /// The ids in a row (chatbar's fix and line together; hostbar's fix, its order) at most.
 pub const ROW_MAX: usize = 64;
 /// One city code at most, in bytes.
@@ -171,6 +186,7 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         CHATBAR => chatbar_ok(value),
         WX => wx_ok(value),
         HOSTBAR => hostbar_ok(value),
+        AI_SLOTS => ai_slots_ok(value),
         PINS_AI | PINS_PROJECT => pins_ok(value),
         _ => Err(bad("no such preference")),
     };
@@ -268,6 +284,114 @@ fn hostbar_ok(v: &Value) -> Result<(), Refused> {
     }
     if !matches!(o["style"].as_str(), Some("v" | "h")) {
         return Err(bad("style is v or h"));
+    }
+    Ok(())
+}
+
+/// A slot's id as the page makes it: `s` and 6 of `a-z 0-9`.
+fn slot_id_ok(s: &str) -> bool {
+    s.len() == 7
+        && s.starts_with('s')
+        && s.bytes()
+            .skip(1)
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+}
+
+/// A slot's icon: none (`""`), a built-in one's id (1 to 32 of `a-z 0-9 _ -`, a letter first) or
+/// a kept one's (`h:` and its SHA-256, [`crate::slot_icons`]).
+fn icon_ok(s: &str) -> bool {
+    s.is_empty()
+        || s.strip_prefix("h:").is_some_and(crate::slot_icons::sha_ok)
+        || ((1..=32).contains(&s.len())
+            && s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-')))
+}
+
+/// A slot's color: one of the ten (0 to 9) or its own `#rrggbb`.
+fn color_ok(v: &Value) -> bool {
+    v.as_u64().is_some_and(|n| n <= 9)
+        || v.as_str().is_some_and(|s| {
+            s.len() == 7 && s.starts_with('#') && s.bytes().skip(1).all(|b| b.is_ascii_hexdigit())
+        })
+}
+
+/// `ai_slots`: `{slots, order, home}`. slots at most [`SLOTS_MAX`], each `{id, name, icon, color,
+/// stay, anim}` (an id once, a name 1 to [`SLOT_NAME_MAX`] characters with no control character,
+/// [`icon_ok`], [`color_ok`], stay a bool, anim one of [`ANIMS`]); order `you` first, then states
+/// and slots' ids, each once; home a seat's short code (5 lowercase hex) to a slot's id, at most
+/// [`HOMES_MAX`].
+fn ai_slots_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["slots", "order", "home"])?;
+    let slots = o["slots"]
+        .as_array()
+        .ok_or_else(|| bad("slots is a list"))?;
+    if slots.len() > SLOTS_MAX {
+        return Err(bad(format!("at most {SLOTS_MAX} slots")));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for one in slots {
+        let s = exactly(one, &["id", "name", "icon", "color", "stay", "anim"])?;
+        let id = s["id"]
+            .as_str()
+            .filter(|x| slot_id_ok(x))
+            .ok_or_else(|| bad("a slot's id is s and 6 of a-z 0-9"))?;
+        if !ids.insert(id) {
+            return Err(bad("a slot's id is listed once"));
+        }
+        let named = s["name"].as_str().is_some_and(|n| {
+            (1..=SLOT_NAME_MAX).contains(&n.chars().count()) && !n.chars().any(char::is_control)
+        });
+        if !named {
+            return Err(bad(format!(
+                "a slot's name is 1 to {SLOT_NAME_MAX} characters"
+            )));
+        }
+        if !s["icon"].as_str().is_some_and(icon_ok) {
+            return Err(bad(
+                "a slot's icon is \"\", a built-in one's id or h: and its SHA-256",
+            ));
+        }
+        if !color_ok(&s["color"]) {
+            return Err(bad("a slot's color is 0 to 9 or #rrggbb"));
+        }
+        if !s["stay"].is_boolean() {
+            return Err(bad("stay is true or false"));
+        }
+        if !s["anim"].as_str().is_some_and(|a| ANIMS.contains(&a)) {
+            return Err(bad("anim is hover, busy or always"));
+        }
+    }
+    let order = o["order"]
+        .as_array()
+        .ok_or_else(|| bad("order is a list"))?;
+    if order.first().and_then(Value::as_str) != Some("you") {
+        return Err(bad("order starts with you"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for x in order {
+        let k = x
+            .as_str()
+            .filter(|k| STATES.contains(k) || ids.contains(k))
+            .ok_or_else(|| bad("an entry of order is a state or a slot's id"))?;
+        if !seen.insert(k) {
+            return Err(bad("an entry of order is listed once"));
+        }
+    }
+    let home = o["home"]
+        .as_object()
+        .ok_or_else(|| bad("home is {seat: slot}"))?;
+    if home.len() > HOMES_MAX {
+        return Err(bad(format!("at most {HOMES_MAX} homes")));
+    }
+    for (seat, slot) in home {
+        let short = seat.len() == 5
+            && seat
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !short || !slot.as_str().is_some_and(|x| ids.contains(x)) {
+            return Err(bad("home maps a seat's short code to a slot's id"));
+        }
     }
     Ok(())
 }
@@ -462,6 +586,86 @@ mod tests {
             assert!(
                 matches!(&r, Err(Refused(400, "invalid_request", _))),
                 "reason: bad_shape_taken {name} {value} {r:?}"
+            );
+        }
+    }
+
+    /// 39ac5 / 9ad07 12-16: ai_slots takes its shape only.
+    #[test]
+    fn the_ai_slots_take_their_shape_only() {
+        let slot = |id: &str, name: &str, icon: &str, color: Value, anim: &str| json!({"id": id, "name": name, "icon": icon, "color": color, "stay": false, "anim": anim});
+        let h = format!("h:{}", "a".repeat(64));
+        let two = json!([
+            slot("s3k9x0a", "總經理", "chief", json!(0), "hover"),
+            slot("sb00000", "跑腿", &h, json!("#1A2b3c"), "busy")
+        ]);
+        let all = |slots: Value, order: Value, home: Value| json!({"slots": slots, "order": order, "home": home});
+        let twelve: Vec<Value> = (0..12)
+            .map(|i| slot(&format!("s{i:06}"), "x", "", json!(9), "always"))
+            .collect();
+        let thirteen: Vec<Value> = (0..13)
+            .map(|i| slot(&format!("s{i:06}"), "x", "", json!(9), "always"))
+            .collect();
+        for value in [
+            all(
+                two.clone(),
+                json!(["you", "sb00000", "code", "s3k9x0a"]),
+                json!({"18992": "s3k9x0a", "9ad07": "sb00000"}),
+            ),
+            all(json!([]), json!(["you"]), json!({})),
+            all(json!(twelve), json!(["you"]), json!({})),
+            all(
+                json!([slot("s000000", "十二三四五六七八", "", json!(1), "hover")]),
+                json!(["you", "idle"]),
+                json!({}),
+            ),
+        ] {
+            assert!(
+                parse_set(&ask(AI_SLOTS, 0, value.clone())).is_ok(),
+                "reason: good_refused {value}"
+            );
+        }
+        let one = |s: Value| all(json!([s]), json!(["you"]), json!({}));
+        for value in [
+            all(json!(thirteen), json!(["you"]), json!({})),
+            all(two.clone(), json!(["code", "you"]), json!({})),
+            all(two.clone(), json!([]), json!({})),
+            all(two.clone(), json!(["you", "code", "code"]), json!({})),
+            all(two.clone(), json!(["you", "s9zzzzz"]), json!({})),
+            all(two.clone(), json!(["you", "sleep"]), json!({})),
+            all(two.clone(), json!(["you"]), json!({"18992": "s9zzzzz"})),
+            all(two.clone(), json!(["you"]), json!({"seat_1": "s3k9x0a"})),
+            all(
+                json!([
+                    slot("s000000", "a", "", json!(0), "hover"),
+                    slot("s000000", "b", "", json!(0), "hover")
+                ]),
+                json!(["you"]),
+                json!({}),
+            ),
+            one(slot("S000000", "a", "", json!(0), "hover")),
+            one(slot("s00000", "a", "", json!(0), "hover")),
+            one(slot("s000000", "", "", json!(0), "hover")),
+            one(slot("s000000", "一二三四五六七八九", "", json!(0), "hover")),
+            one(slot("s000000", "a\tb", "", json!(0), "hover")),
+            one(slot("s000000", "a", "h:abc", json!(0), "hover")),
+            one(slot("s000000", "a", "https://x", json!(0), "hover")),
+            one(slot("s000000", "a", "", json!(10), "hover")),
+            one(slot("s000000", "a", "", json!("#12345"), "hover")),
+            one(slot("s000000", "a", "", json!("red"), "hover")),
+            one(slot("s000000", "a", "", json!(0), "work")),
+            one(
+                json!({"id": "s000000", "name": "a", "icon": "", "color": 0, "stay": "no", "anim": "hover"}),
+            ),
+            one(
+                json!({"id": "s000000", "name": "a", "icon": "", "color": 0, "stay": true, "anim": "hover", "x": 1}),
+            ),
+            json!({"slots": [], "order": ["you"]}),
+        ] {
+            let r = parse_set(&ask(AI_SLOTS, 0, value.clone()));
+            assert!(
+                matches!(&r, Err(Refused(400, "invalid_request", _))),
+                "reason: bad_shape_taken {value} {r:?}"
             );
         }
     }
