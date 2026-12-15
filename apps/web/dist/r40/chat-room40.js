@@ -37,19 +37,19 @@ function draw(force){const pp=document.querySelector('.box.ctr>.pp');if(!pp)retu
   for(const b of box.querySelectorAll('.rmc')){const o=oldr[b.dataset.r],n=b.getBoundingClientRect();if(!o)b.animate([{opacity:0},{opacity:1}],{...E,duration:1100});else if(Math.abs(o.x-n.x)>1||Math.abs(o.width-n.width)>1)b.animate([{transform:`translateX(${o.x-n.x}px)`},{transform:'none'}],E)}
   for(const b of box.querySelectorAll('[data-rs]')){const o=old[b.dataset.rs],n=b.getBoundingClientRect(),c=b.closest('.rmc'),p=oldr[c.dataset.r],q=c.getBoundingClientRect(),dx=o&&o.x-n.x;if(!o)continue;
    if(Math.abs(dx)>1&&!(p&&Math.abs(p.x-q.x)>1))b.animate([{transform:`translateX(${dx}px)`},{transform:'none'}],E)}}
- window.__dlg?.mark();parent.postMessage('aib-rooms','*')}
+ window.__dlg?.mark();parent.postMessage('aib-rooms',location.origin)}
 const tip=(id)=>{const s=SE.find((x)=>x.id===id),h=held[id]||{};return `${s.n} · ${h.l===NAME[h.r]||!h.l?NAME[h.r]:NAME[h.r]+'('+h.l+')'} · 點一下開個別對話,連點兩下看數據與設定`};
 box.addEventListener('click',(e)=>{e.stopPropagation();const t=e.target;if(t.closest('[data-rmt]')){toggle();return}
  const z=t.closest('[data-rmz]');if(z){size=z.dataset.rmz;try{localStorage.setItem('aib.r40.rooms.size',size)}catch(x){}draw(true);box.querySelector(`[data-rmz="${size}"]`).focus({preventScroll:true});return}
- if(t.closest('[data-rmadd]')){parent.postMessage('aib-add','*');return}
- const b=t.closest('[data-rs]');if(b){const id=b.dataset.rs,c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}});
+ if(t.closest('[data-rmadd]')){parent.postMessage('aib-add',location.origin);return}
+ const b=t.closest('[data-rs]');if(b){const id=b.dataset.rs,c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},location.origin)}});
 let tap={};
 function toggle(){open=!open;try{localStorage.setItem('aib.r40.rooms',open?'1':'0')}catch(x){}draw(true)}
 window.__aiRooms={toggle,get open(){return open},names:R,
  info(id){const L=rows(id),sum={};if(L)for(let i=0;i<L.length;i++){const k=room(SE.find((s)=>s.id===id)||{},L[i][1]);sum[k]=(sum[k]||0)+((L[i+1]?L[i+1][0]:ACT.span)-L[i][0])}
   return {now:held[id]?.r||'idle',doing:held[id]&&held[id].n===held[id].r?held[id].l:'',sum:L?sum:null,from:ACT.from,to:ACT.to,ctx:+document.querySelector(`.rmb[data-rs="${id}"] progress`)?.value||SE.find((s)=>s.id===id)?.ctx||0}}};
-addEventListener('message',(e)=>{if(e.source===parent&&e.data&&e.data.theme){const h=document.documentElement;if(e.data.theme==='gold')delete h.dataset.theme;else h.dataset.theme=e.data.theme}});
-addEventListener('message',(e)=>{if(e.source===parent&&e.data&&e.data.acts){mode=e.data.acts;held={};draw(true)}});
+addEventListener('message',(e)=>{if(e.origin!==location.origin)return;if(e.source===parent&&e.data&&e.data.theme){const h=document.documentElement;if(e.data.theme==='gold')delete h.dataset.theme;else h.dataset.theme=e.data.theme}});
+addEventListener('message',(e)=>{if(e.origin!==location.origin)return;if(e.source===parent&&e.data&&e.data.acts){mode=e.data.acts;held={};draw(true)}});
 window.__rooms={set:(t)=>{t0=t;c0=Date.now();held={};draw(true)},now,held:()=>held};
 t0=best();setInterval(draw,400);new MutationObserver(()=>draw()).observe(document.querySelector('#app'),{childList:true,subtree:true});
 })();

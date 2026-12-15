@@ -12883,6 +12883,22 @@ lateChecks.push((async () => {
   ok(fjs.includes('const R=r40flow.R;') && !/const R=\{"rb"/.test(fjs) && !fjs.includes('"spend": [['), 'reason: r40_flow_fake_data');
   { const fh = r('flow.html'), fd = r('r40-flow-data.js');
     ok(!/<script src="(flow|meet40)\.js">/.test(fh) && fd.includes("await boot('meet40.js'); await boot('flow.js');"), 'reason: r40_flow_waits_for_data'); }
+  // afb95 REVIEW-r40b-postmessage M1 / M2:r40 三層 postMessage 送收都只認同源(r40-pm.mjs)
+  { const dir = path.join(__dirname, '../dist/r40'), L = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]);
+    let star = 0, sends = 0, calls = 0, bad = [];
+    for (const [f, t] of L) {
+      calls += (t.match(/postMessage\(/g) || []).length;
+      star += (t.match(/postMessage\([^;]*?,\s*'\*'\)/g) || []).length;
+      sends += (t.match(/postMessage\([^;]*?,\s*location\.origin\)/g) || []).length;
+      const heads = (t.match(/addEventListener\(\s*'message'/g) || []).length;
+      const okHeads = (t.match(/addEventListener\('message',(\(e\)|e)=>\{if\(e\.origin!==location\.origin(\|\|e\.source!==parent)?\)return;/g) || []).length
+        + (t.match(/addEventListener\('message', \(e\) => \{\n\s*if \(e\.source !== parent \|\| e\.origin !== location\.origin/g) || []).length;
+      if (heads !== okHeads) bad.push(f + ' ' + okHeads + '/' + heads);
+    }
+    ok(star === 0 && sends === calls && calls >= 26, "reason: r40_pm_send_origin: '*' " + star + ', location.origin ' + sends + ' / ' + calls);
+    ok(!bad.length, 'reason: r40_pm_recv_origin: ' + bad.join(', '));
+    ok(r('flow.js').includes("addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==parent)return;"), 'reason: r40_flow_pm_parent');
+    ok(r('shell.js').includes('<span>${esc(d.n)}.${i+1} ${esc(x)}</span>') && !r('shell.js').includes('${d.n}.'), 'reason: r40_flow_list_esc'); }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
   ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');
   ok(ws.includes("await fetch('/' + f, { cache: 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');

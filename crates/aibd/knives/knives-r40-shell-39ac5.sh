@@ -50,6 +50,18 @@ w "        if (await r40Go()) return; //" "        if (false && await r40Go()) r
 w "let go = q.get('to') === 'r40' || inPreview();" "let go = true;"
 # RS18 flow.html 又自己放 flow.js,真資料還沒讀完 flow.js 就算好樹(r40_flow_waits_for_data;aeb5c 12-15)
 k flow.html '</html>' '<script src="flow.js"></script></html>'
+# RS19 外框送席的資料又用 '*'(r40_pm_send_origin;afb95 M2)
+k shell.js "postMessage({add:chatSeat(o)},location.origin)" "postMessage({add:chatSeat(o)},'*')"
+# RS20 收信處拿掉 origin 核對(r40_pm_recv_origin;afb95 M1)
+k chat-room40.js "addEventListener('message',(e)=>{if(e.origin!==location.origin)return;if(e.source===parent&&e.data&&e.data.theme)" "addEventListener('message',(e)=>{if(e.source===parent&&e.data&&e.data.theme)"
+# RS21 origin 核反了,同源互傳不通(r40_pm_recv_origin)
+k shell.js "addEventListener('message',e=>{if(e.origin!==location.origin)return;if(!CW||e.source!==CW.f.contentWindow||!e.data?.flow)" "addEventListener('message',e=>{if(e.origin===location.origin)return;if(!CW||e.source!==CW.f.contentWindow||!e.data?.flow)"
+# RS22 流程頁收任何框的信(r40_flow_pm_parent)
+k flow.js "if(e.origin!==location.origin||e.source!==parent)return;" "if(e.origin!==location.origin)return;"
+# RS23 流程樹任務編號沒 esc 就進 HTML(r40_flow_list_esc)
+k shell.js '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>' '<span>${d.n}.${i+1} ${esc(x)}</span>'
+# RS24 對話資料收外框的信不核 origin(r40_pm_recv_origin)
+k r40-chat-data.js "if (e.source !== parent || e.origin !== location.origin || !e.data) return;" "if (e.source !== parent || !e.data) return;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

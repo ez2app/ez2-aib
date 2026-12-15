@@ -286,7 +286,7 @@ if(PF==='win')o.push(one(WSL?'這台已經有 WSL2,AI 可以在隔開的地方�
 return o.map(x=>{x.classList.add('swarn');return x})}
 
 // 和外面的主畫面說話:左欄的樹在外面,這裡只管右邊
-{let SEQ=0,PJ=null;const up=m=>parent.postMessage({flow:m},'*');
+{let SEQ=0,PJ=null;const up=m=>parent.postMessage({flow:m},location.origin);
 const info=d=>({id:d.id||=('n'+Date.now().toString(36)+ ++SEQ),pid:d.pid||'',t:d.d.name,w:pWord(d),p:pPct(d),dev:d.lk>=2,n:(d.d.past||[]).length+1,kids:d.s>=3?d.d.split:[],on:d===demo,you:!!pWord(d)&&['要你','等你看'].includes(pWord(d)[0])});
 const draw0=draw;draw=function(s){const y=document.scrollingElement.scrollTop;draw0(s);if(s)scrollTo(0,y);
  const h=document.querySelector('#body .shead');const ttl=demo?demo.d.name:T.name,hb=h?.querySelector('b');if(hb&&hb.textContent===ttl)hb.className='dup';if(h&&pg!==6){const b=btn('流程規章',()=>$('rule').click());b.className='xrule';h.append(b)}
@@ -298,7 +298,7 @@ const tell2=()=>up({list:DISC.map(info),cur:demo?(DISC.includes(demo)?demo.id:de
 const h0=V[4];V[4]=()=>{const o=h0();if(!demo&&!cur){const h=el('div','shead');h.append(el('b','',T.name));return[h,...o.filter(x=>!/^.?所有專案/.test(x.querySelector?.('.sh b')?.textContent||''))]}return o};
 const play0=play;play=function(t,F){const P=demo?.pid?{id:demo.pid,n:demo.d.name}:null;play0(t,F);if(P){demo.pid=P.id;demo.d.name=P.n;demo.d.own=1;demo.d.dir=enName(P.n)}draw()};
 const openP=(id,t)=>{const d=DISC.find(x=>x.pid===id);if(d)return resume(d);goTo(null);demo={...begin(''),at:'new',pid:id};demo.d.name=t;draw();const b=$('body').querySelector('.shead b');if(b)b.textContent=t;const i=$('body').querySelector('input:not([type=file])');if(i){i.value='';i.placeholder='這個專案接下來想做什麼?先說一句'}};
-addEventListener('message',e=>{const m=e.data?.fl;if(!m)return;if(cd?.open)cd.close();
+addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==parent)return;const m=e.data?.fl;if(!m)return;if(cd?.open)cd.close();
  if(m.op==='new'){newOne()}else if(m.op==='proj')openP(m.id,m.t);else if(m.op==='demo'){const d=DISC.find(x=>x.id===m.id);if(d){if(m.t)d.d.name=m.t;resume(d);if(m.full)fullD(d)}}else if(m.op==='node'){const n=m.no?find(m.no):T;goTo(m.no?n:null);if(m.full)full1(n||T)}});
 up({ready:1})}
 

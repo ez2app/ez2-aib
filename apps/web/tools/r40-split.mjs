@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { pmLock } from './r40-pm.mjs';
 
 const [src, outArg] = process.argv.slice(2);
 if (!src) { console.error('用法:node apps/web/tools/r40-split.mjs <index-r40b.html> [輸出資料夾]'); process.exit(2); }
@@ -82,6 +83,9 @@ let nVN = 0;
 js = once(js, "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}", "{id:'aiflow',t:AF.t,d:'—',k:'—'}", 'S11');
 js = js.replace(/const VN=\{cur:'[^']*',at:'[^']*',next:'[^']*'\}/, () => { nVN++; return 'const VN=r40data.VN'; });
 if (nVN !== 1) { console.error('S12:VN 不是剛好 1 處'); process.exit(1); }
+// S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
+js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
+js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;
 // S9
 body = once(body, '<div class="bar">', '<div class="bar" hidden>', 'S9');
 if (/\sstyle=/.test(body)) { console.error('body 有行內 style'); process.exit(1); }

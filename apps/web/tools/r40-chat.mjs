@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { pmLock } from './r40-pm.mjs';
 
 const [R, IN, outArg] = process.argv.slice(2);
 if (!R || !IN) { console.error('用法:node apps/web/tools/r40-chat.mjs <src-r40b> <輸入檔資料夾> [輸出資料夾]'); process.exit(2); }
@@ -62,6 +63,7 @@ for (const [name, f] of JS) {
   if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');
   if (/createElement\('style'\)/.test(s)) die(name + ':還有 JS 塞 <style>');
   if (/\bsrcdoc\b/.test(s)) die(name + ':還有 srcdoc');
+  s = pmLock(s, name, (m) => die('C11 ' + m)).s; // C11(afb95 M1 / M2):postMessage 送收都只認同源
   fs.writeFileSync(path.join(out, name), HEAD(path.basename(f)) + s.trim() + '\n');
   made[name] = s.length;
 }

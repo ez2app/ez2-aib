@@ -29,7 +29,7 @@ function paint(k,mv){const c=bx.querySelector(`[data-g="${k}"]`);if(!H[k])return
 function shown(){const L=K.filter((k)=>H[k]).sort((a,b)=>lv(b)-lv(a)||RANK.indexOf(a)-RANK.indexOf(b));if(fold||idle)return L.slice(0,1);const w=bx.parentNode?bx.parentNode.clientWidth:1100,ph=w<480;let room=w/2-(ph?24:32)-(ph?8:18)-(ph?6:33);const r=[];for(const k of L){const n=M[k].w+(lv(k)?26:0);if(r.length&&n>room)break;room-=n;r.push(k)}return r}
 function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}
  const f=bx.querySelector('.gf'),o=!(fold||idle);if(f.getAttribute('aria-expanded')!==String(o)){f.setAttribute('aria-expanded',o);f.setAttribute('aria-label',o?'往右收起來':'往左展開');f.title=f.getAttribute('aria-label')}}
-function big(){parent.postMessage({gauge:!!open},'*');if(!open){pn.remove();return}const k=open,m=M[k],h=H[k];if(pn.parentNode!==bx.parentNode)bx.parentNode.append(pn);
+function big(){parent.postMessage({gauge:!!open},location.origin);if(!open){pn.remove();return}const k=open,m=M[k],h=H[k];if(pn.parentNode!==bx.parentNode)bx.parentNode.append(pn);
  const keep=pn.contains(document.activeElement)&&document.activeElement.dataset.gt;
  let g='<p class="no">這台讀不到'+m.n+',所以平常不佔位置。</p>';
  if(h){const c=clock(),L=Array.from({length:62},(_,i)=>at(k,c-(61-i)*10)),p=path(L,330,104,0,100),T=k==='cpu'?raw('topc',c)[1]:k==='mem'?raw('topm',c)[1]:null,d=free();
@@ -43,7 +43,7 @@ function tick(){clearTimeout(tm);const c=Date.now(),id=c-last>60000;if(id!==idle
 const all=()=>{fill();for(const k of K)paint(k);fit();big()};
 function act(){last=Date.now();if(idle){idle=false;fit();tick()}}
 for(const e of ['pointermove','pointerdown','keydown','wheel'])addEventListener(e,act,{passive:true,capture:true});
-addEventListener('message',(e)=>{if(e.source!==parent||!e.data)return;if(e.data.act)act();if(e.data.res){mode=e.data.res;all()}});
+addEventListener('message',(e)=>{if(e.origin!==location.origin)return;if(e.source!==parent||!e.data)return;if(e.data.act)act();if(e.data.res){mode=e.data.res;all()}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){all();tick()}});
 document.addEventListener('click',(e)=>{const t=e.target.closest('[data-gf],[data-g],[data-gt],[data-gx]');if(!t){if(open&&!e.target.closest('.gp')){open='';big()}return}e.stopPropagation();e.preventDefault();const d=t.dataset;
  if('gf' in d){fold=!fold;idle=false;try{localStorage.setItem('aib.r40.gauge',fold?'0':'1')}catch(x){}fit()}else if(d.g){open=open===d.g?'':d.g;big()}else if(d.gt){open=d.gt;big()}else{const k=open;open='';big();bx.querySelector(`[data-g="${k}"]`)?.focus()}},true);

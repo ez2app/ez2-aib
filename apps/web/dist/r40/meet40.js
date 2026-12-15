@@ -14,7 +14,7 @@ en:{ai:n=>n+' AIs met',rows:n=>n+(n===1?' message':' messages'),pics:n=>n+(n===1
 ja:{ai:n=>'AI '+n+' 人で会議',rows:n=>'発言 '+n+' 件',pics:n=>'画像 '+n+' 枚',open:'会話をすべて開く',part:(a,b)=>'AI '+a+' 人 · 発言 '+b+' 件',close:'閉じる',big:'拡大表示',prev:'前へ',next:'次へ',zoom:'拡大:',shot:n=>'スクリーンショット '+n,click:'(クリックで拡大)',end:'この会議の結論',meet:'会議',link:'会議:'},
 ko:{ai:n=>'AI '+n+'명 회의',rows:n=>'발언 '+n+'개',pics:n=>'사진 '+n+'장',open:'전체 대화 열기',part:(a,b)=>'AI '+a+'명 · 발언 '+b+'개',close:'닫기',big:'크게 보기',prev:'이전',next:'다음',zoom:'크게 보기: ',shot:n=>'스크린샷 '+n,click:' (누르면 커짐)',end:'이번 회의 결론',meet:'회의',link:'회의: '}};
 const tx=()=>TX[LG]||TX['zh-TW'],ON=new Set();
-addEventListener('message',e=>{if(e.data==='aib-meet-lang?'){try{e.source.postMessage({lg:[LG]},'*')}catch(_){}return}const g=e.data&&e.data.lg;if(!Array.isArray(g)||e.source!==parent)return;const v=TX[g[0]]?g[0]:'zh-TW';for(const f of document.querySelectorAll('iframe'))try{f.contentWindow.postMessage({lg:g},'*')}catch(_){}if(v===LG)return;LG=v;ON.forEach(f=>{try{f()}catch(_){}})});
+addEventListener('message',e=>{if(e.origin!==location.origin)return;if(e.data==='aib-meet-lang?'){try{e.source.postMessage({lg:[LG]},location.origin)}catch(_){}return}const g=e.data&&e.data.lg;if(!Array.isArray(g)||e.source!==parent)return;const v=TX[g[0]]?g[0]:'zh-TW';for(const f of document.querySelectorAll('iframe'))try{f.contentWindow.postMessage({lg:g},location.origin)}catch(_){}if(v===LG)return;LG=v;ON.forEach(f=>{try{f()}catch(_){}})});
 const ch=n=>[...(String(n).replace(/^(AIB\s*2?(\.0)?|心\+)\s*/,'').trim()||String(n)||'?')][0];
 const av=p=>`<span class="mt-av" data-st="--c:${okC(p.c)}" aria-hidden="true">${E(ch(p.n))}</span>`;
 const moods=r=>(r.mood?(Array.isArray(r.mood[0])?r.mood:[r.mood]):[]).slice(0,3).map(v=>`<span class="mt-md m-${MC[v[1]]||'n'}">${E(v[0])} <b>${E(v[1])}</b>${v[2]?' · '+E(v[2]):''}</span>`).join('');
@@ -43,7 +43,7 @@ document.addEventListener('click',e=>{const t=e.target.closest?.('[data-mtopen],
  if(t===e.target&&t.classList.contains('mt-ov')){e.stopPropagation();unopen()}},true);
 document.addEventListener('keydown',e=>{if(lb){if(e.key==='Escape'){e.stopPropagation();e.preventDefault();unzoom()}else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.stopPropagation();e.preventDefault();lb.step(e.key==='ArrowRight'?1:-1)}else if(e.key==='Tab'){e.preventDefault();const B=[...lb.querySelectorAll('button')],j=B.indexOf(document.activeElement);B[(j+(e.shiftKey?-1:1)+B.length)%B.length].focus()}return}
  if(ov){if(e.key==='Escape'){e.stopPropagation();e.preventDefault();unopen()}else if(e.key==='Tab'){const B=[...ov.querySelectorAll('button')];if(!B.length)return;const j=B.indexOf(document.activeElement);if(e.shiftKey?j<=0:j===B.length-1){e.preventDefault();B[e.shiftKey?B.length-1:0].focus()}}}},true);
-if(parent!==window)try{parent.postMessage('aib-meet-lang?','*')}catch(_){}
+if(parent!==window)try{parent.postMessage('aib-meet-lang?',location.origin)}catch(_){}
 return{onLang:f=>ON.add(f),lang:()=>LG,cardHTML,linkHTML,thumbsHTML,open,zoom,isOpen:()=>!!(ov||lb),
  card:M=>{const d=document.createElement('div');d.className='mt-host';d.innerHTML=cardHTML(M);return d},
  link:M=>{const d=document.createElement('span');d.className='mt-host';d.innerHTML=linkHTML(M);return d.firstChild},

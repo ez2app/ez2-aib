@@ -3,6 +3,6 @@
 (function(){
 const put=()=>{for(const w of document.querySelectorAll('.pp .ppw')){if(w.querySelector('.cd5'))continue;const i=w.querySelector('[data-pph]');if(!i)continue;const c=document.createElement('small');c.className='cd5';c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5);w.append(c)}};
 new MutationObserver(put).observe(document.body,{childList:true,subtree:true});put();
-document.addEventListener('click',(e)=>{if(e.target.closest('[data-add]')){e.stopPropagation();e.preventDefault();parent.postMessage('aib-add','*')}},true);
-for(const k of ['pointermove','pointerdown','keydown','wheel','touchmove'])addEventListener(k,()=>parent.postMessage('aib-busy','*'),{passive:true,capture:true});
+document.addEventListener('click',(e)=>{if(e.target.closest('[data-add]')){e.stopPropagation();e.preventDefault();parent.postMessage('aib-add',location.origin)}},true);
+for(const k of ['pointermove','pointerdown','keydown','wheel','touchmove'])addEventListener(k,()=>parent.postMessage('aib-busy',location.origin),{passive:true,capture:true});
 })();

@@ -10,6 +10,7 @@
 //   F6 站數照真規章：十站、「Mac 測試全過」「6 位」「新版已裝」這些寫死的字改成由 R.cols / r40flow.si 算(9ad07 12-15;aeb5c)
 import fs from 'node:fs';
 import path from 'node:path';
+import { pmLock } from './r40-pm.mjs';
 
 const [src, outArg] = process.argv.slice(2);
 if (!src) { console.error('用法:node apps/web/tools/r40-flow.mjs <index-r40b.html> [輸出資料夾]'); process.exit(2); }
@@ -76,6 +77,8 @@ const nSt = (js.match(/\sstyle=\\?"/g) || []).length;
 js = js.replace(/(\s)style=(\\?)"/g, '$1data-st=$2"');
 if (/\sstyle=\\?"/.test(js) || /createElement\('style'\)/.test(js) || /\bsrcdoc\b/.test(js)) die('F4:還有行內 style / srcdoc');
 
+// F7(afb95 M1 / M2):送收都只認同源;流程頁只收外框(parent)的
+js = pmLock(js, 'flow.js', (m) => die('F7 ' + m), { parentOnly: true }).s;
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'flow.css'), '/* 由 apps/web/tools/r40-flow.mjs 從 r40b 的流程頁搬過來 */\n' + css.trim() + '\n');
 fs.writeFileSync(path.join(out, 'flow.js'), '// 由 apps/web/tools/r40-flow.mjs 從 r40b 的流程頁搬過來;要改請改 r40b 原稿或搬法，不要手改這個檔\n' + js.trim() + '\n');
