@@ -295,8 +295,8 @@ impl<'a> Reader<'a> {
     fn misc(&mut self, decl: bool) -> Result<(), Refused> {
         loop {
             let r = self.rest();
-            if r.starts_with("<!--") {
-                let end = r[4..].find("-->").ok_or(Refused("not_well_formed"))?;
+            if let Some(body) = r.strip_prefix("<!--") {
+                let end = body.find("-->").ok_or(Refused("not_well_formed"))?;
                 self.i += 4 + end + 3;
             } else if r.starts_with("<![CDATA[") {
                 return Err(Refused("cdata"));
