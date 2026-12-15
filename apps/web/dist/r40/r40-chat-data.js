@@ -164,7 +164,7 @@
   // RAW → 畫面(PO);old = 這次加進來的是往上讀的舊貼文(不算「有新訊息」、不捲到最下面)
   function show(isNew) {
       const L = RAW.map(toLocal);
-      const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0) + (m.meeting ? ':mt' : '')).join('|'); // 表情、已讀時間變了也要重畫
+      const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0) + (m.meeting ? ':mt' + m.meeting.rv : '')).join('|'); // 表情、已讀時間變了也要重畫
       if (s !== sig) {
         const had = new Set(PO.map((m) => m.id)), fresh = L.filter((m) => !had.has(m.id));
         sig = s; PO.length = 0; PO.push(...L);

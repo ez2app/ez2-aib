@@ -35,6 +35,8 @@
     'plug.list': { why: 'not_wired', say: '左下「外掛」:這一版 AIB 沒有外掛區(舊 aibd 才會看到)' },
     'plug.more': { why: 'no_backend', say: '找更多外掛:這一版 AIB 沒有官方外掛目錄' },
     'theme.more': { why: 'no_backend', say: '佈景的重點色與字的大小' },
+    // 9ad07 12-16:重點色、字大小算這台螢幕自己的顯示偏好(換電腦字大小本來就可能不同),外框與對話框靠 storage 事件同步;這輪不搬進 aibd,等 Andy 說要跨裝置同步再做
+    'look.sync': { why: 'no_backend', say: '重點色、字的大小跟著人換電腦(現在記在這台瀏覽器)' },
     // 39ac5 12-15 查過:aibd 沒有翻語系的 act 或讀口(也沒有語系包的讀寫),不是「還沒接」是後端沒有
     'lang.add': { why: 'no_backend', say: '用自己的 AI 翻新語系(AIB 還沒有翻譯語系的功能)' },
     'seat.src': { why: 'not_wired', say: '頭像左下的算力來源:指定某一組要 aibd 的 acct_list.seat_pinned 與 act seat_acct_pin(18992 7c5dae45fc);這台 aibd 沒有,小標照常顯示實際來源,只是不能換' },

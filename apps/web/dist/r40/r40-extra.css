@@ -53,6 +53,9 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40bdg i.lv-warn{background:#f0b429;color:#231a05}
 .r40bdg i.lv-alert{background:#e5484d;color:#fff}
 .gz-av .r40bdg i{box-shadow:0 0 0 2px var(--panel)}
+/* C30:「AI 在做什麼」那排 — 角標掛在按鈕上，對齊頭像格的右上角(頭像格寬 = --d) */
+.rmb{position:relative}
+.rmb>.r40bdg{right:calc(50% - var(--d) / 2 - 6px);top:-5px}
 .r40srcl{display:flex;flex-direction:column;gap:6px;margin:10px 0}
 .r40srco{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid #c3c6ce;border-radius:10px;background:#fff;color:#1b1c20;font:inherit;cursor:pointer}
 .r40srco b{font-weight:600}
@@ -191,3 +194,35 @@ html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e
 .r40-lamp-pass{color:var(--green,#58c78b)}
 .r40-lamp-fail{color:var(--red,#ee8078)}
 .r40-lamp-skipped,.r40-lamp-stale,.r40-lamp-claimed{color:var(--dim,#9a9a9a);text-decoration:underline dotted}
+/* 技能「有新版 / 新技能,待核」與核准窗的檔案清單(b58db 12-16,技能「甲」) */
+#lbp .it .r40skc { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; color: #e8b64c; }
+#lbp .it .r40skc.new { color: #9ec7ff; }
+#lbp .it .r40skc .s { padding: 2px 8px; font-size: 12px; }
+.sys .r40okl { margin: 8px 0; padding-left: 18px; max-height: 40vh; overflow: auto; }
+.sys .r40okl b { font-weight: 600; }
+/* 遇事不決的小窗(r40-chat-data.js cnOpen;對話框裡) */
+.r40cn{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;background:rgba(0,0,0,.55)}
+.r40cnf{width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;display:flex;flex-direction:column;gap:12px;padding:20px 22px;border-radius:14px;background:var(--panel,#15171c);color:var(--text,#e9e6dc);border:1px solid var(--gold-line,#3a3220);box-shadow:0 18px 48px rgba(0,0,0,.5)}
+.r40cnf h3{margin:0;font-size:17px;color:var(--gold,#e8b93c)}
+.r40cnh{margin:0;font-size:13px;opacity:.8;line-height:1.5}
+.r40cnl{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.r40cnf textarea,.r40cnf select{font:inherit;font-weight:400;color:inherit;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:8px 10px}
+.r40cnf textarea{resize:vertical;min-height:64px}
+.r40cnpi{display:flex;gap:8px}.r40cnpi select{flex:1;min-width:0}
+.r40cnm{margin:0;padding:8px 10px;border:1px solid rgba(255,255,255,.12);border-radius:8px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}
+.r40cnm legend{font-weight:600;padding:0 4px}.r40cnm label{display:flex;align-items:center;gap:6px;min-height:28px}.r40cnm small{opacity:.6;font-family:ui-monospace,Menlo,monospace}
+.r40cnmsg{margin:0;min-height:1.2em;font-size:13px}.r40cnmsg.bad{color:#ff8a8a}
+.r40cnb{display:flex;justify-content:flex-end;gap:10px}
+.r40cnb button{font:inherit;font-weight:700;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer}
+.r40cnb [data-r40cngo]{background:var(--gold,#e8b93c);color:var(--gold-ink,#1a1406);border-color:transparent}
+.r40cnb button:disabled{opacity:.5;cursor:default}
+/* AI 貼的圖放大時固定的那一條(afb95 M4;chat-group40 C33):不能點、不擋圖 */
+.gz-lbw{position:fixed;top:14px;left:50%;transform:translateX(-50%);margin:0;padding:6px 14px;border-radius:999px;background:rgba(20,20,24,.92);color:#fff;font-size:13px;font-weight:600;pointer-events:none;z-index:1}
+.r40cnadv summary{cursor:pointer;font-size:13px;font-weight:600}.r40cnadv[open] summary{margin-bottom:8px}
+/* 結論之後的選擇(r40-chat-data __r40Review;chat-group40 C34) */
+.r40rv{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:13px}
+.r40rv button{font:inherit;font-weight:700;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--gold,#e8b93c);background:transparent;color:inherit;cursor:pointer}
+.r40rv button[data-r40rv="you_ok"]{background:var(--gold,#e8b93c);color:var(--gold-ink,#1a1406)}
+.r40rv button:disabled{opacity:.5;cursor:default}.r40rv.done span{opacity:.8}
+/* 「你決定:…」那一則(council_kind review)= 系統的一行小字,不是泡泡(chat-group40 C35) */
+.gz-d.gz-rvl span{font-size:12px;opacity:.75;font-weight:400}
