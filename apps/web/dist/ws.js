@@ -6245,6 +6245,7 @@
     const rows = [];
     if (!o) return rows;
     let errAt = []; // 這一回合到目前為止的 stderr 列(rows 的索引)
+    let lastTx = null; // 這一回合最後一張文字卡(turn_usage 畫在它的底列)
     const RES = new Map(), full = typeof outFull === 'function' && outFull(o.items);
     let LG = null; const lgOf = () => (LG != null ? LG : (LG = typeof logo === 'function' ? lgLite(logo((typeof seatById === 'function' && seatById(seatId)) || { seat_id: seatId, provider: 'claude' }, 'sm')) : '')); // 頭像整窗算一次;品牌圖只放一份(lgLite)
     for (const it of o.items) {
@@ -6262,11 +6263,11 @@
       let j = null;
       j = lineJ(it, p);
       if (!j || typeof j !== 'object') { const b = !j && bigOut(it, p); if (b) rows.push({ t: it.occurred_at, h: bigRowHtml(it, p, b, 'big:' + sid + ':' + (it.sequence ?? it.occurred_at)) }); else if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
-      if (j.type === 'system' && j.subtype === 'init') { errAt = []; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
+      if (j.type === 'system' && j.subtype === 'init') { errAt = []; lastTx = null; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
         let tn = 0;
         for (const [ci, c] of j.message.content.entries()) {
-          if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text, ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); rows.push({ t: at, key, rawTx: tx, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(ok, tx)}${favBtn(ok, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : ''), get h() { return this.mk(true); } }); } // 複製與 ☆(fc7f9 12-07)在展開的卡上;key 照 main 的 o:<session>:<序號>,收過的 ☆ 對得上
+          if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text, ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); const row = { t: at, key, rawTx: tx, tu: null, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(ok, tx)}${favBtn(ok, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu), get h() { return this.mk(true); } }; rows.push(row); lastTx = row; } // 複製與 ☆(fc7f9 12-07)在展開的卡上;key 照 main 的 o:<session>:<序號>,收過的 ☆ 對得上
           else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id) || (full ? OUT_LOST : undefined)) });
         }
         continue;
@@ -6277,7 +6278,12 @@
         const prevTx = (rows.length && rows[rows.length - 1].rawTx) || (typeof j.result === 'string' ? j.result : '');
         const hitLimit = j.is_error && (j.why === 'provider_quota' || (typeof isLimitText === 'function' && isLimitText(prevTx)));
         if (tw && errAt.length) { const raw = errAt.map((i) => rows[i].h).join(''), at = rows[errAt[0]].t, n = errAt.length; for (const i of errAt.slice().reverse()) rows.splice(i, 1); rows.push({ t: at, h: `<details class="wkraw"><summary class="wkraws">程式印的原始訊息(${n} 行)</summary>${raw}</details>` }); }
-        rows.push({ t: it.occurred_at, h: `<div class="ev ${j.is_error ? 'bad' : 'ok'}">${j.is_error ? (tw ? '✗ ' + esc(tw) : '✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}</div>${hitLimit && typeof limitCardHtml === 'function' ? limitCardHtml(bk, bn, prevTx, seatId) : ''}${tw && j.why === 'provider_quota' && typeof resetRow === 'function' ? resetRow(bk, bn) : ''}` });
+        // 這一輪的用量畫在最後一張文字卡的底列;這一輪沒說話(只用工具)就跟在「這一回合做完」後面
+        const tuOn = it.turn_usage && typeof it.turn_usage === 'object' ? it.turn_usage : null;
+        if (tuOn && lastTx) lastTx.tu = tuOn;
+        const tuEv = tuOn && !lastTx ? tuHtml(tuOn) : '';
+        lastTx = null;
+        rows.push({ t: it.occurred_at, h: `<div class="ev ${j.is_error ? 'bad' : 'ok'}">${j.is_error ? (tw ? '✗ ' + esc(tw) : '✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}${tuEv}</div>${hitLimit && typeof limitCardHtml === 'function' ? limitCardHtml(bk, bn, prevTx, seatId) : ''}${tw && j.why === 'provider_quota' && typeof resetRow === 'function' ? resetRow(bk, bn) : ''}` });
         errAt = [];
       }
     }
@@ -6361,10 +6367,25 @@
     const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(L.relayTitle)}：${esc(nextAcct.label || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(L.relayFoot)}</div>${switchBtn}</div>`;
     return limitBox + relayBox;
   }
-  function outCard(lg, key, text, at, open, act) {
+  // 每輪用量(18992 081c57d44b:GET sessions/{id}/output 給頁面時,一輪最後那一行帶 turn_usage;舊 session / 非 claude 沒有 = 不畫)。
+  // Andy 12-15 指定:放在底列時間後面、複製前面,同一行同樣式 ——「18:03:06 · 🔑 12.3k token | 複製 | ☆」;
+  // token = 輸入 + 輸出 + 快取讀 + 快取寫;滑過拆開四項 + 哪個帳號 / 哪把 Key(…末四碼)+ 有 cost_usd 才寫「約 $x.xx(本機估算)」
+  function tuHtml(u) {
+    if (!u || typeof u !== 'object') return '';
+    const tuNum = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n));
+    const k = ['input', 'output', 'cache_read', 'cache_write'].map((x) => Math.max(0, Math.round(Number(u[x]) || 0))), sum = k[0] + k[1] + k[2] + k[3];
+    if (!sum) return '';
+    const A = u.account && typeof u.account === 'object' ? u.account : null, key = !!A && A.method === 'api_key';
+    const who = !A ? '' : key ? 'API Key「' + String(A.label || '') + '」' + (A.key_last4 ? ' …' + String(A.key_last4).slice(-4) : '') : '帳號「' + String(A.label || '原本的登入') + '」';
+    const cost = typeof u.cost_usd === 'number' && isFinite(u.cost_usd) ? '約 $' + u.cost_usd.toFixed(2) + '(' + String(u.cost_said || '本機估算') + ')' : '';
+    const f = (n) => n.toLocaleString('en-US');
+    const tip = ['輸入 ' + f(k[0]), '輸出 ' + f(k[1]), '快取讀 ' + f(k[2]), '快取寫 ' + f(k[3])].join(' · ') + (who ? '\n' + who : '') + (cost ? '\n' + cost : '');
+    return `<span class="tku" title="${esc(tip)}" aria-label="${esc('這一輪 ' + f(sum) + ' token;' + tip.replace(/\n/g, ';'))}"> · ${A ? (key ? '🔑 ' : '👤 ') : ''}${tuNum(sum)} token</span>`;
+  }
+  function outCard(lg, key, text, at, open, act, tu) {
     const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}<span class="msg-tm">${tfs(at, null, false)}</span><span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
     if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;
-    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${mdHtml(text)}</div><div class="tm">${tfs(at, fullT(at), false)}<span class="oact">${act || ''}</span></div></div></div></div>`;
+    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${mdHtml(text)}</div><div class="tm">${tfs(at, fullT(at), false)}${tuHtml(tu)}<span class="oact">${act || ''}</span></div></div></div></div>`;
   }
 
   // 「最新一段」在全部列上判(只畫最近 200 列之前),所以只畫 200 列不會讓別段變成「最新」

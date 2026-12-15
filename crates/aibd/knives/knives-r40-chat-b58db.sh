@@ -141,4 +141,10 @@ k ws.js "現在有 \${using} 位 AI 在用它:只停用不停席,它們\${when}�
 k r40/r40-acct.js "    box.querySelector('[data-r40dzno]').focus();" "    box.querySelector('[data-r40dzno]').focus(); dzGo();"
 # CK66 r40 停用的帳號還出「緊急停用」而不是「重新啟用」(r40_acct_disable_rows)
 k r40/r40-acct.js "(r.dz.off ? \`<button type=\"button\" data-r40en=" "(false ? \`<button type=\"button\" data-r40en="
+# CK67 這一輪的用量沒畫在最後一張文字卡(turn_usage_not_on_last_card;18992 081c57d44b,Andy 12-15)
+k ws.js "        if (tuOn && lastTx) lastTx.tu = tuOn;" "        if (false) lastTx.tu = tuOn;"
+# CK68 OAuth 帳號也畫成鑰匙(turn_usage_tool_only_turn)
+k ws.js "(key ? '🔑 ' : '👤 ')" "'🔑 '"
+# CK69 沒有用量也畫「0 token」(turn_usage_drawn_without_it)
+k ws.js "    if (!sum) return '';" ""
 [ -z "$KNIFE_MISS" ] || exit 1

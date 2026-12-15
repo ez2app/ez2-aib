@@ -8252,7 +8252,7 @@ const ftChecks = (async () => {
   // 對話本體寫完整(滑過看偏移);收合列 msg-tm 留短 + title
   const cnt = (t) => ws.split(t).length - 1;
   ok(cnt('const tm = fullT(') === 4 && cnt('tmH = tfs(') === 4 && cnt('<span class="msg-tm">${tmH}</span>') === 3 && ws.includes('<span class="msg-tm">${o.tmH || esc(tm)}</span>'), 'reason: ft_message_rows_full_in_body_short_in_row');
-  ok(ws.includes('<div class="tm">${tfs(at, fullT(at), false)}<') && ws.includes('<span class="msg-tm">${tfs(at, null, false)}</span>') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
+  ok(ws.includes('<div class="tm">${tfs(at, fullT(at), false)}${tuHtml(tu)}<') && ws.includes('<span class="msg-tm">${tfs(at, null, false)}</span>') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
   ok(ws.includes("const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; }"), 'reason: ft_tap_shows_full');
   // c2f0b L:可點的列裡的時間不換字(點了照常開列)—— 五處 tap = false,且 TF_ROW 擋按鈕 / 開串 / 開事件 / 歷史句 / 清理紀錄 / 訊息列
   ok(['<span class="tm">${tfs(t.created, null, false)}</span>', '${tfs(r.at, clWhen(r.at), false)}', '${tfs(x.t, when(x.t), false)}', "tfs(t.last_at, when(t.last_at), false)", "${tfs(x.at, null, false)}${x.to"].every((t) => ws.includes(t)), 'reason: ft_clickable_rows_no_tap_swap');
@@ -8365,7 +8365,7 @@ const shortcutChecks = (async () => {
   vm.createContext(sb);
   vm.runInContext(`const esc = (x) => String(x); const mdHtml = esc; const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => ''; const youBadge = () => '<y>';
     const copyBtn = (k, t) => { calls.push(['copy', k, t]); return '<cp>'; }; const favBtn = (k, t, from, at, ref) => { calls.push(['fav', k, t, from, ref && ref.seat_id]); return '<fv>'; };
-    ${fnSrc('lineJ')}${fnSrc('outCard')}${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
+    ${fnSrc('lineJ')}${fnSrc('tuHtml')}${fnSrc('outCard')}${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
   sb.S.out.s1 = { items: [
     { type: 'session.output', sequence: 7, occurred_at: 'a', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '第一段\n全文' }, { type: 'tool_use', id: 'x' }, { type: 'text', text: '第二段' }] } }) } },
     { type: 'session.output', sequence: 8, occurred_at: 'b', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '   ' }] } }) } },
@@ -11266,7 +11266,7 @@ const shortcutChecks = (async () => {
 // aeb5c REVIEW-seatfold-cc6ac6aebb L1:點開收起的懶卡 ⇒ 重畫一次,重畫後有全文(.body);已經有全文的卡收 / 開不重畫
 {
   const a = ws.indexOf("    const mEl = x.closest('.msg[data-mkey]');"), b = ws.indexOf("    const wa = x.closest('[data-wkall]');", a);
-  const c0 = ws.indexOf('  function outCard(lg, key, text, at, open, act) {'), c1 = ws.indexOf('\n  }\n', c0) + 4;
+  const c0 = ws.indexOf('  function tuHtml(u) {'), c1 = ws.indexOf('\n  }\n', ws.indexOf('  function outCard(lg, key, text, at, open, act, tu) {')) + 4; // 每輪用量(tuNum / tuHtml)在 outCard 前面,一起切
   ok(a > 0 && b > a && c0 > 0 && c1 > c0, 'reason: sf_lazy_open_missing');
   const FULL = '第一行\n第二行 <b>全文</b> ' + 'x'.repeat(300);
   const box = { S: {}, n: 0, html: '' }; vm.createContext(box);
@@ -11288,7 +11288,7 @@ const shortcutChecks = (async () => {
 // 「最新」在全部列上判(只畫 200 列之前);點開的舊段留著開,新一段進來前一段收回
 {
   const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
-  const c0 = ws.indexOf('  function outCard(lg, key, text, at, open, act) {'), c1 = ws.indexOf('  // 共同對話裡寄給這一席的(@ 它)', c0);
+  const c0 = ws.indexOf('  function tuHtml(u) {'), c1 = ws.indexOf('  // 共同對話裡寄給這一席的(@ 它)', c0);
   const t0 = ws.indexOf('  const TL_CAP = 200;'), t1 = ws.indexOf('  function tlMore(key) {', t0);
   ok(c0 > 0 && c1 > c0 && t0 > 0 && t1 > t0, 'reason: sf_missing');
   const box = { S: { out: { s1: { items: [] } } }, lastSession: () => ({ id: 's1' }), esc: (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), get mdHtml() { return this.esc; }, fullT: (x) => x, tfs: (x) => x, wkHtml: () => '<div class="wk">tool</div>', resText: () => '', seatById: () => ({ provider: 'claude' }), pvKey: (k) => k, ADD_BRANDS: [], resetRow: () => '', copyBtn: () => '', favBtn: () => '', logos: 0, logo: () => { box.logos++; return '<i class="lg"></i>'; }, CHV_SVG: '<svg></svg>', document: { getElementById: () => null } };
@@ -13953,4 +13953,25 @@ lateChecks.push((async () => {
   await A._enGo(R[1]);
   ok(calls[1] === 'acct_enable {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已重新啟用 Claude「公司 Key」'), 'reason: r40_acct_enable_flow ' + JSON.stringify(calls));
 })());
+// 每輪用量(18992 081c57d44b turn_usage;Andy 12-15:底列時間後面、複製前面 ——「18:03:06 · 🔑 12.3k token | 複製 | ☆」)
+{
+  const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };
+  const sb = { S: { said: {}, out: {} } };
+  vm.createContext(sb);
+  vm.runInContext(`const esc = (x) => String(x).replace(/"/g, '&quot;'); const mdHtml = esc; const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => ''; const copyBtn = () => '<cp>'; const favBtn = () => '<fv>';
+    ${fnSrc('lineJ')}${fnSrc('tuHtml')}${fnSrc('outCard')}${fnSrc('outItems')} this.outItems = outItems; this.tuHtml = tuHtml;`, sb);
+  const L = (o, seq, extra) => Object.assign({ type: 'session.output', sequence: seq, occurred_at: 't' + seq, payload: { line: JSON.stringify(o) } }, extra || {});
+  const key = { input: 10000, output: 2000, cache_read: 300, cache_write: 0, account: { label: '公司', method: 'api_key', key_last4: 'ABCDWXYZ' }, cost_usd: 0.1234, cost_said: '本機估算' };
+  const oa = { input: 500, output: 400, cache_read: 0, cache_write: 99, account: { label: 'Max 2', method: 'oauth' } };
+  sb.S.out.s1 = { items: [
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: '第一段' }] } }, 1), L({ type: 'assistant', message: { content: [{ type: 'text', text: '最後一段' }] } }, 2), L({ type: 'result', is_error: false }, 3, { turn_usage: key }),
+    L({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name: 'Bash', input: {} }] } }, 4), L({ type: 'result', is_error: false }, 5, { turn_usage: oa }),
+    L({ type: 'assistant', message: { content: [{ type: 'text', text: '舊的' }] } }, 6), L({ type: 'result', is_error: false }, 7),
+  ] };
+  const rows = sb.outItems('seat_a'), hs = rows.map((r) => r.h);
+  const card2 = hs.find((h) => h.includes('最後一段')) || '', card1 = hs.find((h) => h.includes('第一段')) || '', old = hs.find((h) => h.includes('舊的')) || '', ev2 = hs.filter((h) => h.includes('這一回合做完'))[1] || '';
+  ok(card2.includes('<div class="tm">T<span class="tku" title="輸入 10,000 · 輸出 2,000 · 快取讀 300 · 快取寫 0\nAPI Key「公司」 …WXYZ\n約 $0.12(本機估算)"') && card2.includes('> · 🔑 12.3k token</span><span class="oact"><cp><fv></span>') && !card1.includes('tku'), 'reason: turn_usage_not_on_last_card ' + card2.slice(-420));
+  ok(ev2.includes(' · 👤 999 token</span>') && ev2.includes('title="輸入 500 · 輸出 400 · 快取讀 0 · 快取寫 99\n帳號「Max 2」"') && !ev2.includes('約 $'), 'reason: turn_usage_tool_only_turn ' + ev2);
+  ok(!old.includes('tku') && !hs.filter((h) => h.includes('這一回合做完'))[2].includes('tku') && sb.tuHtml({ input: 0, output: 0 }) === '' && sb.tuHtml(null) === '' && /> · 1.2M token</.test(sb.tuHtml({ input: 1234567 })), 'reason: turn_usage_drawn_without_it');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
