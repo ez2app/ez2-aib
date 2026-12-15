@@ -209,3 +209,69 @@ async fn an_emoji_on_a_post_of_its_own_thread_once_and_calling_no_one() {
     assert_eq!(r.code, 200, "reason: pace_shared {}", r.body);
     d.shutdown().await;
 }
+
+/// r40 情緒 (DESIGN-r40-chat-backend §3, afb95 §3 M1): a post's `mood` is kept as written and
+/// read back on the post; a hidden character in it (a Tag character after the why) is 400
+/// before anything is written; a joined emoji (U+200D) is taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mood_is_kept_as_written_and_a_hidden_one_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
+    let cred = d.page(true).await;
+    let r = act(
+        &d,
+        &cred,
+        json!({"type": "thread_open", "title": "情緒",
+               "members": [{"seat": a, "role": "observer"}]}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let t = r.json["thread"]["thread_id"].as_str().unwrap().to_string();
+    let ta = aibd::seat_token::tokens().issue(&a).unwrap();
+    let mood = json!([
+        ["\u{1F468}\u{200D}\u{1F4BB}", "專注", "在寫刀"],
+        ["\u{1FAE0}", "累", ""]
+    ]);
+    let r = act(
+        &d,
+        &ta,
+        json!({"type": "thread_send", "thread_id": t, "body": "好了", "mood": mood}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "reason: mood_refused {}", r.body);
+    assert_eq!(r.json["post"]["mood"], mood, "reason: mood_not_answered");
+    let pid = r.json["post"]["message_id"].as_str().unwrap().to_string();
+    let before = posts(&d, &cred, &t).await;
+    let p = before
+        .iter()
+        .find(|p| p["message_id"] == pid.as_str())
+        .unwrap();
+    assert_eq!(p["mood"], mood, "reason: mood_not_kept");
+
+    for bad in [
+        json!([["\u{1F624}", "不服", "看\u{E0041}\u{E0042}"]]),
+        json!([["\u{1F624}", "不\n服", ""]]),
+        json!([
+            ["\u{1F624}", "a", ""],
+            ["\u{1F624}", "b", ""],
+            ["\u{1F624}", "c", ""],
+            ["\u{1F624}", "d", ""]
+        ]),
+    ] {
+        let r = act(
+            &d,
+            &ta,
+            json!({"type": "thread_send", "thread_id": t, "body": "x", "mood": bad}),
+        )
+        .await;
+        assert_eq!(r.code, 400, "reason: mood_taken {bad} {}", r.body);
+        assert_eq!(r.json["code"], "mood_invalid", "{}", r.body);
+    }
+    assert_eq!(
+        posts(&d, &cred, &t).await.len(),
+        before.len(),
+        "reason: refused_mood_posted"
+    );
+    d.shutdown().await;
+}

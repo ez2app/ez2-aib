@@ -346,7 +346,7 @@ fn post_object(
         m.insert("sender_kind".into(), json!(p.item.get("sender_kind")));
         // G13 (0eed7 VERIFY-g13 L1): a turn's answer brought back shows as one
         // usage_limit: aibd's own, a turn failed on its account's limit (9ad07 12-15)
-        for k in ["auto", "reply_to", "failed", "not_running", "usage_limit"] {
+        for k in ["auto", "reply_to", "failed", "not_running", "usage_limit", "mood"] {
             if let Some(v) = p.item.get(k) {
                 m.insert(k.into(), v.clone());
             }
@@ -719,6 +719,53 @@ pub fn reply_field(v: Option<&Value>, auto: bool) -> Result<Option<String>, &'st
     Ok(Some(r))
 }
 
+/// A mood's fields that are wrong (`mood_invalid`).
+pub const MOOD_INVALID: &str = "mood_invalid";
+/// At most this many [emoji, word, why] in one post.
+pub const MOOD_MAX: usize = 3;
+
+/// A character a mood's field never has (afb95 §3 M1): a control character (a line break
+/// included) or a hidden one ([`crate::nav_folders::is_hidden_char`]: bidi, LRM / RLM, zero
+/// width, Tag characters); the emoji may join its parts with U+200D, and nothing else hidden.
+fn mood_char_bad(c: char, emoji: bool) -> bool {
+    c.is_control() || (crate::nav_folders::is_hidden_char(c) && !(emoji && c == '\u{200D}'))
+}
+
+/// `mood: [[emoji, word, why], …]` by its form alone (DESIGN-r40-chat-backend §3): 1 to
+/// [`MOOD_MAX`]; the emoji 1–16 bytes, not blank; the word 1–12 characters, not blank; why 0–200
+/// characters; no field with a [`mood_char_bad`] character. The sender's own words, so the
+/// emoji is any (a list would not hold 😤 or 🫠). aibd's bringing back of a turn's answer
+/// (`auto`) has none: a body that brings one too is refused (`field_not_allowed`).
+pub fn mood_field(v: Option<&Value>, auto: bool) -> Result<Option<Value>, &'static str> {
+    let list = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(a)) if (1..=MOOD_MAX).contains(&a.len()) => a,
+        Some(_) => return Err(MOOD_INVALID),
+    };
+    if auto {
+        return Err("field_not_allowed");
+    }
+    for one in list {
+        let Some([Value::String(e), Value::String(w), Value::String(y)]) =
+            one.as_array().map(Vec::as_slice)
+        else {
+            return Err(MOOD_INVALID);
+        };
+        let fits = (1..=16).contains(&e.len())
+            && !e.trim().is_empty()
+            && (1..=12).contains(&w.chars().count())
+            && !w.trim().is_empty()
+            && y.chars().count() <= 200
+            && !e.chars().any(|c| mood_char_bad(c, true))
+            && !w.chars().any(|c| mood_char_bad(c, false))
+            && !y.chars().any(|c| mood_char_bad(c, false));
+        if !fits {
+            return Err(MOOD_INVALID);
+        }
+    }
+    Ok(Some(Value::Array(list.clone())))
+}
+
 /// Whether `row` (what `reply_to` names, read by id) is a post of `thread_id`; the order is fixed
 /// (afb95 §1 M1): not there, or of another thread, is one and the same 404 (a member cannot tell
 /// that an id lives elsewhere, a private letter's row included); a delivery row of this thread
@@ -791,6 +838,18 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             code,
             "reply_to is a post of this thread (q_ and 16 hex); a brought-back answer's is aibd's",
         ),
+    };
+    // r40 情緒 (DESIGN-r40-chat-backend §3, afb95 §3 M1): what the sender says it feels, by its
+    // form; aibd brings a turn's answer back with none of its own
+    let mood = match mood_field(body.get("mood"), s.auto_reply_to.is_some()) {
+        Ok(m) => m,
+        Err(code) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                code,
+                "mood is 1–3 [emoji, word, why]: emoji 1–16 bytes, word 1–12 characters, why up to 200; no line break or hidden character",
+            )
+        }
     };
     if text.trim().is_empty() || text.len() > BODY_MAX {
         return refuse(
@@ -958,6 +1017,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     }
     if let Some(ids) = &media {
         post_item.insert("media".into(), json!(ids));
+    }
+    if let Some(m) = mood {
+        post_item.insert("mood".into(), m);
     }
     let post = row(post_id.clone(), t.thread_id.clone(), post_item, idem);
     let mut deliveries = Vec::new();
@@ -2339,5 +2401,76 @@ mod tests {
         let mut none = json!({});
         with_reactions(&mut none, "q_3", &rx);
         assert!(none.get("rx").is_none(), "reason: empty_rx_written");
+    }
+
+    /// r40 情緒 §3 (afb95 §3 M1): 1–3 [emoji, word, why] kept as written; a hidden or control
+    /// character in any field refused, the emoji's U+200D aside; none on a brought-back answer.
+    #[test]
+    fn a_mood_is_three_short_plain_fields() {
+        let m = |v: Value| mood_field(Some(&v), false);
+        let one = json!([["\u{1F624}", "不服", "被退了三次"]]);
+        assert_eq!(
+            m(one.clone()),
+            Ok(Some(one.clone())),
+            "reason: mood_refused"
+        );
+        let three = json!([
+            ["\u{1FAE0}", "融化", ""],
+            ["\u{1F468}\u{200D}\u{1F4BB}", "專注", "寫刀"],
+            ["\u{2764}\u{FE0F}", "暖", "Andy 說好"]
+        ]);
+        assert_eq!(
+            m(three.clone()),
+            Ok(Some(three)),
+            "reason: mood_refused zwj"
+        );
+        assert_eq!(mood_field(None, false), Ok(None));
+        assert_eq!(mood_field(Some(&Value::Null), false), Ok(None));
+        let four = json!([
+            ["a", "b", ""],
+            ["a", "b", ""],
+            ["a", "b", ""],
+            ["a", "b", ""]
+        ]);
+        let long_word = "一二三四五六七八九十一二三";
+        let long_why = "x".repeat(201);
+        for bad in [
+            json!([]),
+            four,
+            json!("\u{1F624}"),
+            json!([["\u{1F624}", "不服"]]),
+            json!([["\u{1F624}", "不服", "", "x"]]),
+            json!([["\u{1F624}", 7, ""]]),
+            json!([["", "不服", ""]]),
+            json!([[" ", "不服", ""]]),
+            json!([["\u{1F624}", "", ""]]),
+            json!([["\u{1F624}", "  ", ""]]),
+            json!([["\u{1F624}\u{1F624}\u{1F624}\u{1F624}\u{1F624}", "多", ""]]),
+            json!([["\u{1F624}", long_word, ""]]),
+            json!([["\u{1F624}", "不服", long_why]]),
+            json!([["\u{1F624}", "不\n服", ""]]),
+            json!([["\u{1F624}", "不服", "a\rb"]]),
+            json!([["\u{1F624}", "不服", "a\u{202E}b"]]),
+            json!([["\u{1F624}", "不服", "a\u{200F}b"]]),
+            json!([["\u{1F624}", "不\u{200B}服", ""]]),
+            json!([["\u{1F624}", "不服", "看\u{E0041}\u{E0042}"]]),
+            json!([["\u{1F624}\u{E0041}", "不服", ""]]),
+            json!([["\u{1F624}\u{200F}", "不服", ""]]),
+            json!([["\u{1F624}", "不\u{200D}服", ""]]),
+        ] {
+            assert_eq!(
+                m(bad.clone()),
+                Err(MOOD_INVALID),
+                "reason: mood_taken {bad}"
+            );
+        }
+        assert_eq!(
+            mood_field(Some(&one), true),
+            Err("field_not_allowed"),
+            "reason: mood_on_auto"
+        );
+        // 12 characters is the word's edge, 200 the why's
+        let edge = json!([["\u{1F624}", "一二三四五六七八九十一二", "y".repeat(200)]]);
+        assert!(m(edge).is_ok(), "reason: mood_edge_refused");
     }
 }
