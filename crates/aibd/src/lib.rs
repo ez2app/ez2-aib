@@ -232,6 +232,7 @@ pub mod picks_page;
 pub mod picks_sign;
 pub mod proxy;
 pub mod rail_cfg;
+pub mod rules;
 pub mod receipt_bundle;
 pub mod receipt_check;
 pub mod receipt_link;

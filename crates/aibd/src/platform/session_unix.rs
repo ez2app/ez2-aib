@@ -128,6 +128,8 @@ pub fn spawn(spec: &Spec, lineage: Option<Arc<Lineage>>) -> Result<Box<dyn Runni
         // S89-input: a seat's provider reads its messages from stdin
         stdin_piped: spec.input,
         lineage: seat_lineage(lineage),
+        // L1: read now, so a seat started after the switch moved follows it (r4 §14)
+        low: crate::rules::l1_spawn(),
         inject: None,
     };
     match start_tree(&s) {

@@ -53,6 +53,7 @@ fn spec_watch(mode: &str, session: &str, watch_forks: bool) -> SpawnSpec {
         // run's fixture before its first line (a63ab 11-09 "JSON EOF")
         session_id: format!("{session}-{}", std::process::id()),
         watch_forks,
+        low: None,
         discard_output: false, // these tests read the fixture's stdout
         stdin_piped: false,
         // the layer tests run without M1, so they check the layer alone
@@ -687,6 +688,7 @@ fn an_env_cleared_late_exec_makes_the_cancel_candidates_unreadable() {
         lineage: Some(lineage()),
         inject: None,
         watch_forks: false,
+        low: None,
         discard_output: false,
         stdin_piped: false,
         ..spec("complete", "s-env-cleared")
