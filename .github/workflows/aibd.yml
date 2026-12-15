@@ -1249,8 +1249,8 @@ jobs:
              '        .find(|v| v.state == State::Free && quiet(v)) // knife' \
              a_machine_low_on_disk_is_not_picked
           # D3 space that was not read counts as low (blocks every Windows / old machine)
-          dk '    v.disk_free_kb.is_some_and(|kb| kb < LOW_DISK_KB)' \
-             '    v.disk_free_kb.is_none_or(|kb| kb < LOW_DISK_KB) // knife' \
+          dk '    v.disk_free_kb.is_some_and(|free| free < kb)' \
+             '    v.disk_free_kb.is_none_or(|free| free < kb) // knife' \
              the_aibdisk_line_is_read_and_a_bad_one_stays_unknown
           # D4 the AIBDISK line is not read
           dk '            v.disk_free_kb = kb.trim().parse::<u64>().ok();' \

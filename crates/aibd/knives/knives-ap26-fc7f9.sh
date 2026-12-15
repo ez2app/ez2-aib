@@ -52,7 +52,7 @@ k ': OWNER_WHY_L.en[k]);' ': zh);'
 # AP4L9 不看語言
 k '(L === '\''zh-TW'\'' ? zh : has(' '(true ? zh : has('
 # AP4L10 語言不跟 askLang
-k 'const L = typeof askLang === '\''function'\'' ? askLang() : '\''zh-TW'\''' 'const L = '\''zh-TW'\'''
+k 'const L = typeof askLang === '\''function'\'' ? askLang() : '\''zh-TW'\'', has = (o, k) =>' 'const L = '\''zh-TW'\'', has = (o, k) =>'
 # AP4L11 接句不空格
 k 'sp = L === '\''zh-TW'\'' || L === '\''ja'\'' ? '\'''\'' : '\'' '\'';' 'sp = '\'''\'';'
 # AP4L12 解鎖時間沒填
