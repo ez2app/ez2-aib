@@ -65,6 +65,20 @@ pub const GONE: &str = "connection ended";
 pub const NOT_STARTED: &str = "ssh did not start";
 /// `why` for a Windows machine (spec r3 §8).
 pub const NOT_WINDOWS: &str = "not_yet_windows_verified";
+/// `why` when ssh said the host's key is not in known_hosts (StrictHostKeyChecking=yes: the
+/// owner connects once first; afb95 dfec798762 N9).
+pub const HOST_KEY_UNKNOWN: &str = "host key not known";
+/// The most of a connection's stderr kept (the rest is read and dropped, so ssh never blocks).
+pub const ERR_MAX: usize = 2048;
+
+/// What an ended connection's stderr says ⇒ its `why`.
+pub fn why_from_stderr(text: &str) -> &'static str {
+    if text.contains("Host key verification failed") {
+        HOST_KEY_UNKNOWN
+    } else {
+        GONE
+    }
+}
 /// Forced over `~/.ssh/config` on every sampler ssh and its `-G`, before `--` (the first value
 /// on the command line wins).
 pub const FORCED: [&str; 9] = [
@@ -275,6 +289,8 @@ pub struct Conn {
     shared: Arc<Shared>,
     /// Rounds answered on this connection.
     pub rounds: u64,
+    /// The first [`ERR_MAX`] bytes of its stderr, once it has ended.
+    err: Option<std::thread::JoinHandle<String>>,
 }
 
 impl Conn {
@@ -284,10 +300,27 @@ impl Conn {
         crate::hosts::child_env(&mut cmd);
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         own_group(&mut cmd);
         let mut child = cmd.spawn().ok()?;
         let stdin = child.stdin.take();
+        let err = child.stderr.take().and_then(|mut e| {
+            std::thread::Builder::new()
+                .name("aib-host-sample-err".into())
+                .spawn(move || {
+                    let mut kept = Vec::new();
+                    let mut buf = [0u8; 512];
+                    while let Ok(n) = e.read(&mut buf) {
+                        if n == 0 {
+                            break;
+                        }
+                        let room = ERR_MAX.saturating_sub(kept.len());
+                        kept.extend_from_slice(&buf[..n.min(room)]);
+                    }
+                    String::from_utf8_lossy(&kept).into_owned()
+                })
+                .ok()
+        });
         let Some(out) = child.stdout.take() else {
             let _ = child.kill();
             let _ = child.wait();
@@ -322,6 +355,7 @@ impl Conn {
             stdin,
             shared,
             rounds: 0,
+            err,
         };
         if reader.is_err() {
             conn.close();
@@ -361,6 +395,18 @@ impl Conn {
                 return Err(NO_ANSWER);
             }
         }
+    }
+
+    /// Why an ended connection ended: closed (its group killed), then its stderr read
+    /// ([`why_from_stderr`]).
+    pub fn ended_why(&mut self) -> &'static str {
+        self.close();
+        let text = self
+            .err
+            .take()
+            .and_then(|j| j.join().ok())
+            .unwrap_or_default();
+        why_from_stderr(&text)
     }
 
     fn close(&mut self) {
@@ -605,7 +651,12 @@ fn sample_host(
             Value::Object(f)
         }
         Err(why) => {
-            // killed and reaped; the next try is a new connection, by the fallback jump once
+            // an ended ssh says why on stderr (a host key not known); then killed and reaped,
+            // the next try is a new connection, by the fallback jump once
+            let why = match (why, st.conn.as_mut()) {
+                (GONE, Some(c)) => c.ended_why(),
+                (w, _) => w,
+            };
             st.conn = None;
             st.ticks = None;
             st.by_fallback = !st.by_fallback && h.jump_fallback.is_some();
@@ -867,6 +918,13 @@ mod tests {
             Err(GONE),
             "reason: ended_not_seen"
         );
+        assert_eq!(c.ended_why(), GONE);
+        // afb95 N9: an unknown host key is said as such
+        let mut key = Command::new("/bin/sh");
+        key.args(["-c", "echo 'Host key verification failed.' >&2; exit 255"]);
+        let mut c = Conn::open(key).expect("sh started");
+        assert_eq!(c.round(ROUND_LIMIT).map(|_| ()), Err(GONE));
+        assert_eq!(c.ended_why(), HOST_KEY_UNKNOWN, "reason: host_key_not_said");
         // the ssh's remote command is the constant: no hosts-file word in it
         let h = HostCfg {
             name: "nick$(id)".into(),

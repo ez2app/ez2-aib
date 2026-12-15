@@ -9,8 +9,9 @@
 //!   limit). v1 deletes nothing: `auto_clean` picks like `no_compile` until the real-delete commit
 //!   (afb95 review first).
 //! - Then aibd writes the limit into aib-lease's own file beside the hosts file
-//!   ([`aib_lease::hosts::limits_path`]): `no_pick_below_gb` is the limit for `no_compile` /
-//!   `auto_clean`; for `warn` it is aib-lease's own 15 GB, so a warning alone never changes a pick.
+//!   ([`aib_lease::hosts::limits_path`]): `no_pick_below_gb` is the limit for `no_compile` only;
+//!   for `warn` and `auto_clean` it is aib-lease's own 15 GB, so a warning or a clean never
+//!   changes which machine is picked (9ad07 12-15).
 //!   aib-lease reads that file and falls back to 15 GB.
 
 use axum::http::StatusCode;
@@ -146,10 +147,10 @@ pub fn needs_owner(was: Limits, now: Limits) -> bool {
 /// What aibd writes for aib-lease: the limit it picks by (for `warn` its own 15 GB) and the
 /// owner's numbers.
 pub fn lease_text(l: Limits) -> String {
-    let pick = if l.on_low == WARN {
-        LEASE_FLOOR_GB
-    } else {
+    let pick = if l.on_low == NO_COMPILE {
         l.low_free_gb
+    } else {
+        LEASE_FLOOR_GB
     };
     format!(
         "{}\n",
@@ -339,14 +340,19 @@ mod tests {
         );
         assert!(!needs_owner(at(25, WARN), at(40, NO_COMPILE)));
         assert!(!needs_owner(at(25, AUTO_CLEAN), at(25, WARN)));
-        // aib-lease's file: the limit for no_compile / auto_clean, its own 15 GB for warn
+        // aib-lease's file: the limit for no_compile only, its own 15 GB for warn and auto_clean
+        // (9ad07 12-15: a warning or a clean never changes which machine is picked)
         let kb = |l| aib_lease::hosts::parse_limits(&lease_text(l));
         assert_eq!(
             kb(at(40, NO_COMPILE)),
             Some(40 * 1024 * 1024),
             "reason: lease_limit"
         );
-        assert_eq!(kb(at(40, AUTO_CLEAN)), Some(40 * 1024 * 1024));
+        assert_eq!(
+            kb(at(40, AUTO_CLEAN)),
+            Some(aib_lease::hosts::LOW_DISK_KB),
+            "reason: clean_changed_pick"
+        );
         assert_eq!(
             kb(at(40, WARN)),
             Some(aib_lease::hosts::LOW_DISK_KB),

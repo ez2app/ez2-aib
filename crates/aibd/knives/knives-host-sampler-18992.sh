@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HV1–HV14 (18992 12-15; AIB plugin spec v1 r3 §5 / §8; HV10–14 afb95 M1–M3): the AIB 主機 sampler. One long-lived
+# HV1–HV15 (18992 12-15; AIB plugin spec v1 r3 §5 / §8; HV10–14 afb95 M1–M3): the AIB 主機 sampler. One long-lived
 # connection answers round after round and ends each answer with @@end; one that hangs is cut at
 # the limit; the remote command is the fixed loop, never a hosts-file word; a macOS and a Linux
 # round read into the same fields (Linux CPU is busy ticks between rounds, iowait idle); free space
@@ -48,3 +48,5 @@ g '    let forced = is("controlmaster", &["no", "false"])' '    let forced = is(
 g '        && is("stricthostkeychecking", &["true", "yes"])' '        && is("stricthostkeychecking", &["true", "yes", "accept-new"])'
 # HV14 a ProxyCommand taken (reason: proxy_command_taken)
 g '    if !unset("proxycommand") {' '    if !unset("proxycommand") && false {'
+# HV15 (afb95 dfec798762 N9) an unknown host key said as a plain end (reason: host_key_not_said)
+c '    if text.contains("Host key verification failed") {' '    if text.contains("Host key verification failed") && false {'

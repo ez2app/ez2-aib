@@ -1,4 +1,4 @@
-# AIB 外掛規格 v1(草稿 r4)
+# AIB 外掛規格 v1(草稿 r4b)
 
 狀態：草稿 r3(照 afb95 權限段審稿 4 M + 6 N 改,pending/REVIEW-plugin-spec-v1-r2-perm-afb95-1215.md sha256 8ba97304…);第三方相關的碼(iframe 外框、`/plugins/<id>/w/` 路由、授權紀錄)照 r3 寫。主機外掛(第一方)的後端已開工。
 
@@ -260,7 +260,8 @@ v1 的決定:
 - 主機:aib-lease 測試機 + managed 主機全讀數;Ez2 主機只有狀態(面板寫「Ez2 主機只看狀態」)。「＋ 加主機」開主機整頁現有的新增流程。
 - 取樣器沿用連線:每台一條長住 ssh(系統 ssh 絕對路徑、BatchMode、不帶 agent、不轉發),遠端跑固定的讀行迴圈,aibd 每輪只寫一個字觸發;不靠 ControlMaster(Windows 沒有、host_ssh 刻意關)。遠端指令是程式裡的常數,**不插入任何登記欄位的字**(名字、位址、使用者都只進 ssh 的參數,不進遠端指令);`words` 寫 `limits.write`,看的人才知道 `host_limits_set` 會改東西(N6)。每條連線在 `--` 前強制 `ControlMaster=no`、`ControlPath=none`、`ControlPersist=no`、`PermitLocalCommand=no`、`RemoteCommand=none`、`RequestTTY=no`、`ForwardX11=no`、`StrictHostKeyChecking=yes`、`UpdateHostKeys=no`;開新連線前跑一次 `ssh -G`(3 s):強制值沒生效、有 ProxyCommand、失敗或逾時 ⇒ 不連;面板顯示 -G 算出的實際 host:port、user、跳板(只給內建頁);關的時候殺整個行程群組(afb95 取樣器審稿 M1–M3、N1)。縮小傷害,不是防線。
 - 讀數:macOS `sysctl` / `vm_stat` / `df` / `pmset -g therm`;Linux `/proc/stat`、`/proc/meminfo`、`df`;Windows 遠端 not_yet_windows_verified。
-- 門檻:`host_limits_set` 時由 aibd 把門檻寫進 aib-lease 自己的設定(跟 hosts 檔同處),aib-lease 讀不到用 15 G(9ad07 定第 4 點)。
+- 門檻:`host_limits_set` 時由 aibd 把門檻寫進 aib-lease 自己的設定(hosts 檔旁的 `hosts-limits.json`),aib-lease 讀不到用 15 G(9ad07 定第 4 點)。**`on_low` 的語意**(9ad07 12-15):`warn` 只提醒(主機列標 low),aib-lease 挑機器照用 15 G;**只有 `no_compile` 才照門檻排除機器**;`auto_clean`(要指紋)v1 只列清單、挑機器也照 15 G,真刪那顆送 afb95。刀:knives-host-limits HN3、HN8。
+- `reach`(`ssh -G` 算出的 host:port / user / 跳板)只給本機內建頁;席的憑證、使用者資料夾頁(AI 寫得到的頁)讀資料流一律 403。`GET /api/v1/hosts` 照舊只給暱稱。刀:knives-host-plugin HZ11、HZ12。
 - 清理:`host_clean_plan` 只列(四類白名單:舊版 AI 工具、快取、跑完的編譯暫存、已交付打包檔;正在用的跳過);真的刪另一顆,送 afb95。
 
 ---

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# HN1–HN7, HY1–HY3 (18992 12-15; AIB plugin spec v1 r3 §8, 9ad07 12-15 ④): 「AIB 主機」's space
+# HN1–HN8, HY1–HY3 (18992 12-15; AIB plugin spec v1 r3 §8, 9ad07 12-15 ④): 「AIB 主機」's space
 # limit. 5–500 GB, nothing else read; turning to auto_clean, or a change while it is on, needs the
 # owner; a broken settings file says so; the settings are under aibd's state, not the plugins
 # folder; aib-lease is told the limit it picks by (its own 15 GB for a warning), beside the hosts
@@ -20,8 +20,11 @@ y() { python3 -I scripts/knife.py "$A" "$1" "$2" \
 n '    now.on_low == AUTO_CLEAN && was != now' '    now.on_low == AUTO_CLEAN && was != now && was.on_low == AUTO_CLEAN'
 # HN2 the limit changed under auto_clean without the owner (reason: auto_clean_limit_without_owner)
 n '    now.on_low == AUTO_CLEAN && was != now' '    now.on_low == AUTO_CLEAN && was.on_low != now.on_low'
-# HN3 a warning alone changes what aib-lease picks (reason: warn_changed_pick)
-n '    let pick = if l.on_low == WARN {' '    let pick = if l.on_low == WARN && false {'
+# HN3 every on_low but warn picks by the limit: auto_clean changes what aib-lease picks
+# (reason: clean_changed_pick; 9ad07 12-15: only no_compile leaves a machine out by the limit)
+n '    let pick = if l.on_low == NO_COMPILE {' '    let pick = if l.on_low != WARN {'
+# HN8 no_compile picks by 15 GB, not the owner's limit (reason: lease_limit)
+n '    let pick = if l.on_low == NO_COMPILE {' '    let pick = if l.on_low == NO_COMPILE && false {'
 # HN4 a limit out of range taken (reason: bad_set_read)
 n '        Some(v) => Some(v.as_u64().filter(|n| (LOW_MIN..=LOW_MAX).contains(n))?),' '        Some(v) => Some(v.as_u64().filter(|n| (LOW_MIN..=LOW_MAX * 2).contains(n))?),'
 # HN5 a word the act does not know read (reason: bad_set_read)
