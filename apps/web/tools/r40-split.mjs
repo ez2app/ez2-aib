@@ -86,6 +86,10 @@ if (nVN !== 1) { console.error('S12:VN 不是剛好 1 處'); process.exit(1); }
 // S14(Andy 12:4x「—」按下去跳「這個功能還沒接上」、統一標):專案卡的日期與幾位 AI 是「—」時用 r40data.todo() 畫(帶 data-todo)
 js = once(js, "${p.d?'最近 '+p.d.slice(0,16):", "${p.d?'最近 '+(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p.d.slice(0,16)):", 'S14a');
 js = once(js, "${p.k?` · ${p.k} 位 AI 做過`:''}", "${p.k?` · ${p.k==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.count'):p.k} 位 AI 做過`:''}", 'S14b');
+// S15:人的角色、這一版的安裝時間後端沒有 ⇒ r40data.todo()(不寫「還沒設」「安裝於 」空白充數)
+js = once(js, "<dd>${a.role?ROLES[a.role]:'還沒設'}</dd>", "<dd>${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>", 'S15a');
+js = once(js, "安裝於 ${VN.at}", "安裝於 ${VN.at||r40data.todo('ver.at')}", 'S15b');
+js = once(js, "'安裝於 '+VN.at", "'安裝於 '+(VN.at||r40data.todo('ver.at'))", 'S15c');
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;

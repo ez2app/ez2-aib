@@ -15,6 +15,8 @@
     tok: { why: 'no_backend', say: '每一席每小時的 token' },
     'flow.tree': { why: 'not_wired', say: '開發流程的樹(要接 /api/v1/dev-flow/tree)' },
     'flow.date': { why: 'not_wired', say: '開發流程外掛那一列的日期與項數' },
+    'people.role': { why: 'no_backend', say: '人的角色(寫程式 / 審查 / 驗收);人格卡沒有這一欄' },
+    'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
