@@ -15,23 +15,24 @@
   const ST = ['you', 'code', 'run', 'review', 'look', 'think', 'wait', 'idle'];
   const NAME = { you: '等你決定', code: '寫程式', run: '執行測試', review: '審核中', look: '查資料', think: '想與回覆', wait: '等別席', idle: '閒置中' };
   const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 3;
-  const HEX = /^#[0-9a-f]{6}$/i, SID = /^s[0-9a-z]{6}$/, SEAT = /^[0-9a-z]{4,16}$/i;
-  const ANIM = ['hover', 'work', 'always'];
+  // 讀的時候放寬(aibd 只收 s + 6 碼、這一頁新建的也是;測試座用短名),狀態鍵不能當格 id
+  const HEX = /^#[0-9a-f]{6}$/i, SID = /^[a-z0-9][a-z0-9_-]{0,31}$/, SEAT = /^[0-9a-z]{4,16}$/i, ICON = /^([a-z][a-z0-9_-]{0,31}|h:[0-9a-f]{64})$/;
+  const ANIM = ['hover', 'busy', 'always']; // aibd page_prefs 收的三個(18992 12-16);舊稿 / aeb5c 情境寫的 'work' 讀進來當 'busy'
   const chars = (s) => Array.from(String(s == null ? '' : s));
   const pal = () => (typeof window !== 'undefined' && window.r40slotpal) || null;
-  const iconOk = (x) => x === '' || (pal() ? pal().ICON_IDS.includes(x) : /^[a-z]{2,12}$/.test(x));
+  const iconOk = (x) => x === '' || ICON.test(x); // 預設圖示 id(不寫死 16 個,跟 aibd 同)或上傳的 'h:' + sha256
 
   // 讀進來的 prefs 一律先洗過:壞的格丟掉,order 補齊('you' 第一、缺的狀態照預設順序接在後面、缺的自訂格再接),home 只留指到還在的格
   function norm(p) {
     if (!p || typeof p !== 'object') return null;
     const slots = [], seen = new Set();
     for (const s of Array.isArray(p.slots) ? p.slots : []) {
-      if (!s || typeof s !== 'object' || !SID.test(String(s.id)) || seen.has(s.id) || slots.length >= MAX) continue;
+      if (!s || typeof s !== 'object' || !SID.test(String(s.id)) || ST.includes(s.id) || seen.has(s.id) || slots.length >= MAX) continue;
       const name = chars(s.name).slice(0, NMAX).join('').trim();
       if (!name) continue;
       seen.add(s.id);
       const color = Number.isInteger(s.color) && s.color >= 0 && s.color <= 9 ? s.color : typeof s.color === 'string' && HEX.test(s.color) ? s.color.toLowerCase() : 0;
-      slots.push({ id: s.id, name, icon: typeof s.icon === 'string' && iconOk(s.icon) ? s.icon : '', color, stay: s.stay === true, anim: ANIM.includes(s.anim) ? s.anim : 'hover' });
+      slots.push({ id: s.id, name, icon: typeof s.icon === 'string' && iconOk(s.icon) ? s.icon : '', color, stay: s.stay === true, anim: s.anim === 'work' ? 'busy' : ANIM.includes(s.anim) ? s.anim : 'hover' });
     }
     const order = ['you'];
     for (const k of Array.isArray(p.order) ? p.order : []) if (k !== 'you' && (ST.includes(k) || seen.has(k)) && !order.includes(k)) order.push(k);
@@ -62,6 +63,7 @@
       s.raw = key; stop(s);
       if (!homeOf(seat)) { s.out = key; return true; }
       if (key === 'idle') { s.out = null; return true; }
+      if (s.out !== null) { s.out = key; return true; } // 已經出門:換狀態直接換格
       s.tm = T(() => { s.tm = 0; if (s.raw === key && homeOf(seat)) { s.out = key; ping(); } }, WAIT);
       return true;
     }
@@ -88,10 +90,11 @@
       const order = (P ? P.order : ST).filter((k) => (ST.includes(k) ? cells[k].seats.length > 0 : !!cells[k]));
       const animating = [];
       if (P && !reduced && !hidden) {
-        const can = order.filter((k) => { const s = slot(k); if (!s || !s.icon) return false; return s.anim === 'always' || (s.anim === 'work' ? busy(k) : hov === k); });
+        const can = order.filter((k) => { const s = slot(k); if (!s || !s.icon) return false; return s.anim === 'always' || (s.anim === 'busy' ? busy(k) : hov === k); });
         if (hov && can.includes(hov)) animating.push(hov);
         for (const k of can) if (animating.length < ANIM_MAX && !animating.includes(k)) animating.push(k);
       }
+      for (const k of order) { const s = slot(k); if (s && s.icon) cells[k].icon = animating.includes(k) ? 'anim' : 'still'; }
       return { order, cells, animating, add: !P ? 'unsupported' : P.slots.length >= MAX ? 'full' : 'ok' };
     }
     return {
@@ -109,6 +112,7 @@
 
   const api = { _t: { create, norm, ST, NAME, MAX, NMAX, WAIT, ANIM_MAX } };
   if (typeof window !== 'undefined') window.__r40AiSlots = api;
+  if (typeof module === 'object' && module && module.exports) module.exports = api._t; // aeb5c 測試座 node apps/web/test/testbed/slots.cjs
   if (typeof document === 'undefined' || !document.documentElement || document.documentElement.dataset.frame !== 'r40' || typeof fetch !== 'function') return;
 
   /* ---------------- 以下是頁面(chat.html 對話框裡) ---------------- */
@@ -127,7 +131,7 @@
     if (body) H['Content-Type'] = 'application/json';
     const r = await fetch(path, { method, headers: H, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(j.code || 'HTTP ' + r.status); e.code = j.code; e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error(j.code || 'HTTP ' + r.status); e.code = j.code; e.status = r.status; e.j = j; throw e; }
     return j;
   }
   const slotGet = async () => { const j = await api2('GET', '/api/v1/prefs/ai_slots'); if (!j || j.name !== 'ai_slots' || !Number.isFinite(j.revision)) throw new Error('ai_slots'); return j; };
@@ -154,14 +158,68 @@
     if (typeof c === 'string') { const k = p.check(c); return k.hex ? k[t] : p.preset(0, t); }
     return p.preset(c, t);
   }
-  const iconUrl = (s, moving) => { const p = pal(); return p && s.icon ? p.url(p.svg(s.icon, look(s.color).text, moving)) : ''; };
+  // 上傳的圖示(18992 5c2985b96):GET /api/v1/slot-icons/<hex>(會動)與 <hex>-still(靜止),回 image/svg+xml;轉成 data: 網址放 <img>,不進 innerHTML
+  const UP = new Map(); // hex → { a: 會動的 data 網址, s: 靜止的, busy }
+  const upUrl = (hex, moving) => {
+    let u = UP.get(hex);
+    if (!u) {
+      UP.set(hex, (u = { a: '', s: '', busy: true }));
+      const one = (k) => fetch('/api/v1/slot-icons/' + hex + k, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' })
+        .then((x) => (x.ok ? x.text() : '')).catch(() => '').then((t) => (/^\s*<svg[\s>]/.test(t) ? 'data:image/svg+xml,' + encodeURIComponent(t) : ''));
+      Promise.all([one(''), one('-still')]).then(([a, st]) => { u.a = a; u.s = st || a; u.busy = false; reIcons(); if (DLG && DLG.__paint) DLG.__paint(); });
+    }
+    return moving ? u.a || u.s : u.s;
+  };
+  const iconUrl = (s, moving) => {
+    if (!s.icon) return '';
+    if (s.icon.startsWith('h:')) return upUrl(s.icon.slice(2), moving);
+    const p = pal(); return p ? p.url(p.svg(s.icon, look(s.color).text, moving)) : '';
+  };
+  // 上傳前頁面先洗一次(aibd 還會再洗;設計稿 §9「核心做,頁面也做一次」):只收 SVG、≤ 32 KB、要有 viewBox;
+  // 拿掉 script、on* 屬性、foreignObject、iframe / object / embed、外部連結(href 只准 #…)、<style> 裡的 @import 與 url(外部)
+  const UP_MAX = 32 * 1024;
+  function svgWash(text) {
+    if (typeof text !== 'string' || !text.trim()) return { err: '這不是 SVG' };
+    if (new TextEncoder().encode(text).length > UP_MAX) return { err: '超過 32 KB' };
+    if (/<!DOCTYPE|<!ENTITY|<\?(?!xml\s)|<!\[CDATA\[/i.test(text)) return { err: 'SVG 裡有不准的宣告(DOCTYPE、實體、處理指令或 CDATA)' };
+    const css = []; text = text.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (m, c) => `<aib-css n="${css.push(c) - 1}"/>`);
+    const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), root = doc.documentElement;
+    if (!root || root.nodeName !== 'svg' || doc.getElementsByTagName('parsererror').length) return { err: '這不是能讀的 SVG' };
+    if (!root.getAttribute('viewBox')) return { err: 'SVG 要有 viewBox' };
+    const dropped = [];
+    for (const n of [...root.querySelectorAll('script,foreignObject,iframe,object,embed')]) { dropped.push(n.nodeName); n.remove(); }
+    for (const n of [root, ...root.querySelectorAll('*')]) for (const a of [...n.attributes]) {
+      const v = a.value.trim(), nm = a.name.toLowerCase();
+      if (nm.startsWith('on') || ((nm === 'href' || nm === 'xlink:href') && !v.startsWith('#')) || /url\(\s*['"]?(?!#)/i.test(v)) { dropped.push(n.nodeName + ' ' + a.name); n.removeAttribute(a.name); }
+    }
+    const out = new XMLSerializer().serializeToString(root).replace(/<aib-css n="(\d+)"\s*\/>/g, (m, i) => {
+      const t = (css[+i] || '').replace(/\/\*[\s\S]*?\*\//g, ''), c = t.replace(/@import[^;]*;?/gi, '').replace(/url\(\s*['"]?(?!#)[^)]*\)/gi, 'none');
+      if (c !== t) dropped.push('style 外部'); return '<style>' + c + '</style>';
+    });
+    return { svg: out, dropped };
+  }
+  const UP_WHY = { no_viewbox: 'SVG 要有 viewBox', not_svg: '這不是 SVG', doctype: 'SVG 裡不能有 DOCTYPE', entity: 'SVG 裡不能有實體宣告', processing_instruction: 'SVG 裡不能有處理指令', cdata: 'SVG 裡不能有 CDATA', not_well_formed: 'SVG 格式壞掉了', too_deep: 'SVG 層數太深', not_utf8: '要是 UTF-8 的文字檔' };
+  async function upload(text) {
+    const w = svgWash(text); if (w.err) return { err: w.err };
+    try {
+      const j = await api2('POST', '/api/v1/act', { type: 'slot_icon_put', svg: w.svg });
+      if (!j || !/^h:[0-9a-f]{64}$/.test(j.icon)) return { err: 'AIB 沒有回圖示' };
+      return { icon: j.icon, dropped: [...w.dropped, ...(Array.isArray(j.dropped) ? j.dropped : [])] };
+    } catch (e) {
+      if (e.status === 413) return { err: '超過 32 KB' };
+      if (e.status === 403) return { err: '只有本人的頁面能上傳圖示' };
+      if (e.code === 'svg_refused') return { err: 'AIB 不收這個 SVG:' + (UP_WHY[e.j && e.j.reason] || '清不乾淨') };
+      if (e.status === 404 || e.code === 'unknown_type' || e.code === 'unknown_act') return { err: '這一版 AIB 還不支援上傳圖示' };
+      return { err: '圖示沒傳上去,等一下再試' };
+    }
+  }
 
   // chat-room40 C32 叫的幾支
   function feed(id, key) { inst.state(id, key); }
   function view(ids) { inst.keep(ids); return (lastV = inst.view()); }
   const name = (r) => (NAME[r] || (inst.slot(r) || {}).name || r);
   const st = (id, r) => (ST.includes(r) ? r : inst.raw(id));
-  const sig = (V) => JSON.stringify([LOADED, REV, theme(), V.order, V.cells, P() && P().slots]);
+  const sig = (V) => JSON.stringify([LOADED, REV, theme(), V.order, Object.entries(V.cells).map(([k, c]) => [k, c.seats, c.shadows]), P() && P().slots]); // 不含 icon:滑過只換圖(icons),不重畫整排
   function cell(r, n, V) {
     const c = V.cells[r] || { seats: [], shadows: [] };
     if (ST.includes(r)) {
@@ -206,12 +264,11 @@
   }
   // 圖示:該動的格給會動那份,其他一律靜止那份(src 只在不同時才換)
   function icons(box, V) {
-    const on = new Set(V.animating);
     for (const im of box.querySelectorAll('img[data-ic]')) {
       const s = inst.slot(im.dataset.ic); if (!s) continue;
-      const m = on.has(s.id) ? '1' : '0', key = m + s.icon + JSON.stringify(s.color) + theme();
+      const m = V.cells[s.id] && V.cells[s.id].icon === 'anim' ? '1' : '0', u = iconUrl(s, m === '1'), key = m + s.icon + JSON.stringify(s.color) + theme() + u.length;
       if (im.dataset.k === key) continue;
-      im.dataset.k = key; im.src = iconUrl(s, m === '1');
+      im.dataset.k = key; if (u) im.src = u; else im.removeAttribute('src'); // 上傳的還沒讀到:先不畫(不出現破圖)
     }
   }
   const reIcons = () => { if (BOX && LOADED) { lastV = inst.view(); icons(BOX, lastV); } };
@@ -265,7 +322,7 @@
   document.addEventListener('pointerdown', (e) => { if (MENU && !MENU.contains(e.target)) closeMenu(); }, true);
 
   function bind(box) {
-    let press = 0, ate = false, drag = null;
+    let press = 0, ate = false, drag = null, p0 = null;
     box.addEventListener('click', (e) => { if (ate) { ate = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
     box.addEventListener('click', (e) => {
       const t = e.target;
@@ -277,9 +334,10 @@
     box.addEventListener('contextmenu', (e) => { const b = e.target.closest('.rmb[data-rs]'); if (b) { e.preventDefault(); openMenu(b); } });
     box.addEventListener('pointerdown', (e) => {
       const b = e.target.closest('.rmb[data-rs]'); clearTimeout(press);
-      if (b && e.pointerType === 'touch') press = setTimeout(() => { ate = true; openMenu(b); }, 500);
+      if (b && e.pointerType === 'touch') { p0 = [e.clientX, e.clientY]; press = setTimeout(() => { ate = true; openMenu(b); }, 500); }
     });
-    for (const ev of ['pointerup', 'pointercancel', 'pointermove']) box.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(press); });
+    // 長按:手指離開、被取消、或從按下的地方移動超過 8px(在捲動)⇒ 不算(9ad07 12-16)
+    for (const ev of ['pointerup', 'pointercancel', 'pointermove']) box.addEventListener(ev, (e) => { if (ev !== 'pointermove' || !p0 || Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) > 8) clearTimeout(press); });
     box.addEventListener('keydown', (e) => {
       const b = e.target.closest && e.target.closest('.rmb[data-rs]');
       if (b && (e.key === 'm' || e.key === 'M' || e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); openMenu(b); return; }
@@ -346,11 +404,11 @@
 <h3>${old ? '編輯格子' : '新增格子'}</h3>
 ${old ? '' : `<div class="rdt"><button type="button" data-tpl ${left < 1 ? 'disabled' : ''}>一鍵套用範本</button><span>總經理、指揮軍師、開發、審查、跑腿 五格(同名的不重建;之後可改名、刪掉)</span></div>`}
 <label class="rdf"><span>格名(最多 ${NMAX} 個字)</span><span class="rdin"><input name="nm" autocomplete="off" required><output data-cnt></output></span></label>
-<fieldset class="rdf"><legend>圖示(可不選)</legend><div class="rdic" data-ics></div><button type="button" class="rdup" disabled title="這一版還不支援上傳圖示">上傳 SVG(這一版還不支援)</button></fieldset>
+<fieldset class="rdf"><legend>圖示(可不選)</legend><div class="rdic" data-ics></div><button type="button" class="rdup" data-up title="SVG 檔,最多 32 KB,要有 viewBox;可以會動">上傳 SVG…</button><input type="file" accept=".svg,image/svg+xml" data-file hidden><p class="rdwarn" data-upmsg role="status"></p></fieldset>
 <fieldset class="rdf"><legend>底色(10 種,亮色主題另有一份)</legend><div class="rdpal" data-pal></div>
 <label class="rdcus"><span>自訂</span><input type="color" name="cus"></label><p class="rdwarn" data-warn role="status"></p></fieldset>
 <label class="rdck"><input type="checkbox" name="stay"><span>做事時也留在家(只在頭像亮狀態,不搬走)</span></label>
-<fieldset class="rdf"><legend>圖示動畫</legend><label class="rdck"><input type="radio" name="anim" value="hover"><span>滑過才動</span></label><label class="rdck"><input type="radio" name="anim" value="work"><span>有 AI 在做事時才動</span></label><label class="rdck"><input type="radio" name="anim" value="always"><span>一直動</span></label><p class="rdwarn" data-aw role="status"></p></fieldset>
+<fieldset class="rdf"><legend>圖示動畫</legend><label class="rdck"><input type="radio" name="anim" value="hover"><span>滑過才動</span></label><label class="rdck"><input type="radio" name="anim" value="busy"><span>有 AI 在做事時才動</span></label><label class="rdck"><input type="radio" name="anim" value="always"><span>一直動</span></label><p class="rdwarn" data-aw role="status"></p></fieldset>
 <p class="rdmsg" data-msg role="alert"></p>
 <div class="rdbt">${old ? '<button type="button" class="rddel" data-del>刪掉這格</button>' : ''}<button type="button" data-no>取消</button><button type="submit" class="rdok">${old ? '儲存' : '建立'}</button></div>
 </form>`;
@@ -367,6 +425,19 @@ ${old ? '' : `<div class="rdt"><button type="button" data-tpl ${left < 1 ? 'disa
     };
     icBtn('', '不放圖示');
     for (const I of pal() ? pal().ICONS : []) icBtn(I.id, I.name);
+    if (f.icon.startsWith('h:')) icBtn(f.icon, '上傳的圖示');
+    // 上傳:選檔或在這個窗裡貼上 SVG 文字
+    const upMsg = q('[data-upmsg]'), file = q('[data-file]');
+    const take = async (text) => {
+      upMsg.textContent = '上傳中…';
+      const u = await upload(text);
+      if (u.err) { upMsg.textContent = u.err; return; }
+      if (!ics.querySelector('[data-ic="' + u.icon + '"]')) icBtn(u.icon, '上傳的圖示');
+      f.icon = u.icon; upMsg.textContent = u.dropped.length ? '已上傳;清掉了:' + [...new Set(u.dropped)].join('、') : '已上傳'; paint();
+    };
+    q('[data-up]').addEventListener('click', () => file.click());
+    file.addEventListener('change', () => { const x = file.files && file.files[0]; file.value = ''; if (!x) return; if (x.size > UP_MAX) { upMsg.textContent = '超過 32 KB'; return; } x.text().then(take); });
+    d.addEventListener('paste', (e) => { const t = e.clipboardData && e.clipboardData.getData('text/plain'); if (t && /<svg[\s>]/i.test(t) && e.target !== nm) { e.preventDefault(); take(t); } });
     // 底色
     const pl = q('[data-pal]');
     P10.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.c = String(i); b.textContent = c.name; b.setAttribute('aria-label', '底色:' + c.name); b.addEventListener('click', () => { f.color = i; paint(); }); pl.append(b); });
@@ -380,14 +451,14 @@ ${old ? '' : `<div class="rdt"><button type="button" data-tpl ${left < 1 ? 'disa
       for (const b of pl.children) { const i = +b.dataset.c, k = pal().preset(i, theme()); b.dataset.st = `--cc:${k.bg};--ct:${k.text};--cl:${k.line}`; b.setAttribute('aria-pressed', String(f.color === i)); }
       for (const b of ics.children) {
         b.setAttribute('aria-pressed', String(f.icon === b.dataset.ic));
-        const im = b.querySelector('img'); if (im) { const u = pal().url(pal().svg(b.dataset.ic, L.text, false)); if (im.src !== u) im.src = u; }
+        const im = b.querySelector('img'); if (im) { const u = iconUrl({ icon: b.dataset.ic, color: f.color }, false); if (u && im.src !== u) im.src = u; }
       }
       if (typeof f.color === 'string') cus.value = f.color;
       const k = typeof f.color === 'string' && pal() ? pal().check(f.color) : null;
       q('[data-warn]').textContent = k && !k.ok ? k.warn : '';
       q('[data-aw]').textContent = f.anim === 'always' ? '一直動會多吃一點電。' : '';
     }
-    paint();
+    paint(); d.__paint = paint;
     const tpl = q('[data-tpl]'); if (tpl) tpl.addEventListener('click', () => { template(); d.close(); });
     q('[data-no]').addEventListener('click', () => d.close());
     const del = q('[data-del]');
@@ -410,6 +481,6 @@ ${old ? '' : `<div class="rdt"><button type="button" data-tpl ${left < 1 ? 'disa
 
   if (mm && mm.addEventListener) mm.addEventListener('change', () => { inst.setReduced(mm.matches); reIcons(); });
   document.addEventListener('visibilitychange', () => { inst.setHidden(document.hidden); reIcons(); });
-  Object.assign(api, { feed, view, homed: (id) => !!inst.homeOf(id), name, st, sig, cell, addH, decorate, load, _page: { inst, openDlg, openMenu, template, setHome, place, nudge } });
+  Object.assign(api, { feed, view, homed: (id) => !!inst.homeOf(id), name, st, sig, cell, addH, decorate, load, _page: { inst, openDlg, openMenu, template, setHome, place, nudge, upload, svgWash, upUrl } });
   load();
 })();

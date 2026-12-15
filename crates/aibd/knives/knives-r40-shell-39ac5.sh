@@ -282,7 +282,7 @@ k r40-aislots.js "      s.raw = key; stop(s);" "      s.raw = key; if (key === '
 # RS153 自訂格子:做完沒回家(r40_slots_home_when_done)
 k r40-aislots.js "      if (key === 'idle') { s.out = null; return true; }" "      if (key === 'idle') { s.out = s.out || null; return true; }"
 # RS154 自訂格子:用 innerHTML 塞 SVG(r40_slots_icon_img_only)
-k r40-aislots.js "      im.dataset.k = key; im.src = iconUrl(s, m === '1');" "      im.dataset.k = key; im.innerHTML = pal().svg(s.icon, look(s.color).text, m === '1');"
+k r40-aislots.js "      im.dataset.k = key; if (u) im.src = u; else im.removeAttribute('src');" "      im.dataset.k = key; im.innerHTML = pal().svg(s.icon, look(s.color).text, m === '1');"
 # RS155 自訂格子:同時超過 3 格在動(r40_slots_anim_max_3)
 k r40-aislots.js "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 3;" "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 4;"
 # RS156 自訂格子:減少動態時還在動(r40_slots_anim_max_3)
@@ -296,9 +296,15 @@ k r40-aislots.js "Q = Q.then(put).catch(async (e) => { if (e.status !== 409) thr
 # RS160 自訂格子:舊 aibd 也說能新增(r40_slots_old_aibd)
 k r40-aislots.js "add: !P ? 'unsupported' : P.slots.length >= MAX ? 'full' : 'ok' };" "add: !P ? 'ok' : P.slots.length >= MAX ? 'full' : 'ok' };"
 # RS161 自訂格子:不該動的時候還給會動那份(r40_slots_icon_still_unless_moving)
-k r40-aislots.js "      const m = on.has(s.id) ? '1' : '0'," "      const m = '1',"
+k r40-aislots.js "      const m = V.cells[s.id] && V.cells[s.id].icon === 'anim' ? '1' : '0'," "      const m = '1',"
 # RS162 自訂格子:「移到…」選單開了沒記住,Esc 關不掉(r40_slots_menu_closes)
 k r40-aislots.js "    document.body.append(m); MENU = m;" "    document.body.append(m);"
+# RS163 自訂格子:不該動的格也標成會動(r40_slots_anim_max_3)
+k r40-aislots.js "cells[k].icon = animating.includes(k) ? 'anim' : 'still';" "cells[k].icon = 'anim';"
+# RS164 自訂格子:上傳前頁面不擋 DOCTYPE 之類(r40_slots_upload_act)
+k r40-aislots.js "    if (/<!DOCTYPE|<!ENTITY|" "    if (false && /<!DOCTYPE|<!ENTITY|"
+# RS165 自訂格子:上傳的圖示不該動時沒讀靜止版(r40_slots_upload_read)
+k r40-aislots.js "Promise.all([one(''), one('-still')])" "Promise.all([one(''), one('')])"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
