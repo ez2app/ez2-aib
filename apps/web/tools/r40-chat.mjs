@@ -64,8 +64,10 @@ for (const [name, f] of JS) {
     s = once(s, "function typing(){const L=Object.entries(ACT).filter(([id])=>seat(id));", "function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id)).map((id)=>[id,{l:(ACT[id]&&ACT[id].l)||'想與回覆',at:TU[id]}]):Object.entries(ACT).filter(([id])=>seat(id));", 'C15a');
     s = once(s, "const a=ACT[x.dataset.ty],s=a?", "const a=TU?{at:TU[x.dataset.ty]}:ACT[x.dataset.ty],s=a&&a.at?", 'C15b');
     s = once(s, "if(typ.firstChild||Object.keys(ACT).length)typing()", "if(typ.firstChild||Object.keys(window.__turn||ACT).length)typing()", 'C15c');
-    // C16(GAP 第 8 列):帶了圖的一句一律由 r40-chat-data.js 送(media_put → thread_send media);有 @ 就只送給 @ 到的席,@ 對不上照擋
-    s = once(s, "if(window.__isAll(v)){", "if(comp.imgs.length&&!window.__isAll(v)){const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}window.__say(v,SE.filter((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)||v.includes('@seat_'+s.id)).map((s)=>'seat_'+s.id));if(i){i.value='';i.dispatchEvent(new Event('input',{bubbles:true}))}return true}if(window.__isAll(v)){", 'C16');
+    // C16(GAP 第 8 列;reply_to 之後也含回覆):帶了圖或回覆某一句的一律由 r40-chat-data.js 送(media_put → thread_send media);有 @ 就只送給 @ 到的席,@ 對不上照擋
+    s = once(s, "if(window.__isAll(v)){", "if((comp.imgs.length||comp.re)&&!window.__isAll(v)){const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}window.__say(v,SE.filter((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)||v.includes('@seat_'+s.id)).map((s)=>'seat_'+s.id));if(i){i.value='';i.dispatchEvent(new Event('input',{bubbles:true}))}return true}if(window.__isAll(v)){", 'C16');
+    // C18(afb95 REVIEW reply_to N2):回覆的原句只畫同一串讀回來的那一則;找不到(刪了、不在這一串)寫「原訊息已不在」,不留白
+    s = once(s, "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`:''}", "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`:m.re?'<div class=\"gz-q\"><span>原訊息已不在</span></div>':''}", 'C18');
     s = once(s, "return false;window.__say(v,[]);", "return false;{const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}}window.__say(v,[]);", 'C12');
   }
   if (name === 'chat-flow.js') s = once(s, 'f.srcdoc=window.__FLOW;', "f.src='flow.html';", 'C6');

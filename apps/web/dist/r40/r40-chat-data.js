@@ -114,7 +114,7 @@
     // 人貼的圖(GAP 第 8 列):先 media_put 存進 aibd,thread_send 帶 media:[id](1–4 張,只有內建頁能貼)。aibd 還沒有讀回圖的路,
     // 這一頁記住自己貼的(__IMG,sessionStorage 盡量留),重新整理後讀不到的畫成「—」、點了說還沒接上(R40_TODO grp.img)
     const imgs = (c.imgs || []).slice(0, 4);
-    if (c.re || /遇事不決/.test(body || '')) say();
+    if (/遇事不決/.test(body || '')) say();
     if (!String(body || '').trim() && imgs.length) body = IMG_ONLY;
     const r = c.re && PO.find((x) => x.id === c.re);
     if (!to.length && r && r.from_seat.startsWith('seat_')) to = [r.from_seat];
@@ -125,10 +125,14 @@
     if (!to.length) { wsSay('還沒有開 AI,這句沒送', 'err'); return; }
     b.to = to.map((x) => full(code(x)));
     const who = each || to.length === SE.length ? `全部 ${SE.length} 位` : to.map((x) => '@' + nameOf(code(x))).join(' ');
-    const send = () => { b.thread_id = tid; return act(b); };
+    // 回覆某一句(18992 27552697be:thread_send 收 reply_to,只能是同一串的貼文,不叫醒人;叫醒照 to)。
+    // 舊 aibd 回 400 field_not_allowed ⇒ 拿掉 reply_to 照送,提示列說引用還沒接上
+    if (r) b.reply_to = r.id;
+    let reNote = '';
+    const send = () => { b.thread_id = tid; return act(b).catch((e) => { if (b.reply_to && e && e.code === 'field_not_allowed') { delete b.reply_to; reNote = ';引用那一句這一版還沒接上,只送了字'; return act(b); } throw e; }); };
     members().then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }) : null))
       .then(() => send().catch((e) => { if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); } throw e; }))
-      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡', ''); }, (e) => { say(); wsSay('沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
+      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡' + reNote, reNote ? 'err' : ''); }, (e) => { say(); wsSay('沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
   };
 
   /* 正在打字:GET /api/v1/usage 每列有 turn_started_at(回合中 = 時間,結束 = null;ws.js turnOf 也以它為準)。
