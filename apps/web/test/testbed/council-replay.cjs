@@ -27,7 +27,10 @@ function at(sec) {
   });
   return {
     thread: Object.assign({}, DOC.thread, { posts }),
-    council: sec >= DOC.council_ready_at ? Object.assign({}, DOC.council, { marks: (DOC.council.marks || []).filter((m) => secOf(m.at) <= sec) }) : null,
+    council: sec >= DOC.council_ready_at ? Object.assign({}, DOC.council, {
+      marks: (DOC.council.marks || []).filter((m) => secOf(m.at) <= sec),
+      state: (DOC.council_states || []).filter(([t]) => t <= sec).map(([, st]) => st).pop() || DOC.council.state,
+    }) : null,
     media: DOC.media,
   };
 }
@@ -103,6 +106,12 @@ function check(d) {
   if (!Array.isArray(kb.not_changed) || kb.not_changed.some((x) => !x || !x.what || !x.why)) f.push('not_changed is [{what, why}]');
   const want = ['結論:' + k.verdict, kb.agreed, kb.changes].filter(Boolean).join('\n');
   if (sum.body !== want || sum.verdict !== k.verdict) f.push('the sum post is not sum_text of the conclusion');
+  // council.state 照 state_of(6da491997):沒有 done;結論出來還沒按 = waiting_you,按了 = you_ok / you_back;exit 照 exit_text
+  const STATES = ['asking', 'summarizing', 'waiting_you', 'too_few', 'summarizer_failed', 'you_ok', 'you_back', 'went'];
+  for (const [, st] of d.council_states || []) if (!STATES.includes(st)) f.push('council state ' + st + ' is not one aibd has');
+  if (!STATES.includes(c.state)) f.push('council state ' + c.state + ' is not one aibd has');
+  const EXIT = { go: 'next', stop: 'stop' };
+  if (k.verdict in EXIT && c.exit !== EXIT[k.verdict]) f.push('exit ' + c.exit + ' for verdict ' + k.verdict);
   // 你決定(18992 6da491997 threads_council review_text):system:aibd、choice you_ok | you_back、沒有 verdict、在會議結束之後、只有一則
   const rv = posts.filter((p) => p.council_kind === 'review');
   const RT = { go: '你決定:照結論開工', revise: '你決定:照結論修改', stop: '你決定:照結論停下' };
@@ -111,6 +120,8 @@ function check(d) {
     const wantBody = p.choice === 'you_back' ? '你決定:再討論' : RT[k.verdict] || '你決定:照結論走';
     if (p.from_seat !== 'system:aibd' || !['you_ok', 'you_back'].includes(p.choice) || 'verdict' in p || p.body !== wantBody || p.reply_to !== ask.message_id) f.push('review post is not review_text of the choice: ' + p.body);
     if (!(c.marks || []).some((m) => m.member === '' && m.kind === p.choice)) f.push('the council has no ' + p.choice + ' mark');
+    const last = (d.council_states || []).slice(-1)[0] || [];
+    if (last[1] !== p.choice || last[0] !== d.steps.find((s) => s.post === p).at) f.push('the council state is not ' + p.choice + ' from the review post on');
   }
   if (d.council_ready_at < (d.steps.find((s) => s.post.council_kind === 'meeting') || {}).at) f.push('the council is read before the meeting card');
   return f;

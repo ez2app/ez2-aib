@@ -116,5 +116,7 @@ tb council-replay.cjs "      if (b.toString('latin1', 1, 4) !== 'PNG' ||" "     
 tb council-replay.cjs "  if (!['go', 'revise', 'stop'].includes(k.verdict) || kb.verdict !== k.verdict) f.push(" "  if (false) f.push(" the_council_replay_has_every_part_and_the_aibd_shapes
 # CR6 「你決定」那則的字不照 review_text 也過(18992 6da491997)
 tb council-replay.cjs "|| p.body !== wantBody ||" "||" the_council_replay_has_every_part_and_the_aibd_shapes
+# CR7 council.state 寫 aibd 沒有的(done)也過
+tb council-replay.cjs "  for (const [, st] of d.council_states || []) if (!STATES.includes(st)) f.push(" "  for (const [, st] of d.council_states || []) if (false) f.push(" the_council_replay_has_every_part_and_the_aibd_shapes
 # SV7 少一份結果也算過
 tb svg-check.cjs "    if (!r) { out.push([b.name, false, 'no result']); continue; }" "    if (!r) continue;" a_cleaner_that_lets_things_through_or_refuses_all_is_caught

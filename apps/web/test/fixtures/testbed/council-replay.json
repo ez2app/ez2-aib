@@ -6,7 +6,8 @@
   "開會卡的完整對話來自 council.answers + conclusion;互相回覆的 3 句是一般貼文，不在會議記錄裡",
   "結論貼文的 from_seat:r40w 3cbb5e9e2f 真的回 \"seat:seat:seat_…\"(threads_council 對已帶 seat: 的 by 又加一次，b58db 12-16 實測，已回 18992)。這裡放修好後該有的 \"seat:seat_…\"",
   "結論形狀照 dev_flow_council.rs Conclusion:verdict 只有 go / revise / stop;body {verdict, per_member [{member, said}], agreed, changes, not_changed [{what, why}]};結論貼文的字 = sum_text:「結論:<verdict>」+ agreed + changes(b58db 12-16 指正)",
-  "review 那則(你決定:…)照 18992 6da491997 threads_council.rs review_text / wrote:system:aibd、choice you_ok | you_back、reply_to 問題那則、沒有 verdict;一場會只寫一次。6da491997 還沒編譯過(linmini 18992-si-6da491997 排隊中),欄位若變 18992 會說"
+  "review 那則(你決定:…)照 18992 6da491997 threads_council.rs review_text / wrote:system:aibd、choice you_ok | you_back、reply_to 問題那則、沒有 verdict;一場會只寫一次。6da491997 還沒編譯過(linmini 18992-si-6da491997 排隊中),欄位若變 18992 會說",
+  "council.state 照 6da491997 dev_flow_council.rs state_of:結論出來、還沒按 = waiting_you(thread_council 開的會 you_review=true);按了「照結論開工」= you_ok;exit 照 exit_text(go ⇒ next)。之前寫的 done 不是 aibd 有的狀態(b58db 12-16 指出)"
  ],
  "seats": [
   {
@@ -317,8 +318,8 @@
   "item": "N1",
   "by": "human:andy",
   "opened_at": "2026-12-16T10:30:00+08:00",
-  "state": "done",
-  "exit": null,
+  "state": "you_ok",
+  "exit": "next",
   "settings": {
    "question": "自訂格子讓使用者上傳 SVG 圖示，要不要允許會動的(SMIL / @keyframes)?",
    "members": [
@@ -332,7 +333,8 @@
      "seat": "seat_cccc03d4e5f6a7b8"
     }
    ],
-   "summarizer": "seat_dddd04e5f6a7b8c9"
+   "summarizer": "seat_dddd04e5f6a7b8c9",
+   "you_review": true
   },
   "question": "自訂格子讓使用者上傳 SVG 圖示，要不要允許會動的(SMIL / @keyframes)?",
   "members": [
@@ -431,5 +433,15 @@
    "h": 180,
    "b64": "iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAIAAABqhmJGAAADI0lEQVR42u3ZsQ2AMAxFwcwAEjNQUFKmzhAMwZyMxQ5psM1Jb4Ef+aq0/TglJa15AglgSQBLAlgCWBLAkgCWBLAEsCSAJQEsASwJYEkASwJYAlgSwJIAlgSwBLAkgCVNA17WTVLSAJYAlgSwJIAlgCUBLAlgSbOAx32VyTrrsqwD2BFYB7AjsM46gB2BddYB7AisAxhg66wD2BFYZx3AjsA66wB2BNYBDLB11gHsCKyzDmBHYB3AADtx6wB2BNZZB7AjsM46gB2BdQADbJ11ADsC66wD2BFYZx3AjsA6gB2BddYB7Aissw5gR2AdwAA7cesAdgTWWQewI7DOOoAdgXUAA2yddQA7AuusA9gRWGcdwI7AOoAdgXXWAewIrLMOYEdgHcAAW2cdwI7AOusAdgTWWQewI7AOYICtsw5gR2CddbEAS4oZwBLAkgCWBLAEsKQagH1F5F339F4m30gAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAADDDDAAAMMMMAAfwlYUswAlgCWBLAkgCWAJdUA7BvJOuv8AzsC66wD2BFYBzDA1lkHsCOwzjqAHYF11gHsCKwDGGDrrAPYEVhnHcCOwDqAAXbi1gHsCKyzDmBHYJ11ADsC6wAG2DrrAHYE1lkHsCOwzjqAHYF1ADsC66wD2BFYZx3AjsA6gAF24tYB7Aissw5gR2CddQA7AusABtg66wB2BNZZB7AjsM46gB2BdQA7AuusA9gRWGcdwI7AOoABts46gB2BddYB7Aissw5gR2AdwABbZx3AjsA66wB2BNYBDLATt+7vgCXFDGAJYEkASwJYAlhSDcC+Iqyzzj+wI7DOOv/AkgCWAJYEsCSAJYAlASwJYEkASwBLCtYLg0AUiDfgX+QAAAAASUVORK5CYII="
   }
- }
+ },
+ "council_states": [
+  [
+   152,
+   "waiting_you"
+  ],
+  [
+   180,
+   "you_ok"
+  ]
+ ]
 }

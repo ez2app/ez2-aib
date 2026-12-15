@@ -219,6 +219,8 @@ test('the_council_replay_has_every_part_and_the_aibd_shapes', () => {
   has(cut((d) => { d.steps.find((s) => s.post.council_kind === 'review').post.body = '你決定:照結論走'; }), /review_text/, 'review words not by the verdict');
   has(cut((d) => { d.steps = d.steps.filter((s) => s.post.council_kind !== 'review'); }), /0 review posts/, 'no review post');
   if (CR.at(170).council.marks.length !== 0 || CR.at(200).council.marks.length !== 1) throw new Error('marks by time');
+  if (CR.at(170).council.state !== 'waiting_you' || CR.at(200).council.state !== 'you_ok') throw new Error('state by time');
+  has(cut((d) => { d.council_states = [[152, 'done']]; }), /not one aibd has/, 'state done');
   has(cut((d) => { d.steps[1].post.mood = [['🙂', '好', '']]; }), /has no mood/, 'mood on an aibd post');
   has(cut((d) => { const m = Object.values(d.media)[0]; m.b64 = Buffer.from('not a png').toString('base64'); }), /not a PNG/, 'broken picture');
   // 照時間長出來:開會卡在最後才讀得到,表情跟著時間
