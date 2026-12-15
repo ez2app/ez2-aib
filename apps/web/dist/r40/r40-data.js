@@ -17,6 +17,7 @@
     'flow.date': { why: 'not_wired', say: '開發流程外掛那一列的日期與項數' },
     'people.role': { why: 'no_backend', say: '人的角色(寫程式 / 審查 / 驗收);人格卡沒有這一欄' },
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
+    'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
@@ -99,7 +100,7 @@
   const act = async (b) => {
     const r = await fetch('/api/v1/act', { method: 'POST', headers: { Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }, body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(j.code || ('HTTP ' + r.status)); e.code = j.code; throw e; }
+    if (!r.ok) { const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; throw e; } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
     return j;
   };
   /** 五碼 → 完整 seat_id:畫面照 r40b 顯示五碼,送出時換回完整的(對話層也讀這張) */
@@ -157,6 +158,15 @@
     if (live) draw();
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
+    // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫
+    const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了' };
+    // 沒開成的那一位:按一下就用同一組設定重開(9ad07 12-15 急件 b)
+    document.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest && e.target.closest('[data-room]'); if (!b) return;
+      const i = S.open.findIndex((x) => x.k === b.dataset.room && x.st === 'bad'); if (i < 0 || !S.open[i].re) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      const a = S.open[i].re; S.open.splice(i, 1); openAll([a]);
+    }, true);
     openAll = function (L) {
       // 已經開著的舊席(含上面那段把在跑的席放進來的)不再放第二次,只換到對話
       L = L.filter((a) => a.seat === 'new' || !S.open.some((o) => o.code === a.seat && o.st !== 'bad'));
@@ -165,7 +175,7 @@
         if (!SDS || S.open.length && L.length === 1) { openTo('p:'); if (a.pj) openTo('p:' + a.pj); }
         const tmp = a.seat === 'new' ? 'n' + Math.random().toString(16).slice(2, 6) : a.seat;
         if (a.seat === 'new' && catOf(SD.in['h:' + a.u] || '')) SD.in['a:' + tmp] = SD.in['h:' + a.u];
-        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: modelName(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait' });
+        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: modelName(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait', re: a });
         return { k, a, tmp };
       });
       S.room = ''; S.as.clear(); sdKeep(); close(); to('talk');
@@ -186,7 +196,7 @@
         }, (e) => {
           if (S !== me) return;
           const o = S.open.find((x) => x.k === k); if (!o) return;
-          o.st = 'bad'; notify(o.n + ' 沒有開成', String(e.code || e.message || e), k); draw();
+          o.st = 'bad'; o.err = String(e.code || e.message || e); notify(o.n + ' 沒有開成', (OPEN_WHY[o.err] || o.err) + '。在左邊那一位上按一下就重試', k); draw();
         });
       });
     };

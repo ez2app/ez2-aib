@@ -90,6 +90,16 @@ js = once(js, "${p.k?` · ${p.k} 位 AI 做過`:''}", "${p.k?` · ${p.k==='—'?
 js = once(js, "<dd>${a.role?ROLES[a.role]:'還沒設'}</dd>", "<dd>${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>", 'S15a');
 js = once(js, "安裝於 ${VN.at}", "安裝於 ${VN.at||r40data.todo('ver.at')}", 'S15b');
 js = once(js, "'安裝於 '+VN.at", "'安裝於 '+(VN.at||r40data.todo('ver.at'))", 'S15c');
+// S16(9ad07 12-15 急件:全新用戶開席卡「開啟中…」):
+//  a 全新用戶不用 r40b 的假人格 aib000/001/002(aibd 沒有 001、002;有卡片檔時連 000 都不收),用 aibd /personas 真的那幾位;一位都沒有才退回內建 aib000
+//  b 開席失敗(st='bad')要說沒開成、可以按一下重試,不能永遠「開啟中…」
+js = once(js, "A:(real?D.people:NEWP).map(", "A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(", 'S16a');
+js = once(js, "sst=o=>{if(o.st!=='ok')return['load','開啟中…'];", "sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];if(o.st!=='ok')return['load','開啟中…'];", 'S16b');
+// S17(9ad07 12-15):真資料下不放假字、不放假指紋
+//  a 對話框的開場白是 r40b 假對話用的(「…(預覽的假回覆)」),產品沒有人讀它 ⇒ 整段拿掉
+//  b 權限切換的「按指紋(模擬)」會假裝改了權限 ⇒ 換成「還沒接上」(perm.switch),不接 data-pmok
+js = once(js, ",hi:(o.pj?`我是${o.n},已經接上「${T(o.pj)}」。要從哪裡開始?`:`我是${o.n}。想聊什麼?`)+'(預覽的假回覆)'}", '}', 'S17a');
+js = once(js, '<button class="s g" data-pmok>按指紋(模擬)</button>', '<button class="s g" data-todo="perm.switch">按指紋</button>', 'S17b');
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;

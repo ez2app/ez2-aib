@@ -74,6 +74,12 @@ k shell.js "(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p
 k r40-extra.css ":root{--bar:0px}" ":root{--bar:54px}"
 # RS30 角色後端沒有,卻寫「還沒設」充數(r40_todo_marked_people)
 k shell.js "<dd>${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>" "<dd>${a.role?ROLES[a.role]:'還沒設'}</dd>"
+# RS31 全新用戶又用 r40b 的假人格 aib000/001/002,開席 persona_missing、一直「開啟中…」(r40_newuser_real_personas;9ad07 12-15 急件)
+k shell.js "A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(" "A:(S0real?D.people:NEWP).map("
+# RS32 開席失敗又畫成「開啟中…」(r40_open_fail_retry)
+k shell.js "sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];" "sst=o=>{"
+# RS33 假指紋又回來(r40_no_fake_words)
+k shell.js '<button class="s g" data-todo="perm.switch">按指紋</button>' '<button class="s g" data-pmok>按指紋(模擬)</button>'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
