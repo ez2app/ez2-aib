@@ -12883,6 +12883,14 @@ lateChecks.push((async () => {
   ok(fjs.includes('const R=r40flow.R;') && !/const R=\{"rb"/.test(fjs) && !fjs.includes('"spend": [['), 'reason: r40_flow_fake_data');
   { const fh = r('flow.html'), fd = r('r40-flow-data.js');
     ok(!/<script src="(flow|meet40)\.js">/.test(fh) && fd.includes("await boot('meet40.js'); await boot('flow.js');"), 'reason: r40_flow_waits_for_data'); }
+  // afb95 c4f1799fb1 N1:流程頁的收信處真的跑一次 —— 同源、外框送來的 {fl} 會讀到資料;外站或別的框送來的,連 e.data 都不讀
+  { const fj = r('flow.js'), i = fj.indexOf("addEventListener('message',");
+    let d = 0, j = i + "addEventListener".length;
+    for (; j < fj.length; j++) { const ch = fj[j]; if (ch === "'" || ch === '"' || ch === '`') { for (j++; j < fj.length && fj[j] !== ch; j++) if (fj[j] === '\\') j++; continue; } if (ch === '(') d++; else if (ch === ')' && --d === 0) break; }
+    let H = null; const P = {}, O = 'http://127.0.0.1:7777';
+    vm.runInNewContext(fj.slice(i, j + 1), { addEventListener: (t, f) => { if (t === 'message') H = f; }, location: { origin: O }, parent: P });
+    const hit = (origin, source) => { let read = 0; try { H({ origin, source, get data() { read++; return {}; } }); } catch (e) { /* 讀到以後的步驟在 vm 裡沒有 DOM */ } return read > 0; };
+    ok(typeof H === 'function' && hit(O, P) && !hit('https://evil.example', P) && !hit(O, {}), 'reason: r40_flow_pm_same_origin_passes'); }
   // afb95 REVIEW-r40b-postmessage M1 / M2:r40 三層 postMessage 送收都只認同源(r40-pm.mjs)
   { const dir = path.join(__dirname, '../dist/r40'), L = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]);
     let star = 0, sends = 0, calls = 0, bad = [];

@@ -62,6 +62,8 @@ k flow.js "if(e.origin!==location.origin||e.source!==parent)return;" "if(e.origi
 k shell.js '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>' '<span>${d.n}.${i+1} ${esc(x)}</span>'
 # RS24 對話資料收外框的信不核 origin(r40_pm_recv_origin)
 k r40-chat-data.js "if (e.source !== parent || e.origin !== location.origin || !e.data) return;" "if (e.source !== parent || !e.data) return;"
+# RS25 流程頁 origin 核反,外框送的 {fl} 收不到(r40_flow_pm_same_origin_passes;afb95 N1)
+k flow.js "if(e.origin!==location.origin||e.source!==parent)return;" "if(e.origin===location.origin||e.source!==parent)return;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
