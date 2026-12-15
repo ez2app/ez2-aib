@@ -11073,7 +11073,13 @@ const shortcutChecks = (async () => {
     const an = cx.F.tlAnchor(T); // 最上面看得到的是 c(200–300,捲到 250 ⇒ 離頂 -50)
     T.children.forEach((c) => { c.y += 60; }); // 上面多了 60 px(前面那幾則變高)
     const d = cx.F.tlAnchorBack(T, an);
-    const back = an && an.k === 'c' && d === 60 && T.scrollTop === 310 && cx.tlScrolled.y === 310;
+    const back = an && an.k === 'd' && d === 60 && T.scrollTop === 310 && cx.tlScrolled.y === 310;
+    // 只露一截的 c 變矮 38 px(收起):錨在 d(上緣在畫面裡的第一則),d 留在原位(9ad07 12-15 補驗共同對話 −38 px)
+    T.getBoundingClientRect = () => ({ top: 0, bottom: 100 }); const an2 = cx.F.tlAnchor(T); T.children[2].h -= 38; T.children[3].y -= 38; const d2 = cx.F.tlAnchorBack(T, an2);
+    ok(an2 && an2.k === 'd' && d2 === -38 && T.children[3].getBoundingClientRect().top === an2.off, 'reason: tl_anchor_row_starting_in_view ' + JSON.stringify({ k: an2 && an2.k, d2 }));
+    // 一則就比整個畫面高(上緣在畫面上面、下一則在畫面下面):錨它自己
+    T.scrollTop = 0; T.children[0].h = 400; T.children[1].y = 400; T.getBoundingClientRect = () => ({ top: 0, bottom: 100 }); T.scrollTop = 50; const an3 = cx.F.tlAnchor(T);
+    ok(an3 && an3.k === 'a', 'reason: tl_anchor_tall_row_itself ' + (an3 && an3.k)); T.children[0].h = 100; T.children[1].y = 100; T.scrollTop = T.scrollTop; T.getBoundingClientRect = () => ({ top: 0 });
     cx.S.tlFreeK = cx.F.tlLastKey(T); const add = (k, cls) => { const r = row(k, 0, 10, cls); r.parentNode = T; T.children.push(r); T.childElementCount++; };
     add('e'); add('f', 'wk in mine'); add('g');
     const n = cx.F.tlNewN(T);

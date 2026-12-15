@@ -53,6 +53,8 @@ w "        return () => r.mk(open); // 交函式給 tlCap" "        return r.mk(
 w "    if (Math.abs(d) >= 1) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }" "    if (false) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }"
 # TP22 「回到最新」不寫新進來幾則(tl_reading_up_anchor_and_new_count)
 w "w = n > 0 ? uiW('tl_new').replace('{n}', n) : uiW('tl_end');" "w = uiW('tl_end');"
+# TP26 往上看時錨在只露一截的那則(它變矮,正在讀的那則就被推走)(tl_anchor_row_starting_in_view)
+w "      if (r.top >= top - 1) return part && r.top >= tr.bottom ? part : a;" "      return a;"
 # TP23 席窗往上看時,新的一段進來,原本開著的最新一段照樣收(sf_reading_up_keeps_open)
 w "if (was[scope] && was[scope] !== newest) { if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; }" "if (was[scope] && was[scope] !== newest) { delete O[was[scope]]; }"
 # TP24 回到最新不還原往上看時留開的段(sf_back_to_end_folds_kept)

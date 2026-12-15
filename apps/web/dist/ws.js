@@ -6429,10 +6429,17 @@
     return n;
   }
   // 往上看時重畫:記下畫面最上面那一則和它離頂多遠,畫完把它放回同一個位置(不靠瀏覽器的 overflow-anchor:Safari 沒有)
+  // 錨點 = 第一則「上緣在畫面裡」的(正在讀的那則);上緣在畫面外、只露一截的那則自己變高變矮也算在上面、一起補回
+  // (9ad07 12-15 補驗:共同對話 >200 則,錨在只露 1 px 的那則上,它變矮 38 px,正在讀的那則就被往上推 38 px)。整個畫面只有一則跨過去時才錨它
   function tlAnchor(t) {
-    const top = t.getBoundingClientRect().top;
-    for (const c of t.children) { if (c.getAttribute('data-tlend') != null) continue; const r = c.getBoundingClientRect(); if (r.bottom > top + 1) return { el: c, k: tlRowK(c), off: r.top - top }; }
-    return null;
+    const tr = t.getBoundingClientRect(), top = tr.top; let part = null;
+    for (const c of t.children) {
+      if (c.getAttribute('data-tlend') != null) continue; const r = c.getBoundingClientRect(); if (r.bottom <= top + 1) continue;
+      const a = { el: c, k: tlRowK(c), off: r.top - top };
+      if (r.top >= top - 1) return part && r.top >= tr.bottom ? part : a;
+      if (!part) part = a;
+    }
+    return part;
   }
   function tlAnchorBack(t, a) {
     let c = a.el && a.el.isConnected && a.el.parentNode === t ? a.el : null;
