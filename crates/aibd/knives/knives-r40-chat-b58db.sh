@@ -137,8 +137,8 @@ k r40/r40-acct.js "    rmAt = r.del;" "    rmAt = r.del; rmGo();"
 k ws.js "    if (Number(a.disabled_at) > 0) { const d = Number(a.disabled_at); return { w: '已停用 · '" "    if (false) { const d = Number(a.disabled_at); return { w: '已停用 · '"
 # CK64 停用確認窗不說在用它的 AI 什麼時候才斷(ar_disable_confirm_words)
 k ws.js "現在有 \${using} 位 AI 在用它:只停用不停席,它們\${when}。" "現在有 \${using} 位 AI 在用它。"
-# CK65 r40 按緊急停用不先確認就送(r40_acct_disable_flow)
-k r40/r40-acct.js "    box.querySelector('[data-r40dzno]').focus();" "    box.querySelector('[data-r40dzno]').focus(); dzGo();"
+# CK65 r40 按緊急停用不先確認就送(r40_acct_disable_dry;12-16 起停用窗先跑 dry,看完才送:dry 回來就直接送 ⇒ 窗沒留著、只該有 dry 那一筆)
+k r40/r40-acct.js "    z.loading = false; dzDraw();" "    z.loading = false; dzDraw(); dzGo();"
 # CK66 r40 停用的帳號還出「緊急停用」而不是「重新啟用」(r40_acct_disable_rows)
 k r40/r40-acct.js "(r.dz.off ? \`<button type=\"button\" data-r40en=" "(false ? \`<button type=\"button\" data-r40en="
 # CK67 這一輪的用量沒畫在最後一張文字卡(turn_usage_not_on_last_card;18992 081c57d44b,Andy 12-15)
@@ -341,7 +341,7 @@ k r40/r40-extra.css "--gold-ink:#fff;--gold-tx:#1a56a8}" "--gold-ink:#fff}"
 # CK170 算力來源小標不照實際上色(到上限 / 快用完也畫綠)(r40_src_tag_kinds;9ad07 SPEC-host-plugin-seat-source A)
 k r40/r40-src.js "const st = atLimit(a) ? 'lim' : away || nearLimit(a) ? 'warn' : 'ok';" "const st = 'ok';"
 # CK171 讀不到這一席的來源還留一個空小標的位子不藏(r40_src_unknown_hidden)
-k r40/r40-src.js "if (!x) return \`<span class=\"r40src\" data-r40src=\"\${esc(id)}\" hidden></span>\`;" "if (!x) return '<span class=\"r40src\"></span>';"
+k r40/r40-src.js "if (!x) return \`<span class=\"r40src\" data-r40src=\"\${esc(id)}\" hidden></span>\` + bdg(id);" "if (!x) return '<span class=\"r40src\"></span>' + bdg(id);"
 # CK172 指定那組到上限、暫用下一組不出警告色(r40_src_pinned_away)
 k r40/r40-src.js "const away = !!P && (P.state === 'pin_full' || P.state === 'pin_gone');" "const away = false;"
 # CK173 選「預設」不送 id:null(r40_src_pin_act;18992 seat_acct_pin)
