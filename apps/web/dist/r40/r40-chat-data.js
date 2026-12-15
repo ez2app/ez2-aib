@@ -71,7 +71,7 @@
   window.__atBad = (v) => {
     const L = [...String(v || '').matchAll(AT)].map((m) => m[1]);
     if (!L.length) return '';
-    const hit = (t) => SE.some((s) => t.startsWith(s.n) || t.startsWith(s.id)) || (window.__isAll && window.__isAll('@' + t));
+    const hit = (t) => SE.some((s) => t.startsWith(s.n) || t.startsWith(s.id) || t.startsWith('seat_' + s.id)) || (window.__isAll && window.__isAll('@' + t));
     const bad = L.filter((t) => !hit(t));
     return bad.length ? `沒有 @ 到在場的席:${bad.map((t) => '@' + t).join(' ')} 不在這一間,這句沒送;不 @ 就是說給全部 ${SE.length} 位` : '';
   };

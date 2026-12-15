@@ -12741,6 +12741,19 @@ lateChecks.push((async () => {
   ok(ws.includes("if (blk.includes('\"type\":\"models.changed\"')) mdlReread();"), 'reason: agy_models_event_not_heard');
   lateChecks.push((async () => { for (const open of [true, false]) { const n = [], d = vmA.createContext({ S: { add: open ? {} : null }, soft: (x) => x, get: async (u) => { n.push(u); return { new: 1 }; }, render: () => n.push('render'), renderSoft: () => n.push('soft') }); vmA.runInContext(one('  async function mdlReread() {') + 'this.f = mdlReread;', d); await d.f(); ok(n.join() === '/api/v1/version,' + (open ? 'render' : 'soft') && d.S.version.new === 1, 'reason: agy_models_dialog_not_drawn ' + n.join()); } })());
 }
+// ---------- r40 對話層 M2(b58db 12-15;9ad07 定:不 @ = 在場全部;@ 對不上照產品擋;aeb5c e5d6aaebb M:@seat_<16 碼> 也是點到)----------
+{
+  const pr = (f) => fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', f), 'utf8');
+  const cd = pr('r40-chat-data.js'), cg = pr('chat-group40.js');
+  const at = cd.match(/const AT = [^\n]*\n[\s\S]*?window\.__atBad = \(v\) => \{[\s\S]*?\n  \};/);
+  ok(!!at, 'reason: r40_m2_atbad_missing');
+  const box = { window: {}, SE: [{ id: 'd0e06', n: 'AIB 本人核准安全工程師' }, { id: 'ab12c', n: '小明' }] };
+  vm.runInNewContext(at[0], box);
+  const bad = box.window.__atBad;
+  ok(bad('@seat_d0e06aaaaaaaaaaa 看一下') === '' && bad('@d0e06 看') === '' && bad('@小明 看') === '' && bad('沒有 at') === '', 'reason: r40_m2_at_seat_full_id_blocked');
+  ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
+  ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
+}
 // ---------- 新外框是唯一入口、不假裝存、四語(9ad07 12-15 PLAN-8小時換主版;39ac5)----------
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
