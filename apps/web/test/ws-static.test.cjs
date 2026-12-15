@@ -14277,6 +14277,30 @@ lateChecks.push((async () => {
   const b1 = A.body() || ''; err = { body: { reason: 'keys_first_off_already' } }; await A._kfGo('claude', false);
   ok(b1.includes('沒打開 Key 優先:這一家還沒有 API Key 帳號') && (A.body() || '').includes('Claude 本來就是訂閱優先'), 'reason: r40_acct_kf_why');
 })());
+// 席實際用的帳號與要本人按才換的席(18992 d6db661e8a,9ad07):接力卡先讀 seat_running 再讀 seat_accounts;seat_relay_owner 的席不寫自動輪替;r40 幾位在用照 seat_running 數
+{
+  const a0 = ws.indexOf('  function limitCardHtml('), b0 = ws.indexOf('\n  }\n', a0), src = ws.slice(a0, b0 + 4) + ws.slice(ws.indexOf('  function arUsing('), ws.indexOf('\n  }\n', ws.indexOf('  function arUsing(')) + 4);
+  const metaAsk = [];
+  const sb = { S: { ar: { d: { seat_running: { s1: 'claude:k', s3: 'claude:k2' }, seat_accounts: { s1: 'claude:first', s2: 'claude:first', s3: 'claude:first' }, seat_relay_owner: ['s1'] } }, acu: { rows: [] }, sending: false },
+    esc: (x) => String(x), ACU_ENGINE: {}, askLang: () => 'zh-TW', arOn: () => true, arInUse: () => ({ id: 'claude:k2', label: '備用 Key', method: 'api_key' }),
+    acuMetaFor: (k) => { metaAsk.push(k); return { account: k, plan: '', renews: '' }; }, achMini: () => '', isBillingOrKeyError: () => false, out: null };
+  vm.createContext(sb); vm.runInContext(src + '\nout = limitCardHtml;', sb);
+  const own = sb.out('claude', 'Claude', 'limit', 's1'), auto = sb.out('claude', 'Claude', 'limit', 's2'), same = sb.out('claude', 'Claude', 'limit', 's3');
+  ok(metaAsk[0] === 'claude:k' && own.includes('🔄 下一組可用帳號：備用 Key') && own.includes('<div class="qlfoot">這一席不會自動換帳號，要你按「立即切換」才會換</div>') && !own.includes('自動輪替') && own.includes('data-qlswitch="s1"')
+    && auto.includes('🔄 已自動輪替到下一組可用帳號：備用 Key') && auto.includes('qlfoot') && !same.includes('qlcard relay'), 'reason: relay_card_seat_running ' + own.slice(-300));
+  ok(ws.includes("seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : {}, seat_relay_owner: r && Array.isArray(r.seat_relay_owner)"), 'reason: relay_card_fields_kept');
+  // 舊頁的帳號框(arHtml)幾位在用也照 seat_running 數(9ad07:正式換版前客戶還在用舊頁)
+  vm.runInContext('out = arUsing;', sb);
+  const U = sb.out, AF = { id: 'claude', first: true, seats_using: 5 }, AK = { id: 'claude:k', seats_using: 0 };
+  const u1 = [U('claude', AF), U('claude', AK)];
+  sb.S.ar.d = { seat_running: {} }; const u0 = [U('claude', AF), U('claude', AK)];
+  ok(u1[0] === 0 && u1[1] === 1 && u0[0] === 5 && u0[1] === 0 && (ws.match(/arUsing\(pv, a\)/g) || []).length === 4 && !ws.includes('Number(a.seats_using) > 0 ? (a.first'), 'reason: ar_using_seat_running ' + JSON.stringify([u1, u0]));
+  const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), box = { window: {}, document: { querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 };
+  vm.createContext(box); vm.runInContext(ac, box);
+  const P = [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 5, usage: [] }, { id: 'claude:k', label: 'K', method: 'api_key', seats_using: 0, usage: [] }] }];
+  const R1 = box.window.r40acct._rows({ providers: P, seat_running: { s1: 'claude:first', s2: 'claude:k', s3: 'claude:k' } }, 0), R0 = box.window.r40acct._rows({ providers: P }, 0);
+  ok(R1[0].dz.using === 1 && R1[1].dz.using === 2 && R0[0].dz.using === 5 && R0[1].dz.using === 0, 'reason: r40_acct_using_seat_running ' + JSON.stringify([R1.map((r) => r.dz.using), R0.map((r) => r.dz.using)]));
+}
 // R2:這次讀才截掉的那一行(payload.truncated + line_bytes)收成一行「點開讀全文」,工具列寫「結果很長」;存的時候就截的(cut)照舊
 {
   const fnSrc = (name) => { const a = ws.indexOf('  function ' + name + '('); const b = ws.indexOf('\n  }\n', a); return a >= 0 && b > a ? ws.slice(a, b + 4) : ''; };

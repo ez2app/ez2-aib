@@ -21,8 +21,13 @@
   const RL = { claude: 1, codex: 1, grok: 1, copilot: 1, agy: 1 };
   const week = (a) => (Array.isArray(a.usage) ? a.usage : []).find((x) => x && (x.name === 'seven_day' || x.window === '7d') && typeof x.used_pct === 'number') || null;
 
+  // 幾位在用(18992 d6db661e8a,9ad07):acct_list 有 seat_running {席: 帳號 id}(席實際開程式用的帳號)就照它數;舊 aibd 才讀 seats_using
+  function usingN(pv, a, SR) {
+    if (SR) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;
+    return Number(a.seats_using) > 0 ? Number(a.seats_using) : 0;
+  }
   /** 一列:{n 名稱, s 狀態字, c ok | bad | dim, p 每週剩幾 %(條的長度), note 小字} */
-  function row(pv, a, k, nowS) {
+  function row(pv, a, k, nowS, SR) {
     const n = (NAME[pv] || pv) + ' ' + (a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)));
     const del = !a.first ? { pv, id: a.id, label: a.label || '帳號 ' + (k + 1), key: a.method === 'api_key' } : null;
     const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, label: a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)), browser: typeof a.browser === 'string' ? a.browser : '' } : null;
@@ -30,7 +35,7 @@
     const notes = [];
     if (w && w.stale === true && Date.parse(w.observed_at || '') > 0) notes.push(md(Date.parse(w.observed_at)) + ' ' + hm(Date.parse(w.observed_at) / 1000) + ' 量的');
     // 緊急停用(18992 42e4ee1177):停用的 aibd 也報 state limit,先看 disabled_at
-    const dz = { pv, id: a.id, label: a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)), key: a.method === 'api_key', using: Number(a.seats_using) > 0 ? Number(a.seats_using) : 0, off: Number(a.disabled_at) > 0 };
+    const dz = { pv, id: a.id, label: a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)), key: a.method === 'api_key', using: usingN(pv, a, SR), off: Number(a.disabled_at) > 0 };
     if (dz.off) return { n, s: '已停用 · ' + when(Number(a.disabled_at), nowS), c: 'bad', p: 0, note: notes.join(' · '), rl, del, dz };
     if (a.state === 'relogin') return { n, s: '要重綁', c: 'bad', p: left || 0, note: notes.join(' · '), rl, del, dz };
     if (a.state === 'limit' || left === 0) {
@@ -42,10 +47,10 @@
   }
   /** acct_list → 照接力順序的一份清單(每家照自己的順序,家與家照 aibd 給的順序) */
   function rows(d, nowS) {
-    const L = [];
+    const L = [], SR = d && d.seat_running && typeof d.seat_running === 'object' && !Array.isArray(d.seat_running) && Object.keys(d.seat_running).length ? d.seat_running : null;
     for (const P of (d && Array.isArray(d.providers) ? d.providers : [])) {
       if (!P || typeof P.provider !== 'string' || !Array.isArray(P.accounts)) continue;
-      P.accounts.filter((a) => a && typeof a.id === 'string').forEach((a, k) => L.push(row(P.provider, a, k, nowS)));
+      P.accounts.filter((a) => a && typeof a.id === 'string').forEach((a, k) => L.push(row(P.provider, a, k, nowS, SR)));
     }
     return L;
   }
@@ -139,7 +144,7 @@
   async function load() {
     if (ST.busy || !ST.act) return;
     ST.busy = true;
-    try { const r = await ST.act({ type: 'acct_list' }); ST.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers : [] }; ST.err = ''; }
+    try { const r = await ST.act({ type: 'acct_list' }); ST.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers : [], seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : null }; ST.err = ''; }
     catch (e) { const c = (e && e.code) || ''; ST.err = /unknown|not_found|HTTP 404/.test(c) ? 'old' : c || '連不上'; }
     ST.busy = false; ST.at = Date.now();
     repaint();

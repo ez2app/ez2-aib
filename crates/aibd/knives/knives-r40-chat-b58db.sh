@@ -294,3 +294,9 @@ k r40/r40-acct.js "if (c === 'keys_first_off_already') { ST.msg = N + ' 本來�
 k r40/r40-extra.css "--gold2:#8ac2ff;--gold3:#3596e7;" "--gold2:#8ac2ff;"
 # CK142 小工具列的框線寫死金色(r40_look_accent_set)
 k r40/widgets/r40-widgets.css ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);" ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;"
+# CK143 舊頁帳號框的幾位在用不照 seat_running 數(ar_using_seat_running;9ad07 12-15 舊頁客戶還在用)
+k ws.js "    if (SR && typeof SR === 'object' && Object.keys(SR).length) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;" "    if (false) return 0;"
+# CK144 停用確認的在用位數不照 seat_running(ar_using_seat_running)
+k ws.js "      const using = arUsing(pv, a);" "      const using = Number(a.seats_using) > 0 ? Number(a.seats_using) : 0;"
+# CK145 r40 幾位在用不照 seat_running 數(r40_acct_using_seat_running)
+k r40/r40-acct.js "    if (SR) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;" "    if (false) return 0;"

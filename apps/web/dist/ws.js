@@ -3598,6 +3598,12 @@
     return `<div class="arsum">${dot ? `<span class="hd ${dot}" aria-hidden="true"></span>` : ''}<span>${esc(w)}</span></div>`;
   }
   function arMenuTog(key) { if (!S.ar) return; S.ar.menu = S.ar.menu === key ? '' : key; render(); }
+  // 幾位在用(9ad07 12-15,18992 22026f80a4):acct_list 有 seat_running {席: 帳號 id}(席的程式開時實際用的帳號)就照它數;舊 aibd 才讀 seats_using
+  function arUsing(pv, a) {
+    const SR = S.ar && S.ar.d && S.ar.d.seat_running;
+    if (SR && typeof SR === 'object' && Object.keys(SR).length) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;
+    return Number(a.seats_using) > 0 ? Number(a.seats_using) : 0;
+  }
   function arHtml(pv) {
     if (!arHas('acct_list') || !S.ar || !S.ar.d) return '';
     if (!S.ar.d.plugin_on) return '<div class="arbox off"><span class="arnote">要先登入好多組帳號、用到上限自動接替:到「外掛」打開「多帳號接力」</span></div>';
@@ -3607,7 +3613,7 @@
       const key = pv + ':' + a.id, how = a.method === 'api_key' ? 'Key' + (a.key_last4 ? '…' + String(a.key_last4).slice(-4) : '') : 'OAuth';
       const st = arState(a, inUse, nowS), name = a.label || (a.first ? '原本的登入' : a.id);
       const guard = a.guard === 'differs' ? '主設定改過,下次開席前會自動重連一次帳號夾' : a.guard === 'missing' ? '守門設定缺了,下次開席前會自動補連' : '';
-      const tip = (a.first ? '這台原本的登入' : '') + (Number(a.seats_using) > 0 ? (a.first ? ' · ' : '') + Number(a.seats_using) + ' 席在用' : '');
+      const tip = (a.first ? '這台原本的登入' : '') + (arUsing(pv, a) > 0 ? (a.first ? ' · ' : '') + arUsing(pv, a) + ' 席在用' : '');
       const relog = a.method !== 'api_key' && RELOG_NAME[pv] && arHas('provider_relogin');
       const m = [];
       if (canMove) m.push(`<button type="button" class="k" data-armv="${esc(key)}:-1"${i === 0 ? ' disabled' : busy}>往前</button><button type="button" class="k" data-armv="${esc(key)}:1"${i === L.length - 1 ? ' disabled' : busy}>往後</button>`);
@@ -3622,7 +3628,7 @@
         : arHas('acct_disable') ? `<button type="button" class="k n" data-ardis="${esc(key)}"${busy}>緊急停用</button>` : '<button type="button" class="k" disabled title="緊急停用:這一版 AIB 還沒有(後端設計中)">緊急停用</button>';
       const direct = A.del === key || A.dis === key ? '' : `<div class="arsub ardo">${stopB}${!a.first && arHas('acct_remove') ? `<button type="button" class="k" data-ardel="${esc(key)}"${busy}>刪除</button>` : ''}</div>`;
       // 停用的確認(不要指紋,一般確認):寫清楚只停用不停席時,在用它的 AI 什麼時候才斷(DESIGN-acct-disable §3、9ad07 12-15);「一併停下」等 afb95 定
-      const using = Number(a.seats_using) > 0 ? Number(a.seats_using) : 0;
+      const using = arUsing(pv, a);
       const when = a.method === 'api_key' && pv === 'claude' ? '要等它下一次拿 Key 才斷(閒置時不會斷)' : '會照跑到這一輪結束,下次開席、重開或接力才不再用它';
       const dis = A.dis === key ? `<div class="arsub"><span class="skdel">緊急停用「${esc(name)}」?新開的席、接力都不再用它。${using ? `現在有 ${using} 位 AI 在用它:只停用不停席,它們${when}。` : '現在沒有 AI 在用它。'}之後要再用,按「重新啟用」(要本人驗證)。</span><button type="button" class="k n" data-ardisok="${esc(key)}"${busy}>確定停用</button>${using ? '<button type="button" class="k" disabled title="一併停下在用它的 AI:這一版 AIB 還沒有">一併停下這幾位</button>' : ''}<button type="button" class="k" data-ardis="">取消</button></div>` : '';
       const del = A.del === key ? `<div class="arsub"><span class="skdel">確定刪除「${esc(name)}」?這組的登入${a.method === 'api_key' ? '與金鑰' : ''}會真的刪掉,不能救回</span><button type="button" class="k n" data-ardelok="${esc(key)}"${busy}>確定刪除</button><button type="button" class="k" data-ardel="">取消</button></div>` : '';
