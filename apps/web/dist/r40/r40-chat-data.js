@@ -152,6 +152,7 @@
   async function putImgs(L) {
     const ids = [];
     for (const u of L) {
+      if (SHOT_ID.test(u) && IMG[u]) { ids.push(u); continue; } // 截圖鈕截的:aibd 截圖時已經存好了(screen_capture 回 media_id)
       const m = /^data:([^;,]+);base64,/.exec(u); if (!m) throw new Error('這張圖讀不到');
       const r = await act({ type: 'media_put', data_base64: u.slice(u.indexOf(',') + 1), mime: m[1] });
       if (!r || !r.media_id) throw new Error('AIB 沒回圖');
@@ -185,9 +186,46 @@
     if (r) b.reply_to = r.id;
     let reNote = '';
     const send = () => { b.thread_id = tid; return act(b).catch((e) => { if (b.reply_to && e && e.code === 'field_not_allowed') { delete b.reply_to; reNote = ';引用那一句這一版還沒接上,只送了字'; return act(b); } throw e; }); };
-    members().then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }) : null))
-      .then(() => send().catch((e) => { if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); } throw e; }))
-      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡' + reNote, reNote ? 'err' : ''); }, (e) => { say(); wsSay(e && e.code === 'too_many' ? `沒送出:共同對話一間最多 ${ROOM_MAX} 位 AI,這一間開了 ${known(SE).length} 位;先關掉幾位再送` : '沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
+    // 39ac5 12-16(9ad07,盤點 ❌ 6):圖存不進去 / aibd 不收這幾張圖 ⇒ 字照送,提示列明說圖沒送出;只有圖、沒有字 ⇒ 整句沒送,照實說
+    let imgNote = '';
+    const noImg = (e) => { imgNote = ';圖沒送出(' + ((e && (e.code || e.message)) || '不明') + '),只送了字'; if (body === IMG_ONLY) throw e; delete b.media; };
+    members().then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }, noImg) : null))
+      .then(() => send().catch((e) => { if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); } if (b.media && body !== IMG_ONLY && e && (e.status === 400 || e.status === 403 || /media|picture|attach/.test(String(e.code || '')))) { noImg(e); return send(); } throw e; }))
+      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡' + reNote + imgNote, reNote || imgNote ? 'err' : ''); }, (e) => { if (body === IMG_ONLY && imgs.length && !(e && e.code === 'too_many')) { for (const k of imgs) if (window.__compose) window.__compose.add(k); wsSay('沒送出:圖送不進去(' + ((e && (e.code || e.message)) || '不明') + '),圖還放著,可以再送一次', 'err'); return; } say(); wsSay(e && e.code === 'too_many' ? `沒送出:共同對話一間最多 ${ROOM_MAX} 位 AI,這一間開了 ${known(SE).length} 位;先關掉幾位再送` : '沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
+  };
+
+  /* 共同對話的 📸(39ac5 12-16,9ad07:盤點 ❌ 6,原本只塞一個 'shot' 字串、送出時整句沒了):
+     跟單席對話同一條路(ws.js ctShot):aibd 有 screen_capture ⇒ 叫 aib-capture 在螢幕上拖框選,回來的 media_id 已經存在 aibd,
+     放進要送的圖;沒有 ⇒ 瀏覽器自己的分享螢幕(getDisplayMedia)截一張;都沒有 ⇒ 說怎麼用系統截圖貼上。標註窗是單席才有的,這裡不開 */
+  const SHOT_ID = /^[A-Za-z0-9_-]{6,80}$/;
+  const SHOT_WORD = { capture_busy: '上一張還在截,截完再按', screen_permission_needed: '截圖要先在系統設定打開 AIB 的「螢幕錄製」權限', aibd_has_screen_permission: '截圖要先在系統設定打開 AIB 的「螢幕錄製」權限' };
+  const SHOT_SELF = '改用 ⌘⇧4(Mac)或 Win+Shift+S(Windows)截好,在輸入框貼上';
+  let shooting = false, capOk = null;
+  const canShot = async () => { if (capOk === null) { try { const v = await api('GET', '/api/v1/version'), a = v && v.capabilities && v.capabilities.acts; capOk = Array.isArray(a) ? a.includes('screen_capture') : false; } catch (e) { return false; } } return capOk; };
+  const shotPut = (id, u) => { IMG[id] = u; try { sessionStorage.setItem(imgKey(id), u); } catch (e) { /* 太大就只留在這一頁 */ } if (window.__compose) window.__compose.add(id); };
+  window.__r40Shot = async () => {
+    if (shooting) return; shooting = true;
+    try {
+      if (await canShot()) {
+        wsSay('📸 在螢幕上拖框選一塊(按空白鍵改選視窗、Esc 取消)');
+        const r = await act({ type: 'screen_capture' });
+        if (r && r.result === 'capture_cancelled') { wsSay('已取消截圖'); return; }
+        if (!r || !r.media_id || !SHOT_ID.test(String(r.media_id)) || typeof r.data_base64 !== 'string' || !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(r.data_base64)) throw new Error('AIB 沒回圖');
+        shotPut(String(r.media_id), 'data:image/png;base64,' + r.data_base64); wsSay('截圖放進來了,送出時一起送');
+        return;
+      }
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) { wsSay('這裡還不能直接截圖:' + SHOT_SELF, 'err'); return; }
+      let st = null;
+      try {
+        st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const v = document.createElement('video'); v.srcObject = st; v.muted = true; await v.play();
+        await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+        const c = document.createElement('canvas'); c.width = v.videoWidth || 1280; c.height = v.videoHeight || 720; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        if (window.__compose) window.__compose.add(c.toDataURL('image/png')); wsSay('截圖放進來了,送出時一起送');
+      } catch (e) { wsSay(e && e.name === 'NotAllowedError' ? '已取消截圖' : '截圖沒成功:' + SHOT_SELF, e && e.name === 'NotAllowedError' ? '' : 'err'); }
+      finally { if (st) for (const t of st.getTracks()) t.stop(); }
+    } catch (e) { const c = (e && (e.code || e.reason)) || ''; wsSay(SHOT_WORD[c] || '截圖沒成功(' + (c || (e && e.message) || '不明') + '):' + SHOT_SELF, 'err'); }
+    finally { shooting = false; }
   };
 
   /* 正在打字:GET /api/v1/usage 每列有 turn_started_at(回合中 = 時間,結束 = null;ws.js turnOf 也以它為準)。

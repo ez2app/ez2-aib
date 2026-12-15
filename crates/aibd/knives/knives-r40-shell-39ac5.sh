@@ -233,6 +233,18 @@ k shell.js "x[1][1]<y[1][1]?1:" "x[1][1]>y[1][1]?1:"
 k shell.js "s.id===x.id&&!s.old))pickSeat" "s.id===x.id))pickSeat"
 # RS108 「這個專案的」和其他 AI 之間沒有分隔線(r40_pj_ai_tag)
 k r40-extra.css ".pjhr{border:0;border-top:1px solid var(--line);margin:18px 0 4px}" ".pjhr{display:none}"
+# RS109 共同對話的 📸 又只塞一個 'shot' 字串(打不開的圖,送出時整句沒了;chat-group40.js:117 原本的寫法)(r40_regen_equals_dist 先咬;r40_grp_shot_fake_image)
+k chat-group40.js "stop();window.__r40Shot();return}" "stop();window.__compose.add('shot');return}"
+# RS110 截圖鈕那張已經存在 aibd,送出時又 media_put 一次(r40_grp_shot_put_again)
+k r40-chat-data.js "if (SHOT_ID.test(u) && IMG[u]) { ids.push(u); continue; }" ""
+# RS111 圖送不出去時整句都沒了(r40_grp_img_fail_drops_text)
+k r40-chat-data.js "if (body === IMG_ONLY) throw e; delete b.media; };" "throw e; };"
+# RS112 截圖回來的不是 png 也照樣放進要送的圖(r40_grp_shot_flow)
+k r40-chat-data.js "|| !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(r.data_base64)) throw new Error" ") throw new Error"
+# RS113 截好的圖沒放進要送的圖(r40_grp_shot_flow)
+k r40-chat-data.js "if (window.__compose) window.__compose.add(id); };" "};"
+# RS114 只有圖、又送不進去時，圖跟著不見(要再截一次)(r40_grp_img_fail_drops_text)
+k r40-chat-data.js "for (const k of imgs) if (window.__compose) window.__compose.add(k); wsSay(" "wsSay("
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -138,6 +138,8 @@ for (const [name, f] of JS) {
     s = once(s, "<nav>${K.map((x)=>`<button data-gt=", "<nav>${K.filter((x)=>H[x]||x===k).map((x)=>`<button data-gt=", 'C29g');
   }
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
+  // C30(39ac5 12-16,9ad07:盤點 ❌ 6):共同對話的 📸 原本只塞一個 'shot' 字串(打不開的圖,送出時整句沒了)⇒ 交給 r40-chat-data 的 __r40Shot(跟單席同一條 aib-capture 路)
+  if (name === 'chat-group40.js') s = once(s, "if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__compose.add('shot');return}", "if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__r40Shot();return}", 'C30');
   if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');
   if (/createElement\('style'\)/.test(s)) die(name + ':還有 JS 塞 <style>');
   if (/\bsrcdoc\b/.test(s)) die(name + ':還有 srcdoc');
