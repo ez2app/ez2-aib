@@ -15292,11 +15292,13 @@
       </div>`;
     const topBar = useNewUi || R40_FRAME ? '' : `<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>`;
     TLM.hide = document.documentElement.dataset.frame === 'r40' && !!document.querySelector('.box.ctr[data-grp="1"]>.tl'); // r40 對話框開著群組清單時,底下這條時間線是蓋住的(display:none):不重畫它,收起群組後下一次重畫補齊
+    const pfTl0 = (document.getElementById('tl') || {}).childElementCount | 0; // 效能監測:這次是不是對話區第一次填滿(見下面 perfFull)
     const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}${flowFileBar()}${topBar}
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
     PERF.r++; // 效能監測:真的重畫了一次
+    perfFull(t, tlKept, pfTl0);
     if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c); // 對話區整個換新了(換窗、第一次):每一則記下原樣,下一次才比得上(data-sty 等下一輪才套,這時還是原樣)
     if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); } // 只掛在對話框上、不攔;判到滑鼠才掛會攔的那支(tlWheelWatch)
     if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
@@ -16778,7 +16780,7 @@
   // ---------- 頁面效能監測(9ad07 12-15;Andy「找出問題、不能帶給用戶、效能要能隨時監測管理」)----------
   // 每 60 秒量一次這一頁自己的數字(規格:pending/SPEC-page-perf-39ac5-1215.md);超過門檻在右下角寫一行白話、記一筆;
   // aibd 有 page_perf_report 才送(沒有就只留在這一頁)。只數、不改畫面:數元件用自己的 MutationObserver,重畫次數在 render 裡加一
-  const PERF = { r: 0, nodes: 0, long: 0, r0: 0, n0: 0, l0: 0, f0: 0, k0: 0, mem: null, log: [], box: null, open: false, last: null };
+  const PERF = { full: false, fullN: 0, vk: null, vkAt: Date.now(), r: 0, nodes: 0, long: 0, r0: 0, n0: 0, l0: 0, f0: 0, k0: 0, mem: null, log: [], box: null, open: false, last: null };
   const PERF_GAP = 60000, PERF_KEEP = 60;
   const PERF_MAX = { renders: 60, nodes: 2000, mem_mb: 1024 };
   const PERF_SAY = {
@@ -16789,6 +16791,18 @@
   };
   const perfSay = () => PERF_SAY[typeof askLang === 'function' ? askLang() : 'zh-TW'] || PERF_SAY['zh-TW'];
   const perfMb = (b) => (typeof b === 'number' && Number.isFinite(b) ? Math.round(b / 1048576) : null);
+  // 9ad07 轉 b58db 12-15(「一分鐘新增 2402 個畫面元件」是假警報):整頁第一次畫、換窗(換席 / 共同對話 / 某一串)後 3 秒內(第一次進那一席,
+  // 輸出分幾批讀回來)、對話區整個換新或第一次填滿,這些重畫新增的元件不算進「一分鐘新增」(另記在 fullN);之後每一次照算。
+  // 實測(兩席各 130 句):換一次席新增 550–950 個;只靠「換窗那一次」會漏掉第一次進席時分批讀回來的那 544 個,所以加 3 秒。
+  // 這 3 秒內不是 render 加的(r40 框自己的程式跟著換窗重畫「AI 在做什麼」、群組清單)也不算;開頁到第一次畫完同樣算 3 秒起點
+  // 觀察者的回呼是這次重畫排的微任務,比下面清旗子的那個先跑
+  const PERF_FULL_MS = 3000;
+  function perfFull(t, tlKept, tl0) {
+    const vk = String(S.mode) + '|' + ((S.nt && S.nt.thread_id) || ''), n1 = t ? t.childElementCount : 0;
+    const now = Date.now(); if (PERF.vk === null || vk !== PERF.vk) PERF.vkAt = now;
+    if (now - PERF.vkAt < PERF_FULL_MS || (t && !tlKept) || (tl0 <= 1 && n1 > 1)) { PERF.full = true; queueMicrotask(() => { PERF.full = false; }); }
+    PERF.vk = vk;
+  }
   // 一筆紀錄(欄位照 SPEC;數字都是這 60 秒內的)
   function perfSample(now) {
     const mem = typeof performance !== 'undefined' && performance.memory ? performance.memory : null;
@@ -16826,10 +16840,10 @@
     // 整頁真實記憶體:跨來源隔離的頁才量得到(aibd 加 COOP / COEP 之後);結果給下一筆用
     try { if (typeof self !== 'undefined' && self.crossOriginIsolated && performance.measureUserAgentSpecificMemory) performance.measureUserAgentSpecificMemory().then((m) => { PERF.mem = perfMb(m.bytes); }, () => {}); } catch (e) { /* 量不到就留 null */ }
   }
-  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { for (const m of ms) for (const x of m.addedNodes) PERF.nodes += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); }).observe(document.documentElement, { childList: true, subtree: true });
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { let n = 0; for (const m of ms) for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); if (PERF.full || Date.now() - PERF.vkAt < PERF_FULL_MS) PERF.fullN += n; else PERF.nodes += n; }).observe(document.documentElement, { childList: true, subtree: true });
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) PERF.long += e.duration; }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* 不支援 longtask 的瀏覽器:卡住毫秒寫 0 */ }
   setInterval(perfTick, PERF_GAP);
-  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { renders: PERF.r, nodes: PERF.nodes, long_ms: Math.round(PERF.long), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
+  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { renders: PERF.r, nodes: PERF.nodes, full_nodes: PERF.fullN, long_ms: Math.round(PERF.long), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
   const PUSH = { started: false, off: false, busy: false, last: '', fails: 0, t: 0 };
   // 9ad07 12-15:串流事件再多,重畫最多每秒一次(原本每則都往後延 250ms 再整頁重畫;事件密時一秒好幾次)。已經排了就不再排,第一則也至少等 250ms 收齊
   const POKE_GAP = 1000;

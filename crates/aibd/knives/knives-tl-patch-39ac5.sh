@@ -65,6 +65,12 @@ w "        if (!S.bgBusy) renderSoft(); // 第 4 片" "        renderSoft(); // 
 w '      ? `<div class="upper">${ctrPanel}</div>`' '      ? `<div class="upper"><div class="lcol"></div>${ctrPanel}</div>`'
 # TP31 r40 對話框又畫看不到的頂列(r40_frame_no_side_cols)
 w "    const topBar = useNewUi || R40_FRAME ? '' :" "    const topBar = useNewUi ? '' :"
+# TP32 換窗 / 第一次畫完那一次重畫又算進「一分鐘新增」(perf_full_wired)
+w "    perfFull(t, tlKept, pfTl0);" "    // perfFull"
+# TP33 第一次進席分批讀回來的那幾次又算進去(perf_full_redraw_not_counted)
+w "    if (now - PERF.vkAt < PERF_FULL_MS || (t && !tlKept)" "    if ((t && !tlKept)"
+# TP34 監測又不分整頁重畫,全部算(perf_wired)
+w "if (PERF.full || Date.now() - PERF.vkAt < PERF_FULL_MS) PERF.fullN += n; else PERF.nodes += n;" "PERF.nodes += n;"
 # TP23 席窗往上看時,新的一段進來,原本開著的最新一段照樣收(sf_reading_up_keeps_open)
 w "if (was[scope] && was[scope] !== newest) { if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; }" "if (was[scope] && was[scope] !== newest) { delete O[was[scope]]; }"
 # TP24 回到最新不還原往上看時留開的段(sf_back_to_end_folds_kept)
