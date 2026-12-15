@@ -1,7 +1,7 @@
 // 由 apps/web/tools/r40-flow.mjs 從 r40b 的流程頁搬過來;要改請改 r40b 原稿或搬法，不要手改這個檔
 const R=r40flow.R;
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined){if(x&&x.nodeType)e.append(x);else e.textContent=x}return e};
-const N=['討論','草稿','拆解','總結與組隊','開發','完成'],SUB=['說過的話 '+R.you.length+' 則','規格存了 '+R.spec.length+' 份','',(R.team.length?R.team.reduce((a,t)=>a+t[1].split('、').length,0)+' 位':'—'),'進行中','正在試用'];
+const N=['討論','草稿','拆解','總結與組隊','開發','完成'],SUB=['說過的話 '+R.you.length+' 則','規格存了 '+R.spec.length+' 份','',(R.team.length?R.team.reduce((a,t)=>a+t[1].split('、').length,0)+' 位':'—'),r40flow.stage===4?'進行中':'',r40flow.anyDone?'正在試用':''];
 let tab='all',who='',pg=4,sel=null,all=false,OPEN=null,min=false,cd=null,from=null,tip=null,KS=null,FL=[],FO=new Set();
 // 重讀檔案後回到剛才看的地方
 const KEEP='aib-merge-9ad07-37';try{const k=JSON.parse(sessionStorage.getItem(KEEP)||'null');if(k){pg=k.pg;all=k.all;min=k.min;OPEN=new Set(k.open3);FO=new Set(k.fo||[]);KS=k.sel}}catch{}
@@ -93,7 +93,7 @@ const btn=(t,f,g)=>{const b=el('button','sk'+(g?' g':''),t);b.onclick=f;return b
 const goTo=n=>{demo=null;clearTimeout(timer);stn=-1;pg=4;clearTimeout(timer);cur=n;if(n)trail(n).slice(0,-1).forEach(x=>OPEN.add(x.no));draw()};
 function list(a){const w=el('div','tw');for(const n of a){const b=el('button','srow k-'+kindOf(n));b.append(el('i'),el('b','',nm(n)),el('span','',line(n)));b.dataset.f='r'+n.no;b.onclick=()=>goTo(n);w.append(b)}return w}
 // 六站只說這件事走到哪,不用按
-nav=function(){const n=$('nav'),s=demo?demo.s:!cur?4:leaves(cur).every(x=>state(x)===3)?5:4,at=stn>=0?stn:demo?s:pg<6?(pg===4?s:pg):-1,sub=demo?N.map((t,k)=>k>3||k>s?'':locked(demo,k)?'已鎖住,可以看':k===0?(s?'談過了':'討論中'):k===2?'':'可以改'):SUB;n.textContent='';N.forEach((t,k)=>{const end=demo?.end||(cur&&s===5),b=el('button',(k<s||end?'past':k===s?'cur':'')+(k===at?' on':''));b.append(el('i','',k+1),el('b','',t),el('small','',demo&&k>=s&&!end?'':sub[k]||''));b.disabled=!!demo&&k>s;b.title=b.disabled?'還沒走到':'看「'+t+'」';b.onclick=()=>{if(demo){pg=4;stn=k<4&&k!==s?k:-1;draw()}else{cur=k===4?cur:null;pg=k;stn=-1;draw()}};n.append(b)})};
+nav=function(){const n=$('nav'),s=demo?demo.s:!cur?r40flow.stage:leaves(cur).every(x=>state(x)===3)?5:r40flow.stage,at=stn>=0?stn:demo?s:pg<6?(pg===4?s:pg):-1,sub=demo?N.map((t,k)=>k>3||k>s?'':locked(demo,k)?'已鎖住,可以看':k===0?(s?'談過了':'討論中'):k===2?'':'可以改'):SUB;n.textContent='';N.forEach((t,k)=>{const end=demo?.end||(cur&&s===5),b=el('button',((demo?k<s:k<s&&r40flow.walked.includes(k))||end?'past':k===s?'cur':'')+(k===at?' on':''));b.append(el('i','',k+1),el('b','',t),el('small','',demo&&k>=s&&!end?'':sub[k]||''));b.disabled=!!demo&&k>s;b.title=b.disabled?'還沒走到':'看「'+t+'」';b.onclick=()=>{if(demo){pg=4;stn=k<4&&k!==s?k:-1;draw()}else{cur=k===4?cur:null;pg=k;stn=-1;draw()}};n.append(b)})};
 function waits(){return DISC.filter(d=>d.jam&&!['sleep','limit'].includes(d.jam)||d.at==='done')}
 function home(){const you=TASKS.filter(n=>kindOf(n)==='you'),o=oldV4();if(you.length)o.unshift(sec('!','等你回答',you.length+' 件',list(you)));if(DISC.length)o.unshift(ROOTS());const W=waits();if(W.length){const w=el('div','tw');for(const d of W){const b=el('button','srow k-you');b.append(el('i'),el('b','',d.d.name),el('span','',d.jam?STUCK[d.jam][0]:'做好了,等你看'));b.onclick=()=>resume(d);w.append(b)}o.unshift(sec('!','等你',W.length+' 件,別的 AI 都在自己走',w))}return o}
 const detail=n=>{const d=el('div','scard sway');d.append(way(n));return sec('›','細部狀態','十站走到哪,照記錄',d)};

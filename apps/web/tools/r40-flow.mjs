@@ -7,6 +7,7 @@
 //   F3 第二段 <script> → flow.js;開頭的 const R={…}(12-14 那一刻的記錄快照，假資料)→ const R=r40flow.R(r40-flow-data.js)
 //   F5 steps() 遇到沒有 st 的任務當成還沒走(R40-0 樹還沒接上)
 //   F4 模板裡的 style="…" → data-st="…"(r40-st.js 套上)
+//   F8 現在在哪一站照 waiting 的 at;「進行中」「正在試用」照真的狀態(9ad07 定 F5)
 //   F7 沒有值不畫假的:「—」可按(data-todo)、預計沒有數字不算 NaN、時間紀錄的篩選鈕從真的席名來(b58db F1–F4;aeb5c)
 //   F6 站數照真規章：十站、「Mac 測試全過」「6 位」「新版已裝」這些寫死的字改成由 R.cols / r40flow.si 算(9ad07 12-15;aeb5c)
 import fs from 'node:fs';
@@ -96,6 +97,16 @@ if (!js.startsWith('\nconst R={')) die('F3:第二段 script 不是 const R= 開�
   ];
   for (const [k, a, b] of F7) { if (js.split(a).length !== 2) die('F7 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
   if (/'Andy','18992'|'9ad07':'#338ced'/.test(js)) die('F7:r40b 的席名還在');
+}
+// F8 現在在哪一站照後端算(9ad07 定 F5;b58db REVIEW-r40flow):r40flow.stage = waiting 的 at(沒有才看 station_now)對到六站(算不出來 = -1,六站都不標);
+//    前面的站只有真的走過(waiting.walked)才標走過;「進行中」只在開發那一站時寫，「正在試用」只在真的有項目做完(tree progress.done > 0)時寫。不畫假的狀態。
+{
+  const F8 = [
+    ['nav', 's=demo?demo.s:!cur?4:leaves(cur).every(x=>state(x)===3)?5:4', 's=demo?demo.s:!cur?r40flow.stage:leaves(cur).every(x=>state(x)===3)?5:r40flow.stage'],
+    ['sub', "'進行中','正在試用']", "r40flow.stage===4?'進行中':'',r40flow.anyDone?'正在試用':'']"],
+    ['past', "b=el('button',(k<s||end?'past':k===s?'cur':'')", "b=el('button',((demo?k<s:k<s&&r40flow.walked.includes(k))||end?'past':k===s?'cur':'')"],
+  ];
+  for (const [k, a, b] of F8) { if (js.split(a).length !== 2) die('F8 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
 }
 // F1、F4
 css = css.replace(/\[style="/g, '[data-st="');
