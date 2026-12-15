@@ -1,6 +1,6 @@
 // 在測試 aibd 的內建頁裡開一份 r40 html(同源、帶配對好的憑證),走 R40-0 的最小一圈,每步截圖。
 // 用法: node realopen.mjs <r40 html> <acc.json(acc-up.mjs 產的)> <截圖資料夾>
-// 只給 39ac5 的外殼進 dist 之前用:頁面是用 document.write 換掉內建頁,所以要 Page.setBypassCSP(測試用)。
+// html 給 http 網址(r40proxy):產品 CSP 照常,這才算驗收。給檔案:document.write 換掉內建頁、要 Page.setBypassCSP,結果標「CSP 關掉」(aeb5c L1)。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 const [html, accFile, out] = process.argv.slice(2);
@@ -68,6 +68,8 @@ await want('new seat shows with its real code', `(()=>{const o=S.open[S.open.len
 await shot('r0-6-newseat');
 await want('models: providers with no real list show —', `Object.values(MODELS).every(L=>L.length>0)&&MODELS.claude[0][1]==='—'`);
 await want('gauge: memory and disk from /host, cpu not drawn', `(()=>{const w=document.querySelector('#chat iframe').contentWindow,R=w.__RES;return R&&R.mem.length===1&&R.disk.length===1&&R.cpu.length===0})()`);
+const MODE = /^https?:/.test(html) ? 'http,產品 CSP 照常' : 'document.write,CSP 關掉(Page.setBypassCSP;只當開發用,不算驗收)';
+console.log('mode:', MODE); fs.writeFileSync(`${out}/realopen.json`, JSON.stringify({ mode: MODE, html, ok, errors: errs, logs }, null, 1));
 console.log(ok.join('\n')); console.log('errors:', errs.length, errs.join('\n')); console.log('warn/error logs:', logs.length, logs.slice(0, 12).join('\n'));
 ws.close(); c.kill(); await zz(300); try { fs.rmSync(prof, { recursive: true, force: true }); } catch {}
 process.exit(0);

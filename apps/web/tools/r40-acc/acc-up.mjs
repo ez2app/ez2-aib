@@ -3,7 +3,9 @@
 // - 全部在 --dir 底下:AIBD_DATA_DIR=<dir>/data、HOME=<dir>/home;不讀、不碰這台正在用的 aibd
 // - 五家 AI 指令(claude codex copilot grok agy)都指到 aibd-fake-provider:開席、對話不花任何帳號額度
 // - 配對走 AIBD_PAIRING=terminal-unverified(弱配對,只用在這個測試資料夾):ctl web 出碼 → headless 頁送出 → 這支回 y
-// - 種子:人格卡照抄這台的 ~/.ez2-aib/identity/cards.json(只讀);專案、席照 data.json(r40b 的快照)
+// - 種子:人格卡、專案、席都照 data.json(r40b 的快照);不讀這台的人格卡(aeb5c L4)
+// - AIBD_SESSION_POLICY 指到 bin/ 的替身,開的席真的在跑(aeb5c M5;寫法照 aeb5c start-aibd.mjs)
+// - --seed 必填
 // 產出 <dir>/acc.json:{url, port, pid, cred(檔名), seeded}
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,13 +24,21 @@ const BASE = `http://127.0.0.1:${PORT}`;
 // 1. 乾淨的資料夾
 fs.rmSync(DIR, { recursive: true, force: true });
 for (const d of ['data', 'home/.ez2-aib/identity', 'bin']) fs.mkdirSync(path.join(DIR, d), { recursive: true });
-for (const p of ['claude', 'codex', 'copilot', 'grok', 'agy']) fs.symlinkSync(path.resolve(FAKE), path.join(DIR, 'bin', p));
-const cards = path.join(os.homedir(), '.ez2-aib/identity/cards.json');
-if (fs.existsSync(cards)) fs.copyFileSync(cards, path.join(DIR, 'home/.ez2-aib/identity/cards.json'));
+for (const p of ['claude', 'codex', 'copilot', 'grok', 'agy']) { fs.copyFileSync(path.resolve(FAKE), path.join(DIR, 'bin', p)); fs.chmodSync(path.join(DIR, 'bin', p), 0o755); }
+if (!SEED || !fs.existsSync(SEED)) { console.error('要給 --seed data.json'); process.exit(2); }
+const D = JSON.parse(fs.readFileSync(SEED, 'utf8'));
+const sha = (u) => (u.repeat(64).replace(/[^0-9a-f]/g, 'c') + 'c'.repeat(64)).slice(0, 64);
+const CARDS = path.join(DIR, 'home/.ez2-aib/identity/cards.json'), cards = {};
+for (const p of D.people || []) cards[p.u] = { uid: p.u, display_name: p.n, persona_sha: sha(p.u) };
+fs.writeFileSync(CARDS, JSON.stringify({ schema_version: 'aib-cards/v2', cards }));
+const POLICY = path.join(DIR, 'policy.json');
+fs.writeFileSync(POLICY, JSON.stringify({ programs: ['claude', 'codex', 'copilot', 'grok', 'agy'].map((name) => ({ name, path: path.join(DIR, 'bin', name) })), env: [] }));
 // 假的登入記號(aibd 開席前看 HOME 裡有沒有登入檔,S/workspace.rs:104):只在測試 HOME,內容是空的,假 provider 不讀它
 fs.writeFileSync(path.join(DIR, 'home/.claude.json'), JSON.stringify({ oauthAccount: {} }));
 for (const d of ['.codex', '.grok']) { fs.mkdirSync(path.join(DIR, 'home', d), { recursive: true }); fs.writeFileSync(path.join(DIR, 'home', d, 'auth.json'), '{}'); }
-const ENV = { PATH: `${DIR}/bin:/usr/bin:/bin`, HOME: `${DIR}/home`, AIBD_DATA_DIR: `${DIR}/data`, AIBD_BIND: `127.0.0.1:${PORT}`, AIBD_PAIRING: 'terminal-unverified', LANG: 'zh_TW.UTF-8' };
+const ENV = { PATH: `${DIR}/bin:/usr/bin:/bin`, HOME: `${DIR}/home`, AIBD_DATA_DIR: `${DIR}/data`, AIBD_BIND: `127.0.0.1:${PORT}`, AIBD_PAIRING: 'terminal-unverified', AIBD_SESSION_POLICY: POLICY, AIBD_SEAT_HOME: `${DIR}/home`, AIBD_PERSONA_CARDS: CARDS,
+  // 同時跑的上限:沒給時 aibd 照記憶體算(這台 4),種子 8 席會有 4 席排隊、頁面出「卡住」;給成種子席數,替身不花錢
+  AIBD_MAX_SESSIONS: String(Math.min(64, Math.max(8, (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on)).length))), LANG: 'zh_TW.UTF-8' };
 
 // 2. 起 aibd(背景,留著給走查用;要停:kill <pid>)
 const log = fs.openSync(path.join(DIR, 'aibd.out'), 'a');
@@ -66,12 +76,19 @@ const H = { authorization: 'Bearer ' + cred, 'content-type': 'application/json',
 const act = async (b) => { const r = await fetch(BASE + '/api/v1/act', { method: 'POST', headers: H, body: JSON.stringify(b) }); return [r.status, await r.json().catch(() => ({}))]; };
 const seeded = { projects: 0, seats: 0, errors: [] };
 { const [st, j] = await act({ type: 'plugin_set', name: 'ai-dev-flow', on: true }); if (st >= 300) seeded.errors.push(['plugin', 'ai-dev-flow', st, j.code || j.error]); }
-if (SEED) {
-  const D = JSON.parse(fs.readFileSync(SEED, 'utf8'));
+{
   for (const p of (D.projects || []).slice().reverse()) { const [st, j] = await act({ type: 'dev_flow_project_create', name: p.t, idem_key: 'acc-p-' + p.id }); if (st < 300) seeded.projects++; else seeded.errors.push(['project', p.t, st, j.code || j.error]); }
   const on = (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on).map((x) => ({ u: p.u, m: x.m })));
   for (const o of on) { const prov = /^gpt|codex/.test(o.m) ? 'codex' : 'claude'; const [st, j] = await act({ type: 'seat_open', provider: prov, mode: 'safe', persona_uid: o.u, model: o.m, idem_key: 'acc-' + o.u + '-' + seeded.seats + '-' + seeded.errors.length }); if (st < 300) seeded.seats++; else seeded.errors.push(['seat', o.u, st, j.code || j.error]); }
 }
+// 5. 種子席要真的在跑(aeb5c M5):席的 state 欄 aibd 不解讀(開完一直是 CREATED),看的是 /sessions 每個 session 的 state。
+//    等最多 20 秒到沒有 starting;running 數、pending 數(同時跑的名額滿了在排隊)都寫進 acc.json
+const get = async (u) => (await fetch(BASE + u, { headers: H })).json();
+let ss = [];
+for (let i = 0; i < 40; i++) { await zz(500); ss = (await get('/api/v1/sessions')).sessions || []; if (!ss.some((x) => x.state === 'starting')) break; }
+seeded.sessions = {}; for (const x of ss) seeded.sessions[x.state] = (seeded.sessions[x.state] || 0) + 1;
+seeded.running = seeded.sessions.running || 0;
+seeded.not_running = ss.filter((x) => x.state !== 'running').map((x) => x.seat_id + ' ' + x.state);
 const pid = d.pid;
 fs.writeFileSync(path.join(DIR, 'acc.json'), JSON.stringify({ url: BASE + '/', port: PORT, pid, cred: credFile, seeded }, null, 1));
 console.log(JSON.stringify({ url: BASE + '/', pid, seeded }, null, 1));
