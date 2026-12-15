@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# RA1–RA10 (9ad07 DESIGN-r40-pick-recent-9ad07-1216, Andy 12-16 「最近開過」): GET /api/v1/personas
+# RA1–RA11 (9ad07 DESIGN-r40-pick-recent-9ad07-1216, Andy 12-16 「最近開過」): GET /api/v1/personas
 # says each persona's last_open_at (the newest start of a session with a process of its seats);
 # the pick pages' pins are kept by aibd (prefs pins_ai / pins_project), set by the built-in page
 # in this pairing only (afb95). Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
@@ -34,8 +34,8 @@ it '                if page.carried || held_as_user_page(&page).await {' \
 it '                if page.carried || held_as_user_page(&page).await {' \
    '                if (page.carried && false) || held_as_user_page(&page).await {'
 # RA6 the pins go to the contacts preference (red on page_refused)
-it '            if pins {' \
-   '            if pins && false {'
+it '            if page_pref {' \
+   '            if page_pref && false {'
 # RA7 a stale revision is written (red on stale_written)
 pp '    if now != expected {' \
    '    if now != expected && false {' \
@@ -52,3 +52,9 @@ pp '    crate::platform::write_private_file(&path, &bytes).map_err(BookError::Io
 pp '        if !seen.insert(id) {' \
    '        if !seen.insert(id) && false {' \
    a_pin_list_is_ids_each_once
+# RA11 (afb95 REVIEW-batch-1216 2②) the gate names the pins, not every name page_prefs keeps (red on gate_not_by_names)
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
+  '                .is_some_and(|n| crate::page_prefs::NAMES.contains(&n));' \
+  '                .is_some_and(|n| n.starts_with("pins_") && crate::page_prefs::NAMES.contains(&n));' \
+  --expect-fail page_prefs::tests::every_name_kept_here_is_set_by_the_built_in_page_only \
+  -- cargo test -p aibd --locked --lib page_prefs::tests::every_name_kept_here_is_set_by_the_built_in_page_only
