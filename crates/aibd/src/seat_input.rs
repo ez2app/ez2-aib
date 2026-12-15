@@ -140,7 +140,6 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
     crate::account_relay::KEY_CAP,
-    crate::account_relay::SEAT_ORDER,
     crate::account_relay::PIN,
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
@@ -1586,20 +1585,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             return crate::account_relay::key_cap_act(st, body).await;
         }
-        // a seat's own account order (IFACE-seat-account-order-08de5-1128 §4): no fingerprint,
-        // but the built-in page in this pairing only, as every account change; a seat has no
-        // page credential, so it cannot set its own
-        Some(crate::account_relay::SEAT_ORDER) => {
-            let order_not_from_this_page = held_as_user_page(&page).await || page.carried;
-            if order_not_from_this_page {
-                return refuse(
-                    StatusCode::FORBIDDEN,
-                    "page_only",
-                    "a seat's account order is set from the built-in page in this pairing only",
-                );
-            }
-            return crate::account_relay::seat_order_act(st, body).await;
-        }
+        // seat_acct_order (IFACE-seat-account-order-08de5-1128 §4) is retired (9ad07 12-15 乙):
+        // a seat's own account is seat_acct_pin, with the owner's fingerprint
         // F2: the plugin's time-saved numbers; read only, nothing of the caller's is run
         Some(crate::time_saved::KIND) => {
             return crate::time_saved::page_act(body).await;

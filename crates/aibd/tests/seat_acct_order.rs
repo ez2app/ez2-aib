@@ -2,11 +2,13 @@
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
 #![cfg(unix)]
 
-//! IFACE-seat-account-order-08de5-1128 r2 (council seatacct; Andy 21:27 / 21:50): the built-in
-//! page opens a seat with its own account order, changes it later, and the seat's order goes when
-//! the seat is archived; a user folder page may not, an order naming no account is refused before
-//! a seat is made. Its own binary: it sets this process's AIB home (EZ2_AIB_HOME) with the
-//! account-relay plugin on and the shared fixture's book.
+//! IFACE-seat-account-order-08de5-1128 r2, retired by 9ad07 12-15 (乙): a seat's own account is
+//! whose money it spends, so it is chosen only with the owner's fingerprint (seat_acct_pin,
+//! tests/seat_acct_pin.rs). An order a book already keeps is still read and listed; an open that
+//! sends `account_order` still opens, on the family's order, and says the order was not taken;
+//! the act without a fingerprint is gone; an archived seat's kept order goes with it. Its own
+//! binary: it sets this process's AIB home (EZ2_AIB_HOME) with the account-relay plugin on and
+//! the shared fixture's book.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -26,7 +28,7 @@ fn book(home: &std::path::Path) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat() {
+async fn a_seat_s_kept_order_is_read_and_an_open_with_one_says_it_was_not_taken() {
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
     let home = dir.path().join("aib-home");
@@ -54,95 +56,71 @@ async fn a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat() 
         r.body
     );
 
-    // an order naming no account of the brand: refused before a seat is made
-    let seats_before = d.call("GET", "/api/v1/seats", None, None).await.json["seats"]
-        .as_array()
-        .map_or(0, Vec::len);
+    // an open that sends an order: it opens on the family's order, the order not taken, said
     let open = |order: Value, key: &str| {
         json!({"type": "seat_open", "provider": "claude", "mode": "safe",
                "persona_uid": "un0eba", "idem_key": key, "account_order": order})
     };
-    let r = act(&d, &page, open(json!(["claude:zz"]), "so-bad")).await;
+    let r = act(&d, &page, open(json!(["claude:c3"]), "so-1")).await;
+    assert_eq!(r.code, 201, "reason: retired_order_refused_open {}", r.body);
     assert_eq!(
-        (r.code, r.json["reason"].as_str()),
-        (400, Some("order_changed")),
-        "reason: unknown_account_opened {}",
+        r.json["warn"], "account_order_retired",
+        "reason: retired_order_not_said {}",
         r.body
     );
-    let seats_after = d.call("GET", "/api/v1/seats", None, None).await.json["seats"]
-        .as_array()
-        .map_or(0, Vec::len);
-    assert_eq!(
-        seats_before, seats_after,
-        "reason: refused_open_made_a_seat"
-    );
-
-    // opened with its own order: kept, and its first account is the one it uses
-    let r = act(&d, &page, open(json!(["claude:c3"]), "so-1")).await;
-    assert_eq!(r.code, 201, "{}", r.body);
     let seat = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
     let session = r.json["session"]["id"].as_str().map(str::to_owned);
     let b = book(&home);
-    assert_eq!(
-        b["seats"][&seat], "claude:c3",
-        "reason: open_ignores_seat_order {b}"
+    assert!(
+        b["seat_order"].get(&seat).is_none(),
+        "reason: retired_order_taken {b}"
     );
-    assert_eq!(b["seat_order"][&seat], json!(["claude:c3"]), "{b}");
-
-    // a user folder page may not change it; an unknown seat is 404
-    let user = d.page_form(true, "&to=user").await;
-    let set = |ids: Value| json!({"type": "seat_acct_order", "seat_id": seat, "ids": ids});
-    let r = act(&d, &user, set(json!(["claude:first"]))).await;
     assert_eq!(
-        (r.code, r.json["code"].as_str()),
-        (403, Some("page_only")),
-        "reason: user_page_set_seat_order {}",
-        r.body
+        b["seats"][&seat], "claude:first",
+        "reason: retired_order_taken {b}"
     );
+    // an order naming no account: the same, no refusal
+    let r = act(&d, &page, open(json!(["claude:zz"]), "so-2")).await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    assert_eq!(r.json["warn"], "account_order_retired", "{}", r.body);
+    let other = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    if let Some(s) = r.json["session"]["id"].as_str() {
+        let _ = d
+            .call("DELETE", &format!("/api/v1/sessions/{s}"), None, None)
+            .await;
+    }
+    // the act without a fingerprint is gone; nothing written
+    let before = book(&home);
     let r = act(
         &d,
         &page,
-        json!({"type": "seat_acct_order", "seat_id": "nope", "ids": ["claude:first"]}),
+        json!({"type": "seat_acct_order", "seat_id": seat, "ids": ["claude:c3"]}),
     )
     .await;
     assert_eq!(
-        (r.code, r.json["reason"].as_str()),
-        (404, Some("seat_not_found")),
-        "{}",
+        (r.code, r.json["code"].as_str()),
+        (400, Some("unknown_act_type")),
+        "reason: unfingerprinted_order_act_kept {}",
         r.body
     );
+    assert_eq!(book(&home), before, "reason: retired_act_wrote");
 
-    // the built-in page changes it (no fingerprint), said as an event; null goes back
-    let r = act(&d, &page, set(json!(["claude:first"]))).await;
-    assert_eq!(r.code, 200, "{}", r.body);
+    // an order a book kept from before: still read, and it goes with the seat when archived
+    let mut b = book(&home);
+    b["seat_order"][&seat] = json!(["claude:c3"]);
+    b["seat_order"][&other] = json!(["claude:c3"]);
+    std::fs::write(
+        home.join("state").join("accounts").join("book.json"),
+        serde_json::to_vec(&b).unwrap(),
+    )
+    .unwrap();
+    let r = act(&d, &page, json!({"type": "acct_list"})).await;
     assert_eq!(
-        r.json["order"],
-        json!(["claude:first", "claude:c3"]),
-        "{}",
+        r.json["seat_orders"][&seat]["order"],
+        json!(["claude:c3", "claude:first"]),
+        "reason: kept_order_not_read {}",
         r.body
     );
-    let ev = d
-        .call("GET", "/api/v1/events?limit=500", Some(&page), None)
-        .await;
-    assert!(
-        ev.json["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["type"] == "account.seat_ordered"),
-        "reason: seat_order_not_journalled {}",
-        ev.body
-    );
-    let r = act(&d, &page, set(Value::Null)).await;
-    assert_eq!(r.code, 200, "{}", r.body);
-    assert!(
-        book(&home)["seat_order"].get(&seat).is_none(),
-        "reason: not_cleared"
-    );
-
-    // archived: its order goes with it
-    let r = act(&d, &page, set(json!(["claude:c3"]))).await;
-    assert_eq!(r.code, 200, "{}", r.body);
     if let Some(s) = session {
         let _ = d
             .call("DELETE", &format!("/api/v1/sessions/{s}"), None, None)
@@ -155,10 +133,14 @@ async fn a_seat_s_own_account_order_is_set_by_the_page_and_goes_with_the_seat() 
     )
     .await;
     assert_eq!(r.code, 200, "{}", r.body);
+    let b = book(&home);
     assert!(
-        book(&home)["seat_order"].get(&seat).is_none(),
-        "reason: archived_order_kept {}",
-        book(&home)
+        b["seat_order"].get(&seat).is_none(),
+        "reason: archived_order_kept {b}"
+    );
+    assert!(
+        b["seat_order"].get(&other).is_some(),
+        "reason: other_seat_cleared {b}"
     );
     d.shutdown().await;
 }
