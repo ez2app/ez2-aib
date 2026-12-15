@@ -288,13 +288,24 @@ pub fn act(dir: &Path, kind: &str, body: &Value) -> Result<Value, Refused> {
     }
 }
 
+/// `send_history_delete {n}` one, `{all: true}` every one; `{all: true, keep_starred: true}`
+/// (Andy via 9ad07 12-15: 「清空只刪沒加星的」) every one but those starred: whose text is a
+/// favourite's text, as the page shows the star. Answers `{deleted, kept}` (kept: what is left).
 fn history_delete(dir: &Path, body: &Value) -> Result<Value, Refused> {
-    only(body, &["n", "all"])?;
+    only(body, &["n", "all", "keep_starred"])?;
     let all = match body.get("all") {
         None => false,
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(bad("all must be true or false")),
     };
+    let keep_starred = match body.get("keep_starred") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(bad("keep_starred must be true or false")),
+    };
+    if keep_starred && !all {
+        return Err(bad("keep_starred goes with all: true"));
+    }
     let n = match body.get("n") {
         None => None,
         Some(v) => Some(v.as_u64().ok_or(bad("n must be a whole number"))?),
@@ -302,6 +313,10 @@ fn history_delete(dir: &Path, body: &Value) -> Result<Value, Refused> {
     let mut d = load(dir)?;
     let before = d.history.len();
     match (all, n) {
+        (true, None) if keep_starred => {
+            let favs = &d.favorites;
+            d.history.retain(|h| favs.iter().any(|f| f.text == h.text));
+        }
         (true, None) => d.history.clear(),
         (false, Some(n)) => d.history.retain(|h| h.n != n),
         _ => return Err(bad("give n, or all: true")),
@@ -310,7 +325,7 @@ fn history_delete(dir: &Path, body: &Value) -> Result<Value, Refused> {
     if deleted > 0 {
         save(dir, &d)?;
     }
-    Ok(json!({ "deleted": deleted }))
+    Ok(json!({ "deleted": deleted, "kept": d.history.len() }))
 }
 
 fn fav_add(dir: &Path, body: &Value) -> Result<Value, Refused> {
@@ -733,6 +748,71 @@ mod tests {
 
     fn a(dir: &Path, kind: &str, body: Value) -> Result<Value, Refused> {
         act(dir, kind, &body)
+    }
+
+    /// Andy via 9ad07 12-15 (「清空只刪沒加星的」): clearing all with keep_starred leaves the sent
+    /// texts that are a favourite's text and deletes the rest; plain all still clears them all;
+    /// keep_starred alone is refused.
+    #[test]
+    fn clearing_the_history_can_keep_the_starred() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for t in ["甲", "乙", "丙", "丁"] {
+            assert!(history_add(d, t));
+        }
+        for t in ["乙", "丁"] {
+            a(d, FAV_ADD, json!({"type": FAV_ADD, "text": t})).unwrap();
+        }
+        let r = a(
+            d,
+            HISTORY_DELETE,
+            json!({"type": HISTORY_DELETE, "all": true, "keep_starred": true}),
+        )
+        .unwrap();
+        assert_eq!(
+            (r["deleted"].as_u64(), r["kept"].as_u64()),
+            (Some(2), Some(2)),
+            "reason: counts {r}"
+        );
+        let l = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+        let mut left: Vec<&str> = l["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|h| h["text"].as_str())
+            .collect();
+        left.sort_unstable();
+        assert_eq!(left, vec!["丁", "乙"], "reason: starred_not_kept");
+        // the favourites themselves are untouched
+        let f = a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap();
+        assert_eq!(
+            f["favorites"].as_array().unwrap().len(),
+            2,
+            "reason: favourites_touched"
+        );
+        assert_eq!(
+            a(
+                d,
+                HISTORY_DELETE,
+                json!({"type": HISTORY_DELETE, "n": 1, "keep_starred": true})
+            )
+            .unwrap_err()
+            .1,
+            "invalid_request",
+            "reason: keep_starred_without_all"
+        );
+        // plain all: every one, starred or not
+        let r = a(
+            d,
+            HISTORY_DELETE,
+            json!({"type": HISTORY_DELETE, "all": true}),
+        )
+        .unwrap();
+        assert_eq!(
+            (r["deleted"].as_u64(), r["kept"].as_u64()),
+            (Some(2), Some(0)),
+            "reason: all_kept_some"
+        );
     }
 
     /// 9ad07 12-15: the 「/」 menu's 最近使用 is kept in the file, read back after a reload;
