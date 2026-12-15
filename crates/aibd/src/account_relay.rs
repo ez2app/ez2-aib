@@ -3418,7 +3418,10 @@ fn take_key(ticket: &str, ask: &(String, String, String), t: u64) -> Option<ApiK
     (v.ask == *ask).then_some(v.key)
 }
 
-fn asked_with_ticket(ask: &crate::owner_ok::Ask, shown: Value) -> (Response, Option<String>) {
+pub(crate) fn asked_with_ticket(
+    ask: &crate::owner_ok::Ask,
+    shown: Value,
+) -> (Response, Option<String>) {
     match crate::owner_ok::ask(ask) {
         crate::owner_ok::Asked::Ticket(t) => {
             let sha = crate::owner_ok::params_sha256(&ask.params);

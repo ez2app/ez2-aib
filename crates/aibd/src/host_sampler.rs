@@ -43,9 +43,6 @@ pub const ROUND_LIMIT: Duration = Duration::from_secs(5);
 pub const FIRST_ROUND_LIMIT: Duration = Duration::from_secs(10);
 /// ssh connect timeout, seconds.
 pub const CONNECT_S: u32 = 5;
-/// Free space under this is `low` (the plugin's `low_free_gb` default, spec r3 §8; its
-/// setting is the limits commit's).
-pub const LOW_FREE_GB: u64 = 25;
 /// The line that ends a round's answer.
 pub const END: &str = "@@end";
 /// The longest line read; a longer one is cut into pieces (none of which parses).
@@ -83,9 +80,14 @@ fn pct(part: f64, whole: f64) -> Option<f64> {
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-/// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `low`) and the CPU ticks
-/// to keep for the next round. A value not read is left out, never 0.
-pub fn read_round(lines: &[String], prev: Option<Ticks>) -> (Map<String, Value>, Option<Ticks>) {
+/// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `low`: free space under
+/// the owner's `low_free_gb`, [`crate::host_limits`]) and the CPU ticks to keep for the next
+/// round. A value not read is left out, never 0.
+pub fn read_round(
+    lines: &[String],
+    prev: Option<Ticks>,
+    low_free_gb: u64,
+) -> (Map<String, Value>, Option<Ticks>) {
     let mut f = Map::new();
     let (mut ncpu, mut cpu_ps, mut memsize, mut pagesize) = (None, None, None, None);
     let mut vm_free: Option<f64> = None;
@@ -156,7 +158,7 @@ pub fn read_round(lines: &[String], prev: Option<Ticks>) -> (Map<String, Value>,
                                "free_gb": one_place(free_gb),
                                "used_pct": pct(total - free, total)}),
                     );
-                    f.insert("low".into(), json!(free_gb < LOW_FREE_GB as f64));
+                    f.insert("low".into(), json!(free_gb < low_free_gb as f64));
                 }
             }
             _ => {}
@@ -373,6 +375,7 @@ fn sample_host(
     st: &mut HostState,
     focus: &BTreeSet<String>,
     ssh: Option<&Path>,
+    low_free_gb: u64,
 ) -> Value {
     let now = crate::sessions::now_rfc3339();
     let epoch = std::time::SystemTime::now()
@@ -413,7 +416,7 @@ fn sample_host(
             if !first && took > SLOW {
                 st.slow += 1;
             }
-            let (mut f, ticks) = read_round(&lines, st.ticks);
+            let (mut f, ticks) = read_round(&lines, st.ticks, low_free_gb);
             st.ticks = ticks;
             let every = cadence(true, focus, &h.name);
             st.next_at = Some(Instant::now() + every);
@@ -513,6 +516,9 @@ fn run() {
             }
             return;
         };
+        let low = crate::plugins_page::home_now()
+            .map(|h| crate::host_limits::read_limits(&h).0.low_free_gb)
+            .unwrap_or(crate::host_limits::LOW_DEFAULT);
         let cfg = lease_hosts();
         hosts.retain(|name, _| cfg.iter().any(|h| &h.name == name));
         let now = Instant::now();
@@ -535,7 +541,7 @@ fn run() {
                     .iter_mut()
                     .map(|(h, st)| {
                         let (h, focus, ssh) = (*h, &focus, ssh.as_deref());
-                        s.spawn(move || sample_host(h, st, focus, ssh))
+                        s.spawn(move || sample_host(h, st, focus, ssh, low))
                     })
                     .collect();
                 js.into_iter()
@@ -581,7 +587,7 @@ mod tests {
              AIB pagesize 16384\nAIB vm_free 100000\nAIB vm_free 200000\nAIB vm_free 24288\n\
              AIB speed_limit 100\nAIB disk_kb 494384795 20971520\nnoise",
         );
-        let (f, t) = read_round(&mac, None);
+        let (f, t) = read_round(&mac, None, 25);
         assert_eq!(f["os"], "macos");
         assert_eq!(f["cpu"]["used_pct"], 25.0, "reason: mac_cpu");
         assert_eq!(f["mem"]["total_gb"], 16.0);
@@ -595,7 +601,7 @@ mod tests {
             "AIB os Linux\nAIB cpu_ticks 100 0 100 700 100 0 0 0 0 0\nAIB mem_total_kb 8000000\n\
              AIB mem_avail_kb 2000000\nAIB temp_milli_c 54321\nAIB disk_kb 100000000 52428800",
         );
-        let (f1, t1) = read_round(&linux1, None);
+        let (f1, t1) = read_round(&linux1, None, 25);
         assert!(f1.get("cpu").is_none(), "reason: first_round_cpu_guessed");
         assert_eq!(f1["mem"]["used_pct"], 75.0);
         assert_eq!(f1["temp"]["max_c"], 54.3);
@@ -608,12 +614,12 @@ mod tests {
             })
         );
         let linux2 = lines("AIB os Linux\nAIB cpu_ticks 400 0 100 900 100 0 0 0");
-        let (f2, _) = read_round(&linux2, t1);
+        let (f2, _) = read_round(&linux2, t1, 25);
         // busy 200 → 500, all 1000 → 1500 ⇒ 60 %
         assert_eq!(f2["cpu"]["used_pct"], 60.0, "reason: linux_cpu");
         assert!(f2.get("mem").is_none() && f2.get("disk").is_none() && f2.get("low").is_none());
         // nothing read ⇒ nothing said
-        let (none, _) = read_round(&lines("AIB ncpu x\nAIB disk_kb 1\nAIB cpu_ps -3"), None);
+        let (none, _) = read_round(&lines("AIB ncpu x\nAIB disk_kb 1\nAIB cpu_ps -3"), None, 25);
         assert!(none.is_empty(), "reason: unread_value_said {none:?}");
         let focus = BTreeSet::from(["andymini".to_owned()]);
         assert_eq!(cadence(true, &focus, "andymini"), FOCUS);
@@ -639,7 +645,7 @@ mod tests {
         sh.args(["-c", REMOTE_LOOP]);
         let mut c = Conn::open(sh).expect("sh started");
         let (first, _) = c.round(FIRST_ROUND_LIMIT).expect("reason: first_round");
-        let (f, t) = read_round(&first, None);
+        let (f, t) = read_round(&first, None, 25);
         let here = if cfg!(target_os = "macos") {
             "macos"
         } else {
@@ -661,7 +667,7 @@ mod tests {
             assert!(t.is_some(), "reason: no_ticks {first:?}");
         }
         let (second, _) = c.round(ROUND_LIMIT).expect("reason: second_round");
-        let (f2, _) = read_round(&second, t);
+        let (f2, _) = read_round(&second, t, 25);
         assert_eq!(f2["os"], here, "reason: second_round_read {second:?}");
         assert_eq!(c.rounds, 2, "reason: not_one_connection");
         drop(c);

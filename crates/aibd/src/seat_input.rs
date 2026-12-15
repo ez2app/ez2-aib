@@ -142,6 +142,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::KEY_CAP,
     crate::account_relay::PIN,
     crate::host_plugin::WATCH,
+    crate::host_limits::GET,
+    crate::host_limits::SET,
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
     crate::managed_host_web::REMOVE,
@@ -1601,6 +1603,32 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let tag = hex(&page.digest[..8]);
             return crate::host_plugin::watch_act(st, body, tag).await;
+        }
+        // 「AIB 主機」's space limit (plugin spec r3 §8): read from the built-in page; set from
+        // the built-in page in this pairing only (it changes which machine aib-lease picks), and
+        // auto_clean with the owner's fingerprint
+        Some(crate::host_limits::GET) => {
+            let limits_from_user_page = held_as_user_page(&page).await;
+            if limits_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host limit is read from the built-in page only",
+                );
+            }
+            return crate::host_limits::get_act().await;
+        }
+        Some(crate::host_limits::SET) => {
+            let limits_not_this_page = held_as_user_page(&page).await || page.carried;
+            if limits_not_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host limit is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::host_limits::set_act(st, body, by).await;
         }
         // seat_acct_order (IFACE-seat-account-order-08de5-1128 §4) is retired (9ad07 12-15 乙):
         // a seat's own account is seat_acct_pin, with the owner's fingerprint

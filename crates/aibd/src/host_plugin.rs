@@ -197,14 +197,17 @@ pub async fn on(st: &AppState) -> bool {
     let Some(home) = crate::plugins_page::home_now() else {
         return false;
     };
-    let db = st.messages.clone();
-    let h = home.clone();
-    let _ = tokio::task::spawn_blocking(move || {
-        let (lease, managed) = host_names(&db);
-        let others = lease.iter().filter(|(_, local)| !local).count();
-        settle_in(&h, auto_on(others, managed.len()))
-    })
-    .await;
+    // 預覽試跑 writes nothing: the "auto" switch is decided on a real run only
+    if !crate::dryrun::on() {
+        let db = st.messages.clone();
+        let h = home.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let (lease, managed) = host_names(&db);
+            let others = lease.iter().filter(|(_, local)| !local).count();
+            settle_in(&h, auto_on(others, managed.len()))
+        })
+        .await;
+    }
     crate::plugins_page::builtin_on(&home, PLUGIN)
 }
 

@@ -27,7 +27,7 @@ r '                    let idle = n[3] + n[4];' '                    let idle = 
 # HV5 macOS memory read as free pages, not bytes (reason: mac_mem)
 r '        (Some(all), Some(page), Some(free), _, _) => Some((all, all - free * page)),' '        (Some(all), Some(page), Some(free), _, _) => Some((all, all - free + page * 0.0)),'
 # HV6 low space never said (reason: low_not_said)
-r '                    f.insert("low".into(), json!(free_gb < LOW_FREE_GB as f64));' '                    f.insert("low".into(), json!(free_gb < LOW_FREE_GB as f64 * 0.0));'
+r '                    f.insert("low".into(), json!(free_gb < low_free_gb as f64));' '                    f.insert("low".into(), json!(free_gb < low_free_gb as f64 * 0.0));'
 # HV7 the open panel's host not sampled faster
 r '    } else if focus.contains(name) {' '    } else if focus.contains(name) && false {'
 # HV8 a machine that did not answer is asked at the usual cadence (reason: offline_fast)

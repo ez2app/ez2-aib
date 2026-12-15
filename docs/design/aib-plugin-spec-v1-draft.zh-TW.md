@@ -112,8 +112,8 @@ v1 的決定:
 | `ctx.read(stream)` → `Promise<data>` | 讀一次資料流的最新值(外框快取,不額外打 aibd) |
 | `ctx.subscribe(stream, cb)` → `off()` | 訂閱共享資料流;同一頁同一流只有一條請求,分給所有訂閱者 |
 | `ctx.act(type, body)` → `Promise<result>` | 只能叫 `permissions.acts` 裡的;回 202(要本人驗證)時**由外框自己開確認窗、自己帶 ticket 重送**,外掛只拿到最後結果,永遠拿不到 ticket |
-| `ctx.settings.get()` / `ctx.settings.set(patch)` | 外掛自己的設定,存在 aibd 的 `<data>/plugins/<id>/settings.json`(≤ 64 KB),照 `settings` 欄位驗型別;`owner_when` 命中的那一改由外框走確認窗 |
-| `ctx.store.get(k)` / `ctx.store.set(k, v)` | 外掛自己的小資料,**另一個檔** `<data>/plugins/<id>/store.json`(≤ 64 KB),只驗大小與 JSON;寫壞只影響它自己,不連帶害到 settings |
+| `ctx.settings.get()` / `ctx.settings.set(patch)` | 外掛自己的設定,存在 aibd 的 `<data>/<id>/settings.json`(≤ 64 KB;`<data>` = `<AIB home>/state/aib-plugin/data`,不放外掛夾:那裡的資料夾會被當成裝好的外掛讀),照 `settings` 欄位驗型別;`owner_when` 命中的那一改由外框走確認窗 |
+| `ctx.store.get(k)` / `ctx.store.set(k, v)` | 外掛自己的小資料,**另一個檔** `<data>/<id>/store.json`(≤ 64 KB),只驗大小與 JSON;寫壞只影響它自己,不連帶害到 settings |
 | `ctx.watch({focus})` | 告訴後端「這台 / 這項有人在看」(面板開著 ⇒ 取樣變快) |
 | `ctx.raf(cb)` → `off()` | 全頁共用的一個 rAF,最多 30 fps;分頁藏起來 / 插槽收合就不叫 |
 | `ctx.visible`、`ctx.reducedMotion`、`ctx.lang`、`ctx.theme` | 唯讀 |

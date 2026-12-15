@@ -115,7 +115,7 @@ pub const BUILTIN: &[(&str, &str)] = &[
         r#"{"schema":"aib-plugin/v1","name":"aib-host","version":"1.0.0",
         "summary":"AIB 主機:其他主機的 CPU、記憶體、空間、溫度與誰在用,只在你看著時才量;空間門檻與清理(先列給你看)",
         "paid":false,"default":"auto","developer":"Ez2","license":"Proprietary",
-        "platforms":["macos","windows"],"permissions":["hosts.read"],"updated":"2026-12-15",
+        "platforms":["macos","windows"],"permissions":["hosts.read","limits.write"],"updated":"2026-12-15",
         "titles":{
         "zh-TW":"AIB 主機",
         "ko":"AIB 호스트",

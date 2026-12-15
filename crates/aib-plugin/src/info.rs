@@ -25,9 +25,11 @@ pub const PLATFORMS: [&str; 2] = ["macos", "windows"];
 
 /// The permission words this AIB knows how to say in words. A word not in it is shown as
 /// "unknown", and the plugin is still listed (3e53b PRE-READ A).
-pub const PERMISSIONS: [&str; 5] = [
+pub const PERMISSIONS: [&str; 6] = [
     "accounts.relay",
     "hosts.read",
+    // 「AIB 主機」 writes the space limit aib-lease picks by (afb95 spec r2 review N6)
+    "limits.write",
     "processes.priority",
     "files.delete.listed",
     "seats.close.idle",
