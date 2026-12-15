@@ -8,8 +8,9 @@
   'use strict';
   const R40_TODO = {
     'proj.date': { why: 'not_wired', say: '專案的最後日期(這版 AIB 沒有開發流程看板)' },
-    'proj.count': { why: 'no_backend', say: '一個專案有幾位 AI 做過' },
-    'people.hist': { why: 'no_backend', say: '一位 AI 做過哪些專案' },
+    // 看板每列的 ai_ever(18992 cd8ec6eada)接上了;這兩個鍵只剩看板沒有 ai_ever 的舊 aibd 會用到
+    'proj.count': { why: 'not_wired', say: '一個專案有幾位 AI 做過(這版 AIB 的看板沒有這一欄)' },
+    'people.hist': { why: 'not_wired', say: '一位 AI 做過哪些專案(這版 AIB 的看板沒有這一欄)' },
     // 39ac5 12-15 查過:GET /api/v1/brains 只給 uid、name、what;資料夾(route_key)aibd 刻意不給頁面
     'brain.folder': { why: 'no_backend', say: '第二大腦對到哪個資料夾' },
     tok: { why: 'no_backend', say: '每一席每小時的 token' },
@@ -50,10 +51,24 @@
   const old = (s) => String(s.state || '').toUpperCase() === 'ARCHIVED';
 
   // K1:dev-flow/projects → [{id,t,d,k}]。d(最近)= 開發流程看板(dev-flow/board)那個專案最後一步的時間(39ac5 12-15,R40_TODO proj.date);
-  //   還沒走過一步 = 空，外框寫「沒有使用紀錄」;看板讀不到(舊 aibd)= DASH(還沒接上)。k(幾位 AI 做過)後端沒有(proj.count)
+  //   還沒走過一步 = 空，外框寫「沒有使用紀錄」;看板讀不到(舊 aibd)= DASH(還沒接上)。
+  //   k(幾位 AI 做過,原 R40_TODO proj.count)= 看板那一列 ai_ever 裡不同的席數(在這個專案交過任何單;真人單不算;18992 cd8ec6eada);
+  //   一位都沒有 = 空(外框不寫那一句);看板沒有 ai_ever 這一欄(舊 aibd)= DASH
+  const seatOf = (v) => { const s = String(v || '').replace(/^seat:/, ''); return s && !s.startsWith('seat_') ? 'seat_' + s : s; };
+  const hasEver = (B) => !!B && [...B.values()].some((x) => Array.isArray(x.ai_ever));
+  const boardMap = (bd) => (bd && Array.isArray(bd.projects) ? new Map(bd.projects.filter((x) => x && x.id != null).map((x) => [String(x.id), x])) : null);
   const projects = (b, bd) => {
-    const B = bd && Array.isArray(bd.projects) ? new Map(bd.projects.filter((x) => x && x.id != null).map((x) => [String(x.id), x])) : null;
-    return ((b && b.projects) || []).map((p) => { const r = B && B.get(String(p.id)); return { id: String(p.id), t: String(p.name || ''), d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: DASH }; });
+    const B = boardMap(bd), ever = hasEver(B);
+    return ((b && b.projects) || []).map((p) => { const r = B && B.get(String(p.id)), n = new Set(((r && r.ai_ever) || []).map((x) => seatOf(x && x.seat)).filter(Boolean)).size;
+      return { id: String(p.id), t: String(p.name || ''), d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: ever ? (n ? String(n) : '') : DASH }; });
+  };
+  // 一位 AI(人格)做過哪些專案(原 R40_TODO people.hist):看板每列 ai_ever 的席 → 那一席的人格(seats?all=1);[專案 id, 時間, 席五碼],新到舊。
+  //   persona_name 可能是 null:這裡照席的人格對，不用名字也不用席碼頂(18992)
+  const hist = (bd, seats, uid) => {
+    const B = boardMap(bd); if (!hasEver(B)) return [];
+    const mine = new Set(seats.filter((s) => s.persona && s.persona.uid === uid).map((s) => s.seat_id)), M = new Map(); // 同一個專案同一席只列一次(最新的那次)
+    for (const [id, r] of B) for (const x of r.ai_ever || []) { const sid = seatOf(x && x.seat), t = Date.parse((x && x.at) || '') || 0, k = id + ' ' + sid; if (mine.has(sid) && (!M.has(k) || M.get(k)[3] < t)) M.set(k, [id, fmt(x.at), code(sid), t]); }
+    return [...M.values()].sort((a, b) => b[3] - a[3]).map(([id, at, c]) => [id, at, c]);
   };
   // K16:左欄「AI 開發流程外掛」的樹(39ac5 12-15,9ad07 定，原 R40_TODO flow.tree):每個開發流程專案一組 → 大項 → 小項;
   //   小項的站 = 那個專案規章的格子(r40-flow-core.js,和流程頁同一份;不寫死十站):co 站名、s 每站 0 還沒到 / 1 有任務在這站或過了 / 2 底下任務都過了,
@@ -70,7 +85,7 @@
     return { d: at ? fmt(at) : '', k: String(bd.projects.reduce((a, x) => a + (x && Number.isFinite(x.total) ? x.total : 0), 0)) };
   };
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
-  function people(pb, sb, ssb) {
+  function people(pb, sb, ssb, bd) {
     const seats = (sb && sb.seats) || [];
     const live = new Set(((ssb && ssb.sessions) || []).filter((x) => x.state === 'running' || x.state === 'pending').map((x) => x.seat_id));
     return ((pb && pb.personas) || []).map((p) => {
@@ -80,7 +95,7 @@
       const at = mine.length ? mine[0].t : 0;
       // 排法照 r40b 的 data.py(aeb5c VERIFY-r40-0 M3):席 = 在跑的先、再新到舊,取 4 席;人 = 有在跑的席先、再新到舊、再名字
       const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t)).slice(0, 4);
-      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: [] };
+      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: hist(bd, seats, p.uid) };
     }).sort((a, b) => (b.s.some((x) => x.on) - a.s.some((x) => x.on)) || (b.at - a.at) || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0));
   }
   // K3:brains → {uid: name}
@@ -368,7 +383,7 @@
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
     api._pj = pj;
     FROW = flowRow(bd);
-    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj, bd), people: people(pe, se, ss), brains: brains(br) };
+    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj, bd), people: people(pe, se, ss, bd), brains: brains(br) };
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
     api.real = api.D.people.some((a) => a.s.length) || api.D.projects.length > 0;
     const d = document.getElementById('data');
