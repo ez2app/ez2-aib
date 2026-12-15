@@ -12787,7 +12787,7 @@ lateChecks.push((async () => {
     { const a = ws.indexOf("    if (e.target.id === 'sq') {"), f = a < 0 ? '' : ws.slice(a, ws.indexOf("if (e.target.id !== 'inp') return;", a));
       ok(f.includes("if (!S.q.trim()) { SR.seq++; S.sr = null; npSqBack(); render(); return; }") && ws.includes("if (e.target.id === 'sq' && e.key === 'Escape') { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; npSqBack(); render(); return; }") && ws.includes("if (x.closest('[data-sr]')) { S.npSqFrom = '';") && ws.includes("if (npTabBtn) { S.npLmenu = false; S.npSqFrom = '';"), 'reason: np_search_no_way_back');
       const b = ws.slice(ws.indexOf('  function npSqBack() {'), ws.indexOf('  function npSq() {')), st = { npTab: 'talk', npSqFrom: 'proj' }, c = vm.createContext({ S: st, npTabSet: (t) => { st.npTab = t; } });
-      vm.runInContext(b + 'npSqBack(); this.a = S.npTab; S.npSqFrom = ""; S.npTab = "talk"; npSqBack(); this.b = S.npTab;', c); ok(c.a === 'proj' && c.b === 'talk' && st.npSqFrom === '', 'reason: np_search_no_way_back back'); }
+      vm.runInContext(b + 'npSqBack(); this.a = S.npTab; this.f = S.npSqFrom; S.npTab = "talk"; npSqBack(); this.b = S.npTab;', c); ok(c.a === 'proj' && c.f === '' && c.b === 'talk' && st.npSqFrom === '', 'reason: np_search_no_way_back back'); } // 18992 N6:回去之後 npSqFrom 要清掉,第二次在共同對話清空不能再被彈回
     // 頂列兩樣新東西的字也要四語
     const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');
     for (const l of ['en', 'ja', 'ko']) {
