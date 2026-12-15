@@ -108,6 +108,12 @@ for (const [name, f] of JS) {
     // C18(afb95 REVIEW reply_to N2):回覆的原句只畫同一串讀回來的那一則;找不到(刪了、不在這一串)寫「原訊息已不在」,不留白
     s = once(s, "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`:''}", "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`:m.re?'<div class=\"gz-q\"><span>原訊息已不在</span></div>':''}", 'C18');
     s = once(s, "return false;window.__say(v,[]);", "return false;{const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}}window.__say(v,[]);", 'C12');
+    // C31–C33(b58db 12-16,afb95 REVIEW-thread-images-shape M4 / REVIEW-seat-images-r0 M2,18992 fc14eee6c 席可以貼圖):
+    //   AI 貼的圖只在那一席自己的泡泡裡 ⇒ 別人泡泡裡的引用、收合列不放那一席的縮圖(真人的照舊);
+    //   放大時上面固定一條「<席名>(席碼)貼的圖」;圖上不做可以點的東西(放大窗本來就只有 ‹ › ×)
+    s = once(s, "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`", "${r.imgs?.length&&(sid(r)==='andy'||sid(r)===id)?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`", 'C31');
+    s = once(s, "im=T.flatMap((x)=>x.imgs||[])[0];", "im=T.filter((x)=>sid(x)==='andy'||sid(x)===id).flatMap((x)=>x.imgs||[])[0];", 'C32');
+    s = once(s, "lb.innerHTML=`<figure><img src=\"${img(L[i])}\"", "lb.innerHTML=`${sid(m)!=='andy'?`<p class=\"gz-lbw\" data-lbw>${E(name(sid(m)))}(${E(sid(m))})貼的圖</p>`:''}<figure><img src=\"${img(L[i])}\"", 'C33');
   }
   if (name === 'chat-flow.js') s = once(s, 'f.srcdoc=window.__FLOW;', "f.src='flow.html';", 'C6');
   // C8 曲線沒有序列(__RES = null):照 r40b 自己「讀不到的不佔位」走，不畫假曲線

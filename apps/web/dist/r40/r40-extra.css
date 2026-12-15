@@ -120,3 +120,6 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40cnb button{font:inherit;font-weight:700;min-height:40px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer}
 .r40cnb [data-r40cngo]{background:var(--gold,#e8b93c);color:var(--gold-ink,#1a1406);border-color:transparent}
 .r40cnb button:disabled{opacity:.5;cursor:default}
+/* AI 貼的圖放大時固定的那一條(afb95 M4;chat-group40 C33):不能點、不擋圖 */
+.gz-lbw{position:fixed;top:14px;left:50%;transform:translateX(-50%);margin:0;padding:6px 14px;border-radius:999px;background:rgba(20,20,24,.92);color:#fff;font-size:13px;font-weight:600;pointer-events:none;z-index:1}
+.r40cnadv summary{cursor:pointer;font-size:13px;font-weight:600}.r40cnadv[open] summary{margin-bottom:8px}

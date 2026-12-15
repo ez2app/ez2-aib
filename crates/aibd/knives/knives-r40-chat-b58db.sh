@@ -546,7 +546,7 @@ k r40/r40-chat-data.js "summarizer: full(sum), idem_key: CN.idem };" "summarizer
 # CK272 一次請 8 位也送(r40_council_limits)
 k r40/r40-chat-data.js "if (who.length < CN_MIN || who.length > CN_MAX) return cnMsg(" "if (!who.length) return cnMsg("
 # CK273 不是成員時不補就放棄(r40_council_errors)
-k r40/r40-chat-data.js "if (e && e.code === 'not_a_member') { MEM.clear(); await openThread(SE); b.thread_id = tid; await act(b); } else throw e;" "throw e;"
+k r40/r40-chat-data.js "if (e && e.code === 'not_a_member') { MEM.clear(); await openThread(SE); b.thread_id = tid; r = await act(b); } else throw e;" "throw e;"
 # CK274 取消就把打的字丟掉(r40_council_cancel_loses_text)
 k r40/r40-chat-data.js "if (back && v) { const i = document.getElementById('inp');" "if (false) { const i = document.getElementById('inp');"
 # CK275 結論卡不分「同意了 / 要改 / 不改」(r40_meeting_not_mapped)
@@ -555,3 +555,13 @@ k r40/r40-chat-data.js "kb.agreed ? '同意了:' + String(kb.agreed).trim() : ''
 k r40/r40-chat-data.js "m.body = m.body.replace(/^結論:(go|revise|stop)\b/, (x, v) => '結論:' + VERDICT[v]);" ""
 # CK277 seat:seat: 重複前綴認不出是哪一席(r40_council_sum_words)
 k r40/r40-chat-data.js "replace(/^(seat:)+/, '')" "replace(/^seat:/, '')"
+# CK278 沒選項目也硬要選(item 必填)(r40_council_item_optional)
+k r40/r40-chat-data.js "    if (item) b.item = item;" "    b.item = item;"
+# CK279 舊 aibd 說 item 必填時不打開選單(r40_council_item_optional)
+k r40/r40-chat-data.js "if (adv && !adv.open) adv.open = true; cnMsg(" "cnMsg("
+# CK280 AI 貼的圖放大時沒有「<席名> 貼的圖」那一條(r40_seat_img_no_label)
+#   這把切產生出來的 dist,會先撞 r40_regen_equals_dist;源頭驗法同 CK268:r40-chat.mjs C33 換回原字 → 重產 → 只紅 r40_seat_img_no_label(b58db 12-16 驗過)
+k r40/chat-group40.js ")貼的圖</p>" ")</p>"
+# CK281 別人泡泡裡的引用放那一席的縮圖(r40_seat_img_other_bubble)
+#   同 CK280,源頭驗法:C31 換回原字 → 重產 → 只紅 r40_seat_img_other_bubble
+k r40/chat-group40.js "r.imgs?.length&&(sid(r)==='andy'||sid(r)===id)?" "r.imgs?.length?"

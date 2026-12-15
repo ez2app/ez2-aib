@@ -240,7 +240,7 @@
     try {
       const L = CN.proj ? await cnItems(CN.proj) : [];
       if (!CN.el) return;
-      is.innerHTML = L.length ? L.map((x) => `<option value="${cnE(x.id)}"${x.id === CN.item ? ' selected' : ''}>${'　'.repeat(Math.min(x.level, 4))}${cnE(x.name)}</option>`).join('') : '<option value="">這個專案還沒有項目</option>';
+      is.innerHTML = '<option value="">不用選</option>' + L.map((x) => `<option value="${cnE(x.id)}"${x.id === CN.item ? ' selected' : ''}>${'　'.repeat(Math.min(x.level, 4))}${cnE(x.name)}</option>`).join('');
       is.disabled = !L.length; CN.item = is.value;
     } catch (e) { if (CN.el) { is.innerHTML = '<option value="">—</option>'; cnMsg(CN_WHY[e.code] || '項目讀不到:' + (e.code || e.message), true); } }
   }
@@ -254,7 +254,7 @@
       <label class="r40cnl">問題<textarea data-r40cnq rows="3" maxlength="${CN_QMAX}">${cnE(q)}</textarea></label>
       <fieldset class="r40cnm"><legend>請誰回答(2 到 7 位)</legend>${L.length ? L.map((s, i) => `<label><input type="checkbox" data-r40cnwho="${cnE(s.id)}"${i < CN_MAX ? ' checked' : ''}> ${cnE(s.n)} <small>${cnE(s.id)}</small></label>`).join('') : '<p>這一間還沒有開好的 AI</p>'}${L.length === 1 ? '<p>開會要至少 2 位 AI,這一間只有 1 位</p>' : ''}</fieldset>
       <label class="r40cnl">誰來總結<select data-r40cns>${L.map((s) => `<option value="${cnE(s.id)}">${cnE(s.n)}(${cnE(s.id)})</option>`).join('')}</select></label>
-      <div class="r40cnl">掛在哪個項目<div class="r40cnpi"><select data-r40cnp aria-label="專案"><option value="">讀取中…</option></select><select data-r40cni aria-label="項目" disabled><option value="">—</option></select></div></div>
+      <details class="r40cnadv" data-r40cnadv><summary>掛在哪個項目(不用選:AIB 自己掛在「對話討論」)</summary><div class="r40cnpi"><select data-r40cnp aria-label="專案"><option value="">讀取中…</option></select><select data-r40cni aria-label="項目" disabled><option value="">不用選</option></select></div></details>
       ${hadImgs ? '<p class="r40cnh">附的圖不會帶進開會,問題只送字。</p>' : ''}
       <p class="r40cnmsg" data-r40cnmsg role="status"></p>
       <div class="r40cnb"><button type="button" data-r40cnx>取消</button><button type="submit" data-r40cngo${L.length >= CN_MIN ? '' : ' disabled'}>開始</button></div></form>`;
@@ -264,10 +264,14 @@
     d.addEventListener('change', (e) => { if (e.target.matches('[data-r40cnp]')) cnFillItems(); else if (e.target.matches('[data-r40cni]')) CN.item = e.target.value; });
     d.querySelector('[data-r40cnf]').addEventListener('submit', (e) => { e.preventDefault(); cnGo(); });
     const t = cnQ('[data-r40cnq]'); if (t) t.focus();
+    const adv = cnQ('[data-r40cnadv]'); if (adv) adv.addEventListener('toggle', () => { if (adv.open && !CN.loaded) { CN.loaded = true; cnLoadProjs(); } });
+    CN.loaded = false;
+  }
+  async function cnLoadProjs() {
     try {
       const P = await cnProjs(); if (!CN.el) return;
       const ps = cnQ('[data-r40cnp]');
-      if (!P.length) { ps.innerHTML = '<option value="">還沒有專案</option>'; cnMsg('遇事不決要掛在一個專案的項目上;先到「專案」建一個', true); return; }
+      if (!P.length) { ps.innerHTML = '<option value="">還沒有專案</option>'; return; }
       if (!P.some((x) => x.id === CN.proj)) CN.proj = P[0].id;
       ps.innerHTML = P.map((x) => `<option value="${cnE(x.id)}"${x.id === CN.proj ? ' selected' : ''}>${cnE(x.name)}</option>`).join('');
       await cnFillItems();
@@ -282,16 +286,19 @@
     if (who.length < CN_MIN || who.length > CN_MAX) return cnMsg(CN_WHY.members_count + `,現在選了 ${who.length} 位`, true);
     if ([...q].length > CN_QMAX) return cnMsg(CN_WHY.question, true);
     if (!sum) return cnMsg('選一位總結', true);
-    if (!item) return cnMsg('選一個項目', true);
-    const b = { type: 'thread_council', thread_id: tid, item, question: q, members: who.map(full), summarizer: full(sum), idem_key: CN.idem };
+    // item 不帶 = aibd 自己掛在「對話討論」(18992 r40x d13378711 / aa543d8ec,DESIGN-r40-council-autoitem r4);人選了才帶
+    const b = { type: 'thread_council', thread_id: tid, question: q, members: who.map(full), summarizer: full(sum), idem_key: CN.idem };
+    if (item) b.item = item;
     cnBusy = true; const go = cnQ('[data-r40cngo]'); if (go) go.disabled = true; cnMsg('送出中…');
     try {
       await members(); b.thread_id = tid;
-      try { await act(b); } catch (e) { if (e && e.code === 'not_a_member') { MEM.clear(); await openThread(SE); b.thread_id = tid; await act(b); } else throw e; }
+      let r; try { r = await act(b); } catch (e) { if (e && e.code === 'not_a_member') { MEM.clear(); await openThread(SE); b.thread_id = tid; r = await act(b); } else throw e; }
       CN.item = item; cnClose(false); sig = ''; pull();
-      wsSay(`已請 ${who.length} 位 AI 開會,${nameOf(sum)} 總結;回答和結論會回到這一串`);
+      wsSay(`已請 ${who.length} 位 AI 開會,${nameOf(sum)} 總結;回答和結論會回到這一串` + (r && r.item_made ? '(AIB 新開了一個「對話討論」項目來掛)' : ''));
     } catch (e) {
       const c = (e && e.code) || '', w = CN_WHY[c];
+      // 還沒有自動掛項目的 aibd(r40w 3cbb5e9e2f 以前)item 必填:打開「掛在哪個項目」請人選
+      if (c === 'invalid_request' && !b.item && /\bitem\b/.test(e.why || '')) { const adv = cnQ('[data-r40cnadv]'); if (adv && !adv.open) adv.open = true; cnMsg('這一版 AIB 開會要掛在一個項目上:在下面選一個再按「開始」', true); return; }
       cnMsg(c === 'invalid_request' ? w + (e.why || c) : w || (e && e.status === 404 && !c ? '這一版 AIB 還沒有遇事不決,要等更新' : '沒送出:' + (c || (e && e.message) || '連不上')), true);
       console.warn('r40 遇事不決:', c || (e && e.message));
     } finally { cnBusy = false; const g = cnQ('[data-r40cngo]'); if (g) g.disabled = false; }
