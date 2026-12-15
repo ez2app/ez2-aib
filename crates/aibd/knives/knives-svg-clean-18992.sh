@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# VG1–VG13 (9ad07 DESIGN-r40-ai-slots §9, 12-16): the slot icons' SVG cleaner keeps an icon only
+# VG1–VG14 (9ad07 DESIGN-r40-ai-slots §9, 12-16): the slot icons' SVG cleaner keeps an icon only
 # as it writes it: no script, no on…, no foreignObject, no link out, no @import, no DOCTYPE, SMIL
 # on a listed attribute only; the still copy does not move. Run from the repo root; -eo pipefail
 # like GitHub's `shell: bash`.
@@ -61,3 +61,7 @@ sv '        let css = if still { without_motion(&css) } else { css };' \
 sv '            && value_ok(v)' \
    '            && (value_ok(v) || matches!(k.as_str(), "values" | "from" | "to" | "by"))' \
    what_runs_or_loads_is_taken_out
+# VG14 (aeb5c 12-16 L1) the still copy keeps `animation/**/:` (red on still_moves)
+sv '    let uncommented = without_comments(css);' \
+   '    let uncommented = if css.is_empty() { without_comments(css) } else { css.to_string() };' \
+   the_still_copy_does_not_move

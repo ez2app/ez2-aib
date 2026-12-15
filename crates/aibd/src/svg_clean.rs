@@ -635,10 +635,26 @@ fn css_ok(css: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// `css` without its `@keyframes` blocks and `animation…` properties (the still copy).
-fn without_motion(css: &str) -> String {
+/// `css` without its `/* … */` comments (an unclosed one to the end).
+fn without_comments(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
+    while let Some(k) = rest.find("/*") {
+        out.push_str(&rest[..k]);
+        rest = rest[k + 2..]
+            .find("*/")
+            .map_or("", |e| &rest[k + 2 + e + 2..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `css` without its `@keyframes` blocks and `animation…` properties (the still copy).
+fn without_motion(css: &str) -> String {
+    // aeb5c 12-16 L1: `animation/**/:` is a property too
+    let uncommented = without_comments(css);
+    let mut out = String::with_capacity(uncommented.len());
+    let mut rest = uncommented.as_str();
     loop {
         let lower = rest.to_ascii_lowercase();
         let at = ["@keyframes", "@-webkit-keyframes"]
@@ -941,7 +957,7 @@ mod tests {
     #[test]
     fn the_still_copy_does_not_move() {
         let s = icon(
-            r#"<style>@keyframes p{0%{opacity:1}100%{opacity:.3}}rect{fill:#fff;animation:p 1s infinite;Animation-Delay:.2s}@-webkit-keyframes q{to{opacity:0}}</style><g><animate attributeName="opacity" values="1;0" dur="1s"/><animateTransform attributeName="transform" type="rotate" to="9"/><animateMotion path="M0 0h1"/><set attributeName="fill" to="red"/></g>"#,
+            r#"<style>@keyframes p{0%{opacity:1}100%{opacity:.3}}rect{fill:#fff;animation:p 1s infinite;Animation-Delay:.2s}circle{animation/**/:p 1s}@-webkit-keyframes q{to{opacity:0}}</style><g><animate attributeName="opacity" values="1;0" dur="1s"/><animateTransform attributeName="transform" type="rotate" to="9"/><animateMotion path="M0 0h1"/><set attributeName="fill" to="red"/></g>"#,
         );
         let c = clean(s.as_bytes()).unwrap();
         for gone in ["<animate", "<set", "keyframes", "nimation", "@-webkit"] {
@@ -985,7 +1001,7 @@ mod tests {
     }
 
     /// aeb5c 12-16 (DESIGN-r40-ai-slots §9): every icon of the testbed's corpus cleaned once,
-    /// written as `{name: {ok, out} | {ok:false, why}}` for apps/web/test/testbed/svg-check.cjs.
+    /// written as `{name: {ok, out, still, dropped} | {ok:false, why}}` for apps/web/test/testbed/svg-check.cjs.
     /// Run by hand: AIB_SVG_CORPUS=<svg-icons.json> AIB_SVG_OUT=<out.json> cargo test -p aibd --lib
     /// svg_clean::tests::the_testbed_corpus -- --ignored
     #[test]
