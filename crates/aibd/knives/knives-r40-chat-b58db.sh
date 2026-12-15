@@ -166,3 +166,5 @@ k ws.js " || (Array.isArray(al) && al.some((a) => String(a).toLowerCase().includ
 k ws.js "    if (O.every((o) => o.list == null)) return" "    if (false) return"
 # CK78 共同對話 @ 了席也不列它們的 skill(slash_own_shared_targets)
 k ws.js "    return [...new Set(T.map((s) => s && s.seat_id).filter(Boolean))];" "    return [];"
+# CK79 啟用技能的卡又說「所有 Claude 席之後都會照做」(sk_words_claim_aib_seats;9ad07 12-15,18992 實量 AIB 開的席讀不到)
+k ws.js "b.on ? '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)'" "b.on ? '所有 Claude 席之後都會照這份指令做'"

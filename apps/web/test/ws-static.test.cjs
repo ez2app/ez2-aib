@@ -6153,11 +6153,11 @@ lateChecks.push((async () => {
       ok(fo.fpcOpen('skill_git_update', {}, sh, Date.now() + 60000).what === 'AIBD', 'reason: skg_card_not_aibd'); }
     const fc = { S: { skPend: { op: 'new', sha8: '1234abcd' } }, String }; vm.createContext(fc); vm.runInContext('this.W = {' + lines.join('') + '\n};', fc);
     const flat = (w) => w[0] + '|' + w[1].map((x) => x[0] + '=' + x[1]).join('|');
-    ok(flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })) === '新增技能 my-skill|技能=my-skill|內文 sha256 前 8=1234abcd|=所有 AI 都會照這份指令做', 'reason: sk_card_save ' + flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })));
+    ok(flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })) === '新增技能 my-skill|技能=my-skill|內文 sha256 前 8=1234abcd|=啟用時你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)', 'reason: sk_card_save ' + flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: '1234abcd' })));
     ok(/內文 sha256 前 8=ffff0000\|=⚠️ 跟頁面上的 1234abcd 不一樣,按取消/.test(flat(fc.W.skill_save({ name: 'my-skill' }, { sha8: 'ffff0000' }))), 'reason: sk_card_sha_mismatch_not_said');
     ok(/內文 sha256 前 8=1234abcd/.test(flat(fc.W.skill_save({ name: 'x' }, {}))), 'reason: sk_card_page_sha_when_aibd_silent');
     fc.S.skPend.op = 'edit'; ok(/^改寫技能 x\|/.test(flat(fc.W.skill_save({ name: 'x' }, {}))), 'reason: sk_card_edit_word');
-    ok(/^關閉技能 x\|技能=x\|內文 sha256 前 8=aa11bb22\|給=Claude\|=關掉後/.test(flat(fc.W.skill_toggle({ name: 'x', on: false }, { sha8: 'aa11bb22' }))) && /^啟用技能 x/.test(flat(fc.W.skill_toggle({ name: 'x', on: true }, {}))), 'reason: sk_card_toggle');
+    ok(/^關閉技能 x\|技能=x\|內文 sha256 前 8=aa11bb22\|給=Claude\|=你在 AIB 外自己開的 Claude 不再讀這份指令/.test(flat(fc.W.skill_toggle({ name: 'x', on: false }, { sha8: 'aa11bb22' }))) && /^啟用技能 x/.test(flat(fc.W.skill_toggle({ name: 'x', on: true }, {}))), 'reason: sk_card_toggle');
     ok(/^刪除技能 x\|技能=x\|內文 sha256 前 8=cc33dd44\|=搬到共用倉外的垃圾桶/.test(flat(fc.W.skill_delete({ name: 'x' }, { sha8: 'cc33dd44' }))), 'reason: sk_card_delete');
   }
   c.reply.skill_list = { skills: c.S.sk.list };
@@ -11686,6 +11686,8 @@ const shortcutChecks = (async () => {
   ok(ws.includes("if (!cmdFavSet(f, ab !== undefined ? { abbr: e.target.value } : { pinned: e.target.checked })) { if (pn !== undefined) e.target.checked = !e.target.checked; else e.target.value = (f && f.abbr) || ''; }"), 'reason: cmd_fav_row_not_wired');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { const z = e.target && e.target.closest && e.target.closest('[data-cmdzone]'); if (z || S.cmdHov || S.cmdT) cmdHover(!!z); });"), 'reason: cmd_hover_not_wired');
 }
+// 9ad07 12-15(18992 實量:AIB 開的 Claude 席讀不到使用者層 skill):啟用 / 關閉 / 存 / 編輯框不再說「所有 Claude 席 / 所有 AI 都會照做」
+ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includes('關掉後 Claude 席不再讀這份指令') && !ws.includes("'所有 AI 都會照這份指令做'") && !ws.includes('>所有 AI 都會照這份指令做') && ws.includes("b.on ? '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)' : '你在 AIB 外自己開的 Claude 不再讀這份指令"), 'reason: sk_words_claim_aib_seats');
 // r10 輸入框打「/」叫出 skill 清單(12-09 pv20,照 @ 清單):整段開頭的 / 才叫(共同對話前面可以先有 @ 席,選了 / 移到最前面);打字篩選名字 / 說明;↑↓ / Enter / Tab / Esc;
 // 席位視窗只列這一席 AI 用得到的,共同對話照 @ 到的席(沒 @ 列全部);沒有 skill_list / no_folder / 讀不到 ⇒ 一行原因;名字說明當純文字
 {
