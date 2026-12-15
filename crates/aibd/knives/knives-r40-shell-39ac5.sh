@@ -18,7 +18,7 @@ k shell.js "{id:'aiflow',t:AF.t,...r40data.flowRow()}" "{id:'aiflow',t:AF.t,d:'2
 # RS4 沒在跑的席也算「使用中」(r40_conv_people)
 k r40-data.js 'on: !old(s) && live.has(s.seat_id), old: old(s)' 'on: !old(s), old: old(s)'
 # RS5 專案的日期、項數拿建立時間 / 0 充數(r40_conv_projects)
-k r40-data.js "d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: ever ? (n ? String(n) : '') : DASH" "d: fmt(p.created_at), k: 0"
+k r40-data.js "d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, o: (r && Date.parse(r.last_at || '')) || 0, k: ever ? (n ? String(n) : '') : DASH" "d: fmt(p.created_at), o: 0, k: 0"
 # RS6 localStorage 鍵又跟產品撞(r40_storage_key)
 k shell.js "localStorage.getItem('aib.r40.lang'" "localStorage.getItem('aib.lang'"
 # RS7 外框又有行內 script(r40_shell_inline_code)
@@ -45,7 +45,7 @@ k r40-data.js "if (e && e.status === 401) {" "if (e && e.status === 999) {"
 w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
-w "        if (await r40Go()) return; //" "        if (false && await r40Go()) return; //"
+w "        if (await r40Go(st)) return; //" "        if (false && await r40Go(st)) return; //"
 # RS17 正式版配好又留在舊畫面(回到 12-15 只認 ?to=r40 的寫法;39ac5 12-16 Andy 要正式版也進新畫面)(r40_go_rule)
 w "    location.replace('/r40/shell.html');" "    if (new URLSearchParams(location.search || '').get('to') !== 'r40') return false; location.replace('/r40/shell.html');"
 # RS115 用戶資料夾頁的配對也被帶去新畫面(新畫面讀不到它要的資料)(r40_go_rule)
@@ -73,7 +73,8 @@ k r40-data.js "(b.s.some((x) => x.on) - a.s.some((x) => x.on)) || " ""
 # RS27 在跑的席不算「開了」,共同對話寫「還沒有開 AI」(r40_live_seats_open;aeb5c VERIFY-r40-0 M1)
 k r40-data.js "      if (!x.on || S.open.some((o) => o.code === x.id)) continue;" "      if (true || S.open.some((o) => o.code === x.id)) continue;"
 # RS28 專案卡的「—」沒標還沒接上,按了沒反應(r40_todo_marked_proj;Andy 12:4x)
-k shell.js "(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p.d.slice(0,16))" "p.d.slice(0,16)"
+# 39ac5 12-16 重錨:S33p 把時間包成 <span class="lo num">(錨裡有 ' ` $,所以用 $'…')
+k shell.js $'(p.d===\'—\'?r40data.todo(p.id===\'aiflow\'?\'flow.date\':\'proj.date\'):`<span class="lo num">${p.d}</span>`)' $'`<span class="lo num">${p.d}</span>`'
 # RS29 畫面底下又空出預覽工具列的 54px(r40_no_toolbar_gap;9ad07 12-15)
 k r40-extra.css ":root{--bar:0px}" ":root{--bar:54px}"
 # RS30 角色後端沒有,卻寫「還沒設」充數(r40_todo_marked_people)
