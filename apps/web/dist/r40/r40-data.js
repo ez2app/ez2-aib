@@ -159,6 +159,10 @@
     const pl = document.createElement('script');
     pl.src = 'r40-plug.js';
     document.body.append(pl);
+    // 左上 AIB:有新版、升級、安裝時間(b58db 12-15;r40-upd.js)
+    const up = document.createElement('script');
+    up.src = 'r40-upd.js';
+    document.body.append(up);
     // 左下「主機」接真的主機清單、檢查連線、登記伺服器(b58db 12-15;r40-host.js)
     const hs = document.createElement('script');
     hs.src = 'r40-host.js';
@@ -291,6 +295,9 @@
     // 左下「主機」:同上;LBP.host 整頁打開也用這一份
     const hostHook = () => { if (!window.r40host || typeof LBP !== 'object' || !LBP.host || LBP.host.__r40) return; const orig = LBP.host.body; LBP.host.body = () => { const h = window.r40host.body(); return h == null ? orig() : h; }; LBP.host.__r40 = 1; window.r40host.init({ act, get, ver: () => api._ver }); };
     if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;
+    // 左上 AIB 的新版 / 升級窗:shell.js 的 upDlg 換成 r40-upd.js 的真流程;VN 是 shell 讀的同一個物件
+    const updHook = () => { if (!window.r40upd || typeof upDlg !== 'function' || upDlg.__r40) return; upDlg = window.r40upd.dlg; upDlg.__r40 = 1; window.r40upd.init({ act, ver: () => api._ver, VN: api.VN }); };
+    if (window.r40upd) updHook(); else window.__r40updHook = updHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {

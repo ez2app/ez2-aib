@@ -13895,6 +13895,32 @@ lateChecks.push((async () => {
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
+// r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的
+lateChecks.push((async () => {
+  const up = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-upd.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const calls = [], own = [], sel = { value: 'same' }, over = { innerHTML: '', querySelector: () => null };
+  const box = { window: {}, navigator: { userAgent: 'Mac' }, Date, JSON, Promise, Object, Error, String, Number, Array, Math, setTimeout: (f) => setTimeout(f, 1), setInterval: () => 0,
+    document: { hidden: false, activeElement: null, querySelector: () => null, getElementById: (id) => (id === 'ver' ? sel : id === 'over' ? over : null), addEventListener: () => {} } };
+  vm.createContext(box); vm.runInContext(up, box);
+  const U = box.window.r40upd, VN = { cur: 'v1', at: '', next: '' };
+  box.window.r40owner = { act: async (type, body, what) => { own.push({ type, body }); return {}; }, said: () => '' };
+  let st = 0;
+  U.init({ VN, ver: () => ({ installed_at: '2026-12-15T03:04:00Z', capabilities: { acts: ['update_check', 'update_seen', 'update_compare', 'update_apply', 'update_status', 'owner_method_status'] } }),
+    act: async (b) => { calls.push(b.type); if (b.type === 'update_check') return { newer: true, latest: 'v2', current: 'v1', light: 'yellow', published_at: '2026-12-14T00:00:00Z', url: 'https://evil.example/x' };
+      if (b.type === 'update_compare') return { versions: [{ version: 'v2', notes: 'a‮b <i>', signed: false }], plan: ['download', 'approve', 'bogus', 'restart'], seats_running: 3, host_seats: 1 };
+      if (b.type === 'owner_method_status') return { key_kind: 'touch_id' };
+      if (b.type === 'update_status') return { phase: ++st > 1 ? 'done' : 'restart' }; return {}; } });
+  await new Promise((r) => setTimeout(r, 10));
+  const d = new Date(Date.parse('2026-12-15T03:04:00Z')), p2 = (n) => String(n).padStart(2, '0');
+  ok(VN.at === d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) && VN.next === 'v2' && VN.kind === 'yellow' && sel.value === 'new', 'reason: r40_upd_vn_not_real ' + JSON.stringify(VN) + sel.value);
+  ok(U._newer({ newer: true, latest: 'v2', light: 'none' }) === null && U._newer({ newer: true, latest: 'v 2' }) === null && U._newer({ newer: true, latest: 'v2' }).kind === 'green' && U._newer({ newer: false, latest: 'v2' }) === null, 'reason: r40_upd_light_rules');
+  U.dlg(); await new Promise((r) => setTimeout(r, 10));
+  const h = U._html();
+  ok(h.includes('<b>v1</b>') && h.includes('<b>v2</b>') && !h.includes('evil.example') && h.includes('<pre>ab &lt;i&gt;</pre>') && h.includes('這些說明沒有簽章') && (h.match(/<li/g) || []).length === 3 && h.includes('會停下 3 個開著的 AI 席') && h.includes('其中管主機的 1 個') && h.includes('data-r40updgo>按指紋升級</button>') && h.includes('data-upd="close"') && !h.includes('data-todo="ver.next"'), 'reason: r40_upd_dialog_not_ws ' + h);
+  await U._go(); await new Promise((r) => setTimeout(r, 30));
+  ok(JSON.stringify(own) === '[{"type":"update_apply","body":{"backup":true}}]' && calls.filter((c) => c === 'update_status').length === 2 && /class="ok">重啟/.test(U._html()) && U._html().includes('升級完成'), 'reason: r40_upd_apply_flow ' + JSON.stringify([own, calls]) + U._html());
+  ok(rd.includes("up.src = 'r40-upd.js';") && rd.includes('upDlg = window.r40upd.dlg;') && rd.includes('if (window.r40upd) updHook(); else window.__r40updHook = updHook;') && up.includes('if (window.__r40updHook) window.__r40updHook();') && !/\bdraw\(|render\(|localStorage|style=/.test(up), 'reason: r40_upd_not_hooked');
+})());
 // r40 左下「主機」(r40-host.js,b58db 12-15;9ad07 R40_TODO lb.host):r40b 的列、真的伺服器 / 站容器 / AIB 主機 / Ez2 主機、檢查連線、登記伺服器同 ws.js hsCheck
 lateChecks.push((async () => {
   const hs = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-host.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

@@ -228,3 +228,13 @@ k r40/r40-host.js "G.r = r && typeof r === 'object' ? r : null; G.t = Date.now()
 k r40/r40-host.js "    if (!ipOk(F.addr)) return WHY.host_addr_not_ip;" ""
 # CK109 主機面板沒掛上(r40_host_not_hooked)
 k r40/r40-data.js "if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;" "if (window.r40host) hostHook();"
+# CK110 安裝時間沒放進 VN(r40_upd_vn_not_real;9ad07 R40_TODO ver.at)
+k r40/r40-upd.js "if (ST.VN) { const a = installedAt(v); if (a) ST.VN.at = a; }" ""
+# CK111 aibd 說不亮(light none)也當有新版(r40_upd_light_rules)
+k r40/r40-upd.js "['green', 'yellow'].includes(i.light) ? i.light : ''; if (!kind) return null;" "['green', 'yellow'].includes(i.light) ? i.light : 'green';"
+# CK112 發版頁網址不核形狀(r40_upd_dialog_not_ws)
+k r40/r40-upd.js "url: typeof i.url === 'string' && UPD_URL.test(i.url) ? i.url : ''" "url: typeof i.url === 'string' ? i.url : ''"
+# CK113 升級不走本人驗證 / 不問 update_status(r40_upd_apply_flow)
+k r40/r40-upd.js "paint(); poll(D, 450); }" "paint(); }"
+# CK114 升級窗沒換成真的(r40_upd_not_hooked)
+k r40/r40-data.js "upDlg = window.r40upd.dlg;" ""
