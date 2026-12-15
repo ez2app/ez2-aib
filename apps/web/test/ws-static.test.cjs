@@ -13796,7 +13796,7 @@ lateChecks.push((async () => {
 {
   const W = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/widgets', f), 'utf8');
   const wj = W('r40-widgets.js'), html = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
-  const ids = ['nixie-clock', 'calendar', 'temperature'];
+  const ids = ['nixie-clock', 'calendar'];
   ok(ids.every((id) => { const d = JSON.parse(W(id + '/plugin.json')); return d.id === id && d.kind === 'widget' && d.compute_tier === null && d.entry === 'r40-widgets.js#' + id && wj.includes(`reg({ id: '${id}'`); }), 'reason: r40_widget_plugin_decl');
   ok(['widgets/nixie.css', 'widgets/calendar.css', 'widgets/r40-widgets.css'].every((f) => html.includes(`<link rel="stylesheet" href="${f}">`)) && ['widgets/nixie-tick.js', 'widgets/calendar.js', 'widgets/r40-widgets.js'].every((f) => html.includes(`<script src="${f}"></script>`)), 'reason: r40_widget_files_not_loaded');
   // 艦長室照搬:搬法只動 N1–N3 / C1,其餘原樣(來源不在倉裡,這裡看搬法留下的記號)
@@ -13804,16 +13804,25 @@ lateChecks.push((async () => {
   ok(nx.startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室') && nx.includes('window.__nixieMount = (box) => {') && !nx.includes('EZ2_PREF') && cal.includes('function mount(el, opt = {})') && cal.includes("root.className = 'ez2cal'") && !/createElement\('style'\)|ez2cal-css/.test(cal) && W('calendar.css').includes('.ez2cal'), 'reason: r40_widget_copy_changed');
   // CSP(style-src 'self'):不放 style 屬性 / <style>;三家瀏覽器:pointer 事件,不用 HTML5 拖放、不用 Chromium 才有的
   ok(![wj, nx, cal].some((t) => /setAttribute\(\s*'style'|style="|['"`]<style|draggable|dataTransfer|ondragstart|userAgentData|scrollIntoViewIfNeeded/.test(t)) && wj.includes("addEventListener('pointerdown'") && wj.includes("addEventListener('pointercancel'"), 'reason: r40_widget_chromium_only');
-  ok(wj.includes("has: () => TEMP.c != null, warn:") && wj.includes("if (TEMP.c == null) return; const t = '🌡 ' + Math.round(TEMP.c) + '°';") && !/'[^'\n]*讀不到[^'\n]*'/.test(wj) && wj.includes("get('/api/v1/budget')") && wj.includes("x.level !== 'unmeasured' && x.cpu_c != null") && wj.includes("if (e && e.status === 404) tempGone = true;") && !/TEMP\.c \|\| 0|Number\(x\.cpu_c \|\| 0\)/.test(wj), 'reason: r40_widget_temp_null_not_unreadable');
-  ok(wj.includes("TEMP.lv === 'warn' ? 'h' : '0'") && wj.includes("warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });") && W('r40-widgets.css').includes('.cbc .cbtemp[data-l="h"]{color:var(--gold,#e8b93a)}'), 'reason: r40_widget_temp_warn_is_hint');
+  // 溫度只有一格(Andy 12-15「熱度與溫度是同一個」,9ad07):🌡 小工具拿掉,曲線那格 temp 叫「溫度」;數字:/api/v1/budget 有就先用,沒有讀 /api/v1/thermal 的 guard.last(同舊頁);unknown 不加點;顏色照 aibd 等級
+  { const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), wc = W('r40-widgets.css');
+    ok(!fs.existsSync(path.join(__dirname, '../dist/r40/widgets/temperature')) && !/reg\(\{ id: 'temperature'|TEMP\.c|'🌡/.test(wj) && wj.includes("['temp', '溫度']]) reg({") && wj.includes("const one = (L) => [...new Set(L.map((x) => (x === 'temperature' ? 'g:temp' : x)))];"), 'reason: r40_widget_temp_one');
+    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, 10000);');
+    const mk = (th) => { const box = { window: {}, parent: { postMessage: () => {} }, location: { origin: 'o' }, document: { hidden: false }, sessionStorage: { getItem: () => null, setItem: () => {} }, Date, Math, Number, String, JSON, Array, Object, asked: [] };
+      box.api = (m, p) => { box.asked.push(p); return p === '/api/v1/host' ? Promise.resolve({}) : p === '/api/v1/thermal' && th ? Promise.resolve(th) : Promise.reject({ status: 404 }); };
+      vm.createContext(box); vm.runInContext(cd.slice(a, b).replace('window.__RES =', 'window.__RES = this.RES =') + '\nthis.host = host;', box); return box; };
+    const g = mk({ supported: true, guard: { last: { level: 'warn', avg: 61.26, max: 70 } } }), u = mk({ supported: true, guard: { last: { level: 'unknown', avg: 50 } } }), w = mk({ supported: false, state: 'unsupported' }), n = mk(null);
+    lateChecks.push(Promise.all([g, u, w, n].map((x) => x.host())).then(async () => { await g.host();
+      ok(g.RES.temp.length === 2 && g.RES.temp[0][1] === 61.3 && g.RES.tempLv === 'warn' && g.asked.filter((x) => x === '/api/v1/budget').length === 1 && u.RES.temp.length === 0 && w.RES.temp.length === 0 && n.RES.temp.length === 0, 'reason: r40_temp_from_thermal ' + JSON.stringify([g.RES.temp, g.RES.tempLv, g.asked, u.RES.temp])); }));
+    ok(wc.includes('.gs .cbc[data-tl] .g{--gc:var(--gold,#e8b93a)}') && wc.includes('.gs .cbc[data-tl="2"] .g{--gc:#ff6257}') && wj.includes("const TLV = { ok: '0', warn: 'h', hot: '1', crit: '2', critical: '2' };") && wj.includes("if (k === 'temp' && tLv()) return tLv() === 'hot' || tLv() === 'crit' || tLv() === 'critical';"), 'reason: r40_widget_temp_warn_is_hint'); }
   ok(wj.includes("if (k === 'disk') { const m = /剩\\s*(\\d+)G/.exec") && wj.includes('Number(m[1]) < 20'), 'reason: r40_widget_disk_warn_20g');
   // 沒裝不畫:有清單照清單,舊 aibd(沒清單)= 第一方三個;曲線四格一直都能拖
   { const a = wj.indexOf('  const REG = new Map()'), b = wj.indexOf('  window.__r40Widgets = {');
     const box = {}; vm.createContext(box); vm.runInContext('let installed = null;' + wj.slice(a, b).replace('let installed = null;', '') + '\nthis.reg = reg; this.u = usable; this.set = (x) => { installed = x; };', box);
     for (const id of [...ids, 'g:cpu', 'x-other']) box.reg({ id });
-    const old = ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'x-other'].map(box.u).join(); box.set(new Set(['calendar', 'x-other']));
-    const now = ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'x-other', 'nope'].map(box.u).join();
-    ok(old === 'true,true,true,true,false' && now === 'false,true,false,true,true,false', 'reason: r40_widget_not_installed_shown ' + old + ' | ' + now); }
+    const old = ['nixie-clock', 'calendar', 'g:cpu', 'x-other'].map(box.u).join(); box.set(new Set(['calendar', 'x-other']));
+    const now = ['nixie-clock', 'calendar', 'g:cpu', 'x-other', 'nope'].map(box.u).join();
+    ok(old === 'true,true,true,false' && now === 'false,true,true,true,false', 'reason: r40_widget_not_installed_shown ' + old + ' | ' + now); }
   // 放上去 / 排順序 / 換段 / 拿掉 / 箭頭 / 存起來(Andy 12-15 合併成一條:fix =「|」右邊固定、line = 左邊收合;預設固定 = 記憶體、空間,其他收合、收起)
   { const a = wj.indexOf('  const DEF = () =>'), b = wj.indexOf('  window.__r40Widgets.place = place;');
     const store = {}, box = { KEY: 'aib.r40.chatbar', paint: () => {}, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } } };
@@ -13821,12 +13830,13 @@ lateChecks.push((async () => {
     const d0 = box.P.fix.join() + '|' + box.P.line.join() + '|' + box.P.open;
     box.place('nixie-clock', 'fix', 0); box.place('g:mem', 'line', 0); const f1 = box.P.fix.join() + '|' + box.P.line.join();
     box.place('calendar', ''); box.place('g:cpu', 'fix'); box.setOpen(true); const f2 = box.P.fix.join() + '|' + box.P.line.join();
-    ok(d0 === 'g:mem,g:disk|nixie-clock,calendar,temperature,g:cpu,g:temp|false' && f1 === 'nixie-clock,g:disk|g:mem,calendar,temperature,g:cpu,g:temp' && f2 === 'nixie-clock,g:disk,g:cpu|g:mem,temperature,g:temp'
+    ok(d0 === 'g:mem,g:disk|nixie-clock,calendar,g:cpu,g:temp|false' && f1 === 'nixie-clock,g:disk|g:mem,calendar,g:cpu,g:temp' && f2 === 'nixie-clock,g:disk,g:cpu|g:mem,g:temp'
       && store['aib.r40.chatbar'] === JSON.stringify({ v: 2, fix: box.P.fix, line: box.P.line, open: true }), 'reason: r40_widget_place ' + d0 + ' ' + f1 + ' ' + f2);
     const again = { ...box }; vm.createContext(again); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', again);
     store['aib.r40.chatbar'] = '{bad'; const b2 = { ...box }; vm.createContext(b2); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', b2);
     store['aib.r40.chatbar'] = JSON.stringify({ fix: ['calendar'], line: ['temperature'] }); const b3 = { ...box }; vm.createContext(b3); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', b3);
-    ok(again.P.open === true && again.P.fix.join() === 'nixie-clock,g:disk,g:cpu' && b2.P.fix.join() === 'g:mem,g:disk' && b2.P.open === false && b3.P.fix.join() === 'g:mem,g:disk', 'reason: r40_widget_bad_prefs ' + [again.P.fix, b2.P.fix, b3.P.fix].join(' | ')); }
+    store['aib.r40.chatbar'] = JSON.stringify({ v: 2, fix: ['temperature', 'g:mem'], line: ['g:temp', 'calendar'] }); const b4 = { ...box }; vm.createContext(b4); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', b4);
+    ok(again.P.open === true && again.P.fix.join() === 'nixie-clock,g:disk,g:cpu' && b2.P.fix.join() === 'g:mem,g:disk' && b2.P.open === false && b3.P.fix.join() === 'g:mem,g:disk' && b4.P.fix.join() === 'g:temp,g:mem' && b4.P.line.join() === 'calendar', 'reason: r40_widget_bad_prefs ' + [again.P.fix, b2.P.fix, b3.P.fix, b4.P.fix, b4.P.line].join(' | ')); }
   // 只有一條:全部掛在右上那顆 .gs 裡(＞ 收合 | 固定 ＋),原本的 ＞ 與沒排到的曲線格不出現;收起時收合段不畫;讀不到數字的格子不出現;CPU 等格子用曲線那格本身(不另抄字)
   { const wc = W('r40-widgets.css');
     ok(wj.includes("arrow.after(lineEl, bar, fixEl, add);") && wj.includes("gs.insertBefore(arrow, gf ? gf.nextSibling : gs.firstChild);") && wc.includes('.gs>.gf,.gs>.gw{display:none}') && wc.includes('.gs .cbz .gw.off{grid-template-columns:1fr;opacity:1;pointer-events:auto}')

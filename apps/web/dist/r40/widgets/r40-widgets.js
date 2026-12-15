@@ -19,7 +19,7 @@
   const todo = (t) => { if (window.__r40Todo) window.__r40Todo(t); };
 
   /* ---------- 登記 ---------- */
-  const REG = new Map(), BUILTIN = ['nixie-clock', 'calendar', 'temperature'];
+  const REG = new Map(), BUILTIN = ['nixie-clock', 'calendar'];
   let installed = null; // null = 還不知道;Set = aibd 清單裡 kind widget 的 id
   const reg = (d) => { REG.set(d.id, d); };
   const usable = (id) => REG.has(id) && (id.startsWith('g:') || (installed ? installed.has(id) : BUILTIN.includes(id)));
@@ -35,37 +35,27 @@
     b.addEventListener('click', (e) => { if (!drag.moved) calOpen(b); e.stopPropagation(); });
     draw(); const iv = setInterval(() => { if (!document.hidden) draw(); }, 60000); box.append(b); return () => clearInterval(iv);
   }, warn: () => false }); // 排程前 5 分鐘亮:排程外掛還在開發中(r40-data sched not_built)⇒ 先不亮
-  // 溫度(001c4 §20.2.1):GET /api/v1/budget 的 temp {cpu_c, at, source, level, why?};level ok / warn / hot / critical / unmeasured,門檻在後端、這裡只看 level
-  // 讀不到(unmeasured、沒有 temp、舊 aibd)⇒ 這一格先不出現(Andy 12-15:不掛「讀不到」,有值才出現),不畫成 0;讀數在條上看不看得到都照讀(start 的 tempLoop)
-  // Andy 12-15:warn =「高於平常閒置,有人在用」不是故障 ⇒ 提示色、不自己亮出來;hot / critical 才是警告(曲線格同一套顏色)
-  const TEMP = { c: null, lv: '', why: '', at: 0 };
-  let tempGone = false;
-  const tempRead = () => (tempGone ? Promise.resolve() : get('/api/v1/budget')).then((t) => { if (tempGone) return; const x = t && t.temp, ok = x && x.level !== 'unmeasured' && x.cpu_c != null && Number.isFinite(Number(x.cpu_c));
-    TEMP.c = ok ? Number(x.cpu_c) : null; TEMP.lv = ok ? String(x.level || '') : ''; TEMP.why = (x && x.why) ? String(x.why) : ''; },
-  (e) => { TEMP.c = null; TEMP.lv = ''; TEMP.why = ''; if (e && e.status === 404) tempGone = true; }).then(() => { TEMP.at = Date.now(); });
-  reg({ id: 'temperature', title: '溫度', icon: '🌡', mount(box) {
-    const b = el('button', 'cbtemp'); b.type = 'button';
-    const draw = () => { if (TEMP.c == null) return; const t = '🌡 ' + Math.round(TEMP.c) + '°'; if (b.textContent !== t) b.textContent = t;
-      const tip = '這台電腦的溫度 ' + TEMP.c.toFixed(1) + '°C' + (TEMP.lv === 'warn' ? ',比平常閒置高:有人在用' : TEMP.lv === 'hot' || TEMP.lv === 'critical' ? ',偏高' : '');
-      if (b.title !== tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.dataset.l = TEMP.lv === 'critical' ? '2' : TEMP.lv === 'hot' ? '1' : TEMP.lv === 'warn' ? 'h' : '0'; };
-    b.addEventListener('click', (e) => { e.stopPropagation(); });
-    draw(); const iv = setInterval(draw, 5000); box.append(b); return () => clearInterval(iv);
-  }, has: () => TEMP.c != null, warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });
   // 曲線那幾格(chat-gauge13 畫的小橫條 + 數字)本身就是條上的格子:把它的 .gw 搬進「|」左 / 右那段,點它照樣開最近 10 分鐘
   // 它沒數字(H[k] 沒有 ⇒ span 是空的)= 後端沒給 ⇒ 不出現(CPU 使用率、熱度目前 aibd 沒給:列給 9ad07)
   const gsEl = () => document.querySelector('.gs'), gwOf = (k) => { const g = gsEl(); return g && g.querySelector(`.gw[data-w="${k}"]`); };
   const gText = (k) => { const w = gwOf(k), s = w && w.querySelector('[data-g] span'); return s ? s.textContent.trim() : ''; };
-  for (const [k, n] of [['cpu', 'CPU'], ['mem', '記憶體'], ['disk', '空間'], ['temp', '熱度']]) reg({ id: 'g:' + k, title: n, icon: '', gauge: true, mount(box) {
+  // 溫度只有一格(Andy 12-15:熱度與溫度是同一個,9ad07 轉):就是曲線那格 temp;數字由 r40-chat-data 餵(/api/v1/budget 有就先用,沒有讀 /api/v1/thermal,同舊頁)
+  // 顏色照 aibd 給的等級(RES.tempLv:warn = 提示色、hot = 橘、crit = 紅),不照曲線格自己的門檻;到警戒(hot / crit)才自己亮出來
+  const TLV = { ok: '0', warn: 'h', hot: '1', crit: '2', critical: '2' };
+  const tLv = () => (window.__RES && window.__RES.tempLv) || '';
+  for (const [k, n] of [['cpu', 'CPU'], ['mem', '記憶體'], ['disk', '空間'], ['temp', '溫度']]) reg({ id: 'g:' + k, title: n, icon: '', gauge: true, mount(box) {
     const w = gwOf(k); if (w) box.append(w);
     return () => { const g = gsEl(), x = gwOf(k); if (g && x) g.append(x); }; // 拿掉 = 放回 .gs 底下(藏著),它照樣自己量
   }, has: () => (k === 'cpu' ? !!(window.__RES && window.__RES.cpuOn) || (!!gText(k) && gText(k) !== '—') : !!gText(k)), warn: () => { const g = document.querySelector(`.gs [data-g="${k}"]`); if (!g) return false;
     if (k === 'disk') { const m = /剩\s*(\d+)G/.exec(gText(k)); return !!m && Number(m[1]) < 20; } // Andy:空間 <20G 亮
+    if (k === 'temp' && tLv()) return tLv() === 'hot' || tLv() === 'crit' || tLv() === 'critical'; // Andy 12-15:warn =「高於平常閒置,有人在用」不是故障
     return Number(g.dataset.l) > 0; } });
 
   /* ---------- 設定 ---------- */
   // v 2(Andy 12-15 合併成一條):fix = 「|」右邊固定、line = 左邊收合、open = 箭頭展開著;舊格式(fix = 標題右邊那段)不搬,照預設
-  const DEF = () => ({ v: 2, fix: ['g:mem', 'g:disk'], line: ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'g:temp'], open: false });
-  const P = (() => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (v && v.v === 2 && Array.isArray(v.fix) && Array.isArray(v.line)) return { v: 2, fix: v.fix.filter((x) => typeof x === 'string'), line: v.line.filter((x) => typeof x === 'string'), open: v.open === true }; } catch (e) { /* 壞了照預設 */ } return DEF(); })();
+  const DEF = () => ({ v: 2, fix: ['g:mem', 'g:disk'], line: ['nixie-clock', 'calendar', 'g:cpu', 'g:temp'], open: false });
+  const one = (L) => [...new Set(L.map((x) => (x === 'temperature' ? 'g:temp' : x)))]; // 以前的 🌡 溫度小工具併進曲線那格溫度
+  const P = (() => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (v && v.v === 2 && Array.isArray(v.fix) && Array.isArray(v.line)) { const fix = one(v.fix.filter((x) => typeof x === 'string')); return { v: 2, fix, line: one(v.line.filter((x) => typeof x === 'string')).filter((x) => !fix.includes(x)), open: v.open === true }; } } catch (e) { /* 壞了照預設 */ } return DEF(); })();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ v: 2, fix: P.fix, line: P.line, open: P.open })); } catch (e) { /* 存不了:這次有效 */ } };
   const where = (id) => (P.fix.includes(id) ? 'fix' : P.line.includes(id) ? 'line' : '');
   function place(id, to, at) {
@@ -105,6 +95,7 @@
     sync(lineEl, ln); sync(fixEl, fx);
     for (const [id, m] of MOUNT) m.cell.classList.toggle('lit', lit.includes(id));
     for (const g of gs.querySelectorAll('.cbz .gw [data-g]')) if (g.tabIndex !== 0) g.tabIndex = 0;
+    { const t = MOUNT.get('g:temp'), l = TLV[tLv()] || ''; if (t && t.cell.dataset.tl !== l) { if (l) t.cell.dataset.tl = l; else delete t.cell.dataset.tl; } }
     { const c = gs.querySelector('.cbz [data-g="cpu"] span'); if (c && !c.textContent) { c.textContent = '—'; c.parentNode.title = 'CPU:aibd 剛開,下一次量才有數字'; } } // 新 aibd 第一次問是 null:先寫「—」,chat-gauge13 有點了會蓋掉 // chat-gauge13 的 fit 會把它沒排到的設 -1;在條上的都要按得到
     gs.dataset.cbopen = open ? '1' : '0'; lineEl.hidden = !open;
     const al = P.open ? '收起來:只留「|」右邊固定的' : '展開:看「|」左邊收合的小工具';
@@ -250,8 +241,6 @@
     paint(); addEventListener('resize', paint);
     if (window.ResizeObserver) { const hd = window.__dlg && window.__dlg.hd, ro = new ResizeObserver(() => fit(gs)); if (hd) ro.observe(hd); } // 分頁一開始藏著(寬 0)⇒ 露出來時重算收合段多寬
     setInterval(() => { if (!document.hidden) paint(); }, 2000); // 曲線格有沒有數字、溫度、警戒都會變;paint 只搬有變的格子
-    const tempLoop = () => { if (!document.hidden && !tempGone && usable('temperature') && where('temperature')) tempRead().then(paint); };
-    tempLoop(); setInterval(tempLoop, 30000);
     get('/api/v1/plugins').then((L) => { const A = Array.isArray(L) ? L : (L && L.plugins) || []; installed = new Set(A.filter((x) => x && x.kind === 'widget' && x.id).map((x) => String(x.id))); paint(); }, () => { /* 舊 aibd 沒有清單:畫第一方三個 */ });
   }
   start();

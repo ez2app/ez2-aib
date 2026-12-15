@@ -19,10 +19,12 @@
 .cbc{position:relative;display:inline-flex;align-items:center;flex:none;border-radius:999px;cursor:grab;touch-action:none}
 .cbc>button:not(.cbrm){font:inherit;color:inherit;background:none;border:0;padding:2px 6px;border-radius:999px;cursor:pointer;white-space:nowrap}
 .cbc .nixie{padding:1px 5px}
-/* 顏色跟曲線格(chat.css .g[data-l])同一套;溫度 warn = 提示色(金),不是警告 */
-.cbc .cbtemp[data-l="1"]{color:#ff9a3d}
-.cbc .cbtemp[data-l="2"]{color:#ff6257}
-.cbc .cbtemp[data-l="h"]{color:var(--gold,#e8b93a)}
+/* 溫度那格的顏色照 aibd 的等級(data-tl),蓋過曲線格自己的門檻;warn = 提示色(金),不是警告 */
+.gs .cbc[data-tl] .g{--gc:var(--gold,#e8b93a)}
+.gs .cbc[data-tl="1"] .g{--gc:#ff9a3d}
+.gs .cbc[data-tl="2"] .g{--gc:#ff6257}
+.gs .cbc[data-tl="0"] .g b{color:inherit;opacity:.78}.gs .cbc[data-tl="0"] .g span{color:inherit}
+.gs .cbc[data-tl]:not([data-tl="0"]) .g b,.gs .cbc[data-tl]:not([data-tl="0"]) .g span{color:var(--gc);opacity:1}
 .cbc.lit{box-shadow:0 0 0 1px #ffcf5a,0 0 10px rgba(255,170,60,.6)}
 .cbrm{position:absolute;top:-9px;right:-7px;width:16px;height:16px;padding:0;border-radius:50%;border:1px solid #000;background:var(--gold3,#c9982f);color:#14110a;font-size:11px;line-height:14px;cursor:pointer;opacity:0;pointer-events:none}
 .cbc:hover .cbrm,.cbc:focus-within .cbrm{opacity:1;pointer-events:auto}

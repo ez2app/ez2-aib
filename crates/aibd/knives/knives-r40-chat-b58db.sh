@@ -65,12 +65,12 @@ k r40/r40-chat-data.js "m.kind = 'ask'; m.from_seat = 'andy';" "m.kind = 'ask';"
 k ws.js "\${S.atOpen ? '>' + atItems(P) : 'hidden>'}" "\${S.atOpen ? '>' : 'hidden>'}\${atItems(P)}"
 # CK28 用量上限的貼文沒換字(r40_usage_limit_words;18992 7b7579b28f)
 k r40/r40-chat-data.js "if (p.auto === 'turn_failed' && p.usage_limit && typeof p.usage_limit === 'object') m.body" "if (false) m.body"
-# CK29 溫度讀不到還出現在條上(r40_widget_temp_null_not_unreadable;Andy 12-15 讀不到先不顯示)
-k r40/widgets/r40-widgets.js "  }, has: () => TEMP.c != null, warn:" "  }, has: () => true, warn:"
+# CK29 溫度還有兩格(🌡 小工具沒拿掉)(r40_widget_temp_one;Andy 12-15 熱度與溫度是同一個)
+k r40/widgets/r40-widgets.js "['temp', '溫度']]) reg({" "['temp', '熱度']]) reg({"
 # CK30 沒裝的小工具也畫出來(r40_widget_not_installed_shown)
 k r40/widgets/r40-widgets.js "(installed ? installed.has(id) : BUILTIN.includes(id))" "true"
 # CK31 預設不是固定記憶體、空間(r40_widget_place;Andy 12-15)
-k r40/widgets/r40-widgets.js "const DEF = () => ({ v: 2, fix: ['g:mem', 'g:disk'], line: ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'g:temp'], open: false });" "const DEF = () => ({ v: 2, fix: ['nixie-clock', 'calendar'], line: ['temperature'], open: false });"
+k r40/widgets/r40-widgets.js "const DEF = () => ({ v: 2, fix: ['g:mem', 'g:disk'], line: ['nixie-clock', 'calendar', 'g:cpu', 'g:temp'], open: false });" "const DEF = () => ({ v: 2, fix: ['nixie-clock', 'calendar'], line: ['g:temp'], open: false });"
 # CK32 拖曳改用 HTML5 拖放(r40_widget_chromium_only;三家瀏覽器)
 k r40/widgets/r40-widgets.js "document.addEventListener('pointercancel'," "document.addEventListener('dragend',"
 # CK33 空間警戒線不是 20G(r40_widget_disk_warn_20g)
@@ -78,9 +78,9 @@ k r40/widgets/r40-widgets.js "Number(m[1]) < 20" "Number(m[1]) < 10"
 # CK34 收合段壓到中間的 ▲(r40_widget_covers_pull)
 k r40/widgets/r40-widgets.js "left = u && u.width && u.right < g.right ? u.right + 8 :" "left = false ? 0 :"
 # CK35 溫度 warn(有人在用)也當警告亮出來(r40_widget_temp_warn_is_hint;Andy 12-15)
-k r40/widgets/r40-widgets.js "warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });" "warn: () => TEMP.lv === 'warn' || TEMP.lv === 'hot' || TEMP.lv === 'critical' });"
-# CK36 後端說讀不到(unmeasured)還畫數字(r40_widget_temp_null_not_unreadable;001c4 §20.2.1)
-k r40/widgets/r40-widgets.js "x.level !== 'unmeasured' && x.cpu_c != null" "x.cpu_c != null"
+k r40/widgets/r40-widgets.js "if (k === 'temp' && tLv()) return tLv() === 'hot' || tLv() === 'crit' || tLv() === 'critical';" "if (k === 'temp' && tLv()) return tLv() !== 'ok';"
+# CK36 thermal 說 unknown 還加點(r40_temp_from_thermal;thermal.rs level_name)
+k r40/r40-chat-data.js "&& lv && lv !== 'unknown') { resPush('temp'," "&& lv) { resPush('temp',"
 # CK37 aibd 沒有天氣也照樣給 weather(畫出「天氣讀不到」)(r40_widget_wx_drawn_without_backend;9ad07 12-15)
 k r40/widgets/r40-widgets.js "WXOK = !(e && e.status === 404);" "WXOK = true;"
 # CK38 氣象單位沒回應又寫成籠統的讀不到(r40_widget_wx_error_words;001c4 none / http / key)
@@ -326,3 +326,9 @@ k r40/r40-data.js "CW.f.contentWindow.postMessage({ res: (r && r.value) || 'real
 k r40/r40-acct.js "if (a.state === 'limit' || left === 0 || Number(a.limited_until) > nowS) {" "if (a.state === 'limit' || left === 0) {"
 # CK163 舊頁把 regain 還沒到的那組寫成待命(ar_held_is_limit)
 k ws.js "if (a && a.state === 'ok' && Number(a.limited_until) > nowS) a.state = 'limit'; return L; }" "return L; }"
+# CK164 沒有 /api/v1/budget 就不讀 /api/v1/thermal(溫度讀不到)(r40_temp_from_thermal;9ad07 12-15)
+k r40/r40-chat-data.js "    if (!budgetOk && thermOk) {" "    if (false) {"
+# CK165 溫度顏色不照 aibd 等級(r40_widget_temp_warn_is_hint)
+k r40/widgets/r40-widgets.css ".gs .cbc[data-tl=\"2\"] .g{--gc:#ff6257}" ".gs .cbc[data-tl=\"2\"] .g{}"
+# CK166 以前存的 🌡 溫度沒併進曲線那格(r40_widget_bad_prefs)
+k r40/widgets/r40-widgets.js "(x === 'temperature' ? 'g:temp' : x)" "x"

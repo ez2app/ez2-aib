@@ -294,13 +294,13 @@
   const resMark = () => { const f = RES.mem[0] || RES.disk[0] || RES.temp[0]; RES.at = f ? hmOfS(f[0]) : '—'; RES.to = hmOfS(Date.now() / 1000); };
   resMark();
   const resPush = (k, pt) => { const L = RES[k], cut = pt[0] - RES_KEEP; L.push(pt); while (L.length && L[0][0] < cut) L.shift(); };
-  let budgetOk = true, hostBusy = false;
+  let budgetOk = true, thermOk = true, hostBusy = false;
   async function host() {
     if (document.hidden || hostBusy) return;
     hostBusy = true;
-    const t = Math.round(Date.now() / 1000);
+    const t = Math.round(Date.now() / 1000), was = RES.cpu.length + ':' + RES.mem.length + ':' + RES.disk.length + ':' + RES.temp.length;
     try {
-      const h = await api('GET', '/api/v1/host'), was = RES.cpu.length + ':' + RES.mem.length + ':' + RES.disk.length;
+      const h = await api('GET', '/api/v1/host');
       if (h.cpu && typeof h.cpu === 'object') {
         RES.cpuOn = true; const v = h.cpu.used_pct == null ? NaN : Number(h.cpu.used_pct);
         if (Number.isFinite(v)) resPush('cpu', [t, Math.round(Math.min(100, Math.max(0, v)) * 10) / 10]);
@@ -309,12 +309,19 @@
       } else RES.cpuOn = false;
       if (h.memory && h.memory.total_bytes) resPush('mem', [t, Math.round((1 - h.memory.available_bytes / h.memory.total_bytes) * 1000) / 10]);
       if (h.disk && h.disk.total_bytes) resPush('disk', [t, Math.round(h.disk.available_bytes / 1e8) / 10, Math.round(h.disk.total_bytes / 1e9)]);
-      if (window.__gauge && was.split(':').some((n, i) => n === '0' && RES[['cpu', 'mem', 'disk'][i]].length)) parent.postMessage({ r40resfill: 1 }, location.origin);
     } catch (e) { /* 下一輪再試 */ }
     if (budgetOk) {
-      try { const b = await api('GET', '/api/v1/budget'); const c = b && b.temp && b.temp.cpu_c; if (typeof c === 'number') resPush('temp', [t, c]); }
+      try { const b = await api('GET', '/api/v1/budget'), x = b && b.temp, c = x && x.cpu_c; if (typeof c === 'number' && x.level !== 'unmeasured') { resPush('temp', [t, c]); RES.tempLv = String(x.level || ''); } else RES.tempLv = ''; }
       catch (e) { if (e && (e.status === 404 || /404|not_found/.test(String(e.code || '')))) budgetOk = false; }
     }
+    // 溫度(Andy 12-15「熱度與溫度是同一個,之前為什麼能測」,9ad07):/api/v1/budget 從沒做出來 ⇒ 沒有它就讀 /api/v1/thermal(正式 aibd 就有,舊頁的「溫度」):
+    //   guard.last {level ok / warn / hot / crit / unknown, avg, max}(°C;thermal.rs);unknown 或沒有 guard(Windows / Linux、沒感測器)= 不加點,那一格不出現
+    if (!budgetOk && thermOk) {
+      try { const th = await api('GET', '/api/v1/thermal'), L = th && th.guard && th.guard.last, lv = L ? String(L.level || '') : '';
+        if (L && typeof L.avg === 'number' && Number.isFinite(L.avg) && lv && lv !== 'unknown') { resPush('temp', [t, Math.round(L.avg * 10) / 10]); RES.tempLv = lv; } else RES.tempLv = ''; }
+      catch (e) { if (e && (e.status === 404 || /404|not_found/.test(String(e.code || '')))) thermOk = false; }
+    }
+    if (window.__gauge && was.split(':').some((n, i) => n === '0' && RES[['cpu', 'mem', 'disk', 'temp'][i]].length)) parent.postMessage({ r40resfill: 1 }, location.origin);
     resMark();
     try { sessionStorage.setItem(RES_KEY, JSON.stringify({ mem: RES.mem, disk: RES.disk, temp: RES.temp, cpu: RES.cpu })); } catch (e) { /* 存不了:這一頁照樣量 */ }
     hostBusy = false;
