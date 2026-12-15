@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
+        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] [--precheck-only] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
     );
     ExitCode::from(3)
 }
@@ -187,6 +187,7 @@ fn run_cmd(args: &[String]) -> ExitCode {
     let mut repo = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut source: Option<Source> = None;
     let mut files: Vec<String> = Vec::new();
+    let mut precheck_only = false;
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -208,6 +209,10 @@ fn run_cmd(args: &[String]) -> ExitCode {
                 source = Some(Source::Worktree);
                 i += 1;
             }
+            "--precheck-only" => {
+                precheck_only = true;
+                i += 1;
+            }
             s if s.starts_with('-') => {
                 eprintln!("unknown flag: {s}");
                 return usage();
@@ -226,7 +231,7 @@ fn run_cmd(args: &[String]) -> ExitCode {
     }
     // what the knife files' own `umask 022` does under bash
     aib_sys::run_group::umask_022();
-    match run_files(&repo, &files, &src) {
+    match run_files(&repo, &files, &src, precheck_only) {
         Ok(runs) => ExitCode::from(report_files(&runs) as u8),
         Err(e) => {
             eprintln!("aib-knife error: {e}");
