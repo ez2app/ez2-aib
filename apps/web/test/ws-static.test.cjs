@@ -13020,6 +13020,8 @@ lateChecks.push((async () => {
       const a = await run(false), b = await run(true);
       ok(a.sent.join() === 'folder_add:我的一,folder_add:我的二' && a.srv.join() === '別人的,我的一,我的二' && !a.said.length, 'reason: r40_fold_no_race_sends_all ' + JSON.stringify(a));
       ok(b.sent.join() === 'folder_add:我的一' && !b.srv.includes('別人的') && !b.cats.includes('別人的') && b.said.some((t) => t.includes('另一個視窗')), 'reason: r40_fold_race_stops ' + JSON.stringify(b));
+      // afb95 N(67a5 審):回應沒帶 rev 也當成不確定,停下來照 AIB 重畫(以後回應格式變了停在安全的一邊)
+      ok(r('r40-fold.js').includes("if (typeof r.rev !== 'number' || t2.rev !== r.rev) {"), 'reason: r40_fold_no_rev_stops');
     })());
     ok(ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); }") && fsrc.includes("if (e.origin !== location.origin) return;\n      if (!e.data || e.data.r40fold !== 1) return;") && fsrc.includes("if (![...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) return;"), 'reason: r40_fold_hears_stream');
   }

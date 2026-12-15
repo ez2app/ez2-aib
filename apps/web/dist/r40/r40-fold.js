@@ -216,7 +216,7 @@
         // afb95 M1:回應的 rev 是「只有我這一筆」的樣子;重讀對不上 = 中間有別的視窗寫了。
         // 這時再拿畫面去比,會把別人刪的夾用新 id 建回來、別人的搬動改名改回去 ⇒ 停下來照 AIB 重畫
         const t2 = await read(tab);
-        if (typeof r.rev === 'number' && t2.rev !== r.rev) { await pull(true); redraw(); tell('rev', false); return; }
+        if (typeof r.rev !== 'number' || t2.rev !== r.rev) { await pull(true); redraw(); tell('rev', false); return; }
         st.mirror[tab] = t2;
       }
     } catch (e) { tell('fail', true); } finally {
