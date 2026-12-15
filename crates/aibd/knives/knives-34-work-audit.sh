@@ -232,8 +232,9 @@ python3 -I scripts/knife.py crates/aibd/src/sessions.rs '            .filter_map
 # MC1 a merge-back conflict is no decide card
 python3 -I scripts/knife.py crates/aibd/src/slots.rs '        "seat.merge_conflict" => Some(1),' '        "seat.merge_conflict" => Some(6), // knife' --expect-fail a_merge_back_conflict_is_a_decide_card_naming_its_files \
   -- cargo test -p aibd --locked --lib slots::tests::a_merge_back_conflict_is_a_decide_card_naming_its_files
-# AB1 a merge back goes into an author seat in a turn
-python3 -I scripts/knife.py crates/aibd/src/seats.rs '    if !author.is_empty() && st.sessions.in_turn(&author) {' '    if !author.is_empty() && st.sessions.in_turn(&author) && false { // knife' --expect-fail a_work_seat_with_its_own_tree_writes_beside_the_folder_not_in_it \
+# AB1 a merge back goes into an author seat in a turn (both asks share author_in_turn: since
+# a39613359 the second ask alone also refused, so the first one broken survived; PR #1023 k065)
+python3 -I scripts/knife.py crates/aibd/src/seats.rs '    !author.is_empty() && sessions.in_turn(author)' '    !author.is_empty() && sessions.in_turn(author) && false // knife' --expect-fail a_work_seat_with_its_own_tree_writes_beside_the_folder_not_in_it \
   -- cargo test -p aibd --locked --test seats_page_open_dgrs a_work_seat_with_its_own_tree_writes_beside_the_folder_not_in_it
 # VM1 /version does not say how many sessions run at once
 python3 -I scripts/knife.py crates/aibd/src/workspace.rs '    body["max_sessions"] = json!(st.sessions.max_running());' '    body["max_sessions"] = json!(st.sessions.max_running() * 0 + 99); // knife' --expect-fail a_seat_waiting_for_a_slot_says_its_place_and_the_limit \
