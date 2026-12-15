@@ -10,6 +10,7 @@
     'proj.date': { why: 'not_wired', say: '專案的最後日期(這版 AIB 沒有開發流程看板)' },
     'proj.count': { why: 'no_backend', say: '一個專案有幾位 AI 做過' },
     'people.hist': { why: 'no_backend', say: '一位 AI 做過哪些專案' },
+    // 39ac5 12-15 查過:GET /api/v1/brains 只給 uid、name、what;資料夾(route_key)aibd 刻意不給頁面
     'brain.folder': { why: 'no_backend', say: '第二大腦對到哪個資料夾' },
     tok: { why: 'no_backend', say: '每一席每小時的 token' },
     'flow.date': { why: 'not_wired', say: '開發流程外掛那一列的日期與任務數(這版 AIB 沒有開發流程看板)' },
@@ -29,7 +30,8 @@
     'plug.list': { why: 'not_wired', say: '左下「外掛」:這一版 AIB 沒有外掛區(舊 aibd 才會看到)' },
     'plug.more': { why: 'no_backend', say: '找更多外掛:這一版 AIB 沒有官方外掛目錄' },
     'theme.more': { why: 'no_backend', say: '佈景的重點色與字的大小' },
-    'lang.add': { why: 'not_wired', say: '用自己的 AI 翻新語系(要接 i18n 翻譯)' },
+    // 39ac5 12-15 查過:aibd 沒有翻語系的 act 或讀口(也沒有語系包的讀寫),不是「還沒接」是後端沒有
+    'lang.add': { why: 'no_backend', say: '用自己的 AI 翻新語系(AIB 還沒有翻譯語系的功能)' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
   const DASH = '—';
