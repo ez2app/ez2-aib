@@ -1287,6 +1287,58 @@ fn zone_after(s: &str) -> Option<i64> {
     zone_offset(word.trim())
 }
 
+/// Words that say the account's usage is used up (9ad07 12-15, Andy's r40o screenshot), as the
+/// programs printed them on this machine: claude "You've hit your weekly limit · resets …" and
+/// "… out of usage credits", codex "You've hit your usage limit … try again at …", the API's
+/// "… usage limits. You will regain access on …". Narrower than [`is_rate_limit_line`]: a 429,
+/// a bad key or a failed login is not a used-up account and keeps its own words.
+pub fn is_usage_limit_text(text: &str) -> bool {
+    let low = text.to_ascii_lowercase();
+    low.contains("hit your weekly limit")
+        || low.contains("hit your usage limit")
+        || low.contains("hit your limit")
+        || low.contains("out of usage credits")
+        || low.contains("regain access on")
+        || low.contains("credit balance is too low")
+        || low.contains("exceeded your current quota")
+}
+
+/// A seat's turn that failed on its account's limit: the family and the owner's own name of the
+/// account its program runs (never a mail address or a folder), and when it frees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitSaid {
+    pub family: Option<String>,
+    pub label: Option<String>,
+    pub resets_at: Option<u64>,
+}
+
+/// [`LimitSaid`] of `why` (a failed turn's reason) for `seat_id`; `None` when it is not a
+/// used-up account ([`is_usage_limit_text`]). The account is the one the seat's program started
+/// with ([`started_with`]); not known (no account-relay book, an older start): no family, no
+/// name.
+pub fn limit_said(seat_id: &str, why: &str, now: u64) -> Option<LimitSaid> {
+    if !is_usage_limit_text(why) {
+        return None;
+    }
+    let id = running()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat_id)
+        .cloned();
+    let label = match (&id, crate::plugins_page::home_now()) {
+        (Some(id), Some(home)) => Some(read_book(&home).label(id)),
+        _ => None,
+    };
+    Some(LimitSaid {
+        family: id
+            .as_deref()
+            .and_then(|i| i.split(':').next())
+            .map(str::to_owned),
+        label,
+        resets_at: reset_from_text(why, now),
+    })
+}
+
 /// When a limit's own words say it frees (Unix seconds, after `now`), read from the CLI's or the
 /// API's sentence (9ad07 pv22b 1): `resets 12pm (Asia/Taipei)`, `resets 3:30am (UTC)`,
 /// `resets Dec 18, 8pm (Asia/Taipei)`, `resets Dec 18 at 8pm (…)`, `regain access on
@@ -4187,6 +4239,50 @@ mod tests {
         assert_eq!(limit_of(&q, 100), None, "reason: under_limit_taken_full");
         let q = json!({"status": "rejected", "windows": [{"name": "x", "used_pct": 99.0}]});
         assert_eq!(limit_of(&q, 100), Some(3700));
+    }
+
+    /// 9ad07 12-15: the words of a used-up account, as the programs printed them here, are a
+    /// limit; a 429, a bad key or a failed login keep their own words. A seat with no account
+    /// known has no family or name, and the time is the words' own.
+    #[test]
+    fn a_used_up_account_is_told_from_other_failures() {
+        const NOW: u64 = 1_797_307_077; // 2026-12-15 11:57:57 +08
+        for said in [
+            "You've hit your weekly limit \u{b7} resets Dec 18 at 8pm (Asia/Taipei) \u{b7} out of usage credits",
+            "You've hit your weekly limit \u{b7} resets 12pm (Asia/Taipei)",
+            "You've hit your usage limit \u{2026} try again at Oct 27th, 2026 3:21 PM",
+            "API Error: You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.",
+            "Credit balance is too low",
+        ] {
+            assert!(is_usage_limit_text(said), "reason: limit_not_told {said}");
+        }
+        for other in [
+            "API Error: 429 Too Many Requests",
+            "rate limit exceeded, retry",
+            "Invalid API key \u{b7} Please run /login",
+            "authentication_failed",
+            "Not logged in",
+        ] {
+            assert!(
+                !is_usage_limit_text(other),
+                "reason: other_said_limit {other}"
+            );
+        }
+        let said = "You've hit your weekly limit \u{b7} resets Dec 18 at 8pm (Asia/Taipei) \u{b7} out of usage credits";
+        let l = limit_said("seat_never_started_here", said, NOW).expect("a limit");
+        assert_eq!(
+            l,
+            LimitSaid {
+                family: None,
+                label: None,
+                resets_at: Some(1_797_595_200),
+            },
+            "reason: limit_said_wrong"
+        );
+        assert_eq!(
+            limit_said("seat_never_started_here", "Not logged in", NOW),
+            None
+        );
     }
 
     /// 9ad07 pv22b 1: a limit's own words say when it frees; a zone not known, or none, is not
