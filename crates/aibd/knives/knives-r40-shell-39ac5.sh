@@ -25,6 +25,10 @@ k shell.js "localStorage.getItem('aib.r40.lang'" "localStorage.getItem('aib.lang
 k shell.html '<script src="r40-data.js" defer></script>' '<script>1</script><script src="r40-data.js" defer></script>'
 # RS8 第二大腦的 uid 與名字對反(r40_conv_brains)
 k r40-data.js '[String(x.uid), String(x.name || x.uid)]' '[String(x.name), String(x.uid)]'
+# RS9 正式頁也會畫舊版面(r40_frame_flag;ws.js)
+python3 -I scripts/knife.py apps/web/dist/ws.js "document.documentElement.dataset.frame === 'r40';" "document.documentElement.dataset.frame !== 'x';" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RS9 ws.js frame flag" >&2; }
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

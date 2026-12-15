@@ -12743,7 +12743,9 @@ lateChecks.push((async () => {
 }
 // ---------- 新外框是唯一入口、不假裝存、四語(9ad07 12-15 PLAN-8小時換主版;39ac5)----------
 {
-  ok(!ws.includes("'classic'") && ws.includes('const useNewUi = true;'), 'reason: np_classic_still_reachable');
+  ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
+  // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 2 && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   ok(!ws.includes('data-nppop') && !ws.includes('npCustomProjs') && !ws.includes("f.id === 'np-addf'"), 'reason: np_fake_save_back');
   const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');
   ok(a > 0 && b > a, 'reason: np_lang_table_missing');

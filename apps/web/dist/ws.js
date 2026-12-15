@@ -14648,6 +14648,8 @@
     }
     render();
   }
+  // 39ac5 12-15 R40-0(9ad07:對話層用現在的 ws.js 加 frame 旗標):r40/chat.html 在 <html> 上寫 data-frame="r40",只有它關掉新外框
+  const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';
   const NP_TAB_KEY = 'aib.np.tab', NP_PINS_KEY = 'aib.np.pins', NP_IDLE_KEY = 'aib.np.idle';
   function npTabGet() {
     if (!S.npTab) {
@@ -15044,7 +15046,7 @@
     };
     const lay = layGet(), customLay = !!S.layEdit || !layIsDef();
     const lHeadCtrl = `<div class="box lcolhd"><b>${esc(uiW('col_l'))}</b><span class="evbhc"><button type="button" class="k sm2" data-lfoldall="1" title="${esc(uiW('fold_all_t'))}">${esc(uiW('fold_all'))}</button><button type="button" class="k sm2" data-lfoldall="0" title="${esc(uiW('open_all_t'))}">${esc(uiW('open_all'))}</button>${lHasCustom() ? '<button type="button" class="k sm2" data-lreset="1" title="' + esc(uiW('reset_lay_t')) + '">' + esc(uiW('reset_lay')) + '</button>' : ''}${!customLay ? '<button type="button" class="k sm2" data-lmin="1" title="收起左欄">◀</button>' : ''}</span></div>`;
-    const useNewUi = true; // 39ac5 12-15:新外框是唯一入口,舊三欄不再能切回
+    const useNewUi = !R40_FRAME; // 39ac5 12-15:新外框是唯一入口,舊三欄不再能切回;只有 r40 的對話框(r40/chat.html,<html data-frame="r40">)畫舊版面,r40 的對話層疊在它上面
     const upperHtml = useNewUi
       ? newUiHtml(ctrPanel, P)
       : customLay

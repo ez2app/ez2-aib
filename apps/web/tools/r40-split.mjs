@@ -65,7 +65,12 @@ if (!brands.includes('.sbm.k-claude')) { console.error('S6:沒算出品牌 css')
 L[iB] = '/* r40-split S6:品牌圖移到 brands.css */';
 js = L.join('\n');
 // S8
-js = once(js, "f.srcdoc=CHAT.replace('/*SEATS*/',", "f.src='chat.html';void(", 'S8');
+{
+  // 原本把 __OS / __RESMODE / __ACTMODE / __GROUPDEMO / __SEATS / 佈景寫進 srcdoc;改成寫進 sessionStorage,chat-boot.js 讀回來
+  const a = "f.srcdoc=CHAT.replace('/*SEATS*/',", i = js.indexOf(a), e = js.indexOf(';h.append(f)}', i);
+  if (i < 0 || e < 0 || js.indexOf(a, i + 1) >= 0) { console.error('S8:對不到 srcdoc 那一句'); process.exit(1); }
+  js = js.slice(0, i) + "try{sessionStorage.setItem('aib.r40.chat',JSON.stringify({os:$('#os').value,seats:ok.map(chatSeat),theme:document.documentElement.dataset.theme||'classic'}))}catch(e){}f.src='chat.html'" + js.slice(e);
+}
 // S7:模板裡的 style=" 與 css 選擇器裡的 [style="
 const keys = new Set();
 const nSt = (js.match(/style="/g) || []).length + (js.match(/style=\\"/g) || []).length;

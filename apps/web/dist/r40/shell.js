@@ -499,7 +499,7 @@ function talk(){if(!S.open.length)return `<div class="page"><div class="empty"><
 let CW=null;
 const chatSeat=o=>({id:o.code,n:o.n,ai:o.brand,m:o.mid,ctx:o.ctx,rv:/審查|驗收/.test(ROLES[o.role]||'')||/審查|核准/.test(o.n),hi:(o.pj?`我是${o.n},已經接上「${T(o.pj)}」。要從哪裡開始?`:`我是${o.n}。想聊什麼?`)+'(預覽的假回覆)'});
 function chat(){const h=$('#chat'),ok=S.open.filter(o=>o.st==='ok'),slot=$('#slot');if(S.v!=='main'||S.tab!=='talk'||!ok.length||!slot){h.hidden=true;return}
- if(!CW){h.innerHTML='';const f=document.createElement('iframe');f.title='多 AI 對話';CW={f,n:ok.map(o=>o.k)};f.src='chat.html';void(()=>'window.__OS='+JSON.stringify($('#os').value)+';window.__RESMODE='+JSON.stringify($('#res').value)+';window.__ACTMODE='+JSON.stringify($('#act').value)+';window.__GROUPDEMO='+!!S.demo+';window.__SEATS='+JSON.stringify(ok.map(chatSeat)).replace(/</g,'\\u003c')+';try{localStorage.setItem("aib.ws.theme",'+JSON.stringify(document.documentElement.dataset.theme||'classic')+')}catch(e){}');h.append(f)}
+ if(!CW){h.innerHTML='';const f=document.createElement('iframe');f.title='多 AI 對話';CW={f,n:ok.map(o=>o.k)};try{sessionStorage.setItem('aib.r40.chat',JSON.stringify({os:$('#os').value,seats:ok.map(chatSeat),theme:document.documentElement.dataset.theme||'classic'}))}catch(e){}f.src='chat.html';h.append(f)}
  else ok.filter(o=>!CW.n.includes(o.k)).forEach(o=>{CW.n.push(o.k);CW.f.contentWindow.postMessage({add:chatSeat(o)},'*')});
  const b=slot.getBoundingClientRect();Object.assign(h.style,{left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px'});h.hidden=false}
 addEventListener('resize',()=>{if(S)chat()});

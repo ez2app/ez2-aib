@@ -1,0 +1,97 @@
+// r40b 對話層(B 層)→ 產品的 r40/chat.html(39ac5 12-15 R40-0;DESIGN-r40b-port-39ac5-1215 §3、9ad07「對話層用現在的 ws.js 加 frame 旗標」)
+// 用法(倉根):node apps/web/tools/r40-chat.mjs <src-r40b 資料夾> <輸入檔資料夾(chat-post.js、chat-gauge13.js、mg29/)> [輸出資料夾,預設 apps/web/dist/r40]
+// r40b 的 build40.mjs 把下面這些檔拼成一個 srcdoc;這裡改成一個個獨立檔，由 chat.html 用 <script src> 載入(CSP script-src 'self')。
+// 檔案內容照搬，只換這幾點(每一點都要剛好對到，不然就停):
+//   C1 ws.js / ws.css / usercss.js:不拷貝，直接用產品現在的 ../ws.js(<html data-frame="r40"> 讓它畫舊版面)
+//   C2 chat-pre40.js(假 aibd,換掉 window.fetch)、chat-demo40.js(示範對話):不搬
+//   C3 css 三份(chat-css40、meet40、mg29/chat)併成 chat.css;選擇器 [style= → [data-st=
+//   C4 模板裡的 style="…" → data-st="…"(r40-st.js 用 CSSOM 套上)
+//   C5 localStorage 'aib.X' → 'aib.r40.X'(和外框同一套鍵)
+//   C6 mg29/chat.js 的流程框 srcdoc=window.__FLOW → src="flow.html"
+//   C7 品牌圖 __BRANDS:建置時從產品 ws.js 的 RELOG_LOGO 算出來，寫成 chat-brands.js
+//   C9 群組品牌小標的 JS <style> → chat-brands.css
+//   C8 曲線(chat-gauge13)沒有序列時每一格都當「讀不到」(r40b 自己的規則：讀不到的不佔位)
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const [R, IN, outArg] = process.argv.slice(2);
+if (!R || !IN) { console.error('用法:node apps/web/tools/r40-chat.mjs <src-r40b> <輸入檔資料夾> [輸出資料夾]'); process.exit(2); }
+const out = outArg || 'apps/web/dist/r40';
+const rd = (f) => fs.readFileSync(f, 'utf8');
+const die = (m) => { console.error(m); process.exit(1); };
+const once = (s, a, b, why) => { const n = s.split(a).length - 1; if (n !== 1) die(`${why}:應該剛好 1 處，找到 ${n} 處`); return s.replace(a, () => b); };
+const KEYS = ['dlg', 'grp.auto', 'grp.fold', 'lang', 'rooms', 'rooms.size', 'sd', 'side.off', 'gauge'];
+const keyed = (s) => s.replace(/localStorage\.(getItem|setItem|removeItem)\('aib\.([a-z.]+)'/g, (m, f, k) => (KEYS.includes(k) ? `localStorage.${f}('aib.r40.${k}'` : m));
+const st = (s, why) => {
+  const t = s.replace(/(\s)style=(\\?)"/g, '$1data-st=$2"');
+  if (/\sstyle=\\?"/.test(t)) die(why + ':還有 style=');
+  return t;
+};
+const HEAD = (f) => `// 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(${f});要改請改 r40b 原稿或搬法，不要手改這個檔\n`;
+
+// C3
+let css = [rd(path.join(R, 'chat-css40.css')), rd(path.join(R, 'meet40.css')), rd(path.join(IN, 'mg29/chat.css'))].join('\n');
+css = css.replace(/\[style="/g, '[data-st="');
+// 照 build40 的順序(chat-pre40 / chat-demo40 不搬)
+const JS = [
+  ['chat-post.js', path.join(IN, 'chat-post.js')],
+  ['meet40.js', path.join(R, 'meet40.js')],
+  ['chat-group40.js', path.join(R, 'chat-group40.js')],
+  ['chat-room40.js', path.join(R, 'chat-room40.js')],
+  ['chat-frame40.js', path.join(R, 'chat-frame40.js')],
+  ['chat-gauge13.js', path.join(IN, 'chat-gauge13.js')],
+  ['chat-lock40.js', path.join(R, 'chat-lock40.js')],
+  ['chat-flow.js', path.join(IN, 'mg29/chat.js')],
+];
+fs.mkdirSync(out, { recursive: true });
+const made = {};
+for (const [name, f] of JS) {
+  let s = keyed(st(rd(f), name));
+  if (name === 'chat-flow.js') s = once(s, 'f.srcdoc=window.__FLOW;', "f.src='flow.html';", 'C6');
+  // C8 曲線沒有序列(__RES = null):照 r40b 自己「讀不到的不佔位」走，不畫假曲線
+  if (name === 'chat-gauge13.js') {
+    s = once(s, "const at=(k,t)=>{if(k==='temp'&&OS!=='mac')return null;", "const at=(k,t)=>{if(!REC||(k==='temp'&&OS!=='mac'))return null;", 'C8a');
+    s = once(s, "const clock=()=>(240+(Date.now()-t0)/1000)%REC.span;", "const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", 'C8b');
+    s = once(s, '${REC.at}–${REC.to}', "${REC?REC.at:'—'}–${REC?REC.to:'—'}", 'C8c');
+  }
+  // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
+  if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');
+  if (/createElement\('style'\)/.test(s)) die(name + ':還有 JS 塞 <style>');
+  if (/\bsrcdoc\b/.test(s)) die(name + ':還有 srcdoc');
+  fs.writeFileSync(path.join(out, name), HEAD(path.basename(f)) + s.trim() + '\n');
+  made[name] = s.length;
+}
+// C7
+const ws = rd('apps/web/dist/ws.js');
+const m = ws.match(/const RELOG_LOGO = (\{[\s\S]*?\n  \});/);
+if (!m) die('C7:ws.js 找不到 RELOG_LOGO');
+const BR = vm.runInNewContext('(' + m[1] + ')');
+const BK = { claude: 'bc', codex: 'bx', agy: 'bg', grok: 'bk', copilot: 'bp' };
+fs.writeFileSync(path.join(out, 'chat-brands.css'), '/* r40-chat C9:群組品牌小標(原本 chat-group40 用 JS 塞的 <style>) */\n' + Object.entries(BR).map(([k, u]) => `.gz-bm.${BK[k] || 'bn'} i{background-image:url("${u}")}`).join('') + '\n');
+fs.writeFileSync(path.join(out, 'chat-brands.js'), HEAD('ws.js RELOG_LOGO') + 'window.__BRANDS=' + JSON.stringify(BR) + ';\n');
+fs.writeFileSync(path.join(out, 'chat.css'), '/* 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(chat-css40.css + meet40.css + mg29/chat.css) */\n' + css.trim() + '\n');
+const tags = JS.map(([n]) => `<script src="${n}"></script>`).join('\n');
+fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
+<html lang="zh-TW" data-frame="r40">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>多 AI 對話</title>
+<link rel="stylesheet" href="../ws.css">
+<link rel="stylesheet" href="chat.css">
+<link rel="stylesheet" href="chat-brands.css">
+<link rel="stylesheet" href="r40-extra.css">
+<script src="../usercss.js"></script>
+<script src="r40-st.js"></script>
+<script src="chat-boot.js"></script>
+</head>
+<body>
+<div class="frame" id="app"></div>
+<script src="../ws.js"></script>
+<script src="chat-brands.js"></script>
+${tags}
+</body>
+</html>
+`);
+console.log(JSON.stringify({ out, css: css.length, js: made, brands: Object.keys(BR) }));

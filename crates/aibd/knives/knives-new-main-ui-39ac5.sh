@@ -10,7 +10,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
 # NM1 舊三欄又切得回去,classic(np_classic_still_reachable)
-k 'const useNewUi = true; //' 'const useNewUi = npTabGet() !== '\''classic'\''; //'
+k 'const useNewUi = !R40_FRAME; //' 'const useNewUi = !R40_FRAME && npTabGet() !== '\''classic'\''; //'
 # NM2 專案 / AI / 設定頁按「+ AI 夥伴」不出視窗(np_add_dialog_hidden)
 k '<main class="np-body">${addDlg}${body}' '<main class="np-body">${body}'
 # NM3 四語少一種(np_lang_row_short)
