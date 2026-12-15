@@ -8456,6 +8456,9 @@ const shortcutChecks = (async () => {
   class El {
     constructor(tag) { this.tagName = tag.toUpperCase(); this.attributes = []; this.childNodes = []; this.parentElement = null; this.value = ''; this.type = ''; this.style = { setProperty: (k, v) => { this.style[k] = v; } }; }
     get id() { return this.getAttribute('id') || ''; }
+    get nodeType() { return this.tagName === '#TEXT' ? 3 : 1; }
+    get nodeValue() { return this.tagName === '#TEXT' ? this.text : null; }
+    get outerHTML() { const w = new El('x'); w.childNodes = [this]; const h = w.html; w.childNodes = []; return h; }
     hasAttribute(n) { return this.attributes.some((a) => a.name === n); }
     getAttribute(n) { const a = this.attributes.find((x) => x.name === n); return a ? a.value : null; }
     setAttribute(n, v) { const a = this.attributes.find((x) => x.name === n); if (a) a.value = String(v); else this.attributes.push({ name: n, value: String(v) }); if (n === 'type') this.type = String(v); }
@@ -8479,7 +8482,8 @@ const shortcutChecks = (async () => {
   }
   const doc = { activeElement: null, createElement: (t) => new El(t) };
   const ctx = vm.createContext({ document: doc, applySty: (o) => { const v = o.getAttribute('data-sty'); if (v == null) return; o.removeAttribute('data-sty'); o.stySet = v; } });
-  vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet };', ctx);
+  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n  const TLM = [^\n]*\n/) || [''])[0];
+  vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + tlPre + fnSrc('tlPatch') + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet, tlPatch, TLM };', ctx);
   const F = ctx.F;
   ok(typeof F.fkTake === 'function' && typeof F.fkSet === 'function' && typeof F.fkSync === 'function', 'reason: fk_fns_missing');
   const page = (h) => { const root = new El('div'); root.setAttribute('id', 'app'); connectedRoot = root; root.innerHTML = h; root.replaced = 0; return root; };
@@ -8525,6 +8529,47 @@ const shortcutChecks = (async () => {
       const k8 = F.fkSet(r8, '<i>頂</i><div class="w"><section><div id="tl"><p>一</p></div></section><div class="send"><textarea id="inp">ab</textarea></div></div>', F.fkTake(r8), { x: tl8, k: F.fkKey(tl8) });
       ok(k8 === true && F.fkSet.t === false && r8.querySelectorAll('textarea')[0] === b8, 'reason: fk_box_kept_tl_moved_not_kept ' + JSON.stringify({ k8, t: F.fkSet.t })); }
   }
+  // 9ad07 12-15(Andy 分頁 9.6G,#tl 每秒新增約 360 個節點):串流一則一則進來,對話區裡舊的那幾則一個都不換,只多新的那一則;
+  // 會自己變的那一列(跑著的席)才換;同樣 HTML 的兩則各配各的舊節點;前面補進更早的,後面的照留
+  {
+    const wrap = (rows) => '<div class="w"><div id="tl" class="tl">' + rows + '</div></div><b>下</b>';
+    const row = (i) => '<div class="msg" data-mkey="m:' + i + '"><p>第 ' + i + ' 則</p></div>';
+    const root = page(wrap(row(0))); const tl = root.querySelectorAll('div')[1], TK = { x: tl, k: F.fkKey(tl) }; doc.activeElement = null;
+    let rows = row(0), bad = '', before = F.TLM.fresh;
+    F.fkSet(root, wrap(rows), null, TK); // 第一次:原本的那則沒有原樣紀錄 ⇒ 換一次、記下
+    for (let i = 1; i <= 50; i++) {
+      const old = [...tl.childNodes].filter((c) => c.getAttribute && c.getAttribute('data-mkey')); old.forEach((c) => { c.removedOnce = false; }); // 假 DOM:從暫存樹搬進來時也算拿掉過一次,這裡歸零
+      rows += row(i);
+      F.fkSet(root, wrap(rows + '<div class="msg runl"><b>跑著 ' + i + ' 秒</b></div>'), null, TK);
+      const now = [...tl.childNodes].filter((c) => c.getAttribute && c.getAttribute('data-mkey'));
+      if (F.fkSet.t !== true || root.querySelectorAll('div')[1] !== tl || now.length !== i + 1 || old.some((c, k) => now[k] !== c || c.removedOnce)) { bad = 'i=' + i + JSON.stringify({ t: F.fkSet.t, same: root.querySelectorAll('div')[1] === tl, n: now.length, k: old.map((c, k) => [now[k] === c, !!c.removedOnce, c.__h]) , nh: now.map((c) => c.__h) }); break; }
+    }
+    ok(!bad && root.replaced === 0, 'reason: tl_stream_keeps_old_rows ' + bad);
+    ok(F.TLM.fresh - before === 1 + 50 * 2 && tl.childNodes.length === 52, 'reason: tl_stream_only_new_and_live_rows ' + (F.TLM.fresh - before));
+    ok(root.html === wrap(rows + '<div class="msg runl"><b>跑著 50 秒</b></div>'), 'reason: tl_stream_html_matches');
+    // 同樣 HTML 的兩則:各留各的舊節點;多一則就只多換新一個
+    const r2 = page(wrap('')); const tl2 = r2.querySelectorAll('div')[1], T2 = { x: tl2, k: F.fkKey(tl2) };
+    F.fkSet(r2, wrap('<p>同</p><p>同</p>'), null, T2); const a = [...tl2.childNodes];
+    F.fkSet(r2, wrap('<p>同</p><p>同</p>'), null, T2); const b = [...tl2.childNodes];
+    const f0 = F.TLM.fresh; F.fkSet(r2, wrap('<p>同</p><p>同</p><p>同</p>'), null, T2); const c = [...tl2.childNodes];
+    ok(a.length === 2 && a[0] !== a[1] && b[0] === a[0] && b[1] === a[1] && c.length === 3 && c[0] === a[0] && c[1] === a[1] && F.TLM.fresh - f0 === 1, 'reason: tl_same_html_rows_pair_one_to_one');
+    // 前面補進更早的一則(看更早):後面的都留著、沒被拿掉再放回
+    F.fkSet(r2, wrap('<p>更早</p><p>同</p><p>同</p><p>同</p>'), null, T2); const d = [...tl2.childNodes]; d.forEach((x) => { x.removedOnce = false; });
+    ok(d.length === 4 && d[1] === c[0] && d[2] === c[1] && d[3] === c[2] && !c.some((x) => x.removedOnce), 'reason: tl_prepend_keeps_rows');
+    // 改到的那則才換:中間那則內容變了 ⇒ 只換新它一個,其他三則都是原本的節點(同樣的兩則誰配誰不管)
+    const f1 = F.TLM.fresh; F.fkSet(r2, wrap('<p>更早</p><p>同</p><p>改了</p><p>同</p>'), null, T2); const e = [...tl2.childNodes];
+    ok(F.TLM.fresh - f1 === 1 && e.length === 4 && e[0] === d[0] && e[1] === d[1] && !d.includes(e[2]) && d.includes(e[3]) && r2.html === wrap('<p>更早</p><p>同</p><p>改了</p><p>同</p>'), 'reason: tl_changed_row_only_replaced');
+  }
+  // 9ad07 12-15:串流事件再密,重畫最多每秒一次(連來 50 則只排一次;剛畫過 300ms 又來 ⇒ 等到滿 1 秒)
+  { const T = []; let now = 100000, ticks = 0; const px = vm.createContext({ PUSH: {}, Date: { now: () => now }, setTimeout: (f, ms) => { T.push([f, ms]); return T.length; }, clearTimeout: () => {}, tick: () => { ticks++; } });
+    const src = (ws.match(/\n  const POKE_GAP = [^\n]*\n  function poke\(\) [^\n]*\n/) || [''])[0];
+    vm.runInContext(src + '\nthis.poke = poke;', px);
+    for (let i = 0; i < 50; i++) px.poke();
+    const one = T.length === 1 && T[0][1] === 250; now += 250; T[0][0]();
+    now += 300; for (let i = 0; i < 50; i++) px.poke();
+    ok(src && one && ticks === 1 && T.length === 2 && T[1][1] === 700, 'reason: tl_stream_redraw_once_per_second ' + JSON.stringify(T.map((x) => x[1])));
+    ok(ws.includes("    if (document.hidden) return; // 9ad07 12-15:背景分頁不拉、不重畫"), 'reason: work_pull_hidden_redraws');
+    ok(ws.includes('    if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c);'), 'reason: tl_first_render_tagged'); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
@@ -8705,7 +8750,7 @@ const shortcutChecks = (async () => {
     ok(bx.pnBgOk(106000) === false && T.length === 1, 'reason: pn_bg_retry_piles_up');
     T[0][0](); ok(ticks === 1, 'reason: pn_bg_retry_not_ticking');
     ok(bx.pnBgOk(115000) === true, 'reason: pn_bg_never_again'); }
-  ok(ws.includes("    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); }") && ws.includes("finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; } // aeb5c N1") && ws.includes("function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });"), 'reason: pn_bg_not_wired');
+  ok(ws.includes("    if (!force && document.hidden) { if (!pnBgOk()) return; busy = true; try { await pnBgPull(); }") && ws.includes("finally { busy = false; if (!S.add) render(); if (again) { again = false; setTimeout(() => tick(true), 0); } } return; } // aeb5c N1") && ws.includes("function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 0; PUSH.at = Date.now(); tick(); }, Math.max(250, POKE_GAP - (Date.now() - (PUSH.at || 0)))); }") && ws.includes("document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });"), 'reason: pn_bg_not_wired');
   // 9ad07 預覽 4 第 2 顆:背景只拉 slots(每次)+ inbox(隔一次);15 秒一次 ⇒ 30 秒內最多 3 個請求 ⇔ inbox 不是永遠不拉;沒配對不拉
   { const S = { paired: true }, got = [], bx2 = vm.createContext({ S, token: () => 't', soft: (q) => q.catch(() => null), get: async (u) => { got.push(u); return u === '/api/v1/slots' ? { slots: [{ card_id: 'c1', level: 1 }], counts: { 1: 1 }, counts_now: { 1: 1 }, as_of: 'x' } : { rows: [], counts: { urgent: 0 } }; } });
     const t0 = ws.indexOf('  function inboxTake(ib) {'), t1 = ws.indexOf('  async function loadCore() {');
@@ -12607,7 +12652,7 @@ let lgChecks = Promise.resolve();
     const U = side(); U.actErr = { status: 403, code: 'page_only' }; await U.C.railLoad(); U.calls.length = 0; U.C.railSave({ idle: 5 }); await 0; ok(!U.calls.length && U.ls.has('aib.ws.rail'), 'reason: rail_user_page_nags'); const Z = side(); Z.actErr = { status: 503 }; await Z.C.railLoad(); Z.actErr = null; ok(Z.n('config') === 0 && Z.later.length === 1 && Z.later[0].ms === 60000, 'reason: rail_settings_no_retry'); await Z.later[0].f(); ok(Z.n('config') === 1 && Z.later.length === 1, 'reason: rail_settings_not_read later'); })());
   // 接線:render 問 railHold(標題提醒與系統通知在它前面);兩支定時讀取問 railSlow,事件推來的 poke 不問
   const rr = ws.split('  function render() {')[1].slice(0, 900); ok(rr.includes('    if (railHold()) return;') && rr.indexOf('pnTick()') < rr.indexOf('railHold()') && rr.indexOf('askNotice()') < rr.indexOf('railHold()'), 'reason: rail_render_not_wired');
-  ok(ws.includes("if (S.live || railSlow('tick')) return;") && ws.includes("if (railSlow('work')) return;") && ws.includes('function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }'), 'reason: rail_slow_not_wired');
+  ok(ws.includes("if (S.live || railSlow('tick')) return;") && ws.includes("if (railSlow('work')) return;") && ws.includes("function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 0; PUSH.at = Date.now(); tick(); }, Math.max(250, POKE_GAP - (Date.now() - (PUSH.at || 0)))); }"), 'reason: rail_slow_not_wired');
   ok(/if \(!LOOK\) \{ const r = railApi\(\); if \(r\) r\.init\(/.test(ws), 'reason: rail_not_started');
   // 配對那一輪之後可能一個事件都沒有:版本一到就讀,串流接上再補
   ok(/queueMicrotask\(railLoad\); S\.version = v; renderSoft\(\);/.test(ws), 'reason: rail_settings_need_event'); ok(ws.split('PUSH.fails = 0; S.live = true;')[1].slice(0, 1200).includes('railLoad();'), 'reason: rail_settings_need_event stream');

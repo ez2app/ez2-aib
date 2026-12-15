@@ -10672,6 +10672,22 @@
   }
   // 重畫時留下的節點:F = 有焦點的輸入框(打中文不出英字);T = 對話區的捲動節點(Andy 12-07「滾輪要絲滑」:整個換掉會讓捲到一半的
   // 滾輪落在舊節點、平滑捲動被打斷)。留下的節點和它的祖先不離開頁面,只換旁邊的兄弟;T 自己只換裡面的內容。對不上就整頁照舊重建。
+  // 9ad07 12-15(Andy 的分頁 9.6G、#tl 每秒新增約 360 個節點):對話區每次重畫只換真的變了的那幾則。
+  // 每一則放進來時記下它當時的 HTML(__h,還沒套 data-sty 的原樣);下一次新畫面裡 HTML 一模一樣的就留舊節點、不碰,
+  // 不一樣的才換新。同樣 HTML 的幾則各配各的舊節點(多重集合,不會兩則對到同一個);留下的照新畫面的順序,本來就在位子上的不搬
+  const tlKey = (c) => (c.nodeType === 1 ? c.outerHTML : '#' + c.nodeValue);
+  const TLM = { renders: 0, fresh: 0, kept: 0 }; // 量測用:重畫次數、換新幾則、留下幾則(監測與量測腳本讀)
+  function tlPatch(o, n) {
+    const pool = new Map();
+    for (const c of o.childNodes) { const k = c.__h != null ? c.__h : c.nodeType === 3 ? '#' + c.nodeValue : null; if (k == null) continue; const L = pool.get(k); if (L) L.push(c); else pool.set(k, [c]); }
+    const seq = []; let fresh = 0;
+    for (const c of [...n.childNodes]) { const k = tlKey(c), L = pool.get(k); if (L && L.length) seq.push(L.shift()); else { c.__h = k; seq.push(c); fresh++; } }
+    const keep = new Set(seq);
+    for (const c of [...o.childNodes]) if (!keep.has(c)) c.remove();
+    for (let i = 0; i < seq.length; i++) if (o.childNodes[i] !== seq[i]) o.insertBefore(seq[i], o.childNodes[i] || null);
+    TLM.renders++; TLM.fresh += fresh; TLM.kept += seq.length - fresh;
+    return fresh;
+  }
   function fkSet(root, html, F, T) {
     fkSet.t = false;
     const keeps = [F, T].filter((k) => k && k.x.isConnected && root.contains(k.x));
@@ -10703,7 +10719,7 @@
       for (const o of kept) {
         const n = map.get(o), lk = leaf.get(o);
         fkSync(o, n, !!lk && lk === F);
-        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); } // 捲動節點留著,只換內容
+        if (lk && lk === T) tlPatch(o, n); // 捲動節點留著,裡面只換變了的那幾則(tlPatch)
         else if (!lk && merge(o, n) === false) return false;
       }
       return true;
@@ -15061,6 +15077,7 @@
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
+    if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c); // 對話區整個換新了(換窗、第一次):每一則記下原樣,下一次才比得上(data-sty 等下一輪才套,這時還是原樣)
     if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); } // 只掛在對話框上、不攔;判到滑鼠才掛會攔的那支(tlWheelWatch)
     if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
@@ -16511,6 +16528,7 @@
   let workPullBusy = false;
   setInterval(async () => {
     if (railSlow('work')) return;
+    if (document.hidden) return; // 9ad07 12-15:背景分頁不拉、不重畫;回前景時 visibilitychange 會 tick(true)
     if (workPullBusy || S.add || (S.mode !== 'shared' && S.mode !== 'node')) return;
     if (!workSeats().length && !Object.keys(S.wait || {}).length) return;
     workPullBusy = true;
@@ -16524,7 +16542,9 @@
   // 斷了照 Last-Event-ID 重連,間隔 1、2、4… 秒,最多 30 秒,這段時間每 2 秒輪詢;
   // 429 too_many_streams(同時超過 16 條)也退避重連,但只 15 秒輪詢一次,免得多開分頁一起狂打
   const PUSH = { started: false, off: false, busy: false, last: '', fails: 0, t: 0 };
-  function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }
+  // 9ad07 12-15:串流事件再多,重畫最多每秒一次(原本每則都往後延 250ms 再整頁重畫;事件密時一秒好幾次)。已經排了就不再排,第一則也至少等 250ms 收齊
+  const POKE_GAP = 1000;
+  function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 0; PUSH.at = Date.now(); tick(); }, Math.max(250, POKE_GAP - (Date.now() - (PUSH.at || 0)))); }
   async function pushLoop() {
     if (PUSH.off || !token()) { PUSH.started = false; return; }
     try {
