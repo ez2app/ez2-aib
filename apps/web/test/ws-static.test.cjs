@@ -12783,6 +12783,7 @@ lateChecks.push((async () => {
   }
   // reply_to(18992 27552697be,afb95 N2):回覆帶 reply_to、舊 aibd 退回只送字並說明;原句找不到寫「原訊息已不在」
   ok(cd.includes('if (r) b.reply_to = r.id;') && cd.includes("if (b.reply_to && e && e.code === 'field_not_allowed') { delete b.reply_to;") && cg.includes(`:m.re?'<div class="gz-q"><span>原訊息已不在</span></div>':''}`), 'reason: r40_reply_to_not_sent');
+  ok(cd.includes("addEventListener('click', (e) => { const x = atCell(e); if (!x) return;") && !/addEventListener\('pointerdown', \(e\) => \{ const x = atCell/.test(cd), 'reason: r40_at_pick_needs_real_pointer');
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }
