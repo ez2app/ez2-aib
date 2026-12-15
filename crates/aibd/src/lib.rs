@@ -43,6 +43,7 @@ pub mod contacts_api;
 pub mod copilot_box;
 pub mod copilot_tunnel;
 pub mod copilot_wire;
+pub mod council_chat_item;
 pub mod default_model;
 pub mod dev_flow;
 pub mod dev_flow_afterclean;

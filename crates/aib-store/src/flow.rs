@@ -5429,6 +5429,19 @@ pub const LEVEL_TASK: i64 = 4;
 pub const SPLIT_LEVEL_MAX: i64 = LEVEL_TASK;
 /// [`ItemMark::kind`]: the breakdown version an item is of (its value; 18992 r1 L1).
 pub const MARK_FROM_BREAKDOWN: &str = "from_breakdown";
+/// `item_marks.kind` of a 「對話討論」 item, the one a 遇事不決 started from a thread hangs on
+/// (DESIGN-r40-council-autoitem r4); its value the project it is for, "" for the default
+/// 「共同對話」. Written with the item and its skip in one transaction ([`FlowDb::add_chat_item`]).
+pub const MARK_CHAT_ITEM: &str = "chat_item";
+
+/// A [`MARK_CHAT_ITEM`] mark: its item, that item's project, the mark's value, when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatMark {
+    pub item: String,
+    pub project: String,
+    pub value: String,
+    pub at: String,
+}
 /// The key the AI gave the item (a 重拆 keeps a confirmed 怎麼試 under the same key).
 pub const MARK_SPLIT_KEY: &str = "split_key";
 /// More than three lines of 怎麼試: taken and marked (5.1.1 第 4 條, never refused for it).
@@ -7631,7 +7644,78 @@ impl FlowDb {
         keep: Keep,
         answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
     ) -> Result<Wrote<ItemRow>> {
-        self.add_item_as(it, None, key, keep, answer)
+        self.add_item_as(it, None, None, key, keep, answer)
+    }
+
+    /// [`FlowDb::add_item`] for a 「對話討論」 item (DESIGN-r40-council-autoitem r3): in the same
+    /// transaction it is put aside (`skip_at` now, `skip_why`), so no reader ever sees it as a
+    /// task to take, and marked [`MARK_CHAT_ITEM`] with `chat_of`.
+    pub fn add_chat_item(
+        &self,
+        it: NewItem,
+        chat_of: &str,
+        skip_why: &str,
+        key: ReqKey,
+        keep: Keep,
+        answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
+    ) -> Result<Wrote<ItemRow>> {
+        let chat = Some((chat_of.to_owned(), skip_why.to_owned()));
+        self.add_item_as(it, None, chat, key, keep, answer)
+    }
+
+    /// The [`MARK_CHAT_ITEM`] marks of `value` ("" the default project's), oldest first.
+    pub fn chat_marks(&self, value: &str) -> Result<Vec<ChatMark>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT m.item, i.project, m.value, m.at FROM item_marks m JOIN items i ON i.id = m.item
+              WHERE m.kind = ?1 AND m.value = ?2 ORDER BY m.rowid",
+        )?;
+        let rows = st.query_map(params![MARK_CHAT_ITEM, value], |r| {
+            Ok(ChatMark {
+                item: r.get(0)?,
+                project: r.get(1)?,
+                value: r.get(2)?,
+                at: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Every item and project a [`MARK_CHAT_ITEM`] names: the items, and the projects of the
+    /// default's ("" marks), so a tree or a list leaves them out (9ad07 Q1: r40b draws none).
+    pub fn chat_hidden(&self) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT m.item, i.project, m.value FROM item_marks m JOIN items i ON i.id = m.item
+              WHERE m.kind = ?1",
+        )?;
+        let rows = st.query_map(params![MARK_CHAT_ITEM], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let (mut items, mut projects) = (BTreeSet::new(), BTreeSet::new());
+        for row in rows {
+            let (item, project, value) = row?;
+            items.insert(item);
+            if value.is_empty() {
+                projects.insert(project);
+            }
+        }
+        Ok((items, projects))
+    }
+
+    /// Whether `item` is in its project's tree now ([`current_items_in`]).
+    pub fn in_tree_now(&self, item: &str) -> Result<bool> {
+        let c = self.read()?;
+        let Some(row) = item_in(&c, item)? else {
+            return Ok(false);
+        };
+        Ok(current_items_in(&c, &row.project)?
+            .iter()
+            .any(|i| i.id == item))
     }
 
     /// [`FlowDb::add_item`]; with `small` (FLOW 6.2.1) the task is made in the fast lane in the
@@ -7641,6 +7725,7 @@ impl FlowDb {
         &self,
         it: NewItem,
         small: Option<AssignRow>,
+        chat: Option<(String, String)>,
         key: ReqKey,
         keep: Keep,
         answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
@@ -7703,6 +7788,14 @@ impl FlowDb {
                 let id = format!("{}:{MARK_SMALL}", it.id);
                 mark_in(&tx, &id, &it.id, MARK_SMALL, "1", &key.at)?;
                 insert_row8(&tx, &Row8::Assign(a.clone()))?;
+            }
+            if let Some((of, why)) = &chat {
+                tx.execute(
+                    "UPDATE items SET skip_at = ?2, skip_why = ?3 WHERE id = ?1",
+                    params![it.id, key.at, why],
+                )?;
+                let id = format!("{}:{MARK_CHAT_ITEM}", it.id);
+                mark_in(&tx, &id, &it.id, MARK_CHAT_ITEM, of, &key.at)?;
             }
             tx.execute(
                 "UPDATE projects SET tree_rev = tree_rev + 1 WHERE id = ?1",
@@ -11979,7 +12072,7 @@ impl FlowDb {
         keep: Keep,
         answer: impl FnOnce(&ItemRow) -> String + Send + 'static,
     ) -> Result<Wrote<ItemRow>> {
-        self.add_item_as(it, Some(assign), key, keep, answer)
+        self.add_item_as(it, Some(assign), None, key, keep, answer)
     }
 
     // ---- FLOW 6.2.3: usage and its limit (做法 r2 §3) ----
