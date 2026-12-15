@@ -14483,6 +14483,21 @@ lateChecks.push((async () => {
     const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd2 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
     ok(C === null && bg.includes("const BUILTIN = ['stuck-alert'];") && bg.includes('/api/v1/events/stream?cursor=9007199254740991') && bg.includes("document.addEventListener('visibilitychange', () => { if (document.hidden) watchClose(); else if (W.subs.size) watchOpen(); });")
       && src.includes("const bdg = (id) => (window.r40badge ? window.r40badge.html(id) : '');") && rd2.includes("bg.src = 'widgets/r40-badge.js';") && !/localStorage|sessionStorage\.setItem/.test(bg), 'reason: r40_badge_wiring'); }
+  // 卡住提醒讀不到(規格 r6 §7,afb95 REVIEW-batch-1216 3):使用者資料夾頁 seat-watch 403 ⇒ 每個頭像標「讀不到」,不准畫成沒卡住;舊 aibd 404 ⇒ 不畫;讀到了收掉
+  { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');
+    const box = (code) => { const els = [{ dataset: { r40bdg: 'ab12c' }, innerHTML: '', hidden: true }, { dataset: { r40bdg: 'zz9qq' }, innerHTML: '', hidden: true }];
+      const doc = { hidden: false, documentElement: { lang: 'zh-TW' }, head: { append: () => {} }, createElement: () => ({}), addEventListener: () => {}, querySelector: () => null, querySelectorAll: (q) => (q === '[data-r40bdg]' ? els : []) };
+      const bx = { document: doc, sessionStorage: { getItem: () => 'T' }, Map, Set, Promise, String, Array, Object, Date, Math, JSON, Error, performance: { now: () => 0 }, setTimeout: () => 0, clearTimeout: () => {}, AbortController: function () { this.signal = {}; this.abort = () => {}; },
+        fetch: async (u) => (u === '/api/v1/plugins' ? { ok: true, json: async () => [] } : u === '/api/v1/seat-watch' ? (code === 200 ? { ok: true, json: async () => ({ seats: [] }) } : { ok: false, status: code }) : { ok: false, status: 599, body: null }) };
+      bx.window = bx; vm.createContext(bx); vm.runInContext(bg, bx); vm.runInContext(sa, bx); return { bx, els }; };
+    const tick = () => new Promise((q) => setTimeout(q, 5));
+    const u = box(403); await tick(); await tick(); const u0 = u.els.map((e) => [e.hidden, e.innerHTML]); const ha = u.bx.r40badge.html('andy'), hq = u.bx.r40badge.html('qq77x');
+    const o = box(404); await tick(); await tick(); const o0 = o.els.map((e) => [e.hidden, e.innerHTML]);
+    const g = box(200); await tick(); await tick(); const g0 = g.els.map((e) => [e.hidden, e.innerHTML]);
+    const W = u.bx.r40badge._t.W; W.err = null; W.facts.clear(); for (const cb of [...W.subs]) cb(W.facts, null); const u1 = u.els.map((e) => [e.hidden, e.innerHTML]);
+    ok(u0.every(([hd, h]) => !hd && h.includes('title="卡住提醒讀不到資料,不知道有沒有卡住"') && h.includes('lv-info')) && ha === '' && hq.includes('讀不到') && !hq.includes(' hidden')
+      && o0.every(([hd, h]) => hd && h === '') && g0.every(([hd, h]) => hd && h === '') && u1.every(([hd, h]) => hd && h === ''), 'reason: r40_stuck_unreadable ' + JSON.stringify([u0, o0, g0, u1]));
+  }
   // 結束 AIB 的 health 迴圈(afb95 REVIEW-batch-1216 N3):別的分頁連送很多則,只開一個
   { const tick = () => new Promise((q) => setTimeout(q, 5));
     const ss = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-set.js'), 'utf8');

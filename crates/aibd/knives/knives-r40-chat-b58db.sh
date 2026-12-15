@@ -468,3 +468,11 @@ k r40/r40-plug.js "if (c === 'revision_conflict') await psLoad(id);" "if (false)
 k r40/r40-plug.js "if (window.r40badge && window.r40badge.reload) window.r40badge.reload(id);" "if (false) window.r40badge.reload(id);"
 # CK234 結束 AIB 的 health 迴圈沒擋重複進入(r40_set_quit_once;afb95 REVIEW-batch-1216 N3)
 k r40/r40-set.js "if (Q.asking) return;" ";"
+# CK235 seat-watch 讀不到(403)沒告訴外掛,當成沒資料(r40_stuck_unreadable;規格 r6 §7)
+k r40/widgets/r40-badge.js "W.err = e && e.status === 404 ? null : { code: 'unreadable', status: (e && e.status) || 0 };" "W.err = null;"
+# CK236 卡住提醒讀不到時不標,畫成沒卡住(r40_stuck_unreadable)
+k r40/widgets/stuck-alert/stuck-alert.js "ctx.badge.all(err ? {" "ctx.badge.all(false ? {"
+# CK237 整個外掛一個角標沒畫到每個頭像(r40_stuck_unreadable)
+k r40/widgets/r40-badge.js "if (M.has('*')) { out.push(M.get('*'));" "if (false) { out.push(M.get('*'));"
+# CK238 舊 aibd(404)也標讀不到(r40_stuck_unreadable)
+k r40/widgets/r40-badge.js "e.status === 404 ? null" "false ? null"

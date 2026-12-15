@@ -64,7 +64,12 @@
       }
     }
     ctx.settings.get().then((s) => { m = mins(s && s.minutes); run(); }, () => { /* 還沒接上:照預設 20 分 */ });
-    const off1 = ctx.subscribe('seat.watch@1', (F) => { facts = F instanceof Map ? F : new Map(); run(); });
+    // 讀不到(使用者資料夾頁 403、aibd 出錯):每個頭像標「讀不到」,不准當成沒卡住(規格 r6 §7)
+    const off1 = ctx.subscribe('seat.watch@1', (F, err) => {
+      facts = F instanceof Map ? F : new Map();
+      ctx.badge.all(err ? { level: 'info', glyph: '?', title: '卡住提醒讀不到資料,不知道有沒有卡住' } : null);
+      run();
+    });
     const off2 = ctx.minute(run);
     return () => { off1(); off2(); };
   }
