@@ -12966,11 +12966,19 @@ lateChecks.push((async () => {
   const ty = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
   const added = [];
   const box = { sessionStorage: { getItem: () => '' }, location: { search: '' }, URLSearchParams, setTimeout, Promise,
-    document: { readyState: 'complete', scripts: [], body: { appendChild: (s) => { added.push(s.src); setTimeout(() => s.onload && s.onload(), 0); } }, createElement: () => ({}), addEventListener() {} } };
+    document: { readyState: 'complete', scripts: [], body: { appendChild: (s) => { added.push(s.src); setTimeout(() => s.onload && s.onload(), 0); } }, createElement: (t) => ({ tag: t, dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }), addEventListener() {} } };
   box.window = box; vm.runInNewContext(fdat, box);
   const api = box.r40flow, C = api && api._conv;
   ok(!!C && typeof api.load === 'function' && typeof api.fill === 'function', 'reason: r40_flow_conv_missing');
   ok(Object.values(api.TODO).every((v) => /^(no_backend|not_wired|loading)$/.test(v.why) && v.say.length > 2), 'reason: r40_flow_todo_table');
+  // 後端沒有的格子(F7):r40flow.dash(key) 給一個 data-todo 的「—」;鍵不在 TODO 表就丟錯
+  { const d = api.dash('flow.git'); let bad = false; try { api.dash('flow.nope'); } catch (e) { bad = /TODO 表沒有/.test(e.message); }
+    ok(d.dataset.todo === 'flow.git' && d.textContent === '—' && d.className === 'r40-todo' && bad, 'reason: r40_flow_dash'); }
+  const fjs7 = fs.readFileSync(path.join(__dirname, '../dist/r40/flow.js'), 'utf8');
+  ok(fjs7.includes('if(x&&x.nodeType)e.append(x);else e.textContent=x') && fjs7.includes("r40flow.dash('flow.gone')") && fjs7.includes("r40flow.dash('flow.tests')") && fjs7.includes("r40flow.dash('flow.git')"), 'reason: r40_flow_dash_used');
+  ok(!/'Andy','18992'|'9ad07':'#338ced'|DOES=\{'9ad07'/.test(fjs7) && fjs7.includes("const W=['',...new Set(R.seats.map(s=>s[0]).filter(Boolean))]") && fjs7.includes('for(const w of (W.length>1?W:[]))'), 'reason: r40_flow_no_r40b_seats');
+  ok(fjs7.includes('s=demo?demo.s:!cur?r40flow.stage:leaves(cur).every(x=>state(x)===3)?5:r40flow.stage') && fjs7.includes("r40flow.stage===4?'進行中':'',r40flow.anyDone?'正在試用':''") && !fjs7.includes("'進行中','正在試用'") && fjs7.includes("(demo?k<s:k<s&&r40flow.walked.includes(k))"), 'reason: r40_flow_stage_real');
+  ok(!fjs7.includes("'預計一共 '+hm(tot)") && fjs7.includes(`'預計一共 '+(R.eta.some(e=>(v=>typeof v==="number"&&isFinite(v))(e[2]))?hm(tot):'—')`) && !fjs7.includes("el('span','r dim',hm(e[2]))"), 'reason: r40_flow_eta_no_nan');
   // flow.js(r40-flow.mjs F6):站數照真規章，不寫死十站;「Mac 測試全過」「6 位」「新版已裝」這些假字不在
   const fjs6 = fs.readFileSync(path.join(__dirname, '../dist/r40/flow.js'), 'utf8');
   ok(fjs6.includes('a.length*R.cols.length]') && !fjs6.includes('a.length*10]') && fjs6.includes("+' / '+R.cols.length") && !fjs6.includes("+' / 10'"), 'reason: r40_flow_steps_real_stations');
@@ -13011,6 +13019,9 @@ lateChecks.push((async () => {
     const bk = (id) => FX.get['/api/v1/dev-flow/rulebooks/' + id].body;
     ok(JSON.stringify(C.roles(bk('builtin:general'))) === '{"code":3,"s2":5,"you":-1}' && JSON.stringify(C.roles(bk('builtin:fast'))) === '{"code":2,"s2":4,"you":-1}' && C.roles(bk('builtin:strict')).you === 7 && JSON.stringify(C.roles(null)) === '{"code":-1,"s2":-1,"you":-1}', 'reason: r40_flow_station_roles');
     ok(JSON.stringify(api.si) === '{"code":3,"s2":5,"you":-1}', 'reason: r40_flow_si_after_load');
+    // 現在在哪一站(F8):照 waiting 的 at,沒有才看 station_now;認不得就 -1(六站都不標);做完的才寫「正在試用」
+    ok(C.stage({ at: 'split', station_now: 'draft' }) === 2 && C.stage({ station_now: 'dev' }) === 4 && C.stage({ at: 'done' }) === 5 && C.stage({ at: 'zzz' }) === -1 && C.stage(null) === -1, 'reason: r40_flow_stage');
+    ok(api.stage === 2 && api.anyDone === false && JSON.stringify(api.walked) === '[]', 'reason: r40_flow_stage_after_load');
   })());
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
