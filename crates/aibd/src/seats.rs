@@ -613,7 +613,7 @@ pub(crate) fn read_all(st: &AppState) -> aib_store::Result<Vec<serde_json::Value
 /// sets its own status line through aibd, as itself (both routes already took the seat token).
 /// seat_tree (0eed7 RETRACT-T4 M1, 11-20): the reviewer reads the author's tree through aibd's
 /// tree read (aibd lets only the reviewer on a shared node in).
-pub const TALK_TOOLS: [&str; 14] = [
+pub const TALK_TOOLS: [&str; 15] = [
     "mcp__aibd__seat_list",
     "mcp__aibd__seat_send",
     "mcp__aibd__seat_inbox",
@@ -622,6 +622,8 @@ pub const TALK_TOOLS: [&str; 14] = [
     "mcp__aibd__thread_view",
     "mcp__aibd__thread_open",
     "mcp__aibd__thread_send",
+    // r40 表情 (DESIGN-r40-chat-backend §2): a member puts an emoji on a post; it calls no one
+    "mcp__aibd__thread_react",
     "mcp__aibd__ask_person",
     "mcp__aibd__plan_note",
     "mcp__aibd__seat_now",
@@ -5671,7 +5673,7 @@ mod tests {
             a[3],
             "mcp__aibd__seat_list,mcp__aibd__seat_send,mcp__aibd__seat_inbox,mcp__aibd__seat_done,\
              mcp__aibd__thread_list,mcp__aibd__thread_view,mcp__aibd__thread_open,mcp__aibd__thread_send,\
-             mcp__aibd__ask_person,mcp__aibd__plan_note,mcp__aibd__seat_now,mcp__aibd__seat_tree,mcp__aibd__seat_handoff,\
+             mcp__aibd__thread_react,mcp__aibd__ask_person,mcp__aibd__plan_note,mcp__aibd__seat_now,mcp__aibd__seat_tree,mcp__aibd__seat_handoff,\
              mcp__aibd__persona_propose",
             "reason: extra_tool_allowed"
         );

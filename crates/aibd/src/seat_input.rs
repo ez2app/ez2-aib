@@ -263,6 +263,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::threads::OPEN,
     crate::threads::SEND,
     crate::threads::READ,
+    crate::threads::REACT,
     crate::nodes::ADD,
     crate::nodes::SET,
     crate::nav_folders::GET,
@@ -2533,6 +2534,10 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         }
         Some(crate::threads::READ) => {
             return crate::threads::read_as(st, crate::threads::page_sender(&page).await, body).await
+        }
+        // r40 表情 (DESIGN-r40-chat-backend §2): the built-in page only (react_as refuses a user page)
+        Some(crate::threads::REACT) => {
+            return crate::threads::react_as(st, crate::threads::page_sender(&page).await, body).await
         }
         // 分類夾 r2 §2 (afb95 L2): the person's folders, from the built-in page only; whether a
         // user folder page may have them is afb95's to rule, refused until then

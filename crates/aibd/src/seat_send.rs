@@ -1655,7 +1655,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             StatusCode::BAD_REQUEST,
             "unknown_act_type",
             // L5 (0eed7 / 5d33a; 519d0 r16 裁定 5): what a seat's token may act, all of it
-            "a seat may seat_send, seat_now, thread_open, thread_send, thread_view, thread_read, \
+            "a seat may seat_send, seat_now, thread_open, thread_send, thread_view, thread_read, thread_react, \
              message_inbox, message_read, message_done or message_outbox",
         );
     }

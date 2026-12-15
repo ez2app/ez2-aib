@@ -42,6 +42,23 @@ pub const READ: &str = "thread_read";
 /// A seat's own list of the threads it is a member of (`thread_list {node?, limit?}`), so its
 /// `aibd mcp` can show it where it may post (third wave 3).
 pub const LIST: &str = "thread_list";
+/// r40 表情 (DESIGN-r40-chat-backend-18992-1215 §2): put or take back an emoji on a post.
+pub const REACT: &str = "thread_react";
+/// The emoji a post takes, the r40b page's menu, compared as whole strings (afb95 §2 N3: ❤️ is
+/// U+2764 U+FE0F, never normalized first).
+pub const REACT_EMOJI: [&str; 8] = [
+    "\u{1F44D}",
+    "\u{2764}\u{FE0F}",
+    "\u{1F602}",
+    "\u{1F62E}",
+    "\u{1F622}",
+    "\u{1F64F}",
+    "\u{1F389}",
+    "\u{1F914}",
+];
+/// At most this many reactions a minute, one sender in one thread (kept in memory: a restart
+/// starts it again).
+pub const REACT_PER_MINUTE: usize = 30;
 
 /// Longest text of one post (§1.3: 32 KiB).
 pub const BODY_MAX: usize = 32 * 1024;
@@ -115,7 +132,7 @@ impl Sender {
 pub fn is_thread_act(body: &Value) -> bool {
     matches!(
         body.get("type").and_then(Value::as_str),
-        Some(OPEN | SEND | VIEW | READ | LIST)
+        Some(OPEN | SEND | VIEW | READ | LIST | REACT)
     )
 }
 
@@ -1202,6 +1219,151 @@ pub async fn read_as(st: AppState, s: Sender, body: Value) -> Response {
     }
 }
 
+/// A post's reactions as the page reads them: `rx: [{emoji, by, at}]`, oldest first; none, no
+/// field.
+fn with_reactions(o: &mut Value, message_id: &str, rx: &[aib_store::Reaction]) {
+    let mine: Vec<Value> = rx
+        .iter()
+        .filter(|r| r.message_id == message_id)
+        .map(|r| json!({"emoji": r.emoji, "by": r.by, "at": r.at}))
+        .collect();
+    if let (false, Some(m)) = (mine.is_empty(), o.as_object_mut()) {
+        m.insert("rx".into(), json!(mine));
+    }
+}
+
+/// Whether one more reaction fits: `seen` are the times (unix seconds) of this sender's in this
+/// thread; the ones older than a minute are dropped, and `now` is kept when it fits.
+pub fn react_pace(seen: &mut std::collections::VecDeque<i64>, now: i64) -> bool {
+    while seen.front().is_some_and(|t| *t <= now - 60) {
+        seen.pop_front();
+    }
+    if seen.len() >= REACT_PER_MINUTE {
+        return false;
+    }
+    seen.push_back(now);
+    true
+}
+
+type ReactSeen = std::collections::HashMap<(String, String), std::collections::VecDeque<i64>>;
+static REACT_SEEN: std::sync::LazyLock<std::sync::Mutex<ReactSeen>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// [`react_pace`] for `(who, thread)`; the map is swept of quiet senders when it grows.
+fn react_fits(who: &str, thread_id: &str, now: i64) -> bool {
+    let Ok(mut m) = REACT_SEEN.lock() else {
+        return false;
+    };
+    if m.len() > 4096 {
+        m.retain(|_, v| v.back().is_some_and(|t| *t > now - 60));
+    }
+    react_pace(
+        m.entry((who.to_owned(), thread_id.to_owned())).or_default(),
+        now,
+    )
+}
+
+/// `thread_react {thread_id, message_id, emoji, on}` (DESIGN-r40-chat-backend §2, afb95 REVIEW
+/// §2): the person on the built-in page or a member seat puts one of [`REACT_EMOJI`] on a post of
+/// the thread (`on: false` takes it back). Idempotent: one row per post, sender and emoji. It
+/// calls no one and is no post: no delivery, and the pace of posts (QUIET_LIMIT) does not see it
+/// (afb95 N1: a person's emoji is not a person speaking). Only a put is an event (N2).
+pub async fn react_as(st: AppState, s: Sender, body: Value) -> Response {
+    if s.host && !s.is_person() {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            crate::host_exec::HOST_TOOLS_ONLY,
+            "a host seat's words stay in its own window",
+        );
+    }
+    // the same reason as read_as: a user folder page's acts are not the person's
+    if s.is_person() && s.safe {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "react_built_in_page_only",
+            "the person reacts on the built-in page",
+        );
+    }
+    let (Some(thread_id), Some(id), Some(emoji)) = (
+        body.get("thread_id").and_then(Value::as_str),
+        body.get("message_id").and_then(Value::as_str),
+        body.get("emoji").and_then(Value::as_str),
+    ) else {
+        return bad("body must be {type, thread_id, message_id, emoji, on?}");
+    };
+    let on = match body.get("on") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return bad("on is true or false"),
+    };
+    if !REACT_EMOJI.contains(&emoji) {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "emoji_not_allowed",
+            "the emoji is one of the eight of the page's menu",
+        );
+    }
+    if !post_id_ok(id) {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "not_a_post",
+            "message_id is a post of this thread (q_ and 16 hex)",
+        );
+    }
+    let (t, _) = match load(&st, &s, thread_id).await {
+        Ok(x) => x,
+        Err(r) => return *r,
+    };
+    // the very order of reply_to (afb95 §2 M1): not there or another thread's is one 404
+    let (db, id2) = (st.messages.clone(), id.to_owned());
+    let Some(row) = blocking(move || db.get(&id2)).await else {
+        return internal("post not read");
+    };
+    if let Err((status, code)) = reply_target(row.as_ref(), &t.thread_id) {
+        let code = if code == REPLY_NOT_FOUND {
+            "message_not_found"
+        } else {
+            "not_a_post"
+        };
+        return refuse(status, code, "message_id is a post of this thread");
+    }
+    let rx_by = s.key.clone();
+    if !react_fits(&rx_by, &t.thread_id, now_unix()) {
+        return refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_reactions",
+            "at most 30 reactions a minute in one thread",
+        );
+    }
+    let (db, tid, mid, em, at) = (
+        st.messages.clone(),
+        t.thread_id.clone(),
+        id.to_owned(),
+        emoji.to_owned(),
+        crate::sessions::now_rfc3339(),
+    );
+    let by = rx_by.clone();
+    let Some(changed) =
+        blocking(move || db.react_set(&tid, &mid, &by, &em, on, &at, now_unix())).await
+    else {
+        return internal("reaction not written");
+    };
+    if changed && on {
+        crate::seats::side_event(
+            &st,
+            "thread_reaction",
+            "thread.reacted",
+            json!({"thread_id": t.thread_id, "message_id": id, "by": rx_by, "emoji": emoji}),
+        )
+        .await;
+    }
+    Json(
+        json!({"thread_id": t.thread_id, "message_id": id, "emoji": emoji, "on": on,
+                "changed": changed}),
+    )
+    .into_response()
+}
+
 /// One thread with its posts, oldest first, at most [`aib_store::PAGE_MAX`] before `cursor`.
 pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<String>) -> Response {
     let (t, members) = match load(&st, &s, thread_id).await {
@@ -1217,14 +1379,15 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
         let deliveries = db.deliveries_of(&tid, &ids)?;
         let mark = db.read_mark(&tid, &me)?;
         let marks = db.read_marks_of(&tid)?;
+        let rx = db.reactions_of(&tid)?;
         let pos = posts
             .iter()
             .map(|p| db.position(&p.message_id))
             .collect::<aib_store::Result<Vec<_>>>()?;
-        Ok((posts, more, deliveries, mark, marks, pos))
+        Ok((posts, more, deliveries, mark, marks, pos, rx))
     })
     .await;
-    let Some((posts, more, deliveries, mark, marks, pos)) = got else {
+    let Some((posts, more, deliveries, mark, marks, pos, rx)) = got else {
         return internal("thread not read");
     };
     let mut out = thread_object(&t, &members);
@@ -1246,7 +1409,9 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
                     // a dgrs seat reading: a safe sender's text is {len, sha256} only
                     let body = s.with_body && (!dgrs_reader || dgrs_reads(p, switch_on));
                     let body = body && (!s.host || p.from_key == s.key || host_reads(p));
-                    post_object(p, *at, &deliveries, &marks, &s.key, body)
+                    let mut o = post_object(p, *at, &deliveries, &marks, &s.key, body);
+                    with_reactions(&mut o, &p.message_id, &rx);
+                    o
                 })
                 .collect::<Vec<_>>()),
         );
@@ -1453,6 +1618,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
         Some(OPEN) => open_as(st, s, body).await,
         Some(SEND) => send_as(st, s, body).await,
         Some(READ) => read_as(st, s, body).await,
+        Some(REACT) => react_as(st, s, body).await,
         Some(LIST) => {
             let node = body.get("node").and_then(Value::as_str).map(str::to_owned);
             let limit = body
@@ -1465,7 +1631,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
                 .map(str::to_owned);
             list_as(st, s, node, limit, category, None).await
         }
-        _ => {
+        Some(VIEW) => {
             let Some(t) = body
                 .get("thread_id")
                 .and_then(Value::as_str)
@@ -1479,6 +1645,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
                 .map(str::to_owned);
             view_as(st, s, &t, cursor).await
         }
+        _ => bad("not a thread act"),
     }
 }
 
@@ -2116,5 +2283,61 @@ mod tests {
         );
         assert_eq!(to, vec!["seat:a".to_owned()], "reason: idle_seat_called");
         assert_eq!(cc, vec!["seat:b".to_owned(), "seat:c".to_owned()]);
+    }
+
+    /// r40 表情 §2: thirty in a minute, the thirty-first refused; a minute on, room again.
+    #[test]
+    fn thirty_reactions_a_minute_and_a_minute_frees_them() {
+        let mut seen = std::collections::VecDeque::new();
+        for i in 0..30 {
+            assert!(
+                react_pace(&mut seen, 1_000 + i / 10),
+                "reason: paced_early {i}"
+            );
+        }
+        assert!(!react_pace(&mut seen, 1_003), "reason: react_never_paced");
+        assert_eq!(seen.len(), 30, "reason: refused_counted");
+        // the first ten were at 1000: at 1060 they are a minute old
+        assert!(react_pace(&mut seen, 1_060), "reason: minute_not_freed");
+    }
+
+    /// r40 表情 §2 (afb95 N3): the page's menu is the very eight, byte for byte.
+    #[test]
+    fn the_emoji_are_the_pages_menu() {
+        let page = include_str!("../../../apps/web/dist/r40/chat-group40.js");
+        let from = page.find("['\u{1F44D}'").expect("reason: menu_moved");
+        let list = &page[from + 1..from + page[from..].find(']').unwrap()];
+        let menu: Vec<&str> = list.split(',').map(|e| e.trim_matches('\'')).collect();
+        assert_eq!(menu, REACT_EMOJI, "reason: menu_differs");
+        assert_eq!(
+            REACT_EMOJI[1].chars().count(),
+            2,
+            "reason: heart_normalized"
+        );
+    }
+
+    /// r40 表情 §2: a post's reactions are its own, oldest first; none, no field.
+    #[test]
+    fn a_posts_reactions_are_its_own() {
+        let r = |m: &str, by: &str, e: &str| aib_store::Reaction {
+            message_id: m.into(),
+            by: by.into(),
+            emoji: e.into(),
+            at: "2026-12-15T00:00:00Z".into(),
+        };
+        let rx = [
+            r("q_1", "seat:a", REACT_EMOJI[0]),
+            r("q_2", "seat:b", REACT_EMOJI[1]),
+        ];
+        let mut o = json!({});
+        with_reactions(&mut o, "q_1", &rx);
+        assert_eq!(
+            o["rx"],
+            json!([{"emoji": REACT_EMOJI[0], "by": "seat:a", "at": "2026-12-15T00:00:00Z"}]),
+            "reason: rx_of_another_post"
+        );
+        let mut none = json!({});
+        with_reactions(&mut none, "q_3", &rx);
+        assert!(none.get("rx").is_none(), "reason: empty_rx_written");
     }
 }

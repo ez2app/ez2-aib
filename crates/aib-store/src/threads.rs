@@ -41,7 +41,27 @@ CREATE TABLE IF NOT EXISTS thread_category (
     category  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS thread_category_cat ON thread_category (category);
+CREATE TABLE IF NOT EXISTS thread_reactions (
+    message_id TEXT NOT NULL,
+    thread_id  TEXT NOT NULL,
+    by         TEXT NOT NULL,
+    emoji      TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    at_unix    INTEGER NOT NULL,
+    PRIMARY KEY (message_id, by, emoji)
+);
+CREATE INDEX IF NOT EXISTS thread_reactions_t ON thread_reactions (thread_id);
 ";
+
+/// One reaction on a post (r40 表情, DESIGN-r40-chat-backend-18992-1215 §2): who put which emoji
+/// on it, and when. One row per (post, who, emoji): putting it again changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reaction {
+    pub message_id: String,
+    pub by: String,
+    pub emoji: String,
+    pub at: String,
+}
 
 /// The kinds of thread (SPEC-workspace-multiseat §17-1): AI 遇事不決 / 總結 / 交接 / 自動推進 /
 /// 影子續跑. A thread with none is an ordinary one. Kept in a table of its own (only ever
@@ -794,6 +814,63 @@ impl MessageDb {
         )?;
         let rows = st.query_map(params![i64::try_from(limit).unwrap_or(i64::MAX)], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Put (`on`) or take back a reaction; `true` when a row was added or removed (putting one
+    /// that is there, or taking back one that is not, changes nothing and is `false`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn react_set(
+        &self,
+        thread_id: &str,
+        message_id: &str,
+        by: &str,
+        emoji: &str,
+        on: bool,
+        at: &str,
+        at_unix: i64,
+    ) -> Result<bool> {
+        let (t, m, b, e, a) = (
+            thread_id.to_string(),
+            message_id.to_string(),
+            by.to_string(),
+            emoji.to_string(),
+            at.to_string(),
+        );
+        self.write(move |c| {
+            let n = if on {
+                c.execute(
+                    "INSERT OR IGNORE INTO thread_reactions
+                     (message_id, thread_id, by, emoji, at, at_unix)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![m, t, b, e, a, at_unix],
+                )?
+            } else {
+                c.execute(
+                    "DELETE FROM thread_reactions
+                     WHERE message_id = ?1 AND thread_id = ?2 AND by = ?3 AND emoji = ?4",
+                    params![m, t, b, e],
+                )?
+            };
+            Ok(n > 0)
+        })
+    }
+
+    /// Every reaction in a thread, oldest first.
+    pub fn reactions_of(&self, thread_id: &str) -> Result<Vec<Reaction>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT message_id, by, emoji, at FROM thread_reactions
+             WHERE thread_id = ?1 ORDER BY at_unix, rowid",
+        )?;
+        let rows = st.query_map(params![thread_id], |r| {
+            Ok(Reaction {
+                message_id: r.get(0)?,
+                by: r.get(1)?,
+                emoji: r.get(2)?,
+                at: r.get(3)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }

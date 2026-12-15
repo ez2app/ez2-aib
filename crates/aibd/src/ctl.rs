@@ -1451,6 +1451,21 @@ fn mcp_base_tools() -> Value {
             },
         },
         {
+            "name": "thread_react",
+            "description": "Put an emoji on a post of a thread you are a member of, or take it back (on: false). It calls no one and is not a post: nobody is woken by it. Only the eight emoji of the page's menu: 👍 ❤️ 😂 😮 😢 🙏 🎉 🤔.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "thread_id": {"type": "string", "description": "t_… the thread"},
+                    "message_id": {"type": "string", "description": "q_… a post of that thread"},
+                    "emoji": {"type": "string", "enum": aibd::threads::REACT_EMOJI},
+                    "on": {"type": "boolean", "description": "false takes it back; left out is true"},
+                },
+                "required": ["thread_id", "message_id", "emoji"],
+                "additionalProperties": false,
+            },
+        },
+        {
             "name": "ask_person",
             "description": "When a reviewer seat's comments and the person's own request in a thread disagree (review_msg_id + person_msg_id), or two of the person's own requests in a thread disagree (first_msg_id + second_msg_id), do not choose: call this with the thread and the two posts, then stop and wait. The person gets a card with two fixed buttons (follow the review / keep the request; or follow the earlier / the later post); the answer is typed to you.",
             "inputSchema": {
@@ -1869,6 +1884,32 @@ fn called_words(c: &Value) -> String {
         why.unwrap_or_default(),
         words.unwrap_or_default()
     )
+}
+
+/// `thread_react`: an emoji on a post (aibd checks the emoji, the post and the member).
+fn thread_react(c: &Client, args: &Value) -> Result<String, String> {
+    let (Some(t), Some(m), Some(e)) = (
+        args["thread_id"].as_str(),
+        args["message_id"].as_str(),
+        args["emoji"].as_str(),
+    ) else {
+        return Err("thread_react needs thread_id, message_id and emoji".into());
+    };
+    let mut body = json!({"type": "thread_react", "thread_id": t, "message_id": m, "emoji": e});
+    if !args["on"].is_null() {
+        body["on"] = args["on"].clone();
+    }
+    let r = c.request("POST", "/api/v1/act", Some(body))?;
+    Ok(format!(
+        "{} {} {}",
+        if r["on"] == json!(false) {
+            "已收回"
+        } else {
+            "已按"
+        },
+        e,
+        r["message_id"].as_str().unwrap_or("?")
+    ))
 }
 
 /// `thread_send`: the post; `to` passes through as given (aibd checks it is members or "all").
@@ -2487,6 +2528,7 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                 },
                 Some("thread_open") => thread_open(c, args),
                 Some("thread_send") => thread_send(c, args, &id),
+                Some("thread_react") => thread_react(c, args),
                 Some("ask_person") => ask_person(c, args),
                 Some("plan_note") => plan_note(c, args),
                 Some("seat_now") => seat_now_set(c, args),
@@ -4683,6 +4725,7 @@ mod tests {
                 "thread_view",
                 "thread_open",
                 "thread_send",
+                "thread_react",
                 "ask_person",
                 "plan_note",
                 "seat_receipt",
