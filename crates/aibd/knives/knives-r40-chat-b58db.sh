@@ -23,8 +23,8 @@ k r40/r40-chat-data.js 'if (missing().length) openThread(SE).catch(' 'if (false)
 k ws.js 'return nm && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };' 'return nm && !/\s/.test(nm) && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };'
 # CK7 選單多選規則壞掉:選了一位還留著「全部」(r40_at_pick_rules)
 k r40/r40-chat-data.js "else { AS.sel.delete('all'); AS.sel.has(k)" "else { AS.sel.has(k)"
-# CK8 表情又假裝按到(r40_react_fakes_a_click)
-k r40/chat-group40.js "function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}" 'function react(b){'
+# CK8 沒有 thread_react 的 aibd 又假裝按到(r40_react_fakes_a_click;c6ddcbd046 後錨跟著改)
+k r40/chat-group40.js "window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}" "window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);"
 # CK9 回覆不帶 reply_to(r40_reply_to_not_sent)
 k r40/r40-chat-data.js 'if (r) b.reply_to = r.id;' 'if (false) b.reply_to = r.id;'
 # CK10 資源曲線讀不到又留空黑框(r40_gauge_empty_box)
@@ -40,15 +40,15 @@ k ws.js '      if (segSS()) return true;' '      if (false) return true;'
 # CK15 開頁又 no-store 重抓 ws.js 當基準(perf_ws_js_downloaded_twice / r40_filesig_from_root;D)
 k ws.js "{ cache: base ? 'force-cache' : 'no-store'" "{ cache: 'no-store'"
 # CK16 開頁每席又讀最後 500 行(perf_first_screen_reads_500_lines;B)
-k ws.js "      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);" "      const r = await get(segBase(id) + '?limit=' + SEG_N);"
+k ws.js "      const r = await get(segBase(id) + '?limit=' + SEG_FIRST + outMb());" "      const r = await get(segBase(id) + '?limit=' + SEG_N + outMb());"
 # CK17 表情在本頁先改、不等讀串(r40_react_changed_locally;18992 §2)
-k r40/r40-chat-data.js "if (window.__r40Poke) window.__r40Poke(); }" "m.rx = []; }"
+k r40/r40-chat-data.js "emoji: e, on }); if (window.__r40Poke) window.__r40Poke(); }" "emoji: e, on }); m.rx = []; }"
 # CK18 沒有已讀時間又拿現在頂替(r40_read_time_is_now;§5)
 k r40/r40-chat-data.js 't = (a && Date.parse(a)) || -1;' 't = (a && Date.parse(a)) || Date.now();'
 # CK19 aibd 的 rx 沒轉成 r40b 的樣子(r40_rx_not_mapped)
 k r40/r40-chat-data.js 'if (Array.isArray(p.rx) && p.rx.length) m.rx' 'if (false) m.rx'
 # CK20 已讀名單沒時間時又畫成時間(r40_read_time_is_now)
-k r40/chat-group40.js "<time>${t>0?hm(t):'時間不明'}</time>" "<time>${hm(t)}</time>"
+k r40/chat-group40.js "<time>\${t>0?hm(t):'時間不明'}</time>" "<time>\${hm(t)}</time>"
 # CK21 對話框頭像不走下方那排的 seatTap(r40_avatar_click_not_shared;9ad07 12-15 Andy)
 k r40/chat-group40.js "(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);" "window.__dlg.go(b.dataset.gzgo);"
 # CK22 連點兩下不開數據與設定(r40_avatar_double_click)
@@ -62,7 +62,7 @@ k r40/r40-chat-data.js "    if (cid in MT) return MT[cid] || null;" "    if (fal
 # CK26 遇事不決的問題又畫成「系統」(r40_council_not_mapped;afb95 §4)
 k r40/r40-chat-data.js "m.kind = 'ask'; m.from_seat = 'andy';" "m.kind = 'ask';"
 # CK27 @ 清單關著也每次重建(perf_atpop_built_closed;aeb5c M2)
-k ws.js "${S.atOpen ? '>' + atItems(P) : 'hidden>'}" "${S.atOpen ? '>' : 'hidden>'}${atItems(P)}"
+k ws.js "\${S.atOpen ? '>' + atItems(P) : 'hidden>'}" "\${S.atOpen ? '>' : 'hidden>'}\${atItems(P)}"
 # CK28 用量上限的貼文沒換字(r40_usage_limit_words;18992 7b7579b28f)
 k r40/r40-chat-data.js "if (p.auto === 'turn_failed' && p.usage_limit && typeof p.usage_limit === 'object') m.body" "if (false) m.body"
 # CK29 溫度讀不到寫成 0°(r40_widget_temp_null_not_unreadable;SPEC-chatbar-widgets §3)
@@ -128,7 +128,7 @@ k r40/chat-gauge13.js "const x=REC.live?raw(k,t):raw(k,(t+REC.span)%REC.span);" 
 # CK59 沒有前幾名也畫「最吃記憶體的」空標題(r40_gauge_demo_words)
 k r40/chat-gauge13.js '${T&&T.length?`<h5>' '${T?`<h5>'
 # CK60 刪除又收回 ⌄ 選單(展開看不到;ar_delete_direct;Andy 12-15)
-k ws.js "const direct = A.del === key ? '' :" "const direct = true ? '' :"
+k ws.js "const direct = A.del === key || A.dis === key ? '' :" "const direct = true ? '' :"
 # CK61 r40 AI 登入主帳號也出刪除(r40_acct_delete_direct)
 k r40/r40-acct.js "const del = !a.first ? {" "const del = true ? {"
 # CK62 r40 刪除不先確認就送(r40_acct_delete_no_confirm)
