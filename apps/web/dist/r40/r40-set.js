@@ -1,4 +1,4 @@
-// r40 頂列「設定」頁下半(b58db 12-16;9ad07 派工:舊頁 ⚙️ 設定有、新畫面還沒有的幾塊搬過來,39ac5 實開對過)
+// r40 頂列「設定」頁下半:本人確認方式、自動接續上限(b58db 12-16;9ad07 派工:舊頁 ⚙️ 設定有、新畫面還沒有的幾塊搬過來,39ac5 實開對過)
 // 畫法:shell.js 的 set() 最後叫 r40set.html()(r40-split S32);資料變了只換 #r40set 這一塊,不叫整頁重畫。
 // 讀寫照舊頁 ws.js 那幾塊(同一組 act、同一套判斷),不新增後端;改設定一律走 r40owner.act(aibd 要本人驗證就跳 r40 的確認窗)。
 // 能不能做由 aibd 判:只收這台內建頁的本配對,其他頁回 page_only ⇒ 照寫「只能在這台 AIB 自己的頁面改」。aibd 沒有那個 act ⇒ 那一塊不畫。
@@ -58,8 +58,40 @@
     O.busy = false; await omLoad(); repaint();
   }
 
+  /* ---------- 自動接續上限(ws.js naHtml / naSet;5b560,aibd 18992 #947):next_auto_status → {limit};next_auto_set {limit: 0..99},0 = 關 = 不限 ---------- */
+  const NA_ST = 'next_auto_status', NA_SET = 'next_auto_set', NA_DEF = 5;
+  const NAW = {
+    title: '自動接續上限', isOff: '目前不限:AI 做完寫的下一步,會一直自動接著送給它。', isOn: '目前:同一席連續自動送 {n} 次就停,等你打字給它再接續。', on: '開上限',
+    n1: '連續', n2: '次就停', nLabel: '連續幾次就停(1–99)', save: '改成這個次數', note: '每次改這個設定,所有席都從 0 重新算。', read: '讀不到目前的設定。',
+    pageOnly: '只能在這台 AIB 自己的頁面改。', fail: '沒改成:', doneOn: '已開上限:連續 {n} 次就停。', doneOff: '已關掉上限:不限次數。', bad: '次數要是 1 到 99。',
+  };
+  const naOk = (n) => Number.isInteger(n) && n >= 0 && n <= 99;
+  const N = { d: null, bad: false, off: false, busy: false, n: NA_DEF, msg: null };
+  async function naLoad() {
+    if (!has(NA_ST)) return;
+    try { const r = await ST.act({ type: NA_ST }); N.d = r && typeof r === 'object' && naOk(r.limit) ? { limit: r.limit } : null; N.bad = !N.d; N.off = false; if (N.d && N.d.limit > 0) N.n = N.d.limit; }
+    catch (e) { N.d = null; N.bad = true; N.off = codeOf(e) === 'page_only'; }
+  }
+  function naHtml() {
+    if (!has(NA_ST)) return '';
+    const d = N.d, msg = msgHtml(N.msg);
+    if (!d) return sec('r40na', NAW.title, `<p class="dim">${N.bad ? esc(N.off ? NAW.pageOnly : NAW.read) : '…'}</p>${msg}`);
+    const can = has(NA_SET) && !N.busy, on = d.limit > 0, n = naOk(N.n) && N.n > 0 ? N.n : NA_DEF, dis = can ? '' : ' disabled';
+    const sw = `<label class="row"><input type="checkbox" data-r40naon${on ? ' checked' : ''}${dis}><span>${esc(NAW.on)}</span></label>`;
+    const num = on ? `<div class="seg r40nan"><span>${esc(NAW.n1)}</span><input type="number" data-r40nanum min="1" max="99" step="1" value="${n}"${dis} aria-label="${esc(NAW.nLabel)}"><span>${esc(NAW.n2)}</span><button type="button" class="s" data-r40naset${dis}>${esc(NAW.save)}</button></div>` : '';
+    return sec('r40na', NAW.title, `<p>${esc(on ? NAW.isOn.replace('{n}', String(d.limit)) : NAW.isOff)}</p>${sw}${num}<p class="dim">${esc(NAW.note)}</p>${msg}`);
+  }
+  async function naSet(limit) {
+    if (N.busy || !has(NA_SET)) return;
+    if (!naOk(limit)) { N.msg = { bad: true, text: NAW.bad }; repaint(); return; }
+    N.busy = true; N.msg = null; repaint();
+    try { const r = await own(NA_SET, { limit }, limit > 0 ? '自動接續上限改成連續 ' + limit + ' 次' : '關掉自動接續上限'); const v = r && naOk(r.limit) ? r.limit : limit; N.d = { limit: v }; if (v > 0) N.n = v; N.msg = { bad: false, text: v > 0 ? NAW.doneOn.replace('{n}', String(v)) : NAW.doneOff }; }
+    catch (e) { N.msg = { bad: true, text: codeOf(e) === 'page_only' ? NAW.pageOnly : said(e) || NAW.fail + (codeOf(e) || '連不上') }; }
+    N.busy = false; repaint();
+  }
+
   /* ---------- 畫 / 讀 ---------- */
-  const body = () => omHtml();
+  const body = () => omHtml() + naHtml();
   function html() {
     if (Date.now() - ST.at > 30000) load(); // 打開設定頁才讀;30 秒內不重讀
     return `<div id="r40set">${body()}</div>`;
@@ -69,15 +101,18 @@
   function load() {
     if (!ST.act || loading) return loading;
     ST.at = Date.now();
-    loading = Promise.all([omLoad()]).finally(() => { loading = null; repaint(); });
+    loading = Promise.all([omLoad(), naLoad()]).finally(() => { loading = null; repaint(); });
     return loading;
   }
   document.addEventListener('click', (e) => {
-    const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset]'); if (!t) return;
+    const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset],#r40set [data-r40naon],#r40set [data-r40naset]'); if (!t) return;
+    // 自動接續上限:開 = 用記得的次數(沒有就 5);關 = 0;次數改完按「改成這個次數」才送(打字中不送)
+    if (t.hasAttribute('data-r40naon')) { naSet(t.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; }
+    if (t.hasAttribute('data-r40naset')) { const i = document.querySelector('#r40set [data-r40nanum]'), v = i ? Number(i.value) : NaN; naSet(Number.isInteger(v) && v >= 1 ? v : -1); return; }
     if (t.hasAttribute('data-r40omask')) { O.ask = true; O.msg = null; repaint(); return; }
     if (t.hasAttribute('data-r40omno')) { O.ask = false; repaint(); return; }
     omSet(t.getAttribute('data-r40omset'));
   });
-  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, ST } };
+  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, ST } };
   if (typeof window.__r40setHook === 'function') window.__r40setHook();
 })();

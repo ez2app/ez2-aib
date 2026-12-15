@@ -430,3 +430,9 @@ k r40/r40-set.js "if (m === 'windows_hello') now += OM.winHow;" "if (false) now 
 k r40/r40-set.js "page_only: 'pageOnly' };" "page_only_x: 'pageOnly' };"
 # CK215 設定頁沒接 r40-set 那一塊(r40_set_wiring;產生器規則 S32)
 k ../tools/r40-split.mjs "'S32');" "'S32x');"
+# CK216 自動接續上限收 100 次(r40_set_next_auto;aibd 只收 0–99)
+k r40/r40-set.js "const naOk = (n) => Number.isInteger(n) && n >= 0 && n <= 99;" "const naOk = (n) => Number.isInteger(n) && n >= 0;"
+# CK217 自動接續上限打開時沒有次數格(r40_set_next_auto)
+k r40/r40-set.js "const num = on ? " "const num = false ? "
+# CK218 別頁改自動接續上限被擋沒說只能在這台改(r40_set_next_auto)
+k r40/r40-set.js "N.off = codeOf(e) === 'page_only'; }" "N.off = false; }"

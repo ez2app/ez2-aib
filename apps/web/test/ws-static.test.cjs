@@ -14365,6 +14365,13 @@ lateChecks.push((async () => {
     ok(h0.includes('<h2>本人確認方式</h2><p>目前用指紋。</p>') && h0.includes('data-r40omask>改用登入密碼') && !h0.includes('data-r40omset') && h1.includes('知道這台電腦登入密碼的人,都能核准') && h1.includes('data-r40omset="password">確定改用登入密碼')
       && a.owned[0] === 'owner_method_set {"to":"password"}' && h2.includes('只有這台 AIB 的內建頁能改。') && h3.includes('data-r40omset="biometry">改回指紋') && h4.includes('Windows 設定 › 帳戶 › 登入選項') && !h4.includes('<button')
       && h5.includes('pair-key-pin.json') && !h5.includes('<button') && h6.includes('沒有讀到本人確認的金鑰') && !h6.includes('<button') && none.T.omHtml() === '' && none.sent.length === 0, 'reason: r40_set_owner_method ' + h0 + h2);
+    let na = { limit: 0 }, naErr = null;
+    const b = mkSet(['next_auto_status', 'next_auto_set'], (t, body) => { if (t === 'next_auto_status') return na; if (naErr) { const e = new Error(naErr); e.code = naErr; throw e; } na = { limit: body.limit }; return { done: true, limit: body.limit, on: body.limit > 0 }; });
+    await b.X.load(); const n0 = b.T.naHtml(); await b.T.naSet(5); const n1 = b.T.naHtml(); await b.T.naSet(12); const n2 = b.T.naHtml(); await b.T.naSet(100); const n3 = b.T.naHtml(); await b.T.naSet(0); const n4 = b.T.naHtml();
+    naErr = 'page_only'; await b.T.naSet(3); const n5 = b.T.naHtml(); const ro = mkSet(['next_auto_status'], () => { const e = new Error('page_only'); e.code = 'page_only'; throw e; }); await ro.X.load();
+    ok(n0.includes('<h2>自動接續上限</h2><p>目前不限:AI 做完寫的下一步,會一直自動接著送給它。</p>') && n0.includes('data-r40naon><span>開上限') && !n0.includes('data-r40nanum')
+      && b.owned[0] === 'next_auto_set {"limit":5}' && n1.includes('目前:同一席連續自動送 5 次就停') && n1.includes('value="5"') && n1.includes('已開上限:連續 5 次就停。') && n2.includes('連續自動送 12 次')
+      && n3.includes('次數要是 1 到 99。') && b.owned.length === 4 && b.owned[2] === 'next_auto_set {"limit":0}' && n4.includes('已關掉上限:不限次數。') && n4.includes('目前不限') && n5.includes('只能在這台 AIB 自己的頁面改。') && ro.T.naHtml().includes('只能在這台 AIB 自己的頁面改。') && !ro.T.naHtml().includes('<input'), 'reason: r40_set_next_auto ' + n1 + JSON.stringify(b.owned));
     ok(sp.includes("'S32'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}</div></div></div>`;") && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
   // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
   { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');

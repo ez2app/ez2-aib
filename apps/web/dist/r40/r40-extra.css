@@ -72,3 +72,5 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40setm{margin-top:10px;font-size:13px;color:#3fcf8e}
 .r40setm.bad{color:#ff8a8a}
 .r40setw{margin-top:8px}
+.r40nan{align-items:center}
+.r40nan input{width:64px;height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit}
