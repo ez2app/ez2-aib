@@ -88,7 +88,7 @@ rr '        .filter(|r| in_flight(r) && r.seat_id == seat_id)' '        .filter(
 # AD24 the window without the measured words when the seats go on (reason: no_stop_not_said)
 dis crates/aibd/src/account_relay.rs '    if !stop_seats {' '    if !stop_seats && n == usize::MAX {'
 # AD25 沒勾接續卻接上了: the relay holding the seat starts it on the next account (reason: rejoined_unticked)
-race "$(printf '    let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;\n    // its account disabled while this relay held it: not started on the next one\n    if stopped_for_disable(seat_id) {')" "$(printf '    let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;\n    // its account disabled while this relay held it: not started on the next one\n    if stopped_for_disable(seat_id) && conv.is_empty() {')"
+race $'    let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;\n    // its account disabled while this relay held it: not started on the next one\n    if stopped_for_disable(seat_id) {' $'    let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;\n    // its account disabled while this relay held it: not started on the next one\n    if stopped_for_disable(seat_id) && conv.is_empty() {'
 # AD26 沒勾接續卻接上了: the mark set after the stop (reason: rejoined_unticked)
 race '    mark_disable_stop(seat_id);' '    mark_disable_stop(&format!("{seat_id}-x"));'
 # AD27 沒勾接續卻接上了: the mark not read (reason: rejoined_unticked)
