@@ -14855,11 +14855,19 @@
     // 9ad07 12-15 C1:「AI 在做什麼」這次不做,畫面上照實寫
     return `<div class="np-talk">${npL(who)}<div class="np-room">${ctrPanel}${npL('<p class="dim np-soon np-doing">AI 在做什麼:即將開放</p>')}</div></div>`;
   }
+  // 9ad07 12-15(pv22b):新外框沒有「外掛」和「AI 登入」的入口,加帳號 / 貼 API Key 走不到(GUIDE-pv22b-addkey-18992-1215)。
+  // 設定頁直接畫既有的兩塊:不新寫邏輯,按鈕照舊由全域 data-* 委派處理;一塊畫壞只壞那一塊
+  function npAcctHtml() {
+    let plg = '', login = '';
+    try { plg = typeof pluginsHtml === 'function' ? pluginsHtml() : ''; } catch (e) { plg = '<div class="apin">外掛區畫不出來</div>'; }
+    try { login = typeof aiLoginHtml === 'function' ? aiLoginHtml() : ''; } catch (e) { login = '<div class="apin">AI 登入區畫不出來</div>'; }
+    return `<section class="np-acct"><h2>AI 帳號與外掛</h2><p class="dim">多組帳號輪流用:先在「外掛」打開「多帳號接力」,再到下面各家按「+ 加帳號」。</p><div class="fcard">${plg}</div><div class="fcard">${login}</div></section>`;
+  }
   function npSetHtml() {
     const curLight = document.documentElement.getAttribute('data-theme') === 'light';
     const idleSec = npIdleGet();
     const idles = [[60, '1 分'], [300, '5 分'], [600, '10 分'], [1800, '30 分'], [0, '不遮']];
-    return `<div class="np-page"><div class="np-scroll"><div class="np-set"><section><h2>外觀與語言</h2><div class="np-seg"><button type="button" class="np-pillb" data-nptheme="1">目前：${curLight ? '淺色' : '深色'}（點擊切換）</button>${langSel()}</div></section><section><h2>閒置自動遮住</h2><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}<button type="button" class="np-pillb" data-nplocknow="1">現在就遮住</button></div></section><section><h2>聯絡與待審</h2><div class="np-seg"><a class="ib" href="contacts.html">打開聯絡與待審中心</a></div></section></div></div></div>`;
+    return `<div class="np-page"><div class="np-scroll"><div class="np-set"><section><h2>外觀與語言</h2><div class="np-seg"><button type="button" class="np-pillb" data-nptheme="1">目前：${curLight ? '淺色' : '深色'}（點擊切換）</button>${langSel()}</div></section><section><h2>閒置自動遮住</h2><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}<button type="button" class="np-pillb" data-nplocknow="1">現在就遮住</button></div></section>${npAcctHtml()}<section><h2>聯絡與待審</h2><div class="np-seg"><a class="ib" href="contacts.html">打開聯絡與待審中心</a></div></section></div></div></div>`;
   }
   // 39ac5 12-15:新外框(專案 / AI / 共同對話 / 設定)的四語。只換整段字和這幾種有數字的字,不碰席名、專案名以外的資料;
   // 共同對話中間那一塊(舊的對話區)有自己的字,不經這裡。詞先對 docs/i18n/GLOSSARY-aib2.json(席位 = Seat / 席 / 좌석)
