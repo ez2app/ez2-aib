@@ -12928,6 +12928,7 @@ lateChecks.push((async () => {
     ok(sh.includes("sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];") && rd.includes("o.st = 'bad'; o.err =") && rd.includes("S.open.splice(i, 1); openAll([a]);"), 'reason: r40_open_fail_retry');
     ok(!/預覽的假回覆|data-pmok>按指紋\(模擬\)/.test(sh) && sh.includes('data-todo="perm.switch"'), 'reason: r40_no_fake_words'); }
   ok(r('shell.js').includes("e.className='nt'+(n.bad?' bad':'');") && r('r40-data.js').includes("按一下就重試', k, true);") && /\n\.nt\.bad b:before\{background:var\(--red/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fail_card_red');
+  ok(!/模擬/.test(r('shell.js')) && r('shell.js').includes("function sys(kind){if(kind==='unlock'){unlock();return}") && r('shell.js').includes('data-todo="ver.next">按指紋升級</button>'), 'reason: r40_no_simulated');
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
   ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');
   ok(ws.includes("await fetch('/' + f, { cache: 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');

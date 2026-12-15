@@ -103,6 +103,18 @@ js = once(js, '<button class="s g" data-pmok>按指紋(模擬)</button>', '<butt
 // S18(9ad07 12-15):右下通知卡可以標「失敗」(紅點);ok 的照舊綠點
 js = once(js, "const notify=(t,x,k)=>{NT=NT.filter(n=>n.k!==k);NT.push({id:++ntSeq,t,x,k,", "const notify=(t,x,k,bad)=>{NT=NT.filter(n=>n.k!==k);NT.push({id:++ntSeq,t,x,k,bad:!!bad,", 'S18a');
 js = once(js, "e.className='nt';e.dataset.nt=n.id;", "e.className='nt'+(n.bad?' bad':'');e.dataset.nt=n.id;", 'S18b');
+// S19(aeb5c REVIEW-r40newuser L):外框不留「(模擬)」
+//  a 閒置鎖只是畫面上的鎖(前端),r40b 用假的 Touch ID 窗 + 假短碼解開 ⇒ 按「確認是我,解鎖」直接解開,不出假驗證窗
+//  b 升級要接真的換版流程(ver.next 還沒接上)⇒ 按鈕改 todo,完成字樣拿掉「(模擬)」
+//  c 第一次打開 AIB 的「我打開了(預覽:模擬)」拿掉括號
+js = once(js, "function sys(kind){const w=", "function sys(kind){if(kind==='unlock'){unlock();return}const w=", 'S19a');
+js = once(js, '<button class="s g" data-upd="go">按指紋升級(模擬)</button>', '<button class="s g" data-todo="ver.next">按指紋升級</button>', 'S19b1');
+js = once(js, "升級完成(模擬)", "升級完成", 'S19b2');
+js = once(js, "'剛剛升級(模擬)'", "'剛剛升級'", 'S19b3');
+js = once(js, "我打開了(預覽:模擬)", "我打開了", 'S19c');
+//  d 登入用的驗證窗只在沒配對時出現,r40-data 沒配對會先送去配對頁,走不到;字樣也不留「模擬」
+js = once(js, '<small>模擬的系統驗證窗</small>', '', 'S19d1');
+js = once(js, "按指紋'}(模擬)</button>", "按指紋'}</button>", 'S19d2');
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;
