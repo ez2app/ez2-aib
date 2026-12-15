@@ -238,6 +238,16 @@ js = once(js, "if(i>=0)PIN.splice(i,0,u);savePin();draw()", "if(i>=0){const V=$$
 js = once(js, "<div class=\"scroll\" data-keep=\"proj\">${L.length?`<div class=\"grid\">${L.map(p=>`<label", "<div class=\"scroll\" data-keep=\"proj\">${L.length?pjZ(L,q||cf,pn,p=>`<label", 'S33n');
 js = once(js, "</span>${mgB('p:'+p.id)}</label>`).join('')}</div>`:q?", "</span>${mgB('p:'+p.id)}${ppinB(p.id)}</label>`):q?", 'S33o');
 js = once(js, "<small>${p.d?'最近 '+(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p.d.slice(0,16)):", "<small>${p.d?'最近 '+(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):`<span class=\"lo num\">${p.d}</span>`):", 'S33p');
+// S35(39ac5 12-16,9ad07 q_dd91647ac8fc439c / q_368b6486daacdda8):鎖定畫面還看得到左欄面板;面板沒跟著 .who 走
+//   a 鎖定時收起左欄面板(#lbp)、整頁(.lbfull)、「功能」浮出的四顆;#lbp 鎖定期間 inert,解鎖再放開(層數 .lockov 在 r40-extra.css 拉到 70)
+//   b 捲動(capture)或 .who 大小變了 → 下一格畫面才重算 lbPlace(requestAnimationFrame,一格最多一次;沒打開面板不算)
+//   c 左欄收成小圖示(.rail)時面板收起，不蓋住輸入區;在小圖示按主機 / 功能 / AI 登入先把左欄展開再打開
+js = once(js, "let LBC=null,LBF=null;", "let LBC=null,LBF=null,LBQ=0,LBW=null;\nconst lbQ=()=>{if(LBC&&!LBQ)LBQ=requestAnimationFrame(()=>{LBQ=0;lbPlace()})},lbRO=typeof ResizeObserver==='function'?new ResizeObserver(lbQ):null,lbInert=v=>{const p=$('#lbp');if(p)p.inert=v};", 'S35b');
+js = once(js, "if(!n||!b||!n.offsetParent){p.classList.remove('up');return}const r=n.getBoundingClientRect(),h=", "if(!n||!b||!n.offsetParent){p.classList.remove('up');return}if(lbRO&&LBW!==n){if(LBW)lbRO.unobserve(LBW);LBW=n;lbRO.observe(n)}if(n.classList.contains('rail')){if(LBC)lbClose(false);else p.classList.remove('up');return}const r=n.getBoundingClientRect(),h=", 'S35c');
+js = once(js, "function lbOpen(k){if(LBC===k){lbClose();return}LBC=k;", "function lbOpen(k){if(LBC===k){lbClose();return}LBC=k;if(SD.min&&!sm())SD.min=false;", 'S35c2');
+js = once(js, "addEventListener('resize',lbPlace);", "addEventListener('resize',lbPlace);document.addEventListener('scroll',lbQ,{capture:true,passive:true});", 'S35b2');
+js = once(js, "closePick();close();draw();$('#app').inert=$('#chat').inert=true;", "closePick();close();lbClose(false);lbFullX();fxShut();draw();$('#app').inert=$('#chat').inert=true;lbInert(true);", 'S35a');
+js = once(js, "function unlock(){S.locked=false;$('#app').inert=$('#chat').inert=false;", "function unlock(){S.locked=false;$('#app').inert=$('#chat').inert=false;lbInert(false);", 'S35a2');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
