@@ -12814,6 +12814,10 @@ lateChecks.push((async () => {
   ok(JSON.stringify(m.rx) === JSON.stringify([['👍', 'andy', Date.parse('2026-12-15T08:01:00Z')], ['❤️', '12345', Date.parse('2026-12-15T08:02:00Z')]]), 'reason: r40_rx_not_mapped ' + JSON.stringify(m.rx));
   ok(m.reads.andy === Date.parse('2026-12-15T08:00:00Z') && m.reads['12345'] === -1 && m.reads['99999'] === -1, 'reason: r40_read_time_is_now ' + JSON.stringify(m.reads));
   ok(JSON.stringify(m.mood) === JSON.stringify([['😊', '開心', '<b>好</b>'], ['🤔', '在想', '']]), 'reason: r40_mood_not_mapped ' + JSON.stringify(m.mood));
+  const ask = box.f({ message_id: 'q_a', sender_kind: 'system', from_seat: 'system:aibd', body: '要選哪一個?', created: 't', auto: 'council', council_kind: 'ask', council: 'cn_1', members: ['seat:1234500000000000', 'seat:6789000000000000'] });
+  const ans = box.f({ message_id: 'q_b', sender_kind: 'seat', from_seat: 'seat:1234500000000000', body: '甲', created: 't', auto: 'council', council_kind: 'answer', council: 'cn_1', reply_to: 'q_a' });
+  const sum = box.f({ message_id: 'q_c', sender_kind: 'seat', from_seat: 'seat:6789000000000000', body: '選甲', created: 't', auto: 'council', council_kind: 'sum', council: 'cn_1', reply_to: 'q_a' });
+  ok(ask.from_seat === 'andy' && ask.kind === 'ask' && ask.t === 'cn_1' && JSON.stringify(ask.ask) === '["12345","67890"]' && ans.t === 'cn_1' && ans.re === 'q_a' && !ans.kind && sum.kind === 'sum' && sum.t === 'cn_1', 'reason: r40_council_not_mapped ' + JSON.stringify([ask, ans.t, sum.kind]));
   ok(cg.includes("<time>${t>0?hm(t):'時間不明'}</time>") && !/Date\.now\(\)/.test(cd.slice(a, b)), 'reason: r40_read_time_is_now');
   const ra = cd.slice(cd.indexOf('  window.__r40React = async'), cd.indexOf('  /* __act 保持同一個物件 */'));
   ok(ra.includes("await act({ type: 'thread_react', thread_id: tid, message_id: mid, emoji: e, on }); if (window.__r40Poke) window.__r40Poke();") && !/\.rx\.push|\.rx\.splice|\.rx = /.test(ra) && ra.includes("r[1] === 'andy'"), 'reason: r40_react_changed_locally');

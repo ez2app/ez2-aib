@@ -60,7 +60,15 @@
     // 表情(18992 §2 rx [{emoji, by, at}])→ r40b 的 [[表情, 誰, 時間]];情緒(§3 mood [[e, 詞, 為什麼]])照 r40b 原樣(畫的時候 r40b 自己 esc)
     if (Array.isArray(p.rx) && p.rx.length) m.rx = p.rx.filter((r) => r && typeof r.emoji === 'string' && r.by).map((r) => [r.emoji, who(r.by), Date.parse(r.at || '') || 0]);
     if (Array.isArray(p.mood) && p.mood.length) m.mood = p.mood.filter((v) => Array.isArray(v) && v.length >= 2).slice(0, 3).map((v) => [String(v[0]), String(v[1]), v[2] == null ? '' : String(v[2])]);
-    // ask(遇事不決卡:已回 x/y、點名每一席)只給 r40b 的「遇事不決」;共同對話後端沒有這種貼文,不 @ 送給全部也不是遇事不決(b58db GAP 表 C-council)
+    // 遇事不決(18992 §4 thread_council):aibd 代貼的 auto:"council" 貼文 → r40b 的樣子:同一場會 m.t = council id;
+    // ask 是 system:aibd 貼的,內文是 Andy 的問題 ⇒ 畫成 Andy 問(afb95 §4 建議),點名的席 = m.ask;sum = 結論;answer 靠 m.t + 引用 ask 收在同一串
+    // 欄位名等 18992 定(先讀 council_kind / council / members);沒有這些欄位的 council 貼文照一般貼文畫
+    const ck = p.auto === 'council' ? String(p.council_kind || '') : '';
+    if (ck && p.council) {
+      m.t = String(p.council);
+      if (ck === 'ask') { m.kind = 'ask'; m.from_seat = 'andy'; m.sender_kind = 'human'; if (Array.isArray(p.members)) m.ask = p.members.map(code); }
+      else if (ck === 'sum') m.kind = 'sum';
+    }
     return m;
   };
   // 9ad07 12-15 急件(Andy 一起開 9 位,不 @ 送 ⇒ to_not_a_member):共同對話在第一位開好時就建了,後面才開好的席
