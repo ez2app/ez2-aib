@@ -114,23 +114,84 @@
   // aibd 一串最多 32 位成員(threads.rs MEMBERS_MAX);超過就說白話,不送(以前只看到 invalid_request)
   const ROOM_MAX = 32;
   async function members() { if (known(SE).length > ROOM_MAX) { const e = new Error('too_many'); e.code = 'too_many'; throw e; } if (!tid) await openThread(SE); else if (missing().length) await openThread(SE); }
-  let again = false;
-  async function pull() {
-    if (busy) { again = true; return; } busy = true; again = false;
+  /* 讀串只拿新的(39ac5 12-16,18992 §2a thread_after,9ad07 排的第三件):
+     - 有新貼文(ws.js 收到 SSE thread.posted ⇒ __r40Poke)⇒ GET ?after=<最後一則>,只拿那之後的(more_after 就接著拿,一輪最多 10 次)
+     - 8 秒一次的整串讀照舊(已讀、表情、送達的變化 after 讀不到,18992 §2a 限制),但只換最新那一頁;往上讀過的舊貼文留著
+     - 「看更早的對話」= GET ?cursor=<next>,一段最多 100 則往前接(__older)
+     - 版本 reads 沒有 thread_after(舊 aibd)、回應沒有 after 這個鍵(不是 t_ 串)、after 那則找不到 ⇒ 這一次走整串讀
+     RAW = 讀到的原始貼文(舊→新);NX = 再往前一段的 cursor(沒有 = 已經到最前面) */
+  const RAW = [];
+  let NX = null, OLDB = false, VER = null, canAfter = null;
+  const hasAfter = async () => {
+    if (canAfter === null) { VER = VER || api('GET', '/api/v1/version').catch(() => null); const v = await VER, r = v && v.capabilities && v.capabilities.reads; canAfter = Array.isArray(r) && r.includes('thread_after'); }
+    return canAfter;
+  };
+  const AFTER_MAX = 10;
+  // 最新那一頁(舊→新)接進 RAW:跟手上的接得上就換掉尾巴(前面往上讀過的留著);接不上(中間漏了超過一頁)就整個換成這一頁
+  function mergeTop(P, next) {
+    const i = P.length ? RAW.findIndex((p) => p.message_id === P[0].message_id) : -1;
+    if (i < 0) { RAW.length = 0; RAW.push(...P); NX = next || null; return; }
+    RAW.splice(i, RAW.length - i, ...P);
+    if (i === 0) NX = next || null;
+  }
+  const addNew = (L) => { const have = new Set(RAW.map((p) => p.message_id)); for (const p of L) if (p && p.message_id && !have.has(p.message_id)) { RAW.push(p); have.add(p.message_id); } };
+  async function readNew(base) {
+    let a = RAW.length ? RAW[RAW.length - 1].message_id : '', t = null;
+    if (!a || !(await hasAfter())) return null;
+    for (let n = 0; n < AFTER_MAX; n++) {
+      try { t = await api('GET', base + '?after=' + encodeURIComponent(a)); } catch (e) { if (e.status === 404 || e.status === 400) return null; throw e; }
+      if (!t || !('after' in t)) return null;
+      const P = t.posts || []; addNew(P);
+      if (!t.more_after || !P.length) break;
+      a = P[P.length - 1].message_id;
+    }
+    return t;
+  }
+  let again = '';
+  async function pull(mode) {
+    const want = mode === 'new' ? 'new' : 'full';
+    if (busy) { if (again !== 'full') again = want; return; } busy = true; again = '';
     try {
       if (!tid) await openThread(SE);
-      const t = await api('GET', '/api/v1/threads/' + encodeURIComponent(tid));
+      const base = '/api/v1/threads/' + encodeURIComponent(tid);
+      let t = want === 'new' ? await readNew(base) : null;
+      if (!t) { t = await api('GET', base); mergeTop(t.posts || [], t.next); }
       MEM.clear(); for (const m of t.members || []) MEM.add(String(m.seat || '').replace(/^seat:/, ''));
       if (missing().length) openThread(SE).catch((e) => console.warn('r40 補成員:', e.code || e.message));
-      const L = (t.posts || []).map(toLocal);
+      show(true);
+    } catch (e) { console.warn('r40 對話:', e.code || e.message); } finally { busy = false; if (again) { const m = again; setTimeout(() => pull(m), 0); } }
+  }
+  // RAW → 畫面(PO);old = 這次加進來的是往上讀的舊貼文(不算「有新訊息」、不捲到最下面)
+  function show(isNew) {
+      const L = RAW.map(toLocal);
       const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0) + (m.meeting ? ':mt' : '')).join('|'); // 表情、已讀時間變了也要重畫
       if (s !== sig) {
         const had = new Set(PO.map((m) => m.id)), fresh = L.filter((m) => !had.has(m.id));
         sig = s; PO.length = 0; PO.push(...L);
-        if (window.__grp) window.__grp.changed(fresh.length > 0, fresh.some((m) => m.from_seat === 'andy'));
+        if (window.__grp) window.__grp.changed(isNew && fresh.length > 0, isNew && fresh.some((m) => m.from_seat === 'andy'));
       }
-    } catch (e) { console.warn('r40 對話:', e.code || e.message); } finally { busy = false; if (again) setTimeout(pull, 0); }
   }
+  // 看更早的對話:往前讀一段,捲軸停在原本看的那一則(新加在上面的高度補回去)
+  window.__olderHas = () => !!NX;
+  window.__olderBusy = () => OLDB;
+  window.__older = async () => {
+    if (!NX || OLDB || !tid) return;
+    OLDB = true; if (window.__grp) window.__grp.changed(false);
+    // 捲軸停在原本看的那一則:記下畫面上第一則的位置,讀完、畫完(含 330ms 後的長句收合)再對回去
+    const b = window.__grp && window.__grp.box, top = () => (b ? b.getBoundingClientRect().top : 0);
+    const a = b && [...b.querySelectorAll('article.gz-p[data-id]')].find((x) => x.getBoundingClientRect().bottom > top()), aid = a && a.dataset.id, y0 = a ? a.getBoundingClientRect().top - top() : 0;
+    try {
+      const t = await api('GET', '/api/v1/threads/' + encodeURIComponent(tid) + '?cursor=' + encodeURIComponent(NX));
+      const have = new Set(RAW.map((p) => p.message_id));
+      RAW.unshift(...(t.posts || []).filter((p) => p && p.message_id && !have.has(p.message_id)));
+      NX = t.next || null;
+    } catch (e) { wsSay('更早的對話讀不到(' + (e.code || e.message) + '),再按一次試試', 'err'); }
+    OLDB = false; sig = ''; show(false);
+    const back = () => { const x = aid && [...b.querySelectorAll('article.gz-p[data-id]')].find((e) => e.dataset.id === aid); if (x) b.scrollTop += x.getBoundingClientRect().top - top() - y0; };
+    if (b) { setTimeout(() => requestAnimationFrame(back), 0); setTimeout(back, 420); }
+  };
+  // 捕獲階段、比 chat-group40 的點擊處理先(它會擋掉清單裡的點擊;12-16 實走第一次按了沒讀)
+  addEventListener('click', (e) => { const x = e.target.closest && e.target.closest('[data-gzolder]'); if (x) { e.preventDefault(); e.stopPropagation(); window.__older(); } }, true);
   /* 「已送給 / 沒送出」那一行:寫進產品 ws.js 自己的提示列(ws.js 在 r40 框裡給 window.__wsSay) */
   const wsSay = (m, k) => { if (typeof window.__wsSay === 'function') window.__wsSay(m, k); };
   const nameOf = (c) => { const x = SE.find((s) => s.id === c); return x ? x.n : c; };
@@ -414,10 +475,10 @@
   const sync = () => { let L = []; try { L = parent.R40_OPEN ? parent.R40_OPEN() : []; } catch (e) { return; } L.forEach(add); };
 
   // 效能(9ad07 12-15 page-perf):aibd 的 thread GET 只有往前翻的 cursor、沒有 since(一次最多 PAGE_MAX 100 則),
-  // 所以改成「有新貼文才讀」:ws.js 在 r40 框裡收到 SSE thread.posted 就叫 __r40Poke(合併 300ms);
-  // 已讀、送達的變化沒有事件,另外 8 秒補讀一次(背景分頁 30 秒)
+  // 所以改成「有新貼文才讀」:ws.js 在 r40 框裡收到 SSE thread.posted 就叫 __r40Poke(合併 300ms;12-16 起只拿新的,見 readNew);
+  // 已讀、送達的變化沒有事件,另外 8 秒補讀一次最新那一頁(背景分頁 30 秒)
   let pokeT = 0;
-  window.__r40Poke = () => { if (pokeT) return; pokeT = setTimeout(() => { pokeT = 0; pull(); }, 300); };
+  window.__r40Poke = () => { if (pokeT) return; pokeT = setTimeout(() => { pokeT = 0; pull('new'); }, 300); }; // 有新貼文:只拿新的(thread_after)
   const loop = () => { sync(); pull(); setTimeout(loop, document.hidden ? 30000 : 8000); };
   setTimeout(loop, 300);
   // 對話框頭像左下的算力來源小標(外框 r40-src.js 畫的):點它在捕獲階段交給外框開選來源的窗，頭像的單擊 / 雙擊照舊

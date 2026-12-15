@@ -137,6 +137,9 @@ for (const [name, f] of JS) {
     s = once(s, "<footer>每 ${m.ev} 秒一個新數字", "<footer>每 ${ev(k)} 秒一個新數字", 'C29f');
     s = once(s, "<nav>${K.map((x)=>`<button data-gt=", "<nav>${K.filter((x)=>H[x]||x===k).map((x)=>`<button data-gt=", 'C29g');
   }
+  // C31(39ac5 12-16,9ad07 排的第三件「讀串只拿新的 + 舊的分段讀」):共同對話最上面一列「看更早的對話」,還有更早的(r40-chat-data 的 NX)才畫;
+  //   按了交給 r40-chat-data 的 __older(GET ?cursor= 往前讀一段,捲軸停在原本那一則)
+  if (name === 'chat-group40.js') s = once(s, "function draw(){const near=atEnd(),rows=[];let p=null,d='';", "function draw(){const near=atEnd(),rows=[];let p=null,d='';if(window.__olderHas&&window.__olderHas()){const w=window.__olderBusy&&window.__olderBusy();rows.push({id:'older',c:'gz-older',h:`<button type=\"button\" data-gzolder${w?' disabled':''}>${w?'讀取中…':'看更早的對話'}</button>`})}", 'C31');
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   // C30(39ac5 12-16,9ad07:盤點 ❌ 6):共同對話的 📸 原本只塞一個 'shot' 字串(打不開的圖,送出時整句沒了)⇒ 交給 r40-chat-data 的 __r40Shot(跟單席同一條 aib-capture 路)
   if (name === 'chat-group40.js') s = once(s, "if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__compose.add('shot');return}", "if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__r40Shot();return}", 'C30');

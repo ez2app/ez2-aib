@@ -110,3 +110,8 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .zpg{justify-content:flex-end;margin:8px 0 0}.zpg span{min-width:52px;text-align:center;color:var(--dim);font-size:13px}
 .ppin[aria-pressed=true]{color:var(--gold)}
 [data-keep=ai],[data-keep=proj]{scrollbar-gutter:stable}
+/* 共同對話最上面「看更早的對話」(39ac5 12-16,r40-chat C31):往前讀一段 */
+.gz-older{display:flex;justify-content:center;margin:10px 0 6px}
+.gz-older button{border:1px solid var(--line,#3a3d44);background:none;color:var(--dim,#9aa0a6);border-radius:30px;padding:6px 16px;font-size:13.5px;cursor:pointer}
+.gz-older button:hover:not(:disabled){color:inherit;border-color:var(--gold,#e8b83a)}
+.gz-older button:disabled{opacity:.6;cursor:default}
