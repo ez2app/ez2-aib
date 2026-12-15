@@ -1926,6 +1926,14 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         Err(why) => {
             if why == "no_longer_waits" {
                 let _ = with_book(home, |b| b.waiting.remove(seat_id));
+                // its own account freed: told to go on (9ad07 pv22b A)
+                let own_full = meta
+                    .as_ref()
+                    .and_then(|m| family(&m.provider))
+                    .map(|f| book.full(&in_use_of(run.as_deref(), &book, seat_id, f.name), t));
+                if resume_when_freed(own_full, st.sessions.in_turn(seat_id)) {
+                    resume_freed(st, seat_id).await;
+                }
             }
             return Err(why);
         }
@@ -1943,6 +1951,37 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         return Err("no_handoff");
     };
     relay_go(st, home, judged, h, unclosed, t).await
+}
+
+/// What a seat whose own account freed is told (9ad07 pv22b A).
+pub const RESUME_LINE: &str = "(aibd)這一席用的帳號額度已解除,請從剛才中斷的地方接著做。";
+
+/// Is a seat that comes off the waiting list told to go on? Only one of a relay family
+/// (`own_full` known) whose own account freed, and not while it is in a turn.
+pub fn resume_when_freed(own_full: Option<bool>, in_turn: bool) -> bool {
+    own_full == Some(false) && !in_turn
+}
+
+/// Types [`RESUME_LINE`] to the seat, and says so in an event.
+async fn resume_freed(st: &AppState, seat_id: &str) {
+    let typed = match crate::seat_input::user_line(RESUME_LINE) {
+        Ok(l) => {
+            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
+            matches!(
+                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
+                Ok(Ok(_))
+            )
+        }
+        Err(_) => false,
+    };
+    tracing::info!(seat = %seat_id, typed, "account relay: its own account freed, told to go on");
+    crate::seats::side_event(
+        st,
+        "account_relay",
+        "account.resumed",
+        json!({"seat": seat_id, "typed": typed}),
+    )
+    .await;
 }
 
 /// The stop and the start of a relay, for a seat [`judged`] let through and nothing else.
@@ -4310,6 +4349,35 @@ mod tests {
             b.relay_to("claude", "s1", "claude:k1", 130, |_| true),
             None,
             "reason: capped_key_relayed_to"
+        );
+    }
+
+    /// 9ad07 pv22b A: a seat whose own account freed is told to go on; not one still full, not
+    /// one in a turn, not one of no relay family.
+    #[test]
+    fn a_seat_whose_own_account_freed_is_told_to_go_on() {
+        assert!(
+            resume_when_freed(Some(false), false),
+            "reason: freed_seat_not_told"
+        );
+        assert!(
+            !resume_when_freed(Some(true), false),
+            "reason: full_seat_told"
+        );
+        assert!(
+            !resume_when_freed(Some(false), true),
+            "reason: seat_in_turn_told"
+        );
+        assert!(!resume_when_freed(None, false), "reason: unknown_seat_told");
+        // the relay pass asks it for a seat that comes off the list, and types the line
+        let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("\nmod tests {").unwrap_or(0)];
+        let one = &code[code.find("async fn relay_one(").unwrap()..];
+        let one = &one[..one.find("\n}\n").unwrap()];
+        assert!(
+            one.contains("if resume_when_freed(own_full, st.sessions.in_turn(seat_id)) {")
+                && one.contains("resume_freed(st, seat_id).await;"),
+            "reason: freed_seat_not_asked"
         );
     }
 

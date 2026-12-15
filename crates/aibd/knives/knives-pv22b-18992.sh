@@ -57,4 +57,13 @@ cap '        Some(l) if total >= l => total - l,' '        Some(l) if total >= l
 cap '    if !b.cap_reached(acct) {' '    if !b.cap_reached(acct) || !acct.is_empty() {'
 # PV16 a key at its cap gone on with (reason: capped_key_relayed_to)
 cap '        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached(id)' '        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached(id) && id.is_empty()'
+resume() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+  --expect-fail account_relay::tests::a_seat_whose_own_account_freed_is_told_to_go_on \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_whose_own_account_freed_is_told_to_go_on; }
+# PV17 a seat still full told to go on (9ad07 pv22b A; reason: full_seat_told)
+resume '    own_full == Some(false) && !in_turn' '    own_full.is_some() && !in_turn'
+# PV18 a seat in a turn told to go on (reason: seat_in_turn_told)
+resume '    own_full == Some(false) && !in_turn' '    own_full == Some(false) && in_turn == in_turn'
+# PV19 the relay pass never asks (reason: freed_seat_not_asked)
+resume '                if resume_when_freed(own_full, st.sessions.in_turn(seat_id)) {' '                if resume_when_freed(own_full, st.sessions.in_turn(seat_id)) && own_full.is_none() {'
 echo "knives-pv22b: 全咬"
