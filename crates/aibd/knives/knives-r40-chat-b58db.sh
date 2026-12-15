@@ -458,3 +458,11 @@ k r40/r40-set.js "if (PV.zone || !PV.L) return '';" "if (!PV.L) return '';"
 k r40/r40-set.js "if (x.running) { PV.msg = { bad: true, text: '先關掉再下架' }; return repaint(); }" "if (false) { return repaint(); }"
 # CK229 打開預覽的網址不核是不是本機(r40_set_previews)
 k r40/r40-set.js "const openTab = (u) => { if (u && LOCAL.test(u))" "const openTab = (u) => { if (u)"
+# CK230 外掛設定沒帶 expected_revision(r40_plug_settings;18992 plugin_settings 要帶)
+k r40/r40-plug.js "{ type: 'plugin_settings_set', id, expected_revision: P.d.revision, patch }" "{ type: 'plugin_settings_set', id, patch }"
+# CK231 外掛設定範圍外也送(r40_plug_settings)
+k r40/r40-plug.js "if (!psOk(f, v)) { P.msg" "if (false) { P.msg"
+# CK232 外掛設定 409 沒重讀(r40_plug_settings)
+k r40/r40-plug.js "if (c === 'revision_conflict') await psLoad(id);" "if (false) await psLoad(id);"
+# CK233 改好設定沒叫外掛重讀(r40_plug_settings)
+k r40/r40-plug.js "if (window.r40badge && window.r40badge.reload) window.r40badge.reload(id);" "if (false) window.r40badge.reload(id);"

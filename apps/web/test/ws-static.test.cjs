@@ -13955,6 +13955,25 @@ lateChecks.push((async () => {
   ok(O.P.body() === null, 'reason: r40_plug_old_aibd_keeps_shell');
   const E = mk(() => Object.assign(new Error('plugins_unreadable'), { code: 'plugins_unreadable' })); await new Promise((r) => setImmediate(r));
   ok(E.P.body().includes('外掛區讀不到') && !E.P.body().includes('plugins_unreadable'), 'reason: r40_plug_error_words');
+  // 第一方外掛的設定格(18992 plugin_settings 215bcb4438;9ad07:放在外掛頁那一列底下):照 fields 畫、只送改了的格、帶 expected_revision、409 重讀、範圍外不送、舊 aibd 不畫;改好叫 r40badge.reload
+  { let rev = 3, vals = { minutes: 20 }, conflict = false; const F = [{ key: 'minutes', type: 'int', min: 5, max: 240, default: 20 }], reloads = [];
+    const S2 = mk((b) => { if (b.type === 'plugin_list') return { state: 'ok', plugins: [] }; if (b.type === 'plugin_settings_get') return { id: b.id, revision: rev, values: vals, fields: F };
+      if (b.type === 'plugin_settings_set') { if (conflict) { conflict = false; rev++; return Object.assign(new Error('revision_conflict'), { code: 'revision_conflict' }); } if (b.expected_revision !== rev) return Object.assign(new Error('revision_conflict'), { code: 'revision_conflict' }); for (const [k, v] of Object.entries(b.patch)) vals = Object.assign({}, vals, { [k]: v === null ? 20 : v }); rev++; return { done: true, id: b.id, revision: rev, values: vals }; } return {}; });
+    S2.box.window.r40badge = { reload: (id) => reloads.push(id) }; S2.box.CSS = { escape: (x) => x };
+    let typed = '30'; S2.box.document.querySelector = (q) => (q === '#lbp.up' ? { getAttribute: () => '外掛', querySelector: () => S2.panel.pb } : /data-r40psk="minutes"/.test(q) ? { value: typed } : null);
+    await new Promise((r) => setTimeout(r, 5)); const h0 = S2.P.body();
+    await S2.P._psSave('stuck-alert', false); const set1 = S2.sent.filter((b) => b.type === 'plugin_settings_set'); const h1 = S2.P.body();
+    typed = '300'; await S2.P._psSave('stuck-alert', false); const n2 = S2.sent.filter((b) => b.type === 'plugin_settings_set').length; const h2 = S2.P.body();
+    typed = '30'; await S2.P._psSave('stuck-alert', false); const h3 = S2.P.body();
+    typed = '45'; conflict = true; await S2.P._psSave('stuck-alert', false); const h4 = S2.P.body();
+    await S2.P._psSave('stuck-alert', true); const last = S2.sent.filter((b) => b.type === 'plugin_settings_set').pop(); const h5 = S2.P.body();
+    const S3 = mk((b) => (b.type === 'plugin_list' ? { state: 'ok', plugins: [] } : b.type === 'plugin_settings_get' ? Object.assign(new Error('unknown_act_type'), { code: 'unknown_act_type' }) : {})); await new Promise((r) => setTimeout(r, 5));
+    ok(h0.includes('卡住提醒(內建) 的設定') && h0.includes('data-r40psk="minutes" data-r40psid="stuck-alert" value="20" min="5" max="240" step="1"') && h0.includes('(5–240)') && h0.includes('預設 20')
+      && JSON.stringify(set1[0]) === '{"type":"plugin_settings_set","id":"stuck-alert","expected_revision":3,"patch":{"minutes":30}}' && h1.includes('改好了</p>') && reloads[0] === 'stuck-alert'
+      && n2 === 1 && h2.includes('要是(5–240)') && h3.includes('跟原本一樣,沒有改') && h4.includes('設定剛被別處改過,已重讀,請再按一次') && JSON.stringify(last.patch) === '{"minutes":null}' && last.expected_revision === rev - 1 && h5.includes('回到預設了')
+      && !S3.P.body().includes('r40ps'), 'reason: r40_plug_settings ' + JSON.stringify(S2.sent.filter((b) => b.type === 'plugin_settings_set')) + h4.slice(-300)); }
+  { const bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8'), sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8');
+    ok(bg.includes("const psGet = (id) => actOf('plugin_settings_get', { id })") && bg.includes("if (i || e.code !== 'revision_conflict') throw e;") && bg.includes("function reload(id) { if (!LIVE.has(id)) return; unmount(id); mount(id); }") && sa.includes('ctx.settings.get().then((s) => { m = mins(s && s.minutes); run(); }'), 'reason: r40_badge_settings'); }
   ok(rd.includes("pl.src = 'r40-plug.js';") && rd.includes("LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; };") && rd.includes("window.r40plug.init({ act });") && rd.includes("'plug.more': { why: 'no_backend'"), 'reason: r40_plug_wired');
 })().catch((e) => ok(false, 'reason: r40_plug ' + e.message)));
 // r40 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)

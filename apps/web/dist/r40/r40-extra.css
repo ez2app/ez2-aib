@@ -90,3 +90,8 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40pvst.nw{color:var(--gold);border-color:currentColor}
 .r40pvwarn{margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid #f0b429;font-size:13px}
 .r40pvf input{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;min-width:0;flex:1}
+/* 左下「外掛」面板:第一方外掛的設定格(r40-plug.js) */
+.r40ps{display:grid;gap:6px;margin-top:12px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px}
+.r40psf{display:grid;gap:4px;font-size:13px}
+.r40psf input[type=number],.r40psf input[type=text],.r40psf select{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;max-width:120px}
+.r40psb{display:flex;gap:8px}

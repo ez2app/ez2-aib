@@ -134,6 +134,12 @@
     return H.p;
   }
 
+  /* ---------- plugin_settings(act;r40owner 的 act,同一頁憑證) ---------- */
+  const actOf = (type, body) => { const o = window.r40owner; if (!o) return Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })); return o.act(type, body, ''); };
+  const wired = (e) => { const c = (e && e.code) || ''; return /unknown_act|HTTP 404/.test(c) ? Object.assign(new Error('not_wired'), { code: 'not_wired' }) : e; };
+  const psGet = (id) => actOf('plugin_settings_get', { id }).then((r) => { if (!r || typeof r.values !== 'object' || !Number.isInteger(r.revision)) throw Object.assign(new Error('odd'), { code: 'odd' }); return r; }, (e) => { throw wired(e); });
+  const psSet = (id, revision, patch) => actOf('plugin_settings_set', { id, expected_revision: revision, patch }).catch((e) => { throw wired(e); });
+
   /* ---------- 外掛開關:GET /api/v1/plugins 那一列 on:false 就是關;沒列 / 讀不到 = 第一方照開 ---------- */
   let installed; // undefined = 還在讀清單;null = 讀不到(第一方照開)
   const pOn = (id) => (installed ? installed.get(id) !== false : true);
@@ -175,7 +181,16 @@
         },
         clear(seat) { if (dead || !seat) return; const M = mine(), k = String(seat); if (M.delete(k)) paint([k]); },
       },
-      settings: { get: () => nope('not_wired'), set: () => nope('not_wired') }, // aibd 還沒有 plugin_settings_*(同 r40-slots)
+      // 外掛自己的設定(18992 plugin_settings,DESIGN-plugin-settings r1;規格 r5 §3.1):get = values(aibd 已補上預設值);set 帶 expected_revision,409 就重讀再送一次
+      // 舊 aibd 不認得這個 act ⇒ not_wired(外掛照預設)。改設定的地方在左下「外掛」面板(r40-plug.js);改好了外框重掛外掛,外掛重讀
+      settings: {
+        get: () => (dead ? nope('unmounted') : psGet(plug.id).then((r) => r.values)),
+        async set(patch) {
+          if (dead) return nope('unmounted');
+          for (let i = 0; i < 2; i++) { const r = await psGet(plug.id); try { return (await psSet(plug.id, r.revision, patch)).values; } catch (e) { if (i || e.code !== 'revision_conflict') throw e; } }
+          return nope('revision_conflict');
+        },
+      },
       _kill() { dead = true; for (const f of [...offs]) f(); const M = B.get(plug.id); if (M && M.size) { const ks = [...M.keys()]; M.clear(); paint(ks); } },
     };
     return ctx;
@@ -193,7 +208,9 @@
   get('/api/v1/plugins').then((L) => { const A = Array.isArray(L) ? L : (L && L.plugins) || []; installed = new Map(A.filter((x) => x && x.name).map((x) => [String(x.name), x.on !== false])); },
     () => { installed = null; }).then(() => { for (const id of REG.keys()) { if (pOn(id)) mount(id); else unmount(id); } });
 
-  window.r40badge = { reg, html, paint, _t: { badgesOf, clean, makeCtx, W, B, MIN, take, LIVE, REG, mount, unmount, setInstalled: (m) => { installed = m; } } };
+  // 設定改好了(左下「外掛」面板):重掛那個外掛,它從 ctx.settings.get() 重讀
+  function reload(id) { if (!LIVE.has(id)) return; unmount(id); mount(id); }
+  window.r40badge = { reg, html, paint, reload, psGet, psSet, BUILTIN, _t: { badgesOf, clean, makeCtx, W, B, MIN, take, LIVE, REG, mount, unmount, setInstalled: (m) => { installed = m; } } };
   // 第一方的卡住提醒跟頁面一起出貨
   const s = document.createElement('script'); s.src = 'widgets/stuck-alert/stuck-alert.js'; document.head.append(s);
 })();

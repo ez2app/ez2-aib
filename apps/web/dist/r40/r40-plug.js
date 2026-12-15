@@ -42,6 +42,7 @@
     ST.loading = true;
     try { const r = await ST.act({ type: 'plugin_list' }); ST.has = true; ST.d = r && r.state === 'ok' && Array.isArray(r.plugins) ? r : null; ST.err = ST.d ? '' : '外掛區讀不到'; }
     catch (e) { if (old(e)) ST.has = false; else { ST.has = true; ST.err = why(e); } }
+    if (ST.has) await Promise.all(PS_IDS.map(psLoad));
     ST.loading = false; sync(); repaint();
   }
   // 外掛開關 → 上方頁:AI 開發流程關著就收起上方「專案」(只在真的變了才重畫外框)
@@ -55,6 +56,78 @@
     }
     if (changed && typeof draw === 'function') draw();
   }
+  /* ---------- 第一方外掛的設定(18992 plugin_settings 215bcb4438;9ad07:設定格放在外掛頁那一列底下) ----------
+     讀 plugin_settings_get {id} → {revision, values, fields:[{key, type, min, max, default, enum, max_len}]};改 plugin_settings_set {id, expected_revision, patch},只送改了的格;
+     409 revision_conflict ⇒ 重讀、請人再按一次;舊 aibd 不認得 ⇒ 不畫這一塊。改好了叫頭像角標的外框重掛那個外掛(r40badge.reload)。 */
+  const PS_IDS = ['stuck-alert'];
+  const PS_NAME = { 'stuck-alert': '卡住提醒(內建)' };
+  const PS_LABEL = { 'stuck-alert': { minutes: '幾分鐘沒有輸出、或等別席回覆多久,算卡住(分鐘)' } };
+  const PS_SAY = { 'stuck-alert': '頭像右上角的小標:開不起來、撞到額度上限馬上亮;在做卻太久沒有輸出、等別席回覆太久,過了這個分鐘數才亮。' };
+  const PS_ERR = {
+    bad_plugin_setting: '這個值不收', revision_conflict: '設定剛被別處改過,已重讀,請再按一次', store_unreadable: '設定檔讀不到,沒有改動', page_only: '只有這台 AIB 的內建頁能改外掛設定',
+    plugin_settings_too_big: '設定太大,沒有改動', owner_check_not_built: '這個值要本人確認,這一版還不能改',
+  };
+  ST.ps = {};
+  const psOld = (e) => /unknown_act|HTTP 404|not_wired/.test((e && e.code) || '');
+  async function psLoad(id) {
+    const P = ST.ps[id] || (ST.ps[id] = {});
+    try {
+      const r = await ST.act({ type: 'plugin_settings_get', id });
+      if (!r || typeof r.values !== 'object' || !Array.isArray(r.fields) || !Number.isInteger(r.revision)) throw Object.assign(new Error('odd'), { code: 'odd' });
+      P.d = r; P.err = ''; P.none = false;
+    } catch (e) { P.d = null; P.none = psOld(e); P.err = P.none ? '' : PS_ERR[e && e.code] || '讀不到設定'; }
+  }
+  const psOk = (f, v) => {
+    if (f.type === 'int') return Number.isInteger(v) && (f.min == null || v >= f.min) && (f.max == null || v <= f.max);
+    if (f.type === 'number') return typeof v === 'number' && Number.isFinite(v) && (f.min == null || v >= f.min) && (f.max == null || v <= f.max);
+    if (f.type === 'bool') return typeof v === 'boolean';
+    if (f.type === 'enum') return Array.isArray(f.enum) && f.enum.includes(v);
+    if (f.type === 'string') return typeof v === 'string' && (!f.max_len || [...v].length <= f.max_len);
+    return false;
+  };
+  const range = (f) => (f.type === 'int' || f.type === 'number') && f.min != null && f.max != null ? `(${f.min}–${f.max})` : '';
+  function psField(id, f, v) {
+    const lab = (PS_LABEL[id] && PS_LABEL[id][f.key]) || f.key, a = `data-r40psk="${esc(f.key)}" data-r40psid="${esc(id)}"`;
+    let inp = '';
+    if (f.type === 'int' || f.type === 'number') inp = `<input type="number" ${a} value="${esc(v)}"${f.min != null ? ` min="${esc(f.min)}"` : ''}${f.max != null ? ` max="${esc(f.max)}"` : ''} step="${f.type === 'int' ? 1 : 'any'}" aria-label="${esc(lab)}">`;
+    else if (f.type === 'bool') inp = `<input type="checkbox" ${a}${v === true ? ' checked' : ''} aria-label="${esc(lab)}">`;
+    else if (f.type === 'enum') inp = `<select ${a} aria-label="${esc(lab)}">${(f.enum || []).map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    else inp = `<input type="text" ${a} value="${esc(v)}"${f.max_len ? ` maxlength="${esc(f.max_len)}"` : ''} aria-label="${esc(lab)}">`;
+    return `<label class="r40psf"><span>${esc(lab)}${esc(range(f))}</span>${inp}<small class="dim">預設 ${esc(f.default)}</small></label>`;
+  }
+  function psHtml(id) {
+    const P = ST.ps[id]; if (!P || P.none || (!P.d && !P.err)) return '';
+    const head = `<b>${esc(PS_NAME[id] || id)} 的設定</b>${PS_SAY[id] ? `<small class="dim">${esc(PS_SAY[id])}</small>` : ''}`;
+    if (!P.d) return `<div class="r40ps">${head}<p class="st bad">${esc(P.err)}</p></div>`;
+    const F = P.d.fields.filter((f) => f && f.key);
+    return `<div class="r40ps" data-r40ps="${esc(id)}">${head}${F.map((f) => psField(id, f, P.d.values[f.key])).join('')}`
+      + `<div class="r40psb"><button type="button" class="add" data-r40psgo="${esc(id)}"${P.busy ? ' disabled' : ''}>${P.busy ? '改動中…' : '改好了'}</button><button type="button" class="add" data-r40psdef="${esc(id)}"${P.busy ? ' disabled' : ''}>回到預設</button></div>`
+      + `${P.msg ? `<p class="st ${P.msg.bad ? 'bad' : 'ok'}" role="${P.msg.bad ? 'alert' : 'status'}">${esc(P.msg.text)}</p>` : ''}</div>`;
+  }
+  // 只送改了的格;值不對就不送(照 fields 的型別與範圍);def = 全部回到預設(patch 給 null)
+  async function psSave(id, def) {
+    const P = ST.ps[id]; if (!P || !P.d || P.busy || !ST.act) return;
+    const patch = {};
+    for (const f of P.d.fields) {
+      if (def) { patch[f.key] = null; continue; }
+      const el = document.querySelector(`[data-r40psid="${CSS.escape(id)}"][data-r40psk="${CSS.escape(f.key)}"]`); if (!el) continue;
+      const v = f.type === 'bool' ? !!el.checked : f.type === 'int' ? (el.value.trim() === '' ? NaN : Number(el.value)) : f.type === 'number' ? Number(el.value) : String(el.value);
+      if (!psOk(f, v)) { P.msg = { bad: true, text: `「${(PS_LABEL[id] && PS_LABEL[id][f.key]) || f.key}」要是${range(f) || '合用的值'}` }; return repaint(); }
+      if (v !== P.d.values[f.key]) patch[f.key] = v;
+    }
+    if (!Object.keys(patch).length) { P.msg = { bad: false, text: '跟原本一樣,沒有改' }; return repaint(); }
+    P.busy = true; P.msg = null; repaint();
+    try {
+      const r = await ST.act({ type: 'plugin_settings_set', id, expected_revision: P.d.revision, patch });
+      P.d = Object.assign({}, P.d, { revision: r.revision, values: r.values || P.d.values }); P.msg = { bad: false, text: def ? '回到預設了' : '改好了' };
+      if (window.r40badge && window.r40badge.reload) window.r40badge.reload(id);
+    } catch (e) {
+      const c = (e && e.code) || ''; P.msg = { bad: true, text: PS_ERR[c] || '沒改成:' + (c || '連不上') };
+      if (c === 'revision_conflict') await psLoad(id);
+    }
+    P.busy = false; repaint();
+  }
+
   async function set(name, on) {
     if (ST.busy || !ST.act) return;
     ST.busy = name; ST.msg = ''; repaint();
@@ -110,6 +183,7 @@
     if (ST.err) return h + `<p class="st bad">${esc(ST.err)}</p>`;
     if (ST.d.switches_readable === false) h += '<p class="st bad">開關檔讀不懂：所有外掛都當成關，這裡改不了</p>';
     h += ST.d.plugins.length ? ST.d.plugins.map(row).join('') : '<p class="dim">還沒有裝任何外掛</p>';
+    h += PS_IDS.map(psHtml).join(''); // 第一方外掛(插槽寫死在頁面裡,外掛清單沒有這一列)的設定格
     if (ST.msg) h += `<p class="st bad" role="alert">${esc(ST.msg)}</p>`;
     h += ST.mktOpen ? mktHtml() : '<button type="button" class="add" data-r40mktopen>+ 找更多外掛</button>';
     return h;
@@ -121,6 +195,8 @@
     if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
   }
   document.addEventListener('click', (e) => {
+    const ps = e.target.closest && e.target.closest('[data-r40psgo],[data-r40psdef]');
+    if (ps) { e.preventDefault(); e.stopImmediatePropagation(); if (ps.hasAttribute('data-r40psgo')) psSave(ps.getAttribute('data-r40psgo'), false); else psSave(ps.getAttribute('data-r40psdef'), true); return; }
     const t = e.target.closest && e.target.closest('[data-r40plg],[data-r40mktopen],[data-r40mkt]');
     if (!t || !ST.d) return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -131,7 +207,7 @@
 
   window.r40plug = {
     init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="外掛"]')) load(); }, 30000); },
-    body, _st: ST, _sync: sync, _pick: pick, // ws-static 在 vm 裡實跑
+    body, _st: ST, _sync: sync, _pick: pick, _psLoad: psLoad, _psSave: psSave, _psHtml: psHtml, // ws-static 在 vm 裡實跑
   };
   if (window.__r40plugHook) window.__r40plugHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();
