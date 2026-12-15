@@ -77,4 +77,8 @@ k r40/widgets/r40-widgets.js "document.addEventListener('pointercancel'," "docum
 k r40/widgets/r40-widgets.js "Number(m[1]) < 20" "Number(m[1]) < 10"
 # CK34 固定段壓到中間的 ▲(r40_widget_covers_pull)
 k r40/widgets/r40-widgets.js "while (u && u.width && fx.length && fixEl.getBoundingClientRect().right > u.left - 8)" "while (false)"
+# CK35 溫度 warn(有人在用)也當警告亮出來(r40_widget_temp_warn_is_hint;Andy 12-15)
+k r40/widgets/r40-widgets.js "warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });" "warn: () => TEMP.lv === 'warn' || TEMP.lv === 'hot' || TEMP.lv === 'critical' });"
+# CK36 後端說讀不到(unmeasured)還畫數字(r40_widget_temp_null_not_unreadable;001c4 §20.2.1)
+k r40/widgets/r40-widgets.js "x.level !== 'unmeasured' && x.cpu_c != null" "x.cpu_c != null"
 [ -z "$KNIFE_MISS" ] || exit 1

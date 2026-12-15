@@ -13254,7 +13254,8 @@ lateChecks.push((async () => {
   ok(nx.startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室') && nx.includes('window.__nixieMount = (box) => {') && !nx.includes('EZ2_PREF') && cal.includes('function mount(el, opt = {})') && cal.includes("root.className = 'ez2cal'") && !/createElement\('style'\)|ez2cal-css/.test(cal) && W('calendar.css').includes('.ez2cal'), 'reason: r40_widget_copy_changed');
   // CSP(style-src 'self'):不放 style 屬性 / <style>;三家瀏覽器:pointer 事件,不用 HTML5 拖放、不用 Chromium 才有的
   ok(![wj, nx, cal].some((t) => /setAttribute\(\s*'style'|style="|['"`]<style|draggable|dataTransfer|ondragstart|userAgentData|scrollIntoViewIfNeeded/.test(t)) && wj.includes("addEventListener('pointerdown'") && wj.includes("addEventListener('pointercancel'"), 'reason: r40_widget_chromium_only');
-  ok(wj.includes("const t = TEMP.c == null ? '🌡 讀不到'") && wj.includes("if (e && e.status === 404) tempGone = true;") && !/TEMP\.c \|\| 0|Number\(x\.cpu_c \|\| 0\)/.test(wj), 'reason: r40_widget_temp_null_not_unreadable');
+  ok(wj.includes("const t = TEMP.c == null ? '🌡 讀不到'") && wj.includes("get('/api/v1/budget')") && wj.includes("x.level !== 'unmeasured' && x.cpu_c != null") && wj.includes("if (e && e.status === 404) tempGone = true;") && !/TEMP\.c \|\| 0|Number\(x\.cpu_c \|\| 0\)/.test(wj), 'reason: r40_widget_temp_null_not_unreadable');
+  ok(wj.includes("TEMP.lv === 'warn' ? 'h' : '0'") && wj.includes("warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });") && W('r40-widgets.css').includes('.cbc .cbtemp[data-l="h"]{color:var(--gold,#e8b93a)}'), 'reason: r40_widget_temp_warn_is_hint');
   ok(wj.includes("if (k === 'disk') { const m = /剩\\s*(\\d+)G/.exec") && wj.includes('Number(m[1]) < 20'), 'reason: r40_widget_disk_warn_20g');
   // 沒裝不畫:有清單照清單,舊 aibd(沒清單)= 第一方三個;曲線四格一直都能拖
   { const a = wj.indexOf('  const REG = new Map()'), b = wj.indexOf('  window.__r40Widgets = {');

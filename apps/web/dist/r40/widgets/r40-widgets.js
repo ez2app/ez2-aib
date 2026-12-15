@@ -31,16 +31,22 @@
     b.addEventListener('click', (e) => { if (!drag.moved) calOpen(b); e.stopPropagation(); });
     draw(); const iv = setInterval(() => { if (!document.hidden) draw(); }, 60000); box.append(b); return () => clearInterval(iv);
   }, warn: () => false }); // 排程前 5 分鐘亮:排程還沒有後端(r40-data sched no_backend)⇒ 先不亮
-  // 溫度:aibd /api/v1/thermal 的 temp {cpu_c, level};讀不到寫「讀不到」,不畫成 0
-  const TEMP = { c: null, lv: '', at: 0 };
+  // 溫度(001c4 §20.2.1):GET /api/v1/budget 的 temp {cpu_c, at, source, level, why?};level ok / warn / hot / critical / unmeasured,門檻在後端、這裡只看 level
+  // 讀不到(unmeasured、沒有 temp、舊 aibd)寫「讀不到」,不畫成 0;why 照後端給的寫在提示裡(要裝哪個外掛)
+  // Andy 12-15:warn =「高於平常閒置,有人在用」不是故障 ⇒ 提示色、不自己亮出來;hot / critical 才是警告(曲線格同一套顏色)
+  const TEMP = { c: null, lv: '', why: '', at: 0 };
   let tempGone = false;
-  const tempRead = () => (tempGone ? Promise.resolve() : get('/api/v1/thermal')).then((t) => { if (tempGone) return; const x = t && t.temp; TEMP.c = x && Number.isFinite(Number(x.cpu_c)) ? Number(x.cpu_c) : null; TEMP.lv = (x && x.level) || ''; }, (e) => { TEMP.c = null; TEMP.lv = ''; if (e && e.status === 404) tempGone = true; }).then(() => { TEMP.at = Date.now(); });
+  const tempRead = () => (tempGone ? Promise.resolve() : get('/api/v1/budget')).then((t) => { if (tempGone) return; const x = t && t.temp, ok = x && x.level !== 'unmeasured' && x.cpu_c != null && Number.isFinite(Number(x.cpu_c));
+    TEMP.c = ok ? Number(x.cpu_c) : null; TEMP.lv = ok ? String(x.level || '') : ''; TEMP.why = (x && x.why) ? String(x.why) : ''; },
+  (e) => { TEMP.c = null; TEMP.lv = ''; TEMP.why = ''; if (e && e.status === 404) tempGone = true; }).then(() => { TEMP.at = Date.now(); });
   reg({ id: 'temperature', title: '溫度', icon: '🌡', mount(box) {
     const b = el('button', 'cbtemp'); b.type = 'button';
-    const draw = () => { const t = TEMP.c == null ? '🌡 讀不到' : '🌡 ' + Math.round(TEMP.c) + '°'; if (b.textContent !== t) b.textContent = t; b.title = TEMP.c == null ? '這台電腦的溫度:讀不到' : '這台電腦的溫度 ' + TEMP.c.toFixed(1) + '°C'; b.setAttribute('aria-label', b.title); b.dataset.l = TEMP.lv === 'critical' || TEMP.lv === 'hot' ? '2' : TEMP.lv === 'warn' ? '1' : '0'; };
-    const go = () => { if (document.hidden) return; (Date.now() - TEMP.at > 10000 ? tempRead() : Promise.resolve()).then(draw); };
-    b.addEventListener('click', (e) => { if (!drag.moved && TEMP.c == null) todo(); e.stopPropagation(); });
-    draw(); go(); const iv = setInterval(go, 15000); box.append(b); return () => clearInterval(iv);
+    const draw = () => { const t = TEMP.c == null ? '🌡 讀不到' : '🌡 ' + Math.round(TEMP.c) + '°'; if (b.textContent !== t) b.textContent = t;
+      const tip = TEMP.c == null ? '這台電腦的溫度:讀不到' + (TEMP.why ? '(' + TEMP.why + ')' : '') : '這台電腦的溫度 ' + TEMP.c.toFixed(1) + '°C' + (TEMP.lv === 'warn' ? ',比平常閒置高:有人在用' : TEMP.lv === 'hot' || TEMP.lv === 'critical' ? ',偏高' : '');
+      if (b.title !== tip) { b.title = tip; b.setAttribute('aria-label', tip); } b.dataset.l = TEMP.lv === 'critical' ? '2' : TEMP.lv === 'hot' ? '1' : TEMP.lv === 'warn' ? 'h' : '0'; };
+    const go = () => { if (document.hidden) return; (Date.now() - TEMP.at > 25000 ? tempRead() : Promise.resolve()).then(draw); };
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (drag.moved || TEMP.c != null) return; if (TEMP.why && window.__wsSay) window.__wsSay(b.title); else todo(); });
+    draw(); go(); const iv = setInterval(go, 30000); box.append(b); return () => clearInterval(iv);
   }, warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });
   // 對話框原本那組即時曲線(chat-gauge13)的四格,也能拖上來:格子裡照它的字(它畫一次,這裡跟著抄)
   for (const [k, n] of [['cpu', 'CPU'], ['mem', '記憶體'], ['disk', '空間'], ['temp', '熱度']]) reg({ id: 'g:' + k, title: n, icon: '', gauge: true, mount(box) {
