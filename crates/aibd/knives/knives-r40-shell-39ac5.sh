@@ -86,6 +86,26 @@ k r40-data.js "按一下就重試', k, true);" "按一下就重試', k);"
 k shell.js "function sys(kind){if(kind==='unlock'){unlock();return}const w=" "function sys(kind){const w="
 # RS36 升級按鈕又假裝升級(r40_no_simulated)
 k shell.js '<button class="s g" data-todo="ver.next">按指紋升級</button>' '<button class="s g" data-upd="go">按指紋升級(模擬)</button>'
+# RS37 左下「主機」又有假主機(連不上的驚嘆號)(r40_lb_panels_not_fake)
+k shell.js "const LBH=[];" "const LBH=[['linmini','連不上','bad','',[]]];"
+# RS38 排程又放回示範排程(r40_shell_demo_not_fake)
+k shell.js "const JOBS=[];" "const JOBS=[{i:1,n:'每晚跑一次完整測試',w:'每天 02:00',x:'明天 02:00',r:'ok',s:[]}];"
+# RS39 新增語系的選項又能直接走進示範翻譯(r40_shell_demo_not_fake)
+k shell.js '<button class="tile" data-todo="lang.add" data-lgadd=' '<button class="tile" data-lgadd='
+# RS40 佈景的重點色按鈕又像能按(r40_shell_demo_not_fake)
+k shell.js '<button type="button" aria-pressed="false" data-todo="theme.more">藍</button>' '<button type="button" aria-pressed="false">藍</button>'
+# RS41 左下外掛開關又只換樣子、不跳還沒接上(r40_todo_click_blocks_shell)
+k shell.js 'data-lbtg data-todo="plug.list"></button>' 'data-lbtg></button>'
+# RS42 按到還沒接上，外框自己的 click 照跑(語系 tile 走進假翻譯)(r40_todo_click_blocks_shell)
+k r40-data.js "e.preventDefault(); e.stopImmediatePropagation();
+    const lg = " "e.preventDefault(); e.stopPropagation();
+    const lg = "
+# RS43 上方「網站」頁又列示範網站(r40_shell_demo_not_fake)
+k shell.js "const DEMO={site:[]," "const DEMO={site:['門市官網'],"
+# RS44 「還沒接上」放回 #nst,在對話窗裡被暗底蓋住(r40_todo_click_blocks_shell)
+k r40-data.js "const box = document.body;" "const box = document.getElementById('nst');"
+# RS45 「還沒接上」的樣式又只認 #nst 裡面,放 body 變成沒樣式、在最底下看不到(r40_todo_click_blocks_shell)
+k r40-extra.css ".r40-todo-say{position:fixed;" "#nst .r40-todo-say{position:fixed;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
