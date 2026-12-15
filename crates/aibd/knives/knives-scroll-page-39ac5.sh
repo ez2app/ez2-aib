@@ -36,7 +36,7 @@ kf ws.js "const t = fkMode === S.mode ? document.getElementById('tl') : null;" "
 # S13 捲動節點留著時還寫回位置(打斷正在捲的平滑動畫)
 kf ws.js "if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop" "if (true) t.scrollTop"
 # S14 留下的捲動節點沒換內容
-kf ws.js "        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); }" "        if (lk && lk === T) { }"
+kf ws.js "        if (lk && lk === T) tlPatch(o, n);" "        if (lk && lk === T) { }"
 # S15 先捲再放「回到最新」(鈕佔位,停在離底 29 px、不再跟)
 kf ws.js "    if (t) { tlEndMark(t); if (!tlKept" "    if (t) { if (!tlKept"
 # (c) 滑鼠滾輪一格平滑走完(5b560 (c);Andy「滾輪向上划動時會太快,要絲滑優雅」)
