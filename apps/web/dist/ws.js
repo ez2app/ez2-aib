@@ -610,6 +610,7 @@
     if (root.hasAttribute('data-outimg')) one(root); for (const e of root.querySelectorAll('img[data-outimg]')) one(e);
   }
   // 截圖放進頁面後才設 src(data: 不進 HTML 字串;重畫換新節點也補上)
+  // 新增節點連子孫一起算(aeb5c M2:整欄換新只算 1 會少報約 24 倍;跟 aeb5c perf1m 同一種數法)
   if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { if (!OUT_IMG.size) return; for (const m of ms) for (const nd of m.addedNodes) applyOutImg(nd); }).observe(document.documentElement, { childList: true, subtree: true });
   // ---------- 席輸出分段 end ----------
   const threadId = (a, b) => [a, b].sort().join('~');
@@ -10720,16 +10721,22 @@
   // 同 key 第幾個再加序號。HTML 跟上次一樣 ⇒ 不碰;不一樣 ⇒ 在舊節點上只改變的那幾處(tlMorph:屬性逐一比、文字節點改字、
   // 子節點同位置同標籤往下比),外層節點身分不變,串流中的那則只是文字變長;對不上的才換新。__h = 這一列上次畫的原樣(還沒套 data-sty)
   const tlKey = (c) => (c.nodeType === 1 ? c.outerHTML : '#' + c.nodeValue);
-  const TLM = { renders: 0, fresh: 0, kept: 0, morphed: 0, skipped: 0, hide: false }; // 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)
+  const TLM = { renders: 0, fresh: 0, kept: 0, morphed: 0, skipped: 0, hide: false, boxMorphed: 0 }; // 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)
   const TL_STATE = /\b(fold|open|on|unread|live|warn|stall|has-err|sel|hl|new)\b/g;
-  function tlRowKey(c, seen) {
+  const FK_CTL = /^(INPUT|TEXTAREA|SELECT)$/; // 輸入框類:值、勾選是活的,不照 HTML 判斷一不一樣 ⇒ 本身不配(整個換新);裡面有的那一塊每次都就地改(改到輸入框類就換新)
+  const fkCtl = (c) => c.nodeType === 1 && FK_CTL.test(c.tagName);
+  const fkHasCtl = (c) => c.nodeType === 1 && ['input', 'textarea', 'select'].some((t) => c.querySelectorAll(t).length > 0);
+  function tlRowKey(c, seen, plain) {
     let base;
-    if (c.nodeType !== 1) base = '#t';
-    else { const a = (n) => c.getAttribute(n); const k = a('data-mkey') || a('data-k') || a('data-pid') || a('data-th') || a('data-tlmore'); base = k != null ? 'k:' + k : 'c:' + c.tagName + '.' + String(a('class') || '').replace(TL_STATE, '').replace(/\s+/g, ' ').trim(); }
+    // 沒 key 的列(回合做完、事件行…)掛在前面最近那一則有 key 的列後面算序號:上限 200 從最前面掉一則時,後面沒 key 的列序號不整串位移、不被配到別處而整串搬動(39ac5 12-15 實量:超過 200 則後每次重畫搬約 30 則)
+    const at = plain ? '' : '@' + (seen.get('\u0000') || '');
+    if (c.nodeType !== 1) base = '#t' + at;
+    else { const a = (n) => c.getAttribute(n); const k = a('data-mkey') || a('data-k') || a('data-pid') || a('data-th') || a('data-tlmore'); if (k != null) { base = 'k:' + k; seen.set('\u0000', base); } else base = 'c:' + c.tagName + '.' + String(a('class') || '').replace(TL_STATE, '').replace(/\s+/g, ' ').trim() + at; }
     const n = seen.get(base) || 0; seen.set(base, n + 1); return base + '#' + n;
   }
   // 在舊節點 o 上改成新節點 n 的樣子;輸入框類換整個(值與焦點另有 fkSet 照顧);使用者自己點開的 details(open 屬性)不收
-  function tlMorph(o, n) {
+  function tlMorph(o, n, strict) {
+    o.__kids = null; // 這一層的子節點照位置換過:下次逐層配時不拿上次的名單判斷誰是別人塞的
     for (const at of [...n.attributes]) {
       if (at.name === 'data-sty') { if (o.__sty !== at.value) { o.setAttribute('data-sty', at.value); applySty(o); o.__sty = at.value; } continue; }
       if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
@@ -10738,7 +10745,7 @@
       if (n.hasAttribute(at.name)) continue;
       if (at.name === 'style' && n.hasAttribute('data-sty')) continue; // data-sty 套出來的
       if (at.name === 'src' && (n.hasAttribute('data-outimg') || n.hasAttribute('data-icimg'))) continue; // 截圖 / 圖示放進來後才設的
-      if (at.name === 'open' && o.tagName === 'DETAILS') continue; // 使用者自己點開的
+      if (at.name === 'open' && o.tagName === 'DETAILS' && !strict) continue; // 對話區:使用者自己點開的(整頁那幾層照新的,跟以前整塊換新一樣)
       o.removeAttribute(at.name);
     }
     const oc = [...o.childNodes], nc = [...n.childNodes];
@@ -10746,28 +10753,31 @@
       const a = oc[i], b = nc[i];
       if (!a) { o.appendChild(b); continue; }
       if (a.nodeType === 3 && b.nodeType === 3) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; continue; }
-      if (a.nodeType === 1 && b.nodeType === 1 && a.tagName === b.tagName && !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { tlMorph(a, b); continue; }
+      if (a.nodeType === 1 && b.nodeType === 1 && a.tagName === b.tagName && !FK_CTL.test(a.tagName)) { tlMorph(a, b, strict); continue; }
       o.replaceChild(b, a);
     }
     for (let i = nc.length; i < oc.length; i++) oc[i].remove();
   }
   function tlPatch(o, n) {
     if (TLM.hide) { TLM.skipped++; return 0; } // 蓋住的時間線(r40 群組清單開著):舊的留著,不換
-    const pool = new Map(), so = new Map(), sn = new Map();
-    for (const c of o.childNodes) pool.set(tlRowKey(c, so), c);
+    // 先照「掛在前面那則有 key 的列後面」配;配不到(例如最後那列跑著的,前面一直多新的)再照同類第幾個配
+    const pool = new Map(), pl = new Map(), so = new Map(), sp = new Map(), sn = new Map(), snp = new Map(), used = new Set();
+    for (const c of o.childNodes) { pool.set(tlRowKey(c, so), c); pl.set(tlRowKey(c, sp, true), c); }
     const seq = []; let fresh = 0, morphed = 0;
     for (const c of [...n.childNodes]) {
-      const k = tlRowKey(c, sn), h = tlKey(c), old = pool.get(k);
-      if (old && old.__h === h) { pool.delete(k); seq.push(old); continue; }
+      const h = tlKey(c), k2 = tlRowKey(c, snp, true); let old = pool.get(tlRowKey(c, sn));
+      if (!old || used.has(old)) old = k2[0] === 'k' ? null : pl.get(k2);
+      if (old && used.has(old)) old = null;
+      if (old && old.__h === h) { used.add(old); seq.push(old); continue; }
       if (old && old.nodeType === c.nodeType && (c.nodeType !== 1 || old.tagName === c.tagName)) {
-        pool.delete(k);
+        used.add(old);
         if (c.nodeType === 1) tlMorph(old, c); else old.nodeValue = c.nodeValue;
         old.__h = h; seq.push(old); morphed++; continue;
       }
       c.__h = h; seq.push(c); fresh++;
     }
     const keep = new Set(seq);
-    for (const c of [...o.childNodes]) if (!keep.has(c)) c.remove();
+    for (const c of [...o.childNodes]) if (!keep.has(c) && !(c.nodeType === 1 && c.getAttribute('data-tlend') != null)) c.remove(); // 「回到最新」鈕不在 HTML 裡(tlEndMark 畫完才補在最後):留著,不每次拿掉再補
     for (let i = 0; i < seq.length; i++) if (o.childNodes[i] !== seq[i]) o.insertBefore(seq[i], o.childNodes[i] || null);
     TLM.renders++; TLM.fresh += fresh; TLM.morphed += morphed; TLM.kept += seq.length - fresh - morphed;
     return fresh;
@@ -10775,8 +10785,7 @@
   function fkSet(root, html, F, T) {
     fkSet.t = false;
     const keeps = [F, T].filter((k) => k && k.x.isConnected && root.contains(k.x));
-    if (!keeps.length) { root.innerHTML = html; return false; }
-    const tmp = document.createElement(root.tagName); tmp.innerHTML = html;
+    const tmp = document.createElement(root.tagName); tmp.innerHTML = html; // 沒有要留的焦點框 / 捲動節點也照下面逐層配(9ad07 12-15:整頁每次重畫都不整塊換新)
     const up = (n, top) => { const p = []; for (let c = n; c && c !== top; c = c.parentElement) p.unshift(c); return p; };
     const plans = [];
     for (const k of keeps) {
@@ -10788,19 +10797,36 @@
     const map = new Map(), rev = new Map(), leaf = new Map();
     for (const P of plans) for (let i = 0; i < P.po.length; i++) {
       const o = P.po[i], n = P.pn[i];
-      if ((map.has(o) && map.get(o) !== n) || (rev.has(n) && rev.get(n) !== o)) { root.innerHTML = html; return false; } // 兩條路對到不同的新節點
+      if ((map.has(o) && map.get(o) !== n) || (rev.has(n) && rev.get(n) !== o)) { root.innerHTML = html; root.__kids = null; return false; } // 兩條路對到不同的新節點
       map.set(o, n); rev.set(n, o); if (i === P.po.length - 1) leaf.set(o, P.k);
     }
-    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; return false; } // 留下的節點裡面還有另一個要留的:不處理
-    if (!plans.length) { root.innerHTML = html; return false; }
+    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; root.__kids = null; return false; } // 留下的節點裡面還有另一個要留的:不處理
     const merge = (op, np) => {
-      for (const c of [...op.childNodes]) if (!map.has(c)) c.remove(); // 這一層只留要留的(框沒離開頁面,焦點、捲動不動)
-      const seq = [...np.childNodes].map((c) => rev.get(c) || c);
-      const kept = seq.filter((c) => map.has(c)), now = [...op.childNodes];
-      if (kept.length !== now.length || kept.some((c, i) => c !== now[i])) return false; // 留下的順序變了:要搬節點,不做
-      let cur = null;
-      for (const c of seq) { if (map.has(c)) { cur = c; continue; } op.insertBefore(c, op.childNodes[cur ? Array.prototype.indexOf.call(op.childNodes, cur) + 1 : 0] || null); cur = c; }
-      for (const o of kept) {
+      // 9ad07 12-15(aeb5c 實量 r40 框:.lcol 整欄、.rcol、.pp、#atpop 每次重畫都整塊換新,首分鐘約 10 萬個節點):
+      // 每一層不在路上的兄弟都照 key 配上次的節點(tlRowKey)。跟畫面上現在的樣子(outerHTML)一樣、裡面又沒有輸入框類 ⇒ 不碰;
+      // 不一樣 ⇒ 在舊節點上改成新的樣子(tlMorph 嚴格版:屬性、details 的 open 都照新的;輸入框類整個換新),結果跟以前整塊換新一樣,只是節點不重建
+      // 別的程式(r40 疊層:.frh / .rm / 群組清單…)塞進來的節點:上次畫完這一層沒有它、新的 HTML 裡也沒有同 key 的 ⇒ 不是我們畫的,留在原位不拿掉
+      // (以前每次重畫拿掉、疊層再放回去,aeb5c 實量 r40 框每分鐘約 1.2 萬個)
+      const same = new Map(), sameRev = new Map(), pool = new Map(), so = new Map(), sn = new Map(), nk = new Map(), fo = new Set(), kids = op.__kids;
+      for (const c of np.childNodes) if (!rev.has(c)) nk.set(c, tlRowKey(c, sn));
+      const nks = new Set(nk.values());
+      for (const c of op.childNodes) { if (map.has(c)) continue; const k = tlRowKey(c, so); if (kids && !kids.has(c) && !nks.has(k)) { fo.add(c); continue; } if (!fkCtl(c)) pool.set(k, c); }
+      for (const [c, k] of nk) { if (fkCtl(c)) continue; const o = pool.get(k); if (o && o.nodeType === c.nodeType && (c.nodeType !== 1 || o.tagName === c.tagName)) { pool.delete(k); same.set(o, c); sameRev.set(c, o); } }
+      const pathNow = [...op.childNodes].filter((c) => map.has(c)), pathNew = [...np.childNodes].map((c) => rev.get(c)).filter(Boolean);
+      if (pathNow.length !== pathNew.length || pathNow.some((c, i) => c !== pathNew[i])) return false; // 路上的節點順序變了:要搬它們(焦點、捲動會掉),不做
+      for (const c of [...op.childNodes]) if (!map.has(c) && !same.has(c) && !fo.has(c)) c.remove(); // 這一層只留要留的(框沒離開頁面,焦點、捲動不動)
+      for (const [o, n] of same) {
+        if (n.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) { o.nodeValue = n.nodeValue; TLM.boxMorphed++; } continue; }
+        const h = n.outerHTML; // 上次畫的一樣(__h)、畫完之後也沒被別的程式改過(__l = 畫完當下的樣子)⇒ 不碰。屬性順序就地改後會跟新 HTML 不同,所以不直接比 h
+        if (!fkHasCtl(n) && o.__h === h && o.outerHTML === o.__l) continue;
+        tlMorph(o, n, true); TLM.boxMorphed++; o.__h = h; o.__l = o.outerHTML;
+      }
+      const seq = [...np.childNodes].map((c) => rev.get(c) || sameRev.get(c) || c);
+      let next = null; // 從後往前排:路上的節點不動,其他的放到下一個的前面(位置已對就不動)
+      const nx = (c) => { let x = c.nextSibling; while (x && fo.has(x)) x = x.nextSibling; return x; }; // 別人的節點不算(不跟它搶位置)
+      for (let i = seq.length - 1; i >= 0; i--) { const c = seq[i]; if (!map.has(c) && (c.parentNode !== op || nx(c) !== next)) op.insertBefore(c, next); next = c; }
+      op.__kids = new Set(seq);
+      for (const o of pathNow) {
         const n = map.get(o), lk = leaf.get(o);
         fkSync(o, n, !!lk && lk === F);
         if (lk && lk === T) tlPatch(o, n); // 捲動節點留著,裡面只換變了的那幾則(tlPatch)
@@ -10808,7 +10834,7 @@
       }
       return true;
     };
-    if (merge(root, tmp) === false) { root.innerHTML = html; return false; }
+    if (merge(root, tmp) === false) { root.innerHTML = html; root.__kids = null; return false; }
     fkSet.t = plans.some((P) => P.k === T); // 捲動節點有沒有留下(render 用)
     return plans.some((P) => P.k === F);
   }
@@ -16688,7 +16714,7 @@
     // 整頁真實記憶體:跨來源隔離的頁才量得到(aibd 加 COOP / COEP 之後);結果給下一筆用
     try { if (typeof self !== 'undefined' && self.crossOriginIsolated && performance.measureUserAgentSpecificMemory) performance.measureUserAgentSpecificMemory().then((m) => { PERF.mem = perfMb(m.bytes); }, () => {}); } catch (e) { /* 量不到就留 null */ }
   }
-  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { for (const m of ms) PERF.nodes += m.addedNodes.length; }).observe(document.documentElement, { childList: true, subtree: true });
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { for (const m of ms) for (const x of m.addedNodes) PERF.nodes += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); }).observe(document.documentElement, { childList: true, subtree: true });
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) PERF.long += e.duration; }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* 不支援 longtask 的瀏覽器:卡住毫秒寫 0 */ }
   setInterval(perfTick, PERF_GAP);
   window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { renders: PERF.r, nodes: PERF.nodes, long_ms: Math.round(PERF.long), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
