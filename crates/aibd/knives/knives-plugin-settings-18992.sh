@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# PZ1–PZ16 (18992 12-16; 9ad07 12-16 plugin_settings, DESIGN-plugin-settings-18992-1216-r1): a
+# PZ1–PZ17 (18992 12-16; 9ad07 12-16 plugin_settings, DESIGN-plugin-settings-18992-1216-r1): a
 # plugin's settings take only the values of each field's kind and bounds; a patch with one bad or
 # unknown field writes none; owner_when is refused (409 owner_check_not_built) and only for its
 # value; a stale revision is 409; null is the default again; a value the table no longer takes
 # reads as the default; a broken file is never overwritten; a plugin with no table is 404; the
 # acts answer the built-in page in this pairing only; the stuck alert's minutes are int 5–240,
-# default 20 (b58db 12-16).
+# default 20 (b58db 12-16); while a preview runs dry the read runs and the write does not (9ad07).
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/plugin_settings.rs
@@ -55,3 +55,7 @@ page '            if settings_from_user_page || page.carried {' '            if 
 acts '    kind: Kind::Int { min: 5, max: 240 },' '    kind: Kind::Int { min: 5, max: 241 },'
 # PZ16 the stuck alert's default not b58db's (reason: stuck_alert_table)
 acts '    default: "20",' '    default: "15",'
+# PZ17 the settings read refused while a preview runs dry (reason: dry_read_refused)
+python3 -I scripts/knife.py crates/aibd/src/dryrun.rs $'    crate::plugin_settings::GET,\n    STATE,' '    STATE,' \
+  --expect-fail plugin_settings::tests::an_act_names_a_plugin_with_settings_and_its_fields_only \
+  -- cargo test -p aibd --locked --lib plugin_settings::tests::an_act_names_a_plugin_with_settings_and_its_fields_only

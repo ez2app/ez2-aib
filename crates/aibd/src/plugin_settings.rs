@@ -649,6 +649,15 @@ mod tests {
             "reason: stuck_alert_table"
         );
         assert!(t[0].owner_when == OwnerWhen::Never);
+        // 9ad07 12-16: while a preview runs dry the read runs, the write does not
+        assert!(
+            !crate::dryrun::refused_unlisted(Some(GET), true),
+            "reason: dry_read_refused"
+        );
+        assert!(
+            crate::dryrun::refused_unlisted(Some(SET), true),
+            "reason: dry_write_runs"
+        );
         let g = |b: Value| parse_get(&b).err().map(|r| (r.0, r.1));
         assert_eq!(
             g(json!({"type": GET, "id": "no-such"})),
