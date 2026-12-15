@@ -61,6 +61,10 @@ w "    if (renderSoft.q) return;" "    return renderSoftNow();"
 w "    if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame(renderSoft.q); else clearTimeout(renderSoft.q); renderSoft.q = 0; } // 排著的 renderSoft 這次一起畫掉" "    // 排著的 renderSoft 這次一起畫掉"
 # TP29 收件匣先回來就先畫一次,下面那批回來再畫一次(inbox_waits_for_bg_batch)
 w "        if (!S.bgBusy) renderSoft(); // 第 4 片" "        renderSoft(); // 第 4 片"
+# TP30 r40 對話框又畫看不到的左右欄(r40_frame_no_side_cols)
+w '      ? `<div class="upper">${ctrPanel}</div>`' '      ? `<div class="upper"><div class="lcol"></div>${ctrPanel}</div>`'
+# TP31 r40 對話框又畫看不到的頂列(r40_frame_no_side_cols)
+w "    const topBar = useNewUi || R40_FRAME ? '' :" "    const topBar = useNewUi ? '' :"
 # TP23 席窗往上看時,新的一段進來,原本開著的最新一段照樣收(sf_reading_up_keeps_open)
 w "if (was[scope] && was[scope] !== newest) { if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; }" "if (was[scope] && was[scope] !== newest) { delete O[was[scope]]; }"
 # TP24 回到最新不還原往上看時留開的段(sf_back_to_end_folds_kept)
