@@ -39,7 +39,7 @@ function bub(m,first){const id=sid(m),me=id==='andy',r=m.re&&PO.find((x)=>x.id==
 function mini(m,solo){const id=sid(m),k=solo?m.id:key(m),T=m.t&&!solo?PO.filter((x)=>x.t===k):[m],s=m.t&&!solo&&T.find((x)=>x.kind==='sum'),im=T.flatMap((x)=>x.imgs||[])[0];
  return `<button class="gz-o" data-gzopen="${E(k)}" title="點一下打開">${av(id,'s')}<b>${E(name(id))}</b>${m.t&&!solo?'<em>遇事不決</em>':''}<span>${E(bare(m.body)||'圖片')}${s?` → ${T.length-2} 席已回,${E(one(s.body))}`:''}</span>${im?`<img src="${img(im)}" alt="">`:''}<i>${solo||!m.t?moods(m).map((v)=>E(v[0])).join(''):''}</i><time>${hm(m.created)}</time></button>`}
 const sig=new Map();
-function draw(){const near=atEnd(),rows=[];let p=null,d='';
+function draw(){const near=atEnd(),rows=[];let p=null,d='';if(window.__olderHas&&window.__olderHas()){const w=window.__olderBusy&&window.__olderBusy();rows.push({id:'older',c:'gz-older',h:`<button type="button" data-gzolder${w?' disabled':''}>${w?'讀取中…':'看更早的對話'}</button>`})}
  for(const m of PO){const k=key(m),o=off.has(k),dd=day(m.created);if(dd!==d){d=dd;rows.push({id:'d'+dd,c:'gz-d',h:`<span>${dd}${window.__GROUPDEMO?' · 示範對話':''}</span>`});p=null}
   if(o){if(m.t&&PO.find((x)=>x.t===k)!==m)continue;rows.push({id:m.id,k,c:'gz-p min',h:mini(m)});p=null;continue}
   if(m.t&&off.has(m.id)){rows.push({id:m.id,k,c:'gz-p min',h:mini(m,true)});p=null;continue}

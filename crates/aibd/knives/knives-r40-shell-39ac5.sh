@@ -274,6 +274,20 @@ k r40-data.js "P.rev = (await pinGet(k)).revision; return put();" "return put();
 k r40-data.js "o = has ? Date.parse(p.last_open_at || '') || 0 : at;" "o = at;"
 # RS129 寬度變了每區跳回別的位置(看到的卡不見)(r40_regen_equals_dist 先咬;r40_zone_cols_keep_place)
 k shell.js "if(ZN[key]&&ZN[key]!==per)ZP[key]=Math.floor((ZP[key]||0)*ZN[key]/per);" ""
+# RS168 鎖定時左欄面板 / 整頁 / 功能四顆沒收起(r40_regen_equals_dist 先咬;r40_lock_hides_lbp)
+k shell.js "closePick();close();lbClose(false);lbFullX();fxShut();draw();" "closePick();close();draw();"
+# RS169 鎖定期間 #lbp 沒 inert,鍵盤還按得到(r40_regen_equals_dist 先咬;r40_lock_hides_lbp)
+k shell.js "inert=true;lbInert(true);" "inert=true;"
+# RS170 鎖定畫面層數比左欄面板低(r40_lock_hides_lbp)
+k r40-extra.css ".lockov{z-index:70}" ".lockov{z-index:15}"
+# RS171 捲動時面板不跟著 .who(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
+k shell.js "document.addEventListener('scroll',lbQ,{capture:true,passive:true});" ""
+# RS172 .who 大小變了面板不重算(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
+k shell.js "LBW=n;lbRO.observe(n)}" "LBW=n}"
+# RS173 左欄收成小圖示面板還開著、蓋到輸入區(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
+k shell.js "if(LBC)lbClose(false);else p.classList.remove('up');return}" "}"
+# RS174 每次捲動都排一格重算(沒節流)(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
+k shell.js "if(LBC&&!LBQ)LBQ=requestAnimationFrame" "LBQ=requestAnimationFrame"
 # RS150 自訂格子:「等你決定」不在第一(r40_slots_you_first)
 k r40-aislots.js "    const order = ['you'];" "    const order = [];"
 # RS151 自訂格子:3 秒內就搬家(r40_slots_wait_3s)
@@ -310,20 +324,36 @@ k r40-aislots.js "Promise.all([one(''), one('-still')])" "Promise.all([one(''), 
 k r40-aislots.js "u.s = st.d || ''; u.busy = false;" "u.s = st.d || a.d || ''; u.busy = false;"
 # RS167 自訂格子:靜止版裡還會動也照收(r40_slots_upload_still_only)
 k r40-aislots.js "(k && MOVES.test(r.t) ?" "(false && MOVES.test(r.t) ?"
-# RS168 鎖定時左欄面板 / 整頁 / 功能四顆沒收起(r40_regen_equals_dist 先咬;r40_lock_hides_lbp)
-k shell.js "closePick();close();lbClose(false);lbFullX();fxShut();draw();" "closePick();close();draw();"
-# RS169 鎖定期間 #lbp 沒 inert,鍵盤還按得到(r40_regen_equals_dist 先咬;r40_lock_hides_lbp)
-k shell.js "inert=true;lbInert(true);" "inert=true;"
-# RS170 鎖定畫面層數比左欄面板低(r40_lock_hides_lbp)
-k r40-extra.css ".lockov{z-index:70}" ".lockov{z-index:15}"
-# RS171 捲動時面板不跟著 .who(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
-k shell.js "document.addEventListener('scroll',lbQ,{capture:true,passive:true});" ""
-# RS172 .who 大小變了面板不重算(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
-k shell.js "LBW=n;lbRO.observe(n)}" "LBW=n}"
-# RS173 左欄收成小圖示面板還開著、蓋到輸入區(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
-k shell.js "if(LBC)lbClose(false);else p.classList.remove('up');return}" "}"
-# RS174 每次捲動都排一格重算(沒節流)(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
-k shell.js "if(LBC&&!LBQ)LBQ=requestAnimationFrame" "LBQ=requestAnimationFrame"
+# RS130 有新貼文還是整串重讀(r40_thread_poke_reads_new)
+k r40-chat-data.js "pokeT = 0; pull('new'); }, 300); };" "pokeT = 0; pull(); }, 300); };"
+# RS131 新貼文超過一段(more_after)只拿到第一段(r40_thread_after_new_only)
+k r40-chat-data.js "if (!t.more_after || !P.length) break;" "break;"
+# RS132 整串讀把往上讀過的舊貼文丟掉(r40_thread_full_keeps_older)
+k r40-chat-data.js "RAW.splice(i, RAW.length - i, ...P);" "RAW.length = 0; RAW.push(...P);"
+# RS133 舊 aibd(沒有 thread_after)也送 ?after=(r40_thread_after_fallback)
+k r40-chat-data.js "canAfter = Array.isArray(r) && r.includes('thread_after');" "canAfter = true;"
+# RS134 看更早的對話接到最後面(r40_thread_older_pages)
+k r40-chat-data.js "RAW.unshift(...(t.posts || [])" "RAW.push(...(t.posts || [])"
+# RS135 讀到舊貼文當成新訊息(捲到最下面、算未讀)(r40_thread_older_pages)
+k r40-chat-data.js "window.__grp.changed(isNew && fresh.length > 0," "window.__grp.changed(fresh.length > 0,"
+# RS136 共同對話沒有「看更早的對話」(r40_regen_equals_dist 先咬;r40_thread_poke_reads_new)
+k chat-group40.js "rows.push({id:'older'," "void({id:'older',"
+# RS137 「看更早的對話」按了被對話框自己的點擊擋掉(冒泡階段才聽)(r40_thread_poke_reads_new)
+k r40-chat-data.js "window.__older(); } }, true);" "window.__older(); } });"
+# RS138 頭像小卡又出現 dgrs(權限沒換成白話)(r40_avatar_card_fields)
+w "const avcMode = (m) => { try { return apModeOf(m)[0]; } catch (e) { return ''; } };" "const avcMode = (m) => m;"
+# RS139 頭像小卡又出現 claude-opus-5-5(內部 id)(r40_avatar_card_fields)
+w "    if (!l) return b;" "    l = id; if (!l) return b;"
+# RS140 r40 對話框又回到一條式 @名字 · claude · dgrs ·…(r40_avatar_card_behaviour)
+w "const card = !tipOverride && AVC_ON() ? avcData(s, code) : null;" "const card = null;"
+# RS141 滑過馬上跳出(沒有等 300 ms)(r40_avatar_card_behaviour)
+w "AVC_T = setTimeout(() => avcShow(el), 300);" "avcShow(el);"
+# RS142 按 Esc 收不掉(r40_avatar_card_behaviour)
+w "if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }" "if (false) { off(); }"
+# RS143 r40 輸入框提示字又帶 @、供應商、模式(r40_placeholder_name_only)
+w "const phWho = (s) => (AVC_ON() ? avcName(s) : '@' + seatName(s));" "const phWho = (s) => ('@' + seatName(s));"
+# RS144 舊頁提示字也被改成只有名字(r40_placeholder_name_only)
+w "const phWho = (s) => (AVC_ON() ? avcName(s) : '@' + seatName(s));" "const phWho = (s) => (avcName(s));"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

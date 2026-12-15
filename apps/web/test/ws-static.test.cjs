@@ -2594,7 +2594,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // r9-2(MOCK-cmdbar):按鈕列只留三顆 ——「等你決定 (n)」「待審訊息 (n)」「常用指令 ▴」;回報 / 交接 / 停手 / 總結收進常用指令
   // r10(DECISION-onerow ①):併成一行 ——「📸 截圖 | 待決 | 訊息 | 指令」
   ok(ws.includes('      ${seatAnew(s)}<div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
-  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 \$\{esc\(phWho\(s\)\)\} 說…/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -13795,6 +13795,66 @@ lateChecks.push((async () => {
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
   }
 }
+  // 讀串只拿新的(39ac5 12-16,18992 §2a thread_after):有新貼文只讀 ?after=、整串讀只換最新那一頁、往上讀 ?cursor= 一段一段接;舊 aibd 照整串讀(在 vm 裡實跑)
+  lateChecks.push((async () => {
+    const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), cg = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8');
+    const i = cd.indexOf('  const RAW = [];'), j = cd.indexOf("  addEventListener('click', (e) => { const x = e.target.closest && e.target.closest('[data-gzolder]');");
+    const run = async (reads, script) => {
+      const P = (id) => ({ message_id: id }), calls = [], ch = [];
+      const bx = { calls, ch, P, setTimeout: (f) => f(), requestAnimationFrame: (f) => f(), console: { warn: () => {} }, window: {} };
+      bx.window.__grp = { box: { scrollHeight: 100, scrollTop: 0, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0 }) }, changed: (a, b) => ch.push(!!a) };
+      bx.api = async (m, u) => { calls.push(u.replace('/api/v1/threads/t_1', '') || '/'); const r = script(u); if (r instanceof Error) throw r; return r; };
+      bx.reads = reads; vm.createContext(bx);
+      vm.runInContext(`let tid = 't_1', sig = '', busy = false; const PO = [], MEM = new Set(), SE = []; const missing = () => [], openThread = async () => {}, wsSay = () => {};
+        const toLocal = (p) => ({ id: p.message_id, reads: {}, calls: [], rx: [] }); const window = this.window;
+        const api = (m, u) => u === '/api/v1/version' ? Promise.resolve({ capabilities: { reads: this.reads } }) : this.api(m, u);
+        ${cd.slice(i, j)}
+        this.pull = pull; this.PO = PO; this.st = () => ({ NX, n: RAW.length });`, bx);
+      return bx;
+    };
+    const ids = (bx) => bx.PO.map((m) => m.id).join();
+    // 1. 有 thread_after:整串 → 只拿新的(more_after 接著拿)→ 看更早的 → 整串只換最新那一頁(往上讀過的留著)
+    const T = { '/api/v1/threads/t_1': { posts: ['q1', 'q2', 'q3'].map((x) => ({ message_id: x })), next: 'q1', members: [] } };
+    const a = await run(['thread_after'], (u) => T[u] || { '/api/v1/threads/t_1?after=q3': { posts: [{ message_id: 'q4' }], after: 'q3', more_after: true }, '/api/v1/threads/t_1?after=q4': { posts: [{ message_id: 'q5' }], after: 'q4' }, '/api/v1/threads/t_1?cursor=q1': { posts: [{ message_id: 'q0a' }, { message_id: 'q0b' }] } }[u] || new Error('?' + u));
+    await a.pull(); const s1 = ids(a) + '|' + a.st().NX;
+    await a.pull('new'); const s2 = ids(a), c2 = a.calls.slice(1).join(), n2 = a.ch.slice(-1)[0];
+    await a.window.__older(); const s3 = ids(a) + '|' + a.window.__olderHas() + '|' + a.ch.slice(-1)[0];
+    T['/api/v1/threads/t_1'] = { posts: ['q3', 'q4', 'q5', 'q6'].map((x) => ({ message_id: x })), next: 'q2', members: [] };
+    await a.pull(); const s4 = ids(a) + '|' + a.st().NX;
+    T['/api/v1/threads/t_1'] = { posts: ['q300', 'q301'].map((x) => ({ message_id: x })), next: 'q299', members: [] };
+    await a.pull(); const s5 = ids(a) + '|' + a.st().NX;
+    ok(s1 === 'q1,q2,q3|q1' && s2 === 'q1,q2,q3,q4,q5' && c2 === '?after=q3,?after=q4' && n2 === true, 'reason: r40_thread_after_new_only ' + JSON.stringify({ s1, s2, c2, n2 }));
+    ok(s3 === 'q0a,q0b,q1,q2,q3,q4,q5|false|false' && a.calls.includes('?cursor=q1'), 'reason: r40_thread_older_pages ' + s3);
+    ok(s4 === 'q0a,q0b,q1,q2,q3,q4,q5,q6|null' && s5 === 'q300,q301|q299', 'reason: r40_thread_full_keeps_older ' + JSON.stringify({ s4, s5 }));
+    // 2. 舊 aibd(reads 沒有 thread_after):有新貼文也走整串讀;after 那則找不到(404)⇒ 這一次整串讀
+    const o = await run([], (u) => T[u] || new Error('?' + u));
+    await o.pull(); await o.pull('new');
+    const g = await run(['thread_after'], (u) => T[u] || Object.assign(new Error('after_not_found'), { status: 404 }));
+    await g.pull(); await g.pull('new');
+    ok(o.calls.join() === '/,/' && g.calls.join() === '/,?after=q301,/', 'reason: r40_thread_after_fallback ' + JSON.stringify([o.calls, g.calls]));
+    ok(cd.includes("window.__r40Poke = () => { if (pokeT) return; pokeT = setTimeout(() => { pokeT = 0; pull('new'); }, 300); };") && cd.includes("e.stopPropagation(); window.__older(); } }, true);") && cg.includes("rows.push({id:'older',c:'gz-older',h:`<button type=\"button\" data-gzolder${w?' disabled':''}>${w?'讀取中…':'看更早的對話'}</button>`})") && read('apps/web/tools/r40-chat.mjs').includes("'C31'"), 'reason: r40_thread_poke_reads_new');
+  })());
+// 頭像小卡(39ac5 12-16,Andy 經 9ad07):r40 對話框裡滑過頭像 = 兩行小卡(名字 + 對客模型名 / 權限白話 + 席碼),不出現 dgrs、claude-opus-5-5、@(在 vm 裡實跑)
+{
+  const i = ws.indexOf('  const AVC_ON = () =>'), j = ws.indexOf('  let AVC = null;', i);
+  const bx = { S: { version: { capabilities: { providers: [{ id: 'claude', models: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5(內建別名)' }] }] } } }, brandName: (p) => ({ claude: 'Claude', codex: 'Codex' }[p] || ''),
+    apModeOf: (m) => ({ safe: ['討論研究'], dgrs: ['完全權限'], work: ['沙盒開發'] }[m] || [m]), document: { documentElement: { dataset: { frame: 'r40' } } } };
+  vm.createContext(bx); vm.runInContext(ws.slice(i, j) + '\nthis.D = avcData; this.T = avcText; this.on = AVC_ON;', bx);
+  const a = bx.D({ seat_id: 'seat_9ad0767f8dc2bb6e', display: 'AIB2整合統籌 · claude · dgrs', name: 'AIB2整合統籌', provider: 'claude', mode: 'dgrs', model: 'claude-opus-5-5' }, '9ad07');
+  const b = bx.D({ seat_id: 'seat_x', display: '甲 · codex · safe · 12345', provider: 'codex', mode: 'safe', model: 'gpt-5.2-codex' }, '12345');
+  bx.S.version = null; const c = bx.D({ seat_id: 'seat_y', display: '乙 · claude · work', provider: 'claude', mode: 'work', model: 'claude-opus-5-5' }, 'abcde');
+  const all = [a, b, c].map(bx.T).join(' | ');
+  ok(JSON.stringify(a) === '{"n":"AIB2整合統籌","m":"Claude Opus 5.5","p":"完全權限","c":"9ad07"}' && b.n === '甲' && b.m === 'GPT 5.2 Codex' && b.p === '討論研究' && c.m === 'Claude Opus 5.5' && c.p === '沙盒開發' && bx.on() === true, 'reason: r40_avatar_card_fields ' + JSON.stringify([a, b, c]));
+  ok(!/dgrs/.test(all) && !/claude-opus-5-5|gpt-5\.2-codex/.test(all) && !all.includes('@') && (all.match(/Claude/g) || []).length === 2, 'reason: r40_avatar_card_words ' + all);
+  ok(ws.includes("    const card = !tipOverride && AVC_ON() ? avcData(s, code) : null;") && ws.includes("${card ? '' : `<span class=\"tip\">${esc(tip)}</span>`}") && ws.includes('AVC_T = setTimeout(() => avcShow(el), 300);') && ws.includes("if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }") && ws.includes("document.addEventListener('focusin', (e) => { const el = avcAt(e.target); if (el) later(el); else off(); });") && ws.includes('let x = r.left, y = r.top - h - 6;'), 'reason: r40_avatar_card_behaviour');
+  // 輸入框提示字:r40 只寫名字,舊頁照舊
+  bx.seatName = (s) => String(s.display || s.name || s.seat_id); vm.runInContext('this.W = phWho;', bx);
+  const S9 = { seat_id: 'seat_9', display: 'AIB2整合統籌 · claude · dgrs', name: 'AIB2整合統籌', provider: 'claude', mode: 'dgrs' }, w40 = bx.W(S9);
+  bx.document.documentElement.dataset.frame = ''; const wOld = bx.W(S9); bx.document.documentElement.dataset.frame = 'r40';
+  ok(w40 === 'AIB2整合統籌' && wOld === '@AIB2整合統籌 · claude · dgrs' && ws.includes('placeholder="只對 ${esc(phWho(s))} 說…') && !ws.includes('placeholder="只對 @'), 'reason: r40_placeholder_name_only ' + w40 + ' / ' + wOld);
+  const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+  ok(xc.includes('.avcard{position:fixed;') && xc.includes('pointer-events:none') && xc.includes('html[data-frame=r40] .lg[data-avc]:focus-visible{outline:'), 'reason: r40_avatar_card_css');
+}
 // r40 流程層的資料(aeb5c 12-15,DESIGN-r40-flowdata-aeb5c-1215 r1):真檔 r40-flow-data.js 在 vm 裡實跑。
 // aibd 用 fixtures/r40-flow/dev-flow-reads.json(/tmp 測試 aibd 抓下來的 dev-flow 讀法回答)。轉出來的 R 要和 r40b 的 R 同形狀，不能有 r40b 的假資料。
 {
@@ -14187,7 +14247,8 @@ lateChecks.push((async () => {
   U.dlg(); await new Promise((r) => setTimeout(r, 10));
   const h = U._html();
   ok(h.includes('<b>v1</b>') && h.includes('<b>v2</b>') && !h.includes('evil.example') && h.includes('<pre>ab &lt;i&gt;</pre>') && h.includes('這些說明沒有簽章') && (h.match(/<li/g) || []).length === 3 && h.includes('會停下 3 個開著的 AI 席') && h.includes('其中管主機的 1 個') && h.includes('data-r40updgo>按指紋升級</button>') && h.includes('data-upd="close"') && !h.includes('data-todo="ver.next"'), 'reason: r40_upd_dialog_not_ws ' + h);
-  await U._go(); await new Promise((r) => setTimeout(r, 30));
+  // 39ac5 12-16(9ad07:時段紅,四次紅一次):poll 走真的計時器(1ms)+ 兩次 await,機器忙時 30ms 等不完 ⇒ 等到「升級完成」畫出來(最多 3 秒)再斷言
+  await U._go(); for (let k = 0; k < 300 && !(calls.filter((c) => c === 'update_status').length >= 2 && U._html().includes('升級完成')); k++) await new Promise((r) => setTimeout(r, 10));
   ok(JSON.stringify(own) === '[{"type":"update_apply","body":{"backup":true}}]' && calls.filter((c) => c === 'update_status').length === 2 && /class="ok">重啟/.test(U._html()) && U._html().includes('升級完成'), 'reason: r40_upd_apply_flow ' + JSON.stringify([own, calls]) + U._html());
   ok(rd.includes("up.src = 'r40-upd.js';") && rd.includes('upDlg = window.r40upd.dlg;') && rd.includes('if (window.r40upd) updHook(); else window.__r40updHook = updHook;') && up.includes('if (window.__r40updHook) window.__r40updHook();') && !/\bdraw\(|render\(|localStorage|style=/.test(up), 'reason: r40_upd_not_hooked');
 })());

@@ -110,6 +110,8 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .zpg{justify-content:flex-end;margin:8px 0 0}.zpg span{min-width:52px;text-align:center;color:var(--dim);font-size:13px}
 .ppin[aria-pressed=true]{color:var(--gold)}
 [data-keep=ai],[data-keep=proj]{scrollbar-gutter:stable}
+/* 39ac5 12-16(9ad07 q_dd91647ac8fc439c):鎖定畫面要在全部上面。原本 15,左欄面板 #lbp 30、面板開著時底排 .lbb 31、整頁 .lbfull 45、左上字牌的卡 60 都會浮在鎖定上面 */
+.lockov{z-index:70}
 /* 「AI 在做什麼」自訂格子(39ac5 12-16;r40-slots.js、chat-room40 C32;色由 r40-slotpal.js 算,--cc 底 / --ct 字 / --cl 虛線框) */
 .rm .rmc[tabindex]{position:relative}
 .rm .rmc[draggable=true]{cursor:grab}
@@ -171,8 +173,18 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .rmdlg .rdbt .rdok{background:var(--gold);border-color:var(--gold);color:var(--gold-deep,#231a05);font-weight:700}
 .rmdlg .rdbt .rddel{margin-right:auto;color:var(--red,#ff6257);border-color:color-mix(in srgb,var(--red,#ff6257) 50%,transparent)}
 .rmdlg button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-/* 39ac5 12-16(9ad07 q_dd91647ac8fc439c):鎖定畫面要在全部上面。原本 15,左欄面板 #lbp 30、面板開著時底排 .lbb 31、整頁 .lbfull 45、左上字牌的卡 60 都會浮在鎖定上面 */
-.lockov{z-index:70}
+/* 共同對話最上面「看更早的對話」(39ac5 12-16,r40-chat C31):往前讀一段 */
+.gz-older{display:flex;justify-content:center;margin:10px 0 6px}
+.gz-older button{border:1px solid var(--line,#3a3d44);background:none;color:var(--dim,#9aa0a6);border-radius:30px;padding:6px 16px;font-size:13.5px;cursor:pointer}
+.gz-older button:hover:not(:disabled){color:inherit;border-color:var(--gold,#e8b83a)}
+.gz-older button:disabled{opacity:.6;cursor:default}
+/* 頭像小卡(39ac5 12-16,ws.js avcShow):兩行,浮在頭像上方,不蓋訊息內文;r40 對話框裡舊的一條式 .tip 不用 */
+.avcard{position:fixed;z-index:60;max-width:320px;padding:7px 11px;border-radius:10px;border:1px solid var(--gold,#e8b83a);background:#0c0d10;color:var(--text,#e8e6e1);box-shadow:0 6px 18px rgba(0,0,0,.45);pointer-events:none;line-height:1.45}
+.avcard[hidden]{display:none}
+.avcard .avc1{display:flex;align-items:baseline;gap:8px;white-space:nowrap}.avcard .avc1 b{font-size:13.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis}.avcard .avc1 span{font-size:12.5px;color:var(--gold2,#f6d778)}
+.avcard .avc2{display:flex;gap:8px;font-size:11.5px;color:var(--dim,#9aa0a6)}.avcard .avc2 code{font:11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--dim,#9aa0a6);opacity:.85}
+:root[data-theme=light] .avcard{background:#fff;color:#1a1a1a;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e8b83a);outline-offset:2px}
 /* aeb5c 12-16 共用檢查燈(r40-lamp.js):只有 r40-lamp-pass 是綠;跳過 / 還沒跑 / 讀不到 / 不是這一版 / 作者說通過 一律灰，字和符號照畫 */
 .r40-lamp{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:16px;white-space:nowrap;color:var(--dim,#9a9a9a)}
 .r40-lamp i{font-style:normal}
