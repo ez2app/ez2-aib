@@ -565,3 +565,10 @@ k r40/chat-group40.js ")貼的圖</p>" ")</p>"
 # CK281 別人泡泡裡的引用放那一席的縮圖(r40_seat_img_other_bubble)
 #   同 CK280,源頭驗法:C31 換回原字 → 重產 → 只紅 r40_seat_img_other_bubble
 k r40/chat-group40.js "r.imgs?.length&&(sid(r)==='andy'||sid(r)===id)?" "r.imgs?.length?"
+# CK282 按了「照結論走」不重讀會議(畫面還是兩顆鈕)(r40_council_review_buttons)
+k r40/r40-chat-data.js "finally { RV_BUSY.delete(cid); delete MT[cid]; sig = ''; pull(); }" "finally { RV_BUSY.delete(cid); }"
+# CK283 waiting_you 不出鈕(r40_council_review_state)
+k r40/r40-chat-data.js "const rv = { waiting_you: 'ask', you_ok: 'ok', you_back: 'back' }" "const rv = { you_ok: 'ok', you_back: 'back' }"
+# CK284 開會卡下面沒接選擇(r40_council_review_buttons)
+#   切產生出來的 chat-group40.js,先撞 r40_regen_equals_dist;源頭驗法同 CK268:C34 換回原字 → 重產 → 只紅 r40_council_review_buttons
+k r40/chat-group40.js "+((window.__r40Review&&window.__r40Review(m))||'')" ""

@@ -123,3 +123,8 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 /* AI 貼的圖放大時固定的那一條(afb95 M4;chat-group40 C33):不能點、不擋圖 */
 .gz-lbw{position:fixed;top:14px;left:50%;transform:translateX(-50%);margin:0;padding:6px 14px;border-radius:999px;background:rgba(20,20,24,.92);color:#fff;font-size:13px;font-weight:600;pointer-events:none;z-index:1}
 .r40cnadv summary{cursor:pointer;font-size:13px;font-weight:600}.r40cnadv[open] summary{margin-bottom:8px}
+/* 結論之後的選擇(r40-chat-data __r40Review;chat-group40 C34) */
+.r40rv{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:13px}
+.r40rv button{font:inherit;font-weight:700;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--gold,#e8b93c);background:transparent;color:inherit;cursor:pointer}
+.r40rv button[data-r40rv="you_ok"]{background:var(--gold,#e8b93c);color:var(--gold-ink,#1a1406)}
+.r40rv button:disabled{opacity:.5;cursor:default}.r40rv.done span{opacity:.8}

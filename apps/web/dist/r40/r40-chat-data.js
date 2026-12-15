@@ -67,7 +67,9 @@
     if (k && k.by && !people.includes(code(k.by))) people.push(code(k.by));
     const rows = (c.answers || []).map((a) => ({ id: code(a.member), at: hmOf(a.at), text: String(a.text || '') }));
     if (sum) rows.push({ id: code(k.by), at: hmOf(k.at), text: sum, kind: 'sum' });
-    return { title: '遇事不決:' + (q.replace(/^\s*遇事不決[:：\s]*/, '') || q).slice(0, 60), summary: sum || String(c.exit || ''), people, rows, end };
+    // 結論之後(you_review,thread_council 一律開):waiting_you = 等你按「照結論走 / 退回重問」(dev_flow_council_review);you_ok / you_back = 你已經選了
+    const rv = { waiting_you: 'ask', you_ok: 'ok', you_back: 'back' }[String(c.state || '')] || '';
+    return { cid: String(c.id || ''), q, rv, exit: String(c.exit || ''), title: '遇事不決:' + (q.replace(/^\s*遇事不決[:：\s]*/, '') || q).slice(0, 60), summary: sum || String(c.exit || ''), people, rows, end };
   }
   function meetOf(cid) {
     if (cid in MT) return MT[cid] || null;
@@ -128,7 +130,7 @@
       MEM.clear(); for (const m of t.members || []) MEM.add(String(m.seat || '').replace(/^seat:/, ''));
       if (missing().length) openThread(SE).catch((e) => console.warn('r40 補成員:', e.code || e.message));
       const L = (t.posts || []).map(toLocal);
-      const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0) + (m.meeting ? ':mt' : '')).join('|'); // 表情、已讀時間變了也要重畫
+      const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0) + (m.meeting ? ':mt' + m.meeting.rv : '')).join('|'); // 表情、已讀時間變了也要重畫
       if (s !== sig) {
         const had = new Set(PO.map((m) => m.id)), fresh = L.filter((m) => !had.has(m.id));
         sig = s; PO.length = 0; PO.push(...L);
@@ -240,7 +242,7 @@
     try {
       const L = CN.proj ? await cnItems(CN.proj) : [];
       if (!CN.el) return;
-      is.innerHTML = '<option value="">不用選</option>' + L.map((x) => `<option value="${cnE(x.id)}"${x.id === CN.item ? ' selected' : ''}>${'　'.repeat(Math.min(x.level, 4))}${cnE(x.name)}</option>`).join('');
+      is.innerHTML = '<option value="">這個對話(自動)</option>' + L.map((x) => `<option value="${cnE(x.id)}"${x.id === CN.item ? ' selected' : ''}>${'　'.repeat(Math.min(x.level, 4))}${cnE(x.name)}</option>`).join('');
       is.disabled = !L.length; CN.item = is.value;
     } catch (e) { if (CN.el) { is.innerHTML = '<option value="">—</option>'; cnMsg(CN_WHY[e.code] || '項目讀不到:' + (e.code || e.message), true); } }
   }
@@ -254,7 +256,7 @@
       <label class="r40cnl">問題<textarea data-r40cnq rows="3" maxlength="${CN_QMAX}">${cnE(q)}</textarea></label>
       <fieldset class="r40cnm"><legend>請誰回答(2 到 7 位)</legend>${L.length ? L.map((s, i) => `<label><input type="checkbox" data-r40cnwho="${cnE(s.id)}"${i < CN_MAX ? ' checked' : ''}> ${cnE(s.n)} <small>${cnE(s.id)}</small></label>`).join('') : '<p>這一間還沒有開好的 AI</p>'}${L.length === 1 ? '<p>開會要至少 2 位 AI,這一間只有 1 位</p>' : ''}</fieldset>
       <label class="r40cnl">誰來總結<select data-r40cns>${L.map((s) => `<option value="${cnE(s.id)}">${cnE(s.n)}(${cnE(s.id)})</option>`).join('')}</select></label>
-      <details class="r40cnadv" data-r40cnadv><summary>掛在哪個項目(不用選:AIB 自己掛在「對話討論」)</summary><div class="r40cnpi"><select data-r40cnp aria-label="專案"><option value="">讀取中…</option></select><select data-r40cni aria-label="項目" disabled><option value="">不用選</option></select></div></details>
+      <details class="r40cnadv" data-r40cnadv><summary>掛在哪個項目(預設:這個對話,AIB 自己掛在「對話討論」)</summary><div class="r40cnpi"><select data-r40cnp aria-label="專案"><option value="">讀取中…</option></select><select data-r40cni aria-label="項目" disabled><option value="">這個對話(自動)</option></select></div></details>
       ${hadImgs ? '<p class="r40cnh">附的圖不會帶進開會,問題只送字。</p>' : ''}
       <p class="r40cnmsg" data-r40cnmsg role="status"></p>
       <div class="r40cnb"><button type="button" data-r40cnx>取消</button><button type="submit" data-r40cngo${L.length >= CN_MIN ? '' : ' disabled'}>開始</button></div></form>`;
@@ -303,6 +305,32 @@
       console.warn('r40 遇事不決:', c || (e && e.message));
     } finally { cnBusy = false; const g = cnQ('[data-r40cngo]'); if (g) g.disabled = false; }
   }
+  /* 結論之後人要按的(18992 q_600090771954a322:dev_flow_council_review {council, choice you_ok | you_back, idem_key},只有本人頁;
+     這個 act 只記下選擇,不動項目、不貼新貼文 ⇒ 畫面讀 council.state)。chat-group40 C34 在開會卡下面叫這支拿 HTML */
+  const RV_WHY = { not_reviewing: '這場會還沒有結論,或已經停了,不用選', already_reviewed: '已經有人選過了', page_only: '只有這台親手配對的內建頁能選', invalid_request: '內容不對' };
+  const EXIT = (x) => (x === 'next' ? '往下一步' : x === 'stop' ? '停下來' : /^back:/.test(x) ? '退回去改' : '');
+  window.__r40Review = (m) => {
+    const t = m && m.meeting; if (!t || !t.rv || !t.cid) return '';
+    const c = cnE(t.cid);
+    if (t.rv === 'ask') return `<div class="r40rv" data-r40rvbox="${c}"><span>AI 的結論出來了,你要怎麼做?</span><button type="button" data-r40rv="you_ok" data-r40rvc="${c}">照結論走</button><button type="button" data-r40rv="you_back" data-r40rvc="${c}">退回重問</button></div>`;
+    if (t.rv === 'ok') return `<div class="r40rv done"><span>你選了:照結論走${EXIT(t.exit) ? '(' + EXIT(t.exit) + ')' : ''}</span></div>`;
+    return `<div class="r40rv done"><span>你選了:退回重問</span><button type="button" data-r40rvagain="${c}">再問一次</button></div>`;
+  };
+  const RV_BUSY = new Set();
+  async function rvGo(cid, choice) {
+    if (RV_BUSY.has(cid)) return; RV_BUSY.add(cid);
+    try {
+      await act({ type: 'dev_flow_council_review', council: cid, choice, idem_key: 'r40rv-' + cid + '-' + choice });
+      wsSay(choice === 'you_ok' ? '已照結論走' : '已退回;按「再問一次」可以重開一場');
+    } catch (e) { const c = (e && e.code) || ''; wsSay((RV_WHY[c] || '沒送出') + (RV_WHY[c] ? '' : ':' + (c || (e && e.message) || '連不上')), 'err'); }
+    finally { RV_BUSY.delete(cid); delete MT[cid]; sig = ''; pull(); }
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('[data-r40rv],[data-r40rvagain]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    if (b.dataset.r40rv) { b.disabled = true; rvGo(b.dataset.r40rvc, b.dataset.r40rv); return; }
+    const t = MT[b.dataset.r40rvagain]; cnOpen(t && t.q ? t.q : '遇事不決', 0);
+  }, true);
   window.__r40Council = { open: cnOpen, go: cnGo, close: cnClose, st: CN };
   /* chat-group40 的 own() 叫這支:to = ['seat_<五碼>', …] */
   window.__say = (body, to) => {
