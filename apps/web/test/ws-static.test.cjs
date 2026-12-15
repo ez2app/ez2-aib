@@ -13007,7 +13007,7 @@ lateChecks.push((async () => {
   ok(!/const body = typeof (?:txt|m\.body|p\.body) === 'string' \? esc\(/.test(ws) && !ws.includes('<div class="body">${esc(text)}</div>'), 'reason: md_no_esc_body_left');
   ok(ws.includes('<span class="msg-pv">${esc(String(text).replace(') && !/mdHtml\([^)]*(?:draft|\.value)/.test(ws), 'reason: md_preview_and_input_plain');
   const g40 = read('apps/web/dist/r40/chat-group40.js'), tool = read('apps/web/tools/r40-chat.mjs');
-  ok(g40.includes('const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,') && tool.includes("\"const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,\", 'C11'"), 'reason: md_r40_bubble');
+  ok(g40.includes('const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,') && tool.includes("\"const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,\", 'C14'"), 'reason: md_r40_bubble');
   const css = read('apps/web/dist/ws.css');
   ok(['.md-b{', '.md-c{', '.md-pre{', '.md-h{', '.md-h1{', '.md-ul,.md-ol{'].every((k) => css.includes(k)) && !ws.slice(a, b).includes('style='), 'reason: md_css_classes');
 }

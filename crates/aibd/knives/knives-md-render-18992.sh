@@ -38,8 +38,8 @@ kf $W "const body = typeof txt === 'string' ? mdHtml(txt) :" "const body = typeo
 kf $W '<span class="msg-pv">${esc(String(text).replace(' '<span class="msg-pv">${mdHtml(String(text).replace('
 # MD14 r40 泡泡不走 markdown(reason: md_r40_bubble)
 kf apps/web/dist/r40/chat-group40.js 'const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,' 'const body=(t)=>{let h=E(t).replace(ALLG,'
-# MD15 r40 搬法少了 C11(重搬會把泡泡改回去)(reason: md_r40_bubble)
-kf apps/web/tools/r40-chat.mjs "\"const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,\", 'C11'" "\"const body=(t)=>{let h=E(t).replace(ALLG,\", 'C11'"
+# MD15 r40 搬法少了 C14(重搬會把泡泡改回去)(reason: md_r40_bubble)
+kf apps/web/tools/r40-chat.mjs "\"const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,\", 'C14'" "\"const body=(t)=>{let h=E(t).replace(ALLG,\", 'C14'"
 # MD16 樣式少了 class(reason: md_css_classes)
 kf apps/web/dist/ws.css '.md-b{font-weight:700}' '.md-x{font-weight:700}'
 # MD17 轉出來的字帶 inline style(CSP 擋)(reason: page_csp_inline_style —— 既有的 CSP 守門先紅)
