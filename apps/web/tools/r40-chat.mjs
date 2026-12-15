@@ -146,6 +146,7 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <link rel="stylesheet" href="widgets/nixie.css">
 <link rel="stylesheet" href="widgets/calendar.css">
 <link rel="stylesheet" href="widgets/r40-widgets.css">
+<script src="../aib-page.js"></script>
 <script src="../usercss.js"></script>
 <script src="r40-st.js"></script>
 <script src="chat-boot.js"></script>

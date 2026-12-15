@@ -132,6 +132,7 @@ fs.writeFileSync(path.join(out, 'flow.html'), `${head.trim().replace('<html lang
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="flow.css">
 <link rel="stylesheet" href="r40-extra.css">
+<script src="../aib-page.js"></script>
 <script src="r40-st.js"></script>
 <script src="r40-flow-data.js"></script>
 ${markup}

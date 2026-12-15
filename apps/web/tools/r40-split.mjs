@@ -165,6 +165,7 @@ const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="brands.css">
 <link rel="stylesheet" href="r40-extra.css">
+<script src="../aib-page.js"></script>
 <script src="r40-data.js" defer></script>
 </head>
 <body>
