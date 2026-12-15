@@ -1437,6 +1437,7 @@ fn mcp_base_tools() -> Value {
                 "properties": {
                     "thread_id": {"type": "string", "description": "t_… from thread_list"},
                     "text": {"type": "string", "description": "what to say (at most 32 KiB)"},
+                    "reply_to": {"type": "string", "description": "q_… the post of this thread you answer (shown quoted); it calls no one, to does"},
                     "to": {
                         "description": "seat_ids of members to call (@), or \"all\"; leave out to call no one",
                         "oneOf": [
@@ -1880,6 +1881,9 @@ fn thread_send(c: &Client, args: &Value, call: &Value) -> Result<String, String>
         "idem_key": aibd::dev_flow_tool::idem_of(call)});
     if !args["to"].is_null() {
         body["to"] = args["to"].clone();
+    }
+    if !args["reply_to"].is_null() {
+        body["reply_to"] = args["reply_to"].clone();
     }
     let r = c.request("POST", "/api/v1/act", Some(body))?;
     let called: Vec<String> = r["post"]["calls"]
@@ -4908,7 +4912,7 @@ mod tests {
         }
     }
 
-    /// Third wave 3: a seat answers in a thread calling another seat (`to` passes through),
+    /// Third wave 3: a seat answers in a thread calling another seat (`to` and `reply_to` pass through),
     /// with one key per call; the reply says who was called.
     #[test]
     fn a_seat_posts_in_a_thread_and_calls_another_seat() {
@@ -4918,7 +4922,7 @@ mod tests {
         c.token = "seat-token-xyz".into();
         let mut out = Vec::new();
         let input = concat!(
-            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thread_send","arguments":{"thread_id":"t_0123456789abcdef","text":"請審","to":["b"]}}}"#,
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thread_send","arguments":{"thread_id":"t_0123456789abcdef","text":"請審","to":["b"],"reply_to":"q_0123456789abcdef"}}}"#,
             "\n",
         );
         mcp(&c, &mut input.as_bytes(), &mut out).unwrap();
@@ -4946,6 +4950,11 @@ mod tests {
         assert_eq!(b["type"], "thread_send");
         assert_eq!(b["body"], "請審");
         assert_eq!(b["to"], json!(["b"]), "reason: to_not_passed");
+        // r40 回覆某一句 (DESIGN-r40-chat-backend §1): the post it answers passes through
+        assert_eq!(
+            b["reply_to"], "q_0123456789abcdef",
+            "reason: reply_to_not_passed"
+        );
         assert_eq!(b["idem_key"], aibd::dev_flow_tool::idem_of(&json!(4)));
     }
 
