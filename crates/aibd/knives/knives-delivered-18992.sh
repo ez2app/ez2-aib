@@ -20,9 +20,7 @@ d '                        && !name.ends_with(".sha256")' '                     
 # DQ3 the newest two aibd-before-* listed (reason: delivered_rule)
 d '                newest_n(&before, 2)' '                newest_n(&before, 0)'
 # DQ4 the newest by time not kept (reason: delivered_rule)
-d '        .take(n)
-        .chain(by_time.into_iter().take(n))' '        .take(n)
-        .chain(by_time.into_iter().take(n * 0))'
+d $'        .take(n)\n        .chain(by_time.into_iter().take(n))' $'        .take(n)\n        .chain(by_time.into_iter().take(n * 0))'
 # DQ5 a build in use by its content listed (reason: build_in_use_listed)
 d '                    Some(h) if in_use_shas.contains(&h) => Some("running"),' '                    Some(h) if in_use_shas.contains(&h) && h[0] == 7 && h[1] == 7 => Some("running"),'
 # DQ6 a listed preview's build not read (reason: build_in_use_listed)

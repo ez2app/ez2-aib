@@ -23,21 +23,13 @@ store '             AND rowid > ?2 ORDER BY rowid ASC LIMIT ?3"' '             A
 # AF2 the newest instead of the next ones (reason: after_not_oldest_first)
 store '             AND rowid > ?2 ORDER BY rowid ASC LIMIT ?3"' '             AND rowid > ?2 ORDER BY rowid DESC LIMIT ?3"'
 # AF3 more lost (reason: more_after_lost)
-store '        v.truncate(limit as usize);
-        Ok((v, more))' '        v.truncate(limit as usize);
-        Ok((v, more && v.is_empty()))'
+store $'        v.truncate(limit as usize);\n        Ok((v, more))' $'        v.truncate(limit as usize);\n        Ok((v, more && v.is_empty()))'
 # AF4 delivery rows in it (reason: after_wrong)
-store '            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND to_key = ?1
-             AND rowid > ?2' '            "SELECT {COLS} FROM messages WHERE thread_id = ?1
-             AND rowid > ?2'
+store $'            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND to_key = ?1\n             AND rowid > ?2' $'            "SELECT {COLS} FROM messages WHERE thread_id = ?1\n             AND rowid > ?2'
 # AF5 a delivery row taken as the edge (reason: after_not_a_post)
-e2e crates/aibd/src/threads.rs '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {' '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid)
-                .or_else(|e| if e.0 == StatusCode::BAD_REQUEST { Ok(()) } else { Err(e) })
-            {'
+e2e crates/aibd/src/threads.rs '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {' $'            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid)\n                .or_else(|e| if e.0 == StatusCode::BAD_REQUEST { Ok(()) } else { Err(e) })\n            {'
 # AF6 another thread's post taken as the edge (reason: after_not_found)
-e2e crates/aibd/src/threads.rs '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {' '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid)
-                .or_else(|e| if e.1 == REPLY_NOT_FOUND { Ok(()) } else { Err(e) })
-            {'
+e2e crates/aibd/src/threads.rs '            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {' $'            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid)\n                .or_else(|e| if e.1 == REPLY_NOT_FOUND { Ok(()) } else { Err(e) })\n            {'
 # AF7 a delivery row said not found (reason: after_not_a_post)
 e2e crates/aibd/src/threads.rs '        Some(Err(StatusCode::BAD_REQUEST)) => {' '        Some(Err(StatusCode::IM_A_TEAPOT)) => {'
 # AF8 cursor and after both taken (reason: cursor_and_after)

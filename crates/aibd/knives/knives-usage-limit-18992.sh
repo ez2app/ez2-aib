@@ -36,18 +36,11 @@ e2e crates/aibd/src/threads.rs '            post_item.insert("usage_limit".into(
 # UL6 usage_limit not read back (reason: usage_limit_not_on_post)
 e2e crates/aibd/src/threads.rs $'            "not_running",\n            "usage_limit",\n            "mood",' $'            "not_running",\n            "usage_limit_x",\n            "mood",'
 # UL7 the post's failed keeps the English (reason: failed_kept_english)
-e2e crates/aibd/src/reply_back.rs '        &o.post_id,
-        failed,' '        &o.post_id,
-        a.failed.clone().or(failed),'
+e2e crates/aibd/src/reply_back.rs $'        &o.post_id,\n        failed,' $'        &o.post_id,\n        a.failed.clone().or(failed),'
 # UL8 a 429 taken for a used-up account (reason: other_said_limit)
-told '        || low.contains("exceeded your current quota")
-}' '        || low.contains("exceeded your current quota")
-        || low.contains("429")
-}'
+told $'        || low.contains("exceeded your current quota")\n}' $'        || low.contains("exceeded your current quota")\n        || low.contains("429")\n}'
 # UL9 claude's weekly words not told (reason: limit_not_told)
-told '    low.contains("hit your weekly limit")
-        || low.contains("hit your usage limit")' '    low.contains("hit your weekly limit_x")
-        || low.contains("hit your usage limit")'
+told $'    low.contains("hit your weekly limit")\n        || low.contains("hit your usage limit")' $'    low.contains("hit your weekly limit_x")\n        || low.contains("hit your usage limit")'
 # UL10 when it frees not read (reason: limit_said_wrong)
 told '        resets_at: reset_from_text(why, now),' '        resets_at: reset_from_text(why, now).filter(|_| false),'
 echo "knives-usage-limit: 全咬"

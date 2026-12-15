@@ -30,8 +30,7 @@ words '                    at(year + 1)' '                    at(year)'
 # PV5 a zone not known guessed as UTC (reason: unknown_zone_guessed)
 words $'        "asia/tokyo" | "asia/seoul" => Some(9 * 3600),\n        _ => None,' $'        "asia/tokyo" | "asia/seoul" => Some(9 * 3600),\n        _ => Some(0),'
 # PV6 a reading keeps the later of the kept time and its own (reason: reading_kept_later_guess)
-reading '        Some(until) => {' '        Some(until) => {
-            let until = until.max(b.limits.get(id).map_or(0, |l| l.until));'
+reading '        Some(until) => {' $'        Some(until) => {\n            let until = until.max(b.limits.get(id).map_or(0, |l| l.until));'
 # PV7 a reading not at its limit frees nothing (reason: reading_did_not_free)
 reading '            reading && b.limits.remove(id).is_some()' '            reading && b.limits.get(id).is_none() && b.limits.remove(id).is_some()'
 # PV8 words free an account (reason: words_freed_account)
@@ -71,9 +70,7 @@ resume '                if resume_when_freed(own_full, st.sessions.in_turn(seat_
 # PV22 the API's "regain access on <date> at <time> UTC" not read (9ad07 pv22b D; reason: regain_not_read)
 words '    let at = if let Some(i) = low.find("regain access on ") {' '    let at = if let Some(i) = low.find("regain access on ").filter(|_| line.is_empty()) {'
 # PV23 a book moved after the start takes the old program's report (9ad07 pv22b C; reason: moved_book_took_old_programs_report)
-ran '        .or_else(|| b.seats.get(seat).cloned())
-        .unwrap_or_else(|| first_id(family_name))' '        .and(b.seats.get(seat).cloned())
-        .unwrap_or_else(|| first_id(family_name))'
+ran $'        .or_else(|| b.seats.get(seat).cloned())\n        .unwrap_or_else(|| first_id(family_name))' $'        .and(b.seats.get(seat).cloned())\n        .unwrap_or_else(|| first_id(family_name))'
 # PV24 the start does not say its account (9ad07 pv22b D; reason: start_not_said)
 python3 -I scripts/knife.py crates/aibd/src/seats.rs '                            "account": account, "session_id": rec.id}),' '                            "account": account.len(), "session_id": rec.id}),' \
   --expect-fail account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs \

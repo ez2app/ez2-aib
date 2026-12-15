@@ -19,6 +19,29 @@ async fn act(d: &Daemon, cred: &str, body: Value) -> Reply {
         .await
 }
 
+/// A GET whose answer may be a picture's bytes (the harness reads text only: a PNG back is no
+/// UTF-8 and reads as code 0): its status and its body's bytes.
+async fn get_bytes(d: &Daemon, path: &str, bearer: &str) -> (u16, Vec<u8>) {
+    use std::io::{Read, Write};
+    let (addr, _) = d.addr_token();
+    let req = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nAuthorization: Bearer {bearer}\r\n\r\n",
+        addr.port()
+    );
+    tokio::task::spawn_blocking(move || {
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        s.write_all(req.as_bytes()).unwrap();
+        let mut all = Vec::new();
+        s.read_to_end(&mut all).unwrap();
+        let at = all.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&all[..at]).into_owned();
+        let code = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (code, all[at + 4..].to_vec())
+    })
+    .await
+    .unwrap()
+}
+
 fn b64(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }
@@ -119,15 +142,17 @@ async fn a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_th
     let r = act(&d, &ta, send(json!([b64(&png)]), "i1")).await;
     assert!(r.code < 300, "{}", r.body);
     assert_eq!(files(), kept_once, "reason: resend_kept_a_picture");
-    let got = d
-        .call("GET", &format!("/api/v1/media/{id}"), Some(&cred), None)
-        .await;
-    assert_eq!(got.code, 200, "reason: page_cannot_read {}", got.body);
-    assert!(!got.body.contains("GPS"), "reason: place_kept");
-    let got = d
-        .call("GET", &format!("/api/v1/media/{id}"), Some(&ta), None)
-        .await;
-    assert_eq!(got.code, 403, "reason: seat_reads_media {}", got.body);
+    let (code, body) = get_bytes(&d, &format!("/api/v1/media/{id}"), &cred).await;
+    assert_eq!(code, 200, "reason: page_cannot_read");
+    assert!(body.starts_with(b"\x89PNG"), "reason: page_read_no_png");
+    assert!(!body.windows(3).any(|w| w == b"GPS"), "reason: place_kept");
+    let (code, body) = get_bytes(&d, &format!("/api/v1/media/{id}"), &ta).await;
+    assert_eq!(
+        code,
+        403,
+        "reason: seat_reads_media {}",
+        String::from_utf8_lossy(&body)
+    );
 
     // refused, and nothing posted
     let before = posts.json["posts"].as_array().unwrap().len();
