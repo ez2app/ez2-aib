@@ -262,6 +262,8 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .brandt.hasnew.uon .ucard .go,.brandt.hasnew:focus-visible .ucard .go,.brandt.hasnew:has(.ucard .go:focus-visible) .ucard .go{pointer-events:auto}
 @media (prefers-reduced-motion:reduce){.lbst .s,#lbp{transition:none!important}}
 #lbp{position:fixed;z-index:30;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);color:var(--text);transform:translateY(100%);opacity:0;transition:transform .8s cubic-bezier(.4,0,.2,1),opacity .4s;pointer-events:none;overflow:hidden;font-size:14px;line-height:20px}
+/* 9ad07 12-15(Andy:點了主機 / AI 登入 / 任一功能項之後,「功能」滑上去沒反應):打開的面板(#lbp,z-index 30)底部蓋住「功能」往上浮出的四顆(.lbst 在 .lbb 的層裡,.lbb 只有 3)。面板開著時底部這一排疊到面板上面 */
+body:has(#lbp.up) .who .lbb{z-index:31}
 #lbp.up{transform:none;opacity:1;pointer-events:auto}
 #lbp .ph,.lbfull .ph{display:flex;align-items:center;gap:8px;min-height:52px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line)}
 #lbp .ph b,.lbfull .ph b{font-size:16px}#lbp .ph .lbsp,.lbfull .ph .lbsp{flex:1}
