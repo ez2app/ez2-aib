@@ -48,6 +48,8 @@ w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 w "        if (await r40Go()) return; //" "        if (false && await r40Go()) return; //"
 # RS17 正式版首頁也被帶去 r40(只認 ?to=r40 與預覽版;r40_go_rule)
 w "let go = q.get('to') === 'r40' || inPreview();" "let go = true;"
+# RS18 flow.html 又自己放 flow.js,真資料還沒讀完 flow.js 就算好樹(r40_flow_waits_for_data;aeb5c 12-15)
+k flow.html '</html>' '<script src="flow.js"></script></html>'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

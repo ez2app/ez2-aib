@@ -12881,6 +12881,8 @@ lateChecks.push((async () => {
   ok(!/window\.fetch\s*=/.test(all40) && !/EventSource\s*=/.test(all40) && !fs.existsSync(path.join(D40, 'chat-pre40.js')) && !fs.existsSync(path.join(D40, 'chat-demo40.js')) && !all40.includes("aib.page_credential','t'"), 'reason: r40_fake_aibd');
   ok(!/\sstyle=\\?"[a-z-]+:/.test(all40) && !/createElement\('style'\)/.test(all40) && !/\.srcdoc\s*=/.test(all40) && !/setAttribute\('style'/.test(all40), 'reason: r40_inline_style_any');
   ok(fjs.includes('const R=r40flow.R;') && !/const R=\{"rb"/.test(fjs) && !fjs.includes('"spend": [['), 'reason: r40_flow_fake_data');
+  { const fh = r('flow.html'), fd = r('r40-flow-data.js');
+    ok(!/<script src="(flow|meet40)\.js">/.test(fh) && fd.includes("await boot('meet40.js'); await boot('flow.js');"), 'reason: r40_flow_waits_for_data'); }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
   ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');
   ok(ws.includes("await fetch('/' + f, { cache: 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');

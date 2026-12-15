@@ -3,6 +3,7 @@
 // r40b 把流程頁(9ad07 VIEW-ai-flow-plugin r33 經 merge40.py 併過)當字串塞在對話框 srcdoc 裡的 window.__FLOW;這裡解出來拆成檔。照搬，只換:
 //   F1 行內 <style> → flow.css;選擇器 [style= → [data-st=
 //   F2 第一段 <script>(就是 meet40.js,逐字相同才放行)→ <script src="meet40.js">
+//   F2b meet40.js、flow.js 不放進 flow.html:r40-flow-data.js 讀完真資料才依序載入(flow.js 一載入就從 R 算樹與規章;aeb5c 12-15)
 //   F3 第二段 <script> → flow.js;開頭的 const R={…}(12-14 那一刻的記錄快照，假資料)→ const R=r40flow.R(r40-flow-data.js)
 //   F5 steps() 遇到沒有 st 的任務當成還沒走(R40-0 樹還沒接上)
 //   F4 模板裡的 style="…" → data-st="…"(r40-st.js 套上)
@@ -65,8 +66,6 @@ fs.writeFileSync(path.join(out, 'flow.html'), `${head.trim().replace('<html lang
 <script src="r40-st.js"></script>
 <script src="r40-flow-data.js"></script>
 ${markup}
-<script src="meet40.js"></script>
-<script src="flow.js"></script>
 </html>
 `);
 console.log(JSON.stringify({ out, flow: flow.length, css: css.length, js: js.length, styleAttrs: nSt }));
