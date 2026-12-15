@@ -18,7 +18,7 @@ rb '        .any(|p| p.from_key == key && p.created_unix >= at && p.item.get("au
    '        .any(|p| p.from_key == key && p.created_unix >= at) // knife' \
    a_seat_that_posted_itself_since_the_call_gets_nothing_brought_back
 # RB4 a brought-back answer does not show as one on the page (0eed7 VERIFY-g13 L1)
-python3 -I scripts/knife.py crates/aibd/src/threads.rs '        for k in ["auto", "reply_to", "failed", "not_running"] {' \
+python3 -I scripts/knife.py crates/aibd/src/threads.rs '        for k in ["auto", "reply_to", "failed", "not_running", "usage_limit", "mood"] {' \
    '        for k in [] as [&str; 0] {' \
    --expect-fail a_brought_back_answer_shows_auto_and_reply_to \
    -- cargo test -p aibd --locked --lib threads::tests::a_brought_back_answer_shows_auto_and_reply_to
@@ -43,8 +43,8 @@ python3 -I scripts/knife.py crates/aibd/src/reply_back.rs '    if v.get("type").
    --expect-fail a_turn_that_ended_in_an_error_gives_its_cleaned_reason \
    -- cargo test -p aibd --locked --lib reply_back::tests::a_turn_that_ended_in_an_error_gives_its_cleaned_reason
 # RB9 the page is not told why a turn was not done
-python3 -I scripts/knife.py crates/aibd/src/threads.rs '        for k in ["auto", "reply_to", "failed", "not_running"] {' \
-   '        for k in ["auto", "reply_to"] {' \
+python3 -I scripts/knife.py crates/aibd/src/threads.rs '        for k in ["auto", "reply_to", "failed", "not_running", "usage_limit", "mood"] {' \
+   '        for k in ["auto", "reply_to", "usage_limit", "mood"] {' \
    --expect-fail a_brought_back_answer_shows_auto_and_reply_to \
    -- cargo test -p aibd --locked --lib threads::tests::a_brought_back_answer_shows_auto_and_reply_to
 # RB10 a called seat that is not running is not said in the thread (0eed7 VERIFY-turnfail L1)
