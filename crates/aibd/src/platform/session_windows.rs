@@ -217,7 +217,14 @@ pub fn spawn(spec: &Spec, _lineage: Option<Arc<Lineage>>) -> Result<Box<dyn Runn
         stdin: spec.input,
     };
     SessionTree::spawn_or_leftover(&sys)
-        .map(|t| Box::new(WinSession(t)) as Box<dyn Running>)
+        .map(|t| {
+            // L1 (DESIGN-resource-budget-001c4-1215 r4 §12.2; not_yet_windows_verified): the
+            // Job's below-normal limit holds for every process in it, later ones too
+            if crate::rules::l1_spawn().is_some() {
+                let _ = t.set_low(true);
+            }
+            Box::new(WinSession(t)) as Box<dyn Running>
+        })
         .map_err(|(e, left)| {
             let f = spawn_fail(&e);
             keep(f.left_running, left);

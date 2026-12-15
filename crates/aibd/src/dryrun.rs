@@ -103,6 +103,8 @@ pub const RUNS_DRY: &[&str] = &[
     crate::skills_page::VERSION_READ,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
+    crate::rules::GET,
+    crate::rules::SET,
     STATE,
 ];
 /// Whether a page act of `kind` is refused (501) before it is looked at: dry and not in

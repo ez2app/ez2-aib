@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# aib-knives: os=macos   # L1 lowers through setpriority / setiopolicy_np before exec (macOS); Windows lowers the Job (not_yet_windows_verified)
+# AI 資源規矩 L1 (DESIGN-resource-budget-001c4-1215 r4 §12.2 / §13 / §14; Andy 12-15): a seat starts
+# below the person's programs while L1 is on and at normal priority while it is off, read fresh at
+# every start; the rules are changed from the built-in page only and a file aibd did not write is
+# not used. Each knife breaks one rule and must turn its own test red (scripts/knife.py: BITES only
+# when the named test is among the failed); each still builds under RUSTFLAGS=-Dwarnings. Look for
+# KNIFE-MISS line by line (set -u, no -e).
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+BG=crates/aib-sys/src/background.rs
+TREE=crates/aibd/src/platform/tree.rs
+SU=crates/aibd/src/platform/session_unix.rs
+RULES=crates/aibd/src/rules.rs
+SI=crates/aibd/src/seat_input.rs
+SEAT=a_seat_follows_the_l1_switch_as_it_is_now
+CHILD=a_child_started_low_runs_at_nice_ten_and_one_without_does_not
+miss() { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1" >&2; }
+ks() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$SEAT" \
+  -- cargo test -p aibd --locked --test rules_l1 "$SEAT" || miss "$4"; }
+kc() { python3 -I scripts/knife.py "$BG" "$1" "$2" --expect-fail "$CHILD" \
+  -- cargo test -p aib-sys --locked --lib "$CHILD" || miss "$3"; }
+kr() { python3 -I scripts/knife.py "$RULES" "$1" "$2" --expect-fail "$3" \
+  -- cargo test -p aibd --locked --lib "rules::tests::$3" || miss "$4"; }
+# RL1 the nice level starts a seat in the background tier instead (nice stays where it was)
+kc '        Low::Nice => lower_nice,' \
+   '        Low::Nice => if false { lower_nice } else { lower_background }, // knife' RL1
+# RL2 the nice level leaves the nice value alone
+kc '        let _ = libc::setpriority(libc::PRIO_PROCESS, 0, LOW_NICE);' \
+   '        let _ = libc::setpriority(libc::PRIO_PROCESS, 0, LOW_NICE - LOW_NICE); // knife' RL2
+# RL3 the tree is started without its low hook
+ks "$TREE" \
+   '        aib_sys::background::low_child(&mut c, l.sys());' \
+   '        if false { aib_sys::background::low_child(&mut c, l.sys()); } // knife' RL3
+# RL4 a seat is started without asking the rules
+ks "$SU" \
+   '        low: crate::rules::l1_spawn(),' \
+   '        low: crate::rules::l1_spawn().filter(|_| false), // knife' RL4
+# RL5 switched off, a seat is still lowered
+ks "$RULES" \
+   '    r.l1_on.then_some(r.l1_level)' \
+   '    r.l1_on.then_some(r.l1_level).or(Some(r.l1_level)) // knife' RL5
+# RL6 a file aibd did not write is used
+kr '        (w, Some(b)) if w.is_none() || w.as_deref() == Some(&b[..]) => {' \
+   '        (w, Some(b)) if w.is_none() || w.as_deref() == Some(&b[..]) || true => { // knife' \
+   a_file_changed_behind_aibd_is_not_used RL6
+# RL7 a name other than l1 is taken without a word
+kr '            other => return Err(other.to_string()),' \
+   '            other => { let _ = other; } // knife' \
+   a_change_takes_only_l1_on_and_level RL7
+# RL8 switching L1 on leaves the running seats as they are
+kr '        (false, true) => Some(true),' \
+   '        (false, true) => None, // knife' \
+   only_moving_the_switch_reaches_running_seats RL8
+# RL9 an l1.on that is not a bool is taken silently
+kr '        Some(_) => bad.push("l1.on"),' \
+   '        Some(_) => {} // knife' \
+   rules_read_with_defaults_and_name_what_is_not_understood RL9
+# RL10 a user folder page or a carried pairing changes the rules
+python3 -I scripts/knife.py "$SI" \
+   '            let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;' \
+   '            let rules_from_elsewhere = held_as_user_page(&page).await; // knife' \
+   --expect-fail the_ai_rules_are_changed_from_the_built_in_page_in_this_pairing_only \
+   -- cargo test -p aibd --locked --lib seat_input::tests::the_ai_rules_are_changed_from_the_built_in_page_in_this_pairing_only || miss RL10
+if [ -n "$KNIFE_MISS" ]; then echo "knives-rules-l1-001c4: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-rules-l1-001c4: 全咬"
