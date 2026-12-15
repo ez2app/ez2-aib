@@ -10,6 +10,7 @@ use crate::outcome::{
     decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
 };
 use crate::read_sh::{parse_sh, ShItem};
+use crate::resume::{crate_key_for, knife_uid, ResumeConfig, ResumeLedger, ResumeState};
 use crate::spec::{parse as parse_spec, Knife};
 use aib_sys::run_group::run_with_timeout;
 use sha2::{Digest, Sha256};
@@ -817,42 +818,87 @@ fn put_in(place: &Place, file: &Path, new: &[u8]) -> Result<(), String> {
 fn run_worker_batch(
     repo: &Path,
     src: &Source,
-    knives: Vec<Knife>,
+    knives: Vec<(String, Knife)>,
     run_noop: bool,
     out_lock: Arc<Mutex<Summary>>,
+    ledger: Arc<ResumeLedger>,
 ) -> Result<(), String> {
     let mut place = Place::open(repo, src)?;
     let mut baseline_ok: Option<Vec<String>> = None;
 
-    for k in &knives {
+    for (uid, k) in &knives {
+        let tree_hash = if ledger.cfg.is_active() {
+            ledger.knife_tree_hash(repo, k)
+        } else {
+            String::new()
+        };
+        let state = if ledger.cfg.is_active() {
+            ledger.classify(uid, &tree_hash)
+        } else {
+            ResumeState::NewKnife
+        };
+        if let ResumeState::BitReusable { prev_secs } = state {
+            {
+                let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                g.bit += 1;
+                println!(
+                    "BIT {} secs=0.0 reused=1 state=BIT_REUSABLE prev_secs={prev_secs:.1} failed=[]",
+                    k.name
+                );
+            }
+            {
+                let mut s = ledger.stats.lock().unwrap_or_else(|e| e.into_inner());
+                s.reused_bit += 1;
+                s.clock_saved_secs += prev_secs;
+            }
+            continue;
+        }
+
         let (cmd, timeout_s) = effective_cmd(k);
+        let mut baseline_secs = 0.0f64;
         if run_noop && baseline_ok.as_ref() != Some(&cmd) {
-            let base = match place.run(&cmd, timeout_s) {
-                Ok(r) => r,
-                // a program that is not here: each knife of it is counted, and the rest go on
-                Err(e) => {
-                    go_on()?;
+            let bkey = if ledger.cfg.baseline_once_on {
+                ledger.baseline_key(repo, k, &cmd)
+            } else {
+                String::new()
+            };
+            if ledger.cfg.baseline_once_on && ledger.is_baseline_cached(&bkey) {
+                baseline_ok = Some(cmd.clone());
+                let mut s = ledger.stats.lock().unwrap_or_else(|e| e.into_inner());
+                s.baseline_saved += 1;
+            } else {
+                let tb0 = Instant::now();
+                let base = match place.run(&cmd, timeout_s) {
+                    Ok(r) => r,
+                    // a program that is not here: each knife of it is counted, and the rest go on
+                    Err(e) => {
+                        go_on()?;
+                        let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+                        g.not_run += 1; // not here
+                        println!(
+                            "NOT-RUN {} reason=baseline_spawn_error({}: {e})",
+                            k.name, cmd[0]
+                        );
+                        continue;
+                    }
+                };
+                baseline_secs = tb0.elapsed().as_secs_f64();
+                go_on()?;
+                let noop = baseline(k, &base);
+                if noop != Noop::Green {
                     let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
-                    g.not_run += 1; // not here
+                    g.not_run += 1;
                     println!(
-                        "NOT-RUN {} reason=baseline_spawn_error({}: {e})",
-                        k.name, cmd[0]
+                        "NOT-RUN {} reason=baseline({noop:?}) rc={:?}",
+                        k.name, base.rc
                     );
                     continue;
                 }
-            };
-            go_on()?;
-            let noop = baseline(k, &base);
-            if noop != Noop::Green {
-                let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
-                g.not_run += 1;
-                println!(
-                    "NOT-RUN {} reason=baseline({noop:?}) rc={:?}",
-                    k.name, base.rc
-                );
-                continue;
+                baseline_ok = Some(cmd.clone());
+                if ledger.cfg.baseline_once_on {
+                    ledger.mark_baseline_ok(&bkey);
+                }
             }
-            baseline_ok = Some(cmd.clone());
         }
 
         let target_path = match resolve_safe_target(place.root(), &k.file) {
@@ -931,12 +977,41 @@ fn run_worker_batch(
         } else {
             decide(1, Some(restore_ok), Some(&run), &k.expect_fail)
         };
+        let status_label = match &v.outcome {
+            Outcome::Bit => "BIT",
+            Outcome::Survived => "SURVIVED",
+            Outcome::NotFallen => "NOT-FALLEN",
+            Outcome::AnchorMissing(_) | Outcome::Undecided(_) if run.timed_out => "TIMEOUT",
+            Outcome::AnchorMissing(_) | Outcome::Undecided(_) => "NOT-RUN",
+        };
+        if ledger.cfg.is_active() {
+            let ckey = crate_key_for(&k.file);
+            ledger.record_result(
+                uid,
+                &k.name,
+                &ckey,
+                baseline_secs,
+                secs,
+                status_label,
+                &tree_hash,
+            );
+            let mut s = ledger.stats.lock().unwrap_or_else(|e| e.into_inner());
+            s.ran += 1;
+            if status_label != "BIT" {
+                s.failed += 1;
+            }
+        }
         {
             let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
             match &v.outcome {
                 Outcome::Bit => {
                     g.bit += 1;
-                    println!("BIT {} secs={secs:.1} failed={:?}", k.name, v.failed);
+                    println!(
+                        "BIT {} secs={secs:.1} state={} failed={:?}",
+                        k.name,
+                        state.label(),
+                        v.failed
+                    );
                     for (at, why) in panic_lines(run.output.as_deref().unwrap_or("")) {
                         println!("  PANIC {at}");
                         if let Some(why) = why {
@@ -983,31 +1058,74 @@ pub fn run_knives_with_workers(
     workers: usize,
     pre_not_run: usize,
 ) -> Result<Summary, String> {
+    run_knives_with_workers_for_script(repo, src, knives, run_noop, workers, pre_not_run, "knives")
+}
+
+pub fn run_knives_with_workers_for_script(
+    repo: &Path,
+    src: &Source,
+    knives: Vec<Knife>,
+    run_noop: bool,
+    workers: usize,
+    pre_not_run: usize,
+    script_label: &str,
+) -> Result<Summary, String> {
     if *src == Source::InPlace && workers > 1 {
         return Err("in place: one worker (they would share the tree)".into());
     }
-    let grouped = group_knives_by_cmd(knives);
-    let total = grouped.len() + pre_not_run;
-    let w = workers.max(1).min(grouped.len().max(1));
+    let ledger = Arc::new(ResumeLedger::open(
+        ResumeConfig::from_env(),
+        script_label.to_owned(),
+    ));
+    let total = knives.len() + pre_not_run;
+    {
+        let mut s = ledger.stats.lock().unwrap_or_else(|e| e.into_inner());
+        s.total = knives.len();
+    }
+    let mut tagged: Vec<(String, Knife)> = knives
+        .into_iter()
+        .enumerate()
+        .map(|(idx, k)| (knife_uid(script_label, &k, idx), k))
+        .collect();
+    if ledger.cfg.fail_first_on && ledger.cfg.is_active() {
+        tagged.sort_by_key(|(uid, k)| {
+            let h = ledger.knife_tree_hash(repo, k);
+            ledger.classify(uid, &h).priority_rank()
+        });
+    } else {
+        // Keep stable command grouping while preserving each knife's stable UID
+        let mut by_cmd: Vec<Vec<(String, Knife)>> = Vec::new();
+        for pair in tagged {
+            let cmd = effective_cmd(&pair.1).0;
+            if let Some(grp) = by_cmd.iter_mut().find(|g| effective_cmd(&g[0].1).0 == cmd) {
+                grp.push(pair);
+            } else {
+                by_cmd.push(vec![pair]);
+            }
+        }
+        tagged = by_cmd.into_iter().flatten().collect();
+    }
+    let w = workers.max(1).min(tagged.len().max(1));
     let summary = Arc::new(Mutex::new(Summary {
         not_run: pre_not_run,
         ..Summary::default()
     }));
 
     if w == 1 {
-        run_worker_batch(repo, src, grouped, run_noop, summary.clone())?;
+        run_worker_batch(repo, src, tagged, run_noop, summary.clone(), ledger.clone())?;
     } else {
-        let mut shards: Vec<Vec<Knife>> = vec![Vec::new(); w];
-        for (idx, k) in grouped.into_iter().enumerate() {
-            shards[idx % w].push(k);
+        let mut shards: Vec<Vec<(String, Knife)>> = vec![Vec::new(); w];
+        for (idx, pair) in tagged.into_iter().enumerate() {
+            shards[idx % w].push(pair);
         }
         let mut handles = Vec::with_capacity(w);
         for shard in shards {
             let repo_p = repo.to_path_buf();
             let src_c = src.clone();
             let sum_c = summary.clone();
+            let led_c = ledger.clone();
             handles.push(std::thread::spawn(move || {
-                run_worker_batch(&repo_p, &src_c, shard, run_noop, sum_c)
+                run_worker_batch(&repo_p, &src_c, shard, run_noop, sum_c, led_c)
             }));
         }
         for h in handles {
@@ -1017,6 +1135,7 @@ pub fn run_knives_with_workers(
     }
 
     let out = summary.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    ledger.print_summary();
     println!(
         "SUMMARY bit={} survived={} not_fallen={} not_run={} total={total}",
         out.bit, out.survived, out.not_fallen, out.not_run
@@ -1152,7 +1271,20 @@ pub fn run_sh_file(
             ..Summary::default()
         });
     }
-    let sum = run_knives_with_workers(repo, src, knives, true, workers, pre_not_run)?;
+    let script_rel = sh_path
+        .strip_prefix(repo)
+        .unwrap_or(sh_path)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let sum = run_knives_with_workers_for_script(
+        repo,
+        src,
+        knives,
+        true,
+        workers,
+        pre_not_run,
+        &script_rel,
+    )?;
     Ok(Summary {
         control_green,
         control_red,

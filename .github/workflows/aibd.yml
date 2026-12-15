@@ -4199,8 +4199,7 @@ jobs:
         # jobs at once on 12-09 (others waited at 40); one push takes about 35 with fourteen cells here
         shard: ["1/14", "2/14", "3/14", "4/14", "5/14", "6/14", "7/14", "8/14", "9/14", "10/14", "11/14", "12/14",
                 "13/14", "14/14"]
-    # 330 / step 300 (11-29 20:1x, as the macOS cells: #906 cells 1/4 and 3/4 took 99 and 103 of their 140 minutes,
-    # 2/4 and 4/4 were past 107 and not done; the four cells plan about 130 minutes each); before 150 / 140
+    # 355 / step 340: leave 15m headroom after step timeout so if:always() ledger cache save can always flush
     timeout-minutes: 355
     runs-on: ubuntu-latest
     env:
@@ -4298,6 +4297,14 @@ jobs:
         continue-on-error: true
         shell: bash
         run: echo "AIB_SHADOW_KNIFE_T0=$(date +%s)" >> "$GITHUB_ENV"
+      - name: restore per-knife resume ledger (PV22 #1)
+        if: env.RUN == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/knife-ledger
+          key: knife-ledger-linux-${{ strategy.job-index }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            knife-ledger-linux-${{ strategy.job-index }}-
       - name: crate knives
         if: env.RUN == 'true'
         timeout-minutes: 340
@@ -4307,6 +4314,11 @@ jobs:
           # E3: these cells take the os=unix / os=any scripts; os=macos ones are crate-knives-macos's
           # (run-knives.sh and knife-anchors read the same list, so no script is run by two cells)
           AIB_KNIVES_ONLY_OS: "unix,any"
+          AIB_KNIFE_TREE_CACHE: ${{ vars.AIB_KNIFE_TREE_CACHE || 'off' }}
+          AIB_KNIFE_BASELINE_ONCE: ${{ vars.AIB_KNIFE_BASELINE_ONCE || 'off' }}
+          AIB_KNIFE_FAIL_FIRST: ${{ vars.AIB_KNIFE_FAIL_FIRST || 'on' }}
+          AIB_KNIFE_LEDGER_FILE: ${{ runner.temp }}/knife-ledger/ledger.jsonl
+          AIB_KNIFE_BASELINE_CACHE_FILE: ${{ runner.temp }}/knife-ledger/baseline.cache
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
@@ -4344,11 +4356,19 @@ jobs:
           shasum -a 256 "$RUNNER_TEMP/knife-runner/aib-knife"
           export AIB_KNIVES_RUNNER="$RUNNER_TEMP/knife-runner/aib-knife"
           bash crates/aib-knife/run-knives.sh rust 2>&1 | tee "$RUNNER_TEMP/knives-run.out"
+      - name: save per-knife resume ledger (PV22 #1, even on timeout/fail)
+        if: env.RUN == 'true' && always() && github.event.pull_request.head.repo.fork != true
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/knife-ledger/ledger.jsonl
+          key: knife-ledger-linux-${{ strategy.job-index }}-${{ github.sha }}-${{ github.run_attempt }}
       - name: keep each script's seconds
         if: env.RUN == 'true' && always()
         shell: bash
         run: |
           mkdir -p knife-secs
+          grep -E '^KNIVES-RESUME-SUMMARY:' "$RUNNER_TEMP/knives-run.out" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           grep -E '^KNIVES-(SCRIPT|PLAN|OK|RED|NONE) ' "$RUNNER_TEMP/knives-run.out" > "knife-secs/cell-${{ strategy.job-index }}.txt" 2>/dev/null || true
           wc -l knife-secs/*.txt || true
           # which scripts the plan was wrong about (far over their seconds in the table, or heavy
@@ -4444,6 +4464,7 @@ jobs:
         # knife-secs.tsv plans them 45 / 45 / 45 minutes over three cells, 68 / 68 over two (the macOS runners
         # have run up to about twice the table). Before: 8
         shard: ["1/3", "2/3", "3/3"]
+    # 355 / step 340: leave 15m headroom after step timeout so if:always() ledger cache save can always flush
     timeout-minutes: 355
     runs-on: ${{ (needs.changes.outputs.run == 'false' || needs.changes.outputs.mac == 'false') && 'ubuntu-latest'
       || (vars.AIB_MAC_SELFHOSTED == 'on' && vars.AIB_KNIVES_SELFHOSTED != 'off'
@@ -4501,6 +4522,14 @@ jobs:
         run: |
           [ -x /opt/homebrew/bin/bash ] || HOMEBREW_NO_AUTO_UPDATE=1 brew install bash
           test -x /opt/homebrew/bin/bash
+      - name: restore per-knife resume ledger (PV22 #1, macOS)
+        if: env.RUN == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/knife-ledger
+          key: knife-ledger-macos-${{ strategy.job-index }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            knife-ledger-macos-${{ strategy.job-index }}-
       - name: crate knives (macOS-only)
         if: env.RUN == 'true'
         timeout-minutes: 340
@@ -4508,6 +4537,11 @@ jobs:
         env:
           AIB_KNIVES_SHARD: ${{ matrix.shard }}
           AIB_KNIVES_ONLY_OS: "macos"
+          AIB_KNIFE_TREE_CACHE: ${{ vars.AIB_KNIFE_TREE_CACHE || 'off' }}
+          AIB_KNIFE_BASELINE_ONCE: ${{ vars.AIB_KNIFE_BASELINE_ONCE || 'off' }}
+          AIB_KNIFE_FAIL_FIRST: ${{ vars.AIB_KNIFE_FAIL_FIRST || 'on' }}
+          AIB_KNIFE_LEDGER_FILE: ${{ runner.temp }}/knife-ledger/ledger.jsonl
+          AIB_KNIFE_BASELINE_CACHE_FILE: ${{ runner.temp }}/knife-ledger/baseline.cache
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
@@ -4540,11 +4574,19 @@ jobs:
           shasum -a 256 "$RUNNER_TEMP/knife-runner/aib-knife"
           export AIB_KNIVES_RUNNER="$RUNNER_TEMP/knife-runner/aib-knife"
           bash crates/aib-knife/run-knives.sh rust 2>&1 | tee "$RUNNER_TEMP/knives-run.out"
+      - name: save per-knife resume ledger (PV22 #1, macOS, even on timeout/fail)
+        if: env.RUN == 'true' && always() && github.event.pull_request.head.repo.fork != true
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/knife-ledger/ledger.jsonl
+          key: knife-ledger-macos-${{ strategy.job-index }}-${{ github.sha }}-${{ github.run_attempt }}
       - name: keep each script's seconds
         if: env.RUN == 'true' && always()
         shell: bash
         run: |
           mkdir -p knife-secs
+          grep -E '^KNIVES-RESUME-SUMMARY:' "$RUNNER_TEMP/knives-run.out" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           grep -E '^KNIVES-(SCRIPT|PLAN|OK|RED|NONE) ' "$RUNNER_TEMP/knives-run.out" > "knife-secs/cell-macos-${{ strategy.job-index }}.txt" 2>/dev/null || true
           wc -l knife-secs/*.txt || true
       - uses: actions/upload-artifact@v4

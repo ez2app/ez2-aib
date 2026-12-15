@@ -1,0 +1,543 @@
+//! Per-knife JSONL timing ledger, 5-state tree-hash resume, fail-first ordering,
+//! and cross-script baseline deduplication (PV22 P0 #1, #2, #12).
+//!
+//! Safety invariants:
+//! - Red outcomes (`SURVIVED`, `NOT-FALLEN`, `NOT-RUN`, `TIMEOUT`) are NEVER reused.
+//! - Reuse requires exact `tree_hash` match (script + knife spec + target crate sources +
+//!   `Cargo.lock` + `rust-toolchain.toml`) AND age within TTL (default 14 days).
+//! - Every executed knife flushes one JSONL record immediately so a timeout or kill
+//!   preserves all previously completed knives for instant breakpoint resume.
+//! - Controlled by independent Kill Switch env vars:
+//!   - `AIB_KNIFE_TREE_CACHE=on|off`
+//!   - `AIB_KNIFE_BASELINE_ONCE=on|off`
+//!   - `AIB_KNIFE_FAIL_FIRST=on|off`
+
+use crate::spec::Knife;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const DEFAULT_TTL_DAYS: u64 = 14;
+
+#[derive(Debug, Clone)]
+pub struct ResumeConfig {
+    pub tree_cache_on: bool,
+    pub baseline_once_on: bool,
+    pub fail_first_on: bool,
+    pub ledger_path: Option<PathBuf>,
+    pub baseline_cache_path: Option<PathBuf>,
+    pub ttl_secs: u64,
+}
+
+impl ResumeConfig {
+    pub fn from_env() -> Self {
+        let is_on = |k: &str| {
+            std::env::var(k).ok().is_some_and(|v| {
+                matches!(v.trim().to_ascii_lowercase().as_str(), "on" | "1" | "true")
+            })
+        };
+        let ledger_path = std::env::var("AIB_KNIFE_LEDGER_FILE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from);
+        let baseline_cache_path = std::env::var("AIB_KNIFE_BASELINE_CACHE_FILE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from);
+        let ttl_days = std::env::var("AIB_KNIFE_CACHE_TTL_DAYS")
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .filter(|&d| d > 0)
+            .unwrap_or(DEFAULT_TTL_DAYS);
+        Self {
+            tree_cache_on: is_on("AIB_KNIFE_TREE_CACHE"),
+            baseline_once_on: is_on("AIB_KNIFE_BASELINE_ONCE"),
+            fail_first_on: is_on("AIB_KNIFE_FAIL_FIRST"),
+            ledger_path,
+            baseline_cache_path,
+            ttl_secs: ttl_days.saturating_mul(86_400),
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.tree_cache_on || self.baseline_once_on || self.ledger_path.is_some()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ResumeState {
+    BitReusable { prev_secs: f64 },
+    FailMustRerun,
+    TimeoutBreakpoint,
+    DepMustRerun,
+    ExpiredMustRerun,
+    NewKnife,
+}
+
+impl ResumeState {
+    pub fn priority_rank(&self) -> u8 {
+        match self {
+            Self::FailMustRerun => 0,
+            Self::TimeoutBreakpoint => 1,
+            Self::DepMustRerun => 2,
+            Self::ExpiredMustRerun => 3,
+            Self::NewKnife => 4,
+            Self::BitReusable { .. } => 5,
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::BitReusable { .. } => "BIT_REUSABLE",
+            Self::FailMustRerun => "FAIL_RERUN",
+            Self::TimeoutBreakpoint => "TIMEOUT_BREAKPOINT",
+            Self::DepMustRerun => "DEP_RERUN",
+            Self::ExpiredMustRerun => "EXPIRED_RERUN",
+            Self::NewKnife => "NEW",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LedgerEntry {
+    pub knife_uid: String,
+    pub status: String,
+    pub tree_hash: String,
+    pub total_secs: f64,
+    pub finished_at: u64,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct ResumeStats {
+    pub total: usize,
+    pub reused_bit: usize,
+    pub ran: usize,
+    pub failed: usize,
+    pub baseline_saved: usize,
+    pub clock_saved_secs: f64,
+}
+
+pub struct ResumeLedger {
+    pub cfg: ResumeConfig,
+    script_label: String,
+    entries: HashMap<String, LedgerEntry>,
+    crate_hashes: Mutex<HashMap<String, String>>,
+    baseline_done: Mutex<HashSet<String>>,
+    write_lock: Mutex<()>,
+    pub stats: Mutex<ResumeStats>,
+}
+
+fn now_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn hex_digest(h: Sha256) -> String {
+    let bytes = h.finalize();
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+/// Extract crate directory key (e.g. `crates/aibd`) from a repo-relative target path.
+pub fn crate_key_for(rel_file: &str) -> String {
+    let norm = rel_file.replace('\\', "/");
+    let parts: Vec<&str> = norm.split('/').collect();
+    if parts.len() >= 2 && parts[0] == "crates" {
+        format!("crates/{}", parts[1])
+    } else if !parts.is_empty() {
+        parts[0].to_owned()
+    } else {
+        "root".to_owned()
+    }
+}
+
+/// Stable unique knife identifier across commits & shards.
+pub fn knife_uid(script_label: &str, k: &Knife, idx: usize) -> String {
+    let clean_name = k.name.trim();
+    if clean_name.is_empty() {
+        format!("{script_label}::k{:03}", idx + 1)
+    } else {
+        format!("{script_label}::{clean_name}#{:03}", idx + 1)
+    }
+}
+
+fn hash_dir_sources(root: &Path, dir: &Path, h: &mut Sha256) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
+    entries.sort();
+    for p in entries {
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if matches!(name, "target" | "node_modules" | ".git" | "knives") {
+            continue;
+        }
+        if p.is_dir() {
+            hash_dir_sources(root, &p, h);
+        } else if p.is_file() {
+            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
+            if matches!(
+                ext,
+                "rs" | "toml" | "js" | "cjs" | "mjs" | "ts" | "py" | "sh" | "html" | "css" | "json"
+            ) {
+                let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy();
+                h.update(b"F:");
+                h.update(rel.as_bytes());
+                h.update(b"\0");
+                if let Ok(bytes) = fs::read(&p) {
+                    h.update(&bytes);
+                }
+                h.update(b"\n");
+            }
+        }
+    }
+}
+
+impl ResumeLedger {
+    pub fn open(cfg: ResumeConfig, script_label: String) -> Self {
+        let mut entries = HashMap::new();
+        if let Some(p) = &cfg.ledger_path {
+            if let Ok(txt) = fs::read_to_string(p) {
+                for line in txt.lines() {
+                    let line = line.trim();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
+                        if let (Some(uid), Some(status), Some(tree_hash)) = (
+                            v.get("knife_uid").and_then(|x| x.as_str()),
+                            v.get("status").and_then(|x| x.as_str()),
+                            v.get("tree_hash").and_then(|x| x.as_str()),
+                        ) {
+                            let total_secs =
+                                v.get("total_secs").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                            let finished_at =
+                                v.get("finished_at").and_then(|x| x.as_u64()).unwrap_or(0);
+                            entries.insert(
+                                uid.to_owned(),
+                                LedgerEntry {
+                                    knife_uid: uid.to_owned(),
+                                    status: status.to_owned(),
+                                    tree_hash: tree_hash.to_owned(),
+                                    total_secs,
+                                    finished_at,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut baseline_done = HashSet::new();
+        if cfg.baseline_once_on {
+            if let Some(bp) = &cfg.baseline_cache_path {
+                if let Ok(txt) = fs::read_to_string(bp) {
+                    for line in txt.lines() {
+                        let t = line.trim();
+                        if !t.is_empty() {
+                            baseline_done.insert(t.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+
+        Self {
+            cfg,
+            script_label,
+            entries,
+            crate_hashes: Mutex::new(HashMap::new()),
+            baseline_done: Mutex::new(baseline_done),
+            write_lock: Mutex::new(()),
+            stats: Mutex::new(ResumeStats::default()),
+        }
+    }
+
+    pub fn crate_tree_hash(&self, repo: &Path, crate_key: &str) -> String {
+        {
+            let g = self.crate_hashes.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(cached) = g.get(crate_key) {
+                return cached.clone();
+            }
+        }
+        let mut h = Sha256::new();
+        for global_file in ["Cargo.lock", "rust-toolchain.toml", "Cargo.toml"] {
+            let gp = repo.join(global_file);
+            if let Ok(b) = fs::read(&gp) {
+                h.update(b"G:");
+                h.update(global_file.as_bytes());
+                h.update(b"\0");
+                h.update(&b);
+            }
+        }
+        let crate_dir = repo.join(crate_key);
+        if crate_dir.is_dir() {
+            hash_dir_sources(repo, &crate_dir, &mut h);
+        } else if crate_dir.is_file() {
+            if let Ok(b) = fs::read(&crate_dir) {
+                h.update(&b);
+            }
+        }
+        let digest = hex_digest(h);
+        let mut g = self.crate_hashes.lock().unwrap_or_else(|e| e.into_inner());
+        g.insert(crate_key.to_owned(), digest.clone());
+        digest
+    }
+
+    pub fn knife_tree_hash(&self, repo: &Path, k: &Knife) -> String {
+        let ckey = crate_key_for(&k.file);
+        let crate_digest = self.crate_tree_hash(repo, &ckey);
+        let mut h = Sha256::new();
+        h.update(b"V1\0");
+        h.update(crate_digest.as_bytes());
+        h.update(b"\0");
+        h.update(k.file.as_bytes());
+        h.update(b"\0");
+        h.update(k.old.as_bytes());
+        h.update(b"\0");
+        h.update(k.new.as_bytes());
+        h.update(b"\0");
+        for c in &k.cmd {
+            h.update(c.as_bytes());
+            h.update(b"\x1f");
+        }
+        h.update(k.expect_fail.as_bytes());
+        h.update(b"\x1e");
+        // Also hash target file directly in case it lives outside `crates/<name>`
+        if let Ok(b) = fs::read(repo.join(&k.file)) {
+            h.update(b"\0T:");
+            h.update(&b);
+        }
+        hex_digest(h)
+    }
+
+    pub fn classify(&self, uid: &str, current_hash: &str) -> ResumeState {
+        let Some(prev) = self.entries.get(uid) else {
+            return ResumeState::NewKnife;
+        };
+        match prev.status.as_str() {
+            "BIT" => {
+                if prev.tree_hash != current_hash {
+                    ResumeState::DepMustRerun
+                } else {
+                    let age = now_epoch_secs().saturating_sub(prev.finished_at);
+                    if age > self.cfg.ttl_secs {
+                        ResumeState::ExpiredMustRerun
+                    } else if self.cfg.tree_cache_on {
+                        ResumeState::BitReusable {
+                            prev_secs: prev.total_secs,
+                        }
+                    } else {
+                        ResumeState::NewKnife
+                    }
+                }
+            }
+            "TIMEOUT" => ResumeState::TimeoutBreakpoint,
+            _ => ResumeState::FailMustRerun,
+        }
+    }
+
+    pub fn baseline_key(&self, repo: &Path, k: &Knife, cmd: &[String]) -> String {
+        let ckey = crate_key_for(&k.file);
+        let c_hash = self.crate_tree_hash(repo, &ckey);
+        let mut h = Sha256::new();
+        h.update(c_hash.as_bytes());
+        h.update(b"\0");
+        for part in cmd {
+            h.update(part.as_bytes());
+            h.update(b"\x1f");
+        }
+        hex_digest(h)
+    }
+
+    pub fn is_baseline_cached(&self, bkey: &str) -> bool {
+        if !self.cfg.baseline_once_on {
+            return false;
+        }
+        let g = self.baseline_done.lock().unwrap_or_else(|e| e.into_inner());
+        g.contains(bkey)
+    }
+
+    pub fn mark_baseline_ok(&self, bkey: &str) {
+        if !self.cfg.baseline_once_on {
+            return;
+        }
+        {
+            let mut g = self.baseline_done.lock().unwrap_or_else(|e| e.into_inner());
+            if !g.insert(bkey.to_owned()) {
+                return;
+            }
+        }
+        if let Some(bp) = &self.cfg.baseline_cache_path {
+            let _wg = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(parent) = bp.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(bp) {
+                let _ = writeln!(f, "{bkey}");
+                let _ = f.flush();
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_result(
+        &self,
+        uid: &str,
+        knife_name: &str,
+        crate_key: &str,
+        baseline_secs: f64,
+        mutate_secs: f64,
+        status: &str,
+        tree_hash: &str,
+    ) {
+        let total_secs = baseline_secs + mutate_secs;
+        let finished_at = now_epoch_secs();
+        let Some(p) = &self.cfg.ledger_path else {
+            return;
+        };
+        let row = serde_json::json!({
+            "knife_uid": uid,
+            "script": self.script_label,
+            "knife": knife_name,
+            "crate": crate_key,
+            "baseline_secs": (baseline_secs * 100.0).round() / 100.0,
+            "mutate_secs": (mutate_secs * 100.0).round() / 100.0,
+            "total_secs": (total_secs * 100.0).round() / 100.0,
+            "status": status,
+            "tree_hash": tree_hash,
+            "finished_at": finished_at,
+        });
+        let _wg = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(parent) = p.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(p) {
+            let _ = writeln!(f, "{row}");
+            let _ = f.flush();
+        }
+    }
+
+    pub fn print_summary(&self) {
+        if !self.cfg.is_active() {
+            return;
+        }
+        let s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+        println!(
+            "KNIVES-RESUME-SUMMARY: total={} reused_bit={} ran={} failed={} baseline_saved={} clock_saved_secs={:.1}",
+            s.total, s.reused_bit, s.ran, s.failed, s.baseline_saved, s.clock_saved_secs
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn sample_knife(name: &str, file: &str) -> Knife {
+        Knife {
+            name: name.to_owned(),
+            file: file.to_owned(),
+            old: "a".to_owned(),
+            new: "b".to_owned(),
+            cmd: vec!["cargo".into(), "test".into()],
+            expect_fail: "t1".into(),
+            timeout_s: 30,
+        }
+    }
+
+    #[test]
+    fn bit_is_reusable_until_source_changes_or_expires() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("crates/demo/src")).unwrap();
+        fs::write(
+            dir.path().join("crates/demo/src/lib.rs"),
+            "pub fn x() -> i32 { 1 }\n",
+        )
+        .unwrap();
+        let ledger_file = dir.path().join("ledger.jsonl");
+
+        let cfg = ResumeConfig {
+            tree_cache_on: true,
+            baseline_once_on: true,
+            fail_first_on: true,
+            ledger_path: Some(ledger_file.clone()),
+            baseline_cache_path: None,
+            ttl_secs: 14 * 86_400,
+        };
+        let k = sample_knife("k001", "crates/demo/src/lib.rs");
+        let uid = knife_uid("demo.sh", &k, 0);
+
+        // Run 1: new knife -> record BIT
+        let l1 = ResumeLedger::open(cfg.clone(), "demo.sh".into());
+        let h1 = l1.knife_tree_hash(dir.path(), &k);
+        assert_eq!(l1.classify(&uid, &h1), ResumeState::NewKnife);
+        l1.record_result(&uid, &k.name, "crates/demo", 1.2, 3.4, "BIT", &h1);
+
+        // Run 2 (same commit): BIT is reusable (0s skip)
+        let l2 = ResumeLedger::open(cfg.clone(), "demo.sh".into());
+        let h2 = l2.knife_tree_hash(dir.path(), &k);
+        assert_eq!(h1, h2);
+        assert!(matches!(
+            l2.classify(&uid, &h2),
+            ResumeState::BitReusable { .. }
+        ));
+
+        // Run 3 (bug injected in crate): tree_hash changes -> DEP_RERUN forces execution!
+        fs::write(
+            dir.path().join("crates/demo/src/lib.rs"),
+            "pub fn x() -> i32 { 999 }\n",
+        )
+        .unwrap();
+        let l3 = ResumeLedger::open(cfg.clone(), "demo.sh".into());
+        let h3 = l3.knife_tree_hash(dir.path(), &k);
+        assert_ne!(h1, h3);
+        assert_eq!(l3.classify(&uid, &h3), ResumeState::DepMustRerun);
+    }
+
+    #[test]
+    fn red_and_timeout_are_never_reused_and_sort_first() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("crates/demo/src")).unwrap();
+        fs::write(dir.path().join("crates/demo/src/lib.rs"), "pub fn x() {}\n").unwrap();
+        let ledger_file = dir.path().join("ledger.jsonl");
+
+        let cfg = ResumeConfig {
+            tree_cache_on: true,
+            baseline_once_on: false,
+            fail_first_on: true,
+            ledger_path: Some(ledger_file),
+            baseline_cache_path: None,
+            ttl_secs: 14 * 86_400,
+        };
+        let k_fail = sample_knife("k_fail", "crates/demo/src/lib.rs");
+        let k_to = sample_knife("k_to", "crates/demo/src/lib.rs");
+        let u_fail = knife_uid("demo.sh", &k_fail, 0);
+        let u_to = knife_uid("demo.sh", &k_to, 1);
+
+        let l1 = ResumeLedger::open(cfg.clone(), "demo.sh".into());
+        let h = l1.knife_tree_hash(dir.path(), &k_fail);
+        l1.record_result(&u_fail, "k_fail", "crates/demo", 0.0, 2.0, "SURVIVED", &h);
+        l1.record_result(&u_to, "k_to", "crates/demo", 0.0, 30.0, "TIMEOUT", &h);
+
+        let l2 = ResumeLedger::open(cfg, "demo.sh".into());
+        let st_fail = l2.classify(&u_fail, &h);
+        let st_to = l2.classify(&u_to, &h);
+        assert_eq!(st_fail, ResumeState::FailMustRerun);
+        assert_eq!(st_to, ResumeState::TimeoutBreakpoint);
+        assert!(st_fail.priority_rank() < st_to.priority_rank());
+        assert!(st_to.priority_rank() < ResumeState::NewKnife.priority_rank());
+    }
+}
