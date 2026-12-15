@@ -76,6 +76,8 @@ for (const [name, f] of JS) {
     s = once(s, "const at=(k,t)=>{if(k==='temp'&&OS!=='mac')return null;", "const at=(k,t)=>{if(!REC||!(REC[k]&&REC[k].length)||(k==='temp'&&OS!=='mac'))return null;", 'C8a');
     s = once(s, "const clock=()=>(240+(Date.now()-t0)/1000)%REC.span;", "const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", 'C8b');
     s = once(s, '${REC.at}–${REC.to}', "${REC?REC.at:'—'}–${REC?REC.to:'—'}", 'C8c');
+    // C8d(39ac5 12-15):一格都讀不到(序列和 /host 都沒有)⇒ 不留空黑框,照 R40 規矩寫「—」、按下去說還沒接上(R40_TODO res.gauge)
+    s = once(s, "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}", "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}{let d=bx.querySelector('[data-todo=\"res.gauge\"]');if(!s.length&&!d){d=document.createElement('button');d.type='button';d.className='g gdash';d.dataset.todo='res.gauge';d.textContent='—';d.title='這台電腦的即時狀況:讀不到';d.setAttribute('aria-label',d.title);d.addEventListener('click',(e)=>{e.stopPropagation();window.__r40Todo&&window.__r40Todo()});bx.append(d)}else if(s.length&&d)d.remove()}", 'C8d');
   }
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');

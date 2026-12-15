@@ -9,6 +9,8 @@ const U = new URL(up), ROOT = path.resolve(dist);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 http.createServer((q, r) => {
   if (q.url.startsWith('/api/')) {
+    // R40_FAIL_HOST=1:/api/v1/host 回 503(看「讀不到」時畫面長怎樣;39ac5 12-15 資源曲線空框)
+    if (process.env.R40_FAIL_HOST && q.url.startsWith('/api/v1/host')) { r.writeHead(503, { 'content-type': 'application/json' }); r.end('{"code":"test_fail"}'); return; }
     const h = { ...q.headers, host: U.host }; if (h.origin) h.origin = U.origin; delete h.referer;
     const p = http.request({ host: U.hostname, port: U.port, path: q.url, method: q.method, headers: h }, (x) => { r.writeHead(x.statusCode, x.headers); x.pipe(r); });
     p.on('error', (e) => { r.writeHead(502); r.end(String(e)); });

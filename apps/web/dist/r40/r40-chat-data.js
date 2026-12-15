@@ -17,6 +17,7 @@
     p.className = 'r40-todo-say'; p.setAttribute('role', 'status'); p.textContent = '這個功能還沒接上';
     document.body.append(p); setTimeout(() => p.remove(), 2600);
   };
+  window.__r40Todo = say; // chat-gauge13 C8d 的「—」按下去用
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
   async function api(method, path, body) {
     const h = { Authorization: 'Bearer ' + tok() };
