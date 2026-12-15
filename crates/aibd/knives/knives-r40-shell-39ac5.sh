@@ -149,6 +149,10 @@ k chat.css "height:auto!important;aspect-ratio:var(--rm-ar);" "height:var(--d)!i
 k chat.css ".rm .rmo.st-idle,.rm .rmo.st-wait{opacity:.6}" ".rm .rmo.st-idle{opacity:.6}"
 # RS66 頭像格沒掛狀態 class(r40_rooms_state_class)
 k chat-room40.js "i.className='rmo st-'+" "i.className='rmo x-'+"
+# RS67 「訊息」數字又只數待審區的列(那一席 27 封沒結還寫 0)(inbox_tab_reads_inbox_open;Andy 12-15)
+w "    const n = io != null ? Math.max(io, L.length) : L.length," "    const n = L.length,"
+# RS68 待審區列不到的那幾封不寫(inbox_tab_reads_inbox_open)
+w "rest = io != null ? Math.max(0, io - L.length) : 0," "rest = 0,"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

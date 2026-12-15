@@ -1888,9 +1888,14 @@
     const pop = on ? `<div class="tabpop tpl" role="dialog" aria-label="待決"><div class="tph"><b>待決 · ${n} 件</b><small>再點一次 / 點外面 / Esc 關</small></div><div class="tpb">${n ? L.map((c) => `<div class="ncard n${esc(c.k)}">${c.h}</div>`).join('') : '<div class="empty">現在沒有等你決定的</div>'}</div></div>` : '';
     return `<span class="tabw">${tabBtn('need', '待決', n)}${pop}</span>`; // r10 改名(12-09:等你決定 → 待決)
   }
+  // 9ad07 12-15(Andy:「訊息」一直 0,當時那一席有 27 封別席的信沒結):數字改讀 aibd 的 seats[].inbox_open(18992 9559f0916:
+  // 那一席 seat_inbox 列得出來的信 = 排著 / 送到 / 讀了沒結);舊 aibd 沒這欄才照舊數待審區的列。清單照舊列待審區看得到的,
+  // 其餘的(別席寄給它的信,內容只在它自己的收件匣)寫一行幾封,不假裝列得出來
   function inbTab(s) {
-    const L = S.inbox ? cinbRows(s).L : [], n = L.length, on = S.tabPop === 'inb';
-    const body = !S.inbox ? '<div class="empty">這台 AIB 還沒有待審 API</div>' : n ? L.map(cinbRowH).join('') + '<button type="button" class="cmore" data-inbox="1">到待審區看全部</button>' : '<div class="empty">沒有待審的信</div>';
+    const L = S.inbox ? cinbRows(s).L : [], io = s && Number.isFinite(Number(s.inbox_open)) && s.inbox_open !== null && s.inbox_open !== '' ? Math.max(0, Number(s.inbox_open) | 0) : null;
+    const n = io != null ? Math.max(io, L.length) : L.length, rest = io != null ? Math.max(0, io - L.length) : 0, on = S.tabPop === 'inb';
+    const restH = rest ? `<div class="empty">還有 ${rest} 封別的 AI 寄給 @${esc(seatName(s))}、它還沒結的信;內容在它自己的收件匣</div>` : '';
+    const body = !S.inbox && io == null ? '<div class="empty">這台 AIB 還沒有待審 API</div>' : L.length ? L.map(cinbRowH).join('') + restH + '<button type="button" class="cmore" data-inbox="1">到待審區看全部</button>' : restH || '<div class="empty">沒有待審的信</div>';
     const pop = on ? `<div class="tabpop tpr" role="dialog" aria-label="訊息"><div class="tph"><b>訊息 · ${n} 封</b><small>跟 @${esc(seatName(s))} 有關、還沒結的 · Esc 關</small></div><div class="tpb clist">${body}</div></div>` : '';
     return `<span class="tabw tabr">${tabBtn('inb', '訊息', n)}${pop}</span>`; // r10 改名(待審訊息 → 訊息)
   }

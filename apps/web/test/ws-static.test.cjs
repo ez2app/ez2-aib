@@ -11460,6 +11460,11 @@ const shortcutChecks = (async () => {
     const C = mkT({ S: { tabPop: 'inb', inbox: { rows: [] } }, mails: [{ id: 'm1' }, { id: 'm2' }] }), ib = C.c.F.inbTab({ seat_id: 's' });
     ok((ib.match(/<div class="cit">/g) || []).length === 2 && ib.includes('訊息 · 2 封') && ib.includes('>訊息<i class="tbn">') && ib.includes('class="tabpop tpr"') && ib.includes('<i class="tbn">2</i>'), 'reason: inbox_tab_list_empty ' + ib.slice(0, 300));
     ok(mkT({ S: { tabPop: 'inb' } }).c.F.inbTab({ seat_id: 's' }).includes('這台 AIB 還沒有待審 API'), 'reason: inbox_tab_without_api');
+    // 9ad07 12-15(Andy:「訊息」0,那一席其實 27 封沒結):數字讀 seats[].inbox_open;待審區列得到的照列,其餘寫幾封
+    { const io = mkT({ S: { tabPop: 'inb', inbox: { rows: [] } }, mails: [{ id: 'm1' }, { id: 'm2' }] }).c.F.inbTab({ seat_id: 's', inbox_open: 27 });
+      const zero = mkT({ S: { tabPop: 'inb' } }).c.F.inbTab({ seat_id: 's', inbox_open: 0 }), old = mkT({ S: { tabPop: 'inb', inbox: { rows: [] } }, mails: [{ id: 'm1' }] }).c.F.inbTab({ seat_id: 's' });
+      ok(io.includes('<i class="tbn">27</i>') && io.includes('訊息 · 27 封') && (io.match(/<div class="cit">/g) || []).length === 2 && io.includes('還有 25 封別的 AI 寄給 @AIB2整合統籌、它還沒結的信'), 'reason: inbox_tab_reads_inbox_open');
+      ok(zero.includes('<i class="tbn">0</i>') && zero.includes('沒有待審的信') && !zero.includes('還沒有待審 API') && old.includes('<i class="tbn">1</i>') && !old.includes('還有'), 'reason: inbox_tab_open_zero_and_old_aibd'); }
     // 放上方或下方:上方 ≥ 240 或比下方大 ⇒ 上方;高度不超過那一邊
     const place = (top, bottom, ch, k) => { const cls = new Set(), p = { style: {}, classList: { toggle: (k, on) => (on ? cls.add(k) : cls.delete(k)) } }, b = { dataset: { tabpop: k || 'inb' }, getBoundingClientRect: () => ({ top, bottom }) }; p.parentElement = { querySelector: () => b };
       mkT({ document: { querySelector: () => p, documentElement: { clientHeight: ch } } }).c.F.tabPopPlace(); return { dn: cls.has('dn'), mh: p.style.maxHeight }; };
