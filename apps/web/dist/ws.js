@@ -14948,6 +14948,8 @@
   // 39ac5 12-15(aeb5c 煙霧 M1、9ad07):舊頂列拿掉時「預覽 N」(pvBox)和搜尋框 #sq 跟著不見;兩個都放回新外框頂列左邊、AIB 字後面
   // (右邊放不下:1440 寬時右邊會折成兩行)。
   // 搜尋結果畫在共同對話中間那塊(searchWin 在 ctrPanel 裡),所以在別的分頁打字會先切到共同對話(見 #sq 的 input)
+  // 18992 N2:搜尋是從專案 / AI / 設定頁打的,清空或按 Esc 就回那一頁;點了結果、或自己按了分頁,就不回
+  function npSqBack() { if (S.npSqFrom) { npTabSet(S.npSqFrom); S.npSqFrom = ''; } }
   function npSq() { return `<input id="sq" class="sq np-sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">`; }
   function newUiHtml(ctrPanel, P) {
     const tab = npTabGet();
@@ -15461,7 +15463,7 @@
     if (x.closest('[data-dqdone]')) { S.dqDoneOpen = !S.dqDoneOpen; return render(); }
     const up = x.closest('[data-pvup]'); if (up) { e.stopPropagation(); return upOpen(up.dataset.pvup); }
     if (x.closest('[data-bootretry]')) { location.reload(); return; } // 憑證在這個分頁裡,重新載入不會再送配對碼
-    if (x.closest('[data-sr]')) { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; const sq = document.getElementById('sq'); if (sq) sq.value = ''; render(); } // 點一筆:跳過去,搜尋收起(框清空、中欄回原樣;0eed7 L2:之前只清了 S.q,沒重畫,框與結果都還在)
+    if (x.closest('[data-sr]')) { S.npSqFrom = ''; S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; const sq = document.getElementById('sq'); if (sq) sq.value = ''; render(); } // 點一筆:跳過去,搜尋收起(框清空、中欄回原樣;0eed7 L2:之前只清了 S.q,沒重畫,框與結果都還在)
     const tm = x.closest('[data-tlmore]'); if (tm) return tlMore(tm.dataset.tlmore);
     { const b = x.closest('[data-segreload]'); if (b) { const o = S.out[b.dataset.segreload]; if (o) o.reload = true; return tick(true); } }
     { const b = x.closest('[data-outfile]'); if (b) return outFileOpen(b.dataset.outfile, b.dataset.outimgk === '1'); }
@@ -16173,9 +16175,10 @@
     if (e.target.dataset && e.target.dataset.movecode !== undefined) { S.moveCode = e.target.value; return; } // 重畫時不掉字
     if (e.target.id === 'sq') {
       S.q = e.target.value; clearTimeout(SR.timer);
-      if (S.q.trim() && npTabGet() !== 'talk') npTabSet('talk'); // 新外框:結果只畫在共同對話那一頁
-      if (!S.q.trim()) { SR.seq++; S.sr = null; render(); return; } // 清空就回原畫面
-      S.sr = null; SR.timer = setTimeout(runSearch, 300); return; // 停 300 毫秒才查
+      if (!S.q.trim()) { SR.seq++; S.sr = null; npSqBack(); render(); return; } // 清空就回原畫面(新外框:回到打字前那一頁)
+      S.sr = null; SR.timer = setTimeout(runSearch, 300); // 停 300 毫秒才查
+      if (npTabGet() !== 'talk') { S.npSqFrom = npTabGet(); npTabSet('talk'); render(); } // 新外框:結果只畫在共同對話那一頁;當下就切過去(18992 N1)
+      return;
     }
     if (e.target.id !== 'inp') return;
     S.drafts[S.mode === 'shared' ? 'shared' : S.mode] = e.target.value;
@@ -16221,7 +16224,7 @@
     }
     if (e.key === 'Escape' && CT.pick) { CT.pick = null; render(); }
     if (e.key === 'Escape' && S.add && !S.add.busy) { S.add = null; render(); return; }
-    if (e.target.id === 'sq' && e.key === 'Escape') { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; render(); return; }
+    if (e.target.id === 'sq' && e.key === 'Escape') { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; npSqBack(); render(); return; }
     if (e.target.dataset && e.target.dataset.ansfor && e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const b = (e.target.closest('.ans') || el).querySelector('[data-answer]'); if (b) b.click(); return; }
     if (e.target.matches && e.target.matches('[data-ghnum]') && !imeBusy(e)) {
       const G = (S.gh = S.gh || {});
@@ -16621,7 +16624,7 @@
     const t = e.target;
     npIdleTouch();
     const npTabBtn = t && t.closest ? t.closest('[data-nptab]') : null;
-    if (npTabBtn) { S.npLmenu = false; npTabSet(npTabBtn.dataset.nptab); render(); return; }
+    if (npTabBtn) { S.npLmenu = false; S.npSqFrom = ''; npTabSet(npTabBtn.dataset.nptab); render(); return; }
     const npPchk = t && t.closest ? t.closest('[data-nppchk]') : null;
     if (npPchk) { const id = npPchk.dataset.nppchk, pSel = npSelSet('npProjSel'); if (pSel.has(id)) pSel.delete(id); else pSel.add(id); render(); return; }
     const npPcat = t && t.closest ? t.closest('[data-nppcat]') : null;

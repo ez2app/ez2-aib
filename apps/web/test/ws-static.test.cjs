@@ -12782,7 +12782,12 @@ lateChecks.push((async () => {
       ok(/<input id="sq"[^>]*value="abc"/.test(head), 'reason: np_head_no_search ' + tab);
     }
     // 搜尋結果只畫在共同對話(searchWin 在 ctrPanel 裡):在別的分頁打字要切過去
-    { const a = ws.indexOf("    if (e.target.id === 'sq') {"), f = a < 0 ? '' : ws.slice(a, ws.indexOf('runSearch', a)); ok(f.includes("if (S.q.trim() && npTabGet() !== 'talk') npTabSet('talk');"), 'reason: np_search_hidden_tab'); }
+    { const a = ws.indexOf("    if (e.target.id === 'sq') {"), f = a < 0 ? '' : ws.slice(a, ws.indexOf("if (e.target.id !== 'inp') return;", a)); ok(f.includes("if (npTabGet() !== 'talk') { S.npSqFrom = npTabGet(); npTabSet('talk'); render(); }"), 'reason: np_search_hidden_tab'); }
+    // 18992 N2:清空 / Esc 回打字前那一頁;點結果、按分頁就不回
+    { const a = ws.indexOf("    if (e.target.id === 'sq') {"), f = a < 0 ? '' : ws.slice(a, ws.indexOf("if (e.target.id !== 'inp') return;", a));
+      ok(f.includes("if (!S.q.trim()) { SR.seq++; S.sr = null; npSqBack(); render(); return; }") && ws.includes("if (e.target.id === 'sq' && e.key === 'Escape') { S.q = ''; SR.seq++; clearTimeout(SR.timer); S.sr = null; npSqBack(); render(); return; }") && ws.includes("if (x.closest('[data-sr]')) { S.npSqFrom = '';") && ws.includes("if (npTabBtn) { S.npLmenu = false; S.npSqFrom = '';"), 'reason: np_search_no_way_back');
+      const b = ws.slice(ws.indexOf('  function npSqBack() {'), ws.indexOf('  function npSq() {')), st = { npTab: 'talk', npSqFrom: 'proj' }, c = vm.createContext({ S: st, npTabSet: (t) => { st.npTab = t; } });
+      vm.runInContext(b + 'npSqBack(); this.a = S.npTab; S.npSqFrom = ""; S.npTab = "talk"; npSqBack(); this.b = S.npTab;', c); ok(c.a === 'proj' && c.b === 'talk' && st.npSqFrom === '', 'reason: np_search_no_way_back back'); }
     // 頂列兩樣新東西的字也要四語
     const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');
     for (const l of ['en', 'ja', 'ko']) {
