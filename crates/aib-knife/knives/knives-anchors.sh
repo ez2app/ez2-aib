@@ -71,6 +71,32 @@ ka '    let mut os = "macos".to_string();' '    let mut os = "unix".to_string();
 # KA17 a step's list is kept into the next step (the next job's run-knives takes the wrong scripts)
 ka '                step_only = None;' '                // knife: kept' \
   a_run_knives_step_with_only_os_owns_only_the_scripts_of_those_oses
+# KA18-KA23 (001c4 12-16, 9ad07 literal-only rule): a knife script's multi-line '...' / "..."
+# anchor is read over its lines as bash reads it, and a $ bash leaves alone ($/ in a regex) is
+# plain text; a workflow's run block, a line joined at a backslash and what bash expands stay
+# unresolved
+# KA18 a quote left open is never read on over the next lines (17 such knives unresolved)
+ka '    let script = !(name.ends_with(".yml") || name.ends_with(".yaml"));' \
+  '    let script = !(name.ends_with(".yml") || name.ends_with(".yaml")) && false; // knife' \
+  a_quote_left_open_in_a_knife_script_goes_on_to_the_next_lines_as_bash_reads_it
+# KA19 a workflow's run block is read on too (its YAML indent taken as the anchor's)
+ka '    let script = !(name.ends_with(".yml") || name.ends_with(".yaml"));' \
+  '    let script = !(name.ends_with(".yml") || name.ends_with(".yaml")) || true; // knife' \
+  a_quote_left_open_in_a_knife_script_goes_on_to_the_next_lines_as_bash_reads_it
+# KA20 a line taken that ends in a backslash is joined anyway
+ka $'        if acc.ends_with(\'\\\\\') {' $'        if acc.ends_with(\'\\\\\') && false { // knife' \
+  a_quote_left_open_in_a_knife_script_goes_on_to_the_next_lines_as_bash_reads_it
+# KA21 the open line itself joined at a backslash: its next line read twice
+ka '    if phys.get(n - 1) != Some(&first.as_str()) {' \
+  '    if phys.get(n - 1) != Some(&first.as_str()) && false { // knife' \
+  a_quote_left_open_in_a_knife_script_goes_on_to_the_next_lines_as_bash_reads_it
+# KA22 a $ bash leaves alone is still unresolved
+ka '        Some(c) if PLAIN_AFTER_DOLLAR.contains(c) || c.is_whitespace() => Ok(None),' \
+  '        Some(c) if (PLAIN_AFTER_DOLLAR.contains(c) || c.is_whitespace()) && false => Ok(None),' \
+  a_dollar_bash_leaves_as_it_is_is_plain_text
+# KA23 every $ bash does not read as a name is plain ($( and $@ taken as text)
+ka '        Some(c) => Err(format!("unsupported ${c}")),' '        Some(_) => Ok(None), // knife' \
+  a_dollar_bash_leaves_as_it_is_is_plain_text
 kt() { python3 -I scripts/knife.py xtask/src/knife_testname.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aib-xtask --locked; }
 # KT1 a --test binary is read as the whole package
