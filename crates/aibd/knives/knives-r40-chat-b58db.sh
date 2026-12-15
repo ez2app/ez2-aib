@@ -466,3 +466,15 @@ k r40/r40-plug.js "if (!psOk(f, v)) { P.msg" "if (false) { P.msg"
 k r40/r40-plug.js "if (c === 'revision_conflict') await psLoad(id);" "if (false) await psLoad(id);"
 # CK233 改好設定沒叫外掛重讀(r40_plug_settings)
 k r40/r40-plug.js "if (window.r40badge && window.r40badge.reload) window.r40badge.reload(id);" "if (false) window.r40badge.reload(id);"
+# CK262 格名字色不推到 4.5:1(r40_slotpal_contrast;9ad07 DESIGN-r40-ai-slots §4)
+k r40/r40-slotpal.js "while (worst(text) < AIM && k < 1)" "while (false)"
+# CK263 只對一種底算對比(r40_slotpal_contrast)
+k r40/r40-slotpal.js "under: ['#f4f5f7', '#ffffff'], alpha: 0.16" "under: ['#ffffff'], alpha: 0.16"
+# CK264 透明度超出 14–20%(r40_slotpal_contrast)
+k r40/r40-slotpal.js "under: ['#0c0d10', '#15171c'], alpha: 0.18" "under: ['#0c0d10', '#15171c'], alpha: 0.3"
+# CK265 自訂色分不出來也不提示(r40_slotpal_custom)
+k r40/r40-slotpal.js "if (d.tileVsUnder < 1.08) w.push(" "if (false) w.push("
+# CK266 會動的圖示沒有 reduced-motion 停動畫(r40_slotpal_icons)
+k r40/r40-slotpal.js "@media (prefers-reduced-motion:reduce){*{animation:none!important}}" ""
+# CK267 圖示線條色不核就放進 SVG(r40_slotpal_icons)
+k r40/r40-slotpal.js "const c = typeof color === 'string' && HEX.test(color) ? color : '#e9e6dc';" "const c = String(color);"

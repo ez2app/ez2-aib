@@ -79,6 +79,18 @@ for (const [name, f] of JS) {
   // 真的 ws.js 是完整 seat_id(seat_ + 16 碼)⇒ go() 找不到按鈕就 return。改成用開頭比(五碼是 seat_id 的頭五碼)
   // C26b(Andy 12-15,見上面 C26):頭像格掛狀態 class;內容先問 window.__rmFace(席, 間)(之後的人偶),沒有就照 r40b 放頭像
   if (name === 'chat-room40.js') s = once(s, "const i=document.createElement('span');i.className='rmo '+lg.className;i.innerHTML=lg.innerHTML;", "const i=document.createElement('span');i.className='rmo st-'+({you:'you',idle:'idle',wait:'wait',err:'err'}[r]||'work')+' '+lg.className;i.innerHTML=(window.__rmFace&&window.__rmFace(s.id,r))||lg.innerHTML;", 'C26b');
+  // C32(39ac5 12-16,9ad07 DESIGN-r40-ai-slots,Andy 01:4x / 01:5x 同意):「AI 在做什麼」自訂格子。格子、家、3 秒門檻、影子、圖示都在 r40-aislots.js(不是產生檔);
+  //   這裡只在四個地方接它:分格(有家的席給它當下的狀態,沒家的照原本慢慢搬的結果)、重畫判斷、畫格(自訂格 + 「新增格子」)、畫完(影子 / 圖示 / 拖曳)。
+  //   沒有 r40-aislots.js(window.__r40AiSlots 不在)⇒ 每一處都照原本的八個狀態格
+  if (name === 'chat-room40.js') {
+    s = once(s, "L.forEach((s,i)=>{const k=settle(s,i);(by[k]=by[k]||[]).push(s)})", "const SL=window.__r40AiSlots&&window.__r40AiSlots.view?window.__r40AiSlots:null;L.forEach((s,i)=>{const k=settle(s,i);if(SL)SL.feed(s.id,SL.homed(s.id)?want(s,i)[0]:k);else(by[k]=by[k]||[]).push(s)});const SV=SL?SL.view(L.map((s)=>s.id)):null;if(SV)for(const r of Object.keys(SV.cells))by[r]=SV.cells[r].seats.map((id)=>L.find((s)=>s.id===id)).filter(Boolean)", 'C32a');
+    s = once(s, "const k=JSON.stringify([open,size,", "const k=JSON.stringify([open,size,SV?SL.sig(SV):0,", 'C32b');
+    s = once(s, "live=R.filter(([r])=>by[r])", "live=SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r])", 'C32c');
+    s = once(s, '${live.map(([r,n])=>`<div class="rmc k-${r}" data-r="${r}"><h4>${n}<b>${by[r].length}</b></h4><div class="rmi" data-in="${r}"></div></div>`).join(\'\')}<button class="rma"', '${live.map(([r,n])=>SV?SL.cell(r,n,SV):`<div class="rmc k-${r}" data-r="${r}"><h4>${n}<b>${by[r].length}</b></h4><div class="rmi" data-in="${r}"></div></div>`).join(\'\')}${SV?SL.addH():\'\'}<button class="rma"', 'C32d');
+    s = once(s, '<button class="rml" data-rmt aria-label="展開 ${L.length} 位 AI">${live.map(', '<button class="rml" data-rmt aria-label="展開 ${L.length} 位 AI">${live.filter(([r])=>by[r]&&by[r].length).map(', 'C32e');
+    s = once(s, "if(keep){const e=keep.rs?", "if(SV&&open)SL.decorate(box,SV);if(keep){const e=keep.rs?", 'C32f');
+    s = once(s, "[r]||'work')+' '+lg.className;i.innerHTML=(window.__rmFace&&window.__rmFace(s.id,r))", "[SV?SL.st(s.id,r):r]||'work')+' '+lg.className;i.innerHTML=(window.__rmFace&&window.__rmFace(s.id,SV?SL.st(s.id,r):r))", 'C32g');
+  }
   if (name === 'chat-frame40.js') s = once(s, '`.pp [data-openseat="seat_${id}"]`', '`.pp [data-openseat^="seat_${id}"]`', 'C25');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
@@ -199,6 +211,8 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <div class="frame" id="app"></div>
 <script src="../ws.js"></script>
 <script src="chat-brands.js"></script>
+<script src="r40-slotpal.js"></script>
+<script src="r40-aislots.js"></script>
 ${tags}
 <script src="widgets/nixie-tick.js"></script>
 <script src="widgets/wx.js"></script>
