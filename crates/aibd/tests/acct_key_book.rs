@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 //! afb95 REVIEW-acct-disable-42e4ee1177 M1 ① ④: the real `aibd acct-key`, run with an emptied
 //! environment as a seat's program runs its helper, hands no key out of a disabled account's
 //! book or a book that does not read, whatever HOME / EZ2_AIB_HOME the environment names: the
