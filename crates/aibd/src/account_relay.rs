@@ -2120,6 +2120,9 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
 pub enum RelayHow {
     Handoff,
     Rejoined,
+    /// its account disabled, the page's 「停完直接換下一個帳號接續」 ticked (afb95
+    /// REVIEW-acct-disable-r1-3q §1)
+    Disabled,
 }
 
 impl RelayHow {
@@ -2127,6 +2130,7 @@ impl RelayHow {
         match self {
             RelayHow::Handoff => "handoff",
             RelayHow::Rejoined => "rejoined",
+            RelayHow::Disabled => "disabled",
         }
     }
 
@@ -2135,6 +2139,7 @@ impl RelayHow {
         match self {
             RelayHow::Handoff => None,
             RelayHow::Rejoined => Some(rejoin_said(to_label)),
+            RelayHow::Disabled => Some(disable_rejoin_said(to_label)),
         }
     }
 }
@@ -2765,6 +2770,40 @@ async fn relay_go(
 /// does: a stop aibd could not look at keeps its slot, and a process may still run); not while
 /// its own work is under way.
 async fn stop_for_relay(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
+    stop_seat(st, seat_id, false).await.map(|_| ())
+}
+
+/// The seat's conversations stopped for sure. `emergency` (its account disabled, afb95
+/// REVIEW-acct-disable-r1-3q §1: stopping the spending comes first): its own work under way
+/// does not keep it running and is said back; else that work keeps it ([`busy_why`], L1).
+async fn stop_seat(
+    st: &AppState,
+    seat_id: &str,
+    emergency: bool,
+) -> Result<Option<&'static str>, &'static str> {
+    let (running, busy) = seat_work(st, seat_id).await?;
+    if let Some(why) = busy.filter(|_| !emergency) {
+        return Err(why);
+    }
+    for id in &running {
+        let s = st.sessions.clone();
+        let id = id.clone();
+        let stopped =
+            tokio::task::spawn_blocking(move || s.stop(&id, crate::sessions::DEFAULT_GRACE)).await;
+        if !matches!(stopped, Ok(Ok(ref r)) if !r.holds_slot) {
+            return Err("stop_unconfirmed");
+        }
+    }
+    Ok(busy)
+}
+
+/// A seat's live conversations, and its work under way that stopping it would kill
+/// ([`busy_why`], looked at right before the stop); `stop_unconfirmed` when a stop aibd could
+/// not look at keeps its slot.
+async fn seat_work(
+    st: &AppState,
+    seat_id: &str,
+) -> Result<(Vec<String>, Option<&'static str>), &'static str> {
     let mine: Vec<_> = st
         .sessions
         .list()
@@ -2796,19 +2835,8 @@ async fn stop_for_relay(st: &AppState, seat_id: &str) -> Result<(), &'static str
     })
     .await
     .map_err(|_| "procs_unread")?;
-    if let Some(why) = busy_why(lease, crate::receipt_run::seat_in_flight(seat_id), kids) {
-        return Err(why);
-    }
-    for id in &running {
-        let s = st.sessions.clone();
-        let id = id.clone();
-        let stopped =
-            tokio::task::spawn_blocking(move || s.stop(&id, crate::sessions::DEFAULT_GRACE)).await;
-        if !matches!(stopped, Ok(Ok(ref r)) if !r.holds_slot) {
-            return Err("stop_unconfirmed");
-        }
-    }
-    Ok(())
+    let busy = busy_why(lease, crate::receipt_run::seat_in_flight(seat_id), kids);
+    Ok((running, busy))
 }
 
 static RELAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -4399,27 +4427,136 @@ pub fn relay_needs_owner(meta: Option<&aib_store::SeatMeta>, dgrs_on: bool) -> b
     }
 }
 
-/// `acct_disable {provider, id}` (Andy 12-15 18:0x 緊急停用; DESIGN-acct-disable-18992-1215 §2
-/// §4): the account is not picked, relayed to or chosen any more, a seat on it does not start
-/// again and a key account's key is not handed out; seats running on it are listed, not
-/// stopped (§3 waits for afb95). No fingerprint: it only lowers.
+/// The confirm window's line, always (afb95 REVIEW-acct-disable-r1-3q: disabling keeps aibd
+/// from using the account; a key already out is not stopped by it).
+pub const LEAK_LINE: &str = "Key 外洩請另外到供應商主控台撤銷;AIB 停用只讓 AIB 自己不再用它。";
+
+/// What the confirm window says when the seats on the account are not stopped (afb95 §3: as
+/// measured, never "within minutes").
+pub fn no_stop_said(n: usize) -> String {
+    format!(
+        "正在用它的 {n} 席會跑完這一輪;API Key 席要等下一次送出、而且超過重拿間隔才斷;\
+         codex 的 Key 席不會斷，要停席才行。"
+    )
+}
+
+/// The confirm window's lines for `n` seats on the account.
+pub fn disable_said(n: usize, stop_seats: bool) -> Vec<String> {
+    let mut lines = vec![LEAK_LINE.to_owned()];
+    if !stop_seats {
+        lines.push(no_stop_said(n));
+    }
+    lines
+}
+
+/// What a seat stopped for its disabled account and left stopped shows (afb95 §1).
+pub const DISABLED_WAITS: &str = "帳號停用，等換帳號";
+
+/// What a seat that went on on the next account after its account was disabled is told.
+pub const DISABLE_LINE: &str =
+    "(aibd)這一席用的帳號被主人停用，已換到下一個帳號，這是同一個對話，請從剛才中斷的地方接著做。";
+
+/// What the page shows of it.
+pub fn disable_rejoin_said(to_label: &str) -> String {
+    format!("帳號停用，直接接續換到 {to_label}")
+}
+
+/// The families whose seat goes on in the same conversation on another account (§2A: claude;
+/// the others are stopped only, DESIGN-acct-disable §3).
+pub const REJOIN_ON_DISABLE: [&str; 1] = ["claude"];
+
+/// Does a seat stopped for its disabled account go on on the next one? Only when the page's
+/// 「停完直接換下一個帳號接續」 was ticked (unticked by default, afb95 §1: a conversation that
+/// spins would spend on the next account too), the stop was confirmed, and its family can.
+pub fn rejoin_after_disable(asked: bool, stopped: bool, family_name: &str) -> bool {
+    asked && stopped && REJOIN_ON_DISABLE.contains(&family_name)
+}
+
+/// `acct_disable`'s body.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DisableAsk {
+    pub provider: String,
+    pub id: String,
+    /// the confirm window's look first: the seats on it and their work, nothing changed
+    pub dry: bool,
+    /// the seats on it stopped too (default on, afb95 §3)
+    pub stop_seats: bool,
+    /// 「停完直接換下一個帳號接續」 (default off, afb95 §1); only with `stop_seats`
+    pub rejoin: bool,
+}
+
+/// `acct_disable {provider, id, dry?, stop_seats?, rejoin?}`; a flag not a bool, another key,
+/// or `rejoin` without `stop_seats` is no ask.
+pub fn asked_disable(body: &Value) -> Option<DisableAsk> {
+    let o = body.as_object()?;
+    if o.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "type" | "provider" | "id" | "dry" | "stop_seats" | "rejoin"
+        )
+    }) {
+        return None;
+    }
+    let flag = |k: &str, unset: bool| match o.get(k) {
+        None => Some(unset),
+        Some(v) => v.as_bool(),
+    };
+    let ask = DisableAsk {
+        provider: o.get("provider")?.as_str()?.to_owned(),
+        id: o.get("id")?.as_str()?.to_owned(),
+        dry: flag("dry", false)?,
+        stop_seats: flag("stop_seats", true)?,
+        rejoin: flag("rejoin", false)?,
+    };
+    (!ask.rejoin || ask.stop_seats).then_some(ask)
+}
+
+/// `acct_disable` (Andy 12-15 18:0x 緊急停用; DESIGN-acct-disable-18992-1215 §2–§5, afb95
+/// REVIEW-acct-disable-r1-3q): the account is not picked, relayed to or chosen any more, a seat
+/// on it does not start again and a key account's key is not handed out (the first account
+/// too). `dry`: the seats on it with their work under way, and the confirm window's lines;
+/// nothing changed. Else, with `stop_seats` (default), each seat on it is stopped at once with
+/// no handoff, work under way or not; its receipt runs under way are withdrawn (never green);
+/// a test machine it held is said in the event for the person; it stays stopped
+/// ([`DISABLED_WAITS`]) unless `rejoin` was ticked ([`rejoin_after_disable`]). No fingerprint:
+/// it only lowers.
 pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
     if accounts_are_parents() {
         return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);
     }
-    let Some((provider, id, None)) = asked_remove(&body) else {
+    let Some(ask) = asked_disable(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_disable");
     };
     let home = match home_or_refuse() {
         Ok(h) => h,
         Err(r) => return *r,
     };
-    if family(&provider).is_none() {
+    let Some(fam) = family(&ask.provider) else {
         return refuse(StatusCode::CONFLICT, "not_supported");
+    };
+    let id = ask.id.clone();
+    let before = read_book(&home);
+    if !before.ordered(fam.name).contains(&id) {
+        return refuse(StatusCode::NOT_FOUND, "no_account");
+    }
+    let on = seats_on_account(&before, &live_seats(&st), &id);
+    if ask.dry {
+        let mut seats = Vec::new();
+        for s in &on {
+            let busy = match seat_work(&st, s).await {
+                Ok((_, b)) => b,
+                Err(why) => Some(why),
+            };
+            seats.push(json!({"seat": s, "in_turn": st.sessions.in_turn(s), "busy": busy}));
+        }
+        return Json(json!({"dry": true, "seats": seats,
+            "said": disable_said(on.len(), ask.stop_seats),
+            "rejoin_can": REJOIN_ON_DISABLE.contains(&fam.name)}))
+        .into_response();
     }
     let at = now();
     let done = with_book(&home, |b| {
-        if !b.ordered(&provider).contains(&id) {
+        if !b.ordered(fam.name).contains(&id) {
             return Err("no_account");
         }
         if b.disabled.contains_key(&id) {
@@ -4427,6 +4564,12 @@ pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
         }
         b.disabled
             .insert(id.clone(), Disabled { at, by: by.clone() });
+        if ask.stop_seats {
+            // a stopped seat left waiting would be relayed on its own: on only when ticked
+            for s in &on {
+                b.waiting.remove(s);
+            }
+        }
         Ok(true)
     });
     match done {
@@ -4435,16 +4578,115 @@ pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
         Ok(Err(why)) => return refuse(StatusCode::NOT_FOUND, why),
         Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
     }
-    let book = read_book(&home);
-    let on = seats_on_account(&book, &live_seats(&st), &id);
+    let mut seats = Vec::new();
+    if ask.stop_seats {
+        for s in &on {
+            seats.push(disable_stop_one(&st, &home, s, fam.name, ask.rejoin, at).await);
+        }
+    }
+    let label = read_book(&home).label(&id);
     crate::seats::side_event(
         &st,
         "account_relay",
         "account.disabled",
-        json!({"provider": provider, "label": book.label(&id), "by": by, "seats_on": on}),
+        json!({"provider": fam.name, "label": label, "by": by, "seats_on": on,
+            "stop_seats": ask.stop_seats, "rejoin": ask.rejoin, "seats": seats}),
     )
     .await;
-    Json(json!({"done": true, "disabled_at": at, "seats_on": on})).into_response()
+    Json(json!({"done": true, "disabled_at": at, "seats_on": on, "seats": seats})).into_response()
+}
+
+/// One seat on a disabled account: stopped whatever it is doing (said: `held` the work it had
+/// under way, `lease_left` a test machine it held or waited for, for the person to look at),
+/// its receipt runs under way withdrawn, then on on the next account only when asked and its
+/// stop was confirmed; else it waits stopped ([`DISABLED_WAITS`]).
+async fn disable_stop_one(
+    st: &AppState,
+    home: &Path,
+    seat_id: &str,
+    family_name: &'static str,
+    rejoin: bool,
+    t: u64,
+) -> Value {
+    let held = crate::revive::hold(seat_id);
+    let stop = stop_seat(st, seat_id, true).await;
+    let (s, sid) = (st.clone(), seat_id.to_owned());
+    let withdrawn =
+        tokio::task::spawn_blocking(move || crate::receipt_run::withdraw_seat(&s, &sid))
+            .await
+            .unwrap_or_default();
+    let (stopped, busy, stop_failed) = match stop {
+        Ok(busy) => (true, busy, None),
+        Err(why) => (false, None, Some(why)),
+    };
+    let mut row = json!({"seat": seat_id, "stopped": stopped,
+        "stop_failed": stop_failed, "held": busy,
+        "lease_left": busy == Some("lease_held_or_queued"), "withdrawn": withdrawn,
+        "rejoined": false, "said": DISABLED_WAITS});
+    if rejoin_after_disable(rejoin, stopped && held.is_some(), family_name) {
+        match disable_rejoin(st, home, seat_id, family_name, t).await {
+            Ok(to) => {
+                row["rejoined"] = json!(true);
+                row["said"] = json!(disable_rejoin_said(&to));
+            }
+            Err(why) => row["rejoin_failed"] = json!(why),
+        }
+    }
+    drop(held);
+    row
+}
+
+/// The stopped seat (the caller holds it) moved to the next account and started again in the
+/// same conversation, as §2A's [`relay_rejoin`]; [`DISABLE_LINE`] is typed only once the next
+/// account was taken and the seat started on it. A seat aibd never starts by itself (a host
+/// seat, a dgrs one while dgrs input is off) waits for the owner.
+async fn disable_rejoin(
+    st: &AppState,
+    home: &Path,
+    seat_id: &str,
+    family_name: &'static str,
+    t: u64,
+) -> Result<String, &'static str> {
+    let (store, id) = (st.store.clone(), seat_id.to_owned());
+    let meta = tokio::task::spawn_blocking(move || store.seat_meta(&id))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    if relay_needs_owner(meta.as_ref(), crate::seat_input::dgrs_input_on()) {
+        return Err("waits_for_owner");
+    }
+    let how = RelayHow::Disabled;
+    let (from_label, to_label, direction) =
+        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;
+    let mut failed = limit_failed()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    failed.remove(seat_id);
+    drop(failed);
+    let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
+        return Err("restart_refused");
+    };
+    let typed = match crate::seat_input::user_line(DISABLE_LINE) {
+        Ok(l) => {
+            let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
+            matches!(
+                tokio::task::spawn_blocking(move || s.write_input(&sid, &l)).await,
+                Ok(Ok(_))
+            )
+        }
+        Err(_) => false,
+    };
+    crate::seats::side_event(
+        st,
+        "account_relay",
+        "account.relay",
+        json!({"provider": family_name, "from_label": from_label, "to_label": to_label,
+            "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed,
+            "how": how.word(), "handoff": false, "said": how.said(&to_label)}),
+    )
+    .await;
+    Ok(to_label)
 }
 
 /// `acct_enable {provider, id, ticket?}`: a disabled account used again, after the owner's
@@ -5877,6 +6119,134 @@ mod tests {
         b.disabled.remove("claude:a");
         assert!(!b.all_disabled("claude"));
         assert_eq!(b.pick("claude", 100), Ok("claude:a".into()));
+    }
+
+    /// afb95 REVIEW-acct-disable-r1-3q: disabling stops the seats on the account by default,
+    /// at once and with their work under way (said back; receipts under way withdrawn); a
+    /// stopped seat goes on on the next account only when the page's 「停完直接換下一個帳號接續」
+    /// was ticked, and is told so only once it started there; the confirm window always says a
+    /// key already out is not stopped by it, and without the stop says what it found, not a time.
+    #[test]
+    fn a_disable_stops_its_seats_and_goes_on_only_when_ticked() {
+        // the body: stop by default, go on only when ticked, and only after a stop
+        let ask = |v: Value| asked_disable(&v);
+        let plain = ask(json!({"type": DISABLE, "provider": "claude", "id": "claude:a"})).unwrap();
+        assert!(plain.stop_seats, "reason: stop_seats_not_default");
+        assert!(!plain.rejoin, "reason: rejoined_unticked");
+        assert!(!plain.dry);
+        let ticked = ask(json!({"provider": "claude", "id": "claude:a", "rejoin": true})).unwrap();
+        assert!(ticked.rejoin && ticked.stop_seats);
+        assert_eq!(
+            ask(
+                json!({"provider": "claude", "id": "claude:a", "rejoin": true, "stop_seats": false})
+            ),
+            None,
+            "reason: rejoin_without_stop"
+        );
+        assert_eq!(
+            ask(json!({"provider": "claude", "id": "claude:a", "stop_seats": "no"})),
+            None
+        );
+        assert_eq!(
+            ask(json!({"provider": "claude", "id": "claude:a", "ticket": "t"})),
+            None
+        );
+        let off =
+            ask(json!({"provider": "claude", "id": "claude:a", "stop_seats": false})).unwrap();
+        assert!(!off.stop_seats && !off.rejoin);
+        // on on the next account: ticked, stopped, a family that can
+        assert!(rejoin_after_disable(true, true, "claude"));
+        assert!(
+            !rejoin_after_disable(false, true, "claude"),
+            "reason: rejoined_unticked"
+        );
+        assert!(
+            !rejoin_after_disable(true, false, "claude"),
+            "reason: rejoined_unstopped"
+        );
+        assert!(
+            !rejoin_after_disable(true, true, "codex"),
+            "reason: rejoined_without_a_way"
+        );
+        // the confirm window
+        assert_eq!(
+            disable_said(2, true),
+            [LEAK_LINE],
+            "reason: leak_line_missing"
+        );
+        let no_stop = disable_said(2, false);
+        assert_eq!(no_stop.first().map(String::as_str), Some(LEAK_LINE));
+        assert_eq!(
+            no_stop.get(1).map(String::as_str),
+            Some(
+                "正在用它的 2 席會跑完這一輪;API Key 席要等下一次送出、而且超過重拿間隔才斷;\
+                 codex 的 Key 席不會斷，要停席才行。"
+            ),
+            "reason: no_stop_not_said"
+        );
+        assert!(no_stop.iter().all(|l| !l.contains("分鐘")));
+        assert!(LEAK_LINE.contains("主控台撤銷"));
+        assert_eq!(RelayHow::Disabled.word(), "disabled");
+        assert_eq!(
+            RelayHow::Disabled.said("B").as_deref(),
+            Some("帳號停用，直接接續換到 B")
+        );
+        // the code paths
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let body = |head: &str| {
+            let b = &code[code.find(head).unwrap()..];
+            b[..b.find("\n}\n").unwrap()].to_owned()
+        };
+        assert!(
+            body("async fn stop_for_relay(").contains("stop_seat(st, seat_id, false)"),
+            "reason: relay_stops_busy"
+        );
+        assert!(
+            body("async fn stop_seat(").contains("busy.filter(|_| !emergency)"),
+            "reason: relay_stops_busy"
+        );
+        let one = body("async fn disable_stop_one(");
+        assert!(
+            one.contains("stop_seat(st, seat_id, true)"),
+            "reason: busy_seat_not_stopped"
+        );
+        assert!(
+            one.contains("crate::receipt_run::withdraw_seat(&s, &sid)"),
+            "reason: receipt_left_running"
+        );
+        assert!(
+            one.contains("rejoin_after_disable(rejoin, stopped && held.is_some(), family_name)"),
+            "reason: rejoined_unticked"
+        );
+        assert!(
+            one.contains("\"lease_left\": busy == Some(\"lease_held_or_queued\")"),
+            "reason: lease_not_said"
+        );
+        let re = body("async fn disable_rejoin(");
+        let pick = re
+            .find("relay_pick(home, seat_id")
+            .expect("reason: line_before_next");
+        let start = re
+            .find("crate::revive::rejoin_held(st, seat_id)")
+            .expect("reason: line_before_next");
+        let line = re
+            .find("user_line(DISABLE_LINE)")
+            .expect("reason: line_before_next");
+        assert!(pick < start && start < line, "reason: line_before_next");
+        assert!(
+            re.find("return Err(\"no_next_account\")").is_none()
+                && re.contains(".ok_or(\"no_next_account\")?"),
+            "reason: line_before_next"
+        );
+        let act = body("pub async fn disable_act(");
+        let dry = act.find("    if ask.dry {").expect("reason: dry_writes");
+        let write = act.find("with_book(&home").unwrap();
+        assert!(dry < write, "reason: dry_writes");
+        assert!(
+            act.contains("                b.waiting.remove(s);"),
+            "reason: stopped_seat_left_waiting"
+        );
     }
 
     /// DESIGN-acct-disable §2.2 §2.3 §2.5: a seat whose account is disabled does not start (the

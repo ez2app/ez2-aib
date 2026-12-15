@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# AD1–AD14 (18992 12-15; Andy 18:0x 緊急停用, DESIGN-acct-disable-18992-1215 §2 §4 §5): a
+# AD1–AD24 (18992 12-15; Andy 18:0x 緊急停用, DESIGN-acct-disable-18992-1215 §2 §4 §5): a
 # disabled account is never picked, relayed to or chosen; a seat on it does not start (the
 # first account too, a parent's in a preview); its key is not handed out; the list says when;
 # disabling and using again come from the built-in page in this pairing only, using again after
-# the owner's fingerprint.
+# the owner's fingerprint. AD15–AD24 (afb95 REVIEW-acct-disable-r1-3q): the seats on it are
+# stopped by default with their work under way (a receipt under way withdrawn, a test machine
+# said); on on the next account only when ticked and only after the stop; the window's lines.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
@@ -16,6 +18,12 @@ pick() { python3 -I scripts/knife.py "$F" "$1" "$2" \
 start() { python3 -I scripts/knife.py "$F" "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_on_a_disabled_account_does_not_start \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_on_a_disabled_account_does_not_start; }
+dis() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail account_relay::tests::a_disable_stops_its_seats_and_goes_on_only_when_ticked \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_disable_stops_its_seats_and_goes_on_only_when_ticked; }
+rr() { python3 -I scripts/knife.py crates/aibd/src/receipt_run.rs "$1" "$2" \
+  --expect-fail receipt_run::tests::a_seat_stopped_for_its_disabled_account_has_its_runs_under_way_withdrawn \
+  -- cargo test -p aibd --locked --lib receipt_run::tests::a_seat_stopped_for_its_disabled_account_has_its_runs_under_way_withdrawn; }
 page() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail seat_input::tests::an_account_is_disabled_and_used_again_from_the_built_in_page_only \
   -- cargo test -p aibd --locked --lib seat_input::tests::an_account_is_disabled_and_used_again_from_the_built_in_page_only; }
@@ -46,4 +54,24 @@ page "$I" '            if enable_not_from_this_page {' '            if enable_no
 # AD13 used again without the owner's fingerprint (reason: enabled_without_the_fingerprint)
 page "$F" $'    if !crate::owner_ok::approved_for(&ticket, &ask) {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());' $'    if !crate::owner_ok::approved_for(&ticket, &ask) && false {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());'
 # AD14 a preview disables its parent's account (reason: a_preview_disables_its_parents)
-page "$F" $'    if accounts_are_parents() {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some((provider, id, None)) = asked_remove(&body) else {' $'    if accounts_are_parents() && false {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some((provider, id, None)) = asked_remove(&body) else {'
+page "$F" $'    if accounts_are_parents() {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(ask) = asked_disable(&body) else {' $'    if accounts_are_parents() && false {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(ask) = asked_disable(&body) else {'
+# AD15 沒勾接續卻接上了: unticked goes on (reason: rejoined_unticked)
+dis "$F" '    asked && stopped && REJOIN_ON_DISABLE.contains(&family_name)' '    (asked || stopped) && stopped && REJOIN_ON_DISABLE.contains(&family_name)'
+# AD16 沒勾接續卻接上了: ticked by default (reason: rejoined_unticked)
+dis "$F" '        rejoin: flag("rejoin", false)?,' '        rejoin: flag("rejoin", true)?,'
+# AD17 the seats not stopped by default (reason: stop_seats_not_default)
+dis "$F" '        stop_seats: flag("stop_seats", true)?,' '        stop_seats: flag("stop_seats", false)?,'
+# AD18 the confirm window without the leak line (reason: leak_line_missing)
+dis "$F" '    let mut lines = vec![LEAK_LINE.to_owned()];' '    let mut lines = vec![LEAK_LINE.to_owned()].split_off(1);'
+# AD19 a seat with work under way not stopped on a disable (reason: busy_seat_not_stopped)
+dis "$F" '    let stop = stop_seat(st, seat_id, true).await;' '    let stop = stop_seat(st, seat_id, rejoin && false).await;'
+# AD20 a relay stops a seat with work under way (reason: relay_stops_busy)
+dis "$F" '    if let Some(why) = busy.filter(|_| !emergency) {' '    if let Some(why) = busy.filter(|_| !emergency && false) {'
+# AD21 told to go on before the next account took it (reason: line_before_next)
+dis "$F" $'        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;' $'        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account").unwrap_or_default();'
+# AD22 a stopped seat left waiting is relayed on its own (reason: stopped_seat_left_waiting)
+dis "$F" $'            for s in &on {\n                b.waiting.remove(s);' $'            for s in &on {\n                b.waiting.remove(&format!("{s}-x"));'
+# AD23 a receipt under way left to go green (reason: run_under_way_not_withdrawn)
+rr '        .filter(|r| in_flight(r) && r.seat_id == seat_id)' '        .filter(|r| !in_flight(r) && r.seat_id == seat_id)'
+# AD24 the window without the measured words when the seats go on (reason: no_stop_not_said)
+dis "$F" '    if !stop_seats {' '    if !stop_seats && n == usize::MAX {'
