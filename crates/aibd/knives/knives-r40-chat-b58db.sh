@@ -428,8 +428,8 @@ k r40/r40-set.js "else if (set && m === 'biometry' && O.ask) act =" "else if (fa
 k r40/r40-set.js "if (m === 'windows_hello') now += OM.winHow;" "if (false) now += OM.winHow;"
 # CK214 別頁改本人確認方式被擋沒說只有內建頁能改(r40_set_owner_method)
 k r40/r40-set.js "page_only: 'pageOnly' };" "page_only_x: 'pageOnly' };"
-# CK215 設定頁沒接 r40-set 那一塊(r40_set_wiring;產生器規則 S32)
-k ../tools/r40-split.mjs "'S32');" "'S32x');"
+# CK215 設定頁沒接 r40-set 那一塊(r40_set_wiring;產生器規則 S34)
+k ../tools/r40-split.mjs "'S34');" "'S34x');"
 # CK216 自動接續上限收 100 次(r40_set_next_auto;aibd 只收 0–99)
 k r40/r40-set.js "const naOk = (n) => Number.isInteger(n) && n >= 0 && n <= 99;" "const naOk = (n) => Number.isInteger(n) && n >= 0;"
 # CK217 自動接續上限打開時沒有次數格(r40_set_next_auto)

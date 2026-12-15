@@ -205,8 +205,8 @@ css = once(css, ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 2
 }
 // S31(b58db 12-15,9ad07 SPEC-host-plugin-seat-source A):左欄頭像左下 = 算力來源小標(r40-src.js 畫;右下品牌照舊)。r40-src 沒載好就不畫
 js = once(js, '<span class="sbm k-${o.brand}"><i></i></span></span>`;', '<span class="sbm k-${o.brand}"><i></i></span>${window.r40src?window.r40src.tag(o.code):\'\'}</span>`;', 'S31');
-// S32(b58db 12-16,9ad07 派工:舊頁 ⚙️ 設定的本人確認方式 / 自動接續上限 / AI 互傳上限 / 結束 AIB / 預覽清單搬進新畫面):設定頁最下面接 r40-set.js 畫的那一塊。r40-set 沒載好就不畫
-js = once(js, '完全權限</button></div></section></div></div></div>`;', '完全權限</button></div></section>${window.r40set?window.r40set.html():\'\'}</div></div></div>`;', 'S32');
+// S34(b58db 12-16;原本叫 S32,跟 39ac5 的 S32「打開舊畫面」撞名改名,錨只用「完全權限」那一節的結尾,前後套哪一條都對得上;9ad07 派工:舊頁 ⚙️ 設定的本人確認方式 / 自動接續上限 / AI 互傳上限 / 結束 AIB / 預覽清單搬進新畫面):設定頁最下面接 r40-set.js 畫的那一塊。r40-set 沒載好就不畫
+js = once(js, '完全權限</button></div></section>', '完全權限</button></div></section>${window.r40set?window.r40set.html():\'\'}', 'S34');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
