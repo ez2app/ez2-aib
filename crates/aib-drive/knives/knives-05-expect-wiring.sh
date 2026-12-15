@@ -12,6 +12,10 @@
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 set -eu
+# RUNNER_TEMP is GitHub's; a receipt or a run by hand (outside CI) has none and set -u stopped this file
+# at its first use (W15) with "RUNNER_TEMP: unbound variable" (001c4 shell-error scan 12-15, 9ad07 (4)).
+# Outside CI a new folder of its own, so two runs side by side do not share the saved copies.
+: "${RUNNER_TEMP:=$(mktemp -d "${TMPDIR:-/tmp}/knives-05-expect.XXXXXX")}"
 wk() { python3 -I scripts/knife.py "crates/aib-drive/src/$1" "$2" "$3" --expect-fail "$4" \
          -- cargo test -p aib-drive --locked --test "$5" "$4"; }
 # W1 gaps do not weigh
