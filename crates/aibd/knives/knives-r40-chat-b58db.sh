@@ -41,4 +41,12 @@ k ws.js '      if (segSS()) return true;' '      if (false) return true;'
 k ws.js "{ cache: base ? 'force-cache' : 'no-store'" "{ cache: 'no-store'"
 # CK16 開頁每席又讀最後 500 行(perf_first_screen_reads_500_lines;B)
 k ws.js "      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);" "      const r = await get(segBase(id) + '?limit=' + SEG_N);"
+# CK17 表情在本頁先改、不等讀串(r40_react_changed_locally;18992 §2)
+k r40/r40-chat-data.js "if (window.__r40Poke) window.__r40Poke(); }" "m.rx = []; }"
+# CK18 沒有已讀時間又拿現在頂替(r40_read_time_is_now;§5)
+k r40/r40-chat-data.js 't = (a && Date.parse(a)) || -1;' 't = (a && Date.parse(a)) || Date.now();'
+# CK19 aibd 的 rx 沒轉成 r40b 的樣子(r40_rx_not_mapped)
+k r40/r40-chat-data.js 'if (Array.isArray(p.rx) && p.rx.length) m.rx' 'if (false) m.rx'
+# CK20 已讀名單沒時間時又畫成時間(r40_read_time_is_now)
+k r40/chat-group40.js "<time>${t>0?hm(t):'時間不明'}</time>" "<time>${hm(t)}</time>"
 [ -z "$KNIFE_MISS" ] || exit 1

@@ -12790,7 +12790,24 @@ lateChecks.push((async () => {
     ok(c.N('@AIB 夥伴 看一下') === '@seat_37c47104f13158c1  看一下' && c.N('@同名 甲 好') === '@同名 甲 好' && ws.includes('  function targets(text) {\n    const raw = String(text || \'\'); text = atNorm(text);'), 'reason: r40_at_name_not_sent ' + c.N('@AIB 夥伴 看一下'));
   }
   // 9ad07 12-15:表情照 r40b 畫(八個),aibd 沒有 reaction ⇒ 選了說還沒接上、不改本頁資料
-  ok(cg.includes('<div class="gz-pk">${[\'👍\',\'❤️\',\'😂\',\'😮\',\'😢\',\'🙏\',\'🎉\',\'🤔\']') && cg.includes("function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}"), 'reason: r40_react_fakes_a_click');
+  ok(cg.includes('<div class="gz-pk">${[\'👍\',\'❤️\',\'😂\',\'😮\',\'😢\',\'🙏\',\'🎉\',\'🤔\']') && cg.includes("function react(b){if(window.__r40React){const v=b.dataset.gzrx,i=v.indexOf(':');card(null);window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}"), 'reason: r40_react_fakes_a_click');
+// 18992 §2/§3/§5 接上:表情送 thread_react(成功後等讀串、不在本頁先改)、rx/mood/read_at 轉成 r40b 的樣子;沒時間 = 時間不明
+{
+  const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');
+  const a = cd.indexOf('  const who = (k) =>'), b = cd.indexOf('\n  };\n', cd.indexOf('  const toLocal = (p) => {')) + 5;
+  const box = { code: (s) => String(s || '').replace(/^seat:/, '').replace(/^seat_/, '').slice(0, 5), nameOf: (c) => c, imgOf: (x) => x, IMG_ONLY: '(圖片)' };
+  vm.createContext(box); vm.runInContext(cd.slice(a, b) + '\nthis.f = toLocal;', box);
+  const m = box.f({ message_id: 'q_1', sender_kind: 'seat', from_seat: 'seat:abcde0123456789f', body: 'x', created: 't', read_by: ['human:andy', 'seat:1234500000000000', 'seat:9999900000000000'],
+    read_at: { 'human:andy': '2026-12-15T08:00:00Z', 'seat:1234500000000000': null }, rx: [{ emoji: '👍', by: 'human:andy', at: '2026-12-15T08:01:00Z' }, { emoji: '❤️', by: 'seat:1234500000000000', at: '2026-12-15T08:02:00Z' }],
+    mood: [['😊', '開心', '<b>好</b>'], ['🤔', '在想']] });
+  ok(JSON.stringify(m.rx) === JSON.stringify([['👍', 'andy', Date.parse('2026-12-15T08:01:00Z')], ['❤️', '12345', Date.parse('2026-12-15T08:02:00Z')]]), 'reason: r40_rx_not_mapped ' + JSON.stringify(m.rx));
+  ok(m.reads.andy === Date.parse('2026-12-15T08:00:00Z') && m.reads['12345'] === -1 && m.reads['99999'] === -1, 'reason: r40_read_time_is_now ' + JSON.stringify(m.reads));
+  ok(JSON.stringify(m.mood) === JSON.stringify([['😊', '開心', '<b>好</b>'], ['🤔', '在想', '']]), 'reason: r40_mood_not_mapped ' + JSON.stringify(m.mood));
+  ok(cg.includes("<time>${t>0?hm(t):'時間不明'}</time>") && !/Date\.now\(\)/.test(cd.slice(a, b)), 'reason: r40_read_time_is_now');
+  const ra = cd.slice(cd.indexOf('  window.__r40React = async'), cd.indexOf('  /* __act 保持同一個物件 */'));
+  ok(ra.includes("await act({ type: 'thread_react', thread_id: tid, message_id: mid, emoji: e, on }); if (window.__r40Poke) window.__r40Poke();") && !/\.rx\.push|\.rx\.splice|\.rx = /.test(ra) && ra.includes("r[1] === 'andy'"), 'reason: r40_react_changed_locally');
+  ok(cd.includes("+ ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0)).join('|');"), 'reason: r40_react_not_redrawn');
+}
   // GAP 第 5 列:三個點只給「這一回合在跑」的席(usage turn_started_at → window.__turn),讀不到才退回 /now
   ok(cg.includes("function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id))") && cg.includes("Object.keys(window.__turn||ACT).length)typing()") && cd.includes("if (r.turn_started_at) T[c] = Date.parse(r.turn_started_at)") && cd.includes("window.__turn = null"), 'reason: r40_typing_not_turn');
   // GAP 第 8 列:人貼的圖 media_put → thread_send media;帶 @ 的也走這條;讀回不到的畫「—」

@@ -29,6 +29,16 @@
   }
   const act = (b) => api('POST', '/api/v1/act', b);
 
+  /* 表情(18992 §2 thread_react):按下去送 act,成功後等下一次讀串(不在本頁先改);舊 aibd 沒這個 act ⇒ 照舊說還沒接上 */
+  const RX_WORD = { too_many_reactions: '按太快了,等一分鐘再按', emoji_not_allowed: '這個表情不能用', react_built_in_page_only: '只有本人的頁面能按表情', message_not_found: '那一句已經不在了' };
+  window.__r40React = async (mid, e) => {
+    const m = PO.find((x) => x.id === mid), on = !(m && (m.rx || []).some((r) => r[0] === e && r[1] === 'andy'));
+    try { await act({ type: 'thread_react', thread_id: tid, message_id: mid, emoji: e, on }); if (window.__r40Poke) window.__r40Poke(); }
+    catch (err) {
+      const c = (err && err.code) || '', w = RX_WORD[c] || (/^(unknown|unsupported|invalid_request|bad_request)/.test(c) || err.status === 404 && !c ? '這個功能還沒接上:表情選了不會存,別人也看不到' : '表情沒送出:' + (c || '連不上'));
+      if (window.__wsSay) window.__wsSay(w, 'err');
+    }
+  };
   /* __act 保持同一個物件 */
   const ACT = window.__act || {};
   Object.defineProperty(window, '__act', { configurable: true, get: () => ACT, set: (v) => { for (const k of Object.keys(ACT)) delete ACT[k]; Object.assign(ACT, v || {}); } });
@@ -37,13 +47,19 @@
   const PO = window.__posts || (window.__posts = []);
   let tid = '', sig = '', busy = false;
   // 9ad07 12-15:舊句子裡 @ 選單補過的 @seat_<16 碼> 照 r40b 顯示成名字(只改畫面,aibd 裡原文不動)
+  // 讀者 / 按表情的人:真人 = r40b 的 'andy';席 = 五碼
+  const who = (k) => (/^human(:|$)/.test(String(k)) ? 'andy' : code(k));
   const toLocal = (p) => {
     const k = p.sender_kind, f = k === 'human' ? 'andy' : k === 'system' ? 'system' : 'seat_' + code(p.from_seat);
-    const to = (p.to || []).map(code), reads = {};
-    for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const t = typeof x === 'string' ? Date.now() : (Date.parse(x.at || '') || Date.now()); if (s) reads[code(s)] = t; }
+    const to = (p.to || []).map(code), reads = {}, RA = p.read_at && typeof p.read_at === 'object' ? p.read_at : null;
+    // 已讀時間(18992 §5 read_at {讀者: 時間 | null}):有時間用時間;沒有(舊標記、或不給看)= -1,畫成「時間不明」,不拿現在頂替
+    for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const a = RA ? RA[s] : (typeof x === 'object' && x ? x.at : null), t = (a && Date.parse(a)) || -1; if (s) reads[who(s)] = t; }
     const m = { id: p.message_id, post_id: p.message_id, message_id: p.message_id, from_seat: f, sender_kind: k, body: p.body == null ? '' : String(p.body).replace(/@seat_([0-9a-f]{16})\b/g, (x, h) => '@' + nameOf(h.slice(0, 5))), created: p.created, calls: (p.calls || []).map((c) => ({ seat: 'seat_' + code(c.seat), status: c.status || c.state })), reads, to };
     if (Array.isArray(p.media) && p.media.length) { m.imgs = p.media.map(String).map(imgOf); if (m.body === IMG_ONLY) m.body = ''; }
     if (p.reply_to) m.re = p.reply_to;
+    // 表情(18992 §2 rx [{emoji, by, at}])→ r40b 的 [[表情, 誰, 時間]];情緒(§3 mood [[e, 詞, 為什麼]])照 r40b 原樣(畫的時候 r40b 自己 esc)
+    if (Array.isArray(p.rx) && p.rx.length) m.rx = p.rx.filter((r) => r && typeof r.emoji === 'string' && r.by).map((r) => [r.emoji, who(r.by), Date.parse(r.at || '') || 0]);
+    if (Array.isArray(p.mood) && p.mood.length) m.mood = p.mood.filter((v) => Array.isArray(v) && v.length >= 2).slice(0, 3).map((v) => [String(v[0]), String(v[1]), v[2] == null ? '' : String(v[2])]);
     // ask(遇事不決卡:已回 x/y、點名每一席)只給 r40b 的「遇事不決」;共同對話後端沒有這種貼文,不 @ 送給全部也不是遇事不決(b58db GAP 表 C-council)
     return m;
   };
@@ -72,7 +88,7 @@
       MEM.clear(); for (const m of t.members || []) MEM.add(String(m.seat || '').replace(/^seat:/, ''));
       if (missing().length) openThread(SE).catch((e) => console.warn('r40 補成員:', e.code || e.message));
       const L = (t.posts || []).map(toLocal);
-      const s = L.map((m) => m.id + ':' + Object.keys(m.reads).length + ':' + m.calls.map((c) => c.status).join('')).join('|');
+      const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0)).join('|'); // 表情、已讀時間變了也要重畫
       if (s !== sig) {
         const had = new Set(PO.map((m) => m.id)), fresh = L.filter((m) => !had.has(m.id));
         sig = s; PO.length = 0; PO.push(...L);
