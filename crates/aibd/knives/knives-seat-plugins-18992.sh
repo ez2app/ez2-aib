@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# XP1–XP12 (18992 12-15; XP12 the bundled table, 001c4 97f1a662a; XP11 9ad07 12-15 a plain folder there is on too; Andy via 9ad07 12-15, DESIGN-seat-plugin-skills-18992-1215 r1): before a
+# XP1–XP13 (18992 12-15; XP13 capabilities.seat_plugins 9ad07 12-15; XP12 the bundled table, 001c4 97f1a662a; XP11 9ad07 12-15 a plain folder there is on too; Andy via 9ad07 12-15, DESIGN-seat-plugin-skills-18992-1215 r1): before a
 # claude seat starts aibd copies the skills on now (aibd's own link, or a plain folder there) and its own into
 # two read-only plugins; one turned off goes, a copy changed after aibd wrote it is held and
 # written again, a source changed is written again, a skill with a link is not given, no skill
@@ -50,3 +50,7 @@ table_ '    for p in names.iter().take(over) {' '    for p in names.iter().rev()
 start_ '        crate::seat_plugins::add_flag(&mut argv, dir.as_deref());' '        crate::seat_plugins::add_flag(&mut argv, dir.as_deref().filter(|_| false));'
 # XP12 a bundled skill's text not its table row (reason: table_sha)
 table_ '        tree: "a6ad31dbaf692660600496b6cc767bc148f41f6f84e558c403c847f7048c50cc",' '        tree: "a6ad31dbaf692660600496b6cc767bc148f41f6f84e558c403c847f7048c50cd",'
+# XP13 the version does not say it (reason: not_said_in_version)
+python3 -I scripts/knife.py crates/aibd/src/workspace.rs '            "seat_plugins": true,' '            "seat_plugins": false,' \
+  --expect-fail seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins \
+  -- cargo test -p aibd --locked --lib seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins

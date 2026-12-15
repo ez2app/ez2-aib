@@ -821,5 +821,14 @@ mod tests {
             ),
             "reason: dry_run_synced"
         );
+        // the version says it, so the page's Skill words can
+        let version = include_str!("workspace.rs");
+        assert_eq!(
+            version
+                .matches(concat!("\"seat_plugins\"", ": true,"))
+                .count(),
+            1,
+            "reason: not_said_in_version"
+        );
     }
 }
