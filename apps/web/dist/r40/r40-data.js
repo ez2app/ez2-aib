@@ -19,10 +19,12 @@
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
     'lb.host': { why: 'not_wired', say: '左下「主機」:主機清單與狀態(要接 test_host_list / managed_host_list / host_reach)' },
+    'lb.ai.oauth': { why: 'not_wired', say: '左下「AI 登入」加帳號的 OAuth 登入(要接重綁流程:選瀏覽器、開登入、等回來)' },
     'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
+    'res.gauge': { why: 'not_wired', say: '這台電腦的即時狀況(這一次讀不到 /api/v1/host)' },
     sched: { why: 'no_backend', say: '排程外掛:排程清單、下次跑的時間、跑過的紀錄' },
     'plug.page': { why: 'no_backend', say: '外掛帶來的上方頁(網站、檔案、備份、用量)' },
     'plug.list': { why: 'no_backend', say: '左下「外掛」:每個外掛開或關、找更多外掛' },
@@ -105,6 +107,18 @@
     const f = document.createElement('script');
     f.src = 'r40-fold.js';
     document.body.append(f);
+    // 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
+    const ac = document.createElement('script');
+    ac.src = 'r40-acct.js';
+    document.body.append(ac);
+    // 共用「本人驗證」(r40-owner.js):要 Touch ID / Windows Hello 的動作都走這支
+    const ow = document.createElement('script');
+    ow.src = 'r40-owner.js';
+    document.body.append(ow);
+    // 雙擊頭像的面板:開啟本席 / 關閉本席(r40-seat.js,用上面的本人驗證)
+    const sw = document.createElement('script');
+    sw.src = 'r40-seat.js';
+    document.body.append(sw);
     const s = document.createElement('script');
     s.src = 'shell.js';
     s.onload = () => { try { afterShell(); } catch (e) { console.error('r40 afterShell', e); } };
@@ -165,6 +179,10 @@
     if (S && S.v === 'login') { S.v = 'main'; S.msg = ''; last = Date.now(); draw(); }
     // aeb5c VERIFY-r40-0 M1:已經在跑(running / pending)的席算「開了」,第一次進、重新載入都一樣(r40b 原檔開 #talk 就看到開著的席)
     // 分類夾:讀寫都走 AIB(DESIGN-分類夾正式版 r2);AIB 沒有 folder_put 就只有「全部」
+    // 左下「AI 登入」:shell.js 不改,把面板內容換成讀 acct_list 的那份;舊 aibd(沒有 acct_list)照原本那段
+    //   r40-acct.js 跟 shell.js 一起非同步載入,誰先到不一定:還沒到就讓它載完自己叫
+    const acctHook = () => { if (!window.r40acct || typeof LBP !== 'object' || !LBP.ai || LBP.ai.__r40) return; const orig = LBP.ai.body; LBP.ai.body = () => { const h = window.r40acct.body(); return h == null ? orig() : h; }; LBP.ai.__r40 = 1; window.r40acct.init({ act }); };
+    if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {

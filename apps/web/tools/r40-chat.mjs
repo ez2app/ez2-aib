@@ -12,6 +12,7 @@
 //   C9 群組品牌小標的 JS <style> → chat-brands.css
 //   C10 r40b 的假席 id 就是五碼，真席是 seat_ + 16 碼(五碼是前五碼):分隔室用五碼對席(不然「AI 在做什麼」一直 0 位)、名牌小字只顯示五碼(b58db G6)
 //   C11 / C12 不 @ 也說「會送給全部 N 位」;@ 對不上在場的席 ⇒ 擋下來、字留著、提示列說為什麼(9ad07 M2;__noAt / __atBad / __wsSay 在 r40-chat-data.js、ws.js)
+//   C14 群組泡泡內文 E(t) → (window.__aibMd||E)(t):產品 ws.js 的 markdown 顯示(先跳脫再轉)
 //   C8 曲線(chat-gauge13)沒有序列時每一格都當「讀不到」(r40b 自己的規則：讀不到的不佔位)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,11 +53,44 @@ const made = {};
 for (const [name, f] of JS) {
   let s = keyed(st(rd(f), name));
   if (name === 'chat-room40.js') s = once(s, "src[i.dataset.pph.replace(/^seat_/,'')]=w", "src[i.dataset.pph.replace(/^seat_/,'').slice(0,5)]=w", 'C10a');
+  // C14 群組泡泡的內文走產品 ws.js 的 markdown 顯示(window.__aibMd:先整段跳脫再轉;沒有就照舊 E)(18992 12-15)
+  if (name === 'chat-group40.js') s = once(s, "const body=(t)=>{let h=E(t).replace(ALLG,", "const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,", 'C14');
+  // C19(9ad07 12-15 page-perf):分隔室的簽章不放 ws.js 頭像的 HTML 長度(title 帶時間,一直在變 ⇒ 每 400ms 整塊重建);
+  // 改放 [席、房間、頭像的 class(狀態環、品牌、危險)、進度值]:長相真的變了才重建
+  if (name === 'chat-room40.js') s = once(s, "src[s.id].innerHTML.length,", "src[s.id].querySelector('.lg')?.className||'',", 'C19');
+  // C20(page-perf 實測:d5d0 對話框 34 秒裡 .rm 有 13932 次 mutation,全是 title 每 400ms 重設同一個值):字一樣就不寫
+  if (name === 'chat-room40.js') s = once(s, "for(const b of box.querySelectorAll('[data-rs]'))b.title=tip(b.dataset.rs);return}", "for(const b of box.querySelectorAll('[data-rs]')){const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}return}", 'C20');
+  // C22(9ad07 12-15,Andy):對話框裡點 AI 頭像要跟下方「AI 在做什麼」那排完全一樣 ⇒ 那排的處理抽成 seatTap(單擊開個別對話、400ms 內再點一下看數據與設定),
+  // 提示字 tip 也給出去;chat-group40 的頭像(C23)直接叫這兩個,不另寫一份
+  if (name === 'chat-room40.js') s = once(s, "const b=t.closest('[data-rs]');if(b){const id=b.dataset.rs,c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}});",
+    "const b=t.closest('[data-rs]');if(b)seatTap(b.dataset.rs)});\nfunction seatTap(id){const c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}\nwindow.__seatTap=seatTap;window.__seatTip=(id)=>SE.some((x)=>x.id===id)?tip(id):'';", 'C22');
+  // C22b:頭像提示字跟著狀態變(同 C20:字一樣就不寫)
+  if (name === 'chat-room40.js') s = once(s, "{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}return}", "{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}for(const a of document.querySelectorAll('.gz-ab[data-gzgo][title]')){const t=window.__seatTip(a.dataset.gzgo);if(t&&a.title!==t){a.title=t;a.setAttribute('aria-label',t)}}return}", 'C22b');
+  // C25(Andy 12-15 實測 r40r:單擊頭像 / 左欄 AI 沒進個人對話,雙擊的設定沒有「權限」):r40b 假 ws.js 的席按鈕是 seat_<五碼>,
+  // 真的 ws.js 是完整 seat_id(seat_ + 16 碼)⇒ go() 找不到按鈕就 return。改成用開頭比(五碼是 seat_id 的頭五碼)
+  if (name === 'chat-frame40.js') s = once(s, '`.pp [data-openseat="seat_${id}"]`', '`.pp [data-openseat^="seat_${id}"]`', 'C25');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
     s = once(s, "on=!!b&&!box.hidden&&window.__isAll(i?.value)", "on=!!b&&!box.hidden&&(window.__isAll(i?.value)||!!(window.__noAt&&window.__noAt(i?.value)))", 'C11');
     // C13(aeb5c REVIEW e5d6aaebb M):@ 選單點名字有空白的席,輸入框補的是 @seat_<16 碼> ⇒ 也算點到在場的席,交給 ws.js 送
     s = once(s, "if(SE.some((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)))return false;", "if(SE.some((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)||v.includes('@seat_'+s.id)))return false;", 'C13');
+    // C14(9ad07 12-15):表情照 r40b 畫(☺ 表情、選單八個),aibd 還沒有 reaction ⇒ 選了不假裝按到,提示列說還沒接上(後端 thread_react 做好再換)
+    // 18992 §2 thread_react 做好了 ⇒ 送給 r40-chat-data 的 __r40React(成功後等下一次讀串,不在本頁先改);沒有它才說還沒接上
+    // C23:對話框頭像點下去走下方那排的 seatTap(C22),提示字用同一個 tip;沒有那排(還沒載好)才照 r40b 原本只開個別對話
+    s = once(s, "else if(b=g('[data-gzgo]'))window.__dlg.go(b.dataset.gzgo);", "else if(b=g('[data-gzgo]'))(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);", 'C23');
+    s = once(s, "aria-label=\"開 ${E(name(id))} 的個別對話\" title=\"開個別對話\"", "aria-label=\"${E((window.__seatTip&&window.__seatTip(id))||'開 '+name(id)+' 的個別對話')}\" title=\"${E((window.__seatTip&&window.__seatTip(id))||'開個別對話')}\"", 'C23b');
+    s = once(s, "function react(b){const v=b.dataset.gzrx,", "function react(b){if(window.__r40React){const v=b.dataset.gzrx,i=v.indexOf(':');card(null);window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}const v=b.dataset.gzrx,", 'C14');
+    // C21(18992 §5 read_at):aibd 沒給時間(升級前的標記)⇒ r40-chat-data 記 -1,已讀名單寫「時間不明」,不拿現在頂替
+    s = once(s, "<span>${E(name(s))}</span><time>${hm(t)}</time></p>`).join('')}${N.length?", "<span>${E(name(s))}</span><time>${t>0?hm(t):'時間不明'}</time></p>`).join('')}${N.length?", 'C21');
+    // C15(b58db GAP 第 5 列):三個點只在那一席「這一回合在跑」時出現(aibd GET usage 的 turn_started_at,r40-chat-data.js 給 window.__turn),
+    // 字用 seat_now 的 item,秒數從回合開始算;讀不到 usage(舊 aibd)⇒ __turn = null,照舊用 /now
+    s = once(s, "function typing(){const L=Object.entries(ACT).filter(([id])=>seat(id));", "function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id)).map((id)=>[id,{l:(ACT[id]&&ACT[id].l)||'想與回覆',at:TU[id]}]):Object.entries(ACT).filter(([id])=>seat(id));", 'C15a');
+    s = once(s, "const a=ACT[x.dataset.ty],s=a?", "const a=TU?{at:TU[x.dataset.ty]}:ACT[x.dataset.ty],s=a&&a.at?", 'C15b');
+    s = once(s, "if(typ.firstChild||Object.keys(ACT).length)typing()", "if(typ.firstChild||Object.keys(window.__turn||ACT).length)typing()", 'C15c');
+    // C16(GAP 第 8 列;reply_to 之後也含回覆):帶了圖或回覆某一句的一律由 r40-chat-data.js 送(media_put → thread_send media);有 @ 就只送給 @ 到的席,@ 對不上照擋
+    s = once(s, "if(window.__isAll(v)){", "if((comp.imgs.length||comp.re)&&!window.__isAll(v)){const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}window.__say(v,SE.filter((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)||v.includes('@seat_'+s.id)).map((s)=>'seat_'+s.id));if(i){i.value='';i.dispatchEvent(new Event('input',{bubbles:true}))}return true}if(window.__isAll(v)){", 'C16');
+    // C18(afb95 REVIEW reply_to N2):回覆的原句只畫同一串讀回來的那一則;找不到(刪了、不在這一串)寫「原訊息已不在」,不留白
+    s = once(s, "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`:''}", "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`:m.re?'<div class=\"gz-q\"><span>原訊息已不在</span></div>':''}", 'C18');
     s = once(s, "return false;window.__say(v,[]);", "return false;{const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}}window.__say(v,[]);", 'C12');
   }
   if (name === 'chat-flow.js') s = once(s, 'f.srcdoc=window.__FLOW;', "f.src='flow.html';", 'C6');
@@ -65,6 +99,8 @@ for (const [name, f] of JS) {
     s = once(s, "const at=(k,t)=>{if(k==='temp'&&OS!=='mac')return null;", "const at=(k,t)=>{if(!REC||!(REC[k]&&REC[k].length)||(k==='temp'&&OS!=='mac'))return null;", 'C8a');
     s = once(s, "const clock=()=>(240+(Date.now()-t0)/1000)%REC.span;", "const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", 'C8b');
     s = once(s, '${REC.at}–${REC.to}', "${REC?REC.at:'—'}–${REC?REC.to:'—'}", 'C8c');
+    // C8d(39ac5 12-15):一格都讀不到(序列和 /host 都沒有)⇒ 不留空黑框,照 R40 規矩寫「—」、按下去說還沒接上(R40_TODO res.gauge)
+    s = once(s, "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}", "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}{let d=bx.querySelector('[data-todo=\"res.gauge\"]');if(!s.length&&!d){d=document.createElement('button');d.type='button';d.className='g gdash';d.dataset.todo='res.gauge';d.textContent='—';d.title='這台電腦的即時狀況:讀不到';d.setAttribute('aria-label',d.title);d.addEventListener('click',(e)=>{e.stopPropagation();window.__r40Todo&&window.__r40Todo()});bx.append(d)}else if(s.length&&d)d.remove()}", 'C8d');
   }
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');
@@ -82,6 +118,8 @@ const BR = vm.runInNewContext('(' + m[1] + ')');
 const BK = { claude: 'bc', codex: 'bx', agy: 'bg', grok: 'bk', copilot: 'bp' };
 fs.writeFileSync(path.join(out, 'chat-brands.css'), '/* r40-chat C9:群組品牌小標(原本 chat-group40 用 JS 塞的 <style>) */\n' + Object.entries(BR).map(([k, u]) => `.gz-bm.${BK[k] || 'bn'} i{background-image:url("${u}")}`).join('') + '\n');
 fs.writeFileSync(path.join(out, 'chat-brands.js'), HEAD('ws.js RELOG_LOGO') + 'window.__BRANDS=' + JSON.stringify(BR) + ';\n');
+// C17(Andy 12-15 @ 選單鍵盤):選了的格子 = 金框 + 淡金底(同 r40b 的「@全部」);鍵盤停的那一格 = 焦點框
+css += '\n#atpop .atsel{border-color:#e8b83a!important;background:color-mix(in srgb,#e8b83a 16%,transparent)!important}#atpop .atcur{outline:2px solid #e8b83a;outline-offset:2px}\n';
 fs.writeFileSync(path.join(out, 'chat.css'), '/* 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(chat-css40.css + meet40.css + mg29/chat.css) */\n' + css.trim() + '\n');
 const tags = JS.map(([n]) => `<script src="${n}"></script>`).join('\n');
 fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
@@ -94,6 +132,9 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <link rel="stylesheet" href="chat.css">
 <link rel="stylesheet" href="chat-brands.css">
 <link rel="stylesheet" href="r40-extra.css">
+<link rel="stylesheet" href="widgets/nixie.css">
+<link rel="stylesheet" href="widgets/calendar.css">
+<link rel="stylesheet" href="widgets/r40-widgets.css">
 <script src="../usercss.js"></script>
 <script src="r40-st.js"></script>
 <script src="chat-boot.js"></script>
@@ -104,6 +145,10 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <script src="../ws.js"></script>
 <script src="chat-brands.js"></script>
 ${tags}
+<script src="widgets/nixie-tick.js"></script>
+<script src="widgets/wx.js"></script>
+<script src="widgets/calendar.js"></script>
+<script src="widgets/r40-widgets.js"></script>
 </body>
 </html>
 `);

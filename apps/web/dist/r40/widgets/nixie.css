@@ -1,0 +1,21 @@
+/* 由 apps/web/tools/r40-widgets.mjs 從艦長室 page/index.html 照搬;要改請改來源或搬法,不要手改 */
+/* 10-28 Andy:頂列 CPU / 記憶體 / 溫度,點了開機房散熱;燈色 = aiLampC 綠 / 黃 / 紅、量不到灰 */
+.nixie { display: inline-flex; align-items: center; gap: 2px; padding: 3px 7px; border-radius: 9px; background: linear-gradient(#17110c, #0b0806); border: 1px solid #3a2a1c; box-shadow: inset 0 1px 0 rgba(255,200,140,.12), 0 0 10px rgba(255,120,30,.12); }
+/* 10-28 Andy「Cyber 動態時間，很炫的電晶管時鐘」:真空管(nixie)HH:MM:SS,自帶深色底、兩種主題都一樣 */
+.nixie .nt { position: relative; width: 15px; height: 22px; border-radius: 7px 7px 4px 4px; background: radial-gradient(ellipse at 50% 30%, #2a1a10 0%, #120b07 70%); box-shadow: inset 0 0 0 1px rgba(255,170,90,.18), inset 0 -3px 6px rgba(0,0,0,.6); overflow: hidden;
+  font: 600 17px/22px "Courier New", ui-monospace, monospace; text-align: center; color: #ffb35c; text-shadow: 0 0 2px #ffd9a0, 0 0 6px #ff8a1e, 0 0 12px rgba(255,100,20,.75); }
+.nixie .nt::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(255,150,60,.06) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(255,150,60,.06) 0 1px, transparent 1px 3px); pointer-events: none; }
+/* 管內陽極網 */
+.nixie .nt::after { content: ""; position: absolute; left: 2px; top: 2px; width: 4px; height: 12px; border-radius: 3px; background: linear-gradient(rgba(255,255,255,.28), rgba(255,255,255,0)); pointer-events: none; }
+/* 玻璃反光 */
+.nixie .nt .ghost { position: absolute; inset: 0; opacity: 0; color: #ff7a1a; text-shadow: 0 0 8px rgba(255,90,10,.8); }
+/* 上一個數字的餘暉 */
+.nixie .nt.flip .ghost { animation: nxGhost .5s ease-out; }
+.nixie .nt.flip .d { animation: nxFlick .32s steps(4, end); }
+@keyframes nxGhost { from { opacity: .55; } to { opacity: 0; } }
+@keyframes nxFlick { 0% { opacity: .35; } 40% { opacity: 1; } 60% { opacity: .7; } 100% { opacity: 1; } }
+.nixie .nc { width: 4px; height: 14px; display: inline-flex; flex-direction: column; justify-content: space-around; align-items: center; }
+.nixie .nc::before, .nixie .nc::after { content: ""; width: 3px; height: 3px; border-radius: 50%; background: #ff9a3c; box-shadow: 0 0 5px #ff7a1a; }
+.nixie:not(.still) .nc.blink::before, .nixie:not(.still) .nc.blink::after { animation: nxDot 1s steps(1, end) infinite; }
+@keyframes nxDot { 50% { opacity: .25; } }
+@media (max-width: 720px) { .nixie .sec { display: none; } }

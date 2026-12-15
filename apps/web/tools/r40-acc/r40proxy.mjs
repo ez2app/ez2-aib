@@ -4,19 +4,31 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 const [dist, up, port = '7462'] = process.argv.slice(2);
 const U = new URL(up), ROOT = path.resolve(dist);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 http.createServer((q, r) => {
   if (q.url.startsWith('/api/')) {
+    // R40_FAIL_HOST=1:/api/v1/host 回 503(看「讀不到」時畫面長怎樣;39ac5 12-15 資源曲線空框)
+    if (process.env.R40_FAIL_HOST && q.url.startsWith('/api/v1/host')) { r.writeHead(503, { 'content-type': 'application/json' }); r.end('{"code":"test_fail"}'); return; }
     const h = { ...q.headers, host: U.host }; if (h.origin) h.origin = U.origin; delete h.referer;
     const p = http.request({ host: U.hostname, port: U.port, path: q.url, method: q.method, headers: h }, (x) => { r.writeHead(x.statusCode, x.headers); x.pipe(r); });
     p.on('error', (e) => { r.writeHead(502); r.end(String(e)); });
-    q.pipe(p); return;
+    // R40_SLOW_OPEN=毫秒:thread_open 的回應晚這麼久才回(重現「共同對話還在建、席陸續開好」那一段,9ad07 12-15 急件)
+    // R40_SLOW_SEAT=毫秒:seat_open 隨機晚 0..毫秒 才送出(席陸續開好)
+    const slow = Number(process.env.R40_SLOW_OPEN || 0), slowSeat = Number(process.env.R40_SLOW_SEAT || 0);
+    if ((!slow && !slowSeat) || q.method !== 'POST') { q.pipe(p); return; }
+    const B = []; q.on('data', (d) => B.push(d)); q.on('end', () => { const b = Buffer.concat(B), t = b.toString(); const go = () => p.end(b);
+      if (slow && /"type":"thread_open"/.test(t)) setTimeout(go, slow); else if (slowSeat && /"type":"seat_open"/.test(t)) setTimeout(go, Math.random() * slowSeat); else go(); });
+    return;
   }
   const u0 = decodeURIComponent(q.url.split('?')[0].split('#')[0]), f = path.resolve(ROOT, '.' + (u0 === '/' ? '/index.html' : u0)); // 首頁 = 產品配對頁(入口走 /?to=r40)
   if (!f.startsWith(ROOT + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { r.writeHead(404); r.end('404'); return; }
-  r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store',
+  // R40_ETAG=1:跟 aibd static_files.rs 一樣送 no-cache + 內容 ETag、帶 If-None-Match 對得上回 304(量 ⌘R 快取用;預設照舊 no-store)
+  const etag = process.env.R40_ETAG ? '"' + crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex').slice(0, 32) + '"' : '';
+  if (etag && q.headers['if-none-match'] === etag) { r.writeHead(304, { etag, 'cache-control': 'no-cache' }); r.end(); return; }
+  r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': etag ? 'no-cache' : 'no-store', ...(etag ? { etag } : {}),
     'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'" });
   fs.createReadStream(f).pipe(r);
 }).listen(Number(port), '127.0.0.1', () => console.log('r40proxy http://127.0.0.1:' + port + '/r40/shell.html → ' + up));

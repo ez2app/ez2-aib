@@ -20,7 +20,7 @@ function place(){const b=Q('.box.ctr'),rm=Q('.rm');if(!b||!rm)return;
  const t=26,h=rm.offsetTop-t-(window.__aiRooms.open?46:22);if(h>0&&fr.style.height!==h+'px')fr.style.height=h+'px';const y=t+h+'px';if(h>0&&bt.style.top!==y)bt.style.top=y}
 let cur='';const TL=()=>Q('.box.ctr>.gzs:not([hidden])')||Q('.box.ctr>.tl');
 function mark(){for(const b of document.querySelectorAll('.rmb'))b.toggleAttribute('data-on',b.dataset.rs===cur)}
-function go(id){id=SE.some((s)=>s.id===id)?id:'';if(id!==cur){const b=document.querySelector(id?`.pp [data-openseat="seat_${id}"]`:'.ctrhd [data-mode="shared"]');if(!b)return;cur=id;b.click();if(size==='min')set(last);parent.postMessage({room:id},location.origin)}place();mark()}
+function go(id){id=SE.some((s)=>s.id===id)?id:'';if(id!==cur){const b=document.querySelector(id?`.pp [data-openseat^="seat_${id}"]`:'.ctrhd [data-mode="shared"]');if(!b)return;cur=id;b.click();if(size==='min')set(last);parent.postMessage({room:id},location.origin)}place();mark()}
 function set(k){if(k===size)return;move(()=>{size=k;if(k!=='min')last=k;try{localStorage.setItem('aib.r40.dlg',k)}catch(e){}})}
 function move(f){const tl=TL(),a=tl?tl.offsetHeight:0,rm=Q('.rm'),ra=rm.getBoundingClientRect();f();place();
  const z=tl?tl.offsetHeight:0,rb=rm.getBoundingClientRect();

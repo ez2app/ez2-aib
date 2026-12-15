@@ -262,3 +262,5 @@ html.fl .flw{display:block}html.fl .box.ctr>:not(.fr,.frh,.frb,.frl,.rm,.ctrhd,.
 html.fl .pp,html.fl .pp *,html.fl .gzbg,html.fl .gzbg *{visibility:hidden!important}
 html:not(.fl) .fbd{display:none}.fbd{position:absolute;left:24px;right:24px;top:28px;height:24px;z-index:3;background:var(--bg,#0c0d10);border-radius:12px 12px 0 0;visibility:visible!important;pointer-events:none}
 html.fl body>.gz,html.fl body>.gz *{visibility:hidden!important}
+
+#atpop .atsel{border-color:#e8b83a!important;background:color-mix(in srgb,#e8b83a 16%,transparent)!important}#atpop .atcur{outline:2px solid #e8b83a;outline-offset:2px}

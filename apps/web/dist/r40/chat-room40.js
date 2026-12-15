@@ -23,8 +23,8 @@ const box=document.createElement('section');box.className='rm';box.setAttribute(
 function draw(force){const pp=document.querySelector('.box.ctr>.pp');if(!pp)return;if(box.parentNode!==pp.parentNode||box.previousElementSibling!==pp)pp.after(box);
  const src={};for(const w of pp.querySelectorAll('.ppw')){const i=w.querySelector('[data-pph]');if(i)src[i.dataset.pph.replace(/^seat_/,'').slice(0,5)]=w}
  const L=SE.filter((s)=>src[s.id]),by={};L.forEach((s,i)=>{const k=settle(s,i);(by[k]=by[k]||[]).push(s)});
- const k=JSON.stringify([open,size,L.map((s)=>[s.id,held[s.id].r,src[s.id].innerHTML.length,src[s.id].querySelector('progress')?.value])]);
- if(k===sig&&!force){for(const b of box.querySelectorAll('[data-rs]'))b.title=tip(b.dataset.rs);return}
+ const k=JSON.stringify([open,size,L.map((s)=>[s.id,held[s.id].r,src[s.id].querySelector('.lg')?.className||'',src[s.id].querySelector('progress')?.value])]);
+ if(k===sig&&!force){for(const b of box.querySelectorAll('[data-rs]')){const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}for(const a of document.querySelectorAll('.gz-ab[data-gzgo][title]')){const t=window.__seatTip(a.dataset.gzgo);if(t&&a.title!==t){a.title=t;a.setAttribute('aria-label',t)}}return}
  sig=k;const old={},oldr={};for(const b of box.querySelectorAll('[data-rs]'))old[b.dataset.rs]=b.getBoundingClientRect();for(const b of box.querySelectorAll('.rmc'))oldr[b.dataset.r]=b.getBoundingClientRect();const was=box.childElementCount;
  const keep=box.contains(document.activeElement)?document.activeElement.dataset:null,live=R.filter(([r])=>by[r]);
  box.className='rm z-'+size+(open?'':' shut');
@@ -42,7 +42,9 @@ const tip=(id)=>{const s=SE.find((x)=>x.id===id),h=held[id]||{};return `${s.n} Â
 box.addEventListener('click',(e)=>{e.stopPropagation();const t=e.target;if(t.closest('[data-rmt]')){toggle();return}
  const z=t.closest('[data-rmz]');if(z){size=z.dataset.rmz;try{localStorage.setItem('aib.r40.rooms.size',size)}catch(x){}draw(true);box.querySelector(`[data-rmz="${size}"]`).focus({preventScroll:true});return}
  if(t.closest('[data-rmadd]')){parent.postMessage('aib-add',location.origin);return}
- const b=t.closest('[data-rs]');if(b){const id=b.dataset.rs,c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},location.origin)}});
+ const b=t.closest('[data-rs]');if(b)seatTap(b.dataset.rs)});
+function seatTap(id){const c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},location.origin)}
+window.__seatTap=seatTap;window.__seatTip=(id)=>SE.some((x)=>x.id===id)?tip(id):'';
 let tap={};
 function toggle(){open=!open;try{localStorage.setItem('aib.r40.rooms',open?'1':'0')}catch(x){}draw(true)}
 window.__aiRooms={toggle,get open(){return open},names:R,

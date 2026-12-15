@@ -113,6 +113,47 @@
   };
   const el = document.getElementById('app');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // 訊息內文的 markdown 顯示(9ad07 12-15 Andy「對話中顯示的是 markdown 語法」):先整段 esc,再在跳脫過的字上轉;只產生下面這幾個固定標籤與 class,
+  // 原文的任何字都不會變成標籤或屬性(ol 的 start 只放數字)。範圍:**粗體**、`行內碼`、``` 區塊、- / * / 1. 清單、# / ## / ### 標題;[字](網址) 只留字,不做外部連結。
+  // 輸入框與草稿不轉;預覽列、第一行照舊純文字。r40 共同對話的泡泡經 window.__aibMd 共用同一份。
+  const mdInline = (s) => s.split(/(`[^`\n]+`)/).map((p, k) => (k % 2 ? `<code class="md-c">${p.slice(1, -1)}</code>` : p
+    .replace(/\[([^[\]\n]{1,200})\]\((?:https?:|mailto:|\/|\.\/|#)[^()\s]{0,2048}\)/gi, '$1')
+    .replace(/\*\*(?=\S)(.+?)\*\*/g, (m, b) => (/\s$/.test(b) ? m : `<b class="md-b">${b}</b>`)))).join('');
+  function mdHtml(src) {
+    const L = esc(src).replace(/\r\n?/g, '\n').split('\n'), seg = [];
+    // 最後一個收尾 ``` 在哪一行:開頭後面沒有收尾的就當普通字(afb95 N1),一次算好,不每個開頭都往後找
+    let lastClose = -1;
+    L.forEach((x, k) => { if (/^\s*```\s*$/.test(x)) lastClose = k; });
+    for (let i = 0; i < L.length;) {
+      const ln = L[i];
+      if (/^\s*```/.test(ln) && lastClose > i) {
+        const code = [];
+        for (i++; i < L.length && !/^\s*```\s*$/.test(L[i]); i++) code.push(L[i]);
+        i++;
+        seg.push({ b: true, h: `<pre class="md-pre"><code>${code.join('\n')}</code></pre>` });
+        continue;
+      }
+      // 標題:只用不回溯的 /^(#{1,3})\s+(.*)$/ 抓,結尾的空白和 # 用迴圈去掉(afb95 L1:原本一條 \s*#*\s*$ 的正規式在長空白行是 n³,會卡死頁面)
+      const hd = /^(#{1,3})\s+(.*)$/.exec(ln);
+      let ht = hd ? hd[2].trimEnd() : '';
+      while (ht.endsWith('#')) ht = ht.slice(0, -1);
+      ht = ht.trimEnd();
+      if (hd && ht) { seg.push({ b: true, h: `<div class="md-h md-h${hd[1].length}">${mdInline(ht)}</div>` }); i++; continue; }
+      const ul = /^\s*[-*]\s+/, ol = /^\s*(\d{1,9})[.)]\s+/;
+      if (ul.test(ln) || ol.test(ln)) {
+        const isO = !ul.test(ln), re = isO ? ol : ul, first = isO ? Number(ol.exec(ln)[1]) : 1, li = [];
+        for (; i < L.length && re.test(L[i]); i++) li.push(`<li>${mdInline(L[i].replace(re, ''))}</li>`);
+        seg.push({ b: true, h: isO ? `<ol class="md-ol"${first !== 1 ? ` start="${first}"` : ''}>${li.join('')}</ol>` : `<ul class="md-ul">${li.join('')}</ul>` });
+        continue;
+      }
+      seg.push({ b: false, h: mdInline(ln) });
+      i++;
+    }
+    let out = '';
+    seg.forEach((g, k) => { out += (k && !g.b && !seg[k - 1].b ? '\n' : '') + g.h; });
+    return out;
+  }
+  try { window.__aibMd = mdHtml; } catch (e) { console.warn('aibMd', e); }
   const CHV_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
   const evFoldBtn = (attr, id, fold, cls = 'evfold') => `<button type="button" class="${cls}" ${attr}="${esc(id)}" aria-expanded="${!fold}" aria-label="${fold ? '展開' : '收合'}" title="${fold ? '展開' : '收合'}">${CHV_SVG}</button>`;
   const chvSpan = (open, cls = 'evchv') => `<span class="${cls}${open ? '' : ' fold'}" aria-hidden="true">${CHV_SVG}</span>`;
@@ -357,7 +398,7 @@
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
-      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; if (typeof railLoad === 'function') queueMicrotask(railLoad); S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); if (typeof ppFirst === 'function') ppFirst(); }).catch(() => {}); // ppFirst:拿到版本(知道有沒有人格提案)才讀得了;推送接上時可能還沒拿到
+      if (S.version === undefined) (S.verP = soft(get('/api/v1/version', bopt))).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; if (typeof railLoad === 'function') queueMicrotask(railLoad); S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); if (typeof ppFirst === 'function') ppFirst(); }).catch(() => {}); // ppFirst:拿到版本(知道有沒有人格提案)才讀得了;推送接上時可能還沒拿到
       Promise.allSettled([
         soft(get('/api/v1/thermal', bopt)), soft(get('/api/v1/metrics', bopt)), soft(get('/api/v1/contacts', bopt)), soft(get('/api/v1/host', bopt)),
         soft(get('/api/v1/slots', bopt)), soft(get('/api/v1/usage', bopt)), soft(get('/api/v1/hosts', bopt)),
@@ -407,17 +448,31 @@
   // ---------- 席輸出分段(DECISION-seat-output-no-cap-5b560-1211;API-seat-output-segments-001c4-1211 r2)----------
   // 行號 n 從 1 起、不跳號、不重用 ⇒ 頁面用「接得上」核漏行 / 重行;接不上就標 gap,畫面說「有幾行沒讀到」並給重讀。
   const SEG_ROUTE = '/api/v1/sessions/{id}/output/segments', SEG_N = 500, SEG_KEEP = 4000;
+  // 9ad07 12-15 ⌘R 慢(B):開頁每席只讀最後 SEG_FIRST 行(Andy 那台一席最後 500 行 0.9–1.9 MB、首屏 DOM 4 萬多);更早的照舊往上捲才讀(每次 SEG_N 行)
+  const SEG_FIRST = 100;
   // 往上看也有上限(afb95 REVIEW 69abd064b0 N1):一席最多留 SEG_HARD 行;開著的檔一席最多 OUT_FILE_KEEP 個,換席就清別席的
   const SEG_HARD = 20000, OUT_FILE_KEEP = 8;
   const hasRoute = (r) => { const c = S.version && S.version.capabilities; return c && Array.isArray(c.routes) ? c.routes.includes(r) : null; };
   const segOn = () => hasRoute(SEG_ROUTE) === true;
   // version 是背景載入:還沒回來(undefined)不是舊 aibd,先自己讀一次再決定,免得新 aibd 的長席先從第 1 行讀(aeb5c REVIEW 69abd064b0 M1)
+  // 9ad07 12-15 ⌘R 慢(C):version 在 Andy 那台要 0.9–2.3 秒 ⇒ (1) 跟背景那個 version 請求共用,不另打一次;
+  // (2) 這個分頁上次看過有分段(sessionStorage SEG_SS)⇒ 先走分段不等 version;version 回來說沒有分段(換回舊 aibd)⇒ 分段讀的那幾席丟掉重讀
+  const SEG_SS = 'aib.seg_route';
+  const segSS = (v) => { try { if (v === undefined) return sessionStorage.getItem(SEG_SS) === '1'; sessionStorage.setItem(SEG_SS, v ? '1' : '0'); } catch (e) { /* 無痕 / 關了儲存:照舊等 version */ } return false; };
   let segVerP = null;
+  function segSettle() {
+    const on = segOn();
+    if (on === null) return;
+    segSS(on);
+    if (!on) for (const k in S.out) if (S.out[k] && S.out[k].seg) delete S.out[k];
+  }
   async function segKnown() {
     if (S.version === undefined) {
-      segVerP = segVerP || get('/api/v1/version').then((v) => { if (S.version === undefined) S.version = v; }, () => {}).then(() => { segVerP = null; });
+      segVerP = segVerP || Promise.resolve(S.verP).then(() => (S.version === undefined ? get('/api/v1/version').then((v) => { if (S.version === undefined) S.version = v; }) : null)).catch(() => {}).then(() => { segVerP = null; segSettle(); });
+      if (segSS()) return true;
       await segVerP;
     }
+    segSettle();
     return segOn();
   }
   const segBase = (id) => '/api/v1/sessions/' + encodeURIComponent(id) + '/output';
@@ -435,8 +490,8 @@
     if (S.outSid !== id) { S.outSid = id; outFilesKeep(id); } // 換席:別席開著的檔(含截圖)清掉
     let o = S.out[id];
     if (!o || !o.seg) {
-      // 開頁:不帶 before / after = 最後 SEG_N 行(不是從第 1 行讀起)
-      const r = await get(segBase(id) + '?limit=' + SEG_N);
+      // 開頁:不帶 before / after = 最後 SEG_FIRST 行(不是從第 1 行讀起)
+      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);
       const [L, ok] = segRun(r.output);
       o = S.out[id] = { seg: true, items: L, next: segNum(r.next), prev: segNum(r.prev), more: r.more_before === true, gap: !ok };
       segLoadList(id);
@@ -3321,10 +3376,18 @@
   const achAgo = (sec) => (sec < 60 ? '剛剛' : sec < 3600 ? Math.floor(sec / 60) + ' 分鐘前' : Math.floor(sec / 3600) + ' 小時前'); // MOCK ③「117 小時前」:不換算成天
   const achHm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   // 一組用量:先共用額度(shared),沒有才拿那個時窗的任一筆
-  const achPick = (L, w) => L.find((x) => x && x.window === w && (x.tier === 'shared' || !x.tier)) || L.find((x) => x && x.window === w) || null;
+  // 18992 7f9ee9eb7c:acct_list 每個帳號的 usage[] 寫時窗名 name(five_hour / seven_day)、帶 stale;探測檔那份寫 window(5h / 7d)。兩種都認
+  const WIN_NAME = { '5h': 'five_hour', '7d': 'seven_day' };
+  const winIs = (x, w) => !!x && (x.window === w || x.name === WIN_NAME[w]);
+  const achPick = (L, w) => L.find((x) => winIs(x, w) && (x.tier === 'shared' || !x.tier)) || L.find((x) => winIs(x, w)) || null;
+  // 量的時間(observed_at)→「M/D HH:MM」;aibd 說 stale(量過 30 分)就寫「M/D HH:MM 量的」,不只標灰
+  const acMdHm = (ms) => { const d = new Date(ms); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const acStale = (L) => { const t = (Array.isArray(L) ? L : []).filter((x) => x && x.stale === true).map((x) => Date.parse(x.observed_at || '')).filter((n) => n > 0); return t.length ? `<span class="acpold">${esc(acMdHm(Math.max(...t)))} 量的</span>` : ''; };
+  // aibd 帳號清單(name 那種)量到了每週、卻沒有 5 小時這一窗 = 這個方案沒有(Ultra 兩組實量都只有每週);探測檔那種(window)可能只是還沒量到,照舊「—」;什麼都沒量到也照舊
+  const acNo5h = (L) => !achPick(L, '5h') && L.some((x) => x && x.name === 'seven_day');
   function achMini(L) {
     const one = (w, lab) => { const r = achPick(L, w), p = r && typeof r.used_pct === 'number' ? r.used_pct : null, band = p === null ? 'none' : acuBand(p); return `<span class="acmi ${band}">${lab}${acSq(p)}<b>${p === null ? '—' : p + '%'}</b></span>`; };
-    return `<div class="acmini">${one('5h', '5 小時')}${one('7d', '每週')}</div>`;
+    return `<div class="acmini">${acNo5h(L) ? '<span class="acmi none">這個方案沒有 5 小時窗</span>' : one('5h', '5 小時')}${one('7d', '每週')}${acStale(L)}</div>`;
   }
   function achHtml(k) {
     const nm = (typeof AR_NAME === 'object' && AR_NAME[k]) || k, nowS = Math.floor(Date.now() / 1000);
@@ -3438,10 +3501,11 @@
   // 用量三段(MOCK 圖例):0–59 綠、60–84 金、85–100 紅;顏色之外一定寫數字
   const acuBand = (p) => (p >= 85 ? 'full' : p >= 60 ? 'hi' : 'lo');
   function arSlot(a, w, nowS) {
-    const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w && (x.tier === 'shared' || !x.tier)) || (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w);
+    const U = Array.isArray(a.usage) ? a.usage : [], r = achPick(U, w);
     const lab = w === '5h' ? '5小時' : '每週';
+    if (w === '5h' && acNo5h(U)) return '<span class="acq none"><i>這個方案沒有 5 小時窗</i></span>';
     if (!r || typeof r.used_pct !== 'number') return `<span class="acq none"><i>${lab}</i><span class="acmb">${'<u></u>'.repeat(10)}</span><b>—</b></span>`;
-    const old = !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600, n = Math.min(10, Math.round(r.used_pct / 10));
+    const old = r.stale === true || !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600, n = Math.min(10, Math.round(r.used_pct / 10));
     return `<span class="acq${old ? ' st' : ' ' + acuBand(r.used_pct)}"><i>${lab}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`;
   }
   const arHm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -3451,7 +3515,8 @@
   function arInUse(pv) { const P = arAccts(pv).P, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; return L.find((a) => a.state === 'ok') || null; }
   function arReset(a, nowS) { const t = (Array.isArray(a.usage) ? a.usage : []).filter((x) => x && typeof x.used_pct === 'number' && x.used_pct >= 100 && Number(x.resets_at) > nowS).map((x) => Number(x.resets_at)); return t.length ? Math.max(...t) : 0; }
   function arState(a, inUse, nowS) {
-    if (a.state === 'limit') { const r = arReset(a, nowS); return { w: '到上限' + (r ? ' ' + arHm(r) + ' 恢復' : ''), dot: 'hr' }; }
+    // 18992 7f9ee9eb7c:limited_until = 這組什麼時候放出來(unix 秒);沒給才退用用量的重置時間。跨日寫 M/D HH:MM
+    if (a.state === 'limit') { const lu = Number(a.limited_until), r = lu > nowS ? lu : arReset(a, nowS); return { w: '到上限' + (r ? ' · ' + (new Date(r * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(r) : acMdHm(r * 1000)) + ' 恢復' : ''), dot: 'hr' }; }
     if (a.state === 'relogin') return { w: '要重綁', dot: 'hr' };
     if (a.state === 'ok') return inUse && inUse.id === a.id ? { w: '使用中', dot: 'hg' } : { w: '待命', dot: '' };
     return { w: '量不到', dot: '' };
@@ -3522,19 +3587,23 @@
       const amParts = [];
       if (am && am.account) amParts.push(`<span class="arsma" title="${esc('帳號：' + am.account)}">帳號：<b>${esc(am.account)}</b></span>`);
       if (am && am.plan) amParts.push(`<span class="arsmp">方案：<span class="acmp">${esc(am.plan)}</span></span>`);
-      if (am) amParts.push(`<span class="arsmd acmhov" tabindex="0">到期：<b>${esc(am.renews || '—')}</b>${acuHistPop(am, name)}</span>`);
+      // 到期:aibd 說的 expires_said(claude 讀不到續約日 =「查不到」、Key =「金鑰沒有到期日」)優先,不自己推算
+      const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';
+      if (am) amParts.push(`<span class="arsmd acmhov" tabindex="0">到期：<b>${esc(exp)}</b>${acuHistPop(am, name)}</span>`);
+      else if (exp !== '—') amParts.push(`<span class="arsmd">到期：<b>${esc(exp)}</b></span>`);
       const amHtml = amParts.length ? `<div class="arsubmeta">${amParts.join('')}</div>` : '';
       const aUsage = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === ACU_ENGINE[pv]) : []);
       let miniHtml = '';
       if (a.method === 'api_key') {
         const cap = typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null;
         const spent = typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0;
+        const spentSaid = typeof a.spent_said === 'string' && a.spent_said ? `<span class="acpold">${esc(a.spent_said)}</span>` : ''; // 18992 D:「本機累計,不是帳單」
         if (cap !== null) {
           const pct = Math.min(100, Math.round((spent / cap) * 100));
           const band = typeof acuBand === 'function' ? acuBand(pct) : 'lo';
-          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi ${band}">額度上限${typeof acSq === 'function' ? acSq(pct) : ''}<b>$${spent.toFixed(2)} / $${cap.toFixed(2)} (${pct}%)</b></span></div></div>`;
+          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi ${band}">額度上限${typeof acSq === 'function' ? acSq(pct) : ''}<b>$${spent.toFixed(2)} / $${cap.toFixed(2)} (${pct}%)</b></span>${spentSaid}</div></div>`;
         } else {
-          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi none">額度上限${typeof acSq === 'function' ? acSq(null) : ''}<b>${spent > 0 ? '$' + spent.toFixed(2) + ' · 未設上限' : '未設上限'}</b></span></div></div>`;
+          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi none">額度上限${typeof acSq === 'function' ? acSq(null) : ''}<b>${spent > 0 ? '$' + spent.toFixed(2) + ' · 未設上限' : '未設上限'}</b></span>${spentSaid}</div></div>`;
         }
       } else if (typeof achMini === 'function') {
         miniHtml = `<div class="armini">${achMini(aUsage)}</div>`;
@@ -3544,7 +3613,9 @@
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
     const reclaimNote = P && Number(P.oauth_earliest_reset) > nowS ? `<div class="arnote">⏳ 目前由 API Key 備援；OAuth 帳號預計 ${esc(arHm(Number(P.oauth_earliest_reset)))} 恢復後將自動切回</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
-    const lr = Number.isFinite(lrAt) && lrAt > 0 ? `<div class="arnote">${esc(arHm(lrAt))} 從「${esc(P.last_relay.from_label || '')}」換到「${esc(P.last_relay.to_label || '')}」${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
+    // 9ad07 12-15(afb95 N2):last_relay 帶 said(how rejoined =「沒有交接,直接接續換到 B」)就照 aibd 的話寫,不自己拼
+    const lrSaid = P && P.last_relay && typeof P.last_relay.said === 'string' && P.last_relay.said ? P.last_relay.said : '';
+    const lr = Number.isFinite(lrAt) && lrAt > 0 ? `<div class="arnote">${esc(arHm(lrAt))} ${lrSaid ? esc(lrSaid) : `從「${esc(P.last_relay.from_label || '')}」換到「${esc(P.last_relay.to_label || '')}」`}${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
     const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
     const msg = A.msg[pv] ? `<div class="apin skmsg">${esc(A.msg[pv])}</div>` : '';
     const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';
@@ -4635,7 +4706,11 @@
   // 席接回失敗(0eed7 L7,a9136 f2f57e36 事件 seat.rejoin_failed {seat_id, session_id, exit_code, signal}):
   // 頁面從事件帳找最近的,這席之後又有一場開起來就不再顯示。事件帳舊的在前:第一次先找到尾巴,只回頭讀最近 1,500 筆
   const EVR = { cur: -1, busy: false, off: false };
-  async function evAfter(c, n) { return get('/api/v1/events?cursor=' + c + '&limit=' + n); }
+  // 18992 R1(capabilities.reads):events_types ⇒ 只讀要的那幾種;events_tail ⇒ 開頁一個請求拿那幾種的最後幾筆 + next_cursor(= 最新),不用二分法找尾巴、不往回讀 1,500 筆
+  const evCap = (k) => { const c = S.version && S.version.capabilities; return !!(c && Array.isArray(c.reads) && c.reads.includes(k)); };
+  async function evAfter(c, n, types) { return get('/api/v1/events?cursor=' + c + '&limit=' + n + (types && evCap('events_types') ? '&types=' + types : '')); }
+  async function evFirst(types) { return evCap('events_tail') && evCap('events_types') ? get('/api/v1/events?tail=1&limit=500&types=' + types) : null; }
+  const EVR_T = 'seat.rejoin_failed';
   async function evTail() {
     let lo = 0, step = 1024;
     while ((await evAfter(lo + step, 1)).events.length && step < 1 << 26) { lo += step; step *= 2; }
@@ -4673,13 +4748,20 @@
   function actRows() {
     return S.actv.map((x) => { const sx = seatById(x.seat) || { seat_id: x.seat, provider: 'claude' }, a = actText(x); return { t: x.t, h: `<div class="msg tkr" data-actev="${esc(x.type)}"><div class="body ${a.c}">${logo(sx, 'sm')} @${esc(seatShort(sx))} ${esc(a.h)}</div><div class="st">${tfs(x.t)}</div></div>` }; });
   }
+  // 9ad07 12-15 ⌘R 慢(A):第一次要往回讀 1,500 筆事件(測試機 2.35 MB),不跟首屏搶 ⇒ 開頁後 REJOIN_LATER 毫秒才讀,之後照常每輪接著讀
+  const REJOIN_LATER = 3000;
   async function loadRejoin() {
     if (EVR.off || EVR.busy) return;
+    if (EVR.cur < 0 && !EVR.go) {
+      if (!EVR.t) EVR.t = setTimeout(() => { EVR.go = true; loadRejoin().then(() => { if (Object.keys(S.rejoin || {}).length) renderSoft(); }, () => {}); }, REJOIN_LATER);
+      return;
+    }
     EVR.busy = true;
     try {
-      if (EVR.cur < 0) EVR.cur = Math.max(0, (await evTail()) - 1500);
+      let pre = null;
+      if (EVR.cur < 0) { pre = await evFirst(EVR_T); if (!pre) EVR.cur = Math.max(0, (await evTail()) - 1500); }
       for (let k = 0; k < 4; k++) {
-        const r = await evAfter(EVR.cur, 500), ev = (r && r.events) || [];
+        const r = pre || await evAfter(EVR.cur, 500, EVR_T), ev = (r && r.events) || []; pre = null;
         for (const e of ev) if (e.type === 'seat.rejoin_failed' && e.payload && e.payload.seat_id) S.rejoin[e.payload.seat_id] = { at: e.occurred_at, code: e.payload.exit_code, sig: e.payload.signal, session: e.payload.session_id };
         if (r && r.next_cursor != null) EVR.cur = Number(r.next_cursor);
         if (ev.length < 500) break;
@@ -4950,13 +5032,21 @@
     ? `<button type="button" class="ib tkstop on" data-tickpause="0" title="自動送全部暫停中(設定都留著);按這裡恢復">⏸ 自動送已暫停 · 恢復</button>`
     : `<button type="button" class="ib tkstop" data-tickpause="1" title="急停:馬上停掉所有席的自動送(設定留著,之後可恢復)">⏸ 全部暫停自動送(${S.ticks.size} 席)</button>`);
   const treeBtn = (s) => (hasTree(s) && !TREE_HOLD ? `<button type="button" class="ppo" data-tree-seat="${esc(s.seat_id)}" data-tree-name="${esc(seatName(s))}" title="只讀看 @${esc(seatName(s))} 自己那一份:改了什麼、提交、檔案">改動</button>` : '');
+  // 這一圈讀的事件種類(R1 types=):下面迴圈裡每一種都要在這裡(ws-static perf_worktree_types_cover_loop 核)
+  const WTR_T = () => Object.keys(ACT_EV).concat(['seat.opened', 'seat.worktree_kept', 'seat.worktree_removed', 'seat.tick_stuck', 'seat.tick_sent', 'seat.tick_skipped', 'seat.merge_unsafe']).join(',');
   async function loadWorktree() {
     if (WTR.off || WTR.busy) return;
+    // 9ad07 12-15 ⌘R 慢(A):跟 loadRejoin 一樣,第一次往回讀 1,500 筆事件延後 REJOIN_LATER,不跟首屏搶
+    if (WTR.cur < 0 && !WTR.go) {
+      if (!WTR.t) WTR.t = setTimeout(() => { WTR.go = true; loadWorktree().then(() => renderSoft(), () => {}); }, REJOIN_LATER);
+      return;
+    }
     WTR.busy = true;
     try {
-      if (WTR.cur < 0) WTR.cur = Math.max(0, (await evTail()) - 1500);
+      let pre = null;
+      if (WTR.cur < 0) { pre = await evFirst(WTR_T()); if (!pre) WTR.cur = Math.max(0, (await evTail()) - 1500); }
       for (let k = 0; k < 4; k++) {
-        const r = await evAfter(WTR.cur, 500), ev = (r && r.events) || [];
+        const r = pre || await evAfter(WTR.cur, 500, WTR_T()), ev = (r && r.events) || []; pre = null;
         for (const e of ev) if (ACT_EV[e.type]) actKeep(e); // 收據 / 送回倉 / 受信任(519d0 22:19):這一圈不管 aibd 槽位有沒有都讀
         // 519d0 自測 H1:seat.opened 的 opened_by.with_seat = 這一席是借誰的資料夾開的(或開在誰倉裡的自己一棵樹)⇒ 它不是資料夾主人,不能再被 with_seat
         for (const e of ev) if (e.type === 'seat.opened' && e.payload && e.payload.seat_id && e.payload.opened_by && e.payload.opened_by.with_seat) S.seatGuest[e.payload.seat_id] = String(e.payload.opened_by.with_seat);
@@ -6233,7 +6323,7 @@
   function outCard(lg, key, text, at, open, act) {
     const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}<span class="msg-tm">${tfs(at, null, false)}</span><span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
     if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;
-    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${esc(text)}</div><div class="tm">${tfs(at, fullT(at), false)}<span class="oact">${act || ''}</span></div></div></div></div>`;
+    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${mdHtml(text)}</div><div class="tm">${tfs(at, fullT(at), false)}<span class="oact">${act || ''}</span></div></div></div></div>`;
   }
 
   // 「最新一段」在全部列上判(只畫最近 200 列之前),所以只畫 200 列不會讓別段變成「最新」
@@ -6473,7 +6563,7 @@
     const LT = (S.legacyThreads && S.legacyThreads[code]) || null;
     if (!LT && !S.legacyLoading) loadLegacyThreads(code);
     const thr = LT && LT.length ? `<div class="ltl"><div class="dsec">它的信件(從舊信件帳匯入)</div>${LT.map((t) => `<button type="button" class="ltr" data-th="${esc(t.thread_id)}" data-tt="${esc(t.title || '')}"><span>${esc(t.title || t.thread_id)}</span><span class="na">${t.posts_count != null ? Number(t.posts_count) + ' 則' : ''}${t.last_at ? ' · ' + tfs(t.last_at, when(t.last_at), false) : ''}</span></button>`).join('')}</div>` : '';
-    const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${esc(String(m.body || ''))}</div><div class="tm">${tfs(m.created, fullT(m.created), false)}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
+    const rows = sharedTo(s.seat_id).concat((Array.isArray(s.mirror) ? s.mirror : []).map((m) => ({ t: m.created, h: `<div class="out"><div class="body">${mdHtml(String(m.body || ''))}</div><div class="tm">${tfs(m.created, fullT(m.created), false)}${m.to ? ' · 寄給 @' + esc(String(m.to).replace(/^seat:/, '')) : ''}</div></div>` }))).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatName(s))}</span><small>${esc(['舊式席', modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${n && n.item ? `<span class="turn">${esc(String(n.item).slice(0, 40))}</span>` : ''}${steps}${s.mirror ? '' : '<span class="pvdemo" title="鏡像還沒接上:這一席的信與輸出還讀不到">示意</span>'}</div>
       ${judgeRowFor(s)}<div class="tl" id="tl">${thr}${rows.length ? rows.map((r) => r.h).join('') : thr ? '' : '<div class="empty">這是舊式席(不是網頁開的);它的信接上鏡像(7ebca N-web-dmbridge)後會出現在這裡</div>'}</div>
       ${needsHtml()}${chatTools()}<div class="send"><textarea class="inp" id="inp" rows="2" placeholder="寫信給 @${esc(code)}(走舊信件帳)${sendHint('寄出')}">${esc(S.drafts[s.seat_id] || '')}</textarea><span class="gocol"><button type="button" class="go" data-send="legacy" data-code="${esc(code)}" ${S.sending ? 'disabled' : ''}>寄信</button>${enter2Box()}</span></div>${S.hint ? `<div class="hint ${S.hintKind}">${esc(S.hint)}</div>` : ''}`;
@@ -6777,7 +6867,7 @@
       return { t: String(m.created || ''), key, mk: (open) => {
         const sOf = (x) => seatById(x._seat) || { seat_id: x._seat, provider: 'claude' };
         const txt = typeof m.body === 'string' ? m.body : S.sentText[m.message_id];
-        const body = typeof txt === 'string' ? esc(txt) : `<span class="st">(${esc(m.len != null ? m.len : '?')} 字)</span>`;
+        const body = typeof txt === 'string' ? mdHtml(txt) : `<span class="st">(${esc(m.len != null ? m.len : '?')} 字)</span>`;
         const who = mine ? '<span class="at">@</span>' + to.map((x) => logo(sOf(x), 'sm')).join('') : logo(sOf(m));
         const seen = mine ? `<div class="seen">${to.map((x) => `${logo(sOf(x), 'sm')}<span class="st ${x.state === 'failed' ? 'bad' : stOf(x) === '已讀' || stOf(x) === '已回' ? 'ok' : ''}">${esc(stOf(x))}</span>`).join(' ')}</div>` : '';
         const pv = typeof txt === 'string' ? txt : `(${m.len != null ? m.len : '?'} 字)`;
@@ -6798,7 +6888,7 @@
     const sOf = (k) => { const id = String(k || '').replace(/^seat:/, ''); return seatById(id) || { seat_id: id, provider: 'claude' }; };
     const out = [];
     for (const k in S.pairs || {}) for (const m of S.pairs[k]) {
-      const body = typeof m.body === 'string' ? esc(m.body) : `<span class="st">(${esc(m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?')} 字,內建頁可讀)</span>`;
+      const body = typeof m.body === 'string' ? mdHtml(m.body) : `<span class="st">(${esc(m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?')} 字,內建頁可讀)</span>`;
       const key = 'pr:' + (m.message_id || m.created || '') + ':' + (m.from_seat || '');
       const pv = typeof m.body === 'string' ? m.body : `(${m.len != null ? m.len : m.body && m.body.len != null ? m.body.len : '?'} 字)`;
       const tm = fullT(m.created), tmH = tfs(m.created, null, false);
@@ -6816,7 +6906,7 @@
     return (S.itemTalk || []).map((p) => {
       const sn = sysNote(p); if (sn) return { t: String(p.created || ''), h: sn };
       const mine = p.sender_kind === 'human' || p.from_seat === S.me;
-      const body = typeof p.body === 'string' ? esc(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
+      const body = typeof p.body === 'string' ? mdHtml(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
       const who = mine ? youBadge() : `${logo(sOf(p.from_seat), 'sm')}<b class="wn">${esc(seatShort(sOf(p.from_seat)))}</b>`; // 519d0 ORDER-autodrive 清單 6:同品牌多席分不出誰說的 ⇒ 寫席名
       const calls = (p.calls || []).map((c) => {
         const bad = callBad(c);
@@ -6874,10 +6964,15 @@
     const o = document.getElementById('tol'); if (o) { const h = toLine(kind); if (o.outerHTML !== h) o.outerHTML = h; }
     const b = typeof carryBlocked === 'function' && document.querySelector(`[data-send="${kind}"]`); if (b) b.disabled = !!S.sending || carryBlocked(kind).length > 0;
   }
+  // b58db 12-15(GAP 第 16 列):r40 對話框的 @ 選單照 r40b 只列這一間開著的席(chat-group40 的 __SEATS),不列整個艙在跑的席
+  const inRoom = (s) => { const R = typeof R40_FRAME !== 'undefined' && R40_FRAME && typeof window !== 'undefined' ? window.__SEATS : null; return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id)); }; // aeb5c L:__SEATS 還沒載完(空)⇒ 先列在場的
+  // @ 清單的內容(共同對話):關著時不畫,打 @ 打開時由輸入事件填(atFill)
+  const atItems = (P) => `${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'sm')}<span class="atmeta"><em class="atn">${esc(atName(s))}</em>${s.mode === 'dgrs' ? '<em class="dg">不擋工具</em>' : ''}</span></span>`).join('')}${P.length ? `<span class="all" data-at="all"><span class="lg sm allg">@</span><span class="atmeta"><em class="atn">@all · 全部</em>${P.some((s) => s.mode === 'dgrs') ? '<em class="dg">含不擋工具的席</em>' : ''}</span></span>` : '<span class="st">沒有在跑的席</span>'}`;
+  const atFill = (p) => { if (p && !p.querySelector('[data-at]') && S.mode === 'shared') p.innerHTML = atItems(present().filter(inRoom)); };
   function sharedWin() {
-    const P = present();
+    const P = present().filter(inRoom);
     const rows = sharedRows();
-    const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '' : 'hidden'}>${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'sm')}<span class="atmeta"><em class="atn">${esc(atName(s))}</em>${s.mode === 'dgrs' ? '<em class="dg">不擋工具</em>' : ''}</span></span>`).join('')}${P.length ? `<span class="all" data-at="all"><span class="lg sm allg">@</span><span class="atmeta"><em class="atn">@all · 全部</em>${P.some((s) => s.mode === 'dgrs') ? '<em class="dg">含不擋工具的席</em>' : ''}</span></span>` : '<span class="st">沒有在跑的席</span>'}</div>`;
+    const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '>' + atItems(P) : 'hidden>'}</div>`; // aeb5c REVIEW ff148d45a M2:關著不建清單(每分鐘 4.8k 節點),打 @ 時才填
     return `${headHtml()}
       <div class="tl" id="tl">${rows || `<div class="empty">${soleSeat() ? '還沒有對話。寫一句送出,就交給 @' + esc(seatName(soleSeat())) + ';有兩席以上再用 @ 選。' : '還沒有對話。打 @ 選一席,寫一句送出。'}</div>`}</div>
       ${atpop}${slPopHtml()}
@@ -8029,7 +8124,7 @@
     const items = POSTS.map((p) => {
       const sn = sysNote(p); if (sn) return { h: sn };
       const mine = p.sender_kind === 'human' || p.from_seat === S.me;
-      const body = typeof p.body === 'string' ? esc(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
+      const body = typeof p.body === 'string' ? mdHtml(p.body) : `<span class="st">(${esc(p.len != null ? p.len : p.body && p.body.len != null ? p.body.len : '?')} 字,內建頁可讀)</span>`;
       // 519d0 ORDER-autodrive 清單 6:三席以上同串時同品牌圖示分不出誰說的 ⇒ 每則寫席名,這一串有角色就加角色
       const fs = sOf(p.from_seat), frole = !mine && ((S.nt && S.nt.members) || []).find((m) => String(m.seat || '').replace(/^seat:/, '') === fs.seat_id);
       const who = mine ? youBadge() : `${logo(fs, 'sm')}<b class="wn">${esc(seatShort(fs))}</b>${frole && frole.role ? `<em class="rl">${esc(ROLE_ZH[frole.role] || roleLabel(frole.role))}</em>` : ''}`;
@@ -10670,7 +10765,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.md-pre', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext', '.perflog']; // .perflog:效能紀錄在 body 底下,render 不碰它
   function scKeep(root) {
@@ -12334,8 +12429,8 @@
   // ebab8 21:58(Andy「該帳號的使用量與上限」):每列重用帳號接力的十格條 + 百分比(5 小時 / 每週)+ 幾點重置;沒資料灰格 +「—」
   const soHasUse = (a) => Array.isArray(a.usage) && a.usage.some((x) => x && typeof x.used_pct === 'number');
   function soUse(a, nowS) {
-    const rs = (w) => { const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w && typeof x.used_pct === 'number' && Number(x.resets_at) > nowS); return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '<i class="sorst"></i>'; }; // 沒重置時間也佔一格,每週那條才對齊
-    return `<span class="souse">${arSlot(a, '5h', nowS)}${rs('5h')}${arSlot(a, '7d', nowS)}${rs('7d')}${soHasUse(a) ? '' : '<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'}</span>`;
+    const rs = (w) => { const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => winIs(x, w) && typeof x.used_pct === 'number' && Number(x.resets_at) > nowS); return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '<i class="sorst"></i>'; }; // 沒重置時間也佔一格,每週那條才對齊
+    return `<span class="souse">${arSlot(a, '5h', nowS)}${rs('5h')}${arSlot(a, '7d', nowS)}${rs('7d')}${soHasUse(a) ? acStale(a.usage) : '<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'}</span>`;
   }
   function soHtml(A, k) {
     if (!soCan()) return '';
@@ -15277,11 +15372,18 @@
   // 共同對話:打 @ ⇒ 對被 @ 的席各送一次(message_send 存成一筆、有 id、看得到送達)
   // 點選補進輸入框的字:看得懂的席名(沒空白、在場只有它叫這個名字),不然用 seat_id
   const atName = (x) => seatShort(x); // 真機 display 帶「· claude · work」尾巴(0eed7 VERIFY-restart L1)
-  const atWord = (k) => { const x = seatById(k), nm = x ? atName(x) : ''; return nm && !/\s/.test(nm) && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };
+  // 9ad07 12-15:點 @ 選單補進輸入框 / 泡泡的是人看得懂的名字(r40b 一樣顯示「@AIB 夥伴」),不再露 @seat_<16 碼>;同名兩席 seatShort 已帶席碼(「AIB 夥伴·37c47」)。
+  // 名字有空白也照補,送出前 atNorm 把它換回 seat_id 給 targets() 認;在場兩席以上叫同一個名字才退回 seat_id
+  const atWord = (k) => { const x = seatById(k), nm = x ? atName(x) : ''; return nm && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };
+  const atNorm = (text) => { let t = String(text || ''); const L = present().map((x) => [atName(x), x.seat_id]).filter(([n]) => /\s/.test(n)).sort((a, b) => b[0].length - a[0].length); for (const [n, id] of L) if (L.filter((y) => y[0] === n).length === 1) t = t.split('@' + n).join('@' + id + ' '); return t; };
   const atKeys = (x) => [String(x.seat_id || ''), String(x.code || ''), String(x.name || ''), seatName(x), seatShort(x)].map((y) => y.toLowerCase()).filter(Boolean);
   function targets(text) {
+    const raw = String(text || ''); text = atNorm(text);
     const P = present();
     const amb = new Set(); targets.amb = [];
+    // aeb5c 832cd16dd L:有空白的名字在場兩席同名(選單會補「名字·席碼」),手打「@名字」⇒ 說清楚是同名,不是「沒有 @ 到」
+    { const bare = (x) => String(seatName(x)).split(' · ')[0].trim(), C = {}; for (const x of P) { const b = bare(x); if (/\s/.test(b)) C[b] = (C[b] || 0) + 1; }
+      for (const b of Object.keys(C)) if (C[b] > 1 && raw.split('@' + b).slice(1).some((t) => !/^[·・]/.test(t))) amb.add(b); }
     if (/(^|\s)@all(\s|$)/i.test(text)) return P;
     const out = [];
     for (const m of text.matchAll(/@([^\s@,,、。:]+)/g)) {
@@ -15347,10 +15449,10 @@
   }
   async function sendShared(text) {
     const { T, amb, allH } = sharedGo(text);
-    if (amb.length) { say(amb.map((n) => '@' + n).join(' ') + ' 有兩席以上同名,這句沒送;點 @ 選頭像(名字後面有席碼),或打 @席碼', 'err'); return false; }
+    if (amb.length) { say('有兩位以上叫 ' + amb.join('、') + ',這句沒送;請從 @ 選單選(名字後面有席碼),或打 @席碼', 'err'); return false; }
     if (!T.length && allH.length) { say('在場的都是管主機的夥伴,它們的回答不會回到這裡;要叫它請直接 @ 它', 'err'); return false; }
     const hkTail = allH.length ? ';' + hkAllW(allH.length) : '';
-    if (!T.length) { say('沒有 @ 到在場的席;今晚的共同對話要 @ 誰才送得到', 'err'); return false; }
+    if (!T.length) { say('沒有 @ 到在場的席;要 @ 誰才送得到', 'err'); return false; }
     // 0eed7 17:54:@ 到停掉的席,aibd 才在串裡貼「沒在跑」⇒ 頁面先擋,叫人先重開
     const off = T.filter(isStopped);
     if (off.length) { say(off.map((s) => '@' + seatShort(s)).join(' ') + ' 停了,這句沒送;先按它頭像下的「再啟動」再送', 'err'); return false; } // 0eed7 VERIFY L1:只用席名,不帶「· claude · work」
@@ -15359,13 +15461,13 @@
       let tid = '';
       try { tid = await ensureShared(); } catch (e) { if (!(e && (e.status === 404 || e.status === 405 || e.code === 'unknown_act_type'))) { say(errText(e), 'err'); return false; } }
       if (tid) {
-        try { await act('thread_send', { thread_id: tid, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); for (const x of T) waitMark(x.seat_id, null, running(x.seat_id) && !!(turnOf(x.seat_id) || {}).running); { const QT = T.filter((s) => queuedOf(s)); say(QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' + hkTail : '已送給 ' + T.map((s) => '@' + seatName(s)).join(' ') + ';回答會回到這裡' + hkTail, QT.length ? 'err' : ''); } return true; }
+        try { await act('thread_send', { thread_id: tid, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); for (const x of T) waitMark(x.seat_id, null, running(x.seat_id) && !!(turnOf(x.seat_id) || {}).running); { const QT = T.filter((s) => queuedOf(s)); say(QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' + hkTail : '已送給 ' + T.map((s) => '@' + seatShort(s)).join(' ') + ';回答會回到這裡' + hkTail, QT.length ? 'err' : ''); } return true; }
         catch (e) {
           // 開串之後才加的席不是成員 ⇒ 退回一對一信(回答不會帶回這裡,照實說)
           if (!(e && e.code === 'to_not_a_member')) { say(errText(e), 'err'); return false; }
           // 先補成員再送一次(新 aibd);補不了才退一對一信
           // 0eed7 VERIFY-m2 L1:重新整理後不記得 reuseOk ⇒ 沒確定不支援就直接試;舊 aibd(回應沒有 existing)這一頁記成不支援,不再試
-          try { const t2 = S.reuseOk === false ? '' : await openShared(true); if (t2) { S.sharedTid = t2; await act('thread_send', { thread_id: t2, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); say('已送給 ' + T.map((s) => '@' + seatName(s)).join(' ') + '(先把新加的席補進共同對話);回答會回到這裡'); return true; } } catch (e2) { /* 舊 aibd:沒有補成員 */ }
+          try { const t2 = S.reuseOk === false ? '' : await openShared(true); if (t2) { S.sharedTid = t2; await act('thread_send', { thread_id: t2, body: text, to: T.map((s) => s.seat_id), idem_key: idem() }); say('已送給 ' + T.map((s) => '@' + seatShort(s)).join(' ') + '(先把新加的席補進共同對話);回答會回到這裡'); return true; } } catch (e2) { /* 舊 aibd:沒有補成員 */ }
           const ok = await sendDirect(T, text);
           if (ok) say('有席是開這串之後才加的,改用一對一信送出;它的回答在它自己的視窗,不會回到這裡', 'err');
           return ok;
@@ -15380,7 +15482,7 @@
     for (const r of res) if (r.status === 'fulfilled' && r.value && r.value.message_id) S.sentText[r.value.message_id] = text;
     const bad = res.map((r, i) => (r.status === 'rejected' ? '@' + seatName(T[i]) + ' ' + errText(r.reason) : '')).filter(Boolean);
     const QT = T.filter((s) => queuedOf(s));
-    say(bad.length ? bad.join(';') : QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' : '已送給 ' + T.map((s) => '@' + seatName(s)).join(' '), bad.length || QT.length ? 'err' : '');
+    say(bad.length ? bad.join(';') : QT.length ? '已送出,但 ' + QT.map((s) => '@' + seatShort(s)).join(' ') + ' 還在排隊,排到才看得到' : '已送給 ' + T.map((s) => '@' + seatShort(s)).join(' '), bad.length || QT.length ? 'err' : '');
     return bad.length < T.length;
   }
   // 7ebca 49de928f1:網頁寫信給舊式席 = act legacy_send;信立刻出現在「import ↔ <碼>(信件匯入)」那串
@@ -16232,6 +16334,8 @@
   function dropHintOff() { const on = !!S.dropHint && S.hint === S.dropHint; S.dropHint = ''; if (!on) return; S.hint = ''; S.hintKind = ''; render(); }
   // b58db 12-15(r40 M2):r40 對話層自己送共同對話(r40-chat-data.js __say),「已送給 / 沒送出」寫回這裡的提示列;只在 r40 框裡給
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };
+  // b58db 12-15(Andy:@ 選單用方向鍵 / Shift 多選 / Enter 補名字 / Esc 關):r40-chat-data.js 管選取,這裡給它補名字的字和關選單
+  if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { window.__atWord = (k) => atWord(k); window.__atClose = () => { S.atOpen = false; const p = document.getElementById('atpop'); if (p) p.hidden = true; }; }
   if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); S.dropHint = S.hint; render(); }; }
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
@@ -16314,6 +16418,7 @@
       // 519d0 示範後 (3):打 @ 後接著打席名的一部分,清單照打的字過濾;點一下補成完整的
       const m = /(^|\s)@([^\s@]*)$/.exec(e.target.value.slice(0, e.target.selectionStart));
       const q = m ? m[2].toLowerCase() : '', p = document.getElementById('atpop');
+      if (m) atFill(p);
       let any = false;
       if (p && m) for (const sp of p.querySelectorAll('[data-at]')) { const k = sp.dataset.at, x = seatById(k); const ok = !q || (k === 'all' ? 'all'.startsWith(q) : !!x && atKeys(x).some((y) => y.includes(q))); sp.hidden = !ok; if (ok) any = true; }
       const open = !!m && any;
@@ -16542,11 +16647,14 @@
   // 519d0 02:03 N1:aibd 換新執行檔後開著的頁面還跑舊的 ws.js ⇒ 每 30 秒看 aibd 有沒有重開(instance_id / started_at),
   // 重開了再比這一頁的 ws.js / ws.css 跟現在送的一不一樣,不一樣才出「重新載入」(只是重開、檔沒變不吵)
   const VER = { base: null, files: null, at: 0, busy: false };
-  async function fileSig() {
-    const one = async (f) => { const r = await fetch('/' + f, { cache: 'no-store', credentials: 'omit' }); if (!r.ok) return '?'; const t = await r.text(); let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return t.length + ':' + (h >>> 0).toString(16); };
+  // 9ad07 12-15 ⌘R 慢(D):開頁那一次(基準)原本用 no-store 把 ws.js(2.17 MB)等四個檔再下載一次 ⇒ 基準改拿瀏覽器快取裡「這頁剛載的那份」(force-cache),
+  // 而且等開頁 VER_LATER 毫秒後才算;之後比對照舊 no-store 拿 aibd 現在送的。Request.cache 三家瀏覽器都有;沒快取到就照舊下載一次
+  const VER_LATER = 5000;
+  async function fileSig(base) {
+    const one = async (f) => { const r = await fetch('/' + f, { cache: base ? 'force-cache' : 'no-store', credentials: 'omit' }); if (!r.ok) return '?'; const t = await r.text(); let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return t.length + ':' + (h >>> 0).toString(16); };
     const L = []; for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css']) L.push(await one(f)); return L.join('|');
   }
-  fileSig().then((f) => { if (!VER.files) VER.files = f; }).catch(() => {});
+  setTimeout(() => fileSig(true).then((f) => { if (!VER.files) VER.files = f; }).catch(() => {}), VER_LATER);
   document.addEventListener('click', (e) => { if (typeof gxHold === 'function') gxHold(e); }, true);
   document.addEventListener('click', (e) => { if (typeof ntHold === 'function') ntHold(e); }, true);
   document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('[data-reload]')) location.reload(); });
@@ -16556,10 +16664,11 @@
     // aeb5c 12-09(Andy r5:換版不重整,左上滑過還寫 r4):以前「重新載入」一亮就不再看 ⇒ 再換一次版,S.version 停在上一顆。
     // 現在 aibd 每重開一次都換 S.version 並重畫(品牌區 / 滑過的版本跟著變);檔不同才另亮「重新載入」
     if (VER.busy || Date.now() - VER.at < 30000) return;
+    if (!VER.files) return; // 基準還沒算好(開頁 VER_LATER 內):不另外下載,也不另打 version
     VER.busy = true; VER.at = Date.now();
     try {
-      if (!VER.files) VER.files = await fileSig();
-      const v = await soft(get('/api/v1/version')).catch(() => null); if (!v) return;
+      const vp = VER.base === null && S.verP; if (vp) S.verP = null; // 第一次:跟開頁背景那個 version 共用(只用一次,失敗了下一輪自己打)
+      const v = await (vp || soft(get('/api/v1/version'))).catch(() => null); if (!v) return;
       const id = String(v.instance_id || '') + '|' + String(v.started_at || '') + '|' + String(v.version || '');
       if (VER.base === null) { VER.base = id; return; }
       if (id === VER.base) return;
@@ -16740,6 +16849,7 @@
             if (/"session\.output_(segment|paused|resumed)"/.test(blk) && S.segInfo) for (const k in S.segInfo) S.segInfo[k].dirty = true; // 段列表重讀(下一輪 loadOutSeg)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
             if (blk.includes('"type":"dev_flow.file_state"')) flowFileRead(); // 流程檔打不開了 / 又讀得到了
+            if (R40_FRAME && blk.includes('"thread.posted"') && typeof window.__r40Poke === 'function') window.__r40Poke(); // r40 對話層:有新貼文才讀整串(b58db 12-15 page-perf)
             if (R40_FRAME && blk.includes('"nav_folders.changed"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); } catch (e) { /* 外框不在就等它回前景再讀 */ } } // r40 分類夾:別的視窗改了,外框讀一次(同一條串流,不另開)
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }

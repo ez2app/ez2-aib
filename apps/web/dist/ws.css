@@ -2915,6 +2915,15 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 /* 39ac5 12-15:新外框頂列左邊(AIB 字後面)放回「預覽 N」與搜尋框,框縮成膠囊 */
 .np-head-l .pvbtn{white-space:nowrap;flex-shrink:0}
 .np-head-l .np-sq{width:min(180px,16vw);min-width:90px;padding:5px 12px;font-size:13px;border-radius:999px}
+/* 18992 12-15:訊息內文的 markdown 顯示(ws.js mdHtml;r40 泡泡 .gz-x 共用) */
+.md-b{font-weight:700}
+.md-c{font:.92em ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);border:1px solid var(--line2);border-radius:4px;padding:0 4px;white-space:pre-wrap;word-break:break-word}
+.md-pre{margin:6px 0;padding:8px 10px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;overflow-x:auto;white-space:pre;font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.md-pre code{font:inherit;background:none;border:0;padding:0}
+.md-h{font-weight:700;margin:6px 0 2px;line-height:1.35}
+.md-h1{font-size:1.25em}.md-h2{font-size:1.15em}.md-h3{font-size:1.05em}
+.md-ul,.md-ol{margin:4px 0;padding-left:1.5em;white-space:normal}
+.md-ul li,.md-ol li{margin:1px 0;white-space:pre-wrap}
 /* 頁面效能監測(9ad07 12-15):超過門檻才出現的右下角一行;點開看最近每分鐘一筆的紀錄 */
 .perfnote{position:fixed;right:12px;bottom:12px;z-index:9000;max-width:min(560px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--panel,#1a1d24);color:var(--text,#eee);border:1px solid var(--gold,#e6b93a);box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;cursor:pointer}
 .perfnote[hidden]{display:none}
