@@ -14255,13 +14255,18 @@ lateChecks.push((async () => {
   // 照 aibd 的 seat_pinned state(18992 7c5dae45fc):pin_full = 暫用 → 警告色;pin_next_start = 等下次重開，不是警告;pin_gone = 警告;on_pin = 正常
   X._set(D({ seat_ddddd0123456789a: { id: 'claude:o2', label: 'G', state: 'pin_full' }, seat_aaaaa0123456789a: { id: 'claude:k2', label: 'K2', state: 'pin_next_start' }, seat_ccccc0123456789a: { id: 'claude:zz', label: '舊的', state: 'pin_gone' }, seat_bbbbb0123456789a: { id: 'claude:k1', label: 'K1', state: 'on_pin' } }));
   const away = t('ddddd'), wait = t('aaaaa'), gone = t('ccccc'), on = t('bbbbb');
-  ok(away.includes('st-warn') && away.includes('指定的「G」到上限 · ') && away.includes('照順序暫用這一組') && wait.includes('st-ok') && wait.includes('已指定「K2」,這一席下次重開時換過去')
-    && gone.includes('指定的「舊的」已經刪掉') && on.includes('這一席指定用這一組') && on.includes('st-warn'), 'reason: r40_src_pinned_away ' + away + wait + gone + on);
+  ok(away.includes('st-warn') && away.includes('指定的那組到上限，暫用下一組(指定的是「G」,到上限 · ') && wait.includes('st-ok') && wait.includes('已指定「K2」:下次重開這一席才換')
+    && gone.includes('指定的那組已移除，照順序(原本指定「舊的」') && on.includes('這一席指定用這一組') && on.includes('st-warn'), 'reason: r40_src_pinned_away ' + away + wait + gone + on);
   ok(JSON.stringify(X._pin.act('seat_a', 'claude:k2')) === '["seat_acct_pin",{"seat_id":"seat_a","id":"claude:k2"}]' && JSON.stringify(X._pin.act('seat_a', '')) === '["seat_acct_pin",{"seat_id":"seat_a","id":null}]'
     && X._pin.get({ seat_pinned: { s: { id: 'claude:k1', state: 'on_pin' } }, seat_orders: { s: { custom: ['claude:k2'] } } }, 's').id === 'claude:k1' && !X._pin.can({ providers: [], seat_orders: {} }) && !sc.includes("'seat_acct_order'"), 'reason: r40_src_pin_act');
   // level:aibd 說 full 就算到上限(就算 state 還是 ok)
   X._set(Object.assign(D(), { providers: [{ provider: 'claude', accounts: [{ id: 'claude:first', first: true, method: 'oauth', state: 'ok', level: 'full' }] }] }));
   ok(t('aaaaa').includes('st-lim'), 'reason: r40_src_level ' + t('aaaaa'));
+  // 有 level 就只照 level,不自己算(9ad07 12-15):訂閱 5 小時 95% 但 level ok = 綠;沒有 level 的舊 aibd 才自己算 = 金
+  X._set(Object.assign(D(), { providers: [{ provider: 'claude', accounts: [{ id: 'claude:first', first: true, method: 'oauth', state: 'ok', level: 'ok', usage: [{ window: '5h', used_pct: 95 }] }] }] }));
+  const lvOk = t('aaaaa');
+  X._set(Object.assign(D(), { providers: [{ provider: 'claude', accounts: [{ id: 'claude:first', first: true, method: 'oauth', state: 'ok', usage: [{ window: '5h', used_pct: 95 }] }] }] }));
+  ok(lvOk.includes('st-ok') && t('aaaaa').includes('st-warn'), 'reason: r40_src_level_only ' + lvOk + t('aaaaa'));
   // 小標的點擊在捕獲階段吃掉(頭像的單擊 / 雙擊不收到)
   let stop = 0; const ev = (type, hit) => ({ type, target: { closest: () => (hit ? { hidden: false, dataset: { r40src: 'aaaaa' } } : null) }, preventDefault() {}, stopImmediatePropagation() { stop++; } });
   for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) { if (W[k]) W[k](ev(k, true)); if (W[k]) W[k](ev(k, false)); }

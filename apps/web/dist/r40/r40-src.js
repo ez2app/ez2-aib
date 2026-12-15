@@ -50,9 +50,9 @@
   const howOf = (a) => (isKey(a) ? 'API Key' + (a.key_last4 ? ' …' + String(a.key_last4).slice(-4) : '') : '訂閱');
   const pctMax = (a) => { const L = (Array.isArray(a.usage) ? a.usage : []).filter((x) => x && typeof x.used_pct === 'number' && !x.stale); return L.length ? Math.max(...L.map((x) => x.used_pct)) : null; };
   const capPct = (a) => (Number(a.cap_usd) > 0 && Number.isFinite(Number(a.spent_usd)) ? Number(a.spent_usd) / Number(a.cap_usd) * 100 : null);
-  // aibd 給 level(ok / near / full)就照它;訂閱的 5 小時 / 每週 % 它沒併進去，這裡另算;舊 aibd 沒有 level 就全照自己算
-  const atLimit = (a) => a.level === 'full' || a.state === 'limit' || Number(a.limited_until) > nowS() || !!a.cap_reached || Number(a.disabled_at) > 0;
-  const nearLimit = (a) => { if (a.level === 'near') return true; const p = isKey(a) ? (a.level ? null : capPct(a)) : pctMax(a); return p != null && p >= 80; };
+  // aibd 給 level(ok / near / full)就只照它，不自己算(9ad07 12-15);舊 aibd 沒有 level 才照自己算(Key 本月花費 / 上限、訂閱 5 小時 / 每週 % ≥ 80)
+  const atLimit = (a) => a.level ? a.level === 'full' || Number(a.disabled_at) > 0 : a.state === 'limit' || Number(a.limited_until) > nowS() || !!a.cap_reached || Number(a.disabled_at) > 0;
+  const nearLimit = (a) => { if (a.level) return a.level === 'near'; const p = isKey(a) ? capPct(a) : pctMax(a); return p != null && p >= 80; };
   function useLine(a) {
     if (Number(a.disabled_at) > 0) return '已停用';
     if (isKey(a)) return Number(a.cap_usd) > 0 ? `本月已用 ${usd(a.spent_usd || 0)} / 上限 ${usd(a.cap_usd)}` : Number.isFinite(Number(a.spent_usd)) ? `本月已用 ${usd(a.spent_usd)} · 沒設上限` : '本月用量 —';
@@ -71,9 +71,9 @@
     const away = !!P && (P.state === 'pin_full' || P.state === 'pin_gone');
     const st = atLimit(a) ? 'lim' : away || nearLimit(a) ? 'warn' : 'ok';
     const L = [`算力來源:${nameOf(a, pv)}(${howOf(a)})`, atLimit(a) ? limitLine(a) : useLine(a)];
-    if (P && P.state === 'pin_full') L.push(`指定的「${pn}」${pa ? limitLine(pa) : '到上限'},照順序暫用這一組;它恢復後，這一席下次重開回到它`);
-    else if (P && P.state === 'pin_gone') L.push(`指定的「${pn}」已經刪掉，照 AI 登入的順序用;點小標重新選`);
-    else if (P && P.state === 'pin_next_start') L.push(`已指定「${pn}」,這一席下次重開時換過去`);
+    if (P && P.state === 'pin_full') L.push(`指定的那組到上限，暫用下一組(指定的是「${pn}」${pa ? ',' + limitLine(pa) : ''})`);
+    else if (P && P.state === 'pin_gone') L.push(`指定的那組已移除，照順序(原本指定「${pn}」;點小標重新選)`);
+    else if (P && P.state === 'pin_next_start') L.push(`已指定「${pn}」:下次重開這一席才換`);
     else L.push(P ? '這一席指定用這一組' : '照 AI 登入的順序');
     L.push('點這個小標換來源');
     return { key, pv, a, st, kind: isKey(a) ? 'key' : 'sub', tip: L.join('\n') };
