@@ -151,6 +151,11 @@ js = once(js, '示範估計用每週額度 1% 以下。這是預覽:不會真的
 js = once(js, "'<span class=\"dim\">(示範沒有這個語系的譯文)</span>'", "'<span class=\"dim\">—</span>'", 'S21f4');
 js = once(js, '<p class="hint">這是預覽:譯文是示範,只列幾句;正式版每一句都列出來,可以自己改。</p>', '<p class="hint">每一句都列出來,可以自己改。</p>', 'S21f5');
 { const q = js.match(/.{0,60}(示範內容|\(示範\)|字的大小是示範|譯文是示範|這是預覽:不會真的翻|示範估計).{0,30}/); if (q) { console.error('S21:外框還有示範字樣', q[0]); process.exit(1); } }
+// S24(b58db 轉 9ad07 12-15):左上更新燈照 VN.kind(r40-upd.js 填):green = 正式版(綠、✓「正式版」、有新版本),其他 = 預覽版(黃);r40b 寫死黃
+js = once(js, "function brandt(){", "/* 39ac5 12-15(b58db 轉 9ad07):燈色照 VN.kind(r40-upd.js 從 update_check 填):green = 新的正式版、其他 = 預覽版(黃);沒有新版(none)不進這一支 */\nfunction brandt(){", 'S24a');
+js = once(js, '<div class="brandt big hasnew upd-yellow ${VN.seen?', "<div class=\"brandt big hasnew${VN.kind==='green'?'':' upd-yellow'} ${VN.seen?", 'S24b');
+js = once(js, 'aria-label="AIB · 目前版本 ${cur} · 有預覽版 ${VN.next}"', "aria-label=\"AIB · 目前版本 ${cur} · ${VN.kind==='green'?'有新版本':'有預覽版'} ${VN.next}\"", 'S24c');
+js = once(js, '<div class="ulist"><div class="ul upd-yellow"><i aria-hidden="true">預覽</i>預覽版 <b>${VN.next}</b></div></div>', "<div class=\"ulist\">${VN.kind==='green'?`<div class=\"ul upd-green\"><i aria-hidden=\"true\">✓</i>正式版 <b>${VN.next}</b></div>`:`<div class=\"ul upd-yellow\"><i aria-hidden=\"true\">預覽</i>預覽版 <b>${VN.next}</b></div>`}</div>", 'S24d');
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;
