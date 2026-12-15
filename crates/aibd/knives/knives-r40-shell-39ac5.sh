@@ -170,7 +170,7 @@ k r40-data.js "projects: projects(pj, bd), people:" "projects: projects(pj), peo
 # RS75 看板沒有最後一步時拿別的日期充數(r40_conv_project_date_from_board)
 k r40-data.js "(r && r.last_at ? fmt(r.last_at) : '')" "(r && r.last_at ? fmt(r.last_at) : fmt(new Date().toISOString()))"
 # RS76 左上更新燈又寫死黃(正式版也亮黃)(r40_update_light_by_kind)
-k shell.js "<div class=\"brandt big hasnew\${VN.kind==='green'?'':' upd-yellow'} " "<div class=\"brandt big hasnew upd-yellow "
+k shell.js $'<div class="brandt big hasnew${VN.kind===\'green\'?\'\':\' upd-yellow\'} ' '<div class="brandt big hasnew upd-yellow '
 # RS77 沒有任何項目的專案也列成一組(r40_flow_tree_groups)
 k r40-data.js "if (!tb || !Array.isArray(tb.rows) || !tb.rows.length) return;" "if (!tb) return;"
 # RS78 左欄的專案那一層又叫「大項」(r40_flow_tree_groups)
