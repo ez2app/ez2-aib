@@ -1546,6 +1546,153 @@ pub async fn text_put_act(st: AppState, body: Value) -> Response {
     }
 }
 
+// ---- DESIGN-seat-images r0 (9ad07 12-16, Andy 「AI 自己的截圖也要能點擊可看」) ----
+//
+// A seat puts its own pictures on its thread post as bytes it read itself (`aibd ctl mcp`'s
+// `thread_send` reads the files inside the seat's own sandbox): aibd never opens a path a seat
+// names (no confused deputy: aibd reads more than a seat may). Each goes through [`put`] as a
+// page's does (kind by its bytes, pixels, place and camera out), PNG / JPEG / WebP only.
+
+/// One picture of a seat's at most.
+pub const SEAT_IMAGE_MAX: usize = 8 * 1024 * 1024;
+/// A post's pictures from a seat at most, in all (in base64 they and a post's longest words,
+/// escaped, stay under [`ACT_BODY_MAX`]).
+pub const SEAT_IMAGES_TOTAL_MAX: usize = 9 * 1024 * 1024;
+/// Pictures one seat may put in any [`SEAT_IMAGE_WINDOW_S`].
+pub const SEAT_IMAGES_PER_WINDOW: usize = 12;
+pub const SEAT_IMAGE_WINDOW_S: u64 = 600;
+/// The kinds a seat may post (no GIF; SVG is no picture here at all).
+pub const SEAT_KINDS: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
+
+/// A seat's `images` of a body: `None` when absent; the pictures' bytes when 1..=[`ATTACH_MAX`]
+/// base64 strings, each of a kind in [`SEAT_KINDS`], at most [`SEAT_IMAGE_MAX`] and its pixels,
+/// [`SEAT_IMAGES_TOTAL_MAX`] in all; else the code it is refused with.
+pub fn seat_images(v: Option<&Value>) -> Result<Option<Vec<Vec<u8>>>, &'static str> {
+    let Some(v) = v else { return Ok(None) };
+    let a = v.as_array().ok_or("images_invalid")?;
+    if a.is_empty() || a.len() > ATTACH_MAX {
+        return Err("images_invalid");
+    }
+    let mut out = Vec::new();
+    let mut total = 0usize;
+    for x in a {
+        let b64 = x.as_str().ok_or("images_invalid")?;
+        if b64.len() > SEAT_IMAGE_MAX / 3 * 4 + 4 {
+            return Err("image_too_large");
+        }
+        let b = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .map_err(|_| "images_invalid")?;
+        if b.len() > SEAT_IMAGE_MAX {
+            return Err("image_too_large");
+        }
+        total += b.len();
+        if total > SEAT_IMAGES_TOTAL_MAX {
+            return Err("image_too_large");
+        }
+        if !sniff(&b).is_some_and(|k| SEAT_KINDS.contains(&k)) {
+            return Err("not_a_picture");
+        }
+        if too_big(&b) {
+            return Err("too_many_pixels");
+        }
+        out.push(b);
+    }
+    Ok(Some(out))
+}
+
+type SeatTimes = std::collections::HashMap<String, std::collections::VecDeque<std::time::Instant>>;
+
+fn seat_rate() -> &'static std::sync::Mutex<SeatTimes> {
+    static R: std::sync::OnceLock<std::sync::Mutex<SeatTimes>> = std::sync::OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+/// Take `n` of `seat`'s pictures at `now`: false (and nothing taken) past
+/// [`SEAT_IMAGES_PER_WINDOW`] in the last [`SEAT_IMAGE_WINDOW_S`].
+pub fn seat_rate_take(seat: &str, n: usize, now: std::time::Instant) -> bool {
+    let window = std::time::Duration::from_secs(SEAT_IMAGE_WINDOW_S);
+    let mut g = seat_rate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let q = g.entry(seat.to_owned()).or_default();
+    while q.front().is_some_and(|t| now.duration_since(*t) >= window) {
+        q.pop_front();
+    }
+    if q.len() + n > SEAT_IMAGES_PER_WINDOW {
+        return false;
+    }
+    q.extend(std::iter::repeat_n(now, n));
+    true
+}
+
+/// Keep a seat's checked pictures as [`put`] keeps a page's: their ids, in order.
+pub async fn keep_seat_images(
+    st: &AppState,
+    list: Vec<Vec<u8>>,
+) -> Result<Vec<String>, &'static str> {
+    let dir = media_dir(&crate::registry::data_of(st));
+    let d2 = dir.clone();
+    let kept = tokio::task::spawn_blocking(move || {
+        list.iter()
+            .map(|b| put(&d2, b, None))
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .await
+    .unwrap_or(Err("internal"))?;
+    if let Some((id, kind)) = kept.last() {
+        let file = format!("{id}.{}", ext_of(kind).unwrap_or_default());
+        prune_after(st, dir, file).await;
+    }
+    Ok(kept.into_iter().map(|(id, _)| id).collect())
+}
+
+/// A seat's pictures refused, by its code.
+pub fn seat_images_refused(code: &str) -> Response {
+    match code {
+        "image_too_large" => refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "image_too_large",
+            "a seat's picture is at most 8 MB, 9 MB in all",
+        ),
+        "not_a_picture" => refuse(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "not_a_picture",
+            "a seat's picture is PNG, JPEG or WebP",
+        ),
+        "too_many_pixels" => refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_many_pixels",
+            "a picture is at most 32768 pixels a side and 100 million in all",
+        ),
+        "image_rate" => refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "image_rate",
+            "a seat puts at most 12 pictures in any 10 minutes",
+        ),
+        "internal" => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "the picture was not kept",
+        ),
+        _ => refuse(
+            StatusCode::BAD_REQUEST,
+            "images_invalid",
+            "images are a seat's own pictures: 1 to 4 base64 strings, never with media",
+        ),
+    }
+}
+
+/// `aibd ctl mcp`'s `thread_send`, inside the seat's own process: a picture file the seat names,
+/// a plain file (never through a link) of at most [`SEAT_IMAGE_MAX`].
+pub fn read_seat_image(p: &Path) -> Result<Vec<u8>, String> {
+    let b = read_plain(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if b.len() > SEAT_IMAGE_MAX {
+        return Err(format!("{}: a picture is at most 8 MB", p.display()));
+    }
+    Ok(b)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -2508,5 +2655,64 @@ mod tests {
             pictures: pics.clone(),
         };
         assert_eq!(with_attachments("看", &none), with_pictures("看", &pics));
+    }
+
+    /// DESIGN-seat-images r0: a seat's `images` are 1 to 4 base64 pictures of a kind it may post,
+    /// each at most SEAT_IMAGE_MAX, SEAT_IMAGES_TOTAL_MAX in all; and its rate.
+    #[test]
+    fn a_seats_images_are_checked_before_anything_is_kept() {
+        let png = png_with_text(4, 5);
+        let enc = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let one = json!([enc(&png)]);
+        assert_eq!(seat_images(Some(&one)).unwrap().unwrap(), vec![png.clone()]);
+        assert_eq!(seat_images(None), Ok(None));
+        let gif = b"GIF89a\x04\x00\x05\x00\x00\x00\x00;".to_vec();
+        let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec();
+        for (v, code) in [
+            (json!([enc(&gif)]), "not_a_picture"),
+            (json!([enc(&svg)]), "not_a_picture"),
+            (json!(vec![enc(&png); 5]), "images_invalid"),
+            (json!([]), "images_invalid"),
+            (json!("x"), "images_invalid"),
+            (json!([7]), "images_invalid"),
+            (json!([enc(&png_with_text(40_000, 4))]), "too_many_pixels"),
+        ] {
+            assert_eq!(seat_images(Some(&v)), Err(code), "{v}");
+        }
+        let mut at_max = png.clone();
+        at_max.resize(SEAT_IMAGE_MAX, 0);
+        assert!(
+            seat_images(Some(&json!([enc(&at_max)]))).is_ok(),
+            "reason: max_refused"
+        );
+        let mut over = png.clone();
+        over.resize(SEAT_IMAGE_MAX + 1, 0);
+        assert_eq!(
+            seat_images(Some(&json!([enc(&over)]))),
+            Err("image_too_large")
+        );
+        let mut half = png.clone();
+        half.resize(SEAT_IMAGES_TOTAL_MAX / 2 + 1, 0);
+        assert_eq!(
+            seat_images(Some(&json!([enc(&half), enc(&half)]))),
+            Err("image_too_large"),
+            "reason: total_not_counted"
+        );
+        let mut under = png.clone();
+        under.resize(SEAT_IMAGES_TOTAL_MAX / 2, 0);
+        assert!(seat_images(Some(&json!([enc(&under), enc(&under)]))).is_ok());
+    }
+
+    #[test]
+    fn a_seat_puts_at_most_twelve_pictures_in_ten_minutes() {
+        let t0 = std::time::Instant::now();
+        let seat = "seat:rate_t1";
+        assert!(seat_rate_take(seat, 4, t0));
+        assert!(seat_rate_take(seat, 8, t0));
+        assert!(!seat_rate_take(seat, 1, t0), "reason: rate_not_kept");
+        assert!(seat_rate_take("seat:rate_t2", 1, t0), "reason: rate_shared");
+        let later = t0 + std::time::Duration::from_secs(SEAT_IMAGE_WINDOW_S);
+        assert!(seat_rate_take(seat, 12, later), "reason: window_not_moving");
+        assert!(!seat_rate_take(seat, 1, later));
     }
 }

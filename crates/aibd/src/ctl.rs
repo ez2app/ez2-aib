@@ -1445,6 +1445,13 @@ fn mcp_base_tools() -> Value {
                         "items": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3},
                         "description": "1–3 [emoji, one word, why]: how you feel now, your own, not decoration for the reader (emoji 1–16 bytes, word 1–12 characters, why up to 200; no line breaks); leave out when you have none",
                     },
+                    "images": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "items": {"type": "string"},
+                        "description": "1–4 absolute paths of your own picture files (PNG, JPEG or WebP; at most 8 MB each, 9 MB in all; a plain file, not a link) to put on the post, e.g. a screenshot you took; the person clicks them to see them full size",
+                    },
                     "to": {
                         "description": "seat_ids of members to call (@), or \"all\"; leave out to call no one",
                         "oneOf": [
@@ -1893,6 +1900,32 @@ fn called_words(c: &Value) -> String {
     )
 }
 
+/// `thread_send`'s `images`: 1–4 absolute paths, each a plain file of at most
+/// [`aibd::media::SEAT_IMAGE_MAX`], in base64 (aibd checks their kind and size again).
+fn seat_images_of(v: &Value) -> Result<Vec<String>, String> {
+    use base64::Engine;
+    let paths: Vec<&str> = v
+        .as_array()
+        .filter(|a| (1..=aibd::media::ATTACH_MAX).contains(&a.len()))
+        .and_then(|a| a.iter().map(Value::as_str).collect())
+        .ok_or("images is 1–4 absolute paths of picture files")?;
+    let mut out = Vec::new();
+    let mut total = 0usize;
+    for p in paths {
+        let path = std::path::Path::new(p);
+        if !path.is_absolute() {
+            return Err(format!("{p}: an image path is absolute"));
+        }
+        let b = aibd::media::read_seat_image(path)?;
+        total += b.len();
+        if total > aibd::media::SEAT_IMAGES_TOTAL_MAX {
+            return Err("the pictures are at most 9 MB in all".into());
+        }
+        out.push(base64::engine::general_purpose::STANDARD.encode(&b));
+    }
+    Ok(out)
+}
+
 /// `thread_react`: an emoji on a post (aibd checks the emoji, the post and the member).
 fn thread_react(c: &Client, args: &Value) -> Result<String, String> {
     let (Some(t), Some(m), Some(e)) = (
@@ -1935,6 +1968,11 @@ fn thread_send(c: &Client, args: &Value, call: &Value) -> Result<String, String>
     }
     if !args["mood"].is_null() {
         body["mood"] = args["mood"].clone();
+    }
+    // DESIGN-seat-images r0: the pictures are read here, in the seat's own process (its sandbox
+    // decides what it may read); aibd is sent their bytes, never a path to open
+    if !args["images"].is_null() {
+        body["images"] = json!(seat_images_of(&args["images"])?);
     }
     let r = c.request("POST", "/api/v1/act", Some(body))?;
     let called: Vec<String> = r["post"]["calls"]
@@ -6428,5 +6466,43 @@ mod tests {
             {"id": "s1", "seat_id": "seat_1", "state": "running"},
         ]});
         assert_eq!(seat_now("seat_1", &ended), "已停");
+    }
+
+    /// DESIGN-seat-images r0: thread_send's pictures are read in the seat's own process, by an
+    /// absolute path, a plain file (never a link), 1 to 4; aibd gets their bytes in base64.
+    #[cfg(unix)]
+    #[test]
+    fn a_seats_pictures_are_read_here_from_plain_files_by_absolute_path() {
+        use base64::Engine;
+        let d = tempfile::tempdir().unwrap();
+        let pic = d.path().join("shot.png");
+        std::fs::write(&pic, b"\x89PNG\r\n\x1a\nrest").unwrap();
+        let link = d.path().join("link.png");
+        std::os::unix::fs::symlink(&pic, &link).unwrap();
+        let p = pic.to_str().unwrap();
+        let got = seat_images_of(&json!([p])).unwrap();
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(&got[0])
+                .unwrap(),
+            b"\x89PNG\r\n\x1a\nrest"
+        );
+        assert!(
+            seat_images_of(&json!(["shot.png"])).is_err(),
+            "reason: relative_read"
+        );
+        assert!(
+            seat_images_of(&json!([link.to_str().unwrap()])).is_err(),
+            "reason: link_followed"
+        );
+        assert!(
+            seat_images_of(&json!([p, p, p, p, p])).is_err(),
+            "reason: five_read"
+        );
+        assert!(seat_images_of(&json!([])).is_err(), "reason: none_taken");
+        assert!(
+            seat_images_of(&json!([d.path().to_str().unwrap()])).is_err(),
+            "reason: folder_read"
+        );
     }
 }

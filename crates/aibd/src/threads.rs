@@ -902,6 +902,15 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "pictures are posted from the built-in page in this pairing only",
         );
     }
+    // DESIGN-seat-images r0 (9ad07 12-16): a seat's own pictures, as bytes it read itself (aibd
+    // never opens a path a seat names); a page posts with media, a brought-back answer has none
+    let images = match crate::media::seat_images(body.get("images")) {
+        Ok(i) => i,
+        Err(code) => return crate::media::seat_images_refused(code),
+    };
+    if images.is_some() && (s.is_person() || media.is_some() || s.auto_reply_to.is_some()) {
+        return crate::media::seat_images_refused("images_invalid");
+    }
     let idem = match body.get("idem_key") {
         None | Some(Value::Null) => None,
         Some(Value::String(k))
@@ -1046,6 +1055,19 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             post_item.insert("usage_limit".into(), l.clone());
         }
     }
+    // a seat's pictures, kept once every other check passed (each counted against its rate)
+    let media = match images {
+        None => media,
+        Some(list) => {
+            if !crate::media::seat_rate_take(&s.key, list.len(), std::time::Instant::now()) {
+                return crate::media::seat_images_refused("image_rate");
+            }
+            match crate::media::keep_seat_images(&st, list).await {
+                Ok(ids) => Some(ids),
+                Err(code) => return crate::media::seat_images_refused(code),
+            }
+        }
+    };
     if let Some(ids) = &media {
         post_item.insert("media".into(), json!(ids));
         // b58db 12-16: each picture's kind, length and size, so the page lays it out before
