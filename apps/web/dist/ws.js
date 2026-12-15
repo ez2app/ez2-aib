@@ -6736,22 +6736,24 @@
       return rows.map((r) => {
         if (!r.mk) return r.h;
         const open = (S.hlPid && r.pid === S.hlPid) || (r.key === lastKey ? MO[r.key] !== false : MO[r.key] === true);
-        return r.mk(open);
+        return () => r.mk(open); // 交函式給 tlCap:只組畫得到的那 200 列(跟席窗 seatFold 同一種做法)
       });
     };
     const replied = (x) => (S.threads[x._seat] || []).some((r) => r.from_seat !== S.me && String(r.created || '') > String(x.created || ''));
     const stOf = (x) => (x.state === 'failed' ? '沒送到' : replied(x) ? '已回' : RAW[x.status] || ST[x.state] || x.state || '');
     const direct = G.map(({ mine, m, to }) => {
-      const sOf = (x) => seatById(x._seat) || { seat_id: x._seat, provider: 'claude' };
-      const txt = typeof m.body === 'string' ? m.body : S.sentText[m.message_id];
-      const body = typeof txt === 'string' ? esc(txt) : `<span class="st">(${esc(m.len != null ? m.len : '?')} 字)</span>`;
-      const who = mine ? '<span class="at">@</span>' + to.map((x) => logo(sOf(x), 'sm')).join('') : logo(sOf(m));
-      const seen = mine ? `<div class="seen">${to.map((x) => `${logo(sOf(x), 'sm')}<span class="st ${x.state === 'failed' ? 'bad' : stOf(x) === '已讀' || stOf(x) === '已回' ? 'ok' : ''}">${esc(stOf(x))}</span>`).join(' ')}</div>` : '';
-      const key = 'm:' + (m.message_id || m.created || '');
-      const pv = typeof txt === 'string' ? txt : `(${m.len != null ? m.len : '?'} 字)`;
-      const tm = fullT(m.created), tmH = tfs(m.created, null, false);
-      const det = `<div class="body">${body}</div>${mine ? '' : workLine(m._seat, m.created)}<div class="tm">${esc(tm)}</div>${seen}`;
-      return { t: String(m.created || ''), key, mk: (open) => msgCard({ cls: `${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}`.trim(), key, who: `${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}`, pv, tm, tmH, det }, open) };
+      const key = 'm:' + (m.message_id || m.created || ''); // 9ad07 12-15(b58db 讀碼):泡泡的 HTML 留到 tlCap 決定畫哪 200 列才組,歷史長時不再每次組全部
+      return { t: String(m.created || ''), key, mk: (open) => {
+        const sOf = (x) => seatById(x._seat) || { seat_id: x._seat, provider: 'claude' };
+        const txt = typeof m.body === 'string' ? m.body : S.sentText[m.message_id];
+        const body = typeof txt === 'string' ? esc(txt) : `<span class="st">(${esc(m.len != null ? m.len : '?')} 字)</span>`;
+        const who = mine ? '<span class="at">@</span>' + to.map((x) => logo(sOf(x), 'sm')).join('') : logo(sOf(m));
+        const seen = mine ? `<div class="seen">${to.map((x) => `${logo(sOf(x), 'sm')}<span class="st ${x.state === 'failed' ? 'bad' : stOf(x) === '已讀' || stOf(x) === '已回' ? 'ok' : ''}">${esc(stOf(x))}</span>`).join(' ')}</div>` : '';
+        const pv = typeof txt === 'string' ? txt : `(${m.len != null ? m.len : '?'} 字)`;
+        const tm = fullT(m.created), tmH = tfs(m.created, null, false);
+        const det = `<div class="body">${body}</div>${mine ? '' : workLine(m._seat, m.created)}<div class="tm">${esc(tm)}</div>${seen}`;
+        return msgCard({ cls: `${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}`.trim(), key, who: `${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}`, pv, tm, tmH, det }, open);
+      } };
     });
     const noteRows = (S.autoNotes || []).map((n) => {
       const s = seatById(n.seat) || { seat_id: n.seat, provider: 'claude' };

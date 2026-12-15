@@ -47,6 +47,8 @@ w "if (kids && !kids.has(c) && !nks.has(k)) { fo.add(c); continue; }" ""
 w "for (const x of m.addedNodes) PERF.nodes += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0);" "PERF.nodes += m.addedNodes.length;"
 # TP19 被別的程式改過的節點不改回來(只比上次畫的 HTML)(page_siblings_paired_not_rebuilt)
 w " && o.outerHTML === o.__l) continue;" ") continue;"
+# TP20 共同對話又先把全部列組成 HTML 再交 tlCap 切(shared_rows_lazy)
+w "        return () => r.mk(open); // 交函式給 tlCap" "        return r.mk(open); // 交函式給 tlCap"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \

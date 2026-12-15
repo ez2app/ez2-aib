@@ -8583,6 +8583,7 @@ const shortcutChecks = (async () => {
       F.fkSet(root, wrap(rows + row(99)), null, TK); const hidden = root.all().length === all0 && F.TLM.skipped === s0 + 1, dbg = [root.all().length, all0, F.TLM.skipped, s0];
       F.TLM.hide = false; F.fkSet(root, wrap(rows + row(99)), null, TK);
       ok(hidden && [...tl.childNodes].some((c) => c.getAttribute && c.getAttribute('data-mkey') === 'm:99'), 'reason: tl_hidden_not_redrawn ' + JSON.stringify(dbg)); }
+    ok(ws.includes("        return () => r.mk(open); // 交函式給 tlCap") && ws.includes("      return { t: String(m.created || ''), key, mk: (open) => {\n        const sOf = "), 'reason: shared_rows_lazy'); // 9ad07 12-15(b58db):共同對話只組畫得到的那 200 列
     ok(ws.includes("    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; }") && ws.includes("TLM.hide = document.documentElement.dataset.frame === 'r40' && !!document.querySelector('.box.ctr[data-grp=\"1\"]>.tl');") && ws.includes("    return tlCap('shared', foldMsgList(allRows, 'shared'));"), 'reason: tl_bg_hidden_cap_wired');
     // 對話框(.box.ctr)這一層的頭像列等兄弟:一樣就不碰、只變一個頭像就只改那一處(b58db 實量 .ppw 30 秒約 1000 次變動)
     { const bx = (pp, rows2) => '<div class="box ctr"><div class="hd">標題</div><div id="tl" class="tl">' + rows2 + '</div><div class="pp">' + pp + '</div></div>';
