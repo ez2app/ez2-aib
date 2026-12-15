@@ -13507,6 +13507,19 @@ lateChecks.push((async () => {
     ok(r('shell.js').includes('<span>${esc(d.n)}.${i+1} ${esc(x)}</span>') && !r('shell.js').includes('${d.n}.'), 'reason: r40_flow_list_esc'); }
   ok(r('shell.js').includes("(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):`<span class=\"lo num\">${p.d}</span>`)") && r('shell.js').includes("${p.id==='aiflow'?(p.k==='—'?r40data.todo('flow.date'):'共 '+p.k+' 個任務'):(p.k==='—'?r40data.todo('proj.count'):p.k)+' 位 AI 做過'}"), 'reason: r40_todo_marked_proj');
   ok(/\n:root\{--bar:0px\}\n/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_no_toolbar_gap');
+  // 39ac5 12-16(9ad07 q_dd91647ac8fc439c):鎖定時收起左欄面板 / 整頁 / 功能四顆,#lbp 鎖定期間 inert;.lockov 層數比 #lbp / .lbfull / .lbb / 字牌卡都高
+  { const sh = r('shell.js'), lk = sh.slice(sh.indexOf('function lock(){'), sh.indexOf('function unlock(){')), ul = sh.slice(sh.indexOf('function unlock(){'), sh.indexOf('function sys(kind)'));
+    const cs = (r('shell.css') + r('r40-extra.css')).replace(/\/\*[\s\S]*?\*\//g, ''), zOf = (sel) => { let z = -1; const re = /([^{}]+)\{([^}]*)\}/g; let m; while ((m = re.exec(cs))) if (m[1].trim() === sel) { const q = /z-index:(\d+)/.exec(m[2]); if (q) z = +q[1]; } return z; };
+    const zl = zOf('.lockov'), others = ['#lbp', '.lbfull', 'body:has(#lbp.up) .who .lbb', '.lbb', '.brandt .ucard', '.brandt .tip', '.ghost', '.gmn'].map((k) => [k, zOf(k)]);
+    ok(lk.includes('lbClose(false);lbFullX();fxShut();') && lk.includes('$(\'#app\').inert=$(\'#chat\').inert=true;lbInert(true);') && ul.includes('lbInert(false);')
+      && sh.includes("lbInert=v=>{const p=$('#lbp');if(p)p.inert=v}") && others.every(([, z]) => z >= 0 && z < zl), 'reason: r40_lock_hides_lbp ' + zl + ' ' + JSON.stringify(others)); }
+  // 39ac5 12-16(9ad07 q_368b6486daacdda8):捲動(capture)或 .who 大小改變會在下一格呼叫 lbPlace(一格最多一次;沒開面板不算);左欄收成小圖示就收起面板
+  { const sh = r('shell.js'), i = sh.indexOf('const lbQ='), q = sh.slice(i, sh.indexOf(',lbRO=', i));
+    const b = { LBC: 'host', LBQ: 0, n: 0, f: [], requestAnimationFrame: (g) => { b.f.push(g); return b.f.length; }, lbPlace: () => { b.n++; } };
+    vm.createContext(b); vm.runInContext(q + ';this.go=lbQ', b); b.go(); b.go(); b.go(); const one = b.f.length; b.f.shift()(); b.go(); const again = b.f.length; b.f.shift()(); b.LBC = null; b.go();
+    ok(one === 1 && again === 1 && b.n === 2 && b.f.length === 0 && sh.includes("document.addEventListener('scroll',lbQ,{capture:true,passive:true});")
+      && sh.includes('if(lbRO&&LBW!==n){if(LBW)lbRO.unobserve(LBW);LBW=n;lbRO.observe(n)}') && sh.includes("new ResizeObserver(lbQ)")
+      && sh.includes("if(n.classList.contains('rail')){if(LBC)lbClose(false);else p.classList.remove('up');return}") && sh.includes('LBC=k;if(SD.min&&!sm())SD.min=false;'), 'reason: r40_lbp_follows_who ' + JSON.stringify([one, again, b.n, b.f.length])); }
   ok(r('shell.js').includes("<dd>${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>") && r('shell.js').includes("安裝於 ${VN.at||r40data.todo('ver.at')}") && !r('shell.js').includes(":'還沒設'}</dd><dt>最近"), 'reason: r40_todo_marked_people');
   { const sh = r('shell.js'), rd = r('r40-data.js');
     ok(sh.includes("A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(") && !/A:\(real\?D\.people:NEWP\)/.test(sh), 'reason: r40_newuser_real_personas');

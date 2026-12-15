@@ -110,3 +110,5 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .zpg{justify-content:flex-end;margin:8px 0 0}.zpg span{min-width:52px;text-align:center;color:var(--dim);font-size:13px}
 .ppin[aria-pressed=true]{color:var(--gold)}
 [data-keep=ai],[data-keep=proj]{scrollbar-gutter:stable}
+/* 39ac5 12-16(9ad07 q_dd91647ac8fc439c):鎖定畫面要在全部上面。原本 15,左欄面板 #lbp 30、面板開著時底排 .lbb 31、整頁 .lbfull 45、左上字牌的卡 60 都會浮在鎖定上面 */
+.lockov{z-index:70}

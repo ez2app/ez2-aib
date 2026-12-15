@@ -274,6 +274,20 @@ k r40-data.js "P.rev = (await pinGet(k)).revision; return put();" "return put();
 k r40-data.js "o = has ? Date.parse(p.last_open_at || '') || 0 : at;" "o = at;"
 # RS129 寬度變了每區跳回別的位置(看到的卡不見)(r40_regen_equals_dist 先咬;r40_zone_cols_keep_place)
 k shell.js "if(ZN[key]&&ZN[key]!==per)ZP[key]=Math.floor((ZP[key]||0)*ZN[key]/per);" ""
+# RS168 鎖定時左欄面板 / 整頁 / 功能四顆沒收起(r40_regen_equals_dist 先咬;r40_lock_hides_lbp)
+k shell.js "closePick();close();lbClose(false);lbFullX();fxShut();draw();" "closePick();close();draw();"
+# RS169 鎖定期間 #lbp 沒 inert,鍵盤還按得到(r40_regen_equals_dist 先咬;r40_lock_hides_lbp)
+k shell.js "inert=true;lbInert(true);" "inert=true;"
+# RS170 鎖定畫面層數比左欄面板低(r40_lock_hides_lbp)
+k r40-extra.css ".lockov{z-index:70}" ".lockov{z-index:15}"
+# RS171 捲動時面板不跟著 .who(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
+k shell.js "document.addEventListener('scroll',lbQ,{capture:true,passive:true});" ""
+# RS172 .who 大小變了面板不重算(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
+k shell.js "LBW=n;lbRO.observe(n)}" "LBW=n}"
+# RS173 左欄收成小圖示面板還開著、蓋到輸入區(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
+k shell.js "if(LBC)lbClose(false);else p.classList.remove('up');return}" "}"
+# RS174 每次捲動都排一格重算(沒節流)(r40_regen_equals_dist 先咬;r40_lbp_follows_who)
+k shell.js "if(LBC&&!LBQ)LBQ=requestAnimationFrame" "LBQ=requestAnimationFrame"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
