@@ -142,6 +142,15 @@ fs.writeFileSync(path.join(out, 'chat-brands.css'), '/* r40-chat C9:群組品牌
 fs.writeFileSync(path.join(out, 'chat-brands.js'), HEAD('ws.js RELOG_LOGO') + 'window.__BRANDS=' + JSON.stringify(BR) + ';\n');
 // C17(Andy 12-15 @ 選單鍵盤):選了的格子 = 金框 + 淡金底(同 r40b 的「@全部」);鍵盤停的那一格 = 焦點框
 css += '\n#atpop .atsel{border-color:#e8b83a!important;background:color-mix(in srgb,#e8b83a 16%,transparent)!important}#atpop .atcur{outline:2px solid #e8b83a;outline-offset:2px}\n';
+// C27(39ac5 12-15,9ad07 轉 b58db:佈景重點色要用):寫死的金色換成變數，換藍 / 綠佈景時才不會留金色。
+//   新變數的預設值就是原本的字(預設佈景一模一樣);#e8b83a 換成 var(--gold)(ws.css / shell.css 的 --gold 是 #e8b93a,綠差 1)。
+//   其他金色系(#231a05、#2b2514、#14110a、#f3c64b、#f3cb55、#dfac2c、#f0b429、#8a6300)還沒有對應的變數，照舊
+{
+  const GOLD = [['#e8b83a', 'var(--gold)'], ['#f6d778', 'var(--gold2)'], ['#c9982f', 'var(--gold3)'], ['#d9c48c', 'var(--gold-soft)'], ['#f0d68c', 'var(--gold-pale)'], ['#4a3d22', 'var(--gold-line)'], ['#1a1405', 'var(--gold-ink)']];
+  for (const [h, r] of GOLD) css = css.replace(new RegExp('(?<!--(gold[\\w-]*|ink|upd-[\\w-]+|mc):)' + h + '(?![0-9a-f])', 'gi'), r); // 重點色變數自己的定義、更新燈、標記色盤(--mc:綠 / 金 / 藍各一,不是重點色)不換
+  const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(e8b83a|f6d778|c9982f|d9c48c|f0d68c|4a3d22|1a1405)(?![0-9a-f])/i); if (left) { console.error('C27:還有寫死的金色 ' + left[0]); process.exit(1); }
+  css = once(css, "html,body{height:100%;margin:0!important;", ":root{--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22}\nhtml,body{height:100%;margin:0!important;", 'C27');
+}
 fs.writeFileSync(path.join(out, 'chat.css'), '/* 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(chat-css40.css + meet40.css + mg29/chat.css) */\n' + css.trim() + '\n');
 const tags = JS.map(([n]) => `<script src="${n}"></script>`).join('\n');
 fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>

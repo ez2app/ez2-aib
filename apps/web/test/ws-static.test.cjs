@@ -13414,6 +13414,9 @@ lateChecks.push((async () => {
     const need = ['shell.js', 'shell.css', 'shell.html', 'brands.css', 'chat.html', 'chat.css', 'chat-room40.js', 'chat-group40.js', 'meet40.js', 'flow.js', 'flow.html', 'flow.css'];
     ok(!bad.length && need.every((f) => G.files[f]) && read('apps/web/tools/r40-regen.mjs').includes("['r40-flow', [path.join(src, 'index-r40b.html')]]"), 'reason: r40_regen_equals_dist ' + bad.join(', '));
     ok(r('flow.js').includes("sec('›','細部狀態',R.cols.length+' 站走到哪,照記錄',d)") && !r('flow.js').includes("'十站走到哪"), 'reason: r40_flow_detail_real_stations'); }
+  // 金色換變數(39ac5 12-15,9ad07 轉 b58db:佈景重點色要用):chat.css、shell.css 不再寫死金色;新變數的預設值是原本的字(r40-chat C27、r40-split S29)
+  { const GOLD = /(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(e8b83a|f6d778|c9982f|d9c48c|f0d68c|4a3d22|1a1405)(?![0-9a-f])/i, cc = r('chat.css'), sc = r('shell.css');
+    ok(!GOLD.test(cc) && !GOLD.test(sc) && cc.includes(':root{--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22}') && sc.includes(':root{--gold2:#f6d778;--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22;--bg:#0c0d10;') && read('apps/web/tools/r40-chat.mjs').includes("'C27'") && read('apps/web/tools/r40-split.mjs').includes("'S29'"), 'reason: r40_gold_vars'); }
   // 排程(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」⇒ 左欄、上方頁、對話框的排程格都寫「排程外掛還在開發中」,按「—」也說這句(not_built),不說「還沒接上」
   { const sj = r('shell.js'), dt = r('r40-data.js'), wd = read('apps/web/dist/r40/widgets/r40-widgets.js'), cd = r('r40-chat-data.js');
     ok(T.sched && T.sched.why === 'not_built' && T.sched.say === '排程外掛還在開發中' && dt.includes("p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg]"), 'reason: r40_sched_not_built');

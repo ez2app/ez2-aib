@@ -186,6 +186,15 @@ js = once(js, "ata-r=\"${r}\">${esc(t)}</small><small> · ${esc(o.pj?T(o.pj):(o.
 //   S28 shell.css:面板開著時「功能」那一排疊到面板上面;頂列比左欄高一層(左上 AIB 的版本提示不被左欄蓋住)
 css = once(css, "#lbp{position:fixed;z-index:30;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);color:var(--text);transform:translateY(100%);opacity:0;transition:transform .8s cubic-bezier(.4,0,.2,1),opacity .4s;pointer-events:none;overflow:hidden;font-size:14px;line-height:20px}\n", "#lbp{position:fixed;z-index:30;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);color:var(--text);transform:translateY(100%);opacity:0;transition:transform .8s cubic-bezier(.4,0,.2,1),opacity .4s;pointer-events:none;overflow:hidden;font-size:14px;line-height:20px}\n/* 9ad07 12-15(Andy:點了主機 / AI 登入 / 任一功能項之後,「功能」滑上去沒反應):打開的面板(#lbp,z-index 30)底部蓋住「功能」往上浮出的四顆(.lbst 在 .lbb 的層裡,.lbb 只有 3)。面板開著時底部這一排疊到面板上面 */\nbody:has(#lbp.up) .who .lbb{z-index:31}\n", 'S28a');
 css = once(css, ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 20px;gap:18px;background:linear-gradient(#1c1e24,#121317);border-bottom:2px solid #c9982f;box-shadow:0 2px 0 #000,0 6px 18px rgba(0,0,0,.35);position:relative;z-index:6}\n", ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 20px;gap:18px;background:linear-gradient(#1c1e24,#121317);border-bottom:2px solid #c9982f;box-shadow:0 2px 0 #000,0 6px 18px rgba(0,0,0,.35);position:relative;z-index:6}\n/* 9ad07 12-15(Andy:「左方 logo hover 不正確」):滑到左上 AIB 時版本提示(.tip)浮在品牌字下面,但左欄頂上那一排(.tree .ph,sticky、z-index 6,排在頂列後面)蓋住它,只露出一條邊。r40b 開場頁沒有左欄看得到整張;頂列比左欄高一層,提示才完整 */\n.head.head{z-index:7}\n", 'S28b');
+// S29(39ac5 12-15,9ad07 轉 b58db:佈景重點色要用):寫死的金色換成變數，換藍 / 綠佈景時才不會留金色。
+//   新變數的預設值就是原本的字(預設佈景一模一樣);#e8b83a 換成 var(--gold)(ws.css / shell.css 的 --gold 是 #e8b93a,綠差 1)。
+//   其他金色系(#231a05、#2b2514、#14110a、#f3c64b、#f3cb55、#dfac2c、#f0b429、#8a6300)還沒有對應的變數，照舊
+{
+  const GOLD = [['#e8b83a', 'var(--gold)'], ['#f6d778', 'var(--gold2)'], ['#c9982f', 'var(--gold3)'], ['#d9c48c', 'var(--gold-soft)'], ['#f0d68c', 'var(--gold-pale)'], ['#4a3d22', 'var(--gold-line)'], ['#1a1405', 'var(--gold-ink)']];
+  for (const [h, r] of GOLD) css = css.replace(new RegExp('(?<!--(gold[\\w-]*|ink|upd-[\\w-]+|mc):)' + h + '(?![0-9a-f])', 'gi'), r); // 重點色變數自己的定義、更新燈、標記色盤(--mc:綠 / 金 / 藍各一,不是重點色)不換
+  const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(e8b83a|f6d778|c9982f|d9c48c|f0d68c|4a3d22|1a1405)(?![0-9a-f])/i); if (left) { console.error('S29:還有寫死的金色 ' + left[0]); process.exit(1); }
+  css = once(css, ":root{--bg:#0c0d10;", ":root{--gold2:#f6d778;--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22;--bg:#0c0d10;", 'S29');
+}
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

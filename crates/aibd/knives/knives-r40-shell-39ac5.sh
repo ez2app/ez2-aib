@@ -203,6 +203,8 @@ k r40-data.js "n = new Set(((r && r.ai_ever) || []).map((x) => seatOf(x && x.sea
 k r40-data.js "if (mine.has(sid) && (!M.has(k) || M.get(k)[3] < t))" "if ((x.persona_name || mine.has(sid)) && (!M.has(k) || M.get(k)[3] < t))"
 # RS93 開外框時人沒拿到看板(做過哪些專案永遠空的)(r40_people_hist_wired)
 k r40-data.js "people: people(pe, se, ss, bd), brains" "people: people(pe, se, ss), brains"
+# RS94 對話框又寫死金色(r40_regen_equals_dist 先咬;r40_gold_vars)
+k chat.css "px 16px 12px;border:2px solid var(--gold3)" "px 16px 12px;border:2px solid #c9982f"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
