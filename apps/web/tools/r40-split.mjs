@@ -195,6 +195,14 @@ css = once(css, ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 2
   const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(e8b83a|f6d778|c9982f|d9c48c|f0d68c|4a3d22|1a1405)(?![0-9a-f])/i); if (left) { console.error('S29:還有寫死的金色 ' + left[0]); process.exit(1); }
   css = once(css, ":root{--bg:#0c0d10;", ":root{--gold2:#f6d778;--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22;--bg:#0c0d10;", 'S29');
 }
+// S30(39ac5 12-15,9ad07:b58db 藍 / 綠佈景實測還是金色的地方):頁籤選中鈕漸層、深金底 / 深金字、hover 深金底、膠囊黑金底、淺色深金字也換成變數。
+//   預設值就是原本的字(金色佈景一模一樣);藍 / 綠的值由 b58db 補進 r40-extra.css 佈景表。#f0b429(「等你」狀態色)不是重點色，不換
+{
+  const GOLD = [['#f3cb55', 'var(--gold-hi)'], ['#dfac2c', 'var(--gold-lo)'], ['#231a05', 'var(--gold-deep)'], ['#2b2514', 'var(--gold-hov)'], ['#14110a', 'var(--gold-cap)'], ['#8a6300', 'var(--gold-tx)']];
+  for (const [h, r] of GOLD) css = css.replace(new RegExp('(?<!--(gold[\\w-]*|ink|upd-[\\w-]+|mc):)' + h + '(?![0-9a-f])', 'gi'), r);
+  const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(f3cb55|dfac2c|231a05|2b2514|14110a|8a6300)(?![0-9a-f])/i); if (left) { console.error('S30:還有寫死的金色 ' + left[0]); process.exit(1); }
+  css = once(css, ":root{--gold2:#f6d778;", ":root{--gold-hi:#f3cb55;--gold-lo:#dfac2c;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold2:#f6d778;", 'S30');
+}
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
