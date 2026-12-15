@@ -282,10 +282,11 @@
   }
   function dzShut() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40dzdlg]')) box.innerHTML = ''; }
   const dzWhy = (e) => window.r40owner.said(e) || (e && /unknown_act|HTTP 404/.test(String(e.code || '')) ? '這台 AIB 還沒有這個功能' : lwhy(e && e.code));
-  // 停完的每一席:接續了 / 沒接續(aibd 的 said)/ 有勾接續但手上有測試機 / 手上有測試機(哪一台,讀 /api/v1/hosts 的 owner)
+  // 停完的每一席:接續了 / 沒接續(aibd 的 said)/ 有勾接續但手上有測試機 / 手上有測試機(哪一台,讀 /api/v1/hosts 的 seat:去掉 seat_ 後兩邊互比開頭,18992 12-16)
   async function dzAfter(seats) {
     const left = seats.filter((x) => x && x.lease_left), hosts = left.length && ST.get ? await ST.get('/api/v1/hosts').then((r) => (Array.isArray(r && r.hosts) ? r.hosts : []), () => []) : [];
-    const on = (s) => hosts.filter((h) => h && h.owner && (h.owner === s || String(s).startsWith(String(h.owner)) || String(h.owner).startsWith(String(s)))).map((h) => String(h.name || h.id || '')).filter(Boolean);
+    const bare = (v) => String(v || '').replace(/^seat_/, '');
+    const on = (s) => { const k = bare(s); return hosts.filter((h) => { const o = h && bare(h.seat); return o && k && (o.startsWith(k) || k.startsWith(o)); }).map((h) => String(h.name || h.id || '')).filter(Boolean); };
     const lines = seats.map((x) => { const w = x.rejoined ? '已換下一個帳號接續' : x.rejoin_failed === 'lease_held' ? '有勾接續,但它手上有測試機,要先由人放掉才接' : x.rejoin_failed === 'stopped_for_disabled_account' ? '帳號停用,等換帳號' : String(x.said || '') || (x.stopped ? '帳號停用,等換帳號' : '');
       return sc(x.seat) + (w ? ':' + w : ''); });
     ST.lease = left.map((x) => { const h = on(x.seat); return sc(x.seat) + ' 手上有測試機' + (h.length ? '「' + h.join('」「') + '」' : '') + ',請人看'; });

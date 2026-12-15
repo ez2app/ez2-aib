@@ -14338,7 +14338,16 @@ lateChecks.push((async () => {
     await Promise.all(ids.map((id) => X.mediaLoad(id))); await X.mediaLoad(ids[0]);
     ok(X.imgOf('../etc') === X.NO_IMG && calls.length === 5 && calls[0][0] === '/api/v1/media/md_0123456789abcdef.png' && calls[0][1] === 'Bearer T'
       && el[0]._s === 'data:image/png;base64,AAAA' && X.IMG[ids[0]] === el[0]._s && el[1]._s === X.IMG_GONE && el[2]._s === X.IMG_DENY && el[3]._s === X.NO_IMG && el[4]._s === X.NO_IMG
-      && !/sessionStorage\.setItem\(imgKey|r40img:/.test(cd), 'reason: r40_media_read ' + JSON.stringify(calls)); }
+      && !/sessionStorage\.setItem\(imgKey|r40img:/.test(cd), 'reason: r40_media_read ' + JSON.stringify(calls));
+    // 真實比例(18992 1e55b6e758 media_meta;9ad07 12-16):單張的那格照長寬(長邊 260、短邊至少 80、窄畫面不超過 100%);沒有 w / h 或兩三張拼格 ⇒ 照 chat.css 固定格
+    vm.runInContext('this.Y = { metaOf, sizeBox, fit, SRCID };', bx); const Y = bx.Y;
+    const btn = (n1) => ({ style: {}, n1 }), im = (b) => ({ closest: (q) => (q === '.gz-i.n1 button' && b.n1 ? b : null) });
+    Y.metaOf([{ id: 'md_aaaaaaaaaaaaaaaa.png', mime: 'image/png', bytes: 9, w: 1600, h: 900 }, { id: 'md_bbbbbbbbbbbbbbbb.png', w: 600, h: 1200 }, { id: 'md_cccccccccccccccc.png', w: null, h: null }, { id: 'md_dddddddddddddddd.png' }]); Y.metaOf(undefined);
+    const b1 = btn(true), b2 = btn(true), b3 = btn(true), b4 = btn(false);
+    Y.sizeBox(im(b1), 'md_aaaaaaaaaaaaaaaa.png'); Y.sizeBox(im(b2), 'md_bbbbbbbbbbbbbbbb.png'); Y.sizeBox(im(b3), 'md_cccccccccccccccc.png'); Y.sizeBox(im(b4), 'md_aaaaaaaaaaaaaaaa.png');
+    ok(JSON.stringify(b1.style) === '{"maxWidth":"100%","width":"260px","height":"auto","aspectRatio":"260 / 146"}' && b2.style.width === '130px' && b2.style.aspectRatio === '130 / 260'
+      && JSON.stringify(b3.style) === '{}' && JSON.stringify(b4.style) === '{}' && JSON.stringify(Y.fit(5000, 100)) === '[260,80]'
+      && cd.includes('metaOf(p.media_meta); m.imgs = p.media.map(String).map(imgOf);') && cd.includes('const src = e.getAttribute(\'src\'), id = PHID.get(src) || SRCID.get(src); if (id) sizeBox(e, id);'), 'reason: r40_media_ratio ' + JSON.stringify([b1.style, b2.style])); }
   // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
   { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
     const ks = Object.keys(P4['zh-TW'] || {}).sort().join();
@@ -14421,7 +14430,7 @@ lateChecks.push((async () => {
   const A = ctx.window.r40acct, dAt = Math.max(Math.floor(Date.now() / 1000) - 60, Math.floor(new Date().setHours(0, 0, 0, 0) / 1000)); // 午夜後第一分鐘也同一天
   const hm2 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', all_disabled: false, accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', state: 'limit', disabled_at: dAt, usage: [] }] }] } : {}),
-    get: async (p) => (p === '/api/v1/hosts' ? { hosts: [{ name: 'mac-a', owner: 'seat_ab12c0000000000' }, { name: 'lin-b', owner: 'seat_zz' }] } : {}) });
+    get: async (p) => (p === '/api/v1/hosts' ? { hosts: [{ name: 'mac-a', seat: 'ab12c', state: 'held' }, { name: 'lin-b', seat: 'zz9qq', state: 'held' }, { name: 'old-c', owner: 'seat_ab12c0000000000' }] } : {}) });
   await new Promise((r) => setTimeout(r, 5));
   const h = A.body() || '';
   ok(/data-r40dis="0"/.test(h) && /data-r40en="1"/.test(h) && !/data-r40dis="1"/.test(h) && h.includes('已停用 · ' + hm2(dAt)), 'reason: r40_acct_disable_rows ' + h.slice(0, 400));

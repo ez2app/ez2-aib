@@ -398,3 +398,9 @@ k r40/r40-chat-data.js "if (!/^image\/(png|jpeg|webp|gif)\$/.test(b.type))" "if 
 k r40/r40-chat-data.js "    if (MSTATE.get(id) !== 'wait') return; MSTATE.set(id, 'load');" "    MSTATE.set(id, 'load');"
 # CK199 圖被收回(404 media_not_found)沒說「這張圖已經不在了」(r40_media_read)
 k r40/r40-chat-data.js "r.status === 404 && c === 'media_not_found' ? IMG_GONE" "false ? IMG_GONE"
+# CK200 貼文的 media_meta 沒讀(單張圖照固定格,不是真實比例;r40_media_ratio,9ad07 12-16)
+k r40/r40-chat-data.js "metaOf(p.media_meta); m.imgs" "m.imgs"
+# CK201 長寬比算反(r40_media_ratio)
+k r40/r40-chat-data.js "return r >= 1 ? [max, Math.max(min, Math.round(max / r))]" "return r < 1 ? [max, Math.max(min, Math.round(max / r))]"
+# CK202 停用後「誰拿著測試機」讀 /api/v1/hosts 的 owner,不是 seat(r40_acct_disable_flow,18992 12-16)
+k r40/r40-acct.js "const o = h && bare(h.seat);" "const o = h && bare(h.owner);"
