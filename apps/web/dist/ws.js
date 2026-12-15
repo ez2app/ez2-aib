@@ -7366,8 +7366,12 @@
   const SL = { list: null, state: '', err: '', at: 0, busy: false, open: false, q: '', sel: 0, ctx: '', mode: '' };
   const SL_TTL = 60000, SL_MAX = 50, SL_RE = /^((?:@[^\s@]+\s+)*)\/([^\s/]*)$/; // 開頭(或只有 @ 席在前面)的 /
   const slWhere = () => (S.mode === 'shared' ? 'shared' : typeof seatById === 'function' && seatById(S.mode) ? 'seat' : '');
+  const slShared = () => { if (typeof R40_FRAME === 'undefined' || !R40_FRAME) return null; try { const P = window.parent !== window && window.parent.r40skill; return P && typeof P.list === 'function' ? P : null; } catch (e) { return null; } };
   function slLoad() {
     if (hasAct('skill_list') !== true) { SL.state = 'no_act'; return Promise.resolve(); }
+    // r40 對話框:跟左下「SKILL」面板共用外框那一份(r40-skill.js,留一分鐘;面板開關過就是新的),不自己再讀
+    const PK = slShared();
+    if (PK) { if (SL.busy) return Promise.resolve(); SL.busy = true; return PK.list().then((r) => { SL.state = String((r && r.state) || ''); SL.list = Array.isArray(r && r.list) ? r.list.slice() : []; SL.err = ''; }, (e) => { if (e && e.code === 'no_act') { SL.busy = false; SL.at = 0; return act('skill_list', {}).then((r) => { SL.state = String((r && r.state) || ''); SL.list = Array.isArray(r && r.skills) ? r.skills.filter((x) => x && typeof x.name === 'string') : []; SL.err = ''; }); } SL.err = errText(e); }).catch((e) => { SL.err = errText(e); }).then(() => { SL.busy = false; SL.at = Date.now(); }); }
     if (SL.busy || (SL.at && Date.now() - SL.at < SL_TTL)) return Promise.resolve(); // 一分鐘內不重讀(讀不到也一樣,不連打)
     SL.busy = true;
     return act('skill_list', {}).then((r) => { SL.state = String((r && r.state) || ''); SL.list = Array.isArray(r && r.skills) ? r.skills.filter((x) => x && typeof x.name === 'string') : []; SL.err = ''; }, (e) => { SL.err = errText(e); })

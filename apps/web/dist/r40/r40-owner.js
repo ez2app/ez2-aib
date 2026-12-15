@@ -40,14 +40,14 @@
   document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('[data-r40v="cancel"]'); if (t && cur) { e.preventDefault(); e.stopImmediatePropagation(); cur.abort = true; } }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur) { e.preventDefault(); e.stopImmediatePropagation(); cur.abort = true; } }, true);
 
-  /** 送一個要本人驗證的 act。what = 沒有 aibd 的 words 時寫的那句。回 aibd 的結果;沒做成丟 {code: finger_* | aibd 的原因} */
-  async function act(type, body, what) {
+  /** 送一個要本人驗證的 act。what = 沒有 aibd 的 words 時寫的那句;more = 接在 aibd 的 shown 後面的幾行 [[標題, 字]](頁面自己知道的實話,例:技能開了誰讀得到)。回 aibd 的結果;沒做成丟 {code: finger_* | aibd 的原因} */
+  async function act(type, body, what, more) {
     const first = await call('POST', '/api/v1/act', Object.assign({ type }, body));
     if (!(first.__status === 202 && first.ticket)) return first;
     const exp = Date.parse(String(first.expires_at || '')), ticket = String(first.ticket);
     const until = Number.isFinite(exp) && exp > Date.now() ? Math.min(exp, Date.now() + 900000) : Date.now() + 600000;
     const code = String(first.code || first.pair_code || '').toUpperCase();
-    cur = { what: String(first.words || what || type), lines: Array.isArray(first.shown) ? first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || '')]) : [], code: CODE_RE.test(code) ? code : '', until, abort: false };
+    cur = { what: String(first.words || what || type), lines: (Array.isArray(first.shown) ? first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || '')]) : []).concat(Array.isArray(more) ? more : []), code: CODE_RE.test(code) ? code : '', until, abort: false };
     draw();
     const o = cur;
     let probe = true;

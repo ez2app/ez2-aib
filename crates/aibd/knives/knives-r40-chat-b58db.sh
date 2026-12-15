@@ -190,3 +190,15 @@ k ws.js "ctFavLoad().then(() => { CT.histConf = true; render(); }); return; }" "
 k ws.js "    if (!SL.open) slRecLoad().then(() => { if (SL.open) slPaint(); });" ""
 # CK90 選了不寫回 aibd(slash_recent_saved)
 k ws.js "    if (ctHas('slash_recent_set')) act('slash_recent_set', { names: SL.rec })" "    if (false) act('slash_recent_set', { names: SL.rec })"
+# CK91 SKILL 面板 skill_list 不留一分鐘,每次重畫都讀(r40_skill_list_not_kept_a_minute;9ad07 q_a94dedd4112c7e7e)
+k r40/r40-skill.js "if (!force && ST.d && Date.now() - ST.at < TTL) return Promise.resolve(ST.d);" ""
+# CK92 開關沒走本人驗證 / 少了實話那一行(r40_skill_toggle)
+k r40/r40-skill.js "(on ? '啟用技能 ' : '關閉技能 ') + n, [['', truth]]);" "(on ? '啟用技能 ' : '關閉技能 ') + n);"
+# CK93 舊 aibd 沒有 skill_list 卻畫成讀不到,不照原本那段(r40_skill_old_aibd_not_todo)
+k r40/r40-skill.js "    if (ST.err === 'old') return null;" ""
+# CK94 SKILL 面板沒掛上(r40_skill_not_hooked)
+k r40/r40-data.js "if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;" "if (window.r40skill) skillHook();"
+# CK95 本人驗證窗丟掉頁面給的實話行(r40_owner_more_lines)
+k r40/r40-owner.js ".concat(Array.isArray(more) ? more : [])" ""
+# CK96 對話框的「/」不跟 SKILL 面板共用那一份(slash_not_shared_with_r40_skill)
+k ws.js "    const PK = slShared();" "    const PK = null;"

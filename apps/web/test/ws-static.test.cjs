@@ -13889,6 +13889,41 @@ lateChecks.push((async () => {
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
+// r40 左下「功能 → SKILL」(r40-skill.js,b58db 12-15;9ad07 q_a94dedd4112c7e7e):r40b 的列、真的 skill_list、開關走本人驗證、只重畫面板、一分鐘一份跟「/」共用
+lateChecks.push((async () => {
+  const sk = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-skill.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
+  const mk = (reply) => {
+    const calls = [], own = [], H = [];
+    const box = { window: {}, Date, JSON, Promise, Object, Error, String, Number, Array, Math, setTimeout,
+      document: { documentElement: { lang: 'zh-TW' }, querySelector: () => null, addEventListener: (t, f) => { H.push(f); } } };
+    vm.createContext(box); vm.runInContext(sk, box);
+    box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); return { claude: 'ok' }; }, said: () => '' };
+    box.window.r40skill.init({ act: async (b) => { calls.push(b.type); const r = reply(calls.length); if (r instanceof Error) throw r; return r; } });
+    return { K: box.window.r40skill, calls, own };
+  };
+  const L = { state: 'ok', skills: [
+    { name: 'shot-read', description: '看得懂你貼的圖\n第二行', kind: 'linked', enabled_for: ['claude'], card: { title: { 'zh-TW': '截圖讀圖', en: 'Shots' } } },
+    { name: 'tests', description: '改完程式先補測試', kind: 'source_only', enabled_for: [] },
+    { name: 'mine', description: '<b>x</b>', kind: 'local', enabled_for: ['claude'] },
+    { name: 'bad', description: '', kind: 'source_only', enabled_for: [], card: { refused: 'front_matter_key:hooks' } }] };
+  const a = mk(() => L);
+  ok(/讀取中…/.test(a.K.body()) && a.calls.length === 1, 'reason: r40_skill_loading ' + JSON.stringify(a.calls));
+  await a.K.list(); await a.K.list(); const h = a.K.body();
+  ok(a.calls.length === 1, 'reason: r40_skill_list_not_kept_a_minute ' + JSON.stringify(a.calls));
+  ok(h.includes('<div class="it"><b>截圖讀圖</b><span></span><button type="button" class="tg" role="switch" aria-checked="true" aria-label="截圖讀圖" data-r40sktg="0"></button><small>看得懂你貼的圖</small></div>')
+    && h.includes('aria-checked="false" aria-label="tests" data-r40sktg="1"></button>') && h.includes('>只有本機副本</span><small>&lt;b&gt;x&lt;/b&gt;</small>') && /data-r40sktg="3" disabled title=/.test(h)
+    && h.includes('<button type="button" class="add" data-todo="lb.skill.add">+ 新增技能</button>') && !/示範資料|給所有 AI 用/.test(h) && h.includes('AIB 開的 AI 目前還讀不到'), 'reason: r40_skill_rows_not_r40b ' + h);
+  await a.K._tog(a.K._st.rows[1]); await new Promise((ok2) => setTimeout(ok2, 5));
+  const o = a.own[0] || {};
+  ok(o.type === 'skill_toggle' && JSON.stringify(o.body) === '{"name":"tests","provider":"claude","on":true}' && Array.isArray(o.more) && /AIB 開的 AI 目前還讀不到/.test(JSON.stringify(o.more)) && a.calls.length === 2 && /已啟用 tests/.test(a.K.body()), 'reason: r40_skill_toggle ' + JSON.stringify([a.own, a.calls]));
+  const b = mk(() => Object.assign(new Error('unknown_act'), { code: 'unknown_act' }));
+  await b.K.list().catch(() => {});
+  ok(b.K.body() === null, 'reason: r40_skill_old_aibd_not_todo');
+  ok(!/\bdraw\(|render\(|localStorage|sessionStorage|style=/.test(sk) && sk.includes("if (!p || p.getAttribute('aria-label') !== 'SKILL') return;"), 'reason: r40_skill_redraws_whole_page');
+  ok(rd.includes("sk.src = 'r40-skill.js';") && rd.includes("if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;") && sk.includes('if (window.__r40skillHook) window.__r40skillHook();') && rd.includes("'lb.skill.add': {"), 'reason: r40_skill_not_hooked');
+  ok(ow.includes(".concat(Array.isArray(more) ? more : [])"), 'reason: r40_owner_more_lines');
+  ok(ws.includes("const P = window.parent !== window && window.parent.r40skill; return P && typeof P.list === 'function' ? P : null;") && ws.includes('const PK = slShared();') && ws.includes('return PK.list().then((r) =>'), 'reason: slash_not_shared_with_r40_skill');
+})());
 // r40 共用「本人驗證」(r40-owner.js,b58db 12-15):202 + 單號 → 問 tickets → 過了帶單重送;拒絕 / 取消 / 沒有 tickets 那支
 lateChecks.push((async () => {
   const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8'), ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');

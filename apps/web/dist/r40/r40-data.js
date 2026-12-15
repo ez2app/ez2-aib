@@ -22,6 +22,7 @@
     'lb.ai.disable.stop': { why: 'no_backend', say: '緊急停用時「一併停下在用它的 AI」(18992 提案,等 afb95 定)' },
     'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
+    'lb.skill.add': { why: 'not_wired', say: '左下「SKILL」的「+ 新增技能」:要接 skill_save 的編輯窗(r40-skill.js 先做清單與開關)' },
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
     'res.gauge': { why: 'not_wired', say: '這台電腦的即時狀況(這一次讀不到 /api/v1/host)' },
@@ -158,6 +159,10 @@
     const pl = document.createElement('script');
     pl.src = 'r40-plug.js';
     document.body.append(pl);
+    // 左下「功能 → SKILL」接技能清單與開關(b58db 12-15;r40-skill.js,skill_list 跟對話框的「/」共用)
+    const sk = document.createElement('script');
+    sk.src = 'r40-skill.js';
+    document.body.append(sk);
     // 共用「本人驗證」(r40-owner.js):要 Touch ID / Windows Hello 的動作都走這支
     const ow = document.createElement('script');
     ow.src = 'r40-owner.js';
@@ -276,6 +281,9 @@
     // 左下「外掛」:同上，換成讀 plugin_list 的那份(r40-plug.js);舊 aibd 照原本那段
     const plugHook = () => { if (!window.r40plug || typeof LBP !== 'object' || !LBP.plug || LBP.plug.__r40) return; const orig = LBP.plug.body; LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; }; LBP.plug.__r40 = 1; window.r40plug.init({ act }); };
     if (window.r40plug) plugHook(); else window.__r40plugHook = plugHook;
+    // 左下「SKILL」:同上,把面板內容換成讀 skill_list 的那份;舊 aibd(沒有 skill_list)照原本那段
+    const skillHook = () => { if (!window.r40skill || typeof LBP !== 'object' || !LBP.skill || LBP.skill.__r40) return; const orig = LBP.skill.body; LBP.skill.body = () => { const h = window.r40skill.body(); return h == null ? orig() : h; }; LBP.skill.__r40 = 1; window.r40skill.init({ act }); };
+    if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {
