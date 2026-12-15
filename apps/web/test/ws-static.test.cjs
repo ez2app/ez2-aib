@@ -6055,7 +6055,7 @@ lateChecks.push((async () => {
   ok((css.match(/\.updseen/g) || []).length === 3, 'reason: upd_seen_class_is_its_own');
   ok(ws.includes("document.addEventListener('click', (e) => { if (typeof updOnBrand === 'function') updOnBrand(e); });") && !/(pointerover|mouseover|focusin)[^\n]*updOnBrand/.test(ws) && !ws.includes("['pointerover'") && !/localStorage[^\n]*upd|upd[^\n]*localStorage/i.test(ws.slice(ws.indexOf('const UPD_URL'), ws.indexOf('const VER_NOW'))), 'reason: upd_seen_wired_without_browser_storage');
   ok(ws.includes("document.addEventListener('pointerover', (e) => { if (typeof updUnhold === 'function') updUnhold(e); });") && css.includes('.brandt.hasnew:hover .ucard,.brandt.hasnew.hold .ucard,'), 'reason: upd_held_card_is_shown_and_released');
-  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
+  ok(ws.includes("if (typeof updTick === 'function') updTick();") && ws.includes("${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;") && ws.includes("const fkKept = fkSet(el, pgHtml, fkF, fkT), tlKept = fkSet.t;") && ws.includes("update_apply: (b) => ['升級 AIB', [['版本', '以系統確認視窗為準', true]") && ws.includes("if (typeof updKey === 'function' && updKey(e)) e.preventDefault();") && ws.includes('render(); updFocus();') && ws.includes('return !S.add && !(S.upd && S.upd.dlg) && '), 'reason: upd_wired');
 }
 // 工作台瘦身(Andy 11-27 10:25 截圖「最上方那塊太佔位」;20:0x 准 MOCK-slim)併進預覽版(ebab8 7b3dec722c):等你決定照 Andy 13:3x 收進右欄事件那格(data-evblk="dq")。
 // 收起時一行摘要「出手 N · 在做 / 閒」、不列題目也沒有輸入框;展開後每件一行;按「回答」那一件才攤開輸入框;沒有件數也沒有席時整格不出
@@ -8524,10 +8524,25 @@ const shortcutChecks = (async () => {
   }
   const doc = { activeElement: null, createElement: (t) => new El(t) };
   const ctx = vm.createContext({ document: doc, applySty: (o) => { const v = o.getAttribute('data-sty'); if (v == null) return; o.removeAttribute('data-sty'); o.stySet = v; } });
-  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n(?:  \/\/ [^\n]*\n)?  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n(?:  const (?:FK_CTL|fkCtl|fkHasCtl) = [^\n]*\n)*/) || [''])[0];
+  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n(?:  \/\/ [^\n]*\n)?  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n(?:  (?:\/\/ [^\n]*|const (?:FK_CTL|fkCtl|fkHasCtl|FK_R40|FK_IN_R40|fkOwn) = [^\n]*)\n)*/) || [''])[0];
   vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + tlPre + fnSrc('tlRowKey') + fnSrc('tlMorph') + fnSrc('tlPatch') + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet, tlPatch, TLM };', ctx);
   const F = ctx.F;
   ok(typeof F.fkTake === 'function' && typeof F.fkSet === 'function' && typeof F.fkSync === 'function', 'reason: fk_fns_missing');
+  // 39ac5 12-15(Andy r40s:共同對話框縮成只剩輸入列那麼高):r40 框塞進來的節點(fkOwn:空位 .gzs、標題 .fr…)整框照位置換時不配、不拿掉;主頁照舊
+  {
+    const mk = (frame) => { const c = vm.createContext({ document: { activeElement: null, createElement: (t) => new El(t), documentElement: { dataset: frame ? { frame } : {} } }, applySty: () => {} }); vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + tlPre + fnSrc('tlRowKey') + fnSrc('tlMorph') + '\nthis.M = tlMorph;', c); return c.M; };
+    const run = (M) => { const o = new El('div'); connectedRoot = o; o.innerHTML = '<div class="ctrhd"></div><div class="tl"></div>'; const hole = new El('div'); hole.setAttribute('class', 'gzs'); o.appendChild(hole); const s = new El('div'); s.setAttribute('class', 'send'); o.appendChild(s); const fr = new El('div'); fr.setAttribute('class', 'fr'); o.appendChild(fr); const n = new El('div'); n.innerHTML = '<div class="ctrhd"></div><div class="sh"></div><div class="tl"></div><div class="rowb"></div><div class="send"></div>'; M(o, n, true); return { hole, fr, o }; };
+    const a = run(mk('r40')), b = run(mk(''));
+    ok(a.hole.getAttribute('class') === 'gzs' && a.hole.parentElement === a.o && a.fr.getAttribute('class') === 'fr' && a.fr.parentElement === a.o && a.o.childNodes.filter((c) => !['gzs', 'fr'].includes(c.getAttribute('class'))).map((c) => c.getAttribute('class')).join() === 'ctrhd,sh,tl,rowb,send', 'reason: r40_morph_keeps_frame_nodes ' + a.o.html);
+    ok(b.hole.getAttribute('class') !== 'gzs', 'reason: r40_morph_main_page_unchanged ' + b.o.html);
+    ok(/const k = tlRowKey\(c, so\); if \(fkOwn\(c\) \|\| \(kids && !kids\.has\(c\) && !nks\.has\(k\)\)\) \{ fo\.add\(c\); continue; \}/.test(ws) && /const FK_R40 = \/\(\?:\^\|\\s\)\(\?:fr\|frh\|frb\|frl\|rm\|gzs\|/.test(ws), 'reason: r40_merge_keeps_frame_nodes');
+  }
+  // 39ac5 12-15(Andy r40s:共同對話閒置一分鐘重畫 82 次):r40 框只放這一間的席;組出來的整頁跟上次一字不差就不動畫面、不算一次重畫
+  {
+    const r0 = ws.indexOf('  function render() {'), R = ws.slice(r0, ws.indexOf('\n  // ---------- 動作 ----------', r0));
+    const skipAt = R.indexOf('    if (R40_FRAME && renderSame.f && pgHtml === renderSame.h && el.firstElementChild === renderSame.f) { renderSame.n++; return; }'), setAt = R.indexOf('    renderSame.h = pgHtml; renderSame.f = el.firstElementChild;'), cntAt = R.indexOf('    PERF.r++;'), fkAt = R.indexOf('    const fkKept = fkSet(el, pgHtml, fkF, fkT)');
+    ok(skipAt > 0 && fkAt > skipAt && setAt > fkAt && cntAt > setAt && R.includes('    const P = R40_FRAME ? present().filter(inRoom) : present();') && ws.includes('tick_skipped: DATA.skip, render_same: renderSame.n,'), 'reason: r40_render_same_skips ' + [skipAt, fkAt, setAt, cntAt].join());
+  }
   const page = (h) => { const root = new El('div'); root.setAttribute('id', 'app'); connectedRoot = root; root.innerHTML = h; root.replaced = 0; return root; };
   const OLD = '<div class="up"><p>舊</p><div class="ctr" data-sty="height:10px"><textarea id="inp" placeholder="打字"></textarea><span>尾</span></div></div><b>下</b>';
   const NEW = '<i>新頂</i><div class="up"><p>新</p><div class="ctr2" data-sty="height:20px"><em>前</em><textarea id="inp" placeholder="新提示" maxlength="9">ni</textarea><span>尾2</span></div></div><b>下2</b>';
@@ -8825,11 +8840,11 @@ const shortcutChecks = (async () => {
   // 5. 接線：render 在 innerHTML 前拿、用 fkSet 換主畫面;留住時 7 處還焦點都不跑
   {
     const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
-    const tAt = R.indexOf('    const fkF = fkMode === S.mode ? fkTake(el) : null;\n'), sAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
+    const tAt = R.indexOf('    const fkF = fkMode === S.mode ? fkTake(el) : null;\n'), sAt = R.indexOf('    const pgHtml = `${pvBar()}'), gAt = R.indexOf('    if (!fkKept) {');
     const tail = gAt > 0 ? R.slice(gAt) : '';
     const restores = ['if (dwf)', 'if (arf)', 'if (ezf)', 'if (ghf)', 'if (focus)', 'if (sqF)', 'if (ansF)'];
     const outside = restores.filter((s) => R.indexOf(s) >= 0 && (R.indexOf(s) < gAt || R.indexOf(s) > gAt + tail.indexOf('\n    }\n')));
-    ok(tAt > 0 && sAt > tAt && gAt > sAt && outside.length === 0 && /updDlgHtml\(\) : ''\}`, fkF, fkT\), tlKept = fkSet\.t;/.test(R), 'reason: fk_render_wired ' + JSON.stringify({ tAt, sAt, gAt, outside }));
+    ok(tAt > 0 && sAt > tAt && gAt > sAt && outside.length === 0 && /updDlgHtml\(\) : ''\}`;\n[^\n]*\n    if \(R40_FRAME [^\n]*\n    const fkKept = fkSet\(el, pgHtml, fkF, fkT\), tlKept = fkSet\.t;/.test(R), 'reason: fk_render_wired ' + JSON.stringify({ tAt, sAt, gAt, outside }));
     ok(!/\n    el\.innerHTML = `\$\{pvBar\(\)\}\$\{aqGone\(\)\}/.test(R), 'reason: fk_render_plain_innerhtml_back');
   }
 }
@@ -8868,7 +8883,7 @@ const shortcutChecks = (async () => {
   ok(scrollers.length >= 20 && miss.length === 0, 'reason: sc_css_not_listed ' + miss.join(','));
   // 4. 接線:render 在 innerHTML 前記、apRestore 後還原;還焦點那段沒有會捲整頁的 .focus()
   const r0 = ws.indexOf('  function render() {'), r1 = ws.indexOf('\n  // ---------- 動作 ----------', r0), R = ws.slice(r0, r1);
-  const kAt = R.indexOf('    const scK = scKeep(el);'), hAt = R.indexOf('    const fkKept = fkSet(el, `${pvBar()}${aqGone()}'), rAt = R.indexOf('    queueMicrotask(() => scRestore(el, scK));');
+  const kAt = R.indexOf('    const scK = scKeep(el);'), hAt = R.indexOf('    const pgHtml = `${pvBar()}${aqGone()}'), rAt = R.indexOf('    queueMicrotask(() => scRestore(el, scK));');
   ok(kAt > 0 && hAt > kAt && rAt > hAt && rAt > R.indexOf('    apRestore(el, apK);'), 'reason: sc_render_not_wired ' + [kAt, hAt, rAt].join(','));
   const tail = R.slice(R.indexOf('    if (dwf) {'));
   ok(tail.length > 200 && !/\.focus\(\)/.test(tail) && (tail.match(/focusStay\(/g) || []).length === 7, 'reason: render_focus_scrolls_page');
@@ -13285,7 +13300,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 17 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 19 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

@@ -9,11 +9,11 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser; }
 # FK1 render 改回整塊 innerHTML(有焦點的框每次重畫都被換掉)
-k '    const fkKept = fkSet(el, `${pvBar()}${aqGone()}' '    const fkKept = ((r, h) => { r.innerHTML = h; return false; })(el, `${pvBar()}${aqGone()}'
+k '    const fkKept = fkSet(el, pgHtml, fkF, fkT)' '    const fkKept = ((r, h) => { r.innerHTML = h; return false; })(el, pgHtml)'
 # FK2 留住了仍跑 7 處還焦點(重新 focus + 設選取範圍,Firefox 會把組字的字母上字)
 k '    if (!fkKept) { // 節點留著' '    if (true) { // 節點留著'
 # FK3 祖先那層把框也拿掉再放回(框離開頁面一次，焦點與組字都斷)
-k 'for (const c of [...op.childNodes]) if (!map.has(c)) c.remove();' 'for (const c of [...op.childNodes]) { c.remove(); if (map.has(c)) op.appendChild(c); }'
+k 'for (const c of [...op.childNodes]) if (!map.has(c) && !same.has(c) && !fo.has(c)) c.remove();' 'for (const c of [...op.childNodes]) if (map.has(c)) { c.remove(); op.appendChild(c); } else if (!same.has(c) && !fo.has(c)) c.remove();'
 # FK4 鍵不算 data-*(兩個回答框分不出來，留錯框)
 k "if (at.name.slice(0, 5) === 'data-') a.push" "if (false) a.push"
 # FK5 同鍵兩個仍硬留第一個
