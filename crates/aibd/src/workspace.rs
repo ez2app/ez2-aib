@@ -573,20 +573,21 @@ pub async fn personas(State(st): State<AppState>) -> Response {
                 c,
                 crate::registry::usual_of(&data, &store),
                 crate::persona_edit::archived_uids(&db, "persona"),
+                store.persona_last_open(),
             )
         })
     })
     .await
     {
         // f163c regarch L3: the archived ones unread ⇒ no list, never one showing them live
-        Ok(Ok((_, _, None))) => (
+        Ok(Ok((_, _, None, _))) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"code": "internal", "reason": "archived_unreadable",
             "message": "the archived personas cannot be read", "request_id": request_id()})),
         )
             .into_response(),
         // A1: an archived card is listed apart (the page's 已封存 with ↺), not in the picker
-        Ok(Ok((cards, usual, Some(gone)))) => {
+        Ok(Ok((cards, usual, Some(gone), last))) => {
             let mut body = personas_body(
                 cards
                     .iter()
@@ -594,6 +595,12 @@ pub async fn personas(State(st): State<AppState>) -> Response {
                     .map(|c| (c.uid.as_str(), c.name.as_str())),
                 &usual,
             );
+            // 9ad07 DESIGN-r40-pick-recent (Andy 12-16 「最近開過」): unread, the key is left out and
+            // the page falls back to its own time; the list itself still goes
+            match last {
+                Ok(last) => with_last_open(&mut body, &last),
+                Err(e) => tracing::warn!(error = %e, "last opens unread"),
+            }
             body["archived"] = json!(cards
                 .iter()
                 .filter(|a| gone.contains(&a.uid))
@@ -615,6 +622,22 @@ pub async fn personas(State(st): State<AppState>) -> Response {
             "message": "persona cards not read", "request_id": request_id()})),
         )
             .into_response(),
+    }
+}
+
+/// Each persona of `body` gets `last_open_at`: when one of its seats last began work
+/// (`Store::persona_last_open`, RFC 3339), `null` when none ever did.
+pub fn with_last_open(body: &mut Value, last: &std::collections::BTreeMap<String, String>) {
+    let Some(list) = body.get_mut("personas").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for p in list {
+        let at = p
+            .get("uid")
+            .and_then(Value::as_str)
+            .and_then(|u| last.get(u))
+            .cloned();
+        p["last_open_at"] = json!(at);
     }
 }
 
@@ -1568,6 +1591,31 @@ pub fn host_mode_here() -> &'static str {
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+
+    /// 9ad07 DESIGN-r40-pick-recent: each persona says when it was last opened, its own; one
+    /// never opened says null (the key is there).
+    #[test]
+    fn each_persona_says_its_own_last_open() {
+        let mut body = personas_body(
+            [("p1", "一"), ("p2", "二")].into_iter(),
+            &std::collections::BTreeMap::new(),
+        );
+        let last: std::collections::BTreeMap<String, String> =
+            [("p2".to_owned(), "2026-12-16T00:07:21Z".to_owned())].into();
+        with_last_open(&mut body, &last);
+        assert!(
+            body["personas"][0]["last_open_at"].is_null(),
+            "reason: never_opened_dated {body}"
+        );
+        assert!(
+            body["personas"][0].get("last_open_at").is_some(),
+            "reason: key_left_out {body}"
+        );
+        assert_eq!(
+            body["personas"][1]["last_open_at"], "2026-12-16T00:07:21Z",
+            "reason: not_its_own {body}"
+        );
+    }
 
     /// A14 (f163c REVIEW-a14 r0 L1): the page's network words for a mode are the words that
     /// mode's seat is told at open, from one place.

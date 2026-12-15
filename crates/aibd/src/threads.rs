@@ -356,7 +356,14 @@ pub(crate) fn post_object(
         m.insert("sender_kind".into(), json!(p.item.get("sender_kind")));
         // G13 (0eed7 VERIFY-g13 L1): a turn's answer brought back shows as one
         // usage_limit: aibd's own, a turn failed on its account's limit (9ad07 12-15)
-        for k in ["auto", "reply_to", "failed", "not_running", "usage_limit", "mood"] {
+        for k in [
+            "auto",
+            "reply_to",
+            "failed",
+            "not_running",
+            "usage_limit",
+            "mood",
+        ] {
             if let Some(v) = p.item.get(k) {
                 m.insert(k.into(), v.clone());
             }

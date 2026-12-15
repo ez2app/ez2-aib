@@ -506,3 +506,82 @@ fn mg17_a_seat_switches_its_persona_and_brain_at_open_and_says_so() {
         );
     }
 }
+
+fn session(id: &str, seat: &str, pid: u32, at: &str) -> (aib_store::SessionRow, NewEvent) {
+    let row = aib_store::SessionRow {
+        session_id: id.into(),
+        seat_id: Some(seat.into()),
+        pid,
+        argv0: Some("sh".into()),
+        argc: 1,
+        state: if pid > 0 { "exited" } else { "failed" }.into(),
+        holds_slot: false,
+        started_at: at.into(),
+        ended_at: Some(at.into()),
+        ended_by: None,
+        exit_code: Some(0),
+        signal: None,
+        stop_status: None,
+        stop_reason: None,
+        updated_at: at.into(),
+    };
+    let ev = NewEvent {
+        event_id: format!("ev_{id}"),
+        aggregate_type: "session".into(),
+        aggregate_id: id.into(),
+        sequence: 1,
+        event_type: "session.started".into(),
+        correlation_id: None,
+        occurred_at: at.into(),
+        payload: json!({"id": id}),
+    };
+    (row, ev)
+}
+
+/// 9ad07 DESIGN-r40-pick-recent (Andy 12-16 「最近開過」): a persona's last open is the newest
+/// start of a session with a process of any of its seats; a spawn that failed (pid 0) is not an
+/// open, however new; a persona that never started is not listed.
+#[test]
+fn a_personas_last_open_is_its_seats_newest_started_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    let with = |id: &str, persona: &str| SeatMeta {
+        persona_uid: Some(persona.into()),
+        ..meta(id, None)
+    };
+    for (id, persona) in [
+        ("seat_a", "persona-1"),
+        ("seat_b", "persona-1"),
+        ("seat_c", "persona-2"),
+        ("seat_d", "persona-3"),
+    ] {
+        open_with_meta(&s, id, "2026-12-01T00:00:00.000Z", with(id, persona)).unwrap();
+    }
+    for (id, seat, pid, at) in [
+        ("s_a1", "seat_a", 11, "2026-12-01T08:00:00.000Z"),
+        ("s_b1", "seat_b", 12, "2026-12-03T09:30:00.000Z"),
+        ("s_b2", "seat_b", 13, "2026-12-02T10:00:00.000Z"),
+        ("s_b3", "seat_b", 0, "2026-12-09T00:00:00.000Z"),
+        ("s_c1", "seat_c", 14, "2026-12-02T07:00:00.000Z"),
+        ("s_d1", "seat_d", 0, "2026-12-05T00:00:00.000Z"),
+    ] {
+        let (row, ev) = session(id, seat, pid, at);
+        s.session_event(row, ev).unwrap();
+    }
+    let got = s.persona_last_open().unwrap();
+    assert_eq!(
+        got.get("persona-1").map(String::as_str),
+        Some("2026-12-03T09:30:00.000Z"),
+        "reason: not_the_newest_or_a_failed_spawn_counted {got:?}"
+    );
+    assert_eq!(
+        got.get("persona-2").map(String::as_str),
+        Some("2026-12-02T07:00:00.000Z"),
+        "reason: another_personas_seat {got:?}"
+    );
+    assert!(
+        !got.contains_key("persona-3"),
+        "reason: never_started_listed {got:?}"
+    );
+    assert_eq!(got.len(), 2, "{got:?}");
+}

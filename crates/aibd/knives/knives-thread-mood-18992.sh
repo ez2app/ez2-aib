@@ -36,7 +36,7 @@ unit $'    if auto {\n        return Err("field_not_allowed");\n    }\n    for o
 # MD10 not kept (reason: mood_not_answered)
 e2e '        post_item.insert("mood".into(), m);' '        post_item.insert("mood_x".into(), m);'
 # MD11 kept, not shown (reason: mood_not_answered)
-e2e '        for k in ["auto", "reply_to", "failed", "not_running", "usage_limit", "mood"] {' '        for k in ["auto", "reply_to", "failed", "not_running", "usage_limit"] {'
+e2e $'            "usage_limit",\n            "mood",\n        ] {' $'            "usage_limit",\n        ] {'
 # MD12 the MCP tool drops it (reason: mood_not_passed)
 python3 -I scripts/knife.py crates/aibd/src/ctl.rs \
   '        body["mood"] = args["mood"].clone();' '        body["mood_x"] = args["mood"].clone();' \

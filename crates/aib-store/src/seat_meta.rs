@@ -46,6 +46,12 @@ pub enum ResumeFill {
     NoMeta,
 }
 
+/// Each persona and the newest start of a session of its seats that had a process.
+const LAST_OPEN: &str = "SELECT m.persona_uid, MAX(x.started_at) FROM seat_meta m
+     JOIN sessions x ON x.seat_id = m.seat_id
+     WHERE m.persona_uid IS NOT NULL AND x.pid > 0
+     GROUP BY m.persona_uid";
+
 const COLS: &str = "seat_id, provider, role, cwd, model, model_pinned, resume_id, \
                     project_uid, persona_uid, brain_route, updated_at, mode, axis_id, cabin";
 
@@ -379,6 +385,18 @@ impl Store {
              ORDER BY s.created_at, s.seat_id"
         ))?;
         let rows = st.query_map([], meta_of)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// When each persona last began work (9ad07 DESIGN-r40-pick-recent §資料, Andy 12-16 「最近開過」):
+    /// the newest `started_at` of a session that started (a process, `pid` > 0: not one still
+    /// queued nor one that failed to spawn) of any of its seats; a persona none of whose seats
+    /// ever started is not listed. `started_at` is aibd's UTC RFC 3339, so the newest is the
+    /// greatest.
+    pub fn persona_last_open(&self) -> Result<std::collections::BTreeMap<String, String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(LAST_OPEN)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

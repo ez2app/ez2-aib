@@ -170,6 +170,7 @@ pub mod owner_method;
 pub mod owner_ok;
 pub mod owner_probe;
 pub mod owner_probe_win;
+pub mod page_prefs;
 pub mod pair_api;
 pub mod pair_carry;
 pub mod pairing;
