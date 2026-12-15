@@ -12766,6 +12766,8 @@ lateChecks.push((async () => {
   ok(cg.includes('<div class="gz-pk">${[\'👍\',\'❤️\',\'😂\',\'😮\',\'😢\',\'🙏\',\'🎉\',\'🤔\']') && cg.includes("function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}"), 'reason: r40_react_fakes_a_click');
   // GAP 第 5 列:三個點只給「這一回合在跑」的席(usage turn_started_at → window.__turn),讀不到才退回 /now
   ok(cg.includes("function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id))") && cg.includes("Object.keys(window.__turn||ACT).length)typing()") && cd.includes("if (r.turn_started_at) T[c] = Date.parse(r.turn_started_at)") && cd.includes("window.__turn = null"), 'reason: r40_typing_not_turn');
+  // GAP 第 8 列:人貼的圖 media_put → thread_send media;帶 @ 的也走這條;讀回不到的畫「—」
+  ok(cd.includes("const r = await act({ type: 'media_put', data_base64:") && cd.includes('putImgs(imgs).then((ids) => { b.media = ids; })') && cd.includes('m.imgs = p.media.map(String).map(imgOf)') && cg.includes('if(comp.imgs.length&&!window.__isAll(v)){') && !/if \(\(c\.imgs && c\.imgs\.length\)/.test(cd), 'reason: r40_paste_not_sent');
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }

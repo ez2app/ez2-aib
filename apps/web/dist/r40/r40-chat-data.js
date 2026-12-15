@@ -41,6 +41,7 @@
     const to = (p.to || []).map(code), reads = {};
     for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const t = typeof x === 'string' ? Date.now() : (Date.parse(x.at || '') || Date.now()); if (s) reads[code(s)] = t; }
     const m = { id: p.message_id, post_id: p.message_id, message_id: p.message_id, from_seat: f, sender_kind: k, body: p.body == null ? '' : String(p.body).replace(/@seat_([0-9a-f]{16})\b/g, (x, h) => '@' + nameOf(h.slice(0, 5))), created: p.created, calls: (p.calls || []).map((c) => ({ seat: 'seat_' + code(c.seat), status: c.status || c.state })), reads, to };
+    if (Array.isArray(p.media) && p.media.length) { m.imgs = p.media.map(String).map(imgOf); if (m.body === IMG_ONLY) m.body = ''; }
     if (p.reply_to) m.re = p.reply_to;
     // ask(遇事不決卡:已回 x/y、點名每一席)只給 r40b 的「遇事不決」;共同對話後端沒有這種貼文,不 @ 送給全部也不是遇事不決(b58db GAP 表 C-council)
     return m;
@@ -78,10 +79,31 @@
     const bad = L.filter((t) => !hit(t));
     return bad.length ? `沒有 @ 到在場的席:${bad.map((t) => '@' + t).join(' ')} 不在這一間,這句沒送;不 @ 就是說給全部 ${SE.length} 位` : '';
   };
+  const IMG_ONLY = '(圖片)';
+  const IMG = window.__IMG || (window.__IMG = {});
+  const imgKey = (id) => 'r40img:' + id;
+  async function putImgs(L) {
+    const ids = [];
+    for (const u of L) {
+      const m = /^data:([^;,]+);base64,/.exec(u); if (!m) throw new Error('這張圖讀不到');
+      const r = await act({ type: 'media_put', data_base64: u.slice(u.indexOf(',') + 1), mime: m[1] });
+      if (!r || !r.media_id) throw new Error('AIB 沒回圖');
+      IMG[r.media_id] = u; try { sessionStorage.setItem(imgKey(r.media_id), u); } catch (e) { /* 太大就只留在這一頁 */ }
+      ids.push(r.media_id);
+    }
+    return ids;
+  }
+  const imgOf = (id) => { if (!IMG[id]) { try { const u = sessionStorage.getItem(imgKey(id)); if (u) IMG[id] = u; } catch (e) { /* 沒有 */ } } return IMG[id] ? id : NO_IMG; };
+  /* 讀不到的圖:一張小灰格寫「—」(data URL,CSP img-src 有 data:);點了在 chat-group40 開大圖,看到的也是「—」 */
+  const NO_IMG = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#2a2d33"/><text x="80" y="68" font-size="28" fill="#9aa0a6" text-anchor="middle">—</text></svg>');
   /* chat-group40 的 own() 叫這支:to = ['seat_<五碼>', …] */
   window.__say = (body, to) => {
     const c = (window.__compose && window.__compose.take()) || { re: '', imgs: [] };
-    if ((c.imgs && c.imgs.length) || c.re || /遇事不決/.test(body || '')) say();
+    // 人貼的圖(GAP 第 8 列):先 media_put 存進 aibd,thread_send 帶 media:[id](1–4 張,只有內建頁能貼)。aibd 還沒有讀回圖的路,
+    // 這一頁記住自己貼的(__IMG,sessionStorage 盡量留),重新整理後讀不到的畫成「—」、點了說還沒接上(R40_TODO grp.img)
+    const imgs = (c.imgs || []).slice(0, 4);
+    if (c.re || /遇事不決/.test(body || '')) say();
+    if (!String(body || '').trim() && imgs.length) body = IMG_ONLY;
     const r = c.re && PO.find((x) => x.id === c.re);
     if (!to.length && r && r.from_seat.startsWith('seat_')) to = [r.from_seat];
     const b = { type: 'thread_send', thread_id: tid, body, idem_key: 'r40-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
@@ -91,7 +113,7 @@
     if (!to.length) { wsSay('還沒有開 AI,這句沒送', 'err'); return; }
     b.to = to.map((x) => full(code(x)));
     const who = each || to.length === SE.length ? `全部 ${SE.length} 位` : to.map((x) => '@' + nameOf(code(x))).join(' ');
-    (tid ? Promise.resolve() : openThread(SE)).then(() => { b.thread_id = tid; return act(b); })
+    (tid ? Promise.resolve() : openThread(SE)).then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }) : null)).then(() => { b.thread_id = tid; return act(b); })
       .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡', ''); }, (e) => { say(); wsSay('沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
   };
 
