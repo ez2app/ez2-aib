@@ -45,6 +45,44 @@ pub const AIB_EXE: &str = "aib.exe";
 /// In the AIB folder: the PATH entry the setup added, exactly as written (uninstall takes out
 /// that entry only).
 pub const PATH_NOTE: &str = "aib-path.txt";
+/// In the AIB folder: when this setup moved the program in, and that program's SHA-256
+/// ([`stamp_text`]). On Windows aibd reads it for `/api/v1/version`'s `installed_at` before the
+/// file's mtime (5b560 12-08: a copy made outside the setup keeps an older mtime); a stamp of
+/// another program (its SHA-256 differs) is not read. Mac / Linux never read it.
+pub const INSTALLED_AT: &str = "installed-at.json";
+/// The stamp's schema.
+pub const INSTALLED_AT_SCHEMA: &str = "aib-installed-at/v1";
+/// The largest stamp read; anything larger is not ours.
+pub const INSTALLED_AT_MAX: u64 = 4096;
+/// The latest time a stamp may say (9999-12-31T23:59:59Z): the page shows it as a date.
+const STAMP_LATEST: u64 = 253_402_300_799;
+
+/// The stamp the setup writes: Unix seconds and the SHA-256 (hex) of the program moved in.
+pub fn stamp_text(secs: u64, sha256: &str) -> String {
+    format!(
+        "{}\n",
+        serde_json::json!({
+            "schema": INSTALLED_AT_SCHEMA,
+            "at": secs,
+            "sha256": sha256.to_ascii_lowercase(),
+        })
+    )
+}
+
+/// The Unix seconds a stamp says, only when it is ours ([`INSTALLED_AT_SCHEMA`]), its time is
+/// one a date can show, and it names the program whose SHA-256 is `sha256`.
+pub fn stamp_read(text: &str, sha256: &str) -> Option<u64> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    if v["schema"].as_str() != Some(INSTALLED_AT_SCHEMA) {
+        return None;
+    }
+    let named = v["sha256"].as_str()?;
+    if named.len() != 64 || !named.eq_ignore_ascii_case(sha256) {
+        return None;
+    }
+    let at = v["at"].as_u64()?;
+    (at > 0 && at <= STAMP_LATEST).then_some(at)
+}
 /// What Windows runs for a typed `aib`: another of these anywhere on PATH ⇒ ours is not placed.
 pub const AIB_NAMES: [&str; 4] = ["aib.exe", "aib.cmd", "aib.bat", "aib.com"];
 /// A program whose file name starts with this (any case) runs the setup when started with no
@@ -123,6 +161,8 @@ pub struct Places {
     pub aib: PathBuf,
     pub aib_new: PathBuf,
     pub path_note: PathBuf,
+    /// [`INSTALLED_AT`]: when this setup moved the program in.
+    pub installed_at: PathBuf,
     /// `aib-start.exe` beside aibd.exe (the no-window starter, [`crate::winstart`]).
     pub start: PathBuf,
     /// Where it is written before it is moved in.
@@ -152,6 +192,7 @@ pub fn places(local_app_data: Option<&OsStr>) -> Result<Places, String> {
         aib: dir.join(AIB_EXE),
         aib_new: dir.join(format!("{AIB_EXE}.new")),
         path_note: dir.join(PATH_NOTE),
+        installed_at: dir.join(INSTALLED_AT),
         start: dir.join(crate::winstart::NAME),
         start_new: dir.join(format!("{}.new", crate::winstart::NAME)),
         base,
@@ -766,9 +807,21 @@ fn run_with(
     if ops.same_file(current, &p.exe) {
         say(&format!("1/5 already in {}", p.exe.display()));
     } else {
+        // an older stamp names an older program: gone before the copy, so a stamp is only
+        // ever this run's (aibd falls back to the file's mtime without one)
+        ops.remove(&p.installed_at);
         let sha = place(p, current, ops)?;
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // not keeping the time does not stop the setup: the page then shows the file's mtime
+        let kept = match ops.note_write(&p.installed_at, &stamp_text(at, &sha)) {
+            Ok(()) => String::new(),
+            Err(e) => format!("; install time not kept ({e})"),
+        };
         say(&format!(
-            "1/5 copied to {} (SHA-256 {sha})",
+            "1/5 copied to {} (SHA-256 {sha}){kept}",
             p.exe.display()
         ));
         done.sha256 = Some(sha);
@@ -1127,6 +1180,8 @@ mod tests {
         user_path: RefCell<Option<(String, PathKind)>>,
         path_changes: RefCell<usize>,
         notes: RefCell<BTreeMap<PathBuf, String>>,
+        /// note_write fails.
+        note_err: bool,
         /// The starter carried is the empty stand-in of a debug build.
         no_starter: bool,
         /// write_new writes other bytes than it was given.
@@ -1345,6 +1400,9 @@ mod tests {
             self.notes.borrow().get(p).cloned()
         }
         fn note_write(&self, p: &Path, t: &str) -> Result<(), String> {
+            if self.note_err {
+                return Err("denied".into());
+            }
             self.notes.borrow_mut().insert(p.to_path_buf(), t.into());
             Ok(())
         }
@@ -1440,6 +1498,163 @@ mod tests {
         );
         // one line per step, plus one for the starter, one per shortcut and two for aib
         assert_eq!(lines.len(), 10, "reason: one line per step {lines:?}");
+    }
+
+    fn now_secs() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    /// 5b560 12-08: the setup keeps when it moved the program in, beside it, naming the
+    /// program's SHA-256; the time is this run's, not the file's.
+    #[test]
+    fn the_setup_keeps_when_it_moved_the_program_in() {
+        let f = Fake {
+            healthy_after: Some(3),
+            copy_sha: Some("ab".repeat(32)),
+            ..Fake::default()
+        };
+        let before = now_secs();
+        let (r, lines) = go(&f);
+        let after = now_secs();
+        assert!(r.is_ok(), "{r:?} {lines:?}");
+        let p = here();
+        assert_eq!(p.installed_at, p.dir.join(INSTALLED_AT));
+        let text = f.notes.borrow().get(&p.installed_at).cloned();
+        let text = text.expect("reason: no_stamp");
+        let at = stamp_read(&text, &"AB".repeat(32)).expect("reason: stamp_unread");
+        assert!(
+            before <= at && at <= after,
+            "reason: stamp_time {at} {before}..{after}"
+        );
+        assert_eq!(
+            stamp_read(&text, &"cd".repeat(32)),
+            None,
+            "reason: other_program"
+        );
+        assert!(
+            lines.iter().all(|l| !l.contains("not kept")),
+            "reason: said_not_kept {lines:?}"
+        );
+    }
+
+    /// Started from the installed copy nothing is moved in, so no time is written; an older
+    /// stamp is left (it names that same program).
+    #[test]
+    fn started_from_the_installed_copy_no_install_time_is_written() {
+        let p = here();
+        let old = stamp_text(1_700_000_000, &"ab".repeat(32));
+        let f = Fake {
+            same: true,
+            healthy_after: Some(0),
+            ..Fake::default()
+        };
+        f.notes
+            .borrow_mut()
+            .insert(p.installed_at.clone(), old.clone());
+        let (r, _) = go(&f);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(
+            f.notes.borrow().get(&p.installed_at),
+            Some(&old),
+            "reason: rewrote_stamp"
+        );
+    }
+
+    /// A copy that fails leaves no stamp at all: the older one named the older program and is
+    /// gone before the copy (aibd then shows the file's mtime).
+    #[test]
+    fn a_failed_copy_leaves_no_install_time() {
+        let p = here();
+        let f = Fake {
+            copy_sha: Some("aa".into()),
+            disk_sha: Some("bb".into()),
+            ..Fake::default()
+        };
+        f.notes
+            .borrow_mut()
+            .insert(p.installed_at.clone(), stamp_text(1_700_000_000, "aa"));
+        let (r, _) = go(&f);
+        assert!(r.is_err(), "reason: copy_should_fail");
+        assert!(
+            !f.notes.borrow().contains_key(&p.installed_at),
+            "reason: stale_stamp_left"
+        );
+    }
+
+    /// Not keeping the time does not stop the setup; the line says so.
+    #[test]
+    fn an_install_time_not_written_is_said_and_the_setup_goes_on() {
+        let f = Fake {
+            healthy_after: Some(3),
+            note_err: true,
+            ..Fake::default()
+        };
+        let (r, lines) = go(&f);
+        assert!(r.is_ok(), "reason: setup_stopped {r:?}");
+        assert!(
+            lines[0].starts_with("1/5 copied to")
+                && lines[0].ends_with("; install time not kept (denied)"),
+            "reason: not_said {lines:?}"
+        );
+    }
+
+    /// Only our own stamp, naming this program, with a time a date can show, is read.
+    #[test]
+    fn a_stamp_is_read_only_when_it_is_ours_and_names_the_program() {
+        let sha = "0123456789abcdef".repeat(4);
+        let ok = stamp_text(1_796_725_425, &sha);
+        assert_eq!(stamp_read(&ok, &sha), Some(1_796_725_425));
+        assert_eq!(
+            stamp_read(&ok, &sha.to_ascii_uppercase()),
+            Some(1_796_725_425)
+        );
+        assert_eq!(stamp_read(&ok, &"f".repeat(64)), None, "reason: other_sha");
+        let v = |schema: &str, at: serde_json::Value, sha: &str| {
+            serde_json::json!({"schema": schema, "at": at, "sha256": sha}).to_string()
+        };
+        assert_eq!(
+            stamp_read(&v(INSTALLED_AT_SCHEMA, 5.into(), &sha), &sha),
+            Some(5),
+            "reason: plain_stamp"
+        );
+        assert_eq!(
+            stamp_read(&v("aib-installed-at/v2", 5.into(), &sha), &sha),
+            None
+        );
+        assert_eq!(
+            stamp_read(&v(INSTALLED_AT_SCHEMA, 0.into(), &sha), &sha),
+            None
+        );
+        assert_eq!(
+            stamp_read(&v(INSTALLED_AT_SCHEMA, STAMP_LATEST.into(), &sha), &sha),
+            Some(STAMP_LATEST)
+        );
+        assert_eq!(
+            stamp_read(
+                &v(INSTALLED_AT_SCHEMA, (STAMP_LATEST + 1).into(), &sha),
+                &sha
+            ),
+            None,
+            "reason: past_9999"
+        );
+        assert_eq!(
+            stamp_read(&v(INSTALLED_AT_SCHEMA, (-5).into(), &sha), &sha),
+            None
+        );
+        assert_eq!(
+            stamp_read(&v(INSTALLED_AT_SCHEMA, "5".into(), &sha), &sha),
+            None
+        );
+        // a short name never matches, even against the same short text
+        assert_eq!(
+            stamp_read(&v(INSTALLED_AT_SCHEMA, 5.into(), "ab"), "ab"),
+            None
+        );
+        assert_eq!(stamp_read("not json", &sha), None);
+        assert_eq!(stamp_read("", &sha), None);
     }
 
     /// ebab8 15:06 / f163c R1 / 3e53b 15:05 point 1: an aibd without its no-window starter
@@ -2703,7 +2918,7 @@ mod tests {
                 f.calls.borrow()
             );
             assert!(
-                f.notes.borrow().is_empty(),
+                !f.notes.borrow().contains_key(&here().path_note),
                 "reason: noted_not_ours {there}"
             );
         }
@@ -2722,7 +2937,10 @@ mod tests {
         };
         let (r, lines) = go(&always);
         assert!(r.is_ok(), "reason: path_stopped_the_setup");
-        assert!(always.notes.borrow().is_empty(), "reason: note_left");
+        assert!(
+            !always.notes.borrow().contains_key(&here().path_note),
+            "reason: note_left"
+        );
         assert!(lines
             .iter()
             .any(|l| l.starts_with("AIB-CMD-PATH") && l.contains("not on your PATH")));

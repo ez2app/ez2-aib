@@ -165,7 +165,17 @@ impl Daemon {
         Self::start_inner(dir, 4, &["copilot", "grok", "agy"]).await
     }
 
+    /// `start` with the real agy at `agy` listed, run where it is (tests/agy_live.rs).
+    #[allow(dead_code)] // not every test binary that includes the harness uses it
+    pub async fn start_real_agy(dir: &Path, agy: &Path) -> Daemon {
+        Self::start_with(dir, 1, &[], Some(agy)).await
+    }
+
     async fn start_inner(dir: &Path, max: usize, also: &[&str]) -> Daemon {
+        Self::start_with(dir, max, also, None).await
+    }
+
+    async fn start_with(dir: &Path, max: usize, also: &[&str], agy: Option<&Path>) -> Daemon {
         aibd::platform::reaper::use_exe(env!("CARGO_BIN_EXE_aibd").into());
         // pairing is off unless this is set (server.rs); every test here sets the same value
         std::env::set_var("AIBD_PAIRING", "terminal-unverified");
@@ -215,6 +225,13 @@ impl Daemon {
             programs.push(aibd::allowlist::Program {
                 name: (*name).into(),
                 path,
+                signer: None,
+            });
+        }
+        if let Some(path) = agy {
+            programs.push(aibd::allowlist::Program {
+                name: "agy".into(),
+                path: path.into(),
                 signer: None,
             });
         }

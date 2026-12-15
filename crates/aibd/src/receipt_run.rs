@@ -123,6 +123,9 @@ pub struct Run {
     /// went away, the gate refused the tree).
     #[serde(default)]
     pub why: Option<String>,
+    /// The SHA-256 of the `.out` aibd read.
+    #[serde(default)]
+    pub out_sha: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -167,6 +170,17 @@ pub trait ReceiptRunner: Send + Sync {
     fn skips(&self) -> Option<(Vec<String>, String)> {
         None
     }
+    /// Whether a run of it can end as a cell of the flow may ask (FLOW 2.4.6): the whole suite,
+    /// no test skipped for a sandbox, and with `knives` each knife sent and caught. While it
+    /// cannot, no cell is let ask: each try would spend the person's fingerprint for nothing.
+    fn gives(&self, _knives: bool) -> bool {
+        false
+    }
+}
+
+/// What the runner there is now [`ReceiptRunner::gives`].
+pub fn gives(knives: bool) -> bool {
+    runner().gives(knives)
 }
 
 /// The runner aibd has until one is set: nothing is run.
@@ -283,6 +297,7 @@ pub fn reserved(ask: &Ask, at: &str) -> Run {
         verdict: None,
         by_seat: false,
         why: None,
+        out_sha: None,
     }
 }
 
@@ -412,6 +427,8 @@ pub fn finished(run: &mut Run, out: &[u8], at: &str, skips: Option<&crate::recei
     };
     run.state = ended.to_owned();
     run.verdict = Some(v);
+    let sha = <sha2::Sha256 as sha2::Digest>::digest(out);
+    run.out_sha = Some(crate::picks_sign::hex(&sha));
     run.ended_at = Some(at.to_owned());
 }
 
@@ -523,22 +540,26 @@ pub fn file_held() -> bool {
 
 /// The runs on disk: a plain file only (a link there is not followed, 5d33a L1).
 fn load() -> Vec<Run> {
-    let Some(p) = crate::workspace::data_file(FILE) else {
-        return Vec::new();
-    };
+    on_disk().unwrap_or_default()
+}
+
+/// [`load`], none when there is a list and it does not read (no list yet: no runs).
+fn on_disk() -> Option<Vec<Run>> {
+    let p = crate::workspace::data_file(FILE)?;
     match std::fs::symlink_metadata(&p) {
-        Ok(m) if m.is_file() && m.len() <= MAX_FILE => {
-            let runs = std::fs::read(&p).map(|b| parse(&b)).unwrap_or_default();
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-            aged(
-                runs,
-                &crate::sessions::rfc3339_of_unix(now.saturating_sub(ASKING_SECS)),
-            )
-        }
-        _ => Vec::new(),
+        Ok(m) if m.is_file() && m.len() <= MAX_FILE => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+        Ok(_) | Err(_) => return None,
     }
+    let runs = serde_json::from_slice::<List>(&std::fs::read(&p).ok()?);
+    let runs = runs.ok()?.runs;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+    Some(aged(
+        runs,
+        &crate::sessions::rfc3339_of_unix(now.saturating_sub(ASKING_SECS)),
+    ))
 }
 
 /// Written as the other lists of the data folder are: readable by this user only, a new file
@@ -565,6 +586,13 @@ fn change(run_id: &str, change: impl FnOnce(&mut Run, &str) -> bool) -> Result<O
     let run = run.clone();
     save(&runs).map_err(|_| ())?;
     Ok(Some(run))
+}
+
+/// The runs there are, the oldest first: for what the flow keeps of them at a start
+/// ([`crate::dev_flow_receipt::caught_up`]). None: the list does not read.
+pub fn kept() -> Option<Vec<Run>> {
+    let _one = lock();
+    on_disk()
 }
 
 /// One run by its id, of any seat (G6 [`crate::verify_run::RECEIPT`] reads them too).
@@ -664,9 +692,11 @@ fn request(body: &Value, by_seat: bool) -> Result<Run, &'static str> {
         }
         // withdrawn (or gone) while the runner was asked: what it started is stopped
         (Ok(_), None) => false,
-        (Err(_), _) => {
+        (Err(why), _) => {
             runs.retain(|r| !(r.run_id == ask.run_id && r.state == ASKING));
-            save(&runs).is_ok()
+            let saved = save(&runs).is_ok();
+            crate::dev_flow_receipt::not_taken(&ask, why);
+            saved
         }
     };
     drop(one);
@@ -733,6 +763,8 @@ fn reported(run_id: &str, by: impl FnOnce(&mut Run, &str) -> bool) -> Option<Run
 }
 
 fn tell(st: &AppState, kind: &str, run: &Run) {
+    // FLOW 2.4.6: a cell of the flow may wait for this receipt
+    crate::dev_flow_receipt::seen(run);
     record(
         st,
         kind,

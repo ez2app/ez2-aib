@@ -56,7 +56,7 @@ pub fn of(p: &Path, follow: bool) -> io::Result<FileId> {
 
 /// `p` as a NUL-ended wide string, with `\\?\` before a long drive path (N2).
 #[cfg(windows)]
-fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
+pub(crate) fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
     if has_nul(p) {
         return Err(nul_error());
@@ -80,10 +80,9 @@ fn wide_path(p: &Path) -> io::Result<Vec<u16>> {
 pub fn of(p: &Path, follow: bool) -> io::Result<FileId> {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx,
-        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        CreateFileW, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, OPEN_EXISTING,
     };
 
     /// An open handle, closed once when dropped.
@@ -120,14 +119,28 @@ pub fn of(p: &Path, follow: bool) -> io::Result<FileId> {
         return Err(io::Error::last_os_error());
     }
     let h = Open(h);
+    let (attributes, ids) = ids_of(h.0)?;
+    if !follow && attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "reparse_point"));
+    }
+    Ok(ids)
+}
+
+/// The attributes and the id of an open handle.
+#[cfg(windows)]
+fn ids_of(h: windows_sys::Win32::Foundation::HANDLE) -> io::Result<(u32, FileId)> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_DIRECTORY,
+        FILE_BASIC_INFO, FILE_ID_INFO,
+    };
     let mut basic = FILE_BASIC_INFO::default();
     let basic_len = u32::try_from(std::mem::size_of::<FILE_BASIC_INFO>())
         .map_err(|_| io::Error::other("size"))?;
-    // SAFETY: `h.0` is the open handle; `basic` is a writable FILE_BASIC_INFO of `basic_len`
-    // bytes for the call (the class FileBasicInfo fills exactly that struct).
+    // SAFETY: `h` is an open handle of the caller's for the call; `basic` is a writable
+    // FILE_BASIC_INFO of `basic_len` bytes (the class FileBasicInfo fills exactly that struct).
     let ok = unsafe {
         GetFileInformationByHandleEx(
-            h.0,
+            h,
             FileBasicInfo,
             (&mut basic as *mut FILE_BASIC_INFO).cast(),
             basic_len,
@@ -136,16 +149,13 @@ pub fn of(p: &Path, follow: bool) -> io::Result<FileId> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    if !follow && basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "reparse_point"));
-    }
     let mut ids = FILE_ID_INFO::default();
     let ids_len =
         u32::try_from(std::mem::size_of::<FILE_ID_INFO>()).map_err(|_| io::Error::other("size"))?;
     // SAFETY: as above, with a writable FILE_ID_INFO of `ids_len` bytes for FileIdInfo.
     let ok = unsafe {
         GetFileInformationByHandleEx(
-            h.0,
+            h,
             FileIdInfo,
             (&mut ids as *mut FILE_ID_INFO).cast(),
             ids_len,
@@ -154,11 +164,117 @@ pub fn of(p: &Path, follow: bool) -> io::Result<FileId> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(FileId {
+    let id = FileId {
         volume: ids.VolumeSerialNumber,
         id: u128::from_le_bytes(ids.FileId.Identifier),
         dir: basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0,
-    })
+    };
+    Ok((basic.FileAttributes, id))
+}
+
+/// F5 (FLOW 3.4.4, 6.3 on Windows): the id of an open file or folder, as [`of`] reads it from a
+/// path: the same handle then says which one it is and is the one acted on.
+#[cfg(windows)]
+pub fn of_open(f: &std::fs::File) -> io::Result<FileId> {
+    use std::os::windows::io::AsRawHandle;
+    ids_of(f.as_raw_handle()).map(|(_, id)| id)
+}
+
+/// F5: the open file (its handle needs `DELETE`) gets the name `to`, by its handle, never
+/// replacing what is there (`AlreadyExists`) and never copied to another disk
+/// (`CrossesDevices`): `SetFileInformationByHandle(FileRenameInfo)`, `ReplaceIfExists` 0.
+#[cfg(windows)]
+pub fn rename_open(f: &std::fs::File, to: &Path) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileRenameInfo, SetFileInformationByHandle, FILE_RENAME_INFO,
+    };
+    let name = wide_path(to)?;
+    let size = || io::Error::other("size");
+    // the length is the name's without its NUL; every other field is 0 (no replace, no root)
+    let said = u32::try_from((name.len() - 1) * 2).map_err(|_| size())?;
+    let head = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
+    let at = std::mem::offset_of!(FILE_RENAME_INFO, FileNameLength);
+    let need = (head + name.len() * 2).max(std::mem::size_of::<FILE_RENAME_INFO>());
+    let mut bytes = vec![0u8; need.next_multiple_of(8)];
+    bytes[at..at + 4].copy_from_slice(&said.to_ne_bytes());
+    for (i, c) in name.iter().enumerate() {
+        bytes[head + i * 2..head + i * 2 + 2].copy_from_slice(&c.to_ne_bytes());
+    }
+    // u64s: the struct is aligned to its handle
+    let words: Vec<u64> = bytes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_ne_bytes(*c))
+        .collect();
+    let len = u32::try_from(bytes.len()).map_err(|_| size())?;
+    // SAFETY: the handle is `f`'s, open for the call; `words` is `len` readable bytes, aligned
+    // to 8, laid out as a FILE_RENAME_INFO followed by its name, for FileRenameInfo.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            f.as_raw_handle(),
+            FileRenameInfo,
+            words.as_ptr().cast(),
+            len,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// F5: the open file or empty folder (its handle needs `DELETE`) leaves its name now, read-only
+/// or not (`FileDispositionInfoEx`, POSIX semantics: another program's open handle does not keep
+/// the name, so its folder can go next); a disk without them: [`remove_open`].
+#[cfg(windows)]
+pub fn remove_now(f: &std::fs::File) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{
+        ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileDispositionInfoEx, SetFileInformationByHandle, FILE_DISPOSITION_FLAG_DELETE,
+        FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+        FILE_DISPOSITION_INFO_EX,
+    };
+    let info = FILE_DISPOSITION_INFO_EX {
+        Flags: FILE_DISPOSITION_FLAG_DELETE
+            | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
+            | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+    };
+    let len = u32::try_from(std::mem::size_of::<FILE_DISPOSITION_INFO_EX>())
+        .map_err(|_| io::Error::other("size"))?;
+    // SAFETY: the handle is `f`'s, open for the call; `info` is a FILE_DISPOSITION_INFO_EX of
+    // `len` bytes, read only, for FileDispositionInfoEx.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            f.as_raw_handle(),
+            FileDispositionInfoEx,
+            (&info as *const FILE_DISPOSITION_INFO_EX).cast(),
+            len,
+        )
+    };
+    if ok != 0 {
+        return Ok(());
+    }
+    let e = io::Error::last_os_error();
+    let old = e
+        .raw_os_error()
+        .and_then(|c| u32::try_from(c).ok())
+        .is_some_and(|c| {
+            [
+                ERROR_INVALID_FUNCTION,
+                ERROR_INVALID_PARAMETER,
+                ERROR_NOT_SUPPORTED,
+            ]
+            .contains(&c)
+        });
+    if old {
+        return remove_open(f);
+    }
+    Err(e)
 }
 
 /// F3 (aibd media attach, afb95 REVIEW-pr965-567822b5f2 L1): the path an open file or folder
@@ -336,5 +452,37 @@ mod tests {
         let e = of(&link, false).expect_err("reason: junction_taken_as_folder");
         assert_eq!(e.to_string(), "reparse_point");
         assert_eq!(of(&link, true).expect("id"), of(&real, false).expect("id"));
+    }
+
+    /// FI7 (F5): by its handle an open file gets another name, never over a file there; it is
+    /// still the same file, and it goes by its handle though it is read-only.
+    #[cfg(windows)]
+    #[test]
+    fn an_open_file_is_renamed_never_over_another_and_removed() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = Tmp::new("rename");
+        let root = t.path().canonicalize().expect("real");
+        let (a, b, c) = (root.join("a"), root.join("b"), root.join("c"));
+        std::fs::write(&a, b"a").expect("a");
+        std::fs::write(&b, b"b").expect("b");
+        let mut ro = std::fs::metadata(&a).expect("a").permissions();
+        ro.set_readonly(true);
+        std::fs::set_permissions(&a, ro).expect("read-only");
+        // DELETE | FILE_READ_ATTRIBUTES
+        let f = std::fs::OpenOptions::new()
+            .access_mode(0x0001_0080)
+            .open(&a)
+            .expect("open");
+        let id = of(&a, false).expect("id");
+        assert_eq!(of_open(&f).expect("by handle"), id);
+        let e = rename_open(&f, &b).expect_err("reason: replaced");
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&b).expect("b"), b"b");
+        rename_open(&f, &c).expect("renamed");
+        assert!(!a.exists());
+        assert_eq!(of(&c, false).expect("id"), id, "reason: another_file");
+        remove_now(&f).expect("removed");
+        drop(f);
+        assert!(!c.exists(), "reason: read_only_left");
     }
 }

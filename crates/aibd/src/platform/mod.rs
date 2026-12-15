@@ -246,8 +246,14 @@ fn warn_dir_sync(dst: &Path, p: aib_sys::durable::Placed) {
     }
 }
 
+/// One [`write_private_file`] at a time: two of one path share its temp name. A seat restarted
+/// while another of the same mode and card was opened took the other's temp file away, and the
+/// open answered 500 or the restart was refused (001c4 12-11, chat_keep).
+static PRIVATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Write a file readable only by the current user, replacing any old one.
 pub fn write_private_file(p: &Path, contents: &[u8]) -> std::io::Result<()> {
+    let _one = PRIVATE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = p.with_extension("tmp");
     let _ = std::fs::remove_file(&tmp);
     let mut o = OpenOptions::new();
@@ -284,6 +290,18 @@ pub fn private_db_file(p: &Path) -> std::io::Result<()> {
             Err(e) => return Err(e),
         }
     }
+    imp::restrict_file(p)
+}
+
+/// A new empty file for this user only, never over one that is there (`create_new`): the two
+/// steps of [`private_db_file`] without its "already there, keep it". AI Dev Flow's database
+/// builds its temporary file with it (FLOW 1.1 做法 r2 第 5 節: an empty file at the real
+/// name would read as a damaged one).
+pub fn new_private_file(p: &Path) -> std::io::Result<()> {
+    let mut o = OpenOptions::new();
+    o.write(true).create_new(true);
+    imp::private_file_options(&mut o);
+    drop(o.open(p)?);
     imp::restrict_file(p)
 }
 
@@ -550,6 +568,27 @@ mod tests {
         #[allow(clippy::disallowed_methods)]
         let again = rx.recv_timeout(std::time::Duration::from_secs(10));
         assert!(again.is_ok(), "the lock never came free after drop");
+    }
+
+    /// Eight threads write one file over and over: none of them fails, and the file is whole.
+    #[test]
+    fn writers_of_one_private_file_do_not_take_each_others_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("work-prompt-0.md");
+        let failed: usize = std::thread::scope(|s| {
+            let all: Vec<_> = (0..8)
+                .map(|_| {
+                    s.spawn(|| {
+                        (0..25)
+                            .filter(|_| write_private_file(&p, b"the same text").is_err())
+                            .count()
+                    })
+                })
+                .collect();
+            all.into_iter().map(|h| h.join().unwrap()).sum()
+        });
+        assert_eq!(failed, 0, "reason: a_write_lost_its_temp_file");
+        assert_eq!(std::fs::read(&p).unwrap(), b"the same text");
     }
 
     #[test]

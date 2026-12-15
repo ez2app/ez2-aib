@@ -36,6 +36,21 @@
 //! these fields (one of them not written) is **not migrated**: the roster still reads, its
 //! entry keys and every other key work as before, and that key alone opens nothing until it
 //! carries both (r7 §3; [`unmigrated_ssh_keys`] counts them for `roster check`).
+//!
+//! A person the customer lets into **one** site by ssh is a member with the role `ssh`, and three
+//! fields no other member may have (DESIGN-gate-signed-ops §12.1):
+//!
+//! ```text
+//! {"identity_id":"u-<16 hex>","name":"…","roles":["ssh"],"scope":["site3"],"sponsor":"c-<16 hex>",
+//!  "held":"2026-12-10T00:00:00Z","paused":"2026-12-10T00:00:00Z","keys":[{"use":"ssh","fingerprint":"SHA256:…","expires":"…","sites":["site3"],…}]}
+//! ```
+//!
+//! `sponsor` is the computer that answers for them. Two reasons why their key opens nothing though
+//! it is not revoked, each the time it began and neither there when it does not hold: `held`, that
+//! computer was stopped (another one vouching for them ends it); `paused`, the customer paused them
+//! (only the customer's own "resume" ends it, never a vouch). This version reads them, writes their
+//! lines along with the others' and removes their key (`site ssh-key remove`); it adds none of
+//! them, and neither pauses nor resumes.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -107,6 +122,9 @@ pub enum Bad {
     /// An entry of `emails` is not one address (see [`crate::share::normalize`]), or two
     /// entries are the same address.
     Email,
+    /// A member with the role `ssh` is not exactly one person, one site, one key with an end and
+    /// a sponsor; or another member has what only they have.
+    SshUser,
     /// `cloudflare_accounts` is not a list of Cloudflare account ids without repeats.
     CloudflareAccounts,
 }
@@ -126,6 +144,7 @@ impl Bad {
             Bad::Key => "bad_key",
             Bad::Repeated => "repeated",
             Bad::Email => "bad_email",
+            Bad::SshUser => "bad_ssh_user",
             Bad::CloudflareAccounts => "bad_cloudflare_accounts",
         }
     }
@@ -182,6 +201,12 @@ pub struct Member {
     pub scope: Scope,
     /// The member's keys.
     pub keys: Vec<Key>,
+    /// The computer that answers for an `ssh` member; `None` for every other member.
+    pub sponsor: Option<String>,
+    /// An `ssh` member whose sponsor was stopped: their key opens nothing until another vouches.
+    pub held: bool,
+    /// An `ssh` member the customer paused: their key opens nothing until the customer resumes it.
+    pub paused: bool,
 }
 
 /// A roster that passed every check.
@@ -357,6 +382,60 @@ fn ssh_fields(k: &Map<String, Value>, public_key: &str, scope: &Scope) -> Result
     Ok((Some(key.kind), expires, sites))
 }
 
+/// `<head><16 lower hex>`.
+fn is_id(s: &str, head: &str) -> bool {
+    s.strip_prefix(head)
+        .is_some_and(|h| h.len() == 16 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// What only an `ssh` member has.
+#[derive(Default)]
+struct SshUser {
+    sponsor: Option<String>,
+    held: bool,
+    paused: bool,
+}
+
+/// [`SshUser`] of a member: `m` is the member as written, the rest as read. `None` is refused: such a member that is not whole, or another one
+/// with any of it (a `u-` id too, so that an id says which of the two it is).
+fn ssh_user(
+    m: &Map<String, Value>,
+    id: &str,
+    roles: &[Role],
+    scope: &Scope,
+    keys: &[Key],
+) -> Option<SshUser> {
+    if !roles.contains(&Role::Ssh) {
+        let theirs = ["sponsor", "held", "paused"];
+        let plain = !id.starts_with("u-") && !theirs.iter().any(|k| m.contains_key(*k));
+        return plain.then(SshUser::default);
+    }
+    let ([_], Scope::Sites(sites), [key]) = (roles, scope, keys) else {
+        return None;
+    };
+    // without its fingerprint written, nothing could name the key to remove it
+    let named = m
+        .get("keys")
+        .and_then(|k| k.get(0))
+        .and_then(|k| k.get("fingerprint"))
+        .is_some();
+    let whole = is_id(id, "u-")
+        && sites.len() == 1
+        && key.usage == KeyUse::Ssh
+        && key.sites == *sites
+        && key.expires.is_some()
+        && named;
+    if !whole {
+        return None;
+    }
+    let sponsor = m.get("sponsor")?.as_str().filter(|s| is_id(s, "c-"))?;
+    Some(SshUser {
+        sponsor: Some(String::from(sponsor)),
+        held: optional_time(m, "held").ok()?,
+        paused: optional_time(m, "paused").ok()?,
+    })
+}
+
 /// Read a roster. `site_codes` are the codes of every site on the host: a tenant id that
 /// is one of them is refused, whatever else the roster says.
 pub fn parse(text: &str, site_codes: &[&str]) -> Result<Roster, Bad> {
@@ -394,7 +473,17 @@ pub fn parse(text: &str, site_codes: &[&str]) -> Result<Roster, Bad> {
     {
         let m = object(
             m,
-            &["identity_id", "name", "roles", "scope", "keys", "revoked"],
+            &[
+                "identity_id",
+                "name",
+                "roles",
+                "scope",
+                "keys",
+                "revoked",
+                "sponsor",
+                "held",
+                "paused",
+            ],
         )?;
         let identity_id = m
             .get("identity_id")
@@ -471,12 +560,16 @@ pub fn parse(text: &str, site_codes: &[&str]) -> Result<Roster, Bad> {
                 sites,
             });
         }
+        let user = ssh_user(m, identity_id, &roles, &scope, &keys).ok_or(Bad::SshUser)?;
         members.push(Member {
             identity_id: String::from(identity_id),
             roles,
             roles_word,
             scope,
             keys,
+            sponsor: user.sponsor,
+            held: user.held,
+            paused: user.paused,
         });
     }
     Ok(Roster {
@@ -501,6 +594,39 @@ pub fn entry_lines(roster: &Roster) -> Vec<String> {
                     k.public_key, m.identity_id
                 ));
             }
+        }
+    }
+    out
+}
+
+/// What the host says of one entry key (`tenant`, `public_key`): the sha256 of its blob in 64 hex,
+/// or `None` when it is stopped there (it gets no line and no rule). This crate reads no stopped
+/// list and has no sha256: the host does both (DESIGN-card-revoke r4 §3f).
+pub type EntryKeyOf<'a> = &'a dyn Fn(&str, &str) -> Option<String>;
+
+/// Whether `s` is 64 lowercase hex: what `--key` takes.
+pub fn key_hex_ok(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// [`entry_lines`] with each line naming its key (`--key <64 hex>`), so the customer command can
+/// ask the stopped list for that key; a key the host says is stopped gets no line.
+pub fn entry_lines_keyed(roster: &Roster, key_of: EntryKeyOf) -> Vec<String> {
+    let mut out = Vec::new();
+    for m in &roster.members {
+        let args = entry_args(&roster.tenant_id, m);
+        for k in &m.keys {
+            if k.usage != KeyUse::Entry || k.revoked {
+                continue;
+            }
+            let Some(hex) = key_of(&roster.tenant_id, &k.public_key).filter(|h| key_hex_ok(h))
+            else {
+                continue;
+            };
+            out.push(format!(
+                "command=\"{ENTRY_COMMAND} {args} --key {hex}\",restrict {} {}",
+                k.public_key, m.identity_id
+            ));
         }
     }
     out
@@ -567,6 +693,14 @@ fn sudoers_escape(word: &str) -> String {
 /// another tenant or more roles. Rules are sorted and without repeats, so the same rosters
 /// always give the same file. A member with no live entry key gives no rule.
 pub fn sudoers_file(rosters: &[Roster]) -> Result<String, SudoersBad> {
+    sudoers_file_keyed(rosters, &|_, _| None)
+}
+
+/// [`sudoers_file`] with one more rule for each entry key the host does not say is stopped: the
+/// line [`entry_lines_keyed`] writes for it. The rules without `--key` stay in this release, so no
+/// customer is shut out while a host rewrites its entry lines and this file in two steps
+/// (DESIGN-card-revoke r4 §3f, step 2); the next one drops them.
+pub fn sudoers_file_keyed(rosters: &[Roster], key_of: EntryKeyOf) -> Result<String, SudoersBad> {
     for (i, r) in rosters.iter().enumerate() {
         if rosters[..i].iter().any(|o| o.tenant_id == r.tenant_id) {
             return Err(SudoersBad::DuplicateTenant);
@@ -597,6 +731,16 @@ pub fn sudoers_file(rosters: &[Roster]) -> Result<String, SudoersBad> {
                     "{SUDOERS_RULE_HEAD}{}",
                     sudoers_escape(&entry_args_before(&r.tenant_id, m))
                 ));
+                for k in &m.keys {
+                    if k.usage != KeyUse::Entry || k.revoked {
+                        continue;
+                    }
+                    if let Some(hex) = key_of(&r.tenant_id, &k.public_key).filter(|h| key_hex_ok(h))
+                    {
+                        let args = format!("{} --key {hex}", entry_args(&r.tenant_id, m));
+                        rules.push(format!("{SUDOERS_RULE_HEAD}{}", sudoers_escape(&args)));
+                    }
+                }
             }
         }
     }
@@ -617,11 +761,22 @@ pub fn sudoers_file(rosters: &[Roster]) -> Result<String, SudoersBad> {
 /// the site user can make a site administrator with wp-cli, so it goes with the login link,
 /// not with `edit` (Andy 11-12: an editor gets neither).
 pub(crate) fn administers(m: &Member, site: &str) -> bool {
-    let reaches = match &m.scope {
+    let reaches = reaches(m, site);
+    reaches && m.roles.iter().any(|r| r.may(Operation::Administer))
+}
+
+fn reaches(m: &Member, site: &str) -> bool {
+    match &m.scope {
         Scope::Tenant => true,
         Scope::Sites(list) => list.iter().any(|c| c == site),
-    };
-    reaches && m.roles.iter().any(|r| r.may(Operation::Administer))
+    }
+}
+
+/// Whether a key of `m` may open `site`: they [`administers`] it, or are an `ssh` member of it
+/// who is neither held nor paused.
+fn logs_in(m: &Member, site: &str) -> bool {
+    let ssh_user = m.roles.contains(&Role::Ssh) && reaches(m, site);
+    !m.held && !m.paused && (administers(m, site) || ssh_user)
 }
 
 /// Whether `k` is an ssh key that opens `site`: not revoked and `site` among its sites (a key
@@ -632,7 +787,7 @@ fn opens(k: &Key, site: &str) -> bool {
 
 /// The site user's `authorized_keys` lines inside `site` in the shape written before the jump
 /// account (no source): the ssh keys that open `site` and have not ended at `now`, of the members
-/// who [`administers`] it, each line ending at the key's end (afb95 L1 on 37aafcd160: a line
+/// who may log in to it ([`logs_in`]), each line ending at the key's end (afb95 L1 on 37aafcd160: a line
 /// with no end would outlive its key). Kept for `roster ssh-lines` until `site ssh-key` (P2)
 /// replaces it; new files are [`ct_lines`]. Like [`jump_lines`] and [`ct_lines`], it is asked
 /// only for a site whose record names this roster's tenant: the caller checks that
@@ -699,7 +854,7 @@ fn expiry_word(expires: &str) -> String {
 }
 
 /// The ssh keys that open `site` at `now`: not revoked, not past their end, listing the site,
-/// of a member who [`administers`] it; with their end as `expiry-time` says it, and the member.
+/// of a member who may log in to it ([`logs_in`]); with their end as `expiry-time` says it, and the member.
 fn live_ssh_keys<'a>(
     roster: &'a Roster,
     site: &str,
@@ -712,7 +867,7 @@ fn live_ssh_keys<'a>(
         return Err(LinesBad::Now);
     }
     let mut out = Vec::new();
-    for m in roster.members.iter().filter(|m| administers(m, site)) {
+    for m in roster.members.iter().filter(|m| logs_in(m, site)) {
         for k in &m.keys {
             let Some(end) = k.expires.as_deref() else {
                 continue;
@@ -881,6 +1036,154 @@ mod tests {
         );
     }
 
+    /// [`sample`] with two people the customer lets into site3 by ssh, the second one held.
+    fn with_ssh_users() -> Value {
+        let mut v = sample();
+        let user = |id: &str, n: u8, fp: &str| {
+            json!({"identity_id": id, "name": "Kobayashi", "roles": ["ssh"], "scope": ["site3"],
+                   "sponsor": "c-0123456789abcdef", "keys": [
+                {"public_key": key(n), "use": "ssh", "fingerprint": format!("SHA256:{}", fp.repeat(43)),
+                 "added": "2026-12-01T00:00:00Z", "expires": "2027-02-01T00:00:00Z", "sites": ["site3"]}]})
+        };
+        let members = v["members"].as_array_mut().unwrap();
+        members.push(user("u-00000000000000aa", 7, "a"));
+        members.push(user("u-00000000000000bb", 8, "b"));
+        members[4]["held"] = json!("2026-12-09T00:00:00Z");
+        v
+    }
+
+    /// The one site, on both sides of the jump, until the end; nothing for who is held,
+    /// paused or revoked, and nothing at the entry.
+    #[test]
+    fn an_ssh_user_gets_lines_for_the_one_site_unless_held() {
+        let r = read(&with_ssh_users()).unwrap();
+        assert_eq!(r.members[3].sponsor.as_deref(), Some("c-0123456789abcdef"));
+        assert_eq!((r.members[3].held, r.members[4].held), (false, true));
+        let has = |r: &Roster, site: &str, n: u8| {
+            let j = jump_lines(r, site, "10.77.0.13", NOW).unwrap();
+            let c = ct_lines(r, site, NOW).unwrap();
+            let k = key(n);
+            let (j, c) = (
+                j.iter().filter(|l| l.contains(&k)).count(),
+                c.iter().filter(|l| l.contains(&k)).count(),
+            );
+            assert_eq!(j, c, "reason: both_sides");
+            j == 1
+        };
+        assert!(has(&r, "site3", 7), "reason: ssh_user_in");
+        assert!(has(&r, "site3", 1), "reason: owner_still_in");
+        assert!(!has(&r, "site3", 8), "reason: held_out");
+        assert!(
+            !has(&r, "site2", 7) && !has(&r, "site4", 7),
+            "reason: one_site"
+        );
+        let end = jump_lines(&r, "site3", "10.77.0.13", "2027-02-01T00:00:00Z").unwrap();
+        assert!(end.is_empty(), "reason: ended");
+        // each of the two alone keeps them out, and both; neither, and they are in again
+        for (held, paused) in [(true, false), (false, true), (true, true), (false, false)] {
+            let mut v = with_ssh_users();
+            let m = v["members"][4].as_object_mut().unwrap();
+            m.remove("held").unwrap();
+            for (k, on) in [("held", held), ("paused", paused)] {
+                if on {
+                    m.insert(String::from(k), json!("2026-12-09T00:00:00Z"));
+                }
+            }
+            let r = read(&v).unwrap();
+            assert_eq!((r.members[4].held, r.members[4].paused), (held, paused));
+            assert_eq!(
+                has(&r, "site3", 8),
+                !held && !paused,
+                "reason: held_{held}_paused_{paused}"
+            );
+        }
+        for revoked in ["key", "member"] {
+            let mut v = with_ssh_users();
+            let at = if revoked == "key" {
+                &mut v["members"][3]["keys"][0]
+            } else {
+                &mut v["members"][3]
+            };
+            at["revoked"] = json!("2026-12-09T00:00:00Z");
+            assert!(!has(&read(&v).unwrap(), "site3", 7), "reason: {revoked}");
+        }
+        // no entry line, no sudo rule: as if they were not there
+        let without = read(&sample()).unwrap();
+        assert_eq!(entry_lines(&r), entry_lines(&without));
+        assert_eq!(sudoers_file(&[r]), sudoers_file(&[without]));
+    }
+
+    /// One person, one site, one key with an end and a fingerprint, one sponsor; and none of it
+    /// on anybody else. The name is not judged when read.
+    #[test]
+    fn an_ssh_user_that_is_not_whole_refuses_the_roster() {
+        type Change = fn(&mut Value);
+        let of = |f: Change| {
+            let mut v = with_ssh_users();
+            f(&mut v["members"]);
+            read(&v).map(|_| ())
+        };
+        let drop_field = |m: &mut Value, k: &str| {
+            m.as_object_mut().unwrap().remove(k).unwrap();
+        };
+        let bad: [(&str, Change); 23] = [
+            ("two_roles", |m| m[3]["roles"] = json!(["ssh", "viewer"])),
+            ("owner_too", |m| m[3]["roles"] = json!(["owner", "ssh"])),
+            ("whole_tenant", |m| m[3]["scope"] = json!("tenant")),
+            ("two_sites", |m| {
+                m[3]["scope"] = json!(["site3", "site2"]);
+                m[3]["keys"][0]["sites"] = json!(["site3", "site2"]);
+            }),
+            ("no_key", |m| m[3]["keys"] = json!([])),
+            ("two_keys", |m| {
+                let mut k = m[3]["keys"][0].clone();
+                k["public_key"] = json!(key(9));
+                m[3]["keys"].as_array_mut().unwrap().push(k);
+            }),
+            ("entry_key", |m| {
+                m[3]["keys"] = json!([{"public_key": key(7), "use": "entry", "added": NOW,
+                    "fingerprint": format!("SHA256:{}", "a".repeat(43))}]);
+            }),
+            ("id_of_a_member", |m| m[3]["identity_id"] = json!("m-04")),
+            ("id_short", |m| m[3]["identity_id"] = json!("u-00aa")),
+            ("id_not_hex", |m| {
+                m[3]["identity_id"] = json!("u-00000000000000zz");
+            }),
+            ("sponsor_odd", |m| m[3]["sponsor"] = json!("m-01")),
+            ("sponsor_null", |m| m[3]["sponsor"] = json!(null)),
+            ("held_odd", |m| m[4]["held"] = json!("yesterday")),
+            ("held_true", |m| m[4]["held"] = json!(true)),
+            ("other_sponsor", |m| {
+                m[0]["sponsor"] = json!("c-0123456789abcdef");
+            }),
+            ("other_held", |m| m[0]["held"] = json!(NOW)),
+            ("other_held_null", |m| m[0]["held"] = json!(null)),
+            ("paused_odd", |m| m[3]["paused"] = json!("unpaid")),
+            ("paused_true", |m| m[3]["paused"] = json!(true)),
+            ("other_paused", |m| m[0]["paused"] = json!(NOW)),
+            ("other_paused_null", |m| m[1]["paused"] = json!(null)),
+            ("u_id_admin", |m| {
+                m[1]["identity_id"] = json!("u-00000000000000cc");
+                m[1]["roles"] = json!(["admin"]);
+            }),
+            ("u_id_any", |m| m[1]["identity_id"] = json!("u-1")),
+        ];
+        for (why, f) in bad {
+            assert_eq!(of(f), Err(Bad::SshUser), "reason: {why}");
+        }
+        for k in ["expires", "sites", "fingerprint"] {
+            let mut v = with_ssh_users();
+            drop_field(&mut v["members"][3]["keys"][0], k);
+            assert_eq!(read(&v), Err(Bad::SshUser), "reason: no_{k}");
+        }
+        let mut v = with_ssh_users();
+        drop_field(&mut v["members"][3], "sponsor");
+        assert_eq!(read(&v), Err(Bad::SshUser), "reason: no_sponsor");
+        assert_eq!(Bad::SshUser.as_str(), "bad_ssh_user");
+        assert_eq!(of(|m| m[4]["held"] = json!(null)), Ok(()));
+        assert_eq!(of(|m| m[3]["name"] = json!("\u{202e} <b>")), Ok(()));
+    }
+
     #[test]
     fn a_revoked_key_or_member_writes_no_line() {
         let r = read(&sample()).unwrap();
@@ -896,6 +1199,57 @@ mod tests {
             .iter()
             .any(|l| l.ends_with(" m-02")));
         assert_eq!(entry_lines(&r).len(), 2);
+    }
+
+    /// DESIGN-card-revoke r4 §3f: each entry line and a rule of its own name the key; a key the
+    /// host says is stopped has neither, and the rules without `--key` stay in this release.
+    #[test]
+    fn a_keyed_line_has_its_rule_and_a_stopped_key_neither() {
+        let r = read(&sample()).unwrap();
+        let all: Vec<String> = r
+            .members
+            .iter()
+            .flat_map(|m| m.keys.iter().map(|k| k.public_key.clone()))
+            .collect();
+        let first = r.members[0].keys[0].public_key.clone();
+        let key_of = |_: &str, k: &str| -> Option<String> {
+            let i = all.iter().position(|x| x == k)?;
+            (k != first).then(|| format!("{:064x}", i + 1))
+        };
+        let lines = entry_lines_keyed(&r, &key_of);
+        assert_eq!(
+            lines.len(),
+            entry_lines(&r).len() - 1,
+            "reason: stopped_has_no_line"
+        );
+        assert!(lines.iter().all(|l| l.contains(" --key ")));
+        let file = sudoers_file_keyed(core::slice::from_ref(&r), &key_of).unwrap();
+        for l in &lines {
+            let cmd = l
+                .split('"')
+                .nth(1)
+                .unwrap()
+                .strip_prefix("sudo -n ")
+                .unwrap();
+            let rule = format!(
+                "{ENTRY_ACCOUNT} ALL=(root) NOPASSWD: {}",
+                cmd.replace(',', "\\,")
+            );
+            assert!(file.lines().any(|x| x == rule), "{rule}");
+        }
+        let keyed = file.lines().filter(|x| x.contains(" --key ")).count();
+        assert_eq!(keyed, lines.len(), "reason: a_rule_per_live_key_only");
+        for old in sudoers_file(core::slice::from_ref(&r)).unwrap().lines() {
+            assert!(
+                file.lines().any(|x| x == old),
+                "reason: old_rules_kept {old}"
+            );
+        }
+        assert!(
+            entry_lines_keyed(&r, &|_, _| Some("ABC".into())).is_empty(),
+            "reason: hex_only"
+        );
+        assert!(key_hex_ok(&"a".repeat(64)) && !key_hex_ok(&"A".repeat(64)));
     }
 
     #[test]

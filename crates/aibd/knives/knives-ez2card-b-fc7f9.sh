@@ -33,7 +33,7 @@ k 'L.err = L.code === '"'"'ez2_refused'"'"' ? ezW('"'"'siteRefused'"'"') : (mode
 # EZ62 封存打錯網域也送指紋(3e53b SPEC P2)
 k '&& String(L.archdom || '"'"''"'"').trim().toLowerCase() !== ' '&& false && String(L.archdom || '"'"''"'"').trim().toLowerCase() !== '
 # EZ63 開站 Hello 前沒寫要做什麼(3e53b SPEC 殘餘)
-k ': `${hello}<span class="ptact">' ': `<span class="ptact">'
+k ': `${hello}<span class="ptact ezgo">' ': `<span class="ptact ezgo">'
 # EZ64 封存沒有網域輸入框(3e53b SPEC P2)
 k 'data-ezlc="archdom"' 'data-ezlc="x"'
 # EZ65 套用時 gate 拒絕照一般錯誤寫(f163c N1)
@@ -82,7 +82,7 @@ k '{ delete R.got.sites; delete R.got.usage; }' '{ delete R.got.sites; }'
 # EZ86 apply 直接回的 code 沒帶進結果
 k 'code: typeof r.code === '"'"'string'"'"' ? r.code : undefined, ' ''
 # EZ87 已停止的站「用 AI 改這個站」還能按(ebab8 05:36 A)
-k 'const ai = s.health === '"'"'stopped'"'"' ?' 'const ai = false ?'
+k 'const ai = bind ? '"'"''"'"' : s.health === '"'"'stopped'"'"' ?' 'const ai = bind ? '"'"''"'"' : false ?'
 # EZ88 已停止站的說明字還在教怎麼用 AI 改(ebab8 05:27)
 k 'ezW(s.health === '"'"'stopped'"'"' ? '"'"'siteAiOff'"'"' : '"'"'aiEditH'"'"')' 'ezW('"'"'aiEditH'"'"')'
 # EZ89 本人確認字不照平台(Mac 只說 Touch ID、Windows 只說 Windows Hello;ebab8 05:27)

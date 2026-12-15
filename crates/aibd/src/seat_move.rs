@@ -114,6 +114,10 @@ pub fn gate(old_code: &str, seat_id: &str, f: &Facts) -> Result<bool, (StatusCod
     if f.mode.as_deref() == Some("host") {
         return Err((StatusCode::FORBIDDEN, HOST_NOT_A_TARGET));
     }
+    // a 管理網站 seat takes the owner's words only, as a host seat (5b560 12-11)
+    if f.mode.as_deref() == Some("site") {
+        return Err((StatusCode::FORBIDDEN, HOST_NOT_A_TARGET));
+    }
     if !f.in_ledger {
         return Err((StatusCode::NOT_FOUND, "old_seat_not_found"));
     }
@@ -398,6 +402,18 @@ mod tests {
     /// 3e53b 11-29 12:31: a host seat is no target of a move, whatever else is so (an old code
     /// already there included: nothing answers "already" for one); every other mode, and a seat
     /// with none kept, is as before. The refusal is found before the ticket is looked at.
+    /// 5b560 12-11: a 管理網站 seat is no target either (its seat takes the owner's words only).
+    #[test]
+    fn a_site_seat_is_no_target_of_a_move() {
+        let mut f = facts();
+        f.mode = Some("site".into());
+        assert_eq!(
+            gate("7ebca", SEAT, &f),
+            Err((StatusCode::FORBIDDEN, HOST_NOT_A_TARGET)),
+            "reason: a_site_seat_takes_a_move"
+        );
+    }
+
     #[test]
     fn a_host_seat_is_no_target_of_a_move() {
         let host = |edit: fn(&mut Facts)| {

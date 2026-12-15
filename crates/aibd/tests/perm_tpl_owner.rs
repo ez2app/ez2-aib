@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
-#![cfg(unix)]
 
 //! aibd §7 permission templates (f163c REVIEW-permtpl-code pre d698a7ef L1): the gate itself.
 //! A raise with no ticket is asked and changes nothing; a ticket the owner gave for other words

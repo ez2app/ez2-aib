@@ -330,6 +330,20 @@ fn owner_answer(owner: OwnerRequest<'_>, code: u8, out: &str, err: &str) -> Stri
                 None => shown(out),
             }
         }
+        // a site's SSH keys (customer SSH, P4-a): the host's document when it gives one;
+        // otherwise its own word, and "not available yet" as the host says it (3, until the
+        // host side is in): a customer is never left with nothing on the screen
+        (_, OwnerRequest::SshKey { .. }) => {
+            if !out.trim().is_empty() {
+                shown(out)
+            } else if let Some(w) = plain_word(err) {
+                format!("{w}\n")
+            } else if err.lines().any(|l| l.trim() == NOT_YET) {
+                format!("{NOT_YET}\n")
+            } else {
+                String::new()
+            }
+        }
         // the host's document until the sentences are final; without one, the host's
         // own word (`unavailable`)
         (_, OwnerRequest::Create { .. } | OwnerRequest::Domain { .. }) => {
@@ -373,6 +387,9 @@ fn shown(out: &str) -> String {
         .map(|l| aib_cloud::svc::plain(l) + "\n")
         .collect()
 }
+
+/// The host's words for a customer request it parses but does not do yet (exit 3).
+const NOT_YET: &str = "not available yet";
 
 /// The code of the host's `refused: <code>` line, when it is a plain code word.
 fn refusal(err: &str) -> Option<&str> {
@@ -689,6 +706,44 @@ mod tests {
         assert_ne!(
             owner_answer(status, 0, "{\"exit\":0,\"checks\":[]}", ""),
             "{\"exit\":0,\"checks\":[]}"
+        );
+    }
+
+    /// #1011 (001c4 12-10): a site's SSH keys are answered like a domain: the host's
+    /// document, its refusal code, or its own words when it does not do them yet; a line
+    /// that is none of these shows nothing rather than the host's raw text.
+    #[test]
+    fn a_site_s_ssh_keys_answer_is_the_host_s_document_code_or_words() {
+        use aib_cloud::customer::SshKeyAction;
+        let list = OwnerRequest::SshKey {
+            site: "s-abc123",
+            action: SshKeyAction::List,
+        };
+        let doc = "{\"keys\":[]}\n";
+        assert_eq!(owner_answer(list, 0, doc, ""), doc, "reason: ssh_key_doc");
+        assert_eq!(
+            owner_answer(list, 2, "", "refused: role_forbidden\n"),
+            "role_forbidden\n",
+            "reason: ssh_key_refused"
+        );
+        let req = OwnerRequest::SshKey {
+            site: "s-abc123",
+            action: SshKeyAction::Request { days: 90 },
+        };
+        assert_eq!(
+            owner_answer(req, 3, "", "not available yet\n"),
+            "not available yet\n",
+            "reason: ssh_key_not_yet"
+        );
+        assert_eq!(
+            owner_answer(req, 3, "", "unavailable\n"),
+            "unavailable\n",
+            "reason: ssh_key_word"
+        );
+        assert_eq!(
+            owner_answer(req, 3, "", "Error: /srv/x: no such file\n"),
+            "",
+            "reason: ssh_key_raw_shown"
         );
     }
 

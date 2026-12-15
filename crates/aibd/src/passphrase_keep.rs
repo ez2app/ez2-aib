@@ -412,6 +412,7 @@ mod tests {
             confirmed: true,
             user_page: false,
             carried: true,
+            preview: false,
         };
         let r = page_act(&page).await;
         assert_eq!(r.status(), StatusCode::FORBIDDEN);

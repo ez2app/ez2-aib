@@ -83,6 +83,9 @@ async fn health_is_public_and_minimal() {
         [
             "api_version",
             "instance_id",
+            // only a label beside `version` (pv19-r1 on a local candidate, null on a published
+            // build): no path, no person, never compared (5b560 12-08, afb95 to look)
+            "local_label",
             "preview",
             "preview_history",
             "preview_id",

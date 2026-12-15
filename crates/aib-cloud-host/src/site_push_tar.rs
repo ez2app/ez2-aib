@@ -101,6 +101,57 @@ fn path_ok(path: &str, slug: &str, dir: bool) -> Result<String, &'static str> {
     Ok(p.to_owned())
 }
 
+/// Whether [`read`] takes a file of this name, and a ustar header holds it.
+pub fn takes(path: &str, slug: &str) -> bool {
+    path_ok(path, slug, false).is_ok() && split(path).is_some()
+}
+
+/// A name as a header's prefix and name.
+fn split(path: &str) -> Option<(&str, &str)> {
+    if path.len() <= 100 {
+        return Some(("", path));
+    }
+    path.rmatch_indices('/')
+        .map(|(i, _)| (&path[..i], &path[i + 1..]))
+        .find(|(prefix, name)| prefix.len() <= 155 && (1..=100).contains(&name.len()))
+}
+
+/// A package of these names and bytes, in the order given; a name with a `/` at its end is a
+/// folder. The same bytes aibd's `site_seat::pack` makes of them: modes ours, owners and times 0.
+/// `None` for a name no header holds.
+pub fn write<'a>(items: impl Iterator<Item = (&'a str, &'a [u8])>) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    for (path, body) in items {
+        let dir = path.ends_with('/');
+        let (prefix, name) = split(path)?;
+        let mut h = [0u8; 512];
+        h[..name.len()].copy_from_slice(name.as_bytes());
+        h[345..345 + prefix.len()].copy_from_slice(prefix.as_bytes());
+        let mode = if dir { 0o755 } else { 0o644 };
+        for (at, len, v) in [
+            (100, 8, mode),
+            (108, 8, 0),
+            (116, 8, 0),
+            (124, 12, body.len()),
+            (136, 12, 0),
+        ] {
+            let digits = format!("{v:0w$o}", w = len - 1);
+            h[at..at + len - 1].copy_from_slice(digits.as_bytes());
+        }
+        h[148..156].copy_from_slice(b"        ");
+        h[156] = if dir { b'5' } else { b'0' };
+        h[257..263].copy_from_slice(b"ustar\0");
+        h[263..265].copy_from_slice(b"00");
+        let sum: u64 = h.iter().map(|&b| u64::from(b)).sum();
+        h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        out.extend_from_slice(&h);
+        out.extend_from_slice(body);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+    out.resize(out.len() + 1024, 0);
+    Some(out)
+}
+
 /// Reads `tar` as a package of `slug`'s folder, or names why it is refused.
 pub fn read(tar: &[u8], slug: &str) -> Result<Read, &'static str> {
     const BAD: &str = "push_pkg_bad";

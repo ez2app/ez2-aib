@@ -42,6 +42,11 @@ The built-in pages use only the public `/api/v1`. They have no private route.
 
 None of the routes in this section exists yet (2026-11-14).
 
+To do (5b560 2026-12-11): the `openapi.json` / `docs` / `sdk.js` generator is not built yet.
+Who: 18992. When: after 2.0.0. Until then a plugin's API is written by hand beside its
+code (the first is `crates/aibd/docs/dev-flow-api.md`) with a test that holds the code to it, routes and acts only
+added.
+
 ### 3. No forced reload on a new build
 
 - A page no longer reloads because `X-Aibd-Build` changed. The header stays, for diagnosis.

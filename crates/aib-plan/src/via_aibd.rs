@@ -3,7 +3,7 @@
 //! send the op to aibd (`POST /api/v1/nodes/plan`) instead of writing the file. aibd applies it
 //! with this crate's own writer, so every rule is the same.
 //!
-//! - The seat's own token (`AIB_SEAT_TOKEN`) when there is one: aibd knows the seat (5d33a L1).
+//! - The seat's own token ([`seat_pass`]) when there is one: aibd knows the seat (5d33a L1).
 //!   Otherwise aibd's start-up token, with the seat as `--by` says it (as today).
 //! - aibd not answering: nothing is written (rc 3), and the line says whether the aibd that left
 //!   the marker is still alive (5d33a N1). Never a quiet write to the file.
@@ -15,6 +15,26 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// The name a seat's program gets in its environment: the path of the file its token is in. Never
+/// the token: any command of a codex work seat could read another program's environment
+/// (MEASURE-seat-pass-001c4-1214), and no work seat can read aibd's `run` folder.
+pub const SEAT_PASS_ENV: &str = "AIB_SEAT_TOKEN_FILE";
+
+/// The token of the seat this program runs in, out of the file [`SEAT_PASS_ENV`] names; `None`
+/// when it is not in a seat, or the file is gone (the seat stopped) or holds no token.
+pub fn seat_pass() -> Option<String> {
+    seat_pass_in(Path::new(&std::env::var_os(SEAT_PASS_ENV)?))
+}
+
+/// [`seat_pass`] out of `file`.
+pub fn seat_pass_in(file: &Path) -> Option<String> {
+    let mut t = String::new();
+    let f = std::fs::File::open(file).ok()?;
+    f.take(4096).read_to_string(&mut t).ok()?;
+    let t = t.trim();
+    (!t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic())).then(|| t.to_owned())
+}
 
 /// The marker aibd leaves while it holds the tree.
 pub fn mark_path(data: &Path) -> PathBuf {

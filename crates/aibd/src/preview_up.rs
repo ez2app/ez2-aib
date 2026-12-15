@@ -65,6 +65,7 @@ fn git(cwd: &Path, home: &Path, hooks: &Path, args: &[&str]) -> Result<String, S
             "-c",
             "commit.gpgSign=false",
         ])
+        .args(crate::seat_worktree::NO_TIDY)
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -691,6 +692,10 @@ mod tests {
         let g = |args: &[&str]| git(&repo, &home, &hooks, args).unwrap();
         g(&["init", "-q", "-b", "main"]);
         std::fs::write(repo.join("f"), "top\nend\n").unwrap();
+        // git's own tidying after a merge is off, whatever the repository says (NT2)
+        g(&["config", "gc.auto", "1"]);
+        let tidy = g(&["config", "--get", "gc.auto"]);
+        assert_eq!(tidy.trim(), "0", "reason: tidying_on");
         g(&["add", "f"]);
         g(&["commit", "-q", "-m", "base"]);
         let base = g(&["rev-parse", "HEAD"]).trim().to_owned();

@@ -33,7 +33,7 @@ pl '        if r.ended.is_some_and(|e| now.duration_since(e) < COOL) {' '       
 pl '    let Some(r) = g.values_mut().find(|r| r.id == id && r.by == by) else {' '    let Some(r) = g.values_mut().find(|r| r.id == id && !by.is_empty()) else { // knife' \
    the_program_prints_its_address_takes_the_code_and_is_ended
 # RL9 the code is written twice
-pl '    if r.state != State::Running || r.code_written || r.provider != "claude" || !code_ok(code) {' '    if r.state != State::Running || r.provider != "claude" || !code_ok(code) { // knife' \
+pl $'    if r.state != State::Running\n        || r.code_written\n        || (r.provider != "claude" && r.provider != "agy")\n        || !code_ok(code)' $'    if r.state != State::Running\n        || (r.provider != "claude" && r.provider != "agy")\n        || !code_ok(code) // knife' \
    the_program_prints_its_address_takes_the_code_and_is_ended
 # RL10 the login opens a browser on aibd's machine
 pl '        env: vec![(NO_BROWSER.0.to_owned(), NO_BROWSER.1.to_owned())],' '        env: Vec::new(), // knife' \

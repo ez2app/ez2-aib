@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! 指紋批次簽 B1 (LIST-ownerbatch-collect-sideeffects-08de5-1123 r1):
 //! collecting all 7 batchable acts (`repo_register`, `seat_open` with repo, `seat_trust`,
@@ -50,6 +49,7 @@ impl aibd::owner_ok::WindowGate for Gate {
             confirmed: true,
             user_page: false,
             carried: false,
+            preview: false,
         })
     }
     fn open(&self) -> Result<(), &'static str> {
@@ -129,7 +129,9 @@ fn tree(root: &Path, stand_ins: &[PathBuf]) -> BTreeMap<String, String> {
     while let Some(d) = dirs.pop() {
         for e in std::fs::read_dir(&d).unwrap().flatten() {
             let p = e.path();
-            let rel = p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            let rel = p.strip_prefix(root).unwrap().to_string_lossy();
+            // one spelling on every system
+            let rel = rel.replace(std::path::MAIN_SEPARATOR, "/");
             // the harness keeps aibd's data in `Application Support/aibd` (a space, like a Mac)
             // and `data` is a link to it: the folder is counted once, by its `data/…` names
             if rel == "data" && e.file_type().is_ok_and(|t| t.is_symlink()) {
@@ -360,6 +362,17 @@ async fn collecting_all_seven_acts_asks_each_and_writes_only_what_is_named() {
             json!({"type": "owner_batch", "items": [item], "idem_key": format!("ob-collect-{idx}")}),
         )
         .await;
+        if cfg!(windows) && label == "repo_push" {
+            // Windows has no `/usr/bin/git` and `/usr/bin/ssh` (repo_push::programs_there): told
+            // so before any window
+            assert_eq!(
+                (r.code, r.json["reason"].as_str(), r.json["why"].as_str()),
+                (400, Some("batch_item_refused"), Some("push_platform")),
+                "reason: push_without_its_programs {}",
+                r.body
+            );
+            continue;
+        }
         assert_eq!(
             (r.code, r.json["reason"].as_str()),
             (403, Some("pair_touch_limited")),

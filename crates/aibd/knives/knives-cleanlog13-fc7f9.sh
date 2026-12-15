@@ -45,7 +45,7 @@ k 'typeof m.seen_id === '\''string'\'' && m.seen_id !== m.id && /^' 'typeof m.se
 # MV4 seen 列用了 aibd 的 label(08de5 0d2bf29e8a seen_id 11-29)
 k 'label: (m.source === '\''seen'\'' ? m.id : String(' 'label: (false ? m.id : String('
 # MV5 seen 列沒標用過(ebab8 06:00)
-k 'used: m.used === true || m.source === '\''seen'\'' }))' 'used: m.used === true }))'
+k 'used: m.used === true || m.source === '\''seen'\'', unavailable: m.unavailable === true }))' 'used: m.used === true, unavailable: m.unavailable === true }))'
 # TQ1 額度用完仍寫回合出錯(ebab8 11-29 06:06 供應商額度)
 k 'const tw = j.is_error ? turnWhy(j.why, bn) : '\'''\'';' 'const tw = '\'''\'';'
 # TQ2 表外字詞當表內(ebab8 11-29 06:06 供應商額度)
@@ -53,7 +53,7 @@ k 'typeof w === '\''string'\'' && Object.prototype.hasOwnProperty.call(TURN_WHY,
 # TQ3 原始行沒收進細節(ebab8 11-29 06:06 供應商額度)
 k 'if (tw && errAt.length) {' 'if (false) {'
 # TQ4 沒附官方頁鈕(ebab8 11-29 06:06 供應商額度)
-k '${tw && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' '${'\'''\''}'
+k '${tw && j.why === '\''provider_quota'\'' && typeof resetRow === '\''function'\'' ? resetRow(bk, bn) : '\'''\''}' '${'\'''\''}'
 # TQ5 上一回合的 stderr 混進來(ebab8 11-29 06:06)
 k '        errAt = [];' '        ;'
 # TQ6 被砍回合的 stderr 併進下一回合(3e53b N2)
@@ -67,7 +67,7 @@ kc '.lg .lgi-codex{padding:0}' '.lg .lgi-codex{width:128%;height:128%;max-width:
 # LGB2 圖不絕對置中(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
 kc '.lg .lgi{position:absolute;inset:0;width:100%;height:100%;' '.lg .lgi{width:64%;height:64%;'
 # LGB3 頭像外環跟著內容變高(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
-kc '.pp .ppi:not(:hover):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}' '.pp .ppi:not(:hover):not(:focus-within){}'
+kc '.pp .ppi:not(.hov):not(:focus-within){width:30px;height:30px;box-sizing:border-box;overflow:hidden}' '.pp .ppi:not(.hov):not(:focus-within){}'  # aeb5c 12-09:hover 改成 .hov(席位圈不再一直彈)
 # LGB4 外環裡又一圈內框(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)
 kc '.pp .ppi .lg.bn{border-color:transparent}' '.pp .ppi .lg.bn{}'
 # LGB5 小號 codex 又放大(Andy 11-29 06:12 / ebab8 MEASURE-logo-n61b)

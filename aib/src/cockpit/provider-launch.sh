@@ -296,7 +296,8 @@ if [ "$PROVIDER" = "claude" ] && [ -t 0 ] && [ -f "$HERE/../identity/auto_distil
 fi
 # 非 Claude 席:一輪結束 hook(各家格式不同;a seat / a seat 10-13 實測)。Codex 新 hook 要 the maintainer 在 /hooks 信任一次。
 case "$PROVIDER" in
-  grok|copilot|agy|codex)
+  # 12-12:agy 不再裝 —— 它的 hook 檔 ~/.gemini/config/hooks.json 一在,AIB 2.0 就不開 agy 席(5b560 准,記帳見 LEDGER)。
+  grok|copilot|codex)
     if [ -t 0 ] && [ -f "$HERE/../identity/auto_distill_hook.py" ]; then
       "${EZ2_PY3:-python3}" "$HERE/../identity/auto_distill_hook.py" "ensure-$PROVIDER" </dev/null || true
     fi ;;
@@ -308,7 +309,7 @@ if { [ "$PROVIDER" = "claude" ] || [ "$PROVIDER" = "grok" ]; } && [ -t 0 ] && [ 
   "${EZ2_PY3:-python3}" "$HERE/menu_pick.py" ensure </dev/null || true
 fi
 # Codex:PermissionRequest(核准提示出現前就讓 AI 決定);新 hook 要 the maintainer 在 Codex /hooks 信任一次才會跑。
-if { [ "$PROVIDER" = "agy" ] || [ "$PROVIDER" = "copilot" ] || [ "$PROVIDER" = "codex" ]; } && [ -t 0 ] && [ -f "$HERE/menu_pick.py" ]; then
+if { [ "$PROVIDER" = "copilot" ] || [ "$PROVIDER" = "codex" ]; } && [ -t 0 ] && [ -f "$HERE/menu_pick.py" ]; then
   "${EZ2_PY3:-python3}" "$HERE/menu_pick.py" "ensure-$PROVIDER" </dev/null || true
 fi
 # 10-14 a seat(the maintainer 02:3x「Codex /hooks 信任要自動」):上面兩段裝完,AIB 自己的掛點還沒信任 ⇒ Mac 彈窗

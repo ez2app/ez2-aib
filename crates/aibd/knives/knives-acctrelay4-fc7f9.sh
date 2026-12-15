@@ -22,7 +22,7 @@ k ''\'' disabled'\'' : (typeof loginNo === '\''function'\'' ? loginNo(pv) : '\''
 # LH10 加帳號 OAuth 不擋
 k 'if ((typeof loginNo === '\''function'\'' ? loginNo(pv) : '\'''\'')) { chk.textContent' 'if (false) { chk.textContent'
 # LH11 卡片沒有那一行白話
-k '${note}${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;' '${open ? lines + arHtml(k) : `<div class="acsum">${sum}</div>`}</div>`;'
+k '${note}${open ? cardLines + arHtml(k) : `<div class="acsum">${cardSum}</div>`}${acuSyncRow(k, mine, nowS, openBtn)}</div>`;' '${open ? cardLines + arHtml(k) : `<div class="acsum">${cardSum}</div>`}${acuSyncRow(k, mine, nowS, openBtn)}</div>`;'
 # LH12 標題列又把訊息擠在按鈕下
 k 'relogHtml(k, true).replace(' 'relogHtml(k).replace('
 # LH13 不能登入時點重新登入照樣跳指紋
@@ -56,7 +56,7 @@ k 'const dot = L.some((a) => a.state === '\''relogin'\'') ? '\''hr'\'' :' 'const
 # AF13 點收合鈕沒反應
 k 'if (AR_NAME[pv]) arFoldSet(pv, b.getAttribute('\''aria-expanded'\'') === '\''true'\''); return; } }' 'return; } }'
 # AF14 收合還是畫每組那一行
-k ': full + rows + save + lr + msg}</div>`;' ': full + rows + save + lr + msg}${fold ? rows : '\'''\''}</div>`;'
+k ': full + reclaimNote + rows + save + lr + msg}</div>`;' ': full + reclaimNote + rows + save + lr + msg}${fold ? rows : '\'''\''}</div>`;'
 # LH15 預覽版加帳號被拒寫成重綁的字
 k '&& rc === '\''login_in_parent'\'' ? '\''帳號「'\''' '&& false ? '\''帳號「'\'''
 # LH16 加帳號被拒後不重讀
@@ -68,7 +68,7 @@ k 'e.target.dataset.armenu && (e.key === '\''Enter'\'' || e.key === '\'' '\'')' 
 # AR89 aria-expanded 不跟著
 k 'aria-expanded="${A.menu === key ? '\''true'\'' : '\''false'\''}" aria-label="${esc(name)}:點一下' 'aria-expanded="false" aria-label="${esc(name)}:點一下'
 # AR90 列尾沒有箭頭
-k '${m.length && typeof chvSpan === '\''function'\'' ? chvSpan(A.menu === key, '\''evchv archv'\'') : '\'''\''}</span>${menu}' '</span>${menu}'
+k '${m.length && typeof chvSpan === '\''function'\'' ? chvSpan(A.menu === key, '\''evchv archv'\'') : '\'''\''}</span>${amHtml}${miniHtml}${menu}' '</span>${amHtml}${miniHtml}${menu}'
 # AR91 收起的列沒包成一行(下拉掉到第二行)
 kc '.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:nowrap;' '.arrow .arline{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;'
 # AR92 被 … 切掉的字滑過看不到

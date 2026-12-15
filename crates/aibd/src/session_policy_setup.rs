@@ -50,14 +50,19 @@ pub const COPILOT: &str = "copilot";
 /// copilot on Windows, whose seat home is refused there until measured
 /// (`copilot_home_unverified_on_windows`, DESIGN-copilot-win-home-6770f-1128); so it is not
 /// written, not added and not counted as writable, and Andy is not asked to approve a program
-/// that cannot start (3e53b 11-28).
+/// that cannot start (3e53b 11-28); nor agy, not measured there (afb95 12-12).
 pub fn opens_on(name: &str, windows: bool) -> bool {
-    !(windows && name == COPILOT)
+    !(windows && (name == COPILOT || name == "agy"))
 }
 
 /// Why [`opens_on`] says no, for the page's row.
-pub const NOT_ON_WINDOWS: &str =
-    "Windows 上還不能開 Copilot 席(copilot_home_unverified_on_windows)";
+pub fn not_on_windows(name: &str) -> &'static str {
+    if name == "agy" {
+        "Windows 上還不能開 Antigravity 席(agy_windows)"
+    } else {
+        "Windows 上還不能開 Copilot 席(copilot_home_unverified_on_windows)"
+    }
+}
 
 /// Every provider looked for: [`PROVIDERS`], then [`COPILOT`].
 pub fn all_providers() -> impl Iterator<Item = &'static str> {
@@ -1270,7 +1275,7 @@ pub async fn state(State(st): State<AppState>) -> Response {
             let why = if opens_on(&l.name, cfg!(windows)) {
                 l.why.as_str()
             } else {
-                NOT_ON_WINDOWS
+                not_on_windows(&l.name)
             };
             json!({"name": l.name, "kind": l.kind.word(),
                    "path": l.path.as_ref().map(|p| p.to_string_lossy().into_owned()),
@@ -2165,8 +2170,13 @@ mod tests {
     fn copilot_does_not_open_on_windows_yet() {
         assert!(!opens_on(COPILOT, true), "reason: windows_copilot_counted");
         assert!(opens_on(COPILOT, false));
+        assert!(!opens_on("agy", true), "reason: windows_agy_counted");
+        assert!(not_on_windows("agy").contains("(agy_windows)"));
         for p in PROVIDERS {
-            assert!(opens_on(p, true) && opens_on(p, false), "{p}");
+            assert!(
+                (opens_on(p, true) || p == "agy") && opens_on(p, false),
+                "{p}"
+            );
         }
     }
 

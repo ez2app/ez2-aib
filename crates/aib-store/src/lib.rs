@@ -6,6 +6,7 @@
 
 mod alive;
 pub mod brain_notes;
+pub mod flow;
 mod idem;
 pub mod managed_test;
 mod messages;
@@ -68,7 +69,30 @@ pub enum StoreError {
     },
 }
 
+/// [`Store::events_of_seat_since`]'s read, from a place in the order of writing.
+const EVENTS_OF_SEAT_SQL: &str = "SELECT global_seq, event_id, aggregate_type, aggregate_id,
+        sequence, type, schema_version, correlation_id, occurred_at, payload
+     FROM events
+     WHERE global_seq >= ?1 AND type = ?2
+       AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.seat_id') = ?3
+             AND json_type(payload, '$.kind') IS NOT 'null' END
+     ORDER BY global_seq LIMIT ?4";
+
 pub type Result<T> = std::result::Result<T, StoreError>;
+
+impl StoreError {
+    /// An insert met an `event_id` already in `events` (its UNIQUE): the event is there
+    /// (AI Dev Flow's fixed ids, FLOW 1.1 做法 r2 第 3 節). Any other failure, a
+    /// [`StoreError::SequenceConflict`] among them, is not.
+    pub fn is_event_id_taken(&self) -> bool {
+        matches!(
+            self,
+            StoreError::Sqlite(rusqlite::Error::SqliteFailure(e, Some(msg)))
+                if e.code == rusqlite::ErrorCode::ConstraintViolation
+                    && msg.contains("events.event_id")
+        )
+    }
+}
 
 /// An event to append. `sequence` must be the next one for the aggregate
 /// (optimistic concurrency, like 1.x `--if-rev`).
@@ -192,6 +216,24 @@ impl Store {
         })
     }
 
+    /// Append one event as the next of its aggregate: its `sequence` is read in the same
+    /// transaction (the one given is not used). FLOW 1.2 做法 r3 §3 (18992 L1): AI Dev Flow's
+    /// events take their sequence from this database, never from its own file.
+    pub fn append_next(&self, mut event: NewEvent) -> Result<i64> {
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let last: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE aggregate_id = ?1",
+                params![event.aggregate_id],
+                |r| r.get(0),
+            )?;
+            event.sequence = last + 1;
+            let seq = insert_event(&tx, &event)?;
+            tx.commit()?;
+            Ok(seq)
+        })
+    }
+
     /// Events with `global_seq > cursor`, oldest first, at most `limit`.
     pub fn events_after(&self, cursor: i64, limit: u32) -> Result<Vec<StoredEvent>> {
         let c = self.read()?;
@@ -231,6 +273,65 @@ impl Store {
              ORDER BY global_seq",
         )?;
         let rows = st.query_map(params![list, limit], |r| {
+            let payload: String = r.get(9)?;
+            Ok(StoredEvent {
+                global_seq: r.get(0)?,
+                event_id: r.get(1)?,
+                aggregate_type: r.get(2)?,
+                aggregate_id: r.get(3)?,
+                sequence: r.get(4)?,
+                event_type: r.get(5)?,
+                schema_version: r.get(6)?,
+                correlation_id: r.get(7)?,
+                occurred_at: r.get(8)?,
+                payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The events of type `event_type` whose payload names the seat `seat`, from a minute before
+    /// `since` (RFC 3339) on, oldest first, at most `limit` (2.1.5: a test run among a task's). One
+    /// whose `kind` says it is nothing looked for (null: a command that runs no test) is passed
+    /// over and not counted to the limit; one from before there was a `kind` is given.
+    /// Neither type, seat nor time is indexed, and `global_seq` goes with time but for clocks
+    /// and writers out of step (the minute): the place to begin is found by halving, and only
+    /// what is after it is looked through (18992 r3 L4).
+    pub fn events_of_seat_since(
+        &self,
+        event_type: &str,
+        seat: &str,
+        since: &str,
+        limit: u32,
+    ) -> Result<Vec<StoredEvent>> {
+        let c = self.read()?;
+        let from: Option<String> = c.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-60 seconds')",
+            [since],
+            |r| r.get(0),
+        )?;
+        let from = from.ok_or(rusqlite::Error::InvalidQuery)?;
+        let (mut low, mut high): (i64, i64) = c.query_row(
+            "SELECT COALESCE(MIN(global_seq), 0), COALESCE(MAX(global_seq), 0) FROM events",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        // the first event not before `from` is in low..=high + 1
+        high += 1;
+        let mut at = c.prepare(
+            "SELECT occurred_at FROM events WHERE global_seq >= ?1 ORDER BY global_seq LIMIT 1",
+        )?;
+        while low < high {
+            let mid = low + (high - low) / 2;
+            let when: Option<String> = at.query_row([mid], |r| r.get(0)).optional()?;
+            if when.is_some_and(|w| w < from) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        let mut st = c.prepare(EVENTS_OF_SEAT_SQL)?;
+        let rows = st.query_map(params![low, event_type, seat, limit], |r| {
             let payload: String = r.get(9)?;
             Ok(StoredEvent {
                 global_seq: r.get(0)?,
@@ -338,6 +439,57 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Whether an event with this `event_id` is in `events` (AI Dev Flow looks before it
+    /// writes a row's event again at start).
+    pub fn has_event(&self, event_id: &str) -> Result<bool> {
+        let c = self.read()?;
+        let n: i64 = c.query_row(
+            "SELECT COUNT(*) FROM events WHERE event_id = ?1",
+            params![event_id],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    }
+
+    /// One aggregate's events with `sequence < before`, the last `limit` of them, in order
+    /// (seat output read backwards, 001c4 12-11 segments: an old session reads the same way).
+    pub fn events_of_before(
+        &self,
+        aggregate_id: &str,
+        before: i64,
+        limit: u32,
+    ) -> Result<Vec<StoredEvent>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT global_seq, event_id, aggregate_type, aggregate_id, sequence, type,
+                    schema_version, correlation_id, occurred_at, payload
+             FROM (SELECT * FROM events WHERE aggregate_id = ?1 AND sequence < ?2
+                   ORDER BY sequence DESC LIMIT ?3)
+             ORDER BY sequence",
+        )?;
+        let rows = st.query_map(params![aggregate_id, before, limit], |r| {
+            let payload: String = r.get(9)?;
+            Ok(StoredEvent {
+                global_seq: r.get(0)?,
+                event_id: r.get(1)?,
+                aggregate_type: r.get(2)?,
+                aggregate_id: r.get(3)?,
+                sequence: r.get(4)?,
+                event_type: r.get(5)?,
+                schema_version: r.get(6)?,
+                correlation_id: r.get(7)?,
+                occurred_at: r.get(8)?,
+                payload: serde_json::from_str(&payload).unwrap_or(serde_json::Value::Null),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The database file this store was opened on (aibd keeps seat output segments beside it).
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Versions recorded in `schema_migrations`, ascending.
     pub fn applied_migrations(&self) -> Result<Vec<i64>> {
         let c = self.read()?;
@@ -395,5 +547,29 @@ impl Drop for Store {
         if let Some(h) = self.writer.take() {
             let _ = h.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+    use super::*;
+
+    /// 18992 r3 L4: the read begins at its place in the order of writing, never at the first.
+    #[test]
+    fn a_seats_events_are_searched_for_from_a_place_not_from_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+        let c = s.read().unwrap();
+        let plan = format!("EXPLAIN QUERY PLAN {EVENTS_OF_SEAT_SQL}");
+        let mut st = c.prepare(&plan).unwrap();
+        let steps: Vec<String> = st
+            .query_map(params![1, "t", "a", 9], |r| r.get(3))
+            .unwrap()
+            .map(std::result::Result::unwrap)
+            .collect();
+        let all = steps.join("; ");
+        assert!(all.contains("SEARCH events"), "reason: scanned {all}");
+        assert!(!all.contains("SCAN") && !all.contains("TEMP"), "{all}");
     }
 }

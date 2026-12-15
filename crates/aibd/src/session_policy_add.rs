@@ -713,7 +713,7 @@ mod tests {
         };
         let (old_agy, new_agy) = (
             put("local", "agy", "1.2.17\n"),
-            put("brew", "agy", "1.5.19\n"),
+            put("brew", "agy", "1.5.29\n"),
         );
         let (old_grok, new_grok) = (
             put("local", "grok", "grok 0.9.0\n"),
