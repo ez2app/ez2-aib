@@ -209,7 +209,7 @@ pub(crate) mod at {
     use nix::errno::Errno;
     use nix::fcntl::{openat, renameat, OFlag};
     use nix::sys::stat::{mkdirat, Mode};
-    use nix::unistd::{unlinkat, UnlinkatFlags};
+    use nix::unistd::{linkat, unlinkat, UnlinkatFlags};
     use std::io::{Read, Write};
     use std::os::fd::OwnedFd;
     use std::path::Path;
@@ -279,9 +279,15 @@ pub(crate) mod at {
         }
     }
 
-    /// `from` renamed to `to`, both in `dir`.
-    pub fn rename(dir: &OwnedFd, from: &str, to: &str) -> std::io::Result<()> {
-        Ok(renameat(dir, from, dir, to)?)
+    /// `name` in `dir` given a second name `to`; a `to` already there is never replaced
+    /// (`AlreadyExists`).
+    pub fn link(dir: &OwnedFd, name: &str, to: &str) -> std::io::Result<()> {
+        Ok(linkat(dir, name, dir, to, nix::fcntl::AtFlags::empty())?)
+    }
+
+    /// The name `name` in `dir` taken away.
+    pub fn unlink(dir: &OwnedFd, name: &str) -> std::io::Result<()> {
+        Ok(unlinkat(dir, name, UnlinkatFlags::NoRemoveDir)?)
     }
 
     /// `bytes` as `name` in `dir`: a new scratch entry (`O_EXCL`, no link) renamed over it.
