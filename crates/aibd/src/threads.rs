@@ -1331,19 +1331,11 @@ fn with_read_at(
     }
 }
 
-/// The switch that shows the person's read times to seats and user folder pages too (9ad07
-/// 12-15: until Andy says so, the built-in page alone sees them): `AIBD_READ_AT_TO_ALL=1` in
-/// aibd's environment at its start. Not a fence (one user's seats; read_by already says the
-/// person read it): a setting, so widening it needs no change of code.
-pub const READ_AT_TO_ALL_ENV: &str = "AIBD_READ_AT_TO_ALL";
-
-static READ_AT_TO_ALL: std::sync::LazyLock<bool> =
-    std::sync::LazyLock::new(|| std::env::var(READ_AT_TO_ALL_ENV).is_ok_and(|v| v == "1"));
-
-/// Whether reader `s` sees the person's read times: the built-in page, or everyone with the
-/// switch on.
-pub fn sees_person_times(s: &Sender, to_all: bool) -> bool {
-    (s.is_person() && !s.safe) || to_all
+/// Whether reader `s` sees the person's read times: the built-in page alone (9ad07 12-15, until
+/// Andy says otherwise; afb95 §5 M1: no flag or environment widens it, a change is a reviewed
+/// change of this line or a rule of the person's).
+pub fn sees_person_times(s: &Sender) -> bool {
+    s.is_person() && !s.safe
 }
 
 /// Whether one more reaction fits: `seen` are the times (unix seconds) of this sender's in this
@@ -1486,7 +1478,7 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
     };
     let dgrs_reader = !s.is_person() && !s.safe;
     let switch_on = crate::seat_input::dgrs_input_on();
-    let person_times = sees_person_times(&s, *READ_AT_TO_ALL);
+    let person_times = sees_person_times(&s);
     let (db, tid, me) = (st.messages.clone(), t.thread_id.clone(), s.key.clone());
     let got = blocking(move || {
         let (posts, more) = db.posts_page(&tid, cursor.as_deref(), aib_store::PAGE_MAX)?;
@@ -2578,7 +2570,7 @@ mod tests {
     }
 
     /// 9ad07 / afb95 §5 M1: the built-in page sees the person's read times; a seat or a user
-    /// folder page only with the switch on.
+    /// folder page does not.
     #[test]
     fn the_persons_read_times_are_the_built_in_pages() {
         let who = |key: &str, safe: bool| Sender {
@@ -2594,18 +2586,11 @@ mod tests {
         let page = who("human:0123456789abcdef", false);
         let user = who("human:0123456789abcdef", true);
         let seat = who("seat:a", false);
+        assert!(sees_person_times(&page), "reason: built_in_page_refused");
         assert!(
-            sees_person_times(&page, false),
-            "reason: built_in_page_refused"
-        );
-        assert!(
-            !sees_person_times(&user, false),
+            !sees_person_times(&user),
             "reason: person_time_to_user_page"
         );
-        assert!(
-            !sees_person_times(&seat, false),
-            "reason: person_time_to_a_seat"
-        );
-        assert!(sees_person_times(&seat, true), "reason: switch_not_read");
+        assert!(!sees_person_times(&seat), "reason: person_time_to_a_seat");
     }
 }
