@@ -12835,6 +12835,11 @@ lateChecks.push((async () => {
   ok(JSON.stringify(m.rx) === JSON.stringify([['👍', 'andy', Date.parse('2026-12-15T08:01:00Z')], ['❤️', '12345', Date.parse('2026-12-15T08:02:00Z')]]), 'reason: r40_rx_not_mapped ' + JSON.stringify(m.rx));
   ok(m.reads.andy === Date.parse('2026-12-15T08:00:00Z') && m.reads['12345'] === -1 && m.reads['99999'] === -1, 'reason: r40_read_time_is_now ' + JSON.stringify(m.reads));
   ok(JSON.stringify(m.mood) === JSON.stringify([['😊', '開心', '<b>好</b>'], ['🤔', '在想', '']]), 'reason: r40_mood_not_mapped ' + JSON.stringify(m.mood));
+  { const t = Date.UTC(2026, 11, 18, 12, 0) / 1000, d = new Date(t * 1000), w = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const u = box.f({ message_id: 'q_u', sender_kind: 'seat', from_seat: 'seat:1234500000000000', body: 'Claude 帳號「主帳號」用量到上限', created: 't', auto: 'turn_failed', usage_limit: { family: 'claude', account: '主帳號', resets_at: t } });
+    const u0 = box.f({ message_id: 'q_v', sender_kind: 'seat', from_seat: 'seat:1234500000000000', body: 'x', created: 't', auto: 'turn_failed', usage_limit: { family: null, account: null, resets_at: null } });
+    const f = box.f({ message_id: 'q_w', sender_kind: 'seat', from_seat: 'seat:1234500000000000', body: '回合失敗', created: 't', auto: 'turn_failed' });
+    ok(u.body === '這個帳號本週用量已滿,' + w + ' 重置' && u0.body === '這個帳號本週用量已滿' && f.body === '回合失敗', 'reason: r40_usage_limit_words ' + JSON.stringify([u.body, u0.body, f.body])); }
   const ask = box.f({ message_id: 'q_a', sender_kind: 'system', from_seat: 'system:aibd', body: '要選哪一個?', created: 't', auto: 'council', council_kind: 'ask', council: 'cn_1', members: ['seat:1234500000000000', 'seat:6789000000000000'] });
   const ans = box.f({ message_id: 'q_b', sender_kind: 'seat', from_seat: 'seat:1234500000000000', body: '甲', created: 't', auto: 'council', council_kind: 'answer', council: 'cn_1', reply_to: 'q_a' });
   const sum = box.f({ message_id: 'q_c', sender_kind: 'seat', from_seat: 'seat:6789000000000000', body: '選甲', created: 't', auto: 'council', council_kind: 'sum', council: 'cn_1', reply_to: 'q_a' });

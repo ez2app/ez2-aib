@@ -68,6 +68,7 @@
   }
   // 讀者 / 按表情的人:真人 = r40b 的 'andy';席 = 五碼
   const who = (k) => (/^human(:|$)/.test(String(k)) ? 'andy' : code(k));
+  const limitWords = (u) => { const t = Number(u.resets_at), d = Number.isFinite(t) && t > 0 ? new Date(t * 1000) : null, z = (n) => String(n).padStart(2, '0'); return '這個帳號本週用量已滿' + (d ? ',' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ' 重置' : ''); };
   const toLocal = (p) => {
     const k = p.sender_kind, f = k === 'human' ? 'andy' : k === 'system' ? 'system' : 'seat_' + code(p.from_seat);
     const to = (p.to || []).map(code), reads = {}, RA = p.read_at && typeof p.read_at === 'object' ? p.read_at : null;
@@ -82,6 +83,8 @@
     // 遇事不決(18992 §4 thread_council):aibd 代貼的 auto:"council" 貼文 → r40b 的樣子:同一場會 m.t = council id;
     // ask 是 system:aibd 貼的,內文是 Andy 的問題 ⇒ 畫成 Andy 問(afb95 §4 建議),點名的席 = m.ask;sum = 結論;answer 靠 m.t + 引用 ask 收在同一串
     // 欄位名等 18992 定(先讀 council_kind / council / members);沒有這些欄位的 council 貼文照一般貼文畫
+    // 用量上限(18992 7b7579b28f):回合因帳號用完失敗 = auto turn_failed + usage_limit {family, account, resets_at 秒};照一般貼文畫(不新畫樣式),只換字(9ad07 12-15)
+    if (p.auto === 'turn_failed' && p.usage_limit && typeof p.usage_limit === 'object') m.body = limitWords(p.usage_limit);
     const ck = p.auto === 'council' ? String(p.council_kind || '') : '';
     if (ck && p.council) {
       m.t = String(p.council);

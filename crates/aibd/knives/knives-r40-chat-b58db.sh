@@ -63,4 +63,6 @@ k r40/r40-chat-data.js "    if (cid in MT) return MT[cid] || null;" "    if (fal
 k r40/r40-chat-data.js "m.kind = 'ask'; m.from_seat = 'andy';" "m.kind = 'ask';"
 # CK27 @ 清單關著也每次重建(perf_atpop_built_closed;aeb5c M2)
 k ws.js "${S.atOpen ? '>' + atItems(P) : 'hidden>'}" "${S.atOpen ? '>' : 'hidden>'}${atItems(P)}"
+# CK28 用量上限的貼文沒換字(r40_usage_limit_words;18992 7b7579b28f)
+k r40/r40-chat-data.js "if (p.auto === 'turn_failed' && p.usage_limit && typeof p.usage_limit === 'object') m.body" "if (false) m.body"
 [ -z "$KNIFE_MISS" ] || exit 1
