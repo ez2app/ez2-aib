@@ -16571,6 +16571,7 @@
             if (/"session\.output_(segment|paused|resumed)"/.test(blk) && S.segInfo) for (const k in S.segInfo) S.segInfo[k].dirty = true; // 段列表重讀(下一輪 loadOutSeg)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
             if (blk.includes('"type":"dev_flow.file_state"')) flowFileRead(); // 流程檔打不開了 / 又讀得到了
+            if (R40_FRAME && blk.includes('"thread.posted"') && typeof window.__r40Poke === 'function') window.__r40Poke(); // r40 對話層:有新貼文才讀整串(b58db 12-15 page-perf)
             if (R40_FRAME && blk.includes('"nav_folders.changed"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); } catch (e) { /* 外框不在就等它回前景再讀 */ } } // r40 分類夾:別的視窗改了,外框讀一次(同一條串流,不另開)
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }

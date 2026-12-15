@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# r40 對話層(feat/r40-data-b58db-1215;b58db):每一把改壞 apps/web/dist 一處,要讓 page_static 的
+# the_page_is_checked_without_a_browser(跑 ws-static)變紅;後面的 reason 是 ws-static 裡守這一處的那一條。
+# 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼。
+set -u
+umask 022
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# CK1 @ 選單的整頁 MutationObserver 又一直掛著(r40_perf_at_observer_always_on;9ad07 page-perf)
+k r40/r40-chat-data.js 'atWatch(AS.open); }); };' 'atWatch(true); }); };'
+# CK2 分隔室簽章又放 ws.js 頭像 HTML 長度(r40_perf_room_sig_html_length)
+k r40/chat-room40.js "src[s.id].querySelector('.lg')?.className||''" 'src[s.id].innerHTML.length'
+# CK3 分隔室每 400ms 重設同一個 title(r40_perf_room_title_every_tick)
+k r40/chat-room40.js '{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}' 'b.title=tip(b.dataset.rs);'
+# CK4 共同對話又每 2 秒整串讀(r40_perf_thread_pull_every_2s)
+k r40/r40-chat-data.js 'document.hidden ? 30000 : 8000' 'document.hidden ? 15000 : 2000'
+# CK5 後開好的席沒補進成員(r40_late_seat_not_member;9ad07 急件 to_not_a_member)
+k r40/r40-chat-data.js 'if (missing().length) openThread(SE).catch(' 'if (false) openThread(SE).catch('
+# CK6 @ 選單補 @seat_<16 碼>(r40_at_menu_shows_seat_id)
+k ws.js 'return nm && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };' 'return nm && !/\s/.test(nm) && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };'
+# CK7 選單多選規則壞掉:選了一位還留著「全部」(r40_at_pick_rules)
+k r40/r40-chat-data.js "else { AS.sel.delete('all'); AS.sel.has(k)" "else { AS.sel.has(k)"
+# CK8 表情又假裝按到(r40_react_fakes_a_click)
+k r40/chat-group40.js "function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}" 'function react(b){'
+# CK9 回覆不帶 reply_to(r40_reply_to_not_sent)
+k r40/r40-chat-data.js 'if (r) b.reply_to = r.id;' 'if (false) b.reply_to = r.id;'
+# CK10 資源曲線讀不到又留空黑框(r40_gauge_empty_box)
+k r40/chat-gauge13.js "if(!s.length&&!d){" "if(false&&!d){"
+[ -z "$KNIFE_MISS" ] || exit 1
