@@ -3,12 +3,15 @@
 // html 給 http 網址(r40proxy):產品 CSP 照常,這才算驗收。給檔案:document.write 換掉內建頁、要 Page.setBypassCSP,結果標「CSP 關掉」(aeb5c L1)。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+// Andy 12-15 測試資源規矩 3:不管跑完、出錯、被中止,開過的瀏覽器都關掉
+const KIDS = new Set();
+for (const ev of ['exit', 'SIGINT', 'SIGTERM', 'uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { for (const k of KIDS) { try { k.kill(); } catch {} } if (ev !== 'exit') { if (e && e.stack) console.error(e.stack); process.exit(1); } });
 const [html, accFile, out] = process.argv.slice(2);
 const acc = JSON.parse(fs.readFileSync(accFile, 'utf8')), cred = fs.readFileSync(acc.cred, 'utf8').trim();
 fs.mkdirSync(out, { recursive: true });
 const CHROME = process.env.R40_CHROME || '/Users/andyimkt/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const PORT = Number(process.env.R40_CDP_PORT || 9499), prof = fs.mkdtempSync('/tmp/r40real-prof-');
-const c = spawn(CHROME, ['--headless', '--disable-gpu', `--user-data-dir=${prof}`, `--remote-debugging-port=${PORT}`, '--lang=zh-TW', 'about:blank'], { stdio: 'ignore' });
+const c = spawn(CHROME, ['--headless', '--disable-gpu', `--user-data-dir=${prof}`, `--remote-debugging-port=${PORT}`, '--lang=zh-TW', 'about:blank'], { stdio: 'ignore' }); KIDS.add(c);
 const zz = (ms) => new Promise((r) => setTimeout(r, ms));
 let t; for (let i = 0; i < 40 && !t; i++) { await zz(250); try { t = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((x) => x.type === 'page'); } catch {} }
 const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });

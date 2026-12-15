@@ -12747,10 +12747,42 @@ lateChecks.push((async () => {
   const cd = pr('r40-chat-data.js'), cg = pr('chat-group40.js');
   const at = cd.match(/const AT = [^\n]*\n[\s\S]*?window\.__atBad = \(v\) => \{[\s\S]*?\n  \};/);
   ok(!!at, 'reason: r40_m2_atbad_missing');
-  const box = { window: {}, SE: [{ id: 'd0e06', n: 'AIB 本人核准安全工程師' }, { id: 'ab12c', n: '小明' }] };
+  const box = { window: {}, SE: [{ id: 'd0e06', n: 'AIB 本人核准安全工程師' }, { id: 'ab12c', n: '小明' }, { id: '37c47', n: 'AIB 夥伴' }] };
   vm.runInNewContext(at[0], box);
   const bad = box.window.__atBad;
   ok(bad('@seat_d0e06aaaaaaaaaaa 看一下') === '' && bad('@d0e06 看') === '' && bad('@小明 看') === '' && bad('沒有 at') === '', 'reason: r40_m2_at_seat_full_id_blocked');
+  ok(bad('新用戶第一句(不 @)') === '' && box.window.__noAt('新用戶第一句(不 @)') && bad('a @ b') === '', 'reason: r40_m2_bare_at_is_a_mention');
+  // 9ad07 12-15:@ 選單補的是名字(有空白的「@AIB 夥伴」),對話層認得、ws.js 換回 seat_id 送;同名兩席退回 seat_id
+  ok(bad('@AIB 夥伴 看一下') === '' && bad('(@AIB 夥伴)好') === '' && /@AIB 不在這一間/.test(bad('@AIB 看')), 'reason: r40_at_name_with_space_blocked ' + bad('@AIB 夥伴 看一下'));
+  {
+    const one = (h) => { const a = ws.indexOf(h); return a < 0 ? '' : ws.slice(a, ws.indexOf('\n', a) + 1); };
+    const P = [{ seat_id: 'seat_37c47104f13158c1', n: 'AIB 夥伴' }, { seat_id: 'seat_ab12c00000000000', n: '小明' }, { seat_id: 'seat_d1d1d00000000000', n: '同名 甲' }, { seat_id: 'seat_e2e2e00000000000', n: '同名 甲' }];
+    const c = { present: () => P, seatById: (k) => P.find((x) => x.seat_id === k), atName: (x) => x.n };
+    vm.runInNewContext(one('  const atWord = (k) =>') + one('  const atNorm = (text) =>') + 'this.W = atWord; this.N = atNorm;', c);
+    ok(c.W('seat_37c47104f13158c1') === 'AIB 夥伴' && c.W('seat_ab12c00000000000') === '小明' && c.W('seat_d1d1d00000000000') === 'seat_d1d1d00000000000', 'reason: r40_at_menu_shows_seat_id');
+    ok(c.N('@AIB 夥伴 看一下') === '@seat_37c47104f13158c1  看一下' && c.N('@同名 甲 好') === '@同名 甲 好' && ws.includes('  function targets(text) {\n    const raw = String(text || \'\'); text = atNorm(text);'), 'reason: r40_at_name_not_sent ' + c.N('@AIB 夥伴 看一下'));
+  }
+  // 9ad07 12-15:表情照 r40b 畫(八個),aibd 沒有 reaction ⇒ 選了說還沒接上、不改本頁資料
+  ok(cg.includes('<div class="gz-pk">${[\'👍\',\'❤️\',\'😂\',\'😮\',\'😢\',\'🙏\',\'🎉\',\'🤔\']') && cg.includes("function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}"), 'reason: r40_react_fakes_a_click');
+  // GAP 第 5 列:三個點只給「這一回合在跑」的席(usage turn_started_at → window.__turn),讀不到才退回 /now
+  ok(cg.includes("function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id))") && cg.includes("Object.keys(window.__turn||ACT).length)typing()") && cd.includes("if (r.turn_started_at) T[c] = Date.parse(r.turn_started_at)") && cd.includes("window.__turn = null"), 'reason: r40_typing_not_turn');
+  // GAP 第 8 列:人貼的圖 media_put → thread_send media;帶 @ 的也走這條;讀回不到的畫「—」
+  ok(cd.includes("const r = await act({ type: 'media_put', data_base64:") && cd.includes('putImgs(imgs).then((ids) => { b.media = ids; })') && cd.includes('m.imgs = p.media.map(String).map(imgOf)') && cg.includes('if((comp.imgs.length||comp.re)&&!window.__isAll(v)){') && !/if \(\(c\.imgs && c\.imgs\.length\)/.test(cd), 'reason: r40_paste_not_sent');
+  // aeb5c 832cd16dd L:同名手打說清楚;舊字「今晚的共同對話」拿掉
+  ok(ws.includes("if (C[b] > 1 && raw.split('@' + b).slice(1).some((t) => !/^[·・]/.test(t))) amb.add(b);") && ws.includes("say('有兩位以上叫 ' + amb.join('、') + ',這句沒送;請從 @ 選單選(名字後面有席碼),或打 @席碼', 'err')") && !ws.includes('今晚的共同對話要 @ 誰'), 'reason: r40_same_name_hint');
+  // 9ad07 12-15 急件 to_not_a_member:共同對話建好之後才開好的席要補進成員(讀串時、送出前、aibd 說不是成員時再補一次重送)
+  ok(cd.includes('if (missing().length) openThread(SE).catch(') && cd.includes("members().then(() =>") && cd.includes("if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); }") && cd.includes('const known = (L) => L.filter((s) => FULL()[s.id]);') && !cd.includes('if (tid) openThread([s])'), 'reason: r40_late_seat_not_member');
+  // Andy 12-15 @ 選單鍵盤:預設全部、方向鍵照位置移、Shift / 點一下 = 加進或拿出、Enter 補名字、Esc 關;選取規則在 vm 裡跑
+  {
+    const m = cd.match(/  const AS = \{ open: false, sel: new Set\(\), cur: '' \};[\s\S]*?\n  function atToggle\(k\) \{[\s\S]*?\n  \}/);
+    ok(!!m, 'reason: r40_at_keys_missing');
+    const b = { getComputedStyle: () => ({ display: '' }), document: {} }; vm.runInNewContext((m ? m[0] : '') + ';this.T = atToggle; this.A = AS;', b);
+    b.A.sel = new Set(['all']); b.T('s1'); const a1 = [...b.A.sel].join(); b.T('s2'); const a2 = [...b.A.sel].join(); b.T('s1'); b.T('s2'); const a3 = [...b.A.sel].join(); b.T('s1'); b.T('all'); const a4 = [...b.A.sel].join();
+    ok(a1 === 's1' && a2 === 's1,s2' && a3 === 'all' && a4 === 'all', 'reason: r40_at_pick_rules ' + [a1, a2, a3, a4].join(' | '));
+    ok(cd.includes("if (e.shiftKey) atToggle(k); else AS.sel = new Set([k]);") && cd.includes("else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); atCommit(p); }") && cd.includes("else if (e.key === 'Escape')") && cd.includes("const words = K.map((k) => (k === 'all' ? '全部' : (window.__atWord ? window.__atWord(k) : k)));") && ws.includes('window.__atWord = (k) => atWord(k); window.__atClose = () => { S.atOpen = false;'), 'reason: r40_at_keys_wiring');
+  }
+  // reply_to(18992 27552697be,afb95 N2):回覆帶 reply_to、舊 aibd 退回只送字並說明;原句找不到寫「原訊息已不在」
+  ok(cd.includes('if (r) b.reply_to = r.id;') && cd.includes("if (b.reply_to && e && e.code === 'field_not_allowed') { delete b.reply_to;") && cg.includes(`:m.re?'<div class="gz-q"><span>原訊息已不在</span></div>':''}`), 'reason: r40_reply_to_not_sent');
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }
@@ -12758,7 +12790,7 @@ lateChecks.push((async () => {
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
   // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 6 && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 10 && ws.includes('const P = present().filter(inRoom);') && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

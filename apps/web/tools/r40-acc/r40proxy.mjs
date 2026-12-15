@@ -12,7 +12,13 @@ http.createServer((q, r) => {
     const h = { ...q.headers, host: U.host }; if (h.origin) h.origin = U.origin; delete h.referer;
     const p = http.request({ host: U.hostname, port: U.port, path: q.url, method: q.method, headers: h }, (x) => { r.writeHead(x.statusCode, x.headers); x.pipe(r); });
     p.on('error', (e) => { r.writeHead(502); r.end(String(e)); });
-    q.pipe(p); return;
+    // R40_SLOW_OPEN=毫秒:thread_open 的回應晚這麼久才回(重現「共同對話還在建、席陸續開好」那一段,9ad07 12-15 急件)
+    // R40_SLOW_SEAT=毫秒:seat_open 隨機晚 0..毫秒 才送出(席陸續開好)
+    const slow = Number(process.env.R40_SLOW_OPEN || 0), slowSeat = Number(process.env.R40_SLOW_SEAT || 0);
+    if ((!slow && !slowSeat) || q.method !== 'POST') { q.pipe(p); return; }
+    const B = []; q.on('data', (d) => B.push(d)); q.on('end', () => { const b = Buffer.concat(B), t = b.toString(); const go = () => p.end(b);
+      if (slow && /"type":"thread_open"/.test(t)) setTimeout(go, slow); else if (slowSeat && /"type":"seat_open"/.test(t)) setTimeout(go, Math.random() * slowSeat); else go(); });
+    return;
   }
   const u0 = decodeURIComponent(q.url.split('?')[0].split('#')[0]), f = path.resolve(ROOT, '.' + (u0 === '/' ? '/index.html' : u0)); // 首頁 = 產品配對頁(入口走 /?to=r40)
   if (!f.startsWith(ROOT + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { r.writeHead(404); r.end('404'); return; }
