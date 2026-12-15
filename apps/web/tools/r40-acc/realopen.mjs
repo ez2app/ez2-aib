@@ -72,4 +72,4 @@ const MODE = /^https?:/.test(html) ? 'http,產品 CSP 照常' : 'document.write,
 console.log('mode:', MODE); fs.writeFileSync(`${out}/realopen.json`, JSON.stringify({ mode: MODE, html, ok, errors: errs, logs }, null, 1));
 console.log(ok.join('\n')); console.log('errors:', errs.length, errs.join('\n')); console.log('warn/error logs:', logs.length, logs.slice(0, 12).join('\n'));
 ws.close(); c.kill(); await zz(300); try { fs.rmSync(prof, { recursive: true, force: true }); } catch {}
-process.exit(0);
+process.exit(ok.some((x) => x.startsWith('FAIL')) || errs.length ? 1 : 0);
