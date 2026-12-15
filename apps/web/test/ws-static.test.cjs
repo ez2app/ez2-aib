@@ -14174,7 +14174,8 @@ lateChecks.push((async () => {
   U.dlg(); await new Promise((r) => setTimeout(r, 10));
   const h = U._html();
   ok(h.includes('<b>v1</b>') && h.includes('<b>v2</b>') && !h.includes('evil.example') && h.includes('<pre>ab &lt;i&gt;</pre>') && h.includes('這些說明沒有簽章') && (h.match(/<li/g) || []).length === 3 && h.includes('會停下 3 個開著的 AI 席') && h.includes('其中管主機的 1 個') && h.includes('data-r40updgo>按指紋升級</button>') && h.includes('data-upd="close"') && !h.includes('data-todo="ver.next"'), 'reason: r40_upd_dialog_not_ws ' + h);
-  await U._go(); await new Promise((r) => setTimeout(r, 30));
+  // 39ac5 12-16(9ad07:時段紅,四次紅一次):poll 走真的計時器(1ms)+ 兩次 await,機器忙時 30ms 等不完 ⇒ 等到「升級完成」畫出來(最多 3 秒)再斷言
+  await U._go(); for (let k = 0; k < 300 && !(calls.filter((c) => c === 'update_status').length >= 2 && U._html().includes('升級完成')); k++) await new Promise((r) => setTimeout(r, 10));
   ok(JSON.stringify(own) === '[{"type":"update_apply","body":{"backup":true}}]' && calls.filter((c) => c === 'update_status').length === 2 && /class="ok">重啟/.test(U._html()) && U._html().includes('升級完成'), 'reason: r40_upd_apply_flow ' + JSON.stringify([own, calls]) + U._html());
   ok(rd.includes("up.src = 'r40-upd.js';") && rd.includes('upDlg = window.r40upd.dlg;') && rd.includes('if (window.r40upd) updHook(); else window.__r40updHook = updHook;') && up.includes('if (window.__r40updHook) window.__r40updHook();') && !/\bdraw\(|render\(|localStorage|style=/.test(up), 'reason: r40_upd_not_hooked');
 })());
