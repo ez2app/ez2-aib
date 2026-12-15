@@ -1,5 +1,5 @@
 {
- "_": "測試座 自訂格子情境(aeb5c 12-16,DESIGN-r40-ai-slots-9ad07-1216)。at 是秒。介面照給 39ac5 的提案 q_09bfa05718cc6b7a(create / state / prefs / hover / setReduced / setHidden / view)。設計稿沒寫死、先定的兩條:做完立刻回家;3 秒內換狀態從換的那一刻重算。 有圖示的格子 view().cells[格].icon 要說用哪一份(anim / still)。「減少動態」實機驗收要用系統設定，不用 CDP 模擬。",
+ "_": "anim 照 aibd page_prefs ANIMS(hover | busy | always,18992 b24f2bc28b)。測試座 自訂格子情境(aeb5c 12-16,DESIGN-r40-ai-slots-9ad07-1216)。at 是秒。介面照給 39ac5 的提案 q_09bfa05718cc6b7a(create / state / prefs / hover / setReduced / setHidden / view)。設計稿沒寫死、先定的兩條:做完立刻回家;3 秒內換狀態從換的那一刻重算。 有圖示的格子 view().cells[格].icon 要說用哪一份(anim / still)。「減少動態」實機驗收要用系統設定，不用 CDP 模擬。",
  "scenarios": [
   {
    "name": "sl1_three_second_threshold",
@@ -806,7 +806,7 @@
       "color": 2,
       "stay": true,
       "icon": "h_err",
-      "anim": "work"
+      "anim": "busy"
      },
      {
       "id": "empty",
@@ -1087,7 +1087,7 @@
       "color": 1,
       "stay": false,
       "icon": "h_dev",
-      "anim": "work"
+      "anim": "busy"
      },
      {
       "id": "errand",
@@ -1095,7 +1095,7 @@
       "color": 2,
       "stay": true,
       "icon": "h_err",
-      "anim": "work"
+      "anim": "busy"
      },
      {
       "id": "empty",

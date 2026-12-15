@@ -129,9 +129,9 @@ test('a_slot_implementation_that_breaks_a_rule_is_caught', async () => {
     ['if (!reduced && !hidden) for (const k of (order', 'if (!hidden) for (const k of (order', 'sl8_reduced_motion_and_hidden_stop_all'],
     ['if (!reduced && !hidden) for (const k of (order', 'if (!reduced) for (const k of (order', 'sl8_reduced_motion_and_hidden_stop_all'],
     ["const m = s.anim || 'hover';", "const m = s.anim || 'always';", 'sl9_default_moves_only_on_hover'],
-    ["(m === 'work' && [...st.keys()].some((x) => homeOf(x) === k && st.get(x) !== 'idle'))", "(m === 'work')", 'sl10_moves_while_its_ai_works'],
-    // work 看的是現在站在這格的 AI(做事搬走了就不動)
-    ["(m === 'work' && [...st.keys()].some((x) => homeOf(x) === k && st.get(x) !== 'idle'))", "(m === 'work' && cells[k].seats.some((x) => st.get(x) !== 'idle'))", 'sl14_work_counts_the_ais_whose_home_it_is'],
+    ["(m === 'busy' && [...st.keys()].some((x) => homeOf(x) === k && st.get(x) !== 'idle'))", "(m === 'busy')", 'sl10_moves_while_its_ai_works'],
+    // busy 看的是現在站在這格的 AI(做事搬走了就不動)
+    ["(m === 'busy' && [...st.keys()].some((x) => homeOf(x) === k && st.get(x) !== 'idle'))", "(m === 'busy' && cells[k].seats.some((x) => st.get(x) !== 'idle'))", 'sl14_work_counts_the_ais_whose_home_it_is'],
     // 滑過的那格不先算(只由左到右)
     ["for (const k of (order.includes(hover) ? [hover, ...order.filter((x) => x !== hover)] : order)) {", "for (const k of order) {", 'sl15_the_hovered_slot_moves_first'],
     ["add: prefs ? 'ok' : 'unsupported'", "add: 'ok'", 'sl11_old_aibd_draws_no_custom_slot'],
@@ -143,7 +143,7 @@ test('a_slot_implementation_that_breaks_a_rule_is_caught', async () => {
     ["cells[k].icon = animating.includes(k) ? 'anim' : 'still';", "if (animating.includes(k)) cells[k].icon = 'anim';", 'sl12_the_still_icon_whenever_it_should_not_move'],
     // 第 4 格以上、藏起來、減少動態時畫成會動那份
     ["cells[k].icon = animating.includes(k) ? 'anim' : 'still';", "cells[k].icon = 'anim';", 'sl12_the_still_icon_whenever_it_should_not_move'],
-    // 只有 always 的格子才換靜止版,work 的格子不動時什麼都不說(只有「每格要說畫哪份」這道核得到)
+    // 只有 always 的格子才換靜止版,busy 的格子不動時什麼都不說(只有「每格要說畫哪份」這道核得到)
     ["cells[k].icon = animating.includes(k) ? 'anim' : 'still';", "cells[k].icon = animating.includes(k) ? 'anim' : s.anim === 'always' ? 'still' : undefined;", 'sl10_moves_while_its_ai_works'],
   ];
   for (const [a, b, n] of cases) has(await slMutant(a, b), n);
