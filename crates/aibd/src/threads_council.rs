@@ -448,6 +448,65 @@ mod tests {
 
     const T: &str = "t_0123456789abcdef";
 
+    /// b58db 12-15: read back, a council's posts say council_kind and council (the ask its
+    /// members); a post that is not the council's does not, whatever its item holds.
+    #[test]
+    fn a_council_post_read_back_says_which_it_is() {
+        let read = |p: &MessageRow| crate::threads::post_object(p, None, &[], &[], "human:x", true);
+        let ask = post_row(
+            T,
+            SYSTEM_KEY,
+            "system",
+            "要不要做?",
+            &[
+                ("kind", json!("ask")),
+                ("council", json!("dfcn_two")),
+                ("item_id", json!("N1")),
+                ("members", json!(["seat_a", "seat_b"])),
+            ],
+            None,
+            "council:dfcn_two",
+        )
+        .unwrap();
+        let o = read(&ask);
+        assert_eq!(
+            o["council_kind"], "ask",
+            "reason: council_kind_not_read {o}"
+        );
+        assert_eq!(o["council"], "dfcn_two", "reason: council_not_read {o}");
+        assert_eq!(
+            o["members"],
+            json!(["seat_a", "seat_b"]),
+            "reason: members_not_read {o}"
+        );
+        assert_eq!(o["auto"], AUTO);
+        let sum = post_row(
+            T,
+            "seat:seat_a",
+            "seat",
+            "結論",
+            &[
+                ("kind", json!("sum")),
+                ("council", json!("dfcn_two")),
+                ("verdict", json!("go")),
+            ],
+            Some(&ask.message_id),
+            "council:dfcn_two:sum",
+        )
+        .unwrap();
+        let o = read(&sum);
+        assert_eq!(o["council_kind"], "sum");
+        assert_eq!(o["verdict"], "go", "reason: verdict_not_read {o}");
+        // not the council's: the same item keys say nothing
+        let mut other = sum.clone();
+        other.item.insert("auto".into(), json!("turn_end"));
+        let o = read(&other);
+        assert!(
+            o.get("council_kind").is_none() && o.get("council").is_none(),
+            "reason: council_fields_on_other {o}"
+        );
+    }
+
     #[test]
     fn a_council_from_a_thread_puts_its_answers_and_end_back_once_and_calls_no_one() {
         let db = crate::messages::scratch_db();

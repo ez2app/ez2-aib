@@ -302,7 +302,17 @@ fn readers_of(pos: Option<i64>, marks: &[(String, String, i64)]) -> Vec<String> 
         .collect()
 }
 
-fn post_object(
+/// A council post's fields as the page reads them (item key, post key): `kind` is said as
+/// `council_kind`, never beside the message's own `kind` (talk_kind).
+const COUNCIL_FIELDS: [(&str, &str); 5] = [
+    ("kind", "council_kind"),
+    ("council", "council"),
+    ("members", "members"),
+    ("item_id", "item_id"),
+    ("verdict", "verdict"),
+];
+
+pub(crate) fn post_object(
     p: &MessageRow,
     pos: Option<i64>,
     deliveries: &[MessageRow],
@@ -349,6 +359,16 @@ fn post_object(
         for k in ["auto", "reply_to", "failed", "not_running", "usage_limit", "mood"] {
             if let Some(v) = p.item.get(k) {
                 m.insert(k.into(), v.clone());
+            }
+        }
+        // b58db 12-15: a council's own posts say which they are and of which council, so the
+        // page draws the meeting card (GET /api/v1/dev-flow/councils/{id}); the ask names its
+        // members, a conclusion its verdict. Only aibd writes auto: council (threads_council).
+        if p.item.get("auto").and_then(Value::as_str) == Some(crate::threads_council::AUTO) {
+            for (from, to) in COUNCIL_FIELDS {
+                if let Some(v) = p.item.get(from) {
+                    m.insert(to.into(), v.clone());
+                }
             }
         }
         // 5b560 12-08: the ids of the pictures a person posted with it
