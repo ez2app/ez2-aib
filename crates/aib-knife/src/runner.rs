@@ -1395,6 +1395,8 @@ pub enum FileVerdict {
     /// The script leaves on this system before its first knife (an [`ShItem::EndsHere`]), as
     /// bash does: nothing of it is for here, and nothing is wrong.
     NotHere,
+    /// `--precheck-only`: read, every anchor there once; nothing ran.
+    Ready,
 }
 
 impl FileVerdict {
@@ -1406,6 +1408,7 @@ impl FileVerdict {
             FileVerdict::AnchorStop(_) => "ANCHOR-STOP",
             FileVerdict::Unreadable(_) => "UNREADABLE",
             FileVerdict::NotHere => "NOT-HERE",
+            FileVerdict::Ready => "READY",
         }
     }
 }
@@ -1469,8 +1472,15 @@ pub struct FileRun {
 /// 3. the other scripts run in the order given, each command's baseline first; one red script
 ///    never stops the others (one pass finds every red).
 ///
+/// With `precheck_only` steps 1 and 2 only: a script that would run is READY.
+///
 /// `Err` only when the tree cannot be made or a process cannot be started.
-pub fn run_files(repo: &Path, files: &[String], src: &Source) -> Result<Vec<FileRun>, String> {
+pub fn run_files(
+    repo: &Path,
+    files: &[String],
+    src: &Source,
+    precheck_only: bool,
+) -> Result<Vec<FileRun>, String> {
     if *src == Source::InPlace {
         return Err("aib-knife run: from a commit or the worktree, not in place".into());
     }
@@ -1530,7 +1540,11 @@ pub fn run_files(repo: &Path, files: &[String], src: &Source) -> Result<Vec<File
                 ready.push((runs.len(), knives, controls, left_here));
                 runs.push(FileRun {
                     path: f.clone(),
-                    verdict: FileVerdict::Red,
+                    verdict: if precheck_only {
+                        FileVerdict::Ready
+                    } else {
+                        FileVerdict::Red
+                    },
                     summary: Summary::default(),
                 });
             }
@@ -1542,6 +1556,9 @@ pub fn run_files(repo: &Path, files: &[String], src: &Source) -> Result<Vec<File
                 println!("PRECHECK {} {}: {l}", r.verdict.tag(), r.path);
             }
         }
+    }
+    if precheck_only {
+        ready.clear();
     }
     for (i, knives, controls, left_here) in ready {
         let path = runs[i].path.clone();
@@ -1584,7 +1601,8 @@ pub fn run_files(repo: &Path, files: &[String], src: &Source) -> Result<Vec<File
 }
 
 /// The closing lines of `aib-knife run` and its exit code: 0 only when every script is
-/// ALL-BIT; 1 otherwise. Each kind that is not ALL-BIT is listed by name.
+/// ALL-BIT or NOT-HERE with at least one ALL-BIT (or, with `--precheck-only`, READY); 1
+/// otherwise. Each other kind is listed by name.
 pub fn report_files(runs: &[FileRun]) -> i32 {
     let mut by: BTreeMap<&'static str, Vec<&str>> = BTreeMap::new();
     for r in runs {
@@ -1592,10 +1610,11 @@ pub fn report_files(runs: &[FileRun]) -> i32 {
     }
     let n = |t: &str| by.get(t).map_or(0, Vec::len);
     println!(
-        "RUN files={} all_bit={} not_here={} red={} baseline_red={} anchor_stop={} unreadable={}",
+        "RUN files={} all_bit={} not_here={} ready={} red={} baseline_red={} anchor_stop={} unreadable={}",
         runs.len(),
         n("ALL-BIT"),
         n("NOT-HERE"),
+        n("READY"),
         n("RED"),
         n("BASELINE-RED"),
         n("ANCHOR-STOP"),
@@ -1606,7 +1625,8 @@ pub fn report_files(runs: &[FileRun]) -> i32 {
             println!("{t}: {}", v.join(" "));
         }
     }
-    if n("ALL-BIT") > 0 && n("ALL-BIT") + n("NOT-HERE") == runs.len() {
+    let all_bit = n("ALL-BIT") > 0 && n("ALL-BIT") + n("NOT-HERE") == runs.len();
+    if all_bit || (!runs.is_empty() && n("READY") == runs.len()) {
         0
     } else {
         1
@@ -2211,7 +2231,12 @@ mod tests {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        let runs = run_files(d, &files, &Source::Worktree).unwrap();
+        let pre = run_files(d, &files, &Source::Worktree, true).unwrap();
+        let v: Vec<&str> = pre.iter().map(|r| r.verdict.tag()).collect();
+        assert_eq!(v, ["READY", "READY", "ANCHOR-STOP", "READY"], "{pre:?}");
+        assert_eq!(report_files(&pre), 1);
+        assert_eq!(report_files(&pre[..2]), 0);
+        let runs = run_files(d, &files, &Source::Worktree, false).unwrap();
         let v: Vec<&str> = runs.iter().map(|r| r.verdict.tag()).collect();
         assert_eq!(v, ["ALL-BIT", "BASELINE-RED", "ANCHOR-STOP", "RED"], "{runs:?}");
         assert_eq!(runs[0].summary.bit, 1);
