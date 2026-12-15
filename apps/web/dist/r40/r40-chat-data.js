@@ -231,7 +231,7 @@
   const SHOT_SELF = '改用 ⌘⇧4(Mac)或 Win+Shift+S(Windows)截好,在輸入框貼上';
   let shooting = false, capOk = null;
   const canShot = async () => { if (capOk === null) { try { const v = await api('GET', '/api/v1/version'), a = v && v.capabilities && v.capabilities.acts; capOk = Array.isArray(a) ? a.includes('screen_capture') : false; } catch (e) { return false; } } return capOk; };
-  const shotPut = (id, u) => { IMG[id] = u; try { sessionStorage.setItem(imgKey(id), u); } catch (e) { /* 太大就只留在這一頁 */ } if (window.__compose) window.__compose.add(id); };
+  const shotPut = (id, u) => { IMG[id] = u; if (window.__compose) window.__compose.add(id); }; // 9ad07 r40w:不存瀏覽器(r40_media_read;對話頁不寫瀏覽器儲存),圖本來就在 aibd
   window.__r40Shot = async () => {
     if (shooting) return; shooting = true;
     try {

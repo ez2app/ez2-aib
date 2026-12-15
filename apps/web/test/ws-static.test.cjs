@@ -13312,10 +13312,16 @@ lateChecks.push((async () => {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
     ok(/if \(!tok\(\)\) return toPair\(\);/.test(rd) && rd.includes("location.replace('/?to=r40' + h)") && !rd.includes('請從 AIB 打開'), 'reason: r40_shell_no_token_pairs');
     ok(/e\.status === 401\) \{ try \{ sessionStorage\.removeItem\(KEY\).*?\} return toPair\(\);/.test(rd), 'reason: r40_shell_401_pairs');
-    ok(/S\.paired = true; S\.pair = null; PAIR_HOLD\.on = false;\n\s*if \(await r40Go\(\)\) return;/.test(ws), 'reason: r40_paired_goes_shell');
-    const g = ws.slice(ws.indexOf('async function r40Go()'), ws.indexOf('async function tick(force)'));
-    ok(g.includes("q.get('to') === 'r40' || inPreview()") && g.includes(".preview === true") && g.includes("q.get('home') === '1') return false") && g.includes("location.replace('/r40/shell.html')"), 'reason: r40_go_rule');
+    ok(/S\.paired = true; S\.pair = null; PAIR_HOLD\.on = false;\n\s*if \(await r40Go\(st\)\) return;/.test(ws), 'reason: r40_paired_goes_shell');
+    const g = ws.slice(ws.indexOf('async function r40Go('), ws.indexOf('async function tick(force)'));
+    // 39ac5 12-16(9ad07 轉 Andy):正式版配好也進新畫面;?home=1、子框、用戶資料夾頁的配對留在舊頁(實跑 r40Go)
+    lateChecks.push((async () => { const go = async (search, frame, st) => { const b = { went: [], URLSearchParams, R40_FRAME: frame, location: { search, replace: (u) => b.went.push(u) }, fetch: async () => { throw new Error('不該問 health'); } }; vm.createContext(b); vm.runInContext(g + '\nthis.f = r40Go;', b); const r = await b.f(st); return r + ':' + b.went.join(); };
+      const R = [await go('', false, { state: 'confirmed' }), await go('?to=r40', false, {}), await go('?home=1', false, {}), await go('', true, {}), await go('', false, { user_page: true }), await go('?x=1&home=1', false, {})];
+      ok(R.join('|') === 'true:/r40/shell.html|true:/r40/shell.html|false:|false:|false:|false:', 'reason: r40_go_rule ' + R.join('|')); })());
   }
+  // 39ac5 12-16:正式版配好就進新畫面 ⇒ 新畫面設定頁要走得到舊畫面(/?home=1),舊頁 ⚙️ 設定裡新畫面還沒有的那幾塊才找得到
+  { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+    ok(sh.includes('<section class="oldset"><h2>其他設定</h2><p>舊畫面還留著,需要時從這裡打開。</p><a class="s" href="/?home=1"'), 'reason: r40_set_old_page_link'); }
   ok(!ws.includes('data-nppop') && !ws.includes('npCustomProjs') && !ws.includes("f.id === 'np-addf'"), 'reason: np_fake_save_back');
   const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');
   ok(a > 0 && b > a, 'reason: np_lang_table_missing');
@@ -14457,7 +14463,7 @@ lateChecks.push((async () => {
       && ask.includes('開預覽「舊版」') && ask.includes('指紋 bbbbbbbbbbbb') && ask.includes('非正式區') && v1.owned[0] === 'preview_start {"id":"p2","version":"v2","sha256":"' + 'b'.repeat(64) + '","consent":true,"idempotency_key":"u"}' && v1.opened[0] === 'http://127.0.0.1:7681/r40/shell.html'
       && warn.includes('裡面開著的 2 席會全部停下') && v1.owned[1].startsWith('preview_stop {"id":"p1"') && p1.includes('已確認完全關掉,裡面的資料留著') && v1.acts.includes('preview_open') && v1.opened[1] === 'http://127.0.0.1:7681/r40/shell.html#t=x'
       && v1.owned[2] === 'preview_add {"name":"試新頁","what":"看看"}' && p2.includes('先關掉再下架') && !v2.owned.length && v3.T.pvHtml() === '' && v4.over.innerHTML.includes('只有內建頁、而且是這次親手配對的才能開非正式區') && v4.opened.length === 0, 'reason: r40_set_previews ' + JSON.stringify([v1.owned, v1.opened, v1.acts]) + p0.slice(0, 300));
-    ok(sp.includes("'S32'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}</div></div></div>`;") && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
+    ok(sp.includes("'S32'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}<section class=\"oldset\">") /* 9ad07 r40w:39ac5 S33 接在 r40set 後面 */ && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
   // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
   { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');
     const sx = { window: {}, Date, Math, Number, String, Array, Map, Set, Promise }; sx.window = sx; vm.createContext(sx); vm.runInContext(sa, sx);
@@ -14728,12 +14734,12 @@ lateChecks.push((async () => {
   const s3 = shotBox({ acts: ['screen_capture'], act: async () => { const e = new Error('x'); e.code = 'screen_permission_needed'; throw e; } }); await s3.shot();
   const s4 = shotBox({ acts: [] }); await s4.shot();
   const s5 = shotBox({ acts: ['screen_capture'], act: async () => ({ media_id: 'md_x12345', data_base64: '<svg>' }) }); await s5.shot();
-  ok(s1.added.join() === 'md_abc123' && s1.IMG.md_abc123 === 'data:image/png;base64,' + PNG && s1.ss['r40img:md_abc123'] === s1.IMG.md_abc123 && s1.said.pop() === '截圖放進來了,送出時一起送'
+  ok(s1.added.join() === 'md_abc123' && s1.IMG.md_abc123 === 'data:image/png;base64,' + PNG && Object.keys(s1.ss).length === 0 /* 9ad07 r40w:不存瀏覽器(r40_media_read) */ && s1.said.pop() === '截圖放進來了,送出時一起送'
     && s2.added.length === 0 && s2.said.pop() === '已取消截圖' && s3.added.length === 0 && /^err:截圖要先在系統設定打開 AIB/.test(s3.said.pop())
     && s4.added.length === 0 && /^err:這裡還不能直接截圖:改用 ⌘⇧4/.test(s4.said.pop()) && s5.added.length === 0 && /^err:截圖沒成功\(AIB 沒回圖\)/.test(s5.said.pop()), 'reason: r40_grp_shot_flow ' + JSON.stringify([s1.added, s1.said, s2.said, s3.said, s4.said, s5.said]));
   // putImgs:截圖鈕那張已經在 aibd(media_id)⇒ 不再 media_put
-  { const b = { n: 0, IMG: { md_abc123: 'data:image/png;base64,' + PNG }, imgKey: (id) => id, sessionStorage: { setItem() {} }, act: async () => { b.n++; return { media_id: 'md_new0001' }; } }; vm.createContext(b);
-    vm.runInContext('const SHOT_ID = /^[A-Za-z0-9_-]{6,80}$/;\n' + cd.slice(cd.indexOf('  async function putImgs(L) {'), cd.indexOf('  const imgOf = ')) + '\nthis.put = putImgs;', b);
+  { const b = { n: 0, SRCID: new Map(), IMG: { md_abc123: 'data:image/png;base64,' + PNG }, imgKey: (id) => id, sessionStorage: { setItem() {} }, act: async () => { b.n++; return { media_id: 'md_new0001' }; } }; vm.createContext(b);
+    vm.runInContext('const SHOT_ID = /^[A-Za-z0-9_-]{6,80}$/;\n' + cd.slice(cd.indexOf('  async function putImgs(L) {'), cd.indexOf('  /* 讀回貼文上的圖')) + '\nthis.put = putImgs;', b); // 9ad07 r40w:18992 的讀回圖放在 putImgs 和 imgOf 之間,只切 putImgs
     const ids = await b.put(['md_abc123', 'data:image/png;base64,' + PNG]).catch((e) => ['ERR ' + e.message]), bad = await b.put(['shot']).then(() => 'ok', (e) => e.message);
     ok(ids.join() === 'md_abc123,md_new0001' && b.n === 1 && bad === '這張圖讀不到', 'reason: r40_grp_shot_put_again ' + JSON.stringify([ids, b.n, bad])); }
   // __say:圖存不進去 / aibd 不收圖 ⇒ 字照送;只有圖 ⇒ 沒送

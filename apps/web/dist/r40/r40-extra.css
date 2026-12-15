@@ -96,3 +96,6 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40pvst.nw{color:var(--gold);border-color:currentColor}
 .r40pvwarn{margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid #f0b429;font-size:13px}
 .r40pvf input{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;min-width:0;flex:1}
+/* 39ac5 12-16:設定頁「打開舊畫面」是連結,長得跟旁邊的按鈕一樣(不要藍字底線) */
+.oldset a.s{color:inherit;text-decoration:none;cursor:pointer}
+.oldset a.s:hover{text-decoration:none}

@@ -16967,16 +16967,16 @@
       render();
     } catch (e) { /* 下一輪再看 */ } finally { VER.busy = false; }
   }
-  // R40-0(9ad07 12-15,Andy 要從預覽「打開」直接進 r40):這一頁配好之後,r40 外框叫回來的(?to=r40)或這是預覽版 ⇒ 換到 /r40/shell.html。
-  // 正式版要不要也這樣,等預覽驗過再定;?home=1 留在這一頁。子框(R40_FRAME)不跳
-  async function r40Go() {
+  // R40-0(9ad07 12-15,Andy 要從預覽「打開」直接進 r40):這一頁配好之後 ⇒ 換到 /r40/shell.html(同分頁,憑證跟著 sessionStorage 走)。
+  // 39ac5 12-16(9ad07 轉 Andy:正式版打開首頁還是舊畫面):正式版也跳,不再只認 ?to=r40 與預覽版。
+  // 留在這一頁的:?home=1(要看舊畫面);子框(R40_FRAME,新畫面裡的對話框);用戶資料夾頁的配對(只能叫安全模式、讀不到本文,新畫面讀不到它要的資料)
+  async function r40Go(st) {
     if (R40_FRAME || typeof location === 'undefined') return false;
     const q = new URLSearchParams(location.search || '');
     if (q.get('home') === '1') return false;
-    let go = q.get('to') === 'r40' || inPreview();
-    if (!go) { try { const r = await fetch('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); go = r.ok && (await r.json()).preview === true; } catch (e) { /* 讀不到就留在這一頁 */ } }
-    if (go) location.replace('/r40/shell.html');
-    return go;
+    if (st && st.user_page) return false;
+    location.replace('/r40/shell.html');
+    return true;
   }
   async function tick(force) {
     if (PAIRING.shortcutChecking) return;
@@ -16994,7 +16994,7 @@
         if (st.state !== 'confirmed') { dropToken(); S.pair = { view: 'code', msg: '配對' + (st.state === 'expired' ? '已過期' : '已取消') + ',請重新輸入配對碼' }; return; }
         if (st.user_page) { S.banner = '這是用戶資料夾頁的配對:只能叫安全模式的席,讀不到本文'; S.bannerKind = 'err'; }
         S.paired = true; S.pair = null; PAIR_HOLD.on = false;
-        if (await r40Go()) return; // R40-0:預覽版配好就進 r40 外框(同分頁,憑證跟著 sessionStorage 走)
+        if (await r40Go(st)) return; // R40-0:配好就進 r40 外框(正式版也是;?home=1、子框、用戶資料夾頁留下)
         // §19e(Andy 20:5x「直接進畫面?或著有進度條說明?」):先畫框架,資料到一塊補一塊;串流當下就連,不等 2 秒定時器
         if (!PUSH.started && !PUSH.off) { PUSH.started = true; pushLoop(); }
         S.boot = S.boot || { at: Date.now() };

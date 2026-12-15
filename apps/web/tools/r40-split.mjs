@@ -215,6 +215,9 @@ js = once(js, "find?'':`<div class=\"sec\"><b>固定</b>", "find?'':`${PJ.length
 js = once(js, "const s=d.pj?S.ps:S.as,k=d.pj||d.ai;t.checked?s.add(k):s.delete(k);draw()}", "const s=d.pj?S.ps:S.as,k=d.pj||d.ai;t.checked?s.add(k):s.delete(k);if(d.ai)S.auto?.delete(k);draw()}", 'S31d');
 // S32(b58db 12-16,9ad07 派工:舊頁 ⚙️ 設定的本人確認方式 / 自動接續上限 / AI 互傳上限 / 結束 AIB / 預覽清單搬進新畫面):設定頁最下面接 r40-set.js 畫的那一塊。r40-set 沒載好就不畫
 js = once(js, '完全權限</button></div></section></div></div></div>`;', '完全權限</button></div></section>${window.r40set?window.r40set.html():\'\'}</div></div></div>`;', 'S32');
+// S33(39ac5 12-16,9ad07 合 r40w:正式版配好就進新畫面,R19 舊頁還要走得到):設定頁最下面、b58db 那一塊(S32)後面接「其他設定 → 打開舊畫面」(/?home=1,同分頁、憑證照樣在)。
+//   四塊(本人確認方式等)b58db 已搬進新畫面,所以這裡只說舊畫面還在,不說「還在舊畫面」
+js = once(js, "${window.r40set?window.r40set.html():''}", "${window.r40set?window.r40set.html():''}<section class=\"oldset\"><h2>其他設定</h2><p>舊畫面還留著,需要時從這裡打開。</p><a class=\"s\" href=\"/?home=1\" data-st=\"display:inline-block;margin-top:12px\">打開舊畫面</a></section>", 'S33');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
