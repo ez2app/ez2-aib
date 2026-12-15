@@ -281,7 +281,7 @@ k ws.js "  const R40_EZ = R40_FRAME && document.documentElement.dataset.part ===
 # CK135 打開整頁不接 Ez2 那一框(r40_ez_page)
 k r40/r40-data.js "if (k === 'host') window.r40host.full();" ""
 # CK141 藍沒配 39ac5 的 --gold3(r40_look_accent_set;9ad07 佈景補色)
-k r40/r40-extra.css "--gold2:#8ac2ff;--gold3:#3596e7;" "--gold2:#8ac2ff;"
+k r40/r40-extra.css "#4da6ff;--gold2:#8ac2ff;--gold3:#3596e7;" "#4da6ff;--gold2:#8ac2ff;"
 # CK142 小工具列的框線寫死金色(r40_look_accent_set)
 k r40/widgets/r40-widgets.css ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);" ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;"
 # CK143 舊頁帳號框的幾位在用不照 seat_running 數(ar_using_seat_running;9ad07 12-15 舊頁客戶還在用)
@@ -333,11 +333,11 @@ k r40/widgets/r40-widgets.css ".gs .cbc[data-tl=\"2\"] .g{--gc:#ff6257}" ".gs .c
 # CK166 以前存的 🌡 溫度沒併進曲線那格(r40_widget_bad_prefs)
 k r40/widgets/r40-widgets.js "(x === 'temperature' ? 'g:temp' : x)" "x"
 # CK167 藍沒配 39ac5 的膠囊底 --gold-cap(頁籤 / 小工具列底還是金棕)(r40_look_accent_set;9ad07 12-15 佈景變數 dd2e56014)
-k r40/r40-extra.css "--gold-hov:#132435;--gold-cap:#0a1218;" "--gold-hov:#132435;"
+k r40/r40-extra.css "#01182d;--gold-hov:#132435;--gold-cap:#0a1218;" "#01182d;--gold-hov:#132435;"
 # CK168 綠沒配 --gold-arrow(▲ 還是金色)(r40_look_accent_set)
 k r40/r40-extra.css ";--gold-arrow:#68d39a}" "}"
 # CK169 淺色藍的深字沒換(還是深金)(r40_look_css)
-k r40/r40-extra.css "--gold-ink:#fff;--gold-tx:#1a56a8}" "--gold-ink:#fff}"
+k r40/r40-extra.css "#fff;--gold-ink:#fff;--gold-tx:#1a56a8}" "#fff;--gold-ink:#fff}"
 # CK170 算力來源小標不照實際上色(到上限 / 快用完也畫綠)(r40_src_tag_kinds;9ad07 SPEC-host-plugin-seat-source A)
 k r40/r40-src.js "const st = atLimit(a) ? 'lim' : away || nearLimit(a) ? 'warn' : 'ok';" "const st = 'ok';"
 # CK171 讀不到這一席的來源還留一個空小標的位子不藏(r40_src_unknown_hidden)
@@ -535,6 +535,7 @@ k r40/r40-slotpal.js "@media (prefers-reduced-motion:reduce){*{animation:none!im
 # CK267 圖示線條色不核就放進 SVG(r40_slotpal_icons)
 k r40/r40-slotpal.js "const c = typeof color === 'string' && HEX.test(color) ? color : '#e9e6dc';" "const c = String(color);"
 # CK268 「AI 在做什麼」那排沒有卡住提醒的角標位子(r40_rooms_badge)
+#   這把切的是產生出來的 dist,先撞到 r40_regen_equals_dist。源頭驗法(b58db 12-16):把 r40-chat.mjs C30 的替換字改成不插角標 → 跑 r40-chat.mjs 重產 → r40-regen 回 ok → ws-static 紅的只有 r40_rooms_badge(驗完還原)
 k r40/chat-room40.js "b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}" "b.append(i,c);"
 # CK269 角標沒對齊頭像格(r40_rooms_badge)
 k r40/r40-extra.css ".rmb>.r40bdg{right:calc(50% - var(--d) / 2 - 6px);top:-5px}" ""
