@@ -115,6 +115,10 @@
     const ow = document.createElement('script');
     ow.src = 'r40-owner.js';
     document.body.append(ow);
+    // 雙擊頭像的面板:開啟本席 / 關閉本席(r40-seat.js,用上面的本人驗證)
+    const sw = document.createElement('script');
+    sw.src = 'r40-seat.js';
+    document.body.append(sw);
     const s = document.createElement('script');
     s.src = 'shell.js';
     s.onload = () => { try { afterShell(); } catch (e) { console.error('r40 afterShell', e); } };

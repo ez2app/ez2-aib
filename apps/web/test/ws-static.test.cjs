@@ -13352,4 +13352,39 @@ lateChecks.push((async () => {
   ok(ac.includes("let key = String(kin.value || '').trim(); kin.value = '';") && (ac.match(/delete body\.key;/g) || []).length >= 3 && !/console\.[a-z]+\([^)]*key/.test(ac), 'reason: r40_acct_key_kept');
   ok(ac.includes("const g2 = d2.querySelector('[data-r40acgo]'); g2.disabled = false; g2.textContent = '加入(要本人驗證)';"), 'reason: r40_acct_retry_stuck');
 })());
+// r40 單擊頭像 / 左欄 AI 要真的換到那一席(Andy 12-15 實測 r40r;b58db C25):真的 ws.js 的席鈕是完整 seat_id,r40b 假稿是 seat_<五碼>
+{
+  const fr = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-frame40.js'), 'utf8'), gen = fs.readFileSync(path.join(__dirname, '../tools/r40-chat.mjs'), 'utf8');
+  const m = fr.match(/document\.querySelector\(id\?`([^`]+)`/), sel = m ? m[1].replace('${id}', '41eda') : '';
+  ok(sel === '.pp [data-openseat^="seat_41eda"]' && gen.includes("'C25'"), 'reason: r40_go_full_seat_id ' + sel);
+}
+// r40 雙擊面板的「開啟本席 / 關閉本席」(r40-seat.js,b58db 12-15;Andy 加的):只亮該亮的那顆、先確認窗才送、act 形狀
+lateChecks.push((async () => {
+  const sw = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-seat.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const mk = (run) => {
+    const B = run ? [{ ds: { stop: 'se1' }, sel: '[data-stop]' }] : [{ ds: { restart: 'seat_41eda0123456789a' }, sel: '[data-restart]' }];
+    const btn = (b) => ({ dataset: b.ds, disabled: false, matches: (q) => q === b.sel, closest: () => null });
+    const H = {}, acts = [], box = { innerHTML: '', querySelector: (q) => (q === '[data-r40pw="no"]' ? { focus() {} } : q === '.box.sp .spa' ? null : null) };
+    const ctx = { window: {}, S: { sp: '41eda' }, spBtns: () => B.map(btn), setTimeout: (f) => setTimeout(f, 1), Date, Promise, String, Math, crypto: { randomUUID: () => 'u1' },
+      MutationObserver: function () { this.observe = () => {}; },
+      document: { readyState: 'complete', getElementById: () => box, querySelector: () => null, addEventListener: (t, f) => { H[t] = f; } } };
+    ctx.window.r40owner = { act: async (t, b) => { acts.push([t, b]); return {}; }, said: () => '' };
+    ctx.window.crypto = ctx.crypto;
+    vm.createContext(ctx); vm.runInContext(sw, ctx);
+    const tap = (d) => H.click({ target: { closest: () => ({ dataset: d }) }, preventDefault() {}, stopImmediatePropagation() {} });
+    return { ctx, box, acts, tap };
+  };
+  const a = mk(true), sa = a.ctx.window.r40seat.state();
+  ok(sa.run && sa.session === 'se1' && sa.canStop && !sa.canGo, 'reason: r40_seat_power_lit ' + JSON.stringify(sa));
+  const b = mk(false), sb = b.ctx.window.r40seat.state();
+  ok(!sb.run && sb.canGo && !sb.canStop && sb.seat === 'seat_41eda0123456789a', 'reason: r40_seat_power_lit ' + JSON.stringify(sb));
+  a.tap({ r40pw: 'close' });
+  const askOk = a.acts.length === 0 && a.box.innerHTML.includes('<div class="ov"><div class="sys" role="dialog"') && a.box.innerHTML.includes('關閉後這位 AI 手上的工作會停下,沒寫交接的進度可能遺失。確定關閉?');
+  a.tap({ r40pw: 'yes', k: 'close' }); await new Promise((r) => setTimeout(r, 20));
+  b.tap({ r40pw: 'open' }); const askOk2 = b.acts.length === 0 && b.box.innerHTML.includes('要開啟這位 AI 嗎?');
+  b.tap({ r40pw: 'yes', k: 'open' }); await new Promise((r) => setTimeout(r, 20));
+  ok(askOk && askOk2, 'reason: r40_seat_power_no_confirm');
+  ok(JSON.stringify(a.acts[0]) === '["session_stop",{"session_id":"se1"}]' && JSON.stringify(b.acts[0]) === '["seat_restart",{"seat_id":"seat_41eda0123456789a","idem_key":"u1"}]', 'reason: r40_seat_power_act_shape ' + JSON.stringify([a.acts, b.acts]));
+  ok(rd.includes("sw.src = 'r40-seat.js';") && sw.includes("${s.run || !s.canGo || busy ? 'disabled' : ''}>開啟本席") && sw.includes("${!s.run || !s.canStop || busy ? 'disabled' : ''}>關閉本席"), 'reason: r40_seat_power_lit (static)');
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

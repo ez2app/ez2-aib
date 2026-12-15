@@ -109,4 +109,10 @@ k r40/r40-owner.js "else if (st !== 'approved') continue;" ""
 k r40/r40-owner.js "else if (st === 'denied' || st === 'expired') throw" "else if (st === 'expired') throw"
 # CK50 金鑰留在輸入框(r40_acct_key_kept)
 k r40/r40-acct.js "let key = String(kin.value || '').trim(); kin.value = '';" "let key = String(kin.value || '').trim();"
+# CK51 單擊頭像 / 左欄找不到真的 ws.js 席鈕(完整 seat_id)⇒ 沒換到那一席(r40_go_full_seat_id;Andy 12-15 r40r)
+k r40/chat-frame40.js '.pp [data-openseat^="seat_${id}"]' '.pp [data-openseat="seat_${id}"]'
+# CK52 關閉本席不先跳確認窗就送(r40_seat_power_no_confirm)
+k r40/r40-seat.js "if (k === 'open' || k === 'close') ask(k);" "if (k === 'open' || k === 'close') { ask(k); run(k); }"
+# CK53 在跑的席也亮「開啟本席」(r40_seat_power_lit)
+k r40/r40-seat.js "const B = btns(), st = B.find(isStop), go = B.find(isGo);" "const B = btns(), st = null, go = B.find(isGo);"
 [ -z "$KNIFE_MISS" ] || exit 1
