@@ -147,7 +147,6 @@ k ws.js "        if (tuOn && lastTx) lastTx.tu = tuOn;" "        if (false) last
 k ws.js "(key ? '🔑 ' : '👤 ')" "'🔑 '"
 # CK69 沒有用量也畫「0 token」(turn_usage_drawn_without_it)
 k ws.js "    if (!sum) return '';" ""
-[ -z "$KNIFE_MISS" ] || exit 1
 # CK70 收起的卡那一行沒有 token(turn_usage_on_folded_card;9ad07 12-15)
 k ws.js $'${open ? \'\' : tuHtml(tu)}<span class="msg-chv"' '<span class="msg-chv"'
 # CK71 aibd 有 output_max_bytes 也不帶(out_max_bytes_first;18992 435d715767 R2)
@@ -586,3 +585,6 @@ k r40/r40-chat-data.js ">照結論開工</button>" ">照結論走</button>"
 k r40/chat-group40.js "id==='system'?'AIB':(seat(id)" "(seat(id)"
 # CK290 按「照結論開工」順便把開會卡收成一行(只 stopPropagation,同在 document 捕獲的 chat-group40 照樣收泡泡)(r40_council_review_no_fold)
 k r40/r40-chat-data.js 'e.preventDefault(); e.stopImmediatePropagation();' 'e.preventDefault(); e.stopPropagation();'
+# 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
+if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-r40-chat-b58db: 全咬"
