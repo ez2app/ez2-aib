@@ -53,6 +53,13 @@ pub const DISABLE: &str = "acct_disable";
 /// A disabled account used again: the owner's fingerprint, as `acct_use`.
 pub const ENABLE: &str = "acct_enable";
 pub const OP_ENABLE: &str = "acct.enable";
+/// 「Key 優先」(Andy 12-15 全面切 Key、訂閱備用; GUIDE-all-apikey-18992-1215 C): `{provider,
+/// on}`. On: a subscription that frees is not moved back before the keys, nor are seats bound
+/// back to it ([`reclaim_oauth_in_book`]); nor does a turn on it put it first
+/// ([`promote_in_book`]). It spends the keys first, so on takes the owner's fingerprint; off
+/// only lowers that, so none.
+pub const KEYS_FIRST: &str = "acct_keys_first";
+pub const OP_KEYS_FIRST: &str = "acct.keys_first";
 /// What is refused for an account the owner disabled.
 pub const DISABLED: &str = "account_disabled";
 /// One family's own logout (afb95 B, 5b560 12-09): its fixed args and the login file it ends.
@@ -280,6 +287,10 @@ pub struct Book {
     /// conversation's whole cost; [`reset_spend_once`]); there, it is never cleared again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_reset_v2: Option<SpendReset>,
+    /// The families whose keys go first ([`KEYS_FIRST`]); none: a subscription that frees is
+    /// taken back first, as before. An older aibd drops it when it writes (then: as before).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub keys_first: std::collections::BTreeSet<String>,
 }
 
 /// When the key spend was cleared, and why ([`Book::spend_reset_v2`]).
@@ -1149,6 +1160,10 @@ pub fn reclaim_oauth_in_book(
     usable_fn: impl Fn(&str) -> bool,
 ) -> Option<String> {
     family(family_name)?;
+    // 「Key 優先」: the keys stay first and their seats on them; a subscription is the backup
+    if book.keys_first.contains(family_name) {
+        return None;
+    }
     let mut ord = book.ordered(family_name);
     let top = ord.first()?.clone();
     let top_is_key = book.account(&top).is_some_and(|a| a.method == "api_key");
@@ -1457,7 +1472,12 @@ pub fn promote_in_book(book: &mut Book, family_name: &str, acct_id: &str, now_ts
         return false;
     }
     let mut changed = false;
-    if ord.first().map(String::as_str) != Some(acct_id) {
+    // 「Key 優先」: a subscription that ran a turn is not put before the keys (its seats on a
+    // full account still go to it below)
+    let oauth = acct_id == first_id(family_name)
+        || book.account(acct_id).is_some_and(|a| a.method == "oauth");
+    let stays = oauth && book.keys_first.contains(family_name);
+    if !stays && ord.first().map(String::as_str) != Some(acct_id) {
         ord.retain(|x| x != acct_id);
         ord.insert(0, acct_id.to_owned());
         book.order.insert(family_name.to_owned(), ord);
@@ -3026,6 +3046,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
             "earliest_reset": if all_full { book.pick(name, t).err() } else { None },
             "oauth_earliest_reset": oauth_earliest_reset,
             "last_relay": book.last_relay.get(*name).cloned(),
+            // 「Key 優先」 on for this family
+            "keys_first": book.keys_first.contains(*name),
         }));
     }
     // each seat with an order of its own: as kept (ids no longer accounts left out) and as used
@@ -4240,6 +4262,97 @@ pub async fn use_act(st: AppState, body: Value, by: String) -> Response {
     Json(json!({"done": true})).into_response()
 }
 
+/// `acct_keys_first`'s body: `(provider, on, ticket)`.
+pub fn asked_keys_first(body: &Value) -> Option<(String, bool, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "provider" | "on" | "ticket"))
+    {
+        return None;
+    }
+    let ticket = match o.get("ticket") {
+        None => None,
+        Some(t) => Some(t.as_str()?.to_owned()),
+    };
+    Some((
+        o.get("provider")?.as_str()?.to_owned(),
+        o.get("on")?.as_bool()?,
+        ticket,
+    ))
+}
+
+/// 「Key 優先」 of `family_name` set to `on` in `b`: whether it changed.
+pub fn set_keys_first(b: &mut Book, family_name: &str, on: bool) -> bool {
+    if on {
+        b.keys_first.insert(family_name.to_owned())
+    } else {
+        b.keys_first.remove(family_name)
+    }
+}
+
+/// `acct_keys_first {provider, on}`: on asks the owner's fingerprint (the keys are spent first);
+/// off does not (it only lowers that). A family with no key accounts may not be put on.
+pub async fn keys_first_act(st: AppState, body: Value, by: String) -> Response {
+    if accounts_are_parents() {
+        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);
+    }
+    let Some((provider, on, ticket)) = asked_keys_first(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_keys_first");
+    };
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    if !family(&provider).is_some_and(|f| f.api_key) {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let book = read_book(&home);
+    if book.keys_first.contains(&provider) == on {
+        return crate::repos::nothing_to_do(if on {
+            "keys_first_already"
+        } else {
+            "keys_first_off_already"
+        });
+    }
+    if on {
+        let keys = book
+            .accounts
+            .iter()
+            .any(|a| a.family == provider && a.method == "api_key");
+        if !keys {
+            return refuse(StatusCode::CONFLICT, "no_key_account");
+        }
+        // the ticket binds the family (afb95 A, as acct_use)
+        let ask = crate::owner_ok::Ask {
+            category: aib_approve::category::Category::Command,
+            operation: OP_KEYS_FIRST,
+            resource: format!("{provider} 的席先用 API Key,訂閱只當備用"),
+            params: serde_json::to_vec(&json!({"provider": provider, "on": true}))
+                .unwrap_or_default(),
+            by: by.clone(),
+        };
+        let Some(ticket) = ticket else {
+            let shown = json!([{"k": "家", "v": provider}, {"k": "改成", "v": "Key 優先"},
+                {"k": "", "v": "訂閱恢復時不再自動搬回第一、席不改綁回訂閱;Key 照順序用完才接訂閱"}]);
+            return asked_with_ticket(&ask, shown).0;
+        };
+        if !crate::owner_ok::approved_for(&ticket, &ask) {
+            return crate::repos::not_approved();
+        }
+    }
+    if with_book(&home, |b| set_keys_first(b, &provider, on)).is_err() {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.keys_first",
+        json!({"provider": provider, "on": on, "by": by}),
+    )
+    .await;
+    Json(json!({"done": true, "keys_first": on})).into_response()
+}
+
 /// The live seats whose program runs account `id` now (the account it started with; else the
 /// book's): the seats the page lists when `id` is disabled.
 pub fn seats_on_account(book: &Book, live: &[String], id: &str) -> Vec<String> {
@@ -5197,6 +5310,131 @@ mod tests {
         ctx_file_written("seat_t2a_ctx", f.clone());
         turn_ended("seat_t2a_ctx", None);
         assert!(!f.exists(), "reason: context_file_kept");
+    }
+
+    /// 「Key 優先」(Andy 12-15 全面切 Key、訂閱備用; GUIDE-all-apikey C): on, a subscription
+    /// that frees is not put back before the keys nor its seats bound back to it, and a turn on
+    /// it does not put it first (a seat on a full key still goes on with it); off, as before.
+    /// The book keeps it; an older book reads as off.
+    #[test]
+    fn keys_first_keeps_the_keys_first_and_the_subscription_as_the_backup() {
+        let key = Account {
+            method: "api_key".into(),
+            ..acct("claude:k1", "Key-Ez2APP")
+        };
+        let mut b = Book::default();
+        b.accounts.push(key);
+        b.accounts.push(acct("claude:o1", "GMAIL"));
+        b.order.insert(
+            "claude".into(),
+            vec![
+                "claude:k1".into(),
+                "claude:o1".into(),
+                "claude:first".into(),
+            ],
+        );
+        b.seats.insert("seat_a".into(), "claude:k1".into());
+        b.limits
+            .insert("claude:first".into(), Limit { until: 9_999 });
+        // off: the subscription that freed is taken back first, and the seat with it
+        let mut off = b.clone();
+        assert_eq!(
+            reclaim_oauth_in_book(&mut off, "claude", 100, |_| true).as_deref(),
+            Some("claude:o1")
+        );
+        assert_eq!(off.ordered("claude")[0], "claude:o1");
+        assert_eq!(off.seats["seat_a"], "claude:o1");
+        // on: nothing moves
+        let mut on = b.clone();
+        assert!(set_keys_first(&mut on, "claude", true));
+        assert!(
+            !set_keys_first(&mut on, "claude", true),
+            "reason: set_twice_changed"
+        );
+        assert_eq!(
+            reclaim_oauth_in_book(&mut on, "claude", 100, |_| true),
+            None,
+            "reason: reclaimed_with_keys_first"
+        );
+        assert_eq!(
+            on.ordered("claude")[0],
+            "claude:k1",
+            "reason: reclaimed_with_keys_first"
+        );
+        assert_eq!(on.seats["seat_a"], "claude:k1", "reason: seat_bound_back");
+        // the key at its limit: its seat goes on with the subscription, which stays behind it
+        on.limits.insert("claude:k1".into(), Limit { until: 9_999 });
+        assert!(promote_in_book(&mut on, "claude", "claude:o1", 100));
+        assert_eq!(
+            on.ordered("claude")[0],
+            "claude:k1",
+            "reason: subscription_put_first"
+        );
+        assert_eq!(
+            on.seats["seat_a"], "claude:o1",
+            "reason: full_seat_not_moved"
+        );
+        // off: a turn on the subscription puts it first, as before
+        let mut was = b.clone();
+        was.limits
+            .insert("claude:k1".into(), Limit { until: 9_999 });
+        assert!(promote_in_book(&mut was, "claude", "claude:o1", 100));
+        assert_eq!(was.ordered("claude")[0], "claude:o1", "reason: off_changed");
+        // kept in the book, read back; a book without it is off
+        let mut kept = b.clone();
+        set_keys_first(&mut kept, "claude", true);
+        let j = serde_json::to_string(&kept).unwrap();
+        let back: Book = serde_json::from_str(&j).unwrap();
+        assert!(back.keys_first.contains("claude"), "reason: not_kept");
+        assert!(!serde_json::to_string(&b).unwrap().contains("keys_first"));
+        assert!(set_keys_first(&mut kept, "claude", false));
+        assert!(kept.keys_first.is_empty(), "reason: not_turned_off");
+        // the act's body: provider and on, nothing else
+        assert_eq!(
+            asked_keys_first(&json!({"type": KEYS_FIRST, "provider": "claude", "on": true})),
+            Some(("claude".to_owned(), true, None))
+        );
+        assert_eq!(
+            asked_keys_first(&json!({"type": KEYS_FIRST, "provider": "claude"})),
+            None
+        );
+        assert_eq!(
+            asked_keys_first(
+                &json!({"type": KEYS_FIRST, "provider": "claude", "on": true, "x": 1})
+            ),
+            None
+        );
+    }
+
+    /// 「Key 優先」 on spends the keys first: the owner is asked before it is written; off is
+    /// not asked; only the built-in page in this pairing sets it.
+    #[test]
+    fn keys_first_on_asks_the_owner_and_only_the_built_in_page_sets_it() {
+        let src = include_str!("account_relay.rs");
+        let at = src
+            .find("pub async fn keys_first_act(")
+            .expect("reason: no_act");
+        let f = &src[at..at + src[at..].find("\n}\n").expect("end")];
+        let on = f.find("    if on {\n").expect("reason: on_not_asked");
+        let ask = f
+            .find("approved_for(&ticket, &ask)")
+            .expect("reason: on_not_asked");
+        let write = f
+            .find("set_keys_first(b, &provider, on)")
+            .expect("reason: not_written");
+        assert!(on < ask && ask < write, "reason: written_before_asked");
+        let page = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = page
+            .find("        Some(crate::account_relay::KEYS_FIRST) => {")
+            .expect("reason: no_arm");
+        let arm = &page[at..at + page[at..].find("\n        }\n").expect("end")];
+        let gate = arm
+            .find("held_as_user_page(&page).await || page.carried")
+            .expect("reason: set_before_the_gate");
+        assert!(
+            gate < arm.find("keys_first_act(st, body, by)").expect("act"),
+            "reason: set_before_the_gate"
+        );
     }
 
     /// 用量上限 §3 (afb95 r1): a preview gets the parent's OAuth accounts only, their order,

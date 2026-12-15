@@ -134,6 +134,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::ORDER,
     crate::account_relay::LOGOUT,
     crate::account_relay::USE,
+    crate::account_relay::KEYS_FIRST,
     crate::account_relay::DISABLE,
     crate::seat_skills::LIST,
     crate::account_relay::ENABLE,
@@ -1494,6 +1495,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::account_relay::use_act(st, body, by).await;
+        }
+        // 「Key 優先」 (Andy 12-15): the built-in page in this pairing only; on, then the owner's
+        // fingerprint (the keys are spent first)
+        Some(crate::account_relay::KEYS_FIRST) => {
+            let keys_first_not_from_this_page = held_as_user_page(&page).await || page.carried;
+            if keys_first_not_from_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "keys first is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::keys_first_act(st, body, by).await;
         }
         // a seat's own slash commands and skills (DESIGN-seat-skills): the built-in page only,
         // never a user folder page (a description may name a project's path); read only
