@@ -112,9 +112,6 @@ pub enum Rel {
     PreviewEnded,
     /// `previews/<id>/ctlweb-*.log` older than a day.
     PreviewLog,
-    /// `~/wt.noindex/*.bundle`: a branch handed over as a file, past [`DELIVERED_SECS`] (9ad07
-    /// 12-15 q_18332456: the branch stays in git; the file is its copy).
-    Bundle,
     /// `~/wt.noindex/r40-builds/aibd-*` (never `*.sha256`): a build handed over for a version,
     /// past [`DELIVERED_SECS`]; never one that is, by its content, the running aibd, a listed
     /// preview's, the service's or the installed one ([`builds_in_use`]), nor the newest two
@@ -122,14 +119,13 @@ pub enum Rel {
     Delivered,
 }
 
-/// How old a delivered bundle or build is before it is listed: seven days.
+/// How old a delivered build is before it is listed: seven days. Delivered bundles are never
+/// listed (afb95 REVIEW-diskclean-delivered M1, 9ad07 12-16: a bundle may be the only copy of
+/// its commits once its branch is gone, and disk-clean runs no git to tell).
 pub const DELIVERED_SECS: u64 = 7 * 86_400;
 
-/// Why a delivered bundle or build may go (the page's 「舊的交件包」).
-pub const OLD_BUNDLE: &str = "old_bundle";
-
-/// The folder delivered bundles and builds are kept in, under the home folder (macOS: Spotlight
-/// skips `.noindex`).
+/// The folder delivered builds are kept in, under the home folder (macOS: Spotlight skips
+/// `.noindex`).
 pub const DELIVERED_DIR: &str = "wt.noindex";
 
 /// The folder of delivered builds in it.
@@ -419,23 +415,15 @@ pub const RULES: &[Rule] = &[
         OLD_RELEASE,
         &[],
     ),
-    // delivered bundles and builds (9ad07 12-15 q_18332456): macOS only, where they are made
-    r(
-        "dev-old-bundle",
-        Os::Mac,
-        Root::Home,
-        &[DELIVERED_DIR],
-        Keep::Release(Rel::Bundle),
-        OLD_BUNDLE,
-        &[],
-    ),
+    // delivered builds (9ad07 12-15 q_18332456): macOS only, where they are made; an aibd
+    // build no longer in use, as AIB's own release leftovers
     r(
         "dev-delivered-build",
         Os::Mac,
         Root::Home,
         &[DELIVERED_DIR, DELIVERED_BUILDS],
         Keep::Release(Rel::Delivered),
-        OLD_BUNDLE,
+        OLD_RELEASE,
         &[],
     ),
     r(
@@ -1128,11 +1116,6 @@ fn scan_release(
                 Rel::NewestTwo(prefix) => name.len() > prefix.len() && name.starts_with(prefix),
                 Rel::PreviewEnded => e.file_type().is_ok_and(|t| t.is_dir()),
                 Rel::PreviewLog => name.starts_with("ctlweb-") && name.ends_with(".log"),
-                Rel::Bundle => {
-                    name.len() > ".bundle".len()
-                        && name.ends_with(".bundle")
-                        && e.file_type().is_ok_and(|t| t.is_file())
-                }
                 Rel::Delivered => {
                     name.starts_with("aibd-")
                         && !name.ends_with(".sha256")
@@ -1218,7 +1201,7 @@ fn scan_release(
                 vec![skip(folder.to_path_buf(), "update_running")],
             );
         }
-        Rel::Staged | Rel::PreviewLog | Rel::Bundle => {}
+        Rel::Staged | Rel::PreviewLog => {}
         Rel::Delivered => {
             let before: Vec<(PathBuf, String, Option<u64>)> = entries
                 .iter()
@@ -1261,7 +1244,7 @@ fn scan_release(
     };
     let age = match rel {
         Rel::PreviewLog => 86_400,
-        Rel::Bundle | Rel::Delivered => DELIVERED_SECS,
+        Rel::Delivered => DELIVERED_SECS,
         Rel::Backup | Rel::Staged | Rel::NewestTwo(_) | Rel::PreviewEnded => RECENT_SECS,
     };
     // a delivered build in use is told by its content; not read ⇒ the class lists nothing
@@ -3081,7 +3064,6 @@ mod tests {
                         | "log"
                         | "old_release"
                         | "build_cache"
-                        | "old_bundle"
                 ),
                 "{}",
                 r.id
@@ -4449,13 +4431,14 @@ mod tests {
         );
     }
 
-    /// 9ad07 12-15 q_18332456: a delivered bundle or build past seven days is listed; a newer
-    /// one, another kind of entry, the `.sha256` beside a build and the newest two
-    /// `aibd-before-*` are not, nor a build that by its content is the installed one, a listed
-    /// preview's or a running one; a preview list that cannot be read lists no build
+    /// 9ad07 12-15 q_18332456: a delivered build past seven days is listed; a newer one, another
+    /// kind of entry, the `.sha256` beside a build and the newest two `aibd-before-*` are not,
+    /// nor a build that by its content is the installed one, a listed preview's or a running
+    /// one; a preview list that cannot be read lists no build. afb95 M1 / 9ad07 12-16: no rule
+    /// lists a bundle, however old (it may be the only copy of its commits)
     #[cfg(unix)]
     #[test]
-    fn a_delivered_bundle_or_build_is_listed_after_seven_days_and_never_one_in_use() {
+    fn a_delivered_build_is_listed_after_seven_days_and_never_a_bundle_or_one_in_use() {
         let b = Bin::new();
         let home = b.t.path().join("home");
         let wt = home.join(DELIVERED_DIR);
@@ -4514,17 +4497,16 @@ mod tests {
         r.home = Some(home.clone());
         r.previews_live = Some(vec!["pv_live".into()]);
         let now = SystemTime::now();
-        let (c, s) = scan_rule(&rule("dev-old-bundle"), &r, Some(&[]), now);
-        assert_eq!(
-            names(&c),
-            ["x-18992-aaa.bundle"],
-            "reason: bundle_rule {s:?}"
-        );
-        assert_eq!(
-            reasons(&s),
-            [("new.bundle".to_string(), "recent")],
-            "reason: new_bundle_listed"
-        );
+        // no rule of this system lists a bundle
+        for rl in RULES.iter().filter(|x| x.os == Os::Mac) {
+            let (c, _) = scan_rule(rl, &r, Some(&[]), now);
+            assert!(
+                c.iter()
+                    .all(|c| !c.path.to_string_lossy().ends_with(".bundle")),
+                "reason: bundle_listed {}",
+                rl.id
+            );
+        }
         let procs = [running];
         let (c, s) = scan_rule(&rule("dev-delivered-build"), &r, Some(&procs), now);
         assert_eq!(
@@ -4552,9 +4534,6 @@ mod tests {
         assert!(c.is_empty(), "reason: unread_previews_listed");
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].reason, "in_use_unread");
-        // the bundles do not wait on the previews
-        let (c, _) = scan_rule(&rule("dev-old-bundle"), &r, Some(&procs), now);
-        assert_eq!(names(&c), ["x-18992-aaa.bundle"]);
     }
 
     /// RL9 / RL10 (M3): a preview is kept while it is listed (and not retired) or anything runs

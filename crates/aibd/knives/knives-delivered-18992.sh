@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# DQ1–DQ8 (18992 12-15; 9ad07 q_18332456): disk-clean's delivered bundles and builds. A bundle
-# in ~/wt.noindex or a build in its r40-builds past seven days is listed; a newer one, another
-# kind of entry, the .sha256 beside a build and the newest two aibd-before-* are not, nor a build
-# that by its content is the installed one, a listed preview's or a running one; a preview list
-# that cannot be read lists no build. os=unix: the fixture sets file times and paths.
+# DQ1–DQ8 (18992 12-15; 9ad07 q_18332456; afb95 REVIEW-diskclean-delivered M1 12-16): disk-clean's
+# delivered builds. A build in ~/wt.noindex/r40-builds past seven days is listed; a newer one,
+# another kind of entry, the .sha256 beside a build and the newest two aibd-before-* are not, nor
+# a build that by its content is the installed one, a listed preview's or a running one; a
+# preview list that cannot be read lists no build. No rule lists a bundle (its class is gone:
+# nothing to cut; the test asserts every rule). os=unix: the fixture sets file times and paths.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/disk_clean.rs
 # the test names written out: the knife contract reads only $1..$9
 d() { python3 -I scripts/knife.py "$F" "$1" "$2" \
-  --expect-fail disk_clean::tests::a_delivered_bundle_or_build_is_listed_after_seven_days_and_never_one_in_use \
-  -- cargo test -p aibd --locked --lib disk_clean::tests::a_delivered_bundle_or_build_is_listed_after_seven_days_and_never_one_in_use; }
-# DQ1 a bundle within seven days listed (reason: new_bundle_listed)
-d '        Rel::Bundle | Rel::Delivered => DELIVERED_SECS,' '        Rel::Bundle | Rel::Delivered => DELIVERED_SECS / 14,'
+  --expect-fail disk_clean::tests::a_delivered_build_is_listed_after_seven_days_and_never_a_bundle_or_one_in_use \
+  -- cargo test -p aibd --locked --lib disk_clean::tests::a_delivered_build_is_listed_after_seven_days_and_never_a_bundle_or_one_in_use; }
+# DQ1 a build within seven days listed (reason: build_in_use_listed)
+d '        Rel::Delivered => DELIVERED_SECS,' '        Rel::Delivered => DELIVERED_SECS / 14,'
 # DQ2 the .sha256 beside a build listed (reason: delivered_rule)
 d '                        && !name.ends_with(".sha256")' '                        && !name.ends_with(".sha256x")'
 # DQ3 the newest two aibd-before-* listed (reason: delivered_rule)
