@@ -14,5 +14,5 @@ kf ws.js '${npAcctHtml()}<section><h2>聯絡與待審</h2>' '<section><h2>聯絡
 # SA2 AI 登入區(加帳號)沒畫(reason: np_set_no_accounts)
 kf ws.js "    try { login = typeof aiLoginHtml === 'function' ? aiLoginHtml() : ''; }" "    try { login = ''; }"
 # SA3 外掛區丟例外就整段不見(reason: np_set_accounts_one_breaks_all)
-kf ws.js "    try { plg = typeof pluginsHtml === 'function' ? pluginsHtml() : ''; } catch (e) { plg = '<div class=\"apin\">外掛區畫不出來</div>'; }" "    plg = typeof pluginsHtml === 'function' ? pluginsHtml() : '';"
+kf ws.js "    try { plg = typeof pluginsHtml === 'function' ? pluginsHtml() : ''; } catch (e) { try { console.warn('npAcctHtml plugins', e); } catch (_) { /* 沒有 console */ } plg = '<div class=\"apin\">外掛區畫不出來</div>'; }" "    plg = typeof pluginsHtml === 'function' ? pluginsHtml() : '';"
 echo "knives-pv22b-setacct: 全咬"

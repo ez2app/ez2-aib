@@ -14859,8 +14859,8 @@
   // 設定頁直接畫既有的兩塊:不新寫邏輯,按鈕照舊由全域 data-* 委派處理;一塊畫壞只壞那一塊
   function npAcctHtml() {
     let plg = '', login = '';
-    try { plg = typeof pluginsHtml === 'function' ? pluginsHtml() : ''; } catch (e) { plg = '<div class="apin">外掛區畫不出來</div>'; }
-    try { login = typeof aiLoginHtml === 'function' ? aiLoginHtml() : ''; } catch (e) { login = '<div class="apin">AI 登入區畫不出來</div>'; }
+    try { plg = typeof pluginsHtml === 'function' ? pluginsHtml() : ''; } catch (e) { try { console.warn('npAcctHtml plugins', e); } catch (_) { /* 沒有 console */ } plg = '<div class="apin">外掛區畫不出來</div>'; }
+    try { login = typeof aiLoginHtml === 'function' ? aiLoginHtml() : ''; } catch (e) { try { console.warn('npAcctHtml login', e); } catch (_) { /* 沒有 console */ } login = '<div class="apin">AI 登入區畫不出來</div>'; }
     return `<section class="np-acct"><h2>AI 帳號與外掛</h2><p class="dim">多組帳號輪流用:先在「外掛」打開「多帳號接力」,再到下面各家按「+ 加帳號」。</p><div class="fcard">${plg}</div><div class="fcard">${login}</div></section>`;
   }
   function npSetHtml() {
