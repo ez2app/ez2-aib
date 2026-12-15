@@ -119,6 +119,8 @@ pub struct ResumeStats {
     pub failed: usize,
     pub baseline_saved: usize,
     pub clock_saved_secs: f64,
+    pub last_bit_uid: Option<String>,
+    pub resume_from_uid: Option<String>,
 }
 
 pub struct ResumeLedger {
@@ -404,6 +406,14 @@ impl ResumeLedger {
     ) {
         let total_secs = baseline_secs + mutate_secs;
         let finished_at = now_epoch_secs();
+        {
+            let mut s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+            if status == "BIT" {
+                s.last_bit_uid = Some(uid.to_owned());
+            } else if s.resume_from_uid.is_none() {
+                s.resume_from_uid = Some(uid.to_owned());
+            }
+        }
         let Some(p) = &self.cfg.ledger_path else {
             return;
         };
@@ -434,9 +444,18 @@ impl ResumeLedger {
             return;
         }
         let s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+        let last_bit = s.last_bit_uid.as_deref().unwrap_or("-");
+        let resume_from = s.resume_from_uid.as_deref().unwrap_or("-");
         println!(
-            "KNIVES-RESUME-SUMMARY: total={} reused_bit={} ran={} failed={} baseline_saved={} clock_saved_secs={:.1}",
-            s.total, s.reused_bit, s.ran, s.failed, s.baseline_saved, s.clock_saved_secs
+            "KNIVES-RESUME-SUMMARY: total={} reused_bit={} ran={} failed={} baseline_saved={} clock_saved_secs={:.1} last_bit={} resume_from={}",
+            s.total,
+            s.reused_bit,
+            s.ran,
+            s.failed,
+            s.baseline_saved,
+            s.clock_saved_secs,
+            last_bit,
+            resume_from
         );
     }
 }
