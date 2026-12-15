@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # L1 lowers through setpriority / setiopolicy_np before exec (macOS); Windows lowers the Job (not_yet_windows_verified)
-# AI 資源規矩 L1 (DESIGN-resource-budget-001c4-1215 r4 §12.2 / §13 / §14; Andy 12-15): a seat starts
+# AI 資源規矩 L1 (DESIGN-resource-budget-001c4-1215 r4 §12.2 / §13 / §14, afb95 REVIEW r4 M1 M3; Andy 12-15): a seat starts
 # below the person's programs while L1 is on and at normal priority while it is off, read fresh at
-# every start; the rules are changed from the built-in page only and a file aibd did not write is
-# not used. Each knife breaks one rule and must turn its own test red (scripts/knife.py: BITES only
+# every start; the rules are changed from the built-in page only, after the fingerprint, and a file
+# aibd did not write is not used. Each knife breaks one rule and must turn its own test red (scripts/knife.py: BITES only
 # when the named test is among the failed); each still builds under RUSTFLAGS=-Dwarnings. Look for
 # KNIFE-MISS line by line (set -u, no -e).
 set -u
@@ -57,6 +57,22 @@ kr '        (false, true) => Some(true),' \
 kr '        Some(_) => bad.push("l1.on"),' \
    '        Some(_) => {} // knife' \
    rules_read_with_defaults_and_name_what_is_not_understood RL9
+# RL11 the background level is chosen before the approval helpers leave it (afb95 M1) and M5
+kr 'pub const BACKGROUND_READY: bool = false;' \
+   'pub const BACKGROUND_READY: bool = !false; // knife' \
+   a_change_takes_only_l1_on_and_level RL11
+# RL12 a change too long for the window is asked with its words cut (afb95 M3)
+kr '    words.chars().count() <= crate::owner_ok::RESOURCE_MAX' \
+   '    words.chars().count() <= crate::owner_ok::RESOURCE_MAX || !words.is_empty() // knife' \
+   the_window_says_every_change_whole_or_nothing_is_asked RL12
+# RL13 the rules are written without the owner's fingerprint (afb95 r4 (3))
+kr '    if !crate::owner_ok::approved_for(ticket, &ask) {' \
+   '    if !crate::owner_ok::approved_for(ticket, &ask) && ticket.is_empty() { // knife' \
+   a_change_is_written_only_after_its_fingerprint RL13
+# RL14 the window's top line takes a name it does not know
+kr '        name_words(c["name"].as_str()?)?;' \
+   '        let _ = name_words(c["name"].as_str()?); // knife' \
+   the_window_says_every_change_whole_or_nothing_is_asked RL14
 # RL10 a user folder page or a carried pairing changes the rules
 python3 -I scripts/knife.py "$SI" \
    '            let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;' \

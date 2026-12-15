@@ -3,8 +3,10 @@
 //! whole tree below the person's own programs.
 //!
 //! - The rules live in `<data>/rules.json` (0600), written only by aibd and only for the
-//!   built-in page in this pairing (`{"type":"rules_set",…}` on `POST /api/v1/act`; a seat's
-//!   token has no way to write them). `{"type":"rules_get"}` reads them.
+//!   built-in page in this pairing, after the owner's fingerprint (`{"type":"rules_set",…}` on
+//!   `POST /api/v1/act`; afb95 REVIEW r4 (3)). The window says every name's old → new in full
+//!   (M3); a change too long for it is refused, never cut. A seat's token has no way to write
+//!   them. `{"type":"rules_get"}` reads them, with the seats still running low.
 //! - **Read fresh**: every use calls [`current`], which reads the file again once its copy is
 //!   older than [`FRESH`]; a seat started after a change follows the new rules.
 //! - A file that is not what aibd last wrote (a seat of the same account can write it; §0.1:
@@ -12,7 +14,11 @@
 //!   says `tampered`. Right after aibd starts there is nothing to compare with: the file is
 //!   taken as it is. A value that is not understood falls back to its default.
 //! - L1 `nice` (default, on): a new seat starts at nice 10 with throttled disk IO, the network
-//!   left alone; `background`: the darwin background tier (network throttled too). Seats
+//!   left alone; `background`: the darwin background tier (network throttled too), refused
+//!   until [`BACKGROUND_READY`] (afb95 M1: the approval helpers a seat starts must leave the
+//!   tier first; M5 measured).
+//! - A change is not pushed into the seats (afb95 N: 16 seats are not woken for it); it is an
+//!   event, and `rules_get` reads the rules now. Seats
 //!   already running are lowered at once when L1 is switched on (the session tree's identity
 //!   check, as perf-thermal). macOS cannot raise them back (a user cannot lower a nice value):
 //!   switching off reaches seats started later, and the answer says how many stay low; Windows
@@ -31,6 +37,10 @@ use crate::api::AppState;
 
 pub const GET: &str = "rules_get";
 pub const SET: &str = "rules_set";
+/// The owner check of a change (one sentence per change in the window: [`window_words`]).
+pub const OP: &str = "rules.set";
+/// Whether the `background` level may be chosen (afb95 REVIEW r4 M1 + M5: not yet).
+pub const BACKGROUND_READY: bool = false;
 /// The file under the data directory.
 pub const FILE: &str = "rules.json";
 /// A copy older than this is read again (r4 §14: at most 5 s).
@@ -106,8 +116,8 @@ pub fn parse(text: &str) -> (Rules, Vec<&'static str>) {
     match l1.and_then(|x| x.get("level")) {
         None => {}
         Some(x) => match x.as_str().and_then(Level::from_word) {
-            Some(l) => r.l1_level = l,
-            None => bad.push("l1.level"),
+            Some(l) if l != Level::Background || BACKGROUND_READY => r.l1_level = l,
+            _ => bad.push("l1.level"),
         },
     }
     (r, bad)
@@ -123,7 +133,8 @@ pub fn asked(old: &Rules, body: &Value) -> Result<Rules, String> {
     let mut r = old.clone();
     for (k, v) in obj {
         match k.as_str() {
-            "type" => {}
+            // the ticket of the owner's yes for this same change (page_act checks it)
+            "type" | "ticket" => {}
             "l1" => {
                 let Some(l1) = v.as_object() else {
                     return Err("l1".into());
@@ -134,6 +145,9 @@ pub fn asked(old: &Rules, body: &Value) -> Result<Rules, String> {
                         ("level", Value::String(w)) => {
                             r.l1_level =
                                 Level::from_word(w).ok_or_else(|| "l1.level".to_string())?;
+                            if r.l1_level == Level::Background && !BACKGROUND_READY {
+                                return Err("l1.level background_not_ready".into());
+                            }
                         }
                         _ => return Err(format!("l1.{k1}")),
                     }
@@ -282,9 +296,14 @@ fn refuse(code: StatusCode, reason: &str) -> Response {
 /// in this pairing).
 pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Response {
     if kind == GET {
-        let v = tokio::task::spawn_blocking(state_json)
-            .await
-            .unwrap_or_else(|_| json!({"ok": false}));
+        let st2 = st.clone();
+        let v = tokio::task::spawn_blocking(move || {
+            let mut v = state_json();
+            v["still_low"] = json!(still_low(&st2));
+            v
+        })
+        .await
+        .unwrap_or_else(|_| json!({"ok": false}));
         return Json(v).into_response();
     }
     if kind != SET {
@@ -308,6 +327,36 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
     if changed.is_empty() {
         return Json(json!({"ok": true, "changed": [], "rules": new.to_json()})).into_response();
     }
+    // afb95 REVIEW r4 M3: every name's old → new in full, or no window at all
+    let words = window_text(&changed);
+    if !window_fits(&words) {
+        return refuse(StatusCode::BAD_REQUEST, "too_long_for_window");
+    }
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP,
+        resource: words.clone(),
+        params: serde_json::to_vec(&json!({"changes": changed})).unwrap_or_default(),
+        by: by.clone(),
+    };
+    let Some(ticket) = body["ticket"].as_str() else {
+        return match crate::owner_ok::ask(&ask) {
+            crate::owner_ok::Asked::Ticket(t) => (
+                StatusCode::ACCEPTED,
+                Json(json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                    "words": "改 AI 資源規矩", "shown": [{"k": "改", "v": words}]})),
+            )
+                .into_response(),
+            crate::owner_ok::Asked::Unavailable(why) => {
+                let mut v = crate::owner_ok::refusal(why);
+                v["request_id"] = json!(crate::guard::request_id());
+                (StatusCode::FORBIDDEN, Json(v)).into_response()
+            }
+        };
+    };
+    if !crate::owner_ok::approved_for(ticket, &ask) {
+        return crate::repos::not_approved();
+    }
     let n2 = new.clone();
     if !matches!(
         tokio::task::spawn_blocking(move || save(&n2)).await,
@@ -317,16 +366,75 @@ pub async fn page_act(st: AppState, kind: &str, body: Value, by: String) -> Resp
     }
     // r4 §14: seats already running follow at once, not at the next round
     let applied = apply_running(&st, &old, &new).await;
-    crate::seat_send::journal_event(
+    crate::seats::side_event(
         &st,
+        "rules",
         "rules.changed",
         json!({"by": by, "diff": changed, "applied": applied}),
     )
     .await;
-    let told = tell_seats(&st, &changed).await;
-    Json(json!({"ok": true, "changed": changed, "rules": new.to_json(),
-        "applied": applied, "told": told, "undo": undo_word()}))
+    Json(json!({"done": true, "ok": true, "changed": changed, "rules": new.to_json(),
+        "applied": applied, "undo": undo_word()}))
     .into_response()
+}
+
+/// What a name is called in the owner's window and on the page.
+fn name_words(name: &str) -> Option<&'static str> {
+    match name {
+        "l1.on" => Some("L1 背景優先權"),
+        "l1.level" => Some("L1 降多少"),
+        _ => None,
+    }
+}
+
+fn value_words(v: &Value) -> Option<String> {
+    match v {
+        Value::Bool(true) => Some("開".into()),
+        Value::Bool(false) => Some("關".into()),
+        Value::String(w) => Level::from_word(w).map(|l| l.word().to_owned()),
+        _ => None,
+    }
+}
+
+/// The whole change, one `name old → new` per name (afb95 M3: never cut; the caller refuses
+/// one too long for the window).
+pub fn window_text(changed: &[Value]) -> String {
+    changed
+        .iter()
+        .map(|c| {
+            format!(
+                "{} {} → {}",
+                c["name"]
+                    .as_str()
+                    .and_then(name_words)
+                    .unwrap_or("?"),
+                value_words(&c["from"]).unwrap_or_else(|| "?".into()),
+                value_words(&c["to"]).unwrap_or_else(|| "?".into())
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// Whether `words` go in the window's object line whole (it cuts past
+/// [`crate::owner_ok::RESOURCE_MAX`]; afb95 M3: a cut change is refused instead).
+pub fn window_fits(words: &str) -> bool {
+    words.chars().count() <= crate::owner_ok::RESOURCE_MAX
+}
+
+/// The window's top line for [`OP`], from the ticket's own parameters only: None when a name or
+/// a value is not one of the fixed ones (the line below still says everything).
+pub fn window_words(params: &Value) -> Option<String> {
+    let changed = params["changes"].as_array()?;
+    if changed.is_empty() {
+        return None;
+    }
+    for c in changed {
+        name_words(c["name"].as_str()?)?;
+        value_words(&c["from"])?;
+        value_words(&c["to"])?;
+    }
+    Some(format!("改 AI 資源規矩:{}", window_text(changed)))
 }
 
 /// What switching L1 means for the seats running now: lowered (on), given back (off, where the
@@ -370,47 +478,28 @@ async fn apply_running(st: &AppState, old: &Rules, new: &Rules) -> Value {
         "sessions": out.0, "processes": out.2, "stay_low": if low { 0 } else { out.1 }})
 }
 
-/// The line each running seat is told (r4 §14: 「規矩改了:…」).
-pub fn told_text(changed: &[Value]) -> String {
-    let parts: Vec<String> = changed
-        .iter()
-        .map(|c| {
-            format!(
-                "{} {} → {}",
-                c["name"].as_str().unwrap_or("?"),
-                c["from"],
-                c["to"]
-            )
-        })
-        .collect();
-    format!("規矩改了(AI 資源規矩):{}", parts.join(";"))
-}
-
-/// Tell every running seat between its turns; a seat in a turn now is not told (counted).
-async fn tell_seats(st: &AppState, changed: &[Value]) -> Value {
-    let Ok(line) = crate::seat_send::reminder_line(&told_text(changed)) else {
-        return json!({"told": 0, "not_now": 0});
-    };
-    let seats: Vec<String> = st
-        .sessions
-        .list()
-        .into_iter()
-        .filter(|s| s.state == "running")
-        .filter_map(|s| s.seat_id)
-        .collect();
-    let ss = st.sessions.clone();
-    let (told, not_now) = tokio::task::spawn_blocking(move || {
-        let mut told = 0usize;
-        for s in &seats {
-            if ss.write_input_between_turns(s, &line).is_ok() {
-                told += 1;
-            }
-        }
-        (told, seats.len() - told)
-    })
-    .await
-    .unwrap_or((0, 0));
-    json!({"told": told, "not_now": not_now})
+/// The seats of the sessions running now whose root is still at or below L1's nice value
+/// (macOS: a user cannot raise them back; they come back when restarted). Elsewhere: none
+/// (Windows gives them back).
+fn still_low(st: &AppState) -> Vec<Value> {
+    #[cfg(target_os = "macos")]
+    {
+        st.sessions
+            .list()
+            .into_iter()
+            .filter(|s| s.state == "running")
+            .filter(|s| {
+                aib_sys::prio::nice_of(s.pid)
+                    .is_ok_and(|n| n >= aib_sys::background::LOW_NICE)
+            })
+            .map(|s| json!({"session": s.id, "seat": s.seat_id}))
+            .collect()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = st;
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
@@ -421,12 +510,12 @@ mod tests {
     #[test]
     fn rules_read_with_defaults_and_name_what_is_not_understood() {
         assert_eq!(parse("{}").0, Rules::default());
-        let (r, bad) = parse(r#"{"l1":{"on":false,"level":"background"}}"#);
+        let (r, bad) = parse(r#"{"l1":{"on":false,"level":"nice"}}"#);
         assert_eq!(
             r,
             Rules {
                 l1_on: false,
-                l1_level: Level::Background
+                l1_level: Level::Nice
             }
         );
         assert!(bad.is_empty());
@@ -442,11 +531,20 @@ mod tests {
         let old = Rules::default();
         let r = asked(
             &old,
-            &json!({"type":"rules_set","l1":{"on":false,"level":"background"}}),
+            &json!({"type":"rules_set","l1":{"on":false,"level":"nice"}}),
         )
         .unwrap();
         assert!(!r.l1_on);
-        assert_eq!(r.l1_level, Level::Background);
+        assert_eq!(r.l1_level, Level::Nice);
+        assert_eq!(
+            asked(
+                &old,
+                &json!({"type":"rules_set","ticket":"ot_1","l1":{"on":false}})
+            )
+            .map(|r| r.l1_on),
+            Ok(false),
+            "reason: the_ticket_sent_back_is_a_name"
+        );
         assert_eq!(
             asked(&old, &json!({"type":"rules_set","l1":{"on":"yes"}})),
             Err("l1.on".into())
@@ -459,8 +557,20 @@ mod tests {
             asked(&old, &json!({"type":"rules_set","l2":{"on":false}})),
             Err("l2".into())
         );
+        // afb95 M1 + M5: the background level is not chosen yet, from the page or the file
         assert_eq!(
-            diff(&old, &r),
+            asked(&old, &json!({"type":"rules_set","l1":{"level":"background"}})),
+            Err("l1.level background_not_ready".into())
+        );
+        let (r, bad) = parse(r#"{"l1":{"level":"background"}}"#);
+        assert_eq!(r.l1_level, Level::Nice);
+        assert_eq!(bad, vec!["l1.level"]);
+        let bg = Rules {
+            l1_on: false,
+            l1_level: Level::Background,
+        };
+        assert_eq!(
+            diff(&old, &bg),
             vec![
                 json!({"name":"l1.on","from":true,"to":false}),
                 json!({"name":"l1.level","from":"nice","to":"background"})
@@ -515,5 +625,50 @@ mod tests {
         refresh(&mut fresh, &f, Instant::now());
         assert!(fresh.rules.l1_on);
         assert!(!fresh.tampered);
+    }
+
+    /// M3 (afb95 REVIEW r4): the window says every change whole, from fixed words only; a
+    /// change past the window's line is refused, never cut.
+    #[test]
+    fn the_window_says_every_change_whole_or_nothing_is_asked() {
+        let changed = diff(
+            &Rules::default(),
+            &Rules {
+                l1_on: false,
+                l1_level: Level::Background,
+            },
+        );
+        let w = window_text(&changed);
+        assert_eq!(w, "L1 背景優先權 開 → 關;L1 降多少 nice → background");
+        assert!(window_fits(&w));
+        assert_eq!(
+            window_words(&json!({"changes": changed})).as_deref(),
+            Some("改 AI 資源規矩:L1 背景優先權 開 → 關;L1 降多少 nice → background")
+        );
+        assert_eq!(
+            window_words(&json!({"changes": [{"name":"l9.x","from":true,"to":false}]})),
+            None
+        );
+        assert_eq!(window_words(&json!({"changes": []})), None);
+        let long = "字".repeat(crate::owner_ok::RESOURCE_MAX + 1);
+        assert!(!window_fits(&long));
+        assert!(window_fits(&"字".repeat(crate::owner_ok::RESOURCE_MAX)));
+    }
+
+    /// afb95 REVIEW r4 (3): nothing is written before the owner's fingerprint is used up for
+    /// exactly this change.
+    #[test]
+    fn a_change_is_written_only_after_its_fingerprint() {
+        let src = include_str!("rules.rs").replace("\r\n", "\n");
+        let at = src.find("pub async fn page_act(").expect("reason: page_act_moved");
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let asked = body
+            .find("crate::owner_ok::ask(&ask)")
+            .expect("reason: no_ask");
+        let used = body
+            .find("if !crate::owner_ok::approved_for(ticket, &ask) {\n        return crate::repos::not_approved();")
+            .expect("reason: written_without_the_fingerprint");
+        let saved = body.find("save(&n2)").expect("reason: no_save");
+        assert!(asked < used && used < saved, "reason: saved_before_the_fingerprint");
     }
 }
