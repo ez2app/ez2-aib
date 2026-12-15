@@ -172,6 +172,10 @@
     const pm = document.createElement('script');
     pm.src = 'r40-perm.js';
     document.body.append(pm);
+    // 頂列「設定」頁下半:本人確認方式、自動接續上限、AI 互傳上限、結束 AIB(b58db 12-16;r40-set.js,shell.js 的 set() 叫它)
+    const se = document.createElement('script');
+    se.src = 'r40-set.js';
+    document.body.append(se);
     // 左下「GitHub」接登記倉、連一個倉庫、存權杖(b58db 12-15;r40-gh.js)
     const gh = document.createElement('script');
     gh.src = 'r40-gh.js';
@@ -331,6 +335,8 @@
     // 席位面板的「權限」:shell.js 的 perm() 換成 r40-perm.js(PI / RISK 是 shell 的表,照它畫)
     const permHook = () => { if (!window.r40perm || typeof perm !== 'function' || perm.__r40) return; window.__r40PI = PI; window.__r40RISK = RISK; perm = window.r40perm.open; perm.__r40 = 1; window.r40perm.init({ act, get, ver: () => api._ver }); };
     if (window.r40perm) permHook(); else window.__r40permHook = permHook;
+    const setHook = () => { if (!window.r40set || window.r40set.__r40) return; window.r40set.__r40 = 1; window.r40set.init({ act, ver: () => api._ver }); window.r40set.repaint(); };
+    if (window.r40set) setHook(); else window.__r40setHook = setHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {

@@ -14348,6 +14348,24 @@ lateChecks.push((async () => {
     ok(JSON.stringify(b1.style) === '{"maxWidth":"100%","width":"260px","height":"auto","aspectRatio":"260 / 146"}' && b2.style.width === '130px' && b2.style.aspectRatio === '130 / 260'
       && JSON.stringify(b3.style) === '{}' && JSON.stringify(b4.style) === '{}' && JSON.stringify(Y.fit(5000, 100)) === '[260,80]'
       && cd.includes('metaOf(p.media_meta); m.imgs = p.media.map(String).map(imgOf);') && cd.includes('const src = e.getAttribute(\'src\'), id = PHID.get(src) || SRCID.get(src); if (id) sizeBox(e, id);'), 'reason: r40_media_ratio ' + JSON.stringify([b1.style, b2.style])); }
+  // r40 設定頁下半(9ad07 12-16 派工;舊頁 ws.js omHtml / naHtml / tlHtml / aqHtml 搬過來,同一組 act,改設定走 r40owner.act)
+  { const ss = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-set.js'), 'utf8'), sp = fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+    const mkSet = (acts, answer) => { const sent = [], owned = []; const bx = { document: { getElementById: () => null, addEventListener: () => {} }, Promise, String, Array, Object, JSON, Date, Error, Math, Number, setTimeout, clearTimeout };
+      bx.window = bx; bx.r40owner = { act: async (t, b, w) => { owned.push(t + ' ' + JSON.stringify(b)); return answer(t, b, true); }, said: () => '' };
+      vm.createContext(bx); vm.runInContext(ss, bx); const X = bx.r40set; X.init({ act: async (b) => { sent.push(b.type); return answer(b.type, b, false); }, ver: () => ({ capabilities: { acts } }) }); return { X, sent, owned, T: X._t }; };
+    const OMA = ['owner_method_status', 'owner_method_set'];
+    let om = { method: 'biometry', can_change: true };
+    const a = mkSet(OMA, (t) => { if (t === 'owner_method_status') return om; if (t === 'owner_method_set') { const e = new Error('page_only'); e.code = 'page_only'; throw e; } return {}; });
+    await a.X.load(); const h0 = a.T.omHtml(); a.T.O.ask = true; const h1 = a.T.omHtml(); await a.T.omSet('password'); const h2 = a.T.omHtml();
+    om = { method: 'password', can_change: true }; await a.T.omLoad(); const h3 = a.T.omHtml();
+    om = { method: 'windows_hello', can_change: false }; await a.T.omLoad(); const h4 = a.T.omHtml();
+    om = { method: 'biometry', can_change: true, why: 'owner_method_no_pin' }; await a.T.omLoad(); const h5 = a.T.omHtml();
+    om = { method: 'unknown' }; await a.T.omLoad(); const h6 = a.T.omHtml();
+    const none = mkSet([], () => ({})); await none.X.load();
+    ok(h0.includes('<h2>本人確認方式</h2><p>目前用指紋。</p>') && h0.includes('data-r40omask>改用登入密碼') && !h0.includes('data-r40omset') && h1.includes('知道這台電腦登入密碼的人,都能核准') && h1.includes('data-r40omset="password">確定改用登入密碼')
+      && a.owned[0] === 'owner_method_set {"to":"password"}' && h2.includes('只有這台 AIB 的內建頁能改。') && h3.includes('data-r40omset="biometry">改回指紋') && h4.includes('Windows 設定 › 帳戶 › 登入選項') && !h4.includes('<button')
+      && h5.includes('pair-key-pin.json') && !h5.includes('<button') && h6.includes('沒有讀到本人確認的金鑰') && !h6.includes('<button') && none.T.omHtml() === '' && none.sent.length === 0, 'reason: r40_set_owner_method ' + h0 + h2);
+    ok(sp.includes("'S32'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}</div></div></div>`;") && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
   // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
   { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');
     const sx = { window: {}, Date, Math, Number, String, Array, Map, Set, Promise }; sx.window = sx; vm.createContext(sx); vm.runInContext(sa, sx);

@@ -422,3 +422,11 @@ k r40/widgets/r40-badge.js "if (!d || !BUILTIN.includes(d.id) || d.slot !== 'sea
 k r40/r40-acct.js "if (a && Array.isArray(a.lease_left)) for" "if (a && Array.isArray(a.lease_left_x)) for"
 # CK211 lease_left 的席對不到測試機也列(r40_acct_lease_after_reload;對不到就不顯示)
 k r40/r40-acct.js "return h.length ? leaseLine(x, h) : '';" "return leaseLine(x, h);"
+# CK212 本人確認改用登入密碼不用先看說明(r40_set_owner_method;舊頁 omSet 照舊要按兩次)
+k r40/r40-set.js "else if (set && m === 'biometry' && O.ask) act =" "else if (false) act ="
+# CK213 Windows 本人確認方式沒寫去哪改(r40_set_owner_method)
+k r40/r40-set.js "if (m === 'windows_hello') now += OM.winHow;" "if (false) now += OM.winHow;"
+# CK214 別頁改本人確認方式被擋沒說只有內建頁能改(r40_set_owner_method)
+k r40/r40-set.js "page_only: 'pageOnly' };" "page_only_x: 'pageOnly' };"
+# CK215 設定頁沒接 r40-set 那一塊(r40_set_wiring;產生器規則 S32)
+k ../tools/r40-split.mjs "'S32');" "'S32x');"

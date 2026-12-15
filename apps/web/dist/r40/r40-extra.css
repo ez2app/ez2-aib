@@ -68,3 +68,7 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .sys[data-r40dzdlg] .ck input[type=checkbox]:not(:checked){border-color:#8a8478}
 .sys[data-r40dzdlg] .ck:has(input:disabled){opacity:.45;cursor:default}
 .sys[data-r40dzdlg] ul{margin:6px 0 10px;padding-left:18px}
+/* 設定頁下半(r40-set.js):做完 / 沒做成的一句、降級前的白話說明 */
+.r40setm{margin-top:10px;font-size:13px;color:#3fcf8e}
+.r40setm.bad{color:#ff8a8a}
+.r40setw{margin-top:8px}
