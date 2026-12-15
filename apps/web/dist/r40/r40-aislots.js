@@ -160,7 +160,7 @@
   }
   // 上傳的圖示(18992 5c2985b96):GET /api/v1/slot-icons/<hex>(會動)與 <hex>-still(靜止),回 image/svg+xml;轉成 data: 網址放 <img>,不進 innerHTML
   const UP = new Map(); // hex → { a: 會動的 data 網址, s: 靜止的, busy, err: 讀不到時的 HTTP 狀態 / 原因 }
-  const MOVES = /<animate|<set[\s>]|@keyframes|animation\s*:/i; // 靜止版裡不准有這些(aeb5c M1:不該動的時候一律靜止,不拿會動那份頂)
+  const MOVES = /<animate|<set[\s>/]|@keyframes|animation(\s|\/\*[\s\S]*?\*\/)*:/i; // <set/>、animation/**/: 也算(aeb5c r2 Low) // 靜止版裡不准有這些(aeb5c M1:不該動的時候一律靜止,不拿會動那份頂)
   const upUrl = (hex, moving) => {
     let u = UP.get(hex);
     if (!u) {

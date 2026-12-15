@@ -14933,8 +14933,9 @@ lateChecks.push((async () => {
     ok(first === '' && still === 'data:image/svg+xml,<svg viewBox="0 0 1 1">still</svg>' && /@keyframes/.test(moving) && ok1.got.filter((u) => u.startsWith('/api/v1/slot-icons/')).join() === '/api/v1/slot-icons/' + H + ',/api/v1/slot-icons/' + H + '-still', 'reason: r40_slots_upload_read ' + JSON.stringify([first, still.slice(0, 60), ok1.got]));
     // aeb5c M1:靜止版讀不到(404)或靜止版還會動 ⇒ 不畫,絕不拿會動那份頂
     const nf = await run([201, { icon: 'h:' + H }], { ok: false, status: 404, text: async () => '' }), mv = await run([201, { icon: 'h:' + H }], { ok: true, status: 200, text: async () => '<svg viewBox="0 0 1 1"><animate attributeName="r"/></svg>' });
-    nf.U.upUrl(H, false); mv.U.upUrl(H, false); await new Promise((r) => setTimeout(r, 10));
-    ok(nf.U.upUrl(H, false) === '' && mv.U.upUrl(H, false) === '' && /@keyframes/.test(decodeURIComponent(nf.U.upUrl(H, true))), 'reason: r40_slots_upload_still_only ' + JSON.stringify([nf.U.upUrl(H, false).slice(0, 40), mv.U.upUrl(H, false).slice(0, 40)]));
+    const s2 = await run([201, { icon: 'h:' + H }], { ok: true, status: 200, text: async () => '<svg viewBox="0 0 1 1"><set/></svg>' }), cm = await run([201, { icon: 'h:' + H }], { ok: true, status: 200, text: async () => '<svg viewBox="0 0 1 1"><style>.a{animation/**/:x 1s}</style></svg>' });
+    nf.U.upUrl(H, false); mv.U.upUrl(H, false); s2.U.upUrl(H, false); cm.U.upUrl(H, false); await new Promise((r) => setTimeout(r, 10));
+    ok(nf.U.upUrl(H, false) === '' && mv.U.upUrl(H, false) === '' && s2.U.upUrl(H, false) === '' && cm.U.upUrl(H, false) === '' && /@keyframes/.test(decodeURIComponent(nf.U.upUrl(H, true))), 'reason: r40_slots_upload_still_only ' + JSON.stringify([nf.U.upUrl(H, false).slice(0, 40), mv.U.upUrl(H, false).slice(0, 40)]));
   })());
   // 頁面那半(假 DOM):圖示照 animating 換會動 / 靜止那份;存 = prefs_set + expected_revision,409 重讀再送;舊 aibd 讀不到 ⇒ 不支援
   lateChecks.push((async () => {
