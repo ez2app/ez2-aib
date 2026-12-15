@@ -155,7 +155,7 @@
 
   function afterShell() {
     watchDash();
-    /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, sdKeep, close, to, notify, draw, chatSeat, last */
+    /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, liveModel, sdKeep, close, to, notify, draw, chatSeat, last */
     models(MODELS, api._ver);
     // shell.js 一載入就用 r40b 的清單挑了預設模型:換成真的清單以後,挑不到的改成那一家的第一個(可能是「—」)
     if (S && MODELS[S.aidef] && !MODELS[S.aidef].some((x) => x[0] === S.modef)) { S.modef = MODELS[S.aidef][0][0]; if (typeof applyDef === 'function') applyDef(); }
@@ -169,7 +169,7 @@
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {
       if (!x.on || S.open.some((o) => o.code === x.id)) continue;
-      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: '', seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: modelName(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
+      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: '', seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: liveModel(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
       live++;
     }
     if (live) draw();
@@ -192,7 +192,7 @@
         if (!SDS || S.open.length && L.length === 1) { openTo('p:'); if (a.pj) openTo('p:' + a.pj); }
         const tmp = a.seat === 'new' ? 'n' + Math.random().toString(16).slice(2, 6) : a.seat;
         if (a.seat === 'new' && catOf(SD.in['h:' + a.u] || '')) SD.in['a:' + tmp] = SD.in['h:' + a.u];
-        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: modelName(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait', re: a });
+        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: liveModel(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait', re: a });
         return { k, a, tmp };
       });
       S.room = ''; S.as.clear(); sdKeep(); close(); to('talk');

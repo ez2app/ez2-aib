@@ -13072,6 +13072,11 @@ lateChecks.push((async () => {
   { const sh = r('shell.js'), m = sh.match(/const modelName=\(b,m\)=>[^\n]*?;(?=\nconst modelOpts)/); let good = false;
     if (m) { try { const f = require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','—']],codex:[['gpt-6','GPT 6']]};${m[0]}return modelName})()`); good = f('claude', '') === '—' && f('codex', '') === '沒有版號紀錄' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', 'claude-opus-5-5') === 'claude-opus-5-5'; } catch (e) { good = false; } }
     ok(good, 'reason: r40_model_none_dash'); }
+  // 9ad07 12-15(Andy 截圖):左欄開著的席沒帶 model 不寫「沒有版號紀錄」(r40b 那句只給舊席);查不到名字就整段不寫
+  { const sh = r('shell.js'), m1 = sh.match(/const modelName=\(b,m\)=>[^\n]*?;(?=\nconst modelOpts)/), m2 = sh.match(/const liveModel=\(b,m\)=>[^\n]*;/); let good = false;
+    if (m1 && m2) { try { const f = require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','—']],codex:[['gpt-6','GPT 6']]};${m1[0]}${m2[0]}return liveModel})()`); good = f('codex', '') === '' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', '') === '—'; } catch (e) { good = false; } }
+    const d = r('r40-data.js');
+    ok(good && d.includes('model: liveModel(x.ai, x.m), brain: a.b') && d.includes('model: liveModel(a.brand, a.model), brain: a.brain') && sh.includes("${(o.pj||o.model)?`<small> · ${esc(o.pj?T(o.pj):(o.model||'').replace(/^Claude /,''))}</small>`:''}"), 'reason: r40_live_seat_no_version_line'); }
   ok(r('shell.js').includes('data-lbtg data-todo="plug.list"></button>') && r('shell.js').includes('const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">') && r('r40-data.js').includes("'plug.list': {") && /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\n    const lg = /.test(r('r40-data.js')) && r('r40-data.js').includes("const box = document.body;\n    if (!box) return;\n    const p = document.createElement('div');\n    p.className = 'r40-todo-say';") && /\n\.r40-todo-say\{position:fixed;/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_todo_click_blocks_shell');
   // 分類夾接 AIB(r40-fold.js):純函式在 vm 裡實跑,一種改法一筆 folder_*
   {
