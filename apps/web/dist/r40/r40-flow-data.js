@@ -1,24 +1,157 @@
-// r40 流程層的資料(39ac5 12-15 R40-0)。r40b 的流程頁開頭是 12-14 那一刻的記錄快照(const R={…},假資料),r40-flow 拆的時候換成讀這裡的 r40flow.R。
-// R40-0:每一格先給空的形狀，畫面照放、沒有的寫「—」,不放假數字。接真的 /api/v1/dev-flow/*(b58db MAP K11 / G9)時，一格一格換掉，並把 TODO 裡那一項刪掉。
-// 只有兩格照 r40b 原文:rb.flows(四套流程的站名與每一格的說明文字，是設計文字不是記錄;要接 GET /api/v1/dev-flow/rulebooks/{id})、cols(十站的名字)。
+// r40 流程層的資料(aeb5c 12-15;DESIGN-r40-flowdata-aeb5c-1215 r1、9ad07 定的三件;b58db MAP K11 / G9)
+// r40b 的流程頁開頭是 12-14 那一刻的記錄快照(const R={…},假資料);r40-flow 拆的時候換成讀這裡的 r40flow.R(39ac5 R40-0)。
+// 1. 這裡把真 aibd 的 GET /api/v1/dev-flow/* 轉成 r40b 的 R 形狀(27 個鍵),只讀，用頁面憑證(sessionStorage aib.page_credential,同 r40-data.js)。
+// 2. 後端沒有的只登記在 TODO 一張表，畫「—」或空的，不放假數字、不藏;補好一項刪一個鍵。
+// 3. 讀兩段:load(樹、規章、專案層)之後才放 flow.js;fill(每個任務的 card、tickets)並行讀，讀完重畫。
+//    flow.js 一載入就從 R 算好樹與規章(它的第 4、12、112、168 行),所以 R 要先填好再載入它;
+//    flow.html 沒有自己放 flow.js 時，由這支在 load 之後依序加上 meet40.js、flow.js(r40flow.ready)。
+// 4. 哪個專案:網址 ?project=dfp_…;沒給就用 GET /api/v1/dev-flow/board 排第一個的;一個都沒有就照空的形狀畫。
 (function () {
-  "use strict";
-  const DASH = "—";
+  'use strict';
+  const DASH = '—';
   const TODO = {
-    "flow.rulebook": { why: "not_wired", say: "流程規章要接 GET /api/v1/dev-flow/rulebooks/{id}(現在是 r40b 的原文)" },
-    "flow.records": { why: "not_wired", say: "專案的樹、每一格進度、紀錄、審稿、測試(要接 /api/v1/dev-flow/projects/{id}/…)" },
-    "flow.spend": { why: "not_wired", say: "每位 AI 花的 token 與時間" },
-    "flow.res": { why: "not_wired", say: "這台空間、過熱、編譯機隊伍" },
+    'flow.seg': { why: 'no_backend', say: '甲乙丙段' },
+    'flow.fit': { why: 'no_backend', say: '一種規章適合哪種專案的那句話' },
+    'flow.spend': { why: 'no_backend', say: '整個專案每一位 AI 花的 token 與時間(後端只有單項的)' },
+    'flow.res': { why: 'no_backend', say: '這台空間、過熱、編譯機隊伍' },
+    'flow.tests': { why: 'no_backend', say: '編譯與測試紀錄' },
+    'flow.git': { why: 'no_backend', say: '程式提交:第一次、頭、綠的那顆、清單、次數' },
+    'flow.gone': { why: 'no_backend', say: '離開多久' },
+    'flow.seatline': { why: 'no_backend', say: '每一位 AI 最後說的那一句' },
+    'flow.spec.file': { why: 'no_backend', say: '規格檔名(產品只有草稿版本)' },
+    'flow.unit': { why: 'no_backend', say: '審查格「每幾個審一次」與幾位' },
   };
-  window.r40flow = {
-    TODO,
-    R: {
-      rb: { every: ["不確定的寫「推測」","刪除、花錢、對外、指紋之前先問你","沒跑的就寫沒跑,不寫成做完","新的一版存新檔,不蓋舊的"], flows: [{"n":"AIB 開發","fit":"這個專案真的在走的十站","use":1,"cells":[{"n":"寫做法","k":"do","d":["寫要改什麼、怎麼試","列出會改的檔","寫這次不做什麼"],"r":["沒審過的做法不寫程式","只改最少的地方"],"map":"寫做法"},{"n":"兩審做法","k":"rev","d":["做法有沒有照你的原話","有沒有更簡單的做法","會不會該紅不紅"],"r":["作者不審自己","要寫出哪裡不對、怎麼改","大問題沒清完不給過"],"map":"審做法","who":"另一個 AI","num":2,"unit":"每 1 份做法","back":"寫做法"},{"n":"寫程式","k":"do","d":["照審過的做法寫","一起寫測試、文件、四種語言的字"],"r":["只用 Rust","Mac、Windows 都要寫到,Linux 能用","順手看到的問題只記下,不順便改"],"map":"寫程式"},{"n":"審程式","k":"rev","d":["讀完全部差異","自己重跑頁面測試與格式檢查","看測試會不會真的抓到"],"r":["作者不審自己","跟權限、資料有關的,多一位審安全","換了一版就要重審"],"map":"審成果","who":"另一個 AI","num":2,"unit":"每 1 次交出的碼","back":"寫程式"},{"n":"Mac 測試","k":"own","d":["在編譯機編譯","跑整套測試"],"r":["要 0 個紅才算","附收據檔"],"map":"自己的格子","back":"寫程式"},{"n":"故意弄壞","k":"own","d":["一次改壞一處","看測試有沒有紅在該紅的那一句"],"r":["沒抓到就改測試,不算過"],"map":"自己的格子","back":"寫程式"},{"n":"Windows","k":"own","d":["在真的 Windows 上跑"],"r":["只有靜態檢查不算跑過"],"map":"自己的格子","back":"寫程式"},{"n":"Linux","k":"own","d":["在真的 Linux 上跑"],"r":["沒跑就寫沒跑"],"map":"自己的格子","back":"寫程式"},{"n":"真的畫面","k":"own","d":["用真的瀏覽器配真的 AIB 走一遍","四種語言都截圖"],"r":["圖要有人看過","網頁的錯誤一個一個對過"],"map":"自己的格子","back":"寫程式"},{"n":"你試過","k":"you","d":["你照「怎麼試」按一次"],"r":["只有你能說對","說不對就退回"],"map":"你審","who":"你","num":1,"unit":"每 1 個小項","back":"寫程式"}]},{"n":"一般開發","fit":"大部分的功能","cells":[{"n":"領任務","k":"do","d":["讀原話","讀怎麼試","讀要守的規章"],"r":["原話看不懂就先問,不要猜"]},{"n":"寫做法","k":"do","d":["說明打算怎麼做","列出會改的檔"],"r":["不超過十行"]},{"n":"審做法","k":"rev","d":["做法有沒有照原話","有沒有更簡單的做法"],"r":["要寫出哪裡不對,不能只寫不好"],"who":"另一個 AI","num":1,"unit":"每 1 個小項目","back":"寫做法"},{"n":"寫程式","k":"do","d":["照做法寫","只做這個任務"],"r":["不改別的 AI 正在改的檔","順手看到的問題只記下,不順便改"]},{"n":"交完成單","k":"do","d":["寫改了什麼","附試的結果"],"r":["沒試過的要寫沒試"]},{"n":"審成果","k":"rev","d":["照怎麼試做一次","有沒有多做或少做"],"r":["要附看到的結果"],"who":"子 AI","num":1,"unit":"每 1 個任務","back":"寫程式"},{"n":"審成果","k":"rev","d":["整個小項目試一次","和原話對一次"],"r":["作者不審自己"],"who":"另一個 AI","num":1,"unit":"每 1 個小項目","back":"寫程式"},{"n":"回頭看","k":"do","d":["算完成度","看別的 AI 進度","讀完訊息"],"r":["有新訊息先處理再領下一個"]}]},{"n":"快速通道","fit":"改字、換顏色這類小事","cells":[{"n":"領任務","k":"do","d":["讀原話","讀怎麼試","讀要守的規章"],"r":["原話看不懂就先問,不要猜"]},{"n":"寫做法","k":"do","d":["寫一句要改哪"],"r":["發現變大就停,轉回一般開發"]},{"n":"寫程式","k":"do","d":["照做法寫","只做這個任務"],"r":["不改別的 AI 正在改的檔","順手看到的問題只記下,不順便改"]},{"n":"交完成單","k":"do","d":["寫改了什麼","附試的結果"],"r":["沒試過的要寫沒試"]},{"n":"審成果","k":"rev","d":["整個小項目試一次","和原話對一次"],"r":["作者不審自己"],"who":"另一個 AI","num":1,"unit":"每 1 個小項目","back":"寫程式"},{"n":"回頭看","k":"do","d":["算完成度","看別的 AI 進度","讀完訊息"],"r":["有新訊息先處理再領下一個"]}]},{"n":"嚴格","fit":"會動到錢、帳號、刪資料的","cells":[{"n":"領任務","k":"do","d":["讀原話","讀怎麼試","讀要守的規章"],"r":["原話看不懂就先問,不要猜"]},{"n":"寫做法","k":"do","d":["說明打算怎麼做","列出會改的檔"],"r":["不超過十行"]},{"n":"審做法","k":"rev","d":["做法有沒有照原話","有沒有更簡單的做法"],"r":["要寫出哪裡不對,不能只寫不好"],"who":"另一個 AI","num":1,"unit":"每 1 個小項目","back":"寫做法"},{"n":"寫程式","k":"do","d":["照做法寫","只做這個任務"],"r":["不改別的 AI 正在改的檔","順手看到的問題只記下,不順便改"]},{"n":"交完成單","k":"do","d":["寫改了什麼","附試的結果"],"r":["沒試過的要寫沒試"]},{"n":"審成果","k":"rev","d":["照怎麼試做一次","有沒有多做或少做"],"r":["要附看到的結果"],"who":"子 AI","num":1,"unit":"每 1 個任務","back":"寫程式"},{"n":"審成果","k":"rev","d":["整個小項目試一次","和原話對一次"],"r":["作者不審自己"],"who":"另一個 AI","num":1,"unit":"每 1 個小項目","back":"寫程式"},{"n":"你審","k":"you","d":["你照怎麼試做一次"],"r":["先寫好怎麼退回"],"who":"你","num":1,"unit":"每 1 個小項目","back":"寫程式"},{"n":"回頭看","k":"do","d":["算完成度","看別的 AI 進度","讀完訊息"],"r":["有新訊息先處理再領下一個"]}]}], st: {}, back: {} },
-      green: DASH, spend: [], spall: {}, res: [], seats: [], rules: [], eta: [], gone: 0,
-      tree: { no: "", k: "總綱", name: DASH, test: "", kids: [], st: [] },
-      cols: ["寫做法","兩審做法","寫程式","審程式","Mac 測試","故意弄壞","Windows","Linux","真的畫面","你試過"],
-      now: [], live: {}, items: [], log: [], nlog: 0, com: [], ncom: 0, rev: [], nrev: 0, you: [], spec: [], team: [], tests: [],
-      at: DASH, first: DASH, head: DASH,
-    },
+  const KEY = 'aib.page_credential';
+  const tok = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
+  const pad = (n) => String(n).padStart(2, '0');
+  const dt = (v) => { const t = Date.parse(v || ''); return Number.isFinite(t) ? new Date(t) : null; };
+  const md = (v) => { const d = dt(v); return d ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}` : ''; };
+  const hm = (v) => { const d = dt(v); return d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : ''; };
+  const ymdhm = (v) => { const d = dt(v); return d ? `${d.getFullYear()}-${md(v)}` : ''; };
+  const code = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
+  const word = (words, k, fb) => (words && words[k] && (words[k]['zh-TW'] || words[k].en)) || fb || k;
+
+  // ---- 轉換(純函式，不碰網路;測試在 vm 裡用固定回答實跑) ----
+  // 規章的一格 → r40b 的 k:做事 do、審 rev、你審 you、其他(自己加的格子)own
+  const KIND_K = { claim: 'do', plan: 'do', code: 'do', hand_in: 'do', lookback: 'do', review_plan: 'rev', review_self: 'rev', review_other: 'rev', review_person: 'you' };
+  const KIND_WHO = { review_plan: '另一個 AI', review_other: '另一個 AI', review_self: '子 AI', review_person: '你' };
+  const KIND_BACK = { review_plan: 'plan', review_self: 'code', review_other: 'code', review_person: 'code' };
+  const cellName = (B, c) => (c.name ? String(c.name) : word(B.words, 'ui.devflow.cell.' + c.kind, c.key));
+  const cols = (B) => ((B && B.cells) || []).map((c) => cellName(B, c));
+  const cellKeys = (B) => ((B && B.cells) || []).map((c) => c.key);
+  const line = (B, l) => (l.text != null ? String(l.text) : word(B.words, l.key, l.key));
+  const rules = (B) => { const L = []; for (const c of (B && B.cells) || []) for (const r of c.rules || []) if (r.scope === 'this') L.push([cellName(B, c), line(B, r)]); return L; };
+  function flow(id, meta, B) {
+    const byKind = new Map((B.cells || []).map((c) => [c.kind, c]));
+    return { n: word(B.words, (meta && meta.name) || (B.rulebook && B.rulebook.name), id), fit: DASH, use: (meta && meta.minors) || 0,
+      cells: (B.cells || []).map((c) => { const k = KIND_K[c.kind] || 'own', o = { n: cellName(B, c), k, d: (c.todo || []).map((l) => line(B, l)), r: (c.rules || []).filter((r) => r.scope === 'this').map((r) => line(B, r)), map: cellName(B, c) };
+        if (KIND_WHO[c.kind]) { o.who = KIND_WHO[c.kind]; o.num = 1; o.unit = DASH; }
+        if (KIND_BACK[c.kind] && byKind.get(KIND_BACK[c.kind])) o.back = cellName(B, byKind.get(KIND_BACK[c.kind]));
+        return o; }) };
+  }
+  // 規章：全部的(這個專案用的那本排第一個);every = 每一格都要守的;st / back 照 cells 讀法(走過幾次、平均動手秒數 / 被退回幾次、走過幾次)
+  function rb(listB, books, mine, cellsB) {
+    const L = ((listB && listB.rulebooks) || []).filter((x) => !x.deleted && books[x.id]).sort((a, b) => (b.id === mine) - (a.id === mine));
+    const every = [];
+    for (const x of L) for (const c of books[x.id].cells || []) for (const r of c.rules || []) if (r.scope === 'every') { const t = line(books[x.id], r); if (!every.includes(t)) every.push(t); }
+    const st = {}, back = {};
+    for (const g of ((cellsB && cellsB.rulebooks) || [])) { const B = books[g.ruleset]; if (!B) continue; const by = new Map((B.cells || []).map((c) => [c.key, cellName(B, c)]));
+      for (const c of g.cells || []) { const n = by.get(c.key) || c.key; if (c.times) st[n] = [c.times, c.timed ? Math.round((c.worked_ms || 0) / c.timed / 1000) : 0]; if (c.failed) back[n] = [c.failed, c.times || 0]; } }
+    return { every, flows: L.map((x) => flow(x.id, x, books[x.id])), st, back };
+  }
+  // 樹:rows 已是「父在子前、同層照 ord」;no 照同層的順序從 1 編(和 card.number 同一種算法)
+  function tree(project, treeB, itemsB, keys) {
+    const rows = (treeB && treeB.rows) || [], byItem = new Map(((itemsB && itemsB.items) || []).map((x) => [x.id, x]));
+    const node = new Map(), top = { no: '', k: '總綱', name: String((project && project.name) || DASH), test: '', kids: [], st: [] }, live = {};
+    for (const r of rows) {
+      const up = r.parent ? node.get(r.parent) : top; if (!up) continue;
+      const it = byItem.get(r.id) || {};
+      const n = { id: r.id, no: (up.no ? up.no + '.' : '') + (up.kids.length + 1), k: r.task ? '任務' : r.level === 1 ? '大項' : '小項', name: String(r.name || ''), test: String(it.how_to_test || ''), note: '', kids: [] };
+      if (r.task) { n.est = it.est_min == null ? null : it.est_min; n.st = keys.map(() => 0); n.rev = []; }
+      if (r.task && r.at && r.at.cell && keys.includes(r.at.cell) && r.dot === 'working') live[n.no] = keys.indexOf(r.at.cell);
+      up.kids.push(n); node.set(r.id, n);
+    }
+    return { top, node, live };
+  }
+  // 一張任務卡 → 每站:0 還沒到、1 在這站、2 過了(照 key 對，不照位置)
+  function stOfCard(keys, card) { const S = new Map(((card && card.stations) || []).map((x) => [x.cell, x])); return keys.map((k) => { const x = S.get(k); return !x ? 0 : x.passed_by ? 2 : x.now ? 1 : 0; }); }
+  // 小項 / 大項:底下任務都過 = 2,有任務在這站或過了 = 1,否則 0
+  function stOfKids(keys, kidSts) { return keys.map((_, i) => { const v = kidSts.map((s) => (s ? s[i] : 0)); return v.length && v.every((x) => x === 2) ? 2 : v.some((x) => x > 0) ? 1 : 0; }); }
+  const ROLE = { write: '寫程式', review: '審查' };
+  const STATE = { working: '在做', waiting: '在等', waiting_back: '等 AI 動作', waiting_callback: '中斷,等你叫回', interrupted: '中斷', wait_resource: '等空間', unknown: DASH };
+  const nameOf = (names, s) => names[s] || code(s);
+  const seats = (seatsB, names, noOf) => ((seatsB && seatsB.seats) || []).map((x) => [nameOf(names, x.seat), (x.roles || []).map((r) => ROLE[r] || r).join('、'), noOf(x.item) || '', `${STATE[x.state] || x.state || ''}${x.since ? ' ' + hm(x.since) : ''}`.trim() || DASH]);
+  function team(seatsB, names) { const by = {}; for (const x of ((seatsB && seatsB.seats) || [])) for (const r of x.roles || []) (by[r] = by[r] || []).push(x);
+    return Object.entries(by).map(([r, L]) => [ROLE[r] || r, L.map((x) => nameOf(names, x.seat)).join('、'), L.map((x) => STATE[x.state] || x.state || '').filter(Boolean).join('、') || DASH]); }
+  // now:照 waiting 的 kind 說真的(9ad07 定:不模仿 r40b 手寫的句子)
+  const KIND_SAY = { accept: '等你驗收', agree: '等你同意估時', guard: '等你點頭', answer: '等你說對不對', merge: '等你按合回', merge_not_here: '合回合不到要用的那一席', cannot_merge: '要換一位寫的 AI', copy_off_old_folder: '要換一位寫的 AI', assign_writer: '要指定誰寫', assign_reviewers: '要指定誰審', assign_tester: '要指定誰測', receipt_owner: '等你按指紋拿收據', receipt: '收據沒來', put_aside: '先不做的任務擋住了', take_off_writer: '先不做的任務擋住了', needs_round: '要先有的繞成一圈', needs_empty: '要先有的底下沒事做', space: '等空間', usage_limit: '用量到上限', usage_80: '用量到八成', small_grown: '小項變大了', rollback_stopped: '退回停住了', council_waiting: '開會在等你', custom_proposal: 'AI 提了一格新的', draft: '等你確認草稿', summary: '等你開始', of_a_later_aib: '新版 AIB 才看得懂的事' };
+  const now = (waitB, noOf) => ((waitB && waitB.waiting) || []).slice(0, 4).map((w) => `${KIND_SAY[w.kind] || w.kind}${w.item && noOf(w.item) ? ' ' + noOf(w.item) : ''}`);
+  const eta = (nodes, cards) => nodes.filter((n) => n.k === '小項').map((n) => { const b = ((cards[n.id] || {}).basics) || {}; return [n.no, n.name, b.est_min == null ? DASH : b.est_min, b.worked_ms == null ? DASH : Math.round(b.worked_ms / 60000)]; });
+  const tlines = (tls) => { const L = []; for (const t of tls) for (const x of (t && t.lines) || []) L.push(x); return L.sort((a, b) => String(b.at).localeCompare(String(a.at))); };
+  const log = (tls, names) => tlines(tls).map((x) => [hm(x.at), [x.by ? nameOf(names, x.by) : '', x.what, x.text].filter(Boolean).join(' ')]);
+  const rev = (tls, names) => tlines(tls).filter((x) => x.kind === 'review').map((x) => [x.id, x.by ? nameOf(names, x.by) : '', md(x.at)]);
+  const you = (talkB) => ((talkB && talkB.points) || []).filter((p) => p.source === 'human_post' || p.source === 'human_page').map((p) => [md(p.at), String(p.text != null ? p.text : p.quote || '')]);
+  const spec = (talkB) => ((talkB && talkB.drafts) || []).map((d) => ['草稿 第 ' + d.version + ' 版', md(d.made_at)]);
+  const blank = () => ({ rb: { every: [], flows: [], st: {}, back: {} }, green: DASH, spend: [], spall: {}, res: [], seats: [], rules: [], eta: [], gone: 0, tree: { no: '', k: '總綱', name: DASH, test: '', kids: [], st: [] }, cols: [], now: [], live: {}, items: [], log: [], nlog: 0, com: [], ncom: 0, rev: [], nrev: 0, you: [], spec: [], team: [], tests: [], at: DASH, first: DASH, head: DASH });
+
+  async function get(p) {
+    const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store' });
+    if (!r.ok) { const e = new Error(p + ' ' + r.status); e.status = r.status; throw e; }
+    return r.json();
+  }
+  const R = blank();
+  const api = { R, TODO, real: false, project: null, errors: [], _conv: { tree, cols, rules, rb, flow, stOfCard, stOfKids, seats, team, now, eta, log, rev, you, spec, blank } };
+  const put = (o) => { for (const k of Object.keys(R)) if (k in o) R[k] = o[k]; }; // 換內容，不換 R 本身(flow.js 拿的是同一個物件)
+  const D = '/api/v1/dev-flow';
+  // 第一段
+  api.load = async function (pid, g = get) {
+    if (!pid) { const b = await g(`${D}/board`); pid = (((b && b.projects) || [])[0] || {}).id; if (!pid) return R; }
+    const [project, treeB, itemsB, seatsB, waitB, talkB, cellsB, listB, seatAll] = await Promise.all([
+      g(`${D}/projects/${pid}`), g(`${D}/projects/${pid}/tree`), g(`${D}/projects/${pid}/items`), g(`${D}/projects/${pid}/seats`).catch((e) => { api.errors.push(e.message); return null; }),
+      g(`${D}/projects/${pid}/waiting`), g(`${D}/projects/${pid}/talk`), g(`${D}/projects/${pid}/cells`), g(`${D}/rulebooks`), g('/api/v1/seats?all=1').catch(() => null)]);
+    const L = ((listB && listB.rulebooks) || []).filter((x) => !x.deleted);
+    const got = await Promise.all(L.map((x) => g(`${D}/rulebooks/${encodeURIComponent(x.id)}`).catch((e) => { api.errors.push(e.message); return null; })));
+    const books = {}; L.forEach((x, i) => { if (got[i]) books[x.id] = got[i]; });
+    const mine = (itemsB && itemsB.rulebook) || project.ruleset || 'builtin:general', B = books[mine] || null;
+    const keys = B ? cellKeys(B) : [];
+    const names = Object.fromEntries(((seatAll && seatAll.seats) || []).map((s) => [s.seat_id, s.name || code(s.seat_id)]));
+    const T = tree(project, treeB, itemsB, keys), nodes = [...T.node.values()], noOf = (id) => (T.node.get(id) || {}).no || '';
+    const tls = await Promise.all(T.top.kids.map((n) => g(`${D}/items/${n.id}/timeline`).catch((e) => { api.errors.push(e.message); return null; })));
+    put({ tree: T.top, live: T.live, cols: B ? cols(B) : [], rules: B ? rules(B) : [], rb: rb(listB, books, mine, cellsB),
+      seats: seats(seatsB, names, noOf), team: team(seatsB, names), now: now(waitB, noOf),
+      log: log(tls, names), nlog: tls.reduce((a, t) => a + ((t && t.lines && t.lines.length) || 0), 0),
+      rev: rev(tls, names).slice(0, 40), nrev: tls.reduce((a, t) => a + ((t && t.counts && t.counts.review) || 0), 0),
+      you: you(talkB), spec: spec(talkB), at: ymdhm(new Date().toISOString()),
+      items: nodes.filter((n) => n.k === '小項').map((n) => ({ seg: DASH, no: n.no, name: n.name, test: n.test, st: keys.map(() => 0), note: '', rev: [] })) });
+    Object.assign(api, { real: true, project: pid, _T: T, _keys: keys, _g: g });
+    return R;
   };
+  // 第二段：每個任務的 card + tickets,並行讀(9ad07:不要一個一個排隊);讀完補 st、est、rev、note、eta
+  api.fill = async function () {
+    const T = api._T, keys = api._keys, g = api._g; if (!T) return R;
+    const all = [...T.node.values()], cards = {};
+    await Promise.all(all.map(async (n) => {
+      try {
+        const [c, tk] = await Promise.all([g(`${D}/items/${n.id}/card`), n.k === '任務' ? g(`${D}/items/${n.id}/tickets`) : null]); cards[n.id] = c;
+        if (n.k === '任務') { n.st = stOfCard(keys, c); if (c.basics && c.basics.est_min != null) n.est = c.basics.est_min; n.note = String(((c.notes || []).slice(-1)[0] || {}).text || '');
+          n.rev = ((tk && tk.tickets) || []).filter((x) => x.kind === 'review').reverse().map((x) => [x.id, x.who, md(x.at)]); }
+      } catch (e) { api.errors.push(String(e.message || e)); }
+    }));
+    for (const n of all.filter((x) => x.k !== '任務').reverse()) n.st = stOfKids(keys, n.kids.map((k) => k.st));
+    T.top.st = stOfKids(keys, T.top.kids.map((k) => k.st));
+    for (const it of R.items) { const n = all.find((x) => x.no === it.no); if (n) { it.st = n.st; it.rev = n.kids.flatMap((k) => k.rev || []).slice(0, 40); } }
+    R.eta = eta(all, cards);
+    return R;
+  };
+  window.r40flow = api;
+  // 開頁：有憑證就讀;讀完才放 flow.js(若 flow.html 沒自己放),之後補 st 再重畫
+  const qs = (() => { try { return new URLSearchParams(location.search).get('project') || ''; } catch (e) { return ''; } })();
+  const boot = (src) => new Promise((ok) => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = ok; document.body.appendChild(s); });
+  const mine = () => [...document.scripts].some((s) => /(^|\/)flow\.js$/.test(s.getAttribute('src') || ''));
+  api.ready = (async () => {
+    if (tok()) { try { await api.load(qs); } catch (e) { api.errors.push(String(e.message || e)); } }
+    if (document.readyState === 'loading') await new Promise((ok) => document.addEventListener('DOMContentLoaded', ok, { once: true }));
+    if (!mine()) { await boot('meet40.js'); await boot('flow.js'); }
+    if (api.real) { await api.fill(); if (typeof window.draw === 'function') window.draw(1); }
+  })();
 })();
