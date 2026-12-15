@@ -13804,7 +13804,7 @@ lateChecks.push((async () => {
   ok(nx.startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室') && nx.includes('window.__nixieMount = (box) => {') && !nx.includes('EZ2_PREF') && cal.includes('function mount(el, opt = {})') && cal.includes("root.className = 'ez2cal'") && !/createElement\('style'\)|ez2cal-css/.test(cal) && W('calendar.css').includes('.ez2cal'), 'reason: r40_widget_copy_changed');
   // CSP(style-src 'self'):不放 style 屬性 / <style>;三家瀏覽器:pointer 事件,不用 HTML5 拖放、不用 Chromium 才有的
   ok(![wj, nx, cal].some((t) => /setAttribute\(\s*'style'|style="|['"`]<style|draggable|dataTransfer|ondragstart|userAgentData|scrollIntoViewIfNeeded/.test(t)) && wj.includes("addEventListener('pointerdown'") && wj.includes("addEventListener('pointercancel'"), 'reason: r40_widget_chromium_only');
-  ok(wj.includes("const t = TEMP.c == null ? '🌡 讀不到'") && wj.includes("get('/api/v1/budget')") && wj.includes("x.level !== 'unmeasured' && x.cpu_c != null") && wj.includes("if (e && e.status === 404) tempGone = true;") && !/TEMP\.c \|\| 0|Number\(x\.cpu_c \|\| 0\)/.test(wj), 'reason: r40_widget_temp_null_not_unreadable');
+  ok(wj.includes("has: () => TEMP.c != null, warn:") && wj.includes("if (TEMP.c == null) return; const t = '🌡 ' + Math.round(TEMP.c) + '°';") && !/'[^'\n]*讀不到[^'\n]*'/.test(wj) && wj.includes("get('/api/v1/budget')") && wj.includes("x.level !== 'unmeasured' && x.cpu_c != null") && wj.includes("if (e && e.status === 404) tempGone = true;") && !/TEMP\.c \|\| 0|Number\(x\.cpu_c \|\| 0\)/.test(wj), 'reason: r40_widget_temp_null_not_unreadable');
   ok(wj.includes("TEMP.lv === 'warn' ? 'h' : '0'") && wj.includes("warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });") && W('r40-widgets.css').includes('.cbc .cbtemp[data-l="h"]{color:var(--gold,#e8b93a)}'), 'reason: r40_widget_temp_warn_is_hint');
   ok(wj.includes("if (k === 'disk') { const m = /剩\\s*(\\d+)G/.exec") && wj.includes('Number(m[1]) < 20'), 'reason: r40_widget_disk_warn_20g');
   // 沒裝不畫:有清單照清單,舊 aibd(沒清單)= 第一方三個;曲線四格一直都能拖
@@ -13814,21 +13814,34 @@ lateChecks.push((async () => {
     const old = ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'x-other'].map(box.u).join(); box.set(new Set(['calendar', 'x-other']));
     const now = ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'x-other', 'nope'].map(box.u).join();
     ok(old === 'true,true,true,true,false' && now === 'false,true,false,true,true,false', 'reason: r40_widget_not_installed_shown ' + old + ' | ' + now); }
-  // 放上去 / 排順序 / 拿掉 / 存起來;固定段超過 3 格擠到展開條
-  { const a = wj.indexOf('  const P = (() =>'), b = wj.indexOf('  window.__r40Widgets.place = place;');
-    const store = {}, box = { KEY: 'aib.r40.chatbar', FIX_MAX: 3, paint: () => {}, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } } };
-    vm.createContext(box); vm.runInContext(wj.slice(a, b) + '\nthis.P = P; this.place = place;', box);
-    box.place('g:cpu', 'fix', 0); box.place('g:mem', 'fix', 1); const f1 = box.P.fix.join() + '|' + box.P.line.join();
-    box.place('calendar', ''); box.place('temperature', 'fix', 0); const f2 = box.P.fix.join() + '|' + box.P.line.join();
-    ok(f1 === 'g:cpu,g:mem,nixie-clock|calendar,temperature' && f2 === 'temperature,g:cpu,g:mem|nixie-clock' && store['aib.r40.chatbar'] === JSON.stringify({ fix: box.P.fix, line: box.P.line }), 'reason: r40_widget_place ' + f1 + ' ' + f2);
+  // 放上去 / 排順序 / 換段 / 拿掉 / 箭頭 / 存起來(Andy 12-15 合併成一條:fix =「|」右邊固定、line = 左邊收合;預設固定 = 記憶體、空間,其他收合、收起)
+  { const a = wj.indexOf('  const DEF = () =>'), b = wj.indexOf('  window.__r40Widgets.place = place;');
+    const store = {}, box = { KEY: 'aib.r40.chatbar', paint: () => {}, localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } } };
+    vm.createContext(box); vm.runInContext(wj.slice(a, b) + '\nthis.P = P; this.place = place; this.setOpen = setOpen;', box);
+    const d0 = box.P.fix.join() + '|' + box.P.line.join() + '|' + box.P.open;
+    box.place('nixie-clock', 'fix', 0); box.place('g:mem', 'line', 0); const f1 = box.P.fix.join() + '|' + box.P.line.join();
+    box.place('calendar', ''); box.place('g:cpu', 'fix'); box.setOpen(true); const f2 = box.P.fix.join() + '|' + box.P.line.join();
+    ok(d0 === 'g:mem,g:disk|nixie-clock,calendar,temperature,g:cpu,g:temp|false' && f1 === 'nixie-clock,g:disk|g:mem,calendar,temperature,g:cpu,g:temp' && f2 === 'nixie-clock,g:disk,g:cpu|g:mem,temperature,g:temp'
+      && store['aib.r40.chatbar'] === JSON.stringify({ v: 2, fix: box.P.fix, line: box.P.line, open: true }), 'reason: r40_widget_place ' + d0 + ' ' + f1 + ' ' + f2);
+    const again = { ...box }; vm.createContext(again); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', again);
     store['aib.r40.chatbar'] = '{bad'; const b2 = { ...box }; vm.createContext(b2); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', b2);
-    ok(b2.P.fix.join() === 'nixie-clock,calendar' && b2.P.line.join() === 'temperature', 'reason: r40_widget_bad_prefs'); }
+    store['aib.r40.chatbar'] = JSON.stringify({ fix: ['calendar'], line: ['temperature'] }); const b3 = { ...box }; vm.createContext(b3); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', b3);
+    ok(again.P.open === true && again.P.fix.join() === 'nixie-clock,g:disk,g:cpu' && b2.P.fix.join() === 'g:mem,g:disk' && b2.P.open === false && b3.P.fix.join() === 'g:mem,g:disk', 'reason: r40_widget_bad_prefs ' + [again.P.fix, b2.P.fix, b3.P.fix].join(' | ')); }
+  // 只有一條:全部掛在右上那顆 .gs 裡(＞ 收合 | 固定 ＋),原本的 ＞ 與沒排到的曲線格不出現;收起時收合段不畫;讀不到數字的格子不出現;CPU 等格子用曲線那格本身(不另抄字)
+  { const wc = W('r40-widgets.css');
+    ok(wj.includes("arrow.after(lineEl, bar, fixEl, add);") && wj.includes("gs.insertBefore(arrow, gf ? gf.nextSibling : gs.firstChild);") && wc.includes('.gs>.gf,.gs>.gw{display:none}') && wc.includes('.gs .cbz .gw.off{grid-template-columns:1fr;opacity:1;pointer-events:auto}')
+      && !/hd\.append\(fixEl|\.cbfix,\.cbx\{position:absolute/.test(wj + wc), 'reason: r40_widget_one_bar');
+    ok(wj.includes("const fx = lit.concat(P.fix.filter(shows)), ln = open ? P.line.filter((id) => shows(id) && !lit.includes(id)) : [];") && wj.includes("const shows = (id) => { if (!usable(id)) return false; const d = REG.get(id); return !d.has || !!d.has(); };")
+      && wj.includes("}, has: () => !!gText(k), warn:") && wj.includes("const w = gwOf(k); if (w) box.append(w);") && !wj.includes("'讀不到')") && !wj.includes("el('button', 'cbg')"), 'reason: r40_widget_unreadable_shown');
+    ok(wj.includes("if (t.dataset.cbarw) setOpen(!P.open);") && wj.includes("arrow.setAttribute('aria-expanded', String(P.open))") && wc.includes('.cbarw[aria-expanded=false] svg{transform:rotate(180deg)}'), 'reason: r40_widget_arrow');
+    ok(wj.includes("if (drag.moved && e.target.closest && e.target.closest('.gs,.cbpal')) { e.stopPropagation(); e.preventDefault(); }") && wj.includes("for (const [z, box] of [['fix', fixEl], ['line', lineEl]])") && wj.includes("dragOpen = true; paint();"), 'reason: r40_widget_drag_zones');
+    ok(wj.includes("'拖到「|」右邊 = 固定,一直看得到;拖到「|」左邊 = 收合,按 ＞ 展開才看得到。") && !wj.includes('拖到最左邊那段'), 'reason: r40_widget_pal_words'); }
   // 天氣(9ad07 12-15:艦長室萬年曆本來就帶,照搬 = 要有):wx.js 原樣;aibd 有 /api/v1/wx 才給 weather,404 = 不畫
   ok(html.indexOf('<script src="widgets/wx.js"></script>') > 0 && html.indexOf('<script src="widgets/wx.js"></script>') < html.indexOf('<script src="widgets/calendar.js"></script>') && W('wx.js').includes('window.WX = api') && W('wx.js').startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室'), 'reason: r40_widget_wx_not_copied');
   ok(cal.includes("wxkey: ['天氣:授權碼要重搬',") && cal.includes("wxnone: ['天氣:地點不支援',") && cal.includes("wxhttp: ['天氣:氣象單位沒回應',") && cal.includes("wxerr: ['天氣:讀不到',") && cal.includes("W.err === 'none' ? U('wxnone') : W.err === 'http' ? U('wxhttp') : U('wxerr')"), 'reason: r40_widget_wx_error_words');
   ok(wj.includes("weather: window.WX && WXOK ? wxGet : undefined,") && wj.includes("WXOK = !(e && e.status === 404);") && wj.includes("if (WXOK === null && window.WX) { wxProbe().then(() => calOpen(from)); return; }") && wj.includes("if (!d || d.code || !d.days) throw d || {}; return d;"), 'reason: r40_widget_wx_drawn_without_backend');
   ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週排程')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,"), 'reason: r40_widget_calendar_sched');
-  ok(wj.includes('while (u && u.width && fx.length && fixEl.getBoundingClientRect().right > u.left - 8)') && wj.includes('const mid = u && u.left > f && u.right < g.left'), 'reason: r40_widget_covers_pull');
+  ok(wj.includes('left = u && u.width && u.right < g.right ? u.right + 8 :') && wj.includes("lineEl.classList.toggle('cbmore', lineEl.scrollWidth > lineEl.clientWidth + 1);") && wj.includes("lineEl.scrollLeft += e.deltaY;"), 'reason: r40_widget_covers_pull');
 }
 // 帳號接力讀 acct_list 新欄位(18992 7f9ee9eb7c,9ad07 12-15 Andy「用量 / 費用上限 / 到期都沒正確取得」)
 {

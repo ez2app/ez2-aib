@@ -65,18 +65,18 @@ k r40/r40-chat-data.js "m.kind = 'ask'; m.from_seat = 'andy';" "m.kind = 'ask';"
 k ws.js "\${S.atOpen ? '>' + atItems(P) : 'hidden>'}" "\${S.atOpen ? '>' : 'hidden>'}\${atItems(P)}"
 # CK28 用量上限的貼文沒換字(r40_usage_limit_words;18992 7b7579b28f)
 k r40/r40-chat-data.js "if (p.auto === 'turn_failed' && p.usage_limit && typeof p.usage_limit === 'object') m.body" "if (false) m.body"
-# CK29 溫度讀不到寫成 0°(r40_widget_temp_null_not_unreadable;SPEC-chatbar-widgets §3)
-k r40/widgets/r40-widgets.js "const t = TEMP.c == null ? '🌡 讀不到'" "const t = false ? '🌡 讀不到'"
+# CK29 溫度讀不到還出現在條上(r40_widget_temp_null_not_unreadable;Andy 12-15 讀不到先不顯示)
+k r40/widgets/r40-widgets.js "  }, has: () => TEMP.c != null, warn:" "  }, has: () => true, warn:"
 # CK30 沒裝的小工具也畫出來(r40_widget_not_installed_shown)
 k r40/widgets/r40-widgets.js "(installed ? installed.has(id) : BUILTIN.includes(id))" "true"
-# CK31 固定段超過 3 格不擠到展開條(r40_widget_place)
-k r40/widgets/r40-widgets.js "if (P.fix.length > FIX_MAX) P.line.unshift(...P.fix.splice(FIX_MAX));" ""
+# CK31 預設不是固定記憶體、空間(r40_widget_place;Andy 12-15)
+k r40/widgets/r40-widgets.js "const DEF = () => ({ v: 2, fix: ['g:mem', 'g:disk'], line: ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'g:temp'], open: false });" "const DEF = () => ({ v: 2, fix: ['nixie-clock', 'calendar'], line: ['temperature'], open: false });"
 # CK32 拖曳改用 HTML5 拖放(r40_widget_chromium_only;三家瀏覽器)
 k r40/widgets/r40-widgets.js "document.addEventListener('pointercancel'," "document.addEventListener('dragend',"
 # CK33 空間警戒線不是 20G(r40_widget_disk_warn_20g)
 k r40/widgets/r40-widgets.js "Number(m[1]) < 20" "Number(m[1]) < 10"
-# CK34 固定段壓到中間的 ▲(r40_widget_covers_pull)
-k r40/widgets/r40-widgets.js "while (u && u.width && fx.length && fixEl.getBoundingClientRect().right > u.left - 8)" "while (false)"
+# CK34 收合段壓到中間的 ▲(r40_widget_covers_pull)
+k r40/widgets/r40-widgets.js "left = u && u.width && u.right < g.right ? u.right + 8 :" "left = false ? 0 :"
 # CK35 溫度 warn(有人在用)也當警告亮出來(r40_widget_temp_warn_is_hint;Andy 12-15)
 k r40/widgets/r40-widgets.js "warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });" "warn: () => TEMP.lv === 'warn' || TEMP.lv === 'hot' || TEMP.lv === 'critical' });"
 # CK36 後端說讀不到(unmeasured)還畫數字(r40_widget_temp_null_not_unreadable;001c4 §20.2.1)
@@ -300,3 +300,15 @@ k ws.js "    if (SR && typeof SR === 'object' && Object.keys(SR).length) return 
 k ws.js "      const using = arUsing(pv, a);" "      const using = Number(a.seats_using) > 0 ? Number(a.seats_using) : 0;"
 # CK145 r40 幾位在用不照 seat_running 數(r40_acct_using_seat_running)
 k r40/r40-acct.js "    if (SR) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;" "    if (false) return 0;"
+# CK146 又多一條獨立的線(r40_widget_one_bar;Andy 12-15 只留一條)
+k r40/widgets/r40-widgets.js "    arrow.after(lineEl, bar, fixEl, add);" "    (window.__dlg.hd).append(lineEl, bar, fixEl, add);"
+# CK147 曲線格讀不到還出現(r40_widget_unreadable_shown;CPU 讀不到不掛)
+k r40/widgets/r40-widgets.js "  }, has: () => !!gText(k), warn:" "  }, has: () => true, warn:"
+# CK148 收起時收合段照樣畫(r40_widget_unreadable_shown)
+k r40/widgets/r40-widgets.js "ln = open ? P.line.filter((id) => shows(id) && !lit.includes(id)) : [];" "ln = P.line.filter((id) => shows(id) && !lit.includes(id));"
+# CK149 箭頭不記住(r40_widget_place)
+k r40/widgets/r40-widgets.js "  function setOpen(on) { if (P.open === on) return; P.open = on; save(); paint(); }" "  function setOpen(on) { if (P.open === on) return; P.open = on; paint(); }"
+# CK150 拖完放開又開出曲線面板(r40_widget_drag_zones)
+k r40/widgets/r40-widgets.js "if (drag.moved && e.target.closest && e.target.closest('.gs,.cbpal')) { e.stopPropagation(); e.preventDefault(); }" "if (false) { }"
+# CK151 原本只收曲線的 ＞ 還在(r40_widget_one_bar)
+k r40/widgets/r40-widgets.css ".gs>.gf,.gs>.gw{display:none}" ".gs>.gw{display:none}"
