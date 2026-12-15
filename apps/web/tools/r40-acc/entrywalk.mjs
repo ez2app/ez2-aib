@@ -6,6 +6,9 @@
 // 配對碼照 aeb5c prelude QA_NAV 的做法:用啟動權杖 POST /api/v1/pair/codes,送出 #pairf,要短碼時用權杖確認。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+// Andy 12-15 測試資源規矩 3:不管跑完、出錯、被中止,開過的瀏覽器都關掉
+const KIDS = new Set();
+for (const ev of ['exit', 'SIGINT', 'SIGTERM', 'uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { for (const k of KIDS) { try { k.kill(); } catch {} } if (ev !== 'exit') { if (e && e.stack) console.error(e.stack); process.exit(1); } });
 const [accFile, out] = process.argv.slice(2);
 if (!accFile || !out) { console.error('用法: node entrywalk.mjs <acc.json> <截圖夾>'); process.exit(2); }
 const acc = JSON.parse(fs.readFileSync(accFile, 'utf8')), BASE = acc.url.replace(/\/$/, ''), TOK = fs.readFileSync(acc.token, 'utf8').trim();
@@ -17,7 +20,7 @@ const want = (k, v, why = '') => { res.push((v ? 'ok   ' : 'FAIL ') + k + (why &
 
 async function browser(port) {
   const prof = fs.mkdtempSync('/tmp/r40entry-prof-');
-  const c = spawn(CHROME, ['--headless', '--disable-gpu', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, '--lang=zh-TW', 'about:blank'], { stdio: 'ignore' });
+  const c = spawn(CHROME, ['--headless', '--disable-gpu', `--user-data-dir=${prof}`, `--remote-debugging-port=${port}`, '--lang=zh-TW', 'about:blank'], { stdio: 'ignore' }); KIDS.add(c);
   let t; for (let i = 0; i < 40 && !t; i++) { await zz(250); try { t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === 'page'); } catch {} }
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
   let n = 0; const w = {}, csp = [], errs = [];

@@ -6,6 +6,9 @@
 // 4. 沒有 CSP 擋下、沒有未接住的錯
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+// Andy 12-15 測試資源規矩 3:不管跑完、出錯、被中止,開過的瀏覽器都關掉
+const KIDS = new Set();
+for (const ev of ['exit', 'SIGINT', 'SIGTERM', 'uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { for (const k of KIDS) { try { k.kill(); } catch {} } if (ev !== 'exit') { if (e && e.stack) console.error(e.stack); process.exit(1); } });
 const [accFile, root, out] = process.argv.slice(2);
 if (!accFile || !root || !out) { console.error('用法: node flowcheck.mjs <acc.json> <頁面根網址> <截圖夾>'); process.exit(2); }
 const acc = JSON.parse(fs.readFileSync(accFile, 'utf8')), cred = fs.readFileSync(acc.cred, 'utf8').trim(), BASE = acc.url.replace(/\/$/, ''), ROOT = root.replace(/\/$/, '');
@@ -31,7 +34,7 @@ fs.writeFileSync(`${out}/tree-api.json`, JSON.stringify(tree, null, 1));
 // 2. 開頁
 const CHROME = process.env.R40_CHROME || '/Users/andyimkt/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const prof = fs.mkdtempSync('/tmp/r40flow-prof-'), PORT = Number(process.env.R40_CDP_PORT || 9491);
-const c = spawn(CHROME, ['--headless', '--disable-gpu', `--user-data-dir=${prof}`, `--remote-debugging-port=${PORT}`, '--lang=zh-TW', 'about:blank'], { stdio: 'ignore' });
+const c = spawn(CHROME, ['--headless', '--disable-gpu', `--user-data-dir=${prof}`, `--remote-debugging-port=${PORT}`, '--lang=zh-TW', 'about:blank'], { stdio: 'ignore' }); KIDS.add(c);
 let t; for (let i = 0; i < 40 && !t; i++) { await zz(250); try { t = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((x) => x.type === 'page'); } catch {} }
 const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
 let n = 0; const w = {}, csp = [], errs = [];
