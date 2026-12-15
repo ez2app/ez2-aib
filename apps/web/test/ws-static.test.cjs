@@ -12965,6 +12965,8 @@ lateChecks.push((async () => {
     ok(star === 0 && sends === calls && calls >= 26, "reason: r40_pm_send_origin: '*' " + star + ', location.origin ' + sends + ' / ' + calls);
     ok(!bad.length, 'reason: r40_pm_recv_origin: ' + bad.join(', '));
     ok(r('flow.js').includes("addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==parent)return;"), 'reason: r40_flow_pm_parent');
+    // 9ad07 12-15 記憶體:流程頁按 × 拿掉的預覽圖當場 revoke(送出的還掛在記錄上，不收);createObjectURL 只有這一處
+    { const fj = r('flow.js'); ok(fj.includes('q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}') && fj.split('URL.createObjectURL(').length === 2 && fj.split('URL.revokeObjectURL(').length === 2, 'reason: r40_flow_att_revoked'); }
     ok(r('shell.js').includes('<span>${esc(d.n)}.${i+1} ${esc(x)}</span>') && !r('shell.js').includes('${d.n}.'), 'reason: r40_flow_list_esc'); }
   ok(r('shell.js').includes("(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p.d.slice(0,16))") && r('shell.js').includes("${p.k==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.count'):p.k} 位 AI 做過"), 'reason: r40_todo_marked_proj');
   ok(/\n:root\{--bar:0px\}\n/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_no_toolbar_gap');

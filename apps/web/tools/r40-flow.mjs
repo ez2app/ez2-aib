@@ -7,6 +7,7 @@
 //   F3 第二段 <script> → flow.js;開頭的 const R={…}(12-14 那一刻的記錄快照，假資料)→ const R=r40flow.R(r40-flow-data.js)
 //   F5 steps() 遇到沒有 st 的任務當成還沒走(R40-0 樹還沒接上)
 //   F4 模板裡的 style="…" → data-st="…"(r40-st.js 套上)
+//   F8 按 × 拿掉的預覽圖當場 revokeObjectURL(9ad07 12-15 記憶體)
 //   F6 站數照真規章：十站、「Mac 測試全過」「6 位」「新版已裝」這些寫死的字改成由 R.cols / r40flow.si 算(9ad07 12-15;aeb5c)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,6 +71,14 @@ if (!js.startsWith('\nconst R={')) die('F3:第二段 script 不是 const R= 開�
   ];
   for (const [k, a, b] of F6) { if (js.split(a).length !== 2) die('F6 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
   if (/[^.\w]10 站|Mac 測試全過|新版已裝/.test(js)) die('F6:還有寫死十站的字');
+}
+// F8(9ad07 12-15 記憶體):貼上 / 選的圖用 createObjectURL 預覽;按 × 拿掉的那張沒送出、以後不會再用 ⇒ 當場 revoke。
+//    送出的那幾張還掛在對話記錄上(attV 用 x.u 畫),不收
+{
+  const a = "q.onclick=()=>{F.splice(k,1);show()}";
+  if (js.split(a).length !== 2) die('F8:拿掉圖那一處不是剛好一處');
+  js = js.replace(a, () => "q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}");
+  if (js.split('URL.createObjectURL(').length !== 2 || js.split('URL.revokeObjectURL(').length !== 2) die('F8:createObjectURL / revokeObjectURL 不是各一處');
 }
 // F1、F4
 css = css.replace(/\[style="/g, '[data-st="');
