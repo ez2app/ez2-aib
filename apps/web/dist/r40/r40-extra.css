@@ -78,3 +78,15 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .sys .s.red{color:var(--red,#ff7b72);border-color:currentColor}
 .r40aqend{max-width:520px;margin:18vh auto;padding:0 24px;color:var(--text,#e6e8eb);font:15px/1.6 system-ui,sans-serif}
 .r40aqend h1{font-size:22px;margin:0 0 10px}
+/* 設定頁的預覽清單(r40-set.js) */
+.r40pvs{display:grid;gap:10px;margin-top:10px}
+.r40pv{border:1px solid var(--line2);border-radius:10px;padding:10px 12px}
+.r40pv.run{border-color:color-mix(in srgb,#3fcf8e 55%,var(--line2))}
+.r40pv1{display:flex;align-items:center;gap:8px}
+.r40pv1 .r40pvsw{margin:0 0 0 auto;align-items:center;gap:6px}
+.r40pvsts{display:flex;gap:6px;margin-top:6px;font-size:12px}
+.r40pvst{padding:1px 8px;border-radius:10px;border:1px solid var(--line2);color:var(--dim,#8a8f98)}
+.r40pvst.dn{color:#3fcf8e;border-color:currentColor}
+.r40pvst.nw{color:var(--gold);border-color:currentColor}
+.r40pvwarn{margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid #f0b429;font-size:13px}
+.r40pvf input{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;min-width:0;flex:1}

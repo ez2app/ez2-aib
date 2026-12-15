@@ -14394,6 +14394,31 @@ lateChecks.push((async () => {
       && q3.body.innerHTML.includes('<h1>AIB 可能已經結束</h1>') && q3.posted.includes('maybe') && !q3.posted.includes('close')
       && q4.body.innerHTML === 'old' && q4.T.aqHtml().includes('沒結束成:只有這台電腦上的 AIB 內建頁面能結束 AIB'), 'reason: r40_set_quit ' + JSON.stringify([q2.owned, q2.posted, q3.posted, q4.body.innerHTML]));
     ok(ss.includes("box.innerHTML = `<div class=\"ov\"><div class=\"sys\" data-r40aqdlg role=\"alertdialog\"") && ss.includes("if (t.hasAttribute('data-r40aqask')) { if (!Q.busy) { Q.ask = true; Q.err = ''; aqDlg(); } return; }") && ss.includes('這個 AIB 頁面也會關閉。') && ss.includes('現在有 {x} 位夥伴在跑,會一起停。'), 'reason: r40_set_quit_two_steps');
+    // 預覽清單:開先看說明(同意綁 id + version + sha256)、關先講會停幾席並等到 running:false、打開走 preview_open 的票、新增 / 下架 / 記定版;預覽區自己不畫;示意列不能動
+    const pvMk = (P, startErr, openUrl) => { const over = { innerHTML: '', querySelector: () => null }, owned = [], acts = [], opened = [], inputs = {};
+      const bx = { document: { getElementById: (i) => (i === 'over' ? over : null), addEventListener: () => {}, querySelector: (q) => { const m = /data-r40pvaf="(\w+)"/.exec(q); return m ? { value: inputs[m[1]] || '', focus() {} } : null; }, body: {} },
+        Promise, String, Array, Object, JSON, Date, Error, Math, Number, RegExp, setTimeout: (f) => { f(); return 0; }, clearTimeout: () => {}, crypto: { randomUUID: () => 'u' } };
+      bx.window = bx; bx.open = (u) => opened.push(u);
+      bx.r40owner = { act: async (t, b) => { owned.push(t + ' ' + JSON.stringify(b)); if (t === 'preview_start' && startErr) { const e = new Error(startErr); e.code = startErr; throw e; } if (t === 'preview_start') return { url: 'http://127.0.0.1:7681/r40/shell.html' }; if (t === 'preview_stop') { P.previews[0].running = false; } if (t === 'preview_add') P.previews.push({ id: 'p9', name: b.name }); return { done: true }; }, said: () => '' };
+      vm.createContext(bx); vm.runInContext(ss, bx);
+      bx.r40set.init({ act: async (b) => { acts.push(b.type); return b.type === 'preview_open' ? { url: openUrl || 'http://127.0.0.1:7681/r40/shell.html#t=x' } : {}; }, get: async (u) => (u === '/api/v1/previews' ? JSON.parse(JSON.stringify(P)) : {}), ver: () => ({ capabilities: { acts: [] } }) });
+      return { T: bx.r40set._t, over, owned, acts, opened, inputs }; };
+    const PVS = () => ({ previews: [{ id: 'p1', name: '新外框', what: '<b>r40</b>', card: 'N-1', by: 'seat_ab12c00', head: '07299086b5aa11', version: 'v1', sha256: 'a'.repeat(64), url: 'http://127.0.0.1:7681/', stage: 'see', running: true, seats_running: 2 },
+      { id: 'p2', name: '舊版', head: 'bb', version: 'v2', sha256: 'b'.repeat(64), running: false, stage: 'fixed' }, { id: 'p3', name: '示意', sample: true }, { id: 'p4', name: '收掉的', retired: true }] });
+    const v1 = pvMk(PVS()); await v1.T.pvLoad(); const p0 = v1.T.pvHtml();
+    v1.T.PV.cur = v1.T.PV.L[1]; v1.T.pvAsk(); const ask = v1.over.innerHTML; await v1.T.pvStart();
+    v1.T.PV.stopAsk = 'p1'; const warn = v1.T.pvHtml(); await v1.T.pvStop(v1.T.PV.L[0]); const p1 = v1.T.pvHtml();
+    await v1.T.pvClick({ hasAttribute: (k) => k === 'data-r40pvopen', getAttribute: () => 'p1' });
+    v1.inputs.name = '試新頁'; v1.inputs.what = '看看'; await v1.T.pvClick({ hasAttribute: (k) => k === 'data-r40pvaddgo', getAttribute: () => '' });
+    const v2 = pvMk(PVS()); await v2.T.pvLoad(); await v2.T.pvClick({ hasAttribute: (k) => k === 'data-r40pvoff', getAttribute: () => 'p1' }); const p2 = v2.T.pvHtml();
+    const v3 = pvMk(Object.assign(PVS(), { in_preview: true })); await v3.T.pvLoad();
+    const v4 = pvMk(PVS(), 'preview_needs_built_in_page'); await v4.T.pvLoad(); v4.T.PV.cur = v4.T.PV.L[1]; await v4.T.pvStart();
+    const v5 = pvMk(PVS(), null, 'https://evil.example/x'); await v5.T.pvLoad(); v5.T.PV.L[0].url = 'https://evil.example/y'; await v5.T.pvClick({ hasAttribute: (k) => k === 'data-r40pvopen', getAttribute: () => 'p1' });
+    ok(v5.opened.length === 0 && p0.includes('<h2>預覽</h2>') && p0.includes('3 個') && p0.includes('已下架 1 個(資料留著)') && p0.includes('&lt;b&gt;r40&lt;/b&gt;') && p0.includes('@ab12c · 07299086b5aa · 2 席在跑') && p0.includes('data-r40pvopen="p1">打開') && p0.includes('data-r40pvoff="p1" disabled')
+      && p0.includes('<span class="r40pvst nw">能看</span>') && !p0.includes('data-r40pvsw="p3"') && !p0.includes('data-r40pvoff="p3"') && p0.includes('data-r40pvsw="p1" checked')
+      && ask.includes('開預覽「舊版」') && ask.includes('指紋 bbbbbbbbbbbb') && ask.includes('非正式區') && v1.owned[0] === 'preview_start {"id":"p2","version":"v2","sha256":"' + 'b'.repeat(64) + '","consent":true,"idempotency_key":"u"}' && v1.opened[0] === 'http://127.0.0.1:7681/r40/shell.html'
+      && warn.includes('裡面開著的 2 席會全部停下') && v1.owned[1].startsWith('preview_stop {"id":"p1"') && p1.includes('已確認完全關掉,裡面的資料留著') && v1.acts.includes('preview_open') && v1.opened[1] === 'http://127.0.0.1:7681/r40/shell.html#t=x'
+      && v1.owned[2] === 'preview_add {"name":"試新頁","what":"看看"}' && p2.includes('先關掉再下架') && !v2.owned.length && v3.T.pvHtml() === '' && v4.over.innerHTML.includes('只有內建頁、而且是這次親手配對的才能開非正式區') && v4.opened.length === 0, 'reason: r40_set_previews ' + JSON.stringify([v1.owned, v1.opened, v1.acts]) + p0.slice(0, 300));
     ok(sp.includes("'S32'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}</div></div></div>`;") && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
   // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
   { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');

@@ -1,11 +1,11 @@
-// r40 頂列「設定」頁下半:本人確認方式、自動接續上限、AI 互傳上限、AIB 狀態與結束 AIB(b58db 12-16;9ad07 派工:舊頁 ⚙️ 設定有、新畫面還沒有的幾塊搬過來,39ac5 實開對過)
+// r40 頂列「設定」頁下半:本人確認方式、自動接續上限、AI 互傳上限、AIB 狀態與結束 AIB、預覽清單(b58db 12-16;9ad07 派工:舊頁 ⚙️ 設定有、新畫面還沒有的幾塊搬過來,39ac5 實開對過)
 // 畫法:shell.js 的 set() 最後叫 r40set.html()(r40-split S32);資料變了只換 #r40set 這一塊,不叫整頁重畫。
 // 讀寫照舊頁 ws.js 那幾塊(同一組 act、同一套判斷),不新增後端;改設定一律走 r40owner.act(aibd 要本人驗證就跳 r40 的確認窗)。
 // 能不能做由 aibd 判:只收這台內建頁的本配對,其他頁回 page_only ⇒ 照寫「只能在這台 AIB 自己的頁面改」。aibd 沒有那個 act ⇒ 那一塊不畫。
 (function () {
   'use strict';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const ST = { act: null, ver: null, at: 0 };
+  const ST = { act: null, ver: null, get: null, at: 0 };
   const has = (t) => { const v = ST.ver && ST.ver(), c = v && v.capabilities; return !!(c && Array.isArray(c.acts) && c.acts.includes(t)); };
   const codeOf = (e) => (e && (e.code || (e.body && (e.body.reason || e.body.code)))) || '';
   const own = (type, body, what) => (window.r40owner ? window.r40owner.act(type, body || {}, what) : ST.act(Object.assign({ type }, body || {})));
@@ -194,14 +194,154 @@
     }
   }
   if (typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').onmessage = (m) => { if (m && (m.data === 'quit' || m.data === 'maybe')) aqHeard(m.data); }; } catch (e) { /* 舊瀏覽器:斷線時照舊 */ } }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && PV.cur && document.querySelector('[data-r40pvdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); PV.cur = null; PV.err = ''; pvAsk(); } }, true);
   document.addEventListener('keydown', (e) => {
     const d = document.querySelector('[data-r40aqdlg]'); if (!d || !Q.ask) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); Q.ask = false; aqDlg(); return; }
     if (e.key === 'Tab') { const b = [...d.querySelectorAll('button')]; if (!b.length) return; const i = b.indexOf(document.activeElement), j = e.shiftKey ? (i <= 0 ? b.length - 1 : i - 1) : (i < 0 || i >= b.length - 1 ? 0 : i + 1); e.preventDefault(); b[j].focus(); }
   }, true);
 
+  /* ---------- 預覽清單(ws.js pvRow / pvListDlg / pvDialog / pvOp;SPEC §20b、§23,a9136 79a88238 / 0969c6e1,7b81e preview_open) ---------- */
+  // 讀 GET /api/v1/previews {previews:[{id, name, what, card, by, head, version, sha256, url, stage, running, sample, retired, not_usable, seats_running}], in_preview};
+  // 開 = 先看說明、按同意才送 preview_start {id, version, sha256, consent:true}(同意綁這一個預覽 + 這一版);關 = 先講會停幾席,確定才送 preview_stop,再讀到 running:false 才算關好;
+  // 打開 = preview_open 拿一次性的票開新分頁(舊 aibd 沒有就用清單的 url);新增 preview_add {name, what?, card?};下架 preview_retire(要先關);記定版 preview_fix {id, words, head?}。
+  // 這一頁本身是預覽區(in_preview / version.preview)⇒ 不畫清單(預覽裡不管別的預覽)。aibd 的示意列(sample)只能看。
+  const PV_TEXT = [
+    '這是還沒審過、還沒跑完測試的版本,可能打不開、可能有壞掉的地方。',
+    '它開在「非正式區」:另一個位址、另一份資料;你在裡面做的事不會進正式的資料,正式區照常運作、不受影響。',
+    '非正式區要另外配對一次;在裡面開 Claude 的席,第一次也要另外登入一次。',
+    '在非正式區開「能改程式的席」,它改的是這台電腦上真的檔案——這一點跟正式區一樣,不會因為是預覽就變成假的。',
+    '隨時可以取消勾選,非正式區就關掉;裡面的資料留著,下次再開還在,也可以選擇清掉。',
+  ];
+  const PV_STAGE = ['能看', '已定版', '能用中', '已進正式'];
+  const PV_STAGE_KEY = { see: 0, look: 0, viewable: 0, fixed: 1, frozen: 1, usable: 2, building: 2, shipped: 3, live: 3 };
+  const pvStage = (x) => { const v = x && (x.station != null ? x.station : x.stage); if (typeof v === 'number') return Math.max(0, Math.min(3, v)); const k = PV_STAGE.indexOf(v); return k >= 0 ? k : PV_STAGE_KEY[String(v || '').toLowerCase()] || 0; };
+  const PV_ERR = {
+    preview_needs_built_in_page: '只有內建頁、而且是這次親手配對的才能開非正式區', preview_unavailable: '這個預覽現在沒有可用的版本',
+    preview_running_other: '這個預覽正在跑另一版:先把它關掉,再開這一版', preview_not_started: '沒開起來,稍後再試', consent_required: '要在這個視窗按同意才能開',
+    sha256_bad: '這個預覽的指紋不對,重新整理這一頁再試', page_only: '只能在這台 AIB 自己的頁面做。',
+  };
+  const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\//;
+  const idem = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  const PV = { L: null, off: 0, demo: false, zone: false, adding: false, fixing: null, stopAsk: null, stopping: null, cur: null, msg: null, err: '' };
+  const pvErr = (e) => PV_ERR[codeOf(e)] || said(e) || codeOf(e) || '連不上';
+  async function pvLoad() {
+    if (!ST.get) return;
+    let r = null; try { r = await ST.get('/api/v1/previews'); } catch (e) { r = null; }
+    const V = (ST.ver && ST.ver()) || {};
+    PV.zone = !!(r && r.in_preview === true) || V.preview === true || V.channel === 'preview';
+    if (!r || !Array.isArray(r.previews)) { PV.L = null; PV.off = 0; PV.demo = false; return; }
+    const L = r.previews.filter((x) => x && x.id);
+    PV.L = L.filter((x) => !x.retired); PV.off = L.filter((x) => x.retired).length; PV.demo = L.length > 0 && L.every((x) => x.sample);
+  }
+  const pvBy = (x) => { const b = String(x.by || ''); return /^page:/.test(b) ? '這頁新增' : b ? '@' + b.replace(/^seat_/, '').slice(0, 5) : ''; };
+  function pvRow(x) {
+    const st = pvStage(x), nu = Array.isArray(x.not_usable) ? x.not_usable : [], ver = String(x.head || x.version || '');
+    const busy = PV.stopping && PV.stopping.id === x.id, sw = x.sample ? '' : `<label class="row r40pvsw"><input type="checkbox" data-r40pvsw="${esc(x.id)}"${x.running ? ' checked' : ''}${busy ? ' disabled' : ''}><span>${x.running ? '開著' : '關著'}</span></label>`;
+    const step = PV_STAGE.map((t, k) => `<span class="r40pvst${k < st ? ' dn' : k === st ? ' nw' : ''}">${esc(t)}</span>`).join('');
+    const meta = [pvBy(x), ver ? ver.slice(0, 12) : '', typeof x.seats_running === 'number' ? x.seats_running + ' 席在跑' : ''].filter(Boolean).join(' · ');
+    const ops = x.sample ? '' : [
+      x.running && x.url ? `<button type="button" class="s" data-r40pvopen="${esc(x.id)}">打開</button>` : '',
+      st === 0 ? `<button type="button" class="s" data-r40pvfix="${esc(x.id)}">記定版</button>` : '',
+      `<button type="button" class="s" data-r40pvoff="${esc(x.id)}"${x.running ? ' disabled title="先關掉再下架"' : ''}>下架</button>`].join('');
+    const n = [x.seats_running, x.running_seats, x.sessions_running].find((v) => typeof v === 'number' && v >= 0);
+    const warn = PV.stopAsk === x.id ? `<div class="r40pvwarn" role="alert"><b>要關「${esc(x.name || '預覽')}」嗎?</b> ${esc(n === 0 ? '裡面現在沒有開著的席' : n > 0 ? `裡面開著的 ${n} 席會全部停下` : '裡面開著的席會全部停下')}。資料夾、對話、串都留著;下次打開預覽後,在右欄「停了」那一席按「再啟動」就接回原本的資料夾和對話。`
+      + `${busy ? `<p class="dim">${esc(PV.stopping.msg)}</p>` : ''}<div class="seg"><button type="button" class="s" data-r40pvstopno${busy ? ' disabled' : ''}>先不要</button><button type="button" class="s" data-r40pvstopgo="${esc(x.id)}"${busy ? ' disabled' : ''}>確定關掉</button></div></div>` : '';
+    const fix = PV.fixing === x.id ? `<div class="seg r40pvf"><input data-r40pvfixw maxlength="200" placeholder="你說「這一版可以」的原話(例:定)" aria-label="定版的原話"><button type="button" class="s" data-r40pvfixgo="${esc(x.id)}">寫入定版</button></div><p class="dim">現在只是記下來,還不會自動往下做。</p>` : '';
+    return `<div class="r40pv${x.running ? ' run' : ''}" data-r40pvid="${esc(x.id)}"><div class="r40pv1"><b>${esc(x.name || '預覽')}</b>${x.card ? ` <small>${esc(x.card)}</small>` : ''}${x.sample ? ' <small class="dim" title="清單是空的時 AIB 給的示意列,不能起">示意</small>' : ''}${sw}</div>`
+      + `${x.what ? `<p class="dim">${esc(x.what)}</p>` : ''}${meta ? `<p class="dim">${esc(meta)}</p>` : ''}<div class="r40pvsts">${step}</div>`
+      + `${x.fixed && x.fixed.words ? `<p class="dim">定版:「${esc(String(x.fixed.words).slice(0, 80))}」</p>` : ''}${ops ? `<div class="seg">${ops}</div>` : ''}${warn}${fix}`
+      + `${nu.length ? `<details><summary class="dim">可看、還不能用 ${nu.length} 項</summary><ul>${nu.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}</div>`;
+  }
+  function pvHtml() {
+    if (PV.zone || !PV.L) return '';
+    const add = PV.adding ? `<div class="seg r40pvf"><input data-r40pvaf="name" maxlength="60" placeholder="名稱(必填)" aria-label="名稱"><input data-r40pvaf="what" maxlength="120" placeholder="在開發什麼" aria-label="在開發什麼"><input data-r40pvaf="card" maxlength="40" placeholder="卡號(可空)" aria-label="卡號"><button type="button" class="s" data-r40pvaddgo>新增</button></div>` : '';
+    return sec('r40pv', '預覽', `<p class="dim">還沒進正式版的版本,開在另一個位址、另一份資料。${PV.L.length} 個${PV.demo ? '(清單還是空的:下面是 AIB 給的示意列,不能起)' : ''}${PV.off ? ` · 已下架 ${PV.off} 個(資料留著)` : ''}</p>`
+      + `<div class="r40pvs">${PV.L.map(pvRow).join('') || '<p class="dim">還沒有預覽</p>'}</div>${add}<div class="seg"><button type="button" class="s" data-r40pvadd>${PV.adding ? '收起' : '新增一個預覽'}</button></div>${msgHtml(PV.msg)}`);
+  }
+  const pvById = (id) => (PV.L || []).find((y) => y.id === id);
+  // 開之前的說明窗(#over,r40 .sys):同意綁這一個預覽 + 這一版的 sha256
+  function pvAsk() {
+    const box = $o(), x = PV.cur; if (!box) return;
+    if (!x) { if (box.querySelector('[data-r40pvdlg]')) box.innerHTML = ''; return; }
+    const v = String(x.head || x.version || ''), sha = /^[0-9a-f]{12,}$/i.test(String(x.sha256 || '')) ? String(x.sha256).slice(0, 12) : '';
+    box.innerHTML = `<div class="ov"><div class="sys" data-r40pvdlg role="dialog" aria-modal="true" aria-labelledby="r40pvt"><h2 id="r40pvt">開預覽「${esc(x.name || '預覽')}」</h2>`
+      + `<p class="dim">${esc(v.slice(0, 12))}${sha ? ' · 指紋 ' + esc(sha) + '(你同意的就是它)' : ''}</p>${x.what ? `<p>在開發:${esc(x.what)}${x.card ? ' · ' + esc(x.card) : ''}</p>` : ''}`
+      + `<ul>${PV_TEXT.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>${PV.err ? `<p class="r40setm bad" role="alert">${esc(PV.err)}</p>` : ''}`
+      + `<div class="acts"><button type="button" class="s" data-r40pvno>取消</button><button type="button" class="s g" data-r40pvyes>同意,開這一個預覽</button></div></div></div>`;
+    const c = box.querySelector('[data-r40pvno]'); if (c) c.focus();
+  }
+  const openTab = (u) => { if (u && LOCAL.test(u)) window.open(u, '_blank', 'noopener'); };
+  async function pvStart() {
+    const x = PV.cur; if (!x || x.sample) return;
+    const yes = document.querySelector('[data-r40pvyes]'); if (yes) yes.disabled = true;
+    try {
+      const r = await own('preview_start', { id: x.id, version: String(x.version || x.head || ''), sha256: String(x.sha256 || ''), consent: true, idempotency_key: idem() }, '開預覽「' + (x.name || '預覽') + '」');
+      const u = r && typeof r.url === 'string' && LOCAL.test(r.url) ? r.url : '';
+      PV.cur = null; PV.err = ''; pvAsk(); openTab(u); PV.msg = { bad: false, text: '「' + (x.name || '預覽') + '」開好了' + (u ? '(新分頁)' : '') };
+    } catch (e) {
+      if (codeOf(e) === 'preview_changed') { await pvLoad(); PV.cur = pvById(x.id) || x; PV.err = '這個預覽剛換了一版,說明照新版重看一次,再按同意'; pvAsk(); return; }
+      PV.err = pvErr(e); pvAsk(); return;
+    }
+    await pvLoad(); repaint();
+  }
+  async function pvStop(x) {
+    PV.stopping = { id: x.id, msg: '送出關閉指令…' }; repaint();
+    try {
+      await own('preview_stop', { id: x.id, idempotency_key: idem() }, '關預覽「' + (x.name || '預覽') + '」');
+      let stopped = false;
+      for (let k = 0; k < 20; k++) {
+        PV.stopping = { id: x.id, msg: '等待預覽與各席停止,確認是否已完全關閉…' }; repaint();
+        await pvLoad(); const c = pvById(x.id); if (!c || c.running === false) { stopped = true; break; }
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      PV.msg = stopped ? { bad: false, text: '「' + (x.name || '預覽') + '」已確認完全關掉,裡面的資料留著' } : { bad: true, text: '還沒確認完全停下來,請稍後再看一次' };
+      if (stopped) PV.stopAsk = null;
+    } catch (e) { PV.msg = { bad: true, text: '沒關掉:' + pvErr(e) }; }
+    PV.stopping = null; repaint();
+  }
+  async function pvOp(kind, x, f) {
+    if (x && x.sample) return false; // 示意列不能動
+    try {
+      if (kind === 'add') await own('preview_add', f, '新增預覽「' + f.name + '」');
+      if (kind === 'retire') await own('preview_retire', { id: x.id }, '下架預覽「' + (x.name || '預覽') + '」');
+      if (kind === 'fix') await own('preview_fix', Object.assign({ id: x.id, words: f.words }, x.head ? { head: x.head } : {}), '「' + (x.name || '預覽') + '」記定版');
+      await pvLoad(); return true;
+    } catch (e) { PV.msg = { bad: true, text: pvErr(e) }; return false; }
+  }
+  async function pvOpen(id) {
+    const x = pvById(id); let u = (x && x.url) || '';
+    try { const r = await ST.act({ type: 'preview_open', id, idempotency_key: idem() }); if (r && typeof r.url === 'string' && LOCAL.test(r.url)) u = r.url; } catch (e) { /* 舊 AIB 沒有 preview_open:進去再配對 */ }
+    openTab(u);
+  }
+  async function pvClick(t) {
+    const d = (k) => t.getAttribute(k);
+    if (t.hasAttribute('data-r40pvopen')) return pvOpen(d('data-r40pvopen'));
+    if (t.hasAttribute('data-r40pvadd')) { PV.adding = !PV.adding; return repaint(); }
+    if (t.hasAttribute('data-r40pvaddgo')) {
+      const v = (k) => ((document.querySelector(`#r40set [data-r40pvaf="${k}"]`) || {}).value || '').trim();
+      if (!v('name')) { const i = document.querySelector('#r40set [data-r40pvaf="name"]'); if (i) i.focus(); return; }
+      const f = { name: v('name') }; if (v('what')) f.what = v('what'); if (v('card')) f.card = v('card');
+      if (await pvOp('add', null, f)) { PV.adding = false; PV.msg = { bad: false, text: '新增了「' + f.name + '」' }; } return repaint();
+    }
+    if (t.hasAttribute('data-r40pvoff')) { const x = pvById(d('data-r40pvoff')); if (!x) return; if (x.running) { PV.msg = { bad: true, text: '先關掉再下架' }; return repaint(); } if (await pvOp('retire', x)) PV.msg = { bad: false, text: '「' + (x.name || '預覽') + '」下架了,資料留著' }; return repaint(); }
+    if (t.hasAttribute('data-r40pvfix')) { PV.fixing = PV.fixing === d('data-r40pvfix') ? null : d('data-r40pvfix'); return repaint(); }
+    if (t.hasAttribute('data-r40pvfixgo')) { const x = pvById(d('data-r40pvfixgo')), w = ((document.querySelector('#r40set [data-r40pvfixw]') || {}).value || '').trim(); if (!x || !w) return; if (await pvOp('fix', x, { words: w })) { PV.fixing = null; PV.msg = { bad: false, text: '「' + (x.name || '預覽') + '」記了定版' }; } return repaint(); }
+    if (t.hasAttribute('data-r40pvstopno')) { if (!PV.stopping) { PV.stopAsk = null; repaint(); } return; }
+    if (t.hasAttribute('data-r40pvstopgo')) { const x = pvById(d('data-r40pvstopgo')); if (x && !PV.stopping) pvStop(x); return; }
+    if (t.hasAttribute('data-r40pvno')) { PV.cur = null; PV.err = ''; return pvAsk(); }
+    if (t.hasAttribute('data-r40pvyes')) return pvStart();
+  }
+  // 開關:勾 = 先開說明窗(同意了才開);取消勾 = 先講會停幾席(確定關掉才關)。勾選框照 aibd 的 running 畫,自己不先變
+  document.addEventListener('change', (e) => {
+    const sw = e.target.closest && e.target.closest('#r40set [data-r40pvsw]'); if (!sw) return;
+    const x = pvById(sw.getAttribute('data-r40pvsw')); sw.checked = !!(x && x.running); if (!x || PV.stopping) return;
+    if (!x.running) { PV.cur = x; PV.err = ''; pvAsk(); return; }
+    PV.stopAsk = x.id; repaint();
+  });
+
   /* ---------- 畫 / 讀 ---------- */
-  const body = () => omHtml() + naHtml() + tlHtml() + aqHtml();
+  const body = () => omHtml() + naHtml() + tlHtml() + aqHtml() + pvHtml();
   function html() {
     if (Date.now() - ST.at > 30000) load(); // 打開設定頁才讀;30 秒內不重讀
     return `<div id="r40set">${body()}</div>`;
@@ -211,10 +351,12 @@
   function load() {
     if (!ST.act || loading) return loading;
     ST.at = Date.now();
-    loading = Promise.all([omLoad(), naLoad(), tlLoad()]).finally(() => { loading = null; repaint(); });
+    loading = Promise.all([omLoad(), naLoad(), tlLoad(), pvLoad()]).finally(() => { loading = null; repaint(); });
     return loading;
   }
   document.addEventListener('click', (e) => {
+    const pv = e.target.closest && e.target.closest('#r40set [data-r40pvopen],#r40set [data-r40pvadd],#r40set [data-r40pvaddgo],#r40set [data-r40pvoff],#r40set [data-r40pvfix],#r40set [data-r40pvfixgo],#r40set [data-r40pvstopno],#r40set [data-r40pvstopgo],[data-r40pvdlg] [data-r40pvno],[data-r40pvdlg] [data-r40pvyes]');
+    if (pv) { pvClick(pv); return; }
     const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset],#r40set [data-r40naon],#r40set [data-r40naset],#r40set [data-r40tlset],#r40set [data-r40aqask],[data-r40aqdlg] [data-r40aqno],[data-r40aqdlg] [data-r40aqgo]'); if (!t) return;
     if (t.hasAttribute('data-r40aqask')) { if (!Q.busy) { Q.ask = true; Q.err = ''; aqDlg(); } return; } // 結束 AIB 第一下:只開警告窗
     if (t.hasAttribute('data-r40aqno')) { Q.ask = false; aqDlg(); return; }
@@ -227,6 +369,6 @@
     if (t.hasAttribute('data-r40omno')) { O.ask = false; repaint(); return; }
     omSet(t.getAttribute('data-r40omset'));
   });
-  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, Q, aqHtml, aqGo, aqEnd, aqHeard, ST } };
+  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.get = o.get || null; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, Q, aqHtml, aqGo, aqEnd, aqHeard, PV, pvHtml, pvLoad, pvClick, pvStart, pvStop, pvAsk, ST } };
   if (typeof window.__r40setHook === 'function') window.__r40setHook();
 })();

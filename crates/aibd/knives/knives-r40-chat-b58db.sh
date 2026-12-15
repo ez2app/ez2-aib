@@ -448,3 +448,13 @@ k r40/r40-set.js "if (Q.busy || !Q.ask || !has(AQ_ACT)) return;" "if (Q.busy || 
 k r40/r40-set.js "if (done) aqEnd(false, false); else if (lost) aqEnd(false, true);" "if (done || lost) aqEnd(false, false);"
 # CK224 結束後沒告訴同一台其他 AIB 分頁(r40_set_quit)
 k r40/r40-set.js "if (!fromOther && typeof BroadcastChannel === 'function')" "if (false && typeof BroadcastChannel === 'function')"
+# CK225 開預覽沒帶 sha256(同意沒綁這一版;r40_set_previews)
+k r40/r40-set.js "sha256: String(x.sha256 || ''), consent: true, idempotency_key: idem() }, '開預覽「'" "consent: true, idempotency_key: idem() }, '開預覽「'"
+# CK226 關預覽沒先講會停幾席(r40_set_previews)
+k r40/r40-set.js "\`裡面開著的 \${n} 席會全部停下\`" "'裡面開著的席會全部停下'"
+# CK227 預覽區自己也畫預覽清單(r40_set_previews)
+k r40/r40-set.js "if (PV.zone || !PV.L) return '';" "if (!PV.L) return '';"
+# CK228 開著的預覽也能下架(r40_set_previews)
+k r40/r40-set.js "if (x.running) { PV.msg = { bad: true, text: '先關掉再下架' }; return repaint(); }" "if (false) { return repaint(); }"
+# CK229 打開預覽的網址不核是不是本機(r40_set_previews)
+k r40/r40-set.js "const openTab = (u) => { if (u && LOCAL.test(u))" "const openTab = (u) => { if (u)"
