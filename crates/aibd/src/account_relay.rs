@@ -235,6 +235,11 @@ pub struct Book {
     /// Accumulated USD spend per API-key account (`id -> spent USD`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub key_spent_usd: BTreeMap<String, f64>,
+    /// The month (`YYYY-MM`, Taipei, from [`SPEND_RESET_DAY`]) each key's spend above is of
+    /// (Andy 12-15: 200 USD a key a month). A new month starts it from 0; none kept (a book from
+    /// before): the spend counts as this month's until the next one comes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub key_spent_month: BTreeMap<String, String>,
     /// Each family's last relay `{from_label, to_label, seat, at}`.
     #[serde(default)]
     pub last_relay: BTreeMap<String, Value>,
@@ -373,8 +378,27 @@ impl Book {
         })
     }
 
+    /// The spend of `id` in the month of `now`: none once its kept month is another one.
+    pub fn spent_at(&self, id: &str, now: u64) -> f64 {
+        let stale = self
+            .key_spent_month
+            .get(id)
+            .is_some_and(|m| *m != spend_month(now));
+        if stale {
+            return 0.0;
+        }
+        self.key_spent_usd.get(id).copied().unwrap_or(0.0)
+    }
+
+    /// [`Book::cap_reached`] in the month of `now`: a key capped last month is free again.
+    pub fn cap_reached_at(&self, id: &str, now: u64) -> bool {
+        self.key_caps_usd
+            .get(id)
+            .is_some_and(|cap| *cap > 0.0 && self.spent_at(id, now) >= *cap)
+    }
+
     fn full(&self, id: &str, now: u64) -> bool {
-        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached(id)
+        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached_at(id, now)
     }
 
     /// The account a new seat of `family` opens with: the first in order not at its limit;
@@ -1118,6 +1142,13 @@ pub fn spend_in_book(
         Some(l) if total >= l => total - l,
         _ => total,
     };
+    // Andy 12-15: each key's cap is a month's (Taipei); a new month's first spend starts from 0
+    // (none kept, a book from before months: what it says is this month's)
+    let month = spend_month(t);
+    if b.key_spent_month.get(acct).is_some_and(|m| *m != month) {
+        b.key_spent_usd.insert(acct.to_owned(), 0.0);
+    }
+    b.key_spent_month.insert(acct.to_owned(), month);
     let e = b.key_spent_usd.entry(acct.to_owned()).or_insert(0.0);
     *e = ((*e + add) * 10_000.0).round() / 10_000.0;
     if !b.cap_reached(acct) {
@@ -1125,6 +1156,41 @@ pub fn spend_in_book(
     }
     b.waiting.entry(seat.to_owned()).or_insert(t);
     true
+}
+
+/// The day of the month a key's spend starts from 0 again (Andy 12-15: the 1st; to be set
+/// later), and the zone it is read in (Asia/Taipei, no summer time).
+pub const SPEND_RESET_DAY: u32 = 1;
+const TAIPEI_S: i64 = 8 * 3600;
+
+/// The month (`YYYY-MM`) Unix time `t` counts in: Taipei's date, a day before
+/// [`SPEND_RESET_DAY`] in the month before.
+pub fn spend_month(t: u64) -> String {
+    let days = (i64::try_from(t).unwrap_or(i64::MAX) + TAIPEI_S).div_euclid(86_400);
+    let (mut y, mut m, d) = civil_of(days);
+    if d < SPEND_RESET_DAY {
+        if m == 1 {
+            y -= 1;
+            m = 12;
+        } else {
+            m -= 1;
+        }
+    }
+    format!("{y:04}-{m:02}")
+}
+
+/// (year, month, day) of `days` since 1970-01-01 (H. Hinnant's civil_from_days).
+fn civil_of(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
 }
 
 /// `acct_key_cap`: set or clear an API-key account's USD budget cap, or reset its spent counter.
@@ -1170,6 +1236,7 @@ pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
     }
     if reset_spent {
         book.key_spent_usd.remove(&id);
+        book.key_spent_month.remove(&id);
     }
     if write_book(&home, &book).is_err() {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
@@ -1178,7 +1245,7 @@ pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
         "done": true,
         "id": id,
         "cap_usd": book.key_caps_usd.get(&id).copied(),
-        "spent_usd": book.key_spent_usd.get(&id).copied().unwrap_or(0.0),
+        "spent_usd": book.spent_at(&id, now()),
     }))
     .into_response()
 }
@@ -2651,8 +2718,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "guard": guard,
                     "browser": book.browsers.get(id.as_str()),
                     "cap_usd": book.key_caps_usd.get(id.as_str()).copied(),
-                    "spent_usd": book.key_spent_usd.get(id.as_str()).copied().unwrap_or(0.0),
-                    "cap_reached": book.cap_reached(id),
+                    "spent_usd": book.spent_at(id, t),
+                    "cap_reached": book.cap_reached_at(id, t),
                     // agy (5B): logged in by hand into its folder; null for the others
                     "logged_in": (*name == "agy").then(|| usable(home, id)),
                 })
@@ -5144,6 +5211,59 @@ mod tests {
             b.relay_to("claude", "s1", "claude:k1", 130, |_| true),
             None,
             "reason: capped_key_relayed_to"
+        );
+    }
+
+    /// Andy 12-15: a key's cap is a month's, Taipei's month: the first spend of a new month
+    /// starts from 0, one in the same month adds on, a key capped last month is free again.
+    #[test]
+    fn a_keys_spend_starts_again_each_taipei_month() {
+        // 2026-12-31 15:59:59 UTC = 23:59:59 in Taipei; a second later it is January there
+        const DEC_END: u64 = 1_798_732_799;
+        const JAN: u64 = DEC_END + 1;
+        assert_eq!(spend_month(DEC_END), "2026-12");
+        assert_eq!(spend_month(JAN), "2027-01", "reason: month_not_taipei");
+        assert_eq!(spend_month(0), "1970-01");
+        let mut b = Book::default();
+        b.key_caps_usd.insert("claude:k1".into(), 200.0);
+        assert!(!spend_in_book(
+            &mut b,
+            "claude:k1",
+            "s1",
+            None,
+            150.0,
+            DEC_END - 86_400
+        ));
+        // the same month adds on
+        assert!(
+            spend_in_book(&mut b, "claude:k1", "s1", Some(150.0), 210.0, DEC_END),
+            "reason: same_month_started_again"
+        );
+        assert_eq!(b.key_spent_usd["claude:k1"], 210.0);
+        assert!(b.cap_reached_at("claude:k1", DEC_END));
+        // capped in December, free in January before anything is spent
+        assert!(
+            !b.cap_reached_at("claude:k1", JAN),
+            "reason: last_month_still_capped"
+        );
+        assert_eq!(b.spent_at("claude:k1", JAN), 0.0);
+        assert!(!b.full("claude:k1", JAN));
+        // January's first spend starts from 0
+        assert!(!spend_in_book(&mut b, "claude:k1", "s2", None, 5.0, JAN));
+        assert_eq!(
+            b.key_spent_usd["claude:k1"], 5.0,
+            "reason: new_month_not_from_zero"
+        );
+        assert_eq!(b.key_spent_month["claude:k1"], "2027-01");
+        // a book from before months: its spend is this month's
+        let mut old = Book::default();
+        old.key_caps_usd.insert("claude:k2".into(), 10.0);
+        old.key_spent_usd.insert("claude:k2".into(), 12.0);
+        assert!(old.cap_reached_at("claude:k2", JAN));
+        assert!(spend_in_book(&mut old, "claude:k2", "s3", None, 1.0, JAN));
+        assert_eq!(
+            old.key_spent_usd["claude:k2"], 13.0,
+            "reason: old_spend_dropped"
         );
     }
 
