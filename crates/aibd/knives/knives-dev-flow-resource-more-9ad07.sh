@@ -30,7 +30,7 @@ kq '    Ok(list.iter().any(|s| s == seat))' \
    urgent_by_coordinator
 # DRS3 (afb95 r1 L1) a seat sets the coordinator list itself
 kq '        (QueueAct::CoordinatorsSet, By::Page(k)) => coordinators_answer(q, k, body, now),' \
-   '        (QueueAct::CoordinatorsSet, By::Page(k) | By::Seat(k)) if !k.is_empty() || k.is_empty() => coordinators_answer(q, k, body, now),' \
+   '        (QueueAct::CoordinatorsSet, By::Page(k) | By::Seat(k)) if true => coordinators_answer(q, k, body, now), (QueueAct::CoordinatorsSet, By::Page(k)) => coordinators_answer(q, k, body, now),' \
    seat_sets_coordinators
 # DRS4 (aeb5c L1) a seat that stopped keeps its place: the next one never gets the turn
 kq '    let ended = |p: &&Place| gone(p.seat.as_str(), p.task.as_str());' \
@@ -147,7 +147,7 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_clean.rs \
    -- cargo test -p aibd --locked --lib dev_flow_queue::tests::
 # DRS30 (afb95 r1, seat_cleaned) a seat's token confirms a cleaning
 kq '        (QueueAct::CleanConfirm, By::Page(k)) => clean_confirm_answer(q, k, body, now),' \
-   '        (QueueAct::CleanConfirm, By::Page(k) | By::Seat(k)) if !k.is_empty() || k.is_empty() => clean_confirm_answer(q, k, body, now),' \
+   '        (QueueAct::CleanConfirm, By::Page(k) | By::Seat(k)) if true => clean_confirm_answer(q, k, body, now), (QueueAct::CleanConfirm, By::Page(k)) => clean_confirm_answer(q, k, body, now),' \
    seat_cleaned
 # DRS31 (afb95 r2 N2) a list is confirmed twice
 kq '    if !q.db.cleanups_of(&list.id).map_err(read_failed)?.is_empty() {' \
