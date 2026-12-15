@@ -99,3 +99,8 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 /* 39ac5 12-16:設定頁「打開舊畫面」是連結,長得跟旁邊的按鈕一樣(不要藍字底線) */
 .oldset a.s{color:inherit;text-decoration:none;cursor:pointer}
 .oldset a.s:hover{text-decoration:none}
+/* 左下「外掛」面板:第一方外掛的設定格(r40-plug.js) */
+.r40ps{display:grid;gap:6px;margin-top:12px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px}
+.r40psf{display:grid;gap:4px;font-size:13px}
+.r40psf input[type=number],.r40psf input[type=text],.r40psf select{height:30px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:none;color:var(--text);font:inherit;max-width:120px}
+.r40psb{display:flex;gap:8px}
