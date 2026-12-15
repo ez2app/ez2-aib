@@ -35,7 +35,7 @@ fn ids(r: &Reply) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_after_a_post_has_only_the_newer_posts() {
     let dir = tempfile::tempdir().unwrap();
-    let mut d = Daemon::start(dir.path()).await;
+    let d = Daemon::start(dir.path()).await;
     let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
     let (c, _) = d.open("safe", &seat_dir(dir.path(), "c")).await;
     let cred = d.page(true).await;
