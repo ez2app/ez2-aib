@@ -72,7 +72,10 @@ const stray = (keys || []).filter((k) => !(TK || []).includes(k));
 want('頁面的 data-todo 都在 r40flow.TODO', Array.isArray(keys) && !stray.length, '不在表裡:' + stray.join('、'));
 const txt = await ev(`document.body.innerText`);
 const dashes = (String(txt).match(/—/g) || []).length, marked = await ev(`document.querySelectorAll('[data-todo]').length`);
-want('「—」都是可以按的 data-todo(按下去說還沒接上)', dashes === 0 || marked >= dashes, `畫面上有 ${dashes} 個「—」、data-todo ${marked} 個`);
+// 「後端沒有」= data-todo(可以按);「真的沒有值」(沒組隊、沒有預計、總綱沒有編號)= 純「—」,aeb5c 12-15 這樣分。純的逐一列出來給人判,不算紅
+const plain = await ev(`(()=>{const w=document.createTreeWalker(document.body,4),o=[];for(let n=w.nextNode();n;n=w.nextNode())if(n.data.includes('—')&&!n.parentElement.closest('[data-todo]')){const p=n.parentElement.closest('div,td,li,button')||n.parentElement;o.push(p.innerText.replace(/\\s+/g,' ').slice(0,60))}return o})()`);
+want('有「後端沒有」的格子是 data-todo(按下去說還沒接上)', marked > 0, `data-todo ${marked} 個`);
+res.push(`note 純「—」(真的沒有值,要人看一眼是不是):${(plain || []).length} 個 — ${(plain || []).join(' | ')}`);
 want('沒有 NaN / undefined / null 字樣', !/\bNaN\b|\bundefined\b|\bnull\b/.test(txt), (String(txt).match(/.{0,12}(NaN|undefined|null).{0,8}/g) || []).slice(0, 4).join(' | '));
 want('沒有空的標籤(「最近:,」這種)', !/[::]\s*[,,]/.test(txt), (String(txt).match(/.{0,8}[::]\s*[,,].{0,8}/g) || []).slice(0, 4).join(' | '));
 const FAKE = ['流程簡化「完成」這一站', '9ad07', 'b58db', 'aeb5c', '39ac5', 'afb95', 'r40b', '00.Ez2_圖庫'];
