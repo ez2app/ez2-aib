@@ -47,6 +47,25 @@
   const PO = window.__posts || (window.__posts = []);
   let tid = '', sig = '', busy = false;
   // 9ad07 12-15:舊句子裡 @ 選單補過的 @seat_<16 碼> 照 r40b 顯示成名字(只改畫面,aibd 裡原文不動)
+  // 開會卡(council_kind meeting):完整對話從 GET /api/v1/dev-flow/councils/{id} 拿(本人頁看得到全部),換成 r40b 開會卡要的
+  // {title, summary, people, rows, end};還沒拿到先照一般貼文畫,拿到了把簽章清掉、下一次讀串就換成卡
+  const MT = {};
+  const hmOf = (t) => { const d = new Date(t); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function meetMap(c) {
+    const q = String(c.question || (c.settings && c.settings.question) || '').split('\n').find((x) => x.trim()) || '遇事不決';
+    const k = c.conclusion, kb = k && k.body, sum = typeof kb === 'string' ? kb : kb && typeof kb === 'object' ? String(kb.summary || kb.text || kb.body || '') : '';
+    const people = (c.members || []).filter((x) => x && !x.excluded && x.member).map((x) => code(x.member));
+    if (k && k.by && !people.includes(code(k.by))) people.push(code(k.by));
+    const rows = (c.answers || []).map((a) => ({ id: code(a.member), at: hmOf(a.at), text: String(a.text || '') }));
+    if (sum) rows.push({ id: code(k.by), at: hmOf(k.at), text: sum, kind: 'sum' });
+    return { title: '遇事不決:' + q.slice(0, 60), summary: sum || String(c.exit || ''), people, rows, end: [] };
+  }
+  function meetOf(cid) {
+    if (cid in MT) return MT[cid] || null;
+    MT[cid] = null;
+    api('GET', '/api/v1/dev-flow/councils/' + encodeURIComponent(cid)).then((c) => { MT[cid] = meetMap(c); sig = ''; if (window.__r40Poke) window.__r40Poke(); }, () => { MT[cid] = false; });
+    return null;
+  }
   // 讀者 / 按表情的人:真人 = r40b 的 'andy';席 = 五碼
   const who = (k) => (/^human(:|$)/.test(String(k)) ? 'andy' : code(k));
   const toLocal = (p) => {
@@ -68,6 +87,7 @@
       m.t = String(p.council);
       if (ck === 'ask') { m.kind = 'ask'; m.from_seat = 'andy'; m.sender_kind = 'human'; if (Array.isArray(p.members)) m.ask = p.members.map(code); }
       else if (ck === 'sum') m.kind = 'sum';
+      else if (ck === 'meeting') { const mt = meetOf(m.t); if (mt) m.meeting = mt; }
     }
     return m;
   };
@@ -96,7 +116,7 @@
       MEM.clear(); for (const m of t.members || []) MEM.add(String(m.seat || '').replace(/^seat:/, ''));
       if (missing().length) openThread(SE).catch((e) => console.warn('r40 補成員:', e.code || e.message));
       const L = (t.posts || []).map(toLocal);
-      const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0)).join('|'); // 表情、已讀時間變了也要重畫
+      const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0) + (m.meeting ? ':mt' : '')).join('|'); // 表情、已讀時間變了也要重畫
       if (s !== sig) {
         const had = new Set(PO.map((m) => m.id)), fresh = L.filter((m) => !had.has(m.id));
         sig = s; PO.length = 0; PO.push(...L);
