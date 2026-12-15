@@ -61,7 +61,16 @@ k ' && document.hidden) return;' ' && false) return;'
 k 'sib.inert = true; NP_INERT.add(sib);' 'NP_INERT.add(sib);'
 # NM24 打開畫面後 inert 沒拿掉(np_cover_keyboard_behind)
 k 'for (const e of NP_INERT) e.inert = false;' ''
-
+# NM27 頂列沒有「預覽 N」(np_head_no_preview;aeb5c 煙霧 M1)
+k 'AIB</span>${pvBox()}${npSq()}</div>' 'AIB</span>${npSq()}</div>'
+# NM28 在預覽裡也出預覽鈕(np_preview_btn_in_preview)
+k '    if (inPreview() || !S.pvs) return '\'''\'';' '    if (!S.pvs) return '\'''\'';'
+# NM29 頂列沒有搜尋框(np_head_no_search)
+k 'AIB</span>${pvBox()}${npSq()}</div>' 'AIB</span>${pvBox()}</div>'
+# NM30 在專案 / AI / 設定頁打字搜尋,結果畫在看不到的共同對話(np_search_hidden_tab)
+k '      if (S.q.trim() && npTabGet() !== '\''talk'\'') npTabSet('\''talk'\'');' ''
+# NM31 頂列「預覽」不翻(np_head_pv_lang)
+k '    ['\''預覽'\'', '\''Previews'\'', '\''プレビュー'\'', '\''미리보기'\''],' ''
 # NM0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name NM0 \
   --mark apps/web/dist/ws.js '// 有動作:重算到期時間、重掛那一個計時器;正在倒數就馬上換回「使用中」。遮住時不算(只有按「打開畫面」才打開)' \

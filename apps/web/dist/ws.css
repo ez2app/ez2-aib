@@ -2912,3 +2912,6 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .np-tabs .np-tab[aria-selected="true"] i{background:#1a1405;color:var(--gold,#e8b93a)}
 .np-ti{flex:none}
 .np-lang select{border-radius:999px}
+/* 39ac5 12-15:新外框頂列左邊(AIB 字後面)放回「預覽 N」與搜尋框,框縮成膠囊 */
+.np-head-l .pvbtn{white-space:nowrap;flex-shrink:0}
+.np-head-l .np-sq{width:min(180px,16vw);min-width:90px;padding:5px 12px;font-size:13px;border-radius:999px}

@@ -12765,6 +12765,31 @@ lateChecks.push((async () => {
   { const f = ws.slice(ws.indexOf('  const NP_L = ['), ws.indexOf('  function render()')); ok(!/畫面已鎖定|保護|解鎖繼續|現在就鎖定|Screen locked|keep the chat private|protect|ロック|守ります|잠금|보호/.test(f) && f.includes('畫面已遮住'), 'reason: np_cover_says_lock'); }
   // 18992 M1:待人決策在新外框有入口(頂列「待決策 N」→ 右邊打開同一份事件欄,含 decideHtml)
   { const f = ws.slice(ws.indexOf('  function npDqN()'), ws.indexOf('  function render()')); ok(f.includes('<div class="np-head-r">${npDqBtn()}') && /function npEvPanel\(\) \{\n    return S\.npEv \? [^\n]*\$\{slotsHtml\(\)\}/.test(f) && f.includes('${body}${npEvPanel()}</main>') && /function slotsHtml\(\)[\s\S]{0,4000}decideHtml\(\)/.test(ws), 'reason: np_decide_no_way_in'); }
+  // 39ac5 12-15(aeb5c 煙霧 M1、9ad07):舊頂列拿掉後,新外框頂列(np-head)要有「預覽 N」(pvBox / [data-pvlist])和搜尋框 #sq;
+  // 在預覽裡不出預覽鈕。真的把 newUiHtml 跑一次(旁邊的東西用替身),看畫出來的 <header class="np-head"> 裡有什麼
+  {
+    const cut = (a, b) => { const i = ws.indexOf(a), j = ws.indexOf(b, i); return i < 0 || j < 0 ? '' : ws.slice(i, j); };
+    const src = cut('  function pvBox() {', '  function pvRow(') + cut('  function npSq() {', '  function newUiHtml(') + cut('  function newUiHtml(', '  function render() {');
+    ok(src.includes('function pvBox') && src.includes('function npSq') && src.includes('function newUiHtml'), 'reason: np_head_no_preview (找不到函式)');
+    const stub = { esc: (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]), npL: (h) => h, npIdleLeft: () => 999, npIdleGet: () => 0, npDqBtn: () => '<button data-npev="1">待決策 <b>0</b></button>', npInbBtn: () => '', tickStop: () => '', langSel: () => '<select data-langsel></select>', setBtn: () => '', npProjHtml: () => '', npAiHtml: () => '', npSetHtml: () => '', npTalkHtml: () => '', npEvPanel: () => '', guideDim: (x) => x, addHtml: () => '', queueMicrotask: () => {}, npInertSync: () => {} };
+    for (const tab of ['proj', 'ai', 'talk', 'set']) for (const pv of [false, true]) {
+      const c = vm.createContext(Object.assign({}, stub, { S: { q: 'abc', pvs: [{ id: 'p1', running: true }, { id: 's', sample: true }] }, npTabGet: () => tab, inPreview: () => pv }));
+      let h = '';
+      try { vm.runInContext(src + 'this.out = newUiHtml("", []);', c); h = c.out; } catch (e) { h = ''; }
+      const head = (/<header class="np-head">[\s\S]*?<\/header>/.exec(h) || [''])[0];
+      if (!pv) ok(/data-pvlist="1"/.test(head) && head.includes('預覽 <b>1</b>'), 'reason: np_head_no_preview ' + tab);
+      else ok(head && !/data-pvlist/.test(h), 'reason: np_preview_btn_in_preview ' + tab);
+      ok(/<input id="sq"[^>]*value="abc"/.test(head), 'reason: np_head_no_search ' + tab);
+    }
+    // 搜尋結果只畫在共同對話(searchWin 在 ctrPanel 裡):在別的分頁打字要切過去
+    { const a = ws.indexOf("    if (e.target.id === 'sq') {"), f = a < 0 ? '' : ws.slice(a, ws.indexOf('runSearch', a)); ok(f.includes("if (S.q.trim() && npTabGet() !== 'talk') npTabSet('talk');"), 'reason: np_search_hidden_tab'); }
+    // 頂列兩樣新東西的字也要四語
+    const a = ws.indexOf('  const NP_L = ['), b = ws.indexOf('  function newUiHtml(');
+    for (const l of ['en', 'ja', 'ko']) {
+      const c = vm.createContext({ askLang: () => l }); vm.runInContext(ws.slice(a, b) + 'this.npL = npL;', c);
+      ok(!/預覽|搜尋/.test(c.npL('<button title="預覽清單">預覽 <b>2</b></button><input placeholder="🔍" aria-label="搜尋">')), 'reason: np_head_pv_lang ' + l);
+    }
+  }
   // 18992 N(9ad07):遮住鈕不用鎖頭圖示
   ok(ws.includes("data-nplmenu=\"1\" aria-label=\"閒置自動遮住\">👁 <b>") && !ws.includes("data-nplmenu=\"1\">🔒"), 'reason: np_cover_lock_icon');
   // b58db 12-15 走查紅 1:這一頁用網址的碼配好後,不再跳「用這個碼重新配對」(那組碼就是剛用掉的)

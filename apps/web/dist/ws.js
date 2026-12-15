@@ -14887,6 +14887,9 @@
     ['AI 在做什麼:即將開放', 'What the AIs are doing: coming soon', 'AI の作業状況：近日公開', 'AI가 하는 일: 곧 제공'],
     ['AI 分類:即將開放', 'AI folders: coming soon', 'AI の分類：近日公開', 'AI 분류: 곧 제공'],
     ['語系', 'Language', '言語', '언어'],
+    ['預覽', 'Previews', 'プレビュー', '미리보기'],
+    ['預覽清單', 'Preview list', 'プレビュー一覧', '미리보기 목록'],
+    ['搜尋', 'Search', '検索', '검색'],
     ['切換介面語系', 'Switch the interface language', '表示言語を切り替える', '화면 언어 전환'],
     ['🌐 自動', '🌐 Auto', '🌐 自動', '🌐 자동'],
     ['還不知道，先聊聊看', 'Not sure yet, chat first', 'まだ決めていない、まず話す', '아직 모르겠어요, 먼저 대화하기'],
@@ -14942,6 +14945,10 @@
     const u = S.inbox && S.inbox.counts ? Number(S.inbox.counts.urgent) | 0 : 0;
     return u ? `<a class="np-inb" href="contacts.html">急件 <b>${u}</b></a>` : '';
   }
+  // 39ac5 12-15(aeb5c 煙霧 M1、9ad07):舊頂列拿掉時「預覽 N」(pvBox)和搜尋框 #sq 跟著不見;兩個都放回新外框頂列左邊、AIB 字後面
+  // (右邊放不下:1440 寬時右邊會折成兩行)。
+  // 搜尋結果畫在共同對話中間那塊(searchWin 在 ctrPanel 裡),所以在別的分頁打字會先切到共同對話(見 #sq 的 input)
+  function npSq() { return `<input id="sq" class="sq np-sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">`; }
   function newUiHtml(ctrPanel, P) {
     const tab = npTabGet();
     const pSelN = S.npProjSel ? S.npProjSel.size : 0;
@@ -14956,7 +14963,7 @@
     // 9ad07 12-15 B2:照 r36,在用的時候寫「使用中」;設了閒置遮住、最後 30 秒才顯示倒數
     const lkText = idleSec && idleLeft <= 30 ? Math.floor(idleLeft / 60) + ':' + String(idleLeft % 60).padStart(2, '0') : '使用中';
     const lmenu = S.npLmenu ? `<div class="np-lmenu"><b>多久沒動就遮住？</b><p class="dim">有在動滑鼠或打字就不倒數。</p><div class="np-seg">${idles.map(([s, t]) => `<button type="button" class="np-pillb${idleSec === s ? ' on' : ''}" data-npidle="${s}">${t}</button>`).join('')}</div><button type="button" class="np-cta" data-nplocknow="1">現在就遮住</button></div>` : '';
-    const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span></div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}">${TI[k] || ''}<span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r">${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-lang">${langSel()}</span><span class="np-dev"><i></i>這台電腦</span><div class="np-lockwrap"><button type="button" class="np-lk${idleSec && idleLeft <= 30 ? ' soon' : ''}" data-nplmenu="1" aria-label="閒置自動遮住">👁 <b>${lkText}</b></button>${lmenu}</div>${typeof setBtn === 'function' ? setBtn() : ''}</div></header>`;
+    const head = `<header class="np-head"><div class="np-head-l"><span class="np-brand-in">AIB</span>${pvBox()}${npSq()}</div><nav class="np-tabs" role="tablist">${tabs.map(([k, lbl, cnt]) => `<button type="button" class="np-tab" role="tab" aria-selected="${tab === k}" data-nptab="${k}">${TI[k] || ''}<span>${lbl}</span>${cnt ? `<i>${cnt}</i>` : ''}</button>`).join('')}</nav><div class="np-head-r">${npDqBtn()}${npInbBtn()}${tickStop()}<span class="np-lang">${langSel()}</span><span class="np-dev"><i></i>這台電腦</span><div class="np-lockwrap"><button type="button" class="np-lk${idleSec && idleLeft <= 30 ? ' soon' : ''}" data-nplmenu="1" aria-label="閒置自動遮住">👁 <b>${lkText}</b></button>${lmenu}</div>${typeof setBtn === 'function' ? setBtn() : ''}</div></header>`;
     const body = tab === 'proj' ? npL(npProjHtml()) : tab === 'ai' ? npL(npAiHtml(P)) : tab === 'set' ? npL(npSetHtml()) : npTalkHtml(ctrPanel, P);
     const footCta = tab === 'proj' ? '<button type="button" class="np-cta" data-nptab="ai">下一步：選 AI →</button>' : tab === 'talk' ? '' : '<button type="button" class="np-cta" data-nptab="talk">進入共同對話 →</button>';
     const foot = `<footer class="np-foot"><span>已選 ${pSelN} 個專案 · ${aSelN} 位 AI · ${P.length} 席在跑</span><span class="dim np-soon">勾選後帶著走:即將開放</span>${footCta}</footer>`;
@@ -16166,6 +16173,7 @@
     if (e.target.dataset && e.target.dataset.movecode !== undefined) { S.moveCode = e.target.value; return; } // 重畫時不掉字
     if (e.target.id === 'sq') {
       S.q = e.target.value; clearTimeout(SR.timer);
+      if (S.q.trim() && npTabGet() !== 'talk') npTabSet('talk'); // 新外框:結果只畫在共同對話那一頁
       if (!S.q.trim()) { SR.seq++; S.sr = null; render(); return; } // 清空就回原畫面
       S.sr = null; SR.timer = setTimeout(runSearch, 300); return; // 停 300 毫秒才查
     }
