@@ -13305,4 +13305,26 @@ lateChecks.push((async () => {
   ok(ws.includes("const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';") && ws.includes("else if (exp !== '—') amParts.push("), 'reason: acct_expires_said_not_shown');
   ok(ws.includes("const spentSaid = typeof a.spent_said === 'string' && a.spent_said ?") && (ws.match(/\(\$\{pct\}%\)<\/b><\/span>\$\{spentSaid\}|未設上限'\}<\/b><\/span>\$\{spentSaid\}/g) || []).length === 2, 'reason: acct_spent_said_not_shown');
 }
+// r40 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
+{
+  const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const box = { window: {}, document: { querySelector: () => null }, setInterval: () => 0 }; vm.createContext(box); vm.runInContext(ac, box);
+  const A = box.window.r40acct, nowS = Math.floor(Date.UTC(2026, 11, 15, 4, 0) / 1000), obs = '2026-12-15T01:02:00Z';
+  const hm = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const R = A._rows({ plugin_on: true, providers: [
+    { provider: 'claude', accounts: [
+      { id: 'claude', first: true, state: 'limit', limited_until: nowS + 3600, usage: [{ name: 'seven_day', used_pct: 100, observed_at: obs, stale: false }] },
+      { id: 'claude:a', label: 'Ultra 2', state: 'ok', usage: [{ name: 'seven_day', used_pct: 29, observed_at: obs, stale: true }] },
+      { id: 'claude:b', state: 'ok', usage: [] },
+      { id: 'claude:c', label: '<b>x</b>', state: 'relogin', usage: [{ name: 'seven_day', used_pct: 94 }] }] },
+    { provider: 'codex', accounts: [{ id: 'codex', first: true, state: 'ok', usage: [{ window: '7d', used_pct: 7 }] }] }] }, nowS);
+  const got = R.map((r) => [r.n, r.s, r.c, r.p, r.note]);
+  const want = [['Claude 原本的登入', '用完了 · ' + hm(nowS + 3600) + ' 恢復', 'bad', 0, ''], ['Claude Ultra 2', '剩 71%', 'ok', 71, (new Date(Date.parse(obs)).getMonth() + 1) + '/' + new Date(Date.parse(obs)).getDate() + ' ' + hm(Date.parse(obs) / 1000) + ' 量的'], ['Claude 帳號 3', '沒量過', 'dim', 0, ''], ['Claude <b>x</b>', '要重綁', 'bad', 6, ''], ['Codex 原本的登入', '剩 93%', 'ok', 93, '']];
+  ok(JSON.stringify(got) === JSON.stringify(want), 'reason: r40_acct_rows ' + JSON.stringify(got));
+  ok(A._row('claude', { id: 'x', state: 'ok', usage: [{ name: 'seven_day', used_pct: 90 }] }, 0, nowS).c === 'bad' && A._row('claude', { id: 'x', state: 'limit', limited_until: nowS + 86400 * 2, usage: [] }, 0, nowS).s.includes('/'), 'reason: r40_acct_low_and_next_day');
+  ok(ac.includes("`<div class=\"it ord\"><span class=\"order\">${k + 1}</span><b>${esc(r.n)}</b><span class=\"st ${r.c}\">${esc(r.s)}</span><div class=\"meter\"><i data-st=\"width:${r.p}%\"></i></div>") && !/style=/.test(ac) && ac.includes('<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>'), 'reason: r40_acct_not_r40b_look');
+  ok(ac.includes("data-todo=\"lb.ai.add\"") && rd.includes("'lb.ai.add': { why: 'not_wired'") && ac.includes("if (ST.err === 'old') return null;") && rd.includes('return h == null ? orig() : h;'), 'reason: r40_acct_old_aibd_or_add_fake');
+  ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
+  ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

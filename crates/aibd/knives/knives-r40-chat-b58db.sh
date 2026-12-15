@@ -97,4 +97,10 @@ k ws.js "r = lu > nowS ? lu : arReset(a, nowS);" "r = arReset(a, nowS);"
 k ws.js "typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am" "false ? a.expires_said : am"
 # CK44 帳號接力那行不照 aibd 的 said 寫(ar_relay_said_not_shown;afb95 N2)
 k ws.js "typeof P.last_relay.said === 'string' && P.last_relay.said ? P.last_relay.said : ''" "''"
+# CK45 AI 登入把「剩多少」寫成用了多少(r40_acct_rows)
+k r40/r40-acct.js "Math.round(100 - w.used_pct)" "Math.round(w.used_pct)"
+# CK46 AI 登入到上限不看 limited_until(r40_acct_rows)
+k r40/r40-acct.js "r = lu > nowS ? lu :" "r = false ? lu :"
+# CK47 AI 登入跟 shell.js 誰先載完沒接好(r40_acct_load_race)
+k r40/r40-data.js "if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;" "if (window.r40acct) acctHook();"
 [ -z "$KNIFE_MISS" ] || exit 1
