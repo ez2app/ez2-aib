@@ -2272,15 +2272,36 @@ pub fn work_git_env(hooks: &std::path::Path) -> Vec<(String, String)> {
     let kv = [
         ("GIT_CONFIG_NOSYSTEM", "1".to_owned()),
         ("GIT_TERMINAL_PROMPT", "0".to_owned()),
-        ("GIT_CONFIG_COUNT", "3".to_owned()),
+        ("GIT_CONFIG_COUNT", "4".to_owned()),
         ("GIT_CONFIG_KEY_0", "core.fsmonitor".to_owned()),
         ("GIT_CONFIG_VALUE_0", "false".to_owned()),
         ("GIT_CONFIG_KEY_1", "protocol.allow".to_owned()),
         ("GIT_CONFIG_VALUE_1", "never".to_owned()),
         ("GIT_CONFIG_KEY_2", "core.hooksPath".to_owned()),
         ("GIT_CONFIG_VALUE_2", hooks.display().to_string()),
+        // protocol.ssh.allow in the folder's own .git/config would win over protocol.allow
+        ("GIT_CONFIG_KEY_3", "protocol.ssh.allow".to_owned()),
+        ("GIT_CONFIG_VALUE_3", "never".to_owned()),
     ];
     kv.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
+}
+
+/// 9ad07 12-16 (推送規矩 r2; a push went to ssh through `~/.gitconfig`'s `insteadOf`, with
+/// Andy's own key, R33): the git env every seat starts with. A work seat: [`work_git_env`]; any
+/// other: only `protocol.ssh.allow=never` (command scope, so no `.gitconfig` or `.git/config`
+/// turns it back), its git otherwise as it was. Pushing goes over https with `gh`.
+pub fn seat_git_env(in_folder: bool, hooks: &std::path::Path) -> Vec<(String, String)> {
+    if in_folder {
+        return work_git_env(hooks);
+    }
+    [
+        ("GIT_CONFIG_COUNT", "1"),
+        ("GIT_CONFIG_KEY_0", "protocol.ssh.allow"),
+        ("GIT_CONFIG_VALUE_0", "never"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect()
 }
 
 /// 519d0 VERIFY-selftest 2a3e3cbc L4: on macOS `/usr/bin/git` is an xcrun stub whose cache
@@ -4371,6 +4392,15 @@ pub fn carry_transcript(roots: &[std::path::PathBuf], to: &std::path::Path, id: 
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
+    // afb95 REVIEW-limitrejoin N: making the folder follows a link on the way (`projects` or
+    // the project linked elsewhere): it must still be under `to` once made, or nothing is written
+    let under = matches!(
+        (dir.canonicalize(), to.canonicalize()),
+        (Ok(d), Ok(t)) if d.starts_with(&t)
+    );
+    if !under {
+        return false;
+    }
     if let Some(kept) = old {
         if std::fs::symlink_metadata(&kept).is_ok() || std::fs::rename(&dest, &kept).is_err() {
             return false;
@@ -4777,10 +4807,13 @@ pub(crate) async fn start_session(
             "message": "這一席的設定合不起來,沒有開啟;請再開一次"}),
         );
     }
+    // 9ad07 12-16 (推送規矩 r2): every seat's git refuses ssh, whatever a config rewrites a URL
+    // to (a work seat's refuses every transport)
+    let hooks = seat_git_hooks(st.sessions.private_dir());
+    req.env
+        .extend(seat_git_env(aib_seatopen::in_folder(mode), &hooks));
     let mut repo_note: Option<String> = None;
     if aib_seatopen::in_folder(mode) {
-        req.env
-            .extend(work_git_env(&seat_git_hooks(st.sessions.private_dir())));
         // 0eed7 VERIFY N2: its commits carry its own name, not the folder's
         req.env
             .extend(crate::work_audit::git_identity(seat_id, &card.name));
@@ -5037,6 +5070,18 @@ mod tests {
         assert!(
             !carry_transcript(&[c.path().to_path_buf()], to.path(), "beef"),
             "reason: link_carried"
+        );
+        // a `projects` linked out of the new folder: nothing written there (afb95 N)
+        let out = tempfile::tempdir().unwrap();
+        let to2 = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(out.path(), to2.path().join("projects")).unwrap();
+        assert!(
+            !carry_transcript(&roots, to2.path(), "c0ffee-01"),
+            "reason: carried_through_a_link"
+        );
+        assert!(
+            !out.path().join("-Users-x-work/c0ffee-01.jsonl").exists(),
+            "reason: carried_through_a_link"
         );
         // only an id aibd gives
         std::fs::write(proj.join("notes.jsonl"), "{}\n").unwrap();
@@ -7048,6 +7093,73 @@ mod tests {
         let get = |k: &str| env.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
         assert_eq!(get("GIT_CONFIG_VALUE_1").as_deref(), Some("never"));
         assert_eq!(get("GIT_CONFIG_VALUE_2"), Some(hooks.display().to_string()));
+    }
+
+    /// 9ad07 12-16 (推送規矩 r2): every seat starts with its git refusing ssh, also when a
+    /// `.gitconfig` rewrites an https URL to ssh and the folder's `.git/config` allows ssh (real git, nothing leaves the machine: the
+    /// refusal comes before any connection).
+    #[cfg(unix)]
+    #[test]
+    fn every_seat_s_git_refuses_ssh() {
+        let src = include_str!("seats.rs").replace("\r\n", "\n");
+        let call = concat!(
+            "        .extend(seat_git_env(aib_seatopen::in_folder(mode), ",
+            "&hooks));\n"
+        );
+        assert_eq!(
+            src.matches(call).count(),
+            1,
+            "reason: seat_env_without_no_ssh"
+        );
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join(".gitconfig"),
+            "[url \"ssh://git@127.0.0.1:1/\"]\n\tinsteadOf = https://example.invalid/\n",
+        )
+        .unwrap();
+        // a folder whose own .git/config turns ssh back on (protocol.allow=never alone lost to it)
+        let repo = d.path().join("r");
+        let made = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(&repo)
+            .env("HOME", d.path())
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut cfg = std::fs::OpenOptions::new()
+            .append(true)
+            .open(repo.join(".git").join("config"))
+            .unwrap();
+        std::io::Write::write_all(&mut cfg, b"[protocol \"ssh\"]\n\tallow = always\n").unwrap();
+        let hooks = d.path().join("hooks");
+        for in_folder in [false, true] {
+            let env = seat_git_env(in_folder, &hooks);
+            let get = |k: &str| env.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str());
+            let n: usize = get("GIT_CONFIG_COUNT").unwrap().parse().unwrap();
+            let ssh =
+                (0..n).find(|i| get(&format!("GIT_CONFIG_KEY_{i}")) == Some("protocol.ssh.allow"));
+            assert_eq!(
+                ssh.and_then(|i| get(&format!("GIT_CONFIG_VALUE_{i}"))),
+                Some("never"),
+                "reason: seat_env_without_no_ssh {in_folder}"
+            );
+            let o = std::process::Command::new("git")
+                .args(["ls-remote", "https://example.invalid/x.git"])
+                .current_dir(&repo)
+                .env_clear()
+                .env("HOME", d.path())
+                .env("PATH", std::env::var("PATH").unwrap_or_default())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert!(
+                !o.status.success() && err.contains("transport 'ssh' not allowed"),
+                "reason: ssh_taken {in_folder} {err}"
+            );
+        }
     }
 
     /// 0eed7 VERIFY-mom-preview-entry r1: the seat could write and test but not commit, its

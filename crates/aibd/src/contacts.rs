@@ -1199,11 +1199,8 @@ mod tests {
         }
         // the open letters, counted apart (they are the key's own inbox, between it and anyone)
         for f in facts.iter().filter(|f| f.to_key == key) {
-            let listed = matches!(
-                f.item.get("status").and_then(Value::as_str),
-                Some("queued" | "delivered" | "read")
-            ) && f.item.get("failed") != Some(&json!(true));
-            if listed {
+            // afb95 REVIEW 9559f09169 N4: the one rule seat_inbox lists by, not a copy of it
+            if crate::messages::is_open(&f.item) {
                 c.inbox_open += 1;
                 if crate::messages::host_inbox_shows_of(&f.from_key, &f.item) {
                     c.inbox_open_host += 1;

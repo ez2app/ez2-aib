@@ -320,7 +320,15 @@ pub(crate) fn tree_answer(on: bool, opened: Opened, store: &Store, id: &str) -> 
             "no such project",
         ));
     };
-    let rows = rows_of(&db, &t.items, &t.broken).map_err(read_failed)?;
+    // 9ad07 Q1 (DESIGN-r40-council-autoitem r4): a 「對話討論」 item is not in the tree read
+    let (chat, _) = db.chat_hidden().map_err(read_failed)?;
+    let items: Vec<ItemRow> = t
+        .items
+        .iter()
+        .filter(|i| !chat.contains(&i.id))
+        .cloned()
+        .collect();
+    let rows = rows_of(&db, &items, &t.broken).map_err(read_failed)?;
     let snap = db.snapshot().map_err(read_failed)?;
     let mut came = crate::dev_flow_not_run::Came::new(&db, &snap);
     let mut out = Vec::with_capacity(rows.len());
@@ -531,7 +539,10 @@ pub(crate) fn board_answer(on: bool, opened: Opened, store: &Store) -> Said {
 /// [`board_answer`] with the personas' names now (`ai_ever`'s `persona_name`).
 pub(crate) fn board_answer_named(on: bool, opened: Opened, store: &Store, names: &Names) -> Said {
     let db = gate(on, opened)?;
-    let projects = db.projects().map_err(read_failed)?;
+    // 9ad07 Q1 (DESIGN-r40-council-autoitem r4): the default 「共同對話」 is not on the board
+    let (_, hidden) = db.chat_hidden().map_err(read_failed)?;
+    let mut projects = db.projects().map_err(read_failed)?;
+    projects.retain(|p| !hidden.contains(&p.id));
     let open = db.open_spans().map_err(read_failed)?;
     let reads = Reads::new(&db, store).map_err(read_failed)?;
     let mut all = Vec::with_capacity(projects.len());

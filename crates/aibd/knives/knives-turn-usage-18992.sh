@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TU1–TU19 (18992 12-15; TU10–TU12 b58db 12-15 via 9ad07: the turn is written before its line; TU13–TU19 codex, FACTS-codex-turn-usage-18992-1215; Andy 18:1x via 9ad07, DESIGN-turn-usage-18992-1215): each turn's own use
+# TU1–TU21 (18992 12-15; TU20–TU21 afb95 12-16 the built-in page only; TU10–TU12 b58db 12-15 via 9ad07: the turn is written before its line; TU13–TU19 codex, FACTS-codex-turn-usage-18992-1215; Andy 18:1x via 9ad07, DESIGN-turn-usage-18992-1215): each turn's own use
 # (every model of it; an older claude's usage line), the account it ran on as it was, a cost
 # for a key account only; kept owner-only beside the segments; the page is given it, a seat's
 # token never, and the account's id never.
@@ -41,7 +41,7 @@ acct '            a.remove("id");' '            a.remove("id-x");'
 # TU7 the file others may read (reason: others_may_read)
 acct '        o.mode(0o600);' '        o.mode(0o644);'
 # TU8 a seat's token given a turn's use (reason: seat_token_gets_turn_usage)
-gate "$S" '    let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_))));' '    let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_)))) || true;'
+gate "$S" '            crate::seat_input::page_reads_accounts(&p).await' '            crate::seat_input::page_reads_accounts(&p).await || true'
 # TU9 the result line not heard (reason: turn_not_heard)
 gate "$O" '                crate::turn_usage::pending(&dir, &self.session, without_eol(raw))' '                crate::turn_usage::pending(&dir, &self.session, without_eol(&raw[..0]))'
 # TU10 the turn written after its line is out (a page reading on never sees it; reason: told_after_the_record)
@@ -64,3 +64,7 @@ codex_ "$T" '            run.base = end;' '            run.base = less(end, end)
 codex_ "$O" '            let t = shown_turn.as_ref().filter(|_| result);' '            let t = shown_turn.as_ref().filter(|_| result && false);'
 # TU19 a codex line not heard for its turn (reason: codex_turn_not_heard)
 codex_ "$O" '                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(raw))' '                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(&raw[..0]))'
+# TU20 (afb95 REVIEW-turnusage-18e5cac309 M1) a carried pairing or a user folder page given a turn's account and cost (reason: other_page_gets_turn_usage)
+gate crates/aibd/src/seat_input.rs '    !page.preview && !page.carried && !held_as_user_page(page).await' '    !page.preview && (!page.carried || true) && !held_as_user_page(page).await'
+# TU21 a preview given them (reason: other_page_gets_turn_usage)
+gate crates/aibd/src/seat_input.rs '    !page.preview && !page.carried && !held_as_user_page(page).await' '    (!page.preview || true) && !page.carried && !held_as_user_page(page).await'

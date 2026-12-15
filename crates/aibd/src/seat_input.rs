@@ -371,6 +371,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::VERSION_READ,
     crate::skills_page::VERSION_REVERT,
     crate::skills_page::VERSION_DELETE,
+    crate::skills_page::ACCEPT,
     crate::item_icons::APPROVE,
     crate::picks_page::LIST,
     crate::picks_page::RATE,
@@ -553,6 +554,13 @@ pub fn reconfirm_type_check(act: &str, seat: Option<Option<&str>>) -> Result<(),
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// afb95 REVIEW-turnusage-18e5cac309 M1: the built-in page in this pairing, the one that reads
+/// the accounts' labels, key ends and what each turn spent: not a preview, not a pairing carried
+/// over an update, not a user folder page (one an AI can write). One test for every place.
+pub async fn page_reads_accounts(page: &crate::pairing::PageAccess) -> bool {
+    !page.preview && !page.carried && !held_as_user_page(page).await
 }
 
 /// S107-userhtml (519d0 03:5x §3) and S89-talk-2b L1 (5d33a): a page is held to what a user
@@ -2193,7 +2201,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::skills_page::VERSIONS
             | crate::skills_page::VERSION_READ
             | crate::skills_page::VERSION_REVERT
-            | crate::skills_page::VERSION_DELETE,
+            | crate::skills_page::VERSION_DELETE
+            | crate::skills_page::ACCEPT,
         ) => {
             let skills_from_user_page = held_as_user_page(&page).await;
             if skills_from_user_page || page.carried {

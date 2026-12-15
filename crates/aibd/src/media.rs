@@ -216,10 +216,14 @@ const PNG_META: [&[u8]; 4] = [b"eXIf", b"tEXt", b"zTXt", b"iTXt"];
 /// A WebP's chunks that may.
 const WEBP_META: [&[u8; 4]; 2] = [b"EXIF", b"XMP "];
 
-fn jpeg_strip(b: &[u8]) -> Option<Vec<u8>> {
+/// Each `*_strip`: `None` when its parts do not read, `Some(None)` when it has nothing to take,
+/// else the bytes without it (afb95 REVIEW-rv1216 N1d: the page is told which were not read).
+type Stripped = Option<Option<Vec<u8>>>;
+
+fn jpeg_strip(b: &[u8]) -> Stripped {
     let (parts, scan) = jpeg_parts(b)?;
     if !parts.iter().any(|(m, _, _)| JPEG_META.contains(m)) {
-        return None;
+        return Some(None);
     }
     let mut out = b.get(..2)?.to_vec();
     for &(m, at, end) in &parts {
@@ -228,10 +232,10 @@ fn jpeg_strip(b: &[u8]) -> Option<Vec<u8>> {
         }
     }
     out.extend_from_slice(b.get(scan..)?);
-    Some(out)
+    Some(Some(out))
 }
 
-fn png_strip(b: &[u8]) -> Option<Vec<u8>> {
+fn png_strip(b: &[u8]) -> Stripped {
     let (mut i, mut keep, mut dropped) = (8usize, Vec::new(), false);
     loop {
         let len = usize::try_from(be32(b.get(i..i + 4)?)?).ok()?;
@@ -250,15 +254,15 @@ fn png_strip(b: &[u8]) -> Option<Vec<u8>> {
             break;
         }
     }
-    if !dropped {
-        return None;
+    // what follows IEND is no part of the picture (it may be anything): not carried
+    if !dropped && b.len() == i {
+        return Some(None);
     }
     let mut out = b.get(..8)?.to_vec();
     for (at, end) in keep {
         out.extend_from_slice(b.get(at..end)?);
     }
-    out.extend_from_slice(b.get(i..)?);
-    Some(out)
+    Some(Some(out))
 }
 
 /// A WebP's chunks after `RIFF <size> WEBP`, each (fourcc, first byte, end with its pad byte);
@@ -284,10 +288,10 @@ fn webp_chunks(b: &[u8]) -> Option<Vec<([u8; 4], usize, usize)>> {
     Some(out)
 }
 
-fn webp_strip(b: &[u8]) -> Option<Vec<u8>> {
+fn webp_strip(b: &[u8]) -> Stripped {
     let chunks = webp_chunks(b)?;
     if !chunks.iter().any(|(cc, _, _)| WEBP_META.contains(&cc)) {
-        return None;
+        return Some(None);
     }
     let mut out = b.get(..12)?.to_vec();
     for (cc, at, end) in chunks {
@@ -305,7 +309,7 @@ fn webp_strip(b: &[u8]) -> Option<Vec<u8>> {
     }
     let size = u32::try_from(out.len() - 8).ok()?;
     out.get_mut(4..8)?.copy_from_slice(&size.to_le_bytes());
-    Some(out)
+    Some(Some(out))
 }
 
 /// The one GIF application extension kept: the loop count of an animation.
@@ -324,9 +328,10 @@ fn gif_blocks_end(b: &[u8], mut i: usize) -> Option<usize> {
 }
 
 /// A GIF without its application extensions (XMP rides in one, `XMP DataXMP`; the loop count's
-/// `NETSCAPE2.0` kept) and its comments (afb95 REVIEW-batch-1216 N1); `None` when it has none
-/// or its blocks do not read to the trailer.
-fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
+/// `NETSCAPE2.0` kept only as exactly its one sub-block `3, 1, lo, hi`), its comments and its
+/// plain text extensions, and without what follows its trailer (afb95 REVIEW-batch-1216 N1,
+/// REVIEW-rv1216 N1a–N1c).
+fn gif_strip(b: &[u8]) -> Stripped {
     let table = |packed: u8| {
         if packed & 0x80 == 0 {
             0
@@ -343,9 +348,12 @@ fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
                 let label = *b.get(i + 1)?;
                 let end = gif_blocks_end(b, i + 2)?;
                 let app = label == 0xff;
-                let looped =
-                    app && b.get(i + 2) == Some(&11) && b.get(i + 3..i + 14) == Some(&GIF_LOOP[..]);
-                if (app && !looped) || label == 0xfe {
+                let looped = app
+                    && b.get(i + 2) == Some(&11)
+                    && b.get(i + 3..i + 14) == Some(&GIF_LOOP[..])
+                    && b.get(i + 14..i + 16) == Some(&[3, 1][..])
+                    && end == i + 19;
+                if (app && !looped) || label == 0xfe || label == 0x01 {
                     dropped = true;
                 } else {
                     keep.push((i, end));
@@ -363,15 +371,16 @@ fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
             _ => return None,
         }
     }
-    if !dropped {
-        return None;
+    // the trailer is the last byte: what follows it is not carried
+    if !dropped && b.len() == i + 1 {
+        return Some(None);
     }
     let mut out = b.get(..head)?.to_vec();
     for (at, end) in keep {
         out.extend_from_slice(b.get(at..end)?);
     }
-    out.extend_from_slice(b.get(i..)?);
-    Some(out)
+    out.push(0x3b);
+    Some(Some(out))
 }
 
 /// `b` without what may say where or by what it was taken (9ad07 12-16 condition E): a JPEG's
@@ -379,6 +388,12 @@ fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
 /// GIF's application extensions but its loop count, and its comments. `b` as it is when it has
 /// none and when its parts do not read: never cut short.
 pub fn without_meta(b: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    strip_meta(b).0
+}
+
+/// [`without_meta`], and whether `b`'s parts did not read, so what may be in it was kept
+/// (afb95 REVIEW-rv1216 N1d: the upload says `meta_kept`).
+pub fn strip_meta(b: &[u8]) -> (std::borrow::Cow<'_, [u8]>, bool) {
     let stripped = match sniff(b) {
         Some("image/jpeg") => jpeg_strip(b),
         Some("image/png") => png_strip(b),
@@ -387,8 +402,9 @@ pub fn without_meta(b: &[u8]) -> std::borrow::Cow<'_, [u8]> {
         _ => None,
     };
     match stripped {
-        Some(v) if sniff(&v) == sniff(b) => std::borrow::Cow::Owned(v),
-        _ => std::borrow::Cow::Borrowed(b),
+        Some(Some(v)) if sniff(&v) == sniff(b) => (std::borrow::Cow::Owned(v), false),
+        Some(None) => (std::borrow::Cow::Borrowed(b), false),
+        _ => (std::borrow::Cow::Borrowed(b), true),
     }
 }
 
@@ -1417,19 +1433,20 @@ pub async fn put_act(st: AppState, body: Value) -> Response {
     let d2 = dir.clone();
     let got = tokio::task::spawn_blocking(move || {
         // what is kept, and so its length, is the picture without its place and camera
-        let len = without_meta(&bytes).len();
+        let (kept, meta_kept) = strip_meta(&bytes);
+        let len = kept.len();
         let r = put(&d2, &bytes, mime.as_deref());
-        r.map(|(id, kind)| (id, kind, len))
+        r.map(|(id, kind)| (id, kind, len, meta_kept))
     })
     .await
     .unwrap_or(Err("internal"));
     match got {
-        Ok((id, kind, len)) => {
+        Ok((id, kind, len, meta_kept)) => {
             let file = format!("{id}.{}", ext_of(kind).unwrap_or_default());
             prune_after(&st, dir, file).await;
             (
                 StatusCode::CREATED,
-                Json(json!({"media_id": id, "mime": kind, "bytes": len})),
+                Json(json!({"media_id": id, "mime": kind, "bytes": len, "meta_kept": meta_kept})),
             )
                 .into_response()
         }
@@ -1651,9 +1668,51 @@ mod tests {
             matches!(without_meta(&plain), std::borrow::Cow::Borrowed(_)),
             "reason: gif_loop_dropped"
         );
-        // blocks that do not read to the trailer: as it is
+        // blocks that do not read to the trailer: as it is, and said kept
         let cut = &gif[..gif.len() - 3];
         assert!(matches!(without_meta(cut), std::borrow::Cow::Borrowed(_)));
+        assert!(strip_meta(cut).1, "reason: unread_not_said");
+        assert!(!strip_meta(&plain).1, "reason: read_said_kept");
+        assert!(!strip_meta(&gif).1, "reason: read_said_kept");
+        // N1a: what follows the trailer goes
+        let tail = [&plain[..], b"GPS 25.03N"].concat();
+        assert_eq!(
+            without_meta(&tail).into_owned(),
+            plain,
+            "reason: gif_tail_kept"
+        );
+        // N1b: a NETSCAPE2.0 with more than its loop count goes
+        let fat = [
+            b"\x21\xff\x0bNETSCAPE2.0".as_slice(),
+            &[3, 1, 0, 0, 4, 0x47, 0x50, 0x53, 0x21, 0],
+        ]
+        .concat();
+        let odd = [&gif[..19], &fat[..], &frame[..], &[0x3b]].concat();
+        assert_eq!(
+            without_meta(&odd).into_owned(),
+            [&gif[..19], &frame[..], &[0x3b]].concat(),
+            "reason: gif_fat_loop_kept"
+        );
+        // N1c: a plain text extension goes
+        let text = [&b"\x21\x01\x0c"[..], &[0; 12], b"\x03GPS\x00"].concat();
+        let said = [&plain[..19], &text[..], &plain[19..]].concat();
+        assert_eq!(
+            without_meta(&said).into_owned(),
+            plain,
+            "reason: gif_text_kept"
+        );
+    }
+
+    /// After a PNG's IEND nothing is carried (it may be anything).
+    #[test]
+    fn what_follows_a_pngs_end_goes() {
+        // a PNG that reads, without text
+        let p = without_meta(&png_with_text(4, 5)).into_owned();
+        let tail = [&p[..], b"GPS 25.03N"].concat();
+        assert_eq!(without_meta(&tail).into_owned(), p, "reason: png_tail_kept");
+        assert!(matches!(without_meta(&p), std::borrow::Cow::Borrowed(_)));
+        assert!(!strip_meta(&p).1, "reason: read_said_kept");
+        assert!(strip_meta(&p[..p.len() - 4]).1, "reason: unread_not_said");
     }
 
     /// A picture kept before its place was taken out at the door is read back without it.
