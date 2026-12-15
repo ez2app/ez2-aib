@@ -12760,7 +12760,7 @@ lateChecks.push((async () => {
     const c = { present: () => P, seatById: (k) => P.find((x) => x.seat_id === k), atName: (x) => x.n };
     vm.runInNewContext(one('  const atWord = (k) =>') + one('  const atNorm = (text) =>') + 'this.W = atWord; this.N = atNorm;', c);
     ok(c.W('seat_37c47104f13158c1') === 'AIB 夥伴' && c.W('seat_ab12c00000000000') === '小明' && c.W('seat_d1d1d00000000000') === 'seat_d1d1d00000000000', 'reason: r40_at_menu_shows_seat_id');
-    ok(c.N('@AIB 夥伴 看一下') === '@seat_37c47104f13158c1  看一下' && c.N('@同名 甲 好') === '@同名 甲 好' && ws.includes('  function targets(text) {\n    text = atNorm(text);'), 'reason: r40_at_name_not_sent ' + c.N('@AIB 夥伴 看一下'));
+    ok(c.N('@AIB 夥伴 看一下') === '@seat_37c47104f13158c1  看一下' && c.N('@同名 甲 好') === '@同名 甲 好' && ws.includes('  function targets(text) {\n    const raw = String(text || \'\'); text = atNorm(text);'), 'reason: r40_at_name_not_sent ' + c.N('@AIB 夥伴 看一下'));
   }
   // 9ad07 12-15:表情照 r40b 畫(八個),aibd 沒有 reaction ⇒ 選了說還沒接上、不改本頁資料
   ok(cg.includes('<div class="gz-pk">${[\'👍\',\'❤️\',\'😂\',\'😮\',\'😢\',\'🙏\',\'🎉\',\'🤔\']') && cg.includes("function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}"), 'reason: r40_react_fakes_a_click');
@@ -12768,6 +12768,10 @@ lateChecks.push((async () => {
   ok(cg.includes("function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id))") && cg.includes("Object.keys(window.__turn||ACT).length)typing()") && cd.includes("if (r.turn_started_at) T[c] = Date.parse(r.turn_started_at)") && cd.includes("window.__turn = null"), 'reason: r40_typing_not_turn');
   // GAP 第 8 列:人貼的圖 media_put → thread_send media;帶 @ 的也走這條;讀回不到的畫「—」
   ok(cd.includes("const r = await act({ type: 'media_put', data_base64:") && cd.includes('putImgs(imgs).then((ids) => { b.media = ids; })') && cd.includes('m.imgs = p.media.map(String).map(imgOf)') && cg.includes('if(comp.imgs.length&&!window.__isAll(v)){') && !/if \(\(c\.imgs && c\.imgs\.length\)/.test(cd), 'reason: r40_paste_not_sent');
+  // aeb5c 832cd16dd L:同名手打說清楚;舊字「今晚的共同對話」拿掉
+  ok(ws.includes("if (C[b] > 1 && raw.split('@' + b).slice(1).some((t) => !/^[·・]/.test(t))) amb.add(b);") && ws.includes("say('有兩位以上叫 ' + amb.join('、') + ',這句沒送;請從 @ 選單選(名字後面有席碼),或打 @席碼', 'err')") && !ws.includes('今晚的共同對話要 @ 誰'), 'reason: r40_same_name_hint');
+  // 9ad07 12-15 急件 to_not_a_member:共同對話建好之後才開好的席要補進成員(讀串時、送出前、aibd 說不是成員時再補一次重送)
+  ok(cd.includes('if (missing().length) openThread(SE).catch(') && cd.includes("members().then(() =>") && cd.includes("if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); }") && cd.includes('const known = (L) => L.filter((s) => FULL()[s.id]);') && !cd.includes('if (tid) openThread([s])'), 'reason: r40_late_seat_not_member');
   ok(/@zzzzz 不在這一間/.test(bad('@zzzzz 看')) && box.window.__noAt('大家好') && !box.window.__noAt('@小明 好'), 'reason: r40_m2_unmatched_not_blocked');
   ok(cg.includes("v.includes('@seat_'+s.id)") && cg.includes("const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}") && cd.includes("if (each) to = SE.map((s) => 'seat_' + s.id);"), 'reason: r40_m2_send_rules');
 }

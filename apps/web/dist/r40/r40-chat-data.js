@@ -46,15 +46,27 @@
     // ask(遇事不決卡:已回 x/y、點名每一席)只給 r40b 的「遇事不決」;共同對話後端沒有這種貼文,不 @ 送給全部也不是遇事不決(b58db GAP 表 C-council)
     return m;
   };
+  // 9ad07 12-15 急件(Andy 一起開 9 位,不 @ 送 ⇒ to_not_a_member):共同對話在第一位開好時就建了,後面才開好的席
+  // 沒補進成員。成員以 aibd 的 members 為準(MEM),送出前、每次讀串時缺誰就用 reuse:'title' 補(aibd 回 200 existing 並補齊);
+  // 還沒拿到全碼的席(R40_FULL 沒有)先不放,等它開好再補
+  const MEM = new Set();
+  const known = (L) => L.filter((s) => FULL()[s.id]);
   async function openThread(L) {
+    L = known(L);
     const r = await act({ type: 'thread_open', title: TITLE, reuse: 'title', members: L.map((s) => ({ seat: full(s.id), role: 'observer' })) });
     tid = (r.thread && r.thread.thread_id) || r.thread_id || tid;
+    for (const m of (r.thread && r.thread.members) || r.members || []) MEM.add(String(m.seat || '').replace(/^seat:/, ''));
+    if (L.length && !(r.thread && r.thread.members) && !r.members) for (const s of L) MEM.add(full(s.id));
   }
+  const missing = () => known(SE).filter((s) => !MEM.has(full(s.id)));
+  async function members() { if (!tid) await openThread(SE); else if (missing().length) await openThread(SE); }
   async function pull() {
     if (busy) return; busy = true;
     try {
       if (!tid) await openThread(SE);
       const t = await api('GET', '/api/v1/threads/' + encodeURIComponent(tid));
+      MEM.clear(); for (const m of t.members || []) MEM.add(String(m.seat || '').replace(/^seat:/, ''));
+      if (missing().length) openThread(SE).catch((e) => console.warn('r40 補成員:', e.code || e.message));
       const L = (t.posts || []).map(toLocal);
       const s = L.map((m) => m.id + ':' + Object.keys(m.reads).length + ':' + m.calls.map((c) => c.status).join('')).join('|');
       if (s !== sig) {
@@ -113,7 +125,9 @@
     if (!to.length) { wsSay('還沒有開 AI,這句沒送', 'err'); return; }
     b.to = to.map((x) => full(code(x)));
     const who = each || to.length === SE.length ? `全部 ${SE.length} 位` : to.map((x) => '@' + nameOf(code(x))).join(' ');
-    (tid ? Promise.resolve() : openThread(SE)).then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }) : null)).then(() => { b.thread_id = tid; return act(b); })
+    const send = () => { b.thread_id = tid; return act(b); };
+    members().then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }) : null))
+      .then(() => send().catch((e) => { if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); } throw e; }))
       .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡', ''); }, (e) => { say(); wsSay('沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
   };
 
@@ -151,7 +165,7 @@
     if (!s || SE.some((x) => x.id === s.id)) return;
     SE.push(s);
     // 新的席也要是共同對話的成員才能被 @(reuse 會補上缺的成員)
-    if (tid) openThread([s]).catch(() => {});
+    if (tid) openThread(SE).catch((e) => console.warn('r40 補成員:', e.code || e.message));
     if (window.__grp) window.__grp.changed();
     if (window.__dlg && window.__dlg.place) window.__dlg.place();
   }

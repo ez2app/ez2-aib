@@ -15163,9 +15163,12 @@
   const atNorm = (text) => { let t = String(text || ''); const L = present().map((x) => [atName(x), x.seat_id]).filter(([n]) => /\s/.test(n)).sort((a, b) => b[0].length - a[0].length); for (const [n, id] of L) if (L.filter((y) => y[0] === n).length === 1) t = t.split('@' + n).join('@' + id + ' '); return t; };
   const atKeys = (x) => [String(x.seat_id || ''), String(x.code || ''), String(x.name || ''), seatName(x), seatShort(x)].map((y) => y.toLowerCase()).filter(Boolean);
   function targets(text) {
-    text = atNorm(text);
+    const raw = String(text || ''); text = atNorm(text);
     const P = present();
     const amb = new Set(); targets.amb = [];
+    // aeb5c 832cd16dd L:有空白的名字在場兩席同名(選單會補「名字·席碼」),手打「@名字」⇒ 說清楚是同名,不是「沒有 @ 到」
+    { const bare = (x) => String(seatName(x)).split(' · ')[0].trim(), C = {}; for (const x of P) { const b = bare(x); if (/\s/.test(b)) C[b] = (C[b] || 0) + 1; }
+      for (const b of Object.keys(C)) if (C[b] > 1 && raw.split('@' + b).slice(1).some((t) => !/^[·・]/.test(t))) amb.add(b); }
     if (/(^|\s)@all(\s|$)/i.test(text)) return P;
     const out = [];
     for (const m of text.matchAll(/@([^\s@,,、。:]+)/g)) {
@@ -15231,10 +15234,10 @@
   }
   async function sendShared(text) {
     const { T, amb, allH } = sharedGo(text);
-    if (amb.length) { say(amb.map((n) => '@' + n).join(' ') + ' 有兩席以上同名,這句沒送;點 @ 選頭像(名字後面有席碼),或打 @席碼', 'err'); return false; }
+    if (amb.length) { say('有兩位以上叫 ' + amb.join('、') + ',這句沒送;請從 @ 選單選(名字後面有席碼),或打 @席碼', 'err'); return false; }
     if (!T.length && allH.length) { say('在場的都是管主機的夥伴,它們的回答不會回到這裡;要叫它請直接 @ 它', 'err'); return false; }
     const hkTail = allH.length ? ';' + hkAllW(allH.length) : '';
-    if (!T.length) { say('沒有 @ 到在場的席;今晚的共同對話要 @ 誰才送得到', 'err'); return false; }
+    if (!T.length) { say('沒有 @ 到在場的席;要 @ 誰才送得到', 'err'); return false; }
     // 0eed7 17:54:@ 到停掉的席,aibd 才在串裡貼「沒在跑」⇒ 頁面先擋,叫人先重開
     const off = T.filter(isStopped);
     if (off.length) { say(off.map((s) => '@' + seatShort(s)).join(' ') + ' 停了,這句沒送;先按它頭像下的「再啟動」再送', 'err'); return false; } // 0eed7 VERIFY L1:只用席名,不帶「· claude · work」

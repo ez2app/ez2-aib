@@ -41,7 +41,7 @@ fs.writeFileSync(path.join(DIR, 'home/.claude.json'), JSON.stringify({ oauthAcco
 for (const d of ['.codex', '.grok']) { fs.mkdirSync(path.join(DIR, 'home', d), { recursive: true }); fs.writeFileSync(path.join(DIR, 'home', d, 'auth.json'), '{}'); }
 const ENV = { PATH: `${DIR}/bin:/usr/bin:/bin`, HOME: `${DIR}/home`, AIBD_DATA_DIR: `${DIR}/data`, AIBD_BIND: `127.0.0.1:${PORT}`, AIBD_PAIRING: 'terminal-unverified', AIBD_SESSION_POLICY: POLICY, ...(A.includes('--preview') ? {} : { AIBD_SEAT_HOME: `${DIR}/home` }), ...(EMPTY ? {} : { AIBD_PERSONA_CARDS: CARDS }), ...(PREVIEW ? { AIBD_PREVIEW: '1' } : {}),
   // 同時跑的上限:沒給時 aibd 照記憶體算(這台 4),種子 8 席會有 4 席排隊、頁面出「卡住」;給成種子席數,替身不花錢
-  AIBD_MAX_SESSIONS: String(Math.min(64, Math.max(8, (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on)).length))), LANG: 'zh_TW.UTF-8' };
+  AIBD_MAX_SESSIONS: String(Math.min(64, Math.max(16, (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on)).length))), LANG: 'zh_TW.UTF-8' };
 
 // 2. 起 aibd(背景,留著給走查用;要停:kill <pid>)
 const log = fs.openSync(path.join(DIR, 'aibd.out'), 'a');
@@ -81,7 +81,8 @@ const seeded = { projects: 0, seats: 0, errors: [] };
 if (!EMPTY) { const [st, j] = await act({ type: 'plugin_set', name: 'ai-dev-flow', on: true }); if (st >= 300) seeded.errors.push(['plugin', 'ai-dev-flow', st, j.code || j.error]); }
 if (!EMPTY) {
   for (const p of (D.projects || []).slice().reverse()) { const [st, j] = await act({ type: 'dev_flow_project_create', name: p.t, idem_key: 'acc-p-' + p.id }); if (st < 300) seeded.projects++; else seeded.errors.push(['project', p.t, st, j.code || j.error]); }
-  const on = (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on).map((x) => ({ u: p.u, m: x.m })));
+  // --no-seats:人格卡和專案照種,不開席(9ad07 12-15 急件:在頁面上一次開 N 位再送)
+  const on = A.includes('--no-seats') ? [] : (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on).map((x) => ({ u: p.u, m: x.m })));
   for (const o of on) { const prov = /^gpt|codex/.test(o.m) ? 'codex' : 'claude'; const [st, j] = await act({ type: 'seat_open', provider: prov, mode: 'safe', persona_uid: o.u, model: o.m, idem_key: 'acc-' + o.u + '-' + seeded.seats + '-' + seeded.errors.length }); if (st < 300) seeded.seats++; else seeded.errors.push(['seat', o.u, st, j.code || j.error]); }
 }
 // 5. 種子席要真的在跑(aeb5c M5):席的 state 欄 aibd 不解讀(開完一直是 CREATED),看的是 /sessions 每個 session 的 state。
