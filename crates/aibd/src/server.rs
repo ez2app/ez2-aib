@@ -176,6 +176,13 @@ pub async fn run(
         Ok(Err(e)) => tracing::warn!(error = %e, "slot dismissals not replayed"),
         Err(e) => tracing::warn!(error = %e, "slot dismissals not replayed"),
     }
+    // DESIGN-ai-rooms 2.2: the rooms' moves journaled as `seat.now`, back (state only)
+    let st1 = store.clone();
+    match tokio::task::spawn_blocking(move || crate::rooms::reload(&st1)).await {
+        Ok(Ok(n)) => tracing::info!(moves = n, "room moves replayed"),
+        Ok(Err(e)) => tracing::warn!(error = %e, "room moves not replayed"),
+        Err(e) => tracing::warn!(error = %e, "room moves not replayed"),
+    }
     // S89-talk-2a: the message library is its own file (never a migration of aibd.sqlite,
     // so an older aibd still starts); rows a stop left without their event get one now
     let msg_path = dirs.data_dir().join(aib_store::MESSAGES_FILE);

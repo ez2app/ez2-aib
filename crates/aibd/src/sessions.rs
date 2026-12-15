@@ -1389,6 +1389,8 @@ impl Sessions {
             .map_err(|_| ApiError::new(ErrorCode::Internal, "internal error"))?;
         if !matches!(r, aib_store::SeatArchive::NotFound) {
             g.archived.insert(seat_id.to_owned());
+            // DESIGN-ai-rooms 2.2: an archived seat's room history goes with it
+            crate::rooms::board().forget(seat_id);
         }
         Ok(r)
     }
@@ -2336,6 +2338,10 @@ impl Sessions {
             let _ = tx.send(seat.to_owned());
         }
         crate::usage::board().bind(&id, rec.seat_id.as_deref());
+        // DESIGN-ai-rooms: a session that starts clears the seat's `exited`
+        if let Some(seat) = rec.seat_id.as_deref() {
+            crate::rooms::board().started(seat, crate::rooms::now_unix());
+        }
         if let Some(out) = output {
             // after `session.started`, so the first line comes after it on
             // the global cursor; the readers never take `inner`
@@ -2790,6 +2796,9 @@ impl Sessions {
                     && e.rec.state == "running"
                     && e.rec.seat_id.as_deref() == Some(seat)
             });
+            // DESIGN-ai-rooms r1: ended on its own with a code other than 0, or a signal
+            let bad = rec.state == "exited" && (rec.exit_code != Some(0) || rec.signal.is_some());
+            crate::rooms::board().ended(seat, still, bad, crate::rooms::now_unix());
             if !still {
                 crate::seat_token::tokens().revoke(seat);
                 crate::seat_now::board().forget(seat);

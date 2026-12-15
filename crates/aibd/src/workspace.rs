@@ -475,6 +475,9 @@ pub fn version_body_with(
             // DESIGN-seat-plugin-skills r1 (9ad07 12-15): a claude seat this aibd starts is given
             // the skills turned on, as plugins; the page's Skill words say so only when this is here
             "seat_plugins": true,
+            // DESIGN-ai-rooms 2.3: `/now` has `rooms` (room, kind, room_since, reviewer, err)
+            // and takes `?history=`
+            "now_rooms": true,
             // DESIGN-page-perf-backend: the read forms this aibd answers; a page uses one only
             // when it is named here, an older aibd's page reads the old way (b58db R1 / R2)
             "reads": READS,

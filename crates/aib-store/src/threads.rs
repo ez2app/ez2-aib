@@ -406,6 +406,20 @@ impl MessageDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// DESIGN-ai-rooms r1 (afb95 N3): the members that are `reviewer` on a thread with a post at
+    /// or after `since_unix`, as kept (`seat:<seat>`).
+    pub fn reviewers_since(&self, since_unix: i64) -> Result<Vec<String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT DISTINCT m.member FROM thread_members m
+             JOIN threads t ON t.thread_id = m.thread_id
+             WHERE m.role = 'reviewer' AND t.last_unix >= ?1
+             ORDER BY m.member",
+        )?;
+        let rows = st.query_map(params![since_unix], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// The threads of one seat, newest post first, at most `limit` ([`PAGE_MAX`] at most): those
     /// `seat:<seat>` is a member of, and the mail-import threads named after it (opened by
     /// `seat:import`, titled `<a> ↔ <b>(信件匯入)`, N-web-dmbridge). `seat` is a seat code the

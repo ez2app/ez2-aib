@@ -127,6 +127,10 @@ impl Sink {
         if stream == "stdout" {
             // N-workspace usage: the numbers only, and even past the stored cap
             crate::usage::board().observe(&self.session, without_eol(raw), &now_rfc3339());
+            // DESIGN-ai-rooms: the kind of what the seat does, never the tool or its input
+            if let Some(seat) = crate::usage::board().seat_of(&self.session) {
+                crate::rooms::board().heard(&seat, without_eol(raw), crate::rooms::now_unix());
+            }
         }
         if let (Some(f), "stdout") = (&self.on_stdout, stream) {
             f(without_eol(raw), cut);
