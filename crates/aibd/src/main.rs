@@ -1,3 +1,6 @@
+// ctl.rs's MCP tool table is one json! of 43 tools since thread_react (001c4 12-15: release build
+// rc=101, "recursion limit reached while expanding json_internal!" at 128)
+#![recursion_limit = "256"]
 mod ctl;
 use aibd::{config::Config, platform, server};
 use std::process::ExitCode;
