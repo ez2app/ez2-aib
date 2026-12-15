@@ -4725,8 +4725,21 @@ pub(crate) async fn start_session(
     let seat = seat_id.to_owned();
     match tokio::task::spawn_blocking(move || s.start_gated(Some(seat), req, asked)).await {
         Ok(Ok(rec)) => {
+            // 9ad07 pv22b D: which account the program got is said at its start, so a limit
+            // or a cost it reports can be traced to the account later
             if let Some(env) = &started_env {
-                crate::account_relay::started_with(seat_id, &relay_family, env);
+                if let Some(account) =
+                    crate::account_relay::started_with(seat_id, &relay_family, env)
+                {
+                    side_event(
+                        st,
+                        "account_relay",
+                        "account.started",
+                        serde_json::json!({"seat": seat_id, "provider": relay_family,
+                            "account": account, "session_id": rec.id}),
+                    )
+                    .await;
+                }
             }
             if mode == crate::site_seat::MODE {
                 crate::site_bind_watch::started(st, seat_id);

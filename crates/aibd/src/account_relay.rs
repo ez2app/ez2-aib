@@ -1410,21 +1410,23 @@ pub fn account_of_env(home: &Path, b: &Book, f: &Family, env: &[(String, String)
     first_id(f.name)
 }
 
-/// A seat's program started with `env`: what it says from now on is its account's.
-pub fn started_with(seat_id: &str, family_name: &str, env: &[(String, String)]) {
+/// A seat's program started with `env`: what it says from now on is its account's (the one
+/// returned, said in `account.started`).
+pub fn started_with(seat_id: &str, family_name: &str, env: &[(String, String)]) -> Option<String> {
     let (Some(f), Some(home)) = (family(family_name), crate::plugins_page::home_now()) else {
-        return;
+        return None;
     };
     let id = account_of_env(&home, &read_book(&home), f, env);
     running()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(seat_id.to_owned(), id);
+        .insert(seat_id.to_owned(), id.clone());
     // a new program's running total of cost starts again
     spent_seen()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(seat_id);
+    Some(id)
 }
 
 /// The account `seat` runs now: the one its program started with when aibd saw it start (of
@@ -4301,6 +4303,24 @@ mod tests {
             "reason: other_folder_taken_as_account"
         );
         assert_eq!(account_of_env(t.path(), &b, f, &[]), "claude:first");
+        // the book moved after the start (a relay, a promote, a reclaim): what the old program
+        // says stays on the account it started with
+        b.seats.insert("s1".into(), "claude:b".into());
+        let started = account_of_env(t.path(), &b, f, &env(&dir));
+        b.seats.insert("s1".into(), "claude:first".into());
+        assert_eq!(
+            in_use_of(Some(&started), &b, "s1", "claude"),
+            "claude:a",
+            "reason: moved_book_took_old_programs_report"
+        );
+        // the start says which account it got (9ad07 pv22b D)
+        let seats = include_str!("seats.rs").replace("\r\n", "\n");
+        assert!(
+            seats.contains(
+                "crate::account_relay::started_with(seat_id, &relay_family, env)\n                {\n                    side_event("
+            ) && seats.contains("\"account\": account, \"session_id\": rec.id}"),
+            "reason: start_not_said"
+        );
     }
 
     /// 9ad07 pv22b 3: a key's spend counts what the program's running total grew by; at its

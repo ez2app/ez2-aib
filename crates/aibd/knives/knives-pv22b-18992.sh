@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# PV1–PV9 (18992 12-15; 9ad07 pv22b 1 + C): a limit frees when its own words say (a zone not
+# PV1–PV19, PV22–PV24 (18992 12-15; 9ad07 pv22b 1, C, D, 2, 3, A): a limit frees when its own words say (a zone not
 # known is never guessed, a time past is tomorrow's, a date past is next year's); the account's
 # next reading replaces what was kept and a reading not at its limit frees it, words never; what
-# a seat says is put on the account its program started with, not the book's next one.
+# a seat says is put on the account its program started with, not the book's next one, and its
+# start says which; a key at its cap relays; a seat whose own account freed is told to go on.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
@@ -66,4 +67,14 @@ resume '    own_full == Some(false) && !in_turn' '    own_full.is_some() && !in_
 resume '    own_full == Some(false) && !in_turn' '    own_full == Some(false) && in_turn == in_turn'
 # PV19 the relay pass never asks (reason: freed_seat_not_asked)
 resume '                if resume_when_freed(own_full, st.sessions.in_turn(seat_id)) {' '                if resume_when_freed(own_full, st.sessions.in_turn(seat_id)) && own_full.is_none() {'
+# PV22 the API's "regain access on <date> at <time> UTC" not read (9ad07 pv22b D; reason: regain_not_read)
+words '    let at = if let Some(i) = low.find("regain access on ") {' '    let at = if let Some(i) = low.find("regain access on ").filter(|_| line.is_empty()) {'
+# PV23 a book moved after the start takes the old program's report (9ad07 pv22b C; reason: moved_book_took_old_programs_report)
+ran '        .or_else(|| b.seats.get(seat).cloned())
+        .unwrap_or_else(|| first_id(family_name))' '        .and(b.seats.get(seat).cloned())
+        .unwrap_or_else(|| first_id(family_name))'
+# PV24 the start does not say its account (9ad07 pv22b D; reason: start_not_said)
+python3 -I scripts/knife.py crates/aibd/src/seats.rs '                            "account": account, "session_id": rec.id}),' '                            "account": account.len(), "session_id": rec.id}),' \
+  --expect-fail account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs
 echo "knives-pv22b: 全咬"
