@@ -13,7 +13,7 @@ kf ws.js '() => r.mk(r.key === newest ? O[r.key] !== false : O[r.key] === true)'
 # F2 在跑時沒全收(最新一段照開)
 kf ws.js "    if (!busy) for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }" "    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].key) { newest = rows[i].key; break; }"
 # F3 新一段進來,原本最新那段沒收回
-kf ws.js "    if (was[scope] && was[scope] !== newest) delete O[was[scope]];" ""
+kf ws.js "if (S.tlFree) foldKeep(O, was[scope]); else delete O[was[scope]]; }" "if (S.tlFree) foldKeep(O, was[scope]); else { } }"
 # F4 點開的舊段不記(只看是不是最新)
 kf ws.js "r.key === newest ? O[r.key] !== false : O[r.key] === true" "r.key === newest"
 # F5 席窗沒接收合(還是直接畫)
