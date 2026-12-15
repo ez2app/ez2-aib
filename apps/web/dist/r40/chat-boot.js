@@ -34,7 +34,7 @@
         if (!n || !code || !ROOM[n.state]) continue;
         next[code] = { r: ROOM[n.state], l: String(n.item || '').slice(0, 40) };
       }
-      window.__act = next;
+      const A = window.__act; for (const k of Object.keys(A)) delete A[k]; Object.assign(A, next); // 同一個物件:chat-group40 一開始就抓住它(b58db 12-15)
     } catch (e) { /* 讀不到就維持上一次 */ }
   }
   now();

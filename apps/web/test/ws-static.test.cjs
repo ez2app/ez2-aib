@@ -12882,6 +12882,8 @@ lateChecks.push((async () => {
   ok(!/\sstyle=\\?"[a-z-]+:/.test(all40) && !/createElement\('style'\)/.test(all40) && !/\.srcdoc\s*=/.test(all40) && !/setAttribute\('style'/.test(all40), 'reason: r40_inline_style_any');
   ok(fjs.includes('const R=r40flow.R;') && !/const R=\{"rb"/.test(fjs) && !fjs.includes('"spend": [['), 'reason: r40_flow_fake_data');
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
+  ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');
+  ok(ws.includes("await fetch('/' + f, { cache: 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');
   // 轉接:真 aibd 的形狀 → r40b 的形狀(在 vm 裡實跑)
   const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
   box.window = box; vm.runInNewContext(dat, box);
