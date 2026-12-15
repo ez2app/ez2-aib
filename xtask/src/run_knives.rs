@@ -301,6 +301,64 @@ fn a_script_that_returns_0_over_a_knife_that_missed_is_red() {
     assert_eq!(rc, 0, "{out}");
 }
 
+#[test]
+fn a_line_bash_itself_refuses_is_red_and_named() {
+    // 9ad07 12-15 (r40s CK20 / CK27): "${…}" in double quotes is a bad substitution; bash skips that
+    // one command, says "<file>: line <n>: …" on stderr and goes on, the script returns 0
+    let script = |line: &str| {
+        format!(
+            "#!/usr/bin/env bash\n# aib-knives: os=any\nset -u\n{line}\nprintf 'KNI%s a_test: BITES rc=101\\n' FE\necho after-the-line\nexit 0\n"
+        )
+    };
+    // the same knife written both ways: only the one bash refuses is red
+    for locale in ["C", "zh_TW.UTF-8"] {
+        let r = repo(&[
+            ("crates/a/knives/k1.sh", script("echo \"${t>0?x:y}\"").as_str()),
+            ("crates/b/knives/k2.sh", script("echo \"\\${t>0?x:y}\"").as_str()),
+        ]);
+        let (rc, out) = run_env(&r, "rust", None, &[("LC_ALL", locale)]);
+        assert_eq!(rc, 1, "{locale}: {out}");
+        assert!(out.contains("after-the-line"), "bash went on past the line: {out}");
+        assert!(
+            out.contains("KNIFE-MISS crates/a/knives/k1.sh line 4: shell error: "),
+            "{locale}: {out}"
+        );
+        assert!(
+            out.contains("KNIVES-SCRIPT crates/a/knives/k1.sh: shell_errors=1"),
+            "{locale}: {out}"
+        );
+        assert!(
+            out.contains("KNIVES-RED 1: crates/a/knives/k1.sh"),
+            "{locale}: only the script bash refused a line of is red: {out}"
+        );
+        assert!(
+            !out.contains("KNIVES-SCRIPT crates/b/knives/k2.sh: shell_errors="),
+            "{locale}: {out}"
+        );
+    }
+    // an unset variable under set -u is the same kind of line
+    let r = repo(&[("crates/a/knives/k1.sh", script("echo \"$NOT_SET_HERE\"").as_str())]);
+    let (rc, out) = run(&r, "rust");
+    assert_eq!(rc, 1, "{out}");
+    assert!(out.contains("KNIVES-SCRIPT crates/a/knives/k1.sh: shell_errors=1"), "{out}");
+    // another script's complaint (its own path) or a test's words on stderr are not this script's
+    let r = repo(&[(
+        "crates/a/knives/k1.sh",
+        script("bash -c 'echo \"${z y}\"'; echo 'crates/a/knives/k1.sh is fine' >&2").as_str(),
+    )]);
+    let (rc, out) = run(&r, "rust");
+    assert_eq!(rc, 0, "{out}");
+    assert!(!out.contains("KNIFE-MISS"), "{out}");
+    // counted once: a script that is red for its rc too is listed once
+    let r = repo(&[(
+        "crates/a/knives/k1.sh",
+        "#!/usr/bin/env bash\n# aib-knives: os=any\necho \"${t>0?x:y}\"\nexit 3\n",
+    )]);
+    let (rc, out) = run(&r, "rust");
+    assert_eq!(rc, 1, "{out}");
+    assert!(out.contains("KNIVES-RED 1: crates/a/knives/k1.sh\n"), "{out}");
+}
+
 fn five_and_two_others() -> Vec<(String, String)> {
     let other = if here_os() == "macos" {
         "windows"

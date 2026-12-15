@@ -88,3 +88,12 @@ rk '    *) ok=0 ;;' '    *) ;; # knife: the list is not used' \
 # RK25 the list reaches the scripts
 rk 'AIB_SKIP_FILES AIB_KNIVES_ONLY_OS' 'AIB_SKIP_FILES # knife: kept' \
   only_os_keeps_the_listed_oses_and_does_not_reach_the_scripts
+# RK26 a line bash itself refused (bad substitution, unset variable) is printed but the run stays green
+rk '    if [ "$shell_n" != 0 ]; then' '    if [ "$shell_n" != 0 ] && false; then # knife: not red' \
+  a_line_bash_itself_refuses_is_red_and_named
+# RK27 another script's complaint ("bash: line 1: …" of a bash the knife ran) is taken as this script's
+rk "'index(\$0, p) == 1 {" "'(index(\$0, p) == 1 || sub(/^bash: /, p)) {" \
+  a_line_bash_itself_refuses_is_red_and_named
+# RK28 a script red for its rc and its shell error is listed twice
+rk '      [ "$rc" = 0 ] && [ "$missed" = 0 ] && bad+=("$f")' '      bad+=("$f") # knife: twice' \
+  a_line_bash_itself_refuses_is_red_and_named

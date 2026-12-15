@@ -28,6 +28,8 @@
 # Lines (read by the ledger and by people):
 #   KNIVES-SCRIPT <file>: rc=<n> secs=<n>
 #   KNIVES-SCRIPT <file>: missed=<n> rc=0        the script returned 0 over <n> knife lines that did not bite
+#   KNIVES-SCRIPT <file>: shell_errors=<n>        bash itself refused <n> lines of the script (see below)
+#   KNIFE-MISS <file> line <n>: shell error: <bash's words>
 #   KNIVES-SCRIPT <file>: SKIPPED why=not_this_os os=<wanted>
 #   KNIVES-SCRIPT <file>: SKIPPED why=other_shard shard=<k>/<N>
 #   KNIVES-SCRIPT <file>: not_run why_not=timeout secs=<n> limit=<n>m
@@ -43,6 +45,15 @@
 # "KNIFE-BUILD ", scripts/knife-build.py's compile-time knives; 5d33a 11-20) and says
 # ": MISSES", ": INVALID" or ": pattern found " (scripts/knife.py: the text to change was not there once)
 # makes that script red.
+#
+# A line bash itself refuses is red too (9ad07 12-15; 001c4 design, card r40s CK20 / CK27): a knife line
+# with "${…}" in double quotes ("bad substitution"), a typo'd command, an unset variable under set -u. Bash
+# skips that one command, prints "<file>: line <n>: …" on stderr and goes on, so the knife never ran and
+# no KNIFE line says so; the script still returned 0 and the cell stayed green. The script's stderr is shown
+# as it comes and kept too; each line in it that starts with the script's own path, ": line <n>: " (the word
+# "line" in the cell's locale) is a
+# "KNIFE-MISS <file> line <n>: shell error: …" line and the script is red. Lines of other scripts it runs
+# (their own path) and of the tests are not counted.
 set -uo pipefail
 job=${1:?usage: run-knives.sh <job>}
 case "$(uname -s)" in
@@ -217,17 +228,20 @@ for f in "${scripts[@]}"; do
   start=$SECONDS
   out=$(mktemp "${TMPDIR:-/tmp}/run-knives.XXXXXX")
   tee_pid=""
+  etee_pid=""
   # shown as it comes through a named pipe; where mkfifo is not to be had, shown when the script ends
-  if mkfifo "$out.fifo" 2>/dev/null; then
+  if mkfifo "$out.fifo" 2>/dev/null && mkfifo "$out.efifo" 2>/dev/null; then
     tee "$out" <"$out.fifo" &
     tee_pid=$!
+    tee "$out.err" <"$out.efifo" >&2 &
+    etee_pid=$!
   fi
   set -m
   # bash 3.2 (macOS) calls an empty "${envs[@]}" unbound under set -u
   if [ -n "$tee_pid" ]; then
-    env ${envs[@]+"${envs[@]}"} bash "$f" >"$out.fifo" &
+    env ${envs[@]+"${envs[@]}"} bash "$f" >"$out.fifo" 2>"$out.efifo" &
   else
-    env ${envs[@]+"${envs[@]}"} bash "$f" >"$out" &
+    env ${envs[@]+"${envs[@]}"} bash "$f" >"$out" 2>"$out.err" &
   fi
   pid=$!
   set +m
@@ -253,11 +267,23 @@ for f in "${scripts[@]}"; do
     done
     kill "$tee_pid" 2>/dev/null
     wait "$tee_pid" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
+      kill -0 "$etee_pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill "$etee_pid" 2>/dev/null
+    wait "$etee_pid" 2>/dev/null
   else
     cat "$out"
+    cat "$out.err" >&2
   fi
   missed=$(grep -Ec '^KNIFE(-BUILD)? .*: (MISSES|INVALID|pattern found )' "$out")
-  rm -f "$out" "$out.fifo"
+  # bash's own complaint about this script: "<f>: line <n>: <words>" (the path as it was given to bash)
+  # (bash's own word for "line" follows the locale, "line" / "列" / "Zeile": any one word, then the number)
+  shell_errs=$(awk -v p="$f: " 'index($0, p) == 1 { r = substr($0, length(p) + 1); if (match(r, /^[^ :]+ [0-9]+: /)) { h = substr(r, 1, RLENGTH - 2); sub(/^[^ ]+ /, "", h); printf "KNIFE-MISS %s line %s: shell error: %s\n", substr(p, 1, length(p) - 2), h, substr(r, RLENGTH + 1) } }' "$out.err" 2>/dev/null)
+  shell_n=0
+  [ -z "$shell_errs" ] || { printf '%s\n' "$shell_errs"; shell_n=$(printf '%s\n' "$shell_errs" | grep -c .); }
+  rm -f "$out" "$out.err" "$out.fifo" "$out.efifo"
   if [ "$timed_out" = 1 ]; then
     echo "KNIVES-SCRIPT $f: not_run why_not=timeout secs=$secs limit=${limit}m"
     bad+=("$f")
@@ -267,6 +293,11 @@ for f in "${scripts[@]}"; do
     if [ "$rc" = 0 ] && [ "$missed" != 0 ]; then
       echo "KNIVES-SCRIPT $f: missed=$missed rc=0"
       bad+=("$f")
+    fi
+    if [ "$shell_n" != 0 ]; then
+      echo "KNIVES-SCRIPT $f: shell_errors=$shell_n"
+      # once per script in the red list, whatever else made it red
+      [ "$rc" = 0 ] && [ "$missed" = 0 ] && bad+=("$f")
     fi
   fi
 done
