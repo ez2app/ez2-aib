@@ -668,7 +668,59 @@ pub(crate) async fn load(
     Ok((t, members))
 }
 
-/// `thread_send {thread_id, body, to?, idem_key?}`.
+/// `reply_to` that is not a post of this thread (afb95 §1 M1: a delivery row of it).
+pub const REPLY_NOT_A_POST: &str = "reply_not_a_post";
+/// `reply_to` that names no post: none with that id, or one of another thread (the same answer).
+pub const REPLY_NOT_FOUND: &str = "reply_not_found";
+
+/// A post's id as aibd makes it ([`crate::sessions::new_id`] with `q_`: 16 lowercase hex).
+pub fn post_id_ok(id: &str) -> bool {
+    id.len() == 18
+        && id.starts_with("q_")
+        && id
+            .bytes()
+            .skip(2)
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The `reply_to` a sender gave, by its form alone (afb95 §1 N1: before any read): none, or a
+/// post id; aibd's own bringing back of a turn's answer (`auto`) names what it answers itself,
+/// so a body that brings one too is refused (`field_not_allowed`).
+pub fn reply_field(v: Option<&Value>, auto: bool) -> Result<Option<String>, &'static str> {
+    let r = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(r)) if post_id_ok(r) => r.clone(),
+        Some(_) => return Err(REPLY_NOT_A_POST),
+    };
+    if auto {
+        return Err("field_not_allowed");
+    }
+    Ok(Some(r))
+}
+
+/// Whether `row` (what `reply_to` names, read by id) is a post of `thread_id`; the order is fixed
+/// (afb95 §1 M1): not there, or of another thread, is one and the same 404 (a member cannot tell
+/// that an id lives elsewhere, a private letter's row included); a delivery row of this thread
+/// (its `to_key` is a seat) is 400.
+pub fn reply_target(
+    row: Option<&MessageRow>,
+    thread_id: &str,
+) -> Result<(), (StatusCode, &'static str)> {
+    let Some(p) = row else {
+        return Err((StatusCode::NOT_FOUND, REPLY_NOT_FOUND));
+    };
+    if p.thread_id != thread_id {
+        return Err((StatusCode::NOT_FOUND, REPLY_NOT_FOUND));
+    }
+    if p.to_key != thread_id {
+        return Err((StatusCode::BAD_REQUEST, REPLY_NOT_A_POST));
+    }
+    Ok(())
+}
+
+/// `thread_send {thread_id, body, to?, idem_key?, reply_to?}`. `reply_to` points, it calls no
+/// one: only `to` wakes a seat. The same `idem_key` sent again gives the first post back, its
+/// `reply_to` too (only the text is compared).
 pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     // C18 (3e53b PREREAD r1 point 1 a): a host seat posts in no conversation. The one fence for
     // every path that posts as a seat, its brought-back turn answer included (reply_back only
@@ -697,16 +749,28 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     };
     // §17-4 / 5d33a CHECKLIST-doc-link D2: a post's doc and source are written by aibd and
     // its import only; a page or a seat cannot name a file for the person's page to read
-    if ["doc", "source", "auto", "reply_to"]
+    // `auto` stays here (afb95 REVIEW §1): a post marked auto by aibd is left out of the pace
+    // (DESIGN-r40-chat-backend §4), so a sender that could write it would slip QUIET_LIMIT
+    if ["doc", "source", "auto"]
         .iter()
         .any(|k| body.get(*k).is_some())
     {
         return refuse(
             StatusCode::BAD_REQUEST,
             "field_not_allowed",
-            "doc and source are written by aibd, not sent",
+            "doc, source and auto are written by aibd, not sent",
         );
     }
+    // r40 回覆某一句 (DESIGN-r40-chat-backend §1): the post it answers, a post of this thread;
+    // its form here (afb95 N1), where it is after load() (a non-member learns nothing)
+    let reply_to = match reply_field(body.get("reply_to"), s.auto_reply_to.is_some()) {
+        Ok(r) => r,
+        Err(code) => return refuse(
+            StatusCode::BAD_REQUEST,
+            code,
+            "reply_to is a post of this thread (q_ and 16 hex); a brought-back answer's is aibd's",
+        ),
+    };
     if text.trim().is_empty() || text.len() > BODY_MAX {
         return refuse(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -741,6 +805,15 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         Ok(x) => x,
         Err(r) => return *r,
     };
+    if let Some(r) = &reply_to {
+        let (db, r2) = (st.messages.clone(), r.clone());
+        let Some(got) = blocking(move || db.get(&r2)).await else {
+            return internal("reply_to not read");
+        };
+        if let Err((status, code)) = reply_target(got.as_ref(), &t.thread_id) {
+            return refuse(status, code, "reply_to is a post of this thread");
+        }
+    }
     let keys: Vec<String> = members.iter().map(|m| m.member.clone()).collect();
     let (to, cc) = match split_to(&keys, &s.key, body.get("to")) {
         Ok(x) => x,
@@ -844,6 +917,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     // are not the person's
     post_item.insert("sender_safe".into(), json!(s.safe));
     post_item.insert("user_page".into(), json!(s.user_page));
+    if let Some(r) = &reply_to {
+        post_item.insert("reply_to".into(), json!(r));
+    }
     if let Some(origin) = &s.auto_reply_to {
         let auto = if s.auto_failed.is_some() {
             "turn_failed"
@@ -1784,6 +1860,82 @@ mod tests {
             not_running_text(&["seat_1bc99b1f0a".into(), "7ebca".into()]),
             "1bc99、7ebca 沒在跑,開了才會收到"
         );
+    }
+
+    /// DESIGN-r40-chat-backend §1 (afb95 M1): a reply points at a post of its own thread; the
+    /// order of the answers is fixed so another thread's ids cannot be told from no id at all.
+    #[test]
+    fn a_reply_names_a_post_of_its_own_thread_only() {
+        let row = |id: &str, thread: &str, to: &str| MessageRow {
+            message_id: id.into(),
+            thread_id: thread.into(),
+            from_key: "human:0123456789abcdef".into(),
+            to_key: to.into(),
+            created: String::new(),
+            created_unix: 0,
+            updated: String::new(),
+            rev: 1,
+            item: serde_json::Map::new(),
+            body: Some("x".into()),
+            body_sha256: String::new(),
+            len: 1,
+            idem_owner: None,
+            idem_key: None,
+            journaled: false,
+        };
+        let post = row("q_0123456789abcdef", "t_1", "t_1");
+        assert_eq!(
+            reply_target(Some(&post), "t_1"),
+            Ok(()),
+            "reason: reply_same_thread_refused"
+        );
+        let missing = Err((StatusCode::NOT_FOUND, REPLY_NOT_FOUND));
+        assert_eq!(reply_target(None, "t_1"), missing);
+        assert_eq!(
+            reply_target(Some(&post), "t_2"),
+            missing,
+            "reason: reply_other_thread_told_apart"
+        );
+        // another thread's delivery row (a letter to a seat) answers as no id at all
+        let elsewhere = row("q_1123456789abcdef", "t_2", "seat:a");
+        assert_eq!(
+            reply_target(Some(&elsewhere), "t_1"),
+            missing,
+            "reason: reply_other_thread_told_apart"
+        );
+        let delivery = row("q_2123456789abcdef", "t_1", "seat:a");
+        assert_eq!(
+            reply_target(Some(&delivery), "t_1"),
+            Err((StatusCode::BAD_REQUEST, REPLY_NOT_A_POST)),
+            "reason: reply_to_a_delivery_row"
+        );
+        let id = json!("q_0123456789abcdef");
+        assert_eq!(
+            reply_field(Some(&id), false),
+            Ok(Some("q_0123456789abcdef".into()))
+        );
+        assert_eq!(reply_field(None, true), Ok(None));
+        assert_eq!(reply_field(Some(&Value::Null), false), Ok(None));
+        assert_eq!(
+            reply_field(Some(&id), true),
+            Err("field_not_allowed"),
+            "reason: reply_beside_auto"
+        );
+        assert_eq!(reply_field(Some(&json!(7)), false), Err(REPLY_NOT_A_POST));
+        assert_eq!(reply_field(Some(&json!("x")), false), Err(REPLY_NOT_A_POST));
+        assert!(post_id_ok("q_0123456789abcdef"));
+        for bad in [
+            "",
+            "q_",
+            "q_0123456789abcde",
+            "q_0123456789abcdefa",
+            "Q_0123456789abcdef",
+            "q_0123456789ABCDEF",
+            "x_0123456789abcdef",
+            "q_0123456789abcdeg",
+        ] {
+            assert!(!post_id_ok(bad), "reason: reply_id_form {bad}");
+        }
     }
 
     #[test]
