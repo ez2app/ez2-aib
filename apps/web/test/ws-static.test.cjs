@@ -13308,6 +13308,12 @@ lateChecks.push((async () => {
   // 「還沒接上」:頁面上用到的鍵都在表裡;表裡每個鍵都有 why 與一句話
   const T = vm.runInNewContext('(' + dat.slice(dat.indexOf('const R40_TODO = ') + 17, dat.indexOf('};', dat.indexOf('const R40_TODO = ')) + 1) + ')');
   ok(Object.values(T).every((v) => /^(no_backend|not_wired|not_built)$/.test(v.why) && v.say.length > 2), 'reason: r40_todo_table');
+  // 產生器重跑 = dist(39ac5 12-15,9ad07):r40-split / r40-chat / r40-flow 的產出檔照 r40-regen.mjs 記下的 sha256;直接改 dist 的產出檔 ⇒ 紅(改法要寫成產生器規則再重跑)
+  { const G = JSON.parse(read('apps/web/tools/r40-gen.sums.json')), H = (f) => require('crypto').createHash('sha256').update(fs.readFileSync(path.join(D40, f), 'utf8').replace(/\r\n/g, '\n')).digest('hex'); // Windows 取出可能是 CRLF:照 LF 算
+    const bad = Object.entries(G.files).filter(([f, v]) => !fs.existsSync(path.join(D40, f)) || H(f) !== v.sha256).map(([f]) => f);
+    const need = ['shell.js', 'shell.css', 'shell.html', 'brands.css', 'chat.html', 'chat.css', 'chat-room40.js', 'chat-group40.js', 'meet40.js', 'flow.js', 'flow.html', 'flow.css'];
+    ok(!bad.length && need.every((f) => G.files[f]) && read('apps/web/tools/r40-regen.mjs').includes("['r40-flow', [path.join(src, 'index-r40b.html')]]"), 'reason: r40_regen_equals_dist ' + bad.join(', '));
+    ok(r('flow.js').includes("sec('›','細部狀態',R.cols.length+' 站走到哪,照記錄',d)") && !r('flow.js').includes("'十站走到哪"), 'reason: r40_flow_detail_real_stations'); }
   // 排程(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」⇒ 左欄、上方頁、對話框的排程格都寫「排程外掛還在開發中」,按「—」也說這句(not_built),不說「還沒接上」
   { const sj = r('shell.js'), dt = r('r40-data.js'), wd = read('apps/web/dist/r40/widgets/r40-widgets.js'), cd = r('r40-chat-data.js');
     ok(T.sched && T.sched.why === 'not_built' && T.sched.say === '排程外掛還在開發中' && dt.includes("p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg]"), 'reason: r40_sched_not_built');

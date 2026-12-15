@@ -193,6 +193,10 @@ k r40-data.js "p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT
 k shell.js "page:()=>pgSched(" "page:()=>pgDemo('排程',"
 # RS88 對話框的排程格按下去不帶那一句(r40_sched_words_chat)
 k widgets/r40-widgets.js "todo('排程外掛還在開發中')" "todo()"
+# RS89 直接改 dist 的產出檔(沒寫成產生器規則)(r40_regen_equals_dist)
+k shell.js "/* 39ac5 12-15(b58db 轉 9ad07):燈色照 VN.kind" "/* 手改 39ac5 12-15(b58db 轉 9ad07):燈色照 VN.kind"
+# RS90 流程頁細部狀態的副標又寫「十站」(r40_regen_equals_dist 先咬;r40_flow_detail_real_stations)
+k flow.js "sec('›','細部狀態',R.cols.length+' 站走到哪,照記錄',d)" "sec('›','細部狀態','十站走到哪,照記錄',d)"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
