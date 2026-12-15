@@ -34,7 +34,7 @@ k flow.js 'DO=R.cols.slice()' "DO=['寫做法','審做法','寫程式','審程�
 # RF12 站的角色照位置猜，不照 kind(r40_flow_station_roles)
 k r40-flow-data.js "const code = k.indexOf('code'), ro = k.indexOf('review_other')" 'const code = 2, ro = 4'
 # RF13 讀完沒設 si,flow.js 的角色全是 -1(r40_flow_si_after_load)
-k r40-flow-data.js 'si: roles(B), _T: T' '_T: T'
+k r40-flow-data.js 'si: roles(B), stage: stage(waitB)' 'stage: stage(waitB)'
 # RF14 r40flow.dash 收下 TODO 表沒有的鍵(r40_flow_dash)
 k r40-flow-data.js "if (!TODO[key]) throw new Error('r40flow.dash:TODO 表沒有 ' + key); " ''
 # RF15 el() 不收元素，可按的「—」變成 [object HTMLSpanElement](r40_flow_dash_used)
