@@ -47,7 +47,15 @@ tb testbed.cjs "  if (!sc || !Array.isArray(sc.checks) || !sc.checks.length) thr
 tb testbed.cjs "      if (n > k.calls_since_mark) fails.push(" "      if (false) fails.push(" a_plugin_that_touches_badges_while_idle_is_caught
 # TB7 外掛自己開 setInterval 放行
 tb run-stuck.cjs "    setInterval: T.noTimers.setInterval," "    setInterval: () => 0," own_timers_and_the_system_clock_are_refused
-# TB8 外掛讀系統時鐘放行
-tb run-stuck.cjs "    Date: { parse: Date.parse, now: T.noTimers.Date.now, UTC: Date.UTC } };" "    Date };" own_timers_and_the_system_clock_are_refused
+# TB8 外掛讀系統時鐘放行(fakeDate 換回真的 Date)
+tb run-stuck.cjs "    Date: T.fakeDate(env) };" "    Date };" own_timers_and_the_system_clock_are_refused
 # TB9 gone 事件沒送給外掛(參考答案的 s9 就紅)
-tb testbed.cjs "x.emit('seat.watch@1', { seat_id: s.gone, gone: true }); }" "}" every_scenario_has_checks_and_the_reference_passes_them_all
+tb testbed.cjs "x.feed({ seat_id: s.gone, gone: true }); }" "}" every_scenario_has_checks_and_the_reference_passes_them_all
+# TB10 讀了系統時鐘只記數不判紅
+tb testbed.cjs "  if (o.env && o.env.clockReads) fails.push(" "  if (false) fails.push(" own_timers_and_the_system_clock_are_refused
+# TB11 「讀不到」那一步沒送給外掛(參考答案的 s13 就紅)
+tb testbed.cjs "      if (s.unreadable) x.load([], { code: 'unreadable', status: s.unreadable });" "" every_scenario_has_checks_and_the_reference_passes_them_all
+# TB12 在等測試機 / 收據畫成警告級也算過
+tb testbed.cjs "    if (LEVEL[k.reason] && b.level !== LEVEL[k.reason]) fails.push(" "    if (false) fails.push(" waiting_for_a_machine_or_a_receipt_lit_is_caught
+# TB13 每個頭像的「讀不到」(badge.all)不算進頭像看到的
+tb testbed.cjs "    const b = x.badges.get('*') || (k.all ? undefined : x.badges.get(k.seat));" "    const b = k.all ? undefined : x.badges.get(k.seat);" every_scenario_has_checks_and_the_reference_passes_them_all

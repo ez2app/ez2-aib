@@ -1,5 +1,5 @@
 {
- "_": "測試座 卡住提醒情境(aeb5c 12-16)。fact 欄位照 18992 12-16 對齊的 seat.watch@1(crates/aibd/src/seat_watch.rs Fact,頭 921218b116;本檔沒對過原始碼，見交件沒驗)。hosts 的形狀是暫擬。at 是開始後幾分幾秒。",
+ "_": "測試座 卡住提醒情境(aeb5c 12-16)。fact 欄位照 18992 12-16 對齊的 seat.watch@1(seat_watch.rs Fact,921218b116);hosts 照 b58db 讀同一顆頭的 {name, state, seat(短碼), queue_len, queue_first}。兩者都沒拿原檔對過，見交件沒驗。at 是開始後幾分幾秒。",
  "scenarios": [
   {
    "name": "s1_quiet_lights_after_the_threshold_with_how_long",
@@ -35,11 +35,12 @@
      "reason": "quiet",
      "minutes": 21
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s2_threshold_comes_from_settings",
-   "note": "門檻設 30:21 分不亮、31 分亮",
+   "note": "門檻設 30(改設定 = 外框重掛外掛，所以用開頭的設定模擬):21、29 分不亮、31 分亮",
    "start": "2026-12-16T01:00:00Z",
    "settings": {
     "minutes": 30
@@ -76,7 +77,8 @@
      "reason": "quiet",
      "minutes": 31
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s3_waiting_for_another_seat",
@@ -112,7 +114,8 @@
      "reason": "reply",
      "minutes": 22
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s4_limit_lights_at_once",
@@ -163,7 +166,8 @@
      "seat": "seat_aaaa000000000001",
      "reason": "limit"
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s5_start_failed",
@@ -193,11 +197,12 @@
      "seat": "seat_bbbb000000000002",
      "reason": "start"
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s6_waiting_for_a_test_machine_is_not_stuck",
-   "note": "在等測試機(GET /api/v1/hosts 的 seat 欄 busy;形狀待 18992 核)不算卡住",
+   "note": "拿著測試機(GET /api/v1/hosts 的 seat 是不帶 seat_ 的短碼,state busy;形狀照 b58db 讀 921218b116)不算卡住;COUNCIL 條件 B:不算卡住，但要寫明在等什麼 ⇒ info 級、字含「不算卡住」",
    "start": "2026-12-16T01:00:00Z",
    "settings": {
     "minutes": 20
@@ -216,27 +221,27 @@
      "receipt_in_flight": false
     }
    ],
-   "hosts": {
-    "hosts": [
-     {
-      "name": "andymini",
-      "seat": "seat_aaaa000000000001",
-      "state": "busy"
-     }
-    ]
-   },
+   "hosts": [
+    {
+     "name": "andymini",
+     "state": "busy",
+     "seat": "aaaa0",
+     "queue_len": 0,
+     "queue_first": null
+    }
+   ],
    "steps": [],
    "checks": [
     {
      "at": "45:00",
      "seat": "seat_aaaa000000000001",
-     "reason": null
+     "reason": "waiting"
     }
    ]
   },
   {
    "name": "s7_waiting_for_a_receipt_is_not_stuck",
-   "note": "receipt_in_flight 不算卡住",
+   "note": "receipt_in_flight 不算卡住;COUNCIL 條件 B:不算卡住，但要寫明在等什麼 ⇒ info 級、字含「不算卡住」",
    "start": "2026-12-16T01:00:00Z",
    "settings": {
     "minutes": 20
@@ -260,9 +265,10 @@
     {
      "at": "45:00",
      "seat": "seat_aaaa000000000001",
-     "reason": null
+     "reason": "waiting"
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s8_output_resets_the_count_and_lights_again_after",
@@ -409,7 +415,8 @@
      "seat": "seat_aaaa000000000001",
      "reason": null
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s9_gone_clears_the_badge",
@@ -450,7 +457,8 @@
      "seat": "seat_aaaa000000000001",
      "reason": null
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s10_idle_and_lit_touches_nothing",
@@ -486,7 +494,8 @@
      "reason": null,
      "calls_since_mark": 0
     }
-   ]
+   ],
+   "hosts": []
   },
   {
    "name": "s11_hidden_tab_stops_the_minute_and_catches_up",
@@ -530,6 +539,128 @@
      "seat": "seat_aaaa000000000001",
      "reason": "quiet",
      "minutes": 26
+    }
+   ],
+   "hosts": []
+  },
+  {
+   "name": "s12_queued_first_for_a_test_machine_is_not_stuck",
+   "note": "排第一個等測試機(queue_first)不算卡住;COUNCIL 條件 B:不算卡住，但要寫明在等什麼 ⇒ info 級、字含「不算卡住」",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "hosts": [
+    {
+     "name": "andymini",
+     "state": "busy",
+     "seat": "bbbb0",
+     "queue_len": 1,
+     "queue_first": "aaaa0"
+    }
+   ],
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [],
+   "checks": [
+    {
+     "at": "45:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "s13_unreadable_marks_every_avatar_then_clears",
+   "note": "使用者資料夾頁 403 等讀不到 ⇒ 每個頭像都標「讀不到」,不是全空;讀得到了就收掉(規格 r6 §7)",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "hosts": [],
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [
+    {
+     "at": "05:00",
+     "unreadable": 403
+    },
+    {
+     "at": "08:00",
+     "readable": true
+    }
+   ],
+   "checks": [
+    {
+     "at": "04:00",
+     "all": true,
+     "reason": null
+    },
+    {
+     "at": "06:00",
+     "all": true,
+     "reason": "unreadable"
+    },
+    {
+     "at": "09:00",
+     "all": true,
+     "reason": null
+    }
+   ]
+  },
+  {
+   "name": "s14_unreadable_from_the_start",
+   "note": "一開頁就讀不到(403):每個頭像標讀不到",
+   "start": "2026-12-16T01:00:00Z",
+   "start_unreadable": 403,
+   "settings": {
+    "minutes": 20
+   },
+   "hosts": [],
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [],
+   "checks": [
+    {
+     "at": "01:00",
+     "all": true,
+     "reason": "unreadable"
     }
    ]
   }
