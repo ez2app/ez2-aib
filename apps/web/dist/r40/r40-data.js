@@ -19,7 +19,6 @@
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
     'lb.host': { why: 'not_wired', say: '左下「主機」:主機清單與狀態(要接 test_host_list / managed_host_list / host_reach)' },
-    'lb.ai.oauth': { why: 'not_wired', say: '左下「AI 登入」加帳號的 OAuth 登入(要接重綁流程:選瀏覽器、開登入、等回來)' },
     'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },

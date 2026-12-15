@@ -5,7 +5,8 @@
 //   usage[] {name five_hour | seven_day, used_pct, resets_at, observed_at, stale};state ok | limit | relogin;limited_until(到上限的那組什麼時候放出來)
 // shell.js(39ac5)不改:載入後由 r40-data.js 把 LBP.ai.body 換成這裡的 body。
 //   舊 aibd(沒有 acct_list)= 照舊「這個功能還沒接上」;外掛沒開 = 照樣列各家這台原本的登入,上面一句說要去「外掛」打開「多帳號接力」。
-// 「+ 登入另一個帳號」還沒接(要開瀏覽器登入 / 輸入金鑰 + 本人驗證):先照 r40 規矩按了說還沒接上(lb.ai.add)。
+// 「+ 登入另一個帳號」:API Key(acct_add)與 OAuth(acct_add method oauth,開瀏覽器登入);OAuth 的那幾列多一顆「重綁」(provider_relogin + account_id)。
+// 兩條都要本人驗證(r40-owner.js),登入那一步照 ws.js relogin():開登入頁 → Claude / Antigravity 貼回碼、其他家在登入頁輸入這裡的碼 → 每 3 秒問結果。
 (function () {
   'use strict';
   const NAME = { claude: 'Claude', codex: 'Codex', copilot: 'Copilot', grok: 'Grok', agy: 'Antigravity', gemini: 'Gemini' };
@@ -13,21 +14,24 @@
   const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const md = (ms) => { const d = new Date(ms); return (d.getMonth() + 1) + '/' + d.getDate(); };
   const when = (sec, nowS) => (new Date(sec * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? '' : md(sec * 1000) + ' ') + hm(sec);
+  // 能從頁面重新登入的幾家(provider_login.rs PROVIDERS;ws.js RELOG_NAME)
+  const RL = { claude: 1, codex: 1, grok: 1, copilot: 1, agy: 1 };
   const week = (a) => (Array.isArray(a.usage) ? a.usage : []).find((x) => x && (x.name === 'seven_day' || x.window === '7d') && typeof x.used_pct === 'number') || null;
 
   /** 一列:{n 名稱, s 狀態字, c ok | bad | dim, p 每週剩幾 %(條的長度), note 小字} */
   function row(pv, a, k, nowS) {
     const n = (NAME[pv] || pv) + ' ' + (a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)));
+    const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, label: a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)), browser: typeof a.browser === 'string' ? a.browser : '' } : null;
     const w = week(a), left = w ? Math.max(0, Math.min(100, Math.round(100 - w.used_pct))) : null;
     const notes = [];
     if (w && w.stale === true && Date.parse(w.observed_at || '') > 0) notes.push(md(Date.parse(w.observed_at)) + ' ' + hm(Date.parse(w.observed_at) / 1000) + ' 量的');
-    if (a.state === 'relogin') return { n, s: '要重綁', c: 'bad', p: left || 0, note: notes.join(' · ') };
+    if (a.state === 'relogin') return { n, s: '要重綁', c: 'bad', p: left || 0, note: notes.join(' · '), rl };
     if (a.state === 'limit' || left === 0) {
       const lu = Number(a.limited_until), r = lu > nowS ? lu : w && Number(w.resets_at) > nowS ? Number(w.resets_at) : 0;
-      return { n, s: '用完了' + (r ? ' · ' + when(r, nowS) + ' 恢復' : ''), c: 'bad', p: 0, note: notes.join(' · ') };
+      return { n, s: '用完了' + (r ? ' · ' + when(r, nowS) + ' 恢復' : ''), c: 'bad', p: 0, note: notes.join(' · '), rl };
     }
-    if (left === null) return { n, s: '沒量過', c: 'dim', p: 0, note: notes.join(' · ') };
-    return { n, s: '剩 ' + left + '%', c: left < 15 ? 'bad' : 'ok', p: left, note: notes.join(' · ') };
+    if (left === null) return { n, s: '沒量過', c: 'dim', p: 0, note: notes.join(' · '), rl };
+    return { n, s: '剩 ' + left + '%', c: left < 15 ? 'bad' : 'ok', p: left, note: notes.join(' · '), rl };
   }
   /** acct_list → 照接力順序的一份清單(每家照自己的順序,家與家照 aibd 給的順序) */
   function rows(d, nowS) {
@@ -39,9 +43,10 @@
     return L;
   }
 
-  const ST = { d: null, err: '', at: 0, busy: false, act: null, msg: '' };
-  // 「+ 登入另一個帳號」:API Key 這條接 acct_add(本人驗證走 r40-owner.js);OAuth 開瀏覽器登入還沒接(R40_TODO lb.ai.oauth)
+  const ST = { d: null, err: '', at: 0, busy: false, act: null, msg: '', rows: [] };
+  // 「+ 登入另一個帳號」:API Key 與 OAuth 都接 acct_add(本人驗證走 r40-owner.js)
   const lbAddTodo = '<button type="button" class="add" data-r40acadd>+ 登入另一個帳號</button>';
+  const RLB = 'background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline';
   function body() {
     if (!ST.act) return null;
     if (ST.err === 'old') return null; // 舊 aibd:照 shell.js 原本那段(還沒接上)
@@ -50,8 +55,11 @@
     // 外掛沒開:每家照樣列這台原本的登入(aibd 也回這份),上面一句說要去「外掛」打開才會到上限自動換
     const off = ST.d.plugin_on ? '' : '<p class="demo">沒開「多帳號接力」:到「外掛」打開,才能登入多組帳號、到上限自動換下一組</p>';
     const R = rows(ST.d, Math.floor(Date.now() / 1000));
-    const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div>${r.note ? `<small>${esc(r.note)}</small>` : ''}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
-    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${list}${ST.msg ? `<p class="demo">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
+    ST.rows = R;
+    const busy = LG.cur && !LG.cur.done;
+    const rlb = (r, k) => (r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '');
+    const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div>${r.note || r.rl ? `<small>${esc(r.note)}${r.note && r.rl ? ' · ' : ''}${rlb(r, k)}</small>` : ''}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
+    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${list}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
   }
   async function load() {
     if (ST.busy || !ST.act) return;
@@ -75,18 +83,32 @@
   const addable = () => (ST.d ? ST.d.providers.filter((P) => P && typeof P.provider === 'string' && P.supported !== false) : []);
   function addOpen() {
     const box = document.getElementById('over'); if (!box) return;
-    const L = addable(), keyP = L.filter((P) => P.api_key !== false);
+    const L = addable(), keyP = L.filter((P) => P.api_key !== false), oaP = L.filter((P) => RL[P.provider]);
+    ADD.L = L;
     box.innerHTML = `<div class="ov"><div class="box" role="dialog" aria-modal="true" aria-labelledby="r40aat" data-r40acdlg data-st="max-width:520px"><h2 id="r40aat">登入另一個帳號</h2>`
       + `<p class="dim">加進「多帳號接力」:第 1 組到上限,新開的席改用下一組(已開的席不換)。請確認那一家的服務條款是否允許多帳號;AIB 不替你判斷。</p>`
-      + `<p><label>哪一家 <select class="pick" data-r40acf="pv">${keyP.map((P) => `<option value="${esc(P.provider)}">${esc(NAME[P.provider] || P.provider)}</option>`).join('')}</select></label></p>`
-      + `<p><label><input type="radio" name="r40acm" value="oauth" disabled> OAuth 登入(開瀏覽器登入)</label> <button type="button" class="s" data-todo="lb.ai.oauth">這個功能還沒接上</button></p>`
-      + `<p><label><input type="radio" name="r40acm" value="api_key" checked> API Key</label></p>`
+      + `<p><label>哪一家 <select class="pick" data-r40acf="pv">${(oaP.length ? L.filter((P) => RL[P.provider] || P.api_key !== false) : keyP).map((P) => `<option value="${esc(P.provider)}">${esc(NAME[P.provider] || P.provider)}</option>`).join('')}</select></label></p>`
+      + `<p><label><input type="radio" name="r40acm" value="oauth"${oaP.length ? ' checked' : ' disabled'}> OAuth 登入(開瀏覽器登入)</label></p>`
+      + `<p><label><input type="radio" name="r40acm" value="api_key"${oaP.length ? '' : ' checked'}${keyP.length ? '' : ' disabled'}> API Key</label></p>`
       + `<p><label>名稱(只給你自己看)<input class="field" data-r40acf="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例:公司帳號"></label></p>`
-      + `<p><label>API Key<input class="field" type="password" data-r40acf="key" autocomplete="off" spellcheck="false"></label></p>`
+      + `<p data-r40ackey><label>API Key<input class="field" type="password" data-r40acf="key" autocomplete="off" spellcheck="false"></label></p>`
       + `<p class="dim" data-r40acchk role="status"></p>`
-      + `<div class="acts"><button type="button" class="s" data-r40acx>取消</button><button type="button" class="s g" data-r40acgo${keyP.length ? '' : ' disabled'}>加入(要本人驗證)</button></div></div></div>`;
+      + `<div class="acts"><button type="button" class="s" data-r40acx>取消</button><button type="button" class="s g" data-r40acgo${keyP.length || oaP.length ? '' : ' disabled'}>加入(要本人驗證)</button></div></div></div>`;
     const f = box.querySelector('[data-r40acf="label"]'); if (f) f.focus();
-    if (!keyP.length) box.querySelector('[data-r40acchk]').textContent = '這台的 AIB 現在沒有收 API Key 的那一家';
+    addSync();
+    if (!keyP.length && !oaP.length) box.querySelector('[data-r40acchk]').textContent = '這台的 AIB 現在沒有可以加帳號的那一家';
+  }
+  // 選 OAuth 收起 Key 那格;這一家不收 Key / 不能從頁面登入 ⇒ 那個選項灰掉,改選另一個
+  const ADD = { L: [] };
+  function addSync() {
+    const d = document.querySelector('[data-r40acdlg]'); if (!d) return;
+    const pv = String(d.querySelector('[data-r40acf="pv"]').value || ''), P = ADD.L.find((x) => x.provider === pv) || {};
+    const ro = d.querySelector('input[name=r40acm][value=oauth]'), rk = d.querySelector('input[name=r40acm][value=api_key]');
+    ro.disabled = !RL[pv]; rk.disabled = P.api_key === false;
+    if (ro.checked && ro.disabled && !rk.disabled) rk.checked = true;
+    if (rk.checked && rk.disabled && !ro.disabled) ro.checked = true;
+    const k = d.querySelector('[data-r40ackey]'); k.hidden = !rk.checked;
+    if (!rk.checked) d.querySelector('[data-r40acf="key"]').value = '';
   }
   function addClose() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40acdlg]')) box.innerHTML = ''; }
   async function addGo() {
@@ -94,6 +116,7 @@
     const chk = d.querySelector('[data-r40acchk]'), kin = d.querySelector('[data-r40acf="key"]');
     const pv = String(d.querySelector('[data-r40acf="pv"]').value || ''), label = String(d.querySelector('[data-r40acf="label"]').value || '').replace(/\s+/g, ' ').trim();
     if (!label) { chk.textContent = '名稱要寫(只給你自己看,用來分哪一組)'; return; }
+    if ((d.querySelector('input[name=r40acm]:checked') || {}).value === 'oauth') { kin.value = ''; addClose(); return login('acct_add', { provider: pv, label, method: 'oauth' }, { pv, label, add: true }); }
     let key = String(kin.value || '').trim(); kin.value = '';
     if (!KEY_RE.test(key)) { key = ''; chk.textContent = 'API Key 看起來不對(不能有空白,長度 20–300)'; return; }
     const body = { provider: pv, label, method: 'api_key', key }, last4 = key.slice(-4); key = '';
@@ -101,7 +124,7 @@
     try {
       const r = await window.r40owner.act('acct_add', body, '加入 ' + (NAME[pv] || pv) + ' 的 API Key「' + label + '」');
       delete body.key; addClose();
-      ST.msg = '已加入 ' + label + '(API Key …' + String((r && r.key_last4) || last4).slice(-4) + ')';
+      ST.bad = false; ST.msg = '已加入 ' + label + '(API Key …' + String((r && r.key_last4) || last4).slice(-4) + ')';
     } catch (e) {
       delete body.key;
       const c = (e && e.code) || '', w = window.r40owner.said(e) || WHY[c] || '沒加入:' + (c || '連不上');
@@ -110,6 +133,87 @@
       if (d2) { d2.querySelector('[data-r40acf="pv"]').value = pv; d2.querySelector('[data-r40acf="label"]').value = label; d2.querySelector('[data-r40acchk]').textContent = w + '(Key 沒留在頁面,要再貼一次)'; d2.querySelector('[data-r40acf="key"]').focus(); const g2 = d2.querySelector('[data-r40acgo]'); g2.disabled = false; g2.textContent = '加入(要本人驗證)'; }
     } finally { delete body.key; ST.adding = false; ST.at = 0; load(); }
   }
+  /* ---------- OAuth 登入(加一組 / 重綁)----------
+     照 ws.js relogin():本人驗證 → aibd 起那一家自己的登入程式、回登入頁網址(只回這一次,不存)→ 開登入頁
+     → paste(Claude / Antigravity):登入頁授權後給一組碼,貼回來送 provider_relogin_code;device(其他家):這裡顯示碼,到登入頁輸入
+     → 每 3 秒 provider_relogin_state,ok / failed / 10 分鐘到。登入窗畫在 #over(.ov > .box);「收起」只收窗,這一輪照跑、結果寫在面板。
+     沒有取消登入的 act:這一輪 10 分鐘內沒登完 aibd 自己結束。網址、碼都不進 console、不存。 */
+  const LWHY = {
+    provider: '這一家還不能從頁面登入', login_in_parent: '預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入加或重綁', login_not_tried_here: '這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版',
+    login_running: '已經有一輪登入在跑', login_cooling: '剛登入過,30 秒後再按', provider_not_listed: '這台的開席清單沒有這一家', no_account: '這一組帳號找不到了',
+    login_not_started: '登入程式開不起來', url_host_refused: '登入程式給的網址不是官方登入頁,沒有轉給你', no_url: '登入程式沒給登入網址',
+    timeout: '10 分鐘內沒登入完,這一輪結束了', exit_not_0: '登入沒成功(登入程式回報失敗)', not_logged_in: '登入程式結束了,但還是沒有登入', code: '碼要 8–512 個字、不能有空白,只能送一次', login_id: '這一輪登入找不到了',
+    too_many: '這一家已經加滿了', label_taken: '這個名稱已經用過了', not_supported: '這一家不能這樣加',
+  };
+  const lwhy = (c) => LWHY[c] || WHY[c] || (c ? '(' + c + ')' : '連不上');
+  const okUrl = (u) => (typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\//i.test(u) ? u : '');
+  const CODE_OK = /^\S{8,512}$/;
+  const LG = { cur: null };
+  function lgDone(msg, bad) { const L = LG.cur; if (L) L.done = true; lgClose(); ST.msg = msg; ST.bad = !!bad; ST.at = 0; load(); repaint(); }
+  function lgClose() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40lg]')) box.innerHTML = ''; }
+  function lgDraw() {
+    const L = LG.cur, box = document.getElementById('over'); if (!L || L.done || L.hidden || !box) return;
+    const auto = L.mode === 'device' && L.dcode && L.url.includes(L.dcode);
+    const steps = L.mode === 'device' ? (auto ? ['打開登入頁,按授權(碼已經帶在網址裡)', '授權完這裡會自己更新'] : ['打開登入頁', '在登入頁的輸入框輸入這組碼', '按授權,完成後這裡會自己更新']) : ['打開登入頁,登入後按授權', '登入頁會給一組碼,貼到下面送出', '完成後這裡會自己更新'];
+    const code = L.mode === 'device' ? (auto || !L.dcode ? '' : `<p data-st="margin:8px 0">登入碼:<span class="sc">${esc(L.dcode)}</span> <button type="button" class="s" data-r40lgcp>${L.copied ? '再複製一次' : '複製碼'}</button></p>`)
+      : L.sent ? '<p class="dim">碼已送出,等登入完成…</p>' : `<p><label>登入頁給的碼<input class="field" data-r40lgcode autocomplete="off" spellcheck="false"></label></p><p><button type="button" class="s g" data-r40lgsend${L.busy ? ' disabled' : ''}>送出碼</button></p>`;
+    box.innerHTML = `<div class="ov"><div class="box" role="dialog" aria-modal="true" aria-labelledby="r40lgt" data-r40lg data-st="max-width:520px"><h2 id="r40lgt">登入 ${esc(L.N)} 帳號「${esc(L.label)}」</h2>`
+      + `<ol>${steps.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`
+      + `<p><a class="s g" data-st="text-decoration:none;display:inline-flex;align-items:center" href="${esc(L.url)}" target="_blank" rel="noopener noreferrer">打開 ${esc(L.N)} 登入頁</a></p>${code}`
+      + `<p class="${L.bad ? 'bad' : 'dim'}" data-r40lgst role="status">${esc(L.msg || '')}</p>`
+      + `<div class="acts"><button type="button" class="s" data-r40lgx>收起(這一輪照跑,結果寫在 AI 登入)</button></div></div></div>`;
+    const i = box.querySelector('[data-r40lgcode]'); if (i) i.focus();
+  }
+  async function login(type, body, o) {
+    if ((LG.cur && !LG.cur.done) || !window.r40owner) return;
+    const N = NAME[o.pv] || o.pv, L = LG.cur = { pv: o.pv, N, label: o.label, msg: '', bad: false };
+    repaint();
+    let r;
+    try { r = await window.r40owner.act(type, body, (o.add ? '加入 ' : '重綁 ') + N + ' 帳號「' + o.label + '」(OAuth)'); }
+    catch (e) {
+      const b = (e && e.body) || {};
+      if (o.add && b.done) return lgDone('帳號「' + o.label + '」已加入;瀏覽器登入沒開始:' + lwhy(b.login_reason), true);
+      const w = window.r40owner.said(e) || lwhy(e && e.code);
+      if (o.add) { L.done = true; addOpen(); const d = document.querySelector('[data-r40acdlg]'); if (d) { d.querySelector('[data-r40acf="pv"]').value = o.pv; d.querySelector('[data-r40acf="label"]').value = o.label; addSync(); d.querySelector('[data-r40acchk]').textContent = '沒加入:' + w; } repaint(); return; }
+      return lgDone('沒重綁 ' + N + '「' + o.label + '」:' + w, true);
+    }
+    const url = okUrl(r && r.url);
+    if (!url || !r.login_id) return lgDone((o.add ? '帳號「' + o.label + '」已加入;' : '') + '瀏覽器登入沒開始:' + lwhy((r && r.login_reason) || 'no_url'), true);
+    Object.assign(L, { id: String(r.login_id), url, mode: r.mode === 'device' ? 'device' : 'paste', dcode: r.device_code ? String(r.device_code) : '' });
+    lgDraw();
+    let opened = false;
+    if (o.browser) opened = !!(await ST.act({ type: 'provider_relogin_open', login_id: L.id, url, browser: o.browser }).catch(() => null));
+    if (!opened) { try { window.open(url, '_blank', 'noopener,noreferrer'); } catch (_) { /* 擋了就按登入窗裡的連結 */ } }
+    const until = Date.now() + 610000;
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 3000));
+      if (LG.cur !== L || L.done) return;
+      const q = await ST.act({ type: 'provider_relogin_state', login_id: L.id }).catch(() => null), st = q && String(q.state || '');
+      if (st === 'ok') return lgDone('已登入 ' + N + ' 帳號「' + o.label + '」');
+      if (st === 'failed' || Date.now() > until) return lgDone((o.add ? '帳號「' + o.label + '」已加入,但' : '') + '沒登入成功:' + lwhy(q ? String(q.reason || 'exit_not_0') : 'timeout'), true);
+    }
+  }
+  async function lgSend() {
+    const L = LG.cur, box = document.getElementById('over'), i = box && box.querySelector('[data-r40lgcode]');
+    if (!L || L.busy || !i) return;
+    let c = String(i.value || '').trim(); i.value = '';
+    if (!CODE_OK.test(c)) { c = ''; L.msg = lwhy('code'); L.bad = true; return lgDraw(); }
+    L.busy = true; L.msg = ''; lgDraw();
+    try { await ST.act({ type: 'provider_relogin_code', login_id: L.id, code: c }); L.sent = true; L.bad = false; }
+    catch (e) { L.msg = lwhy(e && e.code); L.bad = true; }
+    c = ''; L.busy = false; lgDraw();
+  }
+  document.addEventListener('change', (e) => { if (e.target && e.target.closest && e.target.closest('[data-r40acdlg]')) addSync(); }, true);
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest && e.target.closest('[data-r40rl],[data-r40lgx],[data-r40lgsend],[data-r40lgcp]');
+    if (!g) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (g.hasAttribute('data-r40rl')) { const r = ST.rows[+g.dataset.r40rl]; if (r && r.rl && !(LG.cur && !LG.cur.done)) login('provider_relogin', { provider: r.rl.pv, account_id: r.rl.id }, r.rl); }
+    else if (g.hasAttribute('data-r40lgx')) { if (LG.cur) LG.cur.hidden = true; lgClose(); ST.msg = '登入那一輪還在跑,登入完這裡會更新'; ST.bad = false; repaint(); }
+    else if (g.hasAttribute('data-r40lgsend')) lgSend();
+    else { const L = LG.cur; if (L && L.dcode && navigator.clipboard) navigator.clipboard.writeText(L.dcode).then(() => { L.copied = true; lgDraw(); }, () => {}); }
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.matches && e.target.matches('[data-r40lgcode]')) { e.preventDefault(); lgSend(); } }, true);
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('[data-r40acadd],[data-r40acx],[data-r40acgo]');
     if (!t) return;
@@ -121,7 +225,7 @@
 
   window.r40acct = {
     init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="AI 登入"]')) load(); }, 30000); },
-    body, _row: row, _rows: rows, // ws-static 在 vm 裡實跑
+    body, _row: row, _rows: rows, _login: login, _lg: LG, // ws-static 在 vm 裡實跑
   };
   if (window.__r40acctHook) window.__r40acctHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();
