@@ -33,7 +33,7 @@ use_ '            for (name, m) in per {' '            for (name, m) in per.iter
 # TU3 the cache written left out (reason: cache_write_left_out)
 use_ '"cache_write": c[3]' '"cache_write": c[3] * 0'
 # TU4 an older claude's usage not read (reason: older_usage_not_read)
-use_ '        None => total = counts(v.get("usage")?, USAGE_KEYS),' '        None => total = counts(v.get("usage")?, SINCE_KEYS),'
+use_ '        None => total = counts(v.get("usage")?, USAGE_KEYS),' '        None => total = counts(v.get("usage")?, if USAGE_KEYS[0].is_empty() { USAGE_KEYS } else { SINCE_KEYS }),'
 # TU5 an OAuth turn given a cost (reason: oauth_cost_given)
 acct $'    if key {\n        if let Some(c)' $'    if key || !key {\n        if let Some(c)'
 # TU6 the account's id given to the page (reason: account_id_given)
