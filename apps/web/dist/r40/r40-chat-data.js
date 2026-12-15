@@ -212,12 +212,14 @@
   }, true);
   // 點一下 = 加進 / 拿出選取(不直接補字;Enter 才補)。比 ws.js 和 r40b 的點選都早接到,別的不再處理這一下
   const atCell = (e) => { const p = atBox(), x = p && e.target && e.target.closest && e.target.closest('#atpop [data-gzall], #atpop [data-at]'); return x && p.contains(x) ? x : null; };
-  addEventListener('pointerdown', (e) => { const x = atCell(e); if (!x) return; e.preventDefault(); e.stopPropagation(); const p = atBox(); atFix(p); const k = keyOf(x); AS.cur = k; atToggle(k); atFix(p); const i = document.getElementById('inp'); if (i) i.focus(); }, true);
-  for (const t of ['mousedown', 'pointerup', 'mouseup', 'click']) addEventListener(t, (e) => { if (atCell(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // aeb5c f2f1f4d1e L:選取在 click 做(真滑鼠、el.click()、只送 click 的都一樣);按下那一刻只擋掉(焦點留在輸入框)
+  for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) addEventListener(t, (e) => { if (atCell(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  addEventListener('click', (e) => { const x = atCell(e); if (!x) return; e.preventDefault(); e.stopPropagation(); const p = atBox(); atFix(p); const k = keyOf(x); AS.cur = k; atToggle(k); atFix(p); const i = document.getElementById('inp'); if (i) i.focus(); }, true);
   // 選單打開、打字過濾、ws.js 重畫選單、r40b 補上「@全部」之後:重畫選取(一個畫格最多一次)
   let atRaf = 0;
   const atRepaint = () => { if (atRaf) return; atRaf = requestAnimationFrame(() => { atRaf = 0; const p = atBox(); if (p) atFix(p); else AS.open = false; }); };
-  addEventListener('input', (e) => { if (e.target && e.target.id === 'inp') atRepaint(); }, true);
+  // 這一次輸入後游標前不是「@字」⇒ 選單算關過,下一次打 @ 重新從「全部」開始(就算同一個畫格內關了又開)
+  addEventListener('input', (e) => { const i = e.target; if (!i || i.id !== 'inp') return; if (!/(^|\s)[@＠][^\s@＠]*$/.test(i.value.slice(0, i.selectionStart == null ? i.value.length : i.selectionStart))) AS.open = false; atRepaint(); }, true);
   new MutationObserver((L) => { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); })
     .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
 
