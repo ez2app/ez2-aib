@@ -48,10 +48,10 @@ once "$U" '                        crate::account_relay::turn_ended(sid, None);'
 carry '    crate::platform::write_private_file(&dest, &bytes).is_ok()' '    crate::platform::write_private_file(&dest, &bytes).is_ok() && bytes.is_empty()'
 # RJ13 the transcript written others may read (reason: transcript_not_owner_only)
 carry '    crate::platform::write_private_file(&dest, &bytes).is_ok()' '    std::fs::write(&dest, &bytes).is_ok()'
-# RJ14 a transcript there written over (reason: written_over)
-carry '    if std::fs::symlink_metadata(&dest).is_ok() {' '    if std::fs::symlink_metadata(&dest).is_ok() && dest.as_os_str().is_empty() {'
+# RJ14 a newer transcript there written over (reason: written_over)
+carry 'if s > d)' 'if s > d || d >= s)'
 # RJ15 a link followed (reason: link_carried)
-carry '    let plain = std::fs::symlink_metadata(&src)' '    let plain = std::fs::metadata(&src)'
+carry '    let Ok(sm) = std::fs::symlink_metadata(&src) else {' '    let Ok(sm) = std::fs::metadata(&src) else {'
 # RJ16 an id aibd would not give carried (reason: odd_id_carried)
 carry "b.is_ascii_hexdigit() || b == b'-')" "b.is_ascii_hexdigit() || b == b'-' || b.is_ascii_alphabetic())"
 # RJ17 the last turns not marked as data (reason: turns_not_marked_data)
