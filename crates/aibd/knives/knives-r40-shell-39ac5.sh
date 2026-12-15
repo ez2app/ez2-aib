@@ -273,6 +273,32 @@ k r40-data.js "P.rev = (await pinGet(k)).revision; return put();" "return put();
 k r40-data.js "o = has ? Date.parse(p.last_open_at || '') || 0 : at;" "o = at;"
 # RS129 寬度變了每區跳回別的位置(看到的卡不見)(r40_regen_equals_dist 先咬;r40_zone_cols_keep_place)
 k shell.js "if(ZN[key]&&ZN[key]!==per)ZP[key]=Math.floor((ZP[key]||0)*ZN[key]/per);" ""
+# RS150 自訂格子:「等你決定」不在第一(r40_slots_you_first)
+k r40-aislots.js "    const order = ['you'];" "    const order = [];"
+# RS151 自訂格子:3 秒內就搬家(r40_slots_wait_3s)
+k r40-aislots.js "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 3;" "const MAX = 12, NMAX = 8, WAIT = 1000, ANIM_MAX = 3;"
+# RS152 自訂格子:3 秒內又換狀態沒有重算(r40_slots_wait_restarts)
+k r40-aislots.js "      s.raw = key; stop(s);" "      s.raw = key; if (key === 'idle') stop(s); if (s.tm) return true;"
+# RS153 自訂格子:做完沒回家(r40_slots_home_when_done)
+k r40-aislots.js "      if (key === 'idle') { s.out = null; return true; }" "      if (key === 'idle') { s.out = s.out || null; return true; }"
+# RS154 自訂格子:用 innerHTML 塞 SVG(r40_slots_icon_img_only)
+k r40-aislots.js "      im.dataset.k = key; im.src = iconUrl(s, m === '1');" "      im.dataset.k = key; im.innerHTML = pal().svg(s.icon, look(s.color).text, m === '1');"
+# RS155 自訂格子:同時超過 3 格在動(r40_slots_anim_max_3)
+k r40-aislots.js "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 3;" "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 4;"
+# RS156 自訂格子:減少動態時還在動(r40_slots_anim_max_3)
+k r40-aislots.js "      if (P && !reduced && !hidden) {" "      if (P && !hidden) {"
+# RS157 自訂格子:出門到「等你決定」家裡的影子沒亮(r40_slots_shadow_alert)
+k r40-aislots.js "cells[h].shadows.push({ seat, alert: s.out === 'you' });" "cells[h].shadows.push({ seat, alert: false });"
+# RS158 自訂格子:做事也留在家的,等你決定時第一格沒有那一份(r40_slots_stay_home)
+k r40-aislots.js "        if (h && stay && s.out === 'you') cells.you.seats.push(seat);" "        void stay;"
+# RS159 自訂格子:409 不重讀就放棄(r40_slots_409_reread)
+k r40-aislots.js "Q = Q.then(put).catch(async (e) => { if (e.status !== 409) throw e;" "Q = Q.then(put).catch(async (e) => { throw e;"
+# RS160 自訂格子:舊 aibd 也說能新增(r40_slots_old_aibd)
+k r40-aislots.js "add: !P ? 'unsupported' : P.slots.length >= MAX ? 'full' : 'ok' };" "add: !P ? 'ok' : P.slots.length >= MAX ? 'full' : 'ok' };"
+# RS161 自訂格子:不該動的時候還給會動那份(r40_slots_icon_still_unless_moving)
+k r40-aislots.js "      const m = on.has(s.id) ? '1' : '0'," "      const m = '1',"
+# RS162 自訂格子:「移到…」選單開了沒記住,Esc 關不掉(r40_slots_menu_closes)
+k r40-aislots.js "    document.body.append(m); MENU = m;" "    document.body.append(m);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

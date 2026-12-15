@@ -13225,8 +13225,8 @@ lateChecks.push((async () => {
   const o = v('.rm .rmo,.rm .rmo.lg.big');
   ok(rm['--rm-ar'] === '1' && rm['--rm-r'] === '50%' && o['aspect-ratio'] === 'var(--rm-ar)' && o['height'] === 'auto!important' && o['border-radius'] === 'var(--rm-r)', 'reason: r40_rooms_face_box_vars ' + JSON.stringify(o));
   ok(v('.rm .rmo.st-idle,.rm .rmo.st-wait').opacity === '.6' && !cc.includes('.rmc.k-idle .rmo{opacity:.6}'), 'reason: r40_rooms_wait_like_idle');
-  const m = cr.match(/i\.className='rmo st-'\+(\(\{[^}]*\}\[r\]\|\|'work'\))\+' '\+lg\.className;i\.innerHTML=\(window\.__rmFace&&window\.__rmFace\(s\.id,r\)\)\|\|lg\.innerHTML;/);
-  const stOf = m ? (r) => vm.runInNewContext(m[1], { r }) : () => '';
+  const m = cr.match(/i\.className='rmo st-'\+(\(\{[^}]*\}\[(?:SV\?SL\.st\(s\.id,r\):)?r\]\|\|'work'\))\+' '\+lg\.className;i\.innerHTML=\(window\.__rmFace&&window\.__rmFace\(s\.id,(?:SV\?SL\.st\(s\.id,r\):)?r\)\)\|\|lg\.innerHTML;/); // 自訂格(C32g):格鍵不是狀態時問 r40-slots 那席現在的狀態
+  const stOf = m ? (r) => vm.runInNewContext(m[1], { r, SV: null }) : () => '';
   ok(!!m && ['you', 'code', 'run', 'review', 'look', 'think', 'wait', 'idle', 'err'].map(stOf).join() === 'you,work,work,work,work,work,wait,idle,err', 'reason: r40_rooms_state_class ' + (m ? ['you', 'code', 'wait', 'idle'].map(stOf).join() : 'none'));
 }
 // 18992 §2/§3/§5 接上:表情送 thread_react(成功後等讀串、不在本頁先改)、rx/mood/read_at 轉成 r40b 的樣子;沒時間 = 時間不明
@@ -14844,4 +14844,89 @@ lateChecks.push((async () => {
     && a3.sent.length === 2 && a3.sent[0].media.join() === 'md_abc123' && !a3.sent[1].media && a3.sent[1].body === '有圖' && /圖沒送出\(media_not_allowed\),只送了字$/.test(a3.said.pop())
     && a4.sent.length === 1 && a4.sent[0].media.join() === 'md_abc123' && a4.said.pop() === '已送給全部 1 位;回答會回到這裡', 'reason: r40_grp_img_fail_drops_text ' + JSON.stringify([a1.sent, a1.said, a2.sent, a2.said, a3.sent, a3.said, a4.said]));
 })());
+// 「AI 在做什麼」自訂格子(39ac5 12-16;9ad07 DESIGN-r40-ai-slots-9ad07-1216,Andy 同意):r40-aislots.js 的核心在 vm 裡用假時鐘實跑(介面跟 aeb5c 對過)
+{
+  const SLS = read('apps/web/dist/r40/r40-aislots.js'), SPAL = read('apps/web/dist/r40/r40-slotpal.js'), SCR = read('apps/web/dist/r40/chat-room40.js'), SCH = read('apps/web/dist/r40/chat.html');
+  const mkClock = () => { const c = { t: 0, q: [], n: 0 }; c.setTimeout = (f, ms) => { const id = ++c.n; c.q.push({ id, at: c.t + ms, f }); return id; }; c.clearTimeout = (id) => { c.q = c.q.filter((x) => x.id !== id); };
+    c.go = (to) => { for (;;) { c.q.sort((a, b) => a.at - b.at); const x = c.q[0]; if (!x || x.at > to) break; c.q.shift(); c.t = x.at; x.f(); } c.t = to; }; return c; };
+  const sx = { window: {} }; vm.createContext(sx); vm.runInContext(SLS, sx);
+  const T = sx.window.__r40AiSlots._t;
+  const mk = (prefs, o) => { const c = mkClock(); const i = T.create(Object.assign({ prefs, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout }, o || {})); return { c, i }; };
+  const SL3 = (x) => Object.assign({ id: 'sboss01', name: '總經理', icon: 'chief', color: 0, stay: false, anim: 'hover' }, x || {});
+  const PF = (slots, home, order) => ({ slots, order: order || slots.map((s) => s.id), home: home || {} });
+  const where = (v, seat) => Object.keys(v.cells).filter((k) => v.cells[k].seats.includes(seat)).join();
+  // 等你決定永遠第一(prefs 裡排在後面、或沒寫,都一樣)
+  { const { i } = mk(PF([SL3()], {}, ['code', 'sboss01', 'think', 'you'])); i.state('aaaaa', 'code'); i.state('bbbbb', 'you');
+    const v = i.view(), n = T.norm({ slots: [SL3()], order: ['sboss01', 'code'], home: {} });
+    ok(v.order[0] === 'you' && v.order.join() === 'you,code,sboss01' && n.order[0] === 'you' && n.order.slice(0, 3).join() === 'you,sboss01,code', 'reason: r40_slots_you_first ' + v.order.join() + ' / ' + n.order.join()); }
+  // 有家:做事撐滿 3 秒才出門;3 秒內又換 ⇒ 從換的那一刻重算;回到閒置立刻回家;3 秒內就回閒置 ⇒ 完全不搬
+  { const { c, i } = mk(PF([SL3()], { aaaaa: 'sboss01' })); i.state('aaaaa', 'idle'); const w0 = where(i.view(), 'aaaaa');
+    i.state('aaaaa', 'code'); c.go(2900); const w1 = where(i.view(), 'aaaaa'); c.go(3100); const v2 = i.view(), w2 = where(v2, 'aaaaa');
+    ok(w0 === 'sboss01' && w1 === 'sboss01' && w2 === 'code' && v2.cells.sboss01.shadows.length === 1 && v2.cells.sboss01.shadows[0].alert === false, 'reason: r40_slots_wait_3s ' + [w0, w1, w2].join('|'));
+    i.state('aaaaa', 'run'); c.go(5000); const w3 = where(i.view(), 'aaaaa'); i.state('aaaaa', 'look'); c.go(7900); const w4 = where(i.view(), 'aaaaa'); c.go(8100); const w5 = where(i.view(), 'aaaaa');
+    ok(w3 === 'code' && w4 === 'code' && w5 === 'look', 'reason: r40_slots_wait_restarts ' + [w3, w4, w5].join('|'));
+    i.state('aaaaa', 'idle'); const v6 = i.view();
+    ok(where(v6, 'aaaaa') === 'sboss01' && v6.cells.sboss01.shadows.length === 0, 'reason: r40_slots_home_when_done ' + where(v6, 'aaaaa'));
+    i.state('aaaaa', 'think'); c.go(10000); i.state('aaaaa', 'idle'); c.go(20000);
+    ok(where(i.view(), 'aaaaa') === 'sboss01', 'reason: r40_slots_short_work_stays'); }
+  // 影子:出門到「等你決定」⇒ 影子亮提醒;沒有家的席不等,直接照狀態放
+  { const { c, i } = mk(PF([SL3()], { aaaaa: 'sboss01' })); i.state('aaaaa', 'you'); i.state('ccccc', 'run'); const now0 = where(i.view(), 'ccccc'); c.go(3001); const v = i.view();
+    ok(where(v, 'aaaaa') === 'you' && v.cells.sboss01.shadows[0].seat === 'aaaaa' && v.cells.sboss01.shadows[0].alert === true && now0 === 'run', 'reason: r40_slots_shadow_alert ' + JSON.stringify(v.cells.sboss01)); }
+  // 做事也留在家:不搬,在家裡;「等你決定」撐滿 3 秒時第一格多一份,家裡沒有影子
+  { const { c, i } = mk(PF([SL3({ stay: true })], { aaaaa: 'sboss01' })); i.state('aaaaa', 'code'); c.go(5000); const a = where(i.view(), 'aaaaa');
+    i.state('aaaaa', 'you'); c.go(7000); const b = where(i.view(), 'aaaaa'); c.go(8100); const v = i.view();
+    ok(a === 'sboss01' && b === 'sboss01' && where(v, 'aaaaa') === 'you,sboss01' && v.cells.sboss01.shadows.length === 0 && v.order[0] === 'you', 'reason: r40_slots_stay_home ' + [a, b, where(v, 'aaaaa')].join('|')); }
+  // 刪格:裡面的 AI 沒有家,照自己的狀態馬上放(不等 3 秒)
+  { const { c, i } = mk(PF([SL3()], { aaaaa: 'sboss01' })); i.state('aaaaa', 'code'); c.go(1000); i.prefs(PF([])); const v = i.view();
+    ok(where(v, 'aaaaa') === 'code' && !v.cells.sboss01 && !v.order.includes('sboss01'), 'reason: r40_slots_delete_drops_home ' + where(v, 'aaaaa')); }
+  // 圖示動畫:預設滑過才動;最多 3 格在動(滑過那格優先);減少動態、分頁藏起來 ⇒ 一格都不動
+  { const five = ['sa00001', 'sb00002', 'sc00003', 'sd00004', 'se00005'].map((id) => SL3({ id, anim: 'always' }));
+    const { i } = mk(PF(five.concat([SL3({ id: 'sh00006', anim: 'hover' }), SL3({ id: 'sw00007', anim: 'work' }), SL3({ id: 'sn00008', icon: '', anim: 'always' })]), { bbbbb: 'sw00007' }));
+    const a = i.view().animating.join(); i.hover('sh00006'); const b = i.view().animating.join(); i.state('bbbbb', 'code');
+    const h = mk(PF([SL3({ id: 'sh00006' }), SL3({ id: 'sw00007', anim: 'work' })], { bbbbb: 'sw00007' })); const h0 = h.i.view().animating.join(); h.i.state('bbbbb', 'run'); const h1 = h.i.view().animating.join(); h.i.hover('sh00006'); const h2 = h.i.view().animating.join();
+    i.setReduced(true); const r = i.view().animating.length; i.setReduced(false); i.setHidden(true); const hd = i.view().animating.length;
+    ok(a === 'sa00001,sb00002,sc00003' && b === 'sh00006,sa00001,sb00002' && h0 === '' && h1 === 'sw00007' && h2 === 'sh00006,sw00007' && r === 0 && hd === 0, 'reason: r40_slots_anim_max_3 ' + [a, b, h0, h1, h2, r, hd].join('|')); }
+  // 舊 aibd(prefs = null):沒有自訂格、新增格子說不支援;順序照原本的狀態格
+  { const { i } = mk(null); i.state('aaaaa', 'code'); i.state('bbbbb', 'you'); const v = i.view();
+    ok(v.add === 'unsupported' && v.order.join() === 'you,code' && Object.keys(v.cells).length === 8, 'reason: r40_slots_old_aibd ' + v.add + ' ' + v.order.join()); }
+  // 洗 prefs:名字最多 8 字、壞 id / 重複 / 超過 12 格丟掉、家指到不存在的格丟掉、自訂色轉小寫
+  { const many = Array.from({ length: 14 }, (_, k) => SL3({ id: 's' + String(k).padStart(6, '0'), name: '格' + k }));
+    const n = T.norm({ slots: [SL3({ name: '一二三四五六七八九十', color: '#AABBCC' }), SL3({ id: 'bad' }), SL3()].concat(many), order: ['zzz', 'idle'], home: { aaaaa: 'sboss01', bbbbb: 'snone00', 'x y': 'sboss01' } });
+    ok(n.slots.length === 12 && n.slots[0].name === '一二三四五六七八' && n.slots[0].color === '#aabbcc' && Object.keys(n.home).join() === 'aaaaa' && n.order[1] === 'idle' && !n.order.includes('zzz') && T.norm(null) === null, 'reason: r40_slots_norm ' + JSON.stringify([n.slots.length, n.slots[0], n.home, n.order.slice(0, 3)])); }
+  // 接進 chat-room40(C32 a–g)、chat.html 先載色票與這支
+  const iP = SCH.indexOf('<script src="r40-slotpal.js">'), iS = SCH.indexOf('<script src="r40-aislots.js">'), iR = SCH.indexOf('<script src="chat-room40.js">');
+  ok(iP > 0 && iP < iS && iS < iR && SCR.includes('const SL=window.__r40AiSlots&&window.__r40AiSlots.view?window.__r40AiSlots:null;') && SCR.includes('SL.feed(s.id,SL.homed(s.id)?want(s,i)[0]:k)') && SCR.includes('const k=JSON.stringify([open,size,SV?SL.sig(SV):0,') && SCR.includes('live=SV?SV.order.map((r)=>[r,SL.name(r)])') && SCR.includes('SV?SL.cell(r,n,SV):') && SCR.includes('if(SV&&open)SL.decorate(box,SV);'), 'reason: r40_slots_room_hooks');
+  // 圖示一律 <img src=data:>,src 用 DOM 設;SVG 字串不進 innerHTML
+  // 「移到…」選單:開的時候記住,Esc / 點外面 / 選完都關得掉(12-16 實走抓到沒記住 ⇒ Esc 關不掉、會疊好幾個)
+  ok(SLS.includes('    document.body.append(m); MENU = m;') && SLS.includes("if (e.key === 'Escape') { e.preventDefault(); closeMenu();") && SLS.includes('function closeMenu() { if (MENU) { MENU.remove(); MENU = null; } }') && SLS.includes('    closeMenu();\n    const seat = btn.dataset.rs'), 'reason: r40_slots_menu_closes');
+  ok(!/innerHTML[^;\n]*svg\(|insertAdjacentHTML|outerHTML\s*=/.test(SLS) && SLS.includes("im.src = iconUrl(s, m === '1');") && !/<svg/.test(SLS), 'reason: r40_slots_icon_img_only');
+  // 頁面那半(假 DOM):圖示照 animating 換會動 / 靜止那份;存 = prefs_set + expected_revision,409 重讀再送;舊 aibd 讀不到 ⇒ 不支援
+  lateChecks.push((async () => {
+    const page = async (srv, conflict) => {
+      const db = { v: { slots: [SL3({ id: 'sa00001' }), SL3({ id: 'sb00002', anim: 'always' })], order: ['sa00001', 'sb00002'], home: {} }, rev: 5 }, sent = [];
+      const doc = { documentElement: { dataset: { frame: 'r40' } }, hidden: false, addEventListener() {}, body: { append() {} } };
+      const b = { window: {}, __r40Todo: () => {}, document: doc, console, crypto: require('crypto').webcrypto, sessionStorage: { getItem: () => 'tok' }, matchMedia: () => ({ matches: false, addEventListener() {} }), setTimeout, clearTimeout, Uint8Array, Promise, JSON, Array, Object, Number, Set, Map, String, Error,
+        fetch: async (u, o) => {
+          if (u === '/api/v1/prefs/ai_slots') return srv ? { ok: true, status: 200, json: async () => ({ name: 'ai_slots', value: db.v, revision: db.rev }) } : { ok: false, status: 404, json: async () => ({}) };
+          const x = JSON.parse(o.body); sent.push(x.name + '@' + x.expected_revision + ':' + Object.keys(x.value.home).join('/'));
+          if (conflict && conflict.n-- > 0) { db.rev++; return { ok: false, status: 409, json: async () => ({ code: 'revision_mismatch' }) }; }
+          if (x.expected_revision !== db.rev) return { ok: false, status: 409, json: async () => ({}) };
+          db.v = x.value; db.rev++; return { ok: true, status: 200, json: async () => ({ revision: db.rev }) }; } };
+      b.window = b; vm.createContext(b); vm.runInContext(SPAL, b); vm.runInContext(SLS, b);
+      const A = b.__r40AiSlots; await new Promise((r) => setTimeout(r, 20));
+      const imgs = ['sa00001', 'sb00002'].map((ic) => ({ dataset: { ic }, src: '' }));
+      const box = { querySelectorAll: (s) => (s === 'img[data-ic]' ? imgs : []), querySelector: () => null, addEventListener() {} };
+      const V = A.view([]); A.decorate(box, V);
+      const add = A.addH(), cellH = V.order.includes('sa00001') ? A.cell('sa00001', '', V) : '';
+      A._page.setHome('aaaaa', 'sa00001'); await new Promise((r) => setTimeout(r, 30));
+      return { sent, db, imgs, add, cellH };
+    };
+    const n = await page(true), c = await page(true, { n: 1 }), o = await page(false);
+    const still = decodeURIComponent(n.imgs[0].src), moving = decodeURIComponent(n.imgs[1].src);
+    ok(/^data:image\/svg\+xml,/.test(n.imgs[0].src) && !/@keyframes/.test(still) && /@keyframes/.test(moving) && n.cellH.includes('<img class="rmic" data-ic="sa00001" alt="">') && !n.cellH.includes('<svg'), 'reason: r40_slots_icon_still_unless_moving ' + still.slice(0, 60));
+    ok(n.sent.join() === 'ai_slots@5:aaaaa' && n.db.rev === 6 && n.db.v.home.aaaaa === 'sa00001' && /data-slotadd="ok"/.test(n.add), 'reason: r40_slots_save_prefs ' + n.sent.join());
+    ok(c.sent.join() === 'ai_slots@5:aaaaa,ai_slots@6:aaaaa' && c.db.v.home.aaaaa === 'sa00001', 'reason: r40_slots_409_reread ' + c.sent.join());
+    ok(o.sent.length === 0 && /data-slotadd="unsupported"/.test(o.add) && o.cellH === '' && o.imgs[0].src === '', 'reason: r40_slots_old_aibd_page ' + o.add);
+  })());
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
