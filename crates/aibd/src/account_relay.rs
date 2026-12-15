@@ -481,6 +481,15 @@ fn book_file(home: &Path) -> PathBuf {
     root(home).join("book.json")
 }
 
+/// An account id as the list names it: a second account's ([`id_ok`]) or a family's first
+/// (`<family>:first`).
+pub fn any_id_ok(id: &str) -> bool {
+    id_ok(id)
+        || id
+            .split_once(':')
+            .is_some_and(|(f, rest)| rest == "first" && family(f).is_some())
+}
+
 /// An account's own config folder: aibd's name for it, never the label.
 /// An id aibd gives a second account: `<family>:` and 1–12 of `0-9a-z` (N1: an id changed
 /// in book.json never names another folder).
@@ -1192,6 +1201,11 @@ fn civil_of(days: i64) -> (i64, u32, u32) {
     let y = yoe + era * 400 + i64::from(m <= 2);
     (y, m, d)
 }
+
+/// What a key account's end shows (9ad07 12-15 B).
+pub const KEY_NO_END: &str = "金鑰沒有到期日";
+/// What a key account's spend is said to be until the provider's own bill is read (9ad07 12-15 D).
+pub const KEY_SPENT_LOCAL: &str = "本機累計，不是帳單";
 
 /// `acct_key_cap`: set or clear an API-key account's USD budget cap, or reset its spent counter.
 pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
@@ -1909,6 +1923,8 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id.clone(), Value::Array(w.clone()));
+        // 9ad07 12-15 A: kept under this account, with when it was seen
+        crate::account_usage::seen_for(family_name, &id, q);
     }
     // nothing written when nothing changes (a reading comes with every turn)
     if !reading_in_book(&mut probe, &id, seat, q, t) {
@@ -2713,6 +2729,11 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "key_last4": a.and_then(|a| a.key_last4.clone()),
                     "first": *id == first_id(name),
                     "state": if book.full(id, t) { "limit" } else { "ok" },
+                    // 9ad07 12-15 A: when an account at its limit frees (幾點恢復)
+                    "limited_until": book.limits.get(id.as_str()).map(|l| l.until).filter(|u| *u > t),
+                    // 9ad07 12-15 B, D: a key has no end; its spend is aibd's own count
+                    "expires_said": if a.is_some_and(|a| a.method == "api_key") { KEY_NO_END } else { crate::account_usage::RENEWS_UNKNOWN },
+                    "spent_said": a.is_some_and(|a| a.method == "api_key").then_some(KEY_SPENT_LOCAL),
                     "seats_using": using,
                     "usage": usage.get(id.as_str()).cloned().unwrap_or_else(|| json!([])),
                     "guard": guard,
@@ -2782,13 +2803,20 @@ pub async fn list_act(st: AppState) -> Response {
     };
     let on = crate::plugins_page::builtin_on(&home, PLUGIN);
     let live = live_seats(&st);
-    let rows = usage_rows(
-        on,
-        &crate::usage::quotas().body(),
-        &seen()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    // 9ad07 12-15 A: each account's own kept readings (they outlive a restart and say when they
+    // were seen); this run's readings for an account with none kept yet
+    let mut by_account = crate::account_usage::by_account(
+        &crate::account_usage::stored(),
+        i64::try_from(now()).unwrap_or(i64::MAX),
     );
+    for (id, w) in seen()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+    {
+        by_account.entry(id.clone()).or_insert_with(|| w.clone());
+    }
+    let rows = usage_rows(on, &crate::usage::quotas().body(), &by_account);
     let mut body = list_body(&home, on, &live, &rows, now());
     // afb95 r1 N3: a preview on its parent's accounts says so, and since when
     body["from_parent"] = from_parent_said();
@@ -5211,6 +5239,63 @@ mod tests {
             b.relay_to("claude", "s1", "claude:k1", 130, |_| true),
             None,
             "reason: capped_key_relayed_to"
+        );
+    }
+
+    /// 9ad07 12-15 A B D: the account list says when an account at its limit frees, that a
+    /// claude account's renewal is not known, that a key has no end and its spend is aibd's own.
+    #[test]
+    fn the_list_says_when_a_limit_frees_and_what_is_not_known() {
+        let key = Account {
+            method: "api_key".into(),
+            ..acct("claude:k1", "K")
+        };
+        let mut b = Book {
+            accounts: vec![acct("claude:o1", "O"), key],
+            ..Book::default()
+        };
+        b.limits.insert("claude:o1".into(), Limit { until: 500 });
+        b.limits.insert("claude:k1".into(), Limit { until: 5 });
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("state/accounts")).unwrap();
+        with_book(t.path(), |x| *x = b.clone()).unwrap();
+        let body = list_body(t.path(), true, &[], &json!({}), 10);
+        let claude = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "claude")
+            .unwrap();
+        let row = |id: &str| {
+            claude["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(
+            row("claude:o1")["limited_until"],
+            500,
+            "reason: until_not_said"
+        );
+        assert_eq!(
+            row("claude:k1")["limited_until"],
+            Value::Null,
+            "reason: past_until_said"
+        );
+        assert_eq!(row("claude:o1")["expires_said"], "查不到");
+        assert_eq!(row("claude:o1")["spent_said"], Value::Null);
+        assert_eq!(
+            row("claude:k1")["expires_said"],
+            KEY_NO_END,
+            "reason: key_end_not_said"
+        );
+        assert_eq!(
+            row("claude:k1")["spent_said"],
+            KEY_SPENT_LOCAL,
+            "reason: local_spend_not_said"
         );
     }
 
