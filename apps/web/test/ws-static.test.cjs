@@ -13810,7 +13810,7 @@ lateChecks.push((async () => {
   // 溫度只有一格(Andy 12-15「熱度與溫度是同一個」,9ad07):🌡 小工具拿掉,曲線那格 temp 叫「溫度」;數字:/api/v1/budget 有就先用,沒有讀 /api/v1/thermal 的 guard.last(同舊頁);unknown 不加點;顏色照 aibd 等級
   { const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), wc = W('r40-widgets.css');
     ok(!fs.existsSync(path.join(__dirname, '../dist/r40/widgets/temperature')) && !/reg\(\{ id: 'temperature'|TEMP\.c|'🌡/.test(wj) && wj.includes("['temp', '溫度']]) reg({") && wj.includes("const one = (L) => [...new Set(L.map((x) => (x === 'temperature' ? 'g:temp' : x)))];"), 'reason: r40_widget_temp_one');
-    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, 10000);');
+    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, ');
     const mk = (th) => { const box = { window: {}, parent: { postMessage: () => {} }, location: { origin: 'o' }, document: { hidden: false }, sessionStorage: { getItem: () => null, setItem: () => {} }, Date, Math, Number, String, JSON, Array, Object, asked: [] };
       box.api = (m, p) => { box.asked.push(p); return p === '/api/v1/host' ? Promise.resolve({}) : p === '/api/v1/thermal' && th ? Promise.resolve(th) : Promise.reject({ status: 404 }); };
       vm.createContext(box); vm.runInContext(cd.slice(a, b).replace('window.__RES =', 'window.__RES = this.RES =') + '\nthis.host = host;', box); return box; };
@@ -13851,7 +13851,7 @@ lateChecks.push((async () => {
     ok(wj.includes("'拖到「|」右邊 = 固定,一直看得到;拖到「|」左邊 = 收合,按 ＞ 展開才看得到。") && !wj.includes('拖到最左邊那段'), 'reason: r40_widget_pal_words'); }
   // CPU(18992 709f361cbb,9ad07 12-15):/api/v1/host 有 cpu ⇒ 那一格出現(null 先寫「—」);數字進曲線、top 前 5 名進 10 分鐘面板;第一次有點時請外框送 {res} 讓 chat-gauge13 重畫;沒有 cpu 欄位(舊 aibd)不出現
   { const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
-    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, 10000);');
+    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, ');
     const mk = (answers) => { const sent = [], box = { window: {}, parent: { postMessage: (m) => sent.push(m) }, location: { origin: 'o' }, document: { hidden: false }, sessionStorage: { getItem: () => null, setItem: () => {} }, Date, Math, Number, String, JSON, Array, Object };
       let i = 0; box.api = (m, p) => (p === '/api/v1/host' ? Promise.resolve(answers[Math.min(i++, answers.length - 1)]) : Promise.reject({ status: 404 }));
       vm.createContext(box); vm.runInContext(cd.slice(a, b).replace('window.__RES =', 'window.__RES = this.RES =') + '\nthis.host = host;', box); return { box, sent }; };
