@@ -10625,6 +10625,7 @@
     unknown_act_type: ['這一版 AIB 還沒有這個動作', 'This version of AIB does not have this action yet', 'この版の AIB にはこの操作がまだありません', '이 버전의 AIB에는 아직 이 동작이 없습니다'],
     pair_touch_limited: ['剛才確認太多次,晚點再按', 'Too many confirmations just now; try again later', '確認が多すぎます。しばらくしてから押してください', '방금 확인이 너무 많았습니다. 나중에 다시 누르세요'],
     project_settings_changed: ['倉裡的專案設定(CLAUDE.md、.claude、git 設定)在登記後改過;先確認是你同意的改動,再重新登記這個倉', 'The repository’s project settings (CLAUDE.md, .claude, git config) changed after it was registered; check the change is yours, then register the repository again', 'リポジトリのプロジェクト設定(CLAUDE.md、.claude、git の設定)が登録後に変わりました。自分が認めた変更か確認してから、リポジトリを登録し直してください', '저장소의 프로젝트 설정(CLAUDE.md, .claude, git 설정)이 등록 후 바뀌었습니다. 본인이 허락한 변경인지 확인한 뒤 저장소를 다시 등록하세요'],
+    account_book_unread: ['讀不到帳號紀錄,這次沒開席', 'The account records could not be read, so no seat was opened', 'アカウントの記録を読めなかったため、席を開きませんでした', '계정 기록을 읽지 못해 좌석을 열지 않았습니다'], // 18992 q_616e
     pair_touch_busy: ['已經有一個確認視窗開著,先回那一個', 'A confirmation window is already open; answer that one first', '確認ウィンドウがすでに開いています。先にそちらに答えてください', '확인 창이 이미 열려 있습니다. 먼저 그 창에 답하세요'],
   };
   const FP_REF_AGAIN = ['pair_touch_limited', 'pair_touch_busy'];

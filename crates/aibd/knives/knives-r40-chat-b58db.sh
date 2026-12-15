@@ -384,3 +384,11 @@ k ws.js "'hosts.read': '讀其他主機的狀態', " ""
 k r40/widgets/r40-space.js "if (x && x.id && !x.in_use && !x.done && lv(x.level) <= 2) S.pick[String(x.id)] = true;" "if (x && x.id && !x.in_use && !x.done && lv(x.level) <= 3) S.pick[String(x.id)] = true;"
 # CK192 不能清(🔴)的還能勾(r40_space_local_panel)
 k r40/widgets/r40-space.js "off = x.in_use || x.done || l === 4;" "off = x.in_use || x.done;"
+# CK193 沒勾停席也能勾接續(r40_acct_disable_rejoin_gate;afb95 / 18992 1493ca73d9)
+k r40/r40-acct.js "const canRe = !!(D && D.rejoin_can) && z.stop;" "const canRe = !!(D && D.rejoin_can);"
+# CK194 確認窗沒照 dry 的 said 逐行印(r40_acct_disable_dry;afb95 N2)
+k r40/r40-acct.js "      : said.map((l) => \`<p>\${esc(l)}</p>\`).join('')" "      : ''"
+# CK195 停用後手上有測試機的席沒顯眼列出(r40_acct_disable_flow;18992 q_616e 1)
+k r40/r40-acct.js "\${ST.lease && ST.lease.length ? " "\${false ? "
+# CK196 開席錯誤 account_book_unread 沒有字(open_why_account_book_unread)
+k ws.js "    account_book_unread: ['讀不到帳號紀錄,這次沒開席', " "    account_book_unread_x: ['讀不到帳號紀錄,這次沒開席', "

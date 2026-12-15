@@ -54,7 +54,7 @@
     return L;
   }
 
-  const ST = { d: null, err: '', at: 0, busy: false, act: null, msg: '', rows: [] };
+  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, msg: '', rows: [], lease: [] }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
   // 「+ 登入另一個帳號」:API Key 與 OAuth 都接 acct_add(本人驗證走 r40-owner.js)
   const lbAddTodo = '<button type="button" class="add" data-r40acadd>+ 登入另一個帳號</button>';
   const RLB = 'background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline';
@@ -72,7 +72,7 @@
     // 每組的動作在小字那一行,展開就看得到(Andy 12-15:緊急停用 / 刪除);停用不要指紋、重新啟用要(18992 42e4ee1177);主帳號沒有刪除
     const acts = (r, k) => [r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">刪除</button>` : ''].filter(Boolean).join(' · ');
     const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div><small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small></div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
-    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${allOff}${list}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
+    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${allOff}${list}${ST.lease && ST.lease.length ? `<div class="demo bad" role="alert"><b>還有測試機被拿著</b>${ST.lease.map((l) => `<div>${esc(l)}</div>`).join('')}<button type="button" data-r40leaseok>知道了</button></div>` : ''}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
   }
   async function load() {
     if (ST.busy || !ST.act) return;
@@ -245,29 +245,62 @@
     else rmGo();
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('[data-r40rmdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); rmAt = null; rmShut(); } }, true);
-  /* ---------- 緊急停用 / 重新啟用(18992 42e4ee1177)----------
-     停用:不要指紋,先出 r40b 的確認窗,寫清楚只停用不停席時在用它的 AI 什麼時候才斷;「一併停下」等 afb95 定(R40_TODO lb.ai.disable.stop)
+  /* ---------- 緊急停用 / 重新啟用(18992 42e4ee1177;確認窗 afb95 定案、18992 1493ca73d9 / ec66855e07)----------
+     停用:先送 dry(不動任何東西)拿 said / 在用它的席 / 能不能接續 → 確認窗:said 逐行照印(不自己加字,afb95 N2)、逐席列忙什麼、
+     「一併停下正在用它的席」預設勾、「停完直接換下一個帳號接續」預設不勾(只在 rejoin_can 且停席勾著時能勾);勾選一變就重送 dry(said 會不同)
+     確定送 {provider, id, stop_seats, rejoin};回來的 seats[]:沒接續的寫 aibd 的 said(沒有就「帳號停用,等換帳號」),手上有測試機的顯眼列出哪一席、哪台
+     舊 aibd 不認 dry ⇒ 只寫「新開的席、接力都不再用它」,照舊送 {provider, id}
      重新啟用:acct_enable 兩段式(202 + ticket → 本人驗證 → 帶 ticket),走 r40owner */
+  const BUSY = { lease_held_or_queued: '手上有測試機或在排隊', receipt_in_flight: '有收據還在跑', background_work: '背景還有工作在跑', procs_unread: '有程式的輸出還沒讀' };
+  const sc = (s) => '@' + String(s || '').replace(/^seat_/, '').slice(0, 5);
   let dzAt = null;
+  function dzDraw() {
+    const box = document.getElementById('over'), z = dzAt; if (!box || !z) return;
+    const D = z.dry, seats = D && Array.isArray(D.seats) ? D.seats : [], said = D && Array.isArray(D.said) ? D.said : [];
+    const canRe = !!(D && D.rejoin_can) && z.stop;
+    if (!canRe) z.rejoin = false;
+    const mid = z.loading ? '<p>讀取中…</p>' : z.err ? `<p class="bad">${esc(z.err)}</p>` : !D ? `<p>新開的席、接力都不再用「${esc(z.label)}」。</p>`
+      : said.map((l) => `<p>${esc(l)}</p>`).join('')
+        + (seats.length ? `<ul>${seats.map((x) => { const b = (Array.isArray(x.busy) ? x.busy : []).map((k) => BUSY[k] || '').filter(Boolean); return `<li>${esc(sc(x.seat))}${x.in_turn ? ' · 這一輪還在做' : ''}${b.length ? ' · ' + esc(b.join('、')) : ''}</li>`; }).join('')}</ul>` : '')
+        + `<label class="ck"><input type="checkbox" data-r40dzstop${z.stop ? ' checked' : ''}> 一併停下正在用它的席</label>`
+        + `<label class="ck"><input type="checkbox" data-r40dzre${z.rejoin ? ' checked' : ''}${canRe ? '' : ' disabled'}> 停完直接換下一個帳號接續</label>`;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40dzt" data-r40dzdlg><h2 id="r40dzt">緊急停用 ${esc(z.n)}</h2>${mid}`
+      + '<small>之後要再用,按「重新啟用」(要本人驗證)。</small>'
+      + `<div class="acts"><button class="s" type="button" data-r40dzno>取消</button><button class="s red" type="button" data-r40dzok${z.loading || z.err ? ' disabled' : ''}>停用</button></div></div></div>`;
+  }
+  async function dzDry() {
+    const z = dzAt; if (!z) return;
+    z.loading = true; z.err = ''; dzDraw();
+    try { const r = await window.r40owner.act('acct_disable', { provider: z.pv, id: z.id, dry: true, stop_seats: z.stop }, '停用前先看會影響誰'); if (dzAt !== z) return; z.dry = r && typeof r === 'object' && Array.isArray(r.said) ? r : null; }
+    catch (e) { if (dzAt !== z) return; const c = String((e && (e.code || (e.body && e.body.reason))) || ''); if (/bad_acct_disable|unknown/.test(c)) z.dry = null; else z.err = '讀不到停用前的資料:' + dzWhy(e); } // 舊 aibd 不認 dry
+    z.loading = false; dzDraw();
+  }
   function dzAsk(r) {
-    const box = document.getElementById('over'); if (!box || !r || !r.dz || r.dz.off) return;
-    const z = dzAt = r.dz, when = z.key && z.pv === 'claude' ? '要等它下一次拿 Key 才斷(閒置時不會斷)' : '會照跑到這一輪結束,下次開席、重開或接力才不再用它';
-    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40dzt" data-r40dzdlg><h2 id="r40dzt">緊急停用 ${esc(r.n)}</h2>`
-      + `<p>新開的席、接力都不再用「${esc(z.label)}」。</p>`
-      + `<p>${z.using ? `現在有 ${z.using} 位 AI 在用它:只停用不停席,它們${when}。` : '現在沒有 AI 在用它。'}</p><small>之後要再用,按「重新啟用」(要本人驗證)。</small>`
-      + `<div class="acts"><button class="s" type="button" data-r40dzno>取消</button>${z.using ? '<button class="s" type="button" data-todo="lb.ai.disable.stop">一併停下這幾位</button>' : ''}<button class="s red" type="button" data-r40dzok>停用</button></div></div></div>`;
-    box.querySelector('[data-r40dzno]').focus();
+    const box = document.getElementById('over'); if (!box || !r || !r.dz || r.dz.off || !window.r40owner) return;
+    dzAt = Object.assign({}, r.dz, { n: r.n, stop: true, rejoin: false, dry: undefined, loading: true, err: '' });
+    dzDraw(); dzDry(); const b = box.querySelector('[data-r40dzno]'); if (b) b.focus();
   }
   function dzShut() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40dzdlg]')) box.innerHTML = ''; }
   const dzWhy = (e) => window.r40owner.said(e) || (e && /unknown_act|HTTP 404/.test(String(e.code || '')) ? '這台 AIB 還沒有這個功能' : lwhy(e && e.code));
+  // 停完的每一席:接續了 / 沒接續(aibd 的 said)/ 有勾接續但手上有測試機 / 手上有測試機(哪一台,讀 /api/v1/hosts 的 owner)
+  async function dzAfter(seats) {
+    const left = seats.filter((x) => x && x.lease_left), hosts = left.length && ST.get ? await ST.get('/api/v1/hosts').then((r) => (Array.isArray(r && r.hosts) ? r.hosts : []), () => []) : [];
+    const on = (s) => hosts.filter((h) => h && h.owner && (h.owner === s || String(s).startsWith(String(h.owner)) || String(h.owner).startsWith(String(s)))).map((h) => String(h.name || h.id || '')).filter(Boolean);
+    const lines = seats.map((x) => { const w = x.rejoined ? '已換下一個帳號接續' : x.rejoin_failed === 'lease_held' ? '有勾接續,但它手上有測試機,要先由人放掉才接' : x.rejoin_failed === 'stopped_for_disabled_account' ? '帳號停用,等換帳號' : String(x.said || '') || (x.stopped ? '帳號停用,等換帳號' : '');
+      return sc(x.seat) + (w ? ':' + w : ''); });
+    ST.lease = left.map((x) => { const h = on(x.seat); return sc(x.seat) + ' 手上有測試機' + (h.length ? '「' + h.join('」「') + '」' : '') + ',請人看'; });
+    return lines;
+  }
   async function dzGo() {
-    const z = dzAt; if (!z) return;
+    const z = dzAt; if (!z || z.loading || z.err) return;
     dzAt = null; dzShut();
     const N = NAME[z.pv] || z.pv;
     try {
-      const r = await window.r40owner.act('acct_disable', { provider: z.pv, id: z.id }, '停用 ' + N + ' 帳號「' + z.label + '」');
-      const on = r && Array.isArray(r.seats_on) ? r.seats_on : [];
-      ST.msg = r && r.nothing ? N + '「' + z.label + '」本來就停用了' : '已停用 ' + N + '「' + z.label + '」' + (on.length ? ';還有 ' + on.length + ' 位 AI 在用它(' + on.map((x) => '@' + String(x).replace(/^seat_/, '').slice(0, 5)).join('、') + ')' : '');
+      const body = z.dry ? { provider: z.pv, id: z.id, stop_seats: z.stop, rejoin: !!(z.rejoin && z.stop && z.dry.rejoin_can) } : { provider: z.pv, id: z.id };
+      const r = await window.r40owner.act('acct_disable', body, '停用 ' + N + ' 帳號「' + z.label + '」');
+      const seats = r && Array.isArray(r.seats) ? r.seats : [], on = r && Array.isArray(r.seats_on) ? r.seats_on : [];
+      const L = seats.length ? await dzAfter(seats) : [];
+      ST.msg = r && r.nothing ? N + '「' + z.label + '」本來就停用了' : '已停用 ' + N + '「' + z.label + '」' + (L.length ? ';' + L.join(';') : on.length ? ';還有 ' + on.length + ' 位 AI 在用它(' + on.map(sc).join('、') + ')' : '');
       ST.bad = false;
     } catch (e) { ST.msg = '沒停用「' + z.label + '」:' + dzWhy(e); ST.bad = true; }
     ST.at = 0; load(); repaint();
@@ -282,16 +315,18 @@
     ST.at = 0; load(); repaint();
   }
   document.addEventListener('click', (e) => {
-    const g = e.target.closest && e.target.closest('[data-r40dis],[data-r40dzno],[data-r40dzok],[data-r40en]');
+    const g = e.target.closest && e.target.closest('[data-r40dis],[data-r40dzno],[data-r40dzok],[data-r40en],[data-r40leaseok]');
     if (!g) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (g.hasAttribute('data-r40dis')) dzAsk(ST.rows[+g.dataset.r40dis]);
+    else if (g.hasAttribute('data-r40leaseok')) { ST.lease = []; repaint(); }
     else if (g.hasAttribute('data-r40en')) enGo(ST.rows[+g.dataset.r40en]);
     else if (g.hasAttribute('data-r40dzno')) { dzAt = null; dzShut(); }
     else dzGo();
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('[data-r40dzdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); dzAt = null; dzShut(); } }, true);
   document.addEventListener('change', (e) => { if (e.target && e.target.closest && e.target.closest('[data-r40acdlg]')) addSync(); }, true);
+  document.addEventListener('change', (e) => { const t = e.target, z = dzAt; if (!z || !t || !t.closest || !t.closest('[data-r40dzdlg]')) return; if (t.hasAttribute('data-r40dzstop')) { z.stop = t.checked; if (!z.stop) z.rejoin = false; dzDry(); } else if (t.hasAttribute('data-r40dzre')) { z.rejoin = t.checked; dzDraw(); } }, true);
   document.addEventListener('click', (e) => {
     const g = e.target.closest && e.target.closest('[data-r40rl],[data-r40lgx],[data-r40lgsend],[data-r40lgcp]');
     if (!g) return;
@@ -312,8 +347,8 @@
   }, true);
 
   window.r40acct = {
-    init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="AI 登入"]')) load(); }, 30000); },
-    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _enGo: enGo, _st: ST, // ws-static 在 vm 裡實跑
+    init(o) { ST.act = o.act; ST.get = o.get || null; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="AI 登入"]')) load(); }, 30000); },
+    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, // ws-static 在 vm 裡實跑
   };
   if (window.__r40acctHook) window.__r40acctHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();

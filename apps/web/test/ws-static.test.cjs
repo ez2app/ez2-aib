@@ -14397,19 +14397,35 @@ lateChecks.push((async () => {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
   const calls = [], box = { innerHTML: '', querySelector: () => ({ focus() {} }) };
   const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, document: { getElementById: () => box, querySelector: () => null, addEventListener: () => {} } };
-  ctx.window.r40owner = { act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); return t === 'acct_disable' ? { done: true, disabled_at: 1, seats_on: ['seat_ab12c0000000000'] } : { done: true }; }, said: () => '' };
+  let oldAibd = false;
+  ctx.window.r40owner = { act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); if (t !== 'acct_disable') return { done: true };
+    if (b.dry) { if (oldAibd) throw Object.assign(new Error('bad_acct_disable'), { code: 'bad_acct_disable' }); return { seats: [{ seat: 'seat_ab12c0000000000', in_turn: true, busy: ['lease_held_or_queued', 'made_up'] }], said: ['停用會撤銷這組外洩的登入<x>', '這一席實量:這一輪還要 3 分 12 秒'], rejoin_can: true }; }
+    return oldAibd ? { done: true, disabled_at: 1, seats_on: ['seat_ab12c0000000000'] } : { done: true, seats: [{ seat: 'seat_ab12c0000000000', stopped: true, lease_left: true, rejoin_failed: 'lease_held' }, { seat: 'seat_cd34e0000000000', stopped: true, rejoined: true }, { seat: 'seat_ef56a0000000000', stopped: true }] }; }, said: () => '' };
   vm.createContext(ctx); vm.runInContext(ac, ctx);
   const A = ctx.window.r40acct, dAt = Math.max(Math.floor(Date.now() / 1000) - 60, Math.floor(new Date().setHours(0, 0, 0, 0) / 1000)); // 午夜後第一分鐘也同一天
   const hm2 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-  A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', all_disabled: false, accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', state: 'limit', disabled_at: dAt, usage: [] }] }] } : {}) });
+  A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', all_disabled: false, accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', state: 'limit', disabled_at: dAt, usage: [] }] }] } : {}),
+    get: async (p) => (p === '/api/v1/hosts' ? { hosts: [{ name: 'mac-a', owner: 'seat_ab12c0000000000' }, { name: 'lin-b', owner: 'seat_zz' }] } : {}) });
   await new Promise((r) => setTimeout(r, 5));
   const h = A.body() || '';
   ok(/data-r40dis="0"/.test(h) && /data-r40en="1"/.test(h) && !/data-r40dis="1"/.test(h) && h.includes('已停用 · ' + hm2(dAt)), 'reason: r40_acct_disable_rows ' + h.slice(0, 400));
   const R = A._rows({ providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', disabled_at: dAt, usage: [] }] }] }, Math.floor(Date.now() / 1000));
-  A._dzAsk(R[0]);
-  const asked = calls.length === 0 && box.innerHTML.includes('<div class="ov"><div class="sys" role="dialog"') && box.innerHTML.includes('現在有 2 位 AI 在用它:只停用不停席,它們會照跑到這一輪結束,下次開席、重開或接力才不再用它。') && box.innerHTML.includes('data-todo="lb.ai.disable.stop"');
-  await A._dzGo();
-  ok(asked && calls[0] === 'acct_disable {"provider":"claude","id":"claude"}' && (A.body() || '').includes('已停用 Claude「原本的登入」;還有 1 位 AI 在用它(@ab12c)'), 'reason: r40_acct_disable_flow ' + JSON.stringify(calls));
+  // 停用確認窗(afb95 定案,18992 1493ca73d9 / ec66855e07):先 dry;said 逐行照印、逐席忙什麼、停席預設勾、接續預設不勾(rejoin_can 且停席勾著才能勾);不自己加「拿不到 Key / 立刻斷」
+  A._dzAsk(R[0]); await new Promise((r) => setTimeout(r, 5));
+  const dlg = box.innerHTML;
+  ok(calls[0] === 'acct_disable {"provider":"claude","id":"claude","dry":true,"stop_seats":true}' && dlg.includes('<p>停用會撤銷這組外洩的登入&lt;x&gt;</p><p>這一席實量:這一輪還要 3 分 12 秒</p>') && dlg.includes('<li>@ab12c · 這一輪還在做 · 手上有測試機或在排隊</li>')
+    && dlg.includes('<input type="checkbox" data-r40dzstop checked> 一併停下正在用它的席') && dlg.includes('<input type="checkbox" data-r40dzre> 停完直接換下一個帳號接續') && !/拿不到 Key|立刻斷/.test(ac), 'reason: r40_acct_disable_dry ' + dlg.slice(0, 600));
+  A._dz().stop = false; A._dzDraw(); const noStop = box.innerHTML; A._dz().stop = true; A._dz().rejoin = true; A._dzDraw();
+  ok(noStop.includes('data-r40dzre disabled') && box.innerHTML.includes('data-r40dzre checked>'), 'reason: r40_acct_disable_rejoin_gate ' + noStop.slice(-400));
+  await A._dzGo(); const after = A.body() || '';
+  ok(calls[1] === 'acct_disable {"provider":"claude","id":"claude","stop_seats":true,"rejoin":true}' && after.includes('@ab12c:有勾接續,但它手上有測試機,要先由人放掉才接') && after.includes('@cd34e:已換下一個帳號接續') && after.includes('@ef56a:帳號停用,等換帳號')
+    && after.includes('<b>還有測試機被拿著</b><div>@ab12c 手上有測試機「mac-a」,請人看</div>'), 'reason: r40_acct_disable_flow ' + JSON.stringify(calls) + after.slice(0, 900));
+  // 舊 aibd 不認 dry:只寫「不再用它」,照舊送 {provider, id}
+  oldAibd = true; calls.length = 0; A._dzAsk(R[0]); await new Promise((r) => setTimeout(r, 5));
+  const old = box.innerHTML; await A._dzGo();
+  ok(old.includes('新開的席、接力都不再用「原本的登入」。') && !old.includes('data-r40dzstop') && calls[1] === 'acct_disable {"provider":"claude","id":"claude"}' && (A.body() || '').includes('還有 1 位 AI 在用它(@ab12c)'), 'reason: r40_acct_disable_old_aibd ' + JSON.stringify(calls));
+  ok(/account_book_unread: \['讀不到帳號紀錄,這次沒開席', '[^']+', '[^']+', '[^']+'\]/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8')) && fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8').includes("account_book_unread: '讀不到帳號紀錄,這次沒開席'"), 'reason: open_why_account_book_unread');
+  calls.length = 1;
   await A._enGo(R[1]);
   ok(calls[1] === 'acct_enable {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已重新啟用 Claude「公司 Key」'), 'reason: r40_acct_enable_flow ' + JSON.stringify(calls));
 })());
