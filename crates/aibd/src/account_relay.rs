@@ -102,6 +102,13 @@ pub const CONFIG_MAX: u64 = 1024 * 1024;
 /// A seat's own account order (IFACE-seat-account-order-08de5-1128 r1): the built-in page of
 /// this pairing only, no fingerprint (only accounts the owner already added are put in order).
 pub const SEAT_ORDER: &str = "seat_acct_order";
+/// A seat's own 算力來源 (SPEC-host-plugin-seat-source A, Andy 12-15): one account put first for
+/// that seat, or back to the family's order. Whose money a seat spends: the built-in page of this
+/// pairing only, then the owner's fingerprint, counted (as `acct_use`).
+pub const PIN: &str = "seat_acct_pin";
+pub const OP_PIN: &str = "acct.seat_pin";
+/// A key at this share of its monthly cap is 快用完 on the page (SPEC A: ≥ 80%).
+pub const NEAR_CAP: f64 = 0.8;
 /// The families a seat may have an order of its own in (first version: claude, codex).
 pub const SEAT_ORDER_FAMILIES: [&str; 5] = ["claude", "codex", "agy", "grok", "copilot"];
 
@@ -497,6 +504,51 @@ impl Book {
             return true;
         }
         self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached_at(id, now)
+    }
+
+    /// The account a seat put first for itself (its own order's first, [`PIN`]).
+    pub fn pinned(&self, seat: &str) -> Option<&String> {
+        self.seat_order.get(seat).and_then(|o| o.first())
+    }
+
+    /// 「到上限」 (at its limit, its cap or disabled), 「快用完」 (a key at [`NEAR_CAP`] of its
+    /// cap this month) or 「正常」: `"full"`, `"near"`, `"ok"`.
+    pub fn level(&self, id: &str, now: u64) -> &'static str {
+        if self.full(id, now) {
+            return "full";
+        }
+        let near = self
+            .key_caps_usd
+            .get(id)
+            .is_some_and(|cap| *cap > 0.0 && self.spent_at(id, now) >= cap * NEAR_CAP);
+        if near {
+            "near"
+        } else {
+            "ok"
+        }
+    }
+
+    /// A pinned seat's 算力來源 as the page shows it: `"pin_gone"` (that account is no longer
+    /// one of the family's), `"pin_full"` (at its limit: the seat goes on with the next in
+    /// order), `"on_pin"` (it runs on it now) or `"pin_next_start"` (it takes it at its next
+    /// start). `None` when the seat pinned none.
+    pub fn pin_state(
+        &self,
+        seat: &str,
+        running: Option<&String>,
+        now: u64,
+    ) -> Option<&'static str> {
+        let pin = self.pinned(seat)?;
+        let fam = pin.split(':').next().unwrap_or_default();
+        Some(if !self.ordered(fam).contains(pin) {
+            "pin_gone"
+        } else if self.full(pin, now) {
+            "pin_full"
+        } else if running.or_else(|| self.seats.get(seat)) == Some(pin) {
+            "on_pin"
+        } else {
+            "pin_next_start"
+        })
     }
 
     /// Every account of `family` disabled: no seat of it opens.
@@ -1397,7 +1449,13 @@ pub fn start_in_book(
         .get(seat_id)
         .cloned()
         .unwrap_or_else(|| first_id(family_name));
+    // SPEC A: a seat whose own 算力來源 is free again goes back to it at its start, its
+    // conversation carried (only then does a resumed seat change accounts while its own is free)
+    let back_to_pin = book.pinned(seat_id).is_some_and(|p| {
+        *p != cur && !book.full(p, now) && usable(p) && book.ordered(family_name).contains(p)
+    });
     if keeps_conversation
+        && !back_to_pin
         && !book.full(&cur, now)
         && usable(&cur)
         && book.ordered_with(family_name, Some(seat_id)).contains(&cur)
@@ -2881,6 +2939,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "key_last4": a.and_then(|a| a.key_last4.clone()),
                     "first": *id == first_id(name),
                     "state": if book.full(id, t) { "limit" } else { "ok" },
+                    // SPEC A: the 算力來源 badge's colour (正常 / 快用完 / 到上限)
+                    "level": book.level(id, t),
                     // 9ad07 12-15 A: when an account at its limit frees (幾點恢復)
                     "limited_until": book.limits.get(id.as_str()).map(|l| l.until).filter(|u| *u > t),
                     // 9ad07 12-15 B, D: a key has no end; its spend is aibd's own count
@@ -2944,6 +3004,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
     }
     json!({"state": "ok", "plugin_on": on, "providers": providers,
         "seat_orders": seat_orders,
+        // SPEC A: each seat's own 算力來源 and how it stands (the badge's 警告色 is pin_full)
+        "seat_pinned": seat_pins(&book, &run, t),
         "seat_accounts": book.seats,
         // 9ad07 12-15 ①: what each live seat's program runs now (the card shows this one)
         "seat_running": seats_running(live, &run),
@@ -4184,6 +4246,153 @@ pub fn seats_running(live: &[String], run: &BTreeMap<String, String>) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// Each seat that pinned its own 算力來源 (SPEC A): `{seat: {"id", "label", "state"}}`, the
+/// state as [`Book::pin_state`] with the account its program started with.
+pub fn seat_pins(book: &Book, run: &BTreeMap<String, String>, now: u64) -> Value {
+    let mut out = serde_json::Map::new();
+    for seat in book.seat_order.keys() {
+        let (Some(pin), Some(state)) =
+            (book.pinned(seat), book.pin_state(seat, run.get(seat), now))
+        else {
+            continue;
+        };
+        out.insert(
+            seat.clone(),
+            json!({"id": pin, "label": book.label(pin), "state": state}),
+        );
+    }
+    Value::Object(out)
+}
+
+/// `seat_acct_pin`'s body: `(seat_id, id, ticket)`, `id` `None` = back to the family's order
+/// (「預設(照 AI 登入順序)」). Nothing else is read.
+pub fn asked_pin(body: &Value) -> Option<(String, Option<String>, Option<String>)> {
+    let o = body.as_object()?;
+    if o.keys()
+        .any(|k| !matches!(k.as_str(), "type" | "seat_id" | "id" | "ticket"))
+    {
+        return None;
+    }
+    let seat = o.get("seat_id")?.as_str()?.to_owned();
+    let id = match o.get("id")? {
+        Value::Null => None,
+        Value::String(i) => Some(i.clone()),
+        _ => return None,
+    };
+    let ticket = match o.get("ticket") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(t)) => Some(t.clone()),
+        Some(_) => return None,
+    };
+    Some((seat, id, ticket))
+}
+
+/// [`PIN`] on a book: `seat` put on `id` alone (its own order `[id]`), or back to the family's
+/// order; checked again under the book's lock. `Err` with the fixed reason.
+pub fn pin_in_book(
+    b: &mut Book,
+    seat: &str,
+    family_name: &str,
+    id: Option<&str>,
+) -> Result<(), &'static str> {
+    match id {
+        Some(id) => {
+            if !b.ordered(family_name).iter().any(|x| x == id) {
+                return Err("order_changed");
+            }
+            b.seat_order.insert(seat.to_owned(), vec![id.to_owned()]);
+        }
+        None => {
+            b.seat_order.remove(seat);
+        }
+    }
+    Ok(())
+}
+
+/// `act seat_acct_pin {seat_id, id | null, ticket?}` (SPEC-host-plugin-seat-source A): the
+/// account this seat spends, put first for it alone; at its limit the seat goes on with the next
+/// in order and back to it at a start once it frees. The ticket binds the seat, the family and
+/// the id; it takes effect at the seat's next start (its conversation carried).
+pub async fn pin_act(st: AppState, body: Value, by: String) -> Response {
+    let Some((seat_id, id, ticket)) = asked_pin(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_seat_acct_pin");
+    };
+    let (store, sid) = (st.store.clone(), seat_id.clone());
+    let read = tokio::task::spawn_blocking(move || -> aib_store::Result<_> {
+        Ok((store.seat(&sid)?, store.seat_meta(&sid)?))
+    })
+    .await;
+    let Ok(Ok((seat, meta))) = read else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "seat_not_read");
+    };
+    let (Some(seat), Some(meta)) = (seat, meta) else {
+        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
+    };
+    if aib_store::ARCHIVED == seat.state {
+        return refuse(StatusCode::NOT_FOUND, "seat_not_found");
+    }
+    let provider = meta.provider.clone();
+    if !SEAT_ORDER_FAMILIES.contains(&provider.as_str()) || family(&provider).is_none() {
+        return refuse(StatusCode::CONFLICT, "not_supported");
+    }
+    let home = match home_or_refuse() {
+        Ok(h) => h,
+        Err(r) => return *r,
+    };
+    let book = read_book(&home);
+    if let Some(i) = &id {
+        if !book.ordered(&provider).contains(i) {
+            return refuse(StatusCode::NOT_FOUND, "no_account");
+        }
+        if book.disabled.contains_key(i) {
+            return refuse(StatusCode::CONFLICT, DISABLED);
+        }
+    }
+    let now_pin = book.seat_order.get(&seat_id).cloned();
+    let asked = id.clone().map(|i| vec![i]);
+    if now_pin == asked {
+        return crate::repos::nothing_to_do("pinned_already");
+    }
+    let code = crate::seats::seat_code(&seat_id);
+    let label = id.as_deref().map(|i| book.label(i));
+    // the ticket binds the seat, the family and the id
+    let bound = json!({"seat_id": seat_id, "provider": provider, "id": id});
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Command,
+        operation: OP_PIN,
+        resource: match &label {
+            Some(l) => format!("席 {code} 改用 {provider} 的「{l}」"),
+            None => format!("席 {code} 回到 {provider} 的預設順序"),
+        },
+        params: serde_json::to_vec(&bound).unwrap_or_default(),
+        by,
+    };
+    let Some(ticket) = ticket else {
+        let shown = json!([{"k": "席", "v": code}, {"k": "家", "v": provider},
+            {"k": "算力來源", "v": label.clone().unwrap_or_else(|| "預設(照 AI 登入順序)".to_owned())},
+            {"k": "", "v": "這一席下次重開生效，對話照樣帶過去;這一組到上限時照順序暫用下一組，恢復後重開回來"}]);
+        return asked_with_ticket(&ask, shown).0;
+    };
+    if !crate::owner_ok::approved_for(&ticket, &ask) {
+        return crate::repos::not_approved();
+    }
+    let (fam, sid, want) = (provider.clone(), seat_id.clone(), id.clone());
+    let done = with_book(&home, move |b| pin_in_book(b, &sid, &fam, want.as_deref()));
+    match done {
+        Ok(Ok(())) => {}
+        Ok(Err(reason)) => return refuse(StatusCode::CONFLICT, reason),
+        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
+    }
+    crate::seats::side_event(
+        &st,
+        "account_relay",
+        "account.seat_pinned",
+        json!({"seat": code, "provider": provider, "old": now_pin, "new": id}),
+    )
+    .await;
+    Json(json!({"done": true, "next_start": true})).into_response()
 }
 
 /// Does a seat's relay wait for the owner's 「立即切換」 (9ad07 12-15 ③)? A dgrs seat while this
@@ -6525,6 +6734,135 @@ mod tests {
         // none of it moved the order
         for x in [&b, &cleared, &lim, &off, &gone] {
             assert_eq!(x.ordered("claude"), order, "reason: order_moved_on_start");
+        }
+    }
+
+    /// SPEC-host-plugin-seat-source A (Andy 12-15): a seat's own 算力來源 comes first for it;
+    /// at its limit the seat goes on with the next in order (a resumed one stays there, not
+    /// hopping), and once it frees the seat goes back to it at its next start, its conversation
+    /// with it. The page reads which one, how it stands, and each account's 正常 / 快用完 / 到上限.
+    #[test]
+    fn a_seat_s_own_account_comes_first_and_it_goes_back_once_that_one_frees() {
+        let mut b = Book {
+            accounts: vec![acct("claude:app", "APP"), acct("claude:gm", "GMAIL")],
+            ..Book::default()
+        };
+        b.order.insert(
+            "claude".into(),
+            vec![
+                "claude:app".into(),
+                "claude:gm".into(),
+                "claude:first".into(),
+            ],
+        );
+        assert_eq!(
+            pin_in_book(&mut b, "s1", "claude", Some("claude:gm")),
+            Ok(())
+        );
+        assert_eq!(b.pinned("s1").map(String::as_str), Some("claude:gm"));
+        assert_eq!(
+            pin_in_book(&mut b, "s1", "claude", Some("claude:zz")),
+            Err("order_changed"),
+            "reason: unknown_pinned"
+        );
+        assert_eq!(b.pinned("s1").map(String::as_str), Some("claude:gm"));
+        // a new seat with its own: it, not the family's first
+        assert!(start_in_book(&mut b, "s1", "claude", 1_000, false, |_| {
+            true
+        }));
+        assert_eq!(b.seats["s1"], "claude:gm", "reason: pin_not_first");
+        assert_eq!(b.pin_state("s1", None, 1_000), Some("on_pin"));
+        // its own at its limit: the next in order, a warning on the page
+        b.limits.insert("claude:gm".into(), Limit { until: 5_000 });
+        assert!(start_in_book(&mut b, "s1", "claude", 2_000, true, |_| true));
+        assert_eq!(b.seats["s1"], "claude:app", "reason: pin_full_kept");
+        assert_eq!(
+            b.pin_state("s1", None, 2_000),
+            Some("pin_full"),
+            "reason: pin_full_not_said"
+        );
+        // still at its limit: resumed, it stays on the one it went on with
+        assert!(!start_in_book(&mut b, "s1", "claude", 3_000, true, |_| {
+            true
+        }));
+        assert_eq!(b.seats["s1"], "claude:app");
+        // it frees: back to it at the next start, a resumed one too (its conversation carried)
+        assert_eq!(b.pin_state("s1", None, 6_000), Some("pin_next_start"));
+        assert!(
+            start_in_book(&mut b, "s1", "claude", 6_000, true, |_| true),
+            "reason: not_back_to_pin"
+        );
+        assert_eq!(b.seats["s1"], "claude:gm", "reason: not_back_to_pin");
+        // free but not usable here: not gone back to, a resumed seat stays where it was
+        b.seats.insert("s1".into(), "claude:first".into());
+        assert!(!start_in_book(&mut b, "s1", "claude", 6_000, true, |id| id != "claude:gm"));
+        assert_eq!(b.seats["s1"], "claude:first", "reason: unusable_pin_taken");
+        // the running account is what the state is told by
+        let app = "claude:app".to_owned();
+        assert_eq!(b.pin_state("s1", Some(&app), 6_000), Some("pin_next_start"));
+        let gm = "claude:gm".to_owned();
+        assert_eq!(
+            b.pin_state("s1", Some(&gm), 6_000),
+            Some("on_pin"),
+            "reason: running_not_read"
+        );
+        // back to the family's order: no pin, the order again
+        assert_eq!(pin_in_book(&mut b, "s1", "claude", None), Ok(()));
+        assert_eq!(b.pinned("s1"), None, "reason: pin_not_cleared");
+        assert_eq!(b.pin_state("s1", None, 6_000), None);
+        assert!(start_in_book(&mut b, "s1", "claude", 6_000, false, |_| {
+            true
+        }));
+        assert_eq!(b.seats["s1"], "claude:app", "reason: cleared_pin_kept");
+        // its account deleted: said so
+        b.seat_order.insert("s2".into(), vec!["claude:gm".into()]);
+        let mut del = b.clone();
+        del.accounts.retain(|a| a.id != "claude:gm");
+        assert_eq!(
+            del.pin_state("s2", None, 6_000),
+            Some("pin_gone"),
+            "reason: pin_gone_not_said"
+        );
+        let pins = seat_pins(&b, &BTreeMap::new(), 6_000);
+        assert_eq!(pins["s2"]["id"], "claude:gm");
+        assert_eq!(pins["s2"]["label"], "GMAIL");
+        assert_eq!(pins["s2"]["state"], "pin_next_start");
+        assert!(pins.get("s1").is_none());
+        // 正常 / 快用完 (≥ 80% of a key's cap this month) / 到上限
+        b.key_caps_usd.insert("claude:app".into(), 10.0);
+        b.key_spent_usd.insert("claude:app".into(), 7.99);
+        assert_eq!(b.level("claude:app", 6_000), "ok", "reason: near_too_soon");
+        b.key_spent_usd.insert("claude:app".into(), 8.0);
+        assert_eq!(
+            b.level("claude:app", 6_000),
+            "near",
+            "reason: near_not_said"
+        );
+        b.key_spent_usd.insert("claude:app".into(), 10.0);
+        assert_eq!(
+            b.level("claude:app", 6_000),
+            "full",
+            "reason: full_not_said"
+        );
+        assert_eq!(b.level("claude:gm", 6_000), "ok");
+        // the act's body: nothing else read
+        let ok =
+            json!({"type": "seat_acct_pin", "seat_id": "s1", "id": "claude:gm", "ticket": "t"});
+        assert_eq!(
+            asked_pin(&ok),
+            Some(("s1".into(), Some("claude:gm".into()), Some("t".into())))
+        );
+        assert_eq!(
+            asked_pin(&json!({"seat_id": "s1", "id": null})),
+            Some(("s1".into(), None, None))
+        );
+        for bad in [
+            json!({"seat_id": "s1"}),
+            json!({"seat_id": "s1", "id": 3}),
+            json!({"seat_id": "s1", "id": "claude:gm", "ticket": 1}),
+            json!({"seat_id": "s1", "id": "claude:gm", "ids": ["x"]}),
+        ] {
+            assert_eq!(asked_pin(&bad), None, "reason: bad_body_read {bad}");
         }
     }
 
