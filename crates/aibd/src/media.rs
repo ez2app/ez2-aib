@@ -7,7 +7,16 @@
 //!   one picture (PNG, JPEG, WebP or GIF, told by its first bytes; a `mime` that says another
 //!   kind is refused), at most [`PUT_MAX`] bytes, under a name aibd makes (`md_<16 hex>.<ext>`)
 //!   in aibd's own `media` folder (`media.noindex` on a new macOS install). 201
-//!   `{media_id, mime, bytes}`. The oldest go past [`KEEP_COUNT`] pictures or [`KEEP_BYTES`].
+//!   `{media_id, mime, bytes}`. What says where or by what it was taken is taken out first
+//!   ([`without_meta`]); a picture whose header says more than [`SIDE_MAX`] a side or
+//!   [`PIXELS_MAX`] in all is refused (`too_many_pixels`). Past [`KEEP_COUNT`] files or
+//!   [`KEEP_BYTES`] the oldest go, but never one on a post nor one kept in the last
+//!   [`YOUNG_SECS`] ([`prune`]; 9ad07 12-16 condition E: a picture on a post goes only once its
+//!   thread is gone).
+//! - `GET /api/v1/media/{id}` ([`read`]; afb95 TABLE-chat-access-afb95-1216 §5): a picture on a
+//!   post, to the built-in page and a carried pairing's page only (they read every post's
+//!   words); a user folder page, a preview and any token but a page's: 403. Its kind by its
+//!   bytes, `nosniff`, `default-src 'none'`, `private, no-store`.
 //! - `seat_input {…, media: [id …]}` and `thread_send {…, media: [id …]}` (1 to
 //!   [`ATTACH_MAX`]): each picture is copied into the called seat's own folder, under
 //!   [`ATTACH_DIR`], and its path is put under the words that seat is typed ([`with_pictures`]).
@@ -43,10 +52,21 @@ pub const PUT: &str = "media_put";
 pub const PUT_MAX: usize = 12 * 1024 * 1024;
 /// `POST /api/v1/act`'s body at most: one picture in base64 and its few other fields.
 pub const ACT_BODY_MAX: usize = PUT_MAX / 3 * 4 + 64 * 1024;
-/// Pictures kept at most; the oldest go first.
+/// Files kept at most, besides those on a post; the oldest go first.
 pub const KEEP_COUNT: usize = 200;
-/// Bytes kept at most; the oldest go first.
+/// Bytes kept at most, besides those on a post; the oldest go first.
 pub const KEEP_BYTES: u64 = 512 * 1024 * 1024;
+/// A file kept this recently is never pruned: it may be on its way into a post (copied to the
+/// called seats, the post not yet written).
+pub const YOUNG_SECS: u64 = 3600;
+/// One side of a picture at most, in pixels, when its header says.
+pub const SIDE_MAX: u32 = 32_768;
+/// A picture's pixels at most (width × height), when its header says.
+pub const PIXELS_MAX: u64 = 100_000_000;
+/// The read route's answer: nothing in it runs, nothing guesses its kind, nothing keeps it.
+pub const READ_CSP: &str = "default-src 'none'";
+/// The read route's cache rule.
+pub const READ_CACHE: &str = "private, no-store";
 /// Pictures one text carries at most.
 pub const ATTACH_MAX: usize = 4;
 /// The folder in a seat's own folder the pictures handed to it go to.
@@ -88,6 +108,217 @@ pub fn sniff(b: &[u8]) -> Option<&'static str> {
 
 fn ext_of(mime: &str) -> Option<&'static str> {
     KINDS.iter().find(|(m, _)| *m == mime).map(|(_, e)| *e)
+}
+
+/// The width and height `b`'s header says (a PNG's IHDR, a GIF's screen, a JPEG's frame, a
+/// WebP's first chunk); `None` when it does not read.
+pub fn size_of(b: &[u8]) -> Option<(u32, u32)> {
+    match sniff(b)? {
+        "image/png" => {
+            if b.get(12..16)? != b"IHDR" {
+                return None;
+            }
+            Some((be32(b.get(16..20)?)?, be32(b.get(20..24)?)?))
+        }
+        "image/gif" => {
+            let w = u16::from_le_bytes([*b.get(6)?, *b.get(7)?]);
+            let h = u16::from_le_bytes([*b.get(8)?, *b.get(9)?]);
+            Some((u32::from(w), u32::from(h)))
+        }
+        "image/jpeg" => {
+            let (parts, _) = jpeg_parts(b)?;
+            let &(_, at, end) = parts
+                .iter()
+                .find(|(m, _, _)| (0xc0..=0xcf).contains(m) && ![0xc4, 0xc8, 0xcc].contains(m))?;
+            if end < at + 9 {
+                return None;
+            }
+            let h = u16::from_be_bytes([*b.get(at + 5)?, *b.get(at + 6)?]);
+            let w = u16::from_be_bytes([*b.get(at + 7)?, *b.get(at + 8)?]);
+            Some((u32::from(w), u32::from(h)))
+        }
+        "image/webp" => {
+            let chunks = webp_chunks(b)?;
+            let &(cc, at, end) = chunks.first()?;
+            let d = b.get(at + 8..end)?;
+            let le24 = |x: &[u8]| u32::from_le_bytes([x[0], x[1], x[2], 0]);
+            match &cc {
+                b"VP8X" if d.len() >= 10 => Some((1 + le24(&d[4..7]), 1 + le24(&d[7..10]))),
+                b"VP8 " if d.len() >= 10 && d[3..6] == [0x9d, 0x01, 0x2a] => Some((
+                    u32::from(u16::from_le_bytes([d[6], d[7]]) & 0x3fff),
+                    u32::from(u16::from_le_bytes([d[8], d[9]]) & 0x3fff),
+                )),
+                b"VP8L" if d.len() >= 5 && d[0] == 0x2f => {
+                    let v = u32::from_le_bytes([d[1], d[2], d[3], d[4]]);
+                    Some(((v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn be32(x: &[u8]) -> Option<u32> {
+    Some(u32::from_be_bytes(x.try_into().ok()?))
+}
+
+/// Whether `b`'s header says more than [`SIDE_MAX`] a side or [`PIXELS_MAX`] in all (one whose
+/// header does not read is not refused for it: its first bytes already say its kind).
+pub fn too_big(b: &[u8]) -> bool {
+    size_of(b).is_some_and(|(w, h)| {
+        w > SIDE_MAX || h > SIDE_MAX || u64::from(w) * u64::from(h) > PIXELS_MAX
+    })
+}
+
+/// A JPEG's marker segments before its scan, each (marker, first byte, end), and where its scan
+/// (or its end) starts; `None` when they do not read to there.
+fn jpeg_parts(b: &[u8]) -> Option<(Vec<(u8, usize, usize)>, usize)> {
+    if !b.starts_with(&[0xff, 0xd8]) {
+        return None;
+    }
+    let (mut i, mut out) = (2usize, Vec::new());
+    loop {
+        if *b.get(i)? != 0xff {
+            return None;
+        }
+        let m = *b.get(i + 1)?;
+        if m == 0xff {
+            i += 1; // a fill byte
+            continue;
+        }
+        if m == 0xda || m == 0xd9 {
+            return Some((out, i));
+        }
+        if m == 0x01 || (0xd0..=0xd7).contains(&m) {
+            out.push((m, i, i + 2));
+            i += 2;
+            continue;
+        }
+        let len = usize::from(u16::from_be_bytes([*b.get(i + 2)?, *b.get(i + 3)?]));
+        let end = i.checked_add(2 + len)?;
+        if len < 2 || end > b.len() {
+            return None;
+        }
+        out.push((m, i, end));
+        i = end;
+    }
+}
+
+/// A JPEG's segments that may say where or by what it was taken: APP1 (EXIF, XMP), APP13
+/// (Photoshop / IPTC).
+const JPEG_META: [u8; 2] = [0xe1, 0xed];
+/// A PNG's chunks that may: eXIf and the three text chunks (XMP rides in iTXt).
+const PNG_META: [&[u8]; 4] = [b"eXIf", b"tEXt", b"zTXt", b"iTXt"];
+/// A WebP's chunks that may.
+const WEBP_META: [&[u8; 4]; 2] = [b"EXIF", b"XMP "];
+
+fn jpeg_strip(b: &[u8]) -> Option<Vec<u8>> {
+    let (parts, scan) = jpeg_parts(b)?;
+    if !parts.iter().any(|(m, _, _)| JPEG_META.contains(m)) {
+        return None;
+    }
+    let mut out = b.get(..2)?.to_vec();
+    for &(m, at, end) in &parts {
+        if !JPEG_META.contains(&m) {
+            out.extend_from_slice(b.get(at..end)?);
+        }
+    }
+    out.extend_from_slice(b.get(scan..)?);
+    Some(out)
+}
+
+fn png_strip(b: &[u8]) -> Option<Vec<u8>> {
+    let (mut i, mut keep, mut dropped) = (8usize, Vec::new(), false);
+    loop {
+        let len = usize::try_from(be32(b.get(i..i + 4)?)?).ok()?;
+        let end = i.checked_add(12)?.checked_add(len)?;
+        if end > b.len() {
+            return None;
+        }
+        let kind = b.get(i + 4..i + 8)?;
+        if PNG_META.contains(&kind) {
+            dropped = true;
+        } else {
+            keep.push((i, end));
+        }
+        i = end;
+        if kind == b"IEND" {
+            break;
+        }
+    }
+    if !dropped {
+        return None;
+    }
+    let mut out = b.get(..8)?.to_vec();
+    for (at, end) in keep {
+        out.extend_from_slice(b.get(at..end)?);
+    }
+    out.extend_from_slice(b.get(i..)?);
+    Some(out)
+}
+
+/// A WebP's chunks after `RIFF <size> WEBP`, each (fourcc, first byte, end with its pad byte);
+/// `None` when they do not read to the end (the last may lack its pad byte).
+fn webp_chunks(b: &[u8]) -> Option<Vec<([u8; 4], usize, usize)>> {
+    let (mut i, mut out) = (12usize, Vec::new());
+    while i < b.len() {
+        let cc: [u8; 4] = b.get(i..i + 4)?.try_into().ok()?;
+        let n: [u8; 4] = b.get(i + 4..i + 8)?.try_into().ok()?;
+        let size = usize::try_from(u32::from_le_bytes(n)).ok()?;
+        let body_end = i.checked_add(8)?.checked_add(size)?;
+        let end = body_end.checked_add(size % 2)?;
+        if end > b.len() {
+            if body_end == b.len() {
+                out.push((cc, i, body_end));
+                break;
+            }
+            return None;
+        }
+        out.push((cc, i, end));
+        i = end;
+    }
+    Some(out)
+}
+
+fn webp_strip(b: &[u8]) -> Option<Vec<u8>> {
+    let chunks = webp_chunks(b)?;
+    if !chunks.iter().any(|(cc, _, _)| WEBP_META.contains(&cc)) {
+        return None;
+    }
+    let mut out = b.get(..12)?.to_vec();
+    for (cc, at, end) in chunks {
+        if WEBP_META.contains(&&cc) {
+            continue;
+        }
+        let from = out.len();
+        out.extend_from_slice(b.get(at..end)?);
+        if &cc == b"VP8X" {
+            // the flags no longer say EXIF (0x08) or XMP (0x04) is there
+            if let Some(f) = out.get_mut(from + 8) {
+                *f &= !0x0c;
+            }
+        }
+    }
+    let size = u32::try_from(out.len() - 8).ok()?;
+    out.get_mut(4..8)?.copy_from_slice(&size.to_le_bytes());
+    Some(out)
+}
+
+/// `b` without what may say where or by what it was taken (9ad07 12-16 condition E): a JPEG's
+/// APP1 / APP13, a PNG's eXIf and text chunks, a WebP's EXIF and XMP (its VP8X flags told).
+/// `b` as it is when it has none, when its parts do not read, and for a GIF: never cut short.
+pub fn without_meta(b: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let stripped = match sniff(b) {
+        Some("image/jpeg") => jpeg_strip(b),
+        Some("image/png") => png_strip(b),
+        Some("image/webp") => webp_strip(b),
+        _ => None,
+    };
+    match stripped {
+        Some(v) if sniff(&v) == sniff(b) => std::borrow::Cow::Owned(v),
+        _ => std::borrow::Cow::Borrowed(b),
+    }
 }
 
 /// `md_` and 16 lowercase hex digits: the only names a picture has.
@@ -636,17 +867,31 @@ pub fn put(
     if mime.is_some_and(|m| m != kind) {
         return Err("type_mismatch");
     }
+    if too_big(bytes) {
+        return Err("too_many_pixels");
+    }
     let ext = ext_of(kind).ok_or("not_a_picture")?;
     crate::folders::ensure(dir).map_err(|_| "internal")?;
     let id = crate::sessions::new_id("md_").map_err(|_| "internal")?;
     let file = format!("{id}.{ext}");
-    write_new(dir, &file, bytes).map_err(|_| "internal")?;
-    prune(dir, &file, KEEP_COUNT, KEEP_BYTES);
+    write_new(dir, &file, &without_meta(bytes)).map_err(|_| "internal")?;
     Ok((id, kind))
 }
 
-/// Past `count` pictures or `bytes`, the oldest go; `keep` (the one just kept) never.
-pub fn prune(dir: &Path, keep: &str, count: usize, bytes: u64) {
+/// Past `count` files or `bytes`, the oldest go; never `keep` (the one just kept), one whose id
+/// is in `held` (on a post: neither counted nor taken), nor one kept less than [`YOUNG_SECS`]
+/// before `now`.
+pub fn prune(
+    dir: &Path,
+    keep: &str,
+    held: &std::collections::HashSet<String>,
+    now: std::time::SystemTime,
+    count: usize,
+    bytes: u64,
+) {
+    let young = now
+        .checked_sub(std::time::Duration::from_secs(YOUNG_SECS))
+        .unwrap_or(std::time::UNIX_EPOCH);
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -655,7 +900,7 @@ pub fn prune(dir: &Path, keep: &str, count: usize, bytes: u64) {
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
             let (id, ext) = name.split_once('.')?;
-            if !id_ok(id) || (ext_of_ext(ext).is_none() && ext != TEXT_EXT) {
+            if !id_ok(id) || (ext_of_ext(ext).is_none() && ext != TEXT_EXT) || held.contains(id) {
                 return None;
             }
             let m = std::fs::symlink_metadata(e.path()).ok()?;
@@ -670,13 +915,15 @@ pub fn prune(dir: &Path, keep: &str, count: usize, bytes: u64) {
         total = *len;
     }
     all.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    for (_, name, len) in all {
+    for (when, name, len) in all {
         if name == keep {
             continue;
         }
         if n < count && total + len <= bytes {
             n += 1;
             total += len;
+        } else if when > young {
+            // kept within the hour: may be on its way into a post; it stays, uncounted
         } else {
             let _ = std::fs::remove_file(dir.join(&name));
         }
@@ -777,7 +1024,6 @@ pub fn put_text(dir: &Path, text: &str) -> Result<String, &'static str> {
     let id = crate::sessions::new_id("md_").map_err(|_| "internal")?;
     let file = format!("{id}.{TEXT_EXT}");
     write_new(dir, &file, text.as_bytes()).map_err(|_| "internal")?;
-    prune(dir, &file, KEEP_COUNT, KEEP_BYTES);
     Ok(id)
 }
 
@@ -948,6 +1194,100 @@ fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
+/// [`prune`] `dir` after `file` was kept, leaving every picture on a post (9ad07 12-16
+/// condition E); when the posts are not read, nothing goes.
+async fn prune_after(st: &AppState, dir: PathBuf, file: String) {
+    let db = st.messages.clone();
+    let Ok(Ok(on_posts)) = tokio::task::spawn_blocking(move || db.media_on_posts()).await else {
+        return;
+    };
+    let held: std::collections::HashSet<String> = on_posts.into_iter().collect();
+    let now = std::time::SystemTime::now();
+    let _ = tokio::task::spawn_blocking(move || {
+        prune(&dir, &file, &held, now, KEEP_COUNT, KEEP_BYTES);
+    })
+    .await;
+}
+
+/// `GET /api/v1/media/{id}` (afb95 TABLE-chat-access-afb95-1216 §5): the picture `id` when a
+/// post carries it and the caller reads that post's words: the built-in page, or a carried
+/// pairing's page (both read every post). A user folder page (it reads a post's length and
+/// SHA-256 only), a preview, a seat's token or the start-up token: 403 (a seat is handed its
+/// pictures into its own folder). An id no post carries, or a file not there: 404, the same.
+/// The log has its id, length and SHA-256, never a byte of it.
+pub async fn read(
+    axum::extract::State(st): axum::extract::State<AppState>,
+    axum::Extension(c): axum::Extension<crate::guard::Caller>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    let page_only = || {
+        refuse(
+            StatusCode::FORBIDDEN,
+            "media_page_only",
+            "a picture is read by the built-in page",
+        )
+    };
+    let crate::guard::Caller::Page(page) = c else {
+        return page_only();
+    };
+    if page.preview || crate::seat_input::held_as_user_page(&page).await {
+        return page_only();
+    }
+    let gone = || refuse(StatusCode::NOT_FOUND, "media_not_found", "no such picture");
+    if !id_ok(&id) {
+        return gone();
+    }
+    let (db, i2) = (st.messages.clone(), id.clone());
+    let on_post = match tokio::task::spawn_blocking(move || db.post_with_media(&i2)).await {
+        Ok(Ok(p)) => p,
+        _ => {
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "the posts were not read",
+            )
+        }
+    };
+    if on_post.is_none() {
+        return gone();
+    }
+    let (dir, i2) = (media_dir(&crate::registry::data_of(&st)), id.clone());
+    let got = tokio::task::spawn_blocking(move || read_bytes(&dir, &i2))
+        .await
+        .ok()
+        .flatten();
+    let Some((kind, b)) = got else {
+        return gone();
+    };
+    tracing::info!(media_id = %id, bytes = b.len(), sha256 = %sha_hex(&b), "media read");
+    read_answer(kind, b)
+}
+
+/// The kept picture `id` in `dir` as the read route gives it: its kind by its bytes, and its
+/// bytes without its place and camera (one kept before they were taken out at the door, too).
+pub fn read_bytes(dir: &Path, id: &str) -> Option<(&'static str, Vec<u8>)> {
+    let (_, b) = find(dir, id)?;
+    let kind = sniff(&b)?;
+    Some((kind, without_meta(&b).into_owned()))
+}
+
+/// The read route's answer for a picture of `kind`: its bytes and the headers that keep a
+/// browser from guessing, running or keeping it.
+pub fn read_answer(kind: &'static str, b: Vec<u8>) -> Response {
+    use axum::http::header;
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, kind),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, READ_CSP),
+            (header::CACHE_CONTROL, READ_CACHE),
+        ],
+        b,
+    )
+        .into_response()
+}
+
 /// `media_put` (the caller has checked it is the built-in page in this pairing).
 pub async fn put_act(st: AppState, body: Value) -> Response {
     let o = body.as_object();
@@ -981,18 +1321,25 @@ pub async fn put_act(st: AppState, body: Value) -> Response {
     };
     let dir = media_dir(&crate::registry::data_of(&st));
     let mime = mime.map(str::to_owned);
+    let d2 = dir.clone();
     let got = tokio::task::spawn_blocking(move || {
-        let r = put(&dir, &bytes, mime.as_deref());
-        r.map(|(id, kind)| (id, kind, bytes.len()))
+        // what is kept, and so its length, is the picture without its place and camera
+        let len = without_meta(&bytes).len();
+        let r = put(&d2, &bytes, mime.as_deref());
+        r.map(|(id, kind)| (id, kind, len))
     })
     .await
     .unwrap_or(Err("internal"));
     match got {
-        Ok((id, kind, len)) => (
-            StatusCode::CREATED,
-            Json(json!({"media_id": id, "mime": kind, "bytes": len})),
-        )
-            .into_response(),
+        Ok((id, kind, len)) => {
+            let file = format!("{id}.{}", ext_of(kind).unwrap_or_default());
+            prune_after(&st, dir, file).await;
+            (
+                StatusCode::CREATED,
+                Json(json!({"media_id": id, "mime": kind, "bytes": len})),
+            )
+                .into_response()
+        }
         Err("too_large") => refuse(
             StatusCode::PAYLOAD_TOO_LARGE,
             "too_large",
@@ -1002,6 +1349,11 @@ pub async fn put_act(st: AppState, body: Value) -> Response {
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             c,
             "a picture is PNG, JPEG, WebP or GIF, and mime (when given) says the same",
+        ),
+        Err("too_many_pixels") => refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_many_pixels",
+            "a picture is at most 32768 pixels a side and 100 million in all",
         ),
         Err(_) => refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1056,9 +1408,13 @@ pub async fn text_put_act(st: AppState, body: Value) -> Response {
     let sha256 = sha_hex(text.as_bytes());
     let dir = media_dir(&crate::registry::data_of(&st));
     let words = text.to_owned();
-    let kept = tokio::task::spawn_blocking(move || put_text(&dir, &words))
+    let d2 = dir.clone();
+    let kept = tokio::task::spawn_blocking(move || put_text(&d2, &words))
         .await
         .unwrap_or(Err("internal"));
+    if let Ok(id) = &kept {
+        prune_after(&st, dir, format!("{id}.{TEXT_EXT}")).await;
+    }
     match kept {
         Ok(id) => (
             StatusCode::CREATED,
@@ -1084,6 +1440,134 @@ pub async fn text_put_act(st: AppState, body: Value) -> Response {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use std::collections::HashSet;
+
+    /// A PNG of `w` × `h` with an IHDR, one text chunk saying `GPS`, and IEND.
+    fn png_with_text(w: u32, h: u32) -> Vec<u8> {
+        let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+        let chunk = |b: &mut Vec<u8>, kind: &[u8], data: &[u8]| {
+            b.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            b.extend_from_slice(kind);
+            b.extend_from_slice(data);
+            b.extend_from_slice(&[0, 0, 0, 0]);
+        };
+        let mut ihdr = w.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        chunk(&mut b, b"IHDR", &ihdr);
+        chunk(&mut b, b"tEXt", b"GPS\0 25.03N");
+        chunk(&mut b, b"IDAT", b"pixels");
+        chunk(&mut b, b"IEND", b"");
+        b
+    }
+
+    /// 9ad07 12-16 condition E: what may say where or by what a picture was taken is taken out
+    /// of a JPEG, a PNG and a WebP, the rest kept byte for byte; one whose parts do not read is
+    /// kept as it is.
+    #[test]
+    fn a_pictures_place_and_camera_are_taken_out_and_the_rest_kept() {
+        // JPEG: SOI, APP0, APP1 (Exif), SOF0 (3 × 2), SOS, its scan, EOI
+        let mut jpg = vec![0xff, 0xd8];
+        jpg.extend_from_slice(&[0xff, 0xe0, 0x00, 0x06, b'J', b'F', b'I', b'F']);
+        jpg.extend_from_slice(&[
+            0xff, 0xe1, 0x00, 0x0a, b'E', b'x', b'i', b'f', 0, 0, b'G', b'P',
+        ]);
+        jpg.extend_from_slice(&[0xff, 0xc0, 0x00, 0x0b, 8, 0, 2, 0, 3, 1, 1, 0x11, 0]);
+        jpg.extend_from_slice(&[0xff, 0xda, 0x00, 0x02, 0x12, 0x34, 0xff, 0xd9]);
+        assert_eq!(size_of(&jpg), Some((3, 2)), "reason: jpeg_size");
+        let out = without_meta(&jpg).into_owned();
+        assert!(!out.windows(4).any(|w| w == b"Exif"), "reason: exif_kept");
+        let mut want = jpg[..10].to_vec();
+        want.extend_from_slice(&jpg[22..]);
+        assert_eq!(out, want, "reason: jpeg_rest_changed");
+
+        let png = png_with_text(4, 5);
+        assert_eq!(size_of(&png), Some((4, 5)), "reason: png_size");
+        let out = without_meta(&png).into_owned();
+        assert!(
+            !out.windows(3).any(|w| w == b"GPS"),
+            "reason: png_text_kept"
+        );
+        assert!(
+            out.windows(4).any(|w| w == b"IDAT"),
+            "reason: png_pixels_gone"
+        );
+        assert_eq!(out.len(), png.len() - 23, "reason: png_rest_changed");
+
+        // WebP: VP8X saying EXIF (0x08), its EXIF chunk (odd: one pad byte)
+        let mut webp = b"RIFF\0\0\0\0WEBP".to_vec();
+        webp.extend_from_slice(b"VP8X");
+        webp.extend_from_slice(&10u32.to_le_bytes());
+        webp.extend_from_slice(&[0x08, 0, 0, 0, 6, 0, 0, 7, 0, 0]);
+        webp.extend_from_slice(b"EXIF");
+        webp.extend_from_slice(&3u32.to_le_bytes());
+        webp.extend_from_slice(b"GPS\0");
+        let n = u32::try_from(webp.len() - 8).unwrap();
+        webp[4..8].copy_from_slice(&n.to_le_bytes());
+        assert_eq!(size_of(&webp), Some((7, 8)), "reason: webp_size");
+        let out = without_meta(&webp).into_owned();
+        assert_eq!(out.len(), 30, "reason: webp_exif_kept");
+        assert_eq!(out[20], 0, "reason: webp_flag_kept");
+        assert_eq!(out[4..8], 22u32.to_le_bytes(), "reason: webp_riff_size");
+
+        // parts that do not read, a GIF, one with nothing to take: as they are
+        for b in [png(16), b"GIF89a\x01\x00\x01\x00".to_vec(), out.clone()] {
+            assert!(
+                matches!(without_meta(&b), std::borrow::Cow::Borrowed(x) if x == &b[..]),
+                "reason: changed_what_had_none"
+            );
+        }
+    }
+
+    /// A picture kept before its place was taken out at the door is read back without it.
+    #[test]
+    fn a_picture_kept_before_is_read_back_without_its_place() {
+        let d = tempfile::tempdir().unwrap();
+        let id = "md_00000000000000b1";
+        std::fs::write(d.path().join(format!("{id}.png")), png_with_text(4, 5)).unwrap();
+        let (kind, b) = read_bytes(d.path(), id).unwrap();
+        assert_eq!(kind, "image/png");
+        assert!(!b.windows(3).any(|w| w == b"GPS"), "reason: old_place_read");
+        assert!(
+            b.windows(4).any(|w| w == b"IDAT"),
+            "reason: old_pixels_gone"
+        );
+    }
+
+    /// A picture whose header says more than 32768 a side or 100 million pixels is refused; a
+    /// header that does not read is not refused for it.
+    #[test]
+    fn a_picture_too_many_pixels_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(
+            !too_big(&png_with_text(5120, 2880)),
+            "reason: screenshot_refused"
+        );
+        assert!(
+            too_big(&png_with_text(SIDE_MAX + 1, 1)),
+            "reason: side_taken"
+        );
+        assert!(
+            too_big(&png_with_text(10_001, 10_000)),
+            "reason: pixels_taken"
+        );
+        assert!(
+            too_big(b"GIF89a\xff\xff\xff\xff"),
+            "reason: gif_pixels_taken"
+        );
+        assert!(!too_big(&png(16)), "reason: unread_header_refused");
+        assert_eq!(
+            put(d.path(), &png_with_text(SIDE_MAX + 1, 1), None),
+            Err("too_many_pixels")
+        );
+        // the one kept has no text chunk
+        let (id, _) = put(d.path(), &png_with_text(4, 5), None).unwrap();
+        let (_, kept) = find(d.path(), &id).unwrap();
+        assert!(
+            !kept.windows(3).any(|w| w == b"GPS"),
+            "reason: kept_with_place"
+        );
+    }
 
     fn png(n: usize) -> Vec<u8> {
         let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
@@ -1196,7 +1680,8 @@ mod tests {
         }
         std::fs::write(dir.join("other.txt"), "x").unwrap();
         // the oldest is the one just kept (a clock that went back): it stays
-        prune(dir, &names[0], 3, 1000);
+        let (none, now) = (HashSet::new(), std::time::SystemTime::now());
+        prune(dir, &names[0], &none, now, 3, 1000);
         let left = |dir: &Path| {
             let mut v: Vec<String> = std::fs::read_dir(dir)
                 .unwrap()
@@ -1217,15 +1702,75 @@ mod tests {
             "reason: count_limit"
         );
         // bytes: 25 keep the new one and the newest other only
-        prune(dir, &names[0], 10, 25);
+        prune(dir, &names[0], &none, now, 10, 25);
         assert_eq!(
             left(dir),
             vec![names[0].clone(), names[4].clone(), "other.txt".into()],
             "reason: bytes_limit"
         );
         // within both: nothing goes
-        prune(dir, &names[0], 2, 20);
+        prune(dir, &names[0], &none, now, 2, 20);
         assert_eq!(left(dir).len(), 3, "reason: within_limits");
+    }
+
+    /// 9ad07 12-16 condition E: a picture on a post is never pruned, however old and however
+    /// far past the limits, nor counted; one kept within the hour stays too; the rest go.
+    #[test]
+    fn a_picture_on_a_post_or_kept_within_the_hour_is_never_pruned() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        let now = std::time::SystemTime::now();
+        let old = now - std::time::Duration::from_secs(YOUNG_SECS + 60);
+        let young = now - std::time::Duration::from_secs(YOUNG_SECS - 60);
+        let mk = |n: &str, when: std::time::SystemTime| {
+            let f = std::fs::File::create(dir.join(n)).unwrap();
+            f.set_len(10).unwrap();
+            f.set_modified(when).unwrap();
+        };
+        let (posted, loose, fresh, kept) = (
+            "md_00000000000000a1",
+            "md_00000000000000a2",
+            "md_00000000000000a3",
+            "md_00000000000000a4",
+        );
+        mk(
+            &format!("{posted}.png"),
+            old - std::time::Duration::from_secs(60),
+        );
+        mk(&format!("{loose}.png"), old);
+        mk(&format!("{fresh}.png"), young);
+        mk(&format!("{kept}.png"), now);
+        let held: HashSet<String> = [posted.to_owned()].into();
+        // nothing but the one just kept fits: the posted and the fresh stay, the loose goes
+        prune(dir, &format!("{kept}.png"), &held, now, 1, 1000);
+        let mut left: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            vec![
+                format!("{posted}.png"),
+                format!("{fresh}.png"),
+                format!("{kept}.png")
+            ],
+            "reason: posted_or_fresh_pruned"
+        );
+        // the posted one is not counted: with room for two, the fresh one is not pushed out
+        prune(dir, &format!("{kept}.png"), &held, now, 2, 1000);
+        assert_eq!(
+            std::fs::read_dir(dir).unwrap().count(),
+            3,
+            "reason: posted_counted"
+        );
+        // once its post is gone (held no more) and it is old, it goes
+        prune(dir, &format!("{kept}.png"), &HashSet::new(), now, 2, 1000);
+        assert!(
+            !dir.join(format!("{posted}.png")).exists(),
+            "reason: unposted_kept"
+        );
     }
 
     #[test]
@@ -1630,7 +2175,16 @@ mod tests {
         let a = put_text(&dir, "一").unwrap();
         let (p, _) = put(&dir, &png(2), None).unwrap();
         let b = put_text(&dir, "二").unwrap();
-        prune(&dir, &format!("{b}.txt"), 2, KEEP_BYTES);
+        // an hour on: none is young any more
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(YOUNG_SECS + 60);
+        prune(
+            &dir,
+            &format!("{b}.txt"),
+            &HashSet::new(),
+            later,
+            2,
+            KEEP_BYTES,
+        );
         let left = files_in(&dir);
         assert_eq!(left.len(), 2, "reason: texts_not_counted {left:?}");
         assert!(left.contains(&format!("{b}.txt")), "reason: just_kept_gone");

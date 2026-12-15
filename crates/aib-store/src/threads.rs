@@ -130,6 +130,18 @@ const THREAD_COLS: &str = "thread_id, node, title, opened_by, created, created_u
 /// At most this many threads come back from [`MessageDb::search_threads`].
 pub const SEARCH_MAX: usize = 500;
 
+/// The ids in every post's `media` (a post: a row to its own thread). An item that is not JSON
+/// has none (`json_each` of it would fail the whole read).
+const MEDIA_ON_POSTS: &str = "SELECT DISTINCT j.value FROM messages m,
+     json_each(CASE WHEN json_valid(m.item) THEN m.item ELSE '{}' END, '$.media') j
+     WHERE m.to_key = m.thread_id AND j.type = 'text'";
+
+/// The newest post whose `media` has `?1`.
+const POST_WITH_MEDIA: &str = "SELECT m.thread_id, m.message_id FROM messages m,
+     json_each(CASE WHEN json_valid(m.item) THEN m.item ELSE '{}' END, '$.media') j
+     WHERE m.to_key = m.thread_id AND j.type = 'text' AND j.value = ?1
+     ORDER BY m.created_unix DESC, m.message_id DESC LIMIT 1";
+
 /// A thread [`MessageDb::search_threads`] found: where it matched first (`title`, `member`,
 /// `body`) and, for `body`, the post (message id, text).
 #[derive(Debug, Clone, PartialEq)]
@@ -858,6 +870,27 @@ impl MessageDb {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The picture ids on posts, of every thread there is (`media` in a post's item; 9ad07 12-16
+    /// condition E: a picture on a post is never pruned while its thread is there).
+    pub fn media_on_posts(&self) -> Result<Vec<String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(MEDIA_ON_POSTS)?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The post (thread id, message id) that carries the picture `media_id`, the newest when
+    /// more than one does (afb95 TABLE-chat-access §5: only a picture on a post is read back).
+    pub fn post_with_media(&self, media_id: &str) -> Result<Option<(String, String)>> {
+        let c = self.read()?;
+        let got = c
+            .query_row(POST_WITH_MEDIA, params![media_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        Ok(got)
     }
 
     /// Put (`on`) or take back a reaction; `true` when a row was added or removed (putting one

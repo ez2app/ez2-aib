@@ -456,6 +456,8 @@ pub const GET_READS: &[&str] = &[
     // AIB plugin spec v1 r2 §3.2: the samples kept in memory, read only (the switch's "auto"
     // is decided by the heartbeat act, never here)
     crate::guard::PLUGIN_DATA,
+    // afb95 TABLE-chat-access §5: a picture on a post, read only
+    crate::guard::MEDIA,
 ];
 /// The GET routes that run while dry with their side write skipped (ebab8 23:20 / 23:29 (a),
 /// 3e53b 23:29 C2 C3; the page shows them on opening, fc7f9 23:24): `tree` (the outside-write

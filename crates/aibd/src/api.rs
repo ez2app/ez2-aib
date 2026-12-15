@@ -118,7 +118,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         DEV_FLOW_PROJECT_TREE, DEV_FLOW_PROJECT_WAITING, DEV_FLOW_PROJECT_WAITS,
         DEV_FLOW_RESOURCES, DEV_FLOW_RULEBOOK, DEV_FLOW_RULEBOOKS, DEV_FLOW_RULEBOOK_CHANGES,
         DEV_FLOW_RULEBOOK_CONNECT, DEV_FLOW_RULEBOOK_GRAPH, DEV_FLOW_RULEBOOK_PROMPT, DOC, EVENTS,
-        EVENTS_STREAM, FILE, FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN,
+        EVENTS_STREAM, FILE, FLOWS, GUIDE, HEALTH, HOST, HOSTS, MEDIA, METRICS, NODE, NODES_PLAN,
         NODE_ASSIGNMENTS, NODE_PREVIEW_TREE, NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE,
         PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
         PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, PLUGIN_DATA, POWER, PREFS, PREVIEW,
@@ -167,6 +167,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         NODE_PREVIEW_TREE => get(crate::preview_tree::tree).fallback(nope),
         PREVIEW_UP => get(crate::preview_tree::up_tree).fallback(nope),
         DOC => get(crate::docs::read).fallback(nope),
+        MEDIA => get(crate::media::read).fallback(nope),
         SEARCH => get(crate::search::search).fallback(nope),
         PREVIEW => get(crate::preview::status).fallback(nope),
         PREVIEW_SWAP => get(crate::preview_swap::state)

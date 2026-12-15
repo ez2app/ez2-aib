@@ -151,6 +151,8 @@ pub const NODE_PREVIEW_TREE: &str = "/api/v1/nodes/{id}/preview-tree";
 /// The same tree in 043dd's page shape (`?node=<id>`).
 pub const PREVIEW_UP: &str = "/api/v1/preview_up";
 pub const DOC: &str = "/api/v1/doc";
+/// A picture on a post, read back by the built-in page (afb95 TABLE-chat-access-afb95-1216 §5).
+pub const MEDIA: &str = "/api/v1/media/{id}";
 /// §18 search (a9136 IFACE-search-a9136-1118).
 pub const SEARCH: &str = "/api/v1/search";
 /// §20 / §20b 預覽清單 (a9136 DESIGN-preview-a9136-1118; Andy 23:2x 不能寫死一個).
@@ -287,6 +289,7 @@ pub const ROUTES: &[&str] = &[
     NODE_PREVIEW_TREE,
     PREVIEW_UP,
     DOC,
+    MEDIA,
     SEARCH,
     PREVIEW,
     PREVIEW_SWAP,

@@ -34,8 +34,8 @@ un '    text_refused(&words).is_none().then_some((file, words))' \
    '    (text_refused(&words).is_none() || !words.is_empty()).then_some((file, words))' \
    a_long_text_is_kept_whole_under_aibds_name_up_to_two_mib_without_nul
 # TP6 the long texts are not counted against the limits
-un '            if !id_ok(id) || (ext_of_ext(ext).is_none() && ext != TEXT_EXT) {' \
-   '            if !id_ok(id) || ext_of_ext(ext).is_none() {' \
+un '            if !id_ok(id) || (ext_of_ext(ext).is_none() && ext != TEXT_EXT) || held.contains(id) {' \
+   '            if !id_ok(id) || ext_of_ext(ext).is_none() || held.contains(id) {' \
    long_texts_go_with_the_pictures_past_the_limits
 # TP7 (LP4) a long text goes to 附圖
 un '    let into = AttachDir::open(seat_dir, TEXT_DIR).map_err(|_| "seat_folder")?;' \
