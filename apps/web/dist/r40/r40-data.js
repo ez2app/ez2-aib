@@ -72,7 +72,7 @@
   const projects = (b, bd) => {
     const B = boardMap(bd), ever = hasEver(B);
     return ((b && b.projects) || []).map((p) => { const r = B && B.get(String(p.id)), n = new Set(((r && r.ai_ever) || []).map((x) => seatOf(x && x.seat)).filter(Boolean)).size;
-      return { id: String(p.id), t: String(p.name || ''), d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: ever ? (n ? String(n) : '') : DASH }; });
+      return { id: String(p.id), t: String(p.name || ''), d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, o: (r && Date.parse(r.last_at || '')) || 0, k: ever ? (n ? String(n) : '') : DASH }; });
   };
   // 一位 AI(人格)做過哪些專案(原 R40_TODO people.hist):看板每列 ai_ever 的席 → 那一席的人格(seats?all=1);[專案 id, 時間, 席五碼],新到舊。
   //   persona_name 可能是 null:這裡照席的人格對，不用名字也不用席碼頂(18992)
@@ -112,9 +112,39 @@
       // 排法照 r40b 的 data.py(aeb5c VERIFY-r40-0 M3):席 = 在跑的先、再新到舊,取 4 席;人 = 有在跑的席先、再新到舊、再名字
       const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t)).slice(0, 4);
       // w(39ac5 12-15,q_25a88):這位的席裡現在不能直接用的 {席五碼: 白話原因};專案頁勾了專案、AI 頁把那個專案的席排最上時，有原因的照排、不預勾
+      // 最近開過(39ac5 12-16,DESIGN-r40-pick-recent):personas 的 last_open_at(18992;這位任一席最近一次開始工作,null = 沒開過);
+      //   舊 aibd 沒有這個鍵 ⇒ 退回各席 updated_at 最新的那筆,of = true(卡片寫「最近更新」,滑過說「這是最後更新時間」)
+      const has = Object.prototype.hasOwnProperty.call(p, 'last_open_at'), o = has ? Date.parse(p.last_open_at || '') || 0 : at;
       const w = {}; for (const s of seats) if (s.persona && s.persona.uid === p.uid) { const y = seatWhy(s); if (y) w[code(s.seat_id)] = y; }
-      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: hist(bd, seats, p.uid), w };
+      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: hist(bd, seats, p.uid), w, o, od: o ? fmt(new Date(o).toISOString()) : '', of: !has };
     }).sort((a, b) => (b.s.some((x) => x.on) - a.s.some((x) => x.on)) || (b.at - a.at) || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0));
+  }
+  // 釘選(39ac5 12-16,DESIGN-r40-pick-recent;18992):AI 頁、專案頁各一份,存 aibd 的頁面設定 pins_ai / pins_project(act prefs_set 帶 expected_revision)。
+  //   讀到 revision 0 而且是空的:把這個瀏覽器的舊釘選(aib-newuser-pins)搬過去一次(409 = 別的分頁搬過了,照 aibd 的);之後不再寫 localStorage。
+  //   舊 aibd(GET prefs/pins_* 讀不到):AI 頁照舊存這個瀏覽器;專案頁的釘選只留在這一頁(舊 aibd 沒地方放)
+  const PIN_OLD = 'aib-newuser-pins';
+  const PINS = { ai: { v: [], rev: 0, srv: false, q: Promise.resolve() }, project: { v: [], rev: 0, srv: false, q: Promise.resolve() } };
+  const pinOld = () => { try { const v = JSON.parse(localStorage.getItem(PIN_OLD) || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch (e) { return []; } };
+  const pinGet = async (k) => { const j = await get('/api/v1/prefs/pins_' + k); if (!j || j.name !== 'pins_' + k || !Array.isArray(j.value) || !Number.isFinite(j.revision)) throw new Error('pins_' + k); return j; };
+  const pinTake = (P, j) => { P.v = j.value.map(String); P.rev = j.revision; P.srv = true; };
+  async function pinLoad() {
+    await Promise.all(['ai', 'project'].map(async (k) => {
+      const P = PINS[k];
+      let j; try { j = await pinGet(k); } catch (e) { if (k === 'ai') P.v = pinOld(); return; }
+      pinTake(P, j);
+      const was = k === 'ai' && !j.revision && !j.value.length ? pinOld() : [];
+      if (!was.length) return;
+      try { const r = await act({ type: 'prefs_set', name: 'pins_ai', expected_revision: 0, value: was }); P.v = was; P.rev = Number(r.revision) || 1; } catch (e) {
+        if (e.status === 409) { try { pinTake(P, await pinGet(k)); } catch (x) { /* 讀不到就先用剛才那份 */ } } else P.v = was; // 存不進去(403 等):這一頁先照舊的排,下次再搬
+      }
+    }));
+  }
+  // 存:照順序一筆一筆送;revision 不對(別的分頁改過)⇒ 重讀 revision 再送一次這一頁的(本人剛按的為準)
+  function pinSave(k, v) {
+    const P = PINS[k]; if (!P) return; P.v = v.map(String);
+    if (!P.srv) { if (k === 'ai') try { localStorage.setItem(PIN_OLD, JSON.stringify(P.v)); } catch (e) { /* 存不了就只留在這一頁 */ } return; }
+    const val = P.v.slice(), put = () => act({ type: 'prefs_set', name: 'pins_' + k, expected_revision: P.rev, value: val }).then((r) => { P.rev = Number(r.revision) || P.rev + 1; });
+    P.q = P.q.then(put).catch(async (e) => { if (e.status !== 409) throw e; P.rev = (await pinGet(k)).revision; return put(); }).catch((e) => console.warn('r40: 釘選沒存進 AIB', e));
   }
   // K3:brains → {uid: name}
   const brains = (b) => Object.fromEntries(((b && b.brains) || []).map((x) => [String(x.uid), String(x.name || x.uid)]));
@@ -131,10 +161,13 @@
     flowTree: () => FT,
     flowRow: () => FROW,
     flowPj: (no) => FPJ[no] || '',
+    // 釘選(外框的 PIN / PINP 從這裡拿一份、改了交回來)
+    pins: (k) => (PINS[k] ? PINS[k].v.slice() : []),
+    pinSave,
     // 還沒接上的格子:畫「—」,按下去跳一行
     todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${TODO_TEXT['zh-TW']}">${DASH}</span>` : ''),
     isTodo: (key) => !!R40_TODO[key],
-    _conv: { projects, people, brains, flowGroup, flowRow }, // ws-static 在 vm 裡實跑這幾支
+    _conv: { projects, people, brains, flowGroup, flowRow, pinLoad, PINS }, // ws-static 在 vm 裡實跑這幾支
   };
   window.r40data = api;
 
@@ -227,7 +260,7 @@
     const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
     const r = await fetch('/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; throw e; } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
+    if (!r.ok) { const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; e.status = r.status; throw e; } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
     return j;
   };
   /** 五碼 → 完整 seat_id:畫面照 r40b 顯示五碼,送出時換回完整的(對話層也讀這張) */
@@ -451,6 +484,7 @@
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
     api._pj = pj;
     FROW = flowRow(bd);
+    await pinLoad();
     api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj, bd), people: people(pe, se, ss, bd), brains: brains(br) };
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
     api.real = api.D.people.some((a) => a.s.length) || api.D.projects.length > 0;

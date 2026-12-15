@@ -13500,7 +13500,7 @@ lateChecks.push((async () => {
     // 9ad07 12-15 記憶體:流程頁按 × 拿掉的預覽圖當場 revoke(送出的還掛在記錄上，不收);createObjectURL 只有這一處
     { const fj = r('flow.js'); ok(fj.includes('q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}') && fj.split('URL.createObjectURL(').length === 2 && fj.split('URL.revokeObjectURL(').length === 2, 'reason: r40_flow_att_revoked'); }
     ok(r('shell.js').includes('<span>${esc(d.n)}.${i+1} ${esc(x)}</span>') && !r('shell.js').includes('${d.n}.'), 'reason: r40_flow_list_esc'); }
-  ok(r('shell.js').includes("(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p.d.slice(0,16))") && r('shell.js').includes("${p.id==='aiflow'?(p.k==='—'?r40data.todo('flow.date'):'共 '+p.k+' 個任務'):(p.k==='—'?r40data.todo('proj.count'):p.k)+' 位 AI 做過'}"), 'reason: r40_todo_marked_proj');
+  ok(r('shell.js').includes("(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):`<span class=\"lo num\">${p.d}</span>`)") && r('shell.js').includes("${p.id==='aiflow'?(p.k==='—'?r40data.todo('flow.date'):'共 '+p.k+' 個任務'):(p.k==='—'?r40data.todo('proj.count'):p.k)+' 位 AI 做過'}"), 'reason: r40_todo_marked_proj');
   ok(/\n:root\{--bar:0px\}\n/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_no_toolbar_gap');
   ok(r('shell.js').includes("<dd>${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>") && r('shell.js').includes("安裝於 ${VN.at||r40data.todo('ver.at')}") && !r('shell.js').includes(":'還沒設'}</dd><dt>最近"), 'reason: r40_todo_marked_people');
   { const sh = r('shell.js'), rd = r('r40-data.js');
@@ -13725,6 +13725,53 @@ lateChecks.push((async () => {
       ok(one && keepOff && swap && multi && none, 'reason: r40_pj_ai_auto ' + JSON.stringify({ one, keepOff, swap, multi, none, on: on(), ids: ids() }));
       ok(sh.includes('function ai(){pjAuto();') && sh.includes('L=find?all:all.filter(a=>!PIN.includes(a.u)&&!PU.has(a.u))') && sh.includes('P=pinned().filter(a=>!PU.has(a.u))') && sh.includes('<div class="cards" id="pjai">${PJ.map(cardP).join(\'\')}</div><hr class="pjhr">') && sh.includes("t.checked?s.add(k):s.delete(k);if(d.ai)S.auto?.delete(k);draw()}"), 'reason: r40_pj_ai_section');
       ok(sh.includes("${S.ps.size>1?esc(T(x.pid))+' 的':'這個專案的'}${x.why?' · '+esc(x.why)+',沒有預勾':''}") && /\n\.pjhr\{border:0;border-top:1px solid var\(--line\)/.test(r('r40-extra.css')), 'reason: r40_pj_ai_tag'); }
+    // 39ac5 12-16(DESIGN-r40-pick-recent,r40-split S33):最近開過 = personas 的 last_open_at;舊 aibd 沒這個鍵退回各席 updated_at(of = true)
+    { const lo = C.people({ personas: [{ uid: 'o1', last_open_at: '2026-12-16T00:07:21Z' }, { uid: 'o2', last_open_at: null }, { uid: 'o3' }] },
+        { seats: ['o1', 'o2', 'o3'].map((u, i) => ({ seat_id: 'seat_' + u + '000', state: 'IDLE', persona: { uid: u }, updated_at: '2026-12-1' + i + 'T00:00:00Z' })) }, null);
+      const g = (u) => lo.find((x) => x.u === u);
+      ok(g('o1').o === Date.parse('2026-12-16T00:07:21Z') && /^2026-12-16 \d\d:07:21$/.test(g('o1').od) && !g('o1').of && g('o2').o === 0 && g('o2').od === '' && !g('o2').of
+        && g('o3').o === Date.parse('2026-12-12T00:00:00Z') && g('o3').of === true, 'reason: r40_people_last_open ' + JSON.stringify(lo.map((x) => [x.u, x.o, x.od, x.of]))); }
+    // 三區清單在 vm 裡實跑:釘選只佔一行、最近照時間新到舊、其他照名字、每區自己的頁
+    { const sh = r('shell.js'), i = sh.indexOf('const ZP={},ZC={}'), j = sh.indexOf('\nconst ZRO=', i);
+      const zb = { innerWidth: 1400 }; vm.createContext(zb); vm.runInContext(sh.slice(i, j) + '\nthis.zones = zones; this.ZP = ZP; this.ZC = ZC; this.zList = zList;', zb);
+      const it = (u, o) => ({ u, n: u, o }), pins = ['p1', 'p2', 'p3', 'p4', 'p5'].map((u) => it(u, 9)), list = [it('c', 0), it('r1', 10), it('r5', 50), it('a', 0), it('r3', 30), it('r2', 20), it('r4', 40), it('r6', 60), it('r7', 70), it('b', 0)];
+      zb.ZC.a = 3; const Z = zb.zones('a', { pins, list, t: (x) => x.o, nm: (x) => x.n }), us = (L) => L.map((x) => x.u).join();
+      ok(Z.pin.now.length === 3 && us(Z.pin.now) === 'p1,p2,p3' && Z.pin.nav.includes('1 / 2') && Z.pin.nav.includes('data-zpg="a.pin"'), 'reason: r40_zone_pin_one_row ' + us(Z.pin.now));
+      ok(us(Z.rec.L) === 'r7,r6,r5,r4,r3,r2,r1' && us(Z.rec.now) === 'r7,r6,r5,r4,r3,r2' && Z.rec.nav.includes('1 / 2'), 'reason: r40_zone_recent_by_time ' + us(Z.rec.L));
+      ok(us(Z.oth.L) === 'a,b,c' && !Z.oth.nav, 'reason: r40_zone_rest_by_name ' + us(Z.oth.L));
+      zb.ZP['a.rec'] = 1; const Z2 = zb.zones('a', { pins, list: list.concat(['d', 'e', 'f', 'g'].map((u) => it(u, 0))), t: (x) => x.o, nm: (x) => x.n });
+      ok(us(Z2.rec.now) === 'r1' && us(Z2.oth.now) === 'a,b,c,d,e,f' && us(Z2.pin.now) === 'p1,p2,p3', 'reason: r40_zone_pages_apart ' + us(Z2.oth.now));
+      zb.ZC.a = 5; zb.ZP['a.rec'] = 0; const Z3 = zb.zones('a', { pins, list, t: (x) => x.o, nm: (x) => x.n });
+      ok(Z3.pin.now.length === 5 && !Z3.pin.nav && Z3.rec.now.length === 7, 'reason: r40_zone_cols_from_width');
+      zb.ZC.a = 3; zb.ZP['a.rec'] = 1; zb.zones('a', { pins, list, t: (x) => x.o, nm: (x) => x.n }); zb.ZC.a = 1; const Z4 = zb.zones('a', { pins, list, t: (x) => x.o, nm: (x) => x.n });
+      ok(us(Z4.rec.now) === 'r1' && Z4.rec.nav.includes('4 / 4'), 'reason: r40_zone_cols_keep_place ' + us(Z4.rec.now) + Z4.rec.nav.replace(/<[^>]+>/g, ''));
+      // 外框:AI 頁、專案頁都用這套;已釘選的不進最近;卡片直接寫時間;欄數照量到的(ResizeObserver,沒有輪詢)
+      ok(sh.includes("const Z=find?null:zones('a',{pins:P,list:L,t:a=>a.o,nm:a=>a.n})") && sh.includes('L=find?all:all.filter(a=>!PIN.includes(a.u)&&!PU.has(a.u))') && sh.includes("${Z?zList(Z,'a',card,{cls:'cards',rid:'recent',oid:'rest',") && sh.includes("Z=zones('p',{pins:P,list:L.filter(p=>!PINP.includes(p.id)),"), 'reason: r40_zone_pin_not_recent');
+      ok(sh.includes("<div class=\"lo num\"${a.of?' title=\"這是最後更新時間\"':''}>${a.od?(a.of?'最近更新 ':'最近開過 ')+a.od:'還沒開過'}</div>") && !sh.includes('<dt>最近</dt>'), 'reason: r40_card_last_open');
+      ok(sh.includes('const ZRO=window.ResizeObserver?new ResizeObserver(') && sh.includes('catch{}}tick();zWatch()}') && sh.includes('else if(d.zpg){ZP[d.zpg]=+d.to;draw()}') && !/setInterval\([^)]*zWatch|setInterval\([^)]*ZC/.test(sh), 'reason: r40_zone_resize_observer');
+      ok(sh.indexOf('<div class="pins" id="pins">') < sh.indexOf('<div class="cards" id="pjai">') && sh.indexOf('<div class="cards" id="pjai">') < sh.indexOf("${Z?zList(Z,'a',card,"), 'reason: r40_zone_project_under_pins'); }
+    // 釘選存 aibd 的頁面設定(pins_ai / pins_project);舊釘選搬一次;外框與 r40-data 都不再寫 localStorage(舊 aibd 才照舊)
+    lateChecks.push((async () => { const sh = r('shell.js'), LS = {}, sent = []; box.console.warn = () => {};
+      box.localStorage = { getItem: (k) => (k in LS ? LS[k] : null), setItem: (k, v) => { LS[k] = String(v); sent.push('ls:' + k); }, removeItem: (k) => { delete LS[k]; } };
+      const run = async (srv, rev0, conflict) => { const db = { pins_ai: { v: [], rev: rev0 }, pins_project: { v: ['p9'], rev: 4 } }; sent.length = 0; LS['aib-newuser-pins'] = '["u1","u2"]';
+        box.fetch = async (u, o) => { const m = /prefs\/(pins_\w+)$/.exec(u);
+          if (m) { if (!srv) return { ok: false, status: 404, json: async () => ({}) }; const d = db[m[1]]; return { ok: true, status: 200, json: async () => ({ name: m[1], value: d.v, revision: d.rev }) }; }
+          if (u === '/api/v1/act') { const b = JSON.parse(o.body); sent.push(b.type + ':' + b.name + '@' + b.expected_revision + '=' + b.value.join('/')); const d = db[b.name];
+            if (conflict && conflict.n-- > 0) { d.rev += 1; return { ok: false, status: 409, json: async () => ({ code: 'revision_mismatch' }) }; }
+            if (b.expected_revision !== d.rev) return { ok: false, status: 409, json: async () => ({ code: 'revision_mismatch' }) };
+            d.v = b.value; d.rev += 1; return { ok: true, status: 200, json: async () => ({ name: b.name, value: d.v, revision: d.rev }) }; }
+          return { ok: false, status: 404, json: async () => ({}) }; };
+        for (const k of ['ai', 'project']) Object.assign(C.PINS[k], { v: [], rev: 0, srv: false, q: Promise.resolve() });
+        await C.pinLoad(); const ai0 = box.r40data.pins('ai').join(), pj0 = box.r40data.pins('project').join();
+        box.r40data.pinSave('ai', ['u2', 'u3']); box.r40data.pinSave('project', ['p9', 'p1']); await C.PINS.ai.q; await C.PINS.project.q;
+        return { ai0, pj0, sent: sent.slice(), db: db.pins_ai.v.join() + '|' + db.pins_project.v.join(), ls: LS['aib-newuser-pins'] }; };
+      const n = await run(true, 0), m = await run(true, 3), c = await run(true, 7, { n: 1 }), o = await run(false, 0);
+      ok(n.ai0 === 'u1,u2' && n.pj0 === 'p9' && n.sent.join() === 'prefs_set:pins_ai@0=u1/u2,prefs_set:pins_ai@1=u2/u3,prefs_set:pins_project@4=p9/p1' && n.db === 'u2,u3|p9,p1' && n.ls === '["u1","u2"]', 'reason: r40_pins_to_aibd ' + JSON.stringify(n));
+      ok(m.ai0 === '' && m.sent.join() === 'prefs_set:pins_ai@3=u2/u3,prefs_set:pins_project@4=p9/p1', 'reason: r40_pins_moved_once ' + JSON.stringify(m));
+      ok(c.sent.filter((x) => x.includes('pins_ai')).join() === 'prefs_set:pins_ai@7=u2/u3,prefs_set:pins_ai@8=u2/u3' && c.db.startsWith('u2,u3|'), 'reason: r40_pins_409_reread ' + JSON.stringify(c));
+      ok(o.ai0 === 'u1,u2' && o.pj0 === '' && o.sent.join() === 'ls:aib-newuser-pins' && o.ls === '["u2","u3"]', 'reason: r40_pins_old_aibd ' + JSON.stringify(o));
+      ok(!sh.includes('aib-newuser-pins') && !/localStorage\.setItem\(PINS/.test(sh) && sh.includes("let PIN=r40data.pins('ai'),PINP=r40data.pins('project');") && sh.includes("const savePin=()=>r40data.pinSave('ai',PIN),savePinP=()=>r40data.pinSave('project',PINP);"), 'reason: r40_pins_no_local_storage');
+    })());
     ok(/for \(const a of api\.D\.people\) for \(const x of a\.s\) \{\n\s*if \(!x\.on \|\| S\.open\.some\(\(o\) => o\.code === x\.id\)\) continue;\n\s*S\.open\.push\(\{[^\n]*st: 'ok' \}\);/.test(r('r40-data.js')), 'reason: r40_live_seats_open');
     const br = C.brains({ brains: [{ uid: 'storage.gallery', name: '00.Ez2_圖庫' }] });
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
