@@ -340,6 +340,20 @@ k r40-chat-data.js "window.__grp.changed(isNew && fresh.length > 0," "window.__g
 k chat-group40.js "rows.push({id:'older'," "void({id:'older',"
 # RS137 「看更早的對話」按了被對話框自己的點擊擋掉(冒泡階段才聽)(r40_thread_poke_reads_new)
 k r40-chat-data.js "window.__older(); } }, true);" "window.__older(); } });"
+# RS138 頭像小卡又出現 dgrs(權限沒換成白話)(r40_avatar_card_fields)
+w "const avcMode = (m) => { try { return apModeOf(m)[0]; } catch (e) { return ''; } };" "const avcMode = (m) => m;"
+# RS139 頭像小卡又出現 claude-opus-5-5(內部 id)(r40_avatar_card_fields)
+w "    if (!l) return b;" "    l = id; if (!l) return b;"
+# RS140 r40 對話框又回到一條式 @名字 · claude · dgrs ·…(r40_avatar_card_behaviour)
+w "const card = !tipOverride && AVC_ON() ? avcData(s, code) : null;" "const card = null;"
+# RS141 滑過馬上跳出(沒有等 300 ms)(r40_avatar_card_behaviour)
+w "AVC_T = setTimeout(() => avcShow(el), 300);" "avcShow(el);"
+# RS142 按 Esc 收不掉(r40_avatar_card_behaviour)
+w "if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }" "if (false) { off(); }"
+# RS143 r40 輸入框提示字又帶 @、供應商、模式(r40_placeholder_name_only)
+w "const phWho = (s) => (AVC_ON() ? avcName(s) : '@' + seatName(s));" "const phWho = (s) => ('@' + seatName(s));"
+# RS144 舊頁提示字也被改成只有名字(r40_placeholder_name_only)
+w "const phWho = (s) => (AVC_ON() ? avcName(s) : '@' + seatName(s));" "const phWho = (s) => (avcName(s));"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

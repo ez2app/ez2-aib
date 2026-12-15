@@ -2594,7 +2594,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // r9-2(MOCK-cmdbar):按鈕列只留三顆 ——「等你決定 (n)」「待審訊息 (n)」「常用指令 ▴」;回報 / 交接 / 停手 / 總結收進常用指令
   // r10(DECISION-onerow ①):併成一行 ——「📸 截圖 | 待決 | 訊息 | 指令」
   ok(ws.includes('      ${seatAnew(s)}<div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
-  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 \$\{esc\(phWho\(s\)\)\} 說…/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -13834,6 +13834,27 @@ lateChecks.push((async () => {
     ok(o.calls.join() === '/,/' && g.calls.join() === '/,?after=q301,/', 'reason: r40_thread_after_fallback ' + JSON.stringify([o.calls, g.calls]));
     ok(cd.includes("window.__r40Poke = () => { if (pokeT) return; pokeT = setTimeout(() => { pokeT = 0; pull('new'); }, 300); };") && cd.includes("e.stopPropagation(); window.__older(); } }, true);") && cg.includes("rows.push({id:'older',c:'gz-older',h:`<button type=\"button\" data-gzolder${w?' disabled':''}>${w?'讀取中…':'看更早的對話'}</button>`})") && read('apps/web/tools/r40-chat.mjs').includes("'C31'"), 'reason: r40_thread_poke_reads_new');
   })());
+// 頭像小卡(39ac5 12-16,Andy 經 9ad07):r40 對話框裡滑過頭像 = 兩行小卡(名字 + 對客模型名 / 權限白話 + 席碼),不出現 dgrs、claude-opus-5-5、@(在 vm 裡實跑)
+{
+  const i = ws.indexOf('  const AVC_ON = () =>'), j = ws.indexOf('  let AVC = null;', i);
+  const bx = { S: { version: { capabilities: { providers: [{ id: 'claude', models: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5(內建別名)' }] }] } } }, brandName: (p) => ({ claude: 'Claude', codex: 'Codex' }[p] || ''),
+    apModeOf: (m) => ({ safe: ['討論研究'], dgrs: ['完全權限'], work: ['沙盒開發'] }[m] || [m]), document: { documentElement: { dataset: { frame: 'r40' } } } };
+  vm.createContext(bx); vm.runInContext(ws.slice(i, j) + '\nthis.D = avcData; this.T = avcText; this.on = AVC_ON;', bx);
+  const a = bx.D({ seat_id: 'seat_9ad0767f8dc2bb6e', display: 'AIB2整合統籌 · claude · dgrs', name: 'AIB2整合統籌', provider: 'claude', mode: 'dgrs', model: 'claude-opus-5-5' }, '9ad07');
+  const b = bx.D({ seat_id: 'seat_x', display: '甲 · codex · safe · 12345', provider: 'codex', mode: 'safe', model: 'gpt-5.2-codex' }, '12345');
+  bx.S.version = null; const c = bx.D({ seat_id: 'seat_y', display: '乙 · claude · work', provider: 'claude', mode: 'work', model: 'claude-opus-5-5' }, 'abcde');
+  const all = [a, b, c].map(bx.T).join(' | ');
+  ok(JSON.stringify(a) === '{"n":"AIB2整合統籌","m":"Claude Opus 5.5","p":"完全權限","c":"9ad07"}' && b.n === '甲' && b.m === 'GPT 5.2 Codex' && b.p === '討論研究' && c.m === 'Claude Opus 5.5' && c.p === '沙盒開發' && bx.on() === true, 'reason: r40_avatar_card_fields ' + JSON.stringify([a, b, c]));
+  ok(!/dgrs/.test(all) && !/claude-opus-5-5|gpt-5\.2-codex/.test(all) && !all.includes('@') && (all.match(/Claude/g) || []).length === 2, 'reason: r40_avatar_card_words ' + all);
+  ok(ws.includes("    const card = !tipOverride && AVC_ON() ? avcData(s, code) : null;") && ws.includes("${card ? '' : `<span class=\"tip\">${esc(tip)}</span>`}") && ws.includes('AVC_T = setTimeout(() => avcShow(el), 300);') && ws.includes("if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }") && ws.includes("document.addEventListener('focusin', (e) => { const el = avcAt(e.target); if (el) later(el); else off(); });") && ws.includes('let x = r.left, y = r.top - h - 6;'), 'reason: r40_avatar_card_behaviour');
+  // 輸入框提示字:r40 只寫名字,舊頁照舊
+  bx.seatName = (s) => String(s.display || s.name || s.seat_id); vm.runInContext('this.W = phWho;', bx);
+  const S9 = { seat_id: 'seat_9', display: 'AIB2整合統籌 · claude · dgrs', name: 'AIB2整合統籌', provider: 'claude', mode: 'dgrs' }, w40 = bx.W(S9);
+  bx.document.documentElement.dataset.frame = ''; const wOld = bx.W(S9); bx.document.documentElement.dataset.frame = 'r40';
+  ok(w40 === 'AIB2整合統籌' && wOld === '@AIB2整合統籌 · claude · dgrs' && ws.includes('placeholder="只對 ${esc(phWho(s))} 說…') && !ws.includes('placeholder="只對 @'), 'reason: r40_placeholder_name_only ' + w40 + ' / ' + wOld);
+  const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+  ok(xc.includes('.avcard{position:fixed;') && xc.includes('pointer-events:none') && xc.includes('html[data-frame=r40] .lg[data-avc]:focus-visible{outline:'), 'reason: r40_avatar_card_css');
+}
 // r40 流程層的資料(aeb5c 12-15,DESIGN-r40-flowdata-aeb5c-1215 r1):真檔 r40-flow-data.js 在 vm 裡實跑。
 // aibd 用 fixtures/r40-flow/dev-flow-reads.json(/tmp 測試 aibd 抓下來的 dev-flow 讀法回答)。轉出來的 R 要和 r40b 的 R 同形狀，不能有 r40b 的假資料。
 {
