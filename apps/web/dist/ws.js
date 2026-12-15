@@ -6840,8 +6840,10 @@
     const o = document.getElementById('tol'); if (o) { const h = toLine(kind); if (o.outerHTML !== h) o.outerHTML = h; }
     const b = typeof carryBlocked === 'function' && document.querySelector(`[data-send="${kind}"]`); if (b) b.disabled = !!S.sending || carryBlocked(kind).length > 0;
   }
+  // b58db 12-15(GAP 第 16 列):r40 對話框的 @ 選單照 r40b 只列這一間開著的席(chat-group40 的 __SEATS),不列整個艙在跑的席
+  const inRoom = (s) => { const R = typeof R40_FRAME !== 'undefined' && R40_FRAME && typeof window !== 'undefined' ? window.__SEATS : null; return !R || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id)); };
   function sharedWin() {
-    const P = present();
+    const P = present().filter(inRoom);
     const rows = sharedRows();
     const atpop = `<div class="atpop" id="atpop" ${S.atOpen ? '' : 'hidden'}>${P.map((s) => `<span data-at="${esc(s.seat_id)}">${logo(s, 'sm')}<span class="atmeta"><em class="atn">${esc(atName(s))}</em>${s.mode === 'dgrs' ? '<em class="dg">不擋工具</em>' : ''}</span></span>`).join('')}${P.length ? `<span class="all" data-at="all"><span class="lg sm allg">@</span><span class="atmeta"><em class="atn">@all · 全部</em>${P.some((s) => s.mode === 'dgrs') ? '<em class="dg">含不擋工具的席</em>' : ''}</span></span>` : '<span class="st">沒有在跑的席</span>'}</div>`;
     return `${headHtml()}
