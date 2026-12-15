@@ -237,6 +237,8 @@ k shell.js "x[1][1]<y[1][1]?1:" "x[1][1]>y[1][1]?1:"
 k shell.js "s.id===x.id&&!s.old))pickSeat" "s.id===x.id))pickSeat"
 # RS108 「這個專案的」和其他 AI 之間沒有分隔線(r40_pj_ai_tag)
 k r40-extra.css ".pjhr{border:0;border-top:1px solid var(--line);margin:18px 0 4px}" ".pjhr{display:none}"
+# RS117 新畫面設定頁沒有通往舊畫面的路(本人確認方式等四塊走不到)(r40_regen_equals_dist 先咬;r40_set_old_page_link)
+k shell.js '<a class="s" href="/?home=1"' '<a class="s" href="/"'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
