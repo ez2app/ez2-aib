@@ -461,6 +461,32 @@ impl MessageDb {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// [`Self::open_to`] a page at a time, in the order the rows were written (rowid): up to
+    /// `limit` ([`PAGE_MAX`] at most) open rows to `to_key` written after the row `after` (0:
+    /// from the first), each with its rowid, the cursor of the next page. A reader that must see
+    /// every open row (AI Dev Flow 3.2.3, 18992 r1 L1) reads until a page comes back short.
+    pub fn open_after(
+        &self,
+        to_key: &str,
+        after: i64,
+        limit: u32,
+    ) -> Result<Vec<(i64, MessageRow)>> {
+        let c = self.read()?;
+        // the open statuses of open_to, named in another order so open_to's line stays one of
+        // its kind (knives-02-seat-inbox MI1 anchors on it)
+        let mut st = c.prepare(&format!(
+            "SELECT {COLS}, rowid FROM messages WHERE to_key = ?1 AND rowid > ?2
+             AND json_extract(item, '$.status') IN ('queued', 'read', 'delivered')
+             AND coalesce(json_extract(item, '$.failed'), 0) = 0
+             ORDER BY rowid LIMIT ?3"
+        ))?;
+        let rows = st.query_map(
+            params![to_key, after, i64::from(limit.clamp(1, PAGE_MAX))],
+            |r| Ok((r.get::<_, i64>(15)?, from_row(r)?)),
+        )?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// [`Self::open_to`] for many receivers in one query (5d33a REVIEW-ws-slots 7075ce31 N1:
     /// the slots list asked once per seat): up to `limit` open rows per receiver, each
     /// receiver's oldest first.

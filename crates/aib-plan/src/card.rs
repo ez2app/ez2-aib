@@ -2419,7 +2419,7 @@ pub fn cli(
             // N-workspace-c4 A: while aibd holds the tree (its marker next to the file), the
             // op goes to aibd, which writes with this same writer; aibd down ⇒ nothing written
             let sent = crate::via_aibd::mark_of(&data).map(|m| {
-                let tok = std::env::var("AIB_SEAT_TOKEN").ok();
+                let tok = crate::via_aibd::seat_pass();
                 (m.pid, crate::via_aibd::send(&m, &op, &seat, tok.as_deref()))
             });
             let done = match sent {

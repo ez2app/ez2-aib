@@ -28,7 +28,6 @@
     {"provider": "codex", "ids": ["codex:a1", "codex:first", "codex:b2", "codex:x4", "codex:x5", "codex:x6", "codex:x7", "codex:x8", "codex:x9"], "code": "seat_order_too_long"},
     {"provider": "codex", "ids": ["codex:zz"], "code": "order_changed"},
     {"provider": "codex", "ids": ["claude:c3"], "code": "order_changed"},
-    {"provider": "grok", "ids": ["grok:first"], "code": "not_supported"},
-    {"provider": "agy", "ids": ["agy:first"], "code": "not_supported"}
+    {"provider": "other", "ids": ["other:first"], "code": "not_supported"}
   ]
 }

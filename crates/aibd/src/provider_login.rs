@@ -45,12 +45,26 @@ pub const OP: &str = "provider.login";
 /// The providers with a login aibd can run, and the one host each one's sign-in address may
 /// have (P0 on Pro 13, DESIGN r2: claude 2.1.311 prints claude.com, codex 0.144.1
 /// auth.openai.com).
-pub const PROVIDERS: [(&str, &str); 4] = [
+pub const PROVIDERS: [(&str, &str); 5] = [
     ("claude", "claude.com"),
     ("codex", "auth.openai.com"),
     ("grok", "accounts.x.ai"),
     ("copilot", "github.com"),
+    ("agy", "accounts.google.com"),
 ];
+
+/// Other hosts a provider's sign-in address may have, each exactly as written (5b560 12-09:
+/// claude 2.1.340 `auth login --claudeai` in an empty HOME prints https://claude.ai/oauth/… first;
+/// Andy 11:09 重綁 Claude ended `url_host_refused`). The host in [`PROVIDERS`] stays.
+pub const OTHER_HOSTS: [(&str, &str); 1] = [("claude", "claude.ai")];
+
+/// `host` when it is one of `provider`'s [`OTHER_HOSTS`], exactly.
+fn other_host(provider: &str, host: &str) -> Option<&'static str> {
+    OTHER_HOSTS
+        .iter()
+        .find(|(p, h)| *p == provider && *h == host)
+        .map(|(_, h)| *h)
+}
 
 /// The words the program is run with: fixed, nothing from the caller.
 pub fn args_of(provider: &str) -> Option<&'static [&'static str]> {
@@ -59,6 +73,7 @@ pub fn args_of(provider: &str) -> Option<&'static [&'static str]> {
         "codex" => Some(&["login", "--device-auth"]),
         "grok" => Some(&["login", "--device-auth"]),
         "copilot" => Some(&["login", "--device-code"]),
+        "agy" => Some(&["login", "--no-browser"]),
         _ => None,
     }
 }
@@ -70,6 +85,7 @@ pub fn status_args_of(provider: &str) -> Option<&'static [&'static str]> {
         "codex" => Some(&["login", "status"]),
         // grok 1.0.70 has no status command; `models` says which account it uses (exit 0 either way)
         "grok" => Some(&["models"]),
+        "agy" => Some(&["login", "--status"]),
         _ => None,
     }
 }
@@ -107,7 +123,9 @@ pub fn url_ok(address: &str, provider: &str) -> Option<String> {
         return None;
     }
     let cut = rest.find(['/', '?']).unwrap_or(rest.len());
-    // the authority is the host alone: a user part (`@`) or a port (`:`) makes it differ
+    // the authority is the host alone: a user part (`@`) or a port (`:`) makes it differ; an
+    // other host of this provider is taken as itself, exactly ([`OTHER_HOSTS`])
+    let want = other_host(provider, &rest[..cut]).unwrap_or(want);
     if &rest[..cut] != want {
         return None;
     }
@@ -302,7 +320,7 @@ pub fn env_of(pass: &[String]) -> Vec<(std::ffi::OsString, std::ffi::OsString)> 
         .collect()
 }
 
-fn command(
+pub(crate) fn command(
     prog: &std::path::Path,
     args: &[&str],
     env: &[(std::ffi::OsString, std::ffi::OsString)],
@@ -894,7 +912,11 @@ pub fn write_code(id: &str, by: &str, code: &str) -> Result<(), (StatusCode, &'s
     let Some(r) = g.values_mut().find(|r| r.id == id && r.by == by) else {
         return Err((StatusCode::NOT_FOUND, "login_id"));
     };
-    if r.state != State::Running || r.code_written || r.provider != "claude" || !code_ok(code) {
+    if r.state != State::Running
+        || r.code_written
+        || (r.provider != "claude" && r.provider != "agy")
+        || !code_ok(code)
+    {
         return Err((StatusCode::BAD_REQUEST, "code"));
     }
     let Some(w) = r.input.as_mut() else {
@@ -994,6 +1016,36 @@ mod tests {
             Some("https://auth.openai.com/codex/device")
         );
         assert_eq!(url_ok("https://claude.com/x", "gemini"), None);
+        // claude 2.1.340 signs in at claude.ai too (5b560 12-09, Andy 11:09 url_host_refused)
+        let ai = "https://claude.ai/oauth/authorize?code=true&client_id=x&state=abc";
+        assert_eq!(
+            url_ok(ai, "claude").as_deref(),
+            Some(ai),
+            "reason: claude_ai_refused"
+        );
+        for bad in [
+            "https://claude.ai.evil.example/oauth/authorize",
+            "https://x.claude.ai/oauth/authorize",
+            "https://evil-claude.ai/x",
+            "https://CLAUDE.ai/x",
+            "https://user@claude.ai/x",
+            "https://claude.ai:443/x",
+            "https://claude.ai@evil.example/x",
+            "http://claude.ai/oauth/authorize",
+        ] {
+            assert_eq!(
+                url_ok(bad, "claude"),
+                None,
+                "reason: claude_ai_like_handed_on {bad}"
+            );
+        }
+        for other in ["codex", "grok", "copilot", "gemini"] {
+            assert_eq!(
+                url_ok("https://claude.ai/oauth/authorize", other),
+                None,
+                "reason: other_provider_host {other}"
+            );
+        }
         // grok / copilot: the hosts their device logins print (measured 08de5 11-25)
         assert_eq!(
             url_ok("https://accounts.x.ai/oauth2/device?user_code=X", "grok").as_deref(),
@@ -1248,10 +1300,8 @@ mod tests {
 
     #[cfg(unix)]
     fn script(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let p = dir.join("fake-login");
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&p, &format!("#!/bin/sh\n{body}\n"));
         p
     }
 
@@ -1361,7 +1411,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&got).unwrap(), "abcdefgh123\n");
         rounds().lock().unwrap().remove("claude");
         // an address on another host is not handed on, and the program is not left running
-        let p = script(d.path(), "echo 'visit: https://claude.ai/x '\nsleep 30");
+        // (claude.ai is claude's own since 2.1.340: another host here)
+        let p = script(
+            d.path(),
+            "echo 'visit: https://claude.ai.evil.example/x '\nsleep 30",
+        );
         assert_eq!(
             start(&p, "claude", &[], &env).err(),
             Some("url_host_refused"),

@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 #![allow(clippy::disallowed_methods)] // the harness polls on a plain sleep
-#![cfg(unix)]
 
 //! A host seat takes the owner's words only (Andy 11-29 12:1x; 3e53b REVIEW-thread-send-carried
 //! 30b3176e2a N2: the functions were right and the seams had not been walked). One walk with a

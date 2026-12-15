@@ -12,7 +12,7 @@ th 'or_default()) >= CABIN_PER_HOUR {' 'or_default()) >= CABIN_PER_HOUR * 9 {' \
 th 'if self.stopped.contains_key(cabin) {' 'if self.stopped.contains_key(cabin) && false {' \
    a_cabin_past_its_hour_stops_until_a_person_presses_resume
 # TH3 one seat sends without an hour limit
-th 'or_default()) >= SEAT_PER_HOUR {' 'or_default()) >= SEAT_PER_HOUR * 9 {' \
+th 'is_some_and(|n| seat_hour >= n) {' 'is_some_and(|n| seat_hour >= n * 9) {' \
    three_seats_taking_turns_go_past_forty_and_each_stops_at_its_hour
 # TH4 a person typing to one seat resets every pair (5d33a answer 6: only that pair)
 th 'self.rounds.retain(|(a, b), _| a != seat && b != seat);' 'self.rounds.clear(); let _ = seat;' \

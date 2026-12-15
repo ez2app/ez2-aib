@@ -1,0 +1,12 @@
+ez2-site-op-v3
+acmetrade
+0123456789abcdef
+login-link
+abcd2345
+member m-01
+domain shop.example.com
+token_sha256 abababababababababababababababababababababababababababababababab
+login Ops.Admin@shop-1
+1111111111111111111111111111111111111111111111111111111111111111
+2222222222222222222222222222222222222222222222222222222222222222
+1796130605

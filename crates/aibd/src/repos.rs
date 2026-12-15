@@ -320,17 +320,29 @@ pub fn open_ask_plain(
     }
 }
 
+/// The most of a model's name a dgrs restart's window shows (`claude-sonnet-5-5` whole).
+pub const MODEL_SHOWN: usize = 40;
+
 /// A11 r1 M1: the fingerprint a page's restart of a dgrs seat asks (重開, 換模型, 清對話: each
 /// starts the provider again with no sandbox), from the seat's own record; `seat_id` and
-/// `kind` bind the ticket to this seat and to a restart.
+/// `kind` bind the ticket to this seat and to a restart. afb95 REVIEW-touch-uncounted L1 (as
+/// [`crate::managed_host_web::reopen_host_ask`]): the act and the model it starts on are bound
+/// too and said on the window, so a 重開's yes is not a 換模型's or a 清對話's.
 pub fn restart_ask(
-    seat_id: &str,
+    (seat_id, act): (&str, GateAct),
     provider: &str,
+    model: Option<&str>,
     persona_uid: &str,
     by: String,
 ) -> crate::owner_ok::Ask {
+    let (word, shown) = match act {
+        GateAct::Restart => ("restart", "重開"),
+        GateAct::Model => ("model", "換模型"),
+        GateAct::Clear => ("clear", "清對話"),
+    };
     let params = json!({
-        "kind": "restart", "seat_id": seat_id, "provider": provider, "persona_uid": persona_uid,
+        "kind": "restart", "act": word, "seat_id": seat_id, "provider": provider,
+        "model": model, "persona_uid": persona_uid,
     });
     let code: String = seat_id
         .strip_prefix("seat_")
@@ -341,9 +353,27 @@ pub fn restart_ask(
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP_OPEN,
-        resource: format!("重開完全權限的席 @{code}({persona_uid} · {provider})"),
+        // aibd's words first, the model (a page's word) last and cut short
+        resource: crate::owner_ok::fixed_then_cut(
+            &[provider, persona_uid, "完全權限的席", code.as_str(), shown],
+            model.unwrap_or("-"),
+            MODEL_SHOWN,
+        ),
         params: serde_json::to_vec(&params).unwrap_or_default(),
         by,
+    }
+}
+
+/// The model a dgrs restart's ticket binds (afb95 REVIEW-touch-uncounted-L1 N2, as
+/// host_reopen_ask): 換模型 the model asked for, 重開 / 清對話 the seat's own.
+pub fn bound_model<'a>(
+    act: GateAct,
+    asked: Option<&'a str>,
+    own: Option<&'a str>,
+) -> Option<&'a str> {
+    match act {
+        GateAct::Model => asked,
+        GateAct::Restart | GateAct::Clear => own,
     }
 }
 
@@ -431,13 +461,15 @@ pub async fn dgrs_restart_gate(
         // c2f0b DESIGN-host-reopen-owner r1 / 3e53b condition 1: the hosts read again and checked
         // as at the open, before anything is asked; one that is not ⇒ refused, nobody asked
         match host_reopen_ask(st, seat_id, &meta, act, model, by).await {
-            Some(a) => a,
-            None => return Some(host_rows_refused()),
+            Ok(a) => a,
+            Err(code) => return Some(host_rows_refused(code)),
         }
     } else {
+        let model = bound_model(act, model, meta.model.as_deref());
         restart_ask(
-            seat_id,
+            (seat_id, act),
             &meta.provider,
+            model,
             meta.persona_uid.as_deref().unwrap_or("-"),
             by,
         )
@@ -460,7 +492,7 @@ async fn host_reopen_ask(
     act: GateAct,
     model: Option<&str>,
     by: String,
-) -> Option<crate::owner_ok::Ask> {
+) -> Result<crate::owner_ok::Ask, &'static str> {
     let (db, id) = (st.messages.clone(), seat_id.to_owned());
     let rows = tokio::task::spawn_blocking(move || {
         let ids = db.seat_hosts_of(&id).ok()?;
@@ -471,7 +503,11 @@ async fn host_reopen_ask(
     .await
     .ok()
     .flatten()
-    .filter(|rows| crate::managed_host_web::all_handoff_targets(rows))?;
+    .filter(|rows| crate::managed_host_web::all_handoff_targets(rows))
+    .ok_or("host_unknown")?;
+    if !rows.iter().all(crate::managed_test::partner_source) {
+        return Err(crate::managed_test::SITE_CLOSED);
+    }
     let uid = meta.persona_uid.as_deref().unwrap_or("-");
     let name = crate::seats::persona_name_or_uid(st, uid).await;
     let (word, model) = match act {
@@ -479,7 +515,7 @@ async fn host_reopen_ask(
         GateAct::Model => ("model", model),
         GateAct::Clear => ("clear", meta.model.as_deref()),
     };
-    Some(crate::managed_host_web::reopen_host_ask(
+    Ok(crate::managed_host_web::reopen_host_ask(
         (seat_id, word),
         &meta.provider,
         model,
@@ -490,13 +526,18 @@ async fn host_reopen_ask(
     ))
 }
 
-/// A host seat whose hosts are not all on the list as test containers now: refused before the
-/// owner is asked (the page has words for `host_unknown`).
-fn host_rows_refused() -> Response {
+/// A host seat whose hosts are not all on the list as test containers now (`host_unknown`), or one
+/// of them a site's container ([`crate::managed_test::SITE_CLOSED`]): refused before the owner is
+/// asked; the page has words for both.
+fn host_rows_refused(code: &'static str) -> Response {
     (
         StatusCode::CONFLICT,
-        Json(json!({"code": "host_unknown",
-            "message": "every host of this seat must still be a test container on the managed host list; open a new host seat",
+        Json(json!({"code": code,
+            "message": if code == crate::managed_test::SITE_CLOSED {
+                "a site's container is not given to a partner in this release"
+            } else {
+                "every host of this seat must still be a test container on the managed host list; open a new host seat"
+            },
             "request_id": crate::guard::request_id()})),
     )
         .into_response()
@@ -512,6 +553,9 @@ pub enum PageOwner {
     Free,
     Dgrs,
     Host,
+    /// a site seat: the owner signed its right once, held against what is true now where the seat
+    /// starts ([`crate::site_bind::start`]); nobody is asked again while nothing changed
+    Site,
     Unknown,
 }
 
@@ -520,6 +564,7 @@ pub fn page_owner(mode: Option<&str>) -> PageOwner {
         Some("safe" | "work") => PageOwner::Free,
         Some("dgrs") => PageOwner::Dgrs,
         Some("host") => PageOwner::Host,
+        Some(crate::site_seat::MODE) => PageOwner::Site,
         _ => PageOwner::Unknown,
     }
 }
@@ -568,6 +613,8 @@ fn gate_step(act: GateAct, mode: Option<&str>, archived: bool, runs: bool) -> St
         Step::Refuse("seat_archived", "the seat is archived")
     } else if runs && act == GateAct::Restart {
         Step::Refuse("seat_running", "the seat runs now")
+    } else if owner == PageOwner::Site {
+        Step::Act
     } else {
         Step::Ask
     }
@@ -576,7 +623,12 @@ fn gate_step(act: GateAct, mode: Option<&str>, archived: bool, runs: bool) -> St
 /// `202 {ticket}` while the owner has not answered, `403 owner_check_unavailable` when no
 /// fingerprint can be asked.
 pub fn asked(ask: &crate::owner_ok::Ask) -> Response {
-    match crate::owner_ok::ask(ask) {
+    asked_as(crate::owner_ok::ask(ask))
+}
+
+/// [`asked`] for a caller that asked itself (it keeps the ticket).
+pub fn asked_as(got: crate::owner_ok::Asked) -> Response {
+    match got {
         crate::owner_ok::Asked::Ticket(t) => (
             StatusCode::ACCEPTED,
             Json(json!({"done": false, "ticket": t, "reason": "owner_check_pending"})),
@@ -878,6 +930,42 @@ mod tests {
         }
     }
 
+    /// A site seat stopped, cleared or given another model starts again with no fingerprint; what
+    /// the owner signed is held against now at the start itself, which every one of them reaches.
+    #[test]
+    fn a_site_seat_starts_again_unasked_and_checked() {
+        use GateAct::{Clear, Model, Restart};
+        for act in [Restart, Model, Clear] {
+            assert_eq!(
+                gate_step(act, Some("site"), false, false),
+                Step::Act,
+                "reason: site_seat_asked_again {act:?}"
+            );
+            assert_eq!(
+                gate_step(act, Some("site"), true, false),
+                Step::Refuse("seat_archived", "the seat is archived"),
+                "reason: archived_site_seat {act:?}"
+            );
+        }
+        assert!(
+            crate::perm_apply::restart_waits_for_owner("site"),
+            "reason: site_seat_lowered_by_itself"
+        );
+        let src = include_str!("seats.rs");
+        let at = src.find("pub(crate) async fn start_session(").unwrap();
+        let start = &src[at..];
+        let check = start.find("crate::site_bind::start(&data, &id, &provider)");
+        assert!(
+            check.is_some() && check < start.find("crate::sessions::gate(st, req)"),
+            "reason: site_seat_started_unchecked"
+        );
+        let role = start.find("crate::persona_write::role_is_its_card(&text, &path, &uid, &sha)");
+        assert!(
+            role.is_some() && role < start.find("crate::sessions::gate(st, req)"),
+            "reason: site_role_unchecked"
+        );
+    }
+
     /// c2f0b DESIGN-host-reopen-owner r1 (3e53b PREREAD-host-reopen-owner 11-29): a host seat's
     /// 重開 / 換模型 / 清對話 from the page asks the owner as a dgrs seat's does (refused first
     /// when archived, or running for 重開); a seat with no mode, or one aibd does not know, is
@@ -944,7 +1032,13 @@ mod tests {
                 o.resource
             );
         }
-        let r = restart_ask("seat_ab12cdef", "claude", "un0eba", "page:p".into());
+        let r = restart_ask(
+            ("seat_ab12cdef", GateAct::Restart),
+            "claude",
+            Some("claude-opus-5-5"),
+            "un0eba",
+            "page:p".into(),
+        );
         assert_eq!(
             crate::owner_ok::plain_words(r.operation, &r.params).as_deref(),
             Some("重開完全權限的席 @ab12c(claude)")
@@ -953,10 +1047,84 @@ mod tests {
             o.params, r.params,
             "reason: open_and_restart_share_a_ticket"
         );
-        let r2 = restart_ask("seat_ff12cdef", "claude", "un0eba", "page:p".into());
+        let r2 = restart_ask(
+            ("seat_ff12cdef", GateAct::Restart),
+            "claude",
+            Some("claude-opus-5-5"),
+            "un0eba",
+            "page:p".into(),
+        );
         assert_ne!(
             r.params, r2.params,
             "reason: restart_ticket_not_bound_to_seat"
+        );
+        // afb95 REVIEW-touch-uncounted L1: the act and the model are bound and said
+        let m = restart_ask(
+            ("seat_ab12cdef", GateAct::Model),
+            "claude",
+            Some("claude-sonnet-5-5"),
+            "un0eba",
+            "page:p".into(),
+        );
+        let c = restart_ask(
+            ("seat_ab12cdef", GateAct::Clear),
+            "claude",
+            Some("claude-opus-5-5"),
+            "un0eba",
+            "page:p".into(),
+        );
+        let m_other = restart_ask(
+            ("seat_ab12cdef", GateAct::Model),
+            "claude",
+            Some("claude-haiku-5-5"),
+            "un0eba",
+            "page:p".into(),
+        );
+        assert_ne!(r.params, m.params, "reason: restart_ticket_is_model");
+        assert_ne!(r.params, c.params, "reason: restart_ticket_is_clear");
+        assert_ne!(m.params, m_other.params, "reason: model_not_bound");
+        // the gate binds 換模型 to the model asked for, 重開 / 清對話 to the seat's own
+        let (asked, own) = (Some("claude-sonnet-5-5"), Some("claude-opus-5-5"));
+        assert_eq!(
+            bound_model(GateAct::Model, asked, own),
+            asked,
+            "reason: model_bound_own"
+        );
+        assert_eq!(
+            bound_model(GateAct::Restart, asked, own),
+            own,
+            "reason: restart_bound_asked"
+        );
+        assert_eq!(
+            bound_model(GateAct::Clear, asked, own),
+            own,
+            "reason: clear_bound_asked"
+        );
+        assert_eq!(
+            crate::owner_ok::plain_words(m.operation, &m.params).as_deref(),
+            Some("把完全權限的席 @ab12c(claude)換成模型 claude-sonnet-5-5 再重開"),
+            "reason: model_not_said"
+        );
+        assert_eq!(
+            crate::owner_ok::plain_words(c.operation, &c.params).as_deref(),
+            Some("清掉完全權限的席 @ab12c(claude)的對話再重開"),
+            "reason: clear_not_said"
+        );
+        assert!(
+            r.resource.contains("重開")
+                && m.resource.contains("換模型")
+                && c.resource.contains("清對話"),
+            "reason: act_not_on_window {} / {} / {}",
+            r.resource,
+            m.resource,
+            c.resource
+        );
+        assert!(
+            m.resource
+                .starts_with("claude · un0eba · 完全權限的席 · ab12c")
+                && m.resource.ends_with("claude-sonnet-5-5"),
+            "reason: model_not_on_window {}",
+            m.resource
         );
         // the repo open keeps its own sentence
         let p = br#"{"repo":"demo","provider":"claude","persona_uid":"p1"}"#;

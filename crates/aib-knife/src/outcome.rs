@@ -5,12 +5,17 @@
 //! 2. the file did not read back byte-identical after the restore ⇒ `Undecided`, **stop**;
 //! 3. timeout, processes left behind, a process list / tree result that cannot be read,
 //!    or output that cannot be read ⇒ `Undecided`, **stop** (no knife on a dirty machine);
-//! 4. the command passed ⇒ `Survived`;
-//! 5. the expected test is among the failed names ⇒ `Bit` (before the build check, as
+//! 4. the output says the machine could not run the test (see [`NOT_RUN`]; e.g. no node
+//!    for the page test) ⇒ `Undecided(NotRunHere)`, not a stop: red for want of a tool is
+//!    never a bite, green for want of a tool is never "survived" (knife.py 4ee4077e4b;
+//!    aeb5c M1 on the read-by-card receipt, 12-11: 35 page knives counted as biting on
+//!    "node not found");
+//! 5. the command passed ⇒ `Survived`;
+//! 6. the expected test is among the failed names ⇒ `Bit` (before the build check, as
 //!    knife.py: a test's own output may contain "could not compile"); two different full
 //!    names with the same short tail ⇒ `Undecided` (Codex M3), not a stop;
-//! 6. the build failed ⇒ `NotFallen`;
-//! 7. anything else (red without naming the test, "everything went red") ⇒ `Survived`.
+//! 7. the build failed ⇒ `NotFallen`;
+//! 8. anything else (red without naming the test, "everything went red") ⇒ `Survived`.
 //!
 //! rc: 0 every knife `Bit` and every noop green / 4 every knife `Bit` but the noop was
 //! skipped (`"noop": false`, a weaker proof; Codex M1) / 1 anything else, **including a
@@ -27,6 +32,26 @@ pub enum Why {
     ProcessesUnreadable,
     OutputUnreadable,
     Ambiguous,
+    /// The output carries one of [`NOT_RUN`]: the test could not run on this machine.
+    NotRunHere,
+    /// The file no longer held the knife when the command had ended: the command put it back, so
+    /// what it saw is not known (afb95 12-12 5330ea214e L3).
+    KnifeGone,
+}
+
+/// What a test prints when the machine could not run it; each one makes the verdict
+/// `Undecided(NotRunHere)` (the same list as knife.py's `NOT_RUN`).
+pub const NOT_RUN: &[&str] = &[
+    "node not found (", // crates/aibd/tests/page_static.rs
+];
+
+/// The [`NOT_RUN`] words found in `out`, trimmed as knife.py prints them.
+pub fn not_run_in(out: &str) -> Vec<&'static str> {
+    NOT_RUN
+        .iter()
+        .filter(|w| out.contains(**w))
+        .map(|w| w.trim_end_matches([' ', '(']))
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +80,9 @@ impl fmt::Display for Outcome {
         match self {
             Outcome::AnchorMissing(n) => {
                 write!(f, "ANCHOR-MISSING (old occurs {n} times, must be 1)")
+            }
+            Outcome::Undecided(Why::KnifeGone) => {
+                f.write_str("UNDECIDED (KnifeGone: the file was put back by the command)")
             }
             Outcome::Undecided(w) => write!(f, "UNDECIDED ({w:?})"),
             o => f.write_str(o.tag()),
@@ -128,6 +156,9 @@ pub fn decide(anchor: usize, restored: Option<bool>, run: Option<&Run>, expect: 
     }
     let out = r.output.as_deref().unwrap_or("");
     let failed = failed_names(out);
+    if !not_run_in(out).is_empty() {
+        return v(Outcome::Undecided(Why::NotRunHere), false, failed);
+    }
     if r.rc == Some(0) {
         return v(Outcome::Survived, false, failed);
     }
@@ -156,6 +187,9 @@ pub fn decide_noop(r: &Run, require_pass: Option<&[String]>) -> Noop {
     }
     if r.rc != Some(0) {
         return Noop::Red;
+    }
+    if !not_run_in(r.output.as_deref().unwrap_or("")).is_empty() {
+        return Noop::Dirty(Why::NotRunHere);
     }
     if let Some(want) = require_pass {
         let passed = passed_names(r.output.as_deref().unwrap_or(""));
@@ -409,6 +443,46 @@ mod tests {
             Noop::NotSeenPassing(vec!["a::x".to_string()])
         );
         assert_eq!(decide_noop(&two, Some(&want_a[..])), Noop::Green);
+    }
+
+    const NO_NODE: &str = "test page_static::page ... FAILED\nnode not found (install node 18+)\n";
+
+    #[test]
+    fn a_test_that_could_not_run_is_never_a_bite_nor_survived() {
+        // red and the expected test named: knife.py would have said BITES before 4ee4077e4b
+        let red = decide(1, Some(true), Some(&run(101, NO_NODE)), "page");
+        assert_eq!(red.outcome, Outcome::Undecided(Why::NotRunHere));
+        assert!(!red.stop);
+        // green with the skip message: not "survived" either
+        let green = decide(
+            1,
+            Some(true),
+            Some(&run(0, "skipped: node not found (x)\n")),
+            "page",
+        );
+        assert_eq!(green.outcome, Outcome::Undecided(Why::NotRunHere));
+        // the same red run without the words is still a bite (the rule is the words, not the test)
+        let real = decide(
+            1,
+            Some(true),
+            Some(&run(101, "test page_static::page ... FAILED\n")),
+            "page",
+        );
+        assert_eq!(real.outcome, Outcome::Bit);
+        assert_eq!(not_run_in(NO_NODE), vec!["node not found"]);
+        assert!(not_run_in("node found (v24)").is_empty());
+    }
+
+    #[test]
+    fn a_noop_that_could_not_run_is_not_green() {
+        assert_eq!(
+            decide_noop(&run(0, "skipped: node not found (x)\n"), None),
+            Noop::Dirty(Why::NotRunHere)
+        );
+        assert_eq!(
+            decide_noop(&run(0, "test page ... ok\n"), None),
+            Noop::Green
+        );
     }
 
     #[test]

@@ -72,7 +72,7 @@ async fn an_approved_host_seat_is_written_as_host_with_its_container() {
                 "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOk0dd0ZfQ9v0gHn2B4l6Sx3E8u3n9q5k1mZ1y8x2c3d"
                     .into(),
             kind: "test_container".into(),
-            source: "manual".into(),
+            source: "trusted".into(),
             key_path: data
                 .join("trusted/partner_test_ed25519")
                 .to_string_lossy()

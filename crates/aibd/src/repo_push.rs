@@ -98,6 +98,20 @@ pub fn programs_there(git: &Path, ssh: &Path) -> bool {
 /// The reason when [`programs_there`] says no.
 pub const NO_PROGRAMS: &str = "push_platform";
 
+/// What a push lacks on this computer, the `why` beside [`NO_PROGRAMS`]; none: nothing. On
+/// Windows aibd knows no place for the two programs yet, so that is `system`, whatever is
+/// installed (DESIGN-win-repo-push §5).
+pub fn lacking(git: &Path, ssh: &Path, windows: bool) -> Option<&'static str> {
+    if programs_there(git, ssh) {
+        return None;
+    }
+    Some(match (windows, git.is_absolute() && git.is_file()) {
+        (true, _) => "system",
+        (false, false) => "git_missing",
+        (false, true) => "ssh_missing",
+    })
+}
+
 /// How a remote is reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -457,9 +471,14 @@ pub fn leak_program() -> Option<PathBuf> {
 }
 
 /// The scan as the pre-push hook runs it; `Ok` only on its exit 0.
-fn leak_scan(prog: &Path, scratch: &Path, t: &Target) -> Result<(), Refused> {
+///
+/// `main` is the remote's main as just fetched, given as what the branch had before: every commit
+/// not in it is read. Said as a new branch (zeros) the scan refuses, because the remote is a URL
+/// here and it has no refs of a named remote to stand on, so nothing was ever pushed (18992
+/// 12-13). `--full-read`: every file is read as text, whatever any attributes say.
+fn leak_scan(prog: &Path, scratch: &Path, t: &Target, main: &str) -> Result<(), Refused> {
     let mut c = Command::new(prog);
-    c.args(["--local-sources", "--pre-push", "--repo"])
+    c.args(["--local-sources", "--pre-push", "--full-read", "--repo"])
         .arg(scratch)
         .args(["--remote", t.remote.as_str()]);
     #[cfg(unix)]
@@ -468,7 +487,7 @@ fn leak_scan(prog: &Path, scratch: &Path, t: &Target) -> Result<(), Refused> {
         c.process_group(0);
     }
     let line = format!(
-        "refs/heads/{b} {s} refs/heads/{b} {ZERO}\n",
+        "refs/heads/{b} {s} refs/heads/{b} {main}\n",
         b = t.branch,
         s = t.sha
     );
@@ -615,10 +634,19 @@ pub fn push(
     if rc != Some(0) {
         return Err(no(StatusCode::BAD_GATEWAY, "push_base_unknown"));
     }
-    if github_tree(&scratch.0, hooks, HEAD_REF) != github_tree(&scratch.0, hooks, MAIN_REF) {
+    let main = git(
+        &scratch.0,
+        hooks,
+        &["rev-parse", "--verify", "--quiet", MAIN_REF],
+    )
+    .unwrap_or_default();
+    if !sha_ok(&main) {
+        return Err(no(StatusCode::BAD_GATEWAY, "push_base_unknown"));
+    }
+    if github_tree(&scratch.0, hooks, &now.sha) != github_tree(&scratch.0, hooks, &main) {
         return Err(no(StatusCode::CONFLICT, "push_touches_github"));
     }
-    leak_scan(leak, &scratch.0, &now)?;
+    leak_scan(leak, &scratch.0, &now, &main)?;
     let spec = format!("{}:refs/heads/{}", now.sha, now.branch);
     let (rc, out) = net(
         kind,
@@ -667,9 +695,15 @@ fn words(reason: &str) -> &'static str {
             "the remote already has this branch and this is not a fast-forward"
         }
         "push_no_answer" => "git did not answer in 120 s",
-        "push_platform" => "this machine has no /usr/bin/git and /usr/bin/ssh to push with",
+        "push_platform" => "this computer cannot push from the page yet (see why)",
         _ => "the push failed",
     }
+}
+
+/// The answer when this computer cannot push: [`NO_PROGRAMS`] and what it lacks.
+fn cannot_push(why: &str) -> Value {
+    json!({"code": "unavailable", "reason": NO_PROGRAMS, "why": why,
+        "message": words(NO_PROGRAMS), "request_id": request_id()})
 }
 
 fn refuse(r: &Refused) -> Response {
@@ -708,8 +742,8 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     else {
         return refuse(&no(StatusCode::FORBIDDEN, "repo_push_off"));
     };
-    if !programs_there(Path::new(GIT), Path::new(SSH)) {
-        return refuse(&no(StatusCode::SERVICE_UNAVAILABLE, NO_PROGRAMS));
+    if let Some(why) = lacking(Path::new(GIT), Path::new(SSH), cfg!(windows)) {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(cannot_push(why))).into_response();
     }
     let hooks = crate::seats::seat_git_hooks(st.sessions.private_dir());
     let (d, h, repo, branch) = (
@@ -1011,9 +1045,43 @@ mod tests {
             !programs_there(&git, d.path()),
             "reason: a_folder_taken_as_ssh"
         );
+    }
+
+    /// DESIGN-win-repo-push §5: what is lacking is said beside the reason, with no path.
+    #[test]
+    fn a_machine_that_cannot_push_says_what_it_lacks() {
+        let d = tempfile::tempdir().unwrap();
+        let (git, ssh) = (d.path().join("git"), d.path().join("ssh"));
         assert_eq!(
-            words(NO_PROGRAMS),
-            "this machine has no /usr/bin/git and /usr/bin/ssh to push with"
+            lacking(&git, &ssh, false),
+            Some("git_missing"),
+            "reason: git_not_named"
+        );
+        assert_eq!(
+            lacking(&git, &ssh, true),
+            Some("system"),
+            "reason: system_not_first"
+        );
+        std::fs::write(&git, b"x").unwrap();
+        assert_eq!(
+            lacking(&git, &ssh, false),
+            Some("ssh_missing"),
+            "reason: wrong_program_named"
+        );
+        assert_eq!(
+            lacking(&git, &ssh, true),
+            Some("system"),
+            "reason: system_not_said"
+        );
+        std::fs::write(&ssh, b"x").unwrap();
+        assert_eq!(lacking(&git, &ssh, false), None);
+        let v = cannot_push("ssh_missing");
+        assert_eq!(v["reason"], "push_platform", "reason: reason_changed");
+        assert_eq!(v["why"], "ssh_missing", "reason: why_not_said");
+        let said = v["message"].as_str().unwrap();
+        assert!(
+            !said.contains('/') && said.contains("cannot push"),
+            "reason: path_said {said}"
         );
     }
 
@@ -1415,6 +1483,88 @@ mod tests {
             "reason: remote_added_to_the_repo"
         );
         assert_eq!(g(&w.repo, &["rev-parse", "--abbrev-ref", "HEAD"]), "main");
+    }
+
+    #[test]
+    fn the_scan_is_asked_the_way_it_answers() {
+        // the same arguments and line as aib-public-leak's own test
+        // (a_push_to_a_url_is_read_from_the_remotes_main): the stand-in here cannot say that the
+        // real scan takes them
+        let w = world();
+        let (args, line) = (w.data.join("scan-args"), w.data.join("scan-line"));
+        let scan = w.data.join("leak-tells");
+        script(
+            &scan,
+            &format!(
+                "printf '%s\\n' \"$@\" > '{}'; cat > '{}'; exit 0",
+                args.display(),
+                line.display()
+            ),
+        );
+        let t = target(&w.data, "demo", BRANCH, &w.hooks).unwrap();
+        push(&w.data, &w.hooks, &t, Some(&scan), None).unwrap();
+        let args = std::fs::read_to_string(args).unwrap();
+        let args: Vec<&str> = args.lines().collect();
+        assert_eq!(
+            args[..4],
+            ["--local-sources", "--pre-push", "--full-read", "--repo"],
+            "reason: not_read_as_text"
+        );
+        assert_eq!(args[5..], ["--remote", t.remote.as_str()]);
+        let main = g(&w.repo, &["rev-parse", "main"]);
+        assert_eq!(
+            std::fs::read_to_string(line).unwrap(),
+            format!("refs/heads/{BRANCH} {} refs/heads/{BRANCH} {main}\n", t.sha),
+            "reason: not_from_the_remotes_main"
+        );
+    }
+
+    /// The real scan, built beside this test program by the same cargo. The stand-ins say what
+    /// aibd does with an answer, never that the scan takes the question (afb95 M6).
+    fn real_scan() -> PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        let profile = exe.parent().and_then(Path::parent).unwrap();
+        let o = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["build", "-q", "--locked", "-p", "aib-public-leak"])
+            .arg("--target-dir")
+            .arg(profile.parent().unwrap())
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        profile.join("aib-public-leak")
+    }
+
+    #[test]
+    fn the_real_scan_lets_a_clean_branch_out_and_holds_a_listed_word() {
+        let scan = real_scan();
+        for (word, want) in [("notthere", Ok(())), ("secretword", Err("push_leak"))] {
+            let w = world();
+            g(&w.repo, &["checkout", "-q", BRANCH]);
+            std::fs::write(w.repo.join("s.txt"), "a secretword here").unwrap();
+            g(&w.repo, &["add", "."]);
+            g(&w.repo, &["commit", "-q", "-m", "three"]);
+            g(&w.repo, &["checkout", "-q", "main"]);
+            // its own home, so this machine's private list is not read
+            let home = w.data.join("home");
+            std::fs::create_dir_all(home.join(".ez2-aib")).unwrap();
+            std::fs::write(home.join(".ez2-aib").join("public-denylist"), word).unwrap();
+            let run = w.data.join("leak-real");
+            script(
+                &run,
+                &format!("HOME='{}' exec '{}' \"$@\"", home.display(), scan.display()),
+            );
+            let t = target(&w.data, "demo", BRANCH, &w.hooks).unwrap();
+            let got = push(&w.data, &w.hooks, &t, Some(&run), None)
+                .map(|_| ())
+                .map_err(|r| r.1);
+            assert_eq!(got, want, "reason: real_scan_{word}");
+            assert_eq!(
+                remote_has(&w, &format!("refs/heads/{BRANCH}")),
+                want.is_ok().then_some(t.sha),
+                "reason: remote_after_{word}"
+            );
+        }
     }
 
     #[test]

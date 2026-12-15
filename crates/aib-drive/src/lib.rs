@@ -187,3 +187,26 @@ impl MatchStreak {
         0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Programs and tests outside this library name the reader by its old paths.
+    #[test]
+    fn the_readers_old_paths_stay() {
+        for (file, line) in [
+            (
+                include_str!("source.rs"),
+                "pub use aib_ghread::{run_fixed, CALL_TIMEOUT};",
+            ),
+            (
+                include_str!("snapshot.rs"),
+                "pub use aib_ghread::{GhRead, Read};",
+            ),
+        ] {
+            assert!(
+                file.lines().any(|l| l == line),
+                "reason: old_path_gone {line}"
+            );
+        }
+    }
+}

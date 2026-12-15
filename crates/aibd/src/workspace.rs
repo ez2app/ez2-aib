@@ -334,6 +334,9 @@ pub fn version_body(dgrs_input: bool, policy: &crate::allowlist::SessionPolicy) 
             .as_deref(),
     );
     note_login_home(&mut v, &note);
+    // FLOW 1.1 (做法 r2 M2): `capabilities.ai_dev_flow` only while the plugin is on (reads the
+    // switches file: this runs off the async threads)
+    crate::dev_flow::add_capability(&mut v, crate::dev_flow::plugin_on());
     v
 }
 
@@ -441,6 +444,12 @@ pub fn version_body_with(
     let login_reason = crate::preview::is_preview().then_some("login_in_parent");
     json!({
         "version": env!("CARGO_PKG_VERSION"),
+        // a local candidate's label (pv19-r3; null on a published build) and when this aibd
+        // file was written: the page's top-left hint shows them as a second, grey line
+        // (Andy 12-08 18:3x). The page reads this route, not health: r1 / r2 only had the label
+        // in health, so the page never saw it (5b560 18:3x)
+        "local_label": crate::selfcheck::LOCAL_LABEL,
+        "installed_at": crate::selfcheck::installed_at(),
         "api_version": crate::api::API_VERSION,
         "login_allowed": login_reason.is_none(),
         "login_reason": login_reason,
@@ -485,6 +494,9 @@ pub async fn version(State(st): State<AppState>) -> Response {
     // N-web-worktree: the registered repos a dgrs seat may be opened with, names only
     let p = st.sessions.private_dir();
     body["repos"] = Value::Array(crate::repos::names(p.parent().unwrap_or(p)));
+    // AI Dev Flow's file not read stops every seat's host and site acts, the plugin on or off:
+    // the page says so (2.4 「流程檔打不開要讓人看到」 r3 §1)
+    body["dev_flow_file"] = json!(crate::dev_flow_custom::file_state());
     // 043dd 9ea086eb81: the seat modes a repo may be given to
     body["repo_modes"] = json!(crate::repos::REPO_MODES);
     // 043dd (519d0 自測 r3 M3): sessions running at once, so the page says a new seat will
@@ -500,19 +512,22 @@ pub async fn version(State(st): State<AppState>) -> Response {
             .saturating_sub(30 * 86_400);
         let since = crate::sessions::rfc3339_of_unix(i64::try_from(secs).unwrap_or(0));
         let used = crate::model_list::used_lately(&store.seat_metas().unwrap_or_default(), &since);
-        let codex = crate::model_list::codex_home().and_then(|h| crate::model_list::read_codex(&h));
+        let own: std::collections::BTreeMap<_, _> = ["codex", "agy"]
+            .into_iter()
+            .filter_map(|b| Some((b.to_owned(), crate::model_list::own_now(b)?)))
+            .collect();
         // what seats here said they run (read only: a seat's own saying writes it)
-        (used, codex, crate::model_seen::kept(&data))
+        (used, own, crate::model_seen::kept(&data))
     })
     .await;
-    let (used, codex, seen) = got.unwrap_or_default();
-    crate::model_list::add_to(
-        &mut body,
-        &crate::default_model::now(),
-        &used,
-        codex.as_ref(),
-    );
+    let (used, own, seen) = got.unwrap_or_default();
+    crate::model_list::add_to(&mut body, &crate::default_model::now(), &used, &own);
     crate::model_seen::add_to(&mut body, &seen);
+    // agy is asked for its models off this request; the page hears when they changed
+    let agy_open = body["capabilities"]["providers"]
+        .as_array()
+        .is_some_and(|ps| ps.iter().any(|p| p["id"] == "agy" && p["open"] == true));
+    crate::agy_models::look_again(&st, agy_open);
     Json(body).into_response()
 }
 
@@ -629,6 +644,11 @@ pub fn memory() -> Option<Memory> {
 pub fn disk_of(p: &Path) -> Option<Disk> {
     let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     disk_at(&p).filter(|d| d.total > 0)
+}
+
+/// The bytes free on the disk `p` is on (any file the page sends keeps 10 GiB free).
+pub(crate) fn free_bytes(p: &Path) -> Option<u64> {
+    disk_at(p).map(|d| d.available)
 }
 
 /// Unix: ask the filesystem `p` is on, and only it (statvfs). Listing every mount (sysinfo
@@ -1818,14 +1838,19 @@ mod tests {
                 .find(|p| p["id"] == "agy")
                 .cloned()
         };
+        let modes = if cfg!(target_os = "macos") {
+            json!(["safe", "work"])
+        } else {
+            json!(["safe"])
+        };
         assert_eq!(
             row(&version_body_with(false, &pol, &|_| true)),
-            Some(json!({"id": "agy", "open": true, "modes": ["safe"]})),
+            Some(json!({"id": "agy", "open": true, "modes": modes})),
             "reason: fifth_brand_not_open"
         );
         assert_eq!(
             row(&version_body_with(false, &pol, &|b| b != "agy")),
-            Some(json!({"id": "agy", "open": false, "modes": ["safe"], "reason": "not_logged_in"}))
+            Some(json!({"id": "agy", "open": false, "modes": modes, "reason": "not_logged_in"}))
         );
     }
 

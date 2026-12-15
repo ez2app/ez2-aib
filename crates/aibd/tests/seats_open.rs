@@ -439,6 +439,71 @@ async fn bad_opens_are_refused_and_write_nothing() {
     d.shutdown().await;
 }
 
+/// 18992 12-12 (Andy 01:0x, a new install's first AI could not be made): a cards file with no
+/// card in it (a 1.x empty library in a shared ~/.ez2-aib) lists the built-in persona, and the
+/// built-in persona asked for by name opens even when the file cannot be read; every other
+/// persona is still refused then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_install_opens_the_built_in_persona_with_an_empty_or_broken_cards_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let cards = cards_file(dir.path(), "AIB 2.0 主軸統籌", SHA_A);
+    std::fs::write(&cards, r#"{"schema_version":"aib-cards/v2","cards":{}}"#).unwrap();
+    let mut d = start(dir.path(), Some(cards.clone())).await;
+    let list = d.call("GET", "/api/v1/personas", None, "").await;
+    assert_eq!(list.code, 200, "{}", list.json);
+    assert_eq!(
+        (
+            list.json["personas"].as_array().map(Vec::len),
+            &list.json["personas"][0]["uid"]
+        ),
+        (Some(1), &serde_json::json!("aib000")),
+        "reason: empty_file_lists_nothing {}",
+        list.json
+    );
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/seats/open",
+            Some(&open_body("aib000", "")),
+            &key("e"),
+        )
+        .await;
+    assert_eq!(
+        r.code, 201,
+        "reason: empty_file_builtin_not_opened {}",
+        r.json
+    );
+    std::fs::write(&cards, "{").unwrap();
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/seats/open",
+            Some(&open_body("mnnftg", "")),
+            &key("m"),
+        )
+        .await;
+    assert_eq!(
+        (r.code, r.json["code"].as_str()),
+        (503, Some("persona_source_unavailable")),
+        "reason: other_opened_on_a_broken_file {}",
+        r.json
+    );
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/seats/open",
+            Some(&open_body("aib000", "")),
+            &key("f"),
+        )
+        .await;
+    assert_eq!(
+        r.code, 201,
+        "reason: builtin_refused_on_a_broken_file {}",
+        r.json
+    );
+    d.shutdown().await;
+}
+
 /// Unreadable cards are 503 persona_source_unavailable, never "no such persona"; the
 /// seat list still answers (names null).
 #[tokio::test(flavor = "multi_thread")]

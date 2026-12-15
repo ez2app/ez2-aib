@@ -201,6 +201,23 @@ fn row(h: &aib_store::managed_test::ManagedHost) -> Value {
     })
 }
 
+/// [`row`]s, a server's with its last check (`reach`; null: none that counts). Only shown: nothing is
+/// allowed by it ([`crate::host_reach`]).
+fn rows_with(
+    hs: &[aib_store::managed_test::ManagedHost],
+    last: &std::collections::BTreeMap<String, Value>,
+) -> Vec<Value> {
+    hs.iter()
+        .map(|h| {
+            let mut v = row(h);
+            if h.kind == crate::managed_server::KIND {
+                v["reach"] = last.get(&h.name).cloned().unwrap_or_default();
+            }
+            v
+        })
+        .collect()
+}
+
 fn partner_public_reply(public: String) -> Result<Value, &'static str> {
     let fingerprint = crate::test_host_add::fingerprint(&public).ok_or("bad_public_key")?;
     Ok(json!({"public_key": public, "fingerprint": fingerprint}))
@@ -221,11 +238,16 @@ pub async fn partner_public(st: AppState) -> Response {
 }
 
 pub async fn list(st: AppState) -> Response {
-    let db = st.messages.clone();
-    match tokio::task::spawn_blocking(move || db.managed_host_list()).await {
-        Ok(Ok(hs)) => {
-            Json(json!({"hosts": hs.iter().map(row).collect::<Vec<_>>()})).into_response()
-        }
+    let (db, data) = (st.messages.clone(), crate::registry::data_of(&st));
+    let got = tokio::task::spawn_blocking(move || {
+        db.managed_host_list().map(|hs| {
+            let last = crate::host_reach::last_in(&data, &crate::managed_server::servers(&hs));
+            rows_with(&hs, &last)
+        })
+    })
+    .await;
+    match got {
+        Ok(Ok(hosts)) => Json(json!({ "hosts": hosts })).into_response(),
         _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "store"),
     }
 }
@@ -952,6 +974,23 @@ mod tests {
             assert!(!text.contains(x), "reason: list_says {x}");
         }
         assert!(v["via"].is_null(), "reason: straight_has_via {v}");
+        // a server's last check goes with it; another kind of the same name has none
+        let last = std::collections::BTreeMap::from([(h.name.clone(), json!({"code": "ok"}))]);
+        assert!(rows_with(std::slice::from_ref(&h), &last)[0]
+            .get("reach")
+            .is_none());
+        let s = aib_store::managed_test::ManagedHost {
+            kind: crate::managed_server::KIND.into(),
+            ..h
+        };
+        let one = std::slice::from_ref(&s);
+        assert_eq!(
+            rows_with(one, &last)[0]["reach"]["code"],
+            "ok",
+            "reason: last_not_told"
+        );
+        let none = rows_with(one, &std::collections::BTreeMap::new());
+        assert_eq!(none[0].get("reach"), Some(&Value::Null));
     }
 
     /// A site's container says which server row it is reached through (the page hangs it

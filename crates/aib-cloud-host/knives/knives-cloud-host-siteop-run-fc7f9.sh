@@ -31,8 +31,8 @@ wk site_operation_worker.rs '    .map_err(|_| "forbidden")?;' \
    '    .map_err(|_| "forbidden").unwrap_or(()); // knife' \
    a_signature_that_is_not_the_owners_is_refused
 # no tenant map: a tenant is made up
-wk site_operation_worker.rs '    .ok_or("no_tenant")?;' \
-   '    .unwrap_or_else(|| "t-zz9zz9".to_owned()); // knife' \
+wk site_operation_worker.rs '    .ok_or("no_tenant")' \
+   '    .or(Some("t-zz9zz9".to_owned())).ok_or("no_tenant") // knife' \
    no_tenant_map_no_work
 # a domain another table took since the plan is opened again
 wk site_operation_worker.rs '            if taken(at.tables, rule, &s.target).ok_or("no_table")? {' \
@@ -49,8 +49,8 @@ wk site_operation_worker.rs '        .any(|c| c.vmid == vmid || c.site == site |
    '        .any(|c| c.site == site || same_name(c)) // knife' \
    publish_adds_one_checked_line
 # an operation stamped outside the plan's life is run
-wk site_operation_worker.rs '    if t < s.issued || t > s.expires || t > now {' \
-   '    if (t < s.issued || t > s.expires || t > now) && false { // knife' \
+wk site_operation_worker.rs '    if t < issued || t > expires || t > now {' \
+   '    if (t < issued || t > expires || t > now) && false { // knife' \
    an_operation_outside_the_plans_life_is_refused
 ak() { python3 -I scripts/knife.py "crates/aib-cloud-host/src/$1" "$2" "$3" \
          --expect-fail "site_archive::tests::$4" \
@@ -80,8 +80,8 @@ wk site_operation_worker.rs '    // same tenant each write the list without the 
    '    let take_lock = |_: &Path| Some(()); // knife: publish takes no lock' \
    publish_waits_for_the_table_lock
 # 08de5 M2: a plan is carried out again under a new operation id
-wk site_operation_worker.rs '            let done = match claim_plan(at.results, &job.plan_id) {' \
-   '            let done = match claim_plan(at.results, &job.plan_id).or(Ok::<(), &str>(())) { // knife' \
+wk site_operation_worker.rs '.and_then(|()| claim_plan(at.results, &job.plan_id));' \
+   '.and_then(|()| claim_plan(at.results, &job.plan_id)).or(Ok::<(), &str>(())); // knife' \
    a_plan_is_carried_out_once_under_any_operation_id
 # ebab8 21:59: archiving without the host lock
 ak site_archive.rs '    if let Err(c) = host.lock() {' \
@@ -105,7 +105,7 @@ ak site_archive.rs '            let _ = host.mark_archived(&row.code);' \
    '            // knife: the marker is not written again' \
    an_archived_site_is_not_archived_again
 # 3e53b M1: a plan run after its end, judged by the operation id alone
-wk site_operation_worker.rs '    if now < s.issued || now > s.expires.saturating_add(START_GRACE_SECS) {' \
-   '    if (now < s.issued || now > s.expires.saturating_add(START_GRACE_SECS)) && false { // knife' \
+wk site_operation_worker.rs '    if now < issued || now > expires.saturating_add(START_GRACE_SECS) {' \
+   '    if (now < issued || now > expires.saturating_add(START_GRACE_SECS)) && false { // knife' \
    a_plan_run_after_its_end_on_roots_clock_is_refused
 echo "knives-cloud-host-siteop-run-fc7f9: 24 bit"

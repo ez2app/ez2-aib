@@ -176,6 +176,13 @@ pub static SESSION_SLOT_RESCAN: Timer = Timer::operation(
     "re-check a stopped session whose stop could not show the tree gone, so its slot can come back (a63ab 11-09)",
 );
 
+pub static SESSION_SLOT_RESCAN_SLOW: Timer = Timer::operation(
+    "session.slot_rescan_slow",
+    secs(15),
+    secs(30 * 60),
+    "go on re-checking a stopped session only unreadable processes keep the slot of, after session.slot_rescan (Andy 12-10)",
+);
+
 pub static SELFCHECK_CHILD_WAIT: Timer = Timer::operation(
     "selfcheck.child_wait",
     ms(20),
@@ -216,6 +223,66 @@ pub static ALIVE_DUE_WAIT: Timer = Timer::operation(
     secs(60),
     secs(86_400),
     "only while a down seat waits for its alert threshold: wake at the earliest due time, report, stop (A11 T46, 2240e 11-13)",
+);
+
+/// AI Dev Flow (甲段其餘 做法 r2 §C, 3.4.0 等資源): the tasks waiting for disk space
+/// (crate::dev_flow_resource).
+pub static DEV_FLOW_RESOURCE_WAIT: Timer = Timer::operation(
+    "dev_flow.resource_wait",
+    secs(300),
+    secs(86_400),
+    "only while an AI Dev Flow task waits for disk space (等資源) or its queues need a look (3.4 其餘: a seat waiting, overheated, a turn to give): its own thread, each round one operation to the nearest end, a task coming or going or a queue act wakes it; every 5 min it checks the space and the queues with the thermal guard's last round (no model, no network; a turn or a stop ask is one note to that seat); at 24 h on the wall clock a space wait turns to 等你按, a queue wait is asked at 30 min; a turn held long with someone waiting is told to the coordinators once, the round ending at its line (3.4.5: the same `held_due` the queues decide on, none while overheated or nobody waits); nothing waiting, no thread (5b560 12-11; 18992 r1 L1; 做法 r3 §2-§4)",
+);
+
+/// AI Dev Flow (FLOW 1.1 做法 r2 第 4 節 L2): the running work spans' last_alive.
+pub static DEV_FLOW_ALIVE: Timer = Timer::operation(
+    "dev_flow.alive",
+    secs(30),
+    secs(12 * 3600),
+    "only while an AI Dev Flow work span is open (not while only wait spans are): write its last_alive every 30 s; two ticks more than 90 s apart on the boot clock are sleep, written as an interrupted span; begun again at 12 h without a gap (ADR 0005 §1 exception, as thermal_sample; FLOW 1.1 做法 r2 L2)",
+);
+
+/// AI Dev Flow (FLOW 乙段 5.2.1 做法 r3b; 18992 r1 L1): a round of the summary's end
+/// (crate::dev_flow_summary).
+pub static DEV_FLOW_SUMMARY_WAIT: Timer = Timer::operation(
+    "dev_flow.summary_wait",
+    secs(crate::dev_flow_summary::SUMMARY_WAIT_SECS),
+    secs(crate::dev_flow_summary::SUMMARY_WAIT_SECS + 60),
+    "only while a round of the AI Dev Flow summary runs (產生總結, FLOW 5.2.1): its own thread, one \
+     operation to the round's end (20 min after it started, a restart keeps the same end); a \
+     round ending sooner (every brand answered, unreadable, not opened or stopped) wakes it and \
+     it stops; at the end each brand still reading is written 逾時 and its read-only seat closed \
+     through the seat's own close path, the summary is made of what came; no round running, no \
+     thread (18992 r1 L1)",
+);
+
+/// AI Dev Flow (FLOW 乙段 6.3 合版後清理 做法 r2 §2): an item's after-merge cleanup coming due
+/// and the trash's seven days (crate::dev_flow_afterclean).
+pub static DEV_FLOW_CLEAN_DUE: Timer = Timer::operation(
+    "dev_flow.clean_due",
+    secs(86_400),
+    secs(86_400),
+    "only while an AI Dev Flow small item waits for its after-merge cleanup (合版後清理, FLOW \
+     6.3): merged and accepted, its 24 hours on the wall clock not passed, or a file or \
+     branch in the trash its 7 days; its own thread, each round one operation to the earliest \
+     of those, a 合回, a verdict, a confirm or a restore wakes it; at the time the item's list \
+     is made (nothing deleted until the person confirms) or the trash's own purge takes the \
+     file, a branch checked again in full first; nothing waiting, no thread (R2, R13; 做法 r2 \
+     §2-§3)",
+);
+
+/// AI Dev Flow (FLOW 乙段 2.5 遇事不決 做法 r3 §2): a council's deadlines (crate::dev_flow_council).
+pub static DEV_FLOW_COUNCIL_WAIT: Timer = Timer::operation(
+    "dev_flow.council_wait",
+    secs(7_200),
+    secs(7_200),
+    "only while an AI Dev Flow council (遇事不決, FLOW 2.5) is open with a deadline ahead: a \
+     seat member's answer (from the opening), an outside member's send (from the opening) or \
+     answer (from its send), the summary (from the summarizer's call); its own thread, each \
+     round one operation to the earliest, an answer, a conclusion or a send wakes it; at the \
+     time the member is marked timed_out or not_sent, then too_few or the summarizer called, or \
+     summarizer_failed, worked out again from the file after a restart; nothing open, no \
+     thread (R2, R13; 18992 r1 L1)",
 );
 
 /// The first resident timer: off unless AIBD_DRIVE_WAKE=1 (crate::drive_wake), so an idle
@@ -362,7 +429,23 @@ pub static SCREEN_CAPTURE_WAIT: Timer = Timer::operation(
     "media.screen_capture_wait",
     ms(100),
     secs(121),
-    "only while the page's 📸 crosshair is up (macOS /usr/sbin/screencapture -i, empty environment): re-check it until it exits, kill it at 2 min (5b560 12-08)",
+    "only while the page's 📸 crosshair is up (macOS aib-capture select, started answering for itself, runs screencapture -i; empty environment): re-check it until it exits, kill its group at 2 min (5b560 12-08; afb95 H 12-09)",
+);
+
+/// 「打開螢幕錄製設定」: the one /usr/bin/open of the Screen Recording pane, at most 10 s.
+pub static SCREEN_SETTINGS_OPEN_WAIT: Timer = Timer::operation(
+    "media.screen_settings_open_wait",
+    ms(100),
+    secs(10),
+    "only after the page's 「打開螢幕錄製設定」 press (macOS /usr/bin/open of the Screen Recording pane, environment HOME only): re-check it until it exits, kill it at 10 s (18992 REVIEW r7 N2)",
+);
+
+/// Each 📸 press and 「打開螢幕錄製設定」: the fresh aibd that reads the permission, at most 5 s.
+pub static SCREEN_PREFLIGHT_WAIT: Timer = Timer::operation(
+    "media.screen_preflight_wait",
+    ms(20),
+    secs(5),
+    "only on a 📸 or 「打開螢幕錄製設定」 press on macOS: re-check each fresh read (aibd screen-preflight, aib-capture preflight / ask; empty environment; they only read or ask the Screen Recording permission) until it exits, kill it at 5 s (5b560 12-09: a process keeps the answer it had at start; afb95 H)",
 );
 
 pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
@@ -370,6 +453,13 @@ pub static PROVIDER_LOGIN_STATUS_WAIT: Timer = Timer::operation(
     ms(200),
     secs(20),
     "only after a login round's program ended: run its status once, kill it at 20 s (DESIGN-relogin-card r2, a9136 11-21)",
+);
+
+pub static AGY_MODELS_WAIT: Timer = Timer::operation(
+    "provider.agy_models_wait",
+    ms(200),
+    secs(20),
+    "only after a page read the version and agy's list of models was over a minute old: run `agy models` once, off the request, kill its group at 20 s (39ac5 12-14)",
 );
 
 pub static PROVIDER_FETCH_WAIT: Timer = Timer::operation(
@@ -417,6 +507,15 @@ pub static ACCOUNT_KEY_LOGIN: Timer = Timer::operation(
     "only while acct_add logs an API key in (codex login --with-api-key, key on stdin): re-check the child until it exits, kill it at 60 s and delete the new account folder (6770f account-relay N2)",
 );
 
+/// r9-3 per-account logout (afb95 OPINION-acct-use-and-logout B): the provider's own logout that
+/// hangs is killed.
+pub static ACCOUNT_LOGOUT: Timer = Timer::operation(
+    "account.logout",
+    ms(200),
+    secs(31),
+    "only while acct_logout runs the provider's own logout in one account's folder (codex logout, fixed args, a clean environment): re-check the child until it exits, kill its group at 31 s and answer logout_unconfirmed (afb95 OPINION-acct-use-and-logout B)",
+);
+
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
 pub static RECEIPT_POLL: Timer = Timer::resident(
     "receipt.poll",
@@ -457,6 +556,22 @@ pub static SITE_APPLY_TURN_WAIT: Timer = Timer::operation(
     "only while a site apply's gate call was refused for its 1 s turn (ez2_too_fast, nothing sent): wait 1.1 s and ask again, at most 3 times, stop at 5 s (f163c L1, 08de5 12-02)",
 );
 
+/// The system-wide keys' own process ended by itself: wait, then start it again.
+pub static HOTKEY_RESTART: Timer = Timer::operation(
+    "hotkey.restart",
+    secs(5),
+    secs(6),
+    "only after the system-wide keys' own process ended by itself: wait 5 s, then start it again, at most 3 starts",
+);
+
+/// The system-wide keys' own process closed its stdout: its exit code.
+pub static HOTKEY_END_WAIT: Timer = Timer::operation(
+    "hotkey.end_wait",
+    ms(50),
+    secs(2),
+    "only after the system-wide keys' own process closed its output: re-check it until it exits, kill it at 2 s",
+);
+
 /// 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): one line to the host's entry account (a push
 /// carries its package on stdin).
 pub static SITE_SEAT_WAIT: Timer = Timer::operation(
@@ -470,8 +585,26 @@ pub static SITE_SEAT_WAIT: Timer = Timer::operation(
 pub static SITE_SEAT_OWNER: Timer = Timer::operation(
     "site_seat.owner",
     ms(500),
-    secs(120),
-    "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, or 120 s (DESIGN-jn-siteseat r2)",
+    secs(300),
+    "only while a site push / undo waits for the owner's push window: re-check aibd's window list until one is open for that seat and site, the owner said no, the AI hung up, or 300 s",
+);
+
+/// SPEC-site-login-card r8 (afb95 C6): one login link's gate calls and its operation's status,
+/// one card turn apart, until it ends.
+pub static SITE_LOGIN_STEP: Timer = Timer::operation(
+    "site_login.step",
+    ms(1100),
+    secs(60),
+    "only while one login link is being made through the owner card's gate: wait one gate turn (1.1 s) between its calls and re-ask the operation's status until it ends, stop at 60 s (SPEC-site-login-card r7, afb95 C6)",
+);
+
+/// DESIGN-site-seat-read-by-card r3 §10.4: a seat's status / logs / cache flush on its customer's
+/// card waits for the card's one-a-second turn (shared with the page and pushes).
+pub static SITE_SEAT_READ_TURN: Timer = Timer::operation(
+    "site_seat.read_turn",
+    ms(1100),
+    secs(15),
+    "only while a 管理網站 seat's read on its customer's card was refused for the card's 1 s turn (ez2_too_fast, nothing sent): wait 1.1 s and ask again, at most 5 times for the card's offers and 5 for the read, stop at 15 s (DESIGN-site-seat-read-by-card r3 §10.4)",
 );
 
 /// 乙 (IFACE-site-push-host-aibd-001c4-1208): a stage push's gate calls (put, plan, apply, then
@@ -481,6 +614,13 @@ pub static SITE_PUSH_STEP: Timer = Timer::operation(
     ms(1100),
     secs(300),
     "only while one stage push / undo runs through the owner card's gate: wait one gate turn (1.1 s) between its calls and re-ask the operation's status until it ends, stop at 300 s (DESIGN-site-push-aibd-18992-1208)",
+);
+
+pub static SITE_BIND_WATCH: Timer = Timer::operation(
+    "site_bind.watch",
+    secs(100),
+    secs(12 * 3600),
+    "only while an AI that manages a site runs: ask the host whether its right still stands and stop it when not, within 5 minutes; begun again at 12 h",
 );
 
 /// 「加一台測試機」(b4297 11-21): one fixed command through the owner's login, or one status
@@ -523,15 +663,47 @@ pub static AGENTS_LOOK: Timer = Timer::resident(
     "macOS, only the aibd launchd started as app.ez2.aibd: look whether the 1.x owner-approval agent page.ez2.aib-consent and the Ez2 agents on the list in launch_agents.rs are loaded; not running is one page card and nothing is written; only with AIBD_CONSENT_AGENT_RELOAD=1 (Andy's decision) does the approval agent's program become aibd while nothing is being approved and is it loaded again at any time, and are the others loaded again, only within 10 minutes of the first aibd start of a boot (macOS login skipped the /bin/bash ones); disabled agents are left; what was loaded again is one card kept on disk (6770f 12-04)",
 );
 
+/// FLOW 2.4.5 B: what a commit changed, read for the seat that reviews it.
+pub static DEV_FLOW_DIFF_WAIT: Timer = Timer::operation(
+    "dev_flow.diff_wait",
+    ms(20),
+    crate::seat_diff::LONGEST,
+    "only while a seat reads what a commit it reviews changed (do=diff): wait for its turn (two at a time), then re-check the git being read until it ends, end it at 15 s (FLOW 2.4.5 B r12b, afb95 12-12)",
+);
+
+/// FLOW 3.3.4: a seat's program ended in the middle of a turn.
+pub static DEV_FLOW_TURN_LEFT: Timer = Timer::operation(
+    "dev_flow.turn_left",
+    crate::dev_flow_usage::LEFT,
+    crate::dev_flow_usage::LEFT,
+    "only when a seat's program ended in the middle of a turn: one wait for its last line, then the turn is kept as stopped (FLOW 3.3.4, afb95 12-12)",
+);
+
+/// A turn of a brand aibd starts one program a turn for ([`crate::turn_wire`]).
+pub static TURN_LIMIT_WAIT: Timer = Timer::operation(
+    "turn_wire.limit",
+    secs(60),
+    secs(10 * 60),
+    "only while one turn of a one-program-a-turn seat (agy, grok, copilot) runs: stop the turn's programs at 10 min; woken when the turn ends (afb95 REVIEW-agy-1529-schedule-swarm A, 001c4 12-12)",
+);
+
 pub static ALL: &[&Timer] = &[
     &TREE_CANCEL_WAIT,
     &SESSION_SLOT_RESCAN,
+    &SESSION_SLOT_RESCAN_SLOW,
     &SELFCHECK_CHILD_WAIT,
     &SESSION_REJECT_FLUSH,
     &SELFCHECK_LEAF_LIFE,
     &STARTUP_LOCK_WAIT,
     &THERMAL_SAMPLE,
     &ALIVE_DUE_WAIT,
+    &DEV_FLOW_RESOURCE_WAIT,
+    &DEV_FLOW_ALIVE,
+    &DEV_FLOW_SUMMARY_WAIT,
+    &DEV_FLOW_CLEAN_DUE,
+    &DEV_FLOW_COUNCIL_WAIT,
+    &DEV_FLOW_TURN_LEFT,
+    &DEV_FLOW_DIFF_WAIT,
     &DRIVE_WAKE,
     &DRIVE_WAKE_CHILD_WAIT,
     &DRIVE_REFRESH,
@@ -541,6 +713,7 @@ pub static ALL: &[&Timer] = &[
     &SEAT_INPUT_WRITE_WAIT,
     &HOSTS_PROBE_WAIT,
     &ACCOUNT_KEY_LOGIN,
+    &ACCOUNT_LOGOUT,
     &GH_VIEW_WAIT,
     &HOST_EXEC_WAIT,
     &REPO_PUSH_WAIT,
@@ -550,8 +723,11 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_LOGIN_URL_WAIT,
     &PROVIDER_LOGIN_WAIT,
     &PROVIDER_LOGIN_STATUS_WAIT,
+    &AGY_MODELS_WAIT,
     &CODESIGN_WAIT,
     &SCREEN_CAPTURE_WAIT,
+    &SCREEN_SETTINGS_OPEN_WAIT,
+    &SCREEN_PREFLIGHT_WAIT,
     &SNAPSHOT_COUNT_WAIT,
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,
@@ -564,12 +740,18 @@ pub static ALL: &[&Timer] = &[
     &SITE_SEAT_WAIT,
     &SITE_SEAT_OWNER,
     &SITE_APPLY_TURN_WAIT,
+    &HOTKEY_RESTART,
+    &HOTKEY_END_WAIT,
+    &SITE_LOGIN_STEP,
+    &SITE_SEAT_READ_TURN,
     &SITE_PUSH_STEP,
+    &SITE_BIND_WATCH,
     &TEST_HOST_WAIT,
     &MAIL_NUDGE_RECHECK,
     &TIME_SAVED_WAIT,
     &CLEAN_PATROL,
     &AGENTS_LOOK,
+    &TURN_LIMIT_WAIT,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

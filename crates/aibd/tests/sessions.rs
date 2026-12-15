@@ -1321,6 +1321,53 @@ fn a_held_slot_is_rechecked_in_the_background_and_released() {
     assert!(s.start(one_req()).is_ok(), "the released slot is usable");
 }
 
+static LATER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn later_spawn(
+    _: &aibd::platform::session::Spec,
+    _: Option<std::sync::Arc<aibd::lineage::Lineage>>,
+) -> Result<Box<dyn aibd::platform::session::Running>, aibd::platform::session::SpawnFail> {
+    Ok(Box::new(Unreadable(&LATER, 2)))
+}
+
+/// Andy 12-10: what kept a stopped seat's slot was gone minutes later, and nothing looked any
+/// more. The window over with the slot still held, the slow re-check goes on and gives it back;
+/// `session.slot_held` was said first.
+#[test]
+fn a_slot_still_held_after_the_window_is_given_back_by_the_slow_recheck() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = std::sync::Arc::new(aib_store::Store::open(&tmp.path().join("db.sqlite")).unwrap());
+    let s = aibd::sessions::Sessions::new(
+        store.clone(),
+        None,
+        later_spawn,
+        1,
+        tmp.path().to_path_buf(),
+    );
+    // the stop and the one pass of the window cannot look; the slow pass, 2 s later, can
+    s.set_rescan_windows_for_test(
+        Duration::from_secs(3),
+        Duration::from_millis(500),
+        Duration::from_secs(2),
+    );
+    let rec = s.start(one_req()).unwrap();
+    assert!(s.stop(&rec.id, Duration::ZERO).unwrap().holds_slot);
+    assert!(
+        wait_until(Duration::from_secs(10), || s.slots_in_use() == 0),
+        "reason: slot_never_came_back"
+    );
+    let evs: Vec<String> = rescan_events(&store, &rec.id)
+        .into_iter()
+        .map(|(kind, _)| kind)
+        .collect();
+    assert_eq!(
+        evs,
+        ["session.slot_held", "session.slot_released"],
+        "reason: not_given_back_by_the_slow_recheck"
+    );
+    assert!(s.start(one_req()).is_ok(), "the released slot is usable");
+}
+
 /// ... and when every re-check in the window still cannot look, the slot
 /// stays held and `session.slot_held` records the reason.
 #[test]
@@ -1750,6 +1797,89 @@ fn a_recheck_whose_stop_hangs_still_ends_within_its_window_and_keeps_the_slot() 
         t.elapsed() < Duration::from_secs(3),
         "DELETE waited {:?}",
         t.elapsed()
+    );
+}
+
+/// Its second and third stop (the first window's pass and the first slow one) answer after the
+/// time a pass has; the first cannot look, the others see nothing left.
+struct Late;
+
+static LATE_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+impl aibd::platform::session::Running for Late {
+    fn pid(&self) -> u32 {
+        999_993
+    }
+    fn try_exit(&mut self) -> std::io::Result<Option<aibd::platform::session::Exit>> {
+        Ok(None)
+    }
+    fn exit_wait(&self) -> std::sync::Arc<dyn aibd::platform::session::ExitWait> {
+        std::sync::Arc::new(NeverExits)
+    }
+    fn stop(&mut self, _: Duration) -> aibd::platform::session::Stop {
+        use aibd::platform::session::{Stop, StopStatus};
+        let n = LATE_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if n == 1 || n == 2 {
+            std::thread::sleep(Duration::from_millis(3000));
+        }
+        Stop {
+            status: StopStatus::Unverified(
+                if n == 0 {
+                    "candidates_unreadable"
+                } else {
+                    "observed_clean"
+                }
+                .into(),
+            ),
+            survivors: vec![],
+            tree_size: 1,
+            signals: vec![],
+            blind_spots: vec![],
+            candidates: Default::default(),
+        }
+    }
+}
+
+fn late_spawn(
+    _: &aibd::platform::session::Spec,
+    _: Option<std::sync::Arc<aibd::lineage::Lineage>>,
+) -> Result<Box<dyn aibd::platform::session::Running>, aibd::platform::session::SpawnFail> {
+    Ok(Box::new(Late))
+}
+
+/// aeb5c 12-11 L1: one pass that takes too long does not end the looking, in the first window or
+/// the slow re-check. A late answer still releases nothing; the pass after it does. (About 22 s:
+/// the slow timer's own 15 s.)
+#[test]
+fn a_pass_that_takes_too_long_does_not_end_the_slow_recheck() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = std::sync::Arc::new(aib_store::Store::open(&tmp.path().join("db.sqlite")).unwrap());
+    let s =
+        aibd::sessions::Sessions::new(store.clone(), None, late_spawn, 1, tmp.path().to_path_buf());
+    s.set_rescan_windows_for_test(
+        Duration::from_secs(3),
+        Duration::from_millis(500),
+        Duration::from_secs(20),
+    );
+    let rec = s.start(one_req()).unwrap();
+    assert!(s.stop(&rec.id, Duration::ZERO).unwrap().holds_slot);
+    assert!(
+        wait_until(Duration::from_secs(40), || s.slots_in_use() == 0),
+        "reason: looking_ended_with_a_late_pass {:?}",
+        rescan_events(&store, &rec.id)
+    );
+    let evs = rescan_events(&store, &rec.id);
+    assert_eq!(evs.len(), 2, "{evs:?}");
+    assert_eq!(
+        evs[0].1["reason"],
+        aibd::sessions::RESCAN_PASS_TIMEOUT,
+        "{evs:?}"
+    );
+    assert_eq!(evs[1].0, "session.slot_released", "{evs:?}");
+    assert_eq!(
+        LATE_CALLS.load(std::sync::atomic::Ordering::SeqCst),
+        4,
+        "reason: a_late_answer_released_the_slot"
     );
 }
 

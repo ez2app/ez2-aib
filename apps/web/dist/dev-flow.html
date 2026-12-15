@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>AI 開發流程</title>
+<link rel="stylesheet" href="ws.css">
+<link rel="stylesheet" href="dev-flow.css">
+<link rel="stylesheet" href="graph.css">
+<link rel="stylesheet" href="dev-flow-shell.css">
+<script src="dropguard.js" defer></script>
+<script src="graph.js" defer></script>
+<script src="dev-flow-came.js" defer></script>
+<script src="dev-flow-aside.js" defer></script>
+<script src="dev-flow.js" defer></script>
+<script src="dev-flow-talk.js" defer></script>
+<script src="dev-flow-split.js" defer></script>
+<script src="dev-flow-folder.js" defer></script>
+<script src="dev-flow-summary.js" defer></script>
+<script src="dev-flow-four.js" defer></script>
+<script src="dev-flow-afterclean.js" defer></script>
+<script src="dev-flow-council.js" defer></script>
+<script src="dev-flow-custom.js" defer></script>
+<script src="dev-flow-testers.js" defer></script>
+<script src="dev-flow-card.js" defer></script>
+<script src="dev-flow-seats.js" defer></script>
+<script src="dev-flow-rules.js" defer></script>
+<script src="dev-flow-shell.js" defer></script>
+</head>
+<body>
+<!-- FLOW 1.1b(做法 r2 第 6 節):AI 開發流程外掛的頁,從外掛頁打開(左邊選單不加);只用 /api/v1,字由 dev-flow.js 依語系填 -->
+<div class="frame dfw">
+<header class="dfbar">
+  <h1 id="dfTitle">AI 開發流程</h1>
+  <a class="k" id="dfBack" href="./">回工作區</a>
+</header>
+<main class="dfmain">
+  <div class="dfnote" id="dfNote" role="status" aria-live="polite">讀取中</div>
+  <section class="dfsec" id="dfList" hidden>
+    <h2 id="dfAllHead">全部專案</h2>
+    <p class="dfempty" id="dfEmpty" hidden></p>
+    <!-- FLOW 3.3.6:全部專案的分頁(等你 / 進行中 / 完成 / 取消);讀不到 board 就留著下面原來的清單 -->
+    <div class="dftabs" id="dfBoardTabs" role="tablist" hidden></div>
+    <ul class="dfrows" id="dfBoardRows" hidden></ul>
+    <ul class="dfrows" id="dfRows"></ul>
+  </section>
+  <form class="dfsec dfform" id="dfForm" hidden>
+    <h2 id="dfNewHead">建一個專案</h2>
+    <label class="dflab" for="dfName" id="dfNameLab">專案名稱</label>
+    <div class="dfline">
+      <input class="dfin" id="dfName" name="name" type="text" autocomplete="off" spellcheck="false">
+      <button type="submit" class="k g" id="dfGo">建立</button>
+    </div>
+    <div class="dfmsg" id="dfMsg" role="alert" hidden></div>
+  </form>
+  <!-- 甲段其餘 §A(5.1.4):打開一個專案後,手填小項目、任務、子任務與怎麼試 -->
+  <section class="dfsec dfopen" id="dfTree" hidden>
+    <!-- FLOW 3.3.1:左邊的樹(分頁、展開收起),收起來是 40px 的小樹;3.3.5 小項目下加一個任務 -->
+    <aside class="dfside" id="dfSide" aria-labelledby="dfSideHead">
+      <div class="dfsidetop">
+        <h2 id="dfSideHead">項目</h2>
+        <button type="button" class="k" id="dfFold" aria-expanded="true" aria-controls="dfSideRows">收起來</button>
+      </div>
+      <div class="dftabs" id="dfSideTabs" role="tablist"></div>
+      <ul class="dfsrows" id="dfSideRows" role="tree"></ul>
+      <p class="dfempty" id="dfSideEmpty" hidden></p>
+      <div class="dfstnw"><div class="dfflow" id="dfMiniFlow" aria-hidden="true" hidden></div><div class="dfmini" id="dfMini" hidden></div></div>
+      <div class="dfpop" id="dfPop" role="tooltip" hidden></div>
+    </aside>
+    <div class="dfpane">
+      <div class="dftop">
+        <a class="k" id="dfTreeBack" href="#">全部專案</a>
+        <h2 id="dfTreeName"></h2>
+        <button type="button" class="k dfrules" id="dfRulesGo" aria-pressed="false"><span id="dfRulesWord">流程規章</span><span class="dfwn" id="dfRulesN" hidden></span></button>
+      </div>
+      <!-- FLOW 3.3.5(做法 r1–r3b):六站,一次只看一站;外框(dev-flow-shell.js)只藏自己的 .dfpan,不碰區塊的 hidden -->
+      <div class="dfstnw"><div class="dfflow" id="dfStnFlow" aria-hidden="true" hidden></div><ol class="dfstn" id="dfStations"></ol></div>
+      <p class="dfmsg" id="dfShMsg" role="status" hidden></p>
+      <!-- FLOW 2.2 §2:會補審 N 個小項目,按「確認」才送 -->
+      <div class="dfask" id="dfAsk" role="alertdialog" aria-live="assertive" hidden></div>
+      <div class="dfmsg" id="dfTreeMsg" role="alert" hidden></div>
+      <div class="dfmsg" id="dfFourMsg" role="alert" hidden></div>
+      <div class="dfmsg" id="dfCuMsg" role="status" hidden></div>
+      <div class="dfpan" id="dfP_talk" data-at="talk" hidden>
+        <p class="dfempty dfpane0" hidden></p>
+        <!-- 乙段 4.1(做法 r3):從談話到草稿。左邊談話(專案的一個串),右邊整理,下面草稿;字由 dev-flow-talk.js 依語系填 -->
+        <section class="dfsec dftalk" id="dfTalk" hidden>
+          <h2 id="dfTalkHead">討論</h2>
+          <div class="dfmsg" id="dfTalkMsg" role="alert" hidden></div>
+          <form class="dfform" id="dfTalkOpen" hidden>
+            <p class="dfempty" id="dfTalkNone"></p>
+            <ul class="dfrows" id="dfTalkSeats"></ul>
+            <div class="dfbtns"><button type="submit" class="k g" id="dfTalkGo">開始討論</button></div>
+          </form>
+          <div class="dftwo" id="dfTalkBody" hidden>
+            <div class="dfside">
+              <ol class="dfrows dfposts" id="dfPosts"></ol>
+              <form class="dfform dfsay" id="dfSay">
+                <label class="dflab" for="dfSayText" id="dfSayLab">說一句</label>
+                <textarea class="dfin dfta" id="dfSayText" rows="2" spellcheck="false"></textarea>
+                <div class="dfbtns"><button type="submit" class="k g" id="dfSayGo">送出</button></div>
+              </form>
+            </div>
+            <div class="dfside">
+              <h2 id="dfPointsHead">整理</h2>
+              <div class="dfline dfcoll">
+                <span class="dfempty" id="dfCollector"></span>
+                <select class="dfsel" id="dfCollectorSel"></select>
+                <button type="button" class="k" id="dfCollectorGo">改由這位收整理</button>
+              </div>
+              <p class="dfempty" id="dfPointsEmpty" hidden></p>
+              <ol class="dfrows" id="dfPoints"></ol>
+              <form class="dfform dfsay" id="dfMine">
+                <label class="dflab" for="dfMineText" id="dfMineLab">加一條已定的</label>
+                <div class="dfline">
+                  <input class="dfin" id="dfMineText" type="text" autocomplete="off" spellcheck="false">
+                  <button type="submit" class="k" id="dfMineGo">加入</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="dfpan" id="dfP_draft" data-at="draft" hidden>
+        <p class="dfempty dfpane0" hidden></p>
+        <section class="dfsec dfdraft" id="dfDraft" hidden>
+          <h2 id="dfDraftHead">草稿</h2>
+          <div class="dfbtns"><button type="button" class="k g" id="dfMake">整理成草稿</button></div>
+          <div class="dfdrafts" id="dfDrafts"></div>
+        </section>
+      </div>
+      <div class="dfpan" id="dfP_split" data-at="split" hidden>
+        <p class="dfempty dfpane0" hidden></p>
+        <!-- 乙段 5.1.1–5.1.3(做法 r3):草稿拆成四層、同一層裡調順序、先不做;字由 dev-flow-split.js 依語系填 -->
+        <section class="dfsec dfsplit" id="dfSplit" hidden>
+          <h2 id="dfSplitHead">拆解</h2>
+          <div class="dfmsg" id="dfSplitMsg" role="alert" hidden></div>
+          <p class="dfempty" id="dfSplitNone" hidden></p>
+          <div class="dfline dfcoll" id="dfBreakerLine" hidden>
+            <span class="dfempty" id="dfBreaker"></span>
+            <select class="dfsel" id="dfBreakerSel"></select>
+            <button type="button" class="k" id="dfBreakerGo">改由這位拆解</button>
+            <button type="button" class="k" id="dfSplitAgain" hidden>重拆</button>
+          </div>
+          <div class="dfask" id="dfAgainAsk" hidden></div>
+          <p class="dfmsg" id="dfBreakerOut" hidden></p>
+          <p class="dfempty" id="dfSplitStarted" hidden></p>
+          <div class="dfskip" id="dfSkipped" hidden>
+            <p class="dfempty" id="dfSkippedHead"></p>
+            <ul class="dfrows" id="dfSkippedRows"></ul>
+          </div>
+          <p class="dfempty" id="dfHint" hidden></p>
+          <ol class="dftree" id="dfSplitTree"></ol>
+          <h2 id="dfAsideHead">先不做的</h2>
+          <p class="dfempty" id="dfAsideNone" hidden></p>
+          <ol class="dfrows" id="dfAside"></ol>
+          <p class="dftotal" id="dfTotals"></p>
+        </section>
+        <section class="dfsec" id="dfByHand">
+          <p class="dfempty" id="dfTreeEmpty" hidden></p>
+          <ul class="dftree" id="dfTreeRows"></ul>
+          <form class="dfform dfadd" id="dfAddForm">
+            <h2 id="dfAddHead">加一個小項</h2>
+            <button type="button" class="k" id="dfAddTop" hidden>加一個小項</button>
+            <label class="dflab" for="dfAddName" id="dfAddNameLab">名稱</label>
+            <input class="dfin" id="dfAddName" name="name" type="text" autocomplete="off" spellcheck="false">
+            <label class="dflab" for="dfAddTests" id="dfAddTestsLab">怎麼試(一行一條)</label>
+            <textarea class="dfin dfta" id="dfAddTests" name="how_to_test" rows="3" spellcheck="false"></textarea>
+            <label class="dflab" for="dfAddEst" id="dfAddEstLab">預計分鐘(可不填)</label>
+            <div class="dfline">
+              <input class="dfin dfnum" id="dfAddEst" name="est_min" type="number" min="1" max="10000" step="1">
+              <button type="submit" class="k g" id="dfAddGo">加入</button>
+            </div>
+          </form>
+        </section>
+      </div>
+      <div class="dfpan" id="dfP_team" data-at="team" hidden>
+        <p class="dfempty dfpane0" hidden></p>
+        <!-- 乙段 5.2.1、5.2.2(做法 r3b):幾家 AI 各讀一次拆解,AIB 合成總結、一鍵修正;字由 dev-flow-summary.js 依語系填 -->
+        <section class="dfsec dfsum" id="dfSum" hidden>
+          <h2 id="dfSumHead">總結</h2>
+          <div class="dfmsg" id="dfSumMsg" role="alert" hidden></div>
+          <p class="dfempty" id="dfSumNone" hidden></p>
+          <p class="dfempty" id="dfSumPickHead"></p>
+          <div class="dfline dfcoll" id="dfSumPick"></div>
+          <div class="dfline dfcoll">
+            <span class="dfempty" id="dfSumConfirm"></span>
+            <button type="button" class="k g" id="dfSumGo">產生總結</button>
+          </div>
+          <p class="dfempty" id="dfSumRun"></p>
+          <div class="dfsums" id="dfSumList"></div>
+        </section>
+        <!-- 2.4.5 B(做法 r12c §6):這個專案做在誰的資料夾、換資料夾;字由 dev-flow-folder.js 依語系填 -->
+        <section class="dfsec dfplace" id="dfPlace" hidden>
+          <h2 id="dfPlaceHead">做在誰的資料夾</h2>
+          <div class="dfteambody" id="dfPlaceBody"></div>
+        </section>
+        <!-- 乙段 5.2.4(做法 r3b §3):組隊,每一樣都能換,改了存成新版本;字由 dev-flow-summary.js 依語系填 -->
+        <section class="dfsec dfteam" id="dfTeam" hidden>
+          <h2 id="dfTeamHead">組隊</h2>
+          <p class="dfempty" id="dfTeamNone" hidden></p>
+          <div class="dfteambody" id="dfTeamBody"></div>
+        </section>
+      </div>
+      <div class="dfpan" id="dfP_dev" data-at="dev" hidden>
+        <p class="dfempty dfpane0" hidden></p>
+        <section class="dfsec">
+          <div class="dffd" data-fold="wait">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_wait"><span class="dffc" aria-hidden="true"></span><span id="dfWaitHead">等你</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_wait" hidden>
+              <!-- 3.3.5:這個專案等你的每一件(GET …/projects/{id}/waiting);「去看」帶到那顆鈕,驗收與派人就在這裡打開 -->
+              <ol class="dfrows" id="dfShWaits"></ol>
+              <p class="dfempty" id="dfShNone" hidden></p>
+              <div class="dfit dfhere" id="dfHere" hidden></div>
+              <!-- FLOW 2.4.6:誰來測、這次不跑(GET …/items/{id}/testers);由 dev-flow-testers.js 填 -->
+              <div class="dfit dftest" id="dfTest" hidden></div>
+              <div class="dffour" id="dfFour" hidden>
+                <p class="dfempty" id="dfWaitNote"></p>
+                <ol class="dfrows" id="dfWaitList"></ol>
+              </div>
+              <div class="dfcu">
+                <h3 id="dfCuGuardsHead" hidden>等你點頭</h3>
+                <div class="dfcns" id="dfCuGuards"></div>
+                <h3 id="dfCuInHead" hidden>正在你自己的格子裡</h3>
+                <div class="dfcns" id="dfCuIn"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- 3.3.7 每個 AI 走到哪(GET …/projects/{id}/seats);收著不讀,標題旁那一句由 dev-flow-shell.js 寫 -->
+        <section class="dfsec">
+          <div class="dffd" data-fold="seats">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_seats"><span class="dffc" aria-hidden="true"></span><span id="dfSeatsHead">每個 AI 走到哪</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_seats" hidden>
+              <p class="dfempty" id="dfSeatsNote" role="status"></p>
+              <ol class="dfrows" id="dfSeats"></ol>
+            </div>
+          </div>
+        </section>
+        <!-- 甲段其餘 §B(3.2.1 / 3.2.2):每個任務在哪一格、花了多少時間;直列,不畫圖 -->
+        <section class="dfsec dfprog" id="dfProg">
+          <div class="dffd" data-fold="prog">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_prog"><span class="dffc" aria-hidden="true"></span><span id="dfProgHead">進度</span><span class="dffs" data-sum="dfProgRows"></span></button></h2>
+            <div class="dffx" id="dfF_prog" hidden>
+              <p class="dfempty" id="dfProgEmpty" hidden></p>
+              <ol class="dfrows" id="dfProgRows"></ol>
+            </div>
+          </div>
+        </section>
+        <!-- 乙段 6.2(做法 r2):等你、用量上限、小事快速通道、一鍵退回;字由 dev-flow-four.js 依語系填 -->
+        <section class="dfsec dffour" id="dfFourWork" hidden>
+          <div class="dffd" data-fold="usage">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_usage"><span class="dffc" aria-hidden="true"></span><span id="dfUsageHead">用量</span><span class="dffs" data-sum="dfUsageLine"></span></button></h2>
+            <div class="dffx" id="dfF_usage" hidden>
+              <p class="dfempty" id="dfUsageLine"></p>
+              <div class="dfline dfcoll">
+                <input class="dfin" id="dfUsageIn" type="number" min="1" step="1" inputmode="numeric">
+                <button type="button" class="k g" id="dfUsageSet">設上限</button>
+                <button type="button" class="k" id="dfUsageClear">不設上限</button>
+              </div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="small">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_small"><span class="dffc" aria-hidden="true"></span><span id="dfSmallHead">小事</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_small" hidden>
+              <p class="dfempty" id="dfSmallLimits"></p>
+              <div class="dffourform">
+                <input class="dfin" id="dfSmallName" type="text" maxlength="200">
+                <textarea class="dfin" id="dfSmallTest" rows="2" maxlength="4000"></textarea>
+                <div class="dfline dfcoll">
+                  <input class="dfin" id="dfSmallEst" type="number" min="1" max="10000" step="1" inputmode="numeric">
+                  <button type="button" class="k g" id="dfSmallGo">直接做</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- 乙段 3.4 其餘:熱度(只寫字)、排隊、急件、可以叫急件的 AI、沒排隊就跑的編譯、清哪些 -->
+        <section class="dfsec dfprog" id="dfRes">
+          <div class="dffd" data-fold="res">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_res"><span class="dffc" aria-hidden="true"></span><span id="dfResHead">卡在資源上</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_res" hidden>
+              <div class="dfrsc" id="dfResBody"></div>
+              <div class="dfmsg ok" id="dfResMsg" role="status" hidden></div>
+            </div>
+          </div>
+        </section>
+        <!-- 乙段 2.5(做法 r3):遇事不決。問幾個 AI、一個整理，你看過才往下;送外部只送你勾的，AIB 組字、遮、掃，按指紋才送;字由 dev-flow-council.js 依語系填 -->
+        <section class="dfsec dfcn" id="dfCn" hidden>
+          <div class="dffd" data-fold="council">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_council"><span class="dffc" aria-hidden="true"></span><span id="dfCnHead">遇事不決</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_council" hidden>
+              <div class="dfmsg" id="dfCnMsg" role="status" hidden></div>
+              <h3 id="dfCnNewHead">問幾個 AI</h3>
+              <div class="dfcnform">
+                <label class="dfcnf"><span class="dfat" id="dfCnItemL"></span><select class="dfsel" id="dfCnItem"></select></label>
+                <label class="dfcnf"><span class="dfat" id="dfCnQL"></span><textarea class="dfin" id="dfCnQ" rows="2" maxlength="2000"></textarea></label>
+                <div class="dfcnf"><span class="dfat" id="dfCnMembersL"></span><div class="dfcnms" id="dfCnMembers"></div></div>
+                <p class="dfempty" id="dfCnOutsideOff"></p>
+                <label class="dfcnf"><span class="dfat" id="dfCnComboL"></span><select class="dfsel" id="dfCnCombo"></select></label>
+                <label class="dfcnf"><span class="dfat" id="dfCnSumL"></span><select class="dfsel" id="dfCnSum"></select></label>
+                <div class="dfline dfcoll">
+                  <label class="dfcnf"><span class="dfat" id="dfCnMaxL"></span><input class="dfin" id="dfCnMax" type="number" min="100" max="3000" step="1" value="800" inputmode="numeric"></label>
+                  <label class="dfcnf"><span class="dfat" id="dfCnWaitL"></span><input class="dfin" id="dfCnWait" type="number" min="5" max="120" step="1" value="30" inputmode="numeric"></label>
+                  <label class="dfcnf"><span class="dfat" id="dfCnMinL"></span><input class="dfin" id="dfCnMin" type="number" min="2" max="7" step="1" value="2" inputmode="numeric"></label>
+                </div>
+                <label class="dfcnm"><input type="checkbox" id="dfCnReview" checked><span class="dfat" id="dfCnReviewL"></span></label>
+                <label class="dfcnf"><span class="dfat" id="dfCnBackL"></span><select class="dfsel" id="dfCnBack"></select></label>
+                <div class="dfline dfcoll">
+                  <button type="button" class="k g" id="dfCnStart">開始問</button>
+                  <label class="dfcnf"><span class="dfat" id="dfCnComboNameL"></span><input class="dfin" id="dfCnComboName" type="text" maxlength="60"></label>
+                  <button type="button" class="k" id="dfCnComboSave">存組合</button>
+                </div>
+              </div>
+              <p class="dfempty" id="dfCnNone" hidden></p>
+              <div class="dfcns" id="dfCnBody"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="dfpan" id="dfP_done" data-at="done" hidden>
+        <p class="dfempty dfpane0" hidden></p>
+        <!-- FLOW 2.4.6:自己的格子沒跑、沒過、只有 AI 說的,到完成頁還在;字由 dev-flow-came.js 依語系填 -->
+        <div class="dfcame" id="dfDoneCame" data-came-box="" hidden></div>
+        <section class="dfsec dffour" id="dfBackSec" hidden>
+          <div class="dffd" data-fold="back">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_back"><span class="dffc" aria-hidden="true"></span><span id="dfBackHead">一鍵退回</span><span class="dffs" data-sum="dfRbPast"></span></button></h2>
+            <div class="dffx" id="dfF_back" hidden>
+              <p class="dfempty" id="dfRbPickHead"></p>
+              <div class="dfline dfcoll">
+                <select class="dfsel" id="dfRbPick"></select>
+                <button type="button" class="k" id="dfRbGo">列出會退回什麼</button>
+              </div>
+              <div class="dfrbbox" id="dfRbList"></div>
+              <p class="dfempty" id="dfRbPastHead" hidden></p>
+              <ol class="dfrows" id="dfRbPast"></ol>
+            </div>
+          </div>
+        </section>
+        <!-- 乙段 6.3(做法 r2):合版後清理。合回、驗收過 24 小時才列,按確定才清,檔案進 AIB 的垃圾桶 7 天;字由 dev-flow-afterclean.js 依語系填 -->
+        <section class="dfsec dfac" id="dfAc" hidden>
+          <div class="dffd" data-fold="clean">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_clean"><span class="dffc" aria-hidden="true"></span><span id="dfAcHead">合版後清理</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_clean" hidden>
+              <div class="dfmsg" id="dfAcMsg" role="status" hidden></div>
+              <p class="dfempty" id="dfAcNone" hidden></p>
+              <div class="dfacs" id="dfAcBody"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="dfpan" id="dfP_rules" data-at="rules" hidden>
+        <p class="dfempty dfpane0" hidden></p>
+        <!-- FLOW 2.1.4(做法 r3 乙、補 r3):流程規章,六大塊都能收合、預設收起;規章的格子由 dev-flow.js 畫,數字和標題旁的字由 dev-flow-rules.js 畫 -->
+        <div class="dfmsg" id="dfRbMsg" role="alert" hidden></div>
+        <section class="dfsec dfrb" id="dfRb">
+          <div class="dffd" data-fold="rb_pick">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_pick"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_pick">1 選一種規章</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_pick" hidden>
+              <p class="dfempty" id="dfRbNums1" hidden></p>
+              <ul class="dfrows" id="dfRbTable"></ul>
+              <!-- FLOW 2.2.4:新增、複製、改名、刪除(有人在用先選換成哪一種) -->
+              <div class="dfline">
+                <label class="dflab" for="dfRbNew" id="dfRbNewLab">規章名字</label>
+                <input class="dfin" id="dfRbNew" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="dfbtns">
+                <button type="button" class="k" id="dfRbNewGo">新增</button>
+                <button type="button" class="k" id="dfRbCopy">複製這一種</button>
+                <button type="button" class="k" id="dfRbRename">改名</button>
+                <button type="button" class="k" id="dfRbDel" hidden>刪除這一種</button>
+              </div>
+              <div class="dfask" id="dfRbDelBox" hidden></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_flow">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_flow"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_flow">2 流程</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_flow" hidden>
+              <div class="dfrbtop"><p class="dfempty" id="dfRbNums2" hidden></p><button type="button" class="k" id="dfRbMap" hidden>看圖</button></div>
+              <div class="df-graph" id="dfGraph" hidden></div>
+              <ol class="dfcells" id="dfCells"></ol>
+              <p class="dfwarn" id="dfNoReview" hidden></p>
+              <div class="dfbtns"><button type="button" class="k" id="dfUndoDel" hidden>取消刪除</button></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_todo">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_todo"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_todo">3 要做的事</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_todo" hidden>
+              <div class="dfrbat"><b id="dfRbAt"></b><button type="button" class="k" id="dfRbBack">回到流程</button></div>
+              <div class="dfcellbody" id="dfRbTodo"></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_rule">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_rule"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_rule">4 要守的規章</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_rule" hidden>
+              <div class="dfcellbody" id="dfRbRules"></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_who" hidden>
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_who"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_who">什麼時候、誰來審</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_who" hidden>
+              <div class="dfcellbody" id="dfRbWho"></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_word">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_word"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_word">5 AI 會讀到的字</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_word" hidden>
+              <div class="dfline">
+                <label class="dflab" for="dfLang" id="dfLangLab">AI 讀的語言</label>
+                <select class="dfsel" id="dfLang"></select>
+              </div>
+              <pre class="dfbody" id="dfRbWord"></pre>
+              <span class="dfat" id="dfRbWordNote"></span>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_time">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_time"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_time">6 每一格花多久</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_time" hidden>
+              <p class="dfempty" id="dfRbNums6" hidden></p>
+              <div id="dfRbTime"></div>
+            </div>
+          </div>
+          <div class="dffd" data-fold="rb_more">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_rb_more"><span class="dffc" aria-hidden="true"></span><span id="dfT_rb_more">還原與改過的紀錄</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_rb_more" hidden>
+              <div class="dfbtns">
+                <button type="button" class="k" id="dfRestore">還原預設</button>
+                <button type="button" class="k" id="dfUndoRestore" hidden>取消還原</button>
+              </div>
+              <!-- FLOW 2.6.3:改過的紀錄,每一版一列;點開跟前一版並排,只能看 -->
+              <div class="dfch" id="dfCh">
+                <h3 id="dfChHead">改過的紀錄</h3>
+                <p class="dfempty" id="dfChNote" role="status" hidden></p>
+                <ol class="dfrows" id="dfChRows"></ol>
+                <button type="button" class="k" id="dfChMore" hidden></button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- FLOW 2.4(做法 r4):自己創造格子。格子是你的;AI 只能提，照你看到的那一份建立;會推站、花錢、對外送、改主機的格子，進去前先問你，只有這一頁能點頭;字由 dev-flow-custom.js 依語系填 -->
+        <section class="dfsec dfcu" id="dfCu" hidden>
+          <div class="dffd" data-fold="cells">
+            <h2 class="dffh"><button type="button" class="dffb" aria-expanded="false" aria-controls="dfF_cells"><span class="dffc" aria-hidden="true"></span><span id="dfCuHead">自己創造格子</span><span class="dffs"></span></button></h2>
+            <div class="dffx" id="dfF_cells" hidden>
+              <p class="dfempty" id="dfCuNone" hidden></p>
+              <div class="dfcns" id="dfCuBody"></div>
+              <h3 id="dfCuPropsHead" hidden>AI 提的格子</h3>
+              <div class="dfcns" id="dfCuProps"></div>
+              <h3 id="dfCuNewHead">新增一格</h3>
+              <div id="dfCuNew"></div>
+              <div class="dfline dfcoll"><button type="button" class="k g" id="dfCuCreate">建立</button></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+  <!-- FLOW 3.3.1:點一列開的卡片(Esc、點外面、關閉都收);內容(3.3.2、3.3.3)由 dev-flow-card.js 畫 -->
+  <div class="dfcard" id="dfCard" role="dialog" aria-modal="true" aria-labelledby="dfCardName" hidden>
+    <div class="dfcardin" id="dfCardIn">
+      <div class="dfcdhead">
+        <h2 id="dfCardName"></h2>
+        <button type="button" class="k" id="dfCardClose">關閉</button>
+      </div>
+      <!-- 3.3.5 r3 M1:這一項的動作,和第 3 站那一列同一支(dev-flow.js 的 itemActs);確認的話開著卡片時搬到這裡。在內容上面:最下面是用量的曲線(Andy 12-12) -->
+      <section class="dfcds" id="dfCdActs" hidden></section>
+      <div class="dfmsg" id="dfCdActMsg" role="alert" hidden></div>
+      <!-- 讀的時候的字在動作下面:讀完換成內容,上面的鈕不動(001c4 真瀏覽器走查 55e755936) -->
+      <p class="dfempty" id="dfCardNote"></p>
+      <div class="dfmsg" id="dfCdMsg" role="alert" hidden></div>
+      <div id="dfCdBody"></div>
+      <form class="dfcdnote" id="dfCdNote" hidden>
+        <label for="dfCdText" id="dfCdLab">記一筆</label>
+        <textarea class="dfin" id="dfCdText" rows="2" maxlength="2000"></textarea>
+        <span class="dfcdm" id="dfCdSay" role="status"></span>
+        <button type="submit" class="k g" id="dfCdGo">記下</button>
+      </form>
+    </div>
+  </div>
+</main>
+</div>
+</body>
+</html>

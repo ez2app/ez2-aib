@@ -1,0 +1,6 @@
+// read only: what the site says it is, one line (COPY r6 about.php and the install sheet's EMPTY, now in SQL since WordPress is not loaded)
+c_db( true ); $p = $GLOBALS["c_p"]; $get = function ( $n ) use ( $p ) { return c_rows( "SELECT option_value AS v FROM {$p}options WHERE option_name = " . c_s( $n ) )[0]["v"] ?? ""; }; $on = c_open( $get( "active_plugins" ), $ok ); $adm = 0;
+foreach ( c_rows( "SELECT meta_value AS v FROM {$p}usermeta WHERE meta_key = " . c_s( $p . "capabilities" ) . " ORDER BY umeta_id" ) as $r ) { $adm += array( "administrator" => true ) === c_open( $r["v"], $x ) ? 1 : 0; }
+c_out( array( "about" => array( "core" => preg_match( "~wp_version = '([0-9.]+)'~", (string) file_get_contents( ABSPATH . "wp-includes/version.php" ), $m ) ? $m[1] : "", "prefix" => $p, "db_version" => (string) $get( "db_version" ), "siteurl" => (string) $get( "siteurl" ), "home" => (string) $get( "home" ),
+  "plugins_on" => $ok && is_array( $on ) ? count( $on ) : -1, "users" => (int) c_rows( "SELECT COUNT(*) AS n FROM {$p}users" )[0]["n"], "admins" => $adm, "shop" => count( array_filter( c_tables(), function ( $t ) { return false !== strpos( $t, "woocommerce" ); } ) ),
+  "accept" => is_dir( ABSPATH . "wp-content/plugins/aib-accept-test" ), "php" => PHP_VERSION, "db" => (string) ( c_rows( "SELECT VERSION() AS v" )[0]["v"] ?? "" ) ) ) );

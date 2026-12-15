@@ -33,7 +33,7 @@ kf ws.js "fpSay : (t) => t)('核准(按指紋)')" "fpSay : (t) => t)('核准')"
 # P12 推送斷線又接上不重讀
 kf ws.js "      if (PUSH.up) { if (typeof ppRead === 'function') ppRead(); }" "      if (PUSH.up) { }"
 # P13 分頁回到前景不重讀
-kf ws.js "  document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof ppRead === 'function') ppRead(); });" ''
+kf ws.js " if (!document.hidden && typeof ppRead === 'function') ppRead(); });" ' });'
 # P14 又加回定時輪詢
 kf ws.js "  function ppFirst() {" "  function ppTick() { setInterval(ppRead, 15000); } function ppFirst() {"
 # P15 推送第一次接上不讀(開頁後 aibd 安靜就一直沒有卡;aeb5c REVIEW-ppdecide-ea3390dabd M1)

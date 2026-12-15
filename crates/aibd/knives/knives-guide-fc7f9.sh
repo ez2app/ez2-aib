@@ -25,7 +25,7 @@ k 'const open = on || k === '\''fail'\'';' 'const open = true;'
 # GD6 next_act 不只當表的鍵(繼承來的名字也出鈕)
 k 'const gOwn = (o, k) => !!o && typeof k === '\''string'\'' && Object.prototype.hasOwnProperty.call(o, k);' 'const gOwn = (o, k) => !!o && typeof k === '\''string'\'' && k in o;'
 # GD7 新手期面板什麼都沒調暗
-k '(GUIDE_LIT[a] === v ? m :' '(true ? m :'
+k '(GUIDE_LIT[a] === v || guidePersonaLit(a, v) ? m :' '(true ? m :'
 # GD8 暗格上面沒有那一句提示
 k '.replace(/(<div class="apsrc">[^<]*<\/div>)/, `$1<div class="apn gdimh">🔒 ${t}</div>`);' '.replace(/^$/, '\'''\'');'
 # GD9 暗格沒標 aria-disabled

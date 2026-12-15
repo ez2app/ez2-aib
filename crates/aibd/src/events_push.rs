@@ -11,7 +11,7 @@
 //! stream first, so the graceful stop does not wait on an open page.
 
 use crate::api::AppState;
-use axum::extract::{Query, State};
+use axum::extract::{Extension, Query, State};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
@@ -31,6 +31,16 @@ pub const STREAMS_MAX: usize = 16;
 const PAGE: u32 = 200;
 
 static TICK: OnceLock<watch::Sender<u64>> = OnceLock::new();
+/// Seat output that grew (`session.output_grew`): only in memory, never stored (the lines are in
+/// their segment files, `crate::output_seg`); a stream that falls behind loses the oldest.
+static GREW: OnceLock<tokio::sync::broadcast::Sender<(String, i64, u32)>> = OnceLock::new();
+/// When each session last told it grew.
+static GREW_AT: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+/// At most one `session.output_grew` per session in this long.
+pub const GREW_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
+/// How many grew notices a stream may hold.
+const GREW_BUFFER: usize = 64;
 static CLOSING: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicUsize = AtomicUsize::new(0);
 
@@ -57,8 +67,49 @@ impl Drop for Slot {
 pub fn install(store: &aib_store::Store) {
     let (tx, _) = watch::channel(0u64);
     let _ = TICK.set(tx);
+    let _ = GREW.set(tokio::sync::broadcast::channel(GREW_BUFFER).0);
     store.on_write(woke);
     CLOSING.store(false, Ordering::SeqCst);
+}
+
+/// A session's output reached line `last` of segment `seg`: tell the open streams, at most once
+/// per [`GREW_EVERY`] per session (the first line after a quiet spell is told at once; the page
+/// reads every line from the output route, this only wakes it).
+pub fn output_grew(session: &str, last: i64, seg: u32) {
+    if !grew_due(session, std::time::Instant::now()) {
+        return;
+    }
+    if let Some(t) = GREW.get() {
+        let _ = t.send((session.to_owned(), last, seg));
+    }
+}
+
+/// Whether `session` may tell it grew at `now`, and if so it is marked told.
+fn grew_due(session: &str, now: std::time::Instant) -> bool {
+    let mut at = GREW_AT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(e) = at.iter_mut().find(|(s, _)| s == session) {
+        if now.duration_since(e.1) < GREW_EVERY {
+            return false;
+        }
+        e.1 = now;
+        return true;
+    }
+    // one entry per session that wrote lately: the oldest go first
+    if at.len() >= 256 {
+        at.sort_by_key(|(_, t)| *t);
+        at.drain(..128);
+    }
+    at.push((session.to_owned(), now));
+    true
+}
+
+/// A grew notice as SSE: no `id:` (it is not stored and a reconnect does not ask for it).
+fn sse_grew(session: &str, last: i64, seg: u32) -> Event {
+    let data = serde_json::json!({
+        "type": "session.output_grew",
+        "payload": {"session_id": session, "last": last, "seg": seg},
+    });
+    Event::default().data(data.to_string())
 }
 
 /// Something was written: every open stream reads what is new.
@@ -78,6 +129,9 @@ pub fn close() {
 pub struct StreamQuery {
     cursor: Option<i64>,
     aggregate_id: Option<String>,
+    /// The built-in page asks to be told of the system-wide keys ([`crate::hotkeys`]).
+    #[serde(default)]
+    keys: u8,
 }
 
 /// Where a stream starts: `Last-Event-ID` (a reconnect) wins over `?cursor=`; neither ⇒ 0.
@@ -122,6 +176,7 @@ pub fn sse_of(e: &aib_store::StoredEvent) -> Event {
 /// `GET /api/v1/events/stream`.
 pub async fn stream(
     State(st): State<AppState>,
+    Extension(c): Extension<crate::guard::Caller>,
     headers: HeaderMap,
     Query(q): Query<StreamQuery>,
 ) -> Response {
@@ -141,12 +196,19 @@ pub async fn stream(
         return (axum::http::StatusCode::TOO_MANY_REQUESTS, axum::Json(body)).into_response();
     };
     let mut wake = tick.subscribe();
+    let mut grew = GREW.get().map(tokio::sync::broadcast::Sender::subscribe);
     let mut cursor = start_at(&headers, q.cursor);
     let (tx, rx) = mpsc::channel(BUFFER);
     let store = st.store.clone();
     let only = q.aggregate_id;
+    let joined = if q.keys == 1 {
+        crate::hotkeys::join(&c, only.is_some(), &tx).await
+    } else {
+        None
+    };
     tokio::spawn(async move {
         let _slot = slot;
+        let _joined = joined;
         loop {
             if CLOSING.load(Ordering::SeqCst) {
                 return;
@@ -175,18 +237,68 @@ pub async fn stream(
                     break;
                 }
             }
-            tokio::select! {
-                changed = wake.changed() => if changed.is_err() { return },
-                () = tx.closed() => return,
+            loop {
+                tokio::select! {
+                    changed = wake.changed() => if changed.is_err() { return } else { break },
+                    () = tx.closed() => return,
+                    g = next_grew(&mut grew) => {
+                        let Some((sid, last, seg)) = g else { continue };
+                        let wanted = only.as_deref().is_none_or(|o| {
+                            o == sid || o == crate::session_output::aggregate_id(&sid)
+                        });
+                        // a full stream drops the notice, never the stream (the page reads lines
+                        // from the output route anyway)
+                        if wanted {
+                            let _ = tx.try_send(Ok(sse_grew(&sid, last, seg)));
+                        }
+                    }
+                }
             }
         }
     });
     Sse::new(Rx(rx)).into_response()
 }
 
+/// The next grew notice; `None` when one was missed (the stream fell behind) and never when there
+/// is no notice channel (it then never answers).
+async fn next_grew(
+    rx: &mut Option<tokio::sync::broadcast::Receiver<(String, i64, u32)>>,
+) -> Option<(String, i64, u32)> {
+    match rx {
+        Some(r) => match r.recv().await {
+            Ok(g) => Some(g),
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                *rx = None;
+                None
+            }
+        },
+        None => std::future::pending().await,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A session tells it grew at most once per GREW_EVERY; another session is not held up by it.
+    #[test]
+    fn grew_is_told_at_most_twice_a_second_per_session() {
+        let t0 = std::time::Instant::now();
+        assert!(grew_due("s_grew_a", t0));
+        assert!(
+            !grew_due("s_grew_a", t0 + std::time::Duration::from_millis(100)),
+            "reason: grew_not_bounded"
+        );
+        assert!(grew_due(
+            "s_grew_b",
+            t0 + std::time::Duration::from_millis(100)
+        ));
+        assert!(
+            grew_due("s_grew_a", t0 + GREW_EVERY),
+            "reason: grew_never_again"
+        );
+    }
 
     /// A reconnect resumes after the id it last saw; the header wins over the query.
     #[test]

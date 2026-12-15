@@ -30,9 +30,13 @@ libc = "0.2.191"
 objc2 = { version = "=0.6.3", default-features = false, features = ["std"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = [
     "NSData",
+    "NSProcessInfo", # power: isLowPowerModeEnabled (FLOW 2.3 做法 r3 §9-3)
     "NSString",
     "std",
 ] }
+# power (FLOW 2.3 做法 r3 §9-3): IOPSGetTimeRemainingEstimate, its checked binding. Exact
+# version, no default features; already in Cargo.lock (sysinfo), no new crate.
+objc2-io-kit = { version = "=0.3.2", default-features = false, features = ["ps", "std"] }
 objc2-local-authentication = { version = "=0.3.2", default-features = false, features = [
     "LABiometryType", # S10-2 measurement: owner_check_state reads biometryType (DESIGN-persona-propose-osverify-c2f0b-1123 r3 §8)
     "LAContext",
@@ -74,6 +78,7 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_StationsAndDesktops", # AP26 W-5: aibd's own desktop
     "Win32_System_SystemInformation", # sysdir: GetSystemDirectoryW for host_ssh (3e53b DEEP2 T1)
     "Win32_System_Threading",
+    "Win32_System_WindowsProgramming", # bootclock: QueryInterruptTime, a boot clock that counts sleep (FLOW 1.1 做法 r2 M3)
     "Win32_UI_Input_KeyboardAndMouse", # AP26 W-5 SetFocus (SendInput: test code only, source guard)
     "Win32_UI_WindowsAndMessaging", # AP26 W-5 passphrase window, WDA_EXCLUDEFROMCAPTURE
 ] }
@@ -81,6 +86,7 @@ windows-sys = { version = "=0.61.2", features = [
 # (UserConsentVerifier + its window interop), no key. Already in Cargo.lock (sysinfo).
 windows = { version = "=0.62.2", features = [
     "Security_Credentials_UI",
+    "System_Power", # power: PowerManager, on battery and energy saver (FLOW 2.3 做法 r3 §9-3)
     "Win32_Foundation",
     "Win32_Storage_FileSystem", # winshortcut: IShellLinkW::GetPath names WIN32_FIND_DATAW (ebab8 11-26 12:20)
     "Win32_System_Com", # winshortcut: CoCreateInstance(ShellLink), IPersistFile Save / Load

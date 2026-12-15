@@ -29,7 +29,7 @@ pub const KIND: &str = "site_first_register";
 /// The window's operation.
 pub const OP: &str = "host.site_register";
 /// What the window says is done, word for word.
-pub const DOES: &str = "把開站簽核單建的測試容器登記成之後可交給 AI 夥伴管的機器(不是宿主)";
+pub const DOES: &str = "把開站簽核單建的容器登記成之後可以交給 AI 夥伴管的機器(不是整台主機)";
 /// Beside the site's address and tenant (3e53b 2cb1 N1, 22:58): they come from the same file
 /// an AI can change.
 pub const SITE_NOTE: &str = "站網址與租戶也是收據檔寫的";
@@ -180,8 +180,25 @@ pub fn check(
     Ok((r, via))
 }
 
-/// `site_first_register` for the built-in page `by`.
+/// The answer to every registration: this release hands no site's container to a partner.
+pub const CLOSED: &str = "site_register_closed";
+
+/// `site_first_register`: refused, whatever it names (5b560 12-11, from the owner's rule that an
+/// AI gets no command line of a host or a container: a partner here could run any command in a
+/// site's container). [`register_when_open`] stays until the owner decides whether it goes.
 pub async fn register(st: AppState, body: Value, by: String) -> Response {
+    let _ = (&st, &body, &by);
+    closed()
+}
+
+/// [`CLOSED`], before any file is read or any window asked for.
+pub fn closed() -> Response {
+    refuse(StatusCode::FORBIDDEN, CLOSED, None)
+}
+
+/// `site_first_register` for the built-in page `by`, as it was before [`CLOSED`].
+#[allow(dead_code)] // kept for the owner's decision; nothing calls it
+async fn register_when_open(st: AppState, body: Value, by: String) -> Response {
     let Ok(req) = serde_json::from_value::<Raw>(body) else {
         let (s, c, f) = refusal("bad_site_first_register");
         return refuse(s, c, f);
@@ -441,6 +458,24 @@ mod tests {
         assert_eq!(
             check(d.path(), "s-abc123", &[srv], &[]).map(|_| ()),
             Err("checks")
+        );
+    }
+
+    /// Every registration is refused before anything is read, and says why.
+    #[test]
+    fn no_site_container_is_registered() {
+        let r = closed();
+        assert_eq!(
+            r.status(),
+            StatusCode::FORBIDDEN,
+            "reason: register_not_refused"
+        );
+        let src = include_str!("site_register.rs");
+        let at = src.find("pub async fn register(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(
+            body.contains("closed()") && !body.contains("register_when_open("),
+            "reason: site_register_open"
         );
     }
 

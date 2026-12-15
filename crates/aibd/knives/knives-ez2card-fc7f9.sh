@@ -109,9 +109,9 @@ k 'stRun: '"'"'主機運作中'"'"'' 'stRun: '"'"'執行中'"'"''
 # EZ48 動作表在最上層時不發給每一台(c2f0b 6a6e0367c3)
 k '.map((h) => (Array.isArray(h.actions) || !A ? h : Object.assign({}, h, { actions: A }))) : [];' ' : [];'
 # EZ49 列上讀不到的用量寫成 0
-k 'const ezPair = (u, c, gb = ezGB) => (ezNum(u) === null ? ezW('"'"'unread'"'"') :' 'const ezPair = (u, c, gb = ezGB) => (ezNum(u) === null ? '"'"'0.0 GB'"'"' :'
+k 'if (ezNum(u) === null) return ['\'''\'', ezW('\''uNo'\'')];' 'if (ezNum(u) === null) return ['\''GB'\'', '\''0.0'\''];'
 # EZ50 沒上限 / 讀不到也畫填色條
-k 'const ezBar = (pct) => (pct === null ? '"'"'<div class="ezbar"></div>'"'"' :' 'const ezBar = (pct) => (pct === null ? '"'"'<div class="ezbar"><i class="p0"></i></div>'"'"' :'
+k '${no || pct === null ? ' '${no ? '
 # EZ51 點開不畫「用 AI 改這個站」的說明小字(Andy 00:45)
 k '<div class="ezhelp">${esc(ezW(s.health === '"'"'stopped'"'"' ? '"'"'siteAiOff'"'"' : '"'"'aiEditH'"'"'))}</div>' ''
 # EZ52 記憶體 / CPU 上限沒送值時寫死數字(Andy 01:06:不准頁面寫死 8 / 16)

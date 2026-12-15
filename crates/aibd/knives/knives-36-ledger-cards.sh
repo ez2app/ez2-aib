@@ -50,8 +50,8 @@ sl 'c.slot = 3;' \
    'c.slot += 0;' \
    slots::tests::a_session_that_ended_for_its_usage_or_a_login_is_low_power
 # LC10 another session's output is read
-sl '.filter(|o| o.global_seq < e.global_seq && o.aggregate_id == agg)' \
-   '.filter(|o| o.global_seq < e.global_seq && !agg.is_empty())' \
+sl '.filter(|o| o.global_seq < exited.global_seq && o.aggregate_id == agg)' \
+   '.filter(|o| o.global_seq < exited.global_seq && !agg.is_empty())' \
    slots::tests::a_session_that_ended_for_its_usage_or_a_login_is_low_power
 # LC11 a compile-only green stands for the newest of its name and hides the red
 lc '    if !red(v) && !green_full(v) {' \
