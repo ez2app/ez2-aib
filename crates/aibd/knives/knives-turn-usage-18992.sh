@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# TU1–TU9 (18992 12-15; Andy 18:1x via 9ad07, DESIGN-turn-usage-18992-1215): each turn's own use
+# TU1–TU12 (18992 12-15; TU10–TU12 b58db 12-15 via 9ad07: the turn is written before its line; Andy 18:1x via 9ad07, DESIGN-turn-usage-18992-1215): each turn's own use
 # (every model of it; an older claude's usage line), the account it ran on as it was, a cost
 # for a key account only; kept owner-only beside the segments; the page is given it, a seat's
 # token never, and the account's id never.
@@ -9,6 +9,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 T=crates/aibd/src/turn_usage.rs
 S=crates/aibd/src/sessions.rs
 O=crates/aibd/src/session_output.rs
+G=crates/aibd/src/output_seg.rs
 # the test names written out: the knife contract reads only $1..$9
 use_() { python3 -I scripts/knife.py "$T" "$1" "$2" \
   --expect-fail turn_usage::tests::a_turns_usage_is_its_own_not_the_conversations \
@@ -19,6 +20,9 @@ acct() { python3 -I scripts/knife.py "$T" "$1" "$2" \
 gate() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail turn_usage::tests::the_turn_usage_is_not_given_to_a_seat_token \
   -- cargo test -p aibd --locked --lib turn_usage::tests::the_turn_usage_is_not_given_to_a_seat_token; }
+first() { python3 -I scripts/knife.py "$G" "$1" "$2" \
+  --expect-fail output_seg::tests::what_goes_beside_a_record_is_there_before_the_record \
+  -- cargo test -p aibd --locked --lib output_seg::tests::what_goes_beside_a_record_is_there_before_the_record; }
 # TU1 a turn that used nothing kept (reason: empty_turn_kept)
 use_ $'    if total == [0; 4] {\n        return None;' $'    if total == [0; 4] && false {\n        return None;'
 # TU2 one model's use only (a subagent's left out; reason: a_models_use_left_out)
@@ -36,4 +40,10 @@ acct '        o.mode(0o600);' '        o.mode(0o644);'
 # TU8 a seat's token given a turn's use (reason: seat_token_gets_turn_usage)
 gate "$S" '    let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_))));' '    let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_)))) || true;'
 # TU9 the result line not heard (reason: turn_not_heard)
-gate "$O" '            crate::turn_usage::heard(&dir, &self.session, without_eol(raw), n);' '            crate::turn_usage::heard(&dir, &self.session, without_eol(&raw[..0]), n);'
+gate "$O" '                crate::turn_usage::pending(&dir, &self.session, without_eol(raw))' '                crate::turn_usage::pending(&dir, &self.session, without_eol(&raw[..0]))'
+# TU10 the turn written after its line is out (a page reading on never sees it; reason: told_after_the_record)
+first $'        before(n);\n        match o.file.write_all(rec.as_bytes()) {\n            Ok(()) => {' $'        match o.file.write_all(rec.as_bytes()) {\n            Ok(()) => {\n                before(n);'
+# TU11 the turn told another record's n (reason: told_another_n)
+first '        before(n);' '        before(n + 1);'
+# TU12 a turn given on a line that is not a result (reason: turn_on_another_line)
+acct '        if !result {' '        if !result && false {'

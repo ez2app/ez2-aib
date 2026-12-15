@@ -142,35 +142,51 @@ impl Sink {
                 crate::turn_wire::result_without_why(&String::from_utf8_lossy(without_eol(raw)))
             })
             .flatten();
+        // DESIGN-turn-usage: a turn's use, beside the segments under its result line's `n`
+        // (the program's own line); made before the output lock, written as the line's record
+        // is, just before it (b58db 12-15: a page reading on from the line finds it there)
+        let turn = (stream == "stdout" && !cut && !self.wired)
+            .then(|| {
+                let dir = crate::output_seg::root(&self.store).join(&self.session);
+                crate::turn_usage::pending(&dir, &self.session, without_eol(raw))
+            })
+            .flatten();
         let mut st = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        let kept_n = match &own {
-            Some(l) => self.keep(&mut st, stream, l.as_bytes(), cut),
-            None => self.keep(&mut st, stream, raw, cut),
+        let _ = match &own {
+            Some(l) => self.keep(&mut st, stream, l.as_bytes(), cut, turn.as_ref()),
+            None => self.keep(&mut st, stream, raw, cut, turn.as_ref()),
         };
         for l in &more {
             // counted against the session's cap as a line of its own
-            let _ = self.keep(&mut st, stream, l.as_bytes(), false);
+            let _ = self.keep(&mut st, stream, l.as_bytes(), false, None);
         }
         drop(st);
-        // DESIGN-turn-usage: a turn's use, beside the segments under its result line's `n`
-        // (the program's own line, after the output lock is let go)
-        if let (Some(n), "stdout", false, false) = (kept_n, stream, cut, self.wired) {
-            let dir = crate::output_seg::root(&self.store).join(&self.session);
-            crate::turn_usage::heard(&dir, &self.session, without_eol(raw), n);
-        }
     }
 
     /// One line under the lock: into the segments, and, when it is what the seat says, as an
     /// event too while [`MAX_TALK`] lasts (its end counts as one byte).
     /// The record's `n` in the segments, when it went there.
-    fn keep(&self, st: &mut State, stream: &'static str, raw: &[u8], cut: bool) -> Option<i64> {
+    /// `turn`: the line's turn, written beside it just before it.
+    fn keep(
+        &self,
+        st: &mut State,
+        stream: &'static str,
+        raw: &[u8],
+        cut: bool,
+        turn: Option<&crate::turn_usage::Pending>,
+    ) -> Option<i64> {
         let b = without_eol(raw);
         // T80: known key formats never reach the store or a segment
         let text = crate::secret_mask::mask(&String::from_utf8_lossy(b)).into_owned();
         let at_n = st.seg.as_mut().and_then(|w| {
-            w.append(
+            w.append_then(
                 LINE,
                 serde_json::json!({"stream": stream, "line": text, "cut": cut}),
+                |n| {
+                    if let Some(t) = turn {
+                        t.write(n);
+                    }
+                },
             )
         });
         if st.silent || !(stream == "stdout" && says(b, cut)) {

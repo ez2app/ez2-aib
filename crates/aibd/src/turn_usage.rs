@@ -94,25 +94,38 @@ pub fn record_of(v: &Value, n: i64, seat: &str, at: &str, acct: Option<Value>) -
     Some(r)
 }
 
-/// A stdout line of session `session` kept as record `n` in `dir`: when it is claude's own
-/// `result` line, its turn is written beside the segments. Off the async runtime; a line that
-/// is not one costs a byte look.
-pub fn heard(dir: &Path, session: &str, raw: &[u8], n: i64) {
+/// A turn's record, made before its result line is stored; its `n` is set as it is written.
+pub struct Pending {
+    file: std::path::PathBuf,
+    rec: Value,
+}
+
+/// A stdout line of session `session` about to be kept in `dir`: when it is claude's own
+/// `result` line, its turn, to be written beside the segments. Off the async runtime and
+/// before the output lock (the account is read here); a line that is not one costs a byte look.
+pub fn pending(dir: &Path, session: &str, raw: &[u8]) -> Option<Pending> {
     if raw.first() != Some(&b'{') || !raw.windows(15).any(|w| w == b"\"type\":\"result\"") {
-        return;
+        return None;
     }
-    let Ok(v) = serde_json::from_slice::<Value>(raw) else {
-        return;
-    };
-    let Some(seat) = crate::usage::board().seat_of(session) else {
-        return;
-    };
+    let v = serde_json::from_slice::<Value>(raw).ok()?;
+    let seat = crate::usage::board().seat_of(session)?;
     let acct = crate::account_relay::turn_account(&seat);
     let at = crate::sessions::now_rfc3339();
-    let Some(r) = record_of(&v, n, &seat, &at, acct) else {
-        return;
-    };
-    let _ = append(&dir.join(FILE), &r);
+    let rec = record_of(&v, 0, &seat, &at, acct)?;
+    Some(Pending {
+        file: dir.join(FILE),
+        rec,
+    })
+}
+
+impl Pending {
+    /// Written under the result line's `n`, just before the line itself is (b58db 12-15: a
+    /// page that reads the line, and only reads on after it, finds its turn there).
+    pub fn write(&self, n: i64) {
+        let mut r = self.rec.clone();
+        r["n"] = json!(n);
+        let _ = append(&self.file, &r);
+    }
 }
 
 /// One line added, the file owner-only when it is made.
@@ -171,6 +184,14 @@ pub fn attach(dir: &Path, items: &mut [Value]) {
         return;
     }
     for it in items.iter_mut() {
+        // only on a result line: a turn written for a line whose own write then failed names
+        // an `n` the next line takes
+        let result = it["payload"]["line"]
+            .as_str()
+            .is_some_and(|l| l.contains("\"type\":\"result\""));
+        if !result {
+            continue;
+        }
         if let Some(u) = it["n"].as_i64().and_then(|n| kept.get(&n)) {
             it["turn_usage"] = u.clone();
         }
@@ -246,14 +267,24 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o077, 0, "reason: others_may_read");
         }
+        // a turn written for a line whose own write failed: its `n` went to the next line
+        let lost = record_of(&line, 8, "s1", "2026-12-15T10:00:30Z", None).unwrap();
+        append(&dir.path().join(FILE), &lost).unwrap();
+        let at =
+            |n: i64, line: &str| json!({"n": n, "payload": {"stream": "stdout", "line": line}});
+        let result = r#"{"type":"result","subtype":"success"}"#;
         let mut items = vec![
-            json!({"n": 6}),
-            json!({"n": 7}),
-            json!({"n": 8}),
-            json!({"n": 9}),
+            at(6, "x"),
+            at(7, result),
+            at(8, r#"{"type":"assistant"}"#),
+            at(9, result),
         ];
         attach(dir.path(), &mut items);
         assert!(items[0].get("turn_usage").is_none());
+        assert!(
+            items[2].get("turn_usage").is_none(),
+            "reason: turn_on_another_line"
+        );
         let t = &items[1]["turn_usage"];
         assert_eq!(t["account"]["label"], "Key-Ez2APP");
         assert_eq!(t["account"]["key_last4"], "9xyz");
@@ -262,10 +293,10 @@ mod tests {
         assert_eq!(items[3]["turn_usage"]["account"]["method"], "oauth");
         assert!(items[3]["turn_usage"].get("cost_said").is_none());
         // only the records read
-        let mut later = vec![json!({"n": 9})];
+        let mut later = vec![at(9, result)];
         attach(dir.path(), &mut later);
         assert!(later[0].get("turn_usage").is_some());
-        let mut none = vec![json!({"n": 1}), json!({"n": 5})];
+        let mut none = vec![at(1, result), at(5, result)];
         attach(dir.path(), &mut none);
         assert!(none.iter().all(|i| i.get("turn_usage").is_none()));
     }
@@ -284,9 +315,17 @@ mod tests {
             .find("if page {\n                        crate::turn_usage::attach(&dir, &mut items);")
             .expect("reason: turn_usage_not_attached");
         assert!(gate < used);
+        // b58db 12-15: the turn is written as the result line's record is, just before it,
+        // never after the line is out (a page reading on from there would never see it)
         let out = include_str!("session_output.rs");
+        let keep = &out[out.find("    fn keep(&self").unwrap()..];
+        let keep = &keep[..keep.find("\n    }\n").unwrap()];
         assert!(
-            out.contains("crate::turn_usage::heard(&dir, &self.session, without_eol(raw), n);"),
+            keep.contains("w.append_then(") && keep.contains("t.write(n);"),
+            "reason: turn_written_after_its_line"
+        );
+        assert!(
+            out.contains("crate::turn_usage::pending(&dir, &self.session, without_eol(raw))"),
             "reason: turn_not_heard"
         );
     }
