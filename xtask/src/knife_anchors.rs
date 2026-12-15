@@ -84,9 +84,14 @@ fn push_lit(parts: &mut Vec<Part>, c: char) {
     }
 }
 
-/// `$...` after the `$`: `{NAME}`, a digit, or a NAME. Anything else (for
-/// example `$'`, `$(`) is an error.
-fn read_var(cs: &[char], i: &mut usize) -> Result<String, String> {
+/// After a `$`, these leave it a plain `$` in bash (no expansion starts with them): a regular
+/// expression's `$/` in a page knife (39ac5 / b58db r40, 001c4 12-16).
+const PLAIN_AFTER_DOLLAR: &[char] = &['/', '.', ',', ':', '%', '+', '=', '^', '~', ']'];
+
+/// `$...` after the `$`: `{NAME}`, a digit, or a NAME (`Some`); `None` when the `$` stays plain
+/// text ([`PLAIN_AFTER_DOLLAR`], a blank), as bash leaves it. Anything else (for example `$(`,
+/// `$@`, `$[`) is an error.
+fn read_var(cs: &[char], i: &mut usize) -> Result<Option<String>, String> {
     match cs.get(*i) {
         Some('{') => {
             let start = *i + 1;
@@ -95,11 +100,11 @@ fn read_var(cs: &[char], i: &mut usize) -> Result<String, String> {
                 .position(|c| *c == '}')
                 .ok_or("unterminated ${")?;
             *i = start + end + 1;
-            Ok(cs[start..start + end].iter().collect())
+            Ok(Some(cs[start..start + end].iter().collect()))
         }
         Some(c) if c.is_ascii_digit() => {
             *i += 1;
-            Ok(c.to_string())
+            Ok(Some(c.to_string()))
         }
         Some(c) if c.is_ascii_alphabetic() || *c == '_' => {
             let start = *i;
@@ -109,8 +114,9 @@ fn read_var(cs: &[char], i: &mut usize) -> Result<String, String> {
             {
                 *i += 1;
             }
-            Ok(cs[start..*i].iter().collect())
+            Ok(Some(cs[start..*i].iter().collect()))
         }
+        Some(c) if PLAIN_AFTER_DOLLAR.contains(c) || c.is_whitespace() => Ok(None),
         Some(c) => Err(format!("unsupported ${c}")),
         None => Err("lone $ at end of line".into()),
     }
@@ -235,7 +241,10 @@ fn words(line: &str) -> Result<Vec<Word>, String> {
                             }
                             '$' => {
                                 i += 1;
-                                parts.push(Part::Var(read_var(&cs, &mut i)?));
+                                match read_var(&cs, &mut i)? {
+                                    Some(v) => parts.push(Part::Var(v)),
+                                    None => push_lit(&mut parts, '$'),
+                                }
                             }
                             '`' => return Err("command substitution".into()),
                             ch => {
@@ -263,7 +272,10 @@ fn words(line: &str) -> Result<Vec<Word>, String> {
                         read_ansi_c(&cs, &mut i, &mut parts)?;
                         continue;
                     }
-                    parts.push(Part::Var(read_var(&cs, &mut i)?));
+                    match read_var(&cs, &mut i)? {
+                        Some(v) => parts.push(Part::Var(v)),
+                        None => push_lit(&mut parts, '$'),
+                    }
                 }
                 '`' => return Err("command substitution".into()),
                 ch => {
@@ -556,7 +568,11 @@ pub fn scan_text(name: &str, text: &str) -> Scan {
     let mut step = String::new();
     let mut job = String::new();
     let mut in_jobs = false;
-    for (n, line) in logical_lines(text) {
+    let lines = logical_lines(text);
+    let mut idx = 0;
+    while idx < lines.len() {
+        let (n, line) = lines[idx].clone();
+        idx += 1;
         // a workflow's job id: a two-space key under the top-level `jobs:` (S66-0b:
         // job id, display name and step name are three different things)
         if !line.starts_with(' ') && !line.trim().is_empty() && !line.starts_with('#') {
@@ -579,10 +595,16 @@ pub fn scan_text(name: &str, text: &str) -> Scan {
             Err(e) => {
                 let first = line.split_whitespace().next().unwrap_or("");
                 let code = !line.trim_start().starts_with('#');
-                if code && (line.contains("knife.py") || funcs.contains_key(first)) {
-                    scan.unresolved.push(format!("{at}: {e}"));
+                if !(code && (line.contains("knife.py") || funcs.contains_key(first))) {
+                    continue;
                 }
-                continue;
+                match quoted_on(name, text, e, &lines, &mut idx) {
+                    Ok(ws) => ws,
+                    Err(e) => {
+                        scan.unresolved.push(format!("{at}: {e}"));
+                        continue;
+                    }
+                }
             }
         };
         // outside comments only (a comment is gone from `ws`)
@@ -667,6 +689,53 @@ pub fn scan_text(name: &str, text: &str) -> Scan {
         }
     }
     scan
+}
+
+/// A knife line of a script whose quote is still open at its end (`lines[*idx - 1]`) goes on
+/// over the next lines of `text`, as bash reads a multi-line `'...'` / `"..."` anchor (18992 /
+/// 39ac5, 001c4 12-16): joined with a newline until its words read, `idx` then past the last
+/// line taken. Not in a workflow (a `run:` block is indented YAML, not the text bash is given),
+/// not when a line taken ends in a backslash (bash keeps it inside `'...'` and joins the lines
+/// inside `"..."`; [`logical_lines`] has already joined them), at most 200 lines; otherwise
+/// `err` stands.
+fn quoted_on(
+    name: &str,
+    text: &str,
+    err: String,
+    lines: &[(usize, String)],
+    idx: &mut usize,
+) -> Result<Vec<Word>, String> {
+    let open = |e: &str| e == "unterminated single quote" || e == "unterminated double quote";
+    let script = !(name.ends_with(".yml") || name.ends_with(".yaml"));
+    if !script || !open(&err) {
+        return Err(err);
+    }
+    let phys: Vec<&str> = text.lines().collect();
+    let (n, first) = &lines[*idx - 1];
+    // the line itself one line of the file (not joined at a backslash)
+    if phys.get(n - 1) != Some(&first.as_str()) {
+        return Err(err);
+    }
+    let mut acc = first.clone();
+    for (at, next) in phys.iter().enumerate().take(n + 200).skip(*n) {
+        if acc.ends_with('\\') {
+            return Err(err);
+        }
+        acc.push('\n');
+        acc.push_str(next);
+        match words(&acc) {
+            Ok(ws) => {
+                // `at` is 0-based, so the line taken is number `at + 1`
+                while lines.get(*idx).is_some_and(|(m, _)| *m <= at + 1) {
+                    *idx += 1;
+                }
+                return Ok(ws);
+            }
+            Err(e) if open(&e) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(err)
 }
 
 /// Count of `old` in `text`, non-overlapping (Python `str.count`). An empty
@@ -1351,6 +1420,77 @@ mod tests {
             let s = one(text);
             assert!(s.knives.is_empty(), "{text:?} gave {:?}", s.knives);
             assert_eq!(s.unresolved.len(), 1, "{text:?} gave {:?}", s.unresolved);
+        }
+    }
+
+    #[test]
+    fn a_quote_left_open_in_a_knife_script_goes_on_to_the_next_lines_as_bash_reads_it() {
+        let def = "k() { python3 -I scripts/knife.py a.rs \"$1\" \"$2\"; }\n";
+        let multi = concat!(
+            "k '    x\n    y' '    x\n    z'\n",
+            "k \"p\nq\" \"p\nr\"\n",
+            "# K3 the next knife is read too\n",
+            "k 'one' 'two'\n",
+        );
+        let text = format!("{def}{multi}");
+        let s = scan_text("crates/c/knives/knives-x.sh", &text);
+        let got: Vec<(&str, &str)> = s
+            .knives
+            .iter()
+            .map(|k| (k.at.as_str(), k.old.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("crates/c/knives/knives-x.sh:2", "    x\n    y"),
+                ("crates/c/knives/knives-x.sh:5", "p\nq"),
+                ("crates/c/knives/knives-x.sh:9", "one"),
+            ],
+            "{s:?}"
+        );
+        assert!(s.unresolved.is_empty(), "{s:?}");
+        // the other side: a workflow's run block is YAML, not the text bash gets
+        let w = scan_text(".github/workflows/w.yml", &text);
+        assert_eq!(w.unresolved.len(), 2, "{w:?}");
+        assert!(w.unresolved[0].contains("unterminated single quote"), "{w:?}");
+        // a quote never closed stays unresolved; the knife before it is read
+        let open = format!("{def}k 'a' 'b'\nk 'open x\n");
+        let s = scan_text("crates/c/knives/knives-x.sh", &open);
+        assert_eq!(s.unresolved.len(), 1, "{s:?}");
+        assert_eq!(s.knives.len(), 1, "{s:?}");
+        // a line taken that ends in a backslash: bash and the joined lines differ, not guessed
+        for t in [
+            format!("{def}k 'x\ny \\\nz' 'w'\n"),
+            format!("{def}k \"x\ny \\\nz\" 'w'\n"),
+            // the open line itself joined at a backslash: its next line is already in it
+            format!("{def}k \\\n'x\ny' 'w'\n"),
+        ] {
+            let s = scan_text("crates/c/knives/knives-x.sh", &t);
+            assert!(s.knives.is_empty(), "{t:?} gave {s:?}");
+            assert_eq!(s.unresolved.len(), 1, "{t:?} gave {s:?}");
+            assert!(s.unresolved[0].contains(" quote"), "{t:?} gave {s:?}");
+        }
+    }
+
+    #[test]
+    fn a_dollar_bash_leaves_as_it_is_is_plain_text() {
+        let s = one(concat!(
+            "python3 -I scripts/knife.py a.js \"/^x$/.test(r)\" 'n'\n",
+            "python3 -I scripts/knife.py a.js re$/ 'n'\n",
+            "python3 -I scripts/knife.py a.js \"a $ b\" 'n'\n",
+        ));
+        let old: Vec<&str> = s.knives.iter().map(|k| k.old.as_str()).collect();
+        assert_eq!(old, ["/^x$/.test(r)", "re$/", "a $ b"], "{s:?}");
+        assert!(s.unresolved.is_empty(), "{s:?}");
+        // the other side: what bash expands is still not read
+        for text in [
+            "python3 -I scripts/knife.py a.js \"$x/\" 'n'\n",
+            "python3 -I scripts/knife.py a.js \"$(printf x)\" 'n'\n",
+            "python3 -I scripts/knife.py a.js \"$@\" 'n'\n",
+        ] {
+            let s = one(text);
+            assert!(s.knives.is_empty(), "{text:?} gave {s:?}");
+            assert_eq!(s.unresolved.len(), 1, "{text:?} gave {s:?}");
         }
     }
 
