@@ -13694,6 +13694,29 @@ lateChecks.push((async () => {
         { seats: [sx('o0000', 'old', '2026-12-01T00:00:00Z'), sx('n0000', 'new', '2026-12-14T00:00:00Z'), sx('r0000', 'run', '2026-12-02T00:00:00Z'), ...[1, 2, 3, 4, 5].map((i) => sx('m000' + i, 'run', '2026-11-1' + i + 'T00:00:00Z'))] },
         { sessions: [{ seat_id: 'seat_r0000', state: 'running' }] });
       ok(po.map((x) => x.u).join() === 'run,new,old' && po[0].s.length === 4 && po[0].s[0].id === 'r0000' && po[0].s[1].id === 'm0005', 'reason: r40_people_order: ' + po.map((x) => x.u + ':' + x.s.map((y) => y.id).join('/')).join(' ')); }
+    // 39ac5 12-15(q_25a88):專案頁勾了專案 → AI 頁自動勾那個專案做過的 AI、排最上;不能直接用的席寫原因、不預勾;換專案時自動勾的換掉、自己勾的留著
+    { const sw = (id, st, x) => Object.assign({ seat_id: 'seat_' + id, state: st, persona: { uid: 'w' }, updated_at: '2026-12-15T00:00:00Z' }, x || {});
+      const pw = C.people({ personas: [{ uid: 'w' }] }, { seats: [sw('ok001', 'IDLE'), sw('su002', 'SUSPENDED'), sw('er003', 'ERROR'), sw('rc004', 'RECOVERING'), sw('qu005', 'IDLE', { queue: { position: 1, limit: 4 } }), sw('rf006', 'READY', { start_refused_why: 'codex_folder_settings' }), sw('ar007', 'ARCHIVED')] }, null)[0];
+      ok(JSON.stringify(pw.w) === JSON.stringify({ su002: '已停用', er003: '出錯了', rc004: '恢復中', qu005: '排隊等空位', rf006: '上次沒啟動成功', ar007: '已封存' }), 'reason: r40_people_seat_why ' + JSON.stringify(pw.w)); }
+    { const sh = r('shell.js'), i = sh.indexOf('const pjAI='), j = sh.indexOf('\nconst cardP=', i);
+      const bx = { picked: [], pickSeat: (a, id) => { bx.picked.push(a.u + ':' + id); a.seat = id; } }; vm.createContext(bx);
+      vm.runInContext(sh.slice(i, j) + '\nthis.pjAI = pjAI; this.pjAuto = pjAuto;', bx);
+      const A = [
+        { u: 'a1', h: [['p1', '2026-12-15 10:00:00', 'aaaa1']], s: [{ id: 'aaaa1' }], w: {} },
+        { u: 'a2', h: [['p2', '2026-12-15 11:00:00', 'bbbb2'], ['p1', '2026-12-14 10:00:00', 'bbbb1']], s: [], w: {} },
+        { u: 'a3', h: [['p1', '2026-12-15 12:00:00', 'cccc1']], s: [{ id: 'cccc1' }], w: { cccc1: '排隊等空位' } },
+        { u: 'a4', h: [['p2', '2026-12-13 10:00:00', 'dddd1']], s: [{ id: 'dddd1', old: true }], w: {} },
+        { u: 'a5', h: [], s: [], w: {} }];
+      const S = bx.S = { ps: new Set(['p1']), as: new Set(), A }, ids = () => bx.pjAI().map((x) => x.a.u + (x.why ? '!' : '')).join(), on = () => [...S.as].sort().join();
+      bx.pjAuto();
+      const one = ids() === 'a3!,a1,a2' && on() === 'a1,a2' && A[0].pj === 'p1' && A[1].pj === 'p1' && bx.picked.join() === 'a1:aaaa1' && A[2].pj === undefined;
+      S.as.delete('a1'); S.auto.delete('a1'); bx.pjAuto(); const keepOff = on() === 'a2'; // 自己取消的自動勾:專案沒換就不再勾回去
+      S.as.add('a5'); S.ps = new Set(['p2']); bx.pjAuto(); const swap = ids() === 'a2,a4' && on() === 'a2,a4,a5' && A[1].pj === 'p2' && A[3].seat === undefined; // a4 的席已封存:不接那一席
+      S.as.delete('a4'); S.auto.delete('a4'); S.as.add('a4'); S.ps = new Set(['p2', 'p1']); bx.pjAuto(); const multi = ids() === 'a2,a4,a3!,a1' && on() === 'a1,a2,a4,a5';
+      S.ps = new Set(); bx.pjAuto(); const none = bx.pjAI().length === 0 && on() === 'a4,a5';
+      ok(one && keepOff && swap && multi && none, 'reason: r40_pj_ai_auto ' + JSON.stringify({ one, keepOff, swap, multi, none, on: on(), ids: ids() }));
+      ok(sh.includes('function ai(){pjAuto();') && sh.includes('L=find?all:all.filter(a=>!PIN.includes(a.u)&&!PU.has(a.u))') && sh.includes('P=pinned().filter(a=>!PU.has(a.u))') && sh.includes('<div class="cards" id="pjai">${PJ.map(cardP).join(\'\')}</div><hr class="pjhr">') && sh.includes("t.checked?s.add(k):s.delete(k);if(d.ai)S.auto?.delete(k);draw()}"), 'reason: r40_pj_ai_section');
+      ok(sh.includes("${S.ps.size>1?esc(T(x.pid))+' 的':'這個專案的'}${x.why?' · '+esc(x.why)+',沒有預勾':''}") && /\n\.pjhr\{border:0;border-top:1px solid var\(--line\)/.test(r('r40-extra.css')), 'reason: r40_pj_ai_tag'); }
     ok(/for \(const a of api\.D\.people\) for \(const x of a\.s\) \{\n\s*if \(!x\.on \|\| S\.open\.some\(\(o\) => o\.code === x\.id\)\) continue;\n\s*S\.open\.push\(\{[^\n]*st: 'ok' \}\);/.test(r('r40-data.js')), 'reason: r40_live_seats_open');
     const br = C.brains({ brains: [{ uid: 'storage.gallery', name: '00.Ez2_圖庫' }] });
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');

@@ -55,3 +55,9 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .r40srco.on{border-color:#1667d9;box-shadow:0 0 0 1px #1667d9;background:#eef4fe}
 .r40srco:disabled{opacity:.6;cursor:default}
 .r40srcm .bad{color:#b3362d}
+/* 39ac5 12-15(q_25a88):AI 頁最上面「這個專案的」AI:卡上小字、和下面其他 AI 之間一條線;不能直接用的寫原因(等你色) */
+.cd .pjt{display:block;margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--gold)}
+.cd .pjt.why{color:#f0b429}
+:root[data-theme=light] .cd .pjt{color:var(--gold-tx)}
+:root[data-theme=light] .cd .pjt.why{color:#a35b00}
+.pjhr{border:0;border-top:1px solid var(--line);margin:18px 0 4px}
