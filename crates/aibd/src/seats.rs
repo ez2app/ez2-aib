@@ -1571,6 +1571,13 @@ pub async fn merge_back(st: AppState, seat_id: String) -> Response {
     merge_back_expect(st, seat_id, None).await
 }
 
+/// The seat whose folder a merge back goes into is in a turn: asked before the merge and again
+/// while the folder is held (afb95 e7b362852c646b50 L2), one rule for both so a knife on it
+/// reaches both (knives-34 AB1, PR #1023 k065).
+fn author_in_turn(sessions: &crate::sessions::Sessions, author: &str) -> bool {
+    !author.is_empty() && sessions.in_turn(author)
+}
+
 /// [`merge_back`] of the head the reviews passed (AI Dev Flow 3.1 做法 r3 §5, r2 M2; 2.4.5 B 做法
 /// r8 §1): `expect` is aibd's own (the done 合回 was lit on and its head,
 /// `dev_flow_steps::merge_state`), never a page's. That head is merged, whatever the seat commits
@@ -1616,7 +1623,7 @@ pub async fn merge_back_expect(
         Ok(author) => author,
         Err(why) => return Refusal("seat_id", why).into_response(),
     };
-    if !author.is_empty() && st.sessions.in_turn(&author) {
+    if author_in_turn(&st.sessions, &author) {
         return conflict(
             "author_busy",
             "the seat whose folder it merges into is in a turn; merge back when it is done",
@@ -1652,7 +1659,7 @@ pub async fn merge_back_expect(
         let ask = |base: &std::path::Path| -> Result<_, String> {
             // again while the folder is held (afb95 e7b362852c646b50 L2): the author seat may
             // have begun a turn while this waited for it
-            if !into.is_empty() && sessions.in_turn(&into) {
+            if author_in_turn(&sessions, &into) {
                 return Ok(Some(crate::dev_flow_folder::busy(&into)));
             }
             let Some(want) = &expect else {
