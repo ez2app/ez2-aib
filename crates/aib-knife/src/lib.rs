@@ -24,6 +24,7 @@ pub mod names;
 pub mod outcome;
 pub mod parity;
 pub mod read_sh;
+pub mod resume;
 pub mod runner;
 pub mod spec;
 
