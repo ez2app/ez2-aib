@@ -18,6 +18,10 @@
     'people.role': { why: 'no_backend', say: '人的角色(寫程式 / 審查 / 驗收);人格卡沒有這一欄' },
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
+    'lb.host': { why: 'not_wired', say: '左下「主機」:主機清單與狀態(要接 test_host_list / managed_host_list / host_reach)' },
+    'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
+    'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
+    'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };

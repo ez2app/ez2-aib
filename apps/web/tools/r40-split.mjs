@@ -115,6 +115,19 @@ js = once(js, "我打開了(預覽:模擬)", "我打開了", 'S19c');
 //  d 登入用的驗證窗只在沒配對時出現,r40-data 沒配對會先送去配對頁,走不到;字樣也不留「模擬」
 js = once(js, '<small>模擬的系統驗證窗</small>', '', 'S19d1');
 js = once(js, "按指紋'}(模擬)</button>", "按指紋'}</button>", 'S19d2');
+// S20(Andy 12:4x 不放假資料):左下「主機 / AI 登入 / SKILL / GitHub」面板裡是 r40b 的示範資料(假帳號、假倉庫、假用量)
+//  ⇒ 面板照放,內容換成一行「還沒接上」(r40data.todo),新增鈕也標還沒接上;外掛、佈景照舊(佈景是真的)
+const LBX = { host: ['lb.host', '主機清單與每台狀態', '+ 新增一台主機'], ai: ['lb.ai', '各家 AI 帳號、順序與剩多少', '+ 登入另一個帳號'], skill: ['lb.skill', '技能清單與開關', '+ 新增技能'], gh: ['lb.gh', '這台 gh 登入的帳號與倉庫', '+ 連一個倉庫'] };
+for (const [k, [key, what, add]] of Object.entries(LBX)) {
+  const head = new RegExp(`\\n ${k}:\\{t:'[^']*',(full:1,)?body:\\(\\)=>\``), m = js.match(head);
+  if (!m || js.split(m[0]).length !== 2) { console.error('S20 ' + k + ':面板開頭不是剛好一處'); process.exit(1); }
+  const i = js.indexOf(m[0]) + m[0].length, end = js.indexOf('`}', i);
+  if (end < 0) { console.error('S20 ' + k + ':找不到面板收尾'); process.exit(1); }
+  js = js.slice(0, i) + `<p class="demo">\${r40data.todo('${key}')} ${what}:這個功能還沒接上</p><button type="button" class="add" data-todo="${key}">${add}</button>` + js.slice(end);
+}
+{ const m = js.match(/const LBH=\[\[.*?\]\]\];/); if (!m || js.split(m[0]).length !== 2) { console.error('S20d:LBH 不是剛好一處'); process.exit(1); } js = js.replace(m[0], () => 'const LBH=[]; /* S20d:r40b 的示範主機(含「linmini 連不上」那個驚嘆號)不放 */'); }
+js = once(js, '面板內容全部是示範資料;正式版:', '面板內容(r40b 是示範資料)產品先標還沒接上(S20);正式版:', 'S20c');
+if (/示範資料:|demo">示範/.test(js)) { console.error('S20:還有「示範資料」'); process.exit(1); }
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;
