@@ -33,6 +33,8 @@ w "    if (TLM.hide) { TLM.skipped++; return 0; }" "    if (false) { TLM.skipped
 w "    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; }" "    if (false) { S.bgDirty = true; return; }"
 # TP12 共同對話不設上限,幾千則全畫(tl_bg_hidden_cap_wired)
 w "    return tlCap('shared', foldMsgList(allRows, 'shared'));" "    return foldMsgList(allRows, 'shared').join('');"
+# TP13 對話框這一層的頭像列等兄弟又每次整塊換新(box_siblings_morphed_not_rebuilt)
+w "      if (op.classList && op.classList.contains('box') && op.classList.contains('ctr')) {" "      if (false) {"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新幾則、留下幾則(監測與量測腳本讀)' \

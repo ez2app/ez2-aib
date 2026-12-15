@@ -10677,7 +10677,7 @@
   // 同 key 第幾個再加序號。HTML 跟上次一樣 ⇒ 不碰;不一樣 ⇒ 在舊節點上只改變的那幾處(tlMorph:屬性逐一比、文字節點改字、
   // 子節點同位置同標籤往下比),外層節點身分不變,串流中的那則只是文字變長;對不上的才換新。__h = 這一列上次畫的原樣(還沒套 data-sty)
   const tlKey = (c) => (c.nodeType === 1 ? c.outerHTML : '#' + c.nodeValue);
-  const TLM = { renders: 0, fresh: 0, kept: 0, morphed: 0, skipped: 0, hide: false }; // 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)
+  const TLM = { renders: 0, fresh: 0, kept: 0, morphed: 0, skipped: 0, hide: false, boxMorphed: 0 }; // 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)
   const TL_STATE = /\b(fold|open|on|unread|live|warn|stall|has-err|sel|hl|new)\b/g;
   function tlRowKey(c, seen) {
     let base;
@@ -10751,13 +10751,25 @@
     for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; return false; } // 留下的節點裡面還有另一個要留的:不處理
     if (!plans.length) { root.innerHTML = html; return false; }
     const merge = (op, np) => {
-      for (const c of [...op.childNodes]) if (!map.has(c)) c.remove(); // 這一層只留要留的(框沒離開頁面,焦點、捲動不動)
-      const seq = [...np.childNodes].map((c) => rev.get(c) || c);
-      const kept = seq.filter((c) => map.has(c)), now = [...op.childNodes];
+      // 9ad07 12-15(b58db 實量 r40 框:.ppw 頭像列 30 秒約 1000 次變動):對話框(.box.ctr)這一層不在路上的兄弟(頭像列、標題、工具列…)
+      // 也照 key 配上次的節點,一樣就不碰、不一樣就就地改(tlMorph),不再每次整塊換新。__h = 上次畫的原樣
+      const same = new Map(), sameRev = new Map();
+      if (op.classList && op.classList.contains('box') && op.classList.contains('ctr')) {
+        const pool = new Map(), so = new Map(), sn = new Map();
+        for (const c of op.childNodes) if (!map.has(c) && c.__h != null) pool.set(tlRowKey(c, so), c);
+        for (const c of np.childNodes) if (!rev.has(c)) { const k = tlRowKey(c, sn), o = pool.get(k); if (o && o.nodeType === c.nodeType && (c.nodeType !== 1 || o.tagName === c.tagName)) { pool.delete(k); same.set(o, c); sameRev.set(c, o); } }
+      }
+      const stay = (c) => map.has(c) || same.has(c);
+      for (const c of [...op.childNodes]) if (!stay(c)) c.remove(); // 這一層只留要留的(框沒離開頁面,焦點、捲動不動)
+      const seq = [...np.childNodes].map((c) => rev.get(c) || sameRev.get(c) || c);
+      const kept = seq.filter(stay), now = [...op.childNodes];
       if (kept.length !== now.length || kept.some((c, i) => c !== now[i])) return false; // 留下的順序變了:要搬節點,不做
+      for (const [o, n] of same) { const h = tlKey(n); if (o.__h !== h) { if (n.nodeType === 1) tlMorph(o, n); else o.nodeValue = n.nodeValue; o.__h = h; TLM.boxMorphed++; } }
+      const tag = same.size || (op.classList && op.classList.contains('box') && op.classList.contains('ctr'));
       let cur = null;
-      for (const c of seq) { if (map.has(c)) { cur = c; continue; } op.insertBefore(c, op.childNodes[cur ? Array.prototype.indexOf.call(op.childNodes, cur) + 1 : 0] || null); cur = c; }
+      for (const c of seq) { if (stay(c)) { cur = c; continue; } if (tag) c.__h = tlKey(c); op.insertBefore(c, op.childNodes[cur ? Array.prototype.indexOf.call(op.childNodes, cur) + 1 : 0] || null); cur = c; }
       for (const o of kept) {
+        if (!map.has(o)) continue; // 就地改過的兄弟(上面 same)不在路上
         const n = map.get(o), lk = leaf.get(o);
         fkSync(o, n, !!lk && lk === F);
         if (lk && lk === T) tlPatch(o, n); // 捲動節點留著,裡面只換變了的那幾則(tlPatch)

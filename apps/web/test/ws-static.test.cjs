@@ -8460,6 +8460,7 @@ const shortcutChecks = (async () => {
     get id() { return this.getAttribute('id') || ''; }
     get nodeType() { return this.tagName === '#TEXT' ? 3 : 1; }
     get nodeValue() { return this.tagName === '#TEXT' ? this.text : null; }
+    get classList() { const s = String(this.getAttribute('class') || '').split(/\s+/); return { contains: (x) => s.includes(x) }; }
     set nodeValue(v) { if (this.tagName === '#TEXT') { this.text = String(v); this.textSet = (this.textSet || 0) + 1; } }
     replaceChild(nw, old) { const i = this.childNodes.indexOf(old); nw.remove(); old.remove(); this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, nw); nw.parentElement = this; return old; }
     get outerHTML() { const w = new El('x'); w.childNodes = [this]; const h = w.html; w.childNodes = []; return h; }
@@ -8574,6 +8575,17 @@ const shortcutChecks = (async () => {
       F.TLM.hide = false; F.fkSet(root, wrap(rows + row(99)), null, TK);
       ok(hidden && [...tl.childNodes].some((c) => c.getAttribute && c.getAttribute('data-mkey') === 'm:99'), 'reason: tl_hidden_not_redrawn ' + JSON.stringify(dbg)); }
     ok(ws.includes("    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; }") && ws.includes("TLM.hide = document.documentElement.dataset.frame === 'r40' && !!document.querySelector('.box.ctr[data-grp=\"1\"]>.tl');") && ws.includes("    return tlCap('shared', foldMsgList(allRows, 'shared'));"), 'reason: tl_bg_hidden_cap_wired');
+    // 對話框(.box.ctr)這一層的頭像列等兄弟:一樣就不碰、只變一個頭像就只改那一處(b58db 實量 .ppw 30 秒約 1000 次變動)
+    { const bx = (pp, rows2) => '<div class="box ctr"><div class="hd">標題</div><div id="tl" class="tl">' + rows2 + '</div><div class="pp">' + pp + '</div></div>';
+      const ppw = (a, st) => '<span class="ppw"><span class="ppi" data-pph="seat_' + a + '">' + a + '</span><i>' + st + '</i></span>';
+      const q4 = (c) => r4.querySelectorAll('div').find((d) => String(d.getAttribute('class') || '').split(' ').includes(c));
+      const r4 = page(bx(ppw('a', '閒') + ppw('b', '閒'), row(0))); const tl4 = q4('tl'), T4 = { x: tl4, k: F.fkKey(tl4) };
+      F.fkSet(r4, bx(ppw('a', '閒') + ppw('b', '閒'), row(0)), null, T4); // 第一次:記下原樣
+      const pp0 = q4('pp'), hd0 = q4('hd'), all0 = r4.all().length, b0 = F.TLM.boxMorphed;
+      for (let i = 0; i < 20; i++) F.fkSet(r4, bx(ppw('a', '閒') + ppw('b', '閒'), row(0)), null, T4);
+      const quiet = q4('pp') === pp0 && q4('hd') === hd0 && r4.all().length === all0 && F.TLM.boxMorphed === b0 && r4.replaced === 0;
+      const b1 = pp0.childNodes[1].childNodes[1].childNodes[0]; F.fkSet(r4, bx(ppw('a', '閒') + ppw('b', '跑'), row(0)), null, T4);
+      ok(quiet && q4('pp') === pp0 && pp0.childNodes[1].childNodes[1].childNodes[0] === b1 && b1.text === '跑' && F.TLM.boxMorphed === b0 + 1 && r4.all().length === all0, 'reason: box_siblings_morphed_not_rebuilt'); }
     // 前面補進更早的一則(看更早):有 key 的列一個都不動;沒有 key 的列(靠序號配)不多建節點,只多一則
     { const r3 = page(wrap('')); const tl3 = r3.querySelectorAll('div')[1], T3 = { x: tl3, k: F.fkKey(tl3) };
       const kr = (k) => '<div class="msg" data-mkey="' + k + '"><p>' + k + '</p></div>';
