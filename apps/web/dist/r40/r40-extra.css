@@ -112,3 +112,64 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 [data-keep=ai],[data-keep=proj]{scrollbar-gutter:stable}
 /* 39ac5 12-16(9ad07 q_dd91647ac8fc439c):鎖定畫面要在全部上面。原本 15,左欄面板 #lbp 30、面板開著時底排 .lbb 31、整頁 .lbfull 45、左上字牌的卡 60 都會浮在鎖定上面 */
 .lockov{z-index:70}
+/* 「AI 在做什麼」自訂格子(39ac5 12-16;r40-slots.js、chat-room40 C32;色由 r40-slotpal.js 算,--cc 底 / --ct 字 / --cl 虛線框) */
+.rm .rmc[tabindex]{position:relative}
+.rm .rmc[draggable=true]{cursor:grab}
+.rm .rmc:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.rm .rmcu{border:1.5px dashed var(--cl);background:var(--cc);padding-right:30px;min-width:96px}
+.rm .rmcu h4{color:var(--ct)}
+.rm .rmcu h4:before{display:none}
+.rm .rmcu .rmi:empty{min-height:var(--d);min-width:36px}
+.rm .rmcu .rmh{position:absolute;top:5px;right:6px;width:16px;height:18px;font-size:12px;letter-spacing:-1px;line-height:18px;color:var(--ct);opacity:.75;cursor:grab}
+.rm .rmcu .rmh:hover{opacity:1}
+.rm .rmic{width:16px;height:16px;flex:none}
+.rm .rmic[data-bad]{display:inline-grid;place-items:center;border:1px dashed var(--ct);border-radius:4px;font-size:11px;line-height:1;color:var(--ct)}
+.rm .rmst{font-size:10.5px;font-weight:500;border:1px solid var(--cl);border-radius:6px;padding:0 4px;color:var(--ct)}
+.rm .rmbang{position:absolute;top:-7px;right:-7px;width:16px;height:16px;border-radius:50%;background:#f0b429;color:#1b1608;font:700 11px/16px system-ui,sans-serif;text-align:center}
+.rm .rmsh{opacity:.38}
+.rm .rmsh .rmo{border-style:dashed!important}
+.rm .rmsh small{font-family:system-ui,sans-serif;font-weight:500}
+.rm .rmadd2{flex:none;align-self:stretch;min-width:96px;border:1.5px dashed var(--line)!important;border-radius:12px;padding:0 12px!important;color:var(--text);opacity:.8;font-size:12.5px}
+.rm .rmadd2:hover{opacity:1}
+.rm .rmadd2[data-slotadd=unsupported],.rm .rmadd2[data-slotadd=full]{opacity:.45;cursor:not-allowed}
+.rm .rmc.drop-l{box-shadow:-3px 0 0 var(--gold)}
+.rm .rmc.drop-r{box-shadow:3px 0 0 var(--gold)}
+.rm .rmc.drop-in{outline:2px solid var(--gold);outline-offset:2px}
+.rm .rmb.rmflash{animation:rmflash 1.2s ease 2}
+@keyframes rmflash{50%{box-shadow:0 0 0 3px var(--gold)}}
+@media (prefers-reduced-motion:reduce){.rm .rmb.rmflash{animation:none;box-shadow:0 0 0 3px var(--gold)}}
+.rmmenu{position:fixed;z-index:80;min-width:200px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel,#16181d);color:var(--text);box-shadow:0 10px 28px rgba(0,0,0,.4)}
+.rmmenu .rmmh{padding:4px 10px 6px;font-size:12px;opacity:.7}
+.rmmenu button{display:block;width:100%;padding:7px 10px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.rmmenu button:hover:not(:disabled),.rmmenu button:focus-visible{background:color-mix(in srgb,var(--gold) 20%,transparent);outline:none}
+.rmmenu button:disabled{opacity:.5;cursor:default}
+.rmdlg{width:min(440px,calc(100vw - 24px));padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel,#16181d);color:var(--text);font-size:13px}
+.rmdlg::backdrop{background:rgba(0,0,0,.45)}
+.rmdlg h3{margin:0 0 12px;font-size:15px}
+.rmdlg fieldset{border:0;margin:0;padding:0;min-width:0}
+.rmdlg .rdf{display:block;margin:12px 0}
+.rmdlg .rdf>span:first-child,.rmdlg legend{display:block;margin-bottom:6px;padding:0;font-size:12px;opacity:.75}
+.rmdlg .rdin{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:color-mix(in srgb,var(--text) 4%,transparent)}
+.rmdlg .rdin input{flex:1;min-width:0;padding:8px 0;border:0;background:none;color:inherit;font:inherit;outline:none}
+.rmdlg .rdin:focus-within{border-color:var(--gold)}
+.rmdlg output{font-size:12px;opacity:.7;font-variant-numeric:tabular-nums}
+.rmdlg .rdic{display:flex;flex-wrap:wrap;gap:6px}
+.rmdlg .rdic button{width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;cursor:pointer}
+.rmdlg .rdic img{width:20px;height:20px}
+.rmdlg .rdic button[aria-pressed=true],.rmdlg .rdpal button[aria-pressed=true]{outline:2px solid var(--gold);outline-offset:2px}
+.rmdlg .rdup{margin-top:8px;padding:5px 10px;border:1px dashed var(--line);border-radius:8px;background:none;color:inherit;font-size:12px;opacity:.55}
+.rmdlg .rdpal{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.rmdlg .rdpal button{height:34px;border:1.5px dashed var(--cl);border-radius:8px;background:var(--cc);color:var(--ct);font:inherit;font-size:12px;cursor:pointer}
+.rmdlg .rdcus{display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-size:12px}
+.rmdlg .rdcus input{width:40px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;background:none}
+.rmdlg .rdwarn{margin:6px 0 0;color:#f0883e;font-size:12px}
+.rmdlg .rdwarn:empty,.rmdlg .rdmsg:empty{display:none}
+.rmdlg .rdmsg{margin:6px 0 0;color:var(--red,#ff6257)}
+.rmdlg .rdck{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
+.rmdlg .rdt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 6px;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:12px}
+.rmdlg .rdt span{opacity:.75}
+.rmdlg .rdbt{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.rmdlg .rdbt button,.rmdlg .rdt button{padding:6px 14px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;font:inherit;cursor:pointer}
+.rmdlg .rdbt .rdok{background:var(--gold);border-color:var(--gold);color:var(--gold-deep,#231a05);font-weight:700}
+.rmdlg .rdbt .rddel{margin-right:auto;color:var(--red,#ff6257);border-color:color-mix(in srgb,var(--red,#ff6257) 50%,transparent)}
+.rmdlg button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
