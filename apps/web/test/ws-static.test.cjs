@@ -12793,7 +12793,7 @@ lateChecks.push((async () => {
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
   // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 10 && ws.includes('const P = present().filter(inRoom);') && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 11 && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes('const P = present().filter(inRoom);') && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -12948,7 +12948,8 @@ lateChecks.push((async () => {
       sends += (t.match(/postMessage\([^;]*?,\s*location\.origin\)/g) || []).length;
       const heads = (t.match(/addEventListener\(\s*'message'/g) || []).length;
       const okHeads = (t.match(/addEventListener\('message',(\(e\)|e)=>\{if\(e\.origin!==location\.origin(\|\|e\.source!==parent)?\)return;/g) || []).length
-        + (t.match(/addEventListener\('message', \(e\) => \{\n\s*if \(e\.source !== parent \|\| e\.origin !== location\.origin/g) || []).length;
+        + (t.match(/addEventListener\('message', \(e\) => \{\n\s*if \(e\.source !== parent \|\| e\.origin !== location\.origin/g) || []).length
+        + (t.match(/addEventListener\('message', \(e\) => \{\n\s*if \(e\.origin !== location\.origin\) return;\n/g) || []).length;
       if (heads !== okHeads) bad.push(f + ' ' + okHeads + '/' + heads);
     }
     ok(star === 0 && sends === calls && calls >= 26, "reason: r40_pm_send_origin: '*' " + star + ', location.origin ' + sends + ' / ' + calls);
@@ -12963,6 +12964,102 @@ lateChecks.push((async () => {
     ok(sh.includes("sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];") && rd.includes("o.st = 'bad'; o.err =") && rd.includes("S.open.splice(i, 1); openAll([a]);"), 'reason: r40_open_fail_retry');
     ok(!/預覽的假回覆|data-pmok>按指紋\(模擬\)/.test(sh) && sh.includes('data-todo="perm.switch"'), 'reason: r40_no_fake_words'); }
   ok(r('shell.js').includes("e.className='nt'+(n.bad?' bad':'');") && r('r40-data.js').includes("按一下就重試', k, true);") && /\n\.nt\.bad b:before\{background:var\(--red/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fail_card_red');
+  ok(!/模擬/.test(r('shell.js')) && r('shell.js').includes("function sys(kind){if(kind==='unlock'){unlock();return}") && r('shell.js').includes('data-todo="ver.next">按指紋升級</button>'), 'reason: r40_no_simulated');
+  { const sh = r('shell.js'); ok(!/示範資料:/.test(sh) && sh.includes('const LBH=[];') && ['lb.host', 'lb.ai', 'lb.skill', 'lb.gh'].every((k) => sh.includes(`r40data.todo('${k}')`) && sh.includes(`data-todo="${k}"`)) && !sh.includes('andyimkt/ez2-aib'), 'reason: r40_lb_panels_not_fake'); }
+  { const sh = r('shell.js'), dt = r('r40-data.js'); ok(sh.includes('const JOBS=[];') && sh.includes('const DEMO={site:[],file:[],bak:[],use:[]};') && !/門市官網|報價單範本|網站每日備份/.test(sh) && !/示範內容|\(示範\)|字的大小是示範|譯文是示範|這是預覽:不會真的翻|示範估計/.test(sh) && ['sched', 'plug.page', 'theme.more', 'lang.add'].every((k) => sh.includes(`r40data.todo('${k}')`) && dt.includes(`'${k}': {`) || k === 'sched' && sh.includes("r40data.todo('sched')") && dt.includes('sched: {')) && (sh.match(/data-todo="theme\.more"/g) || []).length === 6 && sh.includes('<button class="tile" data-todo="lang.add" data-lgadd=') && sh.includes('<button class="s g" data-todo="lang.add">新增</button>'), 'reason: r40_shell_demo_not_fake'); }
+  // S23(39ac5 R40-1 自查):那一家查不到模型清單([['','—']])時,預設模型寫「—」,不寫 r40b 講舊席的「沒有版號紀錄」;有清單時照舊
+  { const sh = r('shell.js'), m = sh.match(/const modelName=\(b,m\)=>[^\n]*?;(?=\nconst modelOpts)/); let good = false;
+    if (m) { try { const f = require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','—']],codex:[['gpt-6','GPT 6']]};${m[0]}return modelName})()`); good = f('claude', '') === '—' && f('codex', '') === '沒有版號紀錄' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', 'claude-opus-5-5') === 'claude-opus-5-5'; } catch (e) { good = false; } }
+    ok(good, 'reason: r40_model_none_dash'); }
+  ok(r('shell.js').includes('data-lbtg data-todo="plug.list"></button>') && r('shell.js').includes('const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">') && r('r40-data.js').includes("'plug.list': {") && /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\n    const lg = /.test(r('r40-data.js')) && r('r40-data.js').includes("const box = document.body;\n    if (!box) return;\n    const p = document.createElement('div');\n    p.className = 'r40-todo-say';") && /\n\.r40-todo-say\{position:fixed;/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_todo_click_blocks_shell');
+  // 分類夾接 AIB(r40-fold.js):純函式在 vm 裡實跑,一種改法一筆 folder_*
+  {
+    const fsrc = r('r40-fold.js');
+    const fbox = { window: {}, document: { documentElement: { lang: 'zh-TW', classList: { add() {} } }, addEventListener() {} }, setTimeout, clearTimeout, console };
+    fbox.window = fbox; vm.runInNewContext(fsrc, fbox);
+    const P = fbox.r40fold && fbox.r40fold._pure;
+    ok(!!P, 'reason: r40_fold_missing');
+    const AI = { folders: [{ folder_id: 'nf_a', parent_id: null, name: '寫程式', ord: 0, pinned: false }, { folder_id: 'nf_b', parent_id: null, name: '審查', ord: 1, pinned: true }, { folder_id: 'nf_c', parent_id: 'nf_a', name: '前端', ord: 0, pinned: false }], items: [{ item_key: 'u1', folder_id: 'nf_a', ord: 0, pinned: false }, { item_key: 'u2', folder_id: 'nf_c', ord: 0, pinned: false }], rev: 7 };
+    const open = [{ code: 'aaaaa', u: 'u1' }, { code: 'bbbbb', u: 'u2' }];
+    const vAi = (sd, seen, seenPin) => ({ cats: sd.cat, inn: sd.in, ord: sd.ord, pin: [...sd.pin], seen: seen || {}, seenPin: seenPin || new Set(), froot: 'p:#c', iroot: 'p:#ai', items: ['u1', 'u2', 'u3'],
+      keyOf: (k) => (k.startsWith('h:') ? k.slice(2) : k.startsWith('a:') ? (open.find((o) => o.code === k.slice(2)) || {}).u || null : null),
+      keysOf: (u) => ['h:' + u].concat(open.filter((o) => o.u === u).map((o) => 'a:' + o.code)) });
+    const fresh = () => ({ cat: [{ id: 'old1', n: '瀏覽器裡的舊夾' }, { id: 's1', n: '排程夾', tab: 'sched' }], in: { 'h:u3': 'p:c:old1', 's:1': 'p:c:s1' }, ord: { top: ['p:c:old1', 'p:'] }, pin: new Set(), o: new Set() });
+    const SDx = fresh(); const M = P.apply('ai', AI, SDx, vAi(SDx));
+    const seen = Object.assign({}, SDx.in), seenPin = new Set(SDx.pin);
+    ok(JSON.stringify(SDx.cat.map((c) => [c.id, c.up || '', c.tab || '']).sort()) === JSON.stringify([['nf_a', 'p:', ''], ['nf_b', 'p:', ''], ['nf_c', 'p:c:nf_a', ''], ['s1', '', 'sched']]), 'reason: r40_fold_apply_cats');
+    ok(SDx.in['h:u1'] === 'p:c:nf_a' && SDx.in['a:aaaaa'] === 'p:c:nf_a' && SDx.in['a:bbbbb'] === 'p:c:nf_c' && !SDx.in['h:u3'] && SDx.in['s:1'] === 'p:c:s1' && SDx.pin.has('p:c:nf_b'), 'reason: r40_fold_apply_items');
+    const nx = (sd, m) => P.next('ai', m || M, P.want('ai', vAi(sd, seen, seenPin), m || M), new Set(['nf_z']));
+    ok(nx(SDx) === null, 'reason: r40_fold_same_no_write');
+    const cl = () => { const x = JSON.parse(JSON.stringify({ cat: SDx.cat, in: SDx.in, ord: SDx.ord })); x.pin = new Set(SDx.pin); return x; };
+    let t = cl(); t.cat.push({ id: 'lk3', n: '新分類', up: 'p:' });
+    let o = nx(t); ok(o && o.type === 'folder_add' && o.parent_id === null && o.name === '新分類' && o.local === 'lk3' && o.after === 'nf_b' && o.tab === 'ai', 'reason: r40_fold_add ' + JSON.stringify(o));
+    t = cl(); t.cat.find((c) => c.id === 'nf_a').n = '寫程式的';
+    o = nx(t); ok(o && o.type === 'folder_set' && o.folder_id === 'nf_a' && o.name === '寫程式的' && !('pinned' in o) && !('parent_id' in o), 'reason: r40_fold_rename ' + JSON.stringify(o));
+    t = cl(); t.cat = t.cat.filter((c) => c.id !== 'nf_c'); t.cat.find((c) => c.id === 'nf_a') && 0;
+    o = nx(t); ok(o && o.type === 'folder_del' && o.folder_id === 'nf_c', 'reason: r40_fold_del ' + JSON.stringify(o));
+    const M2 = { rev: 9, folders: AI.folders.filter((f) => f.folder_id !== 'nf_b'), items: AI.items };
+    t = cl(); o = P.next('ai', M2, P.want('ai', vAi(t, seen, seenPin), M2), new Set(['nf_b']));
+    ok(o && o.type === 'folder_restore' && o.folder_id === 'nf_b', 'reason: r40_fold_restore ' + JSON.stringify(o));
+    t = cl(); t.in['a:aaaaa'] = 'p:c:nf_b';
+    o = nx(t); ok(o && o.type === 'folder_put' && o.item_key === 'u1' && o.folder_id === 'nf_b', 'reason: r40_fold_put_from_seat ' + JSON.stringify(o));
+    t = cl(); delete t.in['h:u2']; delete t.in['a:bbbbb'];
+    o = nx(t); ok(o && o.type === 'folder_put' && o.item_key === 'u2' && o.folder_id === null, 'reason: r40_fold_put_out ' + JSON.stringify(o));
+    open.push({ code: 'ccccc', u: 'u1' }); t = cl();
+    o = nx(t); ok(o === null, 'reason: r40_fold_new_seat_no_write ' + JSON.stringify(o)); open.pop();
+    t = cl(); t.cat.find((c) => c.id === 'nf_c').up = 'p:c:nf_b';
+    o = nx(t); ok(o && o.type === 'folder_set' && o.folder_id === 'nf_c' && o.parent_id === 'nf_b' && o.after === null, 'reason: r40_fold_move ' + JSON.stringify(o));
+    t = cl(); t.ord['p:#c'] = ['p:c:nf_b', 'p:c:nf_a'];
+    o = nx(t); ok(o && o.type === 'folder_set' && o.folder_id === 'nf_b' && o.parent_id === null && o.after === null, 'reason: r40_fold_order ' + JSON.stringify(o));
+    t = cl(); t.pin.add('h:u1');
+    o = nx(t); ok(o && o.type === 'folder_put' && o.item_key === 'u1' && o.pinned === true && o.folder_id === 'nf_a', 'reason: r40_fold_pin ' + JSON.stringify(o));
+    const PJ = { rev: 2, folders: [{ folder_id: 'nf_p', parent_id: null, name: '客戶', ord: 0, pinned: false }], items: [{ item_key: 'proj_2', folder_id: 'nf_p', ord: 0, pinned: false }] };
+    const vPj = (sd, sn) => ({ cats: sd.cat, inn: sd.in, ord: sd.ord, pin: [...sd.pin], seen: sn || {}, seenPin: new Set(), froot: 'ptop', iroot: 'ptop', items: ['proj_1', 'proj_2'], keyOf: (k) => (/^p:[^/]+$/.test(k) && !k.startsWith('p:c:') && k !== 'p:' ? k.slice(2) : null), keysOf: (id) => ['p:' + id] });
+    const SP = { cat: [], in: {}, ord: { ptop: ['p:proj_1'] }, pin: new Set() }; const MP = P.apply('proj', PJ, SP, vPj(SP)); const snP = Object.assign({}, SP.in);
+    ok(SP.cat[0].tab === 'proj' && !SP.cat[0].up && SP.in['p:proj_2'] === 'p:c:nf_p' && SP.ord.ptop[0] === 'p:c:nf_p' && SP.ord.ptop.includes('p:proj_1'), 'reason: r40_fold_apply_proj ' + JSON.stringify(SP.ord));
+    SP.in['p:proj_1'] = 'p:c:nf_p';
+    o = P.next('proj', MP, P.want('proj', vPj(SP, snP), MP), new Set()); ok(o && o.type === 'folder_put' && o.tab === 'proj' && o.item_key === 'proj_1' && o.folder_id === 'nf_p', 'reason: r40_fold_put_proj ' + JSON.stringify(o));
+    // 接法:shell 存 SD 不再帶夾、存完叫 kick;r40-data 先載 r40-fold.js 再 init;沒有 folder_put 只有「全部」;寫入帶 if_rev 與新鑰匙;409 讀最新再說
+    const sh = r('shell.js'), dt = r('r40-data.js');
+    ok(sh.includes("cat:[],in:{},tb:SD.tb,at:SD.at}))}catch(e){}window.r40fold&&window.r40fold.kick()};") && !sh.includes('cat:SD.cat,in:SD.in,tb:'), 'reason: r40_fold_not_in_localstorage');
+    ok(dt.includes("f.src = 'r40-fold.js';") && dt.includes('window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver })'), 'reason: r40_fold_wired');
+    ok(fsrc.includes("st.on = Array.isArray(acts) && acts.includes('folder_put');") && /html\.r40-nofold \[data-ca\],html\.r40-nofold \[data-mg\]\{display:none!important\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fold_old_aibd_all_only');
+    ok(fsrc.includes("const body = Object.assign({}, op, { if_rev: st.mirror[tab].rev, idempotency_key: key() });") && fsrc.includes("await pull(true); redraw(); tell(why, why !== 'rev');") && fsrc.includes("folder_rev_changed: 'rev'"), 'reason: r40_fold_write_rules');
+    ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => new RegExp("'?" + l + "'?: \\{ rev: '").test(fsrc)) && !/console\.(log|error)\([^)]*\.(n|name)\b/.test(fsrc), 'reason: r40_fold_words_and_no_names_logged');
+    // afb95 M1:一次送幾筆,中間有別的視窗寫了 ⇒ 停下來照 AIB 重畫,不把別人刪的夾建回來;沒人插隊 ⇒ 照樣送完
+    lateChecks.push((async () => {
+      const run = async (other) => {
+        const srv = { ai: { rev: 3, folders: [{ folder_id: 'nf_x', parent_id: null, name: '別人的', ord: 0, pinned: false }], items: [] }, proj: { rev: 0, folders: [], items: [] } };
+        const sent = [], said = []; let n = 0;
+        const api = { _ver: { capabilities: { acts: ['folders_get', 'folder_add', 'folder_put'] } }, D: { people: [] },
+          act: async (b) => {
+            const t = srv[b.tab];
+            if (b.type === 'folders_get') return JSON.parse(JSON.stringify(t));
+            if (b.if_rev !== t.rev) throw Object.assign(new Error('x'), { code: 'folder_rev_changed' });
+            sent.push(b.type + ':' + (b.name || b.folder_id));
+            if (b.type === 'folder_add') { const id = 'nf_n' + (++n); t.folders.push({ folder_id: id, parent_id: b.parent_id, name: b.name, ord: t.folders.length, pinned: false }); t.rev++; const r = { tab: b.tab, rev: t.rev, folder_id: id };
+              if (other && n === 1) { t.folders = t.folders.filter((f) => f.folder_id !== 'nf_x'); t.rev++; } // 另一個視窗剛好在這時刪了 nf_x
+              return r; }
+            throw new Error('unexpected ' + b.type);
+          } };
+        const SDm = { cat: [], in: {}, ord: {}, pin: new Set(), o: new Set() };
+        const box = { SD: SDm, S: { open: [], P: [], A: [] }, pgm: () => true, draw() {}, notify: (t) => said.push(t), setTimeout, clearTimeout, console,
+          document: { documentElement: { lang: 'zh-TW', classList: { add() {} } }, addEventListener() {}, querySelectorAll: () => [], visibilityState: 'visible' }, location: { origin: 'http://127.0.0.1' } };
+        box.window = box; box.addEventListener = () => {};
+        vm.runInNewContext(fsrc, box);
+        await box.r40fold.init(api);
+        SDm.cat.push({ id: 'l1', n: '我的一', up: 'p:' }, { id: 'l2', n: '我的二', up: 'p:' });
+        await box.r40fold._sync();
+        return { sent, said, cats: SDm.cat.map((c) => c.n), srv: srv.ai.folders.map((f) => f.name) };
+      };
+      const a = await run(false), b = await run(true);
+      ok(a.sent.join() === 'folder_add:我的一,folder_add:我的二' && a.srv.join() === '別人的,我的一,我的二' && !a.said.length, 'reason: r40_fold_no_race_sends_all ' + JSON.stringify(a));
+      ok(b.sent.join() === 'folder_add:我的一' && !b.srv.includes('別人的') && !b.cats.includes('別人的') && b.said.some((t) => t.includes('另一個視窗')), 'reason: r40_fold_race_stops ' + JSON.stringify(b));
+      // afb95 N(67a5 審):回應沒帶 rev 也當成不確定,停下來照 AIB 重畫(以後回應格式變了停在安全的一邊)
+      ok(r('r40-fold.js').includes("if (typeof r.rev !== 'number' || t2.rev !== r.rev) {"), 'reason: r40_fold_no_rev_stops');
+    })());
+    ok(ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); }") && fsrc.includes("if (e.origin !== location.origin) return;\n      if (!e.data || e.data.r40fold !== 1) return;") && fsrc.includes("if (![...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) return;"), 'reason: r40_fold_hears_stream');
+  }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
   ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');
   ok(ws.includes("await fetch('/' + f, { cache: 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');
