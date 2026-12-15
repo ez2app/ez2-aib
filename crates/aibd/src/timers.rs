@@ -364,6 +364,14 @@ pub static HOST_SAMPLE_WAIT: Timer = Timer::operation(
     "only while a page looks at the host bar: wait for one machine's sample round, woken by each line it prints; no answer at 5 s (a new connection's first round 10 s) and its ssh is killed (DRAFT-aib-plugin-spec-v1 r3 §5, 9ad07 12-15)",
 );
 
+/// 「AIB 主機」's sampler: `ssh -G` before a new connection (crate::host_sampler).
+pub static HOST_SAMPLE_CONFIG_WAIT: Timer = Timer::operation(
+    "host.sample_config_wait",
+    ms(50),
+    secs(4),
+    "only before the host bar's sampler opens a new connection: re-check ssh -G until it exits, kill its group at 3 s and do not connect (afb95 REVIEW-host-sampler M3)",
+);
+
 /// 「AIB 主機」's sampler: the wait to its next round (crate::host_sampler).
 pub static HOST_SAMPLE_CADENCE: Timer = Timer::operation(
     "host.sample_cadence",
@@ -737,6 +745,7 @@ pub static ALL: &[&Timer] = &[
     &SEAT_SKILLS_WAIT,
     &HOSTS_PROBE_WAIT,
     &HOST_SAMPLE_WAIT,
+    &HOST_SAMPLE_CONFIG_WAIT,
     &HOST_SAMPLE_CADENCE,
     &ACCOUNT_KEY_LOGIN,
     &ACCOUNT_LOGOUT,

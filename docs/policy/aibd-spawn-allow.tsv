@@ -44,4 +44,4 @@ crates/aibd/src/agy_acp.rs	act	1	agy work seat ACP bridge subprocess (spawned on
 crates/aibd/src/agy_hands.rs	act	4	agy work seat sandboxed tool execution (git/search/shell inside hands box)
 crates/aibd/src/agy_work.rs	act	1	agy work seat sandboxed brain subprocess (spawned on seat start)
 crates/aibd/src/copilot_wire.rs	act	1	copilot work seat auth token lookup via gh cli on seat start
-crates/aibd/src/host_sampler.rs	bg	1	the host bar sampler thread (started by a visible plugin_watch heartbeat, POST act): one long-lived system ssh per hosts-file machine; GET plugin data reads its kept samples only
+crates/aibd/src/host_sampler.rs	bg	2	the host bar sampler thread (started by a visible plugin_watch heartbeat, POST act): ssh -G, then one long-lived system ssh per hosts-file machine; GET plugin data reads its kept samples only

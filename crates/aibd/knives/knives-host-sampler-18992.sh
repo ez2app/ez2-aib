@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HV1–HV9 (18992 12-15; AIB plugin spec v1 r3 §5 / §8): the AIB 主機 sampler. One long-lived
+# HV1–HV14 (18992 12-15; AIB plugin spec v1 r3 §5 / §8; HV10–14 afb95 M1–M3): the AIB 主機 sampler. One long-lived
 # connection answers round after round and ends each answer with @@end; one that hangs is cut at
 # the limit; the remote command is the fixed loop, never a hosts-file word; a macOS and a Linux
 # round read into the same fields (Linux CPU is busy ticks between rounds, iowait idle); free space
@@ -34,3 +34,17 @@ r '    } else if focus.contains(name) {' '    } else if focus.contains(name) && 
 r '    if !answered {' '    if !answered && false {'
 # HV9 a sample's age not said
 r '            v["age_s"] = json!((now_epoch - e).max(0.0).round() as u64);' '            v["age_s"] = json!((now_epoch * 0.0 + e).max(0.0).round() as u64);'
+# HV10–HV14 (afb95 REVIEW-host-sampler-96bfbdb729 M1–M3, N3): the forced ssh options and ssh -G
+g() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+  --expect-fail host_sampler::tests::a_host_connection_is_opened_only_when_ssh_g_shows_the_forced_values \
+  -- cargo test -p aibd --locked --lib host_sampler::tests::a_host_connection_is_opened_only_when_ssh_g_shows_the_forced_values; }
+# HV10 ControlMaster=no not given (reason: not_forced)
+c '        .flat_map(|f| ["-o".to_owned(), (*f).to_owned()]);' '        .skip(1).flat_map(|f| ["-o".to_owned(), (*f).to_owned()]);'
+# HV11 the forced options put after `--`, as the remote command's words (reason: not_forced)
+c '    a.splice(at..at, forced);' '    a.splice(at + 1..at + 1, forced);'
+# HV12 a config's ControlMaster auto taken (reason: master_taken)
+g '    let forced = is("controlmaster", &["no", "false"])' '    let forced = is("controlmaster", &["no", "false", "auto"])'
+# HV13 a config's accept-new taken (reason: accept_new_taken)
+g '        && is("stricthostkeychecking", &["true", "yes"])' '        && is("stricthostkeychecking", &["true", "yes", "accept-new"])'
+# HV14 a ProxyCommand taken (reason: proxy_command_taken)
+g '    if !unset("proxycommand") {' '    if !unset("proxycommand") && false {'

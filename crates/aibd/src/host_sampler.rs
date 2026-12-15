@@ -2,8 +2,16 @@
 //! aib-lease test machine is, read only while a page looks at the host bar.
 //!
 //! - One long-lived ssh per machine (the system's own ssh by absolute path, the hosts file's
-//!   arguments: BatchMode, no agent, no forwarding, connect timeout [`CONNECT_S`]); not
-//!   ControlMaster (none on Windows, and `host_ssh` turns it off). The remote side runs
+//!   arguments: BatchMode, no agent, no forwarding, connect timeout [`CONNECT_S`]), with
+//!   [`FORCED`] before `--` over whatever `~/.ssh/config` says: no ControlMaster (a master it
+//!   forks would outlive the close; one someone else opened would carry their forwardings), no
+//!   new host key taken by a background aibd, no local or remote command of the config's
+//!   (afb95 REVIEW-host-sampler-96bfbdb729 M1–M3). Before each new connection `ssh -G` with the
+//!   same arguments ([`config_ok`], [`CONFIG_LIMIT`]): the forced values took, no ProxyCommand,
+//!   else no connection; where it really goes (`reach`: host, port, user, jump) is shown to the
+//!   built-in page. These reduce harm and show it; the config and the hosts file are the same
+//!   user's files, so they are no line of defence. Its process group is killed at the close (a
+//!   `-J` jump's ssh is a grandchild). The remote side runs
 //!   [`REMOTE_LOOP`], a fixed read-a-line loop: each round aibd writes `s` and reads lines up to
 //!   [`END`]. The remote command is this constant only: no word of the hosts file (name,
 //!   address, user) is put in it (afb95 spec r2 review N6).
@@ -57,6 +65,29 @@ pub const GONE: &str = "connection ended";
 pub const NOT_STARTED: &str = "ssh did not start";
 /// `why` for a Windows machine (spec r3 §8).
 pub const NOT_WINDOWS: &str = "not_yet_windows_verified";
+/// Forced over `~/.ssh/config` on every sampler ssh and its `-G`, before `--` (the first value
+/// on the command line wins).
+pub const FORCED: [&str; 9] = [
+    "ControlMaster=no",
+    "ControlPath=none",
+    "ControlPersist=no",
+    "PermitLocalCommand=no",
+    "RemoteCommand=none",
+    "RequestTTY=no",
+    "ForwardX11=no",
+    "StrictHostKeyChecking=yes",
+    "UpdateHostKeys=no",
+];
+/// `ssh -G`'s answer by then, or no connection.
+pub const CONFIG_LIMIT: Duration = Duration::from_secs(3);
+/// The most of `ssh -G`'s answer read.
+pub const CONFIG_MAX: u64 = 64 * 1024;
+/// `why`: `-G` shows a forced value did not take.
+pub const OVERRIDE_FAILED: &str = "ssh_config_override_failed";
+/// `why`: the config gives this host a ProxyCommand (a program of the config's, run locally).
+pub const PROXY_COMMAND: &str = "ssh_config_proxy_command";
+/// `why`: `-G` failed, timed out or was not understood.
+pub const CONFIG_UNREAD: &str = "ssh_config_not_read";
 
 /// The fixed remote loop: `s` ⇒ one sample, then [`END`]; anything else ⇒ exit. Each round's
 /// commands read `/dev/null`, never the line aibd writes next. POSIX sh, also run as is by a
@@ -254,6 +285,7 @@ impl Conn {
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        own_group(&mut cmd);
         let mut child = cmd.spawn().ok()?;
         let stdin = child.stdin.take();
         let Some(out) = child.stdout.take() else {
@@ -332,8 +364,10 @@ impl Conn {
     }
 
     fn close(&mut self) {
-        // closing its stdin ends the remote loop; the kill is for one that hangs
+        // closing its stdin ends the remote loop; the kill is for one that hangs, its group
+        // for a `-J` jump's ssh under it
         self.stdin = None;
+        kill_group(&self.child);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -345,16 +379,142 @@ impl Drop for Conn {
     }
 }
 
-/// The ssh to one machine through `jump`, running [`REMOTE_LOOP`] instead of the hosts
-/// file's status command: the hosts file's own arguments, the last one (the remote command)
-/// replaced by the constant.
-pub fn ssh_cmd(ssh: &Path, h: &HostCfg, jump: Option<&str>) -> Command {
+/// A child in its own process group (Unix), so [`kill_group`] reaches what it started.
+fn own_group(c: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        c.process_group(0);
+    }
+    #[cfg(not(unix))]
+    let _ = c;
+}
+
+/// SIGKILL to the child's group (Unix; Windows: the child alone, not_yet_windows_verified).
+fn kill_group(child: &Child) {
+    #[cfg(unix)]
+    if let Ok(pid) = i32::try_from(child.id()) {
+        let _ = nix::sys::signal::killpg(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGKILL,
+        );
+    }
+    #[cfg(not(unix))]
+    let _ = child;
+}
+
+/// The ssh arguments to one machine through `jump`: the hosts file's own, [`FORCED`] put in
+/// before `--`, and the remote command (the last one) replaced by [`REMOTE_LOOP`].
+pub fn ssh_args(h: &HostCfg, jump: Option<&str>) -> Vec<String> {
     let mut a = aib_lease::hosts::ssh_args_timeout(h, jump, CONNECT_S);
     if let Some(last) = a.last_mut() {
         *last = REMOTE_LOOP.to_owned();
     }
+    let at = a.iter().position(|x| x == "--").unwrap_or(a.len());
+    let forced = FORCED
+        .iter()
+        .flat_map(|f| ["-o".to_owned(), (*f).to_owned()]);
+    a.splice(at..at, forced);
+    a
+}
+
+/// [`ssh_args`] for `ssh -G`: the same options, `-G`, `--` and the host; no remote command.
+pub fn config_args(h: &HostCfg, jump: Option<&str>) -> Vec<String> {
+    let a = ssh_args(h, jump);
+    let at = a.iter().position(|x| x == "--").unwrap_or(a.len());
+    let mut g: Vec<String> = a[..at].to_vec();
+    g.extend(["-G".to_owned(), "--".to_owned(), h.ssh.clone()]);
+    g
+}
+
+/// Where a connection really goes, as `ssh -G` says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reach {
+    pub host: String,
+    pub port: String,
+    pub user: String,
+    /// The config's or the hosts file's jump, if any.
+    pub via: Option<String>,
+}
+
+/// `ssh -G`'s answer ⇒ where it goes, or why not to connect: a forced value that did not take
+/// ([`OVERRIDE_FAILED`]), a ProxyCommand ([`PROXY_COMMAND`]), no host name ([`CONFIG_UNREAD`]).
+pub fn config_ok(text: &str) -> Result<Reach, &'static str> {
+    let mut kv: BTreeMap<String, String> = BTreeMap::new();
+    for l in text.lines() {
+        if let Some((k, v)) = l.split_once(' ') {
+            kv.entry(k.to_ascii_lowercase())
+                .or_insert_with(|| v.trim().to_owned());
+        }
+    }
+    let is = |k: &str, ok: &[&str]| kv.get(k).is_some_and(|v| ok.contains(&v.as_str()));
+    let unset = |k: &str| kv.get(k).is_none_or(|v| v == "none");
+    let forced = is("controlmaster", &["no", "false"])
+        && unset("controlpath")
+        && is("permitlocalcommand", &["no", "false"])
+        && is("stricthostkeychecking", &["true", "yes"])
+        && unset("remotecommand");
+    if !forced {
+        return Err(OVERRIDE_FAILED);
+    }
+    if !unset("proxycommand") {
+        return Err(PROXY_COMMAND);
+    }
+    let host = kv
+        .get("hostname")
+        .filter(|h| !h.is_empty())
+        .ok_or(CONFIG_UNREAD)?;
+    Ok(Reach {
+        host: host.clone(),
+        port: kv.get("port").cloned().unwrap_or_default(),
+        user: kv.get("user").cloned().unwrap_or_default(),
+        via: kv.get("proxyjump").filter(|v| *v != "none").cloned(),
+    })
+}
+
+/// Run `ssh -G` for `h` (the same cleared environment, [`CONFIG_LIMIT`], the registered timer
+/// `host.sample_config_wait`) and [`config_ok`] its answer.
+pub fn read_config(ssh: &Path, h: &HostCfg, jump: Option<&str>) -> Result<Reach, &'static str> {
     let mut c = Command::new(ssh);
-    c.args(a);
+    c.args(config_args(h, jump));
+    crate::hosts::child_env(&mut c);
+    c.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    own_group(&mut c);
+    let mut child = c.spawn().map_err(|_| CONFIG_UNREAD)?;
+    let reader = child.stdout.take().map(|out| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = out.take(CONFIG_MAX).read_to_string(&mut s);
+            s
+        })
+    });
+    let op = crate::timers::HOST_SAMPLE_CONFIG_WAIT.begin(Some(Instant::now() + CONFIG_LIMIT));
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s.success(),
+            Ok(None) => {}
+            Err(_) => break false,
+        }
+        if !op.tick() {
+            kill_group(&child);
+            let _ = child.kill();
+            let _ = child.wait();
+            break false;
+        }
+    };
+    let text = reader.and_then(|r| r.join().ok()).unwrap_or_default();
+    if !ok {
+        return Err(CONFIG_UNREAD);
+    }
+    config_ok(&text)
+}
+
+/// The ssh to one machine through `jump` ([`ssh_args`]).
+pub fn ssh_cmd(ssh: &Path, h: &HostCfg, jump: Option<&str>) -> Command {
+    let mut c = Command::new(ssh);
+    c.args(ssh_args(h, jump));
     c
 }
 
@@ -367,6 +527,8 @@ pub struct HostState {
     slow: u64,
     /// The last try went the direct way and failed: the next goes by `jump_fallback`.
     by_fallback: bool,
+    /// Where the open connection goes (`ssh -G`, read before it was opened).
+    reach: Option<Reach>,
 }
 
 /// One round for `h`: its sample (stored by the caller) and when to come back.
@@ -401,6 +563,14 @@ fn sample_host(
             (true, Some(fb)) => Some(fb),
             _ => h.jump.as_deref(),
         };
+        // ssh -G first: the forced values took and no ProxyCommand, else no connection
+        match read_config(ssh, h, jump) {
+            Ok(r) => st.reach = Some(r),
+            Err(why) => {
+                st.reach = None;
+                return away(why, st);
+            }
+        }
         st.conn = Conn::open(ssh_cmd(ssh, h, jump));
     }
     let Some(conn) = st.conn.as_mut() else {
@@ -426,6 +596,12 @@ fn sample_host(
             f.insert("cadence_s".into(), json!(every.as_secs()));
             f.insert("round_ms".into(), json!(took.as_millis() as u64));
             f.insert("slow_rounds".into(), json!(st.slow));
+            if let Some(r) = &st.reach {
+                f.insert(
+                    "reach".into(),
+                    json!({"host": r.host, "port": r.port, "user": r.user, "via": r.via}),
+                );
+            }
             Value::Object(f)
         }
         Err(why) => {
@@ -708,6 +884,44 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
+        // every forced value, each after its -o, before `--` (afb95 M1–M3, N3)
+        let dash = args
+            .iter()
+            .position(|a| a == "--")
+            .expect("reason: no_dashdash");
+        for need in [
+            "ControlMaster=no",
+            "ControlPath=none",
+            "ControlPersist=no",
+            "PermitLocalCommand=no",
+            "RemoteCommand=none",
+            "RequestTTY=no",
+            "ForwardX11=no",
+            "StrictHostKeyChecking=yes",
+            "UpdateHostKeys=no",
+        ] {
+            assert!(
+                FORCED.contains(&need),
+                "reason: forced_value_missing {need}"
+            );
+        }
+        for f in FORCED {
+            let at = args.iter().position(|a| a == f);
+            assert!(
+                at.is_some_and(|i| i < dash && i > 0 && args[i - 1] == "-o"),
+                "reason: not_forced {f} {args:?}"
+            );
+        }
+        let g = config_args(&h, None);
+        assert_eq!(
+            &g[g.len() - 3..],
+            ["-G", "--", "user@10.0.0.9"],
+            "reason: config_args"
+        );
+        assert!(
+            FORCED.iter().all(|f| g.iter().any(|a| a == f)),
+            "reason: config_not_forced"
+        );
         assert_eq!(
             args.last().map(String::as_str),
             Some(REMOTE_LOOP),
@@ -715,5 +929,110 @@ mod tests {
         );
         assert!(!REMOTE_LOOP.contains("nick") && !REMOTE_LOOP.contains("10.0.0.9"));
         assert_eq!(args[args.len() - 2], "user@10.0.0.9");
+    }
+
+    /// afb95 REVIEW-host-sampler M3: `ssh -G` read before each new connection: the forced values
+    /// took, no ProxyCommand, a host name; anything else is no connection. Measured on this
+    /// computer's own ssh with a config that asks for a master, accept-new and a local command:
+    /// the forced values win; without them the same config is refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_host_connection_is_opened_only_when_ssh_g_shows_the_forced_values() {
+        let ok = "user bob\nhostname 10.0.0.9\nport 2222\ncontrolmaster false\n\
+                  permitlocalcommand no\nstricthostkeychecking true\ncontrolpersist no\n\
+                  proxyjump jumper\n";
+        assert_eq!(
+            config_ok(ok),
+            Ok(Reach {
+                host: "10.0.0.9".into(),
+                port: "2222".into(),
+                user: "bob".into(),
+                via: Some("jumper".into())
+            })
+        );
+        let with = |k: &str, v: &str| {
+            let key = format!("{k} ");
+            let mut t: String = ok
+                .lines()
+                .filter(|l| !l.starts_with(&key))
+                .map(|l| format!("{l}\n"))
+                .collect();
+            t.push_str(&format!("{k} {v}\n"));
+            t
+        };
+        assert_eq!(
+            config_ok(&with("controlmaster", "auto")),
+            Err(OVERRIDE_FAILED),
+            "reason: master_taken"
+        );
+        assert_eq!(
+            config_ok(&with("stricthostkeychecking", "accept-new")),
+            Err(OVERRIDE_FAILED),
+            "reason: accept_new_taken"
+        );
+        assert_eq!(
+            config_ok(&with("controlpath", "/tmp/cm")),
+            Err(OVERRIDE_FAILED)
+        );
+        assert_eq!(
+            config_ok(&with("proxycommand", "nc %h %p")),
+            Err(PROXY_COMMAND),
+            "reason: proxy_command_taken"
+        );
+        assert!(config_ok(&with("proxycommand", "none")).is_ok());
+        assert_eq!(
+            config_ok(&ok.replace("hostname 10.0.0.9\n", "")),
+            Err(CONFIG_UNREAD)
+        );
+        assert_eq!(config_ok(""), Err(OVERRIDE_FAILED));
+        // the real ssh: a config that asks for all of it
+        let ssh = crate::host_ssh::system_ssh().expect("a system ssh on the test machine");
+        let d = tempfile::tempdir().unwrap();
+        let cfg = d.path().join("cfg");
+        std::fs::write(
+            &cfg,
+            "Host alias\n  HostName 10.0.0.9\n  User bob\n  Port 2222\n  ControlMaster auto\n  \
+             ControlPath ~/.ssh/cm-%r@%h:%p\n  ControlPersist 15m\n  StrictHostKeyChecking accept-new\n  \
+             PermitLocalCommand yes\n  LocalCommand true\n  RemoteCommand ls\nHost px\n  ProxyCommand nc %h %p\n",
+        )
+        .unwrap();
+        let host = |alias: &str| HostCfg {
+            name: alias.into(),
+            ssh: alias.into(),
+            jump: None,
+            jump_fallback: None,
+            os: "macos".into(),
+            order: 0,
+            kinds: None,
+            identity: None,
+            last_resort: false,
+        };
+        let g = |args: Vec<String>| {
+            let o = Command::new(&ssh)
+                .arg("-F")
+                .arg(&cfg)
+                .args(args)
+                .env_clear()
+                .env("HOME", d.path())
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+                .unwrap();
+            config_ok(&String::from_utf8_lossy(&o.stdout))
+        };
+        let got = g(config_args(&host("alias"), None));
+        assert_eq!(
+            got.as_ref().map(|r| r.host.as_str()),
+            Ok("10.0.0.9"),
+            "reason: real_g_refused {got:?}"
+        );
+        assert_eq!(got.map(|r| r.via), Ok(None), "reason: via_not_read");
+        assert_eq!(
+            g(config_args(&host("px"), None)),
+            Err(PROXY_COMMAND),
+            "reason: real_proxy_taken"
+        );
+        let plain = vec!["-G".to_owned(), "--".to_owned(), "alias".to_owned()];
+        assert_eq!(g(plain), Err(OVERRIDE_FAILED), "reason: plain_config_taken");
     }
 }
