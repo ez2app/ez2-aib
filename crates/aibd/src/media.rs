@@ -1601,7 +1601,11 @@ mod tests {
         assert_eq!(out[4..8], 22u32.to_le_bytes(), "reason: webp_riff_size");
 
         // parts that do not read, a GIF, one with nothing to take: as they are
-        for b in [png(16), b"GIF89a\x01\x00\x01\x00".to_vec(), out.clone()] {
+        for b in [
+            self::png(16),
+            b"GIF89a\x01\x00\x01\x00".to_vec(),
+            out.clone(),
+        ] {
             assert!(
                 matches!(without_meta(&b), std::borrow::Cow::Borrowed(x) if x == &b[..]),
                 "reason: changed_what_had_none"

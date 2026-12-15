@@ -4825,11 +4825,10 @@ async fn disable_rejoin(
     let how = RelayHow::Disabled;
     let (from_label, to_label, direction) =
         relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;
-    let mut failed = limit_failed()
+    limit_failed()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    failed.remove(seat_id);
-    drop(failed);
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
     let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
         return Err("restart_refused");
     };

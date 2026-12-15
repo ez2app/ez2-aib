@@ -2699,6 +2699,7 @@ mod tests {
             host: false,
             auto_reply_to: None,
             auto_failed: None,
+            auto_limit: None,
         };
         let page = who("human:0123456789abcdef", false);
         let user = who("human:0123456789abcdef", true);
