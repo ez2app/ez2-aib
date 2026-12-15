@@ -10,7 +10,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 K=crates/aibd/src/seat_plugins.rs
 G=crates/aibd/src/seat_input.rs
 # the test names written out: the knife contract reads only $1..$9
-ok_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+ok_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::a_skill_changed_or_new_is_given_only_once_accepted \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::a_skill_changed_or_new_is_given_only_once_accepted; }
 # AV1 ① a skill changed since it was approved given as it is now (reason: changed_given_unapproved)
@@ -24,7 +24,7 @@ ok_ '    let first = approved_book(root).is_none();' '    let first = approved_b
 # AV6 a page read before any start since the upgrade says new (reason: upgrade_said_new)
 ok_ '    if approved_book(root).is_none() {' '    if approved_book(root).is_none() && false {'
 # AV3 ③ a carried page or a user folder page presses the button (reason: gate_lost)
-python3 -I scripts/knife.py "$G" '            if skills_from_user_page || page.carried {' '            if (skills_from_user_page || page.carried) && kind.as_deref() != Some(crate::skills_page::ACCEPT) {' \
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs '            if skills_from_user_page || page.carried {' '            if (skills_from_user_page || page.carried) && kind.as_deref() != Some(crate::skills_page::ACCEPT) {' \
   --expect-fail skills_page::tests::every_skills_act_is_for_the_built_in_page_in_this_pairing_only \
   -- cargo test -p aibd --locked --lib skills_page::tests::every_skills_act_is_for_the_built_in_page_in_this_pairing_only
 # the save / turn-on test (9ad07 12-16)

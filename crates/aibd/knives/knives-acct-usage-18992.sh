@@ -12,10 +12,10 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 U=crates/aibd/src/account_usage.rs
 F=crates/aibd/src/account_relay.rs
 # the test names written out: the knife contract reads only $1..$9
-kept() { python3 -I scripts/knife.py "$U" "$1" "$2" \
+kept() { python3 -I scripts/knife.py crates/aibd/src/account_usage.rs "$1" "$2" \
   --expect-fail account_usage::tests::a_reading_is_kept_under_its_own_account_with_when_it_was_seen \
   -- cargo test -p aibd --locked --lib account_usage::tests::a_reading_is_kept_under_its_own_account_with_when_it_was_seen; }
-list() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+list() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::the_list_says_when_a_limit_frees_and_what_is_not_known \
   -- cargo test -p aibd --locked --lib account_relay::tests::the_list_says_when_a_limit_frees_and_what_is_not_known; }
 # AU1 two accounts of one engine share a row (reason: accounts_share_a_row)
@@ -27,7 +27,7 @@ kept $'        let Some(a) = r.get("account").and_then(Value::as_str) else {\n  
 # AU4 an id aibd would not give kept (reason: odd_account_kept)
 kept '                .filter(|a| crate::account_relay::any_id_ok(a))?' '                .filter(|a| crate::account_relay::any_id_ok(a) || !a.is_empty())?'
 # AU5 a claude renewal not said (reason: renewal_not_said)
-python3 -I scripts/knife.py "$U" '    p["renews_said"] = json!(RENEWS_UNKNOWN);' '    p["renews_said"] = json!(RENEWS_UNKNOWN.get(..0));' \
+python3 -I scripts/knife.py crates/aibd/src/account_usage.rs '    p["renews_said"] = json!(RENEWS_UNKNOWN);' '    p["renews_said"] = json!(RENEWS_UNKNOWN.get(..0));' \
   --expect-fail account_usage::tests::a_claude_accounts_renewal_is_said_not_known \
   -- cargo test -p aibd --locked --lib account_usage::tests::a_claude_accounts_renewal_is_said_not_known
 # AU6 a limit already past said (reason: past_until_said)

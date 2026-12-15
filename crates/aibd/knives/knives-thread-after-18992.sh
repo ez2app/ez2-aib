@@ -12,7 +12,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 S=crates/aib-store/src/threads.rs
 F=crates/aibd/src/threads.rs
 # the test names written out: the knife contract reads only $1..$9
-store() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+store() { python3 -I scripts/knife.py crates/aib-store/src/threads.rs "$1" "$2" \
   --expect-fail the_posts_after_one_are_only_the_newer_ones_in_the_order_written \
   -- cargo test -p aib-store --locked --test messages the_posts_after_one_are_only_the_newer_ones_in_the_order_written; }
 e2e() { python3 -I scripts/knife.py "$1" "$2" "$3" \

@@ -9,16 +9,16 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 K=crates/aibd/src/account_relay.rs
 W=apps/web/dist/ws.js
 # the test names written out: the knife contract reads only $1..$9
-run_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+run_() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::the_list_says_the_account_a_seats_program_started_with_not_the_books \
   -- cargo test -p aibd --locked --lib account_relay::tests::the_list_says_the_account_a_seats_program_started_with_not_the_books; }
-own_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+own_() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_that_waits_for_the_owner_is_told_so_on_its_limit_card \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_that_waits_for_the_owner_is_told_so_on_its_limit_card; }
-ws_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+ws_() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_limit_frees_when_its_words_say \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_limit_frees_when_its_words_say; }
-card_() { python3 -I scripts/knife.py "$W" "$1" "$2" \
+card_() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_limit_card_names_the_running_account_and_who_switches \
   -- cargo test -p aibd --locked --test limit_card_page the_limit_card_names_the_running_account_and_who_switches; }
 # YR1 the list says no running account (reason: running_account_not_said)

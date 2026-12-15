@@ -10,10 +10,10 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 L=crates/aibd/src/host_limits.rs
 A=crates/aib-lease/src/hosts.rs
 # the test names written out: the knife contract reads only $1..$9
-n() { python3 -I scripts/knife.py "$L" "$1" "$2" \
+n() { python3 -I scripts/knife.py crates/aibd/src/host_limits.rs "$1" "$2" \
   --expect-fail host_limits::tests::the_space_limit_is_read_in_range_and_auto_clean_needs_the_owner \
   -- cargo test -p aibd --locked --lib host_limits::tests::the_space_limit_is_read_in_range_and_auto_clean_needs_the_owner; }
-y() { python3 -I scripts/knife.py "$A" "$1" "$2" \
+y() { python3 -I scripts/knife.py crates/aib-lease/src/hosts.rs "$1" "$2" \
   --expect-fail hosts::tests::the_owners_space_limit_is_read_in_range_and_15_gb_otherwise \
   -- cargo test -p aib-lease --locked --lib hosts::tests::the_owners_space_limit_is_read_in_range_and_15_gb_otherwise; }
 # HN1 auto_clean turned on without the owner (reason: auto_clean_without_owner)

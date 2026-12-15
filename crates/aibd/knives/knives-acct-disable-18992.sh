@@ -15,10 +15,10 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 F=crates/aibd/src/account_relay.rs
 I=crates/aibd/src/seat_input.rs
 # the test names written out: the knife contract reads only $1..$9
-pick() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+pick() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_disabled_account_is_never_picked_relayed_to_or_used \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_disabled_account_is_never_picked_relayed_to_or_used; }
-start() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+start() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_on_a_disabled_account_does_not_start \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_on_a_disabled_account_does_not_start; }
 dis() { python3 -I scripts/knife.py "$1" "$2" "$3" \
@@ -27,13 +27,13 @@ dis() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 rr() { python3 -I scripts/knife.py crates/aibd/src/receipt_run.rs "$1" "$2" \
   --expect-fail receipt_run::tests::a_seat_stopped_for_its_disabled_account_has_its_runs_under_way_withdrawn \
   -- cargo test -p aibd --locked --lib receipt_run::tests::a_seat_stopped_for_its_disabled_account_has_its_runs_under_way_withdrawn; }
-race() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+race() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_relay_holding_a_seat_whose_account_was_disabled_gives_it_up \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_relay_holding_a_seat_whose_account_was_disabled_gives_it_up; }
-book() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+book() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_book_that_does_not_read_gives_no_key_and_is_not_written_over \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_book_that_does_not_read_gives_no_key_and_is_not_written_over; }
-kb() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+kb() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail a_disabled_or_unread_book_gives_no_key_whatever_home_the_seat_names \
   -- cargo test -p aibd --locked --test acct_key_book a_disabled_or_unread_book_gives_no_key_whatever_home_the_seat_names; }
 page() { python3 -I scripts/knife.py "$1" "$2" "$3" \

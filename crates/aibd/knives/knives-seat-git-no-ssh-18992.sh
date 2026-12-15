@@ -9,7 +9,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 K=crates/aibd/src/seats.rs
 # the test name written out: the knife contract reads only $1..$9
-ns_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+ns_() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" \
   --expect-fail seats::tests::every_seat_s_git_refuses_ssh \
   -- cargo test -p aibd --locked --lib seats::tests::every_seat_s_git_refuses_ssh; }
 # NH1 the seat's start without the three (reason: seat_env_without_no_ssh)

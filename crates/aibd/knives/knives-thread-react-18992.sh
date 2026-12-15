@@ -14,7 +14,7 @@ S=crates/aib-store/src/threads.rs
 e2e() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail an_emoji_on_a_post_of_its_own_thread_once_and_calling_no_one \
   -- cargo test -p aibd --locked --test threads_react an_emoji_on_a_post_of_its_own_thread_once_and_calling_no_one; }
-unit() { python3 -I scripts/knife.py "$F" "$2" "$3" \
+unit() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$2" "$3" \
   --expect-fail "threads::tests::$1" \
   -- cargo test -p aibd --locked --lib "threads::tests::$1"; }
 # X1 any emoji taken (reason: emoji_list)

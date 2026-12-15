@@ -11,10 +11,10 @@ S=crates/aibd/src/sessions.rs
 O=crates/aibd/src/session_output.rs
 G=crates/aibd/src/output_seg.rs
 # the test names written out: the knife contract reads only $1..$9
-use_() { python3 -I scripts/knife.py "$T" "$1" "$2" \
+use_() { python3 -I scripts/knife.py crates/aibd/src/turn_usage.rs "$1" "$2" \
   --expect-fail turn_usage::tests::a_turns_usage_is_its_own_not_the_conversations \
   -- cargo test -p aibd --locked --lib turn_usage::tests::a_turns_usage_is_its_own_not_the_conversations; }
-acct() { python3 -I scripts/knife.py "$T" "$1" "$2" \
+acct() { python3 -I scripts/knife.py crates/aibd/src/turn_usage.rs "$1" "$2" \
   --expect-fail turn_usage::tests::a_turn_says_its_account_and_a_keys_cost_only \
   -- cargo test -p aibd --locked --lib turn_usage::tests::a_turn_says_its_account_and_a_keys_cost_only; }
 gate() { python3 -I scripts/knife.py "$1" "$2" "$3" \
@@ -23,7 +23,7 @@ gate() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 codex_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail turn_usage::tests::a_codex_turn_is_its_last_total_less_the_one_before_it \
   -- cargo test -p aibd --locked --lib turn_usage::tests::a_codex_turn_is_its_last_total_less_the_one_before_it; }
-first() { python3 -I scripts/knife.py "$G" "$1" "$2" \
+first() { python3 -I scripts/knife.py crates/aibd/src/output_seg.rs "$1" "$2" \
   --expect-fail output_seg::tests::what_goes_beside_a_record_is_there_before_the_record \
   -- cargo test -p aibd --locked --lib output_seg::tests::what_goes_beside_a_record_is_there_before_the_record; }
 # TU1 a turn that used nothing kept (reason: empty_turn_kept)

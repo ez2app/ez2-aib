@@ -10,13 +10,13 @@ K=crates/aibd/src/account_relay.rs
 S=crates/aibd/src/seats.rs
 W=apps/web/dist/ws.js
 # the test names written out: the knife contract reads only $1..$9
-k() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+k() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_with_its_conversation_keeps_its_account_until_that_one_is_at_its_limit \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_with_its_conversation_keeps_its_account_until_that_one_is_at_its_limit; }
-s() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+s() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" \
   --expect-fail seats::tests::a_seat_moved_to_another_account_takes_its_whole_conversation \
   -- cargo test -p aibd --locked --lib seats::tests::a_seat_moved_to_another_account_takes_its_whole_conversation; }
-w() { python3 -I scripts/knife.py "$W" "$1" "$2" \
+w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_says_the_order_is_the_only_rule \
   -- cargo test -p aibd --locked --test limit_card_page the_page_says_the_order_is_the_only_rule; }
 # KV1 a resumed seat follows the order like a new one (reason: resumed_seat_moved)

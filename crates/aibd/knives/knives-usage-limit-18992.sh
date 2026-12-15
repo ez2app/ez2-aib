@@ -15,10 +15,10 @@ T=crates/aibd/src/threads.rs
 e2e() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_turn_at_its_accounts_limit_comes_back_in_aibds_words \
   -- cargo test -p aibd --locked --test turn_usage_limit a_turn_at_its_accounts_limit_comes_back_in_aibds_words; }
-words() { python3 -I scripts/knife.py "$R" "$1" "$2" \
+words() { python3 -I scripts/knife.py crates/aibd/src/reply_back.rs "$1" "$2" \
   --expect-fail reply_back::tests::an_account_at_its_limit_is_said_in_aibds_words \
   -- cargo test -p aibd --locked --lib reply_back::tests::an_account_at_its_limit_is_said_in_aibds_words; }
-told() { python3 -I scripts/knife.py "$A" "$1" "$2" \
+told() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_used_up_account_is_told_from_other_failures \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_used_up_account_is_told_from_other_failures; }
 # UL1 the program's English still posted (reason: english_posted)

@@ -7,7 +7,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
 # the test name written out: the knife contract reads only $1..$9
-ll() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+ll() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::the_seats_that_left_a_lease_are_kept_on_the_disable_and_listed \
   -- cargo test -p aibd --locked --lib account_relay::tests::the_seats_that_left_a_lease_are_kept_on_the_disable_and_listed; }
 # LZ1 a row without lease_left true kept (reason: wrong_seats_kept)

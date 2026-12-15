@@ -11,7 +11,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 C=crates/aibd/src/host_clean.rs
 S=crates/aibd/src/host_sampler.rs
 # the test names written out: the knife contract reads only $1..$9
-p() { python3 -I scripts/knife.py "$C" "$1" "$2" \
+p() { python3 -I scripts/knife.py crates/aibd/src/host_clean.rs "$1" "$2" \
   --expect-fail host_clean::tests::a_host_clean_plan_lists_finished_build_output_and_old_bundles_only \
   -- cargo test -p aibd --locked --lib host_clean::tests::a_host_clean_plan_lists_finished_build_output_and_old_bundles_only; }
 w() { python3 -I scripts/knife.py "$1" "$2" "$3" \

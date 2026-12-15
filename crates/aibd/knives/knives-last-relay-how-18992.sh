@@ -7,7 +7,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
 # the test name written out: the knife contract reads only $1..$9
-how() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+how() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::the_last_relay_says_how_it_went \
   -- cargo test -p aibd --locked --lib account_relay::tests::the_last_relay_says_how_it_went; }
 # LH1 every relay kept as a handoff (reason: how_not_kept)

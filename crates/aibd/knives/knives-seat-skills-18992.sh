@@ -9,7 +9,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 K=crates/aibd/src/seat_skills.rs
 O=crates/aibd/src/session_output.rs
 # the test names written out: the knife contract reads only $1..$9
-read_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+read_() { python3 -I scripts/knife.py crates/aibd/src/seat_skills.rs "$1" "$2" \
   --expect-fail seat_skills::tests::a_seats_skills_are_read_from_aibds_own_request_only \
   -- cargo test -p aibd --locked --lib seat_skills::tests::a_seats_skills_are_read_from_aibds_own_request_only; }
 wait_() { python3 -I scripts/knife.py "$1" "$2" "$3" \

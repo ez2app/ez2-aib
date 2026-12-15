@@ -11,19 +11,19 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 K=crates/aibd/src/seat_plugins.rs
 R=crates/aibd/src/revive.rs
 # the test names written out: the knife contract reads only $1..$9
-on_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+on_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::only_the_skills_turned_on_are_given_and_one_turned_off_goes \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::only_the_skills_turned_on_are_given_and_one_turned_off_goes; }
-held_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+held_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::a_changed_copy_is_held_and_a_changed_source_written_again \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::a_changed_copy_is_held_and_a_changed_source_written_again; }
-link_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+link_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::a_skill_with_a_link_is_not_given_and_no_skill_adds_no_flag \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::a_skill_with_a_link_is_not_given_and_no_skill_adds_no_flag; }
-table_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+table_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::aibds_own_skills_are_their_table_sha \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::aibds_own_skills_are_their_table_sha; }
-start_() { python3 -I scripts/knife.py "$R" "$1" "$2" \
+start_() { python3 -I scripts/knife.py crates/aibd/src/revive.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins; }
 # XP1 a link elsewhere in ~/.claude/skills taken as on (reason: not_only_on)
@@ -55,7 +55,7 @@ python3 -I scripts/knife.py crates/aibd/src/workspace.rs '            "seat_plug
   --expect-fail seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins
 # the shape test (afb95 REVIEW-seat-plugins-09b3551323 M2)
-shape() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+shape() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::the_plugins_folder_holds_the_two_plugins_skills_only \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::the_plugins_folder_holds_the_two_plugins_skills_only; }
 # XP14 another plugin under plugins/ kept (reason: odd_plugin_part_kept)

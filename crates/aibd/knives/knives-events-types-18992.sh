@@ -8,10 +8,10 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/events_push.rs
 # the test names written out: the knife contract reads only $1..$9
-unit() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+unit() { python3 -I scripts/knife.py crates/aibd/src/events_push.rs "$1" "$2" \
   --expect-fail events_push::tests::a_stream_sends_only_the_types_it_named \
   -- cargo test -p aibd --locked --lib events_push::tests::a_stream_sends_only_the_types_it_named; }
-live() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+live() { python3 -I scripts/knife.py crates/aibd/src/events_push.rs "$1" "$2" \
   --expect-fail a_stream_from_now_sends_only_the_types_it_named \
   -- cargo test -p aibd --locked --test events_push a_stream_from_now_sends_only_the_types_it_named; }
 # TY1 every type wanted (reason: other_type_sent)

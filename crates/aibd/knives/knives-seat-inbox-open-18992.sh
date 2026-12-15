@@ -13,7 +13,7 @@ S=crates/aibd/src/seats.rs
 count_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail contacts::tests::a_seats_open_mail_counts_what_its_inbox_lists \
   -- cargo test -p aibd --locked --lib contacts::tests::a_seats_open_mail_counts_what_its_inbox_lists; }
-list_() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+list_() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" \
   --expect-fail seats::tests::the_seat_list_shows_what_each_seat_left_unread_for_the_person \
   -- cargo test -p aibd --locked --lib seats::tests::the_seat_list_shows_what_each_seat_left_unread_for_the_person; }
 # IX1 a read letter not counted open (reason: not_what_inbox_lists)

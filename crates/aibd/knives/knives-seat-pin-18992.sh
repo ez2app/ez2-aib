@@ -10,7 +10,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 K=crates/aibd/src/account_relay.rs
 I=crates/aibd/src/seat_input.rs
 # the test names written out: the knife contract reads only $1..$9
-k() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+k() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_s_own_account_comes_first_and_it_goes_back_once_that_one_frees \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_own_account_comes_first_and_it_goes_back_once_that_one_frees; }
 a() { python3 -I scripts/knife.py "$1" "$2" "$3" \

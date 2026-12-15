@@ -9,7 +9,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 S=crates/aibd/src/sessions.rs
 W=crates/aibd/src/workspace.rs
 # the test names written out: the knife contract reads only $1..$9
-fit_() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+fit_() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" \
   --expect-fail sessions::tests::an_output_read_gives_only_what_fits_in_its_bytes \
   -- cargo test -p aibd --locked --lib sessions::tests::an_output_read_gives_only_what_fits_in_its_bytes; }
 read_() { python3 -I scripts/knife.py "$1" "$2" "$3" \

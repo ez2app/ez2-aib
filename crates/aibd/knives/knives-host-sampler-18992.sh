@@ -10,10 +10,10 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 S=crates/aibd/src/host_sampler.rs
 # the test names written out: the knife contract reads only $1..$9
-r() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+r() { python3 -I scripts/knife.py crates/aibd/src/host_sampler.rs "$1" "$2" \
   --expect-fail host_sampler::tests::a_host_round_reads_cpu_memory_space_and_heat_on_macos_and_linux \
   -- cargo test -p aibd --locked --lib host_sampler::tests::a_host_round_reads_cpu_memory_space_and_heat_on_macos_and_linux; }
-c() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+c() { python3 -I scripts/knife.py crates/aibd/src/host_sampler.rs "$1" "$2" \
   --expect-fail host_sampler::tests::a_host_connection_answers_each_round_and_one_that_hangs_is_cut \
   -- cargo test -p aibd --locked --lib host_sampler::tests::a_host_connection_answers_each_round_and_one_that_hangs_is_cut; }
 # HV1 the remote loop never ends its answer (reason: first_round)
@@ -35,7 +35,7 @@ r '    if !answered {' '    if !answered && false {'
 # HV9 a sample's age not said
 r '            v["age_s"] = json!((now_epoch - e).max(0.0).round() as u64);' '            v["age_s"] = json!((now_epoch * 0.0 + e).max(0.0).round() as u64);'
 # HV10–HV14 (afb95 REVIEW-host-sampler-96bfbdb729 M1–M3, N3): the forced ssh options and ssh -G
-g() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+g() { python3 -I scripts/knife.py crates/aibd/src/host_sampler.rs "$1" "$2" \
   --expect-fail host_sampler::tests::a_host_connection_is_opened_only_when_ssh_g_shows_the_forced_values \
   -- cargo test -p aibd --locked --lib host_sampler::tests::a_host_connection_is_opened_only_when_ssh_g_shows_the_forced_values; }
 # HV10 ControlMaster=no not given (reason: not_forced)

@@ -10,10 +10,10 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/threads.rs
 # the test names written out: the knife contract reads only $1..$9
-unit() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+unit() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail threads::tests::a_readers_time_is_its_first_move_at_or_past_the_post \
   -- cargo test -p aibd --locked --lib threads::tests::a_readers_time_is_its_first_move_at_or_past_the_post; }
-e2e() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+e2e() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail a_readers_time_is_when_it_first_read_up_to_the_post \
   -- cargo test -p aibd --locked --test threads_react a_readers_time_is_when_it_first_read_up_to_the_post; }
 # RD1 a read back moves the mark too (reason: read_back_moved_the_mark)
@@ -27,7 +27,7 @@ unit '            .find(|(who, moved_to, _)| *who == r && *moved_to >= p)' '    
 # RD5 the move not kept (reason: move_not_kept)
 e2e '                db.move_read_mark(&tid, &me, &p.message_id, a, &when, now_unix())?;' '                db.set_read_mark(&tid, &me, &p.message_id)?;
                 let _ = (a, &when);'
-who() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+who() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail threads::tests::the_persons_read_times_are_the_built_in_pages \
   -- cargo test -p aibd --locked --lib threads::tests::the_persons_read_times_are_the_built_in_pages; }
 # RD6 the person's time shown to a seat (9ad07 / afb95 §5 M1; reason: person_time_to_a_seat)

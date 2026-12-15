@@ -7,7 +7,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 K=crates/aibd/src/workspace.rs
 # the test names written out: the knife contract reads only $1..$9
-k() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+k() { python3 -I scripts/knife.py crates/aibd/src/workspace.rs "$1" "$2" \
   --expect-fail workspace::tests::the_cpu_use_is_read_between_two_asks_and_the_busiest_are_listed \
   -- cargo test -p aibd --locked --lib workspace::tests::the_cpu_use_is_read_between_two_asks_and_the_busiest_are_listed; }
 # QC1 the first read guesses a use (reason: first_read_guessed)

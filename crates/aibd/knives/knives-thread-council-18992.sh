@@ -13,7 +13,7 @@ F=crates/aibd/src/threads_council.rs
 unit() { python3 -I scripts/knife.py "$2" "$3" "$4" \
   --expect-fail "threads_council::tests::$1" \
   -- cargo test -p aibd --locked --lib "threads_council::tests::$1"; }
-e2e() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+e2e() { python3 -I scripts/knife.py crates/aibd/src/threads_council.rs "$1" "$2" \
   --expect-fail a_thread_council_is_the_built_in_pages_with_the_threads_seats \
   -- cargo test -p aibd --locked --test threads_council a_thread_council_is_the_built_in_pages_with_the_threads_seats; }
 # C1 every council put back, linked or not (reason: unlinked_put_back)

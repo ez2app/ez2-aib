@@ -7,7 +7,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 K=crates/aibd/src/chat_keep.rs
 # the test names written out: the knife contract reads only $1..$9
-star_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+star_() { python3 -I scripts/knife.py crates/aibd/src/chat_keep.rs "$1" "$2" \
   --expect-fail chat_keep::tests::clearing_the_history_can_keep_the_starred \
   -- cargo test -p aibd --locked --lib chat_keep::tests::clearing_the_history_can_keep_the_starred; }
 # KZ1 the starred deleted too (reason: counts)

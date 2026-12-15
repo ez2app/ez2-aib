@@ -11,13 +11,13 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/plugin_settings.rs
 # the test names written out: the knife contract reads only $1..$9
-kinds() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+kinds() { python3 -I scripts/knife.py crates/aibd/src/plugin_settings.rs "$1" "$2" \
   --expect-fail plugin_settings::tests::each_setting_takes_only_its_own_values \
   -- cargo test -p aibd --locked --lib plugin_settings::tests::each_setting_takes_only_its_own_values; }
-kept() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+kept() { python3 -I scripts/knife.py crates/aibd/src/plugin_settings.rs "$1" "$2" \
   --expect-fail plugin_settings::tests::settings_are_kept_by_revision_and_a_bad_patch_writes_nothing \
   -- cargo test -p aibd --locked --lib plugin_settings::tests::settings_are_kept_by_revision_and_a_bad_patch_writes_nothing; }
-acts() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+acts() { python3 -I scripts/knife.py crates/aibd/src/plugin_settings.rs "$1" "$2" \
   --expect-fail plugin_settings::tests::an_act_names_a_plugin_with_settings_and_its_fields_only \
   -- cargo test -p aibd --locked --lib plugin_settings::tests::an_act_names_a_plugin_with_settings_and_its_fields_only; }
 page() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" \
