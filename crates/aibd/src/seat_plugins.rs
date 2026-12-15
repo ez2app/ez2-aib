@@ -259,6 +259,13 @@ fn sync_with(
 ) -> Option<PathBuf> {
     let _one = lock();
     let root = data.join(DIR);
+    match keep_shape(&root) {
+        Ok(odd) if !odd.is_empty() => {
+            tracing::warn!(held = ?odd, "seat_plugins held: not of the plugins' shape");
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "seat_plugins shape not kept"),
+    }
     let user = roots.map(enabled).unwrap_or_default();
     let mut n = 0usize;
     for (plugin, wanted) in [(AIB, aib), (USER, user)] {
@@ -305,6 +312,59 @@ pub fn add_flag(argv: &mut Vec<String>, dir: Option<&Path>) -> bool {
 /// agents).
 fn plugin_json(plugin: &str) -> String {
     serde_json::json!({"name": plugin, "version": env!("CARGO_PKG_VERSION")}).to_string()
+}
+
+/// afb95 REVIEW-seat-plugins-09b3551323 M2: claude loads every child of `plugins/` as a
+/// plugin, and a plugin's hooks, MCP servers, agents and commands with it. Before each sync
+/// (each claude start) `plugins/` is made exactly [`AIB`] and [`USER`], each only
+/// `.claude-plugin/plugin.json` and `skills/` (real folders and a plain file, no link): anything
+/// else is moved to `.held/`. The names moved.
+pub fn keep_shape(root: &Path) -> std::io::Result<Vec<String>> {
+    let mut odd = Vec::new();
+    let held = root.join(HELD);
+    let is_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    let plugins = root.join(PLUGINS);
+    if std::fs::symlink_metadata(&plugins).is_err() {
+        return Ok(odd);
+    }
+    if !is_dir(&plugins) {
+        park(&plugins, &held, PLUGINS)?;
+        odd.push(PLUGINS.to_owned());
+        return Ok(odd);
+    }
+    let names = |d: &Path| -> std::io::Result<Vec<String>> {
+        Ok(std::fs::read_dir(d)?
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect())
+    };
+    for n in names(&plugins)? {
+        let p = plugins.join(&n);
+        if !(n == AIB || n == USER) || !is_dir(&p) {
+            park(&p, &held, &format!("plugins-{n}"))?;
+            odd.push(n);
+            continue;
+        }
+        for m in names(&p)? {
+            let q = p.join(&m);
+            if !(m == "skills" || m == ".claude-plugin") || !is_dir(&q) {
+                park(&q, &held, &format!("{n}-{m}"))?;
+                odd.push(format!("{n}/{m}"));
+                continue;
+            }
+            if m == ".claude-plugin" {
+                for f in names(&q)? {
+                    let r = q.join(&f);
+                    let plain = std::fs::symlink_metadata(&r).is_ok_and(|x| x.is_file());
+                    if f != "plugin.json" || !plain {
+                        park(&r, &held, &format!("{n}-plugin-{f}"))?;
+                        odd.push(format!("{n}/.claude-plugin/{f}"));
+                    }
+                }
+            }
+        }
+    }
+    Ok(odd)
 }
 
 /// Bring `<root>/plugins/<plugin>/skills` to `wanted`.
@@ -566,6 +626,84 @@ mod tests {
 
     fn user_skills(data: &Path) -> PathBuf {
         data.join(DIR).join(PLUGINS).join(USER).join("skills")
+    }
+
+    /// afb95 M2: a hook, an MCP server, another plugin or an extra file put under `plugins/`
+    /// is moved to `.held/` at the next start; the two plugins and their skills stay.
+    #[test]
+    fn the_plugins_folder_holds_the_two_plugins_skills_only() {
+        let (h, r) = home("shape");
+        let data = h.join("data");
+        let dir = sync(&data, Some(&r)).expect("reason: no_plugins");
+        let put = |rel: &str| {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "{}").unwrap();
+        };
+        put("aib-user/hooks/hooks.json");
+        put("aib-user/.mcp.json");
+        put("evil/.claude-plugin/plugin.json");
+        put("aib/.claude-plugin/extra.json");
+        put("aib/commands/x.md");
+        sync(&data, Some(&r)).unwrap();
+        for rel in [
+            "aib-user/hooks",
+            "aib-user/.mcp.json",
+            "evil",
+            "aib/.claude-plugin/extra.json",
+            "aib/commands",
+        ] {
+            assert!(
+                std::fs::symlink_metadata(dir.join(rel)).is_err(),
+                "reason: odd_plugin_part_kept {rel}"
+            );
+        }
+        let held: Vec<String> = std::fs::read_dir(data.join(DIR).join(HELD))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        for n in [
+            "plugins-evil",
+            "aib-user-hooks",
+            "aib-user-.mcp.json",
+            "aib-plugin-extra.json",
+        ] {
+            assert!(
+                held.iter().any(|h| h.ends_with(n)),
+                "reason: odd_part_not_held {n} {held:?}"
+            );
+        }
+        // the two plugins as they were
+        for p in [AIB, USER] {
+            assert!(
+                std::fs::read_to_string(dir.join(p).join(".claude-plugin/plugin.json"))
+                    .is_ok_and(|t| t == plugin_json(p)),
+                "reason: plugin_json_lost {p}"
+            );
+        }
+        assert!(
+            std::fs::read_dir(dir.join(AIB).join("skills"))
+                .unwrap()
+                .count()
+                > 0,
+            "reason: own_skills_lost"
+        );
+        // a plugin.json that is a link is held and written again as a plain file
+        #[cfg(unix)]
+        {
+            let pj = dir.join(USER).join(".claude-plugin/plugin.json");
+            std::fs::remove_file(&pj).unwrap();
+            std::os::unix::fs::symlink(h.join("elsewhere.json"), &pj).unwrap();
+            sync(&data, Some(&r)).unwrap();
+            let m = std::fs::symlink_metadata(&pj).unwrap();
+            assert!(m.is_file(), "reason: linked_plugin_json_kept");
+            assert!(
+                !h.join("elsewhere.json").exists(),
+                "reason: written_through_a_link"
+            );
+        }
+        remove_all(&h).unwrap();
     }
 
     /// A skill turned on (aibd's own link) and a plain folder in ~/.claude/skills are given; a
