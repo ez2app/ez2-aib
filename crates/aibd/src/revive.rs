@@ -823,6 +823,7 @@ async fn rejoin_with(
         }
         let work_gate = (crate::seats::now_gate_on() && aib_seatopen::in_folder(&mode))
             .then(|| crate::seats::gate_settings(&exe, &data));
+        let plugin_data = std::path::PathBuf::from(&data);
         let (p2, c2) = (private.clone(), conv.clone());
         let cfg = tokio::task::spawn_blocking(move || {
             crate::seats::keep_talk_config(&p2, &c2, &exe, &data)
@@ -839,6 +840,9 @@ async fn rejoin_with(
         if let Some(g) = work_gate.as_deref() {
             crate::seats::fold_gate_into_work_settings(&mut argv, g);
         }
+        // DESIGN-seat-plugin-skills r1: a restart brings the plugins up to date as an open does
+        let dir = crate::seat_plugins::for_seat(plugin_data).await;
+        crate::seat_plugins::add_flag(&mut argv, dir.as_deref());
     }
     let mut file = None;
     if let Some(path) = card.text_path.clone() {

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# XP1–XP10 (18992 12-15; Andy via 9ad07 12-15, DESIGN-seat-plugin-skills-18992-1215 r1): before a
+# claude seat starts aibd copies the skills turned on now (aibd's own link only) and its own into
+# two read-only plugins; one turned off goes, a copy changed after aibd wrote it is held and
+# written again, a source changed is written again, a skill with a link is not given, no skill
+# adds no flag, the old copies kept are the newest, both starts give the folder.
+# os=unix: the read-only modes and the link test are unix (Windows not_yet_windows_verified).
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+K=crates/aibd/src/seat_plugins.rs
+R=crates/aibd/src/revive.rs
+# the test names written out: the knife contract reads only $1..$9
+on_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+  --expect-fail seat_plugins::tests::only_the_skills_turned_on_are_given_and_one_turned_off_goes \
+  -- cargo test -p aibd --locked --lib seat_plugins::tests::only_the_skills_turned_on_are_given_and_one_turned_off_goes; }
+held_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+  --expect-fail seat_plugins::tests::a_changed_copy_is_held_and_a_changed_source_written_again \
+  -- cargo test -p aibd --locked --lib seat_plugins::tests::a_changed_copy_is_held_and_a_changed_source_written_again; }
+link_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+  --expect-fail seat_plugins::tests::a_skill_with_a_link_is_not_given_and_no_skill_adds_no_flag \
+  -- cargo test -p aibd --locked --lib seat_plugins::tests::a_skill_with_a_link_is_not_given_and_no_skill_adds_no_flag; }
+table_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+  --expect-fail seat_plugins::tests::aibds_own_skills_are_their_table_sha \
+  -- cargo test -p aibd --locked --lib seat_plugins::tests::aibds_own_skills_are_their_table_sha; }
+start_() { python3 -I scripts/knife.py "$R" "$1" "$2" \
+  --expect-fail seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins \
+  -- cargo test -p aibd --locked --lib seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins; }
+# XP1 a plain folder in ~/.claude/skills given as turned on (reason: not_only_ours)
+on_ '        if skills_page::entry(r, &n) != skills_page::Entry::Ours {' '        if skills_page::entry(r, &n) == skills_page::Entry::Other {'
+# XP2 a skill turned off still given (reason: off_still_given)
+on_ '        } else if !wanted.contains_key(&name) {' '        } else if !wanted.contains_key(&name) && false {'
+# XP3 no skill, a flag all the same (reason: flag_with_none)
+on_ '    (n > 0).then(|| root.join(PLUGINS))' '    (n > 0 || root.exists()).then(|| root.join(PLUGINS))'
+# XP4 a copy changed after aibd wrote it not held (reason: change_not_held)
+held_ '            if now.as_ref() != kept.get(name) {' '            if now.as_ref() != kept.get(name) && false {'
+# XP5 a source changed, the old copy kept (reason: source_change_not_given)
+held_ '            } else if now.as_deref() == Some(want.as_str()) {' '            } else if now.as_deref() == Some(want.as_str()) || true {'
+# XP6 the copy writable (reason: not_read_only)
+held_ '    let mode = if is_dir { 0o555 } else { 0o444 };' '    let mode = if is_dir { 0o755 } else { 0o644 };'
+# XP7 a link in a skill followed (reason: link_followed)
+link_ '            if !m.is_file() || m.len() > MAX_FILE {' '            if (!m.is_file() && !m.file_type().is_symlink()) || m.len() > MAX_FILE {'
+# XP8 the tree not the page's own, so the table's SHA is not what is checked (reason: tree_differs)
+table_ '        .map(|(p, b)| format!("{p}\0{}\n", skills_page::sha(b)))' '        .map(|(p, b)| format!("{p}\n{}\n", skills_page::sha(b)))'
+# XP9 the newest old copies removed (reason: newest_pruned)
+table_ '    for p in names.iter().take(over) {' '    for p in names.iter().rev().take(over) {'
+# XP10 a restart without the plugins (reason: start_without_plugins)
+start_ '        crate::seat_plugins::add_flag(&mut argv, dir.as_deref());' '        crate::seat_plugins::add_flag(&mut argv, dir.as_deref().filter(|_| false));'

@@ -3722,6 +3722,7 @@ async fn open_checked_inner(
         }
         let work_gate = (now_gate_on() && aib_seatopen::in_folder(&req.mode))
             .then(|| gate_settings(exe, &data));
+        let plugin_data = std::path::PathBuf::from(&data);
         let (exe, dry, start) = (exe.to_owned(), req.dry_run, session_uuid.clone());
         let kept = tokio::task::spawn_blocking(move || {
             if dry {
@@ -3744,6 +3745,12 @@ async fn open_checked_inner(
         }
         if let Some(g) = work_gate.as_deref() {
             fold_gate_into_work_settings(a, g);
+        }
+        // DESIGN-seat-plugin-skills r1: the skills turned on now, and aibd's own, as plugins
+        // (a dry run writes nothing)
+        if !req.dry_run {
+            let dir = crate::seat_plugins::for_seat(plugin_data).await;
+            crate::seat_plugins::add_flag(a, dir.as_deref());
         }
     }
     // N-ws-ask-codex: a codex seat gets the same server and tools, as settings (no file)

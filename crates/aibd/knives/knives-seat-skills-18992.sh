@@ -34,8 +34,8 @@ wait_ "$K" '            .begin(Some(since + crate::timers::SEAT_SKILLS_WAIT.max_
 # SK9 the list not kept under the seat (reason: not_kept_for_seat)
 wait_ "$K" '            .insert(seat, (crate::sessions::now_rfc3339(), list));' '            .insert(seat + "-x", (crate::sessions::now_rfc3339(), list));'
 # SK10 a name that only looks like aibd's plugin's said aib (reason: look_alike_said_aib)
-read_ '    } else if name.starts_with(AIB_PLUGIN) && aib.contains(&name) {' '    } else if name.starts_with(AIB_PLUGIN) || aib.contains(&name) {'
+read_ '    } else if name.starts_with(AIB_PLUGIN) && aib.iter().any(|a| a == name) {' '    } else if name.starts_with(AIB_PLUGIN) || aib.iter().any(|a| a == name) {'
 # SK11 claude's own said aib or custom (reason: a builtin's origin)
 read_ $'    if builtin {\n        "claude"' $'    if builtin && name.is_empty() {\n        "claude"'
 # SK12 the page given the wrong origin (reason: origin of claude's own)
-read_ '        "origin": origin(name, builtin, AIB_SKILLS),' '        "origin": origin(name, !builtin, AIB_SKILLS),'
+read_ '        "origin": origin(name, builtin, crate::seat_plugins::aib_names()),' '        "origin": origin(name, !builtin, crate::seat_plugins::aib_names()),'

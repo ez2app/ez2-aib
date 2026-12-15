@@ -587,7 +587,7 @@ fn remove_link(link: &Path) -> std::io::Result<()> {
 }
 
 /// The skill folder `<source>/<name>` when it is a plain folder.
-fn source_dir(r: &Roots, name: &str) -> Result<PathBuf, Fail> {
+pub(crate) fn source_dir(r: &Roots, name: &str) -> Result<PathBuf, Fail> {
     let d = r.source.join(name);
     match std::fs::symlink_metadata(&d) {
         Ok(m) if m.is_dir() && !m.file_type().is_symlink() => Ok(d),
@@ -1167,7 +1167,7 @@ pub fn toggle(
 
 /// A skill is turned on only when its text has a front matter aibd takes (M1: it would give the
 /// AI tools or hooks the owner did not see); turning off and the bin stay open to any.
-fn refuse_to_enable(dir: &Path, name: &str) -> Result<(), Fail> {
+pub(crate) fn refuse_to_enable(dir: &Path, name: &str) -> Result<(), Fail> {
     let b = read_file(dir)?.ok_or((StatusCode::NOT_FOUND, "no_skill"))?;
     let n = String::from_utf8_lossy(&b).replace("\r\n", "\n");
     checked(name, &n)

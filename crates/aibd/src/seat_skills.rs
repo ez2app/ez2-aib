@@ -24,21 +24,18 @@ pub const LIST: &str = "seat_skills";
 pub const REQUEST_ID: &str = "aibd_skills_1";
 /// The terminal's own commands, which do nothing typed through a pipe (9ad07 12-15).
 pub const TERMINAL_ONLY: [&str; 4] = ["doctor", "color", "focus", "reload-plugins"];
-/// The plugin name aibd's own skills come under, when aibd gives a seat its plugin
-/// (`--plugin-dir`; FACTS-claude-initialize-commands: a plugin's skills are named
-/// `<plugin>:<name>`). Not given yet (Andy to approve and name the skills): [`AIB_SKILLS`] is
-/// empty, so nothing is said `aib` today.
+/// The plugin name aibd's own skills come under (`--plugin-dir`, [`crate::seat_plugins`];
+/// FACTS-claude-initialize-commands: a plugin's skills are named `<plugin>:<name>`). Only the
+/// names in its table ([`crate::seat_plugins::aib_names`]) are said `aib`; a name that only
+/// looks like one is `custom`.
 pub const AIB_PLUGIN: &str = "aib";
-/// The names of aibd's own plugin's skills and commands, as claude says them
-/// (`aib:<name>`): only these are said `aib` (a name that only looks like one is `custom`).
-pub const AIB_SKILLS: &[&str] = &[];
 
 /// Where a command comes from (9ad07 12-15, the page's 「AIB」 group): claude's own
 /// (`builtin: true`), aibd's own plugin's, or anything else (a user's, a project's).
-pub fn origin(name: &str, builtin: bool, aib: &[&str]) -> &'static str {
+pub fn origin(name: &str, builtin: bool, aib: &[String]) -> &'static str {
     if builtin {
         "claude"
-    } else if name.starts_with(AIB_PLUGIN) && aib.contains(&name) {
+    } else if name.starts_with(AIB_PLUGIN) && aib.iter().any(|a| a == name) {
         "aib"
     } else {
         "custom"
@@ -202,7 +199,7 @@ fn shown(c: &Value) -> Option<Value> {
         "hint": text(c.get("argumentHint")),
         "aliases": aliases,
         "kind": if builtin { "builtin" } else { "custom" },
-        "origin": origin(name, builtin, AIB_SKILLS),
+        "origin": origin(name, builtin, crate::seat_plugins::aib_names()),
     }))
 }
 
@@ -254,7 +251,7 @@ mod tests {
         assert_eq!(got[2]["origin"], "custom");
         // aib: only a name of aibd's own plugin, never one that only looks like it, never a
         // builtin; today aibd gives none
-        let ours = ["aib:aib-handoff"];
+        let ours = ["aib:aib-handoff".to_owned()];
         assert_eq!(
             origin("aib:aib-handoff", false, &ours),
             "aib",
@@ -266,7 +263,10 @@ mod tests {
             "reason: look_alike_said_aib"
         );
         assert_eq!(origin("aib:aib-handoff", true, &ours), "claude");
-        assert_eq!(origin("aib:aib-handoff", false, AIB_SKILLS), "custom");
+        assert_eq!(
+            origin("aib:aib-handoff", false, crate::seat_plugins::aib_names()),
+            "custom"
+        );
         assert_eq!(got[1]["aliases"], json!(["reset", "new"]));
         assert_eq!(got[0]["hint"], "<x>");
         assert!(
