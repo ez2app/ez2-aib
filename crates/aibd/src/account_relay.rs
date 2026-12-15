@@ -850,7 +850,9 @@ pub fn reclaim_oauth_all() {
     }
 }
 
-/// Record USD spend from a finished turn for `seat_id` if it is running on an `api_key` account.
+/// Record USD spend from a finished turn for `seat_id` if the account its program runs is an
+/// `api_key` one ([`spend_in_book`]); at the account's cap the seat waits for the next account
+/// (9ad07 pv22b 3).
 pub fn record_key_spend(seat_id: &str, cost_usd: f64) {
     if !cost_usd.is_finite() || cost_usd <= 0.0 || cost_usd > 10_000.0 {
         return;
@@ -861,20 +863,62 @@ pub fn record_key_spend(seat_id: &str, cost_usd: f64) {
     if !crate::plugins_page::builtin_on(&home, PLUGIN) {
         return;
     }
-    let _g = lock();
-    let mut book = read_book(&home);
-    let Some(acct_id) = book.seats.get(seat_id).cloned() else {
-        return;
+    let waits = {
+        let _g = lock();
+        let mut book = read_book(&home);
+        let Some(acct_id) = known_in_use(&book, seat_id) else {
+            return;
+        };
+        if !book
+            .account(&acct_id)
+            .is_some_and(|a| a.method == "api_key")
+        {
+            return;
+        }
+        let last = spent_seen()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(seat_id.to_owned(), cost_usd);
+        let waits = spend_in_book(&mut book, &acct_id, seat_id, last, cost_usd, now());
+        let _ = write_book(&home, &book);
+        waits
     };
-    if !book
-        .account(&acct_id)
-        .is_some_and(|a| a.method == "api_key")
-    {
-        return;
+    if waits {
+        ensure_started(None);
     }
-    let entry = book.key_spent_usd.entry(acct_id).or_insert(0.0);
-    *entry = ((*entry + cost_usd) * 10_000.0).round() / 10_000.0;
-    let _ = write_book(&home, &book);
+}
+
+/// Each seat's program's last running total of cost (claude's `total_cost_usd` counts the whole
+/// conversation so far), by seat id; a new program starts it again ([`started_with`]).
+fn spent_seen() -> &'static std::sync::Mutex<BTreeMap<String, f64>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, f64>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// A finished turn's cost put on API-key account `acct` (9ad07 pv22b 3): `total` is the
+/// program's running total, so only what it grew by since `last` is added (none kept, or a total
+/// under it: all of it, never less than spent). At the account's cap the seat waits for the
+/// next account, as at a limit. Whether it waits.
+pub fn spend_in_book(
+    b: &mut Book,
+    acct: &str,
+    seat: &str,
+    last: Option<f64>,
+    total: f64,
+    t: u64,
+) -> bool {
+    let add = match last {
+        Some(l) if total >= l => total - l,
+        _ => total,
+    };
+    let e = b.key_spent_usd.entry(acct.to_owned()).or_insert(0.0);
+    *e = ((*e + add) * 10_000.0).round() / 10_000.0;
+    if !b.cap_reached(acct) {
+        return false;
+    }
+    b.waiting.entry(seat.to_owned()).or_insert(t);
+    true
 }
 
 /// `acct_key_cap`: set or clear an API-key account's USD budget cap, or reset its spent counter.
@@ -1376,6 +1420,11 @@ pub fn started_with(seat_id: &str, family_name: &str, env: &[(String, String)]) 
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(seat_id.to_owned(), id);
+    // a new program's running total of cost starts again
+    spent_seen()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
 }
 
 /// The account `seat` runs now: the one its program started with when aibd saw it start (of
@@ -4213,6 +4262,55 @@ mod tests {
             "reason: other_folder_taken_as_account"
         );
         assert_eq!(account_of_env(t.path(), &b, f, &[]), "claude:first");
+    }
+
+    /// 9ad07 pv22b 3: a key's spend counts what the program's running total grew by; at its
+    /// cap the seat waits and goes on with the next account, never with one at its cap.
+    #[test]
+    fn a_key_at_its_cap_relays_and_is_never_relayed_to() {
+        let key = |id: &str| Account {
+            method: "api_key".into(),
+            ..acct(id, id)
+        };
+        let mut b = Book::default();
+        b.accounts.push(key("claude:k1"));
+        b.accounts.push(key("claude:k2"));
+        b.order.insert(
+            "claude".into(),
+            vec![
+                "claude:k1".into(),
+                "claude:k2".into(),
+                "claude:first".into(),
+            ],
+        );
+        b.key_caps_usd.insert("claude:k1".into(), 0.01);
+        assert!(!spend_in_book(&mut b, "claude:k1", "s1", None, 0.004, 100));
+        // the running total grew by 0.002: 0.006 spent, not 0.010
+        assert!(
+            !spend_in_book(&mut b, "claude:k1", "s1", Some(0.004), 0.006, 110),
+            "reason: running_total_added_again"
+        );
+        assert_eq!(b.key_spent_usd["claude:k1"], 0.006);
+        assert!(!b.waiting.contains_key("s1"));
+        assert!(
+            spend_in_book(&mut b, "claude:k1", "s1", Some(0.006), 0.012, 120),
+            "reason: cap_reached_seat_not_waiting"
+        );
+        assert!(b.waiting.contains_key("s1"));
+        assert_eq!(
+            b.relay_to("claude", "s1", "claude:k1", 130, |_| true)
+                .as_deref(),
+            Some("claude:k2")
+        );
+        // a key at its cap is never the one gone on with (the first account at its limit too)
+        b.limits.insert("claude:first".into(), Limit { until: 999 });
+        b.key_caps_usd.insert("claude:k2".into(), 0.01);
+        b.key_spent_usd.insert("claude:k2".into(), 0.02);
+        assert_eq!(
+            b.relay_to("claude", "s1", "claude:k1", 130, |_| true),
+            None,
+            "reason: capped_key_relayed_to"
+        );
     }
 
     #[cfg(unix)]

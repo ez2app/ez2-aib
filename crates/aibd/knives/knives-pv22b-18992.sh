@@ -48,4 +48,13 @@ tw $'    if !t.starts_with(\'{\') {\n        return None;' $'    if !t.starts_wi
 tw $'        "session.error" => v.pointer("/data/message"),\n        _ => None,' $'        "session.error" => v.pointer("/data/message"),\n        _ => v.get("content").or(v.get("data")),'
 # PV13 grok's own error not read (reason: grok_error_not_read)
 tw '        "error" => v.get("message"),' '        "error" => v.get("message").filter(|m| m.is_null()),'
+cap() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+  --expect-fail account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to; }
+# PV14 the program's running total added again every turn (9ad07 pv22b 3; reason: running_total_added_again)
+cap '        Some(l) if total >= l => total - l,' '        Some(l) if total >= l => total - l * 0.0,'
+# PV15 a seat at its key's cap does not wait for the next account (reason: cap_reached_seat_not_waiting)
+cap '    if !b.cap_reached(acct) {' '    if !b.cap_reached(acct) || !acct.is_empty() {'
+# PV16 a key at its cap gone on with (reason: capped_key_relayed_to)
+cap '        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached(id)' '        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached(id) && id.is_empty()'
 echo "knives-pv22b: 全咬"
