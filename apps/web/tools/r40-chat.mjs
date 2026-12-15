@@ -37,6 +37,15 @@ const HEAD = (f) => `// 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(${f})
 // C3
 let css = [rd(path.join(R, 'chat-css40.css')), rd(path.join(R, 'meet40.css')), rd(path.join(IN, 'mg29/chat.css'))].join('\n');
 css = css.replace(/\[style="/g, '[data-st="');
+// C26(Andy 12-15 親口,9ad07 轉;這一條刻意偏離 r40b):「AI 在做什麼」小要更小、大要更大,中不動(小 24 → 18 px、大 38 → 52 px)。
+//   頭像格 .rmo 是之後放人偶的容器:三個尺寸變數 --rm-d-s / -m / -l、比例 --rm-ar(寬 / 高,預設 1;人偶可設 3/4)、圓角 --rm-r(預設圓);
+//   狀態 class 掛在容器上(st-you / st-work / st-wait / st-idle / st-err,JS 那半在 chat-room40 的 C26b);st-wait 樣式先跟 st-idle 同
+css = once(css, '.rm{order:9;display:flex;', '.rm{--rm-d-s:18px;--rm-d-m:31px;--rm-d-l:52px;--rm-ar:1;--rm-r:50%;order:9;display:flex;', 'C26a');
+css = once(css, '.rm .rmo,.rm .rmo.lg.big{position:relative;width:var(--d)!important;height:var(--d)!important;min-width:0;border-radius:50%;', '.rm .rmo,.rm .rmo.lg.big{position:relative;width:var(--d)!important;height:auto!important;aspect-ratio:var(--rm-ar);min-width:0;border-radius:var(--rm-r);', 'C26c');
+css = once(css, '.rm.z-s{--d:24px;--w:44px;--i:14px;--t:11.5px}', '.rm.z-s{--d:var(--rm-d-s);--w:36px;--i:11px;--t:10.5px}', 'C26d');
+css = once(css, '.rm.z-m{--d:31px;--w:48px;--i:18px;--t:12px}', '.rm.z-m{--d:var(--rm-d-m);--w:48px;--i:18px;--t:12px}', 'C26e');
+css = once(css, '.rm.z-l{--d:38px;--w:52px;--i:22px;--t:12.5px}', '.rm.z-l{--d:var(--rm-d-l);--w:68px;--i:30px;--t:13.5px}', 'C26f');
+css = once(css, '.rmc.k-idle .rmo{opacity:.6}', '.rm .rmo.st-idle,.rm .rmo.st-wait{opacity:.6}', 'C26g');
 // 照 build40 的順序(chat-pre40 / chat-demo40 不搬)
 const JS = [
   ['chat-post.js', path.join(IN, 'chat-post.js')],
@@ -68,6 +77,8 @@ for (const [name, f] of JS) {
   if (name === 'chat-room40.js') s = once(s, "{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}return}", "{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}for(const a of document.querySelectorAll('.gz-ab[data-gzgo][title]')){const t=window.__seatTip(a.dataset.gzgo);if(t&&a.title!==t){a.title=t;a.setAttribute('aria-label',t)}}return}", 'C22b');
   // C25(Andy 12-15 實測 r40r:單擊頭像 / 左欄 AI 沒進個人對話,雙擊的設定沒有「權限」):r40b 假 ws.js 的席按鈕是 seat_<五碼>,
   // 真的 ws.js 是完整 seat_id(seat_ + 16 碼)⇒ go() 找不到按鈕就 return。改成用開頭比(五碼是 seat_id 的頭五碼)
+  // C26b(Andy 12-15,見上面 C26):頭像格掛狀態 class;內容先問 window.__rmFace(席, 間)(之後的人偶),沒有就照 r40b 放頭像
+  if (name === 'chat-room40.js') s = once(s, "const i=document.createElement('span');i.className='rmo '+lg.className;i.innerHTML=lg.innerHTML;", "const i=document.createElement('span');i.className='rmo st-'+({you:'you',idle:'idle',wait:'wait',err:'err'}[r]||'work')+' '+lg.className;i.innerHTML=(window.__rmFace&&window.__rmFace(s.id,r))||lg.innerHTML;", 'C26b');
   if (name === 'chat-frame40.js') s = once(s, '`.pp [data-openseat="seat_${id}"]`', '`.pp [data-openseat^="seat_${id}"]`', 'C25');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {

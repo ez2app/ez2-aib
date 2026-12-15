@@ -141,6 +141,14 @@ k r40-data.js "sessionStorage.setItem(R40_BACK, JSON.stringify({ tab: S.tab, roo
 k r40-data.js "if (back && TABS.some((x) => x[0] === back.tab)) S.tab = back.tab;" "if (false) S.tab = back.tab;"
 # RS62 重整後不把框換回原本開著的那一席(r40_reload_restores_room)
 k r40-data.js "if (CW && CW.f && CW.f.contentWindow) CW.f.contentWindow.postMessage({ at: want }, location.origin);" "if (false) CW.f.contentWindow.postMessage({ at: want }, location.origin);"
+# RS63 「AI 在做什麼」小又回到 24 px(r40_rooms_sizes_andy;Andy 12-15 小更小、大更大)
+k chat.css ".rm{--rm-d-s:18px;" ".rm{--rm-d-s:24px;"
+# RS64 頭像格不照 --rm-ar 比例(人偶 3:4 放不進去)(r40_rooms_face_box_vars)
+k chat.css "height:auto!important;aspect-ratio:var(--rm-ar);" "height:var(--d)!important;"
+# RS65 等別席不跟閒置同一個樣子(r40_rooms_wait_like_idle)
+k chat.css ".rm .rmo.st-idle,.rm .rmo.st-wait{opacity:.6}" ".rm .rmo.st-idle{opacity:.6}"
+# RS66 頭像格沒掛狀態 class(r40_rooms_state_class)
+k chat-room40.js "i.className='rmo st-'+" "i.className='rmo x-'+"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -12981,6 +12981,20 @@ lateChecks.push((async () => {
   box.f('a1'); box.now += 300; box.f('a1'); box.now += 1000; box.f('a1'); box.now += 500; box.f('a1');
   ok(box.went.join() === 'a1,a1,a1,a1' && box.panels.join() === 'a1', 'reason: r40_avatar_double_click ' + JSON.stringify([box.went, box.panels]));
 }
+// 9ad07 12-15(Andy 親口,刻意偏離 r40b):「AI 在做什麼」小更小(18 px)、大更大(52 px)、中不動(31 px);頭像格是之後放人偶的容器(三個尺寸變數、
+// 比例 --rm-ar、圓角 --rm-r),狀態 class 掛在容器上(st-you / st-work / st-wait / st-idle / st-err),st-wait 樣子先跟 st-idle 同;內容先問 __rmFace
+{
+  const cr = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
+  const v = (sel) => { const m = cc.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}')); return m ? Object.fromEntries(m[1].split(';').filter(Boolean).map((x) => x.split(':').map((y) => y.trim()))) : {}; };
+  const rm = v('.rm'), px = (z) => { const d = v('.rm.z-' + z)['--d'] || ''; const k = (d.match(/var\((--rm-d-[sml])\)/) || [])[1]; return parseFloat(k ? rm[k] : d); };
+  ok(px('s') === 18 && px('m') === 31 && px('l') === 52, 'reason: r40_rooms_sizes_andy ' + JSON.stringify([px('s'), px('m'), px('l')]));
+  const o = v('.rm .rmo,.rm .rmo.lg.big');
+  ok(rm['--rm-ar'] === '1' && rm['--rm-r'] === '50%' && o['aspect-ratio'] === 'var(--rm-ar)' && o['height'] === 'auto!important' && o['border-radius'] === 'var(--rm-r)', 'reason: r40_rooms_face_box_vars ' + JSON.stringify(o));
+  ok(v('.rm .rmo.st-idle,.rm .rmo.st-wait').opacity === '.6' && !cc.includes('.rmc.k-idle .rmo{opacity:.6}'), 'reason: r40_rooms_wait_like_idle');
+  const m = cr.match(/i\.className='rmo st-'\+(\(\{[^}]*\}\[r\]\|\|'work'\))\+' '\+lg\.className;i\.innerHTML=\(window\.__rmFace&&window\.__rmFace\(s\.id,r\)\)\|\|lg\.innerHTML;/);
+  const stOf = m ? (r) => vm.runInNewContext(m[1], { r }) : () => '';
+  ok(!!m && ['you', 'code', 'run', 'review', 'look', 'think', 'wait', 'idle', 'err'].map(stOf).join() === 'you,work,work,work,work,work,wait,idle,err', 'reason: r40_rooms_state_class ' + (m ? ['you', 'code', 'wait', 'idle'].map(stOf).join() : 'none'));
+}
 // 18992 §2/§3/§5 接上:表情送 thread_react(成功後等讀串、不在本頁先改)、rx/mood/read_at 轉成 r40b 的樣子;沒時間 = 時間不明
 {
   const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');
