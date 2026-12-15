@@ -1262,8 +1262,14 @@ pub async fn read_as(st: AppState, s: Sender, body: Value) -> Response {
             None => None,
         };
         let ahead = matches!((now_at, at), (Some(n), Some(a)) if n >= a);
-        if !ahead {
-            db.set_read_mark(&tid, &me, &p.message_id)?;
+        // r40 已讀時間 §5: a move forward is kept with its time; never back, never in place
+        match (ahead, at) {
+            (true, _) => {}
+            (false, Some(a)) => {
+                let when = crate::sessions::now_rfc3339();
+                db.move_read_mark(&tid, &me, &p.message_id, a, &when, now_unix())?;
+            }
+            (false, None) => db.set_read_mark(&tid, &me, &p.message_id)?,
         }
         Ok(Some(if ahead { now } else { Some(p.message_id) }))
     })
@@ -1291,6 +1297,31 @@ fn with_reactions(o: &mut Value, message_id: &str, rx: &[aib_store::Reaction]) {
         .collect();
     if let (false, Some(m)) = (mine.is_empty(), o.as_object_mut()) {
         m.insert("rx".into(), json!(mine));
+    }
+}
+
+/// r40 已讀時間 (DESIGN-r40-chat-backend §5): `read_at: {reader: time | null}` beside `read_by`
+/// (unchanged): when each reader first read up to this post, the earliest kept move at or past
+/// it (`moves` oldest first); a mark from before the moves were kept is `null`, never now.
+fn with_read_at(
+    o: &mut Value,
+    pos: Option<i64>,
+    marks: &[(String, String, i64)],
+    moves: &[(String, i64, String)],
+) {
+    let Some(p) = pos else {
+        return;
+    };
+    let mut at = Map::new();
+    for r in readers_of(pos, marks) {
+        let first = moves
+            .iter()
+            .find(|(who, moved_to, _)| *who == r && *moved_to >= p)
+            .map(|(_, _, when)| json!(when));
+        at.insert(r, first.unwrap_or(Value::Null));
+    }
+    if let Some(m) = o.as_object_mut() {
+        m.insert("read_at".into(), Value::Object(at));
     }
 }
 
@@ -1442,14 +1473,15 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
         let mark = db.read_mark(&tid, &me)?;
         let marks = db.read_marks_of(&tid)?;
         let rx = db.reactions_of(&tid)?;
+        let moves = db.read_moves_of(&tid)?;
         let pos = posts
             .iter()
             .map(|p| db.position(&p.message_id))
             .collect::<aib_store::Result<Vec<_>>>()?;
-        Ok((posts, more, deliveries, mark, marks, pos, rx))
+        Ok((posts, more, deliveries, mark, marks, pos, rx, moves))
     })
     .await;
-    let Some((posts, more, deliveries, mark, marks, pos, rx)) = got else {
+    let Some((posts, more, deliveries, mark, marks, pos, rx, moves)) = got else {
         return internal("thread not read");
     };
     let mut out = thread_object(&t, &members);
@@ -1473,6 +1505,7 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
                     let body = body && (!s.host || p.from_key == s.key || host_reads(p));
                     let mut o = post_object(p, *at, &deliveries, &marks, &s.key, body);
                     with_reactions(&mut o, &p.message_id, &rx);
+                    with_read_at(&mut o, *at, &marks, &moves);
                     o
                 })
                 .collect::<Vec<_>>()),
@@ -2472,5 +2505,36 @@ mod tests {
         // 12 characters is the word's edge, 200 the why's
         let edge = json!([["\u{1F624}", "一二三四五六七八九十一二", "y".repeat(200)]]);
         assert!(m(edge).is_ok(), "reason: mood_edge_refused");
+    }
+
+    /// r40 已讀時間 §5: read to the 2nd post, then to the 5th: posts 1–2 have the first time,
+    /// 3–5 the second; a reader with no kept move is null; one not that far has no entry.
+    #[test]
+    fn a_readers_time_is_its_first_move_at_or_past_the_post() {
+        let marks = vec![
+            ("human:a".to_owned(), "q_5".to_owned(), 5),
+            ("seat:old".to_owned(), "q_3".to_owned(), 3),
+            ("seat:short".to_owned(), "q_1".to_owned(), 1),
+        ];
+        let moves = vec![
+            ("human:a".to_owned(), 2, "T1".to_owned()),
+            ("seat:short".to_owned(), 1, "T0".to_owned()),
+            ("human:a".to_owned(), 5, "T2".to_owned()),
+        ];
+        let at = |p: i64| {
+            let mut o = json!({});
+            with_read_at(&mut o, Some(p), &marks, &moves);
+            o["read_at"].clone()
+        };
+        assert_eq!(at(1)["human:a"], "T1", "reason: not_the_first_move");
+        assert_eq!(at(2)["human:a"], "T1", "reason: not_the_first_move");
+        assert_eq!(at(3)["human:a"], "T2", "reason: an_earlier_move_named");
+        assert_eq!(at(5)["human:a"], "T2");
+        assert_eq!(at(3)["seat:old"], Value::Null, "reason: no_move_not_null");
+        assert!(at(3).get("seat:short").is_none(), "reason: not_read_named");
+        assert_eq!(at(1)["seat:short"], "T0");
+        let mut none = json!({});
+        with_read_at(&mut none, None, &marks, &moves);
+        assert!(none.get("read_at").is_none());
     }
 }

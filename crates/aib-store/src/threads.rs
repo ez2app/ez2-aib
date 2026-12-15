@@ -51,6 +51,16 @@ CREATE TABLE IF NOT EXISTS thread_reactions (
     PRIMARY KEY (message_id, by, emoji)
 );
 CREATE INDEX IF NOT EXISTS thread_reactions_t ON thread_reactions (thread_id);
+CREATE TABLE IF NOT EXISTS read_moves (
+    thread_id  TEXT NOT NULL,
+    reader     TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    pos        INTEGER NOT NULL,
+    at         TEXT NOT NULL,
+    at_unix    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS read_moves_t ON read_moves (thread_id, reader, pos);
+CREATE INDEX IF NOT EXISTS read_moves_at ON read_moves (at_unix);
 ";
 
 /// One reaction on a post (r40 表情, DESIGN-r40-chat-backend-18992-1215 §2): who put which emoji
@@ -873,6 +883,64 @@ impl MessageDb {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// r40 已讀時間 (DESIGN-r40-chat-backend-18992-1215 §5): the reader's mark moves forward to
+    /// `message_id` (at `pos`, its place in the order written) and the move is kept with its
+    /// time, in one write. The caller moves it forward only.
+    pub fn move_read_mark(
+        &self,
+        thread_id: &str,
+        reader: &str,
+        message_id: &str,
+        pos: i64,
+        at: &str,
+        at_unix: i64,
+    ) -> Result<()> {
+        let (t, r, m, a) = (
+            thread_id.to_string(),
+            reader.to_string(),
+            message_id.to_string(),
+            at.to_string(),
+        );
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            tx.execute(
+                "INSERT INTO read_marks (thread_id, reader, message_id) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (thread_id, reader) DO UPDATE SET message_id = excluded.message_id",
+                params![t, r, m],
+            )?;
+            tx.execute(
+                "INSERT INTO read_moves (thread_id, reader, message_id, pos, at, at_unix)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![t, r, m, pos, a, at_unix],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// Every kept move of a thread: (reader, pos, at), oldest first.
+    pub fn read_moves_of(&self, thread_id: &str) -> Result<Vec<(String, i64, String)>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT reader, pos, at FROM read_moves WHERE thread_id = ?1
+             ORDER BY at_unix, rowid",
+        )?;
+        let rows = st.query_map(params![thread_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Drop the moves kept from before `before_unix` (with the texts: the same keep).
+    pub fn drop_read_moves_before(&self, before_unix: i64) -> Result<usize> {
+        self.write(move |c| {
+            Ok(c.execute(
+                "DELETE FROM read_moves WHERE at_unix < ?1",
+                params![before_unix],
+            )?)
+        })
     }
 
     pub fn read_marks_of(&self, thread_id: &str) -> Result<Vec<(String, String, i64)>> {

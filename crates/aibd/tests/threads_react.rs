@@ -275,3 +275,71 @@ async fn a_mood_is_kept_as_written_and_a_hidden_one_refused() {
     );
     d.shutdown().await;
 }
+
+/// r40 已讀時間 (DESIGN-r40-chat-backend §5): the person reads up to the 2nd post, then the
+/// 5th, then the 2nd again: posts 1–2 name the first move's time, 3–5 the second's (never
+/// earlier), the read back moves nothing, and `read_by` stays a list of names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_readers_time_is_when_it_first_read_up_to_the_post() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
+    let cred = d.page(true).await;
+    let r = act(
+        &d,
+        &cred,
+        json!({"type": "thread_open", "title": "已讀",
+               "members": [{"seat": a, "role": "observer"}]}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let t = r.json["thread"]["thread_id"].as_str().unwrap().to_string();
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        let r = act(
+            &d,
+            &cred,
+            json!({"type": "thread_send", "thread_id": t, "body": format!("第 {i} 句")}),
+        )
+        .await;
+        assert_eq!(r.code, 201, "{}", r.body);
+        ids.push(r.json["post"]["message_id"].as_str().unwrap().to_string());
+    }
+    let read = |id: &str| json!({"type": "thread_read", "thread_id": t, "message_id": id});
+    // the third read is back: the mark stays at the 5th
+    for (id, upto) in [(&ids[1], &ids[1]), (&ids[4], &ids[4]), (&ids[1], &ids[4])] {
+        let r = act(&d, &cred, read(id)).await;
+        assert_eq!(r.code, 200, "{}", r.body);
+        assert_eq!(
+            r.json["read_upto"],
+            upto.as_str(),
+            "reason: mark_moved_back"
+        );
+    }
+    let ps = posts(&d, &cred, &t).await;
+    let by = |i: usize| {
+        ps.iter()
+            .find(|p| p["message_id"] == ids[i].as_str())
+            .unwrap()
+    };
+    let me = by(4)["read_by"][0]
+        .as_str()
+        .unwrap_or_else(|| panic!("reason: read_back_moved_the_mark {}", by(4)))
+        .to_string();
+    assert!(by(4)["read_by"].is_array(), "reason: read_by_shape");
+    let time = |i: usize| {
+        by(i)["read_at"][&me]
+            .as_str()
+            .unwrap_or_else(|| panic!("reason: move_not_kept {}", by(i)))
+            .to_string()
+    };
+    let (first, second) = (time(0), time(4));
+    assert_eq!(time(1), first, "reason: not_the_first_move");
+    assert_eq!(time(2), second, "reason: an_earlier_move_named");
+    assert_eq!(time(3), second);
+    assert!(
+        first <= second,
+        "reason: times_out_of_order {first} {second}"
+    );
+    d.shutdown().await;
+}

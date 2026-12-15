@@ -401,7 +401,10 @@ pub fn reconcile(db: &MessageDb, store: &Store) -> aib_store::Result<usize> {
         store.append(vec![ev])?;
         db.mark_journaled(&r.message_id, r.rev)?;
     }
-    let _ = db.drop_bodies_before(now_unix() - aib_store::BODY_KEEP_DAYS * 86_400);
+    let before = now_unix() - aib_store::BODY_KEEP_DAYS * 86_400;
+    let _ = db.drop_bodies_before(before);
+    // r40 已讀時間 §5: the read moves are kept as long as the texts
+    let _ = db.drop_read_moves_before(before);
     Ok(rows.len())
 }
 
