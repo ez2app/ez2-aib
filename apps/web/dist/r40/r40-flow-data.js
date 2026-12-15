@@ -104,9 +104,16 @@
   function roles(B) { const k = ((B && B.cells) || []).map((c) => c.kind), last = (f) => { for (let i = k.length - 1; i >= 0; i--) if (f(k[i])) return i; return -1; };
     const code = k.indexOf('code'), ro = k.indexOf('review_other'), rv = last((x) => /^review_(plan|self|other)$/.test(x));
     return { code, s2: ro >= 0 ? ro : rv > code ? rv : code, you: k.indexOf('review_person') }; }
-  const api = { R, TODO, real: false, project: null, errors: [], si: { code: -1, s2: -1, you: -1 },
+  // 六站(討論 草稿 拆解 總結與組隊 開發 完成)對 waiting 的 at(開專案時頁面該停的那一站:動過一步之後 = station_now,之前是 talk / draft / split / team);
+  // 沒有 at 才看 station_now;都認不得 = -1(六站都不標)
+  const STAGE = { talk: 0, draft: 1, split: 2, team: 3, dev: 4, done: 5 };
+  const has = (k) => Object.prototype.hasOwnProperty.call(STAGE, k);
+  const stage = (waitB) => (!waitB ? -1 : has(waitB.at) ? STAGE[waitB.at] : has(waitB.station_now) ? STAGE[waitB.station_now] : -1);
+  const api = { R, TODO, real: false, project: null, errors: [], si: { code: -1, s2: -1, you: -1 }, stage: -1, walked: [], anyDone: false,
     todo: (key) => (TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="這個功能還沒接上">${DASH}</span>` : ''), isTodo: (key) => !!TODO[key],
-    _conv: { tree, cols, rules, rb, flow, roles, stOfCard, stOfKids, seats, team, now, eta, log, rev, you, spec, blank } };
+    // flow.js 用的「—」元素(F7):後端沒有的格子;按了跳「這個功能還沒接上」。鍵不在 TODO 表就丟錯(不准悄悄畫一個認不得的格子)
+    dash: (key) => { if (!TODO[key]) throw new Error('r40flow.dash:TODO 表沒有 ' + key); const e = document.createElement('span'); e.className = 'r40-todo'; e.dataset.todo = key; e.title = '這個功能還沒接上'; e.tabIndex = 0; e.setAttribute('role', 'button'); e.textContent = DASH; return e; },
+    _conv: { tree, cols, rules, rb, flow, roles, stage, stOfCard, stOfKids, seats, team, now, eta, log, rev, you, spec, blank } };
   const put = (o) => { for (const k of Object.keys(R)) if (k in o) R[k] = o[k]; }; // 換內容，不換 R 本身(flow.js 拿的是同一個物件)
   const D = '/api/v1/dev-flow';
   // 第一段
@@ -129,7 +136,7 @@
       rev: rev(tls, names).slice(0, 40), nrev: tls.reduce((a, t) => a + ((t && t.counts && t.counts.review) || 0), 0),
       you: you(talkB), spec: spec(talkB), at: ymdhm(new Date().toISOString()),
       items: nodes.filter((n) => n.k === '小項').map((n) => ({ seg: DASH, no: n.no, name: n.name, test: n.test, st: keys.map(() => 0), note: '', rev: [] })) });
-    Object.assign(api, { real: true, project: pid, si: roles(B), _T: T, _keys: keys, _g: g });
+    Object.assign(api, { real: true, project: pid, si: roles(B), stage: stage(waitB), walked: ((waitB && waitB.walked) || []).filter(has).map((k) => STAGE[k]), anyDone: !!(treeB && treeB.progress && treeB.progress.done > 0), _T: T, _keys: keys, _g: g });
     return R;
   };
   // 第二段：每個任務的 card + tickets,並行讀(9ad07:不要一個一個排隊);讀完補 st、est、rev、note、eta
@@ -150,6 +157,10 @@
     return R;
   };
   window.r40flow = api;
+  // 按到「—」(data-todo):跳一行「這個功能還沒接上」,不送任何 act(同 r40-data.js)
+  const say = (t) => { let b = document.getElementById('r40todo'); if (!b) { b = document.createElement('div'); b.id = 'r40todo'; b.setAttribute('role', 'status'); b.className = 'r40-todo-say'; Object.assign(b.style, { position: 'fixed', left: '50%', bottom: '24px', transform: 'translateX(-50%)', padding: '8px 14px', borderRadius: '10px', background: '#2a2a2e', color: '#f3f3f3', zIndex: 99, font: '14px system-ui' }); document.body.appendChild(b); }
+    b.textContent = '這個功能還沒接上:' + t; b.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { b.hidden = true; }, 2600); };
+  if (typeof document.addEventListener === 'function') document.addEventListener('click', (e) => { const t = e.target && e.target.closest && e.target.closest('[data-todo]'); if (!t) return; e.preventDefault(); e.stopPropagation(); say((TODO[t.dataset.todo] || {}).say || t.dataset.todo); }, true);
   // 開頁：有憑證就讀;讀完才放 flow.js(若 flow.html 沒自己放),之後補 st 再重畫
   const qs = (() => { try { return new URLSearchParams(location.search).get('project') || ''; } catch (e) { return ''; } })();
   const boot = (src) => new Promise((ok) => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = ok; document.body.appendChild(s); });

@@ -35,6 +35,22 @@ k flow.js 'DO=R.cols.slice()' "DO=['寫做法','審做法','寫程式','審程�
 k r40-flow-data.js "const code = k.indexOf('code'), ro = k.indexOf('review_other')" 'const code = 2, ro = 4'
 # RF13 讀完沒設 si,flow.js 的角色全是 -1(r40_flow_si_after_load)
 k r40-flow-data.js 'si: roles(B), _T: T' '_T: T'
+# RF14 r40flow.dash 收下 TODO 表沒有的鍵(r40_flow_dash)
+k r40-flow-data.js "if (!TODO[key]) throw new Error('r40flow.dash:TODO 表沒有 ' + key); " ''
+# RF15 el() 不收元素，可按的「—」變成 [object HTMLSpanElement](r40_flow_dash_used)
+k flow.js 'if(x&&x.nodeType)e.append(x);else e.textContent=x' 'e.textContent=x'
+# RF16 時間紀錄的篩選鈕又寫死 r40b 的席名(r40_flow_no_r40b_seats)
+k flow.js "const W=['',...new Set(R.seats.map(s=>s[0]).filter(Boolean))]" "const W=['','Andy','18992','aeb5c','afb95','001c4']"
+# RF17 沒有預計時「預計一共 NaN 時」(r40_flow_eta_no_nan)
+k flow.js "el('span','r dim',(v=>typeof v===\"number\"&&isFinite(v))(e[2])?hm(e[2]):'—')" "el('span','r dim',hm(e[2]))"
+# RF18 現在在哪一站又寫死在「開發」(r40_flow_stage_real)
+k flow.js 's=demo?demo.s:!cur?r40flow.stage:leaves(cur).every(x=>state(x)===3)?5:r40flow.stage' 's=demo?demo.s:!cur?4:leaves(cur).every(x=>state(x)===3)?5:4'
+# RF19 「正在試用」什麼都沒做完也寫(r40_flow_stage_real)
+k flow.js "r40flow.anyDone?'正在試用':''" "'正在試用'"
+# RF20 站先看 station_now 不看 at(手做的項目會停在「草稿」;r40_flow_stage)
+k r40-flow-data.js 'has(waitB.at) ? STAGE[waitB.at] : has(waitB.station_now)' 'has(waitB.station_now) ? STAGE[waitB.station_now] : has(waitB.at)'
+# RF21 前面的站沒走過也標走過(r40_flow_stage_real)
+k flow.js '(demo?k<s:k<s&&r40flow.walked.includes(k))' '(k<s)'
 # RF0 對照刀:只加一行註解，要綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RF0 \
   --mark apps/web/dist/r40/r40-flow-data.js '// ---- 轉換(純函式，不碰網路;測試在 vm 裡用固定回答實跑) ----' \
