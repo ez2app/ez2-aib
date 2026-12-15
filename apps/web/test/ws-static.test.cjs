@@ -12758,7 +12758,7 @@ lateChecks.push((async () => {
 {
   ok(!ws.includes("'classic'") && ws.includes('const useNewUi = !R40_FRAME;'), 'reason: np_classic_still_reachable');
   // r40 對話框才畫舊版面:旗標只看 <html data-frame="r40">,正式頁(index.html)沒有這個屬性
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 6 && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 7 && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -12913,7 +12913,8 @@ lateChecks.push((async () => {
       sends += (t.match(/postMessage\([^;]*?,\s*location\.origin\)/g) || []).length;
       const heads = (t.match(/addEventListener\(\s*'message'/g) || []).length;
       const okHeads = (t.match(/addEventListener\('message',(\(e\)|e)=>\{if\(e\.origin!==location\.origin(\|\|e\.source!==parent)?\)return;/g) || []).length
-        + (t.match(/addEventListener\('message', \(e\) => \{\n\s*if \(e\.source !== parent \|\| e\.origin !== location\.origin/g) || []).length;
+        + (t.match(/addEventListener\('message', \(e\) => \{\n\s*if \(e\.source !== parent \|\| e\.origin !== location\.origin/g) || []).length
+        + (t.match(/addEventListener\('message', \(e\) => \{\n\s*if \(e\.origin !== location\.origin\) return;\n/g) || []).length;
       if (heads !== okHeads) bad.push(f + ' ' + okHeads + '/' + heads);
     }
     ok(star === 0 && sends === calls && calls >= 26, "reason: r40_pm_send_origin: '*' " + star + ', location.origin ' + sends + ' / ' + calls);
@@ -12986,6 +12987,7 @@ lateChecks.push((async () => {
     ok(fsrc.includes("st.on = Array.isArray(acts) && acts.includes('folder_put');") && /html\.r40-nofold \[data-ca\],html\.r40-nofold \[data-mg\]\{display:none!important\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fold_old_aibd_all_only');
     ok(fsrc.includes("const body = Object.assign({}, op, { if_rev: st.mirror[tab].rev, idempotency_key: key() });") && fsrc.includes("await pull(true); redraw(); tell(why, why !== 'rev');") && fsrc.includes("folder_rev_changed: 'rev'"), 'reason: r40_fold_write_rules');
     ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => new RegExp("'?" + l + "'?: \\{ rev: '").test(fsrc)) && !/console\.(log|error)\([^)]*\.(n|name)\b/.test(fsrc), 'reason: r40_fold_words_and_no_names_logged');
+    ok(ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); }") && fsrc.includes("if (e.origin !== location.origin) return;\n      if (!e.data || e.data.r40fold !== 1) return;") && fsrc.includes("if (![...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) return;"), 'reason: r40_fold_hears_stream');
   }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
   ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');

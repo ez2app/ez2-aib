@@ -116,6 +116,11 @@ k r40-fold.js "st.on = Array.isArray(acts) && acts.includes('folder_put');" "st.
 k r40-fold.js "{ if_rev: st.mirror[tab].rev, idempotency_key: key() }" "{ idempotency_key: key() }"
 # RS50 刪除後復原變成新增一個新的夾(r40_fold_restore)
 k r40-fold.js "if (gone.has(f.folder_id)) return { type: 'folder_restore'" "if (false) return { type: 'folder_restore'"
+# RS51 別的視窗改了分類夾,對話框的串流聽到也不告訴外框(r40_frame_flag)
+w "if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))" "if (false && blk.includes('\"nav_folders.changed\"'))"
+# RS52 外框收分類夾通知不核來源(r40_pm_recv_origin)
+k r40-fold.js "      if (e.origin !== location.origin) return;
+      if (!e.data || e.data.r40fold !== 1) return;" "      if (!e.data || e.data.r40fold !== 1) return;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

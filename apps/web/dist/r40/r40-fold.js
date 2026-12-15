@@ -250,6 +250,14 @@
     const back = () => { if (document.visibilityState !== 'visible' || st.busy || busyUi()) return; pull(false).then((c) => { if (c) redraw(); }, () => {}); };
     document.addEventListener('visibilitychange', back);
     window.addEventListener('focus', back);
+    // 對話框(ws.js)的事件串流聽到 nav_folders.changed 會告訴外框:只認同源、而且是這一頁自己的子框
+    window.addEventListener('message', (e) => {
+      if (e.origin !== location.origin) return;
+      if (!e.data || e.data.r40fold !== 1) return;
+      if (![...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) return;
+      // 串流剛接上會把舊事件一口氣送來:收在一起,讀一次就好
+      clearTimeout(st.hear); st.hear = setTimeout(() => { if (st.busy || busyUi()) { st.again = true; return; } pull(false).then((c) => { if (c) redraw(); }, () => {}); }, 300);
+    });
   }
   window.r40fold = {
     init,
