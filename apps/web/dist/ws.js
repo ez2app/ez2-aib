@@ -357,7 +357,7 @@
         if (document.getElementById('inbdlg') && document.getElementById('inbdlg').open) inboxDlg();
         renderSoft();
       }).catch(() => {});
-      if (S.version === undefined) soft(get('/api/v1/version', bopt)).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; if (typeof railLoad === 'function') queueMicrotask(railLoad); S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); if (typeof ppFirst === 'function') ppFirst(); }).catch(() => {}); // ppFirst:拿到版本(知道有沒有人格提案)才讀得了;推送接上時可能還沒拿到
+      if (S.version === undefined) (S.verP = soft(get('/api/v1/version', bopt))).then((v) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; if (typeof railLoad === 'function') queueMicrotask(railLoad); S.version = v; renderSoft(); if (typeof rdInit === 'function') rdInit(); if (typeof dryCheck === 'function' && inPreview()) dryCheck(); if (typeof ppFirst === 'function') ppFirst(); }).catch(() => {}); // ppFirst:拿到版本(知道有沒有人格提案)才讀得了;推送接上時可能還沒拿到
       Promise.allSettled([
         soft(get('/api/v1/thermal', bopt)), soft(get('/api/v1/metrics', bopt)), soft(get('/api/v1/contacts', bopt)), soft(get('/api/v1/host', bopt)),
         soft(get('/api/v1/slots', bopt)), soft(get('/api/v1/usage', bopt)), soft(get('/api/v1/hosts', bopt)),
@@ -412,12 +412,24 @@
   const hasRoute = (r) => { const c = S.version && S.version.capabilities; return c && Array.isArray(c.routes) ? c.routes.includes(r) : null; };
   const segOn = () => hasRoute(SEG_ROUTE) === true;
   // version 是背景載入:還沒回來(undefined)不是舊 aibd,先自己讀一次再決定,免得新 aibd 的長席先從第 1 行讀(aeb5c REVIEW 69abd064b0 M1)
+  // 9ad07 12-15 ⌘R 慢(C):version 在 Andy 那台要 0.9–2.3 秒 ⇒ (1) 跟背景那個 version 請求共用,不另打一次;
+  // (2) 這個分頁上次看過有分段(sessionStorage SEG_SS)⇒ 先走分段不等 version;version 回來說沒有分段(換回舊 aibd)⇒ 分段讀的那幾席丟掉重讀
+  const SEG_SS = 'aib.seg_route';
+  const segSS = (v) => { try { if (v === undefined) return sessionStorage.getItem(SEG_SS) === '1'; sessionStorage.setItem(SEG_SS, v ? '1' : '0'); } catch (e) { /* 無痕 / 關了儲存:照舊等 version */ } return false; };
   let segVerP = null;
+  function segSettle() {
+    const on = segOn();
+    if (on === null) return;
+    segSS(on);
+    if (!on) for (const k in S.out) if (S.out[k] && S.out[k].seg) delete S.out[k];
+  }
   async function segKnown() {
     if (S.version === undefined) {
-      segVerP = segVerP || get('/api/v1/version').then((v) => { if (S.version === undefined) S.version = v; }, () => {}).then(() => { segVerP = null; });
+      segVerP = segVerP || Promise.resolve(S.verP).then(() => (S.version === undefined ? get('/api/v1/version').then((v) => { if (S.version === undefined) S.version = v; }) : null)).catch(() => {}).then(() => { segVerP = null; segSettle(); });
+      if (segSS()) return true;
       await segVerP;
     }
+    segSettle();
     return segOn();
   }
   const segBase = (id) => '/api/v1/sessions/' + encodeURIComponent(id) + '/output';
@@ -4672,8 +4684,14 @@
   function actRows() {
     return S.actv.map((x) => { const sx = seatById(x.seat) || { seat_id: x.seat, provider: 'claude' }, a = actText(x); return { t: x.t, h: `<div class="msg tkr" data-actev="${esc(x.type)}"><div class="body ${a.c}">${logo(sx, 'sm')} @${esc(seatShort(sx))} ${esc(a.h)}</div><div class="st">${tfs(x.t)}</div></div>` }; });
   }
+  // 9ad07 12-15 ⌘R 慢(A):第一次要往回讀 1,500 筆事件(測試機 2.35 MB),不跟首屏搶 ⇒ 開頁後 REJOIN_LATER 毫秒才讀,之後照常每輪接著讀
+  const REJOIN_LATER = 3000;
   async function loadRejoin() {
     if (EVR.off || EVR.busy) return;
+    if (EVR.cur < 0 && !EVR.go) {
+      if (!EVR.t) EVR.t = setTimeout(() => { EVR.go = true; loadRejoin().then(() => { if (Object.keys(S.rejoin || {}).length) renderSoft(); }, () => {}); }, REJOIN_LATER);
+      return;
+    }
     EVR.busy = true;
     try {
       if (EVR.cur < 0) EVR.cur = Math.max(0, (await evTail()) - 1500);

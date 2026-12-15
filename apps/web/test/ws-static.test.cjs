@@ -12140,6 +12140,11 @@ const shortcutChecks = (async () => {
   ok(ws.includes("{ const b = x.closest('[data-cs]'); if (b && !b.disabled) return csClick(b.dataset.cs, b.dataset.csv); }") && ws.includes("if (e.target.dataset && 'cswish' in e.target.dataset) { S.cs.wish = e.target.value; return; }"), 'reason: cs_not_wired');
   ok(ws.includes('  function bootBar() { return csBar(); }') && ws.includes('    CSU.pair(!!S.pair); // 配對畫面不套用戶樣式'), 'reason: cs_bar_not_wired');
 }
+// 9ad07 12-15 ⌘R 慢(A):接回失敗要往回讀 1,500 筆事件,不跟首屏搶 ⇒ 第一次延後 REJOIN_LATER 才讀(setTimeout,不靠 requestIdleCallback)
+{
+  const a = ws.indexOf('  async function loadRejoin() {'), body = ws.slice(a, ws.indexOf('\n  }\n', a));
+  ok(ws.includes('  const REJOIN_LATER = 3000;') && body.indexOf('if (EVR.cur < 0 && !EVR.go) {') > 0 && body.indexOf('if (EVR.cur < 0 && !EVR.go) {') < body.indexOf('EVR.busy = true;') && body.includes('setTimeout(() => { EVR.go = true; loadRejoin()') && !/requestIdleCallback/.test(body), 'reason: perf_rejoin_reads_events_at_boot');
+}
 // 39ac5 12-11 席輸出分段(DECISION-seat-output-no-cap-5b560-1211;API-seat-output-segments-001c4-1211 r2 §7 的頁面刀):假的 aibd 回應
 {
   const gA = ws.indexOf('  // ---------- 席輸出分段(DECISION'), gB = ws.indexOf('  // ---------- 席輸出分段 end ----------');
@@ -12217,6 +12222,18 @@ const shortcutChecks = (async () => {
     await T.X.loadOutSeg('s1'); ok(T.asked[1] === '/api/v1/sessions/s1/output?limit=500', 'reason: seg_version_not_waited first ' + T.asked[1]);
     T = mkSeg({ total: 10, noVer: true, verBad: true }); ok(await T.X.segKnown() === false && T.S.version === undefined, 'reason: seg_version_down_taken_as_new');
     T = mkSeg({ total: 10 }); ok(await T.X.segKnown() === true && !T.asked.length, 'reason: seg_version_asked_again');
+    // 9ad07 12-15 ⌘R 慢(C):背景那個 version 請求在路上 ⇒ 等它、不另打一次;這分頁上次有分段 ⇒ 先走分段不等 version;version 說沒分段 ⇒ 分段讀的丟掉
+    {
+      const ss = (v) => { const m = {}; if (v != null) m['aib.seg_route'] = v; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, x) => { m[k] = String(x); }, m }; };
+      T = mkSeg({ total: 10, noVer: true }); T.box.sessionStorage = ss(); T.S.verP = Promise.resolve().then(() => { T.S.version = { capabilities: { routes: ['/api/v1/sessions/{id}/output/segments'] } }; });
+      ok(await T.X.segKnown() === true && !T.asked.includes('/api/v1/version') && T.box.sessionStorage.m['aib.seg_route'] === '1', 'reason: perf_version_asked_twice ' + JSON.stringify(T.asked));
+      let rel; T = mkSeg({ total: 10, noVer: true }); T.box.sessionStorage = ss('1'); T.S.verP = new Promise((r) => { rel = r; });
+      ok(await T.X.segKnown() === true && T.S.version === undefined, 'reason: perf_seg_waits_version');
+      T.S.out.s9 = { seg: true, items: [] }; T.S.version = { capabilities: { routes: ['/api/v1/sessions/{id}/output'] } }; rel(); await new Promise((r) => setTimeout(r, 0));
+      ok(T.S.out.s9 === undefined && T.box.sessionStorage.m['aib.seg_route'] === '0' && await T.X.segKnown() === false, 'reason: perf_seg_cache_kept_on_old_aibd');
+      T = mkSeg({ total: 10, noVer: true }); T.box.sessionStorage = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
+      ok(await T.X.segKnown() === true && T.asked[0] === '/api/v1/version', 'reason: perf_seg_cache_storage_denied');
+    }
     // 往上看也有上限(afb95 N1):最多 20000 行,最新的先收起、回到底部再讀;到上限時新行先不讀
     {
       const H = mkSeg({ total: 40000, free: true }); await H.X.loadOutSeg('s1'); for (let i = 0; i < 44; i++) await H.X.loadOutBefore('s1'); const ho = H.S.out.s1;
