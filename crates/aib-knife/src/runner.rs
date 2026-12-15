@@ -50,6 +50,9 @@ pub struct Summary {
     /// `not_run`.
     pub control_green: usize,
     pub control_red: usize,
+    /// Of `not_run`: knives not judged because the command with no knife in was not green
+    /// (PV22 A2, 001c4 12-15: ws-static red on its own after 23:00 made every page knife "bite").
+    pub baseline_red: usize,
 }
 
 impl Summary {
@@ -675,6 +678,9 @@ fn run_cmd_in(
         env.push((OsString::from("CARGO_TARGET_DIR"), t.as_os_str().to_owned()));
     }
     if let Some(h) = worker_home {
+        // DESIGN-swift-knife-08de5-1129 r4 §99: with the worker's own HOME, cargo and rustup are
+        // pointed back at the real ones (read only), or they download again / find no toolchain.
+        env.extend(real_tool_homes());
         env.push((OsString::from("HOME"), h.as_os_str().to_owned()));
         env.push((OsString::from("USERPROFILE"), h.as_os_str().to_owned()));
     }
@@ -690,6 +696,24 @@ fn run_cmd_in(
         leftovers: Leftovers::NoneSeen,
         output: Some(g.output),
     })
+}
+
+/// `CARGO_HOME` / `RUSTUP_HOME` of the caller: the variable when set, else `<HOME>/.cargo` /
+/// `<HOME>/.rustup` when that folder is there; nothing when neither (then cargo is as before).
+pub fn real_tool_homes() -> Vec<(OsString, OsString)> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    let mut v = Vec::new();
+    for (var, dir) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+        if let Some(x) = std::env::var_os(var) {
+            v.push((OsString::from(var), x));
+        } else if let Some(h) = &home {
+            let p = Path::new(h).join(dir);
+            if p.is_dir() {
+                v.push((OsString::from(var), p.into_os_string()));
+            }
+        }
+    }
+    v
 }
 
 /// `cmd` in `root` with no knife in, under the same process-group runner and limit as a knife
@@ -824,7 +848,38 @@ fn run_worker_batch(
     ledger: Arc<ResumeLedger>,
 ) -> Result<(), String> {
     let mut place = Place::open(repo, src)?;
+    run_batch_in(repo, src, &mut place, knives, run_noop, out_lock, ledger)?;
+    Ok(())
+}
+
+/// After a knife that leaves the tree in doubt: a fresh one in place of `place`.
+fn renew(place: &mut Place, repo: &Path, src: &Source) -> Result<(), String> {
+    if let Place::Here(..) = place {
+        return Err("in place: the tree is in doubt after that knife, stopped".into());
+    }
+    let fresh = Place::open(repo, src)?;
+    if let Place::Temp(r) = std::mem::replace(place, fresh) {
+        r.cleanup();
+    }
+    Ok(())
+}
+
+/// The knives, in order, in `place` (pristine when this returns, or renewed): one batch of
+/// [`run_worker_batch`], or one script of [`run_files`] in the tree they all share.
+fn run_batch_in(
+    repo: &Path,
+    src: &Source,
+    place: &mut Place,
+    knives: Vec<(String, Knife)>,
+    run_noop: bool,
+    out_lock: Arc<Mutex<Summary>>,
+    ledger: Arc<ResumeLedger>,
+) -> Result<(), String> {
     let mut baseline_ok: Option<Vec<String>> = None;
+    // the last command whose baseline was not green: its other knives are not judged and the
+    // baseline is not run again for each of them (PV22 A2, 001c4 12-15: ws-static red on its
+    // own after 23:00 made every page knife "bite")
+    let mut baseline_bad: Option<Vec<String>> = None;
 
     for (uid, k) in &knives {
         let tree_hash = if ledger.cfg.is_active() {
@@ -852,6 +907,13 @@ fn run_worker_batch(
 
         let (cmd, timeout_s) = effective_cmd(k);
         let mut baseline_secs = 0.0f64;
+        if run_noop && baseline_bad.as_ref() == Some(&cmd) {
+            let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
+            g.not_run += 1;
+            g.baseline_red += 1;
+            println!("NOT-RUN {} reason=baseline(same command, red above)", k.name);
+            continue;
+        }
         if run_noop && baseline_ok.as_ref() != Some(&cmd) {
             let bkey = if ledger.cfg.baseline_once_on {
                 ledger.baseline_key(repo, k, &cmd)
@@ -884,10 +946,15 @@ fn run_worker_batch(
                 if noop != Noop::Green {
                     let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                     g.not_run += 1;
+                    g.baseline_red += 1;
                     println!(
                         "NOT-RUN {} reason=baseline({noop:?}) rc={:?}",
                         k.name, base.rc
                     );
+                    if let Some(out) = &base.output {
+                        println!("--- baseline tail 8 lines ---\n{}", tail_lines(out, 8));
+                    }
+                    baseline_bad = Some(cmd.clone());
                     continue;
                 }
                 baseline_ok = Some(cmd.clone());
@@ -920,14 +987,14 @@ fn run_worker_batch(
                 continue;
             }
         };
-        if let Place::Here(_, j) = &place {
+        if let Place::Here(_, j) = &*place {
             j.note_all(&[Noted {
                 rel: &k.file,
                 orig: orig.as_bytes(),
                 new: mutated.as_bytes(),
             }])?;
         }
-        put_in(&place, &target_path, mutated.as_bytes())
+        put_in(place, &target_path, mutated.as_bytes())
             .map_err(|e| format!("write mutated {}: {e}", k.file))?;
 
         let ckey_for_flight = crate_key_for(&k.file);
@@ -936,7 +1003,7 @@ fn run_worker_batch(
         }
         let t0 = Instant::now();
         let run_res = place.run(&cmd, timeout_s);
-        let (held, restore_ok) = match &place {
+        let (held, restore_ok) = match &*place {
             // looked at first: what somebody wrote there while the knife ran stops the run here
             Place::Here(_, j) => (!j.put_back()?.is_empty(), true),
             Place::Temp(_) => {
@@ -967,7 +1034,7 @@ fn run_worker_batch(
                     println!("NOT-RUN {} reason=spawn_error({e})", k.name);
                 }
                 if !restore_ok {
-                    place = place.renew(repo, src)?;
+                    renew(place, repo, src)?;
                     baseline_ok = None;
                 }
                 continue;
@@ -1043,12 +1110,11 @@ fn run_worker_batch(
             }
         }
         if v.stop {
-            place = place.renew(repo, src)?;
+            renew(place, repo, src)?;
             baseline_ok = None;
         }
     }
 
-    drop(place);
     Ok(())
 }
 
@@ -1140,8 +1206,8 @@ pub fn run_knives_with_workers_for_script(
     let out = summary.lock().unwrap_or_else(|e| e.into_inner()).clone();
     ledger.print_summary();
     println!(
-        "SUMMARY bit={} survived={} not_fallen={} not_run={} total={total}",
-        out.bit, out.survived, out.not_fallen, out.not_run
+        "SUMMARY bit={} survived={} not_fallen={} not_run={} baseline_red={} total={total}",
+        out.bit, out.survived, out.not_fallen, out.not_run, out.baseline_red
     );
     Ok(out)
 }
@@ -1310,6 +1376,241 @@ pub fn run_spec_file(
     let noop_ran = spec.noop;
     let sum = run_knives_with_workers(repo, src, spec.knives, spec.noop, workers, 0)?;
     Ok((sum, noop_ran))
+}
+
+/// How one script came out of [`run_files`] (`aib-knife run`, PV22 甲段 step 0, 001c4 12-15).
+/// Only `AllBit` is good; every other verdict says why the script's knives prove nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileVerdict {
+    /// Every knife ran with a green baseline and bit.
+    AllBit,
+    /// A command was red with no knife in: its knives are not judged (基準紅、不判), never bites.
+    BaselineRed,
+    /// A knife did not bite (SURVIVED / NOT-FALLEN / UNDECIDED / not run).
+    Red,
+    /// Before anything ran: an anchor is not in its file exactly once. Nothing of it ran.
+    AnchorStop(Vec<String>),
+    /// The script could not be read, or holds a knife / an action aib-knife cannot read.
+    Unreadable(Vec<String>),
+    /// The script leaves on this system before its first knife (an [`ShItem::EndsHere`]), as
+    /// bash does: nothing of it is for here, and nothing is wrong.
+    NotHere,
+}
+
+impl FileVerdict {
+    pub fn tag(&self) -> &'static str {
+        match self {
+            FileVerdict::AllBit => "ALL-BIT",
+            FileVerdict::BaselineRed => "BASELINE-RED",
+            FileVerdict::Red => "RED",
+            FileVerdict::AnchorStop(_) => "ANCHOR-STOP",
+            FileVerdict::Unreadable(_) => "UNREADABLE",
+            FileVerdict::NotHere => "NOT-HERE",
+        }
+    }
+}
+
+/// The verdict of a script whose knives ran: a red baseline wins (nothing else in it can be
+/// trusted), then anything but a bite or a control that is not green; an empty script is red,
+/// never "all bit", unless it leaves before its first knife on this system.
+pub fn verdict_of(sum: &Summary) -> FileVerdict {
+    let total = sum.bit + sum.survived + sum.not_fallen + sum.not_run;
+    if sum.baseline_red > 0 {
+        FileVerdict::BaselineRed
+    } else if total == 0 && sum.left_here && sum.control_red == 0 {
+        FileVerdict::NotHere
+    } else if total > 0 && sum.bit == total && sum.control_red == 0 {
+        FileVerdict::AllBit
+    } else {
+        FileVerdict::Red
+    }
+}
+
+/// Every knife whose anchor is not in its file (read in `root`) exactly once, counted as
+/// [`apply`] counts (non-overlapping; an empty anchor is 0). One line per knife.
+pub fn anchor_problems(root: &Path, knives: &[Knife]) -> Vec<String> {
+    let mut texts: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut out = Vec::new();
+    for k in knives {
+        let text = texts.entry(k.file.clone()).or_insert_with(|| {
+            resolve_safe_target(root, &k.file)
+                .ok()
+                .and_then(|p| fs::read_to_string(p).ok())
+        });
+        match text {
+            None => out.push(format!("{} {}: file not readable", k.name, k.file)),
+            Some(t) => {
+                let n = if k.old.is_empty() {
+                    0
+                } else {
+                    t.matches(k.old.as_str()).count()
+                };
+                if n != 1 {
+                    out.push(format!("{} {}: found {n} times", k.name, k.file));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// One script of [`run_files`] and what came of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRun {
+    pub path: String,
+    pub verdict: FileVerdict,
+    pub summary: Summary,
+}
+
+/// `aib-knife run`: many knife scripts in one pass over one isolated tree (one warm build).
+/// 1. every script is read from the tree itself (the same source as the code it cuts);
+/// 2. every anchor of every script is counted first; a script with one anchor not there exactly
+///    once does not run at all (ANCHOR-STOP), and all of those are printed before anything runs;
+/// 3. the other scripts run in the order given, each command's baseline first; one red script
+///    never stops the others (one pass finds every red).
+///
+/// `Err` only when the tree cannot be made or a process cannot be started.
+pub fn run_files(repo: &Path, files: &[String], src: &Source) -> Result<Vec<FileRun>, String> {
+    if *src == Source::InPlace {
+        return Err("aib-knife run: from a commit or the worktree, not in place".into());
+    }
+    let mut place = Place::open(repo, src)?;
+    let mut runs: Vec<FileRun> = Vec::new();
+    let mut ready: Vec<(usize, Vec<Knife>, Vec<(usize, Vec<String>)>, bool)> = Vec::new();
+    for f in files {
+        let text = resolve_safe_target(place.root(), f)
+            .map_err(|e| e.to_string())
+            .and_then(|p| fs::read_to_string(p).map_err(|e| e.to_string()));
+        let t = match text {
+            Err(e) => {
+                runs.push(FileRun {
+                    path: f.clone(),
+                    verdict: FileVerdict::Unreadable(vec![format!("not readable in the tree: {e}")]),
+                    summary: Summary::default(),
+                });
+                continue;
+            }
+            Ok(t) => t,
+        };
+        print_evidence_header(repo, src, Path::new(f), t.as_bytes());
+        let (mut knives, mut controls, mut bad, mut left_here) =
+            (Vec::new(), Vec::new(), Vec::new(), false);
+        for item in parse_sh(&t) {
+            match item {
+                ShItem::Knife(k) => knives.push(k),
+                ShItem::Control { line, cmd } => controls.push((line, cmd)),
+                ShItem::EndsHere { line, raw } => {
+                    println!("ENDS-HERE {f} line={line} raw={raw}");
+                    left_here = true;
+                }
+                ShItem::Unparseable { line, why, .. } => {
+                    bad.push(format!("line {line}: unparseable ({why})"))
+                }
+                ShItem::NonKnifeAction { line, raw } => {
+                    bad.push(format!("line {line}: not a knife: {raw}"))
+                }
+            }
+        }
+        if knives.is_empty() && bad.is_empty() && !left_here {
+            bad.push("no knife found".to_owned());
+        }
+        let verdict = if !bad.is_empty() {
+            Some(FileVerdict::Unreadable(bad))
+        } else {
+            let p = anchor_problems(place.root(), &knives);
+            (!p.is_empty()).then_some(FileVerdict::AnchorStop(p))
+        };
+        match verdict {
+            Some(v) => runs.push(FileRun {
+                path: f.clone(),
+                verdict: v,
+                summary: Summary::default(),
+            }),
+            None => {
+                ready.push((runs.len(), knives, controls, left_here));
+                runs.push(FileRun {
+                    path: f.clone(),
+                    verdict: FileVerdict::Red,
+                    summary: Summary::default(),
+                });
+            }
+        }
+    }
+    for r in &runs {
+        if let FileVerdict::AnchorStop(lines) | FileVerdict::Unreadable(lines) = &r.verdict {
+            for l in lines {
+                println!("PRECHECK {} {}: {l}", r.verdict.tag(), r.path);
+            }
+        }
+    }
+    for (i, knives, controls, left_here) in ready {
+        let path = runs[i].path.clone();
+        println!("FILE-START {path}");
+        let (control_green, control_red, undecided) = run_controls(repo, src, &controls)?;
+        // one ledger per script, as run_sh_file keys it (the script's path in the tree)
+        let ledger = Arc::new(ResumeLedger::open(ResumeConfig::from_env(), path.clone()));
+        let tagged: Vec<(String, Knife)> = group_knives_by_cmd(knives)
+            .into_iter()
+            .enumerate()
+            .map(|(idx, k)| (knife_uid(&path, &k, idx), k))
+            .collect();
+        let sum = Arc::new(Mutex::new(Summary {
+            not_run: undecided,
+            left_here,
+            control_green,
+            control_red,
+            ..Summary::default()
+        }));
+        run_batch_in(repo, src, &mut place, tagged, true, sum.clone(), ledger.clone())?;
+        ledger.print_summary();
+        let s = sum.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        runs[i].verdict = verdict_of(&s);
+        runs[i].summary = s;
+        let r = &runs[i];
+        println!(
+            "FILE {} verdict={} bit={} survived={} not_fallen={} not_run={} baseline_red={} control_green={} control_red={}",
+            r.path,
+            r.verdict.tag(),
+            r.summary.bit,
+            r.summary.survived,
+            r.summary.not_fallen,
+            r.summary.not_run,
+            r.summary.baseline_red,
+            r.summary.control_green,
+            r.summary.control_red
+        );
+    }
+    Ok(runs)
+}
+
+/// The closing lines of `aib-knife run` and its exit code: 0 only when every script is
+/// ALL-BIT; 1 otherwise. Each kind that is not ALL-BIT is listed by name.
+pub fn report_files(runs: &[FileRun]) -> i32 {
+    let mut by: BTreeMap<&'static str, Vec<&str>> = BTreeMap::new();
+    for r in runs {
+        by.entry(r.verdict.tag()).or_default().push(r.path.as_str());
+    }
+    let n = |t: &str| by.get(t).map_or(0, Vec::len);
+    println!(
+        "RUN files={} all_bit={} not_here={} red={} baseline_red={} anchor_stop={} unreadable={}",
+        runs.len(),
+        n("ALL-BIT"),
+        n("NOT-HERE"),
+        n("RED"),
+        n("BASELINE-RED"),
+        n("ANCHOR-STOP"),
+        n("UNREADABLE")
+    );
+    for t in ["RED", "BASELINE-RED", "ANCHOR-STOP", "UNREADABLE"] {
+        if let Some(v) = by.get(t) {
+            println!("{t}: {}", v.join(" "));
+        }
+    }
+    if n("ALL-BIT") > 0 && n("ALL-BIT") + n("NOT-HERE") == runs.len() {
+        0
+    } else {
+        1
+    }
 }
 
 #[cfg(test)]
@@ -1823,6 +2124,105 @@ mod tests {
         // another command's own words are not asked for that
         k.file = "crates/a.rs".into();
         assert_eq!(baseline(&k, &cut), Noop::Green);
+    }
+
+    #[test]
+    fn a_red_baseline_wins_and_only_all_bites_is_all_bit() {
+        let s = |bit, survived, not_run, baseline_red| Summary {
+            bit,
+            survived,
+            not_run,
+            baseline_red,
+            ..Summary::default()
+        };
+        assert_eq!(verdict_of(&s(3, 0, 0, 0)), FileVerdict::AllBit);
+        assert_eq!(verdict_of(&s(2, 1, 0, 0)), FileVerdict::Red);
+        assert_eq!(verdict_of(&s(2, 0, 1, 0)), FileVerdict::Red);
+        // a red baseline is never "red because a knife missed" and never "all bit"
+        assert_eq!(verdict_of(&s(2, 0, 1, 1)), FileVerdict::BaselineRed);
+        assert_eq!(verdict_of(&s(0, 1, 2, 2)), FileVerdict::BaselineRed);
+        assert_eq!(verdict_of(&s(0, 0, 0, 0)), FileVerdict::Red);
+        // a control that is not green is never "all bit"; a file for another system is no red
+        let ctl = Summary {
+            control_red: 1,
+            ..s(3, 0, 0, 0)
+        };
+        assert_eq!(verdict_of(&ctl), FileVerdict::Red);
+        let away = Summary {
+            left_here: true,
+            ..s(0, 0, 0, 0)
+        };
+        assert_eq!(verdict_of(&away), FileVerdict::NotHere);
+    }
+
+    #[test]
+    fn every_anchor_not_there_once_is_named_before_anything_runs() {
+        let root = TempRoot::create("aib-knife-test").unwrap();
+        fs::write(root.path.join("a.txt"), "one two two\n").unwrap();
+        let k = |name: &str, file: &str, old: &str| Knife {
+            name: name.into(),
+            file: file.into(),
+            old: old.into(),
+            new: "x".into(),
+            expect_fail: "t::a".into(),
+            cmd: vec!["true".into()],
+            timeout_s: 10,
+        };
+        let p = anchor_problems(
+            &root.path,
+            &[
+                k("K1", "a.txt", "one"),
+                k("K2", "a.txt", "two"),
+                k("K3", "a.txt", "three"),
+                k("K4", "a.txt", ""),
+                k("K5", "gone.txt", "one"),
+            ],
+        );
+        assert_eq!(
+            p,
+            vec![
+                "K2 a.txt: found 2 times",
+                "K3 a.txt: found 0 times",
+                "K4 a.txt: found 0 times",
+                "K5 gone.txt: file not readable",
+            ]
+        );
+        root.cleanup();
+    }
+
+    /// One pass over four scripts: one bites, one has a red baseline (its "bite" is not one),
+    /// one has an anchor that is gone (nothing of it runs), one does not bite. Run for real.
+    #[cfg(unix)]
+    #[test]
+    fn run_files_judges_each_script_and_never_counts_a_red_baseline_as_a_bite() {
+        let repo = tempfile::tempdir().unwrap();
+        let d = repo.path();
+        fs::write(d.join("a.txt"), "ok\n").unwrap();
+        let test_cmd = r#"sh -c 'grep -q ok a.txt && echo "test t::a ... ok" || { echo "test t::a ... FAILED"; exit 1; }'"#;
+        let always_red = r#"sh -c 'echo "test t::a ... FAILED"; exit 1'"#;
+        let line = |old: &str, new: &str, cmd: &str| {
+            format!("python3 -I scripts/knife.py a.txt '{old}' '{new}' --expect-fail t::a -- {cmd}\n")
+        };
+        fs::write(d.join("k-bit.sh"), line("ok", "no", test_cmd)).unwrap();
+        fs::write(d.join("k-base.sh"), line("ok", "no", always_red)).unwrap();
+        fs::write(d.join("k-anchor.sh"), line("zzz", "no", test_cmd)).unwrap();
+        fs::write(d.join("k-survive.sh"), line("ok", "okay", test_cmd)).unwrap();
+        let files: Vec<String> = ["k-bit.sh", "k-base.sh", "k-anchor.sh", "k-survive.sh"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let runs = run_files(d, &files, &Source::Worktree).unwrap();
+        let v: Vec<&str> = runs.iter().map(|r| r.verdict.tag()).collect();
+        assert_eq!(v, ["ALL-BIT", "BASELINE-RED", "ANCHOR-STOP", "RED"], "{runs:?}");
+        assert_eq!(runs[0].summary.bit, 1);
+        assert_eq!((runs[1].summary.bit, runs[1].summary.baseline_red), (0, 1));
+        assert_eq!(runs[2].summary, Summary::default());
+        assert_eq!(runs[3].summary.survived, 1);
+        assert_eq!(report_files(&runs), 1);
+        assert_eq!(report_files(&runs[..1]), 0);
+        assert_eq!(report_files(&[]), 1);
+        // the caller's tree is never cut
+        assert_eq!(fs::read_to_string(d.join("a.txt")).unwrap(), "ok\n");
     }
 
     #[test]
