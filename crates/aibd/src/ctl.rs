@@ -2110,9 +2110,10 @@ fn pending_write(c: &Client, args: &Value) -> Result<String, String> {
         "/api/v1/act",
         Some(json!({"type": aibd::seat_pending::WRITE, "file": file, "text": text})),
     )?;
+    // the whole path when aibd gives it (seat_handoff takes that path)
     Ok(format!(
         "寫好了:{}({} B,sha256 {})",
-        r["file"].as_str().unwrap_or(file),
+        r["path"].as_str().or(r["file"].as_str()).unwrap_or(file),
         r["bytes"].as_u64().unwrap_or(0),
         r["sha256"].as_str().unwrap_or("?")
     ))
