@@ -3582,7 +3582,8 @@
       return `<div class="arrow${a.state === 'ok' && inUse && inUse.id === a.id ? ' on' : ''}" draggable="${canMove && !A.busy ? 'true' : 'false'}" data-arrow="${esc(key)}"${m.length ? ` data-armenu="${esc(key)}" tabindex="0" aria-expanded="${A.menu === key ? 'true' : 'false'}" aria-label="${esc(name)}:點一下${A.menu === key ? '收起' : '展開'}動作"` : ''}${tip ? ` title="${esc(tip)}"` : ''}><span class="arline" title="${esc([name, how, st.w, tip].filter(Boolean).join(' · '))}">${grip}<span class="arn">${i + 1}</span><span class="hd ${st.dot}"></span><b class="arnm" title="${esc(name)}">${esc(name)}</b><span class="arhow">${esc(how)}</span><span class="arst">${esc(st.w)}</span>${relog ? arBrowserPick(pv, a, nm) : ''}${m.length && typeof chvSpan === 'function' ? chvSpan(A.menu === key, 'evchv archv') : ''}</span>${amHtml}${miniHtml}${menu}${guard ? `<div class="arsub arwarn">⚠️ ${esc(guard)}</div>` : ''}${del}${ren}${capEdit}</div>`;
     }).join('');
     const full = P && P.all_full ? `<div class="arfull">全部帳號都到上限${Number(P.earliest_reset) > nowS ? ',最快 ' + arHm(Number(P.earliest_reset)) + ' 恢復' : ''};這段時間不開新席</div>` : '';
-    const reclaimNote = P && Number(P.oauth_earliest_reset) > nowS ? `<div class="arnote">⏳ 目前由 API Key 備援；OAuth 帳號預計 ${esc(arHm(Number(P.oauth_earliest_reset)))} 恢復後將自動切回</div>` : '';
+    // Andy 12-15 順序是唯一的規則:排在前面的恢復後新開的 AI 回到它,不搬順序、不換已在跑的
+    const reclaimNote = P && Number(P.ahead_earliest_reset) > nowS ? `<div class="arnote">⏳ 排在前面的帳號預計 ${esc(arHm(Number(P.ahead_earliest_reset)))} 恢復，之後新開的 AI 會回到它（已在跑的不換）</div>` : '';
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
     const lr = Number.isFinite(lrAt) && lrAt > 0 ? `<div class="arnote">${esc(arHm(lrAt))} 從「${esc(P.last_relay.from_label || '')}」換到「${esc(P.last_relay.to_label || '')}」${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
     const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
@@ -3736,8 +3737,8 @@
         const kCells = Array.from({ length: 10 }, (_, q) => `<i class="${cap && (q < Math.round(pct / 10) || (q === 0 && spent > 0)) ? 'on' : ''}"></i>`).join('');
         const kText = cap ? `$${spent.toFixed(2)} / $${cap.toFixed(2)}` : `$${spent.toFixed(2)}（不限）`;
         const provObj = arAccts(k).P;
-        const recAt = provObj && Number(provObj.oauth_earliest_reset) > nowS ? Number(provObj.oauth_earliest_reset) : 0;
-        const recHtml = recAt ? `<div class="arnote">⏳ 目前由 API Key 備援；OAuth 帳號預計 ${esc(arHm(recAt))} 恢復後將自動切回</div>` : '';
+        const recAt = provObj && Number(provObj.ahead_earliest_reset) > nowS ? Number(provObj.ahead_earliest_reset) : 0;
+        const recHtml = recAt ? `<div class="arnote">⏳ 排在前面的帳號預計 ${esc(arHm(recAt))} 恢復，之後新開的 AI 會回到它（已在跑的不換）</div>` : '';
         const kLabel = activeAcct.label || activeAcct.id;
         const kTail = activeAcct.key_last4 ? ` · 尾碼 ${activeAcct.key_last4}` : '';
         cardMetaRow = `<div class="acmeta"><span class="acme"><i class="acml">帳號：</i><b title="${esc(kLabel)}">${esc(kLabel)}</b></span><span class="acmsep"></span><span class="acmp-w"><i class="acml">方案：</i><span class="acmp">API Key${esc(kTail)}</span></span></div>`;
@@ -6217,45 +6218,45 @@
     const L = {
       zh: {
         title: isKeyErr ? bn + ' API Key 餘額不足或金鑰無效' : bn + ' 目前使用的帳號已達到使用上限',
-        relayTitle: '已自動輪替到下一組可用帳號',
+        relayTitle: '已暫時改用下一組',
         ownerTitle: '下一組可用帳號',
-        relayFoot: '驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號；OAuth 恢復後自動切回',
+        relayFoot: '排在前面的恢復後，新開的 AI 會回到它；已在跑的不換。順序只有你按「存順序」才會變',
         ownerFoot: '這一席不會自動換帳號，要你按「立即切換」才會換',
         switchBtn: '⚡ 立即切換並重送剛才這句',
         acct: '帳號', plan: '方案', exp: '到期',
       },
       en: {
         title: isKeyErr ? bn + ' API Key has insufficient balance or is invalid' : 'The current ' + bn + ' account has reached its usage limit',
-        relayTitle: 'Automatically queued next available account',
+        relayTitle: 'Using the next account for now',
         ownerTitle: 'Next available account',
-        relayFoot: 'Once verified working, promoted to #1 for all conversations of this brand; auto-reclaims OAuth on recovery',
+        relayFoot: 'When an account ranked above it recovers, newly opened AIs go back to it; running ones stay. The order changes only when you save it',
         ownerFoot: 'This seat does not switch on its own: it switches when you press “Switch now”',
         switchBtn: '⚡ Switch now & resend last message',
         acct: 'Account', plan: 'Plan', exp: 'Expires',
       },
       ja: {
         title: isKeyErr ? bn + ' API Key の残高不足または無効なキーです' : '現在使用中の ' + bn + ' アカウントが上限に達しました',
-        relayTitle: '次の利用可能なアカウントに自動輪替します',
+        relayTitle: '一時的に次のアカウントを使用中',
         ownerTitle: '次の利用可能なアカウント',
-        relayFoot: '動作確認後に全会話の第 1 順位へ自動昇格し同ブランドへ適用します',
+        relayFoot: '上位のアカウントが回復すると、新しく開く AI はそちらに戻ります（実行中のものはそのまま）。順序は「順序を保存」したときだけ変わります',
         ownerFoot: 'この席は自動では切り替わりません。「今すぐ切替」を押すと切り替わります',
         switchBtn: '⚡ 今すぐ切替して直前の送信を再送',
         acct: 'アカウント', plan: 'プラン', exp: '期限',
       },
       ko: {
         title: isKeyErr ? bn + ' API Key 잔액 부족 또는 유효하지 않은 키입니다' : '현재 사용 중인 ' + bn + ' 계정이 사용 한도에 도달했습니다',
-        relayTitle: '다음 사용 가능한 계정으로 자동 전환 대기 중',
+        relayTitle: '다음 계정을 임시로 사용 중',
         ownerTitle: '다음 사용 가능한 계정',
-        relayFoot: '정상 작동 확인 후 같은 브랜드 전체 대화의 1순위로 자동 승격됩니다',
+        relayFoot: '앞 순위 계정이 회복되면 새로 여는 AI는 그 계정으로 돌아갑니다(실행 중인 것은 그대로). 순서는 직접 저장할 때만 바뀝니다',
         ownerFoot: '이 좌석은 자동으로 전환되지 않습니다. "지금 전환"을 눌러야 전환됩니다',
         switchBtn: '⚡ 지금 전환하고 방금 메시지 다시 보내기',
         acct: '계정', plan: '요금제', exp: '만료',
       },
     }[lang] || {
       title: isKeyErr ? bn + ' API Key 餘額不足或金鑰無效' : bn + ' 目前使用的帳號已達到使用上限',
-      relayTitle: '已自動輪替到下一組可用帳號',
+      relayTitle: '已暫時改用下一組',
       ownerTitle: '下一組可用帳號',
-      relayFoot: '驗證可用後自動提升為全對話第 1 順位並套用到所有同品牌帳號；OAuth 恢復後自動切回',
+      relayFoot: '排在前面的恢復後，新開的 AI 會回到它；已在跑的不換。順序只有你按「存順序」才會變',
       ownerFoot: '這一席不會自動換帳號，要你按「立即切換」才會換',
       switchBtn: '⚡ 立即切換並重送剛才這句',
       acct: '帳號', plan: '方案', exp: '到期',

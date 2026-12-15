@@ -60,3 +60,31 @@ fn the_page_keeps_the_running_accounts_and_the_owner_seats_of_the_list() {
         "reason: owner_seats_dropped"
     );
 }
+
+/// Andy 12-15 (via 9ad07): the order is the only rule, so the page says no account is put first
+/// or taken back on its own: the card says the next account is used for now and new AIs go back
+/// to the one ranked above once it frees; the 帳號接力 note reads `ahead_earliest_reset`.
+#[test]
+fn the_page_says_the_order_is_the_only_rule() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/web/dist/ws.js");
+    let js = std::fs::read_to_string(p).unwrap();
+    for gone in [
+        "自動切回",
+        "自動提升",
+        "auto-reclaims",
+        "自動昇格",
+        "oauth_earliest_reset",
+    ] {
+        assert!(!js.contains(gone), "reason: old_rule_said {gone}");
+    }
+    assert_eq!(
+        js.matches("relayFoot: '排在前面的恢復後，新開的 AI 會回到它；已在跑的不換。順序只有你按「存順序」才會變'")
+            .count(),
+        2,
+        "reason: new_rule_not_said"
+    );
+    assert!(
+        js.contains("Number(P.ahead_earliest_reset) > nowS"),
+        "reason: ahead_reset_not_read"
+    );
+}

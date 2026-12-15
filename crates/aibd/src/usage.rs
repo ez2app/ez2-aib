@@ -438,7 +438,8 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
                         // 用量上限 §2A: aibd's own reading of the turn's end (afb95 2A M1)
                         crate::account_relay::turn_ended(sid, Some(txt.unwrap_or_default()));
                     } else {
-                        crate::account_relay::promote_on_success(sid);
+                        // Andy 12-15: a turn that went well moves no order (the order is the
+                        // only rule; only the owner's 存順序 moves it)
                         crate::account_relay::turn_ended(sid, None);
                     }
                 }
