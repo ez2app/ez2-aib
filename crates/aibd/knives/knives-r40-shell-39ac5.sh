@@ -45,7 +45,7 @@ k r40-data.js "if (e && e.status === 401) {" "if (e && e.status === 999) {"
 w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS ws.js: $1" >&2; }; }
-w "        if (await r40Go()) return; //" "        if (false && await r40Go()) return; //"
+w "        if (await r40Go(st)) return; //" "        if (false && await r40Go(st)) return; //"
 # RS17 正式版配好又留在舊畫面(回到 12-15 只認 ?to=r40 的寫法;39ac5 12-16 Andy 要正式版也進新畫面)(r40_go_rule)
 w "    location.replace('/r40/shell.html');" "    if (new URLSearchParams(location.search || '').get('to') !== 'r40') return false; location.replace('/r40/shell.html');"
 # RS115 用戶資料夾頁的配對也被帶去新畫面(新畫面讀不到它要的資料)(r40_go_rule)
