@@ -49,6 +49,10 @@ w "for (const x of m.addedNodes) PERF.nodes += 1 + (x.getElementsByTagName ? x.g
 w " && o.outerHTML === o.__l) continue;" ") continue;"
 # TP20 共同對話又先把全部列組成 HTML 再交 tlCap 切(shared_rows_lazy)
 w "        return () => r.mk(open); // 交函式給 tlCap" "        return r.mk(open); // 交函式給 tlCap"
+# TP21 往上看時重畫,不把畫面最上面那一則放回原位(tl_reading_up_anchor_and_new_count / tl_kept_no_scroll_write)
+w "    if (Math.abs(d) >= 1) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }" "    if (false) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }"
+# TP22 「回到最新」不寫新進來幾則(tl_reading_up_anchor_and_new_count)
+w "w = n > 0 ? uiW('tl_new').replace('{n}', n) : uiW('tl_end');" "w = uiW('tl_end');"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \
