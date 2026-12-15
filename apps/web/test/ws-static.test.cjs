@@ -14523,6 +14523,36 @@ lateChecks.push((async () => {
     bq.window = bq; vm.createContext(bq); vm.runInContext(ss, bq); const T = bq.r40set._t;
     for (let i = 0; i < 6; i++) T.aqHeard(i ? 'quit' : 'maybe'); await tick();
     ok(n === 1 && T.Q.asking === true && T.Q.heard === 'quit', 'reason: r40_set_quit_once ' + JSON.stringify([n, T.Q.asking, T.Q.heard])); }
+  // 版面與天氣城市存 aibd 的頁面設定(page_prefs chatbar / wx;9ad07 12-16):讀得到才走新路;revision 0 又是空的 ⇒ 搬瀏覽器那份一次、刪 key;之後不寫瀏覽器;舊 aibd 照舊存瀏覽器;409 重讀
+  { const wj = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.js'), 'utf8'), a = wj.indexOf('  const DEF = () =>'), b = wj.indexOf('  window.__r40Widgets.place = place;'), c = wj.indexOf('  const WXK = '), d = wj.indexOf('  const wxPlace = () =>');
+    const mk = (srv, store) => { const sent = [], removed = [], set = [];
+      const box = { KEY: 'aib.r40.chatbar', paint: () => {}, console: { warn: () => {} }, Promise, Object, JSON, Number, Array, String, Error,
+        localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { set.push(k); store[k] = v; }, removeItem: (k) => { removed.push(k); delete store[k]; } },
+        get: async (u) => { const n = u.split('/').pop(); if (!srv[n]) throw Object.assign(new Error('HTTP 404'), { status: 404 }); return { name: n, value: srv[n].value, revision: srv[n].rev }; },
+        post: async (u, body) => { sent.push(JSON.stringify(body)); const S = srv[body.name]; if (S.busy) { S.busy--; S.rev++; throw Object.assign(new Error('HTTP 409'), { status: 409 }); } if (body.expected_revision !== S.rev) throw Object.assign(new Error('HTTP 409'), { status: 409 }); S.rev++; S.value = body.value; return { revision: S.rev }; } };
+      vm.createContext(box); vm.runInContext(wj.slice(a, b) + wj.slice(c, d) + '\nthis.P = P; this.place = place; this.cbLoad = cbLoad; this.wxLoad = wxLoad; this.wxSet = wxSet; this.WXP = WXP; this.PF = PF;', box);
+      return Object.assign(box, { sent, removed, set, store }); };
+    const OLD = JSON.stringify({ v: 2, fix: ['calendar'], line: ['g:mem'], open: true });
+    // 1 新 aibd、還沒設過:搬一次、刪 key;之後改只送 prefs_set
+    const s1 = { chatbar: { value: {}, rev: 0 }, wx: { value: {}, rev: 0 } };
+    const n1 = mk(s1, { 'aib.r40.chatbar': OLD, 'ez2.wx.place': '臺南市' }); await n1.cbLoad(); await n1.wxLoad();
+    n1.place('g:disk', 'fix', 0); n1.wxSet('auto', '高雄市'); await n1.PF.chatbar.q; await n1.PF.wx.q;
+    // 2 舊 aibd:照舊存瀏覽器,key 不刪
+    const n2 = mk({}, { 'aib.r40.chatbar': OLD }); await n2.cbLoad(); await n2.wxLoad(); n2.place('g:disk', 'fix', 0); n2.wxSet('place', '臺中市');
+    // 3 aibd 已經有了(別台搬過):用 aibd 的,刪掉這台的舊 key
+    const s3 = { chatbar: { value: { fix: ['nixie-clock'], line: [], open: false }, rev: 4 }, wx: { value: { place: '花蓮縣', auto: null }, rev: 2 } };
+    const n3 = mk(s3, { 'aib.r40.chatbar': OLD, 'ez2.wx.auto': '臺北市' }); await n3.cbLoad(); await n3.wxLoad();
+    // 4 搬的時候 409(別的分頁先搬了):照 aibd 的;存的時候 409:重讀 revision 再送一次
+    const s4 = { chatbar: { value: {}, rev: 0 }, wx: { value: {}, rev: 0 } };
+    const n4 = mk(s4, { 'aib.r40.chatbar': OLD }); s4.chatbar.busy = 1; const g4 = n4.get; n4.get = async (u) => { const r = await g4(u); if (s4.chatbar.rev === 1) r.value = { fix: ['g:cpu'], line: [], open: false }; return r; };
+    await n4.cbLoad(); const p4 = n4.P.fix.join(); s4.chatbar.busy = 1; n4.place('calendar', 'fix', 0); await n4.PF.chatbar.q;
+    ok(n1.sent[0] === JSON.stringify({ type: 'prefs_set', name: 'chatbar', expected_revision: 0, value: { fix: ['calendar'], line: ['g:mem'], open: true } }) && n1.sent[1] === JSON.stringify({ type: 'prefs_set', name: 'wx', expected_revision: 0, value: { place: '臺南市', auto: null } })
+      && n1.removed.includes('aib.r40.chatbar') && n1.removed.includes('ez2.wx.place') && n1.removed.includes('ez2.wx.auto') && !Object.keys(n1.store).length && n1.set.length === 0
+      && n1.sent[2] === JSON.stringify({ type: 'prefs_set', name: 'chatbar', expected_revision: 1, value: { fix: ['g:disk', 'calendar'], line: ['g:mem'], open: true } }) && n1.sent[3] === JSON.stringify({ type: 'prefs_set', name: 'wx', expected_revision: 1, value: { place: '臺南市', auto: '高雄市' } })
+      && n2.sent.length === 0 && n2.removed.length === 0 && n2.set.includes('aib.r40.chatbar') && n2.set.includes('ez2.wx.place') && n2.PF.chatbar.srv === false
+      && n3.sent.length === 0 && n3.P.fix.join() === 'nixie-clock' && n3.WXP.place === '花蓮縣' && n3.WXP.auto === null && n3.removed.includes('aib.r40.chatbar') && n3.removed.includes('ez2.wx.auto')
+      && p4 === 'g:cpu' && n4.removed.includes('aib.r40.chatbar') && n4.sent.length === 3 && JSON.parse(n4.sent[2]).expected_revision === 2 && n4.set.length === 0, 'reason: r40_widget_prefs_aibd ' + JSON.stringify([n1.sent, n1.removed, n1.set, n2.sent, n2.set, n3.sent, n3.removed, p4, n4.sent]));
+    ok(!/localStorage\.setItem\(/.test(wj.replace(/if \(PF\.chatbar\.srv\) return pfSave[^;]*;\s*try \{ localStorage\.setItem\(KEY/, '').replace(/if \(PF\.wx\.srv\) return pfSave[^;]*;\s*try \{ localStorage\.setItem\(WXK/, '')), 'reason: r40_widget_prefs_one_writer'); }
   // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
   { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
     const ks = Object.keys(P4['zh-TW'] || {}).sort().join();

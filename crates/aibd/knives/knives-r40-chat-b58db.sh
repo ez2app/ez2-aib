@@ -486,3 +486,15 @@ k r40/widgets/r40-badge.js "await open(W.old ? STREAM_OLD : STREAM_NEW)" "await 
 k r40/widgets/r40-badge.js "STREAM_NEW = '/api/v1/events/stream?cursor=9007199254740991&types=seat.watch'" "STREAM_NEW = '/api/v1/events/stream?types=seat.watch&from=now'"
 # CK243 卡住提醒自己讀時鐘(r40_stuck_no_own_timer;規格 r6 §2.3,aeb5c 測試座)
 k r40/widgets/stuck-alert/stuck-alert.js "if (now) last = now; now = last;" "now = now || Date.now();"
+# CK244 搬到 aibd 之後沒刪瀏覽器的 key(r40_widget_prefs_aibd;9ad07 12-16 page_prefs chatbar / wx)
+k r40/widgets/r40-widgets.js "try { await pfPut(n, was); take(was); lsDrop(keys); }" "try { await pfPut(n, was); take(was); }"
+# CK245 新 aibd 版面還寫 localStorage(r40_widget_prefs_aibd)
+k r40/widgets/r40-widgets.js "const save = () => { if (PF.chatbar.srv) return pfSave(" "const save = () => { if (false) return pfSave("
+# CK246 新 aibd 天氣城市還寫 localStorage(r40_widget_prefs_aibd)
+k r40/widgets/r40-widgets.js "WXP[k] = id; if (PF.wx.srv) return pfSave(" "WXP[k] = id; if (false) return pfSave("
+# CK247 aibd 已經有了,這台的舊 key 沒刪(r40_widget_prefs_aibd)
+k r40/widgets/r40-widgets.js "{ take(j.value); lsDrop(keys); return true; }" "{ take(j.value); return true; }"
+# CK248 存的時候 409 沒重讀 revision(r40_widget_prefs_aibd)
+k r40/widgets/r40-widgets.js "F.rev = (await pfGet(n)).revision; return pfPut(n, value);" "throw e;"
+# CK249 讀不到(舊 aibd)也當成新路,不存瀏覽器(r40_widget_prefs_aibd)
+k r40/widgets/r40-widgets.js "try { j = await pfGet(n); } catch (e) { return false; }" "try { j = await pfGet(n); } catch (e) { j = { value: {}, revision: 0 }; }"

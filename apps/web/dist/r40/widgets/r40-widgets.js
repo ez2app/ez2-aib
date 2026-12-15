@@ -6,7 +6,9 @@
    - CPU / 記憶體 / 空間 / 熱度就是曲線那幾格(小橫條 + 數字),各只出現一次;讀不到數字的(後端沒給)先不出現,有值才出現
    - 收起時,收合裡到警戒的小工具自己亮到固定段
    - 格子從面板拖到「|」左右兩段(pointer 事件,不用 HTML5 拖放,三家瀏覽器一樣);條上的格子可拖著排順序、換段、拖回面板或按 × 拿掉
-   - 設定存這台瀏覽器(localStorage aib.r40.chatbar,v 2;舊的格式照預設),重整後還在
+   - 設定存 aibd 的頁面設定 chatbar(page_prefs;9ad07 12-16,18992):GET /api/v1/prefs/chatbar 讀得到才走這條,prefs_set 帶 expected_revision、409 重讀再送;
+     讀到 revision 0 又是空的 ⇒ 把這台瀏覽器的 aib.r40.chatbar 搬過去一次、刪掉那個 key;之後不再寫瀏覽器。舊 aibd(讀不到)⇒ 照舊存這台瀏覽器(v 2;舊的格式照預設)
+   - 天氣城市(ez2.wx.place 手選的 / ez2.wx.auto 定位挑最近的)同一個做法,名字 wx:{place, auto};只存城市代號,座標不出瀏覽器
    燈管時鐘(nixie-tick.js / nixie.css)、萬年行事曆(calendar.js / calendar.css)由 apps/web/tools/r40-widgets.mjs 從艦長室照搬 */
 (function () {
   'use strict';
@@ -55,8 +57,34 @@
   // v 2(Andy 12-15 合併成一條):fix = 「|」右邊固定、line = 左邊收合、open = 箭頭展開著;舊格式(fix = 標題右邊那段)不搬,照預設
   const DEF = () => ({ v: 2, fix: ['g:mem', 'g:disk'], line: ['nixie-clock', 'calendar', 'g:cpu', 'g:temp'], open: false });
   const one = (L) => [...new Set(L.map((x) => (x === 'temperature' ? 'g:temp' : x)))]; // 以前的 🌡 溫度小工具併進曲線那格溫度
-  const P = (() => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); if (v && v.v === 2 && Array.isArray(v.fix) && Array.isArray(v.line)) { const fix = one(v.fix.filter((x) => typeof x === 'string')); return { v: 2, fix, line: one(v.line.filter((x) => typeof x === 'string')).filter((x) => !fix.includes(x)), open: v.open === true }; } } catch (e) { /* 壞了照預設 */ } return DEF(); })();
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ v: 2, fix: P.fix, line: P.line, open: P.open })); } catch (e) { /* 存不了:這次有效 */ } };
+  // 照規矩整理一份(瀏覽器存的 {v:2,…} 跟 aibd 存的 {fix, line, open} 同一支);不像樣 ⇒ null
+  const norm = (v) => { if (!v || !Array.isArray(v.fix) || !Array.isArray(v.line)) return null; const fix = one(v.fix.filter((x) => typeof x === 'string')); return { v: 2, fix, line: one(v.line.filter((x) => typeof x === 'string')).filter((x) => !fix.includes(x)), open: v.open === true }; };
+  const lsOld = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); return v && v.v === 2 ? norm(v) : null; } catch (e) { return null; } }; // 壞了 / 舊格式 ⇒ 照預設
+  const P = lsOld() || DEF();
+
+  /* ---------- 頁面設定存 aibd(page_prefs;照 r40-data pinLoad / pinSave) ---------- */
+  const PF = { chatbar: { rev: 0, srv: false, q: Promise.resolve() }, wx: { rev: 0, srv: false, q: Promise.resolve() } };
+  const pfGet = (n) => get('/api/v1/prefs/' + n).then((j) => { if (!j || j.name !== n || !j.value || typeof j.value !== 'object' || Array.isArray(j.value) || !Number.isFinite(j.revision)) throw new Error('prefs ' + n); return j; });
+  const pfPut = (n, value) => post('/api/v1/act', { type: 'prefs_set', name: n, expected_revision: PF[n].rev, value }).then((r) => { PF[n].rev = Number(r && r.revision) || PF[n].rev + 1; });
+  const lsDrop = (keys) => { for (const k of keys) try { localStorage.removeItem(k); } catch (e) { /* 刪不了:下次再刪 */ } };
+  // 存:照順序一筆一筆送;409(別的分頁改過)⇒ 重讀 revision 再送這一頁的(本人剛按的為準)
+  function pfSave(n, value) {
+    const F = PF[n];
+    F.q = F.q.then(() => pfPut(n, value)).catch(async (e) => { if (e.status !== 409) throw e; F.rev = (await pfGet(n)).revision; return pfPut(n, value); }).catch((e) => console.warn('r40: 設定沒存進 AIB', n, e));
+  }
+  // 讀:讀不到(舊 aibd / 不認得這個名字)⇒ false,照舊用瀏覽器;revision 0 又是空的 ⇒ 搬瀏覽器那份過去(409 = 別的分頁搬過了,照 aibd 的),搬完刪 key
+  async function pfLoad(n, keys, old, take) {
+    const F = PF[n]; let j; try { j = await pfGet(n); } catch (e) { return false; }
+    F.srv = true; F.rev = j.revision;
+    if (j.revision || Object.keys(j.value).length) { take(j.value); lsDrop(keys); return true; }
+    const was = old(); if (!was) { lsDrop(keys); return true; }
+    try { await pfPut(n, was); take(was); lsDrop(keys); } catch (e) {
+      if (e.status === 409) { try { const k = await pfGet(n); F.rev = k.revision; take(k.value); lsDrop(keys); } catch (x) { take(was); } } else take(was); // 存不進去(403 等):這一頁先照舊的,key 留著下次再搬
+    }
+    return true;
+  }
+  const save = () => { if (PF.chatbar.srv) return pfSave('chatbar', { fix: P.fix.slice(), line: P.line.slice(), open: P.open }); try { localStorage.setItem(KEY, JSON.stringify({ v: 2, fix: P.fix, line: P.line, open: P.open })); } catch (e) { /* 存不了:這次有效 */ } };
+  const cbLoad = () => pfLoad('chatbar', [KEY], () => { const o = lsOld(); return o && { fix: o.fix, line: o.line, open: o.open }; }, (v) => { const n = norm(v); if (n) { Object.assign(P, n); paint(); } });
   const where = (id) => (P.fix.includes(id) ? 'fix' : P.line.includes(id) ? 'line' : '');
   function place(id, to, at) {
     P.fix = P.fix.filter((x) => x !== id); P.line = P.line.filter((x) => x !== id);
@@ -178,13 +206,19 @@
   const wxGet = (rg, pl) => get(WX_PATH + '?region=' + encodeURIComponent(rg) + '&place=' + encodeURIComponent(pl)).then((d) => { if (!d || d.code || !d.days) throw d || {}; return d; });
   const wxProbe = () => (WXOK !== null || !window.WX ? Promise.resolve() : get(WX_PATH + '?region=TW&place=' + encodeURIComponent(wxPlace() || '臺北市')).then(() => { WXOK = true; }, (e) => { WXOK = !(e && e.status === 404); }));
   // 下面兩支照搬艦長室 index.html(wxPlace / wxDetect)
-  const wxPlace = () => { try { return localStorage.getItem('ez2.wx.place') || localStorage.getItem('ez2.wx.auto') || undefined; } catch (e) { return undefined; } };   // 手選的優先,再來是上次自動偵測到的
+  const WXK = ['ez2.wx.place', 'ez2.wx.auto'];
+  const wxLs = () => { const o = {}; try { o.place = localStorage.getItem(WXK[0]) || null; o.auto = localStorage.getItem(WXK[1]) || null; } catch (e) { o.place = o.auto = null; } return o; };
+  const WXP = wxLs(); // 這一頁用的那份;aibd 有就換成 aibd 的
+  const wxStr = (v) => (typeof v === 'string' && v ? v : null);
+  const wxSet = (k, id) => { WXP[k] = id; if (PF.wx.srv) return pfSave('wx', { place: WXP.place, auto: WXP.auto }); try { localStorage.setItem(WXK[k === 'place' ? 0 : 1], id); } catch (e) { /* 存不了:這次有效 */ } };
+  const wxLoad = () => pfLoad('wx', WXK, () => { const o = wxLs(); return o.place || o.auto ? o : null; }, (v) => { WXP.place = wxStr(v.place); WXP.auto = wxStr(v.auto); });
+  const wxPlace = () => WXP.place || WXP.auto || undefined;   // 手選的優先,再來是上次自動偵測到的
   function wxDetect(panel, region) {   // 沒手選過 ⇒ 問瀏覽器定位、挑最近的城市;座標只在這台瀏覽器算,伺服器只收到城市代號
-    const PL = (window.WX && window.WX.PLACES[region]) || []; let manual = null; try { manual = localStorage.getItem('ez2.wx.place'); } catch (e) { /* 沒有 */ }
+    const PL = (window.WX && window.WX.PLACES[region]) || []; const manual = WXP.place;
     if ((manual && PL.some((p) => p.id === manual)) || !navigator.geolocation || !PL.some((p) => p.lat != null)) return;
     navigator.geolocation.getCurrentPosition((pos) => { const a = pos.coords.latitude, o = pos.coords.longitude; let best = null, bd = 25;   // 離最近的城市超過約 5 度(人在別國)⇒ 不換
       for (const p of PL) if (p.lat != null) { const d = (p.lat - a) ** 2 + ((p.lon - o) * Math.cos(a * Math.PI / 180)) ** 2; if (d < bd) { bd = d; best = p; } }
-      if (!best) return; try { localStorage.setItem('ez2.wx.auto', best.id); } catch (e) { /* 存不了 */ } if (calPanel === panel && panel.place) panel.place(best.id); }, () => {}, { maximumAge: 6 * 3600 * 1000, timeout: 10000 }); }
+      if (!best) return; wxSet('auto', best.id); if (calPanel === panel && panel.place) panel.place(best.id); }, () => {}, { maximumAge: 6 * 3600 * 1000, timeout: 10000 }); }
   // 帳號恢復日(Andy 12-15 行事曆定稿):acct_list 每組的 limited_until(到上限的那組什麼時候放出來,含 18992 讀到的 regain access on 日期)
   // ⇒ 那天標 🔑「<帳號> 恢復 · 時:分」;有 Key 帳號時每月 1 號標「Key 每月用量歸零」。其他(幾位 AI 在做、本週走完幾項)後台還沒有按日讀的口:不放、不寫假數字
   const PVN = { claude: 'Claude', codex: 'Codex', grok: 'Grok', copilot: 'Copilot', agy: 'Antigravity', gemini: 'Gemini' };
@@ -227,7 +261,7 @@
     // mark / detail / footFold / after:r40-widgets.mjs 的 C4–C6(🔑 恢復日、點日子的當天紀錄、底部一行可展開、右下今天 / 本週)
     calPanel = window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,
       weather: window.WX && WXOK ? wxGet : undefined,
-      place: wxPlace(), onPlace: (id) => { try { localStorage.setItem('ez2.wx.place', id); } catch (e) { /* 存不了:這次有效 */ } },
+      place: wxPlace(), onPlace: (id) => wxSet('place', id),
       mark: calMarks, detail: calDetail, footFold: ['紅字 = 台灣放假日;節氣、農曆依香港天文台。', '看完整說明'], after: calSide });
     if (window.WX && WXOK && window.CALENDAR.regionOf) wxDetect(calPanel, window.CALENDAR.regionOf('zh-TW'));
     calBox.addEventListener('pointerdown', (e) => { if (e.target === calBox) calClose(); });
@@ -239,6 +273,7 @@
     const gf = gs.querySelector('.gf'); gs.insertBefore(arrow, gf ? gf.nextSibling : gs.firstChild); // 原本的 ＞(只收曲線)由這條的箭頭取代,css 把它收起來
     arrow.after(lineEl, bar, fixEl, add);
     paint(); addEventListener('resize', paint);
+    cbLoad(); wxLoad(); // aibd 存著的版面與天氣城市(舊 aibd ⇒ 照舊用這台瀏覽器的)
     if (window.ResizeObserver) { const hd = window.__dlg && window.__dlg.hd, ro = new ResizeObserver(() => fit(gs)); if (hd) ro.observe(hd); } // 分頁一開始藏著(寬 0)⇒ 露出來時重算收合段多寬
     setInterval(() => { if (!document.hidden) paint(); }, 2000); // 曲線格有沒有數字、溫度、警戒都會變;paint 只搬有變的格子
     // 主機列等其他插槽(外掛規格 v1 §2):r40-slots.js 帶 ctx,主機外掛 widgets/aib-host/ 由它載
