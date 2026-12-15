@@ -4320,11 +4320,21 @@ jobs:
           AIB_KNIFE_LEDGER_FILE: ${{ runner.temp }}/knife-ledger/ledger.jsonl
           AIB_KNIFE_BASELINE_CACHE_FILE: ${{ runner.temp }}/knife-ledger/baseline.cache
           AIB_KNIFE_PROGRESS_FILE: ${{ runner.temp }}/knife-ledger/latest-progress.json
+          AIB_KNIFE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          AIB_KNIFE_USE_LLD: ${{ vars.AIB_KNIFE_USE_LLD || 'on' }}
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
           umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+          if [ "${AIB_KNIFE_USE_LLD:-on}" != "off" ]; then
+            if ! command -v ld.lld >/dev/null 2>&1; then
+              sudo apt-get update -qq >/dev/null 2>&1 && sudo apt-get install -y -qq lld >/dev/null 2>&1 || true
+            fi
+            if command -v ld.lld >/dev/null 2>&1; then
+              export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-fuse-ld=lld"
+            fi
+          fi
           # 519d0 11-20: the runner image in the summary, so an image change shows at a glance (#865 seat_input)
           echo "crate knives $AIB_KNIVES_SHARD on ${ImageOS:-?} ${ImageVersion:-?} ($RUNNER_NAME)" >> "$GITHUB_STEP_SUMMARY"
           # Shards by time (Andy 11-22): each cell makes the same plan from the scripts that run here and the
@@ -4544,6 +4554,7 @@ jobs:
           AIB_KNIFE_LEDGER_FILE: ${{ runner.temp }}/knife-ledger/ledger.jsonl
           AIB_KNIFE_BASELINE_CACHE_FILE: ${{ runner.temp }}/knife-ledger/baseline.cache
           AIB_KNIFE_PROGRESS_FILE: ${{ runner.temp }}/knife-ledger/latest-progress.json
+          AIB_KNIFE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
           CARGO_INCREMENTAL: "1"
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"

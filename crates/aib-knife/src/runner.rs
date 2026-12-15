@@ -930,6 +930,10 @@ fn run_worker_batch(
         put_in(&place, &target_path, mutated.as_bytes())
             .map_err(|e| format!("write mutated {}: {e}", k.file))?;
 
+        let ckey_for_flight = crate_key_for(&k.file);
+        if ledger.cfg.is_active() {
+            ledger.set_in_flight(uid, &k.name, &ckey_for_flight, &tree_hash);
+        }
         let t0 = Instant::now();
         let run_res = place.run(&cmd, timeout_s);
         let (held, restore_ok) = match &place {
@@ -944,7 +948,15 @@ fn run_worker_batch(
                 (held, back)
             }
         };
-        go_on()?;
+        if let Err(e) = go_on() {
+            if ledger.cfg.is_active() {
+                ledger.record_in_flight_timeout(t0.elapsed().as_secs_f64());
+            }
+            return Err(e);
+        }
+        if ledger.cfg.is_active() {
+            ledger.clear_in_flight();
+        }
 
         let run = match run_res {
             Ok(r) => r,
