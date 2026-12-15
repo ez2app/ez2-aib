@@ -10,6 +10,10 @@ publish = false
 [dependencies]
 serde_json = "1"
 
+# afb95 REVIEW-rules-l1 M1: the disk IO back to the default at start (xtask SYS_ALLOWED)
+[target.'cfg(target_os = "macos")'.dependencies]
+aib-sys = { path = "../aib-sys" }
+
 [dev-dependencies]
 tempfile = "3"
 

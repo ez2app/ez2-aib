@@ -73,6 +73,18 @@ kr '    if !crate::owner_ok::approved_for(ticket, &ask) {' \
 kr '        name_words(c["name"].as_str()?)?;' \
    '        let _ = name_words(c["name"].as_str()?); // knife' \
    the_window_says_every_change_whole_or_nothing_is_asked RL14
+# RL15 sheetguard runs with its seat's throttled disk IO (afb95 REVIEW-rules-l1 M1)
+python3 -I scripts/knife.py crates/aib-seathook/src/main.rs \
+   '    let _ = aib_sys::background::io_default_self();' \
+   '    let _ = aib_sys::background::io_default_self as fn() -> bool; // knife' \
+   --expect-fail sheetguard_takes_its_disk_io_back_when_its_seat_is_throttled \
+   -- cargo test -p aib-seathook --locked --test io_policy || miss RL15
+# RL16 the nice level leaves the disk IO alone (afb95 N4)
+python3 -I scripts/knife.py "$BG" \
+   '        let _ = setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE);' \
+   '        let _ = setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE - IOPOL_THROTTLE); // knife' \
+   --expect-fail sheetguard_takes_its_disk_io_back_when_its_seat_is_throttled \
+   -- cargo test -p aib-seathook --locked --test io_policy || miss RL16
 # RL10 a user folder page or a carried pairing changes the rules
 python3 -I scripts/knife.py "$SI" \
    '            let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;' \

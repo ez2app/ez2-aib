@@ -397,6 +397,7 @@ dependencies = [
 name = "aib-seathook"
 version = "0.2.0-preview.21"
 dependencies = [
+ "aib-sys",
  "serde_json",
  "tempfile",
 ]

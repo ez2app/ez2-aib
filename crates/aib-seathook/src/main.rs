@@ -362,7 +362,22 @@ fn sheetguard(rest: &[String]) -> i32 {
 }
 
 fn main() {
+    // afb95 REVIEW-rules-l1-cc3675ea8a M1: a seat started under L1 throttles its disk IO, and
+    // this guard runs in it with 10 s; it takes its own IO back first (the nice value stays)
+    #[cfg(target_os = "macos")]
+    let io_at_start = aib_sys::background::io_policy_self();
+    #[cfg(target_os = "macos")]
+    let _ = aib_sys::background::io_default_self();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "macos")]
+    if args.first().map(String::as_str) == Some("io-policy") {
+        // hidden: what the IO policy was at start and is now (tests/io_policy.rs)
+        println!(
+            "start={io_at_start} now={}",
+            aib_sys::background::io_policy_self()
+        );
+        std::process::exit(0);
+    }
     let rc = match args.split_first() {
         Some((cmd, rest)) if cmd == "pre-push" => pre_push(rest),
         Some((cmd, rest)) if cmd == "install-pre-push" => install(rest),
