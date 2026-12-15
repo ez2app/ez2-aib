@@ -51,6 +51,10 @@ fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
 /// What was kept: the icon's SHA-256 and both copies' lengths.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Kept {
@@ -69,20 +73,39 @@ pub fn keep(
         Ok(c) => c,
         Err(r) => return Ok(Err(r)),
     };
-    let sha: String = sha2::Sha256::digest(c.moving.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let sha = hex(&sha2::Sha256::digest(c.moving.as_bytes()));
     crate::platform::create_private_dir(dir)?;
     let _ = crate::folders::mark(dir);
-    crate::platform::write_private_file(&dir.join(format!("{sha}.still.svg")), c.still.as_bytes())?;
-    crate::platform::write_private_file(&dir.join(format!("{sha}.svg")), c.moving.as_bytes())?;
+    put_once(&dir.join(format!("{sha}.still.svg")), c.still.as_bytes())?;
+    put_once(&dir.join(format!("{sha}.svg")), c.moving.as_bytes())?;
     Ok(Ok(Kept {
         sha,
         bytes: c.moving.len(),
         still_bytes: c.still.len(),
         dropped: c.dropped,
     }))
+}
+
+/// Write `bytes` at `p`, owner only, unless something is there (9ad07 12-16, page_prefs' rule):
+/// the same bytes are left as they are; anything else (a broken copy, a link) is left too and the
+/// write refused, `AlreadyExists`.
+fn put_once(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(p) {
+        Ok(m) => {
+            if m.is_file() && std::fs::read(p)? == bytes {
+                Ok(())
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "a kept icon file is not what aibd wrote",
+                ))
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            crate::platform::write_private_file(p, bytes)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// The `h:` ids `ai_slots` names now.
@@ -187,6 +210,11 @@ pub async fn put_act(st: AppState, body: Value) -> Response {
             })),
         )
             .into_response(),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "icon_file_broken",
+            "a kept icon file is not what aibd wrote; it is left as it is",
+        ),
         _ => refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal",
@@ -229,6 +257,14 @@ pub async fn read(
     let Ok(Ok(b)) = tokio::task::spawn_blocking(move || std::fs::read(file)).await else {
         return refuse(StatusCode::NOT_FOUND, "slot_icon_not_found", "no such icon");
     };
+    // the moving copy is named by its SHA-256: one that is not is not given
+    if !still && hex(&sha2::Sha256::digest(&b)) != sha {
+        return refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "icon_file_broken",
+            "the kept icon file is not what aibd wrote",
+        );
+    }
     use axum::http::header;
     (
         StatusCode::OK,
@@ -274,6 +310,21 @@ mod tests {
         );
         assert_eq!((k.bytes, k.still_bytes), (moving.len(), still.len()));
         assert_eq!(k.dropped, vec!["element script".to_string()]);
+        // kept again: the same bytes are left; a file not aibd's is left and the keep refused
+        assert_eq!(keep(&dir, ICON.as_bytes()).unwrap().unwrap().sha, k.sha);
+        let moving_file = dir.join(format!("{}.svg", k.sha));
+        std::fs::write(&moving_file, b"broken").unwrap();
+        let e = keep(&dir, ICON.as_bytes()).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            std::io::ErrorKind::AlreadyExists,
+            "reason: broken_overwritten"
+        );
+        assert_eq!(
+            std::fs::read(&moving_file).unwrap(),
+            b"broken",
+            "reason: broken_overwritten"
+        );
         let r = keep(&dir, b"<html></html>").unwrap();
         assert_eq!(r, Err(crate::svg_clean::Refused("not_svg")));
         assert_eq!(

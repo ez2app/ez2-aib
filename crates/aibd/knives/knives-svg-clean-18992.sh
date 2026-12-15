@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# VG1–VG12 (9ad07 DESIGN-r40-ai-slots §9, 12-16): the slot icons' SVG cleaner keeps an icon only
+# VG1–VG13 (9ad07 DESIGN-r40-ai-slots §9, 12-16): the slot icons' SVG cleaner keeps an icon only
 # as it writes it: no script, no on…, no foreignObject, no link out, no @import, no DOCTYPE, SMIL
 # on a listed attribute only; the still copy does not move. Run from the repo root; -eo pipefail
 # like GitHub's `shell: bash`.
@@ -57,3 +57,7 @@ sv '        if still {' \
 sv '        let css = if still { without_motion(&css) } else { css };' \
    '        let css = if still && false { without_motion(&css) } else { css };' \
    the_still_copy_does_not_move
+# VG13 (9ad07 12-16 (1)) a SMIL value is not read for url() / javascript: (red on kept smil_to_url)
+sv '            && value_ok(v)' \
+   '            && (value_ok(v) || matches!(k.as_str(), "values" | "from" | "to" | "by"))' \
+   what_runs_or_loads_is_taken_out

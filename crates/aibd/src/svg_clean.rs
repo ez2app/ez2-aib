@@ -792,6 +792,22 @@ mod tests {
                 r##"<use xlink:href="#a"><animate attributeName="xlink:href" values="https://evil.example/s.svg#x" dur="1s"/></use>"##,
                 "evil",
             ),
+            // 9ad07 12-16 (1): a SMIL value is read as any other
+            (
+                "smil_to_url",
+                r#"<set attributeName="fill" to="url(https://evil.example/p)"/>"#,
+                "evil",
+            ),
+            (
+                "smil_from_js",
+                r#"<animate attributeName="fill" from="javascript:x" to="red" dur="1s"/>"#,
+                "javascript",
+            ),
+            (
+                "smil_by_url",
+                r#"<animate attributeName="fill" by="url(//evil.example/p)" dur="1s"/>"#,
+                "evil",
+            ),
             (
                 "js_value",
                 r#"<animate attributeName="fill" values="javascript:alert(1)" dur="1s"/>"#,

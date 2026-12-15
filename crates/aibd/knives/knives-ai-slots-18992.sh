@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# AJ1–AJ10 (9ad07 DESIGN-r40-ai-slots §6 / §9, 39ac5 12-16): a slot's own icon is kept as the
+# AJ1–AJ11 (9ad07 DESIGN-r40-ai-slots §6 / §9, 39ac5 12-16): a slot's own icon is kept as the
 # cleaner writes it, from the built-in page in this pairing only, read by it and a carried
 # pairing's page only; ai_slots takes its shape only. Run from the repo root; -eo pipefail like
 # GitHub's `shell: bash`.
@@ -28,8 +28,8 @@ it slot_icons.rs '    if page.preview || crate::seat_input::held_as_user_page(&p
 it slot_icons.rs '        Some(s) => (s, true),' \
    '        Some(s) => (s, false),'
 # AJ5 the icon is kept as it was given (red on kept_as_given)
-si '    crate::platform::write_private_file(&dir.join(format!("{sha}.svg")), c.moving.as_bytes())?;' \
-   '    crate::platform::write_private_file(&dir.join(format!("{sha}.svg")), svg)?;' \
+si '    put_once(&dir.join(format!("{sha}.svg")), c.moving.as_bytes())?;' \
+   '    put_once(&dir.join(format!("{sha}.svg")), svg)?;' \
    an_icon_is_kept_as_cleaned_in_two_copies
 # AJ6 an icon ai_slots names is pruned (red on pruned_wrong)
 si '        .filter(|(_, s)| !held.contains(s))' \
@@ -47,3 +47,7 @@ pp '    if slots.len() > SLOTS_MAX {' \
 # AJ10 a name counted in bytes (red on good_refused: 8 characters of 3 bytes)
 pp '            (1..=SLOT_NAME_MAX).contains(&n.chars().count()) && !n.chars().any(char::is_control)' \
    '            (1..=SLOT_NAME_MAX).contains(&n.len()) && !n.chars().any(char::is_control)'
+# AJ11 (9ad07 12-16 (2)) a kept icon file not aibd's is written over (red on broken_overwritten)
+si '            if m.is_file() && std::fs::read(p)? == bytes {' \
+   '            if m.is_file() && (std::fs::read(p)? == bytes || true) {' \
+   an_icon_is_kept_as_cleaned_in_two_copies
