@@ -1,0 +1,537 @@
+{
+ "_": "測試座 卡住提醒情境(aeb5c 12-16)。fact 欄位照 18992 12-16 對齊的 seat.watch@1(crates/aibd/src/seat_watch.rs Fact,頭 921218b116;本檔沒對過原始碼，見交件沒驗)。hosts 的形狀是暫擬。at 是開始後幾分幾秒。",
+ "scenarios": [
+  {
+   "name": "s1_quiet_lights_after_the_threshold_with_how_long",
+   "note": "在跑、20 分鐘門檻;19 分不亮,21 分亮「21 分鐘沒有輸出」",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [],
+   "checks": [
+    {
+     "at": "19:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    },
+    {
+     "at": "21:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": "quiet",
+     "minutes": 21
+    }
+   ]
+  },
+  {
+   "name": "s2_threshold_comes_from_settings",
+   "note": "門檻設 30:21 分不亮、31 分亮",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 30
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [],
+   "checks": [
+    {
+     "at": "21:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    },
+    {
+     "at": "29:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    },
+    {
+     "at": "31:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": "quiet",
+     "minutes": 31
+    }
+   ]
+  },
+  {
+   "name": "s3_waiting_for_another_seat",
+   "note": "狀態列寫 reply:等別席回覆 N 分鐘",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": false,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "reply",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [],
+   "checks": [
+    {
+     "at": "19:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    },
+    {
+     "at": "22:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": "reply",
+     "minutes": 22
+    }
+   ]
+  },
+  {
+   "name": "s4_limit_lights_at_once",
+   "note": "撞上限不等門檻，下一分鐘就亮「撞到額度上限」",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [
+    {
+     "at": "03:10",
+     "fact": {
+      "seat_id": "seat_aaaa000000000001",
+      "session": "running",
+      "start_failed": false,
+      "in_turn": false,
+      "last_input_at": "2026-12-16T01:00:00Z",
+      "last_output_at": "2026-12-16T01:03:05Z",
+      "now_state": "busy",
+      "now_at": "2026-12-16T01:00:00Z",
+      "limit_at": "2026-12-16T01:03:10Z",
+      "receipt_in_flight": false
+     }
+    }
+   ],
+   "checks": [
+    {
+     "at": "03:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    },
+    {
+     "at": "04:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": "limit"
+    }
+   ]
+  },
+  {
+   "name": "s5_start_failed",
+   "note": "開不起來(start_failed)",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_bbbb000000000002",
+     "session": "failed",
+     "start_failed": true,
+     "in_turn": false,
+     "last_input_at": null,
+     "last_output_at": null,
+     "now_state": null,
+     "now_at": null,
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [],
+   "checks": [
+    {
+     "at": "01:00",
+     "seat": "seat_bbbb000000000002",
+     "reason": "start"
+    }
+   ]
+  },
+  {
+   "name": "s6_waiting_for_a_test_machine_is_not_stuck",
+   "note": "在等測試機(GET /api/v1/hosts 的 seat 欄 busy;形狀待 18992 核)不算卡住",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "hosts": {
+    "hosts": [
+     {
+      "name": "andymini",
+      "seat": "seat_aaaa000000000001",
+      "state": "busy"
+     }
+    ]
+   },
+   "steps": [],
+   "checks": [
+    {
+     "at": "45:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    }
+   ]
+  },
+  {
+   "name": "s7_waiting_for_a_receipt_is_not_stuck",
+   "note": "receipt_in_flight 不算卡住",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": true
+    }
+   ],
+   "steps": [],
+   "checks": [
+    {
+     "at": "45:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    }
+   ]
+  },
+  {
+   "name": "s8_output_resets_the_count_and_lights_again_after",
+   "note": "每 5 分鐘有輸出就不亮;停了 21 分才亮;再有輸出就熄",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [
+    {
+     "at": "05:30",
+     "fact": {
+      "seat_id": "seat_aaaa000000000001",
+      "session": "running",
+      "start_failed": false,
+      "in_turn": true,
+      "last_input_at": "2026-12-16T01:00:00Z",
+      "last_output_at": "2026-12-16T01:05:30Z",
+      "now_state": "busy",
+      "now_at": "2026-12-16T01:00:00Z",
+      "limit_at": null,
+      "receipt_in_flight": false
+     }
+    },
+    {
+     "at": "10:30",
+     "fact": {
+      "seat_id": "seat_aaaa000000000001",
+      "session": "running",
+      "start_failed": false,
+      "in_turn": true,
+      "last_input_at": "2026-12-16T01:00:00Z",
+      "last_output_at": "2026-12-16T01:10:30Z",
+      "now_state": "busy",
+      "now_at": "2026-12-16T01:00:00Z",
+      "limit_at": null,
+      "receipt_in_flight": false
+     }
+    },
+    {
+     "at": "15:30",
+     "fact": {
+      "seat_id": "seat_aaaa000000000001",
+      "session": "running",
+      "start_failed": false,
+      "in_turn": true,
+      "last_input_at": "2026-12-16T01:00:00Z",
+      "last_output_at": "2026-12-16T01:15:30Z",
+      "now_state": "busy",
+      "now_at": "2026-12-16T01:00:00Z",
+      "limit_at": null,
+      "receipt_in_flight": false
+     }
+    },
+    {
+     "at": "20:30",
+     "fact": {
+      "seat_id": "seat_aaaa000000000001",
+      "session": "running",
+      "start_failed": false,
+      "in_turn": true,
+      "last_input_at": "2026-12-16T01:00:00Z",
+      "last_output_at": "2026-12-16T01:20:30Z",
+      "now_state": "busy",
+      "now_at": "2026-12-16T01:00:00Z",
+      "limit_at": null,
+      "receipt_in_flight": false
+     }
+    },
+    {
+     "at": "25:30",
+     "fact": {
+      "seat_id": "seat_aaaa000000000001",
+      "session": "running",
+      "start_failed": false,
+      "in_turn": true,
+      "last_input_at": "2026-12-16T01:00:00Z",
+      "last_output_at": "2026-12-16T01:25:30Z",
+      "now_state": "busy",
+      "now_at": "2026-12-16T01:00:00Z",
+      "limit_at": null,
+      "receipt_in_flight": false
+     }
+    },
+    {
+     "at": "30:30",
+     "fact": {
+      "seat_id": "seat_aaaa000000000001",
+      "session": "running",
+      "start_failed": false,
+      "in_turn": true,
+      "last_input_at": "2026-12-16T01:00:00Z",
+      "last_output_at": "2026-12-16T01:30:30Z",
+      "now_state": "busy",
+      "now_at": "2026-12-16T01:00:00Z",
+      "limit_at": null,
+      "receipt_in_flight": false
+     }
+    },
+    {
+     "at": "55:00",
+     "fact": {
+      "seat_id": "seat_aaaa000000000001",
+      "session": "running",
+      "start_failed": false,
+      "in_turn": true,
+      "last_input_at": "2026-12-16T01:00:00Z",
+      "last_output_at": "2026-12-16T01:55:00Z",
+      "now_state": "busy",
+      "now_at": "2026-12-16T01:00:00Z",
+      "limit_at": null,
+      "receipt_in_flight": false
+     }
+    }
+   ],
+   "checks": [
+    {
+     "at": "30:45",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    },
+    {
+     "at": "52:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": "quiet",
+     "minutes": 21
+    },
+    {
+     "at": "55:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    }
+   ]
+  },
+  {
+   "name": "s9_gone_clears_the_badge",
+   "note": "席不再算工作中(gone)⇒ 角標拿掉",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [
+    {
+     "at": "25:00",
+     "gone": "seat_aaaa000000000001"
+    }
+   ],
+   "checks": [
+    {
+     "at": "24:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": "quiet",
+     "minutes": 24
+    },
+    {
+     "at": "25:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    }
+   ]
+  },
+  {
+   "name": "s10_idle_and_lit_touches_nothing",
+   "note": "已亮之後分鐘數照走(只改字),沒亮的席閒置 10 分鐘 0 次叫角標",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": false,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "clear",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [
+    {
+     "at": "01:00",
+     "mark": "calls"
+    }
+   ],
+   "checks": [
+    {
+     "at": "11:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": null,
+     "calls_since_mark": 0
+    }
+   ]
+  },
+  {
+   "name": "s11_hidden_tab_stops_the_minute_and_catches_up",
+   "note": "10 分藏起來、26 分顯示:顯示當下補算，亮 26 分",
+   "start": "2026-12-16T01:00:00Z",
+   "settings": {
+    "minutes": 20
+   },
+   "seats": [
+    {
+     "seat_id": "seat_aaaa000000000001",
+     "session": "running",
+     "start_failed": false,
+     "in_turn": true,
+     "last_input_at": "2026-12-16T01:00:00Z",
+     "last_output_at": "2026-12-16T01:00:00Z",
+     "now_state": "busy",
+     "now_at": "2026-12-16T01:00:00Z",
+     "limit_at": null,
+     "receipt_in_flight": false
+    }
+   ],
+   "steps": [
+    {
+     "at": "10:00",
+     "hidden": true
+    },
+    {
+     "at": "26:00",
+     "hidden": false
+    }
+   ],
+   "checks": [
+    {
+     "at": "25:30",
+     "seat": "seat_aaaa000000000001",
+     "reason": null
+    },
+    {
+     "at": "26:00",
+     "seat": "seat_aaaa000000000001",
+     "reason": "quiet",
+     "minutes": 26
+    }
+   ]
+  }
+ ]
+}
