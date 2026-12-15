@@ -29,6 +29,14 @@ k r40-data.js '[String(x.uid), String(x.name || x.uid)]' '[String(x.name), Strin
 python3 -I scripts/knife.py apps/web/dist/ws.js "document.documentElement.dataset.frame === 'r40';" "document.documentElement.dataset.frame !== 'x';" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RS9 ws.js frame flag" >&2; }
+# RS10 對話框不畫舊版面(r40_chat_page)
+k chat.html '<html lang="zh-TW" data-frame="r40">' '<html lang="zh-TW">'
+# RS11 假 aibd 又回來(r40_fake_aibd)
+k chat-boot.js "  window.__TITLE = '共同對話';" "  window.__TITLE = '共同對話'; window.fetch = async () => new Response('{}');"
+# RS12 流程頁的記錄快照又回來(r40_flow_fake_data)
+k flow.js 'const R=r40flow.R;' 'const R={"rb":{}};'
+# RS13 分隔室不看 /now(r40_rooms_from_now)
+k chat-boot.js "const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };" "const ROOM = { decide: 'think', reply: 'wait', busy: 'think' };"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

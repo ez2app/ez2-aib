@@ -12865,6 +12865,14 @@ lateChecks.push((async () => {
   const T = vm.runInNewContext('(' + dat.slice(dat.indexOf('const R40_TODO = ') + 17, dat.indexOf('};', dat.indexOf('const R40_TODO = ')) + 1) + ')');
   ok(Object.values(T).every((v) => /^(no_backend|not_wired)$/.test(v.why) && v.say.length > 2), 'reason: r40_todo_table');
   ok([...(js + dat).matchAll(/r40data\.todo\('([^']+)'\)|data-todo="([a-z.]+)"/g)].map((m) => m[1] || m[2]).every((k) => T[k]), 'reason: r40_todo_unknown_key');
+  // 對話層、流程層(R40-0):用產品的 ws.js、不帶假 aibd、沒有行內程式;流程頁的記錄快照拿掉
+  const chat = r('chat.html'), flow = r('flow.html'), fjs = r('flow.js'), all40 = fs.readdirSync(D40).filter((f) => f.endsWith('.js')).map((f) => r(f)).join('\n');
+  const pageOk = (h) => !/<script(?![^>]*\ssrc=)[^>]*>/.test(h) && !/<style/.test(h) && !/\sstyle=/.test(h) && !/srcdoc/.test(h);
+  ok(pageOk(chat) && pageOk(flow) && chat.includes('<html lang="zh-TW" data-frame="r40">') && chat.includes('<script src="../ws.js"></script>') && !fs.existsSync(path.join(D40, 'ws.js')), 'reason: r40_chat_page');
+  ok(!/window\.fetch\s*=/.test(all40) && !/EventSource\s*=/.test(all40) && !fs.existsSync(path.join(D40, 'chat-pre40.js')) && !fs.existsSync(path.join(D40, 'chat-demo40.js')) && !all40.includes("aib.page_credential','t'"), 'reason: r40_fake_aibd');
+  ok(!/\sstyle=\\?"[a-z-]+:/.test(all40) && !/createElement\('style'\)/.test(all40) && !/\.srcdoc\s*=/.test(all40) && !/setAttribute\('style'/.test(all40), 'reason: r40_inline_style_any');
+  ok(fjs.includes('const R=r40flow.R;') && !/const R=\{"rb"/.test(fjs) && !fjs.includes('"spend": [['), 'reason: r40_flow_fake_data');
+  ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
   // 轉接:真 aibd 的形狀 → r40b 的形狀(在 vm 裡實跑)
   const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
   box.window = box; vm.runInNewContext(dat, box);
