@@ -186,3 +186,7 @@ k ws.js "return { w: '@' + code, tip: sx ? '@' + seatName(sx) : '' };" "return {
 k ws.js "if (h && typeof h.text === 'string' && !ctHistKeep(h) && h.n != null)" "if (h && typeof h.text === 'string' && h.n != null)"
 # CK88 清空不先確認(hist_keys_and_clicks)
 k ws.js "ctFavLoad().then(() => { CT.histConf = true; render(); }); return; }" "ctHistClear(); return; }"
+# CK89 開選單不先從 aibd 讀最近使用(slash_recent_from_aibd;18992 9a2f31c540)
+k ws.js "    if (!SL.open) slRecLoad().then(() => { if (SL.open) slPaint(); });" ""
+# CK90 選了不寫回 aibd(slash_recent_saved)
+k ws.js "    if (ctHas('slash_recent_set')) act('slash_recent_set', { names: SL.rec })" "    if (false) act('slash_recent_set', { names: SL.rec })"

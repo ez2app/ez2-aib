@@ -152,6 +152,7 @@ for (const t of acts) {
   // 頁面效能回報(9ad07 12-15;SPEC-page-perf-39ac5-1215,aibd 半由 001c4 / 18992 做):頁面看 version.acts 有它才送,沒有就只留在這一頁。合進來後拿掉這行
   if (t === 'page_perf_report' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then("), 'reason: branch_only_act_not_gated ' + t); continue; }
   // 帳號緊急停用(18992 42e4ee1177 feat/acct-disable-18992-1215,9ad07 12-15 說可以先接):頁面看 version.acts 有它才畫可按的鈕、才送,沒有就灰著寫還沒有。合進來後拿掉這行
+  if (/^slash_recent_(get|set)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!ctHas('slash_recent_get') || SL.recBusy) return Promise.resolve();") && ws.includes("if (ctHas('slash_recent_set')) act('slash_recent_set'"), 'reason: branch_only_act_not_gated ' + t); continue; } // 18992 9a2f31c540,還沒進這條分支的 aibd
   if (t === 'seat_skills' && !rust.includes('"' + t + '"')) { ok(ws.includes("    if (hasAct('seat_skills') !== true) return Promise.resolve();"), 'reason: branch_only_act_not_gated ' + t); continue; } // 18992 3e013bea95,還沒進這條分支的 aibd
   if (/^acct_(disable|enable)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const stopB = off ? (arHas('acct_enable') ?") && ws.includes(": arHas('acct_disable') ? `<button type=\"button\" class=\"k n\" data-ardis="), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
@@ -11727,9 +11728,9 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     const seats = { s1: { seat_id: 's1', provider: 'claude' }, s2: { seat_id: 's2', provider: 'codex' } };
     const c = vm.createContext({ S: Object.assign({ mode: 's1' }, o.S || {}), Object, String, Number, Set, Date, Promise, Array, Math, Event: function (t) { this.type = t; },
       esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), errText: (e) => 'err:' + (e && e.code),
-      hasAct: (t) => (o.acts === undefined ? null : o.acts.includes(t)), imeBusy: (e) => !!e.isComposing, seatById: (id) => seats[id] || null, pvKey: (p) => String(p).toLowerCase(), ADD_BRANDS: [['claude', 'Claude'], ['codex', 'Codex']],
+      hasAct: (t) => (o.acts === undefined ? null : o.acts.includes(t)), imeBusy: (e) => !!e.isComposing, seatById: (id) => seats[id] || null, pvKey: (p) => String(p).toLowerCase(), ADD_BRANDS: [['claude', 'Claude'], ['codex', 'Codex']], ctHas: (t) => (o.acts === undefined ? false : o.acts.includes(t)),
       targets: (t) => (o.targets || []).map((k) => seats[k]),
-      act: (t, body) => { acts.push([t, body]); if (t === 'seat_skills') return o.sskFail ? Promise.reject({ code: o.sskFail }) : Promise.resolve((o.ssk || {})[body.seat_id] || { skills: null, why: 'not_said' }); return o.fail ? Promise.reject({ code: o.fail }) : Promise.resolve(o.res || { state: 'ok', skills: SKS }); },
+      act: (t, body) => { acts.push([t, body]); if (t === 'slash_recent_get') return Promise.resolve({ names: o.rec || [] }); if (t === 'slash_recent_set') return Promise.resolve({ done: true }); if (t === 'seat_skills') return o.sskFail ? Promise.reject({ code: o.sskFail }) : Promise.resolve((o.ssk || {})[body.seat_id] || { skills: null, why: 'not_said' }); return o.fail ? Promise.reject({ code: o.fail }) : Promise.resolve(o.res || { state: 'ok', skills: SKS }); },
       document: { getElementById: (id) => (id === 'inp' ? inp : id === 'slpop' ? pop : null), querySelector: () => null } });
     c.globalThis = c;
     vm.runInContext(ws.slice(a, b) + 'this.F = { SL, slTyped, slKey, slPut, slPopHtml, slItems };', c);
@@ -11798,6 +11799,14 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     ok(JSON.stringify(rhd) === '["最近使用","自訂","AIB","Claude"]' && JSON.stringify(names(rh).slice(0, 2)) === '["refactor","compact"]' && names(rh).filter((n) => n === 'refactor').length === 2 && /data-slpick="refactor"><b>\/refactor<\/b><em class="slkind">自訂<\/em>/.test(rh) && /data-slpick="compact"><b>\/compact<\/b><i class="slhint">&lt;指示&gt;<\/i><em class="slkind">Claude<\/em>/.test(rh), 'reason: slash_recent ' + JSON.stringify(rhd) + ' ' + names(rh));
     g.F.SL.list = g.F.SL.list.filter((x) => x.name !== 'refactor'); g.type('/');
     ok(JSON.stringify(names(g.pop.outerHTML).slice(0, 1)) === '["compact"]' && !names(g.pop.outerHTML).includes('refactor'), 'reason: slash_recent_gone_not_listed ' + names(g.pop.outerHTML));
+    // 存 aibd:開選單前 get、選了 set 整份(新的在前、最多 10);沒有 act 不叫
+    const sr = mkS({ acts: ['skill_list', 'seat_skills', 'slash_recent_get', 'slash_recent_set'], ssk: OWN, rec: ['compact', 'nope-gone'] }); sr.type('/'); await flushS(); await flushS();
+    const srh = sr.pop.outerHTML;
+    ok(srh.includes('>最近使用<') && JSON.stringify(names(srh).slice(0, 1)) === '["compact"]' && !names(srh).includes('nope-gone') && sr.acts.filter((x) => x[0] === 'slash_recent_get').length === 1, 'reason: slash_recent_from_aibd ' + names(srh));
+    sr.type('/ref'); sr.F.slKey(kev('Enter')); sr.type('/x'); await flushS();
+    const sets = sr.acts.filter((x) => x[0] === 'slash_recent_set');
+    ok(sets.length === 1 && JSON.stringify(sets[0][1]) === '{"names":["refactor","compact","nope-gone"]}' && sr.acts.filter((x) => x[0] === 'slash_recent_get').length === 2, 'reason: slash_recent_saved ' + JSON.stringify(sr.acts.filter((x) => /slash_recent/.test(x[0]))));
+    ok(!g.acts.some((x) => /slash_recent/.test(x[0])), 'reason: slash_recent_no_act_no_call');
     const ga = mkS({ acts: ['skill_list', 'seat_skills'], ssk: { s1: { skills: OWN.s1.skills.filter((x) => x.origin !== 'aib') } } }); ga.type('/'); await flushS(); await flushS();
     ok(!ga.pop.outerHTML.includes('>AIB<') && ga.pop.outerHTML.includes('>Claude<'), 'reason: slash_aib_group_hidden_when_empty ' + ga.pop.outerHTML);
     const ns1 = mkS({ acts: ['skill_list', 'seat_skills'] }); ns1.type('/'); await flushS(); await flushS();

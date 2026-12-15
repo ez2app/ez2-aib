@@ -7403,10 +7403,19 @@
   // Andy 12-15(經 9ad07):由上而下四組 —— 最近使用(這一頁,最多 10 個、最新在上、跨組;現在沒有的不列)/ 自訂(skill_list 啟用的 + seat_skills origin custom)/
   // AIB(origin aib;空的整組不顯示)/ 品牌(origin claude,標題寫牌子)。同名只列在最前面那組(自訂 → AIB → 品牌);最近使用裡的照樣也列在原組。
   // 18992 c9c962dac5:seat_skills 每筆有 origin;舊 aibd 沒有 ⇒ builtin 算品牌、其他算自訂
-  // 最近使用先只記在這一頁(這一段的規矩:存放只走 aibd,沒有 act 不寫瀏覽器儲存;chat_tools_use_browser_storage)。重新整理會清空,要留住得等 aibd 給 act
+  // 最近使用存在 aibd(18992 9a2f31c540:slash_recent_get → {names};slash_recent_set {names ≤ 10} 整份換、新的在前);
+  // 開選單前讀一次、選了一個整份寫回。沒有這兩個 act ⇒ 只記在這一頁(這一段的規矩:不寫瀏覽器儲存;chat_tools_use_browser_storage)
   const SL_REC_MAX = 10;
   const slRecent = () => (Array.isArray(SL.rec) ? SL.rec : []);
-  function slRecentAdd(name) { SL.rec = [String(name)].concat(slRecent().filter((x) => x !== String(name))).slice(0, SL_REC_MAX); }
+  function slRecLoad() {
+    if (!ctHas('slash_recent_get') || SL.recBusy) return Promise.resolve();
+    SL.recBusy = true;
+    return act('slash_recent_get', {}).then((r) => { if (r && Array.isArray(r.names)) SL.rec = r.names.filter((x) => typeof x === 'string' && x).slice(0, SL_REC_MAX); }, () => { /* 讀不到:照本頁記的 */ }).then(() => { SL.recBusy = false; });
+  }
+  function slRecentAdd(name) {
+    SL.rec = [String(name)].concat(slRecent().filter((x) => x !== String(name))).slice(0, SL_REC_MAX);
+    if (ctHas('slash_recent_set')) act('slash_recent_set', { names: SL.rec }).catch(() => { /* 沒存成:這一頁照樣有 */ });
+  }
   const sskOrigin = (x) => (x.origin === 'claude' || x.origin === 'aib' || x.origin === 'custom' ? x.origin : x.kind === 'builtin' ? 'claude' : 'custom');
   function slBrand() {
     const ids = slSeatIds(SL.ctx), B = [];
@@ -7470,6 +7479,7 @@
     const before = t.value.slice(0, t.selectionStart), m = SL_RE.exec(before);
     if (!m) { if (SL.open) { SL.open = false; slPaint(); } return; }
     if (SL.q !== m[2] || !SL.open) SL.sel = 0;
+    if (!SL.open) slRecLoad().then(() => { if (SL.open) slPaint(); }); // 開選單前讀最近使用
     SL.q = m[2]; SL.ctx = before; SL.mode = S.mode; SL.open = true;
     slPaint(); slLoad().then(() => { if (SL.open) slPaint(); }); sskLoad(slSeatIds(SL.ctx)).then(() => { if (SL.open) slPaint(); });
   }
