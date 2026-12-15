@@ -11,7 +11,9 @@
   async function get(path) {
     const h = { Accept: 'application/json' };
     const t = token();
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
     if (t) h.Authorization = 'Bearer ' + t;
+    tabH(h);
     let r;
     try { r = await fetch(path, { method: 'GET', headers: h, cache: 'no-store', credentials: 'omit' }); } catch (e) { const er = new Error('offline'); er.reason = 'offline'; throw er; }
     let j = {};

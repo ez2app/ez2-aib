@@ -37,6 +37,15 @@ const HEAD = (f) => `// 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(${f})
 // C3
 let css = [rd(path.join(R, 'chat-css40.css')), rd(path.join(R, 'meet40.css')), rd(path.join(IN, 'mg29/chat.css'))].join('\n');
 css = css.replace(/\[style="/g, '[data-st="');
+// C26(Andy 12-15 親口,9ad07 轉;這一條刻意偏離 r40b):「AI 在做什麼」小要更小、大要更大,中不動(小 24 → 18 px、大 38 → 52 px)。
+//   頭像格 .rmo 是之後放人偶的容器:三個尺寸變數 --rm-d-s / -m / -l、比例 --rm-ar(寬 / 高,預設 1;人偶可設 3/4)、圓角 --rm-r(預設圓);
+//   狀態 class 掛在容器上(st-you / st-work / st-wait / st-idle / st-err,JS 那半在 chat-room40 的 C26b);st-wait 樣式先跟 st-idle 同
+css = once(css, '.rm{order:9;display:flex;', '.rm{--rm-d-s:18px;--rm-d-m:31px;--rm-d-l:52px;--rm-ar:1;--rm-r:50%;order:9;display:flex;', 'C26a');
+css = once(css, '.rm .rmo,.rm .rmo.lg.big{position:relative;width:var(--d)!important;height:var(--d)!important;min-width:0;border-radius:50%;', '.rm .rmo,.rm .rmo.lg.big{position:relative;width:var(--d)!important;height:auto!important;aspect-ratio:var(--rm-ar);min-width:0;border-radius:var(--rm-r);', 'C26c');
+css = once(css, '.rm.z-s{--d:24px;--w:44px;--i:14px;--t:11.5px}', '.rm.z-s{--d:var(--rm-d-s);--w:36px;--i:11px;--t:10.5px}', 'C26d');
+css = once(css, '.rm.z-m{--d:31px;--w:48px;--i:18px;--t:12px}', '.rm.z-m{--d:var(--rm-d-m);--w:48px;--i:18px;--t:12px}', 'C26e');
+css = once(css, '.rm.z-l{--d:38px;--w:52px;--i:22px;--t:12.5px}', '.rm.z-l{--d:var(--rm-d-l);--w:68px;--i:30px;--t:13.5px}', 'C26f');
+css = once(css, '.rmc.k-idle .rmo{opacity:.6}', '.rm .rmo.st-idle,.rm .rmo.st-wait{opacity:.6}', 'C26g');
 // 照 build40 的順序(chat-pre40 / chat-demo40 不搬)
 const JS = [
   ['chat-post.js', path.join(IN, 'chat-post.js')],
@@ -55,13 +64,35 @@ for (const [name, f] of JS) {
   if (name === 'chat-room40.js') s = once(s, "src[i.dataset.pph.replace(/^seat_/,'')]=w", "src[i.dataset.pph.replace(/^seat_/,'').slice(0,5)]=w", 'C10a');
   // C14 群組泡泡的內文走產品 ws.js 的 markdown 顯示(window.__aibMd:先整段跳脫再轉;沒有就照舊 E)(18992 12-15)
   if (name === 'chat-group40.js') s = once(s, "const body=(t)=>{let h=E(t).replace(ALLG,", "const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,", 'C14');
+  // C19(9ad07 12-15 page-perf):分隔室的簽章不放 ws.js 頭像的 HTML 長度(title 帶時間,一直在變 ⇒ 每 400ms 整塊重建);
+  // 改放 [席、房間、頭像的 class(狀態環、品牌、危險)、進度值]:長相真的變了才重建
+  if (name === 'chat-room40.js') s = once(s, "src[s.id].innerHTML.length,", "src[s.id].querySelector('.lg')?.className||'',", 'C19');
+  // C20(page-perf 實測:d5d0 對話框 34 秒裡 .rm 有 13932 次 mutation,全是 title 每 400ms 重設同一個值):字一樣就不寫
+  if (name === 'chat-room40.js') s = once(s, "for(const b of box.querySelectorAll('[data-rs]'))b.title=tip(b.dataset.rs);return}", "for(const b of box.querySelectorAll('[data-rs]')){const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}return}", 'C20');
+  // C22(9ad07 12-15,Andy):對話框裡點 AI 頭像要跟下方「AI 在做什麼」那排完全一樣 ⇒ 那排的處理抽成 seatTap(單擊開個別對話、400ms 內再點一下看數據與設定),
+  // 提示字 tip 也給出去;chat-group40 的頭像(C23)直接叫這兩個,不另寫一份
+  if (name === 'chat-room40.js') s = once(s, "const b=t.closest('[data-rs]');if(b){const id=b.dataset.rs,c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}});",
+    "const b=t.closest('[data-rs]');if(b)seatTap(b.dataset.rs)});\nfunction seatTap(id){const c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}\nwindow.__seatTap=seatTap;window.__seatTip=(id)=>SE.some((x)=>x.id===id)?tip(id):'';", 'C22');
+  // C22b:頭像提示字跟著狀態變(同 C20:字一樣就不寫)
+  if (name === 'chat-room40.js') s = once(s, "{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}return}", "{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}for(const a of document.querySelectorAll('.gz-ab[data-gzgo][title]')){const t=window.__seatTip(a.dataset.gzgo);if(t&&a.title!==t){a.title=t;a.setAttribute('aria-label',t)}}return}", 'C22b');
+  // C25(Andy 12-15 實測 r40r:單擊頭像 / 左欄 AI 沒進個人對話,雙擊的設定沒有「權限」):r40b 假 ws.js 的席按鈕是 seat_<五碼>,
+  // 真的 ws.js 是完整 seat_id(seat_ + 16 碼)⇒ go() 找不到按鈕就 return。改成用開頭比(五碼是 seat_id 的頭五碼)
+  // C26b(Andy 12-15,見上面 C26):頭像格掛狀態 class;內容先問 window.__rmFace(席, 間)(之後的人偶),沒有就照 r40b 放頭像
+  if (name === 'chat-room40.js') s = once(s, "const i=document.createElement('span');i.className='rmo '+lg.className;i.innerHTML=lg.innerHTML;", "const i=document.createElement('span');i.className='rmo st-'+({you:'you',idle:'idle',wait:'wait',err:'err'}[r]||'work')+' '+lg.className;i.innerHTML=(window.__rmFace&&window.__rmFace(s.id,r))||lg.innerHTML;", 'C26b');
+  if (name === 'chat-frame40.js') s = once(s, '`.pp [data-openseat="seat_${id}"]`', '`.pp [data-openseat^="seat_${id}"]`', 'C25');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
     s = once(s, "on=!!b&&!box.hidden&&window.__isAll(i?.value)", "on=!!b&&!box.hidden&&(window.__isAll(i?.value)||!!(window.__noAt&&window.__noAt(i?.value)))", 'C11');
     // C13(aeb5c REVIEW e5d6aaebb M):@ 選單點名字有空白的席,輸入框補的是 @seat_<16 碼> ⇒ 也算點到在場的席,交給 ws.js 送
     s = once(s, "if(SE.some((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)))return false;", "if(SE.some((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)||v.includes('@seat_'+s.id)))return false;", 'C13');
     // C14(9ad07 12-15):表情照 r40b 畫(☺ 表情、選單八個),aibd 還沒有 reaction ⇒ 選了不假裝按到,提示列說還沒接上(後端 thread_react 做好再換)
-    s = once(s, "function react(b){const v=b.dataset.gzrx,", "function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}const v=b.dataset.gzrx,", 'C14');
+    // 18992 §2 thread_react 做好了 ⇒ 送給 r40-chat-data 的 __r40React(成功後等下一次讀串,不在本頁先改);沒有它才說還沒接上
+    // C23:對話框頭像點下去走下方那排的 seatTap(C22),提示字用同一個 tip;沒有那排(還沒載好)才照 r40b 原本只開個別對話
+    s = once(s, "else if(b=g('[data-gzgo]'))window.__dlg.go(b.dataset.gzgo);", "else if(b=g('[data-gzgo]'))(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);", 'C23');
+    s = once(s, "aria-label=\"開 ${E(name(id))} 的個別對話\" title=\"開個別對話\"", "aria-label=\"${E((window.__seatTip&&window.__seatTip(id))||'開 '+name(id)+' 的個別對話')}\" title=\"${E((window.__seatTip&&window.__seatTip(id))||'開個別對話')}\"", 'C23b');
+    s = once(s, "function react(b){const v=b.dataset.gzrx,", "function react(b){if(window.__r40React){const v=b.dataset.gzrx,i=v.indexOf(':');card(null);window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}const v=b.dataset.gzrx,", 'C14');
+    // C21(18992 §5 read_at):aibd 沒給時間(升級前的標記)⇒ r40-chat-data 記 -1,已讀名單寫「時間不明」,不拿現在頂替
+    s = once(s, "<span>${E(name(s))}</span><time>${hm(t)}</time></p>`).join('')}${N.length?", "<span>${E(name(s))}</span><time>${t>0?hm(t):'時間不明'}</time></p>`).join('')}${N.length?", 'C21');
     // C15(b58db GAP 第 5 列):三個點只在那一席「這一回合在跑」時出現(aibd GET usage 的 turn_started_at,r40-chat-data.js 給 window.__turn),
     // 字用 seat_now 的 item,秒數從回合開始算;讀不到 usage(舊 aibd)⇒ __turn = null,照舊用 /now
     s = once(s, "function typing(){const L=Object.entries(ACT).filter(([id])=>seat(id));", "function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id)).map((id)=>[id,{l:(ACT[id]&&ACT[id].l)||'想與回覆',at:TU[id]}]):Object.entries(ACT).filter(([id])=>seat(id));", 'C15a');
@@ -79,6 +110,19 @@ for (const [name, f] of JS) {
     s = once(s, "const at=(k,t)=>{if(k==='temp'&&OS!=='mac')return null;", "const at=(k,t)=>{if(!REC||!(REC[k]&&REC[k].length)||(k==='temp'&&OS!=='mac'))return null;", 'C8a');
     s = once(s, "const clock=()=>(240+(Date.now()-t0)/1000)%REC.span;", "const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", 'C8b');
     s = once(s, '${REC.at}–${REC.to}', "${REC?REC.at:'—'}–${REC?REC.to:'—'}", 'C8c');
+    // C8d(39ac5 12-15):一格都讀不到(序列和 /host 都沒有)⇒ 不留空黑框,照 R40 規矩寫「—」、按下去說還沒接上(R40_TODO res.gauge)
+    s = once(s, "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}", "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}{let d=bx.querySelector('[data-todo=\"res.gauge\"]');if(!s.length&&!d){d=document.createElement('button');d.type='button';d.className='g gdash';d.dataset.todo='res.gauge';d.textContent='—';d.title='這台電腦的即時狀況:讀不到';d.setAttribute('aria-label',d.title);d.addEventListener('click',(e)=>{e.stopPropagation();window.__r40Todo&&window.__r40Todo()});bx.append(d)}else if(s.length&&d)d.remove()}", 'C8d');
+    // C26(Andy 12-15 實測 r40r:展開的曲線不會動、只有一筆、「最吃記憶體的」空的):r40b 播的是錄好的 10 分鐘(REC 重播);
+    //   r40 接真的量測(r40-chat-data.js 每 10 秒讀 /api/v1/host,REC.live = true,點 = [秒, 值]):照真的時間取點、不重播、不套「吃緊」示範;
+    //   大圖只畫有量到的那一段(靠右,左邊空著),軸寫「HH:MM 開始量」;前幾名沒有就不畫標題;頁尾寫真話,不寫「預覽播的是…紀錄」
+    s = once(s, "const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", "const clock=()=>REC&&REC.live?Date.now()/1000:(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", 'C26a');
+    s = once(s, "const x=raw(k,(t+REC.span)%REC.span);if(mode==='hot'){", "const x=REC.live?raw(k,t):raw(k,(t+REC.span)%REC.span);if(mode==='hot'&&!REC.live){", 'C26b');
+    s = once(s, "L=Array.from({length:62},(_,i)=>at(k,c-(61-i)*10)),p=path(L,330,104,0,100)", "n=REC.live?Math.max(3,Math.min(62,Math.floor((c-REC[k][0][0])/10)+2)):62,L=Array.from({length:n},(_,i)=>at(k,c-(n-1-i)*10)),W=5.5*(n-2),p=path(L,W,104,0,100)", 'C26c');
+    s = once(s, '<path class="ar" d="${p.d}L330,104L${-p.s},104Z"/><path class="li" d="${p.d}"/>', '<g transform="translate(${330-W} 0)"><path class="ar" d="${p.d}L${W},104L${-p.s},104Z"/><path class="li" d="${p.d}"/></g>', 'C26d');
+    s = once(s, '<div class="ax"><span>10 分鐘前</span>', '<div class="ax"><span>${n<62?REC.at+\' 開始量\':\'10 分鐘前\'}</span>', 'C26e');
+    s = once(s, "${T?`<h5>", "${T&&T.length?`<h5>", 'C26f');
+    s = once(s, "<footer>每 ${m.ev} 秒一個新數字 · 看不到這個畫面時不量<br>預覽播的是這台 Mac 今天 ${REC?REC.at:'—'}–${REC?REC.to:'—'} 的真實紀錄${mode==='hot'?',再調高成吃緊的樣子':''}</footer>",
+      "<footer>每 ${m.ev} 秒一個新數字 · 看不到這個畫面時不量<br>${REC&&REC.live?`從 ${REC.at} 開始量(這一頁打開才開始量,更早的沒有紀錄)`:`預覽播的是這台 Mac 今天 ${REC?REC.at:'—'}–${REC?REC.to:'—'} 的真實紀錄${mode==='hot'?',再調高成吃緊的樣子':''}`}</footer>", 'C26g');
   }
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');
@@ -98,6 +142,15 @@ fs.writeFileSync(path.join(out, 'chat-brands.css'), '/* r40-chat C9:群組品牌
 fs.writeFileSync(path.join(out, 'chat-brands.js'), HEAD('ws.js RELOG_LOGO') + 'window.__BRANDS=' + JSON.stringify(BR) + ';\n');
 // C17(Andy 12-15 @ 選單鍵盤):選了的格子 = 金框 + 淡金底(同 r40b 的「@全部」);鍵盤停的那一格 = 焦點框
 css += '\n#atpop .atsel{border-color:#e8b83a!important;background:color-mix(in srgb,#e8b83a 16%,transparent)!important}#atpop .atcur{outline:2px solid #e8b83a;outline-offset:2px}\n';
+// C27(39ac5 12-15,9ad07 轉 b58db:佈景重點色要用):寫死的金色換成變數，換藍 / 綠佈景時才不會留金色。
+//   新變數的預設值就是原本的字(預設佈景一模一樣);#e8b83a 換成 var(--gold)(ws.css / shell.css 的 --gold 是 #e8b93a,綠差 1)。
+//   其他金色系(#231a05、#2b2514、#14110a、#f3c64b、#f3cb55、#dfac2c、#f0b429、#8a6300)還沒有對應的變數，照舊
+{
+  const GOLD = [['#e8b83a', 'var(--gold)'], ['#f6d778', 'var(--gold2)'], ['#c9982f', 'var(--gold3)'], ['#d9c48c', 'var(--gold-soft)'], ['#f0d68c', 'var(--gold-pale)'], ['#4a3d22', 'var(--gold-line)'], ['#1a1405', 'var(--gold-ink)']];
+  for (const [h, r] of GOLD) css = css.replace(new RegExp('(?<!--(gold[\\w-]*|ink|upd-[\\w-]+|mc):)' + h + '(?![0-9a-f])', 'gi'), r); // 重點色變數自己的定義、更新燈、標記色盤(--mc:綠 / 金 / 藍各一,不是重點色)不換
+  const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(e8b83a|f6d778|c9982f|d9c48c|f0d68c|4a3d22|1a1405)(?![0-9a-f])/i); if (left) { console.error('C27:還有寫死的金色 ' + left[0]); process.exit(1); }
+  css = once(css, "html,body{height:100%;margin:0!important;", ":root{--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22}\nhtml,body{height:100%;margin:0!important;", 'C27');
+}
 fs.writeFileSync(path.join(out, 'chat.css'), '/* 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(chat-css40.css + meet40.css + mg29/chat.css) */\n' + css.trim() + '\n');
 const tags = JS.map(([n]) => `<script src="${n}"></script>`).join('\n');
 fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
@@ -110,6 +163,10 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <link rel="stylesheet" href="chat.css">
 <link rel="stylesheet" href="chat-brands.css">
 <link rel="stylesheet" href="r40-extra.css">
+<link rel="stylesheet" href="widgets/nixie.css">
+<link rel="stylesheet" href="widgets/calendar.css">
+<link rel="stylesheet" href="widgets/r40-widgets.css">
+<script src="../aib-page.js"></script>
 <script src="../usercss.js"></script>
 <script src="r40-st.js"></script>
 <script src="chat-boot.js"></script>
@@ -120,6 +177,10 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <script src="../ws.js"></script>
 <script src="chat-brands.js"></script>
 ${tags}
+<script src="widgets/nixie-tick.js"></script>
+<script src="widgets/wx.js"></script>
+<script src="widgets/calendar.js"></script>
+<script src="widgets/r40-widgets.js"></script>
 </body>
 </html>
 `);

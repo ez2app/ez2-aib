@@ -26,7 +26,8 @@
     try { t = sessionStorage.getItem(KEY) || ''; } catch (e) { /* 沒有憑證:當作讀不到 */ }
     if (!t) return null;
     try {
-      const r = await fetch(path, { headers: { Accept: 'application/json', Authorization: 'Bearer ' + t }, cache: 'no-store', credentials: 'omit' });
+      const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+      const r = await fetch(path, { headers: tabH({ Accept: 'application/json', Authorization: 'Bearer ' + t }), cache: 'no-store', credentials: 'omit' });
       const b = r.ok ? await r.json() : null;
       return b && Array.isArray(b.rulebooks) ? b : null;
     } catch (e) { return null; }

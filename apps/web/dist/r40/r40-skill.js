@@ -1,0 +1,191 @@
+// r40 左下「功能 → SKILL」面板接技能清單與開關(b58db 12-15;9ad07 派工 q_a94dedd4112c7e7e,r40 = r40b 100%)
+// r40b 的面板(side40.js LBP.skill):一句說明,每個技能一列 名稱 · 開關 · 一行說明(lbIt + lbTg 的 HTML 照搬),底下「+ 新增技能」。
+// 「+ 新增技能」= ws.js 新增那條(skill_save + 本人驗證),外框 r40b sys 窗(下面 ED 那段)。
+// 資料走 ws.js Skill 頁同一份 skill_list({state, skills[] {name, description, kind, enabled_for, card}}):
+//   kind linked / source_only 才有開關(skill_toggle,provider claude,要本人驗證,走 r40owner);local 等其他種類寫狀態不給開關(同 ws.js skState)
+//   r40b 那句「每個技能給所有 AI 用」不照搬,寫實話(同 ws.js skTruth):aibd 說 capabilities.seat_plugins(18992 6b18f27661)= AIB 開的 AI 下次開或重開時也照做(名字 aib-user:<名>);
+//   沒有 = 只有 AIB 外自己開的 Claude 會照做,AIB 開的 AI 還讀不到(6f5dc590a)
+// 只重畫這一塊:開關 / 讀完清單只換 #lbp .pb 的內容,不叫 shell.js 的整頁重畫。
+// skill_list 留一分鐘,左下面板和對話框的「/」(ws.js slLoad,在 chat.html 框裡)共用這一份:框裡叫 parent.r40skill.list()。
+// shell.js(39ac5)不改:載入後由 r40-data.js 把 LBP.skill.body 換成這裡的 body;舊 aibd(沒有 skill_list)照 shell.js 原本那段(還沒接上)。
+(function () {
+  'use strict';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const TTL = 60000;
+  const ST = { act: null, ver: null, d: null, err: '', at: 0, p: null, busy: '', msg: '', bad: false };
+  const one = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
+  const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+  const isOn = (x) => Array.isArray(x && x.enabled_for) && x.enabled_for.includes('claude');
+  const canTog = (x) => x.kind === 'linked' || x.kind === 'source_only';
+  // 卡片的標題 / 簡述可能是 {zh-TW: …, en: …} 或一個字串;頁面語系 → zh-TW → en → 第一個
+  function pick(v) {
+    if (typeof v === 'string') return v.trim();
+    if (!v || typeof v !== 'object') return '';
+    const lg = (document.documentElement && document.documentElement.lang) || 'zh-TW';
+    for (const k of [lg, lg.split('-')[0], 'zh-TW', 'en']) { const t = v[k]; if (str(t)) return t.trim(); if (t && typeof t === 'object' && str(t.text)) return t.text.trim(); }
+    for (const k in v) { const t = v[k]; if (str(t)) return t.trim(); if (t && typeof t === 'object' && str(t.text)) return t.text.trim(); }
+    return '';
+  }
+  const seatsRead = () => { const v = ST.ver && ST.ver(); return !!(v && v.capabilities && v.capabilities.seat_plugins === true); };
+  function truth(on, name) {
+    const sp = seatsRead();
+    if (on) return '你在 AIB 外自己開的 Claude 會照這份指令做;' + (sp ? 'AIB 開的 AI 下次開或重開時也會照做(名字顯示成 aib-user:' + name + ')' : 'AIB 開的 AI 目前還讀不到(正在接)');
+    return '你在 AIB 外自己開的 Claude 不再讀這份指令' + (sp ? ';AIB 開的 AI 下次開或重開時也不再讀' : '') + '(它若是守門技能,守門也一起停)';
+  }
+  const card = (x) => (x && x.card && typeof x.card === 'object' && !Array.isArray(x.card) ? x.card : {});
+  const WHY = { owner_check_unavailable: '這台現在叫不出本人驗證', page_only: '只有這台 AIB 的內建頁能改技能', skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', not_found: '找不到這個技能(可能被別處刪掉),重新讀', forbidden: '這個登入不能改技能' };
+  const why = (e) => { const c = (e && ((e.body && e.body.reason) || e.code)) || ''; return (window.r40owner && window.r40owner.said(e)) || WHY[c] || c || '連不上'; };
+
+  /** 讀 skill_list,一分鐘內給同一份(左下面板與「/」共用);force = 開關之後重讀 */
+  function list(force) {
+    if (!ST.act) return Promise.reject(Object.assign(new Error('no_act'), { code: 'no_act' }));
+    if (ST.p) return ST.p;
+    if (!force && ST.d && Date.now() - ST.at < TTL) return Promise.resolve(ST.d);
+    ST.p = ST.act({ type: 'skill_list' }).then((r) => {
+      ST.d = { state: String((r && r.state) || ''), list: Array.isArray(r && r.skills) ? r.skills.filter((x) => x && typeof x.name === 'string') : [] };
+      ST.err = '';
+      return ST.d;
+    }, (e) => { const c = (e && e.code) || ''; ST.err = /unknown|not_found|HTTP 404/.test(c) ? 'old' : c || '連不上'; throw e; })
+      .finally(() => { ST.p = null; ST.at = Date.now(); repaint(); });
+    return ST.p;
+  }
+
+  function row(x, k) {
+    const C = card(x), n = pick(C.title) || x.name, note = one(pick(C.summary)) || one(x.description);
+    let ctl;
+    if (canTog(x)) {
+      const on = isOn(x), refused = !on && str(C.refused || x.refused);
+      ctl = `<button type="button" class="tg" role="switch" aria-checked="${on}" aria-label="${esc(n)}" data-r40sktg="${k}"${ST.busy || refused ? ' disabled' : ''}${refused ? ' title="這份技能開頭有不准的設定,不能啟用"' : ''}></button>`;
+    } else ctl = `<span class="st dim" title="${x.kind === 'local' ? '這個技能在共用倉外只有一份本機副本(不是 AIB 建的連結),這裡不開關它' : 'AIB 認不出這個位置是什麼,這裡不動它'}">${x.kind === 'local' ? '只有本機副本' : '這裡不動它'}</span>`;
+    return `<div class="it"><b>${esc(n)}</b><span></span>${ctl}${note ? `<small>${esc(note)}</small>` : ''}</div>`;
+  }
+  /** 面板內容;舊 aibd(沒有 skill_list)回 null = 照 shell.js 原本那段 */
+  function body() {
+    if (!ST.act) return null;
+    if (ST.err === 'old') return null;
+    if (!ST.p && (!ST.d || Date.now() - ST.at >= TTL)) list().catch(() => {});
+    const head = `<p class="demo">開了的技能:你在 AIB 外自己開的 Claude 會照著做;${seatsRead() ? 'AIB 開的 AI 下次開或重開時也會照做' : 'AIB 開的 AI 目前還讀不到(正在接)'}</p>`;
+    const add = `<button type="button" class="add" data-r40skadd${window.r40owner ? '' : ' disabled'}>+ 新增技能</button>`;
+    const msg = ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : '';
+    if (!ST.d) return `${head}<p class="demo">${ST.err ? '技能清單讀不到(' + esc(ST.err) + ')' : '讀取中…'}</p>${add}`;
+    const L = ST.d.list;
+    ST.rows = L;
+    const rows = L.length ? L.map(row).join('') : `<p class="demo">${ST.d.state === 'no_folder' ? '這台還沒有技能資料夾' : '還沒有技能'}</p>`;
+    return `${head}${rows}${msg}${add}`;
+  }
+  // 面板開著才重畫面板內容(shell.js 的 #lbp .pb;跟「AI 登入」同一個重畫法)
+  function repaint() {
+    const p = document.querySelector('#lbp.up');
+    if (!p || p.getAttribute('aria-label') !== 'SKILL') return;
+    const b = p.querySelector('.pb'), h = body();
+    if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
+  }
+  async function tog(x) {
+    if (!x || ST.busy || !canTog(x) || !window.r40owner) return;
+    const on = !isOn(x), n = x.name;
+    ST.busy = n; ST.msg = ''; repaint();
+    try {
+      const r = await window.r40owner.act('skill_toggle', { name: n, provider: 'claude', on }, (on ? '啟用技能 ' : '關閉技能 ') + n, [['', truth(on, n)]]);
+      const cl = r && r.claude;
+      ST.msg = (on ? '已啟用 ' : '已關閉 ') + n + (cl === 'not_ours' ? ';Claude 那邊不是 AIB 建的連結,沒動它' : cl === 'local_copy' ? ';Claude 那邊是舊的本機副本,沒動它' : cl === 'link_left' ? ';Claude 的啟用連結沒拿掉,要手動清' : '');
+      ST.bad = false;
+    } catch (e) { ST.msg = (on ? '沒啟用 ' : '沒關閉 ') + n + ':' + why(e); ST.bad = true; }
+    ST.busy = '';
+    list(true).catch(() => {});
+    repaint();
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-r40sktg]');
+    if (!t) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!t.disabled) tog((ST.rows || [])[+t.dataset.r40sktg]);
+  }, true);
+
+  /* ---------- + 新增技能(9ad07 12-15:沿用 ws.js skDlg / skBad / skSave 的新增那條,外框用 r40b 的 sys 窗)----------
+     名字 / 說明 / 內文是使用者打的字 ⇒ 只放 .value / textContent。頁面先算內文 sha256 前 8,驗證窗上寫出來跟 aibd 的對照(不一樣就叫人取消)。
+     等本人驗證時 r40owner 的窗會蓋掉這個窗:字留在 ED,沒存成就把窗開回來、字還在、寫原因。 */
+  const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/, RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/, MAX = 256 * 1024;
+  const INVIS = /[​-‏‪-‮⁠-⁤⁦-⁩]|(?!^)﻿|\uDB40[\uDC00-\uDC7F]/; // 同 ws.js SK_INVIS
+  const SAVE_ERR = { exists: '已經有同名的技能或東西,沒有蓋掉', name: '名字只能用小寫英文、數字與 -,不能用系統保留名', text: '內文有不能存的字元(要是 UTF-8、不能有空字元)', front_matter: '開頭要是 ---、name: 名字;description 要加引號', too_big: '內文超過 256 KB', front_matter_key: '開頭有不准的設定(例 allowed-tools、hooks),會讓技能拿到額外權限,沒有存', card: '開頭 metadata 底下的卡片欄位有不收的字', invisible: '有看不見的控制字元,整份不收', description_too_long: '說明最多 1024 字', root_is_link: '技能資料夾本身是連結,為了安全不寫', page_only: '只有這台 AIB 的內建頁能改技能', skills_built_in_page_only: '只有這台 AIB 的內建頁能改技能', ticket: '這次驗證單過期或用過了,再按一次' };
+  const ED = { open: false, name: '', desc: '', body: '', busy: false, err: '', seq: 0 };
+  const edText = (name, desc, body) => '---\nname: ' + name + '\ndescription: ' + JSON.stringify(desc) + '\n---\n\n' + body; // 同 ws.js skDlgVal:說明一律 JSON 字串
+  function edBad(name, desc, text) {
+    if (!NAME_RE.test(name)) return '名字只能用小寫英文、數字與 -(頭尾不能是 -,最多 64 字)';
+    if (RESERVED.test(name)) return '這個名字是系統保留名,換一個';
+    if (!desc) return '說明要寫一句(AI 靠它判斷什麼時候用這個技能)';
+    if (text.includes('\0')) return '內文有不能存的字元';
+    if (INVIS.test(text) || INVIS.test(desc)) return '有看不見的控制字元(零寬 / 方向控制 / 標籤字元),整份不收;請刪掉再存';
+    if (Array.from(desc).length > 1024) return '說明最多 1024 字(每一席每次對話開頭都會讀到)';
+    if (new TextEncoder().encode(text).length > MAX) return '內文超過 256 KB';
+    if (ST.d && ST.d.list.some((x) => x.name === name)) return '已經有叫 ' + name + ' 的技能了,換一個名字';
+    return '';
+  }
+  async function sha8(text) {
+    const C = globalThis.crypto && globalThis.crypto.subtle; if (!C) return '';
+    try { const b = await C.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(b)].slice(0, 4).map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; }
+  }
+  const edVal = () => { const d = document.querySelector('[data-r40skdlg]'); if (!d) return null; const v = (k) => String(d.querySelector(`[data-r40skf="${k}"]`).value); return { name: v('name').trim(), desc: v('desc').replace(/\s+/g, ' ').trim(), body: v('body') }; };
+  // sys 窗是 r40b 的淺色系統窗(#f2f2f4 底、深色字);.field 是深底,放進去字看不到 ⇒ 輸入框改白底深字、用 sys 按鈕的框色
+  const FST = 'background:#fff;color:#1b1c20;border-color:#c3c6ce;width:100%;max-width:none;margin-top:4px';
+  function edOpen() {
+    const box = document.getElementById('over'); if (!box || !window.r40owner) return;
+    ED.open = true;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40skt" data-r40skdlg data-st="max-width:640px;width:92vw"><h2 id="r40skt">新增技能</h2>`
+      + `<p><label>名字<input class="field" data-st="${FST}" data-r40skf="name" autocomplete="off" spellcheck="false" maxlength="64" placeholder="小寫英文、數字、-"></label></p>`
+      + `<p><label>說明<input class="field" data-st="${FST}" data-r40skf="desc" maxlength="300" placeholder="一句話說這個技能做什麼"></label></p>`
+      + `<p><label>內文<textarea class="field" data-st="${FST}" data-r40skf="body" rows="12" spellcheck="false"></textarea></label></p>`
+      + `<p data-st="color:#b3261e" data-r40skchk role="status"></p><p data-st="color:#575a63" data-r40sksha></p>`
+      + `<small>${esc('啟用時' + truth(true, '<名字>'))} · 改動不會自動推上共用倉</small>`
+      + `<div class="acts"><button type="button" class="s" data-r40skx>取消</button><button type="button" class="s g" data-r40skgo disabled>存(要本人驗證)</button></div></div></div>`;
+    const d = box.querySelector('[data-r40skdlg]');
+    d.querySelector('[data-r40skf="name"]').value = ED.name; d.querySelector('[data-r40skf="desc"]').value = ED.desc; d.querySelector('[data-r40skf="body"]').value = ED.body;
+    d.querySelector('[data-r40skf="name"]').focus();
+    return edCheck();
+  }
+  function edClose() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40skdlg]')) box.innerHTML = ''; ED.open = false; }
+  async function edCheck() {
+    const d = document.querySelector('[data-r40skdlg]'), o = edVal(); if (!d || !o || ED.busy) return;
+    Object.assign(ED, o);
+    const seq = ++ED.seq, text = edText(o.name, o.desc, o.body), bad = o.name ? edBad(o.name, o.desc, text) : '', h = o.name && !bad ? await sha8(text) : '';
+    if (ED.seq !== seq || ED.busy || !d.isConnected) return;
+    d.querySelector('[data-r40skchk]').textContent = ED.err || bad || (o.name && !h ? '這個瀏覽器算不出對照碼,不能存' : '');
+    d.querySelector('[data-r40sksha]').textContent = h ? '內文 sha256 前 8:' + h + '(驗證窗上要是同一個)' : '';
+    d.querySelector('[data-r40skgo]').disabled = !h;
+    ED.err = '';
+  }
+  async function edGo() {
+    const o = edVal(); if (!o || ED.busy) return;
+    const text = edText(o.name, o.desc, o.body), bad = edBad(o.name, o.desc, text); if (bad) return edCheck();
+    const h = await sha8(text); if (!h || ED.busy) return;
+    Object.assign(ED, o, { busy: true });
+    const lines = (first) => { const a8 = String((first && first.sha8) || ''); return [['技能', o.name], ['內文 sha256 前 8', a8 || h], ['', a8 && a8 !== h ? '⚠️ 跟頁面上的 ' + h + ' 不一樣,按取消' : '啟用時' + truth(true, o.name)]]; };
+    try {
+      const r = await window.r40owner.act('skill_save', { name: o.name, text }, '新增技能 ' + o.name, lines);
+      ED.busy = false; edClose(); Object.assign(ED, { name: '', desc: '', body: '' });
+      ST.msg = '已存技能 ' + o.name + '(' + h + ')' + (r && Number(r.v) > 0 ? '= v' + Number(r.v) : '') + ' · 改動不會自動推上共用倉;要用就打開它的開關'; ST.bad = false;
+    } catch (e) {
+      ED.busy = false;
+      const c = (e && ((e.body && e.body.reason) || e.code)) || '';
+      ED.err = '沒存:' + ((window.r40owner.said(e)) || SAVE_ERR[c] || (e && e.status === 409 ? '名字已經有人用,換一個再試' : c || '連不上'));
+      edOpen();
+    }
+    list(true).catch(() => {});
+    repaint();
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-r40skadd],[data-r40skx],[data-r40skgo]');
+    if (!t) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (t.hasAttribute('data-r40skadd')) edOpen();
+    else if (t.hasAttribute('data-r40skx')) { if (!ED.busy) edClose(); }
+    else if (!t.disabled) edGo();
+  }, true);
+  document.addEventListener('input', (e) => { if (e.target && e.target.closest && e.target.closest('[data-r40skdlg]')) edCheck(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ED.busy && document.querySelector('[data-r40skdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); edClose(); } }, true);
+
+  window.r40skill = {
+    init(o) { ST.act = o.act; ST.ver = typeof o.ver === 'function' ? o.ver : null; },
+    body, list, _row: row, _tog: tog, _st: ST, _edOpen: edOpen, _edGo: edGo, _edBad: edBad, _ed: ED, // ws-static 在 vm 裡實跑
+  };
+  if (window.__r40skillHook) window.__r40skillHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
+})();

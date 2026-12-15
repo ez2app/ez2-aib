@@ -9,6 +9,7 @@
 //   F4 模板裡的 style="…" → data-st="…"(r40-st.js 套上)
 //   F8 現在在哪一站照 waiting 的 at;「進行中」「正在試用」照真的狀態(9ad07 定 F5)
 //   F7 沒有值不畫假的:「—」可按(data-todo)、預計沒有數字不算 NaN、時間紀錄的篩選鈕從真的席名來(b58db F1–F4;aeb5c)
+//   F9 按 × 拿掉的預覽圖當場 revokeObjectURL(9ad07 12-15 記憶體)
 //   F6 站數照真規章：十站、「Mac 測試全過」「6 位」「新版已裝」這些寫死的字改成由 R.cols / r40flow.si 算(9ad07 12-15;aeb5c)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -67,11 +68,13 @@ if (!js.startsWith('\nconst R={')) die('F3:第二段 script 不是 const R= 開�
     ['sdn', "'右邊是 10 站走完幾站。只過 Mac 測試是 5 站,所以 50%;Windows、Linux、真的畫面、你試過都走完,才算做完。'", "'右邊是 '+R.cols.length+' 站走完幾站;'+(R.cols.join('、')||'—')+' 都走完,才算做完。'"],
     ['kpi', "[['走完',pct(T)+'%',I.length+' 個任務 × 10 站'],['經過時間',(R.gone/60).toFixed(1)+' 時','從你授權開始'],['程式寫完',c(wrote)+' / '+I.length,'一部分的不算'],['Mac 測試全過',c(i=>full(i,4))+' / '+I.length,'最近全過:'+(R.green||'還沒有')],['Win、Linux 實跑',c(i=>full(i,6)&&full(i,7))+' / '+I.length,'Windows 編譯過'],['你試過',c(i=>full(i,9))+' / '+I.length,'新版已裝,正在試']]",
       "[['走完',pct(T)+'%',I.length+' 個任務 × '+R.cols.length+' 站'],['經過時間','—','還沒接上'],['程式寫完',c(wrote)+' / '+I.length,'一部分的不算'],[(R.cols[r40flow.si.s2]||'—')+' 全過',r40flow.si.s2>=0?c(i=>full(i,r40flow.si.s2))+' / '+I.length:'—',r40flow.si.s2>=0?'':'這套規章沒有這一站'],['Win、Linux 實跑','—','還沒接上'],[R.cols[r40flow.si.you]||'你審',r40flow.si.you>=0?c(i=>full(i,r40flow.si.you))+' / '+I.length:'—',r40flow.si.you>=0?'':'這套規章沒有你審這一站']]"],
+    // 39ac5 12-15(9ad07):細部狀態的副標照真規章的站數
+    ['detail-sub', "'十站走到哪,照記錄'", "R.cols.length+' 站走到哪,照記錄'"],
     ['team', "'6 位'", "(R.team.length?R.team.reduce((a,t)=>a+t[1].split('、').length,0)+' 位':'—')"],
     ['do', "DO=['寫做法','審做法','寫程式','審程式','用 Mac 測試','故意弄壞來試','用 Windows 測試','用 Linux 測試','看真的畫面','等你試']", 'DO=R.cols.slice()'],
   ];
   for (const [k, a, b] of F6) { if (js.split(a).length !== 2) die('F6 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
-  if (/[^.\w]10 站|Mac 測試全過|新版已裝/.test(js)) die('F6:還有寫死十站的字');
+  if (/[^.\w]10 站|十站走到哪|Mac 測試全過|新版已裝/.test(js)) die('F6:還有寫死十站的字');
 }
 // F7 沒有值不畫假的(b58db REVIEW-r40flow F1–F4;aeb5c):
 //    el() 收得下元素(r40flow.dash(key) 回一個 data-todo 的「—」,按了跳「還沒接上」);後端沒有的格子改用它;
@@ -108,6 +111,14 @@ if (!js.startsWith('\nconst R={')) die('F3:第二段 script 不是 const R= 開�
   ];
   for (const [k, a, b] of F8) { if (js.split(a).length !== 2) die('F8 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
 }
+// F9(9ad07 12-15 記憶體;合併時 F8 已被 b58db 的「現在在哪一站」用掉，改名 F9):貼上 / 選的圖用 createObjectURL 預覽;按 × 拿掉的那張沒送出、以後不會再用 ⇒ 當場 revoke。
+//    送出的那幾張還掛在對話記錄上(attV 用 x.u 畫),不收
+{
+  const a = "q.onclick=()=>{F.splice(k,1);show()}";
+  if (js.split(a).length !== 2) die('F9:拿掉圖那一處不是剛好一處');
+  js = js.replace(a, () => "q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}");
+  if (js.split('URL.createObjectURL(').length !== 2 || js.split('URL.revokeObjectURL(').length !== 2) die('F9:createObjectURL / revokeObjectURL 不是各一處');
+}
 // F1、F4
 css = css.replace(/\[style="/g, '[data-st="');
 const nSt = (js.match(/\sstyle=\\?"/g) || []).length;
@@ -123,7 +134,9 @@ fs.writeFileSync(path.join(out, 'flow.html'), `${head.trim().replace('<html lang
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="flow.css">
 <link rel="stylesheet" href="r40-extra.css">
+<script src="../aib-page.js"></script>
 <script src="r40-st.js"></script>
+<script src="r40-flow-core.js"></script>
 <script src="r40-flow-data.js"></script>
 ${markup}
 </html>

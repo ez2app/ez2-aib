@@ -29,17 +29,14 @@
   const hm = (v) => { const d = dt(v); return d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : ''; };
   const ymdhm = (v) => { const d = dt(v); return d ? `${d.getFullYear()}-${md(v)}` : ''; };
   const code = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
-  const word = (words, k, fb) => (words && words[k] && (words[k]['zh-TW'] || words[k].en)) || fb || k;
+  // 站、樹、每站的狀態:共用 r40-flow-core.js(外框左欄的樹也用這一份;39ac5 12-15)
+  const { word, cellName, cols, cellKeys, line, tree, stOfCard, stOfKids } = window.r40flowcore;
 
   // ---- 轉換(純函式，不碰網路;測試在 vm 裡用固定回答實跑) ----
   // 規章的一格 → r40b 的 k:做事 do、審 rev、你審 you、其他(自己加的格子)own
   const KIND_K = { claim: 'do', plan: 'do', code: 'do', hand_in: 'do', lookback: 'do', review_plan: 'rev', review_self: 'rev', review_other: 'rev', review_person: 'you' };
   const KIND_WHO = { review_plan: '另一個 AI', review_other: '另一個 AI', review_self: '子 AI', review_person: '你' };
   const KIND_BACK = { review_plan: 'plan', review_self: 'code', review_other: 'code', review_person: 'code' };
-  const cellName = (B, c) => (c.name ? String(c.name) : word(B.words, 'ui.devflow.cell.' + c.kind, c.key));
-  const cols = (B) => ((B && B.cells) || []).map((c) => cellName(B, c));
-  const cellKeys = (B) => ((B && B.cells) || []).map((c) => c.key);
-  const line = (B, l) => (l.text != null ? String(l.text) : word(B.words, l.key, l.key));
   const rules = (B) => { const L = []; for (const c of (B && B.cells) || []) for (const r of c.rules || []) if (r.scope === 'this') L.push([cellName(B, c), line(B, r)]); return L; };
   function flow(id, meta, B) {
     const byKind = new Map((B.cells || []).map((c) => [c.kind, c]));
@@ -59,24 +56,6 @@
       for (const c of g.cells || []) { const n = by.get(c.key) || c.key; if (c.times) st[n] = [c.times, c.timed ? Math.round((c.worked_ms || 0) / c.timed / 1000) : 0]; if (c.failed) back[n] = [c.failed, c.times || 0]; } }
     return { every, flows: L.map((x) => flow(x.id, x, books[x.id])), st, back };
   }
-  // 樹:rows 已是「父在子前、同層照 ord」;no 照同層的順序從 1 編(和 card.number 同一種算法)
-  function tree(project, treeB, itemsB, keys) {
-    const rows = (treeB && treeB.rows) || [], byItem = new Map(((itemsB && itemsB.items) || []).map((x) => [x.id, x]));
-    const node = new Map(), top = { no: '', k: '總綱', name: String((project && project.name) || DASH), test: '', kids: [], st: [] }, live = {};
-    for (const r of rows) {
-      const up = r.parent ? node.get(r.parent) : top; if (!up) continue;
-      const it = byItem.get(r.id) || {};
-      const n = { id: r.id, no: (up.no ? up.no + '.' : '') + (up.kids.length + 1), k: r.task ? '任務' : r.level === 1 ? '大項' : '小項', name: String(r.name || ''), test: String(it.how_to_test || ''), note: '', kids: [] };
-      if (r.task) { n.est = it.est_min == null ? null : it.est_min; n.st = keys.map(() => 0); n.rev = []; }
-      if (r.task && r.at && r.at.cell && keys.includes(r.at.cell) && r.dot === 'working') live[n.no] = keys.indexOf(r.at.cell);
-      up.kids.push(n); node.set(r.id, n);
-    }
-    return { top, node, live };
-  }
-  // 一張任務卡 → 每站:0 還沒到、1 在這站、2 過了(照 key 對，不照位置)
-  function stOfCard(keys, card) { const S = new Map(((card && card.stations) || []).map((x) => [x.cell, x])); return keys.map((k) => { const x = S.get(k); return !x ? 0 : x.passed_by ? 2 : x.now ? 1 : 0; }); }
-  // 小項 / 大項:底下任務都過 = 2,有任務在這站或過了 = 1,否則 0
-  function stOfKids(keys, kidSts) { return keys.map((_, i) => { const v = kidSts.map((s) => (s ? s[i] : 0)); return v.length && v.every((x) => x === 2) ? 2 : v.some((x) => x > 0) ? 1 : 0; }); }
   const ROLE = { write: '寫程式', review: '審查' };
   const STATE = { working: '在做', waiting: '在等', waiting_back: '等 AI 動作', waiting_callback: '中斷,等你叫回', interrupted: '中斷', wait_resource: '等空間', unknown: DASH };
   const nameOf = (names, s) => names[s] || code(s);
@@ -95,7 +74,8 @@
   const blank = () => ({ rb: { every: [], flows: [], st: {}, back: {} }, green: DASH, spend: [], spall: {}, res: [], seats: [], rules: [], eta: [], gone: 0, tree: { no: '', k: '總綱', name: DASH, test: '', kids: [], st: [] }, cols: [], now: [], live: {}, items: [], log: [], nlog: 0, com: [], ncom: 0, rev: [], nrev: 0, you: [], spec: [], team: [], tests: [], at: DASH, first: DASH, head: DASH });
 
   async function get(p) {
-    const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store' });
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const r = await fetch(p, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store' });
     if (!r.ok) { const e = new Error(p + ' ' + r.status); e.status = r.status; throw e; }
     return r.json();
   }
@@ -162,6 +142,15 @@
     b.textContent = '這個功能還沒接上:' + t; b.hidden = false; clearTimeout(say.t); say.t = setTimeout(() => { b.hidden = true; }, 2600); };
   if (typeof document.addEventListener === 'function') document.addEventListener('click', (e) => { const t = e.target && e.target.closest && e.target.closest('[data-todo]'); if (!t) return; e.preventDefault(); e.stopPropagation(); say((TODO[t.dataset.todo] || {}).say || t.dataset.todo); }, true);
   // 開頁：有憑證就讀;讀完才放 flow.js(若 flow.html 沒自己放),之後補 st 再重畫
+  // 外框左欄的樹按到別的專案(39ac5 12-15,flow.tree):{fl:{op:'node', no, pj}} 的 pj 不是這一頁讀的專案 ⇒ 換成那個專案重開這一頁，讀完跳到 no。
+  // 這支在 flow.js 之前就登記，所以先收到;是這一頁的專案就照舊交給 flow.js。
+  if (typeof addEventListener === 'function') addEventListener('message', (e) => {
+    if (e.source !== parent || e.origin !== location.origin) return; const m = e.data && e.data.fl;
+    if (!m || m.op !== 'node' || !m.pj || !/^[A-Za-z0-9_-]{1,80}$/.test(String(m.pj)) || m.pj === api.project) return;
+    e.stopImmediatePropagation();
+    location.replace('flow.html?project=' + encodeURIComponent(m.pj) + (/^[0-9.]{1,40}$/.test(String(m.no || '')) ? '#no=' + m.no : ''));
+  });
+  const jump = () => { try { const no = (/^#no=([0-9.]{1,40})$/.exec(location.hash) || [])[1]; if (no && typeof find === 'function' && typeof goTo === 'function' && find(no)) goTo(find(no)); } catch (e) { api.errors.push(String(e.message || e)); } }; /* global find, goTo */
   const qs = (() => { try { return new URLSearchParams(location.search).get('project') || ''; } catch (e) { return ''; } })();
   const boot = (src) => new Promise((ok) => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = ok; document.body.appendChild(s); });
   const mine = () => [...document.scripts].some((s) => /(^|\/)flow\.js$/.test(s.getAttribute('src') || ''));
@@ -169,6 +158,8 @@
     if (tok()) { try { await api.load(qs); } catch (e) { api.errors.push(String(e.message || e)); } }
     if (document.readyState === 'loading') await new Promise((ok) => document.addEventListener('DOMContentLoaded', ok, { once: true }));
     if (!mine()) { await boot('meet40.js'); await boot('flow.js'); }
-    if (api.real) { await api.fill(); if (typeof window.draw === 'function') window.draw(1); }
+    // 流程頁沒有 ws.js:效能報告由共用的 aib-page.js 量、送(page=flow;重畫次數數 flow.js 的 draw)
+    if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });
+    if (api.real) { await api.fill(); if (typeof window.draw === 'function') window.draw(1); jump(); }
   })();
 })();

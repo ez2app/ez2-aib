@@ -14,11 +14,11 @@ k r40-data.js "el.style.cssText = v || ''" 'void v'
 # RS2 模板又寫回行內 style(r40_shell_inline_style)
 k shell.js 'data-st="font-size:15.5px' 'style="font-size:15.5px'
 # RS3 開發流程外掛那一列的假日期又回來(r40_fake_data_left)
-k shell.js "{id:'aiflow',t:AF.t,d:'—',k:'—'}" "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}"
+k shell.js "{id:'aiflow',t:AF.t,...r40data.flowRow()}" "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}"
 # RS4 沒在跑的席也算「使用中」(r40_conv_people)
 k r40-data.js 'on: !old(s) && live.has(s.seat_id), old: old(s)' 'on: !old(s), old: old(s)'
 # RS5 專案的日期、項數拿建立時間 / 0 充數(r40_conv_projects)
-k r40-data.js 'd: DASH, k: DASH' 'd: fmt(p.created_at), k: 0'
+k r40-data.js "d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: ever ? (n ? String(n) : '') : DASH" "d: fmt(p.created_at), k: 0"
 # RS6 localStorage 鍵又跟產品撞(r40_storage_key)
 k shell.js "localStorage.getItem('aib.r40.lang'" "localStorage.getItem('aib.lang'"
 # RS7 外框又有行內 script(r40_shell_inline_code)
@@ -73,7 +73,7 @@ k shell.js "(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p
 # RS29 畫面底下又空出預覽工具列的 54px(r40_no_toolbar_gap;9ad07 12-15)
 k r40-extra.css ":root{--bar:0px}" ":root{--bar:54px}"
 # RS30 角色後端沒有,卻寫「還沒設」充數(r40_todo_marked_people)
-k shell.js "<dd>${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>" "<dd>${a.role?ROLES[a.role]:'還沒設'}</dd>"
+k shell.js "<dd>\${a.role?ROLES[a.role]:r40data.todo('people.role')}</dd>" "<dd>\${a.role?ROLES[a.role]:'還沒設'}</dd>"
 # RS31 全新用戶又用 r40b 的假人格 aib000/001/002,開席 persona_missing、一直「開啟中…」(r40_newuser_real_personas;9ad07 12-15 急件)
 k shell.js "A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(" "A:(S0real?D.people:NEWP).map("
 # RS32 開席失敗又畫成「開啟中…」(r40_open_fail_retry)
@@ -106,6 +106,105 @@ k shell.js "const DEMO={site:[]," "const DEMO={site:['門市官網'],"
 k r40-data.js "const box = document.body;" "const box = document.getElementById('nst');"
 # RS45 「還沒接上」的樣式又只認 #nst 裡面,放 body 變成沒樣式、在最底下看不到(r40_todo_click_blocks_shell)
 k r40-extra.css ".r40-todo-say{position:fixed;" "#nst .r40-todo-say{position:fixed;"
+# RS46 外框又把分類夾存進瀏覽器(r40_fold_not_in_localstorage)
+k shell.js "pin:[...SD.pin],cat:[],in:{},tb:SD.tb" "pin:[...SD.pin],cat:SD.cat,in:SD.in,tb:SD.tb"
+# RS47 新開的一席還沒有放置,就當成用戶把那位 AI 移出分類夾(r40_fold_new_seat_no_write)
+k r40-fold.js "if (v.inn[k] === v.seen[k]) continue; " ""
+# RS48 舊 aibd 沒有 folder_put 也當成有(r40_fold_old_aibd_all_only)
+k r40-fold.js "st.on = Array.isArray(acts) && acts.includes('folder_put');" "st.on = true;"
+# RS49 寫入不帶 if_rev(r40_fold_write_rules)
+k r40-fold.js "{ if_rev: st.mirror[tab].rev, idempotency_key: key() }" "{ idempotency_key: key() }"
+# RS50 刪除後復原變成新增一個新的夾(r40_fold_restore)
+k r40-fold.js "if (gone.has(f.folder_id)) return { type: 'folder_restore'" "if (false) return { type: 'folder_restore'"
+# RS51 別的視窗改了分類夾,對話框的串流聽到也不告訴外框(r40_frame_flag)
+w "if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))" "if (false && blk.includes('\"nav_folders.changed\"'))"
+# RS52 外框收分類夾通知不核來源(r40_pm_recv_origin)
+k r40-fold.js "      if (e.origin !== location.origin) return;
+      if (!e.data || e.data.r40fold !== 1) return;" "      if (!e.data || e.data.r40fold !== 1) return;"
+# RS53 送了一筆後重讀,中間有別的視窗寫了也照比照送,把別人刪的夾建回來(r40_fold_race_stops)
+k r40-fold.js "if (typeof r.rev !== 'number' || t2.rev !== r.rev) {" "if (false) {"
+# RS54 那一家查不到模型清單時,預設模型又寫回「沒有版號紀錄」(r40_model_none_dash)
+k shell.js "!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):" "!m?'沒有版號紀錄':"
+# RS55 回應沒帶 rev 時略過比對、照舊往下送(r40_fold_no_rev_stops;afb95 67a5 審 N)
+k r40-fold.js "if (typeof r.rev !== 'number' || t2.rev !== r.rev) {" "if (typeof r.rev === 'number' && t2.rev !== r.rev) {"
+# RS56 流程頁按 × 拿掉的預覽圖不 revoke(r40_flow_att_revoked;9ad07 12-15 記憶體)
+k flow.js "q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}" "q.onclick=()=>{F.splice(k,1);show()}"
+# RS57 左欄開著的席沒帶 model 又寫「沒有版號紀錄」(r40_live_seat_no_version_line;Andy 12-15 截圖)
+k r40-data.js "model: liveModel(x.ai, x.m), brain: a.b" "model: modelName(x.ai, x.m), brain: a.b"
+# RS58 面板開著時底部那一排又被面板蓋住:「功能」浮出的四顆看不到、點不到(r40_lb_bar_above_open_panel;Andy 12-15)
+k shell.css "body:has(#lbp.up) .who .lbb{z-index:31}" "body:has(#lbp.up) .who .lbb{z-index:3}"
+# RS59 左上 logo 的版本提示又被左欄頂上那一排蓋住(r40_logo_tip_above_side;Andy 12-15)
+k shell.css ".head.head{z-index:7}" ".head.head{z-index:6}"
+# RS60 重整前不記頂列分頁與開著的對話(r40_reload_saves_place;Andy 12-15「⌘R 會被帶回專案」)
+k r40-data.js "sessionStorage.setItem(R40_BACK, JSON.stringify({ tab: S.tab, room: o ? o.code : '' })); sdKeep();" "sdKeep();"
+# RS61 重整後頂列不照記下的(r40_reload_restores_tab)
+k r40-data.js "if (back && TABS.some((x) => x[0] === back.tab)) S.tab = back.tab;" "if (false) S.tab = back.tab;"
+# RS62 重整後不把框換回原本開著的那一席(r40_reload_restores_room)
+k r40-data.js "if (CW && CW.f && CW.f.contentWindow) CW.f.contentWindow.postMessage({ at: want }, location.origin);" "if (false) CW.f.contentWindow.postMessage({ at: want }, location.origin);"
+# RS63 「AI 在做什麼」小又回到 24 px(r40_rooms_sizes_andy;Andy 12-15 小更小、大更大)
+k chat.css ".rm{--rm-d-s:18px;" ".rm{--rm-d-s:24px;"
+# RS64 頭像格不照 --rm-ar 比例(人偶 3:4 放不進去)(r40_rooms_face_box_vars)
+k chat.css "height:auto!important;aspect-ratio:var(--rm-ar);" "height:var(--d)!important;"
+# RS65 等別席不跟閒置同一個樣子(r40_rooms_wait_like_idle)
+k chat.css ".rm .rmo.st-idle,.rm .rmo.st-wait{opacity:.6}" ".rm .rmo.st-idle{opacity:.6}"
+# RS66 頭像格沒掛狀態 class(r40_rooms_state_class)
+k chat-room40.js "i.className='rmo st-'+" "i.className='rmo x-'+"
+# RS67 「訊息」數字又只數待審區的列(那一席 27 封沒結還寫 0)(inbox_tab_reads_inbox_open;Andy 12-15)
+w "    const n = io != null ? Math.max(io, L.length) : L.length," "    const n = L.length,"
+# RS68 待審區列不到的那幾封不寫(inbox_tab_reads_inbox_open)
+w "rest = io != null ? Math.max(0, io - L.length) : 0," "rest = 0,"
+# RS69 左下「外掛」不讀真的外掛區、一直是範例(r40_plug → r40_plug_list_real)
+k r40-plug.js "    if (ST.has === false) return null;" "    return null;"
+# RS70 關掉 AI 開發流程,上方「專案」還在(r40_plug → r40_plug_off_hides_proj)
+k r40-plug.js "const x = on ? 0 : 1;" "const x = 0;"
+# RS71 外掛清單每讀一次就整個外框重畫(r40_plug → r40_plug_proj_kept_when_on)
+k r40-plug.js "if (changed && typeof draw === 'function') draw();" "if (typeof draw === 'function') draw();"
+# RS72 外掛出錯時把代號直接放上畫面(r40_plug → r40_plug_error_words)
+k r40-plug.js "return ERR[c] || (c ? '沒成功:' + c : '連不上 AIB');" "return c || '連不上 AIB';"
+# RS73 外框沒載 r40-plug.js(r40_plug → r40_plug_wired)
+k r40-data.js "pl.src = 'r40-plug.js';" "pl.src = '';"
+# RS74 專案的「最近」不讀開發流程看板(r40_project_date_wired)
+k r40-data.js "projects: projects(pj, bd), people:" "projects: projects(pj), people:"
+# RS75 看板沒有最後一步時拿別的日期充數(r40_conv_project_date_from_board)
+k r40-data.js "(r && r.last_at ? fmt(r.last_at) : '')" "(r && r.last_at ? fmt(r.last_at) : fmt(new Date().toISOString()))"
+# RS76 左上更新燈又寫死黃(正式版也亮黃)(r40_update_light_by_kind)
+k shell.js "<div class=\"brandt big hasnew\${VN.kind==='green'?'':' upd-yellow'} " "<div class=\"brandt big hasnew upd-yellow "
+# RS77 沒有任何項目的專案也列成一組(r40_flow_tree_groups)
+k r40-data.js "if (!tb || !Array.isArray(tb.rows) || !tb.rows.length) return;" "if (!tb) return;"
+# RS78 左欄的專案那一層又叫「大項」(r40_flow_tree_groups)
+k r40-data.js "return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '專案'," "return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '大項',"
+# RS79 讀了樹就停，不讀任務卡補站的狀態(r40_flow_tree_reads)
+k r40-data.js "    if (tasks.length) put();" "    void tasks;"
+# RS80 那一列的日期拿第一個專案的，不是最新的(r40_flow_row)
+k r40-data.js ".sort((a, b) => Date.parse(b) - Date.parse(a))[0];" "[0];"
+# RS81 小項又寫死「/ 10」(r40_shell_tree_real_stations)
+k shell.js "\${dn(n)} / \${n.s.length}" "\${dn(n)} / 10"
+# RS82 百分比又照十站算(七站的規章到不了 100%)(r40_shell_tree_pc_by_length)
+k shell.js "a+(x.s.length?dn(x)/x.s.length:0),0)/L.length*100)" "a+dn(x),0)/L.length*10)"
+# RS83 按樹裡別的專案不帶 pj,流程頁開錯專案(r40_shell_tree_split_rules)
+k shell.js "return pj?{op:'node',no:g.length>2?g.pop():'',pj}:" "return pj?{op:'node',no:g.pop()}:"
+# RS84 流程頁收到別的專案也照舊交給 flow.js(在這個專案裡找同編號)(r40_flow_other_project_reopens)
+k r40-flow-data.js "|| m.pj === api.project) return;" ") return;"
+# RS85 小項的站不照底下任務算(全 0)(r40_flow_core_st_up)
+k r40-flow-core.js "n.st = stOfKids(keys, n.kids.map((k) => stUp(keys, k))); return n.st;" "n.st = keys.map(() => 0); return n.st;"
+# RS86 按排程的「—」又說「這個功能還沒接上」(r40_sched_not_built)
+k r40-data.js "p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg]" "p.textContent = TODO_TEXT[lg]"
+# RS87 上方「排程」頁又用「還沒接上」那一頁(r40_sched_words_shell)
+k shell.js "page:()=>pgSched(" "page:()=>pgDemo('排程',"
+# RS88 對話框的排程格按下去不帶那一句(r40_sched_words_chat)
+k widgets/r40-widgets.js "todo('排程外掛還在開發中')" "todo()"
+# RS89 直接改 dist 的產出檔(沒寫成產生器規則)(r40_regen_equals_dist)
+k shell.js "/* 39ac5 12-15(b58db 轉 9ad07):燈色照 VN.kind" "/* 手改 39ac5 12-15(b58db 轉 9ad07):燈色照 VN.kind"
+# RS90 流程頁細部狀態的副標又寫「十站」(r40_regen_equals_dist 先咬;r40_flow_detail_real_stations)
+k flow.js "sec('›','細部狀態',R.cols.length+' 站走到哪,照記錄',d)" "sec('›','細部狀態','十站走到哪,照記錄',d)"
+# RS91 幾位 AI 做過算 ai_ever 的筆數，不是不同的席數(r40_conv_project_count_from_ever)
+k r40-data.js "n = new Set(((r && r.ai_ever) || []).map((x) => seatOf(x && x.seat)).filter(Boolean)).size;" "n = ((r && r.ai_ever) || []).length;"
+# RS92 做過哪些專案照 persona_name 對，不照席的人格(r40_conv_people_hist_from_ever)
+k r40-data.js "if (mine.has(sid) && (!M.has(k) || M.get(k)[3] < t))" "if ((x.persona_name || mine.has(sid)) && (!M.has(k) || M.get(k)[3] < t))"
+# RS93 開外框時人沒拿到看板(做過哪些專案永遠空的)(r40_people_hist_wired)
+k r40-data.js "people: people(pe, se, ss, bd), brains" "people: people(pe, se, ss), brains"
+# RS94 對話框又寫死金色(r40_regen_equals_dist 先咬;r40_gold_vars)
+k chat.css "px 16px 12px;border:2px solid var(--gold3)" "px 16px 12px;border:2px solid #c9982f"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -1,0 +1,81 @@
+{
+ "note": "由 apps/web/tools/r40-regen.mjs 寫:這些 dist/r40 的檔是產生器的產出(重跑逐位元相同時的 sha256);要改請改 r40b 原稿或產生器的規則，再跑 r40-regen.mjs",
+ "files": {
+  "brands.css": {
+   "tool": "r40-split",
+   "sha256": "bd92caf230cca48637d83b478d4df36984d55c8f062ecfedf6f8d79cd469ee00"
+  },
+  "shell.css": {
+   "tool": "r40-split",
+   "sha256": "f3c712c4ab265c85e2f0e027c254b59c9ac860809550edbcf41a30bfbd6e9774"
+  },
+  "shell.html": {
+   "tool": "r40-split",
+   "sha256": "54769f93938655f45adce2ebb6cab0bfed98941a688427d09f5ce0f45d34f244"
+  },
+  "shell.js": {
+   "tool": "r40-split",
+   "sha256": "1e584cf1c3381bf0ebff8ee506ad31ca5be598526ff3a83ec06588e5904f61ea"
+  },
+  "chat-brands.css": {
+   "tool": "r40-chat",
+   "sha256": "bc19799aa30ee4f94e94589a4f12d9e1793859e1dd9590d777b67f0652b16e50"
+  },
+  "chat-brands.js": {
+   "tool": "r40-chat",
+   "sha256": "70f2704dd0952b1271e77e7269335840515040b769b74931b90aef9bf1259b78"
+  },
+  "chat-flow.js": {
+   "tool": "r40-chat",
+   "sha256": "1333f5b55bc5890ac95e85704014c281eaa0342aed63172896cc8efd11039c05"
+  },
+  "chat-frame40.js": {
+   "tool": "r40-chat",
+   "sha256": "baf63dc57dd9d38140c14fe9e4422619331cabed6e37c7417f35fda9e00acbb1"
+  },
+  "chat-gauge13.js": {
+   "tool": "r40-chat",
+   "sha256": "30fbd3db6f76764eea16de2cfd71ce0fce89336d86418d5b4cfff5786e5bbd61"
+  },
+  "chat-group40.js": {
+   "tool": "r40-chat",
+   "sha256": "35fee653bf596ce6c4e9d2b1e0cab21bd689af099698ef2cf18286c184c7634d"
+  },
+  "chat-lock40.js": {
+   "tool": "r40-chat",
+   "sha256": "b2e928956cbb9a5585d8759744ff1e5c8138a051b457c22a38cf777dd80b167a"
+  },
+  "chat-post.js": {
+   "tool": "r40-chat",
+   "sha256": "b0157e2450010b792848153c87874ff1b37cf3616572eb56ccbb29e33cc68b96"
+  },
+  "chat-room40.js": {
+   "tool": "r40-chat",
+   "sha256": "3dcb6097957b11256462153ee6a03dd562bd77eadbe1211b603536cc23a91a40"
+  },
+  "chat.css": {
+   "tool": "r40-chat",
+   "sha256": "bc6adf43f0ced6a064d812f446d3447a5148f8f29adcb5a01e2a50607a6b24fb"
+  },
+  "chat.html": {
+   "tool": "r40-chat",
+   "sha256": "eaac31f6408fac2245ce2da255cca5e0103b6c940f7dd5b387386eee95128371"
+  },
+  "meet40.js": {
+   "tool": "r40-chat",
+   "sha256": "db3f445041df1774c19ce1016305e3df3d4a1a468a7fbffad0d99de5df6a324f"
+  },
+  "flow.css": {
+   "tool": "r40-flow",
+   "sha256": "d993ade1d9cb5cac3d1fb424a5d49897cd474f7543f5491030bdbd855fa900ca"
+  },
+  "flow.html": {
+   "tool": "r40-flow",
+   "sha256": "71ca48fc0a2089e7d754c70667b661a5ae4c0cf998912edc417d5010302a8d01"
+  },
+  "flow.js": {
+   "tool": "r40-flow",
+   "sha256": "e0e4952a7f63e2cc185481de54a6f6f8c7b7e7fa9e643069859242e9513621b4"
+  }
+ }
+}

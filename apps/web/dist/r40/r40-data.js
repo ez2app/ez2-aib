@@ -7,34 +7,46 @@
 (function () {
   'use strict';
   const R40_TODO = {
-    'proj.date': { why: 'no_backend', say: '專案的最後日期' },
-    'proj.count': { why: 'no_backend', say: '專案的項數' },
-    'people.cat': { why: 'not_wired', say: 'AI 的分類(要接 folders_get tab=ai)' },
-    'people.hist': { why: 'no_backend', say: '一位 AI 做過哪些專案' },
+    'proj.date': { why: 'not_wired', say: '專案的最後日期(這版 AIB 沒有開發流程看板)' },
+    // 看板每列的 ai_ever(18992 cd8ec6eada)接上了;這兩個鍵只剩看板沒有 ai_ever 的舊 aibd 會用到
+    'proj.count': { why: 'not_wired', say: '一個專案有幾位 AI 做過(這版 AIB 的看板沒有這一欄)' },
+    'people.hist': { why: 'not_wired', say: '一位 AI 做過哪些專案(這版 AIB 的看板沒有這一欄)' },
+    // 39ac5 12-15 查過:GET /api/v1/brains 只給 uid、name、what;資料夾(route_key)aibd 刻意不給頁面
     'brain.folder': { why: 'no_backend', say: '第二大腦對到哪個資料夾' },
     tok: { why: 'no_backend', say: '每一席每小時的 token' },
-    'flow.tree': { why: 'not_wired', say: '開發流程的樹(要接 /api/v1/dev-flow/tree)' },
-    'flow.date': { why: 'not_wired', say: '開發流程外掛那一列的日期與項數' },
+    'flow.date': { why: 'not_wired', say: '開發流程外掛那一列的日期與任務數(這版 AIB 沒有開發流程看板)' },
     'people.role': { why: 'no_backend', say: '人的角色(寫程式 / 審查 / 驗收);人格卡沒有這一欄' },
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
+    'perm.item': { why: 'no_backend', say: '權限一項一項開關:aibd 還沒有(只能整組換,用上面的常用模板;要 seat_perm_set 之類)' },
     'lb.host': { why: 'not_wired', say: '左下「主機」:主機清單與狀態(要接 test_host_list / managed_host_list / host_reach)' },
+    'lb.host.add': { why: 'no_backend', say: '左下「主機」的「+ 新增一台主機」:這一版 AIB 沒有 managed_host_add(要新版 AIB)' },
+    'lb.ai.disable.stop': { why: 'no_backend', say: '緊急停用時「一併停下在用它的 AI」(18992 提案,等 afb95 定)' },
     'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
+    'lb.gh.repo': { why: 'no_backend', say: '左下「GitHub」每個倉的連線狀態:aibd 還沒給倉的 GitHub 位址、有沒有存權杖、在途 PR 數(頁面讀 PR 的 gh_view 只給信任席)' },
+    'lb.gh.account': { why: 'no_backend', say: '左下「GitHub」的帳號:aibd 還沒給這台 gh 登入的是哪個帳號' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
-    sched: { why: 'no_backend', say: '排程外掛:排程清單、下次跑的時間、跑過的紀錄' },
+    'res.gauge': { why: 'not_wired', say: '這台電腦的即時狀況(這一次讀不到 /api/v1/host)' },
+    // not_built(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」,按下去說「排程外掛還在開發中」,不說「還沒接上」
+    sched: { why: 'not_built', say: '排程外掛還在開發中' },
     'plug.page': { why: 'no_backend', say: '外掛帶來的上方頁(網站、檔案、備份、用量)' },
-    'plug.list': { why: 'no_backend', say: '左下「外掛」:每個外掛開或關、找更多外掛' },
+    'plug.list': { why: 'not_wired', say: '左下「外掛」:這一版 AIB 沒有外掛區(舊 aibd 才會看到)' },
+    'plug.more': { why: 'no_backend', say: '找更多外掛:這一版 AIB 沒有官方外掛目錄' },
     'theme.more': { why: 'no_backend', say: '佈景的重點色與字的大小' },
-    'lang.add': { why: 'not_wired', say: '用自己的 AI 翻新語系(要接 i18n 翻譯)' },
+    // 39ac5 12-15 查過:aibd 沒有翻語系的 act 或讀口(也沒有語系包的讀寫),不是「還沒接」是後端沒有
+    'lang.add': { why: 'no_backend', say: '用自己的 AI 翻新語系(AIB 還沒有翻譯語系的功能)' },
+    'theme.size': { why: 'not_wired', say: '佈景的字的大小:r40 的字都寫死 px,要先改成跟著一個大小變數(shell.css / chat.css),整頁 zoom 會讓量位置擺的窗跑掉' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
   const DASH = '—';
   const KEY = 'aib.page_credential';
+  const R40_BACK = 'aib.r40.back'; // ⌘R 重整前的頂列分頁與開著的對話(sessionStorage,這一個分頁自己的)
   const tok = () => { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   async function get(p) {
-    const r = await fetch(p, { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store' });
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const r = await fetch(p, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store' });
     if (!r.ok) throw Object.assign(new Error(p + ' ' + r.status), { status: r.status });
     return r.json();
   }
@@ -43,10 +55,42 @@
   const code = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
   const old = (s) => String(s.state || '').toUpperCase() === 'ARCHIVED';
 
-  // K1:dev-flow/projects → [{id,t,d,k}];日期、項數後端沒有
-  const projects = (b) => ((b && b.projects) || []).map((p) => ({ id: String(p.id), t: String(p.name || ''), d: DASH, k: DASH }));
+  // K1:dev-flow/projects → [{id,t,d,k}]。d(最近)= 開發流程看板(dev-flow/board)那個專案最後一步的時間(39ac5 12-15,R40_TODO proj.date);
+  //   還沒走過一步 = 空，外框寫「沒有使用紀錄」;看板讀不到(舊 aibd)= DASH(還沒接上)。
+  //   k(幾位 AI 做過,原 R40_TODO proj.count)= 看板那一列 ai_ever 裡不同的席數(在這個專案交過任何單;真人單不算;18992 cd8ec6eada);
+  //   一位都沒有 = 空(外框不寫那一句);看板沒有 ai_ever 這一欄(舊 aibd)= DASH
+  const seatOf = (v) => { const s = String(v || '').replace(/^seat:/, ''); return s && !s.startsWith('seat_') ? 'seat_' + s : s; };
+  const hasEver = (B) => !!B && [...B.values()].some((x) => Array.isArray(x.ai_ever));
+  const boardMap = (bd) => (bd && Array.isArray(bd.projects) ? new Map(bd.projects.filter((x) => x && x.id != null).map((x) => [String(x.id), x])) : null);
+  const projects = (b, bd) => {
+    const B = boardMap(bd), ever = hasEver(B);
+    return ((b && b.projects) || []).map((p) => { const r = B && B.get(String(p.id)), n = new Set(((r && r.ai_ever) || []).map((x) => seatOf(x && x.seat)).filter(Boolean)).size;
+      return { id: String(p.id), t: String(p.name || ''), d: B ? (r && r.last_at ? fmt(r.last_at) : '') : DASH, k: ever ? (n ? String(n) : '') : DASH }; });
+  };
+  // 一位 AI(人格)做過哪些專案(原 R40_TODO people.hist):看板每列 ai_ever 的席 → 那一席的人格(seats?all=1);[專案 id, 時間, 席五碼],新到舊。
+  //   persona_name 可能是 null:這裡照席的人格對，不用名字也不用席碼頂(18992)
+  const hist = (bd, seats, uid) => {
+    const B = boardMap(bd); if (!hasEver(B)) return [];
+    const mine = new Set(seats.filter((s) => s.persona && s.persona.uid === uid).map((s) => s.seat_id)), M = new Map(); // 同一個專案同一席只列一次(最新的那次)
+    for (const [id, r] of B) for (const x of r.ai_ever || []) { const sid = seatOf(x && x.seat), t = Date.parse((x && x.at) || '') || 0, k = id + ' ' + sid; if (mine.has(sid) && (!M.has(k) || M.get(k)[3] < t)) M.set(k, [id, fmt(x.at), code(sid), t]); }
+    return [...M.values()].sort((a, b) => b[3] - a[3]).map(([id, at, c]) => [id, at, c]);
+  };
+  // K16:左欄「AI 開發流程外掛」的樹(39ac5 12-15,9ad07 定，原 R40_TODO flow.tree):每個開發流程專案一組 → 大項 → 小項;
+  //   小項的站 = 那個專案規章的格子(r40-flow-core.js,和流程頁同一份;不寫死十站):co 站名、s 每站 0 還沒到 / 1 有任務在這站或過了 / 2 底下任務都過了,
+  //   g = 底下有任務正在做的那一站。沒有任何項目的專案不列(專案頁已經列了)。外框的 tnode 讀 n.lv(層的名字)、n.co(站名)。
+  function flowGroup(no, p, T, keys, names) {
+    const FC = window.r40flowcore, at = (n) => { if (n.k === '任務') return T.live[n.no]; for (const t of n.kids) if (T.live[t.no] != null) return T.live[t.no]; return undefined; };
+    const leaf = (n) => { const o = { no: n.no, n: n.name, lv: n.k, s: FC.stUp(keys, n).slice(), co: names }; const g = at(n); if (g != null) o.g = g; return o; };
+    return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '專案', c: T.top.kids.map((n) => (n.k === '大項' ? { no: n.no, n: n.name, lv: '大項', c: n.kids.map(leaf) } : leaf(n))) };
+  }
+  // 「AI 開發流程外掛」那一列(原 R40_TODO flow.date):d = 看板上所有專案最後一步裡最新的(還沒走過一步 = 空，外框寫「沒有使用紀錄」);k = 全部任務數。看板讀不到 = DASH
+  const flowRow = (bd) => {
+    if (!bd || !Array.isArray(bd.projects)) return { d: DASH, k: DASH };
+    const at = bd.projects.map((x) => (x && x.last_at) || '').filter((v) => Number.isFinite(Date.parse(v))).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+    return { d: at ? fmt(at) : '', k: String(bd.projects.reduce((a, x) => a + (x && Number.isFinite(x.total) ? x.total : 0), 0)) };
+  };
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
-  function people(pb, sb, ssb) {
+  function people(pb, sb, ssb, bd) {
     const seats = (sb && sb.seats) || [];
     const live = new Set(((ssb && ssb.sessions) || []).filter((x) => x.state === 'running' || x.state === 'pending').map((x) => x.seat_id));
     return ((pb && pb.personas) || []).map((p) => {
@@ -56,23 +100,28 @@
       const at = mine.length ? mine[0].t : 0;
       // 排法照 r40b 的 data.py(aeb5c VERIFY-r40-0 M3):席 = 在跑的先、再新到舊,取 4 席;人 = 有在跑的席先、再新到舊、再名字
       const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t)).slice(0, 4);
-      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: [] };
+      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: hist(bd, seats, p.uid) };
     }).sort((a, b) => (b.s.some((x) => x.on) - a.s.some((x) => x.on)) || (b.at - a.at) || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0));
   }
   // K3:brains → {uid: name}
   const brains = (b) => Object.fromEntries(((b && b.brains) || []).map((x) => [String(x.uid), String(x.name || x.uid)]));
 
+  const FT = [], FPJ = {};
+  let FROW = { d: DASH, k: DASH };
   const api = {
     D: { asof: '', projects: [], people: [], brains: {} },
     TK: { at: '', h: {} },
     VN: { cur: '', at: '', next: '' },
     TODO: R40_TODO,
     real: false,
-    flowTree: () => [],
+    // 外框一載入就拿這個陣列(AF.kids);讀到樹以後就地換內容再 draw()(不換陣列本身)
+    flowTree: () => FT,
+    flowRow: () => FROW,
+    flowPj: (no) => FPJ[no] || '',
     // 還沒接上的格子:畫「—」,按下去跳一行
     todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${TODO_TEXT['zh-TW']}">${DASH}</span>` : ''),
     isTodo: (key) => !!R40_TODO[key],
-    _conv: { projects, people, brains }, // ws-static 在 vm 裡實跑這三支
+    _conv: { projects, people, brains, flowGroup, flowRow }, // ws-static 在 vm 裡實跑這幾支
   };
   window.r40data = api;
 
@@ -95,21 +144,71 @@
     const p = document.createElement('div');
     p.className = 'r40-todo-say';
     p.setAttribute('role', 'status');
-    p.textContent = TODO_TEXT[lg] || TODO_TEXT[lg.split('-')[0]] || TODO_TEXT['zh-TW'];
+    const it = R40_TODO[t.dataset.todo];
+    p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg] || TODO_TEXT[lg.split('-')[0]] || TODO_TEXT['zh-TW'];
     box.append(p);
     setTimeout(() => p.remove(), 2600);
   }, true);
 
   function startShell() {
+    // 分類夾接 AIB(r40-fold.js)先載,shell.js 一存 SD 就叫得到 r40fold.kick
+    const f = document.createElement('script');
+    f.src = 'r40-fold.js';
+    document.body.append(f);
+    // 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
+    const ac = document.createElement('script');
+    ac.src = 'r40-acct.js';
+    document.body.append(ac);
+    // 左下「外掛」接真的外掛區(39ac5 12-15;r40-plug.js)
+    const pl = document.createElement('script');
+    pl.src = 'r40-plug.js';
+    document.body.append(pl);
+    // 左上 AIB:有新版、升級、安裝時間(b58db 12-15;r40-upd.js)
+    const up = document.createElement('script');
+    up.src = 'r40-upd.js';
+    document.body.append(up);
+    // 席位面板的「權限」接真的權限(b58db 12-15;r40-perm.js)
+    const pm = document.createElement('script');
+    pm.src = 'r40-perm.js';
+    document.body.append(pm);
+    // 左下「GitHub」接登記倉、連一個倉庫、存權杖(b58db 12-15;r40-gh.js)
+    const gh = document.createElement('script');
+    gh.src = 'r40-gh.js';
+    document.body.append(gh);
+    // 左下「佈景」接重點色、字的大小(這個瀏覽器的顯示設定;b58db 12-15;r40-look.js)
+    const lk = document.createElement('script');
+    lk.src = 'r40-look.js';
+    document.body.append(lk);
+    // 左下「主機」接真的主機清單、檢查連線、登記伺服器(b58db 12-15;r40-host.js)
+    const hs = document.createElement('script');
+    hs.src = 'r40-host.js';
+    document.body.append(hs);
+    // 左下「功能 → SKILL」接技能清單與開關(b58db 12-15;r40-skill.js,skill_list 跟對話框的「/」共用)
+    const sk = document.createElement('script');
+    sk.src = 'r40-skill.js';
+    document.body.append(sk);
+    // 共用「本人驗證」(r40-owner.js):要 Touch ID / Windows Hello 的動作都走這支
+    const ow = document.createElement('script');
+    ow.src = 'r40-owner.js';
+    document.body.append(ow);
+    // 雙擊頭像的面板:開啟本席 / 關閉本席(r40-seat.js,用上面的本人驗證)
+    const sw = document.createElement('script');
+    sw.src = 'r40-seat.js';
+    document.body.append(sw);
     const s = document.createElement('script');
     s.src = 'shell.js';
-    s.onload = () => { try { afterShell(); } catch (e) { console.error('r40 afterShell', e); } };
+    s.onload = () => {
+      try { afterShell(); } catch (e) { console.error('r40 afterShell', e); }
+      // 外框沒有 ws.js:效能報告由共用的 aib-page.js 量、送(page=shell;重畫次數數 shell.js 的 draw)
+      if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });
+    };
     document.body.append(s);
   }
 
   /* ---------- shell.js 載入以後(b58db R40-0):shell.js 的頂層 const / function(S、MODELS、openAll …)在全域語彙範圍,這裡拿得到 ---------- */
   const act = async (b) => {
-    const r = await fetch('/api/v1/act', { method: 'POST', headers: { Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }, body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const r = await fetch('/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; throw e; } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
     return j;
@@ -149,9 +248,47 @@
     new MutationObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; markDash(app); }); }).observe(app, { subtree: true, childList: true, characterData: true });
   }
 
+  // K16 的讀法(只讀 GET):外框載好以後在背景讀，不擋外框。每個專案的 tree + items(同時最多 4 個專案)、規章各讀一次;
+  //   先畫樹(站都還是 0),再讀每個任務的卡(同時最多 6 張)補站的狀態，再畫一次。一個專案讀不到就不列它，記在 r40data.flowErr。
+  const DF = '/api/v1/dev-flow';
+  const pool = async (L, n, f) => { let i = 0; await Promise.all(Array.from({ length: Math.min(n, L.length) }, async () => { while (i < L.length) { const k = i++; await f(L[k], k); } })); };
+  async function flowFill(pj, g = get) {
+    const FC = window.r40flowcore; if (!FC) return;
+    const L = ((pj && pj.projects) || []).filter((p) => p && p.id != null), books = {}, got = [];
+    const book = (id) => books[id] || (books[id] = g(`${DF}/rulebooks/${encodeURIComponent(id)}`).catch((e) => { api.flowErr.push(String(e.message || e)); return null; }));
+    await pool(L, 4, async (p, i) => {
+      try {
+        const id = encodeURIComponent(String(p.id)), [tb, ib] = await Promise.all([g(`${DF}/projects/${id}/tree`), g(`${DF}/projects/${id}/items`)]);
+        if (!tb || !Array.isArray(tb.rows) || !tb.rows.length) return;
+        const B = await book((ib && ib.rulebook) || p.ruleset || 'builtin:general'), keys = FC.cellKeys(B);
+        got[i] = { p, T: FC.tree(p, tb, ib, keys), keys, names: FC.cols(B) };
+      } catch (e) { api.flowErr.push(String(e.message || e)); }
+    });
+    const G = got.filter(Boolean);
+    const put = () => {
+      const out = G.map((x, i) => flowGroup(String(i + 1), x.p, x.T, x.keys, x.names));
+      for (const k of Object.keys(FPJ)) delete FPJ[k];
+      G.forEach((x, i) => { FPJ[String(i + 1)] = String(x.p.id); });
+      FT.splice(0, FT.length, ...out);
+      if (typeof draw === 'function') draw();
+    };
+    if (!G.length) return;
+    put();
+    const tasks = G.flatMap((x) => [...x.T.node.values()].filter((n) => n.k === '任務').map((n) => [x, n]));
+    await pool(tasks, 6, async ([x, n]) => { try { n.st = FC.stOfCard(x.keys, await g(`${DF}/items/${encodeURIComponent(n.id)}/card`)); } catch (e) { api.flowErr.push(String(e.message || e)); } });
+    if (tasks.length) put();
+  }
+  api.flowErr = [];
+  api._flowFill = flowFill;
+
   function afterShell() {
     watchDash();
-    /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, sdKeep, close, to, notify, draw, chatSeat, last */
+    // 左欄「AI 開發流程外掛」的樹(K16):共用的 r40-flow-core.js 載好才讀
+    const fc = document.createElement('script');
+    fc.src = 'r40-flow-core.js';
+    fc.onload = () => { flowFill(api._pj).catch((e) => api.flowErr.push(String(e.message || e))); };
+    document.body.append(fc);
+    /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, liveModel, sdKeep, close, to, notify, draw, chatSeat, last, TABS, CW */
     models(MODELS, api._ver);
     // shell.js 一載入就用 r40b 的清單挑了預設模型:換成真的清單以後,挑不到的改成那一家的第一個(可能是「—」)
     if (S && MODELS[S.aidef] && !MODELS[S.aidef].some((x) => x[0] === S.modef)) { S.modef = MODELS[S.aidef][0][0]; if (typeof applyDef === 'function') applyDef(); }
@@ -160,13 +297,52 @@
     // 已經在 AIB 首頁配對過才會走到這裡:r40b 的模擬指紋登入跳過,直接進主畫面
     if (S && S.v === 'login') { S.v = 'main'; S.msg = ''; last = Date.now(); draw(); }
     // aeb5c VERIFY-r40-0 M1:已經在跑(running / pending)的席算「開了」,第一次進、重新載入都一樣(r40b 原檔開 #talk 就看到開著的席)
+    // 分類夾:讀寫都走 AIB(DESIGN-分類夾正式版 r2);AIB 沒有 folder_put 就只有「全部」
+    // 左下「AI 登入」:shell.js 不改,把面板內容換成讀 acct_list 的那份;舊 aibd(沒有 acct_list)照原本那段
+    //   r40-acct.js 跟 shell.js 一起非同步載入,誰先到不一定:還沒到就讓它載完自己叫
+    const acctHook = () => { if (!window.r40acct || typeof LBP !== 'object' || !LBP.ai || LBP.ai.__r40) return; const orig = LBP.ai.body; LBP.ai.body = () => { const h = window.r40acct.body(); return h == null ? orig() : h; }; LBP.ai.__r40 = 1; window.r40acct.init({ act }); };
+    if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;
+    // 左下「外掛」:同上，換成讀 plugin_list 的那份(r40-plug.js);舊 aibd 照原本那段
+    const plugHook = () => { if (!window.r40plug || typeof LBP !== 'object' || !LBP.plug || LBP.plug.__r40) return; const orig = LBP.plug.body; LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; }; LBP.plug.__r40 = 1; window.r40plug.init({ act }); };
+    if (window.r40plug) plugHook(); else window.__r40plugHook = plugHook;
+    // 左下「SKILL」:同上,把面板內容換成讀 skill_list 的那份;舊 aibd(沒有 skill_list)照原本那段
+    const skillHook = () => { if (!window.r40skill || typeof LBP !== 'object' || !LBP.skill || LBP.skill.__r40) return; const orig = LBP.skill.body; LBP.skill.body = () => { const h = window.r40skill.body(); return h == null ? orig() : h; }; LBP.skill.__r40 = 1; window.r40skill.init({ act, ver: () => api._ver }); };
+    if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;
+    // 左下「主機」:同上;LBP.host 整頁打開也用這一份
+    const hostHook = () => { if (!window.r40host || typeof LBP !== 'object' || !LBP.host || LBP.host.__r40) return; const orig = LBP.host.body; LBP.host.body = () => { const h = window.r40host.body(); return h == null ? orig() : h; }; LBP.host.__r40 = 1; window.r40host.init({ act, get, ver: () => api._ver }); if (typeof lbFull === 'function' && !lbFull.__r40) { const of = lbFull; lbFull = function (k) { const r = of.apply(this, arguments); if (k === 'host') window.r40host.full(); return r; }; lbFull.__r40 = 1; } }; // 主機整頁:下面放 Ez2 主機那一盒(r40/ez2.html)
+    if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;
+    // 左上 AIB 的新版 / 升級窗:shell.js 的 upDlg 換成 r40-upd.js 的真流程;VN 是 shell 讀的同一個物件
+    const updHook = () => { if (!window.r40upd || typeof upDlg !== 'function' || upDlg.__r40) return; upDlg = window.r40upd.dlg; upDlg.__r40 = 1; window.r40upd.init({ act, ver: () => api._ver, VN: api.VN }); };
+    if (window.r40upd) updHook(); else window.__r40updHook = updHook;
+    // 左下「GitHub」:同「主機」;舊 aibd(version 沒有 repos)照原本那段
+    const ghHook = () => { if (!window.r40gh || typeof LBP !== 'object' || !LBP.gh || LBP.gh.__r40) return; const orig = LBP.gh.body; LBP.gh.body = () => { const h = window.r40gh.body(); return h == null ? orig() : h; }; LBP.gh.__r40 = 1; window.r40gh.init({ act, get, ver: () => api._ver }); };
+    if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;
+    const lookHook = () => { if (!window.r40look || typeof LBP !== 'object' || !LBP.theme || LBP.theme.__r40) return; LBP.theme.body = window.r40look.body; LBP.theme.__r40 = 1; };
+    if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;
+    // 席位面板的「權限」:shell.js 的 perm() 換成 r40-perm.js(PI / RISK 是 shell 的表,照它畫)
+    const permHook = () => { if (!window.r40perm || typeof perm !== 'function' || perm.__r40) return; window.__r40PI = PI; window.__r40RISK = RISK; perm = window.r40perm.open; perm.__r40 = 1; window.r40perm.init({ act, get, ver: () => api._ver }); };
+    if (window.r40perm) permHook(); else window.__r40permHook = permHook;
+    if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {
       if (!x.on || S.open.some((o) => o.code === x.id)) continue;
-      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: '', seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: modelName(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
+      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: '', seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: liveModel(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
       live++;
     }
-    if (live) draw();
+    // 9ad07 12-15(Andy:「⌘R 快,但不會回到預覽的多 AI,會被帶回專案」):重整前記下頂列分頁、開著的對話,左欄(SD.at / SD.tab)
+    //   跟著寫進 aib.r40.sd;重整後頂列照記下的,對話等框裡那一席的鈕出來再換過去(框回 {room} 就停,最多 30 秒)
+    addEventListener('pagehide', () => { try { const o = S.open.find((x) => x.k === S.room); sessionStorage.setItem(R40_BACK, JSON.stringify({ tab: S.tab, room: o ? o.code : '' })); sdKeep(); } catch (e) {} });
+    let back = null; try { back = JSON.parse(sessionStorage.getItem(R40_BACK) || 'null'); } catch (e) {}
+    if (back && TABS.some((x) => x[0] === back.tab)) S.tab = back.tab;
+    if (live || back) draw();
+    if (back && back.room) {
+      let n = 0; const want = back.room;
+      const t = setInterval(() => {
+        const o = S.open.find((x) => x.k === S.room);
+        if ((o && o.code === want) || ++n > 50 || !S.open.some((x) => x.code === want)) return clearInterval(t);
+        if (CW && CW.f && CW.f.contentWindow) CW.f.contentWindow.postMessage({ at: want }, location.origin);
+      }, 600);
+    }
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫
@@ -186,7 +362,7 @@
         if (!SDS || S.open.length && L.length === 1) { openTo('p:'); if (a.pj) openTo('p:' + a.pj); }
         const tmp = a.seat === 'new' ? 'n' + Math.random().toString(16).slice(2, 6) : a.seat;
         if (a.seat === 'new' && catOf(SD.in['h:' + a.u] || '')) SD.in['a:' + tmp] = SD.in['h:' + a.u];
-        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: modelName(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait', re: a });
+        S.open.push({ k, n: SD.nm['a:' + tmp] || a.n, n0: a.n, pj: a.pj || '', seat: seatName(a), code: tmp, brand: a.brand, mid: a.model, ctx: 0, model: liveModel(a.brand, a.model), brain: a.brain, role: a.role, st: 'wait', re: a });
         return { k, a, tmp };
       });
       S.room = ''; S.as.clear(); sdKeep(); close(); to('talk');
@@ -237,8 +413,9 @@
   }
   async function boot() {
     if (!tok()) return toPair();
-    const [pj, pe, se, br, ve, ss] = await Promise.all([
+    const [pj, bd, pe, se, br, ve, ss] = await Promise.all([
       get('/api/v1/dev-flow/projects').catch(() => null), // 外掛關著(409 plugin_off)= 沒有專案
+      get('/api/v1/dev-flow/board').catch(() => null), // 各專案最後一步的時間(proj.date)
       get('/api/v1/personas'),
       get('/api/v1/seats?all=1'),
       get('/api/v1/brains').catch(() => null),
@@ -250,7 +427,9 @@
     fillFull(se);
     const vs = document.getElementById('ver');
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
-    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj), people: people(pe, se, ss), brains: brains(br) };
+    api._pj = pj;
+    FROW = flowRow(bd);
+    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj, bd), people: people(pe, se, ss, bd), brains: brains(br) };
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
     api.real = api.D.people.some((a) => a.s.length) || api.D.projects.length > 0;
     const d = document.getElementById('data');

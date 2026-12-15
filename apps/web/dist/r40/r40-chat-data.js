@@ -7,19 +7,24 @@
    畫面用五碼(照 r40b);送出時換回完整 seat_id(外框的 R40_FULL)。圖片、引用、遇事不決:跳「這個功能還沒接上」,文字照送。 */
 (function () {
   'use strict';
+  // 外框「佈景」的重點色、字的大小:對話框也套同一份(r40-look.js 讀 localStorage aib.r40.look,外框換了靠 storage 事件跟上)
+  { const lk = document.createElement('script'); lk.src = 'r40-look.js'; (document.head || document.documentElement).append(lk); }
   const SE = window.__SEATS || (window.__SEATS = []);
   const TITLE = window.__TITLE || '共同對話';
   const FULL = () => { try { return parent.R40_FULL || {}; } catch (e) { return {}; } };
   const full = (c) => FULL()[c] || ('seat_' + c);
   const code = (s) => String(s || '').replace(/^seat:/, '').replace(/^seat_/, '').slice(0, 5);
-  const say = () => {
+  // t:那一格自己的一句(還沒開發的外掛，如「排程外掛還在開發中」;9ad07 12-15);沒給 = 這個功能還沒接上
+  const say = (t) => {
     const p = document.createElement('div');
-    p.className = 'r40-todo-say'; p.setAttribute('role', 'status'); p.textContent = '這個功能還沒接上';
+    p.className = 'r40-todo-say'; p.setAttribute('role', 'status'); p.textContent = typeof t === 'string' && t ? t : '這個功能還沒接上';
     document.body.append(p); setTimeout(() => p.remove(), 2600);
   };
+  window.__r40Todo = say; // chat-gauge13 C8d 的「—」按下去用
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
   async function api(method, path, body) {
-    const h = { Authorization: 'Bearer ' + tok() };
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const h = tabH({ Authorization: 'Bearer ' + tok() });
     if (body) h['Content-Type'] = 'application/json';
     const r = await fetch(path, { method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
@@ -28,6 +33,16 @@
   }
   const act = (b) => api('POST', '/api/v1/act', b);
 
+  /* 表情(18992 §2 thread_react):按下去送 act,成功後等下一次讀串(不在本頁先改);舊 aibd 沒這個 act ⇒ 照舊說還沒接上 */
+  const RX_WORD = { too_many_reactions: '按太快了,等一分鐘再按', emoji_not_allowed: '這個表情不能用', react_built_in_page_only: '只有本人的頁面能按表情', message_not_found: '那一句已經不在了' };
+  window.__r40React = async (mid, e) => {
+    const m = PO.find((x) => x.id === mid), on = !(m && (m.rx || []).some((r) => r[0] === e && r[1] === 'andy'));
+    try { await act({ type: 'thread_react', thread_id: tid, message_id: mid, emoji: e, on }); if (window.__r40Poke) window.__r40Poke(); }
+    catch (err) {
+      const c = (err && err.code) || '', w = RX_WORD[c] || (/^(unknown|unsupported|invalid_request|bad_request)/.test(c) || err.status === 404 && !c ? '這個功能還沒接上:表情選了不會存,別人也看不到' : '表情沒送出:' + (c || '連不上'));
+      if (window.__wsSay) window.__wsSay(w, 'err');
+    }
+  };
   /* __act 保持同一個物件 */
   const ACT = window.__act || {};
   Object.defineProperty(window, '__act', { configurable: true, get: () => ACT, set: (v) => { for (const k of Object.keys(ACT)) delete ACT[k]; Object.assign(ACT, v || {}); } });
@@ -36,14 +51,51 @@
   const PO = window.__posts || (window.__posts = []);
   let tid = '', sig = '', busy = false;
   // 9ad07 12-15:舊句子裡 @ 選單補過的 @seat_<16 碼> 照 r40b 顯示成名字(只改畫面,aibd 裡原文不動)
+  // 開會卡(council_kind meeting):完整對話從 GET /api/v1/dev-flow/councils/{id} 拿(本人頁看得到全部),換成 r40b 開會卡要的
+  // {title, summary, people, rows, end};還沒拿到先照一般貼文畫,拿到了把簽章清掉、下一次讀串就換成卡
+  const MT = {};
+  const hmOf = (t) => { const d = new Date(t); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function meetMap(c) {
+    const q = String(c.question || (c.settings && c.settings.question) || '').split('\n').find((x) => x.trim()) || '遇事不決';
+    const k = c.conclusion, kb = k && k.body, sum = typeof kb === 'string' ? kb : kb && typeof kb === 'object' ? String(kb.summary || kb.text || kb.body || '') : '';
+    const people = (c.members || []).filter((x) => x && !x.excluded && x.member).map((x) => code(x.member));
+    if (k && k.by && !people.includes(code(k.by))) people.push(code(k.by));
+    const rows = (c.answers || []).map((a) => ({ id: code(a.member), at: hmOf(a.at), text: String(a.text || '') }));
+    if (sum) rows.push({ id: code(k.by), at: hmOf(k.at), text: sum, kind: 'sum' });
+    return { title: '遇事不決:' + q.slice(0, 60), summary: sum || String(c.exit || ''), people, rows, end: [] };
+  }
+  function meetOf(cid) {
+    if (cid in MT) return MT[cid] || null;
+    MT[cid] = null;
+    api('GET', '/api/v1/dev-flow/councils/' + encodeURIComponent(cid)).then((c) => { MT[cid] = meetMap(c); sig = ''; if (window.__r40Poke) window.__r40Poke(); }, () => { MT[cid] = false; });
+    return null;
+  }
+  // 讀者 / 按表情的人:真人 = r40b 的 'andy';席 = 五碼
+  const who = (k) => (/^human(:|$)/.test(String(k)) ? 'andy' : code(k));
+  const limitWords = (u) => { const t = Number(u.resets_at), d = Number.isFinite(t) && t > 0 ? new Date(t * 1000) : null, z = (n) => String(n).padStart(2, '0'); return '這個帳號本週用量已滿' + (d ? ',' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ' 重置' : ''); };
   const toLocal = (p) => {
     const k = p.sender_kind, f = k === 'human' ? 'andy' : k === 'system' ? 'system' : 'seat_' + code(p.from_seat);
-    const to = (p.to || []).map(code), reads = {};
-    for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const t = typeof x === 'string' ? Date.now() : (Date.parse(x.at || '') || Date.now()); if (s) reads[code(s)] = t; }
+    const to = (p.to || []).map(code), reads = {}, RA = p.read_at && typeof p.read_at === 'object' ? p.read_at : null;
+    // 已讀時間(18992 §5 read_at {讀者: 時間 | null}):有時間用時間;沒有(舊標記、或不給看)= -1,畫成「時間不明」,不拿現在頂替
+    for (const x of p.read_by || []) { const s = typeof x === 'string' ? x : (x.seat || x.by || ''); const a = RA ? RA[s] : (typeof x === 'object' && x ? x.at : null), t = (a && Date.parse(a)) || -1; if (s) reads[who(s)] = t; }
     const m = { id: p.message_id, post_id: p.message_id, message_id: p.message_id, from_seat: f, sender_kind: k, body: p.body == null ? '' : String(p.body).replace(/@seat_([0-9a-f]{16})\b/g, (x, h) => '@' + nameOf(h.slice(0, 5))), created: p.created, calls: (p.calls || []).map((c) => ({ seat: 'seat_' + code(c.seat), status: c.status || c.state })), reads, to };
     if (Array.isArray(p.media) && p.media.length) { m.imgs = p.media.map(String).map(imgOf); if (m.body === IMG_ONLY) m.body = ''; }
     if (p.reply_to) m.re = p.reply_to;
-    // ask(遇事不決卡:已回 x/y、點名每一席)只給 r40b 的「遇事不決」;共同對話後端沒有這種貼文,不 @ 送給全部也不是遇事不決(b58db GAP 表 C-council)
+    // 表情(18992 §2 rx [{emoji, by, at}])→ r40b 的 [[表情, 誰, 時間]];情緒(§3 mood [[e, 詞, 為什麼]])照 r40b 原樣(畫的時候 r40b 自己 esc)
+    if (Array.isArray(p.rx) && p.rx.length) m.rx = p.rx.filter((r) => r && typeof r.emoji === 'string' && r.by).map((r) => [r.emoji, who(r.by), Date.parse(r.at || '') || 0]);
+    if (Array.isArray(p.mood) && p.mood.length) m.mood = p.mood.filter((v) => Array.isArray(v) && v.length >= 2).slice(0, 3).map((v) => [String(v[0]), String(v[1]), v[2] == null ? '' : String(v[2])]);
+    // 遇事不決(18992 §4 thread_council):aibd 代貼的 auto:"council" 貼文 → r40b 的樣子:同一場會 m.t = council id;
+    // ask 是 system:aibd 貼的,內文是 Andy 的問題 ⇒ 畫成 Andy 問(afb95 §4 建議),點名的席 = m.ask;sum = 結論;answer 靠 m.t + 引用 ask 收在同一串
+    // 欄位名等 18992 定(先讀 council_kind / council / members);沒有這些欄位的 council 貼文照一般貼文畫
+    // 用量上限(18992 7b7579b28f):回合因帳號用完失敗 = auto turn_failed + usage_limit {family, account, resets_at 秒};照一般貼文畫(不新畫樣式),只換字(9ad07 12-15)
+    if (p.auto === 'turn_failed' && p.usage_limit && typeof p.usage_limit === 'object') m.body = limitWords(p.usage_limit);
+    const ck = p.auto === 'council' ? String(p.council_kind || '') : '';
+    if (ck && p.council) {
+      m.t = String(p.council);
+      if (ck === 'ask') { m.kind = 'ask'; m.from_seat = 'andy'; m.sender_kind = 'human'; if (Array.isArray(p.members)) m.ask = p.members.map(code); }
+      else if (ck === 'sum') m.kind = 'sum';
+      else if (ck === 'meeting') { const mt = meetOf(m.t); if (mt) m.meeting = mt; }
+    }
     return m;
   };
   // 9ad07 12-15 急件(Andy 一起開 9 位,不 @ 送 ⇒ to_not_a_member):共同對話在第一位開好時就建了,後面才開好的席
@@ -59,22 +111,25 @@
     if (L.length && !(r.thread && r.thread.members) && !r.members) for (const s of L) MEM.add(full(s.id));
   }
   const missing = () => known(SE).filter((s) => !MEM.has(full(s.id)));
-  async function members() { if (!tid) await openThread(SE); else if (missing().length) await openThread(SE); }
+  // aibd 一串最多 32 位成員(threads.rs MEMBERS_MAX);超過就說白話,不送(以前只看到 invalid_request)
+  const ROOM_MAX = 32;
+  async function members() { if (known(SE).length > ROOM_MAX) { const e = new Error('too_many'); e.code = 'too_many'; throw e; } if (!tid) await openThread(SE); else if (missing().length) await openThread(SE); }
+  let again = false;
   async function pull() {
-    if (busy) return; busy = true;
+    if (busy) { again = true; return; } busy = true; again = false;
     try {
       if (!tid) await openThread(SE);
       const t = await api('GET', '/api/v1/threads/' + encodeURIComponent(tid));
       MEM.clear(); for (const m of t.members || []) MEM.add(String(m.seat || '').replace(/^seat:/, ''));
       if (missing().length) openThread(SE).catch((e) => console.warn('r40 補成員:', e.code || e.message));
       const L = (t.posts || []).map(toLocal);
-      const s = L.map((m) => m.id + ':' + Object.keys(m.reads).length + ':' + m.calls.map((c) => c.status).join('')).join('|');
+      const s = L.map((m) => m.id + ':' + Object.entries(m.reads).map((r) => r.join('=')).join(',') + ':' + m.calls.map((c) => c.status).join('') + ':' + (m.rx || []).map((r) => r[0] + r[1]).join(',') + ':' + (m.mood ? m.mood.length : 0) + (m.meeting ? ':mt' : '')).join('|'); // 表情、已讀時間變了也要重畫
       if (s !== sig) {
         const had = new Set(PO.map((m) => m.id)), fresh = L.filter((m) => !had.has(m.id));
         sig = s; PO.length = 0; PO.push(...L);
         if (window.__grp) window.__grp.changed(fresh.length > 0, fresh.some((m) => m.from_seat === 'andy'));
       }
-    } catch (e) { console.warn('r40 對話:', e.code || e.message); } finally { busy = false; }
+    } catch (e) { console.warn('r40 對話:', e.code || e.message); } finally { busy = false; if (again) setTimeout(pull, 0); }
   }
   /* 「已送給 / 沒送出」那一行:寫進產品 ws.js 自己的提示列(ws.js 在 r40 框裡給 window.__wsSay) */
   const wsSay = (m, k) => { if (typeof window.__wsSay === 'function') window.__wsSay(m, k); };
@@ -132,7 +187,7 @@
     const send = () => { b.thread_id = tid; return act(b).catch((e) => { if (b.reply_to && e && e.code === 'field_not_allowed') { delete b.reply_to; reNote = ';引用那一句這一版還沒接上,只送了字'; return act(b); } throw e; }); };
     members().then(() => (imgs.length ? putImgs(imgs).then((ids) => { b.media = ids; }) : null))
       .then(() => send().catch((e) => { if (e && e.code === 'to_not_a_member') { MEM.clear(); return openThread(SE).then(send); } throw e; }))
-      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡' + reNote, reNote ? 'err' : ''); }, (e) => { say(); wsSay('沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
+      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡' + reNote, reNote ? 'err' : ''); }, (e) => { say(); wsSay(e && e.code === 'too_many' ? `沒送出:共同對話一間最多 ${ROOM_MAX} 位 AI,這一間開了 ${known(SE).length} 位;先關掉幾位再送` : '沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
   };
 
   /* 正在打字:GET /api/v1/usage 每列有 turn_started_at(回合中 = 時間,結束 = null;ws.js turnOf 也以它為準)。
@@ -217,27 +272,46 @@
   addEventListener('click', (e) => { const x = atCell(e); if (!x) return; e.preventDefault(); e.stopPropagation(); const p = atBox(); atFix(p); const k = keyOf(x); AS.cur = k; atToggle(k); atFix(p); const i = document.getElementById('inp'); if (i) i.focus(); }, true);
   // 選單打開、打字過濾、ws.js 重畫選單、r40b 補上「@全部」之後:重畫選取(一個畫格最多一次)
   let atRaf = 0;
-  const atRepaint = () => { if (atRaf) return; atRaf = requestAnimationFrame(() => { atRaf = 0; const p = atBox(); if (p) atFix(p); else AS.open = false; }); };
+  // 效能(9ad07 12-15 page-perf):整頁的 MutationObserver 只在選單開著時掛,關了就拿掉(ws.js 一直重畫時不陪著跑)
+  let atObs = null;
+  const atWatch = (on) => { if (on && !atObs) { atObs = new MutationObserver(atMut); atObs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] }); } else if (!on && atObs) { atObs.disconnect(); atObs = null; } };
+  const atRepaint = () => { if (atRaf) return; atRaf = requestAnimationFrame(() => { atRaf = 0; const p = atBox(); if (p) atFix(p); else AS.open = false; atWatch(AS.open); }); };
   // 這一次輸入後游標前不是「@字」⇒ 選單算關過,下一次打 @ 重新從「全部」開始(就算同一個畫格內關了又開)
   addEventListener('input', (e) => { const i = e.target; if (!i || i.id !== 'inp') return; if (!/(^|\s)[@＠][^\s@＠]*$/.test(i.value.slice(0, i.selectionStart == null ? i.value.length : i.selectionStart))) AS.open = false; atRepaint(); }, true);
-  new MutationObserver((L) => { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); })
-    .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
+  function atMut(L) { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); }
 
-  /* ---------- 框線曲線:GET /api/v1/host 只有「現在」的記憶體、空間(MAP K10) ----------
-     chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。
-     CPU、溫度沒有資料:留空陣列,C8a 會當「讀不到」不畫(R40_TODO res.cpu / res.temp);十分鐘曲線也沒有,
-     現值重播成一條平線(那就是現在的值,不是假的變化);前幾名程式沒有:空名單(res.top)。 */
-  const RES = window.__RES = { span: 600, at: '—', to: '—', cpu: [], temp: [], mem: [], disk: [], topc: [[0, []]], topm: [[0, []]] };
+  /* ---------- 框線曲線:真的量測(Andy 12-15 實測 r40r:展開的曲線不會動、只有一筆)----------
+     chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。live = true ⇒ gauge 照真的時間取點(C26),不重播。
+     看得到這一頁時每 10 秒讀一次 GET /api/v1/host(記憶體、空間)與 /api/v1/budget 的溫度(001c4;沒有這支 = 404 就不再問);
+     點 = [秒, 值],留最近 11 分鐘,存在 sessionStorage(重新整理不會從頭量)。aibd 沒有歷史:從這一頁打開才開始量。
+     CPU 使用率、前幾名程式 aibd 沒給:留空,gauge 照「讀不到」不畫(後端還沒給,列給 9ad07)。 */
+  const RES_KEEP = 660, RES_KEY = 'aib.r40.res';
+  const RES = window.__RES = { live: true, span: 600, at: '—', to: '—', cpu: [], temp: [], mem: [], disk: [], topc: [[0, []]], topm: [[0, []]] };
+  const hmOfS = (t) => { const d = new Date(t * 1000); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  try { const o = JSON.parse(sessionStorage.getItem(RES_KEY) || 'null'); const cut = Date.now() / 1000 - RES_KEEP; if (o && typeof o === 'object') for (const k of ['mem', 'disk', 'temp']) if (Array.isArray(o[k])) RES[k] = o[k].filter((x) => Array.isArray(x) && x[0] > cut && x.slice(1).every((v) => typeof v === 'number')); } catch (e) { /* 讀不到就從現在量 */ }
+  const resMark = () => { const f = RES.mem[0] || RES.disk[0] || RES.temp[0]; RES.at = f ? hmOfS(f[0]) : '—'; RES.to = hmOfS(Date.now() / 1000); };
+  resMark();
+  const resPush = (k, pt) => { const L = RES[k], cut = pt[0] - RES_KEEP; L.push(pt); while (L.length && L[0][0] < cut) L.shift(); };
+  let budgetOk = true, hostBusy = false;
   async function host() {
+    if (document.hidden || hostBusy) return;
+    hostBusy = true;
+    const t = Math.round(Date.now() / 1000);
     try {
       const h = await api('GET', '/api/v1/host');
-      const d0 = new Date(), hm = `${d0.getHours()}:${String(d0.getMinutes()).padStart(2, '0')}`;
-      if (h.memory && h.memory.total_bytes) RES.mem = [[0, Math.round((1 - h.memory.available_bytes / h.memory.total_bytes) * 100)]];
-      if (h.disk && h.disk.total_bytes) RES.disk = [[0, Math.round(h.disk.available_bytes / 1e8) / 10, Math.round(h.disk.total_bytes / 1e9)]];
-      RES.at = RES.to = hm;
+      if (h.memory && h.memory.total_bytes) resPush('mem', [t, Math.round((1 - h.memory.available_bytes / h.memory.total_bytes) * 1000) / 10]);
+      if (h.disk && h.disk.total_bytes) resPush('disk', [t, Math.round(h.disk.available_bytes / 1e8) / 10, Math.round(h.disk.total_bytes / 1e9)]);
     } catch (e) { /* 下一輪再試 */ }
+    if (budgetOk) {
+      try { const b = await api('GET', '/api/v1/budget'); const c = b && b.temp && b.temp.cpu_c; if (typeof c === 'number') resPush('temp', [t, c]); }
+      catch (e) { if (e && (e.status === 404 || /404|not_found/.test(String(e.code || '')))) budgetOk = false; }
+    }
+    resMark();
+    try { sessionStorage.setItem(RES_KEY, JSON.stringify({ mem: RES.mem, disk: RES.disk, temp: RES.temp })); } catch (e) { /* 存不了:這一頁照樣量 */ }
+    hostBusy = false;
   }
-  host(); setInterval(host, 60000);
+  host(); setInterval(host, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) host(); });
 
   /* ---------- 外框送來的 ---------- */
   function add(s) {
@@ -256,6 +330,11 @@
   });
   const sync = () => { let L = []; try { L = parent.R40_OPEN ? parent.R40_OPEN() : []; } catch (e) { return; } L.forEach(add); };
 
-  const loop = () => { sync(); pull(); setTimeout(loop, document.hidden ? 15000 : 2000); };
+  // 效能(9ad07 12-15 page-perf):aibd 的 thread GET 只有往前翻的 cursor、沒有 since(一次最多 PAGE_MAX 100 則),
+  // 所以改成「有新貼文才讀」:ws.js 在 r40 框裡收到 SSE thread.posted 就叫 __r40Poke(合併 300ms);
+  // 已讀、送達的變化沒有事件,另外 8 秒補讀一次(背景分頁 30 秒)
+  let pokeT = 0;
+  window.__r40Poke = () => { if (pokeT) return; pokeT = setTimeout(() => { pokeT = 0; pull(); }, 300); };
+  const loop = () => { sync(); pull(); setTimeout(loop, document.hidden ? 30000 : 8000); };
   setTimeout(loop, 300);
 })();

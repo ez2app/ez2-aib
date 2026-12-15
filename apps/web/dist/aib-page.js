@@ -1,0 +1,98 @@
+// 每一頁共用的小工具(39ac5 12-15;9ad07 定「做成一個共用小函式，別各寫各的」)。每一頁(含 r40 的框)在其他程式之前載這一份:
+// 1. 分頁號 TAB:開頁時隨機 16 位 hex,只在記憶體(001c4 DESIGN-resource-budget §17.1 的 tab)。
+//    帶憑證的請求都經 AIB_PAGE.tabH(h) 補上 X-AIB-Tab,aibd 拿來把讀數分到分頁(18992 B6)。不是憑證、不含任何碼。
+// 2. 效能報告的共用欄位:page(照路徑對表)、frame、browser / browser_major(§18.1,由 UA 粗分，不送整串 UA)。
+// 3. aibd 回的 over 名字 → 白話一行(不把欄位名放上畫面)。
+// 4. 沒有 ws.js 的頁(r40 外框 shell、流程頁 flow):perfStart 由這裡每 60 秒量一份、送 page_perf_report。
+//    有 ws.js 的頁(主頁、r40 對話框)由 ws.js 自己數重畫並送，不叫 perfStart。
+(function (w) {
+  'use strict';
+  if (w.AIB_PAGE) return; // 同一頁載到兩次:沿用第一份的分頁號
+  const TAB = (() => { try { const a = new Uint8Array(8); w.crypto.getRandomValues(a); return Array.from(a, (x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return (Date.now().toString(16) + Math.floor(Math.random() * 1e9).toString(16)).padStart(16, '0').slice(-16); } })();
+  // 只在有憑證的請求上加(沒憑證的請求 aibd 不分頁)
+  const tabH = (h) => { if (h && h.Authorization) h['X-AIB-Tab'] = TAB; return h; };
+  function page(path) {
+    const p = String(path || '');
+    if (/\/r40\/chat\.html$/.test(p)) return 'chat';
+    if (/\/r40\/shell\.html$/.test(p)) return 'shell';
+    if (/\/r40\/flow\.html$/.test(p)) return 'flow';
+    if (/^\/(?:index\.html)?$/.test(p)) return 'home';
+    return 'other';
+  }
+  function frame(x) { try { return x.self !== x.top ? 'inner' : 'top'; } catch (e) { return 'inner'; } }
+  // WebView2 看 window.chrome.webview;WKWebView(Mac 的 AIB 視窗)沒有 Version/…Safari/ 那段
+  function browser(ua, x) {
+    const u = String(ua || ''), m = (re) => { const r = re.exec(u); return r ? Math.min(999, Number(r[1])) : null; };
+    if (x && x.chrome && x.chrome.webview) return ['webview2', m(/Edg\/(\d+)/)];
+    if (/Edg(?:e|A|iOS)?\/\d/.test(u)) return ['edge', m(/Edg(?:e|A|iOS)?\/(\d+)/)];
+    if (/(?:Firefox|FxiOS)\/\d/.test(u)) return ['firefox', m(/(?:Firefox|FxiOS)\/(\d+)/)];
+    if (/(?:Chrome|CriOS)\/\d/.test(u)) return [/OPR\/|Opera|Vivaldi|SamsungBrowser|YaBrowser|Whale\//.test(u) || (x && x.navigator && x.navigator.brave) ? 'chromium_other' : 'chrome', m(/(?:Chrome|CriOS)\/(\d+)/)];
+    if (/AppleWebKit\//.test(u)) return /Version\/\d+[^ ]* (?:Mobile\/\S+ )?Safari\//.test(u) ? ['safari', m(/Version\/(\d+)/)] : ['webview_wk', null];
+    return ['other', null];
+  }
+  const cap = (n, hi) => Math.max(0, Math.min(hi, Math.round(n)));
+  const SAY = {
+    'zh-TW': { names: { heap_mb: '記憶體用量', dom_nodes: '畫面元件總數', renders_per_min: '每分鐘重畫次數', nodes_added_per_min: '每分鐘新增的畫面元件', long_tasks: '卡住的次數', long_task_ms: '卡住的時間', render_ms: '重畫花的時間', timeline_rows: '對話列數', renderer_mb: '視窗的記憶體用量', gets_per_min: '每分鐘讀取次數' }, other: '效能數字', sep: '、', line: (s) => `這一頁的${s}一直在漲 · 重新整理這一頁就可以放掉` },
+    en: { names: { heap_mb: 'memory use', dom_nodes: 'element count', renders_per_min: 'redraws per minute', nodes_added_per_min: 'elements added per minute', long_tasks: 'number of freezes', long_task_ms: 'time frozen', render_ms: 'redraw time', timeline_rows: 'conversation rows', renderer_mb: 'window memory', gets_per_min: 'reads per minute' }, other: 'performance numbers', sep: ', ', line: (s) => `This page's ${s} keeps rising · reloading this page frees it` },
+    ja: { names: { heap_mb: 'メモリ使用量', dom_nodes: '要素の総数', renders_per_min: '1 分あたりの描き直し', nodes_added_per_min: '1 分あたりの追加要素', long_tasks: '固まった回数', long_task_ms: '固まった時間', render_ms: '描き直しの時間', timeline_rows: '会話の行数', renderer_mb: 'ウィンドウのメモリ', gets_per_min: '1 分あたりの読み込み' }, other: 'パフォーマンスの数値', sep: '、', line: (s) => `このページの${s}が増え続けています · ページを再読み込みすると解放されます` },
+    ko: { names: { heap_mb: '메모리 사용량', dom_nodes: '요소 총수', renders_per_min: '1분당 다시 그린 횟수', nodes_added_per_min: '1분당 추가된 요소', long_tasks: '멈춘 횟수', long_task_ms: '멈춘 시간', render_ms: '다시 그리는 시간', timeline_rows: '대화 줄 수', renderer_mb: '창 메모리', gets_per_min: '1분당 읽기 횟수' }, other: '성능 수치', sep: ', ', line: (s) => `이 페이지의 ${s}이(가) 계속 늘고 있습니다 · 페이지를 새로 고치면 풀립니다` },
+  };
+  const langOf = (l) => { const s = String(l || ''); return SAY[s] ? s : /^en/i.test(s) ? 'en' : /^ja/i.test(s) ? 'ja' : /^ko/i.test(s) ? 'ko' : 'zh-TW'; };
+  // over 名字 → 一行白話;不認得的名字寫「效能數字」(同一句只寫一次)
+  function overLine(over, lang) { const s = SAY[langOf(lang)]; return s.line([...new Set((over || []).map((k) => s.names[k] || s.other))].join(s.sep)); }
+
+  // ---------- 沒有 ws.js 的頁:自己量、自己送 ----------
+  const P = { on: false, born: Date.now(), r: 0, rms: 0, nodes: 0, long: 0, lt: 0, ltOk: false, r0: 0, rm0: 0, n0: 0, l0: 0, lt0: 0, over: [], log: [], acts: null, box: null };
+  const now = () => (w.performance && w.performance.now ? w.performance.now() : Date.now());
+  function sample(t) {
+    const d = w.document, mem = w.performance && w.performance.memory ? w.performance.memory : null, br = browser(w.navigator && w.navigator.userAgent, w), lt = P.ltOk;
+    const s = {
+      tab: TAB, page: page(w.location && w.location.pathname), frame: frame(w),
+      heap_mb: mem ? cap(mem.usedJSHeapSize / 1048576, 65536) : null, heap_limit_mb: mem ? cap(mem.jsHeapSizeLimit / 1048576, 65536) : null,
+      dom_nodes: cap(d ? d.getElementsByTagName('*').length : 0, 5000000),
+      renders_per_min: cap(P.r - P.r0, 100000), nodes_added_per_min: cap(P.nodes - P.n0, 50000000),
+      long_tasks: lt ? cap(P.lt - P.lt0, 100000) : null, long_task_ms: lt ? cap(P.long - P.l0, 60000) : null,
+      open_min: cap((t - P.born) / 60000 - 0.5, 100000), render_ms: cap(P.rms - P.rm0, 60000),
+      timeline_rows: 0, probe: null, browser: br[0], browser_major: br[1],
+    };
+    P.r0 = P.r; P.rm0 = P.rms; P.n0 = P.nodes; P.l0 = P.long; P.lt0 = P.lt;
+    return s;
+  }
+  // 提示：只照 aibd 回的 over;點一下收起，下一份回來沒有就收
+  function paint() {
+    const d = w.document; let b = P.box;
+    if (!P.over.length) { if (b) b.hidden = true; return; }
+    if (!b) {
+      b = P.box = d.createElement('div'); b.className = 'perfnote'; b.setAttribute('role', 'status');
+      Object.assign(b.style, { position: 'fixed', right: '12px', bottom: '12px', zIndex: '9000', maxWidth: 'min(560px, calc(100vw - 24px))', padding: '10px 14px', borderRadius: '12px', background: '#1a1d24', color: '#eee', border: '1px solid #e6b93a', font: '13px/1.5 system-ui, sans-serif', cursor: 'pointer' });
+      b.addEventListener('click', () => { b.hidden = true; }); d.body.appendChild(b);
+    }
+    b.hidden = false; b.textContent = overLine(P.over, d.documentElement.lang);
+  }
+  async function tick(token) {
+    const s = sample(Date.now());
+    P.log.push(Object.assign({ at: new Date().toISOString() }, s)); if (P.log.length > 60) P.log.shift();
+    const t = token(); if (!t) return null; const h = tabH({ Accept: 'application/json', Authorization: 'Bearer ' + t });
+    try {
+      if (P.acts === null) { const r = await w.fetch('/api/v1/version', { headers: h, cache: 'no-store', credentials: 'omit' }); const j = r.ok ? await r.json() : {}; const c = j && j.capabilities; P.acts = c && Array.isArray(c.acts) ? c.acts : []; }
+      if (!P.acts.includes('page_perf_report')) return null; // 這版 aibd 還不收：只留在這一頁(__aibPerf.log)
+      h['Content-Type'] = 'application/json';
+      const r = await w.fetch('/api/v1/act', { method: 'POST', headers: h, body: JSON.stringify(Object.assign({ type: 'page_perf_report' }, s)), cache: 'no-store', credentials: 'omit' });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) { P.over = Array.isArray(j.over) ? j.over.filter((k) => typeof k === 'string').slice(0, 12) : []; try { paint(); } catch (e) { /* 提示壞了不擋頁面 */ } }
+      return r.status;
+    } catch (e) { return null; }
+  }
+  // o.tok:讀憑證的函式(這一頁自己的);o.draw:這一頁整塊重畫的全域函式名(shell.js / flow.js 的 draw),包一層數次數與毫秒
+  function perfStart(o) {
+    if (P.on || !o || typeof o.tok !== 'function') return false; P.on = true;
+    const name = o.draw, f = name && w[name];
+    if (typeof f === 'function') w[name] = function () { const t0 = now(); try { return f.apply(this, arguments); } finally { P.r++; P.rms += now() - t0; } };
+    if (typeof w.MutationObserver === 'function' && w.document) new w.MutationObserver((ms) => { let n = 0; for (const m of ms) for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); P.nodes += n; }).observe(w.document.documentElement, { childList: true, subtree: true });
+    try { if (typeof w.PerformanceObserver === 'function' && (w.PerformanceObserver.supportedEntryTypes || []).includes('longtask')) { new w.PerformanceObserver((l) => { for (const e of l.getEntries()) { P.long += e.duration; P.lt++; } }).observe({ type: 'longtask', buffered: true }); P.ltOk = true; } } catch (e) { /* 不支援:送 null */ }
+    setInterval(() => { tick(o.tok); }, 60000);
+    w.__aibPerf = { get log() { return P.log.slice(); }, get now() { return { tab: TAB, renders: P.r, nodes: P.nodes, render_ms: Math.round(P.rms), long_tasks: P.ltOk ? P.lt : null }; }, sample: () => tick(o.tok) };
+    return true;
+  }
+  w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, _t: { sample, tick, P } };
+})(window);

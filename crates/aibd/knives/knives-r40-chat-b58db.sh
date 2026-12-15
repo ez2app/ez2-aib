@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# r40 對話層(feat/r40-data-b58db-1215;b58db):每一把改壞 apps/web/dist 一處,要讓 page_static 的
+# the_page_is_checked_without_a_browser(跑 ws-static)變紅;後面的 reason 是 ws-static 裡守這一處的那一條。
+# 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼。
+set -u
+umask 022
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# CK1 @ 選單的整頁 MutationObserver 又一直掛著(r40_perf_at_observer_always_on;9ad07 page-perf)
+k r40/r40-chat-data.js 'atWatch(AS.open); }); };' 'atWatch(true); }); };'
+# CK2 分隔室簽章又放 ws.js 頭像 HTML 長度(r40_perf_room_sig_html_length)
+k r40/chat-room40.js "src[s.id].querySelector('.lg')?.className||''" 'src[s.id].innerHTML.length'
+# CK3 分隔室每 400ms 重設同一個 title(r40_perf_room_title_every_tick)
+k r40/chat-room40.js '{const t=tip(b.dataset.rs);if(b.title!==t)b.title=t}' 'b.title=tip(b.dataset.rs);'
+# CK4 共同對話又每 2 秒整串讀(r40_perf_thread_pull_every_2s)
+k r40/r40-chat-data.js 'document.hidden ? 30000 : 8000' 'document.hidden ? 15000 : 2000'
+# CK5 後開好的席沒補進成員(r40_late_seat_not_member;9ad07 急件 to_not_a_member)
+k r40/r40-chat-data.js 'if (missing().length) openThread(SE).catch(' 'if (false) openThread(SE).catch('
+# CK6 @ 選單補 @seat_<16 碼>(r40_at_menu_shows_seat_id)
+k ws.js 'return nm && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };' 'return nm && !/\s/.test(nm) && present().filter((y) => atName(y) === nm).length === 1 ? nm : k; };'
+# CK7 選單多選規則壞掉:選了一位還留著「全部」(r40_at_pick_rules)
+k r40/r40-chat-data.js "else { AS.sel.delete('all'); AS.sel.has(k)" "else { AS.sel.has(k)"
+# CK8 沒有 thread_react 的 aibd 又假裝按到(r40_react_fakes_a_click;c6ddcbd046 後錨跟著改)
+k r40/chat-group40.js "window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}" "window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);"
+# CK9 回覆不帶 reply_to(r40_reply_to_not_sent)
+k r40/r40-chat-data.js 'if (r) b.reply_to = r.id;' 'if (false) b.reply_to = r.id;'
+# CK10 資源曲線讀不到又留空黑框(r40_gauge_empty_box)
+k r40/chat-gauge13.js "if(!s.length&&!d){" "if(false&&!d){"
+# CK11 接回失敗開頁就往回讀 1,500 筆事件(perf_rejoin_reads_events_at_boot;9ad07 12-15 ⌘R 慢 A)
+k ws.js 'if (EVR.cur < 0 && !EVR.go) {' 'if (false) {'
+# CK12 工作樹事件開頁就往回讀(perf_worktree_reads_events_at_boot)
+k ws.js 'if (WTR.cur < 0 && !WTR.go) {' 'if (false) {'
+# CK13 segKnown 又自己另打一次 version(perf_version_asked_twice;C)
+k ws.js 'Promise.resolve(S.verP).then(() => (S.version === undefined ?' 'Promise.resolve(null).then(() => (S.version === undefined ?'
+# CK14 上次看過分段也還是等 version(perf_seg_waits_version;C)
+k ws.js '      if (segSS()) return true;' '      if (false) return true;'
+# CK15 開頁又 no-store 重抓 ws.js 當基準(perf_ws_js_downloaded_twice / r40_filesig_from_root;D)
+k ws.js "{ cache: base ? 'force-cache' : 'no-store'" "{ cache: 'no-store'"
+# CK16 開頁每席又讀最後 500 行(perf_first_screen_reads_500_lines;B)
+k ws.js "      const r = await get(segBase(id) + '?limit=' + SEG_FIRST + outMb());" "      const r = await get(segBase(id) + '?limit=' + SEG_N + outMb());"
+# CK17 表情在本頁先改、不等讀串(r40_react_changed_locally;18992 §2)
+k r40/r40-chat-data.js "emoji: e, on }); if (window.__r40Poke) window.__r40Poke(); }" "emoji: e, on }); m.rx = []; }"
+# CK18 沒有已讀時間又拿現在頂替(r40_read_time_is_now;§5)
+k r40/r40-chat-data.js 't = (a && Date.parse(a)) || -1;' 't = (a && Date.parse(a)) || Date.now();'
+# CK19 aibd 的 rx 沒轉成 r40b 的樣子(r40_rx_not_mapped)
+k r40/r40-chat-data.js 'if (Array.isArray(p.rx) && p.rx.length) m.rx' 'if (false) m.rx'
+# CK20 已讀名單沒時間時又畫成時間(r40_read_time_is_now)
+k r40/chat-group40.js "<time>\${t>0?hm(t):'時間不明'}</time>" "<time>\${hm(t)}</time>"
+# CK21 對話框頭像不走下方那排的 seatTap(r40_avatar_click_not_shared;9ad07 12-15 Andy)
+k r40/chat-group40.js "(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);" "window.__dlg.go(b.dataset.gzgo);"
+# CK22 連點兩下不開數據與設定(r40_avatar_double_click)
+k r40/chat-room40.js "two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)" "two=false;tap={id,at:c};window.__dlg.go(id);if(two)"
+# CK23 aibd 有 events_tail 也照舊二分法找尾巴(perf_events_tail_not_used;18992 R1)
+k ws.js "return evCap('events_tail') && evCap('events_types') ? get(" "return false ? get("
+# CK24 工作樹那圈的種類清單漏一種(perf_worktree_types_cover_loop)
+k ws.js "'seat.tick_skipped', 'seat.merge_unsafe']).join(',');" "'seat.tick_skipped']).join(',');"
+# CK25 開會卡每次讀串都打一次 councils(r40_meeting_read_every_time)
+k r40/r40-chat-data.js "    if (cid in MT) return MT[cid] || null;" "    if (false) return MT[cid] || null;"
+# CK26 遇事不決的問題又畫成「系統」(r40_council_not_mapped;afb95 §4)
+k r40/r40-chat-data.js "m.kind = 'ask'; m.from_seat = 'andy';" "m.kind = 'ask';"
+# CK27 @ 清單關著也每次重建(perf_atpop_built_closed;aeb5c M2)
+k ws.js "\${S.atOpen ? '>' + atItems(P) : 'hidden>'}" "\${S.atOpen ? '>' : 'hidden>'}\${atItems(P)}"
+# CK28 用量上限的貼文沒換字(r40_usage_limit_words;18992 7b7579b28f)
+k r40/r40-chat-data.js "if (p.auto === 'turn_failed' && p.usage_limit && typeof p.usage_limit === 'object') m.body" "if (false) m.body"
+# CK29 溫度讀不到還出現在條上(r40_widget_temp_null_not_unreadable;Andy 12-15 讀不到先不顯示)
+k r40/widgets/r40-widgets.js "  }, has: () => TEMP.c != null, warn:" "  }, has: () => true, warn:"
+# CK30 沒裝的小工具也畫出來(r40_widget_not_installed_shown)
+k r40/widgets/r40-widgets.js "(installed ? installed.has(id) : BUILTIN.includes(id))" "true"
+# CK31 預設不是固定記憶體、空間(r40_widget_place;Andy 12-15)
+k r40/widgets/r40-widgets.js "const DEF = () => ({ v: 2, fix: ['g:mem', 'g:disk'], line: ['nixie-clock', 'calendar', 'temperature', 'g:cpu', 'g:temp'], open: false });" "const DEF = () => ({ v: 2, fix: ['nixie-clock', 'calendar'], line: ['temperature'], open: false });"
+# CK32 拖曳改用 HTML5 拖放(r40_widget_chromium_only;三家瀏覽器)
+k r40/widgets/r40-widgets.js "document.addEventListener('pointercancel'," "document.addEventListener('dragend',"
+# CK33 空間警戒線不是 20G(r40_widget_disk_warn_20g)
+k r40/widgets/r40-widgets.js "Number(m[1]) < 20" "Number(m[1]) < 10"
+# CK34 收合段壓到中間的 ▲(r40_widget_covers_pull)
+k r40/widgets/r40-widgets.js "left = u && u.width && u.right < g.right ? u.right + 8 :" "left = false ? 0 :"
+# CK35 溫度 warn(有人在用)也當警告亮出來(r40_widget_temp_warn_is_hint;Andy 12-15)
+k r40/widgets/r40-widgets.js "warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });" "warn: () => TEMP.lv === 'warn' || TEMP.lv === 'hot' || TEMP.lv === 'critical' });"
+# CK36 後端說讀不到(unmeasured)還畫數字(r40_widget_temp_null_not_unreadable;001c4 §20.2.1)
+k r40/widgets/r40-widgets.js "x.level !== 'unmeasured' && x.cpu_c != null" "x.cpu_c != null"
+# CK37 aibd 沒有天氣也照樣給 weather(畫出「天氣讀不到」)(r40_widget_wx_drawn_without_backend;9ad07 12-15)
+k r40/widgets/r40-widgets.js "WXOK = !(e && e.status === 404);" "WXOK = true;"
+# CK38 氣象單位沒回應又寫成籠統的讀不到(r40_widget_wx_error_words;001c4 none / http / key)
+k r40/widgets/calendar.js "W.err === 'http' ? U('wxhttp') : U('wxerr')" "U('wxerr')"
+# CK39 acct_list 的時窗名(name five_hour / seven_day)又讀不到(acct_usage_name_not_read;18992 7f9ee9eb7c)
+k ws.js "const winIs = (x, w) => !!x && (x.window === w || x.name === WIN_NAME[w]);" "const winIs = (x, w) => !!x && x.window === w;"
+# CK40 舊用量不寫「M/D HH:MM 量的」(acct_stale_not_said)
+k ws.js "filter((x) => x && x.stale === true)" "filter((x) => false)"
+# CK41 只有每週的方案又畫空的 5 小時格(acct_no_five_hour_said)
+k ws.js "const acNo5h = (L) => !achPick(L, '5h') && L.some((x) => x && x.name === 'seven_day');" "const acNo5h = (L) => false;"
+# CK42 到上限不看 limited_until(acct_limited_until_not_said)
+k ws.js "r = lu > nowS ? lu : arReset(a, nowS);" "r = arReset(a, nowS);"
+# CK43 到期不顯示 aibd 說的 expires_said(acct_expires_said_not_shown)
+k ws.js "typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am" "false ? a.expires_said : am"
+# CK44 帳號接力那行不照 aibd 的 said 寫(ar_relay_said_not_shown;afb95 N2)
+k ws.js "typeof P.last_relay.said === 'string' && P.last_relay.said ? P.last_relay.said : ''" "''"
+# CK45 AI 登入把「剩多少」寫成用了多少(r40_acct_rows)
+k r40/r40-acct.js "Math.round(100 - w.used_pct)" "Math.round(w.used_pct)"
+# CK46 AI 登入到上限不看 limited_until(r40_acct_rows)
+k r40/r40-acct.js "r = lu > nowS ? lu :" "r = false ? lu :"
+# CK47 AI 登入跟 shell.js 誰先載完沒接好(r40_acct_load_race)
+k r40/r40-data.js "if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;" "if (window.r40acct) acctHook();"
+# CK48 本人驗證不等 tickets 說過了就帶單重送(r40_owner_flow)
+k r40/r40-owner.js "else if (st !== 'approved') continue;" ""
+# CK49 驗證窗按拒絕還在等(r40_owner_denied)
+k r40/r40-owner.js "else if (st === 'denied' || st === 'expired') throw" "else if (st === 'expired') throw"
+# CK50 金鑰留在輸入框(r40_acct_key_kept)
+k r40/r40-acct.js "let key = String(kin.value || '').trim(); kin.value = '';" "let key = String(kin.value || '').trim();"
+# CK51 單擊頭像 / 左欄找不到真的 ws.js 席鈕(完整 seat_id)⇒ 沒換到那一席(r40_go_full_seat_id;Andy 12-15 r40r)
+k r40/chat-frame40.js '.pp [data-openseat^="seat_${id}"]' '.pp [data-openseat="seat_${id}"]'
+# CK52 關閉本席不先跳確認窗就送(r40_seat_power_no_confirm)
+k r40/r40-seat.js "if (k === 'open' || k === 'close') ask(k);" "if (k === 'open' || k === 'close') { ask(k); run(k); }"
+# CK53 在跑的席也亮「開啟本席」(r40_seat_power_lit)
+k r40/r40-seat.js "const B = btns(), st = B.find(isStop), go = B.find(isGo);" "const B = btns(), st = null, go = B.find(isGo);"
+# CK54 API Key 那組也出「重綁」(r40_acct_relogin_rows)
+k r40/r40-acct.js "const rl = a.method !== 'api_key' && RL[pv] ?" "const rl = RL[pv] ?"
+# CK55 貼回的登入碼留在輸入框(r40_acct_oauth_code_kept)
+k r40/r40-acct.js "let c = String(i.value || '').trim(); i.value = '';" "let c = String(i.value || '').trim();"
+# CK56 不是 https 的登入網址也照開(r40_acct_oauth_bad_url)
+k r40/r40-acct.js "const okUrl = (u) => (typeof u === 'string' && /^https:\\/\\/[a-z0-9.-]+\\//i.test(u) ? u : '');" "const okUrl = (u) => String(u || '');"
+# CK57 曲線一分鐘才量一次(展開看不到它動;r40_gauge_not_live;Andy 12-15 r40r)
+k r40/r40-chat-data.js "host(); setInterval(host, 10000);" "host(); setInterval(host, 60000);"
+# CK58 真量測又走 r40b 的重播(r40_gauge_not_live)
+k r40/chat-gauge13.js "const x=REC.live?raw(k,t):raw(k,(t+REC.span)%REC.span);" "const x=raw(k,(t+REC.span)%REC.span);"
+# CK59 沒有前幾名也畫「最吃記憶體的」空標題(r40_gauge_demo_words)
+k r40/chat-gauge13.js '${T&&T.length?`<h5>' '${T?`<h5>'
+# CK60 刪除又收回 ⌄ 選單(展開看不到;ar_delete_direct;Andy 12-15)
+k ws.js "const direct = A.del === key || A.dis === key ? '' :" "const direct = true ? '' :"
+# CK61 r40 AI 登入主帳號也出刪除(r40_acct_delete_direct)
+k r40/r40-acct.js "const del = !a.first ? {" "const del = true ? {"
+# CK62 r40 刪除不先確認就送(r40_acct_delete_no_confirm)
+k r40/r40-acct.js "    rmAt = r.del;" "    rmAt = r.del; rmGo();"
+# CK63 停用的帳號照 state limit 寫成「到上限」(ar_disable_buttons;18992 42e4ee1177)
+k ws.js "    if (Number(a.disabled_at) > 0) { const d = Number(a.disabled_at); return { w: '已停用 · '" "    if (false) { const d = Number(a.disabled_at); return { w: '已停用 · '"
+# CK64 停用確認窗不說在用它的 AI 什麼時候才斷(ar_disable_confirm_words)
+k ws.js "現在有 \${using} 位 AI 在用它:只停用不停席,它們\${when}。" "現在有 \${using} 位 AI 在用它。"
+# CK65 r40 按緊急停用不先確認就送(r40_acct_disable_flow)
+k r40/r40-acct.js "    box.querySelector('[data-r40dzno]').focus();" "    box.querySelector('[data-r40dzno]').focus(); dzGo();"
+# CK66 r40 停用的帳號還出「緊急停用」而不是「重新啟用」(r40_acct_disable_rows)
+k r40/r40-acct.js "(r.dz.off ? \`<button type=\"button\" data-r40en=" "(false ? \`<button type=\"button\" data-r40en="
+# CK67 這一輪的用量沒畫在最後一張文字卡(turn_usage_not_on_last_card;18992 081c57d44b,Andy 12-15)
+k ws.js "        if (tuOn && lastTx) lastTx.tu = tuOn;" "        if (false) lastTx.tu = tuOn;"
+# CK68 OAuth 帳號也畫成鑰匙(turn_usage_tool_only_turn)
+k ws.js "(key ? '🔑 ' : '👤 ')" "'🔑 '"
+# CK69 沒有用量也畫「0 token」(turn_usage_drawn_without_it)
+k ws.js "    if (!sum) return '';" ""
+[ -z "$KNIFE_MISS" ] || exit 1
+# CK70 收起的卡那一行沒有 token(turn_usage_on_folded_card;9ad07 12-15)
+k ws.js "\${open ? '' : tuHtml(tu)}<span class=\"msg-chv\"" "<span class=\"msg-chv\""
+# CK71 aibd 有 output_max_bytes 也不帶(out_max_bytes_first;18992 435d715767 R2)
+k ws.js "output_max_bytes === true ? '&max_bytes=' + OUT_MB : ''" "output_max_bytes === 'x' ? '&max_bytes=' + OUT_MB : ''"
+# CK72 往下讀停在中間(more_after)就不接著讀(out_max_bytes_after_goes_on)
+k ws.js "if (L.length < SEG_N && !(r.more_after === true && L.length)) break;" "if (L.length < SEG_N) break;"
+# CK73 讀全文那一行也帶 max_bytes ⇒ 又拿到截過的(out_truncated_line_reads_whole)
+k ws.js "'?after=' + (n - 1) + '&limit=1');" "'?after=' + (n - 1) + '&limit=1' + outMb());"
+# CK74 截掉的那一行當成「太大不顯示」(out_truncated_row)
+k ws.js "    if (p.truncated === true) {" "    if (false) {"
+# CK75 同名在後面的組又列一次(slash_four_groups;Andy 12-15 經 9ad07,18992 3e013bea95 seat_skills)
+k ws.js "const k = x.name.toLowerCase(); if (seen.has(k)) return; seen.add(k); arr.push(x);" "const k = x.name.toLowerCase(); seen.add(k); arr.push(x);"
+# CK76 打別名篩不到(slash_own_alias_filter)
+k ws.js " || (Array.isArray(al) && al.some((a) => String(a).toLowerCase().includes(q)));" ";"
+# CK77 這一席沒說過也寫成「沒有另外的 skill」(slash_own_not_said)
+k ws.js "    if (O.every((o) => o.list == null)) return" "    if (false) return"
+# CK78 共同對話 @ 了席也不列它們的 skill(slash_own_shared_targets)
+k ws.js "    return [...new Set(T.map((s) => s && s.seat_id).filter(Boolean))];" "    return [];"
+# CK79 啟用技能的卡又說「所有 Claude 席之後都會照做」(sk_words_claim_aib_seats;9ad07 12-15,18992 實量 AIB 開的席讀不到)
+k ws.js "['', skTruth(b.on, b.name)]]]," "['', b.on ? '所有 Claude 席之後都會照這份指令做' : skTruth(b.on, b.name)]]],"
+# CK80 舊 aibd 沒 origin 時內建的也算自訂(slash_four_groups;18992 c9c962dac5)
+k ws.js "x.kind === 'builtin' ? 'claude' : 'custom');" "'custom');"
+# CK81 最近使用列出現在沒有的(slash_recent_gone_not_listed)
+k ws.js ".map((n) => by.get(n.toLowerCase())).filter((x) => x && hit(x))" ".map((n) => by.get(n.toLowerCase()) || { name: n, g: 'a', description: '' }).filter((x) => x && hit(x))"
+# CK82 同名先給品牌、不先給 AIB(slash_four_groups:自訂 → AIB → 品牌)
+k ws.js "for (const o of ['custom', 'aib', 'claude'])" "for (const o of ['custom', 'claude', 'aib'])"
+# CK83 codex 席合計自己加、不用供應商給的 total(turn_usage_codex_total;18992 483d4a94cd)
+k ws.js "const sum = cx ? nn(u.total) || k[0] + k[1] :" "const sum = cx ? k[0] + k[1] :"
+# CK84 codex 席 hover 寫成快取讀 / 寫(沒有「其中」)(turn_usage_codex_total)
+k ws.js "    const parts = cx ?" "    const parts = false ?"
+# CK85 送出紀錄又最新在最上面(hist_newest_at_bottom;Andy 12-15 經 9ad07)
+k ws.js "}).reverse().join('');" "}).join('');"
+# CK86 送出紀錄又露 seat_ 全碼(hist_no_seat_full_code)
+k ws.js "return { w: '@' + code, tip: sx ? '@' + seatName(sx) : '' };" "return { w: '@' + id, tip: '' };"
+# CK87 清空又連加了星的一起刪(hist_clear_keeps_starred)
+k ws.js "if (h && typeof h.text === 'string' && !ctHistKeep(h) && h.n != null)" "if (h && typeof h.text === 'string' && h.n != null)"
+# CK88 清空不先確認(hist_keys_and_clicks)
+k ws.js "ctFavLoad().then(() => { CT.histConf = true; render(); }); return; }" "ctHistClear(); return; }"
+# CK89 開選單不先從 aibd 讀最近使用(slash_recent_from_aibd;18992 9a2f31c540)
+k ws.js "    if (!SL.open) slRecLoad().then(() => { if (SL.open) slPaint(); });" ""
+# CK90 選了不寫回 aibd(slash_recent_saved)
+k ws.js "    if (ctHas('slash_recent_set')) act('slash_recent_set', { names: SL.rec })" "    if (false) act('slash_recent_set', { names: SL.rec })"
+# CK91 SKILL 面板 skill_list 不留一分鐘,每次重畫都讀(r40_skill_list_not_kept_a_minute;9ad07 q_a94dedd4112c7e7e)
+k r40/r40-skill.js "if (!force && ST.d && Date.now() - ST.at < TTL) return Promise.resolve(ST.d);" ""
+# CK92 開關沒走本人驗證 / 少了實話那一行(r40_skill_toggle)
+k r40/r40-skill.js "(on ? '啟用技能 ' : '關閉技能 ') + n, [['', truth(on, n)]]);" "(on ? '啟用技能 ' : '關閉技能 ') + n);"
+# CK93 舊 aibd 沒有 skill_list 卻畫成讀不到,不照原本那段(r40_skill_old_aibd_not_todo)
+k r40/r40-skill.js "    if (ST.err === 'old') return null;" ""
+# CK94 SKILL 面板沒掛上(r40_skill_not_hooked)
+k r40/r40-data.js "if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;" "if (window.r40skill) skillHook();"
+# CK95 本人驗證窗丟掉頁面給的實話行(r40_owner_more_lines)
+k r40/r40-owner.js ".concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : [])" ""
+# CK96 對話框的「/」不跟 SKILL 面板共用那一份(slash_not_shared_with_r40_skill)
+k ws.js "    const PK = slShared();" "    const PK = null;"
+# CK97 aibd 說 AIB 開的 AI 讀得到(seat_plugins)時,確認窗還寫「讀不到」(sk_words_ignore_seat_plugins;18992 6b18f27661)
+k ws.js "const sp = typeof S !== 'undefined' && !!S && !!S.version && !!S.version.capabilities && S.version.capabilities.seat_plugins === true," "const sp = false,"
+# CK98 r40 SKILL 面板同上(r40_skill_ignores_seat_plugins)
+k r40/r40-skill.js "return !!(v && v.capabilities && v.capabilities.seat_plugins === true);" "return false;"
+# CK99 清空在新 aibd 還逐筆刪(hist_clear_not_one_request;18992 18de1207aa keep_starred)
+k ws.js "if (r && typeof r.kept === 'number') return; }" "}"
+# CK100 舊 aibd 回 400 就停,不照逐筆刪(hist_clear_keeps_starred)
+k ws.js "    catch (e) { if (!(e && e.status === 400)) { say('沒清成:' + errText(e), 'err'); return; } }" "    catch (e) { say('沒清成:' + errText(e), 'err'); return; }"
+# CK101 新增技能擋名字少了清單裡已有的(r40_skill_new_bad_name_allowed;9ad07 12-15)
+k r40/r40-skill.js "    if (ST.d && ST.d.list.some((x) => x.name === name)) return" "    if (false) return"
+# CK102 驗證窗不對照 aibd 的 sha8(r40_skill_new_not_ws_flow)
+k r40/r40-skill.js "a8 && a8 !== h ? '⚠️ 跟頁面上的 ' + h + ' 不一樣,按取消' : '啟用時' + truth(true, o.name)" "'啟用時' + truth(true, o.name)"
+# CK103 沒存成窗不開回來,打的字丟掉(r40_skill_new_not_ws_flow)
+k r40/r40-skill.js "      edOpen();" "      ED.busy = false;"
+# CK104 主機列不照 reach.code 寫狀態(r40_host_rows;9ad07 R40_TODO lb.host)
+k r40/r40-host.js "    if (c === 'ok') return ['● ' + (at ? '上次連得上 · ' + when(at) : '連得上'), 'ok'];" ""
+# CK105 網站沒排在它所在的伺服器底下(r40_host_rows)
+k r40/r40-host.js "const [s, c] = step(h), mine = sites.filter((x) => x.via === h.id);" "const [s, c] = step(h), mine = [];"
+# CK106 「主機」那顆的驚嘆號不照真的連不上(r40_host_warn_not_real)
+k r40/r40-host.js "for (const n of down) LBH.push([n, '連不上', 'bad', '', []]);" ""
+# CK107 檢查連線的結果沒用上(r40_host_check_not_used)
+k r40/r40-host.js "G.r = r && typeof r === 'object' ? r : null; G.t = Date.now();" "G.t = 0;"
+# CK108 登記伺服器不擋網域名(r40_host_add_checks)
+k r40/r40-host.js "    if (!ipOk(F.addr)) return WHY.host_addr_not_ip;" ""
+# CK109 主機面板沒掛上(r40_host_not_hooked)
+k r40/r40-data.js "if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;" "if (window.r40host) hostHook();"
+# CK110 安裝時間沒放進 VN(r40_upd_vn_not_real;9ad07 R40_TODO ver.at)
+k r40/r40-upd.js "if (ST.VN) { const a = installedAt(v); if (a) ST.VN.at = a; }" ""
+# CK111 aibd 說不亮(light none)也當有新版(r40_upd_light_rules)
+k r40/r40-upd.js "['green', 'yellow'].includes(i.light) ? i.light : ''; if (!kind) return null;" "['green', 'yellow'].includes(i.light) ? i.light : 'green';"
+# CK112 發版頁網址不核形狀(r40_upd_dialog_not_ws)
+k r40/r40-upd.js "url: typeof i.url === 'string' && UPD_URL.test(i.url) ? i.url : ''" "url: typeof i.url === 'string' ? i.url : ''"
+# CK113 升級不走本人驗證 / 不問 update_status(r40_upd_apply_flow)
+k r40/r40-upd.js "paint(); poll(D, 450); }" "paint(); }"
+# CK114 升級窗沒換成真的(r40_upd_not_hooked)
+k r40/r40-data.js "upDlg = window.r40upd.dlg;" ""
+# CK115 GitHub 面板沒寫「—」、假裝已連(r40_gh_rows;9ad07 R40_TODO lb.gh)
+k r40/r40-gh.js "<span class=\"st dim\">\${todo('lb.gh.repo')}</span>" "<span class=\"st ok\">● 已連</span>"
+# CK116 倉名不先正規化(r40_gh_repo_name_not_ws)
+k r40/r40-gh.js "const norm = (v) => String(v || '').replace(REPO_DASH, '-')" "const norm = (v) => String(v || '').replace(/^$/, '-')"
+# CK117 權杖留在輸入框(r40_gh_token_kept)
+k r40/r40-gh.js "let token = String(inp.value || '').trim(); inp.value = '';" "let token = String(inp.value || '').trim();"
+# CK118 GitHub 面板沒掛上(r40_gh_not_hooked)
+k r40/r40-data.js "if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;" "if (window.r40gh) ghHook();"
+# CK119 權限頁的開關不照這一位現在的權限(r40_perm_not_real;9ad07 R40_TODO perm.switch)
+k r40/r40-perm.js "const known = AIBD.includes(k), on = !!(N && known && N.items[k])," "const known = AIBD.includes(k), on = true,"
+# CK120 底不同的模板也能按(r40_perm_templates)
+k r40/r40-perm.js "\${diff || !canApply || ST.busy ? ' disabled' : ''}" "\${!canApply || ST.busy ? ' disabled' : ''}"
+# CK121 套用後說已生效、不照 aibd 回的(r40_perm_apply)
+k r40/r40-perm.js "if (r && r.pending_restart) return '驗證過了;再啟動這一位之後才生效'" "if (r && r.pending_restart) return '已生效'"
+# CK122 存常用不擋模式名(r40_perm_save)
+k r40/r40-perm.js "|| Object.values(MODE).includes(nm) ||" "||"
+# CK123 權限頁沒換成真的(r40_perm_not_hooked)
+k r40/r40-data.js "perm = window.r40perm.open;" ""
+# CK124 重點色不照存的那一個亮(r40_look_body;9ad07 R40_TODO theme.more)
+k r40/r40-look.js "\${seg(ACC, L.accent, 'data-r40acc')}" "\${seg(ACC, 'gold', 'data-r40acc')}"
+# CK125 重點色沒寫到 <html>(r40_look_apply)
+k r40/r40-look.js "if (L.accent === 'gold') delete h.dataset.accent; else h.dataset.accent = L.accent;" ""
+# CK126 對話框不跟外框換(r40_look_frame_follows)
+k r40/r40-look.js "addEventListener('storage', (e) => { if (e.key === KEY) { apply(read()); paint(); } });" ""
+# CK127 藍沒換 --gold(r40_look_css)
+k r40/r40-extra.css ":root[data-accent=blue]{--gold:#4da6ff;" ":root[data-accent=blue]{--x:#4da6ff;"
+# CK128 佈景面板沒掛上(r40_look_not_hooked)
+k r40/r40-data.js "if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;" "if (window.r40look) lookHook();"
+# CK129 收回網站鑰匙不先問一次(r40_host_take_asks;9ad07 (6) 站容器收回)
+k r40/r40-host.js "    if (ST.rdel === c.id) return" "    if (false) return"
+# CK130 收回不走本人驗證 / 不送 id(r40_host_take_flow)
+k r40/r40-host.js "const r = await window.r40owner.act('managed_host_remove', { id }," "const r = await window.r40owner.act('managed_host_remove', {},"
+# CK131 收回沒成功不照 ws.js 說原因(r40_host_take_why)
+k r40/r40-host.js "ST.msg = '沒有拿掉:' + ((window.r40owner.said(e)) || RM_WHY[c] || c || '連不上');" "ST.msg = '沒有拿掉:' + (c || '連不上');"
+# CK132 Ez2 主機那一行沒有打開整頁的鈕(r40_host_ez_full;9ad07 (6) 走 A)
+k r40/r40-host.js "const ezLink = (t) => (has('ez2_host_list') || has('ez2_host_add') ?" "const ezLink = (t) => (false ?"
+# CK133 整頁沒放 Ez2 那一框(r40_host_ez_full)
+k r40/r40-host.js "<iframe class=\"r40ezf\" data-r40ezf title=\"Ez2 主機\" src=\"ez2.html\"></iframe>" ""
+# CK134 ez2.html 的 ws.js 不只畫 Ez2 那一盒(r40_ez_page)
+k ws.js "  const R40_EZ = R40_FRAME && document.documentElement.dataset.part === 'ez2';" "  const R40_EZ = false;"
+# CK135 打開整頁不接 Ez2 那一框(r40_ez_page)
+k r40/r40-data.js "if (k === 'host') window.r40host.full();" ""
+# CK136 Key 優先開關畫給不收 Key 的家(r40_acct_kf_rows;9ad07 Key 優先)
+k r40/r40-acct.js "P.api_key === true && typeof P.keys_first === 'boolean'" "typeof P.keys_first === 'boolean'"
+# CK137 開 Key 優先不先講一次就送(r40_acct_kf_on)
+k r40/r40-acct.js "if (P.keys_first === true) kfGo(pv, false); else kfAsk(pv);" "kfGo(pv, P.keys_first !== true);"
+# CK138 開著第一組是訂閱不提示(r40_acct_kf_warn)
+k r40/r40-acct.js "L.length && L[0].method !== 'api_key' && L.some((a) => a.method === 'api_key')" "false"
+# CK139 排到前面不是 Key 在前(r40_acct_kf_order)
+k r40/r40-acct.js "const ids = L.filter((a) => a.method === 'api_key').concat(L.filter((a) => a.method !== 'api_key')).map((a) => a.id);" "const ids = L.map((a) => a.id);"
+# CK140 已經是那個狀態當成錯(r40_acct_kf_why)
+k r40/r40-acct.js "if (c === 'keys_first_off_already') { ST.msg = N + ' 本來就是訂閱優先'; ST.bad = false; }" "if (false) { }"
+# CK141 藍沒配 39ac5 的 --gold3(r40_look_accent_set;9ad07 佈景補色)
+k r40/r40-extra.css "--gold2:#8ac2ff;--gold3:#3596e7;" "--gold2:#8ac2ff;"
+# CK142 小工具列的框線寫死金色(r40_look_accent_set)
+k r40/widgets/r40-widgets.css ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);" ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;"
+# CK143 舊頁帳號框的幾位在用不照 seat_running 數(ar_using_seat_running;9ad07 12-15 舊頁客戶還在用)
+k ws.js "    if (SR && typeof SR === 'object' && Object.keys(SR).length) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;" "    if (false) return 0;"
+# CK144 停用確認的在用位數不照 seat_running(ar_using_seat_running)
+k ws.js "      const using = arUsing(pv, a);" "      const using = Number(a.seats_using) > 0 ? Number(a.seats_using) : 0;"
+# CK145 r40 幾位在用不照 seat_running 數(r40_acct_using_seat_running)
+k r40/r40-acct.js "    if (SR) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;" "    if (false) return 0;"
+# CK146 又多一條獨立的線(r40_widget_one_bar;Andy 12-15 只留一條)
+k r40/widgets/r40-widgets.js "    arrow.after(lineEl, bar, fixEl, add);" "    (window.__dlg.hd).append(lineEl, bar, fixEl, add);"
+# CK147 曲線格讀不到還出現(r40_widget_unreadable_shown;CPU 讀不到不掛)
+k r40/widgets/r40-widgets.js "  }, has: () => !!gText(k), warn:" "  }, has: () => true, warn:"
+# CK148 收起時收合段照樣畫(r40_widget_unreadable_shown)
+k r40/widgets/r40-widgets.js "ln = open ? P.line.filter((id) => shows(id) && !lit.includes(id)) : [];" "ln = P.line.filter((id) => shows(id) && !lit.includes(id));"
+# CK149 箭頭不記住(r40_widget_place)
+k r40/widgets/r40-widgets.js "  function setOpen(on) { if (P.open === on) return; P.open = on; save(); paint(); }" "  function setOpen(on) { if (P.open === on) return; P.open = on; paint(); }"
+# CK150 拖完放開又開出曲線面板(r40_widget_drag_zones)
+k r40/widgets/r40-widgets.js "if (drag.moved && e.target.closest && e.target.closest('.gs,.cbpal')) { e.stopPropagation(); e.preventDefault(); }" "if (false) { }"
+# CK151 原本只收曲線的 ＞ 還在(r40_widget_one_bar)
+k r40/widgets/r40-widgets.css ".gs>.gf,.gs>.gw{display:none}" ".gs>.gw{display:none}"

@@ -128,9 +128,13 @@ for (const [k, [key, what, add]] of Object.entries(LBX)) {
 { const m = js.match(/const LBH=\[\[.*?\]\]\];/); if (!m || js.split(m[0]).length !== 2) { console.error('S20d:LBH 不是剛好一處'); process.exit(1); } js = js.replace(m[0], () => 'const LBH=[]; /* S20d:r40b 的示範主機(含「linmini 連不上」那個驚嘆號)不放 */'); }
 js = once(js, '面板內容全部是示範資料;正式版:', '面板內容(r40b 是示範資料)產品先標還沒接上(S20);正式版:', 'S20c');
 if (/示範資料:|demo">示範/.test(js)) { console.error('S20:還有「示範資料」'); process.exit(1); }
+// S22(9ad07 12-15 分類夾讀寫同批):夾、放置不再存在瀏覽器(DESIGN 分類夾正式版 r2 §4),AIB 是唯一的一份;每次存 SD 就叫 r40fold 對一次
+js = once(js, "pin:[...SD.pin],cat:SD.cat,in:SD.in,tb:SD.tb,at:SD.at}))}catch(e){}};", "pin:[...SD.pin],cat:[],in:{},tb:SD.tb,at:SD.at}))}catch(e){}window.r40fold&&window.r40fold.kick()};", 'S22');
+// S23(39ac5 R40-1 自查 12-15):那一家查不到模型清單時(models() 給 [['','—']]),預設模型和新席是空的;r40b 的「沒有版號紀錄」是講舊席沒記版號,這裡照 R40 規矩寫「—」
+js = once(js, "const modelName=(b,m)=>!m?'沒有版號紀錄':", "const modelName=(b,m)=>!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):", 'S23');
 // S21(9ad07 G4/G10 外框去假):排程清單、上方外掛頁、外掛清單、佈景、新增語系裡 r40b 的示範內容 → 還沒接上
 { const m = js.match(/const JOBS=\[\{.*?\}\];/); if (!m || js.split(m[0]).length !== 2) { console.error('S21a:JOBS 不是剛好一處'); process.exit(1); } js = js.replace(m[0], () => 'const JOBS=[]; /* S21a:r40b 的示範排程不放;正式版接排程外掛 */'); }
-js = once(js, "a==='sched'?'示範內容:AI 排程外掛還沒做好,先看位子和樣子':`示範內容:以後的外掛會把「${ti().n}」放在這裡`", "a==='sched'?`${r40data.todo('sched')} 排程:這個功能還沒接上`:`${r40data.todo('plug.page')} 「${esc(ti().n)}」:這個功能還沒接上`", 'S21b');
+js = once(js, "a==='sched'?'示範內容:AI 排程外掛還沒做好,先看位子和樣子':`示範內容:以後的外掛會把「${ti().n}」放在這裡`", "a==='sched'?`${r40data.todo('sched')} 排程外掛還在開發中`:`${r40data.todo('plug.page')} 「${esc(ti().n)}」:這個功能還沒接上`", 'S21b');
 js = once(js, '<p class="dim">示範內容:以後的外掛會把「${esc(t)}」放在這裡。</p>', '<p class="dim">${r40data.todo(\'plug.page\')} 「${esc(t)}」:這個功能還沒接上</p>', 'S21c');
 js = once(js, '/* 排程分頁:AI 排程還沒寫,內容是示範 */', '/* 排程分頁:AI 排程還沒寫,產品先標還沒接上(S21) */', 'S21g');
 js = once(js, '預覽不會真的翻:譯文是示範。正式版', '產品先標還沒接上(S21f)。正式版', 'S21h');
@@ -147,6 +151,25 @@ js = once(js, '示範估計用每週額度 1% 以下。這是預覽:不會真的
 js = once(js, "'<span class=\"dim\">(示範沒有這個語系的譯文)</span>'", "'<span class=\"dim\">—</span>'", 'S21f4');
 js = once(js, '<p class="hint">這是預覽:譯文是示範,只列幾句;正式版每一句都列出來,可以自己改。</p>', '<p class="hint">每一句都列出來,可以自己改。</p>', 'S21f5');
 { const q = js.match(/.{0,60}(示範內容|\(示範\)|字的大小是示範|譯文是示範|這是預覽:不會真的翻|示範估計).{0,30}/); if (q) { console.error('S21:外框還有示範字樣', q[0]); process.exit(1); } }
+// S24(b58db 轉 9ad07 12-15):左上更新燈照 VN.kind(r40-upd.js 填):green = 正式版(綠、✓「正式版」、有新版本),其他 = 預覽版(黃);r40b 寫死黃
+js = once(js, "function brandt(){", "/* 39ac5 12-15(b58db 轉 9ad07):燈色照 VN.kind(r40-upd.js 從 update_check 填):green = 新的正式版、其他 = 預覽版(黃);沒有新版(none)不進這一支 */\nfunction brandt(){", 'S24a');
+js = once(js, '<div class="brandt big hasnew upd-yellow ${VN.seen?', "<div class=\"brandt big hasnew${VN.kind==='green'?'':' upd-yellow'} ${VN.seen?", 'S24b');
+js = once(js, 'aria-label="AIB · 目前版本 ${cur} · 有預覽版 ${VN.next}"', "aria-label=\"AIB · 目前版本 ${cur} · ${VN.kind==='green'?'有新版本':'有預覽版'} ${VN.next}\"", 'S24c');
+js = once(js, '<div class="ulist"><div class="ul upd-yellow"><i aria-hidden="true">預覽</i>預覽版 <b>${VN.next}</b></div></div>', "<div class=\"ulist\">${VN.kind==='green'?`<div class=\"ul upd-green\"><i aria-hidden=\"true\">✓</i>正式版 <b>${VN.next}</b></div>`:`<div class=\"ul upd-yellow\"><i aria-hidden=\"true\">預覽</i>預覽版 <b>${VN.next}</b></div>`}</div>", 'S24d');
+// S25(9ad07 12-15,R40_TODO flow.tree / flow.date):左欄「AI 開發流程外掛」的樹 = 每個專案一組 → 大項 → 小項(r40-data.js K16)。
+//   層的名字讀 n.lv、站讀 n.co(那個專案的真規章，不寫死十站;沒有就照 r40b 的 CO)、幾站過了 / 百分比照 n.s 的長度;
+//   那一列 = r40data.flowRow()(最新的最後一步 + 全部任務數);按樹裡別的專案帶 pj(r40data.flowPj),流程頁換成那個專案
+js = once(js, "{id:'aiflow',t:AF.t,d:'—',k:'—'}", "{id:'aiflow',t:AF.t,...r40data.flowRow()}", "S25a");
+js = once(js, "${p.k?` · ${p.k==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.count'):p.k} 位 AI 做過`:''}", "${p.k?` · ${p.id==='aiflow'?(p.k==='—'?r40data.todo('flow.date'):'共 '+p.k+' 個任務'):(p.k==='—'?r40data.todo('proj.count'):p.k)+' 位 AI 做過'}`:''}", "S25b");
+js = once(js, "pc=L=>L.length?Math.round(L.reduce((a,x)=>a+dn(x),0)/L.length*10):0", "pc=L=>L.length?Math.round(L.reduce((a,x)=>a+(x.s.length?dn(x)/x.s.length:0),0)/L.length*100):0", "S25c");
+js = once(js, "dn(n)===10?'ok'", "n.s.length&&dn(n)===n.s.length?'ok'", "S25d");
+js = once(js, "['','大項','小項','任務'][d]", "(n.lv||['','大項','小項','任務'][d])", "S25e");
+js = once(js, "${dn(n)} / 10", "${dn(n)} / ${n.s.length}", "S25f");
+js = once(js, "${CO.map((c,i)=>`<li class=\"s${n.s[i]}", "${(n.co||CO).map((c,i)=>`<li class=\"s${n.s[i]}", "S25g");
+js = once(js, "if(id.startsWith('aiflow/'))return{op:'node',no:id.split('/').pop()};", "if(id.startsWith('aiflow/')){const g=id.split('/'),pj=r40data.flowPj?.(g[1]);return pj?{op:'node',no:g.length>2?g.pop():'',pj}:{op:'node',no:g.pop()}}", "S25h");
+// S26(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」:上方「排程」頁寫「排程外掛還在開發中」(R40_TODO sched not_built),不用「還沒接上」那一頁
+js = once(js, "page:()=>pgDemo('排程',", "page:()=>pgSched(", "S26a");
+js = once(js, "const pgDemo=(t,body)=>`<div class=\"page pgp\"><h2>${esc(t)}</h2><p class=\"dim\">${r40data.todo('plug.page')} 「${esc(t)}」:這個功能還沒接上</p>${body||''}</div>`", "const pgDemo=(t,body)=>`<div class=\"page pgp\"><h2>${esc(t)}</h2><p class=\"dim\">${r40data.todo('plug.page')} 「${esc(t)}」:這個功能還沒接上</p>${body||''}</div>`,pgSched=body=>`<div class=\"page pgp\"><h2>排程</h2><p class=\"dim\">${r40data.todo('sched')} 排程外掛還在開發中</p>${body||''}</div>`", "S26b");
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;
@@ -156,11 +179,28 @@ if (/\sstyle=/.test(body)) { console.error('body 有行內 style'); process.exit
 // S10
 js = js.replace(/localStorage\.(getItem|setItem|removeItem)\('aib\.([a-z.]+)'/g, (m, f, k) => { keys.add(k); return `localStorage.${f}('aib.r40.${k}'`; });
 
+// S27 / S28(39ac5 12-15,9ad07:手改收回產生器，重跑要跟 dist 逐位元相同):9ad07 12-15 在 dist 直接改的兩件，照原字補回
+//   S27 shell.js:開著的席沒帶 model 不寫「沒有版號紀錄」(liveModel;Andy 截圖左欄每位都寫「閒置中・沒有版號紀錄」)
+js = once(js, "const modelOpts=a=>{const L=MODELS[a.brand]||[];return opts([...(a.model?[]:[['','沿用原本的(沒有版號紀錄)']]),...L,...(a.model&&!L.some(x=>x[0]===a.model)?[[a.model,a.model]]:[])],a.model)};\n", "const modelOpts=a=>{const L=MODELS[a.brand]||[];return opts([...(a.model?[]:[['','沿用原本的(沒有版號紀錄)']]),...L,...(a.model&&!L.some(x=>x[0]===a.model)?[[a.model,a.model]]:[])],a.model)};\n/* 9ad07 12-15(Andy 截圖:左欄每位都寫「閒置中・沒有版號紀錄」):r40b 那句只給沒記版號的舊席。開著的席沒帶 model = 用那一家的預設,查不到名字就不寫(r40b 的列一律是模型名,沒有這句) */\nconst liveModel=(b,m)=>m||(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]==='')?modelName(b,m):'';\n", 'S27a');
+js = once(js, "ata-r=\"${r}\">${esc(t)}</small><small> · ${esc(o.pj?T(o.pj):(o.model||'').replace(/^Claude /,''))}</small></span><co", "ata-r=\"${r}\">${esc(t)}</small>${(o.pj||o.model)?`<small> · ${esc(o.pj?T(o.pj):(o.model||'').replace(/^Claude /,''))}</small>`:''}</span><co", 'S27b');
+//   S28 shell.css:面板開著時「功能」那一排疊到面板上面;頂列比左欄高一層(左上 AIB 的版本提示不被左欄蓋住)
+css = once(css, "#lbp{position:fixed;z-index:30;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);color:var(--text);transform:translateY(100%);opacity:0;transition:transform .8s cubic-bezier(.4,0,.2,1),opacity .4s;pointer-events:none;overflow:hidden;font-size:14px;line-height:20px}\n", "#lbp{position:fixed;z-index:30;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);color:var(--text);transform:translateY(100%);opacity:0;transition:transform .8s cubic-bezier(.4,0,.2,1),opacity .4s;pointer-events:none;overflow:hidden;font-size:14px;line-height:20px}\n/* 9ad07 12-15(Andy:點了主機 / AI 登入 / 任一功能項之後,「功能」滑上去沒反應):打開的面板(#lbp,z-index 30)底部蓋住「功能」往上浮出的四顆(.lbst 在 .lbb 的層裡,.lbb 只有 3)。面板開著時底部這一排疊到面板上面 */\nbody:has(#lbp.up) .who .lbb{z-index:31}\n", 'S28a');
+css = once(css, ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 20px;gap:18px;background:linear-gradient(#1c1e24,#121317);border-bottom:2px solid #c9982f;box-shadow:0 2px 0 #000,0 6px 18px rgba(0,0,0,.35);position:relative;z-index:6}\n", ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 20px;gap:18px;background:linear-gradient(#1c1e24,#121317);border-bottom:2px solid #c9982f;box-shadow:0 2px 0 #000,0 6px 18px rgba(0,0,0,.35);position:relative;z-index:6}\n/* 9ad07 12-15(Andy:「左方 logo hover 不正確」):滑到左上 AIB 時版本提示(.tip)浮在品牌字下面,但左欄頂上那一排(.tree .ph,sticky、z-index 6,排在頂列後面)蓋住它,只露出一條邊。r40b 開場頁沒有左欄看得到整張;頂列比左欄高一層,提示才完整 */\n.head.head{z-index:7}\n", 'S28b');
+// S29(39ac5 12-15,9ad07 轉 b58db:佈景重點色要用):寫死的金色換成變數，換藍 / 綠佈景時才不會留金色。
+//   新變數的預設值就是原本的字(預設佈景一模一樣);#e8b83a 換成 var(--gold)(ws.css / shell.css 的 --gold 是 #e8b93a,綠差 1)。
+//   其他金色系(#231a05、#2b2514、#14110a、#f3c64b、#f3cb55、#dfac2c、#f0b429、#8a6300)還沒有對應的變數，照舊
+{
+  const GOLD = [['#e8b83a', 'var(--gold)'], ['#f6d778', 'var(--gold2)'], ['#c9982f', 'var(--gold3)'], ['#d9c48c', 'var(--gold-soft)'], ['#f0d68c', 'var(--gold-pale)'], ['#4a3d22', 'var(--gold-line)'], ['#1a1405', 'var(--gold-ink)']];
+  for (const [h, r] of GOLD) css = css.replace(new RegExp('(?<!--(gold[\\w-]*|ink|upd-[\\w-]+|mc):)' + h + '(?![0-9a-f])', 'gi'), r); // 重點色變數自己的定義、更新燈、標記色盤(--mc:綠 / 金 / 藍各一,不是重點色)不換
+  const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(e8b83a|f6d778|c9982f|d9c48c|f0d68c|4a3d22|1a1405)(?![0-9a-f])/i); if (left) { console.error('S29:還有寫死的金色 ' + left[0]); process.exit(1); }
+  css = once(css, ":root{--bg:#0c0d10;", ":root{--gold2:#f6d778;--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22;--bg:#0c0d10;", 'S29');
+}
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="brands.css">
 <link rel="stylesheet" href="r40-extra.css">
+<script src="../aib-page.js"></script>
 <script src="r40-data.js" defer></script>
 </head>
 <body>

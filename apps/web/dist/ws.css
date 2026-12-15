@@ -1529,7 +1529,10 @@ label.rvr{cursor:pointer}
 .ctn{font-size:12px;color:#f6c48b;margin-top:4px}.ctn.ctmiss{color:var(--dim)}
 .cthist{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:25;border:1px solid #7a5c1c;border-radius:12px;background:#17181d;box-shadow:0 10px 30px #0008;max-height:340px;overflow:auto}
 .cthh{display:flex;gap:8px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line2);font-size:12px;color:var(--dim)}
-.cthh b{color:var(--gold)}.cthh .k{margin-left:auto}
+.cthh b{color:var(--gold)}.cthh .k{margin-left:auto}.cthh .k+.k{margin-left:0}
+.cthh{position:sticky;top:0;z-index:1;background:inherit}.cthist .cthf{border-bottom:1px solid var(--line2)}
+.cthh .cthclose{font-size:14px;line-height:1;padding:3px 9px;border-color:var(--gold2);color:var(--text)}
+.cthconf{position:sticky;top:33px;z-index:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:#2a1a16;border-bottom:1px solid #7a3c1c;font-size:12.5px;color:var(--text)}.cthconf span{flex:1 1 260px}
 .cthr{display:flex;gap:8px;align-items:center;width:100%;border:0;border-bottom:1px solid #1f2027;background:none;color:var(--text);padding:6px 12px;font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .cthr.on,.cthr:hover{background:#2a2416}
 .cthx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2751,6 +2754,10 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .slpop .slr.on,.slpop .slr:hover{background:color-mix(in srgb,var(--gold) 12%,var(--panel))}
 .slpop[hidden]{display:none}
 .slpop .slwhy{padding:6px 10px;color:var(--dim);font-size:12px}
+.slpop .slg{padding:6px 10px 2px;color:var(--dim);font-size:11px;font-weight:600;letter-spacing:.04em}
+.slpop .slg~.slg{margin-top:4px;border-top:1px solid color-mix(in srgb,var(--gold2) 30%,transparent);padding-top:8px}
+.slpop .slr .slhint{font-style:normal;color:var(--dim);white-space:nowrap;font-size:12px}
+.slpop .slr .slkind{font-style:normal;font-size:10px;padding:0 5px;border:1px solid var(--line,#555);border-radius:6px;color:var(--dim);white-space:nowrap}
 .slpop .slft{position:sticky;bottom:0;padding:4px 10px 2px;margin-top:4px;border-top:1px solid var(--line2);background:var(--panel);color:var(--dim);font-size:11px}
 /* 管這個站的 AI:網站細節裡的一區;名字與按鈕一列,確認與選角色在同一位底下展開 */
 .bnd{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.bnd>*{padding:8px 10px}.bnd>*+*{border-top:1px solid var(--line2)}
@@ -2924,3 +2931,12 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .md-h1{font-size:1.25em}.md-h2{font-size:1.15em}.md-h3{font-size:1.05em}
 .md-ul,.md-ol{margin:4px 0;padding-left:1.5em;white-space:normal}
 .md-ul li,.md-ol li{margin:1px 0;white-space:pre-wrap}
+/* 頁面效能監測(9ad07 12-15):超過門檻才出現的右下角一行;點開看最近每分鐘一筆的紀錄 */
+.perfnote{position:fixed;right:12px;bottom:12px;z-index:9000;max-width:min(560px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--panel,#1a1d24);color:var(--text,#eee);border:1px solid var(--gold,#e6b93a);box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;cursor:pointer}
+.perfnote[hidden]{display:none}
+.perfnote b{color:var(--gold,#e6b93a)}
+.perfnote .perflog{margin-top:8px;max-height:40vh;overflow:auto;cursor:default}
+.perfnote .perfh{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:4px;color:var(--dim,#aaa)}
+.perfnote table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.perfnote th,.perfnote td{padding:2px 6px;text-align:right;border-bottom:1px solid var(--line,#333)}
+.perfnote th:first-child,.perfnote td:first-child{text-align:left}

@@ -1,0 +1,10 @@
+{
+ "id": "calendar",
+ "title": "行事曆",
+ "kind": "widget",
+ "version": "0.1.0",
+ "compute_tier": null,
+ "entry": "r40-widgets.js#calendar",
+ "first_party": true,
+ "note": "今天的日期與星期;點開是艦長室的萬年行事曆,下面是今天 / 本週排程"
+}

@@ -35,7 +35,8 @@
     let t = '';
     try { t = sessionStorage.getItem(KEY) || ''; } catch (e) { t = ''; }
     if (!t) return { ok: false, status: 401, code: 'no_credential' };
-    const headers = { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: 'Bearer ' + t };
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const headers = tabH({ Accept: 'application/json', 'Content-Type': 'application/json', Authorization: 'Bearer ' + t });
     let r;
     try { r = await fetch('/api/v1/act', { method: 'POST', headers, cache: 'no-store', credentials: 'omit', body: JSON.stringify(body) }); } catch (e) { return { ok: false, status: 0, code: 'offline' }; }
     let j = null;

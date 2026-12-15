@@ -36,7 +36,8 @@
     let t = '';
     try { t = sessionStorage.getItem(KEY) || ''; } catch (e) { /* 沒有憑證 */ }
     if (!t) return { ok: false, status: 401, code: 'no_credential', body: {} };
-    const h = { Accept: 'application/json', Authorization: 'Bearer ' + t }, init = { method, headers: h, cache: 'no-store', credentials: 'omit' };
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const h = tabH({ Accept: 'application/json', Authorization: 'Bearer ' + t }), init = { method, headers: h, cache: 'no-store', credentials: 'omit' };
     if (body !== undefined) { h['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     let r, j = null;
     try { r = await fetch(path, init); } catch (e) { return { ok: false, status: 0, code: 'offline', body: {} }; }

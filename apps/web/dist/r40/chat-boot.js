@@ -26,7 +26,8 @@
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
   async function now() {
     try {
-      const r = await fetch('/api/v1/now', { headers: { Authorization: 'Bearer ' + tok() }, cache: 'no-store', credentials: 'omit' });
+      const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+      const r = await fetch('/api/v1/now', { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' });
       if (!r.ok) return;
       const b = await r.json(), next = {};
       for (const x of (b && b.now) || []) {

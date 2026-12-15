@@ -391,7 +391,8 @@
   async function call(method, path, body) {
     const t = token();
     if (!t) return { ok: false, status: 401, code: 'no_credential', message: '' };
-    const h = { Accept: 'application/json', Authorization: 'Bearer ' + t };
+    const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+    const h = tabH({ Accept: 'application/json', Authorization: 'Bearer ' + t });
     const init = { method, headers: h, cache: 'no-store', credentials: 'omit' };
     if (body !== undefined) { h['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     let r;
@@ -2952,7 +2953,8 @@
   async function pushLoop() {
     if (PUSH.off || !token()) return;
     try {
-      const h = { Accept: 'text/event-stream', Authorization: 'Bearer ' + token() };
+      const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+      const h = tabH({ Accept: 'text/event-stream', Authorization: 'Bearer ' + token() });
       if (PUSH.last) h['Last-Event-ID'] = PUSH.last;
       const r = await fetch('/api/v1/events/stream', { headers: h, cache: 'no-store', credentials: 'omit' });
       if (r.status === 404 || r.status === 405 || r.status === 501 || r.status === 401 || r.status === 403) { PUSH.off = true; return; } // 沒有這條:只在回到前景時讀
