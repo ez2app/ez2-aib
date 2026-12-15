@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# AD1–AD32 (18992 12-15; Andy 18:0x 緊急停用, DESIGN-acct-disable-18992-1215 §2 §4 §5): a
+# AD1–AD35 (18992 12-15; Andy 18:0x 緊急停用, DESIGN-acct-disable-18992-1215 §2 §4 §5): a
 # disabled account is never picked, relayed to or chosen; a seat on it does not start (the
 # first account too, a parent's in a preview); its key is not handed out; the list says when;
 # disabling and using again come from the built-in page in this pairing only, using again after
@@ -103,3 +103,9 @@ book '    gate_of(&load_book(&home)?, parent.as_ref(), seat_id, family_name)' ' 
 book '        None | Some(Err(_)) => Some(BOOK_UNREAD),' '        None | Some(Err(_)) => None,'
 # AD32 the seat's HOME chooses the book (reason: seat_home_chose_the_book)
 kb '        Some(h) => Some(h.to_path_buf()),' '        Some(h) => crate::plugins_page::home_now().or(Some(h.to_path_buf())),'
+# AD33 (afb95 ec66855e07 M2) a home whose book lists no such key account hands the key out (reason: unknown_account_gives_key)
+book '        Some(Ok(b)) if !key_account(&b, id) => Some(ACCOUNT_UNKNOWN),' '        Some(Ok(b)) if !key_account(&b, id) && id.is_empty() => Some(ACCOUNT_UNKNOWN),'
+# AD34 (N3) a lease that cannot be told counted as none: 接續 carries it (reason: unread_hosts_said_free)
+book '    let lease_held = busy == Some("lease_held_or_queued") || lease != Some(false);' '    let lease_held = busy == Some("lease_held_or_queued") || lease == Some(true);'
+# AD35 (N3) a hosts file that does not read said to hold none (reason: unread_hosts_said_free)
+book '        return (!file_there).then_some(false);' '        return (!file_there || true).then_some(false);'

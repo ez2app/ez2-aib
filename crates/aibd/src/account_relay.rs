@@ -1571,13 +1571,25 @@ pub fn key_given(book: &Book, id: &str) -> bool {
 }
 
 /// Why the book of `home` gives no key for `id` (M1 ②): no home or a book that does not read
-/// ([`BOOK_UNREAD`]), the account disabled ([`DISABLED`]); `None` gives it.
+/// ([`BOOK_UNREAD`]), no such key account in it ([`ACCOUNT_UNKNOWN`], M2), the account
+/// disabled ([`DISABLED`]); `None` gives it.
 pub fn key_refusal(home: Option<&Path>, id: &str) -> Option<&'static str> {
     match home.map(load_book) {
         None | Some(Err(_)) => Some(BOOK_UNREAD),
+        Some(Ok(b)) if !key_account(&b, id) => Some(ACCOUNT_UNKNOWN),
         Some(Ok(b)) if !key_given(&b, id) => Some(DISABLED),
         Some(Ok(_)) => None,
     }
+}
+
+/// Why: the book names no Claude key account `id` (afb95 ec66855e07 M2: a home with no book, or
+/// one that does not list it, never hands a key out).
+pub const ACCOUNT_UNKNOWN: &str = "account_unknown";
+
+/// Does the book list `id` as a Claude key account?
+pub fn key_account(book: &Book, id: &str) -> bool {
+    book.account(id)
+        .is_some_and(|a| a.family == "claude" && a.method == "api_key")
 }
 
 /// Every account of `family_name` disabled (the plugin on or off: a disabled account is not
@@ -2861,8 +2873,8 @@ async fn stop_seat(
     st: &AppState,
     seat_id: &str,
     emergency: bool,
-) -> Result<Option<&'static str>, &'static str> {
-    let (running, busy) = seat_work(st, seat_id).await?;
+) -> Result<(Option<&'static str>, Option<bool>), &'static str> {
+    let (running, busy, lease) = seat_work(st, seat_id).await?;
     if let Some(why) = busy.filter(|_| !emergency) {
         return Err(why);
     }
@@ -2875,7 +2887,7 @@ async fn stop_seat(
             return Err("stop_unconfirmed");
         }
     }
-    Ok(busy)
+    Ok((busy, lease))
 }
 
 /// A seat's live conversations, and its work under way that stopping it would kill
@@ -2884,7 +2896,7 @@ async fn stop_seat(
 async fn seat_work(
     st: &AppState,
     seat_id: &str,
-) -> Result<(Vec<String>, Option<&'static str>), &'static str> {
+) -> Result<(Vec<String>, Option<&'static str>, Option<bool>), &'static str> {
     let mine: Vec<_> = st
         .sessions
         .list()
@@ -2909,15 +2921,38 @@ async fn seat_work(
         .map(|x| x.pid)
         .collect();
     let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id).to_owned();
-    let (lease, kids) = tokio::task::spawn_blocking(move || {
-        let lease = crate::hosts::probe().is_some_and(|v| lease_busy(&v, &code));
+    let (lease, known, kids) = tokio::task::spawn_blocking(move || {
+        let views = crate::hosts::probe();
+        let lease = views.as_deref().is_some_and(|v| lease_busy(v, &code));
+        let file_there = std::fs::symlink_metadata(aib_lease::hosts::config_path()).is_ok();
+        let known = lease_state(views.as_deref(), file_there, &code);
         let kids = procs_now().map(|p| roots.iter().map(|r| work_under(*r, &p)).sum::<usize>());
-        (lease, kids)
+        (lease, known, kids)
     })
     .await
     .map_err(|_| "procs_unread")?;
     let busy = busy_why(lease, crate::receipt_run::seat_in_flight(seat_id), kids);
-    Ok((running, busy))
+    Ok((running, busy, known))
+}
+
+/// Does `code` hold or wait for a test machine, as far as can be told (afb95 ec66855e07 N3)?
+/// `None` when the hosts file is there and does not read, or a machine did not answer (who holds
+/// it is not known); no hosts file holds none.
+pub fn lease_state(
+    views: Option<&[aib_lease::hosts::HostView]>,
+    file_there: bool,
+    code: &str,
+) -> Option<bool> {
+    let Some(v) = views else {
+        return (!file_there).then_some(false);
+    };
+    if lease_busy(v, code) {
+        return Some(true);
+    }
+    if v.iter().any(|h| h.why.is_some()) {
+        return None;
+    }
+    Some(false)
 }
 
 static RELAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -4631,7 +4666,7 @@ pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
         let mut seats = Vec::new();
         for s in &on {
             let busy = match seat_work(&st, s).await {
-                Ok((_, b)) => b,
+                Ok((_, b, _)) => b,
                 Err(why) => Some(why),
             };
             seats.push(json!({"seat": s, "in_turn": st.sessions.in_turn(s), "busy": busy}));
@@ -4704,15 +4739,17 @@ async fn disable_stop_one(
         tokio::task::spawn_blocking(move || crate::receipt_run::withdraw_seat(&s, &sid))
             .await
             .unwrap_or_default();
-    let (stopped, busy, stop_failed) = match stop {
-        Ok(busy) => (true, busy, None),
-        Err(why) => (false, None, Some(why)),
+    let (stopped, busy, lease, stop_failed) = match stop {
+        Ok((busy, lease)) => (true, busy, lease, None),
+        Err(why) => (false, None, None, Some(why)),
     };
     let mut row = json!({"seat": seat_id, "stopped": stopped,
         "stop_failed": stop_failed, "held": busy,
-        "lease_left": busy == Some("lease_held_or_queued"), "withdrawn": withdrawn,
+        "lease_left": busy == Some("lease_held_or_queued"), "lease_unknown": lease.is_none(),
+        "withdrawn": withdrawn,
         "rejoined": false, "said": DISABLED_WAITS});
-    let lease_held = busy == Some("lease_held_or_queued");
+    // N3: a lease that cannot be told counts as held: no 接續
+    let lease_held = busy == Some("lease_held_or_queued") || lease != Some(false);
     if rejoin && lease_held {
         // afb95 (2) ②: the seat that goes on never keeps the lease the stopped one held
         row["rejoin_failed"] = json!("lease_held");
@@ -6419,6 +6456,13 @@ mod tests {
         assert!(!body("async fn disable_rejoin(").contains("stopped_for_disable("));
     }
 
+    fn code_of_disable_stop_one() -> String {
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let b = &code[code.find("async fn disable_stop_one(").unwrap()..];
+        b[..b.find("\n}\n").unwrap()].to_owned()
+    }
+
     /// afb95 REVIEW-acct-disable-42e4ee1177 M1 ② and pre_existing: a book that is there and does
     /// not read gives no key, starts no seat of a relay family and is never written over with an
     /// empty one; none yet is an empty book. ③: the helper reads the book of the home aibd named.
@@ -6427,7 +6471,12 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let h = t.path().to_path_buf();
         assert_eq!(load_book(&h), Ok(Book::default()));
-        assert_eq!(key_refusal(Some(&h), "claude:ab12"), None);
+        // M2: no book is no key account: no key
+        assert_eq!(
+            key_refusal(Some(&h), "claude:ab12"),
+            Some(ACCOUNT_UNKNOWN),
+            "reason: unknown_account_gives_key"
+        );
         assert_eq!(
             key_refusal(None, "claude:ab12"),
             Some(BOOK_UNREAD),
@@ -6454,7 +6503,11 @@ mod tests {
         );
         std::fs::write(
             &f,
-            br#"{"disabled":{"claude:ab12":{"at":1,"by":"page:ab"}}}"#,
+            br#"{"accounts":[
+                {"id":"claude:ab12","family":"claude","label":"A","method":"api_key","added_at":1},
+                {"id":"claude:cd34","family":"claude","label":"C","method":"api_key","added_at":1},
+                {"id":"claude:ef56","family":"claude","label":"E","method":"oauth","added_at":1}],
+              "disabled":{"claude:ab12":{"at":1,"by":"page:ab"}}}"#,
         )
         .unwrap();
         assert_eq!(
@@ -6463,6 +6516,45 @@ mod tests {
             "reason: disabled_key_given"
         );
         assert_eq!(key_refusal(Some(&h), "claude:cd34"), None);
+        assert_eq!(
+            key_refusal(Some(&h), "claude:ef56"),
+            Some(ACCOUNT_UNKNOWN),
+            "reason: unknown_account_gives_key"
+        );
+        assert_eq!(
+            key_refusal(Some(&h), "claude:0000"),
+            Some(ACCOUNT_UNKNOWN),
+            "reason: unknown_account_gives_key"
+        );
+        // N3: a lease that cannot be told is not "none"
+        let view = |owner: Option<&str>, why: Option<&str>| {
+            let mut v = aib_lease::hosts::view("m1", None, "");
+            v.owner = owner.map(str::to_owned);
+            v.why = why.map(str::to_owned);
+            v
+        };
+        assert_eq!(lease_state(None, false, "abc"), Some(false));
+        assert_eq!(
+            lease_state(None, true, "abc"),
+            None,
+            "reason: unread_hosts_said_free"
+        );
+        assert_eq!(
+            lease_state(Some(&[view(None, None)]), true, "abc"),
+            Some(false)
+        );
+        assert_eq!(
+            lease_state(Some(&[view(None, Some("no answer"))]), true, "abc"),
+            None,
+            "reason: unread_hosts_said_free"
+        );
+        let one = &code_of_disable_stop_one();
+        assert!(
+            one.contains(
+                "    let lease_held = busy == Some(\"lease_held_or_queued\") || lease != Some(false);"
+            ),
+            "reason: unread_hosts_said_free"
+        );
         let src = include_str!("account_relay.rs");
         let code = &src[..src.find("\nmod tests {").unwrap()];
         let gate = &code[code.find("pub fn start_gate(").unwrap()..];

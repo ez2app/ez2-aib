@@ -36,7 +36,10 @@ fn a_disabled_or_unread_book_gives_no_key_whatever_home_the_seat_names() {
     let t = tempfile::tempdir().unwrap();
     let disabled = home_with(
         &t.path().join("named"),
-        format!(r#"{{"disabled":{{"{ID}":{{"at":1,"by":"page:ab"}}}}}}"#).as_bytes(),
+        format!(
+            r#"{{"accounts":[{{"id":"{ID}","family":"claude","label":"A","method":"api_key","added_at":1}}],"disabled":{{"{ID}":{{"at":1,"by":"page:ab"}}}}}}"#
+        )
+        .as_bytes(),
     );
     let broken = home_with(&t.path().join("broken"), b"{not json");
     let id = std::ffi::OsStr::new(ID);
@@ -68,6 +71,16 @@ fn a_disabled_or_unread_book_gives_no_key_whatever_home_the_seat_names() {
     assert!(
         err.contains("account_disabled"),
         "reason: disabled_key_given {err}"
+    );
+    // M2 (afb95 ec66855e07): a named folder with no book lists no key account
+    let empty = t.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let (code, out, err) = key(&[id, empty.as_os_str()], &[]);
+    assert_eq!(code, Some(1), "reason: unknown_account_gives_key {err}");
+    assert!(out.is_empty());
+    assert!(
+        err.contains("account_unknown"),
+        "reason: unknown_account_gives_key {err}"
     );
     // no home at all
     let (code, _, err) = key(&[id], &[]);

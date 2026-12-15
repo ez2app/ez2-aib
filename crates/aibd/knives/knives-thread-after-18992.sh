@@ -53,7 +53,7 @@ e2e "$F" '            let after = body.get("after").and_then(Value::as_str).map(
 # AF13 the page's GET not given it (reason: after_wrong)
 e2e crates/aibd/src/messages.rs 'view_as(st, s, &thread_id, q.cursor, q.after)' 'view_as(st, s, &thread_id, q.cursor, q.after.filter(|_| false))'
 # AF14 the version does not name it (reason: reads_not_named)
-python3 -I scripts/knife.py crates/aibd/src/workspace.rs 'pub const READS: &[&str] = &["thread_after"];' 'pub const READS: &[&str] = &[];' \
+python3 -I scripts/knife.py crates/aibd/src/workspace.rs $'pub const READS: &[&str] = &[\n    "thread_after",\n' $'pub const READS: &[&str] = &[\n' \
   --expect-fail workspace::tests::version_names_what_opens_and_what_a_page_types_into \
   -- cargo test -p aibd --locked --lib workspace::tests::version_names_what_opens_and_what_a_page_types_into
 echo "knives-thread-after: 全咬"
