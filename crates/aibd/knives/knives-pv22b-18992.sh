@@ -38,4 +38,14 @@ reading '            let reading = q["said"].as_bool() != Some(true)' '         
 ran '    run.filter(|id| id.starts_with(&fam))' '    run.filter(|id| id.starts_with(&fam) && id.is_empty())'
 # PV10 a program's folder not read as its account (reason: env_folder_not_read)
 ran '            .find(|a| folder_of(home, &a.id).as_deref() == Some(p))' '            .find(|a| folder_of(home, &a.id).as_deref() == Some(p) && a.id.is_empty())'
+T=crates/aibd/src/turn_wire.rs
+tw() { python3 -I scripts/knife.py "$T" "$1" "$2" \
+  --expect-fail turn_wire::tests::only_the_programs_own_error_is_read_for_a_limit \
+  -- cargo test -p aibd --locked --lib turn_wire::tests::only_the_programs_own_error_is_read_for_a_limit; }
+# PV11 a line that is not JSON read for a limit (9ad07 pv22b 2; reason: grep_output_read)
+tw $'    if !t.starts_with(\'{\') {\n        return None;' $'    if !t.starts_with(\'{\') {\n        return Some(t.to_owned());'
+# PV12 any JSON line's words read, a tool's output too (reason: tool_output_read)
+tw $'        "session.error" => v.pointer("/data/message"),\n        _ => None,' $'        "session.error" => v.pointer("/data/message"),\n        _ => v.get("content").or(v.get("data")),'
+# PV13 grok's own error not read (reason: grok_error_not_read)
+tw '        "error" => v.get("message"),' '        "error" => v.get("message").filter(|m| m.is_null()),'
 echo "knives-pv22b: 全咬"
