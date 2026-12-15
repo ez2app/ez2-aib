@@ -292,7 +292,7 @@ async fn post(st: crate::api::AppState, a: Answer) {
     let limit = a
         .failed
         .as_deref()
-        .and_then(|w| crate::account_relay::limit_said(&a.seat, w, unix_now()));
+        .and_then(|w| crate::account_relay::usage_limit_of(&a.seat, w, unix_now()));
     let failed = match &limit {
         Some(l) => Some(limit_words(l, &crate::display::display_tz())),
         None => a.failed.clone(),

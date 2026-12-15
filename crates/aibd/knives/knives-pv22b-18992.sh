@@ -85,4 +85,12 @@ judge() { python3 -I scripts/knife.py "$F" "$1" "$2" \
 judge '                self.dgrs && !dgrs_on,' '                self.dgrs && (!dgrs_on || dgrs_on),'
 # PV21 放寬 B: the pass does not ask this machine's dgrs switch (reason: dgrs_switch_not_asked)
 judge $'        crate::seat_input::dgrs_input_on(),\n    )?;' $'        crate::seat_input::dgrs_input_on() || t > 0,\n    )?;'
+# PV25 afb95 N1: a bad total counted (reason: bad_total_counted)
+python3 -I scripts/knife.py "$F" '    if !(total.is_finite() && total >= 0.0) {' '    if !(total.is_finite() || total.is_nan()) {' \
+  --expect-fail account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to
+# PV26 afb95 N2: a far time kept (reason: far_reset_kept)
+python3 -I scripts/knife.py "$F" '        .map(|t| t.min(now.saturating_add(RESET_MAX_S)))' '        .map(|t| t.min(now.saturating_add(RESET_MAX_S).max(t)))' \
+  --expect-fail account_relay::tests::a_limit_frees_when_its_words_say \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_limit_frees_when_its_words_say
 echo "knives-pv22b: 全咬"

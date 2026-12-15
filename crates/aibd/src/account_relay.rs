@@ -908,6 +908,11 @@ pub fn spend_in_book(
     total: f64,
     t: u64,
 ) -> bool {
+    // afb95 pv22b N1: a total that is not a finite, non-negative number counts nothing (a
+    // negative one would take spend away, NaN would keep the cap from ever being reached)
+    if !(total.is_finite() && total >= 0.0) {
+        return false;
+    }
     let add = match last {
         Some(l) if total >= l => total - l,
         _ => total,
@@ -1316,7 +1321,7 @@ pub struct LimitSaid {
 /// used-up account ([`is_usage_limit_text`]). The account is the one the seat's program started
 /// with ([`started_with`]); not known (no account-relay book, an older start): no family, no
 /// name.
-pub fn limit_said(seat_id: &str, why: &str, now: u64) -> Option<LimitSaid> {
+pub fn usage_limit_of(seat_id: &str, why: &str, now: u64) -> Option<LimitSaid> {
     if !is_usage_limit_text(why) {
         return None;
     }
@@ -1400,8 +1405,16 @@ pub fn reset_from_text(line: &str, now: u64) -> Option<u64> {
             }
         }
     };
-    u64::try_from(at).ok().filter(|t| *t > now)
+    // afb95 pv22b N2: a time said far ahead is held to RESET_MAX_S (a limit is never kept
+    // for years on one sentence)
+    u64::try_from(at)
+        .ok()
+        .filter(|t| *t > now)
+        .map(|t| t.min(now.saturating_add(RESET_MAX_S)))
 }
+
+/// The furthest a limit's words may put its end: 40 days.
+pub const RESET_MAX_S: u64 = 40 * 86_400;
 
 /// The quota a limit's words say ([`saw_rate_limit`]): at its limit, until the time they say
 /// (none read: [`GUESS_S`], replaced by the account's next reading). `said` marks it as words,
@@ -4269,7 +4282,7 @@ mod tests {
             );
         }
         let said = "You've hit your weekly limit \u{b7} resets Dec 18 at 8pm (Asia/Taipei) \u{b7} out of usage credits";
-        let l = limit_said("seat_never_started_here", said, NOW).expect("a limit");
+        let l = usage_limit_of("seat_never_started_here", said, NOW).expect("a limit");
         assert_eq!(
             l,
             LimitSaid {
@@ -4280,7 +4293,7 @@ mod tests {
             "reason: limit_said_wrong"
         );
         assert_eq!(
-            limit_said("seat_never_started_here", "Not logged in", NOW),
+            usage_limit_of("seat_never_started_here", "Not logged in", NOW),
             None
         );
     }
@@ -4315,6 +4328,12 @@ mod tests {
         assert_eq!(
             reset_from_text("resets Dec 18 at 8pm (Asia/Taipei)", NOW),
             Some(1_797_595_200)
+        );
+        // afb95 pv22b N2: a time years ahead is held to 40 days
+        assert_eq!(
+            reset_from_text("You will regain access on 9999-01-01 at 00:00 UTC.", NOW),
+            Some(NOW + RESET_MAX_S),
+            "reason: far_reset_kept"
         );
         // a date said on Dec 31 for Jan 2 is next year's
         assert_eq!(
@@ -4472,6 +4491,21 @@ mod tests {
             "reason: running_total_added_again"
         );
         assert_eq!(b.key_spent_usd["claude:k1"], 0.006);
+        // afb95 pv22b N1: a total that is not a finite, non-negative number counts nothing
+        for bad in [-5.0, f64::NAN, f64::INFINITY] {
+            assert!(!spend_in_book(
+                &mut b,
+                "claude:k1",
+                "s1",
+                Some(0.006),
+                bad,
+                115
+            ));
+            assert_eq!(
+                b.key_spent_usd["claude:k1"], 0.006,
+                "reason: bad_total_counted {bad}"
+            );
+        }
         assert!(!b.waiting.contains_key("s1"));
         assert!(
             spend_in_book(&mut b, "claude:k1", "s1", Some(0.006), 0.012, 120),
