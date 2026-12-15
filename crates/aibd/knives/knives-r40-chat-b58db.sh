@@ -332,3 +332,9 @@ k r40/r40-chat-data.js "    if (!budgetOk && thermOk) {" "    if (false) {"
 k r40/widgets/r40-widgets.css ".gs .cbc[data-tl=\"2\"] .g{--gc:#ff6257}" ".gs .cbc[data-tl=\"2\"] .g{}"
 # CK166 以前存的 🌡 溫度沒併進曲線那格(r40_widget_bad_prefs)
 k r40/widgets/r40-widgets.js "(x === 'temperature' ? 'g:temp' : x)" "x"
+# CK167 藍沒配 39ac5 的膠囊底 --gold-cap(頁籤 / 小工具列底還是金棕)(r40_look_accent_set;9ad07 12-15 佈景變數 dd2e56014)
+k r40/r40-extra.css "--gold-hov:#132435;--gold-cap:#0a1218;" "--gold-hov:#132435;"
+# CK168 綠沒配 --gold-arrow(▲ 還是金色)(r40_look_accent_set)
+k r40/r40-extra.css ";--gold-arrow:#68d39a}" "}"
+# CK169 淺色藍的深字沒換(還是深金)(r40_look_css)
+k r40/r40-extra.css "--gold-ink:#fff;--gold-tx:#1a56a8}" "--gold-ink:#fff}"
