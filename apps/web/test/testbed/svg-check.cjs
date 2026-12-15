@@ -38,7 +38,7 @@ function problems(svg) {
 
 // 還會動嗎:SMIL 元素、CSS @keyframes / animation(靜止版一條都不准留)
 function animated(svg) {
-  const s = decode(String(svg));
+  const s = decode(String(svg)).replace(/\/\*[\s\S]*?\*\//g, '');   // CSS 註解可以夾在 animation 與冒號中間
   const p = [];
   if (/<\s*([a-z]+:)?(animate|animatetransform|animatemotion|animatecolor|set)\b/i.test(s)) p.push('smil');
   if (/@(-webkit-)?keyframes/i.test(s)) p.push('keyframes');

@@ -185,6 +185,7 @@ test('the_still_copy_is_there_and_does_not_move', () => {
   eq(A('<svg><circle r="1"><animateTransform attributeName="transform"/></circle></svg>'), 'smil', 'smil');
   eq(A('<svg><style>@keyframes s{to{opacity:0}}</style></svg>'), 'keyframes', 'keyframes');
   eq(A('<svg><g style="animation: s 1s infinite"/></svg>'), 'css_animation', 'animation only');
+  eq(A('<svg><style>.a{animation/**/: s 1s}</style></svg>'), 'css_animation', 'comment before the colon');
   eq(A('<svg><rect width="1" height="1" fill="red"/></svg>'), '', 'plain');
   const bad = (rs) => rs.filter((r) => !r[1]).map((r) => r[0]).sort().join();
   const ok = R((x) => (c.good.includes(x) ? { ok: true, out: x.svg, still: stillOf(x.svg) } : { ok: false, why: 'refused' }));
