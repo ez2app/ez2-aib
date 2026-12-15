@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# PV1–PV19, PV22–PV24 (18992 12-15; 9ad07 pv22b 1, C, D, 2, 3, A): a limit frees when its own words say (a zone not
+# PV1–PV19, PV22–PV24 (18992 12-15; 9ad07 pv22b 1, C, D, 2, 3, A; PV20–PV21 B): a limit frees when its own words say (a zone not
 # known is never guessed, a time past is tomorrow's, a date past is next year's); the account's
 # next reading replaces what was kept and a reading not at its limit frees it, words never; what
 # a seat says is put on the account its program started with, not the book's next one, and its
-# start says which; a key at its cap relays; a seat whose own account freed is told to go on.
+# start says which; a key at its cap relays; a seat whose own account freed is told to go on;
+# (B, its own commit) a dgrs seat relays through the gate aibd's own restart asks.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
@@ -77,4 +78,11 @@ ran '        .or_else(|| b.seats.get(seat).cloned())
 python3 -I scripts/knife.py crates/aibd/src/seats.rs '                            "account": account, "session_id": rec.id}),' '                            "account": account.len(), "session_id": rec.id}),' \
   --expect-fail account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs
+judge() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+  --expect-fail account_relay::tests::only_a_judged_seat_is_stopped_for_the_next_account \
+  -- cargo test -p aibd --locked --lib account_relay::tests::only_a_judged_seat_is_stopped_for_the_next_account; }
+# PV20 放寬 B: a dgrs seat still kept waiting where a dgrs seat takes input (reason: dgrs_on_seat_waits)
+judge '                self.dgrs && !dgrs_on,' '                self.dgrs && (!dgrs_on || dgrs_on),'
+# PV21 放寬 B: the pass does not ask this machine's dgrs switch (reason: dgrs_switch_not_asked)
+judge $'        crate::seat_input::dgrs_input_on(),\n    )?;' $'        crate::seat_input::dgrs_input_on() || t > 0,\n    )?;'
 echo "knives-pv22b: 全咬"

@@ -1646,11 +1646,12 @@ pub fn relay_mode(meta: &aib_store::SeatMeta) -> Result<bool, &'static str> {
 }
 
 /// May a waiting seat be relayed now? The reason it waits when not (`等接替`). A6: with no
-/// handoff read back, the seat is never stopped.
+/// handoff read back, the seat is never stopped. `dgrs_off`: a dgrs seat on a machine where a
+/// dgrs seat takes no input ([`crate::revive::plan`] would not start it again).
 pub fn relay_ready(
     may: bool,
     next_free: bool,
-    dgrs: bool,
+    dgrs_off: bool,
     handoff_ok: bool,
     queued: usize,
 ) -> Result<(), &'static str> {
@@ -1660,9 +1661,14 @@ pub fn relay_ready(
     if !next_free {
         return Err("all_full");
     }
-    // a dgrs seat starts again with no sandbox only after the owner's fingerprint
-    if dgrs {
-        return Err("dgrs_needs_owner");
+    // 放寬(9ad07 pv22b B, 12-15): a dgrs seat at its limit is started on the next account
+    // with no fingerprint, through the one gate aibd's own restart asks (revive::plan: only
+    // where a dgrs seat takes input), asked here before the stop so a seat that would not come
+    // back is never stopped. It was "dgrs_needs_owner" (6770f 2d0891956, 3e53b
+    // REVIEW-acctrelay-6770f-3e53b-28fb5682 l.11), while PRE-READ-multi-account-3e53b-1127 §3
+    // let a relay go with no fingerprint and revive / seat_clear restart a dgrs seat without one.
+    if dgrs_off {
+        return Err("dgrs_input_off");
     }
     if !handoff_ok {
         return Err("no_handoff");
@@ -1865,19 +1871,21 @@ mod judged {
             &self.cwd
         }
 
-        /// May it be relayed now ([`relay_ready`])? The handoff and the mail are the caller's.
+        /// May it be relayed now ([`relay_ready`])? The handoff, the mail and whether a dgrs
+        /// seat takes input here ([`crate::seat_input::dgrs_input_on`]) are the caller's.
         pub fn ready(
             self,
             book: &Book,
             now: u64,
             handoff_ok: bool,
             queued: usize,
+            dgrs_on: bool,
         ) -> Result<Relayable, &'static str> {
             relay_ready(
                 may_relay(book, &self.seat_id, now),
                 book.relay_to(self.family, &self.seat_id, &self.from, now, |_| true)
                     .is_some(),
-                self.dgrs,
+                self.dgrs && !dgrs_on,
                 handoff_ok,
                 queued,
             )?;
@@ -1948,7 +1956,13 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         .and_then(Result::ok)
         .unwrap_or_default();
     let (queued, unclosed) = crate::seat_clear::mail_counts(&rows);
-    let judged = waits.ready(&book, t, handoff.is_some(), queued)?;
+    let judged = waits.ready(
+        &book,
+        t,
+        handoff.is_some(),
+        queued,
+        crate::seat_input::dgrs_input_on(),
+    )?;
     let Some(h) = handoff else {
         return Err("no_handoff");
     };
@@ -4080,23 +4094,30 @@ mod tests {
                     "reason: unknown_mode_let_through {unread:?} next_full={next_full}"
                 );
             }
-            // a dgrs seat waits and is told it needs the owner; a safe seat goes when the
-            // next account is free
+            // a dgrs seat goes where a dgrs seat takes input and waits where it does not (9ad07
+            // pv22b B: the gate aibd's own restart asks); a safe seat goes when the next
+            // account is free
             let dgrs = judged::waits("seat_a", Some(&seat(Some("dgrs"))), &b, 1000)
                 .unwrap()
-                .ready(&b, 1000, true, 0);
+                .ready(&b, 1000, true, 0, false);
+            let dgrs_on = judged::waits("seat_a", Some(&seat(Some("dgrs"))), &b, 1000)
+                .unwrap()
+                .ready(&b, 1000, true, 0, true);
             let safe = judged::waits("seat_a", Some(&seat(Some("safe"))), &b, 1000)
                 .unwrap()
-                .ready(&b, 1000, true, 0);
+                .ready(&b, 1000, true, 0, false);
             if next_full {
                 assert_eq!(dgrs.unwrap_err(), "all_full");
+                assert_eq!(dgrs_on.unwrap_err(), "all_full");
                 assert_eq!(safe.unwrap_err(), "all_full");
             } else {
                 assert_eq!(
                     dgrs.unwrap_err(),
-                    "dgrs_needs_owner",
+                    "dgrs_input_off",
                     "reason: dgrs_seat_let_through"
                 );
+                let on = dgrs_on.unwrap_or_else(|why| panic!("reason: dgrs_on_seat_waits {why}"));
+                assert_eq!(on.seat_id(), "seat_a");
                 let safe = safe.unwrap_or_else(|why| panic!("reason: safe_seat_waits {why}"));
                 assert_eq!(safe.seat_id(), "seat_a");
                 assert_eq!(safe.family(), "codex");
@@ -4118,7 +4139,7 @@ mod tests {
         assert_eq!(
             judged::waits("seat_a", Some(&seat(Some("safe"))), &book(false), 1000)
                 .unwrap()
-                .ready(&book(false), 1000, false, 0)
+                .ready(&book(false), 1000, false, 0, true)
                 .unwrap_err(),
             "no_handoff"
         );
@@ -4128,6 +4149,11 @@ mod tests {
         assert!(
             code.contains("    judged: judged::Relayable,\n"),
             "reason: the_stop_takes_an_unjudged_seat"
+        );
+        // the pass asks this machine's own dgrs switch, the one revive::plan asks
+        assert!(
+            code.contains("        crate::seat_input::dgrs_input_on(),\n    )?;"),
+            "reason: dgrs_switch_not_asked"
         );
     }
 
@@ -4146,8 +4172,8 @@ mod tests {
         assert_eq!(relay_ready(true, false, false, true, 0), Err("all_full"));
         assert_eq!(
             relay_ready(true, true, true, true, 0),
-            Err("dgrs_needs_owner"),
-            "reason: dgrs_relayed_without_owner"
+            Err("dgrs_input_off"),
+            "reason: dgrs_relayed_where_it_takes_no_input"
         );
         assert_eq!(relay_ready(true, true, false, true, 2), Err("seat_busy"));
     }
