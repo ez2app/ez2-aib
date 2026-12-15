@@ -12,6 +12,7 @@
 //   C9 群組品牌小標的 JS <style> → chat-brands.css
 //   C10 r40b 的假席 id 就是五碼，真席是 seat_ + 16 碼(五碼是前五碼):分隔室用五碼對席(不然「AI 在做什麼」一直 0 位)、名牌小字只顯示五碼(b58db G6)
 //   C11 / C12 不 @ 也說「會送給全部 N 位」;@ 對不上在場的席 ⇒ 擋下來、字留著、提示列說為什麼(9ad07 M2;__noAt / __atBad / __wsSay 在 r40-chat-data.js、ws.js)
+//   C14 群組泡泡內文 E(t) → (window.__aibMd||E)(t):產品 ws.js 的 markdown 顯示(先跳脫再轉)
 //   C8 曲線(chat-gauge13)沒有序列時每一格都當「讀不到」(r40b 自己的規則：讀不到的不佔位)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -52,6 +53,8 @@ const made = {};
 for (const [name, f] of JS) {
   let s = keyed(st(rd(f), name));
   if (name === 'chat-room40.js') s = once(s, "src[i.dataset.pph.replace(/^seat_/,'')]=w", "src[i.dataset.pph.replace(/^seat_/,'').slice(0,5)]=w", 'C10a');
+  // C14 群組泡泡的內文走產品 ws.js 的 markdown 顯示(window.__aibMd:先整段跳脫再轉;沒有就照舊 E)(18992 12-15)
+  if (name === 'chat-group40.js') s = once(s, "const body=(t)=>{let h=E(t).replace(ALLG,", "const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,", 'C14');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
     s = once(s, "on=!!b&&!box.hidden&&window.__isAll(i?.value)", "on=!!b&&!box.hidden&&(window.__isAll(i?.value)||!!(window.__noAt&&window.__noAt(i?.value)))", 'C11');
