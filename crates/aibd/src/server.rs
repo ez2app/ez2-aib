@@ -343,6 +343,20 @@ pub async fn run(
         .flatten();
         tracing::info!(took = took.is_some(), "preview: the parent's accounts");
     }
+    // Andy 12-15 18:2x 「可歸零」: the key spend the old way counted, cleared once (not in a
+    // preview: its book is its own and holds no key)
+    if !crate::preview::is_preview() {
+        let reset = tokio::task::spawn_blocking(|| {
+            crate::plugins_page::home_now()
+                .map(|h| crate::account_relay::reset_spend_once(&h, None))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(r) = reset {
+            tracing::info!(reset = ?r, "account book: the key spend reset of 12-15");
+        }
+    }
     if channel == crate::pairing::ConfirmChannel::TouchId {
         // every start checks the key (stored public key, asks for the owner, own files); a key
         // that fails leaves pairing refused, never falls back to the y or the box

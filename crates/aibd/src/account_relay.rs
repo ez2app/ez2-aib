@@ -276,6 +276,81 @@ pub struct Book {
     /// not start (DESIGN-acct-disable-18992-1215). An older aibd drops it when it writes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub disabled: BTreeMap<String, Disabled>,
+    /// The key spend cleared once (Andy 12-15 18:2x: the old way counted a resumed
+    /// conversation's whole cost; [`reset_spend_once`]); there, it is never cleared again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_reset_v2: Option<SpendReset>,
+}
+
+/// When the key spend was cleared, and why ([`Book::spend_reset_v2`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpendReset {
+    pub at: u64,
+    pub why: String,
+}
+
+/// Why the key spend was cleared (written in the book).
+pub const SPEND_RESET_WHY: &str = "Andy 12-15 同意歸零(舊算法多算)";
+/// The book's copy kept before it ([`reset_spend_once`]).
+pub const SPEND_RESET_BAK: &str = "book.json.bak-spend-reset";
+
+/// What [`reset_spend_once`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpendResetDone {
+    /// No book yet: nothing to clear (none is made).
+    NoBook,
+    /// Cleared before: left as it is.
+    Already,
+    /// The book does not read: nothing written (a book that does not read is never written
+    /// over with an empty one).
+    Unread,
+    /// The copy could not be kept: nothing cleared.
+    NoCopy,
+    /// The book could not be written: nothing cleared (the copy stays).
+    Unwritten,
+    /// Cleared now.
+    Cleared,
+}
+
+/// Clears `key_spent_usd` and `key_spent_month` once (Andy 12-15 18:2x via 9ad07): the first
+/// start of an aibd that counts a turn's own cost, when the book has no `spend_reset_v2`; the
+/// book is copied to [`SPEND_RESET_BAK`] first (never over a copy there), then only those two
+/// change and the mark is written, under the book's lock. `at` for tests (none: now).
+pub fn reset_spend_once(home: &Path, at: Option<u64>) -> SpendResetDone {
+    let _g = lock();
+    let file = book_file(home);
+    let Ok(bytes) = std::fs::read(&file) else {
+        return SpendResetDone::NoBook;
+    };
+    let Ok(mut b) = serde_json::from_slice::<Book>(&bytes) else {
+        return SpendResetDone::Unread;
+    };
+    if b.spend_reset_v2.is_some() {
+        return SpendResetDone::Already;
+    }
+    let copy = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(root(home).join(SPEND_RESET_BAK))
+        .and_then(|mut f| std::io::Write::write_all(&mut f, &bytes));
+    let kept = match copy {
+        Ok(()) => true,
+        // a copy kept by an earlier start that stopped before writing the mark
+        Err(e) => e.kind() == std::io::ErrorKind::AlreadyExists,
+    };
+    if !kept {
+        return SpendResetDone::NoCopy;
+    }
+    b.key_spent_usd.clear();
+    b.key_spent_month.clear();
+    b.spend_reset_v2 = Some(SpendReset {
+        at: at.unwrap_or_else(now),
+        why: SPEND_RESET_WHY.to_owned(),
+    });
+    match write_book(home, &b) {
+        Ok(()) => SpendResetDone::Cleared,
+        Err(_) => SpendResetDone::Unwritten,
+    }
 }
 
 impl Book {
@@ -2899,6 +2974,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     "browser": book.browsers.get(id.as_str()),
                     "cap_usd": book.key_caps_usd.get(id.as_str()).copied(),
                     "spent_usd": book.spent_at(id, t),
+                    // 「12/15 起重新累計」: since when a key's spend counts (a key account only)
+                    "spent_since": a.filter(|a| a.method == "api_key").and(book.spend_reset_v2.as_ref()).map(|r| r.at),
                     "cap_reached": book.cap_reached_at(id, t),
                     // DESIGN-acct-disable §5: 「已停用 · HH:MM」
                     "disabled_at": book.disabled.get(id.as_str()).map(|d| d.at),
@@ -5719,6 +5796,112 @@ mod tests {
             .find("match crate::account_relay::seat_env(seat_id) {")
             .unwrap();
         assert!(gate < env, "reason: started_before_the_gate");
+    }
+
+    /// Andy 12-15 18:2x 「可歸零」 (9ad07): the key spend the old way counted is cleared once, a
+    /// copy of the book kept first; nothing else in the book changes; a book with the mark, one
+    /// that does not read or none at all is left as it is; the list says since when it counts.
+    #[test]
+    fn the_key_spend_is_cleared_once_and_nothing_else_changes() {
+        let t = tempfile::tempdir().unwrap();
+        let key = Account {
+            method: "api_key".into(),
+            ..acct("claude:k1", "K")
+        };
+        with_book(t.path(), |b| {
+            b.accounts = vec![key.clone(), acct("claude:o1", "O")];
+            b.key_caps_usd.insert("claude:k1".into(), 200.0);
+            b.key_spent_usd.insert("claude:k1".into(), 681.7627);
+            b.key_spent_month
+                .insert("claude:k1".into(), "2026-12".into());
+            b.limits.insert("claude:o1".into(), Limit { until: 900 });
+            b.seats.insert("s1".into(), "claude:k1".into());
+            b.disabled.insert(
+                "claude:o1".into(),
+                Disabled {
+                    at: 3,
+                    by: "page:ab".into(),
+                },
+            );
+        })
+        .unwrap();
+        let file = book_file(t.path());
+        let before = std::fs::read(&file).unwrap();
+        assert_eq!(
+            reset_spend_once(t.path(), Some(500)),
+            SpendResetDone::Cleared
+        );
+        assert_eq!(
+            std::fs::read(root(t.path()).join(SPEND_RESET_BAK)).unwrap(),
+            before,
+            "reason: no_copy"
+        );
+        let mut was: Value = serde_json::from_slice(&before).unwrap();
+        let mut now_v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            now_v["spend_reset_v2"]["at"], 500,
+            "reason: mark_not_written"
+        );
+        assert_eq!(now_v["spend_reset_v2"]["why"], SPEND_RESET_WHY);
+        assert!(now_v.get("key_spent_usd").is_none() && now_v.get("key_spent_month").is_none());
+        for k in ["key_spent_usd", "key_spent_month"] {
+            was.as_object_mut().unwrap().remove(k);
+        }
+        now_v.as_object_mut().unwrap().remove("spend_reset_v2");
+        assert_eq!(now_v, was, "reason: other_fields_changed");
+        // cleared once: spend counted since stays
+        with_book(t.path(), |b| {
+            b.key_spent_usd.insert("claude:k1".into(), 3.0);
+        })
+        .unwrap();
+        assert_eq!(
+            reset_spend_once(t.path(), Some(600)),
+            SpendResetDone::Already
+        );
+        assert_eq!(
+            read_book(t.path()).key_spent_usd["claude:k1"],
+            3.0,
+            "reason: cleared_twice"
+        );
+        // the list says since when a key's spend counts (a key only)
+        let body = list_body(t.path(), true, &[], &json!({}), 10);
+        let rows = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["provider"] == "claude")
+            .unwrap()["accounts"]
+            .clone();
+        let row = |id: &str| {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(
+            row("claude:k1")["spent_since"],
+            500,
+            "reason: since_not_said"
+        );
+        assert_eq!(row("claude:o1")["spent_since"], Value::Null);
+        // a book that does not read is not written over; none is not made
+        let odd = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root(odd.path())).unwrap();
+        std::fs::write(book_file(odd.path()), b"{not json").unwrap();
+        assert_eq!(
+            reset_spend_once(odd.path(), Some(1)),
+            SpendResetDone::Unread,
+            "reason: unread_book_written"
+        );
+        assert_eq!(std::fs::read(book_file(odd.path())).unwrap(), b"{not json");
+        let none = tempfile::tempdir().unwrap();
+        assert_eq!(
+            reset_spend_once(none.path(), Some(1)),
+            SpendResetDone::NoBook
+        );
+        assert!(!book_file(none.path()).exists());
     }
 
     /// 18992 12-15 (9ad07): a key is charged the turn's own cost, never the conversation's
