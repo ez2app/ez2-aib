@@ -25,8 +25,7 @@ unit '        at.insert(r, first.unwrap_or(Value::Null));' '        at.insert(r,
 # RD4 a move earlier than the post named (reason: an_earlier_move_named)
 unit '            .find(|(who, moved_to, _)| *who == r && *moved_to >= p)' '            .find(|(who, moved_to, _)| *who == r && *moved_to >= p.min(1))'
 # RD5 the move not kept (reason: move_not_kept)
-e2e '                db.move_read_mark(&tid, &me, &p.message_id, a, &when, now_unix())?;' '                db.set_read_mark(&tid, &me, &p.message_id)?;
-                let _ = (a, &when);'
+e2e '                db.move_read_mark(&tid, &me, &p.message_id, a, &when, now_unix())?;' $'                db.set_read_mark(&tid, &me, &p.message_id)?;\n                let _ = (a, &when);'
 who() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail threads::tests::the_persons_read_times_are_the_built_in_pages \
   -- cargo test -p aibd --locked --lib threads::tests::the_persons_read_times_are_the_built_in_pages; }

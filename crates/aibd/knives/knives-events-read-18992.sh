@@ -40,8 +40,7 @@ api '        (1..=64).contains(&t.len())' '        (0..=64).contains(&t.len())'
 # EV12 tail not passed on (reason: tail_not_last)
 api 'store.events_where(cursor, upto, limit, id.as_deref(), types.as_deref(), tail)?' 'store.events_where(cursor, upto, limit, id.as_deref(), types.as_deref(), tail && false)?'
 # EV13 the version does not name them (reason: reads_not_named)
-python3 -I scripts/knife.py crates/aibd/src/workspace.rs '    "events_tail",
-];' '];' \
+python3 -I scripts/knife.py crates/aibd/src/workspace.rs $'    "events_tail",\n];' '];' \
   --expect-fail workspace::tests::version_names_what_opens_and_what_a_page_types_into \
   -- cargo test -p aibd --locked --lib workspace::tests::version_names_what_opens_and_what_a_page_types_into
 echo "knives-events-read: 全咬"
