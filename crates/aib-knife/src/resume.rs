@@ -30,6 +30,7 @@ pub struct ResumeConfig {
     pub fail_first_on: bool,
     pub ledger_path: Option<PathBuf>,
     pub baseline_cache_path: Option<PathBuf>,
+    pub progress_path: Option<PathBuf>,
     pub ttl_secs: u64,
 }
 
@@ -48,6 +49,16 @@ impl ResumeConfig {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from);
+        let progress_path = std::env::var("AIB_KNIFE_PROGRESS_FILE")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                ledger_path
+                    .as_ref()
+                    .and_then(|p| p.parent())
+                    .map(|dir| dir.join("latest-progress.json"))
+            });
         let ttl_days = std::env::var("AIB_KNIFE_CACHE_TTL_DAYS")
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
@@ -59,13 +70,30 @@ impl ResumeConfig {
             fail_first_on: is_on("AIB_KNIFE_FAIL_FIRST"),
             ledger_path,
             baseline_cache_path,
+            progress_path,
             ttl_secs: ttl_days.saturating_mul(86_400),
         }
     }
 
     pub fn is_active(&self) -> bool {
-        self.tree_cache_on || self.baseline_once_on || self.ledger_path.is_some()
+        self.tree_cache_on
+            || self.baseline_once_on
+            || self.ledger_path.is_some()
+            || self.progress_path.is_some()
     }
+}
+
+/// Shorten long knife names (default 24 chars) keeping both prefix and suffix so similar tests stay distinct.
+pub fn short_knife_name(name: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= max_chars || max_chars < 6 {
+        return name.to_owned();
+    }
+    let tail = (max_chars / 3).max(4);
+    let head = max_chars.saturating_sub(tail + 1);
+    let h: String = chars[..head].iter().collect();
+    let t: String = chars[chars.len() - tail..].iter().collect();
+    format!("{h}…{t}")
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -120,7 +148,10 @@ pub struct ResumeStats {
     pub baseline_saved: usize,
     pub clock_saved_secs: f64,
     pub last_bit_uid: Option<String>,
+    pub last_bit_name: Option<String>,
+    pub last_bit_epoch: u64,
     pub resume_from_uid: Option<String>,
+    pub resume_from_name: Option<String>,
 }
 
 pub struct ResumeLedger {
@@ -393,6 +424,19 @@ impl ResumeLedger {
         }
     }
 
+    pub fn record_reused(&self, uid: &str, knife_name: &str, prev_secs: f64) {
+        let now = now_epoch_secs();
+        {
+            let mut s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+            s.reused_bit += 1;
+            s.clock_saved_secs += prev_secs;
+            s.last_bit_uid = Some(uid.to_owned());
+            s.last_bit_name = Some(knife_name.to_owned());
+            s.last_bit_epoch = now;
+        }
+        self.write_progress_snapshot();
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn record_result(
         &self,
@@ -408,34 +452,111 @@ impl ResumeLedger {
         let finished_at = now_epoch_secs();
         {
             let mut s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+            s.ran += 1;
             if status == "BIT" {
                 s.last_bit_uid = Some(uid.to_owned());
-            } else if s.resume_from_uid.is_none() {
-                s.resume_from_uid = Some(uid.to_owned());
+                s.last_bit_name = Some(knife_name.to_owned());
+                s.last_bit_epoch = finished_at;
+            } else {
+                s.failed += 1;
+                if s.resume_from_uid.is_none() {
+                    s.resume_from_uid = Some(uid.to_owned());
+                    s.resume_from_name = Some(knife_name.to_owned());
+                }
             }
         }
-        let Some(p) = &self.cfg.ledger_path else {
+        if let Some(p) = &self.cfg.ledger_path {
+            let row = serde_json::json!({
+                "knife_uid": uid,
+                "script": self.script_label,
+                "knife": knife_name,
+                "crate": crate_key,
+                "baseline_secs": (baseline_secs * 100.0).round() / 100.0,
+                "mutate_secs": (mutate_secs * 100.0).round() / 100.0,
+                "total_secs": (total_secs * 100.0).round() / 100.0,
+                "status": status,
+                "tree_hash": tree_hash,
+                "finished_at": finished_at,
+            });
+            let _wg = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(parent) = p.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(p) {
+                let _ = writeln!(f, "{row}");
+                let _ = f.flush();
+            }
+        }
+        self.write_progress_snapshot();
+    }
+
+    pub fn format_progress_subline(s: &ResumeStats) -> String {
+        let done = s.reused_bit + s.ran;
+        let total = s.total.max(done);
+        let pct = if total > 0 {
+            (done as f64 * 100.0 / total as f64).min(100.0)
+        } else {
+            100.0
+        };
+        let last_short = s
+            .last_bit_name
+            .as_deref()
+            .map(|n| short_knife_name(n, 24))
+            .unwrap_or_else(|| "—".to_owned());
+        if let Some(rf) = s.resume_from_name.as_deref() {
+            let rf_short = short_knife_name(rf, 24);
+            format!(
+                "↳ 小刀：{done}/{total} 刀 ({pct:.0}%)｜最新：`{last_short}`｜❌ 中斷：`{rf_short}`｜續跑：下次 Fail-First 從此刀接續"
+            )
+        } else if done >= total && total > 0 {
+            format!("↳ 小刀：{done}/{total} 刀 (100%)｜最新：`{last_short}`｜已入帳，未變 0 秒續跑")
+        } else {
+            format!(
+                "↳ 小刀：{done}/{total} 刀 ({pct:.0}%)｜最新：`{last_short}`｜斷點續跑：若中斷從第 {} 刀接續",
+                done + 1
+            )
+        }
+    }
+
+    /// Atomically persist latest knife progress under the project/shard even when all knives pass.
+    pub fn write_progress_snapshot(&self) {
+        let Some(p) = &self.cfg.progress_path else {
             return;
         };
-        let row = serde_json::json!({
-            "knife_uid": uid,
+        let s = self.stats.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let done = s.reused_bit + s.ran;
+        let total = s.total.max(done);
+        let pct = if total > 0 {
+            ((done as f64 * 100.0 / total as f64) * 10.0).round() / 10.0
+        } else {
+            100.0
+        };
+        let progress_line = Self::format_progress_subline(&s);
+        let doc = serde_json::json!({
             "script": self.script_label,
-            "knife": knife_name,
-            "crate": crate_key,
-            "baseline_secs": (baseline_secs * 100.0).round() / 100.0,
-            "mutate_secs": (mutate_secs * 100.0).round() / 100.0,
-            "total_secs": (total_secs * 100.0).round() / 100.0,
-            "status": status,
-            "tree_hash": tree_hash,
-            "finished_at": finished_at,
+            "done_knives": done,
+            "total_knives": total,
+            "pct": pct,
+            "reused_bit": s.reused_bit,
+            "ran": s.ran,
+            "failed": s.failed,
+            "last_ok_uid": s.last_bit_uid,
+            "last_ok_name": s.last_bit_name,
+            "last_ok_short": s.last_bit_name.as_deref().map(|n| short_knife_name(n, 24)),
+            "last_ok_epoch": s.last_bit_epoch,
+            "resume_from_uid": s.resume_from_uid,
+            "resume_from_short": s.resume_from_name.as_deref().map(|n| short_knife_name(n, 24)),
+            "progress_line": progress_line,
         });
         let _wg = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(parent) = p.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(p) {
-            let _ = writeln!(f, "{row}");
-            let _ = f.flush();
+        let tmp = p.with_extension("json.tmp");
+        if let Ok(bytes) = serde_json::to_vec_pretty(&doc) {
+            if fs::write(&tmp, bytes).is_ok() {
+                let _ = aib_sys::durable::replace(&tmp, p);
+            }
         }
     }
 
@@ -457,6 +578,7 @@ impl ResumeLedger {
             last_bit,
             resume_from
         );
+        println!("{}", Self::format_progress_subline(&s));
     }
 }
 
@@ -494,6 +616,7 @@ mod tests {
             fail_first_on: true,
             ledger_path: Some(ledger_file.clone()),
             baseline_cache_path: None,
+            progress_path: None,
             ttl_secs: 14 * 86_400,
         };
         let k = sample_knife("k001", "crates/demo/src/lib.rs");
@@ -539,6 +662,7 @@ mod tests {
             fail_first_on: true,
             ledger_path: Some(ledger_file),
             baseline_cache_path: None,
+            progress_path: None,
             ttl_secs: 14 * 86_400,
         };
         let k_fail = sample_knife("k_fail", "crates/demo/src/lib.rs");
@@ -558,5 +682,54 @@ mod tests {
         assert_eq!(st_to, ResumeState::TimeoutBreakpoint);
         assert!(st_fail.priority_rank() < st_to.priority_rank());
         assert!(st_to.priority_rank() < ResumeState::NewKnife.priority_rank());
+    }
+
+    #[test]
+    fn short_knife_name_keeps_head_and_tail() {
+        assert_eq!(short_knife_name("k001", 24), "k001");
+        let s = short_knife_name("a_plan_that_is_not_word_for_word_one_does_not_read", 24);
+        assert_eq!(s.chars().count(), 24);
+        assert!(s.starts_with("a_plan_that_is_"));
+        assert!(s.ends_with("not_read"));
+        assert!(s.contains('…'));
+    }
+
+    #[test]
+    fn progress_snapshot_written_even_on_normal_bit() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("crates/demo/src")).unwrap();
+        fs::write(dir.path().join("crates/demo/src/lib.rs"), "pub fn x() {}\n").unwrap();
+        let ledger_file = dir.path().join("ledger.jsonl");
+        let progress_file = dir.path().join("latest-progress.json");
+
+        let cfg = ResumeConfig {
+            tree_cache_on: true,
+            baseline_once_on: false,
+            fail_first_on: true,
+            ledger_path: Some(ledger_file),
+            baseline_cache_path: None,
+            progress_path: Some(progress_file.clone()),
+            ttl_secs: 14 * 86_400,
+        };
+        let l = ResumeLedger::open(cfg, "demo.sh".into());
+        l.stats.lock().unwrap().total = 2;
+        let k1 = sample_knife(
+            "a_plan_that_is_not_word_for_word_one_does_not_read",
+            "crates/demo/src/lib.rs",
+        );
+        let u1 = knife_uid("demo.sh", &k1, 0);
+        let h1 = l.knife_tree_hash(dir.path(), &k1);
+        l.record_result(&u1, &k1.name, "crates/demo", 0.5, 1.2, "BIT", &h1);
+
+        let doc: serde_json::Value =
+            serde_json::from_slice(&fs::read(&progress_file).unwrap()).unwrap();
+        assert_eq!(doc["done_knives"], 1);
+        assert_eq!(doc["total_knives"], 2);
+        assert_eq!(doc["failed"], 0);
+        assert_eq!(doc["last_ok_short"], "a_plan_that_is_…not_read");
+        assert!(doc["progress_line"]
+            .as_str()
+            .unwrap()
+            .contains("1/2 刀 (50%)"));
     }
 }
