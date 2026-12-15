@@ -1086,11 +1086,9 @@ pub fn reclaim_oauth_all() {
 
 /// Record USD spend from a finished turn for `seat_id` if the account its program runs is an
 /// `api_key` one ([`spend_in_book`]); at the account's cap the seat waits for the next account
-/// (9ad07 pv22b 3).
-pub fn record_key_spend(seat_id: &str, cost_usd: f64) {
-    if !cost_usd.is_finite() || cost_usd <= 0.0 || cost_usd > 10_000.0 {
-        return;
-    }
+/// (9ad07 pv22b 3). `this_turn` is the turn's own cost ([`turn_cost`]); `total` the program's
+/// running total, read only when the program does not say the turn's own (18992 12-15).
+pub fn record_key_spend(seat_id: &str, total: Option<f64>, this_turn: Option<f64>) {
     let Some(home) = crate::plugins_page::home_now() else {
         return;
     };
@@ -1109,16 +1107,60 @@ pub fn record_key_spend(seat_id: &str, cost_usd: f64) {
         {
             return;
         }
-        let last = spent_seen()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(seat_id.to_owned(), cost_usd);
-        let waits = spend_in_book(&mut book, &acct_id, seat_id, last, cost_usd, now());
+        let last = {
+            let mut seen = spent_seen()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match total.filter(|t| t.is_finite() && *t >= 0.0) {
+                Some(t) => seen.insert(seat_id.to_owned(), t),
+                None => seen.get(seat_id).copied(),
+            }
+        };
+        let add = spend_of(last, total, this_turn);
+        // nothing, or more than one turn could cost: counts nothing
+        if !(add > 0.0 && add <= 10_000.0) {
+            return;
+        }
+        let waits = spend_in_book(&mut book, &acct_id, seat_id, add, now());
         let _ = write_book(&home, &book);
         waits
     };
     if waits {
         ensure_started(None);
+    }
+}
+
+/// A claude result line's own turn's cost (18992 12-15): the sum of `costUSD` in
+/// `model_usage_since_last_result` (every model the turn used, its subagents' too); `None` when
+/// the line does not say it (an older claude). Its `total_cost_usd` is the whole conversation's,
+/// from before a resume too (the first result after one said 803 USD with nothing spent).
+pub fn turn_cost(v: &Value) -> Option<f64> {
+    let models = v.get("model_usage_since_last_result")?.as_object()?;
+    Some(
+        models
+            .values()
+            .filter_map(|m| m.get("costUSD").and_then(Value::as_f64))
+            .filter(|c| c.is_finite() && *c >= 0.0)
+            .sum(),
+    )
+}
+
+/// What a finished turn adds to its key: the turn's own cost when the program says it; else
+/// what the program's running total grew by since `last`. A program's first total (none kept)
+/// or one under the last adds nothing: it is the conversation's so far, not this turn's (it
+/// was all added before 12-15, a resumed conversation's whole cost at once).
+pub fn spend_of(last: Option<f64>, total: Option<f64>, this_turn: Option<f64>) -> f64 {
+    if let Some(c) = this_turn {
+        return if c.is_finite() && c >= 0.0 { c } else { 0.0 };
+    }
+    // afb95 pv22b N1: a total that is not a finite, non-negative number counts nothing (a
+    // negative one would take spend away, NaN would keep the cap from ever being reached)
+    let Some(total) = total.filter(|t| t.is_finite() && *t >= 0.0) else {
+        return 0.0;
+    };
+    match last {
+        Some(l) if total >= l => total - l,
+        _ => 0.0,
     }
 }
 
@@ -1130,27 +1172,13 @@ fn spent_seen() -> &'static std::sync::Mutex<BTreeMap<String, f64>> {
     S.get_or_init(Default::default)
 }
 
-/// A finished turn's cost put on API-key account `acct` (9ad07 pv22b 3): `total` is the
-/// program's running total, so only what it grew by since `last` is added (none kept, or a total
-/// under it: all of it, never less than spent). At the account's cap the seat waits for the
-/// next account, as at a limit. Whether it waits.
-pub fn spend_in_book(
-    b: &mut Book,
-    acct: &str,
-    seat: &str,
-    last: Option<f64>,
-    total: f64,
-    t: u64,
-) -> bool {
-    // afb95 pv22b N1: a total that is not a finite, non-negative number counts nothing (a
-    // negative one would take spend away, NaN would keep the cap from ever being reached)
-    if !(total.is_finite() && total >= 0.0) {
+/// A finished turn's cost `add` ([`spend_of`]) put on API-key account `acct` (9ad07 pv22b 3).
+/// At the account's cap the seat waits for the next account, as at a limit. Whether it waits.
+pub fn spend_in_book(b: &mut Book, acct: &str, seat: &str, add: f64, t: u64) -> bool {
+    // afb95 pv22b N1: a cost that is not a finite, non-negative number counts nothing
+    if !(add.is_finite() && add >= 0.0) {
         return false;
     }
-    let add = match last {
-        Some(l) if total >= l => total - l,
-        _ => total,
-    };
     // Andy 12-15: each key's cap is a month's (Taipei); a new month's first spend starts from 0
     // (none kept, a book from before months: what it says is this month's)
     let month = spend_month(t);
@@ -5228,23 +5256,21 @@ mod tests {
             ],
         );
         b.key_caps_usd.insert("claude:k1".into(), 0.01);
-        assert!(!spend_in_book(&mut b, "claude:k1", "s1", None, 0.004, 100));
-        // the running total grew by 0.002: 0.006 spent, not 0.010
+        assert!(!spend_in_book(&mut b, "claude:k1", "s1", 0.004, 100));
+        // the running total grew by 0.002 (a claude that does not say the turn's own): 0.006
+        // spent, not 0.010
+        let grew = spend_of(Some(0.004), Some(0.006), None);
         assert!(
-            !spend_in_book(&mut b, "claude:k1", "s1", Some(0.004), 0.006, 110),
+            !spend_in_book(&mut b, "claude:k1", "s1", grew, 110),
             "reason: running_total_added_again"
         );
         assert_eq!(b.key_spent_usd["claude:k1"], 0.006);
-        // afb95 pv22b N1: a total that is not a finite, non-negative number counts nothing
+        // afb95 pv22b N1: a total or a cost that is not a finite, non-negative number counts
+        // nothing
         for bad in [-5.0, f64::NAN, f64::INFINITY] {
-            assert!(!spend_in_book(
-                &mut b,
-                "claude:k1",
-                "s1",
-                Some(0.006),
-                bad,
-                115
-            ));
+            assert_eq!(spend_of(Some(0.006), Some(bad), None), 0.0, "{bad}");
+            assert_eq!(spend_of(None, Some(1.0), Some(bad)), 0.0, "{bad}");
+            assert!(!spend_in_book(&mut b, "claude:k1", "s1", bad, 115));
             assert_eq!(
                 b.key_spent_usd["claude:k1"], 0.006,
                 "reason: bad_total_counted {bad}"
@@ -5252,7 +5278,7 @@ mod tests {
         }
         assert!(!b.waiting.contains_key("s1"));
         assert!(
-            spend_in_book(&mut b, "claude:k1", "s1", Some(0.006), 0.012, 120),
+            spend_in_book(&mut b, "claude:k1", "s1", 0.006, 120),
             "reason: cap_reached_seat_not_waiting"
         );
         assert!(b.waiting.contains_key("s1"));
@@ -5329,6 +5355,57 @@ mod tests {
         );
     }
 
+    /// 18992 12-15 (9ad07): a key is charged the turn's own cost, never the conversation's
+    /// running total; the numbers are a real claude session's result lines (output.noindex
+    /// s_c1c2aec9f65278e8: the first result after a resume said 803.7589 with nothing spent).
+    #[test]
+    fn a_key_is_charged_this_turns_cost_only() {
+        let first = json!({"type": "result", "total_cost_usd": 803.7589,
+            "model_usage_since_last_result": {}});
+        let next = json!({"type": "result", "total_cost_usd": 805.7334,
+            "model_usage_since_last_result": {
+                "claude-opus-5-5": {"costUSD": 1.9744894},
+                "claude-haiku-5-5": {"costUSD": 0.0005}}});
+        assert_eq!(turn_cost(&first), Some(0.0));
+        assert_eq!(
+            spend_of(None, Some(803.7589), turn_cost(&first)),
+            0.0,
+            "reason: whole_total_charged"
+        );
+        let c = turn_cost(&next).unwrap();
+        assert!(
+            (c - 1.9749894).abs() < 1e-9,
+            "reason: a_models_cost_left_out {c}"
+        );
+        assert_eq!(
+            spend_of(Some(803.7589), Some(805.7334), Some(0.5)),
+            0.5,
+            "reason: turns_own_cost_not_used"
+        );
+        // a model's cost that is not a finite, non-negative number is not added
+        let odd = json!({"model_usage_since_last_result": {
+            "a": {"costUSD": 1.0}, "b": {"costUSD": -3.0}}});
+        assert_eq!(turn_cost(&odd), Some(1.0), "reason: negative_cost_added");
+        // an older claude, which does not say the turn's own: what the running total grew by,
+        // nothing for a program's first total
+        assert_eq!(turn_cost(&json!({"total_cost_usd": 1.0})), None);
+        assert_eq!(
+            spend_of(None, Some(803.7589), None),
+            0.0,
+            "reason: whole_total_charged"
+        );
+        let grew = spend_of(Some(803.7589), Some(805.7334), None);
+        assert!((grew - 1.9745).abs() < 1e-9, "{grew}");
+        assert_eq!(spend_of(Some(5.0), Some(1.0), None), 0.0);
+        // the result line's reading passes both to the spend
+        let usage = include_str!("usage.rs");
+        assert!(
+            usage.contains("let this_turn = crate::account_relay::turn_cost(&v);")
+                && usage.contains("record_key_spend(sid, total, this_turn);"),
+            "reason: turns_own_cost_not_read"
+        );
+    }
+
     /// Andy 12-15: a key's cap is a month's, Taipei's month: the first spend of a new month
     /// starts from 0, one in the same month adds on, a key capped last month is free again.
     #[test]
@@ -5345,13 +5422,12 @@ mod tests {
             &mut b,
             "claude:k1",
             "s1",
-            None,
             150.0,
             DEC_END - 86_400
         ));
         // the same month adds on
         assert!(
-            spend_in_book(&mut b, "claude:k1", "s1", Some(150.0), 210.0, DEC_END),
+            spend_in_book(&mut b, "claude:k1", "s1", 60.0, DEC_END),
             "reason: same_month_started_again"
         );
         assert_eq!(b.key_spent_usd["claude:k1"], 210.0);
@@ -5364,7 +5440,7 @@ mod tests {
         assert_eq!(b.spent_at("claude:k1", JAN), 0.0);
         assert!(!b.full("claude:k1", JAN));
         // January's first spend starts from 0
-        assert!(!spend_in_book(&mut b, "claude:k1", "s2", None, 5.0, JAN));
+        assert!(!spend_in_book(&mut b, "claude:k1", "s2", 5.0, JAN));
         assert_eq!(
             b.key_spent_usd["claude:k1"], 5.0,
             "reason: new_month_not_from_zero"
@@ -5375,7 +5451,7 @@ mod tests {
         old.key_caps_usd.insert("claude:k2".into(), 10.0);
         old.key_spent_usd.insert("claude:k2".into(), 12.0);
         assert!(old.cap_reached_at("claude:k2", JAN));
-        assert!(spend_in_book(&mut old, "claude:k2", "s3", None, 1.0, JAN));
+        assert!(spend_in_book(&mut old, "claude:k2", "s3", 1.0, JAN));
         assert_eq!(
             old.key_spent_usd["claude:k2"], 13.0,
             "reason: old_spend_dropped"

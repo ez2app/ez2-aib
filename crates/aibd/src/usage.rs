@@ -426,9 +426,10 @@ pub fn apply(row: &mut Usage, raw: &[u8], at: &str) {
         if let Ok(v) = serde_json::from_slice::<Value>(raw) {
             if v.get("type").and_then(Value::as_str) == Some("result") {
                 if let Some(sid) = row.seat_id.as_deref() {
-                    if let Some(cost) = v.get("total_cost_usd").and_then(Value::as_f64) {
-                        crate::account_relay::record_key_spend(sid, cost);
-                    }
+                    // 18992 12-15: the turn's own cost, not the conversation's running total
+                    let total = v.get("total_cost_usd").and_then(Value::as_f64);
+                    let this_turn = crate::account_relay::turn_cost(&v);
+                    crate::account_relay::record_key_spend(sid, total, this_turn);
                     if v.get("is_error").and_then(Value::as_bool) == Some(true) {
                         let txt = v.get("result").and_then(Value::as_str);
                         if let Some(txt) = txt {
