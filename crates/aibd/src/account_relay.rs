@@ -233,6 +233,10 @@ pub struct Limit {
 pub struct Disabled {
     pub at: u64,
     pub by: String,
+    /// The seats that, when it was disabled, held or waited for a test machine (`lease_left`
+    /// in the disable answer): kept for the page to point at (b58db 12-16); none ⇒ not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lease_left: Vec<String>,
 }
 
 /// What aibd keeps about the accounts (`<AIB home>/state/accounts/book.json`): no secret.
@@ -3094,6 +3098,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     // DESIGN-acct-disable §5: 「已停用 · HH:MM」
                     "disabled_at": book.disabled.get(id.as_str()).map(|d| d.at),
                     "disabled_by": book.disabled.get(id.as_str()).map(|d| d.by.clone()),
+                    // b58db 12-16: the seats that left a lease when it was disabled; null when none
+                    "lease_left": book.disabled.get(id.as_str()).map(|d| &d.lease_left).filter(|v| !v.is_empty()),
                     // agy (5B): logged in by hand into its folder; null for the others
                     "logged_in": (*name == "agy").then(|| usable(home, id)),
                 })
@@ -4685,8 +4691,14 @@ pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
         if b.disabled.contains_key(&id) {
             return Ok(false);
         }
-        b.disabled
-            .insert(id.clone(), Disabled { at, by: by.clone() });
+        b.disabled.insert(
+            id.clone(),
+            Disabled {
+                at,
+                by: by.clone(),
+                lease_left: Vec::new(),
+            },
+        );
         if ask.stop_seats {
             // a stopped seat left waiting would be relayed on its own: on only when ticked
             for s in &on {
@@ -4707,6 +4719,10 @@ pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
             seats.push(disable_stop_one(&st, &home, s, fam.name, ask.rejoin, at).await);
         }
     }
+    let left = lease_left_of(&seats);
+    if !left.is_empty() && keep_lease_left(&home, &id, at, left).is_err() {
+        tracing::warn!("disabled account: the seats that left a lease could not be kept");
+    }
     let label = read_book(&home).label(&id);
     crate::seats::side_event(
         &st,
@@ -4717,6 +4733,24 @@ pub async fn disable_act(st: AppState, body: Value, by: String) -> Response {
     )
     .await;
     Json(json!({"done": true, "disabled_at": at, "seats_on": on, "seats": seats})).into_response()
+}
+
+/// The seats of a disable answer's rows whose `lease_left` is true, in the rows' order.
+fn lease_left_of(rows: &[Value]) -> Vec<String> {
+    rows.iter()
+        .filter(|r| r["lease_left"] == true)
+        .filter_map(|r| r["seat"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Keeps them on the account's disable, only the one written at `at` (a re-enable, or a
+/// disable after it, is never written over).
+fn keep_lease_left(home: &Path, id: &str, at: u64, left: Vec<String>) -> std::io::Result<()> {
+    with_book(home, |b| {
+        if let Some(d) = b.disabled.get_mut(id).filter(|d| d.at == at) {
+            d.lease_left = left;
+        }
+    })
 }
 
 /// One seat on a disabled account: stopped whatever it is doing (said: `held` the work it had
@@ -6223,6 +6257,7 @@ mod tests {
         let off = || Disabled {
             at: 1,
             by: "page:ab".into(),
+            lease_left: Vec::new(),
         };
         let mut b = Book {
             accounts: vec![acct("claude:a", "A"), acct("claude:b", "B")],
@@ -6568,6 +6603,90 @@ mod tests {
         );
     }
 
+    /// b58db 12-16: the seats whose disable row said `lease_left` are kept on that disable
+    /// only, listed as `lease_left`; none listed ⇒ null, and an older book reads with none.
+    #[test]
+    fn the_seats_that_left_a_lease_are_kept_on_the_disable_and_listed() {
+        let rows = vec![
+            json!({"seat": "seat_a", "lease_left": true}),
+            json!({"seat": "seat_b", "lease_left": false}),
+            json!({"seat": "seat_c", "lease_left": true}),
+            json!({"seat": "seat_d"}),
+        ];
+        assert_eq!(
+            lease_left_of(&rows),
+            vec!["seat_a", "seat_c"],
+            "reason: wrong_seats_kept"
+        );
+        assert!(
+            lease_left_of(&rows[1..2]).is_empty(),
+            "reason: no_lease_kept"
+        );
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("state/accounts")).unwrap();
+        with_book(t.path(), |b| {
+            b.accounts = vec![acct("claude:a", "A"), acct("claude:b", "B")];
+            for id in ["claude:a", "claude:b"] {
+                b.disabled.insert(
+                    id.into(),
+                    Disabled {
+                        at: 5,
+                        by: "page:ab".into(),
+                        lease_left: Vec::new(),
+                    },
+                );
+            }
+        })
+        .unwrap();
+        keep_lease_left(t.path(), "claude:a", 5, vec!["seat_a".into()]).unwrap();
+        // a disable written at another time is not this one's
+        keep_lease_left(t.path(), "claude:b", 4, vec!["seat_x".into()]).unwrap();
+        let b = read_book(t.path());
+        assert_eq!(
+            b.disabled["claude:a"].lease_left,
+            vec!["seat_a"],
+            "reason: lease_left_not_kept"
+        );
+        assert!(
+            b.disabled["claude:b"].lease_left.is_empty(),
+            "reason: other_disable_written"
+        );
+        let body = list_body(t.path(), true, &[], &json!({}), 10);
+        let rows: Vec<Value> = body["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["provider"] == "claude")
+            .flat_map(|p| p["accounts"].as_array().unwrap().clone())
+            .collect();
+        let row = |id: &str| rows.iter().find(|r| r["id"] == id).cloned().unwrap();
+        assert_eq!(
+            row("claude:a")["lease_left"],
+            json!(["seat_a"]),
+            "reason: lease_left_not_listed"
+        );
+        assert_eq!(
+            row("claude:b")["lease_left"],
+            Value::Null,
+            "reason: empty_lease_left_listed"
+        );
+        // an older book (no field) reads with none; none is not written
+        let old: Disabled = serde_json::from_str(r#"{"at": 1, "by": "page:ab"}"#).unwrap();
+        assert!(old.lease_left.is_empty());
+        assert!(
+            !serde_json::to_string(&old).unwrap().contains("lease_left"),
+            "reason: empty_written"
+        );
+        // the disable keeps the rows it answered with
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        assert!(
+            code.contains(concat!("    let left = lease_left_of(", "&seats);\n"))
+                && code.contains(concat!("keep_lease_left(&home, &id, ", "at, left)")),
+            "reason: disable_does_not_keep"
+        );
+    }
+
     /// DESIGN-acct-disable §2.2 §2.3 §2.5: a seat whose account is disabled does not start (the
     /// first account too; in a preview, one its parent disabled since), a disabled key is not
     /// handed out, and a preview's snapshot keeps what its parent disabled.
@@ -6576,6 +6695,7 @@ mod tests {
         let off = || Disabled {
             at: 1,
             by: "page:ab".into(),
+            lease_left: Vec::new(),
         };
         let mut b = Book {
             accounts: vec![acct("claude:a", "A")],
@@ -6682,6 +6802,7 @@ mod tests {
                 Disabled {
                     at: 3,
                     by: "page:ab".into(),
+                    lease_left: Vec::new(),
                 },
             );
         })
@@ -7237,6 +7358,7 @@ mod tests {
             Disabled {
                 at: 1,
                 by: "page:ab".into(),
+                lease_left: Vec::new(),
             },
         );
         assert!(start_in_book(
