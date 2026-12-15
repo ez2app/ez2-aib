@@ -41,9 +41,9 @@ acct '            a.remove("id");' '            a.remove("id-x");'
 # TU7 the file others may read (reason: others_may_read)
 acct '        o.mode(0o600);' '        o.mode(0o644);'
 # TU8 a seat's token given a turn's use (reason: seat_token_gets_turn_usage)
-gate "$S" '            crate::seat_input::page_reads_accounts(&p).await' '            crate::seat_input::page_reads_accounts(&p).await || true'
+gate crates/aibd/src/sessions.rs '            crate::seat_input::page_reads_accounts(&p).await' '            crate::seat_input::page_reads_accounts(&p).await || true'
 # TU9 the result line not heard (reason: turn_not_heard)
-gate "$O" '                crate::turn_usage::pending(&dir, &self.session, without_eol(raw))' '                crate::turn_usage::pending(&dir, &self.session, without_eol(&raw[..0]))'
+gate crates/aibd/src/session_output.rs '                crate::turn_usage::pending(&dir, &self.session, without_eol(raw))' '                crate::turn_usage::pending(&dir, &self.session, without_eol(&raw[..0]))'
 # TU10 the turn written after its line is out (a page reading on never sees it; reason: told_after_the_record)
 first $'        before(n);\n        match o.file.write_all(rec.as_bytes()) {\n            Ok(()) => {' $'        match o.file.write_all(rec.as_bytes()) {\n            Ok(()) => {\n                before(n);'
 # TU11 the turn told another record's n (reason: told_another_n)
@@ -51,19 +51,19 @@ first '        before(n);' '        before(n + 1);'
 # TU12 a turn given on a line that is not a result (reason: turn_on_another_line)
 acct '        if !result {' '        if !result && false {'
 # TU13 a codex turn read from its last request only (a tool turn cut short; reason: tool_turn_undercounted)
-codex_ "$T" '            let total = codex_counts(v.pointer("/params/tokenUsage/total")?);' '            let total = codex_counts(v.pointer("/params/tokenUsage/last")?);'
+codex_ crates/aibd/src/turn_usage.rs '            let total = codex_counts(v.pointer("/params/tokenUsage/total")?);' '            let total = codex_counts(v.pointer("/params/tokenUsage/last")?);'
 # TU14 a resume's first notice counted into the next turn (reason: resume_replay_counted)
-codex_ "$T" '                (None, _) => run.base = total,' '                (None, _) => run.base = less(total, total),'
+codex_ crates/aibd/src/turn_usage.rs '                (None, _) => run.base = total,' '                (None, _) => run.base = less(total, total),'
 # TU15 another turn's notice counted (reason: other_turn_counted)
-codex_ "$T" '                (Some(t), Some(i)) if t == i => run.end = Some(total),' '                (Some(t), Some(i)) if t == i || !i.is_empty() => run.end = Some(total),'
+codex_ crates/aibd/src/turn_usage.rs '                (Some(t), Some(i)) if t == i => run.end = Some(total),' '                (Some(t), Some(i)) if t == i || !i.is_empty() => run.end = Some(total),'
 # TU16 cached input added to input (reason: cached_added)
-codex_ "$T" '            Some(json!({"input": d[1], "output": d[2], "total": d[0],' '            Some(json!({"input": d[1] + d[3], "output": d[2], "total": d[0],'
+codex_ crates/aibd/src/turn_usage.rs '            Some(json!({"input": d[1], "output": d[2], "total": d[0],' '            Some(json!({"input": d[1] + d[3], "output": d[2], "total": d[0],'
 # TU17 the thread's total given as the turn's (reason: total_used_as_turn)
-codex_ "$T" '            run.base = end;' '            run.base = less(end, end);'
+codex_ crates/aibd/src/turn_usage.rs '            run.base = end;' '            run.base = less(end, end);'
 # TU18 a codex turn not under aibd's result line for it (reason: codex_turn_not_under_its_result)
-codex_ "$O" '            let t = shown_turn.as_ref().filter(|_| result);' '            let t = shown_turn.as_ref().filter(|_| result && false);'
+codex_ crates/aibd/src/session_output.rs '            let t = shown_turn.as_ref().filter(|_| result);' '            let t = shown_turn.as_ref().filter(|_| result && false);'
 # TU19 a codex line not heard for its turn (reason: codex_turn_not_heard)
-codex_ "$O" '                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(raw))' '                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(&raw[..0]))'
+codex_ crates/aibd/src/session_output.rs '                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(raw))' '                    crate::turn_usage::pending_codex(&dir, &self.session, without_eol(&raw[..0]))'
 # TU20 (afb95 REVIEW-turnusage-18e5cac309 M1) a carried pairing or a user folder page given a turn's account and cost (reason: other_page_gets_turn_usage)
 gate crates/aibd/src/seat_input.rs '    !page.preview && !page.carried && !held_as_user_page(page).await' '    !page.preview && (!page.carried || true) && !held_as_user_page(page).await'
 # TU21 a preview given them (reason: other_page_gets_turn_usage)

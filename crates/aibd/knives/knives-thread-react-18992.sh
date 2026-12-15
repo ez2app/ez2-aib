@@ -18,25 +18,25 @@ unit() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$2" "$3" \
   --expect-fail "threads::tests::$1" \
   -- cargo test -p aibd --locked --lib "threads::tests::$1"; }
 # X1 any emoji taken (reason: emoji_list)
-e2e "$F" '    if !REACT_EMOJI.contains(&emoji) {' '    if !REACT_EMOJI.contains(&emoji) && emoji.len() > 99 {'
+e2e crates/aibd/src/threads.rs '    if !REACT_EMOJI.contains(&emoji) {' '    if !REACT_EMOJI.contains(&emoji) && emoji.len() > 99 {'
 # X2 ❤ normalized: U+FE0F dropped from the list (reason: menu_differs)
 unit the_emoji_are_the_pages_menu '    "\u{2764}\u{FE0F}",' '    "\u{2764}",'
 # X3 another thread's post taken (reason: react_other_thread_told_apart)
-e2e "$F" '    if let Err((status, code)) = reply_target(row.as_ref(), &t.thread_id) {' '    if let Err((status, code)) = reply_target(row.as_ref(), &row.as_ref().map(|r| r.thread_id.clone()).unwrap_or_default()) {'
+e2e crates/aibd/src/threads.rs '    if let Err((status, code)) = reply_target(row.as_ref(), &t.thread_id) {' '    if let Err((status, code)) = reply_target(row.as_ref(), &row.as_ref().map(|r| r.thread_id.clone()).unwrap_or_default()) {'
 # X4 stricter, the other side: a post of this thread refused (reason: react_refused)
-e2e "$F" '    if let Err((status, code)) = reply_target(row.as_ref(), &t.thread_id) {' '    if let Err((status, code)) = reply_target(row.as_ref(), &t.thread_id).and(reply_target(None, "")) {'
+e2e crates/aibd/src/threads.rs '    if let Err((status, code)) = reply_target(row.as_ref(), &t.thread_id) {' '    if let Err((status, code)) = reply_target(row.as_ref(), &t.thread_id).and(reply_target(None, "")) {'
 # X5 a user folder page reacts (reason: user_page_reacts)
-e2e "$F" $'    if s.is_person() && s.safe {\n        return refuse(\n            StatusCode::FORBIDDEN,\n            "react_built_in_page_only",' $'    if s.is_person() && s.safe && false {\n        return refuse(\n            StatusCode::FORBIDDEN,\n            "react_built_in_page_only",'
+e2e crates/aibd/src/threads.rs $'    if s.is_person() && s.safe {\n        return refuse(\n            StatusCode::FORBIDDEN,\n            "react_built_in_page_only",' $'    if s.is_person() && s.safe && false {\n        return refuse(\n            StatusCode::FORBIDDEN,\n            "react_built_in_page_only",'
 # X6 two emoji of one sender share a row (reason: rx_count)
-e2e "$S" '    PRIMARY KEY (message_id, by, emoji)' '    PRIMARY KEY (message_id, by)'
+e2e crates/aib-store/src/threads.rs '    PRIMARY KEY (message_id, by, emoji)' '    PRIMARY KEY (message_id, by)'
 # X7 off removes nothing (reason: off changed)
-e2e "$S" '                     WHERE message_id = ?1 AND thread_id = ?2 AND by = ?3 AND emoji = ?4",' '                     WHERE message_id = ?1 AND thread_id = ?2 AND by = ?3 AND emoji = ?4 AND 0",'
+e2e crates/aib-store/src/threads.rs '                     WHERE message_id = ?1 AND thread_id = ?2 AND by = ?3 AND emoji = ?4",' '                     WHERE message_id = ?1 AND thread_id = ?2 AND by = ?3 AND emoji = ?4 AND 0",'
 # X8 no pace in the act (reason: react_never_paced)
-e2e "$F" '    if !react_fits(&rx_by, &t.thread_id, now_unix()) {' '    if !react_fits(&rx_by, &t.thread_id, now_unix()) && false {'
+e2e crates/aibd/src/threads.rs '    if !react_fits(&rx_by, &t.thread_id, now_unix()) {' '    if !react_fits(&rx_by, &t.thread_id, now_unix()) && false {'
 # X9 the pace one late (reason: react_never_paced at 30)
 unit thirty_reactions_a_minute_and_a_minute_frees_them '    if seen.len() >= REACT_PER_MINUTE {' '    if seen.len() > REACT_PER_MINUTE {'
 # X10 a reaction posts and calls (reason: react_posted / react_called)
-e2e "$F" '    let rx_by = s.key.clone();' $'    let _ = send_as(st.clone(), s.clone(), json!({"type": SEND, "thread_id": t.thread_id, "body": emoji, "to": "all"})).await;\n    let rx_by = s.key.clone();'
+e2e crates/aibd/src/threads.rs '    let rx_by = s.key.clone();' $'    let _ = send_as(st.clone(), s.clone(), json!({"type": SEND, "thread_id": t.thread_id, "body": emoji, "to": "all"})).await;\n    let rx_by = s.key.clone();'
 # X11 rx not given (reason: rx_of_another_post)
 unit a_posts_reactions_are_its_own '        m.insert("rx".into(), json!(mine));' '        m.insert("rx_x".into(), json!(mine));'
 # X12 another post's reactions shown (reason: rx_of_another_post)

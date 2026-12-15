@@ -35,15 +35,15 @@ gate 'last_input.is_some_and(|t| f >= t))' 'last_input.is_some_and(|t| f >= t ||
 # RJ6 no text written taken (reason: no_text_written_taken)
 gate 'last_input.is_some_and(|t| f >= t))' 'last_input.is_none_or(|t| f >= t))'
 # RJ7 a seat without a handoff rejoined whatever its last turn (reason: rejoin_without_limit)
-once "$F" $'        None if stuck => relay_rejoin(st, home, judged, t).await,\n        None => Err("no_handoff"),' $'        None if stuck || true => relay_rejoin(st, home, judged, t).await,\n        None => Err("no_handoff"),'
+once crates/aibd/src/account_relay.rs $'        None if stuck => relay_rejoin(st, home, judged, t).await,\n        None => Err("no_handoff"),' $'        None if stuck || true => relay_rejoin(st, home, judged, t).await,\n        None => Err("no_handoff"),'
 # RJ8 the record kept after the relay: a second relay with no turn of its own (reason: record_kept_after_relay) — anchored from its comment: disable_rejoin has the same three lines since 880870c0d
 once crates/aibd/src/account_relay.rs $'    // once: a second relay needs a turn of its own that fails on the next account\'s limit\n    limit_failed()\n        .lock()\n        .unwrap_or_else(std::sync::PoisonError::into_inner)\n        .remove(seat_id);' $'    // once: a second relay needs a turn of its own that fails on the next account\'s limit\n    limit_failed()\n        .lock()\n        .unwrap_or_else(std::sync::PoisonError::into_inner)\n        .remove(&format!("{seat_id}-kept"));'
 # RJ9 the page told a handoff was read (reason: page_not_told)
-once "$F" '"handoff": false, "how": how.word()' '"handoff": true, "how": how.word()'
+once crates/aibd/src/account_relay.rs '"handoff": false, "how": how.word()' '"handoff": true, "how": how.word()'
 # RJ10 the context file kept (reason: context_file_kept)
-once "$F" '    if let Some(p) = ctx {' '    if let Some(p) = ctx.filter(|_| false) {'
+once crates/aibd/src/account_relay.rs '    if let Some(p) = ctx {' '    if let Some(p) = ctx.filter(|_| false) {'
 # RJ11 a turn that went well not read (reason: turn_end_not_read)
-once "$U" '                        crate::account_relay::turn_ended(sid, None);' '                        crate::account_relay::turn_ended(sid, Some(""));'
+once crates/aibd/src/usage.rs '                        crate::account_relay::turn_ended(sid, None);' '                        crate::account_relay::turn_ended(sid, Some(""));'
 # RJ12 the transcript not carried (reason: transcript_not_carried)
 carry '    crate::platform::write_private_file(&dest, &bytes).is_ok()' '    crate::platform::write_private_file(&dest, &bytes).is_ok() && bytes.is_empty()'
 # RJ13 the transcript written others may read (reason: transcript_not_owner_only)

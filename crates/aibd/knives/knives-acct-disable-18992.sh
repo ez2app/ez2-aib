@@ -60,33 +60,33 @@ start '    if let Some(why) = key_refusal(book_home.as_deref(), id) {' '    if l
 # AD10 a disabled account chosen for the next seats (reason: key_or_choice_not_refused)
 start $'    if book.disabled.contains_key(&id) {\n        return refuse(StatusCode::CONFLICT, DISABLED);' $'    if book.disabled.contains_key(&id) && id.is_empty() {\n        return refuse(StatusCode::CONFLICT, DISABLED);'
 # AD11 a user page or a carried pairing disables (reason: a_user_page_or_a_carried_pairing_disables)
-page "$I" '            if disable_not_from_this_page {' '            if disable_not_from_this_page && false {'
+page crates/aibd/src/seat_input.rs '            if disable_not_from_this_page {' '            if disable_not_from_this_page && false {'
 # AD12 a user page or a carried pairing uses an account again (reason: a_user_page_or_a_carried_pairing_disables)
-page "$I" '            if enable_not_from_this_page {' '            if enable_not_from_this_page && false {'
+page crates/aibd/src/seat_input.rs '            if enable_not_from_this_page {' '            if enable_not_from_this_page && false {'
 # AD13 used again without the owner's fingerprint (reason: enabled_without_the_fingerprint)
-page "$F" $'    if !crate::owner_ok::approved_for(&ticket, &ask) {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());' $'    if !crate::owner_ok::approved_for(&ticket, &ask) && false {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());'
+page crates/aibd/src/account_relay.rs $'    if !crate::owner_ok::approved_for(&ticket, &ask) {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());' $'    if !crate::owner_ok::approved_for(&ticket, &ask) && false {\n        return crate::repos::not_approved();\n    }\n    let done = with_book(&home, |b| b.disabled.remove(&id).is_some());'
 # AD14 a preview disables its parent's account (reason: a_preview_disables_its_parents)
-page "$F" $'    if accounts_are_parents() {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(ask) = asked_disable(&body) else {' $'    if accounts_are_parents() && false {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(ask) = asked_disable(&body) else {'
+page crates/aibd/src/account_relay.rs $'    if accounts_are_parents() {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(ask) = asked_disable(&body) else {' $'    if accounts_are_parents() && false {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(ask) = asked_disable(&body) else {'
 # AD15 沒勾接續卻接上了: unticked goes on (reason: rejoined_unticked)
-dis "$F" '    asked && stopped && !lease_held && REJOIN_ON_DISABLE.contains(&family_name)' '    (asked || stopped) && stopped && !lease_held && REJOIN_ON_DISABLE.contains(&family_name)'
+dis crates/aibd/src/account_relay.rs '    asked && stopped && !lease_held && REJOIN_ON_DISABLE.contains(&family_name)' '    (asked || stopped) && stopped && !lease_held && REJOIN_ON_DISABLE.contains(&family_name)'
 # AD16 沒勾接續卻接上了: ticked by default (reason: rejoined_unticked)
-dis "$F" '        rejoin: flag("rejoin", false)?,' '        rejoin: flag("rejoin", true)?,'
+dis crates/aibd/src/account_relay.rs '        rejoin: flag("rejoin", false)?,' '        rejoin: flag("rejoin", true)?,'
 # AD17 the seats not stopped by default (reason: stop_seats_not_default)
-dis "$F" '        stop_seats: flag("stop_seats", true)?,' '        stop_seats: flag("stop_seats", false)?,'
+dis crates/aibd/src/account_relay.rs '        stop_seats: flag("stop_seats", true)?,' '        stop_seats: flag("stop_seats", false)?,'
 # AD18 the confirm window without the leak line (reason: leak_line_missing)
-dis "$F" '    let mut lines = vec![LEAK_LINE.to_owned()];' '    let mut lines = vec![LEAK_LINE.to_owned()].split_off(1);'
+dis crates/aibd/src/account_relay.rs '    let mut lines = vec![LEAK_LINE.to_owned()];' '    let mut lines = vec![LEAK_LINE.to_owned()].split_off(1);'
 # AD19 a seat with work under way not stopped on a disable (reason: busy_seat_not_stopped)
-dis "$F" '    let stop = stop_seat(st, seat_id, true).await;' '    let stop = stop_seat(st, seat_id, rejoin && false).await;'
+dis crates/aibd/src/account_relay.rs '    let stop = stop_seat(st, seat_id, true).await;' '    let stop = stop_seat(st, seat_id, rejoin && false).await;'
 # AD20 a relay stops a seat with work under way (reason: relay_stops_busy)
-dis "$F" '    if let Some(why) = busy.filter(|_| !emergency) {' '    if let Some(why) = busy.filter(|_| !emergency && false) {'
+dis crates/aibd/src/account_relay.rs '    if let Some(why) = busy.filter(|_| !emergency) {' '    if let Some(why) = busy.filter(|_| !emergency && false) {'
 # AD21 told to go on before the next account took it (reason: line_before_next)
-dis "$F" $'        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;' $'        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account").unwrap_or_default();'
+dis crates/aibd/src/account_relay.rs $'        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;' $'        relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account").unwrap_or_default();'
 # AD22 a stopped seat left waiting is relayed on its own (reason: stopped_seat_left_waiting)
-dis "$F" $'            for s in &on {\n                b.waiting.remove(s);' $'            for s in &on {\n                b.waiting.remove(&format!("{s}-x"));'
+dis crates/aibd/src/account_relay.rs $'            for s in &on {\n                b.waiting.remove(s);' $'            for s in &on {\n                b.waiting.remove(&format!("{s}-x"));'
 # AD23 a receipt under way left to go green (reason: run_under_way_not_withdrawn)
 rr '        .filter(|r| in_flight(r) && r.seat_id == seat_id)' '        .filter(|r| !in_flight(r) && r.seat_id == seat_id)'
 # AD24 the window without the measured words when the seats go on (reason: no_stop_not_said)
-dis "$F" '    if !stop_seats {' '    if !stop_seats && n == usize::MAX {'
+dis crates/aibd/src/account_relay.rs '    if !stop_seats {' '    if !stop_seats && n == usize::MAX {'
 # AD25 沒勾接續卻接上了: the relay holding the seat starts it on the next account (reason: rejoined_unticked)
 race "$(printf '    let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;\n    // its account disabled while this relay held it: not started on the next one\n    if stopped_for_disable(seat_id) {')" "$(printf '    let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;\n    // its account disabled while this relay held it: not started on the next one\n    if stopped_for_disable(seat_id) && conv.is_empty() {')"
 # AD26 沒勾接續卻接上了: the mark set after the stop (reason: rejoined_unticked)
@@ -94,7 +94,7 @@ race '    mark_disable_stop(seat_id);' '    mark_disable_stop(&format!("{seat_id
 # AD27 沒勾接續卻接上了: the mark not read (reason: rejoined_unticked)
 race '        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(RELAY_EVERY_S))' '        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(RELAY_EVERY_S * 0))'
 # AD28 the seat that goes on keeps the lease (reason: rejoined_with_the_lease)
-dis "$F" '    asked && stopped && !lease_held && REJOIN_ON_DISABLE.contains(&family_name)' '    asked && stopped && (!lease_held || asked) && REJOIN_ON_DISABLE.contains(&family_name)'
+dis crates/aibd/src/account_relay.rs '    asked && stopped && !lease_held && REJOIN_ON_DISABLE.contains(&family_name)' '    asked && stopped && (!lease_held || asked) && REJOIN_ON_DISABLE.contains(&family_name)'
 # AD29 a book that does not read written over with an empty one (reason: unread_book_written_over)
 book '    let mut b = load_book(home).map_err(std::io::Error::other)?;' '    let mut b = load_book(home).unwrap_or_default();'
 # AD30 a book that does not read starts a seat (reason: unread_book_starts)

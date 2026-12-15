@@ -22,9 +22,9 @@ told() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" 
   --expect-fail account_relay::tests::a_used_up_account_is_told_from_other_failures \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_used_up_account_is_told_from_other_failures; }
 # UL1 the program's English still posted (reason: english_posted)
-e2e "$R" '        Some(l) => Some(limit_words(l, &crate::display::display_tz())),' '        Some(l) => Some(format!("{}{}", limit_words(l, &crate::display::display_tz()), a.failed.as_deref().unwrap_or_default())),'
+e2e crates/aibd/src/reply_back.rs '        Some(l) => Some(limit_words(l, &crate::display::display_tz())),' '        Some(l) => Some(format!("{}{}", limit_words(l, &crate::display::display_tz()), a.failed.as_deref().unwrap_or_default())),'
 # UL2 said as any failure (reason: limit_as_any_failure)
-e2e "$R" '        Some(why) if limit.is_some() => (why.clone(), Vec::new()),' '        Some(why) if limit.is_some() => (format!("沒做成:{why}"), Vec::new()),'
+e2e crates/aibd/src/reply_back.rs '        Some(why) if limit.is_some() => (why.clone(), Vec::new()),' '        Some(why) if limit.is_some() => (format!("沒做成:{why}"), Vec::new()),'
 # UL3 the page's zone not used (reason: limit_words_wrong)
 words '        let at = i64::try_from(at).ok()?.checked_add(off * 3600)?;' '        let at = i64::try_from(at).ok()?.checked_add(off * 0)?;'
 # UL4 a time made up when none was said (reason: unknown_made_up)
@@ -32,11 +32,11 @@ words '    let when = l.resets_at.and_then(|at| {' '    let when = l.resets_at.o
 # UL11 an account with no name said as 「」 (afb95 §1 N; reason: empty_name_said)
 words '        Some("") => who.push_str("「(未命名)」"),' '        Some("") => who.push_str("「」"),'
 # UL5 usage_limit not written on the post (reason: usage_limit_not_on_post)
-e2e "$T" '            post_item.insert("usage_limit".into(), l.clone());' '            post_item.insert("usage_limit_x".into(), l.clone());'
+e2e crates/aibd/src/threads.rs '            post_item.insert("usage_limit".into(), l.clone());' '            post_item.insert("usage_limit_x".into(), l.clone());'
 # UL6 usage_limit not read back (reason: usage_limit_not_on_post)
-e2e "$T" $'            "not_running",\n            "usage_limit",\n            "mood",' $'            "not_running",\n            "usage_limit_x",\n            "mood",'
+e2e crates/aibd/src/threads.rs $'            "not_running",\n            "usage_limit",\n            "mood",' $'            "not_running",\n            "usage_limit_x",\n            "mood",'
 # UL7 the post's failed keeps the English (reason: failed_kept_english)
-e2e "$R" '        &o.post_id,
+e2e crates/aibd/src/reply_back.rs '        &o.post_id,
         failed,' '        &o.post_id,
         a.failed.clone().or(failed),'
 # UL8 a 429 taken for a used-up account (reason: other_said_limit)
