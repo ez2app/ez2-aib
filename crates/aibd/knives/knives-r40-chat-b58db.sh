@@ -392,3 +392,9 @@ k r40/r40-acct.js "      : said.map((l) => \`<p>\${esc(l)}</p>\`).join('')" "   
 k r40/r40-acct.js "\${ST.lease && ST.lease.length ? " "\${false ? "
 # CK196 開席錯誤 account_book_unread 沒有字(open_why_account_book_unread)
 k ws.js "    account_book_unread: ['讀不到帳號紀錄,這次沒開席', " "    account_book_unread_x: ['讀不到帳號紀錄,這次沒開席', "
+# CK197 讀回的不是 png / jpeg / webp / gif(例:SVG)也照畫(r40_media_read;COUNCIL 5 條件 E)
+k r40/r40-chat-data.js "if (!/^image\/(png|jpeg|webp|gif)\$/.test(b.type))" "if (!/^image\//.test(b.type))"
+# CK198 同一張圖讀兩次(r40_media_read)
+k r40/r40-chat-data.js "    if (MSTATE.get(id) !== 'wait') return; MSTATE.set(id, 'load');" "    MSTATE.set(id, 'load');"
+# CK199 圖被收回(404 media_not_found)沒說「這張圖已經不在了」(r40_media_read)
+k r40/r40-chat-data.js "r.status === 404 && c === 'media_not_found' ? IMG_GONE" "false ? IMG_GONE"

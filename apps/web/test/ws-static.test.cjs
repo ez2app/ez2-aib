@@ -14323,6 +14323,22 @@ lateChecks.push((async () => {
     ok(sp.includes("act('host_clean_plan', { host: 'local' })") && sp.includes("if (x && x.id && !x.in_use && !x.done && lv(x.level) <= 2) S.pick[String(x.id)] = true;") && sp.includes("off = x.in_use || x.done || l === 4;")
       && sp.includes("act('clean_apply', { ids }") && sp.includes("act('host_limits_get', {})") && !/\bfetch\s*\(|\/api\/|localStorage|sessionStorage/.test(sp) && sp.includes('不管選哪一個,低於門檻時都會提醒你')
       && wj2.includes("sp.src = 'widgets/r40-space.js';"), 'reason: r40_space_local_panel'); }
+  // 貼文上的圖讀回(18992 f8fda1a58 GET /api/v1/media/{id};COUNCIL 5 條件 E):帶憑證 fetch → blob → data URL(CSP 不收 blob:);只換那張圖的 src;404 media_not_found / 401 403 / 舊 aibd 各有字;不收 SVG;不存瀏覽器
+  { const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), i = cd.indexOf('  const MEDIA_ID = '), j = cd.indexOf('\n', cd.indexOf('  const imgOf = ', i));
+    const imgs = [], calls = [], resp = {};
+    const mk = (src) => { const e = { _s: src, getAttribute: () => e._s, setAttribute: (k, v) => { e._s = v; } }; imgs.push(e); return e; };
+    const bx = { IMG: {}, tok: () => 'T', AIB_PAGE: undefined, encodeURIComponent, Map, Promise, String, JSON,
+      document: { body: null, querySelectorAll: () => imgs },
+      fetch: async (u, o) => { calls.push([u, o.headers.Authorization]); const r = resp[u.split('/').pop()]; return { ok: r[0] === 200, status: r[0], json: async () => r[1], blob: async () => ({ type: r[1] }) }; },
+      FileReader: function () { this.readAsDataURL = (b) => { this.result = 'data:' + b.type + ';base64,AAAA'; this.onload(); }; } };
+    vm.createContext(bx); vm.runInContext(cd.slice(i, j) + '\nthis.X = { imgOf, mediaLoad, IMG, NO_IMG, IMG_GONE, IMG_DENY };', bx);
+    const X = bx.X, ids = ['md_0123456789abcdef.png', 'md_1111111111111111.png', 'md_2222222222222222.png', 'md_3333333333333333.png', 'md_4444444444444444.png'];
+    resp[ids[0]] = [200, 'image/png']; resp[ids[1]] = [404, { code: 'media_not_found' }]; resp[ids[2]] = [403, { code: 'page_write_not_allowed' }]; resp[ids[3]] = [404, null]; resp[ids[4]] = [200, 'image/svg+xml'];
+    const el = ids.map((id) => { X.imgOf(id); return mk(X.IMG[id]); });
+    await Promise.all(ids.map((id) => X.mediaLoad(id))); await X.mediaLoad(ids[0]);
+    ok(X.imgOf('../etc') === X.NO_IMG && calls.length === 5 && calls[0][0] === '/api/v1/media/md_0123456789abcdef.png' && calls[0][1] === 'Bearer T'
+      && el[0]._s === 'data:image/png;base64,AAAA' && X.IMG[ids[0]] === el[0]._s && el[1]._s === X.IMG_GONE && el[2]._s === X.IMG_DENY && el[3]._s === X.NO_IMG && el[4]._s === X.NO_IMG
+      && !/sessionStorage\.setItem\(imgKey|r40img:/.test(cd), 'reason: r40_media_read ' + JSON.stringify(calls)); }
   // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
   { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
     const ks = Object.keys(P4['zh-TW'] || {}).sort().join();
