@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# SG1–SG19 (DESIGN-seat-images r0, afb95 REVIEW-seat-images-r0 M1 M3 N3, 9ad07 12-16; Andy 「AI 自己的截圖也要能點擊可看」): a seat puts its
+# SG1–SG20 (DESIGN-seat-images r0, afb95 REVIEW-seat-images-r0 M1 M3 N3, 9ad07 12-16; Andy 「AI 自己的截圖也要能點擊可看」): a seat puts its
 # own pictures on its thread post as bytes, never as a path aibd opens: PNG / JPEG / WebP only,
 # 1 to 4, each at most 8 MB and 9 MB in all, its pixels capped; at most 12 in 10 minutes; a page
 # posts with media, a seat names no kept id; the MCP side reads an absolute path, a plain file,
@@ -41,8 +41,8 @@ md '        if too_big(&b) {' \
    '        if too_big(&b) && b.is_empty() {' \
    a_seats_images_are_checked_before_anything_is_kept
 # SG7 the rate not kept (red on rate_not_kept)
-md '    if q.len() + n > SEAT_IMAGES_PER_WINDOW {' \
-   '    if q.len() + n > SEAT_IMAGES_PER_WINDOW * 2 {' \
+md '    if q.len() + sizes.len() > SEAT_IMAGES_PER_WINDOW || bytes > SEAT_BYTES_PER_WINDOW {' \
+   '    if q.len() + sizes.len() > SEAT_IMAGES_PER_WINDOW * 2 || bytes > SEAT_BYTES_PER_WINDOW {' \
    a_seat_puts_at_most_twelve_pictures_in_ten_minutes
 # SG8 a page's images taken (red on page_sent_images)
 e2e '    if images.is_some() && (s.is_person() || media.is_some() || s.auto_reply_to.is_some()) {' \
@@ -51,8 +51,8 @@ e2e '    if images.is_some() && (s.is_person() || media.is_some() || s.auto_repl
 e2e '    if media.is_some() && !(s.is_person() && !s.safe && s.with_body) {' \
     '    if media.is_some() && !(s.is_person() && !s.safe && s.with_body) && s.is_person() {'
 # SG10 the rate not taken on the post (red on rate_not_kept e2e)
-e2e '            if !crate::media::seat_rate_take(&s.key, list.len(), std::time::Instant::now()) {' \
-    '            if !crate::media::seat_rate_take(&s.key, list.len(), std::time::Instant::now()) && list.is_empty() {'
+e2e '            if !crate::media::seat_rate_take(&s.key, &sizes, std::time::Instant::now()) {' \
+    '            if !crate::media::seat_rate_take(&s.key, &sizes, std::time::Instant::now()) && sizes.is_empty() {'
 # SG11 a relative path read (red on relative_read)
 mcp crates/aibd/src/ctl.rs $'        if !path.is_absolute() {\n            return Err(format!("{p}: an image path is absolute"));' \
     $'        if !path.is_absolute() && p.is_empty() {\n            return Err(format!("{p}: an image path is absolute"));'
@@ -79,10 +79,14 @@ md '            if animated {' \
 md '        seat_clean(&b)?;' \
    '        let _ = seat_clean(&b);' \
    a_seats_picture_that_does_not_read_to_its_end_or_moves_is_refused
-# SG18 the same post sent again keeps its pictures again (afb95 r0 M3; red on resend_kept_a_picture)
-e2e '    if !matches!(inserted, Some(Inserted::New)) {' \
-    '    if !matches!(inserted, Some(Inserted::New)) && inserted.is_none() {'
+# SG18 the same post sent again (its idem_key) with pictures is not answered before any picture is kept (afb95 r0 N7; red on resend)
+e2e '            Some(Some(r)) if r.thread_id == t.thread_id && r.body_sha256 == sha => {' \
+    '            Some(Some(r)) if r.thread_id == t.thread_id && r.body_sha256 == sha && body.get("images").is_none() => {'
 # SG19 four pictures at the most and the longest words do not fit one act (afb95 r0 N3; red on full_post_refused)
 md 'pub const SEAT_IMAGES_TOTAL_MAX: usize = 9 * 1024 * 1024;' \
    'pub const SEAT_IMAGES_TOTAL_MAX: usize = 12 * 1024 * 1024;' \
    a_seats_images_are_checked_before_anything_is_kept
+# SG20 the bytes of a seat's pictures not counted (afb95 r0 N2; red on bytes_not_kept)
+md '    if q.len() + sizes.len() > SEAT_IMAGES_PER_WINDOW || bytes > SEAT_BYTES_PER_WINDOW {' \
+   '    if q.len() + sizes.len() > SEAT_IMAGES_PER_WINDOW || bytes > SEAT_BYTES_PER_WINDOW * 2 {' \
+   a_seat_puts_at_most_twelve_pictures_in_ten_minutes

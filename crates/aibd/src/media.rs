@@ -1561,6 +1561,8 @@ pub const SEAT_IMAGES_TOTAL_MAX: usize = 9 * 1024 * 1024;
 /// Pictures one seat may put in any [`SEAT_IMAGE_WINDOW_S`].
 pub const SEAT_IMAGES_PER_WINDOW: usize = 12;
 pub const SEAT_IMAGE_WINDOW_S: u64 = 600;
+/// Bytes one seat may put in any [`SEAT_IMAGE_WINDOW_S`] (afb95 r0 N2).
+pub const SEAT_BYTES_PER_WINDOW: usize = 36 * 1024 * 1024;
 /// The kinds a seat may post (no GIF; SVG is no picture here at all).
 pub const SEAT_KINDS: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
 /// Past this many bytes in the media folder no seat's picture is kept (afb95 r0 N2: the
@@ -1676,28 +1678,35 @@ pub fn seat_images(v: Option<&Value>) -> Result<Option<Vec<Vec<u8>>>, &'static s
     Ok(Some(out))
 }
 
-type SeatTimes = std::collections::HashMap<String, std::collections::VecDeque<std::time::Instant>>;
+/// Each seat's pictures in the window: when, and how many bytes.
+type SeatTimes =
+    std::collections::HashMap<String, std::collections::VecDeque<(std::time::Instant, usize)>>;
 
 fn seat_rate() -> &'static std::sync::Mutex<SeatTimes> {
     static R: std::sync::OnceLock<std::sync::Mutex<SeatTimes>> = std::sync::OnceLock::new();
     R.get_or_init(Default::default)
 }
 
-/// Take `n` of `seat`'s pictures at `now`: false (and nothing taken) past
-/// [`SEAT_IMAGES_PER_WINDOW`] in the last [`SEAT_IMAGE_WINDOW_S`].
-pub fn seat_rate_take(seat: &str, n: usize, now: std::time::Instant) -> bool {
+/// Take `seat`'s pictures of `sizes` bytes at `now`: false (and nothing taken) past
+/// [`SEAT_IMAGES_PER_WINDOW`] pictures or [`SEAT_BYTES_PER_WINDOW`] bytes in the last
+/// [`SEAT_IMAGE_WINDOW_S`] (afb95 r0 N2: a count alone lets 576 MB an hour on posts).
+pub fn seat_rate_take(seat: &str, sizes: &[usize], now: std::time::Instant) -> bool {
     let window = std::time::Duration::from_secs(SEAT_IMAGE_WINDOW_S);
     let mut g = seat_rate()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let q = g.entry(seat.to_owned()).or_default();
-    while q.front().is_some_and(|t| now.duration_since(*t) >= window) {
+    while q
+        .front()
+        .is_some_and(|(t, _)| now.duration_since(*t) >= window)
+    {
         q.pop_front();
     }
-    if q.len() + n > SEAT_IMAGES_PER_WINDOW {
+    let bytes: usize = q.iter().map(|(_, n)| n).chain(sizes).sum();
+    if q.len() + sizes.len() > SEAT_IMAGES_PER_WINDOW || bytes > SEAT_BYTES_PER_WINDOW {
         return false;
     }
-    q.extend(std::iter::repeat_n(now, n));
+    q.extend(sizes.iter().map(|n| (now, *n)));
     true
 }
 
@@ -2909,12 +2918,28 @@ mod tests {
     fn a_seat_puts_at_most_twelve_pictures_in_ten_minutes() {
         let t0 = std::time::Instant::now();
         let seat = "seat:rate_t1";
-        assert!(seat_rate_take(seat, 4, t0));
-        assert!(seat_rate_take(seat, 8, t0));
-        assert!(!seat_rate_take(seat, 1, t0), "reason: rate_not_kept");
-        assert!(seat_rate_take("seat:rate_t2", 1, t0), "reason: rate_shared");
+        assert!(seat_rate_take(seat, &[1; 4], t0));
+        assert!(seat_rate_take(seat, &[1; 8], t0));
+        assert!(!seat_rate_take(seat, &[1], t0), "reason: rate_not_kept");
+        assert!(
+            seat_rate_take("seat:rate_t2", &[1], t0),
+            "reason: rate_shared"
+        );
         let later = t0 + std::time::Duration::from_secs(SEAT_IMAGE_WINDOW_S);
-        assert!(seat_rate_take(seat, 12, later), "reason: window_not_moving");
-        assert!(!seat_rate_take(seat, 1, later));
+        assert!(
+            seat_rate_take(seat, &[1; 12], later),
+            "reason: window_not_moving"
+        );
+        assert!(!seat_rate_take(seat, &[1], later));
+        // and at most SEAT_BYTES_PER_WINDOW bytes, whatever the count
+        let big = "seat:rate_t3";
+        let third = SEAT_BYTES_PER_WINDOW / 3;
+        assert!(seat_rate_take(big, &[third, third], t0));
+        assert!(seat_rate_take(big, &[third], t0));
+        assert!(!seat_rate_take(big, &[3], t0), "reason: bytes_not_kept");
+        assert!(
+            seat_rate_take(big, &[third], later),
+            "reason: bytes_window_not_moving"
+        );
     }
 }

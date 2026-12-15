@@ -1056,10 +1056,12 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         }
     }
     // a seat's pictures, kept once every other check passed (each counted against its rate)
+    // afb95 r0 N7: the same post again (its idem_key) came back above, before any picture
     let seat_kept = match images {
         None => None,
         Some(list) => {
-            if !crate::media::seat_rate_take(&s.key, list.len(), std::time::Instant::now()) {
+            let sizes: Vec<usize> = list.iter().map(Vec::len).collect();
+            if !crate::media::seat_rate_take(&s.key, &sizes, std::time::Instant::now()) {
                 return crate::media::seat_images_refused("image_rate");
             }
             match crate::media::keep_seat_images(&st, list).await {

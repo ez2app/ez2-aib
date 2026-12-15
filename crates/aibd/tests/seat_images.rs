@@ -213,8 +213,9 @@ async fn a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_th
     .await;
     assert_eq!(r.code, 201, "reason: full_post_refused {}", r.body);
 
-    // at most 12 in any 10 minutes: 1 + 1 (sent again) + 4 above, then 4 + 2, then one more
-    for (n, k) in [(4, "r1"), (2, "r2")] {
+    // at most 12 in any 10 minutes: 1 + 4 above (the same post again counts none), then 4 + 3,
+    // then one more is refused
+    for (n, k) in [(4, "r1"), (3, "r2")] {
         let r = act(&d, &ta, send(json!(vec![b64(&png); n]), k)).await;
         assert_eq!(r.code, 201, "reason: under_rate_refused {k} {}", r.body);
     }
