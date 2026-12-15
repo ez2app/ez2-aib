@@ -21,7 +21,7 @@ function settle(s,i){const w=want(s,i),c=Date.now(),k=mode==='fast'?10:1,h=held[
  return h.r}
 const box=document.createElement('section');box.className='rm';box.setAttribute('aria-label','AI 現在在做什麼');
 function draw(force){const pp=document.querySelector('.box.ctr>.pp');if(!pp)return;if(box.parentNode!==pp.parentNode||box.previousElementSibling!==pp)pp.after(box);
- const src={};for(const w of pp.querySelectorAll('.ppw')){const i=w.querySelector('[data-pph]');if(i)src[i.dataset.pph.replace(/^seat_/,'')]=w}
+ const src={};for(const w of pp.querySelectorAll('.ppw')){const i=w.querySelector('[data-pph]');if(i)src[i.dataset.pph.replace(/^seat_/,'').slice(0,5)]=w}
  const L=SE.filter((s)=>src[s.id]),by={};L.forEach((s,i)=>{const k=settle(s,i);(by[k]=by[k]||[]).push(s)});
  const k=JSON.stringify([open,size,L.map((s)=>[s.id,held[s.id].r,src[s.id].innerHTML.length,src[s.id].querySelector('progress')?.value])]);
  if(k===sig&&!force){for(const b of box.querySelectorAll('[data-rs]'))b.title=tip(b.dataset.rs);return}
