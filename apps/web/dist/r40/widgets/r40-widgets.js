@@ -169,11 +169,29 @@
   /* ---------- 行事曆彈窗:艦長室的萬年行事曆 + 今天 / 本週排程 ---------- */
   let calBox = null, calPanel = null, calFrom = null;
   function calClose() { if (calPanel && calPanel.destroy) calPanel.destroy(); calPanel = null; if (calBox) calBox.remove(); calBox = null; if (calFrom) calFrom.focus(); calFrom = null; }
+  // 天氣:aibd 有沒有 /api/v1/wx 先問一次(404 = 沒有 ⇒ 之後都不畫);其他錯誤 = 有這支、面板自己寫讀不到
+  const WX_PATH = '/api/v1/wx';
+  let WXOK = null;
+  const wxGet = (rg, pl) => get(WX_PATH + '?region=' + encodeURIComponent(rg) + '&place=' + encodeURIComponent(pl)).then((d) => { if (!d || d.code || !d.days) throw d || {}; return d; });
+  const wxProbe = () => (WXOK !== null || !window.WX ? Promise.resolve() : get(WX_PATH + '?region=TW&place=' + encodeURIComponent(wxPlace() || '臺北市')).then(() => { WXOK = true; }, (e) => { WXOK = !(e && e.status === 404); }));
+  // 下面兩支照搬艦長室 index.html(wxPlace / wxDetect)
+  const wxPlace = () => { try { return localStorage.getItem('ez2.wx.place') || localStorage.getItem('ez2.wx.auto') || undefined; } catch (e) { return undefined; } };   // 手選的優先,再來是上次自動偵測到的
+  function wxDetect(panel, region) {   // 沒手選過 ⇒ 問瀏覽器定位、挑最近的城市;座標只在這台瀏覽器算,伺服器只收到城市代號
+    const PL = (window.WX && window.WX.PLACES[region]) || []; let manual = null; try { manual = localStorage.getItem('ez2.wx.place'); } catch (e) { /* 沒有 */ }
+    if ((manual && PL.some((p) => p.id === manual)) || !navigator.geolocation || !PL.some((p) => p.lat != null)) return;
+    navigator.geolocation.getCurrentPosition((pos) => { const a = pos.coords.latitude, o = pos.coords.longitude; let best = null, bd = 25;   // 離最近的城市超過約 5 度(人在別國)⇒ 不換
+      for (const p of PL) if (p.lat != null) { const d = (p.lat - a) ** 2 + ((p.lon - o) * Math.cos(a * Math.PI / 180)) ** 2; if (d < bd) { bd = d; best = p; } }
+      if (!best) return; try { localStorage.setItem('ez2.wx.auto', best.id); } catch (e) { /* 存不了 */ } if (calPanel === panel && panel.place) panel.place(best.id); }, () => {}, { maximumAge: 6 * 3600 * 1000, timeout: 10000 }); }
   function calOpen(from) {
     if (!window.CALENDAR || !window.CALENDAR.mount) return todo();
+    if (WXOK === null && window.WX) { wxProbe().then(() => calOpen(from)); return; }
     calClose(); calFrom = from; calBox = el('div', 'caldlg cbcaldlg'); calBox.setAttribute('role', 'dialog'); calBox.setAttribute('aria-modal', 'true'); calBox.setAttribute('aria-label', '行事曆');
     document.body.append(calBox);
-    calPanel = window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose }); // 艦長室 showCalendar 同一個呼叫;天氣要它的 /api/wx,aibd 沒有 ⇒ 不給 weather(面板自己不畫天氣)
+    // 艦長室 showCalendar 同一個呼叫(含天氣 / 地點 / 自動偵測);天氣由 aibd 代理(001c4,形狀同艦長室 /api/wx),aibd 沒有這支 ⇒ 不給 weather,面板就不畫天氣
+    calPanel = window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,
+      weather: window.WX && WXOK ? wxGet : undefined,
+      place: wxPlace(), onPlace: (id) => { try { localStorage.setItem('ez2.wx.place', id); } catch (e) { /* 存不了:這次有效 */ } } });
+    if (window.WX && WXOK && window.CALENDAR.regionOf) wxDetect(calPanel, window.CALENDAR.regionOf('zh-TW'));
     const sc = el('section', 'cbsched'); sc.append(el('h5', '', '今天 / 本週排程'));
     const b = el('button', 'g gdash', '—'); b.type = 'button'; b.dataset.todo = 'sched'; b.title = '排程:讀不到'; b.setAttribute('aria-label', '今天 / 本週排程:讀不到'); b.addEventListener('click', (e) => { e.stopPropagation(); todo(); });
     sc.append(b); (calPanel && calPanel.el || calBox).append(sc);

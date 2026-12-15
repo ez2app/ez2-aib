@@ -13273,7 +13273,10 @@ lateChecks.push((async () => {
     ok(f1 === 'g:cpu,g:mem,nixie-clock|calendar,temperature' && f2 === 'temperature,g:cpu,g:mem|nixie-clock' && store['aib.r40.chatbar'] === JSON.stringify({ fix: box.P.fix, line: box.P.line }), 'reason: r40_widget_place ' + f1 + ' ' + f2);
     store['aib.r40.chatbar'] = '{bad'; const b2 = { ...box }; vm.createContext(b2); vm.runInContext(wj.slice(a, b) + '\nthis.P = P;', b2);
     ok(b2.P.fix.join() === 'nixie-clock,calendar' && b2.P.line.join() === 'temperature', 'reason: r40_widget_bad_prefs'); }
-  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週排程')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose })"), 'reason: r40_widget_calendar_sched');
+  // 天氣(9ad07 12-15:艦長室萬年曆本來就帶,照搬 = 要有):wx.js 原樣;aibd 有 /api/v1/wx 才給 weather,404 = 不畫
+  ok(html.indexOf('<script src="widgets/wx.js"></script>') > 0 && html.indexOf('<script src="widgets/wx.js"></script>') < html.indexOf('<script src="widgets/calendar.js"></script>') && W('wx.js').includes('window.WX = api') && W('wx.js').startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室'), 'reason: r40_widget_wx_not_copied');
+  ok(wj.includes("weather: window.WX && WXOK ? wxGet : undefined,") && wj.includes("WXOK = !(e && e.status === 404);") && wj.includes("if (WXOK === null && window.WX) { wxProbe().then(() => calOpen(from)); return; }") && wj.includes("if (!d || d.code || !d.days) throw d || {}; return d;"), 'reason: r40_widget_wx_drawn_without_backend');
+  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週排程')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,"), 'reason: r40_widget_calendar_sched');
   ok(wj.includes('while (u && u.width && fx.length && fixEl.getBoundingClientRect().right > u.left - 8)') && wj.includes('const mid = u && u.left > f && u.right < g.left'), 'reason: r40_widget_covers_pull');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

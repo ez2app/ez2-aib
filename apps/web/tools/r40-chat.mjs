@@ -140,6 +140,7 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <script src="chat-brands.js"></script>
 ${tags}
 <script src="widgets/nixie-tick.js"></script>
+<script src="widgets/wx.js"></script>
 <script src="widgets/calendar.js"></script>
 <script src="widgets/r40-widgets.js"></script>
 </body>

@@ -3,6 +3,7 @@
 //   - nixie.css:index.html 裡 .nixie / @keyframes nx* 的規則原樣抄出
 //   - nixie-tick.js:index.html「真空管 HH:MM:SS」那一段原樣抄出,只換兩個地方:找元素改成參數、EZ2_PREF.reduce() 改成 prefers-reduced-motion
 //   - calendar.js:doll/calendar.js 原樣(Apache-2.0),只把「自己塞 <style>」那一行拿掉(框的 CSP style-src 'self' 不收行內樣式)
+//   - wx.js:doll/wx.js 原樣(萬年曆天氣的地點 / 圖示)
 //   - calendar.css:calendar.js 裡的 CSS 常數 + index.html 的 .caldlg 規則
 // 用法(在倉根):node apps/web/tools/r40-widgets.mjs <captain-room/page 資料夾>
 import fs from 'node:fs';
@@ -41,4 +42,7 @@ fs.writeFileSync(path.join(OUT, 'calendar.js'), HEAD('page/doll/calendar.js') + 
 const dlg = pick(/\.caldlg/).join('\n');
 if (!dlg) die('.caldlg 規則沒找到');
 fs.writeFileSync(path.join(OUT, 'calendar.css'), HEAD('page/doll/calendar.js 的 CSS 常數 + index.html .caldlg') + calCss + '\n' + dlg + '\n');
-console.log(JSON.stringify({ out: OUT, nixie_css: nix.length, tick: tick.length, calendar: cal.length, calendar_css: calCss.length + dlg.length }));
+// wx.js:doll/wx.js 原樣(Apache-2.0;萬年曆的天氣:地點清單、圖示,CALENDAR.mount 讀 window.WX)。9ad07 12-15:照搬規矩 = 天氣也要有
+const wx = fs.readFileSync(path.join(src, 'doll/wx.js'), 'utf8'); if (!wx.includes('window.WX') && !wx.includes('WX =')) die('wx.js 不像艦長室那支');
+fs.writeFileSync(path.join(OUT, 'wx.js'), HEAD('page/doll/wx.js') + wx);
+console.log(JSON.stringify({ out: OUT, nixie_css: nix.length, tick: tick.length, calendar: cal.length, calendar_css: calCss.length + dlg.length, wx: wx.length }));

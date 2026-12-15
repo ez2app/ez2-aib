@@ -81,4 +81,6 @@ k r40/widgets/r40-widgets.js "while (u && u.width && fx.length && fixEl.getBound
 k r40/widgets/r40-widgets.js "warn: () => TEMP.lv === 'hot' || TEMP.lv === 'critical' });" "warn: () => TEMP.lv === 'warn' || TEMP.lv === 'hot' || TEMP.lv === 'critical' });"
 # CK36 後端說讀不到(unmeasured)還畫數字(r40_widget_temp_null_not_unreadable;001c4 §20.2.1)
 k r40/widgets/r40-widgets.js "x.level !== 'unmeasured' && x.cpu_c != null" "x.cpu_c != null"
+# CK37 aibd 沒有天氣也照樣給 weather(畫出「天氣讀不到」)(r40_widget_wx_drawn_without_backend;9ad07 12-15)
+k r40/widgets/r40-widgets.js "WXOK = !(e && e.status === 404);" "WXOK = true;"
 [ -z "$KNIFE_MISS" ] || exit 1
