@@ -112,7 +112,31 @@ pub enum Rel {
     PreviewEnded,
     /// `previews/<id>/ctlweb-*.log` older than a day.
     PreviewLog,
+    /// `~/wt.noindex/*.bundle`: a branch handed over as a file, past [`DELIVERED_SECS`] (9ad07
+    /// 12-15 q_18332456: the branch stays in git; the file is its copy).
+    Bundle,
+    /// `~/wt.noindex/r40-builds/aibd-*` (never `*.sha256`): a build handed over for a version,
+    /// past [`DELIVERED_SECS`]; never one that is, by its content, the running aibd, a listed
+    /// preview's, the service's or the installed one ([`builds_in_use`]), nor the newest two
+    /// `aibd-before-*` (what a swap goes back to).
+    Delivered,
 }
+
+/// How old a delivered bundle or build is before it is listed: seven days.
+pub const DELIVERED_SECS: u64 = 7 * 86_400;
+
+/// Why a delivered bundle or build may go (the page's 「舊的交件包」).
+pub const OLD_BUNDLE: &str = "old_bundle";
+
+/// The folder delivered bundles and builds are kept in, under the home folder (macOS: Spotlight
+/// skips `.noindex`).
+pub const DELIVERED_DIR: &str = "wt.noindex";
+
+/// The folder of delivered builds in it.
+pub const DELIVERED_BUILDS: &str = "r40-builds";
+
+/// A delivered build's backup taken before a swap: the newest two are kept.
+pub const BEFORE_PREFIX: &str = "aibd-before-";
 
 /// One line of the fixed table.
 #[derive(Clone, Copy, Debug)]
@@ -393,6 +417,25 @@ pub const RULES: &[Rule] = &[
         &[crate::preview::DIR],
         Keep::Release(Rel::PreviewLog),
         OLD_RELEASE,
+        &[],
+    ),
+    // delivered bundles and builds (9ad07 12-15 q_18332456): macOS only, where they are made
+    r(
+        "dev-old-bundle",
+        Os::Mac,
+        Root::Home,
+        &[DELIVERED_DIR],
+        Keep::Release(Rel::Bundle),
+        OLD_BUNDLE,
+        &[],
+    ),
+    r(
+        "dev-delivered-build",
+        Os::Mac,
+        Root::Home,
+        &[DELIVERED_DIR, DELIVERED_BUILDS],
+        Keep::Release(Rel::Delivered),
+        OLD_BUNDLE,
         &[],
     ),
     r(
@@ -1024,6 +1067,23 @@ fn newest_two(items: &[(PathBuf, String, Option<u64>)]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The newest `n` of `items` by the numbers in the name and the newest `n` by the time changed
+/// (9ad07 12-15: the newest two `aibd-before-*`; a time a program can set keeps more, never
+/// fewer).
+fn newest_n(items: &[(PathBuf, String, Option<u64>)], n: usize) -> Vec<PathBuf> {
+    let mut by_name: Vec<&(PathBuf, String, Option<u64>)> = items.iter().collect();
+    by_name.sort_by(|a, b| digits(&b.1).cmp(&digits(&a.1)).then_with(|| b.1.cmp(&a.1)));
+    let mut by_time: Vec<&(PathBuf, String, Option<u64>)> =
+        items.iter().filter(|i| i.2.is_some()).collect();
+    by_time.sort_by_key(|i| std::cmp::Reverse(i.2));
+    by_name
+        .into_iter()
+        .take(n)
+        .chain(by_time.into_iter().take(n))
+        .map(|i| i.0.clone())
+        .collect()
+}
+
 /// [`scan_rule`] for a [`Keep::Release`] rule; `folder` is the rule's own, resolved.
 fn scan_release(
     rule: &Rule,
@@ -1068,6 +1128,16 @@ fn scan_release(
                 Rel::NewestTwo(prefix) => name.len() > prefix.len() && name.starts_with(prefix),
                 Rel::PreviewEnded => e.file_type().is_ok_and(|t| t.is_dir()),
                 Rel::PreviewLog => name.starts_with("ctlweb-") && name.ends_with(".log"),
+                Rel::Bundle => {
+                    name.len() > ".bundle".len()
+                        && name.ends_with(".bundle")
+                        && e.file_type().is_ok_and(|t| t.is_file())
+                }
+                Rel::Delivered => {
+                    name.starts_with("aibd-")
+                        && !name.ends_with(".sha256")
+                        && e.file_type().is_ok_and(|t| t.is_file())
+                }
             };
             if !ours {
                 continue;
@@ -1148,7 +1218,19 @@ fn scan_release(
                 vec![skip(folder.to_path_buf(), "update_running")],
             );
         }
-        Rel::Staged | Rel::PreviewLog => {}
+        Rel::Staged | Rel::PreviewLog | Rel::Bundle => {}
+        Rel::Delivered => {
+            let before: Vec<(PathBuf, String, Option<u64>)> = entries
+                .iter()
+                .filter(|(_, n, _)| n.len() > BEFORE_PREFIX.len() && n.starts_with(BEFORE_PREFIX))
+                .map(|(p, n, m)| (p.clone(), n.clone(), modified_secs(m)))
+                .collect();
+            kept.extend(
+                newest_n(&before, 2)
+                    .into_iter()
+                    .map(|p| (p, "rollback_newest")),
+            );
+        }
         Rel::NewestTwo(_) => {
             let items: Vec<(PathBuf, String, Option<u64>)> = entries
                 .iter()
@@ -1177,10 +1259,24 @@ fn scan_release(
             vec![skip(folder.to_path_buf(), "ident_unreadable")],
         );
     };
-    let age = if rel == Rel::PreviewLog {
-        86_400
+    let age = match rel {
+        Rel::PreviewLog => 86_400,
+        Rel::Bundle | Rel::Delivered => DELIVERED_SECS,
+        Rel::Backup | Rel::Staged | Rel::NewestTwo(_) | Rel::PreviewEnded => RECENT_SECS,
+    };
+    // a delivered build in use is told by its content; not read ⇒ the class lists nothing
+    let in_use_shas = if rel == Rel::Delivered {
+        match builds_in_use(procs, roots) {
+            Some(v) => v,
+            None => {
+                return (
+                    Vec::new(),
+                    vec![skip(folder.to_path_buf(), "in_use_unread")],
+                )
+            }
+        }
     } else {
-        RECENT_SECS
+        Vec::new()
     };
     let mut cands = Vec::new();
     for (p, _, m) in entries {
@@ -1197,7 +1293,15 @@ fn scan_release(
                 Some(t) if now_secs.saturating_sub(t) >= age => None,
                 _ => Some("recent"),
             })
-            .or_else(|| in_use(procs, &p).then_some("in_use"));
+            .or_else(|| in_use(procs, &p).then_some("in_use"))
+            .or_else(|| match rel {
+                Rel::Delivered => match sha_of_file(&p) {
+                    Some(h) if in_use_shas.contains(&h) => Some("running"),
+                    Some(_) => None,
+                    None => Some("ident_unreadable"),
+                },
+                _ => None,
+            });
         match reason {
             Some(r) => skips.push(skip(p, r)),
             None => cands.push(Cand {
@@ -1210,6 +1314,56 @@ fn scan_release(
         }
     }
     (cands, skips)
+}
+
+/// The SHA-256 of a file's content, read in pieces; `None` when it cannot be read.
+pub fn sha_of_file(p: &Path) -> Option<[u8; 32]> {
+    use sha2::Digest as _;
+    use std::io::Read as _;
+    let mut f = std::fs::File::open(p).ok()?;
+    let mut h = sha2::Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => h.update(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    }
+    Some(h.finalize().into())
+}
+
+/// The content of every aibd build in use (9ad07 12-15: matched by content, a copy is the same
+/// build): each running program named `aibd*`, this aibd, what the service starts, the
+/// installed `aibd` and each listed preview's `previews/<id>/aibd`. One not there is skipped;
+/// `None` when one is there and cannot be read, or the preview list cannot be read.
+pub fn builds_in_use(procs: &[Proc], roots: &Roots) -> Option<Vec<[u8; 32]>> {
+    let stem = exe_stem();
+    let mut files: Vec<PathBuf> = procs
+        .iter()
+        .filter_map(|p| p.exe.clone())
+        .filter(|e| {
+            e.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("aibd"))
+        })
+        .collect();
+    files.extend(roots.own_exe.clone());
+    files.extend(roots.service.iter().cloned());
+    files.extend(roots.aib_bin.as_ref().map(|b| b.join(stem)));
+    let data = roots.aib_data.as_ref();
+    for id in roots.previews_live.as_ref()? {
+        files.extend(data.map(|d| d.join(crate::preview::DIR).join(id).join(stem)));
+    }
+    let mut out = Vec::new();
+    for f in files {
+        match std::fs::metadata(&f) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+            Ok(_) => out.push(sha_of_file(&f)?),
+        }
+    }
+    Some(out)
 }
 
 /// The program the launchd plist of aibd starts (`~/Library/LaunchAgents/app.ez2.aibd.plist`).
@@ -2927,6 +3081,7 @@ mod tests {
                         | "log"
                         | "old_release"
                         | "build_cache"
+                        | "old_bundle"
                 ),
                 "{}",
                 r.id
@@ -4292,6 +4447,114 @@ mod tests {
             !code.contains("Command::new"),
             "reason: disk_clean_runs_a_program"
         );
+    }
+
+    /// 9ad07 12-15 q_18332456: a delivered bundle or build past seven days is listed; a newer
+    /// one, another kind of entry, the `.sha256` beside a build and the newest two
+    /// `aibd-before-*` are not, nor a build that by its content is the installed one, a listed
+    /// preview's or a running one; a preview list that cannot be read lists no build
+    #[cfg(unix)]
+    #[test]
+    fn a_delivered_bundle_or_build_is_listed_after_seven_days_and_never_one_in_use() {
+        let b = Bin::new();
+        let home = b.t.path().join("home");
+        let wt = home.join(DELIVERED_DIR);
+        let builds = wt.join(DELIVERED_BUILDS);
+        let file = |p: &Path, bytes: &[u8], ago: u64| {
+            mkdir(p.parent().unwrap());
+            std::fs::write(p, bytes).unwrap();
+            aged(p, ago);
+        };
+        let week = DELIVERED_SECS + 3_600;
+        file(&wt.join("x-18992-aaa.bundle"), b"b1", week);
+        file(&wt.join("new.bundle"), b"b2", DELIVERED_SECS - 3_600);
+        file(&wt.join("notes.md"), b"n", week);
+        file(&wt.join(".bundle"), b"n", week);
+        mkdir(&wt.join("dir.bundle"));
+        file(&builds.join("aibd-r40-old"), b"old build", week);
+        file(&builds.join("aibd-r40-old.sha256"), b"h", week);
+        file(
+            &builds.join("aibd-r40-new"),
+            b"new build",
+            DELIVERED_SECS - 3_600,
+        );
+        file(&builds.join("aibd-r40-installed"), b"installed build", week);
+        file(&builds.join("aibd-r40-preview"), b"preview build", week);
+        file(&builds.join("aibd-r40-running"), b"running build", week);
+        // kept: the newest two by name (u, s) and the newest two by time (q, u); p listed
+        file(&builds.join("aibd-before-r40p-1"), b"before 0", week + 400);
+        file(
+            &builds.join("aibd-before-r40q-164934"),
+            b"before 1",
+            week + 100,
+        );
+        file(
+            &builds.join("aibd-before-r40s-202512"),
+            b"before 2",
+            week + 300,
+        );
+        file(
+            &builds.join("aibd-before-r40u-1797346820"),
+            b"before 3",
+            week + 200,
+        );
+        file(&builds.join("VERSION.before-r40q-164934"), b"v", week);
+        file(&b.bin("aibd"), b"installed build", 0);
+        file(
+            &b.data(crate::preview::DIR).join("pv_live").join("aibd"),
+            b"preview build",
+            0,
+        );
+        file(&home.join("run").join("aibd"), b"running build", 0);
+        let running = Proc {
+            exe: Some(home.join("run").join("aibd")),
+            ..Proc::default()
+        };
+        let mut r = b.roots();
+        r.home = Some(home.clone());
+        r.previews_live = Some(vec!["pv_live".into()]);
+        let now = SystemTime::now();
+        let (c, s) = scan_rule(&rule("dev-old-bundle"), &r, Some(&[]), now);
+        assert_eq!(
+            names(&c),
+            ["x-18992-aaa.bundle"],
+            "reason: bundle_rule {s:?}"
+        );
+        assert_eq!(
+            reasons(&s),
+            [("new.bundle".to_string(), "recent")],
+            "reason: new_bundle_listed"
+        );
+        let procs = [running];
+        let (c, s) = scan_rule(&rule("dev-delivered-build"), &r, Some(&procs), now);
+        assert_eq!(
+            names(&c),
+            ["aibd-before-r40p-1", "aibd-r40-old"],
+            "reason: delivered_rule {s:?}"
+        );
+        let mut why = reasons(&s);
+        why.sort();
+        let want: Vec<(String, &str)> = [
+            ("aibd-before-r40q-164934", "rollback_newest"),
+            ("aibd-before-r40s-202512", "rollback_newest"),
+            ("aibd-before-r40u-1797346820", "rollback_newest"),
+            ("aibd-r40-installed", "running"),
+            ("aibd-r40-new", "recent"),
+            ("aibd-r40-preview", "running"),
+            ("aibd-r40-running", "running"),
+        ]
+        .iter()
+        .map(|(n, w)| (n.to_string(), *w))
+        .collect();
+        assert_eq!(why, want, "reason: build_in_use_listed");
+        r.previews_live = None;
+        let (c, s) = scan_rule(&rule("dev-delivered-build"), &r, Some(&procs), now);
+        assert!(c.is_empty(), "reason: unread_previews_listed");
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].reason, "in_use_unread");
+        // the bundles do not wait on the previews
+        let (c, _) = scan_rule(&rule("dev-old-bundle"), &r, Some(&procs), now);
+        assert_eq!(names(&c), ["x-18992-aaa.bundle"]);
     }
 
     /// RL9 / RL10 (M3): a preview is kept while it is listed (and not retired) or anything runs

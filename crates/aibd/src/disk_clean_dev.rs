@@ -86,6 +86,7 @@ pub fn if_deleted(why: &str) -> &'static str {
         "app_cache" => "app_rebuilds_cache",
         "log" => "log_gone",
         "old_release" => "no_rollback_to_it",
+        "old_bundle" => "old_version_gone",
         _ => "unknown",
     }
 }
