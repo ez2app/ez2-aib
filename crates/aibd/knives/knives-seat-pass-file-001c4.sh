@@ -8,20 +8,22 @@
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 KNIFE_MISS=
-VIA=crates/aib-plan/src/via_aibd.rs
-CARD=crates/aib-plan/src/card.rs
-E2E=a_seat_speaks_with_its_own_pass_and_a_bad_pass_sends_nothing
-UNIT=a_seat_pass_is_read_only_from_its_owners_own_file
-ke() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$E2E" \
-  -- cargo test -p aib-plan --locked --test seat_pass_send "$E2E" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $4" >&2; }; }
-ku() { python3 -I scripts/knife.py "$VIA" "$1" "$2" --expect-fail "$UNIT" \
-  -- cargo test -p aib-plan --locked --lib "$UNIT" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $3" >&2; }; }
+# every path and test name written out in each wrapper (knife-anchors / aib-knife read only $1..$9)
+kv() { python3 -I scripts/knife.py crates/aib-plan/src/via_aibd.rs "$1" "$2" \
+  --expect-fail a_seat_speaks_with_its_own_pass_and_a_bad_pass_sends_nothing \
+  -- cargo test -p aib-plan --locked --test seat_pass_send a_seat_speaks_with_its_own_pass_and_a_bad_pass_sends_nothing || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $3" >&2; }; }
+kc() { python3 -I scripts/knife.py crates/aib-plan/src/card.rs "$1" "$2" \
+  --expect-fail a_seat_speaks_with_its_own_pass_and_a_bad_pass_sends_nothing \
+  -- cargo test -p aib-plan --locked --test seat_pass_send a_seat_speaks_with_its_own_pass_and_a_bad_pass_sends_nothing || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $3" >&2; }; }
+ku() { python3 -I scripts/knife.py crates/aib-plan/src/via_aibd.rs "$1" "$2" \
+  --expect-fail a_seat_pass_is_read_only_from_its_owners_own_file \
+  -- cargo test -p aib-plan --locked --lib a_seat_pass_is_read_only_from_its_owners_own_file || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $3" >&2; }; }
 # SP1 a pass file that is gone or wrong counts as "not a seat": aibd's start-up token goes instead
-ke "$VIA" \
+kv \
    '            Err(why) => SeatPass::Bad(why),' \
    '            Err(_why) => SeatPass::NotASeat, // knife' SP1
 # SP2 a seat with a good pass still sends the start-up token
-ke "$CARD" \
+kc \
    '                        crate::via_aibd::SeatPass::Token(t) => Some(t),' \
    '                        crate::via_aibd::SeatPass::Token(t) => Some(t).filter(|_| false), // knife' SP2
 # SP3 a pass open to the group or others is read

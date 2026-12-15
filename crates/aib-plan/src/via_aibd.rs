@@ -412,11 +412,27 @@ mod tests {
             let _ = mode;
         };
         put(&f, "tok-123\n", 0o600);
-        assert_eq!(read_pass(&f), Ok("tok-123".to_owned()), "reason: good_pass_refused");
+        assert_eq!(
+            read_pass(&f),
+            Ok("tok-123".to_owned()),
+            "reason: good_pass_refused"
+        );
         assert_eq!(seat_pass_in(&f).as_deref(), Some("tok-123"));
-        assert_eq!(read_pass(Path::new("")), Err("no_path"), "reason: empty_path_read");
-        assert_eq!(read_pass(&d.path().join("gone")), Err("missing"), "reason: missing_read");
-        assert_eq!(read_pass(d.path()), Err("not_a_file"), "reason: folder_read");
+        assert_eq!(
+            read_pass(Path::new("")),
+            Err("no_path"),
+            "reason: empty_path_read"
+        );
+        assert_eq!(
+            read_pass(&d.path().join("gone")),
+            Err("missing"),
+            "reason: missing_read"
+        );
+        assert_eq!(
+            read_pass(d.path()),
+            Err("not_a_file"),
+            "reason: folder_read"
+        );
         let w = d.path().join("words");
         put(&w, "two words", 0o600);
         assert_eq!(read_pass(&w), Err("not_a_token"), "reason: words_read");
@@ -424,9 +440,17 @@ mod tests {
         {
             let open = d.path().join("open");
             put(&open, "tok-123", 0o644);
-            assert_eq!(read_pass(&open), Err("open_to_others"), "reason: open_pass_read");
+            assert_eq!(
+                read_pass(&open),
+                Err("open_to_others"),
+                "reason: open_pass_read"
+            );
             put(&open, "tok-123", 0o640);
-            assert_eq!(read_pass(&open), Err("open_to_others"), "reason: group_pass_read");
+            assert_eq!(
+                read_pass(&open),
+                Err("open_to_others"),
+                "reason: group_pass_read"
+            );
             let link = d.path().join("link");
             std::os::unix::fs::symlink(&f, &link).unwrap();
             assert_eq!(read_pass(&link), Err("not_a_file"), "reason: link_followed");

@@ -102,10 +102,21 @@ fn note(a: &Aibd, pass: Option<&Path>) -> (Output, String) {
     }
     let out = c.output().unwrap();
     // let the stand-in go if nothing came: the knock is then the first thing it reads
-    if let Ok(mut k) = TcpStream::connect(("127.0.0.1", port)) {
-        let _ = k.write_all(KNOCK.as_bytes());
+    let knocked = match TcpStream::connect(("127.0.0.1", port)) {
+        Ok(mut k) => {
+            let _ = k.write_all(KNOCK.as_bytes());
+            true
+        }
+        Err(_) => false,
+    };
+    let got = server.join().unwrap();
+    // aib-plan's request came first: the knock still waits in the queue, take it off so the
+    // next call's stand-in reads that call's request and not this knock (linmini 12-15:
+    // `no_seat_no_boot "KNOCK"`, aib-plan left waiting its 30 s)
+    if knocked && got != KNOCK {
+        let _ = a.listener.accept();
     }
-    (out, server.join().unwrap())
+    (out, got)
 }
 
 fn pass_file(root: &Path, name: &str, body: &str, mode: u32) -> PathBuf {
@@ -146,7 +157,8 @@ fn a_seat_speaks_with_its_own_pass_and_a_bad_pass_sends_nothing() {
         let (out, got) = note(&a, Some(&p));
         let err = String::from_utf8_lossy(&out.stderr).to_string();
         assert_eq!(
-            got, KNOCK,
+            got,
+            KNOCK,
             "reason: bad_pass_fell_back {} {got:?}",
             p.display()
         );
