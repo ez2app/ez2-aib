@@ -29,4 +29,16 @@ k r40/chat-group40.js "function react(b){card(null);if(window.__wsSay){window.__
 k r40/r40-chat-data.js 'if (r) b.reply_to = r.id;' 'if (false) b.reply_to = r.id;'
 # CK10 資源曲線讀不到又留空黑框(r40_gauge_empty_box)
 k r40/chat-gauge13.js "if(!s.length&&!d){" "if(false&&!d){"
+# CK11 接回失敗開頁就往回讀 1,500 筆事件(perf_rejoin_reads_events_at_boot;9ad07 12-15 ⌘R 慢 A)
+k ws.js 'if (EVR.cur < 0 && !EVR.go) {' 'if (false) {'
+# CK12 工作樹事件開頁就往回讀(perf_worktree_reads_events_at_boot)
+k ws.js 'if (WTR.cur < 0 && !WTR.go) {' 'if (false) {'
+# CK13 segKnown 又自己另打一次 version(perf_version_asked_twice;C)
+k ws.js 'Promise.resolve(S.verP).then(() => (S.version === undefined ?' 'Promise.resolve(null).then(() => (S.version === undefined ?'
+# CK14 上次看過分段也還是等 version(perf_seg_waits_version;C)
+k ws.js '      if (segSS()) return true;' '      if (false) return true;'
+# CK15 開頁又 no-store 重抓 ws.js 當基準(perf_ws_js_downloaded_twice / r40_filesig_from_root;D)
+k ws.js "{ cache: base ? 'force-cache' : 'no-store'" "{ cache: 'no-store'"
+# CK16 開頁每席又讀最後 500 行(perf_first_screen_reads_500_lines;B)
+k ws.js "      const r = await get(segBase(id) + '?limit=' + SEG_FIRST);" "      const r = await get(segBase(id) + '?limit=' + SEG_N);"
 [ -z "$KNIFE_MISS" ] || exit 1

@@ -12235,10 +12235,10 @@ ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.
     // 9ad07 12-15 ⌘R 慢(C):背景那個 version 請求在路上 ⇒ 等它、不另打一次;這分頁上次有分段 ⇒ 先走分段不等 version;version 說沒分段 ⇒ 分段讀的丟掉
     {
       const ss = (v) => { const m = {}; if (v != null) m['aib.seg_route'] = v; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, x) => { m[k] = String(x); }, m }; };
-      T = mkSeg({ total: 10, noVer: true }); T.box.sessionStorage = ss(); T.S.verP = Promise.resolve().then(() => { T.S.version = { capabilities: { routes: ['/api/v1/sessions/{id}/output/segments'] } }; });
+      T = mkSeg({ total: 10, noVer: true }); T.box.sessionStorage = ss(); T.S.verP = new Promise((r) => setTimeout(r, 10)).then(() => { T.S.version = { capabilities: { routes: ['/api/v1/sessions/{id}/output/segments'] } }; });
       ok(await T.X.segKnown() === true && !T.asked.includes('/api/v1/version') && T.box.sessionStorage.m['aib.seg_route'] === '1', 'reason: perf_version_asked_twice ' + JSON.stringify(T.asked));
       let rel; T = mkSeg({ total: 10, noVer: true }); T.box.sessionStorage = ss('1'); T.S.verP = new Promise((r) => { rel = r; });
-      ok(await T.X.segKnown() === true && T.S.version === undefined, 'reason: perf_seg_waits_version');
+      ok(await Promise.race([T.X.segKnown(), new Promise((r) => setTimeout(() => r('waited'), 50))]) === true && T.S.version === undefined, 'reason: perf_seg_waits_version');
       T.S.out.s9 = { seg: true, items: [] }; T.S.version = { capabilities: { routes: ['/api/v1/sessions/{id}/output'] } }; rel(); await new Promise((r) => setTimeout(r, 0));
       ok(T.S.out.s9 === undefined && T.box.sessionStorage.m['aib.seg_route'] === '0' && await T.X.segKnown() === false, 'reason: perf_seg_cache_kept_on_old_aibd');
       T = mkSeg({ total: 10, noVer: true }); T.box.sessionStorage = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
