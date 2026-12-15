@@ -131,8 +131,18 @@ impl Field {
     }
 }
 
-/// The first-party plugins' tables (none yet: the stuck alert's is added with its fields).
-const TABLES: &[(&str, &[Field])] = &[];
+/// The stuck alert (b58db 12-16, widgets/stuck-alert): after how many quiet minutes a working
+/// seat is said stuck.
+pub const STUCK_ALERT: &str = "stuck-alert";
+const STUCK_ALERT_FIELDS: &[Field] = &[Field {
+    key: "minutes",
+    kind: Kind::Int { min: 5, max: 240 },
+    default: "20",
+    owner_when: OwnerWhen::Never,
+}];
+
+/// The first-party plugins' tables.
+const TABLES: &[(&str, &[Field])] = &[(STUCK_ALERT, STUCK_ALERT_FIELDS)];
 
 /// `id`'s fields, when it has a table.
 pub fn table_of(id: &str) -> Option<&'static [Field]> {
@@ -630,6 +640,15 @@ mod tests {
     /// An act names a plugin with a table, only the fields it has, a non-empty patch.
     #[test]
     fn an_act_names_a_plugin_with_settings_and_its_fields_only() {
+        // the stuck alert's one field (b58db 12-16)
+        let t = table_of(STUCK_ALERT).unwrap();
+        assert_eq!(t.len(), 1);
+        assert_eq!(
+            t[0].shown(),
+            json!({"key": "minutes", "type": "int", "min": 5, "max": 240, "default": 20}),
+            "reason: stuck_alert_table"
+        );
+        assert!(t[0].owner_when == OwnerWhen::Never);
         let g = |b: Value| parse_get(&b).err().map(|r| (r.0, r.1));
         assert_eq!(
             g(json!({"type": GET, "id": "no-such"})),

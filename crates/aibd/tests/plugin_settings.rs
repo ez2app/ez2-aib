@@ -45,8 +45,9 @@ fn set(id: &str) -> Value {
     json!({"type": "plugin_settings_set", "id": id, "expected_revision": 0, "patch": {"k": 1}})
 }
 
-/// PS1–PS3: the built-in page reaches the settings (a plugin with none is 404); a carried pairing
-/// and a user folder page are 403 page_only, for the read and the write.
+/// PS1–PS5: the built-in page reaches the settings (a plugin with none is 404; the stuck alert's
+/// minutes set and kept over a restart, past its bound not written); a carried pairing and a user
+/// folder page are 403 page_only, for the read and the write.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plugins_settings_answer_the_built_in_page_in_this_pairing_only() {
     let dir = tempfile::tempdir().unwrap();
@@ -61,6 +62,26 @@ async fn a_plugins_settings_answer_the_built_in_page_in_this_pairing_only() {
         assert_eq!(r.json["code"], "plugin_settings_unknown");
     }
 
+    // PS4 the stuck alert's minutes: default 20, set, a value past 240 writes nothing
+    let r = act(&d, &page, get("stuck-alert")).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        (&r.json["values"]["minutes"], &r.json["revision"]),
+        (&json!(20), &json!(0)),
+        "reason: default_not_given {}",
+        r.body
+    );
+    let minutes = |rev: u64, m: Value| {
+        json!({"type": "plugin_settings_set", "id": "stuck-alert", "expected_revision": rev,
+            "patch": {"minutes": m}})
+    };
+    let r = act(&d, &page, minutes(0, json!(241))).await;
+    assert_eq!(r.code, 400, "reason: past_bound_written {}", r.body);
+    assert_eq!(r.json["code"], "bad_plugin_setting");
+    let r = act(&d, &page, minutes(0, json!(240))).await;
+    assert_eq!(r.code, 200, "reason: page_refused {}", r.body);
+    assert_eq!(r.json["revision"], 1);
+
     // PS2 a carried pairing: refused
     d.shutdown().await;
     put_carry(dir.path(), &later);
@@ -70,6 +91,16 @@ async fn a_plugins_settings_answer_the_built_in_page_in_this_pairing_only() {
         assert_eq!(r.code, 403, "reason: carried_reaches {}", r.body);
         assert_eq!(r.json["code"], "page_only");
     }
+
+    // PS5 kept over the restart
+    let page2 = d.page(true).await;
+    let r = act(&d, &page2, get("stuck-alert")).await;
+    assert_eq!(
+        (&r.json["values"]["minutes"], &r.json["revision"]),
+        (&json!(240), &json!(1)),
+        "reason: not_kept {}",
+        r.body
+    );
 
     // PS3 a user folder page: refused
     let web = dir.path().join("data").join("web");
