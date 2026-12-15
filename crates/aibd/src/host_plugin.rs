@@ -7,8 +7,9 @@
 //! the data route `GET /api/v1/plugins/{id}/data/{stream}` the page's `ctx.read` /
 //! `ctx.subscribe` read. The hosts are the aib-lease hosts file's (its own working machine,
 //! `"ssh": "local"`, left out: this computer's numbers are on the chat bar) and the managed hosts;
-//! named by nickname only, never where they are. The samples themselves come from the sampler
-//! (its own commit); until a host has one its state is `"waiting"`.
+//! named by nickname only, never where they are. The samples come from [`crate::host_sampler`]
+//! (the hosts file's machines; the managed ones are their own commit); until a host has one its
+//! state is `"waiting"`.
 
 use crate::guard::{request_id, Caller};
 use axum::extract::{Path as UrlPath, State};
@@ -241,6 +242,11 @@ pub async fn watch_act(st: AppState, body: Value, page: String) -> Response {
         focus,
     };
     note_watch(&mut watches(), &page, &id, watch);
+    // the sampler runs only while a page in front looks (spec r3 §5); a heartbeat wakes it
+    crate::host_sampler::nudge();
+    if visible {
+        crate::host_sampler::ensure();
+    }
     Json(json!({"done": true, "plugin_on": true, "ttl_s": WATCH_TTL.as_secs()})).into_response()
 }
 
@@ -282,7 +288,12 @@ pub async fn data(
             "hosts not read",
         );
     };
-    let kept = samples().clone();
+    let mut kept = samples().clone();
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    crate::host_sampler::aged(&mut kept, epoch);
     let now = crate::sessions::now_rfc3339();
     Json(body(on, &rows(&lease, &managed), &kept, &now)).into_response()
 }

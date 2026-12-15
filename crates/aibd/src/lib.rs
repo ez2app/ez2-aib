@@ -129,6 +129,7 @@ pub mod host_jump;
 pub mod attach_file;
 pub mod host_plugin;
 pub mod host_reach;
+pub mod host_sampler;
 pub mod host_ssh;
 pub mod hosts;
 pub mod hotkey_cfg;

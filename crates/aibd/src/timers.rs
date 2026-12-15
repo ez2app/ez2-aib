@@ -356,6 +356,22 @@ pub static HOSTS_PROBE_WAIT: Timer = Timer::operation(
     "only during GET /api/v1/hosts: re-check each machine ssh (connect timeout 5 s) until it exits, kill it at 15 s so a hung machine cannot hold the answer; one round a minute at most (N-workspace wave 3, a9136 11-18)",
 );
 
+/// 「AIB 主機」's sampler: one round's answer on a long-lived ssh (crate::host_sampler).
+pub static HOST_SAMPLE_WAIT: Timer = Timer::operation(
+    "host.sample_wait",
+    secs(5),
+    secs(10),
+    "only while a page looks at the host bar: wait for one machine's sample round, woken by each line it prints; no answer at 5 s (a new connection's first round 10 s) and its ssh is killed (DRAFT-aib-plugin-spec-v1 r3 §5, 9ad07 12-15)",
+);
+
+/// 「AIB 主機」's sampler: the wait to its next round (crate::host_sampler).
+pub static HOST_SAMPLE_CADENCE: Timer = Timer::operation(
+    "host.sample_cadence",
+    secs(10),
+    secs(120),
+    "only while a page looks at the host bar (its heartbeat within 45 s and the plugin on): wait to the next machine due, every 30 s, the open panel's host 10 s, one that did not answer 120 s; a heartbeat wakes it; nobody looking and every ssh is closed, no thread (DRAFT-aib-plugin-spec-v1 r3 §5, 9ad07 12-15)",
+);
+
 /// G4: one `gh` read for a trusted seat; at the limit it is killed.
 pub static GH_VIEW_WAIT: Timer = Timer::operation(
     "gh.view_wait",
@@ -720,6 +736,8 @@ pub static ALL: &[&Timer] = &[
     &SEAT_INPUT_WRITE_WAIT,
     &SEAT_SKILLS_WAIT,
     &HOSTS_PROBE_WAIT,
+    &HOST_SAMPLE_WAIT,
+    &HOST_SAMPLE_CADENCE,
     &ACCOUNT_KEY_LOGIN,
     &ACCOUNT_LOGOUT,
     &GH_VIEW_WAIT,
