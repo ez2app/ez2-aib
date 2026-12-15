@@ -613,11 +613,34 @@ pub fn snapshot_file_ok(p: &Path) -> bool {
 /// taken, the first account alone. The time of the snapshot when taken.
 pub fn take_parent_accounts(home: &Path) -> Option<u64> {
     let p = PathBuf::from(std::env::var_os(ENV_PARENT_ACCOUNTS)?);
-    let (parent, at, on, book) = read_snapshot(&p)?;
-    write_book(home, &taken_book(read_book(home), &book)).ok()?;
-    aib_plugin::set_switch(&aib_plugin::switches_file(home), PLUGIN, on).ok()?;
+    let (parent, at) = adopt_snapshot(home, &p)?;
     FROM_PARENT.set((parent, at)).ok()?;
     Some(at)
+}
+
+/// [`take_parent_accounts`] apart from the variable and the process-wide record: the snapshot
+/// at `p` read and written into `home`'s book and switch; `(parent home, at)` when taken.
+/// afb95 5ccccad3ae M1: a snapshot whose home is this very home (an aibd that is no preview,
+/// started with the variable by mistake) is never taken: its keys would be wiped from its own
+/// book, not by the owner and for good.
+pub fn adopt_snapshot(home: &Path, p: &Path) -> Option<(PathBuf, u64)> {
+    let (parent, at, on, book) = read_snapshot(p)?;
+    if same_home(&parent, home) {
+        tracing::warn!("preview accounts: the snapshot names this aibd's own home, not taken");
+        return None;
+    }
+    write_book(home, &taken_book(read_book(home), &book)).ok()?;
+    aib_plugin::set_switch(&aib_plugin::switches_file(home), PLUGIN, on).ok()?;
+    Some((parent, at))
+}
+
+/// Are `a` and `b` one folder (each canonicalized; one that cannot be read is taken as the same,
+/// so nothing is written)?
+fn same_home(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => true,
+    }
 }
 
 /// The preview's book after taking `parent`'s: the accounts, their order, names, browsers and
@@ -4797,6 +4820,39 @@ mod tests {
         crate::platform::write_private_file(&p, body(1, &dir.path().join("gone")).as_bytes())
             .unwrap();
         assert!(read_snapshot(&p).is_none(), "reason: missing_parent_read");
+        // afb95 M1: a snapshot naming this very home (here through a link to it) changes
+        // nothing; another home's is taken
+        let own = dir.path().join("own");
+        std::fs::create_dir_all(own.join("state/accounts")).unwrap();
+        let mine = Book {
+            accounts: vec![Account {
+                method: "api_key".into(),
+                ..acct("claude:k1", "K")
+            }],
+            ..Book::default()
+        };
+        write_book(&own, &mine).unwrap();
+        let before = std::fs::read(book_file(&own)).unwrap();
+        let own_link = dir.path().join("own-link");
+        std::os::unix::fs::symlink(&own, &own_link).unwrap();
+        crate::platform::write_private_file(&p, body(1, &own_link).as_bytes()).unwrap();
+        assert!(
+            adopt_snapshot(&own, &p).is_none(),
+            "reason: own_snapshot_taken"
+        );
+        assert_eq!(
+            std::fs::read(book_file(&own)).unwrap(),
+            before,
+            "reason: own_book_changed"
+        );
+        crate::platform::write_private_file(&p, body(1, &parent).as_bytes()).unwrap();
+        assert_eq!(adopt_snapshot(&own, &p).map(|x| x.1), Some(7));
+        assert_eq!(read_book(&own).accounts.len(), 1);
+        assert_eq!(
+            read_book(&own).accounts[0].id,
+            "claude:o1",
+            "reason: snapshot_not_taken"
+        );
     }
 
     /// A preview on its parent's accounts adds, removes and logs out none: the refusal comes

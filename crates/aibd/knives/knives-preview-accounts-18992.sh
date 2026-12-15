@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# PA1–PA14 (18992 12-15; DESIGN-usage-limit-relay §3, afb95 r1): a preview takes its parent's
+# PA1–PA16 (18992 12-15; DESIGN-usage-limit-relay §3, afb95 r1): a preview takes its parent's
 # OAuth accounts only (no key, nothing of the parent's seats), keeps its own seats across
 # restarts, opens the accounts in the parent's folders; the snapshot is read only as a plain
 # file of this user, owner-only, of its version, naming a parent folder that is there; a preview
@@ -47,4 +47,8 @@ file '    (parent.is_absolute() && parent.is_dir()).then_some((' '    (parent.is
 acts $'    if accounts_are_parents() {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(req) = asked_add(&mut body) else {' $'    if accounts_are_parents() && false {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some(req) = asked_add(&mut body) else {'
 acts $'    if accounts_are_parents() {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some((provider, id, ticket)) = asked_remove(&body) else {\n        return refuse(StatusCode::BAD_REQUEST, "bad_acct_remove");' $'    if accounts_are_parents() && false {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some((provider, id, ticket)) = asked_remove(&body) else {\n        return refuse(StatusCode::BAD_REQUEST, "bad_acct_remove");'
 acts $'    if accounts_are_parents() {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some((provider, id, ticket)) = asked_remove(&body) else {\n        return refuse(StatusCode::BAD_REQUEST, "bad_acct_logout");' $'    if accounts_are_parents() && false {\n        return refuse(StatusCode::FORBIDDEN, PREVIEW_PARENTS);\n    }\n    let Some((provider, id, ticket)) = asked_remove(&body) else {\n        return refuse(StatusCode::BAD_REQUEST, "bad_acct_logout");'
+# PA15 afb95 M1: a snapshot naming this very home taken (reason: own_snapshot_taken)
+file '    if same_home(&parent, home) {' '    if same_home(&parent, home) && false {'
+# PA16 the homes compared as written, a link to this home taken (reason: own_snapshot_taken)
+file '        (Ok(x), Ok(y)) => x == y,' '        (Ok(_), Ok(_)) => a == b,'
 echo "knives-preview-accounts: 全咬"
