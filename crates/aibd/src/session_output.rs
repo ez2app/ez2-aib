@@ -119,6 +119,11 @@ impl Sink {
     }
 
     fn line(&self, stream: &'static str, raw: &[u8], cut: bool) {
+        // DESIGN-seat-skills: the answer to aibd's own request is read there, never kept as
+        // output nor heard as the seat's words
+        if stream == "stdout" && crate::seat_skills::heard(&self.session, without_eol(raw)) {
+            return;
+        }
         if stream == "stdout" {
             // N-workspace usage: the numbers only, and even past the stored cap
             crate::usage::board().observe(&self.session, without_eol(raw), &now_rfc3339());

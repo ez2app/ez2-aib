@@ -135,6 +135,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::LOGOUT,
     crate::account_relay::USE,
     crate::account_relay::DISABLE,
+    crate::seat_skills::LIST,
     crate::account_relay::ENABLE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
@@ -1489,6 +1490,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::account_relay::use_act(st, body, by).await;
+        }
+        // a seat's own slash commands and skills (DESIGN-seat-skills): the built-in page only,
+        // never a user folder page (a description may name a project's path); read only
+        Some(crate::seat_skills::LIST) => {
+            let skills_to_a_user_page = held_as_user_page(&page).await;
+            if skills_to_a_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's skills are read from the built-in page only",
+                );
+            }
+            return Json(crate::seat_skills::list_body(&body)).into_response();
         }
         // an account stopped at once (Andy 12-15 緊急停用): it only lowers, so no fingerprint, but
         // the built-in page in this pairing only; used again: then the owner's fingerprint too

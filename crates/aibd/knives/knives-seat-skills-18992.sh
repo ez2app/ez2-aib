@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# SK1–SK9 (18992 12-15; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
+# skills are read from the answer to aibd's own initialize only, claude's internal and terminal
+# commands left out, a non-builtin one said custom; only a claude stream-json seat is asked; the
+# answer is never kept as output; the first text waits for it, never past its end.
+set -eu
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+K=crates/aibd/src/seat_skills.rs
+O=crates/aibd/src/session_output.rs
+# the test names written out: the knife contract reads only $1..$9
+read_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+  --expect-fail seat_skills::tests::a_seats_skills_are_read_from_aibds_own_request_only \
+  -- cargo test -p aibd --locked --lib seat_skills::tests::a_seats_skills_are_read_from_aibds_own_request_only; }
+wait_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail seat_skills::tests::the_answer_is_not_output_and_the_first_text_waits_for_it_only_so_long \
+  -- cargo test -p aibd --locked --lib seat_skills::tests::the_answer_is_not_output_and_the_first_text_waits_for_it_only_so_long; }
+# SK1 another request's answer read (reason: another_request_read)
+read_ '    if r.get("request_id").and_then(Value::as_str) != Some(REQUEST_ID) {' '    if r.get("request_id").and_then(Value::as_str) != Some(REQUEST_ID) && false {'
+# SK2 claude's internal commands listed (reason: listed_wrong)
+read_ '        && !name.starts_with("__")' '        && !name.starts_with("__-x")'
+# SK3 the terminal's own commands listed (reason: listed_wrong)
+read_ '        && !TERMINAL_ONLY.contains(&name)' '        && !TERMINAL_ONLY.contains(&"x")'
+# SK4 a user's or project's command said builtin (reason: custom_said_builtin)
+read_ '    let builtin = c.get("builtin").and_then(Value::as_bool) == Some(true);' '    let builtin = c.get("builtin").and_then(Value::as_bool) == Some(true) || true;'
+# SK5 another program asked (reason: codex_asked)
+read_ '    claude && stream' '    (claude || stream) && stream'
+# SK6 the answer kept as output (reason: answer_kept_as_output)
+wait_ "$O" $'        if stream == "stdout" && crate::seat_skills::heard(&self.session, without_eol(raw)) {\n            return;' $'        if stream == "stdout" && crate::seat_skills::heard(&self.session, without_eol(raw)) && false {\n            return;'
+# SK7 the first text waits on after the answer came (reason: waited_after_answer)
+wait_ "$K" '        while !self.answered() {' '        while !self.answered() || since.elapsed().as_secs() < 3 {'
+# SK8 the wait not measured from the start (reason: waits_past_its_end)
+wait_ "$K" '            .begin(Some(since + crate::timers::SEAT_SKILLS_WAIT.max_lifetime));' '            .begin(Some(Instant::now() + crate::timers::SEAT_SKILLS_WAIT.max_lifetime + (since - since)));'
+# SK9 the list not kept under the seat (reason: not_kept_for_seat)
+wait_ "$K" '            .insert(seat, (crate::sessions::now_rfc3339(), list));' '            .insert(seat + "-x", (crate::sessions::now_rfc3339(), list));'

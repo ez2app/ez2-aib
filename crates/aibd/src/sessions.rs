@@ -1199,6 +1199,9 @@ struct InputPipe {
     busy: std::sync::atomic::AtomicBool,
     /// S89-live-2: the session is `codex app-server`; texts go as its `turn/start`.
     codex: Option<Arc<crate::codex_wire::Codex>>,
+    /// DESIGN-seat-skills: a claude seat asked for its skills at its start: a text waits for
+    /// the answer, at most [`crate::timers::SEAT_SKILLS_WAIT`] from then.
+    skills: Option<(Arc<crate::seat_skills::Asked>, Instant)>,
 }
 
 /// Where [`Sessions::write_input`] put a text.
@@ -1681,6 +1684,11 @@ impl Sessions {
             };
             (id.clone(), e.input.clone().ok_or(InputError::NoInput)?)
         };
+        // DESIGN-seat-skills: not before the seat answered aibd's own first request (or its
+        // wait ended): the answer and the turn's lines never cross
+        if let Some((asked, since)) = &pipe.skills {
+            asked.wait(*since);
+        }
         if pipe.busy.swap(true, SeqCst) {
             return Err(InputError::Busy);
         }
@@ -2270,16 +2278,27 @@ impl Sessions {
             let persona = rec.seat_id.as_deref().and_then(|s| self.take_persona(s));
             crate::codex_wire::opening(&rec.cwd, persona.as_deref())
         });
+        // DESIGN-seat-skills: a claude seat in stream-json is asked its skills first, before
+        // any text (the pipe is not in `live` yet); its answer is read by session_output
+        let ask_skills = crate::seat_skills::asks(&spec.argv);
         let input = run.take_input().map(|mut w| {
             if let Some(o) = &opening {
                 if let Err(e) = w.write_all(o).and_then(|()| w.flush()) {
                     tracing::warn!(session = %id, error = %e, "codex opening not written");
                 }
             }
+            let skills = ask_skills
+                .then(|| {
+                    let l = crate::seat_skills::request_line();
+                    w.write_all(&l).and_then(|()| w.flush()).ok()?;
+                    Some((crate::seat_skills::begin(&id), Instant::now()))
+                })
+                .flatten();
             Arc::new(InputPipe {
                 w: Mutex::new(w),
                 busy: std::sync::atomic::AtomicBool::new(false),
                 codex: codex.clone(),
+                skills,
             })
         });
         let shutting = g.shutting;
