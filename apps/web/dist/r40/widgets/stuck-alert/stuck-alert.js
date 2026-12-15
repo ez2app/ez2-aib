@@ -48,8 +48,10 @@
   function mount(ctx) {
     let facts = new Map(), m = DEF, hosts, hostsAt = 0, asking = false;
     const shown = new Set();
+    let last = 0; // 最後一次 ctx.minute 給的時間;外掛不自己讀時鐘(規格 r6 §2.3,aeb5c 測試座)
     function run(now) {
-      now = now || Date.now();
+      if (now) last = now; now = last;
+      if (!now) return; // 分鐘計時還沒叫過(分頁藏著):先不畫
       if (hosts !== undefined && now - hostsAt >= 60000) hosts = undefined; // 測試機的狀態一分鐘內有效
       const seen = new Set(); let need = false;
       for (const [k, f] of facts) {
@@ -60,7 +62,7 @@
       for (const k of [...shown]) if (!seen.has(k)) { ctx.badge.clear(k); shown.delete(k); }
       if (need && !asking) {
         asking = true;
-        ctx.read('hosts@1').then((h) => { hosts = Array.isArray(h) ? h : []; }, () => { hosts = []; }).then(() => { hostsAt = Date.now(); asking = false; run(); });
+        ctx.read('hosts@1').then((h) => { hosts = Array.isArray(h) ? h : []; }, () => { hosts = []; }).then(() => { hostsAt = last; asking = false; run(); });
       }
     }
     ctx.settings.get().then((s) => { m = mins(s && s.minutes); run(); }, () => { /* 還沒接上:照預設 20 分 */ });

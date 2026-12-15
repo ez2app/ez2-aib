@@ -14461,7 +14461,7 @@ lateChecks.push((async () => {
     ok(r.inside === null && r.reply0 === null && r.idle === null && r.quiet?.level === 'alert' && r.quiet?.title === '25 分鐘沒有輸出' && r.lim?.level === 'alert' && /^撞到額度上限\(\d\d:\d\d\)$/.test(r.lim?.title)
       && r.fail?.title === '開不起來' && r.rcpt?.level === 'info' && r.rcpt?.title.includes('在等收據') && r.held?.title === '在用測試機「mac-a」,不算卡住' && r.queued?.title === '在排測試機「mac-a」,不算卡住'
       && r.need?.need === 'hosts' && r.reply?.level === 'warn' && r.reply?.title === '等別席回覆 21 分鐘' && lit.every((b) => b.title && b.glyph) && sx.__r40Stuck._t.mins(undefined) === 20 && sx.__r40Stuck._t.mins(3) === 20, 'reason: r40_stuck_judge ' + JSON.stringify(r));
-    ok(!/setInterval|setTimeout|requestAnimationFrame|fetch\s*\(|\/api\//.test(sa) && sa.includes("ctx.minute(run)") && sa.includes("ctx.subscribe('seat.watch@1'") && sa.includes("ctx.read('hosts@1')"), 'reason: r40_stuck_no_own_timer');
+    ok(!/setInterval|setTimeout|requestAnimationFrame|Date\.now|performance\.now|new Date\(\)|fetch\s*\(|\/api\//.test(sa) && sa.includes("ctx.minute(run)") && sa.includes("ctx.subscribe('seat.watch@1'") && sa.includes("ctx.read('hosts@1')"), 'reason: r40_stuck_no_own_timer');
     // 外框:只收第一方、角標當字放、同一頭像最多 2 個、樣子沒變不碰 DOM、外掛關著不出現
     const els = [], mk = (id) => { const e = { dataset: { r40bdg: id }, _h: '', hidden: true, n: 0 }; Object.defineProperty(e, 'innerHTML', { get: () => e._h, set: (v) => { e._h = v; e.n++; } }); els.push(e); return e; };
     const doc = { hidden: false, documentElement: { lang: 'zh-TW' }, head: { append: () => {} }, createElement: () => ({}), addEventListener: () => {}, querySelector: () => null, querySelectorAll: (q) => (q === '[data-r40bdg]' ? els : []) };

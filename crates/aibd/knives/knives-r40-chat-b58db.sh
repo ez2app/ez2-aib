@@ -476,3 +476,5 @@ k r40/widgets/stuck-alert/stuck-alert.js "ctx.badge.all(err ? {" "ctx.badge.all(
 k r40/widgets/r40-badge.js "if (M.has('*')) { out.push(M.get('*'));" "if (false) { out.push(M.get('*'));"
 # CK238 舊 aibd(404)也標讀不到(r40_stuck_unreadable)
 k r40/widgets/r40-badge.js "e.status === 404 ? null" "false ? null"
+# CK243 卡住提醒自己讀時鐘(r40_stuck_no_own_timer;規格 r6 §2.3,aeb5c 測試座)
+k r40/widgets/stuck-alert/stuck-alert.js "if (now) last = now; now = last;" "now = now || Date.now();"
