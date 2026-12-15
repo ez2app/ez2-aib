@@ -47,10 +47,28 @@ pub const LOW_NICE: i32 = 10;
 // `sys/resource.h` (public): `setiopolicy_np` is not in the libc crate
 const IOPOL_TYPE_DISK: libc::c_int = 0;
 const IOPOL_SCOPE_PROCESS: libc::c_int = 0;
-const IOPOL_THROTTLE: libc::c_int = 3;
+const IOPOL_DEFAULT: libc::c_int = 0;
+/// The disk IO policy [`Low::Nice`] starts a seat with (`IOPOL_THROTTLE`).
+pub const IO_THROTTLE: i32 = 3;
+const IOPOL_THROTTLE: libc::c_int = IO_THROTTLE;
 extern "C" {
     fn setiopolicy_np(iotype: libc::c_int, scope: libc::c_int, policy: libc::c_int)
         -> libc::c_int;
+    fn getiopolicy_np(iotype: libc::c_int, scope: libc::c_int) -> libc::c_int;
+}
+
+/// This process's own disk IO policy (`getiopolicy_np`; -1 when it cannot be read).
+pub fn io_policy_self() -> i32 {
+    // SAFETY: integers only, on this process.
+    unsafe { getiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS) }
+}
+
+/// This process's disk IO back to the default (afb95 REVIEW-rules-l1 M1: a guard a seat starts,
+/// such as sheetguard's PreToolUse hook with its 10 s, must not be throttled with the seat).
+/// The nice value stays: a user cannot raise it back.
+pub fn io_default_self() -> bool {
+    // SAFETY: integers only, on this process.
+    unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_DEFAULT) == 0 }
 }
 
 /// Makes `cmd`'s child start at `low` before it execs. A child that cannot be lowered still
