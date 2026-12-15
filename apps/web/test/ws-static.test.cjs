@@ -6968,7 +6968,7 @@ lateChecks.push((async () => {
       { id: 'codex:b', label: '工作', state: 'ok', usage: [{ window: '5h', tier: 'shared', used_pct: 5 }] },
       { id: 'codex:c', label: '備用<x>', state: 'limit', usage: [{ window: '5h', tier: 'shared', used_pct: 100, resets_at: nowS + 3600 }] }] }] };
     const r = X.achHtml('codex');
-    ok(r.startsWith('<div class="acpt">接力順序 ①→②→③ · 用到上限自動換下一個 · ') && r.includes('① 原本的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>') && r.includes('② 工作</span><span class="acplan unk">方案未知</span><span class="actag next">下一個</span>') && /③ 備用&lt;x&gt;<\/span><span class="acplan unk">方案未知<\/span><span class="actag full">上限 · \d\d:\d\d 恢復<\/span>/.test(r), 'reason: ah_relay ' + r.slice(0, 600));
+    ok(r.startsWith('<div class="acpt">接力順序 ①→②→③ · 用到上限自動換下一個 · ') && r.includes('① 原本的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>') && r.includes('② 工作</span><span class="acplan unk">方案未知</span><span class="actag next">下一個</span>') && /③ 備用&lt;x&gt;<\/span><span class="acplan unk">方案未知<\/span><span class="actag full">上限 · (\d{1,2}\/\d{1,2} )?\d\d:\d\d 恢復<\/span>/.test(r), 'reason: ah_relay ' + r.slice(0, 600));
     ok(r.includes('5 小時<span class="acsq hi"') && r.includes('<b>62%</b>') && r.includes('5 小時<span class="acsq full"') && r.includes('<b>100%</b>') && r.includes('卡片上的大條 = 使用中那個帳號的用量') && !r.includes('沒裝多帳號接力'), 'reason: ah_relay_numbers');
     box.S.acuOpen.codex = true; { const hx = X.aiLoginHtml(), cx = hx.slice(hx.indexOf('data-achov="codex"'), hx.indexOf('data-achov="gemini"'));
       ok(X.achRelayWord('codex') === '3 個帳號 · 使用中 ①' && cx.includes('<span class="acs">3 個帳號 · 使用中 ①</span>') && (cx.match(/<div class="armini"><div class="acmini"><span class="acmi(?: [a-z]+)?">5 小時<span class="acsq /g) || []).length === 3 && cx.includes('<span class="acsq full"'), 'reason: ah_open_relay_rows ' + (cx.match(/armini/g) || []).length + cx.slice(cx.indexOf('armini') - 50, cx.indexOf('armini') + 400)); }
@@ -14235,10 +14235,10 @@ lateChecks.push((async () => {
   const X = ctx.window.r40src, now = Math.floor(Date.now() / 1000);
   const D = (pin) => ({ providers: [{ provider: 'claude', accounts: [
     { id: 'claude:first', first: true, method: 'oauth', state: 'ok', usage: [{ name: 'seven_day', used_pct: 45 }] },
-    { id: 'claude:k1', method: 'api_key', label: 'K1', key_last4: '9f3a', state: 'ok', cap_usd: 50, spent_usd: 42 },
+    { id: 'claude:k1', method: 'api_key', label: 'K1', key_last4: '9f3a', state: 'ok', level: 'near', cap_usd: 50, spent_usd: 42 },
     { id: 'claude:o2', method: 'oauth', label: 'G', state: 'ok', limited_until: now + 3600 },
-    { id: 'claude:k2', method: 'api_key', label: 'K2', state: 'ok', spent_usd: 1 }] }],
-    seat_orders: pin || {}, seat_running: { seat_aaaaa0123456789a: 'claude:first', seat_bbbbb0123456789a: 'claude:k1', seat_ccccc0123456789a: 'claude:o2', seat_ddddd0123456789a: 'claude:k2' } });
+    { id: 'claude:k2', method: 'api_key', label: 'K2', state: 'ok', level: 'ok', spent_usd: 1 }] }],
+    seat_pinned: pin || {}, seat_running: { seat_aaaaa0123456789a: 'claude:first', seat_bbbbb0123456789a: 'claude:k1', seat_ccccc0123456789a: 'claude:o2', seat_ddddd0123456789a: 'claude:k2' } });
   X._set(D());
   const t = (id) => X.tag(id);
   ok(t('aaaaa').includes('class="r40src k-sub st-ok"') && t('bbbbb').includes('class="r40src k-key st-warn"') && t('ccccc').includes('class="r40src k-sub st-lim"') && t('seat_ddddd0123456789a').includes('class="r40src k-key st-ok"')
@@ -14246,12 +14246,16 @@ lateChecks.push((async () => {
   ok(/^<span class="r40src" data-r40src="zzzzz" hidden><\/span>$/.test(t('zzzzz')), 'reason: r40_src_unknown_hidden ' + t('zzzzz'));
   X._set({ providers: D().providers }); const noSR = t('aaaaa');
   ok(noSR.includes(' hidden>'), 'reason: r40_src_needs_seat_running ' + noSR);
-  // 指定 o2(到上限)但在跑 k2 = 暫用 → 警告色;指定 k2(能用)但在跑 first = 等下次重開，不是警告
-  X._set(D({ seat_ddddd0123456789a: { provider: 'claude', custom: ['claude:o2'] }, seat_aaaaa0123456789a: { provider: 'claude', custom: ['claude:k2'] } }));
-  const away = t('ddddd'), wait = t('aaaaa');
-  ok(away.includes('st-warn') && away.includes('指定的「G」到上限 · ') && away.includes('照順序暫用這一組') && wait.includes('st-ok') && wait.includes('已指定「K2」,這一席下次重開時換過去'), 'reason: r40_src_pinned_away ' + away + wait);
-  ok(JSON.stringify(X._pin.act('seat_a', 'claude:k2')) === '["seat_acct_order",{"seat_id":"seat_a","ids":["claude:k2"]}]' && JSON.stringify(X._pin.act('seat_a', '')) === '["seat_acct_order",{"seat_id":"seat_a","ids":null}]'
-    && X._pin.get({ seat_pinned: { s: 'claude:k1' }, seat_orders: { s: { custom: ['claude:k2'] } } }, 's') === 'claude:k1' && !X._pin.can({ providers: [] }), 'reason: r40_src_pin_act');
+  // 照 aibd 的 seat_pinned state(18992 7c5dae45fc):pin_full = 暫用 → 警告色;pin_next_start = 等下次重開，不是警告;pin_gone = 警告;on_pin = 正常
+  X._set(D({ seat_ddddd0123456789a: { id: 'claude:o2', label: 'G', state: 'pin_full' }, seat_aaaaa0123456789a: { id: 'claude:k2', label: 'K2', state: 'pin_next_start' }, seat_ccccc0123456789a: { id: 'claude:zz', label: '舊的', state: 'pin_gone' }, seat_bbbbb0123456789a: { id: 'claude:k1', label: 'K1', state: 'on_pin' } }));
+  const away = t('ddddd'), wait = t('aaaaa'), gone = t('ccccc'), on = t('bbbbb');
+  ok(away.includes('st-warn') && away.includes('指定的「G」到上限 · ') && away.includes('照順序暫用這一組') && wait.includes('st-ok') && wait.includes('已指定「K2」,這一席下次重開時換過去')
+    && gone.includes('指定的「舊的」已經刪掉') && on.includes('這一席指定用這一組') && on.includes('st-warn'), 'reason: r40_src_pinned_away ' + away + wait + gone + on);
+  ok(JSON.stringify(X._pin.act('seat_a', 'claude:k2')) === '["seat_acct_pin",{"seat_id":"seat_a","id":"claude:k2"}]' && JSON.stringify(X._pin.act('seat_a', '')) === '["seat_acct_pin",{"seat_id":"seat_a","id":null}]'
+    && X._pin.get({ seat_pinned: { s: { id: 'claude:k1', state: 'on_pin' } }, seat_orders: { s: { custom: ['claude:k2'] } } }, 's').id === 'claude:k1' && !X._pin.can({ providers: [], seat_orders: {} }) && !sc.includes("'seat_acct_order'"), 'reason: r40_src_pin_act');
+  // level:aibd 說 full 就算到上限(就算 state 還是 ok)
+  X._set(Object.assign(D(), { providers: [{ provider: 'claude', accounts: [{ id: 'claude:first', first: true, method: 'oauth', state: 'ok', level: 'full' }] }] }));
+  ok(t('aaaaa').includes('st-lim'), 'reason: r40_src_level ' + t('aaaaa'));
   // 小標的點擊在捕獲階段吃掉(頭像的單擊 / 雙擊不收到)
   let stop = 0; const ev = (type, hit) => ({ type, target: { closest: () => (hit ? { hidden: false, dataset: { r40src: 'aaaaa' } } : null) }, preventDefault() {}, stopImmediatePropagation() { stop++; } });
   for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) { if (W[k]) W[k](ev(k, true)); if (W[k]) W[k](ev(k, false)); }
