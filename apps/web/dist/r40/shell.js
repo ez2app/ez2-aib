@@ -154,7 +154,7 @@ const AF={id:'aiflow',t:'AI 開發流程外掛',kids:r40data.flowTree()},CO=['�
 /* r40-split S6:品牌圖移到 brands.css */
 let SDS=false;try{SDS=!!localStorage.getItem('aib.r40.sd')}catch(e){}const SD={w:340,min:innerWidth<=900,open:['p:aiflow'],tab:'all'};try{Object.assign(SD,JSON.parse(localStorage.getItem('aib.r40.sd')||'{}'))}catch(e){}SD.o=new Set(SD.open);SD.o.delete('p:');const ngK=k=>k==='p:'?'x:':/^p:[^/]+$/.test(k)&&!k.startsWith('p:c:')?'x'+k:'',opG=k=>{const n=ngK(k);n?SD.o.delete(n):SD.o.add(k)},shG=k=>{const n=ngK(k);return n?!SD.o.has(n):SD.o.has(k)};
 let PO=false;const sm=()=>innerWidth<=640,mn=()=>sm()?!PO:SD.min;matchMedia('(max-width:640px)').addEventListener('change',()=>{PO=false;if(S&&S.v==='main')draw()});
-const sdKeep=()=>{try{localStorage.setItem('aib.r40.sd',JSON.stringify({w:SD.wt,pw:SD.pw,min:SD.min,open:[...SD.o],tab:SD.tab,nm:SD.nm,ord:SD.ord,pin:[...SD.pin],cat:SD.cat,in:SD.in,tb:SD.tb,at:SD.at}))}catch(e){}};
+const sdKeep=()=>{try{localStorage.setItem('aib.r40.sd',JSON.stringify({w:SD.wt,pw:SD.pw,min:SD.min,open:[...SD.o],tab:SD.tab,nm:SD.nm,ord:SD.ord,pin:[...SD.pin],cat:[],in:{},tb:SD.tb,at:SD.at}))}catch(e){}window.r40fold&&window.r40fold.kick()};
 const slv=n=>n.c?n.c.flatMap(slv):[n],lvs=p=>(p.kids||[]).flatMap(slv),dn=n=>n.s.filter(x=>x===2).length,pc=L=>L.length?Math.round(L.reduce((a,x)=>a+dn(x),0)/L.length*10):0,stt=n=>n.g!=null?'go':dn(n)===10?'ok':n.s.some(x=>x)?'half':'no';
 const SF=[['all','全部'],['go','正在做'],['half','做到一半'],['ok','做完'],['no','還沒']];
 /* ---------- 左側欄:每一層都能收合、改名、拖曳排順序、置頂 ---------- */

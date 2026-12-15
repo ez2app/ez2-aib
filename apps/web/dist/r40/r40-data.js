@@ -101,6 +101,10 @@
   }, true);
 
   function startShell() {
+    // 分類夾接 AIB(r40-fold.js)先載,shell.js 一存 SD 就叫得到 r40fold.kick
+    const f = document.createElement('script');
+    f.src = 'r40-fold.js';
+    document.body.append(f);
     const s = document.createElement('script');
     s.src = 'shell.js';
     s.onload = () => { try { afterShell(); } catch (e) { console.error('r40 afterShell', e); } };
@@ -160,6 +164,8 @@
     // 已經在 AIB 首頁配對過才會走到這裡:r40b 的模擬指紋登入跳過,直接進主畫面
     if (S && S.v === 'login') { S.v = 'main'; S.msg = ''; last = Date.now(); draw(); }
     // aeb5c VERIFY-r40-0 M1:已經在跑(running / pending)的席算「開了」,第一次進、重新載入都一樣(r40b 原檔開 #talk 就看到開著的席)
+    // 分類夾:讀寫都走 AIB(DESIGN-分類夾正式版 r2);AIB 沒有 folder_put 就只有「全部」
+    if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {
       if (!x.on || S.open.some((o) => o.code === x.id)) continue;

@@ -5,5 +5,6 @@
 /* 9ad07 12-15:r40b 的預覽工具列(.bar)產品不用,原本留給它的 54px 讓給畫面(往下延伸) */
 :root{--bar:0px}
 /* 開席失敗(9ad07 12-15 急件):那一位的小點變紅 */
+html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 [data-r="bad"]{--c:var(--red,#ee8078);color:var(--red,#ee8078)}
 .nt.bad b:before{background:var(--red,#ee8078)}

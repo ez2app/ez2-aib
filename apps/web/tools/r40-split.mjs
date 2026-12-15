@@ -128,6 +128,8 @@ for (const [k, [key, what, add]] of Object.entries(LBX)) {
 { const m = js.match(/const LBH=\[\[.*?\]\]\];/); if (!m || js.split(m[0]).length !== 2) { console.error('S20d:LBH 不是剛好一處'); process.exit(1); } js = js.replace(m[0], () => 'const LBH=[]; /* S20d:r40b 的示範主機(含「linmini 連不上」那個驚嘆號)不放 */'); }
 js = once(js, '面板內容全部是示範資料;正式版:', '面板內容(r40b 是示範資料)產品先標還沒接上(S20);正式版:', 'S20c');
 if (/示範資料:|demo">示範/.test(js)) { console.error('S20:還有「示範資料」'); process.exit(1); }
+// S22(9ad07 12-15 分類夾讀寫同批):夾、放置不再存在瀏覽器(DESIGN 分類夾正式版 r2 §4),AIB 是唯一的一份;每次存 SD 就叫 r40fold 對一次
+js = once(js, "pin:[...SD.pin],cat:SD.cat,in:SD.in,tb:SD.tb,at:SD.at}))}catch(e){}};", "pin:[...SD.pin],cat:[],in:{},tb:SD.tb,at:SD.at}))}catch(e){}window.r40fold&&window.r40fold.kick()};", 'S22');
 // S21(9ad07 G4/G10 外框去假):排程清單、上方外掛頁、外掛清單、佈景、新增語系裡 r40b 的示範內容 → 還沒接上
 { const m = js.match(/const JOBS=\[\{.*?\}\];/); if (!m || js.split(m[0]).length !== 2) { console.error('S21a:JOBS 不是剛好一處'); process.exit(1); } js = js.replace(m[0], () => 'const JOBS=[]; /* S21a:r40b 的示範排程不放;正式版接排程外掛 */'); }
 js = once(js, "a==='sched'?'示範內容:AI 排程外掛還沒做好,先看位子和樣子':`示範內容:以後的外掛會把「${ti().n}」放在這裡`", "a==='sched'?`${r40data.todo('sched')} 排程:這個功能還沒接上`:`${r40data.todo('plug.page')} 「${esc(ti().n)}」:這個功能還沒接上`", 'S21b');
