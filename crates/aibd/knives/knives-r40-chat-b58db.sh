@@ -442,3 +442,9 @@ k r40/r40-set.js "if (!c || !rd || (r.level === 'off') !== (n === null)) return 
 k r40/r40-set.js "esc(TLW.keep.replace('{c}'" "esc(''.replace('{c}'"
 # CK221 AI 互傳上限送不認得的檔位(r40_set_talk_limit)
 k r40/r40-set.js "if (TL.busy || !has(TL_SET) || !TL_LV.includes(level)) return;" "if (TL.busy || !has(TL_SET)) return;"
+# CK222 結束 AIB 沒先開警告窗就送(r40_set_quit;舊頁 aqGo 要先看過說明)
+k r40/r40-set.js "if (Q.busy || !Q.ask || !has(AQ_ACT)) return;" "if (Q.busy || !has(AQ_ACT)) return;"
+# CK223 結束 AIB 沒收到回答也說「已結束」並關頁(r40_set_quit;要寫「可能已經結束」、不關頁)
+k r40/r40-set.js "if (done) aqEnd(false, false); else if (lost) aqEnd(false, true);" "if (done || lost) aqEnd(false, false);"
+# CK224 結束後沒告訴同一台其他 AIB 分頁(r40_set_quit)
+k r40/r40-set.js "if (!fromOther && typeof BroadcastChannel === 'function')" "if (false && typeof BroadcastChannel === 'function')"

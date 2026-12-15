@@ -13468,7 +13468,8 @@ lateChecks.push((async () => {
   { const dir = path.join(__dirname, '../dist/r40'), L = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]);
     let star = 0, sends = 0, calls = 0, bad = [];
     for (const [f, t] of L) {
-      calls += (t.match(/postMessage\(/g) || []).length;
+      // BroadcastChannel 只在同源的分頁之間(規格如此,不收 targetOrigin):r40-set 結束 AIB 告訴同一台其他 AIB 分頁,不算視窗的 postMessage
+      calls += (t.match(/postMessage\(/g) || []).length - (t.match(/new BroadcastChannel\('aib-quit'\)\.postMessage\(/g) || []).length;
       star += (t.match(/postMessage\([^;]*?,\s*'\*'\)/g) || []).length;
       sends += (t.match(/postMessage\([^;]*?,\s*location\.origin\)/g) || []).length;
       const heads = (t.match(/addEventListener\(\s*'message'/g) || []).length;
@@ -14378,6 +14379,21 @@ lateChecks.push((async () => {
     tl = { level: 'off', seat_per_hour: 30, cabin_per_hour: 200, round_limit: 40 }; await c.T.tlLoad(); const t2 = c.T.tlHtml();
     ok(t0.includes('<h2>AI 互傳上限</h2><p>目前:每位夥伴一小時最多傳 30 封。</p>') && t0.includes('data-r40tlset="standard" aria-pressed="true" disabled>標準') && t0.includes('data-r40tlset="off" aria-pressed="false">關閉') && t0.includes('整艙一小時合計 200 封會先停,兩位夥伴來回 40 輪')
       && c.owned.length === 1 && c.owned[0] === 'talk_limit_set {"level":"off"}' && t1.includes('目前:不限每位夥伴一小時的封數。') && t1.includes('已改好。') && t2.includes('讀不到目前的設定。') && !t2.includes('<button'), 'reason: r40_set_talk_limit ' + t0 + t1);
+    // 結束 AIB:第一下只開警告窗;確定才送 aib_quit(r40owner.act);quitting ⇒ 整頁換靜態卡、廣播給其他分頁;沒收到回答 ⇒「可能已經結束」;page_only 照寫
+    const aqMk = (answer) => { const over = { innerHTML: '', querySelector: () => null }, body = { innerHTML: 'old' }, posted = [], owned = [];
+      const bx = { document: { getElementById: (i) => (i === 'over' ? over : null), addEventListener: () => {}, querySelector: () => null, body, title: '' }, Promise, String, Array, Object, JSON, Date, Error, Math, Number,
+        setTimeout: () => 0, clearTimeout: () => {}, clearInterval: () => {}, BroadcastChannel: function () { this.postMessage = (m) => posted.push(m); }, S: { open: [{ st: 'ok' }, { st: 'ok' }, { st: 'wait' }] } };
+      bx.window = bx; bx.close = () => posted.push('close'); bx.r40owner = { act: async (t, b) => { owned.push(t); return answer(); }, said: () => '' };
+      vm.createContext(bx); vm.runInContext(ss, bx); bx.r40set.init({ act: async () => ({}), ver: () => ({ version: '2.0.9', log_file: '/x/aibd.log', capabilities: { acts: ['aib_quit'] } }) }); return { T: bx.r40set._t, over, body, posted, owned, bx }; };
+    const q1 = aqMk(() => ({ quitting: true })); const s0 = q1.T.aqHtml(); await q1.T.aqGo(); const sent0 = q1.owned.length; // 沒先開警告窗不送
+    const q2 = aqMk(() => ({ quitting: true })); q2.T.Q.ask = true; await q2.T.aqGo();
+    const q3 = aqMk(() => { throw new TypeError('Failed to fetch'); }); q3.T.Q.ask = true; await q3.T.aqGo();
+    const q4 = aqMk(() => { const e = new Error('page_only'); e.code = 'page_only'; e.status = 403; throw e; }); q4.T.Q.ask = true; await q4.T.aqGo();
+    ok(s0.includes('<h2>AIB 狀態</h2>') && s0.includes('● 執行中</span> · 版本 2.0.9 · 紀錄檔:/x/aibd.log') && s0.includes('data-r40aqask>結束 AIB') && sent0 === 0
+      && q2.owned[0] === 'aib_quit' && q2.body.innerHTML.includes('<h1>AIB 已結束</h1>') && q2.posted.includes('quit') && q2.posted.includes('close')
+      && q3.body.innerHTML.includes('<h1>AIB 可能已經結束</h1>') && q3.posted.includes('maybe') && !q3.posted.includes('close')
+      && q4.body.innerHTML === 'old' && q4.T.aqHtml().includes('沒結束成:只有這台電腦上的 AIB 內建頁面能結束 AIB'), 'reason: r40_set_quit ' + JSON.stringify([q2.owned, q2.posted, q3.posted, q4.body.innerHTML]));
+    ok(ss.includes("box.innerHTML = `<div class=\"ov\"><div class=\"sys\" data-r40aqdlg role=\"alertdialog\"") && ss.includes("if (t.hasAttribute('data-r40aqask')) { if (!Q.busy) { Q.ask = true; Q.err = ''; aqDlg(); } return; }") && ss.includes('這個 AIB 頁面也會關閉。') && ss.includes('現在有 {x} 位夥伴在跑,會一起停。'), 'reason: r40_set_quit_two_steps');
     ok(sp.includes("'S32'") && sh.includes("完全權限</button></div></section>${window.r40set?window.r40set.html():''}</div></div></div>`;") && !/localStorage|sessionStorage/.test(ss) && !/\bfetch\s*\(/.test(ss), 'reason: r40_set_wiring'); }
   // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
   { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');

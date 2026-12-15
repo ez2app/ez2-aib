@@ -1,4 +1,4 @@
-// r40 頂列「設定」頁下半:本人確認方式、自動接續上限、AI 互傳上限(b58db 12-16;9ad07 派工:舊頁 ⚙️ 設定有、新畫面還沒有的幾塊搬過來,39ac5 實開對過)
+// r40 頂列「設定」頁下半:本人確認方式、自動接續上限、AI 互傳上限、AIB 狀態與結束 AIB(b58db 12-16;9ad07 派工:舊頁 ⚙️ 設定有、新畫面還沒有的幾塊搬過來,39ac5 實開對過)
 // 畫法:shell.js 的 set() 最後叫 r40set.html()(r40-split S32);資料變了只換 #r40set 這一塊,不叫整頁重畫。
 // 讀寫照舊頁 ws.js 那幾塊(同一組 act、同一套判斷),不新增後端;改設定一律走 r40owner.act(aibd 要本人驗證就跳 r40 的確認窗)。
 // 能不能做由 aibd 判:只收這台內建頁的本配對,其他頁回 page_only ⇒ 照寫「只能在這台 AIB 自己的頁面改」。aibd 沒有那個 act ⇒ 那一塊不畫。
@@ -127,8 +127,81 @@
     TL.busy = false; repaint();
   }
 
+  /* ---------- AIB 狀態與結束 AIB(ws.js aqHtml / aqGo / aqEnd / aqHeard;ebab8 12-03,aibd 08de5 act aib_quit 回 202 {quitting:true}) ---------- */
+  // 會把所有席一起停 ⇒ 先按「結束 AIB」只開警告窗(Andy 12-03 23:50:頁面自己的窗,說完 AIB 停、夥伴中斷、這一頁也會關、要再開按捷徑),再按「確定結束」才送;
+  // 能不能結束由 aibd 判(只收這台內建頁的已確認配對,要本人驗證就跳 r40 的確認窗)。狀態只寫頁面讀得到的:執行中、版本、紀錄檔名
+  const AQ_ACT = 'aib_quit';
+  const AQW = {
+    odd: '回答不對,AIB 可能還在跑;重新整理頁面看看', title: 'AIB 狀態', run: '執行中', ver: '版本 {x}', log: '紀錄檔:AIB 資料夾裡的 aibd.log', logAt: '紀錄檔:{x}', quit: '結束 AIB',
+    ask: 'AIB 會停止,所有正在進行的夥伴都會中斷。', askN: '現在有 {x} 位夥伴在跑,會一起停。', askAgain: '要再開,按桌面上的 AIB 捷徑。確定要結束嗎?', sure: '確定結束', no: '取消',
+    busy: '正在結束…', fail: '沒結束成:', pageOnly: '只有這台電腦上的 AIB 內建頁面能結束 AIB', askTitle: '要結束 AIB 嗎?', askPage: '這個 AIB 頁面也會關閉。',
+    endTitle: 'AIB 已結束', endBody: '可以關掉這個分頁;要再開請按桌面上的 AIB 捷徑。', maybeTitle: 'AIB 可能已經結束', maybeBody: '送出後沒收到回答。重新整理頁面看看;要再開請按桌面上的 AIB 捷徑。',
+  };
+  const aqW = (k, x) => (x === undefined ? AQW[k] : AQW[k].replace('{x}', String(x)));
+  const Q = { ask: false, busy: false, err: '', ended: false, heard: null };
+  // 開著的夥伴:外框 S.open 裡開好的(r40 左欄「AI 在做什麼」同一份)
+  const running = () => { try { return S.open.filter((o) => o.st === 'ok').length; } catch (e) { return 0; } }; // eslint-disable-line no-undef
+  function aqHtml() {
+    if (!has(AQ_ACT)) return '';
+    const V = (ST.ver && ST.ver()) || {};
+    const v = typeof V.version === 'string' && /^[0-9A-Za-z.+_-]{1,40}$/.test(V.version) ? V.version : '';
+    const lf = typeof V.log_file === 'string' && V.log_file.length <= 300 && !/[\u0000-\u001f]/.test(V.log_file) ? V.log_file : '';
+    const st = `<span class="r40aqrun">● ${esc(aqW('run'))}</span>${v ? ' · ' + esc(aqW('ver', v)) : ''} · ${esc(lf ? aqW('logAt', lf) : aqW('log'))}`;
+    const b = Q.busy ? `<button type="button" class="s" disabled>${esc(aqW('busy'))}</button>` : `<button type="button" class="s" data-r40aqask>${esc(aqW('quit'))}</button>`;
+    return sec('r40aq', aqW('title'), `<p class="dim">${st}</p><div class="seg">${b}</div>${Q.err ? msgHtml({ bad: true, text: aqW('fail') + Q.err }) : ''}`);
+  }
+  const $o = () => document.getElementById('over');
+  function aqDlg() {
+    const box = $o(); if (!box) return;
+    if (!Q.ask || Q.busy) { if (box.querySelector('[data-r40aqdlg]')) box.innerHTML = ''; return; }
+    const n = running();
+    box.innerHTML = `<div class="ov"><div class="sys" data-r40aqdlg role="alertdialog" aria-modal="true" aria-labelledby="r40aqt"><h2 id="r40aqt">${esc(aqW('askTitle'))}</h2><p>${esc(aqW('ask'))}${n ? esc(aqW('askN', n)) : ''}</p><p><b>${esc(aqW('askPage'))}</b></p><p>${esc(aqW('askAgain'))}</p>`
+      + `<div class="acts"><button type="button" class="s" data-r40aqno>${esc(aqW('no'))}</button><button type="button" class="s red" data-r40aqgo>${esc(aqW('sure'))}</button></div></div></div>`;
+    const c = box.querySelector('[data-r40aqno]'); if (c) c.focus();
+  }
+  async function aqGo() {
+    if (Q.busy || !Q.ask || !has(AQ_ACT)) return; // 沒先看過警告不送
+    Q.busy = true; Q.ask = false; Q.err = ''; aqDlg(); repaint();
+    let done = false, lost = false;
+    try { const r = await own(AQ_ACT, {}, '結束 AIB'); if (r && r.quitting === true) done = true; else Q.err = aqW('odd'); }
+    catch (e) { lost = !(e && (e.status || e.code)); Q.err = lost ? '' : codeOf(e) === 'page_only' ? aqW('pageOnly') : said(e) || codeOf(e) || '連不上'; } // 送出後沒收到回答(連線斷)= 可能已經結束
+    Q.busy = false; repaint();
+    if (done) aqEnd(false, false); else if (lost) aqEnd(false, true);
+  }
+  // 結束之後:整頁換成一張靜態卡(不留能按的舊畫面、停掉這一頁的計時、不再連 AIB),再試著關分頁;同一台開著的其他 AIB 分頁經 BroadcastChannel 收到後自己確認
+  // maybe = 送出後沒收到回答:照實寫「可能已經結束」、不關頁
+  function aqEnd(fromOther, maybe) {
+    if (Q.ended) return; Q.ended = true; Q.ask = false;
+    if (!fromOther && typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').postMessage(maybe ? 'maybe' : 'quit'); } catch (e) { /* 沒有就只關這一頁 */ } }
+    let top = 0; try { top = setTimeout(() => {}, 0); } catch (e) { top = 0; }
+    for (let i = top; i > 0; i--) { clearTimeout(i); clearInterval(i); } // 這一頁自己的計時器編號(CSP 只載我們自己的檔)
+    // 不改寫 window.fetch,r40 的規矩是不蓋它;計時器已停、畫面已換,舊畫面的程式不會再被叫
+    const tk = maybe ? 'maybeTitle' : 'endTitle', bk = maybe ? 'maybeBody' : 'endBody';
+    try { document.title = aqW(tk); } catch (e) { /* 標題不擋 */ }
+    document.body.innerHTML = `<main class="r40aqend" role="status"><h1>${esc(aqW(tk))}</h1><p>${esc(aqW(bk))}</p></main>`;
+    if (!maybe) { try { window.close(); } catch (e) { /* 關不掉就留靜態卡 */ } }
+  }
+  // 別的分頁說結束了:先問 AIB 還在不在(health,每秒一次、最多 15 秒);連不上才換卡;說 quitting = 正在收尾,繼續等;答得到又沒說 quitting = 沒在結束,照舊
+  async function aqHeard(kind) {
+    if (Q.ended) return; if (Q.heard !== 'quit') Q.heard = kind;
+    const f = window.fetch;
+    for (let i = 0; i < 15; i++) {
+      let up = false, winding = false;
+      try { const r = await f('/api/v1/health', { cache: 'no-store', credentials: 'omit' }); up = !!(r && r.ok); if (up) { try { const j = await r.json(); winding = !!(j && j.quitting === true); } catch (e) { winding = false; } } } catch (e) { up = false; }
+      if (!up) { aqEnd(true, kind === 'maybe'); return; }
+      if (!winding) { Q.heard = null; return; }
+      await new Promise((res) => setTimeout(res, 1000));
+    }
+  }
+  if (typeof BroadcastChannel === 'function') { try { new BroadcastChannel('aib-quit').onmessage = (m) => { if (m && (m.data === 'quit' || m.data === 'maybe')) aqHeard(m.data); }; } catch (e) { /* 舊瀏覽器:斷線時照舊 */ } }
+  document.addEventListener('keydown', (e) => {
+    const d = document.querySelector('[data-r40aqdlg]'); if (!d || !Q.ask) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); Q.ask = false; aqDlg(); return; }
+    if (e.key === 'Tab') { const b = [...d.querySelectorAll('button')]; if (!b.length) return; const i = b.indexOf(document.activeElement), j = e.shiftKey ? (i <= 0 ? b.length - 1 : i - 1) : (i < 0 || i >= b.length - 1 ? 0 : i + 1); e.preventDefault(); b[j].focus(); }
+  }, true);
+
   /* ---------- 畫 / 讀 ---------- */
-  const body = () => omHtml() + naHtml() + tlHtml();
+  const body = () => omHtml() + naHtml() + tlHtml() + aqHtml();
   function html() {
     if (Date.now() - ST.at > 30000) load(); // 打開設定頁才讀;30 秒內不重讀
     return `<div id="r40set">${body()}</div>`;
@@ -142,7 +215,10 @@
     return loading;
   }
   document.addEventListener('click', (e) => {
-    const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset],#r40set [data-r40naon],#r40set [data-r40naset],#r40set [data-r40tlset]'); if (!t) return;
+    const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset],#r40set [data-r40naon],#r40set [data-r40naset],#r40set [data-r40tlset],#r40set [data-r40aqask],[data-r40aqdlg] [data-r40aqno],[data-r40aqdlg] [data-r40aqgo]'); if (!t) return;
+    if (t.hasAttribute('data-r40aqask')) { if (!Q.busy) { Q.ask = true; Q.err = ''; aqDlg(); } return; } // 結束 AIB 第一下:只開警告窗
+    if (t.hasAttribute('data-r40aqno')) { Q.ask = false; aqDlg(); return; }
+    if (t.hasAttribute('data-r40aqgo')) { aqGo(); return; }
     if (t.hasAttribute('data-r40tlset')) { tlSet(t.getAttribute('data-r40tlset')); return; } // AI 互傳上限:按一檔就送
     // 自動接續上限:開 = 用記得的次數(沒有就 5);關 = 0;次數改完按「改成這個次數」才送(打字中不送)
     if (t.hasAttribute('data-r40naon')) { naSet(t.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; }
@@ -151,6 +227,6 @@
     if (t.hasAttribute('data-r40omno')) { O.ask = false; repaint(); return; }
     omSet(t.getAttribute('data-r40omset'));
   });
-  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, ST } };
+  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, Q, aqHtml, aqGo, aqEnd, aqHeard, ST } };
   if (typeof window.__r40setHook === 'function') window.__r40setHook();
 })();
