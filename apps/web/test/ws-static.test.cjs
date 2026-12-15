@@ -14323,6 +14323,18 @@ lateChecks.push((async () => {
   ok(g.includes('${T&&T.length?`<h5>') && g.includes('${REC&&REC.live?`從 ${REC.at} 開始量') && g.includes("<span>${n<62?REC.at+' 開始量':'10 分鐘前'}</span>"), 'reason: r40_gauge_demo_words');
   ok(cd.includes("sessionStorage.setItem(RES_KEY,") && cd.includes('while (L.length && L[0][0] < cut) L.shift();'), 'reason: r40_gauge_ring');
 }
+// r40 曲線面板(39ac5 12-15,9ad07 q_8eb13 / q_63948;r40-chat C29):讀不到的分頁不掛、「每 N 秒」照資料真的間隔、熱度改叫溫度
+{
+  const g = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-gauge13.js'), 'utf8');
+  const evSrc = (g.match(/\nconst ev=\(k\)=>\{[^\n]*\};/) || [''])[0];
+  const M = { cpu: { ev: 2 }, mem: { ev: 10 }, disk: { ev: 60 }, temp: { ev: 10 } };
+  const run = (REC, k) => vm.runInNewContext(evSrc + '\nev(' + JSON.stringify(k) + ')', { REC, M });
+  const live = { live: true, cpu: [[100, 5], [110, 6]], mem: [[100, 40]], disk: [[100, 1, 2], [110, 1, 2]], temp: [] };
+  const got = [run(live, 'cpu'), run(live, 'mem'), run(live, 'disk'), run(live, 'temp'), run({ live: false, cpu: [[0, 1], [10, 2]] }, 'cpu'), run(null, 'cpu')];
+  ok(evSrc && JSON.stringify(got) === '[10,10,60,10,2,2]', 'reason: r40_gauge_interval_from_data ' + JSON.stringify(got));
+  ok(g.includes('<footer>每 ${ev(k)} 秒一個新數字') && !g.includes('每 ${m.ev} 秒') && g.includes('due[k]=c+(slow?Math.max(10,ev(k)):ev(k))*1000') && g.includes('at(k,c-(N-1-i)*ev(k)));due[k]=Date.now()+ev(k)*1000'), 'reason: r40_gauge_interval_used');
+  ok(g.includes('<nav>${K.filter((x)=>H[x]||x===k).map((x)=>`<button data-gt=') && g.includes("temp:{n:'溫度',") && !g.includes('熱度'), 'reason: r40_gauge_tabs_and_name');
+}
 // 帳號接力每組展開就看得到「刪除」(Andy 12-15 via 9ad07):r40 AI 登入那一份;主帳號沒有;先確認窗、按刪除才送 acct_remove
 lateChecks.push((async () => {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

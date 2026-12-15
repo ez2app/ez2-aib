@@ -209,6 +209,12 @@ k chat.css "px 16px 12px;border:2px solid var(--gold3)" "px 16px 12px;border:2px
 k shell.css ".head .tab[aria-selected=true]{background:linear-gradient(var(--gold-hi),var(--gold-lo))" ".head .tab[aria-selected=true]{background:linear-gradient(#f3cb55,#dfac2c)"
 # RS96 收合鈕的三角又寫死黃色(r40_regen_equals_dist 先咬;r40_gold_vars_more)
 k chat.css "border:6px solid transparent;border-bottom:7px solid var(--gold-arrow);" "border:6px solid transparent;border-bottom:7px solid #f3c64b;"
+# RS97 曲線面板頁尾又寫 r40b 的取點間隔(CPU 說每 2 秒,其實 10 秒才問一次)(r40_regen_equals_dist 先咬;r40_gauge_interval_used)
+k chat-gauge13.js '<footer>每 ${ev(k)} 秒一個新數字' '<footer>每 ${m.ev} 秒一個新數字'
+# RS98 曲線面板頂上又列讀不到的分頁(r40_regen_equals_dist 先咬;r40_gauge_tabs_and_name)
+k chat-gauge13.js '<nav>${K.filter((x)=>H[x]||x===k).map(' '<nav>${K.map('
+# RS99 溫度又叫熱度(r40_regen_equals_dist 先咬;r40_gauge_tabs_and_name)
+k chat-gauge13.js "temp:{n:'溫度'," "temp:{n:'熱度',"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

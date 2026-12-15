@@ -125,6 +125,17 @@ for (const [name, f] of JS) {
     s = once(s, "${T?`<h5>", "${T&&T.length?`<h5>", 'C26f');
     s = once(s, "<footer>每 ${m.ev} 秒一個新數字 · 看不到這個畫面時不量<br>預覽播的是這台 Mac 今天 ${REC?REC.at:'—'}–${REC?REC.to:'—'} 的真實紀錄${mode==='hot'?',再調高成吃緊的樣子':''}</footer>",
       "<footer>每 ${m.ev} 秒一個新數字 · 看不到這個畫面時不量<br>${REC&&REC.live?`從 ${REC.at} 開始量(這一頁打開才開始量,更早的沒有紀錄)`:`預覽播的是這台 Mac 今天 ${REC?REC.at:'—'}–${REC?REC.to:'—'} 的真實紀錄${mode==='hot'?',再調高成吃緊的樣子':''}`}</footer>", 'C26g');
+    // C29(39ac5 12-15,9ad07):① 面板頂上的分頁只列有值的(「熱度 讀不到」那種不掛;正在看的那格照留);
+    //   ② 「每 N 秒一個新數字」照真的:r40 量測(REC.live)每 10 秒才問一次 /api/v1/host、/api/v1/thermal,CPU 原本每 2 秒取一點是同一個數字重複 ⇒
+    //      取點間隔 = max(r40b 原本的間隔, 資料最後兩點相隔的秒數;還沒兩點就當 10 秒),小圖、頁尾都用它;
+    //   ③ 熱度改叫「溫度」(b58db 5703a6626 溫度只有一格,資料讀 /api/v1/thermal)
+    s = once(s, "temp:{n:'熱度',", "temp:{n:'溫度',", 'C29a');
+    s = once(s, "CPU / 記憶體 / 空間 / 熱度。", "CPU / 記憶體 / 空間 / 溫度。", 'C29b');
+    s = once(s, "const free=()=>raw('disk',clock());", "const free=()=>raw('disk',clock());\nconst ev=(k)=>{if(!REC||!REC.live)return M[k].ev;const L=REC[k],g=L&&L.length>1?Math.round(L[L.length-1][0]-L[L.length-2][0]):0;return Math.max(M[k].ev,g>0?g:10)};", 'C29c');
+    s = once(s, "Array.from({length:N},(_,i)=>at(k,c-(N-1-i)*M[k].ev));due[k]=Date.now()+M[k].ev*1000", "Array.from({length:N},(_,i)=>at(k,c-(N-1-i)*ev(k)));due[k]=Date.now()+ev(k)*1000", 'C29d');
+    s = once(s, "due[k]=c+(slow?Math.max(10,M[k].ev):M[k].ev)*1000", "due[k]=c+(slow?Math.max(10,ev(k)):ev(k))*1000", 'C29e');
+    s = once(s, "<footer>每 ${m.ev} 秒一個新數字", "<footer>每 ${ev(k)} 秒一個新數字", 'C29f');
+    s = once(s, "<nav>${K.map((x)=>`<button data-gt=", "<nav>${K.filter((x)=>H[x]||x===k).map((x)=>`<button data-gt=", 'C29g');
   }
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');

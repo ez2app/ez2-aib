@@ -1,16 +1,17 @@
 // 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(chat-gauge13.js);要改請改 r40b 原稿或搬法，不要手改這個檔
-/* 框線右上的即時曲線:CPU / 記憶體 / 空間 / 熱度。
+/* 框線右上的即時曲線:CPU / 記憶體 / 空間 / 溫度。
    省電:有新數字才動一下(約半秒)就靜止;看不到就不量;60 秒沒操作收成一格,5 分鐘沒操作放慢到 10 秒 */
 (function(){
 const REC=window.__RES,OS=window.__OS||'mac',N=26;
-const M={cpu:{n:'CPU',w:106,ev:2,warn:70,hot:90,bad:'偏高'},mem:{n:'記憶體',w:117,ev:10,warn:80,hot:92,bad:'偏高'},disk:{n:'空間',w:114,ev:60,bad:'偏少'},temp:{n:'熱度',w:104,ev:10,warn:80,hot:95,bad:'偏高'}},K=Object.keys(M),RANK=['cpu','temp','mem','disk'];
+const M={cpu:{n:'CPU',w:106,ev:2,warn:70,hot:90,bad:'偏高'},mem:{n:'記憶體',w:117,ev:10,warn:80,hot:92,bad:'偏高'},disk:{n:'空間',w:114,ev:60,bad:'偏少'},temp:{n:'溫度',w:104,ev:10,warn:80,hot:95,bad:'偏高'}},K=Object.keys(M),RANK=['cpu','temp','mem','disk'];
 let mode=window.__RESMODE||'real',fold=false,idle=false,last=Date.now(),t0=Date.now(),due={},open='',tm=0;
 try{fold=localStorage.getItem('aib.r40.gauge')==='0'}catch(e){}
 const raw=(k,t)=>{const L=REC[k];let r=L[0];for(const x of L){if(x[0]>t)break;r=x}return r};
 const clock=()=>REC&&REC.live?Date.now()/1000:(240+(Date.now()-t0)/1000)%(REC?REC.span:1);
 const at=(k,t)=>{if(!REC||!(REC[k]&&REC[k].length)||(k==='temp'&&OS!=='mac'))return null;const x=REC.live?raw(k,t):raw(k,(t+REC.span)%REC.span);if(mode==='hot'&&!REC.live){if(k==='cpu')return Math.min(99,86+x[1]/8);if(k==='mem')return Math.min(97,x[1]+46);if(k==='temp')return x[1]+44}return k==='disk'?100-x[1]/x[2]*100:x[1]};
 const free=()=>raw('disk',clock());
-const H={};const fill=()=>{for(const k of K){const c=clock();H[k]=at(k,c)===null?null:Array.from({length:N},(_,i)=>at(k,c-(N-1-i)*M[k].ev));due[k]=Date.now()+M[k].ev*1000}};
+const ev=(k)=>{if(!REC||!REC.live)return M[k].ev;const L=REC[k],g=L&&L.length>1?Math.round(L[L.length-1][0]-L[L.length-2][0]):0;return Math.max(M[k].ev,g>0?g:10)};
+const H={};const fill=()=>{for(const k of K){const c=clock();H[k]=at(k,c)===null?null:Array.from({length:N},(_,i)=>at(k,c-(N-1-i)*ev(k)));due[k]=Date.now()+ev(k)*1000}};
 const lv=(k)=>{const h=H[k];if(!h)return 0;if(k==='disk'){const f=free()[1];return f<10?2:f<25?1:0}const v=k==='cpu'?(h[N-1]+h[N-2]+h[N-3])/3:h[N-1];return v>=M[k].hot?2:v>=M[k].warn?1:0};
 const val=(k)=>{const h=H[k];if(!h)return '讀不到';const v=h[N-1];return k==='disk'?'剩 '+Math.round(free()[1])+'G':Math.round(v)+(k==='temp'?'°':'%')};
 /* 圓順的線;小圖自動放大起伏,大圖用真的 0–100 */
@@ -34,11 +35,11 @@ function big(){parent.postMessage({gauge:!!open},location.origin);if(!open){pn.r
  let g='<p class="no">這台讀不到'+m.n+',所以平常不佔位置。</p>';
  if(h){const c=clock(),n=REC.live?Math.max(3,Math.min(62,Math.floor((c-REC[k][0][0])/10)+2)):62,L=Array.from({length:n},(_,i)=>at(k,c-(n-1-i)*10)),W=5.5*(n-2),p=path(L,W,104,0,100),T=k==='cpu'?raw('topc',c)[1]:k==='mem'?raw('topm',c)[1]:null,d=free();
   g=`<div class="gbig" data-l="${lv(k)}"><svg viewBox="0 0 330 104" width="100%" role="img" aria-label="最近 10 分鐘的${m.n}"><path class="gr" d="M0,1.5H330M0,52H330M0,102.5H330"/><g transform="translate(${330-W} 0)"><path class="ar" d="${p.d}L${W},104L${-p.s},104Z"/><path class="li" d="${p.d}"/></g></svg><i>${k==='temp'?'100°':'100%'}</i><i>50</i><i>0</i></div><div class="ax"><span>${n<62?REC.at+' 開始量':'10 分鐘前'}</span><span>現在</span></div>${T&&T.length?`<h5>最吃${m.n==='CPU'?' CPU':m.n}的</h5><ul>${T.map(([n,v])=>`<li>${n}<b>${k==='cpu'?v+'%':v+' GB'}</b></li>`).join('')}</ul>`:k==='disk'?`<p>共 ${d[2]}G,剩 ${Math.round(d[1])}G。</p>`:''}`}
- pn.setAttribute('aria-label',m.n);pn.innerHTML=`<header><b>${m.n}</b><strong data-l="${lv(k)}">${val(k)}${lv(k)?' '+m.bad:''}</strong><button data-gx aria-label="關閉">✕</button></header><nav>${K.map((x)=>`<button data-gt="${x}" aria-pressed="${x===k}">${M[x].n}<small>${val(x)}</small></button>`).join('')}</nav>${g}<footer>每 ${m.ev} 秒一個新數字 · 看不到這個畫面時不量<br>${REC&&REC.live?`從 ${REC.at} 開始量(這一頁打開才開始量,更早的沒有紀錄)`:`預覽播的是這台 Mac 今天 ${REC?REC.at:'—'}–${REC?REC.to:'—'} 的真實紀錄${mode==='hot'?',再調高成吃緊的樣子':''}`}</footer>`;
+ pn.setAttribute('aria-label',m.n);pn.innerHTML=`<header><b>${m.n}</b><strong data-l="${lv(k)}">${val(k)}${lv(k)?' '+m.bad:''}</strong><button data-gx aria-label="關閉">✕</button></header><nav>${K.filter((x)=>H[x]||x===k).map((x)=>`<button data-gt="${x}" aria-pressed="${x===k}">${M[x].n}<small>${val(x)}</small></button>`).join('')}</nav>${g}<footer>每 ${ev(k)} 秒一個新數字 · 看不到這個畫面時不量<br>${REC&&REC.live?`從 ${REC.at} 開始量(這一頁打開才開始量,更早的沒有紀錄)`:`預覽播的是這台 Mac 今天 ${REC?REC.at:'—'}–${REC?REC.to:'—'} 的真實紀錄${mode==='hot'?',再調高成吃緊的樣子':''}`}</footer>`;
  if(keep)pn.querySelector(`[data-gt="${keep}"]`)?.focus()}
 const seen=()=>{const f=window.frameElement;return !document.hidden&&innerWidth>0&&!(f&&f.closest('[inert],[hidden]'))};
 function tick(){clearTimeout(tm);const c=Date.now(),id=c-last>60000;if(id!==idle){idle=id;fit()}
- if(seen()){const slow=c-last>300000;for(const k of K)if(H[k]&&c>=due[k]){const v=at(k,clock());H[k].push(v);H[k].shift();due[k]=c+(slow?Math.max(10,M[k].ev):M[k].ev)*1000;if(!bx.querySelector(`[data-w="${k}"]`).classList.contains('off'))paint(k,true);else paint(k);window.__gn=(window.__gn||0)+1}fit();if(open)big()}
+ if(seen()){const slow=c-last>300000;for(const k of K)if(H[k]&&c>=due[k]){const v=at(k,clock());H[k].push(v);H[k].shift();due[k]=c+(slow?Math.max(10,ev(k)):ev(k))*1000;if(!bx.querySelector(`[data-w="${k}"]`).classList.contains('off'))paint(k,true);else paint(k);window.__gn=(window.__gn||0)+1}fit();if(open)big()}
  tm=setTimeout(tick,c-last>300000?10000:2000)}
 const all=()=>{fill();for(const k of K)paint(k);fit();big()};
 function act(){last=Date.now();if(idle){idle=false;fit();tick()}}
