@@ -93,7 +93,16 @@ function check(d) {
   // 開會卡:council GET 的回答與結論要跟串裡那幾句一樣
   const c = d.council;
   for (const a of c.answers) { const p = posts.find((x) => x.council_kind === 'answer' && x.from_seat === 'seat:' + a.member); if (!p || p.body !== a.text) f.push('council answer of ' + a.member + ' is not its post'); }
-  if (!c.conclusion || c.conclusion.by !== by || (c.conclusion.body || {}).summary !== sum.body) f.push('the conclusion is not the sum post');
+  // 結論照 dev_flow_council.rs Conclusion:verdict go / revise / stop;body {verdict, per_member, agreed, changes, not_changed};
+  // 結論貼文的字 = threads_council sum_text(「結論:<verdict>」+ agreed + changes)(b58db 12-16 指正)
+  const k = c.conclusion || {}, kb = k.body || {};
+  if (!['go', 'revise', 'stop'].includes(k.verdict) || kb.verdict !== k.verdict) f.push('verdict is go / revise / stop: ' + k.verdict);
+  if (String(k.by || '').replace(/^seat:/, '') !== by) f.push('the conclusion is not by the sum post seat');
+  const pm = (kb.per_member || []).map((x) => x && x.member).sort().join();
+  if (pm !== c.answers.map((a) => a.member).sort().join() || (kb.per_member || []).some((x) => !x.said)) f.push('per_member names each answer once, with what it said');
+  if (!Array.isArray(kb.not_changed) || kb.not_changed.some((x) => !x || !x.what || !x.why)) f.push('not_changed is [{what, why}]');
+  const want = ['結論:' + k.verdict, kb.agreed, kb.changes].filter(Boolean).join('\n');
+  if (sum.body !== want || sum.verdict !== k.verdict) f.push('the sum post is not sum_text of the conclusion');
   if (d.council_ready_at < (d.steps.find((s) => s.post.council_kind === 'meeting') || {}).at) f.push('the council is read before the meeting card');
   return f;
 }

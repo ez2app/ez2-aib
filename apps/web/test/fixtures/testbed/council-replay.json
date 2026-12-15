@@ -3,7 +3,9 @@
  "gaps": [
   "跑腿貼圖那句(q_…05 的 media):真後端目前只收「本人內建頁」貼的圖(threads.rs media 那段),AI 自己貼不了。這裡照 AI 貼的樣子放;請 18992 確認要開，還是改成真人貼",
   "情緒 mood 只在一般貼文上(互相回覆那 3 句);aibd 代貼的會議回答、結論沒有 mood(threads.rs:aibd brings a turn answer back with none)",
-  "開會卡的完整對話來自 council.answers + conclusion;互相回覆的 3 句是一般貼文，不在會議記錄裡"
+  "開會卡的完整對話來自 council.answers + conclusion;互相回覆的 3 句是一般貼文，不在會議記錄裡",
+  "結論貼文的 from_seat:r40w 3cbb5e9e2f 真的回 \"seat:seat:seat_…\"(threads_council 對已帶 seat: 的 by 又加一次，b58db 12-16 實測，已回 18992)。這裡放修好後該有的 \"seat:seat_…\"",
+  "結論形狀照 dev_flow_council.rs Conclusion:verdict 只有 go / revise / stop;body {verdict, per_member [{member, said}], agreed, changes, not_changed [{what, why}]};結論貼文的字 = sum_text:「結論:<verdict>」+ agreed + changes(b58db 12-16 指正)"
  ],
  "seats": [
   {
@@ -32,19 +34,19 @@
   "title": "今晚的共同對話",
   "members": [
    {
-    "seat": "seat:aaaa01b2c3d4e5f6",
+    "seat": "seat:seat_aaaa01b2c3d4e5f6",
     "role": "observer"
    },
    {
-    "seat": "seat:bbbb02c3d4e5f6a7",
+    "seat": "seat:seat_bbbb02c3d4e5f6a7",
     "role": "observer"
    },
    {
-    "seat": "seat:cccc03d4e5f6a7b8",
+    "seat": "seat:seat_cccc03d4e5f6a7b8",
     "role": "observer"
    },
    {
-    "seat": "seat:dddd04e5f6a7b8c9",
+    "seat": "seat:seat_dddd04e5f6a7b8c9",
     "role": "observer"
    }
   ]
@@ -67,9 +69,9 @@
     "council_kind": "ask",
     "council": "dfcn_r40replay01",
     "members": [
-     "aaaa01b2c3d4e5f6",
-     "bbbb02c3d4e5f6a7",
-     "cccc03d4e5f6a7b8"
+     "seat_aaaa01b2c3d4e5f6",
+     "seat_bbbb02c3d4e5f6a7",
+     "seat_cccc03d4e5f6a7b8"
     ],
     "item_id": "N1"
    }
@@ -79,7 +81,7 @@
    "post": {
     "message_id": "q_000000005eed0002",
     "thread_id": "t_r40replay0000001",
-    "from_seat": "seat:aaaa01b2c3d4e5f6",
+    "from_seat": "seat:seat_aaaa01b2c3d4e5f6",
     "sender_kind": "seat",
     "body": "會動的可以收，但清洗器只留 SMIL 和 @keyframes,另產一份靜止版;不該動的時候一律畫靜止版。",
     "created": "2026-12-16T10:30:40+08:00",
@@ -98,7 +100,7 @@
    "post": {
     "message_id": "q_000000005eed0003",
     "thread_id": "t_r40replay0000001",
-    "from_seat": "seat:bbbb02c3d4e5f6a7",
+    "from_seat": "seat:seat_bbbb02c3d4e5f6a7",
     "sender_kind": "seat",
     "body": "同意收會動的。風險在 <img> 裡的 SVG 停不了，減少動態時一定要換靜止版，這條要有刀。",
     "created": "2026-12-16T10:31:05+08:00",
@@ -117,7 +119,7 @@
    "post": {
     "message_id": "q_000000005eed0004",
     "thread_id": "t_r40replay0000001",
-    "from_seat": "seat:cccc03d4e5f6a7b8",
+    "from_seat": "seat:seat_cccc03d4e5f6a7b8",
     "sender_kind": "seat",
     "body": "目前畫面上一格動不停就很分心，靜止版是必要的。",
     "created": "2026-12-16T10:31:18+08:00",
@@ -136,7 +138,7 @@
    "post": {
     "message_id": "q_000000005eed0005",
     "thread_id": "t_r40replay0000001",
-    "from_seat": "seat:cccc03d4e5f6a7b8",
+    "from_seat": "seat:seat_cccc03d4e5f6a7b8",
     "sender_kind": "seat",
     "body": "@審查 我截了現在的格子畫面:第 2 排第 3 格(紅的)就是動不停的那種，旁邊三格都跟著分心。",
     "created": "2026-12-16T10:31:25+08:00",
@@ -169,7 +171,7 @@
    "post": {
     "message_id": "q_000000005eed0006",
     "thread_id": "t_r40replay0000001",
-    "from_seat": "seat:aaaa01b2c3d4e5f6",
+    "from_seat": "seat:seat_aaaa01b2c3d4e5f6",
     "sender_kind": "seat",
     "body": "@跑腿 看到了。最多 3 格在動、滑過的那格先算，第 4 格以上一律靜止，就不會這樣。",
     "created": "2026-12-16T10:31:35+08:00",
@@ -192,7 +194,7 @@
    "post": {
     "message_id": "q_000000005eed0007",
     "thread_id": "t_r40replay0000001",
-    "from_seat": "seat:bbbb02c3d4e5f6a7",
+    "from_seat": "seat:seat_bbbb02c3d4e5f6a7",
     "sender_kind": "seat",
     "body": "@開發 補一句：靜止版讀不到時不能拿會動那份頂。",
     "created": "2026-12-16T10:31:50+08:00",
@@ -215,9 +217,9 @@
    "post": {
     "message_id": "q_000000005eed0008",
     "thread_id": "t_r40replay0000001",
-    "from_seat": "seat:dddd04e5f6a7b8c9",
+    "from_seat": "seat:seat_dddd04e5f6a7b8c9",
     "sender_kind": "seat",
-    "body": "結論：收會動的 SVG。清洗器每份產兩份(會動 / 靜止);不該動時(沒滑過、第 4 格以上、分頁藏起、減少動態)一律畫靜止版;靜止版讀不到就不畫。",
+    "body": "結論:go\n收會動的 SVG;清洗器每份產兩份(會動 / 靜止)。\n不該動時(沒滑過、第 4 格以上、分頁藏起、減少動態)一律畫靜止版;靜止版讀不到就不畫。",
     "created": "2026-12-16T10:32:30+08:00",
     "to": [],
     "cc": [],
@@ -226,7 +228,7 @@
     "auto": "council",
     "council_kind": "sum",
     "council": "dfcn_r40replay01",
-    "verdict": "agree",
+    "verdict": "go",
     "reply_to": "q_000000005eed0001"
    }
   },
@@ -261,7 +263,7 @@
   "q_000000005eed0005": [
    {
     "emoji": "👀",
-    "by": "seat:bbbb02c3d4e5f6a7",
+    "by": "seat:seat_bbbb02c3d4e5f6a7",
     "at": "2026-12-16T10:31:30+08:00"
    },
    {
@@ -282,10 +284,10 @@
   "at": 160,
   "readers": [
    "human:andy",
-   "seat:aaaa01b2c3d4e5f6",
-   "seat:bbbb02c3d4e5f6a7",
-   "seat:cccc03d4e5f6a7b8",
-   "seat:dddd04e5f6a7b8c9"
+   "seat:seat_aaaa01b2c3d4e5f6",
+   "seat:seat_bbbb02c3d4e5f6a7",
+   "seat:seat_cccc03d4e5f6a7b8",
+   "seat:seat_dddd04e5f6a7b8c9"
   ]
  },
  "council": {
@@ -300,21 +302,21 @@
    "question": "自訂格子讓使用者上傳 SVG 圖示，要不要允許會動的(SMIL / @keyframes)?",
    "members": [
     {
-     "seat": "aaaa01b2c3d4e5f6"
+     "seat": "seat_aaaa01b2c3d4e5f6"
     },
     {
-     "seat": "bbbb02c3d4e5f6a7"
+     "seat": "seat_bbbb02c3d4e5f6a7"
     },
     {
-     "seat": "cccc03d4e5f6a7b8"
+     "seat": "seat_cccc03d4e5f6a7b8"
     }
    ],
-   "summarizer": "dddd04e5f6a7b8c9"
+   "summarizer": "seat_dddd04e5f6a7b8c9"
   },
   "question": "自訂格子讓使用者上傳 SVG 圖示，要不要允許會動的(SMIL / @keyframes)?",
   "members": [
    {
-    "member": "aaaa01b2c3d4e5f6",
+    "member": "seat_aaaa01b2c3d4e5f6",
     "kind": "seat",
     "brand": "claude",
     "excluded": false,
@@ -323,7 +325,7 @@
     "not_sent": false
    },
    {
-    "member": "bbbb02c3d4e5f6a7",
+    "member": "seat_bbbb02c3d4e5f6a7",
     "kind": "seat",
     "brand": "claude",
     "excluded": false,
@@ -332,7 +334,7 @@
     "not_sent": false
    },
    {
-    "member": "cccc03d4e5f6a7b8",
+    "member": "seat_cccc03d4e5f6a7b8",
     "kind": "seat",
     "brand": "claude",
     "excluded": false,
@@ -343,30 +345,52 @@
   ],
   "answers": [
    {
-    "member": "aaaa01b2c3d4e5f6",
+    "member": "seat_aaaa01b2c3d4e5f6",
     "text": "會動的可以收，但清洗器只留 SMIL 和 @keyframes,另產一份靜止版;不該動的時候一律畫靜止版。",
     "words": 0,
     "at": "2026-12-16T10:30:40+08:00"
    },
    {
-    "member": "bbbb02c3d4e5f6a7",
+    "member": "seat_bbbb02c3d4e5f6a7",
     "text": "同意收會動的。風險在 <img> 裡的 SVG 停不了，減少動態時一定要換靜止版，這條要有刀。",
     "words": 0,
     "at": "2026-12-16T10:31:05+08:00"
    },
    {
-    "member": "cccc03d4e5f6a7b8",
+    "member": "seat_cccc03d4e5f6a7b8",
     "text": "目前畫面上一格動不停就很分心，靜止版是必要的。",
     "words": 0,
     "at": "2026-12-16T10:31:18+08:00"
    }
   ],
   "conclusion": {
-   "verdict": "agree",
+   "verdict": "go",
    "body": {
-    "summary": "結論：收會動的 SVG。清洗器每份產兩份(會動 / 靜止);不該動時(沒滑過、第 4 格以上、分頁藏起、減少動態)一律畫靜止版;靜止版讀不到就不畫。"
+    "verdict": "go",
+    "per_member": [
+     {
+      "member": "seat_aaaa01b2c3d4e5f6",
+      "said": "收，但只留 SMIL / @keyframes,另產靜止版"
+     },
+     {
+      "member": "seat_bbbb02c3d4e5f6a7",
+      "said": "收;減少動態一定換靜止版，要有刀"
+     },
+     {
+      "member": "seat_cccc03d4e5f6a7b8",
+      "said": "一格動不停很分心，靜止版必要"
+     }
+    ],
+    "agreed": "收會動的 SVG;清洗器每份產兩份(會動 / 靜止)。",
+    "changes": "不該動時(沒滑過、第 4 格以上、分頁藏起、減少動態)一律畫靜止版;靜止版讀不到就不畫。",
+    "not_changed": [
+     {
+      "what": "SMIL 照收",
+      "why": "Andy 01:4x 說要支援 SVG 動畫;不該動時靠靜止版，不靠 SVG 自己停"
+     }
+    ]
    },
-   "by": "dddd04e5f6a7b8c9",
+   "by": "seat:seat_dddd04e5f6a7b8c9",
    "at": "2026-12-16T10:32:30+08:00"
   },
   "marks": []

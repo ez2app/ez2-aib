@@ -213,6 +213,9 @@ test('the_council_replay_has_every_part_and_the_aibd_shapes', () => {
   has(cut((d) => { for (const s of d.steps) { delete s.post.media; delete s.post.media_meta; } }), /no picture/, 'no picture');
   has(cut((d) => { for (const s of d.steps) if (!s.post.auto) delete s.post.reply_to; }), /answering another seat/, 'no mutual reply');
   has(cut((d) => { d.council.answers[0].text = 'x'; }), /council answer/, 'card differs from the thread');
+  has(cut((d) => { d.council.conclusion.verdict = d.council.conclusion.body.verdict = 'agree'; }), /go \/ revise \/ stop/, 'a verdict aibd does not have');
+  has(cut((d) => { d.council.conclusion.body.per_member.pop(); }), /per_member/, 'per_member short');
+  has(cut((d) => { d.council.conclusion.body = { summary: 'x' }; }), /verdict|per_member|not_changed/, 'old {summary} shape');
   has(cut((d) => { d.steps[1].post.mood = [['🙂', '好', '']]; }), /has no mood/, 'mood on an aibd post');
   has(cut((d) => { const m = Object.values(d.media)[0]; m.b64 = Buffer.from('not a png').toString('base64'); }), /not a PNG/, 'broken picture');
   // 照時間長出來:開會卡在最後才讀得到,表情跟著時間
