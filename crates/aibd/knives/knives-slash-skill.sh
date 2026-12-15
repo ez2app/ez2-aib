@@ -14,9 +14,11 @@ k apps/web/dist/ws.js "SL_RE = /^((?:@[^\\s@]+\\s+)*)\\/" "SL_RE = /^((?:@[^\\s@
 # SL2 skills that are off, or for another AI, are listed (red on slash_seat_filter)
 k apps/web/dist/ws.js "return P ? P.some(on) : en.length > 0 || x.kind === 'linked'; };" "return true; };"
 # SL3 the description is not searched (red on slash_filter_description)
-k apps/web/dist/ws.js "x.name.toLowerCase().includes(q) || String(x.description || '').toLowerCase().includes(q);" "x.name.toLowerCase().includes(q);"
+# 001c4 12-15 重錨:說明搜尋搬進 slHit(51d9d195c0)
+k apps/web/dist/ws.js "x.name.toLowerCase().includes(q) || String(desc || '').toLowerCase().includes(q) ||" "x.name.toLowerCase().includes(q) || (void desc, false) ||"
 # SL4 typing with nothing matching still shows an empty box (red on slash_no_match_shown)
-k apps/web/dist/ws.js "return SL.q && SL.list && !SL.err ? SL_NONE :" "return false ? SL_NONE :"
+# 001c4 12-15 重錨:沒符合時收起改成 if (!body) return SL_NONE(51d9d195c0)
+k apps/web/dist/ws.js "    if (!body) return SL_NONE;" "    if (false) return SL_NONE;"
 # SL5 a description is put in as markup (red on slash_plain_text)
 k apps/web/dist/ws.js "<small>\${esc(String(x.description || '').replace(/\\s+/g, ' ').slice(0, 160))}</small>" "<small>\${String(x.description || '').replace(/\\s+/g, ' ').slice(0, 160)}</small>"
 # SL6 keys pressed while picking a character (注音 / IME) move the list (red on slash_enter_taken_while_composing)

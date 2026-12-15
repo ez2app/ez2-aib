@@ -32,9 +32,9 @@ k '.filter((k) => k && k.x.isConnected && root.contains(k.x))' '.filter((k) => k
 k ' || (k === F && hits[0].value !== F.x.value)) continue;' ') continue;'
 # (FK12 不設:「兩條路對到不同的新節點」那一道拿掉後,那一層的新節點序列會出現同一個舊節點兩次,下一道「留下的順序變了」(FK14)一定擋下、一樣整塊換;
 #  兩道擋的是同一件事,拿掉其一結果不變。測試 fk_two_paths_split_rebuilds 照留。39ac5 12-08)
-# FK13 留下的節點裡面還有另一個要留的仍照留
-k "    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; return false; }" "    void leaf;"
-# FK14 留下的順序變了仍照留(要搬節點)
-k "      if (kept.length !== now.length || kept.some((c, i) => c !== now[i])) return false;" "      void kept; void now;"
+# FK13 留下的節點裡面還有另一個要留的仍照留(001c4 12-15 重錨:4246baf410 整塊換時也清 root.__kids)
+k "    for (const [o] of leaf) if (plans.some((P) => P.po.indexOf(o) >= 0 && P.po.indexOf(o) < P.po.length - 1)) { root.innerHTML = html; root.__kids = null; return false; }" "    void leaf;"
+# FK14 留下的順序變了仍照留(要搬節點)(001c4 12-15 重錨:4246baf410 把這道檢查改成比「路上的節點」pathNow / pathNew;紅在 fk_order_changed_rebuilds)
+k "      if (pathNow.length !== pathNew.length || pathNow.some((c, i) => c !== pathNew[i])) return false;" "      void pathNew;"
 # FK15 捲動節點沒對上也說留住了(render 不寫回位置,搬了位置的對話框停在最上面)
 k "    fkSet.t = plans.some((P) => P.k === T);" "    fkSet.t = !!T;"

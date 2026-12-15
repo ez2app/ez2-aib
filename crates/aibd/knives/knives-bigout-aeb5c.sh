@@ -19,8 +19,8 @@ k apps/web/dist/ws.js 'if (p.cut === true || /^\s*\{"type":/.test(s)) {' 'if (p.
 k apps/web/dist/ws.js 'if (p.cut === true || /^\s*\{"type":/.test(s)) {' 'if (p.cut === true) {'
 # B5 席窗裡那支工具一直「執行中」(紅在 big_tool_result_still_running)
 k apps/web/dist/ws.js '      if (!j) { bigSet(RES, it, p); continue; }' '      if (!j) continue;'
-# B6 工具列不寫「結果太大」(紅在 big_tool_result_still_running)
-k apps/web/dist/ws.js ' : res.big ? `<span class="wkst soft">結果太大</span>` : res.err ?' ' : res.err ?'
+# B6 工具列不寫「結果太大」(紅在 big_tool_result_still_running;001c4 12-15 重錨:aa71ce3cb9 加了「結果很長」那一支,整個 res.big 分支一起拿掉)
+k apps/web/dist/ws.js ' : res.big ? `<span class="wkst soft">${res.big.tr ? '\''結果很長,下面點開讀全文'\'' : '\''結果太大'\''}</span>` : res.err ?' ' : res.err ?'
 # B7 正在做什麼那一行照舊等著那支工具(紅在 big_tool_result_still_running)
 k apps/web/dist/ws.js '      if (!lineJ(it, p)) bigSet(RES, it, p); // 太大' '      if (false) bigSet(RES, it, p); // 太大'
 # B8 點開看的不只 2 KB(紅在 big_peek_not_2k)
