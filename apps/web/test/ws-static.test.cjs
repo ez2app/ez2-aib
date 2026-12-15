@@ -12140,6 +12140,12 @@ const shortcutChecks = (async () => {
   ok(ws.includes("{ const b = x.closest('[data-cs]'); if (b && !b.disabled) return csClick(b.dataset.cs, b.dataset.csv); }") && ws.includes("if (e.target.dataset && 'cswish' in e.target.dataset) { S.cs.wish = e.target.value; return; }"), 'reason: cs_not_wired');
   ok(ws.includes('  function bootBar() { return csBar(); }') && ws.includes('    CSU.pair(!!S.pair); // 配對畫面不套用戶樣式'), 'reason: cs_bar_not_wired');
 }
+// 9ad07 12-15 ⌘R 慢(D):開頁不再 no-store 重抓 ws.js 等四檔當基準(拿快取裡這頁載的那份、延後算);verCheck 第一次跟背景 version 共用、基準沒好不另抓
+{
+  const a = ws.indexOf('  async function verCheck() {'), body = ws.slice(a, ws.indexOf('\n  }\n', a));
+  ok(ws.includes('  setTimeout(() => fileSig(true).then((f) => { if (!VER.files) VER.files = f; }).catch(() => {}), VER_LATER);') && !ws.includes('\n  fileSig().then(') && !body.includes('await fileSig();\n') && body.indexOf('if (!VER.files) return;') > 0 && body.indexOf('if (!VER.files) return;') < body.indexOf('VER.busy = true;'), 'reason: perf_ws_js_downloaded_twice');
+  ok(body.includes("const vp = VER.base === null && S.verP; if (vp) S.verP = null;") && body.includes("await (vp || soft(get('/api/v1/version')))"), 'reason: perf_vercheck_asks_version_again');
+}
 // 9ad07 12-15 ⌘R 慢(A):接回失敗要往回讀 1,500 筆事件,不跟首屏搶 ⇒ 第一次延後 REJOIN_LATER 才讀(setTimeout,不靠 requestIdleCallback)
 {
   const a = ws.indexOf('  async function loadRejoin() {'), body = ws.slice(a, ws.indexOf('\n  }\n', a));
@@ -13086,7 +13092,7 @@ lateChecks.push((async () => {
   }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
   ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');
-  ok(ws.includes("await fetch('/' + f, { cache: 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');
+  ok(ws.includes("await fetch('/' + f, { cache: base ? 'force-cache' : 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');
   // 轉接:真 aibd 的形狀 → r40b 的形狀(在 vm 裡實跑)
   const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
   box.window = box; vm.runInNewContext(dat, box);

@@ -16449,11 +16449,14 @@
   // 519d0 02:03 N1:aibd 換新執行檔後開著的頁面還跑舊的 ws.js ⇒ 每 30 秒看 aibd 有沒有重開(instance_id / started_at),
   // 重開了再比這一頁的 ws.js / ws.css 跟現在送的一不一樣,不一樣才出「重新載入」(只是重開、檔沒變不吵)
   const VER = { base: null, files: null, at: 0, busy: false };
-  async function fileSig() {
-    const one = async (f) => { const r = await fetch('/' + f, { cache: 'no-store', credentials: 'omit' }); if (!r.ok) return '?'; const t = await r.text(); let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return t.length + ':' + (h >>> 0).toString(16); };
+  // 9ad07 12-15 ⌘R 慢(D):開頁那一次(基準)原本用 no-store 把 ws.js(2.17 MB)等四個檔再下載一次 ⇒ 基準改拿瀏覽器快取裡「這頁剛載的那份」(force-cache),
+  // 而且等開頁 VER_LATER 毫秒後才算;之後比對照舊 no-store 拿 aibd 現在送的。Request.cache 三家瀏覽器都有;沒快取到就照舊下載一次
+  const VER_LATER = 5000;
+  async function fileSig(base) {
+    const one = async (f) => { const r = await fetch('/' + f, { cache: base ? 'force-cache' : 'no-store', credentials: 'omit' }); if (!r.ok) return '?'; const t = await r.text(); let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return t.length + ':' + (h >>> 0).toString(16); };
     const L = []; for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css']) L.push(await one(f)); return L.join('|');
   }
-  fileSig().then((f) => { if (!VER.files) VER.files = f; }).catch(() => {});
+  setTimeout(() => fileSig(true).then((f) => { if (!VER.files) VER.files = f; }).catch(() => {}), VER_LATER);
   document.addEventListener('click', (e) => { if (typeof gxHold === 'function') gxHold(e); }, true);
   document.addEventListener('click', (e) => { if (typeof ntHold === 'function') ntHold(e); }, true);
   document.addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('[data-reload]')) location.reload(); });
@@ -16463,10 +16466,11 @@
     // aeb5c 12-09(Andy r5:換版不重整,左上滑過還寫 r4):以前「重新載入」一亮就不再看 ⇒ 再換一次版,S.version 停在上一顆。
     // 現在 aibd 每重開一次都換 S.version 並重畫(品牌區 / 滑過的版本跟著變);檔不同才另亮「重新載入」
     if (VER.busy || Date.now() - VER.at < 30000) return;
+    if (!VER.files) return; // 基準還沒算好(開頁 VER_LATER 內):不另外下載,也不另打 version
     VER.busy = true; VER.at = Date.now();
     try {
-      if (!VER.files) VER.files = await fileSig();
-      const v = await soft(get('/api/v1/version')).catch(() => null); if (!v) return;
+      const vp = VER.base === null && S.verP; if (vp) S.verP = null; // 第一次:跟開頁背景那個 version 共用(只用一次,失敗了下一輪自己打)
+      const v = await (vp || soft(get('/api/v1/version'))).catch(() => null); if (!v) return;
       const id = String(v.instance_id || '') + '|' + String(v.started_at || '') + '|' + String(v.version || '');
       if (VER.base === null) { VER.base = id; return; }
       if (id === VER.base) return;
