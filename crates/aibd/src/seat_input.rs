@@ -144,6 +144,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::host_plugin::WATCH,
     crate::host_limits::GET,
     crate::host_limits::SET,
+    crate::host_clean::PLAN,
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
     crate::managed_host_web::REMOVE,
@@ -1629,6 +1630,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::host_limits::set_act(st, body, by).await;
+        }
+        // 「AIB 主機」's clean plan (plugin spec r4b §8): lists only, deletes nothing; the
+        // built-in page only (where a test machine's build output is, is not for a user page)
+        Some(crate::host_clean::PLAN) => {
+            let plan_from_user_page = held_as_user_page(&page).await;
+            if plan_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host's clean plan is read from the built-in page only",
+                );
+            }
+            return crate::host_clean::plan_act(st, body).await;
         }
         // seat_acct_order (IFACE-seat-account-order-08de5-1128 §4) is retired (9ad07 12-15 乙):
         // a seat's own account is seat_acct_pin, with the owner's fingerprint

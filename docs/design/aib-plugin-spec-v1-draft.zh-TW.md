@@ -83,7 +83,7 @@ v1 的決定:
 | `tab` | 上方頁籤 | 一個頁籤 | AI 開發流程 |
 | `calendar-day` | 行事曆每一天的格子 | 小標記 ≤ 3 個 | 排程 |
 | `panel` | 從上面任一格點開的面板 / 整頁 | 由外框給大小 | 主機面板 |
-| `saved-card` | 省時看板頁(saved)上,每個外掛一張卡 | 寬 = 看板欄寬,高 ≤ 160 px;點開走 `{"slot": "panel", "for": "saved-card"}` | timesave-shadow / precheck / shards |
+| `saved-card` | 省時看板頁(saved)上,每個外掛一張卡 | 寬 = 看板欄寬,高 ≤ 160 px;點開走 `{"slot": "panel", "for": "saved-card"}` | timesave-shadow / timesave-precheck / timesave-fleet(多機智配,資料流 timesave.fleet@1) |
 
 `saved-card`(001c4 PV22 T4,9ad07 同意):v1 只給第一方 bundle(寫死在 `BUILTIN`)。看板是 aibd 的內建頁、不是外掛:外掛關著時外框不 mount,由看板自己畫一張「已關」卡;外掛開著但資料流讀不到 ⇒ 卡上寫「讀不到」,不准寫 0。這類外掛沒有定時取樣器:讀一次只讀帳本尾端 ≤ 256 KB、計算 < 50 ms、回傳 ≤ 64 KB、快取 10 s;只有頁面在看、而且有一輪正在跑時才 10 s 更新一次(比第 5 節更省,不加寬)。
 
@@ -262,7 +262,11 @@ v1 的決定:
 - 讀數:macOS `sysctl` / `vm_stat` / `df` / `pmset -g therm`;Linux `/proc/stat`、`/proc/meminfo`、`df`;Windows 遠端 not_yet_windows_verified。
 - 門檻:`host_limits_set` 時由 aibd 把門檻寫進 aib-lease 自己的設定(hosts 檔旁的 `hosts-limits.json`),aib-lease 讀不到用 15 G(9ad07 定第 4 點)。**`on_low` 的語意**(9ad07 12-15):`warn` 只提醒(主機列標 low),aib-lease 挑機器照用 15 G;**只有 `no_compile` 才照門檻排除機器**;`auto_clean`(要指紋)v1 只列清單、挑機器也照 15 G,真刪那顆送 afb95。刀:knives-host-limits HN3、HN8。
 - `reach`(`ssh -G` 算出的 host:port / user / 跳板)只給本機內建頁;席的憑證、使用者資料夾頁(AI 寫得到的頁)讀資料流一律 403。`GET /api/v1/hosts` 照舊只給暱稱。刀:knives-host-plugin HZ11、HZ12。
-- 清理:`host_clean_plan` 只列(四類白名單:舊版 AI 工具、快取、跑完的編譯暫存、已交付打包檔;正在用的跳過);真的刪另一顆,送 afb95。
+- 清理:`host_clean_plan {host}` 只列不刪(9ad07 12-15 定):
+  - `"local"`:直接是內建外掛 disk-clean 的 `clean_scan`(同一張表、同一個 id),清理走它的 `clean_apply` + 指紋 + 7 天垃圾桶。「已交付打包檔」另加進 disk-clean 的 RULES:`~/wt.noindex/*.bundle` 與 `~/wt.noindex/r40-builds/aibd-*`,超過 7 天;正在用的(正式版與任何預覽 aibd sha 對得上的那支)、`before-*` 最新 2 份、被行程開著的,一律跳過(另一顆)。
+  - 測試機:取樣器同一支常數迴圈的固定字 `p`,開一條自己的短連線(先 `ssh -G`,上限 120 s),只回大小。v1 只列 `~/wt.noindex/tgt-*`(24 h 內沒改過、沒有行程命令列含它、`IN-USE-BY-*.txt` 裡的 id 不在 lease 持有者或隊伍;lease 讀不到而有 IN-USE 檔 ⇒ 當在用)與 `~/wt.noindex/*.bundle` 超過 7 天。快取不列(測試機的快取是別的帳號在用)。
+  - 一律不列(常數 `NEVER`):`rv-18992-*`、`drafts-18992*`、runner 的 `_work`;andymini 交接 §4 候選 1–7 等 9ad07 給名字再補。
+  - 真的刪另一顆,送 afb95。
 
 ---
 

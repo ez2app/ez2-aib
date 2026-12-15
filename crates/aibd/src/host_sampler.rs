@@ -56,7 +56,7 @@ pub const END: &str = "@@end";
 /// The longest line read; a longer one is cut into pieces (none of which parses).
 pub const LINE_MAX: usize = 512;
 /// The most lines kept for one round; past it only [`END`] is kept.
-pub const LINES_MAX: usize = 64;
+pub const LINES_MAX: usize = 512;
 /// `why` when the round had no answer in time.
 pub const NO_ANSWER: &str = "no answer in time";
 /// `why` when the ssh ended.
@@ -103,10 +103,12 @@ pub const PROXY_COMMAND: &str = "ssh_config_proxy_command";
 /// `why`: `-G` failed, timed out or was not understood.
 pub const CONFIG_UNREAD: &str = "ssh_config_not_read";
 
-/// The fixed remote loop: `s` ⇒ one sample, then [`END`]; anything else ⇒ exit. Each round's
+/// The fixed remote loop: `s` ⇒ one sample, `p` ⇒ the clean plan's sizes under `~/wt.noindex`
+/// ([`crate::host_clean`]: `tgt-*` and `*.bundle` only, listed, nothing deleted), each then
+/// [`END`]; anything else ⇒ exit. Each round's
 /// commands read `/dev/null`, never the line aibd writes next. POSIX sh, also run as is by a
 /// zsh or bash login shell (no glob: zsh stops at one that matches nothing).
-pub const REMOTE_LOOP: &str = r#"while read -r w; do case "$w" in s) { o=$(uname -s); echo "AIB os $o"; if [ "$o" = Darwin ]; then echo "AIB ncpu $(sysctl -n hw.ncpu)"; echo "AIB cpu_ps $(ps -A -o %cpu= | awk '{s+=$1} END {print s+0}')"; echo "AIB memsize $(sysctl -n hw.memsize)"; vm_stat | awk '/page size of/ {print "AIB pagesize", $8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); print "AIB vm_free", $NF}'; pmset -g therm | awk -F= '/CPU_Speed_Limit/ {gsub(/ /, "", $2); print "AIB speed_limit", $2}'; else head -n 1 /proc/stat | sed 's/^cpu */AIB cpu_ticks /'; awk '/^MemTotal:/ {print "AIB mem_total_kb", $2} /^MemAvailable:/ {print "AIB mem_avail_kb", $2}' /proc/meminfo; find -L /sys/class/thermal -maxdepth 2 -name temp -path '*thermal_zone*' | xargs cat | sort -n | tail -n 1 | sed 's/^/AIB temp_milli_c /'; fi; df -Pk "$HOME" | awk 'NR==2 {print "AIB disk_kb", $2, $4}'; } </dev/null 2>/dev/null; echo @@end;; *) exit 0;; esac; done"#;
+pub const REMOTE_LOOP: &str = r#"while read -r w; do case "$w" in p) { W="$HOME/wt.noindex"; L=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | tr -d '\n' | head -c 16384); echo "AIBP lease $L"; find "$W" -mindepth 1 -maxdepth 1 -type d -name 'tgt-*' | while IFS= read -r d; do r=$(find "$d" -mmin -1440 -print | head -n 1 | wc -l | tr -d ' '); if pgrep -f "$d" >/dev/null; then u=1; else u=0; fi; k=$(du -sk "$d" | cut -f1); echo "AIBP tgt ${d##*/} ${k:-x} $r $u"; find "$d" -maxdepth 1 -type f -name 'IN-USE-BY-*.txt' | while IFS= read -r f; do echo "AIBP inuse ${d##*/} $(head -c 300 "$f" | tr -c 'A-Za-z0-9._:=@-' ' ')"; done; done; find "$W" -mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 | while IFS= read -r b; do k=$(du -sk "$b" | cut -f1); echo "AIBP bundle ${b##*/} ${k:-x}"; done; } </dev/null 2>/dev/null; echo @@end;; s) { o=$(uname -s); echo "AIB os $o"; if [ "$o" = Darwin ]; then echo "AIB ncpu $(sysctl -n hw.ncpu)"; echo "AIB cpu_ps $(ps -A -o %cpu= | awk '{s+=$1} END {print s+0}')"; echo "AIB memsize $(sysctl -n hw.memsize)"; vm_stat | awk '/page size of/ {print "AIB pagesize", $8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); print "AIB vm_free", $NF}'; pmset -g therm | awk -F= '/CPU_Speed_Limit/ {gsub(/ /, "", $2); print "AIB speed_limit", $2}'; else head -n 1 /proc/stat | sed 's/^cpu */AIB cpu_ticks /'; awk '/^MemTotal:/ {print "AIB mem_total_kb", $2} /^MemAvailable:/ {print "AIB mem_avail_kb", $2}' /proc/meminfo; find -L /sys/class/thermal -maxdepth 2 -name temp -path '*thermal_zone*' | xargs cat | sort -n | tail -n 1 | sed 's/^/AIB temp_milli_c /'; fi; df -Pk "$HOME" | awk 'NR==2 {print "AIB disk_kb", $2, $4}'; } </dev/null 2>/dev/null; echo @@end;; *) exit 0;; esac; done"#;
 
 /// Linux CPU ticks: busy and all, from `/proc/stat`'s first line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,17 +369,28 @@ impl Conn {
     /// One round: write `s`, read lines up to [`END`] within `limit` (the registered timer
     /// `host.sample_wait`, woken by each line). The lines and how long it took, or why not.
     pub fn round(&mut self, limit: Duration) -> Result<(Vec<String>, Duration), &'static str> {
+        self.ask(b"s\n", limit, &crate::timers::HOST_SAMPLE_WAIT)
+    }
+
+    /// One fixed word of [`REMOTE_LOOP`] (`s` a sample, `p` a clean plan), its lines read up to
+    /// [`END`] within `limit` on `timer`.
+    pub fn ask(
+        &mut self,
+        word: &'static [u8],
+        limit: Duration,
+        timer: &'static crate::timers::Timer,
+    ) -> Result<(Vec<String>, Duration), &'static str> {
         let start = Instant::now();
         self.shared.inbox().lines.clear();
         let mut seen = self.shared.seen();
         let wrote = self
             .stdin
             .as_mut()
-            .map(|w| w.write_all(b"s\n").and_then(|()| w.flush()));
+            .map(|w| w.write_all(word).and_then(|()| w.flush()));
         if !matches!(wrote, Some(Ok(()))) {
             return Err(GONE);
         }
-        let op = crate::timers::HOST_SAMPLE_WAIT.begin(Some(start + limit));
+        let op = timer.begin(Some(start + limit));
         loop {
             {
                 let mut ib = self.shared.inbox();
