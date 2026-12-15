@@ -92,6 +92,9 @@ for (const [name, f] of JS) {
     s = once(s, "[r]||'work')+' '+lg.className;i.innerHTML=(window.__rmFace&&window.__rmFace(s.id,r))", "[SV?SL.st(s.id,r):r]||'work')+' '+lg.className;i.innerHTML=(window.__rmFace&&window.__rmFace(s.id,SV?SL.st(s.id,r):r))", 'C32g');
   }
   if (name === 'chat-frame40.js') s = once(s, '`.pp [data-openseat="seat_${id}"]`', '`.pp [data-openseat^="seat_${id}"]`', 'C25');
+  // C30(b58db 12-16,9ad07 排程「對話框裡頭像上的卡住提醒」;r40w 真後端實看:左欄亮、這排沒有位子):「AI 在做什麼」每一格也接外掛角標
+  //   位子放在按鈕上(不放頭像格:等別席 / 閒置中那格半透明,角標會跟著變淡);有沒有亮、亮什麼照外框 r40badge,之後只改這一小格
+  if (name === 'chat-room40.js') s = once(s, "c.textContent=s.id;b.append(i,c);", "c.textContent=s.id;b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}", 'C30');
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
     s = once(s, "on=!!b&&!box.hidden&&window.__isAll(i?.value)", "on=!!b&&!box.hidden&&(window.__isAll(i?.value)||!!(window.__noAt&&window.__noAt(i?.value)))", 'C11');
@@ -117,6 +120,20 @@ for (const [name, f] of JS) {
     // C18(afb95 REVIEW reply_to N2):回覆的原句只畫同一串讀回來的那一則;找不到(刪了、不在這一串)寫「原訊息已不在」,不留白
     s = once(s, "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`:''}", "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`:m.re?'<div class=\"gz-q\"><span>原訊息已不在</span></div>':''}", 'C18');
     s = once(s, "return false;window.__say(v,[]);", "return false;{const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}}window.__say(v,[]);", 'C12');
+    // C31–C33(b58db 12-16,afb95 REVIEW-thread-images-shape M4 / REVIEW-seat-images-r0 M2,18992 fc14eee6c 席可以貼圖):
+    //   AI 貼的圖只在那一席自己的泡泡裡 ⇒ 別人泡泡裡的引用、收合列不放那一席的縮圖(真人的照舊);
+    //   放大時上面固定一條「<席名>(席碼)貼的圖」;圖上不做可以點的東西(放大窗本來就只有 ‹ › ×)
+    s = once(s, "${r.imgs?.length?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`", "${r.imgs?.length&&(sid(r)==='andy'||sid(r)===id)?`<img src=\"${img(r.imgs[0])}\" alt=\"\">`:''}</button>`", 'C31');
+    s = once(s, "im=T.flatMap((x)=>x.imgs||[])[0];", "im=T.filter((x)=>sid(x)==='andy'||sid(x)===id).flatMap((x)=>x.imgs||[])[0];", 'C32');
+    s = once(s, "lb.innerHTML=`<figure><img src=\"${img(L[i])}\"", "lb.innerHTML=`${sid(m)!=='andy'?`<p class=\"gz-lbw\" data-lbw>${E(name(sid(m)))}(${E(sid(m))})貼的圖</p>`:''}<figure><img src=\"${img(L[i])}\"", 'C33');
+    // C35(b58db 12-16,9ad07 q_38a128169fd9c4ae;18992 6da491997):council_kind review 那一則(「你決定:…」)畫成系統的一行小字,跟日期那行同一種樣子
+    s = once(s, "  const id=sid(m),first=!p||", "  if(m.kind==='review'){rows.push({id:m.id,k,c:'gz-d gz-rvl',h:`<span>${E(bare(m.body))}</span>`});p=null;continue}\n  const id=sid(m),first=!p||", 'C35');
+    // C36(b58db 12-16,aeb5c REVIEW-r40-council-replay-walk L):system:aibd 代貼的(會議結束、會議沒開成)作者寫「AIB」,不寫成「AI system」像一位 AI;頭像不能點開個別對話
+    s = once(s, "name=(id)=>id==='andy'?'你':", "name=(id)=>id==='andy'?'你':id==='system'?'AIB':", 'C36a');
+    s = once(s, '<small>${E(id)}</small>', "${id==='system'?'':`<small>${E(id)}</small>`}", 'C36b');
+    s = once(s, '<button class="gz-ab" data-gzgo="${E(id)}" ', '<button class="gz-ab" ${id===\'system\'?\'disabled \':\'\'}data-gzgo="${E(id)}" ', 'C36c');
+    // C34(b58db 12-16,9ad07 e;18992 dev_flow_council_review):開會卡下面接「照結論走 / 退回重問」;樣子和按下去由 r40-chat-data 的 __r40Review 管
+    s = once(s, "${m.meeting?AIBMeet.cardHTML(mtM(m)):''}", "${m.meeting?AIBMeet.cardHTML(mtM(m))+((window.__r40Review&&window.__r40Review(m))||''):''}", 'C34');
   }
   if (name === 'chat-flow.js') s = once(s, 'f.srcdoc=window.__FLOW;', "f.src='flow.html';", 'C6');
   // C8 曲線沒有序列(__RES = null):照 r40b 自己「讀不到的不佔位」走，不畫假曲線

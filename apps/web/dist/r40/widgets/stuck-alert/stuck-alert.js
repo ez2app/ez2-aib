@@ -48,8 +48,10 @@
   function mount(ctx) {
     let facts = new Map(), m = DEF, hosts, hostsAt = 0, asking = false;
     const shown = new Set();
+    let last = 0; // 最後一次 ctx.minute 給的時間;外掛不自己讀時鐘(規格 r6 §2.3,aeb5c 測試座)
     function run(now) {
-      now = now || Date.now();
+      if (now) last = now; now = last;
+      if (!now) return; // 分鐘計時還沒叫過(分頁藏著):先不畫
       if (hosts !== undefined && now - hostsAt >= 60000) hosts = undefined; // 測試機的狀態一分鐘內有效
       const seen = new Set(); let need = false;
       for (const [k, f] of facts) {
@@ -60,11 +62,16 @@
       for (const k of [...shown]) if (!seen.has(k)) { ctx.badge.clear(k); shown.delete(k); }
       if (need && !asking) {
         asking = true;
-        ctx.read('hosts@1').then((h) => { hosts = Array.isArray(h) ? h : []; }, () => { hosts = []; }).then(() => { hostsAt = Date.now(); asking = false; run(); });
+        ctx.read('hosts@1').then((h) => { hosts = Array.isArray(h) ? h : []; }, () => { hosts = []; }).then(() => { hostsAt = last; asking = false; run(); });
       }
     }
     ctx.settings.get().then((s) => { m = mins(s && s.minutes); run(); }, () => { /* 還沒接上:照預設 20 分 */ });
-    const off1 = ctx.subscribe('seat.watch@1', (F) => { facts = F instanceof Map ? F : new Map(); run(); });
+    // 讀不到(使用者資料夾頁 403、aibd 出錯):每個頭像標「讀不到」,不准當成沒卡住(規格 r6 §7)
+    const off1 = ctx.subscribe('seat.watch@1', (F, err) => {
+      facts = F instanceof Map ? F : new Map();
+      ctx.badge.all(err ? { level: 'info', glyph: '?', title: '卡住提醒讀不到資料,不知道有沒有卡住' } : null);
+      run();
+    });
     const off2 = ctx.minute(run);
     return () => { off1(); off2(); };
   }
