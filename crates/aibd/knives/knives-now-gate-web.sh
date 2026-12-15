@@ -68,3 +68,11 @@ ns '             test -f {p} || {{ echo \"dm gate missing\" >&2; exit 0; }}; \' 
 # NG16 the line aibd writes at the open says absent for a program it carries
 ns '        let at = |p: &Option<String>| p.clone().unwrap_or_else(|| "absent".to_owned());' \
    '        let at = |p: &Option<String>| p.as_ref().map_or("absent", |_| "absent").to_owned(); // knife'
+# NG17–NG18 (afb95 12-15, Andy 「改」; VERIFY-sheetguard-onfailure-9ad07-1215): a sheetguard that
+# times out or crashes refuses the Bash call (onFailure "block"); the Stop hooks stay as they were
+# NG17 a timed-out or crashed sheetguard lets the call run again
+ns '            "hooks": [{ "type": "command", "command": cmd, "timeout": 10, "onFailure": "block" }],' \
+   '            "hooks": [{ "type": "command", "command": cmd, "timeout": 10 }],'
+# NG18 the mail gate fails closed too, and holds the seat at every Stop it cannot run
+ns '        stop.push(serde_json::json!({ "hooks": [{ "type": "command", "command": cmd }] }));' \
+   '        stop.push(serde_json::json!({ "hooks": [{ "type": "command", "command": cmd, "onFailure": "block" }] }));'
