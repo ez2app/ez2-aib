@@ -13885,4 +13885,12 @@ lateChecks.push((async () => {
   const R = box2.window.r40acct._rows({ providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', usage: [] }, { id: 'claude:k', label: 'K', method: 'api_key', usage: [] }, { id: 'claude:o', label: 'O', browser: 'chrome', usage: [] }] }, { provider: 'weird', accounts: [{ id: 'weird', first: true, usage: [] }] }] }, 0);
   ok(JSON.stringify(R.map((r) => r.rl && [r.rl.id, r.rl.label, r.rl.browser])) === '[["claude","原本的登入",""],null,["claude:o","O","chrome"],null]', 'reason: r40_acct_relogin_rows ' + JSON.stringify(R.map((r) => r.rl)));
 })());
+// 照搬艦長室的小工具不能帶出遊戲化的字(倉是公開的;9ad07 12-15):r40-widgets.mjs 的 SCRUB / BAN
+{
+  const dir = path.join(__dirname, '../dist/r40/widgets'), bad = [];
+  const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.(js|css|json)$/.test(f.name)) { const m = fs.readFileSync(p, 'utf8').match(/遊戲|島主|game/i); if (m) bad.push(f.name + ':' + m[0]); } } };
+  walk(dir);
+  const tool = fs.readFileSync(path.join(__dirname, '../tools/r40-widgets.mjs'), 'utf8');
+  ok(!bad.length && tool.includes('const BAN = /遊戲|島主|game/i;'), 'reason: r40_widget_game_word ' + bad.join(' '));
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

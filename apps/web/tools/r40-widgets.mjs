@@ -50,4 +50,18 @@ fs.writeFileSync(path.join(OUT, 'calendar.css'), HEAD('page/doll/calendar.js 的
 // wx.js:doll/wx.js 原樣(Apache-2.0;萬年曆的天氣:地點清單、圖示,CALENDAR.mount 讀 window.WX)。9ad07 12-15:照搬規矩 = 天氣也要有
 const wx = fs.readFileSync(path.join(src, 'doll/wx.js'), 'utf8'); if (!wx.includes('window.WX') && !wx.includes('WX =')) die('wx.js 不像艦長室那支');
 fs.writeFileSync(path.join(OUT, 'wx.js'), HEAD('page/doll/wx.js') + wx);
+// 9ad07 12-15(倉是公開的,開源檢查):照搬艦長室的註解 / 選擇器不能帶出遊戲化的字(Andy 還沒公開的方向)。
+// 每支照搬的產出都過一次 SCRUB;換完還有 BAN 的字就停下來,在 SCRUB 加一條中性的換法(不要手改產出)
+const SCRUB = [
+  ['空白紙(遊戲裡用,日期由這支每格畫上去)', '空白月曆底圖(日期由這支每格畫上去)'],
+  ['看島主時區', '看使用者時區'],
+  [', .gamedlg', ''],
+];
+const BAN = /遊戲|島主|game/i;
+for (const f of ['nixie.css', 'nixie-tick.js', 'calendar.js', 'calendar.css', 'wx.js']) {
+  const p = path.join(OUT, f); let t = fs.readFileSync(p, 'utf8');
+  for (const [x, y] of SCRUB) t = t.split(x).join(y);
+  const m = t.match(BAN); if (m) die(`${f} 還有「${m[0]}」:在 SCRUB 加一條中性的換法`);
+  fs.writeFileSync(p, t);
+}
 console.log(JSON.stringify({ out: OUT, nixie_css: nix.length, tick: tick.length, calendar: cal.length, calendar_css: calCss.length + dlg.length, wx: wx.length }));
