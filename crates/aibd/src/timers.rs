@@ -356,6 +356,38 @@ pub static HOSTS_PROBE_WAIT: Timer = Timer::operation(
     "only during GET /api/v1/hosts: re-check each machine ssh (connect timeout 5 s) until it exits, kill it at 15 s so a hung machine cannot hold the answer; one round a minute at most (N-workspace wave 3, a9136 11-18)",
 );
 
+/// 「AIB 主機」's sampler: one round's answer on a long-lived ssh (crate::host_sampler).
+pub static HOST_SAMPLE_WAIT: Timer = Timer::operation(
+    "host.sample_wait",
+    secs(5),
+    secs(10),
+    "only while a page looks at the host bar: wait for one machine's sample round, woken by each line it prints; no answer at 5 s (a new connection's first round 10 s) and its ssh is killed (DRAFT-aib-plugin-spec-v1 r3 §5, 9ad07 12-15)",
+);
+
+/// 「AIB 主機」's sampler: `ssh -G` before a new connection (crate::host_sampler).
+pub static HOST_SAMPLE_CONFIG_WAIT: Timer = Timer::operation(
+    "host.sample_config_wait",
+    ms(50),
+    secs(4),
+    "only before the host bar's sampler opens a new connection: re-check ssh -G until it exits, kill its group at 3 s and do not connect (afb95 REVIEW-host-sampler M3)",
+);
+
+/// 「AIB 主機」's clean plan on a test machine (crate::host_clean).
+pub static HOST_PLAN_WAIT: Timer = Timer::operation(
+    "host.plan_wait",
+    secs(5),
+    secs(121),
+    "only while the page asks a test machine's clean plan (host_clean_plan, lists only): wait for its answer on a short connection of its own, woken by each line; no answer at 120 s and its ssh is killed (plugin spec r4b §8, 9ad07 12-15)",
+);
+
+/// 「AIB 主機」's sampler: the wait to its next round (crate::host_sampler).
+pub static HOST_SAMPLE_CADENCE: Timer = Timer::operation(
+    "host.sample_cadence",
+    secs(10),
+    secs(120),
+    "only while a page looks at the host bar (its heartbeat within 45 s and the plugin on): wait to the next machine due, every 30 s, the open panel's host 10 s, one that did not answer 120 s; a heartbeat wakes it; nobody looking and every ssh is closed, no thread (DRAFT-aib-plugin-spec-v1 r3 §5, 9ad07 12-15)",
+);
+
 /// G4: one `gh` read for a trusted seat; at the limit it is killed.
 pub static GH_VIEW_WAIT: Timer = Timer::operation(
     "gh.view_wait",
@@ -491,6 +523,13 @@ pub static DM_MIRROR: Timer = Timer::resident(
 );
 
 /// ORDER-webonly-today 第 7 項 (a9136 11-20): the web page's 自動推進 round.
+/// The stuck-alert plugin's facts (COUNCIL-r40-chat-next6 2, condition B).
+pub static SEAT_WATCH: Timer = Timer::resident(
+    "seat.watch",
+    secs(crate::seat_watch::EVERY_S),
+    "only while a built-in page holds the event stream open: read each working seat's facts (session state, last output, status line, limit hit, receipt under way; aibd's own readings, no ssh) and push seat.watch for each that changed; the page counts the minutes itself (COUNCIL-r40-chat-next6 2 condition B, 18992 12-16)",
+);
+
 pub static SEAT_TICK: Timer = Timer::resident(
     "seat.tick",
     secs(60),
@@ -720,6 +759,10 @@ pub static ALL: &[&Timer] = &[
     &SEAT_INPUT_WRITE_WAIT,
     &SEAT_SKILLS_WAIT,
     &HOSTS_PROBE_WAIT,
+    &HOST_SAMPLE_WAIT,
+    &HOST_SAMPLE_CONFIG_WAIT,
+    &HOST_PLAN_WAIT,
+    &HOST_SAMPLE_CADENCE,
     &ACCOUNT_KEY_LOGIN,
     &ACCOUNT_LOGOUT,
     &GH_VIEW_WAIT,
@@ -760,6 +803,7 @@ pub static ALL: &[&Timer] = &[
     &CLEAN_PATROL,
     &AGENTS_LOOK,
     &TURN_LIMIT_WAIT,
+    &SEAT_WATCH,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

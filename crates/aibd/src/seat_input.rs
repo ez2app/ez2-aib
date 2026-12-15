@@ -141,6 +141,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::LABEL,
     crate::account_relay::KEY_CAP,
     crate::account_relay::PIN,
+    crate::host_plugin::WATCH,
+    crate::host_limits::GET,
+    crate::host_limits::SET,
+    crate::host_clean::PLAN,
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
     crate::managed_host_web::REMOVE,
@@ -259,6 +263,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::threads::OPEN,
     crate::threads::SEND,
     crate::threads::READ,
+    crate::threads::REACT,
+    crate::threads_council::ACT,
     crate::nodes::ADD,
     crate::nodes::SET,
     crate::nav_folders::GET,
@@ -1097,7 +1103,23 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             return crate::contacts_api::contact_set(st, body, me).await;
         }
         Some(crate::contacts_api::PREFS_SET) => {
-            return crate::contacts_api::prefs_set(st, body).await
+            // 9ad07 DESIGN-r40-pick-recent: the pins are the person's; a page an AI can write
+            // (a user folder's) or one carried over an update does not set them (afb95)
+            let pins = body
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| crate::page_prefs::NAMES.contains(&n));
+            if pins {
+                if page.carried || held_as_user_page(&page).await {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        "page_only",
+                        "the pins are set from the built-in page in this pairing only",
+                    );
+                }
+                return crate::contacts_api::pins_set(st, body).await;
+            }
+            return crate::contacts_api::prefs_set(st, body).await;
         }
         // S89-talk-2a: the message library's three writes
         Some(crate::messages::SEND) => return crate::messages::send(st, page, body).await,
@@ -1321,6 +1343,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // H1b: the plugin area. The list is read only; a switch is moved from the built-in
         // page in this pairing only (a page an AI can write must not turn a plugin on or off)
         Some(crate::plugins_page::LIST) => {
+            // a built-in "auto" switch (aib-host) decided once before the list shows it
+            let _ = crate::host_plugin::on(&st).await;
             return crate::plugins_page::list_act().await;
         }
         Some(crate::plugins_page::SET) => {
@@ -1584,6 +1608,59 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::account_relay::key_cap_act(st, body).await;
+        }
+        // a plugin's heartbeat (AIB plugin spec v1 r2 §3.2): which page looks; only lowers or
+        // raises how often aibd samples, so no fingerprint; the built-in page only
+        Some(crate::host_plugin::WATCH) => {
+            let watch_from_user_page = held_as_user_page(&page).await;
+            if watch_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a plugin is watched from the built-in page only",
+                );
+            }
+            let tag = hex(&page.digest[..8]);
+            return crate::host_plugin::watch_act(st, body, tag).await;
+        }
+        // 「AIB 主機」's space limit (plugin spec r3 §8): read from the built-in page; set from
+        // the built-in page in this pairing only (it changes which machine aib-lease picks), and
+        // auto_clean with the owner's fingerprint
+        Some(crate::host_limits::GET) => {
+            let limits_from_user_page = held_as_user_page(&page).await;
+            if limits_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host limit is read from the built-in page only",
+                );
+            }
+            return crate::host_limits::get_act().await;
+        }
+        Some(crate::host_limits::SET) => {
+            let limits_not_this_page = held_as_user_page(&page).await || page.carried;
+            if limits_not_this_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host limit is set from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::host_limits::set_act(st, body, by).await;
+        }
+        // 「AIB 主機」's clean plan (plugin spec r4b §8): lists only, deletes nothing; the
+        // built-in page only (where a test machine's build output is, is not for a user page)
+        Some(crate::host_clean::PLAN) => {
+            let plan_from_user_page = held_as_user_page(&page).await;
+            if plan_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a host's clean plan is read from the built-in page only",
+                );
+            }
+            return crate::host_clean::plan_act(st, body).await;
         }
         // seat_acct_order (IFACE-seat-account-order-08de5-1128 §4) is retired (9ad07 12-15 乙):
         // a seat's own account is seat_acct_pin, with the owner's fingerprint
@@ -2475,6 +2552,12 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::threads::READ) => {
             return crate::threads::read_as(st, crate::threads::page_sender(&page).await, body).await
         }
+        // r40 表情 (DESIGN-r40-chat-backend §2): the built-in page only (react_as refuses a user page)
+        Some(crate::threads::REACT) => {
+            return crate::threads::react_as(st, crate::threads::page_sender(&page).await, body).await
+        }
+        // r40 遇事不決 (DESIGN-r40-chat-backend §4): a council from a thread, the built-in page only
+        Some(crate::threads_council::ACT) => return crate::threads_council::act(st, page, body).await,
         // 分類夾 r2 §2 (afb95 L2): the person's folders, from the built-in page only; whether a
         // user folder page may have them is afb95's to rule, refused until then
         Some(

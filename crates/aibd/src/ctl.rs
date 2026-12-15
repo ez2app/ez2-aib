@@ -1438,6 +1438,13 @@ fn mcp_base_tools() -> Value {
                     "thread_id": {"type": "string", "description": "t_… from thread_list"},
                     "text": {"type": "string", "description": "what to say (at most 32 KiB)"},
                     "reply_to": {"type": "string", "description": "q_… the post of this thread you answer (shown quoted); it calls no one, to does"},
+                    "mood": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 3,
+                        "items": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3},
+                        "description": "1–3 [emoji, one word, why]: how you feel now, your own, not decoration for the reader (emoji 1–16 bytes, word 1–12 characters, why up to 200; no line breaks); leave out when you have none",
+                    },
                     "to": {
                         "description": "seat_ids of members to call (@), or \"all\"; leave out to call no one",
                         "oneOf": [
@@ -1447,6 +1454,21 @@ fn mcp_base_tools() -> Value {
                     },
                 },
                 "required": ["thread_id", "text"],
+                "additionalProperties": false,
+            },
+        },
+        {
+            "name": "thread_react",
+            "description": "Put an emoji on a post of a thread you are a member of, or take it back (on: false). It calls no one and is not a post: nobody is woken by it. Only the eight emoji of the page's menu: 👍 ❤️ 😂 😮 😢 🙏 🎉 🤔.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "thread_id": {"type": "string", "description": "t_… the thread"},
+                    "message_id": {"type": "string", "description": "q_… a post of that thread"},
+                    "emoji": {"type": "string", "enum": aibd::threads::REACT_EMOJI},
+                    "on": {"type": "boolean", "description": "false takes it back; left out is true"},
+                },
+                "required": ["thread_id", "message_id", "emoji"],
                 "additionalProperties": false,
             },
         },
@@ -1871,6 +1893,32 @@ fn called_words(c: &Value) -> String {
     )
 }
 
+/// `thread_react`: an emoji on a post (aibd checks the emoji, the post and the member).
+fn thread_react(c: &Client, args: &Value) -> Result<String, String> {
+    let (Some(t), Some(m), Some(e)) = (
+        args["thread_id"].as_str(),
+        args["message_id"].as_str(),
+        args["emoji"].as_str(),
+    ) else {
+        return Err("thread_react needs thread_id, message_id and emoji".into());
+    };
+    let mut body = json!({"type": "thread_react", "thread_id": t, "message_id": m, "emoji": e});
+    if !args["on"].is_null() {
+        body["on"] = args["on"].clone();
+    }
+    let r = c.request("POST", "/api/v1/act", Some(body))?;
+    Ok(format!(
+        "{} {} {}",
+        if r["on"] == json!(false) {
+            "已收回"
+        } else {
+            "已按"
+        },
+        e,
+        r["message_id"].as_str().unwrap_or("?")
+    ))
+}
+
 /// `thread_send`: the post; `to` passes through as given (aibd checks it is members or "all").
 fn thread_send(c: &Client, args: &Value, call: &Value) -> Result<String, String> {
     let (Some(t), Some(text)) = (args["thread_id"].as_str(), args["text"].as_str()) else {
@@ -1884,6 +1932,9 @@ fn thread_send(c: &Client, args: &Value, call: &Value) -> Result<String, String>
     }
     if !args["reply_to"].is_null() {
         body["reply_to"] = args["reply_to"].clone();
+    }
+    if !args["mood"].is_null() {
+        body["mood"] = args["mood"].clone();
     }
     let r = c.request("POST", "/api/v1/act", Some(body))?;
     let called: Vec<String> = r["post"]["calls"]
@@ -2487,6 +2538,7 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                 },
                 Some("thread_open") => thread_open(c, args),
                 Some("thread_send") => thread_send(c, args, &id),
+                Some("thread_react") => thread_react(c, args),
                 Some("ask_person") => ask_person(c, args),
                 Some("plan_note") => plan_note(c, args),
                 Some("seat_now") => seat_now_set(c, args),
@@ -4683,6 +4735,7 @@ mod tests {
                 "thread_view",
                 "thread_open",
                 "thread_send",
+                "thread_react",
                 "ask_person",
                 "plan_note",
                 "seat_receipt",
@@ -4923,7 +4976,7 @@ mod tests {
         c.token = "seat-token-xyz".into();
         let mut out = Vec::new();
         let input = concat!(
-            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thread_send","arguments":{"thread_id":"t_0123456789abcdef","text":"請審","to":["b"],"reply_to":"q_0123456789abcdef"}}}"#,
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thread_send","arguments":{"thread_id":"t_0123456789abcdef","text":"請審","to":["b"],"reply_to":"q_0123456789abcdef","mood":[["😤","不服","被退了三次"]]}}}"#,
             "\n",
         );
         mcp(&c, &mut input.as_bytes(), &mut out).unwrap();
@@ -4955,6 +5008,12 @@ mod tests {
         assert_eq!(
             b["reply_to"], "q_0123456789abcdef",
             "reason: reply_to_not_passed"
+        );
+        // r40 情緒 (§3): the seat's own mood passes through as written
+        assert_eq!(
+            b["mood"],
+            json!([["😤", "不服", "被退了三次"]]),
+            "reason: mood_not_passed"
         );
         assert_eq!(b["idem_key"], aibd::dev_flow_tool::idem_of(&json!(4)));
     }

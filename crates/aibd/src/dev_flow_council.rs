@@ -1052,6 +1052,9 @@ pub(crate) struct Cx<'a> {
     pub(crate) private: &'a (dyn Fn() -> Result<Private, &'static str> + Sync),
     pub(crate) folder: PathBuf,
     pub(crate) now: i64,
+    /// The message library, where a council opened from a thread is put back (r40 §4); none in
+    /// a test that has no threads.
+    pub(crate) threads: Option<Arc<aib_store::MessageDb>>,
 }
 
 impl Cx<'_> {
@@ -1313,6 +1316,10 @@ fn after_write(cx: &Cx<'_>, rows: &CouncilRows, w: &CouncilWrite) {
             wait_for_you(cx, item, Some(id), "conclusion");
         }
         tracing::info!(council = %id, verdict = %k.verdict, "dev-flow: a council concluded");
+    }
+    // r40 遇事不決 (DESIGN-r40-chat-backend §4): one opened from a thread is put back there
+    if let Some(db) = &cx.threads {
+        crate::threads_council::wrote(db, rows, w);
     }
     kick();
 }
@@ -2744,6 +2751,7 @@ fn run_with<T>(
         private: &private,
         folder: st.sessions.private_dir().to_path_buf(),
         now: crate::dev_flow_resource::wall_now(),
+        threads: Some(st.messages.clone()),
     };
     Ok(f(&cx))
 }
@@ -2953,6 +2961,23 @@ pub(crate) fn seat_answer(cx: &Cx<'_>, act: CouncilAct, seat: &str, body: &Value
         | CouncilAct::ComboAdd
         | CouncilAct::SendExternal => Err(page_only()),
     }
+}
+
+/// r40 遇事不決 (DESIGN-r40-chat-backend §4): a council started from a thread, by the page in
+/// `page`, with `dev_flow_council_start`'s very body and checks.
+pub(crate) async fn start_from_thread(
+    st: &AppState,
+    page: &crate::pairing::PageAccess,
+    body: Value,
+) -> Said {
+    let Some((key, by)) = page_who(page) else {
+        return Err(Refused::new(
+            StatusCode::FORBIDDEN,
+            "act_needs_a_paired_page",
+            "only a confirmed paired page may act",
+        ));
+    };
+    with_cx(st, move |cx| start_act(cx, &key, &by, &body)).await
 }
 
 /// A page's act of 遇事不決.
@@ -3331,6 +3356,7 @@ mod tests {
                 private: &*self.private,
                 folder: self.dir.path().to_path_buf(),
                 now,
+                threads: None,
             }
         }
 

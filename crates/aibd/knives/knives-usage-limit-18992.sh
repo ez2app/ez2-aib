@@ -34,7 +34,7 @@ words '        Some("") => who.push_str("「(未命名)」"),' '        Some("")
 # UL5 usage_limit not written on the post (reason: usage_limit_not_on_post)
 e2e "$T" '            post_item.insert("usage_limit".into(), l.clone());' '            post_item.insert("usage_limit_x".into(), l.clone());'
 # UL6 usage_limit not read back (reason: usage_limit_not_on_post)
-e2e "$T" '"not_running", "usage_limit"] {' '"not_running", "usage_limit_x"] {'
+e2e "$T" $'            "not_running",\n            "usage_limit",\n            "mood",' $'            "not_running",\n            "usage_limit_x",\n            "mood",'
 # UL7 the post's failed keeps the English (reason: failed_kept_english)
 e2e "$R" '        &o.post_id,
         failed,' '        &o.post_id,

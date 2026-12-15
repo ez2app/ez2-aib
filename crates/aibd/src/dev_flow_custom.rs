@@ -531,7 +531,7 @@ const LOCAL: ToolKind = ToolKind::Classless("between seats and the person on thi
 /// Every tool of `ctl.rs` (its list and its calls) and every act a host or site seat's token
 /// makes, by name, with its class or why it has none. A tool named nowhere here turns the scan
 /// test red (a mail or payment tool added later is classed before it ships).
-pub const TOOLS: [(&str, ToolKind); 55] = [
+pub const TOOLS: [(&str, ToolKind); 56] = [
     ("seat_list", READS),
     ("seat_send", LOCAL),
     ("seat_inbox", READS),
@@ -540,6 +540,7 @@ pub const TOOLS: [(&str, ToolKind); 55] = [
     ("thread_view", READS),
     ("thread_open", LOCAL),
     ("thread_send", LOCAL),
+    ("thread_react", LOCAL),
     ("ask_person", LOCAL),
     ("plan_note", LOCAL),
     (

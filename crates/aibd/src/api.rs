@@ -118,14 +118,14 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         DEV_FLOW_PROJECT_TREE, DEV_FLOW_PROJECT_WAITING, DEV_FLOW_PROJECT_WAITS,
         DEV_FLOW_RESOURCES, DEV_FLOW_RULEBOOK, DEV_FLOW_RULEBOOKS, DEV_FLOW_RULEBOOK_CHANGES,
         DEV_FLOW_RULEBOOK_CONNECT, DEV_FLOW_RULEBOOK_GRAPH, DEV_FLOW_RULEBOOK_PROMPT, DOC, EVENTS,
-        EVENTS_STREAM, FILE, FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN,
+        EVENTS_STREAM, FILE, FLOWS, GUIDE, HEALTH, HOST, HOSTS, MEDIA, METRICS, NODE, NODES_PLAN,
         NODE_ASSIGNMENTS, NODE_PREVIEW_TREE, NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE,
         PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
-        PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, POWER, PREFS, PREVIEW, PREVIEW_DRYRUN,
-        PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN,
-        SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT,
-        SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE,
-        VERSION, WEB_PREVIEW_REDEEM,
+        PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, PLUGIN_DATA, POWER, PREFS, PREVIEW,
+        PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS,
+        SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SEAT_WATCH, SESSION,
+        SESSIONS, SESSION_OUTPUT, SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, THERMAL, THREADS,
+        THREAD_LIST, TREE, USAGE, VERSION, WEB_PREVIEW_REDEEM,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -162,10 +162,13 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         NODE => get(crate::workspace::node).fallback(nope),
         NODES_PLAN => post(crate::plan_route::plan).fallback(nope),
         HOSTS => get(crate::hosts::list).fallback(nope),
+        PLUGIN_DATA => get(crate::host_plugin::data).fallback(nope),
         NODE_USAGE => get(crate::usage::of_node).fallback(nope),
         NODE_PREVIEW_TREE => get(crate::preview_tree::tree).fallback(nope),
         PREVIEW_UP => get(crate::preview_tree::up_tree).fallback(nope),
         DOC => get(crate::docs::read).fallback(nope),
+        MEDIA => get(crate::media::read).fallback(nope),
+        SEAT_WATCH => get(crate::seat_watch::list).fallback(nope),
         SEARCH => get(crate::search::search).fallback(nope),
         PREVIEW => get(crate::preview::status).fallback(nope),
         PREVIEW_SWAP => get(crate::preview_swap::state)
@@ -361,21 +364,80 @@ struct EventsQuery {
     cursor: i64,
     limit: Option<u32>,
     aggregate_id: Option<String>,
+    /// b58db R1: only these types, comma separated ([`events_types`]).
+    types: Option<String>,
+    /// b58db R1: `1` = the last `limit` events (of `types`), not the first after `cursor`.
+    tail: Option<u8>,
 }
 
+/// At most this many types in one `types=`.
+pub const EVENT_TYPES_MAX: usize = 32;
+
+/// `types=` read: 1–[`EVENT_TYPES_MAX`] names of 1–64 `a-z 0-9 . _ -`, comma separated; `None`
+/// for anything else (refused, never read as "every type").
+pub fn events_types(raw: &str) -> Option<Vec<String>> {
+    let v: Vec<String> = raw.split(',').map(str::to_owned).collect();
+    let ok = |t: &String| {
+        (1..=64).contains(&t.len())
+            && t.bytes()
+                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
+    };
+    (v.len() <= EVENT_TYPES_MAX && v.iter().all(ok)).then_some(v)
+}
+
+/// `GET /api/v1/events?cursor=&limit=&aggregate_id=&types=&tail=`: oldest first; every answer
+/// says `latest_cursor`, the newest event's `global_seq` (b58db R1 a: one request, no halving).
+/// `types` (R1 b) keeps those types, `next_cursor` where to go on from (a filtered read that
+/// came back short went through to `latest_cursor`); `tail=1` is the last `limit` and
+/// `next_cursor` is `latest_cursor` (a cursor with it is refused).
 async fn events(State(st): State<AppState>, Query(q): Query<EventsQuery>) -> Response {
     let limit = q.limit.unwrap_or(100).clamp(1, 500);
+    let bad = |field: &str| {
+        error_response(
+            ErrorCode::InvalidRequest,
+            &format!("{field} is not one this read takes"),
+            &guard::request_id(),
+        )
+    };
+    let types = match q.types.as_deref().map(events_types) {
+        None => None,
+        Some(Some(t)) => Some(t),
+        Some(None) => return bad("types"),
+    };
+    let tail = match q.tail {
+        None | Some(0) => false,
+        Some(1) if q.cursor <= 0 => true,
+        Some(1) => return bad("cursor with tail"),
+        Some(_) => return bad("tail"),
+    };
     let store = st.store.clone();
     let cursor = q.cursor.max(0);
-    let filtered = q.aggregate_id.is_some();
-    let res = tokio::task::spawn_blocking(move || match q.aggregate_id {
-        Some(id) => store.events_for_after(&id, cursor, limit),
-        None => store.events_after(cursor, limit),
+    let filtered = q.aggregate_id.is_some() || types.is_some();
+    let plain = types.is_none() && !tail;
+    let res = tokio::task::spawn_blocking(move || {
+        // the newest first: what is read below is never past it
+        let upto = store.latest_seq()?;
+        let evs = match (plain, q.aggregate_id) {
+            (true, Some(id)) => store.events_for_after(&id, cursor, limit)?,
+            (true, None) => store.events_after(cursor, limit)?,
+            (false, id) => {
+                store.events_where(cursor, upto, limit, id.as_deref(), types.as_deref(), tail)?
+            }
+        };
+        Ok::<_, aib_store::StoreError>((upto, evs))
     })
     .await;
     match res {
-        Ok(Ok(evs)) => {
-            let next = evs.last().map(|e| e.global_seq).unwrap_or(q.cursor.max(0));
+        Ok(Ok((upto, evs))) => {
+            let last = evs.last().map(|e| e.global_seq);
+            let short = evs.len() < limit as usize;
+            let next = match (plain, tail, short, last) {
+                (false, true, _, _) | (false, false, true, _) => upto.max(cursor),
+                (_, _, _, Some(l)) => l,
+                (_, _, _, None) => cursor,
+            };
+            // an event written after `upto` by the plain read: the newest is at least it
+            let latest = upto.max(last.unwrap_or(0));
             let items: Vec<_> = evs
                 .into_iter()
                 .map(|e| {
@@ -393,11 +455,12 @@ async fn events(State(st): State<AppState>, Query(q): Query<EventsQuery>) -> Res
                     })
                 })
                 .collect();
+            let mut body = serde_json::json!({"events": items, "next_cursor": next,
+                "latest_cursor": latest});
             if filtered {
-                Json(serde_json::json!({"events": items, "next_cursor": next, "filter_applied": true})).into_response()
-            } else {
-                Json(serde_json::json!({"events": items, "next_cursor": next})).into_response()
+                body["filter_applied"] = serde_json::json!(true);
             }
+            Json(body).into_response()
         }
         _ => {
             tracing::error!("events read failed");

@@ -453,6 +453,13 @@ pub const GET_READS: &[&str] = &[
     crate::guard::SESSION_POLICY,
     crate::guard::OWNER_CHECK,
     crate::guard::GUIDE,
+    // AIB plugin spec v1 r2 §3.2: the samples kept in memory, read only (the switch's "auto"
+    // is decided by the heartbeat act, never here)
+    crate::guard::PLUGIN_DATA,
+    // afb95 TABLE-chat-access §5: a picture on a post, read only
+    crate::guard::MEDIA,
+    // COUNCIL-r40-chat-next6 2: the seats' facts, read only
+    crate::guard::SEAT_WATCH,
 ];
 /// The GET routes that run while dry with their side write skipped (ebab8 23:20 / 23:29 (a),
 /// 3e53b 23:29 C2 C3; the page shows them on opening, fc7f9 23:24): `tree` (the outside-write

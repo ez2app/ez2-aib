@@ -32,7 +32,8 @@
 //!   15 per queued run), then config order. `jump_fallback` is tried only when the direct ssh
 //!   fails at the network (rc 255).
 //! - Disk (S82, Andy 11-14): the same ssh prints `AIBDISK <KiB free in $HOME>`. Under 15 GB
-//!   (`LOW_DISK_KB`) `--pick` never takes the machine (the working machine included) and
+//!   (`LOW_DISK_KB`; the owner's own limit when aibd wrote one, `hosts-limits.json` beside the
+//!   hosts file, 9ad07 12-15) `--pick` never takes the machine (the working machine included) and
 //!   `recommended` ranks it with the loaded ones; unread space never blocks.
 //! - When none is free, `soonest` names the busy machine that should come free first: by the
 //!   holder's own estimate (`acquire --expect S`) when it gave one, else by its lease expiry.
@@ -509,10 +510,48 @@ pub fn unleased_busy(v: &HostView) -> bool {
 /// carries 2–8 GB of build output; andymini filled up twice in two days).
 pub const LOW_DISK_KB: u64 = 15 * 1024 * 1024;
 
-/// Known to have less than [`LOW_DISK_KB`] free. Space that was not read is not low: it
+/// The owner's own limit, written by aibd's 「AIB 主機」 plugin (`host_limits_set`, 9ad07 12-15
+/// ④) beside the hosts file: `{"no_pick_below_gb": N, ...}`. Not there or not read ⇒
+/// [`LOW_DISK_KB`].
+pub const LIMITS_FILE: &str = "hosts-limits.json";
+/// The range the limits file may say, GB (the plugin's own `low_free_gb` range).
+pub const LIMIT_GB_MIN: u64 = 5;
+pub const LIMIT_GB_MAX: u64 = 500;
+
+/// [`LIMITS_FILE`] beside [`config_path`].
+pub fn limits_path() -> PathBuf {
+    config_path().with_file_name(LIMITS_FILE)
+}
+
+/// The limits file's text ⇒ its limit in KiB; anything else (not JSON, no number, out of
+/// range) ⇒ `None`.
+pub fn parse_limits(text: &str) -> Option<u64> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let gb = v.get("no_pick_below_gb")?.as_u64()?;
+    (LIMIT_GB_MIN..=LIMIT_GB_MAX)
+        .contains(&gb)
+        .then_some(gb * 1024 * 1024)
+}
+
+/// Below this much free space a machine is not picked: the limits file's, else
+/// [`LOW_DISK_KB`] (read each time: aibd keeps running while the owner changes it).
+pub fn low_disk_kb() -> u64 {
+    std::fs::read_to_string(limits_path())
+        .ok()
+        .as_deref()
+        .and_then(parse_limits)
+        .unwrap_or(LOW_DISK_KB)
+}
+
+/// Known to have less than [`low_disk_kb`] free. Space that was not read is not low: it
 /// never blocks a pick (the Windows probe does not read it).
 pub fn low_disk(v: &HostView) -> bool {
-    v.disk_free_kb.is_some_and(|kb| kb < LOW_DISK_KB)
+    low_disk_below(v, low_disk_kb())
+}
+
+/// [`low_disk`] against `kb`.
+pub fn low_disk_below(v: &HostView, kb: u64) -> bool {
+    v.disk_free_kb.is_some_and(|free| free < kb)
 }
 
 /// Minutes until a run could start here: free 0; queued / busy = what is left of the holder
@@ -555,7 +594,10 @@ pub fn why_text(v: &HostView, e: f64, late: bool) -> String {
         w.push_str("(每台都過負載門檻，仍挑最快的)");
     }
     if low_disk(v) {
-        w.push_str("(剩不到 15 GB,收據可能跑到一半寫滿)");
+        w.push_str(&format!(
+            "(剩不到 {} GB,收據可能跑到一半寫滿)",
+            low_disk_kb() / (1024 * 1024)
+        ));
     }
     w
 }
@@ -1678,6 +1720,42 @@ mod tests {
             assert_eq!(v.disk_free_kb, None, "{bad:?}");
             assert!(!low_disk(&v), "unread space never blocks: {bad:?}");
         }
+    }
+
+    /// 9ad07 12-15 ④: the owner's limit, written by aibd beside the hosts file, is read in its
+    /// range only; anything else is the 15 GB default.
+    #[test]
+    fn the_owners_space_limit_is_read_in_range_and_15_gb_otherwise() {
+        assert_eq!(
+            parse_limits(r#"{"no_pick_below_gb": 25, "low_free_gb": 25}"#),
+            Some(25 * 1024 * 1024)
+        );
+        assert_eq!(
+            parse_limits(r#"{"no_pick_below_gb": 5}"#),
+            Some(5 * 1024 * 1024)
+        );
+        for bad in [
+            r#"{"no_pick_below_gb": 4}"#,
+            r#"{"no_pick_below_gb": 501}"#,
+            r#"{"no_pick_below_gb": "25"}"#,
+            r#"{"no_pick_below_gb": 25.5}"#,
+            r#"{"low_free_gb": 25}"#,
+            "not json",
+        ] {
+            assert_eq!(parse_limits(bad), None, "reason: bad_limit_read {bad}");
+        }
+        assert_eq!(
+            limits_path().file_name().and_then(|n| n.to_str()),
+            Some(LIMITS_FILE)
+        );
+        assert_eq!(
+            limits_path().parent(),
+            config_path().parent(),
+            "reason: not_beside_hosts"
+        );
+        let mut v = view("m", None, "");
+        v.disk_free_kb = Some(20 * 1024 * 1024);
+        assert!(low_disk_below(&v, 25 * 1024 * 1024) && !low_disk_below(&v, LOW_DISK_KB));
     }
 
     /// S82 (Andy 11-14): under 15 GB free is not picked, the working machine included;

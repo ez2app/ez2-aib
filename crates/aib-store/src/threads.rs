@@ -41,7 +41,43 @@ CREATE TABLE IF NOT EXISTS thread_category (
     category  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS thread_category_cat ON thread_category (category);
+CREATE TABLE IF NOT EXISTS thread_reactions (
+    message_id TEXT NOT NULL,
+    thread_id  TEXT NOT NULL,
+    by         TEXT NOT NULL,
+    emoji      TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    at_unix    INTEGER NOT NULL,
+    PRIMARY KEY (message_id, by, emoji)
+);
+CREATE INDEX IF NOT EXISTS thread_reactions_t ON thread_reactions (thread_id);
+CREATE TABLE IF NOT EXISTS read_moves (
+    thread_id  TEXT NOT NULL,
+    reader     TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    pos        INTEGER NOT NULL,
+    at         TEXT NOT NULL,
+    at_unix    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS read_moves_t ON read_moves (thread_id, reader, pos);
+CREATE INDEX IF NOT EXISTS read_moves_at ON read_moves (at_unix);
+CREATE TABLE IF NOT EXISTS thread_councils (
+    council   TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    ask_post  TEXT NOT NULL,
+    at        TEXT NOT NULL
+);
 ";
+
+/// One reaction on a post (r40 表情, DESIGN-r40-chat-backend-18992-1215 §2): who put which emoji
+/// on it, and when. One row per (post, who, emoji): putting it again changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reaction {
+    pub message_id: String,
+    pub by: String,
+    pub emoji: String,
+    pub at: String,
+}
 
 /// The kinds of thread (SPEC-workspace-multiseat §17-1): AI 遇事不決 / 總結 / 交接 / 自動推進 /
 /// 影子續跑. A thread with none is an ordinary one. Kept in a table of its own (only ever
@@ -93,6 +129,18 @@ const THREAD_COLS: &str = "thread_id, node, title, opened_by, created, created_u
 
 /// At most this many threads come back from [`MessageDb::search_threads`].
 pub const SEARCH_MAX: usize = 500;
+
+/// The ids in every post's `media` (a post: a row to its own thread). An item that is not JSON
+/// has none (`json_each` of it would fail the whole read).
+const MEDIA_ON_POSTS: &str = "SELECT DISTINCT j.value FROM messages m,
+     json_each(CASE WHEN json_valid(m.item) THEN m.item ELSE '{}' END, '$.media') j
+     WHERE m.to_key = m.thread_id AND j.type = 'text'";
+
+/// The newest post whose `media` has `?1`.
+const POST_WITH_MEDIA: &str = "SELECT m.thread_id, m.message_id FROM messages m,
+     json_each(CASE WHEN json_valid(m.item) THEN m.item ELSE '{}' END, '$.media') j
+     WHERE m.to_key = m.thread_id AND j.type = 'text' AND j.value = ?1
+     ORDER BY m.created_unix DESC, m.message_id DESC LIMIT 1";
 
 /// A thread [`MessageDb::search_threads`] found: where it matched first (`title`, `member`,
 /// `body`) and, for `body`, the post (message id, text).
@@ -460,6 +508,29 @@ impl MessageDb {
         Ok((v, more))
     }
 
+    /// The posts written after the post at `edge` (its rowid, [`Self::position`]), oldest
+    /// first, at most `limit` (clamped to [`PAGE_MAX`]); `true` when more come after these
+    /// (DESIGN-page-perf-backend `after=`: the page reads only what is new).
+    pub fn posts_after(
+        &self,
+        thread_id: &str,
+        edge: i64,
+        limit: u32,
+    ) -> Result<(Vec<MessageRow>, bool)> {
+        let c = self.read()?;
+        let limit = limit.clamp(1, PAGE_MAX);
+        let mut st = c.prepare(&format!(
+            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND to_key = ?1
+             AND rowid > ?2 ORDER BY rowid ASC LIMIT ?3"
+        ))?;
+        let mut v = st
+            .query_map(params![thread_id, edge, i64::from(limit) + 1], from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = v.len() > limit as usize;
+        v.truncate(limit as usize);
+        Ok((v, more))
+    }
+
     /// Where a row sits in the order written (its rowid).
     pub fn position(&self, message_id: &str) -> Result<Option<i64>> {
         let c = self.read()?;
@@ -491,12 +562,15 @@ impl MessageDb {
         Ok(out)
     }
 
-    /// `(created_unix, sender_kind)` of the last `n` posts, newest first (the thread's pace).
+    /// `(created_unix, sender_kind)` of the last `n` posts, newest first (the thread's pace). The
+    /// posts aibd puts back from a council (`auto: council`, r40 §4) are not counted: the person
+    /// asked for them with one button; a seat cannot write `auto`.
     pub fn recent_posts(&self, thread_id: &str, n: u32) -> Result<Vec<(i64, String)>> {
         let c = self.read()?;
         let mut st = c.prepare(
             "SELECT created_unix, coalesce(json_extract(item, '$.sender_kind'), '')
              FROM messages WHERE thread_id = ?1 AND to_key = ?1
+             AND coalesce(json_extract(item, '$.auto'), '') != 'council'
              ORDER BY rowid DESC LIMIT ?2",
         )?;
         let rows = st.query_map(params![thread_id, i64::from(n)], |r| {
@@ -796,6 +870,179 @@ impl MessageDb {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The picture ids on posts, of every thread there is (`media` in a post's item; 9ad07 12-16
+    /// condition E: a picture on a post is never pruned while its thread is there).
+    pub fn media_on_posts(&self) -> Result<Vec<String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(MEDIA_ON_POSTS)?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// The post (thread id, message id) that carries the picture `media_id`, the newest when
+    /// more than one does (afb95 TABLE-chat-access §5: only a picture on a post is read back).
+    pub fn post_with_media(&self, media_id: &str) -> Result<Option<(String, String)>> {
+        let c = self.read()?;
+        let got = c
+            .query_row(POST_WITH_MEDIA, params![media_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        Ok(got)
+    }
+
+    /// Put (`on`) or take back a reaction; `true` when a row was added or removed (putting one
+    /// that is there, or taking back one that is not, changes nothing and is `false`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn react_set(
+        &self,
+        thread_id: &str,
+        message_id: &str,
+        by: &str,
+        emoji: &str,
+        on: bool,
+        at: &str,
+        at_unix: i64,
+    ) -> Result<bool> {
+        let (t, m, b, e, a) = (
+            thread_id.to_string(),
+            message_id.to_string(),
+            by.to_string(),
+            emoji.to_string(),
+            at.to_string(),
+        );
+        self.write(move |c| {
+            let n = if on {
+                c.execute(
+                    "INSERT OR IGNORE INTO thread_reactions
+                     (message_id, thread_id, by, emoji, at, at_unix)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![m, t, b, e, a, at_unix],
+                )?
+            } else {
+                c.execute(
+                    "DELETE FROM thread_reactions
+                     WHERE message_id = ?1 AND thread_id = ?2 AND by = ?3 AND emoji = ?4",
+                    params![m, t, b, e],
+                )?
+            };
+            Ok(n > 0)
+        })
+    }
+
+    /// Every reaction in a thread, oldest first.
+    pub fn reactions_of(&self, thread_id: &str) -> Result<Vec<Reaction>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT message_id, by, emoji, at FROM thread_reactions
+             WHERE thread_id = ?1 ORDER BY at_unix, rowid",
+        )?;
+        let rows = st.query_map(params![thread_id], |r| {
+            Ok(Reaction {
+                message_id: r.get(0)?,
+                by: r.get(1)?,
+                emoji: r.get(2)?,
+                at: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// r40 已讀時間 (DESIGN-r40-chat-backend-18992-1215 §5): the reader's mark moves forward to
+    /// `message_id` (at `pos`, its place in the order written) and the move is kept with its
+    /// time, in one write. The caller moves it forward only.
+    pub fn move_read_mark(
+        &self,
+        thread_id: &str,
+        reader: &str,
+        message_id: &str,
+        pos: i64,
+        at: &str,
+        at_unix: i64,
+    ) -> Result<()> {
+        let (t, r, m, a) = (
+            thread_id.to_string(),
+            reader.to_string(),
+            message_id.to_string(),
+            at.to_string(),
+        );
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            tx.execute(
+                "INSERT INTO read_marks (thread_id, reader, message_id) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (thread_id, reader) DO UPDATE SET message_id = excluded.message_id",
+                params![t, r, m],
+            )?;
+            tx.execute(
+                "INSERT INTO read_moves (thread_id, reader, message_id, pos, at, at_unix)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![t, r, m, pos, a, at_unix],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// r40 遇事不決 (DESIGN-r40-chat-backend-18992-1215 §4): a council opened from a thread, and
+    /// the post that asked it there. Written once (the first link stays).
+    pub fn council_link(
+        &self,
+        council: &str,
+        thread_id: &str,
+        ask_post: &str,
+        at: &str,
+    ) -> Result<()> {
+        let (c, t, p, a) = (
+            council.to_string(),
+            thread_id.to_string(),
+            ask_post.to_string(),
+            at.to_string(),
+        );
+        self.write(move |db| {
+            db.execute(
+                "INSERT OR IGNORE INTO thread_councils (council, thread_id, ask_post, at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![c, t, p, a],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The thread a council was opened from and its asking post; none for a council opened
+    /// anywhere else.
+    pub fn council_thread(&self, council: &str) -> Result<Option<(String, String)>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT thread_id, ask_post FROM thread_councils WHERE council = ?1",
+            params![council],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+    }
+
+    /// Every kept move of a thread: (reader, pos, at), oldest first.
+    pub fn read_moves_of(&self, thread_id: &str) -> Result<Vec<(String, i64, String)>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT reader, pos, at FROM read_moves WHERE thread_id = ?1
+             ORDER BY at_unix, rowid",
+        )?;
+        let rows = st.query_map(params![thread_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Drop the moves kept from before `before_unix` (with the texts: the same keep).
+    pub fn drop_read_moves_before(&self, before_unix: i64) -> Result<usize> {
+        self.write(move |c| {
+            Ok(c.execute(
+                "DELETE FROM read_moves WHERE at_unix < ?1",
+                params![before_unix],
+            )?)
+        })
     }
 
     pub fn read_marks_of(&self, thread_id: &str) -> Result<Vec<(String, String, i64)>> {

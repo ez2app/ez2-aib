@@ -142,6 +142,8 @@ pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
 pub const HOSTS: &str = "/api/v1/hosts";
+/// AIB plugin spec v1 r2 §3.2: a plugin's data stream, read by the built-in page only.
+pub const PLUGIN_DATA: &str = "/api/v1/plugins/{id}/data/{stream}";
 /// N-workspace 第四波 (SPEC §15): one node's tokens, per seat per hour (the board's own count).
 pub const NODE_USAGE: &str = "/api/v1/nodes/{id}/usage";
 /// §23 上預覽 (a9136 N-pv-up): an item's tree with each 支點's light.
@@ -149,6 +151,10 @@ pub const NODE_PREVIEW_TREE: &str = "/api/v1/nodes/{id}/preview-tree";
 /// The same tree in 043dd's page shape (`?node=<id>`).
 pub const PREVIEW_UP: &str = "/api/v1/preview_up";
 pub const DOC: &str = "/api/v1/doc";
+/// The stuck-alert plugin's facts of each working seat (COUNCIL-r40-chat-next6 2).
+pub const SEAT_WATCH: &str = "/api/v1/seat-watch";
+/// A picture on a post, read back by the built-in page (afb95 TABLE-chat-access-afb95-1216 §5).
+pub const MEDIA: &str = "/api/v1/media/{id}";
 /// §18 search (a9136 IFACE-search-a9136-1118).
 pub const SEARCH: &str = "/api/v1/search";
 /// §20 / §20b 預覽清單 (a9136 DESIGN-preview-a9136-1118; Andy 23:2x 不能寫死一個).
@@ -280,10 +286,13 @@ pub const ROUTES: &[&str] = &[
     NODES_PLAN,
     NODE,
     HOSTS,
+    PLUGIN_DATA,
     NODE_USAGE,
     NODE_PREVIEW_TREE,
     PREVIEW_UP,
     DOC,
+    MEDIA,
+    SEAT_WATCH,
     SEARCH,
     PREVIEW,
     PREVIEW_SWAP,

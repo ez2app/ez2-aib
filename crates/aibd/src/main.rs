@@ -1,3 +1,6 @@
+// ctl.rs's MCP tool table is one json! of 43 tools since thread_react (001c4 12-15: release build
+// rc=101, "recursion limit reached while expanding json_internal!" at 128)
+#![recursion_limit = "256"]
 mod ctl;
 use aibd::{config::Config, platform, server};
 use std::process::ExitCode;
@@ -137,7 +140,10 @@ fn main() -> ExitCode {
         // DESIGN-gh-token-card L1: the one-shot credential helper a push's git runs (hidden)
         ["git-cred", rest @ ..] => return aibd::git_cred::main(rest),
         // account-relay M2: a Claude API key account seat's apiKeyHelper (hidden)
-        ["acct-key", id] => return aibd::account_relay::key_main(id),
+        ["acct-key", id] => return aibd::account_relay::key_main(id, None),
+        ["acct-key", id, home] => {
+            return aibd::account_relay::key_main(id, Some(std::path::Path::new(home)))
+        }
         // S89-talk-1: the MCP server a seat's provider starts (hidden, not in USAGE)
         ["mcp"] | ["mcp", "--data-dir", _] => {
             return match ctl::mcp_run(args.get(2).copied()) {

@@ -255,6 +255,21 @@ pub async fn flows(State(st): State<AppState>, Q(q): Q<FlowQuery>) -> Response {
 
 /// `GET /api/v1/prefs/{name}`: only `contacts_fx` (defaults at revision 0 until set).
 pub async fn prefs(State(st): State<AppState>, Path(name): Path<String>) -> Response {
+    // 9ad07 DESIGN-r40-pick-recent: the pick pages' pins, kept apart from the contacts file
+    if let Some(n) = crate::page_prefs::NAMES
+        .iter()
+        .find(|n| **n == name)
+        .copied()
+    {
+        let data = crate::registry::data_of(&st);
+        return match tokio::task::spawn_blocking(move || crate::page_prefs::get(&data, n)).await {
+            Ok(Ok((value, revision))) => {
+                Json(json!({"name": n, "value": value, "revision": revision})).into_response()
+            }
+            Ok(Err(e)) => prefs_error(&e),
+            Err(_) => internal(),
+        };
+    }
     if name != contacts::FX {
         return refuse(404, "pref_not_found", "the only preference is contacts_fx");
     }
@@ -263,6 +278,44 @@ pub async fn prefs(State(st): State<AppState>, Path(name): Path<String>) -> Resp
             Json(json!({"name": contacts::FX, "value": fx, "revision": revision})).into_response()
         }
         Ok(Err(e)) => book_error(&e),
+        Err(_) => internal(),
+    }
+}
+
+/// The page settings file unread or unwritten: 503 when it is there and broken (left as it is).
+fn prefs_error(e: &BookError) -> Response {
+    match e {
+        BookError::Unreadable(why) => {
+            tracing::error!(%why, "page settings file unreadable; left as it is");
+            refuse(
+                503,
+                "store_unreadable",
+                "the page settings file cannot be read; it was left as it is",
+            )
+        }
+        BookError::Io(e) => {
+            tracing::error!(error = %e, "page settings file io");
+            internal()
+        }
+    }
+}
+
+/// act `prefs_set` of a pin list (9ad07 DESIGN-r40-pick-recent; the caller checked it is the
+/// built-in page in this pairing).
+pub async fn pins_set(st: AppState, body: Value) -> Response {
+    let (name, expected, value) = match crate::page_prefs::parse_set(&body) {
+        Ok(p) => p,
+        Err(r) => return refused(r),
+    };
+    let (data, v2) = (crate::registry::data_of(&st), value.clone());
+    match tokio::task::spawn_blocking(move || crate::page_prefs::set(&data, name, expected, v2))
+        .await
+    {
+        Ok(Ok(Ok(revision))) => {
+            Json(json!({"name": name, "value": value, "revision": revision})).into_response()
+        }
+        Ok(Ok(Err(r))) => refused(r),
+        Ok(Err(e)) => prefs_error(&e),
         Err(_) => internal(),
     }
 }
