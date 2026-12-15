@@ -101,6 +101,17 @@ for (const [name, f] of JS) {
     s = once(s, '${REC.at}–${REC.to}', "${REC?REC.at:'—'}–${REC?REC.to:'—'}", 'C8c');
     // C8d(39ac5 12-15):一格都讀不到(序列和 /host 都沒有)⇒ 不留空黑框,照 R40 規矩寫「—」、按下去說還沒接上(R40_TODO res.gauge)
     s = once(s, "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}", "function fit(){const s=shown();for(const w of bx.querySelectorAll('.gw')){const o=!s.includes(w.dataset.w);w.classList.toggle('off',o);w.firstChild.tabIndex=o?-1:0}{let d=bx.querySelector('[data-todo=\"res.gauge\"]');if(!s.length&&!d){d=document.createElement('button');d.type='button';d.className='g gdash';d.dataset.todo='res.gauge';d.textContent='—';d.title='這台電腦的即時狀況:讀不到';d.setAttribute('aria-label',d.title);d.addEventListener('click',(e)=>{e.stopPropagation();window.__r40Todo&&window.__r40Todo()});bx.append(d)}else if(s.length&&d)d.remove()}", 'C8d');
+    // C26(Andy 12-15 實測 r40r:展開的曲線不會動、只有一筆、「最吃記憶體的」空的):r40b 播的是錄好的 10 分鐘(REC 重播);
+    //   r40 接真的量測(r40-chat-data.js 每 10 秒讀 /api/v1/host,REC.live = true,點 = [秒, 值]):照真的時間取點、不重播、不套「吃緊」示範;
+    //   大圖只畫有量到的那一段(靠右,左邊空著),軸寫「HH:MM 開始量」;前幾名沒有就不畫標題;頁尾寫真話,不寫「預覽播的是…紀錄」
+    s = once(s, "const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", "const clock=()=>REC&&REC.live?Date.now()/1000:(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", 'C26a');
+    s = once(s, "const x=raw(k,(t+REC.span)%REC.span);if(mode==='hot'){", "const x=REC.live?raw(k,t):raw(k,(t+REC.span)%REC.span);if(mode==='hot'&&!REC.live){", 'C26b');
+    s = once(s, "L=Array.from({length:62},(_,i)=>at(k,c-(61-i)*10)),p=path(L,330,104,0,100)", "n=REC.live?Math.max(3,Math.min(62,Math.floor((c-REC[k][0][0])/10)+2)):62,L=Array.from({length:n},(_,i)=>at(k,c-(n-1-i)*10)),W=5.5*(n-2),p=path(L,W,104,0,100)", 'C26c');
+    s = once(s, '<path class="ar" d="${p.d}L330,104L${-p.s},104Z"/><path class="li" d="${p.d}"/>', '<g transform="translate(${330-W} 0)"><path class="ar" d="${p.d}L${W},104L${-p.s},104Z"/><path class="li" d="${p.d}"/></g>', 'C26d');
+    s = once(s, '<div class="ax"><span>10 分鐘前</span>', '<div class="ax"><span>${n<62?REC.at+\' 開始量\':\'10 分鐘前\'}</span>', 'C26e');
+    s = once(s, "${T?`<h5>", "${T&&T.length?`<h5>", 'C26f');
+    s = once(s, "<footer>每 ${m.ev} 秒一個新數字 · 看不到這個畫面時不量<br>預覽播的是這台 Mac 今天 ${REC?REC.at:'—'}–${REC?REC.to:'—'} 的真實紀錄${mode==='hot'?',再調高成吃緊的樣子':''}</footer>",
+      "<footer>每 ${m.ev} 秒一個新數字 · 看不到這個畫面時不量<br>${REC&&REC.live?`從 ${REC.at} 開始量(這一頁打開才開始量,更早的沒有紀錄)`:`預覽播的是這台 Mac 今天 ${REC?REC.at:'—'}–${REC?REC.to:'—'} 的真實紀錄${mode==='hot'?',再調高成吃緊的樣子':''}`}</footer>", 'C26g');
   }
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   if (name === 'chat-group40.js') s = once(s, "{const z=document.createElement('style');z.textContent=Object.entries(window.__BRANDS||{}).map(([k,u])=>`.gz-bm.${BK[k]||'bn'} i{background-image:url(\"${u}\")}`).join('');document.head.append(z)}", '/* r40-chat C9:品牌小標移到 chat-brands.css */', 'C9');

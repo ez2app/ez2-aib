@@ -13643,4 +13643,11 @@ lateChecks.push((async () => {
   const tool = fs.readFileSync(path.join(__dirname, '../tools/r40-widgets.mjs'), 'utf8');
   ok(!bad.length && tool.includes('const BAN = /遊戲|島主|game/i;'), 'reason: r40_widget_game_word ' + bad.join(' '));
 }
+// r40 框線曲線接真量測(Andy 12-15 實測 r40r:展開不會動、只有一筆、最吃記憶體空的;b58db C26)
+{
+  const g = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-gauge13.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');
+  ok(g.includes('const clock=()=>REC&&REC.live?Date.now()/1000:') && g.includes("const x=REC.live?raw(k,t):raw(k,(t+REC.span)%REC.span);if(mode==='hot'&&!REC.live){") && cd.includes('window.__RES = { live: true,') && cd.includes('host(); setInterval(host, 10000);') && cd.includes("resPush('mem', [t,"), 'reason: r40_gauge_not_live');
+  ok(g.includes('${T&&T.length?`<h5>') && g.includes('${REC&&REC.live?`從 ${REC.at} 開始量') && g.includes("<span>${n<62?REC.at+' 開始量':'10 分鐘前'}</span>"), 'reason: r40_gauge_demo_words');
+  ok(cd.includes("sessionStorage.setItem(RES_KEY,") && cd.includes('while (L.length && L[0][0] < cut) L.shift();'), 'reason: r40_gauge_ring');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
