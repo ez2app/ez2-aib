@@ -114,7 +114,31 @@
     }
     for (const k of Object.keys(M)) M[k] = got[k] && got[k].length ? got[k] : [['', DASH]];
   }
+  // 外框畫出來的「—」(r40b 的版面照畫，值是 DASH)標成 R40_TODO 的鍵:按下去跳「這個功能還沒接上」、驗收時當遮罩(aeb5c M2)。
+  // 認得的才標 data-todo;認不得的標 data-dash(不擋點、不遮),todocheck 會列出來，要回來補規則或登記鍵。
+  const DASH_RULES = [[/最近 —/, 'proj.date'], [/— 位 AI 做過/, 'proj.count']];
+  function markDash(root) {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (t) => (t.data.includes(DASH) && t.parentElement && !t.parentElement.closest('[data-todo],[data-dash],select,option,textarea,script,style') ? 1 : 2) });
+    const L = []; for (let t = w.nextNode(); t; t = w.nextNode()) L.push(t);
+    for (const t of L) {
+      if (!t.parentNode) continue;
+      const i = t.data.indexOf(DASH), ctx = t.data.slice(Math.max(0, i - 6), i + 9), rule = DASH_RULES.find(([re]) => re.test(ctx));
+      // 名字裡的破折號(「場景地圖 — 島嶼」):兩邊都是字、又不是規則認得的,不動
+      if (!rule && /[^\s·:：(（]$/.test(t.data.slice(0, i).trimEnd()) && /^[^\s·:：)）]/.test(t.data.slice(i + 1).trimStart())) continue;
+      const mid = t.splitText(i); mid.splitText(DASH.length);
+      const s = document.createElement('span');
+      if (rule && R40_TODO[rule[1]]) { s.className = 'r40-todo'; s.dataset.todo = rule[1]; s.title = TODO_TEXT['zh-TW']; } else s.dataset.dash = '';
+      mid.replaceWith(s); s.append(mid);
+    }
+  }
+  function watchDash() {
+    const app = document.getElementById('app') || document.body; let q = 0;
+    markDash(app);
+    new MutationObserver(() => { if (!q) q = requestAnimationFrame(() => { q = 0; markDash(app); }); }).observe(app, { subtree: true, childList: true, characterData: true });
+  }
+
   function afterShell() {
+    watchDash();
     /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, sdKeep, close, to, notify, draw, chatSeat, last */
     models(MODELS, api._ver);
     // shell.js 一載入就用 r40b 的清單挑了預設模型:換成真的清單以後,挑不到的改成那一家的第一個(可能是「—」)
@@ -134,6 +158,8 @@
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     openAll = function (L) {
+      // 已經開著的舊席(含上面那段把在跑的席放進來的)不再放第二次,只換到對話
+      L = L.filter((a) => a.seat === 'new' || !S.open.some((o) => o.code === a.seat && o.st !== 'bad'));
       const jobs = L.map((a, i) => {
         const k = a.u + '-' + S.open.length + '-' + i;
         if (!SDS || S.open.length && L.length === 1) { openTo('p:'); if (a.pj) openTo('p:' + a.pj); }

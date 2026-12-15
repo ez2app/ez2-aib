@@ -6,6 +6,7 @@
 // - 種子:人格卡、專案、席都照 data.json(r40b 的快照);不讀這台的人格卡(aeb5c L4)
 // - AIBD_SESSION_POLICY 指到 bin/ 的替身,開的席真的在跑(aeb5c M5;寫法照 aeb5c start-aibd.mjs)
 // - --seed 必填
+// - --preview:AIBD_PREVIEW=1(當成預覽版:health.preview=true,首頁配好直接進 /r40/shell.html);不給 AIBD_SEAT_HOME:給了 aibd 會對席也設 AIBD_PREVIEW=1,替身(aibd-fake-provider)看到就走預覽分支、馬上結束(session.rs preview_seat_home);不給時席的 HOME 就是 aibd 的 HOME(測試 HOME)
 // 產出 <dir>/acc.json:{url, port, pid, cred(檔名), seeded}
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ import path from 'node:path';
 const A = process.argv.slice(2), opt = (k, d) => { const i = A.indexOf(k); return i < 0 ? d : A[i + 1]; };
 const [AIBD, FAKE] = A;
 if (!AIBD || !FAKE || !fs.existsSync(AIBD) || !fs.existsSync(FAKE)) { console.error('用法: node acc-up.mjs <aibd> <aibd-fake-provider> [--port N] [--dir D] [--seed data.json]'); process.exit(2); }
-const PORT = Number(opt('--port', 7461)), DIR = path.resolve(opt('--dir', '/tmp/r40acc')), SEED = opt('--seed', '');
+const PREVIEW = A.includes('--preview'), PORT = Number(opt('--port', 7461)), DIR = path.resolve(opt('--dir', '/tmp/r40acc')), SEED = opt('--seed', '');
 if (!DIR.startsWith('/tmp/')) { console.error('--dir 要在 /tmp 底下'); process.exit(2); }
 const CHROME = process.env.R40_CHROME || '/Users/andyimkt/.cache/puppeteer/chrome-headless-shell/mac_arm-150.0.7871.24/chrome-headless-shell-mac-arm64/chrome-headless-shell';
 const zz = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +37,7 @@ fs.writeFileSync(POLICY, JSON.stringify({ programs: ['claude', 'codex', 'copilot
 // 假的登入記號(aibd 開席前看 HOME 裡有沒有登入檔,S/workspace.rs:104):只在測試 HOME,內容是空的,假 provider 不讀它
 fs.writeFileSync(path.join(DIR, 'home/.claude.json'), JSON.stringify({ oauthAccount: {} }));
 for (const d of ['.codex', '.grok']) { fs.mkdirSync(path.join(DIR, 'home', d), { recursive: true }); fs.writeFileSync(path.join(DIR, 'home', d, 'auth.json'), '{}'); }
-const ENV = { PATH: `${DIR}/bin:/usr/bin:/bin`, HOME: `${DIR}/home`, AIBD_DATA_DIR: `${DIR}/data`, AIBD_BIND: `127.0.0.1:${PORT}`, AIBD_PAIRING: 'terminal-unverified', AIBD_SESSION_POLICY: POLICY, AIBD_SEAT_HOME: `${DIR}/home`, AIBD_PERSONA_CARDS: CARDS,
+const ENV = { PATH: `${DIR}/bin:/usr/bin:/bin`, HOME: `${DIR}/home`, AIBD_DATA_DIR: `${DIR}/data`, AIBD_BIND: `127.0.0.1:${PORT}`, AIBD_PAIRING: 'terminal-unverified', AIBD_SESSION_POLICY: POLICY, ...(A.includes('--preview') ? {} : { AIBD_SEAT_HOME: `${DIR}/home` }), AIBD_PERSONA_CARDS: CARDS, ...(PREVIEW ? { AIBD_PREVIEW: '1' } : {}),
   // 同時跑的上限:沒給時 aibd 照記憶體算(這台 4),種子 8 席會有 4 席排隊、頁面出「卡住」;給成種子席數,替身不花錢
   AIBD_MAX_SESSIONS: String(Math.min(64, Math.max(8, (D.people || []).flatMap((p) => (p.s || []).filter((x) => x.on)).length))), LANG: 'zh_TW.UTF-8' };
 
@@ -90,7 +91,7 @@ seeded.sessions = {}; for (const x of ss) seeded.sessions[x.state] = (seeded.ses
 seeded.running = seeded.sessions.running || 0;
 seeded.not_running = ss.filter((x) => x.state !== 'running').map((x) => x.seat_id + ' ' + x.state);
 const pid = d.pid;
-fs.writeFileSync(path.join(DIR, 'acc.json'), JSON.stringify({ url: BASE + '/', port: PORT, pid, cred: credFile, seeded }, null, 1));
+fs.writeFileSync(path.join(DIR, 'acc.json'), JSON.stringify({ url: BASE + '/', port: PORT, pid, cred: credFile, token: path.join(DIR, 'data/run/aibd.token'), preview: PREVIEW, aibd: path.resolve(AIBD), seeded }, null, 1));
 console.log(JSON.stringify({ url: BASE + '/', pid, seeded }, null, 1));
 try { fs.rmSync(prof, { recursive: true, force: true }); } catch {}
-process.exit(0);
+process.exit(seeded.errors.length || seeded.running < seeded.seats ? 3 : 0);
