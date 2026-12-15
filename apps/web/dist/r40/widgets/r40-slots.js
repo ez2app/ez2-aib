@@ -40,12 +40,27 @@
     if (document.hidden) return; // 沒有頁面在前景就停;回來再讀
     try {
       const r = await get('/api/v1/plugins/' + encodeURIComponent(s.id) + '/data/' + encodeURIComponent(s.name));
-      s.ok = true; s.data = r && typeof r === 'object' && 'data' in r ? r.data : r; s.cad = Math.max(5, Number(r && r.cadence_s) || 30);
-    } catch (e) { s.ok = false; s.data = null; s.cad = 120; }
+      // 回什麼就給什麼(不包 data;18992 6e6786c313):{plugin_on, stream, asof, hosts};plugin_on:false = 外掛關著。取樣間隔逐台給 ⇒ 取最短的(最少 5 秒)
+      s.ok = true; s.data = r; s.on = !(r && r.plugin_on === false);
+      const C = (r && Array.isArray(r.hosts) ? r.hosts : []).map((h) => Number(h && h.cadence_s)).filter((n) => n > 0);
+      s.cad = Math.max(5, C.length ? Math.min(...C) : Number(r && r.cadence_s) || 30);
+    } catch (e) { s.ok = false; s.data = null; s.cad = 120; } // 403(使用者的頁 / 席的憑證)、404(舊 aibd)⇒ 主機列不出現
     for (const cb of [...s.subs]) { try { cb(s.data); } catch (e) { /* 一個訂閱壞了不連累別的 */ } }
     if (s.subs.size) s.t = setTimeout(() => pull(s), (s.focus.size ? 10 : s.cad) * 1000);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const s of STREAMS.values()) if (s.subs.size && !s.t) pull(s); });
+
+  /* ---------- 心跳 plugin_watch(18992 r4 §8):有人在看才取樣;45 秒內要再送一次，藏起來送 visible:false ---------- */
+  const WATCH = new Map(); // id → {t, focus, on}
+  function beat(id) {
+    const w = WATCH.get(id); if (!w) return;
+    clearTimeout(w.t); w.t = 0;
+    const vis = !document.hidden, o = owner(), body = { id, visible: vis }; if (vis && w.focus) body.focus = w.focus;
+    if (o) o.act('plugin_watch', body, '').then((r) => { if (r && typeof r.plugin_on === 'boolean' && r.plugin_on !== w.on) { w.on = r.plugin_on; HB.paint(); } }, () => { /* 舊 aibd 沒有心跳 */ });
+    if (vis) w.t = setTimeout(() => beat(id), 40000);
+  }
+  const watchOn = (id) => { if (!WATCH.has(id)) { WATCH.set(id, { t: 0, focus: null, on: null }); beat(id); } };
+  document.addEventListener('visibilitychange', () => { for (const id of WATCH.keys()) beat(id); });
 
   /* ---------- ctx ---------- */
   const owner = () => { const p = P0(); return (p && p.r40owner) || window.r40owner || null; };
@@ -74,12 +89,14 @@
         const off = () => { s.subs.delete(cb); offs.delete(off); }; offs.add(off); return off;
       },
       act(type, body) { if (!perm.includes(type)) return Promise.reject(Object.assign(new Error('not_permitted'), { code: 'not_permitted' })); return act(type, body); },
-      settings: { get: () => act('plugin_settings_get', { id: plug.id }), set: (patch) => act('plugin_settings_set', { id: plug.id, patch }) },
-      store: { get: (k) => act('plugin_store_get', { id: plug.id, key: k }), set: (k, v) => act('plugin_store_set', { id: plug.id, key: k, value: v }) },
+      // aibd 還沒有 plugin_settings_* / plugin_store_*(18992 12-15:先別接)⇒ 一律 not_wired,外掛自己寫「這個功能還沒接上」
+      settings: { get: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })), set: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })) },
+      store: { get: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })), set: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })) },
       watch(o) {
         const f = o && o.focus ? String(o.focus) : null;
         for (const s of STREAMS.values()) if (s.id === plug.id) { const had = s.focus.size; if (f) s.focus.add(f); else s.focus.clear(); if (!had && s.focus.size && s.subs.size) pull(s); }
-        const o2 = owner(); if (o2) o2.act('plugin_watch', { id: plug.id, visible: ctx.visible, focus: f }, '').catch(() => { /* 舊 aibd 沒有心跳 */ });
+        if (!WATCH.has(plug.id)) WATCH.set(plug.id, { t: 0, focus: null, on: null });
+        WATCH.get(plug.id).focus = f; beat(plug.id); // focus = 主機暱稱;沒有就不帶這個鍵
       },
       raf(cb) { if (dead) return () => {}; const r = { cb, on: () => ctx.visible }; RAF.add(r); rafKick(); const off = () => { RAF.delete(r); offs.delete(off); }; offs.add(off); return off; },
       open(target) { if (!dead) openTarget(plug, target, extra); },
@@ -98,8 +115,9 @@
   const REG = new Map();
   let installed = null; // aibd 外掛清單:Map id → on;舊 aibd 沒清單 = null
   function reg(d) { if (!d || !d.id || d.slot !== 'hostbar') return; REG.set(d.id, d); HB.want(d); }
-  get('/api/v1/plugins').then((L) => { const A = Array.isArray(L) ? L : (L && L.plugins) || []; installed = new Map(A.filter((x) => x && (x.id || x.name)).map((x) => [String(x.id || x.name), x.on !== false && x.enabled !== false && x.state !== 'off'])); HB.paint(); }, () => { installed = null; HB.paint(); });
-  const pluginOn = (id) => (installed ? installed.get(id) !== false : true); // 舊 aibd 沒清單 ⇒ 看資料流讀不讀得到
+  get('/api/v1/plugins').then((L) => { const A = Array.isArray(L) ? L : (L && L.plugins) || []; installed = new Map(A.filter((x) => x && x.name).map((x) => [String(x.name), x.on !== false])); HB.paint(); }, () => { installed = null; HB.paint(); });
+  // 開關:資料流 / 心跳說 plugin_on:false 為準;GET /api/v1/plugins 那一列 on:false 也算關(null = 開關檔讀不到，看資料流)
+  const pluginOn = (id) => { const w = WATCH.get(id); if (w && w.on === false) return false; for (const s of STREAMS.values()) if (s.id === id && s.on === false) return false; return installed ? installed.get(id) !== false : true; };
 
   /* ---------- 主機列 ---------- */
   const ICON = {
@@ -111,7 +129,7 @@
     P: (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p && p.v === 1) return { v: 1, open: !!p.open, fix: Array.isArray(p.fix) ? p.fix.map(String) : null, order: Array.isArray(p.order) ? p.order.map(String) : [], style: p.style === 'h' ? 'h' : 'v' }; } catch (e) { /* 壞的照預設 */ } return { v: 1, open: false, fix: null, order: [], style: 'v' }; })(),
     save() { try { localStorage.setItem(KEY, JSON.stringify(HB.P)); } catch (e) { /* 存不了就只這一頁 */ } },
     plug: null, keys: [], cells: new Map(), root: null, pop: null, tip: null, sel: null, panelOff: null, hov: null,
-    want(d) { HB.plug = d; const s = streamOf(d.id, d.stream); s.subs.add(HB.onData); if (s.ok !== null) HB.onData(s.data); else pull(s); },
+    want(d) { HB.plug = d; watchOn(d.id); const s = streamOf(d.id, d.stream); s.subs.add(HB.onData); if (s.ok !== null) HB.onData(s.data); else pull(s); },
     onData(D) {
       const d = HB.plug; if (!d) return;
       const L = D == null ? [] : (d.hosts ? d.hosts(D) : []);
@@ -235,7 +253,7 @@
   };
   addEventListener('resize', () => { HB.place(); HB.fitPop(); });
   setInterval(() => { if (!document.hidden && HB.root && !HB.root.hidden) HB.place(); }, 2000); // 輸入框長高 / 分頁換寬:只改 right
-  window.__r40Slots = { reg, _hb: HB, _ctx: makeCtx, _streams: STREAMS, _raf: RAF };
+  window.__r40Slots = { reg, _hb: HB, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH };
   // 第一方的主機外掛跟頁面一起出貨
   const s = document.createElement('script'); s.src = 'widgets/aib-host/aib-host.js'; document.head.append(s);
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'widgets/aib-host/aib-host.css'; document.head.append(l);

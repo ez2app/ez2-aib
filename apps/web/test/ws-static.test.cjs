@@ -14292,21 +14292,34 @@ lateChecks.push((async () => {
   let plug = null; const box = { window: { __r40Slots: { reg: (d) => { plug = d; } } }, document: {}, Math, Date, JSON, String, Number, Array, Object };
   vm.createContext(box); vm.runInContext(ah, box);
   const t = Math.floor(Date.now() / 1000), D = { hosts: [
-    { name: 'andymini', kind: 'lease', state: 'ok', sampled_at: t, cpu: { used_pct: 78 }, mem: { used_pct: 61 }, disk: { free_gb: 70, total_gb: 228 }, temp: { c: 62 }, lease: { seat: 'ebab8', run: '編譯', queue: 1 } },
-    { name: 'pro13', kind: 'managed', state: 'offline', why: '金鑰不對', sampled_at: t },
-    { name: 'eu01', kind: 'managed', state: 'ok', sampled_at: t, cpu: { used_pct: 20 }, disk: { free_gb: 18, total_gb: 160 }, low: { below: true } },
-    { name: 'ez-shop', kind: 'ez2', state: 'ok', why: '到期 2027-03-01' }, { kind: 'x' }] };
+    { name: 'andymini', kind: 'lease', state: 'ok', os: 'macOS 15.6', sampled_at: t, cpu: { used_pct: 78 }, mem: { used_pct: 61 }, disk: { free_gb: 70, total_gb: 228 }, temp: { max_c: 62 }, lease: { seat: 'ebab8', run: '編譯', queue: 1 } },
+    { name: 'pro13', kind: 'lease', state: 'offline', why: 'ssh_config_owner_key', sampled_at: t },
+    { name: 'eu01', kind: 'lease', state: 'ok', sampled_at: t, cpu: { used_pct: 20 }, disk: { free_gb: 18, total_gb: 160 }, temp: { speed_limit_pct: 80 }, low: true },
+    { name: 'ez-shop', kind: 'ez2', state: 'ok', why: '到期 2027-03-01' }, { name: 'm1', kind: 'managed', state: 'waiting' }, { name: 'win1', kind: 'lease', state: 'unsupported', why: 'not_yet_windows_verified' },
+    { name: 'x9', kind: 'lease', state: 'offline', why: 'made_up_code' }, { kind: 'x' }] };
   plug._t.feed(D);
-  ok(JSON.stringify(plug.hosts(D)) === '["andymini","pro13","eu01","ez-shop"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
+  ok(JSON.stringify(plug.hosts(D)) === '["andymini","pro13","eu01","ez-shop","m1","win1","x9"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
   const st = plug.hosts(D).map((k) => plug._t.stOf(D.hosts.find((h) => h.name === k))).join();
-  ok(st === 'busy,off,lowd,ok', 'reason: r40_host_states ' + st);
-  ok(plug.tip('andymini').includes('CPU 78% · 記憶體 61%') && plug.tip('andymini').includes('現在:ebab8 在用:編譯 · 排隊 1') && plug.tip('pro13').includes('連不上:金鑰不對') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU'), 'reason: r40_host_tip');
+  ok(st === 'busy,off,lowd,ok,wait,uns,off', 'reason: r40_host_states ' + st);
+  ok(plug.tip('andymini').includes('CPU 78% · 記憶體 61%') && plug.tip('andymini').includes('現在:ebab8 在用:編譯 · 排隊 1') && plug.tip('andymini').includes('測試機 · macOS 15.6 · ') && plug.tip('andymini').includes('溫度 62°')
+    && plug.tip('pro13').includes('連不上</div><div class="d">這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU') && !plug.tip('eu01').includes('現在:'), 'reason: r40_host_tip ' + plug.tip('pro13'));
+  // 18992 r4:waiting / unsupported 有字;不認得的 why 碼不印出來;溫度照 max_c / speed_limit_pct;清理清單照 rows / skipped / total_gb
+  ok(plug.tip('m1').includes('等第一筆讀數') && plug.tip('win1').includes('Windows 主機這一版還沒驗過，先不讀') && plug.tip('win1').split('這一版還不讀').length === 2 && plug.tip('x9').includes('連不上') && !plug.tip('x9').includes('made_up_code')
+    && plug._t.temp(D.hosts[2]) === '降速到 80%' && plug._t.temp({ temp: { speed_limit_pct: 100 } }) === '沒降速' && plug._t.temp({}) === null
+    && JSON.stringify(plug._t.rows({ rows: [{ kind: 'build_tmp', name: 'tgt-a', size_gb: 3.5 }, { kind: 'bundle', name: 'x.bundle', kb: 1048576 }], skipped: [{ name: 'tgt-b', why: 'in_use' }], total_gb: 4.5 })) === '{"L":[{"label":"編譯暫存 · tgt-a","gb":3.5},{"label":"舊的交件包 · x.bundle","gb":1}],"S":[{"label":"tgt-b"}],"tot":4.5}', 'reason: r40_host_r4_shapes');
+  ok(ah.includes("q('jobw').hidden = !(dim || ez || (h && h.lease)); set(q('job'), ez ? (whyTxt(h) || '—') : job(h));") && ah.includes("ctx.act('host_limits_get', {})") && !ah.includes("'host_limits_set', { host") && ah.includes('不管選哪一個，低於門檻時都會提醒你') && ah.includes("if (x && x.nothing) P.msg"), 'reason: r40_host_limits_global');
+  ok(sl.includes('if (vis) w.t = setTimeout(() => beat(id), 40000);') && sl.includes("if (vis && w.focus) body.focus = w.focus;") && sl.includes('s.on = !(r && r.plugin_on === false);') && sl.includes('want(d) { HB.plug = d; watchOn(d.id);'), 'reason: r40_hostbar_watch');
   const a1 = plug._t.aurora(50.4, 'ok'), a2 = plug._t.aurora(51.1, 'ok');
   ok(JSON.stringify(a1) === JSON.stringify(a2) && plug._t.aurora(0, 'off')[0] === 'hsl(40 12% 40%)', 'reason: r40_host_aurora_steps ' + a1 + a2);
-  ok(ah.includes('確認清理 ${gb(sum)}</button>') && ah.includes('data-hpl="clean" disabled') && ah.includes('真的刪還沒接上(送審中),現在只列出') && !ah.includes("'host_clean_run'") && ah.includes('Ez2 主機只看狀態'), 'reason: r40_host_clean_not_faked');
+  ok(ah.includes('確認清理 ${gb(tot)}</button>') && ah.includes('data-hpl="clean" disabled') && ah.includes('真的刪還沒接上(送審中),現在只列出') && !ah.includes("'host_clean_run'") && ah.includes('Ez2 主機只看狀態'), 'reason: r40_host_clean_not_faked');
   // 外框 ctx:只准宣告過的動作 / 資料流;mount 丟例外或超過 50 ms 那一格不出現
   ok(sl.includes("if (!perm.includes(type)) return Promise.reject(Object.assign(new Error('not_permitted'), { code: 'not_permitted' }));") && sl.includes("if (!data.includes(name)) return Promise.reject(Object.assign(new Error('not_declared')")
     && sl.includes("if (typeof off !== 'function' || performance.now() - t0 > 50) {") && sl.includes('if (!HB.on()) {') && sl.includes("return !!(d && s && s.ok && pluginOn(d.id) && HB.keys.length);"), 'reason: r40_hostbar_ctx_rules');
+  // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
+  { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
+    const ks = Object.keys(P4['zh-TW'] || {}).sort().join();
+    ok(['hosts.read', 'limits.write', 'accounts.relay'].every((k) => P4['zh-TW'] && P4['zh-TW'][k]) && P4['zh-TW']['hosts.read'] === '讀其他主機的狀態' && P4['zh-TW']['limits.write'] === '改主機空間門檻'
+      && ['en', 'ja', 'ko'].every((L) => Object.keys(P4[L] || {}).sort().join() === ks) && w.includes("const PLG_PERM = new Proxy({}, { get: (_, k) => {"), 'reason: plg_perm_four_lang ' + ks); }
 })());
 // r40 AI 登入的 OAuth(b58db 12-15;9ad07 排):加一組(acct_add method oauth)/ 重綁(provider_relogin + account_id)照 ws.js relogin()
 lateChecks.push((async () => {

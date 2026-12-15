@@ -370,3 +370,13 @@ k r40/widgets/r40-slots.js "if (!perm.includes(type)) return Promise.reject(" "i
 k r40/widgets/r40-widgets.js "sl.src = 'widgets/r40-slots.js';" "sl.src = '';"
 # CK184 極光顏色每一格都換(沒分段)(r40_host_aurora_steps)
 k r40/widgets/aib-host/aib-host.js "const t = Math.round(Math.min(1, ld / 100) * 20) / 20, f = (x) => Math.round(x);" "const t = Math.min(1, ld / 100), f = (x) => x;"
+# CK186 不認得的 why 碼直接印給人看(r40_host_r4_shapes;18992 r4 §8)
+k r40/widgets/aib-host/aib-host.js "return h.kind === 'ez2' ? String(w) : ''; };" "return String(w); };"
+# CK187 門檻還帶主機送(全機一份，不帶 host)(r40_host_limits_global)
+k r40/widgets/aib-host/aib-host.js "ctx.act('host_limits_get', {})" "ctx.act('host_limits_get', { host: k })"
+# CK188 心跳只送一次，不在 45 秒內重送(r40_hostbar_watch;plugin_watch)
+k r40/widgets/r40-slots.js "if (vis) w.t = setTimeout(() => beat(id), 40000);" "if (vis) w.t = 0;"
+# CK189 還沒有讀數(waiting)畫成正常(r40_host_states)
+k r40/widgets/aib-host/aib-host.js "h.state === 'waiting' ? 'wait' : " ""
+# CK190 外掛權限字缺 hosts.read(plg_perm_four_lang)
+k ws.js "'hosts.read': '讀其他主機的狀態', " ""
