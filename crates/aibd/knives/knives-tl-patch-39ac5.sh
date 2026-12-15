@@ -45,7 +45,7 @@ w " && !(c.nodeType === 1 && c.getAttribute('data-tlend') != null)) c.remove();"
 # TP16 整頁那幾層又整塊換新(左右欄、頭像列、選單每次重建)(page_siblings_paired_not_rebuilt)
 w "if (!fkCtl(c)) pool.set(k, c); }" "}"
 # TP17 別的程式塞進來的節點每次重畫拿掉(r40 疊層拿掉再放回)(page_siblings_paired_not_rebuilt)
-w "if (kids && !kids.has(c) && !nks.has(k)) { fo.add(c); continue; }" ""
+w "if (fkOwn(c) || (kids && !kids.has(c) && !nks.has(k))) { fo.add(c); continue; }" ""
 # TP18 監測新增節點只算最上層、不算子孫(perf_wired)
 w "for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0);" "for (const x of m.addedNodes) n += 1;"
 # TP19 被別的程式改過的節點不改回來(只比上次畫的 HTML)(page_siblings_paired_not_rebuilt)
@@ -120,6 +120,14 @@ p index.html '<script src="aib-page.js"></script>' '<script src="aib-page.js" de
 w "document.documentElement.dataset.frame === 'r40' && document.documentElement.dataset.part !== 'ez2') return '';" "document.documentElement.dataset.frame === 'r40-off' && document.documentElement.dataset.part !== 'ez2') return '';"
 # TP54 r40 主機整頁(data-part=ez2)也被擋成空的(r40_frame_no_ez2)
 w "document.documentElement.dataset.frame === 'r40' && document.documentElement.dataset.part !== 'ez2') return '';" "document.documentElement.dataset.frame === 'r40') return '';"
+# TP55 r40 框塞進來的空位 .gzs 又被整框照位置換掉(r40_morph_keeps_frame_nodes)
+w "const oc = [...o.childNodes].filter((c) => !fkOwn(c)), nc = [...n.childNodes];" "const oc = [...o.childNodes], nc = [...n.childNodes];"
+# TP56 逐層配又把 r40 框的節點當成要拿掉的(r40_merge_keeps_frame_nodes)
+w "const k = tlRowKey(c, so); if (fkOwn(c) || (kids && !kids.has(c) && !nks.has(k))) { fo.add(c); continue; }" "const k = tlRowKey(c, so); if (kids && !kids.has(c) && !nks.has(k)) { fo.add(c); continue; }"
+# TP57 r40 框整頁一字不差也照樣重畫(r40_render_same_skips)
+w "el.firstElementChild === renderSame.f) { renderSame.n++; return; }" "el.firstElementChild === renderSame.f) { renderSame.n++; }"
+# TP58 r40 框又放整個艙的席(r40_render_same_skips)
+w "    const P = R40_FRAME ? present().filter(inRoom) : present(); //" "    const P = present(); //"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \

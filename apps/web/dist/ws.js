@@ -11017,6 +11017,11 @@
   const TL_STATE = /\b(fold|open|on|unread|live|warn|stall|has-err|sel|hl|new)\b/g;
   const FK_CTL = /^(INPUT|TEXTAREA|SELECT)$/; // 輸入框類:值、勾選是活的,不照 HTML 判斷一不一樣 ⇒ 本身不配(整個換新);裡面有的那一塊每次都就地改(改到輸入框類就換新)
   const fkCtl = (c) => c.nodeType === 1 && FK_CTL.test(c.tagName);
+  // 39ac5 12-15(Andy r40s:共同對話框縮成只剩輸入列那麼高):r40 對話框的程式塞進框裡的節點(標題列 fr/frh/frb/frl、AI 在做什麼 rm、群組清單的空位 gzs…)
+  // 不是這一頁畫的。整框照位置換(tlMorph)時以前會被拿去當別的節點改掉(實量:單席 → 共同對話,空位 .gzs 被改成 .rowb、再改成 #slpop,沒有東西撐高度)。照位置換、逐層配都跳過它們
+  const FK_R40 = /(?:^|\s)(?:fr|frh|frb|frl|rm|gzs|gz-dn|gz-rep|gz-all|fbd|cd5)(?:\s|$)/;
+  const FK_IN_R40 = typeof document !== 'undefined' && !!document.documentElement && !!document.documentElement.dataset && document.documentElement.dataset.frame === 'r40';
+  const fkOwn = (c) => FK_IN_R40 && c.nodeType === 1 && FK_R40.test(c.getAttribute('class') || '');
   const fkHasCtl = (c) => c.nodeType === 1 && ['input', 'textarea', 'select'].some((t) => c.querySelectorAll(t).length > 0);
   function tlRowKey(c, seen, plain) {
     let base;
@@ -11040,7 +11045,7 @@
       if (at.name === 'open' && o.tagName === 'DETAILS' && !strict) continue; // 對話區:使用者自己點開的(整頁那幾層照新的,跟以前整塊換新一樣)
       o.removeAttribute(at.name);
     }
-    const oc = [...o.childNodes], nc = [...n.childNodes];
+    const oc = [...o.childNodes].filter((c) => !fkOwn(c)), nc = [...n.childNodes]; // r40 框塞進來的不配、不拿掉(fkOwn)
     for (let i = 0; i < nc.length; i++) {
       const a = oc[i], b = nc[i];
       if (!a) { o.appendChild(b); continue; }
@@ -11102,7 +11107,7 @@
       const same = new Map(), sameRev = new Map(), pool = new Map(), so = new Map(), sn = new Map(), nk = new Map(), fo = new Set(), kids = op.__kids;
       for (const c of np.childNodes) if (!rev.has(c)) nk.set(c, tlRowKey(c, sn));
       const nks = new Set(nk.values());
-      for (const c of op.childNodes) { if (map.has(c)) continue; const k = tlRowKey(c, so); if (kids && !kids.has(c) && !nks.has(k)) { fo.add(c); continue; } if (!fkCtl(c)) pool.set(k, c); }
+      for (const c of op.childNodes) { if (map.has(c)) continue; const k = tlRowKey(c, so); if (fkOwn(c) || (kids && !kids.has(c) && !nks.has(k))) { fo.add(c); continue; } if (!fkCtl(c)) pool.set(k, c); }
       for (const [c, k] of nk) { if (fkCtl(c)) continue; const o = pool.get(k); if (o && o.nodeType === c.nodeType && (c.nodeType !== 1 || o.tagName === c.tagName)) { pool.delete(k); same.set(o, c); sameRev.set(c, o); } }
       const pathNow = [...op.childNodes].filter((c) => map.has(c)), pathNew = [...np.childNodes].map((c) => rev.get(c)).filter(Boolean);
       if (pathNow.length !== pathNew.length || pathNow.some((c, i) => c !== pathNew[i])) return false; // 路上的節點順序變了:要搬它們(焦點、捲動會掉),不做
@@ -15408,6 +15413,7 @@
     const addDlg = S.add && tab !== 'talk' ? guideDim(addHtml()) : '';
     return `<div class="np-main">${npL(head)}<main class="np-body">${addDlg}${body}${npEvPanel()}</main>${npL(foot)}${npL(lockOv)}</div>`;
   }
+  const renderSame = { h: '', f: null, n: 0 }; // r40 對話框:上次真的畫上去的整頁 HTML 與第一個節點(見 render 尾段)
   function render() {
     guidePaintSoon(); // 新用戶指引路線層:畫完下一格重算(不產生就拆掉)
     if (typeof oaRepaint === 'function') setTimeout(oaRepaint, 0); // 開著的核准卡跟著最新的卡走
@@ -15458,7 +15464,7 @@
     if (S.mode === 'node' && !S.nt) S.mode = 'shared';
     if (S.mode === 'cat' && !S.cat) S.mode = 'shared';
     if (S.mode !== 'shared' && S.mode !== 'node' && S.mode !== 'cat' && !seat && S.seats.length) S.mode = 'shared';
-    const P = present();
+    const P = R40_FRAME ? present().filter(inRoom) : present(); // 39ac5 12-15(Andy r40s:共同對話閒置一分鐘重畫 82 次):r40 對話框只放這一間的席,艙裡別席換狀態不再改這一框的 HTML
     needSweep(!S.q.trim() && S.mode !== 'cat'); // 「待決」只在有輸入框的畫面(單席 / 舊席 / 共同對話 / 樹項目)
     // 0eed7 VERIFY-humanpath N1:單擊頭像是插 @、雙擊才開席窗,停止鈕在席窗裡 ⇒ 頭像下多一個看得到的「開」
     // a9136 654162420:停掉的席可以收掉(act seat_archive);先在頁面上問一次,不用瀏覽器彈窗
@@ -15505,9 +15511,13 @@
     const topBar = useNewUi || R40_FRAME ? '' : `<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>`;
     TLM.hide = document.documentElement.dataset.frame === 'r40' && !!document.querySelector('.box.ctr[data-grp="1"]>.tl'); // r40 對話框開著群組清單時,底下這條時間線是蓋住的(display:none):不重畫它,收起群組後下一次重畫補齊
     const pfTl0 = (document.getElementById('tl') || {}).childElementCount | 0; // 效能監測:這次是不是對話區第一次填滿(見下面 perfFull)
-    const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}${flowFileBar()}${topBar}
+    const pgHtml = `${pvBar()}${aqGone()}${bootBar()}${flowFileBar()}${topBar}
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
-      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
+      ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`;
+    // 39ac5 12-15:r40 對話框這次組出來的整頁跟上次畫的一字不差、畫面也還是那一份 ⇒ 不動畫面、不算一次重畫(定時讀回來的資料變了,但這一框看得到的都沒變)
+    if (R40_FRAME && renderSame.f && pgHtml === renderSame.h && el.firstElementChild === renderSame.f) { renderSame.n++; return; }
+    const fkKept = fkSet(el, pgHtml, fkF, fkT), tlKept = fkSet.t;
+    renderSame.h = pgHtml; renderSame.f = el.firstElementChild;
     const t = document.getElementById('tl');
     PERF.r++; // 效能監測:真的重畫了一次
     perfFull(t, tlKept, pfTl0);
@@ -17065,7 +17075,7 @@
   // longtask 只有 Chromium 系有;不支援的瀏覽器 ltOk 留 false,long_tasks / long_task_ms 送 null(不送 0)
   try { if (typeof PerformanceObserver === 'function' && (PerformanceObserver.supportedEntryTypes || []).includes('longtask')) { new PerformanceObserver((l) => { for (const e of l.getEntries()) { PERF.long += e.duration; PERF.lt++; } }).observe({ type: 'longtask', buffered: true }); PERF.ltOk = true; } } catch (e) { /* 不支援:送 null */ }
   setInterval(perfTick, PERF_GAP);
-  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { tab: TAB, renders: PERF.r, nodes: PERF.nodes, full_nodes: PERF.fullN, tick_skipped: DATA.skip, long_ms: PERF.ltOk ? Math.round(PERF.long) : null, long_tasks: PERF.ltOk ? PERF.lt : null, render_ms: Math.round(PERF.rms), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
+  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { tab: TAB, renders: PERF.r, nodes: PERF.nodes, full_nodes: PERF.fullN, tick_skipped: DATA.skip, render_same: renderSame.n, long_ms: PERF.ltOk ? Math.round(PERF.long) : null, long_tasks: PERF.ltOk ? PERF.lt : null, render_ms: Math.round(PERF.rms), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
   const PUSH = { started: false, off: false, busy: false, last: '', fails: 0, t: 0 };
   // 9ad07 12-15:串流事件再多,重畫最多每秒一次(原本每則都往後延 250ms 再整頁重畫;事件密時一秒好幾次)。已經排了就不再排,第一則也至少等 250ms 收齊
   const POKE_GAP = 1000;
