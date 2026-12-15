@@ -137,12 +137,13 @@ async fn the_workspace_reads_the_tree_the_host_and_what_aibd_can_do() {
             } else {
                 serde_json::json!(["safe"])
             }}),
-            // 08de5 11-25: grok opens safe seats; this test's policy lists no grok program
-            serde_json::json!({"id": "grok", "open": false, "modes": ["safe"]}),
+            // 08de5 11-25: grok opens safe seats; this test's policy lists no grok program;
+            // 001c4 12-14 (pv21): its work seat on macOS only, as codex's
+            serde_json::json!({"id": "grok", "open": false, "modes": aib_seatopen::pipe_modes("grok")}),
             // 08de5 11-25: copilot opens safe seats; this test's policy lists no copilot program
-            serde_json::json!({"id": "copilot", "open": false, "modes": ["safe"]}),
+            serde_json::json!({"id": "copilot", "open": false, "modes": aib_seatopen::pipe_modes("copilot")}),
             // B4 (Andy 11-28): agy opens safe seats; this test's policy lists no agy program
-            serde_json::json!({"id": "agy", "open": false, "modes": ["safe"]}),
+            serde_json::json!({"id": "agy", "open": false, "modes": aib_seatopen::pipe_modes("agy")}),
         ],
         "reason: brands_not_aib2_only {}",
         r.body

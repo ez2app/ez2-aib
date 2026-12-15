@@ -924,6 +924,10 @@ pub const START_REASONS: &[&str] = &[
     "agy_plugins",
     "agy_folder",
     "agy_windows",
+    // 001c4 12-14 (pv21): a work seat of these is macOS-only on the measured versions
+    "grok_work_os",
+    "copilot_work_os",
+    "agy_work_os",
     "brand_unrecognised",
     // `--version` gave no answer: not the brand's `*_version`, which says it is another one
     "version_unread",

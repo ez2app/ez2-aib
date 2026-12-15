@@ -245,13 +245,23 @@ fn lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// Bring both plugins under `<data>/seat-plugins` up to date; the folder to give
-/// `--plugin-dir`, or `None` when no skill is in either.
+/// `--plugin-dir`, or `None` when no skill is in either (aibd's own are always there, so a
+/// claude seat always has the flag).
 pub fn sync(data: &Path, roots: Option<&skills_page::Roots>) -> Option<PathBuf> {
+    sync_with(data, roots, bundled())
+}
+
+/// [`sync`] with `aib` as aibd's own skills (a test gives none, to see the person's alone).
+fn sync_with(
+    data: &Path,
+    roots: Option<&skills_page::Roots>,
+    aib: BTreeMap<String, Source>,
+) -> Option<PathBuf> {
     let _one = lock();
     let root = data.join(DIR);
     let user = roots.map(enabled).unwrap_or_default();
     let mut n = 0usize;
-    for (plugin, wanted) in [(AIB, bundled()), (USER, user)] {
+    for (plugin, wanted) in [(AIB, aib), (USER, user)] {
         match sync_one(&root, plugin, &wanted) {
             Ok(r) => {
                 n += r.carried.len();
@@ -578,7 +588,8 @@ mod tests {
             vec!["local-one".to_owned(), "on-one".to_owned()],
             "reason: not_only_on"
         );
-        let dir = sync(&data, Some(&r)).expect("reason: no_flag_with_a_skill");
+        let dir =
+            sync_with(&data, Some(&r), BTreeMap::new()).expect("reason: no_flag_with_a_skill");
         assert_eq!(dir, data.join(DIR).join(PLUGINS));
         let copy = user_skills(&data).join("on-one").join("SKILL.md");
         assert_eq!(
@@ -608,7 +619,10 @@ mod tests {
         );
         // turned off: gone at the next start, kept in the trash
         std::fs::remove_file(r.claude.join("on-one")).unwrap();
-        assert!(sync(&data, Some(&r)).is_some(), "reason: local_not_given");
+        assert!(
+            sync_with(&data, Some(&r), BTreeMap::new()).is_some(),
+            "reason: local_not_given"
+        );
         assert!(
             std::fs::symlink_metadata(user_skills(&data).join("on-one")).is_err(),
             "reason: off_still_given"
@@ -618,9 +632,13 @@ mod tests {
             SKILL.replace("NAME", "local-one"),
             "reason: local_not_copied"
         );
-        // the person's own folder taken away too: nothing left, no flag
+        // the person's own folder taken away too: nothing of theirs left, no flag for them
         remove_all(&r.claude.join("local-one")).unwrap();
-        assert_eq!(sync(&data, Some(&r)), None, "reason: flag_with_none");
+        assert_eq!(
+            sync_with(&data, Some(&r), BTreeMap::new()),
+            None,
+            "reason: flag_with_none"
+        );
         assert_eq!(
             std::fs::read_dir(data.join(DIR).join(TRASH))
                 .unwrap()
@@ -628,6 +646,8 @@ mod tests {
             2,
             "reason: not_in_trash"
         );
+        // aibd's own skills are always there: a claude seat always has the flag (001c4 r40t4)
+        assert!(sync(&data, Some(&r)).is_some(), "reason: aib_own_not_given");
         remove_all(&h).unwrap();
     }
 
@@ -721,7 +741,11 @@ mod tests {
             read_tree(&r.source.join("linky")).is_none(),
             "reason: link_followed"
         );
-        assert_eq!(sync(&data, Some(&r)), None, "reason: link_skill_given");
+        assert_eq!(
+            sync_with(&data, Some(&r), BTreeMap::new()),
+            None,
+            "reason: link_skill_given"
+        );
         assert!(std::fs::symlink_metadata(user_skills(&data).join("linky")).is_err());
         let mut argv = vec!["claude".to_owned()];
         assert!(!add_flag(&mut argv, None));

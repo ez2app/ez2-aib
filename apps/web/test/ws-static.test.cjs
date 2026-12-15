@@ -14328,7 +14328,7 @@ lateChecks.push((async () => {
   vm.createContext(sb); vm.runInContext(src + '\nout = limitCardHtml;', sb);
   const own = sb.out('claude', 'Claude', 'limit', 's1'), auto = sb.out('claude', 'Claude', 'limit', 's2'), same = sb.out('claude', 'Claude', 'limit', 's3');
   ok(metaAsk[0] === 'claude:k' && own.includes('🔄 下一組可用帳號：備用 Key') && own.includes('<div class="qlfoot">這一席不會自動換帳號，要你按「立即切換」才會換</div>') && !own.includes('自動輪替') && own.includes('data-qlswitch="s1"')
-    && auto.includes('🔄 已自動輪替到下一組可用帳號：備用 Key') && auto.includes('qlfoot') && !same.includes('qlcard relay'), 'reason: relay_card_seat_running ' + own.slice(-300));
+    && auto.includes('🔄 已暫時改用下一組：備用 Key') && auto.includes('<div class="qlfoot">排在前面的恢復後，新開的 AI 會回到它；已在跑的不換。順序只有你按「存順序」才會變</div>') && !same.includes('qlcard relay'), 'reason: relay_card_seat_running ' + own.slice(-300));
   ok(ws.includes("seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : {}, seat_relay_owner: r && Array.isArray(r.seat_relay_owner)"), 'reason: relay_card_fields_kept');
   // 舊頁的帳號框(arHtml)幾位在用也照 seat_running 數(9ad07:正式換版前客戶還在用舊頁)
   vm.runInContext('out = arUsing;', sb);

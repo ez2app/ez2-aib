@@ -18,7 +18,7 @@ python3 -I scripts/knife.py crates/aibd/src/account_relay.rs '        .chain(ord
 # AUK2 an id not in the book asked for (afb95 A; reason: unknown_account_asked)
 au '    if !order.contains(&id) {' '    if !order.contains(&id) && false {'
 # AUK3 a ticket for one account takes another (afb95 A; reason: ticket_for_other_account_passed)
-au '    let bound = json!({"provider": provider, "id": id});' '    let bound = json!({"provider": provider, "id": id.len().min(0)});'
+au $'    // the ticket binds the family and the id (afb95 A)\n    let bound = json!({"provider": provider, "id": id});' $'    // the ticket binds the family and the id (afb95 A)\n    let bound = json!({"provider": provider, "id": id.len().min(0)});'
 # AUK4 the one already first asks the owner (reason: first_asked)
 au '    if order.first() == Some(&id) {' '    if order.first() == Some(&id) && false {'
 # AUK5 a user folder page or a carried pairing chooses it (afb95 A; reason: a_user_page_or_a_carried_pairing_chooses_the_account)

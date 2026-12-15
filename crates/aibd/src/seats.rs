@@ -4579,10 +4579,10 @@ pub(crate) async fn start_session(
     };
     req.env.extend(own_home);
     req.env.extend(own_grok);
-    // account-relay: if this seat's current account is at its limit (or unbound when another
-    // account is #1), automatically switch to the first usable account in order before starting.
+    // account-relay (Andy 12-15, the order is the only rule): the seat starts on the first
+    // account of its order not at its limit, so it goes back to one ranked higher once it frees.
     let switched_account = if !relay_family.is_empty() {
-        crate::account_relay::reassign_if_limited(seat_id, &relay_family)
+        crate::account_relay::account_at_start(seat_id, &relay_family)
     } else {
         false
     };
