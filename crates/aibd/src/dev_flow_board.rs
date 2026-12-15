@@ -523,6 +523,7 @@ fn board_order(a: &Value, b: &Value) -> std::cmp::Ordering {
 
 /// `GET /api/v1/dev-flow/board`'s answer, in [`board_order`]. A project that cannot be read is a
 /// row that says so, and the others are listed as ever (3.3.5 r3a).
+#[cfg(test)]
 pub(crate) fn board_answer(on: bool, opened: Opened, store: &Store) -> Said {
     board_answer_named(on, opened, store, &Names::new())
 }

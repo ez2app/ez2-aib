@@ -117,9 +117,12 @@ pub fn begin(session: &str) -> Arc<Asked> {
     a
 }
 
+/// Each seat's list by seat: `(when, commands)`.
+type Kept = BTreeMap<String, (String, Vec<Value>)>;
+
 /// Each seat's list: `(when, commands)`.
-fn kept() -> &'static Mutex<BTreeMap<String, (String, Vec<Value>)>> {
-    static K: OnceLock<Mutex<BTreeMap<String, (String, Vec<Value>)>>> = OnceLock::new();
+fn kept() -> &'static Mutex<Kept> {
+    static K: OnceLock<Mutex<Kept>> = OnceLock::new();
     K.get_or_init(Default::default)
 }
 
