@@ -12987,6 +12987,36 @@ lateChecks.push((async () => {
     ok(fsrc.includes("st.on = Array.isArray(acts) && acts.includes('folder_put');") && /html\.r40-nofold \[data-ca\],html\.r40-nofold \[data-mg\]\{display:none!important\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fold_old_aibd_all_only');
     ok(fsrc.includes("const body = Object.assign({}, op, { if_rev: st.mirror[tab].rev, idempotency_key: key() });") && fsrc.includes("await pull(true); redraw(); tell(why, why !== 'rev');") && fsrc.includes("folder_rev_changed: 'rev'"), 'reason: r40_fold_write_rules');
     ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => new RegExp("'?" + l + "'?: \\{ rev: '").test(fsrc)) && !/console\.(log|error)\([^)]*\.(n|name)\b/.test(fsrc), 'reason: r40_fold_words_and_no_names_logged');
+    // afb95 M1:一次送幾筆,中間有別的視窗寫了 ⇒ 停下來照 AIB 重畫,不把別人刪的夾建回來;沒人插隊 ⇒ 照樣送完
+    lateChecks.push((async () => {
+      const run = async (other) => {
+        const srv = { ai: { rev: 3, folders: [{ folder_id: 'nf_x', parent_id: null, name: '別人的', ord: 0, pinned: false }], items: [] }, proj: { rev: 0, folders: [], items: [] } };
+        const sent = [], said = []; let n = 0;
+        const api = { _ver: { capabilities: { acts: ['folders_get', 'folder_add', 'folder_put'] } }, D: { people: [] },
+          act: async (b) => {
+            const t = srv[b.tab];
+            if (b.type === 'folders_get') return JSON.parse(JSON.stringify(t));
+            if (b.if_rev !== t.rev) throw Object.assign(new Error('x'), { code: 'folder_rev_changed' });
+            sent.push(b.type + ':' + (b.name || b.folder_id));
+            if (b.type === 'folder_add') { const id = 'nf_n' + (++n); t.folders.push({ folder_id: id, parent_id: b.parent_id, name: b.name, ord: t.folders.length, pinned: false }); t.rev++; const r = { tab: b.tab, rev: t.rev, folder_id: id };
+              if (other && n === 1) { t.folders = t.folders.filter((f) => f.folder_id !== 'nf_x'); t.rev++; } // 另一個視窗剛好在這時刪了 nf_x
+              return r; }
+            throw new Error('unexpected ' + b.type);
+          } };
+        const SDm = { cat: [], in: {}, ord: {}, pin: new Set(), o: new Set() };
+        const box = { SD: SDm, S: { open: [], P: [], A: [] }, pgm: () => true, draw() {}, notify: (t) => said.push(t), setTimeout, clearTimeout, console,
+          document: { documentElement: { lang: 'zh-TW', classList: { add() {} } }, addEventListener() {}, querySelectorAll: () => [], visibilityState: 'visible' }, location: { origin: 'http://127.0.0.1' } };
+        box.window = box; box.addEventListener = () => {};
+        vm.runInNewContext(fsrc, box);
+        await box.r40fold.init(api);
+        SDm.cat.push({ id: 'l1', n: '我的一', up: 'p:' }, { id: 'l2', n: '我的二', up: 'p:' });
+        await box.r40fold._sync();
+        return { sent, said, cats: SDm.cat.map((c) => c.n), srv: srv.ai.folders.map((f) => f.name) };
+      };
+      const a = await run(false), b = await run(true);
+      ok(a.sent.join() === 'folder_add:我的一,folder_add:我的二' && a.srv.join() === '別人的,我的一,我的二' && !a.said.length, 'reason: r40_fold_no_race_sends_all ' + JSON.stringify(a));
+      ok(b.sent.join() === 'folder_add:我的一' && !b.srv.includes('別人的') && !b.cats.includes('別人的') && b.said.some((t) => t.includes('另一個視窗')), 'reason: r40_fold_race_stops ' + JSON.stringify(b));
+    })());
     ok(ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); }") && fsrc.includes("if (e.origin !== location.origin) return;\n      if (!e.data || e.data.r40fold !== 1) return;") && fsrc.includes("if (![...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) return;"), 'reason: r40_fold_hears_stream');
   }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');

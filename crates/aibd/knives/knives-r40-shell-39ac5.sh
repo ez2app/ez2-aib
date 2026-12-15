@@ -121,6 +121,8 @@ w "if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))" "if (false && blk.
 # RS52 外框收分類夾通知不核來源(r40_pm_recv_origin)
 k r40-fold.js "      if (e.origin !== location.origin) return;
       if (!e.data || e.data.r40fold !== 1) return;" "      if (!e.data || e.data.r40fold !== 1) return;"
+# RS53 送了一筆後重讀,中間有別的視窗寫了也照比照送,把別人刪的夾建回來(r40_fold_race_stops)
+k r40-fold.js "if (typeof r.rev === 'number' && t2.rev !== r.rev) {" "if (false) {"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

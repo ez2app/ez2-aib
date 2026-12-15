@@ -213,7 +213,11 @@
         if (body.type === 'folder_add' && r.folder_id && local && local !== r.folder_id) rename(local, r.folder_id);
         if (body.type === 'folder_del') st.gone[tab].add(body.folder_id);
         if (body.type === 'folder_restore') st.gone[tab].delete(body.folder_id);
-        st.mirror[tab] = await read(tab);
+        // afb95 M1:回應的 rev 是「只有我這一筆」的樣子;重讀對不上 = 中間有別的視窗寫了。
+        // 這時再拿畫面去比,會把別人刪的夾用新 id 建回來、別人的搬動改名改回去 ⇒ 停下來照 AIB 重畫
+        const t2 = await read(tab);
+        if (typeof r.rev === 'number' && t2.rev !== r.rev) { await pull(true); redraw(); tell('rev', false); return; }
+        st.mirror[tab] = t2;
       }
     } catch (e) { tell('fail', true); } finally {
       st.busy = false;
@@ -264,5 +268,6 @@
     kick: () => { if (st.ready) { clearTimeout(st.t); st.t = setTimeout(sync, 150); } },
     get on() { return st.on; },
     _pure: { norm, want, next, apply, fid }, // ws-static 在 vm 裡實跑
+    _sync: () => sync(), // ws-static:同一個視窗連送幾筆時,中間有別人寫要停
   };
 })();
