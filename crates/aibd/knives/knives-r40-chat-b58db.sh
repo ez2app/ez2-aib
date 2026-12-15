@@ -498,3 +498,13 @@ k r40/widgets/r40-widgets.js "{ take(j.value); lsDrop(keys); return true; }" "{ 
 k r40/widgets/r40-widgets.js "F.rev = (await pfGet(n)).revision; return pfPut(n, value);" "throw e;"
 # CK249 讀不到(舊 aibd)也當成新路,不存瀏覽器(r40_widget_prefs_aibd)
 k r40/widgets/r40-widgets.js "try { j = await pfGet(n); } catch (e) { return false; }" "try { j = await pfGet(n); } catch (e) { j = { value: {}, revision: 0 }; }"
+# CK250 主機列搬到 aibd 之後沒刪瀏覽器的 key(r40_hostbar_prefs_aibd;9ad07 12-16 page_prefs hostbar)
+k r40/widgets/r40-slots.js "try { await pfPut(was); lsDrop(); }" "try { await pfPut(was); }"
+# CK251 新 aibd 主機列還寫 localStorage(r40_hostbar_prefs_aibd)
+k r40/widgets/r40-slots.js "if (PF.srv) return pfSave({ open: P.open," "if (false) return pfSave({ open: P.open,"
+# CK252 aibd 已經有了,這台的舊 key 沒刪(r40_hostbar_prefs_aibd)
+k r40/widgets/r40-slots.js "{ take(j.value); lsDrop(); return true; }" "{ take(j.value); return true; }"
+# CK253 存的時候 409 沒重讀 revision(r40_hostbar_prefs_aibd)
+k r40/widgets/r40-slots.js "PF.rev = (await pfGet()).revision; return pfPut(value);" "throw e;"
+# CK254 舊 aibd 被當成新路(r40_hostbar_prefs_aibd)
+k r40/widgets/r40-slots.js "try { j = await pfGet(); } catch (e) { return false; }" "try { j = await pfGet(); } catch (e) { j = { value: {}, revision: 0 }; }"

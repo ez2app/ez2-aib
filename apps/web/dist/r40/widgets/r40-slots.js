@@ -1,7 +1,8 @@
 /* r40 外掛插槽(外框這一側)與頁面端 ctx(b58db 12-15;18992 外掛規格 v1 r2 §2、§3.1,9ad07 同意;Andy 主機外掛 SPEC-host-plugin-seat-source B)
    - 插槽 hostbar:輸入框右上框線上的主機列(樣稿 ~/wt.noindex/host-mock-9ad07/host-bar-fullpage.html):「＞ 收合… | 固定… ＋」,收起「＜ | 固定… ＋」。
      per: "host" ⇒ 外框照資料流的主機清單畫幾格，每格叫外掛的 mount(el, ctx)(ctx.key = 主機名),回傳 unmount();50 ms 內要回來，丟例外那一格不出現。
-     ＋ 點了才出小膠囊：直立 / 橫式 / 加主機(只有圖示，滑過有字);拖過「|」換段;版面記在這台瀏覽器(aib.r40.hostbar;規格 §3.4 之後搬到 aibd)。
+     ＋ 點了才出小膠囊：直立 / 橫式 / 加主機(只有圖示，滑過有字);拖過「|」換段;版面存 aibd 的頁面設定 hostbar(page_prefs,9ad07 12-16;做法同 r40-widgets.js chatbar):
+     讀得到才走這條;revision 0 又是空的 ⇒ 搬這台瀏覽器的 aib.r40.hostbar 一次、刪 key;之後不寫瀏覽器;舊 aibd(讀不到)⇒ 照舊存瀏覽器。
    - 插槽 panel(for hostbar):點一格開面板，外框給盒子，外掛 panel.mount(el, ctx);開著時 ctx.watch({focus}) 讓那台 10 秒取樣。
    - ctx:read / subscribe(同一頁同一流只有一條請求)、act(回 202 由外框的本人驗證窗處理，外掛拿不到 ticket)、settings / store(aibd act,沒有就丟 not_wired)、
      watch(plugin_watch 心跳)、raf(全頁共用一個、≤ 30 fps、分頁藏起來或那一格收著就不叫)、visible / reducedMotion / lang / theme、open(只收 panel / page / add_host)。
@@ -125,9 +126,32 @@
     h: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="6" width="16" height="8" rx="2"/><circle cx="14.5" cy="10" r="1.6"/><path d="M5 8.5v3M7.5 8.5v3"/></svg>',
     add: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="5" width="14" height="10" rx="2"/><path d="M10 7.5v5M7.5 10h5"/></svg>',
   };
+  // 版面:瀏覽器存的 {v:1,…} 跟 aibd 存的 {open, fix, order, style} 同一支整理;不像樣 ⇒ null
+  const hbNorm = (p) => (p && typeof p === 'object' ? { v: 1, open: p.open === true, fix: Array.isArray(p.fix) ? p.fix.map(String) : null, order: Array.isArray(p.order) ? p.order.map(String) : [], style: p.style === 'h' ? 'h' : 'v' } : null);
+  const hbOld = () => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); return p && p.v === 1 ? hbNorm(p) : null; } catch (e) { return null; } }; // 壞的照預設
+  /* ---------- 版面存 aibd(page_prefs hostbar;照 r40-widgets.js chatbar) ---------- */
+  const post = (p, b) => fetch(p, { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' }).then((r) => (r.ok ? r.json() : Promise.reject(Object.assign(new Error('HTTP ' + r.status), { status: r.status }))));
+  const PF = { rev: 0, srv: false, q: Promise.resolve() };
+  const pfGet = () => get('/api/v1/prefs/hostbar').then((j) => { if (!j || j.name !== 'hostbar' || !j.value || typeof j.value !== 'object' || Array.isArray(j.value) || !Number.isFinite(j.revision)) throw new Error('prefs hostbar'); return j; });
+  const pfPut = (value) => post('/api/v1/act', { type: 'prefs_set', name: 'hostbar', expected_revision: PF.rev, value }).then((r) => { PF.rev = Number(r && r.revision) || PF.rev + 1; });
+  const lsDrop = () => { try { localStorage.removeItem(KEY); } catch (e) { /* 刪不了:下次再刪 */ } };
+  // 存:照順序一筆一筆送;409 ⇒ 重讀 revision 再送這一頁的(本人剛排的為準)
+  function pfSave(value) { PF.q = PF.q.then(() => pfPut(value)).catch(async (e) => { if (e.status !== 409) throw e; PF.rev = (await pfGet()).revision; return pfPut(value); }).catch((e) => console.warn('r40: 主機列版面沒存進 AIB', e)); }
+  async function hbLoad() {
+    let j; try { j = await pfGet(); } catch (e) { return false; } // 舊 aibd:照舊用瀏覽器
+    PF.srv = true; PF.rev = j.revision;
+    const take = (v) => { const n = hbNorm(v); if (n) { Object.assign(HB.P, n); HB.restyle(); } };
+    if (j.revision || Object.keys(j.value).length) { take(j.value); lsDrop(); return true; }
+    const o = hbOld(); if (!o) { lsDrop(); return true; }
+    const was = { open: o.open, fix: o.fix, order: o.order, style: o.style };
+    try { await pfPut(was); lsDrop(); } catch (e) {
+      if (e.status === 409) { try { const k = await pfGet(); PF.rev = k.revision; take(k.value); lsDrop(); } catch (x) { /* 讀不到就先用這台的 */ } } // 其他(403 等):key 留著下次再搬
+    }
+    return true;
+  }
   const HB = {
-    P: (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p && p.v === 1) return { v: 1, open: !!p.open, fix: Array.isArray(p.fix) ? p.fix.map(String) : null, order: Array.isArray(p.order) ? p.order.map(String) : [], style: p.style === 'h' ? 'h' : 'v' }; } catch (e) { /* 壞的照預設 */ } return { v: 1, open: false, fix: null, order: [], style: 'v' }; })(),
-    save() { try { localStorage.setItem(KEY, JSON.stringify(HB.P)); } catch (e) { /* 存不了就只這一頁 */ } },
+    P: hbOld() || { v: 1, open: false, fix: null, order: [], style: 'v' },
+    save() { const P = HB.P; if (PF.srv) return pfSave({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style }); try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了就只這一頁 */ } },
     plug: null, keys: [], cells: new Map(), root: null, pop: null, tip: null, sel: null, panelOff: null, hov: null,
     want(d) { HB.plug = d; watchOn(d.id); const s = streamOf(d.id, d.stream); s.subs.add(HB.onData); if (s.ok !== null) HB.onData(s.data); else pull(s); },
     onData(D) {
@@ -253,7 +277,8 @@
   };
   addEventListener('resize', () => { HB.place(); HB.fitPop(); });
   setInterval(() => { if (!document.hidden && HB.root && !HB.root.hidden) HB.place(); }, 2000); // 輸入框長高 / 分頁換寬:只改 right
-  window.__r40Slots = { reg, _hb: HB, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH };
+  hbLoad(); // aibd 存著的主機列版面(舊 aibd ⇒ 照舊用這台瀏覽器的)
+  window.__r40Slots = { reg, _hb: HB, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _hbLoad: hbLoad };
   // 第一方的主機外掛跟頁面一起出貨
   const s = document.createElement('script'); s.src = 'widgets/aib-host/aib-host.js'; document.head.append(s);
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'widgets/aib-host/aib-host.css'; document.head.append(l);

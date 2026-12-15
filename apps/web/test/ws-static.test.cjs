@@ -14553,6 +14553,26 @@ lateChecks.push((async () => {
       && n3.sent.length === 0 && n3.P.fix.join() === 'nixie-clock' && n3.WXP.place === '花蓮縣' && n3.WXP.auto === null && n3.removed.includes('aib.r40.chatbar') && n3.removed.includes('ez2.wx.auto')
       && p4 === 'g:cpu' && n4.removed.includes('aib.r40.chatbar') && n4.sent.length === 3 && JSON.parse(n4.sent[2]).expected_revision === 2 && n4.set.length === 0, 'reason: r40_widget_prefs_aibd ' + JSON.stringify([n1.sent, n1.removed, n1.set, n2.sent, n2.set, n3.sent, n3.removed, p4, n4.sent]));
     ok(!/localStorage\.setItem\(/.test(wj.replace(/if \(PF\.chatbar\.srv\) return pfSave[^;]*;\s*try \{ localStorage\.setItem\(KEY/, '').replace(/if \(PF\.wx\.srv\) return pfSave[^;]*;\s*try \{ localStorage\.setItem\(WXK/, '')), 'reason: r40_widget_prefs_one_writer'); }
+  // 主機列版面存 aibd 的頁面設定 hostbar(page_prefs;9ad07 12-16,同 chatbar):revision 0 又是空的 ⇒ 搬一次、刪 key;之後不寫瀏覽器;舊 aibd 照舊存瀏覽器;409 重讀
+  { const sl = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-slots.js'), 'utf8'), a = sl.indexOf('  const hbNorm = '), b = sl.indexOf('  const HB = {'), c = sl.indexOf('    save() { const P = HB.P;'), d = sl.indexOf('\n', c);
+    const mk = (srv, store) => { const sent = [], removed = [], set = [], drawn = [];
+      const box = { KEY: 'aib.r40.hostbar', tok: () => 'T', tabH: (h) => h, console: { warn: () => {} }, Promise, Object, JSON, Number, Array, String, Error,
+        localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { set.push(k); store[k] = v; }, removeItem: (k) => { removed.push(k); delete store[k]; } },
+        get: async () => { if (!srv.hostbar) throw Object.assign(new Error('HTTP 404'), { status: 404 }); return { name: 'hostbar', value: srv.hostbar.value, revision: srv.hostbar.rev }; },
+        fetch: async (u, o) => { const body = JSON.parse(o.body); sent.push(o.body); const S = srv.hostbar; if (S.busy) { S.busy--; S.rev++; return { ok: false, status: 409 }; } if (body.expected_revision !== S.rev) return { ok: false, status: 409 }; S.rev++; S.value = body.value; return { ok: true, json: async () => ({ revision: S.rev }) }; } };
+      vm.createContext(box); vm.runInContext(sl.slice(a, b) + '\nconst HB = { P: hbOld() || { v: 1, open: false, fix: null, order: [], style: "v" }, restyle() { drawn.push(1); },' + sl.slice(c, d) + '\n};\nthis.HB = HB; this.hbLoad = hbLoad; this.PF = PF;', Object.assign(box, { drawn }));
+      return Object.assign(box, { sent, removed, set, store, drawn }); };
+    const OLD = JSON.stringify({ v: 1, open: true, fix: ['mac-a'], order: ['lin-b', 'mac-a'], style: 'h' });
+    const s1 = { hostbar: { value: {}, rev: 0 } }; const n1 = mk(s1, { 'aib.r40.hostbar': OLD }); await n1.hbLoad(); n1.HB.P.open = false; n1.HB.save(); await n1.PF.q;
+    const n2 = mk({}, { 'aib.r40.hostbar': OLD }); await n2.hbLoad(); n2.HB.P.open = false; n2.HB.save();
+    const s3 = { hostbar: { value: { open: false, fix: null, order: [], style: 'v' }, rev: 5 } }; const n3 = mk(s3, { 'aib.r40.hostbar': OLD }); await n3.hbLoad();
+    const s4 = { hostbar: { value: {}, rev: 3 } }; const n4 = mk(s4, {}); await n4.hbLoad(); s4.hostbar.busy = 1; n4.HB.P.style = 'h'; n4.HB.save(); await n4.PF.q;
+    ok(n1.sent[0] === JSON.stringify({ type: 'prefs_set', name: 'hostbar', expected_revision: 0, value: { open: true, fix: ['mac-a'], order: ['lin-b', 'mac-a'], style: 'h' } }) && n1.removed.includes('aib.r40.hostbar') && !('aib.r40.hostbar' in n1.store)
+      && JSON.parse(n1.sent[1]).expected_revision === 1 && JSON.parse(n1.sent[1]).value.open === false && n1.set.length === 0
+      && n2.sent.length === 0 && n2.removed.length === 0 && n2.set.includes('aib.r40.hostbar') && JSON.parse(n2.store['aib.r40.hostbar']).open === false
+      && n3.sent.length === 0 && n3.HB.P.style === 'v' && n3.HB.P.fix === null && n3.HB.P.open === false && n3.drawn.length === 1 && n3.removed.includes('aib.r40.hostbar')
+      && n4.sent.length === 2 && JSON.parse(n4.sent[1]).expected_revision === 4 && n4.set.length === 0, 'reason: r40_hostbar_prefs_aibd ' + JSON.stringify([n1.sent, n1.removed, n2.sent, n3.HB.P, n4.sent]));
+    ok((sl.match(/localStorage\.setItem\(/g) || []).length === 1 && sl.includes("if (PF.srv) return pfSave({ open: P.open,"), 'reason: r40_hostbar_prefs_one_writer'); }
   // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
   { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
     const ks = Object.keys(P4['zh-TW'] || {}).sort().join();
