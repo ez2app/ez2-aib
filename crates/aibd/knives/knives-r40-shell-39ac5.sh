@@ -324,6 +324,22 @@ k r40-aislots.js "Promise.all([one(''), one('-still')])" "Promise.all([one(''), 
 k r40-aislots.js "u.s = st.d || ''; u.busy = false;" "u.s = st.d || a.d || ''; u.busy = false;"
 # RS167 自訂格子:靜止版裡還會動也照收(r40_slots_upload_still_only)
 k r40-aislots.js "(k && MOVES.test(r.t) ?" "(false && MOVES.test(r.t) ?"
+# RS130 有新貼文還是整串重讀(r40_thread_poke_reads_new)
+k r40-chat-data.js "pokeT = 0; pull('new'); }, 300); };" "pokeT = 0; pull(); }, 300); };"
+# RS131 新貼文超過一段(more_after)只拿到第一段(r40_thread_after_new_only)
+k r40-chat-data.js "if (!t.more_after || !P.length) break;" "break;"
+# RS132 整串讀把往上讀過的舊貼文丟掉(r40_thread_full_keeps_older)
+k r40-chat-data.js "RAW.splice(i, RAW.length - i, ...P);" "RAW.length = 0; RAW.push(...P);"
+# RS133 舊 aibd(沒有 thread_after)也送 ?after=(r40_thread_after_fallback)
+k r40-chat-data.js "canAfter = Array.isArray(r) && r.includes('thread_after');" "canAfter = true;"
+# RS134 看更早的對話接到最後面(r40_thread_older_pages)
+k r40-chat-data.js "RAW.unshift(...(t.posts || [])" "RAW.push(...(t.posts || [])"
+# RS135 讀到舊貼文當成新訊息(捲到最下面、算未讀)(r40_thread_older_pages)
+k r40-chat-data.js "window.__grp.changed(isNew && fresh.length > 0," "window.__grp.changed(fresh.length > 0,"
+# RS136 共同對話沒有「看更早的對話」(r40_regen_equals_dist 先咬;r40_thread_poke_reads_new)
+k chat-group40.js "rows.push({id:'older'," "void({id:'older',"
+# RS137 「看更早的對話」按了被對話框自己的點擊擋掉(冒泡階段才聽)(r40_thread_poke_reads_new)
+k r40-chat-data.js "window.__older(); } }, true);" "window.__older(); } });"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

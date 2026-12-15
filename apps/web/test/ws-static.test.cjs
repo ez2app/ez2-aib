@@ -13795,6 +13795,45 @@ lateChecks.push((async () => {
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
   }
 }
+  // 讀串只拿新的(39ac5 12-16,18992 §2a thread_after):有新貼文只讀 ?after=、整串讀只換最新那一頁、往上讀 ?cursor= 一段一段接;舊 aibd 照整串讀(在 vm 裡實跑)
+  lateChecks.push((async () => {
+    const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), cg = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8');
+    const i = cd.indexOf('  const RAW = [];'), j = cd.indexOf("  addEventListener('click', (e) => { const x = e.target.closest && e.target.closest('[data-gzolder]');");
+    const run = async (reads, script) => {
+      const P = (id) => ({ message_id: id }), calls = [], ch = [];
+      const bx = { calls, ch, P, setTimeout: (f) => f(), requestAnimationFrame: (f) => f(), console: { warn: () => {} }, window: {} };
+      bx.window.__grp = { box: { scrollHeight: 100, scrollTop: 0, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0 }) }, changed: (a, b) => ch.push(!!a) };
+      bx.api = async (m, u) => { calls.push(u.replace('/api/v1/threads/t_1', '') || '/'); const r = script(u); if (r instanceof Error) throw r; return r; };
+      bx.reads = reads; vm.createContext(bx);
+      vm.runInContext(`let tid = 't_1', sig = '', busy = false; const PO = [], MEM = new Set(), SE = []; const missing = () => [], openThread = async () => {}, wsSay = () => {};
+        const toLocal = (p) => ({ id: p.message_id, reads: {}, calls: [], rx: [] }); const window = this.window;
+        const api = (m, u) => u === '/api/v1/version' ? Promise.resolve({ capabilities: { reads: this.reads } }) : this.api(m, u);
+        ${cd.slice(i, j)}
+        this.pull = pull; this.PO = PO; this.st = () => ({ NX, n: RAW.length });`, bx);
+      return bx;
+    };
+    const ids = (bx) => bx.PO.map((m) => m.id).join();
+    // 1. 有 thread_after:整串 → 只拿新的(more_after 接著拿)→ 看更早的 → 整串只換最新那一頁(往上讀過的留著)
+    const T = { '/api/v1/threads/t_1': { posts: ['q1', 'q2', 'q3'].map((x) => ({ message_id: x })), next: 'q1', members: [] } };
+    const a = await run(['thread_after'], (u) => T[u] || { '/api/v1/threads/t_1?after=q3': { posts: [{ message_id: 'q4' }], after: 'q3', more_after: true }, '/api/v1/threads/t_1?after=q4': { posts: [{ message_id: 'q5' }], after: 'q4' }, '/api/v1/threads/t_1?cursor=q1': { posts: [{ message_id: 'q0a' }, { message_id: 'q0b' }] } }[u] || new Error('?' + u));
+    await a.pull(); const s1 = ids(a) + '|' + a.st().NX;
+    await a.pull('new'); const s2 = ids(a), c2 = a.calls.slice(1).join(), n2 = a.ch.slice(-1)[0];
+    await a.window.__older(); const s3 = ids(a) + '|' + a.window.__olderHas() + '|' + a.ch.slice(-1)[0];
+    T['/api/v1/threads/t_1'] = { posts: ['q3', 'q4', 'q5', 'q6'].map((x) => ({ message_id: x })), next: 'q2', members: [] };
+    await a.pull(); const s4 = ids(a) + '|' + a.st().NX;
+    T['/api/v1/threads/t_1'] = { posts: ['q300', 'q301'].map((x) => ({ message_id: x })), next: 'q299', members: [] };
+    await a.pull(); const s5 = ids(a) + '|' + a.st().NX;
+    ok(s1 === 'q1,q2,q3|q1' && s2 === 'q1,q2,q3,q4,q5' && c2 === '?after=q3,?after=q4' && n2 === true, 'reason: r40_thread_after_new_only ' + JSON.stringify({ s1, s2, c2, n2 }));
+    ok(s3 === 'q0a,q0b,q1,q2,q3,q4,q5|false|false' && a.calls.includes('?cursor=q1'), 'reason: r40_thread_older_pages ' + s3);
+    ok(s4 === 'q0a,q0b,q1,q2,q3,q4,q5,q6|null' && s5 === 'q300,q301|q299', 'reason: r40_thread_full_keeps_older ' + JSON.stringify({ s4, s5 }));
+    // 2. 舊 aibd(reads 沒有 thread_after):有新貼文也走整串讀;after 那則找不到(404)⇒ 這一次整串讀
+    const o = await run([], (u) => T[u] || new Error('?' + u));
+    await o.pull(); await o.pull('new');
+    const g = await run(['thread_after'], (u) => T[u] || Object.assign(new Error('after_not_found'), { status: 404 }));
+    await g.pull(); await g.pull('new');
+    ok(o.calls.join() === '/,/' && g.calls.join() === '/,?after=q301,/', 'reason: r40_thread_after_fallback ' + JSON.stringify([o.calls, g.calls]));
+    ok(cd.includes("window.__r40Poke = () => { if (pokeT) return; pokeT = setTimeout(() => { pokeT = 0; pull('new'); }, 300); };") && cd.includes("e.stopPropagation(); window.__older(); } }, true);") && cg.includes("rows.push({id:'older',c:'gz-older',h:`<button type=\"button\" data-gzolder${w?' disabled':''}>${w?'讀取中…':'看更早的對話'}</button>`})") && read('apps/web/tools/r40-chat.mjs').includes("'C31'"), 'reason: r40_thread_poke_reads_new');
+  })());
 // r40 流程層的資料(aeb5c 12-15,DESIGN-r40-flowdata-aeb5c-1215 r1):真檔 r40-flow-data.js 在 vm 裡實跑。
 // aibd 用 fixtures/r40-flow/dev-flow-reads.json(/tmp 測試 aibd 抓下來的 dev-flow 讀法回答)。轉出來的 R 要和 r40b 的 R 同形狀，不能有 r40b 的假資料。
 {
