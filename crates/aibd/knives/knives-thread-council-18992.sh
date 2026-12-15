@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# C1–C8 (18992 12-15; DESIGN-r40-chat-backend-18992-1215 §4, afb95 REVIEW §4): a council put back
+# C1–C9 (18992 12-15; DESIGN-r40-chat-backend-18992-1215 §4, afb95 REVIEW §4): a council put back
 # only where it was opened from a thread; its posts call no one, once each, the answers only of
 # its own member seats, a long one cut at a character; the built-in page alone opens one, with
 # the thread's seats; its posts are not in the thread's pace (§7-6).
@@ -32,4 +32,8 @@ unit a_council_from_a_thread_puts_its_answers_and_end_back_once_and_calls_no_one
 unit a_councils_posts_are_not_in_the_pace crates/aib-store/src/threads.rs "             AND coalesce(json_extract(item, '\$.auto'), '') != 'council'" "             AND coalesce(json_extract(item, '\$.auto'), '') != 'council_x'"
 # C8 an answer of one not a member seat put back in a seat's name (reason: answer_count)
 unit a_council_from_a_thread_puts_its_answers_and_end_back_once_and_calls_no_one crates/aibd/src/threads_council.rs '            .any(|m| m.member == a.member && m.kind == MEMBER_SEAT);' '            .any(|m| m.member == a.member);'
+# C9 a conclusion's seat written seat:seat:<id> (b58db 12-16 on r40w; reason: conclusion_not_as_summarizer)
+python3 -I scripts/knife.py crates/aibd/src/threads_council.rs '            format!("seat:{}", bare(&c.by))' '            format!("seat:{}", c.by)' \
+  --expect-fail a_council_from_the_chat_comes_back_into_the_thread_with_answers_and_a_conclusion \
+  -- cargo test -p aibd --locked --test threads_council_run a_council_from_the_chat_comes_back_into_the_thread_with_answers_and_a_conclusion
 echo "knives-thread-council: 全咬"

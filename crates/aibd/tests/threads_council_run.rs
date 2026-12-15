@@ -125,10 +125,9 @@ async fn a_council_from_the_chat_comes_back_into_the_thread_with_answers_and_a_c
     );
     for seat in [&a, &b] {
         assert!(
-            answers.iter().any(|p| p["from_seat"]
-                .as_str()
-                .unwrap_or("")
-                .contains(seat.as_str())),
+            answers
+                .iter()
+                .any(|p| p["from_seat"] == format!("seat:{seat}").as_str()),
             "reason: answer_not_as_its_seat {seat} {answers:?}"
         );
     }
@@ -143,10 +142,7 @@ async fn a_council_from_the_chat_comes_back_into_the_thread_with_answers_and_a_c
     );
     assert_eq!(sum[0]["verdict"], "revise", "{}", sum[0]);
     assert!(
-        sum[0]["from_seat"]
-            .as_str()
-            .unwrap_or("")
-            .contains(c.as_str()),
+        sum[0]["from_seat"] == format!("seat:{c}").as_str(),
         "reason: conclusion_not_as_summarizer {}",
         sum[0]
     );

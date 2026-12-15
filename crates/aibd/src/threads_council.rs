@@ -366,7 +366,8 @@ pub fn wrote(db: &MessageDb, rows: &CouncilRows, w: &CouncilWrite) {
         let by = if c.by.is_empty() || c.by == crate::dev_flow_council::AIBD_BY {
             SYSTEM_KEY.to_owned()
         } else {
-            format!("seat:{}", c.by)
+            // a conclusion's `by` is the thread's `seat:<id>` already (b58db 12-16: seat:seat:…)
+            format!("seat:{}", bare(&c.by))
         };
         let kind = if by == SYSTEM_KEY { "system" } else { "seat" };
         posts.push(post_row(
