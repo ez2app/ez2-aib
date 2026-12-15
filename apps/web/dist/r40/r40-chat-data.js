@@ -74,6 +74,22 @@
       .then(() => { sig = ''; pull(); }, (e) => { say(); console.warn('r40 送出:', e.code || e.message); });
   };
 
+  /* ---------- 框線曲線:GET /api/v1/host 只有「現在」的記憶體、空間(MAP K10) ----------
+     chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。
+     CPU、溫度沒有資料:留空陣列,C8a 會當「讀不到」不畫(R40_TODO res.cpu / res.temp);十分鐘曲線也沒有,
+     現值重播成一條平線(那就是現在的值,不是假的變化);前幾名程式沒有:空名單(res.top)。 */
+  const RES = window.__RES = { span: 600, at: '—', to: '—', cpu: [], temp: [], mem: [], disk: [], topc: [[0, []]], topm: [[0, []]] };
+  async function host() {
+    try {
+      const h = await api('GET', '/api/v1/host');
+      const d0 = new Date(), hm = `${d0.getHours()}:${String(d0.getMinutes()).padStart(2, '0')}`;
+      if (h.memory && h.memory.total_bytes) RES.mem = [[0, Math.round((1 - h.memory.available_bytes / h.memory.total_bytes) * 100)]];
+      if (h.disk && h.disk.total_bytes) RES.disk = [[0, Math.round(h.disk.available_bytes / 1e8) / 10, Math.round(h.disk.total_bytes / 1e9)]];
+      RES.at = RES.to = hm;
+    } catch (e) { /* 下一輪再試 */ }
+  }
+  host(); setInterval(host, 60000);
+
   /* ---------- 外框送來的 ---------- */
   function add(s) {
     if (!s || SE.some((x) => x.id === s.id)) return;

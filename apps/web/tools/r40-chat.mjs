@@ -51,7 +51,7 @@ for (const [name, f] of JS) {
   if (name === 'chat-flow.js') s = once(s, 'f.srcdoc=window.__FLOW;', "f.src='flow.html';", 'C6');
   // C8 曲線沒有序列(__RES = null):照 r40b 自己「讀不到的不佔位」走，不畫假曲線
   if (name === 'chat-gauge13.js') {
-    s = once(s, "const at=(k,t)=>{if(k==='temp'&&OS!=='mac')return null;", "const at=(k,t)=>{if(!REC||(k==='temp'&&OS!=='mac'))return null;", 'C8a');
+    s = once(s, "const at=(k,t)=>{if(k==='temp'&&OS!=='mac')return null;", "const at=(k,t)=>{if(!REC||!(REC[k]&&REC[k].length)||(k==='temp'&&OS!=='mac'))return null;", 'C8a');
     s = once(s, "const clock=()=>(240+(Date.now()-t0)/1000)%REC.span;", "const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);", 'C8b');
     s = once(s, '${REC.at}–${REC.to}', "${REC?REC.at:'—'}–${REC?REC.to:'—'}", 'C8c');
   }

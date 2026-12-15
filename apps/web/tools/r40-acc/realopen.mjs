@@ -66,6 +66,8 @@ const after = (await (await fetch(acc.url + 'api/v1/seats', { headers: { authori
 ok.push((after === before + 1 ? 'ok   ' : 'FAIL ') + `new seat opened in aibd (${before} → ${after}, persona ${nu})`);
 await want('new seat shows with its real code', `(()=>{const o=S.open[S.open.length-1];return o.st==='ok'&&!!R40_FULL[o.code]})()`);
 await shot('r0-6-newseat');
+await want('models: providers with no real list show —', `Object.values(MODELS).every(L=>L.length>0)&&MODELS.claude[0][1]==='—'`);
+await want('gauge: memory and disk from /host, cpu not drawn', `(()=>{const w=document.querySelector('#chat iframe').contentWindow,R=w.__RES;return R&&R.mem.length===1&&R.disk.length===1&&R.cpu.length===0})()`);
 console.log(ok.join('\n')); console.log('errors:', errs.length, errs.join('\n')); console.log('warn/error logs:', logs.length, logs.slice(0, 12).join('\n'));
 ws.close(); c.kill(); await zz(300); try { fs.rmSync(prof, { recursive: true, force: true }); } catch {}
 process.exit(0);

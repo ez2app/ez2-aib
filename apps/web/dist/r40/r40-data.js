@@ -101,16 +101,20 @@
   /** 五碼 → 完整 seat_id:畫面照 r40b 顯示五碼,送出時換回完整的(對話層也讀這張) */
   const FULL = window.R40_FULL = {};
   const fillFull = (sb) => { for (const s of (sb && sb.seats) || []) FULL[code(s.seat_id)] = s.seat_id; };
-  /** 各家模型:aibd 向帳號查到的才換掉 r40b 的清單;只有內建別名的那一家照舊 */
+  /** 各家模型:只用 aibd 向帳號查到的(內建別名不算)。查不到的那一家寫「—」(9ad07 12-15:不留 r40b 的清單);
+      選「—」開席就不帶 model,由 aibd 用那一家的預設 */
   function models(M, v) {
+    const got = {};
     for (const p of (v && v.capabilities && v.capabilities.providers) || []) {
-      const L = (p.models || []).filter((m) => m && m.id && m.source !== 'alias').map((m) => [String(m.id), String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id)]);
-      if (L.length) M[p.id] = L;
+      got[p.id] = (p.models || []).filter((m) => m && m.id && m.source !== 'alias').map((m) => [String(m.id), String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id)]);
     }
+    for (const k of Object.keys(M)) M[k] = got[k] && got[k].length ? got[k] : [['', DASH]];
   }
   function afterShell() {
     /* global S, MODELS, SDS, SD, openTo, catOf, seatName, modelName, sdKeep, close, to, notify, draw, chatSeat, last */
     models(MODELS, api._ver);
+    // shell.js 一載入就用 r40b 的清單挑了預設模型:換成真的清單以後,挑不到的改成那一家的第一個(可能是「—」)
+    if (S && MODELS[S.aidef] && !MODELS[S.aidef].some((x) => x[0] === S.modef)) { S.modef = MODELS[S.aidef][0][0]; if (typeof applyDef === 'function') applyDef(); }
     // 對話層自己來問現在開好的是哪幾席(外框只在框建好之後補送 add,框還在載入時會漏)
     window.R40_OPEN = () => S.open.filter((o) => o.st === 'ok').map(chatSeat);
     // 已經在 AIB 首頁配對過才會走到這裡:r40b 的模擬指紋登入跳過,直接進主畫面

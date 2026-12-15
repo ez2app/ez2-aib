@@ -8,7 +8,7 @@ let mode=window.__RESMODE||'real',fold=false,idle=false,last=Date.now(),t0=Date.
 try{fold=localStorage.getItem('aib.r40.gauge')==='0'}catch(e){}
 const raw=(k,t)=>{const L=REC[k];let r=L[0];for(const x of L){if(x[0]>t)break;r=x}return r};
 const clock=()=>(240+(Date.now()-t0)/1000)%(REC?REC.span:1);
-const at=(k,t)=>{if(!REC||(k==='temp'&&OS!=='mac'))return null;const x=raw(k,(t+REC.span)%REC.span);if(mode==='hot'){if(k==='cpu')return Math.min(99,86+x[1]/8);if(k==='mem')return Math.min(97,x[1]+46);if(k==='temp')return x[1]+44}return k==='disk'?100-x[1]/x[2]*100:x[1]};
+const at=(k,t)=>{if(!REC||!(REC[k]&&REC[k].length)||(k==='temp'&&OS!=='mac'))return null;const x=raw(k,(t+REC.span)%REC.span);if(mode==='hot'){if(k==='cpu')return Math.min(99,86+x[1]/8);if(k==='mem')return Math.min(97,x[1]+46);if(k==='temp')return x[1]+44}return k==='disk'?100-x[1]/x[2]*100:x[1]};
 const free=()=>raw('disk',clock());
 const H={};const fill=()=>{for(const k of K){const c=clock();H[k]=at(k,c)===null?null:Array.from({length:N},(_,i)=>at(k,c-(N-1-i)*M[k].ev));due[k]=Date.now()+M[k].ev*1000}};
 const lv=(k)=>{const h=H[k];if(!h)return 0;if(k==='disk'){const f=free()[1];return f<10?2:f<25?1:0}const v=k==='cpu'?(h[N-1]+h[N-2]+h[N-3])/3:h[N-1];return v>=M[k].hot?2:v>=M[k].warn?1:0};
