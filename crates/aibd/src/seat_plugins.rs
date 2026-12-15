@@ -55,7 +55,7 @@ pub struct Bundled {
     pub tree: &'static str,
 }
 
-/// aibd's own skills, written by 001c4 for 2.0 (feat/skills-2x-001c4-1215 97f1a662a; Andy's first
+/// aibd's own skills, written by 001c4 for 2.0 (feat/skills-2x-001c4-1215 97f1a662a, aib-handoff 3c777a32f; Andy's first
 /// batch: 交接、開新專案、新角色、總結; 回報問題 not yet). The repo's `seat-plugins/aib/skills/`
 /// is the text; `tree` is the table a test checks it against (a changed text needs its row
 /// changed, seen in review).
@@ -66,7 +66,7 @@ pub const BUNDLED: &[Bundled] = &[
             "SKILL.md",
             include_bytes!("../../../seat-plugins/aib/skills/aib-handoff/SKILL.md"),
         )],
-        tree: "a6ad31dbaf692660600496b6cc767bc148f41f6f84e558c403c847f7048c50cc",
+        tree: "348dbd66408f67d969ecb1ebab4ad9890cb3852cf98e0831e9816db23fa8ca1b",
     },
     Bundled {
         name: "aib-newproj",
