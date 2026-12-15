@@ -806,7 +806,7 @@
       "color": 2,
       "stay": true,
       "icon": "h_err",
-      "anim": "working"
+      "anim": "work"
      },
      {
       "id": "empty",
@@ -1065,6 +1065,185 @@
      "at": 2.1,
      "icons": {
       "gm": "still"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl14_work_counts_the_ais_whose_home_it_is",
+   "note": "「有 AI 在做事時才動」看的是家在這格的 AI(39ac5 12-16 第 6 點),不是現在站在這格的:開發格不留家，它的 AI 做事搬去 code 格，開發格照樣動",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false,
+      "icon": "h_dev",
+      "anim": "work"
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true,
+      "icon": "h_err",
+      "anim": "work"
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 0,
+     "seat": "bbbb0",
+     "st": "idle"
+    },
+    {
+     "at": 1,
+     "seat": "bbbb0",
+     "st": "code"
+    },
+    {
+     "at": 8,
+     "seat": "bbbb0",
+     "st": "idle"
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.5,
+     "icons": {
+      "dev": "still"
+     }
+    },
+    {
+     "at": 4.5,
+     "in": {
+      "bbbb0": "code"
+     },
+     "icons": {
+      "dev": "anim"
+     }
+    },
+    {
+     "at": 8.1,
+     "icons": {
+      "dev": "still"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl15_the_hovered_slot_moves_first",
+   "note": "最多 3 格在動時，滑過的那格先算，其餘由左到右(39ac5 12-16 第 6 點)",
+   "prefs": {
+    "slots": [
+     {
+      "id": "a0",
+      "name": "格0",
+      "color": 0,
+      "stay": false,
+      "icon": "h_0",
+      "anim": "always"
+     },
+     {
+      "id": "a1",
+      "name": "格1",
+      "color": 1,
+      "stay": false,
+      "icon": "h_1",
+      "anim": "always"
+     },
+     {
+      "id": "a2",
+      "name": "格2",
+      "color": 2,
+      "stay": false,
+      "icon": "h_2",
+      "anim": "always"
+     },
+     {
+      "id": "a3",
+      "name": "格3",
+      "color": 3,
+      "stay": false,
+      "icon": "h_3",
+      "anim": "always"
+     },
+     {
+      "id": "a4",
+      "name": "格4",
+      "color": 4,
+      "stay": false,
+      "icon": "h_4",
+      "anim": "always"
+     }
+    ],
+    "order": [
+     "you",
+     "a0",
+     "a1",
+     "a2",
+     "a3",
+     "a4"
+    ],
+    "home": {}
+   },
+   "steps": [
+    {
+     "at": 1,
+     "hover": "a4"
+    },
+    {
+     "at": 2,
+     "hover": null
+    }
+   ],
+   "checks": [
+    {
+     "at": 1.1,
+     "icons": {
+      "a4": "anim",
+      "a0": "anim",
+      "a1": "anim",
+      "a2": "still",
+      "a3": "still"
+     }
+    },
+    {
+     "at": 2.1,
+     "icons": {
+      "a0": "anim",
+      "a1": "anim",
+      "a2": "anim",
+      "a3": "still",
+      "a4": "still"
      }
     }
    ]

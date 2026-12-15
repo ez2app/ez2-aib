@@ -37,10 +37,11 @@ module.exports = {
       const order = ['you', ...want].filter((k) => slotOf(k) || (cells[k] && cells[k].seats.length));
       for (const k of Object.keys(cells)) if (!order.includes(k)) delete cells[k];
       const animating = [];
-      if (!reduced && !hidden) for (const k of order) {
+      // 滑過的那格先算，其餘由左到右(39ac5 12-16 第 6 點);work = 家在這格的 AI 有一個不是 idle
+      if (!reduced && !hidden) for (const k of (order.includes(hover) ? [hover, ...order.filter((x) => x !== hover)] : order)) {
         const s = slotOf(k); if (!s || !s.icon) continue;
         const m = s.anim || 'hover';
-        const on = m === 'always' || (m === 'hover' && hover === k) || (m === 'working' && cells[k].seats.some((x) => st.get(x) !== 'idle'));
+        const on = m === 'always' || (m === 'hover' && hover === k) || (m === 'work' && [...st.keys()].some((x) => homeOf(x) === k && st.get(x) !== 'idle'));
         if (on && animating.length < 3) animating.push(k);
       }
       // 有圖示的格子一律說用哪一份:會動的(anim)或靜止版(still);不該動的時候一律靜止版(9ad07 12-16 第 3 條)
