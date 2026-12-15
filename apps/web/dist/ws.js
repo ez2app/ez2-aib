@@ -26,6 +26,8 @@
   const PAGE_N = (() => { try { const a = new Uint8Array(16); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return String(Date.now()) + Math.random().toString(16).slice(2); } })(); // 配對碼送出中(一次只送一個)
   // 憑證一律經 usercss.js 的 U.cred(全頁唯一讀配對的地方;預覽頁只認只讀預覽 token,afb95 REVIEW-spec r4 L1-2)
   const token = () => CSU.cred();
+  // 頁面效能監測的分頁號(001c4 §17.1 tab):開頁時隨機 16 位 hex,只在記憶體;每支帶憑證的請求放在 X-AIB-Tab,aibd 拿來把讀數分到分頁(18992 B6)。不是憑證、不含任何碼
+  const TAB = (() => { try { const a = new Uint8Array(8); crypto.getRandomValues(a); return [...a].map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return (Date.now().toString(16) + Math.floor(Math.random() * 1e9).toString(16)).padStart(16, '0').slice(-16); } })();
   class ApiError extends Error {
     constructor(status, code, message) { super(message || code || String(status)); this.status = status; this.code = code || ''; }
   }
@@ -39,6 +41,7 @@
     const h = { Accept: 'application/json' };
     const t = token();
     if (t) h.Authorization = 'Bearer ' + t;
+    if (t) h['X-AIB-Tab'] = TAB; // 頁面效能監測的分頁號(§17.1 tab;18992 B6 用來分組)
     const init = { method, headers: h, cache: 'no-store', credentials: 'omit' };
     if (opt && opt.signal) init.signal = opt.signal;
     if (body !== undefined) { h['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
@@ -605,7 +608,7 @@
     const mine = { busy: true }; delete S.outFile[key]; S.outFile[key] = mine; outFilesKeep(sid); render();
     // 等回應時換了席、被收起或被擠掉:這份結果丟掉,不寫回(afb95 N1)
     const put = (v) => { if (S.outFile[key] !== mine) return false; S.outFile[key] = v; return true; };
-    const h = {}; const t = token(); if (t) h.Authorization = 'Bearer ' + t;
+    const h = {}; const t = token(); if (t) { h.Authorization = 'Bearer ' + t; h['X-AIB-Tab'] = TAB; }
     try {
       const r = await fetch(segBase(sid) + '/files/' + encodeURIComponent(name), { headers: h, cache: 'no-store', credentials: 'omit' });
       if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) { j = {}; } throw Object.assign(new Error(String(r.status)), { reason: j.reason || j.code || String(r.status) }); }
@@ -710,7 +713,7 @@
   async function openDoc(tid, id, n, label, file) {
     let text = '', bad = '';
     try {
-      const h = { Accept: 'text/plain' }; const t = token(); if (t) h.Authorization = 'Bearer ' + t;
+      const h = { Accept: 'text/plain' }; const t = token(); if (t) { h.Authorization = 'Bearer ' + t; h['X-AIB-Tab'] = TAB; }
       const q = file ? 'file=' + encodeURIComponent(file) : 'thread_id=' + encodeURIComponent(tid) + '&message_id=' + encodeURIComponent(id) + '&n=' + (Number(n) || 0);
       const r = await fetch('/api/v1/doc?' + q, { headers: h, cache: 'no-store', credentials: 'omit' });
       if (!r.ok && file && r.status === 400) { bad = '這版 AIB 還不能照檔名開文件:' + file; throw 0; }
@@ -7921,7 +7924,7 @@
     const it = CT.fil.find((x) => x.busy && !x.xhr); if (!it) return;
     const x = new XMLHttpRequest(); it.xhr = x;
     x.open('POST', '/api/v1/file');
-    const t = token(); if (t) x.setRequestHeader('Authorization', 'Bearer ' + t);
+    const t = token(); if (t) { x.setRequestHeader('Authorization', 'Bearer ' + t); x.setRequestHeader('X-AIB-Tab', TAB); }
     x.setRequestHeader('X-AIB-File-Name', encodeURIComponent(it.name));
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     let last = 0;
@@ -15228,6 +15231,7 @@
     if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; } // 9ad07 12-15:背景分頁不畫;回前景(visibilitychange)一次補齊
     if (renderSoft.q) { if (renderSoft.raf) cancelAnimationFrame(renderSoft.q); else clearTimeout(renderSoft.q); renderSoft.q = 0; } // 排著的 renderSoft 這次一起畫掉
     DATA.drawAt = Date.now(); // 第 4 片:tick 資料沒變時,30 秒內畫過就不再畫(「幾分鐘前」這類字最多 30 秒更新一次)
+    const pfT0 = perfNow(); // 效能監測 render_ms:這次重畫從這裡量到最後
     CSU.pair(!!S.pair); // 配對畫面不套用戶樣式
     if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
@@ -15330,6 +15334,7 @@
     if (sqF) { const i = document.getElementById('sq'); if (i) { focusStay(i); try { i.setSelectionRange(sqF.a, sqF.b); } catch (e) { /* type=search 某些瀏覽器不給 */ } } }
     if (ansF) { const i = [...el.querySelectorAll('[data-ansfor]')].find((x) => x.dataset.ansfor === ansF.card && !!x.closest('.tabpop') === ansF.pop); if (i) { focusStay(i); i.setSelectionRange(ansF.a, ansF.a); } }
     }
+    PERF.rms += perfNow() - pfT0;
   }
 
   // ---------- 動作 ----------
@@ -16793,19 +16798,19 @@
   // 斷了照 Last-Event-ID 重連,間隔 1、2、4… 秒,最多 30 秒,這段時間每 2 秒輪詢;
   // 429 too_many_streams(同時超過 16 條)也退避重連,但只 15 秒輪詢一次,免得多開分頁一起狂打
   // ---------- 頁面效能監測(9ad07 12-15;Andy「找出問題、不能帶給用戶、效能要能隨時監測管理」)----------
-  // 每 60 秒量一次這一頁自己的數字(規格:pending/SPEC-page-perf-39ac5-1215.md);超過門檻在右下角寫一行白話、記一筆;
-  // aibd 有 page_perf_report 才送(沒有就只留在這一頁)。只數、不改畫面:數元件用自己的 MutationObserver,重畫次數在 render 裡加一
-  const PERF = { full: false, fullN: 0, vk: null, vkAt: Date.now(), r: 0, nodes: 0, long: 0, r0: 0, n0: 0, l0: 0, f0: 0, k0: 0, mem: null, log: [], box: null, open: false, last: null };
+  // 每 60 秒量一次這一頁自己的數字,欄位名與範圍照 001c4 DESIGN-resource-budget §17.1 表 + §18.1 兩層(規格:pending/SPEC-page-perf-39ac5-1215.md r1);
+  // aibd 有 page_perf_report 才送(沒有就只留在這一頁)。門檻與走勢由 aibd 判,頁面只照回應的 over 亮一條提示,自己不設門檻。
+  // 只數、不改畫面:數元件用自己的 MutationObserver,重畫次數與花的時間在 render 裡記
+  const PERF = { full: false, fullN: 0, vk: null, vkAt: Date.now(), born: Date.now(), r: 0, nodes: 0, long: 0, lt: 0, ltOk: false, rms: 0, r0: 0, n0: 0, l0: 0, lt0: 0, rm0: 0, over: [], log: [], box: null, open: false, last: null };
   const PERF_GAP = 60000, PERF_KEEP = 60;
-  const PERF_MAX = { renders: 60, nodes: 2000, mem_mb: 1024 };
+  // aibd 回的 over 名字 → 白話;不認得的名字寫「效能數字」,不把欄位名放上畫面
   const PERF_SAY = {
-    'zh-TW': { renders: (n) => `這一頁一分鐘重畫了 ${n} 次`, nodes: (n) => `這一頁一分鐘新增了 ${n} 個畫面元件`, mem_mb: (n) => `這一頁用了 ${n} MB 記憶體`, tail: '太多了,可能會變慢、變熱;重新整理這一頁就會恢復。按這裡看最近的紀錄', head: '這一頁最近的效能紀錄(每分鐘一筆)', cols: ['時間', '重畫', '新增元件', '記憶體 MB', '卡住毫秒'], close: '收起' },
-    en: { renders: (n) => `This page redrew ${n} times in a minute`, nodes: (n) => `This page added ${n} elements in a minute`, mem_mb: (n) => `This page uses ${n} MB of memory`, tail: 'That is too much; it may get slow or hot. Reloading this page fixes it. Click to see recent records', head: 'Recent performance records of this page (one a minute)', cols: ['Time', 'Redraws', 'Elements added', 'Memory MB', 'Blocked ms'], close: 'Hide' },
-    ja: { renders: (n) => `このページは 1 分間に ${n} 回描き直しました`, nodes: (n) => `このページは 1 分間に ${n} 個の要素を追加しました`, mem_mb: (n) => `このページは ${n} MB のメモリを使っています`, tail: '多すぎます。遅くなったり熱くなったりします。ページを再読み込みすると戻ります。クリックで最近の記録', head: 'このページの最近の記録(1 分ごと)', cols: ['時刻', '描き直し', '追加要素', 'メモリ MB', '停止ミリ秒'], close: '閉じる' },
-    ko: { renders: (n) => `이 페이지가 1분 동안 ${n}번 다시 그렸습니다`, nodes: (n) => `이 페이지가 1분 동안 요소 ${n}개를 추가했습니다`, mem_mb: (n) => `이 페이지가 메모리 ${n} MB를 쓰고 있습니다`, tail: '너무 많아 느려지거나 뜨거워질 수 있습니다. 페이지를 새로 고치면 돌아옵니다. 눌러서 최근 기록 보기', head: '이 페이지의 최근 성능 기록(1분에 한 번)', cols: ['시간', '다시 그림', '추가 요소', '메모리 MB', '멈춘 ms'], close: '접기' },
+    'zh-TW': { names: { heap_mb: '記憶體用量', dom_nodes: '畫面元件總數', renders_per_min: '每分鐘重畫次數', nodes_added_per_min: '每分鐘新增的畫面元件', long_tasks: '卡住的次數', long_task_ms: '卡住的時間', render_ms: '重畫花的時間', timeline_rows: '對話列數', renderer_mb: '視窗的記憶體用量', gets_per_min: '每分鐘讀取次數' }, other: '效能數字', line: (x) => `這一頁的${x}一直在漲 · 重新整理這一頁就可以放掉`, tail: '按這裡看最近的紀錄', head: '這一頁最近的效能紀錄(每分鐘一筆)', cols: ['時間', '重畫', '新增元件', '記憶體 MB', '卡住毫秒', '重畫毫秒'], na: '量不到', naWhy: '這個瀏覽器量不到', naNote: '量不到:這個瀏覽器量不到這一格(只有 Chrome、Edge 這類瀏覽器量得到),不是 0', close: '收起' },
+    en: { names: { heap_mb: 'memory use', dom_nodes: 'element count', renders_per_min: 'redraws per minute', nodes_added_per_min: 'elements added per minute', long_tasks: 'number of freezes', long_task_ms: 'time frozen', render_ms: 'redraw time', timeline_rows: 'conversation rows', renderer_mb: 'window memory', gets_per_min: 'reads per minute' }, other: 'performance numbers', line: (x) => `This page's ${x} keeps rising · reloading this page frees it`, tail: 'Click to see recent records', head: 'Recent performance records of this page (one a minute)', cols: ['Time', 'Redraws', 'Elements added', 'Memory MB', 'Frozen ms', 'Redraw ms'], na: 'n/a', naWhy: 'This browser cannot measure it', naNote: 'n/a: this browser cannot measure this (only Chrome, Edge and similar can); it is not 0', close: 'Hide' },
+    ja: { names: { heap_mb: 'メモリ使用量', dom_nodes: '要素の総数', renders_per_min: '1 分あたりの描き直し', nodes_added_per_min: '1 分あたりの追加要素', long_tasks: '固まった回数', long_task_ms: '固まった時間', render_ms: '描き直しの時間', timeline_rows: '会話の行数', renderer_mb: 'ウィンドウのメモリ', gets_per_min: '1 分あたりの読み込み' }, other: 'パフォーマンスの数値', line: (x) => `このページの${x}が増え続けています · ページを再読み込みすると解放されます`, tail: 'クリックで最近の記録', head: 'このページの最近の記録(1 分ごと)', cols: ['時刻', '描き直し', '追加要素', 'メモリ MB', '固まった ms', '描き直し ms'], na: '測れない', naWhy: 'このブラウザでは測れません', naNote: '測れない:このブラウザではこの項目を測れません(Chrome、Edge などのみ)。0 ではありません', close: '閉じる' },
+    ko: { names: { heap_mb: '메모리 사용량', dom_nodes: '요소 총수', renders_per_min: '1분당 다시 그린 횟수', nodes_added_per_min: '1분당 추가된 요소', long_tasks: '멈춘 횟수', long_task_ms: '멈춘 시간', render_ms: '다시 그리는 시간', timeline_rows: '대화 줄 수', renderer_mb: '창 메모리', gets_per_min: '1분당 읽기 횟수' }, other: '성능 수치', line: (x) => `이 페이지의 ${x}이(가) 계속 늘고 있습니다 · 페이지를 새로 고치면 풀립니다`, tail: '눌러서 최근 기록 보기', head: '이 페이지의 최근 성능 기록(1분에 한 번)', cols: ['시간', '다시 그림', '추가 요소', '메모리 MB', '멈춘 ms', '그리기 ms'], na: '측정 불가', naWhy: '이 브라우저에서는 잴 수 없습니다', naNote: '측정 불가: 이 브라우저에서는 이 항목을 잴 수 없습니다(Chrome, Edge 등만 가능). 0이 아닙니다', close: '접기' },
   };
   const perfSay = () => PERF_SAY[typeof askLang === 'function' ? askLang() : 'zh-TW'] || PERF_SAY['zh-TW'];
-  const perfMb = (b) => (typeof b === 'number' && Number.isFinite(b) ? Math.round(b / 1048576) : null);
   // 9ad07 轉 b58db 12-15(「一分鐘新增 2402 個畫面元件」是假警報):整頁第一次畫、換窗(換席 / 共同對話 / 某一串)後 3 秒內(第一次進那一席,
   // 輸出分幾批讀回來)、對話區整個換新或第一次填滿,這些重畫新增的元件不算進「一分鐘新增」(另記在 fullN);之後每一次照算。
   // 實測(兩席各 130 句):換一次席新增 550–950 個;只靠「換窗那一次」會漏掉第一次進席時分批讀回來的那 544 個,所以加 3 秒。
@@ -16818,47 +16823,69 @@
     if (now - PERF.vkAt < PERF_FULL_MS || (t && !tlKept) || (tl0 <= 1 && n1 > 1)) { PERF.full = true; queueMicrotask(() => { PERF.full = false; }); }
     PERF.vk = vk;
   }
-  // 一筆紀錄(欄位照 SPEC;數字都是這 60 秒內的)
+  function perfNow() { return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now(); } // render 也用(宣告會提前,開頁早期的 render 讀得到)
+  const perfCap = (n, hi) => Math.max(0, Math.min(hi, Math.round(n)));
+  // page 照路徑對表(不送網址、不送查詢字串);frame:放在別的頁的框裡就是 inner(r40 對話框)
+  function perfPage(path) {
+    const p = String(path || '');
+    if (/\/r40\/chat\.html$/.test(p)) return 'chat';
+    if (/\/r40\/shell\.html$/.test(p)) return 'shell';
+    if (/\/r40\/flow\.html$/.test(p)) return 'flow';
+    if (/^\/(?:index\.html)?$/.test(p)) return 'home';
+    return 'other';
+  }
+  function perfFrame(w) { try { return w.self !== w.top ? 'inner' : 'top'; } catch (e) { return 'inner'; } }
+  // §18.1 browser / browser_major:由 UA 粗分成固定清單,不送整串 UA。WebView2 看 window.chrome.webview;
+  // WKWebView(Mac 的 AIB 視窗)沒有 Version/…Safari/ 那段
+  function perfBrowser(ua, w) {
+    const u = String(ua || ''), m = (re) => { const x = re.exec(u); return x ? Math.min(999, Number(x[1])) : null; };
+    if (w && w.chrome && w.chrome.webview) return ['webview2', m(/Edg\/(\d+)/)];
+    if (/Edg(?:e|A|iOS)?\/\d/.test(u)) return ['edge', m(/Edg(?:e|A|iOS)?\/(\d+)/)];
+    if (/(?:Firefox|FxiOS)\/\d/.test(u)) return ['firefox', m(/(?:Firefox|FxiOS)\/(\d+)/)];
+    if (/(?:Chrome|CriOS)\/\d/.test(u)) return [/OPR\/|Opera|Vivaldi|SamsungBrowser|YaBrowser|Whale\//.test(u) || (w && w.navigator && w.navigator.brave) ? 'chromium_other' : 'chrome', m(/(?:Chrome|CriOS)\/(\d+)/)];
+    if (/AppleWebKit\//.test(u)) return /Version\/\d+[^ ]* (?:Mobile\/\S+ )?Safari\//.test(u) ? ['safari', m(/Version\/(\d+)/)] : ['webview_wk', null];
+    return ['other', null];
+  }
+  // 一份報告(鍵照 §17.1 + §18.1;數字都是這 60 秒內的)。量不到的送 null,不送 0
   function perfSample(now) {
     const mem = typeof performance !== 'undefined' && performance.memory ? performance.memory : null;
+    const w = typeof window !== 'undefined' ? window : {}, br = perfBrowser(w.navigator && w.navigator.userAgent, w), lt = PERF.ltOk;
+    const tl = typeof document !== 'undefined' && document.getElementById ? document.getElementById('tl') : null;
     const s = {
-      v: 1, page: document.documentElement.dataset.frame === 'r40' ? 'r40_chat' : 'main', at: new Date(now).toISOString(),
-      up_s: Math.round((typeof performance !== 'undefined' ? performance.now() : 0) / 1000),
-      heap_mb: mem ? perfMb(mem.usedJSHeapSize) : null, mem_mb: PERF.mem,
-      dom: typeof document !== 'undefined' ? document.getElementsByTagName('*').length : 0,
-      renders: PERF.r - PERF.r0, nodes: PERF.nodes - PERF.n0, long_ms: Math.round(PERF.long - PERF.l0),
-      tl_fresh: TLM.fresh - PERF.f0, tl_kept: TLM.kept - PERF.k0,
-      hidden: typeof document !== 'undefined' && !!document.hidden, over: [],
+      tab: TAB, page: perfPage(w.location && w.location.pathname), frame: perfFrame(w),
+      heap_mb: mem ? perfCap(mem.usedJSHeapSize / 1048576, 65536) : null, heap_limit_mb: mem ? perfCap(mem.jsHeapSizeLimit / 1048576, 65536) : null,
+      dom_nodes: perfCap(typeof document !== 'undefined' ? document.getElementsByTagName('*').length : 0, 5000000),
+      renders_per_min: perfCap(PERF.r - PERF.r0, 100000), nodes_added_per_min: perfCap(PERF.nodes - PERF.n0, 50000000),
+      long_tasks: lt ? perfCap(PERF.lt - PERF.lt0, 100000) : null, long_task_ms: lt ? perfCap(PERF.long - PERF.l0, 60000) : null,
+      open_min: perfCap((now - PERF.born) / 60000 - 0.5, 100000), render_ms: perfCap(PERF.rms - PERF.rm0, 60000),
+      timeline_rows: perfCap(tl ? tl.childElementCount : 0, 1000000), probe: null, browser: br[0], browser_major: br[1],
     };
-    PERF.r0 = PERF.r; PERF.n0 = PERF.nodes; PERF.l0 = PERF.long; PERF.f0 = TLM.fresh; PERF.k0 = TLM.kept;
-    if (s.renders > PERF_MAX.renders) s.over.push('renders');
-    if (s.nodes > PERF_MAX.nodes) s.over.push('nodes');
-    if ((s.mem_mb != null ? s.mem_mb : s.heap_mb || 0) > PERF_MAX.mem_mb) s.over.push('mem_mb');
+    PERF.r0 = PERF.r; PERF.n0 = PERF.nodes; PERF.l0 = PERF.long; PERF.lt0 = PERF.lt; PERF.rm0 = PERF.rms;
     return s;
   }
-  // 右下角那一行:只在超過門檻時出現,下一分鐘回到正常就收;放在 body 底下(不在 #app 裡,重畫不會動到它)
+  // 右下角那一行:只在 aibd 回的 over 有東西時出現,下一份回來沒有就收;放在 body 底下(不在 #app 裡,重畫不會動到它)
   function perfPaint() {
-    const s = PERF.last, w = perfSay(); let b = PERF.box;
-    if (!s || !s.over.length) { if (b) b.hidden = true; return; }
+    const w = perfSay(); let b = PERF.box;
+    if (!PERF.over.length) { if (b) b.hidden = true; return; }
     if (!b) { b = PERF.box = document.createElement('div'); b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b); b.addEventListener('click', (e) => { if (e.target.closest('[data-perfx]')) PERF.open = false; else if (!e.target.closest('.perflog')) PERF.open = !PERF.open; perfPaint(); }); }
     b.hidden = false;
-    const v = { renders: s.renders, nodes: s.nodes, mem_mb: s.mem_mb != null ? s.mem_mb : s.heap_mb };
-    const row = (x) => `<tr><td>${tfs(x.at, fullT(x.at).slice(11), false)}</td><td>${x.renders}</td><td>${x.nodes}</td><td>${x.mem_mb != null ? x.mem_mb : x.heap_mb != null ? x.heap_mb : '—'}</td><td>${x.long_ms}</td></tr>`;
-    b.innerHTML = `<b>${esc(s.over.map((k) => w[k](v[k])).join(';'))}</b> <span>${esc(w.tail)}</span>${PERF.open ? `<div class="perflog"><div class="perfh">${esc(w.head)} <button type="button" class="k sm2" data-perfx="1">${esc(w.close)}</button></div><table><thead><tr>${w.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${PERF.log.slice().reverse().map(row).join('')}</tbody></table></div>` : ''}`;
+    const nm = [...new Set(PERF.over.map((k) => w.names[k] || w.other))].join('、');
+    const na = `<span title="${esc(w.naWhy)}">${esc(w.na)}</span>`, cell = (v) => (v == null ? na : esc(String(v)));
+    const row = (x) => `<tr><td>${tfs(x.at, fullT(x.at).slice(11), false)}</td><td>${cell(x.renders_per_min)}</td><td>${cell(x.nodes_added_per_min)}</td><td>${cell(x.heap_mb)}</td><td>${cell(x.long_task_ms)}</td><td>${cell(x.render_ms)}</td></tr>`;
+    const anyNa = PERF.log.some((x) => x.heap_mb == null || x.long_task_ms == null);
+    b.innerHTML = `<b>${esc(w.line(nm))}</b> <span>${esc(w.tail)}</span>${PERF.open ? `<div class="perflog"><div class="perfh">${esc(w.head)} <button type="button" class="k sm2" data-perfx="1">${esc(w.close)}</button></div><table><thead><tr>${w.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${PERF.log.slice().reverse().map(row).join('')}</tbody></table>${anyNa ? `<div class="perfh">${esc(w.naNote)}</div>` : ''}</div>` : ''}`;
   }
+  // 送出去的是攤平的 §17.1 鍵(body 就是 {type:'page_perf_report', ...s});頁上紀錄另加時間
   function perfTick() {
     const s = perfSample(Date.now()); PERF.last = s;
-    PERF.log.push(s); if (PERF.log.length > PERF_KEEP) PERF.log.shift();
-    if (s.over.length) console.warn('[ws] 效能超過門檻', JSON.stringify(s));
-    try { perfPaint(); } catch (e) { /* 提示壞了不擋頁面 */ }
-    if (hasAct('page_perf_report') === true && token()) act('page_perf_report', { sample: s }).catch(() => {});
-    // 整頁真實記憶體:跨來源隔離的頁才量得到(aibd 加 COOP / COEP 之後);結果給下一筆用
-    try { if (typeof self !== 'undefined' && self.crossOriginIsolated && performance.measureUserAgentSpecificMemory) performance.measureUserAgentSpecificMemory().then((m) => { PERF.mem = perfMb(m.bytes); }, () => {}); } catch (e) { /* 量不到就留 null */ }
+    PERF.log.push(Object.assign({ at: new Date().toISOString() }, s)); if (PERF.log.length > PERF_KEEP) PERF.log.shift();
+    if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then((r) => { PERF.over = Array.isArray(r && r.over) ? r.over.filter((k) => typeof k === 'string').slice(0, 12) : []; if (PERF.over.length) console.warn('[ws] AIB 說這一頁一直在漲', PERF.over.join(), JSON.stringify(s)); try { perfPaint(); } catch (e) { /* 提示壞了不擋頁面 */ } }, () => {});
   }
   if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { let n = 0; for (const m of ms) for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); if (PERF.full || Date.now() - PERF.vkAt < PERF_FULL_MS) PERF.fullN += n; else PERF.nodes += n; }).observe(document.documentElement, { childList: true, subtree: true });
-  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) PERF.long += e.duration; }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* 不支援 longtask 的瀏覽器:卡住毫秒寫 0 */ }
+  // longtask 只有 Chromium 系有;不支援的瀏覽器 ltOk 留 false,long_tasks / long_task_ms 送 null(不送 0)
+  try { if (typeof PerformanceObserver === 'function' && (PerformanceObserver.supportedEntryTypes || []).includes('longtask')) { new PerformanceObserver((l) => { for (const e of l.getEntries()) { PERF.long += e.duration; PERF.lt++; } }).observe({ type: 'longtask', buffered: true }); PERF.ltOk = true; } } catch (e) { /* 不支援:送 null */ }
   setInterval(perfTick, PERF_GAP);
-  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { renders: PERF.r, nodes: PERF.nodes, full_nodes: PERF.fullN, tick_skipped: DATA.skip, long_ms: Math.round(PERF.long), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
+  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { tab: TAB, renders: PERF.r, nodes: PERF.nodes, full_nodes: PERF.fullN, tick_skipped: DATA.skip, long_ms: PERF.ltOk ? Math.round(PERF.long) : null, long_tasks: PERF.ltOk ? PERF.lt : null, render_ms: Math.round(PERF.rms), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
   const PUSH = { started: false, off: false, busy: false, last: '', fails: 0, t: 0 };
   // 9ad07 12-15:串流事件再多,重畫最多每秒一次(原本每則都往後延 250ms 再整頁重畫;事件密時一秒好幾次)。已經排了就不再排,第一則也至少等 250ms 收齊
   const POKE_GAP = 1000;
@@ -16866,7 +16893,7 @@
   async function pushLoop() {
     if (PUSH.off || !token()) { PUSH.started = false; return; }
     try {
-      const h = { Accept: 'text/event-stream', Authorization: 'Bearer ' + token() };
+      const h = { Accept: 'text/event-stream', Authorization: 'Bearer ' + token(), 'X-AIB-Tab': TAB };
       if (PUSH.last) h['Last-Event-ID'] = PUSH.last;
       const r = await fetch('/api/v1/events/stream?keys=1', { headers: h, cache: 'no-store', credentials: 'omit' });
       if (r.status === 404 || r.status === 405 || r.status === 501) { PUSH.off = true; PUSH.started = false; return; }

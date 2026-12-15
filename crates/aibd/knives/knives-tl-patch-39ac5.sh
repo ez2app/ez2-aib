@@ -23,9 +23,8 @@ w "    if (document.hidden) return; // 9ad07 12-15:背景分頁不拉、不重�
 w "    if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c);" "    if (false) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c);"
 # TP7 重畫了沒記(效能監測的重畫次數永遠 0)(perf_wired)
 w "    PERF.r++; // 效能監測:真的重畫了一次" "    // 效能監測:真的重畫了一次"
-# TP8 門檻放掉:一分鐘重畫再多也不提示(perf_sample_over)
-w "if (s.renders > PERF_MAX.renders) s.over.push('renders');" "if (s.renders > 1e9) s.over.push('renders');"
-# TP9 每一筆不歸零,數字越積越大(不是這 60 秒內的)(perf_sample_window_resets)
+# TP8 拿掉(片 5:門檻改由 aibd 判,頁面不再自己比;提示改看 aibd 回的 over,見 TP42)
+# TP9 每一筆不歸零,數字越積越大(不是這 60 秒內的)(perf_sample_window_resets_null_not_zero)
 w "    PERF.r0 = PERF.r; PERF.n0 = PERF.nodes;" "    PERF.n0 = PERF.nodes;"
 # TP10 r40 群組清單蓋住時照樣重畫底下的時間線(tl_hidden_not_redrawn)
 w "    if (TLM.hide) { TLM.skipped++; return 0; }" "    if (false) { TLM.skipped++; return 0; }"
@@ -44,7 +43,7 @@ w "if (!fkCtl(c)) pool.set(k, c); }" "}"
 # TP17 別的程式塞進來的節點每次重畫拿掉(r40 疊層拿掉再放回)(page_siblings_paired_not_rebuilt)
 w "if (kids && !kids.has(c) && !nks.has(k)) { fo.add(c); continue; }" ""
 # TP18 監測新增節點只算最上層、不算子孫(perf_wired)
-w "for (const x of m.addedNodes) PERF.nodes += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0);" "PERF.nodes += m.addedNodes.length;"
+w "for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0);" "for (const x of m.addedNodes) n += 1;"
 # TP19 被別的程式改過的節點不改回來(只比上次畫的 HTML)(page_siblings_paired_not_rebuilt)
 w " && o.outerHTML === o.__l) continue;" ") continue;"
 # TP20 共同對話又先把全部列組成 HTML 再交 tlCap 切(shared_rows_lazy)
@@ -81,6 +80,22 @@ w "if (was[scope] && was[scope] !== newest) { if (S.tlFree) foldKeep(O, was[scop
 w "  function foldUnkeep(O) { if (S.tlFree || !S.msgKeep) return;" "  function foldUnkeep(O) { return;"
 # TP25 共同對話往上看時,原本開著的最新一則照樣收(fold_keep_wired_three)
 w "      if (LM[scope] && LM[scope] !== lastKey) { if (S.tlFree) foldKeep(MO, LM[scope]); else delete MO[LM[scope]];" "      if (LM[scope] && LM[scope] !== lastKey) { delete MO[LM[scope]];"
+# TP37 效能報告又包成 { sample: s }(§17.1 要攤平)(branch_only_act_not_gated;aibd 有這個 act 後是 perf_send_flat)
+w "act('page_perf_report', s).then(" "act('page_perf_report', { sample: s }).then("
+# TP38 量不到記憶體寫 0(§18.1 要 null)(perf_sample_window_resets_null_not_zero)
+w "heap_mb: mem ? perfCap(mem.usedJSHeapSize / 1048576, 65536) : null," "heap_mb: mem ? perfCap(mem.usedJSHeapSize / 1048576, 65536) : 0,"
+# TP39 不支援 longtask 的瀏覽器卡住次數寫 0(perf_sample_window_resets_null_not_zero)
+w "long_tasks: lt ? perfCap(PERF.lt - PERF.lt0, 100000) : null," "long_tasks: lt ? perfCap(PERF.lt - PERF.lt0, 100000) : 0,"
+# TP40 多送整串 UA(§18.1 不送;aibd 會回 field_not_allowed)(perf_sample_keys_17_1)
+w "probe: null, browser: br[0], browser_major: br[1]," "probe: null, browser: br[0], browser_major: br[1], ua: String(w.navigator && w.navigator.userAgent),"
+# TP41 請求不帶 X-AIB-Tab(18992 B6 分不出分頁)(perf_tab_header)
+w "    if (t) h['X-AIB-Tab'] = TAB; //" "    if (0) h['X-AIB-Tab'] = TAB; //"
+# TP42 aibd 回不認得的名字,提示把欄位名直接放上畫面(perf_note_from_aibd_over)
+w "PERF.over.map((k) => w.names[k] || w.other)" "PERF.over.map((k) => w.names[k] || k)"
+# TP43 重畫花的時間沒量(render_ms 永遠 0)(perf_wired)
+w "    PERF.rms += perfNow() - pfT0;" "    PERF.rms += 0;"
+# TP44 Edge 被當成 Chrome(perf_browser_from_ua)
+w "if (/Edg(?:e|A|iOS)?\/\d/.test(u)) return ['edge'" "if (/Edg(?:e|A|iOS)?\/\d/.test('')) return ['edge'"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \

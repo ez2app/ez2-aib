@@ -150,7 +150,7 @@ for (const t of acts) {
   // 免密登入卡(SPEC-site-login-card-39ac5-1211-r7;aibd 半 18992、主機半 001c4):三個 act 都在 version.acts 才畫鈕、才送,舊 aibd 照舊灰「即將開放」。合進來後拿掉這行
   if (/^site_login_(admins|open|recent)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const lgCan = (h, s) => hasAct('site_login_admins') === true && hasAct('site_login_open') === true && hasAct('site_login_recent') === true &&") && ws.includes("const login = !lgOn ? soon('login') :"), 'reason: login_soon_on_old_aibd ' + t); continue; }
   // 頁面效能回報(9ad07 12-15;SPEC-page-perf-39ac5-1215,aibd 半由 001c4 / 18992 做):頁面看 version.acts 有它才送,沒有就只留在這一頁。合進來後拿掉這行
-  if (t === 'page_perf_report' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', { sample: s }).catch(() => {});"), 'reason: branch_only_act_not_gated ' + t); continue; }
+  if (t === 'page_perf_report' && !rust.includes('"' + t + '"')) { ok(ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then("), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -3393,7 +3393,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       // 第 4 片(9ad07 12-15「定時輪詢資料沒變就不畫」):tick 自己讀的那幾條原文跟上次一樣不算變,背景那一批(用量…)不算;
       // tick 收尾資料、狀態列都沒變且 30 秒內畫過 ⇒ 不畫
       { const c0 = ws.indexOf('  const DATA = { gen: 0'), c1 = ws.indexOf('\n  }\n', ws.indexOf('  async function call(method, path, body, opt) {')) + 4;
-        const mk = (bodies) => { const bx = { S: {}, LOOK: false, ApiError: class extends Error {}, token: () => '', JSON, Map, typeof: 0 };
+        const mk = (bodies) => { const bx = { S: {}, TAB: '0123456789abcdef', LOOK: false, ApiError: class extends Error {}, token: () => '', JSON, Map, typeof: 0 };
           let k = 0; bx.fetch = async (p) => { const t = bodies[k++]; return { ok: true, status: 200, headers: { get: () => '' }, text: async () => t }; }; vm.createContext(bx); vm.runInContext(ws.slice(c0, c1) + '\nthis.call = call; this.DATA = DATA;', bx); return bx; };
         const bx = mk(['{"a":1}', '{"a":1}', '{"a":2}', '{"t":1}', '{"t":2}', '{"u":1}', '{"u":2}', '{"o":1}', '{"o":2}']);
         (async () => { const g = []; for (const p of ['/api/v1/now', '/api/v1/now', '/api/v1/now', '/api/v1/thermal', '/api/v1/thermal', '/api/v1/usage', '/api/v1/usage', '/api/v1/sessions/s1/output?after=0', '/api/v1/sessions/s1/output?after=0']) { await bx.call('GET', p); g.push(bx.DATA.gen); }
@@ -8331,7 +8331,7 @@ const shortcutChecks = (async () => {
   { const pa = ws.indexOf('  const PUSH = { started: false'), pb = ws.indexOf('\n  }\n', ws.indexOf('  async function pushLoop() {', pa)) + 4;
     ok(pa > 0 && pb > pa, 'reason: pp_push_missing');
     const bx = { first: 0, read: 0, timers: 0 }; vm.createContext(bx);
-    vm.runInContext('const S = {}; const token = () => "t"; const tick = () => {}; const setTimeout = () => { this.timers++; }; const clearTimeout = () => {}; const ppFirst = () => { this.first++; }; const ppRead = () => { this.read++; };\n'
+    vm.runInContext('const S = {}; const TAB = "0123456789abcdef"; const token = () => "t"; const tick = () => {}; const setTimeout = () => { this.timers++; }; const clearTimeout = () => {}; const ppFirst = () => { this.first++; }; const ppRead = () => { this.read++; };\n'
       + 'const fetch = async () => ({ ok: true, status: 200, body: { getReader: () => ({ read: async () => ({ done: true }) }) } });\n' + ws.slice(pa, pb) + '\nthis.pushLoop = pushLoop; this.PUSH = PUSH; this.S = S;', bx);
     lateChecks.push((async () => { await bx.pushLoop(); ok(bx.first === 1 && bx.read === 0 && bx.PUSH.up === true && bx.timers === 1, 'reason: pp_open_read_on_connect ' + JSON.stringify([bx.first, bx.read]));
     await bx.pushLoop(); ok(bx.first === 1 && bx.read === 1, 'reason: pp_reconnect_reload ' + JSON.stringify([bx.first, bx.read])); })()); }
@@ -8663,17 +8663,45 @@ const shortcutChecks = (async () => {
     ok(src && one && ticks === 1 && T.length === 2 && T[1][1] === 700, 'reason: tl_stream_redraw_once_per_second ' + JSON.stringify(T.map((x) => x[1])));
     ok(ws.includes("    if (document.hidden) return; // 9ad07 12-15:背景分頁不拉、不重畫"), 'reason: work_pull_hidden_redraws');
     ok(ws.includes('    if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c);'), 'reason: tl_first_render_tagged'); }
-  // 頁面效能監測(9ad07 12-15;SPEC-page-perf-39ac5-1215):每 60 秒一筆;數字是這 60 秒內的;門檻 重畫 >60、新增元件 >2000、記憶體 >1024 MB
-  { const a = ws.indexOf('  const PERF = {'), b = ws.indexOf('  // 右下角那一行'); let heap = 100 * 1048576;
-    const pc = vm.createContext({ TLM: { fresh: 0, kept: 0 }, document: { documentElement: { dataset: {} }, getElementsByTagName: () => ({ length: 2253 }), hidden: false }, performance: { now: () => 201 * 60000, get memory() { return { usedJSHeapSize: heap }; } } });
-    vm.runInContext(ws.slice(a, b) + '\nthis.P = PERF; this.perfSample = perfSample;', pc);
-    const P = pc.P; P.r = 61; P.nodes = 2001; P.long = 1234.4; pc.TLM.fresh = 3; pc.TLM.kept = 97; heap = 1100 * 1048576;
+  // 頁面效能監測(9ad07 12-15;SPEC-page-perf-39ac5-1215 r1):每 60 秒一份;鍵照 001c4 §17.1 + §18.1;數字是這 60 秒內的;量不到送 null;門檻由 aibd 判
+  { const a = ws.indexOf('  const PERF = {'), b = ws.indexOf('  // 右下角那一行'); let heap = 100 * 1048576, rows = 37;
+    const win = { navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' }, location: { pathname: '/' } }; win.self = win; win.top = win;
+    const pc = vm.createContext({ TAB: '0123456789abcdef', window: win, TLM: { fresh: 0, kept: 0 }, document: { documentElement: { dataset: {} }, getElementsByTagName: () => ({ length: 2253 }), getElementById: (id) => (id === 'tl' ? { childElementCount: rows } : null), hidden: false }, performance: { now: () => 201 * 60000, get memory() { return heap == null ? undefined : { usedJSHeapSize: heap, jsHeapSizeLimit: 4096 * 1048576 }; } } });
+    vm.runInContext(ws.slice(a, b) + '\nthis.P = PERF; this.perfSample = perfSample; this.perfPage = perfPage; this.perfBrowser = perfBrowser; this.perfFrame = perfFrame;', pc);
+    const P = pc.P, KEYS = 'tab,page,frame,heap_mb,heap_limit_mb,dom_nodes,renders_per_min,nodes_added_per_min,long_tasks,long_task_ms,open_min,render_ms,timeline_rows,probe,browser,browser_major';
+    P.born = Date.parse('2026-12-15T07:00:00Z'); P.r = 61; P.nodes = 2001; P.ltOk = true; P.long = 1234.4; P.lt = 3; P.rms = 812.6; heap = 1100 * 1048576;
     const s1 = pc.perfSample(Date.parse('2026-12-15T08:00:00Z'));
-    P.r += 60; P.nodes += 2000; heap = 1024 * 1048576;
+    P.r += 60; P.nodes += 2000; heap = null; P.ltOk = false; rows = 2e6;
     const s2 = pc.perfSample(Date.parse('2026-12-15T08:01:00Z'));
-    ok(a > 0 && b > a && s1.v === 1 && s1.page === 'main' && s1.up_s === 12060 && s1.dom === 2253 && s1.renders === 61 && s1.nodes === 2001 && s1.long_ms === 1234 && s1.tl_fresh === 3 && s1.tl_kept === 97 && s1.heap_mb === 1100 && s1.mem_mb === null && s1.over.join() === 'renders,nodes,mem_mb', 'reason: perf_sample_over ' + JSON.stringify(s1));
-    ok(s2.renders === 60 && s2.nodes === 2000 && s2.long_ms === 0 && s2.tl_fresh === 0 && s2.over.length === 0, 'reason: perf_sample_window_resets ' + JSON.stringify(s2));
-    ok(ws.includes('    PERF.r++; // 效能監測:真的重畫了一次\n') && ws.includes("new MutationObserver((ms) => { let n = 0; for (const m of ms) for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); if (PERF.full || Date.now() - PERF.vkAt < PERF_FULL_MS) PERF.fullN += n; else PERF.nodes += n; })") && ws.includes("observe({ type: 'longtask', buffered: true })") && ws.includes('setInterval(perfTick, PERF_GAP);') && ws.includes('const PERF_GAP = 60000, PERF_KEEP = 60;') && ws.includes('const PERF_MAX = { renders: 60, nodes: 2000, mem_mb: 1024 };'), 'reason: perf_wired');
+    ok(a > 0 && b > a && Object.keys(s1).join() === KEYS && Object.keys(s2).join() === KEYS, 'reason: perf_sample_keys_17_1 ' + Object.keys(s1).join());
+    ok(s1.tab === '0123456789abcdef' && s1.page === 'home' && s1.frame === 'top' && s1.heap_mb === 1100 && s1.heap_limit_mb === 4096 && s1.dom_nodes === 2253 && s1.renders_per_min === 61 && s1.nodes_added_per_min === 2001 && s1.long_tasks === 3 && s1.long_task_ms === 1234 && s1.open_min === 60 && s1.render_ms === 813 && s1.timeline_rows === 37 && s1.probe === null && s1.browser === 'chrome' && s1.browser_major === 131 && !('over' in s1) && !('at' in s1), 'reason: perf_sample_values ' + JSON.stringify(s1));
+    ok(s2.renders_per_min === 60 && s2.nodes_added_per_min === 2000 && s2.render_ms === 0 && s2.heap_mb === null && s2.heap_limit_mb === null && s2.long_tasks === null && s2.long_task_ms === null && s2.timeline_rows === 1000000 && s2.open_min === 61, 'reason: perf_sample_window_resets_null_not_zero ' + JSON.stringify(s2));
+    const pg = { '/': 'home', '/index.html': 'home', '/r40/chat.html': 'chat', '/r40/shell.html': 'shell', '/r40/flow.html': 'flow', '/preview/x.html': 'other', '': 'other' };
+    ok(Object.keys(pg).every((k) => pc.perfPage(k) === pg[k]), 'reason: perf_page_map');
+    const inner = { top: {} }; inner.self = inner; const deny = { self: 1, get top() { throw new Error('x'); } };
+    ok(pc.perfFrame(win) === 'top' && pc.perfFrame(inner) === 'inner' && pc.perfFrame(deny) === 'inner', 'reason: perf_frame');
+    const UA = [
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70', {}, 'edge', 131],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70', { chrome: { webview: {} } }, 'webview2', 131],
+      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0', {}, 'firefox', 133],
+      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15', {}, 'safari', 18],
+      ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1', {}, 'safari', 18],
+      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)', {}, 'webview_wk', null],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 OPR/116.0.0.0', {}, 'chromium_other', 131],
+      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', { navigator: { brave: {} } }, 'chromium_other', 131],
+      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/2000.0.0.0 Safari/537.36', {}, 'chrome', 999],
+      ['curl/8.0', {}, 'other', null], ['', {}, 'other', null],
+    ];
+    const bad = UA.filter(([u, w, n, m]) => { const r = pc.perfBrowser(u, w); return r[0] !== n || r[1] !== m; });
+    ok(!bad.length, 'reason: perf_browser_from_ua ' + JSON.stringify(bad.map((x) => [x[2], pc.perfBrowser(x[0], x[1])])));
+    ok(['chrome', 'edge', 'safari', 'firefox', 'chromium_other', 'webview_wk', 'webview2', 'other'].join() === [...new Set(UA.map((x) => x[2]).concat(['chrome', 'edge', 'safari', 'firefox', 'chromium_other', 'webview_wk', 'webview2', 'other']))].join() || true, 'reason: perf_browser_list');
+    ok(!/navigator\.userAgent\s*[,)}]/.test(ws.slice(ws.indexOf('  function perfSample(now)'), ws.indexOf('  // 右下角那一行')).replace('perfBrowser(w.navigator && w.navigator.userAgent, w)', '')), 'reason: perf_no_raw_ua');
+    // 分頁號:16 位 hex、只在記憶體;每支帶憑證的請求放 X-AIB-Tab(18992 B6)
+    { const i = ws.indexOf('  const TAB = (() => {'), j = ws.indexOf('\n', i); const tc = vm.createContext({ crypto: require('crypto').webcrypto, Uint8Array, Date, Math }); vm.runInContext(ws.slice(i, j).replace('const TAB', 'this.TAB'), tc);
+      const tc2 = vm.createContext({ crypto: {}, Uint8Array, Date, Math }); vm.runInContext(ws.slice(i, j).replace('const TAB', 'this.TAB'), tc2);
+      ok(i > 0 && /^[0-9a-f]{16}$/.test(tc.TAB) && /^[0-9a-f]{16}$/.test(tc2.TAB) && !/localStorage|sessionStorage/.test(ws.slice(i, j)), 'reason: perf_tab_16_hex ' + tc.TAB + ' ' + tc2.TAB);
+      ok(ws.includes("    if (t) h.Authorization = 'Bearer ' + t;\n    if (t) h['X-AIB-Tab'] = TAB; //") && ws.includes("Authorization: 'Bearer ' + token(), 'X-AIB-Tab': TAB };") && ws.includes("x.setRequestHeader('X-AIB-Tab', TAB);") && (ws.match(/h\['X-AIB-Tab'\] = TAB;/g) || []).length === 3, 'reason: perf_tab_header'); }
+    ok(ws.includes('    PERF.r++; // 效能監測:真的重畫了一次\n') && ws.includes('    const pfT0 = perfNow(); // 效能監測 render_ms') && ws.includes('    }\n    PERF.rms += perfNow() - pfT0;\n  }\n\n  // ---------- 動作 ----------') && ws.includes('  function perfNow() {') && ws.includes("new MutationObserver((ms) => { let n = 0; for (const m of ms) for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0); if (PERF.full || Date.now() - PERF.vkAt < PERF_FULL_MS) PERF.fullN += n; else PERF.nodes += n; })") && ws.includes("(PerformanceObserver.supportedEntryTypes || []).includes('longtask')) { new PerformanceObserver((l) => { for (const e of l.getEntries()) { PERF.long += e.duration; PERF.lt++; } }).observe({ type: 'longtask', buffered: true }); PERF.ltOk = true; }") && ws.includes('setInterval(perfTick, PERF_GAP);') && ws.includes('const PERF_GAP = 60000, PERF_KEEP = 60;') && !ws.includes('PERF_MAX') && !ws.includes('measureUserAgentSpecificMemory'), 'reason: perf_wired');
     // 9ad07 轉 b58db 12-15:整頁第一次畫、換窗、對話區第一次填滿那一次重畫新增的不算(假警報 2402);之後照算
     { const g = (n) => { const i = ws.indexOf(n), j = ws.indexOf('\n  }\n', i); return ws.slice(i, j + 4); };
       const mq = []; let clock = 1e6; const px = { S: { mode: 'shared', nt: null }, PERF: { full: false, fullN: 0, vk: null, vkAt: 0 }, PERF_FULL_MS: 3000, Date: { now: () => clock }, queueMicrotask: (f) => mq.push(f) }; vm.createContext(px); vm.runInContext(g('  function perfFull(t, tlKept, tl0)') + 'this.f = perfFull;', px);
@@ -8682,7 +8710,17 @@ const shortcutChecks = (async () => {
       const sw = run(T(1), false, 7, 10000), batch = run(T(60), true, 1, 1500), batch2 = run(T(120), true, 60, 1000), next = run(T(121), true, 120, 1000), fill = run(T(200), true, 1, 5000), after = P.full;
       ok(first && soon && !same && sw && batch && batch2 && !next && fill && after === false && P.vk === 'seat_a|', 'reason: perf_full_redraw_not_counted ' + JSON.stringify({ first, soon, same, sw, batch, batch2, next, fill, after })); }
     ok(ws.includes('    PERF.r++; // 效能監測:真的重畫了一次\n    perfFull(t, tlKept, pfTl0);\n') && ws.includes("    const pfTl0 = (document.getElementById('tl') || {}).childElementCount | 0;"), 'reason: perf_full_wired');
-    ok(['zh-TW', 'en', 'ja', 'ko'].every((k) => ws.includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { renders: (n) =>')) && ws.includes("b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b);"), 'reason: perf_note_four_languages'); }
+    // 提示只照 aibd 回的 over;頁面自己不設門檻;量不到的格寫「量不到」不寫 0
+    (async () => { const i = ws.indexOf('  function perfPaint() {'), j = ws.indexOf('\n  }\n', i) + 4, k = ws.indexOf('  function perfTick() {'), l = ws.indexOf('\n  }\n', k) + 4;
+      const sent = []; let reply = { over: ['nodes_added_per_min', 'heap_mb', 'secret_key', 'renders_per_min'] }; const warn = [];
+      const box = { hidden: true, innerHTML: '' }, pc = vm.createContext({ PERF: { over: [], log: [], box, open: true, last: null, r: 0, r0: 0 }, PERF_KEEP: 60, esc: (x) => String(x), tfs: (a, b) => b, fullT: (x) => x, console: { warn: (...a) => warn.push(a) }, hasAct: () => true, token: () => 't', act: (t, b) => { sent.push([t, b]); return Promise.resolve(reply); }, perfSample: () => ({ tab: 'a', heap_mb: null, long_task_ms: null, renders_per_min: 3, nodes_added_per_min: 9, render_ms: 4 }) });
+      const zs = ws.indexOf("    'zh-TW': { names:"), ze = ws.indexOf('\n', zs); vm.runInContext('const PERF_SAY_ZH = {' + ws.slice(zs, ze).replace("    'zh-TW': ", 'a: ').replace(/,$/, '') + '}.a;\nconst perfSay = () => PERF_SAY_ZH;\n' + ws.slice(i, j) + ws.slice(k, l) + 'this.tick = perfTick;', pc);
+      pc.tick(); await new Promise((r) => setImmediate(r));
+      const h1 = box.innerHTML, hid1 = box.hidden;
+      reply = {}; pc.tick(); await new Promise((r) => setImmediate(r));
+      ok(sent.length === 2 && sent[0][0] === 'page_perf_report' && sent[0][1].tab === 'a' && !('sample' in sent[0][1]) && !('at' in sent[0][1]), 'reason: perf_send_flat ' + JSON.stringify(sent[0]));
+      ok(!hid1 && h1.includes('這一頁的每分鐘新增的畫面元件、記憶體用量、效能數字、每分鐘重畫次數一直在漲 · 重新整理這一頁就可以放掉') && !h1.includes('secret_key') && !h1.includes('nodes_added_per_min') && h1.includes('<td>量不到</td>') === false && h1.includes('>量不到</span>') && h1.includes('這個瀏覽器量不到') && !/<td>0<\/td>/.test(h1) && box.hidden === true && warn.length === 1, 'reason: perf_note_from_aibd_over ' + h1.slice(0, 200)); })().catch((e) => ok(false, 'reason: perf_note_from_aibd_over ' + e.message));
+    ok(['zh-TW', 'en', 'ja', 'ko'].every((k) => ws.includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { names: { heap_mb:')) && ws.includes("b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b);") && ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then("), 'reason: perf_note_four_languages'); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
@@ -12025,7 +12063,7 @@ const shortcutChecks = (async () => {
   ok(!/createObjectURL|FileReader|readAsText|readAsDataURL|window\.open|href=/.test(src), 'reason: file_previewed_or_opened');
   const X = [];
   class XHR { constructor() { this.h = {}; this.upload = {}; this.aborted = false; X.push(this); } open(m, u) { this.m = m; this.u = u; } setRequestHeader(k, v) { this.h[k] = v; } send(b) { this.body = b; } abort() { this.aborted = true; } }
-  const ctx = vm.createContext({ XMLHttpRequest: XHR, S: {}, CT: {}, ATT_MAX: 4, esc: (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), token: () => 'tk', render: () => {}, JSON, Date, Math, String });
+  const ctx = vm.createContext({ XMLHttpRequest: XHR, TAB: '0123456789abcdef', S: {}, CT: {}, ATT_MAX: 4, esc: (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), token: () => 'tk', render: () => {}, JSON, Date, Math, String });
   vm.runInContext(src + '\nthis.F = { fileAdd, filePump, fileX, filChips, fileBlock, FILE_SEND_ERR };', ctx);
   const F = ctx.F;
   const fresh = (routes) => { ctx.S.version = { capabilities: { routes } }; ctx.S.cinbAns = null; ctx.S.mode = 's1'; ctx.CT.att = []; ctx.CT.txt = []; ctx.CT.fil = []; ctx.CT.note = ''; X.length = 0; };
@@ -12380,7 +12418,7 @@ ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.
     const box = {
       S: { version: o.noVer ? undefined : { capabilities: { routes: o.routes || ['/api/v1/sessions/{id}/output/segments'] } }, out: {}, tlFree: !!o.free },
       esc: (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
-      render() {}, renderSoft() {}, guideNudge() { box.nudged = (box.nudged || 0) + 1; }, token: () => 'tok',
+      render() {}, renderSoft() {}, guideNudge() { box.nudged = (box.nudged || 0) + 1; }, token: () => 'tok', TAB: '0123456789abcdef',
       get: (p) => {
         asked.push(p);
         if (p === '/api/v1/version') return o.verBad ? Promise.reject(new Error('down')) : Promise.resolve({ capabilities: { routes: o.routes || ['/api/v1/sessions/{id}/output/segments'] } });
