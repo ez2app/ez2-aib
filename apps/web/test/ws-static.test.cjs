@@ -13264,7 +13264,7 @@ lateChecks.push((async () => {
   // GAP 第 5 列:三個點只給「這一回合在跑」的席(usage turn_started_at → window.__turn),讀不到才退回 /now
   ok(cg.includes("function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id))") && cg.includes("Object.keys(window.__turn||ACT).length)typing()") && cd.includes("if (r.turn_started_at) T[c] = Date.parse(r.turn_started_at)") && cd.includes("window.__turn = null"), 'reason: r40_typing_not_turn');
   // GAP 第 8 列:人貼的圖 media_put → thread_send media;帶 @ 的也走這條;讀回不到的畫「—」
-  ok(cd.includes("const r = await act({ type: 'media_put', data_base64:") && cd.includes('putImgs(imgs).then((ids) => { b.media = ids; })') && cd.includes('m.imgs = p.media.map(String).map(imgOf)') && cg.includes('if((comp.imgs.length||comp.re)&&!window.__isAll(v)){') && !/if \(\(c\.imgs && c\.imgs\.length\)/.test(cd), 'reason: r40_paste_not_sent');
+  ok(cd.includes("const r = await act({ type: 'media_put', data_base64:") && cd.includes('putImgs(imgs).then((ids) => { b.media = ids; }, noImg)') && cd.includes('m.imgs = p.media.map(String).map(imgOf)') && cg.includes('if((comp.imgs.length||comp.re)&&!window.__isAll(v)){') && !/if \(\(c\.imgs && c\.imgs\.length\)/.test(cd), 'reason: r40_paste_not_sent');
   // aeb5c 832cd16dd L:同名手打說清楚;舊字「今晚的共同對話」拿掉
   ok(ws.includes("if (C[b] > 1 && raw.split('@' + b).slice(1).some((t) => !/^[·・]/.test(t))) amb.add(b);") && ws.includes("say('有兩位以上叫 ' + amb.join('、') + ',這句沒送;請從 @ 選單選(名字後面有席碼),或打 @席碼', 'err')") && !ws.includes('今晚的共同對話要 @ 誰'), 'reason: r40_same_name_hint');
   // 9ad07 12-15 急件 to_not_a_member:共同對話建好之後才開好的席要補進成員(讀串時、送出前、aibd 說不是成員時再補一次重送)
@@ -14712,4 +14712,44 @@ lateChecks.push((async () => {
   ok(cxh.includes('> · 👤 10.5k token</span>') && cxh.includes('title="輸入 9,000 · 輸出 1,200 · 其中快取 4,000 · 其中推理 300\n帳號「工作」"') && !cxh.includes('約 $') && /> · 1.2k token</.test(sb.tuHtml({ input: 1000, output: 200, from: 'codex' })), 'reason: turn_usage_codex_total ' + cxh);
   ok(!old.includes('tku') && !hs.filter((h) => h.includes('這一回合做完'))[2].includes('tku') && sb.tuHtml({ input: 0, output: 0 }) === '' && sb.tuHtml(null) === '' && /> · 1.2M token</.test(sb.tuHtml({ input: 1234567 })), 'reason: turn_usage_drawn_without_it');
 }
+// 39ac5 12-16(9ad07,盤點 ❌ 6):共同對話的 📸 放進一張打得開的圖(aib-capture 截的 media_id 直接用);圖送不出去 ⇒ 字照送、明說;只有圖 ⇒ 整句沒送、照實說
+lateChecks.push((async () => {
+  const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), cg = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8');
+  ok(cg.includes("if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__r40Shot();return}") && !cg.includes("__compose.add('shot')"), 'reason: r40_grp_shot_fake_image');
+  const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
+  const shotBox = (o) => { const b = { said: [], added: [], ss: {}, IMG: {}, imgKey: (id) => 'r40img:' + id, window: {}, navigator: o.nav || {}, document: {}, requestAnimationFrame: (f) => f(),
+    sessionStorage: { setItem: (k, v) => { b.ss[k] = v; } }, wsSay: (t, k) => b.said.push((k ? k + ':' : '') + t),
+    api: async () => ({ capabilities: { acts: o.acts || [] } }), act: o.act || (async () => { throw new Error('no act'); }) };
+    b.window.__compose = { add: (k) => b.added.push(k) }; vm.createContext(b);
+    vm.runInContext(cd.slice(cd.indexOf('  const SHOT_ID = '), cd.indexOf('  /* 正在打字:')) + '\nthis.shot = window.__r40Shot;', b); return b; };
+  const s1 = shotBox({ acts: ['screen_capture'], act: async (x) => (x.type === 'screen_capture' ? { media_id: 'md_abc123', data_base64: PNG } : null) });
+  await s1.shot();
+  const s2 = shotBox({ acts: ['screen_capture'], act: async () => ({ result: 'capture_cancelled' }) }); await s2.shot();
+  const s3 = shotBox({ acts: ['screen_capture'], act: async () => { const e = new Error('x'); e.code = 'screen_permission_needed'; throw e; } }); await s3.shot();
+  const s4 = shotBox({ acts: [] }); await s4.shot();
+  const s5 = shotBox({ acts: ['screen_capture'], act: async () => ({ media_id: 'md_x12345', data_base64: '<svg>' }) }); await s5.shot();
+  ok(s1.added.join() === 'md_abc123' && s1.IMG.md_abc123 === 'data:image/png;base64,' + PNG && s1.ss['r40img:md_abc123'] === s1.IMG.md_abc123 && s1.said.pop() === '截圖放進來了,送出時一起送'
+    && s2.added.length === 0 && s2.said.pop() === '已取消截圖' && s3.added.length === 0 && /^err:截圖要先在系統設定打開 AIB/.test(s3.said.pop())
+    && s4.added.length === 0 && /^err:這裡還不能直接截圖:改用 ⌘⇧4/.test(s4.said.pop()) && s5.added.length === 0 && /^err:截圖沒成功\(AIB 沒回圖\)/.test(s5.said.pop()), 'reason: r40_grp_shot_flow ' + JSON.stringify([s1.added, s1.said, s2.said, s3.said, s4.said, s5.said]));
+  // putImgs:截圖鈕那張已經在 aibd(media_id)⇒ 不再 media_put
+  { const b = { n: 0, IMG: { md_abc123: 'data:image/png;base64,' + PNG }, imgKey: (id) => id, sessionStorage: { setItem() {} }, act: async () => { b.n++; return { media_id: 'md_new0001' }; } }; vm.createContext(b);
+    vm.runInContext('const SHOT_ID = /^[A-Za-z0-9_-]{6,80}$/;\n' + cd.slice(cd.indexOf('  async function putImgs(L) {'), cd.indexOf('  const imgOf = ')) + '\nthis.put = putImgs;', b);
+    const ids = await b.put(['md_abc123', 'data:image/png;base64,' + PNG]).catch((e) => ['ERR ' + e.message]), bad = await b.put(['shot']).then(() => 'ok', (e) => e.message);
+    ok(ids.join() === 'md_abc123,md_new0001' && b.n === 1 && bad === '這張圖讀不到', 'reason: r40_grp_shot_put_again ' + JSON.stringify([ids, b.n, bad])); }
+  // __say:圖存不進去 / aibd 不收圖 ⇒ 字照送;只有圖 ⇒ 沒送
+  const sayBox = (o) => { const b = { sent: [], said: [], SE: [{ id: 'abcde', n: '甲' }], PO: [], tid: 't_1', sig: '', MEM: new Set(), IMG_ONLY: '(圖片)', ROOM_MAX: 32,
+    window: { __compose: { take: () => ({ re: '', imgs: o.imgs }), add: (k) => b.back.push(k) } }, back: [], say: () => {}, full: (c) => 'seat_' + c + '00000000000', code: (s) => String(s).replace(/^seat_/, '').slice(0, 5), nameOf: (c) => c,
+    known: (L) => L, members: async () => {}, openThread: async () => {}, pull: () => {}, putImgs: o.put, wsSay: (t, k) => b.said.push((k ? k + ':' : '') + t), console: { warn() {} },
+    act: async (x) => { b.sent.push(JSON.parse(JSON.stringify(x))); if (o.fail && x.media) { const e = new Error('m'); e.code = o.fail; e.status = 400; throw e; } return {}; } };
+    vm.createContext(b); vm.runInContext(cd.slice(cd.indexOf('  window.__say = (body, to) => {'), cd.indexOf('  /* 共同對話的 📸')) + '\nthis.go = window.__say;', b); return b; };
+  const wait = () => new Promise((r) => setTimeout(r, 30));
+  const a1 = sayBox({ imgs: ['shot'], put: async () => { throw new Error('這張圖讀不到'); } }); a1.go('看這張', []); await wait();
+  const a2 = sayBox({ imgs: ['shot'], put: async () => { throw new Error('這張圖讀不到'); } }); a2.go('', []); await wait();
+  const a3 = sayBox({ imgs: ['md_abc123'], put: async (L) => L, fail: 'media_not_allowed' }); a3.go('有圖', []); await wait();
+  const a4 = sayBox({ imgs: ['md_abc123'], put: async (L) => L }); a4.go('有圖', []); await wait();
+  ok(a1.sent.length === 1 && a1.sent[0].body === '看這張' && !a1.sent[0].media && /^err:已送給全部 1 位;回答會回到這裡;圖沒送出\(這張圖讀不到\),只送了字$/.test(a1.said.pop())
+    && a2.sent.length === 0 && a2.said.pop() === 'err:沒送出:圖送不進去(這張圖讀不到),圖還放著,可以再送一次' && a2.back.join() === 'shot' && a1.back.length === 0
+    && a3.sent.length === 2 && a3.sent[0].media.join() === 'md_abc123' && !a3.sent[1].media && a3.sent[1].body === '有圖' && /圖沒送出\(media_not_allowed\),只送了字$/.test(a3.said.pop())
+    && a4.sent.length === 1 && a4.sent[0].media.join() === 'md_abc123' && a4.said.pop() === '已送給全部 1 位;回答會回到這裡', 'reason: r40_grp_img_fail_drops_text ' + JSON.stringify([a1.sent, a1.said, a2.sent, a2.said, a3.sent, a3.said, a4.said]));
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

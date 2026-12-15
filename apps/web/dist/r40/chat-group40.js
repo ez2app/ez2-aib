@@ -114,7 +114,7 @@ document.addEventListener('click',(e)=>{const t=e.target,g=(s)=>t.closest(s),sto
  if(md){stop();if(g('[data-mtclose]')||!g('.gz-mtd'))unmeet();return}
  if(lb){stop();const b=g('[data-lb]');if(b&&+b.dataset.lb)lb.step(+b.dataset.lb);else if(b||!g('figure img'))unbig();return}
  const rd=g('[data-gzrd]');if(pp&&!g('.gz-pop'))pop();if(g('.gz-pop')){stop();const b=g('[data-gzrx]');if(b){react(b);pop()}return}
- if(!box.hidden&&g('[data-ct="shot"]')){stop();window.__compose.add('shot');return}
+ if(!box.hidden&&g('[data-ct="shot"]')){stop();window.__r40Shot();return}
  if(!box.hidden&&g('[data-send="shared"]')&&own()){stop();return}
  if(!g('.gz,.gz-rep,.gz-dn'))return;
  if(g('.gz-w summary'))return;stop();let b;
