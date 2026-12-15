@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# MD1–MD12 (18992 12-15; DESIGN-r40-chat-backend-18992-1215 §3, afb95 REVIEW §3 M1): a post's mood
+# MO1–MO12 (18992 12-15; DESIGN-r40-chat-backend-18992-1215 §3, afb95 REVIEW §3 M1): a post's mood
 # is 1–3 [emoji, word, why]; emoji 1–16 bytes, word 1–12 characters, why 0–200; no control or
 # hidden character (is_hidden_char: bidi, LRM / RLM, zero width, Tag), the emoji's U+200D aside,
 # both sides (a Tag after the why ⇒ 400; 👨‍💻 ⇒ taken); none beside aibd's brought-back answer;
@@ -15,29 +15,29 @@ unit() { python3 -I scripts/knife.py "$F" "$1" "$2" \
 e2e() { python3 -I scripts/knife.py "$F" "$1" "$2" \
   --expect-fail a_mood_is_kept_as_written_and_a_hidden_one_refused \
   -- cargo test -p aibd --locked --test threads_react a_mood_is_kept_as_written_and_a_hidden_one_refused; }
-# MD1 more than three (reason: mood_taken four)
+# MO1 more than three (reason: mood_taken four)
 unit '        Some(Value::Array(a)) if (1..=MOOD_MAX).contains(&a.len()) => a,' '        Some(Value::Array(a)) if !a.is_empty() => a,'
-# MD2 hidden characters taken: a Tag after the why (reason: mood_taken …E0041)
+# MO2 hidden characters taken: a Tag after the why (reason: mood_taken …E0041)
 unit $'    c.is_control() || (crate::nav_folders::is_hidden_char(c) && !(emoji && c == \'\\u{200D}\'))' $'    c.is_control() || (crate::nav_folders::is_hidden_char(c) && !(emoji && c == \'\\u{200D}\') && false)'
-# MD3 stricter, the other side: the emoji's U+200D refused (reason: mood_refused zwj)
+# MO3 stricter, the other side: the emoji's U+200D refused (reason: mood_refused zwj)
 unit $'!(emoji && c == \'\\u{200D}\'))' $'!(emoji && c == \'\\u{200D}\' && false))'
-# MD4 U+200D taken in the word too (reason: mood_taken 不\u200d服)
+# MO4 U+200D taken in the word too (reason: mood_taken 不\u200d服)
 unit $'!(emoji && c == \'\\u{200D}\'))' $'!((emoji || true) && c == \'\\u{200D}\'))'
-# MD5 a line break taken (reason: mood_taken 不\n服)
+# MO5 a line break taken (reason: mood_taken 不\n服)
 unit $'    c.is_control() || (crate::nav_folders' $'    (c.is_control() && false) || (crate::nav_folders'
-# MD6 the emoji's length (reason: mood_taken 😤×5)
+# MO6 the emoji's length (reason: mood_taken 😤×5)
 unit '        let fits = (1..=16).contains(&e.len())' '        let fits = (1..=64).contains(&e.len())'
-# MD7 the word's length (reason: mood_taken 13 characters)
+# MO7 the word's length (reason: mood_taken 13 characters)
 unit '            && (1..=12).contains(&w.chars().count())' '            && (1..=13).contains(&w.chars().count())'
-# MD8 the why's length (reason: mood_taken 201)
+# MO8 the why's length (reason: mood_taken 201)
 unit '            && y.chars().count() <= 200' '            && y.chars().count() <= 201'
-# MD9 a mood beside a brought-back answer (reason: mood_on_auto)
+# MO9 a mood beside a brought-back answer (reason: mood_on_auto)
 unit $'    if auto {\n        return Err("field_not_allowed");\n    }\n    for one in list {' $'    if auto && false {\n        return Err("field_not_allowed");\n    }\n    for one in list {'
-# MD10 not kept (reason: mood_not_answered)
+# MO10 not kept (reason: mood_not_answered)
 e2e '        post_item.insert("mood".into(), m);' '        post_item.insert("mood_x".into(), m);'
-# MD11 kept, not shown (reason: mood_not_answered)
+# MO11 kept, not shown (reason: mood_not_answered)
 e2e $'            "usage_limit",\n            "mood",\n        ] {' $'            "usage_limit",\n        ] {'
-# MD12 the MCP tool drops it (reason: mood_not_passed)
+# MO12 the MCP tool drops it (reason: mood_not_passed)
 python3 -I scripts/knife.py crates/aibd/src/ctl.rs \
   '        body["mood"] = args["mood"].clone();' '        body["mood_x"] = args["mood"].clone();' \
   --expect-fail ctl::tests::a_seat_posts_in_a_thread_and_calls_another_seat \

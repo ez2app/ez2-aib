@@ -378,9 +378,13 @@ pub(crate) fn post_object(
                 }
             }
         }
-        // 5b560 12-08: the ids of the pictures a person posted with it
+        // 5b560 12-08: the ids of the pictures a person posted with it; b58db 12-16: and
+        // their kind, length and size
         if let Some(ids) = p.item.get("media") {
             m.insert("media".into(), ids.clone());
+        }
+        if let Some(meta) = p.item.get("media_meta") {
+            m.insert("media_meta".into(), meta.clone());
         }
         // 0eed7 VERIFY-oneline2 M1: an imported summary / handoff / document names its file,
         // so the page can open it (GET /api/v1/doc); the title follows the body rule
@@ -1044,6 +1048,12 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     }
     if let Some(ids) = &media {
         post_item.insert("media".into(), json!(ids));
+        // b58db 12-16: each picture's kind, length and size, so the page lays it out before
+        // it reads it (`media` stays the ids, as an older page reads them)
+        post_item.insert(
+            "media_meta".into(),
+            json!(crate::media::meta_for(&st, ids).await),
+        );
     }
     if let Some(m) = mood {
         post_item.insert("mood".into(), m);

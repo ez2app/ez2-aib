@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# MR1–MR15 (afb95 TABLE-chat-access-afb95-1216 §5; 9ad07 12-16 condition E): GET
+# MR1–MR17 (afb95 TABLE-chat-access-afb95-1216 §5; 9ad07 12-16 condition E): GET
 # /api/v1/media/{id} gives a picture on a post to the built-in page and a carried pairing's page
 # only, with nosniff, default-src 'none' and private, no-store; a picture's place and camera are
 # taken out; one too many pixels is refused; a picture on a post, or kept within the hour, is
@@ -69,3 +69,9 @@ un '            if !id_ok(id) || (ext_of_ext(ext).is_none() && ext != TEXT_EXT) 
 un '        } else if when > young {' \
    '        } else if when > young && false {' \
    a_picture_on_a_post_or_kept_within_the_hour_is_never_pruned
+# MR16 the post does not say its pictures' size (red on no_meta)
+rd crates/aibd/src/threads.rs '        if let Some(meta) = p.item.get("media_meta") {' \
+   '        if let Some(meta) = p.item.get("media_meta_x") {'
+# MR17 a picture's size is not read from its header (red on no_meta)
+rd "$M" '                let (w, h) = size_of(&b).unzip();' \
+        '                let (w, h) = size_of(&b).filter(|_| false).unzip();'

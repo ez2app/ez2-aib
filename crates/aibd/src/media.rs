@@ -1158,6 +1158,28 @@ pub async fn attach_to(
         .unwrap_or(Err("internal"))
 }
 
+/// What the page needs to lay out each picture before it is read (b58db 12-16): its id, kind,
+/// length and, when its header says, width and height. A picture not there is its id alone.
+pub fn meta_of(dir: &Path, ids: &[String]) -> Vec<Value> {
+    ids.iter()
+        .map(|id| match read_bytes(dir, id) {
+            Some((kind, b)) => {
+                let (w, h) = size_of(&b).unzip();
+                json!({"id": id, "mime": kind, "bytes": b.len(), "w": w, "h": h})
+            }
+            None => json!({ "id": id }),
+        })
+        .collect()
+}
+
+/// [`meta_of`] off the async threads; nothing when it did not run.
+pub async fn meta_for(st: &AppState, ids: &[String]) -> Vec<Value> {
+    let (dir, ids) = (media_dir(&crate::registry::data_of(st)), ids.to_vec());
+    tokio::task::spawn_blocking(move || meta_of(&dir, &ids))
+        .await
+        .unwrap_or_default()
+}
+
 /// Copy `ids` (long texts and pictures) into the seat's folder off the async threads.
 pub async fn attach_all_to(
     st: &AppState,

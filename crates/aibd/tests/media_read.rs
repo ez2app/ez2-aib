@@ -122,6 +122,20 @@ async fn a_picture_on_a_post_is_read_back_by_the_page_only() {
     )
     .await;
     assert_eq!(r.code, 201, "{}", r.body);
+    // the post says each picture's kind, length and size (b58db 12-16), its ids as before
+    let meta = r.json["post"]["media_meta"][0].clone();
+    assert_eq!(
+        r.json["post"]["media"],
+        json!([id]),
+        "reason: ids_changed {}",
+        r.body
+    );
+    assert_eq!(
+        (&meta["id"], &meta["mime"], &meta["w"], &meta["h"]),
+        (&json!(id), &json!("image/png"), &json!(4), &json!(5)),
+        "reason: no_meta {}",
+        r.body
+    );
 
     let (addr, startup) = d.addr_token();
     let path = format!("/api/v1/media/{id}");
@@ -152,6 +166,7 @@ async fn a_picture_on_a_post_is_read_back_by_the_page_only() {
     );
     let copy = std::fs::read(cwd.join("附圖").join(format!("{id}.png"))).unwrap();
     assert_eq!(body, copy, "reason: not_the_seats_copy");
+    assert_eq!(meta["bytes"], json!(body.len()), "reason: meta_bytes");
 
     // MR3 an id no post carries, and one not of aibd's form: 404, the same answer
     for p in [
