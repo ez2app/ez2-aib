@@ -9,36 +9,29 @@
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 KNIFE_MISS=
-BG=crates/aib-sys/src/background.rs
-TREE=crates/aibd/src/platform/tree.rs
-SU=crates/aibd/src/platform/session_unix.rs
-RULES=crates/aibd/src/rules.rs
-SI=crates/aibd/src/seat_input.rs
-SEAT=a_seat_follows_the_l1_switch_as_it_is_now
-CHILD=a_child_started_low_runs_at_nice_ten_and_one_without_does_not
 miss() { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1" >&2; }
-ks() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail "$SEAT" \
-  -- cargo test -p aibd --locked --test rules_l1 "$SEAT" || miss "$4"; }
-kc() { python3 -I scripts/knife.py "$BG" "$1" "$2" --expect-fail "$CHILD" \
-  -- cargo test -p aib-sys --locked --lib "$CHILD" || miss "$3"; }
-kr() { python3 -I scripts/knife.py "$RULES" "$1" "$2" --expect-fail "$3" \
+ks() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_seat_follows_the_l1_switch_as_it_is_now \
+  -- cargo test -p aibd --locked --test rules_l1 a_seat_follows_the_l1_switch_as_it_is_now || miss "$4"; }
+kc() { python3 -I scripts/knife.py crates/aib-sys/src/background.rs "$1" "$2" --expect-fail a_child_started_low_runs_at_nice_ten_and_one_without_does_not \
+  -- cargo test -p aib-sys --locked --lib a_child_started_low_runs_at_nice_ten_and_one_without_does_not || miss "$3"; }
+kr() { python3 -I scripts/knife.py crates/aibd/src/rules.rs "$1" "$2" --expect-fail "$3" \
   -- cargo test -p aibd --locked --lib "rules::tests::$3" || miss "$4"; }
 # RL1 the nice level starts a seat in the background tier instead (nice stays where it was)
 kc '        Low::Nice => lower_nice,' \
    '        Low::Nice => if false { lower_nice } else { lower_background }, // knife' RL1
 # RL2 the nice level leaves the nice value alone
-kc '        let _ = libc::setpriority(libc::PRIO_PROCESS, 0, LOW_NICE);' \
-   '        let _ = libc::setpriority(libc::PRIO_PROCESS, 0, LOW_NICE - LOW_NICE); // knife' RL2
+kc '    let _ = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, LOW_NICE) };' \
+   '    let _ = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, LOW_NICE - LOW_NICE) }; // knife' RL2
 # RL3 the tree is started without its low hook
-ks "$TREE" \
+ks crates/aibd/src/platform/tree.rs \
    '        aib_sys::background::low_child(&mut c, l.sys());' \
    '        if false { aib_sys::background::low_child(&mut c, l.sys()); } // knife' RL3
 # RL4 a seat is started without asking the rules
-ks "$SU" \
+ks crates/aibd/src/platform/session_unix.rs \
    '        low: crate::rules::l1_spawn(),' \
    '        low: crate::rules::l1_spawn().filter(|_| false), // knife' RL4
 # RL5 switched off, a seat is still lowered
-ks "$RULES" \
+ks crates/aibd/src/rules.rs \
    '    r.l1_on.then_some(r.l1_level)' \
    '    r.l1_on.then_some(r.l1_level).or(Some(r.l1_level)) // knife' RL5
 # RL6 a file aibd did not write is used
@@ -80,13 +73,13 @@ python3 -I scripts/knife.py crates/aib-seathook/src/main.rs \
    --expect-fail sheetguard_takes_its_disk_io_back_when_its_seat_is_throttled \
    -- cargo test -p aib-seathook --locked --test io_policy || miss RL15
 # RL16 the nice level leaves the disk IO alone (afb95 N4)
-python3 -I scripts/knife.py "$BG" \
-   '        let _ = setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE);' \
-   '        let _ = setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE - IOPOL_THROTTLE); // knife' \
+python3 -I scripts/knife.py crates/aib-sys/src/background.rs \
+   '    let _ = unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE) };' \
+   '    let _ = unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE - IOPOL_THROTTLE) }; // knife' \
    --expect-fail sheetguard_takes_its_disk_io_back_when_its_seat_is_throttled \
    -- cargo test -p aib-seathook --locked --test io_policy || miss RL16
 # RL10 a user folder page or a carried pairing changes the rules
-python3 -I scripts/knife.py "$SI" \
+python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
    '            let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;' \
    '            let rules_from_elsewhere = held_as_user_page(&page).await; // knife' \
    --expect-fail the_ai_rules_are_changed_from_the_built_in_page_in_this_pairing_only \
