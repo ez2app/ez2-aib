@@ -8,8 +8,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 l() { python3 -I scripts/knife.py apps/web/dist/r40/r40-lamp.js "$1" "$2" --expect-fail "lamp::$3" \
         -- node --no-concurrent-sparkplug apps/web/test/r40-lamp.test.cjs; }
 # LP1 跳過畫成綠
-l "    if (s === 'pass' && self) return { st: 'claimed', self };" "    if (s === 'pass' && self) return { st: 'claimed', self };
-    if (s === 'skipped') return { st: 'pass', self };" skipped_is_never_green
+l "    if (s === 'pass' && self) return { st: 'claimed', self };" $'    if (s === \'pass\' && self) return { st: \'claimed\', self };\n    if (s === \'skipped\') return { st: \'pass\', self };' skipped_is_never_green
 # LP2 不認得的字(ok / green / passed)當通過
 l "    if (typeof s !== 'string' || !STATES.includes(s)) return { st: 'unread', self: false };" "    if (typeof s !== 'string' || !STATES.includes(s)) return { st: ['ok', 'green', 'passed'].includes(s) ? 'pass' : 'unread', self: false };" not_run_and_unknown_words_are_not_green
 # LP3 sha 用前綴比(短 sha 也算同一版)
