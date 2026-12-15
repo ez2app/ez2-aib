@@ -106,4 +106,5 @@ async fn a_turn_at_its_accounts_limit_comes_back_in_aibds_words() {
         p.get("usage_limit").is_none(),
         "reason: usage_limit_on_other {p}"
     );
+    d.shutdown().await;
 }

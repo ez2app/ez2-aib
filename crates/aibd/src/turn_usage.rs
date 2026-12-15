@@ -585,7 +585,8 @@ mod tests {
         // b58db 12-15: the turn is written as the result line's record is, just before it,
         // never after the line is out (a page reading on from there would never see it)
         let out = include_str!("session_output.rs");
-        let keep = &out[out.find("    fn keep(&self").unwrap()..];
+        // (rustfmt puts `&self` on its own line once the arguments are long: 001c4 r40t4)
+        let keep = &out[out.find("    fn keep(").expect("reason: keep_moved")..];
         let keep = &keep[..keep.find("\n    }\n").unwrap()];
         assert!(
             keep.contains("w.append_then(") && keep.contains("t.write(n);"),
