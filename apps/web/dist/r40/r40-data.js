@@ -156,6 +156,8 @@
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     openAll = function (L) {
+      // 已經開著的舊席(含上面那段把在跑的席放進來的)不再放第二次,只換到對話
+      L = L.filter((a) => a.seat === 'new' || !S.open.some((o) => o.code === a.seat && o.st !== 'bad'));
       const jobs = L.map((a, i) => {
         const k = a.u + '-' + S.open.length + '-' + i;
         if (!SDS || S.open.length && L.length === 1) { openTo('p:'); if (a.pj) openTo('p:' + a.pj); }
