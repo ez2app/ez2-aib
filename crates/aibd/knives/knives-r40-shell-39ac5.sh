@@ -106,6 +106,29 @@ k shell.js "const DEMO={site:[]," "const DEMO={site:['門市官網'],"
 k r40-data.js "const box = document.body;" "const box = document.getElementById('nst');"
 # RS45 「還沒接上」的樣式又只認 #nst 裡面,放 body 變成沒樣式、在最底下看不到(r40_todo_click_blocks_shell)
 k r40-extra.css ".r40-todo-say{position:fixed;" "#nst .r40-todo-say{position:fixed;"
+# RS46 外框又把分類夾存進瀏覽器(r40_fold_not_in_localstorage)
+k shell.js "pin:[...SD.pin],cat:[],in:{},tb:SD.tb" "pin:[...SD.pin],cat:SD.cat,in:SD.in,tb:SD.tb"
+# RS47 新開的一席還沒有放置,就當成用戶把那位 AI 移出分類夾(r40_fold_new_seat_no_write)
+k r40-fold.js "if (v.inn[k] === v.seen[k]) continue; " ""
+# RS48 舊 aibd 沒有 folder_put 也當成有(r40_fold_old_aibd_all_only)
+k r40-fold.js "st.on = Array.isArray(acts) && acts.includes('folder_put');" "st.on = true;"
+# RS49 寫入不帶 if_rev(r40_fold_write_rules)
+k r40-fold.js "{ if_rev: st.mirror[tab].rev, idempotency_key: key() }" "{ idempotency_key: key() }"
+# RS50 刪除後復原變成新增一個新的夾(r40_fold_restore)
+k r40-fold.js "if (gone.has(f.folder_id)) return { type: 'folder_restore'" "if (false) return { type: 'folder_restore'"
+# RS51 別的視窗改了分類夾,對話框的串流聽到也不告訴外框(r40_frame_flag)
+w "if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))" "if (false && blk.includes('\"nav_folders.changed\"'))"
+# RS52 外框收分類夾通知不核來源(r40_pm_recv_origin)
+k r40-fold.js "      if (e.origin !== location.origin) return;
+      if (!e.data || e.data.r40fold !== 1) return;" "      if (!e.data || e.data.r40fold !== 1) return;"
+# RS53 送了一筆後重讀,中間有別的視窗寫了也照比照送,把別人刪的夾建回來(r40_fold_race_stops)
+k r40-fold.js "if (typeof r.rev !== 'number' || t2.rev !== r.rev) {" "if (false) {"
+# RS54 那一家查不到模型清單時,預設模型又寫回「沒有版號紀錄」(r40_model_none_dash)
+k shell.js "!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):" "!m?'沒有版號紀錄':"
+# RS55 回應沒帶 rev 時略過比對、照舊往下送(r40_fold_no_rev_stops;afb95 67a5 審 N)
+k r40-fold.js "if (typeof r.rev !== 'number' || t2.rev !== r.rev) {" "if (typeof r.rev === 'number' && t2.rev !== r.rev) {"
+# RS56 流程頁按 × 拿掉的預覽圖不 revoke(r40_flow_att_revoked;9ad07 12-15 記憶體)
+k flow.js "q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}" "q.onclick=()=>{F.splice(k,1);show()}"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

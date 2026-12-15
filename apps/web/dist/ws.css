@@ -2924,3 +2924,12 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .md-h1{font-size:1.25em}.md-h2{font-size:1.15em}.md-h3{font-size:1.05em}
 .md-ul,.md-ol{margin:4px 0;padding-left:1.5em;white-space:normal}
 .md-ul li,.md-ol li{margin:1px 0;white-space:pre-wrap}
+/* 頁面效能監測(9ad07 12-15):超過門檻才出現的右下角一行;點開看最近每分鐘一筆的紀錄 */
+.perfnote{position:fixed;right:12px;bottom:12px;z-index:9000;max-width:min(560px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--panel,#1a1d24);color:var(--text,#eee);border:1px solid var(--gold,#e6b93a);box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;cursor:pointer}
+.perfnote[hidden]{display:none}
+.perfnote b{color:var(--gold,#e6b93a)}
+.perfnote .perflog{margin-top:8px;max-height:40vh;overflow:auto;cursor:default}
+.perfnote .perfh{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:4px;color:var(--dim,#aaa)}
+.perfnote table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.perfnote th,.perfnote td{padding:2px 6px;text-align:right;border-bottom:1px solid var(--line,#333)}
+.perfnote th:first-child,.perfnote td:first-child{text-align:left}

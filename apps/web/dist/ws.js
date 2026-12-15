@@ -6167,7 +6167,7 @@
       if (Array.isArray(it.files) && it.files.length) { const fh = outFilesHtml(sid, it); if (fh) rows.push({ t: it.occurred_at, h: fh }); } // 截圖 / 大的工具輸出成檔:要看才拿
       if (it.type === 'session.output_truncated') { rows.push({ t: it.occurred_at, h: outFullHtml(p.what) }); continue; }
       if (it.type !== 'session.output' || typeof p.line !== 'string') continue;
-      if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
+      if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err" data-k="e:${esc(String(it.event_id || it.sequence || it.occurred_at))}"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
       let j = null;
       j = lineJ(it, p);
       if (!j || typeof j !== 'object') { const b = !j && bigOut(it, p); if (b) rows.push({ t: it.occurred_at, h: bigRowHtml(it, p, b, 'big:' + sid + ':' + (it.sequence ?? it.occurred_at)) }); else if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
@@ -6291,7 +6291,7 @@
   function sharedTo(seatId) {
     return (S.threads[seatId] || []).filter((m) => m.from_seat === S.me).map((m) => ({
       t: m.created,
-      h: `<div class="wk in"><span>${youBadge()} ${typeof m.body === 'string' ? esc(m.body.split('\n')[0].slice(0, 200)) : esc('(' + (m.len || '?') + ' 字)')}</span><span class="in-tag">共同對話</span></div>`,
+      h: `<div class="wk in" data-k="st:${esc(String(m.message_id || m.created || ''))}"><span>${youBadge()} ${typeof m.body === 'string' ? esc(m.body.split('\n')[0].slice(0, 200)) : esc('(' + (m.len || '?') + ' 字)')}</span><span class="in-tag">共同對話</span></div>`,
     }));
   }
   // 「等你決定」的題目與選項(第三波 3,取代舊版黃框):卡有 options 就用;沒有就從題目拆
@@ -6739,7 +6739,7 @@
   function saidRows(id) {
     // fc7f9 12-07:你說的也有複製與 ☆;畫面只畫第一行，複製與收藏的是整段原文
     const se = lastSession(id), sid = se ? String(se.id || se.session_id || '') : '';
-    return (S.said[id] || []).map((m) => { const ok = 'o:' + sid + ':said:' + m.t; return { t: m.t, h: `<div class="wk in mine"><span>${youBadge()} ${esc(m.text.split('\n')[0].slice(0, 200))}</span><span class="oact">${copyBtn(ok, m.text)}${favBtn(ok, m.text, '', m.t, { seat_id: id })}</span></div>` }; });
+    return (S.said[id] || []).map((m) => { const ok = 'o:' + sid + ':said:' + m.t; return { t: m.t, h: `<div class="wk in mine" data-k="${esc(ok)}"><span>${youBadge()} ${esc(m.text.split('\n')[0].slice(0, 200))}</span><span class="oact">${copyBtn(ok, m.text)}${favBtn(ok, m.text, '', m.t, { seat_id: id })}</span></div>` }; });
   }
   function runRows() {
     const ids = new Set(workSeats().concat(Object.keys(S.wait)));
@@ -6798,7 +6798,7 @@
       return { t: n.t, key: 'an:' + n.t + ':' + n.seat, mk: (open) => `<div class="msg ${open ? '' : 'fold '}auto fail" data-mkey="an:${esc(n.t)}:${esc(n.seat)}"><div class="who">${logo(s, 'sm')}<b class="wn">${esc(seatShort(s))}</b><span class="autot bad">已自動停止</span><span class="msg-pv">${esc(n.msg)}</span><span class="msg-tm">${tfs(n.t, null, false)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(n.msg)}</div><div class="tm">${tfs(n.t, fullT(n.t), false)}</div></div></div></div>` };
     });
     const allRows = direct.concat(itemRows(), pairRows(), noteRows, tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t));
-    return foldMsgList(allRows, 'shared').join('');
+    return tlCap('shared', foldMsgList(allRows, 'shared')); // 9ad07 12-15:共同對話也只畫最近 TL_CAP 列,更早的留在資料裡,按「看更早」再畫
   }
   // 席與席之間的一對一信:寄件席 → 收件席,跟真人的話分開一個樣子
   function pairRows() {
@@ -10680,7 +10680,7 @@
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
   const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.md-pre', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
-  const SC_SELF = ['.tl', '.adlg', '.nnext'];
+  const SC_SELF = ['.tl', '.adlg', '.nnext', '.perflog']; // .perflog:效能紀錄在 body 底下,render 不碰它
   function scKeep(root) {
     const out = [];
     if (!root || !root.querySelectorAll) return out;
@@ -10715,6 +10715,63 @@
   }
   // 重畫時留下的節點:F = 有焦點的輸入框(打中文不出英字);T = 對話區的捲動節點(Andy 12-07「滾輪要絲滑」:整個換掉會讓捲到一半的
   // 滾輪落在舊節點、平滑捲動被打斷)。留下的節點和它的祖先不離開頁面,只換旁邊的兄弟;T 自己只換裡面的內容。對不上就整頁照舊重建。
+  // 9ad07 12-15(Andy 的分頁 9.6G、#tl 每秒新增約 360 個節點;遇事不決 5 家:用 id 當 key,不用 HTML):
+  // 對話區每一列照自己的 key 配舊節點(data-mkey / data-k / data-pid / data-th / data-tlmore;沒有的用「標籤 + 去掉狀態字的 class」),
+  // 同 key 第幾個再加序號。HTML 跟上次一樣 ⇒ 不碰;不一樣 ⇒ 在舊節點上只改變的那幾處(tlMorph:屬性逐一比、文字節點改字、
+  // 子節點同位置同標籤往下比),外層節點身分不變,串流中的那則只是文字變長;對不上的才換新。__h = 這一列上次畫的原樣(還沒套 data-sty)
+  const tlKey = (c) => (c.nodeType === 1 ? c.outerHTML : '#' + c.nodeValue);
+  const TLM = { renders: 0, fresh: 0, kept: 0, morphed: 0, skipped: 0, hide: false }; // 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)
+  const TL_STATE = /\b(fold|open|on|unread|live|warn|stall|has-err|sel|hl|new)\b/g;
+  function tlRowKey(c, seen) {
+    let base;
+    if (c.nodeType !== 1) base = '#t';
+    else { const a = (n) => c.getAttribute(n); const k = a('data-mkey') || a('data-k') || a('data-pid') || a('data-th') || a('data-tlmore'); base = k != null ? 'k:' + k : 'c:' + c.tagName + '.' + String(a('class') || '').replace(TL_STATE, '').replace(/\s+/g, ' ').trim(); }
+    const n = seen.get(base) || 0; seen.set(base, n + 1); return base + '#' + n;
+  }
+  // 在舊節點 o 上改成新節點 n 的樣子;輸入框類換整個(值與焦點另有 fkSet 照顧);使用者自己點開的 details(open 屬性)不收
+  function tlMorph(o, n) {
+    for (const at of [...n.attributes]) {
+      if (at.name === 'data-sty') { if (o.__sty !== at.value) { o.setAttribute('data-sty', at.value); applySty(o); o.__sty = at.value; } continue; }
+      if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
+    }
+    for (const at of [...o.attributes]) {
+      if (n.hasAttribute(at.name)) continue;
+      if (at.name === 'style' && n.hasAttribute('data-sty')) continue; // data-sty 套出來的
+      if (at.name === 'src' && (n.hasAttribute('data-outimg') || n.hasAttribute('data-icimg'))) continue; // 截圖 / 圖示放進來後才設的
+      if (at.name === 'open' && o.tagName === 'DETAILS') continue; // 使用者自己點開的
+      o.removeAttribute(at.name);
+    }
+    const oc = [...o.childNodes], nc = [...n.childNodes];
+    for (let i = 0; i < nc.length; i++) {
+      const a = oc[i], b = nc[i];
+      if (!a) { o.appendChild(b); continue; }
+      if (a.nodeType === 3 && b.nodeType === 3) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; continue; }
+      if (a.nodeType === 1 && b.nodeType === 1 && a.tagName === b.tagName && !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { tlMorph(a, b); continue; }
+      o.replaceChild(b, a);
+    }
+    for (let i = nc.length; i < oc.length; i++) oc[i].remove();
+  }
+  function tlPatch(o, n) {
+    if (TLM.hide) { TLM.skipped++; return 0; } // 蓋住的時間線(r40 群組清單開著):舊的留著,不換
+    const pool = new Map(), so = new Map(), sn = new Map();
+    for (const c of o.childNodes) pool.set(tlRowKey(c, so), c);
+    const seq = []; let fresh = 0, morphed = 0;
+    for (const c of [...n.childNodes]) {
+      const k = tlRowKey(c, sn), h = tlKey(c), old = pool.get(k);
+      if (old && old.__h === h) { pool.delete(k); seq.push(old); continue; }
+      if (old && old.nodeType === c.nodeType && (c.nodeType !== 1 || old.tagName === c.tagName)) {
+        pool.delete(k);
+        if (c.nodeType === 1) tlMorph(old, c); else old.nodeValue = c.nodeValue;
+        old.__h = h; seq.push(old); morphed++; continue;
+      }
+      c.__h = h; seq.push(c); fresh++;
+    }
+    const keep = new Set(seq);
+    for (const c of [...o.childNodes]) if (!keep.has(c)) c.remove();
+    for (let i = 0; i < seq.length; i++) if (o.childNodes[i] !== seq[i]) o.insertBefore(seq[i], o.childNodes[i] || null);
+    TLM.renders++; TLM.fresh += fresh; TLM.morphed += morphed; TLM.kept += seq.length - fresh - morphed;
+    return fresh;
+  }
   function fkSet(root, html, F, T) {
     fkSet.t = false;
     const keeps = [F, T].filter((k) => k && k.x.isConnected && root.contains(k.x));
@@ -10746,7 +10803,7 @@
       for (const o of kept) {
         const n = map.get(o), lk = leaf.get(o);
         fkSync(o, n, !!lk && lk === F);
-        if (lk && lk === T) { for (const c of [...o.childNodes]) c.remove(); for (const c of [...n.childNodes]) o.appendChild(c); } // 捲動節點留著,只換內容
+        if (lk && lk === T) tlPatch(o, n); // 捲動節點留著,裡面只換變了的那幾則(tlPatch)
         else if (!lk && merge(o, n) === false) return false;
       }
       return true;
@@ -15029,6 +15086,7 @@
     if (selHold()) return; // fc7f9 12-07:對話區拖選中 / 剛選好字不重畫;放開、收掉選取後 selWire 補畫
     if (pressHold()) return; // 按住一顆鈕時不換掉它
     if (railHold()) return; // 待機(圓球 / 側欄在場):不畫主畫面,還原時補一次
+    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; } // 9ad07 12-15:背景分頁不畫;回前景(visibilitychange)一次補齊
     CSU.pair(!!S.pair); // 配對畫面不套用戶樣式
     if (LOOK && (S.pair || !token())) { el.innerHTML = csLookGone(); return; } // 預覽頁不配對
     if (typeof gxPlay === 'function' && S.gxa) queueMicrotask(gxPlay); // 展開動畫:這次重畫完接著跑
@@ -15100,10 +15158,13 @@
         <div class="rcol"><button type="button" class="col-rail rcol-rail" data-rmin="0" title="展開事件欄" aria-label="展開事件欄"><span class="lcol-rico">◀</span><span class="lcol-rtxt">事件</span>${(() => { const tot = EV_CLS.reduce((a, k) => a + evCount(k, evByCls()), 0); return tot ? `<span class="rail-cnt">${tot}</span>` : ''; })()}</button><div class="box rcol-body">${slotsHtml()}</div></div>
       </div>`;
     const topBar = useNewUi ? '' : `<div class="bar0">${brandHtml()}${counts()}<div class="grow"></div>${pvBox()}<input id="sq" class="sq" type="search" placeholder="🔍" aria-label="搜尋" autocomplete="off" maxlength="200" value="${esc(S.q)}">${tickStop()}${inboxBtn()}${typeof setBtn === 'function' ? setBtn() : ''}${layBtn()}${langSel()}<a class="ib" href="contacts.html" title="原聯絡中心;所有席的信分四欄、光點從寄件人流到收件人">${esc(uiW('inbox'))}</a></div>`;
+    TLM.hide = document.documentElement.dataset.frame === 'r40' && !!document.querySelector('.box.ctr[data-grp="1"]>.tl'); // r40 對話框開著群組清單時,底下這條時間線是蓋住的(display:none):不重畫它,收起群組後下一次重畫補齊
     const fkKept = fkSet(el, `${pvBar()}${aqGone()}${bootBar()}${flowFileBar()}${topBar}
       ${S.newVer ? `<div class="banner newver" role="status">AIB 換了新版,這一頁還是舊的畫面程式。<button type="button" class="k g" data-reload="1">重新載入</button></div>` : ''}${S.pairCarried && !S.pair ? `<div class="banner newver" role="status">${esc(rpW('carried'))}<button type="button" class="k g" data-repair="1">${esc(rpW('again'))}</button></div>` : ''}${rpCode() && SHORTCUT_PAIR ? `<small class="ib"><button type="button" class="ib" data-repaircode="1">${esc(rpW('use'))}</button></small>` : rpCode() ? `<div class="banner newver" role="status">${esc(rpW('got'))}<button type="button" class="k g" data-repaircode="1">${esc(rpW('use'))}</button><button type="button" class="k" data-repairno="1">${esc(rpW('no'))}</button></div>` : ''}${S.banner ? `<div class="banner ${S.bannerKind}">${esc(S.banner)}</div>` : ''}
       ${layBarHtml()}${typeof setHtml === 'function' ? setHtml() : ''}${upperHtml}${typeof updDlgHtml === 'function' ? updDlgHtml() : ''}`, fkF, fkT), tlKept = fkSet.t;
     const t = document.getElementById('tl');
+    PERF.r++; // 效能監測:真的重畫了一次
+    if (t && !tlKept) for (const c of t.childNodes) if (c.__h == null) c.__h = tlKey(c); // 對話區整個換新了(換窗、第一次):每一則記下原樣,下一次才比得上(data-sty 等下一輪才套,這時還是原樣)
     if (t && !t._tlw && t.addEventListener) { t._tlw = 1; t.addEventListener('wheel', tlWheelWatch, { passive: true }); } // 只掛在對話框上、不攔;判到滑鼠才掛會攔的那支(tlWheelWatch)
     if (t && !t._tla && tlWheelWatch.armed && t.addEventListener && !tlStill()) { t._tla = 1; t.addEventListener('wheel', tlWheelSmooth, { passive: false }); } // 換窗換了新的 #tl:剛才判到是滑鼠就直接掛上,第一格不再照原生跳(aeb5c N2)
     if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; } // 先放「回到最新」(它佔位),再捲:反過來會停在離底 29 px // 捲動節點留著又沒貼底:不寫回(寫了會打斷正在捲的平滑動畫) // 貼底 ⇒ 給一個很大的數,瀏覽器自己夾到底;不先讀 scrollHeight(長對話 B:少逼一次同步排版)
@@ -16563,6 +16624,7 @@
   let workPullBusy = false;
   setInterval(async () => {
     if (railSlow('work')) return;
+    if (document.hidden) return; // 9ad07 12-15:背景分頁不拉、不重畫;回前景時 visibilitychange 會 tick(true)
     if (workPullBusy || S.add || (S.mode !== 'shared' && S.mode !== 'node')) return;
     if (!workSeats().length && !Object.keys(S.wait || {}).length) return;
     workPullBusy = true;
@@ -16575,8 +16637,65 @@
   // 來一則就重拉一次;接著時不輪詢(a9136 12:3x,ADR 0003)。沒有這條(404 / 405 / 501)就照舊每 2 秒;
   // 斷了照 Last-Event-ID 重連,間隔 1、2、4… 秒,最多 30 秒,這段時間每 2 秒輪詢;
   // 429 too_many_streams(同時超過 16 條)也退避重連,但只 15 秒輪詢一次,免得多開分頁一起狂打
+  // ---------- 頁面效能監測(9ad07 12-15;Andy「找出問題、不能帶給用戶、效能要能隨時監測管理」)----------
+  // 每 60 秒量一次這一頁自己的數字(規格:pending/SPEC-page-perf-39ac5-1215.md);超過門檻在右下角寫一行白話、記一筆;
+  // aibd 有 page_perf_report 才送(沒有就只留在這一頁)。只數、不改畫面:數元件用自己的 MutationObserver,重畫次數在 render 裡加一
+  const PERF = { r: 0, nodes: 0, long: 0, r0: 0, n0: 0, l0: 0, f0: 0, k0: 0, mem: null, log: [], box: null, open: false, last: null };
+  const PERF_GAP = 60000, PERF_KEEP = 60;
+  const PERF_MAX = { renders: 60, nodes: 2000, mem_mb: 1024 };
+  const PERF_SAY = {
+    'zh-TW': { renders: (n) => `這一頁一分鐘重畫了 ${n} 次`, nodes: (n) => `這一頁一分鐘新增了 ${n} 個畫面元件`, mem_mb: (n) => `這一頁用了 ${n} MB 記憶體`, tail: '太多了,可能會變慢、變熱;重新整理這一頁就會恢復。按這裡看最近的紀錄', head: '這一頁最近的效能紀錄(每分鐘一筆)', cols: ['時間', '重畫', '新增元件', '記憶體 MB', '卡住毫秒'], close: '收起' },
+    en: { renders: (n) => `This page redrew ${n} times in a minute`, nodes: (n) => `This page added ${n} elements in a minute`, mem_mb: (n) => `This page uses ${n} MB of memory`, tail: 'That is too much; it may get slow or hot. Reloading this page fixes it. Click to see recent records', head: 'Recent performance records of this page (one a minute)', cols: ['Time', 'Redraws', 'Elements added', 'Memory MB', 'Blocked ms'], close: 'Hide' },
+    ja: { renders: (n) => `このページは 1 分間に ${n} 回描き直しました`, nodes: (n) => `このページは 1 分間に ${n} 個の要素を追加しました`, mem_mb: (n) => `このページは ${n} MB のメモリを使っています`, tail: '多すぎます。遅くなったり熱くなったりします。ページを再読み込みすると戻ります。クリックで最近の記録', head: 'このページの最近の記録(1 分ごと)', cols: ['時刻', '描き直し', '追加要素', 'メモリ MB', '停止ミリ秒'], close: '閉じる' },
+    ko: { renders: (n) => `이 페이지가 1분 동안 ${n}번 다시 그렸습니다`, nodes: (n) => `이 페이지가 1분 동안 요소 ${n}개를 추가했습니다`, mem_mb: (n) => `이 페이지가 메모리 ${n} MB를 쓰고 있습니다`, tail: '너무 많아 느려지거나 뜨거워질 수 있습니다. 페이지를 새로 고치면 돌아옵니다. 눌러서 최근 기록 보기', head: '이 페이지의 최근 성능 기록(1분에 한 번)', cols: ['시간', '다시 그림', '추가 요소', '메모리 MB', '멈춘 ms'], close: '접기' },
+  };
+  const perfSay = () => PERF_SAY[typeof askLang === 'function' ? askLang() : 'zh-TW'] || PERF_SAY['zh-TW'];
+  const perfMb = (b) => (typeof b === 'number' && Number.isFinite(b) ? Math.round(b / 1048576) : null);
+  // 一筆紀錄(欄位照 SPEC;數字都是這 60 秒內的)
+  function perfSample(now) {
+    const mem = typeof performance !== 'undefined' && performance.memory ? performance.memory : null;
+    const s = {
+      v: 1, page: document.documentElement.dataset.frame === 'r40' ? 'r40_chat' : 'main', at: new Date(now).toISOString(),
+      up_s: Math.round((typeof performance !== 'undefined' ? performance.now() : 0) / 1000),
+      heap_mb: mem ? perfMb(mem.usedJSHeapSize) : null, mem_mb: PERF.mem,
+      dom: typeof document !== 'undefined' ? document.getElementsByTagName('*').length : 0,
+      renders: PERF.r - PERF.r0, nodes: PERF.nodes - PERF.n0, long_ms: Math.round(PERF.long - PERF.l0),
+      tl_fresh: TLM.fresh - PERF.f0, tl_kept: TLM.kept - PERF.k0,
+      hidden: typeof document !== 'undefined' && !!document.hidden, over: [],
+    };
+    PERF.r0 = PERF.r; PERF.n0 = PERF.nodes; PERF.l0 = PERF.long; PERF.f0 = TLM.fresh; PERF.k0 = TLM.kept;
+    if (s.renders > PERF_MAX.renders) s.over.push('renders');
+    if (s.nodes > PERF_MAX.nodes) s.over.push('nodes');
+    if ((s.mem_mb != null ? s.mem_mb : s.heap_mb || 0) > PERF_MAX.mem_mb) s.over.push('mem_mb');
+    return s;
+  }
+  // 右下角那一行:只在超過門檻時出現,下一分鐘回到正常就收;放在 body 底下(不在 #app 裡,重畫不會動到它)
+  function perfPaint() {
+    const s = PERF.last, w = perfSay(); let b = PERF.box;
+    if (!s || !s.over.length) { if (b) b.hidden = true; return; }
+    if (!b) { b = PERF.box = document.createElement('div'); b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b); b.addEventListener('click', (e) => { if (e.target.closest('[data-perfx]')) PERF.open = false; else if (!e.target.closest('.perflog')) PERF.open = !PERF.open; perfPaint(); }); }
+    b.hidden = false;
+    const v = { renders: s.renders, nodes: s.nodes, mem_mb: s.mem_mb != null ? s.mem_mb : s.heap_mb };
+    const row = (x) => `<tr><td>${tfs(x.at, fullT(x.at).slice(11), false)}</td><td>${x.renders}</td><td>${x.nodes}</td><td>${x.mem_mb != null ? x.mem_mb : x.heap_mb != null ? x.heap_mb : '—'}</td><td>${x.long_ms}</td></tr>`;
+    b.innerHTML = `<b>${esc(s.over.map((k) => w[k](v[k])).join(';'))}</b> <span>${esc(w.tail)}</span>${PERF.open ? `<div class="perflog"><div class="perfh">${esc(w.head)} <button type="button" class="k sm2" data-perfx="1">${esc(w.close)}</button></div><table><thead><tr>${w.cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${PERF.log.slice().reverse().map(row).join('')}</tbody></table></div>` : ''}`;
+  }
+  function perfTick() {
+    const s = perfSample(Date.now()); PERF.last = s;
+    PERF.log.push(s); if (PERF.log.length > PERF_KEEP) PERF.log.shift();
+    if (s.over.length) console.warn('[ws] 效能超過門檻', JSON.stringify(s));
+    try { perfPaint(); } catch (e) { /* 提示壞了不擋頁面 */ }
+    if (hasAct('page_perf_report') === true && token()) act('page_perf_report', { sample: s }).catch(() => {});
+    // 整頁真實記憶體:跨來源隔離的頁才量得到(aibd 加 COOP / COEP 之後);結果給下一筆用
+    try { if (typeof self !== 'undefined' && self.crossOriginIsolated && performance.measureUserAgentSpecificMemory) performance.measureUserAgentSpecificMemory().then((m) => { PERF.mem = perfMb(m.bytes); }, () => {}); } catch (e) { /* 量不到就留 null */ }
+  }
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') new MutationObserver((ms) => { for (const m of ms) PERF.nodes += m.addedNodes.length; }).observe(document.documentElement, { childList: true, subtree: true });
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) PERF.long += e.duration; }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* 不支援 longtask 的瀏覽器:卡住毫秒寫 0 */ }
+  setInterval(perfTick, PERF_GAP);
+  window.__aibPerf = { get log() { return PERF.log.slice(); }, get now() { return { renders: PERF.r, nodes: PERF.nodes, long_ms: Math.round(PERF.long), tl: Object.assign({}, TLM) }; }, sample: () => perfTick() }; // 量測腳本與 DevTools 讀
   const PUSH = { started: false, off: false, busy: false, last: '', fails: 0, t: 0 };
-  function poke() { clearTimeout(PUSH.t); PUSH.t = setTimeout(() => tick(), 250); }
+  // 9ad07 12-15:串流事件再多,重畫最多每秒一次(原本每則都往後延 250ms 再整頁重畫;事件密時一秒好幾次)。已經排了就不再排,第一則也至少等 250ms 收齊
+  const POKE_GAP = 1000;
+  function poke() { if (PUSH.t) return; PUSH.t = setTimeout(() => { PUSH.t = 0; PUSH.at = Date.now(); tick(); }, Math.max(250, POKE_GAP - (Date.now() - (PUSH.at || 0)))); }
   async function pushLoop() {
     if (PUSH.off || !token()) { PUSH.started = false; return; }
     try {
@@ -16612,6 +16731,7 @@
             if (/"session\.output_(segment|paused|resumed)"/.test(blk) && S.segInfo) for (const k in S.segInfo) S.segInfo[k].dirty = true; // 段列表重讀(下一輪 loadOutSeg)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
             if (blk.includes('"type":"dev_flow.file_state"')) flowFileRead(); // 流程檔打不開了 / 又讀得到了
+            if (R40_FRAME && blk.includes('"nav_folders.changed"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); } catch (e) { /* 外框不在就等它回前景再讀 */ } } // r40 分類夾:別的視窗改了,外框讀一次(同一條串流,不另開)
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }
             poke();
@@ -16668,7 +16788,7 @@
     lastTick = Date.now();
     tick();
   }, 2000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (S.bgDirty) { S.bgDirty = false; render(); } tick(true); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof swRead === 'function') swRead(); if (!document.hidden && typeof ppRead === 'function') ppRead(); }); // 人格提案:分頁回到前景重讀一次
   document.addEventListener('visibilitychange', () => { if (typeof brandBack === 'function') brandBack(); });
   // 9ad07 12-07 閒置空轉:閒置 60 秒、視窗失焦或分頁藏起來 ⇒ html.calm(ws.css 只停 CSS 動畫與 transition);

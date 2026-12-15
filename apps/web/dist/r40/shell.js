@@ -11,7 +11,7 @@ copilot:same('claude-opus-5.5','claude-sonnet-5.5','claude-fable-5.2','claude-ha
 grok:[['grok-4.7','Grok 4.7'],['grok-4.6','Grok 4.6'],['grok-4.5','Grok 4.5'],['grok-4.7-build-fast','Grok 4.7 Build Fast']],
 agy:[...['Neon','Carbon','Hydrogen'].flatMap(f=>(f==='Carbon'?['High','Medium','Low']:['XHigh','High','Medium','Low']).map(l=>[`gemini-4-${f}-${l}`.toLowerCase(),`Gemini 4 ${f} (${l})`])),...['Opus','Sonnet'].flatMap(f=>['High','Medium','Low'].map(l=>[`claude-${f}-5-5-${l}`.toLowerCase(),`Claude ${f} 5.5 (${l})`]))]};
 const BN={...AIS,grok:'Grok(這台還沒登入)'};
-const modelName=(b,m)=>!m?'沒有版號紀錄':(MODELS[b]?.find(x=>x[0]===m)?.[1]||m);
+const modelName=(b,m)=>!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):(MODELS[b]?.find(x=>x[0]===m)?.[1]||m);
 const modelOpts=a=>{const L=MODELS[a.brand]||[];return opts([...(a.model?[]:[['','沿用原本的(沒有版號紀錄)']]),...L,...(a.model&&!L.some(x=>x[0]===a.model)?[[a.model,a.model]]:[])],a.model)};
 const pickSeat=(a,id)=>{const s=a.s.find(x=>x.id===id);a.seat=id;if(s){a.brand=s.ai;a.model=s.m||''}else if(!a.model)a.model=MODELS[a.brand][0][0]};
 /* 換品牌不能接著用原本的席位,所以改成開新席位 */
@@ -154,7 +154,7 @@ const AF={id:'aiflow',t:'AI 開發流程外掛',kids:r40data.flowTree()},CO=['�
 /* r40-split S6:品牌圖移到 brands.css */
 let SDS=false;try{SDS=!!localStorage.getItem('aib.r40.sd')}catch(e){}const SD={w:340,min:innerWidth<=900,open:['p:aiflow'],tab:'all'};try{Object.assign(SD,JSON.parse(localStorage.getItem('aib.r40.sd')||'{}'))}catch(e){}SD.o=new Set(SD.open);SD.o.delete('p:');const ngK=k=>k==='p:'?'x:':/^p:[^/]+$/.test(k)&&!k.startsWith('p:c:')?'x'+k:'',opG=k=>{const n=ngK(k);n?SD.o.delete(n):SD.o.add(k)},shG=k=>{const n=ngK(k);return n?!SD.o.has(n):SD.o.has(k)};
 let PO=false;const sm=()=>innerWidth<=640,mn=()=>sm()?!PO:SD.min;matchMedia('(max-width:640px)').addEventListener('change',()=>{PO=false;if(S&&S.v==='main')draw()});
-const sdKeep=()=>{try{localStorage.setItem('aib.r40.sd',JSON.stringify({w:SD.wt,pw:SD.pw,min:SD.min,open:[...SD.o],tab:SD.tab,nm:SD.nm,ord:SD.ord,pin:[...SD.pin],cat:SD.cat,in:SD.in,tb:SD.tb,at:SD.at}))}catch(e){}};
+const sdKeep=()=>{try{localStorage.setItem('aib.r40.sd',JSON.stringify({w:SD.wt,pw:SD.pw,min:SD.min,open:[...SD.o],tab:SD.tab,nm:SD.nm,ord:SD.ord,pin:[...SD.pin],cat:[],in:{},tb:SD.tb,at:SD.at}))}catch(e){}window.r40fold&&window.r40fold.kick()};
 const slv=n=>n.c?n.c.flatMap(slv):[n],lvs=p=>(p.kids||[]).flatMap(slv),dn=n=>n.s.filter(x=>x===2).length,pc=L=>L.length?Math.round(L.reduce((a,x)=>a+dn(x),0)/L.length*10):0,stt=n=>n.g!=null?'go':dn(n)===10?'ok':n.s.some(x=>x)?'half':'no';
 const SF=[['all','全部'],['go','正在做'],['half','做到一半'],['ok','做完'],['no','還沒']];
 /* ---------- 左側欄:每一層都能收合、改名、拖曳排順序、置頂 ---------- */
