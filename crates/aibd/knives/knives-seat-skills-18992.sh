@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK9 (18992 12-15; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
+# SK1–SK12 (18992 12-15; SK10–SK12 origin, 9ad07 12-15 the page's AIB group; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
 # skills are read from the answer to aibd's own initialize only, claude's internal and terminal
 # commands left out, a non-builtin one said custom; only a claude stream-json seat is asked; the
 # answer is never kept as output; the first text waits for it, never past its end.
@@ -33,3 +33,9 @@ wait_ "$K" '        while !self.answered() {' '        while !self.answered() ||
 wait_ "$K" '            .begin(Some(since + crate::timers::SEAT_SKILLS_WAIT.max_lifetime));' '            .begin(Some(Instant::now() + crate::timers::SEAT_SKILLS_WAIT.max_lifetime + (since - since)));'
 # SK9 the list not kept under the seat (reason: not_kept_for_seat)
 wait_ "$K" '            .insert(seat, (crate::sessions::now_rfc3339(), list));' '            .insert(seat + "-x", (crate::sessions::now_rfc3339(), list));'
+# SK10 a name that only looks like aibd's plugin's said aib (reason: look_alike_said_aib)
+read_ '    } else if name.starts_with(AIB_PLUGIN) && aib.contains(&name) {' '    } else if name.starts_with(AIB_PLUGIN) || aib.contains(&name) {'
+# SK11 claude's own said aib or custom (reason: a builtin's origin)
+read_ $'    if builtin {\n        "claude"' $'    if builtin && name.is_empty() {\n        "claude"'
+# SK12 the page given the wrong origin (reason: origin of claude's own)
+read_ '        "origin": origin(name, builtin, AIB_SKILLS),' '        "origin": origin(name, !builtin, AIB_SKILLS),'
