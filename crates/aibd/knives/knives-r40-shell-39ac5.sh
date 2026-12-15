@@ -283,6 +283,10 @@ w "const card = !tipOverride && AVC_ON() ? avcData(s, code) : null;" "const card
 w "AVC_T = setTimeout(() => avcShow(el), 300);" "avcShow(el);"
 # RS142 按 Esc 收不掉(r40_avatar_card_behaviour)
 w "if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }" "if (false) { off(); }"
+# RS143 r40 輸入框提示字又帶 @、供應商、模式(r40_placeholder_name_only)
+w "const phWho = (s) => (AVC_ON() ? avcName(s) : '@' + seatName(s));" "const phWho = (s) => ('@' + seatName(s));"
+# RS144 舊頁提示字也被改成只有名字(r40_placeholder_name_only)
+w "const phWho = (s) => (AVC_ON() ? avcName(s) : '@' + seatName(s));" "const phWho = (s) => (avcName(s));"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

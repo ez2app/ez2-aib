@@ -2594,7 +2594,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // r9-2(MOCK-cmdbar):按鈕列只留三顆 ——「等你決定 (n)」「待審訊息 (n)」「常用指令 ▴」;回報 / 交接 / 停手 / 總結收進常用指令
   // r10(DECISION-onerow ①):併成一行 ——「📸 截圖 | 待決 | 訊息 | 指令」
   ok(ws.includes('      ${seatAnew(s)}<div class="rowb">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}${inbTab(s)}${cmdTab(s)}</div>${cmdSentHtml()}\n'), 'reason: inbox_tab_not_in_row');
-  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 @/.test(ws), 'reason: cinb_not_above_composer');
+  ok(/\$\{chatSavedHtml\(\)\}\$\{cinbCtx\(s\)\}\$\{needsHtml\(\)\}\$\{cmdFromHtml\(\)\}\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp" rows="2"(?: maxlength="\d+")? placeholder="只對 \$\{esc\(phWho\(s\)\)\} 說…/.test(ws), 'reason: cinb_not_above_composer');
   // 色:急紅 / 等你決定橘 / 一般淡金 / 被擋灰
   const css = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   ok(/\.cpill\.curg\{background:var\(--red\)/.test(css) && /\.cpill\.cask\{background:var\(--orange\)/.test(css) && /\.ck\.csay\{background:var\(--gold2\)\}/.test(css) && /\.ck\.cblk\{background:#77777f\}/.test(css), 'reason: cinb_colors');
@@ -13795,6 +13795,11 @@ lateChecks.push((async () => {
   ok(JSON.stringify(a) === '{"n":"AIB2整合統籌","m":"Claude Opus 5.5","p":"完全權限","c":"9ad07"}' && b.n === '甲' && b.m === 'GPT 5.2 Codex' && b.p === '討論研究' && c.m === 'Claude Opus 5.5' && c.p === '沙盒開發' && bx.on() === true, 'reason: r40_avatar_card_fields ' + JSON.stringify([a, b, c]));
   ok(!/dgrs/.test(all) && !/claude-opus-5-5|gpt-5\.2-codex/.test(all) && !all.includes('@') && (all.match(/Claude/g) || []).length === 2, 'reason: r40_avatar_card_words ' + all);
   ok(ws.includes("    const card = !tipOverride && AVC_ON() ? avcData(s, code) : null;") && ws.includes("${card ? '' : `<span class=\"tip\">${esc(tip)}</span>`}") && ws.includes('AVC_T = setTimeout(() => avcShow(el), 300);') && ws.includes("if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }") && ws.includes("document.addEventListener('focusin', (e) => { const el = avcAt(e.target); if (el) later(el); else off(); });") && ws.includes('let x = r.left, y = r.top - h - 6;'), 'reason: r40_avatar_card_behaviour');
+  // 輸入框提示字:r40 只寫名字,舊頁照舊
+  bx.seatName = (s) => String(s.display || s.name || s.seat_id); vm.runInContext('this.W = phWho;', bx);
+  const S9 = { seat_id: 'seat_9', display: 'AIB2整合統籌 · claude · dgrs', name: 'AIB2整合統籌', provider: 'claude', mode: 'dgrs' }, w40 = bx.W(S9);
+  bx.document.documentElement.dataset.frame = ''; const wOld = bx.W(S9); bx.document.documentElement.dataset.frame = 'r40';
+  ok(w40 === 'AIB2整合統籌' && wOld === '@AIB2整合統籌 · claude · dgrs' && ws.includes('placeholder="只對 ${esc(phWho(s))} 說…') && !ws.includes('placeholder="只對 @'), 'reason: r40_placeholder_name_only ' + w40 + ' / ' + wOld);
   const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
   ok(xc.includes('.avcard{position:fixed;') && xc.includes('pointer-events:none') && xc.includes('html[data-frame=r40] .lg[data-avc]:focus-visible{outline:'), 'reason: r40_avatar_card_css');
 }
