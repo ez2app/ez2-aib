@@ -13429,6 +13429,8 @@ lateChecks.push((async () => {
   // 「還沒接上」:頁面上用到的鍵都在表裡;表裡每個鍵都有 why 與一句話
   const T = vm.runInNewContext('(' + dat.slice(dat.indexOf('const R40_TODO = ') + 17, dat.indexOf('};', dat.indexOf('const R40_TODO = ')) + 1) + ')');
   ok(Object.values(T).every((v) => /^(no_backend|not_wired|not_built)$/.test(v.why) && v.say.length > 2), 'reason: r40_todo_table');
+  // 重點色、字大小這輪不搬進 aibd(9ad07 12-16):記在帳上;r40-look.js 照舊只用這台瀏覽器
+  ok(T['look.sync'] && /換電腦/.test(T['look.sync'].say) && fs.readFileSync(path.join(D40, 'r40-look.js'), 'utf8').includes("localStorage.setItem(KEY"), 'reason: r40_todo_look_sync');
   // 產生器重跑 = dist(39ac5 12-15,9ad07):r40-split / r40-chat / r40-flow 的產出檔照 r40-regen.mjs 記下的 sha256;直接改 dist 的產出檔 ⇒ 紅(改法要寫成產生器規則再重跑)
   { const G = JSON.parse(read('apps/web/tools/r40-gen.sums.json')), H = (f) => require('crypto').createHash('sha256').update(fs.readFileSync(path.join(D40, f), 'utf8').replace(/\r\n/g, '\n')).digest('hex'); // Windows 取出可能是 CRLF:照 LF 算
     const bad = Object.entries(G.files).filter(([f, v]) => !fs.existsSync(path.join(D40, f)) || H(f) !== v.sha256).map(([f]) => f);

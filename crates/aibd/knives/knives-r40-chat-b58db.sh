@@ -508,3 +508,5 @@ k r40/widgets/r40-slots.js "{ take(j.value); lsDrop(); return true; }" "{ take(j
 k r40/widgets/r40-slots.js "PF.rev = (await pfGet()).revision; return pfPut(value);" "throw e;"
 # CK254 舊 aibd 被當成新路(r40_hostbar_prefs_aibd)
 k r40/widgets/r40-slots.js "try { j = await pfGet(); } catch (e) { return false; }" "try { j = await pfGet(); } catch (e) { j = { value: {}, revision: 0 }; }"
+# CK255 重點色、字大小不搬的決定沒記在 R40_TODO(r40_todo_look_sync;9ad07 12-16)
+k r40/r40-data.js "    'look.sync': {" "    'look.syncx': {"
