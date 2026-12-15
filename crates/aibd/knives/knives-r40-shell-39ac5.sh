@@ -251,6 +251,28 @@ k r40-chat-data.js "if (window.__compose) window.__compose.add(id); };" "};"
 k r40-chat-data.js "for (const k of imgs) if (window.__compose) window.__compose.add(k); wsSay(" "wsSay("
 # RS117 新畫面設定頁沒有通往舊畫面的路(本人確認方式等四塊走不到)(r40_regen_equals_dist 先咬;r40_set_old_page_link)
 k shell.js '<a class="s" href="/?home=1"' '<a class="s" href="/"'
+# RS119 釘選超過一行還畫成多行(r40_regen_equals_dist 先咬;r40_zone_pin_one_row)
+k shell.js "pin:zPart(k+'.pin',pins,c)" "pin:zPart(k+'.pin',pins,c*9)"
+# RS120 最近開過沒有照時間排(r40_regen_equals_dist 先咬;r40_zone_recent_by_time)
+k shell.js "R=list.filter(x=>t(x)).sort((x,y)=>t(y)-t(x))" "R=list.filter(x=>t(x))"
+# RS121 已釘選的又出現在最近(r40_regen_equals_dist 先咬;r40_zone_pin_not_recent)
+k shell.js "zones('a',{pins:P,list:L," "zones('a',{pins:P,list:all,"
+# RS122 換最近那一區的頁,其他 AI 那一區跟著換(r40_regen_equals_dist 先咬;r40_zone_pages_apart)
+k shell.js "oth:zPart(k+'.oth',O,c*2)" "oth:zPart(k+'.rec',O,c*2)"
+# RS123 卡片沒有時間(r40_regen_equals_dist 先咬;r40_card_last_open)
+k shell.js "(a.of?'最近更新 ':'最近開過 ')+a.od:'還沒開過'" "'':''"
+# RS124 寬度變了不重算一行幾張(r40_regen_equals_dist 先咬;r40_zone_resize_observer)
+k shell.js "catch{}}tick();zWatch()}" "catch{}}tick()}"
+# RS125 釘選還寫 localStorage(r40_pins_to_aibd)
+k r40-data.js "const P = PINS[k]; if (!P) return; P.v = v.map(String);" "const P = PINS[k]; if (!P) return; P.v = v.map(String); try { localStorage.setItem(PIN_OLD, JSON.stringify(P.v)); } catch (e) { void e; }"
+# RS126 這個瀏覽器的舊釘選沒搬進 AIB(r40_pins_to_aibd)
+k r40-data.js "const was = k === 'ai' && !j.revision && !j.value.length ? pinOld() : [];" "const was = [];"
+# RS127 別的分頁改過釘選(409)就存不進去(r40_pins_409_reread)
+k r40-data.js "P.rev = (await pinGet(k)).revision; return put();" "return put();"
+# RS128 最近開過還是用最後更新時間(r40_people_last_open)
+k r40-data.js "o = has ? Date.parse(p.last_open_at || '') || 0 : at;" "o = at;"
+# RS129 寬度變了每區跳回別的位置(看到的卡不見)(r40_regen_equals_dist 先咬;r40_zone_cols_keep_place)
+k shell.js "if(ZN[key]&&ZN[key]!==per)ZP[key]=Math.floor((ZP[key]||0)*ZN[key]/per);" ""
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
