@@ -43,9 +43,9 @@ async fn a_council_from_the_chat_comes_back_into_the_thread_with_answers_and_a_c
     std::fs::write(switches.join("switches.json"), r#"{"ai-dev-flow":"on"}"#).unwrap();
     std::env::set_var("EZ2_AIB_HOME", &home);
     let mut d = Daemon::start(dir.path()).await;
-    let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
-    let (b, _) = d.open("safe", &seat_dir(dir.path(), "b")).await;
-    let (c, _) = d.open("safe", &seat_dir(dir.path(), "c")).await;
+    let (a, _) = d.open("dgrs", &seat_dir(dir.path(), "a")).await;
+    let (b, _) = d.open("dgrs", &seat_dir(dir.path(), "b")).await;
+    let (c, _) = d.open("dgrs", &seat_dir(dir.path(), "c")).await;
     let cred = d.page(true).await;
     let r = act(
         &d,

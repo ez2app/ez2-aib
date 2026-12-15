@@ -1601,7 +1601,9 @@ pub fn seat_clean(b: &[u8]) -> Result<(), &'static str> {
             }
             Ok(())
         }
-        _ => Err("not_a_picture"),
+        // a kind past the SEAT_KINDS check is one this cannot read to its end: not clean (its
+        // own word, so the kind check is seen to hold on its own: knives SG1 / SG2)
+        _ => Err("not_clean"),
     }
 }
 
