@@ -115,4 +115,10 @@ k r40/chat-frame40.js '.pp [data-openseat^="seat_${id}"]' '.pp [data-openseat="s
 k r40/r40-seat.js "if (k === 'open' || k === 'close') ask(k);" "if (k === 'open' || k === 'close') { ask(k); run(k); }"
 # CK53 在跑的席也亮「開啟本席」(r40_seat_power_lit)
 k r40/r40-seat.js "const B = btns(), st = B.find(isStop), go = B.find(isGo);" "const B = btns(), st = null, go = B.find(isGo);"
+# CK54 API Key 那組也出「重綁」(r40_acct_relogin_rows)
+k r40/r40-acct.js "const rl = a.method !== 'api_key' && RL[pv] ?" "const rl = RL[pv] ?"
+# CK55 貼回的登入碼留在輸入框(r40_acct_oauth_code_kept)
+k r40/r40-acct.js "let c = String(i.value || '').trim(); i.value = '';" "let c = String(i.value || '').trim();"
+# CK56 不是 https 的登入網址也照開(r40_acct_oauth_bad_url)
+k r40/r40-acct.js "const okUrl = (u) => (typeof u === 'string' && /^https:\\/\\/[a-z0-9.-]+\\//i.test(u) ? u : '');" "const okUrl = (u) => String(u || '');"
 [ -z "$KNIFE_MISS" ] || exit 1

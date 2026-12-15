@@ -13547,7 +13547,7 @@ lateChecks.push((async () => {
   ok(JSON.stringify(got) === JSON.stringify(want), 'reason: r40_acct_rows ' + JSON.stringify(got));
   ok(A._row('claude', { id: 'x', state: 'ok', usage: [{ name: 'seven_day', used_pct: 90 }] }, 0, nowS).c === 'bad' && A._row('claude', { id: 'x', state: 'limit', limited_until: nowS + 86400 * 2, usage: [] }, 0, nowS).s.includes('/'), 'reason: r40_acct_low_and_next_day');
   ok(ac.includes("`<div class=\"it ord\"><span class=\"order\">${k + 1}</span><b>${esc(r.n)}</b><span class=\"st ${r.c}\">${esc(r.s)}</span><div class=\"meter\"><i data-st=\"width:${r.p}%\"></i></div>") && !/style=/.test(ac) && ac.includes('<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>'), 'reason: r40_acct_not_r40b_look');
-  ok(ac.includes('data-r40acadd') && ac.includes('data-todo="lb.ai.oauth"') && rd.includes("'lb.ai.oauth': { why: 'not_wired'") && !rd.includes("'lb.ai.add'") && ac.includes("if (ST.err === 'old') return null;") && rd.includes('return h == null ? orig() : h;'), 'reason: r40_acct_old_aibd_or_add_fake');
+  ok(ac.includes('data-r40acadd') && !ac.includes('data-todo="lb.ai.oauth"') && !rd.includes("'lb.ai.oauth'") && !rd.includes("'lb.ai.add'") && ac.includes("if (ST.err === 'old') return null;") && rd.includes('return h == null ? orig() : h;'), 'reason: r40_acct_old_aibd_or_add_fake');
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
@@ -13611,4 +13611,42 @@ lateChecks.push((async () => {
   ok(JSON.stringify(a.acts[0]) === '["session_stop",{"session_id":"se1"}]' && JSON.stringify(b.acts[0]) === '["seat_restart",{"seat_id":"seat_41eda0123456789a","idem_key":"u1"}]', 'reason: r40_seat_power_act_shape ' + JSON.stringify([a.acts, b.acts]));
   ok(rd.includes("sw.src = 'r40-seat.js';") && sw.includes("${s.run || !s.canGo || busy ? 'disabled' : ''}>開啟本席") && sw.includes("${!s.run || !s.canStop || busy ? 'disabled' : ''}>關閉本席"), 'reason: r40_seat_power_lit (static)');
 })());
+// r40 AI 登入的 OAuth(b58db 12-15;9ad07 排):加一組(acct_add method oauth)/ 重綁(provider_relogin + account_id)照 ws.js relogin()
+lateChecks.push((async () => {
+  const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
+  const run = async (o) => {
+    const calls = [], opened = [], inp = { value: '', focus() {} }, box = { innerHTML: '', querySelector: (q) => (q === '[data-r40lgcode]' && box.innerHTML.includes('data-r40lgcode') ? inp : q === '[data-r40lg]' && box.innerHTML.includes('data-r40lg') ? {} : null) };
+    let st = 0; const H = {};
+    const ctx = { window: { open: (u) => { opened.push(u); } }, navigator: {}, setInterval: () => 0, setTimeout: (f) => setTimeout(f, 1), Date, Promise, String, Number, Math, JSON, Array, Object,
+      document: { getElementById: () => box, querySelector: () => null, addEventListener: (t, f) => { (H[t] = H[t] || []).push(f); } } };
+    ctx.window.r40owner = { act: async (t, b) => { calls.push('owner ' + t + ' ' + JSON.stringify(b)); if (o.ownerErr) throw o.ownerErr; return o.first; }, said: (e) => (e && e.code === 'finger_cancel' ? '你按了取消,所以什麼都沒改。' : '') };
+    vm.createContext(ctx); vm.runInContext(ac, ctx);
+    const A = ctx.window.r40acct;
+    A.init({ act: async (b) => { calls.push(b.type + (b.code ? ' ' + b.code : '')); if (b.type === 'acct_list') return { plugin_on: true, providers: [] }; if (b.type === 'provider_relogin_state') return { state: ++st > 1 ? (o.end || 'ok') : 'running', reason: 'exit_not_0' }; return {}; } });
+    const p = A._login(o.type, o.body, o.o);
+    if (o.code) { for (let i = 0; i < 50 && !box.innerHTML.includes('data-r40lgcode'); i++) await new Promise((r) => setTimeout(r, 2)); inp.value = o.code; const ev = { target: { closest: (q) => (q.includes('[data-r40lgsend]') ? { hasAttribute: (a) => a === 'data-r40lgsend', dataset: {} } : null) }, preventDefault() {}, stopImmediatePropagation() {} }; for (const f of H.click) f(ev); }
+    await p; await new Promise((r) => setTimeout(r, 5));
+    return { calls, opened, inp, body: A.body() || '', html: box.innerHTML };
+  };
+  const a = await run({ type: 'acct_add', body: { provider: 'claude', label: '甲', method: 'oauth' }, o: { pv: 'claude', label: '甲', add: true }, first: { done: true, id: 'claude:x', login_id: 'l1', url: 'https://claude.ai/oauth/authorize?x=1', mode: 'paste' }, code: 'abcdefgh123' });
+  ok(a.calls[1] === 'owner acct_add {"provider":"claude","label":"甲","method":"oauth"}' && a.calls.includes('provider_relogin_code abcdefgh123') && a.calls.includes('provider_relogin_state') && a.opened[0] === 'https://claude.ai/oauth/authorize?x=1' && a.body.includes('已登入 Claude 帳號「甲」'), 'reason: r40_acct_oauth_flow ' + JSON.stringify([a.calls, a.opened, a.body.slice(-200)]));
+  ok(a.inp.value === '', 'reason: r40_acct_oauth_code_kept');
+  const b = await run({ type: 'provider_relogin', body: { provider: 'copilot', account_id: 'copilot' }, o: { pv: 'copilot', label: '原本的登入' }, first: { done: true, login_id: 'l2', url: 'https://github.com/login/device', mode: 'device', device_code: 'ABCD-1234' }, end: 'failed' });
+  ok(b.calls[1] === 'owner provider_relogin {"provider":"copilot","account_id":"copilot"}' && b.body.includes('沒登入成功:登入沒成功(登入程式回報失敗)'), 'reason: r40_acct_relogin_flow ' + JSON.stringify([b.calls, b.body.slice(-200)]));
+  const c = await run({ type: 'provider_relogin', body: { provider: 'claude', account_id: 'claude' }, o: { pv: 'claude', label: '原本的登入' }, first: { done: true, login_id: 'l3', url: 'javascript:alert(1)', mode: 'paste' } });
+  ok(c.opened.length === 0 && !c.html.includes('javascript:') && c.body.includes('瀏覽器登入沒開始'), 'reason: r40_acct_oauth_bad_url ' + JSON.stringify([c.opened, c.body.slice(-120)]));
+  const d = await run({ type: 'provider_relogin', body: { provider: 'claude', account_id: 'claude' }, o: { pv: 'claude', label: '原本的登入' }, ownerErr: { code: 'finger_cancel' } });
+  ok(d.body.includes('沒重綁 Claude「原本的登入」:你按了取消,所以什麼都沒改。') && !d.calls.includes('provider_relogin_state'), 'reason: r40_acct_relogin_flow (cancel) ' + d.body.slice(-160));
+  const box2 = { window: {}, document: { querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 }; vm.createContext(box2); vm.runInContext(ac, box2);
+  const R = box2.window.r40acct._rows({ providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', usage: [] }, { id: 'claude:k', label: 'K', method: 'api_key', usage: [] }, { id: 'claude:o', label: 'O', browser: 'chrome', usage: [] }] }, { provider: 'weird', accounts: [{ id: 'weird', first: true, usage: [] }] }] }, 0);
+  ok(JSON.stringify(R.map((r) => r.rl && [r.rl.id, r.rl.label, r.rl.browser])) === '[["claude","原本的登入",""],null,["claude:o","O","chrome"],null]', 'reason: r40_acct_relogin_rows ' + JSON.stringify(R.map((r) => r.rl)));
+})());
+// 照搬艦長室的小工具不能帶出遊戲化的字(倉是公開的;9ad07 12-15):r40-widgets.mjs 的 SCRUB / BAN
+{
+  const dir = path.join(__dirname, '../dist/r40/widgets'), bad = [];
+  const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.(js|css|json)$/.test(f.name)) { const m = fs.readFileSync(p, 'utf8').match(/遊戲|島主|game/i); if (m) bad.push(f.name + ':' + m[0]); } } };
+  walk(dir);
+  const tool = fs.readFileSync(path.join(__dirname, '../tools/r40-widgets.mjs'), 'utf8');
+  ok(!bad.length && tool.includes('const BAN = /遊戲|島主|game/i;'), 'reason: r40_widget_game_word ' + bad.join(' '));
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

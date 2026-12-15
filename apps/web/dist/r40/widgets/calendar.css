@@ -13,7 +13,7 @@
 .ez2cal-dt{padding:10px 12px 12px;font-size:13px;line-height:1.7;display:grid;gap:2px}.ez2cal-dt b{font-size:15px}.ez2cal-dt .tag{display:inline-block;border-radius:3px;padding:0 6px;margin:0 4px 2px 0;font-size:12px;background:#efe9de}.ez2cal-dt .tag.off{background:var(--red);color:#fff}
 .ez2cal-ft{padding:0 12px 10px;font-size:11px;color:var(--mut)}.ez2cal a{color:var(--red);text-decoration:underline}.ez2cal-dt .src{font-size:12px;color:var(--mut)}
 @media (max-width:420px){.ez2cal-c .w i{display:none}.ez2cal-c .w{top:1px;right:1px}.ez2cal-c .w svg{width:7px;height:7px}.ez2cal-c{min-height:44px;padding-top:6px}.ez2cal-c .n{font-size:16px}.ez2cal-c .l{font-size:10px}.ez2cal-hd{gap:4px;padding:8px}.ez2cal-hd b{font-size:17px;white-space:nowrap;letter-spacing:0}.ez2cal-hd button{padding:5px 7px}.ez2cal-hd input{width:3.4em;padding:5px 4px}}
-:root.bigtext :is(.morebox, .ctpanel, .caldlg, .verdlg, .gamedlg, .istip, .itembar, .netbanner) { zoom: 1.2; }
+:root.bigtext :is(.morebox, .ctpanel, .caldlg, .verdlg, .istip, .itembar, .netbanner) { zoom: 1.2; }
 .caldlg { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); padding: 12px; }
 .caldlg[hidden] { display: none; }
 .caldlg > .ez2cal { max-width: min(560px, 100%); max-height: 100%; overflow: auto; }

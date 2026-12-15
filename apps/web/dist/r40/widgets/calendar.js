@@ -1,8 +1,8 @@
 /* 由 apps/web/tools/r40-widgets.mjs 從艦長室 page/doll/calendar.js 照搬;要改請改來源或搬法,不要手改 */
 // SPDX-License-Identifier: Apache-2.0
 // 真實當月掛曆(@570a9 10-19 20:5x,Andy「要有一個真實的當月日歷」)
-//   幀:wall_calendar = 靜態示範(印 2026 年 10 月,給 icon / 編輯);wall_calendar_blank = 空白紙(遊戲裡用,日期由這支每格畫上去)
-//   跟 FIREWORKS / CUCKOO 一樣看島主時區 ⇒ 換月自動翻頁、今天自動換格;不存狀態
+//   幀:wall_calendar = 靜態示範(印 2026 年 10 月,給 icon / 編輯);wall_calendar_blank = 空白月曆底圖(日期由這支每格畫上去)
+//   跟 FIREWORKS / CUCKOO 一樣看使用者時區 ⇒ 換月自動翻頁、今天自動換格;不存狀態
 //   長相照台灣掛曆:紅色月份橫條、週日紅字、週六綠字、今天紅底白字、過去的日子字變淡(像有人每天劃掉)
 //
 //   CALENDAR.month(now, tzMin)                    ⇒ { y, mo, today, first: 1 號星期幾(0 = 日), days: 這個月幾天 }
