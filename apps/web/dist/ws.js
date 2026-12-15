@@ -7661,10 +7661,35 @@
     if (n == null) { try { const r = await act('send_history_list', {}); const m = r && Array.isArray(r.history) && r.history.find((x) => x && x.text === h.text); n = m ? m.n : null; } catch (e) { n = null; } }
     if (n != null) act('send_history_delete', { n }).catch((e) => say(errText(e), 'err'));
   }
+  // Andy 12-15(經 9ad07,附圖 md_dbbcd4a88a3b559a):最新一則在最下面(貼近輸入框),打開時選最下面那則、捲到底;往上越舊。
+  // CT.histSel 照舊是 CT.hist 的索引(0 = 最新):↑ = 舊一則、↓ = 新一則,在兩端循環(鍵在 keydown 那段)。
+  // 每列寫送到哪:席 = @五碼(滑過看名字),共同對話照寫;不露 seat_ 全碼
+  function ctHistTo(to) {
+    const t = String(to || '');
+    if (t === 'shared') return { w: '共同對話', tip: '' };
+    if (!/^seat:/.test(t)) return { w: '', tip: '' };
+    const id = t.slice(5), sx = typeof seatById === 'function' ? seatById(id) : null, code = /^seat_[0-9a-f]{5}/.test(id) ? id.slice(5, 10) : id.slice(0, 5);
+    return { w: '@' + code, tip: sx ? '@' + seatName(sx) : '' };
+  }
+  const ctHistKeep = (x) => (CT.favs || []).some((f) => f.text === x.text); // 加了星(在收藏裡)的
   function ctHistHtml() {
-    const L = CT.hist || [];
-    const rows = L.slice(0, 30).map((x, i) => { const favd = (CT.favs || []).some((f) => f.text === x.text); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em>${tfs(x.at, null, false)}${x.to ? ' · ' + esc(String(x.to).replace(/^seat:/, '@')) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).join('');
-    return `<div class="cthist" data-cthbox><div class="cthh"><b>送出紀錄</b> ${L.length} / 100 · ↑↓ 選、Enter 放回、Esc 關<button type="button" class="k sm2" data-cthclear="1">清空</button></div>${rows || '<div class="empty">還沒有送出過</div>'}<div class="cthf">看起來像密碼或權杖的內容不會存</div></div>`;
+    const L = CT.hist || [], n = Math.min(30, L.length);
+    const rows = L.slice(0, n).map((x, i) => { const favd = ctHistKeep(x), to = ctHistTo(x.to); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em${to.tip ? ` title="${esc(to.tip)}"` : ''}>${tfs(x.at, null, false)}${to.w ? ' · ' + esc(to.w) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).reverse().join('');
+    const drop = L.filter((x) => !ctHistKeep(x)).length;
+    const conf = CT.histConf ? `<div class="cthconf" role="alertdialog" aria-label="清空送出紀錄"><span>會刪除 ${drop} 筆沒有加星的送出紀錄;加了星(最愛)的會留著。這個動作不能復原。</span><button type="button" class="k sm2" data-cthclr="no">取消</button><button type="button" class="k sm2 n" data-cthclr="yes"${drop ? '' : ' disabled'}>刪除</button></div>` : '';
+    return `<div class="cthist" data-cthbox><div class="cthh"><b>送出紀錄</b> ${L.length} / 100 · ↑↓ 選、Enter 放回、Esc 關<button type="button" class="k sm2" data-cthclear="1">清空</button><button type="button" class="k sm2 cthclose" data-cthclose="1" title="關閉(Esc)" aria-label="關閉送出紀錄">✕</button></div>${conf}<div class="cthf">看起來像密碼或權杖的內容不會存</div>${rows || '<div class="empty">還沒有送出過</div>'}</div>`;
+  }
+  // 選到的那則捲進來(打開時 = 最下面那則)
+  function ctHistScroll() { requestAnimationFrame(() => { const b = document.querySelector('.cthist'), on = b && b.querySelector('.cthr.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); else if (b) b.scrollTop = b.scrollHeight; }); }
+  // 清空 = 只刪沒加星的(aibd 的 all 會連有星的一起刪 ⇒ 一則一則用號碼刪)
+  async function ctHistClear() {
+    await ctFavLoad();
+    CT.hist = (CT.hist || []).filter(ctHistKeep); CT.histConf = false; CT.histSel = 0; render(); ctHistScroll();
+    if (!ctHas('send_history_delete') || !ctHas('send_history_list')) return;
+    let left = 0;
+    try { const r = await act('send_history_list', {}); for (const h of (r && Array.isArray(r.history) ? r.history : [])) if (h && typeof h.text === 'string' && !ctHistKeep(h) && h.n != null) { try { await act('send_history_delete', { n: h.n }); } catch (e) { left++; } } }
+    catch (e) { say('沒清成:' + errText(e), 'err'); return; }
+    if (left) say('有 ' + left + ' 筆沒刪成,再按一次清空', 'err');
   }
   function ctHistPut(i) {
     const x = (CT.hist || [])[i]; const inp = document.getElementById('inp'); if (!x || !inp) return;
@@ -16350,7 +16375,9 @@
     const hf = x.closest('[data-cthfav]'); if (hf) { e.stopPropagation(); const h = (CT.hist || [])[Number(hf.dataset.cthfav)]; if (!h) return; if (SECRETISH.test(h.text)) return say('看起來含密碼或權杖,不收藏', 'err'); return ctFavLoad().then(() => { if (!CT.favs.some((f) => f.text === h.text)) { ctFavAddText(h.text, '', 'hist:' + Date.now(), h.at); say('已加入收藏'); } else say('已在收藏中'); render(); }); } // 先讀 aibd 的收藏:不然本頁先放一筆,之後打開收藏就不再讀 aibd
     const hd = x.closest('[data-cthdel]'); if (hd) { e.stopPropagation(); const i = Number(hd.dataset.cthdel), h = (CT.hist || [])[i]; if (h) { CT.hist.splice(i, 1); render(); if (ctHas('send_history_delete')) ctHistDel(h); } return; }
     const hr2 = x.closest('[data-cthist]'); if (hr2) return ctHistPut(Number(hr2.dataset.cthist));
-    if (x.closest('[data-cthclear]')) { CT.hist = []; CT.histOpen = false; if (ctHas('send_history_delete')) act('send_history_delete', { all: true }).catch((err) => say(errText(err), 'err')); return render(); }
+    if (x.closest('[data-cthclear]')) { e.stopPropagation(); ctFavLoad().then(() => { CT.histConf = true; render(); }); return; } // 先確認;只刪沒加星的
+    { const c = x.closest('[data-cthclr]'); if (c) { e.stopPropagation(); if (c.dataset.cthclr === 'yes') { ctHistClear(); return; } CT.histConf = false; return render(); } }
+    if (x.closest('[data-cthclose]')) { e.stopPropagation(); CT.histOpen = false; CT.histConf = false; render(); const i2 = document.getElementById('inp'); if (i2) i2.focus(); return; }
     const pkc = x.closest('[data-pkcopy]'); if (pkc) { const v = pkc.dataset.pkcopy; (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => { pkc.textContent = '已複製 ' + v; setTimeout(() => { pkc.textContent = v; }, 1500); }).catch(() => ctInsert(v)); return; }
     const pkp = x.closest('[data-pkput]'); if (pkp) { ctInsert(pkp.dataset.pkput); return; }
     if (x.closest('[data-pkx]')) { CT.pick = null; return render(); }
@@ -16623,11 +16650,11 @@
       if (CT.favOpen && e.key === 'Escape') { e.preventDefault(); if (CT.favConf) CT.favConf = null; else CT.favOpen = false; return render(); }
       if (CT.histOpen) {
         const n = Math.min(30, (CT.hist || []).length);
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (n) { CT.histSel = (CT.histSel + (e.key === 'ArrowUp' ? 1 : n - 1)) % n; render(); } return; }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); if (n) { CT.histSel = (CT.histSel + (e.key === 'ArrowUp' ? 1 : n - 1)) % n; render(); ctHistScroll(); } return; } // 最新在最下面:↑ 舊一則、↓ 新一則;兩端循環
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); return ctHistPut(CT.histSel); }
-        if (e.key === 'Escape') { e.preventDefault(); CT.histOpen = false; return render(); }
+        if (e.key === 'Escape') { e.preventDefault(); if (CT.histConf) CT.histConf = false; else CT.histOpen = false; return render(); }
       } else if (e.key === 'ArrowUp' && !e.shiftKey && t.selectionStart === t.selectionEnd && t.value.lastIndexOf('\n', t.selectionStart - 1) < 0) {
-        e.preventDefault(); ctHistLoad().then(() => { CT.histOpen = true; CT.histSel = 0; render(); }); return;
+        e.preventDefault(); ctHistLoad().then(() => { CT.histOpen = true; CT.histSel = 0; CT.histConf = false; render(); ctHistScroll(); }); return;
       } else if (e.key === 'Escape' && CT.draft != null) { e.preventDefault(); t.value = CT.draft; CT.draft = null; t.dispatchEvent(new Event('input', { bubbles: true })); return; }
     }
     if (e.key === 'Escape' && CT.pick) { CT.pick = null; render(); }

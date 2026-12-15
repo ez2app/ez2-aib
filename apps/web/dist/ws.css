@@ -1529,7 +1529,10 @@ label.rvr{cursor:pointer}
 .ctn{font-size:12px;color:#f6c48b;margin-top:4px}.ctn.ctmiss{color:var(--dim)}
 .cthist{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:25;border:1px solid #7a5c1c;border-radius:12px;background:#17181d;box-shadow:0 10px 30px #0008;max-height:340px;overflow:auto}
 .cthh{display:flex;gap:8px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--line2);font-size:12px;color:var(--dim)}
-.cthh b{color:var(--gold)}.cthh .k{margin-left:auto}
+.cthh b{color:var(--gold)}.cthh .k{margin-left:auto}.cthh .k+.k{margin-left:0}
+.cthh{position:sticky;top:0;z-index:1;background:inherit}.cthist .cthf{border-bottom:1px solid var(--line2)}
+.cthh .cthclose{font-size:14px;line-height:1;padding:3px 9px;border-color:var(--gold2);color:var(--text)}
+.cthconf{position:sticky;top:33px;z-index:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:#2a1a16;border-bottom:1px solid #7a3c1c;font-size:12.5px;color:var(--text)}.cthconf span{flex:1 1 260px}
 .cthr{display:flex;gap:8px;align-items:center;width:100%;border:0;border-bottom:1px solid #1f2027;background:none;color:var(--text);padding:6px 12px;font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .cthr.on,.cthr:hover{background:#2a2416}
 .cthx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

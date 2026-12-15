@@ -8256,7 +8256,7 @@ const ftChecks = (async () => {
   ok(ws.includes('<div class="tm">${tfs(at, fullT(at), false)}${tuHtml(tu)}<') && ws.includes('<span class="msg-tm">${tfs(at, null, false)}</span>') && cnt('<span class="tm">${tfs(p.created, fullT(p.created), false)}</span></div>`;') === 2 && !ws.includes('esc(fullT('), 'reason: ft_body_full_with_offset_title');
   ok(ws.includes("const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; }"), 'reason: ft_tap_shows_full');
   // c2f0b L:可點的列裡的時間不換字(點了照常開列)—— 五處 tap = false,且 TF_ROW 擋按鈕 / 開串 / 開事件 / 歷史句 / 清理紀錄 / 訊息列
-  ok(['<span class="tm">${tfs(t.created, null, false)}</span>', '${tfs(r.at, clWhen(r.at), false)}', '${tfs(x.t, when(x.t), false)}', "tfs(t.last_at, when(t.last_at), false)", "${tfs(x.at, null, false)}${x.to"].every((t) => ws.includes(t)), 'reason: ft_clickable_rows_no_tap_swap');
+  ok(['<span class="tm">${tfs(t.created, null, false)}</span>', '${tfs(r.at, clWhen(r.at), false)}', '${tfs(x.t, when(x.t), false)}', "tfs(t.last_at, when(t.last_at), false)", "${tfs(x.at, null, false)}${to.w"].every((t) => ws.includes(t)), 'reason: ft_clickable_rows_no_tap_swap');
   { const m = ws.match(/const TF_ROW = '([^']+)'/); const sel = m ? m[1].split(',') : []; ok(['button', 'a', '[data-th]', '[data-evopen]', '[data-cllog]', '[data-cthist]', '[data-mkey]'].every((x) => sel.includes(x)), 'reason: ft_tap_guard_covers_rows ' + sel); }
   { // 實跑點擊:時間在可點列裡 ⇒ 不換字、往下交給列;不在 ⇒ 換字並停
     const fn = (ws.match(/    const tfx = x\.closest\('\[data-tfull\]'\);[^\n]*\n/) || [''])[0], TF_ROW = (ws.match(/const TF_ROW = '[^']+';/) || [''])[0];
@@ -11688,6 +11688,29 @@ const shortcutChecks = (async () => {
 }
 // 9ad07 12-15(18992 實量:AIB 開的 Claude 席讀不到使用者層 skill):啟用 / 關閉 / 存 / 編輯框不再說「所有 Claude 席 / 所有 AI 都會照做」
 ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includes('關掉後 Claude 席不再讀這份指令') && !ws.includes("'所有 AI 都會照這份指令做'") && !ws.includes('>所有 AI 都會照這份指令做') && ws.includes("b.on ? '你在 AIB 外自己開的 Claude 會照這份指令做;AIB 開的 AI 目前還讀不到(正在接)' : '你在 AIB 外自己開的 Claude 不再讀這份指令"), 'reason: sk_words_claim_aib_seats');
+// Andy 12-15(經 9ad07,附圖 md_dbbcd4a88a3b559a)送出紀錄面板:最新在最下面、打開選最下面;↑↓ 兩端循環;✕ 關;清空先確認、只刪沒加星的;不露 seat_ 全碼
+{
+  const h0 = ws.indexOf('  function ctHistTo(to) {'), h1 = ws.indexOf('  function ctHistPut(i) {');
+  ok(h0 > 0 && h1 > h0, 'reason: hist_block_missing');
+  const calls = [], says = [];
+  const cx = vm.createContext({ CT: { hist: null, histSel: 0, favs: [{ text: '有星那則' }] }, S: {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), tfs: (a) => 'T' + a, seatName: (x) => x.name, seatById: (id) => (id === 'seat_9ad0767f8dc2bb6e' ? { name: 'AIB2整合統籌' } : null),
+    ctHas: () => true, ctFavLoad: async () => cx.CT.favs, render: () => {}, requestAnimationFrame: () => {}, document: { querySelector: () => null }, errText: (e) => String(e && e.code), say: (m) => says.push(m),
+    act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); return t === 'send_history_list' ? { history: [{ n: 7, text: '最新那則' }, { n: 6, text: '有星那則' }, { n: 5, text: '最舊那則' }] } : { deleted: 1 }; } });
+  vm.runInContext(ws.slice(h0, h1) + 'this.F = { ctHistHtml, ctHistTo, ctHistClear };', cx);
+  cx.CT.hist = [{ text: '最新那則', at: 3, to: 'seat:seat_9ad0767f8dc2bb6e' }, { text: '有星那則', at: 2, to: 'shared' }, { text: '最舊那則', at: 1, to: 'seat:seat_ab12c0000000000' }];
+  const h = cx.F.ctHistHtml(), ord = [...h.matchAll(/<span class="cthx">([^<]*)<\/span>/g)].map((m) => m[1]);
+  ok(JSON.stringify(ord) === '["最舊那則","有星那則","最新那則"]' && /class="cthr on" data-cthist="0"><span class="cthx">最新那則/.test(h) && h.indexOf('data-cthist="0"') > h.indexOf('data-cthist="2"'), 'reason: hist_newest_at_bottom ' + ord);
+  ok(!/seat_9ad07|seat_ab12c/.test(h) && h.includes('<em title="@AIB2整合統籌">T3 · @9ad07</em>') && h.includes('T2 · 共同對話') && h.includes('T1 · @ab12c'), 'reason: hist_no_seat_full_code ' + h);
+  ok(h.includes('data-cthclear="1">清空</button><button type="button" class="k sm2 cthclose" data-cthclose="1" title="關閉(Esc)" aria-label="關閉送出紀錄">✕</button>'), 'reason: hist_close_button');
+  cx.CT.histConf = true; const hc = cx.F.ctHistHtml();
+  ok(hc.includes('會刪除 2 筆沒有加星的送出紀錄;加了星(最愛)的會留著。這個動作不能復原。') && hc.includes('data-cthclr="no">取消</button>') && hc.includes('data-cthclr="yes">刪除</button>'), 'reason: hist_clear_confirm ' + hc);
+  lateChecks.push((async () => {
+    await cx.F.ctHistClear();
+    ok(JSON.stringify(cx.CT.hist.map((x) => x.text)) === '["有星那則"]' && cx.CT.histConf === false && JSON.stringify(calls) === JSON.stringify(['send_history_list {}', 'send_history_delete {"n":7}', 'send_history_delete {"n":5}']) && !calls.some((c) => /"all"/.test(c)), 'reason: hist_clear_keeps_starred ' + JSON.stringify(calls));
+  })());
+  // 鍵:↑ 舊一則、↓ 新一則,兩端循環;打開選最新(最下面)並捲過去;Esc 先關確認;點清空先確認、✕ 關
+  ok(ws.includes("CT.histSel = (CT.histSel + (e.key === 'ArrowUp' ? 1 : n - 1)) % n; render(); ctHistScroll(); }") && ws.includes("CT.histOpen = true; CT.histSel = 0; CT.histConf = false; render(); ctHistScroll();") && ws.includes("if (CT.histConf) CT.histConf = false; else CT.histOpen = false;") && ws.includes("if (x.closest('[data-cthclear]')) { e.stopPropagation(); ctFavLoad().then(() => { CT.histConf = true; render(); }); return; }") && ws.includes("if (x.closest('[data-cthclose]')) { e.stopPropagation(); CT.histOpen = false;") && !ws.includes("act('send_history_delete', { all: true })"), 'reason: hist_keys_and_clicks');
+}
 // r10 輸入框打「/」叫出 skill 清單(12-09 pv20,照 @ 清單):整段開頭的 / 才叫(共同對話前面可以先有 @ 席,選了 / 移到最前面);打字篩選名字 / 說明;↑↓ / Enter / Tab / Esc;
 // 席位視窗只列這一席 AI 用得到的,共同對話照 @ 到的席(沒 @ 列全部);沒有 skill_list / no_folder / 讀不到 ⇒ 一行原因;名字說明當純文字
 {

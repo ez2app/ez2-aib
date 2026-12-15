@@ -178,3 +178,11 @@ k ws.js "for (const o of ['custom', 'aib', 'claude'])" "for (const o of ['custom
 k ws.js "const sum = cx ? nn(u.total) || k[0] + k[1] :" "const sum = cx ? k[0] + k[1] :"
 # CK84 codex 席 hover 寫成快取讀 / 寫(沒有「其中」)(turn_usage_codex_total)
 k ws.js "    const parts = cx ?" "    const parts = false ?"
+# CK85 送出紀錄又最新在最上面(hist_newest_at_bottom;Andy 12-15 經 9ad07)
+k ws.js "}).reverse().join('');" "}).join('');"
+# CK86 送出紀錄又露 seat_ 全碼(hist_no_seat_full_code)
+k ws.js "return { w: '@' + code, tip: sx ? '@' + seatName(sx) : '' };" "return { w: '@' + id, tip: '' };"
+# CK87 清空又連加了星的一起刪(hist_clear_keeps_starred)
+k ws.js "if (h && typeof h.text === 'string' && !ctHistKeep(h) && h.n != null)" "if (h && typeof h.text === 'string' && h.n != null)"
+# CK88 清空不先確認(hist_keys_and_clicks)
+k ws.js "ctFavLoad().then(() => { CT.histConf = true; render(); }); return; }" "ctHistClear(); return; }"
