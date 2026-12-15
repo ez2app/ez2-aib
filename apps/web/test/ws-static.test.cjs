@@ -13934,6 +13934,25 @@ lateChecks.push((async () => {
   ok(gh.includes("let token = String(inp.value || '').trim(); inp.value = '';") && (gh.match(/delete body\.token;/g) || []).length === 2 && !/console\.|localStorage|sessionStorage/.test(gh) && gh.includes("await window.r40owner.act('repo_gh_token', body,") && gh.includes("await window.r40owner.act('repo_register', { name, path },"), 'reason: r40_gh_token_kept');
   ok(rd.includes("gh.src = 'r40-gh.js';") && rd.includes('if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;') && rd.includes("'lb.gh.repo': { why: 'no_backend'") && rd.includes("'lb.gh.account': { why: 'no_backend'") && !/\bdraw\(|render\(|style=/.test(gh), 'reason: r40_gh_not_hooked');
 }
+// r40 左下「佈景」重點色(r40-look.js,b58db 12-15;9ad07 R40_TODO theme.more):這個瀏覽器的顯示設定,外框與對話框同一份;字的大小還沒接(theme.size)
+{
+  const lk = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-look.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+  const LS = { 'aib.r40.look': '{"accent":"blue","size":"l"}' }, ON = [], root = { dataset: {} };
+  const box = { window: { r40data: { todo: (k) => '<span data-todo="' + k + '">—</span>' } }, JSON, Object, String, Array,
+    localStorage: { getItem: (k) => (k in LS ? LS[k] : null), setItem: (k, v) => { LS[k] = String(v); } },
+    addEventListener: (t, f, c) => ON.push(t + (c ? ':cap' : '')),
+    document: { documentElement: root, querySelector: () => null, querySelectorAll: () => [] } };
+  vm.createContext(box); vm.runInContext(lk, box);
+  const K = box.window.r40look, h = K.body();
+  ok(root.dataset.accent === 'blue' && !('fsz' in root.dataset) && h.includes('aria-pressed="true" data-r40acc="blue">藍</button>') && h.includes('aria-pressed="false" data-r40acc="gold">金(預設)</button>') && h.includes('data-theme-to="light"')
+    && h.includes('<span data-todo="theme.size">—</span> 字的大小:這個功能還沒接上') && h.includes('class="on" aria-pressed="true" data-todo="theme.size">中</button>') && !/data-r40fs|示範/.test(h), 'reason: r40_look_body ' + h);
+  K._apply({ accent: 'gold' }); LS['aib.r40.look'] = '{"accent":"<x>"}';
+  ok(!('accent' in root.dataset) && K._read().accent === 'gold', 'reason: r40_look_apply');
+  ok(ON.includes('storage') && ON.includes('click:cap') && cd.includes("lk.src = 'r40-look.js';"), 'reason: r40_look_frame_follows');
+  ok(xc.includes(':root[data-accent=blue]{--gold:#4da6ff;') && xc.includes(':root[data-accent=green]{--gold:#58c78b;') && xc.includes(':root[data-theme=light][data-accent] .logo') && !/zoom\s*:/.test(xc), 'reason: r40_look_css');
+  ok(rd.includes("lk.src = 'r40-look.js';") && rd.includes('if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;') && rd.includes("'theme.size': { why: 'not_wired'") && !/\bdraw\(|render\(|style=|sessionStorage/.test(lk), 'reason: r40_look_not_hooked');
+}
 // r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的
 lateChecks.push((async () => {
   const up = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-upd.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

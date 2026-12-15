@@ -8,3 +8,11 @@
 html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 [data-r="bad"]{--c:var(--red,#ee8078);color:var(--red,#ee8078)}
 .nt.bad b:before{background:var(--red,#ee8078)}
+
+/* b58db 12-15 左下「佈景」的重點色(R40_TODO theme.more;r40-look.js 寫 <html data-accent>,外框與對話框都載這支 css)
+   換 --gold / --goldbg / --ink;淺色底下 shell.css 寫死的深金字(#8a6300)一併換。寫死成金色的邊框、頁籤不在變數裡(39ac5 的 shell.css / chat.css) */
+:root[data-accent=blue]{--gold:#4da6ff;--gold2:#89c4ff;--goldbg:#0f1d2e;--ink:#071320;--gold-ink:#071320}
+:root[data-accent=green]{--gold:#58c78b;--gold2:#8ae0b0;--goldbg:#0f1f16;--ink:#08190f;--gold-ink:#08190f}
+:root[data-theme=light][data-accent=blue]{--gold:#2f7fd8;--gold2:#1a56a8;--goldbg:#e3eefc;--ink:#fff;--gold-ink:#fff}
+:root[data-theme=light][data-accent=green]{--gold:#23935a;--gold2:#146c3f;--goldbg:#e0f3e8;--ink:#fff;--gold-ink:#fff}
+:root[data-theme=light][data-accent] .logo,:root[data-theme=light][data-accent] .hint,:root[data-theme=light][data-accent] .sp h3,:root[data-theme=light][data-accent] .pill.on,:root[data-theme=light][data-accent] .pill[aria-expanded=true],:root[data-theme=light][data-accent] .ic [aria-pressed=true]{color:var(--gold2)}

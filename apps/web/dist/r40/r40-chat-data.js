@@ -7,6 +7,8 @@
    畫面用五碼(照 r40b);送出時換回完整 seat_id(外框的 R40_FULL)。圖片、引用、遇事不決:跳「這個功能還沒接上」,文字照送。 */
 (function () {
   'use strict';
+  // 外框「佈景」的重點色、字的大小:對話框也套同一份(r40-look.js 讀 localStorage aib.r40.look,外框換了靠 storage 事件跟上)
+  { const lk = document.createElement('script'); lk.src = 'r40-look.js'; (document.head || document.documentElement).append(lk); }
   const SE = window.__SEATS || (window.__SEATS = []);
   const TITLE = window.__TITLE || '共同對話';
   const FULL = () => { try { return parent.R40_FULL || {}; } catch (e) { return {}; } };

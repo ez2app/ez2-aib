@@ -37,6 +37,8 @@
     'theme.more': { why: 'no_backend', say: '佈景的重點色與字的大小' },
     // 39ac5 12-15 查過:aibd 沒有翻語系的 act 或讀口(也沒有語系包的讀寫),不是「還沒接」是後端沒有
     'lang.add': { why: 'no_backend', say: '用自己的 AI 翻新語系(AIB 還沒有翻譯語系的功能)' },
+    'theme.size': { why: 'not_wired', say: '佈景的字的大小:r40 的字都寫死 px,要先改成跟著一個大小變數(shell.css / chat.css),整頁 zoom 會讓量位置擺的窗跑掉' },
+    'lang.add': { why: 'not_wired', say: '用自己的 AI 翻新語系(要接 i18n 翻譯)' },
   };
   const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
   const DASH = '—';
@@ -174,6 +176,10 @@
     const gh = document.createElement('script');
     gh.src = 'r40-gh.js';
     document.body.append(gh);
+    // 左下「佈景」接重點色、字的大小(這個瀏覽器的顯示設定;b58db 12-15;r40-look.js)
+    const lk = document.createElement('script');
+    lk.src = 'r40-look.js';
+    document.body.append(lk);
     // 左下「主機」接真的主機清單、檢查連線、登記伺服器(b58db 12-15;r40-host.js)
     const hs = document.createElement('script');
     hs.src = 'r40-host.js';
@@ -312,6 +318,8 @@
     // 左下「GitHub」:同「主機」;舊 aibd(version 沒有 repos)照原本那段
     const ghHook = () => { if (!window.r40gh || typeof LBP !== 'object' || !LBP.gh || LBP.gh.__r40) return; const orig = LBP.gh.body; LBP.gh.body = () => { const h = window.r40gh.body(); return h == null ? orig() : h; }; LBP.gh.__r40 = 1; window.r40gh.init({ act, get, ver: () => api._ver }); };
     if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;
+    const lookHook = () => { if (!window.r40look || typeof LBP !== 'object' || !LBP.theme || LBP.theme.__r40) return; LBP.theme.body = window.r40look.body; LBP.theme.__r40 = 1; };
+    if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;
     // 席位面板的「權限」:shell.js 的 perm() 換成 r40-perm.js(PI / RISK 是 shell 的表,照它畫)
     const permHook = () => { if (!window.r40perm || typeof perm !== 'function' || perm.__r40) return; window.__r40PI = PI; window.__r40RISK = RISK; perm = window.r40perm.open; perm.__r40 = 1; window.r40perm.init({ act, get, ver: () => api._ver }); };
     if (window.r40perm) permHook(); else window.__r40permHook = permHook;
