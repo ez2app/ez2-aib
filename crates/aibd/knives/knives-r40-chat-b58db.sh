@@ -83,4 +83,6 @@ k r40/widgets/r40-widgets.js "warn: () => TEMP.lv === 'hot' || TEMP.lv === 'crit
 k r40/widgets/r40-widgets.js "x.level !== 'unmeasured' && x.cpu_c != null" "x.cpu_c != null"
 # CK37 aibd 沒有天氣也照樣給 weather(畫出「天氣讀不到」)(r40_widget_wx_drawn_without_backend;9ad07 12-15)
 k r40/widgets/r40-widgets.js "WXOK = !(e && e.status === 404);" "WXOK = true;"
+# CK38 氣象單位沒回應又寫成籠統的讀不到(r40_widget_wx_error_words;001c4 none / http / key)
+k r40/widgets/calendar.js "W.err === 'http' ? U('wxhttp') : U('wxerr')" "U('wxerr')"
 [ -z "$KNIFE_MISS" ] || exit 1

@@ -169,7 +169,8 @@
   /* ---------- 行事曆彈窗:艦長室的萬年行事曆 + 今天 / 本週排程 ---------- */
   let calBox = null, calPanel = null, calFrom = null;
   function calClose() { if (calPanel && calPanel.destroy) calPanel.destroy(); calPanel = null; if (calBox) calBox.remove(); calBox = null; if (calFrom) calFrom.focus(); calFrom = null; }
-  // 天氣:aibd 有沒有 /api/v1/wx 先問一次(404 = 沒有 ⇒ 之後都不畫);其他錯誤 = 有這支、面板自己寫讀不到
+  // 天氣:aibd 有沒有 /api/v1/wx 先問一次(404 = 沒有這支 ⇒ 之後都不畫;001c4 約定有這支就一律 200,查無地點不用 404)
+  // 有這支時錯誤是 200 + {code: none | http | key},面板照 C2 / C3 各寫一句白話;AI 憑證 403 等其他錯誤 = 讀不到
   const WX_PATH = '/api/v1/wx';
   let WXOK = null;
   const wxGet = (rg, pl) => get(WX_PATH + '?region=' + encodeURIComponent(rg) + '&place=' + encodeURIComponent(pl)).then((d) => { if (!d || d.code || !d.days) throw d || {}; return d; });

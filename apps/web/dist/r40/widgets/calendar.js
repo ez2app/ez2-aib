@@ -169,12 +169,13 @@
     off: ['放假', 'day off', '休日', '휴일'], wx: ['天氣', 'Weather', '天気', '날씨'], pop: ['降雨機率', 'chance of rain', '降水確率', '강수확률'], place: ['地點', 'Location', '地点', '지역'],
     wxsrc0: ['資料:{src},以氣象單位發布為準', 'Source: {src}; the official forecast prevails', '出典:{src}。公式の予報が優先されます', '출처: {src}, 공식 예보가 우선합니다'],
     wxsrc: ['資料:{src}({at} 發布),以氣象單位發布為準', 'Source: {src} (issued {at}); the official forecast prevails', '出典:{src}({at} 発表)。公式の予報が優先されます', '출처: {src}({at} 발표), 공식 예보가 우선합니다'],
-    wxkey: ['天氣要{src}授權碼，尚未設定', 'Weather needs a {src} API key (not set yet)', '天気には{src}のAPIキーが必要です(未設定)', '날씨는 {src} API 키가 필요합니다(미설정)'],
-    wxnone: ['這個地區還沒接氣象單位資料', 'No official weather feed for this region yet', 'この地域の気象データは未対応です', '이 지역의 기상 자료는 아직 연결되지 않았습니다'],
+    wxkey: ['天氣:授權碼要重搬', 'Weather needs a {src} API key (not set yet)', '天気には{src}のAPIキーが必要です(未設定)', '날씨는 {src} API 키가 필요합니다(미설정)'],
+    wxnone: ['天氣:地點不支援', 'No official weather feed for this region yet', 'この地域の気象データは未対応です', '이 지역의 기상 자료는 아직 연결되지 않았습니다'],
     approx: ['大約', 'approx.', '目安', '대략'],
     wxapprox: ['大約預報({at} 更新),僅供參考;真實現況請看', 'Approximate forecast (updated {at}), for reference only. For actual conditions see', '目安の予報({at} 更新)。実際の天気は公式発表へ', '대략적인 예보({at} 갱신), 참고용입니다. 실제 날씨는'],
     credits: ['資料來源與授權', 'Data sources & licences', 'データ出典とライセンス', '데이터 출처 및 라이선스'],
-    wxerr: ['天氣暫時取不到', 'Weather is unavailable right now', '天気を取得できませんでした', '날씨를 가져오지 못했습니다'], wxlink: ['原始預報', 'Official forecast', '公式の予報', '공식 예보'], lunar: ['農曆', 'Lunar', '旧暦', '음력'],
+    wxhttp: ['天氣:氣象單位沒回應', 'Weather: the weather service did not answer', '天気:気象機関から応答がありません', '날씨: 기상청이 응답하지 않습니다'],
+    wxerr: ['天氣:讀不到', 'Weather is unavailable right now', '天気を取得できませんでした', '날씨를 가져오지 못했습니다'], wxlink: ['原始預報', 'Official forecast', '公式の予報', '공식 예보'], lunar: ['農曆', 'Lunar', '旧暦', '음력'],
     foot: ['紅字 = 台灣放假日(含補假)。節氣、農曆依香港天文台(到 2100 年)。', 'Red = Taiwan days off (substitute holidays included). Lunar dates and solar terms from the Hong Kong Observatory (through 2100).',
       '赤字 = 台湾の休日(振替休日を含む)。旧暦・二十四節気は香港天文台(2100年まで)。', '빨간 글씨 = 대만 휴일(대체휴일 포함). 음력·절기는 홍콩 천문대 기준(2100년까지).'] };
   const ZOD = { en: ['Rat', 'Ox', 'Tiger', 'Rabbit', 'Dragon', 'Snake', 'Horse', 'Goat', 'Monkey', 'Rooster', 'Dog', 'Pig'], ko: ['쥐', '소', '호랑이', '토끼', '용', '뱀', '말', '양', '원숭이', '닭', '개', '돼지'] };
@@ -292,7 +293,7 @@
       if (P.items.some(z => z.off)) dt.append(official(region, py) ? src(LINK.ok[i18], REF[region], LINK.gov[i18]) : src(LINK.est[i18], REF[region], LINK.gov[i18]));   /* 放假日:照公告 / 推算都附出處 */
       if (P.lunar && region === 'KR') dt.append(src(LINK.krl[i18], REF.KR, LINK.kasi[i18]));
       if (opt.weather && WXM) { const S = WXM.SRC[region], sn = S ? S.name[i18] : '', wd = W && W.days && W.days[dkey(py, pm, pd)];
-        if (W && W.err) dt.append(src('🌤 ' + (W.err === 'key' ? U('wxkey') : W.err === 'none' ? U('wxnone') : U('wxerr')).replace('{src}', sn), S ? S.url : REF[region], U('wxlink')));
+        if (W && W.err) dt.append(src('🌤 ' + (W.err === 'key' ? U('wxkey') : W.err === 'none' ? U('wxnone') : W.err === 'http' ? U('wxhttp') : U('wxerr')).replace('{src}', sn), S ? S.url : REF[region], U('wxlink')));
         else if (wd) { const r = h('div', 'wx'), ic = h('span'); ic.innerHTML = WXM.icon(wd.k, 2); const tv = [wd.lo, wd.hi].filter(v => v != null).map(Math.round), deg = tv.length ? ' ' + (tv[0] === tv[1] ? tv[0] : tv.join('–')) + '°' + W.unit : '', txt = W.approx && wd.k && WXM.METT ? WXM.METT[wd.k][i18] : wd.text || '';
           r.append(ic, U('wx') + (W.approx ? '(' + U('approx') + ')' : '') + ' ' + txt + deg + (wd.pop != null ? ' · ' + U('pop') + ' ' + Math.round(wd.pop) + '%' : '')); dt.append(r);
           const at = W.at ? fmt(lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: (PL.find(p => p.id === place) || {}).tz || 'UTC' }).format(new Date(W.at)) : '';

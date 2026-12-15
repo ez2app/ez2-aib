@@ -2,7 +2,7 @@
 // 燈管時鐘、萬年行事曆的樣式與邏輯「照搬」艦長室(~/.ez2-aib/plugins/captain-room/page,只讀),不手畫:
 //   - nixie.css:index.html 裡 .nixie / @keyframes nx* 的規則原樣抄出
 //   - nixie-tick.js:index.html「真空管 HH:MM:SS」那一段原樣抄出,只換兩個地方:找元素改成參數、EZ2_PREF.reduce() 改成 prefers-reduced-motion
-//   - calendar.js:doll/calendar.js 原樣(Apache-2.0),只把「自己塞 <style>」那一行拿掉(框的 CSP style-src 'self' 不收行內樣式)
+//   - calendar.js:doll/calendar.js 原樣(Apache-2.0),只把「自己塞 <style>」那一行拿掉(框的 CSP style-src 'self' 不收行內樣式);C2 / C3 天氣錯誤的中文白話(001c4 約定 none / http / key)
 //   - wx.js:doll/wx.js 原樣(萬年曆天氣的地點 / 圖示)
 //   - calendar.css:calendar.js 裡的 CSS 常數 + index.html 的 .caldlg 規則
 // 用法(在倉根):node apps/web/tools/r40-widgets.mjs <captain-room/page 資料夾>
@@ -38,6 +38,11 @@ let cal = fs.readFileSync(path.join(src, 'doll/calendar.js'), 'utf8');
 const ci = cal.indexOf('const CSS = `') + 'const CSS = `'.length, cj = cal.indexOf('`;', ci); if (ci < 13 || cj < 0) die('calendar CSS 沒找到');
 const calCss = cal.slice(ci, cj); if (calCss.includes('${')) die('calendar CSS 有插值');
 cal = once(cal, "if (!doc.getElementById('ez2cal-css')) { const st = doc.createElement('style'); st.id = 'ez2cal-css'; st.textContent = CSS; doc.head.appendChild(st); }", "/* r40:樣式在 widgets/calendar.css(框的 CSP 不收行內 <style>) */", 'C1');
+// C2 / C3(001c4 經 9ad07 12-15):aibd /api/v1/wx 有這支就一律 200,錯誤只有 none / http / key 三種,頁面各寫成白話;http(氣象單位沒回應)另一句,其他(含 AI 憑證 403)= 讀不到
+cal = once(cal, "    wxkey: ['天氣要{src}授權碼，尚未設定',", "    wxkey: ['天氣:授權碼要重搬',", 'C2a');
+cal = once(cal, "    wxnone: ['這個地區還沒接氣象單位資料',", "    wxnone: ['天氣:地點不支援',", 'C2b');
+cal = once(cal, "    wxerr: ['天氣暫時取不到',", "    wxhttp: ['天氣:氣象單位沒回應', 'Weather: the weather service did not answer', '天気:気象機関から応答がありません', '날씨: 기상청이 응답하지 않습니다'],\n    wxerr: ['天氣:讀不到',", 'C2c');
+cal = once(cal, "W.err === 'none' ? U('wxnone') : U('wxerr')", "W.err === 'none' ? U('wxnone') : W.err === 'http' ? U('wxhttp') : U('wxerr')", 'C3');
 fs.writeFileSync(path.join(OUT, 'calendar.js'), HEAD('page/doll/calendar.js') + cal);
 const dlg = pick(/\.caldlg/).join('\n');
 if (!dlg) die('.caldlg 規則沒找到');
