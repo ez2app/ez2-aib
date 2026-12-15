@@ -4175,10 +4175,11 @@ mod tests {
         let ns: Vec<i64> = on.iter().filter_map(|v| v["n"].as_i64()).collect();
         assert_eq!(ns, vec![1, 2, 3], "reason: oldest_not_kept");
         assert!(left, "reason: left_out_not_said");
-        // all of it fits: nothing left out
+        // all of it fits: nothing left out (each record's own bytes added: n 10 is one longer)
         let mut all = page.clone();
+        let total: usize = page.iter().map(|v| v.to_string().len()).sum();
         assert!(
-            !fit_bytes(&mut all, size * 10, false).0,
+            !fit_bytes(&mut all, total, false).0,
             "reason: fit_said_left"
         );
         assert_eq!(all.len(), 10, "reason: fit_cut");

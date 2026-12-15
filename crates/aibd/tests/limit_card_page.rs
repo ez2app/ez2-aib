@@ -78,10 +78,27 @@ fn the_page_says_the_order_is_the_only_rule() {
         assert!(!js.contains(gone), "reason: old_rule_said {gone}");
     }
     assert_eq!(
-        js.matches("relayFoot: '排在前面的恢復後，新開的 AI 會回到它；已在跑的不換。順序只有你按「存順序」才會變'")
+        js.matches("relayFoot: '排在前面的恢復後，新開的 AI 會回到它；已在跑、已有對話的不換。順序只有你按「存順序」才會變'")
             .count(),
         2,
         "reason: new_rule_not_said"
+    );
+    // 9ad07 (b) 12-15: a seat with a conversation keeps its account, in every language
+    for said in [
+        "running ones and ones with a conversation stay",
+        "実行中・会話のあるものはそのまま",
+        "실행 중이거나 대화가 있는 것은 그대로",
+    ] {
+        assert!(
+            js.contains(said),
+            "reason: kept_conversation_not_said {said}"
+        );
+    }
+    assert_eq!(
+        js.matches("之後新開的 AI 會回到它（已在跑、已有對話的不換）")
+            .count(),
+        2,
+        "reason: kept_conversation_not_said note"
     );
     assert!(
         js.contains("Number(P.ahead_earliest_reset) > nowS"),
