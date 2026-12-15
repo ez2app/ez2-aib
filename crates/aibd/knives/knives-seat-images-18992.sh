@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# SG1–SG12 (DESIGN-seat-images r0, 9ad07 12-16; Andy 「AI 自己的截圖也要能點擊可看」): a seat puts its
+# SG1–SG19 (DESIGN-seat-images r0, afb95 REVIEW-seat-images-r0 M1 M3 N3, 9ad07 12-16; Andy 「AI 自己的截圖也要能點擊可看」): a seat puts its
 # own pictures on its thread post as bytes, never as a path aibd opens: PNG / JPEG / WebP only,
 # 1 to 4, each at most 8 MB and 9 MB in all, its pixels capped; at most 12 in 10 minutes; a page
 # posts with media, a seat names no kept id; the MCP side reads an absolute path, a plain file,
@@ -59,3 +59,30 @@ mcp crates/aibd/src/ctl.rs $'        if !path.is_absolute() {\n            retur
 # SG12 a link followed (red on link_followed)
 mcp crates/aibd/src/media.rs '    let b = read_plain(p).map_err(|e| format!("{}: {e}", p.display()))?;' \
     '    let b = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;'
+# SG13 bytes after a PNG's IEND taken (afb95 r0 M1; red on png_tail)
+md '            return i == b.len();' \
+   '            return i <= b.len();' \
+   a_seats_picture_that_does_not_read_to_its_end_or_moves_is_refused
+# SG14 bytes after a JPEG's EOI taken (red on jpeg_tail)
+md '    eoi.is_some_and(|at| scan + at + 2 == b.len())' \
+   '    eoi.is_some_and(|at| scan + at + 2 <= b.len())' \
+   a_seats_picture_that_does_not_read_to_its_end_or_moves_is_refused
+# SG15 a WebP whose RIFF length is not its file's taken (red on riff_length)
+md '            let Some(chunks) = webp_chunks(b).filter(|_| whole) else {' \
+   '            let Some(chunks) = webp_chunks(b).filter(|_| whole || !whole) else {' \
+   a_seats_picture_that_does_not_read_to_its_end_or_moves_is_refused
+# SG16 an animated WebP taken (red on anim_chunks)
+md '            if animated {' \
+   '            if animated && b.is_empty() {' \
+   a_seats_picture_that_does_not_read_to_its_end_or_moves_is_refused
+# SG17 a seat's picture not read to its end at all: the third of three taken (red on third_png_tail)
+md '        seat_clean(&b)?;' \
+   '        let _ = seat_clean(&b);' \
+   a_seats_picture_that_does_not_read_to_its_end_or_moves_is_refused
+# SG18 the same post sent again keeps its pictures again (afb95 r0 M3; red on resend_kept_a_picture)
+e2e '    if !matches!(inserted, Some(Inserted::New)) {' \
+    '    if !matches!(inserted, Some(Inserted::New)) && inserted.is_none() {'
+# SG19 four pictures at the most and the longest words do not fit one act (afb95 r0 N3; red on full_post_refused)
+md 'pub const SEAT_IMAGES_TOTAL_MAX: usize = 9 * 1024 * 1024;' \
+   'pub const SEAT_IMAGES_TOTAL_MAX: usize = 12 * 1024 * 1024;' \
+   a_seats_images_are_checked_before_anything_is_kept

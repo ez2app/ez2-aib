@@ -11,7 +11,7 @@
 #[path = "support/seat_input_harness.rs"]
 mod harness;
 use base64::Engine;
-use harness::{seat_dir, Daemon, Reply};
+use harness::{data_path, seat_dir, Daemon, Reply};
 use serde_json::{json, Value};
 
 async fn act(d: &Daemon, cred: &str, body: Value) -> Reply {
@@ -36,6 +36,23 @@ fn png_with_place() -> Vec<u8> {
         b.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
         b.extend_from_slice(kind);
         b.extend_from_slice(data);
+        b.extend_from_slice(&[0, 0, 0, 0]);
+    }
+    b
+}
+
+/// A PNG of `n` bytes in all: IHDR 4 × 5, one IDAT, IEND.
+fn png_sized(n: usize) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    let chunks: [(&[u8], Vec<u8>); 3] = [
+        (b"IHDR", vec![0, 0, 0, 4, 0, 0, 0, 5, 8, 6, 0, 0, 0]),
+        (b"IDAT", vec![7; n - 57]),
+        (b"IEND", Vec::new()),
+    ];
+    for (kind, data) in chunks {
+        b.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+        b.extend_from_slice(kind);
+        b.extend_from_slice(&data);
         b.extend_from_slice(&[0, 0, 0, 0]);
     }
     b
@@ -91,6 +108,17 @@ async fn a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_th
             .contains(a.as_str()),
         "reason: not_from_the_seat {mine}"
     );
+    // the same post again (its idem_key): one post, and no picture kept for it (afb95 r0 M3)
+    let media_dir = aibd::media::media_dir(&data_path(dir.path()));
+    let files = || {
+        std::fs::read_dir(&media_dir)
+            .map(|r| r.count())
+            .unwrap_or(0)
+    };
+    let kept_once = files();
+    let r = act(&d, &ta, send(json!([b64(&png)]), "i1")).await;
+    assert!(r.code < 300, "{}", r.body);
+    assert_eq!(files(), kept_once, "reason: resend_kept_a_picture");
     let got = d
         .call("GET", &format!("/api/v1/media/{id}"), Some(&cred), None)
         .await;
@@ -147,8 +175,46 @@ async fn a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_th
         "reason: refused_posted"
     );
 
-    // at most 12 in any 10 minutes: 1 above, then 4 + 4 + 3, then one more is refused
-    for (n, k) in [(4, "r1"), (4, "r2"), (3, "r3")] {
+    // afb95 r0 M3: the third of three does not read to its end: the post refused, no post, and
+    // no picture kept for it
+    let kept_before = files();
+    let tailed = [png.as_slice(), b"<script>"].concat();
+    let r = act(
+        &d,
+        &ta,
+        send(json!([b64(&png), b64(&png), b64(&tailed)]), "t3"),
+    )
+    .await;
+    assert_eq!(r.code, 415, "reason: tail_taken {}", r.body);
+    assert_eq!(r.json["code"], "not_clean", "{}", r.body);
+    assert_eq!(
+        files(),
+        kept_before,
+        "reason: pictures_kept_for_refused_post"
+    );
+    let posts = d
+        .call("GET", &format!("/api/v1/threads/{t}"), Some(&cred), None)
+        .await;
+    assert_eq!(
+        posts.json["posts"].as_array().unwrap().len(),
+        before,
+        "reason: refused_post_written"
+    );
+
+    // afb95 r0 N3: four pictures at the most in all and the longest words fit one act
+    let quarter = png_sized(aibd::media::SEAT_IMAGES_TOTAL_MAX / 4);
+    let longest = "\"".repeat(32 * 1024);
+    let r = act(
+        &d,
+        &ta,
+        json!({"type": "thread_send", "thread_id": t, "body": longest,
+               "images": vec![b64(&quarter); 4], "idem_key": "full"}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "reason: full_post_refused {}", r.body);
+
+    // at most 12 in any 10 minutes: 1 + 1 (sent again) + 4 above, then 4 + 2, then one more
+    for (n, k) in [(4, "r1"), (2, "r2")] {
         let r = act(&d, &ta, send(json!(vec![b64(&png); n]), k)).await;
         assert_eq!(r.code, 201, "reason: under_rate_refused {k} {}", r.body);
     }

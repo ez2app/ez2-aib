@@ -1056,8 +1056,8 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         }
     }
     // a seat's pictures, kept once every other check passed (each counted against its rate)
-    let media = match images {
-        None => media,
+    let seat_kept = match images {
+        None => None,
         Some(list) => {
             if !crate::media::seat_rate_take(&s.key, list.len(), std::time::Instant::now()) {
                 return crate::media::seat_images_refused("image_rate");
@@ -1068,6 +1068,7 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             }
         }
     };
+    let media = seat_kept.clone().or(media);
     if let Some(ids) = &media {
         post_item.insert("media".into(), json!(ids));
         // b58db 12-16: each picture's kind, length and size, so the page lays it out before
@@ -1084,6 +1085,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     let mut deliveries = Vec::new();
     for seat in &to {
         let Ok(id) = crate::sessions::new_id("q_") else {
+            if let Some(ids) = seat_kept.clone() {
+                crate::media::forget_seat_images(&st, ids).await;
+            }
             return internal("no message id");
         };
         let mode = metas
@@ -1139,12 +1143,26 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
                     d.len = i64::try_from(words.len()).unwrap_or(i64::MAX);
                     d.body = Some(words);
                 }
-                Err(code) => return crate::media::attach_refused(code),
+                Err(code) => {
+                    // afb95 r0 M3: no post, so none of the seat's pictures stays
+                    if let Some(ids) = seat_kept.clone() {
+                        crate::media::forget_seat_images(&st, ids).await;
+                    }
+                    return crate::media::attach_refused(code);
+                }
             }
         }
     }
     let (db, p2, d2) = (st.messages.clone(), post.clone(), deliveries.clone());
-    let (post, fresh) = match blocking(move || db.post_insert(p2, d2)).await {
+    let inserted = blocking(move || db.post_insert(p2, d2)).await;
+    // a post not written, or one written before (its idem_key again): the seat's pictures kept
+    // for this one are on no post and go (afb95 r0 M3)
+    if !matches!(inserted, Some(Inserted::New)) {
+        if let Some(ids) = seat_kept {
+            crate::media::forget_seat_images(&st, ids).await;
+        }
+    }
+    let (post, fresh) = match inserted {
         Some(Inserted::New) => (post, true),
         Some(Inserted::Existing(r)) => (*r, false),
         None => return internal("post not written"),
