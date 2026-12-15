@@ -13397,6 +13397,16 @@ lateChecks.push((async () => {
   ok(ws.includes("[['ai', 'AI'], ['proj', '專案'], ['sched', '排程']]") && ws.includes("data-npproj=\"${esc(n.id)}\"") && ws.includes("AI 排程:即將開放"), 'reason: np_left_tabs');
   // 「+ AI 夥伴」在專案 / AI / 設定頁也要開得出視窗(真的開席走這個視窗)
   { const f = ws.slice(ws.indexOf('  function newUiHtml('), ws.indexOf('  function render()')); ok(/const addDlg = S\.add && tab !== 'talk' \? guideDim\(addHtml\(\)\) : '';/.test(f) && f.includes('<main class="np-body">${addDlg}'), 'reason: np_add_dialog_hidden'); }
+  // 9ad07 12-15(pv22b):新外框的設定頁看得到「外掛」(多帳號接力的開關)和「AI 登入」(各家「+ 加帳號」),加 API Key 走得到
+  { const f = ws.slice(ws.indexOf('  function npAcctHtml() {'), ws.indexOf('  // 39ac5 12-15:新外框(專案 / AI / 共同對話 / 設定)的四語'));
+    const ctx = { document: { documentElement: { getAttribute: () => 'dark' } }, npIdleGet: () => 0, langSel: () => '',
+      pluginsHtml: () => '<b>多帳號接力</b><button data-plgon="account-relay">打開</button>', aiLoginHtml: () => '<button data-aradd="claude">+ 加帳號</button>' };
+    vm.createContext(ctx); vm.runInContext(f + '\nthis.out = npSetHtml();', ctx);
+    ok(ctx.out.includes('<h2>AI 帳號與外掛</h2>') && ctx.out.includes('多帳號接力') && ctx.out.includes('data-aradd="claude"') && ctx.out.indexOf('AI 帳號與外掛') < ctx.out.indexOf('聯絡與待審'), 'reason: np_set_no_accounts');
+    // 一塊畫壞只壞那一塊:外掛區丟例外,AI 登入區照樣在
+    ctx.pluginsHtml = () => { throw new Error('x'); }; ctx.out = ''; let threw = '';
+    try { vm.runInContext('this.out = npSetHtml();', ctx); } catch (e) { threw = String(e); }
+    ok(!threw && ctx.out.includes('外掛區畫不出來') && ctx.out.includes('data-aradd="claude"'), 'reason: np_set_accounts_one_breaks_all ' + threw); }
 }
 // r40 外框(39ac5 12-15,DESIGN-r40b-port r0;r40-split.mjs 從 r40b 拆出來):CSP 下要能跑、假資料拿乾淨、「還沒接上」只登記在一張表
 {

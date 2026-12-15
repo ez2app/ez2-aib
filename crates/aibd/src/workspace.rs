@@ -469,6 +469,12 @@ pub fn version_body_with(
             // W6)", never left out; "on" where it opens now
             "host_mode": host_mode_here(),
             "routes": crate::guard::ROUTES,
+            // R2 (DESIGN-r2-output-bytes §3): a session's output read takes `max_bytes`; a page
+            // that does not see this reads as before
+            "output_max_bytes": true,
+            // DESIGN-seat-plugin-skills r1 (9ad07 12-15): a claude seat this aibd starts is given
+            // the skills turned on, as plugins; the page's Skill words say so only when this is here
+            "seat_plugins": true,
             // 1a93b GAP §8: the act types a confirmed page may send (crate::seat_input::PAGE_ACTS)
             "acts": crate::seat_input::page_acts(),
             // DESIGN-sandboxnet 16.2: per provider and mode, enforced / hint / off; the page

@@ -1188,6 +1188,8 @@ fn spawn(
         .create(true)
         .append(true)
         .open(dir.join("aibd.log"))?;
+    // 用量上限 §3 (afb95 r1): this aibd's OAuth accounts, as a snapshot only the preview reads
+    let accounts = crate::account_relay::hand_accounts(&data);
     let mut cmd = Command::new(bin);
     cmd.env_clear()
         .envs(preview_env(std::env::vars(), dir))
@@ -1203,6 +1205,9 @@ fn spawn(
         .stderr(log);
     if let Some((k, v)) = cards_env(PARENT_CARDS.get().and_then(Option::as_deref)) {
         cmd.env(k, v);
+    }
+    if let Some(p) = accounts {
+        cmd.env(crate::account_relay::ENV_PARENT_ACCOUNTS, p);
     }
     if let Some((k, v)) = brain_root_env(&crate::registry::brain_root(|k| std::env::var(k).ok())) {
         cmd.env(k, v);
