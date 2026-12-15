@@ -91,7 +91,7 @@ fn bad(message: &str) -> Response {
     refuse(StatusCode::BAD_REQUEST, "invalid_request", message)
 }
 
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -272,7 +272,7 @@ pub fn unreachable(sender_safe: bool, to_mode: Option<&str>) -> Option<&'static 
     (sender_safe && to_mode == Some("dgrs")).then_some("safe_cannot_send_to_dgrs")
 }
 
-fn digest(t: &str) -> String {
+pub(crate) fn digest(t: &str) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(t.as_bytes())
         .iter()

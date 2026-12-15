@@ -264,6 +264,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::threads::SEND,
     crate::threads::READ,
     crate::threads::REACT,
+    crate::threads_council::ACT,
     crate::nodes::ADD,
     crate::nodes::SET,
     crate::nav_folders::GET,
@@ -2539,6 +2540,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::threads::REACT) => {
             return crate::threads::react_as(st, crate::threads::page_sender(&page).await, body).await
         }
+        // r40 遇事不決 (DESIGN-r40-chat-backend §4): a council from a thread, the built-in page only
+        Some(crate::threads_council::ACT) => return crate::threads_council::act(st, page, body).await,
         // 分類夾 r2 §2 (afb95 L2): the person's folders, from the built-in page only; whether a
         // user folder page may have them is afb95's to rule, refused until then
         Some(

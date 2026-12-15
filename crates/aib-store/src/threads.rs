@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS read_moves (
 );
 CREATE INDEX IF NOT EXISTS read_moves_t ON read_moves (thread_id, reader, pos);
 CREATE INDEX IF NOT EXISTS read_moves_at ON read_moves (at_unix);
+CREATE TABLE IF NOT EXISTS thread_councils (
+    council   TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    ask_post  TEXT NOT NULL,
+    at        TEXT NOT NULL
+);
 ";
 
 /// One reaction on a post (r40 表情, DESIGN-r40-chat-backend-18992-1215 §2): who put which emoji
@@ -521,12 +527,15 @@ impl MessageDb {
         Ok(out)
     }
 
-    /// `(created_unix, sender_kind)` of the last `n` posts, newest first (the thread's pace).
+    /// `(created_unix, sender_kind)` of the last `n` posts, newest first (the thread's pace). The
+    /// posts aibd puts back from a council (`auto: council`, r40 §4) are not counted: the person
+    /// asked for them with one button; a seat cannot write `auto`.
     pub fn recent_posts(&self, thread_id: &str, n: u32) -> Result<Vec<(i64, String)>> {
         let c = self.read()?;
         let mut st = c.prepare(
             "SELECT created_unix, coalesce(json_extract(item, '$.sender_kind'), '')
              FROM messages WHERE thread_id = ?1 AND to_key = ?1
+             AND coalesce(json_extract(item, '$.auto'), '') != 'council'
              ORDER BY rowid DESC LIMIT ?2",
         )?;
         let rows = st.query_map(params![thread_id, i64::from(n)], |r| {
@@ -918,6 +927,43 @@ impl MessageDb {
             tx.commit()?;
             Ok(())
         })
+    }
+
+    /// r40 遇事不決 (DESIGN-r40-chat-backend-18992-1215 §4): a council opened from a thread, and
+    /// the post that asked it there. Written once (the first link stays).
+    pub fn council_link(
+        &self,
+        council: &str,
+        thread_id: &str,
+        ask_post: &str,
+        at: &str,
+    ) -> Result<()> {
+        let (c, t, p, a) = (
+            council.to_string(),
+            thread_id.to_string(),
+            ask_post.to_string(),
+            at.to_string(),
+        );
+        self.write(move |db| {
+            db.execute(
+                "INSERT OR IGNORE INTO thread_councils (council, thread_id, ask_post, at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![c, t, p, a],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The thread a council was opened from and its asking post; none for a council opened
+    /// anywhere else.
+    pub fn council_thread(&self, council: &str) -> Result<Option<(String, String)>> {
+        let c = self.read()?;
+        Ok(c.query_row(
+            "SELECT thread_id, ask_post FROM thread_councils WHERE council = ?1",
+            params![council],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
     }
 
     /// Every kept move of a thread: (reader, pos, at), oldest first.

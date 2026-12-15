@@ -295,6 +295,7 @@ pub mod test_host_web;
 mod test_script;
 pub mod thermal;
 pub mod threads;
+pub mod threads_council;
 pub mod time_saved;
 pub mod timers;
 pub mod token;
