@@ -14497,6 +14497,17 @@ lateChecks.push((async () => {
   calls.length = 1;
   await A._enGo(R[1]);
   ok(calls[1] === 'acct_enable {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已重新啟用 Claude「公司 Key」'), 'reason: r40_acct_enable_flow ' + JSON.stringify(calls));
+  // 重新整理後的「還有測試機被拿著」(18992 d6151f7da9 acct_list lease_left ["seat_…"] / null):再對 /api/v1/hosts,只列還對得上的;沒有這欄 = 不顯示;「知道了」之後這一頁不再列
+  { const mk = (lease, hl) => { const c = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, Set, document: { getElementById: () => box, querySelector: () => null, addEventListener: () => {} } }; vm.createContext(c); vm.runInContext(ac, c);
+      const B = c.window.r40acct; let gets = 0;
+      B.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', usage: [], disabled_at: 1, lease_left: lease }, { id: 'claude:k', method: 'api_key', usage: [], lease_left: null }] }] } : {}),
+        get: async (p) => { gets++; return p === '/api/v1/hosts' ? { hosts: hl } : {}; } });
+      return { B, gets: () => gets }; };
+    const HL = [{ name: 'mac-a', state: 'busy', seat: 'ab12c' }, { name: 'lin-b', state: 'free', seat: null }];
+    const x1 = mk(['seat_ab12c0000000000', 'seat_qq77z0000000000'], HL), x2 = mk(null, HL), x3 = mk(['seat_ab12c0000000000'], [{ name: 'mac-a', state: 'free', seat: null }]);
+    await new Promise((r) => setTimeout(r, 10));
+    const b1 = x1.B.body() || '', b2 = x2.B.body() || '', b3 = x3.B.body() || '';
+    ok(b1.includes('<b>還有測試機被拿著</b><div>@ab12c 手上有測試機「mac-a」,請人看</div>') && !b1.includes('@qq77z') && !b2.includes('還有測試機被拿著') && x2.gets() === 0 && !b3.includes('還有測試機被拿著') && ac.includes("else if (g.hasAttribute('data-r40leaseok')) { for (const l of ST.lease) ST.leaseOk.add(l); ST.lease = []; repaint(); }") && ac.includes('.filter((l) => l && !ST.leaseOk.has(l));'), 'reason: r40_acct_lease_after_reload ' + b1.slice(-300)); }
 })());
 // 順序就是唯一規則(Andy 12-15,9ad07 轉;18992 拿掉 acct_keys_first 與自動提升 / 收回):r40 AI 登入不再有 Key 優先開關、確認窗、「把 Key 排到前面」;
 // limited_until 還沒到的那組 = 到上限(含 regain 到 2027-01-01),aibd 的 state 還寫 ok 也一樣(r40 寫用完了 · 何時恢復,舊頁不寫待命、不當下一個 / 使用中)

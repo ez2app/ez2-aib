@@ -418,3 +418,7 @@ k r40/widgets/stuck-alert/stuck-alert.js "const off2 = ctx.minute(run);" "const 
 k r40/widgets/r40-badge.js "if (e.innerHTML !== h) { e.innerHTML = h; n++; }" "{ e.innerHTML = h; n++; }"
 # CK209 第三方也能掛 seat-badge(r40_badge_frame;r5 只給第一方)
 k r40/widgets/r40-badge.js "if (!d || !BUILTIN.includes(d.id) || d.slot !== 'seat-badge'" "if (!d || d.slot !== 'seat-badge'"
+# CK210 重新整理後不讀 acct_list 的 lease_left(r40_acct_lease_after_reload;18992 d6151f7da9)
+k r40/r40-acct.js "if (a && Array.isArray(a.lease_left)) for" "if (a && Array.isArray(a.lease_left_x)) for"
+# CK211 lease_left 的席對不到測試機也列(r40_acct_lease_after_reload;對不到就不顯示)
+k r40/r40-acct.js "return h.length ? leaseLine(x, h) : '';" "return leaseLine(x, h);"

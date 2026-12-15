@@ -54,7 +54,7 @@
     return L;
   }
 
-  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, msg: '', rows: [], lease: [] }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
+  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, msg: '', rows: [], lease: [], leaseOk: new Set() }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
   // 「+ 登入另一個帳號」:API Key 與 OAuth 都接 acct_add(本人驗證走 r40-owner.js)
   const lbAddTodo = '<button type="button" class="add" data-r40acadd>+ 登入另一個帳號</button>';
   const RLB = 'background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline';
@@ -81,6 +81,18 @@
     catch (e) { const c = (e && e.code) || ''; ST.err = /unknown|not_found|HTTP 404/.test(c) ? 'old' : c || '連不上'; }
     ST.busy = false; ST.at = Date.now();
     repaint();
+    leaseFromBook();
+  }
+  // 重新整理後:acct_list 每個帳號的 lease_left ["seat_…"](18992 d6151f7da9;只記停用那一刻還拿著測試機的席，重新啟用就消失)
+  // 再用 /api/v1/hosts 即時對一次，只列現在還對得上的;沒有這欄 / null / 對不到 = 不顯示。按過「知道了」的這一頁不再列
+  async function leaseFromBook() {
+    if (!ST.d || ST.lease.length || !ST.get) return;
+    const want = [];
+    for (const P of ST.d.providers) for (const a of (P && Array.isArray(P.accounts) ? P.accounts : [])) if (a && Array.isArray(a.lease_left)) for (const x of a.lease_left) if (typeof x === 'string' && x && !want.includes(x)) want.push(x);
+    if (!want.length) return;
+    const hosts = await ST.get('/api/v1/hosts').then((r) => (Array.isArray(r && r.hosts) ? r.hosts : []), () => []);
+    const L = want.map((x) => { const h = hostsOn(hosts, x); return h.length ? leaseLine(x, h) : ''; }).filter((l) => l && !ST.leaseOk.has(l));
+    if (L.length && !ST.lease.length) { ST.lease = L; repaint(); }
   }
   // 面板開著才重畫面板內容(shell.js 的 #lbp .pb;跟佈景那頁一樣的重畫法)
   function repaint() {
@@ -285,13 +297,14 @@
   // 停完的每一席:接續了 / 沒接續(aibd 的 said)/ 有勾接續但手上有測試機 / 手上有測試機(哪一台,讀 /api/v1/hosts 的 seat:去掉 seat_ 後兩邊互比開頭,18992 12-16)
   async function dzAfter(seats) {
     const left = seats.filter((x) => x && x.lease_left), hosts = left.length && ST.get ? await ST.get('/api/v1/hosts').then((r) => (Array.isArray(r && r.hosts) ? r.hosts : []), () => []) : [];
-    const bare = (v) => String(v || '').replace(/^seat_/, '');
-    const on = (s) => { const k = bare(s); return hosts.filter((h) => { const o = h && bare(h.seat); return o && k && (o.startsWith(k) || k.startsWith(o)); }).map((h) => String(h.name || h.id || '')).filter(Boolean); };
     const lines = seats.map((x) => { const w = x.rejoined ? '已換下一個帳號接續' : x.rejoin_failed === 'lease_held' ? '有勾接續,但它手上有測試機,要先由人放掉才接' : x.rejoin_failed === 'stopped_for_disabled_account' ? '帳號停用,等換帳號' : String(x.said || '') || (x.stopped ? '帳號停用,等換帳號' : '');
       return sc(x.seat) + (w ? ':' + w : ''); });
-    ST.lease = left.map((x) => { const h = on(x.seat); return sc(x.seat) + ' 手上有測試機' + (h.length ? '「' + h.join('」「') + '」' : '') + ',請人看'; });
+    ST.lease = left.map((x) => leaseLine(x.seat, hostsOn(hosts, x.seat)));
     return lines;
   }
+  const bare = (v) => String(v || '').replace(/^seat_/, '');
+  const hostsOn = (hosts, s) => { const k = bare(s); return hosts.filter((h) => { const o = h && bare(h.seat); return o && k && (o.startsWith(k) || k.startsWith(o)); }).map((h) => String(h.name || h.id || '')).filter(Boolean); };
+  const leaseLine = (seat, h) => sc(seat) + ' 手上有測試機' + (h.length ? '「' + h.join('」「') + '」' : '') + ',請人看';
   async function dzGo() {
     const z = dzAt; if (!z || z.loading || z.err) return;
     dzAt = null; dzShut();
@@ -320,7 +333,7 @@
     if (!g) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (g.hasAttribute('data-r40dis')) dzAsk(ST.rows[+g.dataset.r40dis]);
-    else if (g.hasAttribute('data-r40leaseok')) { ST.lease = []; repaint(); }
+    else if (g.hasAttribute('data-r40leaseok')) { for (const l of ST.lease) ST.leaseOk.add(l); ST.lease = []; repaint(); }
     else if (g.hasAttribute('data-r40en')) enGo(ST.rows[+g.dataset.r40en]);
     else if (g.hasAttribute('data-r40dzno')) { dzAt = null; dzShut(); }
     else dzGo();
