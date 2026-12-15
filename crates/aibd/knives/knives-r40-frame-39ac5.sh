@@ -20,7 +20,7 @@ fr '            .header(header::X_FRAME_OPTIONS, "DENY");' \
    user_r40_chat_is_not_framed FR2
 # FR3 內建分支沒改(M2 b)
 fr '        let (csp, xfo) = html_policy(a.path);' \
-   '        let (csp, xfo) = (PAGE_CSP, "DENY"); // knife' \
+   '        let (csp, xfo) = { let _ = html_policy(a.path); (PAGE_CSP, "DENY") }; // knife' \
    builtin_inner_pages_are_framed_by_self_only FR3
 # FR4 web-live 分支沒改(M2 b;要 --features web-live)
 frl '        let (csp, policy_xfo) = html_policy(a.path);' \

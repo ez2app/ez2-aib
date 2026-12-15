@@ -759,6 +759,8 @@ mod frame_tests {
                 (FRAME_CSP.to_owned(), "SAMEORIGIN".to_owned()),
                 "{p}"
             );
+            // 001c4 FR7:守的就是這幾個字,不只跟常數比(常數被改,上面那條跟著變)
+            assert!(policy(&r).0.ends_with("frame-ancestors 'self'"), "{p}");
         }
     }
 
