@@ -59,6 +59,11 @@ for (const [name, f] of JS) {
     s = once(s, "if(SE.some((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)))return false;", "if(SE.some((s)=>v.includes('@'+s.n)||v.includes('@'+s.id)||v.includes('@seat_'+s.id)))return false;", 'C13');
     // C14(9ad07 12-15):表情照 r40b 畫(☺ 表情、選單八個),aibd 還沒有 reaction ⇒ 選了不假裝按到,提示列說還沒接上(後端 thread_react 做好再換)
     s = once(s, "function react(b){const v=b.dataset.gzrx,", "function react(b){card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}const v=b.dataset.gzrx,", 'C14');
+    // C15(b58db GAP 第 5 列):三個點只在那一席「這一回合在跑」時出現(aibd GET usage 的 turn_started_at,r40-chat-data.js 給 window.__turn),
+    // 字用 seat_now 的 item,秒數從回合開始算;讀不到 usage(舊 aibd)⇒ __turn = null,照舊用 /now
+    s = once(s, "function typing(){const L=Object.entries(ACT).filter(([id])=>seat(id));", "function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id)).map((id)=>[id,{l:(ACT[id]&&ACT[id].l)||'想與回覆',at:TU[id]}]):Object.entries(ACT).filter(([id])=>seat(id));", 'C15a');
+    s = once(s, "const a=ACT[x.dataset.ty],s=a?", "const a=TU?{at:TU[x.dataset.ty]}:ACT[x.dataset.ty],s=a&&a.at?", 'C15b');
+    s = once(s, "if(typ.firstChild||Object.keys(ACT).length)typing()", "if(typ.firstChild||Object.keys(window.__turn||ACT).length)typing()", 'C15c');
     s = once(s, "return false;window.__say(v,[]);", "return false;{const why=window.__atBad&&window.__atBad(v);if(why){window.__wsSay&&window.__wsSay(why,'err');return true}}window.__say(v,[]);", 'C12');
   }
   if (name === 'chat-flow.js') s = once(s, 'f.srcdoc=window.__FLOW;', "f.src='flow.html';", 'C6');

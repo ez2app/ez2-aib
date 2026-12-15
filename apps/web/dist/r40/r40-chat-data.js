@@ -23,7 +23,7 @@
     if (body) h['Content-Type'] = 'application/json';
     const r = await fetch(path, { method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(j.code || ('HTTP ' + r.status)); e.code = j.code; throw e; }
+    if (!r.ok) { const e = new Error(j.code || ('HTTP ' + r.status)); e.code = j.code; e.status = r.status; throw e; }
     return j;
   }
   const act = (b) => api('POST', '/api/v1/act', b);
@@ -94,6 +94,19 @@
     (tid ? Promise.resolve() : openThread(SE)).then(() => { b.thread_id = tid; return act(b); })
       .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡', ''); }, (e) => { say(); wsSay('沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
   };
+
+  /* 正在打字:GET /api/v1/usage 每列有 turn_started_at(回合中 = 時間,結束 = null;ws.js turnOf 也以它為準)。
+     每席取最新一場;chat-group40 C15 只畫這裡有的席。讀不到(舊 aibd)⇒ null,退回 /now */
+  window.__turn = {};
+  async function turns() {
+    try {
+      const u = await api('GET', '/api/v1/usage'), last = {}, T = {};
+      for (const r of (u && u.usage) || []) { const c = code(r.seat_id); if (!last[c] || String(r.at) > String(last[c].at)) last[c] = r; }
+      for (const [c, r] of Object.entries(last)) if (r.turn_started_at) T[c] = Date.parse(r.turn_started_at) || Date.now();
+      window.__turn = T;
+    } catch (e) { if (e && (e.status === 404 || e.status === 405)) window.__turn = null; }
+  }
+  turns(); setInterval(turns, 3000);
 
   /* ---------- 框線曲線:GET /api/v1/host 只有「現在」的記憶體、空間(MAP K10) ----------
      chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。

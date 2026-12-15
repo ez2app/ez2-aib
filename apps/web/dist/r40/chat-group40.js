@@ -54,9 +54,9 @@ function draw(){const near=atEnd(),rows=[];let p=null,d='';
  for(const x of QA('.gz-x',list)){const b=x.nextElementSibling,h=x.scrollHeight-x.clientHeight>4||x.classList.contains('all');if(b.hidden===h)b.hidden=!h}
  if(near&&stick)end();bars()}
 const ready0=performance.now();let ready=false;setTimeout(()=>{ready=true},600);
-function typing(){const L=Object.entries(ACT).filter(([id])=>seat(id));const near=atEnd(),now=Date.now();
+function typing(){const TU=window.__turn,L=TU?Object.keys(TU).filter((id)=>seat(id)).map((id)=>[id,{l:(ACT[id]&&ACT[id].l)||'想與回覆',at:TU[id]}]):Object.entries(ACT).filter(([id])=>seat(id));const near=atEnd(),now=Date.now();
  const k=L.map(([id,a])=>id+a.l).join();if(typ.dataset.k!==k){typ.dataset.k=k;typ.innerHTML=L.map(([id,a])=>`<div class="gz-ty" data-ty="${E(id)}">${av(id)}<div><div class="gz-n" data-st="--c:${col(id)}">${E(name(id))}</div><div class="gz-r"><span class="gz-dots" aria-label="正在回話"><i></i><i></i><i></i></span><span class="gz-do">${E(a.l)}<time></time></span></div></div></div>`).join('')}
- for(const x of QA('.gz-ty',typ)){const a=ACT[x.dataset.ty],s=a?Math.floor((now-a.at)/1000):0,t=s>=2?` · ${s<60?s+' 秒':Math.floor(s/60)+' 分鐘'}`:'',y=Q('time',x);if(y.textContent!==t)y.textContent=t}
+ for(const x of QA('.gz-ty',typ)){const a=TU?{at:TU[x.dataset.ty]}:ACT[x.dataset.ty],s=a&&a.at?Math.floor((now-a.at)/1000):0,t=s>=2?` · ${s<60?s+' 秒':Math.floor(s/60)+' 分鐘'}`:'',y=Q('time',x);if(y.textContent!==t)y.textContent=t}
  if(near&&stick)end()}
 let mine=0;const atEnd=()=>box.scrollHeight-box.scrollTop-box.clientHeight<60,end=()=>{if(up()){stick=false;return}go()},go=()=>{box.scrollTop=box.scrollHeight;mine=box.scrollTop},up=()=>box.isConnected&&stick&&box.clientHeight>0&&mine-box.scrollTop>8&&box.scrollHeight-box.clientHeight-box.scrollTop>8&&box.scrollHeight-box.clientHeight>=mine-8;
 /* 說完、整則在上框線以上的,停下來才收;收的時候盯住第一則看得見的,畫面不跳 */
@@ -147,5 +147,5 @@ window.__grp={box,dn,rep,changed(isNew,me){if(isNew){if(me){stick=true;go()}else
   const y=hole.offsetTop+hole.offsetHeight-44+'px';if(dn.style.top!==y)dn.style.top=y;bars()},
  resized(){sit();if(stick)end();bars()},state:()=>({off:[...off],pin:[...pin],shut:[...shut],auto})};
 new ResizeObserver(()=>window.__grp.resized()).observe(hole);
-draw();setInterval(()=>{if(typ.firstChild||Object.keys(ACT).length)typing()},500);
+draw();setInterval(()=>{if(typ.firstChild||Object.keys(window.__turn||ACT).length)typing()},500);
 })();
