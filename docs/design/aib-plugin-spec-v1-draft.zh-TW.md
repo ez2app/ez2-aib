@@ -1,6 +1,8 @@
-# AIB 外掛規格 v1(草稿 r2)
+# AIB 外掛規格 v1(草稿 r3)
 
-狀態：草稿 r2(照 9ad07 r1 審稿 8 點與 §9 決定改);第 4 節(權限)送 afb95 審。還沒有寫任何程式。
+狀態：草稿 r3(照 afb95 權限段審稿 4 M + 6 N 改,pending/REVIEW-plugin-spec-v1-r2-perm-afb95-1215.md sha256 8ba97304…);第三方相關的碼(iframe 外框、`/plugins/<id>/w/` 路由、授權紀錄)照 r3 寫。主機外掛(第一方)的後端已開工。
+
+**r3 改了什麼**(afb95 審稿):M1 `net: []` / CSP 改寫成「提示」,防線是 `data` 宣告 + 安裝窗明講「可能被送到網路上」;M2 外框改用 MessageChannel 握手、之後只認那條 port,第二次 load 就收掉;M3 選**甲**:第三方授權紀錄用 se-sign 簽,驗不過 ⇒ 列出不跑 `grant_unsigned`;`owner_when` 的值在用的那一刻再驗;M4 路由逐檔核簽過的 `files` 表;Q1 第一方三條件寫進 §6;Q3 路徑規則寫進 2.2;N1–N6 照改。
 
 **r2 改了什麼**(9ad07 q_65b9ebef02b2ef72):① v1 第三方只能做 widget(iframe),service / bundle 只給第一方,背景子程式協定搬到附錄 A 標 v2;② 要本人驗證的設定一律 `owner_when`;③ 主機外掛不先宣告 `files.delete.listed`;④ 加 `"default": "auto"` 與舊版的退法;⑤ settings.json / store.json 拆開;⑥ 簽章用 RFC 8785 JCS;⑦ 第三方 iframe 的 CSP 由 aibd 專門路由的回應 header 送;⑧ 第一方超預算只降頻、不自動停用;§9 改成已定。
 寫的人:18992。日期:2026-12-15。
@@ -92,8 +94,13 @@ v1 的決定:
 - `mount` 必須在 50 ms 內回來;丟例外 ⇒ 該格不出現、記一筆 `plugin.mount_failed {id, slot}`、不重試到下次載入。
 - `unmount` 之後外掛對 `ctx` 的任何呼叫都被忽略。
 - 第一方(同源):照 r40 現有的 `reg({id, title, icon, mount, warn, has})`,`mount` 多收一個 `ctx`。
-- 第三方:`<iframe sandbox="allow-scripts">`,**沒有 allow-same-origin**(DESIGN-resource-budget §20.2);`ctx` 是外框用 postMessage 做的同一組介面。外框先核 `event.source === 那個 iframe 的 contentWindow`,不看 origin(會是 "null")。
-- **CSP 從哪裡來**:iframe 的 `src` 一律是 aibd 專門的路由 `GET /plugins/<id>/w/<path>`(只送靜態檔;路徑正規化後還在 `<data>/plugins/<id>/w/` 裡、不跟連結、`..` 與編碼過的 `..` ⇒ 404)。CSP 由這支路由在**回應 header** 送,每個回應都帶:`Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; sandbox allow-scripts`。不用 srcdoc、不靠外掛檔裡的 meta(外掛改得到)。刀量的是這支路由實際送出的 header。
+- 第三方:`<iframe sandbox="allow-scripts">`,**沒有 allow-same-origin**(DESIGN-resource-budget §20.2);`ctx` 是外框用 postMessage 做的同一組介面。
+- **綁文件不綁視窗**(afb95 M2):只核 `event.source === contentWindow` 綁不住,iframe 換頁後 WindowProxy 不變。改成:iframe 第一次 `load` 後,外框 `new MessageChannel()`,用 `postMessage({aib:"hello"}, "*", [port2])` 把 port 交出去;之後外框**只認 port1 來的訊息**、資料流只從 port1 送,不再對 window 用 `'*'` 推任何東西。文件換掉,port 跟著沒了。外框聽 iframe 的 `load`:第一次之後再有 `load` ⇒ unmount、關 port、記 `plugin.navigated {id, slot}`、該格標「外掛換頁,已收掉」,到下次載入前不再開。這是縮小傷害,不是防線(見 §4)。
+- **邊條**(N4):第三方的格子外框畫一條外掛蓋不到的「第三方:<名字>」邊條(在 iframe 外)。
+- **路由 `GET /plugins/<id>/w/<path>`**:iframe 的 `src` 一律走這支,只送靜態檔。
+  - **防線:逐檔核簽過的 `files` 表**(afb95 M4)。只送 `files` 表裡有的路徑;每次送之前算 sha256 跟簽過的值比。表外的路徑 ⇒ 404;內容不符 ⇒ 404 + 記 `plugin.file_changed {id, path}`,整個外掛停到重新驗證(`problem: "file_changed"`)。外掛夾使用者可寫、簽章只在安裝時核,所以每次送都要比。
+  - **第二層:路徑規則**(afb95 Q3)。`<id>` 先過 `[a-z0-9-]{1,64}`;百分比解碼剛好一次,解完還有 `%` ⇒ 404;逐段拒:空段、`.`、`..`、含 `\`、NUL、`:`(Windows ADS)、結尾是點或空白、Windows 保留名(CON、PRN、AUX、NUL、COM1–9、LPT1–9,不分大小寫、帶副檔名也算)、含 `~`(短檔名);不跟連結:dirfd + openat 逐段 `O_NOFOLLOW`(同 #965 做法),不用 canonicalize 後比字串;Windows 用 `FILE_FLAG_OPEN_REPARSE_POINT` 逐段核沒有 reparse 屬性(not_yet_windows_verified)。
+  - **回應 header**:`Content-Type` 照副檔名白名單(`.html .js .css .json .svg .png .webp .woff2`,其他 ⇒ 404);`X-Content-Type-Options: nosniff`;`Cache-Control: no-store`;CSP 每個回應都帶:`Content-Security-Policy: default-src 'none'; script-src <origin>/plugins/<id>/w/; style-src <origin>/plugins/<id>/w/; img-src <origin>/plugins/<id>/w/ data:; connect-src 'none'; frame-ancestors 'self'; sandbox allow-scripts`(N1:路徑比對,別的外掛的檔、aibd 自己的腳本都不放行;這支路由不轉址,路徑比對有效)。不用 srcdoc、不靠外掛檔裡的 meta。刀量的是這支路由實際送出的 header 與 404。
 
 ---
 
@@ -140,7 +147,7 @@ v1 的決定:
 
 ---
 
-## 4. 權限(之後送 afb95 審)
+## 4. 權限(afb95 r2 審過,r3 照改)
 
 ```json
 "permissions": {
@@ -153,13 +160,27 @@ v1 的決定:
 }
 ```
 - `acts`:能呼叫的動作。不在清單裡的 ⇒ 外框直接拒(第三方)。第一方的碼在倉裡審,這格是給人看、給刀核的。
-- **本人驗證**:任何 owner_ok 動作只走 AIB 自己的確認窗(系統指紋 / 密碼框)。外掛拿不到 ticket、不能代按、不能自己畫一個長得像的框(第三方在 iframe 裡,畫不到外框上)。
+- **防線與提示**(afb95 威脅表):
+  | 項目 | 等級 |
+  |---|---|
+  | 第三方拿不到頁面憑證 / 同源資料(不透明 origin) | 防線 |
+  | 第三方拿不到 ticket、不能代按 Touch ID(確認走系統窗,在瀏覽器外) | 防線 |
+  | 第三方叫不到清單外的 act | 防線(條件:2.2 的 MessageChannel) |
+  | `data` 宣告(給哪些資料流) | **真正的防線**:沒給的資料它碰不到 |
+  | `net: []` / CSP `connect-src 'none'` | **只是提示**:自己換頁、WebRTC、DNS 預取都擋不到 |
+  | 第一方的 `permissions` | 只是提示;防線是倉內審 + 發版簽章(§6) |
+  | 第三方授權紀錄 | 防線(條件:下面的 se-sign 簽章) |
+  | 簽章 + 內建信任金鑰 | 防線(條件:2.2 逐檔核、§6 金鑰只編進程式) |
+- **給了的資料都可能被送出去**(afb95 M1):第三方拿到的任何資料流,都要當成可能被送到網路上。所以 `data` 只給它真的要畫的;安裝 / 加權限的本人驗證窗由 aibd 寫「這個外掛看得到 <每一個資料流的白話名>,而且可能送到網路上」。
+- **本人驗證**:任何 owner_ok 動作只走 AIB 自己的確認窗(系統指紋 / 密碼框)。外掛拿不到 ticket、不能代按。AIB 的確認**永遠不在網頁裡要密碼**,只用系統窗(N4:第三方可能在 `panel` 裡畫一個假窗)。確認窗的字由 aibd 照 act 實際的 body 與登記表產生,寫外掛名(用「從哪裡找到」的身分),不收外掛送來的說明字;同一時間只開一個窗;被拒後同一外掛冷卻 60 s;ticket 綁 `(外掛 id, act, body 的 JCS 雜湊)`,外框重送時 body 不同 ⇒ 拒(N2)。
 - `hosts`:能讀哪幾類主機的資料。`lease` = aib-lease 的測試機;`managed` = 主機頁登記的(收回那批);`ez2:status` = Ez2 主機只有狀態。**外掛自己不開 ssh**:遠端只跑 aibd 內建、寫死的取樣指令。
-- `net`:v1 第三方一律空(CSP `connect-src 'none'`,由第 2.2 節那支路由的 header 實際送出);要網路的資料由 aibd 代拿、變成資料流。
-- `files`:v1 第三方一律空。v1 第三方沒有背景程式(第 3.3 節),所以這兩格對第三方是由 iframe 沙盒實際擋住,不是只寫在紙上。
+- `net`:v1 第三方一律空,CSP 送 `connect-src 'none'`;這擋得住 fetch / XHR / WebSocket,但擋不住換頁、WebRTC,所以是**提示**(見上表)。要網路的資料由 aibd 代拿、變成資料流。
+- `files`:v1 第三方一律空。v1 第三方沒有背景程式(第 3.3 節),碰不到檔案系統,這格由沙盒實際擋住。
 - 權限只宣告現在真的要用的;還沒做的功能(例如真的刪檔)等那一顆送審時再加,不提早宣告。
 - **瀏覽器儲存**:不准寫。第三方在不透明 origin,localStorage / IndexedDB / cookie 本來就拿不到;第一方也照這條,只用 `ctx.settings` / `ctx.store`(r40 小工具列要搬,見 3.4)。
-- 第三方安裝 / 打開 / 加權限都要本人驗證(現在 `plugin_set` 只有「內建頁才行」,沒有指紋:這是 v1 要補的)。
+- **第三方的授權紀錄要簽**(afb95 M3,選甲):開關檔 `switches.json` 同使用者 AI 寫得到,不算防線。第三方安裝 / 打開 / 加權限時,本人驗證通過後用 aib-sehelper `se-sign` 簽 `(name, version, 清單檔 JCS 雜湊, 授權的 permissions 的 JCS)`,存成 `<home>/state/aib-plugin/grants/<name>.json`。aibd 每次載入第三方外掛都驗這張;驗不過、沒有、對不上目前清單檔 ⇒ 列出、不跑、`problem: "grant_unsigned"`。只有 `switches.json` 說開、沒有簽過的紀錄 ⇒ 一樣不跑。關掉不用簽(降低能做的事)。
+- **升版**(N5):簽章對、permissions 沒變大 ⇒ 舊授權照用(紀錄裡的版本改由 aibd 再簽一次,不用本人);變大(任何新 act / data / hosts)⇒ 舊紀錄不算,本人重驗。降版要本人指名。
+- **`owner_when` 的值**:`settings.json` 裡的值 AI 改得到。v1 沒有真的刪檔;規則先寫定:用到 `owner_when` 的值的那一刻(例如真的刪)再要一次本人驗證,或照上面簽。細節留到真刪那顆送 afb95 審。
 
 ---
 
@@ -190,8 +211,8 @@ v1 的決定:
 | | 第一方 | 第三方 |
 |---|---|---|
 | 怎麼判定 | 在 `BUILTIN` 表 / 跟 aibd 一起出貨(從哪裡找到決定,不看檔案自稱) | 其他 |
-| 審核 | 倉內 PR,權限段送 afb95 | 上架前審清單檔與權限;程式碼只在 iframe 沙盒裡跑(v1 沒有第三方子程式) |
-| 簽章 | 跟 aibd 同一個簽章 | ed25519(收自 aib-ext)。被簽的位元組:把 `aib-plugin.json` 去掉 `signature` 欄後,照 **RFC 8785(JCS)** 正規化;`files{path:sha256}` 是這份清單檔裡的一個欄位,所以一起被簽。aibd 內建信任金鑰清單;簽章不對 ⇒ 不跑 |
+| 審核 | 倉內 PR,權限段送 afb95。第一方同源、`permissions` 沒有技術強制;可接受的三個條件(afb95 Q1):① 第一方的頁面碼一律從編進 aibd 的資源送(`build.rs` 嵌入 `apps/web/dist`),執行時不從任何使用者可寫的夾讀,`AIBD_WEB_DIST` 只在建置時有用;② `BUILTIN` 表寫死在程式裡,不從檔 / 環境變數加;③ 威脅表(§4)寫明第一方的 `permissions` 是提示 | 上架前審清單檔與權限;程式碼只在 iframe 沙盒裡跑(v1 沒有第三方子程式) |
+| 簽章 | 跟 aibd 同一個簽章 | ed25519(收自 aib-ext)。被簽的位元組:把 `aib-plugin.json` 去掉 `signature` 欄後,照 **RFC 8785(JCS)** 正規化;`files{path:sha256}` 是這份清單檔裡的一個欄位,所以一起被簽。aibd 內建信任金鑰清單,**只能編進程式**;沒有任何檔 / 環境變數 / 旗標能加金鑰或略過簽章(N3,紅線)。撤銷:撤銷清單(name + version 範圍 + 原因)跟 aibd 一起出貨,命中 ⇒ 列出不跑 `problem: "revoked"`。簽章不對 ⇒ 不跑 |
 | 安裝來源 | 隨 aibd | 市集 `aib-marketplace/v1`(現有:GitHub、sha256)+ 簽章。**v1 aibd 沒有開發模式**:未簽章的本機資料夾外掛只列出、不跑;開發者用 `aib-plugin-devhost`(第 7 節)試自己的小工具 |
 | 付費 | — | `paid: true` 照現有規則不跑,直到授權那一節定案 |
 
@@ -222,14 +243,14 @@ v1 的決定:
   "paid": false, "default": "auto", "compute_tier": null,
   "entry": {"web": "r40-host.js#aib-host", "service": "host-sampler"},
   "slots": [{"slot": "hostbar", "per": "host"}, {"slot": "panel", "for": "hostbar"}, {"slot": "rail", "opens": "page"}],
-  "permissions": {"acts": ["host_limits_get", "host_limits_set", "host_clean_plan"], "data": ["host.samples@1"], "hosts": ["lease", "managed", "ez2:status"], "net": [], "files": [], "words": ["hosts.read"]},
+  "permissions": {"acts": ["host_limits_get", "host_limits_set", "host_clean_plan"], "data": ["host.samples@1"], "hosts": ["lease", "managed", "ez2:status"], "net": [], "files": [], "words": ["hosts.read", "limits.write"]},
   "settings": {"low_free_gb": {"type": "int", "default": 25, "min": 5, "max": 500}, "on_low": {"type": "enum", "enum": ["warn", "auto_clean", "no_compile"], "default": "warn", "owner_when": "auto_clean"}}
 }
 ```
 - 預設開關(9ad07 定,`"default": "auto"`,只寫在內建表):這台已登記非本機主機(aib-lease 測試機或 managed 主機)⇒ 開;沒有 ⇒ 關。開關檔已有它的值就照使用者的。
 - 權限只宣告 v1 真的用的:`host_clean_plan` 只列不刪;真的刪檔那顆送 afb95 時再加 `files.delete.listed`。
 - 主機:aib-lease 測試機 + managed 主機全讀數;Ez2 主機只有狀態(面板寫「Ez2 主機只看狀態」)。「＋ 加主機」開主機整頁現有的新增流程。
-- 取樣器沿用連線:每台一條長住 ssh(系統 ssh 絕對路徑、BatchMode、不帶 agent、不轉發),遠端跑固定的讀行迴圈,aibd 每輪只寫一個字觸發;不靠 ControlMaster(Windows 沒有、host_ssh 刻意關)。
+- 取樣器沿用連線:每台一條長住 ssh(系統 ssh 絕對路徑、BatchMode、不帶 agent、不轉發),遠端跑固定的讀行迴圈,aibd 每輪只寫一個字觸發;不靠 ControlMaster(Windows 沒有、host_ssh 刻意關)。遠端指令是程式裡的常數,**不插入任何登記欄位的字**(名字、位址、使用者都只進 ssh 的參數,不進遠端指令);`words` 寫 `limits.write`,看的人才知道 `host_limits_set` 會改東西(N6)。
 - 讀數:macOS `sysctl` / `vm_stat` / `df` / `pmset -g therm`;Linux `/proc/stat`、`/proc/meminfo`、`df`;Windows 遠端 not_yet_windows_verified。
 - 門檻:`host_limits_set` 時由 aibd 把門檻寫進 aib-lease 自己的設定(跟 hosts 檔同處),aib-lease 讀不到用 15 G(9ad07 定第 4 點)。
 - 清理:`host_clean_plan` 只列(四類白名單:舊版 AI 工具、快取、跑完的編譯暫存、已交付打包檔;正在用的跳過);真的刪另一顆,送 afb95。
