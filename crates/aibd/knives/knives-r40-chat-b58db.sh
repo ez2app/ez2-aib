@@ -380,3 +380,7 @@ k r40/widgets/r40-slots.js "if (vis) w.t = setTimeout(() => beat(id), 40000);" "
 k r40/widgets/aib-host/aib-host.js "h.state === 'waiting' ? 'wait' : " ""
 # CK190 外掛權限字缺 hosts.read(plg_perm_four_lang)
 k ws.js "'hosts.read': '讀其他主機的狀態', " ""
+# CK191 要看一眼(🟠)的也預設勾(r40_space_local_panel)
+k r40/widgets/r40-space.js "if (x && x.id && !x.in_use && !x.done && lv(x.level) <= 2) S.pick[String(x.id)] = true;" "if (x && x.id && !x.in_use && !x.done && lv(x.level) <= 3) S.pick[String(x.id)] = true;"
+# CK192 不能清(🔴)的還能勾(r40_space_local_panel)
+k r40/widgets/r40-space.js "off = x.in_use || x.done || l === 4;" "off = x.in_use || x.done;"

@@ -14315,6 +14315,14 @@ lateChecks.push((async () => {
   // 外框 ctx:只准宣告過的動作 / 資料流;mount 丟例外或超過 50 ms 那一格不出現
   ok(sl.includes("if (!perm.includes(type)) return Promise.reject(Object.assign(new Error('not_permitted'), { code: 'not_permitted' }));") && sl.includes("if (!data.includes(name)) return Promise.reject(Object.assign(new Error('not_declared')")
     && sl.includes("if (typeof off !== 'function' || performance.now() - t0 > 50) {") && sl.includes('if (!HB.on()) {') && sl.includes("return !!(d && s && s.ok && pluginOn(d.id) && HB.keys.length);"), 'reason: r40_hostbar_ctx_rules');
+  // 上緣「空間」格的面板(本機;9ad07 q_838d 2):host_clean_plan {host:"local"} 只列;🟢🟡 預設勾、🟠 不預設、🔴 / 正在用不能勾;確認 = 磁碟清理的 clean_apply {ids}(本人驗證);不直接打 /api、不存瀏覽器
+  { const sp = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-space.js'), 'utf8'), wj2 = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.js'), 'utf8');
+    const bx = { window: {}, addEventListener: () => {}, document: { querySelector: () => null }, Math, Number, String, Array, Object, JSON, Set };
+    bx.window = bx; vm.createContext(bx); vm.runInContext(sp, bx); const X = bx.__r40Space;
+    ok(X && X._lv(1) === 1 && X._lv(9) === 3 && X._lv('x') === 3 && X._size(1610612736) === '1.5G' && X._size(5242880) === '5M' && X._size(null) === '—', 'reason: r40_space_levels');
+    ok(sp.includes("act('host_clean_plan', { host: 'local' })") && sp.includes("if (x && x.id && !x.in_use && !x.done && lv(x.level) <= 2) S.pick[String(x.id)] = true;") && sp.includes("off = x.in_use || x.done || l === 4;")
+      && sp.includes("act('clean_apply', { ids }") && sp.includes("act('host_limits_get', {})") && !/\bfetch\s*\(|\/api\/|localStorage|sessionStorage/.test(sp) && sp.includes('不管選哪一個,低於門檻時都會提醒你')
+      && wj2.includes("sp.src = 'widgets/r40-space.js';"), 'reason: r40_space_local_panel'); }
   // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
   { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
     const ks = Object.keys(P4['zh-TW'] || {}).sort().join();
