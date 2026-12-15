@@ -11438,6 +11438,19 @@ impl FlowDb {
         Ok(at)
     }
 
+    /// Every seat that filed a ticket on `project` (claimed, handed in, reviewed: an AI that
+    /// worked on it), once each with its last ticket's time, the latest first, then by seat
+    /// (39ac5 r40: the board's 「N 位 AI 做過」). The person's tickets are not a seat's.
+    pub fn seats_ever(&self, project: &str) -> Result<Vec<(String, String)>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT who, MAX(at) AS last FROM tickets WHERE project = ?1 AND who != ?2
+             GROUP BY who ORDER BY last DESC, who",
+        )?;
+        let rows = st.query_map(params![project, PERSON], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// When a step of any item of `project` last moved; none: no step yet (3.3.6 最後更新).
     pub fn last_step_at(&self, project: &str) -> Result<Option<String>> {
         let c = self.read()?;
