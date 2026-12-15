@@ -1474,6 +1474,8 @@ pub async fn list(
 }
 
 /// Each seat's `unread`: its messages to `page` (the person) not read yet; `0` when none.
+/// And its `inbox_open`: the letters to it not closed yet, as its seat_inbox lists them
+/// (DESIGN-seat-inbox-open 甲; 9ad07 12-15: the page said 0 with 27 open). The page's list only.
 pub fn with_unread(
     seats: &mut [serde_json::Value],
     facts: &[crate::contacts::CountFact],
@@ -1488,8 +1490,10 @@ pub fn with_unread(
             .get(&format!("seat:{id}"))
             .cloned()
             .unwrap_or_default();
+        let open = crate::contacts::open_for(&m, v["mode"].as_str());
         if let Some(o) = v.as_object_mut() {
             o.insert("unread".into(), serde_json::json!(m.unread));
+            o.insert("inbox_open".into(), serde_json::json!(open));
         }
     }
 }
@@ -6494,6 +6498,9 @@ mod tests {
         let fact = |from: &str, to: &str, status: &str| {
             let mut item = serde_json::Map::new();
             item.insert("status".into(), serde_json::json!(status));
+            if from.starts_with("human:") {
+                item.insert("sender_kind".into(), serde_json::json!("human"));
+            }
             aib_store::MessageFact {
                 from_key: from.into(),
                 to_key: to.into(),
@@ -6509,15 +6516,25 @@ mod tests {
             fact("seat:s1", me, "read"),
             fact("seat:s1", "human:00000000000000bb", "delivered"),
             fact(me, "seat:s1", "delivered"),
+            fact("seat:s2", "seat:s1", "read"),
+            fact("seat:s2", "seat:s1", "done"),
+            fact(me, "seat:s3", "read"),
+            fact("seat:s2", "seat:s3", "queued"),
         ];
         let mut v = vec![
-            serde_json::json!({"seat_id": "s1"}),
-            serde_json::json!({"seat_id": "s2"}),
+            serde_json::json!({"seat_id": "s1", "mode": "work"}),
+            serde_json::json!({"seat_id": "s2", "mode": "work"}),
+            serde_json::json!({"seat_id": "s3", "mode": "host"}),
         ];
         let facts: Vec<_> = msgs.iter().map(crate::contacts::CountFact::of).collect();
         with_unread(&mut v, &facts, me);
         assert_eq!(v[0]["unread"], 2, "reason: unread_not_counted");
         assert_eq!(v[1]["unread"], 0);
+        // DESIGN-seat-inbox-open 甲: the letters to the seat still open, read ones too
+        assert_eq!(v[0]["inbox_open"], 2, "reason: open_letters_not_counted");
+        assert_eq!(v[1]["inbox_open"], 0);
+        // a host seat's inbox lists the owner's alone
+        assert_eq!(v[2]["inbox_open"], 1, "reason: host_counts_other_mail");
     }
 
     #[test]
