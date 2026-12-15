@@ -310,7 +310,7 @@
     const skillHook = () => { if (!window.r40skill || typeof LBP !== 'object' || !LBP.skill || LBP.skill.__r40) return; const orig = LBP.skill.body; LBP.skill.body = () => { const h = window.r40skill.body(); return h == null ? orig() : h; }; LBP.skill.__r40 = 1; window.r40skill.init({ act, ver: () => api._ver }); };
     if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;
     // 左下「主機」:同上;LBP.host 整頁打開也用這一份
-    const hostHook = () => { if (!window.r40host || typeof LBP !== 'object' || !LBP.host || LBP.host.__r40) return; const orig = LBP.host.body; LBP.host.body = () => { const h = window.r40host.body(); return h == null ? orig() : h; }; LBP.host.__r40 = 1; window.r40host.init({ act, get, ver: () => api._ver }); };
+    const hostHook = () => { if (!window.r40host || typeof LBP !== 'object' || !LBP.host || LBP.host.__r40) return; const orig = LBP.host.body; LBP.host.body = () => { const h = window.r40host.body(); return h == null ? orig() : h; }; LBP.host.__r40 = 1; window.r40host.init({ act, get, ver: () => api._ver }); if (typeof lbFull === 'function' && !lbFull.__r40) { const of = lbFull; lbFull = function (k) { const r = of.apply(this, arguments); if (k === 'host') window.r40host.full(); return r; }; lbFull.__r40 = 1; } }; // 主機整頁:下面放 Ez2 主機那一盒(r40/ez2.html)
     if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;
     // 左上 AIB 的新版 / 升級窗:shell.js 的 upDlg 換成 r40-upd.js 的真流程;VN 是 shell 讀的同一個物件
     const updHook = () => { if (!window.r40upd || typeof upDlg !== 'function' || upDlg.__r40) return; upDlg = window.r40upd.dlg; upDlg.__r40 = 1; window.r40upd.init({ act, ver: () => api._ver, VN: api.VN }); };

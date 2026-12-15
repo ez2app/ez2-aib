@@ -6,6 +6,7 @@
 //   其他 AIB 主機 = GET /api/v1/hosts(空 / 有人在用 / 離線);Ez2 主機 = ez2_host_list(可用 / 過期 / 連不上 + 到期日)。
 // 動作:「檢查連線」= host_reach(同 ws.js hrCheck);「+ 新增一台主機」= ws.js 登記伺服器那張表(managed_host_add from manual,
 //   同 hsCheck 的擋法,本人驗證走 r40owner),外框用 r40b 的 sys 窗;登記好照 ws.js 給「授權行」可以複製(交給 AI 夥伴放上去)。
+//   Ez2 主機:面板一行「Ez2 主機 #代號 · 可用 / 過期」+「網站、用量、方案」打開整頁;整頁下面是 r40/ez2.html(ws.js 只畫 ezHtml,流程、驗證、確認字原樣)。
 //   每個網站「收回網站鑰匙」= ws.js hsSiteHtml / hsRemove(先問一次,managed_host_remove {id} 本人驗證;結果字、拒絕原因照 ws.js)。
 // 只重畫這一塊(#lbp / 整頁那一個的 .pb);shell.js(39ac5)不改:r40-data.js 把 LBP.host.body 換成這裡的 body。
 // 位址、使用者、金鑰都是使用者或那台主機給的字 ⇒ 一律 esc / .value。
@@ -56,6 +57,8 @@
     const [s, k] = siteSt(c);
     return `<span><span>${esc((c.source === 'site_live' ? '正式站 ' : '') + c.name)}${canTake() ? ` · <button type="button" data-r40hrdel="${esc(c.id)}" data-st="${LINK}">收回網站鑰匙</button>` : ''}</span><span class="st ${k}">${esc(s)}</span></span>`;
   }
+  // Ez2 主機:網站 / 用量 / 方案 / 配對 / 開站…都在整頁裡那一盒(ws.js 原樣,r40/ez2.html);面板這一行只放「打開」
+  const ezLink = (t) => (has('ez2_host_list') || has('ez2_host_add') ? `<span class="r40hezw"> · <button type="button" data-r40hez data-st="${LINK.replace('var(--red)', 'var(--gold)')}">${esc(t)}</button></span>` : '');
   const subHtml = (L) => (L.length ? `<div class="sub">${L.map(siteHtml).join('')}</div>` : '');
   const RM_WHY = { host_unknown: '找不到這台(可能別的分頁拿掉了)', remove_failed: '那台的夥伴登入行拿不掉;這台先別再交給別人,重按一次「收回」', site_no_jump: '這個網站找不到它的跳板主機,沒有動它', site_changed: '等本人確認的這段時間這台的紀錄變了,沒有動它;重按一次「收回」', host_key_unpinned: '這台或它的跳板沒有釘住主機金鑰,沒有動它', host_busy: '這台正在跑指令,先等跑完或收席再收回', no_partner_key: 'AIB 這裡沒有夥伴鑰匙,沒有東西可收回',
     ssh_words_unknown: '這版 ssh 的回應認不得,沒有動那台(用它的席已拿掉);要收乾淨請用開站工具刪站', remove_unverified: '連不進去,但沒能確認是不是收回生效,紀錄先留著;要收乾淨請用開站工具刪站(用它的席已拿掉)', site_key_still_opens: '拿掉之後這把鑰匙還開得了門,紀錄先留著;請用開站工具刪站(用它的席已拿掉)', remove_body: '送出的內容不對,重新讀過再收回', store: 'AIB 讀不到已交出的主機清單' }; // ws.js HS_WHY 收回那幾條
@@ -95,8 +98,9 @@
     for (const h of D.ez || []) {
       const gone = h.state === 'expired', noway = h.state === 'no_endpoint', d = typeof h.expires_at === 'number' ? new Date(h.expires_at * 1000) : null;
       if (gone || noway) down.push('Ez2 主機 #' + h.code);
-      out.push(it('Ez2 主機 #' + h.code, gone ? '✕ 過期了' : noway ? '✕ 連不上' : '● 可用', gone || noway ? 'bad' : 'ok', d ? (d.getMonth() + 1) + '/' + d.getDate() + ' 到期' : ''));
+      out.push(it('Ez2 主機 #' + h.code, gone ? '✕ 過期了' : noway ? '✕ 連不上' : '● 可用', gone || noway ? 'bad' : 'ok', '', `<small>${d ? (d.getMonth() + 1) + '/' + d.getDate() + ' 到期' : 'Ez2 主機'}${ezLink('網站、用量、方案')}</small>`));
     }
+    if (!(D.ez || []).length && has('ez2_host_add')) out.push(it('Ez2 主機', '', '', '', `<small>還沒有${ezLink('貼測試碼加一台')}</small>`));
     // 左下「主機」那顆的驚嘆號(shell.js lbDown 讀 LBH):換成真的連不上的那幾台;下次左欄重畫就出來
     try { if (typeof LBH !== 'undefined' && Array.isArray(LBH)) { LBH.length = 0; for (const n of down) LBH.push([n, '連不上', 'bad', '', []]); } } catch (e) { /* 沒有 LBH 就不標 */ }
     return out.join('');
@@ -116,10 +120,26 @@
   function repaint() {
     for (const p of document.querySelectorAll('#lbp.up, .lbfull')) {
       if (p.getAttribute('aria-label') !== '主機') continue;
-      const b = p.querySelector('.pb'), h = body();
+      const b = p.querySelector('[data-r40hb]') || p.querySelector('.pb'), h = body(); // 整頁有 Ez2 那一框時只換上面那一塊,框不重載
       if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
     }
   }
+  /* ---------- 整頁:上面是主機列,下面是 Ez2 主機那一盒(r40/ez2.html 跑 ws.js,只畫 ezHtml)---------- */
+  function full() {
+    if (!has('ez2_host_list') && !has('ez2_host_add')) return;
+    const p = document.querySelector('.lbfull[aria-label="主機"]'), b = p && p.querySelector('.pb'); if (!b || b.querySelector('[data-r40ezf]')) return;
+    const h = body(); if (h == null) return;
+    p.classList.add('r40ezon');
+    b.innerHTML = `<div class="r40hb" data-r40hb>${h}</div><iframe class="r40ezf" data-r40ezf title="Ez2 主機" src="ez2.html"></iframe>`;
+  }
+  // Ez2 那一框加了 / 拿掉一台 ⇒ 上面那幾列重讀(r40-ez.js 送 {r40ezlist})
+  if (typeof addEventListener === 'function') addEventListener('message', (e) => {
+    if (e.origin !== location.origin) return;
+    const f = document.querySelector('iframe[data-r40ezf]'); if (!f || e.source !== f.contentWindow || !e.data || e.data.r40ezlist !== 1) return;
+    load(true);
+  });
+  // 外框換深 / 淺色:Ez2 那一框跟著換(shell.js 只送給對話框)
+  if (typeof MutationObserver === 'function' && document.documentElement) new MutationObserver(() => { const f = document.querySelector('iframe[data-r40ezf]'); if (f && f.contentWindow) f.contentWindow.postMessage({ theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'gold' }, location.origin); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   async function check() {
     const G = ST.chk; if (G.busy || !has('host_reach')) return;
     G.busy = true; G.err = ''; repaint();
@@ -186,11 +206,12 @@
   }
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest && e.target.closest('[data-r40hadd],[data-r40hx],[data-r40hgo],[data-r40hchk],[data-r40hcopy],[data-r40hrdel],[data-r40hrno],[data-r40hrok]');
+    const t = e.target.closest && e.target.closest('[data-r40hadd],[data-r40hx],[data-r40hgo],[data-r40hchk],[data-r40hcopy],[data-r40hrdel],[data-r40hrno],[data-r40hrok],[data-r40hez]');
     if (!t) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (t.disabled) return;
-    if (t.hasAttribute('data-r40hrdel')) { ST.rdel = t.dataset.r40hrdel; ST.msg = ''; repaint(); const n = document.querySelector('[data-r40hrno]'); if (n) n.focus(); }
+    if (t.hasAttribute('data-r40hez')) { if (typeof lbFull === 'function') lbFull('host'); }
+    else if (t.hasAttribute('data-r40hrdel')) { ST.rdel = t.dataset.r40hrdel; ST.msg = ''; repaint(); const n = document.querySelector('[data-r40hrno]'); if (n) n.focus(); }
     else if (t.hasAttribute('data-r40hrno')) { ST.rdel = ''; repaint(); }
     else if (t.hasAttribute('data-r40hrok')) take(t.dataset.r40hrok);
     else if (t.hasAttribute('data-r40hadd')) { F.err = ''; fOpen(); }
@@ -203,7 +224,7 @@
 
   window.r40host = {
     init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = typeof o.ver === 'function' ? o.ver : null; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="主機"], .lbfull[aria-label="主機"]')) load(true); }, 30000); },
-    body, load, _st: ST, _step: step, _bad: fBad, _rows: rows, _check: check, _go: fGo, _F: () => F, _take: take, // ws-static 在 vm 裡實跑
+    body, load, _st: ST, _step: step, _bad: fBad, _rows: rows, _check: check, _go: fGo, _F: () => F, _take: take, full, // ws-static 在 vm 裡實跑
   };
   if (window.__r40hostHook) window.__r40hostHook();
 })();

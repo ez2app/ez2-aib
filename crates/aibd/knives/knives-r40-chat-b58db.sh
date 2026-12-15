@@ -272,3 +272,11 @@ k r40/r40-host.js "    if (ST.rdel === c.id) return" "    if (false) return"
 k r40/r40-host.js "const r = await window.r40owner.act('managed_host_remove', { id }," "const r = await window.r40owner.act('managed_host_remove', {},"
 # CK131 收回沒成功不照 ws.js 說原因(r40_host_take_why)
 k r40/r40-host.js "ST.msg = '沒有拿掉:' + ((window.r40owner.said(e)) || RM_WHY[c] || c || '連不上');" "ST.msg = '沒有拿掉:' + (c || '連不上');"
+# CK132 Ez2 主機那一行沒有打開整頁的鈕(r40_host_ez_full;9ad07 (6) 走 A)
+k r40/r40-host.js "const ezLink = (t) => (has('ez2_host_list') || has('ez2_host_add') ?" "const ezLink = (t) => (false ?"
+# CK133 整頁沒放 Ez2 那一框(r40_host_ez_full)
+k r40/r40-host.js "<iframe class=\"r40ezf\" data-r40ezf title=\"Ez2 主機\" src=\"ez2.html\"></iframe>" ""
+# CK134 ez2.html 的 ws.js 不只畫 Ez2 那一盒(r40_ez_page)
+k ws.js "  const R40_EZ = R40_FRAME && document.documentElement.dataset.part === 'ez2';" "  const R40_EZ = false;"
+# CK135 打開整頁不接 Ez2 那一框(r40_ez_page)
+k r40/r40-data.js "if (k === 'host') window.r40host.full();" ""

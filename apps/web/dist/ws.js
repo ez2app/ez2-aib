@@ -15076,6 +15076,8 @@
   }
   // 39ac5 12-15 R40-0(9ad07:對話層用現在的 ws.js 加 frame 旗標):r40/chat.html 在 <html> 上寫 data-frame="r40",只有它關掉新外框
   const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';
+  // b58db 12-15(9ad07 (6) 走 A):r40/ez2.html 再寫 data-part="ez2" ⇒ 這一頁只畫 Ez2 主機那一盒(ezHtml),放在 r40 左下「主機」的整頁裡;流程、驗證、確認字照舊
+  const R40_EZ = R40_FRAME && document.documentElement.dataset.part === 'ez2';
   const NP_TAB_KEY = 'aib.np.tab', NP_PINS_KEY = 'aib.np.pins', NP_IDLE_KEY = 'aib.np.idle';
   function npTabGet() {
     if (!S.npTab) {
@@ -15429,6 +15431,13 @@
       return;
     }
     pairShown = '';
+    if (R40_EZ) { // r40 主機整頁裡的 Ez2 那一盒:只畫 ezHtml,打到一半的測試碼照舊放回游標
+      const zf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ezf]') && /^[a-z]{1,16}$/.test(document.activeElement.dataset.ezf) ? { k: document.activeElement.dataset.ezf, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
+      const ez = typeof ezHtml === 'function' ? ezHtml() : '';
+      el.innerHTML = `<div class="box host r40ez">${ez || '<div class="apn">這一版 AIB 沒有 Ez2 主機</div>'}</div>`;
+      if (zf) { const zi = el.querySelector(`[data-ezf="${zf.k}"]`); if (zi) { zi.focus(); try { zi.setSelectionRange(zf.a, zf.b); } catch (e) { /* 不給設就算了 */ } } }
+      return;
+    }
     const apK = apKeep(el); // S1b 2
     const scK = scKeep(el); // fc7f9 12-07:區內捲軸重畫後還原
     const fkF = fkMode === S.mode ? fkTake(el) : null;

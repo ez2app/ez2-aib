@@ -13281,6 +13281,7 @@ lateChecks.push((async () => {
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
   ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 14 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 15 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -14022,6 +14023,20 @@ lateChecks.push((async () => {
   ok(JSON.stringify(own[0].body) === '{"id":"c1"}' && own[0].type === 'managed_host_remove' && H._st.msg === '已拿掉「shop-<b>」;用它的夥伴已收回、正在跑的已停(2 個)。已確認這把鑰匙連不進去;這台被 AI 用過,要乾淨請刪站重開,跳板上的通道會在刪站時一起拿掉' && !H._st.bad && H._st.rdel === '', 'reason: r40_host_take_flow ' + H._st.msg);
   await H.load(true); await H._take('c1');
   ok(H._st.msg === '沒有拿掉:這台正在跑指令,先等跑完或收席再收回' && H._st.bad, 'reason: r40_host_take_why ' + H._st.msg);
+  // Ez2 主機(9ad07 (6) 走 A):面板一行 + 「網站、用量、方案」打開整頁;整頁下面是 r40/ez2.html(ws.js 只畫 ezHtml)
+  let EZL = [{ id: 'e1', code: 'AB12', expires_at: now + 86400 * 5 }];
+  H.init({ ver: () => ({ capabilities: { acts: ['ez2_host_list', 'ez2_host_add'] } }), act: async (b) => (b.type === 'ez2_host_list' ? { hosts: EZL } : {}) }); await H.load(true); await H.load(true); // 前一條收回留下的讀取先跑完
+  const e1 = H.body(); EZL = []; await H.load(true); const e2 = H.body();
+  const cls = [], pb = { innerHTML: '', querySelector: () => null }, lf = { classList: { add: (c) => cls.push(c) }, querySelector: (q) => (q === '.pb' ? pb : null) };
+  box.document.querySelector = (q) => (q === '.lbfull[aria-label="主機"]' ? lf : null); H.full(); box.document.querySelector = () => null;
+  ok(e1.includes('<b>Ez2 主機 #AB12</b><span class="st ok">● 可用</span><small>') && e1.includes('<span class="r40hezw"> · <button type="button" data-r40hez') && e1.includes('>網站、用量、方案</button>') && e2.includes('<b>Ez2 主機</b>') && e2.includes('>貼測試碼加一台</button>')
+    && cls.join() === 'r40ezon' && pb.innerHTML.startsWith('<div class="r40hb" data-r40hb>') && pb.innerHTML.endsWith('<iframe class="r40ezf" data-r40ezf title="Ez2 主機" src="ez2.html"></iframe>'), 'reason: r40_host_ez_full ' + e1 + ' | ' + pb.innerHTML.slice(-120));
+  {
+    const ez = fs.readFileSync(path.join(__dirname, '../dist/r40/ez2.html'), 'utf8'), wsx = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), sf = fs.readFileSync(path.join(__dirname, '../../../crates/aibd/src/static_files.rs'), 'utf8');
+    ok(ez.includes('<html lang="zh-TW" data-frame="r40" data-part="ez2">') && ez.includes('<script src="../ws.js"></script>') && ez.includes('<script src="r40-ez.js"></script>') && wsx.includes("const R40_EZ = R40_FRAME && document.documentElement.dataset.part === 'ez2';")
+      && wsx.includes("el.innerHTML = `<div class=\"box host r40ez\">${ez || '<div class=\"apn\">這一版 AIB 沒有 Ez2 主機</div>'}</div>`;") && sf.includes('pub const FRAMED_PAGES: [&str; 3] = ["r40/chat.html", "r40/flow.html", "r40/ez2.html"];')
+      && rd.includes("if (k === 'host') window.r40host.full();"), 'reason: r40_ez_page');
+  }
 })());
 // r40 左下「功能 → SKILL」(r40-skill.js,b58db 12-15;9ad07 q_a94dedd4112c7e7e):r40b 的列、真的 skill_list、開關走本人驗證、只重畫面板、一分鐘一份跟「/」共用
 lateChecks.push((async () => {

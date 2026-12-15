@@ -19,3 +19,13 @@ html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 
 /* b58db 12-15 左下「主機」網站「收回網站鑰匙」先問一次:問句一行、按鈕下一行(.sub>span 原本左右撐開) */
 .lb9 .sub>.r40take{flex-direction:column;align-items:flex-start;gap:6px;padding:6px 0;color:var(--text)}
+
+/* b58db 12-15 左下「主機」整頁:上面主機列(照 r40b 的格),下面 Ez2 主機那一盒(r40/ez2.html 跑 ws.js,框裡自己捲,本人驗證卡貼框底) */
+.lbfull.r40ezon .pb{display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.lbfull.r40ezon .r40hb{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));align-content:start;gap:0 12px;flex:none;max-height:40%;overflow:auto}
+.lbfull.r40ezon .r40hb .demo{grid-column:1/-1}
+.lbfull .r40ezf{flex:1;min-height:280px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.lbfull.r40ezon .r40hezw{display:none}
+html[data-part=ez2],html[data-part=ez2] body{height:auto;min-height:100%;overflow:auto;margin:0}
+html[data-part=ez2] #app{padding:12px 14px}
+html[data-part=ez2] .r40ez{max-width:none;margin:0}
