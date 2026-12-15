@@ -127,6 +127,7 @@ pub mod host_exec;
 pub mod host_jump;
 // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): site_* tools in the customer grammar, no shell
 pub mod attach_file;
+pub mod host_plugin;
 pub mod host_reach;
 pub mod host_ssh;
 pub mod hosts;

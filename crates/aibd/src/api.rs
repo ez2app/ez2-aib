@@ -121,11 +121,11 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         EVENTS_STREAM, FILE, FLOWS, GUIDE, HEALTH, HOST, HOSTS, METRICS, NODE, NODES_PLAN,
         NODE_ASSIGNMENTS, NODE_PREVIEW_TREE, NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE,
         PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
-        PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, POWER, PREFS, PREVIEW, PREVIEW_DRYRUN,
-        PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS, SEATS_OPEN,
-        SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS, SESSION_OUTPUT,
-        SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, THERMAL, THREADS, THREAD_LIST, TREE, USAGE,
-        VERSION, WEB_PREVIEW_REDEEM,
+        PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, PLUGIN_DATA, POWER, PREFS, PREVIEW,
+        PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS,
+        SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SESSION, SESSIONS,
+        SESSION_OUTPUT, SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, THERMAL, THREADS,
+        THREAD_LIST, TREE, USAGE, VERSION, WEB_PREVIEW_REDEEM,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -162,6 +162,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         NODE => get(crate::workspace::node).fallback(nope),
         NODES_PLAN => post(crate::plan_route::plan).fallback(nope),
         HOSTS => get(crate::hosts::list).fallback(nope),
+        PLUGIN_DATA => get(crate::host_plugin::data).fallback(nope),
         NODE_USAGE => get(crate::usage::of_node).fallback(nope),
         NODE_PREVIEW_TREE => get(crate::preview_tree::tree).fallback(nope),
         PREVIEW_UP => get(crate::preview_tree::up_tree).fallback(nope),

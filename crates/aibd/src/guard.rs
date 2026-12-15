@@ -142,6 +142,8 @@ pub const NODE: &str = "/api/v1/nodes/{id}";
 /// N-workspace-c4 A: aib-plan's writes while aibd holds the tree (seat token or start-up token).
 pub const NODES_PLAN: &str = "/api/v1/nodes/plan";
 pub const HOSTS: &str = "/api/v1/hosts";
+/// AIB plugin spec v1 r2 §3.2: a plugin's data stream, read by the built-in page only.
+pub const PLUGIN_DATA: &str = "/api/v1/plugins/{id}/data/{stream}";
 /// N-workspace 第四波 (SPEC §15): one node's tokens, per seat per hour (the board's own count).
 pub const NODE_USAGE: &str = "/api/v1/nodes/{id}/usage";
 /// §23 上預覽 (a9136 N-pv-up): an item's tree with each 支點's light.
@@ -280,6 +282,7 @@ pub const ROUTES: &[&str] = &[
     NODES_PLAN,
     NODE,
     HOSTS,
+    PLUGIN_DATA,
     NODE_USAGE,
     NODE_PREVIEW_TREE,
     PREVIEW_UP,

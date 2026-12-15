@@ -141,6 +141,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::LABEL,
     crate::account_relay::KEY_CAP,
     crate::account_relay::PIN,
+    crate::host_plugin::WATCH,
     crate::test_host_web::ADD,
     crate::managed_host_web::ADD,
     crate::managed_host_web::REMOVE,
@@ -1321,6 +1322,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // H1b: the plugin area. The list is read only; a switch is moved from the built-in
         // page in this pairing only (a page an AI can write must not turn a plugin on or off)
         Some(crate::plugins_page::LIST) => {
+            // a built-in "auto" switch (aib-host) decided once before the list shows it
+            let _ = crate::host_plugin::on(&st).await;
             return crate::plugins_page::list_act().await;
         }
         Some(crate::plugins_page::SET) => {
@@ -1584,6 +1587,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::account_relay::key_cap_act(st, body).await;
+        }
+        // a plugin's heartbeat (AIB plugin spec v1 r2 §3.2): which page looks; only lowers or
+        // raises how often aibd samples, so no fingerprint; the built-in page only
+        Some(crate::host_plugin::WATCH) => {
+            let watch_from_user_page = held_as_user_page(&page).await;
+            if watch_from_user_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a plugin is watched from the built-in page only",
+                );
+            }
+            let tag = hex(&page.digest[..8]);
+            return crate::host_plugin::watch_act(st, body, tag).await;
         }
         // seat_acct_order (IFACE-seat-account-order-08de5-1128 §4) is retired (9ad07 12-15 乙):
         // a seat's own account is seat_acct_pin, with the owner's fingerprint
