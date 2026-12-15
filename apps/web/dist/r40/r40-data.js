@@ -196,7 +196,7 @@
         }, (e) => {
           if (S !== me) return;
           const o = S.open.find((x) => x.k === k); if (!o) return;
-          o.st = 'bad'; o.err = String(e.code || e.message || e); notify(o.n + ' 沒有開成', (OPEN_WHY[o.err] || o.err) + '。在左邊那一位上按一下就重試', k); draw();
+          o.st = 'bad'; o.err = String(e.code || e.message || e); notify(o.n + ' 沒有開成', (OPEN_WHY[o.err] || o.err) + '。在左邊那一位上按一下就重試', k, true); draw();
         });
       });
     };

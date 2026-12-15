@@ -510,9 +510,9 @@ const set=()=>`<div class="page"><div class="scroll" data-keep="set"><div class=
 /* ---------- 通知小卡 ----------
    右下角往上疊,最多 3 則,最舊的先倒數;滑鼠或焦點停在上面就暫停 */
 let NT=[],ntSeq=0;
-const notify=(t,x,k)=>{NT=NT.filter(n=>n.k!==k);NT.push({id:++ntSeq,t,x,k,ms:7000,left:7000,fast:NT.length>=2});ntDraw()};
+const notify=(t,x,k,bad)=>{NT=NT.filter(n=>n.k!==k);NT.push({id:++ntSeq,t,x,k,bad:!!bad,ms:7000,left:7000,fast:NT.length>=2});ntDraw()};
 function ntDraw(){const h=$('#nst'),shown=NT.slice(0,3),more=NT.length-3,old=Object.fromEntries($$('.nt',h).map(e=>[e.dataset.nt,e]));
- h.replaceChildren(...shown.map(n=>{if(old[n.id])return old[n.id];const e=document.createElement('div');e.className='nt';e.dataset.nt=n.id;e.innerHTML=`<button data-ntgo="${n.id}"><b>${esc(n.t)}</b><span>${esc(n.x)}</span></button><button class="nx" data-ntx="${n.id}" aria-label="關閉">×</button><s></s>`;return e}).reverse());
+ h.replaceChildren(...shown.map(n=>{if(old[n.id])return old[n.id];const e=document.createElement('div');e.className='nt'+(n.bad?' bad':'');e.dataset.nt=n.id;e.innerHTML=`<button data-ntgo="${n.id}"><b>${esc(n.t)}</b><span>${esc(n.x)}</span></button><button class="nx" data-ntx="${n.id}" aria-label="關閉">×</button><s></s>`;return e}).reverse());
  if(more>0){const m=document.createElement('div');m.className='nm';m.textContent=`還有 ${more} 則`;h.prepend(m)}ntPlace()}
 /* 右下角,但不蓋到送出、開啟這些鈕:停在它們上面 */
 function ntPlace(){const h=$('#nst');h.hidden=(S.gp&&S.tab==='talk')||S.locked||S.v!=='main'||!!$('.ov');if(h.hidden||!NT.length)return;let y=innerHeight-54;const f=$('.foot');if(f)y=f.getBoundingClientRect().top;if(S.tab==='talk'&&CW&&!$('#chat').hidden){const D=CW.f.contentDocument,c=[...D?.querySelectorAll('.box.ctr>.rowb,.box.ctr>.ctw')||[]].map(x=>x.getBoundingClientRect()).find(x=>x.height);if(c&&c.height&&D.querySelector('.box.ctr')?.dataset.dz==='f')y=$('#chat').getBoundingClientRect().top+c.top;else y=$('#chat').getBoundingClientRect().bottom}h.style.bottom=innerHeight-y+12+'px';let right='';if(S.tab==='talk'&&CW&&!$('#chat').hidden){const g=CW.f.contentDocument?.querySelector('.fr')?.getBoundingClientRect();if(g&&g.width)right=innerWidth-$('#chat').getBoundingClientRect().left-g.right+14+'px'}h.style.right=right}

@@ -80,6 +80,8 @@ k shell.js "A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(" "A
 k shell.js "sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];" "sst=o=>{"
 # RS33 假指紋又回來(r40_no_fake_words)
 k shell.js '<button class="s g" data-todo="perm.switch">按指紋</button>' '<button class="s g" data-pmok>按指紋(模擬)</button>'
+# RS34 開席失敗的通知卡又是綠點(r40_fail_card_red;9ad07 12-15)
+k r40-data.js "按一下就重試', k, true);" "按一下就重試', k);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

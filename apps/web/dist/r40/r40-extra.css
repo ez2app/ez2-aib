@@ -6,3 +6,4 @@
 :root{--bar:0px}
 /* 開席失敗(9ad07 12-15 急件):那一位的小點變紅 */
 [data-r="bad"]{--c:var(--red,#ee8078);color:var(--red,#ee8078)}
+.nt.bad b:before{background:var(--red,#ee8078)}

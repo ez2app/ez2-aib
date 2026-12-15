@@ -100,6 +100,9 @@ js = once(js, "sst=o=>{if(o.st!=='ok')return['load','開啟中…'];", "sst=o=>{
 //  b 權限切換的「按指紋(模擬)」會假裝改了權限 ⇒ 換成「還沒接上」(perm.switch),不接 data-pmok
 js = once(js, ",hi:(o.pj?`我是${o.n},已經接上「${T(o.pj)}」。要從哪裡開始?`:`我是${o.n}。想聊什麼?`)+'(預覽的假回覆)'}", '}', 'S17a');
 js = once(js, '<button class="s g" data-pmok>按指紋(模擬)</button>', '<button class="s g" data-todo="perm.switch">按指紋</button>', 'S17b');
+// S18(9ad07 12-15):右下通知卡可以標「失敗」(紅點);ok 的照舊綠點
+js = once(js, "const notify=(t,x,k)=>{NT=NT.filter(n=>n.k!==k);NT.push({id:++ntSeq,t,x,k,", "const notify=(t,x,k,bad)=>{NT=NT.filter(n=>n.k!==k);NT.push({id:++ntSeq,t,x,k,bad:!!bad,", 'S18a');
+js = once(js, "e.className='nt';e.dataset.nt=n.id;", "e.className='nt'+(n.bad?' bad':'');e.dataset.nt=n.id;", 'S18b');
 // S13(afb95 M1 / M2):postMessage 送收都只認同源;流程樹任務編號 d.n 進 HTML 前 esc
 js = once(js, '<span>${d.n}.${i+1} ${esc(x)}</span>', '<span>${esc(d.n)}.${i+1} ${esc(x)}</span>', 'S13a');
 js = pmLock(js, 'shell.js', (m) => { console.error('S13 ' + m); process.exit(1); }).s;
