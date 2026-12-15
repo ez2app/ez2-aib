@@ -6,6 +6,9 @@
 // shell.js(39ac5)不改:載入後由 r40-data.js 把 LBP.ai.body 換成這裡的 body。
 //   舊 aibd(沒有 acct_list)= 照舊「這個功能還沒接上」;外掛沒開 = 照樣列各家這台原本的登入,上面一句說要去「外掛」打開「多帳號接力」。
 // 「+ 登入另一個帳號」:API Key(acct_add)與 OAuth(acct_add method oauth,開瀏覽器登入);OAuth 的那幾列多一顆「重綁」(provider_relogin + account_id)。
+// 「Key 優先(訂閱當備用)」(9ad07 派工;字與行為照 DESIGN-keys-first-page-18992-1215 r0):acct_list 有 keys_first 且 api_key 為真的家才畫,
+//   放在順序列表上方;開 = acct_keys_first {provider, on:true} 先在 sys 窗講一次再走本人驗證,關不用指紋直接送;
+//   開著而那一家第一組是訂閱(OAuth)⇒ 那一列旁邊提示,給「把 Key 排到前面」(acct_order,同 ws.js 存順序,本人驗證)。aibd 照順序選,不會自己重排。
 // 兩條都要本人驗證(r40-owner.js),登入那一步照 ws.js relogin():開登入頁 → Claude / Antigravity 貼回碼、其他家在登入頁輸入這裡的碼 → 每 3 秒問結果。
 (function () {
   'use strict';
@@ -64,9 +67,75 @@
     const busy = LG.cur && !LG.cur.done;
     // 每組的動作在小字那一行,展開就看得到(Andy 12-15:緊急停用 / 刪除);停用不要指紋、重新啟用要(18992 42e4ee1177);主帳號沒有刪除
     const acts = (r, k) => [r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">刪除</button>` : ''].filter(Boolean).join(' · ');
-    const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div><small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small></div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
-    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${allOff}${list}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
+    const warned = new Set();
+    const kfw = (r) => { const pv = r.dz.pv; if (warned.has(pv) || !kfWarn(pv)) return ''; warned.add(pv); return `<small class="r40kfw" data-st="color:var(--red)">Key 優先開著,但第一個是訂閱:要先用 Key 請把 Key 排到前面。${window.r40owner ? ` <button type="button" data-r40kford="${esc(pv)}" data-st="${RLB}"${KF.busy ? ' disabled' : ''}>把 Key 排到前面</button>` : ''}</small>`; };
+    const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div><small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small>${kfw(r)}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
+    return `${off}${kfHtml()}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${allOff}${list}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
   }
+  /* ---------- Key 優先(訂閱當備用)---------- */
+  const KF = { busy: '', ask: '' };
+  const KF_ON = '先照順序用 API Key;Key 都用到上限才用訂閱。訂閱恢復時不會自動搬回第一。';
+  const KF_OFF = '訂閱優先:訂閱用到上限才用 Key,訂閱一恢復就自動搬回第一。';
+  const KF_ASK = '要按一次指紋。已經開著的席不會中途換帳號,下次清空或重開時才照新的順序。';
+  const kfP = (pv) => ((ST.d && ST.d.providers) || []).find((P) => P && P.provider === pv) || null;
+  const kfAcc = (P) => (P && Array.isArray(P.accounts) ? P.accounts.filter((a) => a && typeof a.id === 'string') : []);
+  /** 開著、有 Key、第一組卻是訂閱 */
+  function kfWarn(pv) { const P = kfP(pv), L = kfAcc(P); return !!(P && P.keys_first === true && L.length && L[0].method !== 'api_key' && L.some((a) => a.method === 'api_key')); }
+  function kfHtml() {
+    return ((ST.d && ST.d.providers) || []).filter((P) => P && typeof P.provider === 'string' && P.api_key === true && typeof P.keys_first === 'boolean').map((P) => {
+      const N = NAME[P.provider] || P.provider, on = P.keys_first === true;
+      return `<div class="it"><b>${esc(N)} · Key 優先(訂閱當備用)</b><button type="button" class="tg" role="switch" aria-checked="${on}" aria-label="${esc(N)} Key 優先(訂閱當備用)" data-r40kf="${esc(P.provider)}"${KF.busy || !window.r40owner ? ' disabled' : ''}></button><small>${on ? KF_ON : KF_OFF}</small></div>`;
+    }).join('');
+  }
+  const KF_WHY = { no_key_account: '這一家還沒有 API Key 帳號:先用「+ 登入另一個帳號」加一把 Key', not_supported: '這一家不收 API Key', preview_accounts_are_the_parents: '預覽版用的是正式版的帳號,要在正式版改', page_only: '只有這台 AIB 的內建頁、這次配對才能改', order_changed: '帳號剛有變動,順序重新讀過了,再按一次' };
+  const kfCode = (e) => String((e && ((e.body && (e.body.reason || e.body.code)) || e.reason || e.code)) || '');
+  function kfAsk(pv) {
+    const box = document.getElementById('over'), P = kfP(pv); if (!box || !P) return;
+    KF.ask = pv; const N = NAME[pv] || pv;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40kft" data-r40kfdlg><h2 id="r40kft">${esc(N)} 改成 Key 優先</h2><p>${esc(KF_ON)}</p><p>${esc(KF_ASK)}</p>`
+      + `<div class="acts"><button class="s" type="button" data-r40kfno>取消</button><button class="s g" type="button" data-r40kfok>打開(要本人驗證)</button></div></div></div>`;
+    box.querySelector('[data-r40kfno]').focus();
+  }
+  function kfShut() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40kfdlg]')) box.innerHTML = ''; KF.ask = ''; }
+  async function kfGo(pv, on) {
+    if (KF.busy || !window.r40owner || !kfP(pv)) return;
+    const N = NAME[pv] || pv;
+    KF.busy = pv; repaint();
+    try {
+      const r = await window.r40owner.act('acct_keys_first', { provider: pv, on }, N + (on ? ' 改成 Key 優先' : ' 改回訂閱優先'), on ? [['家', pv], ['改成', 'Key 優先'], ['說明', '訂閱恢復時不再自動搬回第一、席不改綁回訂閱;Key 照順序用完才接訂閱']] : undefined);
+      if (!(r && r.done === true)) throw Object.assign(new Error('not_done'), { code: 'not_done' });
+      const P = kfP(pv); if (P && typeof r.keys_first === 'boolean') P.keys_first = r.keys_first;
+      ST.msg = on ? N + ' 已改成 Key 優先' + (kfWarn(pv) ? ';第一個還是訂閱,要先用 Key 請把 Key 排到前面' : '') : N + ' 已改回訂閱優先'; ST.bad = false;
+    } catch (e) {
+      const c = kfCode(e);
+      if (c === 'keys_first_already') { ST.msg = N + ' 本來就是 Key 優先'; ST.bad = false; }
+      else if (c === 'keys_first_off_already') { ST.msg = N + ' 本來就是訂閱優先'; ST.bad = false; }
+      else { ST.msg = (on ? '沒打開 Key 優先:' : '沒改回訂閱優先:') + (window.r40owner.said(e) || KF_WHY[c] || lwhy(c)); ST.bad = true; }
+    }
+    KF.busy = ''; ST.at = 0; load(); repaint();
+  }
+  /** 把 Key 排到前面:Key 那幾組照原本的先後放最前面,其他照原本的先後接在後面(acct_order 帶整份順序) */
+  async function kfOrder(pv) {
+    const P = kfP(pv), L = kfAcc(P); if (KF.busy || !window.r40owner || !L.length) return;
+    const ids = L.filter((a) => a.method === 'api_key').concat(L.filter((a) => a.method !== 'api_key')).map((a) => a.id);
+    const lab = ids.map((id) => { const a = L.find((x) => x.id === id); return String(a.label || (a.first ? '原本的登入' : id)); }), N = NAME[pv] || pv;
+    KF.busy = pv; repaint();
+    try { await window.r40owner.act('acct_order', { provider: pv, ids }, '改 ' + N + ' 帳號接替順序', [['順序', lab.join(' → ')], ['', '第 1 組到上限時,新開的席改用下一組']]); ST.msg = '已把 ' + N + ' 的 Key 排到前面'; ST.bad = false; }
+    catch (e) { const c = kfCode(e); ST.msg = '沒改順序:' + (window.r40owner.said(e) || KF_WHY[c] || lwhy(c)); ST.bad = true; }
+    KF.busy = ''; ST.at = 0; load(); repaint();
+  }
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest && e.target.closest('[data-r40kf],[data-r40kfno],[data-r40kfok],[data-r40kford]');
+    if (!g) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (g.disabled) return;
+    if (g.hasAttribute('data-r40kf')) { const pv = g.dataset.r40kf, P = kfP(pv); if (!P) return; if (P.keys_first === true) kfGo(pv, false); else kfAsk(pv); }
+    else if (g.hasAttribute('data-r40kfno')) kfShut();
+    else if (g.hasAttribute('data-r40kfok')) { const pv = KF.ask; kfShut(); kfGo(pv, true); }
+    else kfOrder(g.dataset.r40kford);
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelector('[data-r40kfdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); kfShut(); } }, true);
+
   async function load() {
     if (ST.busy || !ST.act) return;
     ST.busy = true;
@@ -306,7 +375,7 @@
 
   window.r40acct = {
     init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="AI 登入"]')) load(); }, 30000); },
-    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _enGo: enGo, // ws-static 在 vm 裡實跑
+    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _enGo: enGo, _kfGo: kfGo, _kfOrder: kfOrder, _kfAsk: kfAsk, _st: ST, // ws-static 在 vm 裡實跑
   };
   if (window.__r40acctHook) window.__r40acctHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();

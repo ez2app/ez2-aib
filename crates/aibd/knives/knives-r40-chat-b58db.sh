@@ -280,3 +280,13 @@ k r40/r40-host.js "<iframe class=\"r40ezf\" data-r40ezf title=\"Ez2 主機\" src
 k ws.js "  const R40_EZ = R40_FRAME && document.documentElement.dataset.part === 'ez2';" "  const R40_EZ = false;"
 # CK135 打開整頁不接 Ez2 那一框(r40_ez_page)
 k r40/r40-data.js "if (k === 'host') window.r40host.full();" ""
+# CK136 Key 優先開關畫給不收 Key 的家(r40_acct_kf_rows;9ad07 Key 優先)
+k r40/r40-acct.js "P.api_key === true && typeof P.keys_first === 'boolean'" "typeof P.keys_first === 'boolean'"
+# CK137 開 Key 優先不先講一次就送(r40_acct_kf_on)
+k r40/r40-acct.js "if (P.keys_first === true) kfGo(pv, false); else kfAsk(pv);" "kfGo(pv, P.keys_first !== true);"
+# CK138 開著第一組是訂閱不提示(r40_acct_kf_warn)
+k r40/r40-acct.js "L.length && L[0].method !== 'api_key' && L.some((a) => a.method === 'api_key')" "false"
+# CK139 排到前面不是 Key 在前(r40_acct_kf_order)
+k r40/r40-acct.js "const ids = L.filter((a) => a.method === 'api_key').concat(L.filter((a) => a.method !== 'api_key')).map((a) => a.id);" "const ids = L.map((a) => a.id);"
+# CK140 已經是那個狀態當成錯(r40_acct_kf_why)
+k r40/r40-acct.js "if (c === 'keys_first_off_already') { ST.msg = N + ' 本來就是訂閱優先'; ST.bad = false; }" "if (false) { }"
