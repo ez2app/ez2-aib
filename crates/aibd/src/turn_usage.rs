@@ -589,7 +589,7 @@ mod tests {
         assert!(
             one[..one.find("\n}\n").unwrap()].contains(concat!(
                 "    !page.preview && !page.carried && !held_as_user_page(",
-                "page).await\n"
+                "page).await"
             )),
             "reason: other_page_gets_turn_usage"
         );

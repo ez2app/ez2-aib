@@ -155,14 +155,16 @@ async fn a_slots_icon_is_kept_cleaned_and_read_by_the_page_only() {
         let (code, _, _) = get(addr, &p, Some(&page)).await;
         assert_eq!(code, 404, "reason: loose_read {p}");
     }
-    // AJ5 a seat's token and the start-up token: 403
+    // AJ5 a seat's token (refused by the guard before the route) and the start-up token: 403
     let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
-    for (who, cred) in [("seat", tok.as_str()), ("startup", startup.as_str())] {
-        let (code, _, body) = get(addr, &path, Some(cred)).await;
-        assert_eq!(code, 403, "reason: {who}_reads");
+    let (code, _, _) = get(addr, &path, Some(&tok)).await;
+    assert_eq!(code, 403, "reason: seat_reads");
+    {
+        let (code, _, body) = get(addr, &path, Some(&startup)).await;
+        assert_eq!(code, 403, "reason: startup_reads");
         assert!(
             String::from_utf8_lossy(&body).contains("slot_icon_page_only"),
-            "reason: {who}_code"
+            "reason: startup_code"
         );
     }
 

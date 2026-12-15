@@ -327,8 +327,17 @@ mod tests {
         );
         let r = keep(&dir, b"<html></html>").unwrap();
         assert_eq!(r, Err(crate::svg_clean::Refused("not_svg")));
+        // the icons only (a new macOS folder also holds its no-index mark)
         assert_eq!(
-            std::fs::read_dir(&dir).unwrap().count(),
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .filter(|e| e
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".svg"))
+                .count(),
             2,
             "reason: refused_kept"
         );
