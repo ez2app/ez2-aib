@@ -228,7 +228,7 @@ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-mg],[dat
 document.addEventListener('keydown',e=>{if(!GM)return;const L=[...GM.m.querySelectorAll('button')],i=L.indexOf(document.activeElement);if(e.key==='Escape'){e.preventDefault();e.stopPropagation();gmX(true)}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();L[(i+(e.key==='ArrowDown'?1:-1)+L.length)%L.length].focus()}else if(e.key==='Tab')gmX(true)},true);
 addEventListener('resize',()=>gmX());addEventListener('blur',()=>gmX());document.addEventListener('scroll',e=>{if(GM&&e.target.closest?.('.who,.scroll'))gmX()},true);
 const ach=n=>{const t=n.replace(/^(AIB\s*2?(\.0)?|心\+)\s*/,'').trim()||n;return [...t][0]},acol=o=>AC[Math.max(0,S.open.indexOf(o))%AC.length];
-const sav=(o,s='')=>`<span class="sav ${s}" data-st="--c:${acol(o)}" aria-hidden="true">${esc(ach(o.n))}<span class="sbm k-${o.brand}"><i></i></span></span>`;
+const sav=(o,s='')=>`<span class="sav ${s}" data-st="--c:${acol(o)}" aria-hidden="true">${esc(ach(o.n))}<span class="sbm k-${o.brand}"><i></i></span>${window.r40src?window.r40src.tag(o.code):''}</span>`;
 /* 狀態跟下面「AI 在做什麼」同一個來源 */
 const sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];if(o.st!=='ok')return['load','開啟中…'];const b=CW?.f.contentDocument?.querySelector(`.rmb[data-rs="${o.code}"]`)?.closest('.rmc');return b?[b.dataset.r,b.querySelector('h4').firstChild.textContent]:['idle','閒置中']};
 const projs=()=>{const M=new Map;M.set('',{id:'',t:'AI分類',ai:[]});const C=new Map(SD.cat.filter(c=>ctab(c)==='ai').map(c=>['p:c:'+c.id,{id:'c:'+c.id,cat:true,t:c.n,up:c.up,ai:[]}]));for(const o of pgm()?S.A.map(a=>({ky:'h:'+a.u})):S.open){const g=SD.in[ky(o)],h='';(g&&C.has(g)&&canIn(ky(o),g)?C.get(g):M.get(h)).ai.push(o)}

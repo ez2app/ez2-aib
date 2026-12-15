@@ -332,3 +332,23 @@ k r40/r40-chat-data.js "    if (!budgetOk && thermOk) {" "    if (false) {"
 k r40/widgets/r40-widgets.css ".gs .cbc[data-tl=\"2\"] .g{--gc:#ff6257}" ".gs .cbc[data-tl=\"2\"] .g{}"
 # CK166 以前存的 🌡 溫度沒併進曲線那格(r40_widget_bad_prefs)
 k r40/widgets/r40-widgets.js "(x === 'temperature' ? 'g:temp' : x)" "x"
+# CK167 藍沒配 39ac5 的膠囊底 --gold-cap(頁籤 / 小工具列底還是金棕)(r40_look_accent_set;9ad07 12-15 佈景變數 dd2e56014)
+k r40/r40-extra.css "--gold-hov:#132435;--gold-cap:#0a1218;" "--gold-hov:#132435;"
+# CK168 綠沒配 --gold-arrow(▲ 還是金色)(r40_look_accent_set)
+k r40/r40-extra.css ";--gold-arrow:#68d39a}" "}"
+# CK169 淺色藍的深字沒換(還是深金)(r40_look_css)
+k r40/r40-extra.css "--gold-ink:#fff;--gold-tx:#1a56a8}" "--gold-ink:#fff}"
+# CK170 算力來源小標不照實際上色(到上限 / 快用完也畫綠)(r40_src_tag_kinds;9ad07 SPEC-host-plugin-seat-source A)
+k r40/r40-src.js "const st = atLimit(a) ? 'lim' : away || nearLimit(a) ? 'warn' : 'ok';" "const st = 'ok';"
+# CK171 讀不到這一席的來源還留一個空小標的位子不藏(r40_src_unknown_hidden)
+k r40/r40-src.js "if (!x) return \`<span class=\"r40src\" data-r40src=\"\${esc(id)}\" hidden></span>\`;" "if (!x) return '<span class=\"r40src\"></span>';"
+# CK172 指定那組到上限、暫用下一組不出警告色(r40_src_pinned_away)
+k r40/r40-src.js "const away = !!P && (P.state === 'pin_full' || P.state === 'pin_gone');" "const away = false;"
+# CK173 選「預設」不送 id:null(r40_src_pin_act;18992 seat_acct_pin)
+k r40/r40-src.js "act: (key, id) => ['seat_acct_pin', { seat_id: key, id: id || null }]," "act: (key, id) => ['seat_acct_pin', { seat_id: key, id }],"
+# CK176 aibd 說 level full 還畫成能用(r40_src_level)
+k r40/r40-src.js "const atLimit = (a) => a.level === 'full' || " "const atLimit = (a) => "
+# CK174 點兩下小標漏給頭像(打開本席)(r40_src_click_eaten)
+k r40/r40-src.js "  for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) window.addEventListener(k, onClick, true);" "  window.addEventListener('click', onClick, true);"
+# CK175 外框沒載 r40-src.js(r40_src_hooked)
+k r40/r40-data.js "sc.src = 'r40-src.js';" "sc.src = '';"

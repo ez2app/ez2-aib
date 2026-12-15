@@ -6968,7 +6968,7 @@ lateChecks.push((async () => {
       { id: 'codex:b', label: '工作', state: 'ok', usage: [{ window: '5h', tier: 'shared', used_pct: 5 }] },
       { id: 'codex:c', label: '備用<x>', state: 'limit', usage: [{ window: '5h', tier: 'shared', used_pct: 100, resets_at: nowS + 3600 }] }] }] };
     const r = X.achHtml('codex');
-    ok(r.startsWith('<div class="acpt">接力順序 ①→②→③ · 用到上限自動換下一個 · ') && r.includes('① 原本的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>') && r.includes('② 工作</span><span class="acplan unk">方案未知</span><span class="actag next">下一個</span>') && /③ 備用&lt;x&gt;<\/span><span class="acplan unk">方案未知<\/span><span class="actag full">上限 · \d\d:\d\d 恢復<\/span>/.test(r), 'reason: ah_relay ' + r.slice(0, 600));
+    ok(r.startsWith('<div class="acpt">接力順序 ①→②→③ · 用到上限自動換下一個 · ') && r.includes('① 原本的登入</span><span class="acplan unk">方案未知</span><span class="actag use">使用中</span>') && r.includes('② 工作</span><span class="acplan unk">方案未知</span><span class="actag next">下一個</span>') && /③ 備用&lt;x&gt;<\/span><span class="acplan unk">方案未知<\/span><span class="actag full">上限 · (\d{1,2}\/\d{1,2} )?\d\d:\d\d 恢復<\/span>/.test(r), 'reason: ah_relay ' + r.slice(0, 600));
     ok(r.includes('5 小時<span class="acsq hi"') && r.includes('<b>62%</b>') && r.includes('5 小時<span class="acsq full"') && r.includes('<b>100%</b>') && r.includes('卡片上的大條 = 使用中那個帳號的用量') && !r.includes('沒裝多帳號接力'), 'reason: ah_relay_numbers');
     box.S.acuOpen.codex = true; { const hx = X.aiLoginHtml(), cx = hx.slice(hx.indexOf('data-achov="codex"'), hx.indexOf('data-achov="gemini"'));
       ok(X.achRelayWord('codex') === '3 個帳號 · 使用中 ①' && cx.includes('<span class="acs">3 個帳號 · 使用中 ①</span>') && (cx.match(/<div class="armini"><div class="acmini"><span class="acmi(?: [a-z]+)?">5 小時<span class="acsq /g) || []).length === 3 && cx.includes('<span class="acsq full"'), 'reason: ah_open_relay_rows ' + (cx.match(/armini/g) || []).length + cx.slice(cx.indexOf('armini') - 50, cx.indexOf('armini') + 400)); }
@@ -13446,7 +13446,10 @@ lateChecks.push((async () => {
     ok(r('flow.js').includes("sec('›','細部狀態',R.cols.length+' 站走到哪,照記錄',d)") && !r('flow.js').includes("'十站走到哪"), 'reason: r40_flow_detail_real_stations'); }
   // 金色換變數(39ac5 12-15,9ad07 轉 b58db:佈景重點色要用):chat.css、shell.css 不再寫死金色;新變數的預設值是原本的字(r40-chat C27、r40-split S29)
   { const GOLD = /(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(e8b83a|f6d778|c9982f|d9c48c|f0d68c|4a3d22|1a1405)(?![0-9a-f])/i, cc = r('chat.css'), sc = r('shell.css');
-    ok(!GOLD.test(cc) && !GOLD.test(sc) && cc.includes(':root{--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22}') && sc.includes(':root{--gold2:#f6d778;--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22;--bg:#0c0d10;') && read('apps/web/tools/r40-chat.mjs').includes("'C27'") && read('apps/web/tools/r40-split.mjs').includes("'S29'"), 'reason: r40_gold_vars'); }
+    ok(!GOLD.test(cc) && !GOLD.test(sc) && cc.includes('--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22}') && sc.includes('--gold2:#f6d778;--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22;--bg:#0c0d10;') && read('apps/web/tools/r40-chat.mjs').includes("'C27'") && read('apps/web/tools/r40-split.mjs').includes("'S29'"), 'reason: r40_gold_vars'); }
+  // 藍 / 綠佈景還是金色的地方(39ac5 12-15,9ad07):頁籤漸層、收合三角、深金底 / 字、hover 深金底、膠囊黑金底、淺色深金字也換成變數(r40-split S30、r40-chat C28);預設值是原本的字
+  { const G2 = /(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(f3cb55|dfac2c|231a05|2b2514|14110a|8a6300|f3c64b)(?![0-9a-f])/i, cc = r('chat.css'), sc = r('shell.css');
+    ok(!G2.test(cc) && !G2.test(sc) && sc.includes(':root{--gold-hi:#f3cb55;--gold-lo:#dfac2c;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold2:#f6d778;') && cc.includes(':root{--gold-arrow:#f3c64b;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold3:#c9982f;') && sc.includes('.head .tab[aria-selected=true]{background:linear-gradient(var(--gold-hi),var(--gold-lo));color:var(--gold-deep);') && cc.includes('.pull:after{content:"";position:absolute;left:50%;top:50%;border:6px solid transparent;border-bottom:7px solid var(--gold-arrow);') && cc.includes('.m-p{--mc:#e8b83a}') && read('apps/web/tools/r40-chat.mjs').includes("'C28'") && read('apps/web/tools/r40-split.mjs').includes("'S30'"), 'reason: r40_gold_vars_more'); }
   // 排程(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」⇒ 左欄、上方頁、對話框的排程格都寫「排程外掛還在開發中」,按「—」也說這句(not_built),不說「還沒接上」
   { const sj = r('shell.js'), dt = r('r40-data.js'), wd = read('apps/web/dist/r40/widgets/r40-widgets.js'), cd = r('r40-chat-data.js');
     ok(T.sched && T.sched.why === 'not_built' && T.sched.say === '排程外掛還在開發中' && dt.includes("p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg]"), 'reason: r40_sched_not_built');
@@ -13822,7 +13825,7 @@ lateChecks.push((async () => {
   // 溫度只有一格(Andy 12-15「熱度與溫度是同一個」,9ad07):🌡 小工具拿掉,曲線那格 temp 叫「溫度」;數字:/api/v1/budget 有就先用,沒有讀 /api/v1/thermal 的 guard.last(同舊頁);unknown 不加點;顏色照 aibd 等級
   { const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), wc = W('r40-widgets.css');
     ok(!fs.existsSync(path.join(__dirname, '../dist/r40/widgets/temperature')) && !/reg\(\{ id: 'temperature'|TEMP\.c|'🌡/.test(wj) && wj.includes("['temp', '溫度']]) reg({") && wj.includes("const one = (L) => [...new Set(L.map((x) => (x === 'temperature' ? 'g:temp' : x)))];"), 'reason: r40_widget_temp_one');
-    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, 10000);');
+    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, ');
     const mk = (th) => { const box = { window: {}, parent: { postMessage: () => {} }, location: { origin: 'o' }, document: { hidden: false }, sessionStorage: { getItem: () => null, setItem: () => {} }, Date, Math, Number, String, JSON, Array, Object, asked: [] };
       box.api = (m, p) => { box.asked.push(p); return p === '/api/v1/host' ? Promise.resolve({}) : p === '/api/v1/thermal' && th ? Promise.resolve(th) : Promise.reject({ status: 404 }); };
       vm.createContext(box); vm.runInContext(cd.slice(a, b).replace('window.__RES =', 'window.__RES = this.RES =') + '\nthis.host = host;', box); return box; };
@@ -13863,7 +13866,7 @@ lateChecks.push((async () => {
     ok(wj.includes("'拖到「|」右邊 = 固定,一直看得到;拖到「|」左邊 = 收合,按 ＞ 展開才看得到。") && !wj.includes('拖到最左邊那段'), 'reason: r40_widget_pal_words'); }
   // CPU(18992 709f361cbb,9ad07 12-15):/api/v1/host 有 cpu ⇒ 那一格出現(null 先寫「—」);數字進曲線、top 前 5 名進 10 分鐘面板;第一次有點時請外框送 {res} 讓 chat-gauge13 重畫;沒有 cpu 欄位(舊 aibd)不出現
   { const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
-    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, 10000);');
+    const a = cd.indexOf('  const RES_KEEP = 660'), b = cd.indexOf('  host(); setInterval(host, ');
     const mk = (answers) => { const sent = [], box = { window: {}, parent: { postMessage: (m) => sent.push(m) }, location: { origin: 'o' }, document: { hidden: false }, sessionStorage: { getItem: () => null, setItem: () => {} }, Date, Math, Number, String, JSON, Array, Object };
       let i = 0; box.api = (m, p) => (p === '/api/v1/host' ? Promise.resolve(answers[Math.min(i++, answers.length - 1)]) : Promise.reject({ status: 404 }));
       vm.createContext(box); vm.runInContext(cd.slice(a, b).replace('window.__RES =', 'window.__RES = this.RES =') + '\nthis.host = host;', box); return { box, sent }; };
@@ -14039,10 +14042,12 @@ lateChecks.push((async () => {
   K._apply({ accent: 'gold' }); LS['aib.r40.look'] = '{"accent":"<x>"}';
   ok(!('accent' in root.dataset) && K._read().accent === 'gold', 'reason: r40_look_apply');
   ok(ON.includes('storage') && ON.includes('click:cap') && cd.includes("lk.src = 'r40-look.js';"), 'reason: r40_look_frame_follows');
-  const accOk = (k) => { const r = (xc.match(new RegExp(':root\\[data-accent=' + k + '\\]\\{([^}]*)\\}')) || [])[1] || ''; return ['--gold:', '--gold2:', '--gold3:', '--gold-soft:', '--gold-pale:', '--gold-line:', '--gold-ink:', '--goldbg:', '--ink:'].every((v) => r.includes(v)); }; // 39ac5 的金色那一組藍 / 綠都要配到
+  const GV = [...new Set(['shell.css', 'chat.css'].flatMap((f) => (fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8').match(/:root\{[^}]*\}/) || [''])[0].match(/--gold[-\w]*:/g) || []))].filter((v) => v !== '--gold-tx:');
+  const accOk = (k) => { const r = (xc.match(new RegExp(':root\\[data-accent=' + k + '\\]\\{([^}]*)\\}')) || [])[1] || ''; return ['--gold:', '--goldbg:', '--ink:', '--gold-ink:'].concat(GV).every((v) => r.includes(v)); }; // 39ac5 的金色那一組藍 / 綠都要配到(外框 / 對話框 :root 定義的 --gold-* / --goldN 全部;淺色深字 --gold-tx 只在淺色)
+  const lightTx = (k) => /--gold-tx:#[0-9a-f]{6}/.test((xc.match(new RegExp(':root\\[data-theme=light\\]\\[data-accent=' + k + '\\]\\{([^}]*)\\}')) || [])[1] || '');
   const wc = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.css'), 'utf8');
   ok(accOk('blue') && accOk('green') && !/:root\[data-theme=light\]\[data-accent=[a-z]+\]\{[^}]*--gold2:/.test(xc) && !/#c9982f(?!\))|#f0d68c(?!\))/.test(wc), 'reason: r40_look_accent_set');
-  ok(xc.includes(':root[data-accent=blue]{--gold:#4da6ff;') && xc.includes(':root[data-accent=green]{--gold:#58c78b;') && xc.includes(':root[data-theme=light][data-accent] .logo') && !/zoom\s*:/.test(xc), 'reason: r40_look_css');
+  ok(xc.includes(':root[data-accent=blue]{--gold:#4da6ff;') && xc.includes(':root[data-accent=green]{--gold:#58c78b;') && GV.length >= 12 && GV.includes('--gold-cap:') && lightTx('blue') && lightTx('green') && !/r40acc-tx/.test(xc) && !/zoom\s*:/.test(xc), 'reason: r40_look_css');
   ok(rd.includes("lk.src = 'r40-look.js';") && rd.includes('if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;') && rd.includes("'theme.size': { why: 'not_wired'") && !/\bdraw\(|render\(|style=|sessionStorage/.test(lk), 'reason: r40_look_not_hooked');
 }
 // r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的
@@ -14231,6 +14236,47 @@ lateChecks.push((async () => {
   ok(askOk && askOk2, 'reason: r40_seat_power_no_confirm');
   ok(JSON.stringify(a.acts[0]) === '["session_stop",{"session_id":"se1"}]' && JSON.stringify(b.acts[0]) === '["seat_restart",{"seat_id":"seat_41eda0123456789a","idem_key":"u1"}]', 'reason: r40_seat_power_act_shape ' + JSON.stringify([a.acts, b.acts]));
   ok(rd.includes("sw.src = 'r40-seat.js';") && sw.includes("${s.run || !s.canGo || busy ? 'disabled' : ''}>開啟本席") && sw.includes("${!s.run || !s.canStop || busy ? 'disabled' : ''}>關閉本席"), 'reason: r40_seat_power_lit (static)');
+})());
+// r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)
+lateChecks.push((async () => {
+  const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');
+  const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), gp = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8');
+  const W = {}, box = { innerHTML: '', querySelector: () => null }, acts = [];
+  const ctx = { window: {}, sessionStorage: { getItem: () => '' }, fetch: () => Promise.reject(new Error('no')), setInterval: () => 0, Date, Promise, String, Math, Number, Object, Array, JSON,
+    document: { hidden: false, getElementById: () => box, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} }, S: { open: [{ code: 'aaaaa', n: '主軸' }] } };
+  ctx.window.addEventListener = (t, f) => { W[t] = f; };
+  ctx.window.r40owner = { act: async (t, b) => { acts.push([t, b]); return {}; }, said: () => '' };
+  vm.createContext(ctx); vm.runInContext(sc, ctx);
+  const X = ctx.window.r40src, now = Math.floor(Date.now() / 1000);
+  const D = (pin) => ({ providers: [{ provider: 'claude', accounts: [
+    { id: 'claude:first', first: true, method: 'oauth', state: 'ok', usage: [{ name: 'seven_day', used_pct: 45 }] },
+    { id: 'claude:k1', method: 'api_key', label: 'K1', key_last4: '9f3a', state: 'ok', level: 'near', cap_usd: 50, spent_usd: 42 },
+    { id: 'claude:o2', method: 'oauth', label: 'G', state: 'ok', limited_until: now + 3600 },
+    { id: 'claude:k2', method: 'api_key', label: 'K2', state: 'ok', level: 'ok', spent_usd: 1 }] }],
+    seat_pinned: pin || {}, seat_running: { seat_aaaaa0123456789a: 'claude:first', seat_bbbbb0123456789a: 'claude:k1', seat_ccccc0123456789a: 'claude:o2', seat_ddddd0123456789a: 'claude:k2' } });
+  X._set(D());
+  const t = (id) => X.tag(id);
+  ok(t('aaaaa').includes('class="r40src k-sub st-ok"') && t('bbbbb').includes('class="r40src k-key st-warn"') && t('ccccc').includes('class="r40src k-sub st-lim"') && t('seat_ddddd0123456789a').includes('class="r40src k-key st-ok"')
+    && t('bbbbb').includes('本月已用 $42.00 / 上限 $50.00') && t('ccccc').includes('到上限 · '), 'reason: r40_src_tag_kinds ' + t('bbbbb'));
+  ok(/^<span class="r40src" data-r40src="zzzzz" hidden><\/span>$/.test(t('zzzzz')), 'reason: r40_src_unknown_hidden ' + t('zzzzz'));
+  X._set({ providers: D().providers }); const noSR = t('aaaaa');
+  ok(noSR.includes(' hidden>'), 'reason: r40_src_needs_seat_running ' + noSR);
+  // 照 aibd 的 seat_pinned state(18992 7c5dae45fc):pin_full = 暫用 → 警告色;pin_next_start = 等下次重開，不是警告;pin_gone = 警告;on_pin = 正常
+  X._set(D({ seat_ddddd0123456789a: { id: 'claude:o2', label: 'G', state: 'pin_full' }, seat_aaaaa0123456789a: { id: 'claude:k2', label: 'K2', state: 'pin_next_start' }, seat_ccccc0123456789a: { id: 'claude:zz', label: '舊的', state: 'pin_gone' }, seat_bbbbb0123456789a: { id: 'claude:k1', label: 'K1', state: 'on_pin' } }));
+  const away = t('ddddd'), wait = t('aaaaa'), gone = t('ccccc'), on = t('bbbbb');
+  ok(away.includes('st-warn') && away.includes('指定的「G」到上限 · ') && away.includes('照順序暫用這一組') && wait.includes('st-ok') && wait.includes('已指定「K2」,這一席下次重開時換過去')
+    && gone.includes('指定的「舊的」已經刪掉') && on.includes('這一席指定用這一組') && on.includes('st-warn'), 'reason: r40_src_pinned_away ' + away + wait + gone + on);
+  ok(JSON.stringify(X._pin.act('seat_a', 'claude:k2')) === '["seat_acct_pin",{"seat_id":"seat_a","id":"claude:k2"}]' && JSON.stringify(X._pin.act('seat_a', '')) === '["seat_acct_pin",{"seat_id":"seat_a","id":null}]'
+    && X._pin.get({ seat_pinned: { s: { id: 'claude:k1', state: 'on_pin' } }, seat_orders: { s: { custom: ['claude:k2'] } } }, 's').id === 'claude:k1' && !X._pin.can({ providers: [], seat_orders: {} }) && !sc.includes("'seat_acct_order'"), 'reason: r40_src_pin_act');
+  // level:aibd 說 full 就算到上限(就算 state 還是 ok)
+  X._set(Object.assign(D(), { providers: [{ provider: 'claude', accounts: [{ id: 'claude:first', first: true, method: 'oauth', state: 'ok', level: 'full' }] }] }));
+  ok(t('aaaaa').includes('st-lim'), 'reason: r40_src_level ' + t('aaaaa'));
+  // 小標的點擊在捕獲階段吃掉(頭像的單擊 / 雙擊不收到)
+  let stop = 0; const ev = (type, hit) => ({ type, target: { closest: () => (hit ? { hidden: false, dataset: { r40src: 'aaaaa' } } : null) }, preventDefault() {}, stopImmediatePropagation() { stop++; } });
+  for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) { if (W[k]) W[k](ev(k, true)); if (W[k]) W[k](ev(k, false)); }
+  ok(stop === 4 && W.click === X.onClick, 'reason: r40_src_click_eaten ' + stop);
+  ok(rd.includes("sc.src = 'r40-src.js';") && sh.includes("${window.r40src?window.r40src.tag(o.code):''}</span>`;") && gp.includes("bm(id)+((window.parent.r40src&&window.parent.r40src.tag(id))||'')}</span>`;")
+    && cd.includes("for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) addEventListener(k, srcClick, true);") && rd.includes("'seat.src': { why: 'not_wired'"), 'reason: r40_src_hooked');
 })());
 // r40 AI 登入的 OAuth(b58db 12-15;9ad07 排):加一組(acct_add method oauth)/ 重綁(provider_relogin + account_id)照 ws.js relogin()
 lateChecks.push((async () => {

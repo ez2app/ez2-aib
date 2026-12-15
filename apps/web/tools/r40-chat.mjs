@@ -88,6 +88,8 @@ for (const [name, f] of JS) {
     // C14(9ad07 12-15):表情照 r40b 畫(☺ 表情、選單八個),aibd 還沒有 reaction ⇒ 選了不假裝按到,提示列說還沒接上(後端 thread_react 做好再換)
     // 18992 §2 thread_react 做好了 ⇒ 送給 r40-chat-data 的 __r40React(成功後等下一次讀串,不在本頁先改);沒有它才說還沒接上
     // C23:對話框頭像點下去走下方那排的 seatTap(C22),提示字用同一個 tip;沒有那排(還沒載好)才照 r40b 原本只開個別對話
+    // C29(b58db 12-15,9ad07 SPEC-host-plugin-seat-source A):對話框頭像左下 = 算力來源小標(外框 r40-src.js 畫;右下品牌照舊)。小頭像(s)跟品牌一樣不畫
+    s = once(s, "${c.includes('s')&&!c.includes('k')?'':bm(id)}</span>`;", "${c.includes('s')&&!c.includes('k')?'':bm(id)+((window.parent.r40src&&window.parent.r40src.tag(id))||'')}</span>`;", 'C29');
     s = once(s, "else if(b=g('[data-gzgo]'))window.__dlg.go(b.dataset.gzgo);", "else if(b=g('[data-gzgo]'))(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);", 'C23');
     s = once(s, "aria-label=\"開 ${E(name(id))} 的個別對話\" title=\"開個別對話\"", "aria-label=\"${E((window.__seatTip&&window.__seatTip(id))||'開 '+name(id)+' 的個別對話')}\" title=\"${E((window.__seatTip&&window.__seatTip(id))||'開個別對話')}\"", 'C23b');
     s = once(s, "function react(b){const v=b.dataset.gzrx,", "function react(b){if(window.__r40React){const v=b.dataset.gzrx,i=v.indexOf(':');card(null);window.__r40React(v.slice(0,i),v.slice(i+1));return}card(null);if(window.__wsSay){window.__wsSay('這個功能還沒接上:表情選了不會存,別人也看不到','err');return}const v=b.dataset.gzrx,", 'C14');
@@ -150,6 +152,14 @@ css += '\n#atpop .atsel{border-color:#e8b83a!important;background:color-mix(in s
   for (const [h, r] of GOLD) css = css.replace(new RegExp('(?<!--(gold[\\w-]*|ink|upd-[\\w-]+|mc):)' + h + '(?![0-9a-f])', 'gi'), r); // 重點色變數自己的定義、更新燈、標記色盤(--mc:綠 / 金 / 藍各一,不是重點色)不換
   const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(e8b83a|f6d778|c9982f|d9c48c|f0d68c|4a3d22|1a1405)(?![0-9a-f])/i); if (left) { console.error('C27:還有寫死的金色 ' + left[0]); process.exit(1); }
   css = once(css, "html,body{height:100%;margin:0!important;", ":root{--gold3:#c9982f;--gold-soft:#d9c48c;--gold-pale:#f0d68c;--gold-line:#4a3d22}\nhtml,body{height:100%;margin:0!important;", 'C27');
+}
+// C28(39ac5 12-15,9ad07:b58db 藍 / 綠佈景實測還是金色的地方):收合鈕的黃三角、深金底 / 深金字、hover 深金底、膠囊黑金底、淺色深金字也換成變數(名字同 shell.css S30)。
+//   預設值就是原本的字;藍 / 綠的值由 b58db 補進 r40-extra.css 佈景表。.m-p 的 --mc:#e8b83a 是標記色盤(綠 / 金 / 藍各一)、#f0b429 是「等你」狀態色，都不是重點色，不換
+{
+  const GOLD = [['#f3c64b', 'var(--gold-arrow)'], ['#231a05', 'var(--gold-deep)'], ['#2b2514', 'var(--gold-hov)'], ['#14110a', 'var(--gold-cap)'], ['#8a6300', 'var(--gold-tx)']];
+  for (const [h, r] of GOLD) css = css.replace(new RegExp('(?<!--(gold[\\w-]*|ink|upd-[\\w-]+|mc):)' + h + '(?![0-9a-f])', 'gi'), r);
+  const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(f3c64b|231a05|2b2514|14110a|8a6300)(?![0-9a-f])/i); if (left) { console.error('C28:還有寫死的金色 ' + left[0]); process.exit(1); }
+  css = once(css, ":root{--gold3:#c9982f;", ":root{--gold-arrow:#f3c64b;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold3:#c9982f;", 'C28');
 }
 fs.writeFileSync(path.join(out, 'chat.css'), '/* 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(chat-css40.css + meet40.css + mg29/chat.css) */\n' + css.trim() + '\n');
 const tags = JS.map(([n]) => `<script src="${n}"></script>`).join('\n');
