@@ -197,6 +197,16 @@ pub async fn stream(
     };
     let mut wake = tick.subscribe();
     let mut grew = GREW.get().map(tokio::sync::broadcast::Sender::subscribe);
+    // the stuck-alert plugin's facts (COUNCIL-r40-chat-next6 2, condition B): a built-in page's
+    // stream only; listening keeps the minute pass running
+    let (mut watch_rx, listening) = if crate::seat_watch::reads(&c).await {
+        (
+            Some(crate::seat_watch::subscribe()),
+            Some(crate::seat_watch::Listening::start(&st)),
+        )
+    } else {
+        (None, None)
+    };
     let mut cursor = start_at(&headers, q.cursor);
     let (tx, rx) = mpsc::channel(BUFFER);
     let store = st.store.clone();
@@ -209,6 +219,7 @@ pub async fn stream(
     tokio::spawn(async move {
         let _slot = slot;
         let _joined = joined;
+        let _listening = listening;
         loop {
             if CLOSING.load(Ordering::SeqCst) {
                 return;
@@ -241,6 +252,15 @@ pub async fn stream(
                 tokio::select! {
                     changed = wake.changed() => if changed.is_err() { return } else { break },
                     () = tx.closed() => return,
+                    w = next_watch(&mut watch_rx) => {
+                        // a full stream drops the fact, never the stream (the page reads them
+                        // all again from GET /api/v1/seat-watch when it reconnects)
+                        if let Some(f) = w {
+                            if only.is_none() {
+                                let _ = tx.try_send(Ok(crate::seat_watch::sse(&f)));
+                            }
+                        }
+                    }
                     g = next_grew(&mut grew) => {
                         let Some((sid, last, seg)) = g else { continue };
                         let wanted = only.as_deref().is_none_or(|o| {
@@ -257,6 +277,24 @@ pub async fn stream(
         }
     });
     Sse::new(Rx(rx)).into_response()
+}
+
+/// The next pushed seat fact ([`crate::seat_watch`]); `None` when one was missed, and never
+/// when the stream is not a built-in page's (it then never answers).
+async fn next_watch(
+    rx: &mut Option<tokio::sync::broadcast::Receiver<serde_json::Value>>,
+) -> Option<serde_json::Value> {
+    match rx {
+        Some(r) => match r.recv().await {
+            Ok(f) => Some(f),
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                *rx = None;
+                None
+            }
+        },
+        None => std::future::pending().await,
+    }
 }
 
 /// The next grew notice; `None` when one was missed (the stream fell behind) and never when there

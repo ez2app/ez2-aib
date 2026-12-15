@@ -2592,7 +2592,8 @@ fn limit_failed() -> &'static std::sync::Mutex<BTreeMap<String, String>> {
     S.get_or_init(Default::default)
 }
 
-fn limit_failed_at(seat_id: &str) -> Option<String> {
+/// When `seat_id`'s last turn failed on its account's limit ([`limit_failed`]), if it did.
+pub fn limit_failed_at(seat_id: &str) -> Option<String> {
     limit_failed()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

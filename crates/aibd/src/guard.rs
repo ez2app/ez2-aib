@@ -151,6 +151,8 @@ pub const NODE_PREVIEW_TREE: &str = "/api/v1/nodes/{id}/preview-tree";
 /// The same tree in 043dd's page shape (`?node=<id>`).
 pub const PREVIEW_UP: &str = "/api/v1/preview_up";
 pub const DOC: &str = "/api/v1/doc";
+/// The stuck-alert plugin's facts of each working seat (COUNCIL-r40-chat-next6 2).
+pub const SEAT_WATCH: &str = "/api/v1/seat-watch";
 /// A picture on a post, read back by the built-in page (afb95 TABLE-chat-access-afb95-1216 §5).
 pub const MEDIA: &str = "/api/v1/media/{id}";
 /// §18 search (a9136 IFACE-search-a9136-1118).
@@ -290,6 +292,7 @@ pub const ROUTES: &[&str] = &[
     PREVIEW_UP,
     DOC,
     MEDIA,
+    SEAT_WATCH,
     SEARCH,
     PREVIEW,
     PREVIEW_SWAP,

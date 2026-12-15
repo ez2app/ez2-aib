@@ -523,6 +523,13 @@ pub static DM_MIRROR: Timer = Timer::resident(
 );
 
 /// ORDER-webonly-today 第 7 項 (a9136 11-20): the web page's 自動推進 round.
+/// The stuck-alert plugin's facts (COUNCIL-r40-chat-next6 2, condition B).
+pub static SEAT_WATCH: Timer = Timer::resident(
+    "seat.watch",
+    secs(crate::seat_watch::EVERY_S),
+    "only while a built-in page holds the event stream open: read each working seat's facts (session state, last output, status line, limit hit, receipt under way; aibd's own readings, no ssh) and push seat.watch for each that changed; the page counts the minutes itself (COUNCIL-r40-chat-next6 2 condition B, 18992 12-16)",
+);
+
 pub static SEAT_TICK: Timer = Timer::resident(
     "seat.tick",
     secs(60),
@@ -796,6 +803,7 @@ pub static ALL: &[&Timer] = &[
     &CLEAN_PATROL,
     &AGENTS_LOOK,
     &TURN_LIMIT_WAIT,
+    &SEAT_WATCH,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

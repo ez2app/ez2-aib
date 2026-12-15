@@ -265,6 +265,7 @@ pub mod seat_skills;
 pub mod seat_tick;
 pub mod seat_token;
 pub mod seat_trust;
+pub mod seat_watch;
 pub mod seat_worktree;
 pub mod seats;
 pub mod secret_mask;
