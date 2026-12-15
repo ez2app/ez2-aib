@@ -263,8 +263,14 @@ mod tests {
             "reason: look_alike_said_aib"
         );
         assert_eq!(origin("aib:aib-handoff", true, &ours), "claude");
+        // aibd's own table: its names are said aib, a look-alike not
         assert_eq!(
             origin("aib:aib-handoff", false, crate::seat_plugins::aib_names()),
+            "aib",
+            "reason: bundled_not_said_aib"
+        );
+        assert_eq!(
+            origin("aib:aib-made-up", false, crate::seat_plugins::aib_names()),
             "custom"
         );
         assert_eq!(got[1]["aliases"], json!(["reset", "new"]));

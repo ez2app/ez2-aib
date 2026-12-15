@@ -55,8 +55,44 @@ pub struct Bundled {
     pub tree: &'static str,
 }
 
-/// aibd's own skills (the first five come from 001c4; none yet).
-pub const BUNDLED: &[Bundled] = &[];
+/// aibd's own skills, written by 001c4 for 2.0 (feat/skills-2x-001c4-1215 97f1a662a; Andy's first
+/// batch: 交接、開新專案、新角色、總結; 回報問題 not yet). The repo's `seat-plugins/aib/skills/`
+/// is the text; `tree` is the table a test checks it against (a changed text needs its row
+/// changed, seen in review).
+pub const BUNDLED: &[Bundled] = &[
+    Bundled {
+        name: "aib-handoff",
+        files: &[(
+            "SKILL.md",
+            include_bytes!("../../../seat-plugins/aib/skills/aib-handoff/SKILL.md"),
+        )],
+        tree: "a6ad31dbaf692660600496b6cc767bc148f41f6f84e558c403c847f7048c50cc",
+    },
+    Bundled {
+        name: "aib-newproj",
+        files: &[(
+            "SKILL.md",
+            include_bytes!("../../../seat-plugins/aib/skills/aib-newproj/SKILL.md"),
+        )],
+        tree: "0cd4eae68d55539fd23545b3da2bc23aa0efc0a631a13ea8bfc3bd8ddbe3c51c",
+    },
+    Bundled {
+        name: "aib-newrole",
+        files: &[(
+            "SKILL.md",
+            include_bytes!("../../../seat-plugins/aib/skills/aib-newrole/SKILL.md"),
+        )],
+        tree: "1ab1b5978d09b780b093095506fb402262a20f27b7cb32496f45d10441e80f44",
+    },
+    Bundled {
+        name: "aib-summary",
+        files: &[(
+            "SKILL.md",
+            include_bytes!("../../../seat-plugins/aib/skills/aib-summary/SKILL.md"),
+        )],
+        tree: "93cb5507ad55ba4a8c9c54d3a6a2816d4829c99a989e67294301e5169a494815",
+    },
+];
 
 /// aibd's own skills as claude names them (`aib:<name>`).
 pub fn aib_names() -> &'static [String] {
