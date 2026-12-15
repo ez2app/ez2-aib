@@ -218,11 +218,13 @@
   addEventListener('click', (e) => { const x = atCell(e); if (!x) return; e.preventDefault(); e.stopPropagation(); const p = atBox(); atFix(p); const k = keyOf(x); AS.cur = k; atToggle(k); atFix(p); const i = document.getElementById('inp'); if (i) i.focus(); }, true);
   // 選單打開、打字過濾、ws.js 重畫選單、r40b 補上「@全部」之後:重畫選取(一個畫格最多一次)
   let atRaf = 0;
-  const atRepaint = () => { if (atRaf) return; atRaf = requestAnimationFrame(() => { atRaf = 0; const p = atBox(); if (p) atFix(p); else AS.open = false; }); };
+  // 效能(9ad07 12-15 page-perf):整頁的 MutationObserver 只在選單開著時掛,關了就拿掉(ws.js 一直重畫時不陪著跑)
+  let atObs = null;
+  const atWatch = (on) => { if (on && !atObs) { atObs = new MutationObserver(atMut); atObs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] }); } else if (!on && atObs) { atObs.disconnect(); atObs = null; } };
+  const atRepaint = () => { if (atRaf) return; atRaf = requestAnimationFrame(() => { atRaf = 0; const p = atBox(); if (p) atFix(p); else AS.open = false; atWatch(AS.open); }); };
   // 這一次輸入後游標前不是「@字」⇒ 選單算關過,下一次打 @ 重新從「全部」開始(就算同一個畫格內關了又開)
   addEventListener('input', (e) => { const i = e.target; if (!i || i.id !== 'inp') return; if (!/(^|\s)[@＠][^\s@＠]*$/.test(i.value.slice(0, i.selectionStart == null ? i.value.length : i.selectionStart))) AS.open = false; atRepaint(); }, true);
-  new MutationObserver((L) => { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); })
-    .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style'] });
+  function atMut(L) { if (L.some((m) => (m.target.id === 'atpop' || (m.target.closest && m.target.closest('#atpop')) || [...m.addedNodes].some((n) => n.id === 'atpop' || (n.querySelector && n.querySelector('#atpop')))) && !(m.type === 'attributes' && m.attributeName === 'class'))) atRepaint(); }
 
   /* ---------- 框線曲線:GET /api/v1/host 只有「現在」的記憶體、空間(MAP K10) ----------
      chat-gauge13 一載入就抓住 window.__RES,所以這裡先放一個物件、之後只改內容。
