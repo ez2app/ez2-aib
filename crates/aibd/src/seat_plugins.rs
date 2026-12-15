@@ -264,7 +264,11 @@ fn sync_with(
             tracing::warn!(held = ?odd, "seat_plugins held: not of the plugins' shape");
         }
         Ok(_) => {}
-        Err(e) => tracing::warn!(error = %e, "seat_plugins shape not kept"),
+        // afb95 REVIEW-rv2-9cabd3aba8 N1: a shape not kept is not given at all this time
+        Err(e) => {
+            tracing::warn!(error = %e, "seat_plugins shape not kept: no --plugin-dir");
+            return None;
+        }
     }
     let user = roots.map(enabled).unwrap_or_default();
     let mut n = 0usize;
@@ -703,6 +707,25 @@ mod tests {
                 "reason: written_through_a_link"
             );
         }
+        // an odd part that cannot be held (`.held` is a file): no folder is given this time
+        let bin = data.join(DIR).join(HELD);
+        remove_all(&bin).unwrap();
+        std::fs::write(&bin, "x").unwrap();
+        put("evil2/.mcp.json");
+        assert!(
+            sync(&data, Some(&r)).is_none(),
+            "reason: given_with_shape_not_kept"
+        );
+        assert!(
+            dir.join("evil2").exists(),
+            "reason: odd_part_moved_without_held"
+        );
+        std::fs::remove_file(&bin).unwrap();
+        assert!(
+            sync(&data, Some(&r)).is_some(),
+            "reason: not_given_once_held"
+        );
+        assert!(!dir.join("evil2").exists(), "reason: odd_part_kept_after");
         remove_all(&h).unwrap();
     }
 

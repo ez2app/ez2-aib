@@ -66,3 +66,5 @@ shape '            if !(m == "skills" || m == ".claude-plugin") || !is_dir(&q) {
 shape '                    if f != "plugin.json" || !plain {' '                    if f != "plugin.json" && !plain {'
 # XP17 the shape not kept before a sync (reason: odd_plugin_part_kept)
 shape '    match keep_shape(&root) {' '    match keep_shape(&root.join("x")) {'
+# XP18 a shape not kept still given (afb95 REVIEW-rv2-9cabd3aba8 N1; reason: given_with_shape_not_kept)
+shape $'"seat_plugins shape not kept: no --plugin-dir");\n            return None;' $'"seat_plugins shape not kept: no --plugin-dir");\n            let _ = &e;'
