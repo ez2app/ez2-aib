@@ -18,6 +18,7 @@
     'people.role': { why: 'no_backend', say: '人的角色(寫程式 / 審查 / 驗收);人格卡沒有這一欄' },
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
+    'perm.item': { why: 'no_backend', say: '權限一項一項開關:aibd 還沒有(只能整組換,用上面的常用模板;要 seat_perm_set 之類)' },
     'lb.host': { why: 'not_wired', say: '左下「主機」:主機清單與狀態(要接 test_host_list / managed_host_list / host_reach)' },
     'lb.host.add': { why: 'no_backend', say: '左下「主機」的「+ 新增一台主機」:這一版 AIB 沒有 managed_host_add(要新版 AIB)' },
     'lb.ai.disable.stop': { why: 'no_backend', say: '緊急停用時「一併停下在用它的 AI」(18992 提案,等 afb95 定)' },
@@ -165,6 +166,10 @@
     const up = document.createElement('script');
     up.src = 'r40-upd.js';
     document.body.append(up);
+    // 席位面板的「權限」接真的權限(b58db 12-15;r40-perm.js)
+    const pm = document.createElement('script');
+    pm.src = 'r40-perm.js';
+    document.body.append(pm);
     // 左下「GitHub」接登記倉、連一個倉庫、存權杖(b58db 12-15;r40-gh.js)
     const gh = document.createElement('script');
     gh.src = 'r40-gh.js';
@@ -307,6 +312,9 @@
     // 左下「GitHub」:同「主機」;舊 aibd(version 沒有 repos)照原本那段
     const ghHook = () => { if (!window.r40gh || typeof LBP !== 'object' || !LBP.gh || LBP.gh.__r40) return; const orig = LBP.gh.body; LBP.gh.body = () => { const h = window.r40gh.body(); return h == null ? orig() : h; }; LBP.gh.__r40 = 1; window.r40gh.init({ act, get, ver: () => api._ver }); };
     if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;
+    // 席位面板的「權限」:shell.js 的 perm() 換成 r40-perm.js(PI / RISK 是 shell 的表,照它畫)
+    const permHook = () => { if (!window.r40perm || typeof perm !== 'function' || perm.__r40) return; window.__r40PI = PI; window.__r40RISK = RISK; perm = window.r40perm.open; perm.__r40 = 1; window.r40perm.init({ act, get, ver: () => api._ver }); };
+    if (window.r40perm) permHook(); else window.__r40permHook = permHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {

@@ -13895,6 +13895,29 @@ lateChecks.push((async () => {
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
+// r40 席位「權限」頁(r40-perm.js,b58db 12-15;9ad07 R40_TODO perm.switch):現在的權限照 seat_perm_log、常用 = 模板、套用走本人驗證、逐項開關 aibd 沒有就說
+lateChecks.push((async () => {
+  const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const calls = [], own = [];
+  const box = { window: { R40_FULL: { ab12c: 'seat_ab12c0000000000' }, __r40PI: [['chat', '對話', ''], ['code', '寫程式', ''], ['push', '推送到 GitHub', ''], ['hostadm', '主機設定', '']], __r40RISK: ['push', 'hostadm'] }, Promise, Object, String, Array, JSON, Error,
+    document: { getElementById: () => null, querySelector: () => null, addEventListener: () => {}, activeElement: null } };
+  vm.createContext(box); vm.runInContext(pm, box);
+  const P = box.window.r40perm;
+  box.window.r40owner = { act: async (type, body) => { own.push({ type, body }); return { pending_restart: true }; }, said: () => '' };
+  P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_log', 'perm_template_list', 'perm_template_apply', 'perm_template_add'] } }), get: async () => ({ seats: [{ seat_id: 'seat_ab12c0000000000', mode: 'work' }] }),
+    act: async (b) => { calls.push(b.type); if (b.type === 'seat_perm_log') return { now: { base: 'work', items: { chat: true, code: true, own: true, cmd: true, brain: true } }, pending: { base: 'work', items: { chat: true, code: true, own: true, cmd: true, brain: true, push: true } } };
+      if (b.type === 'perm_template_list') return { templates: [{ tpl_uid: 't1', rev: 2, name: '<推>', base: 'work', items: { chat: true, push: true } }, { tpl_uid: 't2', rev: 1, name: '全開', base: 'dgrs', items: { chat: true } }] }; return {}; } });
+  const o = { code: 'ab12c', n: '甲' };
+  box.S = { open: [o], sp: 'ab12c' }; P.open(); await new Promise((r) => setTimeout(r, 5));
+  const h = P._html(o);
+  ok(calls.includes('seat_perm_log') && calls.includes('perm_template_list') && /data-r40pk="code" data-todo="perm.item" >/.test(h) && /aria-checked="true" data-r40pk="code"/.test(h) && /aria-checked="false" data-r40pk="push"[^>]*><span><b>推送到 GitHub<\/b><small><\/small><\/span><em>重開後打開<\/em>/.test(h) && /data-r40pk="hostadm"[^>]*>.*?<em>—<\/em>/.test(h) && h.includes('現在:沙盒開發 · 有一組再啟動後才生效'), 'reason: r40_perm_not_real ' + h);
+  ok(h.includes('data-r40ps="t1" aria-pressed="false"><b>&lt;推&gt;</b>') && /data-r40ps="t2" aria-pressed="false" disabled title="換底模式/.test(h) && h.includes('data-r40pmsave'), 'reason: r40_perm_templates ' + h);
+  await P._apply('t1');
+  ok(JSON.stringify(own[0]) === '{"type":"perm_template_apply","body":{"seat_id":"seat_ab12c0000000000","tpl_uid":"t1","rev":2}}' && /已套用「<推>」:驗證過了;再啟動這一位之後才生效/.test(P._st.msg) && !/已生效/.test(P._st.msg), 'reason: r40_perm_apply ' + JSON.stringify(own) + P._st.msg);
+  await P._save('全開的'); await P._save('沙盒開發');
+  ok(JSON.stringify(own[1]) === '{"type":"perm_template_add","body":{"name":"全開的","base":"work","items":{"chat":true,"code":true,"own":true,"cmd":true,"persona":false,"brain":true,"any":false,"anycmd":false,"net":false,"push":false,"host":false}}}' && own.length === 2 && /名稱要 1–20 個字/.test(P._st.msg), 'reason: r40_perm_save ' + JSON.stringify(own));
+  ok(rd.includes("pm.src = 'r40-perm.js';") && rd.includes('perm = window.r40perm.open;') && rd.includes("'perm.item': { why: 'no_backend'") && !/\bdraw\(|render\(|style=/.test(pm), 'reason: r40_perm_not_hooked');
+})());
 // r40 左下「GitHub」(r40-gh.js,b58db 12-15;9ad07 R40_TODO lb.gh):登記倉、連一個倉庫同 ws.js repoReg、存權杖同 ws.js ghTokGo;後端沒有的寫「—」
 {
   const gh = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-gh.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
