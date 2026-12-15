@@ -13676,6 +13676,36 @@ lateChecks.push((async () => {
   ok(ws.includes("const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';") && ws.includes("else if (exp !== '—') amParts.push("), 'reason: acct_expires_said_not_shown');
   ok(ws.includes("const spentSaid = typeof a.spent_said === 'string' && a.spent_said ?") && (ws.match(/\(\$\{pct\}%\)<\/b><\/span>\$\{spentSaid\}|未設上限'\}<\/b><\/span>\$\{spentSaid\}/g) || []).length === 2, 'reason: acct_spent_said_not_shown');
 }
+// r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const mk = (answer) => {
+    const sent = [], panel = { label: '外掛', pb: { innerHTML: '' } }; let drew = 0;
+    const doc = { hidden: false, addEventListener() {}, querySelector: (q) => (q === '#lbp.up' ? { getAttribute: () => panel.label, querySelector: () => panel.pb } : null) };
+    const box = { document: doc, setInterval: () => 0, r40data: { todo: (k) => `<span data-todo="${k}">—</span>` }, PLG: [{ id: 'ai' }, { id: 'proj' }, { id: 'sched' }], draw: () => { drew++; } };
+    box.window = box; vm.createContext(box); vm.runInContext(src, box);
+    box.window.r40plug.init({ act: async (b) => { sent.push(b); const r = answer(b); if (r instanceof Error) throw r; return r; } });
+    return { box, sent, panel, P: box.window.r40plug, drew: () => drew };
+  };
+  const card = (zh, sum) => ({ author: { title: { 'zh-TW': zh }, summary: { 'zh-TW': sum } } });
+  let list = [{ name: 'ai-dev-flow', on: true, runs: 'builtin', builtin: true, card: card('AI 開發流程', '拆成小項目') }, { name: 'disk-clean', on: false, runs: 'builtin', builtin: true, card: card('清理空間', '列舊檔') }, { name: 'x', on: true, runs: 'sum_differs', summary: 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.' }, { folder: 'bad', problem: 'not_understood' }];
+  const T = mk((b) => (b.type === 'plugin_list' ? { state: 'ok', plugins: list, switches_readable: true } : b.type === 'plugin_set' ? (list = list.map((p) => (p.name === b.name ? Object.assign({}, p, { on: b.on }) : p)), { state: 'ok', plugins: list, switches_readable: true }) : b.type === 'marketplace_list' ? { state: 'ok', plugins: [{ name: 'aib-skipstop', version: '0.4.6', supported: true }] } : new Error('x')));
+  await new Promise((r) => setImmediate(r));
+  const h = T.P.body();
+  ok(T.sent[0].type === 'plugin_list' && h.includes('AI 開發流程(內建)') && h.includes('帶來:上方「專案」') && h.includes('data-r40plg="ai-dev-flow" data-r40plgon="0"') && h.includes('aria-checked="true"') && h.includes('清理空間(內建)') && h.includes('已關閉') && h.includes('執行檔和安裝時登記的不一樣') && h.includes('略過不必重跑的檢查') && h.includes('說明檔讀不懂') && h.includes('data-r40mktopen') && !h.includes('plug.list') && T.panel.pb.innerHTML === h, 'reason: r40_plug_list_real ' + h.slice(0, 300));
+  ok(!T.box.PLG[1].x && T.drew() === 0, 'reason: r40_plug_proj_kept_when_on');
+  await T.P._st.act({ type: 'plugin_set', name: 'ai-dev-flow', on: false }).then((r) => { T.P._st.d = r; T.P._sync(); });
+  ok(T.box.PLG[1].x === 1 && T.drew() === 1 && T.P.body().includes('data-r40plg="ai-dev-flow" data-r40plgon="1"'), 'reason: r40_plug_off_hides_proj ' + JSON.stringify(T.box.PLG));
+  T.P._sync(); ok(T.drew() === 1, 'reason: r40_plug_no_redraw_when_same');
+  T.P._st.mktOpen = true; T.P._st.mkt = { r: { state: 'ok', plugins: [{ name: 'aib-skipstop', version: '0.4.6', supported: true }, { name: 'disk-clean', version: '', supported: true }] } };
+  const hm = T.P.body(); ok(hm.includes('data-r40mkt="aib-skipstop"') && hm.includes('可安裝 0.4.6') && hm.includes('已裝') && !hm.includes('data-r40mktopen'), 'reason: r40_plug_marketplace ' + hm.slice(-300));
+  T.P._st.mkt = { none: true }; ok(T.P.body().includes('data-todo="plug.more"'), 'reason: r40_plug_more_todo_on_old_aibd');
+  const O = mk(() => Object.assign(new Error('unknown_act'), { code: 'unknown_act' })); await new Promise((r) => setImmediate(r));
+  ok(O.P.body() === null, 'reason: r40_plug_old_aibd_keeps_shell');
+  const E = mk(() => Object.assign(new Error('plugins_unreadable'), { code: 'plugins_unreadable' })); await new Promise((r) => setImmediate(r));
+  ok(E.P.body().includes('外掛區讀不到') && !E.P.body().includes('plugins_unreadable'), 'reason: r40_plug_error_words');
+  ok(rd.includes("pl.src = 'r40-plug.js';") && rd.includes("LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; };") && rd.includes("window.r40plug.init({ act });") && rd.includes("'plug.more': { why: 'no_backend'"), 'reason: r40_plug_wired');
+})().catch((e) => ok(false, 'reason: r40_plug ' + e.message)));
 // r40 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
 {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

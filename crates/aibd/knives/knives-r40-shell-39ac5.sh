@@ -153,6 +153,16 @@ k chat-room40.js "i.className='rmo st-'+" "i.className='rmo x-'+"
 w "    const n = io != null ? Math.max(io, L.length) : L.length," "    const n = L.length,"
 # RS68 待審區列不到的那幾封不寫(inbox_tab_reads_inbox_open)
 w "rest = io != null ? Math.max(0, io - L.length) : 0," "rest = 0,"
+# RS69 左下「外掛」不讀真的外掛區、一直是範例(r40_plug → r40_plug_list_real)
+k r40-plug.js "    if (ST.has === false) return null;" "    return null;"
+# RS70 關掉 AI 開發流程,上方「專案」還在(r40_plug → r40_plug_off_hides_proj)
+k r40-plug.js "const x = on ? 0 : 1;" "const x = 0;"
+# RS71 外掛清單每讀一次就整個外框重畫(r40_plug → r40_plug_proj_kept_when_on)
+k r40-plug.js "if (changed && typeof draw === 'function') draw();" "if (typeof draw === 'function') draw();"
+# RS72 外掛出錯時把代號直接放上畫面(r40_plug → r40_plug_error_words)
+k r40-plug.js "return ERR[c] || (c ? '沒成功:' + c : '連不上 AIB');" "return c || '連不上 AIB';"
+# RS73 外框沒載 r40-plug.js(r40_plug → r40_plug_wired)
+k r40-data.js "pl.src = 'r40-plug.js';" "pl.src = '';"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
