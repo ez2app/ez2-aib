@@ -62,6 +62,19 @@
       }
     } catch (e) { console.warn('r40 對話:', e.code || e.message); } finally { busy = false; }
   }
+  /* 「已送給 / 沒送出」那一行:寫進產品 ws.js 自己的提示列(ws.js 在 r40 框裡給 window.__wsSay) */
+  const wsSay = (m, k) => { if (typeof window.__wsSay === 'function') window.__wsSay(m, k); };
+  const nameOf = (c) => { const x = SE.find((s) => s.id === c); return x ? x.n : c; };
+  /* chat-group40 own() / allHint() 用(r40-chat.mjs C11 / C12):沒 @ 就說「會送給全部 N 位」;@ 了卻對不上在場的席 ⇒ 照產品擋下來、說為什麼 */
+  const AT = /(?:^|[\s(（,，、])[@＠]([^\s@＠]+)/g;
+  window.__noAt = (v) => !!String(v || '').trim() && !String(v).match(AT);
+  window.__atBad = (v) => {
+    const L = [...String(v || '').matchAll(AT)].map((m) => m[1]);
+    if (!L.length) return '';
+    const hit = (t) => SE.some((s) => t.startsWith(s.n) || t.startsWith(s.id)) || (window.__isAll && window.__isAll('@' + t));
+    const bad = L.filter((t) => !hit(t));
+    return bad.length ? `沒有 @ 到在場的席:${bad.map((t) => '@' + t).join(' ')} 不在這一間,這句沒送;不 @ 就是說給全部 ${SE.length} 位` : '';
+  };
   /* chat-group40 的 own() 叫這支:to = ['seat_<五碼>', …] */
   window.__say = (body, to) => {
     const c = (window.__compose && window.__compose.take()) || { re: '', imgs: [] };
@@ -69,9 +82,14 @@
     const r = c.re && PO.find((x) => x.id === c.re);
     if (!to.length && r && r.from_seat.startsWith('seat_')) to = [r.from_seat];
     const b = { type: 'thread_send', thread_id: tid, body, idem_key: 'r40-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
-    if (to.length && to.length === SE.length) b.to = 'all'; else if (to.length) b.to = to.map((x) => full(code(x)));
+    // 9ad07 12-15 M2:不 @ = 照 r40b chat-group40 說給在場全部的席,to 真的帶上每一席(不用 "all",免得帶到不在這一間的成員)
+    const each = !to.length;
+    if (each) to = SE.map((s) => 'seat_' + s.id);
+    if (!to.length) { wsSay('還沒有開 AI,這句沒送', 'err'); return; }
+    b.to = to.map((x) => full(code(x)));
+    const who = each || to.length === SE.length ? `全部 ${SE.length} 位` : to.map((x) => '@' + nameOf(code(x))).join(' ');
     (tid ? Promise.resolve() : openThread(SE)).then(() => { b.thread_id = tid; return act(b); })
-      .then(() => { sig = ''; pull(); }, (e) => { say(); console.warn('r40 送出:', e.code || e.message); });
+      .then(() => { sig = ''; pull(); wsSay('已送給' + who + ';回答會回到這裡', ''); }, (e) => { say(); wsSay('沒送出:' + (e.code || e.message || e), 'err'); console.warn('r40 送出:', e.code || e.message); });
   };
 
   /* ---------- 框線曲線:GET /api/v1/host 只有「現在」的記憶體、空間(MAP K10) ----------

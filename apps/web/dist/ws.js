@@ -16108,6 +16108,8 @@
   // aeb5c REVIEW-dropguard-7014aad3b6 N:檔案收下了 ⇒ 先前拖檔講的紅字拿掉(只拿這裡說的那一句,別的提示照留)
   // 要重畫:收圖只開標註窗,不會重畫提示列(輸入框打到一半的字重畫照留,真瀏覽器有焦點、沒焦點都走過)
   function dropHintOff() { const on = !!S.dropHint && S.hint === S.dropHint; S.dropHint = ''; if (!on) return; S.hint = ''; S.hintKind = ''; render(); }
+  // b58db 12-15(r40 M2):r40 對話層自己送共同對話(r40-chat-data.js __say),「已送給 / 沒送出」寫回這裡的提示列;只在 r40 框裡給
+  if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };
   if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); S.dropHint = S.hint; render(); }; }
   // 帳號順序(新增夥伴 / 席位面板):把手用 pointer 事件拖,滑鼠與觸控同一條;放開時手指下面那一列就是新位置
   const soRowAt = (e) => { const t = document.elementFromPoint(e.clientX, e.clientY); return t && t.closest ? t.closest('[data-sorow]') : null; };
