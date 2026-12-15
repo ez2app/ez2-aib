@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the carry test is cfg(unix) (it makes a link); the book test runs anywhere
-# KV1–KV9 (18992 12-15; 9ad07 (b)): a seat started again with its conversation keeps its account
+# KV1–KV10 (18992 12-15; 9ad07 (b); KV10 afb95 12-16 never through a link): a seat started again with its conversation keeps its account
 # until that one is at its limit, disabled, not usable or gone; a new or cleared seat follows the
 # order; the conversation carried is the newest one, an older copy in the folder it goes to is
 # replaced and kept beside it; the page says so.
@@ -10,13 +10,13 @@ K=crates/aibd/src/account_relay.rs
 S=crates/aibd/src/seats.rs
 W=apps/web/dist/ws.js
 # the test names written out: the knife contract reads only $1..$9
-k() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+k() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_with_its_conversation_keeps_its_account_until_that_one_is_at_its_limit \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_with_its_conversation_keeps_its_account_until_that_one_is_at_its_limit; }
-s() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+s() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" \
   --expect-fail seats::tests::a_seat_moved_to_another_account_takes_its_whole_conversation \
   -- cargo test -p aibd --locked --lib seats::tests::a_seat_moved_to_another_account_takes_its_whole_conversation; }
-w() { python3 -I scripts/knife.py "$W" "$1" "$2" \
+w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_says_the_order_is_the_only_rule \
   -- cargo test -p aibd --locked --test limit_card_page the_page_says_the_order_is_the_only_rule; }
 # KV1 a resumed seat follows the order like a new one (reason: resumed_seat_moved)
@@ -37,3 +37,5 @@ s '.max_by_key(|(_, p)| std::fs::metadata(p).and_then(|m| m.modified()).ok())' '
 s $'            if !older {\n                return false;' $'            if !older && false {\n                return false;'
 # KV9 the card does not say a seat with a conversation stays (reason: kept_conversation_not_said)
 w 'running ones and ones with a conversation stay' 'running ones stay'
+# KV10 (afb95 REVIEW-limitrejoin N) a folder made through a link out of the new account written into (reason: carried_through_a_link)
+s '        (Ok(d), Ok(t)) if d.starts_with(&t)' '        (Ok(d), Ok(t)) if d.starts_with(&t) || d.exists()'

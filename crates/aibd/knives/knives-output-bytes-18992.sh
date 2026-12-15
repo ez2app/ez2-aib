@@ -9,7 +9,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 S=crates/aibd/src/sessions.rs
 W=crates/aibd/src/workspace.rs
 # the test names written out: the knife contract reads only $1..$9
-fit_() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+fit_() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" \
   --expect-fail sessions::tests::an_output_read_gives_only_what_fits_in_its_bytes \
   -- cargo test -p aibd --locked --lib sessions::tests::an_output_read_gives_only_what_fits_in_its_bytes; }
 read_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
@@ -30,10 +30,10 @@ fit_ '    p.insert("truncated".into(), serde_json::Value::Bool(true));' '    p.i
 # BY7 the bytes miscounted, more given than fit (reason: bytes_miscounted)
 fit_ '        used = used.saturating_add(size);' '        used = used.saturating_add(size / 2);'
 # BY8 an after= read that stopped short says nothing more (reason: walking forwards stops short)
-read_ "$S" '                (m, used, left && forward)' '                (m, used, left && forward && false)'
+read_ crates/aibd/src/sessions.rs '                (m, used, left && forward)' '                (m, used, left && forward && false)'
 # BY9 a read without max_bytes cut all the same (reason: plain_read_changed)
-read_ "$S" '            let fit = q.max_bytes.map(|m| {' '            let fit = q.max_bytes.or(Some(1024)).map(|m| {'
+read_ crates/aibd/src/sessions.rs '            let fit = q.max_bytes.map(|m| {' '            let fit = q.max_bytes.or(Some(1024)).map(|m| {'
 # BY10 max_bytes out of range taken (reason: range_not_checked)
-read_ "$S" '    if q.max_bytes.is_some_and(|m| !OUTPUT_MAX_BYTES.contains(&m)) {' '    if q.max_bytes.is_some_and(|m| !OUTPUT_MAX_BYTES.contains(&m)) && false {'
+read_ crates/aibd/src/sessions.rs '    if q.max_bytes.is_some_and(|m| !OUTPUT_MAX_BYTES.contains(&m)) {' '    if q.max_bytes.is_some_and(|m| !OUTPUT_MAX_BYTES.contains(&m)) && false {'
 # BY11 the version does not say it (reason: not_said_in_version)
-read_ "$W" '            "output_max_bytes": true,' '            "output_max_bytes": false,'
+read_ crates/aibd/src/workspace.rs '            "output_max_bytes": true,' '            "output_max_bytes": false,'

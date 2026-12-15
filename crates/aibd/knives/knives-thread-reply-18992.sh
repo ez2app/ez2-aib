@@ -8,10 +8,10 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/threads.rs
 # the test names written out: the knife contract reads only $1..$9
-unit() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+unit() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail threads::tests::a_reply_names_a_post_of_its_own_thread_only \
   -- cargo test -p aibd --locked --lib threads::tests::a_reply_names_a_post_of_its_own_thread_only; }
-e2e() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+e2e() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail a_reply_points_at_a_post_of_its_own_thread \
   -- cargo test -p aibd --locked --test threads_reply a_reply_points_at_a_post_of_its_own_thread; }
 # R1 another thread's post taken (reason: reply_other_thread_told_apart)

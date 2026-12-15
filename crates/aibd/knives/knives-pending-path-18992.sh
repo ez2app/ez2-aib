@@ -6,7 +6,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 K=crates/aibd/src/seat_pending.rs
 # the test names written out: the knife contract reads only $1..$9
-path_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+path_() { python3 -I scripts/knife.py crates/aibd/src/seat_pending.rs "$1" "$2" \
   --expect-fail seat_pending::tests::a_write_answers_the_whole_path_seat_handoff_takes \
   -- cargo test -p aibd --locked --lib seat_pending::tests::a_write_answers_the_whole_path_seat_handoff_takes; }
 # WQ1 the name only, not the whole path (reason: no_whole_path)

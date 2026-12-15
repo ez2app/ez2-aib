@@ -11,10 +11,10 @@ ever_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail dev_flow_api::tests::the_board_names_every_ai_that_worked_on_a_project_latest_first \
   -- cargo test -p aibd --locked --lib dev_flow_api::tests::the_board_names_every_ai_that_worked_on_a_project_latest_first; }
 # AE1 the person named an AI (reason: ai_ever)
-ever_ "$F" '            "SELECT who, MAX(at) AS last FROM tickets WHERE project = ?1 AND who != ?2' '            "SELECT who, MAX(at) AS last FROM tickets WHERE project = ?1 AND (who != ?2 OR ?2 = ?2)'
+ever_ crates/aib-store/src/flow.rs '            "SELECT who, MAX(at) AS last FROM tickets WHERE project = ?1 AND who != ?2' '            "SELECT who, MAX(at) AS last FROM tickets WHERE project = ?1 AND (who != ?2 OR ?2 = ?2)'
 # AE2 the oldest first (reason: ai_ever)
-ever_ "$F" '             GROUP BY who ORDER BY last DESC, who",' '             GROUP BY who ORDER BY last ASC, who",'
+ever_ crates/aib-store/src/flow.rs '             GROUP BY who ORDER BY last DESC, who",' '             GROUP BY who ORDER BY last ASC, who",'
 # AE3 another project's AI named (reason: other_projects_ai)
-ever_ "$F" '            "SELECT who, MAX(at) AS last FROM tickets WHERE project = ?1 AND who != ?2' '            "SELECT who, MAX(at) AS last FROM tickets WHERE (project = ?1 OR ?1 != '"''"') AND who != ?2'
+ever_ crates/aib-store/src/flow.rs '            "SELECT who, MAX(at) AS last FROM tickets WHERE project = ?1 AND who != ?2' '            "SELECT who, MAX(at) AS last FROM tickets WHERE (project = ?1 OR ?1 != '"''"') AND who != ?2'
 # AE4 not on the board (reason: no_ai_ever)
-ever_ "$B" '    v["ai_ever"] = json!(ever);' '    v["ai_ever_x"] = json!(ever);'
+ever_ crates/aibd/src/dev_flow_board.rs '    v["ai_ever"] = json!(ever);' '    v["ai_ever_x"] = json!(ever);'

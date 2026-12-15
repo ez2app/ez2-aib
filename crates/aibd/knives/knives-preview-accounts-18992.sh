@@ -12,13 +12,13 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
 # the test names written out: the knife contract reads only $1..$9
-snap() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+snap() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_preview_gets_the_parents_oauth_accounts_only \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_preview_gets_the_parents_oauth_accounts_only; }
-file() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+file() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_snapshot_is_read_only_as_the_parent_wrote_it \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_snapshot_is_read_only_as_the_parent_wrote_it; }
-acts() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+acts() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_preview_on_its_parents_accounts_adds_removes_and_logs_out_none \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_preview_on_its_parents_accounts_adds_removes_and_logs_out_none; }
 # PA1 an API-key account handed on (reason: key_handed_on)

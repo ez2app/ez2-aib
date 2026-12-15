@@ -1,10 +1,11 @@
 //! r40 遇事不決 (DESIGN-r40-chat-backend-18992-1215 §4, D1 甲 by 9ad07 12-15; afb95 REVIEW §4):
 //! a shared conversation's 遇事不決 is a dev_flow council, not a second kind of meeting.
 //!
-//! - `thread_council {thread_id, item, question, members, summarizer, wait_min?, idem_key}`: the
+//! - `thread_council {thread_id, item?, question, members, summarizer, wait_min?, idem_key}`: the
 //!   person's built-in page only (as `dev_flow_council_start`); a user folder page or a carried
 //!   pairing is 403 `page_only`, a seat has no such act. The item is the page's to choose (the
-//!   tree's, the thread's node, or the menu); aibd only takes it. Members are seats only and,
+//!   tree's, the thread's node, or the menu); none named, the thread's 「對話討論」
+//!   ([`crate::council_chat_item`], 9ad07 12-15). Members are seats only and,
 //!   like the summarizer, members of this thread (400 `not_a_member`). The council is opened by
 //!   `dev_flow_council_start`'s own body and checks (settings, host / site seats, authors).
 //! - The thread gets an asking post (`system:aibd`, `auto: council`, `kind: ask`), and the link
@@ -21,7 +22,10 @@
 
 use crate::api::AppState;
 use crate::threads::{blocking, load, Sender, BODY_MAX, SYSTEM_KEY};
-use aib_store::flow::{CouncilRows, CouncilWrite, CN_SUMMARIZER_FAILED, CN_TOO_FEW, MEMBER_SEAT};
+use aib_store::flow::{
+    CouncilRows, CouncilWrite, CN_SUMMARIZER_FAILED, CN_TOO_FEW, CN_YOU_BACK, CN_YOU_OK,
+    MEMBER_SEAT,
+};
 use aib_store::{Inserted, MessageDb, MessageRow};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -95,14 +99,20 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
         );
     }
     let str_of = |k: &str| body.get(k).and_then(Value::as_str);
-    let (Some(thread_id), Some(item), Some(question), Some(summarizer), Some(idem)) = (
+    let (Some(thread_id), Some(question), Some(summarizer), Some(idem)) = (
         str_of("thread_id"),
-        str_of("item"),
         str_of("question"),
         str_of("summarizer"),
         str_of("idem_key"),
     ) else {
-        return bad("body must be {type, thread_id, item, question, members, summarizer, wait_min?, idem_key}");
+        return bad("body must be {type, thread_id, item?, question, members, summarizer, wait_min?, idem_key}");
+    };
+    // DESIGN-r40-council-autoitem r4: the item is the page's to name, else the thread's
+    // 「對話討論」 (found or made after every check below)
+    let named = match body.get("item") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(i)) => Some(i.clone()),
+        Some(_) => return bad("item is an item id"),
     };
     let n = question.chars().count();
     if n == 0 || n > QUESTION_MAX || question.trim().is_empty() {
@@ -143,6 +153,36 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     if let Some(w) = wait {
         settings["wait_min"] = json!(w);
     }
+    let (item, project, item_made) = match named {
+        Some(i) => (i, None, false),
+        None => {
+            let Some(who) = crate::contacts_api::page_key(&crate::guard::Caller::Page(page)) else {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "act_needs_a_paired_page",
+                    "only a confirmed paired page may act",
+                );
+            };
+            let (store, node) = (st.store.clone(), t.node.clone());
+            let found = tokio::task::spawn_blocking(move || {
+                let now = crate::sessions::now_rfc3339();
+                crate::council_chat_item::chat_item_for(&store, &who, node.as_deref(), &now)
+            })
+            .await;
+            match found {
+                Ok(Ok(c)) => (c.item, Some(c.project), c.made),
+                Ok(Err(r)) => return r.into_response(),
+                Err(_) => {
+                    return refuse(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        "the 對話討論 item was not found",
+                    )
+                }
+            }
+        }
+    };
+    let item = item.as_str();
     let start = json!({
         "type": crate::dev_flow_council::START,
         "item": item,
@@ -218,6 +258,10 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     if let Some(m) = v.as_object_mut() {
         m.insert("thread_id".into(), json!(t.thread_id));
         m.insert("ask_post".into(), json!(ask_id));
+        // r4: the item it hangs on, its project (when aibd found it), and whether made now
+        m.insert("item".into(), json!(item));
+        m.insert("project".into(), json!(project));
+        m.insert("item_made".into(), json!(item_made));
     }
     (status, Json(v)).into_response()
 }
@@ -291,6 +335,20 @@ fn sum_text(body_json: &str, verdict: &str) -> String {
     out
 }
 
+/// The person's call on a conclusion, for the thread: `you_back` asks again, `you_ok` goes the
+/// conclusion's way.
+fn review_text(choice: &str, verdict: Option<&str>) -> &'static str {
+    if choice != CN_YOU_OK {
+        return "你決定:再討論";
+    }
+    match verdict {
+        Some("go") => "你決定:照結論開工",
+        Some("revise") => "你決定:照結論修改",
+        Some("stop") => "你決定:照結論停下",
+        _ => "你決定:照結論走",
+    }
+}
+
 /// What one write of a council puts back in the thread it was opened from (none: nothing).
 /// Read from `rows` and `w` only; called by the council after its write (a blocking thread).
 pub fn wrote(db: &MessageDb, rows: &CouncilRows, w: &CouncilWrite) {
@@ -325,7 +383,8 @@ pub fn wrote(db: &MessageDb, rows: &CouncilRows, w: &CouncilWrite) {
         let by = if c.by.is_empty() || c.by == crate::dev_flow_council::AIBD_BY {
             SYSTEM_KEY.to_owned()
         } else {
-            format!("seat:{}", c.by)
+            // a conclusion's `by` is the thread's `seat:<id>` already (b58db 12-16: seat:seat:…)
+            format!("seat:{}", bare(&c.by))
         };
         let kind = if by == SYSTEM_KEY { "system" } else { "seat" };
         posts.push(post_row(
@@ -370,6 +429,28 @@ pub fn wrote(db: &MessageDb, rows: &CouncilRows, w: &CouncilWrite) {
             &[("kind", json!("meeting")), ("council", json!(council))],
             Some(&ask),
             &format!("council:{council}:meeting"),
+        ));
+    }
+    // 9ad07 12-16: the person's call on the conclusion (dev_flow_council_review), so the room's
+    // AIs see it; one per council (a council is reviewed once)
+    if let Some(m) = w
+        .marks
+        .iter()
+        .find(|m| m.member.is_empty() && [CN_YOU_OK, CN_YOU_BACK].contains(&m.kind.as_str()))
+    {
+        let verdict = rows.conclusion.as_ref().map(|c| c.verdict.as_str());
+        posts.push(post_row(
+            &thread,
+            SYSTEM_KEY,
+            "system",
+            review_text(&m.kind, verdict),
+            &[
+                ("kind", json!("review")),
+                ("council", json!(council)),
+                ("choice", json!(m.kind)),
+            ],
+            Some(&ask),
+            &format!("council:{council}:review"),
         ));
     }
     for p in posts.into_iter().flatten() {

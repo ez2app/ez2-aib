@@ -9,10 +9,10 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 K=crates/aibd/src/account_relay.rs
 W=apps/web/dist/ws.js
 # the test names written out: the knife contract reads only $1..$9
-k() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+k() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::the_order_is_the_only_rule_and_only_the_owner_moves_it \
   -- cargo test -p aibd --locked --lib account_relay::tests::the_order_is_the_only_rule_and_only_the_owner_moves_it; }
-w() { python3 -I scripts/knife.py "$W" "$1" "$2" \
+w() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
   --expect-fail the_page_says_the_order_is_the_only_rule \
   -- cargo test -p aibd --locked --test limit_card_page the_page_says_the_order_is_the_only_rule; }
 # OQ1 a seat stays on its account until that one is full (reason: not_back_to_first)

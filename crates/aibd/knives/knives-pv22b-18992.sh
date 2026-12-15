@@ -10,13 +10,13 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
 # the test name written out: the knife contract reads only $1..$9
-words() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+words() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_limit_frees_when_its_words_say \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_limit_frees_when_its_words_say; }
-reading() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+reading() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::the_next_reading_replaces_a_kept_limit \
   -- cargo test -p aibd --locked --lib account_relay::tests::the_next_reading_replaces_a_kept_limit; }
-ran() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+ran() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs; }
 # PV1 the time the words say not put in the quota (reason: an hour kept, 12:57:57 for 12:00)
@@ -41,7 +41,7 @@ ran '    run.filter(|id| id.starts_with(&fam))' '    run.filter(|id| id.starts_w
 # PV10 a program's folder not read as its account (reason: env_folder_not_read)
 ran '            .find(|a| folder_of(home, &a.id).as_deref() == Some(p))' '            .find(|a| folder_of(home, &a.id).as_deref() == Some(p) && a.id.is_empty())'
 T=crates/aibd/src/turn_wire.rs
-tw() { python3 -I scripts/knife.py "$T" "$1" "$2" \
+tw() { python3 -I scripts/knife.py crates/aibd/src/turn_wire.rs "$1" "$2" \
   --expect-fail turn_wire::tests::only_the_programs_own_error_is_read_for_a_limit \
   -- cargo test -p aibd --locked --lib turn_wire::tests::only_the_programs_own_error_is_read_for_a_limit; }
 # PV11 a line that is not JSON read for a limit (9ad07 pv22b 2; reason: grep_output_read)
@@ -50,7 +50,7 @@ tw $'    if !t.starts_with(\'{\') {\n        return None;' $'    if !t.starts_wi
 tw $'        "session.error" => v.pointer("/data/message"),\n        _ => None,' $'        "session.error" => v.pointer("/data/message"),\n        _ => v.get("content").or(v.get("data")),'
 # PV13 grok's own error not read (reason: grok_error_not_read)
 tw '        "error" => v.get("message"),' '        "error" => v.get("message").filter(|m| m.is_null()),'
-cap() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+cap() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to; }
 # PV14 the program's running total added again every turn (9ad07 pv22b 3; reason: running_total_added_again)
@@ -59,7 +59,7 @@ cap '        Some(l) if total >= l => total - l,' '        Some(l) if total >= l
 cap '    if !b.cap_reached(acct) {' '    if !b.cap_reached(acct) || !acct.is_empty() {'
 # PV16 a key at its cap gone on with (reason: capped_key_relayed_to)
 cap '        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached_at(id, now)' '        self.limits.get(id).is_some_and(|l| l.until > now) || self.cap_reached_at(id, now) && id.is_empty()'
-resume() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+resume() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_whose_own_account_freed_is_told_to_go_on \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_whose_own_account_freed_is_told_to_go_on; }
 # PV17 a seat still full told to go on (9ad07 pv22b A; reason: full_seat_told)
@@ -78,7 +78,7 @@ ran '        .or_else(|| b.seats.get(seat).cloned())
 python3 -I scripts/knife.py crates/aibd/src/seats.rs '                            "account": account, "session_id": rec.id}),' '                            "account": account.len(), "session_id": rec.id}),' \
   --expect-fail account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_limit_goes_on_the_account_its_program_runs
-judge() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+judge() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::only_a_judged_seat_is_stopped_for_the_next_account \
   -- cargo test -p aibd --locked --lib account_relay::tests::only_a_judged_seat_is_stopped_for_the_next_account; }
 # PV20 放寬 B: a dgrs seat still kept waiting where a dgrs seat takes input (reason: dgrs_on_seat_waits)
@@ -86,11 +86,11 @@ judge '                self.dgrs && !dgrs_on,' '                self.dgrs && (!d
 # PV21 放寬 B: the pass does not ask this machine's dgrs switch (reason: dgrs_switch_not_asked)
 judge $'        crate::seat_input::dgrs_input_on(),\n    )?;' $'        crate::seat_input::dgrs_input_on() || t > 0,\n    )?;'
 # PV25 afb95 N1: a bad total counted (reason: bad_total_counted)
-python3 -I scripts/knife.py "$F" '    if !(add.is_finite() && add >= 0.0) {' '    if !(add.is_finite() || add.is_nan()) {' \
+python3 -I scripts/knife.py crates/aibd/src/account_relay.rs '    if !(add.is_finite() && add >= 0.0) {' '    if !(add.is_finite() || add.is_nan()) {' \
   --expect-fail account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_key_at_its_cap_relays_and_is_never_relayed_to
 # PV26 afb95 N2: a far time kept (reason: far_reset_kept)
-python3 -I scripts/knife.py "$F" '        .map(|t| t.min(now.saturating_add(RESET_MAX_S)))' '        .map(|t| t.min(now.saturating_add(RESET_MAX_S).max(t)))' \
+python3 -I scripts/knife.py crates/aibd/src/account_relay.rs '        .map(|t| t.min(now.saturating_add(RESET_MAX_S)))' '        .map(|t| t.min(now.saturating_add(RESET_MAX_S).max(t)))' \
   --expect-fail account_relay::tests::a_limit_frees_when_its_words_say \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_limit_frees_when_its_words_say
 echo "knives-pv22b: 全咬"

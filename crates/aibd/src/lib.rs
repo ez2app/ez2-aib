@@ -43,6 +43,7 @@ pub mod contacts_api;
 pub mod copilot_box;
 pub mod copilot_tunnel;
 pub mod copilot_wire;
+pub mod council_chat_item;
 pub mod default_model;
 pub mod dev_flow;
 pub mod dev_flow_afterclean;
@@ -287,9 +288,12 @@ pub mod site_register;
 // n=62: a site container's partner key taken back over its jump (DESIGN-site-host-revoke r4)
 pub mod site_revoke;
 pub mod skills_page;
+pub mod slot_icons;
 pub mod slots;
 pub mod starter_rule;
 pub mod static_files;
+// ai_slots icons: the SVG cleaner (DESIGN-r40-ai-slots §9, 9ad07 12-16)
+pub mod svg_clean;
 pub mod talk_limit;
 pub mod term_close;
 pub mod test_host_add;

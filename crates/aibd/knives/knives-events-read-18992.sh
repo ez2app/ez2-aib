@@ -9,10 +9,10 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 S=crates/aib-store/src/lib.rs
 A=crates/aibd/src/api.rs
 # the test names written out: the knife contract reads only $1..$9
-store() { python3 -I scripts/knife.py "$S" "$1" "$2" \
+store() { python3 -I scripts/knife.py crates/aib-store/src/lib.rs "$1" "$2" \
   --expect-fail events_where_keeps_types_aggregate_and_bounds \
   -- cargo test -p aib-store --locked --test store events_where_keeps_types_aggregate_and_bounds; }
-api() { python3 -I scripts/knife.py "$A" "$1" "$2" \
+api() { python3 -I scripts/knife.py crates/aibd/src/api.rs "$1" "$2" \
   --expect-fail events_say_the_latest_and_keep_types_and_tail \
   -- cargo test -p aibd --locked --test guard events_say_the_latest_and_keep_types_and_tail; }
 # EV1 types not kept (reason: types_not_kept)

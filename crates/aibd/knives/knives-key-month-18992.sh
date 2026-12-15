@@ -8,7 +8,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
 # the test name written out: the knife contract reads only $1..$9
-km() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+km() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_keys_spend_starts_again_each_taipei_month \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_keys_spend_starts_again_each_taipei_month; }
 # KM1 a new month adds on to the last (reason: new_month_not_from_zero)

@@ -10,7 +10,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 H=crates/aibd/src/host_plugin.rs
 P=crates/aib-plugin/src/lib.rs
 # the test names written out: the knife contract reads only $1..$9
-h() { python3 -I scripts/knife.py "$H" "$1" "$2" \
+h() { python3 -I scripts/knife.py crates/aibd/src/host_plugin.rs "$1" "$2" \
   --expect-fail host_plugin::tests::the_host_plugin_samples_only_while_a_page_looks_and_lists_hosts_by_name \
   -- cargo test -p aibd --locked --lib host_plugin::tests::the_host_plugin_samples_only_while_a_page_looks_and_lists_hosts_by_name; }
 # HZ1 a hidden page counts as looking (reason: hidden_page_looked)
@@ -32,7 +32,7 @@ h 'f.chars().count() <= NAME_MAX' 'f.chars().count() <= NAME_MAX + 1'
 # HZ9 the heartbeat's body reads another key (reason: bad_watch_read)
 h '"type" | "id" | "visible" | "focus"' '"type" | "id" | "visible" | "focus" | "host"'
 # HZ10 a plugin folder says "auto" (reason: folder_auto_read)
-python3 -I scripts/knife.py "$P" '        Some("auto") if builtin => (false, true),' '        Some("auto") => (false, builtin || true),' \
+python3 -I scripts/knife.py crates/aib-plugin/src/lib.rs '        Some("auto") if builtin => (false, true),' '        Some("auto") => (false, builtin || true),' \
   --expect-fail plugins_page::tests::every_builtin_plugin_reads \
   -- cargo test -p aibd --locked --lib plugins_page::tests::every_builtin_plugin_reads
 echo "knives-host-plugin: 全咬"

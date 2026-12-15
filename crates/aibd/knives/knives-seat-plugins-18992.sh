@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# XP1–XP13 (18992 12-15; XP13 capabilities.seat_plugins 9ad07 12-15; XP12 the bundled table, 001c4 97f1a662a; XP11 9ad07 12-15 a plain folder there is on too; Andy via 9ad07 12-15, DESIGN-seat-plugin-skills-18992-1215 r1): before a
+# XP1–XP17 (18992 12-15; XP14–XP17 afb95 12-16 M2 plugins/ kept to the two plugins' skills only; XP13 capabilities.seat_plugins 9ad07 12-15; XP12 the bundled table, 001c4 97f1a662a; XP11 9ad07 12-15 a plain folder there is on too; Andy via 9ad07 12-15, DESIGN-seat-plugin-skills-18992-1215 r1): before a
 # claude seat starts aibd copies the skills on now (aibd's own link, or a plain folder there) and its own into
 # two read-only plugins; one turned off goes, a copy changed after aibd wrote it is held and
 # written again, a source changed is written again, a skill with a link is not given, no skill
@@ -11,19 +11,19 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 K=crates/aibd/src/seat_plugins.rs
 R=crates/aibd/src/revive.rs
 # the test names written out: the knife contract reads only $1..$9
-on_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+on_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::only_the_skills_turned_on_are_given_and_one_turned_off_goes \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::only_the_skills_turned_on_are_given_and_one_turned_off_goes; }
-held_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+held_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::a_changed_copy_is_held_and_a_changed_source_written_again \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::a_changed_copy_is_held_and_a_changed_source_written_again; }
-link_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+link_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::a_skill_with_a_link_is_not_given_and_no_skill_adds_no_flag \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::a_skill_with_a_link_is_not_given_and_no_skill_adds_no_flag; }
-table_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+table_() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::aibds_own_skills_are_their_table_sha \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::aibds_own_skills_are_their_table_sha; }
-start_() { python3 -I scripts/knife.py "$R" "$1" "$2" \
+start_() { python3 -I scripts/knife.py crates/aibd/src/revive.rs "$1" "$2" \
   --expect-fail seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins; }
 # XP1 a link elsewhere in ~/.claude/skills taken as on (reason: not_only_on)
@@ -54,3 +54,17 @@ table_ '        tree: "348dbd66408f67d969ecb1ebab4ad9890cb3852cf98e0831e9816db23
 python3 -I scripts/knife.py crates/aibd/src/workspace.rs '            "seat_plugins": true,' '            "seat_plugins": false,' \
   --expect-fail seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins
+# the shape test (afb95 REVIEW-seat-plugins-09b3551323 M2)
+shape() { python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs "$1" "$2" \
+  --expect-fail seat_plugins::tests::the_plugins_folder_holds_the_two_plugins_skills_only \
+  -- cargo test -p aibd --locked --lib seat_plugins::tests::the_plugins_folder_holds_the_two_plugins_skills_only; }
+# XP14 another plugin under plugins/ kept (reason: odd_plugin_part_kept)
+shape '        if !(n == AIB || n == USER) || !is_dir(&p) {' '        if !(n == AIB || n == USER || n == "evil") || !is_dir(&p) {'
+# XP15 a plugin's hooks / MCP / commands kept (reason: odd_plugin_part_kept)
+shape '            if !(m == "skills" || m == ".claude-plugin") || !is_dir(&q) {' '            if !(m == "skills" || m == ".claude-plugin" || m.starts_with(".") || m == "hooks" || m == "commands") || !is_dir(&q) {'
+# XP16 an extra file or a linked plugin.json kept (reason: odd_plugin_part_kept / linked_plugin_json_kept)
+shape '                    if f != "plugin.json" || !plain {' '                    if f != "plugin.json" && !plain {'
+# XP17 the shape not kept before a sync (reason: odd_plugin_part_kept)
+shape '    match keep_shape(&root) {' '    match keep_shape(&root.join("x")) {'
+# XP18 a shape not kept still given (afb95 REVIEW-rv2-9cabd3aba8 N1; reason: given_with_shape_not_kept)
+shape $'"seat_plugins shape not kept: no --plugin-dir");\n            return None;' $'"seat_plugins shape not kept: no --plugin-dir");\n            let _ = &e;'

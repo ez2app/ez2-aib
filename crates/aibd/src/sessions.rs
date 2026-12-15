@@ -3922,8 +3922,14 @@ pub async fn output(
     Query(q): Query<OutputQuery>,
     caller: Option<axum::Extension<crate::guard::Caller>>,
 ) -> Response {
-    // DESIGN-turn-usage §4: a turn's use and account go to a page, never to a seat's token
-    let page = matches!(caller, Some(axum::Extension(crate::guard::Caller::Page(_))));
+    // DESIGN-turn-usage §4: a turn's use and account go to the built-in page in this pairing
+    // only (afb95 M1): never to a seat's token, a user folder page, a carried pairing or a preview
+    let page = match caller {
+        Some(axum::Extension(crate::guard::Caller::Page(p))) => {
+            crate::seat_input::page_reads_accounts(&p).await
+        }
+        _ => false,
+    };
     if q.after.is_some() && q.before.is_some() {
         return ApiError::new(ErrorCode::InvalidRequest, "give after or before, not both")
             .into_response();

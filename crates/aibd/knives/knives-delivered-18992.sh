@@ -10,7 +10,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/disk_clean.rs
 # the test names written out: the knife contract reads only $1..$9
-d() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+d() { python3 -I scripts/knife.py crates/aibd/src/disk_clean.rs "$1" "$2" \
   --expect-fail disk_clean::tests::a_delivered_build_is_listed_after_seven_days_and_never_a_bundle_or_one_in_use \
   -- cargo test -p aibd --locked --lib disk_clean::tests::a_delivered_build_is_listed_after_seven_days_and_never_a_bundle_or_one_in_use; }
 # DQ1 a build within seven days listed (reason: build_in_use_listed)

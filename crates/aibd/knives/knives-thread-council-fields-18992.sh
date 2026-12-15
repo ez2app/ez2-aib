@@ -7,7 +7,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/threads.rs
 # the test names written out: the knife contract reads only $1..$9
-k() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+k() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail threads_council::tests::a_council_post_read_back_says_which_it_is \
   -- cargo test -p aibd --locked --lib threads_council::tests::a_council_post_read_back_says_which_it_is; }
 # CF1 its kind not said (reason: council_kind_not_read)

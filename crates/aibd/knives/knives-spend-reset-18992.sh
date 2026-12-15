@@ -7,7 +7,7 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/account_relay.rs
 # the test name written out: the knife contract reads only $1..$9
-sr() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+sr() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::the_key_spend_is_cleared_once_and_nothing_else_changes \
   -- cargo test -p aibd --locked --lib account_relay::tests::the_key_spend_is_cleared_once_and_nothing_else_changes; }
 # SR1 cleared again with the mark there (reason: cleared_twice)

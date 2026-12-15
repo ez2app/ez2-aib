@@ -53,6 +53,16 @@ async fn a_thread_council_is_the_built_in_pages_with_the_threads_seats() {
     let r = act(&d, &user, ask(vec![a, b], a)).await;
     assert_eq!(r.code, 403, "reason: user_page_opens_a_council {}", r.body);
     assert_eq!(r.json["code"], "page_only", "{}", r.body);
+    // no item named (DESIGN-r40-council-autoitem r4): refused the same, before anything is found
+    // or made (a made one would be item_made false at the page's first opening, unit tested)
+    let mut bare = ask(vec![a, b], a);
+    bare.as_object_mut().unwrap().remove("item");
+    let r = act(&d, &user, bare.clone()).await;
+    assert_eq!(r.code, 403, "reason: user_page_opens_a_council {}", r.body);
+    assert_eq!(r.json["code"], "page_only", "{}", r.body);
+    bare["item"] = json!(7);
+    let r = act(&d, &cred, bare).await;
+    assert_eq!(r.code, 400, "reason: item_not_an_id_taken {}", r.body);
     // a seat's token: no such act for it
     let ta = aibd::seat_token::tokens().issue(a).unwrap();
     let r = act(&d, &ta, ask(vec![a, b], b)).await;

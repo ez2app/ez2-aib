@@ -65,6 +65,17 @@ async fn the_pins_are_kept_by_aibd_and_set_by_the_built_in_page_only() {
     assert_eq!(r.json["revision"], 1);
     let r = act(&d, &page, pins("pins_project", 0, json!(["proj.a"]))).await;
     assert_eq!(r.code, 200, "{}", r.body);
+    // PP6 (b58db 12-16) the page's own rows: never set is {} at 0, set by the built-in page
+    let r = d.call("GET", "/api/v1/prefs/wx", Some(&page), None).await;
+    assert_eq!(
+        (&r.json["value"], &r.json["revision"]),
+        (&json!({}), &json!(0)),
+        "{}",
+        r.body
+    );
+    let bar = json!({"fix": ["g:mem"], "line": ["nixie-clock"], "open": true});
+    let r = act(&d, &page, pins("chatbar", 0, bar.clone())).await;
+    assert_eq!(r.code, 200, "reason: page_refused {}", r.body);
     // a stale revision: 409
     let r = act(&d, &page, pins("pins_ai", 0, json!([]))).await;
     assert_eq!(r.code, 409, "reason: stale_written {}", r.body);
@@ -96,6 +107,15 @@ async fn the_pins_are_kept_by_aibd_and_set_by_the_built_in_page_only() {
     let r = act(&d, &later, pins("pins_ai", 1, json!([]))).await;
     assert_eq!(r.code, 403, "reason: carried_sets {}", r.body);
     assert_eq!(r.json["code"], "page_only");
+    // afb95 REVIEW-rv1216 2②: a carried pairing writes no name of NAMES (chatbar here)
+    let r = act(
+        &d,
+        &later,
+        pins("chatbar", 1, json!({"fix": [], "line": [], "open": false})),
+    )
+    .await;
+    assert_eq!(r.code, 403, "reason: carried_sets {}", r.body);
+    assert_eq!(r.json["code"], "page_only");
 
     // PP4 a user folder page sets none
     let web = dir.path().join("data").join("web");
@@ -105,6 +125,17 @@ async fn the_pins_are_kept_by_aibd_and_set_by_the_built_in_page_only() {
     let r = act(&d, &user, pins("pins_ai", 1, json!([]))).await;
     assert_eq!(r.code, 403, "reason: user_page_sets {}", r.body);
     assert_eq!(r.json["code"], "page_only");
+    let r = act(
+        &d,
+        &user,
+        pins(
+            "hostbar",
+            0,
+            json!({"open": true, "fix": null, "order": [], "style": "v"}),
+        ),
+    )
+    .await;
+    assert_eq!(r.code, 403, "reason: user_page_sets {}", r.body);
 
     // PP5 neither changed them
     let r = d
@@ -117,5 +148,14 @@ async fn the_pins_are_kept_by_aibd_and_set_by_the_built_in_page_only() {
         r.body
     );
     assert_eq!(r.json["revision"], 1);
+    let r = d
+        .call("GET", "/api/v1/prefs/chatbar", Some(&later), None)
+        .await;
+    assert_eq!(
+        (&r.json["value"], &r.json["revision"]),
+        (&bar, &json!(1)),
+        "reason: changed {}",
+        r.body
+    );
     d.shutdown().await;
 }

@@ -10,7 +10,7 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 K=crates/aibd/src/account_relay.rs
 I=crates/aibd/src/seat_input.rs
 # the test names written out: the knife contract reads only $1..$9
-k() { python3 -I scripts/knife.py "$K" "$1" "$2" \
+k() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
   --expect-fail account_relay::tests::a_seat_s_own_account_comes_first_and_it_goes_back_once_that_one_frees \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_own_account_comes_first_and_it_goes_back_once_that_one_frees; }
 a() { python3 -I scripts/knife.py "$1" "$2" "$3" \
@@ -31,9 +31,9 @@ k '>= cap * NEAR_CAP)' '> cap * NEAR_CAP)'
 # PJ7 the act's body reads another key (reason: bad_body_read)
 k 'matches!(k.as_str(), "type" | "seat_id" | "id" | "ticket")' 'matches!(k.as_str(), "type" | "seat_id" | "id" | "ticket" | "ids")'
 # PJ8 a ticket for another account lets it through (reason: ticket_for_other_account_passed)
-a "$K" $'        return crate::repos::not_approved();\n    }\n    let (fam, sid, want)' $'        let _ = crate::repos::not_approved();\n    }\n    let (fam, sid, want)'
+a crates/aibd/src/account_relay.rs $'        return crate::repos::not_approved();\n    }\n    let (fam, sid, want)' $'        let _ = crate::repos::not_approved();\n    }\n    let (fam, sid, want)'
 # PJ9 a user folder page pins (reason: user_page_pinned)
-a "$I" 'let pin_not_from_this_page = held_as_user_page(&page).await || page.carried;' 'let pin_not_from_this_page = page.carried && held_as_user_page(&page).await;'
+a crates/aibd/src/seat_input.rs 'let pin_not_from_this_page = held_as_user_page(&page).await || page.carried;' 'let pin_not_from_this_page = page.carried && held_as_user_page(&page).await;'
 # PJ10 the list does not say it (reason: pin_not_listed)
-a "$K" '"seat_pinned": seat_pins(&book, &run, t),' '"seat_pinned_": seat_pins(&book, &run, t),'
+a crates/aibd/src/account_relay.rs '"seat_pinned": seat_pins(&book, &run, t),' '"seat_pinned_": seat_pins(&book, &run, t),'
 echo "knives-seat-pin: 全咬"

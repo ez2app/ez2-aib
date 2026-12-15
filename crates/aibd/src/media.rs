@@ -216,10 +216,14 @@ const PNG_META: [&[u8]; 4] = [b"eXIf", b"tEXt", b"zTXt", b"iTXt"];
 /// A WebP's chunks that may.
 const WEBP_META: [&[u8; 4]; 2] = [b"EXIF", b"XMP "];
 
-fn jpeg_strip(b: &[u8]) -> Option<Vec<u8>> {
+/// Each `*_strip`: `None` when its parts do not read, `Some(None)` when it has nothing to take,
+/// else the bytes without it (afb95 REVIEW-rv1216 N1d: the page is told which were not read).
+type Stripped = Option<Option<Vec<u8>>>;
+
+fn jpeg_strip(b: &[u8]) -> Stripped {
     let (parts, scan) = jpeg_parts(b)?;
     if !parts.iter().any(|(m, _, _)| JPEG_META.contains(m)) {
-        return None;
+        return Some(None);
     }
     let mut out = b.get(..2)?.to_vec();
     for &(m, at, end) in &parts {
@@ -228,10 +232,10 @@ fn jpeg_strip(b: &[u8]) -> Option<Vec<u8>> {
         }
     }
     out.extend_from_slice(b.get(scan..)?);
-    Some(out)
+    Some(Some(out))
 }
 
-fn png_strip(b: &[u8]) -> Option<Vec<u8>> {
+fn png_strip(b: &[u8]) -> Stripped {
     let (mut i, mut keep, mut dropped) = (8usize, Vec::new(), false);
     loop {
         let len = usize::try_from(be32(b.get(i..i + 4)?)?).ok()?;
@@ -250,15 +254,15 @@ fn png_strip(b: &[u8]) -> Option<Vec<u8>> {
             break;
         }
     }
-    if !dropped {
-        return None;
+    // what follows IEND is no part of the picture (it may be anything): not carried
+    if !dropped && b.len() == i {
+        return Some(None);
     }
     let mut out = b.get(..8)?.to_vec();
     for (at, end) in keep {
         out.extend_from_slice(b.get(at..end)?);
     }
-    out.extend_from_slice(b.get(i..)?);
-    Some(out)
+    Some(Some(out))
 }
 
 /// A WebP's chunks after `RIFF <size> WEBP`, each (fourcc, first byte, end with its pad byte);
@@ -284,10 +288,10 @@ fn webp_chunks(b: &[u8]) -> Option<Vec<([u8; 4], usize, usize)>> {
     Some(out)
 }
 
-fn webp_strip(b: &[u8]) -> Option<Vec<u8>> {
+fn webp_strip(b: &[u8]) -> Stripped {
     let chunks = webp_chunks(b)?;
     if !chunks.iter().any(|(cc, _, _)| WEBP_META.contains(&cc)) {
-        return None;
+        return Some(None);
     }
     let mut out = b.get(..12)?.to_vec();
     for (cc, at, end) in chunks {
@@ -305,7 +309,7 @@ fn webp_strip(b: &[u8]) -> Option<Vec<u8>> {
     }
     let size = u32::try_from(out.len() - 8).ok()?;
     out.get_mut(4..8)?.copy_from_slice(&size.to_le_bytes());
-    Some(out)
+    Some(Some(out))
 }
 
 /// The one GIF application extension kept: the loop count of an animation.
@@ -324,9 +328,10 @@ fn gif_blocks_end(b: &[u8], mut i: usize) -> Option<usize> {
 }
 
 /// A GIF without its application extensions (XMP rides in one, `XMP DataXMP`; the loop count's
-/// `NETSCAPE2.0` kept) and its comments (afb95 REVIEW-batch-1216 N1); `None` when it has none
-/// or its blocks do not read to the trailer.
-fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
+/// `NETSCAPE2.0` kept only as exactly its one sub-block `3, 1, lo, hi`), its comments and its
+/// plain text extensions, and without what follows its trailer (afb95 REVIEW-batch-1216 N1,
+/// REVIEW-rv1216 N1a–N1c).
+fn gif_strip(b: &[u8]) -> Stripped {
     let table = |packed: u8| {
         if packed & 0x80 == 0 {
             0
@@ -343,9 +348,12 @@ fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
                 let label = *b.get(i + 1)?;
                 let end = gif_blocks_end(b, i + 2)?;
                 let app = label == 0xff;
-                let looped =
-                    app && b.get(i + 2) == Some(&11) && b.get(i + 3..i + 14) == Some(&GIF_LOOP[..]);
-                if (app && !looped) || label == 0xfe {
+                let looped = app
+                    && b.get(i + 2) == Some(&11)
+                    && b.get(i + 3..i + 14) == Some(&GIF_LOOP[..])
+                    && b.get(i + 14..i + 16) == Some(&[3, 1][..])
+                    && end == i + 19;
+                if (app && !looped) || label == 0xfe || label == 0x01 {
                     dropped = true;
                 } else {
                     keep.push((i, end));
@@ -363,15 +371,16 @@ fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
             _ => return None,
         }
     }
-    if !dropped {
-        return None;
+    // the trailer is the last byte: what follows it is not carried
+    if !dropped && b.len() == i + 1 {
+        return Some(None);
     }
     let mut out = b.get(..head)?.to_vec();
     for (at, end) in keep {
         out.extend_from_slice(b.get(at..end)?);
     }
-    out.extend_from_slice(b.get(i..)?);
-    Some(out)
+    out.push(0x3b);
+    Some(Some(out))
 }
 
 /// `b` without what may say where or by what it was taken (9ad07 12-16 condition E): a JPEG's
@@ -379,6 +388,12 @@ fn gif_strip(b: &[u8]) -> Option<Vec<u8>> {
 /// GIF's application extensions but its loop count, and its comments. `b` as it is when it has
 /// none and when its parts do not read: never cut short.
 pub fn without_meta(b: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    strip_meta(b).0
+}
+
+/// [`without_meta`], and whether `b`'s parts did not read, so what may be in it was kept
+/// (afb95 REVIEW-rv1216 N1d: the upload says `meta_kept`).
+pub fn strip_meta(b: &[u8]) -> (std::borrow::Cow<'_, [u8]>, bool) {
     let stripped = match sniff(b) {
         Some("image/jpeg") => jpeg_strip(b),
         Some("image/png") => png_strip(b),
@@ -387,8 +402,9 @@ pub fn without_meta(b: &[u8]) -> std::borrow::Cow<'_, [u8]> {
         _ => None,
     };
     match stripped {
-        Some(v) if sniff(&v) == sniff(b) => std::borrow::Cow::Owned(v),
-        _ => std::borrow::Cow::Borrowed(b),
+        Some(Some(v)) if sniff(&v) == sniff(b) => (std::borrow::Cow::Owned(v), false),
+        Some(None) => (std::borrow::Cow::Borrowed(b), false),
+        _ => (std::borrow::Cow::Borrowed(b), true),
     }
 }
 
@@ -1417,19 +1433,20 @@ pub async fn put_act(st: AppState, body: Value) -> Response {
     let d2 = dir.clone();
     let got = tokio::task::spawn_blocking(move || {
         // what is kept, and so its length, is the picture without its place and camera
-        let len = without_meta(&bytes).len();
+        let (kept, meta_kept) = strip_meta(&bytes);
+        let len = kept.len();
         let r = put(&d2, &bytes, mime.as_deref());
-        r.map(|(id, kind)| (id, kind, len))
+        r.map(|(id, kind)| (id, kind, len, meta_kept))
     })
     .await
     .unwrap_or(Err("internal"));
     match got {
-        Ok((id, kind, len)) => {
+        Ok((id, kind, len, meta_kept)) => {
             let file = format!("{id}.{}", ext_of(kind).unwrap_or_default());
             prune_after(&st, dir, file).await;
             (
                 StatusCode::CREATED,
-                Json(json!({"media_id": id, "mime": kind, "bytes": len})),
+                Json(json!({"media_id": id, "mime": kind, "bytes": len, "meta_kept": meta_kept})),
             )
                 .into_response()
         }
@@ -1527,6 +1544,281 @@ pub async fn text_put_act(st: AppState, body: Value) -> Response {
             "the long text was not kept",
         ),
     }
+}
+
+// ---- DESIGN-seat-images r0 (9ad07 12-16, Andy 「AI 自己的截圖也要能點擊可看」) ----
+//
+// A seat puts its own pictures on its thread post as bytes it read itself (`aibd ctl mcp`'s
+// `thread_send` reads the files inside the seat's own sandbox): aibd never opens a path a seat
+// names (no confused deputy: aibd reads more than a seat may). Each goes through [`put`] as a
+// page's does (kind by its bytes, pixels, place and camera out), PNG / JPEG / WebP only.
+
+/// One picture of a seat's at most.
+pub const SEAT_IMAGE_MAX: usize = 8 * 1024 * 1024;
+/// A post's pictures from a seat at most, in all (in base64 they and a post's longest words,
+/// escaped, stay under [`ACT_BODY_MAX`]).
+pub const SEAT_IMAGES_TOTAL_MAX: usize = 9 * 1024 * 1024;
+/// Pictures one seat may put in any [`SEAT_IMAGE_WINDOW_S`].
+pub const SEAT_IMAGES_PER_WINDOW: usize = 12;
+pub const SEAT_IMAGE_WINDOW_S: u64 = 600;
+/// Bytes one seat may put in any [`SEAT_IMAGE_WINDOW_S`] (afb95 r0 N2).
+pub const SEAT_BYTES_PER_WINDOW: usize = 36 * 1024 * 1024;
+/// The kinds a seat may post (no GIF; SVG is no picture here at all).
+pub const SEAT_KINDS: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
+/// Past this many bytes in the media folder no seat's picture is kept (afb95 r0 N2: the
+/// person's pictures are never pushed out by a seat's; a seat's are never pruned for them).
+pub const SEAT_DISK_MAX: u64 = 1024 * 1024 * 1024;
+
+/// afb95 REVIEW-seat-images-r0 M1: a seat's picture is kept only when it reads to its very end
+/// and nothing follows it: a PNG's chunks to IEND and no byte after, a JPEG's segments to its
+/// scan and its EOI the last two bytes, a WebP's RIFF length its file's and its chunks to the
+/// end; an animated WebP is refused. `not_clean` / `animated` (415).
+pub fn seat_clean(b: &[u8]) -> Result<(), &'static str> {
+    match sniff(b) {
+        Some("image/png") => png_reads_to_end(b).then_some(()).ok_or("not_clean"),
+        Some("image/jpeg") => jpeg_reads_to_end(b).then_some(()).ok_or("not_clean"),
+        Some("image/webp") => {
+            let size = b.get(4..8).and_then(|n| <[u8; 4]>::try_from(n).ok());
+            let whole = size.is_some_and(|n| {
+                usize::try_from(u32::from_le_bytes(n))
+                    .ok()
+                    .and_then(|n| n.checked_add(8))
+                    == Some(b.len())
+            });
+            let Some(chunks) = webp_chunks(b).filter(|_| whole) else {
+                return Err("not_clean");
+            };
+            if chunks.last().is_some_and(|c| c.2 != b.len()) {
+                return Err("not_clean");
+            }
+            let animated = chunks.iter().any(|(cc, at, _)| {
+                cc == b"ANIM"
+                    || cc == b"ANMF"
+                    || (cc == b"VP8X" && b.get(at + 8).is_some_and(|f| f & 0x02 != 0))
+            });
+            if animated {
+                return Err("animated");
+            }
+            Ok(())
+        }
+        _ => Err("not_a_picture"),
+    }
+}
+
+fn png_reads_to_end(b: &[u8]) -> bool {
+    let mut i = 8usize;
+    loop {
+        let Some(len) = b
+            .get(i..i + 4)
+            .and_then(be32)
+            .and_then(|n| usize::try_from(n).ok())
+        else {
+            return false;
+        };
+        let Some(end) = i.checked_add(12).and_then(|e| e.checked_add(len)) else {
+            return false;
+        };
+        if end > b.len() {
+            return false;
+        }
+        let iend = b.get(i + 4..i + 8) == Some(&b"IEND"[..]);
+        i = end;
+        if iend {
+            return i == b.len();
+        }
+    }
+}
+
+fn jpeg_reads_to_end(b: &[u8]) -> bool {
+    let Some((_, scan)) = jpeg_parts(b) else {
+        return false;
+    };
+    // inside the scan an FF is followed by 00 or a restart marker: the first FF D9 is its end
+    let eoi = b
+        .get(scan..)
+        .and_then(|r| r.windows(2).position(|w| w == [0xff, 0xd9]));
+    eoi.is_some_and(|at| scan + at + 2 == b.len())
+}
+
+/// A seat's `images` of a body: `None` when absent; the pictures' bytes when 1..=[`ATTACH_MAX`]
+/// base64 strings, each of a kind in [`SEAT_KINDS`], at most [`SEAT_IMAGE_MAX`] and its pixels,
+/// [`SEAT_IMAGES_TOTAL_MAX`] in all; else the code it is refused with.
+pub fn seat_images(v: Option<&Value>) -> Result<Option<Vec<Vec<u8>>>, &'static str> {
+    let Some(v) = v else { return Ok(None) };
+    let a = v.as_array().ok_or("images_invalid")?;
+    if a.is_empty() || a.len() > ATTACH_MAX {
+        return Err("images_invalid");
+    }
+    let mut out = Vec::new();
+    let mut total = 0usize;
+    for x in a {
+        let b64 = x.as_str().ok_or("images_invalid")?;
+        if b64.len() > SEAT_IMAGE_MAX / 3 * 4 + 4 {
+            return Err("image_too_large");
+        }
+        let b = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .map_err(|_| "images_invalid")?;
+        if b.len() > SEAT_IMAGE_MAX {
+            return Err("image_too_large");
+        }
+        total += b.len();
+        if total > SEAT_IMAGES_TOTAL_MAX {
+            return Err("image_too_large");
+        }
+        if !sniff(&b).is_some_and(|k| SEAT_KINDS.contains(&k)) {
+            return Err("not_a_picture");
+        }
+        if too_big(&b) {
+            return Err("too_many_pixels");
+        }
+        seat_clean(&b)?;
+        out.push(b);
+    }
+    Ok(Some(out))
+}
+
+/// Each seat's pictures in the window: when, and how many bytes.
+type SeatTimes =
+    std::collections::HashMap<String, std::collections::VecDeque<(std::time::Instant, usize)>>;
+
+fn seat_rate() -> &'static std::sync::Mutex<SeatTimes> {
+    static R: std::sync::OnceLock<std::sync::Mutex<SeatTimes>> = std::sync::OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
+/// Take `seat`'s pictures of `sizes` bytes at `now`: false (and nothing taken) past
+/// [`SEAT_IMAGES_PER_WINDOW`] pictures or [`SEAT_BYTES_PER_WINDOW`] bytes in the last
+/// [`SEAT_IMAGE_WINDOW_S`] (afb95 r0 N2: a count alone lets 576 MB an hour on posts).
+pub fn seat_rate_take(seat: &str, sizes: &[usize], now: std::time::Instant) -> bool {
+    let window = std::time::Duration::from_secs(SEAT_IMAGE_WINDOW_S);
+    let mut g = seat_rate()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let q = g.entry(seat.to_owned()).or_default();
+    while q
+        .front()
+        .is_some_and(|(t, _)| now.duration_since(*t) >= window)
+    {
+        q.pop_front();
+    }
+    let bytes: usize = q.iter().map(|(_, n)| n).chain(sizes).sum();
+    if q.len() + sizes.len() > SEAT_IMAGES_PER_WINDOW || bytes > SEAT_BYTES_PER_WINDOW {
+        return false;
+    }
+    q.extend(sizes.iter().map(|n| (now, *n)));
+    true
+}
+
+/// Keep a seat's checked pictures as [`put`] keeps a page's: their ids, in order. All or none
+/// (afb95 r0 M3): one not kept takes back those kept before it. Past [`SEAT_DISK_MAX`] in the
+/// folder nothing is kept (`image_quota`); a seat's pictures never prune the person's.
+pub async fn keep_seat_images(
+    st: &AppState,
+    list: Vec<Vec<u8>>,
+) -> Result<Vec<String>, &'static str> {
+    let dir = media_dir(&crate::registry::data_of(st));
+    tokio::task::spawn_blocking(move || {
+        if folder_bytes(&dir) > SEAT_DISK_MAX {
+            return Err("image_quota");
+        }
+        let mut kept: Vec<String> = Vec::new();
+        for b in &list {
+            match put(&dir, b, None) {
+                Ok((id, _)) => kept.push(id),
+                Err(e) => {
+                    forget_in(&dir, &kept);
+                    return Err(e);
+                }
+            }
+        }
+        Ok(kept)
+    })
+    .await
+    .unwrap_or(Err("internal"))
+}
+
+/// Take back a seat's pictures kept for a post that was not written (afb95 r0 M3).
+pub async fn forget_seat_images(st: &AppState, ids: Vec<String>) {
+    let dir = media_dir(&crate::registry::data_of(st));
+    let _ = tokio::task::spawn_blocking(move || forget_in(&dir, &ids)).await;
+}
+
+fn forget_in(dir: &Path, ids: &[String]) {
+    for id in ids {
+        if let Some((file, _)) = find(dir, id) {
+            let _ = std::fs::remove_file(dir.join(file));
+        }
+    }
+}
+
+/// The bytes of the plain files in `dir` (none read: 0).
+fn folder_bytes(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| e.metadata().ok())
+                .filter(std::fs::Metadata::is_file)
+                .map(|m| m.len())
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+/// A seat's pictures refused, by its code.
+pub fn seat_images_refused(code: &str) -> Response {
+    match code {
+        "image_too_large" => refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "image_too_large",
+            "a seat's picture is at most 8 MB, 9 MB in all",
+        ),
+        "not_a_picture" => refuse(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "not_a_picture",
+            "a seat's picture is PNG, JPEG or WebP",
+        ),
+        "too_many_pixels" => refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_many_pixels",
+            "a picture is at most 32768 pixels a side and 100 million in all",
+        ),
+        c @ ("not_clean" | "animated") => refuse(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            c,
+            "a seat's picture reads to its very end with nothing after it, and does not move",
+        ),
+        "image_quota" => refuse(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "image_quota",
+            "aibd keeps no more of the seats' pictures now; the person's are kept as before",
+        ),
+        "image_rate" => refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "image_rate",
+            "a seat puts at most 12 pictures in any 10 minutes",
+        ),
+        "internal" => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "the picture was not kept",
+        ),
+        _ => refuse(
+            StatusCode::BAD_REQUEST,
+            "images_invalid",
+            "images are a seat's own pictures: 1 to 4 base64 strings, never with media",
+        ),
+    }
+}
+
+/// `aibd ctl mcp`'s `thread_send`, inside the seat's own process: a picture file the seat names,
+/// a plain file (never through a link) of at most [`SEAT_IMAGE_MAX`].
+pub fn read_seat_image(p: &Path) -> Result<Vec<u8>, String> {
+    let b = read_plain(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if b.len() > SEAT_IMAGE_MAX {
+        return Err(format!("{}: a picture is at most 8 MB", p.display()));
+    }
+    Ok(b)
 }
 
 #[cfg(test)]
@@ -1651,9 +1943,51 @@ mod tests {
             matches!(without_meta(&plain), std::borrow::Cow::Borrowed(_)),
             "reason: gif_loop_dropped"
         );
-        // blocks that do not read to the trailer: as it is
+        // blocks that do not read to the trailer: as it is, and said kept
         let cut = &gif[..gif.len() - 3];
         assert!(matches!(without_meta(cut), std::borrow::Cow::Borrowed(_)));
+        assert!(strip_meta(cut).1, "reason: unread_not_said");
+        assert!(!strip_meta(&plain).1, "reason: read_said_kept");
+        assert!(!strip_meta(&gif).1, "reason: read_said_kept");
+        // N1a: what follows the trailer goes
+        let tail = [&plain[..], b"GPS 25.03N"].concat();
+        assert_eq!(
+            without_meta(&tail).into_owned(),
+            plain,
+            "reason: gif_tail_kept"
+        );
+        // N1b: a NETSCAPE2.0 with more than its loop count goes
+        let fat = [
+            b"\x21\xff\x0bNETSCAPE2.0".as_slice(),
+            &[3, 1, 0, 0, 4, 0x47, 0x50, 0x53, 0x21, 0],
+        ]
+        .concat();
+        let odd = [&gif[..19], &fat[..], &frame[..], &[0x3b]].concat();
+        assert_eq!(
+            without_meta(&odd).into_owned(),
+            [&gif[..19], &frame[..], &[0x3b]].concat(),
+            "reason: gif_fat_loop_kept"
+        );
+        // N1c: a plain text extension goes
+        let text = [&b"\x21\x01\x0c"[..], &[0; 12], b"\x03GPS\x00"].concat();
+        let said = [&plain[..19], &text[..], &plain[19..]].concat();
+        assert_eq!(
+            without_meta(&said).into_owned(),
+            plain,
+            "reason: gif_text_kept"
+        );
+    }
+
+    /// After a PNG's IEND nothing is carried (it may be anything).
+    #[test]
+    fn what_follows_a_pngs_end_goes() {
+        // a PNG that reads, without text
+        let p = without_meta(&png_with_text(4, 5)).into_owned();
+        let tail = [&p[..], b"GPS 25.03N"].concat();
+        assert_eq!(without_meta(&tail).into_owned(), p, "reason: png_tail_kept");
+        assert!(matches!(without_meta(&p), std::borrow::Cow::Borrowed(_)));
+        assert!(!strip_meta(&p).1, "reason: read_said_kept");
+        assert!(strip_meta(&p[..p.len() - 4]).1, "reason: unread_not_said");
     }
 
     /// A picture kept before its place was taken out at the door is read back without it.
@@ -2449,5 +2783,163 @@ mod tests {
             pictures: pics.clone(),
         };
         assert_eq!(with_attachments("看", &none), with_pictures("看", &pics));
+    }
+
+    /// A PNG of `n` bytes in all: IHDR 4 × 5, one IDAT, IEND (lengths right, CRCs zero).
+    fn png_sized(n: usize) -> Vec<u8> {
+        let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+        let chunk = |b: &mut Vec<u8>, kind: &[u8], data: &[u8]| {
+            b.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            b.extend_from_slice(kind);
+            b.extend_from_slice(data);
+            b.extend_from_slice(&[0, 0, 0, 0]);
+        };
+        chunk(&mut b, b"IHDR", &[0, 0, 0, 4, 0, 0, 0, 5, 8, 6, 0, 0, 0]);
+        chunk(&mut b, b"IDAT", &vec![7; n - 57]);
+        chunk(&mut b, b"IEND", b"");
+        assert_eq!(b.len(), n);
+        b
+    }
+
+    /// SOI, APP0, SOF0 (3 × 2), SOS, its scan, EOI.
+    fn jpeg_small() -> Vec<u8> {
+        [
+            &b"\xff\xd8\xff\xe0\x00\x04\x00\x00"[..],
+            b"\xff\xc0\x00\x0b\x08\x00\x02\x00\x03\x01\x01\x11\x00",
+            b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00",
+            b"\x12\x34\xff\x00\x56",
+            b"\xff\xd9",
+        ]
+        .concat()
+    }
+
+    /// RIFF … WEBP with `chunks`, its RIFF length its own.
+    fn webp_of(chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut body = b"WEBP".to_vec();
+        for (cc, data) in chunks {
+            body.extend_from_slice(*cc);
+            body.extend_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
+            body.extend_from_slice(data);
+            if data.len() % 2 == 1 {
+                body.push(0);
+            }
+        }
+        let mut b = b"RIFF".to_vec();
+        b.extend_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+        b.extend_from_slice(&body);
+        b
+    }
+
+    /// DESIGN-seat-images r0: a seat's `images` are 1 to 4 base64 pictures of a kind it may post,
+    /// each at most SEAT_IMAGE_MAX, SEAT_IMAGES_TOTAL_MAX in all; and its rate.
+    #[test]
+    fn a_seats_images_are_checked_before_anything_is_kept() {
+        let png = png_with_text(4, 5);
+        let enc = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let one = json!([enc(&png)]);
+        assert_eq!(seat_images(Some(&one)).unwrap().unwrap(), vec![png.clone()]);
+        assert_eq!(seat_images(None), Ok(None));
+        let gif = b"GIF89a\x04\x00\x05\x00\x00\x00\x00;".to_vec();
+        let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec();
+        for (v, code) in [
+            (json!([enc(&gif)]), "not_a_picture"),
+            (json!([enc(&svg)]), "not_a_picture"),
+            (json!(vec![enc(&png); 5]), "images_invalid"),
+            (json!([]), "images_invalid"),
+            (json!("x"), "images_invalid"),
+            (json!([7]), "images_invalid"),
+            (json!([enc(&png_with_text(40_000, 4))]), "too_many_pixels"),
+        ] {
+            assert_eq!(seat_images(Some(&v)), Err(code), "{v}");
+        }
+        let at_max = png_sized(SEAT_IMAGE_MAX);
+        assert!(
+            seat_images(Some(&json!([enc(&at_max)]))).is_ok(),
+            "reason: max_refused"
+        );
+        let over = png_sized(SEAT_IMAGE_MAX + 1);
+        assert_eq!(
+            seat_images(Some(&json!([enc(&over)]))),
+            Err("image_too_large")
+        );
+        let half = png_sized(SEAT_IMAGES_TOTAL_MAX / 2 + 1);
+        assert_eq!(
+            seat_images(Some(&json!([enc(&half), enc(&half)]))),
+            Err("image_too_large"),
+            "reason: total_not_counted"
+        );
+        let under = png_sized(SEAT_IMAGES_TOTAL_MAX / 2);
+        assert!(seat_images(Some(&json!([enc(&under), enc(&under)]))).is_ok());
+    }
+
+    /// afb95 REVIEW-seat-images-r0 M1: a seat's picture reads to its very end with nothing after
+    /// it, and does not move; the third of three bad: the whole list refused.
+    #[test]
+    fn a_seats_picture_that_does_not_read_to_its_end_or_moves_is_refused() {
+        let enc = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let png = png_with_text(4, 5);
+        assert_eq!(seat_clean(&png), Ok(()));
+        let jpg = jpeg_small();
+        assert_eq!(seat_clean(&jpg), Ok(()));
+        let vp8l = webp_of(&[(b"VP8L", b"\x2f\x03\x00\x00\x00\x00".to_vec())]);
+        assert_eq!(seat_clean(&vp8l), Ok(()));
+        let tail = |b: &[u8]| [b, b"<script>"].concat();
+        let mut cut = png.clone();
+        cut.truncate(png.len() - 6);
+        let mut riff = vp8l.clone();
+        riff[4] = riff[4].wrapping_add(2);
+        let mut vp8x = vec![0x02, 0, 0, 0];
+        vp8x.extend_from_slice(&[3, 0, 0, 4, 0, 0]);
+        let moving = webp_of(&[
+            (b"VP8X", vp8x),
+            (b"ANIM", vec![0; 6]),
+            (b"ANMF", vec![0; 16]),
+        ]);
+        let mut flag_only = vec![0x02, 0, 0, 0];
+        flag_only.extend_from_slice(&[3, 0, 0, 4, 0, 0]);
+        let flagged = webp_of(&[(b"VP8X", flag_only), (b"VP8L", vec![0x2f, 3, 0, 0, 0, 0])]);
+        for (b, code, why) in [
+            (tail(&png), "not_clean", "png_tail"),
+            (tail(&jpg), "not_clean", "jpeg_tail"),
+            (cut, "not_clean", "png_cut"),
+            (riff, "not_clean", "riff_length"),
+            (tail(&vp8l), "not_clean", "webp_tail"),
+            (moving, "animated", "anim_chunks"),
+            (flagged, "animated", "anim_flag"),
+        ] {
+            assert_eq!(seat_clean(&b), Err(code), "reason: {why}");
+            // the third of three: the whole list refused
+            let v = json!([enc(&png), enc(&png), enc(&b)]);
+            assert_eq!(seat_images(Some(&v)), Err(code), "reason: third_{why}");
+        }
+    }
+
+    #[test]
+    fn a_seat_puts_at_most_twelve_pictures_in_ten_minutes() {
+        let t0 = std::time::Instant::now();
+        let seat = "seat:rate_t1";
+        assert!(seat_rate_take(seat, &[1; 4], t0));
+        assert!(seat_rate_take(seat, &[1; 8], t0));
+        assert!(!seat_rate_take(seat, &[1], t0), "reason: rate_not_kept");
+        assert!(
+            seat_rate_take("seat:rate_t2", &[1], t0),
+            "reason: rate_shared"
+        );
+        let later = t0 + std::time::Duration::from_secs(SEAT_IMAGE_WINDOW_S);
+        assert!(
+            seat_rate_take(seat, &[1; 12], later),
+            "reason: window_not_moving"
+        );
+        assert!(!seat_rate_take(seat, &[1], later));
+        // and at most SEAT_BYTES_PER_WINDOW bytes, whatever the count
+        let big = "seat:rate_t3";
+        let third = SEAT_BYTES_PER_WINDOW / 3;
+        assert!(seat_rate_take(big, &[third, third], t0));
+        assert!(seat_rate_take(big, &[third], t0));
+        assert!(!seat_rate_take(big, &[3], t0), "reason: bytes_not_kept");
+        assert!(
+            seat_rate_take(big, &[third], later),
+            "reason: bytes_window_not_moving"
+        );
     }
 }

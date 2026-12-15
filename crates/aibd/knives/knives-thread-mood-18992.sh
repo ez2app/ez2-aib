@@ -9,10 +9,10 @@ set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 F=crates/aibd/src/threads.rs
 # the test names written out: the knife contract reads only $1..$9
-unit() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+unit() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail threads::tests::a_mood_is_three_short_plain_fields \
   -- cargo test -p aibd --locked --lib threads::tests::a_mood_is_three_short_plain_fields; }
-e2e() { python3 -I scripts/knife.py "$F" "$1" "$2" \
+e2e() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
   --expect-fail a_mood_is_kept_as_written_and_a_hidden_one_refused \
   -- cargo test -p aibd --locked --test threads_react a_mood_is_kept_as_written_and_a_hidden_one_refused; }
 # MO1 more than three (reason: mood_taken four)

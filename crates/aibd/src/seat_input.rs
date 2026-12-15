@@ -99,6 +99,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::UNMOVE,
     crate::media::PUT,
     crate::media::TEXT_PUT,
+    crate::slot_icons::PUT,
     crate::screen_capture::KIND,
     crate::screen_capture::PERMISSION_OPEN,
     crate::handoff_latest::KIND,
@@ -370,6 +371,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::skills_page::VERSION_READ,
     crate::skills_page::VERSION_REVERT,
     crate::skills_page::VERSION_DELETE,
+    crate::skills_page::ACCEPT,
     crate::item_icons::APPROVE,
     crate::picks_page::LIST,
     crate::picks_page::RATE,
@@ -552,6 +554,13 @@ pub fn reconfirm_type_check(act: &str, seat: Option<Option<&str>>) -> Result<(),
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// afb95 REVIEW-turnusage-18e5cac309 M1: the built-in page in this pairing, the one that reads
+/// the accounts' labels, key ends and what each turn spent: not a preview, not a pairing carried
+/// over an update, not a user folder page (one an AI can write). One test for every place.
+pub async fn page_reads_accounts(page: &crate::pairing::PageAccess) -> bool {
+    !page.preview && !page.carried && !held_as_user_page(page).await
 }
 
 /// S107-userhtml (519d0 03:5x §3) and S89-talk-2b L1 (5d33a): a page is held to what a user
@@ -2192,7 +2201,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::skills_page::VERSIONS
             | crate::skills_page::VERSION_READ
             | crate::skills_page::VERSION_REVERT
-            | crate::skills_page::VERSION_DELETE,
+            | crate::skills_page::VERSION_DELETE
+            | crate::skills_page::ACCEPT,
         ) => {
             let skills_from_user_page = held_as_user_page(&page).await;
             if skills_from_user_page || page.carried {
@@ -2319,6 +2329,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             } else {
                 crate::media::text_put_act(st, body).await
             };
+        }
+        // DESIGN-r40-ai-slots §6 / §9: a slot's own icon is the person's, kept from the built-in
+        // page in this pairing only (a seat token never reaches this match)
+        Some(crate::slot_icons::PUT) => {
+            let user_page_keeps_no_icon = held_as_user_page(&page).await;
+            if user_page_keeps_no_icon || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a slot's icon is kept from the built-in page in this pairing only",
+                );
+            }
+            return crate::slot_icons::put_act(st, body).await;
         }
         // 5b560 12-08 (📸 先出十字框): the system crosshair, from the built-in page in this
         // pairing only (a seat token never reaches this match)
