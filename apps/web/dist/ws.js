@@ -3334,10 +3334,18 @@
   const achAgo = (sec) => (sec < 60 ? '剛剛' : sec < 3600 ? Math.floor(sec / 60) + ' 分鐘前' : Math.floor(sec / 3600) + ' 小時前'); // MOCK ③「117 小時前」:不換算成天
   const achHm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   // 一組用量:先共用額度(shared),沒有才拿那個時窗的任一筆
-  const achPick = (L, w) => L.find((x) => x && x.window === w && (x.tier === 'shared' || !x.tier)) || L.find((x) => x && x.window === w) || null;
+  // 18992 7f9ee9eb7c:acct_list 每個帳號的 usage[] 寫時窗名 name(five_hour / seven_day)、帶 stale;探測檔那份寫 window(5h / 7d)。兩種都認
+  const WIN_NAME = { '5h': 'five_hour', '7d': 'seven_day' };
+  const winIs = (x, w) => !!x && (x.window === w || x.name === WIN_NAME[w]);
+  const achPick = (L, w) => L.find((x) => winIs(x, w) && (x.tier === 'shared' || !x.tier)) || L.find((x) => winIs(x, w)) || null;
+  // 量的時間(observed_at)→「M/D HH:MM」;aibd 說 stale(量過 30 分)就寫「M/D HH:MM 量的」,不只標灰
+  const acMdHm = (ms) => { const d = new Date(ms); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const acStale = (L) => { const t = (Array.isArray(L) ? L : []).filter((x) => x && x.stale === true).map((x) => Date.parse(x.observed_at || '')).filter((n) => n > 0); return t.length ? `<span class="acpold">${esc(acMdHm(Math.max(...t)))} 量的</span>` : ''; };
+  // aibd 帳號清單(name 那種)量到了每週、卻沒有 5 小時這一窗 = 這個方案沒有(Ultra 兩組實量都只有每週);探測檔那種(window)可能只是還沒量到,照舊「—」;什麼都沒量到也照舊
+  const acNo5h = (L) => !achPick(L, '5h') && L.some((x) => x && x.name === 'seven_day');
   function achMini(L) {
     const one = (w, lab) => { const r = achPick(L, w), p = r && typeof r.used_pct === 'number' ? r.used_pct : null, band = p === null ? 'none' : acuBand(p); return `<span class="acmi ${band}">${lab}${acSq(p)}<b>${p === null ? '—' : p + '%'}</b></span>`; };
-    return `<div class="acmini">${one('5h', '5 小時')}${one('7d', '每週')}</div>`;
+    return `<div class="acmini">${acNo5h(L) ? '<span class="acmi none">這個方案沒有 5 小時窗</span>' : one('5h', '5 小時')}${one('7d', '每週')}${acStale(L)}</div>`;
   }
   function achHtml(k) {
     const nm = (typeof AR_NAME === 'object' && AR_NAME[k]) || k, nowS = Math.floor(Date.now() / 1000);
@@ -3451,10 +3459,11 @@
   // 用量三段(MOCK 圖例):0–59 綠、60–84 金、85–100 紅;顏色之外一定寫數字
   const acuBand = (p) => (p >= 85 ? 'full' : p >= 60 ? 'hi' : 'lo');
   function arSlot(a, w, nowS) {
-    const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w && (x.tier === 'shared' || !x.tier)) || (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w);
+    const U = Array.isArray(a.usage) ? a.usage : [], r = achPick(U, w);
     const lab = w === '5h' ? '5小時' : '每週';
+    if (w === '5h' && acNo5h(U)) return '<span class="acq none"><i>這個方案沒有 5 小時窗</i></span>';
     if (!r || typeof r.used_pct !== 'number') return `<span class="acq none"><i>${lab}</i><span class="acmb">${'<u></u>'.repeat(10)}</span><b>—</b></span>`;
-    const old = !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600, n = Math.min(10, Math.round(r.used_pct / 10));
+    const old = r.stale === true || !r.observed_at || nowS - Date.parse(r.observed_at) / 1000 > 6 * 3600, n = Math.min(10, Math.round(r.used_pct / 10));
     return `<span class="acq${old ? ' st' : ' ' + acuBand(r.used_pct)}"><i>${lab}</i><span class="acmb">${Array.from({ length: 10 }, (_, q) => `<u class="${q < n ? 'on' : ''}"></u>`).join('')}</span><b>${r.used_pct}%</b></span>`;
   }
   const arHm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -3464,7 +3473,8 @@
   function arInUse(pv) { const P = arAccts(pv).P, L = P ? P.accounts.filter((a) => a && typeof a.id === 'string') : []; return L.find((a) => a.state === 'ok') || null; }
   function arReset(a, nowS) { const t = (Array.isArray(a.usage) ? a.usage : []).filter((x) => x && typeof x.used_pct === 'number' && x.used_pct >= 100 && Number(x.resets_at) > nowS).map((x) => Number(x.resets_at)); return t.length ? Math.max(...t) : 0; }
   function arState(a, inUse, nowS) {
-    if (a.state === 'limit') { const r = arReset(a, nowS); return { w: '到上限' + (r ? ' ' + arHm(r) + ' 恢復' : ''), dot: 'hr' }; }
+    // 18992 7f9ee9eb7c:limited_until = 這組什麼時候放出來(unix 秒);沒給才退用用量的重置時間。跨日寫 M/D HH:MM
+    if (a.state === 'limit') { const lu = Number(a.limited_until), r = lu > nowS ? lu : arReset(a, nowS); return { w: '到上限' + (r ? ' · ' + (new Date(r * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(r) : acMdHm(r * 1000)) + ' 恢復' : ''), dot: 'hr' }; }
     if (a.state === 'relogin') return { w: '要重綁', dot: 'hr' };
     if (a.state === 'ok') return inUse && inUse.id === a.id ? { w: '使用中', dot: 'hg' } : { w: '待命', dot: '' };
     return { w: '量不到', dot: '' };
@@ -3535,19 +3545,23 @@
       const amParts = [];
       if (am && am.account) amParts.push(`<span class="arsma" title="${esc('帳號：' + am.account)}">帳號：<b>${esc(am.account)}</b></span>`);
       if (am && am.plan) amParts.push(`<span class="arsmp">方案：<span class="acmp">${esc(am.plan)}</span></span>`);
-      if (am) amParts.push(`<span class="arsmd acmhov" tabindex="0">到期：<b>${esc(am.renews || '—')}</b>${acuHistPop(am, name)}</span>`);
+      // 到期:aibd 說的 expires_said(claude 讀不到續約日 =「查不到」、Key =「金鑰沒有到期日」)優先,不自己推算
+      const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';
+      if (am) amParts.push(`<span class="arsmd acmhov" tabindex="0">到期：<b>${esc(exp)}</b>${acuHistPop(am, name)}</span>`);
+      else if (exp !== '—') amParts.push(`<span class="arsmd">到期：<b>${esc(exp)}</b></span>`);
       const amHtml = amParts.length ? `<div class="arsubmeta">${amParts.join('')}</div>` : '';
       const aUsage = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? ((S.acu && S.acu.rows) || []).filter((r) => r && r.engine === ACU_ENGINE[pv]) : []);
       let miniHtml = '';
       if (a.method === 'api_key') {
         const cap = typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null;
         const spent = typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0;
+        const spentSaid = typeof a.spent_said === 'string' && a.spent_said ? `<span class="acpold">${esc(a.spent_said)}</span>` : ''; // 18992 D:「本機累計,不是帳單」
         if (cap !== null) {
           const pct = Math.min(100, Math.round((spent / cap) * 100));
           const band = typeof acuBand === 'function' ? acuBand(pct) : 'lo';
-          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi ${band}">額度上限${typeof acSq === 'function' ? acSq(pct) : ''}<b>$${spent.toFixed(2)} / $${cap.toFixed(2)} (${pct}%)</b></span></div></div>`;
+          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi ${band}">額度上限${typeof acSq === 'function' ? acSq(pct) : ''}<b>$${spent.toFixed(2)} / $${cap.toFixed(2)} (${pct}%)</b></span>${spentSaid}</div></div>`;
         } else {
-          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi none">額度上限${typeof acSq === 'function' ? acSq(null) : ''}<b>${spent > 0 ? '$' + spent.toFixed(2) + ' · 未設上限' : '未設上限'}</b></span></div></div>`;
+          miniHtml = `<div class="armini"><div class="acmini"><span class="acmi none">額度上限${typeof acSq === 'function' ? acSq(null) : ''}<b>${spent > 0 ? '$' + spent.toFixed(2) + ' · 未設上限' : '未設上限'}</b></span>${spentSaid}</div></div>`;
         }
       } else if (typeof achMini === 'function') {
         miniHtml = `<div class="armini">${achMini(aUsage)}</div>`;
@@ -12254,8 +12268,8 @@
   // ebab8 21:58(Andy「該帳號的使用量與上限」):每列重用帳號接力的十格條 + 百分比(5 小時 / 每週)+ 幾點重置;沒資料灰格 +「—」
   const soHasUse = (a) => Array.isArray(a.usage) && a.usage.some((x) => x && typeof x.used_pct === 'number');
   function soUse(a, nowS) {
-    const rs = (w) => { const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => x && x.window === w && typeof x.used_pct === 'number' && Number(x.resets_at) > nowS); return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '<i class="sorst"></i>'; }; // 沒重置時間也佔一格,每週那條才對齊
-    return `<span class="souse">${arSlot(a, '5h', nowS)}${rs('5h')}${arSlot(a, '7d', nowS)}${rs('7d')}${soHasUse(a) ? '' : '<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'}</span>`;
+    const rs = (w) => { const r = (Array.isArray(a.usage) ? a.usage : []).find((x) => winIs(x, w) && typeof x.used_pct === 'number' && Number(x.resets_at) > nowS); return r ? `<i class="sorst">${esc(arHm(Number(r.resets_at)))} 重置</i>` : '<i class="sorst"></i>'; }; // 沒重置時間也佔一格,每週那條才對齊
+    return `<span class="souse">${arSlot(a, '5h', nowS)}${rs('5h')}${arSlot(a, '7d', nowS)}${rs('7d')}${soHasUse(a) ? acStale(a.usage) : '<i class="sonouse">這個帳號還沒開過席,看不到用量</i>'}</span>`;
   }
   function soHtml(A, k) {
     if (!soCan()) return '';

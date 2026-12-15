@@ -85,4 +85,14 @@ k r40/widgets/r40-widgets.js "x.level !== 'unmeasured' && x.cpu_c != null" "x.cp
 k r40/widgets/r40-widgets.js "WXOK = !(e && e.status === 404);" "WXOK = true;"
 # CK38 氣象單位沒回應又寫成籠統的讀不到(r40_widget_wx_error_words;001c4 none / http / key)
 k r40/widgets/calendar.js "W.err === 'http' ? U('wxhttp') : U('wxerr')" "U('wxerr')"
+# CK39 acct_list 的時窗名(name five_hour / seven_day)又讀不到(acct_usage_name_not_read;18992 7f9ee9eb7c)
+k ws.js "const winIs = (x, w) => !!x && (x.window === w || x.name === WIN_NAME[w]);" "const winIs = (x, w) => !!x && x.window === w;"
+# CK40 舊用量不寫「M/D HH:MM 量的」(acct_stale_not_said)
+k ws.js "filter((x) => x && x.stale === true)" "filter((x) => false)"
+# CK41 只有每週的方案又畫空的 5 小時格(acct_no_five_hour_said)
+k ws.js "const acNo5h = (L) => !achPick(L, '5h') && L.some((x) => x && x.name === 'seven_day');" "const acNo5h = (L) => false;"
+# CK42 到上限不看 limited_until(acct_limited_until_not_said)
+k ws.js "r = lu > nowS ? lu : arReset(a, nowS);" "r = arReset(a, nowS);"
+# CK43 到期不顯示 aibd 說的 expires_said(acct_expires_said_not_shown)
+k ws.js "typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am" "false ? a.expires_said : am"
 [ -z "$KNIFE_MISS" ] || exit 1

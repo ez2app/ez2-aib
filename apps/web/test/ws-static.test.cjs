@@ -2848,7 +2848,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
       idem: () => 'k' + Math.random(), render: () => { c.renders++; }, arLoad: () => { c.loads++; }, arInUse: () => null, arState: (a) => ({ w: a.state === 'limit' ? '到上限' : '待命', dot: '' }), arHm: (sec) => (sec === 4102455600 ? '03:00' : 'x'),
       CSS: { escape: (x) => x }, document: { querySelector: () => ({ focus: () => c.focus.push(1) }) } };
     c.arHas = (t) => c.acts.includes(t);
-    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const b0 = ws.indexOf('  const acuBand = '); vm.runInContext(ws.slice(b0, ws.indexOf('\n', b0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
+    vm.createContext(c); { const r0 = ws.indexOf('  const rgCode = '); vm.runInContext(ws.slice(r0, ws.indexOf('\n', r0)), c); } { const b0 = ws.indexOf('  const acuBand = '); vm.runInContext(ws.slice(b0, ws.indexOf('\n', b0)), c); } { const w0 = ws.indexOf('  const WIN_NAME = {'); vm.runInContext(ws.slice(w0, ws.indexOf('  function achMini(', w0)), c); } { const s0 = ws.indexOf('  function arSlot('); vm.runInContext(ws.slice(s0, ws.indexOf('\n  }\n', s0) + 4), c); } // 用頁面真的十格條 // 用頁面真的 rgCode(IFACE r2:開席拒 = 400 invalid_request + reason)
     vm.runInContext(ws.slice(a0, a1) + '\nthis.X = { SO_FAM, SO_ERR, soCan, soErr, soList, soHtml, soSet, soMove, soPut, soOwner, soSeatHtml, soSeatClick, soSaved };', c);
     const X = c.X, ids = (L) => L.map((a) => a.id);
     // 夾具的 ordered_with:沒排 = 預設;排了 = 排到且還在的先,其餘接後;刪掉的不算
@@ -6606,8 +6606,8 @@ lateChecks.push((async () => {
     for (const [rc, w] of [['bad_acct_label', '1–40 字'], ['acct', '沒有這組帳號']]) ok(c.arErr({ body: { reason: rc } }).includes(w), 'reason: ar_label_err_words ' + rc);
     ok(/<span class="arst">使用中<\/span>/.test(h) && /<span class="arst">到上限<\/span>/.test(h) && /<span class="arst">要重綁<\/span>/.test(h) && /class="arrow on"[^>]*data-arrow="claude:a1"/.test(h), 'reason: ar_state_words ' + h);
     { const s0 = P.accounts[2].state; P.accounts[2].state = 'ok'; ok(/<span class="arst">待命<\/span>/.test(c.arHtml('claude')) && c.arInUse('claude').id === 'a1', 'reason: ar_standby'); P.accounts[0].state = 'limit'; ok(c.arInUse('claude').id === 'a3', 'reason: ar_in_use_next'); P.accounts[0].state = 'ok'; P.accounts[2].state = s0; }
-    { const r1 = Math.floor(Date.now() / 1000) + 3600, r2 = r1 + 1800, d2 = new Date(r2 * 1000), w2 = String(d2.getHours()).padStart(2, '0') + ':' + String(d2.getMinutes()).padStart(2, '0'); P.accounts[1].usage = [{ window: '5h', used_pct: 100, resets_at: r1 }, { window: '7d', used_pct: 100, resets_at: r2 }, { window: '7d', used_pct: 50, resets_at: r2 + 9999 }];
-      ok(c.arHtml('claude').includes('<span class="arst">到上限 ' + w2 + ' 恢復</span>'), 'reason: ar_limit_reset_time ' + w2); P.accounts[1].usage = []; }
+    { const r1 = Math.floor(Date.now() / 1000) + 3600, r2 = r1 + 1800, d2 = new Date(r2 * 1000), w2 = (d2.toDateString() === new Date().toDateString() ? '' : (d2.getMonth() + 1) + '/' + d2.getDate() + ' ') + String(d2.getHours()).padStart(2, '0') + ':' + String(d2.getMinutes()).padStart(2, '0'); /* 跨日寫 M/D HH:MM(9ad07 12-15) */ P.accounts[1].usage = [{ window: '5h', used_pct: 100, resets_at: r1 }, { window: '7d', used_pct: 100, resets_at: r2 }, { window: '7d', used_pct: 50, resets_at: r2 + 9999 }];
+      ok(c.arHtml('claude').includes('<span class="arst">到上限 · ' + w2 + ' 恢復</span>'), 'reason: ar_limit_reset_time ' + w2 + ' ' + (c.arHtml('claude').match(/arst">到上限[^<]*/g) || []).join('/')); P.accounts[1].usage = []; }
     { const one = JSON.parse(JSON.stringify(P)); one.accounts = [one.accounts[0]]; const keep = c.S.ar.d.providers; c.S.ar.d.providers = [one]; const h1 = c.arHtml('claude'); ok(!/argrip/.test(h1) && /draggable="false"/.test(h1), 'reason: ar_grip_with_one'); c.S.ar.d.providers = keep; ok(/argrip/.test(h), 'reason: ar_grip_missing'); }
     // 每組自己的瀏覽器(Andy 09:1x;6770f acct_browser)
     ok(/data-arbrowser="claude:a1"/.test(h) && !/data-arbrowser="claude:a2"/.test(h) && /<option value="" selected>預設\(Firefox\)<\/option>/.test(h), 'reason: ar_browser_pick ' + h);
@@ -13279,5 +13279,29 @@ lateChecks.push((async () => {
   ok(wj.includes("weather: window.WX && WXOK ? wxGet : undefined,") && wj.includes("WXOK = !(e && e.status === 404);") && wj.includes("if (WXOK === null && window.WX) { wxProbe().then(() => calOpen(from)); return; }") && wj.includes("if (!d || d.code || !d.days) throw d || {}; return d;"), 'reason: r40_widget_wx_drawn_without_backend');
   ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週排程')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,"), 'reason: r40_widget_calendar_sched');
   ok(wj.includes('while (u && u.width && fx.length && fixEl.getBoundingClientRect().right > u.left - 8)') && wj.includes('const mid = u && u.left > f && u.right < g.left'), 'reason: r40_widget_covers_pull');
+}
+// 帳號接力讀 acct_list 新欄位(18992 7f9ee9eb7c,9ad07 12-15 Andy「用量 / 費用上限 / 到期都沒正確取得」)
+{
+  const a0 = ws.indexOf("  const WIN_NAME = {"), a1 = ws.indexOf('  function achHtml(k) {');
+  const b0 = ws.indexOf('  const arHm = (sec) =>'), b1 = ws.indexOf("    return { w: '量不到', dot: '' };", b0) + "    return { w: '量不到', dot: '' };\n  }".length;
+  const b2 = ws.indexOf('  function arReset(a, nowS)'), b3 = ws.indexOf('\n', b2);
+  const ast = ws.slice(ws.indexOf('  function arState(a, inUse, nowS) {'), b1);
+  const box = { esc: (x) => String(x), acuBand: () => 'lo', acSq: () => '' };
+  vm.createContext(box);
+  vm.runInContext(ws.slice(a0, a1) + '\n' + ws.slice(b0, ws.indexOf('\n', b0)) + '\n' + ws.slice(b2, b3) + '\n' + ast + '\nthis.mini = achMini; this.st = arState; this.md = acMdHm;', box);
+  const obs = '2026-12-15T01:02:00Z', md = box.md(Date.parse(obs));
+  const u7 = box.mini([{ name: 'seven_day', used_pct: 40, resets_at: 0, status: 'ok', observed_at: obs, stale: true }]);
+  const u57 = box.mini([{ name: 'five_hour', used_pct: 12, observed_at: obs, stale: false }, { name: 'seven_day', used_pct: 40, observed_at: obs, stale: false }]);
+  const old = box.mini([{ window: '5h', used_pct: 12 }, { window: '7d', used_pct: 40 }]), none = box.mini([]);
+  ok(u57.includes('5 小時') && u57.includes('12%') && u57.includes('40%') && old.includes('12%') && old.includes('40%'), 'reason: acct_usage_name_not_read ' + u57);
+  ok(u7.includes('這個方案沒有 5 小時窗') && !u57.includes('這個方案沒有') && !none.includes('這個方案沒有') && none.includes('—'), 'reason: acct_no_five_hour_said ' + u7);
+  ok(u7.includes(md + ' 量的') && !u57.includes('量的'), 'reason: acct_stale_not_said ' + u7);
+  const now = Math.floor(Date.UTC(2026, 11, 15, 4, 0) / 1000), soon = now + 3600, tmr = now + 86400 + 60;
+  const hm = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const sameDay = new Date(soon * 1000).toDateString() === new Date(now * 1000).toDateString();
+  const w1 = box.st({ state: 'limit', limited_until: soon, usage: [] }, null, now).w, w2 = box.st({ state: 'limit', limited_until: tmr, usage: [] }, null, now).w, w0 = box.st({ state: 'limit', usage: [] }, null, now).w;
+  ok(w1 === '到上限 · ' + (sameDay ? hm(soon) : box.md(soon * 1000)) + ' 恢復' && w2 === '到上限 · ' + box.md(tmr * 1000) + ' 恢復' && w0 === '到上限', 'reason: acct_limited_until_not_said ' + JSON.stringify([w1, w2, w0]));
+  ok(ws.includes("const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';") && ws.includes("else if (exp !== '—') amParts.push("), 'reason: acct_expires_said_not_shown');
+  ok(ws.includes("const spentSaid = typeof a.spent_said === 'string' && a.spent_said ?") && (ws.match(/\(\$\{pct\}%\)<\/b><\/span>\$\{spentSaid\}|未設上限'\}<\/b><\/span>\$\{spentSaid\}/g) || []).length === 2, 'reason: acct_spent_said_not_shown');
 }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
