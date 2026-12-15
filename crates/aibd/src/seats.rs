@@ -4608,8 +4608,12 @@ pub(crate) async fn start_session(
     // owner disabled does not start (on, the step above has moved it to one not disabled)
     if !relay_family.is_empty() {
         if let Err(why) = crate::account_relay::start_gate(seat_id, &relay_family) {
-            return Err(serde_json::json!({"code": why, "reason": why,
-                "message": "這一席用的帳號已停用,沒有開(換一組帳號或重新啟用)"}));
+            let message = if why == crate::account_relay::DISABLED {
+                "這一席用的帳號已停用,沒有開(換一組帳號或重新啟用)"
+            } else {
+                "讀不到帳號紀錄(book.json),沒有開;請先修好或還原帳號紀錄"
+            };
+            return Err(serde_json::json!({"code": why, "reason": why, "message": message}));
         }
     }
     // account-relay (3e53b PRE-READ-multi-account M1): a seat of a second account gets that
@@ -4710,11 +4714,13 @@ pub(crate) async fn start_session(
     // an "Always Allow" prompt by probing `aibd acct-key <id>` with a 2-second timeout first.
     if let Some(id) = crate::account_relay::key_helper_for(seat_id) {
         let exe = std::env::current_exe().ok();
-        if let Some(exe_path) = exe.clone() {
+        // the AIB home whose book the helper reads, named in its command (afb95 M1 ③)
+        let aib_home = crate::plugins_page::home_now();
+        if let (Some(exe_path), Some(probe_home)) = (exe.clone(), aib_home.clone()) {
             let probe_id = id.clone();
             let probe = tokio::task::spawn_blocking(move || {
                 let mut cmd = std::process::Command::new(&exe_path);
-                cmd.args(["acct-key", &probe_id]);
+                cmd.arg("acct-key").arg(&probe_id).arg(&probe_home);
                 let (code, mut out) =
                     crate::gh_view::run_timed(cmd, &crate::timers::CODESIGN_WAIT, None);
                 let non_empty = !out.iter().all(|b| b.is_ascii_whitespace());
@@ -4742,7 +4748,8 @@ pub(crate) async fn start_session(
         }
         let folded = exe
             .as_deref()
-            .and_then(|exe| crate::account_relay::helper_command(exe, &id))
+            .zip(aib_home.as_deref())
+            .and_then(|(exe, home)| crate::account_relay::helper_command(exe, &id, home))
             .is_some_and(|cmd| {
                 crate::account_relay::fold_key_helper(
                     &mut req.argv,

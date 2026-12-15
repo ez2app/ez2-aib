@@ -900,6 +900,20 @@ pub fn read_book(home: &Path) -> Book {
         .unwrap_or_default()
 }
 
+/// Why: the book is there and cannot be read or understood.
+pub const BOOK_UNREAD: &str = "account_book_unread";
+
+/// The book as written where it decides (afb95 REVIEW-acct-disable-42e4ee1177 M1): none yet is
+/// an empty book; one there that cannot be read or understood is `Err(BOOK_UNREAD)`, never read
+/// as empty (a key handed out, a seat started, every account written away).
+pub fn load_book(home: &Path) -> Result<Book, &'static str> {
+    match std::fs::read(book_file(home)) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|_| BOOK_UNREAD),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Book::default()),
+        Err(_) => Err(BOOK_UNREAD),
+    }
+}
+
 fn write_book(home: &Path, b: &Book) -> std::io::Result<()> {
     let dir = root(home);
     std::fs::create_dir_all(&dir)?;
@@ -911,7 +925,8 @@ fn write_book(home: &Path, b: &Book) -> std::io::Result<()> {
 /// Reads, changes and writes the book under one lock.
 pub fn with_book<T>(home: &Path, f: impl FnOnce(&mut Book) -> T) -> std::io::Result<T> {
     let _g = lock();
-    let mut b = read_book(home);
+    // a book that does not read is left as it is, never written over with an empty one
+    let mut b = load_book(home).map_err(std::io::Error::other)?;
     let out = f(&mut b);
     write_book(home, &b)?;
     Ok(out)
@@ -1100,17 +1115,21 @@ pub fn key_helper_for(seat_id: &str) -> Option<String> {
 }
 
 /// The apiKeyHelper command of account `id`: aibd's own program, by its absolute path, with
-/// the id (3e53b PRE-READ r2 1.). `None` when the path cannot be one shell word in double
-/// quotes on this platform, or the id is not one aibd gives.
-pub fn helper_command(exe: &Path, id: &str) -> Option<String> {
+/// the id (3e53b PRE-READ r2 1.) and the AIB home whose book it reads (afb95
+/// REVIEW-acct-disable-42e4ee1177 M1 ③: the seat's own HOME / EZ2_AIB_HOME never chooses the
+/// book that says the account is disabled). `None` when a path cannot be one shell word in
+/// double quotes on this platform, or the id is not one aibd gives.
+pub fn helper_command(exe: &Path, id: &str, home: &Path) -> Option<String> {
     let e = exe.to_str()?;
+    let h = home.to_str()?;
     let bad: &[char] = if cfg!(windows) {
         &['"', '\n', '\r', '\0', '%', '$', '`']
     } else {
         &['"', '\n', '\r', '\0', '$', '`', '\\']
     };
-    (exe.is_absolute() && !e.contains(bad) && id_ok(id) && id.starts_with("claude:"))
-        .then(|| format!("\"{e}\" acct-key {id}"))
+    let word = |p: &Path, t: &str| p.is_absolute() && !t.contains(bad);
+    (word(exe, e) && word(home, h) && id_ok(id) && id.starts_with("claude:"))
+        .then(|| format!("\"{e}\" acct-key {id} \"{h}\""))
 }
 
 /// A settings file aibd named for a seat, read to fold into (a plain file of at most 64 KiB).
@@ -1167,13 +1186,19 @@ pub fn fold_key_helper(
 /// `aibd acct-key <id>`: the key of a Claude API key account, on stdout, for its seat's CLI
 /// (its apiKeyHelper). Said as it is (3e53b PRE-READ r2 1.): a program of the same user that
 /// runs this gets the key too; what it buys is that the key is in no variable, argument or file.
-pub fn key_main(id: &str) -> std::process::ExitCode {
+pub fn key_main(id: &str, home: Option<&Path>) -> std::process::ExitCode {
     if !(id_ok(id) && id.starts_with("claude:")) {
         return std::process::ExitCode::from(2);
     }
-    // a disabled account's key is not handed out (the book of this user's AIB home)
-    let book = crate::plugins_page::home_now().map(|h| read_book(&h));
-    if book.is_some_and(|b| !key_given(&b, id)) {
+    // a disabled account's key is not handed out: the book of the AIB home aibd named in the
+    // command (a helper of an older start names none: this user's), read or no key (M1 ②)
+    let book_home = match home {
+        Some(h) => Some(h.to_path_buf()),
+        None => crate::plugins_page::home_now(),
+    };
+    if let Some(why) = key_refusal(book_home.as_deref(), id) {
+        // a fixed word on stderr (no key, no path): the seat's program says why it got none
+        eprintln!("aibd acct-key: {why}");
         return std::process::ExitCode::from(1);
     }
     match aib_sys::credstore::get(KEY_SERVICE, id) {
@@ -1514,11 +1539,10 @@ pub fn start_gate(seat_id: &str, family_name: &str) -> Result<(), &'static str> 
     if family(family_name).is_none() {
         return Ok(());
     }
-    let Some(home) = crate::plugins_page::home_now() else {
-        return Ok(());
-    };
-    let parent = parent_home().map(read_book);
-    gate_of(&read_book(&home), parent.as_ref(), seat_id, family_name)
+    // M1 ②: no home or a book that does not read starts no seat of a relay family
+    let home = crate::plugins_page::home_now().ok_or(BOOK_UNREAD)?;
+    let parent = parent_home().map(load_book).transpose()?;
+    gate_of(&load_book(&home)?, parent.as_ref(), seat_id, family_name)
 }
 
 /// [`start_gate`] on the books read.
@@ -1544,6 +1568,16 @@ pub fn gate_of(
 /// running on it gets no key the next time its program asks (DESIGN-acct-disable §2.3).
 pub fn key_given(book: &Book, id: &str) -> bool {
     !book.disabled.contains_key(id)
+}
+
+/// Why the book of `home` gives no key for `id` (M1 ②): no home or a book that does not read
+/// ([`BOOK_UNREAD`]), the account disabled ([`DISABLED`]); `None` gives it.
+pub fn key_refusal(home: Option<&Path>, id: &str) -> Option<&'static str> {
+    match home.map(load_book) {
+        None | Some(Err(_)) => Some(BOOK_UNREAD),
+        Some(Ok(b)) if !key_given(&b, id) => Some(DISABLED),
+        Some(Ok(_)) => None,
+    }
 }
 
 /// Every account of `family_name` disabled (the plugin on or off: a disabled account is not
@@ -2638,6 +2672,10 @@ async fn relay_rejoin(
     let how = RelayHow::Rejoined;
     let (from_label, to_label, direction) =
         relay_pick(home, seat_id, judged.family(), how, t).ok_or("all_full")?;
+    // its account disabled while this relay held it: not started on the next one
+    if stopped_for_disable(seat_id) {
+        return Err(DISABLE_STOPPED);
+    }
     // once: a second relay needs a turn of its own that fails on the next account's limit
     limit_failed()
         .lock()
@@ -2646,6 +2684,10 @@ async fn relay_rejoin(
     let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
         return Err("restart_refused");
     };
+    if stopped_for_disable(seat_id) {
+        let _ = stop_seat(st, seat_id, true).await;
+        return Err(DISABLE_STOPPED);
+    }
     let typed = match crate::seat_input::user_line(REJOIN_LINE) {
         Ok(l) => {
             let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
@@ -2714,12 +2756,22 @@ async fn relay_go(
     let (from_label, to_label, direction) =
         relay_pick(home, seat_id, judged.family(), how, t).ok_or("all_full")?;
     let conv = crate::seats::new_uuid().map_err(|_| "no_id")?;
+    // its account disabled while this relay held it: not started on the next one
+    if stopped_for_disable(seat_id) {
+        crate::seat_now::board().set_handoff(seat_id, h);
+        return Err(DISABLE_STOPPED);
+    }
     let Ok(session) = crate::revive::start_fresh(st, seat_id, conv.clone()).await else {
         // stopped, not started: the kept resume id is the old one (重開 goes back to it), and
         // the handoff goes back on the board for the next pass
         crate::seat_now::board().set_handoff(seat_id, h);
         return Err("restart_refused");
     };
+    if stopped_for_disable(seat_id) {
+        let _ = stop_seat(st, seat_id, true).await;
+        crate::seat_now::board().set_handoff(seat_id, h);
+        return Err(DISABLE_STOPPED);
+    }
     let (store, sid, old, new) = (
         st.store.clone(),
         seat_id.to_owned(),
@@ -2764,6 +2816,35 @@ async fn relay_go(
     )
     .await;
     Ok(())
+}
+
+/// Why a relay gave a seat up: it was stopped for its disabled account while the relay held it.
+pub const DISABLE_STOPPED: &str = "stopped_for_disabled_account";
+
+/// Seats stopped because their account was disabled, and when (afb95 1493ca73d9 (1): a relay
+/// that held the seat then must not start it on the next account).
+fn disable_stops() -> &'static std::sync::Mutex<BTreeMap<String, std::time::Instant>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, std::time::Instant>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// `seat_id` is stopped for its disabled account now.
+pub fn mark_disable_stop(seat_id: &str) {
+    disable_stops()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(seat_id.to_owned(), std::time::Instant::now());
+}
+
+/// Was `seat_id` stopped for its disabled account within [`RELAY_EVERY_S`]? A relay under way
+/// then gives it up, before its start and again after it (only the page's ticked 接續 goes on).
+pub fn stopped_for_disable(seat_id: &str) -> bool {
+    disable_stops()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat_id)
+        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(RELAY_EVERY_S))
 }
 
 /// The seat's old conversation stopped for sure before a relay starts another (as seat_clear
@@ -4467,9 +4548,15 @@ pub const REJOIN_ON_DISABLE: [&str; 1] = ["claude"];
 
 /// Does a seat stopped for its disabled account go on on the next one? Only when the page's
 /// 「停完直接換下一個帳號接續」 was ticked (unticked by default, afb95 §1: a conversation that
-/// spins would spend on the next account too), the stop was confirmed, and its family can.
-pub fn rejoin_after_disable(asked: bool, stopped: bool, family_name: &str) -> bool {
-    asked && stopped && REJOIN_ON_DISABLE.contains(&family_name)
+/// spins would spend on the next account too), the stop was confirmed, it held no test machine
+/// (afb95 (2) ②: a person lets that lease go first) and its family can.
+pub fn rejoin_after_disable(
+    asked: bool,
+    stopped: bool,
+    lease_held: bool,
+    family_name: &str,
+) -> bool {
+    asked && stopped && !lease_held && REJOIN_ON_DISABLE.contains(&family_name)
 }
 
 /// `acct_disable`'s body.
@@ -4608,6 +4695,8 @@ async fn disable_stop_one(
     rejoin: bool,
     t: u64,
 ) -> Value {
+    // first: a relay holding the seat now gives it up (afb95 1493ca73d9 (1))
+    mark_disable_stop(seat_id);
     let held = crate::revive::hold(seat_id);
     let stop = stop_seat(st, seat_id, true).await;
     let (s, sid) = (st.clone(), seat_id.to_owned());
@@ -4623,7 +4712,12 @@ async fn disable_stop_one(
         "stop_failed": stop_failed, "held": busy,
         "lease_left": busy == Some("lease_held_or_queued"), "withdrawn": withdrawn,
         "rejoined": false, "said": DISABLED_WAITS});
-    if rejoin_after_disable(rejoin, stopped && held.is_some(), family_name) {
+    let lease_held = busy == Some("lease_held_or_queued");
+    if rejoin && lease_held {
+        // afb95 (2) ②: the seat that goes on never keeps the lease the stopped one held
+        row["rejoin_failed"] = json!("lease_held");
+    }
+    if rejoin_after_disable(rejoin, stopped && held.is_some(), lease_held, family_name) {
         match disable_rejoin(st, home, seat_id, family_name, t).await {
             Ok(to) => {
                 row["rejoined"] = json!(true);
@@ -5064,24 +5158,38 @@ mod tests {
         } else {
             PathBuf::from("/opt/aib/bin/aibd")
         };
-        let cmd = helper_command(&exe, "claude:ab12cd34").unwrap();
+        let home = if cfg!(windows) {
+            PathBuf::from(r"C:\Users\u\.ez2-aib")
+        } else {
+            PathBuf::from("/Users/u/.ez2-aib")
+        };
+        let cmd = helper_command(&exe, "claude:ab12cd34", &home).unwrap();
         assert_eq!(
             cmd,
-            format!("\"{}\" acct-key claude:ab12cd34", exe.display())
+            format!(
+                "\"{}\" acct-key claude:ab12cd34 \"{}\"",
+                exe.display(),
+                home.display()
+            ),
+            "reason: helper_home_not_named"
         );
         assert!(
-            helper_command(&exe, "codex:ab12").is_none(),
+            helper_command(&exe, "codex:ab12", &home).is_none(),
             "reason: codex_helper"
         );
-        assert!(helper_command(&exe, "claude:../x").is_none());
-        assert!(helper_command(Path::new("aibd"), "claude:ab12").is_none());
+        assert!(helper_command(&exe, "claude:../x", &home).is_none());
+        assert!(helper_command(Path::new("aibd"), "claude:ab12", &home).is_none());
+        assert!(
+            helper_command(&exe, "claude:ab12", Path::new("rel/.ez2-aib")).is_none(),
+            "reason: helper_home_not_one_word"
+        );
         let quoted = if cfg!(windows) {
             r#"C:\a"b\aibd.exe"#
         } else {
             "/a\"b/aibd"
         };
         assert!(
-            helper_command(Path::new(quoted), "claude:ab12").is_none(),
+            helper_command(Path::new(quoted), "claude:ab12", &home).is_none(),
             "reason: quote_in_helper_path"
         );
         let none = |_: &Path| None;
@@ -6155,18 +6263,22 @@ mod tests {
             ask(json!({"provider": "claude", "id": "claude:a", "stop_seats": false})).unwrap();
         assert!(!off.stop_seats && !off.rejoin);
         // on on the next account: ticked, stopped, a family that can
-        assert!(rejoin_after_disable(true, true, "claude"));
+        assert!(rejoin_after_disable(true, true, false, "claude"));
         assert!(
-            !rejoin_after_disable(false, true, "claude"),
+            !rejoin_after_disable(false, true, false, "claude"),
             "reason: rejoined_unticked"
         );
         assert!(
-            !rejoin_after_disable(true, false, "claude"),
+            !rejoin_after_disable(true, false, false, "claude"),
             "reason: rejoined_unstopped"
         );
         assert!(
-            !rejoin_after_disable(true, true, "codex"),
+            !rejoin_after_disable(true, true, false, "codex"),
             "reason: rejoined_without_a_way"
+        );
+        assert!(
+            !rejoin_after_disable(true, true, true, "claude"),
+            "reason: rejoined_with_the_lease"
         );
         // the confirm window
         assert_eq!(
@@ -6216,7 +6328,9 @@ mod tests {
             "reason: receipt_left_running"
         );
         assert!(
-            one.contains("rejoin_after_disable(rejoin, stopped && held.is_some(), family_name)"),
+            one.contains(
+                "rejoin_after_disable(rejoin, stopped && held.is_some(), lease_held, family_name)"
+            ),
             "reason: rejoined_unticked"
         );
         assert!(
@@ -6246,6 +6360,118 @@ mod tests {
         assert!(
             act.contains("                b.waiting.remove(s);"),
             "reason: stopped_seat_left_waiting"
+        );
+    }
+
+    /// afb95 1493ca73d9 (1): a seat stopped for its disabled account while a relay held it is
+    /// not started on the next account by that relay: the relay looks again right before its
+    /// start and right after it (then stops it again, nothing typed); the mark is set before the
+    /// stop and lasts the relay interval.
+    #[test]
+    fn a_relay_holding_a_seat_whose_account_was_disabled_gives_it_up() {
+        // the race: the relay holds the seat, then the disable marks and stops it
+        let held = crate::revive::hold("seat_t_dis_race").expect("held by the relay");
+        assert!(!stopped_for_disable("seat_t_dis_race"));
+        mark_disable_stop("seat_t_dis_race");
+        assert!(crate::revive::hold("seat_t_dis_race").is_none());
+        assert!(
+            stopped_for_disable("seat_t_dis_race"),
+            "reason: rejoined_unticked"
+        );
+        assert!(!stopped_for_disable("seat_t_dis_other"));
+        drop(held);
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let body = |head: &str| {
+            let b = &code[code.find(head).unwrap()..];
+            b[..b.find("\n}\n").unwrap()].to_owned()
+        };
+        for (f, start) in [
+            (
+                "async fn relay_rejoin(",
+                "crate::revive::rejoin_held(st, seat_id)",
+            ),
+            (
+                "async fn relay_go(",
+                "crate::revive::start_fresh(st, seat_id, conv.clone())",
+            ),
+        ] {
+            let b = body(f);
+            let at = b.find(start).unwrap();
+            let checks: Vec<usize> = b
+                .match_indices("    if stopped_for_disable(seat_id) {")
+                .map(|(i, _)| i)
+                .collect();
+            assert!(
+                checks.len() == 2 && checks[0] < at && checks[1] > at,
+                "reason: rejoined_unticked {f}"
+            );
+            let typed = b.find("crate::seat_input::user_line(").unwrap();
+            assert!(checks[1] < typed, "reason: rejoined_unticked {f}");
+        }
+        let one = body("async fn disable_stop_one(");
+        let mark = one
+            .find("mark_disable_stop(seat_id);")
+            .expect("reason: rejoined_unticked");
+        let stop = one.find("stop_seat(st, seat_id, true)").unwrap();
+        assert!(mark < stop, "reason: rejoined_unticked");
+        // the ticked 接續 is not the relay: it does not look at the mark
+        assert!(!body("async fn disable_rejoin(").contains("stopped_for_disable("));
+    }
+
+    /// afb95 REVIEW-acct-disable-42e4ee1177 M1 ② and pre_existing: a book that is there and does
+    /// not read gives no key, starts no seat of a relay family and is never written over with an
+    /// empty one; none yet is an empty book. ③: the helper reads the book of the home aibd named.
+    #[test]
+    fn a_book_that_does_not_read_gives_no_key_and_is_not_written_over() {
+        let t = tempfile::tempdir().unwrap();
+        let h = t.path().to_path_buf();
+        assert_eq!(load_book(&h), Ok(Book::default()));
+        assert_eq!(key_refusal(Some(&h), "claude:ab12"), None);
+        assert_eq!(
+            key_refusal(None, "claude:ab12"),
+            Some(BOOK_UNREAD),
+            "reason: no_home_gives_key"
+        );
+        let f = h.join("state/accounts/book.json");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, b"{not json").unwrap();
+        assert_eq!(
+            load_book(&h),
+            Err(BOOK_UNREAD),
+            "reason: unread_book_read_empty"
+        );
+        assert_eq!(
+            key_refusal(Some(&h), "claude:ab12"),
+            Some(BOOK_UNREAD),
+            "reason: unread_book_gives_key"
+        );
+        assert!(with_book(&h, |b| b.disabled.clear()).is_err());
+        assert_eq!(
+            std::fs::read(&f).unwrap(),
+            b"{not json",
+            "reason: unread_book_written_over"
+        );
+        std::fs::write(
+            &f,
+            br#"{"disabled":{"claude:ab12":{"at":1,"by":"page:ab"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            key_refusal(Some(&h), "claude:ab12"),
+            Some(DISABLED),
+            "reason: disabled_key_given"
+        );
+        assert_eq!(key_refusal(Some(&h), "claude:cd34"), None);
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let gate = &code[code.find("pub fn start_gate(").unwrap()..];
+        let gate = &gate[..gate.find("\n}\n").unwrap()];
+        assert!(
+            gate.contains("gate_of(&load_book(&home)?, parent.as_ref(), seat_id, family_name)")
+                && gate.contains("parent_home().map(load_book).transpose()?")
+                && gate.contains("home_now().ok_or(BOOK_UNREAD)?"),
+            "reason: unread_book_starts"
         );
     }
 
@@ -6319,7 +6545,14 @@ mod tests {
         let src = include_str!("account_relay.rs");
         let code = &src[..src.find("\nmod tests {").unwrap()];
         assert!(
-            code.contains(concat!("    if book.is_some_and(|b| !key_given(", "&b, id)) {"))
+            code.contains(concat!(
+                "        Some(h) => Some(",
+                "h.to_path_buf()),\n",
+                "        None => crate::plugins_page::home_now(),\n",
+                "    };\n",
+                "    if let Some(why) = key_refusal(",
+                "book_home.as_deref(), id) {"
+            ))
                 && code.contains("    if book.disabled.contains_key(&id) {\n        return refuse(StatusCode::CONFLICT, DISABLED);"),
             "reason: key_or_choice_not_refused"
         );

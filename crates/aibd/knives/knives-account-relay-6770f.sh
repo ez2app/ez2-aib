@@ -65,7 +65,7 @@ ar '        "claude" => key.starts_with("sk-ant-") && (20..=300).contains(&key.l
 # CK2 (M2) a second --settings is accepted beside the seat's own
 ar '        _two_or_none => false,' '        _two_or_none => true, // knife' a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key
 # CK3 (M2) a helper path that is not one quoted word is used
-ar '    (exe.is_absolute() && !e.contains(bad) && id_ok(id) && id.starts_with("claude:"))' '    (exe.is_absolute() && (!e.contains(bad) || e.len() > 0) && id_ok(id) && id.starts_with("claude:")) // knife' a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key
+ar '    let word = |p: &Path, t: &str| p.is_absolute() && !t.contains(bad);' '    let word = |p: &Path, t: &str| p.is_absolute() && (!t.contains(bad) || !t.is_empty()); // knife' a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key
 # CK4 (M2) settings that are not a JSON object are folded into
 ar '                .filter(Value::is_object)' '                .filter(|v| v.is_object() || v.is_array()) // knife' a_claude_key_seat_gets_aibds_helper_in_its_one_settings_and_never_the_key
 # AS1 (M2) a secret over the store's limit is kept
