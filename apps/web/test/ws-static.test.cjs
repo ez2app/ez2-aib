@@ -13308,7 +13308,7 @@ lateChecks.push((async () => {
 // r40 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
 {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
-  const box = { window: {}, document: { querySelector: () => null }, setInterval: () => 0 }; vm.createContext(box); vm.runInContext(ac, box);
+  const box = { window: {}, document: { querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 }; vm.createContext(box); vm.runInContext(ac, box);
   const A = box.window.r40acct, nowS = Math.floor(Date.UTC(2026, 11, 15, 4, 0) / 1000), obs = '2026-12-15T01:02:00Z';
   const hm = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const R = A._rows({ plugin_on: true, providers: [
@@ -13323,8 +13323,33 @@ lateChecks.push((async () => {
   ok(JSON.stringify(got) === JSON.stringify(want), 'reason: r40_acct_rows ' + JSON.stringify(got));
   ok(A._row('claude', { id: 'x', state: 'ok', usage: [{ name: 'seven_day', used_pct: 90 }] }, 0, nowS).c === 'bad' && A._row('claude', { id: 'x', state: 'limit', limited_until: nowS + 86400 * 2, usage: [] }, 0, nowS).s.includes('/'), 'reason: r40_acct_low_and_next_day');
   ok(ac.includes("`<div class=\"it ord\"><span class=\"order\">${k + 1}</span><b>${esc(r.n)}</b><span class=\"st ${r.c}\">${esc(r.s)}</span><div class=\"meter\"><i data-st=\"width:${r.p}%\"></i></div>") && !/style=/.test(ac) && ac.includes('<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>'), 'reason: r40_acct_not_r40b_look');
-  ok(ac.includes("data-todo=\"lb.ai.add\"") && rd.includes("'lb.ai.add': { why: 'not_wired'") && ac.includes("if (ST.err === 'old') return null;") && rd.includes('return h == null ? orig() : h;'), 'reason: r40_acct_old_aibd_or_add_fake');
+  ok(ac.includes('data-r40acadd') && ac.includes('data-todo="lb.ai.oauth"') && rd.includes("'lb.ai.oauth': { why: 'not_wired'") && !rd.includes("'lb.ai.add'") && ac.includes("if (ST.err === 'old') return null;") && rd.includes('return h == null ? orig() : h;'), 'reason: r40_acct_old_aibd_or_add_fake');
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
+// r40 共用「本人驗證」(r40-owner.js,b58db 12-15):202 + 單號 → 問 tickets → 過了帶單重送;拒絕 / 取消 / 沒有 tickets 那支
+lateChecks.push((async () => {
+  const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8'), ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
+  const run = async (script, abortAfter) => {
+    const calls = [], L = script.slice(), H = {};
+    const box = { window: {}, sessionStorage: { getItem: () => 'tok' }, navigator: { userAgent: 'Mac' }, setTimeout: (f) => setTimeout(f, 5), Date, JSON, Promise, encodeURIComponent, Object, Error, String, Number, Array, Math,
+      document: { getElementById: () => null, addEventListener: (t, f) => { H[t] = f; } },
+      fetch: async (u, o) => { calls.push((o && o.method) + ' ' + u + (o && o.body ? ' ' + o.body : '')); const [st, j] = L.shift() || [500, {}]; return { ok: st < 400, status: st, json: async () => j }; } };
+    vm.createContext(box); vm.runInContext(ow, box);
+    const pr = box.window.r40owner.act('acct_add', { provider: 'claude', label: 'k', method: 'api_key', key: 'K'.repeat(30) }, 'x');
+    let out; try { out = { ok: await pr }; } catch (e) { out = { err: e.code }; }
+    return { out, calls };
+  };
+  const a = await run([[202, { ticket: 't1', expires_at: new Date(Date.now() + 60000).toISOString(), code: 'AB12' }], [200, { state: 'pending' }], [200, { state: 'approved' }], [200, { added: 'claude:x', key_last4: 'KKKK' }]]);
+  ok(a.out.ok && a.out.ok.added === 'claude:x' && a.calls.length === 4 && /GET \/api\/v1\/owner\/tickets\/t1/.test(a.calls[1]) && /"ticket":"t1"/.test(a.calls[3]) && /"type":"acct_add"/.test(a.calls[0]), 'reason: r40_owner_flow ' + JSON.stringify(a));
+  const d = await run([[202, { ticket: 't2' }], [200, { state: 'denied' }]]);
+  ok(d.out.err === 'finger_denied' && d.calls.length === 2, 'reason: r40_owner_denied ' + JSON.stringify(d));
+  const o = await run([[202, { ticket: 't3' }], [404, {}], [403, { reason: 'owner_check_not_approved' }], [200, { added: 'y' }]]);
+  ok(o.out.ok && o.out.ok.added === 'y' && o.calls.length === 4, 'reason: r40_owner_old_aibd ' + JSON.stringify(o));
+  const n = await run([[200, { added: 'z' }]]);
+  ok(n.out.ok && n.out.ok.added === 'z' && n.calls.length === 1, 'reason: r40_owner_no_ticket');
+  ok(!/data-a="allow"|按指紋<\/button>|PIN 或指紋<\/button>/.test(ow) && ow.includes('<div class="ov"><div class="sys" role="dialog"') && ow.includes("if (o.abort) throw Object.assign(new Error('finger_cancel')"), 'reason: r40_owner_fake_button');
+  ok(ac.includes("let key = String(kin.value || '').trim(); kin.value = '';") && (ac.match(/delete body\.key;/g) || []).length >= 3 && !/console\.[a-z]+\([^)]*key/.test(ac), 'reason: r40_acct_key_kept');
+  ok(ac.includes("const g2 = d2.querySelector('[data-r40acgo]'); g2.disabled = false; g2.textContent = '加入(要本人驗證)';"), 'reason: r40_acct_retry_stuck');
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

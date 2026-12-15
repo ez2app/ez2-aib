@@ -39,8 +39,9 @@
     return L;
   }
 
-  const ST = { d: null, err: '', at: 0, busy: false, act: null };
-  const lbAddTodo = '<button type="button" class="add" data-todo="lb.ai.add">+ 登入另一個帳號</button>';
+  const ST = { d: null, err: '', at: 0, busy: false, act: null, msg: '' };
+  // 「+ 登入另一個帳號」:API Key 這條接 acct_add(本人驗證走 r40-owner.js);OAuth 開瀏覽器登入還沒接(R40_TODO lb.ai.oauth)
+  const lbAddTodo = '<button type="button" class="add" data-r40acadd>+ 登入另一個帳號</button>';
   function body() {
     if (!ST.act) return null;
     if (ST.err === 'old') return null; // 舊 aibd:照 shell.js 原本那段(還沒接上)
@@ -50,7 +51,7 @@
     const off = ST.d.plugin_on ? '' : '<p class="demo">沒開「多帳號接力」:到「外掛」打開,才能登入多組帳號、到上限自動換下一組</p>';
     const R = rows(ST.d, Math.floor(Date.now() / 1000));
     const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div>${r.note ? `<small>${esc(r.note)}</small>` : ''}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
-    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${list}${lbAddTodo}`;
+    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${list}${ST.msg ? `<p class="demo">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
   }
   async function load() {
     if (ST.busy || !ST.act) return;
@@ -67,6 +68,57 @@
     const b = p.querySelector('.pb'), h = body();
     if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
   }
+  /* ---------- 加帳號(API Key)----------
+     窗畫在外框的 #over(.ov > .box,同 r40b 其他對話窗);金鑰讀出來就清掉輸入框,送出物件拿到結果(或出錯)就刪 key,不進 console、不存 */
+  const KEY_RE = /^\S{20,300}$/;
+  const WHY = { acct_label: '名稱要 1–40 字', bad_acct_label: '名稱要 1–40 字', key_expired: 'Key 過期了,請再貼一次', key_invalid: 'Key 不對', duplicate: '這把 Key 已經加過了', plugin_off: '要先到「外掛」打開「多帳號接力」', page_only: '只有本人的頁面能加帳號' };
+  const addable = () => (ST.d ? ST.d.providers.filter((P) => P && typeof P.provider === 'string' && P.supported !== false) : []);
+  function addOpen() {
+    const box = document.getElementById('over'); if (!box) return;
+    const L = addable(), keyP = L.filter((P) => P.api_key !== false);
+    box.innerHTML = `<div class="ov"><div class="box" role="dialog" aria-modal="true" aria-labelledby="r40aat" data-r40acdlg data-st="max-width:520px"><h2 id="r40aat">登入另一個帳號</h2>`
+      + `<p class="dim">加進「多帳號接力」:第 1 組到上限,新開的席改用下一組(已開的席不換)。請確認那一家的服務條款是否允許多帳號;AIB 不替你判斷。</p>`
+      + `<p><label>哪一家 <select class="pick" data-r40acf="pv">${keyP.map((P) => `<option value="${esc(P.provider)}">${esc(NAME[P.provider] || P.provider)}</option>`).join('')}</select></label></p>`
+      + `<p><label><input type="radio" name="r40acm" value="oauth" disabled> OAuth 登入(開瀏覽器登入)</label> <button type="button" class="s" data-todo="lb.ai.oauth">這個功能還沒接上</button></p>`
+      + `<p><label><input type="radio" name="r40acm" value="api_key" checked> API Key</label></p>`
+      + `<p><label>名稱(只給你自己看)<input class="field" data-r40acf="label" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例:公司帳號"></label></p>`
+      + `<p><label>API Key<input class="field" type="password" data-r40acf="key" autocomplete="off" spellcheck="false"></label></p>`
+      + `<p class="dim" data-r40acchk role="status"></p>`
+      + `<div class="acts"><button type="button" class="s" data-r40acx>取消</button><button type="button" class="s g" data-r40acgo${keyP.length ? '' : ' disabled'}>加入(要本人驗證)</button></div></div></div>`;
+    const f = box.querySelector('[data-r40acf="label"]'); if (f) f.focus();
+    if (!keyP.length) box.querySelector('[data-r40acchk]').textContent = '這台的 AIB 現在沒有收 API Key 的那一家';
+  }
+  function addClose() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40acdlg]')) box.innerHTML = ''; }
+  async function addGo() {
+    const box = document.getElementById('over'), d = box && box.querySelector('[data-r40acdlg]'); if (!d || ST.adding) return;
+    const chk = d.querySelector('[data-r40acchk]'), kin = d.querySelector('[data-r40acf="key"]');
+    const pv = String(d.querySelector('[data-r40acf="pv"]').value || ''), label = String(d.querySelector('[data-r40acf="label"]').value || '').replace(/\s+/g, ' ').trim();
+    if (!label) { chk.textContent = '名稱要寫(只給你自己看,用來分哪一組)'; return; }
+    let key = String(kin.value || '').trim(); kin.value = '';
+    if (!KEY_RE.test(key)) { key = ''; chk.textContent = 'API Key 看起來不對(不能有空白,長度 20–300)'; return; }
+    const body = { provider: pv, label, method: 'api_key', key }, last4 = key.slice(-4); key = '';
+    ST.adding = true; const go = d.querySelector('[data-r40acgo]'); go.disabled = true; go.textContent = '等你驗證…'; chk.textContent = '';
+    try {
+      const r = await window.r40owner.act('acct_add', body, '加入 ' + (NAME[pv] || pv) + ' 的 API Key「' + label + '」');
+      delete body.key; addClose();
+      ST.msg = '已加入 ' + label + '(API Key …' + String((r && r.key_last4) || last4).slice(-4) + ')';
+    } catch (e) {
+      delete body.key;
+      const c = (e && e.code) || '', w = window.r40owner.said(e) || WHY[c] || '沒加入:' + (c || '連不上');
+      if (document.getElementById('over') && !document.querySelector('[data-r40acdlg]')) { addOpen(); } // 驗證窗收掉時把加帳號的窗畫回來
+      const d2 = document.querySelector('[data-r40acdlg]');
+      if (d2) { d2.querySelector('[data-r40acf="pv"]').value = pv; d2.querySelector('[data-r40acf="label"]').value = label; d2.querySelector('[data-r40acchk]').textContent = w + '(Key 沒留在頁面,要再貼一次)'; d2.querySelector('[data-r40acf="key"]').focus(); const g2 = d2.querySelector('[data-r40acgo]'); g2.disabled = false; g2.textContent = '加入(要本人驗證)'; }
+    } finally { delete body.key; ST.adding = false; ST.at = 0; load(); }
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-r40acadd],[data-r40acx],[data-r40acgo]');
+    if (!t) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (t.hasAttribute('data-r40acadd')) { if (window.r40owner) addOpen(); }
+    else if (t.hasAttribute('data-r40acx')) { if (!ST.adding) addClose(); }
+    else addGo();
+  }, true);
+
   window.r40acct = {
     init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="AI 登入"]')) load(); }, 30000); },
     body, _row: row, _rows: rows, // ws-static 在 vm 裡實跑

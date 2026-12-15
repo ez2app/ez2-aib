@@ -103,4 +103,10 @@ k r40/r40-acct.js "Math.round(100 - w.used_pct)" "Math.round(w.used_pct)"
 k r40/r40-acct.js "r = lu > nowS ? lu :" "r = false ? lu :"
 # CK47 AI 登入跟 shell.js 誰先載完沒接好(r40_acct_load_race)
 k r40/r40-data.js "if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;" "if (window.r40acct) acctHook();"
+# CK48 本人驗證不等 tickets 說過了就帶單重送(r40_owner_flow)
+k r40/r40-owner.js "else if (st !== 'approved') continue;" ""
+# CK49 驗證窗按拒絕還在等(r40_owner_denied)
+k r40/r40-owner.js "else if (st === 'denied' || st === 'expired') throw" "else if (st === 'expired') throw"
+# CK50 金鑰留在輸入框(r40_acct_key_kept)
+k r40/r40-acct.js "let key = String(kin.value || '').trim(); kin.value = '';" "let key = String(kin.value || '').trim();"
 [ -z "$KNIFE_MISS" ] || exit 1

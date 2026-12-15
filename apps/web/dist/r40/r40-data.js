@@ -19,7 +19,7 @@
     'ver.at': { why: 'not_wired', say: '這一版裝在這台的時間' },
     'perm.switch': { why: 'not_wired', say: '換一席的權限(要接 seat_perm 與本人指紋)' },
     'lb.host': { why: 'not_wired', say: '左下「主機」:主機清單與狀態(要接 test_host_list / managed_host_list / host_reach)' },
-    'lb.ai.add': { why: 'not_wired', say: '左下「AI 登入」的「+ 登入另一個帳號」(要接 acct_add:開瀏覽器登入 / 輸入金鑰 + 本人驗證)' },
+    'lb.ai.oauth': { why: 'not_wired', say: '左下「AI 登入」加帳號的 OAuth 登入(要接重綁流程:選瀏覽器、開登入、等回來)' },
     'lb.ai': { why: 'not_wired', say: '左下「AI 登入」:各家帳號、順序、剩多少(要接 account_usage / account_order)' },
     'lb.skill': { why: 'not_wired', say: '左下「SKILL」:技能清單與開關(要接 skill_*)' },
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
@@ -111,6 +111,10 @@
     const ac = document.createElement('script');
     ac.src = 'r40-acct.js';
     document.body.append(ac);
+    // 共用「本人驗證」(r40-owner.js):要 Touch ID / Windows Hello 的動作都走這支
+    const ow = document.createElement('script');
+    ow.src = 'r40-owner.js';
+    document.body.append(ow);
     const s = document.createElement('script');
     s.src = 'shell.js';
     s.onload = () => { try { afterShell(); } catch (e) { console.error('r40 afterShell', e); } };
