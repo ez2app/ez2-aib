@@ -13782,6 +13782,22 @@ lateChecks.push((async () => {
     ok(br['storage.gallery'] === '00.Ez2_圖庫' && Object.keys(br).length === 1, 'reason: r40_conv_brains');
   }
 }
+// 頭像小卡(39ac5 12-16,Andy 經 9ad07):r40 對話框裡滑過頭像 = 兩行小卡(名字 + 對客模型名 / 權限白話 + 席碼),不出現 dgrs、claude-opus-5-5、@(在 vm 裡實跑)
+{
+  const i = ws.indexOf('  const AVC_ON = () =>'), j = ws.indexOf('  let AVC = null;', i);
+  const bx = { S: { version: { capabilities: { providers: [{ id: 'claude', models: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5(內建別名)' }] }] } } }, brandName: (p) => ({ claude: 'Claude', codex: 'Codex' }[p] || ''),
+    apModeOf: (m) => ({ safe: ['討論研究'], dgrs: ['完全權限'], work: ['沙盒開發'] }[m] || [m]), document: { documentElement: { dataset: { frame: 'r40' } } } };
+  vm.createContext(bx); vm.runInContext(ws.slice(i, j) + '\nthis.D = avcData; this.T = avcText; this.on = AVC_ON;', bx);
+  const a = bx.D({ seat_id: 'seat_9ad0767f8dc2bb6e', display: 'AIB2整合統籌 · claude · dgrs', name: 'AIB2整合統籌', provider: 'claude', mode: 'dgrs', model: 'claude-opus-5-5' }, '9ad07');
+  const b = bx.D({ seat_id: 'seat_x', display: '甲 · codex · safe · 12345', provider: 'codex', mode: 'safe', model: 'gpt-5.2-codex' }, '12345');
+  bx.S.version = null; const c = bx.D({ seat_id: 'seat_y', display: '乙 · claude · work', provider: 'claude', mode: 'work', model: 'claude-opus-5-5' }, 'abcde');
+  const all = [a, b, c].map(bx.T).join(' | ');
+  ok(JSON.stringify(a) === '{"n":"AIB2整合統籌","m":"Claude Opus 5.5","p":"完全權限","c":"9ad07"}' && b.n === '甲' && b.m === 'GPT 5.2 Codex' && b.p === '討論研究' && c.m === 'Claude Opus 5.5' && c.p === '沙盒開發' && bx.on() === true, 'reason: r40_avatar_card_fields ' + JSON.stringify([a, b, c]));
+  ok(!/dgrs/.test(all) && !/claude-opus-5-5|gpt-5\.2-codex/.test(all) && !all.includes('@') && (all.match(/Claude/g) || []).length === 2, 'reason: r40_avatar_card_words ' + all);
+  ok(ws.includes("    const card = !tipOverride && AVC_ON() ? avcData(s, code) : null;") && ws.includes("${card ? '' : `<span class=\"tip\">${esc(tip)}</span>`}") && ws.includes('AVC_T = setTimeout(() => avcShow(el), 300);') && ws.includes("if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }") && ws.includes("document.addEventListener('focusin', (e) => { const el = avcAt(e.target); if (el) later(el); else off(); });") && ws.includes('let x = r.left, y = r.top - h - 6;'), 'reason: r40_avatar_card_behaviour');
+  const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+  ok(xc.includes('.avcard{position:fixed;') && xc.includes('pointer-events:none') && xc.includes('html[data-frame=r40] .lg[data-avc]:focus-visible{outline:'), 'reason: r40_avatar_card_css');
+}
 // r40 流程層的資料(aeb5c 12-15,DESIGN-r40-flowdata-aeb5c-1215 r1):真檔 r40-flow-data.js 在 vm 裡實跑。
 // aibd 用 fixtures/r40-flow/dev-flow-reads.json(/tmp 測試 aibd 抓下來的 dev-flow 讀法回答)。轉出來的 R 要和 r40b 的 R 同形狀，不能有 r40b 的假資料。
 {

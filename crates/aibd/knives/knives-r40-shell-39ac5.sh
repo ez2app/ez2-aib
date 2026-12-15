@@ -273,6 +273,16 @@ k r40-data.js "P.rev = (await pinGet(k)).revision; return put();" "return put();
 k r40-data.js "o = has ? Date.parse(p.last_open_at || '') || 0 : at;" "o = at;"
 # RS129 寬度變了每區跳回別的位置(看到的卡不見)(r40_regen_equals_dist 先咬;r40_zone_cols_keep_place)
 k shell.js "if(ZN[key]&&ZN[key]!==per)ZP[key]=Math.floor((ZP[key]||0)*ZN[key]/per);" ""
+# RS138 頭像小卡又出現 dgrs(權限沒換成白話)(r40_avatar_card_fields)
+w "const avcMode = (m) => { try { return apModeOf(m)[0]; } catch (e) { return ''; } };" "const avcMode = (m) => m;"
+# RS139 頭像小卡又出現 claude-opus-5-5(內部 id)(r40_avatar_card_fields)
+w "    if (!l) return b;" "    l = id; if (!l) return b;"
+# RS140 r40 對話框又回到一條式 @名字 · claude · dgrs ·…(r40_avatar_card_behaviour)
+w "const card = !tipOverride && AVC_ON() ? avcData(s, code) : null;" "const card = null;"
+# RS141 滑過馬上跳出(沒有等 300 ms)(r40_avatar_card_behaviour)
+w "AVC_T = setTimeout(() => avcShow(el), 300);" "avcShow(el);"
+# RS142 按 Esc 收不掉(r40_avatar_card_behaviour)
+w "if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }" "if (false) { off(); }"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

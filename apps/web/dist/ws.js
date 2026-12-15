@@ -307,6 +307,54 @@
   const YOU_K = '<svg class="crn crk" viewBox="0 0 32 22" aria-hidden="true"><path d="M4 17 L2.5 5.5 L9.5 10.5 L16 1.8 L22.5 10.5 L29.5 5.5 L28 17 Z"/><rect x="3.6" y="16.4" width="24.8" height="4.2" rx="1.4"/></svg>';
   const YOU_Q = '<svg class="crn crq" viewBox="0 0 32 22" aria-hidden="true"><path d="M3.5 19.5 Q16 14.6 28.5 19.5 L27.4 13.6 Q24.6 9.6 21.6 12.2 Q19.4 5.2 16 2.6 Q12.6 5.2 10.4 12.2 Q7.4 9.6 4.6 13.6 Z"/></svg>';
   function youBadge() { const nm = S.meName || uiW('you'); return `<span class="lg sm you" data-crown="${youCrown()}" tabindex="0" aria-label="${esc(nm)}">${YOU_K}${YOU_Q}<span class="tip">${esc(nm)}</span></span>`; }
+  /* 頭像小卡(39ac5 12-16,Andy 經 9ad07:原本那條「@名字 · claude · dgrs · Claude · claude-opus-5-5 · 席碼」太雜):r40 對話框裡改成兩行小卡
+     第 1 行:名字(粗)+ 對客的模型名(「Claude Opus 5.5」,品牌只出現一次,不放 claude-opus-5-5 這種內部 id)
+     第 2 行(小、淡):權限的白話(AP_MODE 那張表,dgrs = 完全權限)· 席碼(等寬)。不放 @、不放 dgrs 這類代號
+     滑過 300 ms 才出現、移開就收、Esc 收掉;鍵盤 focus 到頭像一樣會出現。卡片浮在頭像上方(上面放不下才放右邊),不蓋訊息內文。舊畫面照舊 */
+  const AVC_ON = () => typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';
+  // 名字:aibd 的 display 是「人格 · 品牌 · 模式(· 席碼)」(seats.rs display),只取人格那段
+  const avcName = (s) => { const d = String(s.display || ''), t = ' · ' + String(s.provider || '') + ' · ' + String(s.mode || '?'), i = s.provider ? d.indexOf(t) : -1; return i > 0 ? d.slice(0, i) : String(s.name || d || s.seat_id || ''); };
+  // 對客的模型名:先照 aibd 給的清單(capabilities.providers[].models[].label),沒有就把 id 排成字(claude-opus-5-5 → Claude Opus 5.5);品牌不在模型名裡才補在前面
+  const avcModel = (s) => {
+    const id = String(s.model || ''), b = brandName(s.provider);
+    const P = (S.version && S.version.capabilities && Array.isArray(S.version.capabilities.providers) ? S.version.capabilities.providers : []).find((p) => p && p.id === s.provider);
+    const m = id && P && Array.isArray(P.models) ? P.models.find((x) => x && x.id === id && x.source !== 'seen') : null;
+    let l = m && m.label ? String(m.label).replace(/[((][^()()]*[))]\s*$/, '').trim() : '';
+    if (!l && id) l = id.split(/[-_]/).filter(Boolean).reduce((a, w) => { if (/^\d+$/.test(w) && a.length && /^\d+(\.\d+)*$/.test(a[a.length - 1])) a[a.length - 1] += '.' + w; else a.push(/^\d/.test(w) ? w : /^gpt$/i.test(w) ? 'GPT' : w[0].toUpperCase() + w.slice(1)); return a; }, []).join(' ');
+    if (!l) return b;
+    return b && !l.toLowerCase().includes(b.toLowerCase()) ? b + ' ' + l : l;
+  };
+  const avcMode = (m) => { try { return apModeOf(m)[0]; } catch (e) { return ''; } }; // AP_MODE 在檔案後面才定義:還沒到就不寫
+  const avcData = (s, code) => ({ n: avcName(s), m: avcModel(s), p: s.mode ? avcMode(s.mode) : '', c: code });
+  const avcText = (d) => [d.n, d.m, d.p, d.c].filter(Boolean).join(' · ');
+  let AVC = null;
+  function avcShow(el) {
+    if (!el || !el.isConnected) return;
+    let d = null; try { d = JSON.parse(el.dataset.avc || 'null'); } catch (e) { d = null; }
+    if (!d) return;
+    if (!AVC) { AVC = document.createElement('div'); AVC.className = 'avcard'; AVC.id = 'avcard'; AVC.setAttribute('role', 'tooltip'); document.body.append(AVC); }
+    AVC.innerHTML = `<div class="avc1"><b>${esc(d.n)}</b>${d.m ? `<span>${esc(d.m)}</span>` : ''}</div><div class="avc2">${d.p ? `<span>${esc(d.p)}</span>` : ''}${d.c ? `<code>${esc(d.c)}</code>` : ''}</div>`;
+    AVC.hidden = false; AVC.style.visibility = 'hidden'; AVC.style.left = '0px'; AVC.style.top = '0px';
+    const r = el.getBoundingClientRect(), w = AVC.offsetWidth, h = AVC.offsetHeight, vw = document.documentElement.clientWidth;
+    let x = r.left, y = r.top - h - 6;
+    if (y < 4) { x = r.right + 8; y = r.top + r.height / 2 - h / 2; } // 上面放不下:放右邊
+    x = Math.max(4, Math.min(x, vw - w - 4)); y = Math.max(4, y);
+    AVC.style.left = Math.round(x) + 'px'; AVC.style.top = Math.round(y) + 'px'; AVC.style.visibility = '';
+    el.setAttribute('aria-describedby', 'avcard'); AVC.__el = el;
+  }
+  function avcHide() { if (!AVC || AVC.hidden) return; AVC.hidden = true; if (AVC.__el) AVC.__el.removeAttribute('aria-describedby'); AVC.__el = null; }
+  let AVC_T = 0;
+  const avcAt = (t) => (t && t.closest ? t.closest('.lg[data-avc]') : null);
+  if (typeof document !== 'undefined' && AVC_ON()) {
+    const later = (el) => { clearTimeout(AVC_T); AVC_T = setTimeout(() => avcShow(el), 300); };
+    const off = () => { clearTimeout(AVC_T); avcHide(); };
+    document.addEventListener('pointerover', (e) => { const el = avcAt(e.target); if (el) later(el); });
+    document.addEventListener('pointerout', (e) => { const el = avcAt(e.target); if (el && !el.contains(e.relatedTarget)) off(); });
+    document.addEventListener('focusin', (e) => { const el = avcAt(e.target); if (el) later(el); else off(); });
+    document.addEventListener('focusout', (e) => { if (avcAt(e.target)) off(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); } }, true);
+    document.addEventListener('scroll', off, true);
+  }
   function logo(s, size, extra, tipOverride) {
     const av = seatAvatar(s), b = av.cls;
     const n = nowOf(s.seat_id);
@@ -315,10 +363,11 @@
     const code = s.code || String(s.seat_id).replace(/^seat_/, '').slice(0, 5); // aibd seats.rs seat_code
     const nm = seatName(s), seen = new Set(nm.split(/\s*·\s*/).map((x) => x.toLowerCase()));
     const extraParts = [modelText(s), s.mode, code].filter((x) => x && !seen.has(String(x).toLowerCase()) && !nm.toLowerCase().includes(String(x).toLowerCase()));
-    const tip = tipOverride || ('@' + nm + (extraParts.length ? ' · ' + extraParts.join(' · ') : '') + (isLegacy(s) ? ' · 舊式席(不是網頁開的)' : '') + (S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : ''));
+    const card = !tipOverride && AVC_ON() ? avcData(s, code) : null; // r40 對話框:兩行小卡(上面 avcShow)
+    const tip = tipOverride || (card ? avcText(card) : '@' + nm + (extraParts.length ? ' · ' + extraParts.join(' · ') : '')) + (isLegacy(s) ? ' · 舊式席(不是網頁開的)' : '') + (S.seatCtl && S.seatCtl[s.seat_id] ? ' · ctl 開的(沒經你本人驗證)' : '');
  // 0eed7 L4:能改程式(dgrs)的席加紅角標,仍是同一個標誌
     const dg = s.mode === 'dgrs' ? 'dgm' : '';
-    return `<span class="lg ${size || ''} ${b} ${ring} ${dg} ${extra || ''}" tabindex="0" data-seat="${esc(s.seat_id)}" aria-label="${esc(tip)}">${av.mark}${isLegacy(s) ? '<i class="oldb" aria-hidden="true">舊</i>' : ''}<span class="tip">${esc(tip)}</span></span>`;
+    return `<span class="lg ${size || ''} ${b} ${ring} ${dg} ${extra || ''}" tabindex="0" data-seat="${esc(s.seat_id)}"${card ? ` data-avc="${esc(JSON.stringify(card))}"` : ''} aria-label="${esc(tip)}">${av.mark}${isLegacy(s) ? '<i class="oldb" aria-hidden="true">舊</i>' : ''}${card ? '' : `<span class="tip">${esc(tip)}</span>`}</span>`;
   }
 
   // ---------- 讀資料 ----------
