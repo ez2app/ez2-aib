@@ -24,7 +24,7 @@ function load(file, env) {
 }
 
 const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-function check(v, k, at) {
+function check(v, k, at, prefs) {
   const f = [], cell = (c) => (v.cells && v.cells[c]) || { seats: [], shadows: [] };
   const where = (s) => Object.keys(v.cells || {}).filter((c) => cell(c).seats.includes(s));
   for (const [s, c] of Object.entries(Object.assign({}, k.in, k.also_in))) if (!cell(c).seats.includes(s)) f.push(at + ' ' + s + ' not in ' + c + ' (in ' + JSON.stringify(where(s)) + ')');
@@ -38,9 +38,13 @@ function check(v, k, at) {
   if (k.first && (v.order || [])[0] !== k.first) f.push(at + ' first is ' + (v.order || [])[0] + ', want ' + k.first);
   for (const c of k.order_has || []) if (!(v.order || []).includes(c)) f.push(at + ' ' + c + ' not drawn');
   for (const c of k.order_lacks || []) if ((v.order || []).includes(c)) f.push(at + ' ' + c + ' drawn but should not be');
-  if ('animating_count' in k && (v.animating || []).length !== k.animating_count) f.push(at + ' ' + (v.animating || []).length + ' slots animating, want ' + k.animating_count);
-  if ((v.animating || []).length > 3) f.push(at + ' more than 3 slots animating: ' + JSON.stringify(v.animating));
-  if (k.animating && !same(v.animating || [], k.animating)) f.push(at + ' animating ' + JSON.stringify(v.animating) + ', want ' + JSON.stringify(k.animating));
+  // 在動 = 畫的是會動的那份(icon 'anim');有圖示、畫在畫面上的格子一定要說用哪一份,不該動的一律靜止版(still)
+  const anim = (v.order || []).filter((c) => cell(c).icon === 'anim');
+  for (const sl of (prefs && prefs.slots) || []) if (sl.icon && (v.order || []).includes(sl.id) && !['anim', 'still'].includes(cell(sl.id).icon)) f.push(at + ' ' + sl.id + ' does not say which icon it draws (anim / still): ' + cell(sl.id).icon);
+  if ('animating_count' in k && anim.length !== k.animating_count) f.push(at + ' ' + anim.length + ' slots animating, want ' + k.animating_count);
+  if (anim.length > 3) f.push(at + ' more than 3 slots animating: ' + JSON.stringify(anim));
+  if (k.animating && !same(anim, k.animating)) f.push(at + ' animating ' + JSON.stringify(anim) + ', want ' + JSON.stringify(k.animating));
+  for (const [c, w] of Object.entries(k.icons || {})) if (cell(c).icon !== w) f.push(at + ' ' + c + ' draws icon ' + cell(c).icon + ', want ' + w);
   if (k.add && v.add !== k.add) f.push(at + ' add says ' + v.add + ', want ' + k.add);
   return f;
 }
@@ -57,18 +61,20 @@ async function replay(sc, file) {
   for (const c of sc.checks) ev.push({ t: clock.t0 + Math.round(c.at * 1000), k: 1, s: c });
   ev.sort((a, b) => a.t - b.t || a.k - b.k);
   const fails = [];
+  let cur = sc.prefs;
   for (const e of ev) {
     clock.advanceTo(e.t);
     const s = e.s;
     if (e.k === 0) {
       if (s.seat) inst.state(s.seat, s.st);
+      if ('prefs' in s) cur = s.prefs;
       if ('prefs' in s) inst.prefs(s.prefs ? JSON.parse(JSON.stringify(s.prefs)) : null);
       if ('hover' in s) inst.hover(s.hover);
       if ('reduced' in s) inst.setReduced(s.reduced);
       if ('hidden' in s) inst.setHidden(s.hidden);
       continue;
     }
-    fails.push(...check(inst.view(), s, s.at + 's'));
+    fails.push(...check(inst.view(), s, s.at + 's', cur));
   }
   if (env.clockReads) fails.push('read the system clock ' + env.clockReads + ' times; time comes from the timers');
   return fails;

@@ -1,6 +1,7 @@
 // 測試座自己用的「參考答案」(aeb5c 12-16):自訂格子(DESIGN-r40-ai-slots-9ad07-1216)的搬家 / 順序 / 動畫規則，
 // 只用來證明情境檔 slots-scenarios.json 與 slots.cjs 前後一致，不是產品碼(產品是 39ac5 的 chat-room40)。
-// 介面照 aeb5c 12-16 給 39ac5 的提案(q_09bfa05718cc6b7a):create({prefs, reduced, hidden, setTimeout, clearTimeout}) → inst。
+// 介面照 aeb5c 12-16 給 39ac5 的提案(q_09bfa05718cc6b7a):create({prefs, reduced, hidden, setTimeout, clearTimeout}) → inst;
+// view().cells[格].icon = 'anim' | 'still'(有圖示的格子才有)。
 module.exports = {
   create(o) {
     const FIXED = ['you', 'code', 'run', 'review', 'look', 'think', 'wait', 'idle'];
@@ -42,7 +43,9 @@ module.exports = {
         const on = m === 'always' || (m === 'hover' && hover === k) || (m === 'working' && cells[k].seats.some((x) => st.get(x) !== 'idle'));
         if (on && animating.length < 3) animating.push(k);
       }
-      return { order, cells, animating, add: prefs ? 'ok' : 'unsupported' };
+      // 有圖示的格子一律說用哪一份:會動的(anim)或靜止版(still);不該動的時候一律靜止版(9ad07 12-16 第 3 條)
+      for (const k of order) { const s = slotOf(k); if (s && s.icon) cells[k].icon = animating.includes(k) ? 'anim' : 'still'; }
+      return { order, cells, add: prefs ? 'ok' : 'unsupported' };
     }
     return {
       state, view,

@@ -135,6 +135,12 @@ test('a_slot_implementation_that_breaks_a_rule_is_caught', async () => {
     ['        if (!home) { cell(key).seats.push(seat); continue; }', "        if (!home) { cell(moved || 'idle').seats.push(seat); continue; }", 'sl11_old_aibd_draws_no_custom_slot'],
     // 舊 aibd(沒有 ai_slots)當成「有、但是空的」
     ['let prefs = o.prefs, reduced', 'let prefs = o.prefs || { slots: [], order: [], home: {} }, reduced', 'sl11_old_aibd_draws_no_custom_slot'],
+    // 不該動時沒換靜止版(只畫會動那份、不說用哪份)
+    ["cells[k].icon = animating.includes(k) ? 'anim' : 'still';", "if (animating.includes(k)) cells[k].icon = 'anim';", 'sl12_the_still_icon_whenever_it_should_not_move'],
+    // 第 4 格以上、藏起來、減少動態時畫成會動那份
+    ["cells[k].icon = animating.includes(k) ? 'anim' : 'still';", "cells[k].icon = 'anim';", 'sl12_the_still_icon_whenever_it_should_not_move'],
+    // 只有 always 的格子才換靜止版,working 的格子不動時什麼都不說(只有「每格要說畫哪份」這道核得到)
+    ["cells[k].icon = animating.includes(k) ? 'anim' : 'still';", "cells[k].icon = animating.includes(k) ? 'anim' : s.anim === 'always' ? 'still' : undefined;", 'sl10_moves_while_its_ai_works'],
   ];
   for (const [a, b, n] of cases) has(await slMutant(a, b), n);
   // 自己讀系統時鐘(不等計時器)也抓
@@ -150,21 +156,44 @@ test('every_bad_icon_has_a_problem_and_no_good_icon_has_one', () => {
   for (const b of c.bad) if (!SV.problems(b.svg).length) throw new Error('no problem found in bad icon ' + b.name);
   for (const g of c.good) { const p = SV.problems(g.svg); if (p.length) throw new Error('good icon ' + g.name + ' flagged: ' + p.join(', ')); }
 });
+// 測試用的靜止版:拿掉 SMIL 元素與 @keyframes / animation(只給這裡造「對的清洗器」,不是產品)
+const stillOf = (x) => x.replace(/<(animate|animateTransform|animateMotion|set)\b[^>]*\/>/g, '').replace(/@keyframes\s+\w+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '').replace(/animation:[^;}]*;?/g, '');
 test('a_cleaner_that_lets_things_through_or_refuses_all_is_caught', () => {
   const c = SV.corpus(), all = [...c.bad, ...c.good], R = (f) => Object.fromEntries(all.map((x) => [x.name, f(x)]));
   const bad = (rs) => rs.filter((r) => !r[1]).map((r) => r[0]);
   // 什麼都照收 ⇒ 每一份 bad 都紅
-  eq(bad(SV.judge(R((x) => ({ ok: true, out: x.svg })))).length, c.bad.length, 'passthrough');
+  eq(bad(SV.judge(R((x) => ({ ok: true, out: x.svg, still: stillOf(x.svg) })))).length, c.bad.length, 'passthrough');
   // 什麼都拒 ⇒ 每一份 good 都紅
   eq(bad(SV.judge(R(() => ({ ok: false, why: 'no' })))).length, c.good.length, 'refuse all');
   // 該拒的拒、該收的收 ⇒ 全過
-  const ok = R((x) => (c.good.includes(x) ? { ok: true, out: x.svg } : { ok: false, why: 'refused' }));
+  const ok = R((x) => (c.good.includes(x) ? { ok: true, out: x.svg, still: stillOf(x.svg) } : { ok: false, why: 'refused' }));
   eq(bad(SV.judge(ok)).length, 0, 'right cleaner');
   // 拒收卻沒說原因、少一份結果、把動畫一起清掉 ⇒ 紅
   const noWhy = Object.assign({}, ok, { script: { ok: false } }); eq(bad(SV.judge(noWhy)).join(), 'script', 'a refusal without a reason');
   const miss = Object.assign({}, ok); delete miss.onload_root; eq(bad(SV.judge(miss)).join(), 'onload_root', 'a missing result');
-  const flat = Object.assign({}, ok, { smil_rotate: { ok: true, out: c.good[0].svg.replace(/<animateTransform[^>]*\/>/, '') } });
+  const flat = Object.assign({}, ok, { smil_rotate: { ok: true, out: stillOf(c.good[0].svg), still: stillOf(c.good[0].svg) } });
   eq(bad(SV.judge(flat)).join(), 'smil_rotate', 'animation stripped');
+});
+test('the_still_copy_is_there_and_does_not_move', () => {
+  const c = SV.corpus(), all = [...c.bad, ...c.good], R = (f) => Object.fromEntries(all.map((x) => [x.name, f(x)]));
+  // 動畫判法本身:SMIL、@keyframes、只寫 animation:(名字指到別處的 keyframes)都算會動;一般 svg 不算
+  const A = (x) => SV.animated(x).join();
+  eq(A('<svg><circle r="1"><animateTransform attributeName="transform"/></circle></svg>'), 'smil', 'smil');
+  eq(A('<svg><style>@keyframes s{to{opacity:0}}</style></svg>'), 'keyframes', 'keyframes');
+  eq(A('<svg><g style="animation: s 1s infinite"/></svg>'), 'css_animation', 'animation only');
+  eq(A('<svg><rect width="1" height="1" fill="red"/></svg>'), '', 'plain');
+  const bad = (rs) => rs.filter((r) => !r[1]).map((r) => r[0]).sort().join();
+  const ok = R((x) => (c.good.includes(x) ? { ok: true, out: x.svg, still: stillOf(x.svg) } : { ok: false, why: 'refused' }));
+  for (const g of c.good) if (SV.animated(ok[g.name].still).length) throw new Error('test stillOf left motion in ' + g.name);
+  // 靜止版跟會動的一樣(沒拿掉動畫)⇒ 會動的那幾份紅
+  const moving = c.good.filter((g) => SV.animated(g.svg).length).map((g) => g.name).sort().join();
+  if (moving.split(',').length < 3) throw new Error('too few animated good icons: ' + moving);
+  eq(bad(SV.judge(R((x) => (c.good.includes(x) ? { ok: true, out: x.svg, still: x.svg } : { ok: false, why: 'refused' })))), moving, 'still = moving');
+  // 沒給靜止版 ⇒ 每份收下的都紅
+  eq(bad(SV.judge(R((x) => (c.good.includes(x) ? { ok: true, out: x.svg } : { ok: false, why: 'refused' })))), c.good.map((g) => g.name).sort().join(), 'no still');
+  // 壞的收下、會動的清乾淨了，但靜止版還帶著 script ⇒ 紅
+  const sneaky = Object.assign({}, ok, { script: { ok: true, out: c.bad[0].svg.replace(/<script>.*?<\/script>/, ''), still: c.bad[0].svg } });
+  eq(bad(SV.judge(sneaky)), 'script', 'script left in the still copy');
 });
 
 (async () => {

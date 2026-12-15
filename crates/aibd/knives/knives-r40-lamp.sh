@@ -63,7 +63,7 @@ tb testbed.cjs "    const b = x.badges.get('*') || (k.all ? undefined : x.badges
 # TS1 「該在哪一格」不核
 tb slots.cjs "  for (const [s, c] of Object.entries(Object.assign({}, k.in, k.also_in))) if (!cell(c).seats.includes(s)) f.push(" "  for (const [s, c] of Object.entries(Object.assign({}, k.in, k.also_in))) if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
 # TS2 在動的格數不核(減少動態照動也過)
-tb slots.cjs "  if ('animating_count' in k && (v.animating || []).length !== k.animating_count) f.push(" "  if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
+tb slots.cjs "  if ('animating_count' in k && anim.length !== k.animating_count) f.push(" "  if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
 # TS3 家裡的影子亮不亮不核
 tb slots.cjs "    else if (!!sh.alert !== w.alert) f.push(" "    else if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
 # TS4 「等你決定」第一格不核
@@ -76,6 +76,8 @@ tb slots.cjs "  if (env.clockReads) fails.push(" "  if (false) fails.push(" a_sl
 tb slots.cjs "      if ('prefs' in s) inst.prefs(" "      if (false) inst.prefs(" every_slot_scenario_has_checks_and_the_reference_passes_them_all
 # TS8 假計時器到期不叫(參考答案的 sl1 就紅)
 tb testbed.cjs "        if (tAt <= mAt) { st.now = Math.max(st.now, tAt); T.delete(t.id); t.f(); continue; }" "        if (tAt <= mAt) { st.now = Math.max(st.now, tAt); T.delete(t.id); continue; }" every_slot_scenario_has_checks_and_the_reference_passes_them_all
+# TS9 有圖示的格子不說畫哪一份(會動 / 靜止)也過
+tb slots.cjs "  for (const sl of (prefs && prefs.slots) || []) if (sl.icon && (v.order || []).includes(sl.id) && !['anim', 'still'].includes(cell(sl.id).icon)) f.push(" "  for (const sl of (prefs && prefs.slots) || []) if (false) f.push(" a_slot_implementation_that_breaks_a_rule_is_caught
 # SV1 on* 事件屬性挑不出
 tb svg-check.cjs "  if (/<[^>]*\s(on[a-z]+)\s*=/i.test(s)) p.push('on_attr');" "" every_bad_icon_has_a_problem_and_no_good_icon_has_one
 # SV2 script 挑不出
@@ -88,5 +90,15 @@ tb svg-check.cjs "  if (/<\s*(set|animate)\b[^>]*attributename\s*=\s*['\"](xlink
 tb svg-check.cjs "    if (r.ok === false) { out.push([b.name, !!r.why," "    if (r.ok === false) { out.push([b.name, true," a_cleaner_that_lets_things_through_or_refuses_all_is_caught
 # SV6 動畫被一起清掉也算過
 tb svg-check.cjs "lost = g.keep.filter((k) => !String(r.out).includes(k));" "lost = [];" a_cleaner_that_lets_things_through_or_refuses_all_is_caught
+# SV8 靜止版還會動也過
+tb svg-check.cjs "p.push(...animated(r.still).map((x) => 'still moves: ' + x));" "" the_still_copy_is_there_and_does_not_move
+# SV9 沒給靜止版也過
+tb svg-check.cjs "if (typeof r.still !== 'string') p.push('no still copy'); else {" "if (typeof r.still !== 'string') {} else {" the_still_copy_is_there_and_does_not_move
+# SV10 靜止版不挑毛病(script 留在靜止版)
+tb svg-check.cjs "p.push(...problems(r.still).map((x) => 'still ' + x));" "" the_still_copy_is_there_and_does_not_move
+# SV11 靜止版的動畫判法認不出 SMIL
+tb svg-check.cjs "  if (/<\\s*([a-z]+:)?(animate|animatetransform|animatemotion|animatecolor|set)\\b/i.test(s)) p.push('smil');" "" the_still_copy_is_there_and_does_not_move
+# SV12 認不出只寫 animation: 的(keyframes 放外面也算會動)
+tb svg-check.cjs "  if (/(^|[;{\\s\"'])animation(-name)?\\s*:/i.test(s)) p.push('css_animation');" "" the_still_copy_is_there_and_does_not_move
 # SV7 少一份結果也算過
 tb svg-check.cjs "    if (!r) { out.push([b.name, false, 'no result']); continue; }" "    if (!r) continue;" a_cleaner_that_lets_things_through_or_refuses_all_is_caught

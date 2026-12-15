@@ -1,5 +1,5 @@
 {
- "_": "測試座 自訂格子情境(aeb5c 12-16,DESIGN-r40-ai-slots-9ad07-1216)。at 是秒。介面照給 39ac5 的提案 q_09bfa05718cc6b7a(create / state / prefs / hover / setReduced / setHidden / view)。設計稿沒寫死、先定的兩條:做完立刻回家;3 秒內換狀態從換的那一刻重算。",
+ "_": "測試座 自訂格子情境(aeb5c 12-16,DESIGN-r40-ai-slots-9ad07-1216)。at 是秒。介面照給 39ac5 的提案 q_09bfa05718cc6b7a(create / state / prefs / hover / setReduced / setHidden / view)。設計稿沒寫死、先定的兩條:做完立刻回家;3 秒內換狀態從換的那一刻重算。 有圖示的格子 view().cells[格].icon 要說用哪一份(anim / still)。「減少動態」實機驗收要用系統設定，不用 CDP 模擬。",
  "scenarios": [
   {
    "name": "sl1_three_second_threshold",
@@ -887,6 +887,185 @@
       "errand",
       "empty"
      ]
+    }
+   ]
+  },
+  {
+   "name": "sl12_the_still_icon_whenever_it_should_not_move",
+   "note": "<img> 裡的 SVG 頁面停不了 ⇒ 不該動的時候一律換靜止版(9ad07 12-16 第 3 條):第 4 格以上、沒滑過、分頁藏起來、減少動態。驗收「減少動態」要用系統真的設定(CDP 模擬傳不進 <img> 的 SVG,b58db 12-16)",
+   "prefs": {
+    "slots": [
+     {
+      "id": "a0",
+      "name": "格0",
+      "color": 0,
+      "stay": false,
+      "icon": "h_0",
+      "anim": "always"
+     },
+     {
+      "id": "a1",
+      "name": "格1",
+      "color": 1,
+      "stay": false,
+      "icon": "h_1",
+      "anim": "always"
+     },
+     {
+      "id": "a2",
+      "name": "格2",
+      "color": 2,
+      "stay": false,
+      "icon": "h_2",
+      "anim": "always"
+     },
+     {
+      "id": "a3",
+      "name": "格3",
+      "color": 3,
+      "stay": false,
+      "icon": "h_3",
+      "anim": "always"
+     },
+     {
+      "id": "a4",
+      "name": "格4",
+      "color": 4,
+      "stay": false,
+      "icon": "h_4",
+      "anim": "always"
+     }
+    ],
+    "order": [
+     "you",
+     "a0",
+     "a1",
+     "a2",
+     "a3",
+     "a4"
+    ],
+    "home": {}
+   },
+   "steps": [
+    {
+     "at": 1,
+     "hidden": true
+    },
+    {
+     "at": 2,
+     "hidden": false
+    },
+    {
+     "at": 3,
+     "reduced": true
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.1,
+     "icons": {
+      "a0": "anim",
+      "a1": "anim",
+      "a2": "anim",
+      "a3": "still",
+      "a4": "still"
+     }
+    },
+    {
+     "at": 1.1,
+     "icons": {
+      "a0": "still",
+      "a1": "still",
+      "a2": "still",
+      "a3": "still",
+      "a4": "still"
+     }
+    },
+    {
+     "at": 3.1,
+     "icons": {
+      "a0": "still",
+      "a1": "still",
+      "a2": "still",
+      "a3": "still",
+      "a4": "still"
+     }
+    }
+   ]
+  },
+  {
+   "name": "sl13_not_hovered_draws_the_still_icon",
+   "note": "預設「滑過才動」:沒滑過畫靜止版，滑過那一格換會動的",
+   "prefs": {
+    "slots": [
+     {
+      "id": "gm",
+      "name": "總經理",
+      "color": 0,
+      "stay": false,
+      "icon": "h_gm"
+     },
+     {
+      "id": "dev",
+      "name": "開發",
+      "color": 1,
+      "stay": false
+     },
+     {
+      "id": "errand",
+      "name": "跑腿",
+      "color": 2,
+      "stay": true
+     },
+     {
+      "id": "empty",
+      "name": "指揮軍師",
+      "color": 3,
+      "stay": false
+     }
+    ],
+    "order": [
+     "you",
+     "gm",
+     "code",
+     "dev",
+     "errand",
+     "empty"
+    ],
+    "home": {
+     "aaaa0": "gm",
+     "bbbb0": "dev",
+     "cccc0": "errand"
+    }
+   },
+   "steps": [
+    {
+     "at": 1,
+     "hover": "gm"
+    },
+    {
+     "at": 2,
+     "hover": null
+    }
+   ],
+   "checks": [
+    {
+     "at": 0.5,
+     "icons": {
+      "gm": "still"
+     }
+    },
+    {
+     "at": 1.1,
+     "icons": {
+      "gm": "anim"
+     }
+    },
+    {
+     "at": 2.1,
+     "icons": {
+      "gm": "still"
+     }
     }
    ]
   }
