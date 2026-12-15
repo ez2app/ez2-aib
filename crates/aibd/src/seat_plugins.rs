@@ -9,7 +9,8 @@
 //!
 //! - `aib/`: aibd's own skills, [`BUNDLED`] (each with its tree SHA: the table).
 //! - `aib-user/`: the skills turned on now (aibd's own link in `~/.claude/skills`,
-//!   [`crate::skills_page::Entry::Ours`]), each a copy of its folder.
+//!   [`crate::skills_page::Entry::Ours`], or a plain folder the person put there,
+//!   [`crate::skills_page::Entry::Local`]), each a copy of its folder.
 //!
 //! A copy is read-only and its tree SHA kept (`manifest-<plugin>.json`, beside `plugins/`). A
 //! copy that is no longer its kept SHA (changed after aibd wrote it) is moved to `.held/` and
@@ -145,8 +146,8 @@ impl Source {
     }
 }
 
-/// The skills turned on now: aibd's own link in `<claude>` to a plain folder in `<source>`
-/// whose `SKILL.md` would be let on (the page's own check).
+/// The skills on now, each whose `SKILL.md` would be let on (the page's own check): aibd's own
+/// link in `<claude>` to a plain folder in `<source>`, or a plain folder in `<claude>` itself.
 pub fn enabled(r: &skills_page::Roots) -> BTreeMap<String, Source> {
     let mut out = BTreeMap::new();
     let Ok(rd) = std::fs::read_dir(&r.claude) else {
@@ -159,11 +160,16 @@ pub fn enabled(r: &skills_page::Roots) -> BTreeMap<String, Source> {
         if !skills_page::name_ok(&n) || out.len() >= skills_page::MAX_SKILLS {
             continue;
         }
-        if skills_page::entry(r, &n) != skills_page::Entry::Ours {
-            continue;
-        }
-        let Ok(dir) = skills_page::source_dir(r, &n) else {
-            continue;
+        // aibd's own link (turned on in the page) gives its source folder; a plain folder the
+        // person put there is on too (Andy via 9ad07 12-15: 「只要原本有就用」); a link
+        // elsewhere, or nothing, is not
+        let dir = match skills_page::entry(r, &n) {
+            skills_page::Entry::Ours => match skills_page::source_dir(r, &n) {
+                Ok(d) => d,
+                Err(_) => continue,
+            },
+            skills_page::Entry::Local => r.claude.join(&n),
+            skills_page::Entry::Empty | skills_page::Entry::Other => continue,
         };
         if skills_page::refuse_to_enable(&dir, &n).is_err() {
             tracing::warn!(skill = %n, "seat_plugins skipped: refused");
@@ -516,8 +522,9 @@ mod tests {
         data.join(DIR).join(PLUGINS).join(USER).join("skills")
     }
 
-    /// Only a skill turned on (aibd's own link) is given; a plain folder in ~/.claude/skills
-    /// or a link elsewhere is not; turned off, it is gone at the next start.
+    /// A skill turned on (aibd's own link) and a plain folder in ~/.claude/skills are given; a
+    /// link elsewhere, or a source folder not turned on, is not; turned off, it is gone at the
+    /// next start.
     #[test]
     fn only_the_skills_turned_on_are_given_and_one_turned_off_goes() {
         let (h, r) = home("on");
@@ -530,7 +537,11 @@ mod tests {
         skill(&h, "elsewhere", "");
         skills_page::make_link(&h.join("elsewhere"), &r.claude.join("elsewhere")).unwrap();
         let got: Vec<String> = enabled(&r).into_keys().collect();
-        assert_eq!(got, vec!["on-one".to_owned()], "reason: not_only_ours");
+        assert_eq!(
+            got,
+            vec!["local-one".to_owned(), "on-one".to_owned()],
+            "reason: not_only_on"
+        );
         let dir = sync(&data, Some(&r)).expect("reason: no_flag_with_a_skill");
         assert_eq!(dir, data.join(DIR).join(PLUGINS));
         let copy = user_skills(&data).join("on-one").join("SKILL.md");
@@ -561,16 +572,24 @@ mod tests {
         );
         // turned off: gone at the next start, kept in the trash
         std::fs::remove_file(r.claude.join("on-one")).unwrap();
-        assert_eq!(sync(&data, Some(&r)), None, "reason: flag_with_none");
+        assert!(sync(&data, Some(&r)).is_some(), "reason: local_not_given");
         assert!(
             std::fs::symlink_metadata(user_skills(&data).join("on-one")).is_err(),
             "reason: off_still_given"
         );
         assert_eq!(
+            std::fs::read_to_string(user_skills(&data).join("local-one").join("SKILL.md")).unwrap(),
+            SKILL.replace("NAME", "local-one"),
+            "reason: local_not_copied"
+        );
+        // the person's own folder taken away too: nothing left, no flag
+        remove_all(&r.claude.join("local-one")).unwrap();
+        assert_eq!(sync(&data, Some(&r)), None, "reason: flag_with_none");
+        assert_eq!(
             std::fs::read_dir(data.join(DIR).join(TRASH))
                 .unwrap()
                 .count(),
-            1,
+            2,
             "reason: not_in_trash"
         );
         remove_all(&h).unwrap();

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# XP1–XP10 (18992 12-15; Andy via 9ad07 12-15, DESIGN-seat-plugin-skills-18992-1215 r1): before a
-# claude seat starts aibd copies the skills turned on now (aibd's own link only) and its own into
+# XP1–XP11 (18992 12-15; XP11 9ad07 12-15 a plain folder there is on too; Andy via 9ad07 12-15, DESIGN-seat-plugin-skills-18992-1215 r1): before a
+# claude seat starts aibd copies the skills on now (aibd's own link, or a plain folder there) and its own into
 # two read-only plugins; one turned off goes, a copy changed after aibd wrote it is held and
 # written again, a source changed is written again, a skill with a link is not given, no skill
 # adds no flag, the old copies kept are the newest, both starts give the folder.
@@ -26,8 +26,10 @@ table_() { python3 -I scripts/knife.py "$K" "$1" "$2" \
 start_() { python3 -I scripts/knife.py "$R" "$1" "$2" \
   --expect-fail seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::both_starts_of_a_claude_seat_give_the_plugins; }
-# XP1 a plain folder in ~/.claude/skills given as turned on (reason: not_only_ours)
-on_ '        if skills_page::entry(r, &n) != skills_page::Entry::Ours {' '        if skills_page::entry(r, &n) == skills_page::Entry::Other {'
+# XP1 a link elsewhere in ~/.claude/skills taken as on (reason: not_only_on)
+on_ '            skills_page::Entry::Empty | skills_page::Entry::Other => continue,' '            skills_page::Entry::Empty => continue, skills_page::Entry::Other => r.claude.join(&n),'
+# XP11 the person's own folder in ~/.claude/skills not given (reason: not_only_on)
+on_ '            skills_page::Entry::Local => r.claude.join(&n),' '            skills_page::Entry::Local => continue,'
 # XP2 a skill turned off still given (reason: off_still_given)
 on_ '        } else if !wanted.contains_key(&name) {' '        } else if !wanted.contains_key(&name) && false {'
 # XP3 no skill, a flag all the same (reason: flag_with_none)
