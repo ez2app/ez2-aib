@@ -14556,7 +14556,9 @@ lateChecks.push((async () => {
     // 外框:只收第一方、角標當字放、同一頭像最多 2 個、樣子沒變不碰 DOM、外掛關著不出現
     const els = [], mk = (id) => { const e = { dataset: { r40bdg: id }, _h: '', hidden: true, n: 0 }; Object.defineProperty(e, 'innerHTML', { get: () => e._h, set: (v) => { e._h = v; e.n++; } }); els.push(e); return e; };
     const doc = { hidden: false, documentElement: { lang: 'zh-TW' }, head: { append: () => {} }, createElement: () => ({}), addEventListener: () => {}, querySelector: () => null, querySelectorAll: (q) => (q === '[data-r40bdg]' ? els : []) };
-    const tm = []; const bx = { document: doc, sessionStorage: { getItem: () => 'T' }, fetch: async () => ({ ok: true, json: async () => [{ name: 'stuck-alert', on: true }] }), Map, Set, Promise, String, Array, Object, Date, Math, JSON, Error, performance: { now: () => 0 },
+    // 假鐘(9ad07 12-16 時段紅:每分鐘最後約 950 ms 內,下一整分的延遲會 ≤ 1000):固定在某分第 10 秒,延遲恆為 50050
+    const FIX = Date.UTC(2026, 11, 16, 4, 0, 10); class FakeDate extends Date { constructor(...a) { if (a.length) super(...a); else super(FIX); } static now() { return FIX; } }
+    const tm = []; const bx = { document: doc, sessionStorage: { getItem: () => 'T' }, fetch: async () => ({ ok: true, json: async () => [{ name: 'stuck-alert', on: true }] }), Map, Set, Promise, String, Array, Object, Date: FakeDate, Math, JSON, Error, performance: { now: () => 0 },
       setTimeout: (f, t) => { tm.push(t); return tm.length; }, clearTimeout: () => {}, AbortController: function () { this.signal = {}; this.abort = () => {}; } };
     bx.window = bx; vm.createContext(bx); vm.runInContext(bg, bx); await new Promise((q) => setTimeout(q, 5));
     const R = bx.r40badge, X = R._t; let C = null; R.reg({ id: 'stuck-alert', slot: 'seat-badge', permissions: { data: ['seat.watch@1'] }, mount: (c) => { C = c; return () => {}; } });
@@ -14569,7 +14571,7 @@ lateChecks.push((async () => {
     let sett = ''; await C.settings.get().catch((e) => { sett = e.code; }); let rd = ''; await C.read('hosts@1').catch((e) => { rd = e.code; });
     C.badge.clear('seat_ab12c0000');
     ok(C && other === null && n1 === 1 && n2 === 1 && p1 === p0 && e2.n === 0 && h.includes('title="&lt;img src=x onerror=1&gt;xxx') && !h.includes('<img') && (h.match(/x/g) || []).length < 90 && e1.hidden === true && e1._h === ''
-      && R.html('andy') === '' && R.html('zz9qq').includes(' hidden>') && mins.length === 1 && tm.filter((t) => t > 1000).length === 1 && sett === 'not_wired' && rd === 'not_declared', 'reason: r40_badge_frame ' + h + JSON.stringify([n1, n2, tm, sett, rd]));
+      && R.html('andy') === '' && R.html('zz9qq').includes(' hidden>') && mins.length === 1 && tm.filter((t) => t > 1000).length === 1 && tm.includes(50050) && sett === 'not_wired' && rd === 'not_declared', 'reason: r40_badge_frame ' + h + JSON.stringify([n1, n2, tm, sett, rd]));
     X.setInstalled(new Map([['stuck-alert', false]])); X.unmount('stuck-alert'); C = null; X.mount('stuck-alert');
     const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd2 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
     ok(C === null && bg.includes("const BUILTIN = ['stuck-alert'];") && bg.includes('/api/v1/events/stream?cursor=9007199254740991') && bg.includes("document.addEventListener('visibilitychange', () => { if (document.hidden) watchClose(); else if (W.subs.size) watchOpen(); });")
