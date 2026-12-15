@@ -8489,7 +8489,7 @@ const shortcutChecks = (async () => {
   }
   const doc = { activeElement: null, createElement: (t) => new El(t) };
   const ctx = vm.createContext({ document: doc, applySty: (o) => { const v = o.getAttribute('data-sty'); if (v == null) return; o.removeAttribute('data-sty'); o.stySet = v; } });
-  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n(?:  const (?:FK_CTL|fkCtl|fkHasCtl) = [^\n]*\n)*/) || [''])[0];
+  const tlPre = (ws.match(/\n  const tlKey = [^\n]*\n(?:  \/\/ [^\n]*\n)?  const TLM = [^\n]*\n  const TL_STATE = [^\n]*\n(?:  const (?:FK_CTL|fkCtl|fkHasCtl) = [^\n]*\n)*/) || [''])[0];
   vm.runInContext('const FK_TYPES = ' + fkTypes + ';' + tlPre + fnSrc('tlRowKey') + fnSrc('tlMorph') + fnSrc('tlPatch') + fnSrc('fkKey') + fnSrc('fkTake') + fnSrc('fkSync') + fnSrc('fkSet') + '\nthis.F = { fkKey, fkTake, fkSync, fkSet, tlPatch, TLM };', ctx);
   const F = ctx.F;
   ok(typeof F.fkTake === 'function' && typeof F.fkSet === 'function' && typeof F.fkSync === 'function', 'reason: fk_fns_missing');
@@ -8583,6 +8583,7 @@ const shortcutChecks = (async () => {
       F.fkSet(root, wrap(rows + row(99)), null, TK); const hidden = root.all().length === all0 && F.TLM.skipped === s0 + 1, dbg = [root.all().length, all0, F.TLM.skipped, s0];
       F.TLM.hide = false; F.fkSet(root, wrap(rows + row(99)), null, TK);
       ok(hidden && [...tl.childNodes].some((c) => c.getAttribute && c.getAttribute('data-mkey') === 'm:99'), 'reason: tl_hidden_not_redrawn ' + JSON.stringify(dbg)); }
+    ok(ws.includes("        return () => r.mk(open); // 交函式給 tlCap") && ws.includes("      return { t: String(m.created || ''), key, mk: (open) => {\n        const sOf = "), 'reason: shared_rows_lazy'); // 9ad07 12-15(b58db):共同對話只組畫得到的那 200 列
     ok(ws.includes("    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = true; return; }") && ws.includes("TLM.hide = document.documentElement.dataset.frame === 'r40' && !!document.querySelector('.box.ctr[data-grp=\"1\"]>.tl');") && ws.includes("    return tlCap('shared', foldMsgList(allRows, 'shared'));"), 'reason: tl_bg_hidden_cap_wired');
     // 對話框(.box.ctr)這一層的頭像列等兄弟:一樣就不碰、只變一個頭像就只改那一處(b58db 實量 .ppw 30 秒約 1000 次變動)
     { const bx = (pp, rows2) => '<div class="box ctr"><div class="hd">標題</div><div id="tl" class="tl">' + rows2 + '</div><div class="pp">' + pp + '</div></div>';
@@ -11039,10 +11040,10 @@ const shortcutChecks = (async () => {
   ok(!/function tl(WheelSmooth|Glide)[\s\S]{0,1600}?set(Interval|Timeout)\(/.test(ws.slice(ws.indexOf('function tlWheelSmooth'), ws.indexOf('function tlEndMark'))), 'reason: sm_no_timer');
   ok(ws.includes("return t ? { top: t.scrollTop, atEnd: !S.tlFree } : null; })();"), 'reason: tl_redraw_follow_by_intent');
   ok(ws.includes("    const atEnd = !old || !S.tlFree;") && !/scrollHeight - 30/.test(ws), 'reason: tlcap_follow_by_intent');
-  { const j = ws.indexOf("t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }"), i = ws.lastIndexOf('\n', j) + 1, line = ws.slice(i, ws.indexOf('\n', j));
-    const run = (tlKept, keepScroll) => { const log = []; const t = { set scrollTop(v) { log.push('scroll:' + v); }, get scrollTop() { return 0; } }; new Function('t', 'tlKept', 'keepScroll', 'tlEndMark', line)(t, tlKept, keepScroll, () => log.push('mark')); return log.join(','); };
+  { const j = ws.indexOf("t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; else if (tlAnc) tlAnchorBack(t, tlAnc); }"), i = ws.lastIndexOf('\n', j) + 1, line = ws.slice(i, ws.indexOf('\n', j));
+    const run = (tlKept, keepScroll) => { const log = []; const t = { set scrollTop(v) { log.push('scroll:' + v); }, get scrollTop() { return 0; } }; new Function('t', 'tlKept', 'keepScroll', 'tlEndMark', 'tlAnc', 'tlAnchorBack', line)(t, tlKept, keepScroll, () => log.push('mark'), tlKept ? { a: 1 } : null, () => log.push('anchor')); return log.join(','); };
     ok(j > 0 && run(false, { top: 5, atEnd: false }) === 'mark,scroll:5' && run(true, { top: 5, atEnd: true }) === 'mark,scroll:1000000000' && run(false, null) === 'mark,scroll:1000000000', 'reason: tl_mark_then_scroll ' + run(false, { top: 5, atEnd: false }));
-    ok(run(true, { top: 5, atEnd: false }) === 'mark', 'reason: tl_kept_no_scroll_write ' + run(true, { top: 5, atEnd: false })); }
+    ok(run(true, { top: 5, atEnd: false }) === 'mark,anchor', 'reason: tl_kept_no_scroll_write ' + run(true, { top: 5, atEnd: false })); } // 片 2 起:不寫回舊的 scrollTop,只把最上面那則放回原位(tlAnchorBack,差 1 px 以上才動)
   // aeb5c L2:已經鬆開時再往上捲 / 再滾,不重記列數(不然「回到最新」在有新列後又藏起來)
   { const cls = new Set(); const t = { scrollTop: 500, clientHeight: 100, scrollHeight: 1000, childElementCount: 12, contains: () => true, querySelector: () => ({}), classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) } };
     box.tl = t; box.S.tlFree = true; box.S.tlFreeN = 10; box.tlScrolled(t); t.scrollTop = 400; box.tlScrolled(t);
@@ -11053,7 +11054,7 @@ const shortcutChecks = (async () => {
   { let o = null; const t = { scrollTo: (x) => { o = x; }, querySelector: () => ({}), classList: { toggle: () => {} }, childElementCount: 3 }; box.tl = t; box.mm = () => ({ matches: true }); box.tlEnd(); box.mm = null;
     ok(o && o.top === 1e9 && o.behavior === 'auto', 'reason: tl_end_reduced_motion_jumps ' + JSON.stringify(o)); }
   ok(fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8').includes('@media (prefers-reduced-motion:reduce){.tl>.tlend{transition:none}}'), 'reason: tl_end_css_reduced_motion');
-  ok(ws.includes("if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }"), 'reason: tl_end_mark_before_scroll');
+  ok(ws.includes("if (t) { tlEndMark(t); if (!tlKept || !keepScroll || keepScroll.atEnd) t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; else if (tlAnc) tlAnchorBack(t, tlAnc); }"), 'reason: tl_end_mark_before_scroll');
   ok(ws.includes("const fkT = (() => { const t = fkMode === S.mode ? document.getElementById('tl') : null; return t && el.contains(t) ? { x: t, k: fkKey(t) } : null; })(); fkMode = S.mode;"), 'reason: tl_node_kept_same_window');
   ok(ws.includes("  el.addEventListener('wheel', (e) => { if (e.deltaY < 0) tlWheelUp(e); }, { capture: true, passive: true });") && ws.includes("if (t && t.id === 'tl') tlScrolled(t);"), 'reason: tl_free_listeners');
   ok(/function setMode\(m\) \{ S\.tlWin = \{\}; S\.tlFree = false; S\.tlFreeN = 0;/.test(ws), 'reason: tl_free_reset_on_switch');
@@ -11061,8 +11062,25 @@ const shortcutChecks = (async () => {
   { const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'); ok(css.includes('.tl.free>.tlend{visibility:visible;opacity:1;pointer-events:auto}') && /\.tl>\.tlend\{display:inline-flex;visibility:hidden;/.test(css), 'reason: tl_end_css_no_height_change'); }
   { const u = ws.indexOf('  const UI_W = {'), v = ws.indexOf('\n  };\n', u) + 5, bw = {}; vm.createContext(bw); vm.runInContext(ws.slice(u, v) + 'this.W = UI_W;', bw); ok(['zh-TW', 'en', 'ja', 'ko'].every((l) => bw.W[l].tl_end && bw.W[l].tl_end.endsWith('↓')), 'reason: tl_end_four_langs'); }
   ok(/el\.addEventListener\('scroll', \(e\) => \{ const t = e\.target; if \(t && t\.id === 'tl'\) tlScrolled\(t\); if \(!t \|\| t\.id !== 'tl' \|\| t\.scrollTop > 40/.test(ws) && ws.includes("tlMore(b.dataset.tlmore); }); }, { capture: true, passive: true });"), 'reason: tlmore_on_scroll_top');
+  // 片 2(9ad07 12-15,Andy):往上看時重畫,畫面最上面那一則放回原位;「回到最新」寫鬆開之後新進來幾則(自己說的不算),四語
+  { const g = (n) => { const i = ws.indexOf(n), j = ws.indexOf('\n  }\n', i); return ws.slice(i, j + 4); };
+    const cx = { S: { tlFree: true, tlFreeN: 0, tlFreeK: '' }, tlScrolled: { y: 0 } }; vm.createContext(cx);
+    vm.runInContext((ws.match(/\n  const tlRowK = [^\n]*\n/) || [''])[0] + g('function tlLastKey(t)') + g('function tlNewN(t)') + g('function tlAnchor(t)') + g('function tlAnchorBack(t, a)') + 'this.F = { tlLastKey, tlNewN, tlAnchor, tlAnchorBack };', cx);
+    const row = (k, y, h, cls) => ({ nodeType: 1, y, h, getAttribute: (n) => (n === 'data-mkey' ? k : null), classList: { contains: (c) => (cls || '').split(' ').includes(c) }, getBoundingClientRect() { return { top: this.y - T.scrollTop, bottom: this.y + this.h - T.scrollTop }; }, isConnected: true });
+    const T = { scrollTop: 250, children: [], getBoundingClientRect: () => ({ top: 0 }) };
+    T.children = [row('a', 0, 100), row('b', 100, 100), row('c', 200, 100), row('d', 300, 100)]; T.children.forEach((c) => { c.parentNode = T; }); T.lastElementChild = T.children[3]; T.children.forEach((c, i) => { c.previousElementSibling = T.children[i - 1] || null; }); T.childElementCount = 4;
+    const an = cx.F.tlAnchor(T); // 最上面看得到的是 c(200–300,捲到 250 ⇒ 離頂 -50)
+    T.children.forEach((c) => { c.y += 60; }); // 上面多了 60 px(前面那幾則變高)
+    const d = cx.F.tlAnchorBack(T, an);
+    const back = an && an.k === 'c' && d === 60 && T.scrollTop === 310 && cx.tlScrolled.y === 310;
+    cx.S.tlFreeK = cx.F.tlLastKey(T); const add = (k, cls) => { const r = row(k, 0, 10, cls); r.parentNode = T; T.children.push(r); T.childElementCount++; };
+    add('e'); add('f', 'wk in mine'); add('g');
+    const n = cx.F.tlNewN(T);
+    const u = ws.indexOf('  const UI_W = {'), v = ws.indexOf('\n  };\n', u) + 5, bw = {}; vm.createContext(bw); vm.runInContext(ws.slice(u, v) + 'this.W = UI_W;', bw);
+    const langs = ['zh-TW', 'en', 'ja', 'ko'].every((l) => bw.W[l].tl_new && bw.W[l].tl_new.includes('{n}'));
+    ok(back && n === 2 && langs && ws.includes("w = n > 0 ? uiW('tl_new').replace('{n}', n) : uiW('tl_end');"), 'reason: tl_reading_up_anchor_and_new_count ' + JSON.stringify({ back, d, top: T.scrollTop, n, langs })); }
   // B:重畫後貼底不先讀 scrollHeight
-  ok(ws.includes('t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; }'), 'reason: tl_no_scrollheight_read');
+  ok(ws.includes('t.scrollTop = !keepScroll || keepScroll.atEnd ? 1e9 : keepScroll.top; else if (tlAnc) tlAnchorBack(t, tlAnc); }'), 'reason: tl_no_scrollheight_read');
 }
 // 長對話 C:同一個時間不重算格式
 {
@@ -13113,6 +13131,17 @@ lateChecks.push((async () => {
   { const sh = r('shell.js'), m = sh.match(/const modelName=\(b,m\)=>[^\n]*?;(?=\nconst modelOpts)/); let good = false;
     if (m) { try { const f = require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','—']],codex:[['gpt-6','GPT 6']]};${m[0]}return modelName})()`); good = f('claude', '') === '—' && f('codex', '') === '沒有版號紀錄' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', 'claude-opus-5-5') === 'claude-opus-5-5'; } catch (e) { good = false; } }
     ok(good, 'reason: r40_model_none_dash'); }
+  // 9ad07 12-15(Andy:點了主機 / AI 登入 / 任一功能項後「功能」滑上去沒反應):面板(#lbp z 30)開著時,底部那一排(.lbb,平常 z 3)要疊到面板上面,浮出的四顆才看得到、點得到
+  { const css = r('shell.css'), zl = (css.match(/#lbp\{position:fixed;z-index:(\d+);/) || [])[1], zb = (css.match(/body:has\(#lbp\.up\) \.who \.lbb\{z-index:(\d+)\}/) || [])[1];
+    ok(zl && zb && Number(zb) > Number(zl), 'reason: r40_lb_bar_above_open_panel ' + JSON.stringify({ zl, zb })); }
+  // 9ad07 12-15(Andy:左上 logo hover 不正確):版本提示浮在頂列(.head)裡,頂列要比左欄頂上那一排(.tree .ph sticky z 6)高,提示才不被蓋
+  { const css = r('shell.css'), zp = (css.match(/\.tree \.ph\{position:sticky;top:0;z-index:(\d+);/) || [])[1], zh = [...css.matchAll(/\.head\.head\{[^}]*?z-index:(\d+)\}/g)].map((m) => Number(m[1])).pop();
+    ok(zp && zh > Number(zp), 'reason: r40_logo_tip_above_side ' + JSON.stringify({ zp, zh })); }
+  // 9ad07 12-15(Andy 截圖):左欄開著的席沒帶 model 不寫「沒有版號紀錄」(r40b 那句只給舊席);查不到名字就整段不寫
+  { const sh = r('shell.js'), m1 = sh.match(/const modelName=\(b,m\)=>[^\n]*?;(?=\nconst modelOpts)/), m2 = sh.match(/const liveModel=\(b,m\)=>[^\n]*;/); let good = false;
+    if (m1 && m2) { try { const f = require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','—']],codex:[['gpt-6','GPT 6']]};${m1[0]}${m2[0]}return liveModel})()`); good = f('codex', '') === '' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', '') === '—'; } catch (e) { good = false; } }
+    const d = r('r40-data.js');
+    ok(good && d.includes('model: liveModel(x.ai, x.m), brain: a.b') && d.includes('model: liveModel(a.brand, a.model), brain: a.brain') && sh.includes("${(o.pj||o.model)?`<small> · ${esc(o.pj?T(o.pj):(o.model||'').replace(/^Claude /,''))}</small>`:''}"), 'reason: r40_live_seat_no_version_line'); }
   ok(r('shell.js').includes('data-lbtg data-todo="plug.list"></button>') && r('shell.js').includes('const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">') && r('r40-data.js').includes("'plug.list': {") && /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\n    const lg = /.test(r('r40-data.js')) && r('r40-data.js').includes("const box = document.body;\n    if (!box) return;\n    const p = document.createElement('div');\n    p.className = 'r40-todo-say';") && /\n\.r40-todo-say\{position:fixed;/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_todo_click_blocks_shell');
   // 分類夾接 AIB(r40-fold.js):純函式在 vm 裡實跑,一種改法一筆 folder_*
   {

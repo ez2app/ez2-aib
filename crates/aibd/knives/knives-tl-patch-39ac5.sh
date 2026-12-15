@@ -35,18 +35,24 @@ w "    if (typeof document !== 'undefined' && document.hidden) { S.bgDirty = tru
 w "    return tlCap('shared', foldMsgList(allRows, 'shared'));" "    return foldMsgList(allRows, 'shared').join('');"
 # TP13 有輸入框的那一塊,HTML 跟上次一樣就不碰:送出後框留原字、送出鈕一直灰(box_siblings_with_inputs_rebuilt)
 w "if (!fkHasCtl(n) && o.__h === h" "if (o.__h === h"
-# TP15 沒 key 的列不掛前一則有 key 的列:上限從前面掉一則時整串搬(tl_cap_drop_front_no_moves)
+# TP14 沒 key 的列不掛前一則有 key 的列:上限從前面掉一則時整串搬(tl_cap_drop_front_no_moves)
 w "    const at = plain ? '' : '@' + (seen.get('\\u0000') || '');" "    const at = '';"
-# TP16 「回到最新」鈕每次重畫拿掉再補(tl_end_button_stays_last)
+# TP15 「回到最新」鈕每次重畫拿掉再補(tl_end_button_stays_last)
 w " && !(c.nodeType === 1 && c.getAttribute('data-tlend') != null)) c.remove();" ") c.remove();"
-# TP17 整頁那幾層又整塊換新(左右欄、頭像列、選單每次重建)(page_siblings_paired_not_rebuilt)
+# TP16 整頁那幾層又整塊換新(左右欄、頭像列、選單每次重建)(page_siblings_paired_not_rebuilt)
 w "if (!fkCtl(c)) pool.set(k, c); }" "}"
-# TP18 別的程式塞進來的節點每次重畫拿掉(r40 疊層拿掉再放回)(page_siblings_paired_not_rebuilt)
+# TP17 別的程式塞進來的節點每次重畫拿掉(r40 疊層拿掉再放回)(page_siblings_paired_not_rebuilt)
 w "if (kids && !kids.has(c) && !nks.has(k)) { fo.add(c); continue; }" ""
-# TP19 監測新增節點只算最上層、不算子孫(perf_wired)
+# TP18 監測新增節點只算最上層、不算子孫(perf_wired)
 w "for (const x of m.addedNodes) PERF.nodes += 1 + (x.getElementsByTagName ? x.getElementsByTagName('*').length : 0);" "PERF.nodes += m.addedNodes.length;"
-# TP20 被別的程式改過的節點不改回來(只比上次畫的 HTML)(page_siblings_paired_not_rebuilt)
+# TP19 被別的程式改過的節點不改回來(只比上次畫的 HTML)(page_siblings_paired_not_rebuilt)
 w " && o.outerHTML === o.__l) continue;" ") continue;"
+# TP20 共同對話又先把全部列組成 HTML 再交 tlCap 切(shared_rows_lazy)
+w "        return () => r.mk(open); // 交函式給 tlCap" "        return r.mk(open); // 交函式給 tlCap"
+# TP21 往上看時重畫,不把畫面最上面那一則放回原位(tl_reading_up_anchor_and_new_count / tl_kept_no_scroll_write)
+w "    if (Math.abs(d) >= 1) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }" "    if (false) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }"
+# TP22 「回到最新」不寫新進來幾則(tl_reading_up_anchor_and_new_count)
+w "w = n > 0 ? uiW('tl_new').replace('{n}', n) : uiW('tl_end');" "w = uiW('tl_end');"
 # TP0 對照刀:只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name TP0 \
   --mark apps/web/dist/ws.js '// 量測用:重畫次數、換新 / 原封不動 / 就地改了幾列(監測與量測腳本讀)' \

@@ -129,6 +129,12 @@ k shell.js "!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][
 k r40-fold.js "if (typeof r.rev !== 'number' || t2.rev !== r.rev) {" "if (typeof r.rev === 'number' && t2.rev !== r.rev) {"
 # RS56 流程頁按 × 拿掉的預覽圖不 revoke(r40_flow_att_revoked;9ad07 12-15 記憶體)
 k flow.js "q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}" "q.onclick=()=>{F.splice(k,1);show()}"
+# RS57 左欄開著的席沒帶 model 又寫「沒有版號紀錄」(r40_live_seat_no_version_line;Andy 12-15 截圖)
+k r40-data.js "model: liveModel(x.ai, x.m), brain: a.b" "model: modelName(x.ai, x.m), brain: a.b"
+# RS58 面板開著時底部那一排又被面板蓋住:「功能」浮出的四顆看不到、點不到(r40_lb_bar_above_open_panel;Andy 12-15)
+k shell.css "body:has(#lbp.up) .who .lbb{z-index:31}" "body:has(#lbp.up) .who .lbb{z-index:3}"
+# RS59 左上 logo 的版本提示又被左欄頂上那一排蓋住(r40_logo_tip_above_side;Andy 12-15)
+k shell.css ".head.head{z-index:7}" ".head.head{z-index:6}"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
