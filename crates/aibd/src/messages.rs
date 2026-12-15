@@ -1220,9 +1220,10 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
 #[derive(Debug, Default, Deserialize)]
 pub struct ThreadQuery {
     cursor: Option<String>,
+    after: Option<String>,
 }
 
-/// `GET /api/v1/threads/{thread_id}?cursor=`: `{thread_id, read_upto?, messages, next?}`,
+/// `GET /api/v1/threads/{thread_id}?cursor=` (or `?after=` on a `t_` thread): `{thread_id, read_upto?, messages, next?}`,
 /// oldest first, at most [`aib_store::PAGE_MAX`]; a page reads only its own threads.
 pub async fn thread(
     State(st): State<AppState>,
@@ -1239,7 +1240,7 @@ pub async fn thread(
     };
     if thread_id.starts_with("t_") {
         let s = crate::threads::page_sender(&page).await;
-        return crate::threads::view_as(st, s, &thread_id, q.cursor).await;
+        return crate::threads::view_as(st, s, &thread_id, q.cursor, q.after).await;
     }
     let me = page_key(&page);
     let mine = ends(&thread_id).is_some_and(|(a, b)| a == me || b == me);

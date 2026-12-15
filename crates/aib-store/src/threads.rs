@@ -496,6 +496,29 @@ impl MessageDb {
         Ok((v, more))
     }
 
+    /// The posts written after the post at `edge` (its rowid, [`Self::position`]), oldest
+    /// first, at most `limit` (clamped to [`PAGE_MAX`]); `true` when more come after these
+    /// (DESIGN-page-perf-backend `after=`: the page reads only what is new).
+    pub fn posts_after(
+        &self,
+        thread_id: &str,
+        edge: i64,
+        limit: u32,
+    ) -> Result<(Vec<MessageRow>, bool)> {
+        let c = self.read()?;
+        let limit = limit.clamp(1, PAGE_MAX);
+        let mut st = c.prepare(&format!(
+            "SELECT {COLS} FROM messages WHERE thread_id = ?1 AND to_key = ?1
+             AND rowid > ?2 ORDER BY rowid ASC LIMIT ?3"
+        ))?;
+        let mut v = st
+            .query_map(params![thread_id, edge, i64::from(limit) + 1], from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = v.len() > limit as usize;
+        v.truncate(limit as usize);
+        Ok((v, more))
+    }
+
     /// Where a row sits in the order written (its rowid).
     pub fn position(&self, message_id: &str) -> Result<Option<i64>> {
         let c = self.read()?;

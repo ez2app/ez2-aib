@@ -475,6 +475,9 @@ pub fn version_body_with(
             // DESIGN-seat-plugin-skills r1 (9ad07 12-15): a claude seat this aibd starts is given
             // the skills turned on, as plugins; the page's Skill words say so only when this is here
             "seat_plugins": true,
+            // DESIGN-page-perf-backend: the read forms this aibd answers; a page uses one only
+            // when it is named here, an older aibd's page reads the old way (b58db R1 / R2)
+            "reads": READS,
             // 1a93b GAP §8: the act types a confirmed page may send (crate::seat_input::PAGE_ACTS)
             "acts": crate::seat_input::page_acts(),
             // DESIGN-sandboxnet 16.2: per provider and mode, enforced / hint / off; the page
@@ -488,6 +491,9 @@ pub fn version_body_with(
         "display_tz": crate::display::display_tz(),
     })
 }
+
+/// The read forms `capabilities.reads` names: `thread_after` is `GET /api/v1/threads/{t_…}?after=`.
+pub const READS: &[&str] = &["thread_after"];
 
 pub async fn version(State(st): State<AppState>) -> Response {
     // the login looks read files and may ask the keychain: off the runtime (§六)
@@ -2031,6 +2037,11 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!(crate::guard::TREE)));
+        assert_eq!(
+            v["capabilities"]["reads"],
+            json!(["thread_after"]),
+            "reason: reads_not_named"
+        );
     }
 
     #[test]

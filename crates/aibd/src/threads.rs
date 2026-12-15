@@ -1470,8 +1470,47 @@ pub async fn react_as(st: AppState, s: Sender, body: Value) -> Response {
     .into_response()
 }
 
-/// One thread with its posts, oldest first, at most [`aib_store::PAGE_MAX`] before `cursor`.
-pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<String>) -> Response {
+/// `after=` names a post that is not one (its form, or a delivery row of this thread).
+pub const AFTER_NOT_A_POST: &str = "after_not_a_post";
+/// `after=` names no post of this thread (another thread's looks the same).
+pub const AFTER_NOT_FOUND: &str = "after_not_found";
+
+/// Which posts a read asks for: the newest page, the page before `cursor`, or (`after=`,
+/// DESIGN-page-perf-backend, 9ad07 12-15) only those written after a post of this thread.
+fn page_asked(
+    cursor: Option<String>,
+    after: Option<String>,
+) -> Result<(Option<String>, Option<String>), (StatusCode, &'static str, &'static str)> {
+    match (cursor, after) {
+        (Some(_), Some(_)) => Err((
+            StatusCode::BAD_REQUEST,
+            "cursor_and_after",
+            "read older posts with cursor or newer ones with after, not both",
+        )),
+        (_, Some(a)) if !post_id_ok(&a) => Err((
+            StatusCode::BAD_REQUEST,
+            AFTER_NOT_A_POST,
+            "after is a post id of this thread",
+        )),
+        (c, a) => Ok((c, a)),
+    }
+}
+
+/// One thread with its posts, oldest first, at most [`aib_store::PAGE_MAX`]: the newest, those
+/// before `cursor` (`next` when older ones remain), or those after the post `after` (`after`
+/// is said back, `more_after` when newer ones remain; none new is `posts: []`). With `after`,
+/// what changed on older posts (reactions, readers) is not in it: the whole read has that.
+pub async fn view_as(
+    st: AppState,
+    s: Sender,
+    thread_id: &str,
+    cursor: Option<String>,
+    after: Option<String>,
+) -> Response {
+    let (cursor, after) = match page_asked(cursor, after) {
+        Ok(x) => x,
+        Err((status, code, why)) => return refuse(status, code, why),
+    };
     let (t, members) = match load(&st, &s, thread_id).await {
         Ok(x) => x,
         Err(r) => return *r,
@@ -1480,8 +1519,24 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
     let switch_on = crate::seat_input::dgrs_input_on();
     let person_times = sees_person_times(&s);
     let (db, tid, me) = (st.messages.clone(), t.thread_id.clone(), s.key.clone());
+    let newer = after.clone();
     let got = blocking(move || {
-        let (posts, more) = db.posts_page(&tid, cursor.as_deref(), aib_store::PAGE_MAX)?;
+        let page = match &newer {
+            None => Ok(db.posts_page(&tid, cursor.as_deref(), aib_store::PAGE_MAX)?),
+            // the same mapping as reply_to: another thread's post or none is not found, a
+            // delivery row of this thread is not a post
+            Some(a) => match reply_target(db.get(a)?.as_ref(), &tid) {
+                Err((status, _)) => Err(status),
+                Ok(()) => match db.position(a)? {
+                    Some(edge) => Ok(db.posts_after(&tid, edge, aib_store::PAGE_MAX)?),
+                    None => Err(StatusCode::NOT_FOUND),
+                },
+            },
+        };
+        let (posts, more) = match page {
+            Ok(x) => x,
+            Err(status) => return Ok(Err(status)),
+        };
         let ids: Vec<String> = posts.iter().map(|p| p.message_id.clone()).collect();
         let deliveries = db.deliveries_of(&tid, &ids)?;
         let mark = db.read_mark(&tid, &me)?;
@@ -1492,11 +1547,26 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
             .iter()
             .map(|p| db.position(&p.message_id))
             .collect::<aib_store::Result<Vec<_>>>()?;
-        Ok((posts, more, deliveries, mark, marks, pos, rx, moves))
+        Ok(Ok((posts, more, deliveries, mark, marks, pos, rx, moves)))
     })
     .await;
-    let Some((posts, more, deliveries, mark, marks, pos, rx, moves)) = got else {
-        return internal("thread not read");
+    let (posts, more, deliveries, mark, marks, pos, rx, moves) = match got {
+        Some(Ok(x)) => x,
+        Some(Err(StatusCode::BAD_REQUEST)) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                AFTER_NOT_A_POST,
+                "after is a post of this thread, not a delivery row",
+            )
+        }
+        Some(Err(_)) => {
+            return refuse(
+                StatusCode::NOT_FOUND,
+                AFTER_NOT_FOUND,
+                "no such post in this thread",
+            )
+        }
+        None => return internal("thread not read"),
     };
     let mut out = thread_object(&t, &members);
     if s.host {
@@ -1527,10 +1597,19 @@ pub async fn view_as(st: AppState, s: Sender, thread_id: &str, cursor: Option<St
         if let Some(m) = mark {
             o.insert("read_upto".into(), json!(m));
         }
-        if more {
-            if let Some(first) = posts.first() {
-                o.insert("next".into(), json!(first.message_id));
+        match (&after, more) {
+            (Some(a), more) => {
+                o.insert("after".into(), json!(a));
+                if more {
+                    o.insert("more_after".into(), json!(true));
+                }
             }
+            (None, true) => {
+                if let Some(first) = posts.first() {
+                    o.insert("next".into(), json!(first.message_id));
+                }
+            }
+            (None, false) => {}
         }
     }
     Json(out).into_response()
@@ -1752,7 +1831,8 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
                 .get("cursor")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            view_as(st, s, &t, cursor).await
+            let after = body.get("after").and_then(Value::as_str).map(str::to_owned);
+            view_as(st, s, &t, cursor, after).await
         }
         _ => bad("not a thread act"),
     }
