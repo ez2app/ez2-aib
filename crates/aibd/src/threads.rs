@@ -100,6 +100,9 @@ pub struct Sender {
     pub auto_reply_to: Option<String>,
     /// G13: the turn was not done, and why (the post is 「沒做成」).
     pub auto_failed: Option<String>,
+    /// The turn was not done on its account's limit (9ad07 12-15): `usage_limit` on the post,
+    /// `{family, account, resets_at}` ([`crate::reply_back::limit_item`]).
+    pub auto_limit: Option<Value>,
 }
 
 impl Sender {
@@ -325,7 +328,8 @@ fn post_object(
         m.insert("read_by".into(), json!(readers_of(pos, marks)));
         m.insert("sender_kind".into(), json!(p.item.get("sender_kind")));
         // G13 (0eed7 VERIFY-g13 L1): a turn's answer brought back shows as one
-        for k in ["auto", "reply_to", "failed", "not_running"] {
+        // usage_limit: aibd's own, a turn failed on its account's limit (9ad07 12-15)
+        for k in ["auto", "reply_to", "failed", "not_running", "usage_limit"] {
             if let Some(v) = p.item.get(k) {
                 m.insert(k.into(), v.clone());
             }
@@ -931,6 +935,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         if let Some(why) = &s.auto_failed {
             post_item.insert("failed".into(), json!(why));
         }
+        if let (Some(l), Some(_)) = (&s.auto_limit, &s.auto_failed) {
+            post_item.insert("usage_limit".into(), l.clone());
+        }
     }
     if let Some(ids) = &media {
         post_item.insert("media".into(), json!(ids));
@@ -1440,6 +1447,7 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
         user_page: false,
         auto_reply_to: None,
         auto_failed: None,
+        auto_limit: None,
     };
     match body.get("type").and_then(Value::as_str) {
         Some(OPEN) => open_as(st, s, body).await,
@@ -1482,6 +1490,7 @@ pub async fn seat_act_auto(
     body: Value,
     reply_to: &str,
     failed: Option<String>,
+    limit: Option<Value>,
 ) -> Response {
     let store = st.store.clone();
     let id = seat_id.to_owned();
@@ -1504,6 +1513,7 @@ pub async fn seat_act_auto(
         user_page: false,
         auto_reply_to: Some(reply_to.to_owned()),
         auto_failed: failed,
+        auto_limit: limit,
     };
     send_as(st, s, body).await
 }
@@ -1551,6 +1561,7 @@ pub async fn page_sender(page: &crate::pairing::PageAccess) -> Sender {
         host: false,
         auto_reply_to: None,
         auto_failed: None,
+        auto_limit: None,
     }
 }
 

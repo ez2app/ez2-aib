@@ -287,17 +287,32 @@ async fn post(st: crate::api::AppState, a: Answer) {
     let Ok(Some((posts, members))) = read else {
         return;
     };
-    if let Some(why) = &a.failed {
+    // 9ad07 12-15 (Andy's r40o screenshot): an account at its limit is said in aibd's own
+    // words, with the account's name and when it frees, never the program's English
+    let limit = a
+        .failed
+        .as_deref()
+        .and_then(|w| crate::account_relay::usage_limit_of(&a.seat, w, unix_now()));
+    let failed = match &limit {
+        Some(l) => Some(limit_words(l, &crate::display::display_tz())),
+        None => a.failed.clone(),
+    };
+    if let Some(why) = &failed {
         // a 注意 card whether or not the post can be written
-        let payload = json!({"seat_id": a.seat, "thread_id": o.thread, "reply_to": o.post_id,
+        let mut payload = json!({"seat_id": a.seat, "thread_id": o.thread, "reply_to": o.post_id,
             "reason": why});
+        if let Some(l) = &limit {
+            payload["code"] = json!(USAGE_LIMIT);
+            payload[USAGE_LIMIT] = limit_item(l);
+        }
         crate::seat_send::journal_event(&st, "seat.turn_failed", payload).await;
     }
     if answered_itself(&posts, &a.seat, o.at) {
         return;
     }
     // a failure calls nobody: its text is the reason, not the seat's words
-    let (text, to) = match &a.failed {
+    let (text, to) = match &failed {
+        Some(why) if limit.is_some() => (why.clone(), Vec::new()),
         Some(why) => (format!("沒做成:{why}"), Vec::new()),
         None => {
             let text = fit(&a.text, crate::threads::BODY_MAX);
@@ -307,8 +322,15 @@ async fn post(st: crate::api::AppState, a: Answer) {
     };
     let body = json!({"type": crate::threads::SEND, "thread_id": o.thread, "body": text,
         "to": to, "idem_key": format!("turn:{}", o.post_id)});
-    let r = crate::threads::seat_act_auto(st.clone(), &a.seat, body, &o.post_id, a.failed.clone())
-        .await;
+    let r = crate::threads::seat_act_auto(
+        st.clone(),
+        &a.seat,
+        body,
+        &o.post_id,
+        failed,
+        limit.as_ref().map(limit_item),
+    )
+    .await;
     let status = r.status();
     tracing::info!(seat = %a.seat, thread = %o.thread, status = %status, "turn answer brought back");
     // C18: a host seat's answer was refused where every seat's post is (threads::send_as); the
@@ -327,6 +349,66 @@ async fn post(st: crate::api::AppState, a: Answer) {
     }
 }
 
+/// The code of a turn that failed on its account's limit (the post's `usage_limit`, the
+/// `seat.turn_failed` event's `code`).
+pub const USAGE_LIMIT: &str = "usage_limit";
+
+/// What a post and an event carry of a limit: `{family, account, resets_at}`, each `null` when
+/// not known (the account is the owner's own name for it, never a mail address or a folder).
+pub fn limit_item(l: &crate::account_relay::LimitSaid) -> Value {
+    json!({"family": l.family, "account": l.label, "resets_at": l.resets_at})
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// A family's name as the page shows it.
+fn family_word(f: &str) -> String {
+    match f {
+        "claude" => "Claude".into(),
+        "codex" => "Codex".into(),
+        "agy" => "Antigravity".into(),
+        "grok" => "Grok".into(),
+        "copilot" => "Copilot".into(),
+        other => other.to_owned(),
+    }
+}
+
+/// aibd's words for an account at its limit (9ad07 12-15): 「Claude 帳號「主帳號」用量到上限,
+/// 12/18 20:00(台北)重置。」 in the page's zone `tz` ([`crate::display::display_tz`]); the
+/// parts not known are left out, never made up.
+pub fn limit_words(l: &crate::account_relay::LimitSaid, tz: &Value) -> String {
+    let mut who = String::new();
+    if let Some(f) = &l.family {
+        who.push_str(&family_word(f));
+        who.push(' ');
+    }
+    who.push_str("帳號");
+    // afb95 §1 N: an account the book has no name for is said so, never 「」
+    match l.label.as_deref() {
+        Some("") => who.push_str("「(未命名)」"),
+        Some(n) => who.push_str(&format!("「{n}」")),
+        None => {}
+    }
+    let when = l.resets_at.and_then(|at| {
+        let off = tz["offset_hours"].as_i64()?;
+        let at = i64::try_from(at).ok()?.checked_add(off * 3600)?;
+        // 2026-12-18T12:00:00Z ⇒ 12/18 12:00
+        let r = crate::sessions::rfc3339_of_unix(at);
+        let (m, d, hm) = (r.get(5..7)?, r.get(8..10)?, r.get(11..16)?);
+        let label = tz["label"].as_str().unwrap_or("");
+        Some(format!(
+            ",{}/{} {hm}({label})重置",
+            m.trim_start_matches('0'),
+            d.trim_start_matches('0')
+        ))
+    });
+    format!("{who}用量到上限{}。", when.unwrap_or_default())
+}
+
 /// C18: what aibd posts where a host seat's turn answer would have gone.
 pub const HOST_KEPT: &str = "管主機席的回答只留在它自己的視窗,請到那一席看。";
 /// The `auto` mark of that post.
@@ -335,6 +417,59 @@ pub const HOST_KEPT_AUTO: &str = "host_answer_kept";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 9ad07 12-15 (Andy's r40o screenshot): a turn that failed on its account's limit is said
+    /// in aibd's words, the account's own name and when it frees in the page's zone; none of the
+    /// program's English; what is not known is left out.
+    #[test]
+    fn an_account_at_its_limit_is_said_in_aibds_words() {
+        use crate::account_relay::LimitSaid;
+        let tz = json!({"name": "Asia/Taipei", "offset_hours": 8, "label": "台北"});
+        let full = LimitSaid {
+            family: Some("claude".into()),
+            label: Some("主帳號".into()),
+            resets_at: Some(1_797_595_200), // 2026-12-18 12:00 UTC
+        };
+        assert_eq!(
+            limit_words(&full, &tz),
+            "Claude 帳號「主帳號」用量到上限,12/18 20:00(台北)重置。",
+            "reason: limit_words_wrong"
+        );
+        let utc = json!({"name": "UTC", "offset_hours": 0, "label": "UTC"});
+        assert_eq!(
+            limit_words(&full, &utc),
+            "Claude 帳號「主帳號」用量到上限,12/18 12:00(UTC)重置。",
+            "reason: zone_not_used"
+        );
+        let bare = LimitSaid {
+            family: None,
+            label: None,
+            resets_at: None,
+        };
+        assert_eq!(
+            limit_words(&bare, &tz),
+            "帳號用量到上限。",
+            "reason: unknown_made_up"
+        );
+        let unnamed = LimitSaid {
+            family: Some("codex".into()),
+            label: Some(String::new()),
+            resets_at: None,
+        };
+        assert_eq!(
+            limit_words(&unnamed, &tz),
+            "Codex 帳號「(未命名)」用量到上限。",
+            "reason: empty_name_said"
+        );
+        assert_eq!(
+            limit_item(&full),
+            json!({"family": "claude", "account": "主帳號", "resets_at": 1_797_595_200_u64})
+        );
+        assert_eq!(
+            limit_item(&bare),
+            json!({"family": null, "account": null, "resets_at": null})
+        );
+    }
 
     #[test]
     fn the_answer_is_the_result_text_of_a_turn_that_did_not_fail() {

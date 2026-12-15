@@ -1,0 +1,361 @@
+//! A claude seat's own slash commands and skills, for the page's 「/」 (Andy 12-15 18:1x via
+//! 9ad07; DESIGN-seat-skills-18992-1215; FACTS-claude-initialize-commands-18992-1215): when a
+//! claude seat's stream-json session starts, aibd writes one `control_request` `initialize` to
+//! it, before anything else; its `control_response` is read here and never kept as output (nor
+//! heard as the seat's own words); the seat's first text waits for it at most
+//! [`crate::timers::SEAT_SKILLS_WAIT`] and is written then all the same.
+//!
+//! - What is kept: each command's name, description, argument hint, aliases, and whether claude
+//!   says it is its own (`builtin`) or not (`custom`: a user's or a project's, not told apart:
+//!   claude does not say which). Names aibd's page leaves out: claude's internal ones (`__…`)
+//!   and the terminal's own ([`TERMINAL_ONLY`]).
+//! - Who reads it: the page only ([`LIST`], a page act); never a seat's token (a description
+//!   may name a project's path).
+//! - The person's choice is typed to the seat as it is (`/name args`), through the usual input.
+
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Instant;
+
+/// The page act that reads a seat's list: `seat_skills {seat_id}`.
+pub const LIST: &str = "seat_skills";
+/// The id of aibd's own request (a response with another id is not aibd's).
+pub const REQUEST_ID: &str = "aibd_skills_1";
+/// The terminal's own commands, which do nothing typed through a pipe (9ad07 12-15).
+pub const TERMINAL_ONLY: [&str; 4] = ["doctor", "color", "focus", "reload-plugins"];
+/// The plugin name aibd's own skills come under (`--plugin-dir`, [`crate::seat_plugins`];
+/// FACTS-claude-initialize-commands: a plugin's skills are named `<plugin>:<name>`). Only the
+/// names in its table ([`crate::seat_plugins::aib_names`]) are said `aib`; a name that only
+/// looks like one is `custom`.
+pub const AIB_PLUGIN: &str = "aib";
+
+/// Where a command comes from (9ad07 12-15, the page's 「AIB」 group): claude's own
+/// (`builtin: true`), aibd's own plugin's, or anything else (a user's, a project's).
+pub fn origin(name: &str, builtin: bool, aib: &[String]) -> &'static str {
+    if builtin {
+        "claude"
+    } else if name.starts_with(AIB_PLUGIN) && aib.iter().any(|a| a == name) {
+        "aib"
+    } else {
+        "custom"
+    }
+}
+
+/// Most commands kept for a seat.
+pub const MAX_COMMANDS: usize = 300;
+/// Most characters of a description or hint kept.
+pub const MAX_TEXT: usize = 300;
+
+/// Is `argv` a claude seat aibd speaks stream-json to (the only kind asked)?
+pub fn asks(argv: &[String]) -> bool {
+    // claude's own launcher may be a versioned file (`…/claude/versions/2.1.347`): its path
+    // names claude, not always its file
+    let claude = argv
+        .first()
+        .is_some_and(|p| p.to_ascii_lowercase().contains("claude"));
+    let stream = argv
+        .windows(2)
+        .any(|w| w[0] == "--input-format" && w[1] == "stream-json");
+    claude && stream
+}
+
+/// The one line written first to such a seat.
+pub fn request_line() -> Vec<u8> {
+    let mut l = json!({"type": "control_request", "request_id": REQUEST_ID,
+        "request": {"subtype": "initialize"}})
+    .to_string()
+    .into_bytes();
+    l.push(b'\n');
+    l
+}
+
+/// One session's wait for its answer.
+#[derive(Default)]
+pub struct Asked {
+    /// Bumped once the answer came (the first text's wait wakes on it).
+    answered: (Mutex<u64>, Condvar),
+}
+
+impl Asked {
+    fn answered(&self) -> bool {
+        *self.answered.0.lock().unwrap_or_else(|e| e.into_inner()) > 0
+    }
+
+    /// Wait for the answer, at most [`crate::timers::SEAT_SKILLS_WAIT`] from `since` (the
+    /// session's start): a seat that never answers keeps no text waiting longer.
+    pub fn wait(&self, since: Instant) {
+        let op = crate::timers::SEAT_SKILLS_WAIT
+            .begin(Some(since + crate::timers::SEAT_SKILLS_WAIT.max_lifetime));
+        let mut seen = 0u64;
+        while !self.answered() {
+            if !op.tick_or_wake(&self.answered.0, &self.answered.1, &mut seen) {
+                return;
+            }
+        }
+    }
+
+    fn tell(&self) {
+        let (m, cv) = &self.answered;
+        *m.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        cv.notify_all();
+    }
+}
+
+fn asked() -> &'static Mutex<HashMap<String, Arc<Asked>>> {
+    static A: OnceLock<Mutex<HashMap<String, Arc<Asked>>>> = OnceLock::new();
+    A.get_or_init(Default::default)
+}
+
+/// Session `session` was asked: its first text waits on what is returned.
+pub fn begin(session: &str) -> Arc<Asked> {
+    let a = Arc::new(Asked::default());
+    asked()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(session.to_owned(), a.clone());
+    a
+}
+
+/// Each seat's list: `(when, commands)`.
+fn kept() -> &'static Mutex<BTreeMap<String, (String, Vec<Value>)>> {
+    static K: OnceLock<Mutex<BTreeMap<String, (String, Vec<Value>)>>> = OnceLock::new();
+    K.get_or_init(Default::default)
+}
+
+/// A stdout line of `session`: `true` when it is the answer to aibd's own request (then it is
+/// read here and must not be kept or heard). Only a line that starts as one is parsed.
+pub fn heard(session: &str, raw: &[u8]) -> bool {
+    if raw.first() != Some(&b'{') || !raw.windows(16).any(|w| w == b"control_response") {
+        return false;
+    }
+    let Ok(v) = serde_json::from_slice::<Value>(raw) else {
+        return false;
+    };
+    let Some(list) = commands_of(&v) else {
+        return false;
+    };
+    let waiting = asked()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(session);
+    if let Some(seat) = crate::usage::board().seat_of(session) {
+        kept()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(seat, (crate::sessions::now_rfc3339(), list));
+    }
+    if let Some(a) = waiting {
+        a.tell();
+    }
+    true
+}
+
+/// The commands of a `control_response` to aibd's own request; `None` for any other line.
+pub fn commands_of(v: &Value) -> Option<Vec<Value>> {
+    if v.get("type").and_then(Value::as_str) != Some("control_response") {
+        return None;
+    }
+    let r = v.get("response")?;
+    if r.get("request_id").and_then(Value::as_str) != Some(REQUEST_ID) {
+        return None;
+    }
+    let cmds = r
+        .get("response")
+        .and_then(|x| x.get("commands"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Some(cmds.iter().filter_map(shown).take(MAX_COMMANDS).collect())
+}
+
+fn text(v: Option<&Value>) -> Option<String> {
+    let s = v?.as_str()?.trim();
+    (!s.is_empty()).then(|| s.chars().take(MAX_TEXT).collect())
+}
+
+/// What the page is given of one command; `None` for one it does not list.
+fn shown(c: &Value) -> Option<Value> {
+    let name = c.get("name")?.as_str()?;
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with("__")
+        && !TERMINAL_ONLY.contains(&name)
+        && name
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.'));
+    if !ok {
+        return None;
+    }
+    let aliases: Vec<&str> = c
+        .get("aliases")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).take(8).collect())
+        .unwrap_or_default();
+    let builtin = c.get("builtin").and_then(Value::as_bool) == Some(true);
+    Some(json!({
+        "name": name,
+        "desc": text(c.get("description")),
+        "hint": text(c.get("argumentHint")),
+        "aliases": aliases,
+        "kind": if builtin { "builtin" } else { "custom" },
+        "origin": origin(name, builtin, crate::seat_plugins::aib_names()),
+    }))
+}
+
+/// `seat_skills {seat_id}` for the page: `{seat_id, skills, at}`; `skills: null` with `why`
+/// when the seat has not said them (not a claude seat, not started since, or no answer).
+pub fn list_body(body: &Value) -> Value {
+    let Some(seat) = body.get("seat_id").and_then(Value::as_str) else {
+        return json!({"code": "bad_seat_skills"});
+    };
+    match kept().lock().unwrap_or_else(|e| e.into_inner()).get(seat) {
+        Some((at, list)) => json!({"seat_id": seat, "skills": list, "at": at}),
+        None => json!({"seat_id": seat, "skills": null, "why": "not_said"}),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(id: &str) -> Value {
+        json!({"type": "control_response", "response": {"subtype": "success",
+        "request_id": id, "response": {"account": {"email": "never-read"}, "commands": [
+            {"name": "compact", "description": "Free up context", "argumentHint": "<x>",
+             "aliases": [], "builtin": true},
+            {"name": "clear", "description": "Start a new session", "aliases": ["reset", "new"],
+             "builtin": true},
+            {"name": "probe-skill", "description": "a user's skill"},
+            {"name": "__remote-workflow", "description": "internal", "builtin": true},
+            {"name": "doctor", "description": "terminal", "builtin": true},
+            {"name": "bad name;rm", "description": "x"}
+        ]}}})
+    }
+
+    /// FACTS-claude-initialize-commands: what claude 2.1.347 answered; aibd's own request only,
+    /// claude's own told apart from the others, the internal and terminal ones left out, the
+    /// account never kept.
+    #[test]
+    fn a_seats_skills_are_read_from_aibds_own_request_only() {
+        let got = commands_of(&answer(REQUEST_ID)).expect("reason: answer_not_read");
+        let names: Vec<&str> = got.iter().filter_map(|c| c["name"].as_str()).collect();
+        assert_eq!(
+            names,
+            ["compact", "clear", "probe-skill"],
+            "reason: listed_wrong"
+        );
+        assert_eq!(got[0]["kind"], "builtin");
+        assert_eq!(got[2]["kind"], "custom", "reason: custom_said_builtin");
+        assert_eq!(got[0]["origin"], "claude");
+        assert_eq!(got[2]["origin"], "custom");
+        // aib: only a name of aibd's own plugin, never one that only looks like it, never a
+        // builtin; today aibd gives none
+        let ours = ["aib:aib-handoff".to_owned()];
+        assert_eq!(
+            origin("aib:aib-handoff", false, &ours),
+            "aib",
+            "reason: aib_not_said"
+        );
+        assert_eq!(
+            origin("aib:made-up", false, &ours),
+            "custom",
+            "reason: look_alike_said_aib"
+        );
+        assert_eq!(origin("aib:aib-handoff", true, &ours), "claude");
+        // aibd's own table: its names are said aib, a look-alike not
+        assert_eq!(
+            origin("aib:aib-handoff", false, crate::seat_plugins::aib_names()),
+            "aib",
+            "reason: bundled_not_said_aib"
+        );
+        assert_eq!(
+            origin("aib:aib-made-up", false, crate::seat_plugins::aib_names()),
+            "custom"
+        );
+        assert_eq!(got[1]["aliases"], json!(["reset", "new"]));
+        assert_eq!(got[0]["hint"], "<x>");
+        assert!(
+            !serde_json::to_string(&got).unwrap().contains("never-read"),
+            "reason: account_kept"
+        );
+        assert_eq!(
+            commands_of(&answer("someone_else")),
+            None,
+            "reason: another_request_read"
+        );
+        assert_eq!(
+            commands_of(&json!({"type": "result", "response": {"request_id": REQUEST_ID}})),
+            None
+        );
+        // a claude seat in stream-json is asked; any other program, or claude another way, not
+        let a = |v: &[&str]| asks(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(a(&["/x/claude", "-p", "--input-format", "stream-json"]));
+        assert!(a(&[
+            "/h/.local/share/claude/versions/2.1.347",
+            "-p",
+            "--input-format",
+            "stream-json"
+        ]));
+        assert!(
+            !a(&["/x/codex", "--input-format", "stream-json"]),
+            "reason: codex_asked"
+        );
+        assert!(!a(&["/x/claude", "-p"]), "reason: not_stream_asked");
+        let l = request_line();
+        assert!(l.ends_with(b"\n"));
+        let v: Value = serde_json::from_slice(&l).unwrap();
+        assert_eq!(v["request"]["subtype"], "initialize");
+        assert_eq!(v["request_id"], REQUEST_ID);
+    }
+
+    /// The answer is never kept as output nor heard as the seat's words; the first text waits
+    /// for it at most the timer's end, and no longer once it came.
+    #[test]
+    fn the_answer_is_not_output_and_the_first_text_waits_for_it_only_so_long() {
+        let line = answer(REQUEST_ID).to_string();
+        let w = begin("s_skills_t1");
+        crate::usage::board().bind("s_skills_t1", Some("seat_skills_t1"));
+        assert!(
+            heard("s_skills_t1", line.as_bytes()),
+            "reason: answer_kept_as_output"
+        );
+        let t = Instant::now();
+        w.wait(t);
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(1),
+            "reason: waited_after_answer"
+        );
+        let b = list_body(&json!({"seat_id": "seat_skills_t1"}));
+        assert_eq!(
+            b["skills"][0]["name"], "compact",
+            "reason: not_kept_for_seat"
+        );
+        assert_eq!(
+            list_body(&json!({"seat_id": "seat_none"}))["why"],
+            "not_said"
+        );
+        assert!(!heard("s_skills_t1", br#"{"type":"assistant"}"#));
+        // no answer: the wait ends at the timer's end, measured from the start
+        let lone = begin("s_skills_t2");
+        let past = Instant::now() - crate::timers::SEAT_SKILLS_WAIT.max_lifetime;
+        let t = Instant::now();
+        lone.wait(past);
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(1),
+            "reason: waits_past_its_end"
+        );
+        // the session reader drops the answer before anything keeps or hears it
+        let out = include_str!("session_output.rs");
+        let at = out.find("fn line(&self").unwrap();
+        let body = &out[at..at + out[at..].find("\n    }\n").unwrap()];
+        let drop_at = body
+            .find("if stream == \"stdout\" && crate::seat_skills::heard(&self.session, without_eol(raw)) {\n            return;")
+            .expect("reason: answer_kept_as_output");
+        assert!(drop_at < body.find("crate::usage::board().observe(").unwrap());
+        // the page reads it; a seat's token never gets to the page acts
+        let input = include_str!("seat_input.rs");
+        assert!(input.contains("        Some(crate::seat_skills::LIST) => {"));
+        assert!(input.contains("    crate::seat_skills::LIST,\n"));
+    }
+}

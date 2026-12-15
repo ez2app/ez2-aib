@@ -580,6 +580,11 @@ pub struct MsgCounts {
     pub decide_open: u64,
     /// Messages to this contact (from anyone) it has not read yet: the seat's own inbox.
     pub inbox_unread: u64,
+    /// Messages to this contact not closed yet: what its seat_inbox lists
+    /// ([`crate::messages::is_open`]; DESIGN-seat-inbox-open 甲).
+    pub inbox_open: u64,
+    /// Of [`Self::inbox_open`], what a host or 管理網站 seat's inbox lists (the owner's only).
+    pub inbox_open_host: u64,
 }
 
 fn closed(item: &serde_json::Map<String, Value>) -> bool {
@@ -601,6 +606,10 @@ pub struct CountFact {
     pub unread: bool,
     /// a `decide` not done or archived
     pub decide_open: bool,
+    /// listed by the receiver's seat_inbox ([`crate::messages::is_open`])
+    pub open: bool,
+    /// and by a host seat's ([`crate::messages::host_inbox_shows_of`])
+    pub open_host: bool,
 }
 
 impl CountFact {
@@ -612,6 +621,9 @@ impl CountFact {
             unread: crate::messages::is_unread(&f.item),
             decide_open: f.item.get("talk_kind").and_then(Value::as_str) == Some("decide")
                 && !closed(&f.item),
+            open: crate::messages::is_open(&f.item),
+            open_host: crate::messages::is_open(&f.item)
+                && crate::messages::host_inbox_shows_of(&f.from_key, &f.item),
         }
     }
 }
@@ -625,6 +637,11 @@ pub fn counts_all(facts: &[CountFact], me: Option<&str>) -> HashMap<String, MsgC
     for f in facts {
         if f.unread {
             by.entry(f.to_key.clone()).or_default().inbox_unread += 1;
+        }
+        if f.open {
+            let c = by.entry(f.to_key.clone()).or_default();
+            c.inbox_open += 1;
+            c.inbox_open_host += u64::from(f.open_host);
         }
         // the (at most two) rows this message is "between" for
         let (own, other) = match me {
@@ -798,6 +815,7 @@ pub fn row(s: &SeatFacts, e: &Entry, now: &str, m: &MsgCounts) -> Value {
         "unread": m.unread,
         "decide_open": m.decide_open,
         "inbox_unread": m.inbox_unread,
+        "inbox_open": open_for(m, s.mode.as_deref()),
         "friend": e.friend,
         "group": e.group,
         "blocked": e.blocked,
@@ -809,6 +827,16 @@ pub fn row(s: &SeatFacts, e: &Entry, now: &str, m: &MsgCounts) -> Value {
         "tags": e.tags,
         "revision": e.revision,
     })
+}
+
+/// A seat's open letters as its seat_inbox lists them: a host or 管理網站 seat's inbox lists
+/// the owner's only (messages `host_reader` / `person_only`, the same mode word).
+pub fn open_for(m: &MsgCounts, mode: Option<&str>) -> u64 {
+    if crate::seat_send::person_only(mode) {
+        m.inbox_open_host
+    } else {
+        m.inbox_open
+    }
 }
 
 /// The row of the page that asks (S89-talk-2c: the page needs its own human key to tell
@@ -1169,7 +1197,107 @@ mod tests {
                 c.decide_open += 1;
             }
         }
+        // the open letters, counted apart (they are the key's own inbox, between it and anyone)
+        for f in facts.iter().filter(|f| f.to_key == key) {
+            let listed = matches!(
+                f.item.get("status").and_then(Value::as_str),
+                Some("queued" | "delivered" | "read")
+            ) && f.item.get("failed") != Some(&json!(true));
+            if listed {
+                c.inbox_open += 1;
+                if crate::messages::host_inbox_shows_of(&f.from_key, &f.item) {
+                    c.inbox_open_host += 1;
+                }
+            }
+        }
         c
+    }
+
+    /// DESIGN-seat-inbox-open 甲 (9ad07 12-15: 27 open letters, the page said 0): a seat's
+    /// `inbox_open` is what its seat_inbox lists, read included, closed and failed not; a host
+    /// or 管理網站 seat's is the owner's letters alone. Checked against the library's own
+    /// `open_to`, the query seat_inbox runs.
+    #[test]
+    fn a_seats_open_mail_counts_what_its_inbox_lists() {
+        let d = tempfile::tempdir().unwrap();
+        let db = aib_store::MessageDb::open(&d.path().join("messages.sqlite")).unwrap();
+        let owner = "human:00000000000000aa";
+        let mut n = 0;
+        let mut put = |from: &str, to: &str, status: &str, extra: &[(&str, Value)]| {
+            n += 1;
+            let mut item = serde_json::Map::new();
+            item.insert("status".into(), json!(status));
+            if from.starts_with("human:") {
+                item.insert("sender_kind".into(), json!("human"));
+            }
+            for (k, v) in extra {
+                item.insert((*k).into(), v.clone());
+            }
+            db.insert(aib_store::MessageRow {
+                message_id: format!("m_{n:04}"),
+                thread_id: String::new(),
+                from_key: from.into(),
+                to_key: to.into(),
+                created: format!("2026-12-15T10:{:02}:00Z", n % 60),
+                created_unix: n,
+                updated: String::new(),
+                rev: 1,
+                item,
+                body: Some("x".into()),
+                body_sha256: String::new(),
+                len: 1,
+                idem_owner: None,
+                idem_key: None,
+                journaled: false,
+            })
+            .unwrap();
+        };
+        for to in ["seat:s1", "seat:s2"] {
+            for status in ["queued", "delivered", "read", "claimed", "done", "archived"] {
+                put("seat:s9", to, status, &[]);
+                put(owner, to, status, &[]);
+            }
+            put("seat:s9", to, "delivered", &[("failed", json!(true))]);
+            put(owner, to, "read", &[("failed", json!(true))]);
+            put(owner, to, "delivered", &[("failed", json!(false))]);
+            put(owner, to, "queued", &[("user_page", json!(true))]);
+        }
+        put("seat:s9", "seat:s1", "read", &[]);
+        let counted: Vec<CountFact> = db.facts(None).unwrap().iter().map(CountFact::of).collect();
+        let all = counts_all(&counted, Some(owner));
+        for key in ["seat:s1", "seat:s2"] {
+            let listed = db.open_to(key, 500).unwrap();
+            let host = listed
+                .iter()
+                .filter(|r| crate::messages::host_inbox_shows(r))
+                .count() as u64;
+            let c = all.get(key).cloned().unwrap_or_default();
+            assert_eq!(
+                c.inbox_open,
+                listed.len() as u64,
+                "reason: not_what_inbox_lists {key}"
+            );
+            assert_eq!(
+                c.inbox_open_host, host,
+                "reason: host_counts_other_mail {key}"
+            );
+            assert_eq!(open_for(&c, Some("host")), host);
+            assert_eq!(open_for(&c, Some(crate::site_seat::MODE)), host);
+            assert_eq!(open_for(&c, Some("work")), c.inbox_open);
+            assert_eq!(open_for(&c, None), c.inbox_open);
+        }
+        // both sides of each rule: read counts (unread does not), closed and failed do not
+        let s1 = &all["seat:s1"];
+        assert_eq!(
+            s1.inbox_open, 9,
+            "reason: read_not_counted or closed_counted {s1:?}"
+        );
+        assert_eq!(s1.inbox_unread, 7, "{s1:?}");
+        assert_eq!(
+            s1.inbox_open_host, 4,
+            "reason: host_counts_other_mail {s1:?}"
+        );
+        assert_eq!(all["seat:s2"].inbox_open, 8);
     }
 
     /// 5b560 FINDING-aibd-cpu-message-counts: one pass gives every key what the key-by-key
