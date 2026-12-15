@@ -68,6 +68,10 @@ k flow.js "if(e.origin!==location.origin||e.source!==parent)return;" "if(e.origi
 k r40-data.js "(b.s.some((x) => x.on) - a.s.some((x) => x.on)) || " ""
 # RS27 在跑的席不算「開了」,共同對話寫「還沒有開 AI」(r40_live_seats_open;aeb5c VERIFY-r40-0 M1)
 k r40-data.js "      if (!x.on || S.open.some((o) => o.code === x.id)) continue;" "      if (true || S.open.some((o) => o.code === x.id)) continue;"
+# RS28 專案卡的「—」沒標還沒接上,按了沒反應(r40_todo_marked_proj;Andy 12:4x)
+k shell.js "(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):p.d.slice(0,16))" "p.d.slice(0,16)"
+# RS29 畫面底下又空出預覽工具列的 54px(r40_no_toolbar_gap;9ad07 12-15)
+k r40-extra.css ":root{--bar:0px}" ":root{--bar:54px}"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
