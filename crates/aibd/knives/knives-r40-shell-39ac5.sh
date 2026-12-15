@@ -167,6 +167,8 @@ k r40-data.js "pl.src = 'r40-plug.js';" "pl.src = '';"
 k r40-data.js "projects: projects(pj, bd), people:" "projects: projects(pj), people:"
 # RS75 看板沒有最後一步時拿別的日期充數(r40_conv_project_date_from_board)
 k r40-data.js "(r && r.last_at ? fmt(r.last_at) : '')" "(r && r.last_at ? fmt(r.last_at) : fmt(new Date().toISOString()))"
+# RS76 左上更新燈又寫死黃(正式版也亮黃)(r40_update_light_by_kind)
+k shell.js "<div class=\"brandt big hasnew\${VN.kind==='green'?'':' upd-yellow'} " "<div class=\"brandt big hasnew upd-yellow "
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

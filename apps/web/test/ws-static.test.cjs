@@ -13680,6 +13680,13 @@ lateChecks.push((async () => {
   ok(ws.includes("const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';") && ws.includes("else if (exp !== '—') amParts.push("), 'reason: acct_expires_said_not_shown');
   ok(ws.includes("const spentSaid = typeof a.spent_said === 'string' && a.spent_said ?") && (ws.match(/\(\$\{pct\}%\)<\/b><\/span>\$\{spentSaid\}|未設上限'\}<\/b><\/span>\$\{spentSaid\}/g) || []).length === 2, 'reason: acct_spent_said_not_shown');
 }
+// r40 左上更新燈照 VN.kind(b58db 轉 9ad07 12-15):green = 正式版(綠燈、✓、「有新版」),yellow / 沒寫 = 預覽版(黃);不再寫死黃
+{ const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), i = sh.indexOf('function brandt(){'), j = sh.indexOf('\nfunction brandPlay', i);
+  const bx = { VN: {}, BT: null, UON: false, esc: (x) => String(x), r40data: { todo: () => '—' }, vnew: () => true }; vm.createContext(bx); vm.runInContext(sh.slice(i, j) + '\nthis.brandt = brandt;', bx);
+  bx.VN = { cur: 'v1', next: 'v2', kind: 'green', at: 'x' }; const g = bx.brandt();
+  bx.VN = { cur: 'v1', next: 'v2-rc', kind: 'yellow', at: 'x' }; const y = bx.brandt();
+  bx.VN = { cur: 'v1', next: 'v2', at: 'x' }; const u = bx.brandt();
+  ok(i > 0 && j > i && g.includes('class="brandt big hasnew ') && !g.includes('upd-yellow') && g.includes('class="ul upd-green"') && g.includes('有新版本 v2') && g.includes('正式版 <b>v2</b>') && y.includes('hasnew upd-yellow') && y.includes('有預覽版 v2-rc') && y.includes('class="ul upd-yellow"') && u.includes('upd-yellow'), 'reason: r40_update_light_by_kind ' + g.slice(0, 160)); }
 // r40 左下「外掛」接真的外掛區(39ac5 12-15;9ad07 R40_TODO 另一半 1 plug.list;r40-plug.js):清單、開關、關掉 AI 開發流程收上方「專案」、找更多外掛;舊 aibd 照原本那段
 lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
