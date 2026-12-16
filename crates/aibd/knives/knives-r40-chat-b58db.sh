@@ -689,6 +689,8 @@ k ws.js "- hit) : k[0]" ") : k[0]"
 k ws.js "TU_BILL[A.method] : '';" "TU_BILL[A.method] : '🔮';"
 # CK342 滑過少了 ✨ / ⚡ 是什麼那一行(turn_usage_not_on_last_card)
 k ws.js " + what;" ";"
+# CK343 請求檔讀不到又說「會被退回,不會跳指紋視窗」(afb95 N8:可能只是還沒寫完,runner 晚點讀得到仍會跳窗;r40_consent_unreadable_grey)
+k r40/r40-consent.js "unreadable: '讀不到這個請求;如果跳出指紋視窗,先按取消。'," "unreadable: '讀不到這個請求檔,會被退回,不會跳指紋視窗。',"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

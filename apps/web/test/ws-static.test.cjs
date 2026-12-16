@@ -15517,7 +15517,7 @@ lateChecks.push((async () => {
     ok(!ph.includes('r40cs-hid') && ph.includes('中文 English 123'), 'reason: r40_consent_hidden_plain_kept');
   }
   const W1 = (why, sha) => api._one({ id: 'x', name: 'SIGN-c.sh', sha256: sha, purpose: '(單子沒寫 # 目的:)', hosts: [], lint: null, text: null, why });
-  ok(W1('not_utf8', null).includes('全文不是 UTF-8 文字') && W1('not_sign', null).includes('AIB 認不得這個請求') && W1('sign_unreadable', null).includes('讀不到這張簽核單') && W1('lint_ack_code', sh('x')).includes('事先確認的代碼對不上') && W1('unreadable', null).includes('讀不到這個請求檔')
+  ok(W1('not_utf8', null).includes('全文不是 UTF-8 文字') && W1('not_sign', null).includes('AIB 認不得這個請求') && W1('sign_unreadable', null).includes('讀不到這張簽核單') && W1('lint_ack_code', sh('x')).includes('事先確認的代碼對不上') && W1('unreadable', null).includes('讀不到這個請求;如果跳出指紋視窗,先按取消')
     && !W1('not_sign', null).includes('sha256 格式不對') && W1(null, null).includes('sha256 格式不對') && W1(null, 'zz').includes('sha256 格式不對') && W1(null, null).includes('讀不到全文'), 'reason: r40_consent_why');
   // aeb5c M2(VERIFY-r40z-swap-rehearsal-b6e27):不是簽核單的請求(why=not_sign)是照常的動作 ⇒ 寫它是什麼,不畫紅框、不叫他取消;單子真的有問題才紅
   {
@@ -15529,7 +15529,7 @@ lateChecks.push((async () => {
     ok(['sign_unreadable', 'lint_ack_code', 'not_utf8'].every((w) => sb(w).includes('r40cs-bad') && sb(w).includes('在指紋視窗按取消')), 'reason: r40_consent_sign_bad_still_red');
     // 請求檔本身讀不到(只有 id / stage / why):灰字,不紅(18992:runner 也讀不到,不會跳窗)
     const ur = api._one({ id: 'u1', stage: 'queued', why: 'unreadable' });
-    ok(ur.includes('讀不到這個請求檔,會被退回,不會跳指紋視窗。') && !ur.includes('r40cs-bad') && !ur.includes('取消'), 'reason: r40_consent_unreadable_grey');
+    ok(ur.includes('讀不到這個請求;如果跳出指紋視窗,先按取消。') && !ur.includes('不會跳指紋視窗') && !ur.includes('r40cs-bad'), 'reason: r40_consent_unreadable_grey');
   }
   // aeb5c M1:這一欄疊在 #chat(5)上面、頂列 .head(7)與所有對話窗 / 選單 / 跳出來的底下
   {

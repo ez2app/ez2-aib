@@ -46,8 +46,8 @@
     nsTitle: { aib: 'AIB 動作', claude_plugin: 'Claude 外掛指令', shared_program: '共用程式' }, nsUnknown: '認不得的請求',
     nsKnown: '這不是簽核單:這一版 AIB 只核准簽核單,這個請求會被退回,不會跳指紋視窗。要做,請送件的席寫成一張簽核單。',
     nsNull: 'AIB 認不得這個請求,會被退回,不會跳指紋視窗。', nsWhy: '認不得的原因', cmd: '要做的動作',
-    // 請求檔本身讀不到(why=unreadable;只有 id、stage):runner 也讀不到,不會跳指紋視窗
-    unreadable: '讀不到這個請求檔,會被退回,不會跳指紋視窗。',
+    // 請求檔本身讀不到(why=unreadable;只有 id、stage):可能只是請求檔還沒寫完,runner 晚一點讀得到仍可能跳窗(afb95 N8)⇒ 不說「不會跳」,叫他跳了先按取消
+    unreadable: '讀不到這個請求;如果跳出指紋視窗,先按取消。',
   };
   const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: true, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0 };
   // 預設收成一顆「等你按指紋的單 · N 張」(9ad07 12-16 第二輪:不蓋頁面內容、不動外框排版);按了才展開,收起回到這一顆;新單進來只換數字,不自己展開
