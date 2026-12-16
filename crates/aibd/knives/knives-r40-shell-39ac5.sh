@@ -629,6 +629,28 @@ k r40-data.js 'LANG.q = LANG.q.then(put).catch(async (e) => { if (e.status !== 4
 k r40-data.js "if (j.revision || typeof LG !== 'object'" "if (true || typeof LG !== 'object'"
 # RS311 aibd 存的語系讀到了不套(r40_lang_saved_in_aibd)
 k r40-data.js "if (v && typeof v === 'object' && typeof v.v === 'string') return langApply(v);" "if (v && typeof v === 'object' && typeof v.v === 'string') return;"
+# RS312 驗證窗的狀態讀不到就帶 ticket 重送(afb95 N2;r40_flow_talk_draft_confirm)
+k r40-flow-talk.js "if (st !== 'approved') continue;" "if (st && st !== 'approved') continue;"
+# RS313 舊頁指紋卡沒給到期又寫回 600 秒(r41_fp_left_ws_helpers)
+w 'const FP_TICKET_SECS = 120;' 'const FP_TICKET_SECS = 600;'
+# RS314 舊頁不收 unix 秒的到期(r41_fp_left_ws_helpers)
+w "const fpExp = (v) => { const n = typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) :" "const fpExp = (v) => { const n = typeof v === 'number' ? v :"
+# RS315 舊頁倒數用放棄的時間(15 分)寫(r41_fp_left_ws_wait)
+w 'until = fpShown(r), hard = fpHard(r);' 'until = fpHard(r), hard = fpHard(r);'
+# RS316 舊頁讀不到單的狀態也等 15 分(r41_fp_left_ws_wait)
+w 'if (Date.now() > (probe ? hard : until)) throw' 'if (Date.now() > hard) throw'
+# RS317 驗證窗沒給到期寫回 600 秒(r41_fp_left_owner_no_expiry)
+k r40-owner.js 'const TICKET_SECS = 120;' 'const TICKET_SECS = 600;'
+# RS318 驗證窗倒數到 0 就停,不等 aibd 說到期(r41_fp_left_owner_no_expiry)
+k r40-owner.js 'if (Date.now() > (probe ? hard : until)) throw' 'if (Date.now() > until) throw'
+# RS319 驗證窗不收 unix 秒的到期(r41_fp_left_owner_unix)
+k r40-owner.js "const expMs = (v) => { const n = typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) :" "const expMs = (v) => { const n = typeof v === 'number' ? v :"
+# RS320 流程頁草稿確認沒給到期寫回 600 秒(r41_fp_left_flow_waits_aibd)
+k r40-flow-talk.js ': now + 120000, hard' ': now + 600000, hard'
+# RS321 流程頁倒數到 0 就停,不等 aibd 說到期(r41_fp_left_flow_waits_aibd)
+k r40-flow-talk.js 'if (st) seen = true;' 'if (false) seen = true;'
+# RS322 流程頁讀不到單的狀態也等 15 分(r41_fp_left_flow_unread)
+k r40-flow-talk.js 'if (Date.now() > (seen ? hard : until)) throw' 'if (Date.now() > hard) throw'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
