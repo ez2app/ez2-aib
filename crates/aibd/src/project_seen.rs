@@ -87,12 +87,15 @@ pub struct SeatSeen {
     pub last_start: Option<String>,
 }
 
+/// An assignment there is now: `(node, seat, created)`.
+pub type Assigned = (String, String, String);
+
 /// For each top item: `(seat, at)`, newest first (then by seat id).
 /// `assigned`: `(node, seat, created)` of the assignments there are now.
 pub fn seen(
     tree: &Value,
     seats: &[SeatSeen],
-    assigned: &[(String, String, String)],
+    assigned: &[Assigned],
 ) -> BTreeMap<String, Vec<(String, String)>> {
     let tops = Tops::of(tree);
     let mut by_code: HashMap<String, Vec<&SeatSeen>> = HashMap::new();
@@ -146,9 +149,7 @@ pub fn seen(
 
 /// What [`seen`] needs besides the tree, read once: the seats with their last start, and the
 /// assignments now (none when the workspace library is not open). Blocking (SQLite).
-pub fn read(
-    store: &aib_store::Store,
-) -> aib_store::Result<(Vec<SeatSeen>, Vec<(String, String, String)>)> {
+pub fn read(store: &aib_store::Store) -> aib_store::Result<(Vec<SeatSeen>, Vec<Assigned>)> {
     let last = store.seat_last_starts()?;
     let seats = store
         .seats()?
