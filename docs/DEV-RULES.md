@@ -72,6 +72,8 @@ also need a security review. A new ADR or a new maintainer decision is added her
     from the resume ledger saves time, it is not evidence. The exit code stays 0 when bites were
     reused, so whoever reads a receipt (a receipt seat, a gate) greps every `FILE` / `RUN` line for
     `reused=0`, or runs with `AIB_KNIFE_TREE_CACHE=off`; the exit code alone is not enough.
+  - `aib-knife one` (one knife alone) and `aib-knife ci-watch` (a look at a CI run) are diagnosis: their
+    result never turns a red round green. After a fix, run the knife file again (`reused=0`) for a new receipt.
 - **R19** **Verified means opened for real** through the entry a user can actually reach: a page is opened in a
   browser and captured, a command is run. "Not verified" is not green; say what was not verified (Windows, Safari…).
   Unverified Windows behaviour is labelled `not_yet_windows_verified`.
