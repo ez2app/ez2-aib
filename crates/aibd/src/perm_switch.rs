@@ -135,6 +135,23 @@ pub fn window_line(who: &str, from: &str, to: &str, raised: &[&str]) -> String {
     s
 }
 
+/// Which seat, as the window says it (afb95 S1): its persona's name as aibd reads it now and
+/// its five-character code; never words the page sent.
+pub async fn seat_who(st: &AppState, seat_id: &str) -> String {
+    let (store, id) = (st.store.clone(), seat_id.to_owned());
+    let uid = tokio::task::spawn_blocking(move || store.seat_meta(&id))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+        .and_then(|m| m.persona_uid);
+    let name = match uid {
+        Some(u) => crate::seats::persona_name_or_uid(st, &u).await,
+        None => "?".to_owned(),
+    };
+    format!("{name} @{}", seat_code(seat_id))
+}
+
 /// Whether the window shows `line` whole (afb95 2: refused, never cut).
 pub fn fits(line: &str) -> bool {
     line.chars().count() <= crate::owner_ok::RESOURCE_MAX
@@ -284,18 +301,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     }
     if ch == Change::Raise {
         let raised = turned_on(&now, &new);
-        let (store, id) = (st.store.clone(), seat_id.clone());
-        let uid = tokio::task::spawn_blocking(move || store.seat_meta(&id))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .flatten()
-            .and_then(|m| m.persona_uid);
-        let name = match uid {
-            Some(u) => crate::seats::persona_name_or_uid(&st, &u).await,
-            None => "?".to_owned(),
-        };
-        let who = format!("{name} @{}", seat_code(&seat_id));
+        let who = seat_who(&st, &seat_id).await;
         let a = ask(&seat_id, &who, &idem, &from, to, &new, &raised, by.clone());
         if !fits(&a.resource) {
             return refuse(
@@ -373,6 +379,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         base: mode.clone(),
         items_json: crate::perm_apply::mode_items(&mode).json(),
     };
+    let waiting = state.clone();
     let (store, db, id, m, t2, who, act_word) = (
         st.store.clone(),
         st.messages.clone(),
@@ -462,12 +469,63 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
                 crate::revive::NotRestarted::Unknown => "seat_not_found",
                 crate::revive::NotRestarted::Unread => "seat_unread",
             };
+            // afb95 R2: the owner's raise was for this restart; it failed, so the raise is
+            // taken back now (the mode too), never applied by a later start
+            if ch == Change::Raise {
+                let back = rolled_back(&st, &seat_id, &waiting, &mode, to).await;
+                said(
+                    &st,
+                    &seat_id,
+                    "failed",
+                    json!({"why": why, "rolled_back": back}),
+                )
+                .await;
+                return Json(
+                    json!({"seat_id": seat_id, "mode": mode, "restart_failed": true,
+                    "why": why, "rolled_back": back}),
+                )
+                .into_response();
+            }
             said(&st, &seat_id, "failed", json!({"why": why})).await;
             Json(json!({"seat_id": seat_id, "mode": to, "items": items_out,
                 "pending_restart": true, "restart_failed": true, "why": why}))
             .into_response()
         }
     }
+}
+
+/// A raise whose restart failed taken back (afb95 R2): the change waiting for it dropped (only
+/// while it is still `waiting`), and the seat's mode back from `to` to `from`. `true` when both
+/// were written; else the waiting raise is past its time at the next start anyway
+/// ([`crate::perm_apply::stale_raise_dropped`]).
+async fn rolled_back(
+    st: &AppState,
+    seat_id: &str,
+    waiting: &aib_store::PermState,
+    from: &str,
+    to: &str,
+) -> bool {
+    let (db, store, id, w, f, t) = (
+        st.messages.clone(),
+        st.store.clone(),
+        seat_id.to_owned(),
+        waiting.clone(),
+        from.to_owned(),
+        to.to_owned(),
+    );
+    tokio::task::spawn_blocking(move || {
+        let at = crate::sessions::now_rfc3339();
+        let dropped = matches!(
+            db.seat_perm_drop_pending(&id, &w, "aibd:restart_failed", &at),
+            Ok(aib_store::PermWrite::Done(_))
+        );
+        dropped
+            && (f == t
+                || crate::sessions::new_id("ev_")
+                    .is_ok_and(|ev| store.set_mode(&id, &f, &t, &ev, &at).is_ok_and(|x| x)))
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[cfg(test)]

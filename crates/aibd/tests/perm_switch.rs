@@ -282,6 +282,7 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     let r = post(set(&["chat"], None)).await;
     assert_eq!(r.code, 200, "reason: lower_refused {}", r.body);
     assert_eq!(r.json["restarting"], true, "{}", r.body);
+    let lowered = r.json["session_id"].as_str().unwrap().to_owned();
     assert_eq!(n.load(Ordering::SeqCst), asked, "reason: lower_asked");
     assert_eq!(
         mode_of(&d, &seat).await,
@@ -336,5 +337,124 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         .filter(|e| e["type"] == "seat.mode_set")
         .count();
     assert_eq!(modes, 2, "reason: mode_set_not_journaled");
+
+    // (j) afb95 R2: a raise written (the mode too) whose restart never came — aibd gone between
+    // the two — is waiting, not in effect; past its time the next start drops it, puts the mode
+    // back and does not start the seat; the start after that is at the mode it had
+    let r = post(json!({"type": "session_stop", "session_id": lowered})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let starts = args_of(&wa).len();
+    let up =
+        aibd::perm_switch::effective("work", &aibd::perm_tpl::Items::from_keys(&["chat", "code"]));
+    let data = harness::data_path(dir.path());
+    let m = rusqlite::Connection::open(data.join(aib_store::MESSAGES_FILE)).unwrap();
+    m.execute(
+        "UPDATE seat_perm SET pending_tpl_uid = 'mode.work', pending_rev = 1, pending_base = 'work',
+         pending_items = ?2, pending_at = '2026-01-01T00:00:00.000Z', pending_by = 'page:x'
+         WHERE seat_id = ?1",
+        rusqlite::params![seat, up.json()],
+    )
+    .unwrap();
+    let s = rusqlite::Connection::open(data.join("aibd.sqlite")).unwrap();
+    assert_eq!(
+        s.execute(
+            "UPDATE seat_meta SET mode = 'work' WHERE seat_id = ?1",
+            [&seat]
+        )
+        .unwrap(),
+        1
+    );
+    let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
+    assert_eq!(
+        r.json["now"]["base"], "safe",
+        "reason: waiting_raise_in_effect {}",
+        r.body
+    );
+    assert_eq!(r.json["pending"]["base"], "work", "{}", r.body);
+    let restart = |k: &str| json!({"type": "seat_restart", "seat_id": seat, "idem_key": k});
+    let mut r = post(restart("j-1")).await;
+    for _ in 0..50 {
+        if !r.body.contains("seat_running") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        r = post(restart("j-1")).await;
+    }
+    assert_eq!(r.code, 409, "reason: stale_raise_started {}", r.body);
+    assert!(r.body.contains("perm_expired"), "{}", r.body);
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: mode_not_put_back"
+    );
+    let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
+    assert_eq!(
+        r.json["now"]["base"], "safe",
+        "reason: stale_raise_applied {}",
+        r.body
+    );
+    assert!(
+        r.json["pending"].is_null(),
+        "reason: stale_raise_kept {}",
+        r.body
+    );
+    assert_eq!(r.json["log"][0]["action"], "pending_dropped", "{}", r.body);
+    assert_eq!(args_of(&wa).len(), starts, "reason: stale_raise_started");
+    let r = post(restart("j-2")).await;
+    assert_eq!(r.code, 200, "reason: not_started_after_drop {}", r.body);
+    let args = started(&wa, starts + 1, "not_started_after_drop").await;
+    assert_eq!(
+        r.json["seat_id"],
+        seat,
+        "reason: other_seat {:?}",
+        args.last()
+    );
+    let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
+    assert_eq!(
+        r.json["now"]["base"], "safe",
+        "reason: raised_later {}",
+        r.body
+    );
+
+    // (k) afb95 R2: a raise whose restart fails is taken back at once, the mode too; no later
+    // start applies it
+    let asked = n.load(Ordering::SeqCst);
+    let body = |t: Option<&str>| {
+        let mut v = json!({"type": "seat_perm_set", "seat_id": seat,
+                           "items": items(&["chat", "code"]), "idem_key": "k-rollback"});
+        if let Some(t) = t {
+            v["ticket"] = json!(t);
+        }
+        v
+    };
+    let r = post(body(None)).await;
+    assert_eq!(r.code, 202, "{}", r.body);
+    let t = r.json["ticket"].as_str().unwrap().to_owned();
+    answered(&n, asked + 1).await;
+    let gone = dir.path().join("a-gone");
+    std::fs::rename(&wa, &gone).unwrap();
+    let r = post(body(Some(&t))).await;
+    std::fs::rename(&gone, &wa).unwrap();
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(r.json["restart_failed"], true, "{}", r.body);
+    assert_eq!(
+        r.json["rolled_back"], true,
+        "reason: raise_kept_after_failed_restart {}",
+        r.body
+    );
+    assert_eq!(r.json["mode"], "safe", "{}", r.body);
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: mode_kept_after_failed_restart"
+    );
+    let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
+    assert_eq!(r.json["now"]["base"], "safe", "{}", r.body);
+    assert!(
+        r.json["pending"].is_null(),
+        "reason: raise_waits_after_failed_restart {}",
+        r.body
+    );
+    assert_eq!(r.json["log"][0]["action"], "pending_dropped", "{}", r.body);
     d.shutdown().await;
 }
