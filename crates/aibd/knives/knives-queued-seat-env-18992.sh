@@ -8,7 +8,7 @@
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 # QE1 a queued seat's git names judged by the gate again (red: the gate did not refuse aibd's own env)
-python3 -I scripts/knife.py crates/aibd/src/sessions.rs '            .filter(|(k, _)| !(seat && allowlist::seat_set_after_gate(k)))' '            .filter(|(k, _)| !(seat && allowlist::seat_set_after_gate(k) && k.is_empty()))' \
+python3 -I scripts/knife.py crates/aibd/src/sessions.rs '        .filter(|(k, _)| !(seat.is_some() && allowlist::seat_set_after_gate(k)))' '        .filter(|(k, _)| !(seat.is_some() && allowlist::seat_set_after_gate(k) && k.is_empty()))' \
   --expect-fail a_queued_seat_session_starts_when_a_slot_frees \
   -- cargo test -p aibd --locked --test seats_open a_queued_seat_session_starts_when_a_slot_frees
 # QE2 the numbered git config keys not aibd's (reason: git_env_regated)
