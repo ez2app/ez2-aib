@@ -197,7 +197,7 @@
   // 語系(9ad07 12-17 r41;R22):外框右上換語系 ⇒ 外框、對話框、流程框三個 <html lang> 一起換、重畫(shell.js S52 lgKeep / S53 lgHtml,框裡的 r40-chat-data / r40-flow-data 收 {lg})。
   //   選的存 aibd 頁面設定 lang {v, add}(prefs_set 帶 expected_revision;409 重讀 revision 再送這一頁的),不寫瀏覽器。
   //   讀到 revision 0 而且是空的:把這個瀏覽器舊的 aib.r40.lang(shell 開頁時已讀進 LG)搬過去一次。舊 aibd(不認 lang):只留在這一頁
-  const LANG = { rev: 0, srv: false, q: Promise.resolve() };
+  const LANG = { rev: 0, srv: false, q: Promise.resolve(), want: null }; // want:aibd 存的語系讀到時外框(shell.js)還沒載 ⇒ 載好再套(39ac5 12-17 真 build 實走:重開頁回到中文)
   const LANG_ST = ['none', 'draft', 'on'];
   // aibd 收的樣子(18992 r41 7881e9ade3 q_d2b57066):v = auto / zh-TW / en / ja / ko,或 x:<名字>,整個 ≤ 64 位元組;名字 1–40 個字(照 Array.from 數)、
   //   前後沒空白、沒有控制字元 / 方向與零寬記號 / U+0020 以外的空白;add ≤ 32 筆、名字不重複、st none|draft|on、by 1–16 個 0-9a-z(可不給)。不合的不送(v 退回 auto、那一筆拿掉)
@@ -216,7 +216,7 @@
   };
   const langGet = async () => { const j = await get('/api/v1/prefs/lang'); if (!j || j.name !== 'lang' || !Number.isFinite(j.revision)) throw new Error('lang'); return j; };
   /** 外框把語系換成 L:三框跟著換(shell 的 lgHtml / draw / lgSend;不在外框時什麼都不做) */
-  const langApply = (L) => { try { if (typeof LG !== 'object' || !LG) return; const P = langPick(L); LG.v = P.v; LG.add = P.add; if (typeof lgHtml === 'function') lgHtml(); if (typeof draw === 'function') draw(); if (typeof lgSend === 'function') lgSend(); } catch (e) { /* 外框還沒好:下次換語系再說 */ } }; /* global LG, lgHtml, lgSend */
+  const langApply = (L) => { try { if (typeof LG !== 'object' || !LG) { LANG.want = L; return; } const P = langPick(L); LG.v = P.v; LG.add = P.add; if (typeof lgHtml === 'function') lgHtml(); if (typeof draw === 'function') draw(); if (typeof lgSend === 'function') lgSend(); } catch (e) { /* 外框還沒好:下次換語系再說 */ } }; /* global LG, lgHtml, lgSend */
   async function langLoad() {
     const caps = api._ver && api._ver.capabilities && api._ver.capabilities.prefs; // aibd 存哪些頁面設定(18992 r41):有這張單、上面沒有 lang ⇒ 不去試
     if (Array.isArray(caps) && !caps.includes('lang')) return;
@@ -364,6 +364,8 @@
       try { afterShell(); } catch (e) { console.error('r40 afterShell', e); }
       // 外框沒有 ws.js:效能報告由共用的 aib-page.js 量、送(page=shell;重畫次數數 shell.js 的 draw)
       if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });
+      // boot 讀語系時 shell.js 還沒載(langApply 先記在 LANG.want):現在套上,三框一起換
+      if (LANG.want) { const w = LANG.want; LANG.want = null; langApply(w); }
     };
     document.body.append(s);
   }

@@ -694,7 +694,8 @@
     if (e.data.nm) { const q = e.data.nm, x = SE.find((v) => v.id === q.id); if (x) { x.n = q.n; if (window.__grp) window.__grp.changed(); } }
     if ('at' in e.data && window.__dlg) window.__dlg.go(e.data.at);
     // 語系(9ad07 12-17 r41;R22):外框換語系 / 開頁回的 {lg:[代碼,名稱,簡稱]} ⇒ 這一框的 <html lang> 跟著換(流程框由 meet40 轉過去)
-    if (Array.isArray(e.data.lg)) { const c = String(e.data.lg[0] || ''); document.documentElement.lang = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(c) ? c : 'zh-TW'; }
+    // 換了才重畫 ws.js 那一層(待決卡的鈕字照 <html lang>,39ac5 12-17 真 build 實走:不叫的話要等約 40 秒)
+    if (Array.isArray(e.data.lg)) { const c = String(e.data.lg[0] || ''), v = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(c) ? c : 'zh-TW'; if (document.documentElement.lang !== v) { document.documentElement.lang = v; if (typeof window.__wsRender === 'function') window.__wsRender(); } }
   });
   const sync = () => { let L = []; try { L = parent.R40_OPEN ? parent.R40_OPEN() : []; } catch (e) { return; } L.forEach(add); };
 

@@ -13460,7 +13460,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 19 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 21 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -15401,10 +15401,16 @@ lateChecks.push((async () => {
   const l0 = box.document.documentElement.lang; box.LG.v = 'en'; box.lgSet(); const l1 = box.document.documentElement.lang; box.LG.v = 'zh-TW'; box.lgSet(); const l2 = box.document.documentElement.lang;
   box.LG.v = 'x:Klingon'; box.LG.add = [{ n: 'Klingon', st: 'on' }]; box.lgSet(); const l3 = box.document.documentElement.lang;
   ok(l0 === 'ja' && l1 === 'en' && l2 === 'zh-TW' && l3 === 'zh-TW' && !stored.length && saved.length === 3 && JSON.parse(saved[0]).v === 'en' && sent.length === 3 && sent[0].lg[0] === 'en', 'reason: r40_lang_shell_html ' + JSON.stringify([l0, l1, l2, l3, stored, saved, sent]));
+  // 39ac5 12-17(r41 真 build 實走:存在 aibd 的語系重開頁沒套上):boot 讀語系時 shell.js 還沒載 ⇒ 記在 LANG.want,shell.js 載好(s.onload)再套
+  { const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), i = rd.indexOf('  const langApply = '), la = rd.slice(i, rd.indexOf('\n', i));
+    const b = { LANG: { want: null }, langPick: (L) => L, String }; vm.createContext(b); vm.runInContext(la + '\nthis.langApply = langApply;', b);
+    b.langApply({ v: 'ja', add: [] }); const kept = b.LANG.want && b.LANG.want.v;
+    ok(kept === 'ja' && rd.includes("      if (LANG.want) { const w = LANG.want; LANG.want = null; langApply(w); }\n") && rd.indexOf('if (LANG.want) {') > rd.indexOf("s.src = 'shell.js';"), 'reason: r41_lang_applied_after_shell ' + kept); }
+  ok(fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8').includes("  if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsRender = () => render();\n"), 'reason: r41_ws_render_hook'); // 對話框換語系馬上重畫用(r40-chat-data 叫)
   // 對話框:收 {lg} 換自己的 <html lang>;流程框:收 {lg} 換、換了才重畫
-  { const i = cd.indexOf('if (Array.isArray(e.data.lg))'), line = cd.slice(i, cd.indexOf('\n', i)); const b = { document: { documentElement: { lang: 'zh-TW' } }, String };
+  { const i = cd.indexOf('if (Array.isArray(e.data.lg))'), line = cd.slice(i, cd.indexOf('\n', i)); let rr = 0; const b = { document: { documentElement: { lang: 'zh-TW' } }, window: { __wsRender: () => { rr++; } }, String };
     vm.createContext(b); const run = (g) => { b.e = { data: { lg: g } }; vm.runInContext(line, b); return b.document.documentElement.lang; };
-    ok(run(['en', 'English', 'EN']) === 'en' && run(['ko', '한국어', '한국어']) === 'ko' && run(['x:Klingon', 'Klingon', 'K']) === 'zh-TW' && run(['zh-TW', '繁體中文', '繁中']) === 'zh-TW', 'reason: r40_lang_chat_html'); }
+    ok(run(['en', 'English', 'EN']) === 'en' && run(['ko', '한국어', '한국어']) === 'ko' && run(['x:Klingon', 'Klingon', 'K']) === 'zh-TW' && run(['zh-TW', '繁體中文', '繁中']) === 'zh-TW' && rr === 3, 'reason: r40_lang_chat_html ' + rr); } // 39ac5 12-17:換了才叫 ws.js 重畫(en、ko、x:→zh-TW 三次;zh-TW 再一次不叫)
   { const i = fd.indexOf('  const langTo = '), line = fd.slice(i, fd.indexOf('\n', i)); let draws = 0; const b = { document: { documentElement: { lang: 'zh-TW' } }, window: { draw: () => { draws++; } }, String };
     vm.createContext(b); vm.runInContext(line + '\nthis.langTo = langTo;', b);
     const a1 = b.langTo(['en']), en = b.document.documentElement.lang, a2 = b.langTo(['en']), a3 = b.langTo(['zh-TW']);

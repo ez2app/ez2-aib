@@ -16750,6 +16750,8 @@
   function dropHintOff() { const on = !!S.dropHint && S.hint === S.dropHint; S.dropHint = ''; if (!on) return; S.hint = ''; S.hintKind = ''; render(); }
   // b58db 12-15(r40 M2):r40 對話層自己送共同對話(r40-chat-data.js __say),「已送給 / 沒送出」寫回這裡的提示列;只在 r40 框裡給
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };
+  // 39ac5 12-17(r41 真 build 實走):外框換語系,對話框的 <html lang> 換了但卡上的鈕字(needW / ASK_WORD)要等下一次重畫(實測約 40 秒)⇒ r40-chat-data 換完 lang 叫這個馬上重畫
+  if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsRender = () => render();
   // b58db 12-15(Andy:@ 選單用方向鍵 / Shift 多選 / Enter 補名字 / Esc 關):r40-chat-data.js 管選取,這裡給它補名字的字和關選單
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { window.__atWord = (k) => atWord(k); window.__atClose = () => { S.atOpen = false; const p = document.getElementById('atpop'); if (p) p.hidden = true; }; }
   if (window.aibDrop) { window.aibDrop.accept = dropWhy; window.aibDrop.say = (m) => { say(m, 'err'); S.dropHint = S.hint; render(); }; }

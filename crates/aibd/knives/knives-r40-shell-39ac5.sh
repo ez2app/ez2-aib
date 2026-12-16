@@ -711,6 +711,14 @@ k r40-i18n.js ',.gz-mtx,.nwho,' ',.gz-mtx,'
 k r40-i18n.js "['{n} 分前', ['{n} min ago'" "['{n} 分前了', ['{n} min ago'"
 # RS352 沒掛四語表的 r40 框(Ez2 框)也照 <html lang>(那框一直是中文,英文瀏覽器的人看到中文;r41_dq_asklang_r40)
 w "=== 'r40' && typeof r40i18n === 'object') {" "=== 'r40') {"
+# RS370 外框還沒載時讀到的語系不記下來(重開頁回到中文;r41_lang_applied_after_shell)
+k r40-data.js "{ LANG.want = L; return; }" "{ return; }"
+# RS371 外框載好後不套記下的語系(r41_lang_applied_after_shell)
+k r40-data.js "      if (LANG.want) { const w = LANG.want; LANG.want = null; langApply(w); }" "      if (false) { const w = LANG.want; LANG.want = null; langApply(w); }"
+# RS372 對話框換了語系不叫 ws.js 重畫(待決卡鈕字約 40 秒後才換;r40_lang_chat_html)
+k r40-chat-data.js "if (typeof window.__wsRender === 'function') window.__wsRender();" "void 0;"
+# RS373 ws.js 不給重畫的口子(r41_ws_render_hook)
+w "window.__wsRender = () => render();" "window.__wsRenderX = () => render();"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
