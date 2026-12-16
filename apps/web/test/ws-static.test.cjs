@@ -14564,6 +14564,36 @@ lateChecks.push((async () => {
     ok(bg.includes("const psGet = (id) => actOf('plugin_settings_get', { id })") && bg.includes("if (i || e.code !== 'revision_conflict') throw e;") && bg.includes("function reload(id) { if (!LIVE.has(id)) return; unmount(id); mount(id); }") && sa.includes('ctx.settings.get().then((s) => { m = mins(s && s.minutes); run(); }'), 'reason: r40_badge_settings'); }
   ok(rd.includes("pl.src = 'r40-plug.js';") && rd.includes("LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; };") && rd.includes("window.r40plug.init({ act });") && rd.includes("'plug.more': { why: 'no_backend'"), 'reason: r40_plug_wired');
 })().catch((e) => ok(false, 'reason: r40_plug ' + e.message)));
+// r42 外掛面板的名字與說明照這一框的語言挑(39ac5 12-17;9ad07 a:f1e055c069 真 build en / ja 下外掛名與說明是中文):
+//   aibd 的內建外掛卡四語都給(card.author.title / summary);沒有這一語照中文;只有英文的那幾句(SUM_ZH)只在中文換成中文;換語言時重畫
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8');
+  const MO = [], pb = { innerHTML: '' }, html = { lang: 'zh-TW' };
+  const doc = { hidden: false, addEventListener() {}, querySelector: (q) => (q === '#lbp.up' ? { getAttribute: () => '外掛', querySelector: () => pb } : null), querySelectorAll: () => [], createElement: (t) => ({ tag: t, dataset: {} }), head: { append() {} }, documentElement: html };
+  const box = { document: doc, setInterval: () => 0, MutationObserver: class { constructor(f) { this.f = f; } observe(t, o) { MO.push({ f: this.f, t, o }); } }, r40data: { todo: () => '' }, PLG: [{ id: 'ai' }, { id: 'proj' }], draw: () => {} };
+  box.window = box; vm.createContext(box); vm.runInContext(src, box);
+  const four = (z, e, j, k) => ({ 'zh-TW': z, en: e, ja: j, ko: k });
+  const dc = { name: 'disk-clean', on: false, builtin: true, card: { author: { title: four('清理空間', 'Disk cleanup', 'ディスクの整理', '디스크 정리'), summary: four('清理空間:只列舊檔', 'Disk cleanup: old files only', 'ディスクの整理:古いファイルだけ', '디스크 정리: 오래된 파일만') } } };
+  const zhOnly = { name: 'z', card: { author: { title: { 'zh-TW': '只有中文' } } } };
+  const enOnly = { name: 'x', summary: 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.' };
+  const P = box.window.r40plug, at = (l) => { html.lang = l; return [P._pick(dc, 'title'), P._pick(dc, 'summary'), P._pick(zhOnly, 'title'), P._pick(enOnly, 'summary')]; };
+  const zh = at('zh-TW'), en = at('en'), ja = at('ja'), ko = at('ko-KR');
+  ok(zh[0] === '清理空間' && zh[1] === '清理空間:只列舊檔' && zh[3] === '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。', 'reason: r42_plug_pick_zh ' + JSON.stringify(zh));
+  ok(en[0] === 'Disk cleanup' && en[1] === 'Disk cleanup: old files only' && en[2] === '只有中文' && en[3] === enOnly.summary, 'reason: r42_plug_pick_lang ' + JSON.stringify(en));
+  ok(ja[0] === 'ディスクの整理' && ko[0] === '디스크 정리' && ko[1] === '디스크 정리: 오래된 파일만', 'reason: r42_plug_pick_ja_ko ' + JSON.stringify([ja, ko]));
+  const lo = MO.find((m) => m.t === html && m.o && Array.isArray(m.o.attributeFilter) && m.o.attributeFilter.includes('lang'));
+  P.init({ act: async (b) => (b.type === 'plugin_list' ? { state: 'ok', plugins: [dc], switches_readable: true } : {}) }); await new Promise((r) => setImmediate(r));
+  html.lang = 'zh-TW'; P._repaint(); const h0 = pb.innerHTML; html.lang = 'en'; if (lo) lo.f(); const h1 = pb.innerHTML;
+  ok(lo && /清理空間/.test(h0) && /Disk cleanup/.test(h1) && !/清理空間/.test(h1), 'reason: r42_plug_repaint_on_lang ' + JSON.stringify([!!lo, h0.slice(0, 200), h1.slice(0, 200)]));
+  // 「帶來…」先照 r40-i18n 換再串說明(說明已是這一語,整句不會在表裡;串起來的第一段 r40-i18n 當名字照留)
+  { const fl = { name: 'ai-dev-flow', on: true, runs: 'builtin', builtin: true, card: { author: { title: four('AI 開發流程', 'AI Dev Flow', 'AI 開発フロー', 'AI 개발 플로우'), summary: four('AI 開發流程:拆', 'AI Dev Flow: splits', 'AI 開発フロー:分け', 'AI 개발 플로우: 나누') } } };
+    box.window.r40i18n = { t: (s) => (s === '帶來:左欄「專案」的開發流程' ? 'Adds: the dev flow' : s) };
+    P.init({ act: async (b) => (b.type === 'plugin_list' ? { state: 'ok', plugins: [fl], switches_readable: true } : {}) }); await new Promise((r) => setImmediate(r)); P._repaint();
+    ok(pb.innerHTML.includes('Adds: the dev flow · AI Dev Flow: splits'), 'reason: r42_plug_brings_said_in_lang ' + pb.innerHTML.slice(0, 300)); delete box.window.r40i18n; }
+  // 外框的字:版號提示、卡住提醒的名字(r40-i18n 表)
+  const t = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  ok(["['目前版本 {x}', ['Current version {x}'", "['安裝於 {x}', ['Installed {x}'", "['有新版本 {x}', ['New version {x}'", "['有預覽版 {x}', ['Preview {x} available'", "'卡住提醒': ['Stuck alert'", "'剛剛升級': ['Just updated'", "'升級': ['Update'"].every((x) => t.includes(x)), 'reason: r42_i18n_brand_tip_words');
+})());
 // 第二大腦庫(aib-brain-lib;9ad07 #13):外掛面板的 slot "card"(r40-plug.js)+ 外掛本身(widgets/aib-brain-lib/),vm 實跑
 lateChecks.push((async () => {
   const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-plug.js'), 'utf8'), bl = fs.readFileSync(path.join(D, 'widgets/aib-brain-lib/aib-brain-lib.js'), 'utf8');

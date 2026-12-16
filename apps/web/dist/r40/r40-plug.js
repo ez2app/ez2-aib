@@ -25,12 +25,14 @@
   // 外掛帶來的上方頁(shell.js PLG 的 id)
   const BRINGS = { 'ai-dev-flow': { id: 'proj', say: '帶來:左欄「專案」的開發流程' } };
   const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : null);
-  // 名稱與一句說明：卡上照中文挑(同 ws.js icPick 的順序),挑不到用原名 / 原句
+  // 名稱與一句說明：卡上照這一框的語言挑(aibd 的內建外掛四語都給:card.author.title / summary 的 zh-TW / en / ja / ko),
+  //   沒有這一語再照中文挑(同 ws.js icPick 的順序),挑不到用原名 / 原句。39ac5 12-17 r42:原本一律挑中文,en / ja 下外掛名與說明是中文
+  const lgOf = () => { const l = String(document.documentElement.lang || '').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
   function pick(p, key) {
-    const C = obj(p.card) || {}, A = obj(C.author) || {}, M = obj(A[key]) || {}, I = obj(obj(C.i18n) && C.i18n['zh-TW']) || {};
+    const lg = lgOf(), C = obj(p.card) || {}, A = obj(C.author) || {}, M = obj(A[key]) || {}, Ii = obj(C.i18n) || {}, I = obj(Ii[lg]) || {}, Z = obj(Ii['zh-TW']) || {};
     const s = (x) => (typeof x === 'string' ? x.trim() : '');
-    const t = s(M['zh-TW']) || s(I[key]) || s(M.en) || (key === 'title' ? s(C.name) || s(p.name) : s(p.summary));
-    return key === 'summary' && SUM_ZH[t] ? SUM_ZH[t] : t;
+    const t = s(M[lg]) || s(I[key]) || s(M['zh-TW']) || s(Z[key]) || s(M.en) || (key === 'title' ? s(C.name) || s(p.name) : s(p.summary));
+    return key === 'summary' && lg === 'zh-TW' && SUM_ZH[t] ? SUM_ZH[t] : t;
   }
   // 卡上沒有中文說明的那幾句(同 ws.js PLG_SUM_ZH)
   const SUM_ZH = { 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.': '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。' };
@@ -192,7 +194,9 @@
     if (p.problem) return it(String(p.folder || '—'), p.problem === 'name_of_builtin' ? '與內建外掛同名，已停用' : '說明檔讀不懂', 'bad', '', '');
     const nm = String(p.name || ''), n = pick(p, 'title') || nm, on = p.on === true, runs = String(p.runs || ''), ok = runs === 'ok' || runs === 'builtin';
     const st = on ? (ok ? '開著' : RUNS[runs] || '不能跑') : '已關閉', c = on ? (ok ? 'ok' : 'bad') : 'dim';
-    const note = [BRINGS[nm] ? BRINGS[nm].say : '', pick(p, 'summary')].filter(Boolean).join(' · ');
+    // 「帶來…」先自己換(說明已照語言挑,整句不會在 r40-i18n 表裡;「 · 」串起來的第一段 r40-i18n 當名字照留)
+    const say = BRINGS[nm] ? (window.r40i18n && typeof window.r40i18n.t === 'function' ? window.r40i18n.t(BRINGS[nm].say) : BRINGS[nm].say) : '';
+    const note = [say, pick(p, 'summary')].filter(Boolean).join(' · ');
     const canSet = p.on !== null && ST.d.switches_readable !== false;
     return it(n + (p.builtin === true ? '(內建)' : ''), ST.busy === nm ? '改動中…' : st, c, note, canSet ? tg(on, n, nm, !!ST.busy) : '')
       + (CARD.has(nm) && cardOn(nm) ? `<div data-r40cardslot="${esc(nm)}"></div>` : ''); // 外掛自己的一格(上面 slot card)
@@ -236,6 +240,8 @@
     if (b && h != null && b.__h !== h) { b.innerHTML = h; b.__h = h; } // 比上次畫的字，不比 innerHTML(裡面掛著外掛的格子，永遠不一樣)
     cardFix();
   }
+  // 換語言時重畫(名字與說明照新的語言挑;r40-i18n 只換表裡有的中文，不會把 aibd 給的英文換成日文)
+  if (typeof MutationObserver === 'function') new MutationObserver(() => repaint()).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   document.addEventListener('click', (e) => {
     const ps = e.target.closest && e.target.closest('[data-r40psgo],[data-r40psdef]');
     if (ps) { e.preventDefault(); e.stopImmediatePropagation(); if (ps.hasAttribute('data-r40psgo')) psSave(ps.getAttribute('data-r40psgo'), false); else psSave(ps.getAttribute('data-r40psdef'), true); return; }

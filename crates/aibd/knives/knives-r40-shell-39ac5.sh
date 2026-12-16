@@ -765,6 +765,16 @@ k r40-i18n.js "['等你決定 {x}', ['Waiting for you {x}'" "['等你決定了 {
 k r40-i18n.js "    '已回答': ['Answered'," "    '已回答了': ['Answered',"
 # RS376 Ez2 框換了語言不叫 ws.js 重畫(開著的整頁要重開才換字;r42_ez_frame_lang)
 k r40-ez.js "if (h.lang !== c) { h.lang = c; if (typeof window.__wsRender === 'function') window.__wsRender(); } };" "if (h.lang !== c) { h.lang = c; } };"
+# RS383 外掛名與說明一律挑中文(en / ja 下是中文;r42_plug_pick_lang)
+k r40-plug.js "const t = s(M[lg]) || s(I[key]) || s(M['zh-TW'])" "const t = s(M['zh-TW']) || s(I[key]) || s(M[lg])"
+# RS384 只有英文的說明在英文下也換成中文(r42_plug_pick_lang)
+k r40-plug.js "key === 'summary' && lg === 'zh-TW' && SUM_ZH[t]" "key === 'summary' && SUM_ZH[t]"
+# RS385 換語言時外掛面板不重畫(名字留在舊的語言;r42_plug_repaint_on_lang)
+k r40-plug.js "observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });" "observe(document.documentElement, { attributes: true, attributeFilter: ['dir'] });"
+# RS386 版號提示「目前版本 …」沒有句型(r42_i18n_brand_tip_words)
+k r40-i18n.js "['目前版本 {x}', ['Current version {x}'" "['目前版本了 {x}', ['Current version {x}'"
+# RS387 「帶來…」不先換就串上說明(en / ja 下那一段是中文;r42_plug_brings_said_in_lang)
+k r40-plug.js "window.r40i18n.t(BRINGS[nm].say) : BRINGS[nm].say)" "BRINGS[nm].say : BRINGS[nm].say)"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
