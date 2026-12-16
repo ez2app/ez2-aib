@@ -103,7 +103,7 @@
       if (!p || (p.uid == null && p.id == null)) continue;
       const id = apId(p), E = everOf(p), o = Date.parse(p.last_open_at || '') || 0, b = B.get(id); B.delete(id);
       const n = new Set(E.map((x) => x.seat || '@' + x.code)).size, old = [...new Set(E.filter((x) => !x.seat).map((x) => x.code))];
-      const r = b ? { ...b } : { id, t: '', d: '', o: 0, k: '' };
+      const r = b ? { ...b } : { id, t: '', d: '', o: 0, k: '' }; r.uid = String(p.uid != null ? p.uid : p.id); // 從專案開 AI 時 seat_open 帶 project_uid(18992 062f19bbe)
       r.t = String(p.title || p.name || r.t || id);
       if (o > (r.o || 0)) { r.o = o; r.d = fmt(p.last_open_at); } else if (r.d === DASH) r.d = '';
       if (n && !(Number(r.k) >= n)) r.k = String(n); else if (r.k === DASH) r.k = '';
@@ -485,7 +485,7 @@
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫
     // aeb5c VERIFY-r5 r2 Low:延續配對擋下的,沒重新配對前按重試一樣被擋 ⇒ 先說重新配對
     const CARRY_RE = /^(pair_carried|carried_pair_[a-z_]+|reconfirm_failed)$/;
-    const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席', pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
+    const OPEN_WHY = { project_unknown: '這個專案已經不在了', project_uid: '專案的代號不對', persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席', pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
     // 沒開成的那一位:按一下就用同一組設定重開(9ad07 12-15 急件 b)
     document.addEventListener('click', (e) => {
       const b = e.target && e.target.closest && e.target.closest('[data-room]'); if (!b) return;
@@ -508,13 +508,15 @@
       const me = S;
       // 停著的舊席一位一位再啟動(39ac5 12-16 專案頁實走:一次勾三位停著的,r40stop 同時只做一位,後兩位回「另一位正在再啟動」):排成一串，前一位有結果才送下一位
       let rsq = Promise.resolve();
+      // 從專案開(AI 綁了專案 a.pj):新開的席帶 project_uid,開好後那一席就算做過這個專案(18992 062f19bbe;卡 proj:…、開發流程 = id)。舊 aibd 不帶
+      const puOf = (pj) => (pj && api._ap ? (S.P.find((p) => p.id === pj) || {}).uid || '' : '');
       jobs.forEach(({ k, a, tmp }, i) => {
         // 選的是停著的舊席(含 stop_unconfirmed、ended_at 有值的):不能直接當開好了,走再啟動(r40-stop go,同一條本人驗證),照它真的結果寫
         const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
         const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
         const open = stopped ? (rsq = rsq.catch(() => {}).then(() => window.r40stop.go(FULL[a.seat]))).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || '沒有再啟動' }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
           : a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
-          : act(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
+          : act(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
         open.then((r) => {
           if (S !== me) return;
           const o = S.open.find((x) => x.k === k); if (!o) return;
@@ -578,6 +580,7 @@
     const vs = document.getElementById('ver');
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
     api._pj = pj;
+    api._ap = apList(ap); // 有 /api/v1/projects 的 aibd 才認 seat_open 的 project_uid(舊的 RawOpen deny_unknown_fields,不能送)
     FROW = flowRow(bd);
     await pinLoad();
     api.D = { asof: fmt(new Date().toISOString()), projects: allProjects(ap, pj, bd), people: people(pe, se, ss, bd, apEver(ap)), brains: brains(br) };

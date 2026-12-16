@@ -493,6 +493,12 @@ k r40-data.js 'if (!L) return base;' 'if (!L) return [];'
 k r40-data.js 'if (old.length) r.oc =' 'if (false) r.oc ='
 # RS244 專案卡的 id 不清字，引號進了 data-pj(r40_all_projects)
 k r40-data.js $'.replace(SAFE_ID, \'_\')' '.replace(SAFE_ID, (c) => c)'
+# RS245 從專案開 AI 不帶 project_uid(開好的席不算做過這個專案;r40_open_with_project_uid)
+k r40-data.js 'puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model' '{}, a.model'
+# RS246 舊 aibd 也帶 project_uid(RawOpen deny_unknown_fields,開 AI 整個被拒;r40_open_with_project_uid)
+k r40-data.js 'const puOf = (pj) => (pj && api._ap ?' 'const puOf = (pj) => (pj ?'
+# RS247 專案沒記原本的 uid(卡片 id 清過字，帶錯;r40_open_with_project_uid)
+k r40-data.js 'r.uid = String(p.uid != null ? p.uid : p.id);' $'r.uid = \'\';'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
