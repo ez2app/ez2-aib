@@ -71,6 +71,7 @@
     cf_fingerprint: { 'zh-TW': '會跳指紋確認', en: 'A fingerprint check will appear', ja: '指紋の確認が表示されます', ko: '지문 확인이 뜹니다' },
     // 9ad07 12-17 實走(r41 f05017fdda):這台不能簽、預設的庫又不在 ⇒ 原本一顆鈕都沒有,人卡住。只給唯讀的掃描 + 一句去哪裡換
     scanRo: { 'zh-TW': '掃描我的個人資料夾，看有哪些庫(只看、不換)', en: 'Scan my home folder to see which libraries exist (view only, nothing changes)', ja: '個人フォルダをスキャンして、どの庫があるか見る(見るだけ・変更なし)', ko: '개인 폴더를 스캔해 어떤 보관함이 있는지 보기(보기만, 바꾸지 않음)' },
+    noScanWin: { 'zh-TW': '這台 Windows 的 AIB 還不能掃描個人資料夾找庫', en: "AIB on this Windows PC can't scan your home folder for libraries yet", ja: 'この Windows の AIB はまだ個人フォルダをスキャンして庫を探せません', ko: '이 Windows의 AIB는 아직 개인 폴더를 스캔해 보관함을 찾을 수 없습니다' },
     elsewhere: { 'zh-TW': '要換庫，請到能用指紋或登入密碼確認的那台 AIB 設定', en: 'To change the library, set it on an AIB that can confirm it is you with a fingerprint or login password', ja: '庫を変えるには、指紋かログインパスワードで本人確認できる AIB で設定してください', ko: '보관함을 바꾸려면 지문이나 로그인 비밀번호로 본인 확인을 할 수 있는 AIB에서 설정하세요' },
     cf_password: { 'zh-TW': '會問登入密碼', en: 'You will be asked for your login password', ja: 'ログインパスワードを聞かれます', ko: '로그인 비밀번호를 묻습니다' },
   };
@@ -96,7 +97,8 @@
     const defP = () => (S.st && typeof S.st.default_path === 'string' && S.st.default_path ? S.st.default_path : null);
     const mineOf = (st) => !!st && (st.source === 'owner_set' || st.source === 'set');
     const when = (v) => { const n = num(v); if (n == null) return '—'; const ms = n < 1e12 ? n * 1000 : n; try { return new Intl.DateTimeFormat(lk(ctx.lang), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(ms); } catch (e) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' '); } };
-    const said = (e) => { const c = String((e && e.code) || ''); if (c === 'preview_no_library_change') return t('preview'); if (c === 'owner_cannot_sign') return t('defOnly'); if (ERRW.includes(c)) return t(c); return (ctx.said && ctx.said(e)) || t('fail'); }; // 18992 的拒絕碼:有四語字的照字,library_* 的字 18992 寫好再補 // 預覽裡 use / create / scan 一律 403 這個碼(18992)
+    const said = (e) => { const c = String((e && e.code) || ''); if (c === 'preview_no_library_change') return t('preview'); if (c === 'owner_cannot_sign') return t('defOnly'); if (c === 'scan_not_on_windows') return t('noScanWin'); if (ERRW.includes(c)) return t(c); return (ctx.said && ctx.said(e)) || t('fail'); }; // 18992 的拒絕碼:有四語字的照字,library_* 的字 18992 寫好再補 // 預覽裡 use / create / scan 一律 403 這個碼(18992)
+    const onWin = () => { const p = String((S.st && (S.st.default_path || S.st.path)) || ''); return /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\'); }; // afb95 N2:scan_act 在 Windows 回 scan_not_on_windows
     const two = () => `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scan'))}</button><button type="button" class="bl-big" data-bl="make"${S.busy ? ' disabled' : ''}>${esc(t('make'))}</button></div>`;
     function head() {
       const st = S.st;
@@ -132,7 +134,7 @@
       if (S.st.can_sign === false) { // afb95 條件一:這台不能簽，只留回到預設(不叫人確認、不換、不建)
         if (mineOf(S.st)) h += rs;
         // 9ad07 12-17:用的是預設、它又不能用(~/Ez2/Vault 不在等)⇒ 加唯讀的掃描(找到的只列、沒有「用這個」)和一句去哪台換;換 / 建照舊不給
-        else if (bad) h += `<p class="bl-line bl-dim">${esc(t('elsewhere'))}</p>` + (S.mode === 'scan' ? scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`) : `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scanRo'))}</button></div>`);
+        else if (bad) h += `<p class="bl-line bl-dim">${esc(t('elsewhere'))}</p>` + (S.mode === 'scan' ? scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`) : onWin() ? `<p class="bl-line bl-dim" data-bl-nowin>${esc(t('noScanWin'))}</p>` : `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scanRo'))}</button></div>`);
         if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`; return h;
       }
       if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h += `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="again"${dis()} title="${esc(cfw())}">${esc(t('again'))}</button></div>`;

@@ -886,6 +886,10 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.st.confirm === 'none' ?" "S.st.c
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "        else if (bad) h +=" "        else if (false) h +="
 # CK432 不能簽時掃描結果還給「用這個」(r42_brainlib_cant_sign_scan)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js $'S.st && S.st.can_sign === false ? \'\' : `<button' '`<button'
+# CK442 不能簽的分支多給 make / pick(afb95 REVIEW-r42-brainlib-scan N1;r42_brainlib_cant_sign_scan;建議編號 CK433 已被 r42 帳號接力分支用掉)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js ': `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy' ': `${two()}<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy'
+# CK443 Windows 上不能簽的人照樣出掃描鈕(afb95 N2;r42_brainlib_cant_sign_scan)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js ': onWin() ? `<p class' ': false ? `<p class'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
