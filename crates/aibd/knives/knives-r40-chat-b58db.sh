@@ -729,6 +729,10 @@ k r40/r40-chat-data.js 'for (let i = 1; i < 12; i++) if (n[i] < n[b]) b = i;' 'f
 k r40/r40-chat-data.js 'if (e.status !== 409 || n >= 3) {' 'if (true) {'
 # CK362 AIB 算力那一輪不畫 🔮(aib_compute;9ad07 q_6303b68c;turn_usage_bill_icon)
 k ws.js "const TU_BILL = { oauth: '🎫', api_key: '🔑', aib_compute: '🔮' };" "const TU_BILL = { oauth: '🎫', api_key: '🔑' };"
+# CK363 預覽裡灰字還叫人按 ＋ 加主機(9ad07 q_6303b68c;r41_hostbar_preview_words)
+k r40/widgets/r40-slots.js 'const hbNone = () => hbSay(HB.pv ? HB_PV : HB_NONE);' 'const hbNone = () => hbSay(HB_NONE);'
+# CK364 預覽裡按「加一台」照樣開加主機(r41_hostbar_preview_words)
+k r40/widgets/r40-slots.js 'if (HB.pv) { if (window.__r40Todo)' 'if (false) { if (window.__r40Todo)'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

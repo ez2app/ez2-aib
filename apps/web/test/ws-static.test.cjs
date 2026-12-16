@@ -14884,7 +14884,7 @@ lateChecks.push((async () => {
     && plug._t.temp(D.hosts[2]) === '降速到 80%' && plug._t.temp({ temp: { speed_limit_pct: 100 } }) === '沒降速' && plug._t.temp({}) === null
     && JSON.stringify(plug._t.rows({ rows: [{ kind: 'build_tmp', name: 'tgt-a', size_gb: 3.5 }, { kind: 'bundle', name: 'x.bundle', kb: 1048576 }], skipped: [{ name: 'tgt-b', why: 'in_use' }], total_gb: 4.5 })) === '{"L":[{"label":"編譯暫存 · tgt-a","gb":3.5},{"label":"舊的交件包 · x.bundle","gb":1}],"S":[{"label":"tgt-b"}],"tot":4.5}', 'reason: r40_host_r4_shapes');
   ok(ah.includes("q('jobw').hidden = !(dim || ez || (h && h.lease)); set(q('job'), ez ? (whyTxt(h) || '—') : job(h));") && ah.includes("ctx.act('host_limits_get', {})") && !ah.includes("'host_limits_set', { host") && ah.includes('不管選哪一個，低於門檻時都會提醒你') && ah.includes("if (x && x.nothing) P.msg"), 'reason: r40_host_limits_global');
-  ok(sl.includes('if (vis) w.t = setTimeout(() => beat(id), 40000);') && sl.includes("if (vis && w.focus) body.focus = w.focus;") && sl.includes('s.on = !(r && r.plugin_on === false);') && sl.includes('want(d) { HB.plug = d; watchOn(d.id);'), 'reason: r40_hostbar_watch');
+  ok(sl.includes('if (vis) w.t = setTimeout(() => beat(id), 40000);') && sl.includes("if (vis && w.focus) body.focus = w.focus;") && sl.includes('s.on = !(r && r.plugin_on === false);') && sl.includes('want(d) { pvLoad(); HB.plug = d; watchOn(d.id);'), 'reason: r40_hostbar_watch');
   const a1 = plug._t.aurora(50.4, 'ok'), a2 = plug._t.aurora(51.1, 'ok');
   ok(JSON.stringify(a1) === JSON.stringify(a2) && plug._t.aurora(0, 'off')[0] === 'hsl(40 12% 40%)', 'reason: r40_host_aurora_steps ' + a1 + a2);
   ok(ah.includes('確認清理 ${gb(tot)}</button>') && ah.includes('data-hpl="clean" disabled') && ah.includes('真的刪還沒接上(送審中),現在只列出') && !ah.includes("'host_clean_run'") && ah.includes('Ez2 主機只看狀態'), 'reason: r40_host_clean_not_faked');
@@ -14892,24 +14892,35 @@ lateChecks.push((async () => {
   ok(sl.includes("if (!perm.includes(type)) return Promise.reject(Object.assign(new Error('not_permitted'), { code: 'not_permitted' }));") && sl.includes("if (!data.includes(name)) return Promise.reject(Object.assign(new Error('not_declared')")
     && sl.includes("if (typeof off !== 'function' || performance.now() - t0 > 50) {") && sl.includes('if (!HB.on()) {'), 'reason: r40_hostbar_ctx_rules'); // on() 的條件改由下面 r41_hostbar_zero_hosts 實跑
   // r41 #8(9ad07):外掛開著、資料流讀得到、0 台 ⇒ 主機列照出，只留 ＋ 和一行灰字(四語);外掛關 / 讀不到 ⇒ 照舊整條藏
-  { const i = sl.indexOf('  const HB_NONE = {'), j = sl.indexOf('\n  };\n', sl.indexOf('  const HB = {')) + 5, run = (o) => {
+  { const i = sl.indexOf('  const HB_NONE = {'), j = sl.indexOf('\n  };\n', sl.indexOf('  const HB = {')) + 5, run = async (o) => {
       const mkE = (tag) => { const e = { tag, className: '', textContent: '', hidden: false, dataset: {}, style: {}, children: [], cls: new Set(), innerHTML: '', parentElement: null,
         classList: { toggle: (c, v) => { if (v === undefined ? !e.cls.has(c) : v) e.cls.add(c); else e.cls.delete(c); } }, setAttribute() {}, addEventListener() {}, querySelectorAll: () => [],
+        querySelector: (q) => (q === '[data-hb=addhost]' ? (e.ah = e.ah || { title: '加一台主機', setAttribute() {} }) : null), closest: () => e.cl || null,
         append: (...k) => { for (const x of k) { x.parentElement = e; e.children.push(x); } }, insertBefore: (x) => { e.children.push(x); } }; return e; };
       const S = { ok: o.ok, data: { hosts: o.hosts }, subs: new Set() };
       const bx = { document: { documentElement: { lang: o.lang || 'zh-TW' }, createElement: mkE, getElementById: () => null, addEventListener() {} }, Map, Set, JSON, Math, String, Array, Object, performance: { now: () => 0 },
         el: (tag, cls, txt) => { const e = mkE(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }, hbOld: () => null, PF: {}, ICON: { v: '', h: '' },
-        watchOn() {}, pull() {}, streamOf: () => S, pluginOn: () => o.on, rafKick() {}, makeCtx: () => ({ _kill() {} }) };
+        watchOn() {}, pull() {}, streamOf: () => S, pluginOn: () => o.on, rafKick() {}, makeCtx: () => ({ _kill() {} }), said: [], opened: [],
+        get: async (u) => { if (u !== '/api/v1/version') throw new Error(u); if (o.pv === 'gone') throw Object.assign(new Error('HTTP 404'), { status: 404 }); return o.pv ? { preview: true } : { version: 'x' }; },
+        openTarget: (d, t) => { bx.opened.push(t); } };
+      bx.window = { __r40Todo: (t) => bx.said.push(t) };
       vm.createContext(bx); vm.runInContext(sl.slice(i, j) + '\nthis.HB = HB;', bx);
-      const HB = bx.HB; HB.want({ id: 'aib-host', stream: 'host.samples', hosts: (D) => (D.hosts || []).map((h) => h.name), mount: () => () => {} });
+      const HB = bx.HB; HB.want({ id: 'aib-host', stream: 'host.samples', hosts: (D) => (D.hosts || []).map((h) => h.name), mount: () => () => {} }); await HB.pvQ;
+      if (HB.root) { const ah = HB.ap.querySelector('[data-hb=addhost]'); HB.click({ target: { closest: () => ({ dataset: { hb: 'addhost' } }) }, preventDefault() {} }); bx.ahTitle = ah.title; }
       const r = HB.root, kids = r ? r.children : [];
-      return { shown: !!r && !r.hidden, add: kids.some((k) => k.className === 'hbadd' && k.textContent === '＋'), none: (({ hidden, textContent }) => ({ hidden, textContent }))(kids.find((k) => k.className === 'hbnone') || {}), empty: !!r && r.cls.has('empty') }; };
-    let z = {}, off = {}, bad = {}, two = {}, en = {}, ko = {}, ja = {};
+      return { said: bx.said.slice(), opened: bx.opened.slice(), ahTitle: bx.ahTitle, shown: !!r && !r.hidden, add: kids.some((k) => k.className === 'hbadd' && k.textContent === '＋'), none: (({ hidden, textContent }) => ({ hidden, textContent }))(kids.find((k) => k.className === 'hbnone') || {}), empty: !!r && r.cls.has('empty') }; };
+    let z = {}, off = {}, bad = {}, two = {}, en = {}, ko = {}, ja = {}, pv = {}, pven = {}, pvold = {};
     try { z = run({ ok: true, on: true, hosts: [] }); off = run({ ok: true, on: false, hosts: [] }); bad = run({ ok: false, on: true, hosts: [] }); two = run({ ok: true, on: true, hosts: [{ name: 'mac-a' }, { name: 'lin-b' }] });
-      en = run({ ok: true, on: true, hosts: [], lang: 'en' }); ja = run({ ok: true, on: true, hosts: [], lang: 'ja' }); ko = run({ ok: true, on: true, hosts: [], lang: 'ko-KR' }); } catch (e) { z = { err: String(e) }; }
+      en = run({ ok: true, on: true, hosts: [], lang: 'en' }); ja = run({ ok: true, on: true, hosts: [], lang: 'ja' }); ko = run({ ok: true, on: true, hosts: [], lang: 'ko-KR' });
+      pv = await run({ ok: true, on: true, hosts: [], pv: true }); pven = await run({ ok: true, on: true, hosts: [], pv: true, lang: 'en' }); pvold = await run({ ok: true, on: true, hosts: [], pv: 'gone' });
+      z = await z; off = await off; bad = await bad; two = await two; en = await en; ja = await ja; ko = await ko; } catch (e) { z = { err: String(e) }; }
     ok(z.shown === true && z.add === true && z.empty === true && z.none.hidden === false && z.none.textContent === '還沒有其他主機，按 ＋ 加一台'
       && off.shown === false && bad.shown === false && two.shown === true && two.add === true && two.empty === false && two.none.hidden === true
-      && /^No other hosts yet/.test(en.none.textContent || '') && /ホスト/.test(ja.none.textContent || '') && /호스트/.test(ko.none.textContent || ''), 'reason: r41_hostbar_zero_hosts ' + JSON.stringify([z, off.shown, bad.shown, two.empty]));
+      && /^No other hosts yet/.test(en.none.textContent || '') && /ホスト/.test(ja.none.textContent || '') && /호스트/.test(ko.none.textContent || '')
+      && JSON.stringify(z.opened) === '["add_host"]' && z.said.length === 0 && z.ahTitle === '加一台主機', 'reason: r41_hostbar_zero_hosts ' + JSON.stringify([z, off.shown, bad.shown, two.empty]));
+    // 預覽(version preview: true;9ad07 q_6303b68c):灰字改「預覽不連主機」(四語),＋ 的加一台不開加主機、說同一句;讀不到 version = 不是預覽
+    ok(pv.shown === true && pv.add === true && pv.none.textContent === '預覽不連主機' && pv.opened.length === 0 && JSON.stringify(pv.said) === '["預覽不連主機"]' && pv.ahTitle === '預覽不連主機'
+      && pven.none.textContent === 'The preview does not connect to hosts' && pvold.none.textContent === '還沒有其他主機，按 ＋ 加一台' && JSON.stringify(pvold.opened) === '["add_host"]', 'reason: r41_hostbar_preview_words ' + JSON.stringify([pv, pven.none, pvold.none]));
     const w4 = fs.readFileSync(path.join(W, 'r40-widgets.css'), 'utf8');
     ok(w4.includes('.hb .hbnone{color:var(--dim);') && w4.includes('.hb.empty .hbarw,.hb.empty .hbbar,.hb.empty .hbz{display:none}'), 'reason: r41_hostbar_zero_css'); }
   // 上緣「空間」格的面板(本機;9ad07 q_838d 2):host_clean_plan {host:"local"} 只列;🟢🟡 預設勾、🟠 不預設、🔴 / 正在用不能勾;確認 = 磁碟清理的 clean_apply {ids}(本人驗證);不直接打 /api、不存瀏覽器

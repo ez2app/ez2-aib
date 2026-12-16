@@ -151,12 +151,18 @@
   }
   // 外掛開著、讀得到、但 0 台(預覽沒有主機清單):主機列照出，只留 ＋ 和這一行灰字(9ad07 r41 #8;R22 四語)
   const HB_NONE = { 'zh-TW': '還沒有其他主機，按 ＋ 加一台', en: 'No other hosts yet. Press ＋ to add one', ja: 'ほかのホストはまだありません。＋ で追加できます', ko: '아직 다른 호스트가 없습니다. ＋ 를 눌러 추가하세요' };
-  const hbNone = () => { const L = document.documentElement.lang || ''; return HB_NONE[L] || HB_NONE[L.slice(0, 2)] || HB_NONE['zh-TW']; };
+  // 預覽(GET /api/v1/version 的 preview: true;18992 api.rs)不連主機:灰字和 ＋ 的「加一台」都改說這句(9ad07 q_6303b68c)
+  const HB_PV = { 'zh-TW': '預覽不連主機', en: 'The preview does not connect to hosts', ja: 'プレビューはホストに接続しません', ko: '미리보기는 호스트에 연결하지 않습니다' };
+  const hbSay = (T) => { const L = document.documentElement.lang || ''; return T[L] || T[L.slice(0, 2)] || T['zh-TW']; };
+  const hbNone = () => hbSay(HB.pv ? HB_PV : HB_NONE);
+  // 只問一次;讀不到 / 舊 aibd 沒有這個欄位 = 不是預覽
+  const pvLoad = () => { if (HB.pvQ) return; HB.pvQ = get('/api/v1/version').then((v) => { const pv = !!(v && v.preview === true); if (pv !== HB.pv) { HB.pv = pv; HB.paint(); } }, () => {}); };
   const HB = {
     P: hbOld() || { v: 1, open: false, fix: null, order: [], style: 'v' },
     save() { const P = HB.P; if (PF.srv) return pfSave({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style }); try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了就只這一頁 */ } },
     plug: null, keys: [], cells: new Map(), root: null, pop: null, tip: null, sel: null, panelOff: null, hov: null,
-    want(d) { HB.plug = d; watchOn(d.id); const s = streamOf(d.id, d.stream); s.subs.add(HB.onData); if (s.ok !== null) HB.onData(s.data); else pull(s); },
+    pv: false, pvQ: null,
+    want(d) { pvLoad(); HB.plug = d; watchOn(d.id); const s = streamOf(d.id, d.stream); s.subs.add(HB.onData); if (s.ok !== null) HB.onData(s.data); else pull(s); },
     onData(D) {
       const d = HB.plug; if (!d) return;
       const L = D == null ? [] : (d.hosts ? d.hosts(D) : []);
@@ -214,6 +220,7 @@
       if (!HB.on()) { if (HB.root) { HB.root.hidden = true; HB.panel(null); } for (const k of [...HB.cells.keys()]) HB.drop(k); return; }
       HB.build(); HB.place(); if (HB.root.hidden) HB.root.hidden = false;
       const z0 = !HB.keys.length; HB.root.classList.toggle('empty', z0); HB.none.hidden = !z0; if (z0) { const t = hbNone(); if (HB.none.textContent !== t) HB.none.textContent = t; }
+      if (HB.pv) { const ah = HB.ap.querySelector('[data-hb=addhost]'), t = hbSay(HB_PV); if (ah && ah.title !== t) { ah.title = t; ah.setAttribute('aria-label', t); } }
       for (const k of [...HB.cells.keys()]) if (!HB.keys.includes(k)) HB.drop(k);
       const want = { fold: [], fix: [] };
       for (const k of HB.ordered()) { const c = HB.cellOf(k); if (c) want[HB.fixed(k) ? 'fix' : 'fold'].push(c); }
@@ -232,7 +239,7 @@
       if (b.dataset.hb === 'arw') { HB.P.open = !HB.P.open; HB.save(); HB.paint(); return; }
       if (b.dataset.hb === 'add') { HB.addOpen(HB.ap.hidden); return; }
       if (b.dataset.hbst) { if (HB.P.style !== b.dataset.hbst) { HB.P.style = b.dataset.hbst; HB.save(); HB.restyle(); } return; }
-      if (b.dataset.hb === 'addhost') { HB.addOpen(false); openTarget(HB.plug, 'add_host'); return; }
+      if (b.dataset.hb === 'addhost') { HB.addOpen(false); if (HB.pv) { if (window.__r40Todo) window.__r40Todo(hbSay(HB_PV)); return; } openTarget(HB.plug, 'add_host'); return; }
       if (b.dataset.hbk) HB.panel(HB.sel === b.dataset.hbk ? null : b.dataset.hbk);
     },
     over(e) { const c = e.target.closest && e.target.closest('[data-hbk]'); const k = c ? c.dataset.hbk : null; if (k !== HB.hov) { HB.hov = k; HB.showTip(); } },
