@@ -6490,7 +6490,7 @@
   // Andy 12-16 定(9ad07 q_5d026f6034d922a4、q_6be52fed957aec45):底列時間後面、複製前面,同一行同樣式 ——「21:52:28 · ✨ 17k + ⚡ 590k · 🎫 | 複製」
   //   ✨ = 這一輪真的新算的:claude 輸入 + 輸出 + 快取寫;codex 合計(total)扣掉其中快取(detail.cached_input)
   //   ⚡ = 從快取讀回來的:claude cache_read;codex detail.cached_input;0 就不寫「+ ⚡ …」
-  //   最後是誰付:🎫 帳號方案額度(oauth)· 🔑 API Key(api_key)· 🔮 AIB 算力(aibd 還沒有這個 method,等 18992 給名字才接);沒有帳號資料 / 認不得 = 不畫
+  //   最後是誰付:🎫 帳號方案額度(oauth)· 🔑 API Key(api_key)· 🔮 AIB 算力:還分不出來 —— turn_usage.account.method 來自帳本 Account.method,現在只有 oauth / api_key(18992 q_8186fd53d591a20f);算力扣法要 aibd 給第三個 method 值(名字 9ad07 / Andy 定)才接,在那之前不猜;沒有帳號資料 / 認不得 = 不畫
   // 滑過照舊拆四項 + 哪個帳號 / 哪把 Key(…末四碼)+ 有 cost_usd 才寫「約 $x.xx(本機估算)」,再多一行說 ✨ / ⚡ 是什麼
   function tuHtml(u) {
     if (!u || typeof u !== 'object') return '';

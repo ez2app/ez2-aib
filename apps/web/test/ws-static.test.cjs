@@ -15517,6 +15517,11 @@ lateChecks.push((async () => {
     ok(!ph.includes('r40cs-hid') && ph.includes('中文 English 123'), 'reason: r40_consent_hidden_plain_kept');
   }
   const W1 = (why, sha) => api._one({ id: 'x', name: 'SIGN-c.sh', sha256: sha, purpose: '(單子沒寫 # 目的:)', hosts: [], lint: null, text: null, why });
+  // aeb5c L2:認不得的原因寫成字,代碼只在滑過(title);每個 classify 錯誤碼都有字,認不得的代碼寫「這一版不收這種請求」
+  { const kwCodes = ['argv_shape', 'argv_chars', 'argv_too_long', 'aib_subcommand', 'aib_allow_unsigned', 'claude_subcommand', 'claude_flag', 'claude_install_ref', 'sign_shape', 'sign_missing', 'sign_path', 'sign_needs_strong', 'generic_shape', 'generic_missing', 'generic_needs_strong', 'not_allowed'];
+    const KW = (c) => api._one({ id: 'k', stage: 'queued', kind: null, why: 'not_sign', summary: 'x', kind_why: c });
+    const rq = fs.readFileSync(path.join(__dirname, '../../../crates/aib-consent/src/request.rs'), 'utf8'), fromRs = [...new Set([...rq.matchAll(/Err\("([a-z_]+)"\)/g)].map((m) => m[1]))];
+    ok(kwCodes.every((c) => { const h = KW(c); return h.includes(`<dd title="${c}">`) && !h.includes('<code>' + c) && !/<dd title="[a-z_]+">[a-z_]+</.test(h); }) && KW('not_allowed').includes('>這一版不收這種請求</dd>') && KW('claude_install_ref').includes('>要裝的外掛名稱寫法不對</dd>') && KW('zz_new').includes('<dd title="zz_new">這一版不收這種請求</dd>') && KW('toString').includes('<dd title="toString">這一版不收這種請求</dd>') && fromRs.length >= 16 && fromRs.every((c) => kwCodes.includes(c)), 'reason: r40_consent_kind_why_words ' + fromRs.filter((c) => !kwCodes.includes(c)).join()); }
   ok(W1('not_utf8', null).includes('全文不是 UTF-8 文字') && W1('not_sign', null).includes('AIB 認不得這個請求') && W1('sign_unreadable', null).includes('讀不到這張簽核單') && W1('lint_ack_code', sh('x')).includes('事先確認的代碼對不上') && W1('unreadable', null).includes('讀不到這個請求;如果跳出指紋視窗,先按取消')
     && !W1('not_sign', null).includes('sha256 格式不對') && W1(null, null).includes('sha256 格式不對') && W1(null, 'zz').includes('sha256 格式不對') && W1(null, null).includes('讀不到全文'), 'reason: r40_consent_why');
   // aeb5c M2(VERIFY-r40z-swap-rehearsal-b6e27):不是簽核單的請求(why=not_sign)是照常的動作 ⇒ 寫它是什麼,不畫紅框、不叫他取消;單子真的有問題才紅
@@ -15524,10 +15529,10 @@ lateChecks.push((async () => {
     const NS = (kind, summary, more) => api._one(Object.assign({ id: 'r1', stage: 'queued', kind, seat: 'seat_aaaaaaaaaaaaaaaa', summary, name: null, sha256: null, purpose: null, hosts: [], lint: null, rehearsal: null, text: null, why: 'not_sign', too_long: null }, more || {}));
     const ns1 = NS('aib', '重新啟動 效能'), ns2 = NS('claude_plugin', null), ns3 = NS(null, 'x'), ns4 = NS('shared_program', null, { cmd: 'aib now --clear' });
     ok(!ns1.includes('r40cs-bad') && !ns1.includes('取消') && ns1.includes('AIB 動作:重新啟動 效能</h4>') && ns1.includes('這不是簽核單:這一版 AIB 只核准簽核單,這個請求會被退回,不會跳指紋視窗。') && !ns1.includes('sha256') && !ns1.includes('檢查') && !ns1.includes('HOST') && ns1.includes('<dt>誰送的</dt><dd>另一位 AI</dd>') && !ns1.includes('seat_aaaa') && ns1.includes('<span class="r40cs-tag">排隊中</span>'), 'reason: r40_consent_not_sign_no_red');
-    ok(ns2.includes('Claude 外掛指令</h4>') && ns4.includes('共用程式</h4>') && ns4.includes('<dt>要做的動作</dt><dd><code>aib now --clear</code></dd>') && ns3.includes('認不得的請求:x</h4>') && ns3.includes('AIB 認不得這個請求,會被退回,不會跳指紋視窗。') && NS(null, null, { kind_why: 'aib_subcommand' }).includes('<dt>認不得的原因</dt><dd><code>aib_subcommand</code></dd>') && !ns1.includes('認不得的原因') && ![ns2, ns3, ns4].some((h) => h.includes('r40cs-bad') || h.includes('取消')), 'reason: r40_consent_not_sign_kinds');
+    ok(ns2.includes('Claude 外掛指令</h4>') && ns4.includes('共用程式</h4>') && ns4.includes('<dt>要做的動作</dt><dd><code>aib now --clear</code></dd>') && ns3.includes('認不得的請求:x</h4>') && ns3.includes('AIB 認不得這個請求,會被退回,不會跳指紋視窗。') && NS(null, null, { kind_why: 'aib_subcommand' }).includes('<dt>認不得的原因</dt><dd title="aib_subcommand">這一版不收這種 AIB 指令</dd>') && !ns1.includes('認不得的原因') && ![ns2, ns3, ns4].some((h) => h.includes('r40cs-bad') || h.includes('取消')), 'reason: r40_consent_not_sign_kinds');
     const sb = (why) => api._one({ id: 'x', stage: 'queued', kind: 'sign_script', name: 'SIGN-c.sh', sha256: null, purpose: null, hosts: [], lint: null, text: null, why });
     ok(['sign_unreadable', 'lint_ack_code', 'not_utf8'].every((w) => sb(w).includes('r40cs-bad') && sb(w).includes('在指紋視窗按取消')), 'reason: r40_consent_sign_bad_still_red');
-    // 請求檔本身讀不到(只有 id / stage / why):灰字,不紅(18992:runner 也讀不到,不會跳窗)
+    // 請求檔本身讀不到(只有 id / stage / why):灰字,不紅;檔可能只是還沒寫完,runner 晚一點讀到仍可能跳窗 ⇒ 不說「不會跳」,說跳了先按取消(afb95 N8)
     const ur = api._one({ id: 'u1', stage: 'queued', why: 'unreadable' });
     ok(ur.includes('讀不到這個請求;如果跳出指紋視窗,先按取消。') && !ur.includes('不會跳指紋視窗') && !ur.includes('r40cs-bad'), 'reason: r40_consent_unreadable_grey');
   }
@@ -15564,6 +15569,10 @@ lateChecks.push((async () => {
     // more:總數算進去,另寫一行
     const m5 = mk(); m5.api.init({ get: async () => ({ pending: [P1], more: 3 }) }); await zz(); await zz();
     ok(m5.box.innerHTML.includes('等你按指紋的單 · 4 張') && m5.box.innerHTML.includes('另外還有 3 張沒列出來'), 'reason: r40_consent_more');
+    // aeb5c L1:欄頭「…就在指紋視窗按取消」只在真的有簽核單時寫;全是不是簽核單 / 讀不到的請求時不寫
+    const hn = (L) => { const m = mk(); m.api._st.list = L; m.api.paint(); return m.box.innerHTML.includes('class="r40cs-hint">按指紋之前'); };
+    const NSP = { id: 'n1', stage: 'queued', kind: 'aib', why: 'not_sign', summary: 'x' }, URP = { id: 'u1', stage: 'queued', why: 'unreadable' };
+    ok(hn([P1]) && hn([NSP, P1]) && !hn([NSP]) && !hn([URP]) && !hn([NSP, URP]), 'reason: r40_consent_hint_only_with_sheet');
     // 預設收成一顆(9ad07 12-16 第二輪):有單只畫「等你按指紋的單 · N 張」;新單進來只換數字、不自己展開;按了才展開;清空後下一次照樣收著
     {
       let L = [P1]; const mp = mk({ pill: true }); mp.api.init({ get: async () => ({ pending: L, more: 0 }) }); await zz(); await zz();

@@ -46,6 +46,16 @@
     nsTitle: { aib: 'AIB 動作', claude_plugin: 'Claude 外掛指令', shared_program: '共用程式' }, nsUnknown: '認不得的請求',
     nsKnown: '這不是簽核單:這一版 AIB 只核准簽核單,這個請求會被退回,不會跳指紋視窗。要做,請送件的席寫成一張簽核單。',
     nsNull: 'AIB 認不得這個請求,會被退回,不會跳指紋視窗。', nsWhy: '認不得的原因', cmd: '要做的動作',
+    // 認不得的原因(aibd 的 kind_why = aib-consent request.rs classify 的錯誤碼)寫成字;代碼只放在滑過(aeb5c L2、9ad07 12-16);認不得的代碼寫成最後那句
+    kwSay: {
+      argv_shape: '請求的格式不對', argv_chars: '請求裡有不允許的字元', argv_too_long: '請求太長',
+      aib_subcommand: '這一版不收這種 AIB 指令', aib_allow_unsigned: '這種 AIB 指令要寫成簽核單送',
+      claude_subcommand: '這一版不收這種 Claude 外掛指令', claude_flag: 'Claude 外掛指令帶了不允許的選項', claude_install_ref: '要裝的外掛名稱寫法不對',
+      sign_shape: '簽核單的送法不對', sign_missing: '找不到這張簽核單', sign_path: '簽核單不在規定的資料夾', sign_needs_strong: '簽核單要用本人指紋送',
+      generic_shape: '共用程式的送法不對', generic_missing: '找不到共用程式要用的參數檔', generic_needs_strong: '共用程式要用本人指紋送',
+      not_allowed: '這一版不收這種請求',
+    },
+    kwElse: '這一版不收這種請求',
     // 請求檔本身讀不到(why=unreadable;只有 id、stage):可能只是請求檔還沒寫完,runner 晚一點讀得到仍可能跳窗(afb95 N8)⇒ 不說「不會跳」,叫他跳了先按取消
     unreadable: '讀不到這個請求;如果跳出指紋視窗,先按取消。',
   };
@@ -141,13 +151,18 @@
   }
 
   // 不是簽核單的請求:標題寫它是什麼(kind + 送件說明),灰字說明會被退回、不跳指紋視窗;不畫 sha、全文、檢查,也不叫他取消(aeb5c M2,9ad07 12-16;18992 cmd / kind_why)
+  // 這一張是不是簽核單(要按指紋的那種):不是簽核單(not_sign)、讀不到的請求檔(只有 id / stage)都不算;一張都沒有時,欄頭不寫「…就在指紋視窗按取消」(aeb5c L1)
+  function sheet(p) {
+    const why = p && typeof p.why === 'string' ? p.why : '';
+    return !!p && why !== 'not_sign' && !(why === 'unreadable' && p.kind == null && p.sha256 == null);
+  }
   function notSign(p, id) {
     const t = W.nsTitle[p.kind] || W.nsUnknown;
     const sum = typeof p.summary === 'string' && p.summary ? p.summary : '';
     const tag = W.stage[p.stage] ? `<span class="r40cs-tag">${esc(W.stage[p.stage])}</span>` : '';
     const who = typeof p.seat === 'string' && p.seat ? `<dt>${esc(W.seat)}</dt><dd>${show(whoName(p.seat))}</dd>` : '';
     const cmd = typeof p.cmd === 'string' && p.cmd ? `<dt>${esc(W.cmd)}</dt><dd><code>${show(p.cmd)}</code></dd>` : '';
-    const kw = !W.nsTitle[p.kind] && typeof p.kind_why === 'string' && p.kind_why ? `<dt>${esc(W.nsWhy)}</dt><dd><code>${show(p.kind_why)}</code></dd>` : '';
+    const kw = !W.nsTitle[p.kind] && typeof p.kind_why === 'string' && p.kind_why ? `<dt>${esc(W.nsWhy)}</dt><dd title="${esc(p.kind_why)}">${esc(Object.prototype.hasOwnProperty.call(W.kwSay, p.kind_why) ? W.kwSay[p.kind_why] : W.kwElse)}</dd>` : '';
     return `<article class="r40cs-one r40cs-ns" data-r40csone="${esc(id)}"><h4>${tag}${esc(t)}${sum ? ':' + show(sum) : ''}</h4>`
       + `<p class="r40cs-note">${esc(W.nsTitle[p.kind] ? W.nsKnown : W.nsNull)}</p>${cmd || kw || who ? `<dl>${cmd}${kw}${who}</dl>` : ''}</article>`;
   }
@@ -198,7 +213,7 @@
     const top = b.scrollTop;
     b.className = 'r40cs';
     b.innerHTML = `<div class="r40cs-hd"><h3>${esc(W.title)} · ${L.length + ST.more} 張</h3><button type="button" class="s" data-r40cs="small">${esc(W.hide)}</button></div>`
-      + `<p class="r40cs-hint">${esc(W.hint)}</p>${L.map(one).join('')}${ST.more ? `<p class="r40cs-hint">${esc(W.more(ST.more))}</p>` : ''}`;
+      + `${L.some(sheet) ? `<p class="r40cs-hint">${esc(W.hint)}</p>` : ''}${L.map(one).join('')}${ST.more ? `<p class="r40cs-hint">${esc(W.more(ST.more))}</p>` : ''}`;
     b.scrollTop = top;
     for (const x of b.querySelectorAll('[data-r40csone]')) { const k = x.getAttribute('data-r40csone'), pr = x.querySelector('.r40cs-pre'); if (pr && sc[k]) pr.scrollTop = sc[k]; }
   }

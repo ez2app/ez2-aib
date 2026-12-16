@@ -691,6 +691,12 @@ k ws.js "TU_BILL[A.method] : '';" "TU_BILL[A.method] : '🔮';"
 k ws.js " + what;" ";"
 # CK343 請求檔讀不到又說「會被退回,不會跳指紋視窗」(afb95 N8:可能只是還沒寫完,runner 晚點讀得到仍會跳窗;r40_consent_unreadable_grey)
 k r40/r40-consent.js "unreadable: '讀不到這個請求;如果跳出指紋視窗,先按取消。'," "unreadable: '讀不到這個請求檔,會被退回,不會跳指紋視窗。',"
+# CK344 欄頭「…就在指紋視窗按取消」沒有簽核單也寫(aeb5c L1;r40_consent_hint_only_with_sheet)
+k r40/r40-consent.js '${L.some(sheet) ? `<p class="r40cs-hint">' '${true ? `<p class="r40cs-hint">'
+# CK345 認不得的原因又直接秀代碼(aeb5c L2;r40_consent_kind_why_words)
+k r40/r40-consent.js 'W.kwSay[p.kind_why] : W.kwElse)' 'p.kind_why : p.kind_why)'
+# CK346 沒對照到的代碼也照秀(r40_consent_kind_why_words)
+k r40/r40-consent.js "not_allowed: '這一版不收這種請求'," "not_allowed: 'not_allowed',"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
