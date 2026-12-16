@@ -15868,9 +15868,9 @@ lateChecks.push((async () => {
   // 看不見的字的正規式要 u 旗標(afb95 M3):沒有它 \p{…} 不能用、BMP 以外比不到;先查,下面 vm 載入才不會整支炸掉沒有原因
   ok(cs.includes(']/gu;') && /const HIDDEN = \/\(\?!\[\\n\\t \]\)\[/.test(cs), 'reason: r40_consent_hidden_u_flag');
   const mk = (o = {}) => {
-    const style = {}, box = { id: 'r40cs', hidden: true, innerHTML: '', className: '', scrollTop: 0, style, setAttribute() {}, querySelectorAll: () => [] }, app = { inert: false }, timers = [];
+    const style = {}, attrs = {}, box = { id: 'r40cs', hidden: true, innerHTML: '', className: '', scrollTop: 0, style, attrs, setAttribute(k, v) { attrs[k] = v; }, getAttribute: (k) => (k in attrs ? attrs[k] : null), querySelectorAll: () => [] }, app = { inert: false }, timers = [];
     const el = { '#app header.head': { getBoundingClientRect: () => ({ bottom: 60 }) }, '#app footer.foot': { getBoundingClientRect: () => ({ top: 840 }) } };
-    const doc = { hidden: false, body: { append() {} }, addEventListener() {}, createElement: () => box, getElementById: (k) => (k === 'r40cs' ? box : k === 'app' ? app : null), querySelector: (q) => (o.noBars ? null : el[q] || null) };
+    const doc = { hidden: false, documentElement: { lang: o.lang || 'zh-TW' }, body: { append() {} }, addEventListener() {}, createElement: () => box, getElementById: (k) => (k === 'r40cs' ? box : k === 'app' ? app : null), querySelector: (q) => (o.noBars ? null : el[q] || null) };
     const sb = { document: doc, innerHeight: 900, addEventListener() {}, TextDecoder, AbortController, MutationObserver: function () { this.observe = () => {}; }, setTimeout: (f, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {} };
     sb.window = sb; vm.createContext(sb); vm.runInContext(cs, sb); if (!o.pill) sb.r40consent._st.small = false; return { sb, box, app, timers, api: sb.r40consent };
   };
@@ -15934,6 +15934,34 @@ lateChecks.push((async () => {
     // 頁面自己的指紋確認 .pmsys 在 z 3(比這一欄低):它或任何 .ov 開著時整欄收掉(39ac5、9ad07 12-16)
     ok(ex.includes('body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}') && /\.pmsys\{[^}]*z-index:3/.test(shc), 'reason: r40_consent_hidden_under_dialogs');
     ok(Number.isFinite(zc) && above.length === 9 && above.every((z) => Number.isFinite(z) && z > zc) && chat.length && chat.every((z) => z < zc), 'reason: r40_consent_below_dialogs ' + zc + ' ' + above.join());
+  }
+  // R22(9ad07 r41 擴大第 2 項):簽核單欄四語 —— 繁中 / en / ja / ko 同一組鍵(含 16 個認不得的原因);照 <html lang> 挑;en / ja / ko 畫出來不剩繁中
+  {
+    const WS4 = api._ws, langs = ['zh-TW', 'en', 'ja', 'ko'];
+    const keys = (o, p = '') => Object.keys(o).sort().flatMap((k) => (o[k] && typeof o[k] === 'object' ? keys(o[k], p + k + '.') : [p + k + ':' + typeof o[k]]));
+    const kz = keys(WS4['zh-TW']).join();
+    const gap = langs.filter((l) => !WS4[l] || keys(WS4[l]).join() !== kz);
+    const empty = langs.flatMap((l) => keys(WS4[l]).filter((k) => { const v = k.split(':')[0].split('.').reduce((o, x) => o[x], WS4[l]); return typeof v === 'string' ? !v.trim() : typeof v === 'function' ? !String(v(3)).trim() : true; }).map((k) => l + ' ' + k));
+    ok(!gap.length && !empty.length && Object.keys(WS4['zh-TW'].kwSay).length === 16, 'reason: r40_consent_four_lang_keys ' + gap.join() + ' ' + empty.join());
+    const HAN = /\p{Script=Han}/u, KANA = /\p{Script=Hiragana}|\p{Script=Katakana}/u, HANG = /\p{Script=Hangul}/u;
+    const flat = (o) => Object.values(o).flatMap((v) => (v && typeof v === 'object' ? flat(v) : [typeof v === 'function' ? String(v(3)) : String(v)]));
+    ok(flat(WS4.en).every((v) => !HAN.test(v) && !KANA.test(v) && !HANG.test(v)) && flat(WS4.ko).every((v) => !HAN.test(v) && !KANA.test(v)) && flat(WS4.ja).every((v) => !HANG.test(v)), 'reason: r40_consent_four_lang_script');
+    // 照 <html lang> 挑(en-US ⇒ en;不認得的語言 ⇒ 繁中);畫出來的整塊沒有繁中專用的字(單子本身的內容 —— 全文、名稱、目的、HOST、檢查訊息 —— 照原樣,不算)
+    const ZHONLY = /[單張彩據紋視窗讀認這個們沒來邊從]/;
+    const all = (lang, raw) => {
+      const m4 = mk({ lang }); m4.api._st.list = [P1, P2, { id: 'k', stage: 'queued', kind: null, why: 'not_sign', summary: 'x', kind_why: 'claude_flag' }, { id: 'u1', stage: 'queued', why: 'unreadable' }, Object.assign({}, P1, { id: 'w', sha256: null, text: null, why: 'not_utf8', purpose: '目'.repeat(81) }), Object.assign({}, P1, { id: 'n0', text: null, why: null })];
+      m4.api._st.more = 3; m4.api._st.open = new Set(['cr_2']); m4.api.paint();
+      if (raw) return m4.box.innerHTML;
+      return m4.box.innerHTML.replace(/<pre[\s\S]*?<\/pre>|<code>[^<]*<\/code>|<dd>清掉舊資料夾<\/dd>|<dd>\(單子沒寫 # 目的:\)<\/dd>|沒有 set -e|刪資料夾|lin-b 複本|目{81}|清 lin-b 預覽/g, '') + '|' + m4.box.attrs['aria-label'];
+    };
+    const hEn = all('en-US'), hJa = all('ja'), hKo = all('ko'), hZh = all('fr');
+    ok(!ZHONLY.test(hEn) && !HAN.test(hEn) && !/[。、]/.test(hEn) && hEn.includes('Requests waiting for your fingerprint · 9') && hEn.includes('|Requests waiting for your fingerprint') && hEn.includes('The Claude plugin command has an option that is not allowed') && hEn.includes('Where it was rehearsed: ') && all("en", 1).includes('title="invisible character">'), 'reason: r40_consent_four_lang_en ' + (hEn.match(/\p{Script=Han}+/gu) || []).slice(0, 5).join());
+    ok(!/[單張據讀這們沒來邊從個]/.test(hJa) && hJa.includes(WS4.ja.title) && !ZHONLY.test(hKo) && !HAN.test(hKo) && hKo.includes(WS4.ko.kwSay.claude_flag) && hZh.includes('等你按指紋的單 · 9 張') && hZh.includes('在哪裡彩排:'), 'reason: r40_consent_four_lang_ja_ko ' + (hJa.match(/[單張據讀這們沒來邊從個]/g) || []).join() + (hKo.match(/\p{Script=Han}+/gu) || []).slice(0, 5).join());
+    // 頁面換語言 ⇒ 這一塊照新語言重畫(看 <html lang> 的 MutationObserver,不定時)
+    ok(cs.includes("new MutationObserver(() => { if (pickW() !== W) paint(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });") && /function paint\(\) \{\n    W = pickW\(\);/.test(cs), 'reason: r40_consent_four_lang_follow');
+    // 頭像提示的 Shift+Enter 那一句(chat-room40.js tip,產生器規則 C41b)也四語
+    const cr4 = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8');
+    ok(['Click to open its own chat; double-click (or Shift+Enter) for stats and settings', 'ダブルクリック(または Shift+Enter)でデータと設定', '두 번 클릭(또는 Shift+Enter)하면 데이터와 설정', '[(document.documentElement.lang || "").slice(0, 2)]'].every((x) => cr4.includes(x)), 'reason: r40_consent_four_lang_tip');
   }
   const long = api._one(Object.assign({}, P1, { name: 'SIGN-' + 'n'.repeat(60) + '.sh', purpose: '目'.repeat(81), hosts: ['h'.repeat(50), 'g'.repeat(30)] })), short = api._one(Object.assign({}, P1, { purpose: '目'.repeat(80) }));
   ok(long.includes('名稱超過 60 字,指紋視窗會拒收,請送件的席改短。') && long.includes('目的超過 80 字,指紋視窗會拒收') && long.includes('HOST 那一行超過 80 字') && long.includes('目'.repeat(81)) && !short.includes('超過'), 'reason: r40_consent_too_long');

@@ -612,7 +612,7 @@ k r40/r40-consent.js "len(purp) > MAX.purpose && ['purpose', MAX.purpose]" "fals
 # CK303 不是簽核單 / 讀不到(sha256 null)也畫「sha256 格式不對」(r40_consent_why)
 k r40/r40-consent.js "(p.sha256 == null && why ? '' :" "(false ? '' :"
 # CK304 張數沒算 more(超過 20 張的)(r40_consent_more)
-k r40/r40-consent.js '${L.length + ST.more} 張</h3>' '${L.length} 張</h3>'
+k r40/r40-consent.js '${esc(W.count(L.length + ST.more))}</h3>' '${esc(W.count(L.length))}</h3>'
 # CK305 consent.done 來了不拿掉那張(r40_consent_done_drops)
 k r40/r40-consent.js "const L = ST.list.filter((p) => String(p.id) !== id);" "const L = ST.list.filter((p) => String(p.id) !== id + 'x');"
 # CK306 aibd 給了 too_long(指紋視窗量的)還自己量(r40_consent_too_long_from_aibd)
@@ -767,6 +767,22 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.exists = e && e.code === 'librar
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (v === S.exists) take('brain_lib_use', S.exists);" "if (true) take('brain_lib_use', S.exists);"
 # CK381 confirm none 時「回到預設」旁沒有說這台沒有本人確認方式(afb95 附錄 3;r41_brainlib_afb95_fields)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.st.confirm === 'none' ?" "false ?"
+# CK382 簽核單欄不看 <html lang>,永遠繁中(R22;r40_consent_four_lang_en)
+k r40/r40-consent.js "return WS[L] || WS[L.slice(0, 2)] || WZ;" "return WZ;"
+# CK383 en 少一個認不得的原因(鍵跟繁中對不上;r40_consent_four_lang_keys)
+k r40/r40-consent.js "claude_flag: 'The Claude plugin command" "claude_flag_: 'The Claude plugin command"
+# CK384 畫的時候不重挑語言(r40_consent_four_lang_en / _follow)
+k r40/r40-consent.js "    W = pickW(); // 照" "    W = WZ; // 照"
+# CK385 張數寫死「張」(r40_consent_four_lang_en)
+k r40/r40-consent.js '${esc(W.count(L.length + ST.more))}</h3>' '${L.length + ST.more} 張</h3>'
+# CK386 句號寫死「。」(r40_consent_four_lang_en)
+k r40/r40-consent.js '${esc(W.noText)}${esc(W.stop)}' '${esc(W.noText)}。'
+# CK387 換語言不重畫(r40_consent_four_lang_follow)
+k r40/r40-consent.js "attributeFilter: ['lang'] });" "attributeFilter: ['dir'] });"
+# CK388 看不見的字的滑過說明寫死繁中(r40_consent_four_lang_en)
+k r40/r40-consent.js 'title="${esc(W.hid)}">' 'title="看不見的字">'
+# CK389 頭像提示 Shift+Enter 那句只有繁中(C41b;r40_consent_four_lang_tip)
+k r40/chat-room40.js "Click to open its own chat; double-click" "點一下開個別對話; double-click"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
