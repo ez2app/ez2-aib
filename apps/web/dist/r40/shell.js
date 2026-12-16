@@ -11,7 +11,7 @@ copilot:same('claude-opus-5.5','claude-sonnet-5.5','claude-fable-5.2','claude-ha
 grok:[['grok-4.7','Grok 4.7'],['grok-4.6','Grok 4.6'],['grok-4.5','Grok 4.5'],['grok-4.7-build-fast','Grok 4.7 Build Fast']],
 agy:[...['Neon','Carbon','Hydrogen'].flatMap(f=>(f==='Carbon'?['High','Medium','Low']:['XHigh','High','Medium','Low']).map(l=>[`gemini-4-${f}-${l}`.toLowerCase(),`Gemini 4 ${f} (${l})`])),...['Opus','Sonnet'].flatMap(f=>['High','Medium','Low'].map(l=>[`claude-${f}-5-5-${l}`.toLowerCase(),`Claude ${f} 5.5 (${l})`]))]};
 const BN={...AIS,grok:'Grok(這台還沒登入)'};
-const modelName=(b,m)=>!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):(MODELS[b]?.find(x=>x[0]===m)?.[1]||m);
+const modelName=(b,m)=>!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:(window.r40data&&r40data.dfltName?r40data.dfltName(b):'沒有版號紀錄')):(MODELS[b]?.find(x=>x[0]===m)?.[1]||m);
 const modelOpts=a=>{const L=MODELS[a.brand]||[];return opts([...(a.model?[]:[['','沿用原本的(沒有版號紀錄)']]),...L,...(a.model&&!L.some(x=>x[0]===a.model)?[[a.model,a.model]]:[])],a.model)};
 /* 9ad07 12-15(Andy 截圖:左欄每位都寫「閒置中・沒有版號紀錄」):r40b 那句只給沒記版號的舊席。開著的席沒帶 model = 用那一家的預設,查不到名字就不寫(r40b 的列一律是模型名,沒有這句) */
 const liveModel=(b,m)=>m||(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]==='')?modelName(b,m):'';
