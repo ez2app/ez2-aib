@@ -134,6 +134,8 @@ async fn comes_back(
         seen = starts(w);
     }
     let again = &seen[n - 1];
+    // afb95 12-16: the receipt shows the argv the provider got (events keep argc / argv0 only)
+    eprintln!("ARGV {why} {}", serde_json::json!(again));
     assert_eq!(
         after(again, "--resume").as_deref(),
         Some(id),
