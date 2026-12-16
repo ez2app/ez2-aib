@@ -276,7 +276,7 @@
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; e.status = r.status; e.body = j;
-      if (c === 'pair_carried' && !again && window.r40owner && typeof window.r40owner._carried === 'function') { await window.r40owner._carried(b.type, b, ACT_WHAT[b.type] || '做這件事', j.reconfirm_act); return act(b, true); }
+      if (!again && window.r40owner && typeof window.r40owner._carried === 'function' && window.r40owner.isCarried(e)) { await window.r40owner._carried(b.type, b, ACT_WHAT[b.type] || '做這件事', j.reconfirm_act); return act(b, true); }
       throw e;
     } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
     return j;
@@ -436,7 +436,7 @@
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫
-    const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席', pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
+    const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席', pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
     // 沒開成的那一位:按一下就用同一組設定重開(9ad07 12-15 急件 b)
     document.addEventListener('click', (e) => {
       const b = e.target && e.target.closest && e.target.closest('[data-room]'); if (!b) return;

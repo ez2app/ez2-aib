@@ -424,7 +424,7 @@ k r40-stop.js 'class="box sp r40stopw"' 'class="sys r40stopw"'
 # RS217 停著的窗還說換版後每一席都要再啟動(r40_stop_dark_words)
 k r40-stop.js '這幾位沒有自己回來,按再啟動把它開回來' '換版或重開 AIB 之後,每一席都要再啟動一次,按再啟動把它開回來'
 # RS218 換版延續的配對被擋只寫 403,沒有重新確認(r40_pair_carried)
-k r40-owner.js $'if (e && e.code === \'pair_carried\' && !again)' $'if (e && e.code === \'pair_carriedx\' && !again)'
+k r40-owner.js 'catch (e) { if (isCarried(e) && !again) {' 'catch (e) { if (false && !again) {'
 # RS219 這台叫不出驗證窗也放「按指紋確認」(r40_pair_carried)
 k r40-owner.js 'if (!(st && st.reconfirm === true))' 'if (!(st))'
 # RS220 重新確認不用 aibd 給的 reconfirm_act(r40_pair_carried)
@@ -432,11 +432,15 @@ k r40-owner.js $'await ask(typeof key === \'string\' && key ? key : type);' 'awa
 # RS221 重新確認成功後沒有把剛才那個 act 再送一次(r40_pair_carried)
 k r40-owner.js 'return act(type, body, what, more, true); }' 'return {}; }'
 # RS223 新畫面開 AI 被延續配對擋下只寫 403,沒有就地重新確認(r40_pair_carried_open)
-k r40-data.js $'if (c === \'pair_carried\' && !again && window.r40owner' $'if (c === \'pair_carriedx\' && !again && window.r40owner'
+k r40-data.js 'window.r40owner.isCarried(e)) {' 'window.r40owner.isCarried({})) {'
 # RS224 一次開好幾位就問好幾次指紋(r40_pair_carried_open)
 k r40-owner.js 'const carried = (type, body, what, key) => rcP || (rcP = carried1(type, body, what, key)' 'const carried = (type, body, what, key) => (rcP = carried1(type, body, what, key)'
 # RS225 開 AI 沒開成時寫原碼,不是白話(r40_pair_carried_open)
 k r40-data.js $'finger_cancel: \'你按了取消,沒有開\'' $'finger_cancelx: \'你按了取消,沒有開\''
+# RS226 只認 pair_carried:aibd 再啟動 / 開席真的回的 carried_pair_read_and_safe_only + reconfirm_act 不走指紋(aeb5c VERIFY-r5 M;r40_pair_carried)
+k r40-owner.js $'(e.body && typeof e.body.reconfirm_act === \'string\' && !!e.body.reconfirm_act) || CARRIED.includes(e.code)' $'e.code === \'pair_carried\''
+# RS227 別的 403(例 dgrs_needs_switch)也跳「按指紋確認」(r40_pair_carried)
+k r40-owner.js '(e.status === 403 || e.status == null) && ((e.body' 'true || ((e.body'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
