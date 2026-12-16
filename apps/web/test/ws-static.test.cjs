@@ -14574,7 +14574,7 @@ lateChecks.push((async () => {
     && !/setTimeout|setInterval|sleep\(/.test(bl), 'reason: r41_brainlib_18992_fields ' + JSON.stringify([r.link, r.pvScan, r.rsSent]).slice(0, 900));
   ok(r.unv.includes('(你設定的)') && r.unv.includes('來源:你設定的 · 設定於 ') && !r.unv.includes('設定於 —') && r.unv.includes('請你本人再確認一次') && r.unv.includes('data-bl="again"') && r.unv.includes('data-bl="scan"')
     && r.vSent.includes('brain_lib_use {"path":"/Users/x/Notes"}') && r.again.includes('· 4 個大腦') && !r.again.includes('data-bl="again"')
-    && r.long.includes('路徑太長(超過 80 字),確認窗放不下，沒有改動') && r.long.includes('value="' + r.LONG + '"')
+    && r.long.includes('路徑太長,確認窗放不下，沒有改動') && !/路徑太長[^<]*\d/.test(r.long) && !/\d/.test((/window_too_long: \{[^\n]*/.exec(fs.readFileSync(path.join(__dirname, "../dist/r40/widgets/aib-brain-lib/aib-brain-lib.js"), "utf8")) || ["9"])[0]) && r.long.includes('value="' + r.LONG + '"')
     && r.ok.includes('來源:預設 · 設定於 —')
     && r.nc.includes('data-bl="reset"') && r.nc.includes('這台沒有本人確認方式') && !r.cs.includes('這台沒有本人確認方式') && r.cs.includes('這台只能用預設 ~/Ez2/Vault') && !r.cs.includes('請你本人再確認一次') && r.cs.includes('data-bl="reset"') && !r.cs.includes('data-bl="scan"') && !r.cs.includes('data-bl="make"') && !r.cs.includes('data-bl="pick"') && !r.cs.includes('data-bl="again"')
     && r.csSent.includes('brain_lib_use {"path":null}') && r.cs2.includes('已回到預設的庫') && !r.cs2.includes('data-bl="reset"')

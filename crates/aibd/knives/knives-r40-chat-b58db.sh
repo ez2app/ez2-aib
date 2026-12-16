@@ -783,6 +783,8 @@ k r40/r40-consent.js "attributeFilter: ['lang'] });" "attributeFilter: ['dir'] }
 k r40/r40-consent.js 'title="${esc(W.hid)}">' 'title="看不見的字">'
 # CK389 頭像提示 Shift+Enter 那句只有繁中(C41b;r40_consent_four_lang_tip)
 k r40/chat-room40.js "Click to open its own chat; double-click" "點一下開個別對話; double-click"
+# CK390 路徑太長的字寫死上限數字(afb95 N1:上限在 aibd,字裡不寫數;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "The path is too long for" "The path is too long (over 80 characters) for"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
