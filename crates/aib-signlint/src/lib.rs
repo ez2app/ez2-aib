@@ -604,7 +604,10 @@ fn split_list_arms(code: &str) -> Vec<(String, bool)> {
 fn case_in_end(code: &str) -> Option<usize> {
     let mut words = Vec::new();
     let mut start = None;
-    for (i, c) in code.char_indices().chain(std::iter::once((code.len(), ' '))) {
+    for (i, c) in code
+        .char_indices()
+        .chain(std::iter::once((code.len(), ' ')))
+    {
         match (c.is_whitespace(), start) {
             (true, Some(s)) => {
                 words.push((s, i));
@@ -634,6 +637,8 @@ fn mask_case_pattern(code: &str, from: usize) -> String {
     let mut depth = 0i32;
     let mut close = None;
     let mut esc = false;
+    // `code` has its quoted text masked already (lex), so a quoted `)` never ends the pattern
+    // (afb95 N1 on 94d2769882: a_quoted_paren_in_a_case_label_is_part_of_the_label)
     for (k, c) in code[start..].char_indices() {
         if esc {
             esc = false;
@@ -869,7 +874,10 @@ fn stmts_of(lines: &[Logical]) -> Vec<Stmt> {
                 parts.push((item[..e].to_owned(), item[..e].to_owned()));
                 if !item[e..].trim().is_empty() {
                     want_pattern = false;
-                    parts.push((item[e..].to_owned(), mask_case_pattern(&item, e)[e..].to_owned()));
+                    parts.push((
+                        item[e..].to_owned(),
+                        mask_case_pattern(&item, e)[e..].to_owned(),
+                    ));
                 }
             } else if first == "esac" && case_depth > 0 {
                 case_depth -= 1;
@@ -1248,9 +1256,29 @@ fn has_subst(s: &str) -> bool {
     s.contains('`') || s.match_indices("$(").any(|(i, _)| !is_arith_open(s, i))
 }
 
-/// `$((` at byte `i` (the `$`) opens arithmetic.
+/// `$((` at byte `i` (the `$`) opens arithmetic only when the `(` right after `$(` is closed by a
+/// `)` that is itself followed by `)`. Otherwise bash runs it as a command: `$((echo hi) )` and
+/// `$((curl h) | jq .)` are command substitutions (afb95 M1 on 94d2769882; bash 5.3 and 3.2).
+/// One that is never closed is taken as a command, the side that reports.
 fn is_arith_open(s: &str, i: usize) -> bool {
-    s[i + 2..].starts_with('(')
+    let inner = &s[i + 2..];
+    if !inner.starts_with('(') {
+        return false;
+    }
+    let mut open = 0i32;
+    for (k, c) in inner.char_indices() {
+        match c {
+            '(' => open += 1,
+            ')' => {
+                open -= 1;
+                if open == 0 {
+                    return inner[k + 1..].starts_with(')');
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn uses_status(s: &Stmt) -> bool {
