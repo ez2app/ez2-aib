@@ -200,7 +200,7 @@
   // aibd 收的樣子(18992 r41 7881e9ade3 q_d2b57066):v = auto / zh-TW / en / ja / ko,或 x:<名字>,整個 ≤ 64 位元組;名字 1–40 個字(照 Array.from 數)、
   //   前後沒空白、沒有控制字元 / 方向與零寬記號 / U+0020 以外的空白;add ≤ 32 筆、名字不重複、st none|draft|on、by 1–16 個 0-9a-z(可不給)。不合的不送(v 退回 auto、那一筆拿掉)
   const LANG_V = ['auto', 'zh-TW', 'en', 'ja', 'ko'];
-  const LANG_BAD = /[\u0000-\u001f\u007f-\u009f\u00a0\u061c\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u2066-\u206f\u3000\ufeff]/;
+  const LANG_BAD = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]|(?! )\p{Zs}/u; // 跟 aibd is_bad_char 同一條(afb95 N1 附錄 4)
   const langName = (n) => typeof n === 'string' && n === n.trim() && Array.from(n).length >= 1 && Array.from(n).length <= 40 && !LANG_BAD.test(n);
   const langV = (v) => typeof v === 'string' && (LANG_V.includes(v) || (v.startsWith('x:') && langName(v.slice(2)))) && Array.from(v).reduce((n, c) => { const p = c.codePointAt(0); return n + (p < 0x80 ? 1 : p < 0x800 ? 2 : p < 0x10000 ? 3 : 4); }, 0) <= 64; // UTF-8 位元組
   /** 只留 aibd 收的欄位(v、add 的 n / st / by),照 aibd 的上限 */

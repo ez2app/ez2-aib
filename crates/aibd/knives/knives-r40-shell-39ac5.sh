@@ -697,6 +697,10 @@ k r40-flow-talk.js 'if (te > Date.now()) until = hard = Math.min(te, Date.now() 
 k r40-i18n.js ',.askt,.askq,' ',.askt,'
 # RS345 本人驗證窗根沒標 data-no-t(afb95 M1;r41_i18n_owner_decision_text)
 k r40-owner.js 'class="sys" data-no-t role="dialog" aria-modal="true" aria-labelledby="r40rct">' 'class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rct">'
+# RS346 簽核單欄(#r40cs)的全文也換(afb95 M1 附錄 4;r41_i18n_owner_decision_text)
+k r40-i18n.js ',.r40cs,#r40cs,' ',.r40cs,'
+# RS347 語言名字的隱形字只擋一部分(U+00AD 等過得去;afb95 N1;r40_lang_limits)
+k r40-data.js 'const LANG_BAD = /[\p{Cc}\p{Cf}' 'const LANG_BAD = /[\p{Cc}'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

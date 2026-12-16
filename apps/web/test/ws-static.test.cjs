@@ -15005,7 +15005,7 @@ lateChecks.push((async () => {
   { const SK = ((src.match(/const SKIP = '([^']*)'/) || [])[1] || '').split(',');
     ok(['#fpcbox', '#over .sys', '[data-no-t]', '.msg .body', '[contenteditable="true"]'].every((q) => SK.includes(q)), 'reason: r41_i18n_skip_owner_windows ' + SK.join(','));
     // afb95 M1:本人拿來做決定的字整塊不換(待決 / 要你決定的卡、簽核單欄、流程頁討論與草稿;驗證窗根標 data-no-t)。放一行剛好等於表裡鍵的字,換 en 後仍是中文
-    const dec = ['.dqbox', '.dq', '.dw', '.askt', '.askq', '.r40cs', '.schat', '.ssum', '.sdl', '[data-no-t]'].map((q) => { const x = E.el('完全權限', { sel: [q] }); E.X._pass(x.firstChild, 0); return x.firstChild.nodeValue; });
+    const dec = ['.dqbox', '.dq', '.dw', '.askt', '.askq', '.r40cs', '#r40cs', '.schat', '.ssum', '.sdl', '[data-no-t]'].map((q) => { const x = E.el('完全權限', { sel: [q] }); E.X._pass(x.firstChild, 0); return x.firstChild.nodeValue; });
     const ctl = E.el('完全權限'); E.X._pass(ctl.firstChild, 0); const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
     ok(dec.every((v) => v === '完全權限') && ctl.firstChild.nodeValue === 'Full permission' && (ow.match(/class="sys" data-no-t role="dialog"/g) || []).length === 2, 'reason: r41_i18n_owner_decision_text ' + JSON.stringify(dec)); }
   // 效能:中文時不掛觀察器(只看 lang);換成 en 才掛、同一幀合併(requestAnimationFrame)一次做;換回中文拔掉
@@ -15226,6 +15226,7 @@ lateChecks.push((async () => {
     ok(P({ v: 'zh-tw', add: [] }) === '{"v":"auto","add":[]}' && P({ v: 'x:Klingon', add: [{ n: 'Klingon', st: 'on', by: 'ab12c' }] }) === '{"v":"x:Klingon","add":[{"n":"Klingon","st":"on","by":"ab12c"}]}'
       && JSON.parse(P({ v: 'x:' + '語'.repeat(21) })).v === 'auto' && JSON.parse(P({ v: 'x:' + '語'.repeat(20) })).v === 'x:' + '語'.repeat(20)
       && P({ v: 'en', add: [{ n: ' Kl' }, { n: 'A' + zw }, { n: 'B' + nb + 'C' }, { n: 'x'.repeat(41) }, { n: 'ok', st: 'bad', by: 'AB' }, { n: 'ok' }] }) === '{"v":"en","add":[{"n":"ok","st":"none"}]}'
+      && [0xad, 0x34f, 0x600, 0x115f, 0x17b4, 0x180b, 0x2800, 0x3164, 0xfe0f, 0xffa0, 0xfff9, 0xe0001, 0xe0100, 0xe000, 0x1d173].every((c) => JSON.parse(P({ v: 'x:A' + String.fromCodePoint(c) + 'B' })).v === 'auto') && JSON.parse(P({ v: 'x:語é Tiếng Việt' })).v === 'x:語é Tiếng Việt'
       && JSON.parse(P({ v: 'en', add: Array.from({ length: 40 }, (_, i) => ({ n: 'n' + i })) })).add.length === 32 && JSON.parse(P({ v: 'en', add: [{ n: '😀'.repeat(40) }] })).add.length === 1, 'reason: r40_lang_limits'); }
   // 有 capabilities.prefs 這張單、上面沒有 lang ⇒ 不去試(只留在這一頁)
   { const x = mk({ value: { v: 'en', add: [] }, revision: 3 }); x.R._ver = { capabilities: { prefs: ['pins_ai'] } }; await x.R._langLoad();

@@ -261,7 +261,7 @@
   }
   /** 給外面用:照現在的 <html lang> 換一句(前後空白照留);不在表裡就原樣 */
   function t(s) { const i = lg(); if (i < 0 || typeof s !== 'string') return s; const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s); const o = m[2] ? one(m[2], i) : null; return o == null ? s : m[1] + o + m[3]; }
-  const SKIP = 'script,style,code,pre,[contenteditable=""],[contenteditable="true"],[data-no-t],.msg .body,.msg .btx,.msg-pv,.msg-det-in,.gz-mtx,#fpcbox,#over .sys,[data-r40v],.dqbox,.dq,.dw,.askt,.askq,.r40cs,.schat,.ssum,.sdl';
+  const SKIP = 'script,style,code,pre,[contenteditable=""],[contenteditable="true"],[data-no-t],.msg .body,.msg .btx,.msg-pv,.msg-det-in,.gz-mtx,#fpcbox,#over .sys,[data-r40v],.dqbox,.dq,.dw,.askt,.askq,.r40cs,#r40cs,.schat,.ssum,.sdl';
   //   #fpcbox、#over .sys、[data-r40v]:指紋 / 本人驗證窗,字以系統視窗為準;.dqbox .dq .dw .askt .askq:待決 / 要你決定的卡;.r40cs:簽核單欄;
   //   .schat .ssum .sdl:流程頁的討論、結論、草稿。這些是本人拿來做決定的字(aibd / 席寫的),整塊不換(afb95 M1)
   const ATTRS = ['title', 'placeholder', 'aria-label'];
