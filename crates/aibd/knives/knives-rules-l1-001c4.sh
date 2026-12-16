@@ -9,13 +9,12 @@
 set -u
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 KNIFE_MISS=
-miss() { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1" >&2; }
 ks() { python3 -I scripts/knife.py "$1" "$2" "$3" --expect-fail a_seat_follows_the_l1_switch_as_it_is_now \
-  -- cargo test -p aibd --locked --test rules_l1 a_seat_follows_the_l1_switch_as_it_is_now || miss "$4"; }
+  -- cargo test -p aibd --locked --test rules_l1 a_seat_follows_the_l1_switch_as_it_is_now || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $4" >&2; }; }
 kc() { python3 -I scripts/knife.py crates/aib-sys/src/background.rs "$1" "$2" --expect-fail a_child_started_low_runs_at_nice_ten_and_one_without_does_not \
-  -- cargo test -p aib-sys --locked --lib a_child_started_low_runs_at_nice_ten_and_one_without_does_not || miss "$3"; }
+  -- cargo test -p aib-sys --locked --lib a_child_started_low_runs_at_nice_ten_and_one_without_does_not || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $3" >&2; }; }
 kr() { python3 -I scripts/knife.py crates/aibd/src/rules.rs "$1" "$2" --expect-fail "$3" \
-  -- cargo test -p aibd --locked --lib "rules::tests::$3" || miss "$4"; }
+  -- cargo test -p aibd --locked --lib "rules::tests::$3" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $4" >&2; }; }
 # RL1 the nice level starts a seat in the background tier instead (nice stays where it was)
 kc '        Low::Nice => lower_nice,' \
    '        Low::Nice => if false { lower_nice } else { lower_background }, // knife' RL1
@@ -71,18 +70,18 @@ python3 -I scripts/knife.py crates/aib-seathook/src/main.rs \
    '    let _ = aib_sys::background::io_default_self();' \
    '    let _ = aib_sys::background::io_default_self as fn() -> bool; // knife' \
    --expect-fail sheetguard_takes_its_disk_io_back_when_its_seat_is_throttled \
-   -- cargo test -p aib-seathook --locked --test io_policy || miss RL15
+   -- cargo test -p aib-seathook --locked --test io_policy || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RL15" >&2; }
 # RL16 the nice level leaves the disk IO alone (afb95 N4)
 python3 -I scripts/knife.py crates/aib-sys/src/background.rs \
    '    let _ = unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE) };' \
    '    let _ = unsafe { setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE - IOPOL_THROTTLE) }; // knife' \
    --expect-fail sheetguard_takes_its_disk_io_back_when_its_seat_is_throttled \
-   -- cargo test -p aib-seathook --locked --test io_policy || miss RL16
+   -- cargo test -p aib-seathook --locked --test io_policy || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RL16" >&2; }
 # RL10 a user folder page or a carried pairing changes the rules
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
    '            let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;' \
    '            let rules_from_elsewhere = held_as_user_page(&page).await; // knife' \
    --expect-fail the_ai_rules_are_changed_from_the_built_in_page_in_this_pairing_only \
-   -- cargo test -p aibd --locked --lib seat_input::tests::the_ai_rules_are_changed_from_the_built_in_page_in_this_pairing_only || miss RL10
+   -- cargo test -p aibd --locked --lib seat_input::tests::the_ai_rules_are_changed_from_the_built_in_page_in_this_pairing_only || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RL10" >&2; }
 if [ -n "$KNIFE_MISS" ]; then echo "knives-rules-l1-001c4: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-rules-l1-001c4: 全咬"
