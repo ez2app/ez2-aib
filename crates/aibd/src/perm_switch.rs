@@ -120,6 +120,32 @@ pub fn change(from: &str, old: &Items, to: &str, new: &Items) -> Change {
     }
 }
 
+/// afb95 REVIEW-r41-A1-bodies M1: the change judged against the lowest of what the seat has —
+/// its mode (`seat_meta.mode`, which a lower, a failed restart or a conflict may have put below
+/// its row), what waits for its restart (`pending`), and the row it was last started with
+/// (`now`). A raise over any of them is a raise (the owner is asked), so a seat lowered or put
+/// at the lowest is never put back up without the fingerprint. With it, the base and items the
+/// window says it goes from (the first of mode, pending, now it raises over).
+pub fn change_over(
+    mode: &str,
+    now_base: &str,
+    now: &Items,
+    pending: Option<(&str, &Items)>,
+    to: &str,
+    new: &Items,
+) -> (Change, String, Items) {
+    let mode_held = crate::perm_apply::mode_items(mode);
+    let mut over: Vec<(&str, &Items)> = vec![(mode, &mode_held)];
+    over.extend(pending);
+    over.push((now_base, now));
+    for (base, held) in over {
+        if change(base, held, to, new) == Change::Raise {
+            return (Change::Raise, base.to_owned(), *held);
+        }
+    }
+    (change(now_base, now, to, new), now_base.to_owned(), *now)
+}
+
 /// The seat's five-character code (`seat_18992d04…` → `18992`).
 pub fn seat_code(seat_id: &str) -> String {
     seat_id
@@ -261,7 +287,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         )
             .into_response();
     };
-    let (mode, now, _pending, now_state, pending_state) =
+    let (mode, now, pending, now_state, pending_state) =
         match crate::perm_apply::now_of(&st, &seat_id).await {
             Ok(x) => x,
             Err(r) => return *r,
@@ -280,10 +306,14 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
             "this seat's mode is not one a switch knows",
         );
     }
-    // what the seat runs with now: the mode its row was last started in
-    let from = now_state.base.clone();
+    // what the seat runs with now, judged against the lowest of its mode, what waits and its
+    // row (afb95 M1): a seat put below its row is raised only with the owner
     let new = effective(to, &asked);
-    let ch = change(&from, &now, to, &new);
+    let waits = pending_state
+        .as_ref()
+        .map(|p| p.base.as_str())
+        .zip(pending.as_ref());
+    let (ch, from, from_items) = change_over(&mode, &now_state.base, &now, waits, to, &new);
     if ch == Change::Same && pending_state.is_none() && from == mode {
         return Json(json!({"seat_id": seat_id, "unchanged": true, "mode": to,
             "items": serde_json::from_str::<Value>(&new.json()).ok()}))
@@ -312,7 +342,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         );
     }
     if ch == Change::Raise {
-        let raised = turned_on(&now, &new);
+        let raised = turned_on(&from_items, &new);
         let who = seat_who(&st, &seat_id).await;
         let a = ask(&seat_id, &who, &idem, &from, to, &new, &raised, by.clone());
         if !fits(&a.resource) {
@@ -666,6 +696,54 @@ mod tests {
         let dgrs = Items::from_keys(gives_now("dgrs"));
         assert_eq!(change("work", &work, "dgrs", &dgrs), Change::Raise);
         assert_eq!(change("dgrs", &dgrs, "work", &work), Change::Lower);
+    }
+
+    /// afb95 REVIEW-r41-A1-bodies M1: put below its row (a conflict, a lower waiting for its
+    /// restart, a failed restart), sending the row's own items back is a raise; sending what the
+    /// seat has is not (too strict the other way).
+    #[test]
+    fn a_seat_put_below_its_row_is_raised_back_only_with_the_owner() {
+        let safe = Items::from_keys(gives_now("safe"));
+        let work = Items::from_keys(gives_now("work"));
+        // after a conflict: mode safe, a lower to safe waiting, the row still work
+        let (ch, from, held) =
+            change_over("safe", "work", &work, Some(("safe", &safe)), "work", &work);
+        assert_eq!(ch, Change::Raise, "reason: conflict_raised_back_unasked");
+        assert_eq!(
+            (from.as_str(), &held),
+            ("safe", &safe),
+            "reason: window_from"
+        );
+        // the mode lowered with nothing waiting (a failed restart put it back)
+        let (ch, ..) = change_over("safe", "work", &work, None, "work", &work);
+        assert_eq!(
+            ch,
+            Change::Raise,
+            "reason: mode_lowered_raised_back_unasked"
+        );
+        // a lower waiting, the mode not yet moved
+        let (ch, ..) = change_over("work", "work", &work, Some(("safe", &safe)), "work", &work);
+        assert_eq!(
+            ch,
+            Change::Raise,
+            "reason: pending_lower_raised_back_unasked"
+        );
+        // too strict the other way: what the seat has, or less, is never a raise
+        let (ch, ..) = change_over("safe", "work", &work, Some(("safe", &safe)), "safe", &safe);
+        assert_ne!(ch, Change::Raise, "reason: lowest_asks_owner");
+        let (ch, from, _) = change_over("work", "work", &work, None, "work", &work);
+        assert_eq!(
+            (ch, from.as_str()),
+            (Change::Same, "work"),
+            "reason: same_asks_owner"
+        );
+        let (ch, from, held) = change_over("work", "safe", &safe, None, "work", &work);
+        assert_eq!(ch, Change::Raise, "reason: plain_raise_unasked");
+        assert_eq!(
+            (from.as_str(), &held),
+            ("safe", &safe),
+            "reason: plain_window_from"
+        );
     }
 
     #[test]
