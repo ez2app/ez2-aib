@@ -13566,7 +13566,7 @@ lateChecks.push((async () => {
     ok(!G2.test(cc) && !G2.test(sc) && sc.includes(':root{--gold-hi:#f3cb55;--gold-lo:#dfac2c;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold2:#f6d778;') && cc.includes(':root{--gold-arrow:#f3c64b;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold3:#c9982f;') && sc.includes('.head .tab[aria-selected=true]{background:linear-gradient(var(--gold-hi),var(--gold-lo));color:var(--gold-deep);') && cc.includes('.pull:after{content:"";position:absolute;left:50%;top:50%;border:6px solid transparent;border-bottom:7px solid var(--gold-arrow);') && cc.includes('.m-p{--mc:#e8b83a}') && read('apps/web/tools/r40-chat.mjs').includes("'C28'") && read('apps/web/tools/r40-split.mjs').includes("'S30'"), 'reason: r40_gold_vars_more'); }
   // 排程(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」⇒ 左欄、上方頁、對話框的排程格都寫「排程外掛還在開發中」,按「—」也說這句(not_built),不說「還沒接上」
   { const sj = r('shell.js'), dt = r('r40-data.js'), wd = read('apps/web/dist/r40/widgets/r40-widgets.js'), cd = r('r40-chat-data.js');
-    ok(T.sched && T.sched.why === 'not_built' && T.sched.say === '排程外掛還在開發中' && dt.includes("p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg]"), 'reason: r40_sched_not_built');
+    ok(T.sched && T.sched.why === 'not_built' && T.sched.say === '排程外掛還在開發中' && dt.includes("p.textContent = it && it.why === 'not_built' ? tr(it.say) : todoText();"), 'reason: r40_sched_not_built');
     ok(sj.includes("a==='sched'?`${r40data.todo('sched')} 排程外掛還在開發中`") && sj.includes("page:()=>pgSched(") && sj.includes("pgSched=body=>`<div class=\"page pgp\"><h2>排程</h2><p class=\"dim\">${r40data.todo('sched')} 排程外掛還在開發中</p>") && !sj.includes('排程:這個功能還沒接上') && read('apps/web/tools/r40-split.mjs').includes('"S26b"'), 'reason: r40_sched_words_shell');
     ok(wd.includes("todo('排程外掛還在開發中')") && wd.includes("const todo = (t) => { if (window.__r40Todo) window.__r40Todo(t); };") && !wd.includes('排程:讀不到') && cd.includes("p.textContent = typeof t === 'string' && t ? t : '這個功能還沒接上';"), 'reason: r40_sched_words_chat'); }
   ok([...(js + dat).matchAll(/r40data\.todo\('([^']+)'\)|data-todo="([a-z.]+)"/g)].map((m) => m[1] || m[2]).every((k) => T[k]), 'reason: r40_todo_unknown_key');
@@ -13627,7 +13627,7 @@ lateChecks.push((async () => {
     ok(sh.includes("A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(") && !/A:\(real\?D\.people:NEWP\)/.test(sh), 'reason: r40_newuser_real_personas');
     ok(sh.includes("sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];") && rd.includes("o.st = 'bad'; o.err =") && rd.includes("S.open.splice(i, 1); openAll([a]);"), 'reason: r40_open_fail_retry');
     ok(!/預覽的假回覆|data-pmok>按指紋\(模擬\)/.test(sh) && sh.includes('data-todo="perm.switch"'), 'reason: r40_no_fake_words'); }
-  ok(r('shell.js').includes("e.className='nt'+(n.bad?' bad':'');") && r('r40-data.js').includes("按一下就重試'), k, true);") && /\n\.nt\.bad b:before\{background:var\(--red/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fail_card_red');
+  ok(r('shell.js').includes("e.className='nt'+(n.bad?' bad':'');") && r('r40-data.js').includes("按一下就重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }), k, true);") && /\n\.nt\.bad b:before\{background:var\(--red/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fail_card_red');
   ok(!/模擬/.test(r('shell.js')) && r('shell.js').includes("function sys(kind){if(kind==='unlock'){unlock();return}") && r('shell.js').includes('data-todo="ver.next">按指紋升級</button>'), 'reason: r40_no_simulated');
   { const sh = r('shell.js'); ok(!/示範資料:/.test(sh) && sh.includes('const LBH=[];') && ['lb.host', 'lb.ai', 'lb.skill', 'lb.gh'].every((k) => sh.includes(`r40data.todo('${k}')`) && sh.includes(`data-todo="${k}"`)) && !sh.includes('andy' + 'imkt/ez2-aib'), 'reason: r40_lb_panels_not_fake'); }
   { const sh = r('shell.js'), dt = r('r40-data.js'); ok(sh.includes('const JOBS=[];') && sh.includes('const DEMO={site:[],file:[],bak:[],use:[]};') && !/門市官網|報價單範本|網站每日備份/.test(sh) && !/示範內容|\(示範\)|字的大小是示範|譯文是示範|這是預覽:不會真的翻|示範估計/.test(sh) && ['sched', 'plug.page', 'theme.more', 'lang.add'].every((k) => sh.includes(`r40data.todo('${k}')`) && dt.includes(`'${k}': {`) || k === 'sched' && sh.includes("r40data.todo('sched')") && dt.includes('sched: {')) && (sh.match(/data-todo="theme\.more"/g) || []).length === 6 && sh.includes('<button class="tile" data-todo="lang.add" data-lgadd=') && sh.includes('<button class="s g" data-todo="lang.add">新增</button>'), 'reason: r40_shell_demo_not_fake'); }
@@ -13695,7 +13695,7 @@ lateChecks.push((async () => {
     ok(p1 === 2 && x.posted.every((c) => c === 'bbbbb') && x.T[0] === null, 'reason: r40_reload_restores_room ' + JSON.stringify(x.posted));
     x = run('{"tab":"nope","room":"zzzzz"}', op); x.T[0] && x.T[0]();
     ok(x.box.S.tab === 'proj' && x.posted.length === 0 && x.T[0] === null, 'reason: r40_reload_bad_saved_ignored'); }
-  ok(r('shell.js').includes('data-lbtg data-todo="plug.list"></button>') && r('shell.js').includes('const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">') && r('r40-data.js').includes("'plug.list': {") && /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\n    const lg = /.test(r('r40-data.js')) && r('r40-data.js').includes("const box = document.body;\n    if (!box) return;\n    const p = document.createElement('div');\n    p.className = 'r40-todo-say';") && /\n\.r40-todo-say\{position:fixed;/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_todo_click_blocks_shell');
+  ok(r('shell.js').includes('data-lbtg data-todo="plug.list"></button>') && r('shell.js').includes('const lbAdd=t=>`<button type="button" class="add" data-todo="plug.list">') && r('r40-data.js').includes("'plug.list': {") && /e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\n    \/\/ 放 body/.test(r('r40-data.js')) && r('r40-data.js').includes("const box = document.body;\n    if (!box) return;\n    const p = document.createElement('div');\n    p.className = 'r40-todo-say';") && /\n\.r40-todo-say\{position:fixed;/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_todo_click_blocks_shell');
   // 分類夾接 AIB(r40-fold.js):純函式在 vm 裡實跑,一種改法一筆 folder_*
   {
     const fsrc = r('r40-fold.js');
@@ -13862,16 +13862,16 @@ lateChecks.push((async () => {
         const out = await Promise.race([Promise.all(ps), new Promise((ok) => setTimeout(() => ok('hang'), 300))]);
         const rd = r('r40-data.js');
         ok(Array.isArray(out) && out.map((x) => x.seat_id).join() === 'seat_k1,seat_k2' && calls.filter((p) => p === '/api/v1/pair/reconfirm').length === 1
-          && rd.includes("if (!again && window.r40owner && typeof window.r40owner._carried === 'function' && window.r40owner.isCarried(e)) { await window.r40owner._carried(b.type, b, ACT_WHAT[b.type] || '做這件事', j.reconfirm_act); return act(b, true); }")
+          && rd.includes("if (!again && window.r40owner && typeof window.r40owner._carried === 'function' && window.r40owner.isCarried(e)) { await window.r40owner._carried(b.type, b, (ACT_WHAT[b.type] ? tr(ACT_WHAT[b.type]) : tr('做這件事')), j.reconfirm_act); return act(b, true); }")
           && rd.includes("pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開'"), 'reason: r40_pair_carried_open ' + JSON.stringify([out, calls])); }
       // aeb5c VERIFY-r5 r2 Low:延續配對擋下的開 AI,重試前要先重新配對;其他原因照舊「按一下就重試」
       { const rd = r('r40-data.js'), m = /const CARRY_RE = (\/.+\/);/.exec(rd), re = m && vm.runInNewContext(m[1]);
         ok(!!re && ['pair_carried', 'carried_pair_read_and_safe_only', 'carried_pair_safe_seats_only', 'reconfirm_failed'].every((c) => re.test(c)) && !['finger_cancel', 'persona_missing', 'xpair_carried'].some((c) => re.test(c))
-          && rd.includes("(CARRY_RE.test(o.err) ? '。重新配對後,再在左邊那一位上按一下重試' : '。在左邊那一位上按一下就重試')"), 'reason: r40_open_carried_retry'); }
+          && rd.includes("CARRY_RE.test(o.err) ? tr('{w}。重新配對後,再在左邊那一位上按一下重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }) : tr('{w}。在左邊那一位上按一下就重試',"), 'reason: r40_open_carried_retry'); }
       // 9ad07 12-16:AI 頁「開 AI」選了停著的舊席(stop_unconfirmed 也算)⇒ 走再啟動,照真的結果寫;不直接說開好了
       { const rd = r('r40-data.js');
         ok(rd.includes("const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');")
-          && rd.includes("const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw") && rd.includes('let rsq = Promise.resolve();') && rd.includes("if (r.wait) notify(o.n + ' 已送出再啟動', r.wait, k); else notify(o.n + ' 開好了', '可以開始派工', k);"), 'reason: r40_open_stopped_hooks');
+          && rd.includes("const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw") && rd.includes('let rsq = Promise.resolve();') && rd.includes("if (r.wait) notify(tr('{n} 已送出再啟動', { n: o.n }), r.wait, k); else notify(tr('{n} 開好了', { n: o.n }), tr('可以開始派工'), k);"), 'reason: r40_open_stopped_hooks');
         // aeb5c L3:一起開啟好幾位停著的，下一位等前一位「送出去」就送，不等它開起來(實跑 rsGo;r40stop.go 的 sent 在送出後叫)
         lateChecks.push((async () => { const i = rd.indexOf('const rsGo = '), src = rd.slice(i, rd.indexOf('\n', i)), log = [], t0 = Date.now();
           const window = { r40stop: { go: (id, sent) => new Promise((ok) => { log.push(id + '@' + Math.round((Date.now() - t0) / 10)); setTimeout(() => { if (sent) sent(); }, 20); setTimeout(() => ok({ kind: 'up', id }), 300); }) } };
@@ -14056,7 +14056,7 @@ lateChecks.push((async () => {
           const openAct = new Function('act', src + '\nreturn openAct;')(act); let err = ''; await openAct(body).catch((e) => { err = e.code; }); return { sent: sent.map((b) => 'project_uid' in b), err }; };
         const B = { type: 'seat_open', project_uid: 'proj:a' }, R = await Promise.all([run('project_uid', B), run('project_unknown', B), run('body', B), run('x500', B), run('', B), run('body', { type: 'seat_open' })]);
         ok(i > 0 && JSON.stringify(R) === '[{"sent":[true,false],"err":""},{"sent":[true,false],"err":""},{"sent":[true,false],"err":""},{"sent":[true],"err":"x500"},{"sent":[true],"err":""},{"sent":[false],"err":"body"}]' && dat.includes('          : openAct(Object.assign({ type: \'seat_open\''), 'reason: r40_open_project_uid_retry ' + JSON.stringify(R)); })());
-      ok(dat.includes("S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();") && dat.includes("c === 'plugin_off' ? '新增專案要先到左下「外掛」打開「AI 開發流程」'") && !dat.includes("console.warn('r40: 專案沒建成'"), 'reason: r40_new_project_fail_said');
+      ok(dat.includes("S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();") && dat.includes("c === 'plugin_off' ? tr('新增專案要先到左下「外掛」打開「AI 開發流程」')") && !dat.includes("console.warn('r40: 專案沒建成'"), 'reason: r40_new_project_fail_said');
       const shT = r('shell.js');
       ok(shT.includes("PLG.filter(p=>p.id!=='ai'&&(p.id==='proj'||plOn(p))&&TBI[p.id]?.top)") && shT.includes("p.id==='proj'?'':TBI[p.id].by"), 'reason: r40_proj_tab_without_plugin');
       ok(shT.includes("P:real?[...(r40data.flowOn&&!r40data.flowOn()?[]:[{id:'aiflow',t:AF.t,...r40data.flowRow()}]),"), 'reason: r40_flow_row_only_when_on');
@@ -14962,9 +14962,12 @@ lateChecks.push((async () => {
 lateChecks.push((async () => {
   const rd = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
   const CJK = /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]/;
-  const left = (src) => { const out = []; let inTR = false; src.split('\n').forEach((L, i) => {
-    if (/^\s*const TR = \{/.test(L)) inTR = true;
-    if (inTR) { if (/^\s*\};\s*$/.test(L)) inTR = false; return; }
+  //   四語表 / 整塊不給人看的表(標「R22:四語表」「R22:整塊不給人看」)跳過;多行註解跳過
+  const left = (src) => { const out = []; let blk = false, cm = false; src.split('\n').forEach((L, i) => {
+    if (blk) { if (/^\s*\};?\s*$/.test(L)) blk = false; return; }
+    if (cm) { if (L.includes('*/')) cm = false; return; }
+    if (/^\s*const TR = \{/.test(L) || L.includes('R22:四語表') || L.includes('R22:整塊不給人看')) { if (!/\};?\s*(\/\/.*)?$/.test(L)) blk = true; return; }
+    if (/^\s*\/\*/.test(L) && !L.includes('*/')) { cm = true; return; }
     if (/^\s*(\/\/|\/\*|\*)/.test(L) || L.includes('R22:值是 tr 的鍵') || L.includes('R22:鍵在 ')) return;
     const s = L.replace(/(?<![.\w])tr\((['"])(?:\\.|(?!\1).)*\1/g, 'tr(X').replace(/\s\/\/\s.*$/, '').replace(/\/\*.*?\*\//g, '');
     if (CJK.test(s)) out.push(i + 1); }); return out; };
@@ -14981,13 +14984,16 @@ lateChecks.push((async () => {
     ['r40-model.js', 'r40model', []],
     ['r40-perm.js', 'r40perm', PI.flatMap((x) => [x[1], x[2]])],
     ['r40-flow-talk.js', 'r40talk', lit(fj, /r40talk\.tr\('((?:\\.|[^'\\])*)'/g)],
-    ['r40-data.js', 'r40data', [...lit(sh, /r40data\.tr\('((?:\\.|[^'\\])*)'/g), ...lit(rd('r40-model.js'), /r40data\.tr\('((?:\\.|[^'\\])*)'/g)]],
+    ['r40-data.js', 'r40data', [...lit(sh, /r40data\.tr\('((?:\\.|[^'\\])*)'/g), ...lit(rd('r40-model.js'), /r40data\.tr\('((?:\\.|[^'\\])*)'/g), '大項', '小項', '任務']],
+    ['r40-owner.js', 'r40owner', []],
   ];
   const B = {};
   for (const [f, g, extra] of F) {
     const src = rd(f), b = load(f), TR = b.window[g] && b.window[g]._TR; B[g] = b;
-    if (f !== 'r40-data.js') { const L = left(src); ok(!L.length, 'reason: r40_r22_no_bare_chinese ' + f + ' 第 ' + L.join('、') + ' 行'); }
-    const keys = [...new Set([...keysOf(src), ...extra])], miss = [], ph = [];
+    const L = left(src); ok(!L.length, 'reason: r40_r22_no_bare_chinese ' + f + ' 第 ' + L.join('、') + ' 行');
+    // 還沒接上的表只有 not_built 那幾句給人看(r40-data)
+    const nb = g === 'r40data' ? Object.values(b.window.r40data.TODO).filter((x) => x.why === 'not_built').map((x) => x.say) : [];
+    const keys = [...new Set([...keysOf(src), ...extra, ...nb])], miss = [], ph = [];
     ok(TR && keys.length > 5, 'reason: r40_r22_table ' + f + ' ' + keys.length);
     for (const k of keys) for (const lg of ['en', 'ja', 'ko']) {
       const v = TR && TR[lg] && TR[lg][k];
@@ -15014,6 +15020,15 @@ lateChecks.push((async () => {
     && ph.includes('>권한<') && ph.includes('대화, 다른 AI 부르기') && ph.includes('고위험') && !CJK.test(ph.replace(/甲/g, '').replace(/[\uac00-\ud7af]/g, '').replace(/·|‹|…|「|」/g, '')), 'reason: r40_r22_switches_lang ' + ph.slice(0, 300));
   // 「你」在畫的時候換(資料裡留 '你' 認自己);開討論照頁面語言告訴 aibd
   ok(fj.includes("el('small','',(demo.real&&a==='你'?r40talk.tr('你'):a)+' · '+h)") && rd('r40-flow-talk.js').includes('{ project: d.pid, members: m, lang: talkLang() }') && T.tr('你') === 'あなた', 'reason: r40_r22_flow_you_and_talk_lang');
+  // 本人驗證窗、外框的通知與「還沒接上」(Andy「其他強力推」,9ad07 12-17)
+  { const O = B.r40owner.window.r40owner, tk = Object.keys(D.TODO)[0];
+    lang(B.r40owner, 'en'); const e1 = O.said({ code: 'finger_cancel' });
+    lang(B.r40owner, 'ko'); const k1 = O.said({ code: 'finger_denied' });
+    lang(B.r40owner, 'zh-TW'); const z1 = O.said({ code: 'finger_cancel' });
+    lang(B.r40data, 'ja'); const j1 = D.todo(tk);
+    lang(B.r40data, 'zh-TW'); const z2 = D.todo(tk);
+    ok(e1 === 'You pressed Cancel, so nothing was changed.' && k1.startsWith('확인 창에서 거부') && z1 === '你按了取消,所以什麼都沒改。' && j1.includes('title="この機能はまだつながっていません"') && z2.includes('title="這個功能還沒接上"')
+      && rd('r40-owner.js').includes("${esc(tr('{h}:確認是你本人', { h: isWin() ? 'Windows Hello' : 'Touch ID' }))}") && rd('r40-data.js').includes("notify(tr('{n} 開好了', { n: o.n }), tr('可以開始派工'), k)"), 'reason: r40_r22_owner_and_notices ' + e1 + ' ' + j1); }
   lang(B.r40talk, 'zh-TW'); lang(B.r40perm, 'zh-TW');
   ok(T._conv.sum([{ state: 'open', source: 'ai_suggest', text: 'x' }])[0] === 'AI 的建議:x' && P._html({ code: 'ab12c', n: '甲' }).includes('>權限<'), 'reason: r40_r22_zh_unchanged');
 })());
