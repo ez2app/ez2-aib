@@ -66,7 +66,7 @@ rm_ '            .map(kind_of_tool)' \
 rm_ '            if let Some(from) = since {' \
     '            if let Some(from) = since.or(Some(0)) {' \
     a_row_has_codes_and_times_never_a_tool_or_its_input
-# ZR14 a restart puts back a move older than a day (red on n 4)
+# ZR14 a restart puts back a move older than a day (red on old_seat_put_back: push() trims the move itself)
 rm_ '            if now - at > HISTORY_S {' \
     '            if now - at > HISTORY_S && false {' \
     a_restart_puts_back_the_states_only_and_archive_forgets

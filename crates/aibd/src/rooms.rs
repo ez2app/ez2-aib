@@ -629,6 +629,7 @@ mod tests {
         let n = b.replay(
             &[
                 ev(seat, "busy", "2026-12-14T12:00:00.000Z"),
+                ev("seat_rooms_t9", "busy", "2026-12-14T12:00:00.000Z"),
                 ev(seat, "busy", "2026-12-16T10:00:00.000Z"),
                 ev(seat, "busy", "2026-12-16T10:01:00.000Z"),
                 ev(seat, "decide", "2026-12-16T10:02:00.000Z"),
@@ -640,6 +641,11 @@ mod tests {
         assert_eq!(n, 4);
         let got: Vec<&str> = rooms(&b, seat).iter().map(|m| m.1).collect();
         assert_eq!(got, ["think", "you", "wait", "idle"]);
+        // a seat heard of only more than a day ago is not on the board
+        assert!(
+            b.lock().get("seat_rooms_t9").is_none(),
+            "reason: old_seat_put_back"
+        );
         // two states in one second put back as one move, and counted as one
         let n = b.replay(
             &[
