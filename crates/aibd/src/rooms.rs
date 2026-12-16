@@ -162,9 +162,17 @@ impl Seat {
         self.push(at, room, now);
     }
 
+    /// A move in the same second as the last one takes its place (a room held for no time is
+    /// no stay: idle → think → idle in one second, seen at a seat's start, is one idle); when
+    /// the one before is then already this room, there is no move at all.
     fn push(&mut self, at: i64, room: &'static str, now: i64) {
-        self.moves
-            .push_back((at, crate::sessions::rfc3339_of_unix(at), room));
+        if self.moves.back().is_some_and(|m| m.0 == at) {
+            self.moves.pop_back();
+        }
+        if self.moves.back().map(|m| m.2) != Some(room) {
+            self.moves
+                .push_back((at, crate::sessions::rfc3339_of_unix(at), room));
+        }
         while self.moves.len() > HISTORY_MAX
             || self.moves.front().is_some_and(|m| now - m.0 > HISTORY_S)
         {
@@ -262,7 +270,6 @@ impl Board {
     pub fn replay(&self, events: &[aib_store::StoredEvent], now: i64) -> usize {
         let mut g = self.lock();
         g.clear();
-        let mut n = 0;
         for e in events {
             let (Some(seat), Some(state)) = (
                 e.payload.get("seat_id").and_then(Value::as_str),
@@ -278,12 +285,10 @@ impl Board {
             }
             let room = room_of_state(state);
             let s = g.entry(seat.to_owned()).or_default();
-            if s.moves.back().map(|m| m.2) != Some(room) {
-                s.push(at, room, now);
-                n += 1;
-            }
+            s.push(at, room, now);
         }
-        n
+        // the moves kept (two in one second are one)
+        g.values().map(|s| s.moves.len()).sum()
     }
 
     /// Every seat's row for `/now`: `room`, `kind`, `room_since`, `reviewer`, `err`, and with
@@ -481,6 +486,51 @@ mod tests {
     }
 
     #[test]
+    fn moves_in_one_second_are_one_move() {
+        // 39ac5 12-16: a seat opened at 2026-12-15T22:34:35Z showed idle → think → idle, all
+        // at 22:34:35.000Z
+        let t = 1_797_374_075;
+        assert_eq!(
+            crate::sessions::rfc3339_of_unix(t),
+            "2026-12-15T22:34:35.000Z"
+        );
+        let b = Board::default();
+        let seat = "seat_rooms_t7";
+        b.started(seat, t - 1);
+        b.heard(seat, &assistant(&["Bash"]), t);
+        b.heard(
+            seat,
+            &serde_json::to_vec(&json!({"type": "result"})).unwrap(),
+            t,
+        );
+        assert_eq!(
+            rooms(&b, seat),
+            [(t - 1, "idle")],
+            "reason: same_second_kept"
+        );
+        // the one before is another room: the last in the second stays, at that second
+        b.heard(seat, &assistant(&["Bash"]), t + 1);
+        b.heard(seat, &assistant(&["Edit"]), t + 1);
+        assert_eq!(
+            rooms(&b, seat),
+            [(t - 1, "idle"), (t + 1, "code")],
+            "reason: last_in_second_lost"
+        );
+        // a second later is a move
+        b.heard(seat, &assistant(&["Bash"]), t + 2);
+        assert_eq!(
+            rooms(&b, seat),
+            [(t - 1, "idle"), (t + 1, "code"), (t + 2, "run")],
+            "reason: next_second_merged"
+        );
+        // at a seat's very start too: the history is the last room of the first second
+        let first = "seat_rooms_t8";
+        b.started(first, t);
+        b.heard(first, &assistant(&["Bash"]), t);
+        assert_eq!(rooms(&b, first), [(t, "run")], "reason: start_second_kept");
+    }
+
+    #[test]
     fn the_history_keeps_a_day_and_a_thousand_moves() {
         let b = Board::default();
         let seat = "seat_rooms_t2";
@@ -592,6 +642,17 @@ mod tests {
         assert_eq!(n, 4);
         let got: Vec<&str> = rooms(&b, seat).iter().map(|m| m.1).collect();
         assert_eq!(got, ["think", "you", "wait", "idle"]);
+        // two states in one second put back as one move, and counted as one
+        let n = b.replay(
+            &[
+                ev(seat, "busy", "2026-12-16T10:00:00.000Z"),
+                ev(seat, "clear", "2026-12-16T10:05:00.000Z"),
+                ev(seat, "busy", "2026-12-16T10:05:00.000Z"),
+            ],
+            now,
+        );
+        assert_eq!(n, 1, "reason: replay_same_second_counted");
+        assert_eq!(rooms(&b, seat).len(), 1, "reason: replay_same_second_kept");
         b.forget(seat);
         assert!(b.lock().get(seat).is_none());
     }

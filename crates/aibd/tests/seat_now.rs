@@ -231,14 +231,15 @@ async fn the_rooms_say_codes_and_times_never_a_tool_or_its_input() {
     let busy = r#"{"type":"seat_now","item":"x","done":1,"total":2,"state":"busy"}"#;
     let r = d.call("POST", "/api/v1/act", Some(&tok), Some(busy)).await;
     assert_eq!(r.code, 200, "{}", r.body);
-    // a stand-in of the seat's own stdout: an MCP tool and a shell command
-    let now = aibd::rooms::now_unix();
+    // a stand-in of the seat's own stdout: an MCP tool and a shell command, a second apart
+    // and after the line's second (moves in one second are one move)
+    let now = aibd::rooms::now_unix() + 1;
     let mcp = serde_json::json!({"type": "assistant", "message": {"content": [
         {"type": "tool_use", "name": "mcp__secret_server__x", "input": {"q": "look-for-the-key"}}]}});
     aibd::rooms::board().heard(seat, mcp.to_string().as_bytes(), now);
     let bash = serde_json::json!({"type": "assistant", "message": {"content": [
         {"type": "tool_use", "name": "Bash", "input": {"command": "cat ~/.very-secret-file"}}]}});
-    aibd::rooms::board().heard(seat, bash.to_string().as_bytes(), now);
+    aibd::rooms::board().heard(seat, bash.to_string().as_bytes(), now + 1);
 
     let r = d
         .call(

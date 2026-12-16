@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# ZR1–ZR16 (DESIGN-ai-rooms-18992-1215 r0 + r1; afb95 REVIEW-ai-rooms-r1, no M): which room each
+# ZR1–ZR20 (DESIGN-ai-rooms-18992-1215 r0 + r1; afb95 REVIEW-ai-rooms-r1, no M; ZR17–20 39ac5 12-16
+# idle → think → idle in one second): which room each
 # seat is in, from the kind of its tool only; the room's five rules in order; a move recorded
 # only when the room changes, a day and a thousand at most; err codes set and cleared; no tool
 # name, input or MCP server name in /now; a seat token reads none of it; a query /now does not
@@ -75,3 +76,19 @@ e2e seat_now.rs '#[serde(deny_unknown_fields)]' \
 # ZR16 a seat token reads /now (red on seat_reads_rooms)
 e2e guard.rs '            || (path == ACT && *req.method() == Method::POST);' \
     '            || (path == ACT && *req.method() == Method::POST) || path == NOW;'
+# ZR17 a move in the same second as the last is kept beside it (red on same_second_kept)
+rm_ '        if self.moves.back().is_some_and(|m| m.0 == at) {' \
+    '        if self.moves.back().is_some_and(|m| m.0 == at && false) {' \
+    moves_in_one_second_are_one_move
+# ZR18 the room before the one replaced is pushed again (red on same_second_kept)
+rm_ '        if self.moves.back().map(|m| m.2) != Some(room) {' \
+    '        if self.moves.back().map(|m| m.2) != Some(room) || at >= 0 {' \
+    moves_in_one_second_are_one_move
+# ZR19 a move a second later replaces the last (red on next_second_merged)
+rm_ '        if self.moves.back().is_some_and(|m| m.0 == at) {' \
+    '        if self.moves.back().is_some_and(|m| m.0 <= at) {' \
+    moves_in_one_second_are_one_move
+# ZR20 a replay counts a move put back in the same second (red on replay_same_second_counted)
+rm_ '        g.values().map(|s| s.moves.len()).sum()' \
+    '        g.values().map(|s| s.moves.len().max(2)).sum()' \
+    a_restart_puts_back_the_states_only_and_archive_forgets
