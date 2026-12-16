@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# HS1–HS4 (18992 12-16; 9ad07 r41 ledger #8, afb95 REVIEW-r41-plans #8): a preview connects to no
+# HS1–HS6 (18992 12-16; 9ad07 r41 ledger #8, afb95 REVIEW-r41-plans #8): a preview connects to no
 # host: its sampler does not start, its host list is empty, a host plan is refused; it never
 # falls back to this user's ssh keys. Run from the repo root; -eo pipefail like `shell: bash`.
 set -eo pipefail
@@ -20,3 +20,9 @@ hs crates/aibd/src/host_sampler.rs '        .map(|(_, cfg)| hosts_for(crate::pre
 # HS4 a preview plans a host clean over ssh (red on preview_plans_hosts)
 hs crates/aibd/src/host_clean.rs $'    if crate::preview::is_preview() {\n        return Err("preview_no_hosts");' \
    $'    if crate::preview::is_preview() && name.is_empty() {\n        return Err("preview_no_hosts");'
+# HS5 (afb95 REVIEW-r41-code N4) a preview pushes a branch with this user's ssh keys (red on preview_pushes repo_push)
+hs crates/aibd/src/repo_push.rs $'    if crate::preview::is_preview() {\n        return refuse(&no(StatusCode::FORBIDDEN, "preview_no_push"));' \
+   $'    if crate::preview::is_preview() && by.is_empty() {\n        return refuse(&no(StatusCode::FORBIDDEN, "preview_no_push"));'
+# HS6 (N4) a preview opens a pull request with this user's token (red on preview_pushes pr_open)
+hs crates/aibd/src/pr_open.rs $'    if crate::preview::is_preview() {\n        return refuse(&no(StatusCode::FORBIDDEN, "preview_no_push"));' \
+   $'    if crate::preview::is_preview() && by.is_empty() {\n        return refuse(&no(StatusCode::FORBIDDEN, "preview_no_push"));'

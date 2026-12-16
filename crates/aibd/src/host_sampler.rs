@@ -902,6 +902,20 @@ mod tests {
             )),
             "reason: preview_plans_hosts"
         );
+        // afb95 REVIEW-r41-code N4: repo_push (ssh with no key named) and pr_open refuse too
+        for (file, src) in [
+            ("repo_push", include_str!("repo_push.rs")),
+            ("pr_open", include_str!("pr_open.rs")),
+        ] {
+            let src = src.replace("\r\n", "\n");
+            assert!(
+                src.contains(concat!(
+                    "    if crate::preview::",
+                    "is_preview() {\n        return refuse(&no(StatusCode::FORBIDDEN, \"preview_no_push\"));"
+                )),
+                "reason: preview_pushes {file}"
+            );
+        }
     }
 
     fn lines(s: &str) -> Vec<String> {
