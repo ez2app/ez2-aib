@@ -275,6 +275,10 @@ js = once(js, "if(f==='brain')return [['','先不指定','']", "if(f==='brain')r
 //   格子和下拉都在那一顆旁邊標「常用」(四語走 r40data.tr,R22);usual_brain 是 null ⇒ 照舊「先不指定」、不標
 js = once(js, "brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定','']", "brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定',a.brain&&a.brain===a.b?(window.r40data&&r40data.tr?r40data.tr('常用'):'常用'):'']", 'S50');
 js = once(js, "...Object.entries(S.B).map(([k,n])=>[k,n,''])", "...Object.entries(S.B).map(([k,n])=>[k,n,a&&a.b&&k===a.b?(window.r40data&&r40data.tr?r40data.tr('常用'):'常用'):''])", 'S51');
+// S52/S53(39ac5 12-17 r41,9ad07;R22):換語系 ⇒ 外框的 <html lang> 跟著換再重畫(lgHtml),對話框、流程框收 {lg} 自己換(r40-chat-data / r40-flow-data);
+//   選的存 aibd 頁面設定 lang(r40data.langSave),不再寫 localStorage(開頁時讀一次舊的 aib.r40.lang,r40data 搬進 aibd 一次);開頁先套一次
+js = once(js, "const lgKeep=()=>{try{localStorage.setItem('aib.r40.lang',JSON.stringify(LG))}catch(e){}}", "const lgKeep=()=>{if(window.r40data&&r40data.langSave)r40data.langSave(LG)}", 'S52');
+js = once(js, "const lgSet=()=>{lgKeep();draw();lgSend()},lgSend=()=>CW?.f.contentWindow?.postMessage({lg:lgCur()},location.origin);", "const lgHtml=()=>{const c=String(lgCur()[0]);document.documentElement.lang=/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(c)?c:'zh-TW'},lgSet=()=>{lgKeep();lgHtml();draw();lgSend()},lgSend=()=>CW?.f.contentWindow?.postMessage({lg:lgCur()},location.origin);lgHtml();", 'S53');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
