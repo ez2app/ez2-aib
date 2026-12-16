@@ -129,8 +129,12 @@
   async function show() { open = true; paint(); try { await load(); } catch (e) { /* 讀不到就用上次的 */ } paint(); const b = document.querySelector('#over [data-r40go]:not([disabled]),#over [data-r40stopx]'); if (b) b.focus(); }
   function shut() { open = false; const box = document.getElementById('over'); if (box && box.querySelector('.r40stopw')) box.innerHTML = ''; }
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  // 回這一次的結果 {kind, say}(AI 頁「開 AI」選了停著的舊席也走這裡,9ad07 12-16 aeb5c Low 附帶):
+  //   清單裡沒有它 ⇒ 先讀一次;還是沒有 = 它沒停著(在跑)⇒ up
   async function go(id) {
-    const s = L.find((x) => x.id === id); if (!s || busy) return;
+    if (busy) return { kind: 'fail', say: '另一位正在再啟動,等它好了再按' };
+    let s = L.find((x) => x.id === id);
+    if (!s) { try { await load(); } catch (e) { /* 用上次的 */ } s = L.find((x) => x.id === id); if (!s) return { kind: 'up', say: '在跑' }; }
     busy = id; delete note[id]; paint(); side();
     const t0 = Date.now();
     let sid = '';
@@ -142,7 +146,7 @@
       const said = window.r40owner && window.r40owner.said(e);
       const RS = { seat_running: '這一席已經在跑了', seat_archived: '這一席已封存,不能再啟動', seat_not_found: '找不到這一席' };
       note[id] = { kind: 'fail', say: said || (e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) : '沒有再啟動:' + (RS[e && e.code] || (e && e.code) || '讀不到原因')) };
-      busy = ''; paint(); side(); return;
+      busy = ''; paint(); side(); return note[id];
     }
     busy = ''; paint(); side();
     for (const ms of [2000, 3000, 5000]) {
@@ -153,8 +157,9 @@
       note[id] = v;
       if (v.kind === 'up') { try { if (typeof window.R40_LIVE === 'function') window.R40_LIVE(id, s.uid, s.brand, s.model); } catch (e) { /* 左欄下次讀到 */ } }
       redraw(); side();
-      if (v.kind === 'up' || v.kind === 'fail') return;
+      if (v.kind === 'up' || v.kind === 'fail') return v;
     }
+    return note[id] || { kind: 'wait', say: '還沒看到它開起來' };
   }
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;
@@ -163,6 +168,6 @@
     if (t.closest('[data-r40stopx]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); }
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#over [data-r40v]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); } }, true);
-  window.r40stop = { row, big, seats, show, load: () => load().then(redraw, () => {}), _t: api };
+  window.r40stop = { row, big, seats, go, show, load: () => load().then(redraw, () => {}), _t: api };
   load().then(redraw, () => {});
 })();

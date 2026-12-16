@@ -436,6 +436,8 @@
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫
+    // aeb5c VERIFY-r5 r2 Low:延續配對擋下的,沒重新配對前按重試一樣被擋 ⇒ 先說重新配對
+    const CARRY_RE = /^(pair_carried|carried_pair_[a-z_]+|reconfirm_failed)$/;
     const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席', pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
     // 沒開成的那一位:按一下就用同一組設定重開(9ad07 12-15 急件 b)
     document.addEventListener('click', (e) => {
@@ -458,7 +460,11 @@
       S.room = ''; S.as.clear(); sdKeep(); close(); to('talk');
       const me = S;
       jobs.forEach(({ k, a, tmp }, i) => {
-        const open = a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
+        // 選的是停著的舊席(含 stop_unconfirmed、ended_at 有值的):不能直接當開好了,走再啟動(r40-stop go,同一條本人驗證),照它真的結果寫
+        const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
+        const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
+        const open = stopped ? window.r40stop.go(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || '沒有再啟動' }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
+          : a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
           : act(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
         open.then((r) => {
           if (S !== me) return;
@@ -467,13 +473,13 @@
           if (id) FULL[c] = id;
           if (c && c !== tmp) { if (SD.in['a:' + tmp]) { SD.in['a:' + c] = SD.in['a:' + tmp]; delete SD.in['a:' + tmp]; sdKeep(); } o.code = c; }
           o.st = 'ok';
-          notify(o.n + ' 開好了', '可以開始派工', k);
+          if (r.wait) notify(o.n + ' 已送出再啟動', r.wait, k); else notify(o.n + ' 開好了', '可以開始派工', k);
           if (i === jobs.length - 1 && !S.first) S.first = [Math.round((Date.now() - S.t0) / 1000), S.clicks];
           draw();
         }, (e) => {
           if (S !== me) return;
           const o = S.open.find((x) => x.k === k); if (!o) return;
-          o.st = 'bad'; o.err = String(e.code || e.message || e); notify(o.n + ' 沒有開成', (OPEN_WHY[o.err] || o.err) + '。在左邊那一位上按一下就重試', k, true); draw();
+          o.st = 'bad'; o.err = String(e.code || e.message || e); notify(o.n + ' 沒有開成', (OPEN_WHY[o.err] || o.err) + (CARRY_RE.test(o.err) ? '。重新配對後,再在左邊那一位上按一下重試' : '。在左邊那一位上按一下就重試'), k, true); draw();
         });
       });
     };
