@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# FP1–FP9 (001c4 12-16, from 9ad07 / afb95): aib-signlint read arithmetic `$((…))` as `$(…)` and a
+# FP1–FP8 (001c4 12-16, from 9ad07 / afb95): aib-signlint read arithmetic `$((…))` as `$(…)` and a
 # case label `a|b)` as a pipeline whose first word is a command (r40y r1 / r2: 20 findings).
-# Both directions bite: FP1–FP3 / FP8 put the false finding back; FP4–FP7 / FP9 lose a real one
-# or report a label piece (FP7–FP9 from afb95 M1 / N1 on 94d2769882).
+# Both directions bite: FP1–FP3 / FP8 put the false finding back; FP4–FP7 lose a real one (FP7 / FP8
+# from afb95 M1 on 94d2769882). afb95 N1 (a quoted `)` in a label) has a test and no knife: lex masks
+# quoted text before the label is read, so there is no line of the label code to break for it.
 # Each mutant keeps every name in use, so it builds under -D warnings. Run from the repo root.
 set -eu
 fp() { python3 -I scripts/knife.py crates/aib-signlint/src/lib.rs "$1" "$2" \
@@ -17,8 +18,8 @@ fp '            } else if want_pattern && case_depth > 0 && !item.trim().is_empt
    '            } else if want_pattern && case_depth > 0 && !item.trim().is_empty() && false {' \
    arithmetic_and_case_labels_are_not_commands
 # FP3 a label after `case W in` on the same line is not masked
-fp '                    parts.push((item[e..].to_owned(), mask_case_pattern(&item, e)[e..].to_owned()));' \
-   '                    parts.push((item[e..].to_owned(), mask_case_pattern(&item, item.len())[e..].to_owned()));' \
+fp '                        mask_case_pattern(&item, e)[e..].to_owned(),' \
+   '                        mask_case_pattern(&item, item.len())[e..].to_owned(),' \
    arithmetic_and_case_labels_are_not_commands
 # FP4 any arithmetic on a line hides a real $(…) inside it (age=$(( $(date) - 3 )) is let through)
 fp "    s.contains('\`') || s.match_indices(\"\$(\").any(|(i, _)| !is_arith_open(s, i))" \
@@ -39,8 +40,4 @@ fp "                    return inner[k + 1..].starts_with(')');" \
 # FP8 nested parens are not counted, so `$(( (n+1) * 2 ))` is read as a command substitution
 fp "            '(' => open += 1," "            '(' => open = 1," \
    arithmetic_and_case_labels_are_not_commands
-# FP9 afb95 N1: a quoted `)` in a case label cuts the label, and the rest is read as a command
-fp "            '\\'' | '\"' => quote = Some(c)," \
-   "            '\\'' | '\"' => quote = Some(c).filter(|_| false)," \
-   a_quoted_paren_in_a_case_label_is_part_of_the_label
-echo "signlint FP knives: 9/9 bite"
+echo "signlint FP knives: 8/8 bite"
