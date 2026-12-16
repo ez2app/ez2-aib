@@ -77,7 +77,9 @@ async fn a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_rest
     std::fs::write(w.join("fake-claude-session-ids"), "").unwrap();
     let mut d = Daemon::start(dir.path()).await;
     let (seat, first) = d.open("safe", &w).await;
-    let id = after(&starts(&w)[0], "--session-id").expect("reason: opened_without_an_id");
+    // "running" is said before the fake has written its argv (as tests/rejoin.rs waits)
+    let id = after(&started(&w, 1, "open").await[0], "--session-id")
+        .expect("reason: opened_without_an_id");
     let r = d
         .call("DELETE", &format!("/api/v1/sessions/{first}"), None, None)
         .await;
@@ -123,16 +125,7 @@ async fn comes_back(
     n: usize,
     why: &str,
 ) -> String {
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    let mut seen = starts(w);
-    while seen.len() < n {
-        assert!(
-            std::time::Instant::now() < end,
-            "reason: {why}_no_start {seen:?}"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        seen = starts(w);
-    }
+    let seen = started(w, n, why).await;
     let again = &seen[n - 1];
     // afb95 12-16: the receipt shows the argv the provider got (events keep argc / argv0 only)
     eprintln!("ARGV {why} {}", serde_json::json!(again));
@@ -154,4 +147,20 @@ async fn comes_back(
     let running: Vec<&Value> = list.iter().filter(|s| s["state"] == "running").collect();
     assert_eq!(running.len(), 1, "reason: {why}_ended {}", r.body);
     running[0]["id"].as_str().unwrap().to_owned()
+}
+
+/// The seat's starts once there are `n` whole lines.
+async fn started(w: &std::path::Path, n: usize, why: &str) -> Vec<Vec<String>> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        let seen = starts(w);
+        if seen.len() >= n {
+            return seen;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "reason: {why}_no_start {seen:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
 }
