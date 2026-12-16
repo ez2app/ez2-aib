@@ -5,7 +5,9 @@
 //! 9ad07 12-16 C: `GET /api/v1/consent/pending` on a real aibd: the owner's confirmed page reads
 //! each request waiting for the finger with its whole sheet, oldest first; a decided one is not
 //! listed; nothing in the queue changes; the start-up token, an unconfirmed pairing and a user
-//! folder's page are refused. Its own binary: it sets this process's HOME and queue once.
+//! folder's page are refused; a request that comes and goes is pushed to the owner's page's event
+//! stream (`consent.pending` / `consent.done`) and to no other page. Its own binary: it sets this
+//! process's HOME and queue once.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -61,9 +63,11 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     // decided: its record is written, it is not waiting
     std::fs::write(q.join("running").join("r3.json"), sign("r3")).unwrap();
     std::fs::write(q.join("done").join("r3.json"), "{}").unwrap();
-    // being asked now
+    // approved and running: not waiting for the finger any more
     std::fs::write(q.join("running").join("r4.json"), sign("r4")).unwrap();
     std::fs::write(q.join("running").join("r4.state.json"), "{}").unwrap();
+    // being asked now
+    std::fs::write(q.join("running").join("r5.json"), sign("r5")).unwrap();
     let before: Vec<Vec<String>> = ["inbox", "running", "done"]
         .iter()
         .map(|d| names(&q.join(d)))
@@ -78,7 +82,7 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     assert_eq!(r.code, 200, "reason: owner_refused {}", r.body);
     let list = r.json["pending"].as_array().cloned().unwrap_or_default();
     let ids: Vec<&str> = list.iter().filter_map(|x| x["id"].as_str()).collect();
-    assert_eq!(ids, ["r1", "r2", "r4"], "reason: ids {}", r.body);
+    assert_eq!(ids, ["r1", "r2", "r5"], "reason: ids {}", r.body);
     let r1 = &list[0];
     assert_eq!(r1["stage"], "queued");
     assert_eq!(r1["kind"], "sign_script");
@@ -126,5 +130,68 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
         .await;
     assert_eq!(r.code, 403, "reason: user_page_reads {}", r.body);
     assert_eq!(r.json["code"], "consent_owner_page_only");
+
+    // 9ad07 12-16: pushed to the owner's page as a request comes and goes; never to another page
+    let (addr, _) = d.addr_token();
+    let types = "?types=consent.pending,consent.done";
+    let mut owner = open(addr, &page, types);
+    let mut other = open(addr, &user, types);
+    // the listing starts with the stream: give it its first look before the request comes
+    let _ = read(&mut owner, "(only waits)", 2000);
+    std::fs::write(q.join("inbox").join("r9.json"), sign("r9")).unwrap();
+    let got = read(&mut owner, "\"r9\"", 10_000);
+    assert!(
+        told(&got).contains(&json!({"type": "consent.pending", "payload": {"id": "r9"}})),
+        "reason: pending_not_pushed {got}"
+    );
+    std::fs::write(q.join("done").join("r9.json"), r#"{"result":"denied"}"#).unwrap();
+    std::fs::remove_file(q.join("inbox").join("r9.json")).unwrap();
+    let got = read(&mut owner, "consent.done", 10_000);
+    assert!(
+        told(&got)
+            .contains(&json!({"type": "consent.done", "payload": {"id": "r9", "how": "denied"}})),
+        "reason: done_not_pushed {got}"
+    );
+    let seen = read(&mut other, "consent.", 1000);
+    assert!(
+        !seen.contains("consent."),
+        "reason: other_page_pushed {seen}"
+    );
+    drop((owner, other));
     d.shutdown().await;
+}
+
+fn open(addr: std::net::SocketAddr, token: &str, query: &str) -> std::net::TcpStream {
+    use std::io::Write;
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_millis(50)))
+        .unwrap();
+    let req = format!(
+        "GET /api/v1/events/stream{query} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {token}\r\n\r\n",
+        addr.port()
+    );
+    s.write_all(req.as_bytes()).unwrap();
+    s
+}
+
+/// The JSON of each `data:` line.
+fn told(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .filter_map(|d| serde_json::from_str(d).ok())
+        .collect()
+}
+
+/// What comes until `want` is in it, or `ms` passed.
+fn read(s: &mut std::net::TcpStream, want: &str, ms: u64) -> String {
+    use std::io::Read;
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    while std::time::Instant::now() < end && !String::from_utf8_lossy(&got).contains(want) {
+        if let Ok(n) = s.read(&mut buf) {
+            got.extend_from_slice(&buf[..n]);
+        }
+    }
+    String::from_utf8_lossy(&got).into_owned()
 }

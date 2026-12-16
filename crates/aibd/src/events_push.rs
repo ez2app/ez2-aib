@@ -108,7 +108,12 @@ fn grew_due(session: &str, now: std::time::Instant) -> bool {
 /// The type of a grew notice.
 pub const GREW_TYPE: &str = "session.output_grew";
 /// The types only pushed, never stored: a stream that names only these reads no stored event.
-pub const PUSHED_ONLY: [&str; 2] = [GREW_TYPE, crate::seat_watch::EVENT];
+pub const PUSHED_ONLY: [&str; 4] = [
+    GREW_TYPE,
+    crate::seat_watch::EVENT,
+    crate::consent_pending::EVENT_PENDING,
+    crate::consent_pending::EVENT_DONE,
+];
 
 /// Which types a stream sends (b58db 12-16): every one, or those `types=` named.
 #[derive(Clone, Debug)]
@@ -278,6 +283,20 @@ pub async fn stream(
         } else {
             (None, None)
         };
+    // 9ad07 12-16 C: the requests waiting for the finger, to the owner's page only; listening
+    // keeps the queue's listing running
+    let (mut consent_rx, consent_listening) = if (kinds
+        .wants(crate::consent_pending::EVENT_PENDING)
+        || kinds.wants(crate::consent_pending::EVENT_DONE))
+        && crate::consent_pending::pushed_to(&c).await
+    {
+        (
+            Some(crate::consent_pending::subscribe()),
+            Some(crate::consent_pending::Listening::start()),
+        )
+    } else {
+        (None, None)
+    };
     let mut cursor = start_at(&headers, newest.or(q.cursor));
     let (tx, rx) = mpsc::channel(BUFFER);
     let store = st.store.clone();
@@ -291,6 +310,7 @@ pub async fn stream(
         let _slot = slot;
         let _joined = joined;
         let _listening = listening;
+        let _consent_listening = consent_listening;
         loop {
             if CLOSING.load(Ordering::SeqCst) {
                 return;
@@ -335,6 +355,16 @@ pub async fn stream(
                         if let Some(f) = w {
                             if only.is_none() {
                                 let _ = tx.try_send(Ok(crate::seat_watch::sse(&f)));
+                            }
+                        }
+                    }
+                    n = next_watch(&mut consent_rx) => {
+                        // a full stream drops the notice, never the stream (the page reads the
+                        // list again from GET /api/v1/consent/pending when it reconnects)
+                        if let Some(n) = n {
+                            let t = n["type"].as_str().unwrap_or_default();
+                            if only.is_none() && kinds.wants(t) {
+                                let _ = tx.try_send(Ok(crate::consent_pending::sse(&n)));
                             }
                         }
                     }
