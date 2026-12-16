@@ -565,6 +565,22 @@ k shell.js "'先不指定',window.r40data&&r40data.brainWhy?r40data.brainWhy():'
 k r40-data.js 'n0: a.n, pj: api.pjOf(FULL[x.id]),' "n0: a.n, pj: '',"
 # RS279 開著的席的專案不看 aibd 記的 project_uid(r41 #10A;r40_live_seat_keeps_project)
 k r40-data.js "if (row && typeof row.project_uid === 'string' && row.project_uid)" 'if (false)'
+# RS280 草稿確認帶 ticket 重送換了一把 idem_key(aibd 綁同一把;r41 #10B;r40_flow_talk_draft_confirm)
+k r40-flow-talk.js 'const r = await act(type, Object.assign({}, body, { ticket: first.ticket }), key);' 'const r = await act(type, Object.assign({}, body, { ticket: first.ticket }), idem());'
+# RS281 同意存成草稿沒等本人驗證(202 當成存好;r41 #10B;r40_flow_talk_draft_confirm)
+k r40-flow-talk.js 'if (r.__status === 202 && r.ticket) await ticket(' 'if (false) await ticket('
+# RS282 重新整理後討論過的專案不見(aeb5c M1;r40_flow_talk_reload_lists)
+k r40-flow-talk.js 'if (g.tid) got.push([p, g]);' 'if (false) got.push([p, g]);'
+# RS283 流程頁開始討論又走示範(不建專案、AI 回寫死的話;r41 #10B;r40_flow_talk_hooked)
+k flow.js 'if(window.r40talk)return r40talk.start(demo,t);' ''
+# RS284 送不出去也當成送了(r41 #10B;r40_flow_talk_fail_says)
+k r40-flow-talk.js "catch (e) { d.d.talk.pop(); fail(d, e, '沒有送出'); }" "catch (e) { d.wait = ''; }"
+# RS285 開討論沒找外框開著的 AI(r41 #10B;r40_flow_talk_start_acts)
+k r40-flow-talk.js 'if (m.length) return m.slice(0, 3);' 'if (m.length) return [];'
+# RS286 aibd 寫給收整理 AI 的固定說明也放進你看的對話(r41 #10B;r40_flow_talk_reload_lists)
+k r40-flow-talk.js "p && p.flow !== 'collector_intro' && p.auto !== 'collector_intro'" 'p'
+# RS287 真的討論等 AI 回話時不能再說(r41 #10B;r40_flow_talk_hooked)
+k flow.js 'if(!wait||demo.real){const n=mine(D)' 'if(!wait){const n=mine(D)'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

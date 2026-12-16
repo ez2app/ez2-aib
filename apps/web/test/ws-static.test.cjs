@@ -14897,6 +14897,62 @@ lateChecks.push((async () => {
   ok(g.box.innerHTML.includes('Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡') && !g.box.innerHTML.includes('對話會接回來'), 'reason: r40_model_grok_new_talk');
   ok(rd.includes("mo.src = 'r40-model.js';") && sh.includes("if(PK&&PK.f==='model'&&PK.u[0]==='+'&&window.r40model&&r40model.differs(PK.u,v)){const u=PK.u;closePick();r40model.ask(u,v);return}") && !sh.includes('沿用原本的') && sh.includes('?.[1]||(window.r40data&&r40data.verName?r40data.verName(b,m):m))'), 'reason: r40_model_hooked (static)');
 })());
+// r41 #10B 流程頁「討論 → 同意,存成草稿」接真的(r40-flow-talk.js,39ac5 12-17;9ad07、aeb5c M1):act 的順序與形狀、讀回來填進那場討論、草稿確認走本人驗證、重新整理照樣列回來
+lateChecks.push((async () => {
+  const ft = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-flow-talk.js'), 'utf8'), fj = fs.readFileSync(path.join(__dirname, '../dist/r40/flow.js'), 'utf8'), fd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-flow-data.js'), 'utf8');
+  const sent = [], gets = [];
+  let drafts = [], tick = 0;
+  const posts = [{ message_id: 'm2', body: { text: '好,我先問:給誰用?' }, created: '2026-12-17T01:02:00Z', sender_kind: 'seat', from_seat: 'seat:seat_aaaaa0123456789a' }, { message_id: 'm1', body: { text: '做一個記帳小工具' }, created: '2026-12-17T01:01:00Z', sender_kind: 'human' }, { message_id: 'm0', body: { text: '你是這個專案的收整理…' }, created: '2026-12-17T01:00:00Z', sender_kind: 'system', auto: 'collector_intro' }, { message_id: 'm3', body: { text: '專案已建立' }, created: '2026-12-17T01:03:00Z', sender_kind: 'system' }];
+  const J = (st, o) => ({ ok: st < 300, status: st, json: async () => o });
+  const fetch = async (u, o) => {
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body); sent.push(b);
+      if (b.type === 'dev_flow_project_create') return J(200, { project: { id: 'dfp_1', name: b.name } });
+      if (b.type === 'dev_flow_talk_open') return J(200, { talk: { thread_id: 't_1', collector: 'seat:seat_aaaaa0123456789a' }, existing: false });
+      if (b.type === 'dev_flow_draft_make') { drafts = [{ version: 1, sha256: 'abc12345ff', rows: [{ item: '要做什麼', text: '記帳小工具', said_by: 'you', quote: '做一個記帳小工具' }], open_left: 0 }]; return J(200, {}); }
+      if (b.type === 'dev_flow_draft_confirm') { if (!b.ticket) return J(202, { ticket: 'tk1', code: 'AB12' }); drafts[0].locked_at = '2026-12-17T01:05:00Z'; return J(200, { locked: true }); }
+      return J(200, {}); }
+    gets.push(u);
+    if (/\/owner\/tickets\//.test(u)) return J(200, { state: ++tick > 1 ? 'approved' : 'pending' });
+    if (/\/dev-flow\/projects\/dfp_2\/talk$/.test(u)) return J(200, { talk: null, points: [], drafts: [] });
+    if (/\/dev-flow\/projects\/[^/]+\/talk$/.test(u)) return J(200, { talk: { thread_id: 't_1' }, points: [{ id: 'p1', text: '給自己用', state: 'decided', source: 'ai_collected' }, { id: 'p2', text: '要匯出', state: 'open', source: 'ai_suggest' }, { id: 'p3', text: '不做雲端', state: 'not_this_version' }], drafts });
+    if (/\/dev-flow\/projects$/.test(u)) return J(200, { projects: [{ id: 'dfp_1', name: '記帳', created_at: '2026-12-17T01:00:00Z' }, { id: 'dfp_2', name: '沒談過' }] });
+    if (/\/threads\/t_1$/.test(u)) return J(200, { posts });
+    if (/\/api\/v1\/seats$/.test(u)) return J(200, { seats: [{ seat_id: 'seat_aaaaa0123456789a', persona: { name: '研究員' } }] });
+    return J(404, { code: 'not_found' });
+  };
+  let draws = 0;
+  const box = { sessionStorage: { getItem: () => 'tok' }, fetch, setTimeout: (f) => setTimeout(f, 1), setInterval: () => 0, clearInterval: () => {}, Promise, JSON, Date, Math, Number, String, Object, Array,
+    crypto: { randomUUID: (() => { let n = 0; return () => 'k' + (++n); })() }, document: { hidden: false, activeElement: null }, console };
+  box.window = box; box.top = { R40_OPEN: () => [{ id: 'aaaaa' }], R40_FULL: { aaaaa: 'seat_aaaaa0123456789a' } };
+  vm.createContext(box);
+  vm.runInContext("var DISC=[],demo=null;const now=()=>'12-17 01:00';const begin=t=>({s:0,at:'talk',lk:0,d:{name:t.slice(0,24),t,talk:[],sum:[],draft:null,ver:0}});function draw(){draws++}", box);
+  box.draws = 0; vm.runInContext('var draws=0;', box);
+  vm.runInContext(ft, box);
+  const X = box.r40talk;
+  await new Promise((r) => setTimeout(r, 30)); // 開頁:讀回有討論的專案
+  const D0 = vm.runInContext('DISC', box);
+  ok(D0.length === 1 && D0[0].real && D0[0].pid === 'dfp_1' && D0[0].d.name === '記帳' && D0[0].d.talk.length === 3 && D0[0].d.talk[0][0] === '你' && D0[0].d.talk[1][0] === '研究員' && D0[0].d.talk[2][0] === 'AIB' && !JSON.stringify(D0[0].d.talk).includes('收整理…')
+    && JSON.stringify(D0[0].d.sum) === '["給自己用","AI 的建議:要匯出"]' && D0[0].d.draft === null, 'reason: r40_flow_talk_reload_lists ' + JSON.stringify(D0.map((d) => [d.pid, d.d.talk, d.d.sum])));
+  const d = vm.runInContext("demo=begin('記帳小工具');DISC.unshift(demo);demo", box);
+  await X.start(d, '做一個記帳小工具');
+  const T = sent.map((b) => b.type);
+  ok(JSON.stringify(T) === '["dev_flow_project_create","dev_flow_talk_open","thread_send"]' && sent[0].name === '記帳小工具' && JSON.stringify(sent[1].members) === '["seat_aaaaa0123456789a"]' && sent[1].project === 'dfp_1'
+    && sent[2].thread_id === 't_1' && sent[2].body === '做一個記帳小工具' && sent[2].to === 'all' && sent.every((b) => typeof b.idem_key === 'string' && b.idem_key) && d.tid === 't_1' && d.d.talk.length === 3 && !d.err, 'reason: r40_flow_talk_start_acts ' + JSON.stringify([sent, d.err]));
+  await X.tell(d, '給自己用');
+  ok(sent[3].type === 'thread_send' && sent[3].body === '給自己用' && sent[3].thread_id === 't_1', 'reason: r40_flow_talk_tell');
+  let done = 0; await X.toDraft(d, () => { done++; });
+  const C = sent.filter((b) => b.type === 'dev_flow_draft_confirm');
+  ok(sent.some((b) => b.type === 'dev_flow_draft_make' && b.project === 'dfp_1') && C.length === 2 && !C[0].ticket && C[1].ticket === 'tk1' && C[0].idem_key === C[1].idem_key && C[1].version === 1 && C[1].sha256 === 'abc12345ff'
+    && done === 1 && d.d.ver === 1 && d.dr.locked && d.s === 1 && d.d.draft[0][0] === '要做什麼' && /你說:「做一個記帳小工具」/.test(d.d.draft[0][1]), 'reason: r40_flow_talk_draft_confirm ' + JSON.stringify([C, d.dr, d.err, d.s, done, d.ver]));
+  // 失敗照實說，不當成存好
+  const bad = { s: 0, d: { name: 'x', talk: [], sum: [] }, real: 1, pid: 'dfp_9', tid: 't_9' }; box.fetch = async () => J(409, { code: 'plugin_off' });
+  await X.tell(bad, 'hi');
+  ok(bad.err === '沒有送出:AI 開發流程外掛關著,到「外掛」打開' && bad.d.talk.length === 0, 'reason: r40_flow_talk_fail_says ' + bad.err);
+  // flow.js(產生的)有接上:接上的兩站沒有示範字、沒有寫死的回話與預填句;拆解以後照實說還沒接上
+  ok(fj.includes("if(window.r40talk)return r40talk.start(demo,t);tell(t,F)}") && fj.includes('function tell(t,F=[]){if(demo.real)return r40talk.tell(demo,t);') && fj.includes("function toDraft(){if(demo.real)return r40talk.toDraft(demo,put('draft',1));")
+    && fj.includes("...(d.real?[]:[el('span','sdemo','示範:只換畫面,不會真的做')])") && fj.includes("demo.err=r40talk.TODO_SAY") && fj.includes('&&!D.own&&!demo.real)') && fj.includes("value=window.r40talk?'':'做一個 hello 小程式,要有測試'")
+    && fj.includes('if(!wait||demo.real){const n=mine(D)') && fj.includes("demo.real?'等 AI 回話;想補充可以直接再說':'AI 正在想'") && fd.includes("if (tok()) await boot('r40-flow-talk.js');") && /還沒接上/.test(X.TODO_SAY), 'reason: r40_flow_talk_hooked');
+})());
 // r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)
 lateChecks.push((async () => {
   const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');

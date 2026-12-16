@@ -160,6 +160,8 @@
     if (!mine()) { await boot('meet40.js'); await boot('flow.js'); }
     // 流程頁沒有 ws.js:效能報告由共用的 aib-page.js 量、送(page=flow;重畫次數數 flow.js 的 draw)
     if (typeof AIB_PAGE === 'object' && AIB_PAGE) AIB_PAGE.perfStart({ tok, draw: 'draw' });
+    // 簡易流程的「討論 → 同意,存成草稿」接真的(r40-flow-talk.js,39ac5 12-17 r41 #10B);要在 flow.js 之後(用它的 DISC、demo、draw)
+    if (tok()) await boot('r40-flow-talk.js');
     if (api.real) { await api.fill(); if (typeof window.draw === 'function') window.draw(1); jump(); }
   })();
 })();

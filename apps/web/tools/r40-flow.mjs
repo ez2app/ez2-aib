@@ -119,6 +119,27 @@ if (!js.startsWith('\nconst R={')) die('F3:第二段 script 不是 const R= 開�
   js = js.replace(a, () => "q.onclick=()=>{if(x.u)URL.revokeObjectURL(x.u);F.splice(k,1);show()}");
   if (js.split('URL.createObjectURL(').length !== 2 || js.split('URL.revokeObjectURL(').length !== 2) die('F9:createObjectURL / revokeObjectURL 不是各一處');
 }
+// F10(39ac5 12-17,9ad07 r41 #10B;aeb5c M1「專案無法運作」):簡易流程的「討論 → 同意,存成草稿」接真的 aibd(r40-flow-talk.js 的 r40talk)。
+//    畫面照設計稿不改;接上的兩站拿掉「示範」字、不再放寫死的 AI 回話與預填的示範句;拆解以後四站按了照實說「還沒接上」。
+//    沒有 r40talk(沒有憑證)就照原本的示範。每一處都要剛好一處。
+{
+  const F10 = [
+    ['play', "demo=begin(t);DISC.unshift(demo);OPEN.delete('');tell(t,F)}", "demo=begin(t);DISC.unshift(demo);OPEN.delete('');if(window.r40talk)return r40talk.start(demo,t);tell(t,F)}"],
+    ['tell', 'function tell(t,F=[]){const D=demo.d,', 'function tell(t,F=[]){if(demo.real)return r40talk.tell(demo,t);const D=demo.d,'],
+    ['toDraft', 'function toDraft(){const D=demo.d,', "function toDraft(){if(demo.real)return r40talk.toDraft(demo,put('draft',1));const D=demo.d,"],
+    ['draftV', 'function draftV(ro){const D=demo.d;if(ro)return[lockNote(1),card(rows(D.draft))];',
+      "function draftV(ro){const D=demo.d;if(demo.real)return[card(one('草稿第 '+D.ver+' 版'+(demo.dr&&demo.dr.locked?',已存好':',還沒確認')),...(D.draft?[rows(D.draft)]:[])),card(acts(btn('同意開始',()=>{demo.err=r40talk.TODO_SAY;draw(1)},1),btn2('回去再討論',()=>{put('talk',0)()})),el('p','shint','存好的草稿不能直接改;要改就回去再討論,再存一版。'))];if(ro)return[lockNote(1),card(rows(D.draft))];"],
+    ['head', "h.append(b,el('b','',d.d.name),el('span','sdemo','示範:只換畫面,不會真的做'));const o=[h];",
+      "h.append(b,el('b','',d.d.name),...(d.real?[]:[el('span','sdemo','示範:只換畫面,不會真的做')]));const o=[h];if(d.real&&(d.wait||d.err))o.push(el('p','shint'+(d.err?' bad':''),d.wait||d.err));"],
+    ['prefill-talk', 'if(n===1&&!D.r0&&!D.own)f.querySelector', 'if(n===1&&!D.r0&&!D.own&&!demo.real)f.querySelector'],
+    ['meet', ',meetAsk(D)))}return o}', ',...(demo.real?[]:[meetAsk(D)])))}return o}'],
+    // 真的 AI 不一定馬上回:等的時候照樣能再說(示範是等 0.9 秒的假回話才給打字)
+    ['wait-hint', "if(wait&&!ro)w.append(el('p','shint','AI 正在想'));", "if(wait&&!ro)w.append(el('p','shint',demo.real?'等 AI 回話;想補充可以直接再說':'AI 正在想'));"],
+    ['wait-say', 'if(!wait){const n=mine(D)', 'if(!wait||demo.real){const n=mine(D)'],
+    ['prefill-new', "f.querySelector('input:not([type=file])').value='做一個 hello 小程式,要有測試';", "f.querySelector('input:not([type=file])').value=window.r40talk?'':'做一個 hello 小程式,要有測試';"],
+  ];
+  for (const [k, a, b] of F10) { if (js.split(a).length !== 2) die('F10 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }
+}
 // F1、F4
 css = css.replace(/\[style="/g, '[data-st="');
 const nSt = (js.match(/\sstyle=\\?"/g) || []).length;
