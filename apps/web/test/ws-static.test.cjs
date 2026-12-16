@@ -15532,6 +15532,8 @@ lateChecks.push((async () => {
     const zc = +((/\.r40cs\{[^}]*z-index:(\d+)/.exec(ex) || [])[1]);
     const zs = (src, sel) => [...src.matchAll(new RegExp('(?:^|[{},\\n])' + sel.replace(/[.#]/g, (c) => '\\' + c) + '\\{[^}]*z-index:(\\d+)', 'g'))].map((m) => +m[1]);
     const above = ['.head.head', '.side', '.menu', '#lkm', '#nst', '.lockov', '.ov', '.shade', '.pop'].map((q) => zs(shc, q).pop()), chat = zs(shc, '#chat'); // 同一個選擇器寫了幾次 ⇒ 最後一條算數(.head.head 6 → 7)
+    // 頁面自己的指紋確認 .pmsys 在 z 3(比這一欄低):它或任何 .ov 開著時整欄收掉(39ac5、9ad07 12-16)
+    ok(ex.includes('body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}') && /\.pmsys\{[^}]*z-index:3/.test(shc), 'reason: r40_consent_hidden_under_dialogs');
     ok(Number.isFinite(zc) && above.length === 9 && above.every((z) => Number.isFinite(z) && z > zc) && chat.length && chat.every((z) => z < zc), 'reason: r40_consent_below_dialogs ' + zc + ' ' + above.join());
   }
   const long = api._one(Object.assign({}, P1, { name: 'SIGN-' + 'n'.repeat(60) + '.sh', purpose: '目'.repeat(81), hosts: ['h'.repeat(50), 'g'.repeat(30)] })), short = api._one(Object.assign({}, P1, { purpose: '目'.repeat(80) }));

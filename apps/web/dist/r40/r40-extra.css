@@ -246,6 +246,8 @@ html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e
 .r40stopl li>button{flex:none;white-space:nowrap}
 /* b58db 12-16(9ad07 甲):按指紋前的簽核單全文(r40-consent.js);右側一欄,不蓋住系統指紋視窗的中間 */
 #r40cs[hidden]{display:none}
+/* 頁面自己的指紋確認(.pmsys,z 3)或任何對話窗(.ov)開著時,整欄連那一顆都收掉(39ac5 q_bd9161604a83d463、9ad07 定;.pmsys 不動) */
+body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 /* z-index 6(aeb5c M1):高過 #chat(5),低過頂列 .head(7,裡面的選單跟著)、.side(8)、選單、#over 的對話窗(20)與所有跳出來的;對話窗、選單一律蓋在這一欄上面 */
 .r40cs-note{margin:6px 0;color:var(--dim);font-size:13.5px}
 .r40cs{position:fixed;top:12px;right:12px;bottom:12px;width:min(460px,calc(100vw - 24px));overflow:auto;z-index:6;background:var(--panel);color:var(--text);border:2px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 8px 32px rgba(0,0,0,.45)}

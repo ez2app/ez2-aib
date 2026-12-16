@@ -677,6 +677,8 @@ k r40/r40-consent.js 'if (!L.length) ST.small = true; // 清空了' 'if (!L.leng
 k r40/r40-extra.css '.r40cs.small{left:12px;right:auto;top:auto;' '.r40cs.small{'
 # CK336 收著的那一顆不找空的角落,壓到能按的東西也不換位置(r40_consent_pill_spot)
 k r40/r40-consent.js '      if (!n) return k;' '      if (!n) return SPOTS[0];'
+# CK337 頁面自己的指紋確認(.pmsys)開著時簽核單欄還蓋在它上面(r40_consent_hidden_under_dialogs)
+k r40/r40-extra.css 'body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}' 'body:has(.ov) #r40cs{display:none!important}'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
