@@ -236,18 +236,157 @@ fn utc_stamp(s: &str) -> &str {
 /// read (a list without suggestions still answers). Blocking.
 pub fn usual_of(data: &Path, store: &aib_store::Store) -> BTreeMap<String, Usual> {
     let r = match load(data) {
-        Ok(r) => r,
+        Ok(r) => with_library(r, &listing_now(data)),
         Err(e) => {
             tracing::warn!(why = %e, "usual brains: registry unreadable");
             return BTreeMap::new();
         }
     };
-    match store.seat_metas() {
+    let mut usual = match store.seat_metas() {
         Ok(m) => usual_brains(&r, &m),
         Err(e) => {
             tracing::warn!(error = %e, "usual brains: seats unreadable");
             BTreeMap::new()
         }
+    };
+    // r41 #9: a persona no 2.0 seat opened with a brain takes the one its 1.x cards named
+    if let Some(home) = crate::plugins_page::home_now() {
+        let old = route_keys_1x(&home.join("identity").join("agents"));
+        with_1x(&mut usual, &r, &old);
+    }
+    usual
+}
+
+/// r41 #9 (9ad07 12-16, ledger #9): the 1.x cards' brains (`<ez2 home>/identity/agents/*.json`,
+/// read only: R9) — each persona (`persona_card`) to the route key most of its cards name
+/// (`brain_route_key`); on a tie the newest card's (`created_wall_ms`), then the smaller key.
+/// A file that is a link, larger than [`OLD_CARD_MAX`] or not read is skipped; at most
+/// [`OLD_CARDS_MAX`] files.
+pub fn route_keys_1x(dir: &Path) -> BTreeMap<String, String> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return BTreeMap::new();
+    };
+    // (persona, route) -> (cards, newest)
+    let mut tally: BTreeMap<(String, String), (usize, i64)> = BTreeMap::new();
+    for e in rd.flatten().take(OLD_CARDS_MAX) {
+        let p = e.path();
+        let plain =
+            std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file() && m.len() <= OLD_CARD_MAX);
+        if !plain || p.extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(v) = std::fs::read(&p)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        else {
+            continue;
+        };
+        let (Some(who), Some(route)) = (
+            v.get("persona_card").and_then(Value::as_str),
+            v.get("brain_route_key").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        if who.is_empty() || route.is_empty() {
+            continue;
+        }
+        let at = v
+            .get("created_wall_ms")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let t = tally
+            .entry((who.to_string(), route.to_string()))
+            .or_insert((0, 0));
+        t.0 += 1;
+        t.1 = t.1.max(at);
+    }
+    let mut best: BTreeMap<String, (String, usize, i64)> = BTreeMap::new();
+    for ((who, route), (n, at)) in tally {
+        let better = match best.get(&who) {
+            None => true,
+            Some((_, bn, bat)) => (n, at) > (*bn, *bat),
+        };
+        if better {
+            best.insert(who, (route, n, at));
+        }
+    }
+    best.into_iter().map(|(w, (r, _, _))| (w, r)).collect()
+}
+
+/// Personas with no [`Usual`] brain take their 1.x route key's brain, only when the library
+/// (or the registry) has that route key: one it does not have preselects nothing (9ad07 12-16:
+/// core.site_ops is not in the index; never another brain instead).
+pub fn with_1x(usual: &mut BTreeMap<String, Usual>, r: &Registry, old: &BTreeMap<String, String>) {
+    for (who, route) in old {
+        if usual.contains_key(who) {
+            continue;
+        }
+        if let Some(e) = r
+            .brains
+            .iter()
+            .find(|e| e.route_key.as_deref() == Some(route.as_str()))
+        {
+            usual.insert(
+                who.clone(),
+                Usual {
+                    brain: e.uid.clone(),
+                    seats: 0,
+                },
+            );
+        }
+    }
+}
+
+/// At most this many 1.x card files are read.
+pub const OLD_CARDS_MAX: usize = 2000;
+/// A 1.x card file larger than this is skipped.
+pub const OLD_CARD_MAX: u64 = 256 * 1024;
+
+/// The uid a library brain is listed under: `brk_` + 8 hex of its route key's sha256 (stable
+/// across starts and machines; the route key itself is never served).
+pub fn library_uid(route_key: &str) -> String {
+    let id = candidate_id(route_key);
+    format!("brk_{}", id.trim_start_matches("cand_"))
+}
+
+/// The registry's brains, then one entry for each brain the listing names that the registry
+/// does not have (r41 #9: the library's own index lists the brains; nothing is written).
+pub fn with_library(mut r: Registry, l: &Listing) -> Registry {
+    for c in l.list() {
+        if r.brains
+            .iter()
+            .any(|e| e.route_key.as_deref() == Some(c.route_key.as_str()))
+        {
+            continue;
+        }
+        let name = if c.title.is_empty() {
+            c.route_key.clone()
+        } else {
+            c.title.clone()
+        };
+        r.brains.push(Entry {
+            uid: library_uid(&c.route_key),
+            name,
+            what: String::new(),
+            route_key: Some(c.route_key.clone()),
+            added_at: 0,
+        });
+    }
+    r
+}
+
+/// The listing as this aibd's environment finds it.
+pub fn listing_now(data: &Path) -> Listing {
+    listing(data, |k| std::env::var(k).ok())
+}
+
+/// `library` of `GET /api/v1/brains`: why the list may be short (the page says it).
+pub fn library_word(l: &Listing) -> &'static str {
+    match l {
+        Listing::File(_) | Listing::Library(_) => "ok",
+        Listing::Unset => "unset",
+        Listing::Unusable => "unusable",
+        Listing::IndexUnreadable => "index_unreadable",
     }
 }
 
@@ -344,20 +483,24 @@ pub async fn brains(State(st): State<AppState>, Query(q): Query<BrainQuery>) -> 
     let (data, store, messages) = (data_dir(&st), st.store.clone(), st.messages.clone());
     let read = tokio::task::spawn_blocking(move || {
         load(&data).map(|r| {
+            let l = listing_now(&data);
+            let word = library_word(&l);
+            let r = with_library(r, &l);
             let u = usual_of(&data, &store);
             let gone = crate::persona_edit::archived_uids(&messages, "brain");
-            (r, u, gone)
+            (r, u, gone, word)
         })
     })
     .await;
     match read {
-        Ok(Ok((r, u, Some(gone)))) => Json(split_archived(
-            brains_body(&r, q.q.as_deref(), &u),
-            "brains",
-            &gone,
-        ))
-        .into_response(),
-        Ok(Ok((_, _, None))) => internal("archived brains unreadable"),
+        Ok(Ok((r, u, Some(gone), word))) => {
+            let mut b = brains_body(&r, q.q.as_deref(), &u);
+            // r41 #9: why the list is short, never a stand-in
+            b["library"] = json!(word);
+            b["demo"] = json!(false);
+            Json(split_archived(b, "brains", &gone)).into_response()
+        }
+        Ok(Ok((_, _, None, _))) => internal("archived brains unreadable"),
         Ok(Err(e)) => internal(&e),
         Err(_) => internal("brains read did not end"),
     }
@@ -366,6 +509,11 @@ pub async fn brains(State(st): State<AppState>, Query(q): Query<BrainQuery>) -> 
 /// A brain uid the page picked ⇒ its route key (what the seat's meta stores), or why not.
 pub fn brain_route(data: &Path, uid: &str) -> Result<String, &'static str> {
     let r = load(data).map_err(|_| "registry_unreadable")?;
+    let r = if uid.starts_with("brk_") {
+        with_library(r, &listing_now(data))
+    } else {
+        r
+    };
     r.brains
         .iter()
         .find(|e| e.uid == uid)
@@ -376,11 +524,15 @@ pub fn brain_route(data: &Path, uid: &str) -> Result<String, &'static str> {
 /// All brain uids registered for `route_key`.
 pub fn brain_uids_for_route(data: &Path, route_key: &str) -> Result<Vec<String>, &'static str> {
     let r = load(data).map_err(|_| "registry_unreadable")?;
-    Ok(r.brains
+    let mut uids: Vec<String> = r
+        .brains
         .into_iter()
         .filter(|e| e.route_key.as_deref() == Some(route_key))
         .map(|e| e.uid)
-        .collect())
+        .collect();
+    // r41 #9: the uid a library brain is listed under is archived as any other
+    uids.push(library_uid(route_key));
+    Ok(uids)
 }
 
 /// One second brain a person may register (043dd 05:13: the add form picks one of these,
@@ -528,6 +680,8 @@ pub enum Listing {
     Library(Vec<Candidate>),
     Unset,
     Unusable,
+    /// r41 #9: the library is set and a folder, but its index cannot be read.
+    IndexUnreadable,
 }
 
 pub fn listing(data: &Path, lookup: impl Fn(&str) -> Option<String>) -> Listing {
@@ -538,7 +692,7 @@ pub fn listing(data: &Path, lookup: impl Fn(&str) -> Option<String>) -> Listing 
         BrainRoot::Unset => Listing::Unset,
         BrainRoot::Unusable(_) => Listing::Unusable,
         BrainRoot::At(_, root) => {
-            index_candidates(&root).map_or(Listing::Unusable, Listing::Library)
+            index_candidates(&root).map_or(Listing::IndexUnreadable, Listing::Library)
         }
     }
 }
@@ -547,7 +701,7 @@ impl Listing {
     pub fn list(&self) -> &[Candidate] {
         match self {
             Listing::File(v) | Listing::Library(v) => v,
-            Listing::Unset | Listing::Unusable => &[],
+            Listing::Unset | Listing::Unusable | Listing::IndexUnreadable => &[],
         }
     }
 }
@@ -598,6 +752,7 @@ pub fn listing_body(l: &Listing) -> Value {
         Listing::Library(_) => "library",
         Listing::Unset => "unset",
         Listing::Unusable => "unusable",
+        Listing::IndexUnreadable => "index_unreadable",
     });
     b
 }
@@ -1134,7 +1289,7 @@ mod tests {
             env_of(vec![("EZ2_VAULT_DIR", "rel".to_string())]),
         ));
         assert_eq!(bad["root"], "unusable");
-        // a library folder with no index is unusable, not empty
+        // a library folder with no index says so (r41 #9), not empty
         let noidx = tempfile::tempdir().unwrap();
         assert_eq!(
             listing(
@@ -1144,7 +1299,7 @@ mod tests {
                     noidx.path().to_string_lossy().into_owned()
                 )])
             ),
-            Listing::Unusable
+            Listing::IndexUnreadable
         );
     }
 
@@ -1166,5 +1321,133 @@ mod tests {
             assert_eq!(v["reason"], crate::owner_ok::UNAVAILABLE, "{kind}: {v}");
             assert!(v.get("ticket").is_none(), "{kind}: {v}");
         }
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+
+    fn cand(route: &str, title: &str) -> Candidate {
+        Candidate {
+            route_key: route.into(),
+            title: title.into(),
+            notes: None,
+        }
+    }
+
+    /// r41 #9: each persona's 1.x brain is the route key most of its cards name (the newest
+    /// card's on a tie); a link or a non-json file is not read.
+    #[test]
+    fn a_personas_1x_brain_is_what_most_of_its_cards_name() {
+        let d = tempfile::tempdir().expect("dir");
+        let w = |f: &str, v: Value| std::fs::write(d.path().join(f), v.to_string()).expect("w");
+        w(
+            "a.json",
+            json!({"persona_card": "p1", "brain_route_key": "proj.a", "created_wall_ms": 1}),
+        );
+        w(
+            "b.json",
+            json!({"persona_card": "p1", "brain_route_key": "proj.a", "created_wall_ms": 2}),
+        );
+        w(
+            "c.json",
+            json!({"persona_card": "p1", "brain_route_key": "core.x", "created_wall_ms": 9}),
+        );
+        w(
+            "d.json",
+            json!({"persona_card": "p2", "brain_route_key": "core.x", "created_wall_ms": 1}),
+        );
+        w(
+            "e.json",
+            json!({"persona_card": "p2", "brain_route_key": "core.y", "created_wall_ms": 5}),
+        );
+        w(
+            "f.txt",
+            json!({"persona_card": "p3", "brain_route_key": "core.z"}),
+        );
+        let old = route_keys_1x(d.path());
+        assert_eq!(
+            old.get("p1").map(String::as_str),
+            Some("proj.a"),
+            "reason: not_most"
+        );
+        assert_eq!(
+            old.get("p2").map(String::as_str),
+            Some("core.y"),
+            "reason: tie_not_newest"
+        );
+        assert!(!old.contains_key("p3"), "reason: non_json_read");
+        assert!(route_keys_1x(&d.path().join("none")).is_empty());
+    }
+
+    /// r41 #9 (9ad07 12-16): the library's brains are listed beside the registry's; a persona
+    /// with no usual brain takes its 1.x one only when the library has it, never another.
+    #[test]
+    fn a_1x_brain_the_library_lacks_preselects_nothing() {
+        let l = Listing::Library(vec![cand("proj.a", "A"), cand("core.handoff", "")]);
+        let r = with_library(Registry::default(), &l);
+        assert_eq!(r.brains.len(), 2);
+        assert_eq!(r.brains[0].uid, library_uid("proj.a"));
+        assert_eq!(r.brains[1].name, "core.handoff");
+        let mut usual: BTreeMap<String, Usual> = BTreeMap::new();
+        usual.insert(
+            "p0".into(),
+            Usual {
+                brain: library_uid("core.handoff"),
+                seats: 3,
+            },
+        );
+        let old: BTreeMap<String, String> =
+            [("p0", "proj.a"), ("p1", "proj.a"), ("p2", "core.site_ops")]
+                .iter()
+                .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
+                .collect();
+        with_1x(&mut usual, &r, &old);
+        assert_eq!(
+            usual["p0"].brain,
+            library_uid("core.handoff"),
+            "reason: 2x_usual_replaced"
+        );
+        assert_eq!(
+            usual["p1"].brain,
+            library_uid("proj.a"),
+            "reason: 1x_not_preselected"
+        );
+        assert!(
+            !usual.contains_key("p2"),
+            "reason: missing_route_preselected_another"
+        );
+    }
+
+    #[test]
+    fn the_list_says_why_it_is_short() {
+        assert_eq!(library_word(&Listing::Library(vec![])), "ok");
+        assert_eq!(library_word(&Listing::File(vec![])), "ok");
+        assert_eq!(library_word(&Listing::Unset), "unset");
+        assert_eq!(library_word(&Listing::Unusable), "unusable");
+        assert_eq!(library_word(&Listing::IndexUnreadable), "index_unreadable");
+        assert_ne!(library_uid("proj.a"), library_uid("proj.b"));
+        assert_eq!(library_uid("proj.a").len(), 12);
+    }
+
+    /// A library brain's uid opens it: brain_route finds its route key; one no brain has is
+    /// refused.
+    #[test]
+    fn a_library_brains_uid_finds_its_route_key() {
+        let d = tempfile::tempdir().expect("dir");
+        std::fs::write(
+            d.path().join("brain-candidates.json"),
+            json!([{"route_key": "proj.a", "title": "A"}]).to_string(),
+        )
+        .expect("w");
+        assert_eq!(
+            brain_route(d.path(), &library_uid("proj.a")).as_deref(),
+            Ok("proj.a")
+        );
+        assert_eq!(brain_route(d.path(), "brk_00000000"), Err("brain_unknown"));
+        assert!(brain_uids_for_route(d.path(), "proj.a")
+            .expect("uids")
+            .contains(&library_uid("proj.a")));
     }
 }
