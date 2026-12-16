@@ -29,6 +29,16 @@ pub const FILE: &str = "turn-usage.jsonl";
 /// What the page says of a cost.
 pub const COST_SAID: &str = "本機估算";
 
+/// r41 🔮 (9ad07 12-16; b58db's 「AIB 算力」): the sign-in way of a turn run on AIB's own
+/// compute. Reserved only: nothing writes it yet. It will come from the account aibd's AIB
+/// compute relay adds when that relay exists (an account_relay row with this method, its
+/// turns recorded as any account's are); until then `acct_add` takes only `oauth` / `api_key`
+/// ([`crate::account_relay::asked_add`]) and no turn says it. The page shows it as AIB 算力.
+pub const METHOD_AIB_COMPUTE: &str = "aib_compute";
+
+/// Every word `turn_usage.account.method` may hold, the reserved one last.
+pub const METHODS: [&str; 3] = ["oauth", "api_key", METHOD_AIB_COMPUTE];
+
 /// The four counts of one model's (or a turn's) use.
 fn counts(m: &Value, keys: [&str; 4]) -> [u64; 4] {
     keys.map(|k| m.get(k).and_then(Value::as_u64).unwrap_or(0))
@@ -344,6 +354,23 @@ pub fn attach(dir: &Path, items: &mut [Value]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// r41 🔮: aib_compute is a word the page may read, not one any account can be added with
+    /// today (no data path yet: nothing made up); oauth / api_key stay addable.
+    #[test]
+    fn aib_compute_is_reserved_and_no_account_is_added_with_it() {
+        assert_eq!(METHODS.last(), Some(&"aib_compute"));
+        let add = |method: &str| {
+            let mut b = json!({"type": "acct_add", "provider": "claude", "label": "A",
+                "method": method});
+            crate::account_relay::asked_add(&mut b).is_some()
+        };
+        assert!(
+            !add(METHOD_AIB_COMPUTE),
+            "reason: aib_compute_account_added"
+        );
+        assert!(add("oauth"), "reason: oauth_not_addable");
+    }
 
     /// A real session's result lines (output.noindex s_c1c2aec9f65278e8): the first after a
     /// resume used nothing, the next says its own turn, every model of it.
