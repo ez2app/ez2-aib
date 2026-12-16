@@ -690,11 +690,11 @@ pub fn waits_for_owner(meta: Option<&SeatMeta>) -> Option<Skip> {
 /// is left to the start that ran it, and the record is read again here, so the seat starts at
 /// its mode as it is now, never at the list's copy.
 async fn own_start_held(st: &AppState, seat: &Seat) -> Result<String, Skip> {
-    let runs = st.sessions.list().iter().any(|s| {
+    let runs_now = st.sessions.list().iter().any(|s| {
         s.seat_id.as_deref() == Some(seat.seat_id.as_str())
             && matches!(s.state, "running" | "pending")
     });
-    if runs {
+    if runs_now {
         return Err(Skip::Held);
     }
     let (store, id) = (st.store.clone(), seat.seat_id.clone());
@@ -1051,7 +1051,7 @@ mod tests {
         // M2b: under the hold, a seat that runs now is left, and the record is read again
         let held = body("async fn own_start_held(");
         let runs = held
-            .find("if runs {\n        return Err(Skip::Held);")
+            .find("if runs_now {\n        return Err(Skip::Held);")
             .expect("reason: a_running_seat_started_again");
         let read = held
             .find("tokio::task::spawn_blocking(move || store.seat_meta(&id)).await else {")
