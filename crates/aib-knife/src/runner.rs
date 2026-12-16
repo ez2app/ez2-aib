@@ -55,6 +55,9 @@ pub struct Summary {
     /// Of `not_run`: knives not judged because the command with no knife in was not green
     /// (PV22 A2, 001c4 12-15: ws-static red on its own after 23:00 made every page knife "bite").
     pub baseline_red: usize,
+    /// Of `bit`: taken from the resume ledger, not run this time (afb95 N1, 12-16). The ledger
+    /// saves time, it is not evidence: a receipt for a merge or a swap counts only with 0 here.
+    pub reused: usize,
 }
 
 impl Summary {
@@ -724,12 +727,17 @@ fn tail_lines(s: &str, n: usize) -> String {
 
 /// What is under test, for the resume ledger (9ad07 M1): a commit is its git tree (what `git
 /// archive` gives), a working tree every file of it ([`hash_whole_tree`]). Empty when it cannot
-/// be told; then nothing is reused.
+/// be told; then nothing is reused. A commit with a symlink that points outside the tree (or
+/// whose target cannot be read) is not known either (afb95 N2): what it points at is not in
+/// the git tree and can change while the tree id stays.
 pub fn tree_id_of(repo: &Path, src: &Source) -> String {
     match src {
         Source::Commit(sha) => {
             let t = git_tree_sha(repo, sha);
-            if t.len() >= 40 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if t.len() >= 40
+                && t.bytes().all(|b| b.is_ascii_hexdigit())
+                && git_tree_links_stay_inside(repo, &t)
+            {
                 format!("git-tree:{t}")
             } else {
                 String::new()
@@ -776,6 +784,73 @@ fn rustc_version_line() -> String {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map(|s| s.trim().to_owned())
         .unwrap_or_else(|| "unknown".into())
+}
+
+/// Every symlink of git tree `tree` (mode 120000) points inside the tree: its target is
+/// relative and, taken from the link's folder, never climbs above the root. False when git
+/// cannot list the tree or read a target (then the tree is not known; afb95 N2).
+fn git_tree_links_stay_inside(repo: &Path, tree: &str) -> bool {
+    let git = |args: &[&str]| -> Option<Vec<u8>> {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .output()
+            .ok()?;
+        o.status.success().then_some(o.stdout)
+    };
+    let Some(list) = git(&["ls-tree", "-r", "-z", "--full-tree", tree]) else {
+        return false;
+    };
+    for entry in list.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+        // "<mode> <type> <object>\t<path>"
+        let Some(tab) = entry.iter().position(|b| *b == b'\t') else {
+            return false;
+        };
+        let (head, path) = (&entry[..tab], &entry[tab + 1..]);
+        if !head.starts_with(b"120000 ") {
+            continue;
+        }
+        let Some(obj) = std::str::from_utf8(head)
+            .ok()
+            .and_then(|h| h.split(' ').nth(2))
+        else {
+            return false;
+        };
+        let Some(target) = git(&["cat-file", "blob", obj]) else {
+            return false;
+        };
+        if !link_target_stays_inside(path, &target) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A link at `link_path` (relative to the root, `/`-separated) pointing at `target` stays inside
+/// the root: the target is relative, and walking it from the link's folder never goes above the
+/// root. Only the words are read (a commit is not on disk); `\` is a separator too.
+fn link_target_stays_inside(link_path: &[u8], target: &[u8]) -> bool {
+    let t = String::from_utf8_lossy(target).replace('\\', "/");
+    if t.is_empty() || t.starts_with('/') || t.as_bytes().get(1) == Some(&b':') {
+        return false;
+    }
+    let lp = String::from_utf8_lossy(link_path).replace('\\', "/");
+    // the link's own folder, as a depth below the root
+    let mut depth: i64 = lp.split('/').filter(|s| !s.is_empty()).count() as i64 - 1;
+    for part in t.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => depth += 1,
+        }
+    }
+    true
 }
 
 fn git_tree_sha(repo: &Path, sha: &str) -> String {
@@ -921,6 +996,7 @@ fn run_batch_in(
             {
                 let mut g = out_lock.lock().unwrap_or_else(|e| e.into_inner());
                 g.bit += 1;
+                g.reused += 1;
                 println!(
                     "BIT {} secs=0.0 reused=1 state=BIT_REUSABLE prev_secs={prev_secs:.1} failed=[]",
                     k.name
@@ -1223,9 +1299,12 @@ pub fn run_knives_with_workers_for_script(
     let out = summary.lock().unwrap_or_else(|e| e.into_inner()).clone();
     ledger.print_summary();
     println!(
-        "SUMMARY bit={} survived={} not_fallen={} not_run={} baseline_red={} total={total}",
-        out.bit, out.survived, out.not_fallen, out.not_run, out.baseline_red
+        "SUMMARY bit={} survived={} not_fallen={} not_run={} baseline_red={} reused={} total={total}",
+        out.bit, out.survived, out.not_fallen, out.not_run, out.baseline_red, out.reused
     );
+    if out.reused > 0 {
+        println!("{}", reused_note(out.reused));
+    }
     Ok(out)
 }
 
@@ -1446,6 +1525,23 @@ pub fn verdict_of(sum: &Summary) -> FileVerdict {
     }
 }
 
+/// What a script's verdict line says (afb95 N1): `ALL-BIT(reused n)` when some of its bites were
+/// taken from the ledger, so that whoever reads only that line still sees it; the tag otherwise.
+pub fn verdict_said(v: &FileVerdict, reused: usize) -> String {
+    match v {
+        FileVerdict::AllBit if reused > 0 => format!("ALL-BIT(reused {reused})"),
+        _ => v.tag().to_owned(),
+    }
+}
+
+/// The line said after a run in which bites were taken from the ledger (afb95 N1).
+pub fn reused_note(reused: usize) -> String {
+    format!(
+        "REUSED {reused} bite(s) taken from the resume ledger, not run now: saves time, not evidence; \
+a receipt for a merge or a swap needs reused=0 (or AIB_KNIFE_TREE_CACHE=off)"
+    )
+}
+
 /// Every knife whose anchor is not in its file (read in `root`) exactly once, counted as
 /// [`apply`] counts (non-overlapping; an empty anchor is 0). One line per knife.
 pub fn anchor_problems(root: &Path, knives: &[Knife]) -> Vec<String> {
@@ -1639,16 +1735,17 @@ pub fn run_files(
         runs[i].summary = s;
         let r = &runs[i];
         println!(
-            "FILE {} verdict={} bit={} survived={} not_fallen={} not_run={} baseline_red={} control_green={} control_red={}",
+            "FILE {} verdict={} bit={} survived={} not_fallen={} not_run={} baseline_red={} control_green={} control_red={} reused={}",
             r.path,
-            r.verdict.tag(),
+            verdict_said(&r.verdict, r.summary.reused),
             r.summary.bit,
             r.summary.survived,
             r.summary.not_fallen,
             r.summary.not_run,
             r.summary.baseline_red,
             r.summary.control_green,
-            r.summary.control_red
+            r.summary.control_red,
+            r.summary.reused
         );
     }
     Ok(runs)
@@ -1663,8 +1760,9 @@ pub fn report_files(runs: &[FileRun]) -> i32 {
         by.entry(r.verdict.tag()).or_default().push(r.path.as_str());
     }
     let n = |t: &str| by.get(t).map_or(0, Vec::len);
+    let reused: usize = runs.iter().map(|r| r.summary.reused).sum();
     println!(
-        "RUN files={} all_bit={} not_here={} ready={} red={} baseline_red={} anchor_stop={} unreadable={}",
+        "RUN files={} all_bit={} not_here={} ready={} red={} baseline_red={} anchor_stop={} unreadable={} reused={reused}",
         runs.len(),
         n("ALL-BIT"),
         n("NOT-HERE"),
@@ -1678,6 +1776,9 @@ pub fn report_files(runs: &[FileRun]) -> i32 {
         if let Some(v) = by.get(t) {
             println!("{t}: {}", v.join(" "));
         }
+    }
+    if reused > 0 {
+        println!("{}", reused_note(reused));
     }
     let all_bit = n("ALL-BIT") > 0 && n("ALL-BIT") + n("NOT-HERE") == runs.len();
     if all_bit || (!runs.is_empty() && n("READY") == runs.len()) {
@@ -2474,5 +2575,105 @@ mod tests {
         assert_eq!(tree_id_of(d, &Source::Commit(sha1)), id1);
         // not a commit here
         assert_eq!(tree_id_of(d, &Source::Commit("0".repeat(40))), "");
+    }
+
+    /// afb95 N2 (12-16): a link in a commit is read by its words; it stays inside when it is
+    /// relative and never climbs above the root from its own folder. Both sides of each rule.
+    #[test]
+    fn a_link_target_is_inside_only_when_it_never_climbs_out() {
+        let inside = |l: &str, t: &str| link_target_stays_inside(l.as_bytes(), t.as_bytes());
+        assert!(inside("a/b/l", "../x"), "up_one_from_b");
+        assert!(inside("a/b/l", "../../x"), "up_to_root");
+        assert!(!inside("a/b/l", "../../../x"), "above_root");
+        assert!(inside("l", "x/y"), "down_from_root");
+        assert!(!inside("l", "../x"), "above_root_from_root");
+        assert!(!inside("l", "x/../../y"), "down_then_out");
+        assert!(inside("l", "./x/./y"), "dots");
+        assert!(!inside("l", "/etc/passwd"), "absolute");
+        assert!(!inside("l", r"C:\x"), "drive");
+        assert!(!inside("a/l", r"..\..\x"), "backslash_out");
+        assert!(inside("a/l", r"..\x"), "backslash_in");
+        assert!(!inside("l", ""), "empty");
+    }
+
+    /// afb95 N2 (12-16): a commit holding a link that points out of the tree is not known (no
+    /// reuse); one whose links stay inside is.
+    #[cfg(unix)]
+    #[test]
+    fn a_commit_with_a_link_out_of_its_tree_is_not_known() {
+        let repo = tempfile::tempdir().unwrap();
+        let d = repo.path();
+        let git = |args: &[&str]| {
+            let o = std::process::Command::new("git")
+                .arg("-C")
+                .arg(d)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(
+                o.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
+            String::from_utf8(o.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        fs::create_dir_all(d.join("crates/a")).unwrap();
+        fs::write(d.join("crates/a/f.txt"), "one\n").unwrap();
+        std::os::unix::fs::symlink("f.txt", d.join("crates/a/in")).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "inside"]);
+        let ok = git(&["rev-parse", "HEAD"]);
+        assert!(
+            tree_id_of(d, &Source::Commit(ok.clone())).starts_with("git-tree:"),
+            "inside_link"
+        );
+        std::os::unix::fs::symlink("../../../outside.txt", d.join("crates/a/out")).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "outside"]);
+        let bad = git(&["rev-parse", "HEAD"]);
+        assert_eq!(tree_id_of(d, &Source::Commit(bad)), "", "outside_link");
+        // the earlier commit is still known: it is its own tree that counts
+        assert!(
+            tree_id_of(d, &Source::Commit(ok)).starts_with("git-tree:"),
+            "earlier_commit"
+        );
+    }
+
+    /// afb95 N1 (12-16): a script all bit with some bites from the ledger says so on its verdict;
+    /// one with none, or not all bit, says only its tag.
+    #[test]
+    fn a_verdict_says_when_bites_came_from_the_ledger() {
+        assert_eq!(
+            verdict_said(&FileVerdict::AllBit, 0),
+            "ALL-BIT",
+            "none_reused"
+        );
+        assert_eq!(
+            verdict_said(&FileVerdict::AllBit, 2),
+            "ALL-BIT(reused 2)",
+            "two_reused"
+        );
+        assert_eq!(verdict_said(&FileVerdict::Red, 2), "RED", "red_stays_red");
+        assert_eq!(
+            verdict_said(&FileVerdict::BaselineRed, 1),
+            "BASELINE-RED",
+            "baseline_red"
+        );
+        let n = reused_note(3);
+        assert!(
+            n.starts_with("REUSED 3 ") && n.contains("not evidence") && n.contains("reused=0"),
+            "{n}"
+        );
     }
 }
