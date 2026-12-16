@@ -80,6 +80,7 @@ fn seat(session: &str, script: &str, file: &Path) -> TreeHandle {
         env_clear: false,
         session_id: format!("{session}-{}", std::process::id()),
         watch_forks: false,
+        low: None,
         discard_output: true,
         stdin_piped: false,
         lineage: Some(Arc::new(Lineage::detect())),

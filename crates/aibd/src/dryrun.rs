@@ -106,6 +106,8 @@ pub const RUNS_DRY: &[&str] = &[
     crate::perf_page::APPLY,
     // 9ad07 12-16: a plugin's settings read (its write is refused while dry)
     crate::plugin_settings::GET,
+    crate::rules::GET,
+    crate::rules::SET,
     STATE,
 ];
 /// Whether a page act of `kind` is refused (501) before it is looked at: dry and not in

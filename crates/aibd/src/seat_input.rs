@@ -378,6 +378,8 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::picks_page::TAG,
     crate::perf_page::PLAN,
     crate::perf_page::APPLY,
+    crate::rules::GET,
+    crate::rules::SET,
     crate::dryrun::STATE,
 ];
 
@@ -2163,6 +2165,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             let k = kind.as_deref().unwrap_or_default();
             return crate::perf_page::page_act(st, k, body, by).await;
         }
+        // AI 資源規矩 (DESIGN-resource-budget-001c4-1215 r4 §13): read by any page of this
+        // pairing; changed from the built-in page in this pairing only (a page an AI can write
+        // must not loosen the rules)
+        Some(crate::rules::GET) => {
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::rules::page_act(st, crate::rules::GET, body, by).await;
+        }
+        Some(crate::rules::SET) => {
+            let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;
+            if rules_from_elsewhere {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "rules_built_in_page_only",
+                    "the AI rules are changed from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::rules::page_act(st, crate::rules::SET, body, by).await;
+        }
         // 重新登入 (DESIGN-relogin-card r2): the built-in page in this pairing only; starting a
         // round then needs the owner's fingerprint, the code and the state are that pairing's
         Some(
@@ -3730,6 +3751,38 @@ mod tests {
             .find("return crate::nav_folders::act(st, Caller::Page(page), body).await;")
             .expect("reason: arm_does_not_answer");
         assert!(gate < called, "reason: answered_before_the_gate");
+    }
+
+    /// AI 資源規矩 (DESIGN-resource-budget-001c4-1215 r4 §13): the rules are changed from the
+    /// built-in page in this pairing only; a user folder page or a carried pairing is refused
+    /// before anything is written. Reading them is open to the pairing's pages.
+    #[test]
+    fn the_ai_rules_are_changed_from_the_built_in_page_in_this_pairing_only() {
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        let at = src
+            .find("        Some(crate::rules::SET) => {")
+            .expect("reason: arm_moved");
+        let arm = &src[at..at + src[at..].find("\n        }\n").unwrap()];
+        let gate = arm
+            .find(concat!(
+                "let rules_from_elsewhere = held_as_user_page(&page).await || page.carried;\n",
+                "            if rules_from_elsewhere {\n",
+                "                return refuse(",
+            ))
+            .expect("reason: a_user_page_or_a_carried_pairing_changes_the_rules");
+        let written = arm
+            .find("return crate::rules::page_act(st, crate::rules::SET, body, by).await;")
+            .expect("reason: arm_does_not_change");
+        assert!(gate < written, "reason: changed_before_the_gate");
+        assert!(arm.contains("\"rules_built_in_page_only\""));
+        let gat = src
+            .find("        Some(crate::rules::GET) => {")
+            .expect("reason: get_arm_moved");
+        let garm = &src[gat..gat + src[gat..].find("\n        }\n").unwrap()];
+        assert!(
+            garm.contains("crate::rules::page_act(st, crate::rules::GET, body, by)"),
+            "reason: get_arm_writes"
+        );
     }
 
     /// DESIGN-page-gh-view-1a93b r1 §2: the page's gh_view arm refuses a user folder page and

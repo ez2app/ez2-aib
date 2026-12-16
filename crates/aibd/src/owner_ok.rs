@@ -117,9 +117,10 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 65] = [
+pub const ACTIONS: [(&str, &str); 66] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
+    (crate::rules::OP, "改 AI 資源規矩"),
     (crate::repos::OP_REGISTER, "登記倉"),
     (crate::repos::OP_OPEN, "開能改程式的席(帶倉)"),
     (crate::send_back::OP_SEND_BACK, "送回倉"),
@@ -432,6 +433,8 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             "降低 {} 個 AIB 自己開的 AI 程式的優先級(只降、不關、不殺)",
             n("n")?
         ),
+        // AI 資源規矩 (afb95 REVIEW r4 M3): every name's old → new, from fixed words only
+        crate::rules::OP => crate::rules::window_words(&v)?,
         crate::send_back::OP_SEND_BACK => format!(
             "把席 {} 的 {} 個提交、{} 個檔送回 {}",
             seat_code(&v)?,
@@ -1064,6 +1067,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::skills_page::OP_VERSION_DELETE, Idle::Changes),
     // AUDIT #8 (c2f0b 11-28)
     (crate::perf_page::OP_APPLY, Idle::Checked),
+    // no change ⇒ answered before the ask (rules::page_act)
+    (crate::rules::OP, Idle::Checked),
     // said already ⇒ nothing asked
     (crate::item_icons::OP, Idle::Checked),
     // AUDIT #7
@@ -1212,6 +1217,8 @@ pub const WIRED: &[&str] = &[
     crate::skills_page::OP_VERSION_DELETE,
     // perf-thermal: lowering aibd's own running sessions (DESIGN-plugins-perf-clean r1 §B)
     crate::perf_page::OP_APPLY,
+    // AI 資源規矩 (DESIGN-resource-budget-001c4-1215 r4 §13; afb95 REVIEW r4 (3) M3)
+    crate::rules::OP,
     // an item's own SVG icon shown (Andy 09:3x; 3e53b PRE-READ-item-card-git-skill r5)
     crate::item_icons::OP,
     // disk-clean: the listed entries moved into AIB's trash; the trash emptied now (3e53b PRE-READ r1 C)

@@ -48,6 +48,7 @@ fn spec(session: &str, dir: &std::path::Path) -> SpawnSpec {
         env_clear: false,
         session_id: session.into(),
         watch_forks: true,
+        low: None,
         discard_output: false,
         stdin_piped: false,
         lineage: None,
