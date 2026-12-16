@@ -13696,6 +13696,32 @@ lateChecks.push((async () => {
     const rw = ['start_failed', 'version_unread', 'folder_refused', 'zz_new', ''].map(T.refusedWhy).join('|');
     ok(rw === 'AI 程式沒能啟動|AI 程式沒有回答自己是哪一版;重開 AIB 一次,還不行請聯絡我們|原本的資料夾不在了,或裡面有自己的 Claude 專案設定|AIB 擋下了(zz_new)|AIB 擋下了,沒說原因'
       && sp.includes("e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) :"), 'reason: r40_stop_refused ' + rw);
+    // 9ad07 12-16:停著的窗跟 r40 其他深色窗同一套(.box.sp),字不再說「換版後每一席都要再啟動」(Andy 新規:換版不關席、會自己回來)
+    ok(sp.includes('<div class="box sp r40stopw" role="dialog"') && sp.includes('這幾位沒有自己回來,按再啟動把它開回來;完全權限的要你按指紋') && !sp.includes('每一席都要再啟動一次') && !sp.includes('換版或重開之後要再啟動')
+      && /\n\.box\.r40stopw\{/.test(r('r40-extra.css')), 'reason: r40_stop_dark_words');
+    // 18992 12-16:act 回 403 pair_carried ⇒ 問 pair/status;能就地確認就放「按指紋確認」,按了送 pair/reconfirm(aibd 給的 reconfirm_act),成功後同一個 act 再送一次;不能 ⇒ 請重新配對
+    lateChecks.push((async () => {
+      const run = async (canRc, press) => {
+        const calls = [], L = [], over = { innerHTML: '', querySelector: (q) => (/r40rct/.test(q) && over.innerHTML.includes('r40rct') ? {} : over.innerHTML.includes('data-r40v') && /data-r40v/.test(q) ? { focus() {}, textContent: '' } : null) };
+        let acts = 0;
+        const sb = { sessionStorage: { getItem: () => 't' }, navigator: { userAgent: 'Mac' }, setTimeout, Promise, Date, JSON, Object, String, Array, Math, Number, encodeURIComponent,
+          document: { addEventListener: (k, fn) => { if (k === 'click') L.push(fn); }, getElementById: () => over },
+          fetch: async (p, o) => { calls.push((o && o.method) + ' ' + p + (o && o.body ? ' ' + o.body : '')); const J = (st, j) => ({ ok: st < 300, status: st, json: async () => { if (st === 204) throw new Error('no body'); return j; } });
+            if (p === '/api/v1/act') return ++acts === 1 ? J(403, { code: 'pair_carried', reconfirm_act: 'type_work', message: 'm' }) : J(200, { seat_id: 'seat_a', session_id: 's_new' });
+            if (p === '/api/v1/pair/status') return J(200, { carried: true, reconfirm: canRc });
+            if (p === '/api/v1/pair/reconfirm') return J(204, null); return J(404, {}); } };
+        sb.window = sb; vm.createContext(sb); vm.runInContext(r('r40-owner.js'), sb);
+        const p = sb.r40owner.act('seat_restart', { seat_id: 'seat_a', idem_key: 'k' }, '再啟動 甲(aaaaa)'); p.catch(() => {});
+        for (let i = 0; i < 20 && !over.innerHTML.includes('rcgo'); i++) await new Promise((ok) => setTimeout(ok, 5));
+        const shown = over.innerHTML;
+        if (canRc) { const ev = { target: { closest: () => ({ dataset: { r40v: press } }) }, preventDefault() {}, stopImmediatePropagation() {} }; L.forEach((fn) => fn(ev)); }
+        let out; try { out = await Promise.race([p, new Promise((ok) => setTimeout(() => ok({ hang: true }), 300))]); } catch (e) { out = { err: e.code, said: sb.r40owner.said(e) }; }
+        return { calls, shown, out };
+      };
+      const a = await run(true, 'rcgo'), b = await run(false), c = await run(true, 'rcno');
+      ok(a.shown.includes('aibd 剛換過版') && a.shown.includes('按指紋重新確認一次,才能再啟動 甲(aaaaa)') && a.calls.length === 4 && a.calls[2] === 'POST /api/v1/pair/reconfirm {"act":"type_work","seat_id":"seat_a"}' && a.calls[3].startsWith('POST /api/v1/act') && a.out.session_id === 's_new'
+        && b.out.err === 'pair_carried' && !b.shown.includes('rcgo') && /請重新配對/.test(b.out.said) && b.calls.length === 2 && c.out.err === 'finger_cancel' && !c.calls.some((x) => x.includes('reconfirm')), 'reason: r40_pair_carried ' + JSON.stringify([a.calls, a.out, b.out, c.out]));
+    })());
     // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格兩席,一席在跑、一席停著 ⇒ 兩席都列;停著的有再啟動(完整席 id),封存的沒有;
     //   卡上「共 N 席」(S38),側欄接 r40-stop 的 seats(S39);r40-stop 讀到 sessions 交給 r40-data 更新使用中(R40_SESS)
     ok(sh.includes("const status=(a,full)=>{const n=onCount(a),k=a.s.length>1?` · 共 ${a.s.length} 席`:'';") && sh.includes("${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`")

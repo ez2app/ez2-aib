@@ -417,6 +417,18 @@ w $'if (x.ended_at == null) { if (x.state !== \'pending\'' $'if (x.state !== \'e
 w $'se.state === \'running\' && se.ended_at == null && Date.now() - Date.parse(se.started_at || \'\') >= 3000,' $'se.state === \'running\','
 # RS215 舊畫面跑了很久才停也寫成一啟動就結束(ws_restart_watch)
 w $'(quick || !x || !x.ended_at ? \'一啟動就結束了\' : \'跑了一下就停了\') + ec;' $'(\'一啟動就結束了\') + ec;'
+# RS216 停著的窗回到白底(不是 r40 的深色窗;r40_stop_dark_words)
+k r40-stop.js 'class="box sp r40stopw"' 'class="sys r40stopw"'
+# RS217 停著的窗還說換版後每一席都要再啟動(r40_stop_dark_words)
+k r40-stop.js '這幾位沒有自己回來,按再啟動把它開回來' '換版或重開 AIB 之後,每一席都要再啟動一次,按再啟動把它開回來'
+# RS218 換版延續的配對被擋只寫 403,沒有重新確認(r40_pair_carried)
+k r40-owner.js $'if (e && e.code === \'pair_carried\' && !again)' $'if (e && e.code === \'pair_carriedx\' && !again)'
+# RS219 這台叫不出驗證窗也放「按指紋確認」(r40_pair_carried)
+k r40-owner.js 'if (!(st && st.reconfirm === true))' 'if (!(st))'
+# RS220 重新確認不用 aibd 給的 reconfirm_act(r40_pair_carried)
+k r40-owner.js $'await ask(typeof key === \'string\' && key ? key : type);' 'await ask(type);'
+# RS221 重新確認成功後沒有把剛才那個 act 再送一次(r40_pair_carried)
+k r40-owner.js 'return act(type, body, what, more, true); }' 'return {}; }'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

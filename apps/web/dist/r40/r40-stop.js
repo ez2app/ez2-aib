@@ -94,7 +94,7 @@
   // S37:一位 AI 都沒開時(換版後就是這樣),「還沒有開 AI」那頁直接放這張卡
   function big() {
     if (!L.length) return '';
-    return `<button type="button" class="r40stopbig" data-r40stop aria-haspopup="dialog"><b>${L.length} 位 AI 停著</b><span>換版或重開之後要再啟動。按這裡看全部、一位一位開回來</span></button>`;
+    return `<button type="button" class="r40stopbig" data-r40stop aria-haspopup="dialog"><b>${L.length} 位 AI 停著</b><span>這幾位沒有自己回來。按這裡看全部、一位一位開回來</span></button>`;
   }
   const say = (n) => (n ? `<br><small class="${n.kind === 'fail' ? 'bad' : n.kind === 'up' ? 'ok' : 'dim'}" role="status">${esc(n.say)}</small>` + (n.err ? `<br><code class="r40stoperr">${esc(n.err)}</code>` : '') : '');
   // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格的每一席都列出來,各自的狀態;停著的有自己的再啟動(跟上面的窗同一個 go)
@@ -119,11 +119,12 @@
     const box = document.getElementById('over'); if (!box) return;
     if (box.querySelector('[data-r40v]')) return; // 本人驗證窗在上面:等它收
     const up = Object.keys(note).filter((k) => note[k].kind === 'up' && !L.some((s) => s.id === k));
-    box.innerHTML = `<div class="ov"><div class="sys r40stopw" role="dialog" aria-modal="true" aria-labelledby="r40st"><h2 id="r40st">停著的 AI · ${L.length} 位</h2>`
-      + '<p class="dim">換版或重開 AIB 之後,每一席都要再啟動一次。完全權限的席要你按指紋。</p>'
+    // 9ad07 12-16:跟 r40 其他深色窗同一套(設計稿的 .box.sp:深底、金邊、header 右上關閉);換版不關席、席會自己回來(Andy 新規),這裡只放沒回來的
+    box.innerHTML = `<div class="ov"><div class="box sp r40stopw" role="dialog" aria-modal="true" aria-labelledby="r40st"><header><div><h2 id="r40st">停著的 AI · ${L.length} 位</h2>`
+      + '<span class="dim sm">這幾位沒有自己回來,按再啟動把它開回來;完全權限的要你按指紋</span></div><button class="s" type="button" data-r40stopx>關閉</button></header>'
       + (L.length ? `<ul class="r40stopl">${L.map(item).join('')}</ul>` : '<p>沒有停著的 AI 了。</p>')
       + (up.length ? `<p class="ok sm">剛開起來:${up.map((k) => esc(five(k))).join('、')}(在左欄)</p>` : '')
-      + '<div class="acts"><button class="s" type="button" data-r40stopx>關閉</button></div></div></div>';
+      + '</div></div>';
   }
   async function show() { open = true; paint(); try { await load(); } catch (e) { /* 讀不到就用上次的 */ } paint(); const b = document.querySelector('#over [data-r40go]:not([disabled]),#over [data-r40stopx]'); if (b) b.focus(); }
   function shut() { open = false; const box = document.getElementById('over'); if (box && box.querySelector('.r40stopw')) box.innerHTML = ''; }
