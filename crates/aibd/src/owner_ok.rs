@@ -1655,6 +1655,11 @@ pub fn state(ticket: &str, by: &str) -> State {
     }
 }
 
+/// [`Owner::expires_at`] of this aibd's owner.
+pub fn expires_at(ticket: &str, by: Option<&str>) -> Option<u64> {
+    OWNER.get().and_then(|o| o.expires_at(ticket, by))
+}
+
 /// The bytes the key signs for one ticket.
 pub fn binding(ticket: &str, ask: &Ask) -> Vec<u8> {
     format!(
@@ -2230,6 +2235,17 @@ impl Owner {
         Some(ticket)
     }
 
+    /// When a live ticket ends, unix seconds (39ac5 r41: the page counts down to the ticket's
+    /// own end, a batch's +600 too); none once used, expired or not there. `by`: only the
+    /// page that holds it (`None`: whoever was just handed it, as a 202 body says).
+    pub fn expires_at(&self, ticket: &str, by: Option<&str>) -> Option<u64> {
+        let now = (self.clock)();
+        self.slots()
+            .get(ticket)
+            .filter(|v| by.is_none_or(|b| v.by == b) && !v.rec.used && now < v.rec.expires_at)
+            .map(|v| v.rec.expires_at)
+    }
+
     pub fn state(&self, ticket: &str, by: &str) -> State {
         let now = (self.clock)();
         match self.slots().get(ticket) {
@@ -2418,6 +2434,10 @@ pub async fn ticket_state(
     };
     let by = format!("page:{by}");
     let mut v = state_word(&state(&id, &by));
+    // 39ac5 r41: the ticket's own end while it lives (unix seconds)
+    if let Some(e) = expires_at(&id, Some(&by)) {
+        v["expires_at"] = serde_json::json!(e);
+    }
     // 指紋批次簽: each item's end, in the page's order (r4 §2b)
     if let Some(items) = crate::owner_batch::items_of(&id, &by) {
         v["items"] = items;
@@ -3647,6 +3667,37 @@ mod tests {
             Asked::Ticket(t) => t,
             other => panic!("reason: no_ticket {other:?}"),
         }
+    }
+
+    /// 39ac5 r41: a live ticket says when it ends (its own end: asked at 1000, 1000 +
+    /// TICKET_SECS), to the page holding it only; nothing once used or past.
+    #[test]
+    fn a_ticket_says_when_it_ends() {
+        let _clock = clock();
+        let o = owner(Ok(()));
+        let x = reg();
+        let t = ticket(o.ask(&x, inline));
+        assert_eq!(
+            o.expires_at(&t, None),
+            Some(1000 + TICKET_SECS),
+            "reason: end_unsaid"
+        );
+        assert_eq!(o.expires_at(&t, Some(&x.by)), Some(1000 + TICKET_SECS));
+        assert_eq!(
+            o.expires_at(&t, Some("page:0000000000000000")),
+            None,
+            "reason: end_told_to_another_page"
+        );
+        assert_eq!(o.expires_at("ot_none", None), None);
+        assert!(o.approved_for(&t, &x));
+        assert_eq!(o.expires_at(&t, None), None, "reason: used_ticket_end_said");
+        let t2 = ticket(o.ask(&x, inline));
+        at(1000 + TICKET_SECS);
+        assert_eq!(
+            o.expires_at(&t2, None),
+            None,
+            "reason: past_ticket_end_said"
+        );
     }
 
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<(&'static str, serde_json::Value)>>>;

@@ -480,6 +480,7 @@ pub async fn open(st: AppState, page: crate::pairing::PageAccess, body: Value) -
             (
                 StatusCode::ACCEPTED,
                 Json(serde_json::json!({"done": false, "ticket": t,
+                    "expires_at": crate::owner_ok::expires_at(&t, None),
                     "code": crate::owner_ok::pair_code(&t), "batch_sha": sha, "group": group.code(),
                     "max": MAX_ITEMS, "merged": merged_at,
                     "items": kept_at.iter().zip(lines).map(|(i, w)| serde_json::json!({"i": i, "words": w})).collect::<Vec<_>>()})),

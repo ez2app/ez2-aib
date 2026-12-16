@@ -629,11 +629,18 @@ pub fn asked(ask: &crate::owner_ok::Ask) -> Response {
 /// [`asked`] for a caller that asked itself (it keeps the ticket).
 pub fn asked_as(got: crate::owner_ok::Asked) -> Response {
     match got {
-        crate::owner_ok::Asked::Ticket(t) => (
-            StatusCode::ACCEPTED,
-            Json(json!({"done": false, "ticket": t, "reason": "owner_check_pending"})),
-        )
-            .into_response(),
+        crate::owner_ok::Asked::Ticket(t) => {
+            // 39ac5 r41: when this ticket ends (unix seconds), so the page counts to it
+            let ends = crate::owner_ok::expires_at(&t, None);
+            (
+                StatusCode::ACCEPTED,
+                Json(
+                    json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                    "expires_at": ends}),
+                ),
+            )
+                .into_response()
+        }
         crate::owner_ok::Asked::Unavailable(why) => {
             let mut v = crate::owner_ok::refusal(why);
             v["request_id"] = json!(crate::guard::request_id());

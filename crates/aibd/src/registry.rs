@@ -954,7 +954,10 @@ pub async fn fingerprinted_add(kind: &'static str, body: Value, by: String) -> R
     match crate::owner_ok::ask(&ask) {
         crate::owner_ok::Asked::Ticket(t) => (
             StatusCode::ACCEPTED,
-            Json(json!({"done": false, "ticket": t, "reason": "owner_check_pending"})),
+            Json(
+                json!({"done": false, "ticket": t, "reason": "owner_check_pending",
+                "expires_at": crate::owner_ok::expires_at(&t, None)}),
+            ),
         )
             .into_response(),
         crate::owner_ok::Asked::Unavailable(why) => {
