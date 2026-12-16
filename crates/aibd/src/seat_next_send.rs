@@ -449,6 +449,7 @@ mod tests {
             why: None,
             idea: Some("給人看的".into()),
             next: next.map(Into::into),
+            options: None,
             updated_at: AT.into(),
         }
     }

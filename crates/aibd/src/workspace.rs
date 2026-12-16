@@ -488,6 +488,9 @@ pub fn version_body_with(
             "thread_react": crate::threads::react_kinds(),
             // 39ac5 r41: the page preferences this aibd keeps (`lang` from r41)
             "prefs": crate::page_prefs::NAMES,
+            // 9ad07 r41 (Andy 「待決裡每則都要有按鈕」): a decide line may carry options, the
+            // answers a page draws as buttons; absent on an older aibd
+            "now_options": {"min": crate::seat_now::OPTIONS_MIN, "max": crate::seat_now::OPTIONS_MAX, "chars": crate::seat_now::MAX_OPTION},
             // DESIGN-sandboxnet 16.2: per provider and mode, enforced / hint / off; the page
             // picks its network words from this, not from the platform
             "net": net_caps(std::env::consts::OS, crate::egress::PROXY_READY),

@@ -311,3 +311,65 @@ async fn the_rooms_say_codes_and_times_never_a_tool_or_its_input() {
     assert!(!r.body.contains("\"rooms\""), "{}", r.body);
     d.shutdown().await;
 }
+
+/// 9ad07 r41 (Andy 「待決裡每則都要有按鈕」): a decide line carries options the page draws as
+/// buttons; `GET /api/v1/now` brings them, a line without them has no `options`, a busy line
+/// with them is refused, the next write clears them, the journal keeps lengths and hashes only,
+/// and version capabilities.now_options says this aibd takes them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_decide_line_brings_its_answers_to_the_page_and_only_a_decide_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let seat = "seat_now_options";
+    let tok = aibd::seat_token::tokens().issue(seat).unwrap();
+    let cred = d.page(true).await;
+
+    let r = d.call("GET", "/api/v1/version", Some(&cred), None).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(
+        r.json["capabilities"]["now_options"]["max"], 6,
+        "reason: capabilities_no_options {}",
+        r.body
+    );
+
+    let busy =
+        serde_json::json!({"type":"seat_now","item":"x","state":"busy","options":["甲","乙"]})
+            .to_string();
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&busy)).await;
+    assert_eq!(r.code, 400, "reason: busy_options_taken {}", r.body);
+
+    let ask = serde_json::json!({"type":"seat_now","item":"要換版嗎","done":1,"total":2,
+        "state":"decide","options":["換秘密版","先不換"]})
+    .to_string();
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&ask)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = d.call("GET", "/api/v1/now", Some(&cred), None).await;
+    let rows = r.json["now"].as_array().unwrap();
+    let mine = rows.iter().find(|x| x["seat_id"] == seat).unwrap();
+    assert_eq!(
+        mine["now"]["options"],
+        serde_json::json!(["換秘密版", "先不換"]),
+        "reason: options_not_on_board {}",
+        r.body
+    );
+
+    let r = d.call("GET", "/api/v1/events?limit=500", None, None).await;
+    assert!(
+        !r.body.contains("換秘密版"),
+        "reason: options_words_in_journal {}",
+        r.body
+    );
+
+    let next = serde_json::json!({"type":"seat_now","item":"換好了","state":"busy"}).to_string();
+    let r = d.call("POST", "/api/v1/act", Some(&tok), Some(&next)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let r = d.call("GET", "/api/v1/now", Some(&cred), None).await;
+    let rows = r.json["now"].as_array().unwrap();
+    let mine = rows.iter().find(|x| x["seat_id"] == seat).unwrap();
+    assert!(
+        mine["now"].get("options").is_none(),
+        "reason: options_kept_after_state_change {}",
+        r.body
+    );
+    d.shutdown().await;
+}
