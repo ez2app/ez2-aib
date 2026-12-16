@@ -56,6 +56,16 @@ pub const REACT_EMOJI: [&str; 8] = [
     "\u{1F389}",
     "\u{1F914}",
 ];
+/// 「認同」 (b58db r41, Andy 02:4x): a reaction of its own, not one of the eight emoji; put on
+/// a post the way they are (`thread_react {emoji: "agree"}`), never on one's own post.
+pub const AGREE: &str = "agree";
+
+/// What `thread_react` takes, as `capabilities.thread_react` names it: the eight emoji, then
+/// [`AGREE`].
+pub fn react_kinds() -> Vec<&'static str> {
+    REACT_EMOJI.iter().copied().chain([AGREE]).collect()
+}
+
 /// At most this many reactions a minute, one sender in one thread (kept in memory: a restart
 /// starts it again).
 pub const REACT_PER_MINUTE: usize = 30;
@@ -1482,11 +1492,11 @@ pub async fn react_as(st: AppState, s: Sender, body: Value) -> Response {
         Some(Value::Bool(b)) => *b,
         Some(_) => return bad("on is true or false"),
     };
-    if !REACT_EMOJI.contains(&emoji) {
+    if !REACT_EMOJI.contains(&emoji) && emoji != AGREE {
         return refuse(
             StatusCode::BAD_REQUEST,
             "emoji_not_allowed",
-            "the emoji is one of the eight of the page's menu",
+            "the emoji is one of the eight of the page's menu, or agree",
         );
     }
     if !post_id_ok(id) {
@@ -1512,6 +1522,14 @@ pub async fn react_as(st: AppState, s: Sender, body: Value) -> Response {
             "not_a_post"
         };
         return refuse(status, code, "message_id is a post of this thread");
+    }
+    // 認同 is someone else agreeing: never put on one's own post (taking it back is let be)
+    if emoji == AGREE && on && row.as_ref().is_some_and(|r| r.from_key == s.key) {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "agree_own_post",
+            "認同 is put on someone else's post",
+        );
     }
     let rx_by = s.key.clone();
     if !react_fits(&rx_by, &t.thread_id, now_unix()) {

@@ -483,6 +483,11 @@ pub fn version_body_with(
             "reads": READS,
             // 1a93b GAP §8: the act types a confirmed page may send (crate::seat_input::PAGE_ACTS)
             "acts": crate::seat_input::page_acts(),
+            // b58db r41: what thread_react takes (the eight emoji, then "agree" for 認同); a
+            // page without "agree" here greys its 認同 button
+            "thread_react": crate::threads::react_kinds(),
+            // 39ac5 r41: the page preferences this aibd keeps (`lang` from r41)
+            "prefs": crate::page_prefs::NAMES,
             // DESIGN-sandboxnet 16.2: per provider and mode, enforced / hint / off; the page
             // picks its network words from this, not from the platform
             "net": net_caps(std::env::consts::OS, crate::egress::PROXY_READY),

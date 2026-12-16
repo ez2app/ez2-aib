@@ -1466,13 +1466,13 @@ fn mcp_base_tools() -> Value {
         },
         {
             "name": "thread_react",
-            "description": "Put an emoji on a post of a thread you are a member of, or take it back (on: false). It calls no one and is not a post: nobody is woken by it. Only the eight emoji of the page's menu: 👍 ❤️ 😂 😮 😢 🙏 🎉 🤔.",
+            "description": "Put an emoji on a post of a thread you are a member of, or take it back (on: false). It calls no one and is not a post: nobody is woken by it. Only the eight emoji of the page's menu: 👍 ❤️ 😂 😮 😢 🙏 🎉 🤔, or agree (認同, never on your own post).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "thread_id": {"type": "string", "description": "t_… the thread"},
                     "message_id": {"type": "string", "description": "q_… a post of that thread"},
-                    "emoji": {"type": "string", "enum": aibd::threads::REACT_EMOJI},
+                    "emoji": {"type": "string", "enum": aibd::threads::react_kinds()},
                     "on": {"type": "boolean", "description": "false takes it back; left out is true"},
                 },
                 "required": ["thread_id", "message_id", "emoji"],
