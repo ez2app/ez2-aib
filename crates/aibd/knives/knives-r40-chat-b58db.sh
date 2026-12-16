@@ -248,9 +248,9 @@ k r40/r40-data.js "if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;
 # CK119 權限頁的開關不照這一位現在的權限(r40_perm_not_real;9ad07 R40_TODO perm.switch)
 k r40/r40-perm.js "const known = AIBD.includes(k), on = !!(N && known && N.items[k])," "const known = AIBD.includes(k), on = true,"
 # CK120 底不同的模板也能按(r40_perm_templates)
-k r40/r40-perm.js $'${diff || !canApply || ST.busy ? \' disabled\' : \'\'}' $'${!canApply || ST.busy ? \' disabled\' : \'\'}'
-# CK121 套用後說已生效、不照 aibd 回的(r40_perm_apply)
-k r40/r40-perm.js "if (r && r.pending_restart) return '驗證過了;再啟動這一位之後才生效'" "if (r && r.pending_restart) return '已生效'"
+k r40/r40-perm.js $'${no || !canApply || ST.busy || ST.sw ? \' disabled\' : \'\'}' $'${!canApply || ST.busy || ST.sw ? \' disabled\' : \'\'}'
+# CK121 套用後說的不照 aibd 回的(r40_perm_apply;39ac5 12-17 R22 後重錨:字走 tr)
+k r40/r40-perm.js "if (r && r.pending_restart) return tr('驗證過了;再啟動這一位之後才生效')" "if (r && r.pending_restart) return tr('再啟動這一位之後才生效')"
 # CK122 存常用不擋模式名(r40_perm_save)
 k r40/r40-perm.js "|| Object.values(MODE).includes(nm) ||" "||"
 # CK123 權限頁沒換成真的(r40_perm_not_hooked)
@@ -698,7 +698,7 @@ k r40/r40-consent.js 'W.kwSay[p.kind_why] : W.kwElse)' 'p.kind_why : p.kind_why)
 # CK346 沒對照到的代碼也照秀(r40_consent_kind_why_words)
 k r40/r40-consent.js "not_allowed: '這一版不收這種請求'," "not_allowed: 'not_allowed',"
 # CK347 每一席的顏色不看 seat_id(都同一色;r41_seat_color_hash)
-k r40/r40-chat-data.js "      return (h >>> 0) % 12;" "      return 0;"
+k r40/r40-chat-data.js "return (h >>> 0) % 12; };" "return 0; };"
 # CK348 淺色佈景沒有自己那一套,深色的淺色字放在白底上(r41_seat_color_contrast)
 k r40/r40-extra.css ":root[data-theme=light]{--sc0:#77001e;" ":root[data-theme=lightx]{--sc0:#77001e;"
 # CK349 色盤裡混一個在深底上看不清的(r41_seat_color_contrast)

@@ -10722,6 +10722,12 @@
     const raw = codes.find((c) => c !== 'invalid_request') || codes[0];
     return raw ? { why: FP_REF_W.other[i] + '(' + raw + ')', again: true, known: false } : null;
   }
+  // 本人驗證單的期限(39ac5 12-17 r41):expires_at 是 ISO 字串或 unix 秒都收;倒數照它(最多 15 分),沒給 = aibd 單的壽命 120 秒;
+  //   hard = 真的放棄的時間:有期限照期限,沒有就等 aibd 說(最多 15 分)
+  const FP_TICKET_SECS = 120;
+  const fpExp = (v) => { const n = typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v || '')); return Number.isFinite(n) ? n : NaN; };
+  const fpShown = (r, now = Date.now()) => { const e = fpExp(r && r.expires_at); return e > now ? Math.min(e, now + 900000) : now + FP_TICKET_SECS * 1000; };
+  const fpHard = (r, now = Date.now()) => { const e = fpExp(r && r.expires_at); return e > now ? Math.min(e, now + 900000) : now + 900000; };
   async function fingerAct(type, body, wait, extra, extra2) {
     if (S.dryRun === true && !DRY_ACTS.includes(type)) throw Object.assign(new Error('dry_run_unsupported'), { code: 'not_implemented', reason: 'dry_run_unsupported', body: { reason: 'dry_run_unsupported', dry_run: true } }); // 試跑中這個動作不送(aibd 也會回 501)
     let r;
@@ -10734,8 +10740,9 @@
       if (!(out && out.dry_run === true)) { fpcDone(card, false, '試跑剛好結束,這次沒有執行,請再按一次'); return out; } // 3e53b N1:重送回來沒帶 dry_run ⇒ 不猜計畫
       fpcDone(card, true, '', out.would && typeof out.would === 'object' ? out.would : {}); return out;
     }
-    // 519d0 19:2x:等到 aibd 單號實際到期(expires_at);沒給到期就等 10 分(原本寫死 2 分,轉信慢的窗會先過期)
-    const exp = Date.parse(String(r.expires_at || '')), ticket = String(r.ticket), until = Number.isFinite(exp) && exp > Date.now() ? Math.min(exp, Date.now() + 900000) : Date.now() + 600000; // 最多等 15 分(5d33a N2)
+    // 519d0 19:2x:等到 aibd 單號實際到期(expires_at);39ac5 12-17 r41(aeb5c VERIFY-r40u L2,9ad07):倒數照單期限寫,沒給到期就寫 aibd 單的壽命 120 秒(owner_ok TICKET_SECS),
+    //   不再寫 600 秒(單只活 120 秒,看到 598 秒去按會被說逾時)。倒數歸零後 aibd 還沒說到期 / 拒絕就再等它說(問得到單的狀態才算數),最多 15 分(5d33a N2)
+    const ticket = String(r.ticket), until = fpShown(r), hard = fpHard(r);
     // 7b81e IFACE-owner-touch r0(1a93b 11-20):每 1 秒問一次、到單號到期為止;每一輪把剩幾秒交給畫面倒數;unavailable 直接停
     const left = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
     const card = fpcOpen(type, body, first, until);
@@ -10759,11 +10766,11 @@
         if (!t || !st) probe = false;
         else if (st === 'unavailable') { const why = String(t.reason || 'owner_check_unavailable'); throw Object.assign(new Error(why), { code: 'owner_check_unavailable', reason: REPO_WHY[why] ? why : 'owner_check_unavailable', why, pageMsg: ownerWhy(why, t) || undefined }); }
         else if (st === 'denied' || st === 'expired') throw Object.assign(new Error('finger_' + st), { code: 'finger_' + st, reason: 'finger_' + st, ticket, why: t.reason, pageMsg: ownerWhy(t.reason, t) || undefined });
-        else if (st !== 'approved') { if (Date.now() > until) throw Object.assign(new Error('finger_timeout'), { code: 'finger_timeout', reason: 'finger_timeout', ticket }); continue; }
+        else if (st !== 'approved') { if (Date.now() > hard) throw Object.assign(new Error('finger_timeout'), { code: 'finger_timeout', reason: 'finger_timeout', ticket }); continue; }
       }
       try { r = await act(type, Object.assign({}, body, more, { ticket })); if (!(r && r.__status === 202)) return r; }
       catch (e) { const rs = e && (e.reason || (e.body && e.body.reason)); if (rs !== 'owner_check_not_approved') throw e; }
-      if (Date.now() > until) throw Object.assign(new Error('finger_timeout'), { code: 'finger_timeout', reason: 'finger_timeout', ticket });
+      if (Date.now() > (probe ? hard : until)) throw Object.assign(new Error('finger_timeout'), { code: 'finger_timeout', reason: 'finger_timeout', ticket }); // 問不到單的狀態(舊 aibd):過期的單重送也是 not_approved ⇒ 到倒數為止
     }
     }
   }

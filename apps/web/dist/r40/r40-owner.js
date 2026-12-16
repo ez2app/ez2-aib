@@ -31,6 +31,12 @@
   const SAY = { finger_cancel: '你按了取消', finger_denied: '驗證窗按了拒絕', finger_expired: '時間到了', finger_timeout: '時間到了', owner_check_unavailable: '這台現在叫不出驗證窗', pair_carried: 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對', carried_pair_safe_seats_only: 'aibd 剛換過版,這一頁的配對要重新配對才能對這一席送字;請重新配對', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' }; // R22:值是 tr 的鍵
   const said = (e) => (SAY[e && e.code] ? tr('{w},所以什麼都沒改。', { w: tr(SAY[e.code]) }) : '');
   const CODE_RE = /^[A-Z0-9]{4,8}$/;
+  // 本人驗證單的期限(39ac5 12-17 r41,9ad07;同 ws.js fpShown/fpHard):expires_at 是 ISO 或 unix 秒都收;倒數照它(最多 15 分),
+  //   沒給 = aibd 單的壽命 120 秒(owner_ok TICKET_SECS);hard = 問得到單的狀態時真的放棄的時間(有期限照期限,沒有最多 15 分,其間等 aibd 說到期)
+  const TICKET_SECS = 120;
+  const expMs = (v) => { const n = typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v || '')); return Number.isFinite(n) ? n : NaN; };
+  const shownUntil = (r, now = Date.now()) => { const e = expMs(r && r.expires_at); return e > now ? Math.min(e, now + 900000) : now + TICKET_SECS * 1000; };
+  const hardUntil = (r, now = Date.now()) => { const e = expMs(r && r.expires_at); return e > now ? Math.min(e, now + 900000) : now + 900000; };
 
   let cur = null;
   function draw() {
@@ -92,8 +98,7 @@
     try { first = await call('POST', '/api/v1/act', Object.assign({ type }, body)); }
     catch (e) { if (isCarried(e) && !again) { await carried(type, body, what, e.body && e.body.reconfirm_act); return act(type, body, what, more, true); } throw e; }
     if (!(first.__status === 202 && first.ticket)) return first;
-    const exp = Date.parse(String(first.expires_at || '')), ticket = String(first.ticket);
-    const until = Number.isFinite(exp) && exp > Date.now() ? Math.min(exp, Date.now() + 900000) : Date.now() + 600000;
+    const ticket = String(first.ticket), until = shownUntil(first), hard = hardUntil(first); // 不再寫 600 秒(單只活 120 秒)
     const code = String(first.code || first.pair_code || '').toUpperCase();
     cur = { what: String(first.words || what || type), lines: (Array.isArray(first.shown) ? first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || '')]) : []).concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : []), code: CODE_RE.test(code) ? code : '', until, abort: false };
     draw();
@@ -103,7 +108,7 @@
       for (;;) {
         await new Promise((ok) => setTimeout(ok, 1000));
         if (o.abort) throw Object.assign(new Error('finger_cancel'), { code: 'finger_cancel' });
-        if (Date.now() > until) throw Object.assign(new Error('finger_timeout'), { code: 'finger_timeout' });
+        if (Date.now() > (probe ? hard : until)) throw Object.assign(new Error('finger_timeout'), { code: 'finger_timeout' }); // 問不到單的狀態:到倒數為止
         draw();
         if (probe) {
           const t = await call('GET', '/api/v1/owner/tickets/' + encodeURIComponent(ticket)).catch(() => null);
@@ -118,5 +123,5 @@
       }
     } finally { if (cur === o) shut(); }
   }
-  window.r40owner = { act, said, isCarried, _SAY: SAY, _carried: carried, _TR: TR, tr };
+  window.r40owner = { act, said, isCarried, _shownUntil: shownUntil, _hardUntil: hardUntil, _SAY: SAY, _carried: carried, _TR: TR, tr };
 })();

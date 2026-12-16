@@ -191,7 +191,7 @@ const fa = (ws.split('async function fingerAct(')[1] || '').split('\n  }\n')[0];
 ok(/__status === 202 && r\.ticket/.test(fa), 'waits only on 202 with a ticket');
 // a9136 IFACE-web-merge r1 §4:送回倉重送要多帶第一步的 plan.head ⇒ extra(first) 的欄位;沒給 extra 就是空的,其他照舊同一份
 ok(/Object\.assign\(\{\}, body, more, \{ ticket \}\)/.test(fa) && /more = extra \? extra\(first\) : \{\}/.test(fa), 'resends the same body with the ticket');
-ok(/owner_check_not_approved/.test(fa) && /Date\.parse\(String\(r\.expires_at/.test(fa) && /Date\.now\(\) \+ 600000/.test(fa) && !/120000/.test(fa) && /Math\.min\(exp, Date\.now\(\) \+ 900000\)/.test(fa), 'not approved yet keeps waiting, until the ticket expires (10 minutes when aibd gives no expiry)');
+ok(/owner_check_not_approved/.test(fa) && /until = fpShown\(r\), hard = fpHard\(r\)/.test(fa) && !/600000/.test(fa) && /Date\.now\(\) > \(probe \? hard : until\)/.test(fa), 'reason: r41_fp_left_ws_wait not approved yet keeps waiting: countdown = the ticket expiry (120 s when aibd gives none, 39ac5 12-17 r41); waits for aibd to say expired while the ticket state reads');
 ok(/\/api\/v1\/owner\/tickets\//.test(fa) && /'denied'/.test(fa) && /'expired'/.test(fa) && /probe = false/.test(fa), 'asks the ticket state when aibd has it (7b81e G2), else falls back to resending');
 
 // 6. 做事席帶倉開的時候 aibd 不問指紋(7b81e 986bce061 asked_now = mode != work)⇒「在哪裡改」對做事席不能說要按指紋
@@ -14956,6 +14956,66 @@ lateChecks.push((async () => {
   ok(fj.includes("if(window.r40talk)return r40talk.start(demo,t);tell(t,F)}") && fj.includes('function tell(t,F=[]){if(demo.real)return r40talk.tell(demo,t);') && fj.includes("function toDraft(){if(demo.real)return r40talk.toDraft(demo,put('draft',1));")
     && fj.includes("...(d.real?[]:[el('span','sdemo','示範:只換畫面,不會真的做')])") && fj.includes("demo.err=r40talk.tr(r40talk.TODO_SAY)") && fj.includes('&&!D.own&&!demo.real)') && fj.includes("value=window.r40talk?'':'做一個 hello 小程式,要有測試'")
     && fj.includes('if(!wait||demo.real){const n=mine(D)') && fj.includes("demo.real?r40talk.tr('等 AI 回話;想補充可以直接再說'):'AI 正在想'") && fd.includes("if (tok()) await boot('r40-flow-talk.js');") && /還沒接上/.test(X.TODO_SAY), 'reason: r40_flow_talk_hooked');
+})());
+// r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;
+//   有給就照它(ISO 或 unix 秒,最多 15 分);讀得到單的狀態時,倒數到 0 還在等就等 aibd 說到期(finger_expired);讀不到就到倒數為止(finger_timeout)
+lateChecks.push((async () => {
+  const rd = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
+  const clock = { t: Date.UTC(2026, 11, 17, 1, 0, 0) };
+  class FD extends Date { constructor(...a) { if (a.length) super(...a); else super(clock.t); } static now() { return clock.t; } }
+  const tick = (f, ms) => { clock.t += ms || 0; return setTimeout(f, 0); };
+  // 舊頁 ws.js 的三支小函式
+  { const src = (ws.match(/  const FP_TICKET_SECS = \d+;\n[\s\S]*?\n  const fpHard = [^\n]*\n/) || [''])[0], cx = vm.createContext({ Date: FD, Number, String, Math });
+    vm.runInContext(src + '\nthis.S = fpShown; this.H = fpHard;', cx); const n = clock.t;
+    ok(src && cx.S({ ticket: 't' }) === n + 120000 && cx.H({ ticket: 't' }) === n + 900000 && cx.S({ expires_at: new Date(n + 60000).toISOString() }) === n + 60000 && cx.S({ expires_at: Math.floor(n / 1000) + 90 }) === n + 90000
+      && cx.H({ expires_at: Math.floor(n / 1000) + 90 }) === n + 90000 && cx.S({ expires_at: n - 1000 }) === n + 120000 && cx.S({ expires_at: n + 3600e3 }) === n + 900000 && cx.S({ expires_at: 'x' }) === n + 120000, 'reason: r41_fp_left_ws_helpers');
+    ok(/const card = fpcOpen\(type, body, first, until\);/.test(fa), 'reason: r41_fp_left_ws_card_until'); }
+  // r40-owner.js:驗證窗上寫的秒數與什麼時候停
+  const own = async (first, tk, resend) => {
+    let html = '', shown = ''; const over = { get innerHTML() { return html; }, set innerHTML(v) { html = v; if (v && !shown) shown = v; }, querySelector: (q) => (/r40vleft/.test(q) ? { textContent: '' } : html.includes('data-r40v') ? { focus() {}, textContent: '' } : null) };
+    const seen = [], calls = []; let n = 0;
+    const sb = { sessionStorage: { getItem: () => 't' }, navigator: { userAgent: 'Mac' }, setTimeout: tick, Promise, Date: FD, JSON, Object, String, Array, Math, Number, encodeURIComponent,
+      document: { addEventListener: () => {}, getElementById: () => over, documentElement: { lang: 'zh-TW' } },
+      fetch: async (p, o) => { const J = (st, j) => ({ ok: st < 300, status: st, json: async () => j }); calls.push(p);
+        if (p === '/api/v1/act') return ++n === 1 ? J(202, Object.assign({ done: false, ticket: 'ot_1', reason: 'owner_check_pending' }, first)) : resend();
+        if (/owner\/tickets/.test(p)) return tk(); return J(404, {}); } };
+    sb.window = sb; vm.createContext(sb); vm.runInContext(rd('r40-owner.js'), sb);
+    const t0 = clock.t, p = sb.r40owner.act('seat_restart', { seat_id: 'seat_a', idem_key: 'k' }, '再啟動');
+    let out; try { out = await p; } catch (e) { out = { err: e.code }; }
+    const m = shown.match(/還剩 (\d+) 秒/);
+    return { out, first: m ? +m[1] : -1, secs: Math.round((clock.t - t0) / 1000), acts: calls.filter((c) => c === '/api/v1/act').length };
+  };
+  const J = (st, j) => ({ ok: st < 300, status: st, json: async () => j });
+  const a = await own({}, () => J(200, { state: 'pending' }), () => J(200, {}));
+  ok(a.first === 120 && a.out.err === 'finger_timeout' && a.secs > 890 && a.acts === 1, 'reason: r41_fp_left_owner_no_expiry ' + JSON.stringify(a));
+  let t1 = clock.t; const b = await own({}, () => J(200, { state: clock.t - t1 > 125000 ? 'expired' : 'pending' }), () => J(200, {}));
+  ok(b.first === 120 && b.out.err === 'finger_expired' && b.secs >= 125 && b.secs < 130 && b.acts === 1, 'reason: r41_fp_left_owner_waits_aibd ' + JSON.stringify(b));
+  const c = await own({}, () => J(500, {}), () => J(403, { code: 'owner_check_not_approved' }));
+  ok(c.first === 120 && c.out.err === 'finger_timeout' && c.secs >= 120 && c.secs < 123 && c.acts > 100, 'reason: r41_fp_left_owner_old_aibd ' + JSON.stringify(c));
+  const d = await own({ expires_at: Math.floor(clock.t / 1000) + 60 }, () => J(200, { state: 'pending' }), () => J(200, {}));
+  ok(d.first === 60 && d.out.err === 'finger_timeout' && d.secs >= 60 && d.secs < 63, 'reason: r41_fp_left_owner_unix ' + JSON.stringify(d));
+  const e = await own({ expires_at: new Date(clock.t + 45000).toISOString() }, () => J(200, { state: 'approved' }), () => J(200, { done: true }));
+  ok(e.first === 45 && e.out.done === true && e.acts === 2, 'reason: r41_fp_left_owner_iso ' + JSON.stringify(e));
+  // r40-flow-talk.js(流程框沒載 r40-owner.js,自己算):草稿確認的倒數
+  const ft = async (first, tk) => {
+    const d = { wait: '', d: {} }, waits = [];
+    const sb = { sessionStorage: { getItem: () => 't' }, setTimeout: tick, setInterval: () => 0, clearInterval: () => {}, Promise, Date: FD, JSON, Object, String, Array, Math, Number, encodeURIComponent, console,
+      crypto: { randomUUID: () => 'k1' }, document: { hidden: false, activeElement: null, documentElement: { lang: 'zh-TW' } },
+      fetch: async (p, o) => { if (o && o.method === 'POST') return J(200, { locked: true }); if (/owner\/tickets/.test(p)) return tk(); return J(404, {}); } };
+    sb.window = sb; sb.top = { R40_OPEN: () => [], R40_FULL: {} }; vm.createContext(sb);
+    vm.runInContext("var DISC=[],demo=null;const now=()=>'';const begin=()=>({});function draw(){}", sb); vm.runInContext(rd('r40-flow-talk.js'), sb);
+    const t0 = clock.t;
+    let w = ''; Object.defineProperty(d, 'wait', { get: () => w, set: (v) => { w = v; if (v) waits.push(v); } });
+    let out; try { out = await sb.r40talk._ticket(d, 'dev_flow_draft_confirm', { project: 'p' }, 'k1', Object.assign({ ticket: 'tk1' }, first)); } catch (x) { out = { err: x.code }; }
+    const m = (waits[0] || '').match(/還剩 (\d+) 秒/); return { out, first: m ? +m[1] : -1, secs: Math.round((clock.t - t0) / 1000) };
+  };
+  t1 = clock.t; const f = await ft({}, () => J(200, { state: clock.t - t1 > 125000 ? 'expired' : 'pending' }));
+  ok(f.first === 120 && f.out.err === 'finger_expired' && f.secs >= 125 && f.secs < 130, 'reason: r41_fp_left_flow_waits_aibd ' + JSON.stringify(f));
+  const g = await ft({}, () => J(500, {}));
+  ok(g.first === 120 && g.out.err === 'finger_timeout' && g.secs >= 120 && g.secs < 123, 'reason: r41_fp_left_flow_unread ' + JSON.stringify(g));
+  const h = await ft({ expires_at: Math.floor(clock.t / 1000) + 30 }, () => J(200, { state: 'pending' }));
+  ok(h.first === 30 && h.out.err === 'finger_timeout' && h.secs >= 30 && h.secs < 33, 'reason: r41_fp_left_flow_unix ' + JSON.stringify(h));
+  ok(!/600000/.test(rd('r40-owner.js')) && !/600000/.test(rd('r40-flow-talk.js')), 'reason: r41_fp_left_no_600');
 })());
 // r41 R22(39ac5 12-17,9ad07):模型選單與預設、換模型確認、權限頁、#10B 流程頁的字四語都有(中文那句是鍵,en / ja / ko 照表);
 //   註解、TR 表、tr('…') 以外不留中文(標了「R22:值是 tr 的鍵 / R22:鍵在 …」那幾行是鍵表或別處換);每個鍵三語都有、{x} 一樣多;換 <html lang> 真的換字
