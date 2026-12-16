@@ -250,7 +250,7 @@ k r40/r40-perm.js "const known = AIBD.includes(k), on = !!(N && known && N.items
 # CK120 底不同的模板也能按(r40_perm_templates)
 k r40/r40-perm.js "const no = diff && !canSw();" "const no = false;"
 # CK121 套用後說已生效、不照 aibd 回的(r40_perm_apply)
-k r40/r40-perm.js "if (r && r.pending_restart) return '驗證過了;再啟動這一位之後才生效'" "if (r && r.pending_restart) return '已生效'"
+k r40/r40-perm.js "if (r && r.pending_restart) return tr(" "if (false) return tr("
 # CK122 存常用不擋模式名(r40_perm_save)
 k r40/r40-perm.js "|| Object.values(MODE).includes(nm) ||" "||"
 # CK123 權限頁沒換成真的(r40_perm_not_hooked)
