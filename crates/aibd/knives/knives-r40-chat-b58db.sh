@@ -865,6 +865,21 @@ k ws.js "'files.read.home': '讀你的個人資料夾(只讀)', " "'x': '', "
 k ws.css ".dcd .chip,.dcd .ans .k,.askbar .askb .k{white-space:normal;" ".dcd .chip,.dcd .ans .k,.askbar .askb .k{white-space:nowrap;"
 # CK430 決定卡答題不帶 card_id(afb95 N2b;need_decision_answer_card_id)
 k ws.js "Object.assign(seat ? { seat_id: seat } : {}, { answer: text, card_id: card })" "Object.assign(seat ? { seat_id: seat } : {}, { answer: text })"
+# r41 修(9ad07 12-17):換語系後面板認不出來不重畫;每一把拿掉看 LBC 那一段 ⇒ 英文 aria-label 比不到(r41_panel_redraw_other_lang)。CK431–443 在 r42 兩條分支
+# CK444 r40-acct.js 只比中文 aria-label
+k r40/r40-acct.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
+# CK445 r40-host.js 只比中文 aria-label
+k r40/r40-host.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
+# CK446 r40-gh.js 只比中文 aria-label
+k r40/r40-gh.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
+# CK447 r40-look.js 只比中文 aria-label
+k r40/r40-look.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
+# CK448 r40-skill.js 只比中文 aria-label
+k r40/r40-skill.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
+# CK449 r40-plug.js 只比中文 aria-label
+k r40/r40-plug.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
+# CK450 整頁(.lbfull)不收四語表裡的譯字(r41_panel_redraw_other_lang)
+k r40/r40-plug.js "return l === zh || (Array.isArray(T) && T.includes(l));" "return l === zh;"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

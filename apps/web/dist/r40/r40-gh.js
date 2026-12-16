@@ -28,9 +28,13 @@
     const msg = ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : '';
     return `<p class="demo">這台登記的倉;推分支、開 PR 用各倉自己的 GitHub 權杖(只存在這台的鑰匙圈)</p>${rows || '<p class="demo">還沒有登記倉</p>'}${acct}${msg}${add}`;
   }
+  // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
+  //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字
+  const lbIs = (p, k = 'gh', zh = 'GitHub') => { if (!p) return false; if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k; const l = p.getAttribute('aria-label'), T = window.r40i18n && window.r40i18n._T && window.r40i18n._T[zh]; return l === zh || (Array.isArray(T) && T.includes(l)); }; // eslint-disable-line no-undef
+  const lbOpenEl = () => [...document.querySelectorAll('#lbp.up, .lbfull')].find((p) => lbIs(p)) || null;
   function repaint() {
     for (const p of document.querySelectorAll('#lbp.up, .lbfull')) {
-      if (p.getAttribute('aria-label') !== 'GitHub') continue;
+      if (!lbIs(p)) continue;
       const b = p.querySelector('.pb'), h = body();
       if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
     }
@@ -142,7 +146,7 @@
     else if (!TK.busy && document.querySelector('[data-r40ghtokdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); const i = document.querySelector('[data-r40gtin]'); if (i) i.value = ''; shut('[data-r40ghtokdlg]'); }
   }, true);
 
-  window.r40gh = {
+  window.r40gh = { _lbIs: lbIs, _repaint: repaint,
     init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = typeof o.ver === 'function' ? o.ver : null; },
     body, _norm: norm, _nameBad: nameBad, _tokUrl: tokUrl, _st: ST, // ws-static 在 vm 裡實跑
   };

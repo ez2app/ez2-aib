@@ -94,10 +94,14 @@
     const L = want.map((x) => { const h = hostsOn(hosts, x); return h.length ? leaseLine(x, h) : ''; }).filter((l) => l && !ST.leaseOk.has(l));
     if (L.length && !ST.lease.length) { ST.lease = L; repaint(); }
   }
+  // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
+  //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字
+  const lbIs = (p, k = 'ai', zh = 'AI 登入') => { if (!p) return false; if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k; const l = p.getAttribute('aria-label'), T = window.r40i18n && window.r40i18n._T && window.r40i18n._T[zh]; return l === zh || (Array.isArray(T) && T.includes(l)); }; // eslint-disable-line no-undef
+  const lbOpenEl = () => [...document.querySelectorAll('#lbp.up, .lbfull')].find((p) => lbIs(p)) || null;
   // 面板開著才重畫面板內容(shell.js 的 #lbp .pb;跟佈景那頁一樣的重畫法)
   function repaint() {
     const p = document.querySelector('#lbp.up');
-    if (!p || p.getAttribute('aria-label') !== 'AI 登入') return;
+    if (!p || !lbIs(p)) return;
     const b = p.querySelector('.pb'), h = body();
     if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
   }
@@ -360,8 +364,8 @@
     else addGo();
   }, true);
 
-  window.r40acct = {
-    init(o) { ST.act = o.act; ST.get = o.get || null; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="AI 登入"]')) load(); }, 30000); },
+  window.r40acct = { _lbIs: lbIs, _repaint: repaint,
+    init(o) { ST.act = o.act; ST.get = o.get || null; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
     body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, // ws-static 在 vm 裡實跑
   };
   if (window.__r40acctHook) window.__r40acctHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著

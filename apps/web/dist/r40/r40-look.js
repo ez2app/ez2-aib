@@ -31,9 +31,13 @@
     return `<p class="demo">「畫面顏色」從設定頁搬過來,設定頁不再重複</p><h4>畫面顏色</h4><div class="seg"><button type="button" class="${D ? '' : 'on'}" data-theme-to="" aria-pressed="${!D}">深色</button><button type="button" class="${D ? 'on' : ''}" data-theme-to="light" aria-pressed="${D}">淺色</button></div><h4>重點色</h4>${seg(ACC, L.accent, 'data-r40acc')}<p class="demo">${todo('theme.size')} 字的大小:這個功能還沒接上</p><h4>字的大小</h4>${seg(FSZ, 'm', 'data-todo="theme.size"')}`;
   }
   // 只重畫佈景這一塊
+  // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
+  //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字
+  const lbIs = (p, k = 'theme', zh = '佈景') => { if (!p) return false; if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k; const l = p.getAttribute('aria-label'), T = window.r40i18n && window.r40i18n._T && window.r40i18n._T[zh]; return l === zh || (Array.isArray(T) && T.includes(l)); }; // eslint-disable-line no-undef
+  const lbOpenEl = () => [...document.querySelectorAll('#lbp.up, .lbfull')].find((p) => lbIs(p)) || null;
   function paint() {
     for (const p of document.querySelectorAll('#lbp.up, .lbfull')) {
-      if (p.getAttribute('aria-label') !== '佈景') continue;
+      if (!lbIs(p)) continue;
       const b = p.querySelector('.pb'), h = body();
       if (b && b.innerHTML !== h) b.innerHTML = h;
     }
@@ -54,6 +58,6 @@
   apply(read());
   addEventListener('storage', (e) => { if (e.key === KEY) { apply(read()); paint(); } });
   addEventListener('click', onClick, true); // window 的 capture 比 shell.js 掛在 document 的 capture 先到
-  window.r40look = { body, _read: read, _apply: apply, KEY };
+  window.r40look = { _lbIs: lbIs, _repaint: paint, body, _read: read, _apply: apply, KEY };
   if (window.__r40lookHook) window.__r40lookHook();
 })();

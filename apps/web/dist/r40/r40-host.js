@@ -117,9 +117,13 @@
     if (!ST.d) return `${head}<p class="demo">讀取中…</p>${add}`;
     return `${head}${ST.d.err ? `<p class="demo bad">${esc(ST.d.err)}</p>` : ''}${rows()}${ST.chk.err ? `<p class="demo bad">檢查連線沒做成:${esc(ST.chk.err)}</p>` : ''}${msg}${reach}${chk}${add}`;
   }
+  // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
+  //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字
+  const lbIs = (p, k = 'host', zh = '主機') => { if (!p) return false; if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k; const l = p.getAttribute('aria-label'), T = window.r40i18n && window.r40i18n._T && window.r40i18n._T[zh]; return l === zh || (Array.isArray(T) && T.includes(l)); }; // eslint-disable-line no-undef
+  const lbOpenEl = () => [...document.querySelectorAll('#lbp.up, .lbfull')].find((p) => lbIs(p)) || null;
   function repaint() {
     for (const p of document.querySelectorAll('#lbp.up, .lbfull')) {
-      if (p.getAttribute('aria-label') !== '主機') continue;
+      if (!lbIs(p)) continue;
       const b = p.querySelector('[data-r40hb]') || p.querySelector('.pb'), h = body(); // 整頁有 Ez2 那一框時只換上面那一塊,框不重載
       if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
     }
@@ -127,7 +131,7 @@
   /* ---------- 整頁:上面是主機列,下面是 Ez2 主機那一盒(r40/ez2.html 跑 ws.js,只畫 ezHtml)---------- */
   function full() {
     if (!has('ez2_host_list') && !has('ez2_host_add')) return;
-    const p = document.querySelector('.lbfull[aria-label="主機"]'), b = p && p.querySelector('.pb'); if (!b || b.querySelector('[data-r40ezf]')) return;
+    const p = [...document.querySelectorAll('.lbfull')].find((x) => lbIs(x)), b = p && p.querySelector('.pb'); if (!b || b.querySelector('[data-r40ezf]')) return;
     const h = body(); if (h == null) return;
     p.classList.add('r40ezon');
     b.innerHTML = `<div class="r40hb" data-r40hb>${h}</div><iframe class="r40ezf" data-r40ezf title="Ez2 主機" src="ez2.html"></iframe>`;
@@ -222,8 +226,8 @@
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !F.busy && document.querySelector('[data-r40hdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); fRead(); fClose(); } }, true);
 
-  window.r40host = {
-    init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = typeof o.ver === 'function' ? o.ver : null; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="主機"], .lbfull[aria-label="主機"]')) load(true); }, 30000); },
+  window.r40host = { _lbIs: lbIs, _repaint: repaint,
+    init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = typeof o.ver === 'function' ? o.ver : null; load(); setInterval(() => { if (!document.hidden && lbOpenEl()) load(true); }, 30000); },
     addHost() { if (!window.r40owner) return; F.err = ''; fOpen(); }, // 主機列 ＋ 小膠囊的「加主機」(aib-host 外掛 ctx.open('add_host')):現有的登記流程
     body, load, _st: ST, _step: step, _bad: fBad, _rows: rows, _check: check, _go: fGo, _F: () => F, _take: take, full, // ws-static 在 vm 裡實跑
   };

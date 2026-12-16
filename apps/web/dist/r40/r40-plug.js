@@ -225,9 +225,13 @@
     h += ST.mktOpen ? mktHtml() : '<button type="button" class="add" data-r40mktopen>+ 找更多外掛</button>';
     return h;
   }
+  // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
+  //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字
+  const lbIs = (p, k = 'plug', zh = '外掛') => { if (!p) return false; if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k; const l = p.getAttribute('aria-label'), T = window.r40i18n && window.r40i18n._T && window.r40i18n._T[zh]; return l === zh || (Array.isArray(T) && T.includes(l)); }; // eslint-disable-line no-undef
+  const lbOpenEl = () => [...document.querySelectorAll('#lbp.up, .lbfull')].find((p) => lbIs(p)) || null;
   function repaint() {
     const p = document.querySelector('#lbp.up');
-    if (!p || p.getAttribute('aria-label') !== '外掛') return;
+    if (!p || !lbIs(p)) return;
     const b = p.querySelector('.pb'), h = body();
     if (b && h != null && b.__h !== h) { b.innerHTML = h; b.__h = h; } // 比上次畫的字，不比 innerHTML(裡面掛著外掛的格子，永遠不一樣)
     cardFix();
@@ -243,8 +247,8 @@
     else install(t.getAttribute('data-r40mkt'));
   }, true);
 
-  window.r40plug = {
-    init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="外掛"]')) load(); }, 30000); },
+  window.r40plug = { _lbIs: lbIs, _repaint: repaint,
+    init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
     body, _st: ST, _sync: sync, _pick: pick, _psLoad: psLoad, _psSave: psSave, _psHtml: psHtml, _card: CARD, _cardFix: cardFix, // ws-static 在 vm 裡實跑
   };
   if (window.__r40plugHook) window.__r40plugHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著

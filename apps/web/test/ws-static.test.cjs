@@ -14716,6 +14716,30 @@ lateChecks.push((async () => {
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
+// r41 修(9ad07 12-17,b58db 實走找到):換語系後 r40-i18n 把面板的 aria-label 換成 en / ja / ko,六個面板不能再只比中文 aria-label 才重畫
+//   左下 #lbp 看 shell.js 的 LBC;整頁 .lbfull 收中文原字或四語表裡的譯字。每一個:lang=en、aria-label 是英文字 ⇒ 按一下(重畫)面板內容有換上
+lateChecks.push((async () => {
+  const M = [['r40-acct.js', 'r40acct', 'ai', 'AI 登入'], ['r40-host.js', 'r40host', 'host', '主機'], ['r40-gh.js', 'r40gh', 'gh', 'GitHub'], ['r40-look.js', 'r40look', 'theme', '佈景'], ['r40-skill.js', 'r40skill', 'skill', 'SKILL'], ['r40-plug.js', 'r40plug', 'plug', '外掛']];
+  const got = [];
+  for (const [f, g, k, zh] of M) {
+    const src = fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
+    const pb = { innerHTML: '' }, pane = { id: 'lbp', getAttribute: (a) => (a === 'aria-label' ? 'Panel (en)' : null), querySelector: (q) => (q === '.pb' ? pb : null) };
+    const full = { id: '', getAttribute: (a) => (a === 'aria-label' ? 'Plugins' : null), querySelector: () => null };
+    const nop = () => {}, el = () => ({ style: {}, setAttribute: nop, appendChild: nop, append: nop, addEventListener: nop });
+    const box = { navigator: { userAgent: 'Mac' }, MutationObserver: function () { return { observe: nop }; }, window: {}, LBC: k, addEventListener: nop, removeEventListener: nop, getComputedStyle: () => ({}), localStorage: { getItem: () => null, setItem: nop }, setInterval: () => 0, setTimeout: () => 0,
+      document: { documentElement: { lang: 'en', dataset: {}, style: { setProperty: nop } }, querySelector: (q) => (q === '#lbp.up' ? pane : null), querySelectorAll: (q) => (q.includes('#lbp.up') ? [pane] : []), addEventListener: nop, getElementById: () => null, createElement: el, head: { appendChild: nop, append: nop }, body: { appendChild: nop, append: nop } } };
+    box.window.r40i18n = { _T: { '外掛': ['Plugins', 'プラグイン', '플러그인'] } };
+    vm.createContext(box); vm.runInContext(src, box);
+    const X = box.window[g];
+    if (X.init) X.init({ act: async () => ({}), get: async () => ({}), ver: () => ({ repos: [], capabilities: { acts: [] } }) });
+    await new Promise((r) => setImmediate(r)); pb.innerHTML = ''; delete pb.__h; // 外掛那格比的是上次畫的字(__h)
+    X._repaint();
+    const on = X._lbIs(pane), painted = pb.innerHTML.length > 0;
+    box.LBC = k === 'ai' ? 'host' : 'ai'; const other = X._lbIs(pane);
+    got.push([f, on, painted, other, k === 'plug' ? X._lbIs(full) : null, !/aria-label'\) [!=]== '|\[aria-label="[^"]*"\]/.test(src)]);
+  }
+  ok(got.every((x) => x[1] === true && x[2] === true && x[3] === false && x[4] !== false && x[5] === true), 'reason: r41_panel_redraw_other_lang ' + JSON.stringify(got));
+})());
 // r40 席位「權限」頁(r40-perm.js,b58db 12-15;9ad07 R40_TODO perm.switch):現在的權限照 seat_perm_log、常用 = 模板、套用走本人驗證、逐項開關 aibd 沒有就說
 lateChecks.push((async () => {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -14898,8 +14922,8 @@ lateChecks.push((async () => {
   let EZL = [{ id: 'e1', code: 'AB12', expires_at: now + 86400 * 5 }];
   H.init({ ver: () => ({ capabilities: { acts: ['ez2_host_list', 'ez2_host_add'] } }), act: async (b) => (b.type === 'ez2_host_list' ? { hosts: EZL } : {}) }); await H.load(true); await H.load(true); // 前一條收回留下的讀取先跑完
   const e1 = H.body(); EZL = []; await H.load(true); const e2 = H.body();
-  const cls = [], pb = { innerHTML: '', querySelector: () => null }, lf = { classList: { add: (c) => cls.push(c) }, querySelector: (q) => (q === '.pb' ? pb : null) };
-  box.document.querySelector = (q) => (q === '.lbfull[aria-label="主機"]' ? lf : null); H.full(); box.document.querySelector = () => null;
+  const cls = [], pb = { innerHTML: '', querySelector: () => null }, lf = { classList: { add: (c) => cls.push(c) }, getAttribute: (k) => (k === 'aria-label' ? '主機' : null), querySelector: (q) => (q === '.pb' ? pb : null) };
+  const qa0 = box.document.querySelectorAll; box.document.querySelectorAll = (q) => (q === '.lbfull' ? [lf] : []); H.full(); box.document.querySelectorAll = qa0;
   ok(e1.includes('<b>Ez2 主機 #AB12</b><span class="st ok">● 可用</span><small>') && e1.includes('<span class="r40hezw"> · <button type="button" data-r40hez') && e1.includes('>網站、用量、方案</button>') && e2.includes('<b>Ez2 主機</b>') && e2.includes('>貼測試碼加一台</button>')
     && cls.join() === 'r40ezon' && pb.innerHTML.startsWith('<div class="r40hb" data-r40hb>') && pb.innerHTML.endsWith('<iframe class="r40ezf" data-r40ezf title="Ez2 主機" src="ez2.html"></iframe>'), 'reason: r40_host_ez_full ' + e1 + ' | ' + pb.innerHTML.slice(-120));
   {
@@ -14942,7 +14966,7 @@ lateChecks.push((async () => {
   const b = mk(() => Object.assign(new Error('unknown_act'), { code: 'unknown_act' }));
   await b.K.list().catch(() => {});
   ok(b.K.body() === null, 'reason: r40_skill_old_aibd_not_todo');
-  ok(!/\bdraw\(|render\(|localStorage|sessionStorage|style=/.test(sk) && sk.includes("if (!p || p.getAttribute('aria-label') !== 'SKILL') return;"), 'reason: r40_skill_redraws_whole_page');
+  ok(!/\bdraw\(|render\(|localStorage|sessionStorage|style=/.test(sk) && sk.includes("if (!p || !lbIs(p)) return;"), 'reason: r40_skill_redraws_whole_page');
   ok(rd.includes("sk.src = 'r40-skill.js';") && rd.includes("if (window.r40skill) skillHook(); else window.__r40skillHook = skillHook;") && sk.includes('if (window.__r40skillHook) window.__r40skillHook();') && !rd.includes("'lb.skill.add'") && rd.includes('window.r40skill.init({ act, ver: () => api._ver });'), 'reason: r40_skill_not_hooked');
   ok(ow.includes(".concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : [])"), 'reason: r40_owner_more_lines');
   // + 新增技能(9ad07 12-15):同 ws.js skBad 的擋法,外加清單裡已有的名字;內文 = ws.js skDlgVal 的 frontmatter;驗證窗對照 aibd 的 sha8;沒存成窗開回來

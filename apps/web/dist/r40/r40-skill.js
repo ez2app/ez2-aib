@@ -82,9 +82,13 @@
     return `${head}${rows}${msg}${add}`;
   }
   // 面板開著才重畫面板內容(shell.js 的 #lbp .pb;跟「AI 登入」同一個重畫法)
+  // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
+  //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字
+  const lbIs = (p, k = 'skill', zh = 'SKILL') => { if (!p) return false; if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k; const l = p.getAttribute('aria-label'), T = window.r40i18n && window.r40i18n._T && window.r40i18n._T[zh]; return l === zh || (Array.isArray(T) && T.includes(l)); }; // eslint-disable-line no-undef
+  const lbOpenEl = () => [...document.querySelectorAll('#lbp.up, .lbfull')].find((p) => lbIs(p)) || null;
   function repaint() {
     const p = document.querySelector('#lbp.up');
-    if (!p || p.getAttribute('aria-label') !== 'SKILL') return;
+    if (!p || !lbIs(p)) return;
     const b = p.querySelector('.pb'), h = body();
     if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
   }
@@ -258,7 +262,7 @@
   document.addEventListener('input', (e) => { if (e.target && e.target.closest && e.target.closest('[data-r40skdlg]')) edCheck(); }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ED.busy && document.querySelector('[data-r40skdlg]')) { e.preventDefault(); e.stopImmediatePropagation(); edClose(); } }, true);
 
-  window.r40skill = {
+  window.r40skill = { _lbIs: lbIs, _repaint: repaint,
     init(o) { ST.act = o.act; ST.ver = typeof o.ver === 'function' ? o.ver : null; },
     body, list, _row: row, _tog: tog, _ok: OK, _okOpen: okOpen, _okGo: okGo, _fileDiff: fileDiff, _lineDiff: lineDiff, _st: ST, _edOpen: edOpen, _edGo: edGo, _edBad: edBad, _ed: ED, // ws-static 在 vm 裡實跑
   };
