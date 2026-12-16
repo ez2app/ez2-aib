@@ -324,10 +324,12 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         }
         used().lock().unwrap_or_else(|e| e.into_inner()).insert(key);
     }
+    // the seat_perm log's own words (the store takes lower / raise_pending / revoke; the page's
+    // PT_ACT names them): the change waits in pending until the restart below takes it
     let action = if ch == Change::Raise {
-        "switch_raise"
+        "raise_pending"
     } else {
-        "switch_lower"
+        "lower"
     };
     let keys = new.keys_on();
     said(
