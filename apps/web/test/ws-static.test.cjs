@@ -15349,6 +15349,10 @@ lateChecks.push((async () => {
     ok(keys.length >= 9 && !miss.length && en[0].includes('>Agree<') && en[0].includes('title="Agree with this"') && en[1].includes('>Agreed<') && en[2] === '2 agreed' && en[3] === 'Agreed by 2: a、b' && en[4] === 'Agree' && ko === '3명 동의',
       'reason: r40_agree_four_lang ' + keys.length + ' ' + miss.join('|') + ' ' + en.join(' | '));
   }
+  // afb95 N4:譯字有 < " & 也不會拆掉按鈕(屬性和內文都包 agE)
+  { const TR = A._TR, was = Object.assign({}, TR.en); TR.en['認同'] = 'A<b>"&'; TR.en['認同這一句'] = 'x" onclick="y'; bx.document.documentElement.lang = 'en';
+    const h = A.btn({ id: 'q_3', rx: [] }); bx.document.documentElement.lang = 'zh-TW'; Object.assign(TR.en, was);
+    ok(h.includes('>A&lt;b&gt;&quot;&amp;<') && h.includes('title="x&quot; onclick=&quot;y"') && !h.includes('<b>'), 'reason: r40_agree_btn_escaped ' + h); }
   ok(chips.indexOf('gz-agc on') > 0 && chips.indexOf('gz-agc') < chips.indexOf('👍') && chips.includes('aria-label="認同 2 位:你、乙">認同<b>2</b>'), 'reason: r40_agree_chip_first ' + chips);
 })());
 // r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)

@@ -837,6 +837,10 @@ k ws.js "const G = optionsOf(x.text), D = G.length ? G : [needW('yes'), needW('n
 k ws.js "const needW = (k) => { const T = NEED_DEF[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NEED_DEF['zh-TW']; return T[k]; };" "const needW = (k) => NEED_DEF['zh-TW'][k];"
 # CK416 被問卡沒有「晚點再說」(need_ask_no_buttons)
 k ws.js $'data-later="${esc(x.card)}" title="${esc(needW(\'laterT\'))}"' $'title="${esc(needW(\'laterT\'))}"'
+# CK417 認同鈕的 title 不包 agE(afb95 N4;r40_agree_btn_escaped)
+k r40/r40-chat-data.js $'title="${agE(on ? agT(\'取消認同\') : agT(\'認同這一句\'))}"' $'title="${on ? agT(\'取消認同\') : agT(\'認同這一句\')}"'
+# CK418 認同鈕的字不包 agE(afb95 N4;r40_agree_btn_escaped)
+k r40/r40-chat-data.js $'>${agE(on ? agT(\'已認同\') : agT(\'認同\'))}<' $'>${on ? agT(\'已認同\') : agT(\'認同\')}<'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

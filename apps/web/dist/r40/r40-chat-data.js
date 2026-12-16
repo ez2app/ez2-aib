@@ -106,13 +106,15 @@
   // 第一次畫還不知道 ⇒ 讀一次版本(跟 thread_after 共用同一份 VER,不另外問),讀到就重畫一次;不定時
   let agreeAsk = null;
   const agreeLoad = () => { if (agreeAsk) return; agreeAsk = (VER = VER || api('GET', '/api/v1/version').catch(() => null)).then((v) => { agreeFrom(v); sig = ''; if (window.__r40Poke) window.__r40Poke(); }); };
+  // afb95 N4:表裡的字放進屬性 / 內文前也包一次(表是自己的,但譯字以後有人改)
+  const agE = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   window.__r40Agree = {
     can: () => canAgree === true,
     btn(m) {
       if (canAgree === null) agreeLoad();
       const on = (m.rx || []).some((r) => r[0] === 'agree' && r[1] === 'andy');
-      if (canAgree !== true) return `<button class="gz-ag" type="button" disabled title="${agT('認同:這個功能還沒接上(這一版 aibd 還沒有)')}">${agT('認同')}</button>`;
-      return `<button class="gz-ag${on ? ' on' : ''}" type="button" data-gzrx="${String(m.id).replace(/[^\w-]/g, '')}:agree" aria-pressed="${on}" title="${on ? agT('取消認同') : agT('認同這一句')}">${on ? agT('已認同') : agT('認同')}</button>`;
+      if (canAgree !== true) return `<button class="gz-ag" type="button" disabled title="${agE(agT('認同:這個功能還沒接上(這一版 aibd 還沒有)'))}">${agE(agT('認同'))}</button>`;
+      return `<button class="gz-ag${on ? ' on' : ''}" type="button" data-gzrx="${String(m.id).replace(/[^\w-]/g, '')}:agree" aria-pressed="${on}" title="${agE(on ? agT('取消認同') : agT('認同這一句'))}">${agE(on ? agT('已認同') : agT('認同'))}</button>`;
     },
     word: () => agT('認同'),
     head: (n) => agT('{n} 位認同', { n }),
