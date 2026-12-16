@@ -80,14 +80,32 @@
   const act = (b) => api('POST', '/api/v1/act', b);
 
   /* 表情(18992 §2 thread_react):按下去送 act,成功後等下一次讀串(不在本頁先改);舊 aibd 沒這個 act ⇒ 照舊說還沒接上 */
-  const RX_WORD = { too_many_reactions: '按太快了,等一分鐘再按', emoji_not_allowed: '這個表情不能用', react_built_in_page_only: '只有本人的頁面能按表情', message_not_found: '那一句已經不在了' };
+  const RX_WORD = { too_many_reactions: '按太快了,等一分鐘再按', emoji_not_allowed: '這個表情不能用', react_built_in_page_only: '只有本人的頁面能按表情', message_not_found: '那一句已經不在了', agree_own_post: '自己說的話不能認同' };
   window.__r40React = async (mid, e) => {
     const m = PO.find((x) => x.id === mid), on = !(m && (m.rx || []).some((r) => r[0] === e && r[1] === 'andy'));
     try { await act({ type: 'thread_react', thread_id: tid, message_id: mid, emoji: e, on }); if (window.__r40Poke) window.__r40Poke(); }
     catch (err) {
-      const c = (err && err.code) || '', w = RX_WORD[c] || (/^(unknown|unsupported|invalid_request|bad_request)/.test(c) || err.status === 404 && !c ? '這個功能還沒接上:表情選了不會存,別人也看不到' : '表情沒送出:' + (c || '連不上'));
+      const c = (err && err.code) || '', w = (e === 'agree' && c === 'emoji_not_allowed' ? '這一版 aibd 還不能認同' : '') || RX_WORD[c] || (/^(unknown|unsupported|invalid_request|bad_request)/.test(c) || err.status === 404 && !c ? '這個功能還沒接上:表情選了不會存,別人也看不到' : '表情沒送出:' + (c || '連不上'));
       if (window.__wsSay) window.__wsSay(w, 'err');
     }
+  };
+  /* 認同(9ad07 r41 空檔第 1 項;18992 5ffa100f23):對一則回文按「認同」是獨立動作,不是八個表情之一 —— 送的是同一支 thread_react,emoji:"agree"
+     (取消 = on:false,跟表情一樣成功後等下一次讀串);aibd 的 capabilities.thread_react 有 "agree" 才能按,沒有 = 舊 aibd ⇒ 灰掉(R40_TODO chat.agree)。
+     自己說的話不畫這顆(aibd 也會 400 agree_own_post);誰認同了幾個畫在表情那一排的最前面「認同 N」,滑過 / 點數字看是誰 */
+  let canAgree = null;
+  const agreeFrom = (v) => { const t = v && v.capabilities && v.capabilities.thread_react; canAgree = Array.isArray(t) && t.includes('agree'); };
+  // 第一次畫還不知道 ⇒ 讀一次版本(跟 thread_after 共用同一份 VER,不另外問),讀到就重畫一次;不定時
+  let agreeAsk = null;
+  const agreeLoad = () => { if (agreeAsk) return; agreeAsk = (VER = VER || api('GET', '/api/v1/version').catch(() => null)).then((v) => { agreeFrom(v); sig = ''; if (window.__r40Poke) window.__r40Poke(); }); };
+  window.__r40Agree = {
+    can: () => canAgree === true,
+    btn(m) {
+      if (canAgree === null) agreeLoad();
+      const on = (m.rx || []).some((r) => r[0] === 'agree' && r[1] === 'andy');
+      if (canAgree !== true) return `<button class="gz-ag" type="button" disabled title="認同:這個功能還沒接上(這一版 aibd 還沒有)">認同</button>`;
+      return `<button class="gz-ag${on ? ' on' : ''}" type="button" data-gzrx="${String(m.id).replace(/[^\w-]/g, '')}:agree" aria-pressed="${on}" title="${on ? '取消認同' : '認同這一句'}">${on ? '已認同' : '認同'}</button>`;
+    },
+    _set: (v) => agreeFrom(v),
   };
   /* __act 保持同一個物件 */
   const ACT = window.__act || {};
@@ -177,7 +195,7 @@
   const RAW = [];
   let NX = null, OLDB = false, VER = null, canAfter = null;
   const hasAfter = async () => {
-    if (canAfter === null) { VER = VER || api('GET', '/api/v1/version').catch(() => null); const v = await VER, r = v && v.capabilities && v.capabilities.reads; canAfter = Array.isArray(r) && r.includes('thread_after'); }
+    if (canAfter === null) { VER = VER || api('GET', '/api/v1/version').catch(() => null); const v = await VER, r = v && v.capabilities && v.capabilities.reads; canAfter = Array.isArray(r) && r.includes('thread_after'); if (window.__r40Agree) window.__r40Agree._set(v); }
     return canAfter;
   };
   const AFTER_MAX = 10;

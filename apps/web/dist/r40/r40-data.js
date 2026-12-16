@@ -7,6 +7,7 @@
 (function () {
   'use strict';
   const R40_TODO = { // R22:整塊不給人看(開發用的備註;只有 not_built 的 say 會給人看,那一句在 TR 裡)
+    'chat.agree': { why: 'not_wired', say: '對話裡的「認同」:要 aibd 的 thread_react 收 emoji "agree"(capabilities.thread_react 有 agree;18992 5ffa100f23);舊 aibd 灰掉' },
     'proj.date': { why: 'not_wired', say: '專案的最後日期(這版 AIB 沒有開發流程看板)' },
     // 看板每列的 ai_ever(18992 cd8ec6eada)接上了;這兩個鍵只剩看板沒有 ai_ever 的舊 aibd 會用到
     'proj.count': { why: 'not_wired', say: '一個專案有幾位 AI 做過(這版 AIB 的看板沒有這一欄)' },
