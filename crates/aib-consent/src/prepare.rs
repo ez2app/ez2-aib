@@ -5,6 +5,8 @@
 //! 1. `t` an integer, not older than [`EXPIRE_S`], not more than 60 s ahead ⇒ else `expired`;
 //! 2. [`classify`] ⇒ `not_allowed` + its word;
 //! 3. the summary cleaned like 1.x `_clean_summary(str(x or ""))` ⇒ empty: `invalid summary_missing`;
+//!    over [`request::SUMMARY_MAX`] code points: `invalid summary_too_long` (`max`), never cut
+//!    (afb95 N5; 1.x cut it with `…`);
 //! 4. a command longer than [`REASON_CMD_MAX`] shown makes the request strong;
 //! 5. SIGN: the acks (`invalid lint_ack_code`), the file read with `O_NOFOLLOW` up to
 //!    256 KB (`failed sign_unreadable`), copied into a fresh 0700 folder and checked against
@@ -439,6 +441,14 @@ pub fn prepare(req: &Map<String, Value>, home: &Path, now: f64) -> Result<Ready,
         .unwrap_or_default();
     if summary.is_empty() {
         return Err(stop("invalid", json!({"why": "summary_missing"})));
+    }
+    // afb95 N5: the finger window shows the whole summary, never a cut one; a longer one is
+    // refused, the asker writes a shorter one
+    if summary.chars().count() > request::SUMMARY_MAX {
+        return Err(stop(
+            "invalid",
+            json!({"why": "summary_too_long", "max": request::SUMMARY_MAX}),
+        ));
     }
     let mut view = req.clone();
     view.insert("summary".into(), json!(summary));

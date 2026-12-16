@@ -128,6 +128,23 @@ fn the_summary_is_cleaned_like_1x_str_or_empty() {
         let ok = prepare(&r, &h.0, NOW).expect("ready");
         assert_eq!(ok.view["summary"], json!(shown));
     }
+    // afb95 N5: the window shows the whole summary or none: at the most it is shown whole,
+    // one character more is refused, never cut with …
+    let most = "字".repeat(aib_consent::request::SUMMARY_MAX);
+    let mut r = aib_req(json!(t));
+    r.insert("summary".into(), json!(most));
+    let ok = prepare(&r, &h.0, NOW).expect("ready");
+    assert_eq!(ok.view["summary"], json!(most), "reason: summary_cut");
+    let mut r = aib_req(json!(t));
+    r.insert("summary".into(), json!(format!("{most}字")));
+    assert_eq!(
+        stopped(prepare(&r, &h.0, NOW)),
+        (
+            "invalid".into(),
+            json!({"why": "summary_too_long", "max": aib_consent::request::SUMMARY_MAX})
+        ),
+        "reason: long_summary_shown"
+    );
 }
 
 #[test]
