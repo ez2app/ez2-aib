@@ -261,5 +261,8 @@ html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e
 .r40cs-bad{margin:6px 0;padding:8px 10px;border-radius:10px;border:1px solid var(--red,#e5534b);color:var(--red,#e5534b);font-weight:700}
 .r40cs-pre{margin:6px 0 0;max-height:min(50vh,480px);overflow:auto;padding:8px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font:12.5px/1.5 ui-monospace,Menlo,monospace;white-space:pre;tab-size:4}
 .r40cs details summary{cursor:pointer;min-height:32px;color:var(--gold-tx,var(--text));font-weight:600}
+.r40cs-tag{display:inline-block;margin-right:6px;padding:0 8px;border-radius:9px;border:1px solid var(--line2);font:600 12px/20px sans-serif;color:var(--dim);vertical-align:2px}
+.r40cs-acked{margin-top:6px;color:var(--dim);font-size:13px}.r40cs-acked ul{margin:2px 0 0;padding-left:18px}.r40cs-acked p{margin:2px 0 0}
+.r40cs dd>ul.r40cs-lint{margin-top:4px;padding-left:18px}.r40cs dd>p.r40cs-lint{margin:2px 0 0;font-size:13px}
 .r40cs-hid{background:var(--red,#e5534b);color:#fff;border-radius:3px;padding:0 2px;font-size:.85em}
 @media (max-width:520px){.r40cs dl{grid-template-columns:1fr;gap:2px}.r40cs dt{margin-top:6px}}

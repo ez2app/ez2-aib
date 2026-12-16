@@ -15372,42 +15372,66 @@ lateChecks.push((async () => {
   })());
 }
 // r40 簽核單全文(r40-consent.js,b58db 12-16;9ad07 甲):按指紋前頁面列出等著簽的單 —— sha256 前 16、名稱、目的、HOST、檢查 / 彩排、全文(長的收在「展開全文」)
+//   形狀照 18992 cfd02286d(GET /api/v1/consent/pending);不定時讀,只在事件 consent.pending / consent.done 來了再讀(R2 / R13)
 {
   const cs = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-consent.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
-  ok(rd.includes("cs.src = 'r40-consent.js';") && rd.includes('window.r40consent.init({ get });') && rd.includes('if (window.r40consent) csHook(); else window.__r40consentHook = csHook;') && cs.includes("if (typeof window.__r40consentHook === 'function') window.__r40consentHook();"), 'reason: r40_consent_wired');
+  ok(rd.includes("cs.src = 'r40-consent.js';") && rd.includes('window.r40consent.init({ get, sse });') && rd.includes('if (window.r40consent) csHook(); else window.__r40consentHook = csHook;') && cs.includes("if (typeof window.__r40consentHook === 'function') window.__r40consentHook();"), 'reason: r40_consent_wired');
   ok(rd.includes("'consent.pending': { why: 'not_wired',") && cs.includes("const URL_ = '/api/v1/consent/pending';"), 'reason: r40_consent_todo_key');
   // 只讀:不核准、不寫瀏覽器儲存、字裡沒有「終端機」
   ok(!/Storage|indexedDB|document\.cookie/.test(cs) && !/終端機|terminal/i.test(cs) && !/fetch\(|\.act\(|'POST'/.test(cs), 'reason: r40_consent_read_only');
-  const mk = () => {
-    const box = { id: 'r40cs', hidden: true, innerHTML: '', className: '', scrollTop: 0, setAttribute() {}, querySelectorAll: () => [] }, app = { inert: false }, timers = [];
-    const doc = { hidden: false, body: { append() {} }, addEventListener() {}, createElement: () => box, getElementById: (k) => (k === 'r40cs' ? box : k === 'app' ? app : null), querySelector: () => null };
-    const sb = { document: doc, MutationObserver: function () { this.observe = () => {}; }, setTimeout: (f, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {} };
+  // 不定時讀:沒有 setInterval;唯一的 setTimeout 是串流斷線的退避重連
+  ok(!/setInterval/.test(cs) && (cs.match(/setTimeout\(/g) || []).length === 1 && /ST\.back = fed \? 2 : Math\.min\(120, \(ST\.back \|\| 1\) \* 2\);\n    setTimeout\(/.test(cs) && cs.includes("types=consent.pending,consent.done"), 'reason: r40_consent_no_timer_poll');
+  // 原始碼裡不放看不見的字(都寫成 \u 跳脫)
+  ok(![...cs].some((c) => /\p{Cf}/u.test(c)), 'reason: r40_consent_no_hidden_in_source');
+  const mk = (o = {}) => {
+    const style = {}, box = { id: 'r40cs', hidden: true, innerHTML: '', className: '', scrollTop: 0, style, setAttribute() {}, querySelectorAll: () => [] }, app = { inert: false }, timers = [];
+    const el = { '#app header.head': { getBoundingClientRect: () => ({ bottom: 60 }) }, '#app footer.foot': { getBoundingClientRect: () => ({ top: 840 }) } };
+    const doc = { hidden: false, body: { append() {} }, addEventListener() {}, createElement: () => box, getElementById: (k) => (k === 'r40cs' ? box : k === 'app' ? app : null), querySelector: (q) => (o.noBars ? null : el[q] || null) };
+    const sb = { document: doc, innerHeight: 900, addEventListener() {}, TextDecoder, AbortController, MutationObserver: function () { this.observe = () => {}; }, setTimeout: (f, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {} };
     sb.window = sb; vm.createContext(sb); vm.runInContext(cs, sb); return { sb, box, app, timers, api: sb.r40consent };
   };
-  const sh = (x) => require('crypto').createHash('sha256').update(x).digest('hex');
-  const T1 = '#!/bin/bash\n# 目的:清掉舊資料夾\nHOST=lin-b\nrm -rf /srv/x\n', T2 = Array.from({ length: 30 }, (_, i) => 'echo ' + i).join('\n') + '\necho "a‮b" <script>x</script>\n';
-  const P1 = { id: 'cr_1', name: 'SIGN-a.sh', sha256: sh(T1), purpose: '清掉舊資料夾', hosts: ['lin-b'], lint: null, rehearsal: { env: 'lin-b 複本', exit: 0 }, text: T1, text_sha256_ok: true };
-  const P2 = { id: 'cr_2', name: 'SIGN-b.sh', sha256: sh(T2), purpose: null, hosts: [], lint: [{ rule: 'R9', acked: true }], rehearsal: null, text: T2, text_sha256_ok: false };
+  const sh = (x) => require('crypto').createHash('sha256').update(x).digest('hex'), RLO = String.fromCharCode(0x202e);
+  const T1 = '#!/bin/bash\n# 目的:清掉舊資料夾\nHOST=lin-b\nrm -rf /srv/x\n', T2 = Array.from({ length: 30 }, (_, i) => 'echo ' + i).join('\n') + '\necho "a' + RLO + 'b" <script>x</script>\n';
+  const LOK = { ok: true, findings: [], findings_more: 0, acked: [{ rule: 'R-rm', line: 5, state: 'acked', msg: '刪資料夾' }], acked_more: 0, acks: ['R-rm'] };
+  const LBAD = { ok: false, findings: [{ rule: 'R9', line: 3, state: 'open', msg: '沒有 set -e' }], findings_more: 2, acked: [], acked_more: 0, acks: [] };
+  const P1 = { id: 'cr_1', stage: 'deciding', kind: 'sign_script', seat: 'seat_aaaaa', summary: '清 lin-b 預覽', name: 'SIGN-a.sh', sha256: sh(T1), purpose: '清掉舊資料夾', hosts: ['lin-b'], lint: LOK, rehearsal: { env: 'lin-b 複本', receipt: 'RCPT-1' }, text: T1, why: null };
+  const P2 = { id: 'cr_2', stage: 'queued', kind: 'sign_script', seat: null, summary: null, name: 'SIGN-b.sh', sha256: sh(T2), purpose: '(單子沒寫 # 目的:)', hosts: [], lint: LBAD, rehearsal: null, text: T2, why: null };
   const { api } = mk(), a = api._one(P1), b = api._one(P2);
   ok(a.includes('<span>sha256 前 16</span><b class="num">' + sh(T1).slice(0, 16) + '</b>') && a.includes('<code>' + sh(T1) + '</code>'), 'reason: r40_consent_sha16');
   ok(!a.includes('<details') && a.includes('<pre class="r40cs-pre" tabindex="0">#!/bin/bash\n# 目的:清掉舊資料夾') && b.includes('<summary>展開全文(共 32 行)</summary><pre class="r40cs-pre"'), 'reason: r40_consent_long_folds');
-  ok(a.includes('<dd>清掉舊資料夾</dd>') && a.includes('<li><code>lin-b</code></li>') && a.includes('檢查通過') && a.includes('<b>env</b>:<span>lin-b 複本</span>') && b.includes('單子沒寫目的') && b.includes('單子沒寫 HOST=') && b.includes('沒有彩排紀錄') && b.includes('<b>rule</b>:<span>R9</span> · <b>acked</b>:<span>true</span>'), 'reason: r40_consent_fields');
-  ok(b.includes('單子已被改過') && !a.includes('單子已被改過'), 'reason: r40_consent_changed');
-  ok(b.includes('⟦U+202E⟧') && !b.includes('‮') && b.includes('&lt;script&gt;x&lt;/script&gt;') && !b.includes('<script>'), 'reason: r40_consent_hidden_and_escaped');
-  ok(api._one({ id: 'x', name: 'SIGN-c.sh', sha256: 'zz', text: null, why: 'not_utf8' }).includes('sha256 格式不對') && api._one({ id: 'x', name: 'SIGN-c.sh', sha256: sh('x'), text: null, why: 'not_utf8' }).includes('全文不是 UTF-8 文字') && api._one({ id: 'x', name: 'SIGN-c.sh', sha256: sh('x'), text: null, why: 'not_regular' }).includes('不是一般檔案'), 'reason: r40_consent_bad_sha_why');
+  ok(a.includes('<span class="r40cs-tag">簽核單</span><span class="r40cs-tag">指紋視窗開著,或正在跑</span>') && b.includes('<span class="r40cs-tag">排隊中</span>') && a.includes('<dt>誰送的</dt><dd>seat_aaaaa</dd>') && a.includes('<dt>送件說明(送件的席自己寫的)</dt><dd>清 lin-b 預覽</dd>') && !b.includes('誰送的')
+    && a.includes('<dd>清掉舊資料夾</dd>') && b.includes('<dd>(單子沒寫 # 目的:)</dd>') && a.includes('<li><code>lin-b</code></li>') && b.includes('單子沒寫 HOST=') && a.includes('<li>在哪裡彩排:lin-b 複本</li><li>收據:<code>RCPT-1</code></li>') && b.includes('沒有彩排紀錄'), 'reason: r40_consent_fields');
+  ok(a.includes('<span class="r40cs-ok">檢查通過</span>') && a.includes('<div class="r40cs-acked"><span>送件的席事先確認過的</span><ul><li>第 5 行 · <code>R-rm</code> · 刪資料夾 · <small>acked</small></li></ul></div>')
+    && b.includes('<span class="r40cs-lint">檢查沒過</span><ul class="r40cs-lint"><li>第 3 行 · <code>R9</code> · 沒有 set -e · <small>open</small></li></ul><p class="r40cs-lint">還有 2 條沒列出來</p>') && !b.includes('r40cs-acked')
+    && api._one({ id: 'x', name: 'SIGN-c.sh', sha256: null, lint: null, text: null, why: 'not_utf8' }).includes('<dd class="dim">沒能檢查</dd>'), 'reason: r40_consent_lint');
+  ok(!b.includes(RLO) && b.includes('⟦U+202E⟧') && b.includes('&lt;script&gt;x&lt;/script&gt;') && !b.includes('<script>'), 'reason: r40_consent_hidden_and_escaped');
+  const W1 = (why, sha) => api._one({ id: 'x', name: 'SIGN-c.sh', sha256: sha, purpose: '(單子沒寫 # 目的:)', hosts: [], lint: null, text: null, why });
+  ok(W1('not_utf8', null).includes('全文不是 UTF-8 文字') && W1('not_sign', null).includes('這不是簽核單') && W1('sign_unreadable', null).includes('讀不到這張簽核單') && W1('lint_ack_code', sh('x')).includes('事先確認的代碼對不上') && W1('unreadable', null).includes('讀不到這張單的檔案')
+    && !W1('not_sign', null).includes('sha256 格式不對') && W1(null, null).includes('sha256 格式不對') && W1(null, 'zz').includes('sha256 格式不對') && W1(null, null).includes('讀不到全文'), 'reason: r40_consent_why');
+  const long = api._one(Object.assign({}, P1, { name: 'SIGN-' + 'n'.repeat(60) + '.sh', purpose: '目'.repeat(81), hosts: ['h'.repeat(50), 'g'.repeat(30)] })), short = api._one(Object.assign({}, P1, { purpose: '目'.repeat(80) }));
+  ok(long.includes('名稱超過 60 字,指紋視窗會拒收,請送件的席改短。') && long.includes('目的超過 80 字,指紋視窗會拒收') && long.includes('HOST 那一行超過 80 字') && long.includes('目'.repeat(81)) && !short.includes('超過'), 'reason: r40_consent_too_long');
   lateChecks.push((async () => {
     const zz = () => new Promise((r) => setImmediate(r));
-    // 有單 ⇒ 畫、3 秒後再讀
-    const m = mk(); m.api.init({ get: async () => ({ pending: [P1, P2] }) }); await zz();
-    ok(!m.box.hidden && m.box.innerHTML.includes('等你按指紋的簽核單 · 2 張') && m.box.innerHTML.includes('SIGN-b.sh') && m.timers.join() === '3000', 'reason: r40_consent_poll_paint ' + m.timers.join());
-    // 404(舊 aibd)/ 403(不是本機頁)⇒ 收掉、不再讀
-    const m2 = mk(); m2.api.init({ get: async () => { throw Object.assign(new Error('404'), { status: 404 }); } }); await zz();
-    ok(m2.box.hidden && m2.box.innerHTML === '' && m2.timers.length === 0 && m2.api._st.off === 404, 'reason: r40_consent_404_stops');
-    const m3 = mk(); m3.api.init({ get: async () => { throw Object.assign(new Error('403'), { status: 403 }); } }); await zz();
+    const enc = new TextEncoder();
+    const body = (chunks) => ({ getReader: () => { let i = 0; return { read: async () => (i < chunks.length ? { value: enc.encode(chunks[i++]), done: false } : { value: undefined, done: true }) }; } });
+    // 載入讀一次 ⇒ 畫;串流來一則 seat.watch 不讀,來 consent.pending 才再讀;串流斷了只排一次退避重連
+    let reads = 0, list = [P1];
+    const m = mk(); m.api.init({ get: async () => { reads++; return { pending: list, more: 0 }; }, sse: async () => ({ ok: true, status: 200, body: body(['data: {"type":"seat.watch","payload":{}}\n\n', 'data: {"type":"consent.pending","payload":{"id":"cr_2"}}\n\n']) }) });
+    list = [P1, P2]; for (let i = 0; i < 6; i++) await zz();
+    ok(reads === 2 && !m.box.hidden && m.box.innerHTML.includes('等你按指紋的單 · 2 張') && m.box.innerHTML.includes('SIGN-b.sh') && m.timers.join() === '2000', 'reason: r40_consent_event_paint ' + reads + ' ' + m.timers.join());
+    ok(m.box.style.top === '68px' && m.box.style.bottom === '68px', 'reason: r40_consent_below_bars ' + m.box.style.top + ' ' + m.box.style.bottom);
+    const mm = mk({ noBars: true }); mm.api._st.list = [P1]; mm.api.paint(); ok(mm.box.style.top === '12px' && mm.box.style.bottom === '12px', 'reason: r40_consent_no_bars');
+    // more:總數算進去,另寫一行
+    const m5 = mk(); m5.api.init({ get: async () => ({ pending: [P1], more: 3 }) }); await zz(); await zz();
+    ok(m5.box.innerHTML.includes('等你按指紋的單 · 4 張') && m5.box.innerHTML.includes('另外還有 3 張沒列出來'), 'reason: r40_consent_more');
+    // 404(舊 aibd)/ 403(不是本機頁)⇒ 收掉、不接串流、不排計時
+    let s2 = 0; const m2 = mk(); m2.api.init({ get: async () => { throw Object.assign(new Error('404'), { status: 404 }); }, sse: async () => { s2++; return { ok: false, status: 500 }; } }); await zz(); await zz();
+    ok(m2.box.hidden && m2.box.innerHTML === '' && m2.timers.length === 0 && s2 === 0 && m2.api._st.off === 404, 'reason: r40_consent_404_stops');
+    const m3 = mk(); m3.api.init({ get: async () => { throw Object.assign(new Error('403'), { status: 403 }); } }); await zz(); await zz();
     ok(m3.box.hidden && m3.timers.length === 0, 'reason: r40_consent_403_stops');
-    // 一時讀不到(500)⇒ 正在看的單不清掉,慢一點再讀
-    const m4 = mk(); m4.api.init({ get: async () => { throw Object.assign(new Error('500'), { status: 500 }); } }); m4.api._st.list = [P1]; m4.api.paint(); const h4 = m4.box.innerHTML; await zz();
-    ok(h4.includes('SIGN-a.sh') && m4.box.innerHTML === h4 && !m4.box.hidden && m4.timers.join() === '6000', 'reason: r40_consent_500_keeps ' + m4.timers.join());
+    // 一時讀不到(500)⇒ 正在看的單不清掉
+    const m4 = mk(); m4.api.init({ get: async () => { throw Object.assign(new Error('500'), { status: 500 }); } }); m4.api._st.list = [P1]; m4.api.paint(); const h4 = m4.box.innerHTML; await zz(); await zz();
+    ok(h4.includes('SIGN-a.sh') && m4.box.innerHTML === h4 && !m4.box.hidden, 'reason: r40_consent_500_keeps');
     // 畫面鎖住(#app inert)⇒ 整塊收掉
     m4.app.inert = true; m4.api.paint(); ok(m4.box.hidden && m4.box.innerHTML === '', 'reason: r40_consent_locked_hides');
   })());

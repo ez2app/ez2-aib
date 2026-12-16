@@ -411,7 +411,12 @@
     // 席位面板的「權限」:shell.js 的 perm() 換成 r40-perm.js(PI / RISK 是 shell 的表,照它畫)
     const permHook = () => { if (!window.r40perm || typeof perm !== 'function' || perm.__r40) return; window.__r40PI = PI; window.__r40RISK = RISK; perm = window.r40perm.open; perm.__r40 = 1; window.r40perm.init({ act, get, ver: () => api._ver }); };
     if (window.r40perm) permHook(); else window.__r40permHook = permHook;
-    const csHook = () => { if (!window.r40consent) return; window.r40consent.init({ get }); };
+    // 事件串流(只讀):consent.pending / consent.done 來了才再讀,不定時讀(R2 / R13)
+    const sse = (u, signal) => {
+      const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+      return fetch(u, { headers: tabH({ Accept: 'text/event-stream', Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit', signal });
+    };
+    const csHook = () => { if (!window.r40consent) return; window.r40consent.init({ get, sse }); };
     if (window.r40consent) csHook(); else window.__r40consentHook = csHook;
     const setHook = () => { if (!window.r40set || window.r40set.__r40) return; window.r40set.__r40 = 1; window.r40set.init({ act, get, ver: () => api._ver }); window.r40set.repaint(); };
     if (window.r40set) setHook(); else window.__r40setHook = setHook;

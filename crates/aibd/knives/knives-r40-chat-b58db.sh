@@ -589,18 +589,30 @@ k r40/r40-chat-data.js 'e.preventDefault(); e.stopImmediatePropagation();' 'e.pr
 k r40/r40-consent.js 'esc(sha.slice(0, 16))' 'esc(sha.slice(0, 12))'
 # CK292 長的全文不收,整張攤開(r40_consent_long_folds)
 k r40/r40-consent.js 'full = n <= LONG_LINES && p.text.length <= LONG_CHARS ? pre' 'full = true ? pre'
-# CK293 單子排進來後被改過(text_sha256_ok false)不警告(r40_consent_changed)
-k r40/r40-consent.js 'p.text_sha256_ok === false ?' 'p.text_sha256_ok === 0 ?'
+# CK293 檢查沒過(lint.ok false)也寫成「檢查通過」(r40_consent_lint)
+k r40/r40-consent.js 'const head = l.ok === true ?' 'const head = l ?'
 # CK294 看不見的字(方向控制 U+202E 等)照原樣藏在全文裡(r40_consent_hidden_and_escaped)
 k r40/r40-consent.js 'const show = (s) => esc(s).replace(HIDDEN,' 'const show = (s) => esc(s).replace(/(?!)/g,'
-# CK295 舊 aibd 回 404 還一直讀(r40_consent_404_stops)
+# CK295 舊 aibd 回 404 還接串流、一直讀(r40_consent_404_stops)
 k r40/r40-consent.js 'if (s === 404 || s === 403 || s === 401) {' 'if (s === 403 || s === 401) {'
 # CK296 畫面鎖住時簽核單全文還留在畫面上(r40_consent_locked_hides)
 k r40/r40-consent.js 'if (!L.length || locked()) {' 'if (!L.length) {'
 # CK297 一時讀不到(500)就把正在看的單清掉(r40_consent_500_keeps)
-k r40/r40-consent.js 'ST.err = Math.min(ST.err + 1, 5);' 'ST.err = Math.min(ST.err + 1, 5); ST.list = []; paint();'
+k r40/r40-consent.js '// 其他(一時讀不到):畫面照舊' 'ST.list = []; paint(); // 其他(一時讀不到):畫面照舊'
 # CK298 r40-data.js 沒載 r40-consent.js(r40_consent_wired)
 k r40/r40-data.js "cs.src = 'r40-consent.js';" "cs.src = 'r40-consent-x.js';"
+# CK299 回到每 3 秒定時讀(R2 / R13;9ad07 12-16)(r40_consent_no_timer_poll)
+k r40/r40-consent.js 'read().then(() => listen());' 'read().then(() => listen()); setInterval(read, 3000);'
+# CK300 欄從畫面最上面開始,蓋住頂列的分頁、鎖、語言鈕(r40_consent_below_bars)
+k r40/r40-consent.js 'const top = h ? Math.max(0, Math.round(h.getBoundingClientRect().bottom)) + 8 : 12;' 'const top = 12;'
+# CK301 事件 consent.pending 來了不再讀(r40_consent_event_paint)
+k r40/r40-consent.js 'fed = true; ST.back = 0; read();' 'fed = true; ST.back = 0;'
+# CK302 目的超過 80 字不提醒「指紋視窗會拒收」(r40_consent_too_long)
+k r40/r40-consent.js "len(purp) > MAX.purpose && 'purpose'" "false && 'purpose'"
+# CK303 不是簽核單 / 讀不到(sha256 null)也畫「sha256 格式不對」(r40_consent_why)
+k r40/r40-consent.js "(p.sha256 == null && why ? '' :" "(false ? '' :"
+# CK304 張數沒算 more(超過 20 張的)(r40_consent_more)
+k r40/r40-consent.js '${L.length + ST.more} 張</h3>' '${L.length} 張</h3>'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
