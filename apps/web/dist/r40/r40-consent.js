@@ -27,7 +27,7 @@
     sha: 'sha256 前 16', shaFull: '完整 sha256', shaBad: 'sha256 格式不對:別按指紋,在指紋視窗按取消。',
     stage: { queued: '排隊中', deciding: '指紋視窗開著,或正在跑' },
     kind: { sign_script: '簽核單', aib: 'AIB 的動作', claude_plugin: 'Claude 外掛', shared_program: '共用程式' },
-    seat: '誰送的', summary: '送件說明(送件的席自己寫的)',
+    seat: '誰送的', whoUnknown: '另一位 AI', summary: '送件說明(送件的席自己寫的)',
     purpose: '目的(單子自己寫的)', hosts: 'HOST(單子寫的)', noHosts: '單子沒寫 HOST=',
     lint: '檢查', lintOk: '檢查通過', lintBad: '檢查沒過', lintNone: '沒能檢查', lintMore: (n) => `還有 ${n} 條沒列出來`,
     acked: '送件的席事先確認過的', ackedMore: (n) => `還有 ${n} 條`, line: (n) => `第 ${n} 行`,
@@ -60,6 +60,13 @@
   const isSha = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/i.test(s);
   const lines = (t) => String(t).split('\n').length;
   const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+  // 誰送的(9ad07 12-16):不給內部碼 ⇒ 人格名 · 五碼(r40data 的 AI 名單:people[].n、people[].s[].id 五碼);對不到寫「另一位 AI」,不露原本的 seat id
+  const whoName = (seat) => {
+    const c = String(seat).replace(/^seat_/, '').slice(0, 5).toLowerCase();
+    const D = window.r40data && window.r40data.D, P = D && Array.isArray(D.people) ? D.people : [];
+    const a = c && P.find((x) => x && Array.isArray(x.s) && x.s.some((y) => y && String(y.id).toLowerCase() === c));
+    return a && a.n ? `${a.n} · ${c}` : W.whoUnknown;
+  };
 
   // 欄位不認得時的通用畫法(字串 / 陣列 / 物件的每一欄)
   function val(v) {
@@ -118,7 +125,7 @@
       : [len(p.name) > MAX.name && ['name', MAX.name], len(purp) > MAX.purpose && ['purpose', MAX.purpose], len(hs.join('、')) > MAX.hosts && ['hosts', MAX.hosts]].filter(Boolean);
     const overP = over.map(([k, n]) => `<p class="r40cs-bad" role="alert">${esc(W.tooLongN(k, n) + W.tooLongTail)}</p>`).join('');
     const tag = [W.kind[p.kind], W.stage[p.stage]].filter(Boolean).map((t) => `<span class="r40cs-tag">${esc(t)}</span>`).join('');
-    const who = typeof p.seat === 'string' && p.seat ? `<dt>${esc(W.seat)}</dt><dd>${show(p.seat)}</dd>` : '';
+    const who = typeof p.seat === 'string' && p.seat ? `<dt>${esc(W.seat)}</dt><dd>${show(whoName(p.seat))}</dd>` : '';
     const sum = typeof p.summary === 'string' && p.summary ? `<dt>${esc(W.summary)}</dt><dd>${show(p.summary)}</dd>` : '';
     const purpose = purp ? `<dt>${esc(W.purpose)}</dt><dd>${show(purp)}</dd>` : '';
     const hosts = `<dt>${esc(W.hosts)}</dt>` + (hs.length ? `<dd><ul class="r40cs-hosts">${hs.map((h) => `<li><code>${show(h)}</code></li>`).join('')}</ul></dd>` : `<dd class="dim">${esc(W.noHosts)}</dd>`);
@@ -137,7 +144,7 @@
     const t = W.nsTitle[p.kind] || W.nsUnknown;
     const sum = typeof p.summary === 'string' && p.summary ? p.summary : '';
     const tag = W.stage[p.stage] ? `<span class="r40cs-tag">${esc(W.stage[p.stage])}</span>` : '';
-    const who = typeof p.seat === 'string' && p.seat ? `<dt>${esc(W.seat)}</dt><dd>${show(p.seat)}</dd>` : '';
+    const who = typeof p.seat === 'string' && p.seat ? `<dt>${esc(W.seat)}</dt><dd>${show(whoName(p.seat))}</dd>` : '';
     const cmd = typeof p.cmd === 'string' && p.cmd ? `<dt>${esc(W.cmd)}</dt><dd><code>${show(p.cmd)}</code></dd>` : '';
     const kw = !W.nsTitle[p.kind] && typeof p.kind_why === 'string' && p.kind_why ? `<dt>${esc(W.nsWhy)}</dt><dd><code>${show(p.kind_why)}</code></dd>` : '';
     return `<article class="r40cs-one r40cs-ns" data-r40csone="${esc(id)}"><h4>${tag}${esc(t)}${sum ? ':' + show(sum) : ''}</h4>`
