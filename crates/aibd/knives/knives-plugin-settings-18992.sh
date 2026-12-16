@@ -56,6 +56,6 @@ acts '    kind: Kind::Int { min: 5, max: 240 },' '    kind: Kind::Int { min: 5, 
 # PZ16 the stuck alert's default not b58db's (reason: stuck_alert_table)
 acts '    default: "20",' '    default: "15",'
 # PZ17 the settings read refused while a preview runs dry (reason: dry_read_refused)
-python3 -I scripts/knife.py crates/aibd/src/dryrun.rs $'    crate::plugin_settings::GET,\n    STATE,' '    STATE,' \
+python3 -I scripts/knife.py crates/aibd/src/dryrun.rs $'    // 9ad07 12-16: a plugin\'s settings read (its write is refused while dry)\n    crate::plugin_settings::GET,' "    // 9ad07 12-16: a plugin's settings read (its write is refused while dry)" \
   --expect-fail plugin_settings::tests::an_act_names_a_plugin_with_settings_and_its_fields_only \
   -- cargo test -p aibd --locked --lib plugin_settings::tests::an_act_names_a_plugin_with_settings_and_its_fields_only
