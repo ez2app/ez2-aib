@@ -669,6 +669,14 @@ k r40/r40-consent.js "if (why === 'unreadable' && p.kind == null && p.sha256 == 
 k r40/r40-consent.js 'return a && a.n ? `${a.n} · ${c}` : W.whoUnknown;' 'return a && a.n ? `${a.n} · ${c}` : String(seat);'
 # CK332 AI 名單讀到後不重畫簽核單欄,「誰送的」一直是「另一位 AI」(r40_consent_who_repaint)
 k r40/r40-data.js 'if (window.r40consent) window.r40consent.paint(); // 簽核單欄' 'if (false) window.r40consent.paint(); // 簽核單欄'
+# CK333 簽核單欄一有單就整欄展開,蓋住頁面內容(9ad07 12-16 第二輪;r40_consent_pill_default)
+k r40/r40-consent.js 'small: true, open: new Set()' 'small: false, open: new Set()'
+# CK334 清空後下一張單進來自己展開(r40_consent_pill_default)
+k r40/r40-consent.js 'if (!L.length) ST.small = true; // 清空了' 'if (!L.length) ST.small = false; // 清空了'
+# CK335 收著的那一顆回到右上角,蓋住頁面工具列的「新專案名稱 / 新增」(r40_consent_pill_bottom_left)
+k r40/r40-extra.css '.r40cs.small{left:12px;right:auto;top:auto;' '.r40cs.small{'
+# CK336 收著的那一顆不找空的角落,壓到能按的東西也不換位置(r40_consent_pill_spot)
+k r40/r40-consent.js '      if (!n) return k;' '      if (!n) return SPOTS[0];'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

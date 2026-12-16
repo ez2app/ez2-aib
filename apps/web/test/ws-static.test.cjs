@@ -15478,7 +15478,7 @@ lateChecks.push((async () => {
     const el = { '#app header.head': { getBoundingClientRect: () => ({ bottom: 60 }) }, '#app footer.foot': { getBoundingClientRect: () => ({ top: 840 }) } };
     const doc = { hidden: false, body: { append() {} }, addEventListener() {}, createElement: () => box, getElementById: (k) => (k === 'r40cs' ? box : k === 'app' ? app : null), querySelector: (q) => (o.noBars ? null : el[q] || null) };
     const sb = { document: doc, innerHeight: 900, addEventListener() {}, TextDecoder, AbortController, MutationObserver: function () { this.observe = () => {}; }, setTimeout: (f, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {} };
-    sb.window = sb; vm.createContext(sb); vm.runInContext(cs, sb); return { sb, box, app, timers, api: sb.r40consent };
+    sb.window = sb; vm.createContext(sb); vm.runInContext(cs, sb); if (!o.pill) sb.r40consent._st.small = false; return { sb, box, app, timers, api: sb.r40consent };
   };
   const sh = (x) => require('crypto').createHash('sha256').update(x).digest('hex'), RLO = String.fromCharCode(0x202e);
   const T1 = '#!/bin/bash\n# 目的:清掉舊資料夾\nHOST=lin-b\nrm -rf /srv/x\n', T2 = Array.from({ length: 30 }, (_, i) => 'echo ' + i).join('\n') + '\necho "a' + RLO + 'b" <script>x</script>\n';
@@ -15557,6 +15557,20 @@ lateChecks.push((async () => {
     // more:總數算進去,另寫一行
     const m5 = mk(); m5.api.init({ get: async () => ({ pending: [P1], more: 3 }) }); await zz(); await zz();
     ok(m5.box.innerHTML.includes('等你按指紋的單 · 4 張') && m5.box.innerHTML.includes('另外還有 3 張沒列出來'), 'reason: r40_consent_more');
+    // 預設收成一顆(9ad07 12-16 第二輪):有單只畫「等你按指紋的單 · N 張」;新單進來只換數字、不自己展開;按了才展開;清空後下一次照樣收著
+    {
+      let L = [P1]; const mp = mk({ pill: true }); mp.api.init({ get: async () => ({ pending: L, more: 0 }) }); await zz(); await zz();
+      const p1 = mp.box.innerHTML; L = [P1, P2]; await mp.api.read(); const p2 = mp.box.innerHTML;
+      mp.api._st.small = false; mp.api.paint(); const big = mp.box.innerHTML;
+      mp.api._st.small = true; L = []; await mp.api.read(); L = [P2]; await mp.api.read(); const p3 = mp.box.innerHTML;
+      ok(p1 === '<button type="button" class="r40cs-pill" data-r40cs="big">等你按指紋的單 · 1 張</button>' && p2.includes('等你按指紋的單 · 2 張') && !p2.includes('SIGN-b.sh') && mp.box.className === 'r40cs small'
+        && big.includes('SIGN-b.sh') && big.includes('data-r40cs="small"') && p3.includes('等你按指紋的單 · 1 張') && !p3.includes('SIGN-b.sh'), 'reason: r40_consent_pill_default');
+      ok(mp.box.style.top === 'auto' && mp.box.style.bottom === '68px' && /\.r40cs\.small\{left:12px;right:auto;top:auto;/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_consent_pill_bottom_left ' + mp.box.style.top + ' ' + mp.box.style.bottom);
+      // 角落:左下 → 右下 → 右上 → 左上,第一個不壓到能按的東西的;都壓到挑最少的
+      const rr = (l, t, w, h) => ({ left: l, top: t, right: l + w, bottom: t + h }), pk = mp.api._pick;
+      ok(pk(200, 44, 1440, 900, 70, 77, []) === 'lb' && pk(200, 44, 1440, 900, 70, 77, [rr(12, 780, 320, 50)]) === 'rb' && pk(200, 44, 1440, 900, 70, 77, [rr(12, 780, 320, 50), rr(1200, 780, 200, 40)]) === 'rt'
+        && pk(200, 44, 1440, 900, 70, 77, [rr(0, 760, 1440, 100), rr(1100, 70, 340, 50)]) === 'lt' && pk(200, 44, 1440, 900, 70, 77, [rr(0, 760, 1440, 100), rr(0, 60, 1440, 60), rr(10, 790, 50, 20)]) === 'rb', 'reason: r40_consent_pill_spot');
+    }
     // 404(舊 aibd)/ 403(不是本機頁)⇒ 收掉、不接串流、不排計時
     let s2 = 0; const m2 = mk(); m2.api.init({ get: async () => { throw Object.assign(new Error('404'), { status: 404 }); }, sse: async () => { s2++; return { ok: false, status: 500 }; } }); await zz(); await zz();
     ok(m2.box.hidden && m2.box.innerHTML === '' && m2.timers.length === 0 && s2 === 0 && m2.api._st.off === 404, 'reason: r40_consent_404_stops');

@@ -40,7 +40,7 @@
     whyTail: '別按指紋,在指紋視窗按取消。', noText: '讀不到全文',
     tooLong: { name: '名稱', purpose: '目的', hosts: 'HOST 那一行' }, tooLongN: (k, n) => `${W.tooLong[k]}超過 ${n} 字`,
     tooLongTail: ',指紋視窗會拒收,請送件的席改短。',
-    hide: '收起', showN: (n) => `${n} 張單等你按指紋`,
+    hide: '收起', showN: (n) => `等你按指紋的單 · ${n} 張`,
     // 不是簽核單的請求(why=not_sign;aeb5c M2):不是單子有問題 ⇒ 不畫紅框、不叫他取消。
     //   18992 12-16(q_10b7b4f15c4c8478):2.x 的核准只收簽核單,aib / claude plugin / 共用程式的請求一律退回(only_sign_in_2x),不會跳指紋視窗
     nsTitle: { aib: 'AIB 動作', claude_plugin: 'Claude 外掛指令', shared_program: '共用程式' }, nsUnknown: '認不得的請求',
@@ -49,7 +49,8 @@
     // 請求檔本身讀不到(why=unreadable;只有 id、stage):runner 也讀不到,不會跳指紋視窗
     unreadable: '讀不到這個請求檔,會被退回,不會跳指紋視窗。',
   };
-  const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: false, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0 };
+  const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: true, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0 };
+  // 預設收成一顆「等你按指紋的單 · N 張」(9ad07 12-16 第二輪:不蓋頁面內容、不動外框排版);按了才展開,收起回到這一顆;新單進來只換數字,不自己展開
 
   const box = () => {
     let b = document.getElementById('r40cs');
@@ -156,15 +157,42 @@
     const h = document.querySelector('#app header.head'), f = document.querySelector('#app footer.foot'), vh = window.innerHeight || 0;
     const top = h ? Math.max(0, Math.round(h.getBoundingClientRect().bottom)) + 8 : 12;
     const bot = f && vh ? Math.max(0, Math.round(vh - f.getBoundingClientRect().top)) + 8 : 12;
-    b.style.top = top + 'px'; b.style.bottom = ST.small ? 'auto' : bot + 'px';
+    if (!ST.small) { b.style.left = ''; b.style.right = ''; b.style.top = top + 'px'; b.style.bottom = bot + 'px'; return; }
+    // 收著的那一顆:找一個不壓到能按的東西的角落(9ad07 第二輪實走:右上壓到「新專案名稱 / 新增」,左下在對話頁壓到打開的「功能」那一排)
+    const r = b.getBoundingClientRect ? b.getBoundingClientRect() : { width: 0, height: 0 };
+    const k = pickSpot(r.width || 200, r.height || 44, window.innerWidth || 0, vh, top, bot, obstacles());
+    b.style.left = k[0] === 'l' ? '12px' : 'auto'; b.style.right = k[0] === 'r' ? '12px' : 'auto';
+    b.style.top = k[1] === 't' ? top + 'px' : 'auto'; b.style.bottom = k[1] === 'b' ? bot + 'px' : 'auto';
   }
+  // 角落照順序試:左下 → 右下 → 右上 → 左上;第一個一個都不壓到的就用,都壓到就挑壓到最少的
+  const SPOTS = ['lb', 'rb', 'rt', 'lt'];
+  function pickSpot(w, h, vw, vh, top, bot, R) {
+    let best = null;
+    for (const k of SPOTS) {
+      const x = k[0] === 'l' ? 12 : vw - 12 - w, y = k[1] === 'b' ? vh - bot - h : top;
+      const n = R.filter((q) => q.left < x + w && q.right > x && q.top < y + h && q.bottom > y).length;
+      if (!n) return k;
+      if (!best || n < best[1]) best = [k, n];
+    }
+    return best ? best[0] : SPOTS[0];
+  }
+  // 頁面上看得到、能按的東西(對話頁的 #chat 整塊算一個:裡面在別的框,量不到)
+  function obstacles() {
+    if (!document.querySelectorAll) return [];
+    const seen = (x) => { for (let e = x; e && e.nodeType === 1; e = e.parentElement) { const c = getComputedStyle(e); if (c.visibility === 'hidden' || +c.opacity === 0 || e.inert) return false; } return true; };
+    return [...document.querySelectorAll('#app button,#app a[href],#app input,#app select,#app textarea,#app [role=button],#app label,#app [tabindex],#chat')]
+      .filter((x) => !x.closest('#r40cs') && x.getClientRects().length && seen(x)).map((x) => x.getBoundingClientRect()).filter((q) => q.width > 0 && q.height > 0);
+  }
+  // 外框重畫(#app 換內容)、點了什麼(選單打開 / 收起)之後,下一個畫面再找一次角落;不定時
+  function replace() { const b = document.getElementById('r40cs'); if (b && !b.hidden && ST.small) place(b); }
+  const soon = () => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(replace) : replace());
 
   function paint() {
     const b = box(), L = ST.list;
     if (!L.length || locked()) { if (b.innerHTML) b.innerHTML = ''; b.hidden = true; return; }
     b.hidden = false;
     place(b);
-    if (ST.small) { b.className = 'r40cs small'; b.innerHTML = `<button type="button" class="r40cs-pill" data-r40cs="big">${esc(W.showN(L.length + ST.more))}</button>`; return; }
+    if (ST.small) { b.className = 'r40cs small'; b.innerHTML = `<button type="button" class="r40cs-pill" data-r40cs="big">${esc(W.showN(L.length + ST.more))}</button>`; place(b); return; }
     // 正在捲的全文:重畫後捲回原位
     const sc = {}; for (const x of b.querySelectorAll('[data-r40csone]')) { const pr = x.querySelector('.r40cs-pre'); if (pr) sc[x.getAttribute('data-r40csone')] = pr.scrollTop; }
     const top = b.scrollTop;
@@ -187,7 +215,7 @@
       if (k !== ST.last) {
         ST.last = k; ST.list = L; ST.more = more;
         const ids = new Set(L.map((p) => String(p.id))); for (const x of [...ST.open]) if (!ids.has(x)) ST.open.delete(x);
-        if (!L.length) ST.small = false;
+        if (!L.length) ST.small = true; // 清空了 ⇒ 下一次有單照樣先收著
         paint();
       }
     } catch (e) {
@@ -233,7 +261,7 @@
   }
   function drop(id) {
     const L = ST.list.filter((p) => String(p.id) !== id); if (L.length === ST.list.length) return;
-    ST.list = L; ST.open.delete(id); ST.last = JSON.stringify([L, ST.more]); if (!L.length) ST.small = false; paint();
+    ST.list = L; ST.open.delete(id); ST.last = JSON.stringify([L, ST.more]); if (!L.length) ST.small = true; paint();
   }
   function stop() { ST.gen++; if (ST.ctl) { try { ST.ctl.abort(); } catch (e) { /* 已斷 */ } ST.ctl = null; } }
 
@@ -250,6 +278,7 @@
   // 藏起來就斷串流;回到前景補讀一次、再接串流
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else if (ST.get && !ST.off) { read(); listen(); } });
   window.addEventListener('resize', () => { const b = document.getElementById('r40cs'); if (b && !b.hidden) place(b); });
+  document.addEventListener('click', soon);
 
   window.r40consent = {
     init(o) {
@@ -257,8 +286,9 @@
       read().then(() => listen());
       // 畫面一鎖(shell.js lock() 把 #app 設成 inert)就收掉,解鎖再畫回來
       const a = document.getElementById('app'); if (a) new MutationObserver(() => paint()).observe(a, { attributes: true, attributeFilter: ['inert'] });
+      if (a) new MutationObserver(soon).observe(a, { childList: true });
     },
-    paint, read, _st: ST, _one: one,
+    paint, read, _st: ST, _one: one, _pick: pickSpot,
   };
   if (typeof window.__r40consentHook === 'function') window.__r40consentHook();
 })();
