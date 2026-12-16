@@ -86,7 +86,7 @@ k shell.js "sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試']
 # RS33 假指紋又回來(r40_no_fake_words)
 k shell.js '<button class="s g" data-todo="perm.switch">按指紋</button>' '<button class="s g" data-pmok>按指紋(模擬)</button>'
 # RS34 開席失敗的通知卡又是綠點(r40_fail_card_red;9ad07 12-15)
-k r40-data.js "按一下就重試', k, true);" "按一下就重試', k);"
+k r40-data.js "按一下就重試'), k, true);" "按一下就重試'), k);"
 # RS35 解鎖又出假的 Touch ID 窗(r40_no_simulated;aeb5c REVIEW-r40newuser L)
 k shell.js "function sys(kind){if(kind==='unlock'){unlock();return}const w=" "function sys(kind){const w="
 # RS36 升級按鈕又假裝升級(r40_no_simulated)
@@ -441,6 +441,14 @@ k r40-data.js $'finger_cancel: \'你按了取消,沒有開\'' $'finger_cancelx: 
 k r40-owner.js $'(e.body && typeof e.body.reconfirm_act === \'string\' && !!e.body.reconfirm_act) || CARRIED.includes(e.code)' $'e.code === \'pair_carried\''
 # RS227 別的 403(例 dgrs_needs_switch)也跳「按指紋確認」(r40_pair_carried)
 k r40-owner.js '(e.status === 403 || e.status == null) && ((e.body' 'true || ((e.body'
+# RS228 延續配對擋下的開 AI 還叫人直接按重試(aeb5c r5 r2 Low;r40_open_carried_retry)
+k r40-data.js "(CARRY_RE.test(o.err) ? '。重新配對後,再在左邊那一位上按一下重試'" "(false ? '。重新配對後,再在左邊那一位上按一下重試'"
+# RS229 AI 頁開 AI 選了停著的舊席也直接說開好了(r40_open_stopped_hooks)
+k r40-data.js 'const stopped = !!(sx && !sx.on && !sx.old' 'const stopped = !!(false && !sx.on && !sx.old'
+# RS230 再啟動那一席不在停著清單就當開不起來(它其實在跑;r40_open_stopped)
+k r40-stop.js $'if (!s) return { kind: \'up\', say: \'在跑\' }; }' $'if (!s) return { kind: \'fail\', say: \'在跑\' }; }'
+# RS231 再啟動沒回結果,開 AI 那邊等不到(r40_open_stopped)
+k r40-stop.js $'if (v.kind === \'up\' || v.kind === \'fail\') return v;' $'if (v.kind === \'up\' || v.kind === \'fail\') return;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

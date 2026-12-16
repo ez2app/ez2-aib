@@ -13542,7 +13542,7 @@ lateChecks.push((async () => {
     ok(sh.includes("A:(D.people.length?D.people:NEWP.filter(a=>a.u==='aib000')).map(") && !/A:\(real\?D\.people:NEWP\)/.test(sh), 'reason: r40_newuser_real_personas');
     ok(sh.includes("sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];") && rd.includes("o.st = 'bad'; o.err =") && rd.includes("S.open.splice(i, 1); openAll([a]);"), 'reason: r40_open_fail_retry');
     ok(!/預覽的假回覆|data-pmok>按指紋\(模擬\)/.test(sh) && sh.includes('data-todo="perm.switch"'), 'reason: r40_no_fake_words'); }
-  ok(r('shell.js').includes("e.className='nt'+(n.bad?' bad':'');") && r('r40-data.js').includes("按一下就重試', k, true);") && /\n\.nt\.bad b:before\{background:var\(--red/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fail_card_red');
+  ok(r('shell.js').includes("e.className='nt'+(n.bad?' bad':'');") && r('r40-data.js').includes("按一下就重試'), k, true);") && /\n\.nt\.bad b:before\{background:var\(--red/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_fail_card_red');
   ok(!/模擬/.test(r('shell.js')) && r('shell.js').includes("function sys(kind){if(kind==='unlock'){unlock();return}") && r('shell.js').includes('data-todo="ver.next">按指紋升級</button>'), 'reason: r40_no_simulated');
   { const sh = r('shell.js'); ok(!/示範資料:/.test(sh) && sh.includes('const LBH=[];') && ['lb.host', 'lb.ai', 'lb.skill', 'lb.gh'].every((k) => sh.includes(`r40data.todo('${k}')`) && sh.includes(`data-todo="${k}"`)) && !sh.includes('andy' + 'imkt/ez2-aib'), 'reason: r40_lb_panels_not_fake'); }
   { const sh = r('shell.js'), dt = r('r40-data.js'); ok(sh.includes('const JOBS=[];') && sh.includes('const DEMO={site:[],file:[],bak:[],use:[]};') && !/門市官網|報價單範本|網站每日備份/.test(sh) && !/示範內容|\(示範\)|字的大小是示範|譯文是示範|這是預覽:不會真的翻|示範估計/.test(sh) && ['sched', 'plug.page', 'theme.more', 'lang.add'].every((k) => sh.includes(`r40data.todo('${k}')`) && dt.includes(`'${k}': {`) || k === 'sched' && sh.includes("r40data.todo('sched')") && dt.includes('sched: {')) && (sh.match(/data-todo="theme\.more"/g) || []).length === 6 && sh.includes('<button class="tile" data-todo="lang.add" data-lgadd=') && sh.includes('<button class="s g" data-todo="lang.add">新增</button>'), 'reason: r40_shell_demo_not_fake'); }
@@ -13689,7 +13689,7 @@ lateChecks.push((async () => {
     ok(sh.includes("<small>${ok} 位 AI</small></span></button>${undB()}${window.r40stop?window.r40stop.row():''}") && rd.includes("st.src = 'r40-stop.js';") && rd.includes("window.R40_LIVE = (sid, uid, brand, model) => {") && rd.includes("st: 'ok' });\n      draw();")
       && sp.includes("await window.r40owner.act('seat_restart', { seat_id: id,") && !/say: '已再啟動/.test(sp) && sp.includes('for (const ms of [2000, 3000, 5000]) {') && /\n\.r40stop\{/.test(r('r40-extra.css')), 'reason: r40_stop_hooks');
     // S37:席全停時對話頁是「還沒有開 AI」、沒有左欄:那頁也有「N 位 AI 停著」卡;名單變了才重畫,有左欄畫左欄、空頁重畫整頁
-    ok(sh.includes("勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():''}<button class=\"big\" data-tab=\"ai\">") && sp.includes('window.r40stop = { row, big, seats, show,')
+    ok(sh.includes("勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():''}<button class=\"big\" data-tab=\"ai\">") && sp.includes('window.r40stop = { row, big, seats, go, show,')
       && /function big\(\) \{\n {4}if \(!L\.length\) return '';\n {4}return `<button type="button" class="r40stopbig" data-r40stop /.test(sp)
       && sp.includes("if (k !== drawn) {\n      drawn = k;") && sp.includes("else if (document.querySelector('#app .empty') && typeof draw === 'function') draw();") && /\n\.r40stopbig\{/.test(r('r40-extra.css')), 'reason: r40_stop_empty');
     // aibd 先擋下的(restart_refused,原因在 message):寫「開不起來:」+ 白話,表外照寫字詞
@@ -13742,6 +13742,28 @@ lateChecks.push((async () => {
         ok(Array.isArray(out) && out.map((x) => x.seat_id).join() === 'seat_k1,seat_k2' && calls.filter((p) => p === '/api/v1/pair/reconfirm').length === 1
           && rd.includes("if (!again && window.r40owner && typeof window.r40owner._carried === 'function' && window.r40owner.isCarried(e)) { await window.r40owner._carried(b.type, b, ACT_WHAT[b.type] || '做這件事', j.reconfirm_act); return act(b, true); }")
           && rd.includes("pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開'"), 'reason: r40_pair_carried_open ' + JSON.stringify([out, calls])); }
+      // aeb5c VERIFY-r5 r2 Low:延續配對擋下的開 AI,重試前要先重新配對;其他原因照舊「按一下就重試」
+      { const rd = r('r40-data.js'), m = /const CARRY_RE = (\/.+\/);/.exec(rd), re = m && vm.runInNewContext(m[1]);
+        ok(!!re && ['pair_carried', 'carried_pair_read_and_safe_only', 'carried_pair_safe_seats_only', 'reconfirm_failed'].every((c) => re.test(c)) && !['finger_cancel', 'persona_missing', 'xpair_carried'].some((c) => re.test(c))
+          && rd.includes("(CARRY_RE.test(o.err) ? '。重新配對後,再在左邊那一位上按一下重試' : '。在左邊那一位上按一下就重試')"), 'reason: r40_open_carried_retry'); }
+      // 9ad07 12-16:AI 頁「開 AI」選了停著的舊席(stop_unconfirmed 也算)⇒ 走再啟動,照真的結果寫;不直接說開好了
+      { const rd = r('r40-data.js');
+        ok(rd.includes("const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');")
+          && rd.includes("const open = stopped ? window.r40stop.go(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw") && rd.includes("if (r.wait) notify(o.n + ' 已送出再啟動', r.wait, k); else notify(o.n + ' 開好了', '可以開始派工', k);"), 'reason: r40_open_stopped_hooks');
+        const mk = (after) => { let n = 0; const SE = [{ seat_id: 'seat_aaaaa1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_bbbbb1', state: 'open', persona: { uid: 'u1' } }];
+          const ss = () => (n ? after : [{ id: 's0', seat_id: 'seat_aaaaa1', state: 'stop_unconfirmed', started_at: '2026-12-16T02:00:00Z', ended_at: '2026-12-16T02:00:01Z', exit_code: 1 }, { id: 's9', seat_id: 'seat_bbbbb1', state: 'running', started_at: '2026-12-16T01:00:00Z', ended_at: null }]);
+          const sb = { sessionStorage: { getItem: () => 't' }, setTimeout: (fn) => fn(), Promise, Date, JSON, Object, String, Array, Set, Number, encodeURIComponent,
+            document: { addEventListener() {}, querySelector: () => null, getElementById: () => null },
+            fetch: async (p) => ({ ok: true, json: async () => (p.includes('/output') ? { output: [{ payload: { stream: 'stderr', line: 'boom' } }] } : p.includes('/seats') ? { seats: SE } : p.includes('/sessions') ? { sessions: ss() } : { personas: [] }) }) };
+          sb.window = sb; sb.r40owner = { act: async () => { n = 1; return { seat_id: 'seat_aaaaa1', session_id: 's1' }; }, said: () => '' };
+          vm.createContext(sb); vm.runInContext(r('r40-stop.js'), sb); return sb; };
+        lateChecks.push((async () => {
+          const up = mk([{ id: 's1', seat_id: 'seat_aaaaa1', state: 'running', started_at: '2026-01-01T00:00:00Z', ended_at: null }, { id: 's9', seat_id: 'seat_bbbbb1', state: 'running', started_at: '2026-12-16T01:00:00Z', ended_at: null }]); await up.r40stop.load();
+          const v1 = await up.r40stop.go('seat_aaaaa1'), v2 = await up.r40stop.go('seat_bbbbb1');
+          const dn = mk([{ id: 's1', seat_id: 'seat_aaaaa1', state: 'stop_unconfirmed', started_at: new Date(Date.now() - 1000).toISOString(), ended_at: new Date().toISOString(), exit_code: 1 }]); await dn.r40stop.load();
+          const v3 = await dn.r40stop.go('seat_aaaaa1');
+          ok(v1 && v1.kind === 'up' && v2 && v2.kind === 'up' && v2.say === '在跑' && v3 && v3.kind === 'fail' && /^開不起來:一啟動就結束了\(結束碼 1\)$/.test(v3.say) && v3.err === 'boom', 'reason: r40_open_stopped ' + JSON.stringify([v1, v2, v3]));
+        })()); }
     })());
     // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格兩席,一席在跑、一席停著 ⇒ 兩席都列;停著的有再啟動(完整席 id),封存的沒有;
     //   卡上「共 N 席」(S38),側欄接 r40-stop 的 seats(S39);r40-stop 讀到 sessions 交給 r40-data 更新使用中(R40_SESS)
