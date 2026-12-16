@@ -719,6 +719,14 @@ k r40-data.js "      if (LANG.want) { const w = LANG.want; LANG.want = null; lan
 k r40-chat-data.js "if (typeof window.__wsRender === 'function') window.__wsRender();" "void 0;"
 # RS373 ws.js 不給重畫的口子(r41_ws_render_hook)
 w "window.__wsRender = () => render();" "window.__wsRenderX = () => render();"
+# RS377 關掉模式一定給的那一項不降模式(aibd 回沒有變,頁面降不了;r41_perm_lower_work_to_safe)
+k r40-perm.js "const down = !want && k !== 'brain' && GIVES[from] && GIVES[from].includes(k) ? lowerFor(from, k) : '';" "const down = '';"
+# RS378 降模式時新模式不給的不一起關(送出的跟現在一樣;r41_perm_lower_work_to_safe)
+k r40-perm.js "for (const x of drop) it[x] = false;" "for (const x of []) it[x] = false;"
+# RS379 關第二大腦也降模式(模式裡本來就能關;r41_perm_brain_stays_in_mode)
+k r40-perm.js "const down = !want && k !== 'brain' && GIVES" "const down = !want && GIVES"
+# RS380 aibd 回沒有變也寫已降(r41_perm_lower_unchanged_says_so)
+k r40-perm.js "dropN.length && !(r && r.unchanged) ?" "dropN.length ?"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

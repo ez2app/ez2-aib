@@ -14773,6 +14773,39 @@ lateChecks.push((async () => {
   const hb = b.P._html(b.o);
   ok(/aria-checked="false" data-r40pk="push" >/.test(hb) && b.P._st.bad && b.P._st.msg === '沒有打開「推送到 GitHub」:你按了取消,所以什麼都沒改。' && !b.P._st.sw, 'reason: r40_perm_switch_fail_flips_back ' + hb + b.P._st.msg);
 })());
+// r41 權限頁降模式(aeb5c 12-17 L2,9ad07):關掉的是現在模式一定給的那一項 ⇒ 降到不給它的模式,那個模式不給的一起關,一次送出;
+//   只有第二大腦能在模式裡關(不降);aibd 回 unchanged 時照實寫「沒有變」,不說已降
+lateChecks.push((async () => {
+  const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
+  const PI = [['chat', '對話', ''], ['code', '寫程式', ''], ['own', '讀寫自己的資料夾', ''], ['cmd', '跑常用指令', ''], ['brain', '更新第二大腦', ''], ['net', '自己上網', ''], ['any', '讀寫其他資料夾', ''], ['anycmd', '跑任何指令', ''], ['push', '推送到 GitHub', '']];
+  const G = { work: { chat: true, code: true, own: true, cmd: true, brain: true }, dgrs: { chat: true, code: true, own: true, cmd: true, brain: true, any: true, anycmd: true, net: true, push: true } };
+  const mk = (base, res) => {
+    const own = [], box = { window: { R40_FULL: { ab12c: 'seat_ab12c0000000000' }, __r40PI: PI, __r40RISK: ['any', 'anycmd', 'push'], crypto: { randomUUID: () => 'u1' } }, crypto: { randomUUID: () => 'u1' }, Promise, Object,
+      document: { getElementById: () => null, querySelector: () => null, addEventListener: () => {}, activeElement: null } };
+    vm.createContext(box); vm.runInContext(pm, box);
+    const P = box.window.r40perm;
+    box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); return res || { restarting: true }; }, said: () => '' };
+    P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_log', 'perm_template_list', 'seat_perm_set'] } }), get: async () => ({ seats: [] }),
+      act: async (b) => (b.type === 'seat_perm_log' ? { now: { base, items: G[base] } } : b.type === 'perm_template_list' ? { templates: [] } : {}) });
+    const o = { code: 'ab12c', n: '甲' }; box.S = { open: [o], sp: 'ab12c' };
+    return { P, own };
+  };
+  const on = (b) => Object.keys(b.items).filter((k) => b.items[k]).join(',');
+  const go = async (base, k, res) => { const a = mk(base, res); a.P.open(); await new Promise((r) => setTimeout(r, 5)); await a.P._toggle(k); return { s: a.own[0], msg: a.P._st.msg }; };
+  const w1 = await go('work', 'code');
+  ok(w1.s && on(w1.s.body) === 'chat' && w1.s.what === '把 甲(ab12c)的「寫程式」從開到關:從 沙盒開發 到 討論研究'
+    && w1.msg === '已關掉「寫程式」,降到討論研究,一起關掉:讀寫自己的資料夾、跑常用指令、更新第二大腦。正在重新啟動這一位,對話會接回來', 'reason: r41_perm_lower_work_to_safe ' + JSON.stringify(w1));
+  const w2 = await go('work', 'cmd');
+  ok(w2.s && on(w2.s.body) === 'chat' && /降到討論研究/.test(w2.msg), 'reason: r41_perm_lower_work_cmd ' + JSON.stringify(w2));
+  const w3 = await go('work', 'brain');
+  ok(w3.s && on(w3.s.body) === 'chat,code,own,cmd' && !/降到/.test(w3.msg) && !/從 沙盒開發 到/.test(w3.s.what), 'reason: r41_perm_brain_stays_in_mode ' + JSON.stringify(w3));
+  const d1 = await go('dgrs', 'net');
+  ok(d1.s && on(d1.s.body) === 'chat,code,own,cmd,brain' && /從 完全權限 到 沙盒開發/.test(d1.s.what) && /降到沙盒開發,一起關掉:讀寫其他資料夾、跑任何指令、推送到 GitHub。/.test(d1.msg), 'reason: r41_perm_lower_dgrs_to_work ' + JSON.stringify(d1));
+  const d2 = await go('dgrs', 'own');
+  ok(d2.s && on(d2.s.body) === 'chat' && /從 完全權限 到 討論研究/.test(d2.s.what), 'reason: r41_perm_lower_dgrs_to_safe ' + JSON.stringify(d2));
+  const u = await go('work', 'code', { unchanged: true, mode: 'work' });
+  ok(u.msg === '已關掉「寫程式」:沒有變(權限跟現在一樣)', 'reason: r41_perm_lower_unchanged_says_so ' + JSON.stringify(u));
+})());
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
