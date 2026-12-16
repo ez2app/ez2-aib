@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # consent_run is macOS only (the approval agent is a LaunchAgent)
-# FD1–FD38, FD8 / FD18 / FD22 / FD26 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
+# FD1–FD38, FD8 / FD18 / FD22 / FD26 / FD34–FD36 retired (6770f 12-04 PLAN-consent-frontdoor r9 first part; 3e53b r0 M1 / r8, f163c r0 L1 / N;
 # r2: f163c 15:10 + REVIEW-frontdoor1 M1 / M3 / L1 / N1 / N2, 3e53b N1):
 # aibd itself is the approval agent: the window comes from the sheet's bytes only, the bytes shown
 # are the bytes run, only SIGN sheets, nothing runs without the owner key; the agent becomes aibd
@@ -27,8 +27,8 @@ fr '        &sha[..WINDOW_SHA],' \
    '        &sha_hex(name.as_bytes())[..WINDOW_SHA.min(sha.len())],' \
    the_window_is_made_from_the_bytes_only
 # FD2 the request's summary reaches the window
-fr '        let shown = window(&name, &bytes);' \
-   '        let shown = format!("{}{}", window(&name, &bytes), req.get("summary").and_then(Value::as_str).unwrap_or(""));' \
+fr '            Ok(w) => w,' \
+   '            Ok(w) => format!("{w}{}", req.get("summary").and_then(Value::as_str).unwrap_or("")),' \
    nothing_from_the_request_reaches_the_window
 # FD3 a request of another kind is asked and run
 fr '        if ready.kind != Kind::SignScript {' \
@@ -107,8 +107,8 @@ ft $'    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(
    $'    crate::owner_method::mend_dirs(data);\n    let key = load(&key_dir(data))?;\n    let read_only = KeyPresence::new(dev, key)?;' \
    during_a_change_of_method_the_key_in_use_signs
 # FD25 the sheet's purpose reaches the window as written (c2f0b L1: a second sha)
-fr '        short(&purpose(bytes), PURPOSE_MAX),' \
-   '        purpose(bytes),' \
+fr '    let purpose = whole(&purpose(bytes), PURPOSE_MAX).ok_or(TooLong {' \
+   '    let purpose = Some(purpose(bytes)).ok_or(TooLong {' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD27 runs of hex digits are kept (c2f0b L1)
 fr '        let enough = if pieces.len() > 1 { 12 } else { 8 };' \
@@ -130,32 +130,25 @@ fr '        .map(|c| if kept(c) { c } else { '"'"'?'"'"' })' \
 fr '            !letter && dots_only && pieces.len() == 4 && pieces.iter().all(|n| (1..=3).contains(n));' \
    '            !letter && dots_only && !pieces.is_empty() && pieces.iter().all(|n| (1..=4).contains(n));' \
    the_sheets_own_words_cannot_show_a_second_sha
-# FD32 the SIGN file name reaches the window at any length (Andy 12-04 16:05 via ebab8)
-fr '        short(name, NAME_MAX),' \
-   '        no_sha(name),' \
-   a_long_sheet_still_makes_a_five_line_window
-# FD33 the HOST= line reaches the window at any length
-fr '        short(&hosts, HOSTS_LINE_MAX)' \
-   '        no_sha(&hosts)' \
-   a_long_sheet_still_makes_a_five_line_window
-# FD34 the cut is not looked at again for a sha
-fr '    no_sha(&cut)' \
-   '    cut' \
-   a_long_sheet_still_makes_a_five_line_window
-# FD35 the cut drops -APPLY- / -DRY- / -UNDO- from the middle of the name (f163c wincap N1)
-fr '        Some((at, len)) if at + len > head && at < c.len() - tail => {' \
-   '        Some((at, len)) if false && at + len > head && at < c.len() - tail => {' \
-   a_long_sheet_still_makes_a_five_line_window
-# FD36 only the first of two mode words side by side is kept (3e53b wincap L1)
-fr '        .zip(at_end.iter().map(|p| p.1).max())' \
-   '        .zip(at_end.iter().map(|p| p.1).min())' \
-   a_long_sheet_still_makes_a_five_line_window
-# FD37 the name is cut before the sha is taken out (ebab8 23:44: FD26 retired, the one layer left has a knife)
-fr '    let c: Vec<char> = no_sha(s).chars().collect();' \
-   '    let c: Vec<char> = s.chars().collect();' \
+# FD32 the SIGN file name reaches the window at any length (Andy 12-04 16:05 via ebab8; 001c4 12-16 丙:
+# no longer cut, refused when over NAME_MAX)
+fr '    let name = whole(name, NAME_MAX).ok_or(TooLong {' \
+   '    let name = whole(name, usize::MAX).ok_or(TooLong {' \
+   a_field_at_its_most_is_shown_whole_and_one_over_is_refused
+# FD33 the HOST= line reaches the window at any length (001c4 12-16 丙: refused when over)
+fr '    let hosts = whole(&hosts, HOSTS_LINE_MAX).ok_or(TooLong {' \
+   '    let hosts = whole(&hosts, usize::MAX).ok_or(TooLong {' \
+   a_field_at_its_most_is_shown_whole_and_one_over_is_refused
+# FD34 / FD35 / FD36 retired (001c4 12-16 丙): nothing is cut any more, so there is no cut to look at
+# again for a sha and no mode word to lose from the middle of a name; a name over NAME_MAX is refused
+# whole (CW knives in knives-consent-window-001c4.sh)
+# FD37 the name is counted before the sha is taken out (ebab8 23:44: FD26 retired, the one layer left
+# has a knife; 001c4 12-16 丙: the count, where the cut was)
+fr '    let count = shown.chars().count();' \
+   '    let count = s.chars().count().max(shown.chars().count());' \
    the_sheets_own_words_cannot_show_a_second_sha
-# FD38 short() does not take the sha out again when it does not cut (no_sha twice is not once: a
-# sha word between two short runs; ebab8 12-05 00:1x, 3e53b's way)
-fr '        return no_sha(&c.iter().collect::<String>());' \
-   '        return c.iter().collect::<String>();' \
+# FD38 whole() (once short()) does not take the sha out again (no_sha twice is not once: a sha word
+# between two short runs; ebab8 12-05 00:1x, 3e53b's way)
+fr '    let shown = no_sha(&no_sha(s));' \
+   '    let shown = no_sha(s);' \
    no_sha_twice_is_not_always_once
