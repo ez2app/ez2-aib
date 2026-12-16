@@ -48,7 +48,7 @@ ps '            "type" | "seat_id" | "items" | "ticket" | "idem_key"' '         
 # PS7 work opened from the page with no switch (reason: work opened without the dgrs switch)
 ps '        "work" => preview || dgrs_on,' '        "work" => preview || dgrs_on || !preview,' a_switch_starts_only_a_mode_the_page_could_open_here
 # PS8 a raise not asked (reason: raise_not_asked)
-sw $'    if ch == Change::Raise {\n        let raised = turned_on(&now, &new);' $'    if ch == Change::Raise && from.is_empty() {\n        let raised = turned_on(&now, &new);'
+sw $'    if ch == Change::Raise {\n        let raised = turned_on(&from_items, &new);' $'    if ch == Change::Raise && from.is_empty() {\n        let raised = turned_on(&from_items, &new);'
 # PS9 a mode the page could not open asked anyway (reason: work_without_switch)
 sw '        && !page_opens(' '        && from.is_empty() && !page_opens('
 # PS10 the mode not written (reason: mode_not_written)

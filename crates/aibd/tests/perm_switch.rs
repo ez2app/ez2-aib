@@ -518,6 +518,47 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     );
     assert!(r.json["pending"].is_null(), "{}", r.body);
 
+    // (m1) afb95 REVIEW-r41-A1-bodies M1: put below its row (the row work, a lower to safe
+    // waiting, the mode safe — as a conflict or a failed restart leaves it), sending the row's
+    // own work items back asks the owner (202), never switches unasked
+    let m = rusqlite::Connection::open(data.join(aib_store::MESSAGES_FILE)).unwrap();
+    let rows = m
+        .execute(
+            "UPDATE seat_perm SET tpl_uid = 'mode.work', base = 'work', items_json = ?2 WHERE seat_id = ?1",
+            rusqlite::params![seat, work],
+        )
+        .unwrap();
+    assert_eq!(rows, 1);
+    let safe_items = aibd::perm_apply::mode_items("safe").json();
+    left("safe", safe_items.clone(), old, "safe");
+    let before = n.load(Ordering::SeqCst);
+    let r = post(json!({"type": "seat_perm_set", "seat_id": seat,
+                        "items": items(&["chat", "code"]), "idem_key": "k-m1"}))
+    .await;
+    assert_eq!(
+        r.code, 202,
+        "reason: conflict_raised_back_unasked {}",
+        r.body
+    );
+    assert!(r.json["ticket"].is_string(), "{}", r.body);
+    answered(&n, before + 1).await;
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: switched_before_asked"
+    );
+    // back to where (k) starts: the row safe, nothing waiting, the mode safe
+    let rows = m
+        .execute(
+            "UPDATE seat_perm SET tpl_uid = 'mode.safe', base = 'safe', items_json = ?2,
+             pending_tpl_uid = NULL, pending_rev = NULL, pending_base = NULL,
+             pending_items = NULL, pending_at = NULL, pending_by = NULL WHERE seat_id = ?1",
+            rusqlite::params![seat, safe_items],
+        )
+        .unwrap();
+    assert_eq!(rows, 1);
+    drop(m);
+
     // (k) afb95 R2: a raise whose restart fails is taken back at once, the mode too; no later
     // start applies it
     let asked = n.load(Ordering::SeqCst);

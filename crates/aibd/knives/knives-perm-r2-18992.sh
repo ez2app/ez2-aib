@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# PR1–PR21 (18992 12-17; afb95 q_8746d4d99913ee0e R2 / R3 and REVIEW-r41-page S1 / S2, 39ac5
+# PR1–PR24 (18992 12-17; afb95 q_8746d4d99913ee0e R2 / R3 and REVIEW-r41-page S1 / S2, 39ac5
 # page_prefs lang): a raise waits for its restart only so long (a lowering always taken); past
 # its time the next start drops it, puts the mode back and does not start the seat; a raise
 # whose restart failed is taken back at once, the mode too; a waiting change is dropped only
@@ -20,6 +20,8 @@ pn() { python3 -I scripts/knife.py crates/aibd/src/perm_tpl.rs "$1" "$2" --expec
   -- cargo test -p aibd --locked --lib perm_tpl::tests::reserved_names_and_the_window_line; }
 pg() { python3 -I scripts/knife.py crates/aibd/src/page_prefs.rs "$1" "$2" --expect-fail the_page_language_takes_its_shape_only \
   -- cargo test -p aibd --locked --lib page_prefs::tests::the_page_language_takes_its_shape_only; }
+pk() { python3 -I scripts/knife.py crates/aibd/src/perm_switch.rs "$1" "$2" --expect-fail a_seat_put_below_its_row_is_raised_back_only_with_the_owner \
+  -- cargo test -p aibd --locked --lib perm_switch::tests::a_seat_put_below_its_row_is_raised_back_only_with_the_owner; }
 pe() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_its_conversation \
   -- cargo test -p aibd --locked --test perm_switch a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_its_conversation; }
@@ -67,6 +69,16 @@ pe crates/aibd/src/perm_apply.rs \
 pe crates/aibd/src/perm_apply.rs \
    '                            .set_mode(&id, &row.now.base, &pending.base, &ev, &now_at)' \
    '                            .set_mode(&id, &row.now.base, &store.seat_meta(&id).ok().flatten().and_then(|m| m.mode).unwrap_or_default(), &ev, &now_at)'
+# PR22 (A1 M1) only the row is looked at: a seat put below its row is raised back unasked (red on conflict_raised_back_unasked)
+pk '        if change(base, held, to, new) == Change::Raise {' \
+   '        if change(base, held, to, new) == Change::Raise && base == now_base {'
+# PR23 (A1 M1, too strict) anything not the same asks the owner (red on lowest_asks_owner)
+pk '        if change(base, held, to, new) == Change::Raise {' \
+   '        if change(base, held, to, new) != Change::Same {'
+# PR24 (A1 M1) the switch judges against its row alone (red on conflict_raised_back_unasked in (m1))
+pe crates/aibd/src/perm_switch.rs \
+   '    let (ch, from, from_items) = change_over(&mode, &now_state.base, &now, waits, to, &new);' \
+   '    let (ch, from, from_items) = change_over(&now_state.base, &now_state.base, &now, waits.filter(|_| mode.is_empty()), to, &new);'
 # PR16 (R3, too strict) a raise inside its time is not taken (red on the 11:55 raise)
 pw '        .is_some_and(|at| at.len() == now_at.len() && at <= now_at && at >= cutoff(wait).as_str())' \
    '        .is_some_and(|at| at.len() == now_at.len() + 1 && at <= now_at && at >= cutoff(wait).as_str())'
