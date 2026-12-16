@@ -207,11 +207,14 @@ fn listed(
 }
 
 /// A dev-flow project's row (its own fields kept) with `uid`, `title`, `last_open_at`,
-/// `seats_ever`, `source`.
+/// `seats_ever`, `source`: the seats its tickets name, and the 2.0 seats opened from it
+/// (`seat_meta.project_uid`, 39ac5 12-16 walk: a seat opened from a dev-flow project was not
+/// listed) at their newest session start.
 pub fn dev_flow_json(
     row: Value,
     seats_ever: &[(String, String)],
     last_step: Option<&str>,
+    seats: &[Seat20],
 ) -> Value {
     let text = |k: &str| {
         row.get(k)
@@ -220,13 +223,28 @@ pub fn dev_flow_json(
             .to_owned()
     };
     let (id, name, created) = (text("id"), text("name"), text("created_at"));
-    let ever = seats_ever
+    let mut ever = seats_ever
         .iter()
         .map(|(who, at)| {
             let seat = who.starts_with("seat_").then(|| who.clone());
             (seat, code_of(who).unwrap_or_default(), unix_of_any(at))
         })
         .collect::<Vec<_>>();
+    for s in seats
+        .iter()
+        .filter(|s| s.project_uid.as_deref() == Some(id.as_str()))
+    {
+        match ever
+            .iter_mut()
+            .find(|e| e.0.as_deref() == Some(s.seat_id.as_str()))
+        {
+            Some(e) => e.2 = e.2.max(s.last_start),
+            None => {
+                let code = s.seat_id.get(5..10).unwrap_or_default().to_owned();
+                ever.push((Some(s.seat_id.clone()), code, s.last_start));
+            }
+        }
+    }
     let last = ever
         .iter()
         .filter_map(|e| e.2)
@@ -332,7 +350,7 @@ fn seats_now(store: &aib_store::Store) -> aib_store::Result<Vec<Seat20>> {
 }
 
 /// The dev-flow projects (none while the plugin is off or its file not open).
-fn dev_flow_now() -> Vec<Value> {
+fn dev_flow_now(seats: &[Seat20]) -> Vec<Value> {
     let Ok(db) = crate::dev_flow::gate(crate::dev_flow::plugin_on(), crate::dev_flow::opened())
     else {
         return Vec::new();
@@ -346,7 +364,12 @@ fn dev_flow_now() -> Vec<Value> {
         .map(|p| {
             let ever = db.seats_ever(&p.id).unwrap_or_default();
             let last = db.last_step_at(&p.id).ok().flatten();
-            dev_flow_json(crate::dev_flow::project_json(p), &ever, last.as_deref())
+            dev_flow_json(
+                crate::dev_flow::project_json(p),
+                &ever,
+                last.as_deref(),
+                seats,
+            )
         })
         .collect()
 }
@@ -380,7 +403,7 @@ pub fn list(store: &aib_store::Store, home: Option<&Path>) -> aib_store::Result<
             .collect(),
         None => Vec::new(),
     };
-    out.extend(dev_flow_now());
+    out.extend(dev_flow_now(&seats));
     sort(&mut out);
     Ok(out)
 }
@@ -529,7 +552,7 @@ mod tests {
             "seat_d00d1ffff".to_owned(),
             "1970-01-01T00:01:00Z".to_owned(),
         )];
-        let v = dev_flow_json(row.clone(), &ever, Some("1970-01-01T00:02:00Z"));
+        let v = dev_flow_json(row.clone(), &ever, Some("1970-01-01T00:02:00Z"), &[]);
         assert_eq!(v["uid"], "p1");
         assert_eq!(v["title"], "Beta");
         assert_eq!(v["rev"], 3);
@@ -537,8 +560,51 @@ mod tests {
         assert_eq!(v["last_open_at"], crate::sessions::rfc3339_of_unix(120));
         assert_eq!(v["seats_ever"][0]["seat"], "seat_d00d1ffff");
         assert_eq!(v["seats_ever"][0]["code"], "d00d1");
-        let fresh = dev_flow_json(row, &[], None);
+        let fresh = dev_flow_json(row.clone(), &[], None, &[]);
         assert_eq!(fresh["last_open_at"], crate::sessions::rfc3339_of_unix(5));
+        // 39ac5 12-16 walk: a 2.0 seat opened from it is listed, at its newest session start
+        let seats = [
+            Seat20 {
+                seat_id: "seat_d00d1ffff".into(),
+                last_start: Some(300),
+                project_uid: Some("p1".into()),
+            },
+            Seat20 {
+                seat_id: "seat_beef3ffff".into(),
+                last_start: Some(200),
+                project_uid: Some("p1".into()),
+            },
+            Seat20 {
+                seat_id: "seat_beef4ffff".into(),
+                last_start: Some(900),
+                project_uid: Some("p2".into()),
+            },
+        ];
+        let opened = dev_flow_json(row, &ever, None, &seats);
+        let rows: Vec<(Value, Value)> = opened["seats_ever"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|e| (e["seat"].clone(), e["at"].clone()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    json!("seat_d00d1ffff"),
+                    json!(crate::sessions::rfc3339_of_unix(300))
+                ),
+                (
+                    json!("seat_beef3ffff"),
+                    json!(crate::sessions::rfc3339_of_unix(200))
+                ),
+            ],
+            "reason: opened_seat_not_listed"
+        );
+        assert_eq!(
+            opened["last_open_at"],
+            crate::sessions::rfc3339_of_unix(300)
+        );
     }
 
     #[test]
