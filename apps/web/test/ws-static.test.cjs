@@ -14545,6 +14545,7 @@ lateChecks.push((async () => {
     await tick(); r.unv = v1.el.innerHTML; v1.press('data-bl', 'again'); await tick(); r.again = v1.el.innerHTML; r.vSent = v1.sent.slice();
     v1.press('data-bl', 'pick'); v1.press('data-bl', 'make'); v1.inp.value = LONG; v1.press('data-bl', 'create'); await tick(); r.long = v1.el.innerHTML;
     const cs = mountWith((t) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false } : t === 'brain_lib_use' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: false, brains: 1 } : null));
+    const nc = mountWith((t) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false, confirm: 'none' } : null)); await tick(); r.nc = nc.el.innerHTML;
     await tick(); r.cs = cs.el.innerHTML; cs.press('data-bl', 'reset'); await tick(); r.cs2 = cs.el.innerHTML; r.csSent = cs.sent.slice();
     const cd = mountWith((t) => t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: true, brains: 2 } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : null);
     await tick(); cd.press('data-bl', 'pick'); cd.press('data-bl', 'make'); cd.press('data-bl', 'create'); await tick(); r.cd = cd.el.innerHTML;
@@ -14575,7 +14576,7 @@ lateChecks.push((async () => {
     && r.vSent.includes('brain_lib_use {"path":"/Users/x/Notes"}') && r.again.includes('· 4 個大腦') && !r.again.includes('data-bl="again"')
     && r.long.includes('路徑太長(超過 80 字),確認窗放不下，沒有改動') && r.long.includes('value="' + r.LONG + '"')
     && r.ok.includes('來源:預設 · 設定於 —')
-    && r.cs.includes('這台只能用預設 ~/Ez2/Vault') && !r.cs.includes('請你本人再確認一次') && r.cs.includes('data-bl="reset"') && !r.cs.includes('data-bl="scan"') && !r.cs.includes('data-bl="make"') && !r.cs.includes('data-bl="pick"') && !r.cs.includes('data-bl="again"')
+    && r.nc.includes('data-bl="reset"') && r.nc.includes('這台沒有本人確認方式') && !r.cs.includes('這台沒有本人確認方式') && r.cs.includes('這台只能用預設 ~/Ez2/Vault') && !r.cs.includes('請你本人再確認一次') && r.cs.includes('data-bl="reset"') && !r.cs.includes('data-bl="scan"') && !r.cs.includes('data-bl="make"') && !r.cs.includes('data-bl="pick"') && !r.cs.includes('data-bl="again"')
     && r.csSent.includes('brain_lib_use {"path":null}') && r.cs2.includes('已回到預設的庫') && !r.cs2.includes('data-bl="reset"')
     && r.cd.includes('這台只能用預設 ~/Ez2/Vault') && !r.cd.includes('data-bl="scan"') && !r.cd.includes('data-blpath'), 'reason: r41_brainlib_afb95_fields ' + JSON.stringify([r.unv, r.cs, r.cd]).slice(0, 1200));
   { const W2 = reg && reg._t.W, C5 = ['library_path_link', 'library_is_home', 'library_outside_home', 'library_protected', 'library_exists'];

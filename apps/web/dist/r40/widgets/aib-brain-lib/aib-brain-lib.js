@@ -37,6 +37,7 @@
     library_outside_home: { 'zh-TW': '書庫要放在你的個人資料夾裡面;什麼都沒改。', en: 'The library must be inside your home folder; nothing was changed.', ja: 'ライブラリはホームフォルダの中に置く必要があります。何も変更していません。', ko: '라이브러리는 홈 폴더 안에 있어야 합니다. 아무것도 바꾸지 않았습니다.' },
     library_protected: { 'zh-TW': '這個位置是受保護的資料夾，或跟它重疊(例如金鑰、系統設定、AIB 自己的資料、正在工作的夥伴資料夾);什麼都沒改。', en: "This location is, or overlaps, a protected folder (keys, system settings, AIB's own data, or a folder a seat is working in); nothing was changed.", ja: 'この場所は保護されたフォルダ、またはそれと重なっています(鍵、システム設定、AIB 自身のデータ、作業中の席のフォルダなど)。何も変更していません。', ko: '이 위치는 보호된 폴더이거나 그와 겹칩니다(키, 시스템 설정, AIB 자체 데이터, 작업 중인 좌석의 폴더 등). 아무것도 바꾸지 않았습니다.' },
     library_exists: { 'zh-TW': '這個位置已經有東西，新開不會蓋過去;要用現有的請改按「用這個」。', en: 'Something already exists here; creating will not overwrite it. To use what is there, choose "Use this" instead.', ja: 'この場所にはすでに何かがあります。新規作成では上書きしません。既存のものを使うには「これを使う」を選んでください。', ko: '이 위치에는 이미 무언가가 있습니다. 새로 만들기는 덮어쓰지 않습니다. 기존 것을 쓰려면 "이것 사용"을 고르세요.' },
+    noConfirm: { 'zh-TW': '這台沒有本人確認方式', en: 'This computer has no way to confirm it is you', ja: 'このコンピューターには本人確認の方法がありません', ko: '이 컴퓨터에는 본인 확인 방법이 없습니다' },
     bad: { 'zh-TW': '這個庫現在不能用', en: 'This library cannot be used right now', ja: 'この庫は今は使えません', ko: '이 보관함은 지금 사용할 수 없습니다' },
     lead: { 'zh-TW': '可以從下面兩個方法選一個:', en: 'Choose one of the two ways below:', ja: '次のどちらかを選んでください:', ko: '아래 두 가지 중 하나를 고르세요:' },
     scan: { 'zh-TW': '掃描(只掃你的個人資料夾),找出現有的庫', en: 'Scan (your home folder only) for existing libraries', ja: 'スキャン(個人フォルダのみ)して既存の庫を探す', ko: '스캔(개인 폴더만)해서 기존 보관함 찾기' },
@@ -114,7 +115,7 @@
     function body() {
       let h = head();
       if (S.old || S.err || !S.st) return h;
-      const bad = S.st.ok !== true, rs = `<button type="button" class="bl-link" data-bl="reset"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('reset'))}</button>`;
+      const bad = S.st.ok !== true, rs = `<button type="button" class="bl-link" data-bl="reset"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('reset'))}</button>${S.st.confirm === 'none' ? ` <span class="bl-dim bl-noc">${esc(t('noConfirm'))}</span>` : ''}`; // afb95 附錄 3:status.confirm none
       if (S.st.can_sign === false) { if (mineOf(S.st)) h += rs; if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`; return h; } // afb95 條件一:這台不能簽，只留回到預設
       if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h += `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="again"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('again'))}</button></div>`;
       if (S.mode === 'view') h += bad ? `<p class="bl-line">${esc(t('lead'))}</p>${two()}` : `<button type="button" class="bl-link" data-bl="pick">${esc(t('swap'))}</button>`;

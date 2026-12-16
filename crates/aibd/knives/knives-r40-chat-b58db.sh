@@ -765,6 +765,8 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "'not_owner', 'library_path_link', 
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.exists = e && e.code === 'library_exists' && type === 'brain_lib_create' ? path : '';" "S.exists = '';"
 # CK380 框裡改過路徑，「用這個」還送舊的路徑(r41_brainlib_refusals)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (v === S.exists) take('brain_lib_use', S.exists);" "if (true) take('brain_lib_use', S.exists);"
+# CK381 confirm none 時「回到預設」旁沒有說這台沒有本人確認方式(afb95 附錄 3;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.st.confirm === 'none' ?" "false ?"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
