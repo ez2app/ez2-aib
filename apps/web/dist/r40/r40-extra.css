@@ -279,3 +279,6 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .gz-n,.gz .gz-n,.gz-o>b[data-st]{color:var(--c)}
 .gz-b.sc{box-shadow:inset 3px 0 0 var(--c)}
 .rm .rmb small.sc{color:var(--c)}
+/* 認同(9ad07 r41;b58db 12-17):回文底下那顆按過 = 金色;表情那一排的「認同 N」跟表情分開、排最前面 */
+.gz-h .gz-ag.on{color:var(--gold-tx,var(--gold));border-color:var(--gold)}.gz-h .gz-ag[disabled]{opacity:.45;cursor:default}
+.gz .gz-e button.gz-rx.gz-agc{font-weight:600}

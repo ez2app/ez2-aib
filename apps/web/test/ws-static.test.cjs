@@ -15263,6 +15263,43 @@ lateChecks.push((async () => {
     ok(!x.acts.length && x.b.LG.v === 'ja' && !x.R._lang.srv, 'reason: r40_lang_old_aibd_page_only'); }
   ok(rd('r40-data.js').includes('await Promise.all([pinLoad(), langLoad()]);') && !/localStorage\.setItem\('aib\.r40\.lang'/.test(sh), 'reason: r40_lang_loaded_no_browser_write');
 })());
+// 認同(9ad07 r41 空檔第 1 項;18992 5ffa100f23):回文底下「認同」是獨立動作(不是八個表情之一),送 thread_react emoji:"agree";
+//   aibd 的 capabilities.thread_react 有 agree 才能按(舊 aibd 灰掉、R40_TODO chat.agree);自己的話不畫;表情那一排「認同 N」排最前面、卡片寫「N 位認同」
+lateChecks.push((async () => {
+  const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), gp = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const i = cd.indexOf('  const RX_WORD = {'), j = cd.indexOf('  /* __act 保持同一個物件 */');
+  const sent = [], said = []; let fail = null;
+  const bx = { window: { __wsSay: (w, k) => said.push(w) }, console };
+  vm.runInContext(`const window = this.window; let tid = 't_1', VER = null, sig = 'x'; const PO = this.PO = [{ id: 'q_1', rx: [] }, { id: 'q_2', rx: [['agree', 'andy', 1]] }];
+    const api = async () => { this.vers = (this.vers || 0) + 1; return { capabilities: { thread_react: ['👍', 'agree'] } }; }; window.__r40Poke = () => { this.pokes = (this.pokes || 0) + 1; };
+    const act = async (b) => { this.sent.push(b); if (this.fail) { const e = new Error('x'); e.code = this.fail; throw e; } return {}; };
+    ${cd.slice(i, j)}`, vm.createContext(Object.defineProperties(bx, { sent: { value: sent }, fail: { get: () => fail } })));
+  const A = bx.window.__r40Agree, E8 = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🎉', '🤔'];
+  const b0 = A.btn({ id: 'q_1', rx: [] }); A.btn({ id: 'q_1', rx: [] }); await new Promise((r) => setImmediate(r));
+  // 第一次畫還不知道 ⇒ 讀一次版本(只一次)、讀到就重畫
+  ok(bx.vers === 1 && bx.pokes === 1 && A.can() === true, 'reason: r40_agree_loads_once ' + bx.vers + ' ' + bx.pokes);
+  A._set({ capabilities: { thread_react: E8.concat('agree') } });
+  const b1 = A.btn({ id: 'q_1', rx: [] }), b2 = A.btn({ id: 'q_2', rx: [['agree', 'andy', 1], ['👍', 'seat_x', 1]] }), b3 = A.btn({ id: 'q_3', rx: [['agree', 'seat_x', 1]] });
+  ok(b0.includes('disabled') && !b0.includes('data-gzrx') && b0.includes('這個功能還沒接上')
+    && b1 === '<button class="gz-ag" type="button" data-gzrx="q_1:agree" aria-pressed="false" title="認同這一句">認同</button>'
+    && b2.includes('class="gz-ag on"') && b2.includes('aria-pressed="true"') && b2.includes('>已認同<') && b3.includes('aria-pressed="false"'), 'reason: r40_agree_button ' + b0 + ' | ' + b1 + ' | ' + b2);
+  A._set({ capabilities: { thread_react: E8 } }); const b4 = A.btn({ id: 'q_1', rx: [] }); A._set({ capabilities: { thread_react: E8.concat('agree') } });
+  ok(b4.includes('disabled'), 'reason: r40_agree_old_aibd_grey ' + b4);
+  // 按下去:同一支 thread_react,emoji agree;已認同的再按 = on:false
+  await bx.window.__r40React('q_1', 'agree'); await bx.window.__r40React('q_2', 'agree');
+  ok(JSON.stringify(sent) === '[{"type":"thread_react","thread_id":"t_1","message_id":"q_1","emoji":"agree","on":true},{"type":"thread_react","thread_id":"t_1","message_id":"q_2","emoji":"agree","on":false}]', 'reason: r40_agree_sends_react ' + JSON.stringify(sent));
+  fail = 'agree_own_post'; await bx.window.__r40React('q_1', 'agree'); fail = 'emoji_not_allowed'; await bx.window.__r40React('q_1', 'agree'); await bx.window.__r40React('q_1', '👍');
+  ok(said.join('|') === '自己說的話不能認同|這一版 aibd 還不能認同|這個表情不能用', 'reason: r40_agree_words ' + said.join('|'));
+  // 版本只讀一次,跟 thread_after 同一份(不另外問)
+  ok(cd.includes("canAfter = Array.isArray(r) && r.includes('thread_after'); if (window.__r40Agree) window.__r40Agree._set(v); }") && cd.includes("agreeAsk = (VER = VER || api('GET', '/api/v1/version')") && (cd.match(/'\/api\/v1\/version'/g) || []).length === 3, 'reason: r40_agree_from_version');
+  // 對話框:回文底下那顆(自己的話不畫)、表情那一排「認同 N」排最前面、卡片「N 位認同」
+  ok(gp.includes('☺ 表情</button>${!me&&window.__r40Agree?window.__r40Agree.btn(m):\'\'}') && gp.includes("Object.entries(rx).sort((a,b)=>(b[0]==='agree')-(a[0]==='agree'))") && gp.includes("${e==='agree'?'認同':e}<b>${w.length}</b>")
+    && gp.includes("<h5>${v==='agree'?'認同':v} ${L.length} 位${v==='agree'?'認同':'按的'}</h5>") && rd.includes("'chat.agree': { why: 'not_wired',"), 'reason: r40_agree_hooked');
+  // 「認同 N」的樣子真的照順序:拿產生出來的那段實跑一次
+  const k0 = gp.indexOf('${Object.entries(rx).sort('), k1 = gp.indexOf(".join('')}", k0) + 10;
+  const chips = vm.runInNewContext('`' + gp.slice(k0, k1) + '`', { rx: { '👍': ['甲'], agree: ['你', '乙'] }, m: { id: 'q_9' }, E: (x) => x });
+  ok(chips.indexOf('gz-agc on') > 0 && chips.indexOf('gz-agc') < chips.indexOf('👍') && chips.includes('aria-label="認同 2 位:你、乙">認同<b>2</b>'), 'reason: r40_agree_chip_first ' + chips);
+})());
 // r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)
 lateChecks.push((async () => {
   const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');
