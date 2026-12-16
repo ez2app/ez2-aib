@@ -35,7 +35,7 @@
       not_utf8: '全文不是 UTF-8 文字,這裡顯示不出來', unreadable: '讀不到這張單的檔案',
     },
     whyTail: '別按指紋,在指紋視窗按取消。', noText: '讀不到全文',
-    tooLong: { name: '名稱超過 60 字', purpose: '目的超過 80 字', hosts: 'HOST 那一行超過 80 字' },
+    tooLong: { name: '名稱', purpose: '目的', hosts: 'HOST 那一行' }, tooLongN: (k, n) => `${W.tooLong[k]}超過 ${n} 字`,
     tooLongTail: ',指紋視窗會拒收,請送件的席改短。',
     hide: '收起', showN: (n) => `${n} 張單等你按指紋`,
   };
@@ -99,8 +99,12 @@
     const hs = Array.isArray(p.hosts) ? p.hosts.filter((h) => typeof h === 'string') : [];
     const purp = typeof p.purpose === 'string' ? p.purpose : '';
     // 超過指紋視窗上限的:照樣整段給他看,另外寫一行「會拒收」
-    const over = [len(p.name) > MAX.name && 'name', len(purp) > MAX.purpose && 'purpose', len(hs.join(' ')) > MAX.hosts && 'hosts'].filter(Boolean);
-    const overP = over.map((k) => `<p class="r40cs-bad" role="alert">${esc(W.tooLong[k] + W.tooLongTail)}</p>`).join('');
+    // aibd 給 too_long(= 指紋視窗 consent_run::window() 的 TooLong{field,max},同一段程式量的)⇒ 照它寫;
+    //   舊版沒有這一欄 ⇒ 頁面自己粗量(字數照字算;HOST 以「、」連接)。視窗的量法(no_sha 兩次、HOST 尾巴「 等 N 個」)頁面算不準,邊界可能差一點
+    const tl = p.too_long, over = tl && typeof tl === 'object' && W.tooLong[tl.field] ? [[tl.field, Number.isFinite(tl.max) ? tl.max : MAX[tl.field]]]
+      : 'too_long' in p ? []
+      : [len(p.name) > MAX.name && ['name', MAX.name], len(purp) > MAX.purpose && ['purpose', MAX.purpose], len(hs.join('、')) > MAX.hosts && ['hosts', MAX.hosts]].filter(Boolean);
+    const overP = over.map(([k, n]) => `<p class="r40cs-bad" role="alert">${esc(W.tooLongN(k, n) + W.tooLongTail)}</p>`).join('');
     const tag = [W.kind[p.kind], W.stage[p.stage]].filter(Boolean).map((t) => `<span class="r40cs-tag">${esc(t)}</span>`).join('');
     const who = typeof p.seat === 'string' && p.seat ? `<dt>${esc(W.seat)}</dt><dd>${show(p.seat)}</dd>` : '';
     const sum = typeof p.summary === 'string' && p.summary ? `<dt>${esc(W.summary)}</dt><dd>${show(p.summary)}</dd>` : '';

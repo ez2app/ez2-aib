@@ -15453,6 +15453,9 @@ lateChecks.push((async () => {
     && !W1('not_sign', null).includes('sha256 格式不對') && W1(null, null).includes('sha256 格式不對') && W1(null, 'zz').includes('sha256 格式不對') && W1(null, null).includes('讀不到全文'), 'reason: r40_consent_why');
   const long = api._one(Object.assign({}, P1, { name: 'SIGN-' + 'n'.repeat(60) + '.sh', purpose: '目'.repeat(81), hosts: ['h'.repeat(50), 'g'.repeat(30)] })), short = api._one(Object.assign({}, P1, { purpose: '目'.repeat(80) }));
   ok(long.includes('名稱超過 60 字,指紋視窗會拒收,請送件的席改短。') && long.includes('目的超過 80 字,指紋視窗會拒收') && long.includes('HOST 那一行超過 80 字') && long.includes('目'.repeat(81)) && !short.includes('超過'), 'reason: r40_consent_too_long');
+  // aibd 給 too_long(consent_run::window() 量的)⇒ 只照它寫,不自己量;給 null ⇒ 不寫(就算頁面粗量會超過)
+  const srv = api._one(Object.assign({}, P1, { purpose: '目'.repeat(81), too_long: { field: 'hosts', max: 80 } })), srvNull = api._one(Object.assign({}, P1, { purpose: '目'.repeat(81), too_long: null }));
+  ok(srv.includes('HOST 那一行超過 80 字,指紋視窗會拒收') && !srv.includes('目的超過') && !srvNull.includes('超過'), 'reason: r40_consent_too_long_from_aibd');
   lateChecks.push((async () => {
     const zz = () => new Promise((r) => setImmediate(r));
     const enc = new TextEncoder();
