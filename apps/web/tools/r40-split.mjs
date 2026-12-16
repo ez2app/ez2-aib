@@ -245,6 +245,11 @@ js = once(js, "<small>${p.d?'最近 '+(p.d==='—'?r40data.todo(p.id==='aiflow'?
 js = once(js, "let LBC=null,LBF=null;", "let LBC=null,LBF=null,LBQ=0,LBW=null;\nconst lbQ=()=>{if(LBC&&!LBQ)LBQ=requestAnimationFrame(()=>{LBQ=0;lbPlace()})},lbRO=typeof ResizeObserver==='function'?new ResizeObserver(lbQ):null,lbInert=v=>{const p=$('#lbp');if(p)p.inert=v};", 'S35b');
 js = once(js, "if(!n||!b||!n.offsetParent){p.classList.remove('up');return}const r=n.getBoundingClientRect(),h=", "if(!n||!b||!n.offsetParent){p.classList.remove('up');return}if(lbRO&&LBW!==n){if(LBW)lbRO.unobserve(LBW);LBW=n;lbRO.observe(n)}if(n.classList.contains('rail')){if(LBC)lbClose(false);else p.classList.remove('up');return}const r=n.getBoundingClientRect(),h=", 'S35c');
 js = once(js, "function lbOpen(k){if(LBC===k){lbClose();return}LBC=k;", "function lbOpen(k){if(LBC===k){lbClose();return}LBC=k;if(SD.min&&!sm())SD.min=false;", 'S35c2');
+// S35d(b58db 12-17,39ac5 WALK-r41f1e 找到、9ad07 派):切到「專案」等看不到左欄時 lbPlace 拿掉 up、LBC 照留;回到對話沒加回 ⇒ 面板不見、「功能」還亮著，點「外掛」第一下是關
+//   看得到左欄、位置算好之後：開著哪一格(LBC)就把 up 加回去，面板回到原處(收成小圖示時照 S35c 收起)
+//   回到對話時左欄是 draw() 重畫的新 .who,S35b 的 ResizeObserver 還盯著舊的 ⇒ #app 換內容(childList,不看子樹)時，開著面板又沒 up 才排一次 lbQ(下一格 lbPlace;不是輪詢)
+js = once(js, "height:Math.max(0,h)+'px'})}", "height:Math.max(0,h)+'px'});if(LBC)p.classList.add('up')}", 'S35d');
+js = once(js, "lbInert=v=>{const p=$('#lbp');if(p)p.inert=v};", "lbInert=v=>{const p=$('#lbp');if(p)p.inert=v};\n{const a=document.getElementById('app');if(a&&typeof MutationObserver==='function')new MutationObserver(()=>{if(LBC&&!$('#lbp')?.classList.contains('up'))lbQ()}).observe(a,{childList:true})}", 'S35d2');
 js = once(js, "addEventListener('resize',lbPlace);", "addEventListener('resize',lbPlace);document.addEventListener('scroll',lbQ,{capture:true,passive:true});", 'S35b2');
 js = once(js, "closePick();close();draw();$('#app').inert=$('#chat').inert=true;", "closePick();close();lbClose(false);lbFullX();fxShut();draw();$('#app').inert=$('#chat').inert=true;lbInert(true);", 'S35a');
 js = once(js, "function unlock(){S.locked=false;$('#app').inert=$('#chat').inert=false;", "function unlock(){S.locked=false;$('#app').inert=$('#chat').inert=false;lbInert(false);", 'S35a2');

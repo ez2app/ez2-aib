@@ -14864,6 +14864,26 @@ lateChecks.push((async () => {
   // 9. 只照順序:沒有 Key 優先;r40-data 把 capabilities 交給這支
   ok(!/acct_keys_first|Key 優先/.test(ac) && rd.includes('window.r40acct.init({ act, get, ver: () => api._ver });'), 'reason: r42_acct_order_only');
 })());
+// r42 修(39ac5 WALK-r41f1e 找到,9ad07 派;r40-split S35d):切到「專案」看不到左欄時面板收掉、LBC 照留,回到對話要把面板放回(不然「功能」還亮著、點「外掛」第一下是關)
+{
+  const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), sp = fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8');
+  const m = /function lbPlace\(\)\{[^\n]*/.exec(sh);
+  const run = (LBC, seq) => {
+    const cls = new Set(), p = { style: {}, classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c) } };
+    const who = { offsetParent: null, classList: { contains: () => false }, getBoundingClientRect: () => ({ left: 0, top: 60, width: 300 }), querySelector: () => lbb }, lbb = { getBoundingClientRect: () => ({ top: 800 }) };
+    const box = { LBC, LBW: null, lbRO: null, closed: 0, lbClose: () => { box.closed++; box.LBC = null; cls.delete('up'); }, $: (q) => (q === '#lbp' ? p : q === '.who' ? who : null), Math };
+    vm.createContext(box); vm.runInContext(m[0] + ';this.lbPlace=lbPlace;', box);
+    if (LBC) cls.add('up'); // 面板開著
+    const out = [];
+    for (const vis of seq) { who.offsetParent = vis ? {} : null; box.lbPlace(); out.push(cls.has('up')); }
+    return [out, box.closed, box.LBC];
+  };
+  const a = run('plug', [false, true]), b = run(null, [false, true]);
+  ok(m && JSON.stringify(a) === JSON.stringify([[false, true], 0, 'plug']) && JSON.stringify(b) === JSON.stringify([[false, false], 0, null])
+    && sp.includes("js = once(js, \"height:Math.max(0,h)+'px'})}\", \"height:Math.max(0,h)+'px'});if(LBC)p.classList.add('up')}\", 'S35d');") && sp.includes("'S35d2');")
+    // 回到對話時 .who 是新的(ResizeObserver 盯的是舊的):#app 換內容時開著面板又沒 up 才排一次 lbQ
+    && sh.includes("{const a=document.getElementById('app');if(a&&typeof MutationObserver==='function')new MutationObserver(()=>{if(LBC&&!$('#lbp')?.classList.contains('up'))lbQ()}).observe(a,{childList:true})}"), 'reason: r42_lbp_back_after_hidden ' + JSON.stringify([a, b]));
+}
 // r40 席位「權限」頁(r40-perm.js,b58db 12-15;9ad07 R40_TODO perm.switch):現在的權限照 seat_perm_log、常用 = 模板、套用走本人驗證、逐項開關 aibd 沒有就說
 lateChecks.push((async () => {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

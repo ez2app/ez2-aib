@@ -907,6 +907,10 @@ k r40/r40-acct.js "return l.startsWith('en') ? 1 :" "return l.startsWith('xx') ?
 # CK440 別處加 / 刪帳號後還留著舊的沒存順序(r42_acct_order_drop_on_change)
 k r40/r40-acct.js "if (o.length !== ids.length || ids.some((id) => !o.includes(id)) || o.join" "if (o.join"
 # CK441 (收掉:r42 整合到 8cc9fffdf8 時 r40-acct 的 aiOpen 併進 r41 的 lbIs,同一道由 CK444 咬;r42_acct_repaint_other_lang 也跟著紅)
+# CK451 看不到左欄再回來，面板沒放回(LBC 還在、up 沒加回;39ac5 WALK-r41f1e;r42_lbp_back_after_hidden)。CK444–450 在 r41 面板認法那顆
+k r40/shell.js "height:Math.max(0,h)+'px'});if(LBC)p.classList.add('up')}" "height:Math.max(0,h)+'px'})}"
+# CK452 回到對話不重算面板位置(#app 換內容不叫 lbQ;r42_lbp_back_after_hidden)
+k r40/shell.js $'new MutationObserver(()=>{if(LBC&&!$(\'#lbp\')?.classList' $'new MutationObserver(()=>{if(false&&!$(\'#lbp\')?.classList'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
