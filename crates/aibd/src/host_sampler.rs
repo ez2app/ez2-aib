@@ -733,8 +733,12 @@ fn plugin_on() -> bool {
         .is_some_and(|h| crate::plugins_page::builtin_on(&h, crate::host_plugin::PLUGIN))
 }
 
-/// Start the sampler thread unless it runs (called by a visible heartbeat).
+/// Start the sampler thread unless it runs (called by a visible heartbeat). A preview starts
+/// none (r41 #8).
 pub fn ensure() {
+    if crate::preview::is_preview() {
+        return;
+    }
     if RUNNING
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -752,8 +756,18 @@ pub fn ensure() {
 /// The hosts file's machines other than this one (`"ssh": "local"`).
 fn lease_hosts() -> Vec<HostCfg> {
     aib_lease::hosts::load_config()
-        .map(|(_, cfg)| cfg.into_iter().filter(|h| h.ssh != "local").collect())
+        .map(|(_, cfg)| hosts_for(crate::preview::is_preview(), cfg))
         .unwrap_or_default()
+}
+
+/// r41 #8 (9ad07 12-16; afb95 REVIEW-r41-plans #8): the machines sampled out of `cfg`, none in
+/// a preview. ssh takes this user's own keys whatever HOME says (R33): a build not reviewed
+/// yet connects to no host with them, whatever hosts file it finds.
+pub fn hosts_for(preview: bool, cfg: Vec<HostCfg>) -> Vec<HostCfg> {
+    if preview {
+        return Vec::new();
+    }
+    cfg.into_iter().filter(|h| h.ssh != "local").collect()
 }
 
 fn run() {
@@ -834,6 +848,60 @@ fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// r41 #8: a preview samples no host (its sampler does not start, its list is empty, and a
+    /// host plan is refused), never falling back to this user's keys; a parent samples every
+    /// host but itself.
+    #[test]
+    fn a_preview_connects_to_no_host() {
+        let host = |name: &str, ssh: &str| HostCfg {
+            name: name.into(),
+            ssh: ssh.into(),
+            jump: None,
+            jump_fallback: None,
+            os: "macos".into(),
+            order: 0,
+            kinds: None,
+            identity: None,
+            last_resort: false,
+        };
+        let cfg = vec![host("me", "local"), host("box", "user@10.0.0.9")];
+        assert!(
+            hosts_for(true, cfg.clone()).is_empty(),
+            "reason: preview_samples_hosts"
+        );
+        assert_eq!(
+            hosts_for(false, cfg)
+                .iter()
+                .map(|h| h.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["box"],
+            "reason: parent_hosts_wrong"
+        );
+        let src = include_str!("host_sampler.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains(concat!(
+                "pub fn ensure() {\n    if crate::preview::",
+                "is_preview() {\n        return;\n    }"
+            )),
+            "reason: preview_sampler_started"
+        );
+        assert!(
+            src.contains(concat!(
+                ".map(|(_, cfg)| hosts_for(crate::preview::",
+                "is_preview(), cfg))"
+            )),
+            "reason: preview_samples_hosts"
+        );
+        let clean = include_str!("host_clean.rs").replace("\r\n", "\n");
+        assert!(
+            clean.contains(concat!(
+                "    if crate::preview::",
+                "is_preview() {\n        return Err(\"preview_no_hosts\");"
+            )),
+            "reason: preview_plans_hosts"
+        );
+    }
 
     fn lines(s: &str) -> Vec<String> {
         s.lines().map(str::to_owned).collect()
