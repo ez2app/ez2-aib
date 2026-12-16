@@ -179,6 +179,48 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
         !seen.contains("consent."),
         "reason: other_page_pushed {seen}"
     );
+
+    // afb95 N2-b: the same request moved on, or its sheet edited in place, is told again
+    let edit = pending.join("SIGN-edit-18992-1216.sh");
+    std::fs::write(&edit, SHEET).unwrap();
+    let r11 = json!({"v": 1, "id": "r11", "t": now, "argv": ["bash", edit], "strong": true,
+                     "summary": "改單", "seat": "c477a"})
+    .to_string();
+    std::fs::write(q.join("inbox").join("r11.json"), &r11).unwrap();
+    let pending_r11 = json!({"type": "consent.pending", "payload": {"id": "r11"}});
+    let got = read(&mut owner, "\"r11\"", 10_000);
+    assert!(
+        told(&got).contains(&pending_r11),
+        "reason: pending_not_pushed {got}"
+    );
+    std::fs::write(&edit, format!("{SHEET}echo more\n")).unwrap();
+    let got = read(&mut owner, "\"r11\"", 10_000);
+    assert!(
+        told(&got).contains(&pending_r11),
+        "reason: edited_sheet_not_pushed {got}"
+    );
+    std::fs::rename(
+        q.join("inbox").join("r11.json"),
+        q.join("running").join("r11.json"),
+    )
+    .unwrap();
+    let got = read(&mut owner, "\"r11\"", 10_000);
+    assert!(
+        told(&got).contains(&pending_r11),
+        "reason: stage_change_not_pushed {got}"
+    );
+
+    // afb95 N2-a: the owner's pairing revoked: its open stream is told nothing more
+    let r = d
+        .call("POST", "/api/v1/pair/revoke", Some(&page), None)
+        .await;
+    assert_eq!(r.code, 204, "{}", r.body);
+    std::fs::write(q.join("inbox").join("r12.json"), sign("r12")).unwrap();
+    let seen = read(&mut owner, "\"r12\"", 6_000);
+    assert!(
+        !seen.contains("\"r12\""),
+        "reason: revoked_page_pushed {seen}"
+    );
     drop((owner, other));
     d.shutdown().await;
 }
