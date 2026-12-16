@@ -249,7 +249,7 @@ html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e
 /* z-index 6(aeb5c M1):高過 #chat(5),低過頂列 .head(7,裡面的選單跟著)、.side(8)、選單、#over 的對話窗(20)與所有跳出來的;對話窗、選單一律蓋在這一欄上面 */
 .r40cs-note{margin:6px 0;color:var(--dim);font-size:13.5px}
 .r40cs{position:fixed;top:12px;right:12px;bottom:12px;width:min(460px,calc(100vw - 24px));overflow:auto;z-index:6;background:var(--panel);color:var(--text);border:2px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:0 8px 32px rgba(0,0,0,.45)}
-.r40cs.small{bottom:auto;width:auto;padding:0;border:0;background:none;box-shadow:none;overflow:visible}
+.r40cs.small{left:12px;right:auto;top:auto;width:auto;padding:0;border:0;background:none;box-shadow:none;overflow:visible}
 .r40cs-pill{min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--gold);background:var(--panel);color:var(--text);font-weight:700}
 .r40cs-hd{display:flex;align-items:center;justify-content:space-between;gap:10px}.r40cs-hd h3{margin:0;font-size:17px}
 .r40cs-hint{margin:8px 0 12px;font-size:13.5px;color:var(--dim)}
