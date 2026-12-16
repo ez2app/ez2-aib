@@ -275,6 +275,8 @@ js = once(js, "if(f==='brain')return [['','先不指定','']", "if(f==='brain')r
 //   格子和下拉都在那一顆旁邊標「常用」(四語走 r40data.tr,R22);usual_brain 是 null ⇒ 照舊「先不指定」、不標
 js = once(js, "brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定','']", "brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定',a.brain&&a.brain===a.b?(window.r40data&&r40data.tr?r40data.tr('常用'):'常用'):'']", 'S50');
 js = once(js, "...Object.entries(S.B).map(([k,n])=>[k,n,''])", "...Object.entries(S.B).map(([k,n])=>[k,n,a&&a.b&&k===a.b?(window.r40data&&r40data.tr?r40data.tr('常用'):'常用'):''])", 'S51');
+// S52(b58db 12-17,9ad07 r41 空檔第 2 項):連點兩下頭像的設定窗,設定區加「算力來源」一格(r40-src.js row();點了開跟頭像左下小標同一個選來源的窗 ⇒ 同一支 act、同一個指紋規則;關掉回到設定窗)。r40-src 沒載好就不畫
+js = once(js, "${['model','brain','role'].map(f=>fd(c,f)).join('')}</div>", "${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src&&r40src.row?r40src.row(o.code,panel):''}</div>", 'S52');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

@@ -92,6 +92,17 @@
     if (!x) return `<span class="r40src" data-r40src="${esc(id)}" hidden></span>` + bdg(id);
     return `<span class="${cls(x)}" data-r40src="${esc(id)}" title="${esc(x.tip)}">${ICON[x.kind]}</span>` + bdg(id);
   }
+  // 設定窗裡「算力來源」那一格(shell.js panel() 的設定區;外觀跟模型 / 第二大腦 / 角色那幾格一樣):
+  //   點它開同一個選來源的窗 ⇒ 同一支 act、同一個指紋規則(r40owner.act);關掉回到設定窗。讀不到這一席的帳號 ⇒ 「—」、不能點
+  let ROWBACK = null;
+  function row(id, back) {
+    if (!D) load();
+    ROWBACK = typeof back === 'function' ? back : null;
+    const x = D ? info(id) : null;
+    if (!x) return `<button class="fd r40srcrow" type="button" disabled data-r40srcrow="${esc(id)}"><em>算力來源</em><b>—</b></button>`;
+    const P = PIN.get(D, x.key), sm = x.st === 'lim' ? '到上限' : P && (P.state === 'pin_full' || P.state === 'pin_gone') ? '暫用下一組' : P ? '指定' : '照順序';
+    return `<button class="fd r40srcrow st-${x.st}" type="button" data-r40srcrow="${esc(id)}" aria-haspopup="dialog" title="${esc(x.tip.replace('點這個小標換來源', '點這裡換來源'))}"><em>算力來源</em><b>${esc(nameOf(x.a, x.pv))} · ${esc(howOf(x.a))} <small>${esc(sm)}</small></b></button>`;
+  }
   // 只換變了的屬性(效能守則 5):外框與對話框兩份文件
   function paintIn(doc) {
     if (!doc) return;
@@ -128,10 +139,13 @@
       + `<div class="acts"><button class="s" type="button" data-r40srcx="no">${M.msg && !M.msg.bad ? '關閉' : '取消'}</button><button class="s g" type="button" data-r40srcx="yes"${!can || !changed || M.busy ? ' disabled' : ''}>${M.busy ? '送出中…' : '換成這一組'}</button></div></div></div>`;
     const f = box.querySelector('.r40srco.on') || box.querySelector('[data-r40srcx="no"]'); if (f) f.focus();
   }
-  function close() { const box = $o(); if (box && box.querySelector('.r40srcm')) box.innerHTML = ''; M = null; }
-  async function open(id) {
+  // 從設定窗(連點兩下頭像)打開的:關掉選來源的窗就回到那個設定窗(9ad07 r41 空檔第 2 項)
+  let BACK = null;
+  function close() { const box = $o(); if (box && box.querySelector('.r40srcm')) box.innerHTML = ''; M = null; const b = BACK; BACK = null; if (typeof b === 'function') b(); }
+  async function open(id, back) {
     if (!D) await load(true);
     const x = info(id); if (!x) return;
+    BACK = typeof back === 'function' ? back : null;
     M = { id, key: x.key, pv: x.pv, pick: (PIN.get(D, x.key) || { id: '' }).id, busy: false, msg: null };
     drawMenu();
     load(true).then(() => { if (M && !M.busy) drawMenu(); }); // 打開時再讀一次，顯示最新的用量
@@ -153,6 +167,8 @@
   }
   // 小標的點擊在捕獲階段吃掉，頭像的單擊 / 雙擊照舊
   function onClick(e) {
+    const rw = e.type === 'click' && e.target && e.target.closest && e.target.closest('[data-r40srcrow]');
+    if (rw && !rw.disabled) { e.preventDefault(); e.stopImmediatePropagation(); open(rw.dataset.r40srcrow, ROWBACK); return; }
     const t = e.target && e.target.closest && e.target.closest('[data-r40src]');
     if (!t || t.hidden) return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -170,5 +186,5 @@
   // 60 秒讀一次;看不到這一頁就不讀
   setInterval(() => { const c = chatDoc(); if (!document.hidden && (document.querySelector('[data-r40src]') || (c && c.querySelector('[data-r40src]')))) load(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-  window.r40src = { tag, paint, open, load, onClick, _info: info, _pin: PIN, _set: (d) => { D = d; at = Date.now(); } };
+  window.r40src = { tag, row, paint, open, load, onClick, _info: info, _pin: PIN, _set: (d) => { D = d; at = Date.now(); } };
 })();
