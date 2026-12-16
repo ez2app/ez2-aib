@@ -48,6 +48,8 @@ async fn a_seat_whose_program_says_its_conversation_is_held_reads_why_session_in
         assert_eq!(r.code, 200, "reason: not_restarted_{n} {}", r.body);
         let sid = r.json["session_id"].as_str().unwrap().to_owned();
         let live = gone(&d, &sid, n).await;
+        // exited, or stop_unconfirmed where the tree cannot be shown gone (macOS's coalition)
+        eprintln!("ROUND {n} state={} why={}", live["state"], live["why"]);
         assert_eq!(live["exit_code"], json!(rc), "reason: rc_{n} {live}");
         assert_eq!(
             live["ended_by"],

@@ -2743,12 +2743,15 @@ impl Sessions {
         if stop.confirmed() {
             crate::dev_flow_usage::session_gone(id, rec.ended_at.as_deref().unwrap_or_default());
         }
+        // the same `why` in both ends a root exit can have (exited, or stop_unconfirmed when
+        // the tree could not be shown gone: macOS's coalition)
+        let why = rec.why;
         let (kind, payload) = match rec.state {
             "exited" => (
                 "session.exited",
                 serde_json::json!({"id": id, "exit_code": rec.exit_code, "signal": rec.signal,
                     "stop_status": stop.status.as_str(), "survivors": stop.survivors,
-                    "why": rec.why}),
+                    "why": why}),
             ),
             "killed" | "timeout" => (
                 if rec.state == "timeout" {
@@ -2766,7 +2769,7 @@ impl Sessions {
                     "signal": rec.signal, "stop_status": stop.status.as_str(),
                     "reason": stop.status.reason(), "survivors": stop.survivors,
                     "tree_size": stop.tree_size, "blind_spots": stop.blind_spots,
-                    "candidates": stop.candidates, "why": rec.why}),
+                    "candidates": stop.candidates, "why": why}),
             ),
         };
         self.event(&mut g, id, kind, payload);

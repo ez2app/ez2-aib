@@ -22,9 +22,10 @@ e2e crates/aibd/src/sessions.rs 'e.rec.why = heard.filter(|_| by == "root_exit" 
 # SW3 the stored list drops it (red on stored_why)
 e2e crates/aibd/src/sessions.rs '.and_then(|(_, w)| known_why(w));' \
   '.and_then(|(_, w)| known_why(w).filter(|_| false));'
-# SW4 the end event does not say it (red on stored_why: the stored list reads it there)
-e2e crates/aibd/src/sessions.rs '                    "why": rec.why}),' \
-  '                    "why": rec.why.filter(|_| false)}),'
+# SW4 the end event does not say it, exited or stop_unconfirmed (red on stored_why: the stored
+# list reads it there)
+e2e crates/aibd/src/sessions.rs '        let why = rec.why;' \
+  '        let why = rec.why.filter(|_| false);'
 # SW5 an id with a space is heard (red on heard)
 unit '.is_some_and(|id| !id.is_empty() && !id.contains(char::is_whitespace))' \
   '.is_some_and(|id| !id.is_empty() || !id.contains(char::is_whitespace))' \
