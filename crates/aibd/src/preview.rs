@@ -743,6 +743,9 @@ pub const BRAIN_FOLDERS_MAX: usize = 2000;
 /// The library's index files the preview reads (the notes themselves are not copied); the
 /// first is needed, the second copied when it is there.
 pub const INDEX_FILES: [&str; 2] = ["folder-id-index.json", "route-key-index.json"];
+/// afb95 REVIEW-r41-code N5: a link (or anything not a folder) on the preview's side, where a
+/// copy goes: the preview is not started, since its HOME would reach the owner's own files.
+pub const PREVIEW_HOME_UNSAFE: &str = "preview_home_unsafe";
 /// Last start's library copy is emptied at most this deep / this many entries.
 pub const TAKE_AWAY_DEPTH: usize = 64;
 pub const TAKE_AWAY_MAX: usize = 200_000;
@@ -819,7 +822,7 @@ mod copy_at {
 
     /// The preview's own folder (aibd made it), a link at its last step refused.
     pub fn open_preview(dir: &Path) -> Result<OwnedFd, &'static str> {
-        nix::fcntl::open(dir, dir_flags(), Mode::empty()).map_err(|_| "copy_link_or_odd")
+        nix::fcntl::open(dir, dir_flags(), Mode::empty()).map_err(|_| super::PREVIEW_HOME_UNSAFE)
     }
 
     /// `rel` under `base`: each piece a folder opened from the one above without following a
@@ -828,7 +831,7 @@ mod copy_at {
         let mut d: Option<OwnedFd> = None;
         for p in rel {
             let here = d.as_ref().unwrap_or(base);
-            let n = at::dir(here, p, true).map_err(|_| "copy_link_or_odd")?;
+            let n = at::dir(here, p, true).map_err(|_| super::PREVIEW_HOME_UNSAFE)?;
             d = Some(n);
         }
         d.ok_or("copy_path_bad")
@@ -851,7 +854,7 @@ mod copy_at {
             Ok(st) => st,
         };
         if SFlag::from_bits_truncate(st.st_mode) & SFlag::S_IFMT != SFlag::S_IFDIR {
-            return Err("copy_link_or_odd");
+            return Err(super::PREVIEW_HOME_UNSAFE);
         }
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -907,17 +910,14 @@ fn plain_name(n: &str) -> bool {
 
 /// The owner's `<owner>/projects/<name>/card.json` copied into the preview's own
 /// `<dir>/home/.ez2-aib/projects/`; how many. A project folder or card that is a link, a card
-/// with another name or too large, past the caps: not copied. A link on the preview's side:
-/// nothing copied.
+/// with another name or too large, past the caps: not copied. A link on the preview's side
+/// (checked whether or not the owner has projects): [`PREVIEW_HOME_UNSAFE`].
 #[cfg(unix)]
-pub fn hand_projects(owner: &Path, dir: &Path) -> usize {
+pub fn hand_projects(owner: &Path, dir: &Path) -> Result<usize, &'static str> {
+    let projects = copy_at::open_preview(dir)
+        .and_then(|d| copy_at::walk(&d, &["home", ".ez2-aib", "projects"]))?;
     let Ok(rd) = std::fs::read_dir(owner.join("projects")) else {
-        return 0;
-    };
-    let Ok(projects) = copy_at::open_preview(dir)
-        .and_then(|d| copy_at::walk(&d, &["home", ".ez2-aib", "projects"]))
-    else {
-        return 0;
+        return Ok(0);
     };
     let (mut n, mut bytes) = (0, 0u64);
     for e in rd.flatten().take(PROJECTS_COPY_MAX) {
@@ -936,19 +936,18 @@ pub fn hand_projects(owner: &Path, dir: &Path) -> usize {
         if bytes > COPY_BYTES_MAX {
             break;
         }
-        let wrote = copy_at::walk(&projects, &[name.as_str()])
-            .and_then(|p| copy_at::write(&p, "card.json", &b));
-        if wrote.is_ok() {
+        let p = copy_at::walk(&projects, &[name.as_str()])?;
+        if copy_at::write(&p, "card.json", &b).is_ok() {
             n += 1;
         }
     }
-    n
+    Ok(n)
 }
 
 /// Windows: no copy (see the r41 #10 note above).
 #[cfg(not(unix))]
-pub fn hand_projects(_owner: &Path, _dir: &Path) -> usize {
-    0
+pub fn hand_projects(_owner: &Path, _dir: &Path) -> Result<usize, &'static str> {
+    Ok(0)
 }
 
 /// Where a preview whose home is `home` finds its library: the default place under it.
@@ -1488,14 +1487,14 @@ fn spawn(
         crate::workspace::data_file("brain-candidates.json").as_deref(),
     )?;
     // r41 #10: the owner's project cards and library index, a copy in the preview's own home
-    if let Some(owner) = crate::plugins_page::home_now() {
-        let n = hand_projects(&owner, dir);
-        tracing::info!(projects = n, "preview: project cards copied");
-    }
+    let projects = crate::plugins_page::home_now().map_or(Ok(0), |o| hand_projects(&o, dir));
     let parent_lib = crate::registry::brain_root(|k| std::env::var(k).ok());
-    match hand_library(&parent_lib, dir) {
-        Ok(_) => tracing::info!("preview: library index copied"),
-        Err(why) => tracing::info!(why, "preview: no library copy"),
+    let lib = hand_library(&parent_lib, dir);
+    tracing::info!(projects = ?projects, library = ?lib.as_ref().err(), "preview: copies");
+    // afb95 REVIEW-r41-code N5: a link the preview left on its side would make its HOME reach
+    // the owner's own files: not started
+    if projects == Err(PREVIEW_HOME_UNSAFE) || lib == Err(PREVIEW_HOME_UNSAFE) {
+        return Err(std::io::Error::other(PREVIEW_HOME_UNSAFE));
     }
     let log = std::fs::OpenOptions::new()
         .create(true)
@@ -1648,8 +1647,13 @@ pub async fn start(st: AppState, page: PageAccess, body: Value) -> Response {
                 &dir,
                 &swap_of(&found, &format!("page:{pairing}"), "start", None),
             );
-            let mut child = spawn(&dir, &copy, &id, &name, &want, None)
-                .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "preview_not_started"))?;
+            let mut child = spawn(&dir, &copy, &id, &name, &want, None).map_err(|e| {
+                if e.to_string() == PREVIEW_HOME_UNSAFE {
+                    (StatusCode::CONFLICT, PREVIEW_HOME_UNSAFE)
+                } else {
+                    (StatusCode::SERVICE_UNAVAILABLE, "preview_not_started")
+                }
+            })?;
             let Some(port) = wait_port(&dir, &mut child) else {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -3029,7 +3033,7 @@ mod copy_tests {
         )
         .expect("hard");
         let before = mark(&alpha);
-        assert_eq!(hand_projects(&owner, &pvdir), 2, "reason: copied_count");
+        assert_eq!(hand_projects(&owner, &pvdir), Ok(2), "reason: copied_count");
         assert!(pv.join("projects/alpha/card.json").is_file());
         assert!(
             !pv.join("projects/linked").exists() && !pv.join("projects/lcard").exists(),
@@ -3056,7 +3060,11 @@ mod copy_tests {
         std::os::unix::fs::symlink(owner.join("projects/beta"), pv.join("projects/beta"))
             .expect("ln");
         let beta = mark(&owner.join("projects/beta/card.json"));
-        assert_eq!(hand_projects(&owner, &pvdir), 1);
+        assert_eq!(
+            hand_projects(&owner, &pvdir),
+            Err(PREVIEW_HOME_UNSAFE),
+            "reason: written_through_link"
+        );
         assert_eq!(
             mark(&owner.join("projects/beta/card.json")),
             beta,
@@ -3066,7 +3074,8 @@ mod copy_tests {
             !owner.join("projects/beta/.card.json.tmp").exists(),
             "reason: written_through_link"
         );
-        assert_eq!(hand_projects(&d.path().join("none"), &pvdir), 0);
+        std::fs::remove_file(pv.join("projects/beta")).expect("rm");
+        assert_eq!(hand_projects(&d.path().join("none"), &pvdir), Ok(0));
     }
 
     /// PV10 (afb95 REVIEW-r41-code C1): the preview left `home/.ez2-aib` (or `home`) as a link
@@ -3092,8 +3101,14 @@ mod copy_tests {
             std::os::unix::fs::symlink(&to, &link).expect("ln");
             assert_eq!(
                 hand_projects(&owner, &pvdir),
-                0,
+                Err(PREVIEW_HOME_UNSAFE),
                 "reason: owner_card_written {at}"
+            );
+            // checked even when the owner has no project
+            assert_eq!(
+                hand_projects(&d.path().join("none"), &pvdir),
+                Err(PREVIEW_HOME_UNSAFE),
+                "reason: preview_started_unsafe {at}"
             );
             assert_eq!(mark(&a), before, "reason: owner_card_written {at}");
             assert_eq!(
@@ -3212,6 +3227,28 @@ mod copy_tests {
         }
     }
 
+    /// N5: spawn does not start a preview whose side has a link (the start answers 409).
+    #[test]
+    fn a_preview_with_a_link_on_its_side_is_not_started() {
+        let src = include_str!("preview.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains(concat!(
+                "    if projects == Err(PREVIEW_HOME_UNSAFE) || lib == Err(PREVIEW_HOME_UNSAFE) {\n",
+                "        return Err(std::io::Error::",
+                "other(PREVIEW_HOME_UNSAFE));"
+            )),
+            "reason: preview_started_unsafe"
+        );
+        assert!(
+            src.contains(concat!(
+                "                if e.to_string() == PREVIEW_HOME_UNSAFE {\n",
+                "                    (StatusCode::CONFLICT, PREVIEW_",
+                "HOME_UNSAFE)"
+            )),
+            "reason: preview_started_unsafe"
+        );
+    }
+
     /// PV9 (afb95 REVIEW-r41-code C1): the preview left `home/Ez2`, `home` or `home/Ez2/Vault`
     /// as a link to the owner's: the next start removes and writes nothing of the owner's
     /// library (every file and the index's bytes the same) and hands no library.
@@ -3243,14 +3280,22 @@ mod copy_tests {
             std::fs::create_dir_all(link.parent().expect("p")).expect("mk");
             std::os::unix::fs::symlink(&to, &link).expect("ln");
             let r = hand_library(&BrainRoot::At("default", lib.clone()), &pvdir);
-            assert!(r.is_err(), "reason: owner_library_removed {at} {r:?}");
+            assert_eq!(
+                r,
+                Err(PREVIEW_HOME_UNSAFE),
+                "reason: owner_library_removed {at}"
+            );
             assert_eq!(
                 tree(&owner_home),
                 before,
                 "reason: owner_library_removed {at}"
             );
             let r = hand_library(&BrainRoot::Unusable("default_missing"), &pvdir);
-            assert!(r.is_err());
+            assert_eq!(
+                r,
+                Err(PREVIEW_HOME_UNSAFE),
+                "reason: preview_started_unsafe {at}"
+            );
             assert_eq!(
                 tree(&owner_home),
                 before,
