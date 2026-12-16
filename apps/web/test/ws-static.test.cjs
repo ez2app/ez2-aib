@@ -14997,13 +14997,35 @@ lateChecks.push((async () => {
   const cw = E.el('關閉', { sel: ['[data-a="closeov"]'] }), co = E.el('關閉'), sz = E.el('中', { sel: ['.rmz'] }), sz2 = E.el('中');
   [cw, co, sz, sz2].forEach((x) => E.X._doText(x.firstChild, 0));
   ok(cw.firstChild.nodeValue === 'Close' && co.firstChild.nodeValue === '關閉' && sz.firstChild.nodeValue === 'M' && sz2.firstChild.nodeValue === '中' && t('關閉') === '關閉', 'reason: r41_i18n_context_words ' + JSON.stringify([cw, co, sz, sz2].map((x) => x.firstChild.nodeValue)));
+  // 讀回畫面字的那幾處,切 en 後行為不變(逐處列在 r40-i18n.js keep 的註解):chat-lock40 讀文字節點、r40-perm 認「權限」鈕、shell rooms h4.firstChild
+  const lk = E.el('5 分'); E.X._doText(lk.firstChild, 0); const s0 = lk.lastChild; let lkw = 0; if (s0.textContent !== '5 分') { s0.textContent = '5 分'; lkw++; }
+  const pb = E.el('權限'); E.X._doText(pb.firstChild, 0); const h4 = E.el('閒置中'); E.X._doText(h4.firstChild, 0);
+  ok(s0.nodeValue === '5 min' && lkw === 0 && pb.firstChild.nodeValue === 'Permissions' && /權限/.test(pb.textContent) && h4.firstChild.textContent === '閒置中' && h4.firstChild.nodeValue === 'Idle', 'reason: r41_i18n_readback_sites ' + JSON.stringify([s0.nodeValue, lkw, pb.textContent, h4.firstChild.textContent]));
+  // 不換的地方:指紋 / 本人驗證窗(#fpcbox、#over .sys)、輸入框、對話內文
+  { const SK = ((src.match(/const SKIP = '([^']*)'/) || [])[1] || '').split(',');
+    ok(['#fpcbox', '#over .sys', '[data-no-t]', '.msg .body', '[contenteditable="true"]'].every((q) => SK.includes(q)), 'reason: r41_i18n_skip_owner_windows ' + SK.join(',')); }
+  // 效能:中文時不掛觀察器(只看 lang);換成 en 才掛、同一幀合併(requestAnimationFrame)一次做;換回中文拔掉
+  { const obs = [], rafs = []; let dis = 0;
+    const NP = {}; Object.defineProperty(NP, 'textContent', { configurable: true, get() { return ''; }, set() {} });
+    const html = { lang: 'zh-TW' }, body = { nodeType: 1, ownerDocument: null, closest: () => null, matches: () => false, hasAttribute: () => false };
+    const doc = { documentElement: html, body, addEventListener() {}, createTreeWalker: () => ({ nextNode: () => null }) }; body.ownerDocument = doc;
+    const box = { document: doc, Node: { prototype: NP }, requestAnimationFrame: (f) => { rafs.push(f); return rafs.length; }, cancelAnimationFrame() {}, Object, String, RegExp, Date, WeakMap, Set, Array, JSON,
+      MutationObserver: class { constructor(f) { this.f = f; } observe(t, o) { obs.push([this, o]); } disconnect() { dis++; } } };
+    box.window = box; vm.createContext(box); vm.runInContext(src, box);
+    const main = () => obs.filter((x) => x[1].childList);
+    const zh0 = main().length, langOnly = obs.length === 1 && JSON.stringify(obs[0][1].attributeFilter) === '["lang"]';
+    html.lang = 'en'; obs[0][0].f([]); const en1 = main().length;
+    const mo = main()[0][0]; mo.f([{ type: 'characterData', target: { nodeType: 3, nodeValue: 'x', parentElement: null } }]); mo.f([{ type: 'childList', addedNodes: [] }]);
+    const r1 = rafs.length, fl0 = box.r40i18n._flushes; rafs.forEach((f) => f()); const fl1 = box.r40i18n._flushes;
+    html.lang = 'zh-TW'; obs[0][0].f([]);
+    ok(zh0 === 0 && langOnly && en1 === 1 && r1 === 1 && fl1 - fl0 === 1 && dis === 1 && box.r40i18n._on === -1, 'reason: r41_i18n_perf_shape ' + JSON.stringify([zh0, langOnly, en1, r1, fl1 - fl0, dis])); }
   // 屬性:title / placeholder / aria-label 換;沒有中文的不動
   const b = E.el(null, { attrs: { title: '換語系', 'aria-label': 'x', placeholder: '找 57 個專案' } }); E.X._doAttrs(b, 0); const b1 = Object.assign({}, b.attrs); E.X._doAttrs(b, -1);
   ok(b1.title === 'Change language' && b1['aria-label'] === 'x' && b1.placeholder === 'Find among 57 projects' && b.attrs.title === '換語系' && b.attrs.placeholder === '找 57 個專案', 'reason: r41_i18n_attrs ' + JSON.stringify([b1, b.attrs]));
   // 不換:輸入框裡打的字、對話內文、標了 data-no-t 的(走 SKIP / BOX,整枝跳過)
   ok(/const SKIP = '[^']*\[data-no-t\][^']*\.msg \.body[^']*'/.test(src) && /\[contenteditable="true"\]/.test(src) && /const BOX = 'textarea,input'/.test(src) && /n\.parentElement\.matches\(BOX\) \? 2/.test(src) && /n\.matches\(SKIP\) \? 2/.test(src), 'reason: r41_i18n_skips_user_text');
   // 保險:一秒內被叫 300 次以上就停手(不讓頁面卡住)
-  ok(/if \(\+\+inWin > 300\) \{ mo\.disconnect\(\); stopped = 'loop'; return; \}/.test(src), 'reason: r41_i18n_loop_guard');
+  ok(/if \(\+\+inWin > 300\) \{ mo\.disconnect\(\); stopped = 'loop';/.test(src), 'reason: r41_i18n_loop_guard');
   // 三個框各自載入;產生出來的檔不動(r40-gen.sums.json 照舊核)
   const rf = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
   ok(['r40-data.js', 'r40-chat-data.js', 'r40-flow-data.js'].every((f) => rf(f).includes("try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); }"))

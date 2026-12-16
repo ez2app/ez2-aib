@@ -261,7 +261,7 @@
   }
   /** 給外面用:照現在的 <html lang> 換一句(前後空白照留);不在表裡就原樣 */
   function t(s) { const i = lg(); if (i < 0 || typeof s !== 'string') return s; const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s); const o = m[2] ? one(m[2], i) : null; return o == null ? s : m[1] + o + m[3]; }
-  const SKIP = 'script,style,code,pre,[contenteditable=""],[contenteditable="true"],[data-no-t],.msg .body,.msg .btx,.msg-pv,.msg-det-in,.gz-mtx';
+  const SKIP = 'script,style,code,pre,[contenteditable=""],[contenteditable="true"],[data-no-t],.msg .body,.msg .btx,.msg-pv,.msg-det-in,.gz-mtx,#fpcbox,#over .sys'; // #fpcbox、#over .sys:指紋 / 本人驗證窗,字以系統視窗為準,不換
   const ATTRS = ['title', 'placeholder', 'aria-label'];
   const txt = new WeakMap(), att = new WeakMap(); // 原文:文字節點 → {zh, out};元素 → {屬性: {zh, out}}
   const skip = (el) => !el || (el.closest && el.closest(SKIP));
@@ -274,15 +274,23 @@
     if (i >= 0 && out === zh) { const z = zh.trim(), c = CTX.find((x) => x[0] === z && n.parentElement && n.parentElement.closest(x[1])); if (c) out = zh.replace(z, c[2][i]); }
     if (out === zh) { if (k) txt.delete(n); if (cur !== zh) n.nodeValue = zh; return; }
     txt.set(n, { zh, out }); if (cur !== out) { n.nodeValue = out; if (last.push(zh) > 20) last.shift(); }
-    keep(n.parentElement);
+    keep(n.parentElement); keepText(n);
   }
-  // 程式讀回 textContent 跟中文比(例:chat-frame40 的 text():不一樣就重寫)⇒ 只有一個文字子節點、是這支換的,讀到的還是中文原文;
-  //   寫照舊。不這樣做會跟那種程式互相改來改去(換字 → 寬度變 → 它重寫中文 → 再換…)
+  // 程式讀回 textContent 跟中文比 ⇒ 讀到的還是中文原文,寫照舊(這支自己讀 nodeValue,不受影響)。逐處(12-17 查 r40 全部的 .js):
+  //   chat-frame40 text()「不一樣就重寫」(共同對話、N 位 AI;不這樣會互相改到卡住)、chat-lock40 鎖定列 b.lastChild(文字節點)、
+  //   r40-perm 認設定窗的「權限」鈕(/權限/)、shell rooms h4.firstChild(閒置中)、shell 卡片的 SMALL 狀態字。
+  //   其他讀回的(訊息內文、人名、專案名、分類名、ws 鈕上的「停止」「再按一次」)不在表裡,不會被換。
   const TC = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
   function keep(el) {
     if (!el || Object.prototype.hasOwnProperty.call(el, 'textContent')) return;
     Object.defineProperty(el, 'textContent', { configurable: true,
       get() { const c = this.firstChild; if (c && c === this.lastChild && c.nodeType === 3) { const k = txt.get(c); if (k && c.nodeValue === k.out) return k.zh; } return TC.get.call(this); },
+      set(v) { TC.set.call(this, v); } });
+  }
+  function keepText(n) {
+    if (Object.prototype.hasOwnProperty.call(n, 'textContent')) return;
+    Object.defineProperty(n, 'textContent', { configurable: true,
+      get() { const k = txt.get(this), v = this.nodeValue; return k && v === k.out ? k.zh : v; },
       set(v) { TC.set.call(this, v); } });
   }
   function t2(s, i) { const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s); const o = m[2] ? one(m[2], i) : null; return o == null ? s : m[1] + o + m[3]; }
@@ -310,25 +318,43 @@
     let n; while ((n = tw.nextNode())) { if (n.nodeType === 3) doText(n, i); else doAttrs(n, i); }
   }
   let now = -1;
-  const all = () => { now = lg(); if (document.body) pass(document.body, now); };
   // 保險:跟別的程式互相改來改去(一秒內被叫 300 次以上)就停手,畫面留中文,不讓頁面卡住
   let runs = 0, win = 0, inWin = 0, stopped = '';
   const last = [];
+  // 效能(9ad07 12-17):只處理新增 / 變動的那幾個節點;同一幀收齊了再一次做(requestAnimationFrame,畫面更新前);不用計時器。
+  //   中文時不掛這個觀察器(只看 <html lang> 有沒有換)
+  const qT = new Set(), qA = new Set(), qN = new Set();
+  let raf = 0, flushes = 0;
   const mo = new MutationObserver((ms) => {
     runs++;
     const t0 = Date.now(); if (t0 - win > 1000) { win = t0; inWin = 0; }
-    if (++inWin > 300) { mo.disconnect(); stopped = 'loop'; return; }
-    const i = lg(); if (i !== now) { all(); return; }
+    if (++inWin > 300) { mo.disconnect(); stopped = 'loop'; qT.clear(); qA.clear(); qN.clear(); return; }
     for (const m of ms) {
-      if (m.type === 'attributes') { if (m.attributeName === 'lang') { all(); return; } if (!skip(m.target)) doAttrs(m.target, i); }
-      else if (m.type === 'characterData') { const p = m.target.parentElement; if (!skip(p) && !(p && p.closest(BOX))) doText(m.target, i); }
-      else for (const a of m.addedNodes) { if (a.nodeType === 3 ? !skip(a.parentElement) : !(a.parentElement && skip(a.parentElement))) pass(a, i); }
+      if (m.type === 'attributes') qA.add(m.target);
+      else if (m.type === 'characterData') qT.add(m.target);
+      else for (const a of m.addedNodes) qN.add(a);
     }
+    if (!raf) raf = requestAnimationFrame(flush);
   });
-  function start() {
-    mo.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS.concat('lang') });
-    all();
+  function flush() {
+    raf = 0; flushes++;
+    const i = now; if (i < 0 || stopped) { qT.clear(); qA.clear(); qN.clear(); return; }
+    for (const a of qN) { if (a.nodeType === 3 ? !skip(a.parentElement) : !(a.parentElement && skip(a.parentElement))) pass(a, i); }
+    for (const n of qT) { const p = n.parentElement; if (!skip(p) && !(p && p.closest(BOX))) doText(n, i); }
+    for (const e of qA) if (!skip(e)) doAttrs(e, i);
+    qT.clear(); qA.clear(); qN.clear();
   }
+  /** <html lang> 換了:中文 ⇒ 拔掉觀察器、照原文全部放回;其他三種 ⇒ 掛上觀察器、整頁換一次 */
+  function sync() {
+    const i = lg(); if (i === now) return;
+    now = i;
+    if (i < 0) { mo.disconnect(); if (raf) { cancelAnimationFrame(raf); raf = 0; } qT.clear(); qA.clear(); qN.clear(); }
+    else if (!stopped) mo.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    if (document.body) pass(document.body, i);
+  }
+  const all = () => { now = -2; sync(); };
+  const lw = new MutationObserver(sync);
+  function start() { lw.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); sync(); }
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, { once: true });
-  window.r40i18n = { t, _T: T, _P: P, _CTX: CTX, _pass: pass, _all: all, _doText: doText, _doAttrs: doAttrs, get _runs() { return runs; }, get _stopped() { return stopped; }, _last: last };
+  window.r40i18n = { t, _T: T, _P: P, _CTX: CTX, _pass: pass, _all: all, _doText: doText, _doAttrs: doAttrs, get _runs() { return runs; }, get _flushes() { return flushes; }, get _on() { return now; }, get _stopped() { return stopped; }, _last: last };
 })();

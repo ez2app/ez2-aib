@@ -663,7 +663,7 @@ k r40-i18n.js 'if (k && c.nodeValue === k.out) return k.zh;' 'if (false) return 
 k r40-i18n.js 'if (out === zh) { if (k) txt.delete(n); if (cur !== zh) n.nodeValue = zh; return; }' 'if (out === zh) { if (k) txt.delete(n); return; }'
 # RS328 換回中文時屬性不放回原文(r41_i18n_attrs)
 k r40-i18n.js 'if (cur !== zh) el.setAttribute(a, zh); continue; }' 'continue; }'
-# RS329 標了 data-no-t 的也換(r41_i18n_skips_user_text)
+# RS329 標了 data-no-t 的也換(r41_i18n_skip_owner_windows)
 k r40-i18n.js ',[data-no-t],.msg .body,' ',.msg .body,'
 # RS330 對話框不載四語(r41_i18n_loaded_by_data_files)
 k r40-chat-data.js "i18.src = 'r40-i18n.js'" "i18.src = ''"
@@ -673,6 +673,14 @@ k r40-i18n.js 'if (++inWin > 300)' 'if (++inWin > 3e9)'
 k r40-i18n.js "'送出': ['Send'," "'送出': ['送出',"
 # RS333 一字多義的不看地方就換(互傳上限的「關閉」變 Close;r41_i18n_context_words)
 k r40-i18n.js 'n.parentElement && n.parentElement.closest(x[1]));' 'n.parentElement);'
+# RS334 中文時也掛整頁的觀察器(r41_i18n_perf_shape)
+k r40-i18n.js "function start() { lw.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); sync(); }" "function start() { mo.observe(document.documentElement, { subtree: true, childList: true }); lw.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); sync(); }"
+# RS335 每一批變動當下就做,不合併到同一幀(r41_i18n_perf_shape)
+k r40-i18n.js 'if (!raf) raf = requestAnimationFrame(flush);' 'flush();'
+# RS336 文字節點讀回拿到英文(chat-lock40 那種會每次重寫;r41_i18n_readback_sites)
+k r40-i18n.js 'keep(n.parentElement); keepText(n);' 'keep(n.parentElement);'
+# RS337 指紋 / 本人驗證窗的字也換(r41_i18n_skip_owner_windows)
+k r40-i18n.js ",#fpcbox,#over .sys'" "'"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
