@@ -475,13 +475,13 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     let r = post(json!({"type": "session_stop", "session_id": j2})).await;
     assert_eq!(r.code, 200, "{}", r.body);
     let m = rusqlite::Connection::open(data.join(aib_store::MESSAGES_FILE)).unwrap();
-    let n = m
+    let rows = m
         .execute(
             "UPDATE seat_perm SET tpl_uid = 'mode.work', base = 'work', items_json = ?2 WHERE seat_id = ?1",
             rusqlite::params![seat, work],
         )
         .unwrap();
-    assert_eq!(n, 1);
+    assert_eq!(rows, 1);
     drop(m);
     let dgrs3 =
         aibd::perm_switch::effective("dgrs", &aibd::perm_tpl::Items::from_keys(&["net"])).json();
