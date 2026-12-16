@@ -849,6 +849,18 @@ k ../test/meters-measure.test.cjs "PAGE = '/r40/ez2.html';" "PAGE = '/index.html
 k ws.js $'data-aseat="${esc(s.seat_id)}">${esc(needW(\'ans\'))}</button>' $'data-aseat="${esc(s.seat_id)}">回答</button>'
 # CK422 被問卡的抬頭寫死中文(need_ask_head_four_lang)
 k ws.js $'const askRow = (x, W) => `<div class="askr"><span class="askt"><b>${esc(needW(\'head\'))}</b>' $'const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>'
+# CK423 回到預設還送 null,不送 default_path(18992 #13;r41_brainlib_default_path)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "else if (k === 'reset') take('brain_lib_use', defP());" "else if (k === 'reset') take('brain_lib_use', null);"
+# CK424 unchanged 當成換了(r41_brainlib_unchanged)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.msg = same ? t('same') : toDef ?" "S.msg = toDef ?"
+# CK425 confirm none 鈕沒灰(r41_brainlib_confirm_words)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "const dis = () => (S.busy || noCf() ? ' disabled' : '');" "const dis = () => (S.busy ? ' disabled' : '');"
+# CK426 confirm password 沒寫「會問登入密碼」(r41_brainlib_confirm_words)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "c === 'password' ? t('cf_password') :" "c === 'password' ? t('ask') :"
+# CK427 沒寫「預設是 X」(r41_brainlib_default_path)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js $'${defP() ? ` <span class="bl-dim bl-defp">${esc(t(\'defIs\', defP()))}</span>` : \'\'}' ''
+# CK428 外掛權限字少了 files.read.home(r41_plugin_perm_words_brainlib)
+k ws.js "'files.read.home': '讀你的個人資料夾(只讀)', " "'x': '', "
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
