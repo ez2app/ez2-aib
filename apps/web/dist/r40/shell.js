@@ -51,7 +51,7 @@ const cats=()=>[...new Set(S.A.map(a=>a.c))].map(c=>[c,S.A.filter(a=>a.c===c).le
 function aiList(){const q=S.aq.trim().toLowerCase();let L=S.A.filter(a=>a.n.toLowerCase().includes(q)&&inCat('h:'+a.u,cfAt()));
  if(S.cat==='@live')L=L.filter(a=>a.s.some(s=>s.on));else if(S.cat==='@pj')L=L.filter(a=>a.h.some(h=>S.ps.has(h[0])));else if(S.cat==='@on')L=L.filter(a=>S.as.has(a.u));else if(S.cat)L=L.filter(a=>a.c===S.cat);return L}
 const onCount=a=>a.s.filter(x=>x.on).length;
-const status=(a,full)=>{const n=onCount(a),k=a.s.length>1?` · 共 ${a.s.length} 席`:'';return n?`<span class="st live">${full?'這個人格':''}有 ${n} 個 AI 使用中${k}</span>`:`<span class="st">${a.d?'目前沒有 AI 使用中':'還沒用過'}${k}</span>`};
+const status=(a,full)=>{const n=onCount(a),m=a.s.length;if(m>1&&!full)return n?`<span class="st live">${n} 在跑 / 共 ${m} 席</span>`:`<span class="st">都停著 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:'';return n?`<span class="st live">${full?'這個人格':''}有 ${n} 個 AI 使用中${k}</span>`:`<span class="st">${a.d?'目前沒有 AI 使用中':'還沒用過'}${k}</span>`};
 const catName=()=>{const n=S.cat;return n==='@on'?'已勾選':n==='@live'?'使用中':n==='@pj'?'做過勾選專案的':n||'全部'};
 const pinned=()=>PIN.map(u=>S.A.find(a=>a.u===u)).filter(Boolean);
 const pjAI=()=>{const R=[],seen=new Set();for(const pid of S.ps)S.A.map(a=>[a,a.h.find(h=>h[0]===pid)]).filter(x=>x[1]).sort((x,y)=>x[1][1]<y[1][1]?1:x[1][1]>y[1][1]?-1:0).forEach(([a,h])=>{if(seen.has(a.u))return;seen.add(a.u);R.push({a,pid,id:h[2],why:(a.w||{})[h[2]]||''})});return R};

@@ -406,7 +406,9 @@ k r40-data.js $'(x) => x && x.ended_at == null && [\'running\'' $'(x) => x && [\
 # RS209 AI 頁一位人格只列 4 席(r40_people_order)
 k r40-data.js 'const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t));' 'const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t)).slice(0, 4);'
 # RS210 AI 頁卡上沒寫共幾席(r40_regen_equals_dist 先咬;r40_ai_seats_hooks)
-k shell.js 'k=a.s.length>1?' 'k=a.s.length>99?'
+k shell.js 'if(m>1&&!full)return n?' 'if(m>99&&!full)return n?'
+# RS222 再啟動鈕在窄欄折成兩行(r40_ai_seats_hooks)
+k r40-extra.css '.r40stopl li>button{flex:none;white-space:nowrap}' '.r40stopl li>button{flex:none}'
 # RS211 AI 頁側欄沒列這位的席位(r40_regen_equals_dist 先咬;r40_ai_seats_hooks)
 k shell.js $'${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):\'\'}' '${hint(a)}'
 # RS214 AI 頁席位清單沒有樣式(r40_ai_seats_hooks)
