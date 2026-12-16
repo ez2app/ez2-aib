@@ -727,6 +727,10 @@ k r40-perm.js "for (const x of drop) it[x] = false;" "for (const x of []) it[x] 
 k r40-perm.js "const down = !want && k !== 'brain' && GIVES" "const down = !want && GIVES"
 # RS380 aibd 回沒有變也寫已降(r41_perm_lower_unchanged_says_so)
 k r40-perm.js "dropN.length && !(r && r.unchanged) ?" "dropN.length ?"
+# RS381 這一框藏著時也量待決框(量到 0,鎖成 120px,換語系回來只開一張卡高;tab_pop_hidden_frame_not_measured)
+w "if (!r.top && !r.bottom) { if (S.tpH" "if (false) { if (S.tpH"
+# RS382 藏著時不沿用上次的高(新畫的待決框沒有上限,卡多時超出外框;tab_pop_hidden_keeps_last_height)
+w "if (S.tpH && S.tpH.k === S.tabPop) p.style.maxHeight = S.tpH.h + " "if (false) p.style.maxHeight = S.tpH.h + "
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

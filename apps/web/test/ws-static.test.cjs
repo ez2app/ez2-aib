@@ -11657,6 +11657,13 @@ const shortcutChecks = (async () => {
     // Andy 12-10「不是向下展開」:待決一律往上,上面連 120px 都沒有才放下方
     q = place(150, 180, 900, 'need'); ok(!q.dn && q.mh === '136px', 'reason: need_tab_opens_down ' + JSON.stringify(q));
     q = place(60, 90, 900, 'need'); ok(q.dn, 'reason: need_tab_off_top ' + JSON.stringify(q));
+    // 39ac5 12-17 真 build:這一框藏著(r40 切到別的分頁)時換語系重畫,量到的都是 0 ⇒ 待決框被記成最矮的 120px,回來後一直只開一張卡高。藏著時不量、不記
+    { const X = { clientHeight: 938 }, R = { top: 0, bottom: 0 }, L = { scrollTop: 0, scrollHeight: 600, clientHeight: 80 }, p = { style: {}, classList: { toggle: () => {} }, querySelector: () => L }, b = { dataset: { tabpop: 'need' }, getBoundingClientRect: () => R }; p.parentElement = { querySelector: () => b };
+      const c = mkT({ S: { tabPop: 'need' }, document: { querySelector: () => p, documentElement: X } }).c; c.F.tabPopPlace(); const hid = p.style.maxHeight;
+      X.clientHeight = 900; R.top = 500; R.bottom = 530; c.F.tabPopPlace();
+      ok(hid === undefined && p.style.maxHeight === '486px', 'reason: tab_pop_hidden_frame_not_measured ' + hid + ' ' + p.style.maxHeight);
+      p.style = {}; R.top = 0; R.bottom = 0; c.F.tabPopPlace(); const kept = p.style.maxHeight; R.top = 500; R.bottom = 530; c.F.tabPopPlace();
+      ok(kept === '486px' && p.style.maxHeight === '486px', 'reason: tab_pop_hidden_keeps_last_height ' + kept + ' ' + p.style.maxHeight); }
     // 5b560 12-10 看圖:外框(.frame)會切掉超出的 ⇒ 往上的高度從外框內緣算起,留 8px;外框捲出畫面時照視窗上緣
     { const fr = (ft) => { const p = { style: {}, classList: { toggle: () => {} }, closest: (q) => (q === '.frame' ? { clientTop: 2, getBoundingClientRect: () => ({ top: ft }) } : null) }, b = { dataset: { tabpop: 'need' }, getBoundingClientRect: () => ({ top: 500, bottom: 530 }) }; p.parentElement = { querySelector: () => b };
         mkT({ document: { querySelector: () => p, documentElement: { clientHeight: 900 } } }).c.F.tabPopPlace(); return p.style.maxHeight; };

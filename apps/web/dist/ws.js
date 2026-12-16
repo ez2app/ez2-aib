@@ -1957,6 +1957,7 @@
     const p = document.querySelector('.tabpop'), b = p && p.parentElement && p.parentElement.querySelector('[data-tabpop]'); if (!b) { S.tpH = null; return; }
     const fr = p.closest && p.closest('.frame'), lo = fr ? Math.max(0, fr.getBoundingClientRect().top + fr.clientTop) : 0; // 外框會切掉超出的:從它的內緣算起,留 8px
     const r = b.getBoundingClientRect(), up = Math.floor(r.top - 14 - lo), dn = Math.floor(document.documentElement.clientHeight - r.bottom - 14), was = S.tpH && S.tpH.k === S.tabPop ? S.tpH : null, top = was ? !was.dn : up >= ((b.dataset || {}).tabpop === 'need' ? 120 : TAB_POP_MIN) || up >= dn; // 待決一律往上(Andy 12-10),上面連 120px 都沒有才放下方
+    if (!r.top && !r.bottom) { if (S.tpH && S.tpH.k === S.tabPop) p.style.maxHeight = S.tpH.h + 'px'; return; } // 這一框藏著時(r40 切到別的分頁時換語系重畫)按鈕量到 0,0 ⇒ 不量、不記,沿用上次看得到時量的;記了會把待決框鎖在最矮的 120px(39ac5 12-17 真 build 實量:iframe 寬 0、框內高照舊 938)。回到這一框再畫時照實量
     p.classList.toggle('dn', !top); const room = Math.max(120, Math.min(520, top ? up : dn)); if (top) tabPopMax(p, room, live === true); else { S.tpH = { k: S.tabPop, h: room, dn: true }; p.style.maxHeight = room + 'px'; }
     const w = document.documentElement.clientWidth; // 窄視窗:靠右對齊的清單比按鈕左邊還寬 ⇒ 左邊出界被切(aeb5c r9-2 420px 實量);左右各留 8px 推回來
     if (w && p.getBoundingClientRect) { p.style.translate = ''; const q = p.getBoundingClientRect(), dx = q.left < 8 ? 8 - q.left : q.right > w - 8 ? Math.max(8 - q.left, w - 8 - q.right) : 0; p.style.translate = dx ? Math.round(dx) + 'px 0' : ''; }
