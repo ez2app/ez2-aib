@@ -47,6 +47,10 @@ pub struct Brand {
     /// Models this account's CLI/server explicitly rejected as unavailable.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unavailable: BTreeSet<String>,
+    /// r41 (9ad07 12-16): what a seat opened with no model (the brand's own default) said it
+    /// runs last, so the page can say what 「預設」 is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_said: Option<Said>,
 }
 
 /// The file's content.
@@ -97,6 +101,14 @@ impl Seen {
                 b.ids.remove(&oldest);
             }
         }
+        // no name given: the brand's own default said it
+        if opened.is_none() && b.default_said.as_ref().is_none_or(|s| s.id != id) {
+            b.default_said = Some(Said {
+                id: id.to_owned(),
+                at: at.to_owned(),
+            });
+            changed = true;
+        }
         // a name that is the id itself says nothing more
         if let Some(name) = opened.filter(|n| plain(n) && *n != id) {
             let known = b.opened_as.get(name).is_some_and(|s| s.id == id);
@@ -143,6 +155,7 @@ impl Seen {
                     .filter(|i| plain(i))
                     .take(MAX_IDS)
                     .collect(),
+                default_said: b.default_said.filter(|s| plain(&s.id) && time_shape(&s.at)),
             };
             out.brands.insert(brand, kept);
         }

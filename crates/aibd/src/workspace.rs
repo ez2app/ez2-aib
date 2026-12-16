@@ -545,6 +545,8 @@ pub async fn version(State(st): State<AppState>) -> Response {
     let (used, own, seen) = got.unwrap_or_default();
     crate::model_list::add_to(&mut body, &crate::default_model::now(), &used, &own);
     crate::model_seen::add_to(&mut body, &seen);
+    // r41 (9ad07 12-16): model_id / version_label / alias / latest, and what 預設 runs as
+    crate::model_catalog::add_to(&mut body, &seen);
     // agy is asked for its models off this request; the page hears when they changed
     let agy_open = body["capabilities"]["providers"]
         .as_array()

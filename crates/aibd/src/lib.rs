@@ -159,6 +159,7 @@ pub mod merge_find;
 pub mod merge_notes;
 pub mod merge_plan;
 pub mod messages;
+pub mod model_catalog;
 pub mod model_list;
 pub mod model_seen;
 pub mod nav_folders;
