@@ -93,8 +93,9 @@ Source: `<state>/projects/proj:<16 hex>/card.json` (+ `plan.jsonl`, `candidates/
 
 ## 6. Vault (second brain notes)
 
-Source: the library aibd finds in order `AIBD_BRAIN_ROOT` > `$EZ2_VAULT_DIR` > `$EZ2_VAULT_ROOT` > the one line of
-`~/.ez2-aib/vault-dir`, with no default folder (c12; `registry::brain_root`), one Markdown file per note named by uid,
+Source: the library at `~/Ez2/Vault` under aibd's own HOME (Andy 12-16, replacing c12's "not written in"; the owner's
+plugin setting will come first, reserved in r41). No environment variable and no `~/.ez2-aib/vault-dir` line decide it,
+and a link as the root is refused (`registry::brain_root`, r41). One Markdown file per note named by uid,
 YAML frontmatter: `uid, aliases, title, orig_name, uid_scheme, routeKey, category_uid,
 folder_id, privacy_level, source_kind, created, updated, ez2fmt, tags`; folder ids in
 `folder-id-index`.

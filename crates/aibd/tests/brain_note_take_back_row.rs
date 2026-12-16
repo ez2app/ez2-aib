@@ -7,7 +7,7 @@
 //! that row's seat. The message library is a file an AI of the same account can write: a row
 //! naming another file of the brain library, with that file's own SHA-256, is answered
 //! `note_path_not_aibs` and the file stays; a row of aibd's own shape is taken back as before.
-//! Its own binary: the brain library is an environment variable, set once before aibd starts.
+//! Its own binary: the brain library is the default under HOME, set once before aibd starts.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -39,12 +39,26 @@ fn row(id: &str, seat: &str, rel: &str, text: &[u8]) -> aib_store::BrainNote {
     }
 }
 
+/// The library at `<dir>/home/Ez2/Vault`, found as this aibd's default: HOME is set to that
+/// home (r41, Andy 12-16: the library is ~/Ez2/Vault; no environment variable names it), with
+/// the login files the harness looks for so it keeps this HOME.
+fn library_home(dir: &std::path::Path) -> std::path::PathBuf {
+    let home = dir.join("home");
+    for (d, f) in [(".claude", ".credentials.json"), (".codex", "auth.json")] {
+        std::fs::create_dir_all(home.join(d)).unwrap();
+        std::fs::write(home.join(d).join(f), "{}").unwrap();
+    }
+    std::env::set_var("HOME", &home);
+    std::env::set_var("USERPROFILE", &home);
+    std::env::remove_var("CODEX_HOME");
+    home.join("Ez2").join("Vault")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_take_back_moves_only_aibds_own_note_of_the_rows_seat() {
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
-    let lib = dir.path().join("lib");
+    let lib = library_home(dir.path());
     std::fs::create_dir_all(lib.join("fld_a").join("AIB-notes").join("2026-11")).unwrap();
-    std::env::set_var("AIBD_BRAIN_ROOT", &lib);
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.path().join("claude-config"));
     let mut d = Daemon::start(dir.path()).await;
     let cred = d.page(true).await;

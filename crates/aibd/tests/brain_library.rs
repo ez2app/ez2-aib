@@ -13,11 +13,26 @@ mod harness;
 use harness::{data_path, seat_dir, Daemon};
 use serde_json::{json, Value};
 
+/// The library at `<dir>/home/Ez2/Vault`, found as this aibd's default: HOME is set to that
+/// home (r41, Andy 12-16: the library is ~/Ez2/Vault; no environment variable names it), with
+/// the login files the harness looks for so it keeps this HOME.
+fn library_home(dir: &std::path::Path) -> std::path::PathBuf {
+    let home = dir.join("home");
+    for (d, f) in [(".claude", ".credentials.json"), (".codex", "auth.json")] {
+        std::fs::create_dir_all(home.join(d)).unwrap();
+        std::fs::write(home.join(d).join(f), "{}").unwrap();
+    }
+    std::env::set_var("HOME", &home);
+    std::env::set_var("USERPROFILE", &home);
+    std::env::remove_var("CODEX_HOME");
+    home.join("Ez2").join("Vault")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn library_brains_are_listed_preselected_by_the_1x_card_and_bound_at_open() {
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     // the library: two active brains in its index, one archived
-    let lib = dir.path().join("Vault");
+    let lib = library_home(dir.path());
     std::fs::create_dir_all(lib.join(".ez2/index")).unwrap();
     std::fs::create_dir_all(lib.join("fld_g/fld_a")).unwrap();
     std::fs::create_dir_all(lib.join("fld_g/fld_h")).unwrap();
@@ -31,7 +46,6 @@ async fn library_brains_are_listed_preselected_by_the_1x_card_and_bound_at_open(
         index.to_string(),
     )
     .unwrap();
-    std::env::set_var("AIBD_BRAIN_ROOT", &lib);
     // the 1.x cards: un0eba named proj.alpha twice and core.handoff once; mnnftg named a
     // brain the library does not have
     let ez = dir.path().join("ez2-aib");
@@ -63,6 +77,8 @@ async fn library_brains_are_listed_preselected_by_the_1x_card_and_bound_at_open(
         r.body
     );
     assert_eq!(r.json["demo"], false, "{}", r.body);
+    assert_eq!(r.json["library_why"], Value::Null, "{}", r.body);
+    assert_eq!(r.json["library_skipped"], json!([]), "{}", r.body);
     let brains = r.json["brains"].as_array().cloned().unwrap();
     let uid_of = |name: &str| {
         brains
