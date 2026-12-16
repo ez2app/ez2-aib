@@ -7,7 +7,8 @@
 //! use.` A seat on an account (book.json `seats`) keeps its turns in that account's folder only;
 //! the restart looked for `<id>.jsonl` in aibd's own claude folder, found none and started the
 //! id anew (`--session-id`), which claude refuses for a conversation it has. Here a safe seat
-//! whose conversation is in its account's folder only is started again from the page: it
+//! whose conversation is in its account's folder only is started again from the page, then
+//! comes back after aibd stopped and started again (N-revive, the next swap's way): each time it
 //! resumes it and runs. Its own binary: it sets this process's AIB home once, before aibd starts.
 
 #[path = "support/seat_input_harness.rs"]
@@ -49,7 +50,7 @@ fn project(cwd: &std::path::Path) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_restart() {
+async fn a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_restart_and_rejoin() {
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     // aibd's own claude folder: none of the seat's turns are kept here
     let own = dir.path().join("claude-config");
@@ -101,36 +102,54 @@ async fn a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_rest
         .await;
     assert_eq!(r.code, 200, "reason: not_restarted {}", r.body);
     let sid = r.json["session_id"].as_str().unwrap().to_owned();
-    let mut seen = Vec::new();
-    for _ in 0..50 {
-        seen = starts(&w);
-        if seen.len() >= 2 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+    let running = comes_back(&d, &w, &seat, &id, 2, "page_restart").await;
+    assert_eq!(running, sid, "reason: another_session_running");
+
+    // 001c4 / 9ad07 (DESIGN-swap-r40y): at a swap aibd stops with the seat running and starts
+    // again on the same data; N-revive brings the seat back the same way
+    d.shutdown().await;
+    let mut d = Daemon::start(dir.path()).await;
+    comes_back(&d, &w, &seat, &id, 3, "rejoin").await;
+    d.shutdown().await;
+}
+
+/// The seat's `n`th start resumed `id` (no `--session-id`) and the seat still runs 1.5 s later
+/// (claude ends a refused start at once): the session that runs.
+async fn comes_back(
+    d: &Daemon,
+    w: &std::path::Path,
+    seat: &str,
+    id: &str,
+    n: usize,
+    why: &str,
+) -> String {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let mut seen = starts(w);
+    while seen.len() < n {
+        assert!(
+            std::time::Instant::now() < end,
+            "reason: {why}_no_start {seen:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        seen = starts(w);
     }
-    assert!(seen.len() >= 2, "reason: no_second_start {seen:?}");
-    let again = seen.last().unwrap();
+    let again = &seen[n - 1];
     assert_eq!(
         after(again, "--resume").as_deref(),
-        Some(id.as_str()),
-        "reason: started_anew {again:?}"
+        Some(id),
+        "reason: {why}_started_anew {again:?}"
     );
     assert!(
         !again.iter().any(|a| a == "--session-id"),
-        "reason: session_id_of_a_kept_conversation {again:?}"
+        "reason: {why}_session_id_of_a_kept_conversation {again:?}"
     );
     // still running a while later: not ended in a second
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     let r = d
         .call("GET", &format!("/api/v1/seats/{seat}/sessions"), None, None)
         .await;
     let list = r.json["sessions"].as_array().cloned().unwrap_or_default();
-    assert!(
-        list.iter()
-            .any(|s| s["id"] == sid.as_str() && s["state"] == "running"),
-        "reason: restart_ended {}",
-        r.body
-    );
-    d.shutdown().await;
+    let running: Vec<&Value> = list.iter().filter(|s| s["state"] == "running").collect();
+    assert_eq!(running.len(), 1, "reason: {why}_ended {}", r.body);
+    running[0]["id"].as_str().unwrap().to_owned()
 }

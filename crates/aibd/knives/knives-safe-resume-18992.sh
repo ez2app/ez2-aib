@@ -10,11 +10,11 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 rv() { python3 -I scripts/knife.py crates/aibd/src/revive.rs "$1" "$2" \
   --expect-fail "revive::tests::$3" \
   -- cargo test -p aibd --locked --lib "revive::tests::$3"; }
-# RS1 a restart reads aibd's own claude folder only (red on started_anew / restart_ended)
+# RS1 a restart / rejoin reads aibd's own claude folder only (red on page_restart_started_anew)
 python3 -I scripts/knife.py crates/aibd/src/revive.rs '                .map(|c| claude_dir_for(c, &cwd))' \
   '                .take(1).map(|c| claude_dir_for(c, &cwd))' \
-  --expect-fail a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_restart \
-  -- cargo test -p aibd --locked --test seat_restart_account_folder a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_restart
+  --expect-fail a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_restart_and_rejoin \
+  -- cargo test -p aibd --locked --test seat_restart_account_folder a_safe_seat_whose_turns_are_in_its_accounts_folder_resumes_them_on_restart_and_rejoin
 # RS2 a kept id is looked for in the first folder only (red on account_folder_not_read)
 rv '    let has = |id: &str| dirs.iter().any(|d| d.join(format!("{id}.jsonl")).is_file());' \
    '    let has = |id: &str| dirs.iter().take(1).any(|d| d.join(format!("{id}.jsonl")).is_file());' \
