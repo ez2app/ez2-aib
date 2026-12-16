@@ -90,6 +90,7 @@ dw 'pub const REFRESH_LIMIT: Duration = Duration::from_secs(31 * 60);' \
    'pub const REFRESH_LIMIT: Duration = Duration::from_secs(60);' \
    a_drive_refresh_passes_refresh_auto_and_has_a_scan_long_limit
 # DW5 the resident timer wakes more often than every 30 s
-python3 -I scripts/knife.py crates/aibd/src/timers.rs 'secs(600),' 'secs(20),' \
+# (two lines: consent.watch also has secs(600) since 27dc7635d, 18992 12-16)
+python3 -I scripts/knife.py crates/aibd/src/timers.rs $'    "drive.wake",\n    secs(600),' $'    "drive.wake",\n    secs(20),' \
   --expect-fail timers_follow_the_rules -- cargo test -p aibd --locked --lib timers_follow_the_rules
 # BG2 is in crates/aibd/knives/knives-by-hand-foreground-child.sh: it bites only from a terminal
