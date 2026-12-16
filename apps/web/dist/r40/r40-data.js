@@ -283,6 +283,10 @@
     const sw = document.createElement('script');
     sw.src = 'r40-seat.js';
     document.body.append(sw);
+    // 設定窗的「AI 模型」選了別的版本先問、確定才換(r40-model.js,39ac5 12-16 r41;shell.js choose() 交過來，用上面的本人驗證)
+    const mo = document.createElement('script');
+    mo.src = 'r40-model.js';
+    document.body.append(mo);
     // 左欄「停著的 AI」與再啟動(r40-stop.js,39ac5 12-16 Andy 急件:換版後席都停了,新畫面找不到、開不回來;也用上面的本人驗證)
     const st = document.createElement('script');
     st.src = 'r40-stop.js';
@@ -334,13 +338,65 @@
       // 別名(source alias)照舊不列;但這一家只有別名(claude:fable / opus / sonnet / haiku)就列別名，不然選單一個都沒有(9ad07 12-16;aibd default_model_set 也收別名)
       const L = (p.models || []).filter((m) => m && m.id), real = L.filter((m) => m.source !== 'alias');
       //   只有別名時第一項放「預設(…)」(不帶 model,照 aibd 的 default_models):新席預設選第一項，不能因為列了別名就改成每次都送 fable
-      got[p.id] = (real.length ? [] : L.length ? [['', '']] : []).concat((real.length ? real : L).map((m) => [String(m.id), String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id)]));
+      got[p.id] = (real.length ? [] : L.length ? [['', '']] : []).concat((real.length ? real : L).map((m) => [String(m.id), verLabel(m)]));
     }
     for (const k of Object.keys(M)) M[k] = got[k] && got[k].length ? got[k].map((x) => (x[0] === '' ? ['', api.dfltName(k)] : x)) : [['', api.dfltName(k)]];
   }
+  // r41 版本目錄(18992;9ad07 r41 1):providers[].models[] 有 model_id(真的版號 id)、version_label(「Fable 5.2」)、alias、latest。
+  //   知道 ⇒「Fable 5.2(claude-fable-5-2)」;claude 別名還沒有夥伴說過是哪一版(model_id null)⇒ 只寫別名 +(還沒有夥伴說過它是哪一版),不寫最新、不編號碼;
+  //   舊 aibd 沒有這幾欄 ⇒ 照舊(label 去掉括號)。最新 = latest 而且 version_label 有值
+  const str = (x) => typeof x === 'string' && !!x;
+  function verLabel(m) {
+    const old = String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id);
+    if (!('model_id' in m) && !('version_label' in m)) return old;
+    if (str(m.model_id) && str(m.version_label)) return m.version_label + '(' + m.model_id + ')' + (m.latest === true ? ' · 最新' : '');
+    if (str(m.model_id)) return m.model_id;
+    return (str(m.alias) ? m.alias : String(m.id)) + '(還沒有夥伴說過它是哪一版)';
+  }
+  const provOf = (b) => ((api._ver && api._ver.capabilities && api._ver.capabilities.providers) || []).find((p) => p && p.id === b) || null;
   // 沒指定模型的席 / 新席：寫它實際會用的(9ad07 12-16,原本寫「—」或「沒有版號紀錄」):開席沒帶模型時 aibd 用 version.default_models 這一家的(default_model.rs pick);
-  //   這一家沒設預設 = 交給那家 AI 程式自己選
-  api.dfltName = (b) => { const m = api._ver && api._ver.default_models && api._ver.default_models[b]; return typeof m === 'string' && m ? '預設(' + m + ')' : '預設(' + ((typeof AIS === 'object' && AIS && AIS[b]) || b) + ' 自己選)'; };
+  //   這一家沒設預設 = 交給那家 AI 程式自己選。r41:provider.default_resolves {model, model_id, version_label} 是預設實際用的那一版(18992)
+  api.dfltName = (b) => {
+    const r = (provOf(b) || {}).default_resolves;
+    if (r && typeof r === 'object') return str(r.model_id) && str(r.version_label) ? '預設 · ' + r.version_label + '(' + r.model_id + ')' : str(r.model_id) ? '預設 · ' + r.model_id : '預設(還沒有夥伴說過是哪一版)';
+    const m = api._ver && api._ver.default_models && api._ver.default_models[b]; return typeof m === 'string' && m ? '預設(' + m + ')' : '預設(' + ((typeof AIS === 'object' && AIS && AIS[b]) || b) + ' 自己選)';
+  };
+  /** 預設實際用的那一版 id(換模型選「預設」時送這個;不知道 = '',不送) */
+  api.dfltId = (b) => { const r = (provOf(b) || {}).default_resolves; return r && str(r.model_id) ? r.model_id : ''; };
+  // r41 #9(9ad07;18992 GET /api/v1/brains 的 library_why / library_skipped / demo):第二大腦下拉是空的時寫為什麼，不只留「先不指定」;四語(R22)
+  const BRAIN_WHY = {
+    missing: { 'zh-TW': '找不到第二大腦庫(預設 ~/Ez2/Vault)', en: 'No second-brain library found (default ~/Ez2/Vault)', ja: 'セカンドブレインのライブラリが見つかりません(既定 ~/Ez2/Vault)', ko: '세컨드 브레인 라이브러리를 찾을 수 없습니다(기본 ~/Ez2/Vault)' },
+    link: { 'zh-TW': '~/Ez2/Vault 是捷徑(連結),為了安全不讀', en: '~/Ez2/Vault is a shortcut (link); not read, for safety', ja: '~/Ez2/Vault はショートカット(リンク)なので、安全のため読みません', ko: '~/Ez2/Vault 는 바로가기(링크)라서 안전을 위해 읽지 않습니다' },
+    bad: { 'zh-TW': '第二大腦資料夾不能用', en: 'The second-brain folder cannot be used', ja: 'セカンドブレインのフォルダが使えません', ko: '세컨드 브레인 폴더를 사용할 수 없습니다' },
+    empty: { 'zh-TW': '第二大腦庫裡還沒有大腦', en: 'The second-brain library has no brains yet', ja: 'セカンドブレインのライブラリにまだブレインがありません', ko: '세컨드 브레인 라이브러리에 아직 브레인이 없습니다' },
+    demo: { 'zh-TW': '還沒接上第二大腦的庫', en: 'Not connected to a second-brain library yet', ja: 'セカンドブレインのライブラリにまだつながっていません', ko: '아직 세컨드 브레인 라이브러리에 연결되지 않았습니다' },
+    unread: { 'zh-TW': '讀不到第二大腦清單', en: 'Could not read the second-brain list', ja: 'セカンドブレインの一覧を読めません', ko: '세컨드 브레인 목록을 읽을 수 없습니다' },
+    skipped: { 'zh-TW': '有 {n} 個大腦撞號,沒有列出', en: '{n} brains share an id and are not listed', ja: '{n} 個のブレインが ID 重複のため表示されていません', ko: '{n}개 브레인이 ID 가 겹쳐 표시되지 않았습니다' },
+  };
+  /** 下拉是空的(或有撞號沒列出)時那一句;有大腦、沒撞號 = '' */
+  api.brainWhy = (b = api._br, lg = (document.documentElement && document.documentElement.lang) || 'zh-TW') => {
+    const T = (k) => BRAIN_WHY[k][lg] || BRAIN_WHY[k][lg.split('-')[0]] || BRAIN_WHY[k]['zh-TW'];
+    const L = (b && Array.isArray(b.brains) && b.brains) || [], sk = (b && Array.isArray(b.library_skipped) && b.library_skipped.length) || 0;
+    const skip = sk ? T('skipped').replace('{n}', String(sk)) : '';
+    if (L.length && !(b && b.demo === true)) return skip;
+    const w = !b ? 'unread' : b.library_why === 'default_missing' || b.library_why === 'unset' ? 'missing' : b.library_why === 'root_is_link' ? 'link' : b.library_why ? 'bad' : b.demo === true ? 'demo' : 'empty';
+    return T(w) + (skip ? ';' + skip : '');
+  };
+  // r41 #10A(aeb5c L1):重新整理後讀回在跑的席，專案不能變空的。aibd 還記著這一席綁哪個專案:
+  //   先看席位清單那一列的 project_uid(18992 加的話);沒有就看 /api/v1/projects 的 seats_ever 裡這一席最新的那一筆。對到專案頁上的 id(apId)
+  api.pjOf = (sid) => {
+    if (!sid) return '';
+    const L = apList(api._ap) || [], row = ((api._se && api._se.seats) || []).find((x) => x && x.seat_id === sid);
+    const byUid = (u) => { const p = L.find((y) => y && (y.uid === u || (y.source === 'dev-flow' && String(y.id) === u))); return p ? apId(p) : ''; };
+    if (row && typeof row.project_uid === 'string' && row.project_uid) { const id = byUid(row.project_uid); if (id) return id; }
+    let best = '', at = -1;
+    for (const p of L) for (const x of everOf(p)) if (x && x.seat === sid) { const t = Date.parse(x.at) || 0; if (t > at) { at = t; best = apId(p); } }
+    return best;
+  };
+  /** 席記的模型不在選單上(例如記的是 claude-opus-5-5,選單是別名):照目錄找同一版的名字;找不到照原樣 */
+  api.verName = (b, m) => { const L = (provOf(b) || {}).models || [], x = L.find((y) => y && (y.id === m || y.model_id === m)); return x ? verLabel(x) : m; };
+  /** 兩個寫法是不是同一版(別名 opus 跟它說過的 claude-opus-5-5):換模型時同一版不問、不送 */
+  api.sameVer = (b, x, y) => { if (x === y) return true; const L = (provOf(b) || {}).models || [], id = (m) => { const r = L.find((z) => z && z.id === m); return r && str(r.model_id) ? r.model_id : m; }; return !!x && !!y && id(x) === id(y); };
   // 外框畫出來的「—」(r40b 的版面照畫，值是 DASH)標成 R40_TODO 的鍵:按下去跳「這個功能還沒接上」、驗收時當遮罩(aeb5c M2)。
   // 認得的才標 data-todo;認不得的標 data-dash(不擋點、不遮),todocheck 會列出來，要回來補規則或登記鍵。
   const DASH_RULES = [[/最近 —/, 'proj.date'], [/— 位 AI 做過/, 'proj.count']];
@@ -422,7 +478,7 @@
       if (S.open.some((o) => o.code === c && o.st !== 'bad')) return;
       const a = api.D.people.find((p) => p.u === String(uid)) || { u: String(uid || c), n: c, b: '', r: '' };
       for (const x of a.s || []) if (x.id === c) x.on = true; // AI 頁那位的卡跟著寫在跑
-      S.open.push({ k: a.u + '-live-' + c, n: (SD.nm && SD.nm['a:' + c]) || a.n, n0: a.n, pj: '', seat: seatName(a, c), code: c, brand, mid: model, ctx: 0, model: liveModel(brand, model), brain: a.b, role: a.r, st: 'ok' });
+      S.open.push({ k: a.u + '-live-' + c, n: (SD.nm && SD.nm['a:' + c]) || a.n, n0: a.n, pj: api.pjOf(sid), seat: seatName(a, c), code: c, brand, mid: model, ctx: 0, model: liveModel(brand, model), brain: a.b, role: a.r, st: 'ok' });
       draw();
     };
     // 已經在 AIB 首頁配對過才會走到這裡:r40b 的模擬指紋登入跳過,直接進主畫面
@@ -466,7 +522,7 @@
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {
       if (!x.on || S.open.some((o) => o.code === x.id)) continue;
-      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: '', seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: liveModel(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
+      S.open.push({ k: a.u + '-live-' + x.id, n: (SD.nm && SD.nm['a:' + x.id]) || a.n, n0: a.n, pj: api.pjOf(FULL[x.id]), seat: seatName(a, x.id), code: x.id, brand: x.ai, mid: x.m, ctx: 0, model: liveModel(x.ai, x.m), brain: a.b, role: a.r, st: 'ok' });
       live++;
     }
     // 9ad07 12-15(Andy:「⌘R 快,但不會回到預覽的多 AI,會被帶回專案」):重整前記下頂列分頁、開著的對話,左欄(SD.at / SD.tab)
@@ -588,6 +644,8 @@
     ]);
     api.VN = { cur: String((ve && ve.version) || ''), at: '', next: '' };
     api._ver = ve;
+    api._br = br; // 第二大腦下拉空的時候寫原因(brainWhy)
+    api._se = se; // 重新整理後開著的席照 aibd 記的專案補回 pj(pjOf)
     fillFull(se);
     const vs = document.getElementById('ver');
     if (vs) vs.value = 'same'; // 有沒有新版:還沒接上(ver.next)
