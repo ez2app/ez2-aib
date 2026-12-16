@@ -4,7 +4,7 @@
 //   aibd 沒有這條(404)= 舊版,不畫,登記 R40_TODO consent.pending;403 = 不是本機頁,不畫。
 // 不定時讀(R2 / R13,ADR 0005 / 0006;9ad07 12-16):載入讀一次;之後只在事件串流來了 consent.pending 才再讀、consent.done 就把那張拿掉;
 //   分頁回到前景補讀一次。串流斷了才退避重連(重連後也補讀一次)。
-// 畫法:document.body 底下自己一塊 #r40cs,資料沒變不重畫,只換這一塊;放在頂列底下、底列上面,不蓋住能按的東西;畫面鎖住(#app inert)時整塊收掉。
+// 畫法:document.body 底下自己一塊 #r40cs,資料沒變不重畫,只換這一塊;放在頂列底下、底列上面;疊在 z-index 6,對話窗、選單、跳出來的都蓋在它上面(aeb5c M1);畫面鎖住(#app inert)時整塊收掉。
 (function () {
   'use strict';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,6 +41,13 @@
     tooLong: { name: '名稱', purpose: '目的', hosts: 'HOST 那一行' }, tooLongN: (k, n) => `${W.tooLong[k]}超過 ${n} 字`,
     tooLongTail: ',指紋視窗會拒收,請送件的席改短。',
     hide: '收起', showN: (n) => `${n} 張單等你按指紋`,
+    // 不是簽核單的請求(why=not_sign;aeb5c M2):不是單子有問題 ⇒ 不畫紅框、不叫他取消。
+    //   18992 12-16(q_10b7b4f15c4c8478):2.x 的核准只收簽核單,aib / claude plugin / 共用程式的請求一律退回(only_sign_in_2x),不會跳指紋視窗
+    nsTitle: { aib: 'AIB 動作', claude_plugin: 'Claude 外掛指令', shared_program: '共用程式' }, nsUnknown: '認不得的請求',
+    nsKnown: '這不是簽核單:這一版 AIB 只核准簽核單,這個請求會被退回,不會跳指紋視窗。要做,請送件的席寫成一張簽核單。',
+    nsNull: 'AIB 認不得這個請求,會被退回,不會跳指紋視窗。', nsWhy: '認不得的原因', cmd: '要做的動作',
+    // 請求檔本身讀不到(why=unreadable;只有 id、stage):runner 也讀不到,不會跳指紋視窗
+    unreadable: '讀不到這個請求檔,會被退回,不會跳指紋視窗。',
   };
   const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: false, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0 };
 
@@ -93,6 +100,8 @@
   function one(p) {
     const id = String(p.id == null ? '' : p.id);
     const why = typeof p.why === 'string' && p.why ? p.why : '';
+    if (why === 'not_sign') return notSign(p, id);
+    if (why === 'unreadable' && p.kind == null && p.sha256 == null) return `<article class="r40cs-one r40cs-ns" data-r40csone="${esc(id)}"><h4>${W.stage[p.stage] ? `<span class="r40cs-tag">${esc(W.stage[p.stage])}</span>` : ''}${esc(W.nsUnknown)}</h4><p class="r40cs-note">${esc(W.unreadable)}</p></article>`;
     const sha = isSha(p.sha256) ? p.sha256.toLowerCase() : '';
     // sha256 是 aibd 讀檔算的(不從全文裡抓);讀不到 / 不是簽核單時是 null,那時只寫原因,不另畫 sha 的紅字
     const head = sha
@@ -121,6 +130,18 @@
     } else if (!why) full = `<p class="r40cs-bad" role="alert">${esc(W.noText)}。${esc(W.whyTail)}</p>`;
     return `<article class="r40cs-one" data-r40csone="${esc(id)}"><h4>${tag}<code>${show(p.name || '')}</code></h4>${head}${whyP}${overP}`
       + `<dl>${who}${sum}${purpose}${hosts}<dt>${esc(W.lint)}</dt>${lintHtml(p.lint)}<dt>${esc(W.reh)}</dt>${rehHtml(p.rehearsal)}${full ? `<dt>${esc(W.full)}</dt><dd>${full}</dd>` : ''}</dl></article>`;
+  }
+
+  // 不是簽核單的請求:標題寫它是什麼(kind + 送件說明),灰字說明會被退回、不跳指紋視窗;不畫 sha、全文、檢查,也不叫他取消(aeb5c M2,9ad07 12-16;18992 cmd / kind_why)
+  function notSign(p, id) {
+    const t = W.nsTitle[p.kind] || W.nsUnknown;
+    const sum = typeof p.summary === 'string' && p.summary ? p.summary : '';
+    const tag = W.stage[p.stage] ? `<span class="r40cs-tag">${esc(W.stage[p.stage])}</span>` : '';
+    const who = typeof p.seat === 'string' && p.seat ? `<dt>${esc(W.seat)}</dt><dd>${show(p.seat)}</dd>` : '';
+    const cmd = typeof p.cmd === 'string' && p.cmd ? `<dt>${esc(W.cmd)}</dt><dd><code>${show(p.cmd)}</code></dd>` : '';
+    const kw = !W.nsTitle[p.kind] && typeof p.kind_why === 'string' && p.kind_why ? `<dt>${esc(W.nsWhy)}</dt><dd><code>${show(p.kind_why)}</code></dd>` : '';
+    return `<article class="r40cs-one r40cs-ns" data-r40csone="${esc(id)}"><h4>${tag}${esc(t)}${sum ? ':' + show(sum) : ''}</h4>`
+      + `<p class="r40cs-note">${esc(W.nsTitle[p.kind] ? W.nsKnown : W.nsNull)}</p>${cmd || kw || who ? `<dl>${cmd}${kw}${who}</dl>` : ''}</article>`;
   }
 
   // 放在頂列底下、底列上面(9ad07:不蓋住頂列的分頁、鎖、語言鈕,也不蓋底列)

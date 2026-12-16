@@ -15498,8 +15498,28 @@ lateChecks.push((async () => {
     ok(!ph.includes('r40cs-hid') && ph.includes('中文 English 123'), 'reason: r40_consent_hidden_plain_kept');
   }
   const W1 = (why, sha) => api._one({ id: 'x', name: 'SIGN-c.sh', sha256: sha, purpose: '(單子沒寫 # 目的:)', hosts: [], lint: null, text: null, why });
-  ok(W1('not_utf8', null).includes('全文不是 UTF-8 文字') && W1('not_sign', null).includes('這不是簽核單') && W1('sign_unreadable', null).includes('讀不到這張簽核單') && W1('lint_ack_code', sh('x')).includes('事先確認的代碼對不上') && W1('unreadable', null).includes('讀不到這張單的檔案')
+  ok(W1('not_utf8', null).includes('全文不是 UTF-8 文字') && W1('not_sign', null).includes('AIB 認不得這個請求') && W1('sign_unreadable', null).includes('讀不到這張簽核單') && W1('lint_ack_code', sh('x')).includes('事先確認的代碼對不上') && W1('unreadable', null).includes('讀不到這個請求檔')
     && !W1('not_sign', null).includes('sha256 格式不對') && W1(null, null).includes('sha256 格式不對') && W1(null, 'zz').includes('sha256 格式不對') && W1(null, null).includes('讀不到全文'), 'reason: r40_consent_why');
+  // aeb5c M2(VERIFY-r40z-swap-rehearsal-b6e27):不是簽核單的請求(why=not_sign)是照常的動作 ⇒ 寫它是什麼,不畫紅框、不叫他取消;單子真的有問題才紅
+  {
+    const NS = (kind, summary, more) => api._one(Object.assign({ id: 'r1', stage: 'queued', kind, seat: 'seat_aaaaaaaaaaaaaaaa', summary, name: null, sha256: null, purpose: null, hosts: [], lint: null, rehearsal: null, text: null, why: 'not_sign', too_long: null }, more || {}));
+    const ns1 = NS('aib', '重新啟動 效能'), ns2 = NS('claude_plugin', null), ns3 = NS(null, 'x'), ns4 = NS('shared_program', null, { cmd: 'aib now --clear' });
+    ok(!ns1.includes('r40cs-bad') && !ns1.includes('取消') && ns1.includes('AIB 動作:重新啟動 效能</h4>') && ns1.includes('這不是簽核單:這一版 AIB 只核准簽核單,這個請求會被退回,不會跳指紋視窗。') && !ns1.includes('sha256') && !ns1.includes('檢查') && !ns1.includes('HOST') && ns1.includes('<dt>誰送的</dt><dd>seat_aaaaaaaaaaaaaaaa</dd>') && ns1.includes('<span class="r40cs-tag">排隊中</span>'), 'reason: r40_consent_not_sign_no_red');
+    ok(ns2.includes('Claude 外掛指令</h4>') && ns4.includes('共用程式</h4>') && ns4.includes('<dt>要做的動作</dt><dd><code>aib now --clear</code></dd>') && ns3.includes('認不得的請求:x</h4>') && ns3.includes('AIB 認不得這個請求,會被退回,不會跳指紋視窗。') && NS(null, null, { kind_why: 'aib_subcommand' }).includes('<dt>認不得的原因</dt><dd><code>aib_subcommand</code></dd>') && !ns1.includes('認不得的原因') && ![ns2, ns3, ns4].some((h) => h.includes('r40cs-bad') || h.includes('取消')), 'reason: r40_consent_not_sign_kinds');
+    const sb = (why) => api._one({ id: 'x', stage: 'queued', kind: 'sign_script', name: 'SIGN-c.sh', sha256: null, purpose: null, hosts: [], lint: null, text: null, why });
+    ok(['sign_unreadable', 'lint_ack_code', 'not_utf8'].every((w) => sb(w).includes('r40cs-bad') && sb(w).includes('在指紋視窗按取消')), 'reason: r40_consent_sign_bad_still_red');
+    // 請求檔本身讀不到(只有 id / stage / why):灰字,不紅(18992:runner 也讀不到,不會跳窗)
+    const ur = api._one({ id: 'u1', stage: 'queued', why: 'unreadable' });
+    ok(ur.includes('讀不到這個請求檔,會被退回,不會跳指紋視窗。') && !ur.includes('r40cs-bad') && !ur.includes('取消'), 'reason: r40_consent_unreadable_grey');
+  }
+  // aeb5c M1:這一欄疊在 #chat(5)上面、頂列 .head(7)與所有對話窗 / 選單 / 跳出來的底下
+  {
+    const ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), shc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
+    const zc = +((/\.r40cs\{[^}]*z-index:(\d+)/.exec(ex) || [])[1]);
+    const zs = (src, sel) => [...src.matchAll(new RegExp('(?:^|[{},\\n])' + sel.replace(/[.#]/g, (c) => '\\' + c) + '\\{[^}]*z-index:(\\d+)', 'g'))].map((m) => +m[1]);
+    const above = ['.head.head', '.side', '.menu', '#lkm', '#nst', '.lockov', '.ov', '.shade', '.pop'].map((q) => zs(shc, q).pop()), chat = zs(shc, '#chat'); // 同一個選擇器寫了幾次 ⇒ 最後一條算數(.head.head 6 → 7)
+    ok(Number.isFinite(zc) && above.length === 9 && above.every((z) => Number.isFinite(z) && z > zc) && chat.length && chat.every((z) => z < zc), 'reason: r40_consent_below_dialogs ' + zc + ' ' + above.join());
+  }
   const long = api._one(Object.assign({}, P1, { name: 'SIGN-' + 'n'.repeat(60) + '.sh', purpose: '目'.repeat(81), hosts: ['h'.repeat(50), 'g'.repeat(30)] })), short = api._one(Object.assign({}, P1, { purpose: '目'.repeat(80) }));
   ok(long.includes('名稱超過 60 字,指紋視窗會拒收,請送件的席改短。') && long.includes('目的超過 80 字,指紋視窗會拒收') && long.includes('HOST 那一行超過 80 字') && long.includes('目'.repeat(81)) && !short.includes('超過'), 'reason: r40_consent_too_long');
   // aibd 給 too_long(consent_run::window() 量的)⇒ 只照它寫,不自己量;給 null ⇒ 不寫(就算頁面粗量會超過)

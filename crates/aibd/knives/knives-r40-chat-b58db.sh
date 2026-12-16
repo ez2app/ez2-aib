@@ -657,6 +657,14 @@ k r40/r40-consent.js '\u{fe00}-\u{fe0f}' '\u{1}'
 k r40/r40-consent.js '\u{ffa0}' '\u{1}'
 # CK326 看不見的字少了 invisible_extra 的 \u{e0100}-\u{e01ef}(r40_consent_hidden_classes)
 k r40/r40-consent.js '\u{e0100}-\u{e01ef}' '\u{1}'
+# CK327 不是簽核單的請求(not_sign)又畫紅框叫他取消(aeb5c M2;先撞 r40_consent_why,r40_consent_not_sign_no_red 也紅)
+k r40/r40-consent.js "if (why === 'not_sign') return notSign(p, id);" "if (false) return notSign(p, id);"
+# CK328 簽核單欄又疊回 z-index 30,蓋住對話窗的「一起開啟」(aeb5c M1;r40_consent_below_dialogs)
+k r40/r40-extra.css 'overflow:auto;z-index:6;' 'overflow:auto;z-index:30;'
+# CK329 kind 認得的 not_sign 也寫成「認不得」(r40_consent_not_sign_no_red)
+k r40/r40-consent.js '${esc(W.nsTitle[p.kind] ? W.nsKnown : W.nsNull)}' '${esc(W.nsNull)}'
+# CK330 請求檔讀不到(why=unreadable,沒有 kind)又畫紅框叫他取消(先撞 r40_consent_why,r40_consent_unreadable_grey 也紅)
+k r40/r40-consent.js "if (why === 'unreadable' && p.kind == null && p.sha256 == null) return" "if (false) return"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
