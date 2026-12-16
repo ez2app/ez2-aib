@@ -208,6 +208,19 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// When each seat's newest session began (`seat_id -> started_at`; only sessions that
+    /// started a process, `pid` > 0, as [`Store::persona_last_open`] counts them): the tree's top
+    /// items read when their seats last worked (9ad07 12-16, no migration).
+    pub fn seat_last_starts(&self) -> Result<std::collections::HashMap<String, String>> {
+        let c = self.read()?;
+        let mut st = c.prepare(
+            "SELECT seat_id, MAX(started_at) FROM sessions
+             WHERE seat_id IS NOT NULL AND pid > 0 GROUP BY seat_id",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Has a seat's session (not one the preview.2 route started: `seat_id` NULL) ever written a
     /// line of output? The output of session `s` is the aggregate `s` + `suffix`, its lines are
     /// events of type `line` (aibd's `session_output`). Only yes or no: nothing that was said
