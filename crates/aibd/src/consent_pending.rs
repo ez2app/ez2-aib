@@ -310,6 +310,11 @@ fn listened() -> bool {
     LISTENERS.load(std::sync::atomic::Ordering::SeqCst) > 0
 }
 
+/// How many streams listen now (tests: only the owner's page's stream does).
+pub fn listeners() -> usize {
+    LISTENERS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The listing on [`crate::timers::CONSENT_WATCH`], only while the owner's page listens.
 fn ensure_started() {
     use std::sync::atomic::Ordering;

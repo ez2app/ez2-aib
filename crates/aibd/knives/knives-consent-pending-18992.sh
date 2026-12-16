@@ -35,7 +35,7 @@ python3 -I scripts/knife.py crates/aib-consent/src/prepare.rs \
   -- cargo test -p aib-consent --locked --test prepare a_sign_sheet_is_looked_at_without_a_copy
 # CP6 (9ad07 12-16) a request that comes is not pushed (red on pending_not_pushed)
 e2e '                        let _ = tx().send(n);' '                        let _ = (tx(), n);'
-# CP7 another page's stream is pushed them too (red on other_page_pushed)
+# CP7 another page's stream listens too (red on other_page_listens; its pushes are also stopped by CP11's check)
 python3 -I scripts/knife.py crates/aibd/src/events_push.rs \
   '        && crate::consent_pending::pushed_to(&c).await' \
   '        && (crate::consent_pending::pushed_to(&c).await || true)' \

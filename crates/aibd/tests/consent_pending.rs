@@ -167,6 +167,12 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     let mut other = open(addr, &user, types);
     // the listing starts with the stream: give it its first look before the request comes
     let _ = read(&mut owner, "(only waits)", 2000);
+    // only the owner's stream keeps the queue's listing running
+    assert_eq!(
+        aibd::consent_pending::listeners(),
+        1,
+        "reason: other_page_listens"
+    );
     std::fs::write(q.join("inbox").join("r9.json"), sign("r9")).unwrap();
     let got = read(&mut owner, "\"r9\"", 10_000);
     assert!(
