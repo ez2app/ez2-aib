@@ -65,6 +65,11 @@
     colon: { 'zh-TW': ':', en: ': ', ja: ':', ko: ': ' },
     paren: { 'zh-TW': '({n})', en: ' ({n})', ja: '({n})', ko: ' ({n})' },
     wait: { 'zh-TW': '讀取中…', en: 'Loading…', ja: '読み込み中…', ko: '불러오는 중…' },
+    // 18992 12-17(#13 欄位):default_path 全路徑(找不到個人資料夾時 null ⇒ 不寫);unchanged 只在「用的本來就是這個庫」那一回;confirm = fingerprint / password / none
+    defIs: { 'zh-TW': '預設是 {n}', en: 'The default is {n}', ja: '既定は {n}', ko: '기본값은 {n}' },
+    same: { 'zh-TW': '本來就是這個庫，沒有改', en: 'This was already the library; nothing changed', ja: 'もともとこの庫です。変更はありません', ko: '원래 이 보관함이라 바꾸지 않았습니다' },
+    cf_fingerprint: { 'zh-TW': '會跳指紋確認', en: 'A fingerprint check will appear', ja: '指紋の確認が表示されます', ko: '지문 확인이 뜹니다' },
+    cf_password: { 'zh-TW': '會問登入密碼', en: 'You will be asked for your login password', ja: 'ログインパスワードを聞かれます', ko: '로그인 비밀번호를 묻습니다' },
   };
   const DEF_PATH = '~/Ez2/Vault';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -79,8 +84,13 @@
   function mount(el, ctx) {
     let dead = false;
     const S = { st: null, old: false, err: '', mode: 'view', scan: null, path: DEF_PATH, busy: '', msg: '', exists: '' };
-    const t = (k, n) => { const v = W[k][lk(ctx.lang)] || W[k]['zh-TW']; return n == null ? v : v.replace('{n}', String(n)); };
+    const t = (k, n) => { const v = W[k][lk(ctx.lang)] || W[k]['zh-TW']; return n == null ? v : v.replace('{n}', () => String(n)); };
     const why = (st) => (st && ['missing', 'not_dir', 'unreadable', 'not_vault', 'link', 'not_owner', 'owner_set_unverified'].includes(st.why) ? t(st.why) : t('bad'));
+    // 本人確認的方式(status.confirm):按下去會怎樣照實寫;none ⇒ use / create 都會被拒,鈕先灰掉
+    const cfw = () => { const c = S.st && S.st.confirm; return c === 'fingerprint' ? t('cf_fingerprint') : c === 'password' ? t('cf_password') : c === 'none' ? t('noConfirm') : t('ask'); };
+    const noCf = () => !!(S.st && S.st.confirm === 'none');
+    const dis = () => (S.busy || noCf() ? ' disabled' : '');
+    const defP = () => (S.st && typeof S.st.default_path === 'string' && S.st.default_path ? S.st.default_path : null);
     const mineOf = (st) => !!st && (st.source === 'owner_set' || st.source === 'set');
     const when = (v) => { const n = num(v); if (n == null) return '—'; const ms = n < 1e12 ? n * 1000 : n; try { return new Intl.DateTimeFormat(lk(ctx.lang), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(ms); } catch (e) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' '); } };
     const said = (e) => { const c = String((e && e.code) || ''); if (c === 'preview_no_library_change') return t('preview'); if (c === 'owner_cannot_sign') return t('defOnly'); if (ERRW.includes(c)) return t(c); return (ctx.said && ctx.said(e)) || t('fail'); }; // 18992 的拒絕碼:有四語字的照字,library_* 的字 18992 寫好再補 // 預覽裡 use / create / scan 一律 403 這個碼(18992)
@@ -108,22 +118,22 @@
       const F = found();
       // 面板只有 340 px 寬：一筆一塊，路徑自己一行，底下「大腦數 · 最後更新 · 大小」和「用這個」
       if (F.length) h += '<ul class="bl-list">' + F.map((x, i) => `<li><code class="bl-path">${esc(x.path)}</code><div class="bl-meta"><span>${esc(t('colN'))} ${num(x.brains) == null ? '—' : num(x.brains)}</span><span>${esc(t('colAt'))} ${esc(day(x.updated_at, L))}</span><span>${esc(t('colSize'))} ${esc(size(x.bytes))}</span>`
-        + (x.link === true ? `<span class="bl-no">${esc(t('isLink'))}</span>` : `<button type="button" class="bl-sm bl-go" data-bluse="${i}"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('use'))}</button>`) + '</div></li>').join('') + '</ul>';
+        + (x.link === true ? `<span class="bl-no">${esc(t('isLink'))}</span>` : `<button type="button" class="bl-sm bl-go" data-bluse="${i}"${dis()} title="${esc(cfw())}">${esc(t('use'))}</button>`) + '</div></li>').join('') + '</ul>';
       else if (s.state !== 'running') h += `<p class="bl-line bl-dim">${esc(t('none'))}</p>`;
       return h;
     }
     function body() {
       let h = head();
       if (S.old || S.err || !S.st) return h;
-      const bad = S.st.ok !== true, rs = `<button type="button" class="bl-link" data-bl="reset"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('reset'))}</button>${S.st.confirm === 'none' ? ` <span class="bl-dim bl-noc">${esc(t('noConfirm'))}</span>` : ''}`; // afb95 附錄 3:status.confirm none
+      const bad = S.st.ok !== true, rs = `<button type="button" class="bl-link" data-bl="reset"${dis()} title="${esc(cfw())}">${esc(t('reset'))}</button>${defP() ? ` <span class="bl-dim bl-defp">${esc(t('defIs', defP()))}</span>` : ''}${S.st.confirm === 'none' ? ` <span class="bl-dim bl-noc">${esc(t('noConfirm'))}</span>` : ''}`; // afb95 附錄 3:status.confirm none
       if (S.st.can_sign === false) { if (mineOf(S.st)) h += rs; if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`; return h; } // afb95 條件一:這台不能簽，只留回到預設
-      if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h += `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="again"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('again'))}</button></div>`;
+      if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h += `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="again"${dis()} title="${esc(cfw())}">${esc(t('again'))}</button></div>`;
       if (S.mode === 'view') h += bad ? `<p class="bl-line">${esc(t('lead'))}</p>${two()}` : `<button type="button" class="bl-link" data-bl="pick">${esc(t('swap'))}</button>`;
       else if (S.mode === 'pick') h += `${two()}${mineOf(S.st) ? rs + ' ' : ''}<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`;
       else if (S.mode === 'scan') h += scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`);
       else if (S.mode === 'make') h += `<label class="bl-lab">${esc(t('where'))}<input type="text" class="bl-in" data-blpath spellcheck="false" autocomplete="off" value="${esc(S.path)}"></label>`
-        + (S.exists && S.exists === S.path ? `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="useit"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('use'))}</button></div>` : '')
-        + `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="create"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('create'))}</button><button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button></div><p class="bl-line bl-dim">${esc(t('ask'))}</p>`;
+        + (S.exists && S.exists === S.path ? `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="useit"${dis()} title="${esc(cfw())}">${esc(t('use'))}</button></div>` : '')
+        + `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="create"${dis()} title="${esc(cfw())}">${esc(t('create'))}</button><button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button></div><p class="bl-line bl-dim">${esc(cfw())}</p>`;
       if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`;
       return h;
     }
@@ -154,11 +164,13 @@
     }
     async function take(type, path) { // path null(只有 use)= 清掉、回到預設
       if (!path && !(type === 'brain_lib_use' && path === null)) { S.msg = t('empty'); paint(); return; }
+      const toDef = path === null || (path === defP() && type === 'brain_lib_use');
       S.busy = type; S.msg = ''; paint();
       try {
         const r = await ctx.act(type, { path });
-        if (r && typeof r === 'object' && typeof r.path === 'string') S.st = r; else await status();
-        S.mode = 'view'; S.scan = null; S.exists = ''; S.msg = path === null ? t('reseted') : t('used');
+        const same = !!(r && typeof r === 'object' && r.unchanged === true); // 本來就是這個庫:成功、沒寫任何東西,不再讀一次
+        if (r && typeof r === 'object' && typeof r.path === 'string') S.st = r; else if (!same) await status();
+        S.mode = 'view'; S.scan = null; S.exists = ''; S.msg = same ? t('same') : toDef ? t('reseted') : t('used');
       } catch (e) { S.msg = old(e) ? t('todo') : said(e); S.exists = e && e.code === 'library_exists' && type === 'brain_lib_create' ? path : ''; if (e && e.code === 'owner_cannot_sign') { const m = S.msg; await status(); S.mode = 'view'; S.scan = null; S.msg = m; } }
       S.busy = ''; paint();
     }
@@ -172,7 +184,7 @@
       else if (k === 'pick') { S.mode = 'pick'; S.msg = ''; paint(); }
       else if (k === 'back') { S.mode = 'view'; S.scan = null; S.msg = ''; paint(); }
       else if (k === 'stop') scanStop();
-      else if (k === 'reset') take('brain_lib_use', null);
+      else if (k === 'reset') take('brain_lib_use', defP()); // 18992:沒有另外的 reset 動作,回到預設 = use default_path(舊 aibd 沒這欄才送 null)
       else if (k === 'useit' && S.exists) { const i = el.querySelector('[data-blpath]'), v = i ? i.value.trim() : S.exists; if (v === S.exists) take('brain_lib_use', S.exists); else { S.exists = ''; S.msg = ''; S.path = v; paint(); } } // 新開撞到已存在的夾:直接用它(本人確認);框裡改過路徑就不用舊的
       else if (k === 'again' && S.st && S.st.path) take('brain_lib_use', String(S.st.path)); // 條件二：換過金鑰，請本人再按一次
       else if (k === 'create') { const i = el.querySelector('[data-blpath]'); S.path = i ? i.value.trim() : S.path; take('brain_lib_create', S.path); }

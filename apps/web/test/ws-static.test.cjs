@@ -11547,6 +11547,9 @@ const shortcutChecks = (async () => {
     ok(h.includes('<b>Your decision</b>') && h.includes('>Answer</button>') && h.includes('>Move to Not now</button>') && !/等你決定|>回答<|移至暫不處理/.test(h) && h0.includes('(this seat wrote no question)'), 'reason: need_card_words_four_lang ' + h);
     x = mk({ state: 'decide', item: '修法甲/乙', updated_at: 't1', options: ['一', '二'] }); x.S.aslots = [{ card_id: 'dec:2', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '修法甲/乙', options: ['三'] }]; h = x.decideBox({ seat_id: 'sa' });
     ok(h.includes('data-pick="一"') && !h.includes('data-pick="三"') && !h.includes('data-pick="甲"'), 'reason: need_decide_now_options_first');
+    // 18992:使用者頁拿到的 now.options 是 [{len, sha256}](不給字)⇒ 當沒有,往下取卡槽的
+    x = mk({ state: 'decide', item: '修法甲/乙', updated_at: 't1', options: [{ len: 3, sha256: 'ab' }, { len: 2, sha256: 'cd' }] }); x.S.aslots = [{ card_id: 'dec:2', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '修法甲/乙', options: ['三'] }]; h = x.decideBox({ seat_id: 'sa' });
+    ok(h.includes('data-pick="三"') && !/data-pick="\[object|sha256|data-pick="ab"/.test(h), 'reason: need_decide_now_options_hashed ' + h);
     x = mk({ state: 'decide', item: '修法甲/乙', updated_at: 't1' }); x.S.aslots = [{ card_id: 'dec:2', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '修法甲/乙' }]; h = x.decideBox({ seat_id: 'sa' });
     ok(h.includes('data-pick="甲"') && h.includes('data-pick="乙"'), 'reason: need_decide_split');
     x = mk({ state: 'decide', item: '這樣可以嗎', updated_at: 't9' }); delete x.S.aslots; h = x.decideBox({ seat_id: 'sb' });
@@ -14608,6 +14611,16 @@ lateChecks.push((async () => {
     await tick(); ex.press('data-bl', 'make'); ex.press('data-bl', 'create'); await tick(); r.ex = ex.el.innerHTML; ex.press('data-bl', 'useit'); await tick(); r.exUsed = ex.el.innerHTML; r.exSent = ex.sent.slice();
     ex.press('data-bl', 'pick'); ex.press('data-bl', 'make'); ex.inp.value = '~'; ex.press('data-bl', 'create'); await tick(); r.home = ex.el.innerHTML;
     ex.inp.value = '~/Ez2/Vault'; ex.press('data-bl', 'create'); await tick(); ex.inp.value = '~/Other'; const n0 = ex.sent.length; ex.press('data-bl', 'useit'); await tick(); r.exEdited = [ex.sent.length - n0, ex.el.innerHTML.includes('data-bl="useit"')];
+    // 18992 12-17 #13 欄位:default_path(回到預設 = use default_path)、unchanged(本來就是 ⇒ 成功、不再讀)、confirm 三種字、none 灰鈕
+    const DP = '/Users/x/Ez2/Vault', SET = { path: '/Users/x/Notes', source: 'owner_set', ok: true, verified: true, can_sign: true, brains: 3, default_path: DP };
+    const df = mountWith((t, b0) => (t === 'brain_lib_status' ? Object.assign({}, SET, { confirm: 'fingerprint' }) : t === 'brain_lib_use' ? { path: b0.path, source: 'default', ok: true, verified: true, can_sign: true, brains: 1, default_path: DP } : null));
+    await tick(); df.press('data-bl', 'pick'); r.df = df.el.innerHTML; df.press('data-bl', 'reset'); await tick(); r.df2 = df.el.innerHTML; r.dfSent = df.sent.slice();
+    const dfe = mountWith((t) => (t === 'brain_lib_status' ? Object.assign({}, SET, { confirm: 'password' }) : null), 'en'); await tick(); dfe.press('data-bl', 'pick'); r.dfe = dfe.el.innerHTML;
+    const nd = mountWith((t) => (t === 'brain_lib_status' ? Object.assign({}, SET, { default_path: null }) : null)); await tick(); nd.press('data-bl', 'pick'); r.nd = nd.el.innerHTML;
+    const un = mountWith((t, b0) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'owner_set', ok: false, verified: false, why: 'owner_set_unverified', can_sign: true, confirm: 'fingerprint', default_path: DP } : t === 'brain_lib_use' ? Object.assign({}, SET, { unchanged: true }) : null));
+    await tick(); un.press('data-bl', 'again'); await tick(); r.un = un.el.innerHTML; r.unSent = un.sent.slice();
+    const pw = mountWith((t) => (t === 'brain_lib_status' ? Object.assign({}, ST_MISS, { confirm: 'password', can_sign: true }) : null)); await tick(); pw.press('data-bl', 'make'); r.pw = pw.el.innerHTML;
+    const nn = mountWith((t) => (t === 'brain_lib_status' ? Object.assign({}, ST_MISS, { confirm: 'none', can_sign: true }) : null)); await tick(); nn.press('data-bl', 'make'); r.nn = nn.el.innerHTML;
     // 已經好的 ⇒「換一個庫」⇒ 同樣兩條路
     a.press('data-bl', 'pick'); r.pick = a.el.innerHTML;
   } catch (x) { r.err = String(x && x.stack || x); }
@@ -14633,6 +14646,14 @@ lateChecks.push((async () => {
     && r.nc.includes('data-bl="reset"') && r.nc.includes('這台沒有本人確認方式') && !r.cs.includes('這台沒有本人確認方式') && r.cs.includes('這台只能用預設 ~/Ez2/Vault') && !r.cs.includes('請你本人再確認一次') && r.cs.includes('data-bl="reset"') && !r.cs.includes('data-bl="scan"') && !r.cs.includes('data-bl="make"') && !r.cs.includes('data-bl="pick"') && !r.cs.includes('data-bl="again"')
     && r.csSent.includes('brain_lib_use {"path":null}') && r.cs2.includes('已回到預設的庫') && !r.cs2.includes('data-bl="reset"')
     && r.cd.includes('這台只能用預設 ~/Ez2/Vault') && !r.cd.includes('data-bl="scan"') && !r.cd.includes('data-blpath'), 'reason: r41_brainlib_afb95_fields ' + JSON.stringify([r.unv, r.cs, r.cd]).slice(0, 1200));
+  ok(r.df && r.df.includes('<span class="bl-dim bl-defp">預設是 /Users/x/Ez2/Vault</span>') && r.df.includes('data-bl="reset" title="會跳指紋確認"') && r.dfSent.includes('brain_lib_use {"path":"/Users/x/Ez2/Vault"}') && r.df2.includes('已回到預設的庫')
+    && r.dfe.includes('The default is /Users/x/Ez2/Vault') && r.dfe.includes('title="You will be asked for your login password"') && !r.nd.includes('bl-defp') && r.nd.includes('data-bl="reset"'),
+    'reason: r41_brainlib_default_path ' + JSON.stringify([r.df, r.dfSent, r.nd]).slice(0, 900));
+  ok(r.un && r.un.includes('本來就是這個庫，沒有改') && !r.un.includes('已換成這個庫') && JSON.stringify(r.unSent) === JSON.stringify(['brain_lib_status {}', 'brain_lib_use {"path":"/Users/x/Notes"}']), 'reason: r41_brainlib_unchanged ' + JSON.stringify([r.un, r.unSent]).slice(0, 700));
+  ok(r.pw && r.pw.includes('<p class="bl-line bl-dim">會問登入密碼</p>') && !r.pw.includes('data-bl="create" disabled') && r.nn.includes('data-bl="create" disabled') && r.nn.includes('<p class="bl-line bl-dim">這台沒有本人確認方式</p>'),
+    'reason: r41_brainlib_confirm_words ' + JSON.stringify([r.pw, r.nn]).slice(0, 900));
+  { const P4 = /const PLG_PERM_4 = \{[\s\S]*?\n  \};/.exec(fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8')); const T4 = P4 ? vm.runInNewContext('(' + P4[0].slice(P4[0].indexOf('{'), -1) + ')') : {};
+    ok(['zh-TW', 'en', 'ja', 'ko'].every((L) => T4[L] && T4[L]['files.read.home'] && T4[L]['library.set']) && T4['zh-TW']['files.read.home'] === '讀你的個人資料夾(只讀)' && T4['zh-TW']['library.set'] === '改第二大腦用哪個庫(要本人確認)', 'reason: r41_plugin_perm_words_brainlib'); }
   { const W2 = reg && reg._t.W, C5 = ['library_path_link', 'library_is_home', 'library_outside_home', 'library_protected', 'library_exists'];
     ok(C5.every((c) => W2[c] && ['zh-TW', 'en', 'ja', 'ko'].every((L) => W2[c][L] && W2[c][L].length > 10)) && C5.every((c) => bl.includes("'" + c + "'"))
       && r.ex.includes('這個位置已經有東西，新開不會蓋過去;要用現有的請改按「用這個」。') && r.ex.includes('data-bl="useit"') && r.exSent.includes('brain_lib_use {"path":"~/Ez2/Vault"}') && r.exUsed.includes('· 7 個大腦') && !r.exUsed.includes('data-bl="useit"')
