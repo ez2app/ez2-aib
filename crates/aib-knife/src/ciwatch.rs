@@ -84,8 +84,12 @@ fn clean(line: &str) -> Option<(&str, String)> {
 /// how many lines of a test's own output follow (they are not this run's knife lines).
 fn tail_len(t: &str) -> Option<usize> {
     let inner = t.strip_prefix("--- ")?.strip_suffix(" lines ---")?;
-    let (_, n) = inner.rsplit_once(" tail ")?;
-    n.parse().ok()
+    let (head, n) = inner.rsplit_once(' ')?;
+    if head == "tail" || head.ends_with(" tail") {
+        n.parse().ok()
+    } else {
+        None
+    }
 }
 
 /// The first test in `failed=["a::b", …]`, after its last `::`.
@@ -194,7 +198,10 @@ pub fn parse_log(log: &str) -> JobKnives {
         } else if let Some(rest) = t
             .strip_prefix("KNIVES-COUNT-BAD ")
             .map(|r| ("COUNT-BAD", r))
-            .or_else(|| t.strip_prefix("KNIVES-HEADER-BAD ").map(|r| ("HEADER-BAD", r)))
+            .or_else(|| {
+                t.strip_prefix("KNIVES-HEADER-BAD ")
+                    .map(|r| ("HEADER-BAD", r))
+            })
         {
             let (tag, rest) = rest;
             let (file, what) = rest.split_once(": ").unwrap_or((rest, ""));
@@ -388,7 +395,9 @@ pub fn list_jobs(gh: &dyn Gh, repo: &str, run: u64) -> Result<Vec<Job>, String> 
             break;
         }
     }
-    Err(format!("run {run}: fewer jobs came back than GitHub counts"))
+    Err(format!(
+        "run {run}: fewer jobs came back than GitHub counts"
+    ))
 }
 
 /// How one job stands after this look.
@@ -474,7 +483,9 @@ pub fn minutes_since(start: &str, now: u64) -> Option<u64> {
     let (d, t) = start.strip_suffix('Z')?.split_once('T')?;
     let mut dp = d.split('-').map(|x| x.parse::<i64>().ok());
     let (y, m, dd) = (dp.next()??, dp.next()??, dp.next()??);
-    let mut tp = t.split(':').map(|x| x.split('.').next()?.parse::<i64>().ok());
+    let mut tp = t
+        .split(':')
+        .map(|x| x.split('.').next()?.parse::<i64>().ok());
     let (h, mi, s) = (tp.next()??, tp.next()??, tp.next()??);
     // days from 1970-01-01 (civil to days, H. Hinnant)
     let y2 = if m <= 2 { y - 1 } else { y };
@@ -563,10 +574,9 @@ pub fn line_of_test(script_text: &str, test: &str) -> Option<u64> {
     let hits: Vec<u64> = crate::read_sh::parse_sh(script_text)
         .into_iter()
         .filter_map(|i| match i {
-            crate::read_sh::ShItem::Knife(k) if k.expect_fail == test => k
-                .name
-                .rsplit_once("@L")
-                .and_then(|(_, l)| l.parse().ok()),
+            crate::read_sh::ShItem::Knife(k) if k.expect_fail == test => {
+                k.name.rsplit_once("@L").and_then(|(_, l)| l.parse().ok())
+            }
             _ => None,
         })
         .collect();
@@ -701,14 +711,17 @@ mod tests {
             kind: "MISSES".into(),
             ..r.clone()
         };
-        assert!(red_line(&t, sha, Some(9)).ends_with(" k.sh L9"));
+        assert!(red_line(&t, sha, Some(9)).ends_with("/k.sh L9"));
         assert!(red_line(&t, sha, None).contains("對不到唯一一把"));
         let s = Red {
             knife: String::new(),
             kind: "timeout".into(),
             ..r
         };
-        assert_eq!(red_line(&s, sha, None), "   RED crates/a/knives/k.sh timeout");
+        assert_eq!(
+            red_line(&s, sha, None),
+            "   RED crates/a/knives/k.sh timeout"
+        );
         // a knife.py test name is found in its script only when one knife has it
         let sh = "#!/usr/bin/env bash\nset -euo pipefail\npython3 -I scripts/knife.py a.rs 'x' 'y' --expect-fail one_t -- cargo test one_t\npython3 -I scripts/knife.py a.rs 'p' 'q' --expect-fail two_t -- cargo test two_t\npython3 -I scripts/knife.py a.rs 'r' 's' --expect-fail two_t -- cargo test two_t\n";
         assert_eq!(line_of_test(sh, "one_t"), Some(3));
@@ -755,7 +768,10 @@ mod tests {
         let skipped = (job("skipped", "completed"), Seen::Skipped);
         assert_eq!(exit_code(&[green, skipped]), 0);
         // 2026-12-15T21:00:00Z is 1_797_368_400 s after the epoch
-        assert_eq!(minutes_since("2026-12-15T21:00:00Z", 1_797_368_400 + 23 * 60), Some(23));
+        assert_eq!(
+            minutes_since("2026-12-15T21:00:00Z", 1_797_368_400 + 23 * 60),
+            Some(23)
+        );
         assert_eq!(
             job_line(&running.0, &running.1, 1_797_368_400 + 23 * 60),
             "🟡 j   進行中 23m"
@@ -797,24 +813,42 @@ mod tests {
         let c = Some(dir.path());
         assert_eq!(see_job(&gh, "o/r", &job, c), Seen::Running);
         assert_eq!(gh.logs.get(), 0, "running: no log read");
-        assert!(!cache_path(dir.path(), "o/r", 7, 1).exists(), "running: nothing kept");
+        assert!(
+            !cache_path(dir.path(), "o/r", 7, 1).exists(),
+            "running: nothing kept"
+        );
 
         job.status = "completed".into();
         job.conclusion = "success".into();
         let first = see_job(&gh, "o/r", &job, c);
-        assert!(matches!(&first, Seen::Done { cached: false, knives } if knives.bit == 1), "{first:?}");
+        assert!(
+            matches!(&first, Seen::Done { cached: false, knives } if knives.bit == 1),
+            "{first:?}"
+        );
         let second = see_job(&gh, "o/r", &job, c);
-        assert!(matches!(&second, Seen::Done { cached: true, knives } if knives.bit == 1), "{second:?}");
+        assert!(
+            matches!(&second, Seen::Done { cached: true, knives } if knives.bit == 1),
+            "{second:?}"
+        );
         assert_eq!(gh.logs.get(), 1, "the same job and attempt: one download");
 
         job.attempt = 2;
-        assert!(matches!(see_job(&gh, "o/r", &job, c), Seen::Done { cached: false, .. }));
+        assert!(matches!(
+            see_job(&gh, "o/r", &job, c),
+            Seen::Done { cached: false, .. }
+        ));
         assert_eq!(gh.logs.get(), 2, "another attempt is read again");
 
         std::fs::write(cache_path(dir.path(), "o/r", 7, 2), "{\"v\":1,").expect("spoil");
-        assert!(matches!(see_job(&gh, "o/r", &job, c), Seen::Done { cached: false, .. }));
+        assert!(matches!(
+            see_job(&gh, "o/r", &job, c),
+            Seen::Done { cached: false, .. }
+        ));
         assert_eq!(gh.logs.get(), 3, "a spoilt cache file is read again");
-        assert!(matches!(see_job(&gh, "o/r", &job, c), Seen::Done { cached: true, .. }));
+        assert!(matches!(
+            see_job(&gh, "o/r", &job, c),
+            Seen::Done { cached: true, .. }
+        ));
 
         job.conclusion = "skipped".into();
         assert_eq!(see_job(&gh, "o/r", &job, c), Seen::Skipped);

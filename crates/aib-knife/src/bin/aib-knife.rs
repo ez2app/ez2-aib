@@ -457,18 +457,30 @@ fn ci_watch_cmd(args: &[String]) -> ExitCode {
     let want = match want {
         Some(w) => w,
         None => {
-            let git = ["-C".to_owned(), repo.display().to_string(), "rev-parse".to_owned(), "--abbrev-ref".to_owned(), "HEAD".to_owned()];
+            let git = [
+                "-C".to_owned(),
+                repo.display().to_string(),
+                "rev-parse".to_owned(),
+                "--abbrev-ref".to_owned(),
+                "HEAD".to_owned(),
+            ];
             match aib_ghread::run_fixed("git", &git, aib_ghread::CALL_TIMEOUT) {
                 Ok(b) => {
                     let b = String::from_utf8_lossy(&b).trim().to_owned();
                     if b.is_empty() || b == "HEAD" {
-                        println!("讀不到:{} 沒有在一個分支上(detached),請給 --run / --pr / --branch", repo.display());
+                        println!(
+                            "讀不到:{} 沒有在一個分支上(detached),請給 --run / --pr / --branch",
+                            repo.display()
+                        );
                         return ExitCode::from(2);
                     }
                     Want::Branch(b)
                 }
                 Err(e) => {
-                    println!("讀不到:{} 的分支:{e};請給 --run / --pr / --branch", repo.display());
+                    println!(
+                        "讀不到:{} 的分支:{e};請給 --run / --pr / --branch",
+                        repo.display()
+                    );
                     return ExitCode::from(2);
                 }
             }
@@ -483,7 +495,10 @@ fn ci_watch_cmd(args: &[String]) -> ExitCode {
         }
     };
     let sha10 = run.sha.get(..10).unwrap_or(&run.sha).to_owned();
-    println!("讀的是 run {}({}@{},{})", run.id, run.branch, sha10, run.started);
+    println!(
+        "讀的是 run {}({}@{},{})",
+        run.id, run.branch, sha10, run.started
+    );
     let jobs = match list_jobs(&gh, &slug, run.id) {
         Ok(j) => j,
         Err(e) => {
@@ -505,7 +520,12 @@ fn ci_watch_cmd(args: &[String]) -> ExitCode {
                 let need = r.line().is_none() && !r.knife.is_empty() && r.script != "?";
                 let line = if need {
                     let text = scripts.entry(r.script.clone()).or_insert_with(|| {
-                        let a = ["-C".to_owned(), repo.display().to_string(), "show".to_owned(), format!("{}:{}", run.sha, r.script)];
+                        let a = [
+                            "-C".to_owned(),
+                            repo.display().to_string(),
+                            "show".to_owned(),
+                            format!("{}:{}", run.sha, r.script),
+                        ];
                         aib_ghread::run_fixed("git", &a, aib_ghread::CALL_TIMEOUT)
                             .ok()
                             .map(|b| String::from_utf8_lossy(&b).into_owned())
