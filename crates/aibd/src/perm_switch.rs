@@ -326,6 +326,16 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
             "the seat is in a turn now; switch its permissions when the turn is over",
         );
     }
+    // afb95 r41 M2 (DNW30): held from here through its restart, so no other start (a page's
+    // 重開, a relay, a clear, aibd's own start) comes between the stop and the restart with the
+    // mode as it was: a lowering never leaves a session running above it
+    let Some(_held) = crate::revive::hold(&seat_id) else {
+        return refuse(
+            StatusCode::CONFLICT,
+            "seat_restarting",
+            "the seat is being started or cleared now; switch its permissions when that is done",
+        );
+    };
     // said before anyone is asked: a mode the page could not open a seat in on this machine
     // (seat_input's page open: safe always, work in a preview, the rest with the dgrs switch)
     if to != mode
@@ -509,7 +519,7 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     }
     said(&st, &seat_id, "restarting", json!({})).await;
     let by_json = json!({"page": "built_in", "perm_switch": to});
-    match crate::revive::restart(&st, &seat_id, by_json).await {
+    match crate::revive::restart_held(&st, &seat_id, by_json).await {
         Ok(session_id) => {
             said(&st, &seat_id, "done", json!({"session_id": session_id})).await;
             Json(json!({"seat_id": seat_id, "mode": to, "items": items_out,
@@ -845,5 +855,42 @@ mod tests {
         let mut bad = ok.clone();
         bad["ticket"] = json!(5);
         assert!(fields(&bad).is_none(), "reason: ticket_not_text");
+    }
+
+    /// afb95 r41 M2 (DNW30): a switch holds the seat from before its stop through the mode it
+    /// writes to its own restart, with the hold every other start takes ([`crate::revive::hold`]:
+    /// a page's 重開, a clear, a relay, aibd's own start): none starts the seat in between with
+    /// the mode as it was, so a lowering never leaves a session running above it.
+    #[test]
+    fn a_switch_holds_the_seat_from_its_stop_through_its_restart() {
+        let me = include_str!("perm_switch.rs");
+        let act = &me[me.find("pub async fn act(").unwrap()..];
+        let act = &act[..act.find("\n}\n").unwrap()];
+        let held = act
+            .find("let Some(_held) = crate::revive::hold(&seat_id) else {")
+            .expect("reason: switch_not_held");
+        let stop = act
+            .find("s.stop(&id, crate::sessions::DEFAULT_GRACE)")
+            .unwrap();
+        let write = act.find(".set_mode(&id, &t2, &m, &ev, &at)").unwrap();
+        let start = act
+            .find("crate::revive::restart_held(&st, &seat_id, by_json)")
+            .expect("reason: restart_not_under_the_hold");
+        assert!(held < stop, "reason: held_after_the_stop");
+        assert!(
+            stop < write && write < start,
+            "reason: written_outside_the_hold"
+        );
+        assert!(
+            !act.contains("crate::revive::restart("),
+            "reason: restart_not_under_the_hold"
+        );
+        let held = crate::revive::hold("seat_t_switch_held").expect("free");
+        assert!(
+            crate::revive::hold("seat_t_switch_held").is_none(),
+            "reason: a_second_start_gets_in"
+        );
+        drop(held);
+        assert!(crate::revive::hold("seat_t_switch_held").is_some());
     }
 }

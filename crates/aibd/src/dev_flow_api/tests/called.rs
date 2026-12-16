@@ -1614,17 +1614,60 @@ fn the_seat_that_handed_it_in_waits_for_its_review() {
     );
 }
 
-// DNW30 (aeb5c L5) a seat's mode is written when the seat is made and changed by nothing: no act
-// of it has to be followed
+// DNW30 (aeb5c L5; r41 9ad07 / afb95 M2 12-17) a seat's mode is written when the seat is made
+// and changed only by the permission switch: Store::set_mode, its one compare-and-set UPDATE,
+// called from perm_switch (an approved switch, its way back) and perm_apply (a raise past its
+// time, the lowest after a conflict) and from no other file of any crate. A switch stops the seat,
+// writes, and starts it again holding it all the while (revive::hold, which aibd's own start, the
+// page's 重開, a clear and a relay take too); the rest is written while it does not run, before
+// its start. So a running seat runs the mode it was started with, and no act of it has to be
+// followed: every reader of the mode reads seat_meta when it decides (each checked, 18992
+// MODE-READERS-r41 12-17) and no flow table keeps a seat's mode.
 #[test]
-fn a_seats_mode_never_changes() {
+fn a_seats_mode_is_changed_only_by_the_permission_switch() {
     let src = include_str!("../../../../aib-store/src/seat_meta.rs");
-    let sets = src
+    let sets: Vec<&str> = src
         .lines()
-        .filter(|l| l.contains("UPDATE seat_meta SET") && l.contains("mode ="));
+        .filter(|l| l.contains("UPDATE seat_meta SET") && l.contains("mode ="))
+        .collect();
     assert_eq!(
-        sets.count(),
-        0,
+        sets,
+        vec![
+            "                \"UPDATE seat_meta SET mode = ?2, updated_at = ?4 WHERE seat_id = ?1 AND mode = ?3\","
+        ],
+        "reason: a_mode_is_changed_and_nobody_looks"
+    );
+    // who calls it, anywhere in the workspace: the two permission files only (tests' own
+    // sources left out; afb95 r41 M2: one more caller in any crate is red)
+    let needle = [".set", "_mode("].concat();
+    let root = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
+    let mut callers = Vec::new();
+    let mut dirs = vec![root.clone()];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if p.is_dir() {
+                if !matches!(name, "tests" | "target" | "knives" | "node_modules") {
+                    dirs.push(p);
+                }
+            } else if name.ends_with(".rs")
+                && std::fs::read_to_string(&p)
+                    .unwrap_or_default()
+                    .contains(&needle)
+            {
+                let rel = p.strip_prefix(&root).unwrap_or(p.as_path());
+                callers.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    callers.sort();
+    assert_eq!(
+        callers,
+        vec![
+            "aibd/src/perm_apply.rs".to_owned(),
+            "aibd/src/perm_switch.rs".to_owned()
+        ],
         "reason: a_mode_is_changed_and_nobody_looks"
     );
 }

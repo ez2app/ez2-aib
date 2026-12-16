@@ -48,6 +48,9 @@ pub enum Skip {
     /// Nor is a seat whose record or mode is not read, or whose mode aibd does not know: what
     /// cannot be told from a host seat waits as one (3e53b 11-29 L1).
     ModeUnknownWaits,
+    /// Another start holds the seat now ([`hold`]: a restart, a clear, a relay or a permission
+    /// switch, which starts it itself): aibd's own start leaves it to that one.
+    Held,
 }
 
 impl Skip {
@@ -65,6 +68,7 @@ impl Skip {
             Skip::Folder => "folder_refused",
             Skip::HostWaits => "host_seat_waits_for_owner",
             Skip::ModeUnknownWaits => "seat_mode_unknown_waits",
+            Skip::Held => "seat_held_by_another_start",
         }
     }
 }
@@ -463,7 +467,12 @@ pub async fn after_start(st: AppState) -> usize {
             Ok(()) => match waits_for_owner(meta.as_ref()) {
                 Some(why) => Err(why),
                 // asked once more when the record is read again (a waiting change rewrites it)
-                None => rejoin_with(&st, &seat, meta, None, true).await,
+                // held while it starts (afb95 r41 M2): a permission switch's stop and
+                // write never fall between this read and this start
+                None => match hold(&seat.seat_id) {
+                    Some(_held) => rejoin_with(&st, &seat, meta, None, true).await,
+                    None => Err(Skip::Held),
+                },
             },
             Err(why) => Err(why),
         };
@@ -557,6 +566,17 @@ pub async fn restart(
     let Some(_held) = hold(seat_id) else {
         return Err(NotRestarted::Running);
     };
+    restart_held(st, seat_id, by).await
+}
+
+/// [`restart`] for a caller that holds the seat already ([`hold`]): perm_switch holds it from
+/// the stop through the mode it writes to this start (afb95 r41 M2), so no other start comes
+/// in between with the mode as it was.
+pub async fn restart_held(
+    st: &AppState,
+    seat_id: &str,
+    by: serde_json::Value,
+) -> Result<String, NotRestarted> {
     let session_id = restart_once(st, seat_id).await?;
     // AI Dev Flow (甲段其餘 §B): the person called it back; a task waiting for that gets the note
     crate::dev_flow_resume::called_back(st, seat_id).await;
@@ -985,6 +1005,36 @@ mod tests {
     /// f163c REVIEW-papply M2 (c2f0b P9): every start of an opened seat goes through
     /// rejoin_with — aibd's rejoin, the page's 重開 (and 換模型, which restarts), 清對話 — and
     /// rejoin_with takes the waiting change before it splits by brand.
+    /// afb95 r41 M2 (DNW30): aibd's own start holds each seat while it reads and starts it, and
+    /// leaves one another start holds (a permission switch starts it itself); [`restart`] is
+    /// its hold and [`restart_held`], which the switch calls under its own.
+    #[test]
+    fn aibd_own_start_leaves_a_held_seat_to_its_holder() {
+        let me = include_str!("revive.rs");
+        let body = |name: &str| {
+            let at = me.find(name).unwrap();
+            let end = me[at..].find("\n}\n").unwrap();
+            &me[at..at + end]
+        };
+        let own = body("pub async fn after_start(");
+        let held = own
+            .find("None => match hold(&seat.seat_id) {")
+            .expect("reason: own_start_not_held");
+        let start = own
+            .find("Some(_held) => rejoin_with(&st, &seat, meta, None, true).await,")
+            .expect("reason: own_start_not_held");
+        assert!(held < start, "reason: own_start_not_held");
+        assert!(
+            own.contains("None => Err(Skip::Held),"),
+            "reason: a_held_seat_started_twice"
+        );
+        assert_eq!(Skip::Held.as_str(), "seat_held_by_another_start");
+        let restart = body("pub async fn restart(");
+        assert!(restart.contains("let Some(_held) = hold(seat_id) else {"));
+        assert!(restart.contains("restart_held(st, seat_id, by).await"));
+        assert!(body("pub async fn restart_held(").contains("restart_once(st, seat_id).await?"));
+    }
+
     #[test]
     fn every_start_takes_the_waiting_change() {
         let me = include_str!("revive.rs");
