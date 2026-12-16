@@ -709,8 +709,6 @@ w $'${!def && got.includes(o) ? \' data-no-t\' : \'\'}' $'${!def && got.includes
 k r40-i18n.js ',.gz-mtx,.nwho,' ',.gz-mtx,'
 # RS351 「N 分前」沒有句型(待決卡的時間照中文;r41_dq_words)
 k r40-i18n.js "['{n} 分前', ['{n} min ago'" "['{n} 分前了', ['{n} min ago'"
-# RS352 沒掛四語表的 r40 框(Ez2 框)也照 <html lang>(那框一直是中文,英文瀏覽器的人看到中文;r41_dq_asklang_r40)
-w "=== 'r40' && typeof r40i18n === 'object') {" "=== 'r40') {"
 # RS370 外框還沒載時讀到的語系不記下來(重開頁回到中文;r41_lang_applied_after_shell)
 k r40-data.js "{ LANG.want = L; return; }" "{ return; }"
 # RS371 外框載好後不套記下的語系(r41_lang_applied_after_shell)
@@ -761,6 +759,12 @@ k r40-acct.js "const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, lab
 w "const acctLabel = (a) => (a && a.label_kind === 'default' ? ACCT_MAIN[askLang()] || a.label : a && a.label);" "const acctLabel = (a) => (a && a.label);"
 # RS366 接力卡標題照 label 原字(預設名不換;r42_ws_acct_label_kind)
 w '${esc(acctLabel(nextAcct) || nextDisp)}</div>' '${esc(nextAcct.label || nextDisp)}</div>'
+# RS374 AI 狀態「等你決定 …」沒有句型(左欄、下方格子英文下照中文;r42_i18n_states)
+k r40-i18n.js "['等你決定 {x}', ['Waiting for you {x}'" "['等你決定了 {x}', ['Waiting for you {x}'"
+# RS375 答題後「已回答」不在表裡(r42_i18n_states)
+k r40-i18n.js "    '已回答': ['Answered'," "    '已回答了': ['Answered',"
+# RS376 Ez2 框換了語言不叫 ws.js 重畫(開著的整頁要重開才換字;r42_ez_frame_lang)
+k r40-ez.js "if (h.lang !== c) { h.lang = c; if (typeof window.__wsRender === 'function') window.__wsRender(); } };" "if (h.lang !== c) { h.lang = c; } };"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

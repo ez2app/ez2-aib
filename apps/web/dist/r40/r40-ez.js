@@ -15,7 +15,7 @@
   // (這一框沒掛 r40-i18n;字是 ws.js 自己的四語表)。讀不到外框就不標,ws.js 照舊讀 aib.ws.lang / 瀏覽器語言
   if (P) {
     const h = document.documentElement, lgOk = (c) => (/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(c) ? c : 'zh-TW');
-    const lgTake = () => { const c = lgOk(String(P.document.documentElement.lang || '')); if (h.lang !== c) h.lang = c; };
+    const lgTake = () => { const c = lgOk(String(P.document.documentElement.lang || '')); if (h.lang !== c) { h.lang = c; if (typeof window.__wsRender === 'function') window.__wsRender(); } }; // 換了就叫 ws.js 重畫(開著的整頁不用重開)
     h.setAttribute('data-lg-r40', ''); lgTake();
     if (typeof MutationObserver === 'function') new MutationObserver(lgTake).observe(P.document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   }

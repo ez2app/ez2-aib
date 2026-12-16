@@ -15292,9 +15292,9 @@ lateChecks.push((async () => {
     { const ez = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-ez.js'), 'utf8'); let obs = null;
       const ph = { lang: 'en', dataset: {} }, h = { lang: 'zh-TW', dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
       const win = { document: { documentElement: ph } }, box = vm.createContext({ document: { documentElement: h, head: { append() {} }, createElement: () => ({}), getElementById: () => null, querySelectorAll: () => [] }, localStorage: { setItem() {} }, addEventListener() {}, MutationObserver: function (cb) { this.observe = (n, o) => { obs = [cb, n, o]; }; }, location: { origin: 'x' }, setTimeout, clearTimeout });
-      box.window = box; box.parent = win; box.window.parent = win; vm.runInContext(ez, box);
-      const first = [h.lang, 'data-lg-r40' in h.attrs]; ph.lang = 'ko'; obs && obs[0](); const second = h.lang; ph.lang = 'x:克林貢語'; obs && obs[0]();
-      ok(first.join() === 'en,true' && second === 'ko' && h.lang === 'zh-TW' && obs && obs[1] === ph && obs[2].attributeFilter.join() === 'lang', 'reason: r42_ez_frame_lang ' + JSON.stringify([first, second, h.lang])); }
+      let rr = 0; box.window = box; box.parent = win; box.window.parent = win; vm.runInContext(ez, box); box.__wsRender = () => { rr++; };
+      const first = [h.lang, 'data-lg-r40' in h.attrs]; ph.lang = 'ko'; obs && obs[0](); const second = h.lang; obs && obs[0](); const rr1 = rr; ph.lang = 'x:克林貢語'; obs && obs[0]();
+      ok(first.join() === 'en,true' && second === 'ko' && h.lang === 'zh-TW' && obs && obs[1] === ph && obs[2].attributeFilter.join() === 'lang' && rr1 === 1 && rr === 2, 'reason: r42_ez_frame_lang ' + JSON.stringify([first, second, h.lang, rr1, rr])); } // 換了才叫 ws.js 重畫(ko 一次、同一語不叫、x:→zh-TW 一次)
     const db = W.slice(W.indexOf('  function decideBox(s) {'), W.indexOf('  async function answer(seat, card, text) {'));
     ok(/data-pick="\$\{esc\(o\)\}"[^>]*\$\{!def && got\.includes\(o\) \? ' data-no-t' : ''\}/.test(db), 'reason: r41_dq_seat_options_kept');
     const nw = E.el('設定', { sel: ['.nwho'] }); E.X._pass(nw.firstChild, 0);
@@ -15303,6 +15303,9 @@ lateChecks.push((async () => {
   { const lb = E.el('關掉', { sel: ['[data-lbfx2]'] }), lb2 = E.el('關掉'); [lb, lb2].forEach((x) => E.X._doText(x.firstChild, 0));
     const got = [t('收起主機'), t('收起SKILL'), t('清理空間(內建)'), t('主機(整頁)'), t('預設 20'), t('一起開啟 3 位'), t('字的大小:這個功能還沒接上'), t('AIB2整合統籌 · 閒置中 · Click to open'), t('甲乙 · 丙丁'), t('本機 · 閒置中 · Click to open'), t('深色 · 淺色'), mk('ja').X.t('+ 新增技能'), mk('ko').X.t('深色'), lb.firstChild.nodeValue, lb2.firstChild.nodeValue];
     ok(JSON.stringify(got) === JSON.stringify(['Collapse Hosts', 'Collapse SKILL', 'Free up space (built-in)', 'Hosts (full page)', 'Default 20', 'Open 3 together', 'Text size: not connected yet', 'AIB2整合統籌 · Idle · Click to open', '甲乙 · 丙丁', '本機 · Idle · Click to open', '深色 · Light', '+ スキルを追加', '어둡게', 'Close', '關掉']), 'reason: r41_i18n_p3_panels ' + JSON.stringify(got)); }
+  // r42(r41 真 build 實走):AI 的狀態字(左欄「等你決定 · 模型」、下方格子「等你決定 4」)與答題後的提示
+  { const got = [t('等你決定 · claude-opus-5-5'), t('等你決定 4'), t('寫程式'), t('等別席 2'), t('已回答'), t('已經答過了'), mk('ja').X.t('審核中 · x'), mk('ko').X.t('等你決定 3')];
+    ok(JSON.stringify(got) === JSON.stringify(['Waiting for you · claude-opus-5-5', 'Waiting for you 4', 'Coding', 'Waiting for another seat 2', 'Answered', 'Already answered', 'レビュー中 · x', '결정 대기 3']), 'reason: r42_i18n_states ' + JSON.stringify(got)); }
   // 效能:中文時不掛觀察器(只看 lang);換成 en 才掛、同一幀合併(requestAnimationFrame)一次做;換回中文拔掉
   { const obs = [], rafs = []; let dis = 0;
     const NP = {}; Object.defineProperty(NP, 'textContent', { configurable: true, get() { return ''; }, set() {} });
