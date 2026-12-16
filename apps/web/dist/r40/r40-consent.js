@@ -1,0 +1,222 @@
+// r40 簽核單全文(b58db 12-16;9ad07 定「甲」):Andy 按指紋之前,頁面先把等著簽的單列出來 —— 名稱、目的、HOST、檢查 / 彩排收據、整張單的全文,
+//   加上 sha256 前 16 碼(跟系統指紋視窗那一行對)。指紋視窗是系統的,放不下全文也不能捲,所以全文在這裡看。
+// 讀 GET /api/v1/consent/pending(18992 cfd02286d;只給確認過的本機頁,其他 403)。只讀:這頁不核准、不改任何狀態,也不寫瀏覽器儲存。
+//   aibd 沒有這條(404)= 舊版,不畫,登記 R40_TODO consent.pending;403 = 不是本機頁,不畫。
+// 不定時讀(R2 / R13,ADR 0005 / 0006;9ad07 12-16):載入讀一次;之後只在事件串流來了 consent.pending / consent.done 才再讀;
+//   分頁回到前景補讀一次。串流斷了才退避重連(重連後也補讀一次)。
+// 畫法:document.body 底下自己一塊 #r40cs,資料沒變不重畫,只換這一塊;放在頂列底下、底列上面,不蓋住能按的東西;畫面鎖住(#app inert)時整塊收掉。
+(function () {
+  'use strict';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // 看不見的字(方向控制、零寬、其他控制字元)照原樣藏著會騙人:換成看得見的 ⟦U+XXXX⟧(\n \t 保留)
+  const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\ufff9-\ufffb]/g;
+  const show = (s) => esc(s).replace(HIDDEN, (c) => `<mark class="r40cs-hid" title="看不見的字">⟦U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟧</mark>`);
+  const URL_ = '/api/v1/consent/pending';
+  const STREAM = '/api/v1/events/stream?cursor=9007199254740991&types=consent.pending,consent.done';
+  const EV = ['consent.pending', 'consent.done'];
+  const LONG_LINES = 12, LONG_CHARS = 1200;
+  // 指紋視窗的上限(001c4 b01adc7447:超過就整張拒收):名稱 60、目的 80、HOST 那一行 80(字數照字算)
+  const MAX = { name: 60, purpose: 80, hosts: 80 };
+  const len = (s) => [...String(s == null ? '' : s)].length;
+  const W = {
+    title: '等你按指紋的單', hint: '按指紋之前:先對 sha256 前 16 碼,跟系統指紋視窗寫的一樣才按;不一樣,或不是你在等的單,就在指紋視窗按取消。這一頁不能核准,只給你看全文。',
+    more: (n) => `另外還有 ${n} 張沒列出來(一次最多列 20 張)`,
+    sha: 'sha256 前 16', shaFull: '完整 sha256', shaBad: 'sha256 格式不對:別按指紋,在指紋視窗按取消。',
+    stage: { queued: '排隊中', deciding: '指紋視窗開著,或正在跑' },
+    kind: { sign_script: '簽核單', aib: 'AIB 的動作', claude_plugin: 'Claude 外掛', shared_program: '共用程式' },
+    seat: '誰送的', summary: '送件說明(送件的席自己寫的)',
+    purpose: '目的(單子自己寫的)', hosts: 'HOST(單子寫的)', noHosts: '單子沒寫 HOST=',
+    lint: '檢查', lintOk: '檢查通過', lintBad: '檢查沒過', lintNone: '沒能檢查', lintMore: (n) => `還有 ${n} 條沒列出來`,
+    acked: '送件的席事先確認過的', ackedMore: (n) => `還有 ${n} 條`, line: (n) => `第 ${n} 行`,
+    reh: '彩排', noReh: '沒有彩排紀錄', rehEnv: '在哪裡彩排', rehRc: '收據',
+    full: '全文', open: (n) => `展開全文(共 ${n} 行)`,
+    why: {
+      not_sign: '這不是簽核單', sign_unreadable: '讀不到這張簽核單', lint_ack_code: '事先確認的代碼對不上',
+      not_utf8: '全文不是 UTF-8 文字,這裡顯示不出來', unreadable: '讀不到這張單的檔案',
+    },
+    whyTail: '別按指紋,在指紋視窗按取消。', noText: '讀不到全文',
+    tooLong: { name: '名稱超過 60 字', purpose: '目的超過 80 字', hosts: 'HOST 那一行超過 80 字' },
+    tooLongTail: ',指紋視窗會拒收,請送件的席改短。',
+    hide: '收起', showN: (n) => `${n} 張單等你按指紋`,
+  };
+  const ST = { get: null, sse: null, last: '', list: [], more: 0, off: false, small: false, open: new Set(), busy: false, again: false, ctl: null, gen: 0, back: 0 };
+
+  const box = () => {
+    let b = document.getElementById('r40cs');
+    if (!b) { b = document.createElement('div'); b.id = 'r40cs'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', W.title); document.body.append(b); }
+    return b;
+  };
+  const locked = () => { const a = document.getElementById('app'); return !!(a && a.inert); };
+  const isSha = (s) => typeof s === 'string' && /^[0-9a-f]{64}$/i.test(s);
+  const lines = (t) => String(t).split('\n').length;
+  const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+
+  // 欄位不認得時的通用畫法(字串 / 陣列 / 物件的每一欄)
+  function val(v) {
+    if (v == null) return '';
+    if (typeof v === 'string') return `<span>${show(v)}</span>`;
+    if (typeof v === 'number' || typeof v === 'boolean') return `<span>${esc(String(v))}</span>`;
+    const row = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).map((k) => `<b>${show(k)}</b>:${val(x[k])}`).join(' · ') : val(x));
+    if (Array.isArray(v)) return v.length ? `<ul>${v.map((x) => `<li>${row(x)}</li>`).join('')}</ul>` : '';
+    if (typeof v === 'object') return `<ul>${Object.keys(v).map((k) => `<li><b>${show(k)}</b>:${val(v[k])}</li>`).join('')}</ul>`;
+    return '';
+  }
+  // 一條檢查發現 {rule, line, state, msg}:「第 N 行 · rule · msg(state)」
+  const finding = (f) => {
+    if (!f || typeof f !== 'object') return `<li>${val(f)}</li>`;
+    const a = [];
+    if (Number.isFinite(f.line)) a.push(esc(W.line(f.line)));
+    if (f.rule != null) a.push(`<code>${show(f.rule)}</code>`);
+    if (f.msg != null) a.push(show(f.msg));
+    if (f.state != null) a.push(`<small>${show(f.state)}</small>`);
+    return `<li>${a.join(' · ')}</li>`;
+  };
+  function lintHtml(l) {
+    if (!l || typeof l !== 'object') return `<dd class="dim">${esc(W.lintNone)}</dd>`;
+    const fs = Array.isArray(l.findings) ? l.findings : [], ak = Array.isArray(l.acked) ? l.acked : [];
+    const head = l.ok === true ? `<span class="r40cs-ok">${esc(W.lintOk)}</span>` : `<span class="r40cs-lint">${esc(W.lintBad)}</span>`;
+    const list = fs.length ? `<ul class="r40cs-lint">${fs.map(finding).join('')}</ul>` : '';
+    const more = num(l.findings_more) ? `<p class="r40cs-lint">${esc(W.lintMore(l.findings_more))}</p>` : '';
+    const acked = ak.length || num(l.acked_more) ? `<div class="r40cs-acked"><span>${esc(W.acked)}</span><ul>${ak.map(finding).join('')}</ul>${num(l.acked_more) ? `<p>${esc(W.ackedMore(l.acked_more))}</p>` : ''}</div>` : '';
+    return `<dd>${head}${list}${more}${acked}</dd>`;
+  }
+  function rehHtml(r) {
+    if (!r || typeof r !== 'object') return `<dd class="dim">${esc(W.noReh)}</dd>`;
+    const known = r.env != null || r.receipt != null;
+    if (!known) return `<dd>${val(r)}</dd>`;
+    return `<dd><ul class="r40cs-hosts">${r.env != null ? `<li>${esc(W.rehEnv)}:${show(r.env)}</li>` : ''}${r.receipt != null ? `<li>${esc(W.rehRc)}:<code>${show(r.receipt)}</code></li>` : ''}</ul></dd>`;
+  }
+
+  function one(p) {
+    const id = String(p.id == null ? '' : p.id);
+    const why = typeof p.why === 'string' && p.why ? p.why : '';
+    const sha = isSha(p.sha256) ? p.sha256.toLowerCase() : '';
+    // sha256 是 aibd 讀檔算的(不從全文裡抓);讀不到 / 不是簽核單時是 null,那時只寫原因,不另畫 sha 的紅字
+    const head = sha
+      ? `<p class="r40cs-sha"><span>${esc(W.sha)}</span><b class="num">${esc(sha.slice(0, 16))}</b></p><p class="r40cs-shaf dim"><span>${esc(W.shaFull)}</span> <code>${esc(sha)}</code></p>`
+      : (p.sha256 == null && why ? '' : `<p class="r40cs-bad" role="alert">${esc(W.shaBad)}</p>`);
+    const whyP = why ? `<p class="r40cs-bad" role="alert">${esc(W.why[why] || W.noText)}。${esc(W.whyTail)}</p>` : '';
+    const hs = Array.isArray(p.hosts) ? p.hosts.filter((h) => typeof h === 'string') : [];
+    const purp = typeof p.purpose === 'string' ? p.purpose : '';
+    // 超過指紋視窗上限的:照樣整段給他看,另外寫一行「會拒收」
+    const over = [len(p.name) > MAX.name && 'name', len(purp) > MAX.purpose && 'purpose', len(hs.join(' ')) > MAX.hosts && 'hosts'].filter(Boolean);
+    const overP = over.map((k) => `<p class="r40cs-bad" role="alert">${esc(W.tooLong[k] + W.tooLongTail)}</p>`).join('');
+    const tag = [W.kind[p.kind], W.stage[p.stage]].filter(Boolean).map((t) => `<span class="r40cs-tag">${esc(t)}</span>`).join('');
+    const who = typeof p.seat === 'string' && p.seat ? `<dt>${esc(W.seat)}</dt><dd>${show(p.seat)}</dd>` : '';
+    const sum = typeof p.summary === 'string' && p.summary ? `<dt>${esc(W.summary)}</dt><dd>${show(p.summary)}</dd>` : '';
+    const purpose = purp ? `<dt>${esc(W.purpose)}</dt><dd>${show(purp)}</dd>` : '';
+    const hosts = `<dt>${esc(W.hosts)}</dt>` + (hs.length ? `<dd><ul class="r40cs-hosts">${hs.map((h) => `<li><code>${show(h)}</code></li>`).join('')}</ul></dd>` : `<dd class="dim">${esc(W.noHosts)}</dd>`);
+    let full = '';
+    if (typeof p.text === 'string') {
+      const n = lines(p.text), pre = `<pre class="r40cs-pre" tabindex="0">${show(p.text)}</pre>`;
+      full = n <= LONG_LINES && p.text.length <= LONG_CHARS ? pre
+        : `<details data-r40csid="${esc(id)}"${ST.open.has(id) ? ' open' : ''}><summary>${esc(W.open(n))}</summary>${pre}</details>`;
+    } else if (!why) full = `<p class="r40cs-bad" role="alert">${esc(W.noText)}。${esc(W.whyTail)}</p>`;
+    return `<article class="r40cs-one" data-r40csone="${esc(id)}"><h4>${tag}<code>${show(p.name || '')}</code></h4>${head}${whyP}${overP}`
+      + `<dl>${who}${sum}${purpose}${hosts}<dt>${esc(W.lint)}</dt>${lintHtml(p.lint)}<dt>${esc(W.reh)}</dt>${rehHtml(p.rehearsal)}${full ? `<dt>${esc(W.full)}</dt><dd>${full}</dd>` : ''}</dl></article>`;
+  }
+
+  // 放在頂列底下、底列上面(9ad07:不蓋住頂列的分頁、鎖、語言鈕,也不蓋底列)
+  function place(b) {
+    const h = document.querySelector('#app header.head'), f = document.querySelector('#app footer.foot'), vh = window.innerHeight || 0;
+    const top = h ? Math.max(0, Math.round(h.getBoundingClientRect().bottom)) + 8 : 12;
+    const bot = f && vh ? Math.max(0, Math.round(vh - f.getBoundingClientRect().top)) + 8 : 12;
+    b.style.top = top + 'px'; b.style.bottom = ST.small ? 'auto' : bot + 'px';
+  }
+
+  function paint() {
+    const b = box(), L = ST.list;
+    if (!L.length || locked()) { if (b.innerHTML) b.innerHTML = ''; b.hidden = true; return; }
+    b.hidden = false;
+    place(b);
+    if (ST.small) { b.className = 'r40cs small'; b.innerHTML = `<button type="button" class="r40cs-pill" data-r40cs="big">${esc(W.showN(L.length + ST.more))}</button>`; return; }
+    // 正在捲的全文:重畫後捲回原位
+    const sc = {}; for (const x of b.querySelectorAll('[data-r40csone]')) { const pr = x.querySelector('.r40cs-pre'); if (pr) sc[x.getAttribute('data-r40csone')] = pr.scrollTop; }
+    const top = b.scrollTop;
+    b.className = 'r40cs';
+    b.innerHTML = `<div class="r40cs-hd"><h3>${esc(W.title)} · ${L.length + ST.more} 張</h3><button type="button" class="s" data-r40cs="small">${esc(W.hide)}</button></div>`
+      + `<p class="r40cs-hint">${esc(W.hint)}</p>${L.map(one).join('')}${ST.more ? `<p class="r40cs-hint">${esc(W.more(ST.more))}</p>` : ''}`;
+    b.scrollTop = top;
+    for (const x of b.querySelectorAll('[data-r40csone]')) { const k = x.getAttribute('data-r40csone'), pr = x.querySelector('.r40cs-pre'); if (pr && sc[k]) pr.scrollTop = sc[k]; }
+  }
+
+  // 讀一次(載入、事件來了、回到前景、串流重連);讀的中途又來事件 ⇒ 讀完再讀一次
+  async function read() {
+    if (ST.off || !ST.get || document.hidden) return;
+    if (ST.busy) { ST.again = true; return; }
+    ST.busy = true;
+    try {
+      const j = await ST.get(URL_);
+      const L = j && Array.isArray(j.pending) ? j.pending.filter((p) => p && typeof p === 'object') : [];
+      const more = num(j && j.more), k = JSON.stringify([L, more]);
+      if (k !== ST.last) {
+        ST.last = k; ST.list = L; ST.more = more;
+        const ids = new Set(L.map((p) => String(p.id))); for (const x of [...ST.open]) if (!ids.has(x)) ST.open.delete(x);
+        if (!L.length) ST.small = false;
+        paint();
+      }
+    } catch (e) {
+      const s = e && e.status;
+      if (s === 404 || s === 403 || s === 401) { ST.off = s; ST.list = []; ST.more = 0; ST.last = ''; paint(); stop(); } // 404 = R40_TODO consent.pending
+      // 其他(一時讀不到):畫面照舊,不清掉正在看的單;下一個事件或回到前景再讀
+    }
+    ST.busy = false;
+    if (ST.again && !ST.off) { ST.again = false; read(); }
+  }
+
+  // 事件串流:只收 consent.pending / consent.done(舊 aibd 不認 types= 會全送,這裡再挑一次)
+  async function listen() {
+    if (ST.off || !ST.sse || document.hidden || ST.ctl) return;
+    const g = ++ST.gen, ctl = new AbortController(); ST.ctl = ctl;
+    let fed = false, dead = false;
+    try {
+      const r = await ST.sse(STREAM, ctl.signal);
+      if (r.status === 404 || r.status === 403 || r.status === 401) dead = true;
+      if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const blk = buf.slice(0, i); buf = buf.slice(i + 2);
+          const data = blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
+          if (!data || data.indexOf('"consent.') < 0) continue;
+          let m = null; try { m = JSON.parse(data); } catch (e) { continue; }
+          if (m && EV.includes(m.type)) { fed = true; ST.back = 0; read(); }
+        }
+      }
+    } catch (e) { /* 斷了:藏起來 / 關頁是我們自己斷的;其他退避重連 */ }
+    if (ST.ctl === ctl) ST.ctl = null;
+    if (dead || g !== ST.gen || ctl.signal.aborted || document.hidden || ST.off) return;
+    // 斷線重連(不是定時讀):2、4、8… 秒,最多 120 秒;連回來先補讀一次
+    ST.back = fed ? 2 : Math.min(120, (ST.back || 1) * 2);
+    setTimeout(() => { if (g === ST.gen && !ST.ctl && !document.hidden) { read(); listen(); } }, ST.back * 1000);
+  }
+  function stop() { ST.gen++; if (ST.ctl) { try { ST.ctl.abort(); } catch (e) { /* 已斷 */ } ST.ctl = null; } }
+
+  document.addEventListener('click', (e) => {
+    const t = e.target && e.target.closest && e.target.closest('#r40cs [data-r40cs]'); if (!t) return;
+    ST.small = t.getAttribute('data-r40cs') === 'small'; paint();
+    const f = document.querySelector(ST.small ? '#r40cs [data-r40cs="big"]' : '#r40cs [data-r40cs="small"]'); if (f) f.focus();
+  });
+  // 展開全文的開合記在記憶體(不寫瀏覽器儲存),重畫時照舊
+  document.addEventListener('toggle', (e) => {
+    const d = e.target; if (!d || !d.matches || !d.matches('#r40cs details[data-r40csid]')) return;
+    const k = d.getAttribute('data-r40csid'); if (d.open) ST.open.add(k); else ST.open.delete(k);
+  }, true);
+  // 藏起來就斷串流;回到前景補讀一次、再接串流
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else if (ST.get && !ST.off) { read(); listen(); } });
+  window.addEventListener('resize', () => { const b = document.getElementById('r40cs'); if (b && !b.hidden) place(b); });
+
+  window.r40consent = {
+    init(o) {
+      if (ST.get) return; ST.get = o.get; ST.sse = o.sse || null;
+      read().then(() => listen());
+      // 畫面一鎖(shell.js lock() 把 #app 設成 inert)就收掉,解鎖再畫回來
+      const a = document.getElementById('app'); if (a) new MutationObserver(() => paint()).observe(a, { attributes: true, attributeFilter: ['inert'] });
+    },
+    paint, read, _st: ST, _one: one,
+  };
+  if (typeof window.__r40consentHook === 'function') window.__r40consentHook();
+})();
