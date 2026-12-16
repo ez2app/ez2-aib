@@ -143,10 +143,10 @@ k r40/r40-acct.js "dzDraw(); dzDry(); const b = box.querySelector('[data-r40dzno
 k r40/r40-acct.js '(r.dz.off ? `<button type="button" data-r40en=' '(false ? `<button type="button" data-r40en='
 # CK67 這一輪的用量沒畫在最後一張文字卡(turn_usage_not_on_last_card;18992 081c57d44b,Andy 12-15)
 k ws.js "        if (tuOn && lastTx) lastTx.tu = tuOn;" "        if (false) lastTx.tu = tuOn;"
-# CK68 OAuth 帳號也畫成鑰匙(turn_usage_tool_only_turn)
-k ws.js "(key ? '🔑 ' : '👤 ')" "'🔑 '"
-# CK69 沒有用量也畫「0 token」(turn_usage_drawn_without_it)
-k ws.js "    if (!sum) return '';" ""
+# CK68 OAuth 帳號也畫成鑰匙(turn_usage_tool_only_turn;12-16 起帳號方案是 🎫)
+k ws.js "oauth: '🎫'" "oauth: '🔑'"
+# CK69 沒有用量也畫「✨ 0」(turn_usage_drawn_without_it)
+k ws.js "    if (!fresh && !hit) return '';" ""
 # CK70 收起的卡那一行沒有 token(turn_usage_on_folded_card;9ad07 12-15)
 k ws.js $'${open ? \'\' : tuHtml(tu)}<span class="msg-chv"' '<span class="msg-chv"'
 # CK71 aibd 有 output_max_bytes 也不帶(out_max_bytes_first;18992 435d715767 R2)
@@ -174,7 +174,7 @@ k ws.js ".map((n) => by.get(n.toLowerCase())).filter((x) => x && hit(x))" ".map(
 # CK82 同名先給品牌、不先給 AIB(slash_four_groups:自訂 → AIB → 品牌)
 k ws.js "for (const o of ['custom', 'aib', 'claude'])" "for (const o of ['custom', 'claude', 'aib'])"
 # CK83 codex 席合計自己加、不用供應商給的 total(turn_usage_codex_total;18992 483d4a94cd)
-k ws.js "const sum = cx ? nn(u.total) || k[0] + k[1] :" "const sum = cx ? k[0] + k[1] :"
+k ws.js "(nn(u.total) || k[0] + k[1]) - hit" "(k[0] + k[1]) - hit"
 # CK84 codex 席 hover 寫成快取讀 / 寫(沒有「其中」)(turn_usage_codex_total)
 k ws.js "    const parts = cx ?" "    const parts = false ?"
 # CK85 送出紀錄又最新在最上面(hist_newest_at_bottom;Andy 12-15 經 9ad07)
@@ -679,6 +679,16 @@ k r40/r40-extra.css '.r40cs.small{left:12px;right:auto;top:auto;' '.r40cs.small{
 k r40/r40-consent.js '      if (!n) return k;' '      if (!n) return SPOTS[0];'
 # CK337 頁面自己的指紋確認(.pmsys)開著時簽核單欄還蓋在它上面(r40_consent_hidden_under_dialogs)
 k r40/r40-extra.css 'body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}' 'body:has(.ov) #r40cs{display:none!important}'
+# CK338 ✨ 把快取讀也算進去(Andy 12-16:✨ 只算這一輪新算的;turn_usage_not_on_last_card、turn_usage_fresh_and_cache)
+k ws.js "k[0] + k[1] + k[3];" "k[0] + k[1] + k[2] + k[3];"
+# CK339 快取讀是 0 也寫「+ ⚡ 0」(turn_usage_tool_only_turn)
+k ws.js "hit ? ' + ⚡ ' + tuNum(hit) : ''" "' + ⚡ ' + tuNum(hit)"
+# CK340 codex 的 ✨ 沒扣掉其中快取(turn_usage_codex_total)
+k ws.js "- hit) : k[0]" ") : k[0]"
+# CK341 認不得的付費方式(含還沒接的 AIB 算力)也猜一個圖示(turn_usage_codex_total、turn_usage_bill_icon)
+k ws.js "TU_BILL[A.method] : '';" "TU_BILL[A.method] : '🔮';"
+# CK342 滑過少了 ✨ / ⚡ 是什麼那一行(turn_usage_not_on_last_card)
+k ws.js " + what;" ";"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

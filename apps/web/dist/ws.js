@@ -6486,25 +6486,32 @@
     const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(byOwner ? L.ownerTitle : L.relayTitle)}：${esc(nextAcct.label || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(byOwner ? L.ownerFoot : L.relayFoot)}</div>${switchBtn}</div>`;
     return limitBox + relayBox;
   }
-  // 每輪用量(18992 081c57d44b:GET sessions/{id}/output 給頁面時,一輪最後那一行帶 turn_usage;舊 session / 非 claude 沒有 = 不畫)。
-  // Andy 12-15 指定:放在底列時間後面、複製前面,同一行同樣式 ——「18:03:06 · 🔑 12.3k token | 複製 | ☆」;
-  // token = 輸入 + 輸出 + 快取讀 + 快取寫;滑過拆開四項 + 哪個帳號 / 哪把 Key(…末四碼)+ 有 cost_usd 才寫「約 $x.xx(本機估算)」
+  // 每輪用量(18992 081c57d44b:GET sessions/{id}/output 給頁面時,一輪最後那一行帶 turn_usage;舊 session / 沒有用量 = 不畫)。
+  // Andy 12-16 定(9ad07 q_5d026f6034d922a4、q_6be52fed957aec45):底列時間後面、複製前面,同一行同樣式 ——「21:52:28 · ✨ 17k + ⚡ 590k · 🎫 | 複製」
+  //   ✨ = 這一輪真的新算的:claude 輸入 + 輸出 + 快取寫;codex 合計(total)扣掉其中快取(detail.cached_input)
+  //   ⚡ = 從快取讀回來的:claude cache_read;codex detail.cached_input;0 就不寫「+ ⚡ …」
+  //   最後是誰付:🎫 帳號方案額度(oauth)· 🔑 API Key(api_key)· 🔮 AIB 算力(aibd 還沒有這個 method,等 18992 給名字才接);沒有帳號資料 / 認不得 = 不畫
+  // 滑過照舊拆四項 + 哪個帳號 / 哪把 Key(…末四碼)+ 有 cost_usd 才寫「約 $x.xx(本機估算)」,再多一行說 ✨ / ⚡ 是什麼
   function tuHtml(u) {
     if (!u || typeof u !== 'object') return '';
+    const TU_BILL = { oauth: '🎫', api_key: '🔑' };
     const tuNum = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n));
     const nn = (v) => Math.max(0, Math.round(Number(v) || 0)), k = ['input', 'output', 'cache_read', 'cache_write'].map((x) => nn(u[x]));
-    // 18992 483d4a94cd:codex 席是 {input, output, total, detail:{cached_input, reasoning_output…}, from:'codex'};合計用供應商給的 total,
-    // 快取 / 推理是輸入 / 輸出的「其中」(子集,不能再加);沒有 cost。from 缺省 = claude(四項相加)
+    // 18992 483d4a94cd:codex 席是 {input, output, total, detail:{cached_input, reasoning_output…}, from:'codex'};快取 / 推理是輸入 / 輸出的「其中」(子集,不能再加);沒有 cost
     const cx = u.from === 'codex', D = cx && u.detail && typeof u.detail === 'object' ? u.detail : {};
-    const sum = cx ? nn(u.total) || k[0] + k[1] : k[0] + k[1] + k[2] + k[3];
-    if (!sum) return '';
+    const hit = cx ? nn(D.cached_input) : k[2];
+    const fresh = cx ? Math.max(0, (nn(u.total) || k[0] + k[1]) - hit) : k[0] + k[1] + k[3];
+    if (!fresh && !hit) return '';
     const A = u.account && typeof u.account === 'object' ? u.account : null, key = !!A && A.method === 'api_key';
+    const bill = A && Object.prototype.hasOwnProperty.call(TU_BILL, A.method) ? TU_BILL[A.method] : '';
     const who = !A ? '' : key ? 'API Key「' + String(A.label || '') + '」' + (A.key_last4 ? ' …' + String(A.key_last4).slice(-4) : '') : '帳號「' + String(A.label || '原本的登入') + '」';
     const cost = typeof u.cost_usd === 'number' && isFinite(u.cost_usd) ? '約 $' + u.cost_usd.toFixed(2) + '(' + String(u.cost_said || '本機估算') + ')' : '';
     const f = (n) => n.toLocaleString('en-US');
     const parts = cx ? ['輸入 ' + f(k[0]), '輸出 ' + f(k[1]), '其中快取 ' + f(nn(D.cached_input)), '其中推理 ' + f(nn(D.reasoning_output))] : ['輸入 ' + f(k[0]), '輸出 ' + f(k[1]), '快取讀 ' + f(k[2]), '快取寫 ' + f(k[3])];
-    const tip = parts.join(' · ') + (who ? '\n' + who : '') + (cost && !cx ? '\n' + cost : '');
-    return `<span class="tku" title="${esc(tip)}" aria-label="${esc('這一輪 ' + f(sum) + ' token;' + tip.replace(/\n/g, ';'))}"> · ${A ? (key ? '🔑 ' : '👤 ') : ''}${tuNum(sum)} token</span>`;
+    const what = cx ? '✨ 這一輪新算的(合計扣掉其中快取)· ⚡ 從快取讀回來的' : '✨ 這一輪新算的(輸入 + 輸出 + 快取寫)· ⚡ 從快取讀回來的(快取讀)';
+    const tip = parts.join(' · ') + (who ? '\n' + who : '') + (cost && !cx ? '\n' + cost : '') + '\n' + what;
+    const said = '這一輪新算 ' + f(fresh) + ' token' + (hit ? '、從快取讀 ' + f(hit) + ' token' : '') + ';' + tip.replace(/\n/g, ';');
+    return `<span class="tku" title="${esc(tip)}" aria-label="${esc(said)}"> · ✨ ${tuNum(fresh)}${hit ? ' + ⚡ ' + tuNum(hit) : ''}${bill ? ' · ' + bill : ''}</span>`;
   }
   // 收起的卡那一行也帶「· 🔑 12.3k token」(9ad07 12-15:不必展開才看得到);展開的照舊畫在底列時間後
   function outCard(lg, key, text, at, open, act, tu) {
