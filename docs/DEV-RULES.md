@@ -69,7 +69,9 @@ also need a security review. A new ADR or a new maintainer decision is added her
   - each round includes one comment-only control knife that must stay green;
   - read the knife cell line by line for `MISSES` / `not_run`; the exit code alone is not enough;
   - a knife receipt for a merge or a swap counts only with `reused=0` (or `AIB_KNIFE_TREE_CACHE=off`): a bite taken
-    from the resume ledger saves time, it is not evidence.
+    from the resume ledger saves time, it is not evidence. The exit code stays 0 when bites were
+    reused, so whoever reads a receipt (a receipt seat, a gate) greps every `FILE` / `RUN` line for
+    `reused=0`, or runs with `AIB_KNIFE_TREE_CACHE=off`; the exit code alone is not enough.
 - **R19** **Verified means opened for real** through the entry a user can actually reach: a page is opened in a
   browser and captured, a command is run. "Not verified" is not green; say what was not verified (Windows, Safari…).
   Unverified Windows behaviour is labelled `not_yet_windows_verified`.

@@ -102,3 +102,11 @@ python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '    if out.reused > 
   '    if out.reused > 99 { // knife' \
   --expect-fail a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit \
   -- cargo test -p aib-knife --locked --test reused a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit
+# RM21 (afb95 N4) a link that walks through another link of the commit reads as inside
+rn '                if links.contains(&at.join("/")) {' \
+   '                if links.contains(&at.join("/")) && at.is_empty() { // knife' \
+  a_link_target_is_inside_only_when_it_never_climbs_out
+# RM22 (afb95 N4) the commit's links are not handed to the walk
+rn '        if !link_target_stays_inside(path, &target, &names) {' \
+   '        if !link_target_stays_inside(path, &target, &std::collections::BTreeSet::new()) && !names.is_empty() { // knife' \
+  a_commit_with_a_link_out_of_its_tree_is_not_known

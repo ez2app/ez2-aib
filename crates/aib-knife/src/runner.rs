@@ -803,8 +803,10 @@ fn git_tree_links_stay_inside(repo: &Path, tree: &str) -> bool {
     let Some(list) = git(&["ls-tree", "-r", "-z", "--full-tree", tree]) else {
         return false;
     };
+    // "<mode> <type> <object>\t<path>": every link first (a target may walk through another link,
+    // afb95 N4), then each link's words
+    let mut links: Vec<(&[u8], &str)> = Vec::new();
     for entry in list.split(|b| *b == 0).filter(|e| !e.is_empty()) {
-        // "<mode> <type> <object>\t<path>"
         let Some(tab) = entry.iter().position(|b| *b == b'\t') else {
             return false;
         };
@@ -818,10 +820,17 @@ fn git_tree_links_stay_inside(repo: &Path, tree: &str) -> bool {
         else {
             return false;
         };
-        let Some(target) = git(&["cat-file", "blob", obj]) else {
+        links.push((path, obj));
+    }
+    let names: std::collections::BTreeSet<String> = links
+        .iter()
+        .map(|(p, _)| String::from_utf8_lossy(p).replace('\\', "/"))
+        .collect();
+    for (path, obj) in &links {
+        let Some(target) = git(&["cat-file", "blob", *obj]) else {
             return false;
         };
-        if !link_target_stays_inside(path, &target) {
+        if !link_target_stays_inside(path, &target, &names) {
             return false;
         }
     }
@@ -830,25 +839,36 @@ fn git_tree_links_stay_inside(repo: &Path, tree: &str) -> bool {
 
 /// A link at `link_path` (relative to the root, `/`-separated) pointing at `target` stays inside
 /// the root: the target is relative, and walking it from the link's folder never goes above the
-/// root. Only the words are read (a commit is not on disk); `\` is a separator too.
-fn link_target_stays_inside(link_path: &[u8], target: &[u8]) -> bool {
+/// root nor through another link of the tree (`links`: their paths; afb95 N4: `a/d` -> `..` and
+/// `a/l` -> `d/../x` read inside word by word, but `d` is a link and the walk leaves the root).
+/// Only the words are read (a commit is not on disk); `\` is a separator too.
+fn link_target_stays_inside(
+    link_path: &[u8],
+    target: &[u8],
+    links: &std::collections::BTreeSet<String>,
+) -> bool {
     let t = String::from_utf8_lossy(target).replace('\\', "/");
     if t.is_empty() || t.starts_with('/') || t.as_bytes().get(1) == Some(&b':') {
         return false;
     }
     let lp = String::from_utf8_lossy(link_path).replace('\\', "/");
-    // the link's own folder, as a depth below the root
-    let mut depth: i64 = lp.split('/').filter(|s| !s.is_empty()).count() as i64 - 1;
+    // the link's own folder, then each step of the target
+    let mut at: Vec<&str> = lp.split('/').filter(|s| !s.is_empty()).collect();
+    at.pop();
     for part in t.split('/') {
         match part {
             "" | "." => {}
             ".." => {
-                depth -= 1;
-                if depth < 0 {
+                if at.pop().is_none() {
                     return false;
                 }
             }
-            _ => depth += 1,
+            _ => {
+                at.push(part);
+                if links.contains(&at.join("/")) {
+                    return false;
+                }
+            }
         }
     }
     true
@@ -2736,7 +2756,8 @@ mod tests {
     /// relative and never climbs above the root from its own folder. Both sides of each rule.
     #[test]
     fn a_link_target_is_inside_only_when_it_never_climbs_out() {
-        let inside = |l: &str, t: &str| link_target_stays_inside(l.as_bytes(), t.as_bytes());
+        let none = std::collections::BTreeSet::new();
+        let inside = |l: &str, t: &str| link_target_stays_inside(l.as_bytes(), t.as_bytes(), &none);
         assert!(inside("a/b/l", "../x"), "up_one_from_b");
         assert!(inside("a/b/l", "../../x"), "up_to_root");
         assert!(!inside("a/b/l", "../../../x"), "above_root");
@@ -2749,6 +2770,14 @@ mod tests {
         assert!(!inside("a/l", r"..\..\x"), "backslash_out");
         assert!(inside("a/l", r"..\x"), "backslash_in");
         assert!(!inside("l", ""), "empty");
+        // afb95 N4: through another link of the tree it is not inside, whatever the words say
+        let links: std::collections::BTreeSet<String> =
+            ["a/d".to_owned(), "a/l".to_owned()].into_iter().collect();
+        let via = |l: &str, t: &str| link_target_stays_inside(l.as_bytes(), t.as_bytes(), &links);
+        assert!(!via("a/l", "d/../x"), "through_a_link");
+        assert!(!via("a/l", "d"), "onto_a_link");
+        assert!(via("a/l", "e/../x"), "through_a_folder");
+        assert!(via("a/l", "../b/x"), "beside_it");
     }
 
     /// afb95 N2 (12-16): a commit holding a link that points out of the tree is not known (no
@@ -2798,6 +2827,14 @@ mod tests {
         git(&["commit", "-qm", "outside"]);
         let bad = git(&["rev-parse", "HEAD"]);
         assert_eq!(tree_id_of(d, &Source::Commit(bad)), "", "outside_link");
+        // afb95 N4: a link whose words stay inside but that walks through another link out of it
+        git(&["rm", "-q", "crates/a/out"]);
+        std::os::unix::fs::symlink("../..", d.join("crates/a/up")).unwrap();
+        std::os::unix::fs::symlink("up/../x", d.join("crates/a/via")).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "via"]);
+        let via = git(&["rev-parse", "HEAD"]);
+        assert_eq!(tree_id_of(d, &Source::Commit(via)), "", "through_a_link");
         // the earlier commit is still known: it is its own tree that counts
         assert!(
             tree_id_of(d, &Source::Commit(ok)).starts_with("git-tree:"),
