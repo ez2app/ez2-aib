@@ -318,7 +318,7 @@ fn entry(
     let mut v = json!({"id": rid, "stage": stage, "kind": kind,
         "seat": request::seat(req.get("seat").unwrap_or(&Value::Null)),
         "summary": summary, "name": null, "sha256": null, "purpose": null, "hosts": [],
-        "lint": null, "rehearsal": null, "text": null, "why": null});
+        "lint": null, "rehearsal": null, "text": null, "why": null, "too_long": null});
     match aib_consent::prepare::look(req, home) {
         Ok(l) => {
             let text = std::str::from_utf8(&l.raw).ok();
@@ -333,6 +333,10 @@ fn entry(
             v["text"] = json!(text);
             if text.is_none() {
                 v["why"] = json!("not_utf8");
+            } else if let Err(t) = crate::consent_run::window(&l.name, &l.raw) {
+                // 001c4 / b58db 12-16: the window's own first refusal, so the page never
+                // measures it another way (name, then purpose, then hosts)
+                v["too_long"] = json!({"field": t.field, "max": t.max});
             }
         }
         Err(why) => v["why"] = json!(why),

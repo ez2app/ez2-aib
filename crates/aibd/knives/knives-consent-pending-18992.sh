@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # the queue's reader and its e2e are macOS only (the runner is a LaunchAgent)
-# CP1–CP9 (9ad07 12-16 C): GET /api/v1/consent/pending gives the owner's confirmed page each
+# CP1–CP10 (9ad07 12-16 C): GET /api/v1/consent/pending gives the owner's confirmed page each
 # request waiting for the finger with its whole sheet; a carried pairing, a user folder's page,
 # the start-up token are refused; a decided request is not listed; a request that comes and goes
 # is pushed to the owner's page only (consent.pending / consent.done). Run from the repo root;
@@ -46,3 +46,6 @@ python3 -I scripts/knife.py crates/aibd/src/consent_pending.rs \
   '"payload": {"id": id, "how": how(id)}' '"payload": {"id": id, "how": how("")}' \
   --expect-fail consent_pending::tests::each_request_is_told_once_as_it_comes_and_goes \
   -- cargo test -p aibd --locked --lib consent_pending::tests::each_request_is_told_once_as_it_comes_and_goes
+# CP10 (001c4 / b58db 12-16) the window's refusal is not told: too_long stays null (red on too_long_not_said)
+e2e '} else if let Err(t) = crate::consent_run::window(&l.name, &l.raw) {' \
+  '} else if let Err(t) = crate::consent_run::window(&l.name, &l.raw).or(Ok::<String, crate::consent_run::TooLong>(String::new())) {'

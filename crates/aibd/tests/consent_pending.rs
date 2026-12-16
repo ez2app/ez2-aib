@@ -68,6 +68,16 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     std::fs::write(q.join("running").join("r4.state.json"), "{}").unwrap();
     // being asked now
     std::fs::write(q.join("running").join("r5.json"), sign("r5")).unwrap();
+    // 001c4 / b58db: a purpose over what the finger window takes; the window's own refusal
+    let long = pending.join("SIGN-long-18992-1216.sh");
+    std::fs::write(&long, SHEET.replace("換主機設定", &"長".repeat(81))).unwrap();
+    std::fs::write(
+        q.join("inbox").join("r6.json"),
+        json!({"v": 1, "id": "r6", "t": now, "argv": ["bash", long], "strong": true,
+               "summary": "太長", "seat": "c477a"})
+        .to_string(),
+    )
+    .unwrap();
     let before: Vec<Vec<String>> = ["inbox", "running", "done"]
         .iter()
         .map(|d| names(&q.join(d)))
@@ -82,7 +92,19 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     assert_eq!(r.code, 200, "reason: owner_refused {}", r.body);
     let list = r.json["pending"].as_array().cloned().unwrap_or_default();
     let ids: Vec<&str> = list.iter().filter_map(|x| x["id"].as_str()).collect();
-    assert_eq!(ids, ["r1", "r2", "r5"], "reason: ids {}", r.body);
+    assert_eq!(ids, ["r1", "r2", "r5", "r6"], "reason: ids {}", r.body);
+    assert_eq!(
+        list[0]["too_long"],
+        Value::Null,
+        "reason: short_sheet_too_long"
+    );
+    assert_eq!(list[1]["too_long"], Value::Null);
+    assert_eq!(
+        list[3]["too_long"],
+        json!({"field": "purpose", "max": 80}),
+        "reason: too_long_not_said {}",
+        list[3]
+    );
     let r1 = &list[0];
     assert_eq!(r1["stage"], "queued");
     assert_eq!(r1["kind"], "sign_script");
