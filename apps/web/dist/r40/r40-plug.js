@@ -4,7 +4,7 @@
 //   plugin_list → {state, plugins[] {name, version, on, runs, builtin, card, summary, problem, folder}, switches_readable}
 //   plugin_set {name, on} → 改完的清單(只有這次配對的內建頁能改;不用指紋，同 ws.js)
 //   marketplace_list → {state, plugins[] {name, version, supported, paid, summary}};marketplace_install {name} → 裝完的清單
-// 外掛帶來的上方頁:AI 開發流程開著才有上方「專案」(shell.js 的 PLG proj.x;關掉時那一頁一起收)。
+// 外掛帶來的分頁:AI 開發流程開著才有左欄「專案」的開發流程(shell.js 的 PLG proj.x)。上方「專案」不跟著收(39ac5 12-16 S40:進度樹的專案外掛關著也有)。
 // 其他 r40b 範例外掛(排程、網站、檔案、備份、用量)後端沒有，照舊「這個功能還沒接上」。
 // shell.js 不改:載入後由 r40-data.js 把 LBP.plug.body 換成這裡的 body。舊 aibd(沒有 plugin_list)照原本那段。
 (function () {
@@ -23,7 +23,7 @@
     unsupported_target: '這個系統目前沒有提供對應執行檔', download_failed: '下載外掛檔案失敗', install_failed: 'SHA256 校驗失敗或寫入失敗，沒有安裝',
   };
   // 外掛帶來的上方頁(shell.js PLG 的 id)
-  const BRINGS = { 'ai-dev-flow': { id: 'proj', say: '帶來:上方「專案」' } };
+  const BRINGS = { 'ai-dev-flow': { id: 'proj', say: '帶來:左欄「專案」的開發流程' } };
   const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : null);
   // 名稱與一句說明：卡上照中文挑(同 ws.js icPick 的順序),挑不到用原名 / 原句
   function pick(p, key) {

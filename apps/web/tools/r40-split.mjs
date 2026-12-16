@@ -256,6 +256,11 @@ js = once(js, '勾選要一起做事的 AI。開好之後,對話會出現在這�
 js = once(js, "const status=(a,full)=>{const n=onCount(a);return n?`<span class=\"st live\">${full?'這個人格':''}有 ${n} 個 AI 使用中</span>`:`<span class=\"st\">${a.d?'目前沒有 AI 使用中':'還沒用過'}</span>`};", "const status=(a,full)=>{const n=onCount(a),m=a.s.length;if(m>1&&!full)return n?`<span class=\"st live\">${n} 在跑 / 共 ${m} 席</span>`:`<span class=\"st\">都停著 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:'';return n?`<span class=\"st live\">${full?'這個人格':''}有 ${n} 個 AI 使用中${k}</span>`:`<span class=\"st\">${a.d?'目前沒有 AI 使用中':'還沒用過'}${k}</span>`};", 'S38');
 // S39(同上):AI 頁側欄「設定」底下列這位的每一席(在跑 / 停著 / 已封存),停著的有自己的再啟動(r40-stop.js seats)
 js = once(js, "['seat','brand','model','brain','role'].map(f=>fd(a,f)).join('')}</div>${hint(a)}`", "['seat','brand','model','brain','role'].map(f=>fd(a,f)).join('')}</div>${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`", 'S39');
+// S40–S43(39ac5 12-16,9ad07:專案頁列全部專案):上方「專案」不跟著開發流程外掛收(專案卡外掛關著也有,GET /api/v1/projects);
+//   開發流程外掛關著(r40data.flowOn() 假)就不列「AI 開發流程外掛」那一列;卡上寫做過的 1.x 舊席代號(p.oc,只有代號、不能勾)
+js = once(js, "PLG.filter(p=>p.id!=='ai'&&plOn(p)&&TBI[p.id]?.top).map(p=>[p.id,TBI[p.id].top.n,TBI[p.id].by||p.by||p.t])", "PLG.filter(p=>p.id!=='ai'&&(p.id==='proj'||plOn(p))&&TBI[p.id]?.top).map(p=>[p.id,TBI[p.id].top.n,p.id==='proj'?'':TBI[p.id].by||p.by||p.t])", 'S40');
+js = once(js, "P:real?[{id:'aiflow',t:AF.t,...r40data.flowRow()},", "P:real?[...(r40data.flowOn&&!r40data.flowOn()?[]:[{id:'aiflow',t:AF.t,...r40data.flowRow()}]),", 'S41');
+js = once(js, "${!cf&&catNm('p:'+p.id)?", "${p.oc?' · 舊席 '+esc(p.oc):''}${!cf&&catNm('p:'+p.id)?", 'S43');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

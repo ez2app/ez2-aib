@@ -166,7 +166,8 @@ k r40-plug.js "return ERR[c] || (c ? '沒成功:' + c : '連不上 AIB');" "retu
 # RS73 外框沒載 r40-plug.js(r40_plug → r40_plug_wired)
 k r40-data.js "pl.src = 'r40-plug.js';" "pl.src = '';"
 # RS74 專案的「最近」不讀開發流程看板(r40_project_date_wired)
-k r40-data.js "projects: projects(pj, bd), people:" "projects: projects(pj), people:"
+# 39ac5 12-16 重錨:專案改由 allProjects(ap, pj, bd) 併(開發流程那份還是 projects(pj, bd))
+k r40-data.js "base = projects(pj, bd); if (!L)" "base = projects(pj); if (!L)"
 # RS75 看板沒有最後一步時拿別的日期充數(r40_conv_project_date_from_board)
 k r40-data.js "(r && r.last_at ? fmt(r.last_at) : '')" "(r && r.last_at ? fmt(r.last_at) : fmt(new Date().toISOString()))"
 # RS76 左上更新燈又寫死黃(正式版也亮黃)(r40_update_light_by_kind)
@@ -204,7 +205,8 @@ k r40-data.js "n = new Set(((r && r.ai_ever) || []).map((x) => seatOf(x && x.sea
 # RS92 做過哪些專案照 persona_name 對，不照席的人格(r40_conv_people_hist_from_ever)
 k r40-data.js "if (mine.has(sid) && (!M.has(k) || M.get(k)[3] < t))" "if ((x.persona_name || mine.has(sid)) && (!M.has(k) || M.get(k)[3] < t))"
 # RS93 開外框時人沒拿到看板(做過哪些專案永遠空的)(r40_people_hist_wired)
-k r40-data.js "people: people(pe, se, ss, bd), brains" "people: people(pe, se, ss), brains"
+# 39ac5 12-16 重錨:people 多帶專案的 seats_ever(apEver(ap))
+k r40-data.js "people: people(pe, se, ss, bd, apEver(ap)), brains" "people: people(pe, se, ss, null, apEver(ap)), brains"
 # RS94 對話框又寫死金色(r40_regen_equals_dist 先咬;r40_gold_vars)
 k chat.css "px 16px 12px;border:2px solid var(--gold3)" "px 16px 12px;border:2px solid #c9982f"
 # RS95 頁籤選中鈕又寫死金色漸層(r40_regen_equals_dist 先咬;r40_gold_vars_more)
@@ -453,6 +455,28 @@ k r40-stop.js $'if (v.kind === \'up\' || v.kind === \'fail\') return v;' $'if (v
 k r40-stop.js $'const WHY = { session_in_use: \'它上一段的對話還被占著,接不回去\'' $'const WHY = { session_in_usex: \'它上一段的對話還被占著,接不回去\''
 # RS233 舊畫面不認 aibd 的 why 字串 session_in_use(ws_restart_why_string)
 w $'const RS_FAIL = { session_in_use: \'它上一段的對話還被占著,接不回去\'' $'const RS_FAIL = { session_in_usex: \'它上一段的對話還被占著,接不回去\''
+# RS234 專案頁只列開發流程，不讀 GET /api/v1/projects(專案卡)(r40_project_date_wired 先咬;r40_all_projects_wired)
+k r40-data.js 'projects: allProjects(ap, pj, bd), people:' 'projects: projects(pj, bd), people:'
+# RS235 專案的最近不讀 last_open_at(r40_all_projects)
+k r40-data.js 'if (o > (r.o || 0)) { r.o = o; r.d = fmt(p.last_open_at); }' 'if (false) { r.o = o; r.d = fmt(p.last_open_at); }'
+# RS236 勾專案不帶回做過的 AI(seats_ever 不算;r40_projects_seats_ever_hist)
+k r40-data.js 'for (const [id, L] of TE || []) for (const x of L) E.push([id, x.seat, x.at]);' 'for (const [id, L] of TE || []) for (const x of L) break;'
+# RS237 開發流程外掛關著，上方「專案」整頁不見(r40_proj_tab_without_plugin)
+k shell.js $'(p.id===\'proj\'||plOn(p))' 'plOn(p)'
+# RS238 開發流程外掛關著還列「AI 開發流程外掛」那一列(r40_flow_on)
+k r40-data.js 'flowOn: () => api._pj !== null,' 'flowOn: () => true,'
+# RS239 一次開好幾位停著的，同時送再啟動，後面的都「另一位正在再啟動」(r40_open_stopped_hooks)
+k r40-data.js 'const open = stopped ? (rsq = rsq.catch(() => {}).then(() => window.r40stop.go(FULL[a.seat]))).then(' 'const open = stopped ? window.r40stop.go(FULL[a.seat]).then('
+# RS240 新增專案沒建成，畫面上那一列還留著、也不說(r40_new_project_fail_said)
+k r40-data.js 'S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();' 'draw();'
+# RS241 專案卡不寫只有代號的舊席(r40_proj_old_codes)
+k shell.js 'esc(p.oc)' 'esc(p.ox)'
+# RS242 舊 aibd(沒有 /api/v1/projects)專案頁變空的(r40_project_date_wired 先咬;r40_all_projects_old_aibd)
+k r40-data.js 'if (!L) return base;' 'if (!L) return [];'
+# RS243 專案卡上的舊席代號沒收(r40_all_projects)
+k r40-data.js 'if (old.length) r.oc =' 'if (false) r.oc ='
+# RS244 專案卡的 id 不清字，引號進了 data-pj(r40_all_projects)
+k r40-data.js $'.replace(SAFE_ID, \'_\')' '.replace(SAFE_ID, (c) => c)'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
