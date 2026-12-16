@@ -43,7 +43,7 @@
     try { const r = await ST.act({ type: 'plugin_list' }); ST.has = true; ST.d = r && r.state === 'ok' && Array.isArray(r.plugins) ? r : null; ST.err = ST.d ? '' : '外掛區讀不到'; }
     catch (e) { if (old(e)) ST.has = false; else { ST.has = true; ST.err = why(e); } }
     if (ST.has) await Promise.all(PS_IDS.map(psLoad));
-    ST.loading = false; sync(); repaint();
+    ST.loading = false; sync(); repaint(); cardFix();
   }
   // 外掛開關 → 上方頁:AI 開發流程關著就收起上方「專案」(只在真的變了才重畫外框)
   function sync() {
@@ -150,6 +150,42 @@
     ST.mktBusy = ''; sync(); repaint();
   }
 
+  /* ---------- 外掛自己的一格(slot "card";第一方，先給第二大腦庫 aib-brain-lib 用;b58db 12-16,9ad07 #13) ----------
+     外掛 reg({id, slot: 'card', permissions: {acts}, mount(el, ctx)});外掛清單裡那一列開著(而且跑得起來)時，底下放一格給它，mount 回傳 unmount。
+     ctx 只有 lang / visible / act(只准宣告過的;要本人確認的走 r40owner 的確認窗)/ said(錯誤 → 一句)。
+     格子只建一次：外框或這支重畫面板時，用 MutationObserver 把佔位換回同一個格子(不重掛，掃到一半的進度不會斷);外掛關了才 unmount。 */
+  const CARD = new Map(); // id → {d, el, off, ctx}
+  const cardCtx = (d) => {
+    const perm = d.permissions && Array.isArray(d.permissions.acts) ? d.permissions.acts.slice() : []; let dead = false;
+    const no = (c) => Promise.reject(Object.assign(new Error(c), { code: c }));
+    return {
+      get lang() { return document.documentElement.lang || 'zh-TW'; },
+      get visible() { return !dead && !document.hidden; },
+      act(type, body) { if (dead) return no('unmounted'); if (!perm.includes(type)) return no('not_permitted'); if (!window.r40owner) return no('not_wired'); return window.r40owner.act(type, body || {}, (d.title || d.id) + ':' + type); },
+      said(e) { return (window.r40owner && window.r40owner.said(e)) || ''; },
+      _kill() { dead = true; },
+    };
+  };
+  const cardOn = (nm) => !!(ST.d && ST.d.plugins.some((p) => p && p.name === nm && p.on === true && (p.runs === 'ok' || p.runs === 'builtin')));
+  function cardEl(id) {
+    const c = CARD.get(id); if (!c) return null; if (c.el) return c.el;
+    const el = document.createElement('div'); el.className = 'pcard'; el.dataset.r40card = id;
+    const ctx = cardCtx(c.d); let off = null;
+    try { off = c.d.mount(el, ctx); } catch (e) { off = null; }
+    if (typeof off !== 'function') { ctx._kill(); return null; } // 掛不起來 ⇒ 這一格不出現
+    Object.assign(c, { el, off, ctx }); return el;
+  }
+  function cardDrop(id) { const c = CARD.get(id); if (!c || !c.el) return; try { c.off(); } catch (e) { /* 照收 */ } c.ctx._kill(); c.el.remove(); c.el = c.off = c.ctx = null; }
+  function cardFix() {
+    for (const s of document.querySelectorAll('[data-r40cardslot]')) { const e = cardEl(s.getAttribute('data-r40cardslot')); if (e) s.replaceWith(e); else s.remove(); }
+    for (const id of CARD.keys()) if (!cardOn(id)) cardDrop(id);
+  }
+  new MutationObserver(() => { if (document.querySelector('[data-r40cardslot]')) cardFix(); }).observe(document.documentElement, { childList: true, subtree: true });
+  function cardReg(d) { if (!d || !d.id || d.slot !== 'card' || typeof d.mount !== 'function' || CARD.has(d.id)) return; CARD.set(d.id, { d, el: null, off: null, ctx: null }); repaint(); }
+  window.__r40Card = { reg: cardReg };
+  { const bs = document.createElement('script'); bs.src = 'widgets/aib-brain-lib/aib-brain-lib.js'; document.head.append(bs);
+    const bc = document.createElement('link'); bc.rel = 'stylesheet'; bc.href = 'widgets/aib-brain-lib/aib-brain-lib.css'; document.head.append(bc); }
+
   const tg = (on, n, nm, off) => `<button type="button" class="tg" role="switch" aria-checked="${on}" aria-label="${esc(n)}" data-r40plg="${esc(nm)}" data-r40plgon="${on ? '0' : '1'}"${off ? ' disabled' : ''}></button>`;
   const it = (n, st, c, note, extra) => (typeof lbIt === 'function' ? lbIt(n, st, c, note, extra) : `<div class="it"><b>${esc(n)}</b><span class="st ${c}">${esc(st)}</span>${extra || ''}${note ? `<small>${esc(note)}</small>` : ''}</div>`);
   function row(p) {
@@ -158,7 +194,8 @@
     const st = on ? (ok ? '開著' : RUNS[runs] || '不能跑') : '已關閉', c = on ? (ok ? 'ok' : 'bad') : 'dim';
     const note = [BRINGS[nm] ? BRINGS[nm].say : '', pick(p, 'summary')].filter(Boolean).join(' · ');
     const canSet = p.on !== null && ST.d.switches_readable !== false;
-    return it(n + (p.builtin === true ? '(內建)' : ''), ST.busy === nm ? '改動中…' : st, c, note, canSet ? tg(on, n, nm, !!ST.busy) : '');
+    return it(n + (p.builtin === true ? '(內建)' : ''), ST.busy === nm ? '改動中…' : st, c, note, canSet ? tg(on, n, nm, !!ST.busy) : '')
+      + (CARD.has(nm) && cardOn(nm) ? `<div data-r40cardslot="${esc(nm)}"></div>` : ''); // 外掛自己的一格(上面 slot card)
   }
   function mktHtml() {
     const M = ST.mkt; if (!ST.mktOpen || !M) return '';
@@ -192,7 +229,8 @@
     const p = document.querySelector('#lbp.up');
     if (!p || p.getAttribute('aria-label') !== '外掛') return;
     const b = p.querySelector('.pb'), h = body();
-    if (b && h != null && b.innerHTML !== h) b.innerHTML = h;
+    if (b && h != null && b.__h !== h) { b.innerHTML = h; b.__h = h; } // 比上次畫的字，不比 innerHTML(裡面掛著外掛的格子，永遠不一樣)
+    cardFix();
   }
   document.addEventListener('click', (e) => {
     const ps = e.target.closest && e.target.closest('[data-r40psgo],[data-r40psdef]');
@@ -207,7 +245,7 @@
 
   window.r40plug = {
     init(o) { ST.act = o.act; load(); setInterval(() => { if (!document.hidden && document.querySelector('#lbp.up[aria-label="外掛"]')) load(); }, 30000); },
-    body, _st: ST, _sync: sync, _pick: pick, _psLoad: psLoad, _psSave: psSave, _psHtml: psHtml, // ws-static 在 vm 裡實跑
+    body, _st: ST, _sync: sync, _pick: pick, _psLoad: psLoad, _psSave: psSave, _psHtml: psHtml, _card: CARD, _cardFix: cardFix, // ws-static 在 vm 裡實跑
   };
   if (window.__r40plugHook) window.__r40plugHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();

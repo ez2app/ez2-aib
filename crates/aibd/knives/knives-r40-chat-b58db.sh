@@ -733,6 +733,18 @@ k ws.js "const TU_BILL = { oauth: '🎫', api_key: '🔑', aib_compute: '🔮' }
 k r40/widgets/r40-slots.js 'const hbNone = () => hbSay(HB.pv ? HB_PV : HB_NONE);' 'const hbNone = () => hbSay(HB_NONE);'
 # CK364 預覽裡按「加一台」照樣開加主機(r41_hostbar_preview_words)
 k r40/widgets/r40-slots.js 'if (HB.pv) { if (window.__r40Todo)' 'if (false) { if (window.__r40Todo)'
+# CK365 外掛面板重畫時把第二大腦庫那一格重掛(掃到一半的進度會斷;9ad07 #13;r41_card_slot)
+k r40/r40-plug.js 'const c = CARD.get(id); if (!c) return null; if (c.el) return c.el;' 'const c = CARD.get(id); if (!c) return null;'
+# CK366 slot card 的 ctx.act 不擋沒宣告的動作(r41_card_slot)
+k r40/r40-plug.js "if (!perm.includes(type)) return no('not_permitted'); if (!window.r40owner)" "if (!window.r40owner)"
+# CK367 庫不能用時沒有那兩個大鈕(r41_brainlib_screens)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (S.mode === 'view') h += bad ?" "if (S.mode === 'view') h += false ?"
+# CK368 按停止不叫 brain_lib_scan_stop(r41_brainlib_scan_stop)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (s.id) try { await ctx.act('brain_lib_scan_stop'" "if (false) try { await ctx.act('brain_lib_scan_stop'"
+# CK369 後端還沒有時寫成錯誤，不寫「—」和還沒接上(r41_brainlib_screens)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js 'catch (e) { if (old(e)) S.old = true; else S.err = said(e); }' 'catch (e) { S.err = said(e); }'
+# CK370 沒有大小的庫寫成 0 B(r41_brainlib_scan_use)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "const num = (v) => { if (v == null || v === '') return null; const n = Number(v);" "const num = (v) => { const n = Number(v);"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

@@ -1,0 +1,162 @@
+/* 第二大腦庫(aib-brain-lib,第一方外掛;b58db 12-16,9ad07 #13 Andy 原話「關於 ~/Ez2/Vault 應該要有個外掛，他啟用時要自動掃有沒有 ~/Ez2/Vault
+   如果沒有可以選擇 1、全電腦掃出適當的、或2、自定新開」)。畫在外掛面板那一列底下的一格(slot "card",r40-plug.js 給格子和 ctx)。
+   只走 ctx:不 fetch、不打 /api、不寫瀏覽器儲存、不碰外框。要本人確認的動作(用這個 / 建立並使用)回 202,由外框的本人確認窗處理。
+   動作(18992 做後端;欄位照 q_4dbef5c94609a340 的提案，定了再對):
+     brain_lib_status {} → {path, source: default | set, ok, why?, brains, updated_at?}
+     brain_lib_scan {} → {scan_id};brain_lib_scan_state {scan_id, after} → {seq, state: running | done | stopped | failed, done, total?, found[{path, brains, updated_at, bytes}], why?}
+     brain_lib_scan_stop {scan_id};brain_lib_use {path};brain_lib_create {path}(後兩個要本人確認,回來是新的 status)
+   後端還沒有(unknown_act / 404)⇒ 寫「—」和「這個功能還沒接上」(R40_TODO plug.brainlib),不放假的路徑或數字。字四語(R22),不寫保證。 */
+(function () {
+  'use strict';
+  const C = window.__r40Card; if (!C) return;
+  const W = {
+    cur: { 'zh-TW': '目前用的第二大腦庫', en: 'Second-brain library in use', ja: '使用中のセカンドブレイン庫', ko: '사용 중인 세컨드 브레인 보관함' },
+    def: { 'zh-TW': '預設', en: 'default', ja: '既定', ko: '기본값' },
+    set: { 'zh-TW': '你設定的', en: 'set by you', ja: 'あなたが設定', ko: '직접 설정' },
+    brains: { 'zh-TW': '{n} 個大腦', en: '{n} brains', ja: 'ブレイン {n} 件', ko: '브레인 {n}개' },
+    missing: { 'zh-TW': '找不到這個資料夾', en: 'This folder was not found', ja: 'このフォルダが見つかりません', ko: '이 폴더를 찾을 수 없습니다' },
+    not_dir: { 'zh-TW': '這個路徑不是資料夾', en: 'This path is not a folder', ja: 'このパスはフォルダではありません', ko: '이 경로는 폴더가 아닙니다' },
+    unreadable: { 'zh-TW': '這個資料夾讀不到', en: 'This folder cannot be read', ja: 'このフォルダを読み取れません', ko: '이 폴더를 읽을 수 없습니다' },
+    not_vault: { 'zh-TW': '這個資料夾看起來不是第二大腦庫', en: 'This folder does not look like a second-brain library', ja: 'このフォルダはセカンドブレイン庫に見えません', ko: '이 폴더는 세컨드 브레인 보관함으로 보이지 않습니다' },
+    bad: { 'zh-TW': '這個庫現在不能用', en: 'This library cannot be used right now', ja: 'この庫は今は使えません', ko: '이 보관함은 지금 사용할 수 없습니다' },
+    lead: { 'zh-TW': '可以從下面兩個方法選一個:', en: 'Choose one of the two ways below:', ja: '次のどちらかを選んでください:', ko: '아래 두 가지 중 하나를 고르세요:' },
+    scan: { 'zh-TW': '掃這台電腦，找出現有的庫', en: 'Scan this computer for existing libraries', ja: 'このコンピューターをスキャンして既存の庫を探す', ko: '이 컴퓨터에서 기존 보관함 찾기' },
+    make: { 'zh-TW': '新開一個庫', en: 'Create a new library', ja: '新しい庫を作る', ko: '새 보관함 만들기' },
+    swap: { 'zh-TW': '換一個庫', en: 'Use a different library', ja: '別の庫に切り替える', ko: '다른 보관함으로 바꾸기' },
+    back: { 'zh-TW': '返回', en: 'Back', ja: '戻る', ko: '뒤로' },
+    scanning: { 'zh-TW': '掃描中，已看過 {n} 個資料夾', en: 'Scanning: {n} folders checked', ja: 'スキャン中: {n} 個のフォルダを確認済み', ko: '스캔 중: 폴더 {n}개 확인함' },
+    stop: { 'zh-TW': '停止', en: 'Stop', ja: '停止', ko: '중지' },
+    stopped: { 'zh-TW': '已停止，下面是停止前找到的', en: 'Stopped. These were found before stopping', ja: '停止しました。停止前に見つかったものです', ko: '중지했습니다. 중지 전에 찾은 항목입니다' },
+    done: { 'zh-TW': '掃完了，看過 {n} 個資料夾', en: 'Done: {n} folders checked', ja: '完了: {n} 個のフォルダを確認', ko: '완료: 폴더 {n}개 확인' },
+    failed: { 'zh-TW': '掃描沒有完成', en: 'The scan did not finish', ja: 'スキャンが完了しませんでした', ko: '스캔이 완료되지 않았습니다' },
+    none: { 'zh-TW': '沒有找到現有的庫', en: 'No existing library was found', ja: '既存の庫は見つかりませんでした', ko: '기존 보관함을 찾지 못했습니다' },
+    colPath: { 'zh-TW': '路徑', en: 'Path', ja: 'パス', ko: '경로' },
+    colN: { 'zh-TW': '大腦數', en: 'Brains', ja: 'ブレイン数', ko: '브레인 수' },
+    colAt: { 'zh-TW': '最後更新', en: 'Last updated', ja: '最終更新', ko: '마지막 업데이트' },
+    colSize: { 'zh-TW': '大小', en: 'Size', ja: 'サイズ', ko: '크기' },
+    use: { 'zh-TW': '用這個', en: 'Use this', ja: 'これを使う', ko: '이것 사용' },
+    where: { 'zh-TW': '新庫的位置', en: 'Location of the new library', ja: '新しい庫の場所', ko: '새 보관함 위치' },
+    create: { 'zh-TW': '建立並使用', en: 'Create and use', ja: '作成して使う', ko: '만들고 사용' },
+    ask: { 'zh-TW': '按下後會先請你本人確認', en: 'Your confirmation is asked first', ja: '押すと先に本人確認があります', ko: '누르면 먼저 본인 확인을 요청합니다' },
+    empty: { 'zh-TW': '請先填位置', en: 'Enter a location first', ja: '先に場所を入力してください', ko: '먼저 위치를 입력하세요' },
+    used: { 'zh-TW': '已換成這個庫', en: 'Switched to this library', ja: 'この庫に切り替えました', ko: '이 보관함으로 바꿨습니다' },
+    todo: { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' },
+    fail: { 'zh-TW': '沒有完成，什麼都沒改', en: 'It did not finish; nothing was changed', ja: '完了しませんでした。何も変更していません', ko: '완료되지 않았고 아무것도 바꾸지 않았습니다' },
+    colon: { 'zh-TW': ':', en: ': ', ja: ':', ko: ': ' },
+    paren: { 'zh-TW': '({n})', en: ' ({n})', ja: '({n})', ko: ' ({n})' },
+    wait: { 'zh-TW': '讀取中…', en: 'Loading…', ja: '読み込み中…', ko: '불러오는 중…' },
+  };
+  const DEF_PATH = '~/Ez2/Vault';
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const lk = (lang) => { const L = String(lang || ''); return W.cur[L] ? L : W.cur[L.slice(0, 2)] ? L.slice(0, 2) : 'zh-TW'; };
+  const num = (v) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null; };
+  const size = (b) => { const n = num(b); if (n == null) return '—'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let x = n, i = 0; while (x >= 1024 && i < 4) { x /= 1024; i++; } return (i ? x.toFixed(x < 10 ? 1 : 0) : String(x)) + ' ' + u[i]; };
+  const day = (s, L) => { const t = Date.parse(String(s || '')); if (!Number.isFinite(t)) return '—'; try { return new Intl.DateTimeFormat(L, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(t); } catch (e) { return new Date(t).toISOString().slice(0, 10); } };
+  const old = (e) => /unknown_act|not_wired|HTTP 404|no_such_act/.test(String((e && e.code) || '')) || (e && e.status === 404);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const SCAN_END = ['done', 'stopped', 'failed'];
+
+  function mount(el, ctx) {
+    let dead = false;
+    const S = { st: null, old: false, err: '', mode: 'view', scan: null, path: DEF_PATH, busy: '', msg: '' };
+    const t = (k, n) => { const v = W[k][lk(ctx.lang)] || W[k]['zh-TW']; return n == null ? v : v.replace('{n}', String(n)); };
+    const why = (st) => (st && ['missing', 'not_dir', 'unreadable', 'not_vault'].includes(st.why) ? t(st.why) : t('bad'));
+    const said = (e) => (ctx.said && ctx.said(e)) || t('fail');
+    const two = () => `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scan'))}</button><button type="button" class="bl-big" data-bl="make"${S.busy ? ' disabled' : ''}>${esc(t('make'))}</button></div>`;
+    function head() {
+      const st = S.st;
+      if (S.old) return `<p class="bl-line"><span class="r40-todo" data-todo="plug.brainlib">—</span> ${esc(t('todo'))}</p>`;
+      if (S.err) return `<p class="bl-line bl-bad" role="alert">${esc(S.err)}</p>`;
+      if (!st) return `<p class="bl-line bl-dim">${esc(t('wait'))}</p>`;
+      const src = st.source === 'set' ? t('set') : t('def'), n = num(st.brains);
+      const where = `${esc(t('cur'))}${esc(t('colon'))}<code class="bl-path">${esc(st.path || '—')}</code>${esc(t('paren', src))}`;
+      if (st.ok === true) return `<p class="bl-line">${where} · ${esc(n == null ? '—' : t('brains', n))}</p>`;
+      return `<p class="bl-line">${where}</p><p class="bl-line bl-bad">${esc(why(st))}</p>`;
+    }
+    function scanHtml() {
+      const s = S.scan; if (!s) return '';
+      const n = num(s.done) || 0, tot = num(s.total), L = lk(ctx.lang);
+      let h = '';
+      if (s.state === 'running') h += `<div class="bl-prog"><progress${tot ? ` max="${tot}" value="${Math.min(n, tot)}"` : ''} aria-label="${esc(t('scanning', n))}"></progress><span class="bl-dim">${esc(t('scanning', n))}</span><button type="button" class="bl-sm" data-bl="stop">${esc(t('stop'))}</button></div>`;
+      else h += `<p class="bl-line ${s.state === 'failed' ? 'bl-bad' : 'bl-dim'}">${esc(s.state === 'stopped' ? t('stopped') : s.state === 'failed' ? t('failed') : t('done', n))}</p>`;
+      const F = Array.isArray(s.found) ? s.found.filter((x) => x && x.path) : [];
+      // 面板只有 340 px 寬：一筆一塊，路徑自己一行，底下「大腦數 · 最後更新 · 大小」和「用這個」
+      if (F.length) h += '<ul class="bl-list">' + F.map((x, i) => `<li><code class="bl-path">${esc(x.path)}</code><div class="bl-meta"><span>${esc(t('colN'))} ${num(x.brains) == null ? '—' : num(x.brains)}</span><span>${esc(t('colAt'))} ${esc(day(x.updated_at, L))}</span><span>${esc(t('colSize'))} ${esc(size(x.bytes))}</span>`
+        + `<button type="button" class="bl-sm bl-go" data-bluse="${i}"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('use'))}</button></div></li>`).join('') + '</ul>';
+      else if (s.state !== 'running') h += `<p class="bl-line bl-dim">${esc(t('none'))}</p>`;
+      return h;
+    }
+    function body() {
+      let h = head();
+      if (S.old || S.err || !S.st) return h;
+      const bad = S.st.ok !== true;
+      if (S.mode === 'view') h += bad ? `<p class="bl-line">${esc(t('lead'))}</p>${two()}` : `<button type="button" class="bl-link" data-bl="pick">${esc(t('swap'))}</button>`;
+      else if (S.mode === 'pick') h += `${two()}<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`;
+      else if (S.mode === 'scan') h += scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`);
+      else if (S.mode === 'make') h += `<label class="bl-lab">${esc(t('where'))}<input type="text" class="bl-in" data-blpath spellcheck="false" autocomplete="off" value="${esc(S.path)}"></label>`
+        + `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="create"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('create'))}</button><button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button></div><p class="bl-line bl-dim">${esc(t('ask'))}</p>`;
+      if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`;
+      return h;
+    }
+    const paint = () => { if (dead) return; const h = body(); if (el.__h !== h) { el.innerHTML = h; el.__h = h; } };
+    async function status() {
+      try { const r = await ctx.act('brain_lib_status', {}); S.st = r && typeof r === 'object' ? r : null; S.old = false; S.err = S.st ? '' : t('fail'); }
+      catch (e) { if (old(e)) S.old = true; else S.err = said(e); }
+      paint();
+    }
+    async function scanRun() {
+      S.mode = 'scan'; S.msg = ''; S.scan = { id: '', state: 'running', done: 0, found: [], seq: 0 }; paint();
+      let r;
+      try { r = await ctx.act('brain_lib_scan', {}); } catch (e) { if (old(e)) { S.old = true; S.mode = 'view'; } else { S.scan.state = 'failed'; S.msg = said(e); } paint(); return; }
+      const s = S.scan; s.id = String((r && r.scan_id) || '');
+      while (!dead && S.scan === s && s.state === 'running') {
+        let q;
+        try { q = await ctx.act('brain_lib_scan_state', { scan_id: s.id, after: s.seq }); } catch (e) { s.state = 'failed'; S.msg = said(e); break; }
+        if (S.scan !== s) return;
+        const was = s.seq;
+        if (q && typeof q === 'object') { s.seq = num(q.seq) || s.seq; s.done = num(q.done) || s.done; s.total = num(q.total); if (Array.isArray(q.found)) s.found = q.found; if (SCAN_END.includes(q.state)) s.state = q.state; }
+        paint();
+        if (s.state === 'running' && s.seq === was && !dead) await sleep(2000); // 後端沒有長等(馬上回、沒有新進度)時，隔兩秒再問;有長等就不會走到
+      }
+      paint();
+    }
+    async function scanStop() {
+      const s = S.scan; if (!s || s.state !== 'running') return;
+      s.state = 'stopped'; paint();
+      if (s.id) try { await ctx.act('brain_lib_scan_stop', { scan_id: s.id }); } catch (e) { /* 停不到也不再問進度 */ }
+    }
+    async function take(type, path) {
+      if (!path) { S.msg = t('empty'); paint(); return; }
+      S.busy = type; S.msg = ''; paint();
+      try {
+        const r = await ctx.act(type, { path });
+        if (r && typeof r === 'object' && typeof r.path === 'string') S.st = r; else await status();
+        S.mode = 'view'; S.scan = null; S.msg = t('used');
+      } catch (e) { S.msg = old(e) ? t('todo') : said(e); }
+      S.busy = ''; paint();
+    }
+    const click = (e) => {
+      const b = e.target.closest && e.target.closest('[data-bl],[data-bluse]'); if (!b || b.disabled) return;
+      e.preventDefault();
+      if (b.hasAttribute('data-bluse')) { const x = S.scan && S.scan.found && S.scan.found[Number(b.getAttribute('data-bluse'))]; if (x && x.path) take('brain_lib_use', String(x.path)); return; }
+      const k = b.getAttribute('data-bl');
+      if (k === 'scan') scanRun();
+      else if (k === 'make') { S.mode = 'make'; S.msg = ''; paint(); const i = el.querySelector('[data-blpath]'); if (i) i.focus(); }
+      else if (k === 'pick') { S.mode = 'pick'; S.msg = ''; paint(); }
+      else if (k === 'back') { S.mode = 'view'; S.scan = null; S.msg = ''; paint(); }
+      else if (k === 'stop') scanStop();
+      else if (k === 'create') { const i = el.querySelector('[data-blpath]'); S.path = i ? i.value.trim() : S.path; take('brain_lib_create', S.path); }
+    };
+    const input = (e) => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-blpath')) S.path = e.target.value; };
+    el.addEventListener('click', click); el.addEventListener('input', input);
+    paint(); status();
+    return () => { dead = true; if (S.scan && S.scan.state === 'running') scanStop(); el.removeEventListener('click', click); el.removeEventListener('input', input); };
+  }
+
+  C.reg({
+    id: 'aib-brain-lib', slot: 'card', title: '第二大腦庫',
+    permissions: { acts: ['brain_lib_status', 'brain_lib_scan', 'brain_lib_scan_state', 'brain_lib_scan_stop', 'brain_lib_use', 'brain_lib_create'] },
+    mount,
+    _t: { W, lk, size, day, old },
+  });
+})();

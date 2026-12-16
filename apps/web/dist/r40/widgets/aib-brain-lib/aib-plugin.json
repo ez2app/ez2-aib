@@ -1,0 +1,14 @@
+{
+  "schema": "aib-plugin/v1",
+  "name": "aib-brain-lib",
+  "version": "0.1.0",
+  "kind": "bundle",
+  "titles": { "zh-TW": "第二大腦庫", "en": "Second-brain library", "ja": "セカンドブレイン庫", "ko": "세컨드 브레인 보관함" },
+  "summary": "看現在用哪一個第二大腦庫;沒有或不能用時，掃這台電腦找現有的庫，或新開一個",
+  "default": "off",
+  "compute_tier": null,
+  "first_party": true,
+  "entry": { "web": "widgets/aib-brain-lib/aib-brain-lib.js#aib-brain-lib" },
+  "slots": [{ "slot": "card", "for": "plugins" }],
+  "permissions": { "acts": ["brain_lib_status", "brain_lib_scan", "brain_lib_scan_state", "brain_lib_scan_stop", "brain_lib_use", "brain_lib_create"], "data": [], "hosts": [], "net": [], "files": [], "words": [] }
+}

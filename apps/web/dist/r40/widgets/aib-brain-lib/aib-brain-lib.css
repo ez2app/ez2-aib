@@ -1,0 +1,23 @@
+/* 第二大腦庫(aib-brain-lib)外掛面板裡那一格(b58db 12-16,9ad07 #13) */
+.pcard{margin:2px 0 12px;padding:12px 14px;border:1px solid var(--line,#2a2d34);border-radius:12px;background:var(--panel2,rgba(255,255,255,.03))}
+.pcard .bl-line{margin:4px 0;line-height:1.5}
+.pcard .bl-dim{color:var(--dim)}
+.pcard .bl-bad{color:var(--red,#ff6b6b)}
+.pcard .bl-msg{color:var(--gold)}
+.pcard .bl-path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;word-break:break-all;color:var(--text)}
+.pcard .bl-two{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 4px}
+.pcard .bl-big{flex:1 1 220px;min-height:48px;padding:10px 16px;border:1.5px solid var(--gold3);border-radius:12px;background:var(--goldbg,transparent);color:var(--gold);font-size:15px;font-weight:600;cursor:pointer;text-align:center}
+.pcard .bl-big:hover:not([disabled]){border-color:var(--gold)}
+.pcard .bl-big[disabled],.pcard .bl-sm[disabled]{opacity:.5;cursor:default}
+.pcard .bl-sm{padding:4px 12px;min-height:32px;border:1px solid var(--gold3);border-radius:999px;background:transparent;color:var(--gold);cursor:pointer;white-space:nowrap}
+.pcard .bl-link{border:0;background:transparent;color:var(--gold);padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px;font-size:13px}
+.pcard .bl-prog{display:flex;align-items:center;gap:10px;margin:10px 0}
+.pcard .bl-prog progress{flex:1;height:8px;accent-color:var(--gold)}
+.pcard .bl-list{list-style:none;margin:8px 0;padding:0}
+.pcard .bl-list li{padding:8px 0;border-bottom:1px solid var(--line,#2a2d34)}
+.pcard .bl-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:4px;font-size:12px;color:var(--dim)}
+.pcard .bl-meta .bl-go{margin-left:auto}
+.pcard .bl-lab{display:flex;flex-direction:column;gap:6px;margin:10px 0 0;color:var(--dim)}
+.pcard .bl-in{padding:10px 12px;border:1px solid var(--line2,#3a3e47);border-radius:10px;background:var(--bg,#0c0d10);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.pcard .bl-in:focus{outline:2px solid var(--gold3);outline-offset:1px}
+:root[data-theme=light] .pcard .bl-big,:root[data-theme=light] .pcard .bl-sm,:root[data-theme=light] .pcard .bl-link,:root[data-theme=light] .pcard .bl-msg{color:var(--gold-tx,#8a6300)}
