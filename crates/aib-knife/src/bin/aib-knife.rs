@@ -3,14 +3,15 @@
 use aib_knife::count::CountFile;
 use aib_knife::parity::verify_bash_parity;
 use aib_knife::runner::{
-    go_on, report_files, restore, run_files, run_one, run_sh_file, run_spec_file, Source,
+    go_on, measured_secs, report_files, restore, run_files, run_one, run_sh_file, run_spec_file,
+    Source,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] [--precheck-only] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife one [--repo DIR] [--times N] (--from-commit SHA | --from-worktree) <knives.sh> <knife name | L<line>>\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
+        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] [--precheck-only] [--secs-tsv TABLE] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife one [--repo DIR] [--times N] (--from-commit SHA | --from-worktree) <knives.sh> <knife name | L<line>>\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
     );
     ExitCode::from(3)
 }
@@ -193,6 +194,7 @@ fn run_cmd(args: &[String]) -> ExitCode {
     let mut source: Option<Source> = None;
     let mut files: Vec<String> = Vec::new();
     let mut precheck_only = false;
+    let mut secs_tsv: Option<PathBuf> = None;
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -218,6 +220,13 @@ fn run_cmd(args: &[String]) -> ExitCode {
                 precheck_only = true;
                 i += 1;
             }
+            "--secs-tsv" => {
+                let Some(v) = args.get(i + 1) else {
+                    return usage();
+                };
+                secs_tsv = Some(PathBuf::from(v));
+                i += 2;
+            }
             s if s.starts_with('-') => {
                 eprintln!("unknown flag: {s}");
                 return usage();
@@ -237,7 +246,13 @@ fn run_cmd(args: &[String]) -> ExitCode {
     // what the knife files' own `umask 022` does under bash
     aib_sys::run_group::umask_022();
     match run_files(&repo, &files, &src, precheck_only) {
-        Ok(runs) => ExitCode::from(report_files(&runs) as u8),
+        Ok(runs) => {
+            let rc = report_files(&runs);
+            if let Some(t) = &secs_tsv {
+                write_secs(t, &measured_secs(&runs));
+            }
+            ExitCode::from(rc as u8)
+        }
         Err(e) => {
             eprintln!("aib-knife error: {e}");
             ExitCode::from(2)
@@ -306,5 +321,41 @@ fn one_cmd(args: &[String]) -> ExitCode {
             eprintln!("aib-knife error: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+/// PV22 A8: the seconds of the scripts that ran green with nothing from the ledger, into the
+/// table (`aib_knife::secs`). The table is no evidence: a table that cannot be read or written
+/// is said and left as it was, and the run's exit code does not change.
+fn write_secs(table: &std::path::Path, measured: &[(String, u64)]) {
+    let old = match std::fs::read_to_string(table) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("SECS-TSV not written: {}: {e}", table.display());
+            return;
+        }
+    };
+    let (new, said) = match aib_knife::secs::refresh(&old, measured) {
+        Ok(x) => x,
+        Err(e) => {
+            println!("SECS-TSV not written: {}: {e}", table.display());
+            return;
+        }
+    };
+    said.iter().for_each(|l| println!("{l}"));
+    if new == old {
+        println!("SECS-TSV {} unchanged measured={}", table.display(), measured.len());
+        return;
+    }
+    let tmp = table.with_extension("tsv.new");
+    let wrote = std::fs::write(&tmp, &new)
+        .and_then(|()| std::fs::rename(&tmp, table))
+        .and_then(|()| std::fs::read_to_string(table))
+        .is_ok_and(|back| back == new);
+    if wrote {
+        println!("SECS-TSV {} changed={} measured={}", table.display(), said.len(), measured.len());
+    } else {
+        let _ = std::fs::remove_file(&tmp);
+        println!("SECS-TSV not written: {} could not be written and read back", table.display());
     }
 }

@@ -27,6 +27,7 @@ pub mod parity;
 pub mod read_sh;
 pub mod resume;
 pub mod runner;
+pub mod secs;
 pub mod spec;
 
 /// A console program of one's own to send Ctrl-Break to, for `aib-xtask`'s test of a stop.

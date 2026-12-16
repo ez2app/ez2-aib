@@ -1571,12 +1571,23 @@ pub fn anchor_problems(root: &Path, knives: &[Knife]) -> Vec<String> {
     out
 }
 
+/// The scripts of a run whose seconds say how long a normal run takes (PV22 A8): ALL-BIT with
+/// nothing taken from the resume ledger. Each with its whole seconds, for [`crate::secs::refresh`].
+pub fn measured_secs(runs: &[FileRun]) -> Vec<(String, u64)> {
+    runs.iter()
+        .filter(|r| r.verdict == FileVerdict::AllBit && r.summary.reused == 0)
+        .map(|r| (r.path.clone(), crate::secs::whole_secs(r.secs)))
+        .collect()
+}
+
 /// One script of [`run_files`] and what came of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FileRun {
     pub path: String,
     pub verdict: FileVerdict,
     pub summary: Summary,
+    /// Wall seconds from its `FILE-START` to its `FILE` line (0 when it did not run; PV22 A8).
+    pub secs: f64,
 }
 
 /// A script that passed its precheck: its index in the runs, knives, controls (line, words), and
@@ -1617,6 +1628,7 @@ pub fn run_files(
                         "not readable in the tree: {e}"
                     )]),
                     summary: Summary::default(),
+                    secs: 0.0,
                 });
                 continue;
             }
@@ -1655,6 +1667,7 @@ pub fn run_files(
                 path: f.clone(),
                 verdict: v,
                 summary: Summary::default(),
+                secs: 0.0,
             }),
             None => {
                 ready.push((runs.len(), knives, controls, left_here));
@@ -1666,6 +1679,7 @@ pub fn run_files(
                         FileVerdict::Red
                     },
                     summary: Summary::default(),
+                    secs: 0.0,
                 });
             }
         }
@@ -1695,6 +1709,7 @@ pub fn run_files(
     for (i, knives, controls, left_here) in ready {
         let path = runs[i].path.clone();
         println!("FILE-START {path}");
+        let t_file = Instant::now();
         let (control_green, control_red, undecided) = run_controls(repo, src, &controls)?;
         // one ledger per script, as run_sh_file keys it (the script's path in the tree)
         let mut ledger = ResumeLedger::open(cfg.clone(), path.clone()).on_tree(tree_id.clone());
@@ -1734,9 +1749,10 @@ pub fn run_files(
         let s = sum.lock().unwrap_or_else(|e| e.into_inner()).clone();
         runs[i].verdict = verdict_of(&s);
         runs[i].summary = s;
+        runs[i].secs = t_file.elapsed().as_secs_f64();
         let r = &runs[i];
         println!(
-            "FILE {} verdict={} bit={} survived={} not_fallen={} not_run={} baseline_red={} control_green={} control_red={} reused={}",
+            "FILE {} verdict={} bit={} survived={} not_fallen={} not_run={} baseline_red={} control_green={} control_red={} secs={:.1} reused={}",
             r.path,
             verdict_said(&r.verdict, r.summary.reused),
             r.summary.bit,
@@ -1746,6 +1762,7 @@ pub fn run_files(
             r.summary.baseline_red,
             r.summary.control_green,
             r.summary.control_red,
+            r.secs,
             r.summary.reused
         );
     }
