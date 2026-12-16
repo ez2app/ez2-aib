@@ -665,6 +665,10 @@ k r40/r40-extra.css 'overflow:auto;z-index:6;' 'overflow:auto;z-index:30;'
 k r40/r40-consent.js '${esc(W.nsTitle[p.kind] ? W.nsKnown : W.nsNull)}' '${esc(W.nsNull)}'
 # CK330 請求檔讀不到(why=unreadable,沒有 kind)又畫紅框叫他取消(先撞 r40_consent_why,r40_consent_unreadable_grey 也紅)
 k r40/r40-consent.js "if (why === 'unreadable' && p.kind == null && p.sha256 == null) return" "if (false) return"
+# CK331 誰送的又露出原本的 seat id(9ad07 12-16;r40_consent_who_name)
+k r40/r40-consent.js 'return a && a.n ? `${a.n} · ${c}` : W.whoUnknown;' 'return a && a.n ? `${a.n} · ${c}` : String(seat);'
+# CK332 AI 名單讀到後不重畫簽核單欄,「誰送的」一直是「另一位 AI」(r40_consent_who_repaint)
+k r40/r40-data.js 'if (window.r40consent) window.r40consent.paint(); // 簽核單欄' 'if (false) window.r40consent.paint(); // 簽核單欄'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

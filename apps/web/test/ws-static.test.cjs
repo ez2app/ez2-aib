@@ -15480,9 +15480,16 @@ lateChecks.push((async () => {
   const P1 = { id: 'cr_1', stage: 'deciding', kind: 'sign_script', seat: 'seat_aaaaa', summary: '清 lin-b 預覽', name: 'SIGN-a.sh', sha256: sh(T1), purpose: '清掉舊資料夾', hosts: ['lin-b'], lint: LOK, rehearsal: { env: 'lin-b 複本', receipt: 'RCPT-1' }, text: T1, why: null };
   const P2 = { id: 'cr_2', stage: 'queued', kind: 'sign_script', seat: null, summary: null, name: 'SIGN-b.sh', sha256: sh(T2), purpose: '(單子沒寫 # 目的:)', hosts: [], lint: LBAD, rehearsal: null, text: T2, why: null };
   const { api } = mk(), a = api._one(P1), b = api._one(P2);
+  // 誰送的:AI 名單對得到 ⇒「人格名 · 五碼」;對不到 ⇒「另一位 AI」;原本的 seat id 一律不出現(9ad07 12-16)
+  {
+    const m9 = mk(); m9.sb.r40data = { D: { people: [{ n: '主軸統籌', s: [{ id: 'b4bbd' }, { id: 'aaaaa' }] }] } };
+    const h9 = m9.api._one(Object.assign({}, P1, { seat: 'seat_b4bbd7bc52f16bd7' })), h8 = m9.api._one(Object.assign({}, P1, { seat: 'seat_cccccccccccccccc' })), h7 = m9.api._one({ id: 'n', stage: 'queued', kind: 'aib', seat: 'seat_b4bbd7bc52f16bd7', summary: 's', why: 'not_sign' });
+    ok(h9.includes('<dt>誰送的</dt><dd>主軸統籌 · b4bbd</dd>') && h7.includes('<dd>主軸統籌 · b4bbd</dd>') && h8.includes('<dd>另一位 AI</dd>') && ![h9, h8, h7].some((h) => /seat_[0-9a-f]{6,}/.test(h)), 'reason: r40_consent_who_name');
+    ok(rd.includes("if (window.r40consent) window.r40consent.paint(); // 簽核單欄的「誰送的」"), 'reason: r40_consent_who_repaint');
+  }
   ok(a.includes('<span>sha256 前 16</span><b class="num">' + sh(T1).slice(0, 16) + '</b>') && a.includes('<code>' + sh(T1) + '</code>'), 'reason: r40_consent_sha16');
   ok(!a.includes('<details') && a.includes('<pre class="r40cs-pre" tabindex="0">#!/bin/bash\n# 目的:清掉舊資料夾') && b.includes('<summary>展開全文(共 32 行)</summary><pre class="r40cs-pre"'), 'reason: r40_consent_long_folds');
-  ok(a.includes('<span class="r40cs-tag">簽核單</span><span class="r40cs-tag">指紋視窗開著,或正在跑</span>') && b.includes('<span class="r40cs-tag">排隊中</span>') && a.includes('<dt>誰送的</dt><dd>seat_aaaaa</dd>') && a.includes('<dt>送件說明(送件的席自己寫的)</dt><dd>清 lin-b 預覽</dd>') && !b.includes('誰送的')
+  ok(a.includes('<span class="r40cs-tag">簽核單</span><span class="r40cs-tag">指紋視窗開著,或正在跑</span>') && b.includes('<span class="r40cs-tag">排隊中</span>') && a.includes('<dt>誰送的</dt><dd>另一位 AI</dd>') && !a.includes('seat_aaaaa') && a.includes('<dt>送件說明(送件的席自己寫的)</dt><dd>清 lin-b 預覽</dd>') && !b.includes('誰送的')
     && a.includes('<dd>清掉舊資料夾</dd>') && b.includes('<dd>(單子沒寫 # 目的:)</dd>') && a.includes('<li><code>lin-b</code></li>') && b.includes('單子沒寫 HOST=') && a.includes('<li>在哪裡彩排:lin-b 複本</li><li>收據:<code>RCPT-1</code></li>') && b.includes('沒有彩排紀錄'), 'reason: r40_consent_fields');
   ok(a.includes('<span class="r40cs-ok">檢查通過</span>') && a.includes('<div class="r40cs-acked"><span>送件的席事先確認過的</span><ul><li>第 5 行 · <code>R-rm</code> · 刪資料夾 · <small>acked</small></li></ul></div>')
     && b.includes('<span class="r40cs-lint">檢查沒過</span><ul class="r40cs-lint"><li>第 3 行 · <code>R9</code> · 沒有 set -e · <small>open</small></li></ul><p class="r40cs-lint">還有 2 條沒列出來</p>') && !b.includes('r40cs-acked')
@@ -15504,7 +15511,7 @@ lateChecks.push((async () => {
   {
     const NS = (kind, summary, more) => api._one(Object.assign({ id: 'r1', stage: 'queued', kind, seat: 'seat_aaaaaaaaaaaaaaaa', summary, name: null, sha256: null, purpose: null, hosts: [], lint: null, rehearsal: null, text: null, why: 'not_sign', too_long: null }, more || {}));
     const ns1 = NS('aib', '重新啟動 效能'), ns2 = NS('claude_plugin', null), ns3 = NS(null, 'x'), ns4 = NS('shared_program', null, { cmd: 'aib now --clear' });
-    ok(!ns1.includes('r40cs-bad') && !ns1.includes('取消') && ns1.includes('AIB 動作:重新啟動 效能</h4>') && ns1.includes('這不是簽核單:這一版 AIB 只核准簽核單,這個請求會被退回,不會跳指紋視窗。') && !ns1.includes('sha256') && !ns1.includes('檢查') && !ns1.includes('HOST') && ns1.includes('<dt>誰送的</dt><dd>seat_aaaaaaaaaaaaaaaa</dd>') && ns1.includes('<span class="r40cs-tag">排隊中</span>'), 'reason: r40_consent_not_sign_no_red');
+    ok(!ns1.includes('r40cs-bad') && !ns1.includes('取消') && ns1.includes('AIB 動作:重新啟動 效能</h4>') && ns1.includes('這不是簽核單:這一版 AIB 只核准簽核單,這個請求會被退回,不會跳指紋視窗。') && !ns1.includes('sha256') && !ns1.includes('檢查') && !ns1.includes('HOST') && ns1.includes('<dt>誰送的</dt><dd>另一位 AI</dd>') && !ns1.includes('seat_aaaa') && ns1.includes('<span class="r40cs-tag">排隊中</span>'), 'reason: r40_consent_not_sign_no_red');
     ok(ns2.includes('Claude 外掛指令</h4>') && ns4.includes('共用程式</h4>') && ns4.includes('<dt>要做的動作</dt><dd><code>aib now --clear</code></dd>') && ns3.includes('認不得的請求:x</h4>') && ns3.includes('AIB 認不得這個請求,會被退回,不會跳指紋視窗。') && NS(null, null, { kind_why: 'aib_subcommand' }).includes('<dt>認不得的原因</dt><dd><code>aib_subcommand</code></dd>') && !ns1.includes('認不得的原因') && ![ns2, ns3, ns4].some((h) => h.includes('r40cs-bad') || h.includes('取消')), 'reason: r40_consent_not_sign_kinds');
     const sb = (why) => api._one({ id: 'x', stage: 'queued', kind: 'sign_script', name: 'SIGN-c.sh', sha256: null, purpose: null, hosts: [], lint: null, text: null, why });
     ok(['sign_unreadable', 'lint_ack_code', 'not_utf8'].every((w) => sb(w).includes('r40cs-bad') && sb(w).includes('在指紋視窗按取消')), 'reason: r40_consent_sign_bad_still_red');

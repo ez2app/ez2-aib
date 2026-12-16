@@ -593,6 +593,7 @@
     FROW = flowRow(bd);
     await pinLoad();
     api.D = { asof: fmt(new Date().toISOString()), projects: allProjects(ap, pj, bd), people: people(pe, se, ss, bd, apEver(ap)), brains: brains(br) };
+    if (window.r40consent) window.r40consent.paint(); // 簽核單欄的「誰送的」照 AI 名單寫名字:名單讀到了就換一次
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
     api.real = api.D.people.some((a) => a.s.length) || api.D.projects.length > 0;
     const d = document.getElementById('data');
