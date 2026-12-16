@@ -294,7 +294,6 @@ pub mod slots;
 pub mod starter_rule;
 pub mod static_files;
 // ai_slots icons: the SVG cleaner (DESIGN-r40-ai-slots §9, 9ad07 12-16)
-pub mod project_seen;
 pub mod svg_clean;
 pub mod talk_limit;
 pub mod term_close;
