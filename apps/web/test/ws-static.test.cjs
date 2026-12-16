@@ -15453,6 +15453,8 @@ lateChecks.push((async () => {
   ok(!/setInterval/.test(cs) && (cs.match(/setTimeout\(/g) || []).length === 1 && /ST\.back = fed \? 2 : Math\.min\(120, \(ST\.back \|\| 1\) \* 2\);\n    setTimeout\(/.test(cs) && cs.includes("types=consent.pending,consent.done"), 'reason: r40_consent_no_timer_poll');
   // 原始碼裡不放看不見的字(都寫成 \u 跳脫)
   ok(![...cs].some((c) => /\p{Cf}/u.test(c)), 'reason: r40_consent_no_hidden_in_source');
+  // 看不見的字的正規式要 u 旗標(afb95 M3):沒有它 \p{…} 不能用、BMP 以外比不到;先查,下面 vm 載入才不會整支炸掉沒有原因
+  ok(cs.includes(']/gu;') && /const HIDDEN = \/\(\?!\[\\n\\t \]\)\[/.test(cs), 'reason: r40_consent_hidden_u_flag');
   const mk = (o = {}) => {
     const style = {}, box = { id: 'r40cs', hidden: true, innerHTML: '', className: '', scrollTop: 0, style, setAttribute() {}, querySelectorAll: () => [] }, app = { inert: false }, timers = [];
     const el = { '#app header.head': { getBoundingClientRect: () => ({ bottom: 60 }) }, '#app footer.foot': { getBoundingClientRect: () => ({ top: 840 }) } };
@@ -15475,6 +15477,15 @@ lateChecks.push((async () => {
     && b.includes('<span class="r40cs-lint">檢查沒過</span><ul class="r40cs-lint"><li>第 3 行 · <code>R9</code> · 沒有 set -e · <small>open</small></li></ul><p class="r40cs-lint">還有 2 條沒列出來</p>') && !b.includes('r40cs-acked')
     && api._one({ id: 'x', name: 'SIGN-c.sh', sha256: null, lint: null, text: null, why: 'not_utf8' }).includes('<dd class="dim">沒能檢查</dd>'), 'reason: r40_consent_lint');
   ok(!b.includes(RLO) && b.includes('⟦U+202E⟧') && b.includes('&lt;script&gt;x&lt;/script&gt;') && !b.includes('<script>'), 'reason: r40_consent_hidden_and_escaped');
+  // afb95 M3(REVIEW-r40z-consent-efd6c901be):看不見的字跟 aibd 的 is_bad_char 同一套;每一類一個字都要標紅,平常的中英文、全形標點不標
+  {
+    const HID = [['Cc', 0x7f], ['Cc0', 0x1b], ['Cf', 0x202e], ['Cf-tag', 0xe0041], ['Zl', 0x2028], ['Zp', 0x2029], ['Co', 0xe000], ['Co-plane15', 0xf0000], ['Cn', 0x378], ['Cs', 0xd800], ['Zs-nbsp', 0xa0], ['Zs-2000', 0x2000], ['Zs-3000', 0x3000], ['x034f', 0x34f], ['x115f', 0x115f], ['x1160', 0x1160], ['x17b4', 0x17b4], ['x17b5', 0x17b5], ['x180b', 0x180b], ['x2800', 0x2800], ['x3164', 0x3164], ['xfe00', 0xfe0f], ['xffa0', 0xffa0], ['xe0100', 0xe0100]];
+    const miss = HID.filter(([k, c]) => { const ch = c >= 0xd800 && c <= 0xdfff ? String.fromCharCode(c) : String.fromCodePoint(c), h = api._one(Object.assign({}, P1, { text: 'a' + ch + 'b' })); return !h.includes('⟦U+' + c.toString(16).toUpperCase().padStart(4, '0') + '⟧') || h.includes(ch); }).map(([k]) => k);
+    ok(!miss.length, 'reason: r40_consent_hidden_classes ' + miss.join());
+    const plain = '中文 English 123,。、;:「」『』!?()【】ＡＢ…—~ é ü 😀 ⟦ \t縮排\n換行';
+    const ph = api._one(Object.assign({}, P1, { text: plain }));
+    ok(!ph.includes('r40cs-hid') && ph.includes('中文 English 123'), 'reason: r40_consent_hidden_plain_kept');
+  }
   const W1 = (why, sha) => api._one({ id: 'x', name: 'SIGN-c.sh', sha256: sha, purpose: '(單子沒寫 # 目的:)', hosts: [], lint: null, text: null, why });
   ok(W1('not_utf8', null).includes('全文不是 UTF-8 文字') && W1('not_sign', null).includes('這不是簽核單') && W1('sign_unreadable', null).includes('讀不到這張簽核單') && W1('lint_ack_code', sh('x')).includes('事先確認的代碼對不上') && W1('unreadable', null).includes('讀不到這張單的檔案')
     && !W1('not_sign', null).includes('sha256 格式不對') && W1(null, null).includes('sha256 格式不對') && W1(null, 'zz').includes('sha256 格式不對') && W1(null, null).includes('讀不到全文'), 'reason: r40_consent_why');
