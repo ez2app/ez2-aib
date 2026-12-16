@@ -176,6 +176,10 @@ pub struct Session {
     /// not show the tree is gone (H2 whitelist). DELETE again to re-check.
     pub holds_slot: bool,
     pub stop: Option<StopView>,
+    /// 39ac5 12-16: why a session that ended by itself with a failure ended, as aibd heard it
+    /// from the program (`session_in_use`: the conversation it was started for is still held);
+    /// `null` otherwise. Only `root_exit` with a nonzero exit or a signal.
+    pub why: Option<&'static str>,
     /// While `pending` (043dd M2): its place in the queue now (1 = next), and
     /// the sessions holding the slots it waits for. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1963,6 +1967,7 @@ impl Sessions {
             ended_by: None,
             holds_slot: false,
             stop: None,
+            why: None,
             queue: None,
         };
         let position = g.queue.len() + 1;
@@ -2224,6 +2229,7 @@ impl Sessions {
                         ended_by: Some("spawn_failed"),
                         holds_slot: f.left_running.is_some(),
                         stop: None,
+                        why: None,
                         queue: None,
                     };
                     self.write(&rec, seq, "session.spawn_failed", payload);
@@ -2266,6 +2272,7 @@ impl Sessions {
             ended_by: None,
             holds_slot: true,
             stop: None,
+            why: None,
             queue: None,
         };
         let exit_wait = run.exit_wait();
@@ -2725,6 +2732,9 @@ impl Sessions {
         e.rec.ended_by = Some(by);
         e.rec.stop = Some(StopView::of(&stop));
         e.rec.holds_slot = !stop.releases_slot();
+        let heard = crate::session_output::take_why(id);
+        let failed = e.rec.exit_code != Some(0) || e.rec.signal.is_some();
+        e.rec.why = heard.filter(|_| by == "root_exit" && failed);
         e.stopping = false;
         let rec = e.rec.clone();
         if let Some(ended_seat) = rec.seat_id.as_deref() {
@@ -2737,7 +2747,8 @@ impl Sessions {
             "exited" => (
                 "session.exited",
                 serde_json::json!({"id": id, "exit_code": rec.exit_code, "signal": rec.signal,
-                    "stop_status": stop.status.as_str(), "survivors": stop.survivors}),
+                    "stop_status": stop.status.as_str(), "survivors": stop.survivors,
+                    "why": rec.why}),
             ),
             "killed" | "timeout" => (
                 if rec.state == "timeout" {
@@ -2755,7 +2766,7 @@ impl Sessions {
                     "signal": rec.signal, "stop_status": stop.status.as_str(),
                     "reason": stop.status.reason(), "survivors": stop.survivors,
                     "tree_size": stop.tree_size, "blind_spots": stop.blind_spots,
-                    "candidates": stop.candidates}),
+                    "candidates": stop.candidates, "why": rec.why}),
             ),
         };
         self.event(&mut g, id, kind, payload);
@@ -3769,14 +3780,26 @@ pub async fn list_for_seat(State(st): State<AppState>, UrlPath(seat): UrlPath<St
     let res = tokio::task::spawn_blocking(move || {
         let s = store.seat(&seat)?;
         Ok::<_, aib_store::StoreError>(match s {
-            Some(_) => Some(store.sessions_of_seat(&seat)?),
+            Some(_) => Some((
+                store.sessions_of_seat(&seat)?,
+                store.session_whys_of_seat(&seat, &ENDS_WITH_WHY)?,
+            )),
             None => None,
         })
     })
     .await;
     match res {
-        Ok(Ok(Some(rows))) => {
-            let v: Vec<_> = rows.iter().map(stored_view).collect();
+        Ok(Ok(Some((rows, whys)))) => {
+            let v: Vec<_> = rows
+                .iter()
+                .map(|r| {
+                    let why = whys
+                        .iter()
+                        .find(|(id, _)| *id == r.session_id)
+                        .and_then(|(_, w)| known_why(w));
+                    stored_view(r, why)
+                })
+                .collect();
             Json(serde_json::json!({"sessions": v})).into_response()
         }
         Ok(Ok(None)) => ApiError::new(ErrorCode::SeatNotFound, "no such seat").into_response(),
@@ -3784,7 +3807,15 @@ pub async fn list_for_seat(State(st): State<AppState>, UrlPath(seat): UrlPath<St
     }
 }
 
-fn stored_view(r: &SessionRow) -> serde_json::Value {
+/// The end events that may say a `why` ([`Session::why`]).
+const ENDS_WITH_WHY: [&str; 2] = ["session.exited", "session.stop_unconfirmed"];
+
+/// A stored `why` aibd knows; anything else reads as none.
+fn known_why(w: &str) -> Option<&'static str> {
+    (w == crate::session_output::SESSION_IN_USE).then_some(crate::session_output::SESSION_IN_USE)
+}
+
+fn stored_view(r: &SessionRow, why: Option<&'static str>) -> serde_json::Value {
     serde_json::json!({
         "id": r.session_id,
         "seat_id": r.seat_id,
@@ -3800,6 +3831,7 @@ fn stored_view(r: &SessionRow) -> serde_json::Value {
         "signal": r.signal,
         "stop_status": r.stop_status,
         "stop_reason": r.stop_reason,
+        "why": why,
     })
 }
 

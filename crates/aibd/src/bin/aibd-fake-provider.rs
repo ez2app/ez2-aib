@@ -468,6 +468,17 @@ fn main() {
             }
         }
     }
+    // 39ac5 12-16 (why=session_in_use): in a folder that has `fake-exit-1`, the start says its
+    // one line (`stderr:<text>` or `stdout:<text>`) and ends at once, rc 1 (`stderr0:`: rc 0)
+    if let Ok(said) = std::fs::read_to_string("fake-exit-1") {
+        let (to, text) = said.trim_end().split_once(':').unwrap_or(("stderr", ""));
+        if to == "stdout" {
+            println!("{text}");
+        } else {
+            eprintln!("{text}");
+        }
+        std::process::exit(if to == "stderr0" { 0 } else { 1 });
+    }
     // G1 (RETRO-pv17 C7): what aibd itself set for the seat, as the started program sees it
     // (AIB_SEAT_* / AIB_PERSONA_*, names and values), one line a start
     if let Ok(mut f) = std::fs::OpenOptions::new()
