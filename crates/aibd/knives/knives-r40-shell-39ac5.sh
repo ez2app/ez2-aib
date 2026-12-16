@@ -523,6 +523,48 @@ k r40-data.js $'r.o = o; r.d = o ? fmt(new Date(o).toISOString()) : \'\';' 'if (
 k r40-data.js 'p = rsq.catch(() => {}).then(() => window.r40stop.go(id, sent));' 'p = rsq.catch(() => {}).then(() => window.r40stop.go(id));'
 # RS258 再啟動送出去了不通知(下一位只能等結果;aeb5c L3;r40_open_stopped_next_after_sent)
 k r40-stop.js $'if (typeof sent === \'function\') sent();' 'if (false) sent();'
+# RS259 設定窗換模型按取消也照送(r41 1;r40_model_cancel_keeps)
+k r40-model.js "if (t.dataset.r40m === 'yes') go(); else back();" 'go();'
+# RS260 換模型失敗也把模型欄改成新的(r41 1;r40_model_fail_keeps)
+k r40-model.js "else note = { code: a.code, text: '沒換成:' +" "else put(), note = { code: a.code, text: '沒換成:' +"
+# RS261 開著的席選了別的模型不問就換(r41 1;r40_model_hooked)
+k shell.js 'r40model.differs(PK.u,v)' 'false'
+# RS262 Grok 換模型也說對話會接回來(r41 1,18992 計畫 2;r40_model_grok_new_talk)
+k r40-model.js $'${b === \'grok\' ?' $'${false ?'
+# RS263 「沿用原本的 · 沒有版號紀錄」又回來(r41 1;r40_model_hooked)
+k shell.js "[...(s&&s.ai===b&&!s.m&&!MODELS[b].some(x=>x[0]==='')?[[b+':',modelName(b,''),'現在用的']]:[]),...MODELS[b]" "[...(s&&s.ai===b&&!s.m?[[b+':','沿用原本的','沒有版號紀錄']]:[]),...MODELS[b]"
+# RS264 權限開關按了先翻成想要的(還沒驗證就畫成開;r41 2 afb95;r40_perm_switch_wait_finger)
+k r40-perm.js $'aria-checked="${on}" data-r40pk' $'aria-checked="${w ? w.want : on}" data-r40pk'
+# RS265 調高權限不寫「等你按指紋」(r41 2;r40_perm_switch_wait_finger)
+k r40-perm.js "phase: want ? 'finger' : 'send'" "phase: 'send'"
+# RS266 aibd 有一項一項的 act 了開關還是說還沒接上(r41 2;r40_perm_switch_live)
+k r40-perm.js 'const live = known && canSw();' 'const live = false;'
+# RS267 設定窗沒有「權限」鈕(r41 2;r40_perm_panel_button)
+k r40-perm.js "spa.insertAdjacentHTML('afterbegin'," 'void ('
+# RS268 一項開關又多送 base(aibd deny_unknown_fields 會擋;18992 r41;r40_perm_switch_raise)
+k r40-perm.js '{ seat_id: sid, items: it, idem_key: idem() }' "{ seat_id: sid, base: 'work', items: it, idem_key: idem() }"
+# RS269 關掉權限也說「驗證過了」(關掉不用指紋;r40_perm_switch_lower)
+k r40-perm.js "(raise ? '驗證過了;' : '')" "'驗證過了;'"
+# RS270 人格提案、連主機沒有模式給也能按(aibd 409 item_not_enforceable;r40_perm_switch_not_enforceable_grey)
+k r40-perm.js "const NOSW = ['chat', 'persona', 'host'];" "const NOSW = ['chat'];"
+# RS271 不是最新也寫「最新」(r41 1;r40_models_catalog_labels)
+k r40-data.js "(m.latest === true ? ' · 最新' : '')" "' · 最新'"
+# RS272 沒有夥伴說過的別名沒寫原因(r41 1 9ad07 空的樣子;r40_models_catalog_labels)
+k r40-data.js "return (str(m.alias) ? m.alias : String(m.id)) + '(還沒有夥伴說過它是哪一版)';" 'return old;'
+# RS273 「預設」不寫實際用的那一版(r41 1;r40_models_catalog_labels)
+k r40-data.js "if (r && typeof r === 'object') return" 'if (false) return'
+# RS274 別名跟它說過的完整 id 不算同一版(選 opus 也要問、會送;r40_models_catalog_ids)
+k r40-data.js 'api.sameVer = (b, x, y) => { if (x === y) return true;' 'api.sameVer = (b, x, y) => { return x === y;'
+# RS275 席記的完整 id 照印原碼(不照目錄寫名字;r41 1;r40_model_hooked)
+k shell.js 'r40data.verName?r40data.verName(b,m):m' '0?0:m'
+# RS276 第二大腦下拉空的也不說為什麼(r41 #9;r40_brain_empty_why)
+k r40-data.js 'if (L.length && !(b && b.demo === true)) return skip;' 'return skip;'
+# RS277 外框的第二大腦下拉沒接 brainWhy(r41 #9;r40_brain_empty_why)
+k shell.js "'先不指定',window.r40data&&r40data.brainWhy?r40data.brainWhy():''" "'先不指定',''"
+# RS278 重新整理後開著的席專案又變空的(aeb5c L1,r41 #10A;r40_live_seat_keeps_project)
+k r40-data.js 'n0: a.n, pj: api.pjOf(FULL[x.id]),' "n0: a.n, pj: '',"
+# RS279 開著的席的專案不看 aibd 記的 project_uid(r41 #10A;r40_live_seat_keeps_project)
+k r40-data.js "if (row && typeof row.project_uid === 'string' && row.project_uid)" 'if (false)'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

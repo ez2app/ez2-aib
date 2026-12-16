@@ -13560,6 +13560,24 @@ lateChecks.push((async () => {
     { const M = { claude: [], grok: [], codex: [] };
       A._models(M, { capabilities: { providers: [{ id: 'claude', models: [{ id: 'fable', source: 'alias' }, { id: 'opus', label: 'Opus(別名)', source: 'alias' }] }, { id: 'grok', models: [{ id: 'grok-4.7', source: 'grok_known' }, { id: 'fast', source: 'alias' }] }, { id: 'codex', models: [] }] } });
       ok(JSON.stringify(M) === '{"claude":[["","預設(claude-opus-5-5)"],["fable","fable"],["opus","Opus"]],"grok":[["grok-4.7","grok-4.7"]],"codex":[["","預設(codex 自己選)"]]}', 'reason: r40_models_alias_only_listed ' + JSON.stringify(M)); }
+    // r41 版本目錄(18992):知道版號寫「Fable 5.2(claude-fable-5-2)」、latest 才寫最新;沒人說過只寫別名 + 一句;預設寫實際用的那一版;席記的完整 id 照目錄找名字
+    { A._ver = { default_models: {}, capabilities: { providers: [{ id: 'claude', default_resolves: { model: null, model_id: 'claude-opus-5-5', version_label: 'Opus 5.5' }, models: [{ id: 'fable', source: 'alias', alias: 'fable', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2', latest: true }, { id: 'sonnet', source: 'alias', alias: 'sonnet', model_id: null, version_label: null, latest: true }, { id: 'opus', source: 'alias', alias: 'opus', model_id: 'claude-opus-5-5', version_label: 'Opus 5.5', latest: false }] }, { id: 'codex', default_resolves: { model: null, model_id: null, version_label: null }, models: [] }] } };
+      const M = { claude: [], codex: [] }; A._models(M, A._ver);
+      ok(JSON.stringify(M) === '{"claude":[["","預設 · Opus 5.5(claude-opus-5-5)"],["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet(還沒有夥伴說過它是哪一版)"],["opus","Opus 5.5(claude-opus-5-5)"]],"codex":[["","預設(還沒有夥伴說過是哪一版)"]]}', 'reason: r40_models_catalog_labels ' + JSON.stringify(M));
+      ok(A.verName('claude', 'claude-opus-5-5') === 'Opus 5.5(claude-opus-5-5)' && A.verName('claude', 'x-1') === 'x-1' && A.sameVer('claude', 'opus', 'claude-opus-5-5') && !A.sameVer('claude', 'fable', 'claude-opus-5-5') && !A.sameVer('claude', 'sonnet', 'claude-sonnet-x')
+        && A.dfltId('claude') === 'claude-opus-5-5' && A.dfltId('codex') === '', 'reason: r40_models_catalog_ids'); }
+    // r41 #9:第二大腦下拉空的時候寫為什麼(18992 library_why;9ad07 字),四語;有大腦就不寫;撞號沒列出照寫
+    { const W = (b, lg) => A.brainWhy(b, lg || 'zh-TW');
+      ok(W({ brains: [], library_why: 'default_missing' }) === '找不到第二大腦庫(預設 ~/Ez2/Vault)' && W({ brains: [], library_why: 'unset' }) === '找不到第二大腦庫(預設 ~/Ez2/Vault)' && W({ brains: [], library_why: 'root_is_link' }) === '~/Ez2/Vault 是捷徑(連結),為了安全不讀'
+        && W({ brains: [], library_why: 'root_not_owned' }) === '第二大腦資料夾不能用' && W({ brains: [], library_why: null }) === '第二大腦庫裡還沒有大腦' && W({ brains: [], demo: true }) === '還沒接上第二大腦的庫' && W(null) === '讀不到第二大腦清單'
+        && W({ brains: [{ uid: 'b1', name: 'x' }], library_why: null }) === '' && W({ brains: [{ uid: 'b1' }], library_skipped: [{ uid: 'b2', why: 'uid_collision' }, { uid: 'b3', why: 'uid_collision' }] }) === '有 2 個大腦撞號,沒有列出'
+        && W({ brains: [], library_why: 'default_missing' }, 'en').startsWith('No second-brain library') && W({ brains: [] }, 'ja').includes('ブレイン') && W({ brains: [] }, 'ko-KR').includes('브레인')
+        && r('shell.js').includes("if(f==='brain')return [['','先不指定',window.r40data&&r40data.brainWhy?r40data.brainWhy():'']"), 'reason: r40_brain_empty_why'); }
+    // r41 #10A(aeb5c L1):重新整理後讀回在跑的席，專案照 aibd 記的補回(席位那列的 project_uid 先，沒有就 seats_ever 最新那筆);改回 pj:'' 要咬
+    { A._ap = [{ uid: 'proj:c1', title: '官網', source: 'card', seats_ever: [{ seat: 'seat_b', at: '2026-12-16T01:00:00Z' }] }, { uid: 'df9', id: 'df9', source: 'dev-flow', seats_ever: [{ seat: 'seat_b', at: '2026-12-16T03:00:00Z' }, { seat: 'seat_a', at: '2026-12-15T00:00:00Z' }] }];
+      A._se = { seats: [{ seat_id: 'seat_a', project_uid: 'proj:c1' }, { seat_id: 'seat_b' }, { seat_id: 'seat_c' }] };
+      ok(A.pjOf('seat_a') === 'pc:proj:c1' && A.pjOf('seat_b') === 'df9' && A.pjOf('seat_c') === '' && A.pjOf('') === ''
+        && (r('r40-data.js').match(/pj: api\.pjOf\(/g) || []).length === 2 && !/n0: a\.n, pj: '',/.test(r('r40-data.js')), 'reason: r40_live_seat_keeps_project ' + [A.pjOf('seat_a'), A.pjOf('seat_b')]); }
   }
   // 9ad07 12-15(Andy:點了主機 / AI 登入 / 任一功能項後「功能」滑上去沒反應):面板(#lbp z 30)開著時,底部那一排(.lbb,平常 z 3)要疊到面板上面,浮出的四顆才看得到、點得到
   { const css = r('shell.css'), zl = (css.match(/#lbp\{position:fixed;z-index:(\d+);/) || [])[1], zb = (css.match(/body:has\(#lbp\.up\) \.who \.lbb\{z-index:(\d+)\}/) || [])[1];
@@ -14432,6 +14450,51 @@ lateChecks.push((async () => {
   ok(JSON.stringify(own[1]) === '{"type":"perm_template_add","body":{"name":"全開的","base":"work","items":{"chat":true,"code":true,"own":true,"cmd":true,"persona":false,"brain":true,"any":false,"anycmd":false,"net":false,"push":false,"host":false}}}' && own.length === 2 && /名稱要 1–20 個字/.test(P._st.msg), 'reason: r40_perm_save ' + JSON.stringify(own));
   ok(rd.includes("pm.src = 'r40-perm.js';") && rd.includes('perm = window.r40perm.open;') && rd.includes("'perm.item': { why: 'no_backend'") && !/\bdraw\(|render\(|style=/.test(pm), 'reason: r40_perm_not_hooked');
 })());
+// r41 權限頁一項一項的開關(r40-perm.js,39ac5 12-16;9ad07 r41 2 + afb95):有 act 才接;調高走本人驗證、確認句寫名字 + 五碼 +「從 X 到 Y」;
+//   開關只照 aibd 讀到的畫(送出中 / 等指紋寫在旁邊);失敗開關不動;調低直接送
+lateChecks.push((async () => {
+  const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
+  const mk = (fail) => {
+    const own = [], H = {}, box = { window: { R40_FULL: { ab12c: 'seat_ab12c0000000000' }, __r40PI: [['chat', '對話', ''], ['code', '寫程式', ''], ['persona', '人格提案', ''], ['host', '連主機', ''], ['push', '推送到 GitHub', '']], __r40RISK: ['push'], crypto: { randomUUID: () => 'u1' } }, crypto: { randomUUID: () => 'u1' }, Promise, Object,
+      document: { getElementById: () => null, querySelector: () => null, addEventListener: (t, f) => { H[t] = f; }, activeElement: null } };
+    vm.createContext(box); vm.runInContext(pm, box);
+    const P = box.window.r40perm; let items = { chat: true, code: true, own: true, cmd: true, brain: true };
+    box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); if (fail) throw Object.assign(new Error(fail), { code: fail }); return { pending_restart: true }; }, said: (e) => (e && e.code === 'finger_cancel' ? '你按了取消,所以什麼都沒改。' : '') };
+    P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_log', 'perm_template_list', 'perm_template_apply', 'perm_template_add', 'seat_perm_set'] } }), get: async () => ({ seats: [] }),
+      act: async (b) => (b.type === 'seat_perm_log' ? { now: { base: 'work', items } } : b.type === 'perm_template_list' ? { templates: [] } : {}) });
+    const o = { code: 'ab12c', n: '甲' }; box.S = { open: [o], sp: 'ab12c' };
+    return { P, o, own, H };
+  };
+  const a = mk(); a.P.open(); await new Promise((r) => setTimeout(r, 5));
+  const h0 = a.P._html(a.o);
+  ok(/aria-checked="false" data-r40pk="push" >/.test(h0) && !/data-r40pk="push" data-todo/.test(h0) && /data-r40pk="chat" disabled/.test(h0.replace(' data-todo="perm.item"', '')), 'reason: r40_perm_switch_live ' + h0);
+  const run = a.P._toggle('push'); await Promise.resolve();
+  const mid = a.P._html(a.o);
+  ok(/aria-checked="false" data-r40pk="push" disabled><span><b>推送到 GitHub<\/b><small><\/small><\/span><em>等你按指紋<\/em>/.test(mid), 'reason: r40_perm_switch_wait_finger ' + mid);
+  await run;
+  const b0 = a.own[0] && a.own[0].body;
+  ok(a.own[0] && a.own[0].type === 'seat_perm_set' && JSON.stringify(Object.keys(b0)) === '["seat_id","items","idem_key"]' && b0.seat_id === 'seat_ab12c0000000000' && b0.idem_key === 'u1'
+    && JSON.stringify(b0.items) === '{"chat":true,"code":true,"own":true,"cmd":true,"persona":false,"brain":true,"any":false,"anycmd":false,"net":false,"push":true,"host":false}'
+    && a.own[0].what === '把 甲(ab12c)的「推送到 GitHub」從關到開:從 沙盒開發 到 完全權限' && /一起打開/.test(JSON.stringify(a.own[0].more)) && /已打開「推送到 GitHub」:驗證過了;再啟動這一位之後才生效/.test(a.P._st.msg), 'reason: r40_perm_switch_raise ' + JSON.stringify([a.own, a.P._st.msg]));
+  await a.P._toggle('code');
+  ok(a.own[1] && a.own[1].body.items.code === false && a.own[1].body.items.push === false && /從開到關/.test(a.own[1].what) && !/驗證過了/.test(a.P._st.msg), 'reason: r40_perm_switch_lower ' + JSON.stringify([a.own[1], a.P._st.msg]));
+  const h1 = a.P._html(a.o);
+  ok(/data-r40pk="persona" disabled/.test(h1) && /data-r40pk="host" disabled/.test(h1), 'reason: r40_perm_switch_not_enforceable_grey ' + h1);
+  const b = mk('finger_cancel'); b.P.open(); await new Promise((r) => setTimeout(r, 5)); await b.P._toggle('push');
+  const hb = b.P._html(b.o);
+  ok(/aria-checked="false" data-r40pk="push" >/.test(hb) && b.P._st.bad && b.P._st.msg === '沒有打開「推送到 GitHub」:你按了取消,所以什麼都沒改。' && !b.P._st.sw, 'reason: r40_perm_switch_fail_flips_back ' + hb + b.P._st.msg);
+})());
+// r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
+{
+  const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
+  let got = '';
+  const spa = { querySelector: () => null, querySelectorAll: () => [], insertAdjacentHTML: (w, h) => { got = w + ' ' + h; } };
+  const over = { querySelector: (q) => (q === '.box.sp:not(.pm) .spa' ? spa : null) };
+  const box = { window: {}, Promise, Object, MutationObserver: function () { this.observe = () => {}; },
+    document: { readyState: 'complete', getElementById: (id) => (id === 'over' ? over : null), querySelector: () => null, addEventListener: () => {} } };
+  vm.createContext(box); vm.runInContext(pm, box);
+  ok(got === 'afterbegin <button class="s" type="button" data-r40pmopen>權限</button>', 'reason: r40_perm_panel_button ' + got);
+}
 // r40 左下「GitHub」(r40-gh.js,b58db 12-15;9ad07 R40_TODO lb.gh):登記倉、連一個倉庫同 ws.js repoReg、存權杖同 ws.js ghTokGo;後端沒有的寫「—」
 {
   const gh = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-gh.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -14718,6 +14781,36 @@ lateChecks.push((async () => {
   ok(askOk && askOk2, 'reason: r40_seat_power_no_confirm');
   ok(JSON.stringify(a.acts[0]) === '["session_stop",{"session_id":"se1"}]' && JSON.stringify(b.acts[0]) === '["seat_restart",{"seat_id":"seat_41eda0123456789a","idem_key":"u1"}]', 'reason: r40_seat_power_act_shape ' + JSON.stringify([a.acts, b.acts]));
   ok(rd.includes("sw.src = 'r40-seat.js';") && sw.includes("${s.run || !s.canGo || busy ? 'disabled' : ''}>開啟本席") && sw.includes("${!s.run || !s.canStop || busy ? 'disabled' : ''}>關閉本席"), 'reason: r40_seat_power_lit (static)');
+})());
+// r41 設定窗「AI 模型」選了別的先問，確定才送 seat_model_set;取消不改;失敗不改(r40-model.js,39ac5 12-16;9ad07 r41 1)
+lateChecks.push((async () => {
+  const mo = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-model.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+  const mk = (brand, fail) => {
+    const H = {}, acts = [], box = { innerHTML: '', querySelector: (q) => (q === '[data-r40m="no"]' ? { focus() {} } : null) };
+    const o = { code: '41eda', n: '研究員', c: { u: '+k1', brand, model: 'opus' } };
+    const ctx = { window: { R40_FULL: { '41eda': 'seat_41eda0123456789a' } }, S: { sp: '41eda', open: [o] }, panel: () => { box.innerHTML = '<panel>'; },
+      modelName: (b, m) => (m ? ({ opus: 'Opus 5.5(claude-opus-5-5)', fable: 'Fable 5.2(claude-fable-5-2)' }[m] || m) : '預設(x)'),
+      setTimeout: (f) => setTimeout(f, 1), Date, Promise, String, Math, crypto: { randomUUID: () => 'u1' }, MutationObserver: function () { this.observe = () => {}; },
+      document: { readyState: 'complete', getElementById: () => box, querySelector: () => null, addEventListener: (ty, f) => { H[ty] = f; } } };
+    ctx.window.r40owner = { act: async (ty, b) => { acts.push([ty, b]); if (fail) throw Object.assign(new Error(fail), { code: fail }); return {}; }, said: (e) => (e && e.code === 'finger_cancel' ? '你按了取消,所以什麼都沒改。' : '') };
+    ctx.window.crypto = ctx.crypto;
+    vm.createContext(ctx); vm.runInContext(mo, ctx);
+    const tap = (d) => H.click({ target: { closest: () => ({ dataset: d }) }, preventDefault() {}, stopImmediatePropagation() {} });
+    return { X: ctx.window.r40model, o, box, acts, tap };
+  };
+  const a = mk('claude');
+  ok(a.X.differs('+k1', 'claude:fable') && !a.X.differs('+k1', 'claude:opus') && !a.X.differs('+zz', 'claude:fable') && !a.X.differs('+k1', 'codex:fable'), 'reason: r40_model_ask_only_when_changed');
+  a.X.ask('+k1', 'claude:fable');
+  ok(a.acts.length === 0 && a.box.innerHTML.includes('把 研究員 從 Opus 5.5(claude-opus-5-5) 換成 Fable 5.2(claude-fable-5-2)?換了會重新啟動這一位,對話會接回來') && a.box.innerHTML.includes('席位 41eda'), 'reason: r40_model_confirm_words ' + a.box.innerHTML);
+  a.tap({ r40m: 'no' });
+  ok(a.acts.length === 0 && a.o.c.model === 'opus' && a.box.innerHTML === '<panel>', 'reason: r40_model_cancel_keeps');
+  a.X.ask('+k1', 'claude:fable'); a.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
+  ok(JSON.stringify(a.acts) === '[["seat_model_set",{"seat_id":"seat_41eda0123456789a","model":"fable","idem_key":"u1"}]]' && a.o.c.model === 'fable' && /重新啟動中/.test(a.X._st().note.text), 'reason: r40_model_set_act ' + JSON.stringify([a.acts, a.X._st()]));
+  const b = mk('claude', 'finger_cancel'); b.X.ask('+k1', 'claude:fable'); b.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
+  ok(b.acts.length === 1 && b.o.c.model === 'opus' && b.X._st().note.bad && b.X._st().note.text.startsWith('沒換成:你按了取消'), 'reason: r40_model_fail_keeps ' + JSON.stringify(b.X._st()));
+  const g = mk('grok'); g.X.ask('+k1', 'grok:fable');
+  ok(g.box.innerHTML.includes('Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡') && !g.box.innerHTML.includes('對話會接回來'), 'reason: r40_model_grok_new_talk');
+  ok(rd.includes("mo.src = 'r40-model.js';") && sh.includes("if(PK&&PK.f==='model'&&PK.u[0]==='+'&&window.r40model&&r40model.differs(PK.u,v)){const u=PK.u;closePick();r40model.ask(u,v);return}") && !sh.includes('沿用原本的') && sh.includes('?.[1]||(window.r40data&&r40data.verName?r40data.verName(b,m):m))'), 'reason: r40_model_hooked (static)');
 })());
 // r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)
 lateChecks.push((async () => {

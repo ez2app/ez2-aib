@@ -263,6 +263,14 @@ js = once(js, "P:real?[{id:'aiflow',t:AF.t,...r40data.flowRow()},", "P:real?[...
 js = once(js, "${!cf&&catNm('p:'+p.id)?", "${p.oc?' · 舊席 '+esc(p.oc):''}${!cf&&catNm('p:'+p.id)?", 'S43');
 // S44(39ac5 12-16,9ad07):沒有模型紀錄的席寫它實際會用的「預設(型號)」(r40data.dfltName;讀 version.default_models),不寫「沒有版號紀錄」
 js = once(js, "MODELS[b][0][1]:'沒有版號紀錄'):(MODELS[b]?.find", "MODELS[b][0][1]:(window.r40data&&r40data.dfltName?r40data.dfltName(b):'沒有版號紀錄')):(MODELS[b]?.find", 'S44');
+// S45 S46 S47(39ac5 12-16,9ad07 r41 1):開著的席在設定窗選了別的模型 ⇒ 交給 r40-model.js 先問再換(seat_model_set);拿掉「沿用原本的 · 沒有版號紀錄」,沒指定模型的席照寫它現在用的(預設(…))
+js = once(js, "function choose(v){const p=PK,put=", "function choose(v){if(PK&&PK.f==='model'&&PK.u[0]==='+'&&window.r40model&&r40model.differs(PK.u,v)){const u=PK.u;closePick();r40model.ask(u,v);return}const p=PK,put=", 'S45');
+js = once(js, "[...(s&&s.ai===b&&!s.m?[[b+':','沿用原本的','沒有版號紀錄']]:[]),...MODELS[b]", "[...(s&&s.ai===b&&!s.m&&!MODELS[b].some(x=>x[0]==='')?[[b+':',modelName(b,''),'現在用的']]:[]),...MODELS[b]", 'S46');
+js = once(js, "...(a.model?[]:[['','沿用原本的(沒有版號紀錄)']])", "...(a.model||(MODELS[a.brand]||[]).some(x=>x[0]==='')?[]:[['',modelName(a.brand,'')]])", 'S47');
+// S48(39ac5 12-16 r41 1):席記的模型不在選單上(記 claude-opus-5-5,選單是別名)⇒ 照版本目錄寫「Opus 5.5(claude-opus-5-5)」,不印原碼
+js = once(js, "(MODELS[b]?.find(x=>x[0]===m)?.[1]||m)", "(MODELS[b]?.find(x=>x[0]===m)?.[1]||(window.r40data&&r40data.verName?r40data.verName(b,m):m))", 'S48');
+// S49(39ac5 12-16 r41 #9):第二大腦下拉是空的(或有撞號沒列出)⇒「先不指定」下面寫為什麼(r40data.brainWhy,四語)
+js = once(js, "if(f==='brain')return [['','先不指定','']", "if(f==='brain')return [['','先不指定',window.r40data&&r40data.brainWhy?r40data.brainWhy():'']", 'S49');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
