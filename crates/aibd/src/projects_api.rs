@@ -11,8 +11,10 @@
 //! is a 2.0 seat's (`seat_id[5..10]`) is shown with that seat and its newest session start; any
 //! other (a 1.x seat) is shown with `seat: null` and the time the card says it last wrote
 //! (`work_state.seats[code].at`, turned to UTC). A 2.0 seat whose `project_uid` is the card's is
-//! listed too. `last_open_at` is the latest of those times, the card's `handoff.generated_at`,
-//! its `created_wall_ms` and the card file's modified time.
+//! listed too. `last_open_at` is the latest of those times only (39ac5 / 9ad07 L1 12-16: 「最近」
+//! is when an AI really worked on it): `null` for a card no seat ever worked on. The card's own
+//! times are separate: `handoff_at` (`handoff.generated_at`), `created_at` (`created_wall_ms`),
+//! `card_mtime` (the card file's modified time), each `null` when not there.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -39,8 +41,12 @@ pub struct Card {
     pub codes: Vec<String>,
     /// `work_state.seats[code].at`, Unix seconds.
     pub code_at: BTreeMap<String, i64>,
-    /// `handoff.generated_at` when set, `created_wall_ms`, the file's modified time.
-    pub stamps: Vec<i64>,
+    /// `handoff.generated_at` when set, Unix seconds.
+    pub handoff_at: Option<i64>,
+    /// `created_wall_ms` when set, Unix seconds.
+    pub created_at: Option<i64>,
+    /// The card file's modified time, Unix seconds.
+    pub mtime: Option<i64>,
 }
 
 /// A 2.0 seat as this list needs it.
@@ -133,25 +139,26 @@ pub fn card_of(dir_name: &str, v: &Value, mtime: Option<i64>) -> Option<Card> {
             }
         }
     }
-    let mut stamps = Vec::new();
-    stamps.extend(s("/layers/handoff/generated_at").and_then(unix_of_any));
+    let handoff_at = s("/layers/handoff/generated_at").and_then(unix_of_any);
     let wall = v.get("created_wall_ms");
     let wall_ms = wall.and_then(Value::as_i64).or_else(|| {
         wall.and_then(Value::as_str)
             .and_then(|w| w.trim().parse().ok())
     });
-    stamps.extend(wall_ms.filter(|ms| *ms > 0).map(|ms| ms / 1000));
-    stamps.extend(mtime);
+    let created_at = wall_ms.filter(|ms| *ms > 0).map(|ms| ms / 1000);
     Some(Card {
         uid,
         title,
         codes,
         code_at,
-        stamps,
+        handoff_at,
+        created_at,
+        mtime,
     })
 }
 
-/// One card's `{uid, title, last_open_at, seats_ever, source}`.
+/// One card's `{uid, title, last_open_at, seats_ever, source, handoff_at, created_at,
+/// card_mtime}`.
 pub fn card_json(card: &Card, seats: &[Seat20]) -> Value {
     let mut ever: Vec<(Option<String>, String, Option<i64>)> = Vec::new();
     for code in &card.codes {
@@ -177,12 +184,13 @@ pub fn card_json(card: &Card, seats: &[Seat20]) -> Value {
         let code = s.seat_id.get(5..10).unwrap_or_default().to_owned();
         ever.push((Some(s.seat_id.clone()), code, s.last_start));
     }
-    let last = ever
-        .iter()
-        .filter_map(|e| e.2)
-        .chain(card.stamps.iter().copied())
-        .max();
-    listed(&card.uid, &card.title, "card", last, ever)
+    let last = ever.iter().filter_map(|e| e.2).max();
+    let mut v = listed(&card.uid, &card.title, "card", last, ever);
+    let at = |t: Option<i64>| t.map(crate::sessions::rfc3339_of_unix);
+    v["handoff_at"] = json!(at(card.handoff_at));
+    v["created_at"] = json!(at(card.created_at));
+    v["card_mtime"] = json!(at(card.mtime));
+    v
 }
 
 fn listed(
@@ -481,15 +489,12 @@ mod tests {
         assert_eq!(c.title, "Alpha");
         assert_eq!(c.codes, ["c0de1", "c0de2", "c0de3"]);
         assert_eq!(c.code_at.get("c0de3"), Some(&(86_400 + 3600)));
-        assert_eq!(c.stamps, [1000, 50], "an empty generated_at is no time");
+        assert_eq!(c.handoff_at, None, "an empty generated_at is no time");
+        assert_eq!((c.created_at, c.mtime), (Some(1000), Some(50)));
         let mut handed = card();
         handed["layers"]["handoff"]["generated_at"] = json!("1970-01-01T00:10:00+00:00");
         let h = card_of("proj:aaa", &handed, None).expect("a v1 card");
-        assert_eq!(
-            h.stamps,
-            [600, 1000],
-            "a handoff is a time it was worked on"
-        );
+        assert_eq!(h.handoff_at, Some(600), "reason: handoff_not_read");
         let mut other = card();
         other["schema"] = json!("aib-project-card/v2");
         assert_eq!(card_of("proj:aaa", &other, None), None);
@@ -542,6 +547,22 @@ mod tests {
             alone["last_open_at"],
             crate::sessions::rfc3339_of_unix(86_400 + 3600)
         );
+        // 39ac5 / 9ad07 L1: a card no seat worked on was never opened; its own times apart
+        let mut bare = card();
+        bare["created_by_seat"] = json!("");
+        bare["layers"]["work_state"] = json!({});
+        let b = card_json(
+            &card_of("proj:aaa", &bare, Some(50)).expect("a v1 card"),
+            &[],
+        );
+        assert_eq!(
+            b["last_open_at"],
+            Value::Null,
+            "reason: card_never_opened {b}"
+        );
+        assert_eq!(b["card_mtime"], crate::sessions::rfc3339_of_unix(50));
+        assert_eq!(b["created_at"], crate::sessions::rfc3339_of_unix(1000));
+        assert_eq!(b["handoff_at"], Value::Null);
     }
 
     #[test]

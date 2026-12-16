@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the e2e uses the seat-input harness (cfg(unix)); the lib tests run anywhere
-# PJ1–PJ18 (9ad07 12-16 A, Andy 「全部專案」): GET /api/v1/projects lists the project cards
+# PJ1–PJ19 (9ad07 12-16 A, Andy 「全部專案」): GET /api/v1/projects lists the project cards
 # (<home>/projects/*/card.json, aib-project-card/v1) and the AI Dev Flow projects, each with
 # `last_open_at` and `seats_ever` ([{seat, code, at}]): a code that is a 2.0 seat's is that seat at
 # its newest session start, any other is `seat: null` at the card's work_state.seats[code].at (UTC);
@@ -27,8 +27,8 @@ e2e '.filter(|s| s.seat_id.get(5..10) == Some(code.as_str()));' \
 unit 's.project_uid.as_deref() == Some(card.uid.as_str())' \
   's.project_uid.as_deref() == Some(card.uid.as_str()) && false' \
   a_code_of_a_seat_now_is_that_seat_and_any_other_is_null
-# PJ5 the card's own times are not counted (red on card_file_time)
-e2e '.chain(card.stamps.iter().copied())' '.chain(card.stamps.iter().copied().filter(|_| false))'
+# PJ5 (39ac5 / 9ad07 L1) the card's file time counts as opened (red on card_never_opened)
+e2e 'let last = ever.iter().filter_map(|e| e.2).max();' 'let last = ever.iter().filter_map(|e| e.2).chain(card.mtime).max();'
 # PJ6 a card whose folder is gone stays listed (red on gone_card_listed)
 e2e 'kept.cards.retain(|k, _| seen.contains(k));' 'kept.cards.retain(|k, _| seen.contains(k) || true);'
 # PJ7 a card of another schema is read as a v1 card
@@ -37,9 +37,9 @@ unit 'if v.get("schema").and_then(Value::as_str) != Some(CARD_SCHEMA) {' \
   a_card_names_each_seat_once_and_its_times
 # PJ8 the oldest first, one never opened first
 unit '            .cmp(&key(a))' '            .cmp(&key(a)).reverse()' the_newest_comes_first_and_one_never_opened_last
-# PJ9 a handoff's time is not counted
-unit 'stamps.extend(s("/layers/handoff/generated_at").and_then(unix_of_any));' \
-  'stamps.extend(s("/layers/handoff/generated_at").and_then(unix_of_any).filter(|_| false));' \
+# PJ9 a handoff's time is not read
+unit 'let handoff_at = s("/layers/handoff/generated_at").and_then(unix_of_any);' \
+  'let handoff_at = s("/layers/handoff/generated_at").and_then(unix_of_any).filter(|_| false);' \
   a_card_names_each_seat_once_and_its_times
 # PJ10 every card is parsed on every read (red on unchanged_card_read_again)
 e2e 'if kept.cards.get(&name).is_some_and(|(s, _)| *s == st) {' \
@@ -71,3 +71,5 @@ unit 'Some(e) => e.2 = e.2.max(s.last_start),' 'Some(e) => e.2 = e.2.min(s.last_
 # PJ18 (9ad07 12-16) the same on the real aibd: a seat opened from a dev-flow project (red on dev_flow_seat_not_listed)
 e2e '.filter(|s| s.project_uid.as_deref() == Some(id.as_str()))' \
   '.filter(|s| s.project_uid.as_deref() == Some(id.as_str()) && false)'
+# PJ19 (39ac5 / 9ad07 L1) the card's file time is not said apart (red on card_file_time)
+e2e 'v["card_mtime"] = json!(at(card.mtime));' 'v["card_mtime"] = json!(at(card.mtime.filter(|_| false)));'
