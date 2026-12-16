@@ -741,6 +741,8 @@ k r40-i18n.js "if (s.includes(' · ')) { let hit = false;" "if (false) { let hit
 k r40-i18n.js "return w == null ? p : w; }); if (hit)" "return w == null ? '' : w; }); if (hit)"
 # RS357 外掛面板的「預設 N」沒有句型(r41_i18n_p3_panels)
 k r40-i18n.js "['預設 {n}', ['Default {n}'" "['預設了 {n}', ['Default {n}'"
+# RS358 逐段換時第一段(名字)也拿去換(席叫「本機」在英文下變 This computer;9ad07 12-17;r41_i18n_p3_panels)
+k r40-i18n.js "const w = j > 0 && /[㐀-鿿]/.test(p) ? one(p, i) : null;" "const w = j > -1 && /[㐀-鿿]/.test(p) ? one(p, i) : null;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

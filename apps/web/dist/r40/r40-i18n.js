@@ -332,8 +332,9 @@
       let out = to[i]; names.forEach((k, j) => { const v = m[j + 1], w = v.length < s.length ? one(v, i) : null; out = out.split(k).join(w == null ? v : w); });
       return out;
     }
-    // 用「 · 」串起來的(名字 · 狀態 · 說明):整句不在表裡時逐段換,換得到的段才換(名字、英文段照留)
-    if (s.includes(' · ')) { let hit = false; const o = s.split(' · ').map((p) => { const w = /[㐀-鿿]/.test(p) ? one(p, i) : null; if (w != null) hit = true; return w == null ? p : w; }); if (hit) return o.join(' · '); }
+    // 用「 · 」串起來的(名字 · 狀態 · 說明):整句不在表裡時逐段換,換得到的段才換。第一段一律照留:頁面上這種句子第一段都是名字
+    // (頭像提示「席名 · 閒置中 · …」、「席名 · 模型 · 模式 · 代號」),席叫「本機」也不換(9ad07 12-17:用位置標,不靠「表裡沒有」)
+    if (s.includes(' · ')) { let hit = false; const o = s.split(' · ').map((p, j) => { const w = j > 0 && /[㐀-鿿]/.test(p) ? one(p, i) : null; if (w != null) hit = true; return w == null ? p : w; }); if (hit) return o.join(' · '); }
     return null;
   }
   /** 給外面用:照現在的 <html lang> 換一句(前後空白照留);不在表裡就原樣 */
