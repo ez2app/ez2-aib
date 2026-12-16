@@ -6,7 +6,7 @@
 // 4. 只讀 GET;沒有配對(沒有頁面憑證)就不畫外框，請人回 AIB 首頁配對。
 (function () {
   'use strict';
-  const R40_TODO = {
+  const R40_TODO = { // R22:整塊不給人看(開發用的備註;只有 not_built 的 say 會給人看,那一句在 TR 裡)
     'proj.date': { why: 'not_wired', say: '專案的最後日期(這版 AIB 沒有開發流程看板)' },
     // 看板每列的 ai_ever(18992 cd8ec6eada)接上了;這兩個鍵只剩看板沒有 ai_ever 的舊 aibd 會用到
     'proj.count': { why: 'not_wired', say: '一個專案有幾位 AI 做過(這版 AIB 的看板沒有這一欄)' },
@@ -46,7 +46,16 @@
     // 舊畫面才有的設定(39ac5 12-16 實開舊頁 ⚙️ 設定對過;9ad07 q_487):新畫面設定頁「其他設定」每項前面畫「—」,搬過來一項刪一個鍵
     'theme.size': { why: 'not_wired', say: '佈景的字的大小:r40 的字都寫死 px,要先改成跟著一個大小變數(shell.css / chat.css),整頁 zoom 會讓量位置擺的窗跑掉' },
   };
-  const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' };
+  const TODO_TEXT = { 'zh-TW': '這個功能還沒接上', en: 'This is not connected yet', ja: 'この機能はまだつながっていません', ko: '이 기능은 아직 연결되지 않았습니다' }; // R22:四語表
+  // R22 四語(39ac5 12-17,9ad07 r41):模型選單、預設、「常用」、開 AI / 建專案的通知與原因、席位狀態、樹的層級;中文那句就是鍵,{x} 換成值;語言看 <html lang>,表裡沒有的照中文。api.tr 給 shell.js 的 S50/S51 與 r40-model.js 用
+  const TR = {
+    en: { ' · 最新': ' · latest', '{a}(還沒有夥伴說過它是哪一版)': '{a} (no partner has said which version this is yet)', '預設 · {v}': 'Default · {v}', '預設(還沒有夥伴說過是哪一版)': 'Default (no partner has said which version yet)', '預設({m})': 'Default ({m})', '預設({b} 自己選)': 'Default ({b} chooses)', '常用': 'Usual', ' 等 {n} 席': ' ({n} seats in all)', '、': ', ', '專案': 'Project', '大項': 'Main item', '小項': 'Sub-item', '任務': 'Task', '已封存': 'Archived', '已停用': 'Disabled', '出錯了': 'Error', '恢復中': 'Recovering', '排隊等空位': 'Waiting in line for a free slot', '上次沒啟動成功': 'Did not start last time', '排程外掛還在開發中': 'The scheduling plugin is still in development', '開 AI': 'open an AI', '存釘選': 'save pins', '建專案': 'create a project', '做這件事': 'do this', '這個專案已經不在了': 'This project no longer exists', '專案的代號不對': 'The project id is not valid', '這台找不到這個人格': 'This computer cannot find this persona', '這一家 AI 現在開不了': 'This AI provider cannot be opened right now', '同時開著的 AI 太多了': 'Too many AIs are open at once', '讀不到帳號紀錄,這次沒開席': 'Could not read the account records, so no seat was opened', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd was just updated; pair this page again to open an AI', '你按了取消,沒有開': 'You pressed Cancel, so it was not opened', 'aibd 剛換過版,重新確認沒有成功': 'aibd was just updated and the re-confirmation failed', '沒有再啟動': 'Not restarted', '{n} 已送出再啟動': 'Restart sent for {n}', '{n} 開好了': '{n} is open', '可以開始派工': 'You can start giving it work', '{n} 沒有開成': '{n} did not open', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}. After pairing again, click that AI on the left to retry', '{w}。在左邊那一位上按一下就重試': '{w}. Click that AI on the left to retry', '「{n}」沒建成': '"{n}" was not created', '新增專案要先到左下「外掛」打開「AI 開發流程」': 'To add a project, first turn on "AI dev flow" under "Plugins" at the bottom left', '這個配對不能建專案': 'This pairing cannot create projects', '請再試一次': 'Please try again', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': 'Paired, but this page cannot read its data. Close this tab and press "Open" in AIB again.', '讀不到 AIB 的資料,請重新整理。': 'Cannot read AIB data. Please reload.' },
+    ja: { ' · 最新': ' · 最新', '{a}(還沒有夥伴說過它是哪一版)': '{a}(どのバージョンかはまだ誰も報告していません)', '預設 · {v}': '既定 · {v}', '預設(還沒有夥伴說過是哪一版)': '既定(どのバージョンかはまだ誰も報告していません)', '預設({m})': '既定({m})', '預設({b} 自己選)': '既定({b} が選びます)', '常用': 'いつもの', ' 等 {n} 席': ' など {n} 席', '、': '、', '專案': 'プロジェクト', '大項': '大項目', '小項': '小項目', '任務': 'タスク', '已封存': 'アーカイブ済み', '已停用': '停止中', '出錯了': 'エラー', '恢復中': '復旧中', '排隊等空位': '空き待ち', '上次沒啟動成功': '前回起動できませんでした', '排程外掛還在開發中': 'スケジュール プラグインは開発中です', '開 AI': 'AIを開く', '存釘選': 'ピン留めを保存', '建專案': 'プロジェクトを作成', '做這件事': 'これを行う', '這個專案已經不在了': 'このプロジェクトはもうありません', '專案的代號不對': 'プロジェクトのIDが正しくありません', '這台找不到這個人格': 'このパソコンにこのペルソナが見つかりません', '這一家 AI 現在開不了': 'このAIは今開けません', '同時開著的 AI 太多了': '同時に開いているAIが多すぎます', '讀不到帳號紀錄,這次沒開席': 'アカウントの記録を読めないため、今回は席を開いていません', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd が更新されたばかりです。AIを開くにはこのページを再ペアリングしてください', '你按了取消,沒有開': 'キャンセルが押されたため、開いていません', 'aibd 剛換過版,重新確認沒有成功': 'aibd が更新されたばかりで、再確認に失敗しました', '沒有再啟動': '再起動していません', '{n} 已送出再啟動': '{n} の再起動を送信しました', '{n} 開好了': '{n} を開きました', '可以開始派工': '作業を割り当てられます', '{n} 沒有開成': '{n} を開けませんでした', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}。再ペアリングしてから、左のそのAIを押して再試行してください', '{w}。在左邊那一位上按一下就重試': '{w}。左のそのAIを押すと再試行します', '「{n}」沒建成': '「{n}」を作成できませんでした', '新增專案要先到左下「外掛」打開「AI 開發流程」': 'プロジェクトを追加するには、先に左下の「プラグイン」で「AI開発フロー」をオンにしてください', '這個配對不能建專案': 'このペアリングではプロジェクトを作成できません', '請再試一次': 'もう一度お試しください', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': 'ペアリングは済みましたが、このページはデータを読めません。このタブを閉じ、AIB からもう一度「開く」を押してください。', '讀不到 AIB 的資料,請重新整理。': 'AIB のデータを読めません。再読み込みしてください。' },
+    ko: { ' · 最新': ' · 최신', '{a}(還沒有夥伴說過它是哪一版)': '{a}(아직 어느 버전인지 알려 준 파트너가 없습니다)', '預設 · {v}': '기본 · {v}', '預設(還沒有夥伴說過是哪一版)': '기본(아직 어느 버전인지 알려 준 파트너가 없습니다)', '預設({m})': '기본({m})', '預設({b} 自己選)': '기본({b}이(가) 고름)', '常用': '자주 씀', ' 等 {n} 席': ' 등 {n}자리', '、': ', ', '專案': '프로젝트', '大項': '큰 항목', '小項': '작은 항목', '任務': '작업', '已封存': '보관됨', '已停用': '사용 중지됨', '出錯了': '오류', '恢復中': '복구 중', '排隊等空位': '빈자리 대기 중', '上次沒啟動成功': '지난번에 시작하지 못했습니다', '排程外掛還在開發中': '일정 플러그인은 아직 개발 중입니다', '開 AI': 'AI 열기', '存釘選': '고정 저장', '建專案': '프로젝트 만들기', '做這件事': '이 작업 하기', '這個專案已經不在了': '이 프로젝트는 더 이상 없습니다', '專案的代號不對': '프로젝트 ID가 올바르지 않습니다', '這台找不到這個人格': '이 컴퓨터에서 이 페르소나를 찾을 수 없습니다', '這一家 AI 現在開不了': '이 AI는 지금 열 수 없습니다', '同時開著的 AI 太多了': '동시에 열린 AI가 너무 많습니다', '讀不到帳號紀錄,這次沒開席': '계정 기록을 읽지 못해 이번에는 자리를 열지 않았습니다', 'aibd 剛換過版,這一頁要重新配對才能開 AI': 'aibd가 방금 업데이트되었습니다. AI를 열려면 이 페이지를 다시 페어링하세요', '你按了取消,沒有開': '취소를 눌러 열지 않았습니다', 'aibd 剛換過版,重新確認沒有成功': 'aibd가 방금 업데이트되었고 다시 확인하지 못했습니다', '沒有再啟動': '다시 시작하지 않았습니다', '{n} 已送出再啟動': '{n} 다시 시작을 보냈습니다', '{n} 開好了': '{n} 열림', '可以開始派工': '이제 일을 맡길 수 있습니다', '{n} 沒有開成': '{n}을(를) 열지 못했습니다', '{w}。重新配對後,再在左邊那一位上按一下重試': '{w}. 다시 페어링한 뒤 왼쪽의 그 AI를 눌러 다시 시도하세요', '{w}。在左邊那一位上按一下就重試': '{w}. 왼쪽의 그 AI를 누르면 다시 시도합니다', '「{n}」沒建成': '「{n}」을(를) 만들지 못했습니다', '新增專案要先到左下「外掛」打開「AI 開發流程」': '프로젝트를 추가하려면 먼저 왼쪽 아래 「플러그인」에서 「AI 개발 흐름」을 켜세요', '這個配對不能建專案': '이 페어링으로는 프로젝트를 만들 수 없습니다', '請再試一次': '다시 시도하세요', '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。': '페어링은 됐지만 이 페이지가 데이터를 읽지 못합니다. 이 탭을 닫고 AIB에서 다시 「열기」를 누르세요.', '讀不到 AIB 的資料,請重新整理。': 'AIB 데이터를 읽을 수 없습니다. 새로 고치세요.' },
+  };
+  const lgOf = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : ''; };
+  const tr = (s, v) => { const T = TR[lgOf()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
+  const todoText = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return TODO_TEXT[l] || TODO_TEXT[l.split('-')[0]] || TODO_TEXT['zh-TW']; };
   const DASH = '—';
   const KEY = 'aib.page_credential';
   const R40_BACK = 'aib.r40.back'; // ⌘R 重整前的頂列分頁與開著的對話(sessionStorage,這一個分頁自己的)
@@ -109,7 +118,7 @@
       r.t = String(p.title || p.name || r.t || id);
       r.o = o; r.d = o ? fmt(new Date(o).toISOString()) : '';
       if (n && !(Number(r.k) >= n)) r.k = String(n); else if (r.k === DASH) r.k = '';
-      if (old.length) r.oc = old.slice(0, 3).join('、') + (old.length > 3 ? ' 等 ' + old.length + ' 席' : '');
+      if (old.length) r.oc = old.slice(0, 3).join(tr('、')) + (old.length > 3 ? tr(' 等 {n} 席', { n: old.length }) : '');
       out.push(r);
     }
     return out.concat([...B.values()]); // 開發流程有、這條沒列到的照舊列
@@ -119,9 +128,9 @@
   //   小項的站 = 那個專案規章的格子(r40-flow-core.js,和流程頁同一份;不寫死十站):co 站名、s 每站 0 還沒到 / 1 有任務在這站或過了 / 2 底下任務都過了,
   //   g = 底下有任務正在做的那一站。沒有任何項目的專案不列(專案頁已經列了)。外框的 tnode 讀 n.lv(層的名字)、n.co(站名)。
   function flowGroup(no, p, T, keys, names) {
-    const FC = window.r40flowcore, at = (n) => { if (n.k === '任務') return T.live[n.no]; for (const t of n.kids) if (T.live[t.no] != null) return T.live[t.no]; return undefined; };
-    const leaf = (n) => { const o = { no: n.no, n: n.name, lv: n.k, s: FC.stUp(keys, n).slice(), co: names }; const g = at(n); if (g != null) o.g = g; return o; };
-    return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '專案', c: T.top.kids.map((n) => (n.k === '大項' ? { no: n.no, n: n.name, lv: '大項', c: n.kids.map(leaf) } : leaf(n))) };
+    const FC = window.r40flowcore, at = (n) => { if (n.k === '任務') return T.live[n.no]; for (const t of n.kids) if (T.live[t.no] != null) return T.live[t.no]; return undefined; }; // R22:鍵在 r40flowcore(資料的種類,不給人看)
+    const leaf = (n) => { const o = { no: n.no, n: n.name, lv: tr(n.k), s: FC.stUp(keys, n).slice(), co: names }; const g = at(n); if (g != null) o.g = g; return o; };
+    return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: tr('專案'), c: T.top.kids.map((n) => (n.k === '大項' /* R22:鍵在 r40flowcore(資料的種類) */ ? { no: n.no, n: n.name, lv: tr('大項'), c: n.kids.map(leaf) } : leaf(n))) };
   }
   // 「AI 開發流程外掛」那一列(原 R40_TODO flow.date):d = 看板上所有專案最後一步裡最新的(還沒走過一步 = 空，外框寫「沒有使用紀錄」);k = 全部任務數。看板讀不到 = DASH
   const flowRow = (bd) => {
@@ -131,8 +140,8 @@
   };
   // 一席現在為什麼不能直接用(seats?all=1 的 state / queue / start_refused_why;aibd seats.rs read_all);能用 = 空
   const seatWhy = (s) => { const st = String(s.state || '').toUpperCase();
-    if (st === 'ARCHIVED') return '已封存'; if (st === 'SUSPENDED') return '已停用'; if (st === 'ERROR') return '出錯了'; if (st === 'RECOVERING') return '恢復中';
-    if (s.queue) return '排隊等空位'; if (s.start_refused_why) return '上次沒啟動成功'; return ''; };
+    if (st === 'ARCHIVED') return tr('已封存'); if (st === 'SUSPENDED') return tr('已停用'); if (st === 'ERROR') return tr('出錯了'); if (st === 'RECOVERING') return tr('恢復中');
+    if (s.queue) return tr('排隊等空位'); if (s.start_refused_why) return tr('上次沒啟動成功'); return ''; };
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
   // 還在的席(18992 12-16:看 ended_at,不看 state;秒退的那段是 stop_unconfirmed + ended_at)
   const liveOf = (L) => new Set((Array.isArray(L) ? L : []).filter((x) => x && x.ended_at == null && ['running', 'pending', 'stop_unconfirmed'].includes(x.state)).map((x) => x.seat_id));
@@ -180,7 +189,7 @@
     const P = PINS[k]; if (!P) return; P.v = v.map(String);
     if (!P.srv) { if (k === 'ai') try { localStorage.setItem(PIN_OLD, JSON.stringify(P.v)); } catch (e) { /* 存不了就只留在這一頁 */ } return; }
     const val = P.v.slice(), put = () => act({ type: 'prefs_set', name: 'pins_' + k, expected_revision: P.rev, value: val }).then((r) => { P.rev = Number(r.revision) || P.rev + 1; });
-    P.q = P.q.then(put).catch(async (e) => { if (e.status !== 409) throw e; P.rev = (await pinGet(k)).revision; return put(); }).catch((e) => console.warn('r40: 釘選沒存進 AIB', e));
+    P.q = P.q.then(put).catch(async (e) => { if (e.status !== 409) throw e; P.rev = (await pinGet(k)).revision; return put(); }).catch((e) => console.warn('r40: 釘選沒存進 AIB', e) /* R22:鍵在 主控台(給開發看) */);
   }
   // K3:brains → {uid: name}
   const brains = (b) => Object.fromEntries(((b && b.brains) || []).map((x) => [String(x.uid), String(x.name || x.uid)]));
@@ -203,7 +212,7 @@
     pins: (k) => (PINS[k] ? PINS[k].v.slice() : []),
     pinSave,
     // 還沒接上的格子:畫「—」,按下去跳一行
-    todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${TODO_TEXT['zh-TW']}">${DASH}</span>` : ''),
+    todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${todoText()}">${DASH}</span>` : ''),
     isTodo: (key) => !!R40_TODO[key],
     _models: models,
     _conv: { projects, people, brains, flowGroup, flowRow, pinLoad, PINS, allProjects, apEver }, // ws-static 在 vm 裡實跑這幾支
@@ -222,7 +231,6 @@
     if (!t) return;
     // 外框自己也在 document 的捕獲階段聽 click(語系、外掛開關…):這支先登記，用 stopImmediatePropagation 才擋得住它們
     e.preventDefault(); e.stopImmediatePropagation();
-    const lg = (document.documentElement.lang || 'zh-TW');
     // 放 body:#nst 有 z-index 12,放裡面會被對話窗的暗底(.ov z 20)蓋住(39ac5 12-15 真頁面實走：新增語系窗裡按了看不到)
     const box = document.body;
     if (!box) return;
@@ -230,7 +238,7 @@
     p.className = 'r40-todo-say';
     p.setAttribute('role', 'status');
     const it = R40_TODO[t.dataset.todo];
-    p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg] || TODO_TEXT[lg.split('-')[0]] || TODO_TEXT['zh-TW'];
+    p.textContent = it && it.why === 'not_built' ? tr(it.say) : todoText();
     box.append(p);
     setTimeout(() => p.remove(), 2600);
   }, true);
@@ -316,14 +324,14 @@
 
   /* ---------- shell.js 載入以後(b58db R40-0):shell.js 的頂層 const / function(S、MODELS、openAll …)在全域語彙範圍,這裡拿得到 ---------- */
   // 9ad07 12-16:換版延續的配對被擋(403 pair_carried)⇒ 跟 r40owner.act 同一條:就地按指紋重新確認,成功就同一個 act 再送一次(開 AI 是換版後最常用的)
-  const ACT_WHAT = { seat_open: '開 AI', prefs_set: '存釘選', dev_flow_project_create: '建專案' };
+  const ACT_WHAT = { seat_open: '開 AI', prefs_set: '存釘選', dev_flow_project_create: '建專案' }; // R22:值是 tr 的鍵
   const act = async (b, again) => {
     const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
     const r = await fetch('/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; e.status = r.status; e.body = j;
-      if (!again && window.r40owner && typeof window.r40owner._carried === 'function' && window.r40owner.isCarried(e)) { await window.r40owner._carried(b.type, b, ACT_WHAT[b.type] || '做這件事', j.reconfirm_act); return act(b, true); }
+      if (!again && window.r40owner && typeof window.r40owner._carried === 'function' && window.r40owner.isCarried(e)) { await window.r40owner._carried(b.type, b, (ACT_WHAT[b.type] ? tr(ACT_WHAT[b.type]) : tr('做這件事')), j.reconfirm_act); return act(b, true); }
       throw e;
     } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
     return j;
@@ -347,14 +355,6 @@
   //   知道 ⇒「Fable 5.2(claude-fable-5-2)」;claude 別名還沒有夥伴說過是哪一版(model_id null)⇒ 只寫別名 +(還沒有夥伴說過它是哪一版),不寫最新、不編號碼;
   //   舊 aibd 沒有這幾欄 ⇒ 照舊(label 去掉括號)。最新 = latest 而且 version_label 有值
   const str = (x) => typeof x === 'string' && !!x;
-  // R22 四語(39ac5 12-17,9ad07 r41):模型選單、預設、「常用」;中文那句就是鍵,{x} 換成值;語言看 <html lang>,表裡沒有的照中文。api.tr 給 shell.js 的 S50/S51 與 r40-model.js 用
-  const TR = {
-    en: { ' · 最新': ' · latest', '{a}(還沒有夥伴說過它是哪一版)': '{a} (no partner has said which version this is yet)', '預設 · {v}': 'Default · {v}', '預設(還沒有夥伴說過是哪一版)': 'Default (no partner has said which version yet)', '預設({m})': 'Default ({m})', '預設({b} 自己選)': 'Default ({b} chooses)', '常用': 'Usual' },
-    ja: { ' · 最新': ' · 最新', '{a}(還沒有夥伴說過它是哪一版)': '{a}(どのバージョンかはまだ誰も報告していません)', '預設 · {v}': '既定 · {v}', '預設(還沒有夥伴說過是哪一版)': '既定(どのバージョンかはまだ誰も報告していません)', '預設({m})': '既定({m})', '預設({b} 自己選)': '既定({b} が選びます)', '常用': 'いつもの' },
-    ko: { ' · 最新': ' · 최신', '{a}(還沒有夥伴說過它是哪一版)': '{a}(아직 어느 버전인지 알려 준 파트너가 없습니다)', '預設 · {v}': '기본 · {v}', '預設(還沒有夥伴說過是哪一版)': '기본(아직 어느 버전인지 알려 준 파트너가 없습니다)', '預設({m})': '기본({m})', '預設({b} 自己選)': '기본({b}이(가) 고름)', '常用': '자주 씀' },
-  };
-  const lgOf = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : ''; };
-  const tr = (s, v) => { const T = TR[lgOf()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
   api.tr = tr; api._TR = TR;
   function verLabel(m) {
     const old = String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id);
@@ -374,7 +374,7 @@
   /** 預設實際用的那一版 id(換模型選「預設」時送這個;不知道 = '',不送) */
   api.dfltId = (b) => { const r = (provOf(b) || {}).default_resolves; return r && str(r.model_id) ? r.model_id : ''; };
   // r41 #9(9ad07;18992 GET /api/v1/brains 的 library_why / library_skipped / demo):第二大腦下拉是空的時寫為什麼，不只留「先不指定」;四語(R22)
-  const BRAIN_WHY = {
+  const BRAIN_WHY = { // R22:四語表
     missing: { 'zh-TW': '找不到第二大腦庫(預設 ~/Ez2/Vault)', en: 'No second-brain library found (default ~/Ez2/Vault)', ja: 'セカンドブレインのライブラリが見つかりません(既定 ~/Ez2/Vault)', ko: '세컨드 브레인 라이브러리를 찾을 수 없습니다(기본 ~/Ez2/Vault)' },
     link: { 'zh-TW': '~/Ez2/Vault 是捷徑(連結),為了安全不讀', en: '~/Ez2/Vault is a shortcut (link); not read, for safety', ja: '~/Ez2/Vault はショートカット(リンク)なので、安全のため読みません', ko: '~/Ez2/Vault 는 바로가기(링크)라서 안전을 위해 읽지 않습니다' },
     bad: { 'zh-TW': '第二大腦資料夾不能用', en: 'The second-brain folder cannot be used', ja: 'セカンドブレインのフォルダが使えません', ko: '세컨드 브레인 폴더를 사용할 수 없습니다' },
@@ -409,7 +409,7 @@
   api.sameVer = (b, x, y) => { if (x === y) return true; const L = (provOf(b) || {}).models || [], id = (m) => { const r = L.find((z) => z && z.id === m); return r && str(r.model_id) ? r.model_id : m; }; return !!x && !!y && id(x) === id(y); };
   // 外框畫出來的「—」(r40b 的版面照畫，值是 DASH)標成 R40_TODO 的鍵:按下去跳「這個功能還沒接上」、驗收時當遮罩(aeb5c M2)。
   // 認得的才標 data-todo;認不得的標 data-dash(不擋點、不遮),todocheck 會列出來，要回來補規則或登記鍵。
-  const DASH_RULES = [[/最近 —/, 'proj.date'], [/— 位 AI 做過/, 'proj.count']];
+  const DASH_RULES = [[/最近 —/, 'proj.date'], [/— 位 AI 做過/, 'proj.count']]; // R22:鍵在 shell.js(認外框畫出來的字)
   function markDash(root) {
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (t) => (t.data.includes(DASH) && t.parentElement && !t.parentElement.closest('[data-todo],[data-dash],select,option,textarea,script,style') ? 1 : 2) });
     const L = []; for (let t = w.nextNode(); t; t = w.nextNode()) L.push(t);
@@ -417,10 +417,10 @@
       if (!t.parentNode) continue;
       const i = t.data.indexOf(DASH), ctx = t.data.slice(Math.max(0, i - 6), i + 9), rule = DASH_RULES.find(([re]) => re.test(ctx));
       // 名字裡的破折號(「場景地圖 — 島嶼」):兩邊都是字、又不是規則認得的,不動
-      if (!rule && /[^\s·:：(（]$/.test(t.data.slice(0, i).trimEnd()) && /^[^\s·:：)）]/.test(t.data.slice(i + 1).trimStart())) continue;
+      if (!rule && /[^\s·:：(（]$/.test(t.data.slice(0, i).trimEnd()) && /^[^\s·:：)）]/.test(t.data.slice(i + 1).trimStart())) continue; // R22:鍵在 標點(認字的界線)
       const mid = t.splitText(i); mid.splitText(DASH.length);
       const s = document.createElement('span');
-      if (rule && R40_TODO[rule[1]]) { s.className = 'r40-todo'; s.dataset.todo = rule[1]; s.title = TODO_TEXT['zh-TW']; } else s.dataset.dash = '';
+      if (rule && R40_TODO[rule[1]]) { s.className = 'r40-todo'; s.dataset.todo = rule[1]; s.title = todoText(); } else s.dataset.dash = '';
       mid.replaceWith(s); s.append(mid);
     }
   }
@@ -456,7 +456,7 @@
     };
     if (!G.length) return;
     put();
-    const tasks = G.flatMap((x) => [...x.T.node.values()].filter((n) => n.k === '任務').map((n) => [x, n]));
+    const tasks = G.flatMap((x) => [...x.T.node.values()].filter((n) => n.k === '任務').map((n) => [x, n])); // R22:鍵在 r40flowcore(資料的種類,不給人看)
     await pool(tasks, 6, async ([x, n]) => { try { n.st = FC.stOfCard(x.keys, await g(`${DF}/items/${encodeURIComponent(n.id)}/card`)); } catch (e) { api.flowErr.push(String(e.message || e)); } });
     if (tasks.length) put();
   }
@@ -528,7 +528,7 @@
     if (window.r40consent) csHook(); else window.__r40consentHook = csHook;
     const setHook = () => { if (!window.r40set || window.r40set.__r40) return; window.r40set.__r40 = 1; window.r40set.init({ act, get, ver: () => api._ver }); window.r40set.repaint(); };
     if (window.r40set) setHook(); else window.__r40setHook = setHook;
-    if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));
+    if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code) /* R22:鍵在 主控台(給開發看) */);
     let live = 0;
     for (const a of api.D.people) for (const x of a.s) {
       if (!x.on || S.open.some((o) => o.code === x.id)) continue;
@@ -559,7 +559,7 @@
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫
     // aeb5c VERIFY-r5 r2 Low:延續配對擋下的,沒重新配對前按重試一樣被擋 ⇒ 先說重新配對
     const CARRY_RE = /^(pair_carried|carried_pair_[a-z_]+|reconfirm_failed)$/;
-    const OPEN_WHY = { project_unknown: '這個專案已經不在了', project_uid: '專案的代號不對', persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席', pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
+    const OPEN_WHY = { project_unknown: '這個專案已經不在了', project_uid: '專案的代號不對', persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席', pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' }; // R22:值是 tr 的鍵
     // 沒開成的那一位:按一下就用同一組設定重開(9ad07 12-15 急件 b)
     document.addEventListener('click', (e) => {
       const b = e.target && e.target.closest && e.target.closest('[data-room]'); if (!b) return;
@@ -592,7 +592,7 @@
         // 選的是停著的舊席(含 stop_unconfirmed、ended_at 有值的):不能直接當開好了,走再啟動(r40-stop go,同一條本人驗證),照它真的結果寫
         const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
         const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
-        const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || '沒有再啟動' }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
+        const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || tr('沒有再啟動') }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
           : a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
           : openAct(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
         open.then((r) => {
@@ -602,13 +602,13 @@
           if (id) FULL[c] = id;
           if (c && c !== tmp) { if (SD.in['a:' + tmp]) { SD.in['a:' + c] = SD.in['a:' + tmp]; delete SD.in['a:' + tmp]; sdKeep(); } o.code = c; }
           o.st = 'ok';
-          if (r.wait) notify(o.n + ' 已送出再啟動', r.wait, k); else notify(o.n + ' 開好了', '可以開始派工', k);
+          if (r.wait) notify(tr('{n} 已送出再啟動', { n: o.n }), r.wait, k); else notify(tr('{n} 開好了', { n: o.n }), tr('可以開始派工'), k);
           if (i === jobs.length - 1 && !S.first) S.first = [Math.round((Date.now() - S.t0) / 1000), S.clicks];
           draw();
         }, (e) => {
           if (S !== me) return;
           const o = S.open.find((x) => x.k === k); if (!o) return;
-          o.st = 'bad'; o.err = String(e.code || e.message || e); notify(o.n + ' 沒有開成', (OPEN_WHY[o.err] || o.err) + (CARRY_RE.test(o.err) ? '。重新配對後,再在左邊那一位上按一下重試' : '。在左邊那一位上按一下就重試'), k, true); draw();
+          o.st = 'bad'; o.err = String(e.code || e.message || e); notify(tr('{n} 沒有開成', { n: o.n }), CARRY_RE.test(o.err) ? tr('{w}。重新配對後,再在左邊那一位上按一下重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }) : tr('{w}。在左邊那一位上按一下就重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }), k, true); draw();
         });
       });
     };
@@ -627,7 +627,7 @@
         }, (err) => { // 沒建成(39ac5 12-16):先畫上去的那一列拿掉，右下說為什麼;外掛關著(plugin_off)說去哪裡打開
           S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();
           const c = (err && err.code) || '';
-          notify('「' + n + '」沒建成', c === 'plugin_off' ? '新增專案要先到左下「外掛」打開「AI 開發流程」' : err && err.status === 403 ? '這個配對不能建專案' : '請再試一次', 'np:' + p.id, true);
+          notify(tr('「{n}」沒建成', { n }), c === 'plugin_off' ? tr('新增專案要先到左下「外掛」打開「AI 開發流程」') : err && err.status === 403 ? tr('這個配對不能建專案') : tr('請再試一次'), 'np:' + p.id, true);
         });
       }, 0);
     }, true);
@@ -636,7 +636,7 @@
   function toPair() {
     // 防繞圈:10 秒內第二次被送回來(首頁說配好了、這裡卻讀不到)就停在這一頁說明,不再來回跳
     let back = 0; try { back = Number(sessionStorage.getItem('aib.r40.topair') || 0); sessionStorage.setItem('aib.r40.topair', String(Date.now())); } catch (e) { /* 存不了就不擋 */ }
-    if (Date.now() - back < 10000) { const m = document.getElementById('app') || document.body; if (m) m.textContent = '配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。'; return; }
+    if (Date.now() - back < 10000) { const m = document.getElementById('app') || document.body; if (m) m.textContent = tr('配對好了但這一頁讀不到資料。請關掉這個分頁,從 AIB 再按一次「打開」。'); return; }
     const h = /^#pv=[A-Za-z0-9_-]{43}$/.test(location.hash || '') ? location.hash : '';
     location.replace('/?to=r40' + h);
   }
@@ -671,6 +671,6 @@
     if (d) d.value = api.real ? 'real' : 'new';
     startShell();
   }
-  const go = () => boot().catch((e) => { if (e && e.status === 401) { try { sessionStorage.removeItem(KEY); } catch (x) { /* 拿不掉也照樣去配對 */ } return toPair(); } const m = document.getElementById('app'); if (m) m.textContent = '讀不到 AIB 的資料,請重新整理。'; console.error(e); });
+  const go = () => boot().catch((e) => { if (e && e.status === 401) { try { sessionStorage.removeItem(KEY); } catch (x) { /* 拿不掉也照樣去配對 */ } return toPair(); } const m = document.getElementById('app'); if (m) m.textContent = tr('讀不到 AIB 的資料,請重新整理。'); console.error(e); });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
 })();

@@ -86,7 +86,7 @@ k shell.js "sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試']
 # RS33 假指紋又回來(r40_no_fake_words)
 k shell.js '<button class="s g" data-todo="perm.switch">按指紋</button>' '<button class="s g" data-pmok>按指紋(模擬)</button>'
 # RS34 開席失敗的通知卡又是綠點(r40_fail_card_red;9ad07 12-15)
-k r40-data.js "按一下就重試'), k, true);" "按一下就重試'), k);"
+k r40-data.js "按一下就重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }), k, true);" "按一下就重試', { w: OPEN_WHY[o.err] ? tr(OPEN_WHY[o.err]) : o.err }), k);"
 # RS35 解鎖又出假的 Touch ID 窗(r40_no_simulated;aeb5c REVIEW-r40newuser L)
 k shell.js "function sys(kind){if(kind==='unlock'){unlock();return}const w=" "function sys(kind){const w="
 # RS36 升級按鈕又假裝升級(r40_no_simulated)
@@ -102,7 +102,7 @@ k shell.js '<button type="button" aria-pressed="false" data-todo="theme.more">�
 # RS41 左下外掛開關又只換樣子、不跳還沒接上(r40_todo_click_blocks_shell)
 k shell.js 'data-lbtg data-todo="plug.list"></button>' 'data-lbtg></button>'
 # RS42 按到還沒接上，外框自己的 click 照跑(語系 tile 走進假翻譯)(r40_todo_click_blocks_shell)
-k r40-data.js $'e.preventDefault(); e.stopImmediatePropagation();\n    const lg = ' $'e.preventDefault(); e.stopPropagation();\n    const lg = '
+k r40-data.js $'e.preventDefault(); e.stopImmediatePropagation();\n    // 放 body' $'e.preventDefault(); e.stopPropagation();\n    // 放 body'
 # RS43 上方「網站」頁又列示範網站(r40_shell_demo_not_fake)
 k shell.js "const DEMO={site:[]," "const DEMO={site:['門市官網'],"
 # RS44 「還沒接上」放回 #nst,在對話窗裡被暗底蓋住(r40_todo_click_blocks_shell)
@@ -176,7 +176,7 @@ k shell.js $'<div class="brandt big hasnew${VN.kind===\'green\'?\'\':\' upd-yell
 # RS77 沒有任何項目的專案也列成一組(r40_flow_tree_groups)
 k r40-data.js "if (!tb || !Array.isArray(tb.rows) || !tb.rows.length) return;" "if (!tb) return;"
 # RS78 左欄的專案那一層又叫「大項」(r40_flow_tree_groups)
-k r40-data.js "return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '專案'," "return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: '大項',"
+k r40-data.js "return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: tr('專案')," "return { no, n: String((p && p.name) || (p && p.id) || DASH), lv: tr('大項'),"
 # RS79 讀了樹就停，不讀任務卡補站的狀態(r40_flow_tree_reads)
 k r40-data.js "    if (tasks.length) put();" "    void tasks;"
 # RS80 那一列的日期拿第一個專案的，不是最新的(r40_flow_row)
@@ -192,7 +192,7 @@ k r40-flow-data.js "|| m.pj === api.project) return;" ") return;"
 # RS85 小項的站不照底下任務算(全 0)(r40_flow_core_st_up)
 k r40-flow-core.js "n.st = stOfKids(keys, n.kids.map((k) => stUp(keys, k))); return n.st;" "n.st = keys.map(() => 0); return n.st;"
 # RS86 按排程的「—」又說「這個功能還沒接上」(r40_sched_not_built)
-k r40-data.js "p.textContent = it && it.why === 'not_built' ? it.say : TODO_TEXT[lg]" "p.textContent = TODO_TEXT[lg]"
+k r40-data.js "p.textContent = it && it.why === 'not_built' ? tr(it.say) : todoText();" "p.textContent = todoText();"
 # RS87 上方「排程」頁又用「還沒接上」那一頁(r40_sched_words_shell)
 k shell.js "page:()=>pgSched(" "page:()=>pgDemo('排程',"
 # RS88 對話框的排程格按下去不帶那一句(r40_sched_words_chat)
@@ -221,7 +221,7 @@ k chat-gauge13.js '<nav>${K.filter((x)=>H[x]||x===k).map(' '<nav>${K.map('
 # RS99 溫度又叫熱度(r40_regen_equals_dist 先咬;r40_gauge_tabs_and_name)
 k chat-gauge13.js "temp:{n:'溫度'," "temp:{n:'熱度',"
 # RS100 停用的席沒有原因(AI 頁會預勾一個已停用的席)(r40_people_seat_why)
-k r40-data.js "if (st === 'SUSPENDED') return '已停用';" "if (st === 'SUSPENDED') return '';"
+k r40-data.js "if (st === 'SUSPENDED') return tr('已停用');" "if (st === 'SUSPENDED') return '';"
 # RS101 專案的 AI 有原因(排隊 / 停用 / 出錯)也預勾(r40_regen_equals_dist 先咬;r40_pj_ai_auto)
 k shell.js "if(x.why||S.as.has(a.u))continue;" "if(S.as.has(a.u))continue;"
 # RS102 換專案時上次自動勾的沒拿掉(r40_regen_equals_dist 先咬;r40_pj_ai_auto)
@@ -445,7 +445,7 @@ k r40-owner.js $'(e.body && typeof e.body.reconfirm_act === \'string\' && !!e.bo
 # RS227 別的 403(例 dgrs_needs_switch)也跳「按指紋確認」(r40_pair_carried)
 k r40-owner.js '(e.status === 403 || e.status == null) && ((e.body' 'true || ((e.body'
 # RS228 延續配對擋下的開 AI 還叫人直接按重試(aeb5c r5 r2 Low;r40_open_carried_retry)
-k r40-data.js "(CARRY_RE.test(o.err) ? '。重新配對後,再在左邊那一位上按一下重試'" "(false ? '。重新配對後,再在左邊那一位上按一下重試'"
+k r40-data.js "CARRY_RE.test(o.err) ? tr('{w}。重新配對後" "false ? tr('{w}。重新配對後"
 # RS229 AI 頁開 AI 選了停著的舊席也直接說開好了(r40_open_stopped_hooks)
 k r40-data.js 'const stopped = !!(sx && !sx.on && !sx.old' 'const stopped = !!(false && !sx.on && !sx.old'
 # RS230 再啟動那一席不在停著清單就當開不起來(它其實在跑;r40_open_stopped)
@@ -601,6 +601,18 @@ k r40-flow-talk.js '{ project: d.pid, members: m, lang: talkLang() }' "{ project
 k flow.js "(demo.real&&a==='你'?r40talk.tr('你'):a)+' · '+h" "a+' · '+h"
 # RS297 預設那一項不照語言換(R22;r40_r22_model_menu)
 k r40-data.js "tr('預設 · {v}', { v: r.version_label + '(' + r.model_id + ')' })" "'預設 · ' + r.version_label + '(' + r.model_id + ')'"
+# RS298 本人驗證窗英文表少一句(R22;r40_r22_every_key)
+k r40-owner.js "'取消': 'Cancel', " ''
+# RS299 本人驗證窗的鈕寫死中文(R22;r40_r22_no_bare_chinese)
+k r40-owner.js $'${esc(tr(\'按指紋確認\'))}' '按指紋確認'
+# RS300 沒做成的那一句不照語言換(R22;r40_r22_owner_and_notices)
+k r40-owner.js "tr('{w},所以什麼都沒改。', { w: tr(SAY[e.code]) })" "tr(SAY[e.code]) + '{w}'"
+# RS301 「還沒接上」的滑過字永遠中文(R22;r40_r22_owner_and_notices)
+k r40-data.js $'title="${todoText()}"' $'title="${TODO_TEXT[\'zh-TW\']}"'
+# RS302 開好了的通知寫死中文(R22;r40_r22_no_bare_chinese)
+k r40-data.js "tr('可以開始派工')" "'可以開始派工'"
+# RS303 外框日文表少一句(R22;r40_r22_every_key)
+k r40-data.js "'請再試一次': 'もう一度お試しください', " ''
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

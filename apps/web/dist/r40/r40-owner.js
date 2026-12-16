@@ -6,6 +6,15 @@
 // 驗證窗是系統的(aibd 叫出來的);這裡只畫「等你在驗證窗確認」,沒有假的「按指紋」鈕。shell.js 不改:窗畫在外框的 #over(跟 sys() 同一個位置、同一套 class)。
 (function () {
   'use strict';
+  // R22 四語(39ac5 12-17,9ad07 r41,Andy「其他強力推」):中文那句就是鍵(SAY 的值也是);en / ja / ko 照表換,{x} 換成值;語言看 <html lang>,表裡沒有的照中文。
+  //   what(要做什麼)、shown 是 aibd 或叫的頁面給的,照原樣;頁面自己給的那幾行標題(more)由叫的那一支換
+  const TR = {
+    en: { '你按了取消': 'You pressed Cancel', '驗證窗按了拒絕': 'Deny was pressed in the check window', '時間到了': 'Time ran out', '這台現在叫不出驗證窗': 'This computer cannot show the check window right now', 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對': 'aibd was just updated; this page must be paired again to do this. Please pair again', 'aibd 剛換過版,這一頁的配對要重新配對才能對這一席送字;請重新配對': 'aibd was just updated; this page must be paired again to send text to this seat. Please pair again', 'aibd 剛換過版,重新確認沒有成功': 'aibd was just updated and the re-confirmation failed', '{w},所以什麼都沒改。': '{w}, so nothing was changed.', '{h}:確認是你本人': '{h}: confirm it is you', '{k}:': '{k}: ', '短碼:': 'Short code: ', '和驗證窗上的短碼一樣才同意。': 'Approve only if it matches the short code in the check window.', '等你在這台的驗證窗確認 · 還剩 {s} 秒': 'Waiting for you to confirm in this computer\'s check window · {s} s left', '取消': 'Cancel', 'aibd 剛換過版': 'aibd was just updated', '這個配對要按指紋重新確認一次,才能{w}。': 'To {w}, this pairing must be confirmed again with your fingerprint.', '等你在這台的驗證窗確認…': 'Waiting for you to confirm in this computer\'s check window…', '確認後會接著做剛才那件事;配對不會被清掉。': 'After you confirm, it carries on with what you just did; the pairing is not cleared.', '按指紋確認': 'Confirm with fingerprint' },
+    ja: { '你按了取消': 'キャンセルが押されました', '驗證窗按了拒絕': '確認ウィンドウで拒否されました', '時間到了': '時間切れです', '這台現在叫不出驗證窗': 'このパソコンでは今、確認ウィンドウを出せません', 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對': 'aibd が更新されたばかりです。これを行うにはこのページを再ペアリングする必要があります。再ペアリングしてください', 'aibd 剛換過版,這一頁的配對要重新配對才能對這一席送字;請重新配對': 'aibd が更新されたばかりです。この席に送信するにはこのページを再ペアリングする必要があります。再ペアリングしてください', 'aibd 剛換過版,重新確認沒有成功': 'aibd が更新されたばかりで、再確認に失敗しました', '{w},所以什麼都沒改。': '{w}。そのため何も変更していません。', '{h}:確認是你本人': '{h}:ご本人の確認', '{k}:': '{k}:', '短碼:': '短いコード:', '和驗證窗上的短碼一樣才同意。': '確認ウィンドウの短いコードと同じ場合だけ承認してください。', '等你在這台的驗證窗確認 · 還剩 {s} 秒': 'このパソコンの確認ウィンドウでの確認を待っています · 残り {s} 秒', '取消': 'キャンセル', 'aibd 剛換過版': 'aibd が更新されました', '這個配對要按指紋重新確認一次,才能{w}。': '{w}:このペアリングは指紋でもう一度確認する必要があります。', '等你在這台的驗證窗確認…': 'このパソコンの確認ウィンドウでの確認を待っています…', '確認後會接著做剛才那件事;配對不會被清掉。': '確認すると、さきほどの操作を続けます。ペアリングは消えません。', '按指紋確認': '指紋で確認' },
+    ko: { '你按了取消': '취소를 눌렀습니다', '驗證窗按了拒絕': '확인 창에서 거부를 눌렀습니다', '時間到了': '시간이 지났습니다', '這台現在叫不出驗證窗': '이 컴퓨터에서는 지금 확인 창을 띄울 수 없습니다', 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對': 'aibd가 방금 업데이트되었습니다. 이 작업을 하려면 이 페이지를 다시 페어링해야 합니다. 다시 페어링하세요', 'aibd 剛換過版,這一頁的配對要重新配對才能對這一席送字;請重新配對': 'aibd가 방금 업데이트되었습니다. 이 자리에 글을 보내려면 이 페이지를 다시 페어링해야 합니다. 다시 페어링하세요', 'aibd 剛換過版,重新確認沒有成功': 'aibd가 방금 업데이트되었고 다시 확인하지 못했습니다', '{w},所以什麼都沒改。': '{w}. 그래서 아무것도 바뀌지 않았습니다.', '{h}:確認是你本人': '{h}: 본인 확인', '{k}:': '{k}: ', '短碼:': '짧은 코드: ', '和驗證窗上的短碼一樣才同意。': '확인 창의 짧은 코드와 같을 때만 승인하세요.', '等你在這台的驗證窗確認 · 還剩 {s} 秒': '이 컴퓨터의 확인 창에서 확인하기를 기다리는 중 · {s}초 남음', '取消': '취소', 'aibd 剛換過版': 'aibd가 방금 업데이트되었습니다', '這個配對要按指紋重新確認一次,才能{w}。': '{w}: 이 페어링은 지문으로 한 번 더 확인해야 합니다.', '等你在這台的驗證窗確認…': '이 컴퓨터의 확인 창에서 확인하기를 기다리는 중…', '確認後會接著做剛才那件事;配對不會被清掉。': '확인하면 방금 하던 일을 이어서 합니다. 페어링은 지워지지 않습니다.', '按指紋確認': '지문으로 확인' },
+  };
+  const lg = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : ''; };
+  const tr = (s, v) => { const T = TR[lg()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
   async function call(method, path, body) {
     const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
@@ -19,8 +28,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isWin = () => /Windows/i.test(navigator.userAgent || '');
   // 沒做成的一句(ws.js FP_NO 同義;r40b A.deny 的「剛剛沒有確認,所以什麼都沒改」放後面)
-  const SAY = { finger_cancel: '你按了取消', finger_denied: '驗證窗按了拒絕', finger_expired: '時間到了', finger_timeout: '時間到了', owner_check_unavailable: '這台現在叫不出驗證窗', pair_carried: 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對', carried_pair_safe_seats_only: 'aibd 剛換過版,這一頁的配對要重新配對才能對這一席送字;請重新配對', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
-  const said = (e) => (SAY[e && e.code] ? SAY[e.code] + ',所以什麼都沒改。' : '');
+  const SAY = { finger_cancel: '你按了取消', finger_denied: '驗證窗按了拒絕', finger_expired: '時間到了', finger_timeout: '時間到了', owner_check_unavailable: '這台現在叫不出驗證窗', pair_carried: 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對', carried_pair_safe_seats_only: 'aibd 剛換過版,這一頁的配對要重新配對才能對這一席送字;請重新配對', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' }; // R22:值是 tr 的鍵
+  const said = (e) => (SAY[e && e.code] ? tr('{w},所以什麼都沒改。', { w: tr(SAY[e.code]) }) : '');
   const CODE_RE = /^[A-Z0-9]{4,8}$/;
 
   let cur = null;
@@ -28,13 +37,13 @@
     const o = cur, box = document.getElementById('over');
     if (!o || !box) return;
     const left = Math.max(0, Math.ceil((o.until - Date.now()) / 1000));
-    const html = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40vt"><h2 id="r40vt">${isWin() ? 'Windows Hello' : 'Touch ID'}:確認是你本人</h2>`
-      + `<p>${esc(o.what)}</p>${o.lines.length ? `<ul>${o.lines.map((l) => `<li>${l[0] ? esc(l[0]) + ':' : ''}${esc(l[1])}</li>`).join('')}</ul>` : ''}`
-      + (o.code ? `<p data-st="margin:8px 0">短碼:<span class="sc">${esc(o.code)}</span></p><small>和驗證窗上的短碼一樣才同意。</small>` : '')
-      + `<p data-r40vleft>等你在這台的驗證窗確認 · 還剩 ${left} 秒</p>`
-      + `<div class="acts"><button class="s" type="button" data-r40v="cancel">取消</button></div></div></div>`;
+    const html = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40vt"><h2 id="r40vt">${esc(tr('{h}:確認是你本人', { h: isWin() ? 'Windows Hello' : 'Touch ID' }))}</h2>`
+      + `<p>${esc(o.what)}</p>${o.lines.length ? `<ul>${o.lines.map((l) => `<li>${l[0] ? esc(tr('{k}:', { k: l[0] })) : ''}${esc(l[1])}</li>`).join('')}</ul>` : ''}`
+      + (o.code ? `<p data-st="margin:8px 0">${esc(tr('短碼:'))}<span class="sc">${esc(o.code)}</span></p><small>${esc(tr('和驗證窗上的短碼一樣才同意。'))}</small>` : '')
+      + `<p data-r40vleft>${esc(tr('等你在這台的驗證窗確認 · 還剩 {s} 秒', { s: left }))}</p>`
+      + `<div class="acts"><button class="s" type="button" data-r40v="cancel">${esc(tr('取消'))}</button></div></div></div>`;
     if (!box.querySelector('[data-r40v]')) { box.innerHTML = html; box.querySelector('[data-r40v]').focus(); }
-    else { const p = box.querySelector('[data-r40vleft]'); if (p) p.textContent = `等你在這台的驗證窗確認 · 還剩 ${left} 秒`; }
+    else { const p = box.querySelector('[data-r40vleft]'); if (p) p.textContent = tr('等你在這台的驗證窗確認 · 還剩 {s} 秒', { s: left }); }
   }
   function shut() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40v]')) box.innerHTML = ''; cur = null; }
   document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('[data-r40v="cancel"]'); if (t && cur) { e.preventDefault(); e.stopImmediatePropagation(); cur.abort = true; } }, true);
@@ -51,10 +60,10 @@
   let rc = null;
   function rcDraw(o) {
     const box = document.getElementById('over'); if (!box) return;
-    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rct"><h2 id="r40rct">aibd 剛換過版</h2>`
-      + `<p>這個配對要按指紋重新確認一次,才能${esc(o.what)}。</p>`
-      + (o.busy ? '<p data-r40vleft>等你在這台的驗證窗確認…</p>' : '<small>確認後會接著做剛才那件事;配對不會被清掉。</small>')
-      + `<div class="acts"><button class="s" type="button" data-r40v="rcno">取消</button>${o.busy ? '' : '<button class="s g" type="button" data-r40v="rcgo">按指紋確認</button>'}</div></div></div>`;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rct"><h2 id="r40rct">${esc(tr('aibd 剛換過版'))}</h2>`
+      + `<p>${esc(tr('這個配對要按指紋重新確認一次,才能{w}。', { w: o.what }))}</p>`
+      + (o.busy ? `<p data-r40vleft>${esc(tr('等你在這台的驗證窗確認…'))}</p>` : `<small>${esc(tr('確認後會接著做剛才那件事;配對不會被清掉。'))}</small>`)
+      + `<div class="acts"><button class="s" type="button" data-r40v="rcno">${esc(tr('取消'))}</button>${o.busy ? '' : `<button class="s g" type="button" data-r40v="rcgo">${esc(tr('按指紋確認'))}</button>`}</div></div></div>`;
     const b = box.querySelector(o.busy ? '[data-r40v="rcno"]' : '[data-r40v="rcgo"]'); if (b) b.focus();
   }
   document.addEventListener('click', (e) => {
@@ -109,5 +118,5 @@
       }
     } finally { if (cur === o) shut(); }
   }
-  window.r40owner = { act, said, isCarried, _SAY: SAY, _carried: carried };
+  window.r40owner = { act, said, isCarried, _SAY: SAY, _carried: carried, _TR: TR, tr };
 })();
