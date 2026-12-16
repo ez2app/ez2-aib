@@ -16,7 +16,8 @@
 .pcard .bl-list{list-style:none;margin:8px 0;padding:0}
 .pcard .bl-list li{padding:8px 0;border-bottom:1px solid var(--line,#2a2d34)}
 .pcard .bl-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:4px;font-size:12px;color:var(--dim)}
-.pcard .bl-meta .bl-go{margin-left:auto}
+.pcard .bl-meta .bl-go,.pcard .bl-meta .bl-no{margin-left:auto}
+.pcard .bl-no{font-size:12px;color:var(--dim)}
 .pcard .bl-lab{display:flex;flex-direction:column;gap:6px;margin:10px 0 0;color:var(--dim)}
 .pcard .bl-in{padding:10px 12px;border:1px solid var(--line2,#3a3e47);border-radius:10px;background:var(--bg,#0c0d10);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .pcard .bl-in:focus{outline:2px solid var(--gold3);outline-offset:1px}

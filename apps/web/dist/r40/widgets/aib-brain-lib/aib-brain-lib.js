@@ -4,7 +4,8 @@
    動作(18992 做後端;欄位照 q_4dbef5c94609a340 的提案，定了再對):
      brain_lib_status {} → {path, source: default | set, ok, why?, brains, updated_at?}
      brain_lib_scan {} → {scan_id};brain_lib_scan_state {scan_id, after} → {seq, state: running | done | stopped | failed, done, total?, found[{path, brains, updated_at, bytes}], why?}
-     brain_lib_scan_stop {scan_id};brain_lib_use {path};brain_lib_create {path}(後兩個要本人確認,回來是新的 status)
+     brain_lib_scan_stop {scan_id};brain_lib_use {path | null(回到預設)};brain_lib_create {path}(後兩個要本人確認,回來是新的 status)。18992 q_47735a57:名字照這套;why 多 link / not_owner;
+     只掃 HOME;found 多 link(照列、不能選);bytes 是兩個索引檔的大小;scan_state 長等;預覽裡 use / create / scan 回 403 preview_no_library_change
    後端還沒有(unknown_act / 404)⇒ 寫「—」和「這個功能還沒接上」(R40_TODO plug.brainlib),不放假的路徑或數字。字四語(R22),不寫保證。 */
 (function () {
   'use strict';
@@ -18,9 +19,15 @@
     not_dir: { 'zh-TW': '這個路徑不是資料夾', en: 'This path is not a folder', ja: 'このパスはフォルダではありません', ko: '이 경로는 폴더가 아닙니다' },
     unreadable: { 'zh-TW': '這個資料夾讀不到', en: 'This folder cannot be read', ja: 'このフォルダを読み取れません', ko: '이 폴더를 읽을 수 없습니다' },
     not_vault: { 'zh-TW': '這個資料夾看起來不是第二大腦庫', en: 'This folder does not look like a second-brain library', ja: 'このフォルダはセカンドブレイン庫に見えません', ko: '이 폴더는 세컨드 브레인 보관함으로 보이지 않습니다' },
+    link: { 'zh-TW': '這個路徑是連結(捷徑),不能用它當庫', en: 'This path is a link, so it cannot be used as the library', ja: 'このパスはリンクなので庫として使えません', ko: '이 경로는 링크라서 보관함으로 쓸 수 없습니다' },
+    not_owner: { 'zh-TW': '這個資料夾不是你的帳號擁有的', en: 'This folder is not owned by your account', ja: 'このフォルダはあなたのアカウントの所有ではありません', ko: '이 폴더는 내 계정 소유가 아닙니다' },
+    isLink: { 'zh-TW': '連結，不能選', en: 'Link, cannot be chosen', ja: 'リンクのため選べません', ko: '링크라서 고를 수 없음' },
+    reset: { 'zh-TW': '回到預設的庫', en: 'Go back to the default library', ja: '既定の庫に戻す', ko: '기본 보관함으로 돌아가기' },
+    reseted: { 'zh-TW': '已回到預設的庫', en: 'Back to the default library', ja: '既定の庫に戻しました', ko: '기본 보관함으로 돌아갔습니다' },
+    preview: { 'zh-TW': '預覽不能換書庫，請到正式版設定。', en: "A preview can't change the library. Set it in the main AIB.", ja: 'プレビューではライブラリを変更できません。本番の AIB で設定してください。', ko: '미리보기에서는 라이브러리를 바꿀 수 없습니다. 정식 AIB에서 설정하세요.' },
     bad: { 'zh-TW': '這個庫現在不能用', en: 'This library cannot be used right now', ja: 'この庫は今は使えません', ko: '이 보관함은 지금 사용할 수 없습니다' },
     lead: { 'zh-TW': '可以從下面兩個方法選一個:', en: 'Choose one of the two ways below:', ja: '次のどちらかを選んでください:', ko: '아래 두 가지 중 하나를 고르세요:' },
-    scan: { 'zh-TW': '掃這台電腦，找出現有的庫', en: 'Scan this computer for existing libraries', ja: 'このコンピューターをスキャンして既存の庫を探す', ko: '이 컴퓨터에서 기존 보관함 찾기' },
+    scan: { 'zh-TW': '掃描(只掃你的個人資料夾),找出現有的庫', en: 'Scan (your home folder only) for existing libraries', ja: 'スキャン(個人フォルダのみ)して既存の庫を探す', ko: '스캔(개인 폴더만)해서 기존 보관함 찾기' },
     make: { 'zh-TW': '新開一個庫', en: 'Create a new library', ja: '新しい庫を作る', ko: '새 보관함 만들기' },
     swap: { 'zh-TW': '換一個庫', en: 'Use a different library', ja: '別の庫に切り替える', ko: '다른 보관함으로 바꾸기' },
     back: { 'zh-TW': '返回', en: 'Back', ja: '戻る', ko: '뒤로' },
@@ -33,7 +40,7 @@
     colPath: { 'zh-TW': '路徑', en: 'Path', ja: 'パス', ko: '경로' },
     colN: { 'zh-TW': '大腦數', en: 'Brains', ja: 'ブレイン数', ko: '브레인 수' },
     colAt: { 'zh-TW': '最後更新', en: 'Last updated', ja: '最終更新', ko: '마지막 업데이트' },
-    colSize: { 'zh-TW': '大小', en: 'Size', ja: 'サイズ', ko: '크기' },
+    colSize: { 'zh-TW': '索引大小', en: 'Index size', ja: 'インデックスのサイズ', ko: '인덱스 크기' }, // bytes = 兩個索引檔加起來(18992),不是整個資料夾
     use: { 'zh-TW': '用這個', en: 'Use this', ja: 'これを使う', ko: '이것 사용' },
     where: { 'zh-TW': '新庫的位置', en: 'Location of the new library', ja: '新しい庫の場所', ko: '새 보관함 위치' },
     create: { 'zh-TW': '建立並使用', en: 'Create and use', ja: '作成して使う', ko: '만들고 사용' },
@@ -53,15 +60,14 @@
   const size = (b) => { const n = num(b); if (n == null) return '—'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let x = n, i = 0; while (x >= 1024 && i < 4) { x /= 1024; i++; } return (i ? x.toFixed(x < 10 ? 1 : 0) : String(x)) + ' ' + u[i]; };
   const day = (s, L) => { const t = Date.parse(String(s || '')); if (!Number.isFinite(t)) return '—'; try { return new Intl.DateTimeFormat(L, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(t); } catch (e) { return new Date(t).toISOString().slice(0, 10); } };
   const old = (e) => /unknown_act|not_wired|HTTP 404|no_such_act/.test(String((e && e.code) || '')) || (e && e.status === 404);
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const SCAN_END = ['done', 'stopped', 'failed'];
 
   function mount(el, ctx) {
     let dead = false;
     const S = { st: null, old: false, err: '', mode: 'view', scan: null, path: DEF_PATH, busy: '', msg: '' };
     const t = (k, n) => { const v = W[k][lk(ctx.lang)] || W[k]['zh-TW']; return n == null ? v : v.replace('{n}', String(n)); };
-    const why = (st) => (st && ['missing', 'not_dir', 'unreadable', 'not_vault'].includes(st.why) ? t(st.why) : t('bad'));
-    const said = (e) => (ctx.said && ctx.said(e)) || t('fail');
+    const why = (st) => (st && ['missing', 'not_dir', 'unreadable', 'not_vault', 'link', 'not_owner'].includes(st.why) ? t(st.why) : t('bad'));
+    const said = (e) => (e && e.code === 'preview_no_library_change' ? t('preview') : (ctx.said && ctx.said(e)) || t('fail')); // 預覽裡 use / create / scan 一律 403 這個碼(18992)
     const two = () => `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scan'))}</button><button type="button" class="bl-big" data-bl="make"${S.busy ? ' disabled' : ''}>${esc(t('make'))}</button></div>`;
     function head() {
       const st = S.st;
@@ -73,16 +79,17 @@
       if (st.ok === true) return `<p class="bl-line">${where} · ${esc(n == null ? '—' : t('brains', n))}</p>`;
       return `<p class="bl-line">${where}</p><p class="bl-line bl-bad">${esc(why(st))}</p>`;
     }
+    const found = () => (S.scan && Array.isArray(S.scan.found) ? S.scan.found.filter((x) => x && typeof x.path === 'string' && x.path) : []);
     function scanHtml() {
       const s = S.scan; if (!s) return '';
       const n = num(s.done) || 0, tot = num(s.total), L = lk(ctx.lang);
       let h = '';
       if (s.state === 'running') h += `<div class="bl-prog"><progress${tot ? ` max="${tot}" value="${Math.min(n, tot)}"` : ''} aria-label="${esc(t('scanning', n))}"></progress><span class="bl-dim">${esc(t('scanning', n))}</span><button type="button" class="bl-sm" data-bl="stop">${esc(t('stop'))}</button></div>`;
       else h += `<p class="bl-line ${s.state === 'failed' ? 'bl-bad' : 'bl-dim'}">${esc(s.state === 'stopped' ? t('stopped') : s.state === 'failed' ? t('failed') : t('done', n))}</p>`;
-      const F = Array.isArray(s.found) ? s.found.filter((x) => x && x.path) : [];
+      const F = found();
       // 面板只有 340 px 寬：一筆一塊，路徑自己一行，底下「大腦數 · 最後更新 · 大小」和「用這個」
       if (F.length) h += '<ul class="bl-list">' + F.map((x, i) => `<li><code class="bl-path">${esc(x.path)}</code><div class="bl-meta"><span>${esc(t('colN'))} ${num(x.brains) == null ? '—' : num(x.brains)}</span><span>${esc(t('colAt'))} ${esc(day(x.updated_at, L))}</span><span>${esc(t('colSize'))} ${esc(size(x.bytes))}</span>`
-        + `<button type="button" class="bl-sm bl-go" data-bluse="${i}"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('use'))}</button></div></li>`).join('') + '</ul>';
+        + (x.link === true ? `<span class="bl-no">${esc(t('isLink'))}</span>` : `<button type="button" class="bl-sm bl-go" data-bluse="${i}"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('use'))}</button>`) + '</div></li>').join('') + '</ul>';
       else if (s.state !== 'running') h += `<p class="bl-line bl-dim">${esc(t('none'))}</p>`;
       return h;
     }
@@ -91,7 +98,7 @@
       if (S.old || S.err || !S.st) return h;
       const bad = S.st.ok !== true;
       if (S.mode === 'view') h += bad ? `<p class="bl-line">${esc(t('lead'))}</p>${two()}` : `<button type="button" class="bl-link" data-bl="pick">${esc(t('swap'))}</button>`;
-      else if (S.mode === 'pick') h += `${two()}<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`;
+      else if (S.mode === 'pick') h += `${two()}${S.st.source === 'set' ? `<button type="button" class="bl-link" data-bl="reset"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('reset'))}</button> ` : ''}<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`;
       else if (S.mode === 'scan') h += scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`);
       else if (S.mode === 'make') h += `<label class="bl-lab">${esc(t('where'))}<input type="text" class="bl-in" data-blpath spellcheck="false" autocomplete="off" value="${esc(S.path)}"></label>`
         + `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="create"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('create'))}</button><button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button></div><p class="bl-line bl-dim">${esc(t('ask'))}</p>`;
@@ -107,16 +114,14 @@
     async function scanRun() {
       S.mode = 'scan'; S.msg = ''; S.scan = { id: '', state: 'running', done: 0, found: [], seq: 0 }; paint();
       let r;
-      try { r = await ctx.act('brain_lib_scan', {}); } catch (e) { if (old(e)) { S.old = true; S.mode = 'view'; } else { S.scan.state = 'failed'; S.msg = said(e); } paint(); return; }
+      try { r = await ctx.act('brain_lib_scan', {}); } catch (e) { if (old(e)) { S.old = true; S.mode = 'view'; } else if (e && e.code === 'preview_no_library_change') { S.scan = null; S.mode = 'view'; S.msg = said(e); } else { S.scan.state = 'failed'; S.msg = said(e); } paint(); return; }
       const s = S.scan; s.id = String((r && r.scan_id) || '');
       while (!dead && S.scan === s && s.state === 'running') {
         let q;
         try { q = await ctx.act('brain_lib_scan_state', { scan_id: s.id, after: s.seq }); } catch (e) { s.state = 'failed'; S.msg = said(e); break; }
         if (S.scan !== s) return;
-        const was = s.seq;
         if (q && typeof q === 'object') { s.seq = num(q.seq) || s.seq; s.done = num(q.done) || s.done; s.total = num(q.total); if (Array.isArray(q.found)) s.found = q.found; if (SCAN_END.includes(q.state)) s.state = q.state; }
-        paint();
-        if (s.state === 'running' && s.seq === was && !dead) await sleep(2000); // 後端沒有長等(馬上回、沒有新進度)時，隔兩秒再問;有長等就不會走到
+        paint(); // scan_state 是長等(有新進度或滿 20 秒才回;18992),不另開計時器
       }
       paint();
     }
@@ -125,26 +130,27 @@
       s.state = 'stopped'; paint();
       if (s.id) try { await ctx.act('brain_lib_scan_stop', { scan_id: s.id }); } catch (e) { /* 停不到也不再問進度 */ }
     }
-    async function take(type, path) {
-      if (!path) { S.msg = t('empty'); paint(); return; }
+    async function take(type, path) { // path null(只有 use)= 清掉、回到預設
+      if (!path && !(type === 'brain_lib_use' && path === null)) { S.msg = t('empty'); paint(); return; }
       S.busy = type; S.msg = ''; paint();
       try {
         const r = await ctx.act(type, { path });
         if (r && typeof r === 'object' && typeof r.path === 'string') S.st = r; else await status();
-        S.mode = 'view'; S.scan = null; S.msg = t('used');
+        S.mode = 'view'; S.scan = null; S.msg = path === null ? t('reseted') : t('used');
       } catch (e) { S.msg = old(e) ? t('todo') : said(e); }
       S.busy = ''; paint();
     }
     const click = (e) => {
       const b = e.target.closest && e.target.closest('[data-bl],[data-bluse]'); if (!b || b.disabled) return;
       e.preventDefault();
-      if (b.hasAttribute('data-bluse')) { const x = S.scan && S.scan.found && S.scan.found[Number(b.getAttribute('data-bluse'))]; if (x && x.path) take('brain_lib_use', String(x.path)); return; }
+      if (b.hasAttribute('data-bluse')) { const x = found()[Number(b.getAttribute('data-bluse'))]; if (x && x.path && x.link !== true) take('brain_lib_use', String(x.path)); return; }
       const k = b.getAttribute('data-bl');
       if (k === 'scan') scanRun();
       else if (k === 'make') { S.mode = 'make'; S.msg = ''; paint(); const i = el.querySelector('[data-blpath]'); if (i) i.focus(); }
       else if (k === 'pick') { S.mode = 'pick'; S.msg = ''; paint(); }
       else if (k === 'back') { S.mode = 'view'; S.scan = null; S.msg = ''; paint(); }
       else if (k === 'stop') scanStop();
+      else if (k === 'reset') take('brain_lib_use', null);
       else if (k === 'create') { const i = el.querySelector('[data-blpath]'); S.path = i ? i.value.trim() : S.path; take('brain_lib_create', S.path); }
     };
     const input = (e) => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-blpath')) S.path = e.target.value; };

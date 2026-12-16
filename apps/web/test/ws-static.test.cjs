@@ -14520,7 +14520,7 @@ lateChecks.push((async () => {
     const c = mountWith(() => { throw err('unknown_act', 400); }); await tick(); r.old = c.el.innerHTML;
     const e = mountWith((t) => (t === 'brain_lib_status' ? ST_MISS : null), 'en'); await tick(); r.en = e.el.innerHTML;
     // 掃:開始 → 進度(seq 1)→ 完成(seq 2,兩筆)→ 用這個 → 本人確認(這裡直接回新的 status)
-    let q = 0, go2; const P2 = new Promise((ok) => { go2 = ok; }); const F = [{ path: '/Users/x/Notes/Vault', brains: 30, updated_at: '2026-12-01T00:00:00Z', bytes: 5 * 1048576 }, { path: '/Users/x/Old', brains: 2, updated_at: null, bytes: null }];
+    let q = 0, go2; const P2 = new Promise((ok) => { go2 = ok; }); const F = [{ path: '/Users/x/Notes/Vault', brains: 30, updated_at: '2026-12-01T00:00:00Z', bytes: 5 * 1048576 }, { path: '/Users/x/Old', brains: 2, updated_at: null, bytes: null }, { brains: 9 }, { path: '/Users/x/Linked', brains: 5, link: true }];
     const s = mountWith((t, b0) => t === 'brain_lib_status' ? ST_MISS : t === 'brain_lib_scan' ? { scan_id: 'sc1' } : t === 'brain_lib_scan_state' ? (++q === 1 ? { seq: 1, state: 'running', done: 5, total: 40, found: [] } : P2.then(() => ({ seq: 2, state: 'done', done: 40, total: 40, found: F })))
       : t === 'brain_lib_use' ? { path: b0.path, source: 'set', ok: true, brains: 30 } : null);
     await tick(); s.press('data-bl', 'scan'); await tick(3); r.run = s.el.innerHTML; go2(); await tick(10); r.found = s.el.innerHTML; s.press('data-bluse', '0'); await tick(); r.used = s.el.innerHTML; r.sSent = s.sent.slice();
@@ -14532,20 +14532,30 @@ lateChecks.push((async () => {
     const m = mountWith((t, b0) => t === 'brain_lib_status' ? ST_MISS : t === 'brain_lib_create' ? (b0.path === '~/Ez2/Cancel' ? Promise.reject(err('finger_cancel')) : { path: b0.path, source: 'set', ok: true, brains: 0 }) : null);
     await tick(); m.press('data-bl', 'make'); r.make = m.el.innerHTML; m.press('data-bl', 'create'); await tick(); r.made = m.el.innerHTML; r.mSent = m.sent.slice();
     m.press('data-bl', 'pick'); m.press('data-bl', 'make'); m.inp.value = '~/Ez2/Cancel'; m.press('data-bl', 'create'); await tick(); r.cancel = m.el.innerHTML;
+    const lk1 = mountWith((t) => (t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', ok: false, why: 'link' } : null)); await tick(); r.link = lk1.el.innerHTML;
+    const no1 = mountWith((t) => (t === 'brain_lib_status' ? { path: '/Users/y/V', source: 'set', ok: false, why: 'not_owner' } : null)); await tick(); r.nown = no1.el.innerHTML;
+    const pv = mountWith((t) => (t === 'brain_lib_status' ? ST_MISS : Promise.reject(err('preview_no_library_change', 403)))); await tick(); pv.press('data-bl', 'scan'); await tick(); r.pvScan = pv.el.innerHTML;
+    pv.press('data-bl', 'make'); pv.press('data-bl', 'create'); await tick(); r.pvMake = pv.el.innerHTML;
+    const rs = mountWith((t, b0) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'set', ok: true, brains: 3 } : t === 'brain_lib_use' ? { path: '~/Ez2/Vault', source: 'default', ok: true, brains: 12 } : null)); await tick();
+    rs.press('data-bl', 'pick'); r.rsPick = rs.el.innerHTML; rs.press('data-bl', 'reset'); await tick(); r.rs = rs.el.innerHTML; r.rsSent = rs.sent.slice();
     // 已經好的 ⇒「換一個庫」⇒ 同樣兩條路
     a.press('data-bl', 'pick'); r.pick = a.el.innerHTML;
   } catch (x) { r.err = String(x && x.stack || x); }
   const big = (h) => (String(h || '').match(/class="bl-big/g) || []).length;
   ok(reg && reg.id === 'aib-brain-lib' && reg.slot === 'card' && r.ok.includes('目前用的第二大腦庫:<code class="bl-path">~/Ez2/Vault</code>(預設) · 12 個大腦') && r.ok.includes('data-bl="pick"') && big(r.ok) === 0
-    && r.miss.includes('找不到這個資料夾') && big(r.miss) === 2 && r.miss.includes('掃這台電腦，找出現有的庫') && r.miss.includes('新開一個庫')
+    && r.miss.includes('找不到這個資料夾') && big(r.miss) === 2 && r.miss.includes('掃描(只掃你的個人資料夾),找出現有的庫') && r.miss.includes('新開一個庫')
     && r.old.includes('data-todo="plug.brainlib"') && r.old.includes('這個功能還沒接上') && !r.old.includes('Vault')
-    && r.en.includes('Second-brain library in use: <code class="bl-path">~/Ez2/Vault</code> (default)') && r.en.includes('This folder was not found') && r.en.includes('Scan this computer for existing libraries')
+    && r.en.includes('Second-brain library in use: <code class="bl-path">~/Ez2/Vault</code> (default)') && r.en.includes('This folder was not found') && r.en.includes('Scan (your home folder only) for existing libraries')
     && big(r.pick) === 2 && r.pick.includes('data-bl="back"'), 'reason: r41_brainlib_screens ' + JSON.stringify(r).slice(0, 900));
   ok(r.run && r.run.includes('<progress max="40" value="5"') && r.run.includes('掃描中，已看過 5 個資料夾') && r.run.includes('data-bl="stop"')
-    && r.found.includes('掃完了，看過 40 個資料夾') && r.found.includes('<code class="bl-path">/Users/x/Notes/Vault</code>') && r.found.includes('<span>大腦數 30</span><span>最後更新 ') && r.found.includes('<span>大小 5.0 MB</span>') && (r.found.match(/data-bluse=/g) || []).length === 2 && r.found.includes('<span>大小 —</span>') && !r.found.includes('0 B')
+    && r.found.includes('掃完了，看過 40 個資料夾') && r.found.includes('<code class="bl-path">/Users/x/Notes/Vault</code>') && r.found.includes('<span>大腦數 30</span><span>最後更新 ') && r.found.includes('<span>索引大小 5.0 MB</span>') && (r.found.match(/data-bluse=/g) || []).length === 2 && r.found.includes('/Users/x/Linked') && r.found.includes('連結，不能選') && r.found.includes('<span>索引大小 —</span>') && !r.found.includes('0 B')
     && JSON.stringify(r.sSent) === JSON.stringify(['brain_lib_status {}', 'brain_lib_scan {}', 'brain_lib_scan_state {"scan_id":"sc1","after":0}', 'brain_lib_scan_state {"scan_id":"sc1","after":1}', 'brain_lib_use {"path":"/Users/x/Notes/Vault"}'])
     && r.used.includes('<code class="bl-path">/Users/x/Notes/Vault</code>(你設定的) · 30 個大腦') && r.used.includes('已換成這個庫'), 'reason: r41_brainlib_scan_use ' + JSON.stringify([r.sSent, r.run]).slice(0, 1500));
   ok(r.prog && r.prog.includes('<progress aria-label') && r.stopped.includes('已停止，下面是停止前找到的') && r.stSent.includes('brain_lib_scan_stop {"scan_id":"sc2"}') && r.stSent.filter((x) => x.startsWith('brain_lib_scan_state')).length === 1, 'reason: r41_brainlib_scan_stop ' + JSON.stringify(r.stSent));
+  ok(r.link.includes('這個路徑是連結(捷徑),不能用它當庫') && r.nown.includes('這個資料夾不是你的帳號擁有的') && r.nown.includes('(你設定的)')
+    && r.pvScan.includes('預覽不能換書庫，請到正式版設定。') && !r.pvScan.includes('<progress') && r.pvMake.includes('預覽不能換書庫，請到正式版設定。')
+    && r.rsPick.includes('data-bl="reset"') && !r.pick.includes('data-bl="reset"') && r.rsSent.includes('brain_lib_use {"path":null}') && r.rs.includes('已回到預設的庫') && r.rs.includes('(預設)')
+    && !/setTimeout|setInterval|sleep\(/.test(bl), 'reason: r41_brainlib_18992_fields ' + JSON.stringify([r.link, r.pvScan, r.rsSent]).slice(0, 900));
   ok(r.make && r.make.includes('value="~/Ez2/Vault"') && r.make.includes('建立並使用') && r.make.includes('按下後會先請你本人確認') && r.mSent.includes('brain_lib_create {"path":"~/Ez2/Vault"}') && r.made.includes('已換成這個庫')
     && r.cancel.includes('你按了取消,所以什麼都沒改。'), 'reason: r41_brainlib_create ' + JSON.stringify(r.mSent));
   // 四語都有、只走 ctx、不寫保證 / 終端機;說明檔的動作 = 登記的動作;CSS 有那一格
