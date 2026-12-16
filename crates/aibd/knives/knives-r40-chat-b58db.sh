@@ -815,6 +815,28 @@ k r40/r40-chat-data.js "head: (n) => agT('{n} 位認同', { n })," "head: (n) =>
 k r40/r40-chat-data.js "X = AG_TR[l] || AG_TR[l.split('-')[0]]," "X = null,"
 # CK405 對話框換語言,認同的字不重畫(r40_agree_lang_redraw)
 k r40/r40-chat-data.js "new MutationObserver(() => { sig = ''; if (window.__r40Poke) window.__r40Poke(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });" "0;"
+# CK406 沒空白的「甲/乙」不拆(Andy 12-17 待決每則都有鈕;need_split_jia_yi)
+k ws.js "const tight = optSlash(t); if (tight.length) return tight;" "const tight = [];"
+# CK407 路徑、網址、檔名被拆成選項(need_split_path_date_url)
+k ws.js 'if (!/[\/／]/.test(w) || /^[\/／~]|[\/／]$|:\/\/|[.:\\]/.test(w)) continue;' 'if (!/[\/／]/.test(w)) continue;'
+# CK408 「修法甲/乙」整段當第一個選項(need_split_jia_yi)
+k ws.js 'if (P[0].length > L && /[\u3400-\u9fff]/.test(P[0])) P[0] = P[0].slice(-L);' "0;"
+# CK409 「A 或 B」不拆(need_split_huo)
+k ws.js "if (huo.length >= 2 && huo.length <= 4) {" "if (false) {"
+# CK410 拆不出選項的決定卡沒有 好 / 不要(need_decide_card_no_buttons)
+k ws.js "const opts = (c && c.rec ? ['照建議'] : []).concat(def ? [needW('yes'), needW('no')] : got);" "const opts = (c && c.rec ? ['照建議'] : []).concat(got);"
+# CK411 狀態列給的選項沒排第一(need_decide_now_options_first)
+k ws.js "const got = optionsOf(q, nOpt && nOpt.some((x) => typeof x === 'string' && x.trim()) ? nOpt : c && c.options), def = !got.length;" "const got = optionsOf(q, c && c.options), def = !got.length;"
+# CK412 預設那一列沒有「晚點再說」(need_decide_card_no_buttons)
+k ws.js $'${def ? later : \'\'}</div>' '</div>'
+# CK413 沒卡槽的「晚點再說」按了沒收起來(need_dlater_unhooked)
+k ws.js "if (dlt) { const n = nowOf(dlt.dataset.dlater); if (n) S.answered[dlt.dataset.dlater] = n.updated_at; return render(); }" "if (dlt) return;"
+# CK414 不認得題型的被問卡沒有鈕(need_ask_no_buttons)
+k ws.js "const G = optionsOf(x.text), D = G.length ? G : [needW('yes'), needW('no')];" "const G = [], D = [];"
+# CK415 預設鈕的字不看語言(R22;need_def_lang_not_read)
+k ws.js "const needW = (k) => { const T = NEED_DEF[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NEED_DEF['zh-TW']; return T[k]; };" "const needW = (k) => NEED_DEF['zh-TW'][k];"
+# CK416 被問卡沒有「晚點再說」(need_ask_no_buttons)
+k ws.js $'data-later="${esc(x.card)}" title="${esc(needW(\'laterT\'))}"' $'title="${esc(needW(\'laterT\'))}"'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

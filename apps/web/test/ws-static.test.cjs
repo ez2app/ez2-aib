@@ -11518,9 +11518,47 @@ const shortcutChecks = (async () => {
     ok(bx.NT.timer === 7 && ivs.length === 1 && tos.length === 1, 'reason: nt_back_no_timer');
     const h2 = { next: 'h2', res: '', q: 2 }; bx.NT.need.push(h2); bx.ntBack(h2); ok(bx.NT.items.length === 3 && parked.length === 1 && parked[0].q === 6 && bx.NT.items[1] === h2 && ivs.length === 1, 'reason: nt_back_over_max ' + bx.NT.items.map((x) => x.q).join()); }
   // 被問的題(seat.asked,aibd asks::cards 帶 seat_id、slot 1)已經有自己一張 ⇒ 那一席的「等你決定」不再拿它畫第二張、數字不多算;同席真的在等你決定的那張照出
-  { const d0 = ws.indexOf('  function decideBox(s) {'), d1 = ws.indexOf('\n  }\n', d0) + 4, dx = vm.createContext({ S: { aslots: [], dismissed: new Set(), answered: {}, ansDraft: {} }, oaKind: () => false, nowOf: () => null, optionsOf: () => [], esc: String, ago: String, String });
+  { const d0 = ws.indexOf('  function decideBox(s) {'), d1 = ws.indexOf('\n  }\n', d0) + 4, dx = vm.createContext({ S: { aslots: [], dismissed: new Set(), answered: {}, ansDraft: {} }, oaKind: () => false, nowOf: () => null, optionsOf: () => [], needW: (k) => k, esc: String, ago: String, String });
     vm.runInContext(ws.slice(d0, d1) + 'this.decideBox = decideBox;', dx); const A1 = { card_id: 'ask:1', slot: 1, kind: 'seat.asked', seat_id: 'sa', item: '題' }, D1 = { card_id: 'dec:1', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '要刪嗎' };
     dx.S.aslots = [A1]; ok(dx.decideBox({ seat_id: 'sa' }) === '', 'reason: need_ask_drawn_twice'); dx.S.aslots = [A1, D1]; ok(dx.decideBox({ seat_id: 'sa' }).includes('要刪嗎'), 'reason: need_decide_hidden_by_ask'); }
+  // Andy 12-17「待決 裡面 也應該每則產生按鈕」(9ad07):每種卡都有可按的鈕;選項依序 狀態列 options → 卡槽 c.options → 從題目拆 → 預設 好 / 不要 / 晚點再說
+  { const o0 = ws.indexOf('  function optionsOf(item, given) {'), o1 = ws.indexOf('\n', ws.indexOf('  const needW = ')) + 1;
+    ok(o0 > 0 && o1 > o0, 'reason: need_btn_src_missing');
+    const ox = vm.createContext({ String, Array, Math, askLang: () => 'zh-TW' }); vm.runInContext(ws.slice(o0, o1) + 'this.optionsOf = optionsOf; this.NEED_DEF = NEED_DEF; this.needW = needW;', ox);
+    const J = (q, g) => JSON.stringify(ox.optionsOf(q, g));
+    ok(J('請 Andy 定權限修法甲/乙') === '["甲","乙"]', 'reason: need_split_jia_yi ' + J('請 Andy 定權限修法甲/乙'));
+    ok(J('要用 Pro／Max?') === '["Pro","Max"]' && J('Go/Plus/Pro') === '["Go","Plus","Pro"]', 'reason: need_split_tight_slash ' + J('要用 Pro／Max?'));
+    ok(J('開站 或 關站') === '["開站","關站"]', 'reason: need_split_huo ' + J('開站 或 關站'));
+    for (const q of ['檔案在 /Users/x/a/b 要刪嗎', '~/x/y 要留嗎', '看 https://a.b/c/d 對不對', '12/17 前要做完嗎', '路徑 a/b.txt 要改', 'A/B/C/D/E']) ok(J(q) === '[]', 'reason: need_split_path_date_url ' + q + ' ' + J(q));
+    ok(J('A / B') === '["A","B"]' && J('要不要重開') === '["要","不要"]' && J('x', ['一', '二']) === '["一","二"]', 'reason: need_split_old_kept ' + J('A / B') + J('要不要重開') + J('x', ['一', '二']));
+    const N = ox.NEED_DEF, K = Object.keys(N['zh-TW']).sort().join();
+    ok(['en', 'ja', 'ko'].every((l) => N[l] && Object.keys(N[l]).sort().join() === K && Object.values(N[l]).every((v) => typeof v === 'string' && v)), 'reason: need_def_four_lang');
+    ok(['en', 'ko'].every((l) => Object.values(N[l]).every((v) => !/[㐀-鿿]/.test(v))), 'reason: need_def_zh_left');
+    ox.askLang = () => 'en'; ok(ox.needW('later') === 'Later', 'reason: need_def_lang_not_read');
+    // 決定卡:有卡 / 沒卡 / 狀態列給選項 / 卡槽給選項
+    const d0 = ws.indexOf('  function decideBox(s) {'), d1 = ws.indexOf('\n  }\n', d0) + 4;
+    const mk = (now) => { const x = vm.createContext({ S: { aslots: [], dismissed: new Set(), answered: {}, ansDraft: {} }, oaKind: () => false, nowOf: () => now, optionsOf: ox.optionsOf, needW: ox.needW, esc: String, ago: String, String, Array }); vm.runInContext(ws.slice(d0, d1) + 'this.decideBox = decideBox;', x); ox.askLang = () => 'zh-TW'; return x; };
+    const btn = (h) => (h.match(/<button /g) || []).length;
+    let x = mk(null); x.S.aslots = [{ card_id: 'dec:1', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '這樣可以嗎' }]; let h = x.decideBox({ seat_id: 'sa' });
+    ok(h.includes('data-pick="好"') && h.includes('data-pick="不要"') && h.includes('data-later="dec:1"') && h.includes('>晚點再說<') && !h.includes('移至暫不處理'), 'reason: need_decide_card_no_buttons ' + h);
+    x.S.aslots[0].options = ['留', '刪']; h = x.decideBox({ seat_id: 'sa' }); ok(h.includes('data-pick="留"') && !h.includes('data-pick="好"') && h.includes('移至暫不處理'), 'reason: need_decide_card_options');
+    x = mk({ state: 'decide', item: '修法甲/乙', updated_at: 't1', options: ['一', '二'] }); x.S.aslots = [{ card_id: 'dec:2', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '修法甲/乙', options: ['三'] }]; h = x.decideBox({ seat_id: 'sa' });
+    ok(h.includes('data-pick="一"') && !h.includes('data-pick="三"') && !h.includes('data-pick="甲"'), 'reason: need_decide_now_options_first');
+    x = mk({ state: 'decide', item: '修法甲/乙', updated_at: 't1' }); x.S.aslots = [{ card_id: 'dec:2', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '修法甲/乙' }]; h = x.decideBox({ seat_id: 'sa' });
+    ok(h.includes('data-pick="甲"') && h.includes('data-pick="乙"'), 'reason: need_decide_split');
+    x = mk({ state: 'decide', item: '這樣可以嗎', updated_at: 't9' }); delete x.S.aslots; h = x.decideBox({ seat_id: 'sb' });
+    ok(h.includes('data-pick="好"') && h.includes('data-dlater="sb"') && !h.includes('data-later=') && btn(h) >= 4, 'reason: need_decide_nocard_no_buttons ' + h);
+    ok(/const dlt = x\.closest\('\[data-dlater\]'\);\n\s+if \(dlt\) \{ const n = nowOf\(dlt\.dataset\.dlater\); if \(n\) S\.answered\[dlt\.dataset\.dlater\] = n\.updated_at; return render\(\); \}/.test(ws), 'reason: need_dlater_unhooked');
+    // 被問的題:不認得的題型也有鈕
+    const a0 = ws.indexOf('  const askRow = '), a1 = ws.indexOf('\n', a0) + 1, ax = vm.createContext({ askOpts: () => [], askQuotes: () => '', optionsOf: ox.optionsOf, needW: ox.needW, esc: String, String });
+    vm.runInContext(ws.slice(a0, a1) + 'this.askRow = askRow;', ax); h = ax.askRow({ card: 'ask:9', who: '@丙', text: '要用 Pro／Max' }, { odd: 'ODD', open: '打開串' });
+    ok(h.includes('data-askq="Pro"') && h.includes('data-askq="Max"') && h.includes('data-later="ask:9"') && !h.includes('ODD'), 'reason: need_ask_no_buttons ' + h);
+    h = ax.askRow({ card: 'ask:8', text: '看一下這個' }, { odd: 'ODD', open: '打開串' }); ok(h.includes('data-askq="好"') && h.includes('data-askq="不要"'), 'reason: need_ask_default');
+    // 人格提案 / 推程式到網站 / 下一步停住:本來就有鈕,留著
+    const fn = (n) => ws.slice(ws.indexOf('  function ' + n + '('), ws.indexOf('\n  }\n', ws.indexOf('  function ' + n + '(')));
+    ok(/data-ppno=/.test(fn('ppDqCard')) && /data-ppdiff=/.test(fn('ppDqCard')), 'reason: need_pp_no_buttons');
+    ok(/data-swopen=/.test(fn('swCardHtml')), 'reason: need_push_no_buttons');
+    ok(/data-needx=/.test(fn('needNextHtml')), 'reason: need_held_no_buttons'); }
   // 按住任何一顆鈕時不重畫(重畫會換掉它,那一下就不見:送出 / 停止 / 事件卡各漏 8–10 下 / 60);放開、取消、失焦都解開並補畫一次;最長 1.5 秒
   { const h0 = ws.indexOf('  const PRESS = {'), h1 = ws.indexOf('\n  }\n', ws.indexOf('  function pressWire(root, win, redraw) {')) + 4, fk = ws.indexOf('  function fkKey(x) {');
     ok(h0 > 0 && h1 > h0, 'reason: press_missing');

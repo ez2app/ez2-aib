@@ -6556,11 +6556,39 @@
     const lead = /^(?:[1-9][.、)]|[(（][1-9][)）])/.test(t) ? 0 : 1; // 開頭就是 1. ⇒ 沒有前言
     if (/(?:^|\s)(?:[1-9][.、)])/.test(t) && num.length - lead >= 2) return num.slice(lead, lead + 6).map((x) => x.replace(/[,,;;]$/, ''));
     if (t.includes('還是')) { const P = t.split('還是').map((x) => x.replace(/^(要|是|該|先)?/, (m) => (m === '先' ? m : '')).trim()).filter(Boolean); if (P.length >= 2 && P.length <= 4) return P.map((x, i) => (i === 0 ? x.replace(/^.*?(?:要|是)(?=\S)/, '') : x)); }
-    const sl = t.split(/\s+\/\s+|\s*／\s*/).map((x) => x.trim()).filter(Boolean);
+    const sl = t.split(/\s+[\/／]\s+/).map((x) => x.trim()).filter(Boolean);
     if (sl.length >= 2 && sl.length <= 4 && sl.every((x) => x.length <= 30)) return sl;
+    // Andy 12-17(待決每則都要有鈕):「A 或 B」(或 前後有空白);前後兩段太長就只取靠「或」那一個詞
+    const huo = t.split(/\s+或\s+/).map((x) => x.trim()).filter(Boolean);
+    if (huo.length >= 2 && huo.length <= 4) {
+      const P = huo.map((x, i) => (x.length <= 12 ? x : i === 0 ? x.split(/\s+/).pop() : i === huo.length - 1 ? x.split(/\s+/)[0] : x));
+      if (P.every((x) => x.length <= 12)) return P;
+    }
+    const tight = optSlash(t); if (tight.length) return tight;
     if (/^要不要/.test(t)) return ['要', '不要'];
     return [];
   }
+  // 沒空白的「甲/乙」「A／B」:每段 ≤12 字、2–4 段;路徑(/ 或 ~ 開頭、有 . \\ :)、網址、日期(全是數字)不拆。
+  // 第一段比後面長又是中文 ⇒ 前面是題目字,只留和後面一樣長的尾巴(「修法甲/乙」⇒ 甲、乙)
+  function optSlash(t) {
+    for (const w of String(t || '').split(/[\s,,;;。、()()「」『』]+/)) {
+      if (!/[\/／]/.test(w) || /^[\/／~]|[\/／]$|:\/\/|[.:\\]/.test(w)) continue;
+      const P = w.split(/[\/／]/);
+      if (P.length < 2 || P.length > 4 || P.some((x) => !x || /^[\d\s-]+$/.test(x))) continue;
+      const L = Math.max(...P.slice(1).map((x) => x.length));
+      if (P[0].length > L && /[\u3400-\u9fff]/.test(P[0])) P[0] = P[0].slice(-L);
+      if (P.every((x) => x.length <= 12)) return P;
+    }
+    return [];
+  }
+  // 待決卡什麼選項都拆不出來時的預設鈕(四語;跟 ASK_WORD 同一個 askLang)
+  const NEED_DEF = {
+    'zh-TW': { yes: '好', no: '不要', later: '晚點再說', laterT: '移到「暫不處理」;之後可以在事件框底下移回', foldT: '先收起來,不送出;那一席寫新的一行會再出現', own: '或自己寫' },
+    en: { yes: 'OK', no: 'No', later: 'Later', laterT: 'Move to "Not now"; you can move it back below the event box', foldT: 'Fold it away without sending; it comes back when that seat writes a new line', own: 'Or write your own' },
+    ja: { yes: 'はい', no: 'いいえ', later: 'あとで', laterT: '「保留」に移します。イベント欄の下から戻せます', foldT: '送らずにたたみます。その席が新しい行を書くとまた出ます', own: '自分で書く' },
+    ko: { yes: '좋아요', no: '아니요', later: '나중에', laterT: '"보류"로 옮깁니다. 이벤트 상자 아래에서 되돌릴 수 있습니다', foldT: '보내지 않고 접습니다. 그 자리가 새 줄을 쓰면 다시 나옵니다', own: '직접 쓰기' },
+  };
+  const needW = (k) => { const T = NEED_DEF[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NEED_DEF['zh-TW']; return T[k]; };
   function decideBox(s) {
     const c = (S.aslots || []).find((x) => (x.level || x.slot) === 1 && x.seat_id === s.seat_id && !oaKind(x) && !S.dismissed.has(x.card_id) && x.kind !== 'seat.asked'); // 被問的題有自己一張(needCards 的 ask),不畫兩次
     const n = nowOf(s.seat_id);
@@ -6569,12 +6597,16 @@
     const q = c ? c.text || c.item : n.item;
     const why = c ? c.rec ? '我們的建議:' + c.rec : c.why : n && n.why;
     const card = c ? c.card_id : '';
-    const opts = (c && c.rec ? ['照建議'] : []).concat(optionsOf(q, c && c.options));
+    // Andy 12-17:每張都有鈕。選項依序取 席在狀態列給的 options → 卡槽 c.options → 從題目拆 → 預設 好 / 不要 / 晚點再說
+    const nOpt = n && n.state === 'decide' && (!c || n.item === q) && Array.isArray(n.options) ? n.options : null;
+    const got = optionsOf(q, nOpt && nOpt.some((x) => typeof x === 'string' && x.trim()) ? nOpt : c && c.options), def = !got.length;
+    const opts = (c && c.rec ? ['照建議'] : []).concat(def ? [needW('yes'), needW('no')] : got);
     const key = card || 'local:' + s.seat_id;
+    const later = card ? `<button type="button" class="${def ? 'chip' : 'k'}" data-later="${esc(card)}" title="${esc(needW('laterT'))}">${def ? esc(needW('later')) : '移至暫不處理'}</button>` : def ? `<button type="button" class="chip" data-dlater="${esc(s.seat_id)}" title="${esc(needW('foldT'))}">${esc(needW('later'))}</button>` : '';
     return `<div class="dcd"><div class="dh"><b>等你決定</b>${c && c.at ? `<span>${esc(ago(c.at))}</span>` : ''}</div>
       <div class="dq">${typeof q === 'string' && q ? esc(q) : '(這一席沒寫題目)'}</div>${typeof why === 'string' && why ? `<div class="dw">${esc(why)}</div>` : ''}
-      ${opts.length ? `<div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>` : ''}
-      <div class="ans"><input class="ansi" data-ansfor="${esc(key)}" maxlength="2000" placeholder="${opts.length ? '或自己寫' : '回答'}" value="${esc(S.ansDraft[key] || '')}"><button type="button" class="k g" data-answer="${esc(key)}" data-aseat="${esc(s.seat_id)}">回答</button>${card ? `<button type="button" class="k" data-later="${esc(card)}" title="移到「暫不處理」;之後可以在事件框底下移回">移至暫不處理</button>` : ''}</div></div>`;
+      <div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}${def ? later : ''}</div>
+      <div class="ans"><input class="ansi" data-ansfor="${esc(key)}" maxlength="2000" placeholder="${esc(needW('own'))}" value="${esc(S.ansDraft[key] || '')}"><button type="button" class="k g" data-answer="${esc(key)}" data-aseat="${esc(s.seat_id)}">回答</button>${def ? '' : later}</div></div>`;
   }
   // 答一題:有卡走 decision_answer(7ebca),沒卡(這版 aibd 沒有卡槽)就當一句話送進那一席
   async function answer(seat, card, text) {
@@ -8823,7 +8855,8 @@
     return L.filter((x) => { if (seen.has(x.card) || S.dismissed.has(x.card) || S.askDone[x.card]) return false; seen.add(x.card); return true; });
   }
   // 你被問的一題(seat.asked)一列;askBar 與「待決」分頁(needCards)共用
-  const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); return O.length ? O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join('') : `<span class="askm">${esc(W.odd)}</span>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`;
+  // Andy 12-17(待決每則都要有鈕):不認得的題型也有鈕(從題目拆,拆不出就 好 / 不要),再加 晚點再說;細節照舊可以打開串看
+  const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); if (O.length) return O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join(''); const G = optionsOf(x.text), D = G.length ? G : [needW('yes'), needW('no')]; return D.map((t, i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${esc(t)}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join('') + `<button type="button" class="k" data-later="${esc(x.card)}" title="${esc(needW('laterT'))}">${esc(needW('later'))}</button>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`;
   function askBar() {
     const L = pendingAsks(); if (!L.length) return '';
     const W = ASK_WORD[askLang()];
@@ -16347,6 +16380,9 @@
     const ao = x.closest('[data-askopen]'); if (ao && !x.closest('dialog')) { S.tabPop = null; return openAt(ao.dataset.askopen, ao.dataset.amid, ''); }
     const pk = x.closest('[data-pick]');
     if (pk) return answer(pk.dataset.pseat, pk.dataset.pcard, pk.dataset.pick);
+    // 沒卡槽的「晚點再說」:只在這頁收起來、不送字;那一席寫新的一行(updated_at 變了)再出
+    const dlt = x.closest('[data-dlater]');
+    if (dlt) { const n = nowOf(dlt.dataset.dlater); if (n) S.answered[dlt.dataset.dlater] = n.updated_at; return render(); }
     const rsm = x.closest('[data-resume]');
     if (rsm && !S.sending) {
       S.sending = true; render();
