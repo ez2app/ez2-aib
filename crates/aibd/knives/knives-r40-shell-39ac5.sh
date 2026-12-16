@@ -453,6 +453,22 @@ k r40-stop.js $'if (v.kind === \'up\' || v.kind === \'fail\') return v;' $'if (v
 k r40-stop.js $'const WHY = { session_in_use: \'它上一段的對話還被占著,接不回去\'' $'const WHY = { session_in_usex: \'它上一段的對話還被占著,接不回去\''
 # RS233 舊畫面不認 aibd 的 why 字串 session_in_use(ws_restart_why_string)
 w $'const RS_FAIL = { session_in_use: \'它上一段的對話還被占著,接不回去\'' $'const RS_FAIL = { session_in_usex: \'它上一段的對話還被占著,接不回去\''
+# RS175 審核中不見了:reviewer 在 look / run 還是放查資料 / 執行測試(r40_rooms_eight)
+k chat-boot.js $'const rv = !!x.reviewer, r = rv && (base === \'look\' || base === \'run\') ? \'review\' : base;' 'const rv = !!x.reviewer, r = base;'
+# RS176 出錯的席沒說出錯(r40_rooms_eight)
+k chat-boot.js $'next[code] = { r, l: why || item[code] || \'\' };' $'next[code] = { r, l: item[code] || \'\' };'
+# RS177 第一次看到 rooms 沒補這半小時的紀錄(r40_rooms_eight)
+k chat-boot.js 'if (!since) { since = t - SPAN * 1000; return now(); }' 'if (!since) { since = t; }'
+# RS178 窗口開頭之前那一筆算成負的秒數(r40_rooms_half_hour)
+k chat-boot.js 'Math.max(0, Math.round((e[0] - start) / 1000))' 'Math.round((e[0] - start) / 1000)'
+# RS179 之後每次又讀整整 30 分鐘(r40_rooms_history_since_last)
+k chat-boot.js 'since = t - 60000; // 下一次' 'since = t - SPAN * 1000; // 下一次'
+# RS180 舊 aibd(沒有 rooms)也走 rooms 那條,一間都不畫(r40_rooms_old_aibd)
+k chat-boot.js 'if (b && Array.isArray(b.rooms)) {' 'if (b) {'
+# RS181 同一段讀兩次,換間重複記(r40_rooms_history_since_last)
+k chat-boot.js 'L = L.filter((e) => e[0] < from);' 'L = L.slice();'
+# RS182 沒有換間紀錄的席,現在這一間沒記(r40_rooms_half_hour)
+k chat-boot.js 'if (!last || last[1] !== base) L.push(' 'if (false) L.push('
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

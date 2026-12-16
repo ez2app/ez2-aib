@@ -13808,6 +13808,49 @@ lateChecks.push((async () => {
     { const w = c.chk && ws.slice(ws.indexOf('  const RS_FAIL = {'), ws.indexOf('  function rsWatchCheck() {')); const c2 = {}; vm.createContext(c2); vm.runInContext(w + 'this.f = rsFailWhy;', c2);
       ok(c2.f({ state: 'stop_unconfirmed', ended_by: 'root_exit', exit_code: 1, why: 'session_in_use', started_at: '2026-12-16T02:32:54Z', ended_at: '2026-12-16T02:32:57Z' }) === '它上一段的對話還被占著,接不回去', 'reason: ws_restart_why_string'); }
     ok(said.join('|') === 'err:@a 開不起來:一啟動就結束了(結束碼 1)|ok:@b 開起來了|warn:@d 還沒看到它開起來|err:@f 開不起來:一啟動就結束了(結束碼 1)|err:@g 開不起來:跑了一下就停了(結束碼 1)' && w === 'e' && ws.includes('      await loadCore();\n      rsWatchCheck();\n') && !ws.includes("say('已再啟動 @'"), 'reason: ws_restart_watch ' + said.join('|') + ' / ' + w); }
+  // 39ac5 12-16(9ad07 派;18992 2482276bf):/now 有 rooms[] 就照它分 8 間 + 「這半小時」的紀錄;沒有 rooms = 舊 aibd,照 state 三種、不帶 ?history
+  lateChecks.push((async () => {
+    const src = r('chat-boot.js');
+    const boot = (replies) => {
+      const urls = [], b = { urls, seats: [{ id: 'aaaaa', rv: false }, { id: 'bbbbb', rv: true }, { id: 'ccccc' }, { id: 'ddddd' }] };
+      const win = { __SEATS: b.seats };
+      const ctx = { window: win, sessionStorage: { getItem: (k) => (k === 'aib.r40.chat' ? JSON.stringify({ seats: b.seats }) : 'tok') }, localStorage: { setItem() {} },
+        setInterval: (fn) => { b.poll = fn; return 0; }, setTimeout: () => 0, document: { getElementById: () => null }, console, Date, encodeURIComponent,
+        fetch: async (u) => { urls.push(u); const j = replies.shift() || replies.last; return { ok: true, json: async () => JSON.parse(JSON.stringify(j)) }; } };
+      vm.createContext(ctx); vm.runInContext(src.replace("window.__SEATS = Array.isArray(b.seats) ? b.seats : [];", 'window.__SEATS = window.__SEATS;'), ctx);
+      b.win = win; return b;
+    };
+    const tick = () => new Promise((res) => setTimeout(res, 20)), iso = (ms) => new Date(ms).toISOString();
+    // 舊 aibd:沒有 rooms
+    const old = { now: [{ seat_id: 'seat_aaaaa1', now: { state: 'decide', item: '要你看' } }, { seat_id: 'seat_bbbbb1', now: { state: 'busy', item: 'x' } }] };
+    const o = boot([old]); await tick();
+    ok(o.urls.join() === '/api/v1/now' && o.win.__act.aaaaa.r === 'you' && o.win.__act.bbbbb.r === 'think' && !o.win.__act.ccccc && JSON.stringify(o.win.__ACTS.ev) === '{}' && o.win.__SEATS[1].rv === true,
+      'reason: r40_rooms_old_aibd ' + JSON.stringify([o.urls, o.win.__act, o.win.__ACTS.ev]));
+    // 新 aibd:第一次沒帶 history,看到 rooms 馬上帶 30 分鐘前再讀;8 間照 room + reviewer;err 換白話;細項照 now 的 item
+    const T = Date.now(), rooms = (h) => ({ now: [{ seat_id: 'seat_aaaaa1', now: { state: 'busy', item: '改登入頁' } }], rooms: [
+      { seat_id: 'seat_aaaaa1', room: 'code', kind: 'code', room_since: iso(T - 90e3), reviewer: false, err: null, ...(h ? { history: [{ at: iso(T - 3600e3), room: 'idle' }, { at: iso(T - 1200e3), room: 'think' }, { at: iso(T - 90e3), room: 'code' }] } : {}) },
+      { seat_id: 'seat_bbbbb1', room: 'look', kind: 'look', room_since: iso(T - 300e3), reviewer: true, err: null },
+      { seat_id: 'seat_ccccc1', room: 'run', kind: 'run', room_since: iso(T - 30e3), reviewer: true, err: { why: 'turn_error' } },
+      { seat_id: 'seat_ddddd1', room: 'lobby', kind: null, room_since: iso(T), reviewer: false, err: null }] });
+    const more = (h) => { const j = rooms(false); j.rooms[0].room_since = iso(T - 10e3); if (h) j.rooms[0].history = [{ at: iso(T - 20e3), room: 'run' }, { at: iso(T - 10e3), room: 'code' }]; return j; };
+    const nw = boot([rooms(false), rooms(true), more(true), more(true), more(false)]); await tick();
+    const A = nw.win.__act, ev = nw.win.__ACTS.ev, q = decodeURIComponent((nw.urls[1] || '').split('?history=')[1] || ''), qt = Date.parse(q);
+    ok(nw.urls.length === 2 && nw.urls[0] === '/api/v1/now' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(q) && Math.abs(qt - (T - 1800e3)) < 5000
+      && A.aaaaa.r === 'code' && A.aaaaa.l === '改登入頁' && A.bbbbb.r === 'review' && A.ccccc.r === 'review' && A.ccccc.l === '這一輪出錯了' && !A.ddddd
+      && nw.win.__SEATS[0].rv === false && nw.win.__SEATS[2].rv === true, 'reason: r40_rooms_eight ' + JSON.stringify([nw.urls, A]));
+    // 這半小時:窗口前那一筆(60 分鐘前進 idle)算窗口開頭在哪(0 秒),20 分鐘前的 think 從 600 秒起,1.5 分鐘前的 code 從 1710 秒起;from / to 是時:分
+    const ea = ev.aaaaa || [];
+    ok(ea.length === 3 && ea[0][0] === 0 && ea[0][1] === 'idle' && ea[1][1] === 'think' && Math.abs(ea[1][0] - 600) <= 3 && ea[2][1] === 'code' && Math.abs(ea[2][0] - 1710) <= 3 && ev.bbbbb && ev.bbbbb[0][1] === 'look'
+      && nw.win.__ACTS.span === 1800 && /^\d\d:\d\d$/.test(nw.win.__ACTS.from) && /^\d\d:\d\d$/.test(nw.win.__ACTS.to) && !ev.ddddd, 'reason: r40_rooms_half_hour ' + JSON.stringify([ev, nw.win.__ACTS.from]));
+    // 之後每次只帶上一次讀的時間(往前 1 分鐘);那一段整段換成新給的,同一段讀兩次不會重複;沒給 history 也不亂加
+    nw.poll(); await tick(); const e3 = (nw.win.__ACTS.ev.aaaaa || []).map((e) => e[1]).join(); nw.poll(); await tick(); nw.poll(); await tick();
+    const q3 = Date.parse(decodeURIComponent((nw.urls[2] || '').split('?history=')[1] || '')), ea3 = nw.win.__ACTS.ev.aaaaa || [];
+    ok(nw.urls.length === 5 && q3 > T - 70e3 && q3 < T - 50e3 && e3 === 'idle,think,code,run,code' && ea3.map((e) => e[1]).join() === e3 && nw.win.__act.aaaaa.r === 'code', 'reason: r40_rooms_history_since_last ' + JSON.stringify([nw.urls[2], ea3]));
+    // 同一秒好幾次換間(真 aibd d2585174f 看到 idle → think → idle 同一秒):照給的順序,最後是現在這一間
+    const X = iso(T - 5e3), tie = boot([{ now: [], rooms: [] }, { now: [], rooms: [{ seat_id: 'seat_aaaaa1', room: 'idle', kind: null, room_since: X, reviewer: false, err: null, history: [{ at: X, room: 'idle' }, { at: X, room: 'think' }, { at: X, room: 'idle' }] }] }]); await tick();
+    const et = (tie.win.__ACTS.ev.aaaaa || []).map((e) => e[1]).join();
+    ok(et === 'idle,think,idle' && tie.win.__act.aaaaa.r === 'idle', 'reason: r40_rooms_same_second ' + et);
+  })());
   ok(ws.includes("await fetch('/' + f, { cache: base ? 'force-cache' : 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');
   // 轉接:真 aibd 的形狀 → r40b 的形狀(在 vm 裡實跑)
   const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };

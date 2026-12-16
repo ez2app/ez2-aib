@@ -24,16 +24,73 @@
   window.__RES = null;
   const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
+  // 39ac5 12-16(9ad07 派;18992 2482276bf rooms):aibd 有 rooms[](capabilities.now_rooms)就照它分 8 間;沒有 = 舊 aibd,照上面三種 state。
+  //   每列 {seat_id, room, kind, room_since, reviewer, err:{why}};room ∈ you / wait / idle / think / code / run / look(aibd 不給 review:
+  //   reviewer 且在 look / run = 審核中,跟 chat-room40 的 room() 同一條)。err 只給字碼,這裡換成白話放在提示的細項。
+  //   「這半小時都在做什麼」:第一次看到 rooms 帶 ?history=<30 分鐘前>,之後每次只帶 ?history=<上一次讀的時間>(只拿新的換間);
+  //   記在 HIS[五碼] = [[毫秒, 間], …],只留 30 分鐘內加窗口開頭那一筆,每讀一次重算 __ACTS.ev(秒,從窗口開頭算)。
+  const KIND = ['you', 'wait', 'idle', 'think', 'code', 'run', 'look'];
+  const ERR = { turn_error: '這一輪出錯了', provider_limit: '額度用完了', exited: '已經停了' };
+  const SPAN = 1800, HIS = {};
+  let since = 0;
+  const z = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const hm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const five = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
+  // aibd 的 history 照時間排、同一秒可能有好幾筆(真 aibd 看過 idle → think → idle 同一秒):照它給的順序,不自己排、不去重。
+  //   這次讀的起點(from)之後本地記的全換成這次給的;最後一筆不是現在這一間,就補一筆(room_since,沒有就用現在)
+  function merge(code, hist, from, base, roomSince, nowMs) {
+    let L = HIS[code] || [];
+    if (Array.isArray(hist)) {
+      L = L.filter((e) => e[0] < from);
+      for (const h of hist) { const t = Date.parse((h && h.at) || ''); if (t > 0 && KIND.includes(h.room)) L.push([t, h.room]); }
+    }
+    const last = L[L.length - 1];
+    if (!last || last[1] !== base) L.push([Date.parse(roomSince || '') || nowMs, base]);
+    HIS[code] = L;
+  }
+  function rebuild(nowMs) {
+    const start = nowMs - SPAN * 1000, ev = {};
+    for (const code of Object.keys(HIS)) {
+      const L = HIS[code];
+      let i = 0; while (i + 1 < L.length && L[i + 1][0] <= start) i++;
+      L.splice(0, i); // 窗口開頭之前只留最後一筆(那時在哪一間)
+      const R = L.map((e) => [Math.min(SPAN, Math.max(0, Math.round((e[0] - start) / 1000))), e[1], '']); // aibd 的時鐘快一點也照放(放在最後)
+      if (R.length) ev[code] = R;
+    }
+    const A = window.__ACTS; A.span = SPAN; A.from = hm(start); A.to = hm(nowMs); A.ev = ev;
+  }
+  function fromRooms(list, nowRows, nowMs, from) {
+    const next = {}, item = {};
+    for (const x of nowRows) { const c = five(x && x.seat_id); if (c && x.now) item[c] = String(x.now.item || '').slice(0, 40); }
+    for (const x of list) {
+      const code = five(x && x.seat_id), base = x && x.room;
+      if (!code || !KIND.includes(base)) continue;
+      const rv = !!x.reviewer, r = rv && (base === 'look' || base === 'run') ? 'review' : base;
+      for (const s of window.__SEATS) if (s && s.id === code) s.rv = rv;
+      const why = x.err && ERR[x.err.why];
+      next[code] = { r, l: why || item[code] || '' };
+      merge(code, x.history, from, base, x.room_since, nowMs);
+    }
+    rebuild(nowMs);
+    return next;
+  }
   async function now() {
     try {
       const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
-      const r = await fetch('/api/v1/now', { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' });
+      const t = Date.now(), q = since ? '?history=' + encodeURIComponent(z(since)) : '';
+      const r = await fetch('/api/v1/now' + q, { headers: tabH({ Authorization: 'Bearer ' + tok() }), cache: 'no-store', credentials: 'omit' });
       if (!r.ok) return;
-      const b = await r.json(), next = {};
-      for (const x of (b && b.now) || []) {
-        const n = x && x.now, code = String((x && x.seat_id) || '').replace(/^seat_/, '').slice(0, 5);
-        if (!n || !code || !ROOM[n.state]) continue;
-        next[code] = { r: ROOM[n.state], l: String(n.item || '').slice(0, 40) };
+      const b = await r.json(), rows = (b && b.now) || [];
+      let next = {};
+      if (b && Array.isArray(b.rooms)) {
+        if (!since) { since = t - SPAN * 1000; return now(); } // 第一次看到 rooms:馬上帶 30 分鐘前再讀一次
+        next = fromRooms(b.rooms, rows, t, since); since = t - 60000; // 下一次多往前 1 分鐘(兩邊時鐘差一點也不漏;那一段整段換成新給的,不會重複)
+      } else {
+        for (const x of rows) {
+          const n = x && x.now, code = five(x && x.seat_id);
+          if (!n || !code || !ROOM[n.state]) continue;
+          next[code] = { r: ROOM[n.state], l: String(n.item || '').slice(0, 40) };
+        }
       }
       const A = window.__act; for (const k of Object.keys(A)) delete A[k]; Object.assign(A, next); // 同一個物件:chat-group40 一開始就抓住它(b58db 12-15)
     } catch (e) { /* 讀不到就維持上一次 */ }
