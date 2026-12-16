@@ -46,6 +46,9 @@ async fn every_card_is_listed_with_its_seats_and_when_one_last_worked() {
     let root = home.join("projects");
     std::fs::create_dir_all(&root).unwrap();
     std::env::set_var("EZ2_AIB_HOME", &home);
+    // the AI Dev Flow plugin on: its projects are listed too (9ad07 12-16, 39ac5's walk)
+    std::fs::create_dir_all(home.join("state")).unwrap();
+    aib_plugin::set_switch(&aib_plugin::switches_file(&home), "ai-dev-flow", true).unwrap();
     let mut d = Daemon::start(dir.path()).await;
     let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
     let page = d.page(true).await;
@@ -211,6 +214,44 @@ async fn every_card_is_listed_with_its_seats_and_when_one_last_worked() {
             "reason: project_seat_not_listed {s} {one_now}"
         );
     }
+    // 39ac5 12-16 walk: a seat opened from a dev-flow project is listed under it too
+    let made = json!({"type": "dev_flow_project_create", "name": "專案丙", "idem_key": "pj-df"});
+    let r = d
+        .call("POST", "/api/v1/act", Some(&page), Some(&made.to_string()))
+        .await;
+    assert_eq!(r.code, 200, "reason: dev_flow_project_not_made {}", r.body);
+    let df = r.json["project"]["id"].as_str().unwrap().to_owned();
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/seats/open",
+            None,
+            Some(&ctl(&df, &seat_dir(dir.path(), "e"))),
+        )
+        .await;
+    assert_eq!(
+        r.code, 201,
+        "reason: opened_with_dev_flow_project {}",
+        r.body
+    );
+    let e = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    let l = get().await;
+    let df_now = l
+        .iter()
+        .find(|p| p["uid"] == df.as_str())
+        .unwrap_or_else(|| panic!("reason: dev_flow_project_not_listed {l:?}"));
+    assert_eq!(df_now["source"], "dev-flow");
+    assert_eq!(df_now["id"], df.as_str(), "its own fields kept");
+    assert!(
+        df_now["seats_ever"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["seat"] == e.as_str()),
+        "reason: dev_flow_seat_not_listed {df_now}"
+    );
+    assert!(df_now["last_open_at"].is_string(), "{df_now}");
+
     // a project that is not there, or not a project uid, opens nothing
     for (uid, why) in [
         ("proj:nope", "project_unknown"),

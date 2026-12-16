@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the e2e uses the seat-input harness (cfg(unix)); the lib tests run anywhere
-# PJ1–PJ17 (9ad07 12-16 A, Andy 「全部專案」): GET /api/v1/projects lists the project cards
+# PJ1–PJ18 (9ad07 12-16 A, Andy 「全部專案」): GET /api/v1/projects lists the project cards
 # (<home>/projects/*/card.json, aib-project-card/v1) and the AI Dev Flow projects, each with
 # `last_open_at` and `seats_ever` ([{seat, code, at}]): a code that is a 2.0 seat's is that seat at
 # its newest session start, any other is `seat: null` at the card's work_state.seats[code].at (UTC);
@@ -68,3 +68,6 @@ unit '.filter(|s| s.project_uid.as_deref() == Some(id.as_str()))' \
 # PJ17 a seat its tickets name too keeps the older time (red on opened_seat_not_listed)
 unit 'Some(e) => e.2 = e.2.max(s.last_start),' 'Some(e) => e.2 = e.2.min(s.last_start),' \
   a_dev_flow_project_keeps_its_fields_and_says_when_it_last_moved
+# PJ18 (9ad07 12-16) the same on the real aibd: a seat opened from a dev-flow project (red on dev_flow_seat_not_listed)
+e2e '.filter(|s| s.project_uid.as_deref() == Some(id.as_str()))' \
+  '.filter(|s| s.project_uid.as_deref() == Some(id.as_str()) && false)'
