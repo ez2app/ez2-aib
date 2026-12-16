@@ -75,12 +75,44 @@
   };
   // 一位 AI(人格)做過哪些專案(原 R40_TODO people.hist):看板每列 ai_ever 的席 → 那一席的人格(seats?all=1);[專案 id, 時間, 席五碼],新到舊。
   //   persona_name 可能是 null:這裡照席的人格對，不用名字也不用席碼頂(18992)
-  const hist = (bd, seats, uid) => {
-    const B = boardMap(bd); if (!hasEver(B)) return [];
+  //   全部專案(39ac5 12-16,GET /api/v1/projects):每個專案 seats_ever 裡的 2.0 席也算(id 同 allProjects)
+  const hist = (bd, seats, uid, TE) => {
+    const B = boardMap(bd), E = [];
+    if (hasEver(B)) for (const [id, r] of B) for (const x of r.ai_ever || []) E.push([id, seatOf(x && x.seat), (x && x.at) || '']);
+    for (const [id, L] of TE || []) for (const x of L) E.push([id, x.seat, x.at]);
+    if (!E.length) return [];
     const mine = new Set(seats.filter((s) => s.persona && s.persona.uid === uid).map((s) => s.seat_id)), M = new Map(); // 同一個專案同一席只列一次(最新的那次)
-    for (const [id, r] of B) for (const x of r.ai_ever || []) { const sid = seatOf(x && x.seat), t = Date.parse((x && x.at) || '') || 0, k = id + ' ' + sid; if (mine.has(sid) && (!M.has(k) || M.get(k)[3] < t)) M.set(k, [id, fmt(x.at), code(sid), t]); }
+    for (const [id, sid, at] of E) { const t = Date.parse(at) || 0, k = id + ' ' + sid; if (mine.has(sid) && (!M.has(k) || M.get(k)[3] < t)) M.set(k, [id, fmt(at), code(sid), t]); }
     return [...M.values()].sort((a, b) => b[3] - a[3]).map(([id, at, c]) => [id, at, c]);
   };
+  // 全部專案(39ac5 12-16;9ad07 更正:不是進度樹頂層，是專案卡 ~/.ez2-aib/projects/proj:*/card.json + 開發流程):GET /api/v1/projects(18992)
+  //   → [{uid, title, last_open_at, seats_ever:[{seat, code, at}], source:'card'|'dev-flow', …開發流程原欄位}](也收 {projects:[…]})。
+  //   d / o = last_open_at(null = 沒開過 ⇒ 空，外框寫「沒有使用紀錄」,排在最後照名字);k = seats_ever 不同的席數(2.0 席 + 只有代號的舊席)。
+  //   seat 是 2.0 席才帶得回 AI(人格的專案歷史 hist);seat 是 null 的只有 1.x 代號(code),卡上寫「舊席 …」,不能勾。
+  //   開發流程的照舊用 dev-flow 的 id(流程頁、左欄、建專案都認它),看板有更新的 last_at / ai_ever 就取新的;卡片的 id 前綴 pc:。
+  //   舊 aibd(這條 404 / 讀不到)= null ⇒ 照舊只列開發流程(projects())
+  const SAFE_ID = /[^A-Za-z0-9_.:-]/g;
+  const everOf = (p) => (Array.isArray(p && p.seats_ever) ? p.seats_ever : []).filter((x) => x && typeof x === 'object')
+    .map((x) => ({ seat: x.seat ? seatOf(x.seat) : '', code: String(x.code || (x.seat ? code(seatOf(x.seat)) : '')).replace(/^@/, '').slice(0, 12), at: String(x.at || '') })).filter((x) => x.seat || x.code);
+  const apList = (ap) => (Array.isArray(ap) ? ap : ap && Array.isArray(ap.projects) ? ap.projects : null);
+  const apId = (p) => (p.source === 'dev-flow' ? String(p.id != null ? p.id : p.uid) : 'pc:' + String(p.uid).replace(SAFE_ID, '_'));
+  const allProjects = (ap, pj, bd) => {
+    const L = apList(ap), base = projects(pj, bd); if (!L) return base;
+    const B = new Map(base.map((x) => [x.id, x])), out = [];
+    for (const p of L) {
+      if (!p || (p.uid == null && p.id == null)) continue;
+      const id = apId(p), E = everOf(p), o = Date.parse(p.last_open_at || '') || 0, b = B.get(id); B.delete(id);
+      const n = new Set(E.map((x) => x.seat || '@' + x.code)).size, old = [...new Set(E.filter((x) => !x.seat).map((x) => x.code))];
+      const r = b ? { ...b } : { id, t: '', d: '', o: 0, k: '' };
+      r.t = String(p.title || p.name || r.t || id);
+      if (o > (r.o || 0)) { r.o = o; r.d = fmt(p.last_open_at); } else if (r.d === DASH) r.d = '';
+      if (n && !(Number(r.k) >= n)) r.k = String(n); else if (r.k === DASH) r.k = '';
+      if (old.length) r.oc = old.slice(0, 3).join('、') + (old.length > 3 ? ' 等 ' + old.length + ' 席' : '');
+      out.push(r);
+    }
+    return out.concat([...B.values()]); // 開發流程有、這條沒列到的照舊列
+  };
+  const apEver = (ap) => (apList(ap) || []).filter((p) => p && (p.uid != null || p.id != null)).map((p) => [apId(p), everOf(p).filter((x) => x.seat)]);
   // K16:左欄「AI 開發流程外掛」的樹(39ac5 12-15,9ad07 定，原 R40_TODO flow.tree):每個開發流程專案一組 → 大項 → 小項;
   //   小項的站 = 那個專案規章的格子(r40-flow-core.js,和流程頁同一份;不寫死十站):co 站名、s 每站 0 還沒到 / 1 有任務在這站或過了 / 2 底下任務都過了,
   //   g = 底下有任務正在做的那一站。沒有任何項目的專案不列(專案頁已經列了)。外框的 tnode 讀 n.lv(層的名字)、n.co(站名)。
@@ -102,7 +134,7 @@
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
   // 還在的席(18992 12-16:看 ended_at,不看 state;秒退的那段是 stop_unconfirmed + ended_at)
   const liveOf = (L) => new Set((Array.isArray(L) ? L : []).filter((x) => x && x.ended_at == null && ['running', 'pending', 'stop_unconfirmed'].includes(x.state)).map((x) => x.seat_id));
-  function people(pb, sb, ssb, bd) {
+  function people(pb, sb, ssb, bd, TE) {
     const seats = (sb && sb.seats) || [];
     const live = liveOf(ssb && ssb.sessions);
     return ((pb && pb.personas) || []).map((p) => {
@@ -118,7 +150,7 @@
       //   舊 aibd 沒有這個鍵 ⇒ 退回各席 updated_at 最新的那筆,of = true(卡片寫「最近更新」,滑過說「這是最後更新時間」)
       const has = Object.prototype.hasOwnProperty.call(p, 'last_open_at'), o = has ? Date.parse(p.last_open_at || '') || 0 : at;
       const w = {}; for (const s of seats) if (s.persona && s.persona.uid === p.uid) { const y = seatWhy(s); if (y) w[code(s.seat_id)] = y; }
-      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: hist(bd, seats, p.uid), w, o, od: o ? fmt(new Date(o).toISOString()) : '', of: !has };
+      return { u: String(p.uid), n: String(p.display_name || p.uid), c: '', at, d: at ? fmt(new Date(at).toISOString()) : '', s: s4.map(({ t, ...x }) => x), b: p.usual_brain || '', r: '', h: hist(bd, seats, p.uid, TE), w, o, od: o ? fmt(new Date(o).toISOString()) : '', of: !has };
     }).sort((a, b) => (b.s.some((x) => x.on) - a.s.some((x) => x.on)) || (b.at - a.at) || (a.n < b.n ? -1 : a.n > b.n ? 1 : 0));
   }
   // 釘選(39ac5 12-16,DESIGN-r40-pick-recent;18992):AI 頁、專案頁各一份,存 aibd 的頁面設定 pins_ai / pins_project(act prefs_set 帶 expected_revision)。
@@ -162,6 +194,8 @@
     // 外框一載入就拿這個陣列(AF.kids);讀到樹以後就地換內容再 draw()(不換陣列本身)
     flowTree: () => FT,
     flowRow: () => FROW,
+    // 開發流程外掛開著(讀得到 dev-flow/projects)才列「AI 開發流程外掛」那一列(shell.js S41);還沒讀 = 照列
+    flowOn: () => api._pj !== null,
     flowPj: (no) => FPJ[no] || '',
     // 釘選(外框的 PIN / PINP 從這裡拿一份、改了交回來)
     pins: (k) => (PINS[k] ? PINS[k].v.slice() : []),
@@ -169,7 +203,7 @@
     // 還沒接上的格子:畫「—」,按下去跳一行
     todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${TODO_TEXT['zh-TW']}">${DASH}</span>` : ''),
     isTodo: (key) => !!R40_TODO[key],
-    _conv: { projects, people, brains, flowGroup, flowRow, pinLoad, PINS }, // ws-static 在 vm 裡實跑這幾支
+    _conv: { projects, people, brains, flowGroup, flowRow, pinLoad, PINS, allProjects, apEver }, // ws-static 在 vm 裡實跑這幾支
   };
   window.r40data = api;
 
@@ -472,11 +506,13 @@
       });
       S.room = ''; S.as.clear(); sdKeep(); close(); to('talk');
       const me = S;
+      // 停著的舊席一位一位再啟動(39ac5 12-16 專案頁實走:一次勾三位停著的,r40stop 同時只做一位,後兩位回「另一位正在再啟動」):排成一串，前一位有結果才送下一位
+      let rsq = Promise.resolve();
       jobs.forEach(({ k, a, tmp }, i) => {
         // 選的是停著的舊席(含 stop_unconfirmed、ended_at 有值的):不能直接當開好了,走再啟動(r40-stop go,同一條本人驗證),照它真的結果寫
         const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
         const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
-        const open = stopped ? window.r40stop.go(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || '沒有再啟動' }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
+        const open = stopped ? (rsq = rsq.catch(() => {}).then(() => window.r40stop.go(FULL[a.seat]))).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || '沒有再啟動' }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
           : a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
           : act(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
         open.then((r) => {
@@ -508,7 +544,11 @@
           if (S.ps.delete(was)) S.ps.add(p.id);
           if (SD.in['p:' + was]) { SD.in['p:' + p.id] = SD.in['p:' + was]; delete SD.in['p:' + was]; sdKeep(); }
           draw();
-        }, (err) => { console.warn('r40: 專案沒建成', err); });
+        }, (err) => { // 沒建成(39ac5 12-16):先畫上去的那一列拿掉，右下說為什麼;外掛關著(plugin_off)說去哪裡打開
+          S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();
+          const c = (err && err.code) || '';
+          notify('「' + n + '」沒建成', c === 'plugin_off' ? '新增專案要先到左下「外掛」打開「AI 開發流程」' : err && err.status === 403 ? '這個配對不能建專案' : '請再試一次', 'np:' + p.id, true);
+        });
       }, 0);
     }, true);
   }
@@ -522,7 +562,7 @@
   }
   async function boot() {
     if (!tok()) return toPair();
-    const [pj, bd, pe, se, br, ve, ss] = await Promise.all([
+    const [pj, bd, pe, se, br, ve, ss, ap] = await Promise.all([
       get('/api/v1/dev-flow/projects').catch(() => null), // 外掛關著(409 plugin_off)= 沒有專案
       get('/api/v1/dev-flow/board').catch(() => null), // 各專案最後一步的時間(proj.date)
       get('/api/v1/personas'),
@@ -530,6 +570,7 @@
       get('/api/v1/brains').catch(() => null),
       get('/api/v1/version').catch(() => null),
       get('/api/v1/sessions').catch(() => null),
+      get('/api/v1/projects').catch(() => null), // 全部專案(專案卡 + 開發流程;外掛關著也有)。舊 aibd 404 ⇒ 只列開發流程
     ]);
     api.VN = { cur: String((ve && ve.version) || ''), at: '', next: '' };
     api._ver = ve;
@@ -539,7 +580,7 @@
     api._pj = pj;
     FROW = flowRow(bd);
     await pinLoad();
-    api.D = { asof: fmt(new Date().toISOString()), projects: projects(pj, bd), people: people(pe, se, ss, bd), brains: brains(br) };
+    api.D = { asof: fmt(new Date().toISOString()), projects: allProjects(ap, pj, bd), people: people(pe, se, ss, bd, apEver(ap)), brains: brains(br) };
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
     api.real = api.D.people.some((a) => a.s.length) || api.D.projects.length > 0;
     const d = document.getElementById('data');

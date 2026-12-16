@@ -13753,7 +13753,7 @@ lateChecks.push((async () => {
       // 9ad07 12-16:AI 頁「開 AI」選了停著的舊席(stop_unconfirmed 也算)⇒ 走再啟動,照真的結果寫;不直接說開好了
       { const rd = r('r40-data.js');
         ok(rd.includes("const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');")
-          && rd.includes("const open = stopped ? window.r40stop.go(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw") && rd.includes("if (r.wait) notify(o.n + ' 已送出再啟動', r.wait, k); else notify(o.n + ' 開好了', '可以開始派工', k);"), 'reason: r40_open_stopped_hooks');
+          && rd.includes("const open = stopped ? (rsq = rsq.catch(() => {}).then(() => window.r40stop.go(FULL[a.seat]))).then((v) => { if (!v || v.kind === 'fail') throw") && rd.includes('let rsq = Promise.resolve();') && rd.includes("if (r.wait) notify(o.n + ' 已送出再啟動', r.wait, k); else notify(o.n + ' 開好了', '可以開始派工', k);"), 'reason: r40_open_stopped_hooks');
         const mk = (after) => { let n = 0; const SE = [{ seat_id: 'seat_aaaaa1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_bbbbb1', state: 'open', persona: { uid: 'u1' } }];
           const ss = () => (n ? after : [{ id: 's0', seat_id: 'seat_aaaaa1', state: 'stop_unconfirmed', started_at: '2026-12-16T02:00:00Z', ended_at: '2026-12-16T02:00:01Z', exit_code: 1 }, { id: 's9', seat_id: 'seat_bbbbb1', state: 'running', started_at: '2026-12-16T01:00:00Z', ended_at: null }]);
           const sb = { sessionStorage: { getItem: () => 't' }, setTimeout: (fn) => fn(), Promise, Date, JSON, Object, String, Array, Set, Number, encodeURIComponent,
@@ -13863,7 +13863,7 @@ lateChecks.push((async () => {
     // proj.date(39ac5 12-15):看板有最後一步就寫那個時間，沒走過寫空(外框「沒有使用紀錄」),看板讀不到才是 —;幾位 AI 做過仍是 —
     const pjb = C.projects({ projects: [{ id: 'p1', name: 'a' }, { id: 'p2', name: 'b' }, { id: 'p3', name: 'c' }] }, { projects: [{ id: 'p1', last_at: '2026-12-15T03:04:05Z' }, { id: 'p2' }] });
     ok(/^2026-12-15 \d\d:04/.test(pjb[0].d) && pjb[1].d === '' && pjb[2].d === '' && pjb.every((x) => x.k === '—') && !/created_at/.test(dat.slice(dat.indexOf('const projects = '), dat.indexOf('const projects = ') + 600)), 'reason: r40_conv_project_date_from_board ' + JSON.stringify(pjb));
-    ok(dat.includes("get('/api/v1/dev-flow/board').catch(() => null)") && dat.includes('projects: projects(pj, bd), people:') && !dat.includes("'people.cat'"), 'reason: r40_project_date_wired');
+    ok(dat.includes("get('/api/v1/dev-flow/board').catch(() => null)") && dat.includes('projects: allProjects(ap, pj, bd), people:') && dat.includes('const L = apList(ap), base = projects(pj, bd); if (!L) return base;') && !dat.includes("'people.cat'"), 'reason: r40_project_date_wired');
     // flow.tree / flow.date(39ac5 12-15,9ad07 定):左欄「AI 開發流程外掛」= 每個專案一組 → 大項 → 小項,站照那個專案的真規章(r40-flow-core.js 共用);
     //   那一列 = 看板上最新的最後一步 + 全部任務數。aibd 用流程層同一份 fixtures(dev-flow-reads.json)在 vm 裡實跑。
     ok(r('flow.html').indexOf('<script src="r40-flow-core.js"></script>') > 0 && r('flow.html').indexOf('<script src="r40-flow-core.js"></script>') < r('flow.html').indexOf('<script src="r40-flow-data.js"></script>') && read('apps/web/tools/r40-flow.mjs').includes('<script src="r40-flow-core.js"></script>\n<script src="r40-flow-data.js"></script>'), 'reason: r40_flow_core_loaded_first');
@@ -13908,7 +13908,27 @@ lateChecks.push((async () => {
       const seatsE = { seats: [{ seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_cccc3333dddd4444', state: 'ARCHIVED', persona: { uid: 'u1' } }, { seat_id: 'seat_eeee5555ffff6666', state: 'open', persona: { uid: 'u2' } }] };
       const ph = C.people({ personas: [{ uid: 'u1', display_name: '甲' }, { uid: 'u2', display_name: '乙' }, { uid: 'u3', display_name: '丙' }] }, seatsE, { sessions: [] }, bdE), hOf = (u) => (ph.find((a) => a.u === u) || {}).h;
       ok(JSON.stringify(hOf('u1').map((h) => [h[0], h[2]])) === '[["p1","cccc3"],["p1","aaaa1"]]' && hOf('u1')[1][1] === C.people({ personas: [{ uid: 'u1' }] }, seatsE, null, { projects: [{ id: 'p1', ai_ever: [{ seat: 'seat_aaaa1111bbbb2222', at: '2026-12-14T02:00:00Z' }] }] })[0].h[0][1] && /^2026-12-15 /.test(hOf('u1')[0][1]) && JSON.stringify(hOf('u2').map((h) => h[0])) === '["p3"]' && hOf('u3').length === 0 && C.people({ personas: [{ uid: 'u1' }] }, seatsE, null, { projects: [{ id: 'p1' }] })[0].h.length === 0, 'reason: r40_conv_people_hist_from_ever ' + JSON.stringify(ph.map((a) => a.h)));
-      ok(dat.includes('people: people(pe, se, ss, bd), brains'), 'reason: r40_people_hist_wired'); }
+      ok(dat.includes('people: people(pe, se, ss, bd, apEver(ap)), brains'), 'reason: r40_people_hist_wired'); }
+    {
+    // 全部專案(39ac5 12-16;9ad07 更正:專案卡 + 開發流程,GET /api/v1/projects,18992):最近開啟新到舊、沒記錄的空、seats_ever 的 2.0 席帶回 AI、只有代號的舊席寫在卡上；舊 aibd(null)只列開發流程
+      const apE = [{ uid: 'proj:abc', title: '官網改版', last_open_at: '2026-12-16T01:02:03Z', seats_ever: [{ seat: 'seat_aaaa1111bbbb2222', code: 'aaaa1', at: '2026-12-16T01:00:00Z' }, { seat: null, code: '7b2f5', at: null }, { seat: 'seat_aaaa1111bbbb2222', code: 'aaaa1', at: '2026-12-10T01:00:00Z' }], source: 'card' },
+        { uid: 'proj:x"y', title: '沒開過', last_open_at: null, seats_ever: [], source: 'card' },
+        { uid: 'df1', id: 'df1', name: '流程專案', title: '流程專案', last_open_at: '2026-12-01T00:00:00Z', seats_ever: [{ seat: 'seat_cccc3333dddd4444', code: 'cccc3', at: '2026-12-01T00:00:00Z' }], source: 'dev-flow' },
+        { uid: 'old4', title: '四個舊席', last_open_at: null, seats_ever: [{ code: 'a1' }, { code: 'a2' }, { code: '@a3' }, { code: 'a4' }], source: 'card' }];
+      const pjD = { projects: [{ id: 'df1', name: '流程專案' }, { id: 'df2', name: '只在流程' }] }, bdD = { projects: [{ id: 'df1', last_at: '2026-12-05T00:00:00Z' }, { id: 'df2' }] };
+      const ap = C.allProjects(apE, pjD, bdD), apO = C.allProjects({ projects: apE }, pjD, bdD);
+      ok(JSON.stringify(ap.map((x) => [x.id, x.t, x.k, x.oc || ''])) === '[["pc:proj:abc","官網改版","2","7b2f5"],["pc:proj:x_y","沒開過","",""],["df1","流程專案","1",""],["pc:old4","四個舊席","4","a1、a2、a3 等 4 席"],["df2","只在流程","—",""]]' && /^2026-12-16 \d\d:02:03$/.test(ap[0].d) && ap[0].o === Date.parse('2026-12-16T01:02:03Z') && ap[1].d === '' && ap[1].o === 0 && /^2026-12-05 /.test(ap[2].d) && JSON.stringify(apO) === JSON.stringify(ap), 'reason: r40_all_projects ' + JSON.stringify(ap));
+      ok(JSON.stringify(C.allProjects(null, pjD, bdD)) === JSON.stringify(C.projects(pjD, bdD)) && JSON.stringify(C.allProjects({ code: 'not_found' }, pjD, null)) === JSON.stringify(C.projects(pjD, null)), 'reason: r40_all_projects_old_aibd');
+      const seatsT = { seats: [{ seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_cccc3333dddd4444', state: 'open', persona: { uid: 'u2' } }] };
+      const pt = C.people({ personas: [{ uid: 'u1' }, { uid: 'u2' }, { uid: 'u3' }] }, seatsT, { sessions: [] }, null, C.apEver(apE)), hT = (u) => JSON.stringify((pt.find((a) => a.u === u) || {}).h.map((h) => [h[0], h[2]]));
+      ok(hT('u1') === '[["pc:proj:abc","aaaa1"]]' && /^2026-12-16 /.test(pt.find((a) => a.u === 'u1').h[0][1]) && hT('u2') === '[["df1","cccc3"]]' && hT('u3') === '[]', 'reason: r40_projects_seats_ever_hist ' + hT('u1') + hT('u2'));
+      ok(dat.includes("get('/api/v1/projects').catch(() => null), // 全部專案") && dat.includes('projects: allProjects(ap, pj, bd), people: people(pe, se, ss, bd, apEver(ap)), brains'), 'reason: r40_all_projects_wired');
+      ok(dat.includes('flowOn: () => api._pj !== null,'), 'reason: r40_flow_on');
+      ok(dat.includes("S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();") && dat.includes("c === 'plugin_off' ? '新增專案要先到左下「外掛」打開「AI 開發流程」'") && !dat.includes("console.warn('r40: 專案沒建成'"), 'reason: r40_new_project_fail_said');
+      const shT = r('shell.js');
+      ok(shT.includes("PLG.filter(p=>p.id!=='ai'&&(p.id==='proj'||plOn(p))&&TBI[p.id]?.top)") && shT.includes("p.id==='proj'?'':TBI[p.id].by"), 'reason: r40_proj_tab_without_plugin');
+      ok(shT.includes("P:real?[...(r40data.flowOn&&!r40data.flowOn()?[]:[{id:'aiflow',t:AF.t,...r40data.flowRow()}]),"), 'reason: r40_flow_row_only_when_on');
+      ok(shT.includes("${p.oc?' · 舊席 '+esc(p.oc):''}${!cf&&catNm('p:'+p.id)?"), 'reason: r40_proj_old_codes'); }
     const pe = C.people({ personas: [{ uid: 'u1', display_name: '甲', usual_brain: 'b1' }, { uid: 'u2', display_name: '乙' }] }, { seats: [
       { seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' }, provider: 'claude', model: 'm1', mode: 'dgrs', updated_at: '2026-12-10T01:00:00Z' },
       { seat_id: 'seat_cccc3333dddd4444', state: 'ARCHIVED', persona: { uid: 'u1' }, provider: 'codex', model: 'm2', mode: 'safe', updated_at: '2026-12-12T01:00:00Z' },
@@ -14309,7 +14329,7 @@ lateChecks.push((async () => {
   const T = mk((b) => (b.type === 'plugin_list' ? { state: 'ok', plugins: list, switches_readable: true } : b.type === 'plugin_set' ? (list = list.map((p) => (p.name === b.name ? Object.assign({}, p, { on: b.on }) : p)), { state: 'ok', plugins: list, switches_readable: true }) : b.type === 'marketplace_list' ? { state: 'ok', plugins: [{ name: 'aib-skipstop', version: '0.4.6', supported: true }] } : new Error('x')));
   await new Promise((r) => setImmediate(r));
   const h = T.P.body();
-  ok(T.sent[0].type === 'plugin_list' && h.includes('AI 開發流程(內建)') && h.includes('帶來:上方「專案」') && h.includes('data-r40plg="ai-dev-flow" data-r40plgon="0"') && h.includes('aria-checked="true"') && h.includes('清理空間(內建)') && h.includes('已關閉') && h.includes('執行檔和安裝時登記的不一樣') && h.includes('略過不必重跑的檢查') && h.includes('說明檔讀不懂') && h.includes('data-r40mktopen') && !h.includes('plug.list') && T.panel.pb.innerHTML === h, 'reason: r40_plug_list_real ' + h.slice(0, 300));
+  ok(T.sent[0].type === 'plugin_list' && h.includes('AI 開發流程(內建)') && h.includes('帶來:左欄「專案」的開發流程') && h.includes('data-r40plg="ai-dev-flow" data-r40plgon="0"') && h.includes('aria-checked="true"') && h.includes('清理空間(內建)') && h.includes('已關閉') && h.includes('執行檔和安裝時登記的不一樣') && h.includes('略過不必重跑的檢查') && h.includes('說明檔讀不懂') && h.includes('data-r40mktopen') && !h.includes('plug.list') && T.panel.pb.innerHTML === h, 'reason: r40_plug_list_real ' + h.slice(0, 300));
   ok(!T.box.PLG[1].x && T.drew() === 0, 'reason: r40_plug_proj_kept_when_on');
   await T.P._st.act({ type: 'plugin_set', name: 'ai-dev-flow', on: false }).then((r) => { T.P._st.d = r; T.P._sync(); });
   ok(T.box.PLG[1].x === 1 && T.drew() === 1 && T.P.body().includes('data-r40plg="ai-dev-flow" data-r40plgon="1"'), 'reason: r40_plug_off_hides_proj ' + JSON.stringify(T.box.PLG));
