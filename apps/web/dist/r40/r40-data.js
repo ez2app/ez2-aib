@@ -242,6 +242,10 @@
     const sw = document.createElement('script');
     sw.src = 'r40-seat.js';
     document.body.append(sw);
+    // 左欄「停著的 AI」與再啟動(r40-stop.js,39ac5 12-16 Andy 急件:換版後席都停了,新畫面找不到、開不回來;也用上面的本人驗證)
+    const st = document.createElement('script');
+    st.src = 'r40-stop.js';
+    document.body.append(st);
     // 頭像左下的算力來源小標與選來源的窗(r40-src.js;9ad07 SPEC-host-plugin-seat-source A)。shell.js 的 sav() 叫它,要先載
     const sc = document.createElement('script');
     sc.src = 'r40-src.js';
@@ -349,6 +353,14 @@
     if (S && MODELS[S.aidef] && !MODELS[S.aidef].some((x) => x[0] === S.modef)) { S.modef = MODELS[S.aidef][0][0]; if (typeof applyDef === 'function') applyDef(); }
     // 對話層自己來問現在開好的是哪幾席(外框只在框建好之後補送 add,框還在載入時會漏)
     window.R40_OPEN = () => S.open.filter((o) => o.st === 'ok').map(chatSeat);
+    // r40-stop.js 再啟動成功的席:跟一進來就在跑的席一樣放進左欄(39ac5 12-16)
+    window.R40_LIVE = (sid, uid, brand, model) => {
+      const c = code(sid); if (!c) return; FULL[c] = sid;
+      if (S.open.some((o) => o.code === c && o.st !== 'bad')) return;
+      const a = api.D.people.find((p) => p.u === String(uid)) || { u: String(uid || c), n: c, b: '', r: '' };
+      S.open.push({ k: a.u + '-live-' + c, n: (SD.nm && SD.nm['a:' + c]) || a.n, n0: a.n, pj: '', seat: seatName(a, c), code: c, brand, mid: model, ctx: 0, model: liveModel(brand, model), brain: a.b, role: a.r, st: 'ok' });
+      draw();
+    };
     // 已經在 AIB 首頁配對過才會走到這裡:r40b 的模擬指紋登入跳過,直接進主畫面
     if (S && S.v === 'login') { S.v = 'main'; S.msg = ''; last = Date.now(); draw(); }
     // aeb5c VERIFY-r40-0 M1:已經在跑(running / pending)的席算「開了」,第一次進、重新載入都一樣(r40b 原檔開 #talk 就看到開著的席)

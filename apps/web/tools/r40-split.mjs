@@ -248,6 +248,10 @@ js = once(js, "function lbOpen(k){if(LBC===k){lbClose();return}LBC=k;", "functio
 js = once(js, "addEventListener('resize',lbPlace);", "addEventListener('resize',lbPlace);document.addEventListener('scroll',lbQ,{capture:true,passive:true});", 'S35b2');
 js = once(js, "closePick();close();draw();$('#app').inert=$('#chat').inert=true;", "closePick();close();lbClose(false);lbFullX();fxShut();draw();$('#app').inert=$('#chat').inert=true;lbInert(true);", 'S35a');
 js = once(js, "function unlock(){S.locked=false;$('#app').inert=$('#chat').inert=false;", "function unlock(){S.locked=false;$('#app').inert=$('#chat').inert=false;lbInert(false);", 'S35a2');
+// S36(39ac5 12-16,9ad07 轉 Andy 急件 A:換版後席都停了,新畫面找不到、也沒地方再啟動):左欄「共同對話」底下接 r40-stop.js 畫的「停著的 AI · N 位」(沒有停著的不畫;r40-stop 沒載好也不畫)
+js = once(js, '<small>${ok} 位 AI</small></span></button>${undB()}', '<small>${ok} 位 AI</small></span></button>${undB()}${window.r40stop?window.r40stop.row():\'\'}', 'S36');
+// S37(39ac5 12-16,同一急件 A):席全停時 r40 對話頁是「還沒有開 AI」、沒有左欄,S36 那一行看不到;這頁也放 r40-stop.js 的「N 位 AI 停著」卡(沒有停著的不畫)
+js = once(js, '勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p><button class="big" data-tab="ai">', '勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():\'\'}<button class="big" data-tab="ai">', 'S37');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

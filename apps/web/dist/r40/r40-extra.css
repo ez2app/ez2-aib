@@ -226,3 +226,15 @@ html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e
 .r40rv button:disabled{opacity:.5;cursor:default}.r40rv.done span{opacity:.8}
 /* 「你決定:…」那一則(council_kind review)= 系統的一行小字,不是泡泡(chat-group40 C35) */
 .gz-d.gz-rvl span{font-size:12px;opacity:.75;font-weight:400}
+/* 39ac5 12-16(Andy 急件 A):左欄「停著的 AI · N 位」與再啟動的窗(r40-stop.js) */
+.r40stop{display:flex;align-items:center;gap:10px;margin:6px 0;border:1px dashed var(--red);color:var(--text)}.r40stop small{color:var(--red)}
+.r40stop-n{flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--red);color:#fff;font:700 12px/22px sans-serif;text-align:center}
+.rail .r40stop{justify-content:center;padding:8px 0}
+.r40stopw{max-width:min(560px,calc(100vw - 32px));text-align:left}.r40stopl{list-style:none;margin:12px 0;padding:0;max-height:min(60vh,520px);overflow:auto}
+.r40stopl li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}.r40stopl li:last-child{border-bottom:0}
+.r40stopl .bad{color:var(--red)}.r40stopl .ok,.r40stopw .ok{color:var(--green,#3fb950)}
+/* S37 39ac5 12-16:席全停時「還沒有開 AI」頁的停著卡 */
+.r40stopbig{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;width:100%;max-width:420px;margin:4px 0 14px;padding:14px 16px;border:1px solid var(--bad,#d9534f);border-radius:12px;background:color-mix(in srgb,var(--bad,#d9534f) 8%,transparent);color:inherit;font:inherit;cursor:pointer}
+.r40stopbig b{font-size:1.05em}
+.r40stopbig span{opacity:.8;font-size:.9em}
+.r40stopbig:hover,.r40stopbig:focus-visible{background:color-mix(in srgb,var(--bad,#d9534f) 14%,transparent)}

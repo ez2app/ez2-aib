@@ -351,6 +351,42 @@ w "if (e.key === 'Escape' && AVC && !AVC.hidden) { off(); }" "if (false) { off()
 w "const phWho = (s) => (AVC_ON() ? avcName(s) : '@' + seatName(s));" "const phWho = (s) => ('@' + seatName(s));"
 # RS144 舊頁提示字也被改成只有名字(r40_placeholder_name_only)
 w "const phWho = (s) => (AVC_ON() ? avcName(s) : '@' + seatName(s));" "const phWho = (s) => (avcName(s));"
+# RS183 舊畫面頭像列按了「還有 N 席停著」也只看得到 6 席(ws_stopped_more)
+w 'return S.ppAll ? L : L.slice(0, 6);' 'return L.slice(0, 6);'
+# RS184 舊畫面「還有 N 席停著」按了沒反應(dead_button)
+w $'    if (x.closest(\'[data-ppmore]\')) { S.ppAll = !S.ppAll; render(); return; }' $'    if (x.closest(\'[data-ppmore-x]\')) { S.ppAll = !S.ppAll; render(); return; }'
+# RS185 舊畫面停著的席又只取前 6 席(ws_stopped_all)
+w 'seatAt(a) > seatAt(b) ? -1 : 0));' 'seatAt(a) > seatAt(b) ? -1 : 0)).slice(0, 6);'
+# RS186 舊畫面再啟動後沒有再看結果(ws_restart_watch)
+w 'rsWatchCheck();' 'void 0;'
+# RS187 舊畫面一開就結束的席寫成已再啟動(ws_restart_watch)
+w $'delete W[id]; say(nm + \' 開不起來:\' + rsFailWhy(x), \'err\');' $'delete W[id]; say(nm + \' 已再啟動\', \'ok\');'
+# RS188 舊畫面剛開 1 秒就說開起來了(ws_restart_watch)
+w 'if (Date.now() - Date.parse(x.started_at) >= 3000) { delete W[id];' 'if (true) { delete W[id];'
+# RS189 新畫面停著的 AI 把封存的席也算進去(r40_stop_all_listed)
+k r40-stop.js $'String(s.state || \'\').toLowerCase() === \'archived\' || ' ''
+# RS190 新畫面一開就結束的席寫成開起來了(r40_stop_verdict)
+k r40-stop.js $'return { kind: \'fail\', say: \'開不起來:\' + failWhy(x) };' $'return { kind: \'up\', say: \'開起來了\' };'
+# RS191 新畫面剛開就說開起來了(r40_stop_verdict)
+k r40-stop.js 'now - Date.parse(x.started_at) >= 3000 ?' 'true ?'
+# RS192 新畫面拿上一次那一段當這次的結果(r40_stop_verdict)
+k r40-stop.js $'Date.parse(y.started_at || \'\') >= t0 - 5000' 'true'
+# RS193 左欄沒有「停著的 AI」那一列(r40_regen_equals_dist 先咬;r40_stop_hooks)
+k shell.js $'${undB()}${window.r40stop?window.r40stop.row():\'\'}' '${undB()}'
+# RS194 新畫面沒載 r40-stop.js(r40_stop_hooks)
+k r40-data.js $'st.src = \'r40-stop.js\';' $'st.src = \'r40-src.js\';'
+# RS195 席全停時「還沒有開 AI」頁沒有停著的 AI 卡(r40_regen_equals_dist 先咬;r40_stop_empty)
+k shell.js $'</p>${window.r40stop?window.r40stop.big():\'\'}<button class="big" data-tab="ai">' '</p><button class="big" data-tab="ai">'
+# RS196 停著名單讀到了,空頁不重畫、卡一直出不來(r40_stop_empty)
+k r40-stop.js $'else if (document.querySelector(\'#app .empty\') && typeof draw === \'function\') draw();' $'else if (false && typeof draw === \'function\') draw();'
+# RS197 名單沒變也整頁重畫(R15;r40_stop_empty)
+k r40-stop.js 'if (k !== drawn) {' 'if (k === k) {'
+# RS198 aibd 擋下的原因沒換白話(r40_stop_refused)
+k r40-stop.js $'start_failed: \'AI 程式沒能啟動\', version_unread' $'start_failed: \'start_failed\', version_unread'
+# RS199 aibd 擋下的寫成「沒有再啟動:restart_refused」(r40_stop_refused)
+k r40-stop.js $'e && e.code === \'restart_refused\' ? \'開不起來:\'' $'e && e.code === \'restart_refusedx\' ? \'開不起來:\''
+# RS200 停著卡沒有樣式(r40_stop_empty)
+k r40-extra.css '.r40stopbig{display:flex' '.r40stopbigx{display:flex'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -223,7 +223,11 @@
   // 0eed7 VERIFY-realentry 9b570c2f M1(N-webonly-c15):關再開預覽後 sessions 是空的(上一場不在這一輪的清單)⇒ 沒有任何一場的 2.0 席也算停著,
   // 一樣畫灰頭像 + 重開(重開回同一席、同一個資料夾);最近有動靜的排前面,最多 6 個
   const seatAt = (s) => { const x = lastSession(s.seat_id); return String((x && (x.ended_at || x.started_at)) || s.updated_at || s.created_at || ''); };
-  const stoppedSeats = () => S.seats.filter((s) => { if (isLegacy(s) || isArch(s)) return false; const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); }).sort((a, b) => (seatAt(a) < seatAt(b) ? 1 : seatAt(a) > seatAt(b) ? -1 : 0)).slice(0, 6);
+  const stoppedSeats = () => S.seats.filter((s) => { if (isLegacy(s) || isArch(s)) return false; const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); }).sort((a, b) => (seatAt(a) < seatAt(b) ? 1 : seatAt(a) > seatAt(b) ? -1 : 0));
+  // 39ac5 12-16(9ad07 轉 Andy 急件 B:換版後 11 席都停了,只列前 6 席,9ad07 / b58db 這些較早的完全權限席沒有任何鈕可按):清單不再只取 6 席;
+  //   頭像列先畫 6 席,其他的收在「還有 N 席停著」裡,按一下全部展開(AI 分頁、左欄清單本來就會捲,全部列)
+  const ppStopped = () => { const L = stoppedSeats(); return S.ppAll ? L : L.slice(0, 6); };
+  const ppMore = () => { const n = stoppedSeats().length; return n > 6 ? `<button type="button" class="addb ppmore" data-ppmore="1" aria-expanded="${S.ppAll ? 'true' : 'false'}">${S.ppAll ? '收起停著的席' : '還有 ' + (n - 6) + ' 席停著'}</button>` : ''; };
   // 排隊中:aibd 同時只跑 N 個場次,滿了新開 / 重開的席排隊、說話送不到它,直到有席停
   const queuedOf = (s) => { if (s && s.queue && typeof s.queue === 'object') { const lim = Number(s.queue.limit) || 0; if (lim) S.maxRun = lim; return { pos: Number(s.queue.position) || 0, slots: lim || S.maxRun || 0 }; } const x = s && lastSession(s.seat_id); if (!x || x.state !== 'pending') return null; const q = x.queue || (S.qv && S.qv[x.id]) || {}; return { pos: Number(q.position) || 0, slots: Number(q.slots) || S.maxRun || 0 }; }; // a9136 fe15f9d18:席 JSON queue {position, limit};舊 aibd 讀場次
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
@@ -268,9 +272,23 @@
   const srMark = (s) => (srHost(s) ? `<i class="hsm" role="img" aria-label="${esc(srW('hostSeat'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="18" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></i>` : '');
   const srCode = (s) => { const f = seatShort(s), i = f.lastIndexOf('·'); return i > 0 ? `<small class="ppcode">${esc(f.slice(i + 1))}</small>` : ''; };
   const srTag = (s) => (srHost(s) ? `<b class="hstag">${esc(srW('host'))}</b>` : '');
-  const stopLines = () => S.seats.filter((s) => isStopped(s) && !isArch(s) && (srHost(s) || srLowered(s))).slice(0, 6).map((s) => `<div class="stopline"><span class="who">@${esc(seatShort(s))}${srHost(s) ? ' · ' + esc(srW('host')) : ''}</span><span class="why">${esc(srStuck(s) ? srStuckSay(s) : srLowered(s) ? srW('lowered') + srW('stop') : srW('hostWaits'))}</span>${srCol(s, 'k g')}</div>`).join('');
+  const stopLines = () => S.seats.filter((s) => isStopped(s) && !isArch(s) && (srHost(s) || srLowered(s))).map((s) => `<div class="stopline"><span class="who">@${esc(seatShort(s))}${srHost(s) ? ' · ' + esc(srW('host')) : ''}</span><span class="why">${esc(srStuck(s) ? srStuckSay(s) : srLowered(s) ? srW('lowered') + srW('stop') : srW('hostWaits'))}</span>${srCol(s, 'k g')}</div>`).join('');
   // 管主機的席再啟動 / 換模型 / 清空的卡(aibd 這三個回 202 不帶 shown,卡字在頁面)
   const srHostCard = (kind, b, extra) => { const s = typeof seatById === 'function' ? seatById(b.seat_id) : null; if (!srHost(s)) return null; const who = fpAt(b.seat_id); return [srW(kind === 'model' ? 'cModel' : kind === 'clear' ? 'cClear' : 'cRestart', who), [[srW('kMate'), who, true], [srW('kBrand'), String(s.provider || '')]].concat(extra || [], [[srW('kAfter'), srW(kind === 'clear' ? 'aClear' : srAgain(s) === 'againN' ? 'aNew' : 'aKeep'), true], ['', srW('aNoAsk'), true], [srW('kHost'), srW('aHosts')], [srW('kFinger'), srW('aEach')]])]; };
+  // 39ac5 12-16(9ad07 轉 Andy 急件 C:再啟動的席 0.2 秒就退出,頁面還寫「已再啟動 / 在跑」):按了再啟動之後,每次 tick 讀到 sessions 就看它這次開的那一段
+  //   (按下時間前 5 秒以後開始的):在跑且撐過 3 秒 = 開起來了;已經結束 = 開不起來 + 白話原因;20 秒都沒看到 = 還沒看到它開起來。不另開計時器
+  const RS_FAIL = { session_in_use: '它上一段的對話還被占著,接不回去', resume_in_use: '它上一段的對話還被占著,接不回去' };
+  const rsFailWhy = (x) => { const w = x && (x.start_failed || x.why), c = w && typeof w === 'object' ? w.code : w; if (c && RS_FAIL[c]) return RS_FAIL[c]; if (x && x.ended_by === 'spawn_failed') return 'AI 程式沒能啟動'; if (x && x.state === 'failed') return '排到了但沒能啟動'; if (x && x.exit_code != null && x.exit_code !== 0) return '一啟動就結束了(結束碼 ' + x.exit_code + ')'; return '一啟動就結束了'; };
+  function rsWatchCheck() {
+    const W = S.rsWatch; if (!W) return;
+    for (const id of Object.keys(W)) {
+      const t0 = W[id], nm = '@' + seatName(seatById(id) || { seat_id: id }), x = S.sessions.find((y) => y.seat_id === id && Date.parse(y.started_at || '') >= t0 - 5000);
+      if (!x) { if (Date.now() - t0 > 20000) { delete W[id]; say(nm + ' 還沒看到它開起來', 'warn'); } continue; }
+      if (x.state === 'pending') continue;
+      if (x.state === 'running') { if (Date.now() - Date.parse(x.started_at) >= 3000) { delete W[id]; say(nm + ' 開起來了', 'ok'); } continue; }
+      delete W[id]; say(nm + ' 開不起來:' + rsFailWhy(x), 'err');
+    }
+  }
   const present = () => S.seats.filter((s) => { if (isLegacy(s)) return s.alive !== false; const x = lastSession(s.seat_id); return x && (x.state === 'running' || x.state === 'pending'); });
   // ebab8 11-29 04:42(Andy 截圖「對應的 AI品牌Logo 都沒有出現」):頭像 / 訊息列 / 席窗抬頭 / 新增夥伴分頁共用一個標誌,
   // 用登入卡同一份官方檔(RELOG_LOGO,docs/design/BRAND-LOGOS-login-card.md 來源與 sha256),中性底、不染色;舊的自畫示意與「查不到就當 Claude」拿掉
@@ -15571,7 +15589,7 @@
       const ttl = pct == null ? 'CTX 尚無用量資料' : `CTX ${pct}%${u.used != null && u.window ? ' · ' + u.used + ' / ' + u.window : ''}`;
       return `<progress class="seatctx ${lv}" max="100" value="${w}" title="${esc(ttl)}"></progress>`;
     };
-    const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw">${srMark(s)}<span class="ppi${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}${srCode(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${stoppedSeats().map((s) => `<span class="ppw">${srMark(s)}<span class="ppi off${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}<button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${srStuck(s) ? 'disabled' : ''}>${esc(srW('again'))}</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}${srCode(s)}</span>`).join('')}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
+    const pp = archBar + mbBar + tickBar() + `<div class="pp">${P.length ? P.map((s) => `<span class="ppw">${srMark(s)}<span class="ppi${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', S.mode === s.seat_id ? 'pick' : '')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}${(() => { const q = queuedOf(s); return q ? `<small class="tt qd" title="${esc(qText(q))}">排隊中${q.pos ? ' · 第 ' + q.pos + ' 位' : ''}</small>` : ''; })()}${treeTag(s)}${tickTag(s)}<button type="button" class="ppo" data-openseat="${esc(s.seat_id)}" title="打開 @${esc(seatName(s))} 的席窗(看它在做什麼、停止)">開</button>${treeBtn(s)}</span></span>${ctxBar(s)}${srCode(s)}</span>`).join('') : '<span class="none">沒有在跑的 2.0 席</span>'}${ppStopped().map((s) => `<span class="ppw">${srMark(s)}<span class="ppi off${S.ppHov === s.seat_id ? ' hov' : ''}" data-pph="${esc(s.seat_id)}">${logo(s, 'big', 'off')}<span class="ppx"><em class="ppn">${seatTail(s)}</em>${srTag(s)}<button type="button" class="ppo g" data-restart="${esc(s.seat_id)}" title="${esc(srW(srAgain(s), seatName(s)))}" ${srStuck(s) ? 'disabled' : ''}>${esc(srW('again'))}</button>${treeBtn(s)}<button type="button" class="ppo" data-archask="${esc(s.seat_id)}" title="收掉 @${esc(seatName(s))}(不再列在這裡;它自己一棵樹裡沒合的提交會留著並出卡提醒)">收掉</button></span></span>${ctxBar(s)}${srCode(s)}</span>`).join('')}${ppMore()}<button type="button" class="addb" data-add="1" title="新增 AI 夥伴">+ AI 夥伴${netDot()}</button></div>`;
     const nt = S.nt ? `<button type="button" class="md ${S.mode === 'node' ? 'on' : ''}" data-mode="node">💬 ${esc(String(S.nt.title || S.nt.node || '項目').slice(0, 24))}</button>` : '';
     const tabs = `<div class="mode"><button type="button" class="md ${S.mode === 'shared' ? 'on' : ''}" data-mode="shared">共同對話</button>${nt}${seat ? `<button type="button" class="md on">${logo(seat, 'sm')} @${esc(seatName(seat))}</button>` : ''}</div>`;
     const ctrPanel = `${S.add ? guideDim(addHtml()) : ''}<div class="box ctr">${S.q.trim() ? searchWin() : `<div class="ctrhd">${tabs}${catBar()}</div>${pp}${stopLines()}${seat ? seatWin(seat) : S.mode === 'node' ? nodeWin() : S.mode === 'cat' ? catWin() : seatNowBox(P) + sharedWin()}`}</div>`;
@@ -16237,6 +16255,7 @@
       }
       S.sending = false; render(); tick(true); return;
     }
+    if (x.closest('[data-ppmore]')) { S.ppAll = !S.ppAll; render(); return; }
     if (x.closest('[data-archask]')) { S.archAsk = x.closest('[data-archask]').dataset.archask; render(); return; }
     if (x.closest('[data-archno]')) { S.archAsk = null; render(); return; }
     const ag = x.closest('[data-archgo]');
@@ -16289,7 +16308,8 @@
       S.sending = true; render();
       try {
         await fingerAct('seat_restart', { seat_id: rs.dataset.restart, idem_key: idem() }); // 08de5 A11:dgrs 席 202 要指紋
-        say('已再啟動 @' + seatName(seatById(rs.dataset.restart) || { seat_id: rs.dataset.restart }));
+        S.rsWatch = S.rsWatch || {}; S.rsWatch[rs.dataset.restart] = Date.now(); // 39ac5 12-16 急件 C:先不說「已再啟動」,tick 讀到這次開的那一段再說(rsWatchCheck)
+        say('已送出再啟動 @' + seatName(seatById(rs.dataset.restart) || { seat_id: rs.dataset.restart }) + ',看它有沒有開起來');
         const rc = rs.dataset.rcard;
         if (rc) { S.dismissed.add(rc); act('slot_dismiss', { card_id: rc }).catch(() => S.dismissed.delete(rc)); }
       }
@@ -17053,6 +17073,7 @@
         return;
       }
       await loadCore();
+      rsWatchCheck();
       // Andy 11-27 10:25「新加測試主機沒出現」:測試機清單原本只在第一次與按「重讀」時讀,別處(終端機、別頁)加的不會出現 ⇒ 讀過的 30 秒後背景重讀
       if (S.th && (S.th.list || S.th.err) && !S.th.loading && Date.now() - (S.th.at || 0) > 30000) thLoad(); // f163c 4140ac02 N1:讀失敗也 30 秒再試
       if (S.hoFirst) hoFirstFlush();
