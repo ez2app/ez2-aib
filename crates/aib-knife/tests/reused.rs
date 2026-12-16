@@ -95,17 +95,18 @@ mod unix {
             "run_note\n{out}"
         );
 
-        // one script without `run` (its SUMMARY line; its ledger rows are its own): first it bites,
+        // one script without `run` (its SUMMARY line), on a ledger of its own: first it bites,
         // then the bite comes from the ledger and the SUMMARY line and the note under it say so
         let plain = ["--from-worktree", "k.sh"];
-        let (rc, out) = knife(t.path(), &ledger, "on", &plain);
+        let ledger2 = state.path().join("ledger2.jsonl");
+        let (rc, out) = knife(t.path(), &ledger2, "on", &plain);
         assert_eq!(rc, 0, "script_first_rc\n{out}");
         assert!(
             line(&out, "SUMMARY ").contains(" reused=0 "),
             "summary_first\n{out}"
         );
         assert!(!out.contains("\nREUSED "), "summary_first_no_note\n{out}");
-        let (rc, out) = knife(t.path(), &ledger, "on", &plain);
+        let (rc, out) = knife(t.path(), &ledger2, "on", &plain);
         assert_eq!(rc, 0, "script_rc\n{out}");
         let sum = line(&out, "SUMMARY ");
         assert!(sum.contains(" reused=1 "), "summary_reused {sum}");
