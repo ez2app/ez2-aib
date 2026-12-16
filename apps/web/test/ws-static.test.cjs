@@ -15402,11 +15402,11 @@ lateChecks.push((async () => {
   const cxh = sb.tuHtml({ input: 9000, output: 1200, total: 10500, detail: { cached_input: 4000, cache_write_input: 0, reasoning_output: 300 }, models: {}, from: 'codex', account: { label: '工作', method: 'oauth' }, cost_usd: 1 });
   ok(cxh.includes('> · ✨ 6.5k + ⚡ 4k · 🎫</span>') && cxh.includes('title="輸入 9,000 · 輸出 1,200 · 其中快取 4,000 · 其中推理 300\n帳號「工作」\n✨ 這一輪新算的(合計扣掉其中快取)· ⚡ 從快取讀回來的"') && !cxh.includes('約 $') && /> · ✨ 1.2k<\/span>$/.test(sb.tuHtml({ input: 1000, output: 200, from: 'codex' })), 'reason: turn_usage_codex_total ' + cxh);
   ok(!old.includes('tku') && !hs.filter((h) => h.includes('這一回合做完'))[2].includes('tku') && sb.tuHtml({ input: 0, output: 0 }) === '' && sb.tuHtml(null) === '' && /> · ✨ 1.2M<\/span>$/.test(sb.tuHtml({ input: 1234567 })), 'reason: turn_usage_drawn_without_it');
-  // ✨ 只算新算的(claude 輸入 + 輸出 + 快取寫;快取讀不算進 ✨)、⚡ 是 0 就整段不寫;帳單圖示只認 oauth / api_key,其他(含還沒接的 AIB 算力)不畫;舊的 👤 / 「token」字樣不再出現
+  // ✨ 只算新算的(claude 輸入 + 輸出 + 快取寫;快取讀不算進 ✨)、⚡ 是 0 就整段不寫;帳單圖示只認 oauth 🎫 / api_key 🔑 / aib_compute 🔮(滑過寫「AIB 算力」),其他不畫;舊的 👤 / 「token」字樣不再出現
   const t1 = sb.tuHtml({ input: 10, output: 5, cache_read: 590000, cache_write: 17000 }), t2 = sb.tuHtml({ input: 0, output: 0, cache_read: 0, cache_write: 0, account: { method: 'oauth' } });
   ok(/> · ✨ 17k \+ ⚡ 590k<\/span>$/.test(t1) && t1.includes('aria-label="這一輪新算 17,015 token、從快取讀 590,000 token;') && t2 === '' && /> · ⚡ /.test(sb.tuHtml({ cache_read: 5 })) === false && /> · ✨ 0 \+ ⚡ 5<\/span>$/.test(sb.tuHtml({ cache_read: 5 })), 'reason: turn_usage_fresh_and_cache ' + t1);
   const bl = (m) => sb.tuHtml({ input: 1000, account: m === undefined ? undefined : { label: 'x', method: m } });
-  ok(/ · 🎫<\/span>$/.test(bl('oauth')) && / · 🔑<\/span>$/.test(bl('api_key')) && /> · ✨ 1k<\/span>$/.test(bl('aib')) && /> · ✨ 1k<\/span>$/.test(bl('toString')) && /> · ✨ 1k<\/span>$/.test(bl(undefined)) && !ws.includes("'👤 '") && !/\$\{tuNum\(\w+\)\} token/.test(ws), 'reason: turn_usage_bill_icon');
+  ok(/ · 🎫<\/span>$/.test(bl('oauth')) && / · 🔑<\/span>$/.test(bl('api_key')) && / · 🔮<\/span>$/.test(bl('aib_compute')) && bl('aib_compute').includes('\nAIB 算力\n') && !bl('aib_compute').includes('帳號「') && /> · ✨ 1k<\/span>$/.test(bl('aib')) && /> · ✨ 1k<\/span>$/.test(bl('toString')) && /> · ✨ 1k<\/span>$/.test(bl(undefined)) && !ws.includes("'👤 '") && !/\$\{tuNum\(\w+\)\} token/.test(ws), 'reason: turn_usage_bill_icon');
 }
 // 39ac5 12-16(9ad07,盤點 ❌ 6):共同對話的 📸 放進一張打得開的圖(aib-capture 截的 media_id 直接用);圖送不出去 ⇒ 字照送、明說;只有圖 ⇒ 整句沒送、照實說
 lateChecks.push((async () => {
