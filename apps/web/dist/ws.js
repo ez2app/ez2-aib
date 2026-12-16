@@ -8847,9 +8847,9 @@
     ko: { firstL: '앞', secondL: '뒤', first: '앞의 요청대로', second: '뒤의 요청대로', doneFirst: '선택함: 앞의 요청', doneSecond: '선택함: 뒤의 요청', odd: '스레드에서 확인하세요', review: '리뷰대로 수정', keep: '원래 요청 유지', open: '스레드 열기', doneReview: '선택함: 리뷰대로 수정', doneKeep: '선택함: 원래 요청 유지', answered: '이미 답했습니다' },
   };
   // 39ac5 12-17(9ad07:待決兩邊的表不互相蓋):r40 的框(<html data-frame="r40">)以那一框的 <html lang> 為準,跟 r40 換語言同一個來源;
-  // 只在有掛四語表(r40i18n:對話框、流程框)的框才這樣;Ez2 框(ez2.html)沒收 r40 的語言、<html lang> 一直是中文,照舊。
+  // 只在有掛四語表(r40i18n:對話框、流程框)或標了 data-lg-r40(Ez2 框:r40-ez.js 照外框的 <html lang> 設)的框才這樣;其他照舊。
   // 舊頁照舊讀 aib.ws.lang / 瀏覽器語言。實走:頁面換英文、瀏覽器是中文時,待決卡原本鈕字中文、席寫的「取消」被四語表換成 Cancel
-  const askLang = () => { try { const h = document.documentElement; if (h && h.getAttribute('data-frame') === 'r40' && typeof r40i18n === 'object') { const l = String(h.lang || '').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; } } catch (e) {} try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
+  const askLang = () => { try { const h = document.documentElement; if (h && h.getAttribute('data-frame') === 'r40' && (typeof r40i18n === 'object' || h.hasAttribute('data-lg-r40'))) { const l = String(h.lang || '').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; } } catch (e) {} try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
   // 519d0 ORDER-autodrive 清單 1(Andy 11-20 00:2x 那輪 23 分有 14 分不知道在等他):要你決定的題目直接在對話裡出按鈕列、
   // 分頁標題前面加「(N) 等你決定」、新題目到時響一聲。題目來自卡槽 seat.asked(第一輪 slots 沒帶到就讀待人決策第 1 頁)
   S.askDone = S.askDone || {};

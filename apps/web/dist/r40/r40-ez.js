@@ -11,6 +11,14 @@
   const light = !!(P && P.document.documentElement.dataset.theme === 'light');
   try { localStorage.setItem('aib.ws.theme', light ? 'light' : 'gold'); } catch (e) { /* 存不了:ws.js 用預設深色 */ }
   { const lk = document.createElement('script'); lk.src = 'r40-look.js'; (document.head || document.documentElement).append(lk); }
+  // 語言跟外框同一個(39ac5 12-17,r42):照外框的 <html lang>,外框換語言就跟著換;標 data-lg-r40,ws.js 的 askLang 看到才照 <html lang>
+  // (這一框沒掛 r40-i18n;字是 ws.js 自己的四語表)。讀不到外框就不標,ws.js 照舊讀 aib.ws.lang / 瀏覽器語言
+  if (P) {
+    const h = document.documentElement, lgOk = (c) => (/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(c) ? c : 'zh-TW');
+    const lgTake = () => { const c = lgOk(String(P.document.documentElement.lang || '')); if (h.lang !== c) h.lang = c; };
+    h.setAttribute('data-lg-r40', ''); lgTake();
+    if (typeof MutationObserver === 'function') new MutationObserver(lgTake).observe(P.document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  }
   addEventListener('message', (e) => {
     if (e.source !== parent || e.origin !== location.origin || !e.data || !e.data.theme) return;
     const h = document.documentElement; if (e.data.theme === 'light') h.dataset.theme = 'light'; else delete h.dataset.theme;

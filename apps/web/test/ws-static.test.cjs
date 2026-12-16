@@ -15275,9 +15275,16 @@ lateChecks.push((async () => {
   // 39ac5 12-17 待決英文實走(integ b7da5b63bc):頁面換英文、瀏覽器是中文時,卡上鈕字(needW / ASK_WORD 照 askLang)還是中文,
   // 席寫的選項「取消」「新增」卻被四語表換成 Cancel / Add。改:r40 框的 askLang 照那一框的 <html lang>;席寫的選項標 data-no-t;標哪一席的 .nwho 不換
   { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), al = (W.match(/^  const askLang = \(\) => \{.*$/m) || [''])[0];
-    const run = (frame, hl, ls, nav, noT) => { const c = vm.createContext({ r40i18n: noT ? undefined : {}, LANG_KEY: 'aib.ws.lang', document: { documentElement: { lang: hl, getAttribute: (k) => (k === 'data-frame' ? frame : null) } }, localStorage: { getItem: () => ls }, navigator: { languages: [nav], language: nav } }); vm.runInContext(al + '\nthis.f = askLang;', c); return c.f(); };
-    const got = [run('r40', 'en', null, 'zh-TW'), run('r40', 'zh-TW', 'en', 'en-US'), run('r40', 'ja-JP', null, 'zh-TW'), run('r40', 'ko', null, 'zh-TW'), run('r40', 'fr', null, 'en'), run(null, 'zh-TW', 'ko', 'zh-TW'), run(null, 'zh-TW', null, 'en-US'), run('r40', 'zh-TW', null, 'en-US', 1)];
-    ok(al && got.join() === 'en,zh-TW,ja,ko,zh-TW,ko,en,en', 'reason: r41_dq_asklang_r40 ' + got.join());
+    const run = (frame, hl, ls, nav, noT, sync) => { const c = vm.createContext({ r40i18n: noT ? undefined : {}, LANG_KEY: 'aib.ws.lang', document: { documentElement: { lang: hl, getAttribute: (k) => (k === 'data-frame' ? frame : null), hasAttribute: (k) => k === 'data-lg-r40' && !!sync } }, localStorage: { getItem: () => ls }, navigator: { languages: [nav], language: nav } }); vm.runInContext(al + '\nthis.f = askLang;', c); return c.f(); };
+    const got = [run('r40', 'en', null, 'zh-TW'), run('r40', 'zh-TW', 'en', 'en-US'), run('r40', 'ja-JP', null, 'zh-TW'), run('r40', 'ko', null, 'zh-TW'), run('r40', 'fr', null, 'en'), run(null, 'zh-TW', 'ko', 'zh-TW'), run(null, 'zh-TW', null, 'en-US'), run('r40', 'zh-TW', null, 'en-US', 1), run('r40', 'ja', null, 'en-US', 1, 1)];
+    ok(al && got.join() === 'en,zh-TW,ja,ko,zh-TW,ko,en,en,ja', 'reason: r41_dq_asklang_r40 ' + got.join());
+    // r42:Ez2 框(ez2.html)照外框的 <html lang>:r40-ez.js 設自己的 lang、標 data-lg-r40,外框換語言跟著換
+    { const ez = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-ez.js'), 'utf8'); let obs = null;
+      const ph = { lang: 'en', dataset: {} }, h = { lang: 'zh-TW', dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+      const win = { document: { documentElement: ph } }, box = vm.createContext({ document: { documentElement: h, head: { append() {} }, createElement: () => ({}), getElementById: () => null, querySelectorAll: () => [] }, localStorage: { setItem() {} }, addEventListener() {}, MutationObserver: function (cb) { this.observe = (n, o) => { obs = [cb, n, o]; }; }, location: { origin: 'x' }, setTimeout, clearTimeout });
+      box.window = box; box.parent = win; box.window.parent = win; vm.runInContext(ez, box);
+      const first = [h.lang, 'data-lg-r40' in h.attrs]; ph.lang = 'ko'; obs && obs[0](); const second = h.lang; ph.lang = 'x:克林貢語'; obs && obs[0]();
+      ok(first.join() === 'en,true' && second === 'ko' && h.lang === 'zh-TW' && obs && obs[1] === ph && obs[2].attributeFilter.join() === 'lang', 'reason: r42_ez_frame_lang ' + JSON.stringify([first, second, h.lang])); }
     const db = W.slice(W.indexOf('  function decideBox(s) {'), W.indexOf('  async function answer(seat, card, text) {'));
     ok(/data-pick="\$\{esc\(o\)\}"[^>]*\$\{!def && got\.includes\(o\) \? ' data-no-t' : ''\}/.test(db), 'reason: r41_dq_seat_options_kept');
     const nw = E.el('設定', { sel: ['.nwho'] }); E.X._pass(nw.firstChild, 0);

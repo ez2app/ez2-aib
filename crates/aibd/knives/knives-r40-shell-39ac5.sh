@@ -731,6 +731,8 @@ k r40-perm.js "dropN.length && !(r && r.unchanged) ?" "dropN.length ?"
 w "if (!r.top && !r.bottom) { if (S.tpH" "if (false) { if (S.tpH"
 # RS382 藏著時不沿用上次的高(新畫的待決框沒有上限,卡多時超出外框;tab_pop_hidden_keeps_last_height)
 w "if (S.tpH && S.tpH.k === S.tabPop) p.style.maxHeight = S.tpH.h + " "if (false) p.style.maxHeight = S.tpH.h + "
+# RS352 沒掛四語表、也沒標 data-lg-r40 的 r40 框也照 <html lang>(那框一直是中文,英文瀏覽器的人看到中文;r41_dq_asklang_r40)
+w "=== 'r40' && (typeof r40i18n === 'object' || h.hasAttribute('data-lg-r40'))) {" "=== 'r40') {"
 # RS353 左下面板「收起…」沒有句型(r41_i18n_p3_panels)
 k r40-i18n.js "['收起{x}', ['Collapse {x}'" "['收起了{x}', ['Collapse {x}'"
 # RS354 「關掉」不分地方都換成 Close(只有整頁的關鈕是 Close,別處的「關掉」可能是關閉功能;r41_i18n_p3_panels)
@@ -743,6 +745,14 @@ k r40-i18n.js "return w == null ? p : w; }); if (hit)" "return w == null ? '' : 
 k r40-i18n.js "['預設 {n}', ['Default {n}'" "['預設了 {n}', ['Default {n}'"
 # RS358 逐段換時第一段(名字)也拿去換(席叫「本機」在英文下變 This computer;9ad07 12-17;r41_i18n_p3_panels)
 k r40-i18n.js "const w = j > 0 && /[㐀-鿿]/.test(p) ? one(p, i) : null;" "const w = j > -1 && /[㐀-鿿]/.test(p) ? one(p, i) : null;"
+# RS359 Ez2 框標了 data-lg-r40,askLang 還是不照 <html lang>(鈕字照瀏覽器語言;r41_dq_asklang_r40)
+w "(typeof r40i18n === 'object' || h.hasAttribute('data-lg-r40'))" "(typeof r40i18n === 'object')"
+# RS360 Ez2 框不標 data-lg-r40(r42_ez_frame_lang)
+k r40-ez.js "h.setAttribute('data-lg-r40', ''); lgTake();" "lgTake();"
+# RS361 外框換語言時 Ez2 框不跟著換(r42_ez_frame_lang)
+k r40-ez.js "new MutationObserver(lgTake).observe(" "new MutationObserver(() => {}).observe("
+# RS362 外框是自訂語系(x:名字)時 Ez2 框照抄進 lang(r42_ez_frame_lang)
+k r40-ez.js "? c : 'zh-TW');" "? c : c);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
