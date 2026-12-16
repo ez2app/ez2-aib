@@ -721,6 +721,12 @@ k r40/chat-room40.js "if(e.key!=='Enter'||!e.shiftKey||e.isComposing)return;" "r
 k r40/widgets/r40-slots.js 'return !!(d && s && s.ok && pluginOn(d.id)); },' 'return !!(d && s && s.ok && pluginOn(d.id) && HB.keys.length); },'
 # CK358 0 台時那行灰字不出現(r41_hostbar_zero_hosts)
 k r40/widgets/r40-slots.js 'HB.none.hidden = !z0;' 'HB.none.hidden = true;'
+# CK359 每一席的顏色退回純雜湊，同時在線的席又會撞色(9ad07 q_f8bfec8f;r41_seat_color_no_clash)
+k r40/r40-chat-data.js 'if (SC.srv) { if (scTake(c))' 'if (false) { if (scTake(c))'
+# CK360 12 色都用了不拿最少的那一色(r41_seat_color_no_clash)
+k r40/r40-chat-data.js 'for (let i = 1; i < 12; i++) if (n[i] < n[b]) b = i;' 'for (let i = 1; i < 12; i++) if (n[i] <= n[b]) b = i;'
+# CK361 409 不重讀再送，別的分頁配過的又撞(r41_seat_color_prefs)
+k r40/r40-chat-data.js 'if (e.status !== 409 || n >= 3) {' 'if (true) {'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

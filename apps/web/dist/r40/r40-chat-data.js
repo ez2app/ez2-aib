@@ -15,18 +15,50 @@
   const full = (c) => FULL()[c] || ('seat_' + c);
   // aibd 有時給 seat:seat:seat_<16 碼>(r40w 3cbb5e9e2f 的結論貼文;已回 18992):前綴重複幾次都剝掉
   const code = (s) => String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5);
-  // r41 每一席的顏色(9ad07 12-16):12 色盤(r40-extra.css 的 --sc0…--sc11,深 / 淺兩套)裡挑第幾色 = seat_id 頭五碼(十六進位)過 murmur3 的 fmix32 再除 12 的餘數。
-  // 只看 seat_id ⇒ 同一席在名字、頭像環、泡泡左線、收起的一行、「AI 在做什麼」都同一色,換頁 / 重開也不變。不是 seat_id(你、AIB 系統)⇒ -1,呼叫的照原本的顏色
+  // r41 每一席的顏色(9ad07 12-16;改版 q_f8bfec8fd547fb21):12 色盤(r40-extra.css 的 --sc0…--sc11,深 / 淺兩套),同時在線的席不撞色。
+  // 配色存 aibd 的頁面設定 seat_colors {五碼: 0–11}(同 chatbar / hostbar:prefs_set 帶 expected_revision,409 重讀再送;不寫瀏覽器)。
+  // 第一次出現的席 ⇒ 拿目前在列的席(__SEATS)都沒用的顏色;12 色都用了 ⇒ 用的席最少的那一色(一樣少取編號小的);配過就不再變。
+  // 讀不到(舊 aibd、還沒有 seat_colors 這個名字)⇒ 退回雜湊：五碼(十六進位)過 murmur3 的 fmix32 再除 12。不是 seat_id(你、AIB 系統)⇒ -1,呼叫的照原本的顏色。
+  // css() 給 var(--sk-<五碼>,var(--sc<雜湊>)):配色讀到 / 變了只改 <html> 上那幾個 --sk-<五碼>，畫好的名字、頭像環、泡泡左線自己跟上，不重畫區塊。
+  const SC = { srv: false, rev: 0, map: {}, seen: [], q: Promise.resolve(), dirty: false };
+  const scOk = (c) => /^[0-9a-f]{5}$/.test(c);
+  const scHash = (c) => { let h = parseInt(c, 16) >>> 0; h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0; h ^= h >>> 16; return (h >>> 0) % 12; };
+  const scClean = (v) => { const o = {}; for (const [k, x] of Object.entries(v || {})) if (scOk(k) && Number.isInteger(x) && x >= 0 && x < 12) o[k] = x; return o; };
+  function scPick(c) { // 在列的席各用了幾次;0 次的第一個 = 沒人用的;都用了 = 最少的
+    const n = new Array(12).fill(0); for (const k of new Set(SE.map((s) => code(s && s.id).toLowerCase()))) if (k !== c && k in SC.map) n[SC.map[k]]++;
+    let b = 0; for (let i = 1; i < 12; i++) if (n[i] < n[b]) b = i; return b; }
+  const scTake = (c) => { if (c in SC.map) return false; SC.map[c] = scPick(c); return true; };
+  function scPaint() { if (!SC.srv) return; const st = document.documentElement.style; // CSP 不收 <style>:用 CSSOM 掛在 <html> 上(淺色佈景照樣換 --scN)
+    for (const [k, i] of Object.entries(SC.map)) { const v = 'var(--sc' + i + ')'; if (st.getPropertyValue('--sk-' + k) !== v) st.setProperty('--sk-' + k, v); } }
+  const scGet = () => api('GET', '/api/v1/prefs/seat_colors').then((j) => { if (!j || j.name !== 'seat_colors' || !j.value || typeof j.value !== 'object' || Array.isArray(j.value) || !Number.isFinite(j.revision)) throw new Error('prefs seat_colors'); return j; });
+  async function scPut(n) {
+    if (!SC.dirty) return; SC.dirty = false;
+    const keep = Object.keys(SC.map); if (keep.length > 200) { const on = new Set(SE.map((s) => code(s && s.id).toLowerCase())); for (const k of keep) if (Object.keys(SC.map).length > 200 && !on.has(k)) delete SC.map[k]; }
+    try { const r = await api('POST', '/api/v1/act', { type: 'prefs_set', name: 'seat_colors', expected_revision: SC.rev, value: SC.map }); SC.rev = Number(r && r.revision) || SC.rev + 1; }
+    catch (e) {
+      if (e.status !== 409 || n >= 3) { console.warn('r40: 每一席的顏色沒存進 AIB', e.code || e.message); return; }
+      const j = await scGet(), mine = SC.map; SC.rev = j.revision; SC.map = scClean(j.value); // 別的分頁先配了:那邊的為準，這邊新配的照同一條規則重挑
+      for (const c of Object.keys(mine)) scTake(c); SC.dirty = true; scPaint(); return scPut(n + 1);
+    }
+  }
+  const scSave = () => { SC.q = SC.q.then(() => scPut(0)).catch((e) => console.warn('r40: 每一席的顏色沒存進 AIB', e)); return SC.q; };
+  async function scLoad() {
+    let j; try { j = await scGet(); } catch (e) { return false; } // 讀不到:照雜湊
+    SC.srv = true; SC.rev = j.revision; SC.map = scClean(j.value);
+    for (const c of [...SE.map((s) => code(s && s.id).toLowerCase()).filter(scOk), ...SC.seen]) if (scTake(c)) SC.dirty = true;
+    scPaint(); if (SC.dirty) await scSave(); return true;
+  }
   window.r40color = {
     n: 12,
     idx(id) {
-      const c = code(id).toLowerCase(); if (!/^[0-9a-f]{5}$/.test(c)) return -1;
-      let h = parseInt(c, 16) >>> 0;
-      h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0; h ^= h >>> 16;
-      return (h >>> 0) % 12;
+      const c = code(id).toLowerCase(); if (!scOk(c)) return -1;
+      if (SC.srv) { if (scTake(c)) { SC.dirty = true; scPaint(); scSave(); } return SC.map[c]; }
+      if (!SC.seen.includes(c)) SC.seen.push(c); return scHash(c);
     },
-    css(id) { const i = window.r40color.idx(id); return i < 0 ? '' : 'var(--sc' + i + ')'; },
+    css(id) { const i = window.r40color.idx(id); if (i < 0) return ''; const c = code(id).toLowerCase(); return `var(--sk-${c},var(--sc${scHash(c)}))`; },
+    _t: { SC, scLoad, scSave, scHash },
   };
+  // r41 色盤到此
   // t:那一格自己的一句(還沒開發的外掛，如「排程外掛還在開發中」;9ad07 12-15);沒給 = 這個功能還沒接上
   const say = (t) => {
     const p = document.createElement('div');
@@ -44,6 +76,7 @@
     if (!r.ok) { const e = new Error(j.code || ('HTTP ' + r.status)); e.code = j.code; e.status = r.status; e.why = typeof j.message === 'string' ? j.message : ''; throw e; }
     return j;
   }
+  scLoad(); // 每一席的顏色:讀 aibd 的 seat_colors(上面 r41 那段)
   const act = (b) => api('POST', '/api/v1/act', b);
 
   /* 表情(18992 §2 thread_react):按下去送 act,成功後等下一次讀串(不在本頁先改);舊 aibd 沒這個 act ⇒ 照舊說還沒接上 */

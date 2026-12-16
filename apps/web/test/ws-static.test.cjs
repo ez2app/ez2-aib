@@ -13258,11 +13258,47 @@ lateChecks.push((async () => {
   ok(dE('#123456', '#123456') < 1e-9 && Math.abs(dE('#000000', '#ffffff') - 100) < 0.5 && Math.abs(CR('#000000', '#ffffff') - 21) < 1e-6, 'reason: r41_seat_color_math');
   // 第幾色:只看 seat_id 頭五碼的固定雜湊(murmur3 fmix32 % 12),完整 seat_id / 五碼 / seat:seat_ 前綴都同一色;不是 seat_id ⇒ -1(你、AIB 系統照原本)
   const cx = { window: {}, document: { createElement: () => ({}), head: { append() {} } } }; cx.window.parent = cx.window; vm.createContext(cx);
-  const i0 = cd.indexOf('  // r41 每一席的顏色'), i1 = cd.indexOf('  };\n', i0) + 5;
-  vm.runInContext("const code = (s) => String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5);\n" + cd.slice(i0, i1) + '\nthis.C = window.r40color;', cx);
+  const i0 = cd.indexOf('  // r41 每一席的顏色'), i1 = cd.indexOf('  // r41 色盤到此', i0);
+  vm.runInContext("const code = (s) => String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5), SE = [], api = async () => { throw new Error('x'); };\n" + cd.slice(i0, i1) + '\nthis.C = window.r40color;', cx);
   const C = cx.C, codes = ['39ac5', 'afb95', '18992', '001c4', '9ad07', 'aeb5c', 'b58db', 'ebab8', '08fa8', 'fffff', '00000', '12345'];
-  ok(C && C.idx('seat_b58dbea74f34eca0') === C.idx('b58db') && C.idx('seat:seat_b58dbea74f34eca0') === C.idx('B58DB') && C.idx('b58db') === 7 && C.idx('39ac5') === 8 && C.idx('andy') === -1 && C.idx('system') === -1 && C.css('andy') === '' && C.css('b58db') === 'var(--sc7)'
+  ok(C && C.idx('seat_b58dbea74f34eca0') === C.idx('b58db') && C.idx('seat:seat_b58dbea74f34eca0') === C.idx('B58DB') && C.idx('b58db') === 7 && C.idx('39ac5') === 8 && C.idx('andy') === -1 && C.idx('system') === -1 && C.css('andy') === '' && C.css('b58db') === 'var(--sk-b58db,var(--sc7))'
     && codes.every((c) => C.idx(c) >= 0 && C.idx(c) < 12) && new Set(codes.map((c) => C.idx(c))).size >= 7, 'reason: r41_seat_color_hash ' + codes.map((c) => C.idx(c)).join());
+  // 改版(9ad07 q_f8bfec8f):同時在線的席不撞色;配色存 aibd 頁面設定 seat_colors {五碼: 0–11};讀不到 ⇒ 上面的雜湊
+  lateChecks.push((async () => { const mkC = (srv) => { const sent = [], SE = [];
+      const P = {}, st = { getPropertyValue: (k) => P[k] || '', setProperty: (k, v) => { P[k] = v; } }, bx = { window: {}, console: { warn: () => {} }, Promise, Object, JSON, Number, Array, String, Error, Set, Math, parseInt,
+        document: { documentElement: { style: st } },
+        api: async (m, u, b) => { if (m === 'GET') { if (!srv.sc) throw Object.assign(new Error('pref_not_found'), { status: 404 }); return { name: 'seat_colors', value: JSON.parse(JSON.stringify(srv.sc.value)), revision: srv.sc.rev }; }
+          sent.push(JSON.stringify(b)); const S = srv.sc; if (S.race) { const r = S.race; S.race = null; Object.assign(S.value, r); S.rev++; } if (b.expected_revision !== S.rev) throw Object.assign(new Error('revision_conflict'), { status: 409 });
+          S.rev++; S.value = JSON.parse(JSON.stringify(b.value)); return { revision: S.rev }; } };
+      bx.SE = SE; vm.createContext(bx);
+      vm.runInContext("const code = (s) => String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5);\n" + cd.slice(i0, i1) + '\nthis.C = window.r40color;', bx);
+      return { C: bx.C, SE, sent, P, srv }; };
+    const hx = (i) => (0x10000 + i * 4099).toString(16).slice(-5);
+    let r = {};
+    try {
+      // 7 席一個接一個出現:7 色都不同;存進 aibd
+      const a = mkC({ sc: { value: {}, rev: 0 } }); await a.C._t.scLoad(); const s7 = [];
+      for (let i = 0; i < 7; i++) { a.SE.push({ id: hx(i) }); s7.push(a.C.idx(hx(i))); } await a.C._t.SC.q;
+      r.seven = s7; r.sevenOk = new Set(s7).size === 7 && JSON.stringify(a.srv.sc.value) === JSON.stringify(Object.fromEntries(s7.map((v, i) => [hx(i), v]))) && a.P['--sk-' + hx(0)] === 'var(--sc' + s7[0] + ')' && a.C.css(hx(0)) === 'var(--sk-' + hx(0) + ',var(--sc' + a.C._t.scHash(hx(0)) + '))';
+      // 13 席:前 12 席用滿 12 色,第 13 席拿用最少的(都 1 次 ⇒ 0);再有一色被用兩次時，第 14 席拿下一個最少的
+      for (let i = 7; i < 13; i++) { a.SE.push({ id: hx(i) }); a.C.idx(hx(i)); }
+      r.twelve = [...Array(12).keys()].map((i) => a.C.idx(hx(i))); r.thirteen = a.C.idx(hx(12));
+      a.SE.push({ id: hx(13) }); r.fourteen = a.C.idx(hx(13)); await a.C._t.SC.q;
+      // 重開一次(同一個 aibd):每一席還是同一色，不再送
+      const b = mkC(a.srv); for (let i = 0; i < 14; i++) b.SE.push({ id: hx(i) }); const n0 = a.srv.sc.rev; await b.C._t.scLoad();
+      r.reload = [...Array(14).keys()].every((i) => b.C.idx(hx(i)) === a.C.idx(hx(i))) && b.sent.length === 0 && a.srv.sc.rev === n0;
+      // 409:別的分頁先把 0 色給了 x0000;這邊在列的 y0000 原本也要拿 0 ⇒ 重讀、照規則重挑(不撞),送兩次
+      const c = mkC({ sc: { value: {}, rev: 4, race: { '0aaaa': 0 } } }); c.SE.push({ id: '0aaaa' }, { id: '0bbbb' }); await c.C._t.scLoad();
+      r.race = c.srv.sc.value; r.raceOk = c.sent.length === 2 && JSON.parse(c.sent[0]).expected_revision === 4 && JSON.parse(c.sent[1]).expected_revision === 5 && c.srv.sc.value['0aaaa'] === 0 && c.srv.sc.value['0bbbb'] !== 0 && c.C.idx('0bbbb') === c.srv.sc.value['0bbbb'];
+      // 舊 aibd / 還沒有 seat_colors:照雜湊，不送、不放 style
+      const d = mkC({}); d.SE.push({ id: 'b58db' }, { id: 'afb95' }); r.oldOk = (await d.C._t.scLoad()) === false && d.C.idx('b58db') === 7 && d.C.idx('afb95') === d.C._t.scHash('afb95') && d.sent.length === 0 && Object.keys(d.P).length === 0;
+      // 讀到以前先畫的那幾席：讀到後一起配，不撞
+      const e = mkC({ sc: { value: {}, rev: 0 } }); e.SE.push({ id: 'b58db' }, { id: 'afb95' }); const pre = [e.C.idx('b58db'), e.C.idx('afb95')]; await e.C._t.scLoad();
+      r.preOk = pre[0] === pre[1] && e.C.idx('b58db') !== e.C.idx('afb95') && e.P['--sk-afb95'] === 'var(--sc' + e.C.idx('afb95') + ')';
+    } catch (x) { r.err = String(x && x.stack || x); }
+    ok(r.sevenOk === true && JSON.stringify(r.twelve.slice().sort((x, y) => x - y)) === JSON.stringify([...Array(12).keys()]) && r.thirteen === 0 && r.fourteen === 1, 'reason: r41_seat_color_no_clash ' + JSON.stringify(r).slice(0, 600));
+    ok(r.reload === true && r.raceOk === true && r.oldOk === true && r.preOk === true, 'reason: r41_seat_color_prefs ' + JSON.stringify(r).slice(0, 600));
+    ok(cd.includes("  scLoad(); // 每一席的顏色") && cd.indexOf("  scLoad(); // 每一席的顏色") > cd.indexOf('  const tok = () =>') && !/localStorage\.setItem\([^)]*sk|seat_colors[^\n]*localStorage/.test(cd), 'reason: r41_seat_color_load_after_tok'); })());
   // 用在哪:名字(--c,不再跟字色混)、頭像環(.gz-av 本來就用 --c)、泡泡左邊 3px 線、收起的一行的名字、「AI 在做什麼」的五碼
   ok(cg2.includes("const col=(id)=>id==='andy'?'#e8b83a':id==='system'?'var(--dim)':(window.r40color&&window.r40color.css(id))||COL[") && cg2.includes('<div class="gz-b${me?\'\':\' sc\'}"${me?\'\':` data-st="--c:${col(id)}"`} title="點一下收成一行">') && cg2.includes("${av(id,'s')}<b data-st=\"--c:${col(id)}\">${E(name(id))}</b>")
     && cr.includes("c.textContent=s.id;{const v=window.r40color&&window.r40color.css(s.id);if(v){c.className='sc';c.style.setProperty('--c',v)}}b.append(i,c);") && ex.includes('.gz-n,.gz .gz-n,.gz-o>b[data-st]{color:var(--c)}') && ex.includes('.gz-b.sc{box-shadow:inset 3px 0 0 var(--c)}') && ex.includes('.rm .rmb small.sc{color:var(--c)}'), 'reason: r41_seat_color_wired');
