@@ -10,6 +10,12 @@
 //! - A green baseline is never carried to another run, and inside a run only for
 //!   [`BASELINE_FRESH_SECS`]: a test can be red at some hours alone (ws-static after 23:00,
 //!   001c4 12-16, 9ad07 M2). There is no baseline file.
+//! - **The ledger saves time; it is not evidence** (afb95 N3, 12-16). It is a file the same
+//!   user (and any AI running as that user) can write, and the tree hash is a public recipe:
+//!   a `status: BIT` line is easy to forge. A BIT taken from it is counted apart as `reused`
+//!   (each script's line and the closing line say `reused=<n>`, and a script that is all bit
+//!   with some reused says `ALL-BIT(reused n)`); a knife receipt for a merge or a swap counts
+//!   only with `reused=0`, or with `AIB_KNIFE_TREE_CACHE=off` (DEV-RULES R18).
 //! - Every executed knife flushes one JSONL record immediately so a timeout or kill
 //!   preserves all previously completed knives for instant breakpoint resume.
 //! - Controlled by independent Kill Switch env vars:
@@ -259,11 +265,18 @@ pub fn knife_uid(script_label: &str, k: &Knife, idx: usize) -> String {
 /// Every file of the tree at `root`, by path and bytes, in a fixed order: what a knife's test can
 /// read, whichever crate it is in. `.git`, `target` and `node_modules` are not the tree;
 /// a symlink is hashed by where it points, never followed. Keep the ledger outside `root`.
+///
+/// Empty (the tree is not known, and then nothing is reused) when the root cannot be resolved
+/// or any symlink in it resolves outside the root or not at all (afb95 N2, 12-16): what such a
+/// link points at can change while the hash stays the same, and a BIT would then be reused on
+/// a tree it never bit on. A link that stays inside the root is still hashed by its path only;
+/// what it points at is hashed where it lies.
 pub fn hash_whole_tree(root: &Path) -> String {
-    fn walk(root: &Path, dir: &Path, h: &mut Sha256) {
+    /// `Err(())`: a symlink resolves outside `croot` or not at all; stop, the tree is not known.
+    fn walk(root: &Path, croot: &Path, dir: &Path, h: &mut Sha256) -> Result<(), ()> {
         let Ok(rd) = fs::read_dir(dir) else {
             h.update(b"D?");
-            return;
+            return Ok(());
         };
         let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
         entries.sort();
@@ -281,6 +294,10 @@ pub fn hash_whole_tree(root: &Path) -> String {
                 continue;
             };
             if md.file_type().is_symlink() {
+                match fs::canonicalize(&p) {
+                    Ok(t) if t.starts_with(croot) => {}
+                    _ => return Err(()),
+                }
                 h.update(b"L:");
                 h.update(rel.as_bytes());
                 h.update(b"\0");
@@ -289,7 +306,7 @@ pub fn hash_whole_tree(root: &Path) -> String {
                 }
                 h.update(b"\n");
             } else if md.is_dir() {
-                walk(root, &p, h);
+                walk(root, croot, &p, h)?;
             } else if md.is_file() {
                 h.update(b"F:");
                 h.update(rel.as_bytes());
@@ -301,10 +318,16 @@ pub fn hash_whole_tree(root: &Path) -> String {
                 h.update(b"\n");
             }
         }
+        Ok(())
     }
+    let Ok(croot) = fs::canonicalize(root) else {
+        return String::new();
+    };
     let mut h = Sha256::new();
-    walk(root, root, &mut h);
-    format!("fs:{}", hex_digest(h))
+    match walk(root, &croot, root, &mut h) {
+        Ok(()) => format!("fs:{}", hex_digest(h)),
+        Err(()) => String::new(),
+    }
 }
 
 impl ResumeLedger {
@@ -1096,5 +1119,75 @@ mod tests {
         assert_eq!(state_of(false), ResumeState::NewKnife);
         at(ttl + 60);
         assert_eq!(state_of(true), ResumeState::ExpiredMustRerun);
+    }
+
+    /// afb95 N2 (12-16): a symlink whose target is outside the root (or nowhere) makes the tree
+    /// not known; one that stays inside is fine. Both sides of the rule, and the reuse they lead to.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_tree_makes_it_not_known_and_nothing_is_reused() {
+        use std::os::unix::fs::symlink;
+        let dir = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let state = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("crates/demo/src")).unwrap();
+        fs::write(dir.path().join("crates/demo/src/lib.rs"), "pub fn x() {}\n").unwrap();
+        fs::write(outside.path().join("data.txt"), "one\n").unwrap();
+        let plain = hash_whole_tree(dir.path());
+        assert!(plain.starts_with("fs:"), "plain_tree {plain}");
+
+        // inside: known, and the link is part of what is hashed
+        symlink("crates/demo/src/lib.rs", dir.path().join("in.rs")).unwrap();
+        let inside = hash_whole_tree(dir.path());
+        assert!(inside.starts_with("fs:"), "inside_link {inside}");
+        assert_ne!(inside, plain, "inside_link_hashed");
+
+        // outside: not known
+        symlink(outside.path().join("data.txt"), dir.path().join("out.txt")).unwrap();
+        assert_eq!(hash_whole_tree(dir.path()), "", "outside_link");
+        fs::remove_file(dir.path().join("out.txt")).unwrap();
+        assert_eq!(hash_whole_tree(dir.path()), inside, "outside_link_gone");
+
+        // a relative climb out, and a link to nowhere: not known either
+        symlink("../../etc", dir.path().join("crates/up")).unwrap();
+        assert_eq!(hash_whole_tree(dir.path()), "", "climb_out");
+        fs::remove_file(dir.path().join("crates/up")).unwrap();
+        symlink("no-such-file", dir.path().join("dangling")).unwrap();
+        assert_eq!(hash_whole_tree(dir.path()), "", "dangling");
+        fs::remove_file(dir.path().join("dangling")).unwrap();
+
+        // the reuse: a BIT on a tree with a link out is never taken again after the target changed
+        symlink(outside.path().join("data.txt"), dir.path().join("out.txt")).unwrap();
+        let cfg = cfg_with(&state.path().join("ledger.jsonl"), true, false);
+        let k = sample_knife("k1", "crates/demo/src/lib.rs");
+        let uid = knife_uid("demo.sh", &k, 0);
+        let l1 =
+            ResumeLedger::open(cfg.clone(), "demo.sh".into()).on_tree(hash_whole_tree(dir.path()));
+        let h1 = l1.knife_tree_hash(&k);
+        l1.record_result(&uid, &k.name, "crates/demo", 0.1, 0.2, "BIT", &h1);
+        fs::write(outside.path().join("data.txt"), "two\n").unwrap();
+        let l2 =
+            ResumeLedger::open(cfg.clone(), "demo.sh".into()).on_tree(hash_whole_tree(dir.path()));
+        assert!(
+            !matches!(
+                l2.classify(&uid, &l2.knife_tree_hash(&k)),
+                ResumeState::BitReusable { .. }
+            ),
+            "outside_target_changed_reused"
+        );
+        // and with the link gone the tree is known again: a BIT recorded on it stands
+        fs::remove_file(dir.path().join("out.txt")).unwrap();
+        let l3 =
+            ResumeLedger::open(cfg.clone(), "demo.sh".into()).on_tree(hash_whole_tree(dir.path()));
+        let h3 = l3.knife_tree_hash(&k);
+        l3.record_result(&uid, &k.name, "crates/demo", 0.1, 0.2, "BIT", &h3);
+        let l4 = ResumeLedger::open(cfg, "demo.sh".into()).on_tree(hash_whole_tree(dir.path()));
+        assert!(
+            matches!(
+                l4.classify(&uid, &l4.knife_tree_hash(&k)),
+                ResumeState::BitReusable { .. }
+            ),
+            "inside_only_reused"
+        );
     }
 }
