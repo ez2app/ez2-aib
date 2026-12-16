@@ -174,6 +174,30 @@ pub fn window_line(e: &Expanded, raised: &[&str]) -> String {
     s
 }
 
+/// An apply's window line (afb95 S1): the seat (its persona's name and code), from what it
+/// holds now to the template applied, restart said, and every item this turns on; all aibd's.
+pub fn apply_line(who: &str, from: &str, to: &str, raised: &[&str]) -> String {
+    let word = |k: &str| ITEMS.iter().find(|(x, _)| *x == k).map_or("?", |(_, w)| *w);
+    let mut s = format!("{who} · 權限 {from} → {to}(重開後生效)");
+    if !raised.is_empty() {
+        let r: Vec<&str> = raised.iter().copied().map(word).collect();
+        s.push_str(&format!(";這次多開 {}", r.join("、")));
+    }
+    s
+}
+
+/// What a seat holds now, as a window names it: its mode's words when it holds its mode's own,
+/// else the template's name (cut), or that the template is gone.
+async fn held_name(st: &AppState, now: &aib_store::PermState) -> String {
+    if let Some(mode) = now.tpl_uid.strip_prefix("mode.") {
+        return crate::perm_switch::mode_words(mode).to_owned();
+    }
+    match template_at(st, &now.tpl_uid, now.tpl_rev).await {
+        Ok(t) => cut_name(&t.name),
+        Err(_) => format!("已刪的模板 · 當時 rev {}", now.tpl_rev),
+    }
+}
+
 /// pa2 L2 (c2f0b REVIEW-pa2-postmerge L2; REVIEW-pa2ls-993c0f9b L-a): an open's window line —
 /// the brand and the uid first, aibd's own words (the ticket is bound to both), then the
 /// persona's name cut short ([`crate::owner_ok::fixed_then_name`]), then [`window_line`]'s.
@@ -341,6 +365,175 @@ pub async fn template_at(
 
 /// At a seat's restart ([`crate::revive`]): a change waiting for it becomes what it runs with;
 /// then the tools its items do not hold. A seat with no row keeps its mode's own.
+/// How long a raise that changes the seat's mode waits for its restart (afb95 R2): perm.switch
+/// restarts the seat at once, so this only covers aibd going away between the write and the
+/// restart.
+pub const RAISE_MODE_WAIT_SECS: u64 = 600;
+/// How long a raise inside the same mode (a template's) waits for the owner's own 重開.
+pub const RAISE_WAIT_SECS: u64 = 86_400;
+
+/// Whether the change waiting since `pending_at` (aibd's own UTC RFC 3339, as
+/// [`crate::sessions::now_rfc3339`] writes it) may still be taken at a restart at `now_at`
+/// (afb95 R2): a lowering always; a raise only within its time ([`RAISE_MODE_WAIT_SECS`] when
+/// it changes the mode, else [`RAISE_WAIT_SECS`]), never one dated after now or unreadable.
+pub fn pending_fresh(
+    now: &aib_store::PermState,
+    pending: &aib_store::PermState,
+    pending_at: Option<&str>,
+    now_at: &str,
+    cutoff: &dyn Fn(u64) -> String,
+) -> bool {
+    let items = |s: &aib_store::PermState| {
+        serde_json::from_str::<Value>(&s.items_json)
+            .ok()
+            .and_then(|v| Items::parse(&v))
+    };
+    // items not read: a raised mode is taken as a raise (timed); else left to the restart,
+    // which holds less on what it cannot read ([`restart_drop`])
+    let raise = match (items(now), items(pending)) {
+        (Some(old), Some(new)) => needs_owner_change(&now.base, &old, &pending.base, &new),
+        _ => crate::perm_tpl::base_raised(&now.base, &pending.base),
+    };
+    if !raise {
+        return true;
+    }
+    let wait = if pending.base == now.base {
+        RAISE_WAIT_SECS
+    } else {
+        RAISE_MODE_WAIT_SECS
+    };
+    pending_at
+        .is_some_and(|at| at.len() == now_at.len() && at <= now_at && at >= cutoff(wait).as_str())
+}
+
+/// The mode a rollback that could not match falls to (afb95 R2(i)): the lowest.
+pub const LOWEST: &str = "safe";
+
+/// afb95 R2(i): a rollback whose compare-and-set did not match (the mode or the waiting change
+/// moved meanwhile) never leaves the seat raised: whatever waits is dropped, the permission row
+/// waits for [`LOWEST`]'s own at the restart, and the mode is set to [`LOWEST`] whatever it is
+/// now. `true` when all of it was written.
+pub fn lowest_after_conflict(
+    store: &aib_store::Store,
+    db: &aib_store::MessageDb,
+    seat_id: &str,
+    by: &str,
+    at: &str,
+) -> bool {
+    let mut ok = true;
+    match db.seat_perm(seat_id) {
+        Ok(Some(row)) => {
+            if let Some(p) = &row.pending {
+                ok &= matches!(
+                    db.seat_perm_drop_pending(seat_id, p, by, at),
+                    Ok(aib_store::PermWrite::Done(_))
+                );
+            }
+            if row.now.base != LOWEST {
+                let low = aib_store::PermState {
+                    tpl_uid: format!("mode.{LOWEST}"),
+                    tpl_rev: 1,
+                    base: LOWEST.to_owned(),
+                    items_json: mode_items(LOWEST).json(),
+                };
+                ok &= matches!(
+                    db.seat_perm_pend(seat_id, &low, "lower", by, at),
+                    Ok(aib_store::PermWrite::Done(_))
+                );
+            }
+        }
+        Ok(None) => {}
+        Err(_) => ok = false,
+    }
+    match store.seat_meta(seat_id) {
+        Ok(Some(m)) => {
+            let now = m.mode.unwrap_or_default();
+            if now != LOWEST {
+                ok &= !now.is_empty()
+                    && crate::sessions::new_id("ev_").is_ok_and(|ev| {
+                        store
+                            .set_mode(seat_id, LOWEST, &now, &ev, at)
+                            .is_ok_and(|w| w)
+                    });
+            }
+        }
+        _ => ok = false,
+    }
+    ok
+}
+
+/// Before a seat is started again (afb95 R2 (ii)): a raise that waited past its time
+/// ([`pending_fresh`], from `pending_at`, aibd's own clock in the row) is dropped unapplied;
+/// when it had raised the seat's mode the mode goes back to what the seat runs with, and the
+/// seat starts at that (`Ok(true)`: the mode changed, read it again). Either write not
+/// matching: [`lowest_after_conflict`] (event `rolled_back_conflict`), and the seat starts at
+/// the lowest; that not written either: not started (`Err("perm_expired")`).
+pub async fn stale_raise_dropped(st: &AppState, seat_id: &str) -> Result<bool, &'static str> {
+    let (db, store, id) = (st.messages.clone(), st.store.clone(), seat_id.to_owned());
+    // (what waited, whether it raised the mode, put back as asked, the lowest's writes)
+    let done = tokio::task::spawn_blocking(
+        move || -> Option<(aib_store::PermState, bool, bool, Option<bool>)> {
+            let row = db.seat_perm(&id).ok()??;
+            let pending = row.pending.clone()?;
+            let now_at = crate::sessions::now_rfc3339();
+            let cutoff =
+                |secs: u64| crate::sessions::rfc3339_ago(std::time::Duration::from_secs(secs));
+            if pending_fresh(
+                &row.now,
+                &pending,
+                row.pending_at.as_deref(),
+                &now_at,
+                &cutoff,
+            ) {
+                return None;
+            }
+            let moved = pending.base != row.now.base;
+            let dropped = matches!(
+                db.seat_perm_drop_pending(&id, &pending, "aibd:expired", &now_at),
+                Ok(aib_store::PermWrite::Done(_))
+            );
+            let back = dropped
+                && (!moved
+                    || crate::sessions::new_id("ev_").is_ok_and(|ev| {
+                        store
+                            .set_mode(&id, &row.now.base, &pending.base, &ev, &now_at)
+                            .is_ok_and(|w| w)
+                    }));
+            let lowest =
+                (!back).then(|| lowest_after_conflict(&store, &db, &id, "aibd:expired", &now_at));
+            Some((pending, moved, back, lowest))
+        },
+    )
+    .await
+    .ok()
+    .flatten();
+    let Some((pending, moved, back, lowest)) = done else {
+        return Ok(false);
+    };
+    crate::seats::side_event(
+        st,
+        "seat_perm",
+        "seat.perm.pending_expired",
+        json!({"seat_id": seat_id, "dropped": pending.base, "mode_raised": moved, "put_back": back}),
+    )
+    .await;
+    let Some(written) = lowest else {
+        return Ok(moved);
+    };
+    crate::seats::side_event(
+        st,
+        "seat_perm",
+        "seat.perm.rolled_back_conflict",
+        json!({"seat_id": seat_id, "to": LOWEST, "written": written, "why": "expired"}),
+    )
+    .await;
+    if written {
+        Ok(true)
+    } else {
+        Err("perm_expired")
+    }
+}
+
 pub async fn at_restart(st: &AppState, seat_id: &str) -> Vec<&'static str> {
     let (db, id) = (st.messages.clone(), seat_id.to_owned());
     let read = tokio::task::spawn_blocking(move || {
@@ -452,7 +645,7 @@ fn fields(body: &Value) -> Option<(String, String, i64, Option<String>)> {
 
 /// The seat's mode, the items it runs with now, and the change waiting for its restart.
 /// P8: does not write an initial `seat_perm_open` row on read; computes mode defaults in memory.
-async fn now_of(
+pub(crate) async fn now_of(
     st: &AppState,
     seat_id: &str,
 ) -> Result<
@@ -577,12 +770,24 @@ async fn apply_to(
     }
     if change == Change::Raise {
         let raised = turned_on(&now, &e.items);
-        let a = ask(
+        let mut a = ask(
             e,
             Some(seat_id),
             json!({"raised": raised, "revoking": revoking}),
             by.to_owned(),
         );
+        // afb95 S1: the window says which seat, from what it holds now to what, and what this
+        // turns on, all as aibd reads them here; too long for the window: refused whole
+        let who = crate::perm_switch::seat_who(st, seat_id).await;
+        let from = held_name(st, &now_state).await;
+        a.resource = apply_line(&who, &from, &e.name, &raised);
+        if !crate::perm_switch::fits(&a.resource) {
+            return refuse(
+                StatusCode::CONFLICT,
+                "window_too_long",
+                "the window could not say all of it; nothing asked, nothing changed",
+            );
+        }
         let Some(t) = ticket else {
             return crate::repos::asked(&a);
         };
@@ -874,6 +1079,86 @@ pub async fn revoke(st: AppState, body: Value, by: String) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// afb95 S1: an apply's body has no window words of the page's.
+    #[test]
+    fn an_apply_takes_no_window_words_from_the_page() {
+        let body = json!({"type": APPLY, "seat_id": "seat_a1", "tpl_uid": "tpl_a", "rev": 1});
+        assert!(fields(&body).is_some(), "reason: plain_apply_refused");
+        let mut with = body.clone();
+        with["what"] = json!("只是換個顏色");
+        assert!(fields(&with).is_none(), "reason: page_words_taken");
+    }
+
+    /// afb95 S1: an apply's window is aibd's words: the seat, from what it holds to the
+    /// template, restart said, what it turns on.
+    #[test]
+    fn an_apply_window_says_the_seat_and_from_what_to_what() {
+        let l = apply_line("寫手 @18992", "沙盒開發", "寫稿", &["brain"]);
+        assert_eq!(
+            l,
+            "寫手 @18992 · 權限 沙盒開發 → 寫稿(重開後生效);這次多開 第二大腦"
+        );
+        assert!(crate::perm_switch::fits(&l));
+    }
+
+    /// afb95 R2: a lowering waiting is always taken; a raise only within its time (ten minutes
+    /// when it raises the mode, a day inside one), never dated ahead or written oddly.
+    #[test]
+    fn a_raise_waits_for_its_restart_only_so_long() {
+        let st = |base: &str, keys: &[&str]| aib_store::PermState {
+            tpl_uid: format!("mode.{base}"),
+            tpl_rev: 1,
+            base: base.into(),
+            items_json: Items::from_keys(keys).json(),
+        };
+        let now = st("work", &["chat", "code", "own", "cmd"]);
+        let brain = st("work", &["chat", "code", "own", "cmd", "brain"]);
+        let dgrs = st("dgrs", gives_now("dgrs"));
+        let lower = st("safe", &["chat"]);
+        let at = "2026-12-17T12:00:00.000Z";
+        let cutoff = |secs: u64| match secs {
+            RAISE_MODE_WAIT_SECS => "2026-12-17T11:50:00.000Z".to_owned(),
+            RAISE_WAIT_SECS => "2026-12-16T12:00:00.000Z".to_owned(),
+            _ => at.to_owned(),
+        };
+        let fresh = |p: &aib_store::PermState, when: Option<&str>| {
+            pending_fresh(&now, p, when, at, &cutoff)
+        };
+        assert!(fresh(&lower, None), "reason: lower_dropped");
+        assert!(
+            fresh(&lower, Some("2020-01-01T00:00:00.000Z")),
+            "reason: old_lower_dropped"
+        );
+        assert!(fresh(&dgrs, Some("2026-12-17T11:55:00.000Z")));
+        assert!(
+            !fresh(&dgrs, Some("2026-12-17T11:49:59.000Z")),
+            "reason: stale_mode_raise_taken"
+        );
+        assert!(
+            !fresh(&dgrs, Some("2026-12-17T12:00:01.000Z")),
+            "reason: future_raise_taken"
+        );
+        assert!(!fresh(&dgrs, None), "reason: undated_raise_taken");
+        assert!(
+            !fresh(&dgrs, Some("2026-12-17T11:55Z")),
+            "reason: odd_time_taken"
+        );
+        assert!(
+            fresh(&brain, Some("2026-12-16T12:30:00.000Z")),
+            "reason: template_raise_dropped"
+        );
+        let mut odd = dgrs.clone();
+        odd.items_json = "x".into();
+        assert!(
+            !fresh(&odd, Some("2026-12-17T11:49:59.000Z")),
+            "reason: unread_mode_raise_taken"
+        );
+        assert!(
+            !fresh(&brain, Some("2026-12-16T11:59:59.000Z")),
+            "reason: stale_raise_taken"
+        );
+    }
 
     fn items(keys: &[&str]) -> Items {
         Items::from_keys(keys)

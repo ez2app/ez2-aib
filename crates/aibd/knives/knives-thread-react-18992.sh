@@ -18,7 +18,7 @@ unit() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$2" "$3" \
   --expect-fail "threads::tests::$1" \
   -- cargo test -p aibd --locked --lib "threads::tests::$1"; }
 # X1 any emoji taken (reason: emoji_list)
-e2e crates/aibd/src/threads.rs '    if !REACT_EMOJI.contains(&emoji) {' '    if !REACT_EMOJI.contains(&emoji) && emoji.len() > 99 {'
+e2e crates/aibd/src/threads.rs '    if !REACT_EMOJI.contains(&emoji) && emoji != AGREE {' '    if !REACT_EMOJI.contains(&emoji) && emoji != AGREE && emoji.len() > 99 {'
 # X2 ❤ normalized: U+FE0F dropped from the list (reason: menu_differs)
 unit the_emoji_are_the_pages_menu '    "\u{2764}\u{FE0F}",' '    "\u{2764}",'
 # X3 another thread's post taken (reason: react_other_thread_told_apart)

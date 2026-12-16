@@ -77,7 +77,7 @@ pub struct SeatPerm {
 pub struct SeatPermLog {
     pub log_id: i64,
     pub seat_id: String,
-    /// `open` / `lower` / `raise_pending` / `restart_applied` / `revoke`.
+    /// `open` / `lower` / `raise_pending` / `restart_applied` / `revoke` / `pending_dropped`.
     pub action: String,
     pub from_json: Option<String>,
     pub to_json: Option<String>,
@@ -457,6 +457,51 @@ impl MessageDb {
         Ok(rows)
     }
 
+    /// The change waiting for the restart taken away unapplied (r41 afb95 R2: a raise whose
+    /// restart failed, or not taken in time): only when it is still `expected` (else
+    /// `Conflict`); logged `pending_dropped`, from what the seat runs with to what was dropped.
+    pub fn seat_perm_drop_pending(
+        &self,
+        seat: &str,
+        expected: &PermState,
+        by: &str,
+        at: &str,
+    ) -> Result<PermWrite> {
+        who_checked(seat, by, at)?;
+        let (seat, expected, by, at) = (
+            seat.to_owned(),
+            expected.clone(),
+            by.to_owned(),
+            at.to_owned(),
+        );
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let Some(old) = row_of(&tx, &seat)? else {
+                return Ok(PermWrite::Unknown);
+            };
+            if old.pending.as_ref() != Some(&expected) {
+                return Ok(PermWrite::Conflict);
+            }
+            tx.execute(
+                "UPDATE seat_perm SET pending_tpl_uid = NULL, pending_rev = NULL,
+                 pending_base = NULL, pending_items = NULL, pending_at = NULL, pending_by = NULL
+                 WHERE seat_id = ?1",
+                params![seat],
+            )?;
+            let id = log_row(
+                &tx,
+                &seat,
+                "pending_dropped",
+                Some(state_json(&old.now)),
+                Some(state_json(&expected)),
+                &at,
+                &by,
+            )?;
+            tx.commit()?;
+            Ok(PermWrite::Done(id))
+        })
+    }
+
     /// Mark a log row as taken back (收回); `false`: no such row of this seat, or taken back
     /// already. What taking back changes is aibd's (it pends the row's `from` state).
     pub fn seat_perm_log_revoked(
@@ -504,6 +549,60 @@ mod tests {
             base: "work".into(),
             items_json: items.into(),
         }
+    }
+
+    /// r41 afb95 R2 / R3: a waiting raise dropped is gone (the restart takes nothing), only
+    /// when it is still the one expected; a raise then a lower before the restart: the lower is
+    /// what the restart takes, and nothing waits after it.
+    #[test]
+    fn a_waiting_change_is_dropped_only_as_expected_and_a_lower_replaces_a_raise() {
+        let (_d, m) = db();
+        let a = st(1, r#"{"brain":false,"chat":true}"#);
+        let up = st(2, r#"{"brain":true,"chat":true}"#);
+        let down = st(3, r#"{"brain":false,"chat":false}"#);
+        m.seat_perm_open("s1", &a, "page:x", "t1").unwrap();
+        assert_eq!(
+            m.seat_perm_drop_pending("s1", &up, "aibd", "t2").unwrap(),
+            PermWrite::Conflict,
+            "reason: nothing_waiting_dropped"
+        );
+        m.seat_perm_pend("s1", &up, "raise_pending", "page:x", "t2")
+            .unwrap();
+        assert_eq!(
+            m.seat_perm_drop_pending("s1", &down, "aibd", "t3").unwrap(),
+            PermWrite::Conflict,
+            "reason: another_change_dropped"
+        );
+        assert!(m.seat_perm("s1").unwrap().unwrap().pending.is_some());
+        assert!(matches!(
+            m.seat_perm_drop_pending("s1", &up, "aibd", "t3").unwrap(),
+            PermWrite::Done(_)
+        ));
+        let row = m.seat_perm("s1").unwrap().unwrap();
+        assert_eq!(row.pending, None, "reason: dropped_still_waiting");
+        assert_eq!(row.pending_at, None);
+        assert_eq!(row.now, a, "reason: dropped_applied");
+        assert_eq!(m.seat_perm_log("s1").unwrap()[0].action, "pending_dropped");
+        assert_eq!(
+            m.seat_perm_take_pending("s1", "aibd:restart", "t4")
+                .unwrap(),
+            None,
+            "reason: dropped_taken_at_restart"
+        );
+        // raise, then lower before the restart: the lower is taken
+        m.seat_perm_pend("s1", &up, "raise_pending", "page:x", "t5")
+            .unwrap();
+        m.seat_perm_pend("s1", &down, "lower", "page:x", "t6")
+            .unwrap();
+        assert_eq!(
+            m.seat_perm_take_pending("s1", "aibd:restart", "t7")
+                .unwrap(),
+            Some(down.clone()),
+            "reason: raise_survived_a_lower"
+        );
+        let row = m.seat_perm("s1").unwrap().unwrap();
+        assert_eq!(row.now, down);
+        assert_eq!(row.pending, None, "reason: still_waiting_after_restart");
     }
 
     /// SP-S1: an open is written once; a change waits for the restart, which takes it once;

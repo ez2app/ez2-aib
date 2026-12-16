@@ -126,12 +126,20 @@ async fn every_card_is_listed_with_its_seats_and_when_one_last_worked() {
         "reason: session_last"
     );
     assert_eq!(cards[1]["seats_ever"], json!([]));
+    // 39ac5 / 9ad07 L1: a card no AI worked on was never opened; the file's time apart
     assert_eq!(
         cards[1]["last_open_at"],
+        Value::Null,
+        "reason: card_never_opened {}",
+        cards[1]
+    );
+    assert_eq!(
+        cards[1]["card_mtime"],
         json!(utc(1_600_000_000)),
         "reason: card_file_time {}",
         cards[1]
     );
+    assert_eq!(cards[1]["created_at"], json!("1970-01-01T00:00:01.000Z"));
     assert_eq!(
         aibd::projects_api::parsed() - parsed0,
         3,
@@ -158,7 +166,8 @@ async fn every_card_is_listed_with_its_seats_and_when_one_last_worked() {
         two_now["title"], "專案乙二",
         "reason: changed_card_not_read"
     );
-    assert_eq!(two_now["last_open_at"], json!(utc(1_600_000_100)));
+    assert_eq!(two_now["card_mtime"], json!(utc(1_600_000_100)));
+    assert_eq!(two_now["last_open_at"], Value::Null);
     assert_eq!(aibd::projects_api::parsed() - parsed0, 4);
     std::fs::remove_dir_all(root.join("proj:two")).unwrap();
     let l = get().await;
@@ -200,6 +209,17 @@ async fn every_card_is_listed_with_its_seats_and_when_one_last_worked() {
         r.body
     );
     let c = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    // r41 #10A: the seat list says each seat's project (a reloaded page keeps it)
+    let r = d.call("GET", "/api/v1/seats?all=1", None, None).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let rows = r.json["seats"].as_array().cloned().unwrap_or_default();
+    for s in [&b, &c] {
+        let row = rows.iter().find(|x| x["seat_id"] == s.as_str()).unwrap();
+        assert_eq!(
+            row["project_uid"], "proj:one",
+            "reason: seat_project_not_listed {row}"
+        );
+    }
     let l = get().await;
     let one_now = l.iter().find(|p| p["uid"] == "proj:one").unwrap();
     let seats: Vec<&str> = one_now["seats_ever"]

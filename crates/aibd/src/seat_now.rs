@@ -11,6 +11,11 @@
 //! - **`next`** (5b560 12-08, 浮動訊息): the seat's own next step, ≤ [`MAX_NOTE`] on one line, for
 //!   when it hands the turn back. The built-in page's notice card may ask aibd to send it back to
 //!   the seat ([`crate::seat_next_send`]); `idea` is for the person and is never sent.
+//! - **`options`** (9ad07 r41, Andy 「待決裡每則都要有按鈕」): with `state: decide` only, 2–6
+//!   short answers (each ≤ [`MAX_OPTION`] characters, one line, no hidden character, none twice) the
+//!   page draws as buttons; a button goes back through the existing seat_input / decision_answer,
+//!   no act of its own. Any other state with `options` is refused; a later write replaces the
+//!   line, so a new state clears them. A line without options carries no `options` field.
 //! - **Kept in memory** (gone on restart, like the seat tokens and sessions) and journaled as
 //!   `seat.now` with the numbers, the state and the lengths + SHA-256 of the three texts, never
 //!   the texts (a seat's words stay out of the journal, as for `seat.message`).
@@ -46,6 +51,11 @@ pub const MAX_PATH: usize = 512;
 pub const MAX_ITEM: usize = 120;
 pub const MAX_NOTE: usize = 300;
 pub const MAX_STEPS: u16 = 99;
+/// The longest `options` answer, in characters.
+pub const MAX_OPTION: usize = 40;
+/// How many `options` a decide line takes: at least, at most.
+pub const OPTIONS_MIN: usize = 2;
+pub const OPTIONS_MAX: usize = 6;
 pub const STATES: [&str; 4] = ["busy", "reply", "decide", "clear"];
 
 /// One seat's line.
@@ -60,6 +70,9 @@ pub struct Now {
     pub idea: Option<String>,
     /// The seat's own next step ([`crate::seat_next_send`] may send it back to it).
     pub next: Option<String>,
+    /// The answers a `decide` line offers as buttons (none on any other state).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
     pub updated_at: String,
 }
 
@@ -310,6 +323,36 @@ fn small(v: Option<&Value>, name: &'static str, max: u64) -> Result<Option<u64>,
     }
 }
 
+/// `options` ⇒ 2–6 answers, each one line of 1–[`MAX_OPTION`] characters with no hidden
+/// character ([`aib_approve::text::is_bad_char`]) and no space at either end, none twice, and
+/// not starting with `/` or `!` (the person's page sends a button's words as the person's own
+/// message, where `/name` would run a skill and `!` a shell line; afb95 REVIEW-r41-now-options N1).
+/// Refused, never trimmed or cut.
+fn options(v: Option<&Value>) -> Result<Option<Vec<String>>, Refused> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let list = v.as_array().ok_or(Refused("options"))?;
+    if list.len() < OPTIONS_MIN || list.len() > OPTIONS_MAX {
+        return Err(Refused("options"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(list.len());
+    for o in list {
+        let s = o.as_str().ok_or(Refused("options"))?;
+        let ok = !s.is_empty()
+            && s.chars().count() <= MAX_OPTION
+            && s.trim() == s
+            && !s.starts_with(['/', '!'])
+            && !s.chars().any(aib_approve::text::is_bad_char)
+            && !out.iter().any(|x| x == s);
+        if !ok {
+            return Err(Refused("options"));
+        }
+        out.push(s.to_owned());
+    }
+    Ok(Some(out))
+}
+
 /// The body ⇒ the line (`None` for `state: clear`). Unknown fields, a seat field, a step past
 /// the total or text over its limit are refused, never trimmed.
 pub fn parse(body: &Value, updated_at: &str) -> Result<Option<Now>, Refused> {
@@ -317,7 +360,16 @@ pub fn parse(body: &Value, updated_at: &str) -> Result<Option<Now>, Refused> {
     for k in obj.keys() {
         if !matches!(
             k.as_str(),
-            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea" | "next"
+            "type"
+                | "item"
+                | "done"
+                | "total"
+                | "state"
+                | "track"
+                | "why"
+                | "idea"
+                | "next"
+                | "options"
         ) {
             return Err(Refused("unknown_field"));
         }
@@ -327,6 +379,10 @@ pub fn parse(body: &Value, updated_at: &str) -> Result<Option<Now>, Refused> {
         .map_or(Some("busy"), Value::as_str)
         .and_then(|s| STATES.iter().copied().find(|x| *x == s))
         .ok_or(Refused("state"))?;
+    let options = options(obj.get("options"))?;
+    if options.is_some() && state != "decide" {
+        return Err(Refused("options"));
+    }
     if state == "clear" {
         return Ok(None);
     }
@@ -347,6 +403,7 @@ pub fn parse(body: &Value, updated_at: &str) -> Result<Option<Now>, Refused> {
         why: one_line(obj.get("why"), "why", MAX_NOTE)?,
         idea: one_line(obj.get("idea"), "idea", MAX_NOTE)?,
         next: one_line(obj.get("next"), "next", MAX_NOTE)?,
+        options,
         updated_at: updated_at.to_owned(),
     }))
 }
@@ -373,6 +430,7 @@ pub fn event_payload(seat_id: &str, now: Option<&Now>) -> Value {
             "why": text(n.why.as_deref()),
             "idea": text(n.idea.as_deref()),
             "next": text(n.next.as_deref()),
+            "options": n.options.as_ref().map(|o| o.iter().map(|s| text(Some(s))).collect::<Vec<_>>()),
         }),
     }
 }
@@ -434,7 +492,8 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
                 &format!(
                 "{field}: item ≤ {MAX_ITEM} and why / idea / next ≤ {MAX_NOTE} characters on one line, \
                      done ≤ total ≤ {MAX_STEPS}, track 0-100, state busy|reply|decide|clear, \
-                     no other field (the seat is the token's own)"
+                     options (state decide only) {OPTIONS_MIN}-{OPTIONS_MAX} answers of ≤ {MAX_OPTION} characters, \
+                     none twice, no hidden character; no other field (the seat is the token's own)"
             ),
             )
         }
@@ -484,6 +543,12 @@ pub fn view(seat_id: &str, n: &Now, user_page: bool) -> Value {
                 let hidden = json!({"len": s.chars().count(), "sha256": sha(s)});
                 now[k] = hidden;
             }
+        }
+        if let Some(o) = n.options.as_ref() {
+            now["options"] = json!(o
+                .iter()
+                .map(|s| json!({"len": s.chars().count(), "sha256": sha(s)}))
+                .collect::<Vec<_>>());
         }
     }
     json!({"seat_id": seat_id, "now": now})
@@ -565,6 +630,114 @@ pub struct NowQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decide_line_offers_two_to_six_short_answers_and_no_other_line_does() {
+        let body = |state: &str, o: Value| json!({"type": KIND, "item": "要不要換", "done": 1, "total": 2, "state": state, "options": o});
+        let n = parse(&body("decide", json!(["換", "先不換", "明天再說"])), AT)
+            .ok()
+            .flatten();
+        assert_eq!(
+            n.as_ref().and_then(|n| n.options.clone()),
+            Some(vec![
+                "換".to_owned(),
+                "先不換".to_owned(),
+                "明天再說".to_owned()
+            ]),
+            "reason: decide_options_lost"
+        );
+        let full = "字".repeat(MAX_OPTION);
+        assert!(
+            parse(
+                &body("decide", json!(["a", full, "c/d", "e!", "f", "g"])),
+                AT
+            )
+            .is_ok(),
+            "reason: six_of_forty_refused"
+        );
+        let line = parse(&json!({"type": KIND, "item": "x", "state": "decide"}), AT)
+            .ok()
+            .flatten();
+        assert_eq!(
+            line.as_ref().map(|n| json!(n).get("options").is_none()),
+            Some(true),
+            "reason: options_field_without_options"
+        );
+        for (state, o, why) in [
+            ("busy", json!(["a", "b"]), "options_off_decide"),
+            ("reply", json!(["a", "b"]), "options_off_decide"),
+            ("clear", json!(["a", "b"]), "options_off_decide"),
+            ("decide", json!(["a"]), "one_option"),
+            (
+                "decide",
+                json!(["a", "b", "c", "d", "e", "f", "g"]),
+                "seven_options",
+            ),
+            (
+                "decide",
+                json!(["a", "字".repeat(MAX_OPTION + 1)]),
+                "long_option",
+            ),
+            ("decide", json!(["a", "a"]), "option_twice"),
+            ("decide", json!(["a", ""]), "empty_option"),
+            ("decide", json!(["a", " b"]), "untrimmed_option"),
+            ("decide", json!(["a", "b\u{200B}"]), "hidden_char_option"),
+            ("decide", json!(["a", "b\u{202E}"]), "bidi_option"),
+            ("decide", json!(["a", "b\nc"]), "newline_option"),
+            ("decide", json!(["a", 2]), "number_option"),
+            ("decide", json!(["a", "/clear"]), "slash_option"),
+            ("decide", json!(["!rm x", "b"]), "bang_option"),
+            ("decide", json!("a"), "options_not_a_list"),
+        ] {
+            assert_eq!(
+                parse(&body(state, o), AT),
+                Err(Refused("options")),
+                "reason: {why}"
+            );
+        }
+    }
+
+    #[test]
+    fn options_are_counted_in_the_journal_and_hashed_for_a_user_page() {
+        let n = parse(
+            &json!({"type": KIND, "item": "x", "state": "decide", "options": ["好的", "不要"]}),
+            AT,
+        )
+        .ok()
+        .flatten()
+        .expect("reason: decide_refused");
+        let ev = event_payload("seat_a", Some(&n));
+        assert_eq!(ev["options"][1]["len"], 2, "reason: journal_options");
+        assert!(
+            !ev.to_string().contains("不要"),
+            "reason: journal_has_words"
+        );
+        assert_eq!(
+            view("seat_a", &n, false)["now"]["options"][0],
+            "好的",
+            "reason: page_options"
+        );
+        let hidden = view("seat_a", &n, true);
+        assert_eq!(
+            hidden["now"]["options"][0]["len"], 2,
+            "reason: user_page_options"
+        );
+        assert!(
+            !hidden.to_string().contains("好的"),
+            "reason: user_page_sees_options"
+        );
+        let b = Board::default();
+        b.set("seat_a", Some(n), AT);
+        let busy = parse(&json!({"type": KIND, "item": "x", "state": "busy"}), AT)
+            .ok()
+            .flatten();
+        b.set("seat_a", busy, AT);
+        assert_eq!(
+            b.get("seat_a").map(|n| n.options.is_none()),
+            Some(true),
+            "reason: options_kept_after_state_change"
+        );
+    }
 
     #[test]
     fn a_handoff_may_carry_its_sha256_and_nothing_else() {

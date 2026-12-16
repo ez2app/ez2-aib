@@ -706,6 +706,22 @@ async fn rejoin_with(
     if let Some(why) = waits_for_owner(Some(&meta)).filter(|_| at_start) {
         return Err(why);
     }
+    // afb95 R2 (ii): a raise that waited past its time is dropped; one that had raised the mode
+    // puts it back (the lowest when that does not match), and the seat starts at the mode as it
+    // is then, read again
+    let meta = match crate::perm_apply::stale_raise_dropped(st, &seat.seat_id).await {
+        Ok(false) => meta,
+        Ok(true) => {
+            let (store, id) = (st.store.clone(), seat.seat_id.clone());
+            tokio::task::spawn_blocking(move || store.seat_meta(&id))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .ok_or(Skip::Refused("perm_expired"))?
+        }
+        Err(why) => return Err(Skip::Refused(why)),
+    };
     let mode = plan(&meta, crate::seat_input::dgrs_input_on())?;
     let uid = meta.persona_uid.clone().ok_or(Skip::PersonaGone)?;
     // an old uid opens as the one it was merged into; an archived persona is not revived

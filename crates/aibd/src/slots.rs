@@ -2223,6 +2223,7 @@ mod tests {
             why: Some("兩個做法".into()),
             idea: None,
             next: None,
+            options: None,
             updated_at: at.into(),
         }
     }

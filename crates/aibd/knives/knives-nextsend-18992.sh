@@ -54,8 +54,8 @@ e2 crates/aibd/src/seat_input.rs \
    '    crate::seat_clear::KIND,'
 # NQ10 the status line does not take `next`
 e2 crates/aibd/src/seat_now.rs \
-   '            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea" | "next"' \
-   '            "type" | "item" | "done" | "total" | "state" | "track" | "why" | "idea"'
+   $'                | "next"\n                | "options"' \
+   $'                | "options"'
 # NQ11–NQ14 (aeb5c REVIEW-nextsend-a65e23253d M1 L1 N3)
 # NQ11 a user folder page (it holds the hash: {len, sha256}) sends
 e2 crates/aibd/src/seat_next_send.rs \

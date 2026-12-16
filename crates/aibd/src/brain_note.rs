@@ -305,9 +305,26 @@ mod fsops {
     use std::os::fd::OwnedFd;
     use std::path::Path;
 
+    /// The library's root itself, opened without following a link at its last step and owned
+    /// by this user (afb95 REVIEW-r41-code M1: the root looked at by `library()` could be made
+    /// a link before it is opened here).
+    fn open_root(root: &Path) -> Result<OwnedFd, &'static str> {
+        let flags = OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_RDONLY | OFlag::O_CLOEXEC;
+        let d = match nix::fcntl::open(root, flags, nix::sys::stat::Mode::empty()) {
+            Ok(d) => d,
+            Err(Errno::ENOENT) => return Err("brain_root_missing"),
+            Err(_) => return Err("brain_path_unsafe"),
+        };
+        let st = nix::sys::stat::fstat(&d).map_err(|_| "brain_path_unsafe")?;
+        if st.st_uid != nix::unistd::geteuid().as_raw() {
+            return Err("brain_path_unsafe");
+        }
+        Ok(d)
+    }
+
     /// `root`, then every piece of `rel` as a folder, following no link; made when `make`.
     fn walk(root: &Path, rel: &[&str], make: bool) -> Result<OwnedFd, &'static str> {
-        let mut d = at::open_dir(root).map_err(|_| "brain_root_missing")?;
+        let mut d = open_root(root)?;
         for p in rel {
             d = at::dir(&d, p, make).map_err(|e| {
                 if e.raw_os_error() == Some(Errno::ENOENT as i32) {
@@ -657,7 +674,7 @@ fn home_dir() -> Option<PathBuf> {
 /// The real paths a brain must not overlap (M1 b): aibd's data folder, every persona card's
 /// folder, every seat's folder, every registered repo. A card list that cannot be read is no
 /// answer (`brain_protected_unknown`): nothing is written.
-fn protected_paths(st: &AppState) -> Result<Vec<PathBuf>, &'static str> {
+pub(crate) fn protected_paths(st: &AppState) -> Result<Vec<PathBuf>, &'static str> {
     let data = crate::registry::data_of(st);
     let mut out = vec![data.clone()];
     let cards = crate::personas::CardsFile {
@@ -1381,6 +1398,31 @@ mod tests {
             0,
             "reason: wrote_through_link"
         );
+    }
+
+    /// BR14 (afb95 REVIEW-r41-code M1): the library's root made a link (after it was looked at)
+    /// is not written through: the note is refused and the folder it points at gets nothing.
+    #[cfg(unix)]
+    #[test]
+    fn the_library_root_made_a_link_is_not_written_through() {
+        let (d, root) = brain();
+        let link = d.path().join("Vault");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        assert_eq!(
+            write_new(&link, "fld_a", "2026-11", "n.md", b"x"),
+            Err("brain_path_unsafe"),
+            "reason: root_link_followed"
+        );
+        assert_eq!(
+            std::fs::read_dir(root.join("fld_a")).unwrap().count(),
+            0,
+            "reason: root_link_followed"
+        );
+        assert_eq!(
+            write_new(&d.path().join("none"), "fld_a", "2026-11", "n.md", b"x"),
+            Err("brain_root_missing")
+        );
+        assert_eq!(write_new(&root, "fld_a", "2026-11", "n.md", b"x"), Ok(true));
     }
 
     /// ebab8 11-25 19:25: a link or a junction is refused, a pinned / downloaded OneDrive

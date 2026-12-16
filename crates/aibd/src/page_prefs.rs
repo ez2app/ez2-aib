@@ -38,8 +38,36 @@ pub const HOSTBAR: &str = "hostbar";
 /// The custom slots of 「AI 在做什麼」 (DESIGN-r40-ai-slots, 9ad07 / 39ac5 12-16):
 /// `{slots, order, home}`.
 pub const AI_SLOTS: &str = "ai_slots";
+/// Each seat's colour (9ad07 / b58db 12-16, ledger #1 "seat colours never collide"):
+/// `{"<seat code>": 0..=11}`, at most [`HOMES_MAX`] seats.
+pub const SEAT_COLORS: &str = "seat_colors";
+/// The page's language (39ac5 / 9ad07 r41: the picker sets `<html lang>` of every frame, kept
+/// here, not in the browser): `{v, add}`; `v` one of [`LANGS`] or `x:<a language's name>`,
+/// `add` the AI-translated languages `[{n, st, by?}]` ([`lang_ok`]).
+pub const LANG: &str = "lang";
+/// The languages the page itself speaks, and `auto` (the browser's).
+pub const LANGS: [&str; 5] = ["auto", "zh-TW", "en", "ja", "ko"];
+/// `lang.v` at most, in bytes.
+pub const LANG_V_MAX: usize = 64;
+/// `lang.add` entries at most.
+pub const LANG_ADD_MAX: usize = 32;
+/// A language's name at most, in characters (code points).
+pub const LANG_NAME_MAX: usize = 40;
+/// `lang.add[].by` at most, in bytes.
+pub const LANG_BY_MAX: usize = 16;
 /// The names this version keeps.
-pub const NAMES: [&str; 6] = [PINS_AI, PINS_PROJECT, CHATBAR, WX, HOSTBAR, AI_SLOTS];
+pub const NAMES: [&str; 8] = [
+    PINS_AI,
+    PINS_PROJECT,
+    CHATBAR,
+    WX,
+    HOSTBAR,
+    AI_SLOTS,
+    SEAT_COLORS,
+    LANG,
+];
+/// The colours a seat may take: `0..=COLORS_LAST`.
+pub const COLORS_LAST: u64 = 11;
 /// Custom slots at most (§1).
 pub const SLOTS_MAX: usize = 12;
 /// A slot's name at most, in characters (§1).
@@ -187,6 +215,8 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         WX => wx_ok(value),
         HOSTBAR => hostbar_ok(value),
         AI_SLOTS => ai_slots_ok(value),
+        SEAT_COLORS => seat_colors_ok(value),
+        LANG => lang_ok(value),
         PINS_AI | PINS_PROJECT => pins_ok(value),
         _ => Err(bad("no such preference")),
     };
@@ -284,6 +314,99 @@ fn hostbar_ok(v: &Value) -> Result<(), Refused> {
     }
     if !matches!(o["style"].as_str(), Some("v" | "h")) {
         return Err(bad("style is v or h"));
+    }
+    Ok(())
+}
+
+/// A seat's code as the page shows it (`@9ad07`, without the `@`): 5 of `0-9 a-f`.
+fn seat_code_ok(s: &str) -> bool {
+    s.len() == 5
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// `seat_colors`: `{"<seat code>": 0..=11}`, at most [`HOMES_MAX`] seats.
+fn seat_colors_ok(v: &Value) -> Result<(), Refused> {
+    let o = v
+        .as_object()
+        .ok_or_else(|| bad("value is {\"<seat code>\": 0..11}"))?;
+    if o.len() > HOMES_MAX {
+        return Err(bad(format!("at most {HOMES_MAX} seats")));
+    }
+    for (k, c) in o {
+        if !seat_code_ok(k) {
+            return Err(bad("a key is a seat's 5-character code (0-9 a-f)"));
+        }
+        if !c.as_u64().is_some_and(|c| c <= COLORS_LAST) {
+            return Err(bad(format!("a colour is a whole number 0..{COLORS_LAST}")));
+        }
+    }
+    Ok(())
+}
+
+/// A language's name: 1 to [`LANG_NAME_MAX`] characters, trimmed already, none a character
+/// a page or window would drop or hide ([`aib_approve::text::is_bad_char`]).
+fn lang_name_ok(n: &str) -> bool {
+    (1..=LANG_NAME_MAX).contains(&n.chars().count())
+        && n.trim() == n
+        && !n.chars().any(aib_approve::text::is_bad_char)
+}
+
+/// `lang`: `{v, add}`. `v`: one of [`LANGS`], or `x:` and a language's name
+/// ([`lang_name_ok`]), at most [`LANG_V_MAX`] bytes. `add`: at most [`LANG_ADD_MAX`] of
+/// `{n, st, by?}`, `n` a language's name (none twice), `st` `none` / `draft` / `on`, `by` 1 to
+/// [`LANG_BY_MAX`] of `0-9 a-z` when there.
+fn lang_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["v", "add"])?;
+    let lang = o["v"].as_str().unwrap_or_default();
+    let named = lang.strip_prefix("x:").is_some_and(lang_name_ok);
+    if lang.len() > LANG_V_MAX || !(LANGS.contains(&lang) || named) {
+        return Err(bad(format!(
+            "v is one of {} or x:<a language's name>",
+            LANGS.join(" ")
+        )));
+    }
+    let list = o["add"].as_array().ok_or_else(|| bad("add is a list"))?;
+    if list.len() > LANG_ADD_MAX {
+        return Err(bad(format!("at most {LANG_ADD_MAX} in add")));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for a in list {
+        let e = a
+            .as_object()
+            .ok_or_else(|| bad("an entry of add is {n, st, by?}"))?;
+        if !e.keys().all(|k| matches!(k.as_str(), "n" | "st" | "by")) {
+            return Err(bad("an entry of add has n, st and by only"));
+        }
+        let n = e
+            .get("n")
+            .and_then(Value::as_str)
+            .filter(|n| lang_name_ok(n));
+        let Some(n) = n else {
+            return Err(bad(format!(
+                "n is a language's name, 1-{LANG_NAME_MAX} characters"
+            )));
+        };
+        if !seen.insert(n) {
+            return Err(bad("a language is listed once"));
+        }
+        if !matches!(
+            e.get("st").and_then(Value::as_str),
+            Some("none" | "draft" | "on")
+        ) {
+            return Err(bad("st is none, draft or on"));
+        }
+        let by_ok = match e.get("by") {
+            None => true,
+            Some(b) => b.as_str().is_some_and(|b| {
+                (1..=LANG_BY_MAX).contains(&b.len())
+                    && b.bytes()
+                        .all(|c| c.is_ascii_digit() || c.is_ascii_lowercase())
+            }),
+        };
+        if !by_ok {
+            return Err(bad(format!("by is 1-{LANG_BY_MAX} of 0-9 a-z")));
+        }
     }
     Ok(())
 }
@@ -588,6 +711,138 @@ mod tests {
                 "reason: bad_shape_taken {name} {value} {r:?}"
             );
         }
+    }
+
+    /// 9ad07 / b58db 12-16 (ledger #1): seat_colors is `{"<5 of 0-9 a-f>": 0..=11}`, at most
+    /// HOMES_MAX seats; nothing else. Never set: `{}` at revision 0.
+    #[test]
+    fn the_seat_colours_take_their_shape_only() {
+        let many = |n: usize| -> Value {
+            (0..n)
+                .map(|i| (format!("{i:05x}"), json!(i % 12)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        for value in [
+            json!({}),
+            json!({"9ad07": 0, "18992": 11, "afb95": 5}),
+            many(HOMES_MAX),
+        ] {
+            assert!(
+                parse_set(&ask(SEAT_COLORS, 0, value.clone())).is_ok(),
+                "reason: good_refused {value}"
+            );
+        }
+        for (why, value) in [
+            ("six", json!({"9ad07a": 1})),
+            ("four", json!({"9ad0": 1})),
+            ("upper", json!({"9AD07": 1})),
+            ("not_hex", json!({"9ag07": 1})),
+            ("twelve", json!({"9ad07": 12})),
+            ("negative", json!({"9ad07": -1})),
+            ("fraction", json!({"9ad07": 1.5})),
+            ("text", json!({"9ad07": "1"})),
+            ("null", json!({"9ad07": null})),
+            ("list", json!([1, 2])),
+            ("over", many(HOMES_MAX + 1)),
+        ] {
+            let r = parse_set(&ask(SEAT_COLORS, 0, value));
+            assert!(
+                matches!(&r, Err(Refused(400, "invalid_request", _))),
+                "reason: bad_colours_taken {why} {r:?}"
+            );
+        }
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(get(d.path(), SEAT_COLORS).unwrap(), (json!({}), 0));
+    }
+
+    /// 39ac5 / 9ad07 r41: lang is `{v, add}` only, in the limits sent to the page. Never set:
+    /// `{}` at revision 0 (the page moves its browser's old choice in once).
+    #[test]
+    fn the_page_language_takes_its_shape_only() {
+        let lang = |v: &str, add: Value| json!({"v": v, "add": add});
+        let one = |n: &str, st: &str| json!({"n": n, "st": st});
+        let full: Vec<Value> = (0..LANG_ADD_MAX)
+            .map(|i| one(&format!("語{i}"), "on"))
+            .collect();
+        let over: Vec<Value> = (0..=LANG_ADD_MAX)
+            .map(|i| one(&format!("語{i}"), "on"))
+            .collect();
+        for value in [
+            lang("auto", json!([])),
+            lang("zh-TW", json!([])),
+            lang("ko", json!([one("Français", "draft")])),
+            lang(
+                "x:Tiếng Việt",
+                json!([{"n": "Tiếng Việt", "st": "on", "by": "18992"}]),
+            ),
+            lang(&format!("x:{}", "a".repeat(LANG_NAME_MAX)), json!([])),
+            lang(&format!("x:{}", "語".repeat(20)), json!([])),
+            lang("en", json!(full)),
+        ] {
+            assert!(
+                parse_set(&ask(LANG, 0, value.clone())).is_ok(),
+                "reason: good_refused {value}"
+            );
+        }
+        for (why, value) in [
+            ("unknown_v", lang("fr", json!([]))),
+            ("case", lang("zh-tw", json!([]))),
+            ("empty_x", lang("x:", json!([]))),
+            (
+                "long_x",
+                lang(&format!("x:{}", "語".repeat(LANG_NAME_MAX + 1)), json!([])),
+            ),
+            ("bidi_x", lang("x:a\u{202e}b", json!([]))),
+            // 21 characters (a name), 65 bytes: over v's bytes
+            (
+                "v_bytes",
+                lang(&format!("x:{}", "語".repeat(21)), json!([])),
+            ),
+            ("v_number", json!({"v": 1, "add": []})),
+            ("no_add", json!({"v": "en"})),
+            ("more", json!({"v": "en", "add": [], "x": 1})),
+            ("add_text", lang("en", json!("fr"))),
+            ("over", lang("en", json!(over))),
+            (
+                "twice",
+                lang(
+                    "en",
+                    json!([one("Français", "on"), one("Français", "draft")]),
+                ),
+            ),
+            ("st", lang("en", json!([one("Français", "done")]))),
+            ("blank_n", lang("en", json!([one("", "on")]))),
+            ("spaced_n", lang("en", json!([one(" Français", "on")]))),
+            ("ctrl_n", lang("en", json!([one("Fr\u{7}", "on")]))),
+            (
+                "long_n",
+                lang("en", json!([one(&"語".repeat(LANG_NAME_MAX + 1), "on")])),
+            ),
+            (
+                "by_upper",
+                lang("en", json!([{"n": "Français", "st": "on", "by": "AB"}])),
+            ),
+            (
+                "by_long",
+                lang(
+                    "en",
+                    json!([{"n": "Français", "st": "on", "by": "a".repeat(LANG_BY_MAX + 1)}]),
+                ),
+            ),
+            (
+                "entry_more",
+                lang("en", json!([{"n": "Français", "st": "on", "at": 1}])),
+            ),
+        ] {
+            let r = parse_set(&ask(LANG, 0, value));
+            assert!(
+                matches!(&r, Err(Refused(400, "invalid_request", _))),
+                "reason: bad_lang_taken {why} {r:?}"
+            );
+        }
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(get(d.path(), LANG).unwrap(), (json!({}), 0));
     }
 
     /// 39ac5 / 9ad07 12-16: ai_slots takes its shape only.

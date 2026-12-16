@@ -434,6 +434,50 @@ fn a_seats_model_is_changed_pinned_and_journaled() {
 }
 
 #[test]
+fn a_seats_mode_is_changed_only_from_the_mode_it_has() {
+    // r41 perm.switch (9ad07 12-16): seat_meta.mode written for the seat's next start, only
+    // when nothing changed it meanwhile; one seat.mode_set event
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    open_with_meta(
+        &s,
+        "seat_a",
+        "2026-11-13T00:00:01.000Z",
+        meta("seat_a", Some("r1")),
+    )
+    .unwrap();
+    let was = s.seat_meta("seat_a").unwrap().unwrap().mode.unwrap();
+    let to = if was == "work" { "safe" } else { "work" };
+    assert!(
+        !s.set_mode("seat_a", to, "dgrs-not-it", "ev_d0", "t")
+            .unwrap(),
+        "reason: mode_set_over_another"
+    );
+    assert_eq!(
+        s.seat_meta("seat_a").unwrap().unwrap().mode.as_deref(),
+        Some(was.as_str())
+    );
+    assert!(s
+        .set_mode("seat_a", to, &was, "ev_d1", "2026-11-13T00:00:02.000Z")
+        .unwrap());
+    let m = s.seat_meta("seat_a").unwrap().unwrap();
+    assert_eq!(m.mode.as_deref(), Some(to), "reason: mode_not_set");
+    assert_eq!(
+        m.resume_id.as_deref(),
+        Some("r1"),
+        "reason: conversation_lost"
+    );
+    assert!(
+        !s.set_mode("nope", to, &was, "ev_d2", "t").unwrap(),
+        "reason: unknown_seat_set"
+    );
+    assert!(
+        s.set_mode("seat_a", "", to, "ev_d3", "t").is_err(),
+        "reason: empty_mode_set"
+    );
+}
+
+#[test]
 fn mg17_a_seat_switches_its_persona_and_brain_at_open_and_says_so() {
     // §8 8b-2 (6770f): what a merge set for the seat's next open is written when it opens
     let dir = tempfile::tempdir().unwrap();

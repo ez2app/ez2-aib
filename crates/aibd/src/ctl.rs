@@ -1466,13 +1466,13 @@ fn mcp_base_tools() -> Value {
         },
         {
             "name": "thread_react",
-            "description": "Put an emoji on a post of a thread you are a member of, or take it back (on: false). It calls no one and is not a post: nobody is woken by it. Only the eight emoji of the page's menu: 👍 ❤️ 😂 😮 😢 🙏 🎉 🤔.",
+            "description": "Put an emoji on a post of a thread you are a member of, or take it back (on: false). It calls no one and is not a post: nobody is woken by it. Only the eight emoji of the page's menu: 👍 ❤️ 😂 😮 😢 🙏 🎉 🤔, or agree (認同, never on your own post).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "thread_id": {"type": "string", "description": "t_… the thread"},
                     "message_id": {"type": "string", "description": "q_… a post of that thread"},
-                    "emoji": {"type": "string", "enum": aibd::threads::REACT_EMOJI},
+                    "emoji": {"type": "string", "enum": aibd::threads::react_kinds()},
                     "on": {"type": "boolean", "description": "false takes it back; left out is true"},
                 },
                 "required": ["thread_id", "message_id", "emoji"],
@@ -1566,7 +1566,7 @@ fn mcp_base_tools() -> Value {
         },
         {
             "name": "seat_now",
-            "description": "Set your own status line, as `aib now` does: what you are doing, steps done of total, and state busy / reply (waiting for another seat) / decide (waiting for the person: only when you cannot go on without the answer AND it is about spending money, deleting, anything sent outside, a fingerprint, something that cannot be undone, or the direction of the work; never for ordinary discussion, asking for an opinion or reporting progress) / clear (nothing on hand, or only waiting for the person's next message in the conversation; clear removes the line, so when you are halfway first write where you are and your next step in the conversation or a handoff). When you hand the turn back (reply / decide / done = total) give track, why and idea too.",
+            "description": "Set your own status line, as `aib now` does: what you are doing, steps done of total, and state busy / reply (waiting for another seat) / decide (waiting for the person: only when you cannot go on without the answer AND it is about spending money, deleting, anything sent outside, a fingerprint, something that cannot be undone, or the direction of the work; never for ordinary discussion, asking for an opinion or reporting progress) / clear (nothing on hand, or only waiting for the person's next message in the conversation; clear removes the line, so when you are halfway first write where you are and your next step in the conversation or a handoff). When you hand the turn back (reply / decide / done = total) give track, why and idea too. With state=decide give options: the person's page draws them as buttons.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1578,6 +1578,7 @@ fn mcp_base_tools() -> Value {
                     "why": {"type": "string"},
                     "idea": {"type": "string"},
                     "next": {"type": "string", "description": "your own next step, one line, at most 300 characters: when you hand the turn back, the person's page may send it back to you after 15 s; never a step for the person (those are refused)"},
+                    "options": {"type": "array", "minItems": 2, "maxItems": 6, "items": {"type": "string", "maxLength": 40}, "description": "state=decide only: 2-6 short answers (each at most 40 characters, one line, none twice) the person's page draws as buttons"},
                 },
                 "required": ["item", "done", "total", "state"],
                 "additionalProperties": false,
@@ -2326,7 +2327,7 @@ fn seat_now_all(c: &Client) -> Result<String, String> {
 fn seat_now_set(c: &Client, args: &Value) -> Result<String, String> {
     let mut body = json!({"type": aibd::seat_now::KIND});
     for k in [
-        "item", "done", "total", "state", "track", "why", "idea", "next",
+        "item", "done", "total", "state", "track", "why", "idea", "next", "options",
     ] {
         if !args[k].is_null() {
             body[k] = args[k].clone();
@@ -4966,7 +4967,7 @@ mod tests {
         let input = concat!(
             r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"plan_note","arguments":{"id":"N-webonly-c12","fact":"收據綠"}}}"#,
             "\n",
-            r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"seat_now","arguments":{"item":"審 c12","done":1,"total":3,"state":"busy","seat":"seat_other"}}}"#,
+            r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"seat_now","arguments":{"item":"審 c12","done":1,"total":3,"state":"decide","options":["甲","乙"],"seat":"seat_other"}}}"#,
             "\n",
         );
         mcp(&c, &mut input.as_bytes(), &mut out).unwrap();
@@ -4994,7 +4995,12 @@ mod tests {
         let now = body_of(&req[1]);
         assert_eq!(now["type"], "seat_now");
         assert_eq!(now["item"], "審 c12");
-        assert_eq!(now["state"], "busy");
+        assert_eq!(now["state"], "decide");
+        assert_eq!(
+            now["options"],
+            serde_json::json!(["甲", "乙"]),
+            "reason: options_not_sent"
+        );
         assert!(now.get("seat").is_none(), "reason: now_names_a_seat");
         for r in &req {
             assert!(

@@ -176,6 +176,10 @@ pub fn view_with(
         "model_pinned": m.map(|m| m.model_pinned),
         "cabin": m.and_then(|m| m.cabin.as_ref()),
         "axis_id": m.and_then(|m| m.axis_id.as_ref()),
+        // r41 #10A (39ac5 / 9ad07 12-17): the project it was opened from (seat_meta), so a
+        // reloaded page keeps it. afb95 N7: shown to the same pages the project API shows
+        // uid / title to; if that API is ever limited to the owner's page, limit this too
+        "project_uid": m.and_then(|m| m.project_uid.as_ref()),
         "display": display(s, m, card.map(|c| c.name.as_str()), dup.unwrap_or(false)),
         // filled by the list (`read_all`) for a seat waiting for a slot; null here, so a
         // created seat reads back the same (seats.rs:148 was red on the full head)

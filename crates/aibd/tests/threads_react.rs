@@ -375,3 +375,96 @@ async fn a_readers_time_is_when_it_first_read_up_to_the_post() {
     );
     d.shutdown().await;
 }
+
+/// b58db r41 (Andy 02:4x): 認同 is its own reaction, `agree`: put and taken back as the emoji
+/// are, shown in rx; never on one's own post (the person's or a seat's); the version names it.
+#[tokio::test(flavor = "multi_thread")]
+async fn agree_is_someone_elses_and_named_in_the_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
+    let (b, _) = d.open("safe", &seat_dir(dir.path(), "b")).await;
+    let cred = d.page(true).await;
+    let r = act(
+        &d,
+        &cred,
+        json!({"type": "thread_open", "title": "認同",
+               "members": [{"seat": a, "role": "observer"}, {"seat": b, "role": "observer"}]}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let t = r.json["thread"]["thread_id"].as_str().unwrap().to_string();
+    let r = act(
+        &d,
+        &cred,
+        json!({"type": "thread_send", "thread_id": t, "body": "同意嗎", "to": [a]}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let mine = r.json["post"]["message_id"].as_str().unwrap().to_string();
+    let ta = aibd::seat_token::tokens().issue(&a).unwrap();
+    let tb = aibd::seat_token::tokens().issue(&b).unwrap();
+    let r = act(
+        &d,
+        &ta,
+        json!({"type": "thread_send", "thread_id": t, "body": "我覺得可以"}),
+    )
+    .await;
+    assert_eq!(r.code, 201, "{}", r.body);
+    let theirs = r.json["post"]["message_id"].as_str().unwrap().to_string();
+
+    // one's own post: refused, the person's and a seat's
+    let r = act(&d, &cred, react(&t, &mine, "agree", true)).await;
+    assert_eq!(r.code, 400, "reason: own_agree_taken {}", r.body);
+    assert_eq!(r.json["code"], "agree_own_post", "{}", r.body);
+    let r = act(&d, &ta, react(&t, &theirs, "agree", true)).await;
+    assert_eq!(r.code, 400, "reason: own_agree_taken {}", r.body);
+    assert_eq!(r.json["code"], "agree_own_post", "{}", r.body);
+    // someone else's: put, shown, taken back
+    let r = act(&d, &cred, react(&t, &theirs, "agree", true)).await;
+    assert_eq!(r.code, 200, "reason: agree_refused {}", r.body);
+    let r = act(&d, &tb, react(&t, &theirs, "agree", true)).await;
+    assert_eq!(r.code, 200, "reason: agree_refused {}", r.body);
+    let r = act(&d, &ta, react(&t, &mine, "agree", true)).await;
+    assert_eq!(r.code, 200, "reason: agree_refused {}", r.body);
+    let after = posts(&d, &cred, &t).await;
+    let by_of = |id: &str| -> Vec<String> {
+        rx_of(&after, id)
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x["emoji"] == "agree")
+            .map(|x| x["by"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let on_theirs = by_of(&theirs);
+    assert_eq!(on_theirs.len(), 2, "reason: agree_count {on_theirs:?}");
+    assert!(on_theirs.contains(&format!("seat:{b}")));
+    assert!(on_theirs.iter().any(|x| x.starts_with("human:")));
+    assert_eq!(by_of(&mine), [format!("seat:{a}")]);
+    let r = act(&d, &tb, react(&t, &theirs, "agree", false)).await;
+    assert_eq!(r.json["changed"], true, "{}", r.body);
+    // the word as written only
+    for bad in ["Agree", "認同", "agree "] {
+        let r = act(&d, &tb, react(&t, &theirs, bad, true)).await;
+        assert_eq!(
+            r.json["code"], "emoji_not_allowed",
+            "reason: {bad:?} {}",
+            r.body
+        );
+    }
+    let v = d.call("GET", "/api/v1/version", None, None).await;
+    let kinds = v.json["capabilities"]["thread_react"].as_array().unwrap();
+    assert_eq!(kinds.len(), 9, "{}", v.body);
+    assert_eq!(kinds[8], "agree", "reason: agree_not_named {}", v.body);
+    assert!(
+        v.json["capabilities"]["prefs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n == "lang"),
+        "{}",
+        v.body
+    );
+    d.shutdown().await;
+}

@@ -483,6 +483,14 @@ pub fn version_body_with(
             "reads": READS,
             // 1a93b GAP §8: the act types a confirmed page may send (crate::seat_input::PAGE_ACTS)
             "acts": crate::seat_input::page_acts(),
+            // b58db r41: what thread_react takes (the eight emoji, then "agree" for 認同); a
+            // page without "agree" here greys its 認同 button
+            "thread_react": crate::threads::react_kinds(),
+            // 39ac5 r41: the page preferences this aibd keeps (`lang` from r41)
+            "prefs": crate::page_prefs::NAMES,
+            // 9ad07 r41 (Andy 「待決裡每則都要有按鈕」): a decide line may carry options, the
+            // answers a page draws as buttons; absent on an older aibd
+            "now_options": {"min": crate::seat_now::OPTIONS_MIN, "max": crate::seat_now::OPTIONS_MAX, "chars": crate::seat_now::MAX_OPTION},
             // DESIGN-sandboxnet 16.2: per provider and mode, enforced / hint / off; the page
             // picks its network words from this, not from the platform
             "net": net_caps(std::env::consts::OS, crate::egress::PROXY_READY),
@@ -545,6 +553,8 @@ pub async fn version(State(st): State<AppState>) -> Response {
     let (used, own, seen) = got.unwrap_or_default();
     crate::model_list::add_to(&mut body, &crate::default_model::now(), &used, &own);
     crate::model_seen::add_to(&mut body, &seen);
+    // r41 (9ad07 12-16): model_id / version_label / alias / latest, and what 預設 runs as
+    crate::model_catalog::add_to(&mut body, &seen);
     // agy is asked for its models off this request; the page hears when they changed
     let agy_open = body["capabilities"]["providers"]
         .as_array()

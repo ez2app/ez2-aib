@@ -348,6 +348,13 @@ pub static SEAT_SKILLS_WAIT: Timer = Timer::operation(
     "only while a claude seat's first text waits for the answer to aibd's initialize (its skill list, DESIGN-seat-skills-18992-1215): woken by the answer, give up 3 s after the session started and write the text all the same",
 );
 
+pub static BRAIN_LIB_SCAN_WAIT: Timer = Timer::operation(
+    "brain_lib.scan_wait",
+    secs(20),
+    secs(20),
+    "only while the page asks for a second-brain library scan's progress (brain_lib_scan_state, r41 #13): one long wait, woken by the scan's next step or its end, at most 20 s; no page asking, no wait",
+);
+
 /// One machine's probe for GET /api/v1/hosts: at the limit its ssh is killed.
 pub static HOSTS_PROBE_WAIT: Timer = Timer::operation(
     "hosts.probe_wait",
@@ -766,6 +773,7 @@ pub static ALL: &[&Timer] = &[
     &DRIVE_ACT_OUT_WAIT,
     &SEAT_INPUT_WRITE_WAIT,
     &SEAT_SKILLS_WAIT,
+    &BRAIN_LIB_SCAN_WAIT,
     &HOSTS_PROBE_WAIT,
     &HOST_SAMPLE_WAIT,
     &HOST_SAMPLE_CONFIG_WAIT,

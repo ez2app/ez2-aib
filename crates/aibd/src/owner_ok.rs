@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 66] = [
+pub const ACTIONS: [(&str, &str); 68] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::rules::OP, "改 AI 資源規矩"),
@@ -187,6 +187,8 @@ pub const ACTIONS: [(&str, &str); 66] = [
         crate::perm_apply::OP_APPLY,
         "對開著的席套用權限模板(多開項目)",
     ),
+    (crate::perm_switch::OP, "調高一席的權限(重開後生效)"),
+    (crate::brain_lib::OP_SET, "換第二大腦庫"),
     (crate::persona_edit::OP_SET, "改人格卡的段落"),
     // Skill 分頁 (DESIGN-skill-manage-ebab8-1127 r1)
     (crate::skills_page::OP_SAVE, "寫技能(所有 AI 會照做的指令)"),
@@ -1056,6 +1058,10 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::perm_tpl::OP, Idle::Unaudited),
     (crate::perm_apply::OP_OPEN, Idle::Unaudited),
     (crate::perm_apply::OP_APPLY, Idle::Checked),
+    // unchanged is answered before the ask (perm_switch::act)
+    (crate::perm_switch::OP, Idle::Checked),
+    // the same library again, or no row to clear: the status before any ask
+    (crate::brain_lib::OP_SET, Idle::Checked),
     (crate::persona_propose::OP_WRITE_BACK, Idle::Unaudited),
     // AUDIT #1 (c2f0b 11-28)
     (crate::skills_page::OP_SAVE, Idle::Checked),
@@ -1204,6 +1210,10 @@ pub const WIRED: &[&str] = &[
     crate::perm_tpl::OP,
     crate::perm_apply::OP_OPEN,
     crate::perm_apply::OP_APPLY,
+    // r41 perm.switch: a seat's switches raised (a higher mode or an item turned on)
+    crate::perm_switch::OP,
+    // r41 #13 aib-brain-lib: the second-brain library set, made or back to the default
+    crate::brain_lib::OP_SET,
     // a seat's proposal written back to its persona card (S2-2 part 2; DECISION 第十六節 short
     // window: name, lines added / removed, matching code — the whole text on the page card)
     crate::persona_propose::OP_WRITE_BACK,
@@ -1650,6 +1660,11 @@ pub fn state(ticket: &str, by: &str) -> State {
         Some(o) => o.state(ticket, by),
         None => State::Unavailable(UNAVAILABLE),
     }
+}
+
+/// [`Owner::expires_at`] of this aibd's owner.
+pub fn expires_at(ticket: &str, by: Option<&str>) -> Option<u64> {
+    OWNER.get().and_then(|o| o.expires_at(ticket, by))
 }
 
 /// The bytes the key signs for one ticket.
@@ -2227,6 +2242,17 @@ impl Owner {
         Some(ticket)
     }
 
+    /// When a live ticket ends, unix seconds (39ac5 r41: the page counts down to the ticket's
+    /// own end, a batch's +600 too); none once used, expired or not there. `by`: only the
+    /// page that holds it (`None`: whoever was just handed it, as a 202 body says).
+    pub fn expires_at(&self, ticket: &str, by: Option<&str>) -> Option<u64> {
+        let now = (self.clock)();
+        self.slots()
+            .get(ticket)
+            .filter(|v| by.is_none_or(|b| v.by == b) && !v.rec.used && now < v.rec.expires_at)
+            .map(|v| v.rec.expires_at)
+    }
+
     pub fn state(&self, ticket: &str, by: &str) -> State {
         let now = (self.clock)();
         match self.slots().get(ticket) {
@@ -2415,6 +2441,10 @@ pub async fn ticket_state(
     };
     let by = format!("page:{by}");
     let mut v = state_word(&state(&id, &by));
+    // 39ac5 r41: the ticket's own end while it lives (unix seconds)
+    if let Some(e) = expires_at(&id, Some(&by)) {
+        v["expires_at"] = serde_json::json!(e);
+    }
     // 指紋批次簽: each item's end, in the page's order (r4 §2b)
     if let Some(items) = crate::owner_batch::items_of(&id, &by) {
         v["items"] = items;
@@ -2498,6 +2528,17 @@ pub fn can_sign() -> bool {
 /// Without the switch or a key: never.
 pub fn verify(msg: &[u8], sig: &[u8]) -> bool {
     OWNER.get().is_some_and(|o| o.verify(msg, sig))
+}
+
+/// The SHA-256 (hex) of the public key this aibd signs with now: the one it checked at start
+/// and keeps in memory (never the pin file read again; afb95 #13 appendix 2). The aib-brain-lib
+/// row names it, so a row signed on another machine or with a key since replaced is not this
+/// one's. Without the switch or a key: none.
+pub fn key_sha() -> Option<String> {
+    OWNER
+        .get()
+        .and_then(|o| o.presence.public())
+        .map(|p| params_sha256(&p))
 }
 
 /// [`approved_for`]'s comparison on a record already read.
@@ -3633,6 +3674,37 @@ mod tests {
             Asked::Ticket(t) => t,
             other => panic!("reason: no_ticket {other:?}"),
         }
+    }
+
+    /// 39ac5 r41: a live ticket says when it ends (its own end: asked at 1000, 1000 +
+    /// TICKET_SECS), to the page holding it only; nothing once used or past.
+    #[test]
+    fn a_ticket_says_when_it_ends() {
+        let _clock = clock();
+        let o = owner(Ok(()));
+        let x = reg();
+        let t = ticket(o.ask(&x, inline));
+        assert_eq!(
+            o.expires_at(&t, None),
+            Some(1000 + TICKET_SECS),
+            "reason: end_unsaid"
+        );
+        assert_eq!(o.expires_at(&t, Some(&x.by)), Some(1000 + TICKET_SECS));
+        assert_eq!(
+            o.expires_at(&t, Some("page:0000000000000000")),
+            None,
+            "reason: end_told_to_another_page"
+        );
+        assert_eq!(o.expires_at("ot_none", None), None);
+        assert!(o.approved_for(&t, &x));
+        assert_eq!(o.expires_at(&t, None), None, "reason: used_ticket_end_said");
+        let t2 = ticket(o.ask(&x, inline));
+        at(1000 + TICKET_SECS);
+        assert_eq!(
+            o.expires_at(&t2, None),
+            None,
+            "reason: past_ticket_end_said"
+        );
     }
 
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<(&'static str, serde_json::Value)>>>;

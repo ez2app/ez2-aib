@@ -193,6 +193,10 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// One remote plan (blocking): the hosts file's machine named `name`.
 fn remote_plan(name: &str) -> Result<Plan, &'static str> {
+    // r41 #8: a preview connects to no host (host_sampler::hosts_for)
+    if crate::preview::is_preview() {
+        return Err("preview_no_hosts");
+    }
     let (_, cfg) = aib_lease::hosts::load_config().map_err(|_| "no_hosts_file")?;
     let h = cfg
         .into_iter()
@@ -237,7 +241,9 @@ pub async fn plan_act(st: AppState, body: Value) -> Response {
     RUNNING.store(false, Ordering::SeqCst);
     match got {
         Ok(Ok(p)) => Json(plan_json(&host, &p)).into_response(),
-        Ok(Err(why @ ("no_hosts_file" | "no_such_host"))) => refuse(StatusCode::NOT_FOUND, why),
+        Ok(Err(why @ ("no_hosts_file" | "no_such_host" | "preview_no_hosts"))) => {
+            refuse(StatusCode::NOT_FOUND, why)
+        }
         Ok(Err(why)) => {
             let mut v = json!({"done": false, "dry": true, "host": host, "why": why});
             v["request_id"] = json!(crate::guard::request_id());
