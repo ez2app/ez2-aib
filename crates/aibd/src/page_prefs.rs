@@ -38,8 +38,21 @@ pub const HOSTBAR: &str = "hostbar";
 /// The custom slots of 「AI 在做什麼」 (DESIGN-r40-ai-slots, 9ad07 / 39ac5 12-16):
 /// `{slots, order, home}`.
 pub const AI_SLOTS: &str = "ai_slots";
+/// Each seat's colour (9ad07 / b58db 12-16, ledger #1 "seat colours never collide"):
+/// `{"<seat code>": 0..=11}`, at most [`HOMES_MAX`] seats.
+pub const SEAT_COLORS: &str = "seat_colors";
 /// The names this version keeps.
-pub const NAMES: [&str; 6] = [PINS_AI, PINS_PROJECT, CHATBAR, WX, HOSTBAR, AI_SLOTS];
+pub const NAMES: [&str; 7] = [
+    PINS_AI,
+    PINS_PROJECT,
+    CHATBAR,
+    WX,
+    HOSTBAR,
+    AI_SLOTS,
+    SEAT_COLORS,
+];
+/// The colours a seat may take: `0..=COLORS_LAST`.
+pub const COLORS_LAST: u64 = 11;
 /// Custom slots at most (§1).
 pub const SLOTS_MAX: usize = 12;
 /// A slot's name at most, in characters (§1).
@@ -187,6 +200,7 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         WX => wx_ok(value),
         HOSTBAR => hostbar_ok(value),
         AI_SLOTS => ai_slots_ok(value),
+        SEAT_COLORS => seat_colors_ok(value),
         PINS_AI | PINS_PROJECT => pins_ok(value),
         _ => Err(bad("no such preference")),
     };
@@ -284,6 +298,32 @@ fn hostbar_ok(v: &Value) -> Result<(), Refused> {
     }
     if !matches!(o["style"].as_str(), Some("v" | "h")) {
         return Err(bad("style is v or h"));
+    }
+    Ok(())
+}
+
+/// A seat's code as the page shows it (`@9ad07`, without the `@`): 5 of `0-9 a-f`.
+fn seat_code_ok(s: &str) -> bool {
+    s.len() == 5
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// `seat_colors`: `{"<seat code>": 0..=11}`, at most [`HOMES_MAX`] seats.
+fn seat_colors_ok(v: &Value) -> Result<(), Refused> {
+    let o = v
+        .as_object()
+        .ok_or_else(|| bad("value is {\"<seat code>\": 0..11}"))?;
+    if o.len() > HOMES_MAX {
+        return Err(bad(format!("at most {HOMES_MAX} seats")));
+    }
+    for (k, c) in o {
+        if !seat_code_ok(k) {
+            return Err(bad("a key is a seat's 5-character code (0-9 a-f)"));
+        }
+        if !c.as_u64().is_some_and(|c| c <= COLORS_LAST) {
+            return Err(bad(format!("a colour is a whole number 0..{COLORS_LAST}")));
+        }
     }
     Ok(())
 }
@@ -588,6 +628,49 @@ mod tests {
                 "reason: bad_shape_taken {name} {value} {r:?}"
             );
         }
+    }
+
+    /// 9ad07 / b58db 12-16 (ledger #1): seat_colors is `{"<5 of 0-9 a-f>": 0..=11}`, at most
+    /// HOMES_MAX seats; nothing else. Never set: `{}` at revision 0.
+    #[test]
+    fn the_seat_colours_take_their_shape_only() {
+        let many = |n: usize| -> Value {
+            (0..n)
+                .map(|i| (format!("{i:05x}"), json!(i % 12)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        };
+        for value in [
+            json!({}),
+            json!({"9ad07": 0, "18992": 11, "afb95": 5}),
+            many(HOMES_MAX),
+        ] {
+            assert!(
+                parse_set(&ask(SEAT_COLORS, 0, value.clone())).is_ok(),
+                "reason: good_refused {value}"
+            );
+        }
+        for (why, value) in [
+            ("six", json!({"9ad07a": 1})),
+            ("four", json!({"9ad0": 1})),
+            ("upper", json!({"9AD07": 1})),
+            ("not_hex", json!({"9ag07": 1})),
+            ("twelve", json!({"9ad07": 12})),
+            ("negative", json!({"9ad07": -1})),
+            ("fraction", json!({"9ad07": 1.5})),
+            ("text", json!({"9ad07": "1"})),
+            ("null", json!({"9ad07": null})),
+            ("list", json!([1, 2])),
+            ("over", many(HOMES_MAX + 1)),
+        ] {
+            let r = parse_set(&ask(SEAT_COLORS, 0, value));
+            assert!(
+                matches!(&r, Err(Refused(400, "invalid_request", _))),
+                "reason: bad_colours_taken {why} {r:?}"
+            );
+        }
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(get(d.path(), SEAT_COLORS).unwrap(), (json!({}), 0));
     }
 
     /// 39ac5 / 9ad07 12-16: ai_slots takes its shape only.
