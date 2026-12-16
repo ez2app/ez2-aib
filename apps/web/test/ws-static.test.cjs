@@ -2217,7 +2217,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   const a = ws.indexOf('  const NT_W = {'), end = ws.indexOf('\n', ws.indexOf('  const ntRows = '));
   const css = read('apps/web/dist/ws.css');
   const mk = () => {
-    const seats = [{ seat_id: 's1' }, { seat_id: 's2' }, { seat_id: 's3' }];
+    const seats = [{ seat_id: 's1' }, { seat_id: 's2' }, { seat_id: 's3' }, { seat_id: 's4' }, { seat_id: 's5' }];
     const box = { yield: false, hov: false, key: false, classList: { toggle: (n, v) => { box.yield = v; } }, matches: () => box.hov, querySelector: () => (box.key ? {} : null) };
     const sb = { S: { seats, dismissed: new Set(), aslots: [] }, FPC: { cur: null }, askLang: () => sb.L, L: 'zh-TW', document: { body: null, hidden: false, getElementById: () => box }, setInterval: () => 7, clearInterval: (t) => { sb.cleared = t; }, setTimeout: () => 0, Date, Math,
       lastSession: (id) => sb.se[id] || null, nowOf: (id) => sb.now[id] || null, seatShort: (s) => s.seat_id, seatName: (s) => s.seat_id, seatById: (id) => seats.find((s) => s.seat_id === id) || null, se: {}, now: {}, box };
@@ -2415,16 +2415,19 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
     ok(X.NT.items.length === 1 && X.NT.items[0].n === 3 && X.NT.items[0].left === X.NT.items[0].total, 'reason: nt_same_not_merged');
     ok(X.ntDur('短') === 6000 && X.ntDur('x'.repeat(80)) === 9000 && X.ntDur('x'.repeat(900)) === 12000, 'reason: nt_duration_out_of_range'); }
   { const c = mk(), X = c.X;
-    c.se.s1 = { state: 'running' }; c.now.s1 = { state: 'busy', item: '整理資料' }; c.se.s2 = { state: 'running' }; c.now.s2 = { state: 'busy' };
+    c.se.s1 = { state: 'running', started_at: '2026-01-01T00:00:00Z' }; c.now.s1 = { state: 'busy', item: '整理資料' }; c.se.s2 = { state: 'running', started_at: '2026-01-01T00:00:00Z' }; c.now.s2 = { state: 'busy' };
     X.ntSeats(); ok(X.NT.items.length === 0, 'reason: nt_first_read_announces');
     // 要本人決定的不進堆
     c.now.s2 = { state: 'decide', item: '要不要上線' }; X.ntSeats(); ok(X.NT.items.length === 0, 'reason: nt_decision_in_stack ' + names(X.NT.items));
-    c.now.s1 = { state: 'reply', item: '整理好三份資料' }; c.se.s3 = { state: 'running' }; X.ntSeats();
+    c.now.s1 = { state: 'reply', item: '整理好三份資料' }; c.se.s3 = { state: 'running', started_at: '2026-01-01T00:00:00Z' }; X.ntSeats();
     ok(names(X.NT.items) === '@s1 做完了,@s3 開好了' && X.NT.items[0].text === '席:整理好三份資料' && X.NT.items[0].seat === 's1', 'reason: nt_seat_open_or_done ' + names(X.NT.items));
     X.ntSeats(); ok(X.NT.items.length === 2, 'reason: nt_repeats_without_change');
     c.now.s1 = { state: 'busy' }; X.ntSeats(); c.se.s1 = { state: 'stopped' }; c.now.s1 = null; X.ntSeats(); ok(X.NT.items.length === 2, 'reason: nt_stopped_called_done ' + names(X.NT.items));
     const rows = X.ntRows(); ok(rows.length === 2 && rows.every((r) => r.lv === 6 && r.key.startsWith('nt:') && !r.answer && !r.actions) && rows[0].seat === 's3', 'reason: nt_event_rows ' + JSON.stringify(rows));
-    c.S.aslots = null; ok(X.ntRows().length === 1, 'reason: nt_open_listed_twice'); }
+    c.S.aslots = null; ok(X.ntRows().length === 1, 'reason: nt_open_listed_twice');
+    // aeb5c r5 第 3 格:42ms 就退的席跳了「開好了 / 可以開始派工」⇒ 撐過 3 秒、ended_at 還是空的才算開好
+    c.se.s4 = { state: 'running', started_at: new Date().toISOString() }; X.ntSeats(); c.se.s5 = { state: 'running', started_at: '2026-01-01T00:00:00Z', ended_at: '2026-01-01T00:00:01Z' }; X.ntSeats();
+    ok(!/@s4|@s5/.test(names(X.NT.items)), 'reason: nt_open_too_soon ' + names(X.NT.items)); }
   { const c = mk(), X = c.X;
     X.ntHosts({ hosts: [{ name: 'a', code: 'ok' }, { name: 'b', code: 'no_key' }] }); X.ntHosts({ hosts: [] }); X.ntHosts(null); ok(X.NT.items.length === 0, 'reason: nt_hosts_not_all_ok_announced');
     X.ntHosts({ hosts: [{ name: 'a', code: 'ok' }, { name: 'b', code: 'ok' }] }); ok(X.NT.items.length === 1 && X.NT.items[0].text === 'a、b', 'reason: nt_hosts_all_ok');
@@ -13669,25 +13672,47 @@ lateChecks.push((async () => {
   { const T = require(path.join(__dirname, '../dist/r40/r40-stop.js')), now = Date.parse('2026-12-16T11:00:00Z'), iso = (ms) => new Date(ms).toISOString();
     const seat = (id, o) => Object.assign({ seat_id: 'seat_' + id + '00000000000', persona: { uid: 'p' + id }, provider: 'claude', model: 'claude-opus-5-5', mode: 'dgrs', updated_at: '2026-12-16T01:00:00Z' }, o || {});
     const seats = [seat('aaaaa'), seat('bbbbb'), seat('ccccc', { state: 'ARCHIVED' }), seat('ddddd', { origin: 'legacy' }), seat('eeeee'), seat('fffff'), seat('ggggg', { mode: 'safe' }), seat('hhhhh'), seat('iiiii'), seat('jjjjj'), seat('kkkkk')];
-    const ses = (id, st, at) => ({ seat_id: 'seat_' + id + '00000000000', state: st, started_at: at, ended_at: st === 'running' ? null : at });
+    const ses = (id, st, at) => ({ seat_id: 'seat_' + id + '00000000000', state: st, started_at: at, ended_at: st === 'running' || st === 'pending' ? null : at });
     const sessions = [ses('eeeee', 'running', '2026-12-16T02:00:00Z'), ses('fffff', 'pending', '2026-12-16T02:00:00Z'), ses('aaaaa', 'exited', '2026-12-16T02:14:00Z'), ses('bbbbb', 'killed', '2026-12-16T02:10:00Z'), ses('hhhhh', 'exited', '2026-12-16T00:10:00Z')];
     const L = T.stoppedOf(seats, sessions, [{ uid: 'paaaaa', display_name: 'AIB2整合統籌' }]);
     ok(L.map((x) => x.code).join() === 'aaaaa,bbbbb,ggggg,iiiii,jjjjj,kkkkk,hhhhh' && L[0].name === 'AIB2整合統籌' && L[1].name === 'bbbbb' && L[2].mode === 'safe', 'reason: r40_stop_all_listed ' + JSON.stringify(L.map((x) => [x.code, x.name, x.at])));
-    const id = 'seat_aaaaa00000000000', t0 = now - 4000, V = (S, n) => T.verdict(S, id, t0, n || now), x = (st, o) => [Object.assign({ seat_id: id, state: st, started_at: iso(t0 + 100) }, o || {})];
+    const id = 'seat_aaaaa00000000000', t0 = now - 4000, V = (S, n) => T.verdict(S, id, t0, n || now), x = (st, o) => [Object.assign({ id: 's_new', seat_id: id, state: st, started_at: iso(t0 + 100), ended_at: st === 'running' || st === 'pending' ? null : iso(t0 + 300) }, o || {})];
     const v = [V([]), V(x('pending')), V(x('running'), t0 + 1500), V(x('running')), V(x('exited', { exit_code: 1, ended_at: iso(t0 + 300), ended_by: 'root_exit' })), V(x('failed')), V(x('exited', { ended_by: 'spawn_failed' })),
-      V([{ seat_id: id, state: 'exited', exit_code: 1, started_at: iso(t0 - 60000) }]), V(x('exited', { exit_code: 1, start_failed: { code: 'session_in_use' } }))].map((y) => y.kind + ':' + y.say);
-    ok(v.join('|') === 'wait:還沒看到它開起來|queue:排隊中:同時開著的 AI 滿了,前面有一席停下它就開始|wait:啟動中|up:開起來了|fail:開不起來:一啟動就結束了(結束碼 1)|fail:開不起來:排到了但沒能啟動|fail:開不起來:AI 程式沒能啟動|wait:還沒看到它開起來|fail:開不起來:它上一段的對話還被占著,接不回去', 'reason: r40_stop_verdict ' + v.join('|'));
+      V([{ seat_id: id, state: 'exited', exit_code: 1, started_at: iso(t0 - 60000) }]), V(x('exited', { exit_code: 1, start_failed: { code: 'session_in_use' } })),
+      // 18992 12-16:秒退的那段 state = stop_unconfirmed、ended_at 有值 ⇒ 開不起來;看 seat_restart 回的 session_id;跑超過 10 秒才停 = 跑了一下就停了
+      V(x('stop_unconfirmed', { ended_by: 'root_exit', exit_code: 1 })), T.verdict(x('running').concat([{ id: 's_mine', seat_id: id, state: 'stop_unconfirmed', started_at: iso(t0 + 50), ended_at: iso(t0 + 90), exit_code: 1 }]), id, t0, now, 's_mine'),
+      V(x('exited', { exit_code: 1, ended_at: iso(t0 + 20000) }))].map((y) => y.kind + ':' + y.say);
+    ok(v.join('|') === 'wait:還沒看到它開起來|queue:排隊中:同時開著的 AI 滿了,前面有一席停下它就開始|wait:啟動中|up:開起來了|fail:開不起來:一啟動就結束了(結束碼 1)|fail:開不起來:排到了但沒能啟動|fail:開不起來:AI 程式沒能啟動|wait:還沒看到它開起來|fail:開不起來:它上一段的對話還被占著,接不回去|fail:開不起來:一啟動就結束了(結束碼 1)|fail:開不起來:一啟動就結束了(結束碼 1)|fail:開不起來:跑了一下就停了(結束碼 1)', 'reason: r40_stop_verdict ' + v.join('|'));
+    ok(T.alive({ state: 'stop_unconfirmed', ended_at: '2026-12-16T02:32:57Z' }) === false && T.alive({ state: 'running', ended_at: null }) === true && T.alive({ state: 'exited', ended_at: null }) === false
+      && T.errLine({ output: [{ payload: { stream: 'stdout', line: 'x' } }, { payload: { stream: 'stderr', line: '  ' } }, { payload: { stream: 'stderr', line: 'Error: Session ID test is already in use.\n' } }] }) === 'Error: Session ID test is already in use.' && T.errLine(null) === '', 'reason: r40_stop_ended_at');
     const sh = r('shell.js'), rd = r('r40-data.js'), sp = r('r40-stop.js');
     ok(sh.includes("<small>${ok} 位 AI</small></span></button>${undB()}${window.r40stop?window.r40stop.row():''}") && rd.includes("st.src = 'r40-stop.js';") && rd.includes("window.R40_LIVE = (sid, uid, brand, model) => {") && rd.includes("st: 'ok' });\n      draw();")
       && sp.includes("await window.r40owner.act('seat_restart', { seat_id: id,") && !/say: '已再啟動/.test(sp) && sp.includes('for (const ms of [2000, 3000, 5000]) {') && /\n\.r40stop\{/.test(r('r40-extra.css')), 'reason: r40_stop_hooks');
     // S37:席全停時對話頁是「還沒有開 AI」、沒有左欄:那頁也有「N 位 AI 停著」卡;名單變了才重畫,有左欄畫左欄、空頁重畫整頁
-    ok(sh.includes("勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():''}<button class=\"big\" data-tab=\"ai\">") && sp.includes('window.r40stop = { row, big, show,')
+    ok(sh.includes("勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():''}<button class=\"big\" data-tab=\"ai\">") && sp.includes('window.r40stop = { row, big, seats, show,')
       && /function big\(\) \{\n {4}if \(!L\.length\) return '';\n {4}return `<button type="button" class="r40stopbig" data-r40stop /.test(sp)
       && sp.includes("if (k !== drawn) {\n      drawn = k;") && sp.includes("else if (document.querySelector('#app .empty') && typeof draw === 'function') draw();") && /\n\.r40stopbig\{/.test(r('r40-extra.css')), 'reason: r40_stop_empty');
     // aibd 先擋下的(restart_refused,原因在 message):寫「開不起來:」+ 白話,表外照寫字詞
     const rw = ['start_failed', 'version_unread', 'folder_refused', 'zz_new', ''].map(T.refusedWhy).join('|');
     ok(rw === 'AI 程式沒能啟動|AI 程式沒有回答自己是哪一版;重開 AIB 一次,還不行請聯絡我們|原本的資料夾不在了,或裡面有自己的 Claude 專案設定|AIB 擋下了(zz_new)|AIB 擋下了,沒說原因'
-      && sp.includes("e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) :"), 'reason: r40_stop_refused ' + rw); }
+      && sp.includes("e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) :"), 'reason: r40_stop_refused ' + rw);
+    // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格兩席,一席在跑、一席停著 ⇒ 兩席都列;停著的有再啟動(完整席 id),封存的沒有;
+    //   卡上「共 N 席」(S38),側欄接 r40-stop 的 seats(S39);r40-stop 讀到 sessions 交給 r40-data 更新使用中(R40_SESS)
+    ok(sh.includes("const status=(a,full)=>{const n=onCount(a),k=a.s.length>1?` · 共 ${a.s.length} 席`:'';") && sh.includes("${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`")
+      && rd.includes('window.R40_SESS = (L) => {') && rd.includes('const live = liveOf(ssb && ssb.sessions);') && sp.includes("if (typeof window.R40_SESS === 'function') window.R40_SESS(ss && ss.sessions);") && /\n\.r40seats\{/.test(r('r40-extra.css')), 'reason: r40_ai_seats_hooks');
+    lateChecks.push((async () => {
+      const got = [], SE = [{ seat_id: 'seat_aaaaa1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_bbbbb1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_ccccc1', state: 'ARCHIVED', persona: { uid: 'u1' } }];
+      const SS = [{ id: 's1', seat_id: 'seat_aaaaa1', state: 'running', started_at: '2026-12-16T03:00:00Z', ended_at: null }, { id: 's2', seat_id: 'seat_bbbbb1', state: 'stop_unconfirmed', started_at: '2026-12-16T02:32:54Z', ended_at: '2026-12-16T02:32:57Z', exit_code: 1 }];
+      const sb = { sessionStorage: { getItem: () => 't' }, setTimeout, Promise, Date, JSON, Object, String, Array, Set, Number, encodeURIComponent,
+        document: { addEventListener() {}, querySelector: () => null, getElementById: () => null },
+        fetch: async (p) => ({ ok: true, json: async () => (p.includes('/seats') ? { seats: SE } : p.includes('/sessions') ? { sessions: SS } : { personas: [{ uid: 'u1', display_name: '甲' }] }) }) };
+      sb.window = sb; sb.R40_SESS = (L) => got.push(L.length);
+      vm.createContext(sb); vm.runInContext(sp, sb); await sb.r40stop.load();
+      const A = { s: [{ id: 'aaaaa', on: true, old: false, ai: 'claude', m: 'm1', at: '' }, { id: 'bbbbb', on: false, old: false, ai: 'claude', m: 'm1', at: '' }, { id: 'ccccc', on: false, old: true, ai: 'codex', m: '', at: '' }] };
+      const h = sb.r40stop.seats(A, { aaaaa: 'seat_aaaaa1', bbbbb: 'seat_bbbbb1', ccccc: 'seat_ccccc1' }), li = h.split('<li>').slice(1);
+      ok(li.length === 3 && /aaaaa<\/b> <span class="ok">在跑/.test(li[0]) && !li[0].includes('data-r40go') && /bbbbb<\/b> <span class="bad">停著/.test(li[1]) && li[1].includes('data-r40go="seat_bbbbb1"')
+        && /ccccc<\/b> <span class="dim">已封存/.test(li[2]) && !li[2].includes('data-r40go') && h.includes('這位的席位 · 3 席') && got.length > 0 && got.every((n) => n === 2) && sb.r40stop.seats({ s: [] }, {}) === '', 'reason: r40_ai_seats ' + h.slice(0, 300) + ' ' + got);
+    })()); }
   { // 舊畫面:停著的席全部算,頭像列先 6 席 + 「還有 N 席停著」
     const line = (p) => { const i = ws.indexOf(p); return i < 0 ? '' : ws.slice(i, ws.indexOf('\n', i)); };
     const c = { S: { ppAll: false }, L: [] }; vm.createContext(c);
@@ -13700,10 +13725,12 @@ lateChecks.push((async () => {
     const a = ws.indexOf('  const RS_FAIL = {'), b = ws.indexOf('  const present = () => S.seats.filter(');
     vm.runInContext(ws.slice(a, b) + 'this.chk = rsWatchCheck;', c);
     const t = Date.now(), iso = (ms) => new Date(ms).toISOString();
-    c.S.rsWatch = { a: t - 1000, b: t - 6000, d: t - 30000, e: t - 1000 };
-    c.S.sessions = [{ seat_id: 'a', state: 'exited', exit_code: 1, started_at: iso(t - 900), ended_at: iso(t - 700) }, { seat_id: 'b', state: 'running', started_at: iso(t - 5000) }, { seat_id: 'e', state: 'running', started_at: iso(t - 800) }];
+    c.S.rsWatch = { a: t - 1000, b: t - 6000, d: t - 30000, e: t - 1000, f: t - 6000, g: t - 31000 };
+    c.S.sessions = [{ seat_id: 'a', state: 'exited', exit_code: 1, started_at: iso(t - 900), ended_at: iso(t - 700) }, { seat_id: 'b', state: 'running', started_at: iso(t - 5000) }, { seat_id: 'e', state: 'running', started_at: iso(t - 800) },
+      // 18992 12-16:秒退那段是 stop_unconfirmed + ended_at;跑超過 10 秒才停的另說
+      { seat_id: 'f', state: 'stop_unconfirmed', ended_by: 'root_exit', exit_code: 1, started_at: iso(t - 5900), ended_at: iso(t - 5800) }, { seat_id: 'g', state: 'exited', exit_code: 1, started_at: iso(t - 30000), ended_at: iso(t - 5000) }];
     c.chk(); const w = Object.keys(c.S.rsWatch).join();
-    ok(said.join('|') === 'err:@a 開不起來:一啟動就結束了(結束碼 1)|ok:@b 開起來了|warn:@d 還沒看到它開起來' && w === 'e' && ws.includes('      await loadCore();\n      rsWatchCheck();\n') && !ws.includes("say('已再啟動 @'"), 'reason: ws_restart_watch ' + said.join('|') + ' / ' + w); }
+    ok(said.join('|') === 'err:@a 開不起來:一啟動就結束了(結束碼 1)|ok:@b 開起來了|warn:@d 還沒看到它開起來|err:@f 開不起來:一啟動就結束了(結束碼 1)|err:@g 開不起來:跑了一下就停了(結束碼 1)' && w === 'e' && ws.includes('      await loadCore();\n      rsWatchCheck();\n') && !ws.includes("say('已再啟動 @'"), 'reason: ws_restart_watch ' + said.join('|') + ' / ' + w); }
   ok(ws.includes("await fetch('/' + f, { cache: base ? 'force-cache' : 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');
   // 轉接:真 aibd 的形狀 → r40b 的形狀(在 vm 裡實跑)
   const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
@@ -13768,11 +13795,13 @@ lateChecks.push((async () => {
       { seat_id: 'seat_eeee5555ffff6666', state: 'open', persona: null, provider: 'grok', updated_at: '2026-12-13T01:00:00Z' }] },
       { sessions: [{ seat_id: 'seat_aaaa1111bbbb2222', state: 'running' }, { seat_id: 'seat_cccc3333dddd4444', state: 'running' }] });
     ok(pe.length === 2 && pe[0].u === 'u1' && pe[0].b === 'b1' && pe[0].s.length === 2 && pe[0].s[0].id === 'aaaa1' && pe[0].s[0].on === true && pe[0].s[0].ai === 'claude' && pe[0].s[1].id === 'cccc3' && pe[0].s[1].old === true && pe[0].s[1].on === false && C.people({ personas: [{ uid: 'u1' }] }, { seats: [{ seat_id: 'seat_x', state: 'open', persona: { uid: 'u1' } }] }, { sessions: [{ seat_id: 'seat_x', state: 'stopped' }] })[0].s[0].on === false && pe[0].at === Date.parse('2026-12-12T01:00:00Z') && pe[1].s.length === 0 && pe[1].d === '' && Array.isArray(pe[1].h), 'reason: r40_conv_people');
+    { const on = (ss) => C.people({ personas: [{ uid: 'u1' }] }, { seats: [{ seat_id: 'seat_q1111', state: 'open', persona: { uid: 'u1' } }] }, { sessions: ss })[0].s[0].on;
+      ok(on([{ seat_id: 'seat_q1111', state: 'running' }]) === true && on([{ seat_id: 'seat_q1111', state: 'stop_unconfirmed', ended_at: '2026-12-16T02:32:57Z' }]) === false && on([{ seat_id: 'seat_q1111', state: 'running', ended_at: '2026-12-16T02:32:57Z' }]) === false, 'reason: r40_people_on_ended_at'); }
     { const sx = (id, u, at) => ({ seat_id: 'seat_' + id, state: 'open', persona: { uid: u }, updated_at: at });
       const po = C.people({ personas: [{ uid: 'old', display_name: '丙' }, { uid: 'new', display_name: '乙' }, { uid: 'run', display_name: '甲' }] },
         { seats: [sx('o0000', 'old', '2026-12-01T00:00:00Z'), sx('n0000', 'new', '2026-12-14T00:00:00Z'), sx('r0000', 'run', '2026-12-02T00:00:00Z'), ...[1, 2, 3, 4, 5].map((i) => sx('m000' + i, 'run', '2026-11-1' + i + 'T00:00:00Z'))] },
         { sessions: [{ seat_id: 'seat_r0000', state: 'running' }] });
-      ok(po.map((x) => x.u).join() === 'run,new,old' && po[0].s.length === 4 && po[0].s[0].id === 'r0000' && po[0].s[1].id === 'm0005', 'reason: r40_people_order: ' + po.map((x) => x.u + ':' + x.s.map((y) => y.id).join('/')).join(' ')); }
+      ok(po.map((x) => x.u).join() === 'run,new,old' && po[0].s.length === 6 && /* 39ac5 12-16:一位人格的每一席都列(不再只取 4 席) */  po[0].s[0].id === 'r0000' && po[0].s[1].id === 'm0005', 'reason: r40_people_order: ' + po.map((x) => x.u + ':' + x.s.map((y) => y.id).join('/')).join(' ')); }
     // 39ac5 12-15(q_25a88):專案頁勾了專案 → AI 頁自動勾那個專案做過的 AI、排最上;不能直接用的席寫原因、不預勾;換專案時自動勾的換掉、自己勾的留著
     { const sw = (id, st, x) => Object.assign({ seat_id: 'seat_' + id, state: st, persona: { uid: 'w' }, updated_at: '2026-12-15T00:00:00Z' }, x || {});
       const pw = C.people({ personas: [{ uid: 'w' }] }, { seats: [sw('ok001', 'IDLE'), sw('su002', 'SUSPENDED'), sw('er003', 'ERROR'), sw('rc004', 'RECOVERING'), sw('qu005', 'IDLE', { queue: { position: 1, limit: 4 } }), sw('rf006', 'READY', { start_refused_why: 'codex_folder_settings' }), sw('ar007', 'ARCHIVED')] }, null)[0];

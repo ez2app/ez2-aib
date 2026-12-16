@@ -238,3 +238,9 @@ html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e
 .r40stopbig b{font-size:1.05em}
 .r40stopbig span{opacity:.8;font-size:.9em}
 .r40stopbig:hover,.r40stopbig:focus-visible{background:color-mix(in srgb,var(--bad,#d9534f) 14%,transparent)}
+/* S39 39ac5 12-16:AI 頁側欄「這位的席位」;開不起來時那一段自己寫的第一行錯誤 */
+.r40seats{margin-top:14px}
+.r40seats h4{margin:0 0 6px;font-size:13px;font-weight:600;opacity:.85}
+.r40seats .r40stopl{max-height:none}
+.r40stoperr{display:block;margin-top:3px;padding:4px 6px;border-radius:6px;background:rgba(0,0,0,.35);color:#fff;font-size:11.5px;white-space:pre-wrap;word-break:break-all}
+.r40stopl li>button{flex:none;white-space:nowrap}

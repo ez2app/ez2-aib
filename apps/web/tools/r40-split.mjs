@@ -252,6 +252,10 @@ js = once(js, "function unlock(){S.locked=false;$('#app').inert=$('#chat').inert
 js = once(js, '<small>${ok} 位 AI</small></span></button>${undB()}', '<small>${ok} 位 AI</small></span></button>${undB()}${window.r40stop?window.r40stop.row():\'\'}', 'S36');
 // S37(39ac5 12-16,同一急件 A):席全停時 r40 對話頁是「還沒有開 AI」、沒有左欄,S36 那一行看不到;這頁也放 r40-stop.js 的「N 位 AI 停著」卡(沒有停著的不畫)
 js = once(js, '勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p><button class="big" data-tab="ai">', '勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():\'\'}<button class="big" data-tab="ai">', 'S37');
+// S38(39ac5 12-16,9ad07 轉 Andy「AI 頁的席位有些不見了」):一位人格不只一席時,卡上寫「共 N 席」(使用中照 r40-data 的 on,r40-stop 讀到新的 sessions 會更新)
+js = once(js, "const status=(a,full)=>{const n=onCount(a);return n?`<span class=\"st live\">${full?'這個人格':''}有 ${n} 個 AI 使用中</span>`:`<span class=\"st\">${a.d?'目前沒有 AI 使用中':'還沒用過'}</span>`};", "const status=(a,full)=>{const n=onCount(a),k=a.s.length>1?` · 共 ${a.s.length} 席`:'';return n?`<span class=\"st live\">${full?'這個人格':''}有 ${n} 個 AI 使用中${k}</span>`:`<span class=\"st\">${a.d?'目前沒有 AI 使用中':'還沒用過'}${k}</span>`};", 'S38');
+// S39(同上):AI 頁側欄「設定」底下列這位的每一席(在跑 / 停著 / 已封存),停著的有自己的再啟動(r40-stop.js seats)
+js = once(js, "['seat','brand','model','brain','role'].map(f=>fd(a,f)).join('')}</div>${hint(a)}`", "['seat','brand','model','brain','role'].map(f=>fd(a,f)).join('')}</div>${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`", 'S39');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

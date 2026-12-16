@@ -387,6 +387,36 @@ k r40-stop.js $'start_failed: \'AI 程式沒能啟動\', version_unread' $'start
 k r40-stop.js $'e && e.code === \'restart_refused\' ? \'開不起來:\'' $'e && e.code === \'restart_refusedx\' ? \'開不起來:\''
 # RS200 停著卡沒有樣式(r40_stop_empty)
 k r40-extra.css '.r40stopbig{display:flex' '.r40stopbigx{display:flex'
+# RS201 新畫面把 ended_at 有值的那段當還在(秒退的 stop_unconfirmed 不算停著;r40_stop_ended_at)
+k r40-stop.js 'const alive = (x) => !!x && x.ended_at == null && [' 'const alive = (x) => !!x && ['
+# RS202 新畫面只認 state 判結束,stop_unconfirmed 當在跑(r40_stop_verdict)
+k r40-stop.js $'if (x.ended_at != null) return { kind: \'fail\'' $'if (x.state === \'exited\') return { kind: \'fail\''
+# RS203 新畫面不看 seat_restart 回的那一段,照時間抓到別段(r40_stop_verdict)
+k r40-stop.js 'const x = sid ? A.find((y) => y && y.id === sid) :' 'const x = false ? A.find((y) => y && y.id === sid) :'
+# RS204 跑了很久才停也寫成一啟動就結束(r40_stop_verdict)
+k r40-stop.js $'(quick || !x || !x.ended_at ? \'一啟動就結束了\'' $'(quick || true ? \'一啟動就結束了\''
+# RS205 開不起來時抓的不是錯誤那一行(r40_stop_ended_at)
+k r40-stop.js $'p.stream === \'stderr\' && String(p.line || \'\').trim()' $'p.stream === \'stdout\' && String(p.line || \'\').trim()'
+# RS206 AI 頁停著的席沒有再啟動(r40_ai_seats)
+k r40-stop.js 'const btn = st ?' 'const btn = false ?'
+# RS207 讀到的 sessions 沒交給 AI 頁,卡上使用中不會更新(r40_ai_seats_hooks)
+k r40-stop.js $'if (typeof window.R40_SESS === \'function\') window.R40_SESS(ss && ss.sessions);' 'if (false) window.R40_SESS(ss && ss.sessions);'
+# RS208 AI 頁把秒退的那段當使用中(r40_people_on_ended_at)
+k r40-data.js $'(x) => x && x.ended_at == null && [\'running\'' $'(x) => x && [\'running\''
+# RS209 AI 頁一位人格只列 4 席(r40_people_order)
+k r40-data.js 'const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t));' 'const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t)).slice(0, 4);'
+# RS210 AI 頁卡上沒寫共幾席(r40_regen_equals_dist 先咬;r40_ai_seats_hooks)
+k shell.js 'k=a.s.length>1?' 'k=a.s.length>99?'
+# RS211 AI 頁側欄沒列這位的席位(r40_regen_equals_dist 先咬;r40_ai_seats_hooks)
+k shell.js $'${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):\'\'}' '${hint(a)}'
+# RS214 AI 頁席位清單沒有樣式(r40_ai_seats_hooks)
+k r40-extra.css '.r40seats{margin-top:14px}' '.r40seatsx{margin-top:14px}'
+# RS213 舊畫面再啟動後只認 state(ws_restart_watch)
+w $'if (x.ended_at == null) { if (x.state !== \'pending\'' $'if (x.state !== \'exited\') { if (x.state !== \'pending\''
+# RS212 舊畫面 42ms 就退的席也跳「開好了」(nt_open_too_soon)
+w $'se.state === \'running\' && se.ended_at == null && Date.now() - Date.parse(se.started_at || \'\') >= 3000,' $'se.state === \'running\','
+# RS215 舊畫面跑了很久才停也寫成一啟動就結束(ws_restart_watch)
+w $'(quick || !x || !x.ended_at ? \'一啟動就結束了\' : \'跑了一下就停了\') + ec;' $'(\'一啟動就結束了\') + ec;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

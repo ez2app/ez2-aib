@@ -7,7 +7,8 @@
 //   資料:GET seats?all=1(封存、舊式席不算)+ sessions(新到舊)+ personas(名字)。停著 = 最後一段不是 running / pending,或從來沒有一段。
 (function () {
   'use strict';
-  const RUN = ['running', 'pending'];
+  // 18992 q 12-16:一段結束了沒有看 ended_at(秒退的那段 state = stop_unconfirmed,不是 exited);ended_at 是 null 才算還在(在跑或排隊)
+  const alive = (x) => !!x && x.ended_at == null && ['running', 'pending', 'stop_unconfirmed'].includes(x.state);
   const five = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const MODE = { dgrs: '完全權限', safe: '安全模式', host: '管主機' };
@@ -19,8 +20,9 @@
     if (code && WHY[code]) return WHY[code];
     if (x && x.ended_by === 'spawn_failed') return 'AI 程式沒能啟動';
     if (x && x.state === 'failed') return '排到了但沒能啟動';
-    if (x && x.exit_code != null && x.exit_code !== 0) return '一啟動就結束了(結束碼 ' + x.exit_code + ')';
-    return '一啟動就結束了';
+    const quick = x && Date.parse(x.ended_at || '') - Date.parse(x.started_at || '') < 10000;
+    const c = x && x.exit_code != null && x.exit_code !== 0 ? '(結束碼 ' + x.exit_code + ')' : '';
+    return (quick || !x || !x.ended_at ? '一啟動就結束了' : '跑了一下就停了') + c;
   }
   // 停著的席,最近有動靜的排前面
   function stoppedOf(seats, sessions, personas) {
@@ -29,19 +31,20 @@
     const lastOf = (id) => S.find((x) => x && x.seat_id === id) || null;
     return (Array.isArray(seats) ? seats : []).filter((s) => {
       if (!s || !s.seat_id || String(s.state || '').toLowerCase() === 'archived' || s.origin === 'legacy' || s.legacy === true) return false;
-      const x = lastOf(s.seat_id); return !x || !RUN.includes(x.state);
+      const x = lastOf(s.seat_id); return !alive(x);
     }).map((s) => {
       const x = lastOf(s.seat_id), uid = s.persona && s.persona.uid != null ? String(s.persona.uid) : '';
       return { id: s.seat_id, code: five(s.seat_id), uid, name: P[uid] || (s.persona && s.persona.display_name) || five(s.seat_id), brand: s.provider || '', model: s.model || '', mode: s.mode || '', at: String((x && (x.ended_at || x.started_at)) || s.updated_at || s.created_at || '') };
     }).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   }
   // 按了再啟動之後讀到的那一段 → up / fail / queue / wait(t0 = 按下的時間,毫秒;容 5 秒時鐘差)
-  function verdict(sessions, seatId, t0, now) {
-    const x = (Array.isArray(sessions) ? sessions : []).find((y) => y && y.seat_id === seatId && Date.parse(y.started_at || '') >= t0 - 5000);
+  function verdict(sessions, seatId, t0, now, sid) {
+    const A = Array.isArray(sessions) ? sessions : [];
+    const x = sid ? A.find((y) => y && y.id === sid) : A.find((y) => y && y.seat_id === seatId && Date.parse(y.started_at || '') >= t0 - 5000);
     if (!x) return { kind: 'wait', say: '還沒看到它開起來' };
+    if (x.ended_at != null) return { kind: 'fail', say: '開不起來:' + failWhy(x), sid: x.id };
     if (x.state === 'pending') return { kind: 'queue', say: '排隊中:同時開著的 AI 滿了,前面有一席停下它就開始' };
-    if (x.state === 'running') return now - Date.parse(x.started_at) >= 3000 ? { kind: 'up', say: '開起來了' } : { kind: 'wait', say: '啟動中' };
-    return { kind: 'fail', say: '開不起來:' + failWhy(x) };
+    return now - Date.parse(x.started_at) >= 3000 ? { kind: 'up', say: '開起來了' } : { kind: 'wait', say: '啟動中' };
   }
   // aibd 先擋下、根本沒開的(restart_refused):原因字詞在 message;白話和 ws.js RESTART_WHY / OPEN_WHY 同一套,表外照寫「(字詞)」(D9)
   const REFUSED = {
@@ -52,7 +55,9 @@
     dgrs_input_off: '這台還沒開「能改程式」的開關', host_seat_waits_for_owner: '這一席要在主機那邊再啟動', seat_mode_unknown_waits: '讀不到這一席的模式',
   };
   function refusedWhy(m) { const r = String(m || '').trim(); return Object.prototype.hasOwnProperty.call(REFUSED, r) ? REFUSED[r] : r ? 'AIB 擋下了(' + r + ')' : 'AIB 擋下了,沒說原因'; }
-  const api = { stoppedOf, verdict, failWhy, refusedWhy };
+  // 那一段自己寫的第一行錯誤(stderr;例「Session ID … is already in use」):照原文、一行、最多 200 字
+  const errLine = (out) => { const L0 = (out && Array.isArray(out.output) ? out.output : []).map((o) => o && o.payload).find((p) => p && p.stream === 'stderr' && String(p.line || '').trim()); return L0 ? String(L0.line).trim().slice(0, 200) : ''; };
+  const api = { stoppedOf, verdict, failWhy, refusedWhy, alive, errLine };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
@@ -79,6 +84,7 @@
   async function load() {
     const [se, ss, pe] = await Promise.all([get('/api/v1/seats?all=1'), get('/api/v1/sessions'), get('/api/v1/personas').catch(() => null)]);
     L = stoppedOf(se && se.seats, ss && ss.sessions, pe && pe.personas);
+    try { if (typeof window.R40_SESS === 'function') window.R40_SESS(ss && ss.sessions); } catch (e) { /* 卡片下次讀到 */ }
     return ss && ss.sessions;
   }
   function row() {
@@ -90,10 +96,23 @@
     if (!L.length) return '';
     return `<button type="button" class="r40stopbig" data-r40stop aria-haspopup="dialog"><b>${L.length} 位 AI 停著</b><span>換版或重開之後要再啟動。按這裡看全部、一位一位開回來</span></button>`;
   }
+  const say = (n) => (n ? `<br><small class="${n.kind === 'fail' ? 'bad' : n.kind === 'up' ? 'ok' : 'dim'}" role="status">${esc(n.say)}</small>` + (n.err ? `<br><code class="r40stoperr">${esc(n.err)}</code>` : '') : '');
+  // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格的每一席都列出來,各自的狀態;停著的有自己的再啟動(跟上面的窗同一個 go)
+  //   a = r40 people 的一位(a.s = 這位全部的席,{id 五碼, on, old, m, ai, at});full = 五碼 → 完整席 id
+  function seats(a, full) {
+    const S0 = (a && Array.isArray(a.s) ? a.s : []); if (!S0.length) return '';
+    const li = S0.map((x) => { const id = (full && full[x.id]) || '', st = L.find((y) => y.id === id), n = note[id];
+      const tag = x.on ? '<span class="ok">在跑</span>' : x.old ? '<span class="dim">已封存</span>' : '<span class="bad">停著</span>';
+      const btn = st ? `<button class="s g" type="button" data-r40go="${esc(id)}" ${busy ? 'disabled' : ''}>${busy === id ? '再啟動中…' : '再啟動'}</button>` : '';
+      return `<li><div><b class="num">${esc(x.id)}</b> ${tag}<br><small class="dim">${esc([x.ai, x.m, x.at].filter(Boolean).join(' · '))}</small>${say(n)}</div>${btn}</li>`; }).join('');
+    return `<div class="r40seats" data-r40seats><h4>這位的席位 · ${S0.length} 席</h4><ul class="r40stopl">${li}</ul></div>`;
+  }
+  // AI 頁的側欄開著:清單或某一席的結果變了 ⇒ 重畫(按了才會變,R15)
+  const side = () => { try { if (document.querySelector('#app [data-r40seats]') && typeof draw === 'function') draw(); } catch (e) { /* 下次畫 */ } }; // eslint-disable-line no-undef
   function item(s) {
     const n = note[s.id], m = MODE[s.mode] || '';
     return `<li><div><b>${esc(s.name)}</b> <span class="dim num">${esc(s.code)}</span><br><small class="dim">${esc([s.brand, s.model, m].filter(Boolean).join(' · '))}</small>`
-      + (n ? `<br><small class="${n.kind === 'fail' ? 'bad' : n.kind === 'up' ? 'ok' : 'dim'}" role="status">${esc(n.say)}</small>` : '') + '</div>'
+      + say(n) + '</div>'
       + `<button class="s g" type="button" data-r40go="${esc(s.id)}" ${busy ? 'disabled' : ''}>${busy === s.id ? '再啟動中…' : '再啟動'}</button></li>`;
   }
   function paint() {
@@ -111,25 +130,28 @@
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   async function go(id) {
     const s = L.find((x) => x.id === id); if (!s || busy) return;
-    busy = id; delete note[id]; paint();
+    busy = id; delete note[id]; paint(); side();
     const t0 = Date.now();
+    let sid = '';
     try {
-      await window.r40owner.act('seat_restart', { seat_id: id, idem_key: 'r40stop-' + five(id) + '-' + t0.toString(36) }, '再啟動 ' + s.name + '(' + s.code + ')', [['之後', '同一席開新的一段;Claude 席接回原本的對話']]);
+      const r = await window.r40owner.act('seat_restart', { seat_id: id, idem_key: 'r40stop-' + five(id) + '-' + t0.toString(36) }, '再啟動 ' + s.name + '(' + s.code + ')', [['之後', '同一席開新的一段;Claude 席接回原本的對話']]);
+      sid = (r && r.session_id) || '';
       note[id] = { kind: 'wait', say: '啟動中' };
     } catch (e) {
       const said = window.r40owner && window.r40owner.said(e);
       const RS = { seat_running: '這一席已經在跑了', seat_archived: '這一席已封存,不能再啟動', seat_not_found: '找不到這一席' };
       note[id] = { kind: 'fail', say: said || (e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) : '沒有再啟動:' + (RS[e && e.code] || (e && e.code) || '讀不到原因')) };
-      busy = ''; paint(); return;
+      busy = ''; paint(); side(); return;
     }
-    busy = ''; paint();
+    busy = ''; paint(); side();
     for (const ms of [2000, 3000, 5000]) {
       await wait(ms);
       let ss = null; try { ss = await load(); } catch (e) { continue; }
-      const v = verdict(ss, id, t0, Date.now());
+      const v = verdict(ss, id, t0, Date.now(), sid);
+      if (v.kind === 'fail' && v.sid) { try { v.err = errLine(await get('/api/v1/sessions/' + encodeURIComponent(v.sid) + '/output?after=0&limit=200')); } catch (e) { /* 讀不到就只寫白話 */ } }
       note[id] = v;
       if (v.kind === 'up') { try { if (typeof window.R40_LIVE === 'function') window.R40_LIVE(id, s.uid, s.brand, s.model); } catch (e) { /* 左欄下次讀到 */ } }
-      redraw();
+      redraw(); side();
       if (v.kind === 'up' || v.kind === 'fail') return;
     }
   }
@@ -140,6 +162,6 @@
     if (t.closest('[data-r40stopx]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); }
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#over [data-r40v]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); } }, true);
-  window.r40stop = { row, big, show, load: () => load().then(redraw, () => {}), _t: api };
+  window.r40stop = { row, big, seats, show, load: () => load().then(redraw, () => {}), _t: api };
   load().then(redraw, () => {});
 })();

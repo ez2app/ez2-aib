@@ -278,14 +278,14 @@
   // 39ac5 12-16(9ad07 轉 Andy 急件 C:再啟動的席 0.2 秒就退出,頁面還寫「已再啟動 / 在跑」):按了再啟動之後,每次 tick 讀到 sessions 就看它這次開的那一段
   //   (按下時間前 5 秒以後開始的):在跑且撐過 3 秒 = 開起來了;已經結束 = 開不起來 + 白話原因;20 秒都沒看到 = 還沒看到它開起來。不另開計時器
   const RS_FAIL = { session_in_use: '它上一段的對話還被占著,接不回去', resume_in_use: '它上一段的對話還被占著,接不回去' };
-  const rsFailWhy = (x) => { const w = x && (x.start_failed || x.why), c = w && typeof w === 'object' ? w.code : w; if (c && RS_FAIL[c]) return RS_FAIL[c]; if (x && x.ended_by === 'spawn_failed') return 'AI 程式沒能啟動'; if (x && x.state === 'failed') return '排到了但沒能啟動'; if (x && x.exit_code != null && x.exit_code !== 0) return '一啟動就結束了(結束碼 ' + x.exit_code + ')'; return '一啟動就結束了'; };
+  const rsFailWhy = (x) => { const w = x && (x.start_failed || x.why), c = w && typeof w === 'object' ? w.code : w; if (c && RS_FAIL[c]) return RS_FAIL[c]; if (x && x.ended_by === 'spawn_failed') return 'AI 程式沒能啟動'; if (x && x.state === 'failed') return '排到了但沒能啟動'; const quick = x && Date.parse(x.ended_at || '') - Date.parse(x.started_at || '') < 10000, ec = x && x.exit_code != null && x.exit_code !== 0 ? '(結束碼 ' + x.exit_code + ')' : ''; return (quick || !x || !x.ended_at ? '一啟動就結束了' : '跑了一下就停了') + ec; };
   function rsWatchCheck() {
     const W = S.rsWatch; if (!W) return;
     for (const id of Object.keys(W)) {
       const t0 = W[id], nm = '@' + seatName(seatById(id) || { seat_id: id }), x = S.sessions.find((y) => y.seat_id === id && Date.parse(y.started_at || '') >= t0 - 5000);
       if (!x) { if (Date.now() - t0 > 20000) { delete W[id]; say(nm + ' 還沒看到它開起來', 'warn'); } continue; }
-      if (x.state === 'pending') continue;
-      if (x.state === 'running') { if (Date.now() - Date.parse(x.started_at) >= 3000) { delete W[id]; say(nm + ' 開起來了', 'ok'); } continue; }
+      // 18992 12-16:結束了沒有看 ended_at(秒退的那段 state 是 stop_unconfirmed)
+      if (x.ended_at == null) { if (x.state !== 'pending' && Date.now() - Date.parse(x.started_at) >= 3000) { delete W[id]; say(nm + ' 開起來了', 'ok'); } continue; }
       delete W[id]; say(nm + ' 開不起來:' + rsFailWhy(x), 'err');
     }
   }
@@ -1721,7 +1721,7 @@
   // 席開好 / 做完:比前後兩次讀到的;第一次只記底。停掉、要本人決定的都不算做完
   function ntSeats() {
     const prev = S.ntSeen, cur = {};
-    for (const s of S.seats) { const se = lastSession(s.seat_id), n = nowOf(s.seat_id); cur[s.seat_id] = { run: !!se && se.state === 'running', st: n ? String(n.state || '') : '', item: n && typeof n.item === 'string' ? n.item.slice(0, 80) : '' }; }
+    for (const s of S.seats) { const se = lastSession(s.seat_id), n = nowOf(s.seat_id); cur[s.seat_id] = { run: !!se && se.state === 'running' && se.ended_at == null && Date.now() - Date.parse(se.started_at || '') >= 3000, st: n ? String(n.state || '') : '', item: n && typeof n.item === 'string' ? n.item.slice(0, 80) : '' }; }
     S.ntSeen = cur; ntNextFill(); if (!prev) return;
     let any = false;
     for (const s of S.seats) {
