@@ -141,7 +141,7 @@ fr '    let hosts = whole(&hosts, HOSTS_LINE_MAX).ok_or(TooLong {' \
    a_field_at_its_most_is_shown_whole_and_one_over_is_refused
 # FD34 / FD35 / FD36 retired (001c4 12-16 丙): nothing is cut any more, so there is no cut to look at
 # again for a sha and no mode word to lose from the middle of a name; a name over NAME_MAX is refused
-# whole (CW knives in knives-consent-window-001c4.sh)
+# whole (CWN knives in knives-consent-window-001c4.sh)
 # FD37 the name is counted before the sha is taken out (ebab8 23:44: FD26 retired, the one layer left
 # has a knife; 001c4 12-16 丙: the count, where the cut was)
 fr '    let count = shown.chars().count();' \
