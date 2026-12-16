@@ -42,6 +42,8 @@ pub const PERSONAS: &str = "/api/v1/personas";
 /// 9ad07 12-16 C: the requests waiting for the owner's finger, each with its whole sheet
 /// (the owner's page only: [`crate::consent_pending`]).
 pub const CONSENT_PENDING: &str = "/api/v1/consent/pending";
+/// Every project: the cards and the AI Dev Flow projects (9ad07 12-16 A).
+pub const PROJECTS: &str = "/api/v1/projects";
 /// N-ws-open-bind: the roles and second brains a page picks when it adds a seat.
 pub const ROLES: &str = "/api/v1/roles";
 pub const BRAINS: &str = "/api/v1/brains";
@@ -241,6 +243,7 @@ pub const ROUTES: &[&str] = &[
     VERSION,
     PERSONAS,
     CONSENT_PENDING,
+    PROJECTS,
     ROLES,
     BRAINS,
     BRAIN_CANDIDATES,

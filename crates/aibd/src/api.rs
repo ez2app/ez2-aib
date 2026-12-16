@@ -122,10 +122,10 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         NODE_ASSIGNMENTS, NODE_PREVIEW_TREE, NODE_USAGE, NOW, OWNER_CHECK, OWNER_TICKET, PAIR_CODE,
         PAIR_CODES, PAIR_CONFIRM, PAIR_NEXT, PAIR_PREFS, PAIR_PREVIEW, PAIR_RECONFIRM, PAIR_REDEEM,
         PAIR_REISSUE, PAIR_REVOKE, PAIR_STATUS, PERSONAS, PLUGIN_DATA, POWER, PREFS, PREVIEW,
-        PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, ROLES, SEARCH, SEAT, SEATS,
-        SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SEAT_WATCH, SESSION,
-        SESSIONS, SESSION_OUTPUT, SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS, SLOT_ICON,
-        THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION, WEB_PREVIEW_REDEEM,
+        PREVIEW_DRYRUN, PREVIEW_HANDOFF, PREVIEW_SWAP, PREVIEW_UP, PROJECTS, ROLES, SEARCH, SEAT,
+        SEATS, SEATS_OPEN, SEAT_SESSIONS, SEAT_TREE, SEAT_TREE_DIFF, SEAT_TREE_LOG, SEAT_WATCH,
+        SESSION, SESSIONS, SESSION_OUTPUT, SESSION_OUTPUT_SEGMENTS, SESSION_POLICY, SLOTS,
+        SLOT_ICON, THERMAL, THREADS, THREAD_LIST, TREE, USAGE, VERSION, WEB_PREVIEW_REDEEM,
     };
     let nope = sessions::method_not_allowed;
     Some(match path {
@@ -153,6 +153,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         VERSION => get(crate::workspace::version).fallback(nope),
         PERSONAS => get(crate::workspace::personas).fallback(nope),
         CONSENT_PENDING => get(crate::consent_pending::pending).fallback(nope),
+        PROJECTS => get(crate::projects_api::projects).fallback(nope),
         ROLES => get(crate::registry::roles).fallback(nope),
         BRAINS => get(crate::registry::brains).fallback(nope),
         BRAIN_CANDIDATES => get(crate::registry::brain_candidates).fallback(nope),

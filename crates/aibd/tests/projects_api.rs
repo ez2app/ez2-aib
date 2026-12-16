@@ -1,0 +1,172 @@
+#![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+#![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
+#![cfg(unix)]
+
+//! 9ad07 12-16 A (Andy 「全部專案」): `GET /api/v1/projects` lists the project cards
+//! (`<home>/projects/*/card.json`) with `last_open_at` and `seats_ever` (`[{seat, code, at}]`):
+//! a code that is a 2.0 seat's is that seat at its newest session start, any other code is
+//! `seat: null` at the time the card says. The cards are not written, and a card unchanged is
+//! not read again. Its own test binary: `EZ2_AIB_HOME` is set for the whole process.
+
+#[path = "support/seat_input_harness.rs"]
+mod harness;
+use harness::{seat_dir, Daemon};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::time::{Duration, UNIX_EPOCH};
+
+fn code(seat: &str) -> String {
+    seat.strip_prefix("seat_").unwrap()[..5].to_owned()
+}
+
+fn put(root: &Path, name: &str, card: &Value, mtime_s: u64) {
+    let d = root.join(name);
+    std::fs::create_dir_all(&d).unwrap();
+    let f = d.join("card.json");
+    std::fs::write(&f, card.to_string()).unwrap();
+    let fh = std::fs::File::options().write(true).open(&f).unwrap();
+    fh.set_modified(UNIX_EPOCH + Duration::from_secs(mtime_s))
+        .unwrap();
+}
+
+fn utc(secs: u64) -> String {
+    // 1500000000 = 2017-07-14T02:40:00Z, 1600000000 = 2020-09-13T12:26:40Z
+    match secs {
+        1_500_000_000 => "2017-07-14T02:40:00.000Z".to_owned(),
+        1_600_000_000 => "2020-09-13T12:26:40.000Z".to_owned(),
+        1_600_000_100 => "2020-09-13T12:28:20.000Z".to_owned(),
+        _ => unreachable!(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_card_is_listed_with_its_seats_and_when_one_last_worked() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("aib-home");
+    let root = home.join("projects");
+    std::fs::create_dir_all(&root).unwrap();
+    std::env::set_var("EZ2_AIB_HOME", &home);
+    let mut d = Daemon::start(dir.path()).await;
+    let (a, _) = d.open("safe", &seat_dir(dir.path(), "a")).await;
+    let page = d.page(true).await;
+    let a_at = {
+        let r = d
+            .call("GET", &format!("/api/v1/seats/{a}/sessions"), None, None)
+            .await;
+        let at = r.json["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["started_at"].as_str().map(str::to_owned))
+            .max()
+            .unwrap();
+        format!("{}.000Z", &at[..19])
+    };
+
+    let one = json!({
+        "schema": "aib-project-card/v1",
+        "project_uid": "proj:one",
+        "title": "專案甲",
+        "created_by_seat": "",
+        "created_wall_ms": "1000",
+        "layers": {
+            "handoff": { "generated_at": "" },
+            "work_state": {
+                "owners": [format!("pm@{}", code(&a))],
+                "seats": {
+                    "c0de9": { "at": "2001-02-03T04:05:06-04:00", "now": "x" },
+                    "_manual": { "at": "2030-01-01T00:00:00Z" }
+                }
+            }
+        }
+    });
+    put(&root, "proj:one", &one, 1_500_000_000);
+    let two = json!({
+        "schema": "aib-project-card/v1",
+        "project_uid": "proj:two",
+        "title": "專案乙",
+        "created_by_seat": "",
+        "created_wall_ms": "1000",
+        "layers": { "handoff": { "generated_at": "" }, "work_state": {} }
+    });
+    put(&root, "proj:two", &two, 1_600_000_000);
+    let other = json!({ "schema": "aib-project-card/v2", "project_uid": "proj:new", "title": "x" });
+    put(&root, "proj:new", &other, 1_600_000_000);
+    let before = std::fs::read(root.join("proj:one").join("card.json")).unwrap();
+
+    let get = || {
+        let (d, page) = (&d, &page);
+        async move {
+            let r = d.call("GET", "/api/v1/projects", Some(page), None).await;
+            assert_eq!(r.code, 200, "{}", r.body);
+            r.json.as_array().unwrap().clone()
+        }
+    };
+    let parsed0 = aibd::projects_api::parsed();
+    let l = get().await;
+    let cards: Vec<&Value> = l.iter().filter(|p| p["source"] == "card").collect();
+    let uids: Vec<&str> = cards.iter().filter_map(|p| p["uid"].as_str()).collect();
+    assert_eq!(uids, ["proj:one", "proj:two"], "reason: cards_listed {l:?}");
+    assert_eq!(cards[0]["title"], "專案甲");
+    assert_eq!(
+        cards[0]["seats_ever"],
+        json!([
+            {"seat": a, "code": code(&a), "at": a_at},
+            {"seat": null, "code": "c0de9", "at": "2001-02-03T08:05:06.000Z"}
+        ]),
+        "reason: card_seats {}",
+        cards[0]
+    );
+    assert_eq!(
+        cards[0]["last_open_at"],
+        json!(a_at),
+        "reason: session_last"
+    );
+    assert_eq!(cards[1]["seats_ever"], json!([]));
+    assert_eq!(
+        cards[1]["last_open_at"],
+        json!(utc(1_600_000_000)),
+        "reason: card_file_time {}",
+        cards[1]
+    );
+    assert_eq!(
+        aibd::projects_api::parsed() - parsed0,
+        3,
+        "each card read once"
+    );
+
+    // read again: nothing changed, nothing parsed
+    let again = get().await;
+    assert_eq!(again, l);
+    assert_eq!(
+        aibd::projects_api::parsed() - parsed0,
+        3,
+        "reason: unchanged_card_read_again"
+    );
+
+    // a card changed is read again; a card gone is gone
+    let mut two2 = two.clone();
+    two2["title"] = json!("專案乙二");
+    put(&root, "proj:two", &two2, 1_600_000_100);
+    std::fs::remove_dir_all(root.join("proj:new")).unwrap();
+    let l = get().await;
+    let two_now = l.iter().find(|p| p["uid"] == "proj:two").unwrap();
+    assert_eq!(
+        two_now["title"], "專案乙二",
+        "reason: changed_card_not_read"
+    );
+    assert_eq!(two_now["last_open_at"], json!(utc(1_600_000_100)));
+    assert_eq!(aibd::projects_api::parsed() - parsed0, 4);
+    std::fs::remove_dir_all(root.join("proj:two")).unwrap();
+    let l = get().await;
+    assert!(
+        l.iter().all(|p| p["uid"] != "proj:two"),
+        "reason: gone_card_listed {l:?}"
+    );
+    assert_eq!(
+        std::fs::read(root.join("proj:one").join("card.json")).unwrap(),
+        before,
+        "reason: card_written"
+    );
+    d.shutdown().await;
+}

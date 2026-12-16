@@ -387,6 +387,7 @@ pub const GET_READS: &[&str] = &[
     crate::guard::VERSION,
     crate::guard::PERSONAS,
     crate::guard::CONSENT_PENDING,
+    crate::guard::PROJECTS,
     crate::guard::ROLES,
     crate::guard::BRAINS,
     crate::guard::BRAIN_CANDIDATES,
