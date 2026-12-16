@@ -14721,6 +14721,16 @@ lateChecks.push((async () => {
   ok(ac.includes("`<div class=\"it ord\"><span class=\"order\">${k + 1}</span><b>${esc(r.n)}</b><span class=\"st ${r.c}\">${esc(r.s)}</span><div class=\"meter\"><i data-st=\"width:${r.p}%\"></i></div>") && !/style=/.test(ac) && ac.includes('<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>'), 'reason: r40_acct_not_r40b_look');
   ok(ac.includes('data-r40acadd') && !ac.includes('data-todo="lb.ai.oauth"') && !rd.includes("'lb.ai.oauth'") && !rd.includes("'lb.ai.add'") && ac.includes("if (ST.err === 'old') return null;") && rd.includes('return h == null ? orig() : h;'), 'reason: r40_acct_old_aibd_or_add_fake');
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
+  // r42(18992 label_kind):aibd 的預設名照這一頁的語言;本人取的名字、舊 aibd(沒這欄)照原字;重綁 / 停用的確認字照原名
+  { const mk = (lang) => { const b = { window: {}, document: { documentElement: { lang }, querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 }; vm.createContext(b); vm.runInContext(ac, b); return b.window.r40acct; };
+    const first = { id: 'claude:first', first: true, label: '主帳號', label_kind: 'default', state: 'ok', usage: [] };
+    const E = mk('en'), r1 = E._row('claude', first, 0, nowS), r2 = E._row('claude', Object.assign({}, first, { label_kind: 'owner' }), 0, nowS), r3 = E._row('claude', Object.assign({}, first, { label_kind: undefined }), 0, nowS);
+    const got = [r1.n, r2.n, r3.n, mk('ja')._row('claude', first, 0, nowS).n, mk('ko-KR')._row('claude', first, 0, nowS).n, mk('zh-TW')._row('claude', first, 0, nowS).n, r1.rl && r1.rl.label, r1.dz && r1.dz.label];
+    ok(JSON.stringify(got) === JSON.stringify(['Claude Main account', 'Claude 主帳號', 'Claude 主帳號', 'Claude メインアカウント', 'Claude 기본 계정', 'Claude 主帳號', '主帳號', '主帳號']), 'reason: r42_acct_label_kind ' + JSON.stringify(got));
+    const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), m = W.match(/^  const ACCT_MAIN = .*\n  const acctLabel = .*$/m);
+    const wb = { lang: 'en' }; vm.createContext(wb); vm.runInContext('const askLang = () => lang;\n' + (m ? m[0] : '') + '\nthis.f = acctLabel;', wb);
+    const wg = m ? [wb.f(first), wb.f({ label: '主帳號', label_kind: 'owner' }), wb.f({ label: 'Ultra' }), wb.f(null)] : [];
+    ok(m && JSON.stringify(wg.slice(0, 3)) === JSON.stringify(['Main account', '主帳號', 'Ultra']) && wg[3] == null && (W.match(/acctLabel\((acct|activeAcct|nextAcct)\)/g) || []).length === 4, 'reason: r42_ws_acct_label_kind ' + JSON.stringify(wg)); }
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
 // r41 修(9ad07 12-17,b58db 實走找到):換語系後 r40-i18n 把面板的 aria-label 換成 en / ja / ko,六個面板不能再只比中文 aria-label 才重畫
@@ -16159,7 +16169,7 @@ lateChecks.push((async () => {
   const a0 = ws.indexOf('  function limitCardHtml('), b0 = ws.indexOf('\n  }\n', a0), src = ws.slice(a0, b0 + 4) + ws.slice(ws.indexOf('  function arUsing('), ws.indexOf('\n  }\n', ws.indexOf('  function arUsing(')) + 4);
   const metaAsk = [];
   const sb = { S: { ar: { d: { seat_running: { s1: 'claude:k', s3: 'claude:k2' }, seat_accounts: { s1: 'claude:first', s2: 'claude:first', s3: 'claude:first' }, seat_relay_owner: ['s1'] } }, acu: { rows: [] }, sending: false },
-    esc: (x) => String(x), ACU_ENGINE: {}, askLang: () => 'zh-TW', arOn: () => true, arInUse: () => ({ id: 'claude:k2', label: '備用 Key', method: 'api_key' }),
+    esc: (x) => String(x), ACU_ENGINE: {}, askLang: () => 'zh-TW', acctLabel: (a) => a && a.label, arOn: () => true, arInUse: () => ({ id: 'claude:k2', label: '備用 Key', method: 'api_key' }),
     acuMetaFor: (k) => { metaAsk.push(k); return { account: k, plan: '', renews: '' }; }, achMini: () => '', isBillingOrKeyError: () => false, out: null };
   vm.createContext(sb); vm.runInContext(src + '\nout = limitCardHtml;', sb);
   const own = sb.out('claude', 'Claude', 'limit', 's1'), auto = sb.out('claude', 'Claude', 'limit', 's2'), same = sb.out('claude', 'Claude', 'limit', 's3');

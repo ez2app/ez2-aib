@@ -753,6 +753,14 @@ k r40-ez.js "h.setAttribute('data-lg-r40', ''); lgTake();" "lgTake();"
 k r40-ez.js "new MutationObserver(lgTake).observe(" "new MutationObserver(() => {}).observe("
 # RS362 外框是自訂語系(x:名字)時 Ez2 框照抄進 lang(r42_ez_frame_lang)
 k r40-ez.js "? c : 'zh-TW');" "? c : c);"
+# RS363 AI 登入面板的列不看 label_kind(預設名「主帳號」英文下照中文;r42_acct_label_kind)
+k r40-acct.js "if (a.label_kind !== 'default') return a.label;" "return a.label;"
+# RS364 重綁的確認字也換成這一語(本人驗證要照原名對;r42_acct_label_kind)
+k r40-acct.js "const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, label: a.label ||" "const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, label: shownLabel(a) ||"
+# RS365 ws.js 的帳號名不看 label_kind(r42_ws_acct_label_kind)
+w "const acctLabel = (a) => (a && a.label_kind === 'default' ? ACCT_MAIN[askLang()] || a.label : a && a.label);" "const acctLabel = (a) => (a && a.label);"
+# RS366 接力卡標題照 label 原字(預設名不換;r42_ws_acct_label_kind)
+w '${esc(acctLabel(nextAcct) || nextDisp)}</div>' '${esc(nextAcct.label || nextDisp)}</div>'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
