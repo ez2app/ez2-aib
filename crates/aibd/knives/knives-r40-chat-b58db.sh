@@ -841,6 +841,10 @@ k ws.js $'data-later="${esc(x.card)}" title="${esc(needW(\'laterT\'))}"' $'title
 k r40/r40-chat-data.js $'title="${agE(on ? agT(\'取消認同\') : agT(\'認同這一句\'))}"' $'title="${on ? agT(\'取消認同\') : agT(\'認同這一句\')}"'
 # CK418 認同鈕的字不包 agE(afb95 N4;r40_agree_btn_escaped)
 k r40/r40-chat-data.js $'>${agE(on ? agT(\'已認同\') : agT(\'認同\'))}<' $'>${on ? agT(\'已認同\') : agT(\'認同\')}<'
+# CK419 品牌圖量測找不到新版面的 AI 登入(只找舊左欄分頁;measure_logo_new_home)
+k ../test/logo-measure.test.cjs $'document.querySelector(\'[data-ftab="login"]\') || document.querySelector(\'[data-nptab="set"]\')' $'document.querySelector(\'[data-ftab="login"]\')'
+# CK420 網站清單量測回去量舊首頁(那裡沒有網站清單;measure_meters_on_ez2_page)
+k ../test/meters-measure.test.cjs "PAGE = '/r40/ez2.html';" "PAGE = '/index.html';"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

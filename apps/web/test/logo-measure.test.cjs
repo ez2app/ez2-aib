@@ -124,19 +124,27 @@ function pageMeasure() {
     const first = [...document.querySelectorAll('.pp .lg[data-seat]')].map((s) => ({ id: s.dataset.seat, br: (s.querySelector('img.lgi') || {}).className || '' }));
     for (const f of first) {
       if (!f.br || doneBrand.has(f.br)) continue; doneBrand.add(f.br);
-      const s = [...document.querySelectorAll('.lg[data-seat]')].find((e) => e.dataset.seat === f.id && !e.closest('.sh')); if (!s) { notes.push('席 ' + f.id + ' 的頭像找不到,開不了席窗'); continue; }
-      s.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await wait(450);
+      // b58db 12-17:每一家都先回共同對話再從頭像列點兩下(舊頁 39ac5 12-15 起是新版面,開了一席之後頭像列以外的同席頭像不一定在 #app 裡);
+      // 開不出那一家就寫下席窗抬頭實際是哪一家,不默默少量
+      const back = document.querySelector('[data-mode="shared"]'); if (back) { back.click(); await wait(300); }
+      const s = document.querySelector('.pp .lg[data-seat="' + f.id + '"]') || [...document.querySelectorAll('.lg[data-seat]')].find((e) => e.dataset.seat === f.id && !e.closest('.sh')); if (!s) { notes.push('席 ' + f.id + ' 的頭像找不到,開不了席窗'); continue; }
+      s.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await wait(700);
+      const sh = document.querySelector('.sh img.lgi'); if (!sh || sh.className !== f.br) notes.push('點兩下 ' + f.id + '(' + f.br + ')後席窗抬頭是 ' + (sh ? sh.className : '沒有') + ';點的那顆在 ' + (s.closest('#app') ? (s.parentElement && s.parentElement.className) : '#app 外'));
       res = res.concat(scan('席窗抬頭', (k) => k === 'sh'));
     }
     // AI 登入宮格:收合 → 逐格展開
-    const lt = document.querySelector('[data-ftab="login"]');
+    // b58db 12-17:舊頁 39ac5 12-15 起是新版面(useNewUi),AI 登入不在左欄分頁,在「設定」(npAcctHtml 畫 aiLoginHtml);舊三欄的分頁還在就照舊點
+    const lt = document.querySelector('[data-ftab="login"]') || document.querySelector('[data-nptab="set"]');
     if (lt) {
-      lt.click(); await wait(400);
+      if (document.querySelector('[data-mode="shared"]')) { document.querySelector('[data-mode="shared"]').click(); await wait(300); }
+      lt.click(); await wait(600);
       const g = document.querySelector('[data-icview="login:grid"]'); if (g) { g.click(); await wait(400); }
       res = res.concat(scan('宮格收合', (k) => k === 'acgi'));
       const n = document.querySelectorAll('[data-acgt]').length;
       for (let i = 0; i < n; i++) { const t = document.querySelectorAll('[data-acgt]')[i]; if (!t) break; t.click(); await wait(300); res = res.concat(scan('宮格展開', (k) => k === 'acgxh')); seen.forEach((e) => { if (e.closest && e.closest('.acgxh')) seen.delete(e); }); }
-    } else notes.push('找不到 AI 登入分頁([data-ftab="login"])');
+      if (!document.querySelector('[data-acgt]')) notes.push('點了 ' + (lt.dataset.ftab ? '左欄 AI 登入' : '設定') + ' 還是沒有宮格([data-acgt]);[data-icview] = ' + [...document.querySelectorAll('[data-icview]')].map((e) => e.dataset.icview).join(','));
+      const tk = document.querySelector('[data-nptab="talk"]'); if (tk && !lt.dataset.ftab) { tk.click(); await wait(500); } // 後面「新增夥伴」在共同對話那頁
+    } else notes.push('找不到 AI 登入([data-ftab="login"] / [data-nptab="set"])');
     // 新增夥伴 → 自訂 → AI 那一列 ⇒ 品牌分頁
     const add = document.querySelector('[data-add="1"]');
     if (add) {

@@ -13460,7 +13460,12 @@ lateChecks.push((async () => {
   // 整頁量測(logo-measure / meters-measure)量的是舊首頁:配好後首頁會跳 /r40/shell.html(上面 r40_go_rule),所以要開 /?home=1 留在舊頁;
   //   開 / 會量到 0 張(9ad07 12-17 integ/r41 紅;b58db 查:72749f460 起,ca8a0125bb 一樣)。這裡不開瀏覽器,只核兩支開的網址
   { const lm = fs.readFileSync(path.join(__dirname, 'logo-measure.test.cjs'), 'utf8'), mm = fs.readFileSync(path.join(__dirname, 'meters-measure.test.cjs'), 'utf8');
-    ok(lm.includes("srv.address().port + '/?home=1';") && mm.includes('127.0.0.1:${srv.address().port}/?home=1`'), 'reason: measure_tests_stay_on_old_home'); }
+    ok(lm.includes("srv.address().port + '/?home=1';"), 'reason: measure_tests_stay_on_old_home');
+    // b58db 12-17(9ad07 linmini 仍紅):舊首頁 39ac5 12-15 起是新版面(useNewUi):AI 登入在「設定」、網站清單只在 r40/ez2.html 那一盒(R40_EZ)。
+    //   logo 從設定點進宮格、每家先回共同對話再開席窗、開不出寫下是哪一家;meters 量 r40/ez2.html(把 __pre / __m 插在它的 ../ws.js 兩邊)
+    ok(lm.includes(`document.querySelector('[data-ftab="login"]') || document.querySelector('[data-nptab="set"]')`) && lm.includes(`const back = document.querySelector('[data-mode="shared"]'); if (back) { back.click(); await wait(300); }`) && lm.includes("notes.push('點兩下 '"), 'reason: measure_logo_new_home');
+    const ez = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'ez2.html'), 'utf8');
+    ok(mm.includes("PAGE = '/r40/ez2.html';") && mm.includes('127.0.0.1:${srv.address().port}${PAGE}`') && mm.includes(`const tag = '<script src="../ws.js"></script>'; if (p === PAGE)`) && ez.split('<script src="../ws.js"></script>').length === 2 && /data-part="ez2"/.test(ez), 'reason: measure_meters_on_ez2_page'); }
   // 39ac5 12-16:正式版配好就進新畫面 ⇒ 新畫面設定頁要走得到舊畫面(/?home=1),舊頁 ⚙️ 設定裡新畫面還沒有的那幾塊才找得到
   { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
     ok(sh.includes('<section class="oldset"><h2>其他設定</h2><p>舊畫面還留著,需要時從這裡打開。</p><a class="s" href="/?home=1"'), 'reason: r40_set_old_page_link'); }
