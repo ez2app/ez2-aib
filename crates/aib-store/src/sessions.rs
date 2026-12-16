@@ -188,6 +188,26 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// The `why` its end event says (`payload.why`, a string), for each of a seat's sessions that
+    /// has one: `(session_id, why)`, in no order. Read from the events, not a column, so no
+    /// migration is added and an older aibd can still open the store (39ac5 12-16).
+    pub fn session_whys_of_seat(
+        &self,
+        seat_id: &str,
+        end_types: &[&str],
+    ) -> Result<Vec<(String, String)>> {
+        let c = self.read()?;
+        let list = serde_json::to_string(end_types).map_err(|_| StoreError::Invalid("types"))?;
+        let mut st = c.prepare(
+            "SELECT e.aggregate_id, json_extract(e.payload, '$.why') FROM sessions s
+             JOIN events e ON e.aggregate_id = s.session_id
+             WHERE s.seat_id = ?1 AND e.type IN (SELECT value FROM json_each(?2))
+               AND json_type(e.payload, '$.why') = 'text'",
+        )?;
+        let rows = st.query_map(params![seat_id, list], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Has a seat's session (not one the preview.2 route started: `seat_id` NULL) ever written a
     /// line of output? The output of session `s` is the aggregate `s` + `suffix`, its lines are
     /// events of type `line` (aibd's `session_output`). Only yes or no: nothing that was said
