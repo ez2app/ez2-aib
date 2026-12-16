@@ -684,7 +684,7 @@ k ws.js "k[0] + k[1] + k[3];" "k[0] + k[1] + k[2] + k[3];"
 # CK339 快取讀是 0 也寫「+ ⚡ 0」(turn_usage_tool_only_turn)
 k ws.js "hit ? ' + ⚡ ' + tuNum(hit) : ''" "' + ⚡ ' + tuNum(hit)"
 # CK340 codex 的 ✨ 沒扣掉其中快取(turn_usage_codex_total)
-k ws.js "- hit) : k[0]" ") : k[0]"
+k ws.js "k[0] + k[1]) - hit) : k[0]" "k[0] + k[1])) : k[0]"
 # CK341 認不得的付費方式(含還沒接的 AIB 算力)也猜一個圖示(turn_usage_codex_total、turn_usage_bill_icon)
 k ws.js "TU_BILL[A.method] : '';" "TU_BILL[A.method] : '🔮';"
 # CK342 滑過少了 ✨ / ⚡ 是什麼那一行(turn_usage_not_on_last_card)
