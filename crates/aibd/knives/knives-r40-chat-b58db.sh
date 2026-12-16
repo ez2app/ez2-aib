@@ -717,6 +717,10 @@ k r40/chat-room40.js "tap={};parent.postMessage({panel:id},location.origin);retu
 k r40/chat-room40.js "window.__dlg.go(id)},250)}}" "window.__dlg.go(id)},400)}}"
 # CK356 鍵盤進不去設定窗(Shift+Enter;r40_avatar_shift_enter)
 k r40/chat-room40.js "if(e.key!=='Enter'||!e.shiftKey||e.isComposing)return;" "return;"
+# CK357 0 台主機又整條藏起來，連 ＋ 都沒有(9ad07 r41 #8;r41_hostbar_zero_hosts)
+k r40/widgets/r40-slots.js 'return !!(d && s && s.ok && pluginOn(d.id)); },' 'return !!(d && s && s.ok && pluginOn(d.id) && HB.keys.length); },'
+# CK358 0 台時那行灰字不出現(r41_hostbar_zero_hosts)
+k r40/widgets/r40-slots.js 'HB.none.hidden = !z0;' 'HB.none.hidden = true;'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

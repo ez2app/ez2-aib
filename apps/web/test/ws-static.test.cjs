@@ -14854,7 +14854,28 @@ lateChecks.push((async () => {
   ok(ah.includes('確認清理 ${gb(tot)}</button>') && ah.includes('data-hpl="clean" disabled') && ah.includes('真的刪還沒接上(送審中),現在只列出') && !ah.includes("'host_clean_run'") && ah.includes('Ez2 主機只看狀態'), 'reason: r40_host_clean_not_faked');
   // 外框 ctx:只准宣告過的動作 / 資料流;mount 丟例外或超過 50 ms 那一格不出現
   ok(sl.includes("if (!perm.includes(type)) return Promise.reject(Object.assign(new Error('not_permitted'), { code: 'not_permitted' }));") && sl.includes("if (!data.includes(name)) return Promise.reject(Object.assign(new Error('not_declared')")
-    && sl.includes("if (typeof off !== 'function' || performance.now() - t0 > 50) {") && sl.includes('if (!HB.on()) {') && sl.includes("return !!(d && s && s.ok && pluginOn(d.id) && HB.keys.length);"), 'reason: r40_hostbar_ctx_rules');
+    && sl.includes("if (typeof off !== 'function' || performance.now() - t0 > 50) {") && sl.includes('if (!HB.on()) {'), 'reason: r40_hostbar_ctx_rules'); // on() 的條件改由下面 r41_hostbar_zero_hosts 實跑
+  // r41 #8(9ad07):外掛開著、資料流讀得到、0 台 ⇒ 主機列照出，只留 ＋ 和一行灰字(四語);外掛關 / 讀不到 ⇒ 照舊整條藏
+  { const i = sl.indexOf('  const HB_NONE = {'), j = sl.indexOf('\n  };\n', sl.indexOf('  const HB = {')) + 5, run = (o) => {
+      const mkE = (tag) => { const e = { tag, className: '', textContent: '', hidden: false, dataset: {}, style: {}, children: [], cls: new Set(), innerHTML: '', parentElement: null,
+        classList: { toggle: (c, v) => { if (v === undefined ? !e.cls.has(c) : v) e.cls.add(c); else e.cls.delete(c); } }, setAttribute() {}, addEventListener() {}, querySelectorAll: () => [],
+        append: (...k) => { for (const x of k) { x.parentElement = e; e.children.push(x); } }, insertBefore: (x) => { e.children.push(x); } }; return e; };
+      const S = { ok: o.ok, data: { hosts: o.hosts }, subs: new Set() };
+      const bx = { document: { documentElement: { lang: o.lang || 'zh-TW' }, createElement: mkE, getElementById: () => null, addEventListener() {} }, Map, Set, JSON, Math, String, Array, Object, performance: { now: () => 0 },
+        el: (tag, cls, txt) => { const e = mkE(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }, hbOld: () => null, PF: {}, ICON: { v: '', h: '' },
+        watchOn() {}, pull() {}, streamOf: () => S, pluginOn: () => o.on, rafKick() {}, makeCtx: () => ({ _kill() {} }) };
+      vm.createContext(bx); vm.runInContext(sl.slice(i, j) + '\nthis.HB = HB;', bx);
+      const HB = bx.HB; HB.want({ id: 'aib-host', stream: 'host.samples', hosts: (D) => (D.hosts || []).map((h) => h.name), mount: () => () => {} });
+      const r = HB.root, kids = r ? r.children : [];
+      return { shown: !!r && !r.hidden, add: kids.some((k) => k.className === 'hbadd' && k.textContent === '＋'), none: (({ hidden, textContent }) => ({ hidden, textContent }))(kids.find((k) => k.className === 'hbnone') || {}), empty: !!r && r.cls.has('empty') }; };
+    let z = {}, off = {}, bad = {}, two = {}, en = {}, ko = {}, ja = {};
+    try { z = run({ ok: true, on: true, hosts: [] }); off = run({ ok: true, on: false, hosts: [] }); bad = run({ ok: false, on: true, hosts: [] }); two = run({ ok: true, on: true, hosts: [{ name: 'mac-a' }, { name: 'lin-b' }] });
+      en = run({ ok: true, on: true, hosts: [], lang: 'en' }); ja = run({ ok: true, on: true, hosts: [], lang: 'ja' }); ko = run({ ok: true, on: true, hosts: [], lang: 'ko-KR' }); } catch (e) { z = { err: String(e) }; }
+    ok(z.shown === true && z.add === true && z.empty === true && z.none.hidden === false && z.none.textContent === '還沒有其他主機，按 ＋ 加一台'
+      && off.shown === false && bad.shown === false && two.shown === true && two.add === true && two.empty === false && two.none.hidden === true
+      && /^No other hosts yet/.test(en.none.textContent || '') && /ホスト/.test(ja.none.textContent || '') && /호스트/.test(ko.none.textContent || ''), 'reason: r41_hostbar_zero_hosts ' + JSON.stringify([z, off.shown, bad.shown, two.empty]));
+    const w4 = fs.readFileSync(path.join(W, 'r40-widgets.css'), 'utf8');
+    ok(w4.includes('.hb .hbnone{color:var(--dim);') && w4.includes('.hb.empty .hbarw,.hb.empty .hbbar,.hb.empty .hbz{display:none}'), 'reason: r41_hostbar_zero_css'); }
   // 上緣「空間」格的面板(本機;9ad07 q_838d 2):host_clean_plan {host:"local"} 只列;🟢🟡 預設勾、🟠 不預設、🔴 / 正在用不能勾;確認 = 磁碟清理的 clean_apply {ids}(本人驗證);不直接打 /api、不存瀏覽器
   { const sp = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-space.js'), 'utf8'), wj2 = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.js'), 'utf8');
     const bx = { window: {}, addEventListener: () => {}, document: { querySelector: () => null }, Math, Number, String, Array, Object, JSON, Set };

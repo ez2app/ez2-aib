@@ -6,7 +6,7 @@
    - 插槽 panel(for hostbar):點一格開面板，外框給盒子，外掛 panel.mount(el, ctx);開著時 ctx.watch({focus}) 讓那台 10 秒取樣。
    - ctx:read / subscribe(同一頁同一流只有一條請求)、act(回 202 由外框的本人驗證窗處理，外掛拿不到 ticket)、settings / store(aibd act,沒有就丟 not_wired)、
      watch(plugin_watch 心跳)、raf(全頁共用一個、≤ 30 fps、分頁藏起來或那一格收著就不叫)、visible / reducedMotion / lang / theme、open(只收 panel / page / add_host)。
-   - 資料流讀口 GET /api/v1/plugins/<id>/data/<stream>;讀不到(舊 aibd 404)⇒ 主機列整條不出現。外掛被關(GET /api/v1/plugins 說 off)也不出現。
+   - 資料流讀口 GET /api/v1/plugins/<id>/data/<stream>;讀不到(舊 aibd 404)⇒ 主機列整條不出現。外掛被關(GET /api/v1/plugins 說 off)也不出現。讀得到但 0 台 ⇒ 照出，只留 ＋ 和一行灰字「還沒有其他主機，按 ＋ 加一台」(r41 #8)。
    效能守則 4–6:動畫只有這一個 rAF;資料來了只改變了的屬性;閒置時不整塊重畫(主機清單變了才加減那一格)。 */
 (function () {
   'use strict';
@@ -149,6 +149,9 @@
     }
     return true;
   }
+  // 外掛開著、讀得到、但 0 台(預覽沒有主機清單):主機列照出，只留 ＋ 和這一行灰字(9ad07 r41 #8;R22 四語)
+  const HB_NONE = { 'zh-TW': '還沒有其他主機，按 ＋ 加一台', en: 'No other hosts yet. Press ＋ to add one', ja: 'ほかのホストはまだありません。＋ で追加できます', ko: '아직 다른 호스트가 없습니다. ＋ 를 눌러 추가하세요' };
+  const hbNone = () => { const L = document.documentElement.lang || ''; return HB_NONE[L] || HB_NONE[L.slice(0, 2)] || HB_NONE['zh-TW']; };
   const HB = {
     P: hbOld() || { v: 1, open: false, fix: null, order: [], style: 'v' },
     save() { const P = HB.P; if (PF.srv) return pfSave({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style }); try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了就只這一頁 */ } },
@@ -168,10 +171,11 @@
       const add = el('button', 'hbadd', '＋'); add.type = 'button'; add.dataset.hb = 'add'; add.title = '加主機 · 樣式'; add.setAttribute('aria-haspopup', 'true'); add.setAttribute('aria-expanded', 'false');
       const ap = el('div', 'hbaddpop'); ap.hidden = true; ap.setAttribute('role', 'menu');
       ap.innerHTML = `<button type="button" class="hbic" role="menuitemradio" data-hbst="v" title="直立" aria-label="直立">${ICON.v}</button><button type="button" class="hbic" role="menuitemradio" data-hbst="h" title="橫式" aria-label="橫式">${ICON.h}</button><span class="hbvs" aria-hidden="true"></span><button type="button" class="hbic" role="menuitem" data-hb="addhost" title="加一台主機" aria-label="加一台主機">${ICON.add}</button>`;
-      r.append(arw, fold, bar, fix, add, ap);
+      const none = el('span', 'hbnone'); none.hidden = true;
+      r.append(arw, fold, bar, fix, none, add, ap);
       const pop = el('div', 'hbpop'); pop.hidden = true; pop.setAttribute('role', 'dialog');
       const tip = el('div', 'hbtip'); tip.hidden = true; tip.setAttribute('role', 'tooltip');
-      HB.root = r; HB.pop = pop; HB.tip = tip; HB.fold = fold; HB.fix = fix; HB.arw = arw; HB.add = add; HB.ap = ap;
+      HB.root = r; HB.pop = pop; HB.tip = tip; HB.fold = fold; HB.fix = fix; HB.arw = arw; HB.add = add; HB.ap = ap; HB.none = none;
       r.addEventListener('click', HB.click); r.addEventListener('pointerover', HB.over); r.addEventListener('pointerleave', () => { HB.hov = null; HB.showTip(); });
       r.addEventListener('pointerdown', HB.down);
       fold.addEventListener('wheel', (e) => { if (fold.scrollWidth <= fold.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); fold.scrollLeft += e.deltaY; }, { passive: false }); // 收合段太長:滾輪左右捲
@@ -204,11 +208,12 @@
     },
     drop(k) { const c = HB.cells.get(k); if (!c) return; try { c.off(); } catch (x) { /* 照收 */ } c.ctx._kill(); c.el.remove(); HB.cells.delete(k); if (HB.sel === k) HB.panel(null); },
     restyle() { for (const k of [...HB.cells.keys()]) HB.drop(k); HB.paint(); },
-    on() { const d = HB.plug, s = d && streamOf(d.id, d.stream); return !!(d && s && s.ok && pluginOn(d.id) && HB.keys.length); },
+    on() { const d = HB.plug, s = d && streamOf(d.id, d.stream); return !!(d && s && s.ok && pluginOn(d.id)); },
     paint() {
       if (!HB.plug) return;
       if (!HB.on()) { if (HB.root) { HB.root.hidden = true; HB.panel(null); } for (const k of [...HB.cells.keys()]) HB.drop(k); return; }
       HB.build(); HB.place(); if (HB.root.hidden) HB.root.hidden = false;
+      const z0 = !HB.keys.length; HB.root.classList.toggle('empty', z0); HB.none.hidden = !z0; if (z0) { const t = hbNone(); if (HB.none.textContent !== t) HB.none.textContent = t; }
       for (const k of [...HB.cells.keys()]) if (!HB.keys.includes(k)) HB.drop(k);
       const want = { fold: [], fix: [] };
       for (const k of HB.ordered()) { const c = HB.cellOf(k); if (c) want[HB.fixed(k) ? 'fix' : 'fold'].push(c); }
