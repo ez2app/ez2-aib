@@ -98,16 +98,19 @@
     if (st === 'ARCHIVED') return '已封存'; if (st === 'SUSPENDED') return '已停用'; if (st === 'ERROR') return '出錯了'; if (st === 'RECOVERING') return '恢復中';
     if (s.queue) return '排隊等空位'; if (s.start_refused_why) return '上次沒啟動成功'; return ''; };
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
+  // 還在的席(18992 12-16:看 ended_at,不看 state;秒退的那段是 stop_unconfirmed + ended_at)
+  const liveOf = (L) => new Set((Array.isArray(L) ? L : []).filter((x) => x && x.ended_at == null && ['running', 'pending', 'stop_unconfirmed'].includes(x.state)).map((x) => x.seat_id));
   function people(pb, sb, ssb, bd) {
     const seats = (sb && sb.seats) || [];
-    const live = new Set(((ssb && ssb.sessions) || []).filter((x) => x.state === 'running' || x.state === 'pending').map((x) => x.seat_id));
+    const live = liveOf(ssb && ssb.sessions);
     return ((pb && pb.personas) || []).map((p) => {
       const mine = seats.filter((s) => s.persona && s.persona.uid === p.uid)
         .map((s) => ({ id: code(s.seat_id), m: s.model || '', at: fmt(s.updated_at), mode: s.mode || '', ai: s.provider || '', on: !old(s) && live.has(s.seat_id), old: old(s), t: Date.parse(s.updated_at || '') || 0 }))
         .sort((a, b) => b.t - a.t);
       const at = mine.length ? mine[0].t : 0;
-      // 排法照 r40b 的 data.py(aeb5c VERIFY-r40-0 M3):席 = 在跑的先、再新到舊,取 4 席;人 = 有在跑的席先、再新到舊、再名字
-      const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t)).slice(0, 4);
+      // 排法照 r40b 的 data.py(aeb5c VERIFY-r40-0 M3):席 = 在跑的先、再新到舊;人 = 有在跑的席先、再新到舊、再名字
+      //   不再只取 4 席(9ad07 12-16 Andy「AI 席位有些不見了」:一位人格的每一席都要找得到、都能再啟動)
+      const s4 = mine.slice().sort((a, b) => (b.on - a.on) || (b.t - a.t));
       // w(39ac5 12-15,q_25a88):這位的席裡現在不能直接用的 {席五碼: 白話原因};專案頁勾了專案、AI 頁把那個專案的席排最上時，有原因的照排、不預勾
       // 最近開過(39ac5 12-16,DESIGN-r40-pick-recent):personas 的 last_open_at(18992;這位任一席最近一次開始工作,null = 沒開過);
       //   舊 aibd 沒有這個鍵 ⇒ 退回各席 updated_at 最新的那筆,of = true(卡片寫「最近更新」,滑過說「這是最後更新時間」)
@@ -354,10 +357,17 @@
     // 對話層自己來問現在開好的是哪幾席(外框只在框建好之後補送 add,框還在載入時會漏)
     window.R40_OPEN = () => S.open.filter((o) => o.st === 'ok').map(chatSeat);
     // r40-stop.js 再啟動成功的席:跟一進來就在跑的席一樣放進左欄(39ac5 12-16)
+    // r40-stop.js 每次讀 sessions(開頁、打開停著的窗、按了再啟動)都交過來:AI 頁卡片的「使用中」跟著改,有變才重畫(R15;不另外輪詢)
+    window.R40_SESS = (L) => {
+      const live = liveOf(L); let ch = false;
+      for (const p of api.D.people || []) for (const x of p.s || []) { const on = !x.old && live.has(FULL[x.id]); if (x.on !== on) { x.on = on; ch = true; } }
+      if (ch) draw();
+    };
     window.R40_LIVE = (sid, uid, brand, model) => {
       const c = code(sid); if (!c) return; FULL[c] = sid;
       if (S.open.some((o) => o.code === c && o.st !== 'bad')) return;
       const a = api.D.people.find((p) => p.u === String(uid)) || { u: String(uid || c), n: c, b: '', r: '' };
+      for (const x of a.s || []) if (x.id === c) x.on = true; // AI 頁那位的卡跟著寫在跑
       S.open.push({ k: a.u + '-live-' + c, n: (SD.nm && SD.nm['a:' + c]) || a.n, n0: a.n, pj: '', seat: seatName(a, c), code: c, brand, mid: model, ctx: 0, model: liveModel(brand, model), brain: a.b, role: a.r, st: 'ok' });
       draw();
     };
