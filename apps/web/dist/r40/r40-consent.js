@@ -2,7 +2,7 @@
 //   加上 sha256 前 16 碼(跟系統指紋視窗那一行對)。指紋視窗是系統的,放不下全文也不能捲,所以全文在這裡看。
 // 讀 GET /api/v1/consent/pending(18992 cfd02286d;只給確認過的本機頁,其他 403)。只讀:這頁不核准、不改任何狀態,也不寫瀏覽器儲存。
 //   aibd 沒有這條(404)= 舊版,不畫,登記 R40_TODO consent.pending;403 = 不是本機頁,不畫。
-// 不定時讀(R2 / R13,ADR 0005 / 0006;9ad07 12-16):載入讀一次;之後只在事件串流來了 consent.pending / consent.done 才再讀;
+// 不定時讀(R2 / R13,ADR 0005 / 0006;9ad07 12-16):載入讀一次;之後只在事件串流來了 consent.pending 才再讀、consent.done 就把那張拿掉;
 //   分頁回到前景補讀一次。串流斷了才退避重連(重連後也補讀一次)。
 // 畫法:document.body 底下自己一塊 #r40cs,資料沒變不重畫,只換這一塊;放在頂列底下、底列上面,不蓋住能按的東西;畫面鎖住(#app inert)時整塊收掉。
 (function () {
@@ -183,7 +183,10 @@
           const data = blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n');
           if (!data || data.indexOf('"consent.') < 0) continue;
           let m = null; try { m = JSON.parse(data); } catch (e) { continue; }
-          if (m && EV.includes(m.type)) { fed = true; ST.back = 0; read(); }
+          if (!m || !EV.includes(m.type)) continue;
+          fed = true; ST.back = 0;
+          // consent.done(18992 d4955f15c:payload {id, how})= 那張不再等指紋 ⇒ 直接拿掉,不再讀;consent.pending 只帶 id ⇒ 讀整張清單
+          if (m.type === 'consent.done' && m.payload && m.payload.id != null) drop(String(m.payload.id)); else read();
         }
       }
     } catch (e) { /* 斷了:藏起來 / 關頁是我們自己斷的;其他退避重連 */ }
@@ -192,6 +195,10 @@
     // 斷線重連(不是定時讀):2、4、8… 秒,最多 120 秒;連回來先補讀一次
     ST.back = fed ? 2 : Math.min(120, (ST.back || 1) * 2);
     setTimeout(() => { if (g === ST.gen && !ST.ctl && !document.hidden) { read(); listen(); } }, ST.back * 1000);
+  }
+  function drop(id) {
+    const L = ST.list.filter((p) => String(p.id) !== id); if (L.length === ST.list.length) return;
+    ST.list = L; ST.open.delete(id); ST.last = JSON.stringify([L, ST.more]); if (!L.length) ST.small = false; paint();
   }
   function stop() { ST.gen++; if (ST.ctl) { try { ST.ctl.abort(); } catch (e) { /* 已斷 */ } ST.ctl = null; } }
 

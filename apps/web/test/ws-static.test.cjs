@@ -15420,6 +15420,10 @@ lateChecks.push((async () => {
     list = [P1, P2]; for (let i = 0; i < 6; i++) await zz();
     ok(reads === 2 && !m.box.hidden && m.box.innerHTML.includes('等你按指紋的單 · 2 張') && m.box.innerHTML.includes('SIGN-b.sh') && m.timers.join() === '2000', 'reason: r40_consent_event_paint ' + reads + ' ' + m.timers.join());
     ok(m.box.style.top === '68px' && m.box.style.bottom === '68px', 'reason: r40_consent_below_bars ' + m.box.style.top + ' ' + m.box.style.bottom);
+    // consent.done {id} ⇒ 直接拿掉那張,不再讀(18992 d4955f15c)
+    let r6 = 0; const m6 = mk(); m6.api.init({ get: async () => { r6++; return { pending: [P1, P2], more: 0 }; }, sse: async () => ({ ok: true, status: 200, body: body(['data: {"type":"consent.done","payload":{"id":"cr_1","how":"approved"}}\n\n']) }) });
+    for (let i = 0; i < 6; i++) await zz();
+    ok(r6 === 1 && m6.box.innerHTML.includes('等你按指紋的單 · 1 張') && !m6.box.innerHTML.includes('SIGN-a.sh') && m6.box.innerHTML.includes('SIGN-b.sh'), 'reason: r40_consent_done_drops ' + r6);
     const mm = mk({ noBars: true }); mm.api._st.list = [P1]; mm.api.paint(); ok(mm.box.style.top === '12px' && mm.box.style.bottom === '12px', 'reason: r40_consent_no_bars');
     // more:總數算進去,另寫一行
     const m5 = mk(); m5.api.init({ get: async () => ({ pending: [P1], more: 3 }) }); await zz(); await zz();
