@@ -209,6 +209,17 @@ async fn every_card_is_listed_with_its_seats_and_when_one_last_worked() {
         r.body
     );
     let c = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    // r41 #10A: the seat list says each seat's project (a reloaded page keeps it)
+    let r = d.call("GET", "/api/v1/seats?all=1", None, None).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let rows = r.json["seats"].as_array().cloned().unwrap_or_default();
+    for s in [&b, &c] {
+        let row = rows.iter().find(|x| x["seat_id"] == s.as_str()).unwrap();
+        assert_eq!(
+            row["project_uid"], "proj:one",
+            "reason: seat_project_not_listed {row}"
+        );
+    }
     let l = get().await;
     let one_now = l.iter().find(|p| p["uid"] == "proj:one").unwrap();
     let seats: Vec<&str> = one_now["seats_ever"]
