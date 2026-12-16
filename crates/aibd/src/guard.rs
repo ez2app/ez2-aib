@@ -39,6 +39,9 @@ pub const FLOWS: &str = "/api/v1/flows";
 pub const VERSION: &str = "/api/v1/version";
 /// The persona cards a seat can be opened with (N-workspace wave 3, the page's add-a-seat).
 pub const PERSONAS: &str = "/api/v1/personas";
+/// 9ad07 12-16 C: the requests waiting for the owner's finger, each with its whole sheet
+/// (the owner's page only: [`crate::consent_pending`]).
+pub const CONSENT_PENDING: &str = "/api/v1/consent/pending";
 /// N-ws-open-bind: the roles and second brains a page picks when it adds a seat.
 pub const ROLES: &str = "/api/v1/roles";
 pub const BRAINS: &str = "/api/v1/brains";
@@ -237,6 +240,7 @@ pub const ROUTES: &[&str] = &[
     FLOWS,
     VERSION,
     PERSONAS,
+    CONSENT_PENDING,
     ROLES,
     BRAINS,
     BRAIN_CANDIDATES,

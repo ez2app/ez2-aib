@@ -106,12 +106,12 @@ pub fn router(state: AppState, guard_cfg: Arc<GuardConfig>) -> Router {
 /// never mounted).
 pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
     use guard::{
-        ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONTACTS, DEV_FLOW_AFTERCLEAN, DEV_FLOW_BOARD,
-        DEV_FLOW_COUNCIL, DEV_FLOW_COUNCIL_OUTSIDE, DEV_FLOW_CUSTOM_CELL, DEV_FLOW_CUSTOM_CELLS,
-        DEV_FLOW_ITEM, DEV_FLOW_ITEM_CARD, DEV_FLOW_ITEM_CUSTOM, DEV_FLOW_ITEM_GRAPH,
-        DEV_FLOW_ITEM_LOOKBACKS, DEV_FLOW_ITEM_PROMPT, DEV_FLOW_ITEM_SPANS, DEV_FLOW_ITEM_STEPS,
-        DEV_FLOW_ITEM_TESTERS, DEV_FLOW_ITEM_TICKETS, DEV_FLOW_ITEM_TIMELINE, DEV_FLOW_PROJECT,
-        DEV_FLOW_PROJECTS, DEV_FLOW_PROJECT_BREAKDOWN, DEV_FLOW_PROJECT_CELLS,
+        ACT, ASSIGNMENTS, BRAINS, BRAIN_CANDIDATES, CONSENT_PENDING, CONTACTS, DEV_FLOW_AFTERCLEAN,
+        DEV_FLOW_BOARD, DEV_FLOW_COUNCIL, DEV_FLOW_COUNCIL_OUTSIDE, DEV_FLOW_CUSTOM_CELL,
+        DEV_FLOW_CUSTOM_CELLS, DEV_FLOW_ITEM, DEV_FLOW_ITEM_CARD, DEV_FLOW_ITEM_CUSTOM,
+        DEV_FLOW_ITEM_GRAPH, DEV_FLOW_ITEM_LOOKBACKS, DEV_FLOW_ITEM_PROMPT, DEV_FLOW_ITEM_SPANS,
+        DEV_FLOW_ITEM_STEPS, DEV_FLOW_ITEM_TESTERS, DEV_FLOW_ITEM_TICKETS, DEV_FLOW_ITEM_TIMELINE,
+        DEV_FLOW_PROJECT, DEV_FLOW_PROJECTS, DEV_FLOW_PROJECT_BREAKDOWN, DEV_FLOW_PROJECT_CELLS,
         DEV_FLOW_PROJECT_COUNCILS, DEV_FLOW_PROJECT_FOLDER, DEV_FLOW_PROJECT_ITEMS,
         DEV_FLOW_PROJECT_ROLLBACKS, DEV_FLOW_PROJECT_SEATS, DEV_FLOW_PROJECT_SETTINGS,
         DEV_FLOW_PROJECT_SUMMARY, DEV_FLOW_PROJECT_TALK, DEV_FLOW_PROJECT_TEAM,
@@ -152,6 +152,7 @@ pub fn handlers(path: &str) -> Option<MethodRouter<AppState>> {
         FLOWS => get(crate::contacts_api::flows).fallback(nope),
         VERSION => get(crate::workspace::version).fallback(nope),
         PERSONAS => get(crate::workspace::personas).fallback(nope),
+        CONSENT_PENDING => get(crate::consent_pending::pending).fallback(nope),
         ROLES => get(crate::registry::roles).fallback(nope),
         BRAINS => get(crate::registry::brains).fallback(nope),
         BRAIN_CANDIDATES => get(crate::registry::brain_candidates).fallback(nope),
