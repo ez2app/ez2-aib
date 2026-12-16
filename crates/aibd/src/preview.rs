@@ -3026,9 +3026,11 @@ mod copy_tests {
             owner.join("projects/lcard/card.json"),
         )
         .expect("ln");
+        // a second name of another outside card (x keeps one name, so only the link guards it)
+        card(&outside, "y", "{\"secret\":2}");
         std::fs::create_dir_all(owner.join("projects/hard")).expect("mk");
         std::fs::hard_link(
-            outside.join("projects/x/card.json"),
+            outside.join("projects/y/card.json"),
             owner.join("projects/hard/card.json"),
         )
         .expect("hard");

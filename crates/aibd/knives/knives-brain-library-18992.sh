@@ -27,4 +27,4 @@ e2e crates/aibd/src/registry.rs $'        let old = route_keys_1x(&home.join("id
 # BL7 the binding taken out at open (reason: brain_not_bound)
 e2e crates/aibd/src/seats.rs '            Ok(k) => Some(k),' '            Ok(k) => Some(k).filter(|k| k.is_empty()),'
 # BL8 the library not listed (reason: library_not_listed)
-e2e crates/aibd/src/registry.rs $'            let r = with_library(r, &l);\n            let u = usual_of(&data, &store);' $'            let r = with_library(r, &Listing::Unset);\n            let u = usual_of(&data, &store);'
+e2e crates/aibd/src/registry.rs $'            let r = with_library(r, &l);\n            let u = usual_of(&data, &store);' $'            let r = with_library(r, &Listing::Unset("default_missing"));\n            let u = usual_of(&data, &store);'
