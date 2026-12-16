@@ -25,8 +25,11 @@ pub const PLATFORMS: [&str; 2] = ["macos", "windows"];
 
 /// The permission words this AIB knows how to say in words. A word not in it is shown as
 /// "unknown", and the plugin is still listed (3e53b PRE-READ A).
-pub const PERMISSIONS: [&str; 6] = [
+pub const PERMISSIONS: [&str; 8] = [
     "accounts.relay",
+    // r41 #13 aib-brain-lib: looks for libraries in the home folder; sets the library (owner)
+    "files.read.home",
+    "library.set",
     "hosts.read",
     // 「AIB 主機」 writes the space limit aib-lease picks by (afb95 spec r2 review N6)
     "limits.write",

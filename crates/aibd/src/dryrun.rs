@@ -87,6 +87,7 @@ pub const RUNS_DRY: &[&str] = &[
     crate::seat_skills::LIST,
     crate::seat_rank::SHOW,
     crate::brain_note::LIST,
+    crate::brain_lib::STATUS,
     crate::perm_tpl::LIST,
     crate::perm_tpl::LOG,
     crate::perm_apply::SEAT_LOG,

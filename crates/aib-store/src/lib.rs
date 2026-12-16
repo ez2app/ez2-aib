@@ -5,6 +5,7 @@
 //! The API is synchronous on purpose; async callers use `spawn_blocking`.
 
 mod alive;
+pub mod brain_library;
 pub mod brain_notes;
 pub mod flow;
 mod idem;

@@ -16,8 +16,8 @@ rl() { python3 -I scripts/knife.py crates/aibd/src/registry.rs "$1" "$2" --expec
 rc() { python3 -I scripts/knife.py crates/aibd/src/registry.rs "$1" "$2" --expect-fail "registry::library_tests::two_library_brains_sharing_a_uid_are_both_left_out" \
   -- cargo test -p aibd --locked --lib "registry::library_tests::two_library_brains_sharing_a_uid_are_both_left_out"; }
 # BR1 an environment variable decides the library (red on another_place_read)
-rf '        Some(p) => ("owner_set", p),' \
-   $'        Some(p) => ("owner_set", p),\n        None if lookup("AIBD_BRAIN_ROOT").is_some() => ("env", PathBuf::from(lookup("AIBD_BRAIN_ROOT").unwrap_or_default())),'
+rf '        Some(Ok(p)) => ("owner_set", p),' \
+   $'        Some(Ok(p)) => ("owner_set", p),\n        None if lookup("AIBD_BRAIN_ROOT").is_some() => ("env", PathBuf::from(lookup("AIBD_BRAIN_ROOT").unwrap_or_default())),'
 # BR2 the seat home (not this aibd's own) decides it (red on another_place_read)
 rf '            let Some(home) = lookup("HOME")' \
    '            let Some(home) = lookup("AIBD_SEAT_HOME").or_else(|| lookup("HOME"))'

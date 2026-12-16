@@ -199,6 +199,7 @@ fn prepare(conn: &mut Connection) -> Result<()> {
             crate::managed_test::add_tables(conn)?;
             crate::ranks::add_tables(conn)?;
             crate::brain_notes::add_tables(conn)?;
+            crate::brain_library::add_tables(conn)?;
             crate::perm_templates::add_tables(conn)?;
             crate::registry_archive::add_tables(conn)?;
             crate::seat_perm::add_tables(conn)?;
@@ -211,6 +212,7 @@ fn prepare(conn: &mut Connection) -> Result<()> {
             crate::managed_test::add_tables(conn)?;
             crate::ranks::add_tables(conn)?;
             crate::brain_notes::add_tables(conn)?;
+            crate::brain_library::add_tables(conn)?;
             crate::perm_templates::add_tables(conn)?;
             crate::registry_archive::add_tables(conn)?;
             crate::seat_perm::add_tables(conn)?;

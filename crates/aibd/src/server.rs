@@ -227,6 +227,8 @@ pub async fn run(
     .map_err(|e| std::io::Error::other(e.to_string()))??;
     platform::restrict_db_sidecars(&msg_path)?;
     let messages = Arc::new(messages);
+    // r41 #13: where the owner's library row is read (brain_root checks it at each read)
+    crate::brain_lib::init(messages.clone(), dirs.data_dir());
     crate::person::set(keys);
     // N-workspace second wave: the assignments are their own file too; one that will not
     // open leaves aibd running and those routes answering 503 (logged here)

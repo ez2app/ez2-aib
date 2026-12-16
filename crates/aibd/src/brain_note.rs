@@ -674,7 +674,7 @@ fn home_dir() -> Option<PathBuf> {
 /// The real paths a brain must not overlap (M1 b): aibd's data folder, every persona card's
 /// folder, every seat's folder, every registered repo. A card list that cannot be read is no
 /// answer (`brain_protected_unknown`): nothing is written.
-fn protected_paths(st: &AppState) -> Result<Vec<PathBuf>, &'static str> {
+pub(crate) fn protected_paths(st: &AppState) -> Result<Vec<PathBuf>, &'static str> {
     let data = crate::registry::data_of(st);
     let mut out = vec![data.clone()];
     let cards = crate::personas::CardsFile {

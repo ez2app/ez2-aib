@@ -128,6 +128,26 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "en":"AIB Hosts: CPU, memory, space, temperature and who is using your other hosts, measured only while you look; a space threshold and cleanup (listed for you first)."},
         "icon":"cloud"}"#,
     ),
+    // r41 #13 (Andy 12-16 23:5x; afb95 REVIEW-r41-13-brain-lib-plan): where the second-brain
+    // library is (crate::brain_lib); off until the owner turns it on
+    (
+        crate::brain_lib::PLUGIN,
+        r#"{"schema":"aib-plugin/v1","name":"aib-brain-lib","version":"1.0.0",
+        "summary":"第二大腦庫:看預設的 ~/Ez2/Vault 在不在;不在就掃你的個人資料夾找現有的庫,或新開一個;換庫要你本人確認",
+        "paid":false,"default":"off","developer":"Ez2","license":"Proprietary",
+        "platforms":["macos","windows"],"permissions":["files.read.home","library.set"],"updated":"2026-12-17",
+        "titles":{
+        "zh-TW":"第二大腦庫",
+        "ko":"두 번째 두뇌 라이브러리",
+        "ja":"第二の脳ライブラリ",
+        "en":"Second-brain library"},
+        "summaries":{
+        "zh-TW":"第二大腦庫:看預設的 ~/Ez2/Vault 在不在;不在就掃你的個人資料夾找現有的庫,或新開一個;換庫要你本人確認",
+        "ko":"두 번째 두뇌 라이브러리: 기본 위치 ~/Ez2/Vault가 있는지 확인합니다. 없으면 개인 폴더에서 기존 라이브러리를 찾거나 새로 만듭니다. 라이브러리를 바꾸려면 본인 확인이 필요합니다.",
+        "ja":"第二の脳ライブラリ:既定の ~/Ez2/Vault があるか確かめます。なければ個人フォルダから既存のライブラリを探すか、新しく作ります。ライブラリの変更にはあなた本人の確認が必要です。",
+        "en":"Second-brain library: checks whether the default ~/Ez2/Vault is there; if not, finds an existing library in your home folder or makes a new one. Changing the library needs your own confirmation."},
+        "icon":"book"}"#,
+    ),
 ];
 
 /// The built-in plugin for performance and temperature (DESIGN §B; c2f0b reads its switch).
@@ -1137,7 +1157,7 @@ mod tests {
                 .map(|(k, _)| k.clone())
                 .collect()
         };
-        assert_eq!(BUILTIN.len(), 5);
+        assert_eq!(BUILTIN.len(), 6);
         for (name, text) in BUILTIN {
             let m = aib_plugin::parse_builtin(text, name).expect("reason: builtin_not_read");
             let card = aib_plugin::card::of_plugin(&m);

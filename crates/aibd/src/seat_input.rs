@@ -213,6 +213,12 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::perm_apply::SEAT_LOG,
     crate::perm_apply::REVOKE,
     crate::perm_switch::KIND,
+    crate::brain_lib::STATUS,
+    crate::brain_lib::SCAN,
+    crate::brain_lib::SCAN_STATE,
+    crate::brain_lib::SCAN_STOP,
+    crate::brain_lib::USE,
+    crate::brain_lib::CREATE,
     crate::seat_fetch::FETCH,
     crate::send_back::SEND_BACK,
     crate::repo_push::PUSH,
@@ -1116,6 +1122,29 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             }
             let by = format!("page:{}", hex(&page.digest[..8]));
             return crate::perm_switch::act(st, body, by).await;
+        }
+        // r41 #13 aib-brain-lib (afb95 REVIEW-r41-13-brain-lib-plan): where the second-brain
+        // library is, the owner's own page only (as perm.switch); the acts refuse a preview aibd
+        // (preview_no_library_change) and a plugin switched off themselves; a library set or
+        // made is the owner's fingerprint
+        Some(
+            crate::brain_lib::STATUS
+            | crate::brain_lib::SCAN
+            | crate::brain_lib::SCAN_STATE
+            | crate::brain_lib::SCAN_STOP
+            | crate::brain_lib::USE
+            | crate::brain_lib::CREATE,
+        ) => {
+            if !page.confirmed || page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the library is chosen from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            let k = kind.as_deref().unwrap_or_default();
+            return crate::brain_lib::act(k, st, body, by).await;
         }
         Some(crate::contacts_api::CONTACT_SET) => {
             // 5d33a L1: a user folder page does not write the person's notes either

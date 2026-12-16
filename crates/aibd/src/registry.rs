@@ -620,13 +620,15 @@ pub enum BrainRoot {
 
 /// The library's default place under this aibd's home (Andy 12-16).
 pub const LIBRARY_DEFAULT: [&str; 2] = ["Ez2", "Vault"];
-/// Reserved (r41, 9ad07 q_8cf9226d4c11615a 1.): the act a plugin will use to set the library
-/// on the owner's page with the fingerprint, the full path in the window. Not wired.
+/// The owner operation the aib-brain-lib plugin sets the library with (r41 #13,
+/// [`crate::brain_lib`]): on the owner's page, the full path in the window, signed.
 pub const LIBRARY_SET_OP: &str = "brain.library_set";
 
-/// The library the owner set (reserved: no plugin writes it yet, so none).
-pub fn owner_set() -> Option<PathBuf> {
-    None
+/// The library the owner set through the plugin ([`crate::brain_lib::owner_set`]): none when
+/// no row is there; a row that does not check out (its signature, this machine's key, the
+/// places a library may not be) is why, never the default instead (afb95 #13 M2).
+pub fn owner_set() -> Option<Result<PathBuf, &'static str>> {
+    crate::brain_lib::owner_set()
 }
 
 pub fn brain_root(lookup: impl Fn(&str) -> Option<String>) -> BrainRoot {
@@ -634,9 +636,13 @@ pub fn brain_root(lookup: impl Fn(&str) -> Option<String>) -> BrainRoot {
 }
 
 /// [`brain_root`] with the owner's setting given: that one first, else the default under home.
-pub fn brain_root_from(set: Option<PathBuf>, lookup: impl Fn(&str) -> Option<String>) -> BrainRoot {
+pub fn brain_root_from(
+    set: Option<Result<PathBuf, &'static str>>,
+    lookup: impl Fn(&str) -> Option<String>,
+) -> BrainRoot {
     let (from, p) = match set {
-        Some(p) => ("owner_set", p),
+        Some(Err(why)) => return BrainRoot::Unusable(why),
+        Some(Ok(p)) => ("owner_set", p),
         None => {
             let abs = |h: &String| Path::new(h).is_absolute();
             let Some(home) = lookup("HOME")
@@ -1317,16 +1323,21 @@ mod tests {
         );
         // the owner's setting first; it is checked the same way
         assert_eq!(
-            brain_root_from(Some(elsewhere.clone()), env_of(env.clone())),
+            brain_root_from(Some(Ok(elsewhere.clone())), env_of(env.clone())),
             BrainRoot::At("owner_set", elsewhere.clone())
         );
         assert_eq!(
-            brain_root_from(Some(PathBuf::from("rel")), env_of(env.clone())),
+            brain_root_from(Some(Ok(PathBuf::from("rel"))), env_of(env.clone())),
             BrainRoot::Unusable("root_not_absolute")
         );
         assert_eq!(
-            brain_root_from(Some(other.path().join("none")), env_of(env.clone())),
+            brain_root_from(Some(Ok(other.path().join("none"))), env_of(env.clone())),
             BrainRoot::Unusable("root_missing")
+        );
+        // a row that does not check out is why, never the default (afb95 #13 M2)
+        assert_eq!(
+            brain_root_from(Some(Err("owner_set_unverified")), env_of(env.clone())),
+            BrainRoot::Unusable("owner_set_unverified")
         );
         // a link as the root (to a real library) and a file: refused
         std::fs::remove_dir_all(&lib).unwrap();
