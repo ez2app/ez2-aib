@@ -268,11 +268,17 @@
   }
 
   /* ---------- shell.js 載入以後(b58db R40-0):shell.js 的頂層 const / function(S、MODELS、openAll …)在全域語彙範圍,這裡拿得到 ---------- */
-  const act = async (b) => {
+  // 9ad07 12-16:換版延續的配對被擋(403 pair_carried)⇒ 跟 r40owner.act 同一條:就地按指紋重新確認,成功就同一個 act 再送一次(開 AI 是換版後最常用的)
+  const ACT_WHAT = { seat_open: '開 AI', prefs_set: '存釘選', dev_flow_project_create: '建專案' };
+  const act = async (b, again) => {
     const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
     const r = await fetch('/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify(b), cache: 'no-store', credentials: 'omit' });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; e.status = r.status; throw e; } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
+    if (!r.ok) {
+      const c = j.reason || j.code || ('HTTP ' + r.status); const e = new Error(c); e.code = c; e.status = r.status; e.body = j;
+      if (c === 'pair_carried' && !again && window.r40owner && typeof window.r40owner._carried === 'function') { await window.r40owner._carried(b.type, b, ACT_WHAT[b.type] || '做這件事', j.reconfirm_act); return act(b, true); }
+      throw e;
+    } // aibd 的 Refusal 把細的原因放在 reason(persona_missing 等)
     return j;
   };
   /** 五碼 → 完整 seat_id:畫面照 r40b 顯示五碼,送出時換回完整的(對話層也讀這張) */
@@ -430,7 +436,7 @@
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來
     // eslint-disable-next-line no-global-assign
     // 開席失敗的白話(9ad07 12-15 急件 b);沒列到的照 aibd 的代碼寫
-    const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席' };
+    const OPEN_WHY = { persona_missing: '這台找不到這個人格', provider_unavailable: '這一家 AI 現在開不了', too_many_sessions: '同時開著的 AI 太多了', account_book_unread: '讀不到帳號紀錄,這次沒開席', pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
     // 沒開成的那一位:按一下就用同一組設定重開(9ad07 12-15 急件 b)
     document.addEventListener('click', (e) => {
       const b = e.target && e.target.closest && e.target.closest('[data-room]'); if (!b) return;
