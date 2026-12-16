@@ -748,9 +748,17 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "const num = (v) => { if (v == null
 # CK371 連結(link:true)的庫照樣能按「用這個」(18992 q_47735a57;r41_brainlib_scan_use)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js '+ (x.link === true ?' '+ (false ?'
 # CK372 預覽裡 403 preview_no_library_change 沒寫那句(r41_brainlib_18992_fields)
-k r40/widgets/aib-brain-lib/aib-brain-lib.js "const said = (e) => (e && e.code === 'preview_no_library_change' ? t('preview') :" "const said = (e) => (false ? t('preview') :"
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (c === 'preview_no_library_change') return t('preview');" "if (false) return t('preview');"
 # CK373 設過的庫沒有「回到預設的庫」(use {path:null};r41_brainlib_18992_fields)
-k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.st.source === 'set' ?" "false ?"
+k r40/widgets/aib-brain-lib/aib-brain-lib.js $'${mineOf(S.st) ? rs + \' \' : \'\'}' $'${false ? rs + \' \' : \'\'}'
+# CK374 不再一直顯示來源與 set_at(afb95 V3;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js 'const meta = `<p class="bl-line bl-dim bl-src">' $'const meta = \'\' && `<p class="bl-line bl-dim bl-src">'
+# CK375 這台不能簽(can_sign false)還給掃描 / 新開(afb95 條件一;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js 'if (S.st.can_sign === false) {' 'if (false) {'
+# CK376 換過金鑰(owner_set_unverified)沒有「再確認一次」(afb95 條件二;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h +=" "if (false) h +="
+# CK377 路徑太長(window_too_long)沒寫原因(r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "const ERRW = ['window_too_long', " "const ERRW = ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

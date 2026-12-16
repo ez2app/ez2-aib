@@ -14538,6 +14538,16 @@ lateChecks.push((async () => {
     pv.press('data-bl', 'make'); pv.press('data-bl', 'create'); await tick(); r.pvMake = pv.el.innerHTML;
     const rs = mountWith((t, b0) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'set', ok: true, brains: 3 } : t === 'brain_lib_use' ? { path: '~/Ez2/Vault', source: 'default', ok: true, brains: 12 } : null)); await tick();
     rs.press('data-bl', 'pick'); r.rsPick = rs.el.innerHTML; rs.press('data-bl', 'reset'); await tick(); r.rs = rs.el.innerHTML; r.rsSent = rs.sent.slice();
+    // afb95 審計畫(18992 q 12-17):set_at / source owner_set / verified / can_sign / window_too_long
+    r.LONG = '/Users/x/' + 'a'.repeat(90); const LONG = r.LONG;
+    const v1 = mountWith((t, b0) => t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: true, brains: 0 }
+      : t === 'brain_lib_use' ? (b0.path === '/Users/x/Notes' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797469200, ok: true, verified: true, can_sign: true, brains: 4 } : null) : t === 'brain_lib_create' ? Promise.reject(err('window_too_long', 400)) : null);
+    await tick(); r.unv = v1.el.innerHTML; v1.press('data-bl', 'again'); await tick(); r.again = v1.el.innerHTML; r.vSent = v1.sent.slice();
+    v1.press('data-bl', 'pick'); v1.press('data-bl', 'make'); v1.inp.value = LONG; v1.press('data-bl', 'create'); await tick(); r.long = v1.el.innerHTML;
+    const cs = mountWith((t) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false } : t === 'brain_lib_use' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: false, brains: 1 } : null));
+    await tick(); r.cs = cs.el.innerHTML; cs.press('data-bl', 'reset'); await tick(); r.cs2 = cs.el.innerHTML; r.csSent = cs.sent.slice();
+    const cd = mountWith((t) => t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: true, brains: 2 } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : null);
+    await tick(); cd.press('data-bl', 'pick'); cd.press('data-bl', 'make'); cd.press('data-bl', 'create'); await tick(); r.cd = cd.el.innerHTML;
     // 已經好的 ⇒「換一個庫」⇒ 同樣兩條路
     a.press('data-bl', 'pick'); r.pick = a.el.innerHTML;
   } catch (x) { r.err = String(x && x.stack || x); }
@@ -14556,6 +14566,13 @@ lateChecks.push((async () => {
     && r.pvScan.includes('預覽不能換書庫，請到正式版設定。') && !r.pvScan.includes('<progress') && r.pvMake.includes('預覽不能換書庫，請到正式版設定。')
     && r.rsPick.includes('data-bl="reset"') && !r.pick.includes('data-bl="reset"') && r.rsSent.includes('brain_lib_use {"path":null}') && r.rs.includes('已回到預設的庫') && r.rs.includes('(預設)')
     && !/setTimeout|setInterval|sleep\(/.test(bl), 'reason: r41_brainlib_18992_fields ' + JSON.stringify([r.link, r.pvScan, r.rsSent]).slice(0, 900));
+  ok(r.unv.includes('(你設定的)') && r.unv.includes('來源:你設定的 · 設定於 ') && !r.unv.includes('設定於 —') && r.unv.includes('請你本人再確認一次') && r.unv.includes('data-bl="again"') && r.unv.includes('data-bl="scan"')
+    && r.vSent.includes('brain_lib_use {"path":"/Users/x/Notes"}') && r.again.includes('· 4 個大腦') && !r.again.includes('data-bl="again"')
+    && r.long.includes('路徑太長(超過 80 字),確認窗放不下，沒有改動') && r.long.includes('value="' + r.LONG + '"')
+    && r.ok.includes('來源:預設 · 設定於 —')
+    && r.cs.includes('這台只能用預設 ~/Ez2/Vault') && !r.cs.includes('請你本人再確認一次') && r.cs.includes('data-bl="reset"') && !r.cs.includes('data-bl="scan"') && !r.cs.includes('data-bl="make"') && !r.cs.includes('data-bl="pick"') && !r.cs.includes('data-bl="again"')
+    && r.csSent.includes('brain_lib_use {"path":null}') && r.cs2.includes('已回到預設的庫') && !r.cs2.includes('data-bl="reset"')
+    && r.cd.includes('這台只能用預設 ~/Ez2/Vault') && !r.cd.includes('data-bl="scan"') && !r.cd.includes('data-blpath'), 'reason: r41_brainlib_afb95_fields ' + JSON.stringify([r.unv, r.cs, r.cd]).slice(0, 1200));
   ok(r.make && r.make.includes('value="~/Ez2/Vault"') && r.make.includes('建立並使用') && r.make.includes('按下後會先請你本人確認') && r.mSent.includes('brain_lib_create {"path":"~/Ez2/Vault"}') && r.made.includes('已換成這個庫')
     && r.cancel.includes('你按了取消,所以什麼都沒改。'), 'reason: r41_brainlib_create ' + JSON.stringify(r.mSent));
   // 四語都有、只走 ctx、不寫保證 / 終端機;說明檔的動作 = 登記的動作;CSS 有那一格

@@ -25,6 +25,12 @@
     reset: { 'zh-TW': '回到預設的庫', en: 'Go back to the default library', ja: '既定の庫に戻す', ko: '기본 보관함으로 돌아가기' },
     reseted: { 'zh-TW': '已回到預設的庫', en: 'Back to the default library', ja: '既定の庫に戻しました', ko: '기본 보관함으로 돌아갔습니다' },
     preview: { 'zh-TW': '預覽不能換書庫，請到正式版設定。', en: "A preview can't change the library. Set it in the main AIB.", ja: 'プレビューではライブラリを変更できません。本番の AIB で設定してください。', ko: '미리보기에서는 라이브러리를 바꿀 수 없습니다. 정식 AIB에서 설정하세요.' },
+    setAt: { 'zh-TW': '設定於 {n}', en: 'Set on {n}', ja: '設定日時 {n}', ko: '설정 시각 {n}' },
+    src: { 'zh-TW': '來源:{n}', en: 'Source: {n}', ja: '設定元:{n}', ko: '출처: {n}' },
+    owner_set_unverified: { 'zh-TW': '這個庫的設定沒有通過驗證(例如這台換過金鑰),請你本人再確認一次;不會自己退回預設', en: 'This library setting could not be verified (for example, the key on this computer changed). Please confirm it again yourself; it will not fall back to the default on its own', ja: 'この庫の設定を検証できませんでした(このコンピューターの鍵が変わった場合など)。本人がもう一度確認してください。自動では既定に戻りません', ko: '이 보관함 설정을 검증하지 못했습니다(예: 이 컴퓨터의 키가 바뀜). 본인이 다시 확인해 주세요. 기본값으로 자동으로 돌아가지 않습니다' },
+    again: { 'zh-TW': '再確認一次這個庫', en: 'Confirm this library again', ja: 'この庫をもう一度確認する', ko: '이 보관함 다시 확인' },
+    defOnly: { 'zh-TW': '這台只能用預設 ~/Ez2/Vault', en: 'This computer can only use the default ~/Ez2/Vault', ja: 'このコンピューターでは既定の ~/Ez2/Vault しか使えません', ko: '이 컴퓨터는 기본 ~/Ez2/Vault만 쓸 수 있습니다' },
+    window_too_long: { 'zh-TW': '路徑太長(超過 80 字),確認窗放不下，沒有改動;請換一個短一點的位置', en: 'The path is too long (over 80 characters) for the confirmation window; nothing was changed. Choose a shorter location', ja: 'パスが長すぎて(80 文字超)確認画面に表示できないため、何も変更していません。短い場所を選んでください', ko: '경로가 너무 길어(80자 초과) 확인 창에 표시할 수 없어 아무것도 바꾸지 않았습니다. 더 짧은 위치를 고르세요' },
     bad: { 'zh-TW': '這個庫現在不能用', en: 'This library cannot be used right now', ja: 'この庫は今は使えません', ko: '이 보관함은 지금 사용할 수 없습니다' },
     lead: { 'zh-TW': '可以從下面兩個方法選一個:', en: 'Choose one of the two ways below:', ja: '次のどちらかを選んでください:', ko: '아래 두 가지 중 하나를 고르세요:' },
     scan: { 'zh-TW': '掃描(只掃你的個人資料夾),找出現有的庫', en: 'Scan (your home folder only) for existing libraries', ja: 'スキャン(個人フォルダのみ)して既存の庫を探す', ko: '스캔(개인 폴더만)해서 기존 보관함 찾기' },
@@ -61,23 +67,29 @@
   const day = (s, L) => { const t = Date.parse(String(s || '')); if (!Number.isFinite(t)) return '—'; try { return new Intl.DateTimeFormat(L, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(t); } catch (e) { return new Date(t).toISOString().slice(0, 10); } };
   const old = (e) => /unknown_act|not_wired|HTTP 404|no_such_act/.test(String((e && e.code) || '')) || (e && e.status === 404);
   const SCAN_END = ['done', 'stopped', 'failed'];
+  const ERRW = ['window_too_long', 'owner_set_unverified', 'link', 'not_owner']; // 有四語字的拒絕碼;library_path_link / library_is_home / library_outside_home / library_protected / library_exists 等 18992 給字再加
 
   function mount(el, ctx) {
     let dead = false;
     const S = { st: null, old: false, err: '', mode: 'view', scan: null, path: DEF_PATH, busy: '', msg: '' };
     const t = (k, n) => { const v = W[k][lk(ctx.lang)] || W[k]['zh-TW']; return n == null ? v : v.replace('{n}', String(n)); };
-    const why = (st) => (st && ['missing', 'not_dir', 'unreadable', 'not_vault', 'link', 'not_owner'].includes(st.why) ? t(st.why) : t('bad'));
-    const said = (e) => (e && e.code === 'preview_no_library_change' ? t('preview') : (ctx.said && ctx.said(e)) || t('fail')); // 預覽裡 use / create / scan 一律 403 這個碼(18992)
+    const why = (st) => (st && ['missing', 'not_dir', 'unreadable', 'not_vault', 'link', 'not_owner', 'owner_set_unverified'].includes(st.why) ? t(st.why) : t('bad'));
+    const mineOf = (st) => !!st && (st.source === 'owner_set' || st.source === 'set');
+    const when = (v) => { const n = num(v); if (n == null) return '—'; const ms = n < 1e12 ? n * 1000 : n; try { return new Intl.DateTimeFormat(lk(ctx.lang), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(ms); } catch (e) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' '); } };
+    const said = (e) => { const c = String((e && e.code) || ''); if (c === 'preview_no_library_change') return t('preview'); if (c === 'owner_cannot_sign') return t('defOnly'); if (ERRW.includes(c)) return t(c); return (ctx.said && ctx.said(e)) || t('fail'); }; // 18992 的拒絕碼:有四語字的照字,library_* 的字 18992 寫好再補 // 預覽裡 use / create / scan 一律 403 這個碼(18992)
     const two = () => `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scan'))}</button><button type="button" class="bl-big" data-bl="make"${S.busy ? ' disabled' : ''}>${esc(t('make'))}</button></div>`;
     function head() {
       const st = S.st;
       if (S.old) return `<p class="bl-line"><span class="r40-todo" data-todo="plug.brainlib">—</span> ${esc(t('todo'))}</p>`;
       if (S.err) return `<p class="bl-line bl-bad" role="alert">${esc(S.err)}</p>`;
       if (!st) return `<p class="bl-line bl-dim">${esc(t('wait'))}</p>`;
-      const src = st.source === 'set' ? t('set') : t('def'), n = num(st.brains);
+      const mine = st.source === 'owner_set' || st.source === 'set', src = mine ? t('set') : t('def'), n = num(st.brains);
       const where = `${esc(t('cur'))}${esc(t('colon'))}<code class="bl-path">${esc(st.path || '—')}</code>${esc(t('paren', src))}`;
-      if (st.ok === true) return `<p class="bl-line">${where} · ${esc(n == null ? '—' : t('brains', n))}</p>`;
-      return `<p class="bl-line">${where}</p><p class="bl-line bl-bad">${esc(why(st))}</p>`;
+      const meta = `<p class="bl-line bl-dim bl-src">${esc(t('src', src))} · ${esc(t('setAt', when(st.set_at)))}</p>`; // V3:路徑、來源、set_at 一直顯示
+      const only = st.can_sign === false ? `<p class="bl-line bl-dim">${esc(t('defOnly'))}</p>` : '';
+      if (st.ok === true) return `<p class="bl-line">${where} · ${esc(n == null ? '—' : t('brains', n))}</p>${meta}${only}`;
+      const w = st.can_sign === false && st.why === 'owner_set_unverified' ? '' : `<p class="bl-line bl-bad">${esc(why(st))}</p>`; // 這台不能簽：不叫人再確認(按不了),只寫只能用預設
+      return `<p class="bl-line">${where}</p>${meta}${w}${only}`;
     }
     const found = () => (S.scan && Array.isArray(S.scan.found) ? S.scan.found.filter((x) => x && typeof x.path === 'string' && x.path) : []);
     function scanHtml() {
@@ -96,9 +108,11 @@
     function body() {
       let h = head();
       if (S.old || S.err || !S.st) return h;
-      const bad = S.st.ok !== true;
+      const bad = S.st.ok !== true, rs = `<button type="button" class="bl-link" data-bl="reset"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('reset'))}</button>`;
+      if (S.st.can_sign === false) { if (mineOf(S.st)) h += rs; if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`; return h; } // afb95 條件一:這台不能簽，只留回到預設
+      if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h += `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="again"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('again'))}</button></div>`;
       if (S.mode === 'view') h += bad ? `<p class="bl-line">${esc(t('lead'))}</p>${two()}` : `<button type="button" class="bl-link" data-bl="pick">${esc(t('swap'))}</button>`;
-      else if (S.mode === 'pick') h += `${two()}${S.st.source === 'set' ? `<button type="button" class="bl-link" data-bl="reset"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('reset'))}</button> ` : ''}<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`;
+      else if (S.mode === 'pick') h += `${two()}${mineOf(S.st) ? rs + ' ' : ''}<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`;
       else if (S.mode === 'scan') h += scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`);
       else if (S.mode === 'make') h += `<label class="bl-lab">${esc(t('where'))}<input type="text" class="bl-in" data-blpath spellcheck="false" autocomplete="off" value="${esc(S.path)}"></label>`
         + `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="create"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('create'))}</button><button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button></div><p class="bl-line bl-dim">${esc(t('ask'))}</p>`;
@@ -137,7 +151,7 @@
         const r = await ctx.act(type, { path });
         if (r && typeof r === 'object' && typeof r.path === 'string') S.st = r; else await status();
         S.mode = 'view'; S.scan = null; S.msg = path === null ? t('reseted') : t('used');
-      } catch (e) { S.msg = old(e) ? t('todo') : said(e); }
+      } catch (e) { S.msg = old(e) ? t('todo') : said(e); if (e && e.code === 'owner_cannot_sign') { const m = S.msg; await status(); S.mode = 'view'; S.scan = null; S.msg = m; } }
       S.busy = ''; paint();
     }
     const click = (e) => {
@@ -151,6 +165,7 @@
       else if (k === 'back') { S.mode = 'view'; S.scan = null; S.msg = ''; paint(); }
       else if (k === 'stop') scanStop();
       else if (k === 'reset') take('brain_lib_use', null);
+      else if (k === 'again' && S.st && S.st.path) take('brain_lib_use', String(S.st.path)); // 條件二：換過金鑰，請本人再按一次
       else if (k === 'create') { const i = el.querySelector('[data-blpath]'); S.path = i ? i.value.trim() : S.path; take('brain_lib_create', S.path); }
     };
     const input = (e) => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-blpath')) S.path = e.target.value; };
