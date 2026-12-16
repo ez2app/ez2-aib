@@ -92,6 +92,8 @@ pub fn add_to(v: &mut Value, seen: &crate::model_seen::Seen) {
         let from_table = r["models_source"]
             .as_str()
             .is_some_and(|s| TABLE_SOURCES.contains(&s));
+        // read before `models` borrows the row mutably
+        let default = r["default_model"].as_str().map(str::to_owned);
         let Some(models) = r["models"].as_array_mut() else {
             continue;
         };
@@ -138,7 +140,6 @@ pub fn add_to(v: &mut Value, seen: &crate::model_seen::Seen) {
         for (m, latest) in models.iter_mut().zip(marks) {
             m["latest"] = json!(latest);
         }
-        let default = r["default_model"].as_str().map(str::to_owned);
         let resolves = match default {
             Some(d) => {
                 let row = models.iter().find(|m| m["id"] == d.as_str());
