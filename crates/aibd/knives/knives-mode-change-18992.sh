@@ -52,5 +52,5 @@ ho crates/aibd/src/revive.rs \
    '                    Some(_held) => match rejoin_with(&st, &seat, meta, None, true).await { Ok(s) => Ok(s), Err(_) => own_start_held(&st, &seat).await },'
 # DM9 aibd's own start starts a seat another start already runs (red on a_running_seat_started_again)
 ho crates/aibd/src/revive.rs \
-   $'    if runs {\n        return Err(Skip::Held);' \
-   $'    if runs && seat.seat_id.is_empty() {\n        return Err(Skip::Held);'
+   '    if runs_now {' \
+   '    if runs_now && seat.seat_id.is_empty() {'
