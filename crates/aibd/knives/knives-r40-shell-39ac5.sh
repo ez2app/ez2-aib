@@ -361,12 +361,12 @@ w 'seatAt(a) > seatAt(b) ? -1 : 0));' 'seatAt(a) > seatAt(b) ? -1 : 0)).slice(0,
 w 'rsWatchCheck();' 'void 0;'
 # RS187 舊畫面一開就結束的席寫成已再啟動(ws_restart_watch)
 w $'delete W[id]; say(nm + \' 開不起來:\' + rsFailWhy(x), \'err\');' $'delete W[id]; say(nm + \' 已再啟動\', \'ok\');'
-# RS188 舊畫面剛開 1 秒就說開起來了(ws_restart_watch)
-w 'if (Date.now() - Date.parse(x.started_at) >= 3000) { delete W[id];' 'if (true) { delete W[id];'
+# RS188 舊畫面剛開 1 秒就說開起來了(ws_restart_watch;錨點跟著 44681be84b 的 ended_at 判法改,9ad07 12-16 C3)
+w $'if (x.state !== \'pending\' && Date.now() - Date.parse(x.started_at) >= 3000) { delete W[id];' $'if (x.state !== \'pending\') { delete W[id];'
 # RS189 新畫面停著的 AI 把封存的席也算進去(r40_stop_all_listed)
 k r40-stop.js $'String(s.state || \'\').toLowerCase() === \'archived\' || ' ''
-# RS190 新畫面一開就結束的席寫成開起來了(r40_stop_verdict)
-k r40-stop.js $'return { kind: \'fail\', say: \'開不起來:\' + failWhy(x) };' $'return { kind: \'up\', say: \'開起來了\' };'
+# RS190 新畫面一開就結束的席寫成開起來了(r40_stop_verdict;錨點跟著 44681be84b 帶 sid 改,9ad07 12-16 C3)
+k r40-stop.js $'return { kind: \'fail\', say: \'開不起來:\' + failWhy(x), sid: x.id };' $'return { kind: \'up\', say: \'開起來了\', sid: x.id };'
 # RS191 新畫面剛開就說開起來了(r40_stop_verdict)
 k r40-stop.js 'now - Date.parse(x.started_at) >= 3000 ?' 'true ?'
 # RS192 新畫面拿上一次那一段當這次的結果(r40_stop_verdict)
