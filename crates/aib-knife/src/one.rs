@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn a_knife_is_picked_by_its_name_or_its_line_and_only_when_one_matches() {
         let ks = ["k001@L12", "k002@L30", "k003@L123"];
-        let p = |w: &str| pick(&ks, |k| k, w).map(|k| *k);
+        let p = |w: &str| pick(&ks, |k| k, w).copied();
         assert_eq!(p("k002@L30"), Ok("k002@L30"), "name");
         assert_eq!(p("L30"), Ok("k002@L30"), "line_l");
         assert_eq!(p("@L30"), Ok("k002@L30"), "line_at");

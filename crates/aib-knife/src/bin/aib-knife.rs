@@ -315,7 +315,7 @@ fn one_cmd(args: &[String]) -> ExitCode {
     };
     aib_sys::run_group::umask_022();
     match run_one(&repo, &PathBuf::from(sh), want, &src, times) {
-        Ok(c) if c == aib_knife::one::OneClass::BitesAlways => ExitCode::SUCCESS,
+        Ok(aib_knife::one::OneClass::BitesAlways) => ExitCode::SUCCESS,
         Ok(_) => ExitCode::from(1),
         Err(e) => {
             eprintln!("aib-knife error: {e}");

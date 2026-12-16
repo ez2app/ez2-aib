@@ -11,31 +11,31 @@ on() { python3 -I scripts/knife.py crates/aib-knife/src/one.rs "$1" "$2" \
 e2e() { python3 -I scripts/knife.py crates/aib-knife/src/runner.rs "$1" "$2" \
          --expect-fail one_knife_alone_is_put_in_its_kind \
          -- cargo test -p aib-knife --locked --test one one_knife_alone_is_put_in_its_kind; }
-# ON0 control: a comment changes, every one test stays green
-cargo run -q --locked -p aib-xtask -- knife-control --name ON0 \
+# KONE0 control: a comment changes, every one test stays green
+cargo run -q --locked -p aib-xtask -- knife-control --name KONE0 \
   --mark crates/aib-knife/src/one.rs '/// Which knife of a script a name picks: its own name (`k065@L236`), or its line (`L236`,' \
   --run 'test one::tests::=3' \
   -- cargo test -p aib-knife --locked --lib one::tests
-# ON1 an anchor found 0 times is not out of date (only 2 or more is)
+# KONE1 an anchor found 0 times is not out of date (only 2 or more is)
 on '    if anchor != 1 {' '    if anchor > 1 { // knife' \
   a_knife_is_put_in_one_of_four_kinds_or_none
-# ON2 a baseline red only after the knife ran is not kind 1
+# KONE2 a baseline red only after the knife ran is not kind 1
 on '    if *before != Noop::Green || after.is_some_and(|a| *a != Noop::Green) {' \
    '    if *before != Noop::Green || after.is_some_and(|a| *a != Noop::Green && false) { // knife' \
   a_knife_is_put_in_one_of_four_kinds_or_none
-# ON3 runs that never bit, mixed, are called flaky
+# KONE3 runs that never bit, mixed, are called flaky
 on '    } else if bit > 0 && bit + survived + not_fallen == n {' \
    '    } else if bit + survived + not_fallen == n { // knife' \
   a_knife_is_put_in_one_of_four_kinds_or_none
-# ON4 a knife that survives every run is not kind 2
+# KONE4 a knife that survives every run is not kind 2
 on '    } else if survived == n {' '    } else if survived == n && n > 3 { // knife' \
   a_knife_is_put_in_one_of_four_kinds_or_none
-# ON5 a line is matched as a suffix: "3" picks the knife on line 123
+# KONE5 a line is matched as a suffix: "3" picks the knife on line 123
 on '            n == w || (by_line && n.rsplit_once("@L").is_some_and(|(_, l)| l == line))' \
    '            n == w || (by_line && n.rsplit_once("@L").is_some_and(|(_, l)| l.ends_with(line))) // knife' \
   a_knife_is_picked_by_its_name_or_its_line_and_only_when_one_matches
-# ON6 (runner) the baseline after the knife is not looked at
+# KONE6 (runner) the baseline after the knife is not looked at
 e2e '            after = Some(base(&place, "AFTER")?);' \
     '            after = Some(base(&place, "AFTER")?).filter(|_| false); // knife'
-# ON7 (runner) the knife runs once, whatever --times says
+# KONE7 (runner) the knife runs once, whatever --times says
 e2e '            for i in 1..=times.max(1) {' '            for i in 1..=times.min(1) { // knife'
