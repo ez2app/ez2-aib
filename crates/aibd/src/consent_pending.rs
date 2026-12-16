@@ -345,6 +345,22 @@ fn ensure_started() {
     }
 }
 
+/// Who sent a request: a 1.x seat code (as [`aib_consent::request::seat`] reads it) or a 2.0
+/// seat id (`seat_` and 16 lowercase hex: b58db's walk on 062f19bbe, a request from a 2.0 seat
+/// read `null`); anything else none.
+#[cfg(target_os = "macos")]
+pub fn seat_of(v: &Value) -> Option<String> {
+    aib_consent::request::seat(v).or_else(|| {
+        let s = v.as_str()?;
+        let hex = s.strip_prefix("seat_")?;
+        (hex.len() == 16
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .then(|| s.to_owned())
+    })
+}
+
 /// One request as listed.
 #[cfg(target_os = "macos")]
 fn entry(
@@ -363,7 +379,7 @@ fn entry(
         .and_then(Value::as_str)
         .map(request::clean_summary);
     let mut v = json!({"id": rid, "stage": stage, "kind": kind,
-        "seat": request::seat(req.get("seat").unwrap_or(&Value::Null)),
+        "seat": seat_of(req.get("seat").unwrap_or(&Value::Null)),
         "summary": summary, "name": null, "sha256": null, "purpose": null, "hosts": [],
         "lint": null, "rehearsal": null, "text": null, "why": null, "too_long": null});
     match aib_consent::prepare::look(req, home) {
@@ -437,6 +453,23 @@ mod tests {
             vec![json!({"type": EVENT_PENDING, "payload": {"id": "b"}})],
             "reason: changed_not_told"
         );
+    }
+
+    /// b58db 12-16 walk: a 2.0 seat id is who sent it, as a 1.x code is.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_request_names_its_seat_by_code_or_by_seat_id() {
+        assert_eq!(seat_of(&json!("c477a")).as_deref(), Some("c477a"));
+        assert_eq!(
+            seat_of(&json!("seat_0123456789abcdef")).as_deref(),
+            Some("seat_0123456789abcdef"),
+            "reason: seat_id_not_read"
+        );
+        assert_eq!(seat_of(&json!("seat_0123456789abcde")), None);
+        assert_eq!(seat_of(&json!("seat_0123456789ABCDEF")), None);
+        assert_eq!(seat_of(&json!("seat_0123456789abcdef0")), None);
+        assert_eq!(seat_of(&json!("x y")), None);
+        assert_eq!(seat_of(&json!(5)), None);
     }
 
     /// Only a confirmed pairing that was not carried over, is no preview and no user folder's

@@ -74,7 +74,7 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     std::fs::write(
         q.join("inbox").join("r6.json"),
         json!({"v": 1, "id": "r6", "t": now, "argv": ["bash", long], "strong": true,
-               "summary": "太長", "seat": "c477a"})
+               "summary": "太長", "seat": "seat_0123456789abcdef"})
         .to_string(),
     )
     .unwrap();
@@ -126,6 +126,13 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
         json!({"env": "ct-900", "receipt": "receipts/r1.json"})
     );
     assert_eq!(r1["summary"], "換主機設定");
+    assert_eq!(r1["seat"], "c477a");
+    // b58db 12-16 walk: a request from a 2.0 seat names it by its seat id
+    assert_eq!(
+        list[3]["seat"], "seat_0123456789abcdef",
+        "reason: seat_id_not_read {}",
+        list[3]
+    );
     assert_eq!(list[1]["why"], "not_sign");
     assert_eq!(list[1]["text"], Value::Null);
     assert_eq!(list[2]["stage"], "deciding");
