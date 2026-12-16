@@ -449,6 +449,10 @@ k r40-data.js 'const stopped = !!(sx && !sx.on && !sx.old' 'const stopped = !!(f
 k r40-stop.js $'if (!s) return { kind: \'up\', say: \'在跑\' }; }' $'if (!s) return { kind: \'fail\', say: \'在跑\' }; }'
 # RS231 再啟動沒回結果,開 AI 那邊等不到(r40_open_stopped)
 k r40-stop.js $'if (v.kind === \'up\' || v.kind === \'fail\') return v;' $'if (v.kind === \'up\' || v.kind === \'fail\') return;'
+# RS232 新畫面不認 aibd 的 why 字串 session_in_use(r40_stop_verdict 先咬;r40_stop_why_string)
+k r40-stop.js $'const WHY = { session_in_use: \'它上一段的對話還被占著,接不回去\'' $'const WHY = { session_in_usex: \'它上一段的對話還被占著,接不回去\''
+# RS233 舊畫面不認 aibd 的 why 字串 session_in_use(ws_restart_why_string)
+w $'const RS_FAIL = { session_in_use: \'它上一段的對話還被占著,接不回去\'' $'const RS_FAIL = { session_in_usex: \'它上一段的對話還被占著,接不回去\''
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

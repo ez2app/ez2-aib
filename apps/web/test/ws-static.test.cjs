@@ -13685,6 +13685,10 @@ lateChecks.push((async () => {
     ok(v.join('|') === 'wait:還沒看到它開起來|queue:排隊中:同時開著的 AI 滿了,前面有一席停下它就開始|wait:啟動中|up:開起來了|fail:開不起來:一啟動就結束了(結束碼 1)|fail:開不起來:排到了但沒能啟動|fail:開不起來:AI 程式沒能啟動|wait:還沒看到它開起來|fail:開不起來:它上一段的對話還被占著,接不回去|fail:開不起來:一啟動就結束了(結束碼 1)|fail:開不起來:一啟動就結束了(結束碼 1)|fail:開不起來:跑了一下就停了(結束碼 1)', 'reason: r40_stop_verdict ' + v.join('|'));
     ok(T.alive({ state: 'stop_unconfirmed', ended_at: '2026-12-16T02:32:57Z' }) === false && T.alive({ state: 'running', ended_at: null }) === true && T.alive({ state: 'exited', ended_at: null }) === false
       && T.errLine({ output: [{ payload: { stream: 'stdout', line: 'x' } }, { payload: { stream: 'stderr', line: '  ' } }, { payload: { stream: 'stderr', line: 'Error: Session ID test is already in use.\n' } }] }) === 'Error: Session ID test is already in use.' && T.errLine(null) === '', 'reason: r40_stop_ended_at');
+    // 18992 da44d5f58e:sessions 每列多一個 why(字串 "session_in_use" 或 null);Mac 上這種結束 state 是 stop_unconfirmed(不看 state)
+    { const row = { id: 's_w', seat_id: id, state: 'stop_unconfirmed', ended_by: 'root_exit', exit_code: 1, why: 'session_in_use', started_at: iso(t0 + 100), ended_at: iso(t0 + 400) };
+      const w1 = T.verdict([row], id, t0, now, 's_w').say, w2 = T.verdict([Object.assign({}, row, { why: null })], id, t0, now, 's_w').say;
+      ok(w1 === '開不起來:它上一段的對話還被占著,接不回去' && w2 === '開不起來:一啟動就結束了(結束碼 1)', 'reason: r40_stop_why_string ' + w1 + ' / ' + w2); }
     const sh = r('shell.js'), rd = r('r40-data.js'), sp = r('r40-stop.js');
     ok(sh.includes("<small>${ok} 位 AI</small></span></button>${undB()}${window.r40stop?window.r40stop.row():''}") && rd.includes("st.src = 'r40-stop.js';") && rd.includes("window.R40_LIVE = (sid, uid, brand, model) => {") && rd.includes("st: 'ok' });\n      draw();")
       && sp.includes("await window.r40owner.act('seat_restart', { seat_id: id,") && !/say: '已再啟動/.test(sp) && sp.includes('for (const ms of [2000, 3000, 5000]) {') && /\n\.r40stop\{/.test(r('r40-extra.css')), 'reason: r40_stop_hooks');
@@ -13801,6 +13805,8 @@ lateChecks.push((async () => {
       // 18992 12-16:秒退那段是 stop_unconfirmed + ended_at;跑超過 10 秒才停的另說
       { seat_id: 'f', state: 'stop_unconfirmed', ended_by: 'root_exit', exit_code: 1, started_at: iso(t - 5900), ended_at: iso(t - 5800) }, { seat_id: 'g', state: 'exited', exit_code: 1, started_at: iso(t - 30000), ended_at: iso(t - 5000) }];
     c.chk(); const w = Object.keys(c.S.rsWatch).join();
+    { const w = c.chk && ws.slice(ws.indexOf('  const RS_FAIL = {'), ws.indexOf('  function rsWatchCheck() {')); const c2 = {}; vm.createContext(c2); vm.runInContext(w + 'this.f = rsFailWhy;', c2);
+      ok(c2.f({ state: 'stop_unconfirmed', ended_by: 'root_exit', exit_code: 1, why: 'session_in_use', started_at: '2026-12-16T02:32:54Z', ended_at: '2026-12-16T02:32:57Z' }) === '它上一段的對話還被占著,接不回去', 'reason: ws_restart_why_string'); }
     ok(said.join('|') === 'err:@a 開不起來:一啟動就結束了(結束碼 1)|ok:@b 開起來了|warn:@d 還沒看到它開起來|err:@f 開不起來:一啟動就結束了(結束碼 1)|err:@g 開不起來:跑了一下就停了(結束碼 1)' && w === 'e' && ws.includes('      await loadCore();\n      rsWatchCheck();\n') && !ws.includes("say('已再啟動 @'"), 'reason: ws_restart_watch ' + said.join('|') + ' / ' + w); }
   ok(ws.includes("await fetch('/' + f, { cache: base ? 'force-cache' : 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');
   // 轉接:真 aibd 的形狀 → r40b 的形狀(在 vm 裡實跑)
