@@ -5,6 +5,8 @@
 # run and only for a while (M2: ws-static is red on its own after 23:00), knives of one command stay
 # together with fail-first (L1), a red / a timeout is never reused. Each knife breaks one of those
 # rules and must turn its own test red. Unix only: the commit test runs git.
+# RM11-RM20 (afb95 N1 / N2, 12-17): a link out of the tree leaves it not known (working tree and
+# commit), and a bite from the ledger is said on every line a receipt is read from (reused=<n>).
 # Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -15,7 +17,7 @@ rn() { python3 -I scripts/knife.py crates/aib-knife/src/runner.rs "$1" "$2" \
 # RM0 control: a comment changes, every resume test stays green
 cargo run -q --locked -p aib-xtask -- knife-control --name RM0 \
   --mark crates/aib-knife/src/resume.rs '/// What is under test ([`hash_whole_tree`], or a commit'"'"'s git tree); empty: not known, and' \
-  --run 'test resume::tests::=9' \
+  --run 'test resume::tests::=10' \
   -- cargo test -p aib-knife --locked --lib resume::tests
 # RM1 (M1) the hash leaves out every src folder: a page knife keeps its BIT after crates/aibd/src changed
 rs '            if matches!(name, ".git" | "target" | "node_modules") {' \
@@ -56,7 +58,47 @@ rn '        match by_cmd.iter_mut().find(|(c, _)| *c == cmd) {' \
 rn '            let t = git_tree_sha(repo, sha);' \
    '            let t = git_tree_sha(repo, "HEAD") + &sha[..0]; // knife' \
   a_commit_is_named_by_its_own_tree_not_by_the_checkout
-# RM11 (M1) what is not a tree id ("" from a failed rev-parse) still names a tree
-rn '            if t.len() >= 40 && t.bytes().all(|b| b.is_ascii_hexdigit()) {' \
-   '            if t.len() >= 40 || t.bytes().all(|b| b.is_ascii_hexdigit()) { // knife' \
+# RM11 (M1) what is not a tree id (a failed rev-parse echoes "<sha>^{tree}") still names a tree. Since
+# afb95 N2 the link check refuses it too (git ls-tree fails on it), so this knife takes both off.
+rn $'                && t.bytes().all(|b| b.is_ascii_hexdigit())\n                && git_tree_links_stay_inside(repo, &t)' \
+   $'                || t.bytes().all(|b| b.is_ascii_hexdigit()) // knife\n                && (git_tree_links_stay_inside(repo, &t) || true)' \
   a_commit_is_named_by_its_own_tree_not_by_the_checkout
+# RM12 (afb95 N2) a working tree with a link out of the root is still known (and its BIT reused)
+rs '                    Ok(t) if t.starts_with(croot) => {}' \
+   '                    Ok(t) if t.starts_with(croot) || t.is_absolute() => {} // knife' \
+  a_link_out_of_the_tree_makes_it_not_known_and_nothing_is_reused
+# RM13 (afb95 N2) a link that does not resolve (dangling, or out) is hashed by a word and the tree known
+rs '                    _ => return Err(()),' \
+   '                    _ => h.update(b"\0dangling"), // knife' \
+  a_link_out_of_the_tree_makes_it_not_known_and_nothing_is_reused
+# RM14 (afb95 N2) a commit's links are not looked at
+rn '                && git_tree_links_stay_inside(repo, &t)' \
+   '                && (git_tree_links_stay_inside(repo, &t) || !t.is_empty()) // knife' \
+  a_commit_with_a_link_out_of_its_tree_is_not_known
+# RM15 (afb95 N2) a link climbing above the root from its folder reads as inside
+rn '                if depth < 0 {' \
+   '                if depth < -1 { // knife' \
+  a_link_target_is_inside_only_when_it_never_climbs_out
+# RM16 (afb95 N2) an absolute or drive-letter target reads as inside
+rn "    if t.is_empty() || t.starts_with('/') || t.as_bytes().get(1) == Some(&b':') {" \
+   "    if t.is_empty() || (t.starts_with('/') && t.len() > 99) || t.as_bytes().get(1) == Some(&b':') { // knife" \
+  a_link_target_is_inside_only_when_it_never_climbs_out
+# RM17 (afb95 N1) a bite from the ledger is not counted: the FILE / RUN lines say reused=0
+python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '                g.reused += 1;' \
+  '                g.reused += usize::from(g.reused > 99); // knife' \
+  --expect-fail a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit \
+  -- cargo test -p aib-knife --locked --test reused a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit
+# RM18 (afb95 N1) an all-bit script with bites from the ledger says plain ALL-BIT
+rn '        FileVerdict::AllBit if reused > 0 => format!("ALL-BIT(reused {reused})"),' \
+   '        FileVerdict::AllBit if reused > 99 => format!("ALL-BIT(reused {reused})"), // knife' \
+  a_verdict_says_when_bites_came_from_the_ledger
+# RM19 (afb95 N1) the run says nothing about bites from the ledger
+python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '    if reused > 0 {' \
+  '    if reused > 99 { // knife' \
+  --expect-fail a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit \
+  -- cargo test -p aib-knife --locked --test reused a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit
+# RM20 (afb95 N1) a script's SUMMARY says nothing about bites from the ledger
+python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '    if out.reused > 0 {' \
+  '    if out.reused > 99 { // knife' \
+  --expect-fail a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit \
+  -- cargo test -p aib-knife --locked --test reused a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit

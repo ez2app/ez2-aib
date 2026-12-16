@@ -83,6 +83,21 @@ mod unix {
             note.contains("not evidence") && note.contains("reused=0"),
             "note {note}"
         );
+        // the note stands under the script's SUMMARY line and again under the RUN line
+        let next = |start: &str| {
+            out.lines()
+                .skip_while(|l| !l.starts_with(start))
+                .nth(1)
+                .unwrap_or("")
+                .to_owned()
+        };
+        assert!(next("SUMMARY ").starts_with("REUSED 1 "), "summary_note\n{out}");
+        assert!(
+            out.lines()
+                .skip_while(|l| !l.starts_with("RUN "))
+                .any(|l| l.starts_with("REUSED 1 ")),
+            "run_note\n{out}"
+        );
 
         // the cache off: nothing taken, it runs again
         let (rc, out) = run(t.path(), &ledger, "off");
