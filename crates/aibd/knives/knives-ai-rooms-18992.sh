@@ -42,9 +42,9 @@ rm_ '    if !live || (state.is_none() && kind.is_none()) {' \
 rm_ '            .filter(|(_, at)| now - at < KIND_FRESH_S)' \
     '            .filter(|(_, at)| now - at < KIND_FRESH_S * 1000)' \
     a_move_is_recorded_only_when_the_room_changes_and_a_stale_kind_ends_at_its_own_time
-# ZR8 the same room is recorded again (red on moves)
-rm_ '        if self.moves.back().map(|m| m.2) == Some(room) {' \
-    '        if self.moves.back().map(|m| m.2) == Some(room) && false {' \
+# ZR8 the same room is recorded again (red on moves; one check since ba2784d0d, in push())
+rm_ '        if self.moves.back().map(|m| m.2) != Some(room) {' \
+    '        if self.moves.back().map(|m| m.2) != Some(room) || at >= 0 {' \
     a_move_is_recorded_only_when_the_room_changes_and_a_stale_kind_ends_at_its_own_time
 # ZR9 a stale kind's move is put at the read, not at its end (red on 1120)
 rm_ '                (heard + KIND_FRESH_S).max(was_at)' \

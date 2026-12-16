@@ -148,9 +148,7 @@ impl Seat {
     /// Record the room now, when it moved. A kind that went stale moved at its own end.
     fn note(&mut self, state: Option<&str>, now: i64) {
         let room = decide(state, self.live, self.fresh_kind(now));
-        if self.moves.back().map(|m| m.2) == Some(room) {
-            return;
-        }
+        // the same room again is no move: push() keeps out a room the seat is already in
         let last = self.moves.back().map(|m| (m.0, m.2));
         let at = match (self.kind, last) {
             // the seat sat in its kind's room until the kind went stale
