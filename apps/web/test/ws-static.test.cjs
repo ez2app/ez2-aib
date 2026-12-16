@@ -13555,7 +13555,12 @@ lateChecks.push((async () => {
   { const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
     box.window = box; require('vm').runInNewContext(r('r40-data.js'), box); const A = box.r40data;
     A._ver = { default_models: { claude: 'claude-opus-5-5' } };
-    ok(A.dfltName('claude') === '預設(claude-opus-5-5)' && A.dfltName('codex') === '預設(codex 自己選)' && r('r40-data.js').includes("M[k] = got[k] && got[k].length ? got[k] : [['', api.dfltName(k)]];"), 'reason: r40_model_default_name ' + A.dfltName('claude') + ' / ' + A.dfltName('codex')); }
+    ok(A.dfltName('claude') === '預設(claude-opus-5-5)' && A.dfltName('codex') === '預設(codex 自己選)' && r('r40-data.js').includes("M[k] = got[k] && got[k].length ? got[k].map((x) => (x[0] === '' ? ['', api.dfltName(k)] : x)) : [['', api.dfltName(k)]];"), 'reason: r40_model_default_name ' + A.dfltName('claude') + ' / ' + A.dfltName('codex'));
+    // 別名(9ad07 12-16):只有別名的一家照列別名;有真型號的一家照舊濾掉別名;沒有清單的一家寫預設
+    { const M = { claude: [], grok: [], codex: [] };
+      A._models(M, { capabilities: { providers: [{ id: 'claude', models: [{ id: 'fable', source: 'alias' }, { id: 'opus', label: 'Opus(別名)', source: 'alias' }] }, { id: 'grok', models: [{ id: 'grok-4.7', source: 'grok_known' }, { id: 'fast', source: 'alias' }] }, { id: 'codex', models: [] }] } });
+      ok(JSON.stringify(M) === '{"claude":[["","預設(claude-opus-5-5)"],["fable","fable"],["opus","Opus"]],"grok":[["grok-4.7","grok-4.7"]],"codex":[["","預設(codex 自己選)"]]}', 'reason: r40_models_alias_only_listed ' + JSON.stringify(M)); }
+  }
   // 9ad07 12-15(Andy:點了主機 / AI 登入 / 任一功能項後「功能」滑上去沒反應):面板(#lbp z 30)開著時,底部那一排(.lbb,平常 z 3)要疊到面板上面,浮出的四顆才看得到、點得到
   { const css = r('shell.css'), zl = (css.match(/#lbp\{position:fixed;z-index:(\d+);/) || [])[1], zb = (css.match(/body:has\(#lbp\.up\) \.who \.lbb\{z-index:(\d+)\}/) || [])[1];
     ok(zl && zb && Number(zb) > Number(zl), 'reason: r40_lb_bar_above_open_panel ' + JSON.stringify({ zl, zb })); }

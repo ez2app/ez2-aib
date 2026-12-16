@@ -201,6 +201,7 @@
     // 還沒接上的格子:畫「—」,按下去跳一行
     todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${TODO_TEXT['zh-TW']}">${DASH}</span>` : ''),
     isTodo: (key) => !!R40_TODO[key],
+    _models: models,
     _conv: { projects, people, brains, flowGroup, flowRow, pinLoad, PINS, allProjects, apEver }, // ws-static 在 vm 裡實跑這幾支
   };
   window.r40data = api;
@@ -323,9 +324,12 @@
   function models(M, v) {
     const got = {};
     for (const p of (v && v.capabilities && v.capabilities.providers) || []) {
-      got[p.id] = (p.models || []).filter((m) => m && m.id && m.source !== 'alias').map((m) => [String(m.id), String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id)]);
+      // 別名(source alias)照舊不列;但這一家只有別名(claude:fable / opus / sonnet / haiku)就列別名，不然選單一個都沒有(9ad07 12-16;aibd default_model_set 也收別名)
+      const L = (p.models || []).filter((m) => m && m.id), real = L.filter((m) => m.source !== 'alias');
+      //   只有別名時第一項放「預設(…)」(不帶 model,照 aibd 的 default_models):新席預設選第一項，不能因為列了別名就改成每次都送 fable
+      got[p.id] = (real.length ? [] : L.length ? [['', '']] : []).concat((real.length ? real : L).map((m) => [String(m.id), String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id)]));
     }
-    for (const k of Object.keys(M)) M[k] = got[k] && got[k].length ? got[k] : [['', api.dfltName(k)]];
+    for (const k of Object.keys(M)) M[k] = got[k] && got[k].length ? got[k].map((x) => (x[0] === '' ? ['', api.dfltName(k)] : x)) : [['', api.dfltName(k)]];
   }
   // 沒指定模型的席 / 新席：寫它實際會用的(9ad07 12-16,原本寫「—」或「沒有版號紀錄」):開席沒帶模型時 aibd 用 version.default_models 這一家的(default_model.rs pick);
   //   這一家沒設預設 = 交給那家 AI 程式自己選

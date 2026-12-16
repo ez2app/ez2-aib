@@ -494,6 +494,12 @@ k shell.js $'(window.r40data&&r40data.dfltName?r40data.dfltName(b):\'沒有版�
 k r40-data.js $'[[\'\', api.dfltName(k)]]' $'[[\'\', DASH]]'
 # RS252 不讀 version.default_models,預設型號永遠寫「自己選」(r40_model_default_name)
 k r40-data.js $'return typeof m === \'string\' && m ? \'預設(\' + m + \')\'' $'return false ? \'預設(\' + m + \')\''
+# RS253 只有別名的一家(claude)選單一個型號都沒有(r40_models_alias_only_listed)
+k r40-data.js '.concat((real.length ? real : L).map(' '.concat(real.map('
+# RS254 有真型號的一家也列別名(r40_models_alias_only_listed)
+k r40-data.js $'real = L.filter((m) => m.source !== \'alias\');' 'real = L;'
+# RS255 只有別名的一家第一項不是「預設」,新席每次都送 fable,蓋掉 aibd 的 default_models(r40_models_alias_only_listed)
+k r40-data.js $'(real.length ? [] : L.length ? [[\'\', \'\']] : [])' '[]'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
