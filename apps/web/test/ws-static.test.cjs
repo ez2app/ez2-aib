@@ -15208,6 +15208,16 @@ lateChecks.push((async () => {
     const dec = ['.dqbox', '.dq', '.dw', '.askt', '.askq', '.r40cs', '#r40cs', '.schat', '.ssum', '.sdl', '[data-no-t]'].map((q) => { const x = E.el('完全權限', { sel: [q] }); E.X._pass(x.firstChild, 0); return x.firstChild.nodeValue; });
     const ctl = E.el('完全權限'); E.X._pass(ctl.firstChild, 0); const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
     ok(dec.every((v) => v === '完全權限') && ctl.firstChild.nodeValue === 'Full permission' && (ow.match(/class="sys" data-no-t role="dialog"/g) || []).length === 2, 'reason: r41_i18n_owner_decision_text ' + JSON.stringify(dec)); }
+  // 39ac5 12-17 待決英文實走(integ b7da5b63bc):頁面換英文、瀏覽器是中文時,卡上鈕字(needW / ASK_WORD 照 askLang)還是中文,
+  // 席寫的選項「取消」「新增」卻被四語表換成 Cancel / Add。改:r40 框的 askLang 照那一框的 <html lang>;席寫的選項標 data-no-t;標哪一席的 .nwho 不換
+  { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), al = (W.match(/^  const askLang = \(\) => \{.*$/m) || [''])[0];
+    const run = (frame, hl, ls, nav, noT) => { const c = vm.createContext({ r40i18n: noT ? undefined : {}, LANG_KEY: 'aib.ws.lang', document: { documentElement: { lang: hl, getAttribute: (k) => (k === 'data-frame' ? frame : null) } }, localStorage: { getItem: () => ls }, navigator: { languages: [nav], language: nav } }); vm.runInContext(al + '\nthis.f = askLang;', c); return c.f(); };
+    const got = [run('r40', 'en', null, 'zh-TW'), run('r40', 'zh-TW', 'en', 'en-US'), run('r40', 'ja-JP', null, 'zh-TW'), run('r40', 'ko', null, 'zh-TW'), run('r40', 'fr', null, 'en'), run(null, 'zh-TW', 'ko', 'zh-TW'), run(null, 'zh-TW', null, 'en-US'), run('r40', 'zh-TW', null, 'en-US', 1)];
+    ok(al && got.join() === 'en,zh-TW,ja,ko,zh-TW,ko,en,en', 'reason: r41_dq_asklang_r40 ' + got.join());
+    const db = W.slice(W.indexOf('  function decideBox(s) {'), W.indexOf('  async function answer(seat, card, text) {'));
+    ok(/data-pick="\$\{esc\(o\)\}"[^>]*\$\{!def && got\.includes\(o\) \? ' data-no-t' : ''\}/.test(db), 'reason: r41_dq_seat_options_kept');
+    const nw = E.el('設定', { sel: ['.nwho'] }); E.X._pass(nw.firstChild, 0);
+    ok(nw.firstChild.nodeValue === '設定' && t('待決 · 2 件') === 'Pending · 2' && t('5 分前') === '5 min ago' && t('3 時前') === '3 h ago' && t('照建議') === 'Go with the suggestion' && t('再點一次 / 點外面 / Esc 關') === 'Click again / click outside / Esc to close' && mk('ja').X.t('5 分前') === '5 分前', 'reason: r41_dq_words ' + JSON.stringify([nw.firstChild.nodeValue, t('待決 · 2 件'), t('5 分前')])); }
   // 效能:中文時不掛觀察器(只看 lang);換成 en 才掛、同一幀合併(requestAnimationFrame)一次做;換回中文拔掉
   { const obs = [], rafs = []; let dis = 0;
     const NP = {}; Object.defineProperty(NP, 'textContent', { configurable: true, get() { return ''; }, set() {} });
