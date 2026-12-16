@@ -441,6 +441,33 @@ fn main() {
         let line = format!("{pid} {}\n", serde_json::json!(args));
         let _ = f.write_all(line.as_bytes());
     }
+    // Andy 12-16 (measured by Andy's Claude Code, claude 2.1.347 and 2.1.348): `--session-id
+    // <id>` when the folder claude reads (CLAUDE_CONFIG_DIR, else ~/.claude) has `<id>.jsonl`
+    // in a project ends at once, rc 1, `Error: Session ID <id> is already in use.`; `--resume`
+    // goes on. Only in a folder that has `fake-claude-session-ids` (the tests that ask for it)
+    if std::path::Path::new("fake-claude-session-ids").exists() {
+        if let Some(id) = args
+            .iter()
+            .position(|a| a == "--session-id")
+            .and_then(|i| args.get(i + 1))
+        {
+            let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".claude"))
+                });
+            let kept = config
+                .and_then(|c| std::fs::read_dir(c.join("projects")).ok())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| e.path().join(format!("{id}.jsonl")).is_file());
+            if kept {
+                eprintln!("Error: Session ID {id} is already in use.");
+                std::process::exit(1);
+            }
+        }
+    }
     // G1 (RETRO-pv17 C7): what aibd itself set for the seat, as the started program sees it
     // (AIB_SEAT_* / AIB_PERSONA_*, names and values), one line a start
     if let Ok(mut f) = std::fs::OpenOptions::new()

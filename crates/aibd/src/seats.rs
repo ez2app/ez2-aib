@@ -4325,7 +4325,7 @@ const TRANSCRIPT_MAX: u64 = 256 * 1024 * 1024;
 
 /// The claude folders a seat's turns may be kept in: the default one and each claude account's
 /// (the parent's in a preview on its parent's accounts).
-fn claude_folders() -> Vec<std::path::PathBuf> {
+pub(crate) fn claude_folders() -> Vec<std::path::PathBuf> {
     let mut v: Vec<std::path::PathBuf> = default_claude_dir(|k| std::env::var(k).ok())
         .into_iter()
         .collect();

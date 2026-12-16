@@ -331,22 +331,23 @@ pub fn plan(meta: &SeatMeta, dgrs_on: bool) -> Result<String, Skip> {
 ///   would give one conversation two writers or hand a seat the person's talk (5d33a
 ///   63e75bff M1).
 ///
-/// `dir` is claude's folder for the seat's cwd ([`aib_seatopen::claude_project_dir`]).
-/// Blocking (reads the folder).
+/// `dirs` are claude's folders for the seat's cwd ([`aib_seatopen::claude_project_dir`]), one
+/// for each folder its claude may read (aibd's own, each account's): a file in any of them is
+/// a conversation claude has. Blocking (reads the folders).
 pub fn conversation(
     kept: Option<&str>,
-    dir: Option<&std::path::Path>,
+    dirs: &[&std::path::Path],
     own_folder: bool,
     new_id: impl FnOnce() -> Option<String>,
 ) -> Option<(String, bool)> {
-    let has = |id: &str| dir.is_some_and(|d| d.join(format!("{id}.jsonl")).is_file());
+    let has = |id: &str| dirs.iter().any(|d| d.join(format!("{id}.jsonl")).is_file());
     if let Some(id) = kept.filter(|s| !s.is_empty()) {
         return Some((id.to_owned(), has(id)));
     }
-    let newest = dir
+    let newest = dirs
+        .iter()
         .filter(|_| own_folder)
-        .and_then(|d| std::fs::read_dir(d).ok())
-        .into_iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
         .flatten()
         .filter_map(Result::ok)
         .filter_map(|e| {
@@ -739,10 +740,6 @@ async fn rejoin_with(
     if !folder_ok {
         return Err(Skip::Folder);
     }
-    let home = crate::seats::home_dir(|k| std::env::var(k).ok());
-    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|| home.map(|h| h.join(".claude")));
     let (kept, cwd) = (meta.resume_id.clone(), meta.cwd.clone());
     let own = crate::seats::seat_home(st.sessions.private_dir(), &seat.seat_id);
     let picked = if let Some(id) = fresh.clone() {
@@ -757,8 +754,16 @@ async fn rejoin_with(
             let canon =
                 |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
             let own_folder = canon(std::path::Path::new(&cwd)) == canon(&own);
-            let dir = config.map(|c| claude_dir_for(&c, &cwd));
-            conversation(kept.as_deref(), dir.as_deref(), own_folder, || {
+            // Andy 12-16 (safe seats exited 1 "Session ID … is already in use"): every folder
+            // the seat's claude may read, aibd's own and each account's, as start_session looks
+            // in; a seat on an account keeps its turns in that account's folder only, and
+            // aibd's own has none of them (start_session then carries or flips as it must)
+            let dirs: Vec<std::path::PathBuf> = crate::seats::claude_folders()
+                .iter()
+                .map(|c| claude_dir_for(c, &cwd))
+                .collect();
+            let dirs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
+            conversation(kept.as_deref(), &dirs, own_folder, || {
                 crate::seats::new_uuid().ok()
             })
         })
@@ -1426,17 +1431,17 @@ mod tests {
         );
         let fresh = || Some("2b9c8a2e-1f3d-4c5b-9a7e-6d5c4b3a2f12".to_owned());
         assert_eq!(
-            conversation(Some(a), Some(d.path()), true, fresh),
+            conversation(Some(a), &[d.path()], true, fresh),
             Some((a.to_owned(), false)),
             "reason: resume_without_a_file"
         );
         std::fs::write(d.path().join(format!("{a}.jsonl")), "{}").unwrap();
         assert_eq!(
-            conversation(Some(a), Some(d.path()), true, fresh),
+            conversation(Some(a), &[d.path()], true, fresh),
             Some((a.to_owned(), true))
         );
         assert_eq!(
-            conversation(None, Some(d.path()), true, fresh),
+            conversation(None, &[d.path()], true, fresh),
             Some((a.to_owned(), true))
         );
         std::fs::write(d.path().join("notes.jsonl"), "{}").unwrap();
@@ -1449,19 +1454,33 @@ mod tests {
             .set_modified(later)
             .unwrap();
         assert_eq!(
-            conversation(None, Some(d.path()), true, fresh),
+            conversation(None, &[d.path()], true, fresh),
             Some((b.to_owned(), true))
         );
         // a folder given at open (maybe shared, maybe the person's): never someone's talk
         assert_eq!(
-            conversation(None, Some(d.path()), false, fresh),
+            conversation(None, &[d.path()], false, fresh),
             Some(("2b9c8a2e-1f3d-4c5b-9a7e-6d5c4b3a2f12".to_owned(), false)),
             "reason: took_a_shared_folders_talk"
         );
         let empty = tempfile::tempdir().unwrap();
         assert_eq!(
-            conversation(None, Some(empty.path()), true, fresh),
+            conversation(None, &[empty.path()], true, fresh),
             Some(("2b9c8a2e-1f3d-4c5b-9a7e-6d5c4b3a2f12".to_owned(), false))
+        );
+        // Andy 12-16: a seat on an account keeps its turns only in that account's folder,
+        // not in aibd's own; looked up there too, it resumes (not "already in use")
+        let acct = tempfile::tempdir().unwrap();
+        std::fs::write(acct.path().join(format!("{b}.jsonl")), "{}").unwrap();
+        assert_eq!(
+            conversation(Some(b), &[empty.path(), acct.path()], false, fresh),
+            Some((b.to_owned(), true)),
+            "reason: account_folder_not_read"
+        );
+        assert_eq!(
+            conversation(None, &[empty.path(), acct.path()], true, fresh),
+            Some((b.to_owned(), true)),
+            "reason: account_folder_newest_not_read"
         );
     }
 
