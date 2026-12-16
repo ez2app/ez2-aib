@@ -56,7 +56,7 @@ python3 -I scripts/knife.py crates/aibd/src/ctl.rs \
   '        "item", "done", "total", "state", "track", "why", "idea", "next", "options",' \
   '        "item", "done", "total", "state", "track", "why", "idea", "next", "options_",' \
   --expect-fail a_seat_notes_the_tree_and_sets_its_line_as_itself \
-  -- cargo test -p aibd --locked --lib ctl::tests::a_seat_notes_the_tree_and_sets_its_line_as_itself
+  -- cargo test -p aibd --locked --bin aibd ctl::tests::a_seat_notes_the_tree_and_sets_its_line_as_itself
 # NO13 version no longer says aibd takes them (red on capabilities_no_options)
 python3 -I scripts/knife.py crates/aibd/src/workspace.rs \
   '            "now_options": {"min": crate::seat_now::OPTIONS_MIN, "max": crate::seat_now::OPTIONS_MAX, "chars": crate::seat_now::MAX_OPTION},' \
