@@ -248,7 +248,7 @@ k r40/r40-data.js "if (window.r40gh) ghHook(); else window.__r40ghHook = ghHook;
 # CK119 權限頁的開關不照這一位現在的權限(r40_perm_not_real;9ad07 R40_TODO perm.switch)
 k r40/r40-perm.js "const known = AIBD.includes(k), on = !!(N && known && N.items[k])," "const known = AIBD.includes(k), on = true,"
 # CK120 底不同的模板也能按(r40_perm_templates)
-k r40/r40-perm.js $'${diff || !canApply || ST.busy ? \' disabled\' : \'\'}' $'${!canApply || ST.busy ? \' disabled\' : \'\'}'
+k r40/r40-perm.js "const no = diff && !canSw();" "const no = false;"
 # CK121 套用後說已生效、不照 aibd 回的(r40_perm_apply)
 k r40/r40-perm.js "if (r && r.pending_restart) return '驗證過了;再啟動這一位之後才生效'" "if (r && r.pending_restart) return '已生效'"
 # CK122 存常用不擋模式名(r40_perm_save)
@@ -612,7 +612,7 @@ k r40/r40-consent.js "len(purp) > MAX.purpose && ['purpose', MAX.purpose]" "fals
 # CK303 不是簽核單 / 讀不到(sha256 null)也畫「sha256 格式不對」(r40_consent_why)
 k r40/r40-consent.js "(p.sha256 == null && why ? '' :" "(false ? '' :"
 # CK304 張數沒算 more(超過 20 張的)(r40_consent_more)
-k r40/r40-consent.js '${L.length + ST.more} 張</h3>' '${L.length} 張</h3>'
+k r40/r40-consent.js '${esc(W.count(L.length + ST.more))}</h3>' '${esc(W.count(L.length))}</h3>'
 # CK305 consent.done 來了不拿掉那張(r40_consent_done_drops)
 k r40/r40-consent.js "const L = ST.list.filter((p) => String(p.id) !== id);" "const L = ST.list.filter((p) => String(p.id) !== id + 'x');"
 # CK306 aibd 給了 too_long(指紋視窗量的)還自己量(r40_consent_too_long_from_aibd)
@@ -698,7 +698,7 @@ k r40/r40-consent.js 'W.kwSay[p.kind_why] : W.kwElse)' 'p.kind_why : p.kind_why)
 # CK346 沒對照到的代碼也照秀(r40_consent_kind_why_words)
 k r40/r40-consent.js "not_allowed: '這一版不收這種請求'," "not_allowed: 'not_allowed',"
 # CK347 每一席的顏色不看 seat_id(都同一色;r41_seat_color_hash)
-k r40/r40-chat-data.js "      return (h >>> 0) % 12;" "      return 0;"
+k r40/r40-chat-data.js "h ^= h >>> 16; return (h >>> 0) % 12;" "h ^= h >>> 16; return 0;"
 # CK348 淺色佈景沒有自己那一套,深色的淺色字放在白底上(r41_seat_color_contrast)
 k r40/r40-extra.css ":root[data-theme=light]{--sc0:#77001e;" ":root[data-theme=lightx]{--sc0:#77001e;"
 # CK349 色盤裡混一個在深底上看不清的(r41_seat_color_contrast)
@@ -733,6 +733,56 @@ k ws.js "const TU_BILL = { oauth: '🎫', api_key: '🔑', aib_compute: '🔮' }
 k r40/widgets/r40-slots.js 'const hbNone = () => hbSay(HB.pv ? HB_PV : HB_NONE);' 'const hbNone = () => hbSay(HB_NONE);'
 # CK364 預覽裡按「加一台」照樣開加主機(r41_hostbar_preview_words)
 k r40/widgets/r40-slots.js 'if (HB.pv) { if (window.__r40Todo)' 'if (false) { if (window.__r40Todo)'
+# CK365 外掛面板重畫時把第二大腦庫那一格重掛(掃到一半的進度會斷;9ad07 #13;r41_card_slot)
+k r40/r40-plug.js 'const c = CARD.get(id); if (!c) return null; if (c.el) return c.el;' 'const c = CARD.get(id); if (!c) return null;'
+# CK366 slot card 的 ctx.act 不擋沒宣告的動作(r41_card_slot)
+k r40/r40-plug.js "if (!perm.includes(type)) return no('not_permitted'); if (!window.r40owner)" "if (!window.r40owner)"
+# CK367 庫不能用時沒有那兩個大鈕(r41_brainlib_screens)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (S.mode === 'view') h += bad ?" "if (S.mode === 'view') h += false ?"
+# CK368 按停止不叫 brain_lib_scan_stop(r41_brainlib_scan_stop)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (s.id) try { await ctx.act('brain_lib_scan_stop'" "if (false) try { await ctx.act('brain_lib_scan_stop'"
+# CK369 後端還沒有時寫成錯誤，不寫「—」和還沒接上(r41_brainlib_screens)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js 'catch (e) { if (old(e)) S.old = true; else S.err = said(e); }' 'catch (e) { S.err = said(e); }'
+# CK370 沒有大小的庫寫成 0 B(r41_brainlib_scan_use)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "const num = (v) => { if (v == null || v === '') return null; const n = Number(v);" "const num = (v) => { const n = Number(v);"
+# CK371 連結(link:true)的庫照樣能按「用這個」(18992 q_47735a57;r41_brainlib_scan_use)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js '+ (x.link === true ?' '+ (false ?'
+# CK372 預覽裡 403 preview_no_library_change 沒寫那句(r41_brainlib_18992_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (c === 'preview_no_library_change') return t('preview');" "if (false) return t('preview');"
+# CK373 設過的庫沒有「回到預設的庫」(use {path:null};r41_brainlib_18992_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js $'${mineOf(S.st) ? rs + \' \' : \'\'}' $'${false ? rs + \' \' : \'\'}'
+# CK374 不再一直顯示來源與 set_at(afb95 V3;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js 'const meta = `<p class="bl-line bl-dim bl-src">' $'const meta = \'\' && `<p class="bl-line bl-dim bl-src">'
+# CK375 這台不能簽(can_sign false)還給掃描 / 新開(afb95 條件一;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js 'if (S.st.can_sign === false) {' 'if (false) {'
+# CK376 換過金鑰(owner_set_unverified)沒有「再確認一次」(afb95 條件二;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h +=" "if (false) h +="
+# CK377 路徑太長(window_too_long)沒寫原因(r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "const ERRW = ['window_too_long', " "const ERRW = ["
+# CK378 18992 的拒絕碼(library_*)沒照字寫，變成通用的「沒有完成」(r41_brainlib_refusals)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "'not_owner', 'library_path_link', 'library_is_home', 'library_outside_home', 'library_protected', 'library_exists'];" "'not_owner'];"
+# CK379 新開撞到已存在的夾，沒有原地「用這個」(r41_brainlib_refusals)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.exists = e && e.code === 'library_exists' && type === 'brain_lib_create' ? path : '';" "S.exists = '';"
+# CK380 框裡改過路徑，「用這個」還送舊的路徑(r41_brainlib_refusals)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (v === S.exists) take('brain_lib_use', S.exists);" "if (true) take('brain_lib_use', S.exists);"
+# CK381 confirm none 時「回到預設」旁沒有說這台沒有本人確認方式(afb95 附錄 3;r41_brainlib_afb95_fields)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.st.confirm === 'none' ?" "false ?"
+# CK382 簽核單欄不看 <html lang>,永遠繁中(R22;r40_consent_four_lang_en)
+k r40/r40-consent.js "return WS[L] || WS[L.slice(0, 2)] || WZ;" "return WZ;"
+# CK383 en 少一個認不得的原因(鍵跟繁中對不上;r40_consent_four_lang_keys)
+k r40/r40-consent.js "claude_flag: 'The Claude plugin command" "claude_flag_: 'The Claude plugin command"
+# CK384 畫的時候不重挑語言(r40_consent_four_lang_en / _follow)
+k r40/r40-consent.js "    W = pickW(); // 照" "    W = WZ; // 照"
+# CK385 張數寫死「張」(r40_consent_four_lang_en)
+k r40/r40-consent.js '${esc(W.count(L.length + ST.more))}</h3>' '${L.length + ST.more} 張</h3>'
+# CK386 句號寫死「。」(r40_consent_four_lang_en)
+k r40/r40-consent.js '${esc(W.noText)}${esc(W.stop)}' '${esc(W.noText)}。'
+# CK387 換語言不重畫(r40_consent_four_lang_follow)
+k r40/r40-consent.js "attributeFilter: ['lang'] });" "attributeFilter: ['dir'] });"
+# CK388 看不見的字的滑過說明寫死繁中(r40_consent_four_lang_en)
+k r40/r40-consent.js 'title="${esc(W.hid)}">' 'title="看不見的字">'
+# CK389 頭像提示 Shift+Enter 那句只有繁中(C41b;r40_consent_four_lang_tip)
+k r40/chat-room40.js "Click to open its own chat; double-click" "點一下開個別對話; double-click"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

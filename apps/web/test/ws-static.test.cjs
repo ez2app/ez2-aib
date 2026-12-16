@@ -14450,8 +14450,8 @@ lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
   const mk = (answer) => {
     const sent = [], panel = { label: '外掛', pb: { innerHTML: '' } }; let drew = 0;
-    const doc = { hidden: false, addEventListener() {}, querySelector: (q) => (q === '#lbp.up' ? { getAttribute: () => panel.label, querySelector: () => panel.pb } : null) };
-    const box = { document: doc, setInterval: () => 0, r40data: { todo: (k) => `<span data-todo="${k}">—</span>` }, PLG: [{ id: 'ai' }, { id: 'proj' }, { id: 'sched' }], draw: () => { drew++; } };
+    const doc = { hidden: false, addEventListener() {}, querySelector: (q) => (q === '#lbp.up' ? { getAttribute: () => panel.label, querySelector: () => panel.pb } : null), querySelectorAll: () => [], createElement: (t) => ({ tag: t, dataset: {} }), head: { append() {} }, documentElement: { lang: 'zh-TW' } };
+    const box = { document: doc, setInterval: () => 0, MutationObserver: class { observe() {} }, r40data: { todo: (k) => `<span data-todo="${k}">—</span>` }, PLG: [{ id: 'ai' }, { id: 'proj' }, { id: 'sched' }], draw: () => { drew++; } };
     box.window = box; vm.createContext(box); vm.runInContext(src, box);
     box.window.r40plug.init({ act: async (b) => { sent.push(b); const r = answer(b); if (r instanceof Error) throw r; return r; } });
     return { box, sent, panel, P: box.window.r40plug, drew: () => drew };
@@ -14494,6 +14494,125 @@ lateChecks.push((async () => {
     ok(bg.includes("const psGet = (id) => actOf('plugin_settings_get', { id })") && bg.includes("if (i || e.code !== 'revision_conflict') throw e;") && bg.includes("function reload(id) { if (!LIVE.has(id)) return; unmount(id); mount(id); }") && sa.includes('ctx.settings.get().then((s) => { m = mins(s && s.minutes); run(); }'), 'reason: r40_badge_settings'); }
   ok(rd.includes("pl.src = 'r40-plug.js';") && rd.includes("LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; };") && rd.includes("window.r40plug.init({ act });") && rd.includes("'plug.more': { why: 'no_backend'"), 'reason: r40_plug_wired');
 })().catch((e) => ok(false, 'reason: r40_plug ' + e.message)));
+// 第二大腦庫(aib-brain-lib;9ad07 #13):外掛面板的 slot "card"(r40-plug.js)+ 外掛本身(widgets/aib-brain-lib/),vm 實跑
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-plug.js'), 'utf8'), bl = fs.readFileSync(path.join(D, 'widgets/aib-brain-lib/aib-brain-lib.js'), 'utf8');
+  const man = JSON.parse(fs.readFileSync(path.join(D, 'widgets/aib-brain-lib/aib-plugin.json'), 'utf8')), css = fs.readFileSync(path.join(D, 'widgets/aib-brain-lib/aib-brain-lib.css'), 'utf8');
+  const tick = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+  // ---- 外掛本身 ----
+  let reg = null; const bx = { window: { __r40Card: { reg: (d) => { reg = d; } } }, Intl, Date, Number, String, Array, Object, JSON, Math, Promise, setTimeout, Error };
+  vm.createContext(bx); vm.runInContext(bl, bx);
+  const mountWith = (answer, lang) => {
+    const sent = [], H = {}, inp = { value: '', focus() {} };
+    const el = { innerHTML: '', addEventListener: (t, f) => { H[t] = f; }, removeEventListener() {}, querySelector: (q) => (q === '[data-blpath]' && el.innerHTML.includes('data-blpath') ? (inp.value = inp.value || (el.innerHTML.match(/data-blpath[^>]*value="([^"]*)"/) || [])[1] || '', inp) : null) };
+    const ctx = { lang: lang || 'zh-TW', said: (e) => (e && e.code === 'finger_cancel' ? '你按了取消,所以什麼都沒改。' : ''), act: async (type, body) => { sent.push(type + ' ' + JSON.stringify(body)); return answer(type, body); } };
+    const off = reg.mount(el, ctx);
+    const press = (attr, val) => H.click({ target: { closest: () => ({ disabled: false, hasAttribute: (a) => a === attr, getAttribute: (a) => (a === attr ? val : null) }) }, preventDefault() {} });
+    return { el, sent, off, press, inp };
+  };
+  const ST_OK = { path: '~/Ez2/Vault', source: 'default', ok: true, brains: 12 }, ST_MISS = { path: '~/Ez2/Vault', source: 'default', ok: false, why: 'missing', brains: 0 };
+  const err = (code, status) => Object.assign(new Error(code), { code, status });
+  let r = {};
+  try {
+    const a = mountWith((t) => (t === 'brain_lib_status' ? ST_OK : null)); await tick();
+    r.ok = a.el.innerHTML; 
+    const b = mountWith((t) => (t === 'brain_lib_status' ? ST_MISS : null)); await tick(); r.miss = b.el.innerHTML;
+    const c = mountWith(() => { throw err('unknown_act', 400); }); await tick(); r.old = c.el.innerHTML;
+    const e = mountWith((t) => (t === 'brain_lib_status' ? ST_MISS : null), 'en'); await tick(); r.en = e.el.innerHTML;
+    // 掃:開始 → 進度(seq 1)→ 完成(seq 2,兩筆)→ 用這個 → 本人確認(這裡直接回新的 status)
+    let q = 0, go2; const P2 = new Promise((ok) => { go2 = ok; }); const F = [{ path: '/Users/x/Notes/Vault', brains: 30, updated_at: '2026-12-01T00:00:00Z', bytes: 5 * 1048576 }, { path: '/Users/x/Old', brains: 2, updated_at: null, bytes: null }, { brains: 9 }, { path: '/Users/x/Linked', brains: 5, link: true }];
+    const s = mountWith((t, b0) => t === 'brain_lib_status' ? ST_MISS : t === 'brain_lib_scan' ? { scan_id: 'sc1' } : t === 'brain_lib_scan_state' ? (++q === 1 ? { seq: 1, state: 'running', done: 5, total: 40, found: [] } : P2.then(() => ({ seq: 2, state: 'done', done: 40, total: 40, found: F })))
+      : t === 'brain_lib_use' ? { path: b0.path, source: 'set', ok: true, brains: 30 } : null);
+    await tick(); s.press('data-bl', 'scan'); await tick(3); r.run = s.el.innerHTML; go2(); await tick(10); r.found = s.el.innerHTML; s.press('data-bluse', '0'); await tick(); r.used = s.el.innerHTML; r.sSent = s.sent.slice();
+    // 停:進度還沒回來時按停止 ⇒ brain_lib_scan_stop,寫「已停止」
+    let rel; const p0 = new Promise((ok) => { rel = ok; });
+    const st = mountWith((t) => t === 'brain_lib_status' ? ST_MISS : t === 'brain_lib_scan' ? { scan_id: 'sc2' } : t === 'brain_lib_scan_state' ? p0 : t === 'brain_lib_scan_stop' ? { state: 'stopped' } : null);
+    await tick(); st.press('data-bl', 'scan'); await tick(); r.prog = st.el.innerHTML; st.press('data-bl', 'stop'); await tick(); rel({ seq: 3, state: 'running', done: 9, found: [] }); await tick(); r.stopped = st.el.innerHTML; r.stSent = st.sent.slice();
+    // 新開:預設 ~/Ez2/Vault,可改;建立並使用 ⇒ brain_lib_create {path};按取消 ⇒ 照本人確認窗那句，不改
+    const m = mountWith((t, b0) => t === 'brain_lib_status' ? ST_MISS : t === 'brain_lib_create' ? (b0.path === '~/Ez2/Cancel' ? Promise.reject(err('finger_cancel')) : { path: b0.path, source: 'set', ok: true, brains: 0 }) : null);
+    await tick(); m.press('data-bl', 'make'); r.make = m.el.innerHTML; m.press('data-bl', 'create'); await tick(); r.made = m.el.innerHTML; r.mSent = m.sent.slice();
+    m.press('data-bl', 'pick'); m.press('data-bl', 'make'); m.inp.value = '~/Ez2/Cancel'; m.press('data-bl', 'create'); await tick(); r.cancel = m.el.innerHTML;
+    const lk1 = mountWith((t) => (t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', ok: false, why: 'link' } : null)); await tick(); r.link = lk1.el.innerHTML;
+    const no1 = mountWith((t) => (t === 'brain_lib_status' ? { path: '/Users/y/V', source: 'set', ok: false, why: 'not_owner' } : null)); await tick(); r.nown = no1.el.innerHTML;
+    const pv = mountWith((t) => (t === 'brain_lib_status' ? ST_MISS : Promise.reject(err('preview_no_library_change', 403)))); await tick(); pv.press('data-bl', 'scan'); await tick(); r.pvScan = pv.el.innerHTML;
+    pv.press('data-bl', 'make'); pv.press('data-bl', 'create'); await tick(); r.pvMake = pv.el.innerHTML;
+    const rs = mountWith((t, b0) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'set', ok: true, brains: 3 } : t === 'brain_lib_use' ? { path: '~/Ez2/Vault', source: 'default', ok: true, brains: 12 } : null)); await tick();
+    rs.press('data-bl', 'pick'); r.rsPick = rs.el.innerHTML; rs.press('data-bl', 'reset'); await tick(); r.rs = rs.el.innerHTML; r.rsSent = rs.sent.slice();
+    // afb95 審計畫(18992 q 12-17):set_at / source owner_set / verified / can_sign / window_too_long
+    r.LONG = '/Users/x/' + 'a'.repeat(90); const LONG = r.LONG;
+    const v1 = mountWith((t, b0) => t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: true, brains: 0 }
+      : t === 'brain_lib_use' ? (b0.path === '/Users/x/Notes' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797469200, ok: true, verified: true, can_sign: true, brains: 4 } : null) : t === 'brain_lib_create' ? Promise.reject(err('window_too_long', 400)) : null);
+    await tick(); r.unv = v1.el.innerHTML; v1.press('data-bl', 'again'); await tick(); r.again = v1.el.innerHTML; r.vSent = v1.sent.slice();
+    v1.press('data-bl', 'pick'); v1.press('data-bl', 'make'); v1.inp.value = LONG; v1.press('data-bl', 'create'); await tick(); r.long = v1.el.innerHTML;
+    const cs = mountWith((t) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false } : t === 'brain_lib_use' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: false, brains: 1 } : null));
+    const nc = mountWith((t) => (t === 'brain_lib_status' ? { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false, confirm: 'none' } : null)); await tick(); r.nc = nc.el.innerHTML;
+    await tick(); r.cs = cs.el.innerHTML; cs.press('data-bl', 'reset'); await tick(); r.cs2 = cs.el.innerHTML; r.csSent = cs.sent.slice();
+    const cd = mountWith((t) => t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: true, brains: 2 } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : null);
+    await tick(); cd.press('data-bl', 'pick'); cd.press('data-bl', 'make'); cd.press('data-bl', 'create'); await tick(); r.cd = cd.el.innerHTML;
+    // 18992 的五個拒絕碼(四語)+ library_exists 原地「用這個」(框裡改過就不用舊路徑)
+    const ex = mountWith((t, b0) => t === 'brain_lib_status' ? ST_MISS : t === 'brain_lib_create' ? Promise.reject(err(b0.path === '~/Ez2/Vault' ? 'library_exists' : b0.path === '~' ? 'library_is_home' : 'library_protected', 400)) : t === 'brain_lib_use' ? { path: b0.path, source: 'owner_set', set_at: 1797465600, ok: true, verified: true, can_sign: true, brains: 7 } : null);
+    await tick(); ex.press('data-bl', 'make'); ex.press('data-bl', 'create'); await tick(); r.ex = ex.el.innerHTML; ex.press('data-bl', 'useit'); await tick(); r.exUsed = ex.el.innerHTML; r.exSent = ex.sent.slice();
+    ex.press('data-bl', 'pick'); ex.press('data-bl', 'make'); ex.inp.value = '~'; ex.press('data-bl', 'create'); await tick(); r.home = ex.el.innerHTML;
+    ex.inp.value = '~/Ez2/Vault'; ex.press('data-bl', 'create'); await tick(); ex.inp.value = '~/Other'; const n0 = ex.sent.length; ex.press('data-bl', 'useit'); await tick(); r.exEdited = [ex.sent.length - n0, ex.el.innerHTML.includes('data-bl="useit"')];
+    // 已經好的 ⇒「換一個庫」⇒ 同樣兩條路
+    a.press('data-bl', 'pick'); r.pick = a.el.innerHTML;
+  } catch (x) { r.err = String(x && x.stack || x); }
+  const big = (h) => (String(h || '').match(/class="bl-big/g) || []).length;
+  ok(reg && reg.id === 'aib-brain-lib' && reg.slot === 'card' && r.ok.includes('目前用的第二大腦庫:<code class="bl-path">~/Ez2/Vault</code>(預設) · 12 個大腦') && r.ok.includes('data-bl="pick"') && big(r.ok) === 0
+    && r.miss.includes('找不到這個資料夾') && big(r.miss) === 2 && r.miss.includes('掃描(只掃你的個人資料夾),找出現有的庫') && r.miss.includes('新開一個庫')
+    && r.old.includes('data-todo="plug.brainlib"') && r.old.includes('這個功能還沒接上') && !r.old.includes('Vault')
+    && r.en.includes('Second-brain library in use: <code class="bl-path">~/Ez2/Vault</code> (default)') && r.en.includes('This folder was not found') && r.en.includes('Scan (your home folder only) for existing libraries')
+    && big(r.pick) === 2 && r.pick.includes('data-bl="back"'), 'reason: r41_brainlib_screens ' + JSON.stringify(r).slice(0, 900));
+  ok(r.run && r.run.includes('<progress max="40" value="5"') && r.run.includes('掃描中，已看過 5 個資料夾') && r.run.includes('data-bl="stop"')
+    && r.found.includes('掃完了，看過 40 個資料夾') && r.found.includes('<code class="bl-path">/Users/x/Notes/Vault</code>') && r.found.includes('<span>大腦數 30</span><span>最後更新 ') && r.found.includes('<span>索引大小 5.0 MB</span>') && (r.found.match(/data-bluse=/g) || []).length === 2 && r.found.includes('/Users/x/Linked') && r.found.includes('連結，不能選') && r.found.includes('<span>索引大小 —</span>') && !r.found.includes('0 B')
+    && JSON.stringify(r.sSent) === JSON.stringify(['brain_lib_status {}', 'brain_lib_scan {}', 'brain_lib_scan_state {"scan_id":"sc1","after":0}', 'brain_lib_scan_state {"scan_id":"sc1","after":1}', 'brain_lib_use {"path":"/Users/x/Notes/Vault"}'])
+    && r.used.includes('<code class="bl-path">/Users/x/Notes/Vault</code>(你設定的) · 30 個大腦') && r.used.includes('已換成這個庫'), 'reason: r41_brainlib_scan_use ' + JSON.stringify([r.sSent, r.run]).slice(0, 1500));
+  ok(r.prog && r.prog.includes('<progress aria-label') && r.stopped.includes('已停止，下面是停止前找到的') && r.stSent.includes('brain_lib_scan_stop {"scan_id":"sc2"}') && r.stSent.filter((x) => x.startsWith('brain_lib_scan_state')).length === 1, 'reason: r41_brainlib_scan_stop ' + JSON.stringify(r.stSent));
+  ok(r.link.includes('這個路徑是連結(捷徑),不能用它當庫') && r.nown.includes('這個資料夾不是你的帳號擁有的') && r.nown.includes('(你設定的)')
+    && r.pvScan.includes('預覽不能換書庫，請到正式版設定。') && !r.pvScan.includes('<progress') && r.pvMake.includes('預覽不能換書庫，請到正式版設定。')
+    && r.rsPick.includes('data-bl="reset"') && !r.pick.includes('data-bl="reset"') && r.rsSent.includes('brain_lib_use {"path":null}') && r.rs.includes('已回到預設的庫') && r.rs.includes('(預設)')
+    && !/setTimeout|setInterval|sleep\(/.test(bl), 'reason: r41_brainlib_18992_fields ' + JSON.stringify([r.link, r.pvScan, r.rsSent]).slice(0, 900));
+  ok(r.unv.includes('(你設定的)') && r.unv.includes('來源:你設定的 · 設定於 ') && !r.unv.includes('設定於 —') && r.unv.includes('請你本人再確認一次') && r.unv.includes('data-bl="again"') && r.unv.includes('data-bl="scan"')
+    && r.vSent.includes('brain_lib_use {"path":"/Users/x/Notes"}') && r.again.includes('· 4 個大腦') && !r.again.includes('data-bl="again"')
+    && r.long.includes('路徑太長(超過 80 字),確認窗放不下，沒有改動') && r.long.includes('value="' + r.LONG + '"')
+    && r.ok.includes('來源:預設 · 設定於 —')
+    && r.nc.includes('data-bl="reset"') && r.nc.includes('這台沒有本人確認方式') && !r.cs.includes('這台沒有本人確認方式') && r.cs.includes('這台只能用預設 ~/Ez2/Vault') && !r.cs.includes('請你本人再確認一次') && r.cs.includes('data-bl="reset"') && !r.cs.includes('data-bl="scan"') && !r.cs.includes('data-bl="make"') && !r.cs.includes('data-bl="pick"') && !r.cs.includes('data-bl="again"')
+    && r.csSent.includes('brain_lib_use {"path":null}') && r.cs2.includes('已回到預設的庫') && !r.cs2.includes('data-bl="reset"')
+    && r.cd.includes('這台只能用預設 ~/Ez2/Vault') && !r.cd.includes('data-bl="scan"') && !r.cd.includes('data-blpath'), 'reason: r41_brainlib_afb95_fields ' + JSON.stringify([r.unv, r.cs, r.cd]).slice(0, 1200));
+  { const W2 = reg && reg._t.W, C5 = ['library_path_link', 'library_is_home', 'library_outside_home', 'library_protected', 'library_exists'];
+    ok(C5.every((c) => W2[c] && ['zh-TW', 'en', 'ja', 'ko'].every((L) => W2[c][L] && W2[c][L].length > 10)) && C5.every((c) => bl.includes("'" + c + "'"))
+      && r.ex.includes('這個位置已經有東西，新開不會蓋過去;要用現有的請改按「用這個」。') && r.ex.includes('data-bl="useit"') && r.exSent.includes('brain_lib_use {"path":"~/Ez2/Vault"}') && r.exUsed.includes('· 7 個大腦') && !r.exUsed.includes('data-bl="useit"')
+      && r.home.includes('不能把整個個人資料夾當書庫') && !r.home.includes('data-bl="useit"') && JSON.stringify(r.exEdited) === '[0,false]', 'reason: r41_brainlib_refusals ' + JSON.stringify([r.ex, r.exSent, r.exEdited]).slice(0, 900)); }
+  ok(r.make && r.make.includes('value="~/Ez2/Vault"') && r.make.includes('建立並使用') && r.make.includes('按下後會先請你本人確認') && r.mSent.includes('brain_lib_create {"path":"~/Ez2/Vault"}') && r.made.includes('已換成這個庫')
+    && r.cancel.includes('你按了取消,所以什麼都沒改。'), 'reason: r41_brainlib_create ' + JSON.stringify(r.mSent));
+  // 四語都有、只走 ctx、不寫保證 / 終端機;說明檔的動作 = 登記的動作;CSS 有那一格
+  const W = reg && reg._t.W, langs = ['zh-TW', 'en', 'ja', 'ko'];
+  ok(W && Object.values(W).every((o) => langs.every((L) => typeof o[L] === 'string' && o[L].trim())) && reg._t.lk('ja-JP') === 'ja' && reg._t.lk('fr') === 'zh-TW', 'reason: r41_brainlib_four_lang');
+  ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|parent\.|top\./.test(bl) && !/終端機|terminal|保證|一定會|guarantee/i.test(bl.replace(/\/\*[\s\S]*?\*\//, ''))
+    && JSON.stringify(man.permissions.acts) === JSON.stringify(reg.permissions.acts) && man.name === 'aib-brain-lib' && man.first_party === true && langs.every((L) => man.titles[L])
+    && css.includes('.pcard .bl-big{') && !/localStorage|sessionStorage/.test(src), 'reason: r41_brainlib_only_ctx');
+  // ---- 外框的 slot card(r40-plug.js) ----
+  const panel = { pb: { innerHTML: '' } }, slots = [], made = [], acts = [];
+  const mkEl = (t) => { const e = { tag: t, dataset: {}, className: '', removed: 0, remove() { e.removed++; } }; made.push(e); return e; };
+  const doc = { hidden: false, addEventListener() {}, querySelector: (q) => (q === '#lbp.up' ? { getAttribute: () => '外掛', querySelector: () => panel.pb } : q === '[data-r40cardslot]' ? slots[0] || null : null),
+    querySelectorAll: (q) => (q === '[data-r40cardslot]' ? slots.splice(0) : []), createElement: mkEl, head: { append() {} }, documentElement: { lang: 'zh-TW' } };
+  const px = { document: doc, setInterval: () => 0, MutationObserver: class { observe() {} }, r40data: { todo: () => '' }, PLG: [], draw() {} };
+  px.window = px; px.r40owner = { act: async (t, b, w) => { acts.push(t + ' ' + w); return { ok: 1 }; }, said: () => '' };
+  vm.createContext(px); vm.runInContext(src, px);
+  let on = true, mounts = 0, offs = 0, cx = null;
+  px.window.r40plug.init({ act: async (b) => (b.type === 'plugin_list' ? { state: 'ok', switches_readable: true, plugins: [{ name: 'aib-brain-lib', on, runs: 'builtin', builtin: true }] } : {}) });
+  px.window.__r40Card.reg({ id: 'aib-brain-lib', slot: 'card', title: '第二大腦庫', permissions: { acts: ['brain_lib_status'] }, mount: (el, c) => { mounts++; cx = c; return () => { offs++; }; } });
+  await tick();
+  const h1 = px.window.r40plug.body(), ph = { replaced: null, removed: 0, getAttribute: () => 'aib-brain-lib', replaceWith(x) { ph.replaced = x; }, remove() { ph.removed++; } };
+  slots.push(ph); px.window.r40plug._cardFix(); const el1 = ph.replaced;
+  const ph2 = { replaced: null, getAttribute: () => 'aib-brain-lib', replaceWith(x) { ph2.replaced = x; }, remove() {} }; slots.push(ph2); px.window.r40plug._cardFix();
+  let e1 = '', e2 = ''; try { await cx.act('brain_lib_scan', {}); } catch (x) { e1 = x.code; } await cx.act('brain_lib_status', {});
+  on = false; await px.window.r40plug._st.loading; px.window.r40plug._st.loading = false; await (async () => { const L = px.window.r40plug; L._st.d.plugins[0].on = false; L._cardFix(); })();
+  try { await cx.act('brain_lib_status', {}); } catch (x) { e2 = x.code; }
+  ok(h1.includes('<div data-r40cardslot="aib-brain-lib"></div>') && el1 && el1.className === 'pcard' && el1.dataset.r40card === 'aib-brain-lib' && ph2.replaced === el1 && mounts === 1
+    && e1 === 'not_permitted' && JSON.stringify(acts) === '["brain_lib_status 第二大腦庫:brain_lib_status"]' && offs === 1 && el1.removed === 1 && e2 === 'unmounted'
+    && !px.window.r40plug.body().includes('data-r40cardslot'), 'reason: r41_card_slot ' + JSON.stringify({ mounts, offs, e1, e2, acts }));
+})().catch((e) => ok(false, 'reason: r41_brainlib ' + e.message)));
 // r40 左下「AI 登入」接帳號接力(b58db 12-15;r40-acct.js)
 {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -15809,9 +15928,9 @@ lateChecks.push((async () => {
   // 看不見的字的正規式要 u 旗標(afb95 M3):沒有它 \p{…} 不能用、BMP 以外比不到;先查,下面 vm 載入才不會整支炸掉沒有原因
   ok(cs.includes(']/gu;') && /const HIDDEN = \/\(\?!\[\\n\\t \]\)\[/.test(cs), 'reason: r40_consent_hidden_u_flag');
   const mk = (o = {}) => {
-    const style = {}, box = { id: 'r40cs', hidden: true, innerHTML: '', className: '', scrollTop: 0, style, setAttribute() {}, querySelectorAll: () => [] }, app = { inert: false }, timers = [];
+    const style = {}, attrs = {}, box = { id: 'r40cs', hidden: true, innerHTML: '', className: '', scrollTop: 0, style, attrs, setAttribute(k, v) { attrs[k] = v; }, getAttribute: (k) => (k in attrs ? attrs[k] : null), querySelectorAll: () => [] }, app = { inert: false }, timers = [];
     const el = { '#app header.head': { getBoundingClientRect: () => ({ bottom: 60 }) }, '#app footer.foot': { getBoundingClientRect: () => ({ top: 840 }) } };
-    const doc = { hidden: false, body: { append() {} }, addEventListener() {}, createElement: () => box, getElementById: (k) => (k === 'r40cs' ? box : k === 'app' ? app : null), querySelector: (q) => (o.noBars ? null : el[q] || null) };
+    const doc = { hidden: false, documentElement: { lang: o.lang || 'zh-TW' }, body: { append() {} }, addEventListener() {}, createElement: () => box, getElementById: (k) => (k === 'r40cs' ? box : k === 'app' ? app : null), querySelector: (q) => (o.noBars ? null : el[q] || null) };
     const sb = { document: doc, innerHeight: 900, addEventListener() {}, TextDecoder, AbortController, MutationObserver: function () { this.observe = () => {}; }, setTimeout: (f, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {} };
     sb.window = sb; vm.createContext(sb); vm.runInContext(cs, sb); if (!o.pill) sb.r40consent._st.small = false; return { sb, box, app, timers, api: sb.r40consent };
   };
@@ -15875,6 +15994,34 @@ lateChecks.push((async () => {
     // 頁面自己的指紋確認 .pmsys 在 z 3(比這一欄低):它或任何 .ov 開著時整欄收掉(39ac5、9ad07 12-16)
     ok(ex.includes('body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}') && /\.pmsys\{[^}]*z-index:3/.test(shc), 'reason: r40_consent_hidden_under_dialogs');
     ok(Number.isFinite(zc) && above.length === 9 && above.every((z) => Number.isFinite(z) && z > zc) && chat.length && chat.every((z) => z < zc), 'reason: r40_consent_below_dialogs ' + zc + ' ' + above.join());
+  }
+  // R22(9ad07 r41 擴大第 2 項):簽核單欄四語 —— 繁中 / en / ja / ko 同一組鍵(含 16 個認不得的原因);照 <html lang> 挑;en / ja / ko 畫出來不剩繁中
+  {
+    const WS4 = api._ws, langs = ['zh-TW', 'en', 'ja', 'ko'];
+    const keys = (o, p = '') => Object.keys(o).sort().flatMap((k) => (o[k] && typeof o[k] === 'object' ? keys(o[k], p + k + '.') : [p + k + ':' + typeof o[k]]));
+    const kz = keys(WS4['zh-TW']).join();
+    const gap = langs.filter((l) => !WS4[l] || keys(WS4[l]).join() !== kz);
+    const empty = langs.flatMap((l) => keys(WS4[l]).filter((k) => { const v = k.split(':')[0].split('.').reduce((o, x) => o[x], WS4[l]); return typeof v === 'string' ? !v.trim() : typeof v === 'function' ? !String(v(3)).trim() : true; }).map((k) => l + ' ' + k));
+    ok(!gap.length && !empty.length && Object.keys(WS4['zh-TW'].kwSay).length === 16, 'reason: r40_consent_four_lang_keys ' + gap.join() + ' ' + empty.join());
+    const HAN = /\p{Script=Han}/u, KANA = /\p{Script=Hiragana}|\p{Script=Katakana}/u, HANG = /\p{Script=Hangul}/u;
+    const flat = (o) => Object.values(o).flatMap((v) => (v && typeof v === 'object' ? flat(v) : [typeof v === 'function' ? String(v(3)) : String(v)]));
+    ok(flat(WS4.en).every((v) => !HAN.test(v) && !KANA.test(v) && !HANG.test(v)) && flat(WS4.ko).every((v) => !HAN.test(v) && !KANA.test(v)) && flat(WS4.ja).every((v) => !HANG.test(v)), 'reason: r40_consent_four_lang_script');
+    // 照 <html lang> 挑(en-US ⇒ en;不認得的語言 ⇒ 繁中);畫出來的整塊沒有繁中專用的字(單子本身的內容 —— 全文、名稱、目的、HOST、檢查訊息 —— 照原樣,不算)
+    const ZHONLY = /[單張彩據紋視窗讀認這個們沒來邊從]/;
+    const all = (lang, raw) => {
+      const m4 = mk({ lang }); m4.api._st.list = [P1, P2, { id: 'k', stage: 'queued', kind: null, why: 'not_sign', summary: 'x', kind_why: 'claude_flag' }, { id: 'u1', stage: 'queued', why: 'unreadable' }, Object.assign({}, P1, { id: 'w', sha256: null, text: null, why: 'not_utf8', purpose: '目'.repeat(81) }), Object.assign({}, P1, { id: 'n0', text: null, why: null })];
+      m4.api._st.more = 3; m4.api._st.open = new Set(['cr_2']); m4.api.paint();
+      if (raw) return m4.box.innerHTML;
+      return m4.box.innerHTML.replace(/<pre[\s\S]*?<\/pre>|<code>[^<]*<\/code>|<dd>清掉舊資料夾<\/dd>|<dd>\(單子沒寫 # 目的:\)<\/dd>|沒有 set -e|刪資料夾|lin-b 複本|目{81}|清 lin-b 預覽/g, '') + '|' + m4.box.attrs['aria-label'];
+    };
+    const hEn = all('en-US'), hJa = all('ja'), hKo = all('ko'), hZh = all('fr');
+    ok(!ZHONLY.test(hEn) && !HAN.test(hEn) && !/[。、]/.test(hEn) && hEn.includes('Requests waiting for your fingerprint · 9') && hEn.includes('|Requests waiting for your fingerprint') && hEn.includes('The Claude plugin command has an option that is not allowed') && hEn.includes('Where it was rehearsed: ') && all("en", 1).includes('title="invisible character">'), 'reason: r40_consent_four_lang_en ' + (hEn.match(/\p{Script=Han}+/gu) || []).slice(0, 5).join());
+    ok(!/[單張據讀這們沒來邊從個]/.test(hJa) && hJa.includes(WS4.ja.title) && !ZHONLY.test(hKo) && !HAN.test(hKo) && hKo.includes(WS4.ko.kwSay.claude_flag) && hZh.includes('等你按指紋的單 · 9 張') && hZh.includes('在哪裡彩排:'), 'reason: r40_consent_four_lang_ja_ko ' + (hJa.match(/[單張據讀這們沒來邊從個]/g) || []).join() + (hKo.match(/\p{Script=Han}+/gu) || []).slice(0, 5).join());
+    // 頁面換語言 ⇒ 這一塊照新語言重畫(看 <html lang> 的 MutationObserver,不定時)
+    ok(cs.includes("new MutationObserver(() => { if (pickW() !== W) paint(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });") && /function paint\(\) \{\n    W = pickW\(\);/.test(cs), 'reason: r40_consent_four_lang_follow');
+    // 頭像提示的 Shift+Enter 那一句(chat-room40.js tip,產生器規則 C41b)也四語
+    const cr4 = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8');
+    ok(['Click to open its own chat; double-click (or Shift+Enter) for stats and settings', 'ダブルクリック(または Shift+Enter)でデータと設定', '두 번 클릭(또는 Shift+Enter)하면 데이터와 설정', '[(document.documentElement.lang || "").slice(0, 2)]'].every((x) => cr4.includes(x)), 'reason: r40_consent_four_lang_tip');
   }
   const long = api._one(Object.assign({}, P1, { name: 'SIGN-' + 'n'.repeat(60) + '.sh', purpose: '目'.repeat(81), hosts: ['h'.repeat(50), 'g'.repeat(30)] })), short = api._one(Object.assign({}, P1, { purpose: '目'.repeat(80) }));
   ok(long.includes('名稱超過 60 字,指紋視窗會拒收,請送件的席改短。') && long.includes('目的超過 80 字,指紋視窗會拒收') && long.includes('HOST 那一行超過 80 字') && long.includes('目'.repeat(81)) && !short.includes('超過'), 'reason: r40_consent_too_long');

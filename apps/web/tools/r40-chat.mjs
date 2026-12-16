@@ -109,7 +109,7 @@ for (const [name, f] of JS) {
     //   250ms 內第二下 ⇒ 只開設定窗、不開對話;沒有第二下 ⇒ 開個別對話。鍵盤:Enter = 開對話(按鈕本來就會),Shift+Enter = 開設定窗。下方那排與對話框頭像共用
     s = once(s, "function seatTap(id){const c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}",
       "function seatTap(id){if(tap.t&&tap.id===id){clearTimeout(tap.t);tap={};parent.postMessage({panel:id},location.origin);return}clearTimeout(tap.t);tap={id,t:setTimeout(()=>{tap={};window.__dlg.go(id)},250)}}\ndocument.addEventListener('keydown',(e)=>{if(e.key!=='Enter'||!e.shiftKey||e.isComposing)return;const b=e.target&&e.target.closest&&e.target.closest('[data-rs],.gz-ab[data-gzgo]');if(!b||b.disabled)return;e.preventDefault();e.stopPropagation();parent.postMessage({panel:b.dataset.rs||b.dataset.gzgo},location.origin)},true);", 'C41a');
-    s = once(s, '點一下開個別對話,連點兩下看數據與設定', '點一下開個別對話,連點兩下(或 Shift+Enter)看數據與設定', 'C41b');
+    s = once(s, '點一下開個別對話,連點兩下看數據與設定', '${({ en: "Click to open its own chat; double-click (or Shift+Enter) for stats and settings", ja: "クリックで個別の会話、ダブルクリック(または Shift+Enter)でデータと設定", ko: "클릭하면 개별 대화, 두 번 클릭(또는 Shift+Enter)하면 데이터와 설정" })[(document.documentElement.lang || "").slice(0, 2)] || "點一下開個別對話,連點兩下(或 Shift+Enter)看數據與設定"}', 'C41b'); // R22 四語(9ad07 r41 擴大第 2 項)
   }
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {

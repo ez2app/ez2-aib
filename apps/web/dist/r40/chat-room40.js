@@ -38,7 +38,7 @@ function draw(force){const pp=document.querySelector('.box.ctr>.pp');if(!pp)retu
   for(const b of box.querySelectorAll('[data-rs]')){const o=old[b.dataset.rs],n=b.getBoundingClientRect(),c=b.closest('.rmc'),p=oldr[c.dataset.r],q=c.getBoundingClientRect(),dx=o&&o.x-n.x;if(!o)continue;
    if(Math.abs(dx)>1&&!(p&&Math.abs(p.x-q.x)>1))b.animate([{transform:`translateX(${dx}px)`},{transform:'none'}],E)}}
  window.__dlg?.mark();parent.postMessage('aib-rooms',location.origin)}
-const tip=(id)=>{const s=SE.find((x)=>x.id===id),h=held[id]||{};return `${s.n} · ${h.l===NAME[h.r]||!h.l?NAME[h.r]:NAME[h.r]+'('+h.l+')'} · 點一下開個別對話,連點兩下(或 Shift+Enter)看數據與設定`};
+const tip=(id)=>{const s=SE.find((x)=>x.id===id),h=held[id]||{};return `${s.n} · ${h.l===NAME[h.r]||!h.l?NAME[h.r]:NAME[h.r]+'('+h.l+')'} · ${({ en: "Click to open its own chat; double-click (or Shift+Enter) for stats and settings", ja: "クリックで個別の会話、ダブルクリック(または Shift+Enter)でデータと設定", ko: "클릭하면 개별 대화, 두 번 클릭(또는 Shift+Enter)하면 데이터와 설정" })[(document.documentElement.lang || "").slice(0, 2)] || "點一下開個別對話,連點兩下(或 Shift+Enter)看數據與設定"}`};
 box.addEventListener('click',(e)=>{e.stopPropagation();const t=e.target;if(t.closest('[data-rmt]')){toggle();return}
  const z=t.closest('[data-rmz]');if(z){size=z.dataset.rmz;try{localStorage.setItem('aib.r40.rooms.size',size)}catch(x){}draw(true);box.querySelector(`[data-rmz="${size}"]`).focus({preventScroll:true});return}
  if(t.closest('[data-rmadd]')){parent.postMessage('aib-add',location.origin);return}

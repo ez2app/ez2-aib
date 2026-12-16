@@ -36,6 +36,7 @@
     'plug.page': { why: 'no_backend', say: '外掛帶來的上方頁(網站、檔案、備份、用量)' },
     'plug.list': { why: 'not_wired', say: '左下「外掛」:這一版 AIB 沒有外掛區(舊 aibd 才會看到)' },
     'plug.more': { why: 'no_backend', say: '找更多外掛:這一版 AIB 沒有官方外掛目錄' },
+    'plug.brainlib': { why: 'no_backend', say: '第二大腦庫:這一版 AIB 還沒有 brain_lib_* 動作(18992 做中)' },
     'theme.more': { why: 'no_backend', say: '佈景的重點色與字的大小' },
     // 9ad07 12-16:重點色、字大小算這台螢幕自己的顯示偏好(換電腦字大小本來就可能不同),外框與對話框靠 storage 事件同步;這輪不搬進 aibd,等 Andy 說要跨裝置同步再做
     'look.sync': { why: 'no_backend', say: '重點色、字的大小跟著人換電腦(現在記在這台瀏覽器)' },
