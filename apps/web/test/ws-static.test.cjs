@@ -14548,6 +14548,11 @@ lateChecks.push((async () => {
     await tick(); r.cs = cs.el.innerHTML; cs.press('data-bl', 'reset'); await tick(); r.cs2 = cs.el.innerHTML; r.csSent = cs.sent.slice();
     const cd = mountWith((t) => t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: true, brains: 2 } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : null);
     await tick(); cd.press('data-bl', 'pick'); cd.press('data-bl', 'make'); cd.press('data-bl', 'create'); await tick(); r.cd = cd.el.innerHTML;
+    // 18992 的五個拒絕碼(四語)+ library_exists 原地「用這個」(框裡改過就不用舊路徑)
+    const ex = mountWith((t, b0) => t === 'brain_lib_status' ? ST_MISS : t === 'brain_lib_create' ? Promise.reject(err(b0.path === '~/Ez2/Vault' ? 'library_exists' : b0.path === '~' ? 'library_is_home' : 'library_protected', 400)) : t === 'brain_lib_use' ? { path: b0.path, source: 'owner_set', set_at: 1797465600, ok: true, verified: true, can_sign: true, brains: 7 } : null);
+    await tick(); ex.press('data-bl', 'make'); ex.press('data-bl', 'create'); await tick(); r.ex = ex.el.innerHTML; ex.press('data-bl', 'useit'); await tick(); r.exUsed = ex.el.innerHTML; r.exSent = ex.sent.slice();
+    ex.press('data-bl', 'pick'); ex.press('data-bl', 'make'); ex.inp.value = '~'; ex.press('data-bl', 'create'); await tick(); r.home = ex.el.innerHTML;
+    ex.inp.value = '~/Ez2/Vault'; ex.press('data-bl', 'create'); await tick(); ex.inp.value = '~/Other'; const n0 = ex.sent.length; ex.press('data-bl', 'useit'); await tick(); r.exEdited = [ex.sent.length - n0, ex.el.innerHTML.includes('data-bl="useit"')];
     // 已經好的 ⇒「換一個庫」⇒ 同樣兩條路
     a.press('data-bl', 'pick'); r.pick = a.el.innerHTML;
   } catch (x) { r.err = String(x && x.stack || x); }
@@ -14573,6 +14578,10 @@ lateChecks.push((async () => {
     && r.cs.includes('這台只能用預設 ~/Ez2/Vault') && !r.cs.includes('請你本人再確認一次') && r.cs.includes('data-bl="reset"') && !r.cs.includes('data-bl="scan"') && !r.cs.includes('data-bl="make"') && !r.cs.includes('data-bl="pick"') && !r.cs.includes('data-bl="again"')
     && r.csSent.includes('brain_lib_use {"path":null}') && r.cs2.includes('已回到預設的庫') && !r.cs2.includes('data-bl="reset"')
     && r.cd.includes('這台只能用預設 ~/Ez2/Vault') && !r.cd.includes('data-bl="scan"') && !r.cd.includes('data-blpath'), 'reason: r41_brainlib_afb95_fields ' + JSON.stringify([r.unv, r.cs, r.cd]).slice(0, 1200));
+  { const W2 = reg && reg._t.W, C5 = ['library_path_link', 'library_is_home', 'library_outside_home', 'library_protected', 'library_exists'];
+    ok(C5.every((c) => W2[c] && ['zh-TW', 'en', 'ja', 'ko'].every((L) => W2[c][L] && W2[c][L].length > 10)) && C5.every((c) => bl.includes("'" + c + "'"))
+      && r.ex.includes('這個位置已經有東西，新開不會蓋過去;要用現有的請改按「用這個」。') && r.ex.includes('data-bl="useit"') && r.exSent.includes('brain_lib_use {"path":"~/Ez2/Vault"}') && r.exUsed.includes('· 7 個大腦') && !r.exUsed.includes('data-bl="useit"')
+      && r.home.includes('不能把整個個人資料夾當書庫') && !r.home.includes('data-bl="useit"') && JSON.stringify(r.exEdited) === '[0,false]', 'reason: r41_brainlib_refusals ' + JSON.stringify([r.ex, r.exSent, r.exEdited]).slice(0, 900)); }
   ok(r.make && r.make.includes('value="~/Ez2/Vault"') && r.make.includes('建立並使用') && r.make.includes('按下後會先請你本人確認') && r.mSent.includes('brain_lib_create {"path":"~/Ez2/Vault"}') && r.made.includes('已換成這個庫')
     && r.cancel.includes('你按了取消,所以什麼都沒改。'), 'reason: r41_brainlib_create ' + JSON.stringify(r.mSent));
   // 四語都有、只走 ctx、不寫保證 / 終端機;說明檔的動作 = 登記的動作;CSS 有那一格

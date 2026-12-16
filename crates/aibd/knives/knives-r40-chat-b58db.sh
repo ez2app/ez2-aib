@@ -759,6 +759,12 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js 'if (S.st.can_sign === false) {' 'i
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h +=" "if (false) h +="
 # CK377 路徑太長(window_too_long)沒寫原因(r41_brainlib_afb95_fields)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "const ERRW = ['window_too_long', " "const ERRW = ["
+# CK378 18992 的拒絕碼(library_*)沒照字寫，變成通用的「沒有完成」(r41_brainlib_refusals)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "'not_owner', 'library_path_link', 'library_is_home', 'library_outside_home', 'library_protected', 'library_exists'];" "'not_owner'];"
+# CK379 新開撞到已存在的夾，沒有原地「用這個」(r41_brainlib_refusals)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.exists = e && e.code === 'library_exists' && type === 'brain_lib_create' ? path : '';" "S.exists = '';"
+# CK380 框裡改過路徑，「用這個」還送舊的路徑(r41_brainlib_refusals)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (v === S.exists) take('brain_lib_use', S.exists);" "if (true) take('brain_lib_use', S.exists);"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

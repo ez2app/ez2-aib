@@ -31,6 +31,12 @@
     again: { 'zh-TW': '再確認一次這個庫', en: 'Confirm this library again', ja: 'この庫をもう一度確認する', ko: '이 보관함 다시 확인' },
     defOnly: { 'zh-TW': '這台只能用預設 ~/Ez2/Vault', en: 'This computer can only use the default ~/Ez2/Vault', ja: 'このコンピューターでは既定の ~/Ez2/Vault しか使えません', ko: '이 컴퓨터는 기본 ~/Ez2/Vault만 쓸 수 있습니다' },
     window_too_long: { 'zh-TW': '路徑太長(超過 80 字),確認窗放不下，沒有改動;請換一個短一點的位置', en: 'The path is too long (over 80 characters) for the confirmation window; nothing was changed. Choose a shorter location', ja: 'パスが長すぎて(80 文字超)確認画面に表示できないため、何も変更していません。短い場所を選んでください', ko: '경로가 너무 길어(80자 초과) 확인 창에 표시할 수 없어 아무것도 바꾸지 않았습니다. 더 짧은 위치를 고르세요' },
+    // 18992 q 12-17 給的字(繁 / en / ja;ko 是 b58db 補的,R22;library_exists 的鈕名改成這一格真的有的「用這個」)
+    library_path_link: { 'zh-TW': '這條路徑上有連結(捷徑)。為了安全，書庫不能經過連結;什麼都沒改。', en: 'This path goes through a link (shortcut). For safety the library cannot go through a link; nothing was changed.', ja: 'このパスの途中にリンク(ショートカット)があります。安全のため、ライブラリはリンクを経由できません。何も変更していません。', ko: '이 경로 중간에 링크(바로가기)가 있습니다. 안전을 위해 라이브러리는 링크를 거칠 수 없습니다. 아무것도 바꾸지 않았습니다.' },
+    library_is_home: { 'zh-TW': '不能把整個個人資料夾當書庫，請選它底下的一個夾;什麼都沒改。', en: 'Your whole home folder cannot be the library; pick a folder inside it. Nothing was changed.', ja: 'ホームフォルダ全体はライブラリにできません。その中のフォルダを選んでください。何も変更していません。', ko: '홈 폴더 전체는 라이브러리로 쓸 수 없습니다. 그 안의 폴더를 고르세요. 아무것도 바꾸지 않았습니다.' },
+    library_outside_home: { 'zh-TW': '書庫要放在你的個人資料夾裡面;什麼都沒改。', en: 'The library must be inside your home folder; nothing was changed.', ja: 'ライブラリはホームフォルダの中に置く必要があります。何も変更していません。', ko: '라이브러리는 홈 폴더 안에 있어야 합니다. 아무것도 바꾸지 않았습니다.' },
+    library_protected: { 'zh-TW': '這個位置是受保護的資料夾，或跟它重疊(例如金鑰、系統設定、AIB 自己的資料、正在工作的夥伴資料夾);什麼都沒改。', en: "This location is, or overlaps, a protected folder (keys, system settings, AIB's own data, or a folder a seat is working in); nothing was changed.", ja: 'この場所は保護されたフォルダ、またはそれと重なっています(鍵、システム設定、AIB 自身のデータ、作業中の席のフォルダなど)。何も変更していません。', ko: '이 위치는 보호된 폴더이거나 그와 겹칩니다(키, 시스템 설정, AIB 자체 데이터, 작업 중인 좌석의 폴더 등). 아무것도 바꾸지 않았습니다.' },
+    library_exists: { 'zh-TW': '這個位置已經有東西，新開不會蓋過去;要用現有的請改按「用這個」。', en: 'Something already exists here; creating will not overwrite it. To use what is there, choose "Use this" instead.', ja: 'この場所にはすでに何かがあります。新規作成では上書きしません。既存のものを使うには「これを使う」を選んでください。', ko: '이 위치에는 이미 무언가가 있습니다. 새로 만들기는 덮어쓰지 않습니다. 기존 것을 쓰려면 "이것 사용"을 고르세요.' },
     bad: { 'zh-TW': '這個庫現在不能用', en: 'This library cannot be used right now', ja: 'この庫は今は使えません', ko: '이 보관함은 지금 사용할 수 없습니다' },
     lead: { 'zh-TW': '可以從下面兩個方法選一個:', en: 'Choose one of the two ways below:', ja: '次のどちらかを選んでください:', ko: '아래 두 가지 중 하나를 고르세요:' },
     scan: { 'zh-TW': '掃描(只掃你的個人資料夾),找出現有的庫', en: 'Scan (your home folder only) for existing libraries', ja: 'スキャン(個人フォルダのみ)して既存の庫を探す', ko: '스캔(개인 폴더만)해서 기존 보관함 찾기' },
@@ -67,11 +73,11 @@
   const day = (s, L) => { const t = Date.parse(String(s || '')); if (!Number.isFinite(t)) return '—'; try { return new Intl.DateTimeFormat(L, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(t); } catch (e) { return new Date(t).toISOString().slice(0, 10); } };
   const old = (e) => /unknown_act|not_wired|HTTP 404|no_such_act/.test(String((e && e.code) || '')) || (e && e.status === 404);
   const SCAN_END = ['done', 'stopped', 'failed'];
-  const ERRW = ['window_too_long', 'owner_set_unverified', 'link', 'not_owner']; // 有四語字的拒絕碼;library_path_link / library_is_home / library_outside_home / library_protected / library_exists 等 18992 給字再加
+  const ERRW = ['window_too_long', 'owner_set_unverified', 'link', 'not_owner', 'library_path_link', 'library_is_home', 'library_outside_home', 'library_protected', 'library_exists']; // 有四語字的拒絕碼(18992)
 
   function mount(el, ctx) {
     let dead = false;
-    const S = { st: null, old: false, err: '', mode: 'view', scan: null, path: DEF_PATH, busy: '', msg: '' };
+    const S = { st: null, old: false, err: '', mode: 'view', scan: null, path: DEF_PATH, busy: '', msg: '', exists: '' };
     const t = (k, n) => { const v = W[k][lk(ctx.lang)] || W[k]['zh-TW']; return n == null ? v : v.replace('{n}', String(n)); };
     const why = (st) => (st && ['missing', 'not_dir', 'unreadable', 'not_vault', 'link', 'not_owner', 'owner_set_unverified'].includes(st.why) ? t(st.why) : t('bad'));
     const mineOf = (st) => !!st && (st.source === 'owner_set' || st.source === 'set');
@@ -115,6 +121,7 @@
       else if (S.mode === 'pick') h += `${two()}${mineOf(S.st) ? rs + ' ' : ''}<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`;
       else if (S.mode === 'scan') h += scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`);
       else if (S.mode === 'make') h += `<label class="bl-lab">${esc(t('where'))}<input type="text" class="bl-in" data-blpath spellcheck="false" autocomplete="off" value="${esc(S.path)}"></label>`
+        + (S.exists && S.exists === S.path ? `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="useit"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('use'))}</button></div>` : '')
         + `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="create"${S.busy ? ' disabled' : ''} title="${esc(t('ask'))}">${esc(t('create'))}</button><button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button></div><p class="bl-line bl-dim">${esc(t('ask'))}</p>`;
       if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`;
       return h;
@@ -150,8 +157,8 @@
       try {
         const r = await ctx.act(type, { path });
         if (r && typeof r === 'object' && typeof r.path === 'string') S.st = r; else await status();
-        S.mode = 'view'; S.scan = null; S.msg = path === null ? t('reseted') : t('used');
-      } catch (e) { S.msg = old(e) ? t('todo') : said(e); if (e && e.code === 'owner_cannot_sign') { const m = S.msg; await status(); S.mode = 'view'; S.scan = null; S.msg = m; } }
+        S.mode = 'view'; S.scan = null; S.exists = ''; S.msg = path === null ? t('reseted') : t('used');
+      } catch (e) { S.msg = old(e) ? t('todo') : said(e); S.exists = e && e.code === 'library_exists' && type === 'brain_lib_create' ? path : ''; if (e && e.code === 'owner_cannot_sign') { const m = S.msg; await status(); S.mode = 'view'; S.scan = null; S.msg = m; } }
       S.busy = ''; paint();
     }
     const click = (e) => {
@@ -165,6 +172,7 @@
       else if (k === 'back') { S.mode = 'view'; S.scan = null; S.msg = ''; paint(); }
       else if (k === 'stop') scanStop();
       else if (k === 'reset') take('brain_lib_use', null);
+      else if (k === 'useit' && S.exists) { const i = el.querySelector('[data-blpath]'), v = i ? i.value.trim() : S.exists; if (v === S.exists) take('brain_lib_use', S.exists); else { S.exists = ''; S.msg = ''; S.path = v; paint(); } } // 新開撞到已存在的夾:直接用它(本人確認);框裡改過路徑就不用舊的
       else if (k === 'again' && S.st && S.st.path) take('brain_lib_use', String(S.st.path)); // 條件二：換過金鑰，請本人再按一次
       else if (k === 'create') { const i = el.querySelector('[data-blpath]'); S.path = i ? i.value.trim() : S.path; take('brain_lib_create', S.path); }
     };
