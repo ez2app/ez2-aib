@@ -15130,6 +15130,58 @@ lateChecks.push((async () => {
     && fj.includes("...(d.real?[]:[el('span','sdemo','示範:只換畫面,不會真的做')])") && fj.includes("demo.err=r40talk.tr(r40talk.TODO_SAY)") && fj.includes('&&!D.own&&!demo.real)') && fj.includes("value=window.r40talk?'':'做一個 hello 小程式,要有測試'")
     && fj.includes('if(!wait||demo.real){const n=mine(D)') && fj.includes("demo.real?r40talk.tr('等 AI 回話;想補充可以直接再說'):'AI 正在想'") && fd.includes("if (tok()) await boot('r40-flow-talk.js');") && /還沒接上/.test(X.TODO_SAY), 'reason: r40_flow_talk_hooked');
 })());
+// r41 畫面四語(r40-i18n.js,39ac5 12-17,9ad07 q_20dcdb7d):產生出來的檔不動,畫好以後只換表裡整句一樣的字;程式讀回 textContent 還是中文;輸入框、對話內文不換
+{
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const mk = (lang) => {
+    const NP = {}; let tc = '';
+    Object.defineProperty(NP, 'textContent', { configurable: true, get() { return this.__kids.map((k) => k.nodeValue).join(''); }, set(v) { this.__kids = [{ nodeType: 3, nodeValue: String(v), parentElement: this }]; } });
+    const box = { window: {}, document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: NP }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON };
+    box.window = box; vm.createContext(box); vm.runInContext(src, box);
+    const el = (txt, o = {}) => { const e = Object.create(NP); e.__kids = []; e.attrs = Object.assign({}, o.attrs || {}); e.sel = o.sel || [];
+      e.closest = (q) => (e.sel.some((x) => q.split(',').includes(x)) ? e : null); e.matches = (q) => !!e.closest(q);
+      e.hasAttribute = (a) => a in e.attrs; e.getAttribute = (a) => (a in e.attrs ? e.attrs[a] : null); e.setAttribute = (a, v) => { e.attrs[a] = String(v); };
+      Object.defineProperty(e, 'firstChild', { get: () => e.__kids[0] || null }); Object.defineProperty(e, 'lastChild', { get: () => e.__kids[e.__kids.length - 1] || null });
+      if (txt != null) e.__kids = [{ nodeType: 3, nodeValue: txt, parentElement: e }]; return e; };
+    return { X: box.r40i18n, box, el, NP };
+  };
+  const E = mk('en'), t = E.X.t;
+  ok(t('專案') === 'Projects' && t(' 送出 ') === ' Send ' && t('全部 94 位') === 'All 94' && t('8 位') === '8' && t('8 位 AI') === '8 AIs' && t('閒置,4:40 後鎖定') === 'Idle, locks in 4:40' && t('第二大腦:先不指定') === 'Second brain: Not set for now'
+    && t('閒置中 54 秒') === 'Idle 54 s' && t('改 甲乙 的名字') === 'Rename 甲乙' && t('2 在跑 / 共 3 席') === '2 running / 3 seats', 'reason: r41_i18n_table_and_patterns');
+  // 寧可少包:表裡沒有的不動;數字的位置只收數字;使用者的名字(人格、專案、分類)不在表裡
+  ok(t('AI分類') === 'AI分類' && t('專案 ') === 'Projects ' && t('閒置,永遠 後鎖定') === '閒置,永遠 後鎖定' && t('五星十連抽合卡RPG') === '五星十連抽合卡RPG' && t('送出了') === '送出了' && t(5) === 5, 'reason: r41_i18n_only_the_table');
+  ok(mk('zh-TW').X.t('專案') === '專案' && mk('ja').X.t('專案') === 'プロジェクト' && mk('ko').X.t('設定') === '설정' && mk('en-US').X.t('設定') === 'Settings' && mk('fr').X.t('設定') === '設定', 'reason: r41_i18n_lang_from_html');
+  // 表:每一條三種語言都有、英文裡沒有中文、P 的 {x} 每種語言都留著;一條中文鍵只寫一次
+  const bad = Object.entries(E.X._T).filter(([k, v]) => !Array.isArray(v) || v.length !== 3 || v.some((x) => typeof x !== 'string' || !x.trim()) || /[㐀-鿿]/.test(v[0]))
+    .concat(E.X._P.filter(([k, v]) => v.length !== 3 || (k.match(/\{[a-z]\}/g) || []).some((h) => v.some((x) => !x.includes(h))) || /[㐀-鿿]/.test(v[0])));
+  const keys = [...src.matchAll(/^    '([^']+)': \[/gm)].map((m) => m[1]), dup = keys.filter((k, i) => keys.indexOf(k) !== i);
+  ok(!bad.length && !dup.length && keys.length >= 150 && Object.keys(E.X._T).length + E.X._P.length >= 180, 'reason: r41_i18n_table_whole ' + JSON.stringify([bad.slice(0, 3), dup, keys.length]));
+  // 換字:文字節點換成英文、原文記著;程式改成別的中文就照新的換;換回中文照原文放回
+  const a = E.el('送出'); E.X._doText(a.firstChild, 0);
+  const a1 = a.firstChild.nodeValue, a2 = a.textContent;
+  a.firstChild.nodeValue = '指令'; E.X._doText(a.firstChild, 0); const a3 = a.firstChild.nodeValue;
+  E.X._doText(a.firstChild, -1);
+  ok(a1 === 'Send' && a2 === '送出' && a3 === 'Commands' && a.firstChild.nodeValue === '指令' && a.textContent === '指令', 'reason: r41_i18n_text_swap ' + JSON.stringify([a1, a2, a3, a.firstChild.nodeValue]));
+  // chat-frame40 的 text():讀回來跟中文比,一樣就不重寫(不會跟它互相改)
+  const hd = E.el('共同對話'); E.X._doText(hd.firstChild, 0); let wrote = 0; const text = (x, v) => { if (x.textContent !== v) { x.textContent = v; wrote++; } };
+  text(hd, '共同對話'); const shown = hd.firstChild.nodeValue; text(hd, '8 位 AI');
+  ok(shown === 'Group chat' && wrote === 1 && hd.firstChild.nodeValue === '8 位 AI', 'reason: r41_i18n_reads_back_chinese ' + JSON.stringify([shown, wrote]));
+  // 同一個字不同地方意思不同:「關閉」只有關窗鈕換成 Close(互傳上限的「關閉」是關掉,照中文);小中大只換對話框的圖示大小
+  const cw = E.el('關閉', { sel: ['[data-a="closeov"]'] }), co = E.el('關閉'), sz = E.el('中', { sel: ['.rmz'] }), sz2 = E.el('中');
+  [cw, co, sz, sz2].forEach((x) => E.X._doText(x.firstChild, 0));
+  ok(cw.firstChild.nodeValue === 'Close' && co.firstChild.nodeValue === '關閉' && sz.firstChild.nodeValue === 'M' && sz2.firstChild.nodeValue === '中' && t('關閉') === '關閉', 'reason: r41_i18n_context_words ' + JSON.stringify([cw, co, sz, sz2].map((x) => x.firstChild.nodeValue)));
+  // 屬性:title / placeholder / aria-label 換;沒有中文的不動
+  const b = E.el(null, { attrs: { title: '換語系', 'aria-label': 'x', placeholder: '找 57 個專案' } }); E.X._doAttrs(b, 0); const b1 = Object.assign({}, b.attrs); E.X._doAttrs(b, -1);
+  ok(b1.title === 'Change language' && b1['aria-label'] === 'x' && b1.placeholder === 'Find among 57 projects' && b.attrs.title === '換語系' && b.attrs.placeholder === '找 57 個專案', 'reason: r41_i18n_attrs ' + JSON.stringify([b1, b.attrs]));
+  // 不換:輸入框裡打的字、對話內文、標了 data-no-t 的(走 SKIP / BOX,整枝跳過)
+  ok(/const SKIP = '[^']*\[data-no-t\][^']*\.msg \.body[^']*'/.test(src) && /\[contenteditable="true"\]/.test(src) && /const BOX = 'textarea,input'/.test(src) && /n\.parentElement\.matches\(BOX\) \? 2/.test(src) && /n\.matches\(SKIP\) \? 2/.test(src), 'reason: r41_i18n_skips_user_text');
+  // 保險:一秒內被叫 300 次以上就停手(不讓頁面卡住)
+  ok(/if \(\+\+inWin > 300\) \{ mo\.disconnect\(\); stopped = 'loop'; return; \}/.test(src), 'reason: r41_i18n_loop_guard');
+  // 三個框各自載入;產生出來的檔不動(r40-gen.sums.json 照舊核)
+  const rf = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
+  ok(['r40-data.js', 'r40-chat-data.js', 'r40-flow-data.js'].every((f) => rf(f).includes("try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); }"))
+    && !['shell.js', 'shell.html', 'chat.html', 'flow.js', 'flow.html'].some((f) => rf(f).includes('r40-i18n')), 'reason: r41_i18n_loaded_by_data_files');
+}
 // r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;
 //   有給就照它(ISO 或 unix 秒,最多 15 分);讀得到單的狀態時,倒數到 0 還在等就等 aibd 說到期(finger_expired);讀不到就到倒數為止(finger_timeout)
 lateChecks.push((async () => {

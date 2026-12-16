@@ -8,6 +8,8 @@
 // 4. 哪個專案:網址 ?project=dfp_…;沒給就用 GET /api/v1/dev-flow/board 排第一個的;一個都沒有就照空的形狀畫。
 (function () {
   'use strict';
+  // 畫面四語(r40-i18n.js,39ac5 12-17 r41):照 <html lang> 換表裡看得到的字;產生出來的檔不動
+  try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); } catch (e) { /* 測試的假 document 沒有 createElement */ }
   const DASH = '—';
   const TODO = {
     'flow.seg': { why: 'no_backend', say: '甲乙丙段' },

@@ -6,6 +6,8 @@
 // 4. 只讀 GET;沒有配對(沒有頁面憑證)就不畫外框，請人回 AIB 首頁配對。
 (function () {
   'use strict';
+  // 畫面四語(r40-i18n.js,39ac5 12-17 r41):照 <html lang> 換表裡看得到的字;產生出來的檔不動
+  try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); } catch (e) { /* 測試的假 document 沒有 createElement */ }
   const R40_TODO = { // R22:整塊不給人看(開發用的備註;只有 not_built 的 say 會給人看,那一句在 TR 裡)
     'chat.agree': { why: 'not_wired', say: '對話裡的「認同」:要 aibd 的 thread_react 收 emoji "agree"(capabilities.thread_react 有 agree;18992 5ffa100f23);舊 aibd 灰掉' },
     'proj.date': { why: 'not_wired', say: '專案的最後日期(這版 AIB 沒有開發流程看板)' },

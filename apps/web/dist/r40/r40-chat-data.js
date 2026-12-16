@@ -7,6 +7,8 @@
    畫面用五碼(照 r40b);送出時換回完整 seat_id(外框的 R40_FULL)。打的字含「遇事不決」⇒ 開小窗發起 thread_council(下面「遇事不決」那一段)。 */
 (function () {
   'use strict';
+  // 畫面四語(r40-i18n.js,39ac5 12-17 r41):照 <html lang> 換表裡看得到的字;產生出來的檔不動
+  try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); } catch (e) { /* 測試的假 document 沒有 createElement */ }
   // 外框「佈景」的重點色、字的大小:對話框也套同一份(r40-look.js 讀 localStorage aib.r40.look,外框換了靠 storage 事件跟上)
   { const lk = document.createElement('script'); lk.src = 'r40-look.js'; (document.head || document.documentElement).append(lk); }
   const SE = window.__SEATS || (window.__SEATS = []);

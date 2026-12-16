@@ -651,6 +651,28 @@ k r40-flow-talk.js ': now + 120000, hard' ': now + 600000, hard'
 k r40-flow-talk.js 'if (st) seen = true;' 'if (false) seen = true;'
 # RS322 流程頁讀不到單的狀態也等 15 分(r41_fp_left_flow_unread)
 k r40-flow-talk.js 'if (Date.now() > (seen ? hard : until)) throw' 'if (Date.now() > hard) throw'
+# RS323 英文拿成日文那一欄(r41_i18n_table_and_patterns)
+k r40-i18n.js 'const LGS = { en: 0, ja: 1, ko: 2 };' 'const LGS = { en: 1, ja: 1, ko: 2 };'
+# RS324 句子裡的那一段是表裡的字也不換(「第二大腦:先不指定」;r41_i18n_table_and_patterns)
+k r40-i18n.js 'w = v.length < s.length ? one(v, i) : null;' 'w = null;'
+# RS325 數字的位置收任何字(r41_i18n_only_the_table)
+k r40-i18n.js "const NUM = '([0-9][0-9.,:]*[A-Za-z%]*)';" "const NUM = '(.+?)';"
+# RS326 程式讀回 textContent 拿到英文,會跟 chat-frame40 互相改(r41_i18n_text_swap)
+k r40-i18n.js 'if (k && c.nodeValue === k.out) return k.zh;' 'if (false) return k.zh;'
+# RS327 換回中文時文字不放回原文(r41_i18n_text_swap)
+k r40-i18n.js 'if (out === zh) { if (k) txt.delete(n); if (cur !== zh) n.nodeValue = zh; return; }' 'if (out === zh) { if (k) txt.delete(n); return; }'
+# RS328 換回中文時屬性不放回原文(r41_i18n_attrs)
+k r40-i18n.js 'if (cur !== zh) el.setAttribute(a, zh); continue; }' 'continue; }'
+# RS329 標了 data-no-t 的也換(r41_i18n_skips_user_text)
+k r40-i18n.js ',[data-no-t],.msg .body,' ',.msg .body,'
+# RS330 對話框不載四語(r41_i18n_loaded_by_data_files)
+k r40-chat-data.js "i18.src = 'r40-i18n.js'" "i18.src = ''"
+# RS331 互相改來改去時不停手(r41_i18n_loop_guard)
+k r40-i18n.js 'if (++inWin > 300)' 'if (++inWin > 3e9)'
+# RS332 表裡的英文寫成中文(r41_i18n_table_and_patterns)
+k r40-i18n.js "'送出': ['Send'," "'送出': ['送出',"
+# RS333 一字多義的不看地方就換(互傳上限的「關閉」變 Close;r41_i18n_context_words)
+k r40-i18n.js 'n.parentElement && n.parentElement.closest(x[1]));' 'n.parentElement);'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
