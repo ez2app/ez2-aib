@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NO1–NO12 (18992 12-17; 9ad07 r41, Andy 「待決裡每則都要有按鈕」): a decide line carries 2–6
+# NO1–NO15 (18992 12-17; 9ad07 r41, Andy 「待決裡每則都要有按鈕」): a decide line carries 2–6
 # short answers the page draws as buttons, and no other line does; the journal and a user page
 # get lengths and hashes only; the MCP tool passes them; version says aibd takes them. Each,
 # broken, turns its own test red. Run from the repo root; -eo pipefail like `shell: bash`.
@@ -33,6 +33,12 @@ nd '            && !s.chars().any(aib_approve::text::is_bad_char)' \
 # NO7 the same answer twice (red on option_twice)
 nd '            && !out.iter().any(|x| x == s);' \
    '            && !out.iter().any(|x| x == s && x.is_empty());'
+# NO14 an answer starting with / (a skill on the person's page) taken (red on slash_option)
+nd "            && !s.starts_with(['/', '!'])" \
+   "            && !s.starts_with(['!'])"
+# NO15 an answer starting with ! (a shell line) taken (red on bang_option)
+nd "            && !s.starts_with(['/', '!'])" \
+   "            && !s.starts_with(['/'])"
 # NO8 an empty answer (red on empty_option)
 nd '        let ok = !s.is_empty()' \
    '        let ok = s.len() < usize::MAX'

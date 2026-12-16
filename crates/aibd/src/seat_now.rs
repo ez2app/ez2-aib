@@ -324,7 +324,9 @@ fn small(v: Option<&Value>, name: &'static str, max: u64) -> Result<Option<u64>,
 }
 
 /// `options` ⇒ 2–6 answers, each one line of 1–[`MAX_OPTION`] characters with no hidden
-/// character ([`aib_approve::text::is_bad_char`]) and no space at either end, none twice.
+/// character ([`aib_approve::text::is_bad_char`]) and no space at either end, none twice, and
+/// not starting with `/` or `!` (the person's page sends a button's words as the person's own
+/// message, where `/name` would run a skill and `!` a shell line; afb95 REVIEW-r41-now-options N1).
 /// Refused, never trimmed or cut.
 fn options(v: Option<&Value>) -> Result<Option<Vec<String>>, Refused> {
     let Some(v) = v.filter(|v| !v.is_null()) else {
@@ -340,6 +342,7 @@ fn options(v: Option<&Value>) -> Result<Option<Vec<String>>, Refused> {
         let ok = !s.is_empty()
             && s.chars().count() <= MAX_OPTION
             && s.trim() == s
+            && !s.starts_with(['/', '!'])
             && !s.chars().any(aib_approve::text::is_bad_char)
             && !out.iter().any(|x| x == s);
         if !ok {
@@ -645,7 +648,11 @@ mod tests {
         );
         let full = "字".repeat(MAX_OPTION);
         assert!(
-            parse(&body("decide", json!(["a", full, "c", "d", "e", "f"])), AT).is_ok(),
+            parse(
+                &body("decide", json!(["a", full, "c/d", "e!", "f", "g"])),
+                AT
+            )
+            .is_ok(),
             "reason: six_of_forty_refused"
         );
         let line = parse(&json!({"type": KIND, "item": "x", "state": "decide"}), AT)
@@ -678,6 +685,8 @@ mod tests {
             ("decide", json!(["a", "b\u{202E}"]), "bidi_option"),
             ("decide", json!(["a", "b\nc"]), "newline_option"),
             ("decide", json!(["a", 2]), "number_option"),
+            ("decide", json!(["a", "/clear"]), "slash_option"),
+            ("decide", json!(["!rm x", "b"]), "bang_option"),
             ("decide", json!("a"), "options_not_a_list"),
         ] {
             assert_eq!(
