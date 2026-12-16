@@ -11533,7 +11533,7 @@ const shortcutChecks = (async () => {
     ok(J('A / B') === '["A","B"]' && J('要不要重開') === '["要","不要"]' && J('x', ['一', '二']) === '["一","二"]', 'reason: need_split_old_kept ' + J('A / B') + J('要不要重開') + J('x', ['一', '二']));
     const N = ox.NEED_DEF, K = Object.keys(N['zh-TW']).sort().join();
     ok(['en', 'ja', 'ko'].every((l) => N[l] && Object.keys(N[l]).sort().join() === K && Object.values(N[l]).every((v) => typeof v === 'string' && v)), 'reason: need_def_four_lang');
-    ok(['en', 'ko'].every((l) => Object.values(N[l]).every((v) => !/[㐀-鿿]/.test(v))), 'reason: need_def_zh_left');
+    ok(['en', 'ko'].every((l) => Object.values(N[l]).every((v) => !/[\u3400-\u9fff]/.test(v))), 'reason: need_def_zh_left');
     ox.askLang = () => 'en'; ok(ox.needW('later') === 'Later', 'reason: need_def_lang_not_read');
     // 決定卡:有卡 / 沒卡 / 狀態列給選項 / 卡槽給選項
     const d0 = ws.indexOf('  function decideBox(s) {'), d1 = ws.indexOf('\n  }\n', d0) + 4;
@@ -11551,9 +11551,11 @@ const shortcutChecks = (async () => {
     ok(/const dlt = x\.closest\('\[data-dlater\]'\);\n\s+if \(dlt\) \{ const n = nowOf\(dlt\.dataset\.dlater\); if \(n\) S\.answered\[dlt\.dataset\.dlater\] = n\.updated_at; return render\(\); \}/.test(ws), 'reason: need_dlater_unhooked');
     // 被問的題:不認得的題型也有鈕
     const a0 = ws.indexOf('  const askRow = '), a1 = ws.indexOf('\n', a0) + 1, ax = vm.createContext({ askOpts: () => [], askQuotes: () => '', optionsOf: ox.optionsOf, needW: ox.needW, esc: String, String });
-    vm.runInContext(ws.slice(a0, a1) + 'this.askRow = askRow;', ax); h = ax.askRow({ card: 'ask:9', who: '@丙', text: '要用 Pro／Max' }, { odd: 'ODD', open: '打開串' });
-    ok(h.includes('data-askq="Pro"') && h.includes('data-askq="Max"') && h.includes('data-later="ask:9"') && !h.includes('ODD'), 'reason: need_ask_no_buttons ' + h);
-    h = ax.askRow({ card: 'ask:8', text: '看一下這個' }, { odd: 'ODD', open: '打開串' }); ok(h.includes('data-askq="好"') && h.includes('data-askq="不要"'), 'reason: need_ask_default');
+    // 不認得的題型:aibd asks::fits 只收該題型的固定值 ⇒ 不給 好 / 不要(按了一定被退;afb95 M1),照舊「在串裡看」+ 打開串,另加 晚點再說
+    vm.runInContext(ws.slice(a0, a1) + 'this.askRow = askRow;', ax); h = ax.askRow({ card: 'ask:9', who: '@丙', text: '要用 Pro／Max', ask: { tid: 't9', mid: 'm9' } }, { odd: 'ODD', open: '打開串' });
+    ok(!h.includes('data-askq') && h.includes('>ODD<') && h.includes('data-later="ask:9"') && h.includes('data-askopen="t9"'), 'reason: need_ask_no_buttons ' + h);
+    ax.askOpts = () => [['review', '照審查改'], ['keep', '維持原需求']]; h = ax.askRow({ card: 'ask:8', text: '看一下這個' }, { odd: 'ODD', open: '打開串' });
+    ok(h.includes('data-askq="review"') && h.includes('data-askq="keep"') && !h.includes('data-later='), 'reason: need_ask_known_kept');
     // 人格提案 / 推程式到網站 / 下一步停住:本來就有鈕,留著
     const fn = (n) => ws.slice(ws.indexOf('  function ' + n + '('), ws.indexOf('\n  }\n', ws.indexOf('  function ' + n + '(')));
     ok(/data-ppno=/.test(fn('ppDqCard')) && /data-ppdiff=/.test(fn('ppDqCard')), 'reason: need_pp_no_buttons');

@@ -8855,8 +8855,8 @@
     return L.filter((x) => { if (seen.has(x.card) || S.dismissed.has(x.card) || S.askDone[x.card]) return false; seen.add(x.card); return true; });
   }
   // 你被問的一題(seat.asked)一列;askBar 與「待決」分頁(needCards)共用
-  // Andy 12-17(待決每則都要有鈕):不認得的題型也有鈕(從題目拆,拆不出就 好 / 不要),再加 晚點再說;細節照舊可以打開串看
-  const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); if (O.length) return O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join(''); const G = optionsOf(x.text), D = G.length ? G : [needW('yes'), needW('no')]; return D.map((t, i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${esc(t)}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join('') + `<button type="button" class="k" data-later="${esc(x.card)}" title="${esc(needW('laterT'))}">${esc(needW('later'))}</button>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`;
+  // Andy 12-17(待決每則都要有鈕):不認得的題型照舊只寫「在串裡看」+「打開串」(aibd asks::fits 只收該題型的固定值,好 / 不要 會被退;afb95 M1),另加「晚點再說」(slot_dismiss)
+  const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); if (O.length) return O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join(''); return `<span class="askm">${esc(W.odd)}</span><button type="button" class="k" data-later="${esc(x.card)}" title="${esc(needW('laterT'))}">${esc(needW('later'))}</button>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`;
   function askBar() {
     const L = pendingAsks(); if (!L.length) return '';
     const W = ASK_WORD[askLang()];

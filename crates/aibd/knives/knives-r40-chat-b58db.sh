@@ -831,8 +831,8 @@ k ws.js "const got = optionsOf(q, nOpt && nOpt.some((x) => typeof x === 'string'
 k ws.js $'${def ? later : \'\'}</div>' '</div>'
 # CK413 沒卡槽的「晚點再說」按了沒收起來(need_dlater_unhooked)
 k ws.js "if (dlt) { const n = nowOf(dlt.dataset.dlater); if (n) S.answered[dlt.dataset.dlater] = n.updated_at; return render(); }" "if (dlt) return;"
-# CK414 不認得題型的被問卡沒有鈕(need_ask_no_buttons)
-k ws.js "const G = optionsOf(x.text), D = G.length ? G : [needW('yes'), needW('no')];" "const G = [], D = [];"
+# CK414 不認得題型的被問卡出了 aibd 會退的鈕(afb95 M1;need_ask_no_buttons)
+k ws.js $'return `<span class="askm">${esc(W.odd)}</span><button' $'return `<button type="button" class="k" data-askq="好" data-acard="${esc(x.card)}">好</button><button'
 # CK415 預設鈕的字不看語言(R22;need_def_lang_not_read)
 k ws.js "const needW = (k) => { const T = NEED_DEF[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NEED_DEF['zh-TW']; return T[k]; };" "const needW = (k) => NEED_DEF['zh-TW'][k];"
 # CK416 被問卡沒有「晚點再說」(need_ask_no_buttons)
