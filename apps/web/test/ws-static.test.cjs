@@ -13548,8 +13548,14 @@ lateChecks.push((async () => {
   { const sh = r('shell.js'), dt = r('r40-data.js'); ok(sh.includes('const JOBS=[];') && sh.includes('const DEMO={site:[],file:[],bak:[],use:[]};') && !/門市官網|報價單範本|網站每日備份/.test(sh) && !/示範內容|\(示範\)|字的大小是示範|譯文是示範|這是預覽:不會真的翻|示範估計/.test(sh) && ['sched', 'plug.page', 'theme.more', 'lang.add'].every((k) => sh.includes(`r40data.todo('${k}')`) && dt.includes(`'${k}': {`) || k === 'sched' && sh.includes("r40data.todo('sched')") && dt.includes('sched: {')) && (sh.match(/data-todo="theme\.more"/g) || []).length === 6 && sh.includes('<button class="tile" data-todo="lang.add" data-lgadd=') && sh.includes('<button class="s g" data-todo="lang.add">新增</button>'), 'reason: r40_shell_demo_not_fake'); }
   // S23(39ac5 R40-1 自查):那一家查不到模型清單([['','—']])時,預設模型寫「—」,不寫 r40b 講舊席的「沒有版號紀錄」;有清單時照舊
   { const sh = r('shell.js'), m = sh.match(/const modelName=\(b,m\)=>[^\n]*?;(?=\nconst modelOpts)/); let good = false;
-    if (m) { try { const f = require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','—']],codex:[['gpt-6','GPT 6']]};${m[0]}return modelName})()`); good = f('claude', '') === '—' && f('codex', '') === '沒有版號紀錄' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', 'claude-opus-5-5') === 'claude-opus-5-5'; } catch (e) { good = false; } }
-    ok(good, 'reason: r40_model_none_dash'); }
+    // 39ac5 12-16(9ad07,S44):沒有模型紀錄寫實際會用的「預設(…)」(r40data.dfltName);外框單獨跑(沒有 r40data)照舊「沒有版號紀錄」
+    const mk = (w) => require('vm').runInNewContext(`(()=>{const MODELS={claude:[['','預設(claude-x)']],codex:[['gpt-6','GPT 6']]};${m[0]}return modelName})()`, { window: w, r40data: w.r40data });
+    if (m) { try { const D = { r40data: { dfltName: (b) => '預設(' + b + '-d)' } }, f = mk(D), g = mk({}); good = f('claude', '') === '預設(claude-x)' && f('codex', '') === '預設(codex-d)' && g('codex', '') === '沒有版號紀錄' && f('codex', 'gpt-6') === 'GPT 6' && f('claude', 'claude-opus-5-5') === 'claude-opus-5-5'; } catch (e) { good = false; } }
+    ok(good, 'reason: r40_model_none_default'); }
+  { const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
+    box.window = box; require('vm').runInNewContext(r('r40-data.js'), box); const A = box.r40data;
+    A._ver = { default_models: { claude: 'claude-opus-5-5' } };
+    ok(A.dfltName('claude') === '預設(claude-opus-5-5)' && A.dfltName('codex') === '預設(codex 自己選)' && r('r40-data.js').includes("M[k] = got[k] && got[k].length ? got[k] : [['', api.dfltName(k)]];"), 'reason: r40_model_default_name ' + A.dfltName('claude') + ' / ' + A.dfltName('codex')); }
   // 9ad07 12-15(Andy:點了主機 / AI 登入 / 任一功能項後「功能」滑上去沒反應):面板(#lbp z 30)開著時,底部那一排(.lbb,平常 z 3)要疊到面板上面,浮出的四顆才看得到、點得到
   { const css = r('shell.css'), zl = (css.match(/#lbp\{position:fixed;z-index:(\d+);/) || [])[1], zb = (css.match(/body:has\(#lbp\.up\) \.who \.lbb\{z-index:(\d+)\}/) || [])[1];
     ok(zl && zb && Number(zb) > Number(zl), 'reason: r40_lb_bar_above_open_panel ' + JSON.stringify({ zl, zb })); }

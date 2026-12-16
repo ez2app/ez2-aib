@@ -261,6 +261,8 @@ js = once(js, "['seat','brand','model','brain','role'].map(f=>fd(a,f)).join('')}
 js = once(js, "PLG.filter(p=>p.id!=='ai'&&plOn(p)&&TBI[p.id]?.top).map(p=>[p.id,TBI[p.id].top.n,TBI[p.id].by||p.by||p.t])", "PLG.filter(p=>p.id!=='ai'&&(p.id==='proj'||plOn(p))&&TBI[p.id]?.top).map(p=>[p.id,TBI[p.id].top.n,p.id==='proj'?'':TBI[p.id].by||p.by||p.t])", 'S40');
 js = once(js, "P:real?[{id:'aiflow',t:AF.t,...r40data.flowRow()},", "P:real?[...(r40data.flowOn&&!r40data.flowOn()?[]:[{id:'aiflow',t:AF.t,...r40data.flowRow()}]),", 'S41');
 js = once(js, "${!cf&&catNm('p:'+p.id)?", "${p.oc?' · 舊席 '+esc(p.oc):''}${!cf&&catNm('p:'+p.id)?", 'S43');
+// S44(39ac5 12-16,9ad07):沒有模型紀錄的席寫它實際會用的「預設(型號)」(r40data.dfltName;讀 version.default_models),不寫「沒有版號紀錄」
+js = once(js, "MODELS[b][0][1]:'沒有版號紀錄'):(MODELS[b]?.find", "MODELS[b][0][1]:(window.r40data&&r40data.dfltName?r40data.dfltName(b):'沒有版號紀錄')):(MODELS[b]?.find", 'S44');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

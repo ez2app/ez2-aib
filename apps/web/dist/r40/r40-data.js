@@ -325,8 +325,11 @@
     for (const p of (v && v.capabilities && v.capabilities.providers) || []) {
       got[p.id] = (p.models || []).filter((m) => m && m.id && m.source !== 'alias').map((m) => [String(m.id), String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id)]);
     }
-    for (const k of Object.keys(M)) M[k] = got[k] && got[k].length ? got[k] : [['', DASH]];
+    for (const k of Object.keys(M)) M[k] = got[k] && got[k].length ? got[k] : [['', api.dfltName(k)]];
   }
+  // 沒指定模型的席 / 新席：寫它實際會用的(9ad07 12-16,原本寫「—」或「沒有版號紀錄」):開席沒帶模型時 aibd 用 version.default_models 這一家的(default_model.rs pick);
+  //   這一家沒設預設 = 交給那家 AI 程式自己選
+  api.dfltName = (b) => { const m = api._ver && api._ver.default_models && api._ver.default_models[b]; return typeof m === 'string' && m ? '預設(' + m + ')' : '預設(' + ((typeof AIS === 'object' && AIS && AIS[b]) || b) + ' 自己選)'; };
   // 外框畫出來的「—」(r40b 的版面照畫，值是 DASH)標成 R40_TODO 的鍵:按下去跳「這個功能還沒接上」、驗收時當遮罩(aeb5c M2)。
   // 認得的才標 data-todo;認不得的標 data-dash(不擋點、不遮),todocheck 會列出來，要回來補規則或登記鍵。
   const DASH_RULES = [[/最近 —/, 'proj.date'], [/— 位 AI 做過/, 'proj.count']];

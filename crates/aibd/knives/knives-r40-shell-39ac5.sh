@@ -125,8 +125,9 @@ w "if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))" "if (false && blk.
 k r40-fold.js $'      if (e.origin !== location.origin) return;\n      if (!e.data || e.data.r40fold !== 1) return;' '      if (!e.data || e.data.r40fold !== 1) return;'
 # RS53 送了一筆後重讀,中間有別的視窗寫了也照比照送,把別人刪的夾建回來(r40_fold_race_stops)
 k r40-fold.js "if (typeof r.rev !== 'number' || t2.rev !== r.rev) {" "if (false) {"
-# RS54 那一家查不到模型清單時,預設模型又寫回「沒有版號紀錄」(r40_model_none_dash)
-k shell.js "!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:'沒有版號紀錄'):" "!m?'沒有版號紀錄':"
+# RS54 那一家查不到模型清單時，不寫清單裡那一句(預設模型)(r40_model_none_default)
+# 39ac5 12-16 重錨:S44 把「沒有版號紀錄」換成 r40data.dfltName(b)
+k shell.js "!m?(MODELS[b]&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:(window.r40data" "!m?(false&&MODELS[b].length===1&&MODELS[b][0][0]===''?MODELS[b][0][1]:(window.r40data"
 # RS55 回應沒帶 rev 時略過比對、照舊往下送(r40_fold_no_rev_stops;afb95 67a5 審 N)
 k r40-fold.js "if (typeof r.rev !== 'number' || t2.rev !== r.rev) {" "if (typeof r.rev === 'number' && t2.rev !== r.rev) {"
 # RS56 流程頁按 × 拿掉的預覽圖不 revoke(r40_flow_att_revoked;9ad07 12-15 記憶體)
@@ -487,6 +488,12 @@ k r40-data.js 'r.uid = String(p.uid != null ? p.uid : p.id);' $'r.uid = \'\';'
 k r40-data.js 'if (b.project_uid && e && e.status === 400' 'if (false && e && e.status === 400'
 # RS249 舊 aibd 不認 project_uid(400 body)不重送，開 AI 失敗(r40_open_project_uid_retry)
 k r40-data.js $'[\'project_uid\', \'project_unknown\', \'body\'].includes(e.code)' $'[\'project_uid\', \'project_unknown\'].includes(e.code)'
+# RS250 沒有模型紀錄的席又寫「沒有版號紀錄」,不寫實際會用的預設(r40_model_none_default)
+k shell.js $'(window.r40data&&r40data.dfltName?r40data.dfltName(b):\'沒有版號紀錄\')' $'\'沒有版號紀錄\''
+# RS251 那一家查不到模型清單時又寫「—」(r40_model_default_name)
+k r40-data.js $'[[\'\', api.dfltName(k)]]' $'[[\'\', DASH]]'
+# RS252 不讀 version.default_models,預設型號永遠寫「自己選」(r40_model_default_name)
+k r40-data.js $'return typeof m === \'string\' && m ? \'預設(\' + m + \')\'' $'return false ? \'預設(\' + m + \')\''
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
