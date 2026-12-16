@@ -270,3 +270,12 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .r40cs dd>ul.r40cs-lint{margin-top:4px;padding-left:18px}.r40cs dd>p.r40cs-lint{margin:2px 0 0;font-size:13px}
 .r40cs-hid{background:var(--red,#e5534b);color:#fff;border-radius:3px;padding:0 2px;font-size:.85em}
 @media (max-width:520px){.r40cs dl{grid-template-columns:1fr;gap:2px}.r40cs dt{margin-top:6px}}
+
+/* r41 每一席一個固定顏色(9ad07 12-16;Andy 截圖:深底上名字只差一點點)。12 色:色相每 30° 一個、亮度一深一淺交錯;深色底一套、淺色底一套。
+   名字字色對 --bg / --panel / --panel2 / --card(四種佈景)都 ≥ 4.5:1、任兩色 CIEDE2000 ≥ 15:ws-static r41_seat_color_contrast 照這裡的值算,不是看的。
+   第幾色由 r40-chat-data.js 的 r40color 依 seat_id 頭五碼的固定雜湊決定(永遠不變);名字、頭像環、泡泡左邊 3px 線、收起的一行、「AI 在做什麼」的五碼都用同一色 */
+:root{--sc0:#fe707a;--sc1:#ffc1a2;--sc2:#d79700;--sc3:#ded90c;--sc4:#5cc02f;--sc5:#02f4bb;--sc6:#04bbc0;--sc7:#92ddff;--sc8:#68a5ff;--sc9:#cecafe;--sc10:#d775f4;--sc11:#feb9db}
+:root[data-theme=light]{--sc0:#77001e;--sc1:#9e4500;--sc2:#523702;--sc3:#6a6705;--sc4:#1a4901;--sc5:#057558;--sc6:#034648;--sc7:#066d8e;--sc8:#013980;--sc9:#6443cc;--sc10:#600176;--sc11:#ac1377}
+.gz-n,.gz .gz-n,.gz-o>b[data-st]{color:var(--c)}
+.gz-b.sc{box-shadow:inset 3px 0 0 var(--c)}
+.rm .rmb small.sc{color:var(--c)}

@@ -52,7 +52,7 @@ k r40/chat-group40.js $'<time>${t>0?hm(t):\'時間不明\'}</time>' '<time>${hm(
 # CK21 對話框頭像不走下方那排的 seatTap(r40_avatar_click_not_shared;9ad07 12-15 Andy)
 k r40/chat-group40.js "(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);" "window.__dlg.go(b.dataset.gzgo);"
 # CK22 連點兩下不開數據與設定(r40_avatar_double_click)
-k r40/chat-room40.js "two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)" "two=false;tap={id,at:c};window.__dlg.go(id);if(two)"
+k r40/chat-room40.js "if(tap.t&&tap.id===id){clearTimeout(tap.t);tap={};parent.postMessage" "if(false){clearTimeout(tap.t);tap={};parent.postMessage"
 # CK23 aibd 有 events_tail 也照舊二分法找尾巴(perf_events_tail_not_used;18992 R1)
 k ws.js "return evCap('events_tail') && evCap('events_types') ? get(" "return false ? get("
 # CK24 工作樹那圈的種類清單漏一種(perf_worktree_types_cover_loop)
@@ -697,6 +697,26 @@ k r40/r40-consent.js '${L.some(sheet) ? `<p class="r40cs-hint">' '${true ? `<p c
 k r40/r40-consent.js 'W.kwSay[p.kind_why] : W.kwElse)' 'p.kind_why : p.kind_why)'
 # CK346 沒對照到的代碼也照秀(r40_consent_kind_why_words)
 k r40/r40-consent.js "not_allowed: '這一版不收這種請求'," "not_allowed: 'not_allowed',"
+# CK347 每一席的顏色不看 seat_id(都同一色;r41_seat_color_hash)
+k r40/r40-chat-data.js "      return (h >>> 0) % 12;" "      return 0;"
+# CK348 淺色佈景沒有自己那一套,深色的淺色字放在白底上(r41_seat_color_contrast)
+k r40/r40-extra.css ":root[data-theme=light]{--sc0:#77001e;" ":root[data-theme=lightx]{--sc0:#77001e;"
+# CK349 色盤裡混一個在深底上看不清的(r41_seat_color_contrast)
+k r40/r40-extra.css ":root{--sc0:#fe707a;--sc1:#ffc1a2;--sc2:#d79700;" ":root{--sc0:#fe707a;--sc1:#ffc1a2;--sc2:#5a3f00;"
+# CK350 泡泡左邊沒有那一條 3px 的顏色線(r41_seat_color_wired)
+k r40/r40-extra.css ".gz-b.sc{box-shadow:inset 3px 0 0 var(--c)}" ".gz-b.sc{}"
+# CK351 對話框的名字 / 頭像還是照進來的順序挑色(r41_seat_color_wired)
+k r40/chat-group40.js "(window.r40color&&window.r40color.css(id))||COL[" "COL["
+# CK352 「AI 在做什麼」的五碼沒有那一席的顏色(r41_seat_color_wired)
+k r40/chat-room40.js "if(v){c.className='sc';" "if(false){c.className='sc';"
+# CK353 收起的一行名字沒有那一席的顏色(r41_seat_color_wired)
+k r40/chat-group40.js '<b data-st="--c:${col(id)}">${E(name(id))}</b>' '<b>${E(name(id))}</b>'
+# CK354 連點兩下時第一下也開了個別對話(對話框頭像換掉,第二下點不到;r40_avatar_double_click)
+k r40/chat-room40.js "tap={};parent.postMessage({panel:id},location.origin);return}" "tap={};window.__dlg.go(id);parent.postMessage({panel:id},location.origin);return}"
+# CK355 單擊等太久(超過 250ms;r40_avatar_double_click)
+k r40/chat-room40.js "window.__dlg.go(id)},250)}}" "window.__dlg.go(id)},400)}}"
+# CK356 鍵盤進不去設定窗(Shift+Enter;r40_avatar_shift_enter)
+k r40/chat-room40.js "if(e.key!=='Enter'||!e.shiftKey||e.isComposing)return;" "return;"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

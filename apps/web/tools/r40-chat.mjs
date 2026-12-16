@@ -95,6 +95,22 @@ for (const [name, f] of JS) {
   // C30(b58db 12-16,9ad07 排程「對話框裡頭像上的卡住提醒」;r40w 真後端實看:左欄亮、這排沒有位子):「AI 在做什麼」每一格也接外掛角標
   //   位子放在按鈕上(不放頭像格:等別席 / 閒置中那格半透明,角標會跟著變淡);有沒有亮、亮什麼照外框 r40badge,之後只改這一小格
   if (name === 'chat-room40.js') s = once(s, "c.textContent=s.id;b.append(i,c);", "c.textContent=s.id;b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}", 'C30');
+  // C40(b58db 12-16,9ad07 r41 第 1 項;Andy 截圖:深底上名字只差一點點):每一席的顏色改由 r40-chat-data.js 的 r40color(seat_id 固定雜湊 → 12 色盤 --sc0…11,深 / 淺兩套)給;
+  //   名字、頭像環(--c)、泡泡左邊 3px 線、收起的一行的名字、「AI 在做什麼」那排的五碼用同一色。你(andy)照舊金色,AIB 系統用 --dim;沒有 r40color 才照 r40b 的 COL
+  if (name === 'chat-group40.js') {
+    s = once(s, "const col=(id)=>id==='andy'?'#e8b83a':COL[Math.max(0,ix(id))%COL.length];", "const col=(id)=>id==='andy'?'#e8b83a':id==='system'?'var(--dim)':(window.r40color&&window.r40color.css(id))||COL[Math.max(0,ix(id))%COL.length];", 'C40a');
+    s = once(s, '<div class="gz-b" title="點一下收成一行">', '<div class="gz-b${me?\'\':\' sc\'}"${me?\'\':` data-st="--c:${col(id)}"`} title="點一下收成一行">', 'C40b');
+    s = once(s, "${av(id,'s')}<b>${E(name(id))}</b>", "${av(id,'s')}<b data-st=\"--c:${col(id)}\">${E(name(id))}</b>", 'C40c');
+  }
+  if (name === 'chat-room40.js') {
+    s = once(s, "c.textContent=s.id;b.append(i,c);", "c.textContent=s.id;{const v=window.r40color&&window.r40color.css(s.id);if(v){c.className='sc';c.style.setProperty('--c',v)}}b.append(i,c);", 'C40d');
+    // C41(9ad07 r41 第 2 項):連點兩下 AI 頭像 = 開那一席自己的設定窗(數據 / AI 模型 / 權限;外框 shell.js 的 {panel} → panel(),39ac5 的窗)。
+    //   原本第一下就開個別對話:對話框的頭像跟著整個換掉,第二下點不到。改成第一下先等 250ms(一次性的 setTimeout,第二下清掉;不是一直在跑的計時器),
+    //   250ms 內第二下 ⇒ 只開設定窗、不開對話;沒有第二下 ⇒ 開個別對話。鍵盤:Enter = 開對話(按鈕本來就會),Shift+Enter = 開設定窗。下方那排與對話框頭像共用
+    s = once(s, "function seatTap(id){const c=Date.now(),two=tap.id===id&&c-tap.at<400;tap=two?{}:{id,at:c};window.__dlg.go(id);if(two)parent.postMessage({panel:id},'*')}",
+      "function seatTap(id){if(tap.t&&tap.id===id){clearTimeout(tap.t);tap={};parent.postMessage({panel:id},location.origin);return}clearTimeout(tap.t);tap={id,t:setTimeout(()=>{tap={};window.__dlg.go(id)},250)}}\ndocument.addEventListener('keydown',(e)=>{if(e.key!=='Enter'||!e.shiftKey||e.isComposing)return;const b=e.target&&e.target.closest&&e.target.closest('[data-rs],.gz-ab[data-gzgo]');if(!b||b.disabled)return;e.preventDefault();e.stopPropagation();parent.postMessage({panel:b.dataset.rs||b.dataset.gzgo},location.origin)},true);", 'C41a');
+    s = once(s, '點一下開個別對話,連點兩下看數據與設定', '點一下開個別對話,連點兩下(或 Shift+Enter)看數據與設定', 'C41b');
+  }
   if (name === 'chat-post.js') s = once(s, "c.textContent=i.dataset.pph.replace(/^seat_/,'')", "c.textContent=i.dataset.pph.replace(/^seat_/,'').slice(0,5)", 'C10b');
   if (name === 'chat-group40.js') {
     s = once(s, "on=!!b&&!box.hidden&&window.__isAll(i?.value)", "on=!!b&&!box.hidden&&(window.__isAll(i?.value)||!!(window.__noAt&&window.__noAt(i?.value)))", 'C11');

@@ -15,6 +15,18 @@
   const full = (c) => FULL()[c] || ('seat_' + c);
   // aibd 有時給 seat:seat:seat_<16 碼>(r40w 3cbb5e9e2f 的結論貼文;已回 18992):前綴重複幾次都剝掉
   const code = (s) => String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5);
+  // r41 每一席的顏色(9ad07 12-16):12 色盤(r40-extra.css 的 --sc0…--sc11,深 / 淺兩套)裡挑第幾色 = seat_id 頭五碼(十六進位)過 murmur3 的 fmix32 再除 12 的餘數。
+  // 只看 seat_id ⇒ 同一席在名字、頭像環、泡泡左線、收起的一行、「AI 在做什麼」都同一色,換頁 / 重開也不變。不是 seat_id(你、AIB 系統)⇒ -1,呼叫的照原本的顏色
+  window.r40color = {
+    n: 12,
+    idx(id) {
+      const c = code(id).toLowerCase(); if (!/^[0-9a-f]{5}$/.test(c)) return -1;
+      let h = parseInt(c, 16) >>> 0;
+      h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0; h ^= h >>> 16;
+      return (h >>> 0) % 12;
+    },
+    css(id) { const i = window.r40color.idx(id); return i < 0 ? '' : 'var(--sc' + i + ')'; },
+  };
   // t:那一格自己的一句(還沒開發的外掛，如「排程外掛還在開發中」;9ad07 12-15);沒給 = 這個功能還沒接上
   const say = (t) => {
     const p = document.createElement('div');

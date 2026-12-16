@@ -13210,13 +13210,62 @@ lateChecks.push((async () => {
 // 9ad07 12-15(Andy):對話框裡點 AI 頭像 = 下方「AI 在做什麼」那排:同一個 seatTap(單擊開個別對話、400ms 內再點看數據與設定)、同一句提示
 {
   const cr = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8');
-  const a = cr.indexOf('function seatTap(id){'), body = cr.slice(a, cr.indexOf(')}', cr.indexOf('postMessage({panel:id}', a)) + 2);
+  const a = cr.indexOf('function seatTap(id){'), body = cr.slice(a, cr.indexOf('\n', a));
   ok(a > 0 && cr.includes("const b=t.closest('[data-rs]');if(b)seatTap(b.dataset.rs)});") && cr.includes('window.__seatTap=seatTap;') && cg.includes("else if(b=g('[data-gzgo]'))(window.__seatTap||window.__dlg.go)(b.dataset.gzgo);"), 'reason: r40_avatar_click_not_shared');
   ok(cg.includes("title=\"${E((window.__seatTip&&window.__seatTip(id))||'開個別對話')}\"") && cr.includes("window.__seatTip=(id)=>SE.some((x)=>x.id===id)?tip(id):'';"), 'reason: r40_avatar_tip_not_shared');
-  const box = { went: [], panels: [], now: 1000, tap: {} }; box.window = { __dlg: { go: (id) => box.went.push(id) } }; box.parent = { postMessage: (m) => box.panels.push(m.panel) }; box.location = { origin: 'x' }; box.Date = { now: () => box.now };
+  // r41(9ad07 第 2 項):第一下先等 250ms(一次性的 setTimeout,第二下清掉)才開個別對話;250ms 內第二下 ⇒ 只開設定窗、不開對話(第一下不會跑兩次);Shift+Enter = 設定窗
+  const T0 = []; const box = { went: [], panels: [], tap: {} }; box.window = { __dlg: { go: (id) => box.went.push(id) } }; box.parent = { postMessage: (m, o) => box.panels.push(m.panel + '@' + o) }; box.location = { origin: 'x' };
+  box.setTimeout = (f, ms) => { T0.push({ f, ms, on: true }); return T0.length; }; box.clearTimeout = (i) => { if (i && T0[i - 1]) T0[i - 1].on = false; };
+  const run = () => { for (const t of T0.splice(0)) if (t.on) t.f(); };
   vm.createContext(box); vm.runInContext('var tap = {};\n' + body + '\nthis.f = seatTap;', box);
-  box.f('a1'); box.now += 300; box.f('a1'); box.now += 1000; box.f('a1'); box.now += 500; box.f('a1');
-  ok(box.went.join() === 'a1,a1,a1,a1' && box.panels.join() === 'a1', 'reason: r40_avatar_double_click ' + JSON.stringify([box.went, box.panels]));
+  box.f('a1'); box.f('a1'); const dbl = [box.went.join(), box.panels.join()]; run(); const dbl2 = box.went.join();
+  box.f('a1'); const ms = T0.map((t) => t.ms); run(); const one = [box.went.join(), box.panels.join()];
+  box.f('a1'); run(); box.f('a1'); run();
+  ok(dbl[0] === '' && dbl[1] === 'a1@x' && dbl2 === '' && ms.join() === '250' && one[0] === 'a1' && one[1] === 'a1@x' && box.went.join() === 'a1,a1,a1' && box.panels.join() === 'a1@x' && !/setInterval/.test(body), 'reason: r40_avatar_double_click ' + JSON.stringify([dbl, dbl2, ms, one, box.went, box.panels]));
+  // 鍵盤:頭像上 Shift+Enter = 設定窗(下方那排 [data-rs] 與對話框頭像 .gz-ab 都算);一般 Enter 照按鈕本來的 click;輸入法組字中不算
+  { const k0 = cr.indexOf("document.addEventListener('keydown',(e)=>{if(e.key!=='Enter'"), kl = k0 < 0 ? '' : cr.slice(k0, cr.indexOf('},true);', k0) + 8);
+    const kb = { panels: [], location: { origin: 'x' } }; kb.parent = { postMessage: (m) => kb.panels.push(m.panel) }; kb.document = { addEventListener: (t, f, c) => { kb.h = f; kb.cap = c; } }; vm.createContext(kb); if (kl) vm.runInContext(kl, kb); else kb.h = () => {};
+    const btn = (ds, dis) => ({ dataset: ds, disabled: !!dis }), ev = (key, shift, b, comp) => { const e = { key, shiftKey: shift, isComposing: !!comp, prevented: 0, target: { closest: () => b }, preventDefault() { this.prevented++; }, stopPropagation() {} }; kb.h(e); return e.prevented; };
+    const p1 = ev('Enter', true, btn({ rs: 'r1' })), p2 = ev('Enter', true, btn({ gzgo: 'g1' })), p3 = ev('Enter', false, btn({ rs: 'r2' })), p4 = ev('Enter', true, null), p5 = ev('Enter', true, btn({ rs: 'r3' }), true), p6 = ev('Enter', true, btn({ gzgo: 'sys' }, true));
+    ok(kl.length > 40 && kb.cap === true && kb.panels.join() === 'r1,g1' && p1 === 1 && p3 === 0 && p4 === 0 && p5 === 0 && p6 === 0 && cr.includes('連點兩下(或 Shift+Enter)看數據與設定'), 'reason: r40_avatar_shift_enter ' + kb.panels.join()); }
+}
+// r41(9ad07 第 1 項;Andy 截圖:深底上名字顏色只差一點點):每一席一個固定顏色,12 色盤深 / 淺兩套(r40-extra.css --sc0…11)。
+// 這裡照 css 裡的值實算:名字字色對四種佈景的 --bg / --panel / --panel2 / --card 都 ≥ 4.5:1;同一套裡任兩色 CIEDE2000 ≥ 15(不是看的)
+{
+  const ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), wc = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  const cr = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8'), cg2 = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');
+  const pal = (sel) => { const m = ex.match(new RegExp(sel.replace(/[[\]=]/g, '\\$&') + '\\{(--sc0:[^}]*)\\}')); const o = {}; if (m) for (const kv of m[1].split(';')) { const [k, v] = kv.split(':'); o[k.trim()] = v.trim(); } return Array.from({ length: 12 }, (_, i) => o['--sc' + i]); };
+  const dark = pal(':root'), light = pal(':root[data-theme=light]');
+  const vars = (sel) => { const m = wc.match(new RegExp(sel.replace(/[[\]=":]/g, '\\$&') + '\\s*\\{([^}]*)\\}')); const o = {}; if (m) for (const x of m[1].matchAll(/(--[a-z0-9]+)\s*:\s*(#[0-9a-f]{6})/gi)) o[x[1]] = x[2]; return ['--bg', '--panel', '--panel2', '--card'].map((k) => o[k]).filter(Boolean); };
+  const darkBg = [...vars(':root'), ...vars(':root[data-theme="ocean"]'), ...vars(':root[data-theme="forest"]')], lightBg = vars(':root[data-theme="light"]');
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const Lum = (h) => { const [r, g, b] = rgb(h).map(lin); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }, CR = (a, b) => { const [x, y] = [Lum(a), Lum(b)].sort((p, q) => p - q); return (y + 0.05) / (x + 0.05); };
+  const lab = (h) => { const [r, g, b] = rgb(h).map(lin), f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116); const X = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883; return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))]; };
+  const rad = Math.PI / 180, dE = (p, q) => { // CIEDE2000
+    const [L1, a1, b1] = lab(p), [L2, a2, b2] = lab(q), Cb = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2, G = 0.5 * (1 - Math.sqrt(Cb ** 7 / (Cb ** 7 + 25 ** 7)));
+    const A1 = (1 + G) * a1, A2 = (1 + G) * a2, C1 = Math.hypot(A1, b1), C2 = Math.hypot(A2, b2), h1 = (Math.atan2(b1, A1) / rad + 360) % 360, h2 = (Math.atan2(b2, A2) / rad + 360) % 360;
+    let dh = C1 * C2 === 0 ? 0 : h2 - h1; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
+    const dL = L2 - L1, dC = C2 - C1, dH = 2 * Math.sqrt(C1 * C2) * Math.sin(dh * rad / 2), Lb = (L1 + L2) / 2, Cp = (C1 + C2) / 2;
+    const hb = C1 * C2 === 0 ? h1 + h2 : Math.abs(h1 - h2) > 180 ? (h1 + h2 < 360 ? (h1 + h2 + 360) / 2 : (h1 + h2 - 360) / 2) : (h1 + h2) / 2;
+    const Tt = 1 - 0.17 * Math.cos((hb - 30) * rad) + 0.24 * Math.cos(2 * hb * rad) + 0.32 * Math.cos((3 * hb + 6) * rad) - 0.2 * Math.cos((4 * hb - 63) * rad);
+    const th = 30 * Math.exp(-(((hb - 275) / 25) ** 2)), Rc = 2 * Math.sqrt(Cp ** 7 / (Cp ** 7 + 25 ** 7)), Sl = 1 + 0.015 * (Lb - 50) ** 2 / Math.sqrt(20 + (Lb - 50) ** 2), Sc = 1 + 0.045 * Cp, Sh = 1 + 0.015 * Cp * Tt, Rt = -Math.sin(2 * th * rad) * Rc;
+    return Math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2 + Rt * (dC / Sc) * (dH / Sh)); };
+  const minCR = (P, B) => Math.min(...P.map((c) => Math.min(...B.map((b) => CR(c, b))))), minDE = (P) => { let m = 1e9; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) m = Math.min(m, dE(P[i], P[j])); return m; };
+  const ok12 = (P) => P.length === 12 && P.every((c) => /^#[0-9a-f]{6}$/.test(c || '')) && new Set(P).size === 12;
+  const good = ok12(dark) && ok12(light), cd1 = good ? minCR(dark, darkBg) : 0, cl1 = good ? minCR(light, lightBg) : 0, de1 = good ? minDE(dark) : 0, de2 = good ? minDE(light) : 0;
+  ok(ok12(dark) && ok12(light) && darkBg.length === 12 && lightBg.length === 4 && cd1 >= 4.5 && cl1 >= 4.5 && de1 >= 15 && de2 >= 15, 'reason: r41_seat_color_contrast ' + [cd1, cl1, de1, de2].map((x) => x.toFixed(2)).join(' '));
+  // dE 自己核一下:同色 0、黑白約 100
+  ok(dE('#123456', '#123456') < 1e-9 && Math.abs(dE('#000000', '#ffffff') - 100) < 0.5 && Math.abs(CR('#000000', '#ffffff') - 21) < 1e-6, 'reason: r41_seat_color_math');
+  // 第幾色:只看 seat_id 頭五碼的固定雜湊(murmur3 fmix32 % 12),完整 seat_id / 五碼 / seat:seat_ 前綴都同一色;不是 seat_id ⇒ -1(你、AIB 系統照原本)
+  const cx = { window: {}, document: { createElement: () => ({}), head: { append() {} } } }; cx.window.parent = cx.window; vm.createContext(cx);
+  const i0 = cd.indexOf('  // r41 每一席的顏色'), i1 = cd.indexOf('  };\n', i0) + 5;
+  vm.runInContext("const code = (s) => String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5);\n" + cd.slice(i0, i1) + '\nthis.C = window.r40color;', cx);
+  const C = cx.C, codes = ['39ac5', 'afb95', '18992', '001c4', '9ad07', 'aeb5c', 'b58db', 'ebab8', '08fa8', 'fffff', '00000', '12345'];
+  ok(C && C.idx('seat_b58dbea74f34eca0') === C.idx('b58db') && C.idx('seat:seat_b58dbea74f34eca0') === C.idx('B58DB') && C.idx('b58db') === 7 && C.idx('39ac5') === 8 && C.idx('andy') === -1 && C.idx('system') === -1 && C.css('andy') === '' && C.css('b58db') === 'var(--sc7)'
+    && codes.every((c) => C.idx(c) >= 0 && C.idx(c) < 12) && new Set(codes.map((c) => C.idx(c))).size >= 7, 'reason: r41_seat_color_hash ' + codes.map((c) => C.idx(c)).join());
+  // 用在哪:名字(--c,不再跟字色混)、頭像環(.gz-av 本來就用 --c)、泡泡左邊 3px 線、收起的一行的名字、「AI 在做什麼」的五碼
+  ok(cg2.includes("const col=(id)=>id==='andy'?'#e8b83a':id==='system'?'var(--dim)':(window.r40color&&window.r40color.css(id))||COL[") && cg2.includes('<div class="gz-b${me?\'\':\' sc\'}"${me?\'\':` data-st="--c:${col(id)}"`} title="點一下收成一行">') && cg2.includes("${av(id,'s')}<b data-st=\"--c:${col(id)}\">${E(name(id))}</b>")
+    && cr.includes("c.textContent=s.id;{const v=window.r40color&&window.r40color.css(s.id);if(v){c.className='sc';c.style.setProperty('--c',v)}}b.append(i,c);") && ex.includes('.gz-n,.gz .gz-n,.gz-o>b[data-st]{color:var(--c)}') && ex.includes('.gz-b.sc{box-shadow:inset 3px 0 0 var(--c)}') && ex.includes('.rm .rmb small.sc{color:var(--c)}'), 'reason: r41_seat_color_wired');
 }
 // 9ad07 12-15(Andy 親口,刻意偏離 r40b):「AI 在做什麼」小更小(18 px)、大更大(52 px)、中不動(31 px);頭像格是之後放人偶的容器(三個尺寸變數、
 // 比例 --rm-ar、圓角 --rm-r),狀態 class 掛在容器上(st-you / st-work / st-wait / st-idle / st-err),st-wait 樣子先跟 st-idle 同;內容先問 __rmFace
@@ -14949,7 +14998,7 @@ lateChecks.push((async () => {
     ok(s1.includes('<p class="gz-lbw" data-lbw>甲席(ab12c)貼的圖</p>') && !s2.includes('gz-lbw') && !/<a |href=/.test(s1), 'reason: r40_seat_img_no_label vm ' + s1.slice(0, 120)); }
   // 卡住提醒的角標也上「AI 在做什麼」那排(b58db 12-16,9ad07 排程;r40w 真後端實看：左欄亮、這排沒有位子):C30 在按鈕上接外框 r40badge.html(席),樣子掛在 r40-extra.css
   { const rm = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8'), cm = fs.readFileSync(path.join(__dirname, '../tools/r40-chat.mjs'), 'utf8'), ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
-    ok(rm.includes("c.textContent=s.id;b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}") && cm.includes("'C30'")
+    ok(rm.includes("b.append(i,c);{const g=window.parent.r40badge&&window.parent.r40badge.html(s.id);if(g)b.insertAdjacentHTML('beforeend',g)}") && cm.includes("'C30'")
       && /\.rmb\{position:relative\}/.test(ex) && /\.rmb>\.r40bdg\{right:calc\(50% - var\(--d\) \/ 2 - 6px\);top:-5px\}/.test(ex), 'reason: r40_rooms_badge'); }
   // 卡住提醒(COUNCIL-r40-chat-next6 2 條件 B;規格 r5 §2.3;後端 921218b116 seat.watch@1):門檻內不亮、撞上限 / 開不起來馬上亮、每個角標有原因字;在等收據 / 測試機不算卡住
   { const sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8'), bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');
