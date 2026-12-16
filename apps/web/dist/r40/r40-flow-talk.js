@@ -149,7 +149,7 @@
       const t = await call('GET', '/api/v1/owner/tickets/' + encodeURIComponent(first.ticket)).catch(() => null), st = t && String(t.state || '');
       if (st === 'denied' || st === 'expired') throw Object.assign(new Error('finger_' + st), { code: 'finger_' + st });
       if (st === 'unavailable') throw Object.assign(new Error('owner_check_unavailable'), { code: 'owner_check_unavailable' });
-      if (st && st !== 'approved') continue;
+      if (st !== 'approved') continue; // 讀不到(st 空的)也只是再等,不帶 ticket 重送(afb95 N2;能確認的 aibd 一定有 owner/tickets)
       try { const r = await act(type, Object.assign({}, body, { ticket: first.ticket }), key); if (r.__status !== 202) return r; }
       catch (e) { if (e.code !== 'owner_check_not_approved') throw e; }
     }

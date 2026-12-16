@@ -629,6 +629,8 @@ k r40-data.js 'LANG.q = LANG.q.then(put).catch(async (e) => { if (e.status !== 4
 k r40-data.js "if (j.revision || typeof LG !== 'object'" "if (true || typeof LG !== 'object'"
 # RS311 aibd 存的語系讀到了不套(r40_lang_saved_in_aibd)
 k r40-data.js "if (v && typeof v === 'object' && typeof v.v === 'string') return langApply(v);" "if (v && typeof v === 'object' && typeof v.v === 'string') return;"
+# RS312 驗證窗的狀態讀不到就帶 ticket 重送(afb95 N2;r40_flow_talk_draft_confirm)
+k r40-flow-talk.js "if (st !== 'approved') continue;" "if (st && st !== 'approved') continue;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

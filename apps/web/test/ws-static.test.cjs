@@ -14913,10 +14913,10 @@ lateChecks.push((async () => {
       if (b.type === 'dev_flow_project_create') return J(200, { project: { id: 'dfp_1', name: b.name } });
       if (b.type === 'dev_flow_talk_open') return J(200, { talk: { thread_id: 't_1', collector: 'seat:seat_aaaaa0123456789a' }, existing: false });
       if (b.type === 'dev_flow_draft_make') { drafts = [{ version: 1, sha256: 'abc12345ff', rows: [{ item: '要做什麼', text: '記帳小工具', said_by: 'you', quote: '做一個記帳小工具' }], open_left: 0 }]; return J(200, {}); }
-      if (b.type === 'dev_flow_draft_confirm') { if (!b.ticket) return J(202, { ticket: 'tk1', code: 'AB12' }); drafts[0].locked_at = '2026-12-17T01:05:00Z'; return J(200, { locked: true }); }
+      if (b.type === 'dev_flow_draft_confirm') { if (!b.ticket) return J(202, { ticket: 'tk1', code: 'AB12' }); b.__tick = tick; drafts[0].locked_at = '2026-12-17T01:05:00Z'; return J(200, { locked: true }); }
       return J(200, {}); }
     gets.push(u);
-    if (/\/owner\/tickets\//.test(u)) return J(200, { state: ++tick > 1 ? 'approved' : 'pending' });
+    if (/\/owner\/tickets\//.test(u)) return ++tick === 1 ? J(500, {}) : J(200, { state: tick > 2 ? 'approved' : 'pending' }); // 第一次讀不到(afb95 N2:不能就帶 ticket 重送)
     if (/\/dev-flow\/projects\/dfp_2\/talk$/.test(u)) return J(200, { talk: null, points: [], drafts: [] });
     if (/\/dev-flow\/projects\/[^/]+\/talk$/.test(u)) return J(200, { talk: { thread_id: 't_1' }, points: [{ id: 'p1', text: '給自己用', state: 'decided', source: 'ai_collected' }, { id: 'p2', text: '要匯出', state: 'open', source: 'ai_suggest' }, { id: 'p3', text: '不做雲端', state: 'not_this_version' }], drafts });
     if (/\/dev-flow\/projects$/.test(u)) return J(200, { projects: [{ id: 'dfp_1', name: '記帳', created_at: '2026-12-17T01:00:00Z' }, { id: 'dfp_2', name: '沒談過' }] });
@@ -14946,7 +14946,7 @@ lateChecks.push((async () => {
   ok(sent[3].type === 'thread_send' && sent[3].body === '給自己用' && sent[3].thread_id === 't_1', 'reason: r40_flow_talk_tell');
   let done = 0; await X.toDraft(d, () => { done++; });
   const C = sent.filter((b) => b.type === 'dev_flow_draft_confirm');
-  ok(sent.some((b) => b.type === 'dev_flow_draft_make' && b.project === 'dfp_1') && C.length === 2 && !C[0].ticket && C[1].ticket === 'tk1' && C[0].idem_key === C[1].idem_key && C[1].version === 1 && C[1].sha256 === 'abc12345ff'
+  ok(sent.some((b) => b.type === 'dev_flow_draft_make' && b.project === 'dfp_1') && C.length === 2 && !C[0].ticket && C[1].ticket === 'tk1' && C[0].idem_key === C[1].idem_key && C[1].__tick === 3 && C[1].version === 1 && C[1].sha256 === 'abc12345ff'
     && done === 1 && d.d.ver === 1 && d.dr.locked && d.s === 1 && d.d.draft[0][0] === '要做什麼' && /你說:「做一個記帳小工具」/.test(d.d.draft[0][1]), 'reason: r40_flow_talk_draft_confirm ' + JSON.stringify([C, d.dr, d.err, d.s, done, d.ver]));
   // 失敗照實說，不當成存好
   const bad = { s: 0, d: { name: 'x', talk: [], sum: [] }, real: 1, pid: 'dfp_9', tid: 't_9' }; box.fetch = async () => J(409, { code: 'plugin_off' });
