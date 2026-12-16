@@ -76,8 +76,8 @@ rn '                && git_tree_links_stay_inside(repo, &t)' \
    '                && (git_tree_links_stay_inside(repo, &t) || !t.is_empty()) // knife' \
   a_commit_with_a_link_out_of_its_tree_is_not_known
 # RSM15 (afb95 N2) a link climbing above the root from its folder reads as inside
-rn '                if depth < 0 {' \
-   '                if depth < -1 { // knife' \
+rn '                if at.pop().is_none() {' \
+   '                if at.pop().is_none() && false { // knife' \
   a_link_target_is_inside_only_when_it_never_climbs_out
 # RSM16 (afb95 N2) an absolute or drive-letter target reads as inside
 rn "    if t.is_empty() || t.starts_with('/') || t.as_bytes().get(1) == Some(&b':') {" \

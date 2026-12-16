@@ -62,7 +62,10 @@ pub fn refresh(table: &str, measured: &[(String, u64)]) -> Result<(String, Vec<S
             None => {
                 // among the data lines, before the first one whose path sorts after it
                 let pos = at
-                    .range::<str, _>((std::ops::Bound::Excluded(path.as_str()), std::ops::Bound::Unbounded))
+                    .range::<str, _>((
+                        std::ops::Bound::Excluded(path.as_str()),
+                        std::ops::Bound::Unbounded,
+                    ))
                     .map(|(_, &i)| i)
                     .min()
                     .unwrap_or(lines.len());
@@ -104,28 +107,53 @@ mod tests {
         assert_eq!(s, vec!["SECS c.sh 20->25".to_owned()], "changed_said");
         // a new script: before the first path that sorts after it
         let (o, s) = refresh(t, &m(&[("d.sh", 7)])).unwrap();
-        assert_eq!(o, "# head\n10\ta.sh\n20\tc.sh\n\n7\td.sh\n30\te.sh\n", "new_between");
+        assert_eq!(
+            o, "# head\n10\ta.sh\n20\tc.sh\n\n7\td.sh\n30\te.sh\n",
+            "new_between"
+        );
         assert_eq!(s, vec!["SECS d.sh new 7".to_owned()], "new_said");
         let (o, _) = refresh(t, &m(&[("f.sh", 1)])).unwrap();
         assert!(o.ends_with("30\te.sh\n1\tf.sh\n"), "new_last {o:?}");
         let (o, _) = refresh(t, &m(&[("0.sh", 1)])).unwrap();
-        assert_eq!(o, "# head\n1\t0.sh\n10\ta.sh\n20\tc.sh\n\n30\te.sh\n", "new_first");
+        assert_eq!(
+            o, "# head\n1\t0.sh\n10\ta.sh\n20\tc.sh\n\n30\te.sh\n",
+            "new_first"
+        );
         // two new ones, and one that is there
         let (o, s) = refresh(t, &m(&[("b.sh", 2), ("a.sh", 11), ("bb.sh", 3)])).unwrap();
-        assert_eq!(o, "# head\n11\ta.sh\n2\tb.sh\n3\tbb.sh\n20\tc.sh\n\n30\te.sh\n", "several");
+        assert_eq!(
+            o, "# head\n11\ta.sh\n2\tb.sh\n3\tbb.sh\n20\tc.sh\n\n30\te.sh\n",
+            "several"
+        );
         assert_eq!(s.len(), 3, "several_said");
     }
 
     #[test]
     fn a_table_that_cannot_be_read_is_not_written() {
-        assert!(refresh("10 a.sh\n", &m(&[("a.sh", 1)])).is_err(), "space_not_tab");
-        assert!(refresh("x\ta.sh\n", &m(&[("a.sh", 1)])).is_err(), "not_a_number");
+        assert!(
+            refresh("10 a.sh\n", &m(&[("a.sh", 1)])).is_err(),
+            "space_not_tab"
+        );
+        assert!(
+            refresh("x\ta.sh\n", &m(&[("a.sh", 1)])).is_err(),
+            "not_a_number"
+        );
         assert!(refresh("1\ta.sh\n2\ta.sh\n", &m(&[])).is_err(), "twice");
         assert!(refresh("\ta.sh\n", &m(&[])).is_err(), "no_number");
         assert!(refresh("1\t\n", &m(&[])).is_err(), "no_path");
-        assert!(refresh("1\ta.sh\n", &m(&[("b\tc", 1)])).is_err(), "tab_in_path");
-        assert!(refresh("# only\n", &m(&[("a.sh", 1)])).is_ok(), "comment_only_ok");
-        assert_eq!(refresh("", &m(&[("a.sh", 4)])).unwrap().0, "4\ta.sh\n", "empty_table");
+        assert!(
+            refresh("1\ta.sh\n", &m(&[("b\tc", 1)])).is_err(),
+            "tab_in_path"
+        );
+        assert!(
+            refresh("# only\n", &m(&[("a.sh", 1)])).is_ok(),
+            "comment_only_ok"
+        );
+        assert_eq!(
+            refresh("", &m(&[("a.sh", 4)])).unwrap().0,
+            "4\ta.sh\n",
+            "empty_table"
+        );
     }
 
     #[test]

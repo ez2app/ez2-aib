@@ -344,7 +344,11 @@ fn write_secs(table: &std::path::Path, measured: &[(String, u64)]) {
     };
     said.iter().for_each(|l| println!("{l}"));
     if new == old {
-        println!("SECS-TSV {} unchanged measured={}", table.display(), measured.len());
+        println!(
+            "SECS-TSV {} unchanged measured={}",
+            table.display(),
+            measured.len()
+        );
         return;
     }
     let tmp = table.with_extension("tsv.new");
@@ -353,9 +357,17 @@ fn write_secs(table: &std::path::Path, measured: &[(String, u64)]) {
         .and_then(|()| std::fs::read_to_string(table))
         .is_ok_and(|back| back == new);
     if wrote {
-        println!("SECS-TSV {} changed={} measured={}", table.display(), said.len(), measured.len());
+        println!(
+            "SECS-TSV {} changed={} measured={}",
+            table.display(),
+            said.len(),
+            measured.len()
+        );
     } else {
         let _ = std::fs::remove_file(&tmp);
-        println!("SECS-TSV not written: {} could not be written and read back", table.display());
+        println!(
+            "SECS-TSV not written: {} could not be written and read back",
+            table.display()
+        );
     }
 }

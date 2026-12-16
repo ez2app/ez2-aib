@@ -82,7 +82,12 @@ impl OneClass {
 /// The kind of one knife run alone. `anchor`: how often its `old` text is in its file (only 1
 /// runs anything); `before` / `after`: its command with no knife in, before and after the knife
 /// runs (`after` is `None` when it was not run); `outs`: each run of the knife.
-pub fn classify_one(anchor: usize, before: &Noop, after: Option<&Noop>, outs: &[Outcome]) -> OneClass {
+pub fn classify_one(
+    anchor: usize,
+    before: &Noop,
+    after: Option<&Noop>,
+    outs: &[Outcome],
+) -> OneClass {
     if anchor != 1 {
         return OneClass::StaleCheck(format!("its anchor is found {anchor} times, must be 1"));
     }
@@ -120,7 +125,11 @@ pub fn classify_one(anchor: usize, before: &Noop, after: Option<&Noop>, outs: &[
 
 /// Which knife of a script a name picks: its own name (`k065@L236`), or its line (`L236`,
 /// `@L236`, `236`). `None` when no knife or more than one matches.
-pub fn pick<'a, T>(knives: &'a [T], name_of: impl Fn(&T) -> &str, want: &str) -> Result<&'a T, String> {
+pub fn pick<'a, T>(
+    knives: &'a [T],
+    name_of: impl Fn(&T) -> &str,
+    want: &str,
+) -> Result<&'a T, String> {
     let w = want.trim();
     let line = w.trim_start_matches('@').trim_start_matches('L');
     let by_line = !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit());
@@ -134,7 +143,10 @@ pub fn pick<'a, T>(knives: &'a [T], name_of: impl Fn(&T) -> &str, want: &str) ->
     match hits.as_slice() {
         [one] => Ok(one),
         [] => Err(format!("no knife {w:?} in this script")),
-        _ => Err(format!("{} knives match {w:?}: give its whole name", hits.len())),
+        _ => Err(format!(
+            "{} knives match {w:?}: give its whole name",
+            hits.len()
+        )),
     }
 }
 
@@ -149,25 +161,81 @@ mod tests {
     fn a_knife_is_put_in_one_of_four_kinds_or_none() {
         use Outcome::{Bit, NotFallen, Survived};
         // anchor: only exactly once runs; 0 and 2 are the owner's to move (kind 3)
-        assert_eq!(classify_one(1, &G, Some(&G), &[Bit, Bit, Bit]), OneClass::BitesAlways, "bites");
-        assert_eq!(classify_one(0, &G, Some(&G), &[]).kind(), Some(3), "anchor_0");
-        assert_eq!(classify_one(2, &G, Some(&G), &[]).kind(), Some(3), "anchor_2");
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[Bit, Bit, Bit]),
+            OneClass::BitesAlways,
+            "bites"
+        );
+        assert_eq!(
+            classify_one(0, &G, Some(&G), &[]).kind(),
+            Some(3),
+            "anchor_0"
+        );
+        assert_eq!(
+            classify_one(2, &G, Some(&G), &[]).kind(),
+            Some(3),
+            "anchor_2"
+        );
         // baseline red before, or after (a test red at some hours turns red half way): kind 1
-        assert_eq!(classify_one(1, &Noop::Red, Some(&G), &[Bit]), OneClass::BaselineRed, "before_red");
-        assert_eq!(classify_one(1, &G, Some(&Noop::Red), &[Bit]), OneClass::BaselineRed, "after_red");
-        assert_eq!(classify_one(1, &G, None, &[Bit]), OneClass::BitesAlways, "after_not_run");
+        assert_eq!(
+            classify_one(1, &Noop::Red, Some(&G), &[Bit]),
+            OneClass::BaselineRed,
+            "before_red"
+        );
+        assert_eq!(
+            classify_one(1, &G, Some(&Noop::Red), &[Bit]),
+            OneClass::BaselineRed,
+            "after_red"
+        );
+        assert_eq!(
+            classify_one(1, &G, None, &[Bit]),
+            OneClass::BitesAlways,
+            "after_not_run"
+        );
         // every run the same
-        assert_eq!(classify_one(1, &G, Some(&G), &[Survived, Survived, Survived]), OneClass::SurvivesAlways, "survives");
-        assert_eq!(classify_one(1, &G, Some(&G), &[NotFallen, NotFallen, NotFallen]).kind(), Some(3), "not_fallen");
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[Survived, Survived, Survived]),
+            OneClass::SurvivesAlways,
+            "survives"
+        );
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[NotFallen, NotFallen, NotFallen]).kind(),
+            Some(3),
+            "not_fallen"
+        );
         // mixed: flaky (kind 4), but only when one run bit
-        assert_eq!(classify_one(1, &G, Some(&G), &[Bit, Survived, Bit]), OneClass::Flaky, "flaky");
-        assert_eq!(classify_one(1, &G, Some(&G), &[NotFallen, Bit, Bit]), OneClass::Flaky, "flaky_build");
-        assert_eq!(classify_one(1, &G, Some(&G), &[Survived, NotFallen, Survived]).tag(), "UNDECIDED", "no_bite_mixed");
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[Bit, Survived, Bit]),
+            OneClass::Flaky,
+            "flaky"
+        );
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[NotFallen, Bit, Bit]),
+            OneClass::Flaky,
+            "flaky_build"
+        );
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[Survived, NotFallen, Survived]).tag(),
+            "UNDECIDED",
+            "no_bite_mixed"
+        );
         // a run not judged is never read as a kind
         let und = Outcome::Undecided(Why::Timeout);
-        assert_eq!(classify_one(1, &G, Some(&G), &[Bit, und.clone(), Bit]).tag(), "UNDECIDED", "timeout");
-        assert_eq!(classify_one(1, &G, Some(&G), &[und]).kind(), None, "timeout_kind");
-        assert_eq!(classify_one(1, &G, Some(&G), &[]).tag(), "UNDECIDED", "none_ran");
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[Bit, und.clone(), Bit]).tag(),
+            "UNDECIDED",
+            "timeout"
+        );
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[und]).kind(),
+            None,
+            "timeout_kind"
+        );
+        assert_eq!(
+            classify_one(1, &G, Some(&G), &[]).tag(),
+            "UNDECIDED",
+            "none_ran"
+        );
     }
 
     #[test]
@@ -184,7 +252,9 @@ mod tests {
             assert_eq!(c.kind(), k, "{}", c.tag());
             assert!(!c.next_step().is_empty(), "{}", c.tag());
         }
-        assert!(OneClass::StaleCheck("its anchor".into()).next_step().contains("its anchor"));
+        assert!(OneClass::StaleCheck("its anchor".into())
+            .next_step()
+            .contains("its anchor"));
     }
 
     #[test]
@@ -200,6 +270,9 @@ mod tests {
         assert!(p("k009@L30").is_err(), "no_such_name");
         assert!(p("").is_err(), "empty");
         let twice = ["k001@L5", "k002@L5"];
-        assert!(pick(&twice, |k| k, "L5").unwrap_err().contains("2 knives"), "two_on_a_line");
+        assert!(
+            pick(&twice, |k| k, "L5").unwrap_err().contains("2 knives"),
+            "two_on_a_line"
+        );
     }
 }

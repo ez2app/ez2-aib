@@ -62,7 +62,10 @@ mod unix {
         let k_secs: u64 = k_line.split('\t').next().unwrap_or("").parse().unwrap_or(0);
         assert!((1..500).contains(&k_secs), "green_written {after:?}\n{out}");
         assert!(after.contains("\n900\tred.sh\n"), "red_kept {after:?}");
-        assert!(after.starts_with("# seconds\tscript\n"), "comment_kept {after:?}");
+        assert!(
+            after.starts_with("# seconds\tscript\n"),
+            "comment_kept {after:?}"
+        );
         assert!(out.contains("SECS k.sh 500->"), "said\n{out}");
         assert!(out.contains(" changed=1 measured=1"), "summary\n{out}");
 
@@ -83,7 +86,10 @@ mod unix {
         std::fs::write(&tsv, "7 k.sh\n").expect("table");
         let (rc, out) = run(r, &tsv, &ledger, "off", &["k.sh"]);
         assert_eq!(rc, 0, "bad_table_rc\n{out}");
-        assert!(out.contains("SECS-TSV not written"), "bad_table_said\n{out}");
+        assert!(
+            out.contains("SECS-TSV not written"),
+            "bad_table_said\n{out}"
+        );
         assert_eq!(
             std::fs::read_to_string(&tsv).expect("table"),
             "7 k.sh\n",

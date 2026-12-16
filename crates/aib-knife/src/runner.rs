@@ -1902,9 +1902,9 @@ pub fn run_one(
                 let run_res = place.run(&cmd, timeout_s);
                 let held = fs::read(&target_path).is_ok_and(|b| b == m.as_bytes());
                 let back = fs::write(&target_path, orig.as_bytes()).is_ok()
-                    && fs::read(&target_path)
-                        .ok()
-                        .is_some_and(|b| restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha);
+                    && fs::read(&target_path).ok().is_some_and(|b| {
+                        restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha
+                    });
                 go_on()?;
                 let secs = t0.elapsed().as_secs_f64();
                 let v = match &run_res {
@@ -1924,10 +1924,7 @@ pub fn run_one(
                     Ok(r) if is_page_knife(&k) => decide_node_page(1, Some(back), Some(r)),
                     Ok(r) => decide(1, Some(back), Some(r), &k.expect_fail),
                 };
-                println!(
-                    "RUN {i} {} secs={secs:.1} failed={:?}",
-                    v.outcome, v.failed
-                );
+                println!("RUN {i} {} secs={secs:.1} failed={:?}", v.outcome, v.failed);
                 if let Ok(r) = &run_res {
                     if !matches!(v.outcome, Outcome::Bit) {
                         if let Some(out) = &r.output {

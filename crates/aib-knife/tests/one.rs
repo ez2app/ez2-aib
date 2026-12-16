@@ -35,7 +35,9 @@ mod unix {
     }
 
     fn knife_line(old: &str, body: &str) -> String {
-        format!("python3 -I scripts/knife.py a.txt '{old}' 'no' --expect-fail t::a -- sh -c '{body}'\n")
+        format!(
+            "python3 -I scripts/knife.py a.txt '{old}' 'no' --expect-fail t::a -- sh -c '{body}'\n"
+        )
     }
 
     fn one_line(out: &str) -> &str {
@@ -113,7 +115,10 @@ mod unix {
         assert_eq!(rc, 1, "flaky_rc\n{out}");
         let l = one_line(&out);
         assert!(l.contains(" class=FLAKY kind=4 "), "flaky {l}\n{out}");
-        assert!(l.contains(" bit=") && !l.contains(" bit=0 ") && !l.contains(" bit=3 "), "flaky_mixed {l}");
+        assert!(
+            l.contains(" bit=") && !l.contains(" bit=0 ") && !l.contains(" bit=3 "),
+            "flaky_mixed {l}"
+        );
 
         let (rc, out) = one(r, "late.sh", "L1");
         assert_eq!(rc, 1, "late_rc\n{out}");
