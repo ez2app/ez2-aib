@@ -18,7 +18,8 @@
 //!   be read (the knife cannot be run either), or a file a knife cuts that has changes in the
 //!   working tree (a knife left in by a run killed halfway is not a baseline).
 //!
-//! Output: `KNIFE-BASELINE green|red <command>` per command (red: why, and the knives on it),
+//! Output: `KNIFE-BASELINE green|red <command>` per command (red: why, and the knives on it;
+//! under a red one its output's last [`RED_TAIL`] lines as `KNIFE-BASELINE tail | <line>`),
 //! then `KNIFE-BASELINE scripts=<n> knives=<n> commands=<n> red=<n>`.
 //! Exit: 0 every command green, 1 a command red (the scripts' knife results mean nothing),
 //! 2 a bad call or a refusal above. A receipt stops its knives on anything but 0.
@@ -26,8 +27,16 @@
 use crate::knife_anchors::Knife;
 use aib_knife::outcome::{decide_noop, Noop, Run};
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::Path;
 use std::process::Command;
+
+/// How many of a red command's last output lines are printed under it (001c4 12-16: a
+/// page_static baseline red at 3cbb5e9e2f said only "rc 101"; it did not come back, and its
+/// cause could not be read afterwards).
+pub const RED_TAIL: usize = 30;
+/// A tail line is cut to this many characters (a built page file can be one long line).
+pub const RED_TAIL_WIDTH: usize = 300;
 
 /// A command's limit when `--limit-min` is not given.
 pub const LIMIT_MIN: u64 = 30;
@@ -90,6 +99,24 @@ pub fn verdict(r: &Run, tests: &[String]) -> Option<String> {
         Noop::Dirty(why) => Some(format!("it did not end cleanly: {why:?}")),
         Noop::NotSeenPassing(m) => Some(format!("not seen passing: {}", m.join(", "))),
     }
+}
+
+/// The lines printed under a red command: the last [`RED_TAIL`] lines of its output, each cut to
+/// [`RED_TAIL_WIDTH`] characters, as `KNIFE-BASELINE tail | <line>`; one line saying so when no
+/// output was kept.
+pub fn red_tail(r: &Run) -> Vec<String> {
+    let Some(out) = r.output.as_deref() else {
+        return vec!["KNIFE-BASELINE tail | (no output kept)".to_string()];
+    };
+    let lines: Vec<&str> = out.lines().collect();
+    let from = lines.len().saturating_sub(RED_TAIL);
+    lines[from..]
+        .iter()
+        .map(|l| {
+            let cut: String = l.chars().take(RED_TAIL_WIDTH).collect();
+            format!("KNIFE-BASELINE tail | {cut}")
+        })
+        .collect()
 }
 
 /// The paths of `git status --porcelain -z` output (a rename gives both of its paths).
@@ -214,6 +241,11 @@ pub fn list_in(root: &Path, scripts: &[String]) -> u8 {
 
 /// [`run`] once its words are read: `limit` is each command's in seconds.
 pub fn run_in(root: &Path, scripts: &[String], limit: u64) -> u8 {
+    run_to(root, scripts, limit, &mut std::io::stdout().lock())
+}
+
+/// [`run_in`], its run lines written to `out` (a refusal before running is printed as before).
+pub fn run_to(root: &Path, scripts: &[String], limit: u64, out: &mut dyn Write) -> u8 {
     let (_, all, _) = crate::knife_anchors::collect(root);
     let p = match plan(&all, scripts) {
         Ok(p) => p,
@@ -224,28 +256,44 @@ pub fn run_in(root: &Path, scripts: &[String], limit: u64) -> u8 {
         Ok(d) => return refused("a file a knife cuts has changes", &d.join(", ")),
         Err(e) => return refused("the tree cannot be read", &e),
     }
-    println!(
+    let _ = writeln!(
+        out,
         "KNIFE-BASELINE note: umask 022 as the scripts set; their own export / cd lines are not applied; limit {limit} s a command"
     );
     let mut red = 0;
     for (cmd, need) in &p.commands {
         let line = cmd.join(" ");
-        let why = match aib_knife::runner::run_plain(root, &wrapped(cmd), limit) {
-            Ok(r) => verdict(&r, &need.tests),
-            Err(e) => Some(format!("it did not start: {e}")),
+        let (why, tail) = match aib_knife::runner::run_plain(root, &wrapped(cmd), limit) {
+            Ok(r) => {
+                let why = verdict(&r, &need.tests);
+                let tail = if why.is_some() {
+                    red_tail(&r)
+                } else {
+                    Vec::new()
+                };
+                (why, tail)
+            }
+            Err(e) => (Some(format!("it did not start: {e}")), Vec::new()),
         };
         match why {
-            None => println!("KNIFE-BASELINE green {line}"),
+            None => {
+                let _ = writeln!(out, "KNIFE-BASELINE green {line}");
+            }
             Some(why) => {
                 red += 1;
-                println!(
+                let _ = writeln!(
+                    out,
                     "KNIFE-BASELINE red {line}: {why} (knives {})",
                     need.knives.join(" ")
                 );
+                for t in &tail {
+                    let _ = writeln!(out, "{t}");
+                }
             }
         }
     }
-    println!(
+    let _ = writeln!(
+        out,
         "KNIFE-BASELINE scripts={} knives={} commands={} red={red}",
         scripts.len(),
         p.knives,
@@ -355,6 +403,44 @@ mod tests {
     }
 
     #[test]
+    fn a_red_commands_last_lines_are_kept_to_read() {
+        let forty: String = (1..=40).map(|i| format!("l{i}\n")).collect();
+        let t = red_tail(&run_of(Some(101), false, &forty));
+        assert_eq!(t.len(), RED_TAIL, "reason: only_the_last_lines");
+        assert_eq!(
+            t[0], "KNIFE-BASELINE tail | l11",
+            "reason: from_the_right_line"
+        );
+        assert_eq!(
+            t[RED_TAIL - 1],
+            "KNIFE-BASELINE tail | l40",
+            "reason: to_the_end"
+        );
+        // fewer lines than the tail: every one of them
+        let t = red_tail(&run_of(Some(101), false, "a\nb\n"));
+        assert_eq!(
+            t,
+            vec!["KNIFE-BASELINE tail | a", "KNIFE-BASELINE tail | b"],
+            "reason: all_of_a_short_output"
+        );
+        // one long line is cut, not printed whole
+        let long = "x".repeat(RED_TAIL_WIDTH + 50);
+        let t = red_tail(&run_of(Some(101), false, &long));
+        assert_eq!(
+            t[0].chars().count(),
+            "KNIFE-BASELINE tail | ".len() + RED_TAIL_WIDTH,
+            "reason: a_long_line_is_cut"
+        );
+        let mut none = run_of(Some(101), false, "");
+        none.output = None;
+        assert_eq!(
+            red_tail(&none),
+            vec!["KNIFE-BASELINE tail | (no output kept)"],
+            "reason: no_output_said"
+        );
+    }
+
+    #[test]
     fn a_rename_and_a_path_with_spaces_are_read_whole() {
         let z = b" M a.rs\0R  new.rs\0old.rs\0?? a b.rs\0";
         assert_eq!(status_paths(z), vec!["a.rs", "new.rs", "old.rs", "a b.rs"]);
@@ -456,6 +542,37 @@ mod tests {
         // a knife left in the file it cuts: not a baseline, nothing is run
         std::fs::write(d.join("src/a.rs"), "fn b() {} // knife\n").unwrap();
         assert_eq!(one("green.sh", 60), 2, "reason: knife_left_in");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_red_command_shows_why_under_it_and_a_green_one_does_not() {
+        let d = tree(
+            "tail",
+            &[
+                ("green.sh", &script(r#"echo "test t::a ... ok""#)),
+                ("red.sh", &script(r#"echo "it broke here"; exit 1"#)),
+            ],
+        );
+        let out = |s: &str| {
+            let mut w: Vec<u8> = Vec::new();
+            let rc = run_to(&d, &[format!("xtask/knives/{s}")], 60, &mut w);
+            (rc, String::from_utf8_lossy(&w).into_owned())
+        };
+        let (rc, red) = out("red.sh");
+        assert_eq!(rc, 1, "reason: red");
+        assert!(
+            red.lines()
+                .any(|l| l == "KNIFE-BASELINE tail | it broke here"),
+            "reason: red_shows_its_output: {red}"
+        );
+        let (rc, green) = out("green.sh");
+        assert_eq!(rc, 0, "reason: green");
+        assert!(
+            !green.contains("KNIFE-BASELINE tail |"),
+            "reason: green_shows_no_tail: {green}"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }
