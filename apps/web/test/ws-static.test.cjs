@@ -15269,7 +15269,7 @@ lateChecks.push((async () => {
   const cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), gp = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
   const i = cd.indexOf('  const RX_WORD = {'), j = cd.indexOf('  /* __act 保持同一個物件 */');
   const sent = [], said = []; let fail = null;
-  const bx = { window: { __wsSay: (w, k) => said.push(w) }, console };
+  const bx = { window: { __wsSay: (w, k) => said.push(w) }, console, document: { documentElement: { lang: 'zh-TW' } } };
   vm.runInContext(`const window = this.window; let tid = 't_1', VER = null, sig = 'x'; const PO = this.PO = [{ id: 'q_1', rx: [] }, { id: 'q_2', rx: [['agree', 'andy', 1]] }];
     const api = async () => { this.vers = (this.vers || 0) + 1; return { capabilities: { thread_react: ['👍', 'agree'] } }; }; window.__r40Poke = () => { this.pokes = (this.pokes || 0) + 1; };
     const act = async (b) => { this.sent.push(b); if (this.fail) { const e = new Error('x'); e.code = this.fail; throw e; } return {}; };
@@ -15293,11 +15293,24 @@ lateChecks.push((async () => {
   // 版本只讀一次,跟 thread_after 同一份(不另外問)
   ok(cd.includes("canAfter = Array.isArray(r) && r.includes('thread_after'); if (window.__r40Agree) window.__r40Agree._set(v); }") && cd.includes("agreeAsk = (VER = VER || api('GET', '/api/v1/version')") && (cd.match(/'\/api\/v1\/version'/g) || []).length === 3, 'reason: r40_agree_from_version');
   // 對話框:回文底下那顆(自己的話不畫)、表情那一排「認同 N」排最前面、卡片「N 位認同」
-  ok(gp.includes('☺ 表情</button>${!me&&window.__r40Agree?window.__r40Agree.btn(m):\'\'}') && gp.includes("Object.entries(rx).sort((a,b)=>(b[0]==='agree')-(a[0]==='agree'))") && gp.includes("${e==='agree'?'認同':e}<b>${w.length}</b>")
-    && gp.includes("<h5>${v==='agree'?'認同':v} ${L.length} 位${v==='agree'?'認同':'按的'}</h5>") && rd.includes("'chat.agree': { why: 'not_wired',"), 'reason: r40_agree_hooked');
+  ok(gp.includes('☺ 表情</button>${!me&&window.__r40Agree?window.__r40Agree.btn(m):\'\'}') && gp.includes("Object.entries(rx).sort((a,b)=>(b[0]==='agree')-(a[0]==='agree'))") && gp.includes("${e==='agree'?(window.__r40Agree?E(window.__r40Agree.word()):'認同'):e}<b>${w.length}</b>")
+    && gp.includes("<h5>${v==='agree'&&window.__r40Agree?E(window.__r40Agree.head(L.length)):`${v} ${L.length} 位按的`}</h5>") && rd.includes("'chat.agree': { why: 'not_wired',"), 'reason: r40_agree_hooked');
   // 「認同 N」的樣子真的照順序:拿產生出來的那段實跑一次
   const k0 = gp.indexOf('${Object.entries(rx).sort('), k1 = gp.indexOf(".join('')}", k0) + 10;
-  const chips = vm.runInNewContext('`' + gp.slice(k0, k1) + '`', { rx: { '👍': ['甲'], agree: ['你', '乙'] }, m: { id: 'q_9' }, E: (x) => x });
+  const chips = vm.runInNewContext('`' + gp.slice(k0, k1) + '`', { rx: { '👍': ['甲'], agree: ['你', '乙'] }, m: { id: 'q_9' }, E: (x) => x, window: bx.window });
+  // 誰認同的卡片:「1 位認同」(9ad07:不寫「認同 1 位認同」);表情照舊「N 位按的」
+  ok(A.head(1) === '1 位認同' && gp.includes('`${v} ${L.length} 位按的`'), 'reason: r40_agree_card_words ' + A.head(1));
+  // 這個框換語言 ⇒ 重畫(清 sig 再讀;不定時)
+  ok(cd.includes("new MutationObserver(() => { sig = ''; if (window.__r40Poke) window.__r40Poke(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });"), 'reason: r40_agree_lang_redraw');
+  // R22 四語:認同這一塊的每個 agT('…') 鍵,en / ja / ko 都有、{x} 一樣多;換這個框的 <html lang> 真的換字
+  {
+    const TR = A._TR, keys = [...new Set([...cd.matchAll(/agT\('((?:\\.|[^'\\])*)'/g)].map((x) => x[1]))], miss = [];
+    for (const k of keys) for (const lg of ['en', 'ja', 'ko']) { const v = TR[lg] && TR[lg][k]; if (!v || (lg === 'en' && /[\u3400-\u9fff]/.test(v)) || (k.match(/\{\w+\}/g) || []).sort().join() !== (v.match(/\{\w+\}/g) || []).sort().join()) miss.push(lg + ':' + k); }
+    bx.document.documentElement.lang = 'en'; const en = [A.btn({ id: 'q_1', rx: [] }), A.btn({ id: 'q_2', rx: [['agree', 'andy', 1]] }), A.head(2), A.aria(2, 'a、b'), A.word()];
+    bx.document.documentElement.lang = 'ko-KR'; const ko = A.head(3); bx.document.documentElement.lang = 'zh-TW';
+    ok(keys.length >= 9 && !miss.length && en[0].includes('>Agree<') && en[0].includes('title="Agree with this"') && en[1].includes('>Agreed<') && en[2] === '2 agreed' && en[3] === 'Agreed by 2: a、b' && en[4] === 'Agree' && ko === '3명 동의',
+      'reason: r40_agree_four_lang ' + keys.length + ' ' + miss.join('|') + ' ' + en.join(' | '));
+  }
   ok(chips.indexOf('gz-agc on') > 0 && chips.indexOf('gz-agc') < chips.indexOf('👍') && chips.includes('aria-label="認同 2 位:你、乙">認同<b>2</b>'), 'reason: r40_agree_chip_first ' + chips);
 })());
 // r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)

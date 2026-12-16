@@ -802,11 +802,19 @@ k r40/r40-src.js "return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : '';
 # CK398 認同不看 aibd 的 capabilities,舊 aibd 也能按(r40_agree_old_aibd_grey)
 k r40/r40-chat-data.js "canAgree = Array.isArray(t) && t.includes('agree');" "canAgree = true;"
 # CK399 舊 aibd 退回認同時說成「這個表情不能用」(r40_agree_words)
-k r40/r40-chat-data.js "(e === 'agree' && c === 'emoji_not_allowed' ? '這一版 aibd 還不能認同' : '')" "('')"
+k r40/r40-chat-data.js "c === 'emoji_not_allowed' ? agT('這一版 aibd 還不能認同') :" "c === 'emoji_not_allowed' ? '' :"
 # CK400 自己說的話也畫認同(C45a;r40_agree_hooked)
 k r40/chat-group40.js '${!me&&window.__r40Agree?window.__r40Agree.btn(m)' '${window.__r40Agree?window.__r40Agree.btn(m)'
 # CK401 已認同的那顆不亮、再按也不會取消(r40_agree_button / r40_agree_sends_react)
 k r40/r40-chat-data.js "const on = (m.rx || []).some((r) => r[0] === 'agree' && r[1] === 'andy');" "const on = false;"
+# CK402 認同的英文表少一個鍵(R22;r40_agree_four_lang)
+k r40/r40-chat-data.js "'認同': 'Agree'" "'認同 ': 'Agree'"
+# CK403 誰認同的卡片又寫成「認同 N 位認同」(9ad07;r40_agree_card_words)
+k r40/r40-chat-data.js "head: (n) => agT('{n} 位認同', { n })," "head: (n) => agT('認同 {n} 位認同', { n }),"
+# CK404 認同的字不看這個框的 <html lang>(R22;r40_agree_four_lang)
+k r40/r40-chat-data.js "X = AG_TR[l] || AG_TR[l.split('-')[0]]," "X = null,"
+# CK405 對話框換語言,認同的字不重畫(r40_agree_lang_redraw)
+k r40/r40-chat-data.js "new MutationObserver(() => { sig = ''; if (window.__r40Poke) window.__r40Poke(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });" "0;"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

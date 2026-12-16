@@ -80,18 +80,27 @@
   const act = (b) => api('POST', '/api/v1/act', b);
 
   /* 表情(18992 §2 thread_react):按下去送 act,成功後等下一次讀串(不在本頁先改);舊 aibd 沒這個 act ⇒ 照舊說還沒接上 */
-  const RX_WORD = { too_many_reactions: '按太快了,等一分鐘再按', emoji_not_allowed: '這個表情不能用', react_built_in_page_only: '只有本人的頁面能按表情', message_not_found: '那一句已經不在了', agree_own_post: '自己說的話不能認同' };
+  const RX_WORD = { too_many_reactions: '按太快了,等一分鐘再按', emoji_not_allowed: '這個表情不能用', react_built_in_page_only: '只有本人的頁面能按表情', message_not_found: '那一句已經不在了', agree_own_post: '自己說的話不能認同' }; // 認同那兩句的四語在下面 AG_TR(agT)
   window.__r40React = async (mid, e) => {
     const m = PO.find((x) => x.id === mid), on = !(m && (m.rx || []).some((r) => r[0] === e && r[1] === 'andy'));
     try { await act({ type: 'thread_react', thread_id: tid, message_id: mid, emoji: e, on }); if (window.__r40Poke) window.__r40Poke(); }
     catch (err) {
-      const c = (err && err.code) || '', w = (e === 'agree' && c === 'emoji_not_allowed' ? '這一版 aibd 還不能認同' : '') || RX_WORD[c] || (/^(unknown|unsupported|invalid_request|bad_request)/.test(c) || err.status === 404 && !c ? '這個功能還沒接上:表情選了不會存,別人也看不到' : '表情沒送出:' + (c || '連不上'));
+      const c = (err && err.code) || '', w = (e === 'agree' && c === 'emoji_not_allowed' ? agT('這一版 aibd 還不能認同') : e === 'agree' && c === 'agree_own_post' ? agT('自己說的話不能認同') : '') || RX_WORD[c] || (/^(unknown|unsupported|invalid_request|bad_request)/.test(c) || err.status === 404 && !c ? '這個功能還沒接上:表情選了不會存,別人也看不到' : '表情沒送出:' + (c || '連不上'));
       if (window.__wsSay) window.__wsSay(w, 'err');
     }
   };
   /* 認同(9ad07 r41 空檔第 1 項;18992 5ffa100f23):對一則回文按「認同」是獨立動作,不是八個表情之一 —— 送的是同一支 thread_react,emoji:"agree"
      (取消 = on:false,跟表情一樣成功後等下一次讀串);aibd 的 capabilities.thread_react 有 "agree" 才能按,沒有 = 舊 aibd ⇒ 灰掉(R40_TODO chat.agree)。
      自己說的話不畫這顆(aibd 也會 400 agree_own_post);誰認同了幾個畫在表情那一排的最前面「認同 N」,滑過 / 點數字看是誰 */
+  // R22 四語(9ad07 r41;跟 39ac5 的 r40data.tr 同一套):認同這一塊的字,中文那句是鍵,{x} 換成值;語言看這個框的 <html lang>,表裡沒有的照中文
+  const AG_TR = {
+    en: { '認同': 'Agree', '已認同': 'Agreed', '認同這一句': 'Agree with this', '取消認同': 'Take back agreement', '認同:這個功能還沒接上(這一版 aibd 還沒有)': 'Agree: not connected yet (this aibd version does not have it)', '自己說的話不能認同': 'You cannot agree with your own message', '這一版 aibd 還不能認同': 'This aibd version cannot record agreement yet', '{n} 位認同': '{n} agreed', '認同 {n} 位:{w}': 'Agreed by {n}: {w}' },
+    ja: { '認同': '同意', '已認同': '同意済み', '認同這一句': 'これに同意', '取消認同': '同意を取り消す', '認同:這個功能還沒接上(這一版 aibd 還沒有)': '同意: まだつながっていません(この aibd にはありません)', '自己說的話不能認同': '自分の発言には同意できません', '這一版 aibd 還不能認同': 'この aibd ではまだ同意できません', '{n} 位認同': '{n} 人が同意', '認同 {n} 位:{w}': '同意 {n} 人: {w}' },
+    ko: { '認同': '동의', '已認同': '동의함', '認同這一句': '이 말에 동의', '取消認同': '동의 취소', '認同:這個功能還沒接上(這一版 aibd 還沒有)': '동의: 아직 연결되지 않음(이 aibd 버전에는 없음)', '自己說的話不能認同': '자기 말에는 동의할 수 없습니다', '這一版 aibd 還不能認同': '이 aibd 버전은 아직 동의를 받지 않습니다', '{n} 位認同': '{n}명 동의', '認同 {n} 位:{w}': '동의 {n}명: {w}' },
+  };
+  const agT = (k, v) => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'), X = AG_TR[l] || AG_TR[l.split('-')[0]], o = (X && X[k]) || k; return v ? o.replace(/\{(\w+)\}/g, (m, x) => (x in v ? String(v[x]) : m)) : o; };
+  // 這個框換語言(<html lang> 變了)⇒ 下一次重畫照新語言(不定時;sig 清掉才會真的重畫)
+  if (typeof MutationObserver === 'function') new MutationObserver(() => { sig = ''; if (window.__r40Poke) window.__r40Poke(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   let canAgree = null;
   const agreeFrom = (v) => { const t = v && v.capabilities && v.capabilities.thread_react; canAgree = Array.isArray(t) && t.includes('agree'); };
   // 第一次畫還不知道 ⇒ 讀一次版本(跟 thread_after 共用同一份 VER,不另外問),讀到就重畫一次;不定時
@@ -102,9 +111,13 @@
     btn(m) {
       if (canAgree === null) agreeLoad();
       const on = (m.rx || []).some((r) => r[0] === 'agree' && r[1] === 'andy');
-      if (canAgree !== true) return `<button class="gz-ag" type="button" disabled title="認同:這個功能還沒接上(這一版 aibd 還沒有)">認同</button>`;
-      return `<button class="gz-ag${on ? ' on' : ''}" type="button" data-gzrx="${String(m.id).replace(/[^\w-]/g, '')}:agree" aria-pressed="${on}" title="${on ? '取消認同' : '認同這一句'}">${on ? '已認同' : '認同'}</button>`;
+      if (canAgree !== true) return `<button class="gz-ag" type="button" disabled title="${agT('認同:這個功能還沒接上(這一版 aibd 還沒有)')}">${agT('認同')}</button>`;
+      return `<button class="gz-ag${on ? ' on' : ''}" type="button" data-gzrx="${String(m.id).replace(/[^\w-]/g, '')}:agree" aria-pressed="${on}" title="${on ? agT('取消認同') : agT('認同這一句')}">${on ? agT('已認同') : agT('認同')}</button>`;
     },
+    word: () => agT('認同'),
+    head: (n) => agT('{n} 位認同', { n }),
+    aria: (n, w) => agT('認同 {n} 位:{w}', { n, w }),
+    _TR: AG_TR,
     _set: (v) => agreeFrom(v),
   };
   /* __act 保持同一個物件 */
