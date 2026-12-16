@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# PR1–PR14 (18992 12-17; afb95 q_8746d4d99913ee0e R2 / R3 and REVIEW-r41-page S1 / S2, 39ac5
+# PR1–PR20 (18992 12-17; afb95 q_8746d4d99913ee0e R2 / R3 and REVIEW-r41-page S1 / S2, 39ac5
 # page_prefs lang): a raise waits for its restart only so long (a lowering always taken); past
 # its time the next start drops it, puts the mode back and does not start the seat; a raise
 # whose restart failed is taken back at once, the mode too; a waiting change is dropped only
 # as expected; an apply's window says the seat and from what to what in aibd's words; a
-# template's name with a hidden character is refused; the page language takes its shape only.
+# template's name with a hidden character is refused; a way back that does not match puts the seat
+# at the lowest; the page gives no window words; the page language takes its shape only.
 # Each, broken, turns its own test red. Run from the repo root; -eo pipefail like `shell: bash`.
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -48,16 +49,42 @@ pn '    if s.chars().any(aib_approve::text::is_bad_char) {' \
    '    if s.chars().any(|c| aib_approve::text::is_bad_char(c) && c.is_control()) {'
 # PR9 (R2) a raise whose restart failed stays waiting (red on raise_kept_after_failed_restart)
 pe crates/aibd/src/perm_switch.rs \
-   $'            if ch == Change::Raise {\n                let back = rolled_back(' \
-   $'            if ch == Change::Raise && seat_id.is_empty() {\n                let back = rolled_back('
-# PR10 (R2) a raise past its time is started anyway (red on stale_raise_started)
-pe crates/aibd/src/revive.rs \
-   $'    crate::perm_apply::stale_raise_dropped(st, &seat.seat_id)\n        .await\n        .map_err(Skip::Refused)?;' \
-   $'    let _ = crate::perm_apply::stale_raise_dropped(st, &seat.seat_id)\n        .await\n        .map_err(Skip::Refused);'
-# PR11 (R2) a raise past its time leaves the mode raised (red on mode_not_put_back / stale_raise_started)
+   $'            if ch == Change::Raise {\n                let (back, conflict) = rolled_back(' \
+   $'            if ch == Change::Raise && seat_id.is_empty() {\n                let (back, conflict) = rolled_back('
+# PR10 (R2 ii) a raise past its time is started at the raised mode read before (red on started_raised_after_expiry)
+pe crates/aibd/src/perm_apply.rs \
+   '        return Ok(moved);' \
+   '        return Ok(moved && seat_id.is_empty());'
+# PR11 (R2) a raise past its time leaves the mode raised (red on mode_not_put_back)
 pe crates/aibd/src/perm_apply.rs \
    '                            .set_mode(&id, &row.now.base, &pending.base, &ev, &now_at)' \
    '                            .set_mode(&id, &pending.base, &pending.base, &ev, &row.now.base)'
+# PR15 (R2 i) a way back that does not match leaves the seat raised (red on left_raised_after_conflict)
+pe crates/aibd/src/perm_apply.rs \
+   '                (!back).then(|| lowest_after_conflict(&store, &db, &id, "aibd:expired", &now_at));' \
+   '                (!back && id.is_empty()).then(|| lowest_after_conflict(&store, &db, &id, "aibd:expired", &now_at));'
+# PR16 (R3, too strict) a raise inside its time is not taken (red on the 11:55 raise)
+pw '        .is_some_and(|at| at.len() == now_at.len() && at <= now_at && at >= cutoff(wait).as_str())' \
+   '        .is_some_and(|at| at.len() == now_at.len() + 1 && at <= now_at && at >= cutoff(wait).as_str())'
+# PR17 (R3, too strict) an approved raise restarted at once is not given (red on mode_not_written / row_not_taken)
+pe crates/aibd/src/perm_apply.rs \
+   '        .is_some_and(|at| at.len() == now_at.len() && at <= now_at && at >= cutoff(wait).as_str())' \
+   '        .is_some_and(|at| at.len() == now_at.len() + 1 && at <= now_at && at >= cutoff(wait).as_str())'
+# PR18 (S1) a switch takes the page's window words (red on page_words_taken)
+python3 -I scripts/knife.py crates/aibd/src/perm_switch.rs \
+  '            "type" | "seat_id" | "items" | "ticket" | "idem_key"' \
+  '            "type" | "seat_id" | "items" | "ticket" | "idem_key" | "what"' \
+  --expect-fail the_page_gives_no_window_words \
+  -- cargo test -p aibd --locked --lib perm_switch::tests::the_page_gives_no_window_words
+# PR19 (S1) an apply takes the page's window words (red on page_words_taken)
+python3 -I scripts/knife.py crates/aibd/src/perm_apply.rs \
+  '            "type" | "seat_id" | "tpl_uid" | "rev" | "ticket"' \
+  '            "type" | "seat_id" | "tpl_uid" | "rev" | "ticket" | "what"' \
+  --expect-fail an_apply_takes_no_window_words_from_the_page \
+  -- cargo test -p aibd --locked --lib perm_apply::tests::an_apply_takes_no_window_words_from_the_page
+# PR20 (S2) a name of 21 code points is taken (red on twenty_one_taken)
+pn '    let n = crate::registry::clean(s, 20)?;' \
+   '    let n = crate::registry::clean(s, 21)?;'
 # PR12 lang.v longer than its bytes is taken (red on v_bytes)
 pg '    if lang.len() > LANG_V_MAX || !(LANGS.contains(&lang) || named) {' \
    '    if lang.len() > LANG_V_MAX + 1 || !(LANGS.contains(&lang) || named) {'

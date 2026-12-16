@@ -692,6 +692,20 @@ mod tests {
         assert_eq!(clean_name(" 寫稿 "), Some("寫稿".into()));
         assert_eq!(clean_name(&"字".repeat(21)), None);
         assert_eq!(clean_name(&"字".repeat(20)), Some("字".repeat(20)));
+        // S2: counted in code points as the page's Array.from: 20 emoji fit, 21 do not
+        assert_eq!(
+            clean_name(&"😀".repeat(20)),
+            Some("😀".repeat(20)),
+            "reason: twenty_refused"
+        );
+        assert_eq!(
+            clean_name(&"😀".repeat(21)),
+            None,
+            "reason: twenty_one_taken"
+        );
+        // a joined emoji's joiner and variation selector are hidden characters: refused first
+        assert_eq!(clean_name("👩\u{200d}💻"), None, "reason: zwj_taken");
+        assert_eq!(clean_name("❤\u{fe0f}"), None, "reason: fe0f_taken");
         // S2: a character the window drops or hides refuses the name whole
         for bad in [
             "寫\u{202e}稿",

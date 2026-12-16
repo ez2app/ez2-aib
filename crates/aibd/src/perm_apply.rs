@@ -406,17 +406,73 @@ pub fn pending_fresh(
         .is_some_and(|at| at.len() == now_at.len() && at <= now_at && at >= cutoff(wait).as_str())
 }
 
-/// Before a seat is started again (afb95 R2): a raise that waited past its time
-/// ([`pending_fresh`]) is dropped unapplied; when it had raised the seat's mode the mode goes
-/// back to what the seat runs with and the seat is not started (`Err("perm_expired")`: the
-/// owner starts it again, at the mode it had). Anything unread: left to [`at_restart`] (which
-/// holds less).
-pub async fn stale_raise_dropped(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
+/// The mode a rollback that could not match falls to (afb95 R2(i)): the lowest.
+pub const LOWEST: &str = "safe";
+
+/// afb95 R2(i): a rollback whose compare-and-set did not match (the mode or the waiting change
+/// moved meanwhile) never leaves the seat raised: whatever waits is dropped, the permission row
+/// waits for [`LOWEST`]'s own at the restart, and the mode is set to [`LOWEST`] whatever it is
+/// now. `true` when all of it was written.
+pub fn lowest_after_conflict(
+    store: &aib_store::Store,
+    db: &aib_store::MessageDb,
+    seat_id: &str,
+    by: &str,
+    at: &str,
+) -> bool {
+    let mut ok = true;
+    match db.seat_perm(seat_id) {
+        Ok(Some(row)) => {
+            if let Some(p) = &row.pending {
+                ok &= matches!(
+                    db.seat_perm_drop_pending(seat_id, p, by, at),
+                    Ok(aib_store::PermWrite::Done(_))
+                );
+            }
+            if row.now.base != LOWEST {
+                let low = aib_store::PermState {
+                    tpl_uid: format!("mode.{LOWEST}"),
+                    tpl_rev: 1,
+                    base: LOWEST.to_owned(),
+                    items_json: mode_items(LOWEST).json(),
+                };
+                ok &= matches!(
+                    db.seat_perm_pend(seat_id, &low, "lower", by, at),
+                    Ok(aib_store::PermWrite::Done(_))
+                );
+            }
+        }
+        Ok(None) => {}
+        Err(_) => ok = false,
+    }
+    match store.seat_meta(seat_id) {
+        Ok(Some(m)) => {
+            let now = m.mode.unwrap_or_default();
+            if now != LOWEST {
+                ok &= !now.is_empty()
+                    && crate::sessions::new_id("ev_").is_ok_and(|ev| {
+                        store
+                            .set_mode(seat_id, LOWEST, &now, &ev, at)
+                            .is_ok_and(|w| w)
+                    });
+            }
+        }
+        _ => ok = false,
+    }
+    ok
+}
+
+/// Before a seat is started again (afb95 R2 (ii)): a raise that waited past its time
+/// ([`pending_fresh`], from `pending_at`, aibd's own clock in the row) is dropped unapplied;
+/// when it had raised the seat's mode the mode goes back to what the seat runs with, and the
+/// seat starts at that (`Ok(true)`: the mode changed, read it again). Either write not
+/// matching: [`lowest_after_conflict`] (event `rolled_back_conflict`), and the seat starts at
+/// the lowest; that not written either: not started (`Err("perm_expired")`).
+pub async fn stale_raise_dropped(st: &AppState, seat_id: &str) -> Result<bool, &'static str> {
     let (db, store, id) = (st.messages.clone(), st.store.clone(), seat_id.to_owned());
-    // (what waited, whether it raised the mode, whether the drop and the mode's way back were
-    // written); a raise not dropped is not started either (hold less)
-    let done =
-        tokio::task::spawn_blocking(move || -> Option<(aib_store::PermState, bool, bool)> {
+    // (what waited, whether it raised the mode, put back as asked, the lowest's writes)
+    let done = tokio::task::spawn_blocking(
+        move || -> Option<(aib_store::PermState, bool, bool, Option<bool>)> {
             let row = db.seat_perm(&id).ok()??;
             let pending = row.pending.clone()?;
             let now_at = crate::sessions::now_rfc3339();
@@ -443,28 +499,38 @@ pub async fn stale_raise_dropped(st: &AppState, seat_id: &str) -> Result<(), &'s
                             .set_mode(&id, &row.now.base, &pending.base, &ev, &now_at)
                             .is_ok_and(|w| w)
                     }));
-            Some((pending, moved, back))
-        })
-        .await
-        .ok()
-        .flatten();
-    let Some((pending, moved, back)) = done else {
-        return Ok(());
+            let lowest =
+                (!back).then(|| lowest_after_conflict(&store, &db, &id, "aibd:expired", &now_at));
+            Some((pending, moved, back, lowest))
+        },
+    )
+    .await
+    .ok()
+    .flatten();
+    let Some((pending, moved, back, lowest)) = done else {
+        return Ok(false);
     };
     crate::seats::side_event(
         st,
         "seat_perm",
         "seat.perm.pending_expired",
-        json!({"seat_id": seat_id, "dropped": pending.base, "mode_raised": moved, "written": back}),
+        json!({"seat_id": seat_id, "dropped": pending.base, "mode_raised": moved, "put_back": back}),
     )
     .await;
-    if !back {
-        return Err("perm_expired");
-    }
-    if moved {
-        Err("perm_expired")
+    let Some(written) = lowest else {
+        return Ok(moved);
+    };
+    crate::seats::side_event(
+        st,
+        "seat_perm",
+        "seat.perm.rolled_back_conflict",
+        json!({"seat_id": seat_id, "to": LOWEST, "written": written, "why": "expired"}),
+    )
+    .await;
+    if written {
+        Ok(true)
     } else {
-        Ok(())
+        Err("perm_expired")
     }
 }
 
@@ -1013,6 +1079,16 @@ pub async fn revoke(st: AppState, body: Value, by: String) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// afb95 S1: an apply's body has no window words of the page's.
+    #[test]
+    fn an_apply_takes_no_window_words_from_the_page() {
+        let body = json!({"type": APPLY, "seat_id": "seat_a1", "tpl_uid": "tpl_a", "rev": 1});
+        assert!(fields(&body).is_some(), "reason: plain_apply_refused");
+        let mut with = body.clone();
+        with["what"] = json!("只是換個顏色");
+        assert!(fields(&with).is_none(), "reason: page_words_taken");
+    }
 
     /// afb95 S1: an apply's window is aibd's words: the seat, from what it holds to the
     /// template, restart said, what it turns on.

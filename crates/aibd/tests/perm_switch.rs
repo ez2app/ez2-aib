@@ -81,6 +81,12 @@ async fn started(cwd: &std::path::Path, n: usize, reason: &str) -> Vec<Vec<Strin
     panic!("reason: {reason}");
 }
 
+/// A start as a safe seat's: claude with no built-in tool (`--tools ""`).
+fn safe_start(args: &[String]) -> bool {
+    args.windows(2)
+        .any(|w| w[0] == "--tools" && w[1].is_empty())
+}
+
 /// The two newest actions of a `seat_perm_log` answer (it lists newest first).
 fn last_two(log: &Value) -> Vec<String> {
     log["log"]
@@ -338,32 +344,63 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         .count();
     assert_eq!(modes, 2, "reason: mode_set_not_journaled");
 
-    // (j) afb95 R2: a raise written (the mode too) whose restart never came — aibd gone between
-    // the two — is waiting, not in effect; past its time the next start drops it, puts the mode
-    // back and does not start the seat; the start after that is at the mode it had
+    // (j) afb95 R2 (ii): a raise written (the mode too) whose restart never came — aibd gone
+    // between the two — is waiting, not in effect; past its time the next start drops it, puts
+    // the mode back and starts the seat at that mode
     let r = post(json!({"type": "session_stop", "session_id": lowered})).await;
     assert_eq!(r.code, 200, "{}", r.body);
-    let starts = args_of(&wa).len();
-    let up =
-        aibd::perm_switch::effective("work", &aibd::perm_tpl::Items::from_keys(&["chat", "code"]));
     let data = harness::data_path(dir.path());
-    let m = rusqlite::Connection::open(data.join(aib_store::MESSAGES_FILE)).unwrap();
-    m.execute(
-        "UPDATE seat_perm SET pending_tpl_uid = 'mode.work', pending_rev = 1, pending_base = 'work',
-         pending_items = ?2, pending_at = '2026-01-01T00:00:00.000Z', pending_by = 'page:x'
-         WHERE seat_id = ?1",
-        rusqlite::params![seat, up.json()],
-    )
-    .unwrap();
-    let s = rusqlite::Connection::open(data.join("aibd.sqlite")).unwrap();
-    assert_eq!(
-        s.execute(
-            "UPDATE seat_meta SET mode = 'work' WHERE seat_id = ?1",
-            [&seat]
+    // what a switch leaves before its restart: the row's change waiting (since `at`), the mode
+    let left = |base: &str, items: String, at: &str, mode: &str| {
+        let m = rusqlite::Connection::open(data.join(aib_store::MESSAGES_FILE)).unwrap();
+        m.execute(
+            "UPDATE seat_perm SET pending_tpl_uid = ?2, pending_rev = 1, pending_base = ?3,
+             pending_items = ?4, pending_at = ?5, pending_by = 'page:x' WHERE seat_id = ?1",
+            rusqlite::params![seat, format!("mode.{base}"), base, items, at],
         )
-        .unwrap(),
-        1
-    );
+        .unwrap();
+        let s = rusqlite::Connection::open(data.join("aibd.sqlite")).unwrap();
+        let n = s
+            .execute(
+                "UPDATE seat_meta SET mode = ?2 WHERE seat_id = ?1",
+                rusqlite::params![seat, mode],
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+    };
+    let restart = |k: String| json!({"type": "seat_restart", "seat_id": seat, "idem_key": k});
+    let restarted = |k: &'static str| {
+        let post = &post;
+        async move {
+            let mut r = post(restart(k.to_owned())).await;
+            for _ in 0..50 {
+                if !r.body.contains("seat_running") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                r = post(restart(k.to_owned())).await;
+            }
+            r
+        }
+    };
+    let events = |kind: &'static str| {
+        let d = &d;
+        async move {
+            let r = d.call("GET", "/api/v1/events?limit=500", None, None).await;
+            r.json["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["type"] == kind)
+                .map(|e| e["payload"].clone())
+                .collect::<Vec<_>>()
+        }
+    };
+    let work =
+        aibd::perm_switch::effective("work", &aibd::perm_tpl::Items::from_keys(&["chat", "code"]))
+            .json();
+    let old = "2026-01-01T00:00:00.000Z";
+    left("work", work.clone(), old, "work");
     let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
     assert_eq!(
         r.json["now"]["base"], "safe",
@@ -371,17 +408,16 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         r.body
     );
     assert_eq!(r.json["pending"]["base"], "work", "{}", r.body);
-    let restart = |k: &str| json!({"type": "seat_restart", "seat_id": seat, "idem_key": k});
-    let mut r = post(restart("j-1")).await;
-    for _ in 0..50 {
-        if !r.body.contains("seat_running") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        r = post(restart("j-1")).await;
-    }
-    assert_eq!(r.code, 409, "reason: stale_raise_started {}", r.body);
-    assert!(r.body.contains("perm_expired"), "{}", r.body);
+    let starts = args_of(&wa).len();
+    let r = restarted("j-1").await;
+    assert_eq!(r.code, 200, "reason: seat_closed_after_expiry {}", r.body);
+    let j1 = r.json["session_id"].as_str().unwrap().to_owned();
+    let a = started(&wa, starts + 1, "not_started_after_expiry").await;
+    assert!(
+        safe_start(a.last().unwrap()),
+        "reason: started_raised_after_expiry {:?}",
+        a.last()
+    );
     assert_eq!(
         mode_of(&d, &seat).await,
         "safe",
@@ -399,22 +435,38 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         r.body
     );
     assert_eq!(r.json["log"][0]["action"], "pending_dropped", "{}", r.body);
-    assert_eq!(args_of(&wa).len(), starts, "reason: stale_raise_started");
-    let r = post(restart("j-2")).await;
-    assert_eq!(r.code, 200, "reason: not_started_after_drop {}", r.body);
-    let args = started(&wa, starts + 1, "not_started_after_drop").await;
+    let expired = events("seat.perm.pending_expired").await;
+    assert_eq!(expired.len(), 1, "{expired:?}");
+    assert_eq!(expired[0]["put_back"], true, "{expired:?}");
+    assert!(events("seat.perm.rolled_back_conflict").await.is_empty());
+
+    // (j2) afb95 R2 (i): the mode moved meanwhile (the way back does not match): never left
+    // raised — dropped, the lowest, rolled_back_conflict said, started at the lowest
+    let r = post(json!({"type": "session_stop", "session_id": j1})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let dgrs =
+        aibd::perm_switch::effective("dgrs", &aibd::perm_tpl::Items::from_keys(&["net"])).json();
+    left("dgrs", dgrs, old, "work");
+    let starts = args_of(&wa).len();
+    let r = restarted("j-2").await;
+    assert_eq!(r.code, 200, "reason: seat_closed_after_conflict {}", r.body);
+    let a = started(&wa, starts + 1, "not_started_after_conflict").await;
+    assert!(
+        safe_start(a.last().unwrap()),
+        "reason: started_raised_after_conflict {:?}",
+        a.last()
+    );
     assert_eq!(
-        r.json["seat_id"],
-        seat,
-        "reason: other_seat {:?}",
-        args.last()
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: left_raised_after_conflict"
     );
     let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
-    assert_eq!(
-        r.json["now"]["base"], "safe",
-        "reason: raised_later {}",
-        r.body
-    );
+    assert_eq!(r.json["now"]["base"], "safe", "{}", r.body);
+    assert!(r.json["pending"].is_null(), "{}", r.body);
+    let c = events("seat.perm.rolled_back_conflict").await;
+    assert_eq!(c.len(), 1, "reason: conflict_unsaid {c:?}");
+    assert_eq!(c[0]["written"], true, "{c:?}");
 
     // (k) afb95 R2: a raise whose restart fails is taken back at once, the mode too; no later
     // start applies it

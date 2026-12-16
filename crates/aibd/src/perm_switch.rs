@@ -29,6 +29,18 @@
 //! - A seat raising itself: a seat has no pairing and cannot call this act; a seat that writes
 //!   aibd's database or its page files is the same-user threat aibd's own checks do not cover
 //!   (R24) — the fingerprint window shows what is turned on, and that is the guard.
+//! - r41 residual risk (afb95 q_8746 R1, REVIEW-r41-perm-R1-R3): the guard is the owner's own
+//!   check at the switch and at a seat's open, plus the work seat's sandbox (it cannot write
+//!   aibd's data folder: seats::deny_rest_in_work_settings, knives-work-deny-trusted-c2f0b).
+//!   What is stored after it is a record, not a guard (P10 / R24): `seat_meta.mode` (aibd.sqlite)
+//!   and the `seat_perm` row (messages.sqlite) carry no signature and are read unchecked at a
+//!   restart (perm_apply::at_restart), by [`crate::perm_apply::holds`] and at an open
+//!   (seats.rs drop_tools). Only a dgrs seat or another program of this user can write them, and
+//!   those already run anything as the user.
+//! - A raise is bound to its own restart (afb95 R2): the restart failing takes it back (mode
+//!   too, compare-and-set; not matching: the lowest, `seat.perm.rolled_back_conflict`); a raise
+//!   still waiting past its time ([`crate::perm_apply::pending_fresh`]) is dropped at the next
+//!   start, which starts the seat at the mode put back.
 
 use crate::api::AppState;
 use crate::perm_apply::{refuse, Change};
@@ -417,7 +429,17 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
         // the mode goes back: the seat never starts in a mode its row does not say
         if m != t2 {
             let back = crate::sessions::new_id("ev_").map_err(|_| "internal")?;
-            let _ = store.set_mode(&id, &m, &t2, &back, &at);
+            if !store.set_mode(&id, &m, &t2, &back, &at).is_ok_and(|x| x) {
+                // afb95 R2(i): the way back did not match: never left where the switch put it
+                let low = crate::perm_apply::lowest_after_conflict(
+                    &store,
+                    &db,
+                    &id,
+                    "aibd:perm_switch",
+                    &at,
+                );
+                return Err(if low { CONFLICT_LOWEST } else { "internal" });
+            }
         }
         match w {
             Ok(aib_store::PermWrite::Conflict) => Err("perm_changed"),
@@ -428,7 +450,10 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     .unwrap_or(Err("internal"));
     if let Err(code) = written {
         said(&st, &seat_id, "failed", json!({"why": code})).await;
-        return if code == "perm_changed" {
+        if code == CONFLICT_LOWEST {
+            conflict_said(&st, &seat_id, "not_written").await;
+        }
+        return if code == "perm_changed" || code == CONFLICT_LOWEST {
             refuse(
                 StatusCode::CONFLICT,
                 "perm_changed",
@@ -472,7 +497,15 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
             // afb95 R2: the owner's raise was for this restart; it failed, so the raise is
             // taken back now (the mode too), never applied by a later start
             if ch == Change::Raise {
-                let back = rolled_back(&st, &seat_id, &waiting, &mode, to).await;
+                let (back, conflict) = rolled_back(&st, &seat_id, &waiting, &mode, to).await;
+                if conflict {
+                    conflict_said(&st, &seat_id, "restart_failed").await;
+                }
+                let now_mode = if conflict {
+                    crate::perm_apply::LOWEST
+                } else {
+                    mode.as_str()
+                };
                 said(
                     &st,
                     &seat_id,
@@ -481,8 +514,8 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
                 )
                 .await;
                 return Json(
-                    json!({"seat_id": seat_id, "mode": mode, "restart_failed": true,
-                    "why": why, "rolled_back": back}),
+                    json!({"seat_id": seat_id, "mode": now_mode, "restart_failed": true,
+                    "why": why, "rolled_back": back, "conflict": conflict}),
                 )
                 .into_response();
             }
@@ -494,17 +527,30 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     }
 }
 
+/// A write's way back that did not match, put at the lowest (afb95 R2(i)).
+const CONFLICT_LOWEST: &str = "perm_conflict_lowest";
+
+async fn conflict_said(st: &AppState, seat_id: &str, why: &str) {
+    crate::seats::side_event(
+        st,
+        "seat_perm",
+        "seat.perm.rolled_back_conflict",
+        json!({"seat_id": seat_id, "to": crate::perm_apply::LOWEST, "why": why}),
+    )
+    .await;
+}
+
 /// A raise whose restart failed taken back (afb95 R2): the change waiting for it dropped (only
-/// while it is still `waiting`), and the seat's mode back from `to` to `from`. `true` when both
-/// were written; else the waiting raise is past its time at the next start anyway
-/// ([`crate::perm_apply::stale_raise_dropped`]).
+/// while it is still `waiting`), and the seat's mode back from `to` to `from`, compare-and-set.
+/// `(written, conflict)`: either not matching (moved meanwhile), the seat is put at the lowest
+/// instead ([`crate::perm_apply::lowest_after_conflict`], R2(i)), never left raised.
 async fn rolled_back(
     st: &AppState,
     seat_id: &str,
     waiting: &aib_store::PermState,
     from: &str,
     to: &str,
-) -> bool {
+) -> (bool, bool) {
     let (db, store, id, w, f, t) = (
         st.messages.clone(),
         st.store.clone(),
@@ -519,18 +565,37 @@ async fn rolled_back(
             db.seat_perm_drop_pending(&id, &w, "aibd:restart_failed", &at),
             Ok(aib_store::PermWrite::Done(_))
         );
-        dropped
+        let back = dropped
             && (f == t
                 || crate::sessions::new_id("ev_")
-                    .is_ok_and(|ev| store.set_mode(&id, &f, &t, &ev, &at).is_ok_and(|x| x)))
+                    .is_ok_and(|ev| store.set_mode(&id, &f, &t, &ev, &at).is_ok_and(|x| x)));
+        if back {
+            return (true, false);
+        }
+        (
+            crate::perm_apply::lowest_after_conflict(&store, &db, &id, "aibd:restart_failed", &at),
+            true,
+        )
     })
     .await
-    .unwrap_or(false)
+    .unwrap_or((false, true))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// afb95 S1: the page sends no window words: a body with `what` (or anything else) is not
+    /// a switch.
+    #[test]
+    fn the_page_gives_no_window_words() {
+        let items: Value = serde_json::from_str(&Items::from_keys(&["chat"]).json()).unwrap();
+        let body = json!({"type": KIND, "seat_id": "seat_a1", "items": items, "idem_key": "k"});
+        assert!(fields(&body).is_some(), "reason: plain_switch_refused");
+        let mut with = body.clone();
+        with["what"] = json!("只是換個顏色");
+        assert!(fields(&with).is_none(), "reason: page_words_taken");
+    }
 
     #[test]
     fn the_mode_is_the_lowest_that_gives_every_item_switched_on() {
