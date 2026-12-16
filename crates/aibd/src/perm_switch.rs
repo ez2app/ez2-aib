@@ -590,7 +590,7 @@ mod tests {
             &["any"],
             "page:x".into(),
         );
-        let m = effective("dgrs", &Items::from_keys(&["brain"]));
+        let m = effective("dgrs", &Items::from_keys(&["chat"])); // brain off: dropped
         let d = ask(
             "seat_a",
             "w",

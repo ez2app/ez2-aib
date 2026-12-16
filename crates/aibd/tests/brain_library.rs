@@ -10,7 +10,7 @@
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
-use harness::{data_path, seat_dir, Daemon};
+use harness::{data_path, Daemon};
 use serde_json::{json, Value};
 
 /// The library at `<dir>/home/Ez2/Vault`, found as this aibd's default: HOME is set to that
@@ -65,8 +65,8 @@ async fn library_brains_are_listed_preselected_by_the_1x_card_and_bound_at_open(
     card("b1.json", "mnnftg", "core.site_ops", 4);
     std::env::set_var("EZ2_AIB_HOME", &ez);
 
-    let wd = seat_dir(dir.path(), "a");
     let mut d = Daemon::start(dir.path()).await;
+    let cred = d.page(true).await;
 
     // listed from the index (the archived one left out), said where from
     let r = d.call("GET", "/api/v1/brains", None, None).await;
@@ -134,11 +134,12 @@ async fn library_brains_are_listed_preselected_by_the_1x_card_and_bound_at_open(
         p.body
     );
 
-    // opened with the library brain: bound to it
-    let body = json!({"persona_uid": "un0eba", "provider": "claude", "mode": "safe",
-        "cwd": wd.to_str().unwrap(), "brain": alpha});
+    // opened from the page with the library brain: bound to it (a brain is the page's open
+    // field; POST /seats/open takes none)
+    let body = json!({"type": "seat_open", "persona_uid": "un0eba", "provider": "claude",
+        "mode": "safe", "brain": alpha, "idem_key": "lib-1"});
     let r = d
-        .call("POST", "/api/v1/seats/open", None, Some(&body.to_string()))
+        .call("POST", "/api/v1/act", Some(&cred), Some(&body.to_string()))
         .await;
     assert_eq!(r.code, 201, "reason: library_brain_refused {}", r.body);
     let seat = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
@@ -155,11 +156,16 @@ async fn library_brains_are_listed_preselected_by_the_1x_card_and_bound_at_open(
         Ok("fld_g/fld_a")
     );
     // a uid no brain has is refused at open
-    let body = json!({"persona_uid": "un0eba", "provider": "claude", "mode": "safe",
-        "cwd": seat_dir(dir.path(), "b").to_str().unwrap(), "brain": "brk_00000000"});
+    let body = json!({"type": "seat_open", "persona_uid": "un0eba", "provider": "claude",
+        "mode": "safe", "brain": "brk_00000000", "idem_key": "lib-2"});
     let r = d
-        .call("POST", "/api/v1/seats/open", None, Some(&body.to_string()))
+        .call("POST", "/api/v1/act", Some(&cred), Some(&body.to_string()))
         .await;
-    assert_ne!(r.code, 201, "reason: unknown_brain_opened {}", r.body);
+    assert_eq!(r.code, 400, "reason: unknown_brain_opened {}", r.body);
+    assert_eq!(
+        r.json["reason"], "brain",
+        "reason: unknown_brain_opened {}",
+        r.body
+    );
     d.shutdown().await;
 }

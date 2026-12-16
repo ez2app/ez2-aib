@@ -68,6 +68,19 @@ fn args_of(cwd: &std::path::Path) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// The seat's starts once there are `n`, each a whole line: the open (and a restart) answers
+/// before the fake provider has written its argv.
+async fn started(cwd: &std::path::Path, n: usize, reason: &str) -> Vec<Vec<String>> {
+    for _ in 0..750 {
+        let t = std::fs::read_to_string(cwd.join("fake-provider-args.log")).unwrap_or_default();
+        if t.ends_with('\n') && t.lines().count() >= n {
+            return args_of(cwd);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("reason: {reason}");
+}
+
 async fn mode_of(d: &Daemon, seat: &str) -> String {
     let r = d.call("GET", "/api/v1/seats?all=1", None, None).await;
     r.json["seats"]
@@ -94,7 +107,7 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     let cred = d.page(true).await;
     let (seat, _sid) = d.open("safe", &wa).await;
     // claude kept the seat's conversation: a restart resumes it
-    let first = args_of(&wa);
+    let first = started(&wa, 1, "never_started").await;
     let conv = first[0]
         .iter()
         .position(|w| w == "--session-id")
@@ -219,7 +232,7 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         r.body
     );
     assert_eq!(mode_of(&d, &seat).await, "work", "reason: mode_not_written");
-    let args = args_of(&wa);
+    let args = started(&wa, starts + 1, "not_restarted").await;
     assert_eq!(args.len(), starts + 1, "reason: not_restarted");
     let last = args.last().unwrap();
     let at = last.iter().position(|w| w == "--resume");
@@ -256,7 +269,7 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         "reason: lower_not_written"
     );
     assert_eq!(
-        args_of(&wa).len(),
+        started(&wa, starts + 1, "lower_not_restarted").await.len(),
         starts + 1,
         "reason: lower_not_restarted"
     );
