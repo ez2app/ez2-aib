@@ -206,3 +206,68 @@ async fn a_user_page_neither_reads_nor_writes_a_note() {
     assert_eq!(r.code, 200, "{}", r.body);
     d.shutdown().await;
 }
+
+/// 9ad07 12-16 (Andy 「還有什麼沒修的全修」): a seat whose program ended by itself reads
+/// `stopped`, not `running`, though the session's state may be `stop_unconfirmed` (macOS: a
+/// process of its coalition could not be read); a running one reads `running`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seat_whose_program_ended_by_itself_reads_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let cwd = seat_dir(dir.path(), "seat");
+    let (seat, first) = d.open("safe", &cwd).await;
+    let cred = d.page(true).await;
+    let presence = |r: &harness::Reply| -> serde_json::Value {
+        r.json["contacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["key"] == format!("seat:{seat}").as_str())
+            .map(|c| c["presence"].clone())
+            .unwrap_or_default()
+    };
+    let r = d.call("GET", "/api/v1/contacts", Some(&cred), None).await;
+    assert_eq!(
+        presence(&r),
+        "running",
+        "reason: open_not_running {}",
+        r.body
+    );
+    let r = d
+        .call("DELETE", &format!("/api/v1/sessions/{first}"), None, None)
+        .await;
+    assert!(r.code < 300, "{} {}", r.code, r.body);
+    // started again, its program ends at once by itself
+    std::fs::write(cwd.join("fake-exit-1"), "stderr:Error: it ends.").unwrap();
+    let body = serde_json::json!({"type": "seat_restart", "seat_id": seat, "idem_key": "ends"});
+    let r = d
+        .call("POST", "/api/v1/act", Some(&cred), Some(&body.to_string()))
+        .await;
+    assert_eq!(r.code, 200, "reason: not_restarted {}", r.body);
+    let sid = r.json["session_id"].as_str().unwrap().to_owned();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let s = loop {
+        let r = d
+            .call("GET", &format!("/api/v1/sessions/{sid}"), None, None)
+            .await;
+        if r.json["ended_at"].is_string() {
+            break r.json;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "reason: never_ended {}",
+            r.body
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    eprintln!("ENDED state={} ended_by={}", s["state"], s["ended_by"]);
+    let r = d.call("GET", "/api/v1/contacts", Some(&cred), None).await;
+    assert_eq!(
+        presence(&r),
+        "stopped",
+        "reason: ended_reads_{} {}",
+        s["state"],
+        r.body
+    );
+    d.shutdown().await;
+}
