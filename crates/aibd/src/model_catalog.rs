@@ -118,8 +118,10 @@ pub fn add_to(v: &mut Value, seen: &crate::model_seen::Seen) {
         let marks: Vec<bool> = models
             .iter()
             .map(|m| {
+                // an alias is the newest of its family once a seat said which that is; before,
+                // nothing is said (9ad07 12-16: no 「最新」 with no number)
                 if m["alias"].is_string() {
-                    return true;
+                    return m["model_id"].is_string();
                 }
                 let id = m["id"].as_str().unwrap_or("");
                 let mine = version_of(id);
@@ -220,6 +222,7 @@ mod tests {
         assert_eq!(m[0]["version_label"], "Fable 5.2");
         assert_eq!(m[0]["latest"], true);
         assert_eq!(m[1]["model_id"], Value::Null);
+        assert_eq!(m[1]["latest"], false, "reason: latest_with_no_number");
         assert_eq!(m[1]["version_label"], Value::Null);
         assert_eq!(p["default_resolves"]["model"], "fable");
         assert_eq!(p["default_resolves"]["model_id"], "claude-fable-5-2");

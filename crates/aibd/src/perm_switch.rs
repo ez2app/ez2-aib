@@ -108,12 +108,23 @@ pub fn change(from: &str, old: &Items, to: &str, new: &Items) -> Change {
     }
 }
 
-/// The window's line: from which mode to which, every item turned on (last: owner_ok keeps
-/// the end of a long line), restart said.
-pub fn window_line(from: &str, to: &str, raised: &[&str]) -> String {
+/// The seat's five-character code (`seat_18992d04…` → `18992`).
+pub fn seat_code(seat_id: &str) -> String {
+    seat_id
+        .strip_prefix("seat_")
+        .unwrap_or(seat_id)
+        .chars()
+        .take(5)
+        .collect()
+}
+
+/// The window's line: which seat (its persona's name and code), from which mode to which,
+/// every item turned on, restart said. Never cut (afb95 2): longer than the window shows whole
+/// ([`crate::owner_ok::RESOURCE_MAX`]) is refused before anyone is asked.
+pub fn window_line(who: &str, from: &str, to: &str, raised: &[&str]) -> String {
     let word = |k: &str| ITEMS.iter().find(|(x, _)| *x == k).map_or("?", |(_, w)| *w);
     let mut s = format!(
-        "權限 {} → {}(重開這一位後生效)",
+        "{who} · 權限 {} → {}(重開這一位後生效)",
         mode_words(from),
         mode_words(to)
     );
@@ -124,9 +135,18 @@ pub fn window_line(from: &str, to: &str, raised: &[&str]) -> String {
     s
 }
 
-/// The owner's ask for a raise.
+/// Whether the window shows `line` whole (afb95 2: refused, never cut).
+pub fn fits(line: &str) -> bool {
+    line.chars().count() <= crate::owner_ok::RESOURCE_MAX
+}
+
+/// The owner's ask for a raise: bound to the seat, both modes, the items and the page's
+/// one-time request id (`idem_key`).
+#[allow(clippy::too_many_arguments)]
 pub fn ask(
     seat: &str,
+    who: &str,
+    request: &str,
     from: &str,
     to: &str,
     new: &Items,
@@ -134,20 +154,29 @@ pub fn ask(
     by: String,
 ) -> crate::owner_ok::Ask {
     let params = serde_json::to_vec(&json!({
-        "seat": seat, "from": from, "to": to, "items": new.json(),
+        "seat": seat, "request": request, "from": from, "to": to, "items": new.json(),
     }))
     .unwrap_or_default();
     crate::owner_ok::Ask {
         category: aib_approve::category::Category::Command,
         operation: OP,
-        resource: window_line(from, to, raised),
+        resource: window_line(who, from, to, raised),
         params,
         by,
     }
 }
 
-/// The body's fields: `(seat_id, items, ticket)`; `Err` when anything is missing, odd or more.
-pub fn fields(body: &Value) -> Option<(String, Items, Option<String>)> {
+/// The requests whose ticket was taken (`seat|idem_key`): sent again, 409 `request_used`
+/// (afb95 2, 9ad07 3b). Kept while aibd runs, as the tickets are.
+fn used() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static U: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    U.get_or_init(Default::default)
+}
+
+/// The body's fields: `(seat_id, items, idem_key, ticket)`; `None` when anything is missing,
+/// odd or more.
+pub fn fields(body: &Value) -> Option<(String, Items, String, Option<String>)> {
     let o = body.as_object()?;
     if !o.keys().all(|k| {
         matches!(
@@ -163,11 +192,16 @@ pub fn fields(body: &Value) -> Option<(String, Items, Option<String>)> {
         .filter(|s| aib_store::ranks::key_ok(s))?
         .to_owned();
     let items = Items::parse(o.get("items")?)?;
+    let idem = o
+        .get("idem_key")?
+        .as_str()
+        .filter(|k| (1..=128).contains(&k.len()))?
+        .to_owned();
     let ticket = match o.get("ticket") {
         None => None,
         Some(t) => Some(t.as_str()?.to_owned()),
     };
-    Some((seat, items, ticket))
+    Some((seat, items, idem, ticket))
 }
 
 async fn said(st: &AppState, seat_id: &str, state: &str, more: Value) {
@@ -183,11 +217,11 @@ async fn said(st: &AppState, seat_id: &str, state: &str, more: Value) {
 /// `seat_perm_set`: the caller ([`crate::seat_input`]) refused a user folder page and a
 /// carried pairing; `by` is `page:<pairing>`.
 pub async fn act(st: AppState, body: Value, by: String) -> Response {
-    let Some((seat_id, asked, ticket)) = fields(&body) else {
+    let Some((seat_id, asked, idem, ticket)) = fields(&body) else {
         return refuse(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "body must be {type, seat_id, items (all eleven, each true or false), ticket?, idem_key?}",
+            "body must be {type, seat_id, items (all eleven, each true or false), idem_key, ticket?}",
         );
     };
     let Some(to) = base_for(&asked) else {
@@ -250,13 +284,45 @@ pub async fn act(st: AppState, body: Value, by: String) -> Response {
     }
     if ch == Change::Raise {
         let raised = turned_on(&now, &new);
-        let a = ask(&seat_id, &from, to, &new, &raised, by.clone());
+        let (store, id) = (st.store.clone(), seat_id.clone());
+        let uid = tokio::task::spawn_blocking(move || store.seat_meta(&id))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+            .and_then(|m| m.persona_uid);
+        let name = match uid {
+            Some(u) => crate::seats::persona_name_or_uid(&st, &u).await,
+            None => "?".to_owned(),
+        };
+        let who = format!("{name} @{}", seat_code(&seat_id));
+        let a = ask(&seat_id, &who, &idem, &from, to, &new, &raised, by.clone());
+        if !fits(&a.resource) {
+            return refuse(
+                StatusCode::CONFLICT,
+                "window_too_long",
+                "the window could not say all of it; nothing asked, nothing switched",
+            );
+        }
+        let key = format!("{seat_id}|{idem}");
         let Some(t) = ticket else {
             return crate::repos::asked(&a);
         };
+        if used()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&key)
+        {
+            return refuse(
+                StatusCode::CONFLICT,
+                "request_used",
+                "this request was already switched with its ticket",
+            );
+        }
         if !crate::owner_ok::approved_for(&t, &a) {
             return crate::repos::not_approved();
         }
+        used().lock().unwrap_or_else(|e| e.into_inner()).insert(key);
     }
     let action = if ch == Change::Raise {
         "switch_raise"
@@ -469,24 +535,77 @@ mod tests {
 
     #[test]
     fn the_window_names_both_modes_and_every_item_turned_on() {
-        let l = window_line("work", "dgrs", &["any", "net"]);
+        let l = window_line("架構師 @18992", "work", "dgrs", &["any", "net"]);
+        assert!(l.starts_with("架構師 @18992 · "), "{l}");
         assert!(l.contains("沙盒開發 → 完全權限"), "{l}");
         assert!(l.ends_with("這次多開 資料夾外、外網"), "{l}");
-        assert!(!window_line("work", "safe", &[]).contains("多開"));
+        assert!(!window_line("x @1", "work", "safe", &[]).contains("多開"));
+        assert_eq!(seat_code("seat_18992d04ac0c7e89"), "18992");
+        // longer than the window shows whole: refused, never cut
+        let max = crate::owner_ok::RESOURCE_MAX;
+        assert!(fits(&"字".repeat(max)));
+        assert!(!fits(&"字".repeat(max + 1)), "reason: long_window_taken");
     }
 
     #[test]
     fn a_ticket_is_bound_to_the_seat_both_modes_and_the_items() {
         let n = Items::from_keys(gives_now("dgrs"));
-        let a = ask("seat_a", "work", "dgrs", &n, &["any"], "page:x".into());
-        let b = ask("seat_b", "work", "dgrs", &n, &["any"], "page:x".into());
-        let c = ask("seat_a", "safe", "dgrs", &n, &["any"], "page:x".into());
+        let a = ask(
+            "seat_a",
+            "w",
+            "r1",
+            "work",
+            "dgrs",
+            &n,
+            &["any"],
+            "page:x".into(),
+        );
+        let b = ask(
+            "seat_b",
+            "w",
+            "r1",
+            "work",
+            "dgrs",
+            &n,
+            &["any"],
+            "page:x".into(),
+        );
+        let c = ask(
+            "seat_a",
+            "w",
+            "r1",
+            "safe",
+            "dgrs",
+            &n,
+            &["any"],
+            "page:x".into(),
+        );
+        let r = ask(
+            "seat_a",
+            "w",
+            "r2",
+            "work",
+            "dgrs",
+            &n,
+            &["any"],
+            "page:x".into(),
+        );
         let m = effective("dgrs", &Items::from_keys(&["brain"]));
-        let d = ask("seat_a", "work", "dgrs", &m, &["any"], "page:x".into());
+        let d = ask(
+            "seat_a",
+            "w",
+            "r1",
+            "work",
+            "dgrs",
+            &m,
+            &["any"],
+            "page:x".into(),
+        );
         assert_eq!(a.operation, OP);
         assert_ne!(a.params, b.params, "reason: another_seat_same_ticket");
         assert_ne!(a.params, c.params, "reason: another_from_same_ticket");
         assert_ne!(a.params, d.params, "reason: other_items_same_ticket");
+        assert_ne!(a.params, r.params, "reason: other_request_same_ticket");
     }
 
     #[test]
@@ -501,6 +620,9 @@ mod tests {
         let ok =
             json!({"type": KIND, "seat_id": "seat_a", "items": all(&["chat"]), "idem_key": "k"});
         assert!(fields(&ok).is_some());
+        let mut no_key = ok.clone();
+        no_key.as_object_mut().expect("body").remove("idem_key");
+        assert!(fields(&no_key).is_none(), "reason: no_request_id_taken");
         let mut more = ok.clone();
         more["base"] = json!("dgrs");
         assert!(fields(&more).is_none(), "reason: page_base_taken");

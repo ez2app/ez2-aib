@@ -1105,7 +1105,9 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         // r41 perm.switch (9ad07 12-16): a seat's permission switches, the built-in page in this
         // pairing only; a raise asks the owner, either way the seat restarts into its conversation
         Some(crate::perm_switch::KIND) => {
-            if page.carried || held_as_user_page(&page).await {
+            // afb95 1: the owner's own page only — confirmed, not carried, not a preview token,
+            // not a user folder page
+            if !page.confirmed || page.preview || page.carried || held_as_user_page(&page).await {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",

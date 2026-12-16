@@ -18,11 +18,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Says yes to every window, and counts them.
-struct Yes(Arc<AtomicUsize>);
+/// Says yes to every window, counts them and keeps what each said.
+struct Yes(Arc<AtomicUsize>, Arc<std::sync::Mutex<Vec<String>>>);
 
 impl aibd::touch::Presence for Yes {
-    fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+    fn ask(&self, reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+        self.1.lock().unwrap().push(reason.to_owned());
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -82,7 +83,8 @@ async fn mode_of(d: &Daemon, seat: &str) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_its_conversation() {
     let n = Arc::new(AtomicUsize::new(0));
-    aibd::owner_ok::set_presence(Arc::new(Yes(n.clone())), Arc::new(Open));
+    let words = Arc::new(std::sync::Mutex::new(Vec::new()));
+    aibd::owner_ok::set_presence(Arc::new(Yes(n.clone(), words.clone())), Arc::new(Open));
     aibd::seat_input::set_dgrs_input(false);
     let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
     let claude = dir.path().join("claude-config");
@@ -103,8 +105,9 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     std::fs::write(kept.join(format!("{conv}.jsonl")), "{}\n").unwrap();
 
     let set = |on: &[&str], t: Option<&str>| {
+        // one request id for each set asked (a ticket is bound to it)
         let mut v = json!({"type": "seat_perm_set", "seat_id": seat, "items": items(on),
-                           "idem_key": "k"});
+                           "idem_key": format!("k-{}", on.join("-"))});
         if let Some(t) = t {
             v["ticket"] = json!(t);
         }
@@ -145,6 +148,21 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         "safe",
         "reason: raise_written_unasked"
     );
+    // the window said which seat and from which mode to which, whole
+    let said = words.lock().unwrap()[0].clone();
+    let code: String = seat.trim_start_matches("seat_").chars().take(5).collect();
+    assert!(
+        said.contains(&format!("@{code}")),
+        "reason: seat_not_in_window {said}"
+    );
+    assert!(
+        said.contains("討論研究 → 沙盒開發"),
+        "reason: modes_not_in_window {said}"
+    );
+    assert!(
+        said.contains("這次多開"),
+        "reason: items_not_in_window {said}"
+    );
 
     // (d) the ticket the owner gave for another set (the brain on too): not approved
     let r = post(set(&["chat", "code", "brain"], None)).await;
@@ -172,6 +190,22 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         .await;
     assert_eq!(r.code, 403, "reason: user_page_switched {}", r.body);
     assert!(r.body.contains("page_only"), "{}", r.body);
+    // a page not confirmed changes nothing either
+    let unconfirmed = d.page(false).await;
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&unconfirmed),
+            Some(&set(&["chat", "code"], Some(&mine)).to_string()),
+        )
+        .await;
+    assert_eq!(r.code, 403, "reason: unconfirmed_page_switched {}", r.body);
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: unconfirmed_page_wrote"
+    );
 
     // (f) its own ticket: the mode written, the seat started again in its conversation
     let starts = args_of(&wa).len();
@@ -229,7 +263,8 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
 
     // (i) the used ticket again: not taken
     let r = post(set(&["chat", "code"], Some(&mine))).await;
-    assert_eq!(r.code, 403, "reason: used_ticket_taken {}", r.body);
+    assert_eq!(r.code, 409, "reason: used_ticket_taken {}", r.body);
+    assert!(r.body.contains("request_used"), "{}", r.body);
     assert_eq!(
         mode_of(&d, &seat).await,
         "safe",

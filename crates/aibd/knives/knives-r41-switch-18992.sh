@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# MC1–MC6, PS1–PS13 (18992 12-16; 9ad07 r41, Andy 選甲): the model catalogue (model_id /
+# MC1–MC7, PS1–PS16 (18992 12-16; 9ad07 r41, Andy 選甲): the model catalogue (model_id /
 # version_label / alias / latest / default_resolves / catalog_as_of) and perm.switch
 # (seat_perm_set: the lowest mode that gives every item, the brain the only item taken away, a
 # raise asks the owner with its own ticket, a mode the page could not open refused first, a user
@@ -42,7 +42,7 @@ ps '    } else if needs_owner_change(from, old, to, new) {' '    } else if needs
 # PS4 the window's items not in words (reason: 這次多開 not said)
 ps '        s.push_str(&format!(";這次多開 {}", r.join("、")));' '        s.push_str(&format!(";多開 {}", r.join("、")));' the_window_names_both_modes_and_every_item_turned_on
 # PS5 the ticket not bound to the mode it goes from (reason: another_from_same_ticket)
-ps '        "seat": seat, "from": from, "to": to, "items": new.json(),' '        "seat": seat, "from": to, "to": to, "items": new.json(),' a_ticket_is_bound_to_the_seat_both_modes_and_the_items
+ps '        "seat": seat, "request": request, "from": from, "to": to, "items": new.json(),' '        "seat": seat, "request": request, "from": to, "to": to, "items": new.json(),' a_ticket_is_bound_to_the_seat_both_modes_and_the_items
 # PS6 a body naming its own mode taken (reason: page_base_taken)
 ps '            "type" | "seat_id" | "items" | "ticket" | "idem_key"' '            "type" | "seat_id" | "items" | "ticket" | "idem_key" | "base"' a_body_with_more_or_less_than_its_fields_is_refused
 # PS7 work opened from the page with no switch (reason: work opened without the dgrs switch)
@@ -53,10 +53,10 @@ sw $'    if ch == Change::Raise {\n        let raised = turned_on(&now, &new);' 
 sw '        && !page_opens(' '        && from.is_empty() && !page_opens('
 # PS10 the mode not written (reason: mode_not_written)
 sw $'        if m != t2 {\n            let ev = crate::sessions::new_id' $'        if m != t2 && m.is_empty() {\n            let ev = crate::sessions::new_id'
-# PS11 a user folder page switches a seat (reason: user_page_switched)
+# PS11 a user folder page switches a seat (reason: user_page_switched; afb95 6 owner page only)
 python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
-  $'        Some(crate::perm_switch::KIND) => {\n            if page.carried || held_as_user_page(&page).await {' \
-  $'        Some(crate::perm_switch::KIND) => {\n            if page.carried && held_as_user_page(&page).await {' \
+  '            if !page.confirmed || page.preview || page.carried || held_as_user_page(&page).await {' \
+  '            if !page.confirmed || page.preview || page.carried || (held_as_user_page(&page).await && page.preview) {' \
   --expect-fail a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_its_conversation \
   -- cargo test -p aibd --locked --test perm_switch a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_its_conversation
 # PS12 the switch's window not wired (reason: raise_not_asked)
@@ -71,3 +71,9 @@ python3 -I scripts/knife.py crates/aib-store/src/seat_meta.rs \
   'WHERE seat_id = ?1 AND (mode = ?3 OR 1 = 1)' \
   --expect-fail a_seats_mode_is_changed_only_from_the_mode_it_has \
   -- cargo test -p aib-store --locked --test seat_meta a_seats_mode_is_changed_only_from_the_mode_it_has
+# PS14 a lowering asks the owner (reason: lowering made a raise; afb95 6 both ways)
+ps '    } else if needs_owner_change(from, old, to, new) {' '    } else if needs_owner_change(from, old, to, new) || to == "safe" {' up_a_mode_or_an_item_on_is_a_raise_and_down_is_not
+# PS15 a long window taken and cut (reason: long_window_taken)
+ps '    line.chars().count() <= crate::owner_ok::RESOURCE_MAX' '    line.chars().count() <= crate::owner_ok::RESOURCE_MAX + 1' the_window_names_both_modes_and_every_item_turned_on
+# PS16 a used ticket's request taken again (reason: used_ticket_taken 409)
+sw $'        if used()\n            .lock()\n            .unwrap_or_else(|e| e.into_inner())\n            .contains(&key)\n        {' $'        if used()\n            .lock()\n            .unwrap_or_else(|e| e.into_inner())\n            .contains(&key)\n            && key.is_empty()\n        {'
