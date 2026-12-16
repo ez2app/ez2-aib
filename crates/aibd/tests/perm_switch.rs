@@ -81,6 +81,19 @@ async fn started(cwd: &std::path::Path, n: usize, reason: &str) -> Vec<Vec<Strin
     panic!("reason: {reason}");
 }
 
+/// The two newest actions of a `seat_perm_log` answer (it lists newest first).
+fn last_two(log: &Value) -> Vec<String> {
+    log["log"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .take(2)
+                .map(|l| l["action"].as_str().unwrap_or("").to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 async fn mode_of(d: &Daemon, seat: &str) -> String {
     let r = d.call("GET", "/api/v1/seats?all=1", None, None).await;
     r.json["seats"]
@@ -248,6 +261,13 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         r.body
     );
     assert!(r.json["pending"].is_null(), "{}", r.body);
+    // the log, newest first: approved and waiting, then in effect at the restart (9ad07 12-17)
+    assert_eq!(
+        last_two(&r.json),
+        ["restart_applied", "raise_pending"],
+        "reason: raise_not_logged {}",
+        r.body
+    );
 
     // (g) the same set again: unchanged, nobody asked, nothing restarted
     let asked = n.load(Ordering::SeqCst);
@@ -272,6 +292,14 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
         started(&wa, starts + 1, "lower_not_restarted").await.len(),
         starts + 1,
         "reason: lower_not_restarted"
+    );
+
+    let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
+    assert_eq!(
+        last_two(&r.json),
+        ["restart_applied", "lower"],
+        "reason: lower_not_logged {}",
+        r.body
     );
 
     // (i) the used ticket again: not taken
