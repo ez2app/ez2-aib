@@ -13701,13 +13701,15 @@ lateChecks.push((async () => {
       && /\n\.box\.r40stopw\{/.test(r('r40-extra.css')), 'reason: r40_stop_dark_words');
     // 18992 12-16:act 回 403 pair_carried ⇒ 問 pair/status;能就地確認就放「按指紋確認」,按了送 pair/reconfirm(aibd 給的 reconfirm_act),成功後同一個 act 再送一次;不能 ⇒ 請重新配對
     lateChecks.push((async () => {
-      const run = async (canRc, press) => {
+      // aibd 真的回的樣子(seat_input.rs refuse_carried):再啟動 = carried_pair_read_and_safe_only + reconfirm_act seat_restart
+      const REAL = { code: 'carried_pair_read_and_safe_only', reconfirm_act: 'seat_restart', message: 'a pairing carried over an update opens no seat; pair again' };
+      const run = async (canRc, press, b403) => {
         const calls = [], L = [], over = { innerHTML: '', querySelector: (q) => (/r40rct/.test(q) && over.innerHTML.includes('r40rct') ? {} : over.innerHTML.includes('data-r40v') && /data-r40v/.test(q) ? { focus() {}, textContent: '' } : null) };
         let acts = 0;
         const sb = { sessionStorage: { getItem: () => 't' }, navigator: { userAgent: 'Mac' }, setTimeout, Promise, Date, JSON, Object, String, Array, Math, Number, encodeURIComponent,
           document: { addEventListener: (k, fn) => { if (k === 'click') L.push(fn); }, getElementById: () => over },
           fetch: async (p, o) => { calls.push((o && o.method) + ' ' + p + (o && o.body ? ' ' + o.body : '')); const J = (st, j) => ({ ok: st < 300, status: st, json: async () => { if (st === 204) throw new Error('no body'); return j; } });
-            if (p === '/api/v1/act') return ++acts === 1 ? J(403, { code: 'pair_carried', reconfirm_act: 'type_work', message: 'm' }) : J(200, { seat_id: 'seat_a', session_id: 's_new' });
+            if (p === '/api/v1/act') return ++acts === 1 ? J(403, b403 || REAL) : J(200, { seat_id: 'seat_a', session_id: 's_new' });
             if (p === '/api/v1/pair/status') return J(200, { carried: true, reconfirm: canRc });
             if (p === '/api/v1/pair/reconfirm') return J(204, null); return J(404, {}); } };
         sb.window = sb; vm.createContext(sb); vm.runInContext(r('r40-owner.js'), sb);
@@ -13718,15 +13720,18 @@ lateChecks.push((async () => {
         let out; try { out = await Promise.race([p, new Promise((ok) => setTimeout(() => ok({ hang: true }), 300))]); } catch (e) { out = { err: e.code, said: sb.r40owner.said(e) }; }
         return { calls, shown, out };
       };
-      const a = await run(true, 'rcgo'), b = await run(false), c = await run(true, 'rcno');
-      ok(a.shown.includes('aibd 剛換過版') && a.shown.includes('按指紋重新確認一次,才能再啟動 甲(aaaaa)') && a.calls.length === 4 && a.calls[2] === 'POST /api/v1/pair/reconfirm {"act":"type_work","seat_id":"seat_a"}' && a.calls[3].startsWith('POST /api/v1/act') && a.out.session_id === 's_new'
-        && b.out.err === 'pair_carried' && !b.shown.includes('rcgo') && /請重新配對/.test(b.out.said) && b.calls.length === 2 && c.out.err === 'finger_cancel' && !c.calls.some((x) => x.includes('reconfirm')), 'reason: r40_pair_carried ' + JSON.stringify([a.calls, a.out, b.out, c.out]));
+      const a = await run(true, 'rcgo'), b = await run(false), c = await run(true, 'rcno'),
+        d = await run(true, 'rcgo', { code: 'carried_pair_safe_seats_only', reconfirm_act: 'type_work', message: 'm' }), f = await run(true, 'rcgo', { code: 'pair_carried' }), g = await run(true, 'rcgo', { code: 'dgrs_needs_switch', message: 'm' });
+      ok(a.shown.includes('aibd 剛換過版') && a.shown.includes('按指紋重新確認一次,才能再啟動 甲(aaaaa)') && a.calls.length === 4 && a.calls[2] === 'POST /api/v1/pair/reconfirm {"act":"seat_restart","seat_id":"seat_a"}' && a.calls[3].startsWith('POST /api/v1/act') && a.out.session_id === 's_new'
+        && b.out.err === 'pair_carried' && !b.shown.includes('rcgo') && /請重新配對/.test(b.out.said) && b.calls.length === 2 && c.out.err === 'finger_cancel' && !c.calls.some((x) => x.includes('reconfirm'))
+        && d.calls[2] === 'POST /api/v1/pair/reconfirm {"act":"type_work","seat_id":"seat_a"}' && d.out.session_id === 's_new' && f.calls[2] === 'POST /api/v1/pair/reconfirm {"act":"seat_restart","seat_id":"seat_a"}' && f.out.session_id === 's_new'
+        && g.out.err === 'dgrs_needs_switch' && g.calls.length === 1 && !g.shown.includes('rcgo'), 'reason: r40_pair_carried ' + JSON.stringify([a.calls, a.out, b.out, c.out, d.calls, f.calls, g.out]));
       // 一次開好幾位 AI(r40-data 的 seat_open 也走這條):兩個 act 同時被擋 ⇒ 只問一次、只送一次 reconfirm,兩個都再送成功
       { const calls = [], L = [], over = { innerHTML: '', querySelector: () => ({ focus() {} }) }; const seen = {};
         const sb = { sessionStorage: { getItem: () => 't' }, navigator: { userAgent: 'Mac' }, setTimeout, Promise, Date, JSON, Object, String, Array, Math, Number, encodeURIComponent,
           document: { addEventListener: (k, fn) => { if (k === 'click') L.push(fn); }, getElementById: () => over },
           fetch: async (p, o) => { calls.push(p); const J = (st, j) => ({ ok: st < 300, status: st, json: async () => j || {} });
-            if (p === '/api/v1/act') { const k = JSON.parse(o.body).idem_key; return (seen[k] = (seen[k] || 0) + 1) === 1 ? J(403, { code: 'pair_carried', reconfirm_act: 'seat_open' }) : J(200, { seat_id: 'seat_' + k }); }
+            if (p === '/api/v1/act') { const k = JSON.parse(o.body).idem_key; return (seen[k] = (seen[k] || 0) + 1) === 1 ? J(403, { code: 'carried_pair_read_and_safe_only', reconfirm_act: 'seat_open', message: 'a pairing carried over an update opens no seat; pair again' }) : J(200, { seat_id: 'seat_' + k }); }
             if (p === '/api/v1/pair/status') return J(200, { carried: true, reconfirm: true }); if (p === '/api/v1/pair/reconfirm') return J(204); return J(404); } };
         sb.window = sb; vm.createContext(sb); vm.runInContext(r('r40-owner.js'), sb);
         const ps = ['k1', 'k2'].map((k) => sb.r40owner.act('seat_open', { idem_key: k }, '開 AI')); ps.forEach((p) => p.catch(() => {}));
@@ -13735,8 +13740,8 @@ lateChecks.push((async () => {
         const out = await Promise.race([Promise.all(ps), new Promise((ok) => setTimeout(() => ok('hang'), 300))]);
         const rd = r('r40-data.js');
         ok(Array.isArray(out) && out.map((x) => x.seat_id).join() === 'seat_k1,seat_k2' && calls.filter((p) => p === '/api/v1/pair/reconfirm').length === 1
-          && rd.includes("if (c === 'pair_carried' && !again && window.r40owner && typeof window.r40owner._carried === 'function') { await window.r40owner._carried(b.type, b, ACT_WHAT[b.type] || '做這件事', j.reconfirm_act); return act(b, true); }")
-          && rd.includes("pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開'"), 'reason: r40_pair_carried_open ' + JSON.stringify([out, calls])); }
+          && rd.includes("if (!again && window.r40owner && typeof window.r40owner._carried === 'function' && window.r40owner.isCarried(e)) { await window.r40owner._carried(b.type, b, ACT_WHAT[b.type] || '做這件事', j.reconfirm_act); return act(b, true); }")
+          && rd.includes("pair_carried: 'aibd 剛換過版,這一頁要重新配對才能開 AI', carried_pair_read_and_safe_only: 'aibd 剛換過版,這一頁要重新配對才能開 AI', finger_cancel: '你按了取消,沒有開'"), 'reason: r40_pair_carried_open ' + JSON.stringify([out, calls])); }
     })());
     // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格兩席,一席在跑、一席停著 ⇒ 兩席都列;停著的有再啟動(完整席 id),封存的沒有;
     //   卡上「共 N 席」(S38),側欄接 r40-stop 的 seats(S39);r40-stop 讀到 sessions 交給 r40-data 更新使用中(R40_SESS)
