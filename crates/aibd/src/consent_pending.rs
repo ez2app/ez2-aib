@@ -19,8 +19,11 @@
 //!   field is aibd's.
 //! - **Pushed** (9ad07 12-16, so the page does not ask every few seconds): while the owner's page
 //!   holds the event stream open, [`crate::timers::CONSENT_WATCH`] lists the queue's folders
-//!   every [`WATCH_EVERY_S`] s (no file read) and pushes `consent.pending {id}` for a request
-//!   that began waiting and `consent.done {id, how}` for one that stopped. Not stored: no other
+//!   every [`WATCH_EVERY_S`] s (each waiting request read for its sheet's path, the sheet only
+//!   looked at) and pushes `consent.pending {id}` for a request that began waiting, moved from
+//!   `queued` to `deciding` or whose sheet changed in place (afb95 N2-b: the page reads it
+//!   again), and `consent.done {id, how}` for one that stopped. Each notice is pushed only if
+//!   the page's pairing is still the owner's then (afb95 N2-a: revoked ⇒ nothing more). Not stored: no other
 //!   caller reads them (`GET /api/v1/events` never lists them), as `seat.watch`.
 //! - macOS only (the queue's runner is a macOS LaunchAgent); elsewhere the list is empty.
 
@@ -191,32 +194,76 @@ pub async fn pushed_to(c: &Caller) -> bool {
     }
 }
 
-/// The notices from one listing to the next: `consent.pending` for each id new in `now`,
-/// `consent.done` (`how` from `how`) for each id gone from it; ids in order.
-pub fn changes(
-    before: &std::collections::BTreeSet<String>,
-    now: &std::collections::BTreeSet<String>,
-    how: impl Fn(&str) -> String,
-) -> Vec<Value> {
+/// [`pushed_to`] with the pairing as it is now, asked before each notice (afb95 N2-a): a page
+/// whose pairing was revoked, or is no longer a confirmed owner's one, is told nothing more.
+pub async fn still_pushed_to(c: &Caller, pairing: Option<&crate::pairing::Pairing>) -> bool {
+    let Caller::Page(was) = c else {
+        return false;
+    };
+    let Some(now) = pairing.and_then(|p| p.access_digest(was.digest)) else {
+        return false;
+    };
+    // a preview is told by its token, not by the pairing: kept as it was
+    let now = crate::pairing::PageAccess {
+        preview: was.preview,
+        ..now
+    };
+    owner_page(&now, crate::seat_input::held_as_user_page(&now).await)
+}
+
+/// Each request waiting, by id, with what tells a change of it: its stage, its request file's
+/// and its sheet's modified time and size ([`stamp_of`]).
+pub type Stamps = std::collections::BTreeMap<String, String>;
+
+/// The notices from one listing to the next: `consent.pending` for each id new in `now` or whose
+/// stamp changed (afb95 N2-b: moved from `queued` to `deciding`, or its sheet edited in place:
+/// the page reads it again), `consent.done` (`how` from `how`) for each id gone from it; ids in
+/// order.
+pub fn changes(before: &Stamps, now: &Stamps, how: impl Fn(&str) -> String) -> Vec<Value> {
     let mut v: Vec<Value> = now
-        .difference(before)
-        .map(|id| json!({"type": EVENT_PENDING, "payload": {"id": id}}))
+        .iter()
+        .filter(|(id, s)| before.get(*id) != Some(*s))
+        .map(|(id, _)| json!({"type": EVENT_PENDING, "payload": {"id": id}}))
         .collect();
     v.extend(
         before
-            .difference(now)
+            .keys()
+            .filter(|id| !now.contains_key(*id))
             .map(|id| json!({"type": EVENT_DONE, "payload": {"id": id, "how": how(id)}})),
     );
     v
 }
 
-/// The ids waiting now (none off macOS).
-fn ids_here() -> std::collections::BTreeSet<String> {
+/// A request's stamp: `stage|request file|sheet` (each file `mtime.nsec:size`, empty when it
+/// is not there or names no file). The request (at most [`aib_consent::request::MAX_REQ_BYTES`])
+/// is read for the sheet's path; the sheet is only looked at, not read.
+#[cfg(target_os = "macos")]
+fn stamp_of(p: &std::path::Path, stage: &str, home: &std::path::Path) -> String {
+    use std::os::unix::fs::MetadataExt;
+    let st = |m: std::fs::Metadata| format!("{}.{}:{}", m.mtime(), m.mtime_nsec(), m.len());
+    let req = std::fs::symlink_metadata(p).map(st).unwrap_or_default();
+    let sheet = aib_consent::request::read_json(p, aib_consent::request::MAX_REQ_BYTES)
+        .and_then(|r| r.get("argv")?.get(1)?.as_str().map(str::to_owned))
+        .and_then(|a| aib_consent::request::expand_user(&a, home))
+        .and_then(|s| std::fs::metadata(s).ok())
+        .map(st)
+        .unwrap_or_default();
+    format!("{stage}|{req}|{sheet}")
+}
+
+/// The requests waiting now with their stamps (none off macOS).
+fn stamps_here() -> Stamps {
     #[cfg(target_os = "macos")]
-    if let Some((q, _)) = queue_here() {
-        return waiting(&q).into_iter().map(|w| w.2).collect();
+    if let Some((q, home)) = queue_here() {
+        return waiting(&q)
+            .into_iter()
+            .map(|(_, _, rid, stage, p)| {
+                let s = stamp_of(&p, stage, &home);
+                (rid, s)
+            })
+            .collect();
     }
-    std::collections::BTreeSet::new()
+    Stamps::new()
 }
 
 /// How a request stopped waiting ([`EVENT_DONE`]).
@@ -263,6 +310,11 @@ fn listened() -> bool {
     LISTENERS.load(std::sync::atomic::Ordering::SeqCst) > 0
 }
 
+/// How many streams listen now (tests: only the owner's page's stream does).
+pub fn listeners() -> usize {
+    LISTENERS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The listing on [`crate::timers::CONSENT_WATCH`], only while the owner's page listens.
 fn ensure_started() {
     use std::sync::atomic::Ordering;
@@ -273,12 +325,12 @@ fn ensure_started() {
         .name("aibd-consent-watch".into())
         .spawn(|| {
             // the page read the list as it opened: only what changes from here is pushed
-            let mut last = ids_here();
+            let mut last = stamps_here();
             // an operation, begun again at its lifetime while the page still listens
             while listened() {
                 let op = crate::timers::CONSENT_WATCH.begin(None);
                 while listened() && op.tick() {
-                    let now = ids_here();
+                    let now = stamps_here();
                     for n in changes(&last, &now, how_here) {
                         let _ = tx().send(n);
                     }
@@ -296,6 +348,22 @@ fn ensure_started() {
         RUNNING.store(false, Ordering::SeqCst);
         tracing::error!("consent watch: could not start the thread");
     }
+}
+
+/// Who sent a request: a 1.x seat code (as [`aib_consent::request::seat`] reads it) or a 2.0
+/// seat id (`seat_` and 16 lowercase hex: b58db's walk on 062f19bbe, a request from a 2.0 seat
+/// read `null`); anything else none.
+#[cfg(target_os = "macos")]
+pub fn seat_of(v: &Value) -> Option<String> {
+    aib_consent::request::seat(v).or_else(|| {
+        let s = v.as_str()?;
+        let hex = s.strip_prefix("seat_")?;
+        (hex.len() == 16
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .then(|| s.to_owned())
+    })
 }
 
 /// One request as listed.
@@ -316,7 +384,7 @@ fn entry(
         .and_then(Value::as_str)
         .map(request::clean_summary);
     let mut v = json!({"id": rid, "stage": stage, "kind": kind,
-        "seat": request::seat(req.get("seat").unwrap_or(&Value::Null)),
+        "seat": seat_of(req.get("seat").unwrap_or(&Value::Null)),
         "summary": summary, "name": null, "sha256": null, "purpose": null, "hosts": [],
         "lint": null, "rehearsal": null, "text": null, "why": null, "too_long": null});
     match aib_consent::prepare::look(req, home) {
@@ -361,12 +429,16 @@ mod tests {
     /// A new id is told pending, a gone one done with how it went; one still there is not told.
     #[test]
     fn each_request_is_told_once_as_it_comes_and_goes() {
-        let set = |v: &[&str]| -> std::collections::BTreeSet<String> {
-            v.iter().map(|s| (*s).to_owned()).collect()
+        let set = |v: &[(&str, &str)]| -> Stamps {
+            v.iter()
+                .map(|(i, s)| ((*i).to_owned(), (*s).to_owned()))
+                .collect()
         };
-        let got = changes(&set(&["a", "b"]), &set(&["b", "c"]), |id| {
-            format!("how-{id}")
-        });
+        let got = changes(
+            &set(&[("a", "1"), ("b", "1")]),
+            &set(&[("b", "1"), ("c", "1")]),
+            |id| format!("how-{id}"),
+        );
         assert_eq!(
             got,
             vec![
@@ -375,7 +447,34 @@ mod tests {
             ],
             "reason: changes"
         );
-        assert!(changes(&set(&["b"]), &set(&["b"]), |_| String::new()).is_empty());
+        assert!(changes(&set(&[("b", "1")]), &set(&[("b", "1")]), |_| String::new()).is_empty());
+        // afb95 N2-b: the same id moved on or its sheet changed is told again
+        assert_eq!(
+            changes(
+                &set(&[("b", "queued|1|1")]),
+                &set(&[("b", "deciding|1|1")]),
+                |_| String::new()
+            ),
+            vec![json!({"type": EVENT_PENDING, "payload": {"id": "b"}})],
+            "reason: changed_not_told"
+        );
+    }
+
+    /// b58db 12-16 walk: a 2.0 seat id is who sent it, as a 1.x code is.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_request_names_its_seat_by_code_or_by_seat_id() {
+        assert_eq!(seat_of(&json!("c477a")).as_deref(), Some("c477a"));
+        assert_eq!(
+            seat_of(&json!("seat_0123456789abcdef")).as_deref(),
+            Some("seat_0123456789abcdef"),
+            "reason: seat_id_not_read"
+        );
+        assert_eq!(seat_of(&json!("seat_0123456789abcde")), None);
+        assert_eq!(seat_of(&json!("seat_0123456789ABCDEF")), None);
+        assert_eq!(seat_of(&json!("seat_0123456789abcdef0")), None);
+        assert_eq!(seat_of(&json!("x y")), None);
+        assert_eq!(seat_of(&json!(5)), None);
     }
 
     /// Only a confirmed pairing that was not carried over, is no preview and no user folder's

@@ -74,7 +74,7 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     std::fs::write(
         q.join("inbox").join("r6.json"),
         json!({"v": 1, "id": "r6", "t": now, "argv": ["bash", long], "strong": true,
-               "summary": "太長", "seat": "c477a"})
+               "summary": "太長", "seat": "seat_0123456789abcdef"})
         .to_string(),
     )
     .unwrap();
@@ -126,6 +126,13 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
         json!({"env": "ct-900", "receipt": "receipts/r1.json"})
     );
     assert_eq!(r1["summary"], "換主機設定");
+    assert_eq!(r1["seat"], "c477a");
+    // b58db 12-16 walk: a request from a 2.0 seat names it by its seat id
+    assert_eq!(
+        list[3]["seat"], "seat_0123456789abcdef",
+        "reason: seat_id_not_read {}",
+        list[3]
+    );
     assert_eq!(list[1]["why"], "not_sign");
     assert_eq!(list[1]["text"], Value::Null);
     assert_eq!(list[2]["stage"], "deciding");
@@ -160,6 +167,12 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     let mut other = open(addr, &user, types);
     // the listing starts with the stream: give it its first look before the request comes
     let _ = read(&mut owner, "(only waits)", 2000);
+    // only the owner's stream keeps the queue's listing running
+    assert_eq!(
+        aibd::consent_pending::listeners(),
+        1,
+        "reason: other_page_listens"
+    );
     std::fs::write(q.join("inbox").join("r9.json"), sign("r9")).unwrap();
     let got = read(&mut owner, "\"r9\"", 10_000);
     assert!(
@@ -178,6 +191,48 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     assert!(
         !seen.contains("consent."),
         "reason: other_page_pushed {seen}"
+    );
+
+    // afb95 N2-b: the same request moved on, or its sheet edited in place, is told again
+    let edit = pending.join("SIGN-edit-18992-1216.sh");
+    std::fs::write(&edit, SHEET).unwrap();
+    let r11 = json!({"v": 1, "id": "r11", "t": now, "argv": ["bash", edit], "strong": true,
+                     "summary": "改單", "seat": "c477a"})
+    .to_string();
+    std::fs::write(q.join("inbox").join("r11.json"), &r11).unwrap();
+    let pending_r11 = json!({"type": "consent.pending", "payload": {"id": "r11"}});
+    let got = read(&mut owner, "\"r11\"", 10_000);
+    assert!(
+        told(&got).contains(&pending_r11),
+        "reason: pending_not_pushed {got}"
+    );
+    std::fs::write(&edit, format!("{SHEET}echo more\n")).unwrap();
+    let got = read(&mut owner, "\"r11\"", 10_000);
+    assert!(
+        told(&got).contains(&pending_r11),
+        "reason: edited_sheet_not_pushed {got}"
+    );
+    std::fs::rename(
+        q.join("inbox").join("r11.json"),
+        q.join("running").join("r11.json"),
+    )
+    .unwrap();
+    let got = read(&mut owner, "\"r11\"", 10_000);
+    assert!(
+        told(&got).contains(&pending_r11),
+        "reason: stage_change_not_pushed {got}"
+    );
+
+    // afb95 N2-a: the owner's pairing revoked: its open stream is told nothing more
+    let r = d
+        .call("POST", "/api/v1/pair/revoke", Some(&page), None)
+        .await;
+    assert_eq!(r.code, 204, "{}", r.body);
+    std::fs::write(q.join("inbox").join("r12.json"), sign("r12")).unwrap();
+    let seen = read(&mut owner, "\"r12\"", 6_000);
+    assert!(
+        !seen.contains("\"r12\""),
+        "reason: revoked_page_pushed {seen}"
     );
     drop((owner, other));
     d.shutdown().await;

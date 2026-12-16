@@ -221,9 +221,11 @@ pub fn sse_of(e: &aib_store::StoredEvent) -> Event {
 pub async fn stream(
     State(st): State<AppState>,
     Extension(c): Extension<crate::guard::Caller>,
+    pairing: Option<Extension<std::sync::Arc<crate::pairing::Pairing>>>,
     headers: HeaderMap,
     q: Result<Query<StreamQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
+    let pairing = pairing.map(|p| p.0);
     let Some(tick) = TICK.get() else {
         return crate::guard::error_response(
             aib_core::ErrorCode::Internal,
@@ -317,7 +319,7 @@ pub async fn stream(
         let _slot = slot;
         let _joined = joined;
         let _listening = listening;
-        let _consent_listening = consent_listening;
+        let mut consent_listening = consent_listening;
         loop {
             if CLOSING.load(Ordering::SeqCst) {
                 return;
@@ -370,7 +372,12 @@ pub async fn stream(
                         // list again from GET /api/v1/consent/pending when it reconnects)
                         if let Some(n) = n {
                             let t = n["type"].as_str().unwrap_or_default();
-                            if only.is_none() && kinds.wants(t) {
+                            // afb95 N2-a: the pairing as it is now; revoked or no longer the
+                            // owner's ⇒ this stream is told no more of them
+                            if !crate::consent_pending::still_pushed_to(&c, pairing.as_deref()).await {
+                                consent_rx = None;
+                                drop(consent_listening.take());
+                            } else if only.is_none() && kinds.wants(t) {
                                 let _ = tx.try_send(Ok(crate::consent_pending::sse(&n)));
                             }
                         }
