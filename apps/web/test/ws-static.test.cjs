@@ -14832,7 +14832,7 @@ lateChecks.push((async () => {
   ok(o.out.ok && o.out.ok.added === 'y' && o.calls.length === 4, 'reason: r40_owner_old_aibd ' + JSON.stringify(o));
   const n = await run([[200, { added: 'z' }]]);
   ok(n.out.ok && n.out.ok.added === 'z' && n.calls.length === 1, 'reason: r40_owner_no_ticket');
-  ok(!/data-a="allow"|按指紋<\/button>|PIN 或指紋<\/button>/.test(ow) && ow.includes('<div class="ov"><div class="sys" role="dialog"') && ow.includes("if (o.abort) throw Object.assign(new Error('finger_cancel')"), 'reason: r40_owner_fake_button');
+  ok(!/data-a="allow"|按指紋<\/button>|PIN 或指紋<\/button>/.test(ow) && ow.includes('<div class="ov"><div class="sys" data-no-t role="dialog"') && ow.includes("if (o.abort) throw Object.assign(new Error('finger_cancel')"), 'reason: r40_owner_fake_button');
   ok(ac.includes("let key = String(kin.value || '').trim(); kin.value = '';") && (ac.match(/delete body\.key;/g) || []).length >= 3 && !/console\.[a-z]+\([^)]*key/.test(ac), 'reason: r40_acct_key_kept');
   ok(ac.includes("const g2 = d2.querySelector('[data-r40acgo]'); g2.disabled = false; g2.textContent = '加入(要本人驗證)';"), 'reason: r40_acct_retry_stuck');
 })());
@@ -15003,7 +15003,11 @@ lateChecks.push((async () => {
   ok(s0.nodeValue === '5 min' && lkw === 0 && pb.firstChild.nodeValue === 'Permissions' && /權限/.test(pb.textContent) && h4.firstChild.textContent === '閒置中' && h4.firstChild.nodeValue === 'Idle', 'reason: r41_i18n_readback_sites ' + JSON.stringify([s0.nodeValue, lkw, pb.textContent, h4.firstChild.textContent]));
   // 不換的地方:指紋 / 本人驗證窗(#fpcbox、#over .sys)、輸入框、對話內文
   { const SK = ((src.match(/const SKIP = '([^']*)'/) || [])[1] || '').split(',');
-    ok(['#fpcbox', '#over .sys', '[data-no-t]', '.msg .body', '[contenteditable="true"]'].every((q) => SK.includes(q)), 'reason: r41_i18n_skip_owner_windows ' + SK.join(',')); }
+    ok(['#fpcbox', '#over .sys', '[data-no-t]', '.msg .body', '[contenteditable="true"]'].every((q) => SK.includes(q)), 'reason: r41_i18n_skip_owner_windows ' + SK.join(','));
+    // afb95 M1:本人拿來做決定的字整塊不換(待決 / 要你決定的卡、簽核單欄、流程頁討論與草稿;驗證窗根標 data-no-t)。放一行剛好等於表裡鍵的字,換 en 後仍是中文
+    const dec = ['.dqbox', '.dq', '.dw', '.askt', '.askq', '.r40cs', '.schat', '.ssum', '.sdl', '[data-no-t]'].map((q) => { const x = E.el('完全權限', { sel: [q] }); E.X._pass(x.firstChild, 0); return x.firstChild.nodeValue; });
+    const ctl = E.el('完全權限'); E.X._pass(ctl.firstChild, 0); const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
+    ok(dec.every((v) => v === '完全權限') && ctl.firstChild.nodeValue === 'Full permission' && (ow.match(/class="sys" data-no-t role="dialog"/g) || []).length === 2, 'reason: r41_i18n_owner_decision_text ' + JSON.stringify(dec)); }
   // 效能:中文時不掛觀察器(只看 lang);換成 en 才掛、同一幀合併(requestAnimationFrame)一次做;換回中文拔掉
   { const obs = [], rafs = []; let dis = 0;
     const NP = {}; Object.defineProperty(NP, 'textContent', { configurable: true, get() { return ''; }, set() {} });
