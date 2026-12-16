@@ -720,22 +720,32 @@ pub(crate) fn sources_env(lookup: impl Fn(&str) -> Option<String>) -> Vec<(&'sta
 // #10): the preview, going the usual way, reads and writes the copy only; 「預覽看到的是開預覽
 // 當下的副本;預覽裡新增的東西寫進副本」. It is not a wall: the preview runs as the same user
 // and could open the originals by name (a wall would be a sandbox profile or another user, a
-// matter for Andy). Each file is opened without following a link (no check-then-copy), only
-// a plain file with one name (a hard link is refused), within the caps; a copy that fails
-// leaves the preview with no library, never the original.
+// matter for Andy). Reading: each source file opened piece by piece without following a link
+// (no check-then-copy), a plain file with one name (a hard link is refused), within the caps.
+// Writing (afb95 REVIEW-r41-code C1: the preview's folder is kept across starts and the
+// preview may leave links in it): every piece from the preview's own folder down
+// (`home`, `Ez2`, `.ez2-aib`, `projects`, ...) is opened from the one above without following
+// a link and made there when missing; last start's library copy is renamed inside `Ez2` and
+// emptied through open folders; nothing is made, written or removed by path. A link on the way
+// refuses the copy: nothing is removed, written or handed instead. Windows: no copy is made
+// (not_yet_windows_verified: a junction would need the same walk through held handles).
 /// A card file larger than this is not copied.
 pub const CARD_COPY_MAX: u64 = 1024 * 1024;
 /// At most this many projects are copied.
 pub const PROJECTS_COPY_MAX: usize = 1000;
-/// An index file of the library larger than this is not copied.
+/// An index file of the library larger than this is not copied (each of the two; they are not
+/// counted in [`COPY_BYTES_MAX`]: the library copy is at most 2 × this).
 pub const INDEX_COPY_MAX: u64 = 16 * 1024 * 1024;
-/// At most this many bytes are copied into one preview in all.
+/// At most this many bytes of project cards are copied into one preview.
 pub const COPY_BYTES_MAX: u64 = 64 * 1024 * 1024;
 /// At most this many brain folders are made in the copy.
 pub const BRAIN_FOLDERS_MAX: usize = 2000;
 /// The library's index files the preview reads (the notes themselves are not copied); the
 /// first is needed, the second copied when it is there.
 pub const INDEX_FILES: [&str; 2] = ["folder-id-index.json", "route-key-index.json"];
+/// Last start's library copy is emptied at most this deep / this many entries.
+pub const TAKE_AWAY_DEPTH: usize = 64;
+pub const TAKE_AWAY_MAX: usize = 200_000;
 
 /// The bytes of `<base>/<rel...>`: every piece opened without following a link, the file a
 /// plain one with one name, at most `max`. `Ok(None)`: it is not there.
@@ -790,105 +800,123 @@ pub fn read_copyable(base: &Path, rel: &[&str], max: u64) -> Result<Option<Vec<u
     Ok(Some(b))
 }
 
-/// Windows (not_yet_windows_verified): each piece looked at without following a link or
-/// reparse point, then read; the one-name check is not made there.
-#[cfg(not(unix))]
-pub fn read_copyable(base: &Path, rel: &[&str], max: u64) -> Result<Option<Vec<u8>>, &'static str> {
-    let mut p = base.to_path_buf();
-    let mut all = vec![base.to_path_buf()];
-    for r in rel {
-        p.push(r);
-        all.push(p.clone());
+/// The preview's side of the copy (unix): open folders, never a path past the preview's own.
+#[cfg(unix)]
+mod copy_at {
+    use crate::seat_carry::at;
+    use nix::dir::Dir;
+    use nix::errno::Errno;
+    use nix::fcntl::{openat, renameat, AtFlags, OFlag};
+    use nix::sys::stat::{fstatat, Mode, SFlag};
+    use nix::unistd::{unlinkat, UnlinkatFlags};
+    use std::ffi::{CStr, CString};
+    use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+    use std::path::Path;
+
+    fn dir_flags() -> OFlag {
+        OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC
     }
-    for (i, q) in all.iter().enumerate() {
-        match std::fs::symlink_metadata(q) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+
+    /// The preview's own folder (aibd made it), a link at its last step refused.
+    pub fn open_preview(dir: &Path) -> Result<OwnedFd, &'static str> {
+        nix::fcntl::open(dir, dir_flags(), Mode::empty()).map_err(|_| "copy_link_or_odd")
+    }
+
+    /// `rel` under `base`: each piece a folder opened from the one above without following a
+    /// link, made there when it is not.
+    pub fn walk(base: &OwnedFd, rel: &[&str]) -> Result<OwnedFd, &'static str> {
+        let mut d: Option<OwnedFd> = None;
+        for p in rel {
+            let here = d.as_ref().unwrap_or(base);
+            let n = at::dir(here, p, true).map_err(|_| "copy_link_or_odd")?;
+            d = Some(n);
+        }
+        d.ok_or("copy_path_bad")
+    }
+
+    /// `bytes` as `name` in `dir` (owner-only): written beside and renamed, so a file there with
+    /// another name too is replaced, not written into.
+    pub fn write(dir: &OwnedFd, name: &str, bytes: &[u8]) -> Result<(), &'static str> {
+        at::write_new(dir, name, bytes, Mode::S_IRUSR | Mode::S_IWUSR)
+            .map_err(|_| "copy_write_failed")
+    }
+
+    /// `name` in `parent` taken away when it is a folder: renamed to a scratch name in
+    /// `parent`, then emptied level by level through open folders and removed. A link or a
+    /// file there is refused and left; not there: nothing to do.
+    pub fn take_away(parent: &OwnedFd, name: &str) -> Result<(), &'static str> {
+        let st = match fstatat(parent, name, AtFlags::AT_SYMLINK_NOFOLLOW) {
+            Err(Errno::ENOENT) => return Ok(()),
             Err(_) => return Err("copy_unreadable"),
-            Ok(m) if m.file_type().is_symlink() => return Err("copy_link_or_odd"),
-            Ok(m) if i + 1 < all.len() && !m.is_dir() => return Err("copy_link_or_odd"),
-            Ok(m) if i + 1 == all.len() && !m.is_file() => return Err("copy_link_or_odd"),
-            Ok(m) if i + 1 == all.len() && m.len() > max => return Err("copy_too_large"),
-            Ok(_) => {}
-        }
-    }
-    let b = std::fs::read(&p).map_err(|_| "copy_unreadable")?;
-    if b.len() as u64 > max {
-        return Err("copy_too_large");
-    }
-    Ok(Some(b))
-}
-
-/// The folder a copy goes in, made when it is not there, opened without following a link.
-#[cfg(unix)]
-fn base_dir(base: &Path) -> Result<std::os::fd::OwnedFd, &'static str> {
-    use nix::fcntl::OFlag;
-    std::fs::create_dir_all(base).map_err(|_| "copy_write_failed")?;
-    let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
-    nix::fcntl::open(base, flags, nix::sys::stat::Mode::empty()).map_err(|_| "copy_link_or_odd")
-}
-
-/// `bytes` as `<base>/<rel...>` (owner-only), the folders made as needed, none followed when it
-/// is a link (one the preview put there is refused, never written through); written beside and
-/// renamed, so a file there that has another name too is replaced, not written into.
-#[cfg(unix)]
-pub fn write_copy(base: &Path, rel: &[&str], bytes: &[u8]) -> Result<(), &'static str> {
-    use crate::seat_carry::at;
-    let (name, dirs) = rel.split_last().ok_or("copy_path_bad")?;
-    let mut d = base_dir(base)?;
-    for p in dirs {
-        d = at::dir(&d, p, true).map_err(|_| "copy_link_or_odd")?;
-    }
-    let mode = nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR;
-    at::write_new(&d, name, bytes, mode).map_err(|_| "copy_write_failed")
-}
-
-/// The folders `<base>/<rel...>` made as needed, none followed when it is a link.
-#[cfg(unix)]
-pub fn dirs_copy(base: &Path, rel: &[&str]) -> Result<(), &'static str> {
-    use crate::seat_carry::at;
-    let mut d = base_dir(base)?;
-    for p in rel {
-        d = at::dir(&d, p, true).map_err(|_| "copy_link_or_odd")?;
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-pub fn dirs_copy(base: &Path, rel: &[&str]) -> Result<(), &'static str> {
-    let mut d = base.to_path_buf();
-    for p in rel {
-        d.push(p);
-        if std::fs::symlink_metadata(&d).is_ok_and(|m| m.file_type().is_symlink()) {
+            Ok(st) => st,
+        };
+        if SFlag::from_bits_truncate(st.st_mode) & SFlag::S_IFMT != SFlag::S_IFDIR {
             return Err("copy_link_or_odd");
         }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let trash = format!(".{name}.old-{}-{nanos}", std::process::id());
+        renameat(parent, name, parent, trash.as_str()).map_err(|_| "copy_write_failed")?;
+        let t = CString::new(trash).map_err(|_| "copy_path_bad")?;
+        let mut left = super::TAKE_AWAY_MAX;
+        remove_in(parent.as_fd(), &t, super::TAKE_AWAY_DEPTH, &mut left)
     }
-    std::fs::create_dir_all(&d).map_err(|_| "copy_write_failed")
-}
 
-#[cfg(not(unix))]
-pub fn write_copy(base: &Path, rel: &[&str], bytes: &[u8]) -> Result<(), &'static str> {
-    let (name, dirs) = rel.split_last().ok_or("copy_path_bad")?;
-    let mut d = base.to_path_buf();
-    for p in dirs {
-        d.push(p);
-        if std::fs::symlink_metadata(&d).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err("copy_link_or_odd");
+    /// `name` in `parent` removed: a link or a file as itself (unlinked, never followed), a
+    /// folder emptied through its own open handle first.
+    fn remove_in(
+        parent: BorrowedFd<'_>,
+        name: &CStr,
+        depth: usize,
+        left: &mut usize,
+    ) -> Result<(), &'static str> {
+        if depth == 0 || *left == 0 {
+            return Err("copy_too_deep");
         }
+        *left -= 1;
+        let fd = match openat(parent, name, dir_flags(), Mode::empty()) {
+            Ok(fd) => fd,
+            Err(Errno::ENOENT) => return Ok(()),
+            Err(Errno::ELOOP | Errno::ENOTDIR) => {
+                return unlinkat(parent, name, UnlinkatFlags::NoRemoveDir)
+                    .map_err(|_| "copy_write_failed");
+            }
+            Err(_) => return Err("copy_write_failed"),
+        };
+        let mut dir = Dir::from_fd(fd).map_err(|_| "copy_write_failed")?;
+        let names: Vec<CString> = dir
+            .iter()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_owned())
+            .filter(|n| n.as_bytes() != b"." && n.as_bytes() != b"..")
+            .collect();
+        for n in &names {
+            remove_in(dir.as_fd(), n, depth - 1, left)?;
+        }
+        drop(dir);
+        unlinkat(parent, name, UnlinkatFlags::RemoveDir).map_err(|_| "copy_write_failed")
     }
-    std::fs::create_dir_all(&d).map_err(|_| "copy_write_failed")?;
-    write_owner_only(&d, name, bytes).map_err(|_| "copy_write_failed")
 }
 
 /// A folder name as a project is kept under: no separator, not `.` / `..`, not hidden.
+#[cfg(unix)]
 fn plain_name(n: &str) -> bool {
     !n.is_empty() && !n.starts_with('.') && !n.contains(['/', '\\', ':', '\0'])
 }
 
-/// The owner's `<owner>/projects/<name>/card.json` copied into `<preview ez2>/projects/`; how
-/// many. A project folder or card that is a link, a card with another name or too large, past
-/// the caps: not copied.
-pub fn hand_projects(owner: &Path, preview_ez2: &Path) -> usize {
+/// The owner's `<owner>/projects/<name>/card.json` copied into the preview's own
+/// `<dir>/home/.ez2-aib/projects/`; how many. A project folder or card that is a link, a card
+/// with another name or too large, past the caps: not copied. A link on the preview's side:
+/// nothing copied.
+#[cfg(unix)]
+pub fn hand_projects(owner: &Path, dir: &Path) -> usize {
     let Ok(rd) = std::fs::read_dir(owner.join("projects")) else {
+        return 0;
+    };
+    let Ok(projects) = copy_at::open_preview(dir)
+        .and_then(|d| copy_at::walk(&d, &["home", ".ez2-aib", "projects"]))
+    else {
         return 0;
     };
     let (mut n, mut bytes) = (0, 0u64);
@@ -908,11 +936,19 @@ pub fn hand_projects(owner: &Path, preview_ez2: &Path) -> usize {
         if bytes > COPY_BYTES_MAX {
             break;
         }
-        if write_copy(preview_ez2, &["projects", name.as_str(), "card.json"], &b).is_ok() {
+        let wrote = copy_at::walk(&projects, &[name.as_str()])
+            .and_then(|p| copy_at::write(&p, "card.json", &b));
+        if wrote.is_ok() {
             n += 1;
         }
     }
     n
+}
+
+/// Windows: no copy (see the r41 #10 note above).
+#[cfg(not(unix))]
+pub fn hand_projects(_owner: &Path, _dir: &Path) -> usize {
+    0
 }
 
 /// Where a preview whose home is `home` finds its library: the default place under it.
@@ -922,37 +958,47 @@ pub fn library_copy_at(home: &Path) -> PathBuf {
         .fold(home.to_path_buf(), |p, s| p.join(s))
 }
 
-/// The library `parent` (this aibd's) copied for the preview whose home is `home`: last
-/// start's copy is taken away first (its notes too: a copy lives one start), then the index
-/// files and an empty folder for each active brain with a safe path. `Ok(copy)` or why not;
-/// on any failure nothing is left there, so the preview has no library (never the original).
+/// The library `parent` (this aibd's) copied for the preview whose folder is `dir`, at
+/// `<dir>/home/Ez2/Vault`: last start's copy is taken away first (its notes too: a copy lives
+/// one start), then the index files and an empty folder for each active brain with a safe
+/// path. `Ok(copy)` or why not; on any failure nothing is left there, so the preview has no
+/// library (never the original).
+#[cfg(unix)]
 pub fn hand_library(
     parent: &crate::registry::BrainRoot,
-    home: &Path,
+    dir: &Path,
 ) -> Result<PathBuf, &'static str> {
-    let copy = library_copy_at(home);
-    // a link there is taken away as a link (remove_dir_all does not follow one)
-    if std::fs::symlink_metadata(&copy).is_ok_and(|m| m.file_type().is_symlink() || m.is_file()) {
-        std::fs::remove_file(&copy).map_err(|_| "copy_write_failed")?;
-    } else if copy.exists() {
-        std::fs::remove_dir_all(&copy).map_err(|_| "copy_write_failed")?;
-    }
+    let [ez2_name, vault_name] = crate::registry::LIBRARY_DEFAULT;
+    let d = copy_at::open_preview(dir)?;
+    let ez2 = copy_at::walk(&d, &["home", ez2_name])?;
+    copy_at::take_away(&ez2, vault_name)?;
     let crate::registry::BrainRoot::At(_, root) = parent else {
         return Err("parent_has_no_library");
     };
-    let made = copy_library(root, &copy);
+    let made = copy_at::walk(&ez2, &[vault_name]).and_then(|v| copy_library(root, &v));
     if made.is_err() {
-        let _ = std::fs::remove_dir_all(&copy);
+        let _ = copy_at::take_away(&ez2, vault_name);
     }
-    made.map(|()| copy)
+    made.map(|()| library_copy_at(&dir.join("home")))
 }
 
-fn copy_library(root: &Path, copy: &Path) -> Result<(), &'static str> {
+/// Windows: no copy (see the r41 #10 note above).
+#[cfg(not(unix))]
+pub fn hand_library(
+    _parent: &crate::registry::BrainRoot,
+    _dir: &Path,
+) -> Result<PathBuf, &'static str> {
+    Err("copy_not_on_windows")
+}
+
+#[cfg(unix)]
+fn copy_library(root: &Path, vault: &std::os::fd::OwnedFd) -> Result<(), &'static str> {
     let mut index = None;
+    let idx = copy_at::walk(vault, &[".ez2", "index"])?;
     for f in INDEX_FILES {
         match read_copyable(root, &[".ez2", "index", f], INDEX_COPY_MAX)? {
             Some(b) => {
-                write_copy(copy, &[".ez2", "index", f], &b)?;
+                copy_at::write(&idx, f, &b)?;
                 if f == INDEX_FILES[0] {
                     index = Some(b);
                 }
@@ -974,7 +1020,7 @@ fn copy_library(root: &Path, copy: &Path) -> Result<(), &'static str> {
         };
         if active && aib_store::brain_notes::rel_path_ok(p) {
             let rel: Vec<&str> = p.split('/').collect();
-            dirs_copy(copy, &rel)?;
+            copy_at::walk(vault, &rel)?;
         }
     }
     Ok(())
@@ -1443,11 +1489,11 @@ fn spawn(
     )?;
     // r41 #10: the owner's project cards and library index, a copy in the preview's own home
     if let Some(owner) = crate::plugins_page::home_now() {
-        let n = hand_projects(&owner, &dir.join("home").join(".ez2-aib"));
+        let n = hand_projects(&owner, dir);
         tracing::info!(projects = n, "preview: project cards copied");
     }
     let parent_lib = crate::registry::brain_root(|k| std::env::var(k).ok());
-    match hand_library(&parent_lib, &dir.join("home")) {
+    match hand_library(&parent_lib, dir) {
         Ok(_) => tracing::info!("preview: library index copied"),
         Err(why) => tracing::info!(why, "preview: no library copy"),
     }
@@ -2906,22 +2952,45 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod copy_tests {
     use super::*;
-
-    fn mtime(p: &Path) -> std::time::SystemTime {
-        std::fs::metadata(p)
-            .expect("meta")
-            .modified()
-            .expect("mtime")
-    }
+    use std::os::unix::fs::MetadataExt;
 
     fn card(owner: &Path, n: &str, text: &str) -> PathBuf {
         let f = owner.join("projects").join(n).join("card.json");
         std::fs::create_dir_all(f.parent().expect("parent")).expect("mk");
         std::fs::write(&f, text).expect("w");
         f
+    }
+
+    /// (bytes, mtime, mode, inode) of a file: written over or replaced shows here.
+    fn mark(p: &Path) -> (Vec<u8>, std::time::SystemTime, u32, u64) {
+        let m = std::fs::symlink_metadata(p).expect("meta");
+        (
+            std::fs::read(p).expect("r"),
+            m.modified().expect("mtime"),
+            m.mode(),
+            m.ino(),
+        )
+    }
+
+    /// Every file under `root` with its bytes (the owner's library as it is).
+    fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut todo = vec![root.to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(&d).expect("rd").flatten() {
+                let p = e.path();
+                if std::fs::symlink_metadata(&p).expect("m").is_dir() {
+                    todo.push(p);
+                } else {
+                    out.push((p.clone(), std::fs::read(&p).expect("r")));
+                }
+            }
+        }
+        out.sort();
+        out
     }
 
     /// r41 #10: the owner's project cards are copied into the preview's home; a link (as the
@@ -2931,7 +3000,10 @@ mod copy_tests {
     #[test]
     fn the_preview_gets_a_copy_of_the_project_cards_never_the_originals() {
         let d = tempfile::tempdir().expect("dir");
-        let (owner, pv) = (d.path().join("owner"), d.path().join("pv/.ez2-aib"));
+        let owner = d.path().join("owner");
+        let pvdir = d.path().join("pv");
+        std::fs::create_dir_all(&pvdir).expect("mk");
+        let pv = pvdir.join("home/.ez2-aib");
         let alpha = card(&owner, "alpha", "{\"name\":\"alpha\"}");
         card(&owner, "beta", "{\"name\":\"beta\"}");
         card(&owner, ".hidden", "{}");
@@ -2942,25 +3014,22 @@ mod copy_tests {
         );
         let outside = d.path().join("outside");
         card(&outside, "x", "{\"secret\":1}");
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(outside.join("projects/x"), owner.join("projects/linked"))
-                .expect("ln");
-            std::fs::create_dir_all(owner.join("projects/lcard")).expect("mk");
-            std::os::unix::fs::symlink(
-                outside.join("projects/x/card.json"),
-                owner.join("projects/lcard/card.json"),
-            )
+        std::os::unix::fs::symlink(outside.join("projects/x"), owner.join("projects/linked"))
             .expect("ln");
-            std::fs::create_dir_all(owner.join("projects/hard")).expect("mk");
-            std::fs::hard_link(
-                outside.join("projects/x/card.json"),
-                owner.join("projects/hard/card.json"),
-            )
-            .expect("hard");
-        }
-        let before = mtime(&alpha);
-        assert_eq!(hand_projects(&owner, &pv), 2, "reason: copied_count");
+        std::fs::create_dir_all(owner.join("projects/lcard")).expect("mk");
+        std::os::unix::fs::symlink(
+            outside.join("projects/x/card.json"),
+            owner.join("projects/lcard/card.json"),
+        )
+        .expect("ln");
+        std::fs::create_dir_all(owner.join("projects/hard")).expect("mk");
+        std::fs::hard_link(
+            outside.join("projects/x/card.json"),
+            owner.join("projects/hard/card.json"),
+        )
+        .expect("hard");
+        let before = mark(&alpha);
+        assert_eq!(hand_projects(&owner, &pvdir), 2, "reason: copied_count");
         assert!(pv.join("projects/alpha/card.json").is_file());
         assert!(
             !pv.join("projects/linked").exists() && !pv.join("projects/lcard").exists(),
@@ -2981,31 +3050,60 @@ mod copy_tests {
             "{\"name\":\"changed\"}",
         )
         .expect("w");
-        assert_eq!(
-            std::fs::read_to_string(&alpha).expect("r"),
-            "{\"name\":\"alpha\"}",
-            "reason: original_written"
-        );
-        assert_eq!(mtime(&alpha), before);
+        assert_eq!(mark(&alpha), before, "reason: original_written");
         // the preview put a link to the owner's folder where beta's copy goes: not written through
-        #[cfg(unix)]
+        std::fs::remove_dir_all(pv.join("projects/beta")).expect("rm");
+        std::os::unix::fs::symlink(owner.join("projects/beta"), pv.join("projects/beta"))
+            .expect("ln");
+        let beta = mark(&owner.join("projects/beta/card.json"));
+        assert_eq!(hand_projects(&owner, &pvdir), 1);
+        assert_eq!(
+            mark(&owner.join("projects/beta/card.json")),
+            beta,
+            "reason: written_through_link"
+        );
+        assert!(
+            !owner.join("projects/beta/.card.json.tmp").exists(),
+            "reason: written_through_link"
+        );
+        assert_eq!(hand_projects(&d.path().join("none"), &pvdir), 0);
+    }
+
+    /// PV10 (afb95 REVIEW-r41-code C1): the preview left `home/.ez2-aib` (or `home`) as a link
+    /// to the owner's: nothing is copied and the owner's cards are not written (bytes, mtime,
+    /// mode, inode).
+    #[test]
+    fn a_preview_link_to_the_owners_home_gets_no_card_written() {
+        let d = tempfile::tempdir().expect("dir");
+        let owner_home = d.path().join("owner");
+        let owner = owner_home.join(".ez2-aib");
+        let a = card(&owner, "alpha", "{\"name\":\"alpha\"}");
+        let before = mark(&a);
+        for (i, (at, to)) in [
+            ("home/.ez2-aib", owner.clone()),
+            ("home", owner_home.clone()),
+        ]
+        .into_iter()
+        .enumerate()
         {
-            std::fs::remove_dir_all(pv.join("projects/beta")).expect("rm");
-            std::os::unix::fs::symlink(owner.join("projects/beta"), pv.join("projects/beta"))
-                .expect("ln");
-            std::fs::write(owner.join("projects/beta/card.json"), "{\"name\":\"b2\"}").expect("w");
-            assert_eq!(hand_projects(&owner, &pv), 1);
+            let pvdir = d.path().join(format!("pv{i}"));
+            let link = pvdir.join(at);
+            std::fs::create_dir_all(link.parent().expect("p")).expect("mk");
+            std::os::unix::fs::symlink(&to, &link).expect("ln");
             assert_eq!(
-                std::fs::read_to_string(owner.join("projects/beta/card.json")).expect("r"),
-                "{\"name\":\"b2\"}",
-                "reason: written_through_link"
+                hand_projects(&owner, &pvdir),
+                0,
+                "reason: owner_card_written {at}"
             );
-            assert!(
-                !owner.join("projects/beta/.card.json.tmp").exists(),
-                "reason: written_through_link"
+            assert_eq!(mark(&a), before, "reason: owner_card_written {at}");
+            assert_eq!(
+                std::fs::read_dir(owner.join("projects/alpha"))
+                    .expect("rd")
+                    .count(),
+                1,
+                "reason: owner_card_written {at}"
             );
         }
-        assert_eq!(hand_projects(&d.path().join("none"), &pv), 0);
     }
 
     fn library(root: &Path, items: &Value) {
@@ -3025,7 +3123,10 @@ mod copy_tests {
     fn the_preview_gets_a_copy_of_the_library_index_never_the_library() {
         use crate::registry::BrainRoot;
         let d = tempfile::tempdir().expect("dir");
-        let (lib, home) = (d.path().join("lib"), d.path().join("pv/home"));
+        let lib = d.path().join("lib");
+        let pvdir = d.path().join("pv");
+        std::fs::create_dir_all(&pvdir).expect("mk");
+        let home = pvdir.join("home");
         library(
             &lib,
             &json!({"items": [
@@ -3035,10 +3136,10 @@ mod copy_tests {
             ]}),
         );
         let parent = BrainRoot::At("default", lib.clone());
-        let copy = hand_library(&parent, &home).expect("copied");
-        assert_eq!(copy, home.join("Ez2").join("Vault"));
-        assert!(
-            copy.starts_with(&home),
+        let copy = hand_library(&parent, &pvdir).expect("copied");
+        assert_eq!(
+            copy,
+            home.join("Ez2").join("Vault"),
             "reason: library_itself_handed {copy:?}"
         );
         assert!(copy.join(".ez2/index/folder-id-index.json").is_file());
@@ -3047,7 +3148,7 @@ mod copy_tests {
             "reason: brain_folder_not_made"
         );
         assert!(
-            !copy.join("../escape").exists() && !lib.join("../escape").exists(),
+            !home.join("Ez2/escape").exists() && !d.path().join("escape").exists(),
             "reason: unsafe_path_made"
         );
         assert!(!copy.join("fld_g/fld_o").exists(), "reason: archived_made");
@@ -3064,14 +3165,18 @@ mod copy_tests {
         );
         // a note the preview leaves goes with the copy at the next start
         std::fs::write(copy.join("fld_g/fld_a/note.md"), "n").expect("w");
-        hand_library(&parent, &home).expect("again");
+        hand_library(&parent, &pvdir).expect("again");
         assert!(
             !copy.join("fld_g/fld_a/note.md").exists(),
             "reason: stale_copy_kept"
         );
+        assert!(
+            std::fs::read_dir(home.join("Ez2")).expect("rd").count() == 1,
+            "reason: scratch_left"
+        );
         // the parent has none: none here either
         assert_eq!(
-            hand_library(&BrainRoot::Unusable("default_missing"), &home),
+            hand_library(&BrainRoot::Unusable("default_missing"), &pvdir),
             Err("parent_has_no_library")
         );
         assert!(
@@ -3079,7 +3184,6 @@ mod copy_tests {
             "reason: stale_copy_kept"
         );
         // the index a link / with a second name / missing: no library, not the original
-        #[cfg(unix)]
         for how in ["link", "hard", "none"] {
             let src = d.path().join(format!("src-{how}"));
             let other = d.path().join(format!("other-{how}"));
@@ -3092,7 +3196,7 @@ mod copy_tests {
                 "hard" => std::fs::hard_link(&from, &to).expect("hard"),
                 _ => {}
             }
-            let r = hand_library(&BrainRoot::At("default", src.clone()), &home);
+            let r = hand_library(&BrainRoot::At("default", src.clone()), &pvdir);
             assert!(r.is_err(), "reason: link_followed {how} {r:?}");
             assert!(
                 std::fs::symlink_metadata(&copy).is_err(),
@@ -3104,6 +3208,53 @@ mod copy_tests {
                     BrainRoot::At(..)
                 ),
                 "reason: fell_back_to_original {how}"
+            );
+        }
+    }
+
+    /// PV9 (afb95 REVIEW-r41-code C1): the preview left `home/Ez2`, `home` or `home/Ez2/Vault`
+    /// as a link to the owner's: the next start removes and writes nothing of the owner's
+    /// library (every file and the index's bytes the same) and hands no library.
+    #[test]
+    fn a_preview_link_to_the_owners_library_removes_nothing() {
+        use crate::registry::BrainRoot;
+        let d = tempfile::tempdir().expect("dir");
+        let owner_home = d.path().join("owner");
+        let lib = owner_home.join("Ez2/Vault");
+        library(
+            &lib,
+            &json!({"items": [
+                {"status": "active", "routeKey": "proj.a", "folderPath": "fld_a"}
+            ]}),
+        );
+        std::fs::create_dir_all(lib.join("fld_a")).expect("mk");
+        std::fs::write(lib.join("fld_a/note.md"), "mine").expect("w");
+        let before = tree(&owner_home);
+        for (i, (at, to)) in [
+            ("home/Ez2", owner_home.join("Ez2")),
+            ("home", owner_home.clone()),
+            ("home/Ez2/Vault", lib.clone()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let pvdir = d.path().join(format!("pv{i}"));
+            let link = pvdir.join(at);
+            std::fs::create_dir_all(link.parent().expect("p")).expect("mk");
+            std::os::unix::fs::symlink(&to, &link).expect("ln");
+            let r = hand_library(&BrainRoot::At("default", lib.clone()), &pvdir);
+            assert!(r.is_err(), "reason: owner_library_removed {at} {r:?}");
+            assert_eq!(
+                tree(&owner_home),
+                before,
+                "reason: owner_library_removed {at}"
+            );
+            let r = hand_library(&BrainRoot::Unusable("default_missing"), &pvdir);
+            assert!(r.is_err());
+            assert_eq!(
+                tree(&owner_home),
+                before,
+                "reason: owner_library_removed {at}"
             );
         }
     }

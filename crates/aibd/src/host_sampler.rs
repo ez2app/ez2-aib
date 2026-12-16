@@ -760,9 +760,10 @@ fn lease_hosts() -> Vec<HostCfg> {
         .unwrap_or_default()
 }
 
-/// r41 #8 (9ad07 12-16; afb95 REVIEW-r41-plans #8): the machines sampled out of `cfg`, none in
-/// a preview. ssh takes this user's own keys whatever HOME says (R33): a build not reviewed
-/// yet connects to no host with them, whatever hosts file it finds.
+/// r41 #8 (9ad07 12-16; afb95 REVIEW-r41-plans #8, REVIEW-r41-code): the machines sampled out
+/// of `cfg`, none in a preview. ssh takes this user's own keys whatever HOME says (R33), so the
+/// preview's usual way connects to no host. A hint, not a wall: this check runs in the
+/// preview's own (not yet reviewed) build, which as the same user can read `~/.ssh` anyway.
 pub fn hosts_for(preview: bool, cfg: Vec<HostCfg>) -> Vec<HostCfg> {
     if preview {
         return Vec::new();

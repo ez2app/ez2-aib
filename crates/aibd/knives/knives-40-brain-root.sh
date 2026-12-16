@@ -54,3 +54,9 @@ rc '            || clash.contains(&library_uid(&c.route_key))' \
 # BR13 every uid counts as a clash (red on no_clash_flagged)
 rc '        .filter(|(_, n)| *n > 1)' \
    '        .filter(|(_, n)| *n > 0)'
+# BR14 (afb95 REVIEW-r41-code M1) the library's root made a link is written through (red on root_link_followed)
+python3 -I scripts/knife.py crates/aibd/src/brain_note.rs \
+  '        let flags = OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_RDONLY | OFlag::O_CLOEXEC;' \
+  '        let flags = OFlag::O_DIRECTORY | OFlag::O_RDONLY | OFlag::O_CLOEXEC;' \
+  --expect-fail brain_note::tests::the_library_root_made_a_link_is_not_written_through \
+  -- cargo test -p aibd --locked --lib brain_note::tests::the_library_root_made_a_link_is_not_written_through
