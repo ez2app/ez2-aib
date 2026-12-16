@@ -351,6 +351,25 @@ fn dev_flow_now() -> Vec<Value> {
         .collect()
 }
 
+/// A project uid's shape (9ad07 12-16 seat open): 1–128 of `A-Z a-z 0-9 : _ . -`.
+pub fn uid_shape(p: &str) -> bool {
+    (1..=128).contains(&p.len())
+        && p.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'.' | b'-'))
+}
+
+/// Does `uid` name a project card under `<home>/projects` or an AI Dev Flow project now?
+/// Blocking (the cards are read as [`cards`] reads them; the dev-flow file).
+pub fn known(home: Option<&Path>, uid: &str) -> bool {
+    if home.is_some_and(|h| cards(&h.join("projects")).iter().any(|c| c.uid == uid)) {
+        return true;
+    }
+    crate::dev_flow::gate(crate::dev_flow::plugin_on(), crate::dev_flow::opened())
+        .ok()
+        .and_then(|db| db.project(uid).ok().flatten())
+        .is_some()
+}
+
 /// The whole list; blocking.
 pub fn list(store: &aib_store::Store, home: Option<&Path>) -> aib_store::Result<Vec<Value>> {
     let seats = seats_now(store)?;
@@ -520,6 +539,17 @@ mod tests {
         assert_eq!(v["seats_ever"][0]["code"], "d00d1");
         let fresh = dev_flow_json(row, &[], None);
         assert_eq!(fresh["last_open_at"], crate::sessions::rfc3339_of_unix(5));
+    }
+
+    #[test]
+    fn a_project_uid_is_a_short_plain_word() {
+        assert!(uid_shape("proj:0a1b2c3d4e5f6a7b"));
+        assert!(uid_shape("p1.a_b-c"));
+        assert!(!uid_shape(""));
+        assert!(!uid_shape("proj one"));
+        assert!(!uid_shape("proj/../x"));
+        assert!(uid_shape(&"a".repeat(128)));
+        assert!(!uid_shape(&"a".repeat(129)));
     }
 
     #[test]

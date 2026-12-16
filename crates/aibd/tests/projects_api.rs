@@ -168,5 +168,75 @@ async fn every_card_is_listed_with_its_seats_and_when_one_last_worked() {
         before,
         "reason: card_written"
     );
+
+    // 9ad07 12-16: a seat opened from a project is that project's (seat_meta.project_uid)
+    let ctl = |uid: &str, cwd: &Path| {
+        json!({"persona_uid": "un0eba", "provider": "claude", "mode": "safe",
+               "cwd": cwd.to_str().unwrap(), "project_uid": uid})
+        .to_string()
+    };
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/seats/open",
+            None,
+            Some(&ctl("proj:one", &seat_dir(dir.path(), "b"))),
+        )
+        .await;
+    assert_eq!(r.code, 201, "reason: opened_with_project {}", r.body);
+    let b = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    let open = json!({"type": "seat_open", "provider": "claude", "mode": "safe",
+                      "persona_uid": "un0eba", "idem_key": "pj-1", "project_uid": "proj:one"});
+    let r = d
+        .call("POST", "/api/v1/act", Some(&page), Some(&open.to_string()))
+        .await;
+    assert!(
+        r.code / 100 == 2,
+        "reason: page_opened_with_project {} {}",
+        r.code,
+        r.body
+    );
+    let c = r.json["seat"]["seat_id"].as_str().unwrap().to_owned();
+    let l = get().await;
+    let one_now = l.iter().find(|p| p["uid"] == "proj:one").unwrap();
+    let seats: Vec<&str> = one_now["seats_ever"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["seat"].as_str())
+        .collect();
+    for s in [&b, &c] {
+        assert!(
+            seats.contains(&s.as_str()),
+            "reason: project_seat_not_listed {s} {one_now}"
+        );
+    }
+    // a project that is not there, or not a project uid, opens nothing
+    for (uid, why) in [
+        ("proj:nope", "project_unknown"),
+        ("proj one", "project_uid"),
+    ] {
+        let r = d
+            .call(
+                "POST",
+                "/api/v1/seats/open",
+                None,
+                Some(&ctl(uid, &seat_dir(dir.path(), "x"))),
+            )
+            .await;
+        assert_eq!(r.code, 400, "reason: unknown_project_opened {}", r.body);
+        assert_eq!(r.json["reason"], why, "{}", r.body);
+    }
+    let bad = json!({"type": "seat_open", "provider": "claude", "mode": "safe",
+                     "persona_uid": "un0eba", "idem_key": "pj-2", "project_uid": "proj:nope"});
+    let r = d
+        .call("POST", "/api/v1/act", Some(&page), Some(&bad.to_string()))
+        .await;
+    assert_eq!(
+        r.code, 400,
+        "reason: page_unknown_project_opened {}",
+        r.body
+    );
+    assert_eq!(r.json["reason"], "project_unknown", "{}", r.body);
     d.shutdown().await;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix   # the e2e uses the seat-input harness (cfg(unix)); the lib tests run anywhere
-# PJ1–PJ10 (9ad07 12-16 A, Andy 「全部專案」): GET /api/v1/projects lists the project cards
+# PJ1–PJ15 (9ad07 12-16 A, Andy 「全部專案」): GET /api/v1/projects lists the project cards
 # (<home>/projects/*/card.json, aib-project-card/v1) and the AI Dev Flow projects, each with
 # `last_open_at` and `seats_ever` ([{seat, code, at}]): a code that is a 2.0 seat's is that seat at
 # its newest session start, any other is `seat: null` at the card's work_state.seats[code].at (UTC);
@@ -44,3 +44,19 @@ unit 'stamps.extend(s("/layers/handoff/generated_at").and_then(unix_of_any));' \
 # PJ10 every card is parsed on every read (red on unchanged_card_read_again)
 e2e 'if kept.cards.get(&name).is_some_and(|(s, _)| *s == st) {' \
   'if kept.cards.get(&name).is_some_and(|(s, _)| *s == st) && false {'
+# PJ11–PJ15 (9ad07 12-16): a seat opened with project_uid is kept as that project's
+seat() { python3 -I scripts/knife.py crates/aibd/src/seats.rs "$1" "$2" \
+  --expect-fail every_card_is_listed_with_its_seats_and_when_one_last_worked \
+  -- cargo test -p aibd --locked --test projects_api every_card_is_listed_with_its_seats_and_when_one_last_worked; }
+# PJ11 the project is not written into seat_meta (red on project_seat_not_listed)
+seat 'project_uid: req.project_uid.clone(),' 'project_uid: req.project_uid.clone().filter(|_| false),'
+# PJ12 a project that is not there opens (red on unknown_project_opened)
+seat 'let known = move || crate::projects_api::known(home.as_deref(), &p);' \
+  'let known = move || crate::projects_api::known(home.as_deref(), &p) || true;'
+# PJ13 the page's project_uid is dropped (red on project_seat_not_listed)
+seat 'project_uid: req.project_uid,' 'project_uid: req.project_uid.filter(|_| false),'
+# PJ14 a uid of any shape is looked up (red: reason project_unknown, not project_uid)
+seat '        .is_some_and(|p| !crate::projects_api::uid_shape(p))' \
+  '        .is_some_and(|p| !crate::projects_api::uid_shape(p) && false)'
+# PJ15 an empty uid has the shape
+unit '(1..=128).contains(&p.len())' '(0..=128).contains(&p.len())' a_project_uid_is_a_short_plain_word
