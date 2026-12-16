@@ -13419,6 +13419,10 @@ lateChecks.push((async () => {
       const R = [await go('', false, { state: 'confirmed' }), await go('?to=r40', false, {}), await go('?home=1', false, {}), await go('', true, {}), await go('', false, { user_page: true }), await go('?x=1&home=1', false, {})];
       ok(R.join('|') === 'true:/r40/shell.html|true:/r40/shell.html|false:|false:|false:|false:', 'reason: r40_go_rule ' + R.join('|')); })());
   }
+  // 整頁量測(logo-measure / meters-measure)量的是舊首頁:配好後首頁會跳 /r40/shell.html(上面 r40_go_rule),所以要開 /?home=1 留在舊頁;
+  //   開 / 會量到 0 張(9ad07 12-17 integ/r41 紅;b58db 查:72749f460 起,ca8a0125bb 一樣)。這裡不開瀏覽器,只核兩支開的網址
+  { const lm = fs.readFileSync(path.join(__dirname, 'logo-measure.test.cjs'), 'utf8'), mm = fs.readFileSync(path.join(__dirname, 'meters-measure.test.cjs'), 'utf8');
+    ok(lm.includes("srv.address().port + '/?home=1';") && mm.includes('127.0.0.1:${srv.address().port}/?home=1`'), 'reason: measure_tests_stay_on_old_home'); }
   // 39ac5 12-16:正式版配好就進新畫面 ⇒ 新畫面設定頁要走得到舊畫面(/?home=1),舊頁 ⚙️ 設定裡新畫面還沒有的那幾塊才找得到
   { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
     ok(sh.includes('<section class="oldset"><h2>其他設定</h2><p>舊畫面還留著,需要時從這裡打開。</p><a class="s" href="/?home=1"'), 'reason: r40_set_old_page_link'); }

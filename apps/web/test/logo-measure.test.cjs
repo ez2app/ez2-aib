@@ -252,7 +252,7 @@ function table(res) {
   }
   let got; const done = new Promise((ok) => { got = ok; });
   const srv = await serve(got);
-  const url = 'http://127.0.0.1:' + srv.address().port + '/';
+  const url = 'http://127.0.0.1:' + srv.address().port + '/?home=1'; // ?home=1:舊首頁配好後會跳 /r40/shell.html(ws.js r40Go,72749f460 起),量的是舊頁,要留在這一頁(b58db 12-17)
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'aib-logo-measure-'));
   const child = spawn(br.bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1',
     '--user-data-dir=' + prof, '--window-size=1400,900', url], { stdio: 'ignore', windowsHide: true });
