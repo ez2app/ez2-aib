@@ -581,6 +581,12 @@ k r40-flow-talk.js 'if (m.length) return m.slice(0, 3);' 'if (m.length) return [
 k r40-flow-talk.js "p && p.flow !== 'collector_intro' && p.auto !== 'collector_intro'" 'p'
 # RS287 真的討論等 AI 回話時不能再說(r41 #10B;r40_flow_talk_hooked)
 k flow.js 'if(!wait||demo.real){const n=mine(D)' 'if(!wait){const n=mine(D)'
+# RS288 格子上常用的那顆大腦標「常用」(r41 usual_brain;r40_brain_usual_marked)
+k shell.js $'a.brain===a.b?\'常用\':\'\'' $'a.brain===a.b?\'\':\'\''
+# RS289 大腦下拉裡常用的那顆標「常用」(r41 usual_brain;r40_brain_usual_marked)
+k shell.js $'k===a.b?\'常用\':\'\'' $'k===a.b?\'\':\'\''
+# RS290 選了人格預先勾它常用的大腦(r41 usual_brain;r40_brain_usual_marked)
+k shell.js ',brain:a.b,role:a.r,' $',brain:\'\',role:a.r,'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

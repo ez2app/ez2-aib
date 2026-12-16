@@ -13658,6 +13658,10 @@ lateChecks.push((async () => {
         && W({ brains: [{ uid: 'b1', name: 'x' }], library_why: null }) === '' && W({ brains: [{ uid: 'b1' }], library_skipped: [{ uid: 'b2', why: 'uid_collision' }, { uid: 'b3', why: 'uid_collision' }] }) === '有 2 個大腦撞號,沒有列出'
         && W({ brains: [], library_why: 'default_missing' }, 'en').startsWith('No second-brain library') && W({ brains: [] }, 'ja').includes('ブレイン') && W({ brains: [] }, 'ko-KR').includes('브레인')
         && r('shell.js').includes("if(f==='brain')return [['','先不指定',window.r40data&&r40data.brainWhy?r40data.brainWhy():'']"), 'reason: r40_brain_empty_why'); }
+    // r41(18992 9aa08c9ee9 personas.usual_brain):選了人格預先勾它常用的大腦、格子與下拉標「常用」;null ⇒ 先不指定、不標
+    { const sh = r('shell.js'), P = A._conv.people({ personas: [{ uid: 'u1', usual_brain: 'brk_a' }, { uid: 'u2', usual_brain: null }] }, { seats: [] }, { sessions: [] });
+      ok(P.find((x) => x.u === 'u1').b === 'brk_a' && P.find((x) => x.u === 'u2').b === '' && sh.includes(",brain:a.b,role:a.r,")
+        && sh.includes("brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定',a.brain&&a.brain===a.b?'常用':'']") && sh.includes("...Object.entries(S.B).map(([k,n])=>[k,n,a&&a.b&&k===a.b?'常用':''])"), 'reason: r40_brain_usual_marked'); }
     // r41 #10A(aeb5c L1):重新整理後讀回在跑的席，專案照 aibd 記的補回(席位那列的 project_uid 先，沒有就 seats_ever 最新那筆);改回 pj:'' 要咬
     { A._ap = [{ uid: 'proj:c1', title: '官網', source: 'card', seats_ever: [{ seat: 'seat_b', at: '2026-12-16T01:00:00Z' }] }, { uid: 'df9', id: 'df9', source: 'dev-flow', seats_ever: [{ seat: 'seat_b', at: '2026-12-16T03:00:00Z' }, { seat: 'seat_a', at: '2026-12-15T00:00:00Z' }] }];
       A._se = { seats: [{ seat_id: 'seat_a', project_uid: 'proj:c1' }, { seat_id: 'seat_b' }, { seat_id: 'seat_c' }] };
