@@ -167,6 +167,11 @@
     '圖示:大': ['Icon: large', 'アイコン:大', '아이콘: 크게'],
     '📸 截圖': ['📸 Screenshot', '📸 スクリーンショット', '📸 스크린샷'],
     '待決': ['Pending', '保留中', '대기 결정'],
+    // 待決分頁(39ac5 12-17 英文實走):標題列與空的時候;卡上「照建議」(席的選項另標 data-no-t 不換)
+    '再點一次 / 點外面 / Esc 關': ['Click again / click outside / Esc to close', 'もう一度クリック / 外をクリック / Esc で閉じる', '다시 클릭 / 바깥 클릭 / Esc로 닫기'],
+    '現在沒有等你決定的': ['Nothing is waiting for your decision', 'あなたの判断待ちはありません', '지금 결정을 기다리는 것이 없습니다'],
+    '照建議': ['Go with the suggestion', '提案どおり', '제안대로'],
+    '剛剛': ['just now', 'たった今', '방금'],
     '指令': ['Commands', 'コマンド', '명령'],
     '送出': ['Send', '送信', '보내기'],
     '連按兩次 Enter 送出': ['Press Enter twice to send', 'Enter を 2 回で送信', 'Enter 두 번으로 보내기'],
@@ -189,6 +194,9 @@
   const P = [
     ['語系:{x}', ['Language: {x}', '言語:{x}', '언어: {x}']],
     ['{n} 秒', ['{n} s', '{n} 秒', '{n}초']],
+    ['{n} 分前', ['{n} min ago', '{n} 分前', '{n}분 전']],
+    ['{n} 時前', ['{n} h ago', '{n} 時間前', '{n}시간 전']],
+    ['待決 · {n} 件', ['Pending · {n}', '保留中 · {n} 件', '대기 결정 · {n}건']],
     ['{n} 分', ['{n} min', '{n} 分', '{n}분']],
     ['閒置中{x}', ['Idle {x}', '待機中 {x}', '대기 중 {x}']],
     ['還有 {n} 個分頁', ['{n} more tabs', 'ほかに {n} タブ', '탭 {n}개 더']],
@@ -261,8 +269,8 @@
   }
   /** 給外面用:照現在的 <html lang> 換一句(前後空白照留);不在表裡就原樣 */
   function t(s) { const i = lg(); if (i < 0 || typeof s !== 'string') return s; const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s); const o = m[2] ? one(m[2], i) : null; return o == null ? s : m[1] + o + m[3]; }
-  const SKIP = 'script,style,code,pre,[contenteditable=""],[contenteditable="true"],[data-no-t],.msg .body,.msg .btx,.msg-pv,.msg-det-in,.gz-mtx,#fpcbox,#over .sys,[data-r40v],.dqbox,.dq,.dw,.askt,.askq,.r40cs,#r40cs,.schat,.ssum,.sdl';
-  //   #fpcbox、#over .sys、[data-r40v]:指紋 / 本人驗證窗,字以系統視窗為準;.dqbox .dq .dw .askt .askq:待決 / 要你決定的卡;.r40cs:簽核單欄;
+  const SKIP = 'script,style,code,pre,[contenteditable=""],[contenteditable="true"],[data-no-t],.msg .body,.msg .btx,.msg-pv,.msg-det-in,.gz-mtx,.nwho,#fpcbox,#over .sys,[data-r40v],.dqbox,.dq,.dw,.askt,.askq,.r40cs,#r40cs,.schat,.ssum,.sdl';
+  //   .nwho:待決卡上標的是哪一席(名字不換);#fpcbox、#over .sys、[data-r40v]:指紋 / 本人驗證窗,字以系統視窗為準;.dqbox .dq .dw .askt .askq:待決 / 要你決定的卡;.r40cs:簽核單欄;
   //   .schat .ssum .sdl:流程頁的討論、結論、草稿。這些是本人拿來做決定的字(aibd / 席寫的),整塊不換(afb95 M1)
   const ATTRS = ['title', 'placeholder', 'aria-label'];
   const txt = new WeakMap(), att = new WeakMap(); // 原文:文字節點 → {zh, out};元素 → {屬性: {zh, out}}

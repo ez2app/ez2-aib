@@ -6600,12 +6600,13 @@
     // Andy 12-17:每張都有鈕。選項依序取 席在狀態列給的 options → 卡槽 c.options → 從題目拆 → 預設 好 / 不要 / 晚點再說
     const nOpt = n && n.state === 'decide' && (!c || n.item === q) && Array.isArray(n.options) ? n.options : null;
     const got = optionsOf(q, nOpt && nOpt.some((x) => typeof x === 'string' && x.trim()) ? nOpt : c && c.options), def = !got.length;
+    // 席寫的選項(got)畫成 data-no-t:四語表不換(席寫「取消」就是「取消」,送出的也是這個字);照建議 / 預設的好、不要由 needW 照這一框的語言給
     const opts = (c && c.rec ? ['照建議'] : []).concat(def ? [needW('yes'), needW('no')] : got);
     const key = card || 'local:' + s.seat_id;
     const later = card ? `<button type="button" class="${def ? 'chip' : 'k'}" data-later="${esc(card)}" title="${esc(needW('laterT'))}">${esc(needW(def ? 'later' : 'move'))}</button>` : def ? `<button type="button" class="chip" data-dlater="${esc(s.seat_id)}" title="${esc(needW('foldT'))}">${esc(needW('later'))}</button>` : '';
     return `<div class="dcd"><div class="dh"><b>${esc(needW('head'))}</b>${c && c.at ? `<span>${esc(ago(c.at))}</span>` : ''}</div>
       <div class="dq">${typeof q === 'string' && q ? esc(q) : esc(needW('noq'))}</div>${typeof why === 'string' && why ? `<div class="dw">${esc(why)}</div>` : ''}
-      <div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}${def ? later : ''}</div>
+      <div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}"${!def && got.includes(o) ? ' data-no-t' : ''} ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}${def ? later : ''}</div>
       <div class="ans"><input class="ansi" data-ansfor="${esc(key)}" maxlength="2000" placeholder="${esc(needW('own'))}" value="${esc(S.ansDraft[key] || '')}"><button type="button" class="k g" data-answer="${esc(key)}" data-aseat="${esc(s.seat_id)}">${esc(needW('ans'))}</button>${def ? '' : later}</div></div>`;
   }
   // 答一題:有卡走 decision_answer(7ebca),沒卡(這版 aibd 沒有卡槽)就當一句話送進那一席
@@ -8844,7 +8845,10 @@
     ja: { firstL: '前', secondL: '後', first: '前の方に従う', second: '後の方に従う', doneFirst: '選択済み:前の方', doneSecond: '選択済み:後の方', odd: 'スレッドで確認してください', review: 'レビューに従う', keep: '元の依頼のまま', open: 'スレッドを開く', doneReview: '選択済み:レビューに従う', doneKeep: '選択済み:元の依頼のまま', answered: '回答済み' },
     ko: { firstL: '앞', secondL: '뒤', first: '앞의 요청대로', second: '뒤의 요청대로', doneFirst: '선택함: 앞의 요청', doneSecond: '선택함: 뒤의 요청', odd: '스레드에서 확인하세요', review: '리뷰대로 수정', keep: '원래 요청 유지', open: '스레드 열기', doneReview: '선택함: 리뷰대로 수정', doneKeep: '선택함: 원래 요청 유지', answered: '이미 답했습니다' },
   };
-  const askLang = () => { try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
+  // 39ac5 12-17(9ad07:待決兩邊的表不互相蓋):r40 的框(<html data-frame="r40">)以那一框的 <html lang> 為準,跟 r40 換語言同一個來源;
+  // 只在有掛四語表(r40i18n:對話框、流程框)的框才這樣;Ez2 框(ez2.html)沒收 r40 的語言、<html lang> 一直是中文,照舊。
+  // 舊頁照舊讀 aib.ws.lang / 瀏覽器語言。實走:頁面換英文、瀏覽器是中文時,待決卡原本鈕字中文、席寫的「取消」被四語表換成 Cancel
+  const askLang = () => { try { const h = document.documentElement; if (h && h.getAttribute('data-frame') === 'r40' && typeof r40i18n === 'object') { const l = String(h.lang || '').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; } } catch (e) {} try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
   // 519d0 ORDER-autodrive 清單 1(Andy 11-20 00:2x 那輪 23 分有 14 分不知道在等他):要你決定的題目直接在對話裡出按鈕列、
   // 分頁標題前面加「(N) 等你決定」、新題目到時響一聲。題目來自卡槽 seat.asked(第一輪 slots 沒帶到就讀待人決策第 1 頁)
   S.askDone = S.askDone || {};

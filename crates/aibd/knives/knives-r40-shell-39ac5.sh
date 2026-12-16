@@ -701,6 +701,16 @@ k r40-owner.js 'class="sys" data-no-t role="dialog" aria-modal="true" aria-label
 k r40-i18n.js ',.r40cs,#r40cs,' ',.r40cs,'
 # RS347 語言名字的隱形字只擋一部分(U+00AD 等過得去;afb95 N1;r40_lang_limits)
 k r40-data.js 'const LANG_BAD = /[\p{Cc}\p{Cf}' 'const LANG_BAD = /[\p{Cc}'
+# RS348 r40 框的 askLang 不看 <html lang>(待決卡鈕字跟頁面不同語;r41_dq_asklang_r40)
+w "h.getAttribute('data-frame') === 'r40'" "h.getAttribute('data-frame') === 'r40x'"
+# RS349 席寫的選項沒標 data-no-t(席寫「取消」被換成 Cancel;r41_dq_seat_options_kept)
+w $'${!def && got.includes(o) ? \' data-no-t\' : \'\'}' $'${!def && got.includes(o) ? \'\' : \'\'}'
+# RS350 待決卡標哪一席(.nwho)的名字也換(r41_dq_words)
+k r40-i18n.js ',.gz-mtx,.nwho,' ',.gz-mtx,'
+# RS351 「N 分前」沒有句型(待決卡的時間照中文;r41_dq_words)
+k r40-i18n.js "['{n} 分前', ['{n} min ago'" "['{n} 分前了', ['{n} min ago'"
+# RS352 沒掛四語表的 r40 框(Ez2 框)也照 <html lang>(那框一直是中文,英文瀏覽器的人看到中文;r41_dq_asklang_r40)
+w "=== 'r40' && typeof r40i18n === 'object') {" "=== 'r40') {"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
