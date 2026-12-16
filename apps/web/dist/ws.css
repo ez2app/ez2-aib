@@ -549,6 +549,8 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .dcd .dopt{display:flex;gap:6px;flex-wrap:wrap}
 .dcd .chip{font:inherit;font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--gold);background:transparent;color:var(--text);cursor:pointer}
 .dcd .chip:hover{background:var(--gold);color:#000}
+/* afb95 N2a(r41 待決鈕):選項字整段顯示,不截、不省略;放不下就換行(.k 預設 nowrap,這裡解開) */
+.dcd .chip,.dcd .ans .k,.askbar .askb .k{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;max-width:100%;height:auto;text-align:left}
 /* 事件卡照流程表「待人決策」(SPEC §14 / mock v9) */
 .ec{border:1px solid var(--line2);border-left:5px solid var(--line2);border-radius:9px;background:var(--panel);margin-bottom:6px}
 .ec.l1{border-left-color:var(--gold)}.ec.l2{border-left-color:var(--red)}.ec.l3{border-left-color:var(--orange)}.ec.l4{border-left-color:var(--blue)}.ec.l5{border-left-color:var(--green)}

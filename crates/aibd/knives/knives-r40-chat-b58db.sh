@@ -861,6 +861,10 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "c === 'password' ? t('cf_password'
 k r40/widgets/aib-brain-lib/aib-brain-lib.js $'${defP() ? ` <span class="bl-dim bl-defp">${esc(t(\'defIs\', defP()))}</span>` : \'\'}' ''
 # CK428 外掛權限字少了 files.read.home(r41_plugin_perm_words_brainlib)
 k ws.js "'files.read.home': '讀你的個人資料夾(只讀)', " "'x': '', "
+# CK429 待決鈕的字又被 .k 的 nowrap 擠住(afb95 N2a;need_button_words_not_cut)
+k ws.css ".dcd .chip,.dcd .ans .k,.askbar .askb .k{white-space:normal;" ".dcd .chip,.dcd .ans .k,.askbar .askb .k{white-space:nowrap;"
+# CK430 決定卡答題不帶 card_id(afb95 N2b;need_decision_answer_card_id)
+k ws.js "Object.assign(seat ? { seat_id: seat } : {}, { answer: text, card_id: card })" "Object.assign(seat ? { seat_id: seat } : {}, { answer: text })"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

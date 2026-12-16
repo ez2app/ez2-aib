@@ -11568,7 +11568,13 @@ const shortcutChecks = (async () => {
     const fn = (n) => ws.slice(ws.indexOf('  function ' + n + '('), ws.indexOf('\n  }\n', ws.indexOf('  function ' + n + '(')));
     ok(/data-ppno=/.test(fn('ppDqCard')) && /data-ppdiff=/.test(fn('ppDqCard')), 'reason: need_pp_no_buttons');
     ok(/data-swopen=/.test(fn('swCardHtml')), 'reason: need_push_no_buttons');
-    ok(/data-needx=/.test(fn('needNextHtml')), 'reason: need_held_no_buttons'); }
+    ok(/data-needx=/.test(fn('needNextHtml')), 'reason: need_held_no_buttons');
+    // afb95 N2a:鈕上的字不截(.k 預設 nowrap ⇒ 待決卡這幾種鈕解開、可換行;不准 ellipsis / line-clamp)
+    const wcss = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'), nr = /\.dcd \.chip,\.dcd \.ans \.k,\.askbar \.askb \.k\{([^}]*)\}/.exec(wcss);
+    ok(nr && /white-space:normal/.test(nr[1]) && /overflow-wrap:anywhere/.test(nr[1]) && !/ellipsis|line-clamp/.test(nr[1]) && !/\.(dcd|askb|dopt)[^{]*\{[^}]*(text-overflow:ellipsis|line-clamp)/.test(wcss), 'reason: need_button_words_not_cut');
+    // afb95 N2b:decision_answer 一律帶 card_id(不帶會答到那一席的新一行)
+    const DA = [...ws.matchAll(/act\('decision_answer', ([^;]*?)\);/g)].map((m) => m[1]);
+    ok(DA.length >= 3 && DA.every((x) => /card_id: card\b/.test(x)), 'reason: need_decision_answer_card_id ' + DA.join(' | ')); }
   // 按住任何一顆鈕時不重畫(重畫會換掉它,那一下就不見:送出 / 停止 / 事件卡各漏 8–10 下 / 60);放開、取消、失焦都解開並補畫一次;最長 1.5 秒
   { const h0 = ws.indexOf('  const PRESS = {'), h1 = ws.indexOf('\n  }\n', ws.indexOf('  function pressWire(root, win, redraw) {')) + 4, fk = ws.indexOf('  function fkKey(x) {');
     ok(h0 > 0 && h1 > h0, 'reason: press_missing');
