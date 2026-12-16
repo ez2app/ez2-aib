@@ -9,7 +9,11 @@
 //!   ([`aib_consent::prepare::look`]); nothing is moved, copied, staged, locked or written, and
 //!   no request is made. Asking twice gives the same answer.
 //! - **What:** `{pending: [...], more}`, oldest first, at most [`PENDING_MAX`]; each `{id,
-//!   stage, kind, seat, summary, name, sha256, purpose, hosts, lint, rehearsal, text, why}`.
+//!   stage, kind, seat, summary, name, sha256, purpose, hosts, lint, rehearsal, text, why,
+//!   too_long, cmd, kind_why}`. A request that is no SIGN sheet (`why: not_sign`) is never shown a
+//!   finger window in 2.x (the runner records `not_allowed` / `only_sign_in_2x`): `cmd` says what
+//!   it asks (`aib …`, `claude plugin …`, `generic …`) when it classifies, `kind_why` why not
+//!   (`argv_shape`, `argv_chars`, `aib_subcommand`, …) when it does not.
 //!   `stage` is `queued` (in `inbox/`) or `deciding` (in `running/`, neither a done record nor a
 //!   run's state file: the window is open or about to be). `purpose` and `hosts` are what the finger window shows ([`crate::consent_run`]);
 //!   `text` is the whole sheet, `null` when it is not UTF-8 (`why: not_utf8`); a request with no
@@ -376,9 +380,21 @@ fn entry(
 ) -> Value {
     use aib_consent::request;
     let strong = req.get("strong") == Some(&Value::Bool(true));
-    let kind = request::classify(req.get("argv").unwrap_or(&Value::Null), strong, home)
-        .ok()
-        .map(request::Kind::as_str);
+    let argv = req.get("argv").unwrap_or(&Value::Null);
+    let classified = request::classify(argv, strong, home);
+    let kind = classified.ok().map(request::Kind::as_str);
+    // b58db / aeb5c 12-16 M2: what a request that is no SIGN sheet asks, as one shell-quoted
+    // line (only once classify took it: its words are checked then); none else
+    let cmd = classified.ok().and_then(|_| {
+        let words: Vec<String> = argv
+            .as_array()?
+            .iter()
+            .map(|a| a.as_str().map(str::to_owned))
+            .collect::<Option<_>>()?;
+        Some(request::display_cmd(&words))
+    });
+    // and why aibd does not take one it cannot classify (classify's refusal word)
+    let kind_why = classified.err();
     let summary = req
         .get("summary")
         .and_then(Value::as_str)
@@ -386,7 +402,8 @@ fn entry(
     let mut v = json!({"id": rid, "stage": stage, "kind": kind,
         "seat": seat_of(req.get("seat").unwrap_or(&Value::Null)),
         "summary": summary, "name": null, "sha256": null, "purpose": null, "hosts": [],
-        "lint": null, "rehearsal": null, "text": null, "why": null, "too_long": null});
+        "lint": null, "rehearsal": null, "text": null, "why": null, "too_long": null,
+        "cmd": cmd, "kind_why": kind_why});
     match aib_consent::prepare::look(req, home) {
         Ok(l) => {
             let text = std::str::from_utf8(&l.raw).ok();

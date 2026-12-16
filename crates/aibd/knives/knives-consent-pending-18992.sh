@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=macos   # the queue's reader and its e2e are macOS only (the runner is a LaunchAgent)
-# CP1–CP16 (9ad07 12-16 C; CP11–CP15 afb95 N2-a / N2-b; CP16 b58db walk): GET /api/v1/consent/pending gives the owner's confirmed page each
+# CP1–CP18 (9ad07 12-16 C; CP11–CP15 afb95 N2-a / N2-b; CP16 b58db walk; CP17–CP18 aeb5c M2): GET /api/v1/consent/pending gives the owner's confirmed page each
 # request waiting for the finger with its whole sheet; a carried pairing, a user folder's page,
 # the start-up token are refused; a decided request is not listed; a request that comes and goes
 # is pushed to the owner's page only (consent.pending / consent.done). Run from the repo root;
@@ -70,3 +70,7 @@ e2e '.and_then(|s| std::fs::metadata(s).ok())' '.and_then(|s| std::fs::metadata(
 e2e 'format!("{stage}|{req}|{sheet}")' 'format!("{}|{req}|{sheet}", &stage[..0])'
 # CP16 (b58db 12-16 walk) a 2.0 seat id is not read as who sent it (red on seat_id_not_read)
 e2e '        (hex.len() == 16' '        (hex.len() == 17'
+# CP17 (b58db / aeb5c M2) what a request that is no sheet asks is not said (red on cmd_not_said)
+e2e 'Some(request::display_cmd(&words))' 'Some(request::display_cmd(&words[..0]))'
+# CP18 (b58db / aeb5c M2) why one is not classified is not said (red on kind_why_not_said)
+e2e 'let kind_why = classified.err();' 'let kind_why = classified.err().filter(|_| false);'

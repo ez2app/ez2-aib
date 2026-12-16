@@ -78,6 +78,13 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
         .to_string(),
     )
     .unwrap();
+    // b58db / aeb5c M2: a request aibd cannot classify says why
+    std::fs::write(
+        q.join("inbox").join("r7.json"),
+        json!({"v": 1, "id": "r7", "t": now, "argv": ["rm", "-rf", "x"], "summary": "不認得"})
+            .to_string(),
+    )
+    .unwrap();
     let before: Vec<Vec<String>> = ["inbox", "running", "done"]
         .iter()
         .map(|d| names(&q.join(d)))
@@ -92,7 +99,12 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
     assert_eq!(r.code, 200, "reason: owner_refused {}", r.body);
     let list = r.json["pending"].as_array().cloned().unwrap_or_default();
     let ids: Vec<&str> = list.iter().filter_map(|x| x["id"].as_str()).collect();
-    assert_eq!(ids, ["r1", "r2", "r5", "r6"], "reason: ids {}", r.body);
+    assert_eq!(
+        ids,
+        ["r1", "r2", "r5", "r6", "r7"],
+        "reason: ids {}",
+        r.body
+    );
     assert_eq!(
         list[0]["too_long"],
         Value::Null,
@@ -134,6 +146,33 @@ async fn the_owners_page_reads_each_waiting_sheet_whole_and_nothing_changes() {
         list[3]
     );
     assert_eq!(list[1]["why"], "not_sign");
+    // b58db / aeb5c M2: what a request that is no sheet asks, and why one is not taken
+    assert_eq!(list[1]["kind"], "aib");
+    assert_eq!(
+        list[1]["cmd"], "aib now --clear",
+        "reason: cmd_not_said {}",
+        list[1]
+    );
+    assert_eq!(list[1]["kind_why"], Value::Null);
+    assert!(
+        list[0]["cmd"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("bash ")),
+        "{}",
+        list[0]
+    );
+    assert_eq!(list[4]["kind"], Value::Null);
+    assert_eq!(
+        list[4]["cmd"],
+        Value::Null,
+        "reason: unclassified_cmd {}",
+        list[4]
+    );
+    assert_eq!(
+        list[4]["kind_why"], "not_allowed",
+        "reason: kind_why_not_said {}",
+        list[4]
+    );
     assert_eq!(list[1]["text"], Value::Null);
     assert_eq!(list[2]["stage"], "deciding");
     assert_eq!(r.json["more"], 0);
