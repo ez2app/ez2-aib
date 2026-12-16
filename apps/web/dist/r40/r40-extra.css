@@ -230,7 +230,7 @@ html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e
 .r40stop{display:flex;align-items:center;gap:10px;margin:6px 0;border:1px dashed var(--red);color:var(--text)}.r40stop small{color:var(--red)}
 .r40stop-n{flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--red);color:#fff;font:700 12px/22px sans-serif;text-align:center}
 .rail .r40stop{justify-content:center;padding:8px 0}
-.r40stopw{max-width:min(560px,calc(100vw - 32px));text-align:left}.r40stopl{list-style:none;margin:12px 0;padding:0;max-height:min(60vh,520px);overflow:auto}
+.box.r40stopw{max-width:min(640px,calc(100vw - 32px));text-align:left}.r40stopl{list-style:none;margin:12px 0;padding:0;max-height:min(60vh,520px);overflow:auto}
 .r40stopl li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}.r40stopl li:last-child{border-bottom:0}
 .r40stopl .bad{color:var(--red)}.r40stopl .ok,.r40stopw .ok{color:var(--green,#3fb950)}
 /* S37 39ac5 12-16:席全停時「還沒有開 AI」頁的停著卡 */

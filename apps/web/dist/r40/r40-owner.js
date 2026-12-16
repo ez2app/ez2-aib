@@ -19,7 +19,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isWin = () => /Windows/i.test(navigator.userAgent || '');
   // 沒做成的一句(ws.js FP_NO 同義;r40b A.deny 的「剛剛沒有確認,所以什麼都沒改」放後面)
-  const SAY = { finger_cancel: '你按了取消', finger_denied: '驗證窗按了拒絕', finger_expired: '時間到了', finger_timeout: '時間到了', owner_check_unavailable: '這台現在叫不出驗證窗' };
+  const SAY = { finger_cancel: '你按了取消', finger_denied: '驗證窗按了拒絕', finger_expired: '時間到了', finger_timeout: '時間到了', owner_check_unavailable: '這台現在叫不出驗證窗', pair_carried: 'aibd 剛換過版,這一頁的配對要重新配對才能做這件事;請重新配對', reconfirm_failed: 'aibd 剛換過版,重新確認沒有成功' };
   const said = (e) => (SAY[e && e.code] ? SAY[e.code] + ',所以什麼都沒改。' : '');
   const CODE_RE = /^[A-Z0-9]{4,8}$/;
 
@@ -40,9 +40,40 @@
   document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('[data-r40v="cancel"]'); if (t && cur) { e.preventDefault(); e.stopImmediatePropagation(); cur.abort = true; } }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur) { e.preventDefault(); e.stopImmediatePropagation(); cur.abort = true; } }, true);
 
+  // 換版延續來的配對(18992 12-16):act 回 403 pair_carried ⇒ 先問 GET pair/status;reconfirm = true 才放「按指紋確認」:
+  //   按了送 POST /api/v1/pair/reconfirm {act(aibd 403 帶的 reconfirm_act 優先), seat_id?}(aibd 自己叫驗證窗),成功(204)就把同一個 act 再送一次;配對不清掉。
+  //   reconfirm 不是 true(這台叫不出驗證窗)⇒ 丟 pair_carried(SAY:請重新配對)。act 不在 aibd 的表上(reconfirm_act_unknown)⇒ 照 ws.js 退回 type_dgrs
+  let rc = null;
+  function rcDraw(o) {
+    const box = document.getElementById('over'); if (!box) return;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rct"><h2 id="r40rct">aibd 剛換過版</h2>`
+      + `<p>這個配對要按指紋重新確認一次,才能${esc(o.what)}。</p>`
+      + (o.busy ? '<p data-r40vleft>等你在這台的驗證窗確認…</p>' : '<small>確認後會接著做剛才那件事;配對不會被清掉。</small>')
+      + `<div class="acts"><button class="s" type="button" data-r40v="rcno">取消</button>${o.busy ? '' : '<button class="s g" type="button" data-r40v="rcgo">按指紋確認</button>'}</div></div></div>`;
+    const b = box.querySelector(o.busy ? '[data-r40v="rcno"]' : '[data-r40v="rcgo"]'); if (b) b.focus();
+  }
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-r40v="rcgo"],[data-r40v="rcno"]'); if (!t || !rc) return;
+    e.preventDefault(); e.stopImmediatePropagation(); const o = rc; rc = null; o.done(t.dataset.r40v === 'rcgo');
+  }, true);
+  async function carried(type, body, what, key) {
+    const st = await call('GET', '/api/v1/pair/status').catch(() => null);
+    if (!(st && st.reconfirm === true)) throw Object.assign(new Error('pair_carried'), { code: 'pair_carried', status: 403 });
+    const o = { what: what || type, busy: false };
+    const yes = await new Promise((done) => { rc = Object.assign(o, { done }); rcDraw(o); });
+    const box = document.getElementById('over');
+    if (!yes) { if (box) box.innerHTML = ''; throw Object.assign(new Error('finger_cancel'), { code: 'finger_cancel' }); }
+    o.busy = true; rcDraw(o);
+    const ask = (a) => call('POST', '/api/v1/pair/reconfirm', Object.assign({ act: a }, body && body.seat_id ? { seat_id: String(body.seat_id) } : {}));
+    try { try { await ask(typeof key === 'string' && key ? key : type); } catch (e) { if (!e || e.code !== 'reconfirm_act_unknown') throw e; await ask('type_dgrs'); } }
+    catch (e) { throw Object.assign(new Error('reconfirm_failed'), { code: SAY[e && e.code] ? e.code : 'reconfirm_failed', status: e && e.status, body: e && e.body }); }
+    finally { if (box && box.querySelector('#r40rct')) box.innerHTML = ''; }
+  }
   /** 送一個要本人驗證的 act。what = 沒有 aibd 的 words 時寫的那句;more = 接在 aibd 的 shown 後面的幾行 [[標題, 字]](頁面自己知道的實話,例:技能開了誰讀得到),或 (aibd 第一次的回應) => 那幾行(要拿 aibd 的 sha8 對照時)。回 aibd 的結果;沒做成丟 {code: finger_* | aibd 的原因} */
-  async function act(type, body, what, more) {
-    const first = await call('POST', '/api/v1/act', Object.assign({ type }, body));
+  async function act(type, body, what, more, again) {
+    let first;
+    try { first = await call('POST', '/api/v1/act', Object.assign({ type }, body)); }
+    catch (e) { if (e && e.code === 'pair_carried' && !again) { await carried(type, body, what, e.body && e.body.reconfirm_act); return act(type, body, what, more, true); } throw e; }
     if (!(first.__status === 202 && first.ticket)) return first;
     const exp = Date.parse(String(first.expires_at || '')), ticket = String(first.ticket);
     const until = Number.isFinite(exp) && exp > Date.now() ? Math.min(exp, Date.now() + 900000) : Date.now() + 600000;
@@ -70,5 +101,5 @@
       }
     } finally { if (cur === o) shut(); }
   }
-  window.r40owner = { act, said, _SAY: SAY };
+  window.r40owner = { act, said, _SAY: SAY, _carried: carried };
 })();
