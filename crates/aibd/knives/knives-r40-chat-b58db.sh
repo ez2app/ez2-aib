@@ -250,7 +250,7 @@ k r40/r40-perm.js "const known = AIBD.includes(k), on = !!(N && known && N.items
 # CK120 底不同的模板也能按(r40_perm_templates)
 k r40/r40-perm.js "const no = diff && !canSw();" "const no = false;"
 # CK121 套用後說已生效、不照 aibd 回的(r40_perm_apply)
-k r40/r40-perm.js "if (r && r.pending_restart) return '驗證過了;再啟動這一位之後才生效'" "if (r && r.pending_restart) return '已生效'"
+k r40/r40-perm.js "if (r && r.pending_restart) return tr(" "if (false) return tr("
 # CK122 存常用不擋模式名(r40_perm_save)
 k r40/r40-perm.js "|| Object.values(MODE).includes(nm) ||" "||"
 # CK123 權限頁沒換成真的(r40_perm_not_hooked)
@@ -785,6 +785,16 @@ k r40/r40-consent.js 'title="${esc(W.hid)}">' 'title="看不見的字">'
 k r40/chat-room40.js "Click to open its own chat; double-click" "點一下開個別對話; double-click"
 # CK390 路徑太長的字寫死上限數字(afb95 N1:上限在 aibd,字裡不寫數;r41_brainlib_afb95_fields)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "The path is too long for" "The path is too long (over 80 characters) for"
+# CK391 品牌圖整頁量測開 /(配好會跳 r40,量到 0 張;measure_tests_stay_on_old_home)
+k ../test/logo-measure.test.cjs "srv.address().port + '/?home=1';" "srv.address().port + '/';"
+# CK392 設定窗開的選來源窗,關掉不回設定窗(r40_src_panel_row_opens_same_menu)
+k r40/r40-src.js "const b = BACK; BACK = null; if (typeof b === 'function') b(); }" "const b = BACK; BACK = null; }"
+# CK393 設定窗那一格點了不帶回程(r40_src_panel_row_opens_same_menu)
+k r40/r40-src.js "open(rw.dataset.r40srcrow, ROWBACK); return; }" "open(rw.dataset.r40srcrow); return; }"
+# CK394 設定窗沒有「算力來源」那一格(S54;r40_src_panel_row_hooked)
+k r40/shell.js "r40src.row?r40src.row(o.code,panel)" "r40src.row?r40src.row(o.code)"
+# CK395 讀不到帳號時那一格寫空白、不寫「—」(r40_src_panel_row)
+k r40/r40-src.js "<em>算力來源</em><b>—</b></button>" "<em>算力來源</em><b></b></button>"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

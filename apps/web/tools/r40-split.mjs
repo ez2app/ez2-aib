@@ -279,6 +279,8 @@ js = once(js, "...Object.entries(S.B).map(([k,n])=>[k,n,''])", "...Object.entrie
 //   選的存 aibd 頁面設定 lang(r40data.langSave),不再寫 localStorage(開頁時讀一次舊的 aib.r40.lang,r40data 搬進 aibd 一次);開頁先套一次
 js = once(js, "const lgKeep=()=>{try{localStorage.setItem('aib.r40.lang',JSON.stringify(LG))}catch(e){}}", "const lgKeep=()=>{if(window.r40data&&r40data.langSave)r40data.langSave(LG)}", 'S52');
 js = once(js, "const lgSet=()=>{lgKeep();draw();lgSend()},lgSend=()=>CW?.f.contentWindow?.postMessage({lg:lgCur()},location.origin);", "const lgHtml=()=>{const c=String(lgCur()[0]);document.documentElement.lang=/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(c)?c:'zh-TW'},lgSet=()=>{lgKeep();lgHtml();draw();lgSend()},lgSend=()=>CW?.f.contentWindow?.postMessage({lg:lgCur()},location.origin);lgHtml();", 'S53');
+// S54(b58db,合併時由 S52 改名 S54:39ac5 語系已用 S52/S53 12-17,9ad07 r41 空檔第 2 項):連點兩下頭像的設定窗,設定區加「算力來源」一格(r40-src.js row();點了開跟頭像左下小標同一個選來源的窗 ⇒ 同一支 act、同一個指紋規則;關掉回到設定窗)。r40-src 沒載好就不畫
+js = once(js, "${['model','brain','role'].map(f=>fd(c,f)).join('')}</div>", "${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src&&r40src.row?r40src.row(o.code,panel):''}</div>", 'S54');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

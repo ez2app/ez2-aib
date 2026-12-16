@@ -85,7 +85,7 @@ async function close(ch, prof, gone) {
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
   const all = [], bad = [], prof = fs.mkdtempSync(path.join(os.tmpdir(), 'aib-meters-'));
-  const first = new Promise((ok) => { got = ok; }), ch = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--use-mock-keychain', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--window-size=1400,2400', `http://127.0.0.1:${srv.address().port}/`], { stdio: 'ignore', windowsHide: true });
+  const first = new Promise((ok) => { got = ok; }), ch = spawn(bin, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--use-mock-keychain', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--window-size=1400,2400', `http://127.0.0.1:${srv.address().port}/?home=1`], { stdio: 'ignore', windowsHide: true });
   const gone = new Promise((ok) => ch.on('exit', ok)); ch.on('error', (e) => got({ err: e.message }));
   let res = first;
   for (let i = 0; i < LANGS.length; i++) {

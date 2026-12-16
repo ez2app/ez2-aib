@@ -13419,6 +13419,10 @@ lateChecks.push((async () => {
       const R = [await go('', false, { state: 'confirmed' }), await go('?to=r40', false, {}), await go('?home=1', false, {}), await go('', true, {}), await go('', false, { user_page: true }), await go('?x=1&home=1', false, {})];
       ok(R.join('|') === 'true:/r40/shell.html|true:/r40/shell.html|false:|false:|false:|false:', 'reason: r40_go_rule ' + R.join('|')); })());
   }
+  // 整頁量測(logo-measure / meters-measure)量的是舊首頁:配好後首頁會跳 /r40/shell.html(上面 r40_go_rule),所以要開 /?home=1 留在舊頁;
+  //   開 / 會量到 0 張(9ad07 12-17 integ/r41 紅;b58db 查:72749f460 起,ca8a0125bb 一樣)。這裡不開瀏覽器,只核兩支開的網址
+  { const lm = fs.readFileSync(path.join(__dirname, 'logo-measure.test.cjs'), 'utf8'), mm = fs.readFileSync(path.join(__dirname, 'meters-measure.test.cjs'), 'utf8');
+    ok(lm.includes("srv.address().port + '/?home=1';") && mm.includes('127.0.0.1:${srv.address().port}/?home=1`'), 'reason: measure_tests_stay_on_old_home'); }
   // 39ac5 12-16:正式版配好就進新畫面 ⇒ 新畫面設定頁要走得到舊畫面(/?home=1),舊頁 ⚙️ 設定裡新畫面還沒有的那幾塊才找得到
   { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
     ok(sh.includes('<section class="oldset"><h2>其他設定</h2><p>舊畫面還留著,需要時從這裡打開。</p><a class="s" href="/?home=1"'), 'reason: r40_set_old_page_link'); }
@@ -15202,9 +15206,9 @@ lateChecks.push((async () => {
 lateChecks.push((async () => {
   const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');
   const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), gp = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8');
-  const W = {}, box = { innerHTML: '', querySelector: () => null }, acts = [];
+  const W = {}, DW = {}, box = { innerHTML: '', querySelector: () => null }, acts = [];
   const ctx = { window: {}, sessionStorage: { getItem: () => '' }, fetch: () => Promise.reject(new Error('no')), setInterval: () => 0, Date, Promise, String, Math, Number, Object, Array, JSON,
-    document: { hidden: false, getElementById: () => box, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} }, S: { open: [{ code: 'aaaaa', n: '主軸' }] } };
+    document: { hidden: false, getElementById: () => box, querySelector: () => null, querySelectorAll: () => [], addEventListener: (k, f) => { (DW[k] = DW[k] || []).push(f); } }, S: { open: [{ code: 'aaaaa', n: '主軸' }] } };
   ctx.window.addEventListener = (t, f) => { W[t] = f; };
   ctx.window.r40owner = { act: async (t, b) => { acts.push([t, b]); return {}; }, said: () => '' };
   vm.createContext(ctx); vm.runInContext(sc, ctx);
@@ -15241,6 +15245,30 @@ lateChecks.push((async () => {
   let stop = 0; const ev = (type, hit) => ({ type, target: { closest: () => (hit ? { hidden: false, dataset: { r40src: 'aaaaa' } } : null) }, preventDefault() {}, stopImmediatePropagation() { stop++; } });
   for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) { if (W[k]) W[k](ev(k, true)); if (W[k]) W[k](ev(k, false)); }
   ok(stop === 4 && W.click === X.onClick, 'reason: r40_src_click_eaten ' + stop);
+  // 設定窗(連點兩下頭像)裡的「算力來源」一格(9ad07 r41 空檔第 2 項):樣子跟模型 / 第二大腦 / 角色那幾格一樣;
+  //   點了開同一個選來源的窗,存的是同一支 act(seat_acct_pin,經 r40owner.act ⇒ 同一個指紋規則);關掉回到設定窗;讀不到 ⇒ 「—」、不能點
+  {
+    X._set(D()); let backs = 0; const back = () => { backs++; };
+    const r1 = X.row('aaaaa', back), r0 = X.row('zzzzz', back);
+    ok(r1.includes('<button class="fd r40srcrow st-ok" type="button" data-r40srcrow="aaaaa" aria-haspopup="dialog"') && r1.includes('<em>算力來源</em><b>Claude 原本的登入 · 訂閱 <small>照順序</small></b>') && r1.includes('點這裡換來源') && !r1.includes('點這個小標')
+      && r0 === '<button class="fd r40srcrow" type="button" disabled data-r40srcrow="zzzzz"><em>算力來源</em><b>—</b></button>', 'reason: r40_src_panel_row ' + r1 + ' | ' + r0);
+    X.row('aaaaa', back); acts.length = 0; box.innerHTML = '';
+    const hit = (sel, o) => ({ type: 'click', target: { closest: (q) => (q === sel ? o : null) }, preventDefault() {}, stopImmediatePropagation() {} });
+    W.click(hit('[data-r40srcrow]', { disabled: false, dataset: { r40srcrow: 'aaaaa' } })); await new Promise((r) => setImmediate(r));
+    const menu = box.innerHTML;
+    for (const f of DW.click || []) f(hit('[data-r40srcv]', { dataset: { r40srcv: 'claude:k2' } }));
+    for (const f of DW.click || []) f(hit('[data-r40srcx]', { dataset: { r40srcx: 'yes' } }));
+    for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+    const saved = JSON.stringify(acts);
+    for (const f of DW.click || []) f(hit('[data-r40srcx]', { dataset: { r40srcx: 'no' } }));
+    ok(menu.includes('r40srcm') && menu.includes('用哪一組算力') && saved === '[["seat_acct_pin",{"seat_id":"seat_aaaaa0123456789a","id":"claude:k2"}]]' && backs === 1, 'reason: r40_src_panel_row_opens_same_menu ' + saved + ' backs=' + backs);
+    // 頭像左下小標打開的(沒有 back)關掉不回設定窗
+    box.innerHTML = ''; W.click(hit('[data-r40src]', { hidden: false, dataset: { r40src: 'aaaaa' } })); await new Promise((r) => setImmediate(r));
+    const menu2 = box.innerHTML;
+    for (const f of DW.click || []) f(hit('[data-r40srcx]', { dataset: { r40srcx: 'no' } }));
+    ok(menu2.includes('r40srcm') && backs === 1, 'reason: r40_src_tag_no_back ' + backs);
+    ok(sh.includes("${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src&&r40src.row?r40src.row(o.code,panel):''}</div>"), 'reason: r40_src_panel_row_hooked');
+  }
   ok(rd.includes("sc.src = 'r40-src.js';") && sh.includes("${window.r40src?window.r40src.tag(o.code):''}</span>`;") && gp.includes("bm(id)+((window.parent.r40src&&window.parent.r40src.tag(id))||'')}</span>`;")
     && cd.includes("for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) addEventListener(k, srcClick, true);") && rd.includes("'seat.src': { why: 'not_wired'"), 'reason: r40_src_hooked');
 })());
