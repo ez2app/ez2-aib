@@ -468,9 +468,9 @@ pub async fn after_start(st: AppState) -> usize {
                 Some(why) => Err(why),
                 // asked once more when the record is read again (a waiting change rewrites it)
                 // held while it starts (afb95 r41 M2): a permission switch's stop and
-                // write never fall between this read and this start
+                // write never fall between its read and its start (M2b: read under the hold)
                 None => match hold(&seat.seat_id) {
-                    Some(_held) => rejoin_with(&st, &seat, meta, None, true).await,
+                    Some(_held) => own_start_held(&st, &seat).await,
                     None => Err(Skip::Held),
                 },
             },
@@ -683,6 +683,25 @@ pub fn waits_for_owner(meta: Option<&SeatMeta>) -> Option<Skip> {
         Some(Some("safe" | "work" | "dgrs")) => None,
         _ => Some(Skip::ModeUnknownWaits),
     }
+}
+
+/// aibd's own start of one seat, under its hold (afb95 r41 M2b): the list [`after_start`] read
+/// before the hold may be older than a start or a switch that ended since. A seat that runs now
+/// is left to the start that ran it, and the record is read again here, so the seat starts at
+/// its mode as it is now, never at the list's copy.
+async fn own_start_held(st: &AppState, seat: &Seat) -> Result<String, Skip> {
+    let runs = st.sessions.list().iter().any(|s| {
+        s.seat_id.as_deref() == Some(seat.seat_id.as_str())
+            && matches!(s.state, "running" | "pending")
+    });
+    if runs {
+        return Err(Skip::Held);
+    }
+    let (store, id) = (st.store.clone(), seat.seat_id.clone());
+    let Ok(Ok(meta)) = tokio::task::spawn_blocking(move || store.seat_meta(&id)).await else {
+        return Err(Skip::ModeUnknownWaits);
+    };
+    rejoin_with(st, seat, meta, None, true).await
 }
 
 async fn rejoin(st: &AppState, seat: &Seat, meta: Option<SeatMeta>) -> Result<String, Skip> {
@@ -1021,7 +1040,7 @@ mod tests {
             .find("None => match hold(&seat.seat_id) {")
             .expect("reason: own_start_not_held");
         let start = own
-            .find("Some(_held) => rejoin_with(&st, &seat, meta, None, true).await,")
+            .find("Some(_held) => own_start_held(&st, &seat).await,")
             .expect("reason: own_start_not_held");
         assert!(held < start, "reason: own_start_not_held");
         assert!(
@@ -1029,6 +1048,21 @@ mod tests {
             "reason: a_held_seat_started_twice"
         );
         assert_eq!(Skip::Held.as_str(), "seat_held_by_another_start");
+        // M2b: under the hold, a seat that runs now is left, and the record is read again
+        let held = body("async fn own_start_held(");
+        let runs = held
+            .find("if runs {\n        return Err(Skip::Held);")
+            .expect("reason: a_running_seat_started_again");
+        let read = held
+            .find("tokio::task::spawn_blocking(move || store.seat_meta(&id)).await else {")
+            .expect("reason: started_from_the_list_copy");
+        let start = held
+            .find("rejoin_with(st, seat, meta, None, true).await")
+            .expect("reason: started_from_the_list_copy");
+        assert!(
+            runs < read && read < start,
+            "reason: started_from_the_list_copy"
+        );
         let restart = body("pub async fn restart(");
         assert!(restart.contains("let Some(_held) = hold(seat_id) else {"));
         assert!(restart.contains("restart_held(st, seat_id, by).await"));
@@ -1047,7 +1081,7 @@ mod tests {
         assert!(body("pub async fn start_fresh(")
             .contains("rejoin_with(st, &seat, meta, Some(conv), false)"));
         assert!(
-            body("pub async fn after_start(").contains("rejoin_with(&st, &seat, meta, None, true)")
+            body("async fn own_start_held(").contains("rejoin_with(st, seat, meta, None, true)")
         );
         assert!(body("async fn restart_once(").contains("rejoin(st, &seat, meta)"));
         let with = body("async fn rejoin_with(");
