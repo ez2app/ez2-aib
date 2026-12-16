@@ -19,7 +19,8 @@ unit '        self.0.as_ref().is_none_or(|v| v.iter().any(|x| x == t))' '       
 # TY2 pushed-only types still read the store (reason: pushed_only_reads_store)
 unit '            .is_none_or(|v| v.iter().any(|x| !PUSHED_ONLY.contains(&x.as_str())))' '            .is_none_or(|v| v.iter().any(|x| !PUSHED_ONLY.contains(&x.as_str())) || true)'
 # TY3 seat.watch not taken as pushed only (reason: pushed_only_reads_store)
-unit 'pub const PUSHED_ONLY: [&str; 2] = [GREW_TYPE, crate::seat_watch::EVENT];' 'pub const PUSHED_ONLY: [&str; 2] = [GREW_TYPE, GREW_TYPE];'
+# (PUSHED_ONLY has four types and one per line since 27dc7635d: the seat.watch line only, 18992 12-16)
+unit '    crate::seat_watch::EVENT,' '    GREW_TYPE,'
 # TY4 a types the events read refuses taken as every type (reason: bad_types_taken)
 unit '            Some(None) => None,' '            Some(None) => Some(Self(None)),'
 # TY5 grew listened to when not named (reason: unnamed_pushed_type_listened)
