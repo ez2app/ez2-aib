@@ -1418,6 +1418,9 @@ mod tests {
         // a path the window would show otherwise is refused, not changed
         assert!(showable("/h/Ez2/Vault"));
         assert!(!showable("/h/a\u{202e}b"), "reason: bad_char_shown");
+        // longer than the window shows: it would be cut (no sha in it, so only the cut tells)
+        let long = format!("/h/{}", "x".repeat(crate::owner_ok::RESOURCE_MAX));
+        assert!(!showable(&long), "reason: cut_shown");
         assert!(!showable("/h/0123456789abcdef0123"), "reason: sha_shown");
     }
 

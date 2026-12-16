@@ -56,7 +56,7 @@ kr '    if row.resource != window(WINDOW_USE, p) && row.resource != window(WINDO
 # BK9 the signature is not checked (red on forged_taken)
 kr '    verify(&crate::owner_ok::binding(&row.ticket, &ask), &row.sig)' \
    '    verify(&crate::owner_ok::binding(&row.ticket, &ask), &row.sig) || !row.sig.is_empty()'
-# BK10 (V2) a path the window shows otherwise (a dropped character) is taken (red on bad_char_shown)
+# BK10 (V2) a path the window shows otherwise (cut, or a dropped character) is taken (red on cut_shown)
 kw '    crate::owner_ok::clean_resource(path) == path && crate::consent_run::no_sha(path) == path' \
    '    (crate::owner_ok::clean_resource(path) == path || path.len() > 1) && crate::consent_run::no_sha(path) == path'
 # BK11 (V2) a path the window shows as a sha is taken (red on sha_shown)
