@@ -13925,6 +13925,12 @@ lateChecks.push((async () => {
       ok(dat.includes("get('/api/v1/projects').catch(() => null), // 全部專案") && dat.includes('projects: allProjects(ap, pj, bd), people: people(pe, se, ss, bd, apEver(ap)), brains'), 'reason: r40_all_projects_wired');
       ok(dat.includes('flowOn: () => api._pj !== null,'), 'reason: r40_flow_on');
       ok(ap[0].uid === 'proj:abc' && ap[1].uid === 'proj:x"y' && ap[2].uid === 'df1' && !('uid' in ap[4]) && dat.includes("const puOf = (pj) => (pj && api._ap ? (S.P.find((p) => p.id === pj) || {}).uid || '' : '');") && dat.includes("+ i }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ?") && dat.includes('api._ap = apList(ap);') && dat.includes("project_unknown: '這個專案已經不在了'"), 'reason: r40_open_with_project_uid');
+      // 9ad07:project_uid 不能讓開 AI 失敗:400 project_uid / project_unknown / body(舊 aibd)拿掉再送一次;其他錯照舊丟;沒帶就不重送(實跑 openAct)
+      lateChecks.push((async () => { const i = dat.indexOf('const openAct = '), src = dat.slice(i, dat.indexOf('\n', i));
+        const run = async (fail, body) => { const sent = []; const act = (b) => { sent.push(Object.assign({}, b)); return sent.length === 1 && fail ? Promise.reject(Object.assign(new Error(fail), { code: fail, status: fail === 'x500' ? 500 : 400 })) : Promise.resolve({ seat_id: 's' }); };
+          const openAct = new Function('act', src + '\nreturn openAct;')(act); let err = ''; await openAct(body).catch((e) => { err = e.code; }); return { sent: sent.map((b) => 'project_uid' in b), err }; };
+        const B = { type: 'seat_open', project_uid: 'proj:a' }, R = await Promise.all([run('project_uid', B), run('project_unknown', B), run('body', B), run('x500', B), run('', B), run('body', { type: 'seat_open' })]);
+        ok(i > 0 && JSON.stringify(R) === '[{"sent":[true,false],"err":""},{"sent":[true,false],"err":""},{"sent":[true,false],"err":""},{"sent":[true],"err":"x500"},{"sent":[true],"err":""},{"sent":[false],"err":"body"}]' && dat.includes('          : openAct(Object.assign({ type: \'seat_open\''), 'reason: r40_open_project_uid_retry ' + JSON.stringify(R)); })());
       ok(dat.includes("S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();") && dat.includes("c === 'plugin_off' ? '新增專案要先到左下「外掛」打開「AI 開發流程」'") && !dat.includes("console.warn('r40: 專案沒建成'"), 'reason: r40_new_project_fail_said');
       const shT = r('shell.js');
       ok(shT.includes("PLG.filter(p=>p.id!=='ai'&&(p.id==='proj'||plOn(p))&&TBI[p.id]?.top)") && shT.includes("p.id==='proj'?'':TBI[p.id].by"), 'reason: r40_proj_tab_without_plugin');

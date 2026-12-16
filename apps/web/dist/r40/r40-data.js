@@ -510,13 +510,15 @@
       let rsq = Promise.resolve();
       // 從專案開(AI 綁了專案 a.pj):新開的席帶 project_uid,開好後那一席就算做過這個專案(18992 062f19bbe;卡 proj:…、開發流程 = id)。舊 aibd 不帶
       const puOf = (pj) => (pj && api._ap ? (S.P.find((p) => p.id === pj) || {}).uid || '' : '');
+      // 9ad07:不能因為 project_uid 開不成。400 project_uid(形狀錯)/ project_unknown(專案不在了)/ body(舊 aibd 不認這一欄)⇒ 拿掉再送一次，只是這一席不記在專案下
+      const openAct = (b) => act(b).catch((e) => { if (b.project_uid && e && e.status === 400 && ['project_uid', 'project_unknown', 'body'].includes(e.code)) { const c = Object.assign({}, b); delete c.project_uid; return act(c); } throw e; });
       jobs.forEach(({ k, a, tmp }, i) => {
         // 選的是停著的舊席(含 stop_unconfirmed、ended_at 有值的):不能直接當開好了,走再啟動(r40-stop go,同一條本人驗證),照它真的結果寫
         const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
         const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
         const open = stopped ? (rsq = rsq.catch(() => {}).then(() => window.r40stop.go(FULL[a.seat]))).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || '沒有再啟動' }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
           : a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
-          : act(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
+          : openAct(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
         open.then((r) => {
           if (S !== me) return;
           const o = S.open.find((x) => x.k === k); if (!o) return;

@@ -499,6 +499,10 @@ k r40-data.js 'puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model' '{}, a.mo
 k r40-data.js 'const puOf = (pj) => (pj && api._ap ?' 'const puOf = (pj) => (pj ?'
 # RS247 專案沒記原本的 uid(卡片 id 清過字，帶錯;r40_open_with_project_uid)
 k r40-data.js 'r.uid = String(p.uid != null ? p.uid : p.id);' $'r.uid = \'\';'
+# RS248 project_uid 被拒(舊 aibd / 專案不在了)開 AI 就失敗，不拿掉重送(r40_open_project_uid_retry)
+k r40-data.js 'if (b.project_uid && e && e.status === 400' 'if (false && e && e.status === 400'
+# RS249 舊 aibd 不認 project_uid(400 body)不重送，開 AI 失敗(r40_open_project_uid_retry)
+k r40-data.js $'[\'project_uid\', \'project_unknown\', \'body\'].includes(e.code)' $'[\'project_uid\', \'project_unknown\'].includes(e.code)'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
