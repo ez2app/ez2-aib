@@ -13724,7 +13724,9 @@ lateChecks.push((async () => {
     })());
     // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格兩席,一席在跑、一席停著 ⇒ 兩席都列;停著的有再啟動(完整席 id),封存的沒有;
     //   卡上「共 N 席」(S38),側欄接 r40-stop 的 seats(S39);r40-stop 讀到 sessions 交給 r40-data 更新使用中(R40_SESS)
-    ok(sh.includes("const status=(a,full)=>{const n=onCount(a),k=a.s.length>1?` · 共 ${a.s.length} 席`:'';") && sh.includes("${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`")
+    // 9ad07 12-16:卡上長句被截掉 ⇒ 不只一席的卡寫「N 在跑 / 共 M 席」(側欄照原句);側欄的再啟動不折行
+    ok(sh.includes("const status=(a,full)=>{const n=onCount(a),m=a.s.length;if(m>1&&!full)return n?`<span class=\"st live\">${n} 在跑 / 共 ${m} 席</span>`:`<span class=\"st\">都停著 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:'';")
+      && r('r40-extra.css').includes('.r40stopl li>button{flex:none;white-space:nowrap}') &&sh.includes("${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`")
       && rd.includes('window.R40_SESS = (L) => {') && rd.includes('const live = liveOf(ssb && ssb.sessions);') && sp.includes("if (typeof window.R40_SESS === 'function') window.R40_SESS(ss && ss.sessions);") && /\n\.r40seats\{/.test(r('r40-extra.css')), 'reason: r40_ai_seats_hooks');
     lateChecks.push((async () => {
       const got = [], SE = [{ seat_id: 'seat_aaaaa1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_bbbbb1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_ccccc1', state: 'ARCHIVED', persona: { uid: 'u1' } }];
