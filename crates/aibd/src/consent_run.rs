@@ -853,7 +853,10 @@ mod tests {
         assert_eq!(at.chars().count(), NAME_MAX);
         assert!(request::sign_name_ok(&at), "reason: name_ok");
         let w = window(&at, ok_sheet.as_bytes()).unwrap();
-        assert!(w.contains(&format!("執行簽核單 {at}\n")), "reason: name_whole {w}");
+        assert!(
+            w.contains(&format!("執行簽核單 {at}\n")),
+            "reason: name_whole {w}"
+        );
         assert_eq!(
             window(&name_of(NAME_MAX + 1), ok_sheet.as_bytes()),
             Err(TooLong {
@@ -865,7 +868,10 @@ mod tests {
         // `# 目的:` (counted in characters, not bytes)
         let most = "封".repeat(PURPOSE_MAX);
         let w = window("SIGN-x.sh", sheet_with(&most, "host-a").as_bytes()).unwrap();
-        assert!(w.contains(&format!("單子自己寫的:{most}\n")), "reason: purpose_whole {w}");
+        assert!(
+            w.contains(&format!("單子自己寫的:{most}\n")),
+            "reason: purpose_whole {w}"
+        );
         let over = sheet_with(&"封".repeat(PURPOSE_MAX + 1), "host-a");
         assert_eq!(
             window("SIGN-x.sh", over.as_bytes()),
@@ -878,7 +884,10 @@ mod tests {
         // the HOST= line
         let host = "h".repeat(HOSTS_LINE_MAX);
         let w = window("SIGN-x.sh", sheet_with("x", &host).as_bytes()).unwrap();
-        assert!(w.contains(&format!("單子寫的 HOST=:{host}\n")), "reason: hosts_whole {w}");
+        assert!(
+            w.contains(&format!("單子寫的 HOST=:{host}\n")),
+            "reason: hosts_whole {w}"
+        );
         let over = sheet_with("x", &"h".repeat(HOSTS_LINE_MAX + 1));
         assert_eq!(
             window("SIGN-x.sh", over.as_bytes()),
@@ -907,7 +916,10 @@ mod tests {
     fn the_hosts_line_is_measured_as_shown() {
         let mut b = String::from("#!/bin/bash\n# 目的:x\n");
         for i in 0..40 {
-            b.push_str(&format!("HOST=host-{i}-{}\n", "a-very-long-name.".repeat(12)));
+            b.push_str(&format!(
+                "HOST=host-{i}-{}\n",
+                "a-very-long-name.".repeat(12)
+            ));
         }
         assert_eq!(
             window("SIGN-x.sh", b.as_bytes()),
