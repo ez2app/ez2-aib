@@ -21,6 +21,7 @@
 pub mod anchor;
 pub mod count;
 pub mod names;
+pub mod one;
 pub mod outcome;
 pub mod parity;
 pub mod read_sh;

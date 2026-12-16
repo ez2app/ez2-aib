@@ -6,6 +6,7 @@
 
 use crate::anchor::{apply, line_ends, restored};
 use crate::names::panic_lines;
+use crate::one::{classify_one, pick, OneClass};
 use crate::outcome::{
     decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
 };
@@ -1786,6 +1787,143 @@ pub fn report_files(runs: &[FileRun]) -> i32 {
     } else {
         1
     }
+}
+
+/// `aib-knife one`: one knife of `sh_path`, picked by `want`, run alone `times` times in a tree
+/// of its own (PV22 甲段 A1; [`crate::one`] says what each kind means). Its anchor is counted,
+/// its command's baseline is run before and after it, and nothing is taken from the resume
+/// ledger. Prints one `ONE` line with the kind and a `NEXT` line; returns the kind.
+pub fn run_one(
+    repo: &Path,
+    sh_path: &Path,
+    want: &str,
+    src: &Source,
+    times: usize,
+) -> Result<OneClass, String> {
+    if *src == Source::InPlace {
+        return Err("one: a tree of its own only (--from-commit or --from-worktree)".into());
+    }
+    let sh_text =
+        fs::read_to_string(sh_path).map_err(|e| format!("read {}: {e}", sh_path.display()))?;
+    print_evidence_header(repo, src, sh_path, sh_text.as_bytes());
+    let knives: Vec<Knife> = parse_sh(&sh_text)
+        .into_iter()
+        .filter_map(|i| match i {
+            ShItem::Knife(k) => Some(k),
+            _ => None,
+        })
+        .collect();
+    let k = pick(&knives, |k| k.name.as_str(), want)?.clone();
+    let script = sh_path
+        .strip_prefix(repo)
+        .unwrap_or(sh_path)
+        .to_string_lossy()
+        .replace('\\', "/");
+    println!(
+        "ONE-START {script}::{} file={} expect_fail={} times={times} reused=0",
+        k.name, k.file, k.expect_fail
+    );
+    let t_all = Instant::now();
+    let mut place = Place::open(repo, src)?;
+    let (cmd, timeout_s) = effective_cmd(&k);
+    let target_path = resolve_safe_target(place.root(), &k.file)?;
+    let orig =
+        fs::read_to_string(&target_path).map_err(|e| format!("read target {}: {e}", k.file))?;
+    let orig_sha = sha256_bytes(orig.as_bytes());
+    let base = |place: &Place, when: &str| -> Result<Noop, String> {
+        let r = place
+            .run(&cmd, timeout_s)
+            .map_err(|e| format!("baseline {}: {e}", cmd[0]))?;
+        go_on()?;
+        let n = baseline(&k, &r);
+        println!("BASELINE-{when} {n:?} rc={:?}", r.rc);
+        if n != Noop::Green {
+            if let Some(out) = &r.output {
+                println!("--- baseline tail 8 lines ---\n{}", tail_lines(out, 8));
+            }
+        }
+        Ok(n)
+    };
+    let (anchor, mutated) = match apply(&orig, &k.old, &k.new) {
+        Ok(m) => (1, Some(m)),
+        Err(n) => (n, None),
+    };
+    let before = base(&place, "BEFORE")?;
+    let mut outs: Vec<Outcome> = Vec::new();
+    let mut after: Option<Noop> = None;
+    match (&mutated, &before) {
+        (None, _) => println!(
+            "ANCHOR found {anchor} times, must be 1{}",
+            line_ends(&orig, &k.old)
+        ),
+        (Some(_), b) if *b != Noop::Green => {}
+        (Some(m), _) => {
+            for i in 1..=times.max(1) {
+                put_in(&place, &target_path, m.as_bytes())
+                    .map_err(|e| format!("write mutated {}: {e}", k.file))?;
+                let t0 = Instant::now();
+                let run_res = place.run(&cmd, timeout_s);
+                let held = fs::read(&target_path).is_ok_and(|b| b == m.as_bytes());
+                let back = fs::write(&target_path, orig.as_bytes()).is_ok()
+                    && fs::read(&target_path)
+                        .ok()
+                        .is_some_and(|b| restored(orig.as_bytes(), &b) && sha256_bytes(&b) == orig_sha);
+                go_on()?;
+                let secs = t0.elapsed().as_secs_f64();
+                let v = match &run_res {
+                    Err(e) => {
+                        println!("RUN {i} spawn_error({e})");
+                        Verdict {
+                            outcome: Outcome::Undecided(Why::OutputUnreadable),
+                            stop: true,
+                            failed: Vec::new(),
+                        }
+                    }
+                    Ok(_) if back && !held => Verdict {
+                        outcome: Outcome::Undecided(Why::KnifeGone),
+                        stop: false,
+                        failed: Vec::new(),
+                    },
+                    Ok(r) if is_page_knife(&k) => decide_node_page(1, Some(back), Some(r)),
+                    Ok(r) => decide(1, Some(back), Some(r), &k.expect_fail),
+                };
+                println!(
+                    "RUN {i} {} secs={secs:.1} failed={:?}",
+                    v.outcome, v.failed
+                );
+                if let Ok(r) = &run_res {
+                    if !matches!(v.outcome, Outcome::Bit) {
+                        if let Some(out) = &r.output {
+                            println!("--- run {i} tail 12 lines ---\n{}", tail_lines(out, 12));
+                        }
+                    }
+                }
+                outs.push(v.outcome);
+                if v.stop {
+                    renew(&mut place, repo, src)?;
+                }
+            }
+            after = Some(base(&place, "AFTER")?);
+        }
+    }
+    let class = classify_one(anchor, &before, after.as_ref(), &outs);
+    let tally = |f: fn(&Outcome) -> bool| outs.iter().filter(|o| f(o)).count();
+    println!(
+        "ONE {script}::{} class={} kind={} bit={} survived={} not_fallen={} other={} secs={:.1} reused=0",
+        k.name,
+        class.tag(),
+        class.kind().map_or("-".to_owned(), |n| n.to_string()),
+        tally(|o| matches!(o, Outcome::Bit)),
+        tally(|o| matches!(o, Outcome::Survived)),
+        tally(|o| matches!(o, Outcome::NotFallen)),
+        tally(|o| !matches!(o, Outcome::Bit | Outcome::Survived | Outcome::NotFallen)),
+        t_all.elapsed().as_secs_f64()
+    );
+    println!("NEXT {}", class.next_step());
+    if let Place::Temp(r) = place {
+        r.cleanup();
+    }
+    Ok(class)
 }
 
 #[cfg(test)]
