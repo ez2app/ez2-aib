@@ -14764,7 +14764,7 @@ lateChecks.push((async () => {
   const want = [['Claude 原本的登入', '用完了 · ' + hm(nowS + 3600) + ' 恢復', 'bad', 0, ''], ['Claude Ultra 2', '剩 71%', 'ok', 71, (new Date(Date.parse(obs)).getMonth() + 1) + '/' + new Date(Date.parse(obs)).getDate() + ' ' + hm(Date.parse(obs) / 1000) + ' 量的'], ['Claude 帳號 3', '沒量過', 'dim', 0, ''], ['Claude <b>x</b>', '要重綁', 'bad', 6, ''], ['Codex 原本的登入', '剩 93%', 'ok', 93, '']];
   ok(JSON.stringify(got) === JSON.stringify(want), 'reason: r40_acct_rows ' + JSON.stringify(got));
   ok(A._row('claude', { id: 'x', state: 'ok', usage: [{ name: 'seven_day', used_pct: 90 }] }, 0, nowS).c === 'bad' && A._row('claude', { id: 'x', state: 'limit', limited_until: nowS + 86400 * 2, usage: [] }, 0, nowS).s.includes('/'), 'reason: r40_acct_low_and_next_day');
-  ok(ac.includes("`<div class=\"it ord\"><span class=\"order\">${k + 1}</span><b>${esc(r.n)}</b><span class=\"st ${r.c}\">${esc(r.s)}</span><div class=\"meter\"><i data-st=\"width:${r.p}%\"></i></div>") && !/style=/.test(ac) && ac.includes('<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>'), 'reason: r40_acct_not_r40b_look');
+  ok(ac.includes("`<div class=\"it ord\"${mvOk(r) ? ` draggable=\"true\" data-r40drag=\"${k}\"` : ''}><span class=\"order\">${k + 1}</span><b>${esc(r.n)}</b><span class=\"st ${r.c}\">${esc(r.s)}</span><div class=\"meter\"><i data-st=\"width:${r.p}%\"></i></div>") && !/style=/.test(ac) && ac.includes('<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>'), 'reason: r40_acct_not_r40b_look');
   ok(ac.includes('data-r40acadd') && !ac.includes('data-todo="lb.ai.oauth"') && !rd.includes("'lb.ai.oauth'") && !rd.includes("'lb.ai.add'") && ac.includes("if (ST.err === 'old') return null;") && rd.includes('return h == null ? orig() : h;'), 'reason: r40_acct_old_aibd_or_add_fake');
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
   // r42(18992 label_kind):aibd 的預設名照這一頁的語言;本人取的名字、舊 aibd(沒這欄)照原字;重綁 / 停用的確認字照原名
@@ -14802,6 +14802,67 @@ lateChecks.push((async () => {
     got.push([f, on, painted, other, k === 'plug' ? X._lbIs(full) : null, !/aria-label'\) [!=]== '|\[aria-label="[^"]*"\]/.test(src)]);
   }
   ok(got.every((x) => x[1] === true && x[2] === true && x[3] === false && x[4] !== false && x[5] === true), 'reason: r41_panel_redraw_other_lang ' + JSON.stringify(got));
+})());
+// r42 帳號接力的順序與 Key 額度(b58db 12-17,9ad07;照 ws.js aiLoginHtml 的 arMove / arWrite / arKeyCap)
+lateChecks.push((async () => {
+  const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const mk = (acts, lang) => {
+    const sent = [], own = [], de = { lang: lang || 'zh-TW' };
+    const box = { window: {}, document: { documentElement: de, querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 }; vm.createContext(box); vm.runInContext(ac, box);
+    const A = box.window.r40acct, ST = A._st;
+    box.window.r40owner = { act: async (t, b, what) => { own.push([t, JSON.parse(JSON.stringify(b)), what]); if (box.ownErr) { const e = new Error('x'); e.code = box.ownErr; throw e; } return box.ownRes || { done: true }; }, said: () => '' };
+    ST.act = async (b) => { sent.push(JSON.parse(JSON.stringify(b))); if (b.type === 'acct_list') return box.list; if (box.capErr) { const e = new Error('x'); e.code = box.capErr; throw e; } return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd }; };
+    ST.ver = () => ({ capabilities: { acts } });
+    box.list = { plugin_on: true, providers: [
+      { provider: 'claude', accounts: [{ id: 'claude', first: true, state: 'ok', usage: [] }, { id: 'claude:k1', label: 'Key A', method: 'api_key', key_last4: '1234', state: 'ok', cap_usd: 10, spent_usd: 2.5, spent_said: '本機累計，不是帳單', usage: [] }, { id: 'claude:k2', label: 'Key B', method: 'api_key', state: 'ok', spent_usd: 0, usage: [] }] },
+      { provider: 'codex', accounts: [{ id: 'codex', first: true, state: 'ok', usage: [] }] }] };
+    ST.d = JSON.parse(JSON.stringify(box.list)); ST.at = Date.now();
+    return { box, A, ST, sent, own, de };
+  };
+  const ALL = ['acct_list', 'acct_order', 'acct_key_cap'];
+  // 1. 有 acct_order:同一家 > 1 組才有往前 / 往後、可拖;只有一組的 Codex 沒有
+  const a = mk(ALL); let h = a.A.body();
+  ok(h.includes('data-r40mv="0:-1"') && /data-r40mv="0:-1"[^>]*disabled/.test(h) && /data-r40mv="2:1"[^>]*disabled/.test(h) && !h.includes('data-r40mv="3:') && h.includes('draggable="true" data-r40drag="1"') && !h.includes('data-r40drag="3"') && h.includes('往前') && h.includes('往後') && !h.includes('data-r40ordsave'),
+    'reason: r42_acct_order_buttons ' + h.slice(0, 600));
+  // 2. 往後一格 ⇒ 面板照新順序、出「存 Claude 的順序」與還原;排回原樣 ⇒ 存鈕收掉
+  a.A._mvTo(0, 1); h = a.A.body();
+  ok(JSON.stringify(a.ST.ord.claude) === JSON.stringify(['claude:k1', 'claude', 'claude:k2']) && h.indexOf('Claude Key A') < h.indexOf('Claude 原本的登入') && h.includes('data-r40ordsave="claude"') && h.includes('存 Claude 的順序(要本人驗證)') && h.includes('data-r40ordundo="claude"'), 'reason: r42_acct_order_pending ' + JSON.stringify(a.ST.ord));
+  a.A._mvTo(1, 0); ok(!a.ST.ord.claude && !a.A.body().includes('data-r40ordsave'), 'reason: r42_acct_order_back_same');
+  // 3. 存 = acct_order {provider, ids} 走本人驗證,確認字寫順序;存好清掉、重讀
+  a.A._mvTo(2, 0); await a.A._ordSave('claude');
+  ok(a.own.length === 1 && a.own[0][0] === 'acct_order' && JSON.stringify(a.own[0][1]) === JSON.stringify({ provider: 'claude', ids: ['claude:k2', 'claude', 'claude:k1'] }) && a.own[0][2] === '改 Claude 帳號接替順序:Key B → 原本的登入 → Key A' && !a.ST.ord.claude && a.ST.msg === '已存 Claude 的順序' && a.sent.some((b) => b.type === 'acct_list'),
+    'reason: r42_acct_order_save ' + JSON.stringify([a.own, a.ST.msg]));
+  // 4. order_changed ⇒ 丟掉沒存的順序、說要重排
+  const c = mk(ALL); c.box.ownErr = 'order_changed'; c.A.body(); c.A._mvTo(0, 1); await c.A._ordSave('claude');
+  ok(!c.ST.ord.claude && c.ST.msg.includes('帳號剛有變動') && c.ST.bad === true, 'reason: r42_acct_order_changed ' + c.ST.msg);
+  // 5. Key 的額度行:有上限 $已用 / $上限 (%) + aibd 的 spent_said;沒上限 =「未設上限」;訂閱的不出
+  h = mk(ALL).A.body();
+  ok(h.includes('額度上限 <b>$2.50 / $10.00 (25%)</b> · 本機累計，不是帳單') && h.includes('額度上限 <b>未設上限</b>') && (h.match(/data-r40capl/g) || []).length === 2 && (h.match(/data-r40cap="/g) || []).length === 2, 'reason: r42_acct_cap_line ' + h.slice(0, 900));
+  // 6. 設額度 / 不限 / 歸零已用 = acct_key_cap(不叫本人驗證);只送 id 與要改的那一欄
+  const d = mk(ALL); d.A.body(); await d.A._capGo(1, 12.5, false); await d.A._capGo(1, null, false); await d.A._capGo(1, undefined, true);
+  const caps = d.sent.filter((b) => b.type === 'acct_key_cap');
+  ok(JSON.stringify(caps) === JSON.stringify([{ type: 'acct_key_cap', id: 'claude:k1', cap_usd: 12.5 }, { type: 'acct_key_cap', id: 'claude:k1', cap_usd: null }, { type: 'acct_key_cap', id: 'claude:k1', reset_spent: true }]) && d.own.length === 0 && d.ST.msg.includes('已歸零'),
+    'reason: r42_acct_cap_send ' + JSON.stringify([caps, d.ST.msg]));
+  d.box.capErr = 'not_api_key'; await d.A._capGo(1, 5, false); ok(d.ST.msg === '沒存額度:這組不是 API Key,不能設額度' && d.ST.bad, 'reason: r42_acct_cap_err ' + d.ST.msg);
+  // 7. 舊 aibd(沒有 acct_order / acct_key_cap)⇒ 沒有這些鈕，也不能排、不能送
+  const o = mk(['acct_list']); h = o.A.body(); o.A._mvTo(0, 1); await o.A._capGo(1, 3, false);
+  ok(!/data-r40mv|data-r40drag|data-r40cap="|data-r40ordsave|data-r40draghint/.test(h) && !o.ST.ord.claude && !o.sent.some((b) => b.type === 'acct_key_cap') && h.includes('額度上限'), 'reason: r42_acct_old_aibd_no_order_cap');
+  // 8. 四語:新加的字每條四種都有;<html lang> 換 en / ja / ko 跟著換
+  const W = mk(ALL).A._w; const en = mk(ALL, 'en'), ja = mk(ALL, 'ja'), ko = mk(ALL, 'ko');
+  en.A.body(); en.A._mvTo(0, 1); const he = en.A.body();
+  ok(he.includes('Move up') && he.includes('Save the Claude order (confirm it is you)') && he.includes('Budget cap <b>No cap</b>') && ja.A.body().includes('上へ') && ko.A.body().includes('한도 없음') && W('up') === '往前',
+    'reason: r42_acct_four_lang ' + he.slice(0, 400));
+  const wt = /const W = \{([\s\S]*?)\n  \};/.exec(ac), rowsW = wt ? wt[1].split('\n').join(' ').match(/\w+: \[[^\]]*\]/g) || [] : [];
+  ok(rowsW.length >= 25 && rowsW.every((x) => (x.match(/'(?:[^'\\]|\\.)+'/g) || []).length === 4), 'reason: r42_acct_words_four ' + rowsW.length);
+  // 10. 還沒存的順序遇到別處加 / 刪帳號(重讀時那一家的組數變了)⇒ 丟掉，照 aibd 的新順序
+  const g = mk(ALL); g.A.body(); g.A._mvTo(0, 1); g.box.list.providers[0].accounts.push({ id: 'claude:k3', label: 'Key C', method: 'api_key', state: 'ok', usage: [] }); g.ST.at = 0; g.A.body(); await new Promise((r) => setTimeout(r, 5));
+  ok(!g.ST.ord.claude && g.A.body().includes('Claude Key C'), 'reason: r42_acct_order_drop_on_change ' + JSON.stringify(g.ST.ord));
+  // 11. 換成 en / ja / ko 後 r40-i18n 把面板的 aria-label 換掉(AI sign-in),面板照樣重畫(看 shell.js 的 LBC)
+  { const e = mk(ALL, 'en'), pb = { innerHTML: '' }, pane = { id: 'lbp', getAttribute: (k) => (k === 'aria-label' ? 'AI sign-in' : null), querySelector: (q) => (q === '.pb' ? pb : null) };
+    e.box.LBC = 'ai'; e.box.document.querySelector = (q) => (q === '#lbp.up' ? pane : null); e.A.body(); e.A._mvTo(0, 1);
+    ok(pb.innerHTML.includes('Save the Claude order (confirm it is you)'), 'reason: r42_acct_repaint_other_lang ' + pb.innerHTML.slice(0, 200)); }
+  // 9. 只照順序:沒有 Key 優先;r40-data 把 capabilities 交給這支
+  ok(!/acct_keys_first|Key 優先/.test(ac) && rd.includes('window.r40acct.init({ act, get, ver: () => api._ver });'), 'reason: r42_acct_order_only');
 })());
 // r40 席位「權限」頁(r40-perm.js,b58db 12-15;9ad07 R40_TODO perm.switch):現在的權限照 seat_perm_log、常用 = 模板、套用走本人驗證、逐項開關 aibd 沒有就說
 lateChecks.push((async () => {

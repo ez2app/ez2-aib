@@ -7,6 +7,9 @@
 //   舊 aibd(沒有 acct_list)= 照舊「這個功能還沒接上」;外掛沒開 = 照樣列各家這台原本的登入,上面一句說要去「外掛」打開「多帳號接力」。
 // 「+ 登入另一個帳號」:API Key(acct_add)與 OAuth(acct_add method oauth,開瀏覽器登入);OAuth 的那幾列多一顆「重綁」(provider_relogin + account_id)。
 // 順序就是唯一規則(Andy 12-15,9ad07 轉):不再有「先用 Key、訂閱當備用」的開關(18992 拿掉那支 act 與後台的自動提升 / 收回);要先用 Key 就把 Key 排到前面。
+// 帳號接力的順序與 Key 上限(9ad07 12-17,r42;照 ws.js aiLoginHtml):同一家內拖拉或「往前 / 往後」排,改了才出「存順序(要本人驗證)」「還原」,存 = acct_order {provider, ids}(r40owner)
+//   API Key 那幾組多一行「額度上限 $已用 / $上限 (%)」或「未設上限」,「設額度」⇒ 上限 / 不限 / 歸零已用 = acct_key_cap(只在本機內建頁，不要本人驗證);只照順序(不分 Key 或訂閱先後)
+//   aibd 沒有 acct_order / acct_key_cap(capabilities.acts)就不出這些鈕;新加的字四語(照 <html lang>)
 // 兩條都要本人驗證(r40-owner.js),登入那一步照 ws.js relogin():開登入頁 → Claude / Antigravity 貼回碼、其他家在登入頁輸入這裡的碼 → 每 3 秒問結果。
 (function () {
   'use strict';
@@ -17,6 +20,35 @@
   const when = (sec, nowS) => (new Date(sec * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? '' : md(sec * 1000) + ' ') + hm(sec);
   // 能從頁面重新登入的幾家(provider_login.rs PROVIDERS;ws.js RELOG_NAME)
   const RL = { claude: 1, codex: 1, grok: 1, copilot: 1, agy: 1 };
+  // 新加的字四語(zh-TW / en / ja / ko,照 <html lang>);其他字照舊
+  const W = {
+    up: ['往前', 'Move up', '上へ', '위로'], down: ['往後', 'Move down', '下へ', '아래로'],
+    save: ['存 {p} 的順序(要本人驗證)', 'Save the {p} order (confirm it is you)', '{p} の順番を保存(本人確認あり)', '{p} 순서 저장(본인 확인 필요)'],
+    undo: ['還原', 'Undo', '元に戻す', '되돌리기'],
+    drag: ['拖曳或按往前 / 往後改同一家的順序;第 1 組到上限，新開的席改用下一組', 'Drag, or use Move up / Move down, to reorder within one provider; when the first reaches its limit, new seats use the next', 'ドラッグか「上へ / 下へ」で同じ会社の中の順番を変えます。1 番目が上限に達したら、新しく開く席は次のものを使います', '끌거나 위로 / 아래로로 같은 회사 안의 순서를 바꿉니다. 1번째가 한도에 닿으면 새로 여는 자리는 다음 것을 씁니다'],
+    ordWhat: ['改 {p} 帳號接替順序:{x}', 'Change the {p} account order: {x}', '{p} のアカウントの順番を変更:{x}', '{p} 계정 순서 변경: {x}'],
+    ordDone: ['已存 {p} 的順序', 'Saved the {p} order', '{p} の順番を保存しました', '{p} 순서를 저장했습니다'],
+    ordSame: ['跟原本一樣，沒有改', 'Same as before, nothing changed', '前と同じなので変更していません', '전과 같아서 바꾸지 않았습니다'],
+    ordNo: ['沒存順序:{w}', 'Order not saved: {w}', '順番を保存していません:{w}', '순서를 저장하지 않았습니다: {w}'],
+    order_changed: ['帳號剛有變動，順序重新讀過了，再排一次', 'The accounts just changed; the order was reloaded, arrange it again', 'アカウントが変わったので順番を読み直しました。もう一度並べてください', '계정이 방금 바뀌어 순서를 다시 읽었습니다. 다시 정렬하세요'],
+    bad_acct_order: ['送出的順序不對，重新讀過再排', 'The order sent was not valid; reload and arrange again', '送った順番が正しくありません。読み直してから並べてください', '보낸 순서가 올바르지 않습니다. 다시 읽은 뒤 정렬하세요'],
+    page_only: ['只有這台 AIB 的內建頁能改', 'Only this AIB\'s built-in page can change this', 'この AIB の内蔵ページでしか変更できません', '이 AIB의 내장 페이지에서만 바꿀 수 있습니다'],
+    plugin_off: ['要先到「外掛」打開「多帳號接力」', 'Turn on the account relay plugin under Plugins first', '先に「プラグイン」で「アカウントリレー」をオンにしてください', '먼저 「플러그인」에서 「계정 릴레이」를 켜세요'],
+    capT: ['額度上限', 'Budget cap', '上限額', '한도'], noCap: ['未設上限', 'No cap', '上限なし', '한도 없음'],
+    cap: ['設額度', 'Set cap', '上限を設定', '한도 설정'], capUsd: ['上限 USD $', 'Cap USD $', '上限 USD $', '한도 USD $'], capEg: ['例:10', 'e.g. 10', '例:10', '예: 10'],
+    capSave: ['存額度', 'Save cap', '上限を保存', '한도 저장'], capClr: ['不限', 'No limit', '上限なし', '제한 없음'], capRst: ['歸零已用', 'Reset spent', '使用額をリセット', '사용액 초기화'], cancel: ['取消', 'Cancel', 'キャンセル', '취소'],
+    capBad: ['請輸入有效美元金額(0.01–100000)', 'Enter a valid USD amount (0.01–100000)', '有効な米ドル金額を入力してください(0.01–100000)', '올바른 달러 금액을 입력하세요(0.01–100000)'],
+    capSet: ['已設 {n} 的額度上限 ${m}', 'Set the budget cap of {n} to ${m}', '{n} の上限額を ${m} にしました', '{n}의 한도를 ${m}(으)로 설정했습니다'],
+    capOff: ['已取消 {n} 的額度上限', 'Removed the budget cap of {n}', '{n} の上限額を外しました', '{n}의 한도를 없앴습니다'],
+    capZero: ['已歸零 {n} 的已用金額', 'Reset the spent amount of {n}', '{n} の使用額をリセットしました', '{n}의 사용액을 초기화했습니다'],
+    capNo: ['沒存額度:{w}', 'Cap not saved: {w}', '上限額を保存していません:{w}', '한도를 저장하지 않았습니다: {w}'],
+    bad_acct_cap: ['金額不對(0.01–100000)', 'The amount is not valid (0.01–100000)', '金額が正しくありません(0.01–100000)', '금액이 올바르지 않습니다(0.01–100000)'],
+    not_api_key: ['這組不是 API Key,不能設額度', 'This one is not an API key; it has no budget cap', 'これは API キーではないので上限額はありません', '이것은 API 키가 아니라 한도를 둘 수 없습니다'],
+    book_not_written: ['AIB 寫不進帳號簿', 'AIB could not write the account book', 'AIB がアカウント帳に書き込めませんでした', 'AIB가 계정 장부에 쓰지 못했습니다'],
+  };
+  const lgI = () => { const l = String((document.documentElement && document.documentElement.lang) || '').toLowerCase(); return l.startsWith('en') ? 1 : l.startsWith('ja') ? 2 : l.startsWith('ko') ? 3 : 0; };
+  const w = (k, v) => { const e = W[k]; let s = e ? e[lgI()] || e[0] : k; if (v) s = s.replace(/\{(\w)\}/g, (m, x) => (x in v ? String(v[x]) : m)); return s; };
+  const has = (t) => { const v = ST.ver && ST.ver(), c = v && v.capabilities; return !!(c && Array.isArray(c.acts) && c.acts.includes(t)); };
   const week = (a) => (Array.isArray(a.usage) ? a.usage : []).find((x) => x && (x.name === 'seven_day' || x.window === '7d') && typeof x.used_pct === 'number') || null;
 
   // 幾位在用(18992 d6db661e8a,9ad07):acct_list 有 seat_running {席: 帳號 id}(席實際開程式用的帳號)就照它數;舊 aibd 才讀 seats_using
@@ -52,12 +84,17 @@
     const L = [], SR = d && d.seat_running && typeof d.seat_running === 'object' && !Array.isArray(d.seat_running) && Object.keys(d.seat_running).length ? d.seat_running : null;
     for (const P of (d && Array.isArray(d.providers) ? d.providers : [])) {
       if (!P || typeof P.provider !== 'string' || !Array.isArray(P.accounts)) continue;
-      P.accounts.filter((a) => a && typeof a.id === 'string').forEach((a, k) => L.push(row(P.provider, a, k, nowS, SR)));
+      const all = P.accounts.filter((a) => a && typeof a.id === 'string'), ord = ST.ord[P.provider];
+      const list = ord ? ord.map((id) => all.find((a) => a.id === id)).filter(Boolean) : all;
+      // 排序 / 額度(r42):pv、id、這一家第幾組 / 共幾組;Key 才有 cap(cap_usd 沒有 = 未設上限;spent_usd 本機累計)
+      list.forEach((a, j) => { const r = row(P.provider, a, all.indexOf(a), nowS, SR); r.mv = { pv: P.provider, id: a.id, i: j, n: list.length };
+        r.cap = a.method === 'api_key' ? { cap: typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null, spent: typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0, said: typeof a.spent_said === 'string' ? a.spent_said : '' } : null;
+        L.push(r); });
     }
     return L;
   }
 
-  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, msg: '', rows: [], lease: [], leaseOk: new Set() }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
+  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, ver: null, msg: '', rows: [], lease: [], leaseOk: new Set(), ord: {}, capAt: '', capV: '', drag: null, saving: false }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
   // 「+ 登入另一個帳號」:API Key 與 OAuth 都接 acct_add(本人驗證走 r40-owner.js)
   const lbAddTodo = '<button type="button" class="add" data-r40acadd>+ 登入另一個帳號</button>';
   const RLB = 'background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline';
@@ -73,17 +110,27 @@
     const allOff = (ST.d.providers || []).filter((P) => P && P.all_disabled).map((P) => `<p class="demo bad">${esc(NAME[P.provider] || P.provider)} 的帳號都停用了;要開新席,先重新啟用一組</p>`).join('');
     const busy = LG.cur && !LG.cur.done;
     // 每組的動作在小字那一行,展開就看得到(Andy 12-15:緊急停用 / 刪除);停用不要指紋、重新啟用要(18992 42e4ee1177);主帳號沒有刪除
-    const acts = (r, k) => [r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">刪除</button>` : ''].filter(Boolean).join(' · ');
-    const list = R.length ? R.map((r, k) => `<div class="it ord"><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div><small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small></div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
-    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${allOff}${list}${ST.lease && ST.lease.length ? `<div class="demo bad" role="alert"><b>還有測試機被拿著</b>${ST.lease.map((l) => `<div>${esc(l)}</div>`).join('')}<button type="button" data-r40leaseok>知道了</button></div>` : ''}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
+    const mvOk = (r) => has('acct_order') && r.mv && r.mv.n > 1 && !ST.saving;
+    const capOk = (r) => has('acct_key_cap') && r.cap;
+    const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">刪除</button>` : ''].filter(Boolean).join(' · ');
+    // Key 的額度(照 ws.js arHtml miniHtml):有上限 =「額度上限 $已用 / $上限 (%)」;沒有 =「未設上限」(用過寫金額);後面接 aibd 的 spent_said(本機累計，不是帳單)
+    const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sd = c.said ? ' · ' + esc(c.said) : '';
+      if (c.cap !== null) { const pct = Math.min(100, Math.round((c.spent / c.cap) * 100)); return `<small class="capl${pct >= 85 ? ' bad' : ''}" data-r40capl>${esc(w('capT'))} <b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (${pct}%)</b>${sd}</small>`; }
+      return `<small class="capl" data-r40capl>${esc(w('capT'))} <b>${c.spent > 0 ? '$' + c.spent.toFixed(2) + ' · ' : ''}${esc(w('noCap'))}</b>${sd}</small>`; };
+    const capEd = (r, k) => (ST.capAt !== r.mv.pv + ':' + r.mv.id || !capOk(r) ? '' : `<div class="capin" data-r40capbox><label>${esc(w('capUsd'))}<input class="field" type="number" step="0.5" min="0.01" max="100000" inputmode="decimal" data-r40capv="${k}" placeholder="${esc(w('capEg'))}" value="${esc(ST.capV)}"></label> <button type="button" class="s g" data-r40capok="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capSave'))}</button>${r.cap.cap !== null ? ` <button type="button" class="s" data-r40capclr="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capClr'))}</button>` : ''}${r.cap.spent > 0 ? ` <button type="button" class="s" data-r40caprst="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capRst'))}</button>` : ''} <button type="button" class="s" data-r40capx>${esc(w('cancel'))}</button></div>`);
+    const list = R.length ? R.map((r, k) => `<div class="it ord"${mvOk(r) ? ` draggable="true" data-r40drag="${k}"` : ''}><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div>${capLine(r)}<small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small>${capEd(r, k)}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
+    // 改過順序的那幾家:存(要本人驗證)/ 還原;沒改就不出(照 ws.js arHtml 的 save)
+    const saveBar = Object.keys(ST.ord).filter((pv) => has('acct_order')).map((pv) => `<div class="acts" data-r40ordbar="${esc(pv)}"><button type="button" class="s g" data-r40ordsave="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${esc(w('save', { p: NAME[pv] || pv }))}</button><button type="button" class="s" data-r40ordundo="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${esc(w('undo'))}</button></div>`).join('');
+    const dragHint = has('acct_order') && R.some((r) => r.mv && r.mv.n > 1) ? `<p class="demo" data-r40draghint>${esc(w('drag'))}</p>` : '';
+    return `${off}<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>${allOff}${dragHint}${list}${saveBar}${ST.lease && ST.lease.length ? `<div class="demo bad" role="alert"><b>還有測試機被拿著</b>${ST.lease.map((l) => `<div>${esc(l)}</div>`).join('')}<button type="button" data-r40leaseok>知道了</button></div>` : ''}${ST.msg ? `<p class="demo${ST.bad ? ' bad' : ''}" role="status">${esc(ST.msg)}</p>` : ''}${lbAddTodo}`;
   }
   async function load() {
     if (ST.busy || !ST.act) return;
     ST.busy = true;
-    try { const r = await ST.act({ type: 'acct_list' }); ST.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers : [], seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : null }; ST.err = ''; }
+    try { const r = await ST.act({ type: 'acct_list' }); ST.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers : [], seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : null }; ST.err = ''; ordKeep(); }
     catch (e) { const c = (e && e.code) || ''; ST.err = /unknown|not_found|HTTP 404/.test(c) ? 'old' : c || '連不上'; }
     ST.busy = false; ST.at = Date.now();
-    repaint();
+    const ae = document.activeElement; if (!(ae && ae.matches && ae.matches('[data-r40capv]'))) repaint(); // 正在打額度就先不重畫(游標不跳)
     leaseFromBook();
   }
   // 重新整理後:acct_list 每個帳號的 lease_left ["seat_…"](18992 d6151f7da9;只記停用那一刻還拿著測試機的席，重新啟用就消失)
@@ -96,6 +143,41 @@
     const hosts = await ST.get('/api/v1/hosts').then((r) => (Array.isArray(r && r.hosts) ? r.hosts : []), () => []);
     const L = want.map((x) => { const h = hostsOn(hosts, x); return h.length ? leaseLine(x, h) : ''; }).filter((l) => l && !ST.leaseOk.has(l));
     if (L.length && !ST.lease.length) { ST.lease = L; repaint(); }
+  }
+  // 還沒存的順序:那一家的帳號多了 / 少了(別處加刪)就丟掉，照 aibd 的新順序(ws.js 遇 order_changed 也是丟掉重讀)
+  function ordKeep() {
+    for (const pv of Object.keys(ST.ord)) {
+      const P = ST.d.providers.find((x) => x && x.provider === pv), ids = P && Array.isArray(P.accounts) ? P.accounts.filter((a) => a && typeof a.id === 'string').map((a) => a.id) : [];
+      const o = ST.ord[pv];
+      if (o.length !== ids.length || ids.some((id) => !o.includes(id)) || o.join('\n') === ids.join('\n')) delete ST.ord[pv];
+    }
+  }
+  /* ---------- 順序(acct_order,本人驗證)與 Key 額度(acct_key_cap)---------- r42,照 ws.js arMove / arWrite / arKeyCap */
+  function mvTo(k, to) { // k = 面板第幾列;to = 這一家裡的新位置(0 起);拖曳與往前 / 往後共用
+    const r = ST.rows[k]; if (!r || !r.mv || ST.saving || !has('acct_order')) return;
+    const pv = r.mv.pv, ids = ST.rows.filter((x) => x.mv && x.mv.pv === pv).map((x) => x.mv.id), i = ids.indexOf(r.mv.id);
+    if (i < 0 || to < 0 || to >= ids.length || to === i) return;
+    ids.splice(to, 0, ids.splice(i, 1)[0]);
+    const P = ST.d && ST.d.providers.find((x) => x && x.provider === pv), base = P ? P.accounts.filter((a) => a && typeof a.id === 'string').map((a) => a.id) : [];
+    if (ids.join('\n') === base.join('\n')) delete ST.ord[pv]; else ST.ord[pv] = ids;
+    ST.msg = ''; repaint();
+  }
+  async function ordSave(pv) {
+    const ids = ST.ord[pv]; if (!ids || ST.saving || !window.r40owner || !has('acct_order')) return;
+    const N = NAME[pv] || pv, lab = ids.map((id) => { const r = ST.rows.find((x) => x.mv && x.mv.pv === pv && x.mv.id === id); return r ? r.n.replace(N + ' ', '') : id; });
+    ST.saving = true; ST.msg = ''; repaint();
+    try { const x = await window.r40owner.act('acct_order', { provider: pv, ids: ids.slice() }, w('ordWhat', { p: N, x: lab.join(' → ') })); delete ST.ord[pv]; ST.msg = x && x.nothing ? w('ordSame') : w('ordDone', { p: N }); ST.bad = false; }
+    catch (e) { const c = String((e && ((e.body && e.body.reason) || e.code)) || ''); if (c === 'order_changed') delete ST.ord[pv]; ST.msg = w('ordNo', { w: W[c] ? w(c) : window.r40owner.said(e) || lwhy(c) }); ST.bad = true; }
+    ST.saving = false; ST.at = 0; load(); repaint();
+  }
+  async function capGo(k, v, rst) { // v:數字 = 設上限;null = 不限;undefined = 不動上限(只歸零)
+    const r = ST.rows[k]; if (!r || !r.cap || ST.busyCap || !has('acct_key_cap')) return;
+    const body = { id: r.mv.id }; if (v !== undefined) body.cap_usd = v; if (rst) body.reset_spent = true;
+    const nm = r.n; ST.busyCap = true; ST.msg = ''; repaint();
+    try { const x = await ST.act(Object.assign({ type: 'acct_key_cap' }, body)); ST.capAt = ''; ST.capV = ''; ST.bad = false;
+      ST.msg = rst ? w('capZero', { n: nm }) : x && typeof x.cap_usd === 'number' ? w('capSet', { n: nm, m: x.cap_usd.toFixed(2) }) : w('capOff', { n: nm }); }
+    catch (e) { const c = String((e && ((e.body && e.body.reason) || e.code)) || ''); ST.msg = w('capNo', { w: W[c] ? w(c) : lwhy(c) }); ST.bad = true; }
+    ST.busyCap = false; ST.at = 0; load(); repaint();
   }
   // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
   //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字
@@ -367,9 +449,34 @@
     else addGo();
   }, true);
 
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest && e.target.closest('[data-r40mv],[data-r40ordsave],[data-r40ordundo],[data-r40cap],[data-r40capok],[data-r40capclr],[data-r40caprst],[data-r40capx]');
+    if (!g) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (g.disabled) return;
+    if (g.hasAttribute('data-r40mv')) { const m = /^(\d+):(-?1)$/.exec(g.dataset.r40mv), r = m && ST.rows[+m[1]]; if (r && r.mv) mvTo(+m[1], r.mv.i + Number(m[2])); }
+    else if (g.hasAttribute('data-r40ordsave')) ordSave(g.dataset.r40ordsave);
+    else if (g.hasAttribute('data-r40ordundo')) { if (!ST.saving) { delete ST.ord[g.dataset.r40ordundo]; repaint(); } }
+    else if (g.hasAttribute('data-r40cap')) { const r = ST.rows[+g.dataset.r40cap]; if (r && r.cap && !ST.busyCap) { ST.capAt = r.mv.pv + ':' + r.mv.id; ST.capV = r.cap.cap !== null ? String(r.cap.cap) : ''; repaint(); const i = document.querySelector('[data-r40capv]'); if (i) i.focus(); } }
+    else if (g.hasAttribute('data-r40capx')) { if (!ST.busyCap) { ST.capAt = ''; ST.capV = ''; repaint(); } }
+    else if (g.hasAttribute('data-r40capclr')) capGo(+g.dataset.r40capclr, null, false);
+    else if (g.hasAttribute('data-r40caprst')) capGo(+g.dataset.r40caprst, undefined, true);
+    else { const i = document.querySelector('[data-r40capv]'), v = i ? Number(i.value) : NaN; if (Number.isFinite(v) && v >= 0.01 && v <= 100000) capGo(+g.dataset.r40capok, v, false); else { ST.msg = w('capBad'); ST.bad = true; repaint(); } }
+  }, true);
+  // 額度框打的字先記著(面板重畫時照放回去)
+  document.addEventListener('input', (e) => { if (e.target && e.target.matches && e.target.matches('[data-r40capv]')) ST.capV = String(e.target.value || ''); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.matches && e.target.matches('[data-r40capv]')) { e.preventDefault(); const b = document.querySelector('[data-r40capok]'); if (b) b.click(); } }, true);
+  // 拖曳:只在同一家裡排(放到別家的列上不動)
+  document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-r40drag]'); if (!r) return; ST.drag = { k: +r.dataset.r40drag }; try { e.dataTransfer.setData('text/plain', ''); e.dataTransfer.effectAllowed = 'move'; } catch (_) { /* 舊瀏覽器 */ } }, true);
+  document.addEventListener('dragover', (e) => { const r = ST.drag && e.target.closest && e.target.closest('[data-r40drag]'); if (!r) return; const a = ST.rows[ST.drag.k], b = ST.rows[+r.dataset.r40drag]; if (a && b && a.mv && b.mv && a.mv.pv === b.mv.pv) e.preventDefault(); }, true);
+  document.addEventListener('drop', (e) => { const r = ST.drag && e.target.closest && e.target.closest('[data-r40drag]'), f = ST.drag; ST.drag = null; if (!r || !f) return; const a = ST.rows[f.k], b = ST.rows[+r.dataset.r40drag]; if (!a || !b || !a.mv || !b.mv || a.mv.pv !== b.mv.pv) return; e.preventDefault(); mvTo(f.k, b.mv.i); }, true);
+  document.addEventListener('dragend', () => { ST.drag = null; }, true);
+  // 換語系(<html lang> 改了)就重畫面板，新加的字跟著換
+  try { new MutationObserver(() => repaint()).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch (_) { /* 沒有 MutationObserver 就等下一次重畫 */ }
+
   window.r40acct = { _lbIs: lbIs, _repaint: repaint,
-    init(o) { ST.act = o.act; ST.get = o.get || null; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
-    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, // ws-static 在 vm 裡實跑
+    init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = o.ver || null; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
+    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, _mvTo: mvTo, _ordSave: ordSave, _capGo: capGo, _w: w, // ws-static 在 vm 裡實跑
   };
   if (window.__r40acctHook) window.__r40acctHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();

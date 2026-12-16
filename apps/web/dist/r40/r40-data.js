@@ -545,7 +545,7 @@
     // 分類夾:讀寫都走 AIB(DESIGN-分類夾正式版 r2);AIB 沒有 folder_put 就只有「全部」
     // 左下「AI 登入」:shell.js 不改,把面板內容換成讀 acct_list 的那份;舊 aibd(沒有 acct_list)照原本那段
     //   r40-acct.js 跟 shell.js 一起非同步載入,誰先到不一定:還沒到就讓它載完自己叫
-    const acctHook = () => { if (!window.r40acct || typeof LBP !== 'object' || !LBP.ai || LBP.ai.__r40) return; const orig = LBP.ai.body; LBP.ai.body = () => { const h = window.r40acct.body(); return h == null ? orig() : h; }; LBP.ai.__r40 = 1; window.r40acct.init({ act, get }); };
+    const acctHook = () => { if (!window.r40acct || typeof LBP !== 'object' || !LBP.ai || LBP.ai.__r40) return; const orig = LBP.ai.body; LBP.ai.body = () => { const h = window.r40acct.body(); return h == null ? orig() : h; }; LBP.ai.__r40 = 1; window.r40acct.init({ act, get, ver: () => api._ver }); };
     if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;
     // 左下「外掛」:同上，換成讀 plugin_list 的那份(r40-plug.js);舊 aibd 照原本那段
     const plugHook = () => { if (!window.r40plug || typeof LBP !== 'object' || !LBP.plug || LBP.plug.__r40) return; const orig = LBP.plug.body; LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; }; LBP.plug.__r40 = 1; window.r40plug.init({ act }); };

@@ -282,3 +282,7 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 /* 認同(9ad07 r41;b58db 12-17):回文底下那顆按過 = 金色;表情那一排的「認同 N」跟表情分開、排最前面 */
 .gz-h .gz-ag.on{color:var(--gold-tx,var(--gold));border-color:var(--gold)}.gz-h .gz-ag[disabled]{opacity:.45;cursor:default}
 .gz .gz-e button.gz-rx.gz-agc{font-weight:600}
+/* AI 登入帳號接力(r42;b58db 12-17):額度行與設額度框佔整列(不要擠進名字那一欄);可拖的列顯示抓手游標 */
+.lb9 .it .capl{grid-column:1/-1;color:var(--dim);font-size:12px;line-height:18px}.lb9 .it .capl.bad b{color:var(--red)}
+.lb9 .it .capin{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.lb9 .it .capin label{display:flex;align-items:center;gap:6px;flex:1 1 100%}.lb9 .it .capin .field{width:110px;flex:0 0 auto}
+.lb9 .it.ord[draggable=true]{cursor:grab}

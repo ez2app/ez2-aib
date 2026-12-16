@@ -890,6 +890,23 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js $'S.st && S.st.can_sign === false ?
 k r40/widgets/aib-brain-lib/aib-brain-lib.js ': `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy' ': `${two()}<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy'
 # CK443 Windows 上不能簽的人照樣出掃描鈕(afb95 N2;r42_brainlib_cant_sign_scan)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js ': onWin() ? `<p class' ': false ? `<p class'
+# CK433 AI 登入的往前 / 往後 / 拖曳不見了(9ad07 12-17 r42 帳號接力;r42_acct_order_buttons;CK431–432 在 r42 大腦庫分支)
+k r40/r40-acct.js "const mvOk = (r) => has('acct_order')" "const mvOk = (r) => false && has('acct_order')"
+# CK434 存順序送的不是排好的那一份(r42_acct_order_save)
+k r40/r40-acct.js "{ provider: pv, ids: ids.slice() }, w('ordWhat'" "{ provider: pv, ids: ids.slice().reverse() }, w('ordWhat'"
+# CK435 order_changed 不丟掉沒存的順序(r42_acct_order_changed)
+k r40/r40-acct.js "if (c === 'order_changed') delete ST.ord[pv];" "if (c === 'x') delete ST.ord[pv];"
+# CK436 Key 額度行把已用 / 上限寫反(r42_acct_cap_line)
+k r40/r40-acct.js 'b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (' 'b>$${c.cap.toFixed(2)} / $${c.spent.toFixed(2)} ('
+# CK437 acct_key_cap 送錯帳號代號(r42_acct_cap_send)
+k r40/r40-acct.js "const body = { id: r.mv.id }; if (v !== undefined)" "const body = { id: r.mv.pv }; if (v !== undefined)"
+# CK438 舊 aibd 沒有 acct_key_cap 也出「設額度」(r42_acct_old_aibd_no_order_cap)
+k r40/r40-acct.js "const capOk = (r) => has('acct_key_cap') && r.cap;" "const capOk = (r) => r.cap;"
+# CK439 新加的字不跟 <html lang>(r42_acct_four_lang)
+k r40/r40-acct.js "return l.startsWith('en') ? 1 :" "return l.startsWith('xx') ? 1 :"
+# CK440 別處加 / 刪帳號後還留著舊的沒存順序(r42_acct_order_drop_on_change)
+k r40/r40-acct.js "if (o.length !== ids.length || ids.some((id) => !o.includes(id)) || o.join" "if (o.join"
+# CK441 (收掉:r42 整合到 8cc9fffdf8 時 r40-acct 的 aiOpen 併進 r41 的 lbIs,同一道由 CK444 咬;r42_acct_repaint_other_lang 也跟著紅)
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
