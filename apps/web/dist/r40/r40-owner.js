@@ -98,7 +98,7 @@
     try { first = await call('POST', '/api/v1/act', Object.assign({ type }, body)); }
     catch (e) { if (isCarried(e) && !again) { await carried(type, body, what, e.body && e.body.reconfirm_act); return act(type, body, what, more, true); } throw e; }
     if (!(first.__status === 202 && first.ticket)) return first;
-    const ticket = String(first.ticket), until = shownUntil(first), hard = hardUntil(first); // 不再寫 600 秒(單只活 120 秒)
+    const ticket = String(first.ticket); let until = shownUntil(first), hard = hardUntil(first); // 不再寫 600 秒(單只活 120 秒);讀單時 aibd 給了 expires_at 就照它(18992 r41)
     const code = String(first.code || first.pair_code || '').toUpperCase();
     cur = { what: String(first.words || what || type), lines: (Array.isArray(first.shown) ? first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || '')]) : []).concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : []), code: CODE_RE.test(code) ? code : '', until, abort: false };
     draw();
@@ -113,6 +113,7 @@
         if (probe) {
           const t = await call('GET', '/api/v1/owner/tickets/' + encodeURIComponent(ticket)).catch(() => null);
           const st = t && String(t.state || '');
+          { const te = expMs(t && t.expires_at); if (te > Date.now()) { until = hard = Math.min(te, Date.now() + 900000); o.until = until; } }
           if (!st) probe = false;
           else if (st === 'unavailable') throw Object.assign(new Error('owner_check_unavailable'), { code: 'owner_check_unavailable', why: t.reason });
           else if (st === 'denied' || st === 'expired') throw Object.assign(new Error('finger_' + st), { code: 'finger_' + st });

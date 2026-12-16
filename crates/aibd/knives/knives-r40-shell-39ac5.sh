@@ -681,6 +681,18 @@ k r40-i18n.js 'if (!raf) raf = requestAnimationFrame(flush);' 'flush();'
 k r40-i18n.js 'keep(n.parentElement); keepText(n);' 'keep(n.parentElement);'
 # RS337 指紋 / 本人驗證窗的字也換(r41_i18n_skip_owner_windows)
 k r40-i18n.js ",#fpcbox,#over .sys'" "'"
+# RS338 aibd 的設定單上沒有 lang 也去試(r40_lang_caps)
+k r40-data.js "if (Array.isArray(caps) && !caps.includes('lang')) return;" 'if (false) return;'
+# RS339 語言名字前後有空白也送(aibd 會 400;r40_lang_limits)
+k r40-data.js "typeof n === 'string' && n === n.trim() && Array.from(n).length >= 1" "typeof n === 'string' && Array.from(n).length >= 1"
+# RS340 by 不照 0-9a-z 也送(r40_lang_limits)
+k r40-data.js '/^[0-9a-z]{1,16}$/.test(x.by)' 'x.by'
+# RS341 舊頁讀單拿到 expires_at 不照它(r41_fp_left_ticket_expiry)
+w 'until = hard = Math.min(te, Date.now() + 900000); card.until = until;' 'card.until = until;'
+# RS342 驗證窗讀單拿到 expires_at 不照它(r41_fp_left_ticket_expiry)
+k r40-owner.js 'until = hard = Math.min(te, Date.now() + 900000); o.until = until;' 'o.until = until;'
+# RS343 流程頁讀單拿到 expires_at 不照它(r41_fp_left_ticket_expiry)
+k r40-flow-talk.js 'if (te > Date.now()) until = hard = Math.min(te, Date.now() + 900000); }' 'if (te > Date.now()) void te; }'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

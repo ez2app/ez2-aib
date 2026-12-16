@@ -15089,6 +15089,11 @@ lateChecks.push((async () => {
   ok(g.first === 120 && g.out.err === 'finger_timeout' && g.secs >= 120 && g.secs < 123, 'reason: r41_fp_left_flow_unread ' + JSON.stringify(g));
   const h = await ft({ expires_at: Math.floor(clock.t / 1000) + 30 }, () => J(200, { state: 'pending' }));
   ok(h.first === 30 && h.out.err === 'finger_timeout' && h.secs >= 30 && h.secs < 33, 'reason: r41_fp_left_flow_unix ' + JSON.stringify(h));
+  // 202 沒帶期限、讀單時 aibd 給了 expires_at(18992 r41 0c37f8aebb)⇒ 照它停(這裡 30 秒,不是 120 秒、也不是 15 分)
+  t1 = clock.t; const k1 = await own({}, () => J(200, { state: 'pending', expires_at: Math.floor(t1 / 1000) + 30 }), () => J(200, {}));
+  t1 = clock.t; const k2 = await ft({}, () => J(200, { state: 'pending', expires_at: Math.floor(t1 / 1000) + 30 }));
+  ok(k1.out.err === 'finger_timeout' && k1.secs >= 30 && k1.secs < 33 && k2.out.err === 'finger_timeout' && k2.secs >= 30 && k2.secs < 33
+    && /\{ const te = fpExp\(t && t\.expires_at\); if \(te > Date\.now\(\)\) \{ until = hard = Math\.min\(te, Date\.now\(\) \+ 900000\); card\.until = until; \} \}/.test(fa), 'reason: r41_fp_left_ticket_expiry ' + JSON.stringify([k1, k2]));
   ok(!/600000/.test(rd('r40-owner.js')) && !/600000/.test(rd('r40-flow-talk.js')), 'reason: r41_fp_left_no_600');
 })());
 // r41 R22(39ac5 12-17,9ad07):模型選單與預設、換模型確認、權限頁、#10B 流程頁的字四語都有(中文那句是鍵,en / ja / ko 照表);
@@ -15211,6 +15216,17 @@ lateChecks.push((async () => {
     ok(x.acts.length === 2 && x.acts[0].expected_revision === 2 && x.acts[1].expected_revision === 5 && x.acts[1].value.v === 'ja', 'reason: r40_lang_409_reread ' + JSON.stringify(x.acts)); }
   { const x = mk(null); await x.R._langLoad(); x.R.langSave({ v: 'ko', add: [] }); await tick();
     ok(!x.acts.length && x.b.LG.v === 'ja' && !x.R._lang.srv, 'reason: r40_lang_old_aibd_page_only'); }
+  // aibd 的上限(18992 r41 q_d2b57066):v 只收四種 + auto + x:名字(≤ 64 位元組);名字 1–40 個字、前後沒空白、沒有隱形字;add ≤ 32、名字不重複、by 只收 0-9a-z
+  { const x = mk(null), P = (L) => JSON.stringify(x.R._langPick(L));
+    const zw = String.fromCharCode(0x200b), nb = String.fromCharCode(0xa0);
+    ok(P({ v: 'zh-tw', add: [] }) === '{"v":"auto","add":[]}' && P({ v: 'x:Klingon', add: [{ n: 'Klingon', st: 'on', by: 'ab12c' }] }) === '{"v":"x:Klingon","add":[{"n":"Klingon","st":"on","by":"ab12c"}]}'
+      && JSON.parse(P({ v: 'x:' + '語'.repeat(21) })).v === 'auto' && JSON.parse(P({ v: 'x:' + '語'.repeat(20) })).v === 'x:' + '語'.repeat(20)
+      && P({ v: 'en', add: [{ n: ' Kl' }, { n: 'A' + zw }, { n: 'B' + nb + 'C' }, { n: 'x'.repeat(41) }, { n: 'ok', st: 'bad', by: 'AB' }, { n: 'ok' }] }) === '{"v":"en","add":[{"n":"ok","st":"none"}]}'
+      && JSON.parse(P({ v: 'en', add: Array.from({ length: 40 }, (_, i) => ({ n: 'n' + i })) })).add.length === 32 && JSON.parse(P({ v: 'en', add: [{ n: '😀'.repeat(40) }] })).add.length === 1, 'reason: r40_lang_limits'); }
+  // 有 capabilities.prefs 這張單、上面沒有 lang ⇒ 不去試(只留在這一頁)
+  { const x = mk({ value: { v: 'en', add: [] }, revision: 3 }); x.R._ver = { capabilities: { prefs: ['pins_ai'] } }; await x.R._langLoad();
+    const y = mk({ value: { v: 'en', add: [] }, revision: 3 }); y.R._ver = { capabilities: { prefs: ['pins_ai', 'lang'] } }; await y.R._langLoad();
+    ok(!x.R._lang.srv && x.b.LG.v === 'ja' && y.R._lang.srv && y.b.LG.v === 'en', 'reason: r40_lang_caps'); }
   ok(rd('r40-data.js').includes('await Promise.all([pinLoad(), langLoad()]);') && !/localStorage\.setItem\('aib\.r40\.lang'/.test(sh), 'reason: r40_lang_loaded_no_browser_write');
 })());
 // r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)

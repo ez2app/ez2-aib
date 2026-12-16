@@ -10742,7 +10742,7 @@
     }
     // 519d0 19:2x:等到 aibd 單號實際到期(expires_at);39ac5 12-17 r41(aeb5c VERIFY-r40u L2,9ad07):倒數照單期限寫,沒給到期就寫 aibd 單的壽命 120 秒(owner_ok TICKET_SECS),
     //   不再寫 600 秒(單只活 120 秒,看到 598 秒去按會被說逾時)。倒數歸零後 aibd 還沒說到期 / 拒絕就再等它說(問得到單的狀態才算數),最多 15 分(5d33a N2)
-    const ticket = String(r.ticket), until = fpShown(r), hard = fpHard(r);
+    const ticket = String(r.ticket); let until = fpShown(r), hard = fpHard(r); // 202 沒帶期限的(舊路):讀單的狀態時 aibd 給了 expires_at 就照它(18992 r41 0c37f8aebb)
     // 7b81e IFACE-owner-touch r0(1a93b 11-20):每 1 秒問一次、到單號到期為止;每一輪把剩幾秒交給畫面倒數;unavailable 直接停
     const left = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
     const card = fpcOpen(type, body, first, until);
@@ -10763,6 +10763,7 @@
       if (probe) {
         const t = await soft(get('/api/v1/owner/tickets/' + encodeURIComponent(ticket))).catch(() => null);
         const st = t && String(t.state || '');
+        { const te = fpExp(t && t.expires_at); if (te > Date.now()) { until = hard = Math.min(te, Date.now() + 900000); card.until = until; } }
         if (!t || !st) probe = false;
         else if (st === 'unavailable') { const why = String(t.reason || 'owner_check_unavailable'); throw Object.assign(new Error(why), { code: 'owner_check_unavailable', reason: REPO_WHY[why] ? why : 'owner_check_unavailable', why, pageMsg: ownerWhy(why, t) || undefined }); }
         else if (st === 'denied' || st === 'expired') throw Object.assign(new Error('finger_' + st), { code: 'finger_' + st, reason: 'finger_' + st, ticket, why: t.reason, pageMsg: ownerWhy(t.reason, t) || undefined });
