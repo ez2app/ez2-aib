@@ -845,6 +845,10 @@ k r40/r40-chat-data.js $'>${agE(on ? agT(\'已認同\') : agT(\'認同\'))}<' $'
 k ../test/logo-measure.test.cjs $'document.querySelector(\'[data-ftab="login"]\') || document.querySelector(\'[data-nptab="set"]\')' $'document.querySelector(\'[data-ftab="login"]\')'
 # CK420 網站清單量測回去量舊首頁(那裡沒有網站清單;measure_meters_on_ez2_page)
 k ../test/meters-measure.test.cjs "PAGE = '/r40/ez2.html';" "PAGE = '/index.html';"
+# CK421 決定卡的「回答」寫死中文(9ad07 舊字四語;need_card_words_four_lang)
+k ws.js $'data-aseat="${esc(s.seat_id)}">${esc(needW(\'ans\'))}</button>' $'data-aseat="${esc(s.seat_id)}">回答</button>'
+# CK422 被問卡的抬頭寫死中文(need_ask_head_four_lang)
+k ws.js $'const askRow = (x, W) => `<div class="askr"><span class="askt"><b>${esc(needW(\'head\'))}</b>' $'const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

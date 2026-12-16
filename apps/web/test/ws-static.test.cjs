@@ -11542,6 +11542,9 @@ const shortcutChecks = (async () => {
     let x = mk(null); x.S.aslots = [{ card_id: 'dec:1', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '這樣可以嗎' }]; let h = x.decideBox({ seat_id: 'sa' });
     ok(h.includes('data-pick="好"') && h.includes('data-pick="不要"') && h.includes('data-later="dec:1"') && h.includes('>晚點再說<') && !h.includes('移至暫不處理'), 'reason: need_decide_card_no_buttons ' + h);
     x.S.aslots[0].options = ['留', '刪']; h = x.decideBox({ seat_id: 'sa' }); ok(h.includes('data-pick="留"') && !h.includes('data-pick="好"') && h.includes('移至暫不處理'), 'reason: need_decide_card_options');
+    // 9ad07:卡上的舊字(等你決定 / 回答 / 移至暫不處理 / 沒寫題目)也跟 NEED_DEF 四語
+    ox.askLang = () => 'en'; h = x.decideBox({ seat_id: 'sa' }); x.S.aslots[0].item = ''; const h0 = x.decideBox({ seat_id: 'sa' }); x.S.aslots[0].item = '這樣可以嗎'; ox.askLang = () => 'zh-TW';
+    ok(h.includes('<b>Your decision</b>') && h.includes('>Answer</button>') && h.includes('>Move to Not now</button>') && !/等你決定|>回答<|移至暫不處理/.test(h) && h0.includes('(this seat wrote no question)'), 'reason: need_card_words_four_lang ' + h);
     x = mk({ state: 'decide', item: '修法甲/乙', updated_at: 't1', options: ['一', '二'] }); x.S.aslots = [{ card_id: 'dec:2', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '修法甲/乙', options: ['三'] }]; h = x.decideBox({ seat_id: 'sa' });
     ok(h.includes('data-pick="一"') && !h.includes('data-pick="三"') && !h.includes('data-pick="甲"'), 'reason: need_decide_now_options_first');
     x = mk({ state: 'decide', item: '修法甲/乙', updated_at: 't1' }); x.S.aslots = [{ card_id: 'dec:2', slot: 1, kind: 'seat.decide', seat_id: 'sa', item: '修法甲/乙' }]; h = x.decideBox({ seat_id: 'sa' });
@@ -11554,6 +11557,8 @@ const shortcutChecks = (async () => {
     // 不認得的題型:aibd asks::fits 只收該題型的固定值 ⇒ 不給 好 / 不要(按了一定被退;afb95 M1),照舊「在串裡看」+ 打開串,另加 晚點再說
     vm.runInContext(ws.slice(a0, a1) + 'this.askRow = askRow;', ax); h = ax.askRow({ card: 'ask:9', who: '@丙', text: '要用 Pro／Max', ask: { tid: 't9', mid: 'm9' } }, { odd: 'ODD', open: '打開串' });
     ok(!h.includes('data-askq') && h.includes('>ODD<') && h.includes('data-later="ask:9"') && h.includes('data-askopen="t9"'), 'reason: need_ask_no_buttons ' + h);
+    ox.askLang = () => 'ko'; const hk = ax.askRow({ card: 'ask:7', text: 'q' }, { odd: 'ODD', open: 'O' }); ox.askLang = () => 'zh-TW';
+    ok(hk.includes('<b>결정 대기</b>') && hk.includes('>나중에<') && h.includes('<b>等你決定</b>'), 'reason: need_ask_head_four_lang ' + hk);
     ax.askOpts = () => [['review', '照審查改'], ['keep', '維持原需求']]; h = ax.askRow({ card: 'ask:8', text: '看一下這個' }, { odd: 'ODD', open: '打開串' });
     ok(h.includes('data-askq="review"') && h.includes('data-askq="keep"') && !h.includes('data-later='), 'reason: need_ask_known_kept');
     // 人格提案 / 推程式到網站 / 下一步停住:本來就有鈕,留著

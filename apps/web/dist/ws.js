@@ -6583,10 +6583,10 @@
   }
   // 待決卡什麼選項都拆不出來時的預設鈕(四語;跟 ASK_WORD 同一個 askLang)
   const NEED_DEF = {
-    'zh-TW': { yes: '好', no: '不要', later: '晚點再說', laterT: '移到「暫不處理」;之後可以在事件框底下移回', foldT: '先收起來,不送出;那一席寫新的一行會再出現', own: '或自己寫' },
-    en: { yes: 'OK', no: 'No', later: 'Later', laterT: 'Move to "Not now"; you can move it back below the event box', foldT: 'Fold it away without sending; it comes back when that seat writes a new line', own: 'Or write your own' },
-    ja: { yes: 'はい', no: 'いいえ', later: 'あとで', laterT: '「保留」に移します。イベント欄の下から戻せます', foldT: '送らずにたたみます。その席が新しい行を書くとまた出ます', own: '自分で書く' },
-    ko: { yes: '좋아요', no: '아니요', later: '나중에', laterT: '"보류"로 옮깁니다. 이벤트 상자 아래에서 되돌릴 수 있습니다', foldT: '보내지 않고 접습니다. 그 자리가 새 줄을 쓰면 다시 나옵니다', own: '직접 쓰기' },
+    'zh-TW': { yes: '好', no: '不要', later: '晚點再說', laterT: '移到「暫不處理」;之後可以在事件框底下移回', foldT: '先收起來,不送出;那一席寫新的一行會再出現', own: '或自己寫', head: '等你決定', ans: '回答', move: '移至暫不處理', noq: '(這一席沒寫題目)' },
+    en: { yes: 'OK', no: 'No', later: 'Later', laterT: 'Move to "Not now"; you can move it back below the event box', foldT: 'Fold it away without sending; it comes back when that seat writes a new line', own: 'Or write your own', head: 'Your decision', ans: 'Answer', move: 'Move to Not now', noq: '(this seat wrote no question)' },
+    ja: { yes: 'はい', no: 'いいえ', later: 'あとで', laterT: '「保留」に移します。イベント欄の下から戻せます', foldT: '送らずにたたみます。その席が新しい行を書くとまた出ます', own: '自分で書く', head: 'あなたの判断待ち', ans: '回答', move: '保留に移す', noq: '(この席は質問を書いていません)' },
+    ko: { yes: '좋아요', no: '아니요', later: '나중에', laterT: '"보류"로 옮깁니다. 이벤트 상자 아래에서 되돌릴 수 있습니다', foldT: '보내지 않고 접습니다. 그 자리가 새 줄을 쓰면 다시 나옵니다', own: '직접 쓰기', head: '결정 대기', ans: '답하기', move: '보류로 옮기기', noq: '(이 자리는 질문을 쓰지 않았습니다)' },
   };
   const needW = (k) => { const T = NEED_DEF[typeof askLang === 'function' ? askLang() : 'zh-TW'] || NEED_DEF['zh-TW']; return T[k]; };
   function decideBox(s) {
@@ -6602,11 +6602,11 @@
     const got = optionsOf(q, nOpt && nOpt.some((x) => typeof x === 'string' && x.trim()) ? nOpt : c && c.options), def = !got.length;
     const opts = (c && c.rec ? ['照建議'] : []).concat(def ? [needW('yes'), needW('no')] : got);
     const key = card || 'local:' + s.seat_id;
-    const later = card ? `<button type="button" class="${def ? 'chip' : 'k'}" data-later="${esc(card)}" title="${esc(needW('laterT'))}">${def ? esc(needW('later')) : '移至暫不處理'}</button>` : def ? `<button type="button" class="chip" data-dlater="${esc(s.seat_id)}" title="${esc(needW('foldT'))}">${esc(needW('later'))}</button>` : '';
-    return `<div class="dcd"><div class="dh"><b>等你決定</b>${c && c.at ? `<span>${esc(ago(c.at))}</span>` : ''}</div>
-      <div class="dq">${typeof q === 'string' && q ? esc(q) : '(這一席沒寫題目)'}</div>${typeof why === 'string' && why ? `<div class="dw">${esc(why)}</div>` : ''}
+    const later = card ? `<button type="button" class="${def ? 'chip' : 'k'}" data-later="${esc(card)}" title="${esc(needW('laterT'))}">${esc(needW(def ? 'later' : 'move'))}</button>` : def ? `<button type="button" class="chip" data-dlater="${esc(s.seat_id)}" title="${esc(needW('foldT'))}">${esc(needW('later'))}</button>` : '';
+    return `<div class="dcd"><div class="dh"><b>${esc(needW('head'))}</b>${c && c.at ? `<span>${esc(ago(c.at))}</span>` : ''}</div>
+      <div class="dq">${typeof q === 'string' && q ? esc(q) : esc(needW('noq'))}</div>${typeof why === 'string' && why ? `<div class="dw">${esc(why)}</div>` : ''}
       <div class="dopt">${opts.map((o) => `<button type="button" class="chip" data-pick="${esc(o)}" data-pcard="${esc(card)}" data-pseat="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''}>${esc(o)}</button>`).join('')}${def ? later : ''}</div>
-      <div class="ans"><input class="ansi" data-ansfor="${esc(key)}" maxlength="2000" placeholder="${esc(needW('own'))}" value="${esc(S.ansDraft[key] || '')}"><button type="button" class="k g" data-answer="${esc(key)}" data-aseat="${esc(s.seat_id)}">回答</button>${def ? '' : later}</div></div>`;
+      <div class="ans"><input class="ansi" data-ansfor="${esc(key)}" maxlength="2000" placeholder="${esc(needW('own'))}" value="${esc(S.ansDraft[key] || '')}"><button type="button" class="k g" data-answer="${esc(key)}" data-aseat="${esc(s.seat_id)}">${esc(needW('ans'))}</button>${def ? '' : later}</div></div>`;
   }
   // 答一題:有卡走 decision_answer(7ebca),沒卡(這版 aibd 沒有卡槽)就當一句話送進那一席
   async function answer(seat, card, text) {
@@ -8856,7 +8856,7 @@
   }
   // 你被問的一題(seat.asked)一列;askBar 與「待決」分頁(needCards)共用
   // Andy 12-17(待決每則都要有鈕):不認得的題型照舊只寫「在串裡看」+「打開串」(aibd asks::fits 只收該題型的固定值,好 / 不要 會被退;afb95 M1),另加「晚點再說」(slot_dismiss)
-  const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); if (O.length) return O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join(''); return `<span class="askm">${esc(W.odd)}</span><button type="button" class="k" data-later="${esc(x.card)}" title="${esc(needW('laterT'))}">${esc(needW('later'))}</button>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`;
+  const askRow = (x, W) => `<div class="askr"><span class="askt"><b>${esc(needW('head'))}</b>${x.who ? esc(x.who) + ' · ' : ''}${esc(x.text)}</span>${askQuotes(x)}<span class="askb">${(() => { const O = askOpts(x); if (O.length) return O.map(([v, t], i) => `<button type="button" class="k ${i ? '' : 'g'}" data-askq="${v}" data-acard="${esc(x.card)}">${esc(t)}</button>`).join(''); return `<span class="askm">${esc(W.odd)}</span><button type="button" class="k" data-later="${esc(x.card)}" title="${esc(needW('laterT'))}">${esc(needW('later'))}</button>`; })()}${x.ask ? `<button type="button" class="k" data-askopen="${esc(x.ask.tid)}" data-amid="${esc(x.ask.mid)}">${esc(W.open)}</button>` : ''}</span></div>`;
   function askBar() {
     const L = pendingAsks(); if (!L.length) return '';
     const W = ASK_WORD[askLang()];
