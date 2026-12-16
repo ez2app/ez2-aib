@@ -613,6 +613,22 @@ k r40-data.js $'title="${todoText()}"' $'title="${TODO_TEXT[\'zh-TW\']}"'
 k r40-data.js "tr('可以開始派工')" "'可以開始派工'"
 # RS303 外框日文表少一句(R22;r40_r22_every_key)
 k r40-data.js "'請再試一次': 'もう一度お試しください', " ''
+# RS304 換語系外框的 <html lang> 不跟著換(9ad07 r41 語系;r40_lang_shell_html)
+k shell.js 'lgSet=()=>{lgKeep();lgHtml();draw();lgSend()}' 'lgSet=()=>{lgKeep();draw();lgSend()}'
+# RS305 語系又寫回瀏覽器(r41 語系存 aibd;r40_lang_shell_html)
+k shell.js 'const lgKeep=()=>{if(window.r40data&&r40data.langSave)r40data.langSave(LG)}' "const lgKeep=()=>{try{localStorage.setItem('aib.r40.lang',JSON.stringify(LG))}catch(e){}}"
+# RS306 對話框收到語系不換 <html lang>(r40_lang_chat_html)
+k r40-chat-data.js 'if (Array.isArray(e.data.lg)) { const c' 'if (false) { const c'
+# RS307 流程框換了語系不重畫(r40_lang_flow_html)
+k r40-flow-data.js "document.documentElement.lang = v; if (typeof window.draw === 'function') window.draw(1); return true;" 'document.documentElement.lang = v; return true;'
+# RS308 存語系不帶讀到的 revision(r40_lang_saved_in_aibd)
+k r40-data.js "act({ type: 'prefs_set', name: 'lang', expected_revision: LANG.rev, value: val })" "act({ type: 'prefs_set', name: 'lang', expected_revision: 0, value: val })"
+# RS309 別的分頁改過語系(409)就放棄(r40_lang_409_reread)
+k r40-data.js 'LANG.q = LANG.q.then(put).catch(async (e) => { if (e.status !== 409) throw e;' 'LANG.q = LANG.q.then(put).catch(async (e) => { throw e;'
+# RS310 舊的語系不搬進 aibd(r40_lang_moved_once)
+k r40-data.js "if (j.revision || typeof LG !== 'object'" "if (true || typeof LG !== 'object'"
+# RS311 aibd 存的語系讀到了不套(r40_lang_saved_in_aibd)
+k r40-data.js "if (v && typeof v === 'object' && typeof v.v === 'string') return langApply(v);" "if (v && typeof v === 'object' && typeof v.v === 'string') return;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

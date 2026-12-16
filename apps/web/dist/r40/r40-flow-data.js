@@ -144,8 +144,13 @@
   // 開頁：有憑證就讀;讀完才放 flow.js(若 flow.html 沒自己放),之後補 st 再重畫
   // 外框左欄的樹按到別的專案(39ac5 12-15,flow.tree):{fl:{op:'node', no, pj}} 的 pj 不是這一頁讀的專案 ⇒ 換成那個專案重開這一頁，讀完跳到 no。
   // 這支在 flow.js 之前就登記，所以先收到;是這一頁的專案就照舊交給 flow.js。
+  // 語系(9ad07 12-17 r41;R22):對話框(meet40)轉來的 {lg:[代碼,…]} ⇒ 這一框的 <html lang> 跟著換,換了就重畫(真的討論、草稿的字照語言)
+  const langTo = (g) => { const c = String((g && g[0]) || ''), v = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(c) ? c : 'zh-TW'; if (document.documentElement.lang === v) return false; document.documentElement.lang = v; if (typeof window.draw === 'function') window.draw(1); return true; };
+  api.langTo = langTo;
   if (typeof addEventListener === 'function') addEventListener('message', (e) => {
-    if (e.source !== parent || e.origin !== location.origin) return; const m = e.data && e.data.fl;
+    if (e.source !== parent || e.origin !== location.origin) return;
+    if (e.data && Array.isArray(e.data.lg)) langTo(e.data.lg);
+    const m = e.data && e.data.fl;
     if (!m || m.op !== 'node' || !m.pj || !/^[A-Za-z0-9_-]{1,80}$/.test(String(m.pj)) || m.pj === api.project) return;
     e.stopImmediatePropagation();
     location.replace('flow.html?project=' + encodeURIComponent(m.pj) + (/^[0-9.]{1,40}$/.test(String(m.no || '')) ? '#no=' + m.no : ''));

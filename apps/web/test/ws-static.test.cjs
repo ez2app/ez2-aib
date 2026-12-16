@@ -15032,6 +15032,53 @@ lateChecks.push((async () => {
   lang(B.r40talk, 'zh-TW'); lang(B.r40perm, 'zh-TW');
   ok(T._conv.sum([{ state: 'open', source: 'ai_suggest', text: 'x' }])[0] === 'AI 的建議:x' && P._html({ code: 'ab12c', n: '甲' }).includes('>權限<'), 'reason: r40_r22_zh_unchanged');
 })());
+// r41 語系(9ad07 12-17;R22):外框換語系 ⇒ 外框、對話框、流程框的 <html lang> 都換、流程框重畫;選的存 aibd 頁面設定 lang(不寫瀏覽器);
+//   revision 0 搬一次舊的 aib.r40.lang;舊 aibd 只留在這一頁;409 重讀 revision 再送
+lateChecks.push((async () => {
+  const rd = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
+  const sh = rd('shell.js'), cd = rd('r40-chat-data.js'), fd = rd('r40-flow-data.js');
+  // 外框:照 shell.js 原樣拿 LGB / LG / lgKeep…lgCur / lgHtml…lgSend 這幾段實跑
+  const cut = (a, b) => { const i = sh.indexOf(a), j = sh.indexOf(b, i); ok(i >= 0 && j > i, 'reason: r40_lang_shell_parts ' + a); return sh.slice(i, j + b.length); };
+  const part = [cut('const LGB=', ';'), cut('const LG={', 'catch(e){}'), cut('const lgKeep=', ':LGB[0]};'), cut('const lgHtml=', 'location.origin);lgHtml();')].join('\n');
+  const saved = [], stored = [], sent = [];
+  const box = { localStorage: { getItem: () => JSON.stringify({ v: 'ja', add: [] }), setItem: (k, v) => stored.push([k, v]) }, navigator: { language: 'zh-TW' }, document: { documentElement: { lang: 'zh-TW' } },
+    window: { r40data: { langSave: (L) => saved.push(JSON.stringify(L)) } }, draw: () => {}, CW: { f: { contentWindow: { postMessage: (m) => sent.push(m) } } }, location: { origin: 'o' }, JSON, Array };
+  box.r40data = box.window.r40data; vm.createContext(box); vm.runInContext(part + '\nthis.LG = LG; this.lgSet = lgSet;', box);
+  const l0 = box.document.documentElement.lang; box.LG.v = 'en'; box.lgSet(); const l1 = box.document.documentElement.lang; box.LG.v = 'zh-TW'; box.lgSet(); const l2 = box.document.documentElement.lang;
+  box.LG.v = 'x:Klingon'; box.LG.add = [{ n: 'Klingon', st: 'on' }]; box.lgSet(); const l3 = box.document.documentElement.lang;
+  ok(l0 === 'ja' && l1 === 'en' && l2 === 'zh-TW' && l3 === 'zh-TW' && !stored.length && saved.length === 3 && JSON.parse(saved[0]).v === 'en' && sent.length === 3 && sent[0].lg[0] === 'en', 'reason: r40_lang_shell_html ' + JSON.stringify([l0, l1, l2, l3, stored, saved, sent]));
+  // 對話框:收 {lg} 換自己的 <html lang>;流程框:收 {lg} 換、換了才重畫
+  { const i = cd.indexOf('if (Array.isArray(e.data.lg))'), line = cd.slice(i, cd.indexOf('\n', i)); const b = { document: { documentElement: { lang: 'zh-TW' } }, String };
+    vm.createContext(b); const run = (g) => { b.e = { data: { lg: g } }; vm.runInContext(line, b); return b.document.documentElement.lang; };
+    ok(run(['en', 'English', 'EN']) === 'en' && run(['ko', '한국어', '한국어']) === 'ko' && run(['x:Klingon', 'Klingon', 'K']) === 'zh-TW' && run(['zh-TW', '繁體中文', '繁中']) === 'zh-TW', 'reason: r40_lang_chat_html'); }
+  { const i = fd.indexOf('  const langTo = '), line = fd.slice(i, fd.indexOf('\n', i)); let draws = 0; const b = { document: { documentElement: { lang: 'zh-TW' } }, window: { draw: () => { draws++; } }, String };
+    vm.createContext(b); vm.runInContext(line + '\nthis.langTo = langTo;', b);
+    const a1 = b.langTo(['en']), en = b.document.documentElement.lang, a2 = b.langTo(['en']), a3 = b.langTo(['zh-TW']);
+    ok(a1 && en === 'en' && !a2 && a3 && b.document.documentElement.lang === 'zh-TW' && draws === 2 && fd.includes('if (e.data && Array.isArray(e.data.lg)) langTo(e.data.lg);'), 'reason: r40_lang_flow_html'); }
+  // 存在 aibd:讀到就套;revision 0 搬一次;409 重讀再送;舊 aibd 不存也不寫瀏覽器
+  const mk = (pref, fail409) => {
+    const acts = [], applied = []; let rev = pref ? pref.revision : 0;
+    const b = { sessionStorage: { getItem: () => 'tok' }, localStorage: { getItem: () => null, setItem: () => { throw new Error('wrote browser'); } }, document: { readyState: 'complete', documentElement: { lang: 'zh-TW' }, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} },
+      MutationObserver: function () { this.observe = () => {}; }, console: { error: () => {}, warn: () => {}, log: () => {} }, setTimeout: () => 0, setInterval: () => 0, crypto: { randomUUID: () => 'u' }, location: { replace: () => {}, href: '', search: '', hash: '', pathname: '/' },
+      LG: { v: 'ja', add: [{ n: 'Klingon', st: 'on', junk: 1 }] }, lgHtml: () => applied.push('html'), draw: () => applied.push('draw'), lgSend: () => applied.push('send'), Promise, Object, Array, JSON, String, Number, Math, Date };
+    b.fetch = async (p, o) => { const J = (st, j) => ({ ok: st < 300, status: st, json: async () => j });
+      if (p === '/api/v1/prefs/lang') return pref ? J(200, Object.assign({ name: 'lang' }, pref, { revision: rev })) : J(404, { code: 'pref_unknown' });
+      if (p === '/api/v1/act') { const q = JSON.parse(o.body); acts.push(q); if (fail409 && acts.length === 1) { rev = 5; return J(409, { code: 'revision_conflict' }); } rev = q.expected_revision + 1; return J(200, { revision: rev }); }
+      return J(404, {}); };
+    b.window = b; vm.createContext(b); try { vm.runInContext(rd('r40-data.js'), b); } catch (e) { /* 開頁流程在 vm 跑不完 */ }
+    return { b, R: b.window.r40data, acts, applied };
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  { const x = mk({ value: { v: 'en', add: [] }, revision: 3 }); await x.R._langLoad(); x.R.langSave({ v: 'ko', add: [] }); await x.R._lang.q; await tick();
+    ok(x.b.LG.v === 'en' && x.applied.join() === 'html,draw,send' && x.acts.length === 1 && x.acts[0].type === 'prefs_set' && x.acts[0].name === 'lang' && x.acts[0].expected_revision === 3 && x.acts[0].value.v === 'ko', 'reason: r40_lang_saved_in_aibd ' + JSON.stringify(x.acts)); }
+  { const x = mk({ value: null, revision: 0 }); await x.R._langLoad();
+    ok(x.acts.length === 1 && x.acts[0].expected_revision === 0 && JSON.stringify(x.acts[0].value) === '{"v":"ja","add":[{"n":"Klingon","st":"on"}]}' && x.R._lang.rev === 1, 'reason: r40_lang_moved_once ' + JSON.stringify(x.acts)); }
+  { const x = mk({ value: { v: 'en', add: [] }, revision: 2 }, true); await x.R._langLoad(); x.R.langSave({ v: 'ja', add: [] }); await x.R._lang.q.catch(() => {}); await tick();
+    ok(x.acts.length === 2 && x.acts[0].expected_revision === 2 && x.acts[1].expected_revision === 5 && x.acts[1].value.v === 'ja', 'reason: r40_lang_409_reread ' + JSON.stringify(x.acts)); }
+  { const x = mk(null); await x.R._langLoad(); x.R.langSave({ v: 'ko', add: [] }); await tick();
+    ok(!x.acts.length && x.b.LG.v === 'ja' && !x.R._lang.srv, 'reason: r40_lang_old_aibd_page_only'); }
+  ok(rd('r40-data.js').includes('await Promise.all([pinLoad(), langLoad()]);') && !/localStorage\.setItem\('aib\.r40\.lang'/.test(sh), 'reason: r40_lang_loaded_no_browser_write');
+})());
 // r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)
 lateChecks.push((async () => {
   const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-src.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8');

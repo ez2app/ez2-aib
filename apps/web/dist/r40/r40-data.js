@@ -190,6 +190,33 @@
     const val = P.v.slice(), put = () => act({ type: 'prefs_set', name: 'pins_' + k, expected_revision: P.rev, value: val }).then((r) => { P.rev = Number(r.revision) || P.rev + 1; });
     P.q = P.q.then(put).catch(async (e) => { if (e.status !== 409) throw e; P.rev = (await pinGet(k)).revision; return put(); }).catch((e) => console.warn('r40: 釘選沒存進 AIB', e) /* R22:鍵在 主控台(給開發看) */);
   }
+  // 語系(9ad07 12-17 r41;R22):外框右上換語系 ⇒ 外框、對話框、流程框三個 <html lang> 一起換、重畫(shell.js S52 lgKeep / S53 lgHtml,框裡的 r40-chat-data / r40-flow-data 收 {lg})。
+  //   選的存 aibd 頁面設定 lang {v, add}(prefs_set 帶 expected_revision;409 重讀 revision 再送這一頁的),不寫瀏覽器。
+  //   讀到 revision 0 而且是空的:把這個瀏覽器舊的 aib.r40.lang(shell 開頁時已讀進 LG)搬過去一次。舊 aibd(不認 lang):只留在這一頁
+  const LANG = { rev: 0, srv: false, q: Promise.resolve() };
+  const LANG_ST = ['none', 'draft', 'on'];
+  /** 只留 aibd 收的欄位(v、add 的 n / st / by) */
+  const langPick = (L) => ({ v: String((L && L.v) || 'auto').slice(0, 64), add: (Array.isArray(L && L.add) ? L.add : []).filter((x) => x && typeof x.n === 'string' && x.n).slice(0, 32).map((x) => Object.assign({ n: x.n.slice(0, 40), st: LANG_ST.includes(x.st) ? x.st : 'none' }, typeof x.by === 'string' && x.by ? { by: x.by.slice(0, 16) } : {})) });
+  const langGet = async () => { const j = await get('/api/v1/prefs/lang'); if (!j || j.name !== 'lang' || !Number.isFinite(j.revision)) throw new Error('lang'); return j; };
+  /** 外框把語系換成 L:三框跟著換(shell 的 lgHtml / draw / lgSend;不在外框時什麼都不做) */
+  const langApply = (L) => { try { if (typeof LG !== 'object' || !LG) return; const P = langPick(L); LG.v = P.v; LG.add = P.add; if (typeof lgHtml === 'function') lgHtml(); if (typeof draw === 'function') draw(); if (typeof lgSend === 'function') lgSend(); } catch (e) { /* 外框還沒好:下次換語系再說 */ } }; /* global LG, lgHtml, lgSend */
+  async function langLoad() {
+    let j; try { j = await langGet(); } catch (e) { return; } // 舊 aibd:只留在這一頁
+    LANG.srv = true; LANG.rev = j.revision;
+    const v = j.value;
+    if (v && typeof v === 'object' && typeof v.v === 'string') return langApply(v);
+    // 還沒存過:這個瀏覽器有舊的(不是預設)才搬一次
+    if (j.revision || typeof LG !== 'object' || !LG || (LG.v === 'auto' && !(LG.add || []).length)) return;
+    try { const r = await act({ type: 'prefs_set', name: 'lang', expected_revision: 0, value: langPick(LG) }); LANG.rev = Number(r.revision) || 1; } catch (e) {
+      if (e.status === 409) { try { const k = await langGet(); LANG.rev = k.revision; if (k.value && typeof k.value.v === 'string') langApply(k.value); } catch (x) { /* 讀不到就照這一頁的 */ } }
+    }
+  }
+  /** shell 的 lgKeep:存這一頁選的(照順序一筆一筆送;別的分頁改過 ⇒ 重讀 revision 再送一次,本人剛按的為準) */
+  function langSave(L) {
+    if (!LANG.srv) return; // 舊 aibd:只留在這一頁,不寫瀏覽器
+    const val = langPick(L), put = () => act({ type: 'prefs_set', name: 'lang', expected_revision: LANG.rev, value: val }).then((r) => { LANG.rev = Number(r.revision) || LANG.rev + 1; });
+    LANG.q = LANG.q.then(put).catch(async (e) => { if (e.status !== 409) throw e; LANG.rev = (await langGet()).revision; return put(); }).catch((e) => console.warn('r40: 語系沒存進 AIB', e) /* R22:鍵在 主控台(給開發看) */);
+  }
   // K3:brains → {uid: name}
   const brains = (b) => Object.fromEntries(((b && b.brains) || []).map((x) => [String(x.uid), String(x.name || x.uid)]));
 
@@ -210,11 +237,12 @@
     // 釘選(外框的 PIN / PINP 從這裡拿一份、改了交回來)
     pins: (k) => (PINS[k] ? PINS[k].v.slice() : []),
     pinSave,
+    langSave, _lang: LANG, _langLoad: () => langLoad(),
     // 還沒接上的格子:畫「—」,按下去跳一行
     todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${todoText()}">${DASH}</span>` : ''),
     isTodo: (key) => !!R40_TODO[key],
     _models: models,
-    _conv: { projects, people, brains, flowGroup, flowRow, pinLoad, PINS, allProjects, apEver }, // ws-static 在 vm 裡實跑這幾支
+    _conv: { projects, people, brains, flowGroup, flowRow, pinLoad, PINS, allProjects, apEver, langPick }, // ws-static 在 vm 裡實跑這幾支
   };
   window.r40data = api;
 
@@ -661,7 +689,7 @@
     api._pj = pj;
     api._ap = apList(ap); // 有 /api/v1/projects 的 aibd 才認 seat_open 的 project_uid(舊的 RawOpen deny_unknown_fields,不能送)
     FROW = flowRow(bd);
-    await pinLoad();
+    await Promise.all([pinLoad(), langLoad()]);
     api.D = { asof: fmt(new Date().toISOString()), projects: allProjects(ap, pj, bd), people: people(pe, se, ss, bd, apEver(ap)), brains: brains(br) };
     if (window.r40consent) window.r40consent.paint(); // 簽核單欄的「誰送的」照 AI 名單寫名字:名單讀到了就換一次
     // r40b 的「身份」:有 AI 或專案就是老用戶，什麼都沒有就是全新用戶
