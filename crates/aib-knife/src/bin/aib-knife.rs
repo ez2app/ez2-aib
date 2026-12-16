@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] [--precheck-only] [--secs-tsv TABLE] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife one [--repo DIR] [--times N] (--from-commit SHA | --from-worktree) <knives.sh> <knife name | L<line>>\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
+        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] [--precheck-only] [--secs-tsv TABLE] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife one [--repo DIR] [--times N] (--from-commit SHA | --from-worktree) <knives.sh> <knife name | L<line>>\n  aib-knife ci-watch [--repo DIR] [--gh-repo OWNER/NAME] [--workflow FILE] [--no-cache] [--run ID | --pr N | --branch B]\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
     );
     ExitCode::from(3)
 }
@@ -41,6 +41,9 @@ fn main() -> ExitCode {
     }
     if args.first().map(String::as_str) == Some("one") {
         return one_cmd(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("ci-watch") {
+        return ci_watch_cmd(&args[1..]);
     }
     let mut repo = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut source: Option<Source> = None;
@@ -375,4 +378,165 @@ fn write_secs(table: &std::path::Path, measured: &[(String, u64)]) -> Vec<String
         ));
     }
     out
+}
+
+/// GitHub through aib-ghread: `gh api` GETs only, a fixed argument list, a deadline.
+struct GhApi(aib_ghread::GhRead);
+
+impl aib_knife::ciwatch::Gh for GhApi {
+    fn json(&self, path: &str) -> Result<serde_json::Value, String> {
+        use aib_ghread::Read as _;
+        self.0.get(path)
+    }
+    fn text(&self, path: &str) -> Result<String, String> {
+        let args = aib_ghread::GhRead::args(path)?;
+        aib_ghread::run_fixed(&self.0.program, &args, self.0.timeout)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map_err(|e| format!("gh api {path}: {e}"))
+    }
+}
+
+/// aibd's data folder (macOS `~/Library/Application Support/app.Ez2.AIB`; Windows
+/// `%LOCALAPPDATA%\Ez2\AIB\data`, the roaming one when an older install has it; Linux XDG), its
+/// `ci-watch` folder; `AIB_CI_WATCH_CACHE` names another.
+fn ci_cache_dir() -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os("AIB_CI_WATCH_CACHE").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(d));
+    }
+    let p = directories::ProjectDirs::from("app", "Ez2", "AIB")?;
+    let (roaming, local) = (p.data_dir(), p.data_local_dir());
+    let base = if roaming != local && roaming.exists() {
+        roaming
+    } else {
+        local
+    };
+    Some(base.join("ci-watch"))
+}
+
+/// `aib-knife ci-watch` (PV22 甲段 A7; aib_knife::ciwatch): one look at a CI run, down to the
+/// knife. Without --run / --pr / --branch it reads the latest run of the branch checked out in
+/// --repo, and its first line says which run it read. Exit 0 every job finished green, 1 a red,
+/// 2 something could not be read (never green), 3 a bad call, 4 still running.
+fn ci_watch_cmd(args: &[String]) -> ExitCode {
+    use aib_knife::ciwatch::{
+        exit_code, find_run, job_line, line_of_test, list_jobs, red_line, see_job, Seen, Want,
+    };
+    let t0 = std::time::Instant::now();
+    let mut repo = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut slug = "ez2app/ez2-aib".to_owned();
+    let mut workflow = "aibd.yml".to_owned();
+    let mut want: Option<Want> = None;
+    let mut cache = true;
+    let mut i = 0usize;
+    while i < args.len() {
+        let val = args.get(i + 1);
+        match (args[i].as_str(), val) {
+            ("--no-cache", _) => {
+                cache = false;
+                i += 1;
+                continue;
+            }
+            ("--repo", Some(v)) => repo = PathBuf::from(v),
+            ("--gh-repo", Some(v)) if v.split('/').count() == 2 => slug.clone_from(v),
+            ("--workflow", Some(v)) if !v.contains('/') => workflow.clone_from(v),
+            ("--run", Some(v)) if want.is_none() => match v.parse() {
+                Ok(n) => want = Some(Want::Run(n)),
+                Err(_) => return usage(),
+            },
+            ("--pr", Some(v)) if want.is_none() => match v.trim_start_matches('#').parse() {
+                Ok(n) => want = Some(Want::Pr(n)),
+                Err(_) => return usage(),
+            },
+            ("--branch", Some(v)) if want.is_none() && !v.is_empty() => {
+                want = Some(Want::Branch(v.clone()));
+            }
+            _ => return usage(),
+        }
+        i += 2;
+    }
+    let want = match want {
+        Some(w) => w,
+        None => {
+            let git = ["-C".to_owned(), repo.display().to_string(), "rev-parse".to_owned(), "--abbrev-ref".to_owned(), "HEAD".to_owned()];
+            match aib_ghread::run_fixed("git", &git, aib_ghread::CALL_TIMEOUT) {
+                Ok(b) => {
+                    let b = String::from_utf8_lossy(&b).trim().to_owned();
+                    if b.is_empty() || b == "HEAD" {
+                        println!("讀不到:{} 沒有在一個分支上(detached),請給 --run / --pr / --branch", repo.display());
+                        return ExitCode::from(2);
+                    }
+                    Want::Branch(b)
+                }
+                Err(e) => {
+                    println!("讀不到:{} 的分支:{e};請給 --run / --pr / --branch", repo.display());
+                    return ExitCode::from(2);
+                }
+            }
+        }
+    };
+    let gh = GhApi(aib_ghread::GhRead::new());
+    let run = match find_run(&gh, &slug, &workflow, &want) {
+        Ok(r) => r,
+        Err(e) => {
+            println!("讀不到:{e}");
+            return ExitCode::from(2);
+        }
+    };
+    let sha10 = run.sha.get(..10).unwrap_or(&run.sha).to_owned();
+    println!("讀的是 run {}({}@{},{})", run.id, run.branch, sha10, run.started);
+    let jobs = match list_jobs(&gh, &slug, run.id) {
+        Ok(j) => j,
+        Err(e) => {
+            println!("讀不到:{e}");
+            return ExitCode::from(2);
+        }
+    };
+    let dir = if cache { ci_cache_dir() } else { None };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut seen = Vec::new();
+    let mut scripts: std::collections::BTreeMap<String, Option<String>> = Default::default();
+    for job in jobs {
+        let s = see_job(&gh, &slug, &job, dir.as_deref());
+        println!("{}", job_line(&job, &s, now));
+        if let Seen::Done { knives, .. } = &s {
+            for r in &knives.reds {
+                let need = r.line().is_none() && !r.knife.is_empty() && r.script != "?";
+                let line = if need {
+                    let text = scripts.entry(r.script.clone()).or_insert_with(|| {
+                        let a = ["-C".to_owned(), repo.display().to_string(), "show".to_owned(), format!("{}:{}", run.sha, r.script)];
+                        aib_ghread::run_fixed("git", &a, aib_ghread::CALL_TIMEOUT)
+                            .ok()
+                            .map(|b| String::from_utf8_lossy(&b).into_owned())
+                    });
+                    text.as_deref().and_then(|t| line_of_test(t, &r.knife))
+                } else {
+                    None
+                };
+                println!("{}", red_line(r, &run.sha, line));
+            }
+        }
+        seen.push((job, s));
+    }
+    let rc = exit_code(&seen);
+    let n = |f: &dyn Fn(&Seen) -> bool| seen.iter().filter(|(_, s)| f(s)).count();
+    let red = seen
+        .iter()
+        .filter(|(j, s)| matches!(s, Seen::Done { knives, .. } if aib_knife::ciwatch::job_red(j, knives)))
+        .count();
+    println!(
+        "RUN {} attempt={} head={} status={} jobs={} done={} red={} unreadable={} ({:.1}s, {} from cache) rc={rc}",
+        run.id,
+        run.attempt,
+        sha10,
+        run.status,
+        seen.len(),
+        n(&|s| matches!(s, Seen::Done { .. } | Seen::Skipped)),
+        red,
+        n(&|s| matches!(s, Seen::Unreadable(_))),
+        t0.elapsed().as_secs_f64(),
+        n(&|s| matches!(s, Seen::Done { cached: true, .. })),
+    );
+    ExitCode::from(rc)
 }

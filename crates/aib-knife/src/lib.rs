@@ -19,6 +19,7 @@
 //! bite; they do not defend against a hostile test (Codex review, design §7.3).
 
 pub mod anchor;
+pub mod ciwatch;
 pub mod count;
 pub mod names;
 pub mod one;

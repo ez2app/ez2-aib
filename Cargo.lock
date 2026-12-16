@@ -213,7 +213,9 @@ dependencies = [
 name = "aib-knife"
 version = "0.2.0-preview.21"
 dependencies = [
+ "aib-ghread",
  "aib-sys",
+ "directories",
  "getrandom",
  "serde_json",
  "sha2",
