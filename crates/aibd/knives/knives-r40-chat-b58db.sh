@@ -608,13 +608,15 @@ k r40/r40-consent.js 'const top = h ? Math.max(0, Math.round(h.getBoundingClient
 # CK301 事件 consent.pending 來了不再讀(r40_consent_event_paint)
 k r40/r40-consent.js 'drop(String(m.payload.id)); else read();' 'drop(String(m.payload.id));'
 # CK302 目的超過 80 字不提醒「指紋視窗會拒收」(r40_consent_too_long)
-k r40/r40-consent.js "len(purp) > MAX.purpose && 'purpose'" "false && 'purpose'"
+k r40/r40-consent.js "len(purp) > MAX.purpose && ['purpose', MAX.purpose]" "false && ['purpose', MAX.purpose]"
 # CK303 不是簽核單 / 讀不到(sha256 null)也畫「sha256 格式不對」(r40_consent_why)
 k r40/r40-consent.js "(p.sha256 == null && why ? '' :" "(false ? '' :"
 # CK304 張數沒算 more(超過 20 張的)(r40_consent_more)
 k r40/r40-consent.js '${L.length + ST.more} 張</h3>' '${L.length} 張</h3>'
 # CK305 consent.done 來了不拿掉那張(r40_consent_done_drops)
 k r40/r40-consent.js "const L = ST.list.filter((p) => String(p.id) !== id);" "const L = ST.list.filter((p) => String(p.id) !== id + 'x');"
+# CK306 aibd 給了 too_long(指紋視窗量的)還自己量(r40_consent_too_long_from_aibd)
+k r40/r40-consent.js "      : 'too_long' in p ? []" "      : false ? []"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
