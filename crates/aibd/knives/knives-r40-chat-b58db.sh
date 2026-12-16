@@ -698,7 +698,7 @@ k r40/r40-consent.js 'W.kwSay[p.kind_why] : W.kwElse)' 'p.kind_why : p.kind_why)
 # CK346 沒對照到的代碼也照秀(r40_consent_kind_why_words)
 k r40/r40-consent.js "not_allowed: '這一版不收這種請求'," "not_allowed: 'not_allowed',"
 # CK347 每一席的顏色不看 seat_id(都同一色;r41_seat_color_hash)
-k r40/r40-chat-data.js "      return (h >>> 0) % 12;" "      return 0;"
+k r40/r40-chat-data.js "h ^= h >>> 16; return (h >>> 0) % 12;" "h ^= h >>> 16; return 0;"
 # CK348 淺色佈景沒有自己那一套,深色的淺色字放在白底上(r41_seat_color_contrast)
 k r40/r40-extra.css ":root[data-theme=light]{--sc0:#77001e;" ":root[data-theme=lightx]{--sc0:#77001e;"
 # CK349 色盤裡混一個在深底上看不清的(r41_seat_color_contrast)
