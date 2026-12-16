@@ -272,9 +272,9 @@ js = once(js, "(MODELS[b]?.find(x=>x[0]===m)?.[1]||m)", "(MODELS[b]?.find(x=>x[0
 // S49(39ac5 12-16 r41 #9):第二大腦下拉是空的(或有撞號沒列出)⇒「先不指定」下面寫為什麼(r40data.brainWhy,四語)
 js = once(js, "if(f==='brain')return [['','先不指定','']", "if(f==='brain')return [['','先不指定',window.r40data&&r40data.brainWhy?r40data.brainWhy():'']", 'S49');
 // S50/S51(39ac5 12-17 r41;18992 9aa08c9ee9 personas 的 usual_brain):選了人格就預先勾它常用的那顆大腦(people 的 b,fresh 已經帶 brain:a.b),
-//   格子和下拉都在那一顆旁邊標「常用」;usual_brain 是 null ⇒ 照舊「先不指定」、不標
-js = once(js, "brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定','']", "brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定',a.brain&&a.brain===a.b?'常用':'']", 'S50');
-js = once(js, "...Object.entries(S.B).map(([k,n])=>[k,n,''])", "...Object.entries(S.B).map(([k,n])=>[k,n,a&&a.b&&k===a.b?'常用':''])", 'S51');
+//   格子和下拉都在那一顆旁邊標「常用」(四語走 r40data.tr,R22);usual_brain 是 null ⇒ 照舊「先不指定」、不標
+js = once(js, "brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定','']", "brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定',a.brain&&a.brain===a.b?(window.r40data&&r40data.tr?r40data.tr('常用'):'常用'):'']", 'S50');
+js = once(js, "...Object.entries(S.B).map(([k,n])=>[k,n,''])", "...Object.entries(S.B).map(([k,n])=>[k,n,a&&a.b&&k===a.b?(window.r40data&&r40data.tr?r40data.tr('常用'):'常用'):''])", 'S51');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

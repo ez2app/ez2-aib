@@ -346,20 +346,29 @@
   //   知道 ⇒「Fable 5.2(claude-fable-5-2)」;claude 別名還沒有夥伴說過是哪一版(model_id null)⇒ 只寫別名 +(還沒有夥伴說過它是哪一版),不寫最新、不編號碼;
   //   舊 aibd 沒有這幾欄 ⇒ 照舊(label 去掉括號)。最新 = latest 而且 version_label 有值
   const str = (x) => typeof x === 'string' && !!x;
+  // R22 四語(39ac5 12-17,9ad07 r41):模型選單、預設、「常用」;中文那句就是鍵,{x} 換成值;語言看 <html lang>,表裡沒有的照中文。api.tr 給 shell.js 的 S50/S51 與 r40-model.js 用
+  const TR = {
+    en: { ' · 最新': ' · latest', '{a}(還沒有夥伴說過它是哪一版)': '{a} (no partner has said which version this is yet)', '預設 · {v}': 'Default · {v}', '預設(還沒有夥伴說過是哪一版)': 'Default (no partner has said which version yet)', '預設({m})': 'Default ({m})', '預設({b} 自己選)': 'Default ({b} chooses)', '常用': 'Usual' },
+    ja: { ' · 最新': ' · 最新', '{a}(還沒有夥伴說過它是哪一版)': '{a}(どのバージョンかはまだ誰も報告していません)', '預設 · {v}': '既定 · {v}', '預設(還沒有夥伴說過是哪一版)': '既定(どのバージョンかはまだ誰も報告していません)', '預設({m})': '既定({m})', '預設({b} 自己選)': '既定({b} が選びます)', '常用': 'いつもの' },
+    ko: { ' · 最新': ' · 최신', '{a}(還沒有夥伴說過它是哪一版)': '{a}(아직 어느 버전인지 알려 준 파트너가 없습니다)', '預設 · {v}': '기본 · {v}', '預設(還沒有夥伴說過是哪一版)': '기본(아직 어느 버전인지 알려 준 파트너가 없습니다)', '預設({m})': '기본({m})', '預設({b} 自己選)': '기본({b}이(가) 고름)', '常用': '자주 씀' },
+  };
+  const lgOf = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : ''; };
+  const tr = (s, v) => { const T = TR[lgOf()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
+  api.tr = tr; api._TR = TR;
   function verLabel(m) {
     const old = String(m.label || m.id).replace(/[((].*$/, '').trim() || String(m.id);
     if (!('model_id' in m) && !('version_label' in m)) return old;
-    if (str(m.model_id) && str(m.version_label)) return m.version_label + '(' + m.model_id + ')' + (m.latest === true ? ' · 最新' : '');
+    if (str(m.model_id) && str(m.version_label)) return m.version_label + '(' + m.model_id + ')' + (m.latest === true ? tr(' · 最新') : '');
     if (str(m.model_id)) return m.model_id;
-    return (str(m.alias) ? m.alias : String(m.id)) + '(還沒有夥伴說過它是哪一版)';
+    return tr('{a}(還沒有夥伴說過它是哪一版)', { a: str(m.alias) ? m.alias : String(m.id) });
   }
   const provOf = (b) => ((api._ver && api._ver.capabilities && api._ver.capabilities.providers) || []).find((p) => p && p.id === b) || null;
   // 沒指定模型的席 / 新席：寫它實際會用的(9ad07 12-16,原本寫「—」或「沒有版號紀錄」):開席沒帶模型時 aibd 用 version.default_models 這一家的(default_model.rs pick);
   //   這一家沒設預設 = 交給那家 AI 程式自己選。r41:provider.default_resolves {model, model_id, version_label} 是預設實際用的那一版(18992)
   api.dfltName = (b) => {
     const r = (provOf(b) || {}).default_resolves;
-    if (r && typeof r === 'object') return str(r.model_id) && str(r.version_label) ? '預設 · ' + r.version_label + '(' + r.model_id + ')' : str(r.model_id) ? '預設 · ' + r.model_id : '預設(還沒有夥伴說過是哪一版)';
-    const m = api._ver && api._ver.default_models && api._ver.default_models[b]; return typeof m === 'string' && m ? '預設(' + m + ')' : '預設(' + ((typeof AIS === 'object' && AIS && AIS[b]) || b) + ' 自己選)';
+    if (r && typeof r === 'object') return str(r.model_id) && str(r.version_label) ? tr('預設 · {v}', { v: r.version_label + '(' + r.model_id + ')' }) : str(r.model_id) ? tr('預設 · {v}', { v: r.model_id }) : tr('預設(還沒有夥伴說過是哪一版)');
+    const m = api._ver && api._ver.default_models && api._ver.default_models[b]; return typeof m === 'string' && m ? tr('預設({m})', { m }) : tr('預設({b} 自己選)', { b: (typeof AIS === 'object' && AIS && AIS[b]) || b });
   };
   /** 預設實際用的那一版 id(換模型選「預設」時送這個;不知道 = '',不送) */
   api.dfltId = (b) => { const r = (provOf(b) || {}).default_resolves; return r && str(r.model_id) ? r.model_id : ''; };

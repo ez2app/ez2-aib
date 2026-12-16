@@ -13661,7 +13661,7 @@ lateChecks.push((async () => {
     // r41(18992 9aa08c9ee9 personas.usual_brain):選了人格預先勾它常用的大腦、格子與下拉標「常用」;null ⇒ 先不指定、不標
     { const sh = r('shell.js'), P = A._conv.people({ personas: [{ uid: 'u1', usual_brain: 'brk_a' }, { uid: 'u2', usual_brain: null }] }, { seats: [] }, { sessions: [] });
       ok(P.find((x) => x.u === 'u1').b === 'brk_a' && P.find((x) => x.u === 'u2').b === '' && sh.includes(",brain:a.b,role:a.r,")
-        && sh.includes("brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定',a.brain&&a.brain===a.b?'常用':'']") && sh.includes("...Object.entries(S.B).map(([k,n])=>[k,n,a&&a.b&&k===a.b?'常用':''])"), 'reason: r40_brain_usual_marked'); }
+        && sh.includes("brain:()=>[a.brain,a.brain?brain(a.brain):'先不指定',a.brain&&a.brain===a.b?(window.r40data&&r40data.tr?r40data.tr('常用'):'常用'):'']") && sh.includes("...Object.entries(S.B).map(([k,n])=>[k,n,a&&a.b&&k===a.b?(window.r40data&&r40data.tr?r40data.tr('常用'):'常用'):''])"), 'reason: r40_brain_usual_marked'); }
     // r41 #10A(aeb5c L1):重新整理後讀回在跑的席，專案照 aibd 記的補回(席位那列的 project_uid 先，沒有就 seats_ever 最新那筆);改回 pj:'' 要咬
     { A._ap = [{ uid: 'proj:c1', title: '官網', source: 'card', seats_ever: [{ seat: 'seat_b', at: '2026-12-16T01:00:00Z' }] }, { uid: 'df9', id: 'df9', source: 'dev-flow', seats_ever: [{ seat: 'seat_b', at: '2026-12-16T03:00:00Z' }, { seat: 'seat_a', at: '2026-12-15T00:00:00Z' }] }];
       A._se = { seats: [{ seat_id: 'seat_a', project_uid: 'proj:c1' }, { seat_id: 'seat_b' }, { seat_id: 'seat_c' }] };
@@ -14954,8 +14954,68 @@ lateChecks.push((async () => {
   ok(bad.err === '沒有送出:AI 開發流程外掛關著,到「外掛」打開' && bad.d.talk.length === 0, 'reason: r40_flow_talk_fail_says ' + bad.err);
   // flow.js(產生的)有接上:接上的兩站沒有示範字、沒有寫死的回話與預填句;拆解以後照實說還沒接上
   ok(fj.includes("if(window.r40talk)return r40talk.start(demo,t);tell(t,F)}") && fj.includes('function tell(t,F=[]){if(demo.real)return r40talk.tell(demo,t);') && fj.includes("function toDraft(){if(demo.real)return r40talk.toDraft(demo,put('draft',1));")
-    && fj.includes("...(d.real?[]:[el('span','sdemo','示範:只換畫面,不會真的做')])") && fj.includes("demo.err=r40talk.TODO_SAY") && fj.includes('&&!D.own&&!demo.real)') && fj.includes("value=window.r40talk?'':'做一個 hello 小程式,要有測試'")
-    && fj.includes('if(!wait||demo.real){const n=mine(D)') && fj.includes("demo.real?'等 AI 回話;想補充可以直接再說':'AI 正在想'") && fd.includes("if (tok()) await boot('r40-flow-talk.js');") && /還沒接上/.test(X.TODO_SAY), 'reason: r40_flow_talk_hooked');
+    && fj.includes("...(d.real?[]:[el('span','sdemo','示範:只換畫面,不會真的做')])") && fj.includes("demo.err=r40talk.tr(r40talk.TODO_SAY)") && fj.includes('&&!D.own&&!demo.real)') && fj.includes("value=window.r40talk?'':'做一個 hello 小程式,要有測試'")
+    && fj.includes('if(!wait||demo.real){const n=mine(D)') && fj.includes("demo.real?r40talk.tr('等 AI 回話;想補充可以直接再說'):'AI 正在想'") && fd.includes("if (tok()) await boot('r40-flow-talk.js');") && /還沒接上/.test(X.TODO_SAY), 'reason: r40_flow_talk_hooked');
+})());
+// r41 R22(39ac5 12-17,9ad07):模型選單與預設、換模型確認、權限頁、#10B 流程頁的字四語都有(中文那句是鍵,en / ja / ko 照表);
+//   註解、TR 表、tr('…') 以外不留中文(標了「R22:值是 tr 的鍵 / R22:鍵在 …」那幾行是鍵表或別處換);每個鍵三語都有、{x} 一樣多;換 <html lang> 真的換字
+lateChecks.push((async () => {
+  const rd = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
+  const CJK = /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]/;
+  const left = (src) => { const out = []; let inTR = false; src.split('\n').forEach((L, i) => {
+    if (/^\s*const TR = \{/.test(L)) inTR = true;
+    if (inTR) { if (/^\s*\};\s*$/.test(L)) inTR = false; return; }
+    if (/^\s*(\/\/|\/\*|\*)/.test(L) || L.includes('R22:值是 tr 的鍵') || L.includes('R22:鍵在 ')) return;
+    const s = L.replace(/(?<![.\w])tr\((['"])(?:\\.|(?!\1).)*\1/g, 'tr(X').replace(/\s\/\/\s.*$/, '').replace(/\/\*.*?\*\//g, '');
+    if (CJK.test(s)) out.push(i + 1); }); return out; };
+  const lit = (src, re) => [...src.matchAll(re)].map((m) => m[1].replace(/\\'/g, "'"));
+  const keysOf = (src) => [...lit(src, /(?<![.\w])tr\('((?:\\.|[^'\\])*)'/g),
+    ...src.split('\n').filter((L) => L.includes('R22:值是 tr 的鍵') && !L.includes('/權限/')).flatMap((L) => lit(L, /'((?:\\.|[^'\\])*[\u3400-\u9fff](?:\\.|[^'\\])*)'/g))];
+  const mkBox = () => { const b = { sessionStorage: { getItem: () => '' }, localStorage: { getItem: () => null, setItem: () => {} }, document: { readyState: 'complete', documentElement: { lang: 'zh-TW' }, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} },
+    MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {}, warn: () => {}, log: () => {} }, setTimeout: () => 0, setInterval: () => 0, clearInterval: () => {}, crypto: { randomUUID: () => 'u1' },
+    location: { replace: () => {}, href: '', search: '', hash: '', pathname: '/' }, Promise, Object, Array, JSON, String, Number, Math, Date }; b.window = b; return b; };
+  const load = (f) => { const b = mkBox(); vm.createContext(b); try { vm.runInContext(rd(f), b); } catch (e) { /* 載入後的開頁流程在 vm 裡跑不完;表已經掛上 */ } return b; };
+  const sh = rd('shell.js'), fj = rd('flow.js');
+  const PI = (0, eval)(sh.match(/const PI=(\[\[.*?\]\]),RISK/)[1]);
+  const F = [
+    ['r40-model.js', 'r40model', []],
+    ['r40-perm.js', 'r40perm', PI.flatMap((x) => [x[1], x[2]])],
+    ['r40-flow-talk.js', 'r40talk', lit(fj, /r40talk\.tr\('((?:\\.|[^'\\])*)'/g)],
+    ['r40-data.js', 'r40data', [...lit(sh, /r40data\.tr\('((?:\\.|[^'\\])*)'/g), ...lit(rd('r40-model.js'), /r40data\.tr\('((?:\\.|[^'\\])*)'/g)]],
+  ];
+  const B = {};
+  for (const [f, g, extra] of F) {
+    const src = rd(f), b = load(f), TR = b.window[g] && b.window[g]._TR; B[g] = b;
+    if (f !== 'r40-data.js') { const L = left(src); ok(!L.length, 'reason: r40_r22_no_bare_chinese ' + f + ' 第 ' + L.join('、') + ' 行'); }
+    const keys = [...new Set([...keysOf(src), ...extra])], miss = [], ph = [];
+    ok(TR && keys.length > 5, 'reason: r40_r22_table ' + f + ' ' + keys.length);
+    for (const k of keys) for (const lg of ['en', 'ja', 'ko']) {
+      const v = TR && TR[lg] && TR[lg][k];
+      if (!v || CJK.test(v) && lg === 'en') miss.push(lg + ':' + k);
+      else if ((k.match(/\{\w+\}/g) || []).sort().join() !== (v.match(/\{\w+\}/g) || []).sort().join()) ph.push(lg + ':' + k);
+    }
+    ok(!miss.length, 'reason: r40_r22_every_key ' + f + ' ' + miss.join(' | '));
+    ok(!ph.length, 'reason: r40_r22_same_slots ' + f + ' ' + ph.join(' | '));
+  }
+  // 換 <html lang> 真的換字;zh-TW 照舊
+  const lang = (b, l) => { b.document.documentElement.lang = l; };
+  const D = B.r40data.window.r40data, M = B.r40model.window.r40model, T = B.r40talk.window.r40talk, P = B.r40perm.window.r40perm;
+  const cat = { capabilities: { providers: [{ id: 'claude', default_resolves: { model: null, model_id: 'claude-opus-5-5', version_label: 'Opus 5.5' }, models: [{ id: 'fable', alias: 'fable', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2', latest: true }, { id: 'sonnet', alias: 'sonnet', model_id: null, version_label: null }] }] } };
+  const lab = (l) => { lang(B.r40data, l); D._ver = cat; const X = { claude: [] }; D._models(X, cat); return JSON.stringify(X.claude); };
+  const dn = (l) => { lang(B.r40data, l); return D.dfltName('claude'); };
+  ok(lab('zh-TW') === '[["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet(還沒有夥伴說過它是哪一版)"]]' && dn('zh-TW') === '預設 · Opus 5.5(claude-opus-5-5)'
+    && lab('en') === '[["fable","Fable 5.2(claude-fable-5-2) · latest"],["sonnet","sonnet (no partner has said which version this is yet)"]]' && dn('en') === 'Default · Opus 5.5(claude-opus-5-5)'
+    && lab('ko-KR').includes(' · 최신') && dn('ja') === '既定 · Opus 5.5(claude-opus-5-5)' && (lang(B.r40data, 'ko'), D.tr('常用')) === '자주 씀', 'reason: r40_r22_model_menu ' + lab('en') + dn('en'));
+  lang(B.r40model, 'en'); lang(B.r40talk, 'ja-JP'); lang(B.r40perm, 'ko');
+  B.r40perm.window.__r40PI = PI; B.r40perm.window.__r40RISK = ['push']; P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_set'] } }), act: async () => ({}), get: async () => ({ seats: [] }) });
+  const ph = P._html({ code: 'ab12c', n: '甲' });
+  ok(M.tr('換 AI 模型') === 'Change AI model' && M.tr('把 {n} 從 {a} 換成 {b}?', { n: '甲', a: 'A', b: 'B' }) === 'Change 甲 from A to B?'
+    && T._conv.sum([{ state: 'open', source: 'ai_suggest', text: 'x' }])[0] === 'AIの提案:x' && T.tr(T.TODO_SAY).startsWith('このステーション')
+    && ph.includes('>권한<') && ph.includes('대화, 다른 AI 부르기') && ph.includes('고위험') && !CJK.test(ph.replace(/甲/g, '').replace(/[\uac00-\ud7af]/g, '').replace(/·|‹|…|「|」/g, '')), 'reason: r40_r22_switches_lang ' + ph.slice(0, 300));
+  // 「你」在畫的時候換(資料裡留 '你' 認自己);開討論照頁面語言告訴 aibd
+  ok(fj.includes("el('small','',(demo.real&&a==='你'?r40talk.tr('你'):a)+' · '+h)") && rd('r40-flow-talk.js').includes('{ project: d.pid, members: m, lang: talkLang() }') && T.tr('你') === 'あなた', 'reason: r40_r22_flow_you_and_talk_lang');
+  lang(B.r40talk, 'zh-TW'); lang(B.r40perm, 'zh-TW');
+  ok(T._conv.sum([{ state: 'open', source: 'ai_suggest', text: 'x' }])[0] === 'AI 的建議:x' && P._html({ code: 'ab12c', n: '甲' }).includes('>權限<'), 'reason: r40_r22_zh_unchanged');
 })());
 // r40 頭像左下的算力來源小標(r40-src.js,b58db 12-15;9ad07 SPEC-host-plugin-seat-source A)
 lateChecks.push((async () => {

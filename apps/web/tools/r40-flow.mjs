@@ -128,14 +128,16 @@ if (!js.startsWith('\nconst R={')) die('F3:第二段 script 不是 const R= 開�
     ['tell', 'function tell(t,F=[]){const D=demo.d,', 'function tell(t,F=[]){if(demo.real)return r40talk.tell(demo,t);const D=demo.d,'],
     ['toDraft', 'function toDraft(){const D=demo.d,', "function toDraft(){if(demo.real)return r40talk.toDraft(demo,put('draft',1));const D=demo.d,"],
     ['draftV', 'function draftV(ro){const D=demo.d;if(ro)return[lockNote(1),card(rows(D.draft))];',
-      "function draftV(ro){const D=demo.d;if(demo.real)return[card(one('草稿第 '+D.ver+' 版'+(demo.dr&&demo.dr.locked?',已存好':',還沒確認')),...(D.draft?[rows(D.draft)]:[])),card(acts(btn('同意開始',()=>{demo.err=r40talk.TODO_SAY;draw(1)},1),btn2('回去再討論',()=>{put('talk',0)()})),el('p','shint','存好的草稿不能直接改;要改就回去再討論,再存一版。'))];if(ro)return[lockNote(1),card(rows(D.draft))];"],
+      "function draftV(ro){const D=demo.d;if(demo.real)return[card(one(r40talk.tr('草稿第 {v} 版',{v:D.ver})+r40talk.tr(demo.dr&&demo.dr.locked?',已存好':',還沒確認')),...(D.draft?[rows(D.draft)]:[])),card(acts(btn(r40talk.tr('同意開始'),()=>{demo.err=r40talk.tr(r40talk.TODO_SAY);draw(1)},1),btn2(r40talk.tr('回去再討論'),()=>{put('talk',0)()})),el('p','shint',r40talk.tr('存好的草稿不能直接改;要改就回去再討論,再存一版。')))];if(ro)return[lockNote(1),card(rows(D.draft))];"],
     ['head', "h.append(b,el('b','',d.d.name),el('span','sdemo','示範:只換畫面,不會真的做'));const o=[h];",
       "h.append(b,el('b','',d.d.name),...(d.real?[]:[el('span','sdemo','示範:只換畫面,不會真的做')]));const o=[h];if(d.real&&(d.wait||d.err))o.push(el('p','shint'+(d.err?' bad':''),d.wait||d.err));"],
     ['prefill-talk', 'if(n===1&&!D.r0&&!D.own)f.querySelector', 'if(n===1&&!D.r0&&!D.own&&!demo.real)f.querySelector'],
     ['meet', ',meetAsk(D)))}return o}', ',...(demo.real?[]:[meetAsk(D)])))}return o}'],
     // 真的 AI 不一定馬上回:等的時候照樣能再說(示範是等 0.9 秒的假回話才給打字)
-    ['wait-hint', "if(wait&&!ro)w.append(el('p','shint','AI 正在想'));", "if(wait&&!ro)w.append(el('p','shint',demo.real?'等 AI 回話;想補充可以直接再說':'AI 正在想'));"],
+    ['wait-hint', "if(wait&&!ro)w.append(el('p','shint','AI 正在想'));", "if(wait&&!ro)w.append(el('p','shint',demo.real?r40talk.tr('等 AI 回話;想補充可以直接再說'):'AI 正在想'));"],
     ['wait-say', 'if(!wait){const n=mine(D)', 'if(!wait||demo.real){const n=mine(D)'],
+    // R22(39ac5 12-17):真的討論裡「你」照語言換(資料裡留 '你',flow.js 拿它認自己說的)
+    ['me-name', "el('small','',a+' · '+h)", "el('small','',(demo.real&&a==='你'?r40talk.tr('你'):a)+' · '+h)"],
     ['prefill-new', "f.querySelector('input:not([type=file])').value='做一個 hello 小程式,要有測試';", "f.querySelector('input:not([type=file])').value=window.r40talk?'':'做一個 hello 小程式,要有測試';"],
   ];
   for (const [k, a, b] of F10) { if (js.split(a).length !== 2) die('F10 ' + k + ':不是剛好一處'); js = js.replace(a, () => b); }

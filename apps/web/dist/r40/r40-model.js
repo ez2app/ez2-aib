@@ -7,14 +7,43 @@
 (function () {
   'use strict';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // R22 四語(39ac5 12-17,9ad07 r41):中文那句就是鍵;en / ja / ko 照表換,{x} 換成值;語言看 <html lang>(同 r40-fold、r40data.brainWhy),表裡沒有的照中文
+  const TR = {
+    en: { '它正在做事,等這一輪做完再換': 'It is busy. Change it after this turn finishes', '模型名稱不對': 'The model name is not valid', '送出的內容不對,請重新整理再試': 'What was sent is not valid. Reload the page and try again', '只有這台內建的頁面能換模型': 'Only the built-in page on this computer can change the model',
+      '這一位沒有模式,換不了': 'This AI has no mode, so it cannot be changed', '找不到這一位': 'This AI cannot be found', '這一位已封存': 'This AI is archived', '這個版本不在清單裡,重開這個窗讀新清單再選': 'This version is not on the list. Reopen this window to load the new list, then choose again',
+      '模型換了,但重新啟動沒成功;請按「開啟本席」': 'The model was changed, but the restart failed. Press "Open this seat"', '模型換了,但沒確認它停了;請到它那格看一下': 'The model was changed, but it was not confirmed to have stopped. Check its panel', '模型換了,正在重新啟動': 'The model was changed. Restarting',
+      '換 AI 模型': 'Change AI model', '把 {n} 從 {a} 換成 {b}?': 'Change {n} from {a} to {b}?', '換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡': 'This restarts this AI. Changing the Grok model starts a new conversation (Grok cannot continue the old one); the old conversation stays in the record',
+      '換了會重新啟動這一位,對話會接回來': 'This restarts this AI; the conversation continues where it left off', '席位 {c}': 'Seat {c}', '取消': 'Cancel', '確定': 'Confirm',
+      '沒換成:找不到這一位的完整席號,請重新整理': 'Not changed: the full seat id of this AI was not found. Reload the page', '沒換成:讀不到預設是哪個版本,請直接選一個版本': 'Not changed: could not tell which version the default is. Pick a version directly',
+      '換成 {m}:送出中…': 'Changing to {m}: sending…', '把 {n}({c})從 {a} 換成 {b}': 'Change {n} ({c}) from {a} to {b}', '之後': 'After', '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡': 'Restarts this AI; Grok starts a new conversation and the old one stays in the record',
+      '重新啟動這一位,對話會接回來': 'Restarts this AI; the conversation continues', '已換成 {m},重新啟動中': 'Changed to {m}. Restarting', '沒換成:{w}': 'Not changed: {w}', '沒有通過本人驗證': 'The owner check was not passed', '沒有回應': 'No response' },
+    ja: { '它正在做事,等這一輪做完再換': '作業中です。このターンが終わってから変更してください', '模型名稱不對': 'モデル名が正しくありません', '送出的內容不對,請重新整理再試': '送信内容が正しくありません。再読み込みしてもう一度お試しください', '只有這台內建的頁面能換模型': 'モデルを変更できるのは、このパソコンの内蔵ページだけです',
+      '這一位沒有模式,換不了': 'このAIにはモードがないため変更できません', '找不到這一位': 'このAIが見つかりません', '這一位已封存': 'このAIはアーカイブ済みです', '這個版本不在清單裡,重開這個窗讀新清單再選': 'このバージョンは一覧にありません。このウィンドウを開き直し、新しい一覧から選んでください',
+      '模型換了,但重新啟動沒成功;請按「開啟本席」': 'モデルは変更しましたが、再起動に失敗しました。「この席を開く」を押してください', '模型換了,但沒確認它停了;請到它那格看一下': 'モデルは変更しましたが、停止を確認できませんでした。このAIの枠を確認してください', '模型換了,正在重新啟動': 'モデルを変更しました。再起動しています',
+      '換 AI 模型': 'AIモデルを変更', '把 {n} 從 {a} 換成 {b}?': '{n} を {a} から {b} に変更しますか?', '換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡': 'このAIを再起動します。Grok はモデルを変えると新しい会話になります(Grok は元の会話を引き継げません)。元の会話は記録に残ります',
+      '換了會重新啟動這一位,對話會接回來': 'このAIを再起動します。会話はそのまま続きます', '席位 {c}': '席 {c}', '取消': 'キャンセル', '確定': '確定',
+      '沒換成:找不到這一位的完整席號,請重新整理': '変更していません:このAIの完全な席番号が見つかりません。再読み込みしてください', '沒換成:讀不到預設是哪個版本,請直接選一個版本': '変更していません:既定がどのバージョンか読み取れません。バージョンを直接選んでください',
+      '換成 {m}:送出中…': '{m} に変更:送信中…', '把 {n}({c})從 {a} 換成 {b}': '{n}({c})を {a} から {b} に変更', '之後': 'その後', '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡': 'このAIを再起動します。Grok は新しい会話を始め、元の会話は記録に残ります',
+      '重新啟動這一位,對話會接回來': 'このAIを再起動します。会話は続きます', '已換成 {m},重新啟動中': '{m} に変更しました。再起動中', '沒換成:{w}': '変更していません:{w}', '沒有通過本人驗證': '本人確認を通過しませんでした', '沒有回應': '応答がありません' },
+    ko: { '它正在做事,等這一輪做完再換': '작업 중입니다. 이번 차례가 끝난 뒤 바꾸세요', '模型名稱不對': '모델 이름이 올바르지 않습니다', '送出的內容不對,請重新整理再試': '보낸 내용이 올바르지 않습니다. 새로 고친 뒤 다시 시도하세요', '只有這台內建的頁面能換模型': '모델은 이 컴퓨터의 내장 페이지에서만 바꿀 수 있습니다',
+      '這一位沒有模式,換不了': '이 AI는 모드가 없어 바꿀 수 없습니다', '找不到這一位': '이 AI를 찾을 수 없습니다', '這一位已封存': '이 AI는 보관되었습니다', '這個版本不在清單裡,重開這個窗讀新清單再選': '이 버전은 목록에 없습니다. 이 창을 다시 열어 새 목록에서 고르세요',
+      '模型換了,但重新啟動沒成功;請按「開啟本席」': '모델은 바꿨지만 다시 시작하지 못했습니다. 「이 자리 열기」를 누르세요', '模型換了,但沒確認它停了;請到它那格看一下': '모델은 바꿨지만 멈췄는지 확인하지 못했습니다. 해당 칸을 확인하세요', '模型換了,正在重新啟動': '모델을 바꿨습니다. 다시 시작하는 중입니다',
+      '換 AI 模型': 'AI 모델 바꾸기', '把 {n} 從 {a} 換成 {b}?': '{n}을(를) {a}에서 {b}(으)로 바꿀까요?', '換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡': '이 AI를 다시 시작합니다. Grok은 모델을 바꾸면 새 대화가 시작됩니다(Grok은 원래 대화를 이어 가지 못합니다). 원래 대화는 기록에 남습니다',
+      '換了會重新啟動這一位,對話會接回來': '이 AI를 다시 시작합니다. 대화는 그대로 이어집니다', '席位 {c}': '자리 {c}', '取消': '취소', '確定': '확인',
+      '沒換成:找不到這一位的完整席號,請重新整理': '바꾸지 않았습니다: 이 AI의 전체 자리 번호를 찾지 못했습니다. 새로 고치세요', '沒換成:讀不到預設是哪個版本,請直接選一個版本': '바꾸지 않았습니다: 기본값이 어느 버전인지 읽지 못했습니다. 버전을 직접 고르세요',
+      '換成 {m}:送出中…': '{m}(으)로 바꾸기: 보내는 중…', '把 {n}({c})從 {a} 換成 {b}': '{n}({c})을(를) {a}에서 {b}(으)로 바꾸기', '之後': '그다음', '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡': '이 AI를 다시 시작합니다. Grok은 새 대화를 시작하고 원래 대화는 기록에 남습니다',
+      '重新啟動這一位,對話會接回來': '이 AI를 다시 시작합니다. 대화는 이어집니다', '已換成 {m},重新啟動中': '{m}(으)로 바꿨습니다. 다시 시작하는 중', '沒換成:{w}': '바꾸지 않았습니다: {w}', '沒有通過本人驗證': '본인 확인을 통과하지 못했습니다', '沒有回應': '응답이 없습니다' },
+  };
+  const lg = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : ''; };
+  const tr = (s, v) => { const T = TR[lg()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
   const $o = () => document.getElementById('over');
   /* global S, panel, modelName */
   const openOf = (u) => { try { return S.open.find((o) => o.c && o.c.u === u) || null; } catch (e) { return null; } };
-  const nameOf = (b, m) => { try { return String(modelName(b, m)).replace(/ · 最新$/, ''); } catch (e) { return m || '—'; } }; // 「最新」只在選單上寫
+  const nameOf = (b, m) => { try { return ((x, L) => (x.endsWith(L) ? x.slice(0, -L.length) : x))(String(modelName(b, m)), window.r40data && r40data.tr ? r40data.tr(' · 最新') : ' · 最新'); } catch (e) { return m || '—'; } }; // 「最新」只在選單上寫(R22:鍵在 r40data 的表)
   const full = (c) => (window.R40_FULL && window.R40_FULL[c]) || '';
   // 換不成(沒有換):照 ws.js MSW_NOT;換了但沒接回來:照 ws.js mswFail 的 keep:false 那幾種
-  const NOT = { seat_busy: '它正在做事,等這一輪做完再換', seat_model_shape: '模型名稱不對', seat_model_fields: '送出的內容不對,請重新整理再試', seat_model_built_in_page_only: '只有這台內建的頁面能換模型', no_mode: '這一位沒有模式,換不了', seat_not_found: '找不到這一位', seat_archived: '這一位已封存', model_unknown: '這個版本不在清單裡,重開這個窗讀新清單再選' };
-  const HALF = { restart_refused: '模型換了,但重新啟動沒成功;請按「開啟本席」', stop_unconfirmed: '模型換了,但沒確認它停了;請到它那格看一下', seat_running: '模型換了,正在重新啟動' };
+  const NOT = { seat_busy: '它正在做事,等這一輪做完再換', seat_model_shape: '模型名稱不對', seat_model_fields: '送出的內容不對,請重新整理再試', seat_model_built_in_page_only: '只有這台內建的頁面能換模型', no_mode: '這一位沒有模式,換不了', seat_not_found: '找不到這一位', seat_archived: '這一位已封存', model_unknown: '這個版本不在清單裡,重開這個窗讀新清單再選' }; // R22:值是 tr 的鍵
+  const HALF = { restart_refused: '模型換了,但重新啟動沒成功;請按「開啟本席」', stop_unconfirmed: '模型換了,但沒確認它停了;請到它那格看一下', seat_running: '模型換了,正在重新啟動' }; // R22:值是 tr 的鍵
   const codeOf = (e) => { const c0 = String((e && (e.code || (e.body && e.body.code))) || ''), r = String((e && (e.reason || (e.body && e.body.reason))) || ''); return !c0 || ((c0 === 'forbidden' || c0 === 'not_implemented') && r) ? r : c0; };
   let ask0 = null, busy = '', note = null; // note = {code, text, bad, until}
 
@@ -30,31 +59,31 @@
     const o = openOf(u), box = $o(), i = String(v).indexOf(':'); if (!o || !box || i < 0 || busy) return;
     const b = String(v).slice(0, i), m = String(v).slice(i + 1), was = String(o.c.model || '');
     ask0 = { u, b, m, was, code: o.code, n: o.n };
-    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40mt"><h2 id="r40mt">換 AI 模型</h2>`
-      + `<p data-r40mq>把 ${esc(o.n)} 從 ${esc(nameOf(b, was))} 換成 ${esc(nameOf(b, m))}?${b === 'grok' ? '換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡' : '換了會重新啟動這一位,對話會接回來'}</p>`
-      + `<small>席位 ${esc(o.code)}</small>`
-      + `<div class="acts"><button class="s" type="button" data-r40m="no">取消</button><button class="s g" type="button" data-r40m="yes">確定</button></div></div></div>`;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40mt"><h2 id="r40mt">${esc(tr('換 AI 模型'))}</h2>`
+      + `<p data-r40mq>${esc(tr('把 {n} 從 {a} 換成 {b}?', { n: o.n, a: nameOf(b, was), b: nameOf(b, m) }))}${esc(b === 'grok' ? tr('換了會重新啟動這一位。Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡') : tr('換了會重新啟動這一位,對話會接回來'))}</p>`
+      + `<small>${esc(tr('席位 {c}', { c: o.code }))}</small>`
+      + `<div class="acts"><button class="s" type="button" data-r40m="no">${esc(tr('取消'))}</button><button class="s g" type="button" data-r40m="yes">${esc(tr('確定'))}</button></div></div></div>`;
     box.querySelector('[data-r40m="no"]').focus();
   }
   const back = () => { ask0 = null; try { if (typeof panel === 'function') panel(); } catch (e) { /* 設定窗關了 */ } inject(); };
   async function go() {
     const a = ask0, o = a && openOf(a.u), sid = o && full(o.code);
     if (!a || !o || !window.r40owner) return back();
-    if (!sid) { note = { code: a.code, text: '沒換成:找不到這一位的完整席號,請重新整理', bad: true, until: Date.now() + 60000 }; return back(); }
+    if (!sid) { note = { code: a.code, text: tr('沒換成:找不到這一位的完整席號,請重新整理'), bad: true, until: Date.now() + 60000 }; return back(); }
     busy = a.code; ask0 = null;
     const id = window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
     // 預設(不指定)不能拿來換:seat_model_set 一定要給一個版本;預設那一項帶它實際用的版本(r40data.dfltId),讀不到就不送
     const m = a.m || (window.r40data && r40data.dfltId ? r40data.dfltId(a.b) : '');
     const put = () => { o.c.model = m; o.mid = m; o.model = nameOf(a.b, m); };
-    if (!m) { busy = ''; note = { code: a.code, text: '沒換成:讀不到預設是哪個版本,請直接選一個版本', bad: true, until: Date.now() + 60000 }; return back(); }
-    note = { code: a.code, text: '換成 ' + nameOf(a.b, a.m) + ':送出中…', bad: false, until: Date.now() + 60000 }; back();
+    if (!m) { busy = ''; note = { code: a.code, text: tr('沒換成:讀不到預設是哪個版本,請直接選一個版本'), bad: true, until: Date.now() + 60000 }; return back(); }
+    note = { code: a.code, text: tr('換成 {m}:送出中…', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 60000 }; back();
     try {
-      await window.r40owner.act('seat_model_set', { seat_id: sid, model: m, idem_key: id }, '把 ' + a.n + '(' + a.code + ')從 ' + nameOf(a.b, a.was) + ' 換成 ' + nameOf(a.b, a.m), [['之後', a.b === 'grok' ? '重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡' : '重新啟動這一位,對話會接回來']]);
-      put(); note = { code: a.code, text: '已換成 ' + nameOf(a.b, a.m) + ',重新啟動中', bad: false, until: Date.now() + 20000 };
+      await window.r40owner.act('seat_model_set', { seat_id: sid, model: m, idem_key: id }, tr('把 {n}({c})從 {a} 換成 {b}', { n: a.n, c: a.code, a: nameOf(a.b, a.was), b: nameOf(a.b, a.m) }), [[tr('之後'), a.b === 'grok' ? tr('重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡') : tr('重新啟動這一位,對話會接回來')]]);
+      put(); note = { code: a.code, text: tr('已換成 {m},重新啟動中', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 20000 };
     } catch (e) {
       const c = codeOf(e);
-      if (HALF[c]) { put(); note = { code: a.code, text: HALF[c], bad: c !== 'seat_running', until: Date.now() + 60000 }; }
-      else note = { code: a.code, text: '沒換成:' + ((window.r40owner && window.r40owner.said(e)) || NOT[c] || (/^(finger|owner_check)_/.test(c) ? '沒有通過本人驗證' : '') || c || '沒有回應'), bad: true, until: Date.now() + 60000 };
+      if (HALF[c]) { put(); note = { code: a.code, text: tr(HALF[c]), bad: c !== 'seat_running', until: Date.now() + 60000 }; }
+      else note = { code: a.code, text: tr('沒換成:{w}', { w: (window.r40owner && window.r40owner.said(e)) || (NOT[c] && tr(NOT[c])) || (/^(finger|owner_check)_/.test(c) ? tr('沒有通過本人驗證') : '') || c || tr('沒有回應') }), bad: true, until: Date.now() + 60000 };
     }
     busy = '';
     try { if (S.sp === a.code && document.querySelector('#over .box.sp')) back(); } catch (e) { /* 設定窗關了 */ }
@@ -80,5 +109,5 @@
   let mo = null;
   const watch = () => { const box = $o(); if (mo) return; if (!box) return void setTimeout(watch, 300); mo = new MutationObserver(inject); mo.observe(box, { childList: true, subtree: true }); inject(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
-  window.r40model = { differs, ask, go, inject, _st: () => ({ ask: ask0, busy, note }) };
+  window.r40model = { differs, ask, go, inject, _st: () => ({ ask: ask0, busy, note }), _TR: TR, tr };
 })();

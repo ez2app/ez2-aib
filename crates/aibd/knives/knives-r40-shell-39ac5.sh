@@ -510,7 +510,7 @@ k shell.js $'(window.r40data&&r40data.dfltName?r40data.dfltName(b):\'沒有版�
 # RS251 那一家查不到模型清單時又寫「—」(r40_model_default_name)
 k r40-data.js $'[[\'\', api.dfltName(k)]]' $'[[\'\', DASH]]'
 # RS252 不讀 version.default_models,預設型號永遠寫「自己選」(r40_model_default_name)
-k r40-data.js $'return typeof m === \'string\' && m ? \'預設(\' + m + \')\'' $'return false ? \'預設(\' + m + \')\''
+k r40-data.js "return typeof m === 'string' && m ? tr('預設({m})', { m })" "return false ? tr('預設({m})', { m })"
 # RS253 只有別名的一家(claude)選單一個型號都沒有(r40_models_alias_only_listed)
 k r40-data.js '.concat((real.length ? real : L).map(' '.concat(real.map('
 # RS254 有真型號的一家也列別名(r40_models_alias_only_listed)
@@ -526,11 +526,11 @@ k r40-stop.js $'if (typeof sent === \'function\') sent();' 'if (false) sent();'
 # RS259 設定窗換模型按取消也照送(r41 1;r40_model_cancel_keeps)
 k r40-model.js "if (t.dataset.r40m === 'yes') go(); else back();" 'go();'
 # RS260 換模型失敗也把模型欄改成新的(r41 1;r40_model_fail_keeps)
-k r40-model.js "else note = { code: a.code, text: '沒換成:' +" "else put(), note = { code: a.code, text: '沒換成:' +"
+k r40-model.js "else note = { code: a.code, text: tr('沒換成:{w}', {" "else put(), note = { code: a.code, text: tr('沒換成:{w}', {"
 # RS261 開著的席選了別的模型不問就換(r41 1;r40_model_hooked)
 k shell.js 'r40model.differs(PK.u,v)' 'false'
 # RS262 Grok 換模型也說對話會接回來(r41 1,18992 計畫 2;r40_model_grok_new_talk)
-k r40-model.js $'${b === \'grok\' ?' $'${false ?'
+k r40-model.js $'esc(b === \'grok\' ? tr(' $'esc(false ? tr('
 # RS263 「沿用原本的 · 沒有版號紀錄」又回來(r41 1;r40_model_hooked)
 k shell.js "[...(s&&s.ai===b&&!s.m&&!MODELS[b].some(x=>x[0]==='')?[[b+':',modelName(b,''),'現在用的']]:[]),...MODELS[b]" "[...(s&&s.ai===b&&!s.m?[[b+':','沿用原本的','沒有版號紀錄']]:[]),...MODELS[b]"
 # RS264 權限開關按了先翻成想要的(還沒驗證就畫成開;r41 2 afb95;r40_perm_switch_wait_finger)
@@ -544,13 +544,13 @@ k r40-perm.js "spa.insertAdjacentHTML('afterbegin'," 'void ('
 # RS268 一項開關又多送 base(aibd deny_unknown_fields 會擋;18992 r41;r40_perm_switch_raise)
 k r40-perm.js '{ seat_id: sid, items: it, idem_key: idem() }' "{ seat_id: sid, base: 'work', items: it, idem_key: idem() }"
 # RS269 關掉權限也說「驗證過了」(關掉不用指紋;r40_perm_switch_lower)
-k r40-perm.js "(raise ? '驗證過了;' : '')" "'驗證過了;'"
+k r40-perm.js "return raise ? tr('驗證過了;再啟動這一位之後才生效')" "return true ? tr('驗證過了;再啟動這一位之後才生效')"
 # RS270 人格提案、連主機沒有模式給也能按(aibd 409 item_not_enforceable;r40_perm_switch_not_enforceable_grey)
 k r40-perm.js "const NOSW = ['chat', 'persona', 'host'];" "const NOSW = ['chat'];"
 # RS271 不是最新也寫「最新」(r41 1;r40_models_catalog_labels)
-k r40-data.js "(m.latest === true ? ' · 最新' : '')" "' · 最新'"
+k r40-data.js "(m.latest === true ? tr(' · 最新') : '')" "tr(' · 最新')"
 # RS272 沒有夥伴說過的別名沒寫原因(r41 1 9ad07 空的樣子;r40_models_catalog_labels)
-k r40-data.js "return (str(m.alias) ? m.alias : String(m.id)) + '(還沒有夥伴說過它是哪一版)';" 'return old;'
+k r40-data.js "return tr('{a}(還沒有夥伴說過它是哪一版)', { a: str(m.alias) ? m.alias : String(m.id) });" 'return old;'
 # RS273 「預設」不寫實際用的那一版(r41 1;r40_models_catalog_labels)
 k r40-data.js "if (r && typeof r === 'object') return" 'if (false) return'
 # RS274 別名跟它說過的完整 id 不算同一版(選 opus 也要問、會送;r40_models_catalog_ids)
@@ -574,7 +574,7 @@ k r40-flow-talk.js 'if (g.tid) got.push([p, g]);' 'if (false) got.push([p, g]);'
 # RS283 流程頁開始討論又走示範(不建專案、AI 回寫死的話;r41 #10B;r40_flow_talk_hooked)
 k flow.js 'if(window.r40talk)return r40talk.start(demo,t);' ''
 # RS284 送不出去也當成送了(r41 #10B;r40_flow_talk_fail_says)
-k r40-flow-talk.js "catch (e) { d.d.talk.pop(); fail(d, e, '沒有送出'); }" "catch (e) { d.wait = ''; }"
+k r40-flow-talk.js "catch (e) { d.d.talk.pop(); fail(d, e, tr('沒有送出')); }" "catch (e) { d.wait = ''; }"
 # RS285 開討論沒找外框開著的 AI(r41 #10B;r40_flow_talk_start_acts)
 k r40-flow-talk.js 'if (m.length) return m.slice(0, 3);' 'if (m.length) return [];'
 # RS286 aibd 寫給收整理 AI 的固定說明也放進你看的對話(r41 #10B;r40_flow_talk_reload_lists)
@@ -582,11 +582,25 @@ k r40-flow-talk.js "p && p.flow !== 'collector_intro' && p.auto !== 'collector_i
 # RS287 真的討論等 AI 回話時不能再說(r41 #10B;r40_flow_talk_hooked)
 k flow.js 'if(!wait||demo.real){const n=mine(D)' 'if(!wait){const n=mine(D)'
 # RS288 格子上常用的那顆大腦標「常用」(r41 usual_brain;r40_brain_usual_marked)
-k shell.js $'a.brain===a.b?\'常用\':\'\'' $'a.brain===a.b?\'\':\'\''
+k shell.js 'a.brain===a.b?(window' 'a.brain===a.b&&false?(window'
 # RS289 大腦下拉裡常用的那顆標「常用」(r41 usual_brain;r40_brain_usual_marked)
-k shell.js $'k===a.b?\'常用\':\'\'' $'k===a.b?\'\':\'\''
+k shell.js 'k===a.b?(window' 'k===a.b&&false?(window'
 # RS290 選了人格預先勾它常用的大腦(r41 usual_brain;r40_brain_usual_marked)
 k shell.js ',brain:a.b,role:a.r,' $',brain:\'\',role:a.r,'
+# RS291 權限頁英文表少一句(R22;r40_r22_every_key)
+k r40-perm.js "'高風險': 'High risk', " ''
+# RS292 換模型的一句寫死中文(R22;r40_r22_no_bare_chinese)
+k r40-model.js "text: tr('沒換成:找不到這一位的完整席號,請重新整理')" "text: '沒換成:找不到這一位的完整席號,請重新整理'"
+# RS293 流程頁不看語言、永遠中文(R22;r40_r22_switches_lang)
+k r40-flow-talk.js "const T = TR[lg()], o = (T && T[s]) || s;" "const T = TR[''], o = (T && T[s]) || s;"
+# RS294 英文那句的 {x} 跟中文不一樣多(R22;r40_r22_same_slots)
+k r40-perm.js "'底 {m}': 'Base: {m}'" "'底 {m}': 'Base: {x}'"
+# RS295 開討論不照頁面語言(R22;r40_r22_flow_you_and_talk_lang)
+k r40-flow-talk.js '{ project: d.pid, members: m, lang: talkLang() }' "{ project: d.pid, members: m, lang: 'zh-TW' }"
+# RS296 流程頁的「你」不照語言換(R22;r40_r22_flow_you_and_talk_lang)
+k flow.js "(demo.real&&a==='你'?r40talk.tr('你'):a)+' · '+h" "a+' · '+h"
+# RS297 預設那一項不照語言換(R22;r40_r22_model_menu)
+k r40-data.js "tr('預設 · {v}', { v: r.version_label + '(' + r.model_id + ')' })" "'預設 · ' + r.version_label + '(' + r.model_id + ')'"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
