@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# PR1–PR20 (18992 12-17; afb95 q_8746d4d99913ee0e R2 / R3 and REVIEW-r41-page S1 / S2, 39ac5
+# PR1–PR21 (18992 12-17; afb95 q_8746d4d99913ee0e R2 / R3 and REVIEW-r41-page S1 / S2, 39ac5
 # page_prefs lang): a raise waits for its restart only so long (a lowering always taken); past
 # its time the next start drops it, puts the mode back and does not start the seat; a raise
 # whose restart failed is taken back at once, the mode too; a waiting change is dropped only
@@ -63,6 +63,10 @@ pe crates/aibd/src/perm_apply.rs \
 pe crates/aibd/src/perm_apply.rs \
    '                (!back).then(|| lowest_after_conflict(&store, &db, &id, "aibd:expired", &now_at));' \
    '                (!back && id.is_empty()).then(|| lowest_after_conflict(&store, &db, &id, "aibd:expired", &now_at));'
+# PR21 (N5) the way back matched against whatever the mode is now, so a seat lowered in between is put back up (red on conflict_unsaid in (j2), raised_back_after_lower_between in (j3))
+pe crates/aibd/src/perm_apply.rs \
+   '                            .set_mode(&id, &row.now.base, &pending.base, &ev, &now_at)' \
+   '                            .set_mode(&id, &row.now.base, &store.seat_meta(&id).ok().flatten().and_then(|m| m.mode).unwrap_or_default(), &ev, &now_at)'
 # PR16 (R3, too strict) a raise inside its time is not taken (red on the 11:55 raise)
 pw '        .is_some_and(|at| at.len() == now_at.len() && at <= now_at && at >= cutoff(wait).as_str())' \
    '        .is_some_and(|at| at.len() == now_at.len() + 1 && at <= now_at && at >= cutoff(wait).as_str())'

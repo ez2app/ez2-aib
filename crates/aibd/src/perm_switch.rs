@@ -544,6 +544,16 @@ async fn conflict_said(st: &AppState, seat_id: &str, why: &str) {
 /// while it is still `waiting`), and the seat's mode back from `to` to `from`, compare-and-set.
 /// `(written, conflict)`: either not matching (moved meanwhile), the seat is put at the lowest
 /// instead ([`crate::perm_apply::lowest_after_conflict`], R2(i)), never left raised.
+///
+/// What the reply's `rolled_back` / `conflict` say (afb95 REVIEW-r41-perm-R1-R3 appendix 2 N5):
+/// - `rolled_back: true, conflict: false`: the raise was dropped and the mode is `from` again.
+/// - `rolled_back: true, conflict: true`: the way back did not match (the mode or the waiting
+///   change moved meanwhile, e.g. lowered in between); the seat is at the lowest, never put
+///   back up to `from`.
+/// - `rolled_back: false, conflict: true`: not even the lowest could be written in full (a
+///   store error or another change racing it); what is stored is whatever the last matching
+///   write left, which is the owner's approved mode or one lowered after it, never more; the
+///   next start reads it again ([`crate::perm_apply::stale_raise_dropped`]).
 async fn rolled_back(
     st: &AppState,
     seat_id: &str,

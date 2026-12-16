@@ -450,6 +450,7 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     let starts = args_of(&wa).len();
     let r = restarted("j-2").await;
     assert_eq!(r.code, 200, "reason: seat_closed_after_conflict {}", r.body);
+    let j2 = r.json["session_id"].as_str().unwrap().to_owned();
     let a = started(&wa, starts + 1, "not_started_after_conflict").await;
     assert!(
         safe_start(a.last().unwrap()),
@@ -467,6 +468,55 @@ async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_it
     let c = events("seat.perm.rolled_back_conflict").await;
     assert_eq!(c.len(), 1, "reason: conflict_unsaid {c:?}");
     assert_eq!(c[0]["written"], true, "{c:?}");
+
+    // (j3) afb95 N5: lowered in between — the row runs work, a raise to dgrs waited past its
+    // time, and the mode was lowered to safe meanwhile: the way back (to work) does not match
+    // and never raises the seat back up; it stays at the lowest
+    let r = post(json!({"type": "session_stop", "session_id": j2})).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let m = rusqlite::Connection::open(data.join(aib_store::MESSAGES_FILE)).unwrap();
+    let n = m
+        .execute(
+            "UPDATE seat_perm SET tpl_uid = 'mode.work', base = 'work', items_json = ?2 WHERE seat_id = ?1",
+            rusqlite::params![seat, work],
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+    drop(m);
+    let dgrs3 =
+        aibd::perm_switch::effective("dgrs", &aibd::perm_tpl::Items::from_keys(&["net"])).json();
+    left("dgrs", dgrs3, old, "safe");
+    let starts = args_of(&wa).len();
+    let r = restarted("j-3").await;
+    assert_eq!(
+        r.code, 200,
+        "reason: seat_closed_after_lower_between {}",
+        r.body
+    );
+    let a = started(&wa, starts + 1, "not_started_after_lower_between").await;
+    assert!(
+        safe_start(a.last().unwrap()),
+        "reason: raised_back_after_lower_between {:?}",
+        a.last()
+    );
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: raised_back_after_lower_between"
+    );
+    let c = events("seat.perm.rolled_back_conflict").await;
+    assert_eq!(
+        c.len(),
+        2,
+        "reason: conflict_unsaid_after_lower_between {c:?}"
+    );
+    let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
+    assert_eq!(
+        r.json["now"]["base"], "safe",
+        "reason: raised_back_after_lower_between {}",
+        r.body
+    );
+    assert!(r.json["pending"].is_null(), "{}", r.body);
 
     // (k) afb95 R2: a raise whose restart fails is taken back at once, the mode too; no later
     // start applies it
