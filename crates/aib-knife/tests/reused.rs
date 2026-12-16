@@ -36,10 +36,16 @@ mod unix {
         let o = c.output().expect("aib-knife");
         let out = format!(
             "{}{}",
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr)
+            // stderr first, so the last lines are stdout's own last lines
+            String::from_utf8_lossy(&o.stderr),
+            String::from_utf8_lossy(&o.stdout)
         );
         (o.status.code().unwrap_or(-1), out)
+    }
+
+    fn last_three(out: &str) -> Vec<&str> {
+        let v: Vec<&str> = out.lines().collect();
+        v[v.len().saturating_sub(3)..].to_vec()
     }
 
     fn line<'a>(out: &'a str, start: &str) -> &'a str {
@@ -94,6 +100,10 @@ mod unix {
                 .any(|l| l.starts_with("REUSED 1 ")),
             "run_note\n{out}"
         );
+        assert!(
+            last_three(&out).iter().any(|l| l.starts_with("REUSED 1 ")),
+            "run_note_in_last_three\n{out}"
+        );
 
         // one script without `run` (its SUMMARY line), on a ledger of its own: first it bites,
         // then the bite comes from the ledger and the SUMMARY line and the note under it say so
@@ -116,6 +126,10 @@ mod unix {
             .nth(1)
             .unwrap_or("");
         assert!(next.starts_with("REUSED 1 "), "summary_note\n{out}");
+        assert!(
+            last_three(&out).iter().any(|l| l.starts_with("REUSED 1 ")),
+            "summary_note_in_last_three\n{out}"
+        );
 
         // the cache off: nothing taken, it runs again
         let (rc, out) = run(t.path(), &ledger, "off");

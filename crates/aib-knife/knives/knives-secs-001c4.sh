@@ -36,3 +36,10 @@ e2e '        .filter(|r| r.verdict == FileVerdict::AllBit && r.summary.reused ==
 # KSEC6 (runner) a red script writes its seconds
 e2e '        .filter(|r| r.verdict == FileVerdict::AllBit && r.summary.reused == 0)' \
     '        .filter(|r| (r.verdict == FileVerdict::AllBit || r.secs >= 0.0) && r.summary.reused == 0) // knife'
+# KSEC7 (bin, 9ad07 12-17) the table's lines are printed under the RUN line: RUN is no longer last
+python3 -I scripts/knife.py crates/aib-knife/src/bin/aib-knife.rs '            said.extend(run_lines);' \
+  '            run_lines.into_iter().rev().for_each(|l| said.insert(0, l)); // knife' \
+  --expect-fail only_a_green_run_of_its_own_writes_its_seconds \
+  -- cargo test -p aib-knife --locked --test secs only_a_green_run_of_its_own_writes_its_seconds
+# KSEC8 (runner, 9ad07 12-17) the REUSED note goes above the RUN line, out of the last line
+e2e '        out.push(reused_note(reused));' '        out.insert(0, reused_note(reused)); // knife'

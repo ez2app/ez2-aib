@@ -3,7 +3,7 @@
 use aib_knife::count::CountFile;
 use aib_knife::parity::verify_bash_parity;
 use aib_knife::runner::{
-    go_on, measured_secs, report_files, restore, run_files, run_one, run_sh_file, run_spec_file,
+    go_on, measured_secs, report_lines, restore, run_files, run_one, run_sh_file, run_spec_file,
     Source,
 };
 use std::path::PathBuf;
@@ -247,10 +247,15 @@ fn run_cmd(args: &[String]) -> ExitCode {
     aib_sys::run_group::umask_022();
     match run_files(&repo, &files, &src, precheck_only) {
         Ok(runs) => {
-            let rc = report_files(&runs);
-            if let Some(t) = &secs_tsv {
-                write_secs(t, &measured_secs(&runs));
-            }
+            // the table's lines first: the RUN line and the REUSED note under it close the
+            // output, R21 readers read the last three lines (9ad07 12-17)
+            let (rc, run_lines) = report_lines(&runs);
+            let mut said = match &secs_tsv {
+                Some(t) => write_secs(t, &measured_secs(&runs)),
+                None => Vec::new(),
+            };
+            said.extend(run_lines);
+            said.iter().for_each(|l| println!("{l}"));
             ExitCode::from(rc as u8)
         }
         Err(e) => {
@@ -326,30 +331,29 @@ fn one_cmd(args: &[String]) -> ExitCode {
 
 /// PV22 A8: the seconds of the scripts that ran green with nothing from the ledger, into the
 /// table (`aib_knife::secs`). The table is no evidence: a table that cannot be read or written
-/// is said and left as it was, and the run's exit code does not change.
-fn write_secs(table: &std::path::Path, measured: &[(String, u64)]) {
+/// is said and left as it was, and the run's exit code does not change. The lines are given
+/// back, not printed: they go above the RUN line.
+fn write_secs(table: &std::path::Path, measured: &[(String, u64)]) -> Vec<String> {
     let old = match std::fs::read_to_string(table) {
         Ok(t) => t,
         Err(e) => {
-            println!("SECS-TSV not written: {}: {e}", table.display());
-            return;
+            return vec![format!("SECS-TSV not written: {}: {e}", table.display())];
         }
     };
     let (new, said) = match aib_knife::secs::refresh(&old, measured) {
         Ok(x) => x,
         Err(e) => {
-            println!("SECS-TSV not written: {}: {e}", table.display());
-            return;
+            return vec![format!("SECS-TSV not written: {}: {e}", table.display())];
         }
     };
-    said.iter().for_each(|l| println!("{l}"));
+    let mut out = said.clone();
     if new == old {
-        println!(
+        out.push(format!(
             "SECS-TSV {} unchanged measured={}",
             table.display(),
             measured.len()
-        );
-        return;
+        ));
+        return out;
     }
     let tmp = table.with_extension("tsv.new");
     let wrote = std::fs::write(&tmp, &new)
@@ -357,17 +361,18 @@ fn write_secs(table: &std::path::Path, measured: &[(String, u64)]) {
         .and_then(|()| std::fs::read_to_string(table))
         .is_ok_and(|back| back == new);
     if wrote {
-        println!(
+        out.push(format!(
             "SECS-TSV {} changed={} measured={}",
             table.display(),
             said.len(),
             measured.len()
-        );
+        ));
     } else {
         let _ = std::fs::remove_file(&tmp);
-        println!(
+        out.push(format!(
             "SECS-TSV not written: {} could not be written and read back",
             table.display()
-        );
+        ));
     }
+    out
 }

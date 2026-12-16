@@ -1789,17 +1789,26 @@ pub fn run_files(
     Ok(runs)
 }
 
+/// Prints [`report_lines`] and gives its exit code.
+pub fn report_files(runs: &[FileRun]) -> i32 {
+    let (rc, lines) = report_lines(runs);
+    lines.iter().for_each(|l| println!("{l}"));
+    rc
+}
+
 /// The closing lines of `aib-knife run` and its exit code: 0 only when every script is
 /// ALL-BIT or NOT-HERE with at least one ALL-BIT (or, with `--precheck-only`, READY); 1
-/// otherwise. Each other kind is listed by name.
-pub fn report_files(runs: &[FileRun]) -> i32 {
+/// otherwise. Each other kind is listed by name. The REUSED note, when there is one, is the
+/// last line: R21 readers read the last three lines (9ad07 12-17).
+pub fn report_lines(runs: &[FileRun]) -> (i32, Vec<String>) {
+    let mut out = Vec::new();
     let mut by: BTreeMap<&'static str, Vec<&str>> = BTreeMap::new();
     for r in runs {
         by.entry(r.verdict.tag()).or_default().push(r.path.as_str());
     }
     let n = |t: &str| by.get(t).map_or(0, Vec::len);
     let reused: usize = runs.iter().map(|r| r.summary.reused).sum();
-    println!(
+    out.push(format!(
         "RUN files={} all_bit={} not_here={} ready={} red={} baseline_red={} anchor_stop={} unreadable={} reused={reused}",
         runs.len(),
         n("ALL-BIT"),
@@ -1809,21 +1818,22 @@ pub fn report_files(runs: &[FileRun]) -> i32 {
         n("BASELINE-RED"),
         n("ANCHOR-STOP"),
         n("UNREADABLE")
-    );
+    ));
     for t in ["RED", "BASELINE-RED", "ANCHOR-STOP", "UNREADABLE"] {
         if let Some(v) = by.get(t) {
-            println!("{t}: {}", v.join(" "));
+            out.push(format!("{t}: {}", v.join(" ")));
         }
     }
     if reused > 0 {
-        println!("{}", reused_note(reused));
+        out.push(reused_note(reused));
     }
     let all_bit = n("ALL-BIT") > 0 && n("ALL-BIT") + n("NOT-HERE") == runs.len();
-    if all_bit || (!runs.is_empty() && n("READY") == runs.len()) {
+    let rc = if all_bit || (!runs.is_empty() && n("READY") == runs.len()) {
         0
     } else {
         1
-    }
+    };
+    (rc, out)
 }
 
 /// `aib-knife one`: one knife of `sh_path`, picked by `want`, run alone `times` times in a tree

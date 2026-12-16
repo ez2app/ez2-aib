@@ -31,8 +31,9 @@ mod unix {
         let o = c.output().expect("aib-knife");
         let out = format!(
             "{}{}",
-            String::from_utf8_lossy(&o.stdout),
-            String::from_utf8_lossy(&o.stderr)
+            // stderr first, so the last lines are stdout's own last lines
+            String::from_utf8_lossy(&o.stderr),
+            String::from_utf8_lossy(&o.stdout)
         );
         (o.status.code().unwrap_or(-1), out)
     }
@@ -68,6 +69,10 @@ mod unix {
         );
         assert!(out.contains("SECS k.sh 500->"), "said\n{out}");
         assert!(out.contains(" changed=1 measured=1"), "summary\n{out}");
+        assert!(
+            out.lines().last().unwrap_or("").starts_with("RUN "),
+            "run_line_last\n{out}"
+        );
 
         // the same tree again with the cache on: k.sh's bite comes from the ledger, so it says
         // nothing about how long k.sh takes, and the table is not touched
@@ -81,6 +86,12 @@ mod unix {
             "reused_not_written\n{out}"
         );
         assert!(out.contains("measured=0"), "second_measured\n{out}");
+        // the table's lines go above: the REUSED note is the last line (R21 readers read the
+        // last three lines)
+        assert!(
+            out.lines().last().unwrap_or("").starts_with("REUSED 1 "),
+            "second_note_last\n{out}"
+        );
 
         // a table that cannot be read is said and left as it was; the run's exit code is its own
         std::fs::write(&tsv, "7 k.sh\n").expect("table");
