@@ -13158,8 +13158,8 @@ lateChecks.push((async () => {
       const after = (w) => JSON.stringify(w[1]), r = after(c.W.seat_restart({ seat_id: 's' })), m = after(c.W.seat_model_set({ seat_id: 's', model: 'x' })), tip = c.R.srCol(s, 'go'), want = p !== 'claude', has = (x) => x.includes(MEM[l]);
       ok(has(r) === want, 'reason: restart_window_memory ' + [p, mode, l, r].join(' ')); ok(has(m) === want, 'reason: msw_owner_window_words ' + [p, mode, l, m].join(' ')); ok(has(tip) === want, 'reason: restart_button_memory ' + [p, l, tip].join(' ')); if (want && mode === 'host') ok(r.includes(c.R.srW('aNew')), 'reason: restart_host_card ' + r); } }
   { // 夥伴列裡停下的席,那顆「再啟動」的說明也照品牌(afb95 L1:只測了 srCol 那一顆)
-    const c = mk(), a3 = ws.indexOf('  const SR_W = {'), b3 = ws.indexOf('\n', ws.indexOf('  const srAgain = ', a3)) + 1, from = ws.indexOf('stoppedSeats().map((s) => `<span class="ppw">'), to = ws.indexOf("`).join('')}", from) + 11;
-    ok(from > 0 && to > from, 'reason: restart_row_not_found'); Object.assign(c, { stoppedSeats: () => c.S.seats, srMark: () => '', logo: () => '', seatTail: () => '', srTag: () => '', treeBtn: () => '', ctxBar: () => '', srCode: () => '', srStuck: () => false });
+    const c = mk(), a3 = ws.indexOf('  const SR_W = {'), b3 = ws.indexOf('\n', ws.indexOf('  const srAgain = ', a3)) + 1, from = ws.indexOf('ppStopped().map((s) => `<span class="ppw">'), to = ws.indexOf("`).join('')}", from) + 11;
+    ok(from > 0 && to > from, 'reason: restart_row_not_found'); Object.assign(c, { stoppedSeats: () => c.S.seats, ppStopped: () => c.S.seats, srMark: () => '', logo: () => '', seatTail: () => '', srTag: () => '', treeBtn: () => '', ctxBar: () => '', srCode: () => '', srStuck: () => false });
     vm.runInContext(ws.slice(a3, b3) + 'this.Q = { srW, row: () => ' + ws.slice(from, to) + ' };', c);
     for (const l of ['zh-TW', 'en', 'ja', 'ko']) for (const p of ['claude', 'codex', 'agy', 'grok', 'copilot', 'mystery']) { c.lang = l; c.S.seats = [st('s', { provider: p })]; const h = c.Q.row(); ok(h.includes('data-restart="s" title="' + c.esc(c.Q.srW(p === 'claude' ? 'againT' : 'againN', 's')) + '"'), 'reason: restart_row_memory ' + [p, l, h].join(' ')); }
     // 事件卡上那顆(aeb5c N1):沒有指紋的席從這裡按,事前只看得到這一句
@@ -13665,6 +13665,45 @@ lateChecks.push((async () => {
   }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
   ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');
+  // 39ac5 12-16(9ad07 轉 Andy 急件 A / B / C):換版後席全停了 ⇒ 新畫面左欄「停著的 AI」列出全部、一位一位再啟動;舊畫面不再只列 6 席;再啟動後讀到結果才說開起來 / 開不起來
+  { const T = require(path.join(__dirname, '../dist/r40/r40-stop.js')), now = Date.parse('2026-12-16T11:00:00Z'), iso = (ms) => new Date(ms).toISOString();
+    const seat = (id, o) => Object.assign({ seat_id: 'seat_' + id + '00000000000', persona: { uid: 'p' + id }, provider: 'claude', model: 'claude-opus-5-5', mode: 'dgrs', updated_at: '2026-12-16T01:00:00Z' }, o || {});
+    const seats = [seat('aaaaa'), seat('bbbbb'), seat('ccccc', { state: 'ARCHIVED' }), seat('ddddd', { origin: 'legacy' }), seat('eeeee'), seat('fffff'), seat('ggggg', { mode: 'safe' }), seat('hhhhh'), seat('iiiii'), seat('jjjjj'), seat('kkkkk')];
+    const ses = (id, st, at) => ({ seat_id: 'seat_' + id + '00000000000', state: st, started_at: at, ended_at: st === 'running' ? null : at });
+    const sessions = [ses('eeeee', 'running', '2026-12-16T02:00:00Z'), ses('fffff', 'pending', '2026-12-16T02:00:00Z'), ses('aaaaa', 'exited', '2026-12-16T02:14:00Z'), ses('bbbbb', 'killed', '2026-12-16T02:10:00Z'), ses('hhhhh', 'exited', '2026-12-16T00:10:00Z')];
+    const L = T.stoppedOf(seats, sessions, [{ uid: 'paaaaa', display_name: 'AIB2整合統籌' }]);
+    ok(L.map((x) => x.code).join() === 'aaaaa,bbbbb,ggggg,iiiii,jjjjj,kkkkk,hhhhh' && L[0].name === 'AIB2整合統籌' && L[1].name === 'bbbbb' && L[2].mode === 'safe', 'reason: r40_stop_all_listed ' + JSON.stringify(L.map((x) => [x.code, x.name, x.at])));
+    const id = 'seat_aaaaa00000000000', t0 = now - 4000, V = (S, n) => T.verdict(S, id, t0, n || now), x = (st, o) => [Object.assign({ seat_id: id, state: st, started_at: iso(t0 + 100) }, o || {})];
+    const v = [V([]), V(x('pending')), V(x('running'), t0 + 1500), V(x('running')), V(x('exited', { exit_code: 1, ended_at: iso(t0 + 300), ended_by: 'root_exit' })), V(x('failed')), V(x('exited', { ended_by: 'spawn_failed' })),
+      V([{ seat_id: id, state: 'exited', exit_code: 1, started_at: iso(t0 - 60000) }]), V(x('exited', { exit_code: 1, start_failed: { code: 'session_in_use' } }))].map((y) => y.kind + ':' + y.say);
+    ok(v.join('|') === 'wait:還沒看到它開起來|queue:排隊中:同時開著的 AI 滿了,前面有一席停下它就開始|wait:啟動中|up:開起來了|fail:開不起來:一啟動就結束了(結束碼 1)|fail:開不起來:排到了但沒能啟動|fail:開不起來:AI 程式沒能啟動|wait:還沒看到它開起來|fail:開不起來:它上一段的對話還被占著,接不回去', 'reason: r40_stop_verdict ' + v.join('|'));
+    const sh = r('shell.js'), rd = r('r40-data.js'), sp = r('r40-stop.js');
+    ok(sh.includes("<small>${ok} 位 AI</small></span></button>${undB()}${window.r40stop?window.r40stop.row():''}") && rd.includes("st.src = 'r40-stop.js';") && rd.includes("window.R40_LIVE = (sid, uid, brand, model) => {") && rd.includes("st: 'ok' });\n      draw();")
+      && sp.includes("await window.r40owner.act('seat_restart', { seat_id: id,") && !/say: '已再啟動/.test(sp) && sp.includes('for (const ms of [2000, 3000, 5000]) {') && /\n\.r40stop\{/.test(r('r40-extra.css')), 'reason: r40_stop_hooks');
+    // S37:席全停時對話頁是「還沒有開 AI」、沒有左欄:那頁也有「N 位 AI 停著」卡;名單變了才重畫,有左欄畫左欄、空頁重畫整頁
+    ok(sh.includes("勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():''}<button class=\"big\" data-tab=\"ai\">") && sp.includes('window.r40stop = { row, big, show,')
+      && /function big\(\) \{\n {4}if \(!L\.length\) return '';\n {4}return `<button type="button" class="r40stopbig" data-r40stop /.test(sp)
+      && sp.includes("if (k !== drawn) {\n      drawn = k;") && sp.includes("else if (document.querySelector('#app .empty') && typeof draw === 'function') draw();") && /\n\.r40stopbig\{/.test(r('r40-extra.css')), 'reason: r40_stop_empty');
+    // aibd 先擋下的(restart_refused,原因在 message):寫「開不起來:」+ 白話,表外照寫字詞
+    const rw = ['start_failed', 'version_unread', 'folder_refused', 'zz_new', ''].map(T.refusedWhy).join('|');
+    ok(rw === 'AI 程式沒能啟動|AI 程式沒有回答自己是哪一版;重開 AIB 一次,還不行請聯絡我們|原本的資料夾不在了,或裡面有自己的 Claude 專案設定|AIB 擋下了(zz_new)|AIB 擋下了,沒說原因'
+      && sp.includes("e && e.code === 'restart_refused' ? '開不起來:' + refusedWhy(e.body && e.body.message) :"), 'reason: r40_stop_refused ' + rw); }
+  { // 舊畫面:停著的席全部算,頭像列先 6 席 + 「還有 N 席停著」
+    const line = (p) => { const i = ws.indexOf(p); return i < 0 ? '' : ws.slice(i, ws.indexOf('\n', i)); };
+    const c = { S: { ppAll: false }, L: [] }; vm.createContext(c);
+    vm.runInContext('const stoppedSeats = () => L;\n' + line('  const ppStopped = () => ') + '\n' + line('  const ppMore = () => ') + '\nthis.P = ppStopped; this.M = ppMore;', c);
+    c.L = Array.from({ length: 11 }, (_, i) => ({ seat_id: 's' + i })); const six = c.P().length, m1 = c.M(); c.S.ppAll = true; const all = c.P().length, m2 = c.M(); c.L = c.L.slice(0, 5); const m3 = c.M();
+    ok(six === 6 && all === 11 && m1.includes('還有 5 席停著') && m1.includes('data-ppmore="1"') && m2.includes('收起停著的席') && m3 === '' && ws.includes("    if (x.closest('[data-ppmore]')) { S.ppAll = !S.ppAll; render(); return; }") && ws.includes('ppStopped().map((s) => `<span class="ppw">'), 'reason: ws_stopped_more ' + [six, all, m1, m2]);
+    ok(!/const stoppedSeats = [^\n]*\.slice\(0, 6\)/.test(ws) && !/const stopLines = [^\n]*\.slice\(0, 6\)/.test(ws), 'reason: ws_stopped_all'); }
+  { // 舊畫面再啟動:不先說「已再啟動」;tick 讀到這次那一段才說開起來 / 開不起來
+    const said = [], c = { said, S: { sessions: [], rsWatch: {} }, Date, seatName: (s) => s.seat_id, seatById: () => null, say: (t, k) => said.push((k || '') + ':' + t) }; vm.createContext(c);
+    const a = ws.indexOf('  const RS_FAIL = {'), b = ws.indexOf('  const present = () => S.seats.filter(');
+    vm.runInContext(ws.slice(a, b) + 'this.chk = rsWatchCheck;', c);
+    const t = Date.now(), iso = (ms) => new Date(ms).toISOString();
+    c.S.rsWatch = { a: t - 1000, b: t - 6000, d: t - 30000, e: t - 1000 };
+    c.S.sessions = [{ seat_id: 'a', state: 'exited', exit_code: 1, started_at: iso(t - 900), ended_at: iso(t - 700) }, { seat_id: 'b', state: 'running', started_at: iso(t - 5000) }, { seat_id: 'e', state: 'running', started_at: iso(t - 800) }];
+    c.chk(); const w = Object.keys(c.S.rsWatch).join();
+    ok(said.join('|') === 'err:@a 開不起來:一啟動就結束了(結束碼 1)|ok:@b 開起來了|warn:@d 還沒看到它開起來' && w === 'e' && ws.includes('      await loadCore();\n      rsWatchCheck();\n') && !ws.includes("say('已再啟動 @'"), 'reason: ws_restart_watch ' + said.join('|') + ' / ' + w); }
   ok(ws.includes("await fetch('/' + f, { cache: base ? 'force-cache' : 'no-store'") && ws.includes("for (const f of ['ws.js', 'ws.css', 'rail.js', 'rail.css'])"), 'reason: r40_filesig_from_root');
   // 轉接:真 aibd 的形狀 → r40b 的形狀(在 vm 裡實跑)
   const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
