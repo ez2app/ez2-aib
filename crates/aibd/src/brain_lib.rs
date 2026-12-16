@@ -826,7 +826,6 @@ async fn clear(st: AppState, ticket: Option<String>, by: String) -> Response {
 pub fn clear_way(confirm: &str, verified: bool) -> Result<Option<&'static str>, &'static str> {
     match (confirm, verified) {
         ("fingerprint", _) => Ok(Some(WINDOW_DEFAULT)),
-        (_, true) => Err("library_set_verified"),
         ("password", false) => Ok(Some(WINDOW_CLEAR_UNVERIFIED)),
         ("none", false) => Ok(None),
         _ => Err("library_set_verified"),
@@ -1310,6 +1309,20 @@ mod tests {
             !row_verified(&moved, Some(KEY), &verify),
             "reason: path_edit_taken"
         );
+        // the path and its window changed and signed, the message left naming the old path
+        let mut renamed = good.clone();
+        renamed.path = b"/h/Other".to_vec();
+        renamed.resource = window(WINDOW_USE, "/h/Other");
+        let ask = ask_of(
+            renamed.resource.clone(),
+            renamed.params.clone(),
+            renamed.by_key.clone(),
+        );
+        renamed.sig = sign(&crate::owner_ok::binding("tk_1", &ask));
+        assert!(
+            !row_verified(&renamed, Some(KEY), &verify),
+            "reason: path_not_in_message_taken"
+        );
         // another machine's or a replaced key (BL8)
         assert!(
             !row_verified(&good, Some("k2"), &verify),
@@ -1439,6 +1452,15 @@ mod tests {
             Err("library_protected")
         );
         assert_eq!(in_range(h, data, Path::new("/h/work2"), &seat), Ok(()));
+        // aibd's own folder wherever it is, and nothing above it
+        let own = Path::new("/h/aibd-data");
+        for p in ["/h/aibd-data", "/h/aibd-data/v"] {
+            assert_eq!(
+                in_range(h, own, Path::new(p), &[]),
+                Err("library_protected"),
+                "reason: data_taken {p}"
+            );
+        }
     }
 
     #[cfg(unix)]

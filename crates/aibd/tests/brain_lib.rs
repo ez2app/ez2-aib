@@ -100,6 +100,10 @@ async fn the_owner_makes_and_chooses_the_library_and_a_changed_row_is_not_taken(
     let r = act(&d, &cred, json!({"type": "brain_lib_status"})).await;
     assert_eq!(r.code, 403, "{}", r.body);
     assert_eq!(r.json["code"], "plugin_off", "{}", r.body);
+    let off = json!({"type": "brain_lib_create", "path": "~/Ez2/Vault"});
+    let r = act(&d, &cred, off).await;
+    assert_eq!(r.code, 403, "reason: made_while_off {}", r.body);
+    assert_eq!(r.json["code"], "plugin_off", "{}", r.body);
     aib_plugin::set_switch(&aib_plugin::switches_file(&ez), "aib-brain-lib", true).unwrap();
 
     // on: the default is not there
