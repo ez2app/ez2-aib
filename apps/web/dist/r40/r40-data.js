@@ -27,6 +27,8 @@
     'lb.gh': { why: 'not_wired', say: '左下「GitHub」:gh 帳號與倉庫(要接 repo_gh_token / gh_view)' },
     'lb.gh.repo': { why: 'no_backend', say: '左下「GitHub」每個倉的連線狀態:aibd 還沒給倉的 GitHub 位址、有沒有存權杖、在途 PR 數(頁面讀 PR 的 gh_view 只給信任席)' },
     'lb.gh.account': { why: 'no_backend', say: '左下「GitHub」的帳號:aibd 還沒給這台 gh 登入的是哪個帳號' },
+    // 按指紋前在頁面看簽核單全文(r40-consent.js;9ad07 甲):舊 aibd 沒有 GET /api/v1/consent/pending(404)就不畫
+    'consent.pending': { why: 'not_wired', say: '按指紋前在頁面看簽核單全文(這版 AIB 沒有 /api/v1/consent/pending)' },
     'ver.next': { why: 'not_wired', say: '有新版、升級(要接 update_check)' },
     'res.gauge': { why: 'not_wired', say: '這台電腦的即時狀況(這一次讀不到 /api/v1/host)' },
     // not_built(9ad07 12-15,Andy):排程是還沒開發的另一個外掛「AIB 排程」,按下去說「排程外掛還在開發中」,不說「還沒接上」
@@ -254,6 +256,10 @@
     sc.src = 'r40-src.js';
     document.body.append(sc);
     // 頭像右上角的外掛角標插槽 seat-badge 與第一方的卡住提醒(widgets/r40-badge.js;規格 r5 §2.3,COUNCIL-r40-chat-next6 2)
+    // 按指紋前列出等著簽的單與全文(b58db 12-16,9ad07 甲;r40-consent.js 讀 GET /api/v1/consent/pending)
+    const cs = document.createElement('script');
+    cs.src = 'r40-consent.js';
+    document.body.append(cs);
     const bg = document.createElement('script');
     bg.src = 'widgets/r40-badge.js';
     document.body.append(bg);
@@ -405,6 +411,8 @@
     // 席位面板的「權限」:shell.js 的 perm() 換成 r40-perm.js(PI / RISK 是 shell 的表,照它畫)
     const permHook = () => { if (!window.r40perm || typeof perm !== 'function' || perm.__r40) return; window.__r40PI = PI; window.__r40RISK = RISK; perm = window.r40perm.open; perm.__r40 = 1; window.r40perm.init({ act, get, ver: () => api._ver }); };
     if (window.r40perm) permHook(); else window.__r40permHook = permHook;
+    const csHook = () => { if (!window.r40consent) return; window.r40consent.init({ get }); };
+    if (window.r40consent) csHook(); else window.__r40consentHook = csHook;
     const setHook = () => { if (!window.r40set || window.r40set.__r40) return; window.r40set.__r40 = 1; window.r40set.init({ act, get, ver: () => api._ver }); window.r40set.repaint(); };
     if (window.r40set) setHook(); else window.__r40setHook = setHook;
     if (window.r40fold) window.r40fold.init({ act, get D() { return api.D; }, _ver: api._ver }).catch((e) => console.error('r40 分類夾', e && e.code));

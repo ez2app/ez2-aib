@@ -585,6 +585,22 @@ k r40/r40-chat-data.js ">照結論開工</button>" ">照結論走</button>"
 k r40/chat-group40.js "id==='system'?'AIB':(seat(id)" "(seat(id)"
 # CK290 按「照結論開工」順便把開會卡收成一行(只 stopPropagation,同在 document 捕獲的 chat-group40 照樣收泡泡)(r40_council_review_no_fold)
 k r40/r40-chat-data.js 'e.preventDefault(); e.stopImmediatePropagation();' 'e.preventDefault(); e.stopPropagation();'
+# CK291 頁面的 sha256 前 16 少印成 12 碼,跟系統指紋視窗對不起來(r40_consent_sha16)
+k r40/r40-consent.js 'esc(sha.slice(0, 16))' 'esc(sha.slice(0, 12))'
+# CK292 長的全文不收,整張攤開(r40_consent_long_folds)
+k r40/r40-consent.js 'full = n <= LONG_LINES && p.text.length <= LONG_CHARS ? pre' 'full = true ? pre'
+# CK293 單子排進來後被改過(text_sha256_ok false)不警告(r40_consent_changed)
+k r40/r40-consent.js 'p.text_sha256_ok === false ?' 'p.text_sha256_ok === 0 ?'
+# CK294 看不見的字(方向控制 U+202E 等)照原樣藏在全文裡(r40_consent_hidden_and_escaped)
+k r40/r40-consent.js 'const show = (s) => esc(s).replace(HIDDEN,' 'const show = (s) => esc(s).replace(/(?!)/g,'
+# CK295 舊 aibd 回 404 還一直讀(r40_consent_404_stops)
+k r40/r40-consent.js 'if (s === 404 || s === 403 || s === 401) {' 'if (s === 403 || s === 401) {'
+# CK296 畫面鎖住時簽核單全文還留在畫面上(r40_consent_locked_hides)
+k r40/r40-consent.js 'if (!L.length || locked()) {' 'if (!L.length) {'
+# CK297 一時讀不到(500)就把正在看的單清掉(r40_consent_500_keeps)
+k r40/r40-consent.js 'ST.err = Math.min(ST.err + 1, 5);' 'ST.err = Math.min(ST.err + 1, 5); ST.list = []; paint();'
+# CK298 r40-data.js 沒載 r40-consent.js(r40_consent_wired)
+k r40/r40-data.js "cs.src = 'r40-consent.js';" "cs.src = 'r40-consent-x.js';"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
