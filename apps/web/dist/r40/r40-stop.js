@@ -131,7 +131,7 @@
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   // 回這一次的結果 {kind, say}(AI 頁「開 AI」選了停著的舊席也走這裡,9ad07 12-16 aeb5c Low 附帶):
   //   清單裡沒有它 ⇒ 先讀一次;還是沒有 = 它沒停著(在跑)⇒ up
-  async function go(id) {
+  async function go(id, sent) {
     if (busy) return { kind: 'fail', say: '另一位正在再啟動,等它好了再按' };
     let s = L.find((x) => x.id === id);
     if (!s) { try { await load(); } catch (e) { /* 用上次的 */ } s = L.find((x) => x.id === id); if (!s) return { kind: 'up', say: '在跑' }; }
@@ -149,6 +149,7 @@
       busy = ''; paint(); side(); return note[id];
     }
     busy = ''; paint(); side();
+    if (typeof sent === 'function') sent(); // 送出去了:一起開啟時下一位可以送了(r40-data rsGo;aeb5c L3)
     for (const ms of [2000, 3000, 5000]) {
       await wait(ms);
       let ss = null; try { ss = await load(); } catch (e) { continue; }

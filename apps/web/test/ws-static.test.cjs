@@ -13764,7 +13764,14 @@ lateChecks.push((async () => {
       // 9ad07 12-16:AI 頁「開 AI」選了停著的舊席(stop_unconfirmed 也算)⇒ 走再啟動,照真的結果寫;不直接說開好了
       { const rd = r('r40-data.js');
         ok(rd.includes("const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');")
-          && rd.includes("const open = stopped ? (rsq = rsq.catch(() => {}).then(() => window.r40stop.go(FULL[a.seat]))).then((v) => { if (!v || v.kind === 'fail') throw") && rd.includes('let rsq = Promise.resolve();') && rd.includes("if (r.wait) notify(o.n + ' 已送出再啟動', r.wait, k); else notify(o.n + ' 開好了', '可以開始派工', k);"), 'reason: r40_open_stopped_hooks');
+          && rd.includes("const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw") && rd.includes('let rsq = Promise.resolve();') && rd.includes("if (r.wait) notify(o.n + ' 已送出再啟動', r.wait, k); else notify(o.n + ' 開好了', '可以開始派工', k);"), 'reason: r40_open_stopped_hooks');
+        // aeb5c L3:一起開啟好幾位停著的，下一位等前一位「送出去」就送，不等它開起來(實跑 rsGo;r40stop.go 的 sent 在送出後叫)
+        lateChecks.push((async () => { const i = rd.indexOf('const rsGo = '), src = rd.slice(i, rd.indexOf('\n', i)), log = [], t0 = Date.now();
+          const window = { r40stop: { go: (id, sent) => new Promise((ok) => { log.push(id + '@' + Math.round((Date.now() - t0) / 10)); setTimeout(() => { if (sent) sent(); }, 20); setTimeout(() => ok({ kind: 'up', id }), 300); }) } };
+          const rsGo = new Function('window', 'let rsq = Promise.resolve();' + src + '\nreturn rsGo;')(window);
+          const R = await Promise.all(['a', 'b', 'c'].map((x) => rsGo(x)));
+          const at = log.map((x) => Number(x.split('@')[1]));
+          ok(i > 0 && R.map((v) => v.id).join('') === 'abc' && log.map((x) => x[0]).join('') === 'abc' && at[2] < 20 && r('r40-stop.js').includes("async function go(id, sent) {") && r('r40-stop.js').includes("if (typeof sent === 'function') sent();"), 'reason: r40_open_stopped_next_after_sent ' + log.join(' ')); })());
         const mk = (after) => { let n = 0; const SE = [{ seat_id: 'seat_aaaaa1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_bbbbb1', state: 'open', persona: { uid: 'u1' } }];
           const ss = () => (n ? after : [{ id: 's0', seat_id: 'seat_aaaaa1', state: 'stop_unconfirmed', started_at: '2026-12-16T02:00:00Z', ended_at: '2026-12-16T02:00:01Z', exit_code: 1 }, { id: 's9', seat_id: 'seat_bbbbb1', state: 'running', started_at: '2026-12-16T01:00:00Z', ended_at: null }]);
           const sb = { sessionStorage: { getItem: () => 't' }, setTimeout: (fn) => fn(), Promise, Date, JSON, Object, String, Array, Set, Number, encodeURIComponent,
@@ -13923,12 +13930,12 @@ lateChecks.push((async () => {
     {
     // 全部專案(39ac5 12-16;9ad07 更正:專案卡 + 開發流程,GET /api/v1/projects,18992):最近開啟新到舊、沒記錄的空、seats_ever 的 2.0 席帶回 AI、只有代號的舊席寫在卡上；舊 aibd(null)只列開發流程
       const apE = [{ uid: 'proj:abc', title: '官網改版', last_open_at: '2026-12-16T01:02:03Z', seats_ever: [{ seat: 'seat_aaaa1111bbbb2222', code: 'aaaa1', at: '2026-12-16T01:00:00Z' }, { seat: null, code: '7b2f5', at: null }, { seat: 'seat_aaaa1111bbbb2222', code: 'aaaa1', at: '2026-12-10T01:00:00Z' }], source: 'card' },
-        { uid: 'proj:x"y', title: '沒開過', last_open_at: null, seats_ever: [], source: 'card' },
+        { uid: 'proj:x"y', title: '沒開過', last_open_at: '2026-12-16T05:00:00Z', seats_ever: [], source: 'card' }, // last_open_at 有值(卡片檔改過)但沒人開過:不算最近(aeb5c L1)
         { uid: 'df1', id: 'df1', name: '流程專案', title: '流程專案', last_open_at: '2026-12-01T00:00:00Z', seats_ever: [{ seat: 'seat_cccc3333dddd4444', code: 'cccc3', at: '2026-12-01T00:00:00Z' }], source: 'dev-flow' },
         { uid: 'old4', title: '四個舊席', last_open_at: null, seats_ever: [{ code: 'a1' }, { code: 'a2' }, { code: '@a3' }, { code: 'a4' }], source: 'card' }];
       const pjD = { projects: [{ id: 'df1', name: '流程專案' }, { id: 'df2', name: '只在流程' }] }, bdD = { projects: [{ id: 'df1', last_at: '2026-12-05T00:00:00Z' }, { id: 'df2' }] };
       const ap = C.allProjects(apE, pjD, bdD), apO = C.allProjects({ projects: apE }, pjD, bdD);
-      ok(JSON.stringify(ap.map((x) => [x.id, x.t, x.k, x.oc || ''])) === '[["pc:proj:abc","官網改版","2","7b2f5"],["pc:proj:x_y","沒開過","",""],["df1","流程專案","1",""],["pc:old4","四個舊席","4","a1、a2、a3 等 4 席"],["df2","只在流程","—",""]]' && /^2026-12-16 \d\d:02:03$/.test(ap[0].d) && ap[0].o === Date.parse('2026-12-16T01:02:03Z') && ap[1].d === '' && ap[1].o === 0 && /^2026-12-05 /.test(ap[2].d) && JSON.stringify(apO) === JSON.stringify(ap), 'reason: r40_all_projects ' + JSON.stringify(ap));
+      ok(JSON.stringify(ap.map((x) => [x.id, x.t, x.k, x.oc || ''])) === '[["pc:proj:abc","官網改版","2","7b2f5"],["pc:proj:x_y","沒開過","",""],["df1","流程專案","1",""],["pc:old4","四個舊席","4","a1、a2、a3 等 4 席"],["df2","只在流程","—",""]]' && /^2026-12-16 \d\d:00:00$/.test(ap[0].d) && ap[0].o === Date.parse('2026-12-16T01:00:00Z') && ap[1].d === '' && ap[1].o === 0 && /^2026-12-01 /.test(ap[2].d) && ap[2].o === Date.parse('2026-12-01T00:00:00Z') && JSON.stringify(apO) === JSON.stringify(ap), 'reason: r40_all_projects ' + JSON.stringify(ap));
       ok(JSON.stringify(C.allProjects(null, pjD, bdD)) === JSON.stringify(C.projects(pjD, bdD)) && JSON.stringify(C.allProjects({ code: 'not_found' }, pjD, null)) === JSON.stringify(C.projects(pjD, null)), 'reason: r40_all_projects_old_aibd');
       const seatsT = { seats: [{ seat_id: 'seat_aaaa1111bbbb2222', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_cccc3333dddd4444', state: 'open', persona: { uid: 'u2' } }] };
       const pt = C.people({ personas: [{ uid: 'u1' }, { uid: 'u2' }, { uid: 'u3' }] }, seatsT, { sessions: [] }, null, C.apEver(apE)), hT = (u) => JSON.stringify((pt.find((a) => a.u === u) || {}).h.map((h) => [h[0], h[2]]));
