@@ -634,13 +634,24 @@ fn mask_case_pattern(code: &str, from: usize) -> String {
     let mut depth = 0i32;
     let mut close = None;
     let mut esc = false;
+    // a `)` inside quotes is part of the pattern: `"a)b") cmd` (afb95 N1)
+    let mut quote: Option<char> = None;
     for (k, c) in code[start..].char_indices() {
         if esc {
             esc = false;
             continue;
         }
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else if c == '\\' && q == '"' {
+                esc = true;
+            }
+            continue;
+        }
         match c {
             '\\' => esc = true,
+            '\'' | '"' => quote = Some(c),
             '(' if k == 0 => {}
             '(' => depth += 1,
             ')' if depth > 0 => depth -= 1,
@@ -1248,9 +1259,29 @@ fn has_subst(s: &str) -> bool {
     s.contains('`') || s.match_indices("$(").any(|(i, _)| !is_arith_open(s, i))
 }
 
-/// `$((` at byte `i` (the `$`) opens arithmetic.
+/// `$((` at byte `i` (the `$`) opens arithmetic only when the `(` right after `$(` is closed by a
+/// `)` that is itself followed by `)`. Otherwise bash runs it as a command: `$((echo hi) )` and
+/// `$((curl h) | jq .)` are command substitutions (afb95 M1 on 94d2769882; bash 5.3 and 3.2).
+/// One that is never closed is taken as a command, the side that reports.
 fn is_arith_open(s: &str, i: usize) -> bool {
-    s[i + 2..].starts_with('(')
+    let inner = &s[i + 2..];
+    if !inner.starts_with('(') {
+        return false;
+    }
+    let mut open = 0i32;
+    for (k, c) in inner.char_indices() {
+        match c {
+            '(' => open += 1,
+            ')' => {
+                open -= 1;
+                if open == 0 {
+                    return inner[k + 1..].starts_with(')');
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn uses_status(s: &Stmt) -> bool {

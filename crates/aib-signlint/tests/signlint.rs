@@ -512,10 +512,27 @@ fn arithmetic_and_case_labels_are_not_commands() {
          \x20 *) cls=y ;;\n\
          esac\n\
          case \"${md}\" in safe|work) cls=s ;; esac\n\
-         echo \"$n $cls\"\n",
+         echo \"$n $cls\"\n\
+         n=$(( (n+1) * 2 ))\n",
     );
     assert_eq!(of(&t, "S3"), Vec::<usize>::new(), "{:?}", found(&t, "SIGN-test.sh"));
     assert_eq!(of(&t, "S2"), Vec::<usize>::new(), "{:?}", found(&t, "SIGN-test.sh"));
+}
+
+/// afb95 N1 on 94d2769882: a `)` inside quotes in a case label is part of the label, so the
+/// label is not cut there and what is left of it is not read as a command.
+#[test]
+fn a_quoted_paren_in_a_case_label_is_part_of_the_label() {
+    let t = script(
+        "set -uo pipefail\n\
+         md=x\n\
+         case \"${md}\" in \"a)b\"|'c)d') cls=q ;; *) cls=r ;; esac\n\
+         case \"${md}\" in\n\
+         \x20 \"e)f\") cls=s ;;\n\
+         esac\n\
+         echo \"$cls\"\n",
+    );
+    assert_eq!(found(&t, "SIGN-test.sh"), vec![]);
 }
 
 /// The other side of FP1 / FP2: what is real is still seen. A `$(…)` inside arithmetic, a
@@ -531,8 +548,10 @@ fn real_substitutions_and_commands_in_case_arms_are_still_seen() {
          \x20 c) v=$(cat /etc/x) ;;\n\
          esac\n\
          case \"${age}\" in 1|2) cp c d ;; esac\n\
-         cat /etc/y|wc -l\n",
+         cat /etc/y|wc -l\n\
+         x=$((echo hi) )\n\
+         y=$((curl h) | jq .)\n",
     );
-    assert_eq!(of(&t, "S3"), vec![4, 5, 7], "{:?}", found(&t, "SIGN-test.sh"));
+    assert_eq!(of(&t, "S3"), vec![4, 5, 7, 11, 12], "{:?}", found(&t, "SIGN-test.sh"));
     assert_eq!(of(&t, "S2"), vec![6, 9, 10], "{:?}", found(&t, "SIGN-test.sh"));
 }
