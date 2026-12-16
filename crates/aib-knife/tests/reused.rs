@@ -12,9 +12,14 @@ mod unix {
     const TEST: &str = r#"sh -c 'grep -q ok a.txt && echo "test t::a ... ok" || { echo "test t::a ... FAILED"; exit 1; }'"#;
 
     fn run(root: &Path, ledger: &Path, cache: &str) -> (i32, String) {
+        knife(root, ledger, cache, &["run", "--from-worktree", "k.sh"])
+    }
+
+    /// `aib-knife <args>` with only the resume switches this test sets.
+    fn knife(root: &Path, ledger: &Path, cache: &str, args: &[&str]) -> (i32, String) {
         let mut c = Command::new(env!("CARGO_BIN_EXE_aib-knife"));
         c.current_dir(root)
-            .args(["run", "--from-worktree", "k.sh"])
+            .args(args)
             .env("AIB_KNIFE_TREE_CACHE", cache)
             .env("AIB_KNIFE_LEDGER_FILE", ledger)
             .env("AIB_KNIFE_BASELINE_ONCE", "off")
@@ -83,21 +88,33 @@ mod unix {
             note.contains("not evidence") && note.contains("reused=0"),
             "note {note}"
         );
-        // the note stands under the script's SUMMARY line and again under the RUN line
-        let next = |start: &str| {
-            out.lines()
-                .skip_while(|l| !l.starts_with(start))
-                .nth(1)
-                .unwrap_or("")
-                .to_owned()
-        };
-        assert!(next("SUMMARY ").starts_with("REUSED 1 "), "summary_note\n{out}");
         assert!(
             out.lines()
                 .skip_while(|l| !l.starts_with("RUN "))
                 .any(|l| l.starts_with("REUSED 1 ")),
             "run_note\n{out}"
         );
+
+        // one script without `run` (its SUMMARY line; its ledger rows are its own): first it bites,
+        // then the bite comes from the ledger and the SUMMARY line and the note under it say so
+        let plain = ["--from-worktree", "k.sh"];
+        let (rc, out) = knife(t.path(), &ledger, "on", &plain);
+        assert_eq!(rc, 0, "script_first_rc\n{out}");
+        assert!(
+            line(&out, "SUMMARY ").contains(" reused=0 "),
+            "summary_first\n{out}"
+        );
+        assert!(!out.contains("\nREUSED "), "summary_first_no_note\n{out}");
+        let (rc, out) = knife(t.path(), &ledger, "on", &plain);
+        assert_eq!(rc, 0, "script_rc\n{out}");
+        let sum = line(&out, "SUMMARY ");
+        assert!(sum.contains(" reused=1 "), "summary_reused {sum}");
+        let next = out
+            .lines()
+            .skip_while(|l| !l.starts_with("SUMMARY "))
+            .nth(1)
+            .unwrap_or("");
+        assert!(next.starts_with("REUSED 1 "), "summary_note\n{out}");
 
         // the cache off: nothing taken, it runs again
         let (rc, out) = run(t.path(), &ledger, "off");
