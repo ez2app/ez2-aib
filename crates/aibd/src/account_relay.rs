@@ -1523,6 +1523,34 @@ pub fn seat_env(seat_id: &str) -> Result<Option<(String, String)>, &'static str>
     env_for(f, &dir, &first).map(Some)
 }
 
+/// r41 M1 (aeb5c VERIFY-r41-f05017fdda; 9ad07 12-17): is `name=value` the account env
+/// [`seat_env`] gives `seat_id`, as the book says now: that family's name and that account's
+/// folder, nothing else. A queued seat's dequeue ([`crate::sessions`] `regate`) does not judge
+/// this one pair at the gate again: aibd set it after the gate (a seat asks for no env), as it
+/// does the git names ([`crate::allowlist::seat_set_after_gate`]). Any other value of the same
+/// name (another folder, a `HOME` that is not this seat's account) is still judged.
+pub fn is_seat_env(seat_id: &str, name: &str, value: &str) -> bool {
+    crate::plugins_page::home_now()
+        .is_some_and(|home| seat_env_is(&home, &read_book(&home), seat_id, name, value))
+}
+
+/// [`is_seat_env`] on a book read.
+pub fn seat_env_is(home: &Path, book: &Book, seat_id: &str, name: &str, value: &str) -> bool {
+    let Some(id) = book.seats.get(seat_id).map(String::as_str) else {
+        return false;
+    };
+    let Some(f) = id.split(':').next().and_then(family) else {
+        return false;
+    };
+    if id == first_id(f.name) || book.account(id).is_none() {
+        return false;
+    }
+    let Some(dir) = folder_of(home, id) else {
+        return false;
+    };
+    crate::allowlist::env_name_eq(f.env, name) && dir.to_string_lossy() == value
+}
+
 /// [`seat_env`] for one account folder: its guard files checked (made again once when stale).
 pub fn env_for(f: &Family, acct: &Path, first: &Path) -> Result<(String, String), &'static str> {
     let g = match guard_of(f, acct, first) {
@@ -6074,6 +6102,69 @@ mod tests {
         );
         // nothing left to free: nothing changed (the book is not written)
         assert!(!reading_in_book(&mut b, "claude:a", "s1", &allowed, 1_500));
+    }
+
+    /// r41 M1: the pair a queued seat's dequeue takes as aibd's is the family's name and the
+    /// folder of the account the book gives that seat, nothing else (no first account, no
+    /// account the book does not list, no other seat's, no other folder, no other name).
+    #[test]
+    fn a_seat_s_relay_env_is_its_book_account_s_folder_only() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        let mut b = Book::default();
+        b.accounts.push(acct("claude:a", "A"));
+        b.accounts.push(acct("grok:g", "G"));
+        b.seats.insert("s1".into(), "claude:a".into());
+        b.seats.insert("s2".into(), "claude:first".into());
+        b.seats.insert("s3".into(), "claude:gone".into());
+        b.seats.insert("s4".into(), "grok:g".into());
+        let a = folder_of(home, "claude:a").unwrap();
+        let a = a.to_string_lossy();
+        let g = folder_of(home, "grok:g").unwrap();
+        let g = g.to_string_lossy();
+        assert!(
+            seat_env_is(home, &b, "s1", "CLAUDE_CONFIG_DIR", &a),
+            "reason: own_folder_refused"
+        );
+        assert!(
+            !seat_env_is(home, &b, "s1", "CLAUDE_CONFIG_DIR", "/elsewhere"),
+            "reason: other_folder_passed"
+        );
+        assert!(
+            !seat_env_is(home, &b, "s1", "CODEX_HOME", &a),
+            "reason: other_name_passed"
+        );
+        assert!(
+            !seat_env_is(home, &b, "s9", "CLAUDE_CONFIG_DIR", &a),
+            "reason: seat_not_in_book_passed"
+        );
+        // the first account has no folder of the relay's: nothing of it is aibd's to pass
+        assert_eq!(folder_of(home, "claude:first"), None);
+        let first = root(home).join("claude-first");
+        assert!(
+            !seat_env_is(
+                home,
+                &b,
+                "s2",
+                "CLAUDE_CONFIG_DIR",
+                &first.to_string_lossy()
+            ),
+            "reason: first_account_passed"
+        );
+        let gone = folder_of(home, "claude:gone").unwrap();
+        assert!(
+            !seat_env_is(home, &b, "s3", "CLAUDE_CONFIG_DIR", &gone.to_string_lossy()),
+            "reason: unlisted_account_passed"
+        );
+        // HOME passes only as the grok account's own folder
+        assert!(
+            seat_env_is(home, &b, "s4", AGY_HOME_ENV, &g),
+            "reason: grok_home_refused"
+        );
+        assert!(
+            !seat_env_is(home, &b, "s4", AGY_HOME_ENV, "/Users/someone"),
+            "reason: any_home_passed"
+        );
     }
 
     /// 9ad07 pv22b C: what a seat says is its program's account, not the book's next one.

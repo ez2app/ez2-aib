@@ -2584,16 +2584,11 @@ impl Sessions {
         };
         let mut argv = q.rec.argv.clone();
         argv[0] = asked.clone();
-        // the seat's own names were set by aibd after the gate (B4-1b-2b), never asked for; nor
-        // the git / PATH names aibd gives a seat's start (a seat asks for no env)
-        let seat = q.rec.seat_id.is_some();
-        let env = q
-            .env
-            .iter()
-            .filter(|(k, _)| !allowlist::seat_owned(k))
-            .filter(|(k, _)| !(seat && allowlist::seat_set_after_gate(k)))
-            .cloned()
-            .collect();
+        let env = regate_env(
+            &q.env,
+            q.rec.seat_id.as_deref(),
+            crate::account_relay::is_seat_env,
+        );
         let req = Request {
             argv,
             cwd: None,
@@ -3626,6 +3621,27 @@ pub(crate) async fn gate(
         Ok(Err(e)) => Err(e),
         Err(_) => Err(ApiError::new(ErrorCode::Internal, "internal error")),
     }
+}
+
+/// The env a queued session's dequeue judges at the gate again ([`Sessions`] `regate`): all of
+/// it but what aibd itself set after the gate. Never the seat's own names (B4-1b-2b); for a
+/// seat (which asks for no env) not the git / PATH names aibd gives its start
+/// ([`allowlist::seat_set_after_gate`]), nor the account folder the relay gave it (r41 M1, aeb5c
+/// VERIFY-r41-f05017fdda: every queued relay seat ended `policy_refused` / `env_not_allowed`):
+/// `relay(seat, name, value)` says whether that pair is the book's for that seat
+/// ([`crate::account_relay::is_seat_env`]): the value is checked, not the name alone, so a
+/// `HOME` or `CLAUDE_CONFIG_DIR` that is not that account's folder is judged as any other.
+fn regate_env(
+    env: &[(String, String)],
+    seat: Option<&str>,
+    relay: impl Fn(&str, &str, &str) -> bool,
+) -> Vec<(String, String)> {
+    env.iter()
+        .filter(|(k, _)| !allowlist::seat_owned(k))
+        .filter(|(k, _)| !(seat.is_some() && allowlist::seat_set_after_gate(k)))
+        .filter(|(k, v)| !seat.is_some_and(|s| relay(s, k, v)))
+        .cloned()
+        .collect()
 }
 
 /// An agy seat's folder: the empty one made for it, whatever folder the request names.
@@ -5633,6 +5649,70 @@ mod tests {
             .headers()
             .get(axum::http::header::RETRY_AFTER)
             .is_none());
+    }
+
+    /// r41 M1 (aeb5c VERIFY-r41-f05017fdda): at a queued seat's dequeue the gate does not judge
+    /// again the account folder the relay gave that seat (its value the book's), nor aibd's git
+    /// names; it still judges everything a request asked for, and the same name with another
+    /// value. A session with no seat is judged whole.
+    #[test]
+    fn a_queued_seat_s_relay_folder_is_aibds_and_a_request_s_env_is_judged() {
+        let e = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        let env = e(&[
+            ("AIB_SEAT_ID", "s1"),
+            ("GIT_CONFIG_COUNT", "3"),
+            ("CLAUDE_CONFIG_DIR", "/h/state/accounts/claude-a"),
+            ("HOME", "/h/state/accounts/grok-g"),
+            ("MY_VAR", "x"),
+        ]);
+        // the book: seat s1 runs on claude:a, its folder /h/state/accounts/claude-a
+        let book = |s: &str, k: &str, v: &str| {
+            s == "s1" && k == "CLAUDE_CONFIG_DIR" && v == "/h/state/accounts/claude-a"
+        };
+        assert_eq!(
+            regate_env(&env, Some("s1"), book),
+            e(&[("HOME", "/h/state/accounts/grok-g"), ("MY_VAR", "x")]),
+            "reason: relay_folder_judged_again"
+        );
+        // the same name with a folder that is not the book's is judged
+        let elsewhere = e(&[("CLAUDE_CONFIG_DIR", "/elsewhere")]);
+        assert_eq!(
+            regate_env(&elsewhere, Some("s1"), book),
+            elsewhere,
+            "reason: other_folder_passed"
+        );
+        // another seat's account is not this seat's
+        let mine = e(&[("CLAUDE_CONFIG_DIR", "/h/state/accounts/claude-a")]);
+        assert_eq!(
+            regate_env(&mine, Some("s2"), book),
+            mine,
+            "reason: other_seats_folder_passed"
+        );
+        // a session with no seat: every name it asked for is judged, whatever a book would say
+        let asked = e(&[
+            ("CLAUDE_CONFIG_DIR", "/h/state/accounts/claude-a"),
+            ("GIT_CONFIG_COUNT", "3"),
+            ("MY_VAR", "x"),
+        ]);
+        assert_eq!(
+            regate_env(&asked, None, |_: &str, _: &str, _: &str| true),
+            asked,
+            "reason: request_env_not_judged"
+        );
+        // and the dequeue asks the relay's book, not a stand-in
+        let src = include_str!("sessions.rs").replace("\r\n", "\n");
+        let wired = [
+            "        let env = regate_env(\n            &q.env,\n            q.rec.seat_id.as_deref(),\n",
+            "            crate::account_relay::",
+            "is_seat_env,\n        );",
+        ]
+        .concat();
+        assert!(src.contains(&wired), "reason: regate_not_wired");
     }
 
     /// G1 (c2f0b 12-06 乙): a seat's session that waited in the queue is told the old code the

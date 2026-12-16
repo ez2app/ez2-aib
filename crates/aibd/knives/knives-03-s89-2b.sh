@@ -44,8 +44,8 @@ ka '    if names.any(|k| seat_owned(k) || !p.env.iter().any(|a| env_name_eq(a, k
    '    if names.any(|k| !p.env.iter().any(|a| env_name_eq(a, k))) { // knife' \
    a_seat_s_own_env_names_are_never_allowed_from_a_request
 # SO26 a queued seat session is refused at dequeue for the env aibd set itself
-kq '            .filter(|(k, _)| !allowlist::seat_owned(k))' \
-   '            .filter(|(k, _)| !k.is_empty()) // knife' \
+kq '        .filter(|(k, _)| !allowlist::seat_owned(k))' \
+   '        .filter(|(k, _)| !k.is_empty()) // knife' \
    a_queued_seat_session_starts_when_a_slot_frees
 # WD1 (S89-live-workdir) a folder with project settings is opened anyway
 ks '            project_settings_in(std::path::Path::new(c), home.as_deref())' \
