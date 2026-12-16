@@ -431,6 +431,12 @@ k r40-owner.js 'if (!(st && st.reconfirm === true))' 'if (!(st))'
 k r40-owner.js $'await ask(typeof key === \'string\' && key ? key : type);' 'await ask(type);'
 # RS221 重新確認成功後沒有把剛才那個 act 再送一次(r40_pair_carried)
 k r40-owner.js 'return act(type, body, what, more, true); }' 'return {}; }'
+# RS223 新畫面開 AI 被延續配對擋下只寫 403,沒有就地重新確認(r40_pair_carried_open)
+k r40-data.js $'if (c === \'pair_carried\' && !again && window.r40owner' $'if (c === \'pair_carriedx\' && !again && window.r40owner'
+# RS224 一次開好幾位就問好幾次指紋(r40_pair_carried_open)
+k r40-owner.js 'const carried = (type, body, what, key) => rcP || (rcP = carried1(type, body, what, key)' 'const carried = (type, body, what, key) => (rcP = carried1(type, body, what, key)'
+# RS225 開 AI 沒開成時寫原碼,不是白話(r40_pair_carried_open)
+k r40-data.js $'finger_cancel: \'你按了取消,沒有開\'' $'finger_cancelx: \'你按了取消,沒有開\''
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

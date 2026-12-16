@@ -56,7 +56,10 @@
     const t = e.target.closest && e.target.closest('[data-r40v="rcgo"],[data-r40v="rcno"]'); if (!t || !rc) return;
     e.preventDefault(); e.stopImmediatePropagation(); const o = rc; rc = null; o.done(t.dataset.r40v === 'rcgo');
   }, true);
-  async function carried(type, body, what, key) {
+  // 同時好幾個 act 被擋(一次開好幾位 AI):只問一次指紋,大家等同一個結果
+  let rcP = null;
+  const carried = (type, body, what, key) => rcP || (rcP = carried1(type, body, what, key).finally(() => { rcP = null; }));
+  async function carried1(type, body, what, key) {
     const st = await call('GET', '/api/v1/pair/status').catch(() => null);
     if (!(st && st.reconfirm === true)) throw Object.assign(new Error('pair_carried'), { code: 'pair_carried', status: 403 });
     const o = { what: what || type, busy: false };
