@@ -43,7 +43,7 @@
     const o = cur, box = document.getElementById('over');
     if (!o || !box) return;
     const left = Math.max(0, Math.ceil((o.until - Date.now()) / 1000));
-    const html = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40vt"><h2 id="r40vt">${esc(tr('{h}:確認是你本人', { h: isWin() ? 'Windows Hello' : 'Touch ID' }))}</h2>`
+    const html = `<div class="ov"><div class="sys" data-no-t role="dialog" aria-modal="true" aria-labelledby="r40vt"><h2 id="r40vt">${esc(tr('{h}:確認是你本人', { h: isWin() ? 'Windows Hello' : 'Touch ID' }))}</h2>`
       + `<p>${esc(o.what)}</p>${o.lines.length ? `<ul>${o.lines.map((l) => `<li>${l[0] ? esc(tr('{k}:', { k: l[0] })) : ''}${esc(l[1])}</li>`).join('')}</ul>` : ''}`
       + (o.code ? `<p data-st="margin:8px 0">${esc(tr('短碼:'))}<span class="sc">${esc(o.code)}</span></p><small>${esc(tr('和驗證窗上的短碼一樣才同意。'))}</small>` : '')
       + `<p data-r40vleft>${esc(tr('等你在這台的驗證窗確認 · 還剩 {s} 秒', { s: left }))}</p>`
@@ -66,7 +66,7 @@
   let rc = null;
   function rcDraw(o) {
     const box = document.getElementById('over'); if (!box) return;
-    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rct"><h2 id="r40rct">${esc(tr('aibd 剛換過版'))}</h2>`
+    box.innerHTML = `<div class="ov"><div class="sys" data-no-t role="dialog" aria-modal="true" aria-labelledby="r40rct"><h2 id="r40rct">${esc(tr('aibd 剛換過版'))}</h2>`
       + `<p>${esc(tr('這個配對要按指紋重新確認一次,才能{w}。', { w: o.what }))}</p>`
       + (o.busy ? `<p data-r40vleft>${esc(tr('等你在這台的驗證窗確認…'))}</p>` : `<small>${esc(tr('確認後會接著做剛才那件事;配對不會被清掉。'))}</small>`)
       + `<div class="acts"><button class="s" type="button" data-r40v="rcno">${esc(tr('取消'))}</button>${o.busy ? '' : `<button class="s g" type="button" data-r40v="rcgo">${esc(tr('按指紋確認'))}</button>`}</div></div></div>`;
@@ -98,7 +98,7 @@
     try { first = await call('POST', '/api/v1/act', Object.assign({ type }, body)); }
     catch (e) { if (isCarried(e) && !again) { await carried(type, body, what, e.body && e.body.reconfirm_act); return act(type, body, what, more, true); } throw e; }
     if (!(first.__status === 202 && first.ticket)) return first;
-    const ticket = String(first.ticket), until = shownUntil(first), hard = hardUntil(first); // 不再寫 600 秒(單只活 120 秒)
+    const ticket = String(first.ticket); let until = shownUntil(first), hard = hardUntil(first); // 不再寫 600 秒(單只活 120 秒);讀單時 aibd 給了 expires_at 就照它(18992 r41)
     const code = String(first.code || first.pair_code || '').toUpperCase();
     cur = { what: String(first.words || what || type), lines: (Array.isArray(first.shown) ? first.shown.map((x) => [String((x && x.k) || ''), String((x && x.v) || '')]) : []).concat(typeof more === 'function' ? more(first) : Array.isArray(more) ? more : []), code: CODE_RE.test(code) ? code : '', until, abort: false };
     draw();
@@ -113,6 +113,7 @@
         if (probe) {
           const t = await call('GET', '/api/v1/owner/tickets/' + encodeURIComponent(ticket)).catch(() => null);
           const st = t && String(t.state || '');
+          { const te = expMs(t && t.expires_at); if (te > Date.now()) { until = hard = Math.min(te, Date.now() + 900000); o.until = until; } }
           if (!st) probe = false;
           else if (st === 'unavailable') throw Object.assign(new Error('owner_check_unavailable'), { code: 'owner_check_unavailable', why: t.reason });
           else if (st === 'denied' || st === 'expired') throw Object.assign(new Error('finger_' + st), { code: 'finger_' + st });

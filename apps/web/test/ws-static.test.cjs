@@ -15026,7 +15026,7 @@ lateChecks.push((async () => {
   ok(o.out.ok && o.out.ok.added === 'y' && o.calls.length === 4, 'reason: r40_owner_old_aibd ' + JSON.stringify(o));
   const n = await run([[200, { added: 'z' }]]);
   ok(n.out.ok && n.out.ok.added === 'z' && n.calls.length === 1, 'reason: r40_owner_no_ticket');
-  ok(!/data-a="allow"|按指紋<\/button>|PIN 或指紋<\/button>/.test(ow) && ow.includes('<div class="ov"><div class="sys" role="dialog"') && ow.includes("if (o.abort) throw Object.assign(new Error('finger_cancel')"), 'reason: r40_owner_fake_button');
+  ok(!/data-a="allow"|按指紋<\/button>|PIN 或指紋<\/button>/.test(ow) && ow.includes('<div class="ov"><div class="sys" data-no-t role="dialog"') && ow.includes("if (o.abort) throw Object.assign(new Error('finger_cancel')"), 'reason: r40_owner_fake_button');
   ok(ac.includes("let key = String(kin.value || '').trim(); kin.value = '';") && (ac.match(/delete body\.key;/g) || []).length >= 3 && !/console\.[a-z]+\([^)]*key/.test(ac), 'reason: r40_acct_key_kept');
   ok(ac.includes("const g2 = d2.querySelector('[data-r40acgo]'); g2.disabled = false; g2.textContent = '加入(要本人驗證)';"), 'reason: r40_acct_retry_stuck');
 })());
@@ -15191,13 +15191,39 @@ lateChecks.push((async () => {
   const cw = E.el('關閉', { sel: ['[data-a="closeov"]'] }), co = E.el('關閉'), sz = E.el('中', { sel: ['.rmz'] }), sz2 = E.el('中');
   [cw, co, sz, sz2].forEach((x) => E.X._doText(x.firstChild, 0));
   ok(cw.firstChild.nodeValue === 'Close' && co.firstChild.nodeValue === '關閉' && sz.firstChild.nodeValue === 'M' && sz2.firstChild.nodeValue === '中' && t('關閉') === '關閉', 'reason: r41_i18n_context_words ' + JSON.stringify([cw, co, sz, sz2].map((x) => x.firstChild.nodeValue)));
+  // 讀回畫面字的那幾處,切 en 後行為不變(逐處列在 r40-i18n.js keep 的註解):chat-lock40 讀文字節點、r40-perm 認「權限」鈕、shell rooms h4.firstChild
+  const lk = E.el('5 分'); E.X._doText(lk.firstChild, 0); const s0 = lk.lastChild; let lkw = 0; if (s0.textContent !== '5 分') { s0.textContent = '5 分'; lkw++; }
+  const pb = E.el('權限'); E.X._doText(pb.firstChild, 0); const h4 = E.el('閒置中'); E.X._doText(h4.firstChild, 0);
+  ok(s0.nodeValue === '5 min' && lkw === 0 && pb.firstChild.nodeValue === 'Permissions' && /權限/.test(pb.textContent) && h4.firstChild.textContent === '閒置中' && h4.firstChild.nodeValue === 'Idle', 'reason: r41_i18n_readback_sites ' + JSON.stringify([s0.nodeValue, lkw, pb.textContent, h4.firstChild.textContent]));
+  // 不換的地方:指紋 / 本人驗證窗(#fpcbox、#over .sys)、輸入框、對話內文
+  { const SK = ((src.match(/const SKIP = '([^']*)'/) || [])[1] || '').split(',');
+    ok(['#fpcbox', '#over .sys', '[data-no-t]', '.msg .body', '[contenteditable="true"]'].every((q) => SK.includes(q)), 'reason: r41_i18n_skip_owner_windows ' + SK.join(','));
+    // afb95 M1:本人拿來做決定的字整塊不換(待決 / 要你決定的卡、簽核單欄、流程頁討論與草稿;驗證窗根標 data-no-t)。放一行剛好等於表裡鍵的字,換 en 後仍是中文
+    const dec = ['.dqbox', '.dq', '.dw', '.askt', '.askq', '.r40cs', '#r40cs', '.schat', '.ssum', '.sdl', '[data-no-t]'].map((q) => { const x = E.el('完全權限', { sel: [q] }); E.X._pass(x.firstChild, 0); return x.firstChild.nodeValue; });
+    const ctl = E.el('完全權限'); E.X._pass(ctl.firstChild, 0); const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8');
+    ok(dec.every((v) => v === '完全權限') && ctl.firstChild.nodeValue === 'Full permission' && (ow.match(/class="sys" data-no-t role="dialog"/g) || []).length === 2, 'reason: r41_i18n_owner_decision_text ' + JSON.stringify(dec)); }
+  // 效能:中文時不掛觀察器(只看 lang);換成 en 才掛、同一幀合併(requestAnimationFrame)一次做;換回中文拔掉
+  { const obs = [], rafs = []; let dis = 0;
+    const NP = {}; Object.defineProperty(NP, 'textContent', { configurable: true, get() { return ''; }, set() {} });
+    const html = { lang: 'zh-TW' }, body = { nodeType: 1, ownerDocument: null, closest: () => null, matches: () => false, hasAttribute: () => false };
+    const doc = { documentElement: html, body, addEventListener() {}, createTreeWalker: () => ({ nextNode: () => null }) }; body.ownerDocument = doc;
+    const box = { document: doc, Node: { prototype: NP }, requestAnimationFrame: (f) => { rafs.push(f); return rafs.length; }, cancelAnimationFrame() {}, Object, String, RegExp, Date, WeakMap, Set, Array, JSON,
+      MutationObserver: class { constructor(f) { this.f = f; } observe(t, o) { obs.push([this, o]); } disconnect() { dis++; } } };
+    box.window = box; vm.createContext(box); vm.runInContext(src, box);
+    const main = () => obs.filter((x) => x[1].childList);
+    const zh0 = main().length, langOnly = obs.length === 1 && JSON.stringify(obs[0][1].attributeFilter) === '["lang"]';
+    html.lang = 'en'; obs[0][0].f([]); const en1 = main().length;
+    const mo = main()[0][0]; mo.f([{ type: 'characterData', target: { nodeType: 3, nodeValue: 'x', parentElement: null } }]); mo.f([{ type: 'childList', addedNodes: [] }]);
+    const r1 = rafs.length, fl0 = box.r40i18n._flushes; rafs.forEach((f) => f()); const fl1 = box.r40i18n._flushes;
+    html.lang = 'zh-TW'; obs[0][0].f([]);
+    ok(zh0 === 0 && langOnly && en1 === 1 && r1 === 1 && fl1 - fl0 === 1 && dis === 1 && box.r40i18n._on === -1, 'reason: r41_i18n_perf_shape ' + JSON.stringify([zh0, langOnly, en1, r1, fl1 - fl0, dis])); }
   // 屬性:title / placeholder / aria-label 換;沒有中文的不動
   const b = E.el(null, { attrs: { title: '換語系', 'aria-label': 'x', placeholder: '找 57 個專案' } }); E.X._doAttrs(b, 0); const b1 = Object.assign({}, b.attrs); E.X._doAttrs(b, -1);
   ok(b1.title === 'Change language' && b1['aria-label'] === 'x' && b1.placeholder === 'Find among 57 projects' && b.attrs.title === '換語系' && b.attrs.placeholder === '找 57 個專案', 'reason: r41_i18n_attrs ' + JSON.stringify([b1, b.attrs]));
   // 不換:輸入框裡打的字、對話內文、標了 data-no-t 的(走 SKIP / BOX,整枝跳過)
   ok(/const SKIP = '[^']*\[data-no-t\][^']*\.msg \.body[^']*'/.test(src) && /\[contenteditable="true"\]/.test(src) && /const BOX = 'textarea,input'/.test(src) && /n\.parentElement\.matches\(BOX\) \? 2/.test(src) && /n\.matches\(SKIP\) \? 2/.test(src), 'reason: r41_i18n_skips_user_text');
   // 保險:一秒內被叫 300 次以上就停手(不讓頁面卡住)
-  ok(/if \(\+\+inWin > 300\) \{ mo\.disconnect\(\); stopped = 'loop'; return; \}/.test(src), 'reason: r41_i18n_loop_guard');
+  ok(/if \(\+\+inWin > 300\) \{ mo\.disconnect\(\); stopped = 'loop';/.test(src), 'reason: r41_i18n_loop_guard');
   // 三個框各自載入;產生出來的檔不動(r40-gen.sums.json 照舊核)
   const rf = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
   ok(['r40-data.js', 'r40-chat-data.js', 'r40-flow-data.js'].every((f) => rf(f).includes("try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); }"))
@@ -15261,6 +15287,11 @@ lateChecks.push((async () => {
   ok(g.first === 120 && g.out.err === 'finger_timeout' && g.secs >= 120 && g.secs < 123, 'reason: r41_fp_left_flow_unread ' + JSON.stringify(g));
   const h = await ft({ expires_at: Math.floor(clock.t / 1000) + 30 }, () => J(200, { state: 'pending' }));
   ok(h.first === 30 && h.out.err === 'finger_timeout' && h.secs >= 30 && h.secs < 33, 'reason: r41_fp_left_flow_unix ' + JSON.stringify(h));
+  // 202 沒帶期限、讀單時 aibd 給了 expires_at(18992 r41 0c37f8aebb)⇒ 照它停(這裡 30 秒,不是 120 秒、也不是 15 分)
+  t1 = clock.t; const k1 = await own({}, () => J(200, { state: 'pending', expires_at: Math.floor(t1 / 1000) + 30 }), () => J(200, {}));
+  t1 = clock.t; const k2 = await ft({}, () => J(200, { state: 'pending', expires_at: Math.floor(t1 / 1000) + 30 }));
+  ok(k1.out.err === 'finger_timeout' && k1.secs >= 30 && k1.secs < 33 && k2.out.err === 'finger_timeout' && k2.secs >= 30 && k2.secs < 33
+    && /\{ const te = fpExp\(t && t\.expires_at\); if \(te > Date\.now\(\)\) \{ until = hard = Math\.min\(te, Date\.now\(\) \+ 900000\); card\.until = until; \} \}/.test(fa), 'reason: r41_fp_left_ticket_expiry ' + JSON.stringify([k1, k2]));
   ok(!/600000/.test(rd('r40-owner.js')) && !/600000/.test(rd('r40-flow-talk.js')), 'reason: r41_fp_left_no_600');
 })());
 // r41 R22(39ac5 12-17,9ad07):模型選單與預設、換模型確認、權限頁、#10B 流程頁的字四語都有(中文那句是鍵,en / ja / ko 照表);
@@ -15384,6 +15415,18 @@ lateChecks.push((async () => {
     ok(x.acts.length === 2 && x.acts[0].expected_revision === 2 && x.acts[1].expected_revision === 5 && x.acts[1].value.v === 'ja', 'reason: r40_lang_409_reread ' + JSON.stringify(x.acts)); }
   { const x = mk(null); await x.R._langLoad(); x.R.langSave({ v: 'ko', add: [] }); await tick();
     ok(!x.acts.length && x.b.LG.v === 'ja' && !x.R._lang.srv, 'reason: r40_lang_old_aibd_page_only'); }
+  // aibd 的上限(18992 r41 q_d2b57066):v 只收四種 + auto + x:名字(≤ 64 位元組);名字 1–40 個字、前後沒空白、沒有隱形字;add ≤ 32、名字不重複、by 只收 0-9a-z
+  { const x = mk(null), P = (L) => JSON.stringify(x.R._langPick(L));
+    const zw = String.fromCharCode(0x200b), nb = String.fromCharCode(0xa0);
+    ok(P({ v: 'zh-tw', add: [] }) === '{"v":"auto","add":[]}' && P({ v: 'x:Klingon', add: [{ n: 'Klingon', st: 'on', by: 'ab12c' }] }) === '{"v":"x:Klingon","add":[{"n":"Klingon","st":"on","by":"ab12c"}]}'
+      && JSON.parse(P({ v: 'x:' + '語'.repeat(21) })).v === 'auto' && JSON.parse(P({ v: 'x:' + '語'.repeat(20) })).v === 'x:' + '語'.repeat(20)
+      && P({ v: 'en', add: [{ n: ' Kl' }, { n: 'A' + zw }, { n: 'B' + nb + 'C' }, { n: 'x'.repeat(41) }, { n: 'ok', st: 'bad', by: 'AB' }, { n: 'ok' }] }) === '{"v":"en","add":[{"n":"ok","st":"none"}]}'
+      && [0xad, 0x34f, 0x600, 0x115f, 0x17b4, 0x180b, 0x2800, 0x3164, 0xfe0f, 0xffa0, 0xfff9, 0xe0001, 0xe0100, 0xe000, 0x1d173].every((c) => JSON.parse(P({ v: 'x:A' + String.fromCodePoint(c) + 'B' })).v === 'auto') && JSON.parse(P({ v: 'x:語é Tiếng Việt' })).v === 'x:語é Tiếng Việt'
+      && JSON.parse(P({ v: 'en', add: Array.from({ length: 40 }, (_, i) => ({ n: 'n' + i })) })).add.length === 32 && JSON.parse(P({ v: 'en', add: [{ n: '😀'.repeat(40) }] })).add.length === 1, 'reason: r40_lang_limits'); }
+  // 有 capabilities.prefs 這張單、上面沒有 lang ⇒ 不去試(只留在這一頁)
+  { const x = mk({ value: { v: 'en', add: [] }, revision: 3 }); x.R._ver = { capabilities: { prefs: ['pins_ai'] } }; await x.R._langLoad();
+    const y = mk({ value: { v: 'en', add: [] }, revision: 3 }); y.R._ver = { capabilities: { prefs: ['pins_ai', 'lang'] } }; await y.R._langLoad();
+    ok(!x.R._lang.srv && x.b.LG.v === 'ja' && y.R._lang.srv && y.b.LG.v === 'en', 'reason: r40_lang_caps'); }
   ok(rd('r40-data.js').includes('await Promise.all([pinLoad(), langLoad()]);') && !/localStorage\.setItem\('aib\.r40\.lang'/.test(sh), 'reason: r40_lang_loaded_no_browser_write');
 })());
 // 認同(9ad07 r41 空檔第 1 項;18992 5ffa100f23):回文底下「認同」是獨立動作(不是八個表情之一),送 thread_react emoji:"agree";

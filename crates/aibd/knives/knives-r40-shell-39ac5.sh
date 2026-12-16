@@ -663,7 +663,7 @@ k r40-i18n.js 'if (k && c.nodeValue === k.out) return k.zh;' 'if (false) return 
 k r40-i18n.js 'if (out === zh) { if (k) txt.delete(n); if (cur !== zh) n.nodeValue = zh; return; }' 'if (out === zh) { if (k) txt.delete(n); return; }'
 # RS328 換回中文時屬性不放回原文(r41_i18n_attrs)
 k r40-i18n.js 'if (cur !== zh) el.setAttribute(a, zh); continue; }' 'continue; }'
-# RS329 標了 data-no-t 的也換(r41_i18n_skips_user_text)
+# RS329 標了 data-no-t 的也換(r41_i18n_skip_owner_windows)
 k r40-i18n.js ',[data-no-t],.msg .body,' ',.msg .body,'
 # RS330 對話框不載四語(r41_i18n_loaded_by_data_files)
 k r40-chat-data.js "i18.src = 'r40-i18n.js'" "i18.src = ''"
@@ -673,6 +673,34 @@ k r40-i18n.js 'if (++inWin > 300)' 'if (++inWin > 3e9)'
 k r40-i18n.js "'送出': ['Send'," "'送出': ['送出',"
 # RS333 一字多義的不看地方就換(互傳上限的「關閉」變 Close;r41_i18n_context_words)
 k r40-i18n.js 'n.parentElement && n.parentElement.closest(x[1]));' 'n.parentElement);'
+# RS334 中文時也掛整頁的觀察器(r41_i18n_perf_shape)
+k r40-i18n.js "function start() { lw.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); sync(); }" "function start() { mo.observe(document.documentElement, { subtree: true, childList: true }); lw.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); sync(); }"
+# RS335 每一批變動當下就做,不合併到同一幀(r41_i18n_perf_shape)
+k r40-i18n.js 'if (!raf) raf = requestAnimationFrame(flush);' 'flush();'
+# RS336 文字節點讀回拿到英文(chat-lock40 那種會每次重寫;r41_i18n_readback_sites)
+k r40-i18n.js 'keep(n.parentElement); keepText(n);' 'keep(n.parentElement);'
+# RS337 指紋 / 本人驗證窗的字也換(r41_i18n_skip_owner_windows)
+k r40-i18n.js ',#fpcbox,#over .sys,' ','
+# RS338 aibd 的設定單上沒有 lang 也去試(r40_lang_caps)
+k r40-data.js "if (Array.isArray(caps) && !caps.includes('lang')) return;" 'if (false) return;'
+# RS339 語言名字前後有空白也送(aibd 會 400;r40_lang_limits)
+k r40-data.js "typeof n === 'string' && n === n.trim() && Array.from(n).length >= 1" "typeof n === 'string' && Array.from(n).length >= 1"
+# RS340 by 不照 0-9a-z 也送(r40_lang_limits)
+k r40-data.js '/^[0-9a-z]{1,16}$/.test(x.by)' 'x.by'
+# RS341 舊頁讀單拿到 expires_at 不照它(r41_fp_left_ticket_expiry)
+w 'until = hard = Math.min(te, Date.now() + 900000); card.until = until;' 'card.until = until;'
+# RS342 驗證窗讀單拿到 expires_at 不照它(r41_fp_left_ticket_expiry)
+k r40-owner.js 'until = hard = Math.min(te, Date.now() + 900000); o.until = until;' 'o.until = until;'
+# RS343 流程頁讀單拿到 expires_at 不照它(r41_fp_left_ticket_expiry)
+k r40-flow-talk.js 'if (te > Date.now()) until = hard = Math.min(te, Date.now() + 900000); }' 'if (te > Date.now()) void te; }'
+# RS344 要你決定的卡(.askq)裡的字也換(afb95 M1;r41_i18n_owner_decision_text)
+k r40-i18n.js ',.askt,.askq,' ',.askt,'
+# RS345 本人驗證窗根沒標 data-no-t(afb95 M1;r41_i18n_owner_decision_text)
+k r40-owner.js 'class="sys" data-no-t role="dialog" aria-modal="true" aria-labelledby="r40rct">' 'class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rct">'
+# RS346 簽核單欄(#r40cs)的全文也換(afb95 M1 附錄 4;r41_i18n_owner_decision_text)
+k r40-i18n.js ',.r40cs,#r40cs,' ',.r40cs,'
+# RS347 語言名字的隱形字只擋一部分(U+00AD 等過得去;afb95 N1;r40_lang_limits)
+k r40-data.js 'const LANG_BAD = /[\p{Cc}\p{Cf}' 'const LANG_BAD = /[\p{Cc}'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -199,12 +199,27 @@
   //   讀到 revision 0 而且是空的:把這個瀏覽器舊的 aib.r40.lang(shell 開頁時已讀進 LG)搬過去一次。舊 aibd(不認 lang):只留在這一頁
   const LANG = { rev: 0, srv: false, q: Promise.resolve() };
   const LANG_ST = ['none', 'draft', 'on'];
-  /** 只留 aibd 收的欄位(v、add 的 n / st / by) */
-  const langPick = (L) => ({ v: String((L && L.v) || 'auto').slice(0, 64), add: (Array.isArray(L && L.add) ? L.add : []).filter((x) => x && typeof x.n === 'string' && x.n).slice(0, 32).map((x) => Object.assign({ n: x.n.slice(0, 40), st: LANG_ST.includes(x.st) ? x.st : 'none' }, typeof x.by === 'string' && x.by ? { by: x.by.slice(0, 16) } : {})) });
+  // aibd 收的樣子(18992 r41 7881e9ade3 q_d2b57066):v = auto / zh-TW / en / ja / ko,或 x:<名字>,整個 ≤ 64 位元組;名字 1–40 個字(照 Array.from 數)、
+  //   前後沒空白、沒有控制字元 / 方向與零寬記號 / U+0020 以外的空白;add ≤ 32 筆、名字不重複、st none|draft|on、by 1–16 個 0-9a-z(可不給)。不合的不送(v 退回 auto、那一筆拿掉)
+  const LANG_V = ['auto', 'zh-TW', 'en', 'ja', 'ko'];
+  const LANG_BAD = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]|(?! )\p{Zs}/u; // 跟 aibd is_bad_char 同一條(afb95 N1 附錄 4)
+  const langName = (n) => typeof n === 'string' && n === n.trim() && Array.from(n).length >= 1 && Array.from(n).length <= 40 && !LANG_BAD.test(n);
+  const langV = (v) => typeof v === 'string' && (LANG_V.includes(v) || (v.startsWith('x:') && langName(v.slice(2)))) && Array.from(v).reduce((n, c) => { const p = c.codePointAt(0); return n + (p < 0x80 ? 1 : p < 0x800 ? 2 : p < 0x10000 ? 3 : 4); }, 0) <= 64; // UTF-8 位元組
+  /** 只留 aibd 收的欄位(v、add 的 n / st / by),照 aibd 的上限 */
+  const langPick = (L) => {
+    const seen = new Set(), add = [];
+    for (const x of Array.isArray(L && L.add) ? L.add : []) {
+      if (add.length >= 32 || !x || !langName(x.n) || seen.has(x.n)) continue;
+      seen.add(x.n); add.push(Object.assign({ n: x.n, st: LANG_ST.includes(x.st) ? x.st : 'none' }, typeof x.by === 'string' && /^[0-9a-z]{1,16}$/.test(x.by) ? { by: x.by } : {}));
+    }
+    return { v: langV(L && L.v) ? L.v : 'auto', add };
+  };
   const langGet = async () => { const j = await get('/api/v1/prefs/lang'); if (!j || j.name !== 'lang' || !Number.isFinite(j.revision)) throw new Error('lang'); return j; };
   /** 外框把語系換成 L:三框跟著換(shell 的 lgHtml / draw / lgSend;不在外框時什麼都不做) */
   const langApply = (L) => { try { if (typeof LG !== 'object' || !LG) return; const P = langPick(L); LG.v = P.v; LG.add = P.add; if (typeof lgHtml === 'function') lgHtml(); if (typeof draw === 'function') draw(); if (typeof lgSend === 'function') lgSend(); } catch (e) { /* 外框還沒好:下次換語系再說 */ } }; /* global LG, lgHtml, lgSend */
   async function langLoad() {
+    const caps = api._ver && api._ver.capabilities && api._ver.capabilities.prefs; // aibd 存哪些頁面設定(18992 r41):有這張單、上面沒有 lang ⇒ 不去試
+    if (Array.isArray(caps) && !caps.includes('lang')) return;
     let j; try { j = await langGet(); } catch (e) { return; } // 舊 aibd:只留在這一頁
     LANG.srv = true; LANG.rev = j.revision;
     const v = j.value;
@@ -241,7 +256,7 @@
     // 釘選(外框的 PIN / PINP 從這裡拿一份、改了交回來)
     pins: (k) => (PINS[k] ? PINS[k].v.slice() : []),
     pinSave,
-    langSave, _lang: LANG, _langLoad: () => langLoad(),
+    langSave, _lang: LANG, _langLoad: () => langLoad(), _langPick: langPick,
     // 還沒接上的格子:畫「—」,按下去跳一行
     todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${todoText()}">${DASH}</span>` : ''),
     isTodo: (key) => !!R40_TODO[key],

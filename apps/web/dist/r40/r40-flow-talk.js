@@ -142,7 +142,7 @@
   async function ticket(d, type, body, key, first) {
     // 倒數照單期限,沒給 = 120 秒(39ac5 12-17 r41,9ad07;同 r40-owner.js shownUntil / hardUntil;流程框沒載 r40-owner.js);讀得到單的狀態就等到 aibd 說到期為止(hard)
     const e = typeof first.expires_at === 'number' ? (first.expires_at < 1e12 ? first.expires_at * 1000 : first.expires_at) : Date.parse(String(first.expires_at || '')), now = Date.now();
-    const ok = Number.isFinite(e) && e > now, until = ok ? Math.min(e, now + 900000) : now + 120000, hard = ok ? until : now + 900000;
+    const ok = Number.isFinite(e) && e > now; let until = ok ? Math.min(e, now + 900000) : now + 120000, hard = ok ? until : now + 900000; // 讀單時 aibd 給了 expires_at 就照它(18992 r41)
     let seen = false;
     const c = String(first.code || '').toUpperCase();
     for (;;) {
@@ -151,6 +151,7 @@
       if (Date.now() > (seen ? hard : until)) throw Object.assign(new Error('finger_timeout'), { code: 'finger_timeout' });
       const t = await call('GET', '/api/v1/owner/tickets/' + encodeURIComponent(first.ticket)).catch(() => null), st = t && String(t.state || '');
       if (st) seen = true;
+      { const te = t && typeof t.expires_at === 'number' ? t.expires_at * 1000 : NaN; if (te > Date.now()) until = hard = Math.min(te, Date.now() + 900000); }
       if (st === 'denied' || st === 'expired') throw Object.assign(new Error('finger_' + st), { code: 'finger_' + st });
       if (st === 'unavailable') throw Object.assign(new Error('owner_check_unavailable'), { code: 'owner_check_unavailable' });
       if (st !== 'approved') continue; // 讀不到(st 空的)也只是再等,不帶 ticket 重送(afb95 N2;能確認的 aibd 一定有 owner/tickets)

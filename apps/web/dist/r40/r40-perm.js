@@ -186,7 +186,7 @@
   // 設定窗下排沒有「權限」(shell spBtns() 抄的是舊 ws.js 標頭的鈕,r40 的對話層沒有那排;39ac5 12-16 r41 2):自己補一顆，按了開這一位的權限頁
   function addBtn() {
     const box = document.getElementById('over'), spa = box && box.querySelector('.box.sp:not(.pm) .spa');
-    if (!spa || spa.querySelector('[data-r40pmopen]') || [...spa.querySelectorAll('[data-spa]')].some((x) => /權限/.test(x.textContent))) return; // R22:值是 tr 的鍵(認 shell 自己那顆鈕的中文字)
+    if (!spa || spa.querySelector('[data-r40pmopen]') || [...spa.querySelectorAll('[data-spa]')].some((x) => /權限/.test(x.textContent) || x.textContent.includes(tr('權限')))) return; // R22:值是 tr 的鍵(認 shell 自己那顆鈕:中文字,或 r40-i18n 換過的這一語的字;afb95 N1)
     spa.insertAdjacentHTML('afterbegin', `<button class="s" type="button" data-r40pmopen>${esc(tr('權限'))}</button>`);
   }
   document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('[data-r40pmopen]'); if (!t) return; e.preventDefault(); e.stopImmediatePropagation(); open(); }, true);
