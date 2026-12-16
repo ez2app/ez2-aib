@@ -14668,6 +14668,11 @@ lateChecks.push((async () => {
     await tick(); un.press('data-bl', 'again'); await tick(); r.un = un.el.innerHTML; r.unSent = un.sent.slice();
     const pw = mountWith((t) => (t === 'brain_lib_status' ? Object.assign({}, ST_MISS, { confirm: 'password', can_sign: true }) : null)); await tick(); pw.press('data-bl', 'make'); r.pw = pw.el.innerHTML;
     const nn = mountWith((t) => (t === 'brain_lib_status' ? Object.assign({}, ST_MISS, { confirm: 'none', can_sign: true }) : null)); await tick(); nn.press('data-bl', 'make'); r.nn = nn.el.innerHTML;
+    // 9ad07 12-17(r41 實走):不能簽 + 預設的庫不在 ⇒ 唯讀掃描(找到的只列)+ 去哪台換;預覽按掃描照寫預覽不能換
+    const RO = { path: '/Users/x/Ez2/Vault', source: 'default', ok: false, why: 'missing', can_sign: false, confirm: 'none', default_path: '/Users/x/Ez2/Vault' };
+    const ro = mountWith((t, b0) => (t === 'brain_lib_status' ? RO : t === 'brain_lib_scan' ? { scan_id: 'ro1' } : t === 'brain_lib_scan_state' ? { seq: 1, state: 'done', done: 9, found: [{ path: '/Users/x/Lib2', brains: 2, updated_at: '2026-12-16T10:00:00Z', bytes: 100 }] } : null));
+    await tick(); r.ro = ro.el.innerHTML; ro.press('data-bl', 'scan'); await tick(12); r.ro2 = ro.el.innerHTML; r.roSent = ro.sent.slice();
+    const rp = mountWith((t) => (t === 'brain_lib_status' ? RO : Promise.reject(err('preview_no_library_change', 403)))); await tick(); rp.press('data-bl', 'scan'); await tick(); r.rp = rp.el.innerHTML;
     // 已經好的 ⇒「換一個庫」⇒ 同樣兩條路
     a.press('data-bl', 'pick'); r.pick = a.el.innerHTML;
   } catch (x) { r.err = String(x && x.stack || x); }
@@ -14701,6 +14706,9 @@ lateChecks.push((async () => {
     'reason: r41_brainlib_confirm_words ' + JSON.stringify([r.pw, r.nn]).slice(0, 900));
   { const P4 = /const PLG_PERM_4 = \{[\s\S]*?\n  \};/.exec(fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8')); const T4 = P4 ? vm.runInNewContext('(' + P4[0].slice(P4[0].indexOf('{'), -1) + ')') : {};
     ok(['zh-TW', 'en', 'ja', 'ko'].every((L) => T4[L] && T4[L]['files.read.home'] && T4[L]['library.set']) && T4['zh-TW']['files.read.home'] === '讀你的個人資料夾(只讀)' && T4['zh-TW']['library.set'] === '改第二大腦用哪個庫(要本人確認)', 'reason: r41_plugin_perm_words_brainlib'); }
+  ok(r.ro && r.ro.includes('要換庫，請到能用指紋或登入密碼確認的那台 AIB 設定') && r.ro.includes('data-bl="scan"') && r.ro.includes('只看、不換') && !/data-bl="(make|pick|create|again|reset)"/.test(r.ro)
+    && r.ro2.includes('/Users/x/Lib2') && !r.ro2.includes('data-bluse') && r.roSent.every((x) => !/brain_lib_(use|create)/.test(x)) && r.rp.includes('預覽不能換書庫'),
+    'reason: r42_brainlib_cant_sign_scan ' + JSON.stringify([r.ro, r.ro2, r.roSent, r.rp]).slice(0, 1200));
   { const W2 = reg && reg._t.W, C5 = ['library_path_link', 'library_is_home', 'library_outside_home', 'library_protected', 'library_exists'];
     ok(C5.every((c) => W2[c] && ['zh-TW', 'en', 'ja', 'ko'].every((L) => W2[c][L] && W2[c][L].length > 10)) && C5.every((c) => bl.includes("'" + c + "'"))
       && r.ex.includes('這個位置已經有東西，新開不會蓋過去;要用現有的請改按「用這個」。') && r.ex.includes('data-bl="useit"') && r.exSent.includes('brain_lib_use {"path":"~/Ez2/Vault"}') && r.exUsed.includes('· 7 個大腦') && !r.exUsed.includes('data-bl="useit"')

@@ -69,6 +69,9 @@
     defIs: { 'zh-TW': '預設是 {n}', en: 'The default is {n}', ja: '既定は {n}', ko: '기본값은 {n}' },
     same: { 'zh-TW': '本來就是這個庫，沒有改', en: 'This was already the library; nothing changed', ja: 'もともとこの庫です。変更はありません', ko: '원래 이 보관함이라 바꾸지 않았습니다' },
     cf_fingerprint: { 'zh-TW': '會跳指紋確認', en: 'A fingerprint check will appear', ja: '指紋の確認が表示されます', ko: '지문 확인이 뜹니다' },
+    // 9ad07 12-17 實走(r41 f05017fdda):這台不能簽、預設的庫又不在 ⇒ 原本一顆鈕都沒有,人卡住。只給唯讀的掃描 + 一句去哪裡換
+    scanRo: { 'zh-TW': '掃描我的個人資料夾，看有哪些庫(只看、不換)', en: 'Scan my home folder to see which libraries exist (view only, nothing changes)', ja: '個人フォルダをスキャンして、どの庫があるか見る(見るだけ・変更なし)', ko: '개인 폴더를 스캔해 어떤 보관함이 있는지 보기(보기만, 바꾸지 않음)' },
+    elsewhere: { 'zh-TW': '要換庫，請到能用指紋或登入密碼確認的那台 AIB 設定', en: 'To change the library, set it on an AIB that can confirm it is you with a fingerprint or login password', ja: '庫を変えるには、指紋かログインパスワードで本人確認できる AIB で設定してください', ko: '보관함을 바꾸려면 지문이나 로그인 비밀번호로 본인 확인을 할 수 있는 AIB에서 설정하세요' },
     cf_password: { 'zh-TW': '會問登入密碼', en: 'You will be asked for your login password', ja: 'ログインパスワードを聞かれます', ko: '로그인 비밀번호를 묻습니다' },
   };
   const DEF_PATH = '~/Ez2/Vault';
@@ -118,7 +121,7 @@
       const F = found();
       // 面板只有 340 px 寬：一筆一塊，路徑自己一行，底下「大腦數 · 最後更新 · 大小」和「用這個」
       if (F.length) h += '<ul class="bl-list">' + F.map((x, i) => `<li><code class="bl-path">${esc(x.path)}</code><div class="bl-meta"><span>${esc(t('colN'))} ${num(x.brains) == null ? '—' : num(x.brains)}</span><span>${esc(t('colAt'))} ${esc(day(x.updated_at, L))}</span><span>${esc(t('colSize'))} ${esc(size(x.bytes))}</span>`
-        + (x.link === true ? `<span class="bl-no">${esc(t('isLink'))}</span>` : `<button type="button" class="bl-sm bl-go" data-bluse="${i}"${dis()} title="${esc(cfw())}">${esc(t('use'))}</button>`) + '</div></li>').join('') + '</ul>';
+        + (x.link === true ? `<span class="bl-no">${esc(t('isLink'))}</span>` : S.st && S.st.can_sign === false ? '' : `<button type="button" class="bl-sm bl-go" data-bluse="${i}"${dis()} title="${esc(cfw())}">${esc(t('use'))}</button>`) + '</div></li>').join('') + '</ul>';
       else if (s.state !== 'running') h += `<p class="bl-line bl-dim">${esc(t('none'))}</p>`;
       return h;
     }
@@ -126,7 +129,12 @@
       let h = head();
       if (S.old || S.err || !S.st) return h;
       const bad = S.st.ok !== true, rs = `<button type="button" class="bl-link" data-bl="reset"${dis()} title="${esc(cfw())}">${esc(t('reset'))}</button>${defP() ? ` <span class="bl-dim bl-defp">${esc(t('defIs', defP()))}</span>` : ''}${S.st.confirm === 'none' ? ` <span class="bl-dim bl-noc">${esc(t('noConfirm'))}</span>` : ''}`; // afb95 附錄 3:status.confirm none
-      if (S.st.can_sign === false) { if (mineOf(S.st)) h += rs; if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`; return h; } // afb95 條件一:這台不能簽，只留回到預設
+      if (S.st.can_sign === false) { // afb95 條件一:這台不能簽，只留回到預設(不叫人確認、不換、不建)
+        if (mineOf(S.st)) h += rs;
+        // 9ad07 12-17:用的是預設、它又不能用(~/Ez2/Vault 不在等)⇒ 加唯讀的掃描(找到的只列、沒有「用這個」)和一句去哪台換;換 / 建照舊不給
+        else if (bad) h += `<p class="bl-line bl-dim">${esc(t('elsewhere'))}</p>` + (S.mode === 'scan' ? scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`) : `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scanRo'))}</button></div>`);
+        if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`; return h;
+      }
       if (S.mode === 'view' && S.st.why === 'owner_set_unverified' && S.st.path) h += `<div class="bl-two"><button type="button" class="bl-big bl-go" data-bl="again"${dis()} title="${esc(cfw())}">${esc(t('again'))}</button></div>`;
       if (S.mode === 'view') h += bad ? `<p class="bl-line">${esc(t('lead'))}</p>${two()}` : `<button type="button" class="bl-link" data-bl="pick">${esc(t('swap'))}</button>`;
       else if (S.mode === 'pick') h += `${two()}${mineOf(S.st) ? rs + ' ' : ''}<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`;

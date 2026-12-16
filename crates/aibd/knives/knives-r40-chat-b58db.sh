@@ -882,6 +882,10 @@ k r40/r40-plug.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC 
 k r40/r40-plug.js "return l === zh || (Array.isArray(T) && T.includes(l));" "return l === zh;"
 # CK453 confirm 不是 none 也出「這台沒有本人確認方式」(放過頭;afb95 附錄 13;r41_brainlib_afb95_fields)。CK451–452 在 r42 lbplace 分支
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.st.confirm === 'none' ?" "S.st.confirm !== 'fingerprint' ?"
+# CK431 不能簽又沒有庫時沒有唯讀掃描(9ad07 12-17 實走;r42_brainlib_cant_sign_scan)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "        else if (bad) h +=" "        else if (false) h +="
+# CK432 不能簽時掃描結果還給「用這個」(r42_brainlib_cant_sign_scan)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js $'S.st && S.st.can_sign === false ? \'\' : `<button' '`<button'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
