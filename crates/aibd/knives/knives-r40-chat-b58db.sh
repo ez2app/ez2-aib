@@ -617,6 +617,46 @@ k r40/r40-consent.js '${L.length + ST.more} 張</h3>' '${L.length} 張</h3>'
 k r40/r40-consent.js "const L = ST.list.filter((p) => String(p.id) !== id);" "const L = ST.list.filter((p) => String(p.id) !== id + 'x');"
 # CK306 aibd 給了 too_long(指紋視窗量的)還自己量(r40_consent_too_long_from_aibd)
 k r40/r40-consent.js "      : 'too_long' in p ? []" "      : false ? []"
+# CK307 看不見的字的正規式拿掉 u 旗標(\p{…} 失效、BMP 以外比不到)(afb95 M3;r40_consent_hidden_u_flag)
+k r40/r40-consent.js ']/gu;' ']/g;'
+# CK308 看不見的字少了 Cc 這一類(r40_consent_hidden_classes)
+k r40/r40-consent.js '\p{Cc}' '\u{1}'
+# CK309 看不見的字少了 Cf 這一類(先撞 r40_consent_hidden_and_escaped 的 U+202E;r40_consent_hidden_classes 也會紅)
+k r40/r40-consent.js '\p{Cf}' '\u{1}'
+# CK310 看不見的字少了 Zl 這一類(r40_consent_hidden_classes)
+k r40/r40-consent.js '\p{Zl}' '\u{1}'
+# CK311 看不見的字少了 Zp 這一類(r40_consent_hidden_classes)
+k r40/r40-consent.js '\p{Zp}' '\u{1}'
+# CK312 看不見的字少了 Co 這一類(r40_consent_hidden_classes)
+k r40/r40-consent.js '\p{Co}' '\u{1}'
+# CK313 看不見的字少了 Cn 這一類(r40_consent_hidden_classes)
+k r40/r40-consent.js '\p{Cn}' '\u{1}'
+# CK314 看不見的字少了 Cs 這一類(r40_consent_hidden_classes)
+k r40/r40-consent.js '\p{Cs}' '\u{1}'
+# CK315 看不見的字少了 Zs 這一類(r40_consent_hidden_classes)
+k r40/r40-consent.js '\p{Zs}' '\u{1}'
+# CK316 看不見的字少了 invisible_extra 的 \u{34f}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{34f}' '\u{1}'
+# CK317 看不見的字少了 invisible_extra 的 \u{115f}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{115f}' '\u{1}'
+# CK318 看不見的字少了 invisible_extra 的 \u{1160}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{1160}' '\u{1}'
+# CK319 看不見的字少了 invisible_extra 的 \u{17b4}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{17b4}' '\u{1}'
+# CK320 看不見的字少了 invisible_extra 的 \u{17b5}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{17b5}' '\u{1}'
+# CK321 看不見的字少了 invisible_extra 的 \u{180b}-\u{180f}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{180b}-\u{180f}' '\u{1}'
+# CK322 看不見的字少了 invisible_extra 的 \u{2800}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{2800}' '\u{1}'
+# CK323 看不見的字少了 invisible_extra 的 \u{3164}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{3164}' '\u{1}'
+# CK324 看不見的字少了 invisible_extra 的 \u{fe00}-\u{fe0f}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{fe00}-\u{fe0f}' '\u{1}'
+# CK325 看不見的字少了 invisible_extra 的 \u{ffa0}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{ffa0}' '\u{1}'
+# CK326 看不見的字少了 invisible_extra 的 \u{e0100}-\u{e01ef}(r40_consent_hidden_classes)
+k r40/r40-consent.js '\u{e0100}-\u{e01ef}' '\u{1}'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

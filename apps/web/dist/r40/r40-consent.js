@@ -8,8 +8,11 @@
 (function () {
   'use strict';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // 看不見的字(方向控制、零寬、其他控制字元)照原樣藏著會騙人:換成看得見的 ⟦U+XXXX⟧(\n \t 保留)
-  const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\ufff9-\ufffb]/g;
+  // 看不見的字:跟 aibd 的 aib_approve::text::is_bad_char 同一套(afb95 M3,REVIEW-r40z-consent-efd6c901be):
+  //   Cc / Cf / Zl / Zp / Co / Cn / Cs、U+0020 以外的 Zs,加上 invisible_extra 那張表(034f、115f、1160、17b4、17b5、180b–180f、2800、3164、fe00–fe0f、ffa0、e0100–e01ef)。
+  //   要 u 旗標:沒有它 \p{…} 不能用,BMP 以外的字(tag 字元 e0000 段、異體選擇符補充)也比不到。\n \t 保留(換行、縮排本來就看得到)。
+  //   照原樣藏著會騙人 ⇒ 換成看得見的 ⟦U+XXXX⟧。原始碼裡一律寫跳脫,不放字本身。
+  const HIDDEN = /(?![\n\t ])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Cs}\p{Zs}\u{34f}\u{115f}\u{1160}\u{17b4}\u{17b5}\u{180b}-\u{180f}\u{2800}\u{3164}\u{fe00}-\u{fe0f}\u{ffa0}\u{e0100}-\u{e01ef}]/gu;
   const show = (s) => esc(s).replace(HIDDEN, (c) => `<mark class="r40cs-hid" title="看不見的字">⟦U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}⟧</mark>`);
   const URL_ = '/api/v1/consent/pending';
   const STREAM = '/api/v1/events/stream?cursor=9007199254740991&types=consent.pending,consent.done';
