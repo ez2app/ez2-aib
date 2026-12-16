@@ -1,0 +1,264 @@
+#![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+#![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
+#![cfg(unix)]
+
+//! r41 perm.switch (9ad07 12-16): `seat_perm_set` end to end through the built-in page. A raise
+//! with no ticket is asked and changes nothing; a mode this machine's page could not open is
+//! refused before anyone is asked; a ticket given for another set is not approved; its own
+//! ticket writes seat_meta.mode and restarts the seat into the conversation it keeps
+//! (`--resume`); a used ticket is not taken again; a lowering asks nothing and restarts too;
+//! a user folder page and an item no mode gives change nothing; every step is an event. Its
+//! own binary: the owner (a fake presence that says yes and counts) is set once.
+
+#[path = "support/seat_input_harness.rs"]
+mod harness;
+use harness::{seat_dir, Daemon};
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Says yes to every window, and counts them.
+struct Yes(Arc<AtomicUsize>);
+
+impl aibd::touch::Presence for Yes {
+    fn ask(&self, _reason: &str, _msg: &[u8]) -> Result<(), &'static str> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// Lets every window open.
+struct Open;
+
+impl aibd::owner_ok::WindowGate for Open {
+    fn open(&self) -> Result<(), &'static str> {
+        Ok(())
+    }
+    fn closed(&self, _yes: bool) {}
+}
+
+fn items(on: &[&str]) -> Value {
+    let mut m = serde_json::Map::new();
+    for (k, _) in aibd::perm_tpl::ITEMS {
+        m.insert(k.to_owned(), json!(on.contains(&k)));
+    }
+    Value::Object(m)
+}
+
+/// The window answers on its own thread: wait until `n` windows were answered.
+async fn answered(n: &AtomicUsize, want: usize) {
+    for _ in 0..100 {
+        if n.load(Ordering::SeqCst) >= want {
+            // the answer is written just after the presence returns
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("reason: window_never_asked");
+}
+
+fn args_of(cwd: &std::path::Path) -> Vec<Vec<String>> {
+    std::fs::read_to_string(cwd.join("fake-provider-args.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l.split_once(' ').unwrap().1).unwrap())
+        .collect()
+}
+
+async fn mode_of(d: &Daemon, seat: &str) -> String {
+    let r = d.call("GET", "/api/v1/seats?all=1", None, None).await;
+    r.json["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["seat_id"] == seat)
+        .and_then(|s| s["mode"].as_str())
+        .unwrap_or("")
+        .to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_seats_switches_raise_with_the_owner_lower_without_and_restart_into_its_conversation() {
+    let n = Arc::new(AtomicUsize::new(0));
+    aibd::owner_ok::set_presence(Arc::new(Yes(n.clone())), Arc::new(Open));
+    aibd::seat_input::set_dgrs_input(false);
+    let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+    let claude = dir.path().join("claude-config");
+    std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
+    let wa = seat_dir(dir.path(), "a");
+    let mut d = Daemon::start(dir.path()).await;
+    let cred = d.page(true).await;
+    let (seat, _sid) = d.open("safe", &wa).await;
+    // claude kept the seat's conversation: a restart resumes it
+    let first = args_of(&wa);
+    let conv = first[0]
+        .iter()
+        .position(|w| w == "--session-id")
+        .map(|i| first[0][i + 1].clone())
+        .unwrap();
+    let kept = aibd::revive::claude_dir_for(&claude, wa.to_str().unwrap());
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join(format!("{conv}.jsonl")), "{}\n").unwrap();
+
+    let set = |on: &[&str], t: Option<&str>| {
+        let mut v = json!({"type": "seat_perm_set", "seat_id": seat, "items": items(on),
+                           "idem_key": "k"});
+        if let Some(t) = t {
+            v["ticket"] = json!(t);
+        }
+        v
+    };
+    let post = |b: Value| {
+        let (d, cred) = (&d, cred.clone());
+        async move {
+            d.call("POST", "/api/v1/act", Some(&cred), Some(&b.to_string()))
+                .await
+        }
+    };
+
+    // (a) work on a machine whose page does not open work seats: refused, nobody asked
+    let r = post(set(&["chat", "code"], None)).await;
+    assert_eq!(r.code, 403, "reason: work_without_switch {}", r.body);
+    assert!(r.body.contains("dgrs_needs_switch"), "{}", r.body);
+    assert_eq!(
+        n.load(Ordering::SeqCst),
+        0,
+        "reason: asked_for_a_refused_mode"
+    );
+    aibd::seat_input::set_dgrs_input(true);
+
+    // (b) an item no mode gives: refused, named, nothing asked
+    let r = post(set(&["chat", "persona"], None)).await;
+    assert_eq!(r.code, 409, "reason: unheld_item_taken {}", r.body);
+    assert!(r.body.contains("item_not_enforceable"), "{}", r.body);
+    assert_eq!(n.load(Ordering::SeqCst), 0);
+
+    // (c) a raise with no ticket: asked, nothing changed
+    let r = post(set(&["chat", "code"], None)).await;
+    assert_eq!(r.code, 202, "reason: raise_not_asked {}", r.body);
+    let mine = r.json["ticket"].as_str().unwrap().to_owned();
+    answered(&n, 1).await;
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: raise_written_unasked"
+    );
+
+    // (d) the ticket the owner gave for another set (the brain on too): not approved
+    let r = post(set(&["chat", "code", "brain"], None)).await;
+    assert_eq!(r.code, 202, "{}", r.body);
+    let other = r.json["ticket"].as_str().unwrap().to_owned();
+    answered(&n, 2).await;
+    let r = post(set(&["chat", "code"], Some(&other))).await;
+    assert_eq!(r.code, 403, "reason: other_ticket_taken {}", r.body);
+    assert!(r.body.contains("owner_check_not_approved"), "{}", r.body);
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: other_ticket_written"
+    );
+
+    // (e) a user folder page changes nothing
+    let user = d.page_form(true, "&to=user").await;
+    let r = d
+        .call(
+            "POST",
+            "/api/v1/act",
+            Some(&user),
+            Some(&set(&["chat", "code"], Some(&mine)).to_string()),
+        )
+        .await;
+    assert_eq!(r.code, 403, "reason: user_page_switched {}", r.body);
+    assert!(r.body.contains("page_only"), "{}", r.body);
+
+    // (f) its own ticket: the mode written, the seat started again in its conversation
+    let starts = args_of(&wa).len();
+    let r = post(set(&["chat", "code"], Some(&mine))).await;
+    assert_eq!(r.code, 200, "reason: approved_switch_refused {}", r.body);
+    assert_eq!(r.json["restarting"], true, "{}", r.body);
+    assert_eq!(r.json["mode"], "work", "{}", r.body);
+    assert_eq!(
+        r.json["items"]["brain"], false,
+        "reason: brain_given {}",
+        r.body
+    );
+    assert_eq!(mode_of(&d, &seat).await, "work", "reason: mode_not_written");
+    let args = args_of(&wa);
+    assert_eq!(args.len(), starts + 1, "reason: not_restarted");
+    let last = args.last().unwrap();
+    let at = last.iter().position(|w| w == "--resume");
+    assert_eq!(
+        at.map(|i| last[i + 1].as_str()),
+        Some(conv.as_str()),
+        "reason: conversation_not_resumed {last:?}"
+    );
+    let r = post(json!({"type": "seat_perm_log", "seat_id": seat})).await;
+    assert_eq!(
+        r.json["now"]["base"], "work",
+        "reason: row_not_taken {}",
+        r.body
+    );
+    assert!(r.json["pending"].is_null(), "{}", r.body);
+
+    // (g) the same set again: unchanged, nobody asked, nothing restarted
+    let asked = n.load(Ordering::SeqCst);
+    let r = post(set(&["chat", "code"], None)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert_eq!(r.json["unchanged"], true, "{}", r.body);
+    assert_eq!(n.load(Ordering::SeqCst), asked);
+
+    // (h) a lowering: nobody asked, the mode written, started again
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let starts = args_of(&wa).len();
+    let r = post(set(&["chat"], None)).await;
+    assert_eq!(r.code, 200, "reason: lower_refused {}", r.body);
+    assert_eq!(r.json["restarting"], true, "{}", r.body);
+    assert_eq!(n.load(Ordering::SeqCst), asked, "reason: lower_asked");
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: lower_not_written"
+    );
+    assert_eq!(
+        args_of(&wa).len(),
+        starts + 1,
+        "reason: lower_not_restarted"
+    );
+
+    // (i) the used ticket again: not taken
+    let r = post(set(&["chat", "code"], Some(&mine))).await;
+    assert_eq!(r.code, 403, "reason: used_ticket_taken {}", r.body);
+    assert_eq!(
+        mode_of(&d, &seat).await,
+        "safe",
+        "reason: used_ticket_written"
+    );
+
+    // every step said so
+    let r = d.call("GET", "/api/v1/events?limit=500", None, None).await;
+    let states: Vec<String> = r.json["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "seat.perm.switch")
+        .filter_map(|e| e["payload"]["state"].as_str().map(str::to_owned))
+        .collect();
+    for want in ["pending", "restarting", "done"] {
+        assert_eq!(
+            states.iter().filter(|s| *s == want).count(),
+            2,
+            "reason: steps_not_said {want} {states:?}"
+        );
+    }
+    assert!(!states.iter().any(|s| s == "failed"), "{states:?}");
+    let modes = r.json["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "seat.mode_set")
+        .count();
+    assert_eq!(modes, 2, "reason: mode_set_not_journaled");
+    d.shutdown().await;
+}

@@ -234,6 +234,55 @@ impl Store {
         })
     }
 
+    /// r41 perm.switch (9ad07 12-16): the seat runs in `mode` from its next start, only when it
+    /// is in `expected` now (another change meanwhile: `Ok(false)`, nothing written). One
+    /// `seat.mode_set {from, to}` event in the same transaction.
+    pub fn set_mode(
+        &self,
+        seat_id: &str,
+        mode: &str,
+        expected: &str,
+        event_id: &str,
+        occurred_at: &str,
+    ) -> Result<bool> {
+        if mode.is_empty() || expected.is_empty() {
+            return Err(StoreError::Invalid("an empty mode is not a value"));
+        }
+        let (seat_id, mode, expected) =
+            (seat_id.to_string(), mode.to_string(), expected.to_string());
+        let (event_id, occurred_at) = (event_id.to_string(), occurred_at.to_string());
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let n = tx.execute(
+                "UPDATE seat_meta SET mode = ?2, updated_at = ?4 WHERE seat_id = ?1 AND mode = ?3",
+                params![seat_id, mode, expected, occurred_at],
+            )?;
+            if n == 0 {
+                return Ok(false);
+            }
+            let last: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE aggregate_id = ?1",
+                params![seat_id],
+                |r| r.get(0),
+            )?;
+            insert_event(
+                &tx,
+                &NewEvent {
+                    event_id,
+                    aggregate_type: "seat".into(),
+                    aggregate_id: seat_id.clone(),
+                    sequence: last + 1,
+                    event_type: "seat.mode_set".into(),
+                    correlation_id: None,
+                    occurred_at,
+                    payload: serde_json::json!({ "from": expected, "to": mode }),
+                },
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
     /// §8 8b-2 (6770f, DESIGN-merge r1 §4a-3 / §4b-1): a seat opened or revived takes the
     /// persona / brain a merge set for its next open. A field given `None` keeps the seat's
     /// own. One `seat.identity_switched {persona_from, persona_to, brain_switched, batch_id}`

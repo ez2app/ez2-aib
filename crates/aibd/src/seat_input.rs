@@ -212,6 +212,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::perm_apply::APPLY,
     crate::perm_apply::SEAT_LOG,
     crate::perm_apply::REVOKE,
+    crate::perm_switch::KIND,
     crate::seat_fetch::FETCH,
     crate::send_back::SEND_BACK,
     crate::repo_push::PUSH,
@@ -1100,6 +1101,19 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::perm_apply::SEAT_LOG => crate::perm_apply::seat_log(st, body).await,
                 _ => crate::perm_apply::revoke(st, body, by).await,
             };
+        }
+        // r41 perm.switch (9ad07 12-16): a seat's permission switches, the built-in page in this
+        // pairing only; a raise asks the owner, either way the seat restarts into its conversation
+        Some(crate::perm_switch::KIND) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's permissions are changed from the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::perm_switch::act(st, body, by).await;
         }
         Some(crate::contacts_api::CONTACT_SET) => {
             // 5d33a L1: a user folder page does not write the person's notes either

@@ -186,6 +186,7 @@ pub const ACTIONS: [(&str, &str); 65] = [
         crate::perm_apply::OP_APPLY,
         "對開著的席套用權限模板(多開項目)",
     ),
+    (crate::perm_switch::OP, "調高一席的權限(重開後生效)"),
     (crate::persona_edit::OP_SET, "改人格卡的段落"),
     // Skill 分頁 (DESIGN-skill-manage-ebab8-1127 r1)
     (crate::skills_page::OP_SAVE, "寫技能(所有 AI 會照做的指令)"),
@@ -1053,6 +1054,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::perm_tpl::OP, Idle::Unaudited),
     (crate::perm_apply::OP_OPEN, Idle::Unaudited),
     (crate::perm_apply::OP_APPLY, Idle::Checked),
+    // unchanged is answered before the ask (perm_switch::act)
+    (crate::perm_switch::OP, Idle::Checked),
     (crate::persona_propose::OP_WRITE_BACK, Idle::Unaudited),
     // AUDIT #1 (c2f0b 11-28)
     (crate::skills_page::OP_SAVE, Idle::Checked),
@@ -1199,6 +1202,8 @@ pub const WIRED: &[&str] = &[
     crate::perm_tpl::OP,
     crate::perm_apply::OP_OPEN,
     crate::perm_apply::OP_APPLY,
+    // r41 perm.switch: a seat's switches raised (a higher mode or an item turned on)
+    crate::perm_switch::OP,
     // a seat's proposal written back to its persona card (S2-2 part 2; DECISION 第十六節 short
     // window: name, lines added / removed, matching code — the whole text on the page card)
     crate::persona_propose::OP_WRITE_BACK,

@@ -181,6 +181,7 @@ pub mod passphrase;
 pub mod passphrase_keep;
 pub mod perf_page;
 pub mod perm_apply;
+pub mod perm_switch;
 pub mod perm_tpl;
 pub mod person;
 pub mod persona_card;

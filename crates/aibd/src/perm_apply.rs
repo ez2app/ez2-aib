@@ -452,7 +452,7 @@ fn fields(body: &Value) -> Option<(String, String, i64, Option<String>)> {
 
 /// The seat's mode, the items it runs with now, and the change waiting for its restart.
 /// P8: does not write an initial `seat_perm_open` row on read; computes mode defaults in memory.
-async fn now_of(
+pub(crate) async fn now_of(
     st: &AppState,
     seat_id: &str,
 ) -> Result<
