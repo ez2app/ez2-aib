@@ -15098,7 +15098,7 @@ lateChecks.push((async () => {
   const keysOf = (src) => [...lit(src, /(?<![.\w])tr\('((?:\\.|[^'\\])*)'/g),
     ...src.split('\n').filter((L) => L.includes('R22:值是 tr 的鍵') && !L.includes('/權限/')).flatMap((L) => lit(L, /'((?:\\.|[^'\\])*[\u3400-\u9fff](?:\\.|[^'\\])*)'/g))];
   const mkBox = () => { const b = { sessionStorage: { getItem: () => '' }, localStorage: { getItem: () => null, setItem: () => {} }, document: { readyState: 'complete', documentElement: { lang: 'zh-TW' }, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} },
-    MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {}, warn: () => {}, log: () => {} }, setTimeout: () => 0, setInterval: () => 0, clearInterval: () => {}, crypto: { randomUUID: () => 'u1' },
+    MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {}, warn: () => {}, log: () => {} }, setTimeout: () => 0, setInterval: () => 0, clearInterval: () => {}, crypto: { randomUUID: () => 'u1' }, addEventListener: () => {},
     location: { replace: () => {}, href: '', search: '', hash: '', pathname: '/' }, Promise, Object, Array, JSON, String, Number, Math, Date }; b.window = b; return b; };
   const load = (f) => { const b = mkBox(); vm.createContext(b); try { vm.runInContext(rd(f), b); } catch (e) { /* 載入後的開頁流程在 vm 裡跑不完;表已經掛上 */ } return b; };
   const sh = rd('shell.js'), fj = rd('flow.js');
@@ -15109,6 +15109,7 @@ lateChecks.push((async () => {
     ['r40-flow-talk.js', 'r40talk', lit(fj, /r40talk\.tr\('((?:\\.|[^'\\])*)'/g)],
     ['r40-data.js', 'r40data', [...lit(sh, /r40data\.tr\('((?:\\.|[^'\\])*)'/g), ...lit(rd('r40-model.js'), /r40data\.tr\('((?:\\.|[^'\\])*)'/g), '大項', '小項', '任務']],
     ['r40-owner.js', 'r40owner', []],
+    ['r40-src.js', 'r40src', []], // 算力來源小標、設定窗那一格、選來源的窗(b58db 12-17,9ad07)
   ];
   const B = {};
   for (const [f, g, extra] of F) {
@@ -15268,6 +15269,10 @@ lateChecks.push((async () => {
     for (const f of DW.click || []) f(hit('[data-r40srcx]', { dataset: { r40srcx: 'no' } }));
     ok(menu2.includes('r40srcm') && backs === 1, 'reason: r40_src_tag_no_back ' + backs);
     ok(sh.includes("${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src&&r40src.row?r40src.row(o.code,panel):''}</div>"), 'reason: r40_src_panel_row_hooked');
+    // R22:換 <html lang> 這一格與小標的滑過字跟著換(表在 r40-src.js 自己,跟 r40data.tr 同一套;r40_r22_every_key 核每個鍵三語都有)
+    ctx.document.documentElement = { lang: 'en' }; X._set(D()); const en = X.row('aaaaa'), ja = (ctx.document.documentElement.lang = 'ja', X.row('aaaaa')); ctx.document.documentElement.lang = 'zh-TW';
+    ok(en.includes('<em>Compute source</em><b>Claude original sign-in · Subscription <small>In order</small></b>') && en.includes('Click here to change the source') && !/[\u3400-\u9fff]/.test(en.replace(/data-r40srcrow="[^"]*"/, ''))
+      && ja.includes('<em>計算リソース</em>') && X.row('aaaaa').includes('<em>算力來源</em>'), 'reason: r40_src_four_lang ' + en);
   }
   ok(rd.includes("sc.src = 'r40-src.js';") && sh.includes("${window.r40src?window.r40src.tag(o.code):''}</span>`;") && gp.includes("bm(id)+((window.parent.r40src&&window.parent.r40src.tag(id))||'')}</span>`;")
     && cd.includes("for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) addEventListener(k, srcClick, true);") && rd.includes("'seat.src': { why: 'not_wired'"), 'reason: r40_src_hooked');

@@ -794,7 +794,11 @@ k r40/r40-src.js "open(rw.dataset.r40srcrow, ROWBACK); return; }" "open(rw.datas
 # CK394 設定窗沒有「算力來源」那一格(S54;r40_src_panel_row_hooked)
 k r40/shell.js "r40src.row?r40src.row(o.code,panel)" "r40src.row?r40src.row(o.code)"
 # CK395 讀不到帳號時那一格寫空白、不寫「—」(r40_src_panel_row)
-k r40/r40-src.js "<em>算力來源</em><b>—</b></button>" "<em>算力來源</em><b></b></button>"
+k r40/r40-src.js $'<em>${esc(tr(\'算力來源\'))}</em><b>—</b></button>' $'<em>${esc(tr(\'算力來源\'))}</em><b></b></button>'
+# CK396 算力來源的英文表少一個鍵(R22;r40_r22_every_key / r40_src_four_lang)
+k r40/r40-src.js "'算力來源': 'Compute source'" "'算力來源 ': 'Compute source'"
+# CK397 算力來源不看 <html lang>,永遠繁中(R22;r40_src_four_lang)
+k r40/r40-src.js "return TR[l] ? l : TR[l.split('-')[0]] ? l.split('-')[0] : ''; };" "return ''; };"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
