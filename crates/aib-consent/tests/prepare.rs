@@ -398,3 +398,57 @@ fn the_copies_are_read_again_against_their_sha_before_the_run() {
     let ok = prepare(&aib_req(json!(NOW as i64)), &h.0, NOW).expect("ready");
     assert_eq!(ok.staged_bytes(), Ok(None));
 }
+
+/// 9ad07 12-16 C: the owner's page reads the sheet a request names before the finger: its name,
+/// sha256, bytes, lint and rehearsal, and nothing is written next to it (the pending folder holds
+/// the same names after; the temp folder is shared with the other tests running).
+#[test]
+fn a_sign_sheet_is_looked_at_without_a_copy() {
+    let h = Home::new("look");
+    let r = sign_req(&h, "SIGN-l.sh", CLEAN_SIGN);
+    let names = |d: &Path| -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(d)
+            .map(|r| {
+                r.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        v.sort();
+        v
+    };
+    let before = names(&h.p(".ez2-aib/pending"));
+    let l = aib_consent::prepare::look(&r, &h.0).expect("look");
+    assert_eq!(
+        before,
+        names(&h.p(".ez2-aib/pending")),
+        "reason: look_wrote"
+    );
+    assert_eq!(l.name, "SIGN-l.sh");
+    assert_eq!(l.sha256, sha256_hex(CLEAN_SIGN.as_bytes()));
+    assert_eq!(l.raw, CLEAN_SIGN.as_bytes());
+    assert_eq!(l.lint.as_ref().map(|x| &x["ok"]), Some(&json!(true)));
+    assert_eq!(
+        l.rehearsal,
+        Some(json!({"env": "ct-900", "receipt": "receipts/r1.json"}))
+    );
+    // a sheet with findings is still shown, with them
+    let r = sign_req(&h, "SIGN-m.sh", "#!/bin/bash\necho hi\n");
+    let l = aib_consent::prepare::look(&r, &h.0).expect("look findings");
+    assert_eq!(l.lint.as_ref().map(|x| &x["ok"]), Some(&json!(false)));
+    assert_eq!(l.rehearsal, None);
+    // another kind of request has no sheet
+    assert_eq!(
+        aib_consent::prepare::look(&aib_req(json!(NOW as i64)), &h.0).map(|l| l.name),
+        Err("not_sign")
+    );
+    // not UTF-8: the bytes, no lint
+    let p = h.p(".ez2-aib/pending/SIGN-n.sh");
+    fs::write(&p, b"#!/bin/bash\n\xff\n").expect("write");
+    let r = req(
+        json!({"v": 1, "t": NOW as i64, "argv": ["bash", p], "strong": true,
+                       "summary": "x"}),
+    );
+    let l = aib_consent::prepare::look(&r, &h.0).expect("look bytes");
+    assert_eq!(l.lint, None, "reason: lint_of_bytes");
+}

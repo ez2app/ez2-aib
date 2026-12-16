@@ -530,6 +530,14 @@ pub static SEAT_WATCH: Timer = Timer::resident(
     "only while a built-in page holds the event stream open: read each working seat's facts (session state, last output, status line, limit hit, receipt under way; aibd's own readings, no ssh) and push seat.watch for each that changed; the page counts the minutes itself (COUNCIL-r40-chat-next6 2 condition B, 18992 12-16)",
 );
 
+/// 9ad07 12-16 C: the requests waiting for the owner's finger, pushed to the owner's page.
+pub static CONSENT_WATCH: Timer = Timer::operation(
+    "consent.watch",
+    secs(crate::consent_pending::WATCH_EVERY_S),
+    secs(600),
+    "only while the owner's page holds the event stream open: list the approval queue's inbox and running folders (names only, no file read) and push consent.pending / consent.done for each request that began or stopped waiting for the finger, so the page does not ask every few seconds; begun again at 10 min while the page listens (9ad07 12-16, 18992)",
+);
+
 pub static SEAT_TICK: Timer = Timer::resident(
     "seat.tick",
     secs(60),
@@ -804,6 +812,7 @@ pub static ALL: &[&Timer] = &[
     &AGENTS_LOOK,
     &TURN_LIMIT_WAIT,
     &SEAT_WATCH,
+    &CONSENT_WATCH,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

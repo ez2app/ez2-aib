@@ -33,6 +33,7 @@ pub mod consent_agent;
 #[cfg(target_os = "macos")]
 pub mod consent_cap;
 pub mod consent_cards;
+pub mod consent_pending;
 #[cfg(target_os = "macos")]
 pub mod consent_run;
 // only consent_run issues tickets, and only on macOS (Windows issues none, f163c N r1)
@@ -214,6 +215,8 @@ pub mod preview;
 pub mod preview_swap;
 pub mod preview_tree;
 pub mod preview_up;
+pub mod project_seen;
+pub mod projects_api;
 pub mod provider_fetch;
 pub mod provider_login;
 pub mod quit;

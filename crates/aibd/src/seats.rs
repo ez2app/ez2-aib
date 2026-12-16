@@ -1932,6 +1932,10 @@ struct RawOpen {
     cabin: Option<String>,
     #[serde(default)]
     axis_id: Option<String>,
+    /// The project it is opened from (9ad07 12-16, 「選專案帶回 AI」): a project card's uid or an
+    /// AI Dev Flow project's id ([`crate::projects_api::known`]), kept as its `project_uid`.
+    #[serde(default)]
+    project_uid: Option<String>,
     /// The seat's working folder. Left out: a dedicated empty folder in aibd's own data
     /// directory, `<data>/seat-work/<seat id>/` (S89-live-workdir, 0eed7 autotest 0c976d68: a seat
     /// opened without a folder must not work wherever the CLI happened to be). A given folder
@@ -2196,6 +2200,15 @@ fn check_open(r: &RawOpen) -> Result<(), Refusal> {
     }
     if r.axis_id.as_deref().is_some_and(|a| !tag_ok(a)) {
         return Err(Refusal("axis_id", "axis_id must be 1-64 of a-z 0-9 -"));
+    }
+    if r.project_uid
+        .as_deref()
+        .is_some_and(|p| !crate::projects_api::uid_shape(p))
+    {
+        return Err(Refusal(
+            "project_uid",
+            "project_uid must be 1-128 of A-Z a-z 0-9 : _ . -",
+        ));
     }
     // the shape only: whether the folder is there is asked after a retry is answered
     // (043dd #759 L1: a folder renamed since the first answer must not turn a replay into a 400)
@@ -2549,7 +2562,7 @@ async fn open_detached(st: AppState, headers: HeaderMap, body: Body) -> Response
         Ok(r) => r,
         Err(_) => return Refusal(
             "body",
-            "body must be {persona_uid, provider, mode, cwd, model?, cabin?, axis_id?, new?, dry_run?, handoff?, mempack?}",
+            "body must be {persona_uid, provider, mode, cwd, model?, cabin?, axis_id?, project_uid?, new?, dry_run?, handoff?, mempack?}",
         )
         .into_response(),
     };
@@ -2633,6 +2646,9 @@ struct PageOpen {
     /// left out: the family's order.
     #[serde(default)]
     account_order: Option<Vec<String>>,
+    /// The project 開 AI started from (9ad07 12-16): a card's uid or a dev-flow project's id.
+    #[serde(default)]
+    project_uid: Option<String>,
     /// B3 slice 3: with `mode: "host"`, the managed host ids (`managed_host_list`) the seat may
     /// run on; each must be a test container this flow made. The owner's fingerprint names
     /// every one (its ticket comes back in `ticket`).
@@ -2941,6 +2957,7 @@ pub async fn page_open(
         model: req.model,
         cabin: None,
         axis_id: None,
+        project_uid: req.project_uid,
         cwd,
         new: false,
         dry_run: false,
@@ -3605,15 +3622,35 @@ async fn open_checked_inner(
         return Refusal("key_missing", "Idempotency-Key is required to open a seat")
             .into_response();
     }
+    // 9ad07 12-16: a project_uid names a project card or an AI Dev Flow project now
+    if let Some(p) = req.project_uid.clone() {
+        let home = crate::plugins_page::home_now();
+        let known = move || crate::projects_api::known(home.as_deref(), &p);
+        match tokio::task::spawn_blocking(known).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Refusal(
+                    "project_unknown",
+                    "project_uid names no project card and no AI Dev Flow project",
+                )
+                .into_response()
+            }
+            Err(_) => return internal(),
+        }
+    }
     // the key is bound to the whole request, cwd included
+    let mut bound = serde_json::json!({
+        "persona_uid": req.persona_uid, "provider": req.provider, "mode": req.mode,
+        "model": req.model, "cabin": req.cabin, "axis_id": req.axis_id, "cwd": req.cwd,
+    });
+    // only when given: a key used before project_uid was a field still answers its open
+    if let Some(p) = &req.project_uid {
+        bound["project_uid"] = serde_json::json!(p);
+    }
     let idem = key.map(|k| IdemKey {
         scope: OPEN_SCOPE.into(),
         key: k,
-        request: serde_json::json!({
-            "persona_uid": req.persona_uid, "provider": req.provider, "mode": req.mode,
-            "model": req.model, "cabin": req.cabin, "axis_id": req.axis_id, "cwd": req.cwd,
-        })
-        .to_string(),
+        request: bound.to_string(),
     });
     // a dry run is never a retry: it answers the plan even with a key used before (043dd #759 N1)
     if let Some(k) = idem.clone().filter(|_| !req.dry_run) {
@@ -3935,7 +3972,7 @@ async fn open_checked_inner(
         model_pinned: req.model.is_some(),
         // N-revive: the conversation's id, so a restart of aibd picks it up again (--resume)
         resume_id: argv.is_ok().then(|| session_uuid.clone()),
-        project_uid: None,
+        project_uid: req.project_uid.clone(),
         persona_uid: Some(card.uid.clone()),
         brain_route: req.brain_route.clone(),
         updated_at: now.clone(),
@@ -3958,6 +3995,9 @@ async fn open_checked_inner(
         "cabin": req.cabin,
         "axis_id": req.axis_id,
     });
+    if let Some(p) = &req.project_uid {
+        payload["project_uid"] = serde_json::json!(p);
+    }
     // 5d33a CHECKLIST-wave3 E4: a dgrs seat a page opened gets its own event, for Andy to
     // find later (a seat whose tools are not stopped, opened from a page)
     let page_dgrs = opened_by.clone().filter(|_| req.mode == "dgrs").map(|by| {
@@ -6109,6 +6149,7 @@ mod tests {
             model: None,
             cabin: None,
             axis_id: None,
+            project_uid: None,
             cwd: Some(cwd.into()),
             new: false,
             dry_run: false,

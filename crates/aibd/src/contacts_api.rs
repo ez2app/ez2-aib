@@ -81,6 +81,22 @@ pub struct ListQuery {
     all: Option<u8>,
 }
 
+/// Where a seat stands by one of its sessions: `running`, `queued`, or `None` (stopped).
+/// 9ad07 12-16 (Andy 「還有什麼沒修的全修」): a session that has ended (`ended_at` set) is
+/// stopped whatever its state says: a root that exited by itself reads `stop_unconfirmed` on
+/// macOS (a process of its coalition could not be read), and the seat showed as running.
+/// `stop_unconfirmed` without an end (none is written today) still counts as running.
+fn presence_now(state: &str, ended: bool) -> Option<&'static str> {
+    if ended {
+        return None;
+    }
+    match state {
+        "running" | "stop_unconfirmed" => Some("running"),
+        "pending" => Some("queued"),
+        _ => None,
+    }
+}
+
 /// Every seat this aibd has, as the list shows it (`presence` measured from the sessions).
 fn seat_facts(st: &AppState) -> Result<Vec<SeatFacts>, Fail> {
     let seats = st.store.seats().map_err(|_| Fail::Internal)?;
@@ -102,10 +118,8 @@ fn seat_facts(st: &AppState) -> Result<Vec<SeatFacts>, Fail> {
         let Some(seat) = s.seat_id.clone() else {
             continue;
         };
-        let presence = match s.state {
-            "running" | "stop_unconfirmed" => "running",
-            "pending" => "queued",
-            _ => continue,
+        let Some(presence) = presence_now(s.state, s.ended_at.is_some()) else {
+            continue;
         };
         let position = if presence == "queued" {
             st.sessions
@@ -378,5 +392,31 @@ pub async fn prefs_set(st: AppState, body: Value) -> Response {
         Ok(Ok(Err(r))) => refused(r),
         Ok(Err(e)) => book_error(&e),
         Err(_) => internal(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 9ad07 12-16: an ended session is stopped, `stop_unconfirmed` too; one not ended is
+    /// running or queued as before.
+    #[test]
+    fn an_ended_session_is_stopped_whatever_its_state() {
+        for (state, ended, want) in [
+            ("stop_unconfirmed", true, None),
+            ("running", true, None),
+            ("exited", true, None),
+            ("stop_unconfirmed", false, Some("running")),
+            ("running", false, Some("running")),
+            ("pending", false, Some("queued")),
+            ("exited", false, None),
+        ] {
+            assert_eq!(
+                presence_now(state, ended),
+                want,
+                "reason: presence_{state}_{ended}"
+            );
+        }
     }
 }

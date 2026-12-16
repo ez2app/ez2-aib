@@ -478,6 +478,65 @@ fn stage_shape_ok(st: &Value, pin: &str, dir: &Path) -> bool {
     }
 }
 
+/// A SIGN sheet a request names, as the owner's page shows it before the finger (9ad07 12-16 C:
+/// the finger window cannot hold a long sheet). Read only: the sheet is read once (`O_NOFOLLOW`,
+/// at most [`MAX_SIGN_BYTES`]), nothing is copied, staged or written, and the request is left
+/// where it is. The sha256 is of these bytes; the finger window hashes the bytes it copies when
+/// the request is decided, so a sheet changed in between reads another sha there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Look {
+    /// The file name of the sheet read (not of a link asked for).
+    pub name: String,
+    pub sha256: String,
+    /// The sheet's bytes.
+    pub raw: Vec<u8>,
+    /// What the lint says now, as the done record keeps it: `ok`, `findings` (the first
+    /// [`LINT_SHOW_MAX`]), `findings_more`, `acked`, `acked_more`, `acks`; `None` when the
+    /// sheet is not UTF-8 (the lint cannot read it).
+    pub lint: Option<Value>,
+    /// The sheet's rehearsal, both values whole (`env`, `receipt`), if it has one.
+    pub rehearsal: Option<Value>,
+}
+
+/// [`Look`] for `req`: `Err` says why there is no sheet to show (`not_sign`: another kind of
+/// request; `lint_ack_code`; `sign_unreadable`).
+pub fn look(req: &Map<String, Value>, home: &Path) -> Result<Look, &'static str> {
+    let argv_v = req.get("argv").cloned().unwrap_or(Value::Null);
+    let strong = req.get("strong") == Some(&Value::Bool(true));
+    if request::classify(&argv_v, strong, home) != Ok(Kind::SignScript) {
+        return Err("not_sign");
+    }
+    let acks =
+        request::lint_acks(req.get("lint_ack").unwrap_or(&Value::Null)).ok_or("lint_ack_code")?;
+    let path = argv_v[1]
+        .as_str()
+        .and_then(|a| request::expand_user(a, home))
+        .and_then(|p| fs::canonicalize(p).ok())
+        .ok_or("sign_unreadable")?;
+    let sign = sign_info(&path).ok_or("sign_unreadable")?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("sign_unreadable")?
+        .to_owned();
+    let lint = lint_bytes(&sign.raw, &name, &acks).ok();
+    let rehearsal = lint
+        .as_ref()
+        .and_then(|l| l.rehearsal.as_ref())
+        .map(|r| json!({"env": r.env, "receipt": r.receipt}));
+    let lint = lint.map(|l| {
+        json!({"ok": l.ok, "findings": l.findings, "findings_more": l.findings_more,
+               "acked": l.acked, "acked_more": l.acked_more, "acks": acks})
+    });
+    Ok(Look {
+        name,
+        sha256: sign.sha256,
+        raw: sign.raw,
+        lint,
+        rehearsal,
+    })
+}
+
 /// The checks of 1.x `decide` before Touch ID. `home` is the person's home, `now` unix
 /// seconds (1.x `time.time()`).
 pub fn prepare(req: &Map<String, Value>, home: &Path, now: f64) -> Result<Ready, Stop> {

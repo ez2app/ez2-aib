@@ -1092,7 +1092,15 @@ pub async fn tree(
             None => ("file", read_tree(&tree_source_in(&dir))?),
         };
         Ok::<_, TreeError>(t.map(|t| {
-            let picked = select(&t, q.root.as_deref(), q.depth, with_need);
+            let mut picked = select(&t, q.root.as_deref(), q.depth, with_need);
+            // 9ad07 12-16: the projects page; a store that cannot be read leaves the keys out
+            // (the page reads that as an older aibd), never the tree
+            if let (Some(v), Ok((seats, assigned))) =
+                (picked.as_mut(), crate::project_seen::read(&st.store))
+            {
+                let seen = crate::project_seen::seen(&t, &seats, &assigned);
+                crate::project_seen::add_to(v, &t, &seen);
+            }
             (
                 source,
                 t.get("asof").cloned().unwrap_or(Value::Null),
