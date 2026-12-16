@@ -69,9 +69,12 @@ mod unix {
         );
         assert!(out.contains("SECS k.sh 500->"), "said\n{out}");
         assert!(out.contains(" changed=1 measured=1"), "summary\n{out}");
+        // the table's lines go above the RUN line (the RUN line, its RED list and the REUSED note
+        // close the output; red.sh is red here, so a RED line follows the RUN line)
+        let at = |p: &str| out.lines().position(|l| l.starts_with(p));
         assert!(
-            out.lines().last().unwrap_or("").starts_with("RUN "),
-            "run_line_last\n{out}"
+            at("SECS-TSV ").is_some() && at("SECS-TSV ") < at("RUN "),
+            "secs_above_run\n{out}"
         );
 
         // the same tree again with the cache on: k.sh's bite comes from the ledger, so it says
