@@ -440,6 +440,8 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         }
     };
     board().set(&seat_id, now.clone(), &at);
+    // DESIGN-ai-rooms: the seat's room may move with its line
+    crate::rooms::board().wrote(&seat_id, crate::rooms::now_unix());
     let Ok(event_id) = crate::sessions::new_id("ev_") else {
         return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "no event id");
     };
@@ -491,9 +493,32 @@ pub fn view(seat_id: &str, n: &Now, user_page: bool) -> Value {
 /// A credential a user folder page got, or any credential while a user page serves `/`
 /// (unknown counts as one), reads it through [`view`]: lengths and hashes, not the words.
 pub async fn list(
-    State(_st): State<AppState>,
+    State(st): State<AppState>,
     axum::Extension(c): axum::Extension<crate::guard::Caller>,
+    q: Result<axum::extract::Query<NowQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
+    // DESIGN-ai-rooms 2.3: `?history=<UTC RFC 3339>` adds each seat's room moves after it; a
+    // parameter it does not take, or one that does not read, is a 400 (as events/stream)
+    let Ok(axum::extract::Query(q)) = q else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "now takes history (UTC RFC 3339) only",
+        );
+    };
+    let since = match q.history.as_deref() {
+        None => None,
+        Some(t) => match crate::revive::unix_of(t).filter(|_| t.ends_with('Z')) {
+            Some(u) => Some(u),
+            None => {
+                return refuse(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_request",
+                    "history is a UTC RFC 3339 time",
+                )
+            }
+        },
+    };
     let user_page = match c {
         crate::guard::Caller::Page(a) => {
             a.user_page
@@ -513,7 +538,28 @@ pub async fn list(
         .iter()
         .map(|(seat_id, h)| handoff_view(seat_id, h, user_page))
         .collect();
-    Json(json!({ "now": rows, "handoffs": handoffs })).into_response()
+    let now = crate::rooms::now_unix();
+    let messages = st.messages.clone();
+    let reviewers: std::collections::BTreeSet<String> = tokio::task::spawn_blocking(move || {
+        messages.reviewers_since(now - crate::rooms::HISTORY_S)
+    })
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_default()
+    .into_iter()
+    .filter_map(|m| m.strip_prefix("seat:").map(str::to_owned))
+    .collect();
+    let seats: std::collections::BTreeSet<String> = board().all().into_keys().collect();
+    let rooms = crate::rooms::board().rows(&seats, &reviewers, since, now);
+    Json(json!({ "now": rows, "handoffs": handoffs, "rooms": rooms })).into_response()
+}
+
+/// `GET /api/v1/now`'s query: nothing, or `history`.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NowQuery {
+    pub history: Option<String>,
 }
 
 #[cfg(test)]
