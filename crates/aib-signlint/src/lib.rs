@@ -547,6 +547,15 @@ impl Stmt {
 
 /// Split code at depth 0 (parens, braces) on `;`, `&`, newline-equivalents; keep `&&`/`||`/`|`.
 fn split_list(code: &str) -> Vec<String> {
+    split_list_arms(code)
+        .into_iter()
+        .map(|(s, _)| s)
+        .filter(|s| !s.trim().is_empty())
+        .collect()
+}
+
+/// `split_list`, keeping empty items, each with whether it ended a case arm (`;;`, `;&`, `;;&`).
+fn split_list_arms(code: &str) -> Vec<(String, bool)> {
     let chars: Vec<char> = code.chars().collect();
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -566,10 +575,14 @@ fn split_list(code: &str) -> Vec<String> {
         }
         let top = paren == 0 && brace == 0;
         if top && c == ';' {
-            if chars.get(i + 1) == Some(&';') {
+            let arm_end = matches!(chars.get(i + 1), Some(&';') | Some(&'&'));
+            if arm_end {
                 i += 1;
             }
-            out.push(std::mem::take(&mut cur));
+            if chars.get(i + 1) == Some(&'&') {
+                i += 1; // `;;&`
+            }
+            out.push((std::mem::take(&mut cur), arm_end));
         } else if top
             && c == '&'
             && chars.get(i + 1) != Some(&'&')
@@ -577,14 +590,73 @@ fn split_list(code: &str) -> Vec<String> {
             && chars.get(i + 1) != Some(&'>')
             && (i == 0 || chars[i - 1] != '>')
         {
-            out.push(std::mem::take(&mut cur));
+            out.push((std::mem::take(&mut cur), false));
         } else {
             cur.push(c);
         }
         i += 1;
     }
-    out.push(cur);
-    out.into_iter().filter(|s| !s.trim().is_empty()).collect()
+    out.push((cur, false));
+    out
+}
+
+/// Byte offset just past the word `in` of a `case WORD in` header, if `code` is one.
+fn case_in_end(code: &str) -> Option<usize> {
+    let mut words = Vec::new();
+    let mut start = None;
+    for (i, c) in code.char_indices().chain(std::iter::once((code.len(), ' '))) {
+        match (c.is_whitespace(), start) {
+            (true, Some(s)) => {
+                words.push((s, i));
+                start = None;
+            }
+            (false, None) => start = Some(i),
+            _ => {}
+        }
+    }
+    if words.first().map(|&(s, e)| plain_word(&code[s..e])) != Some("case".to_owned()) {
+        return None;
+    }
+    words
+        .iter()
+        .skip(2)
+        .find(|&&(s, e)| &code[s..e] == "in")
+        .map(|&(_, e)| e)
+}
+
+/// The case pattern at the start of `code[from..]` (`a|b)`, `(a|b)`, `''|*[!0-9]*)`) is
+/// replaced by one word bash would not run, so its `|` is not read as a pipe and its words
+/// are not read as commands (001c4 12-16: `safe|work) cls=self ;;` was S2 on `safe`).
+/// What follows the `)` is kept as written. No closing `)` at depth 0 = not a pattern.
+fn mask_case_pattern(code: &str, from: usize) -> String {
+    let lead = code[from..].len() - code[from..].trim_start().len();
+    let start = from + lead;
+    let mut depth = 0i32;
+    let mut close = None;
+    let mut esc = false;
+    for (k, c) in code[start..].char_indices() {
+        if esc {
+            esc = false;
+            continue;
+        }
+        match c {
+            '\\' => esc = true,
+            '(' if k == 0 => {}
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            ')' => {
+                close = Some(start + k);
+                break;
+            }
+            ';' | '&' | '<' | '>' | '\n' => break,
+            _ => {}
+        }
+    }
+    let Some(close) = close else {
+        return code.to_owned();
+    };
+    let rest_from = close + 1;
+    format!("{}_case_pattern_) {}", &code[..start], &code[rest_from..])
 }
 
 /// Split one list item into and-or elements and pipeline stages, at paren / brace depth 0.
@@ -782,25 +854,58 @@ fn stage_of(text: &str) -> Stage {
 
 fn stmts_of(lines: &[Logical]) -> Vec<Stmt> {
     let mut out = Vec::new();
+    // case … esac: after `case W in` and after each `;;`, the next item starts with a pattern
+    let mut case_depth = 0usize;
+    let mut want_pattern = false;
     for (lix, l) in lines.iter().enumerate() {
-        for item in split_list(&l.code) {
-            let (els, ops) = split_andor(&item);
-            let elems: Vec<Elem> = els
-                .iter()
-                .map(|st| Elem {
-                    stages: st.iter().map(|t| stage_of(t.as_str())).collect(),
-                })
-                .collect();
-            let head = item.split_whitespace().next().unwrap_or("").to_owned();
-            out.push(Stmt {
-                line: l.line,
-                lix,
-                raw: l.raw.clone(),
-                code: item,
-                elems,
-                ops,
-                head,
-            });
+        for (item, arm_end) in split_list_arms(&l.code) {
+            let first = plain_word(item.split_whitespace().next().unwrap_or(""));
+            // (code as written, code to split): a `case W in a) cmd` item is two statements,
+            // the header and the arm, so the arm's command is read like any other
+            let mut parts: Vec<(String, String)> = Vec::new();
+            if let Some(e) = case_in_end(&item) {
+                case_depth += 1;
+                want_pattern = true;
+                parts.push((item[..e].to_owned(), item[..e].to_owned()));
+                if !item[e..].trim().is_empty() {
+                    want_pattern = false;
+                    parts.push((item[e..].to_owned(), mask_case_pattern(&item, e)[e..].to_owned()));
+                }
+            } else if first == "esac" && case_depth > 0 {
+                case_depth -= 1;
+                want_pattern = false;
+                parts.push((item.clone(), item.clone()));
+            } else if want_pattern && case_depth > 0 && !item.trim().is_empty() {
+                want_pattern = false;
+                parts.push((item.clone(), mask_case_pattern(&item, 0)));
+            } else {
+                parts.push((item.clone(), item.clone()));
+            }
+            if arm_end && case_depth > 0 {
+                want_pattern = true;
+            }
+            for (code, split_this) in parts {
+                if code.trim().is_empty() {
+                    continue;
+                }
+                let (els, ops) = split_andor(&split_this);
+                let elems: Vec<Elem> = els
+                    .iter()
+                    .map(|st| Elem {
+                        stages: st.iter().map(|t| stage_of(t.as_str())).collect(),
+                    })
+                    .collect();
+                let head = code.split_whitespace().next().unwrap_or("").to_owned();
+                out.push(Stmt {
+                    line: l.line,
+                    lix,
+                    raw: l.raw.clone(),
+                    code,
+                    elems,
+                    ops,
+                    head,
+                });
+            }
         }
     }
     out
@@ -1137,8 +1242,15 @@ fn is_test_cmd(c: &str) -> bool {
     matches!(c, "[" | "[[" | "test")
 }
 
+/// A command substitution `$(…)` or `` `…` ``. Arithmetic `$((…))` runs no command and is not
+/// one (001c4 12-16: `n=$((n+1))` was read as `x=$(…)`); a `$(…)` inside it still is.
 fn has_subst(s: &str) -> bool {
-    s.contains("$(") || s.contains('`')
+    s.contains('`') || s.match_indices("$(").any(|(i, _)| !is_arith_open(s, i))
+}
+
+/// `$((` at byte `i` (the `$`) opens arithmetic.
+fn is_arith_open(s: &str, i: usize) -> bool {
+    s[i + 2..].starts_with('(')
 }
 
 fn uses_status(s: &Stmt) -> bool {
