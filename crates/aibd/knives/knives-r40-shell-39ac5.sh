@@ -474,8 +474,8 @@ k chat-boot.js 'L = L.filter((e) => e[0] < from);' 'L = L.slice();'
 k chat-boot.js 'if (!last || last[1] !== base) L.push(' 'if (false) L.push('
 # RS234 專案頁只列開發流程，不讀 GET /api/v1/projects(專案卡)(r40_project_date_wired 先咬;r40_all_projects_wired)
 k r40-data.js 'projects: allProjects(ap, pj, bd), people:' 'projects: projects(pj, bd), people:'
-# RS235 專案的最近不讀 last_open_at(r40_all_projects)
-k r40-data.js 'if (o > (r.o || 0)) { r.o = o; r.d = fmt(p.last_open_at); }' 'if (false) { r.o = o; r.d = fmt(p.last_open_at); }'
+# RS235 專案的最近又算 last_open_at(卡片檔改過、沒人開過的也排進最近的專案;aeb5c L1;r40_all_projects)
+k r40-data.js 'o = Math.max(0, ...E.map((x) => Date.parse(x.at) || 0))' $'o = Date.parse(p.last_open_at || \'\') || 0'
 # RS236 勾專案不帶回做過的 AI(seats_ever 不算;r40_projects_seats_ever_hist)
 k r40-data.js 'for (const [id, L] of TE || []) for (const x of L) E.push([id, x.seat, x.at]);' 'for (const [id, L] of TE || []) for (const x of L) break;'
 # RS237 開發流程外掛關著，上方「專案」整頁不見(r40_proj_tab_without_plugin)
@@ -483,7 +483,8 @@ k shell.js $'(p.id===\'proj\'||plOn(p))' 'plOn(p)'
 # RS238 開發流程外掛關著還列「AI 開發流程外掛」那一列(r40_flow_on)
 k r40-data.js 'flowOn: () => api._pj !== null,' 'flowOn: () => true,'
 # RS239 一次開好幾位停著的，同時送再啟動，後面的都「另一位正在再啟動」(r40_open_stopped_hooks)
-k r40-data.js 'const open = stopped ? (rsq = rsq.catch(() => {}).then(() => window.r40stop.go(FULL[a.seat]))).then(' 'const open = stopped ? window.r40stop.go(FULL[a.seat]).then('
+# 39ac5 12-16 重錨:改成 rsGo(送出去就換下一位;aeb5c L3)
+k r40-data.js 'const open = stopped ? rsGo(FULL[a.seat]).then(' 'const open = stopped ? window.r40stop.go(FULL[a.seat]).then('
 # RS240 新增專案沒建成，畫面上那一列還留著、也不說(r40_new_project_fail_said)
 k r40-data.js 'S.P = S.P.filter((x) => x !== p); S.ps.delete(p.id); draw();' 'draw();'
 # RS241 專案卡不寫只有代號的舊席(r40_proj_old_codes)
@@ -516,6 +517,12 @@ k r40-data.js '.concat((real.length ? real : L).map(' '.concat(real.map('
 k r40-data.js $'real = L.filter((m) => m.source !== \'alias\');' 'real = L;'
 # RS255 只有別名的一家第一項不是「預設」,新席每次都送 fable,蓋掉 aibd 的 default_models(r40_models_alias_only_listed)
 k r40-data.js $'(real.length ? [] : L.length ? [[\'\', \'\']] : [])' '[]'
+# RS256 開發流程專案的最近又拿看板最後一步的時間(不是 AI 開過;aeb5c L1;r40_all_projects)
+k r40-data.js $'r.o = o; r.d = o ? fmt(new Date(o).toISOString()) : \'\';' 'if (o > (r.o || 0)) { r.o = o; r.d = fmt(new Date(o).toISOString()); }'
+# RS257 一起開啟時下一位要等前一位開起來才送(後面幾位晚好幾秒才「啟動中」;aeb5c L3;r40_open_stopped_next_after_sent)
+k r40-data.js 'p = rsq.catch(() => {}).then(() => window.r40stop.go(id, sent));' 'p = rsq.catch(() => {}).then(() => window.r40stop.go(id));'
+# RS258 再啟動送出去了不通知(下一位只能等結果;aeb5c L3;r40_open_stopped_next_after_sent)
+k r40-stop.js $'if (typeof sent === \'function\') sent();' 'if (false) sent();'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

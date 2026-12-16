@@ -101,11 +101,12 @@
     const B = new Map(base.map((x) => [x.id, x])), out = [];
     for (const p of L) {
       if (!p || (p.uid == null && p.id == null)) continue;
-      const id = apId(p), E = everOf(p), o = Date.parse(p.last_open_at || '') || 0, b = B.get(id); B.delete(id);
+      // 最近(aeb5c L1,9ad07 12-16):只算 AI 真的開過的時間 = seats_ever 裡最新的 at。last_open_at(卡片檔的修改時間也會進去)、看板的最後一步都不算;沒人開過 = 0,排到「其他專案」照名字
+      const id = apId(p), E = everOf(p), o = Math.max(0, ...E.map((x) => Date.parse(x.at) || 0)), b = B.get(id); B.delete(id);
       const n = new Set(E.map((x) => x.seat || '@' + x.code)).size, old = [...new Set(E.filter((x) => !x.seat).map((x) => x.code))];
       const r = b ? { ...b } : { id, t: '', d: '', o: 0, k: '' }; r.uid = String(p.uid != null ? p.uid : p.id); // 從專案開 AI 時 seat_open 帶 project_uid(18992 062f19bbe)
       r.t = String(p.title || p.name || r.t || id);
-      if (o > (r.o || 0)) { r.o = o; r.d = fmt(p.last_open_at); } else if (r.d === DASH) r.d = '';
+      r.o = o; r.d = o ? fmt(new Date(o).toISOString()) : '';
       if (n && !(Number(r.k) >= n)) r.k = String(n); else if (r.k === DASH) r.k = '';
       if (old.length) r.oc = old.slice(0, 3).join('、') + (old.length > 3 ? ' 等 ' + old.length + ' 席' : '');
       out.push(r);
@@ -515,6 +516,8 @@
       const me = S;
       // 停著的舊席一位一位再啟動(39ac5 12-16 專案頁實走:一次勾三位停著的,r40stop 同時只做一位,後兩位回「另一位正在再啟動」):排成一串，前一位有結果才送下一位
       let rsq = Promise.resolve();
+      //   下一位不等前一位「開起來沒」(r40stop 送出後還要等 2+3+5 秒看結果),只等它送出去(go 的 sent;aeb5c L3:一起開啟後後面幾位晚好幾秒才「啟動中」)
+      const rsGo = (id) => { let p; rsq = new Promise((sent) => { p = rsq.catch(() => {}).then(() => window.r40stop.go(id, sent)); p.then(sent, sent); }); return p; };
       // 從專案開(AI 綁了專案 a.pj):新開的席帶 project_uid,開好後那一席就算做過這個專案(18992 062f19bbe;卡 proj:…、開發流程 = id)。舊 aibd 不帶
       const puOf = (pj) => (pj && api._ap ? (S.P.find((p) => p.id === pj) || {}).uid || '' : '');
       // 9ad07:不能因為 project_uid 開不成。400 project_uid(形狀錯)/ project_unknown(專案不在了)/ body(舊 aibd 不認這一欄)⇒ 拿掉再送一次，只是這一席不記在專案下
@@ -523,7 +526,7 @@
         // 選的是停著的舊席(含 stop_unconfirmed、ended_at 有值的):不能直接當開好了,走再啟動(r40-stop go,同一條本人驗證),照它真的結果寫
         const sx = a.seat !== 'new' && Array.isArray(a.s) ? a.s.find((x) => x.id === a.seat) : null;
         const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');
-        const open = stopped ? (rsq = rsq.catch(() => {}).then(() => window.r40stop.go(FULL[a.seat]))).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || '沒有再啟動' }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
+        const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw Object.assign(new Error('restart'), { code: (v && v.say) || '沒有再啟動' }); return { seat_id: FULL[a.seat], wait: v.kind === 'up' ? '' : v.say }; })
           : a.seat !== 'new' && FULL[a.seat] ? Promise.resolve({ seat_id: FULL[a.seat] })
           : openAct(Object.assign({ type: 'seat_open', provider: a.brand, mode: S.mode || 'safe', persona_uid: a.u, idem_key: 'r40-' + a.u + '-' + Date.now().toString(36) + i }, puOf(a.pj) ? { project_uid: puOf(a.pj) } : {}, a.model ? { model: a.model } : {}, a.brain ? { brain: a.brain } : {}, a.role ? { role: a.role } : {}));
         open.then((r) => {
