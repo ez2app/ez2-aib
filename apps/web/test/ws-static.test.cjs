@@ -18097,4 +18097,12 @@ lateChecks.push((async () => {
   const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
   ok(/\n\.qac \.qacb>a\{color:var\(--gold\);/.test(xc) && xc.includes(':root[data-theme=light] .qac .qacb>a,:root[data-theme=light] .qac.qa-link .qach{color:var(--gold-tx)}') && [D.panel, D.panel2, D.bg].every((b) => cr(D.gold, b) >= 4.5) && ['#ffffff', L.panel2, L.bg].every((b) => cr(L['gold-tx'], b) >= 4.5), 'reason: r45_qa_link_readable ' + [cr(D.gold, D.panel).toFixed(2), cr(L['gold-tx'], L.panel2).toFixed(2)].join('/')); } // 淺色 --panel 寫成 #fff(三碼),用 #ffffff 算
+// r45 N2(aeb5c VERIFY-r44-f4bd1cb375 f-06 / f-09):成品卡「複製路徑」等小鈕用佈景的底與字(深 / 淺兩邊字對底 ≥ 4.5:1),不留瀏覽器預設
+{ const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
+  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
+  const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
+  const rule = (xc.match(/\n\.qac \.qacb \.s\{([^}]*)\}/) || [])[1] || '', ar = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8');
+  ok(rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && rule.includes('border:1px solid var(--line2)') && ar.includes('<button type="button" class="s" data-artcopy=') && cr(D.text, D.panel2) >= 4.5 && cr(L.text, L.panel2) >= 4.5, 'reason: r45_art_copy_btn_themed ' + rule); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

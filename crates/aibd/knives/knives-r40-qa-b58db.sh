@@ -57,6 +57,10 @@ k r40/chat-boot.js "if (!A[c] || A[c].r === 'idle') A[c]" "if (true) A[c]"
 k r40/r40-extra.css ".qac .qacb>a{color:var(--gold);text-decoration:underline;" ".qac .qacb>a{text-decoration:underline;"
 # QA24 淺色的連結網址用淺金(對白底不夠;r45_qa_link_readable)
 k r40/r40-extra.css ":root[data-theme=light] .qac .qacb>a,:root[data-theme=light] .qac.qa-link .qach{color:var(--gold-tx)}" ""
+# QA25 小鈕的底寫死淺灰(深色淺字配淺底;aeb5c r44 N2 f-06;r45_art_copy_btn_themed)
+k r40/r40-extra.css "border-radius:6px;background:var(--panel2);color:var(--text);cursor:pointer}" "border-radius:6px;background:#efefef;color:var(--text);cursor:pointer}"
+# QA26 小鈕的字寫死白(淺色白字配淺底;f-09;r45_art_copy_btn_themed)
+k r40/r40-extra.css "border-radius:6px;background:var(--panel2);color:var(--text);cursor:pointer}" "border-radius:6px;background:var(--panel2);color:#fff;cursor:pointer}"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-qa-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-qa-b58db: 全咬"
