@@ -1102,6 +1102,8 @@ k r40/r40-brand.js "act('seat_input', { seat_id: n.resend.sid, text: n.resend.li
 k r40/r40-brand.js "typeof r.summary_line === 'string' && r.summary_line ?" "true ?"
 # CK557 讀不到交接單檔(handoff_unreadable_on_brand)只吐代號(r43_brand_stopped_says_stopped)
 k r40/r40-brand.js "    handoff_unreadable_on_brand: '新品牌" "    handoff_unreadable_x: '新品牌"
+# CK558 「升成受信任」又留在設定窗外面(r43 L2;r42_sp_buttons_simple)
+k r40/r40-seat.js "b.matches('[data-sendback],[data-rcpask],[data-trust]')" "b.matches('[data-sendback],[data-rcpask]')"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

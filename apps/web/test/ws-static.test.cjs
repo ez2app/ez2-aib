@@ -15435,9 +15435,9 @@ lateChecks.push((async () => {
   ok(JSON.stringify(a.acts[0]) === '["session_stop",{"session_id":"se1"}]' && JSON.stringify(b.acts[0]) === '["seat_restart",{"seat_id":"seat_41eda0123456789a","idem_key":"u1"}]', 'reason: r40_seat_power_act_shape ' + JSON.stringify([a.acts, b.acts]));
   ok(rd.includes("sw.src = 'r40-seat.js';") && sw.includes("${!s.canGo || busy ? 'disabled' : ''}>開啟本席") && sw.includes("${!s.canStop || busy ? 'disabled' : ''}>關閉本席"), 'reason: r40_seat_power_lit (static)');
   // Andy 12-17「按鈕太複雜了，把不必要的收掉」:換模型拿掉(上面 AI 模型那格就能換);交回本機原倉、跑收據收進「更多」;開啟 / 關閉只出用得到的那一顆
-  { const sel = { stop: '[data-stop]', restart: '[data-restart]', msw: '[data-msw]', sendback: '[data-sendback]', rcpask: '[data-rcpask]', perm: '[data-ptsa]', ho: '[data-hoclear]' };
+  { const sel = { stop: '[data-stop]', restart: '[data-restart]', msw: '[data-msw]', sendback: '[data-sendback]', rcpask: '[data-rcpask]', perm: '[data-ptsa]', ho: '[data-hoclear]', trust: '[data-trust]' };
     const mk2 = (run) => {
-      const src = ['msw', 'perm', 'sendback', 'rcpask', 'ho', run ? 'stop' : 'restart'];
+      const src = ['msw', 'perm', 'sendback', 'rcpask', 'ho', 'trust', run ? 'stop' : 'restart']; // trust:ws.js 標頭的「升成受信任」(r43 L2)
       const B = src.map((k) => ({ dataset: { [k]: k === 'stop' ? 'se1' : 'seat_41eda0123456789a' }, disabled: false, matches: (q) => q.split(',').includes(sel[k]), closest: () => null, k }));
       const kids = src.map((k, i) => ({ dataset: { spa: String(i) }, k, remove() { const j = kids.indexOf(this); if (j >= 0) kids.splice(j, 1); } })), moreKids = [];
       const spa = { html: '', querySelector: (q) => (q === '[data-r40pw]' ? null : q === '[data-r40more] .spa' && spa.html.includes('data-r40more') ? { append: (b) => moreKids.push(b.k) } : null), querySelectorAll: (q) => (q === '[data-spa]' ? kids.slice() : []), insertAdjacentHTML: (w, h) => { if (w === 'beforeend') spa.html += h; } };
@@ -15448,7 +15448,7 @@ lateChecks.push((async () => {
       ctx.window.r40seat.inject(); return { left: kids.map((x) => x.k), html: spa.html, more: moreKids.slice() };
     };
     const r1 = mk2(true), r2 = mk2(false);
-    ok(r1.left.join() === 'perm,ho' && r1.html.includes('data-r40pw="close"') && !r1.html.includes('data-r40pw="open"') && r1.html.includes('<summary class="s">更多</summary>') && r1.more.join() === 'sendback,rcpask'
+    ok(r1.left.join() === 'perm,ho' && r1.html.includes('data-r40pw="close"') && !r1.html.includes('data-r40pw="open"') && r1.html.includes('<summary class="s">更多</summary>') && r1.more.join() === 'sendback,rcpask,trust' && !r1.left.includes('trust') && r2.more.includes('trust')
       && r2.left.join() === 'perm,ho' && r2.html.includes('data-r40pw="open"') && !r2.html.includes('data-r40pw="close"'), 'reason: r42_sp_buttons_simple ' + JSON.stringify([r1, r2])); }
 })());
 // r41 設定窗「AI 模型」選了別的先問，確定才送 seat_model_set;取消不改;失敗不改(r40-model.js,39ac5 12-16;9ad07 r41 1)

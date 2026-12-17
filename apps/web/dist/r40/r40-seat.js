@@ -12,7 +12,7 @@
   const isStop = (b) => b.matches('[data-stop]') && !b.closest('.srcol');
   const isGo = (b) => b.matches('[data-restart]');
   const isMsw = (b) => b.matches('[data-msw]'); // ws.js 標頭的「換模型」
-  const isDev = (b) => b.matches('[data-sendback],[data-rcpask]'); // 交回本機原倉(新分支)、跑收據:開發用
+  const isDev = (b) => b.matches('[data-sendback],[data-rcpask],[data-trust]'); // 交回本機原倉(新分支)、跑收據:開發用;升成受信任(r43 L2,aeb5c VERIFY-r42-86911aa61f:外面多了第 5 顆)也收進「更多」
   // 這一席現在的樣子:讀對話框標頭的鈕(面板也是讀這些)
   function seatState() {
     const B = btns(), st = B.find(isStop), go = B.find(isGo);
