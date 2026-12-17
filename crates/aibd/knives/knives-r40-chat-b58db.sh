@@ -900,8 +900,8 @@ k r40/r40-acct.js "if (c === 'order_changed') delete ST.ord[pv];" "if (c === 'x'
 k r40/r40-acct.js 'b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (' 'b>$${c.cap.toFixed(2)} / $${c.spent.toFixed(2)} ('
 # CK437 acct_key_cap 送錯帳號代號(r42_acct_cap_send)
 k r40/r40-acct.js "const body = { id: r.mv.id }; if (v !== undefined)" "const body = { id: r.mv.pv }; if (v !== undefined)"
-# CK438 舊 aibd 沒有 acct_key_cap 也出「設額度」(r42_acct_old_aibd_no_order_cap)
-k r40/r40-acct.js "const capOk = (r) => has('acct_key_cap') && r.cap;" "const capOk = (r) => r.cap;"
+# CK438 舊 aibd 沒有 acct_key_cap 也出「設額度」(r42_acct_old_aibd_no_order_cap;r43 錨點跟著 capOk 多核 r40owner)
+k r40/r40-acct.js "const capOk = (r) => has('acct_key_cap') && r.cap && !!window.r40owner;" "const capOk = (r) => r.cap && !!window.r40owner;"
 # CK439 新加的字不跟 <html lang>(r42_acct_four_lang)
 k r40/r40-acct.js "return l.startsWith('en') ? 1 :" "return l.startsWith('xx') ? 1 :"
 # CK440 別處加 / 刪帳號後還留著舊的沒存順序(r42_acct_order_drop_on_change)
@@ -1052,10 +1052,60 @@ k r40/shell.js "s?(qd(s)?'排隊中':s.on?" "s?(false?'排隊中':s.on?"
 k r40/shell.js "qd(x)?'排隊中':x.on?'使用中'" "false?'排隊中':x.on?'使用中'"
 # CK551 「· 排隊 n」不在翻譯表(en / ja / ko 留中文;r42_rooms_queued_lang)
 k r40/r40-i18n.js "['· 排隊 {n}', [" "['· 排隊候 {n}', ["
+# CK524 舊 aibd(沒有 seat_brand_set)也送、或在頁面上假裝換了(r42_brand_old_aibd_no_switch)
+k r40/r40-brand.js "if (!can() || !window.r40owner) return say(" "if (!window.r40owner) return say("
+# CK525 換品牌不走本人驗證(改走一般 act;r42_brand_switch_owner_check)
+k r40/r40-brand.js "const r = await window.r40owner.act('seat_brand_set', { seat_id: sid, brand: b }," "const r = await Promise.resolve('seat_brand_set', { seat_id: sid, brand: b },"
+# CK526 被拒照樣把畫面改成新品牌(r42_brand_refused_unchanged)
+k r40/r40-brand.js "const c = codeOf(e), O = window.r40owner," "o.c.brand = b; const c = codeOf(e), O = window.r40owner,"
+# CK527 被拒沒寫「沒有改動」(r42_brand_refused_unchanged)
+k r40/r40-brand.js "tr('沒有改動:{w}', { w: (NOT[c] && tr(NOT[c]))" "tr('{w}', { w: (NOT[c] && tr(NOT[c]))"
+# CK528 設定窗沒有 AI 品牌那格(shell.js 是產生的檔，先紅在 r40_regen_equals_dist;r42_brand_row_hooked 也守)
+k r40/shell.js $'${[\'brand\',\'model\',\'brain\',\'role\'].map(f=>fd(c,f))' $'${[\'model\',\'brain\',\'role\'].map(f=>fd(c,f))'
+# CK516 花錢上限改走 ST.act(放寬不會叫本人確認窗;r43 Andy「照建議」/ afb95;r42_acct_cap_send)
+k r40/r40-acct.js "try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm }), more);" "try { const x = await ST.act(Object.assign({ type: 'acct_key_cap' }, body));"
+# CK517 反方向：收緊(aibd 200 loosen:false)也當成沒確認、不存(r43_cap_tighten_saves)
+k r40/r40-acct.js "if (x && x.done === false) throw Object.assign(new Error('owner_check_pending')" "if (x && x.loosen !== true) throw Object.assign(new Error('owner_check_pending')"
+# CK518 被拒沒寫「沒有改動」(r43_cap_refused_says_unchanged)
+k r40/r40-acct.js "capNo: ['沒有改動，額度沒存:{w}'," "capNo: ['額度沒存:{w}',"
+# CK519 確認窗的改前 / 改後寫反(r43_cap_loosen_shows_before_after)
+k r40/r40-acct.js "[[w('capBefore'), money(f && f.before)], [w('capAfter'), money(f && f.after)]]" "[[w('capBefore'), money(f && f.after)], [w('capAfter'), money(f && f.before)]]"
+# CK520 沒有 r40owner 也給「設額度」(會繞過本人確認;r43_cap_no_owner_no_button)
+k r40/r40-acct.js "const capOk = (r) => has('acct_key_cap') && r.cap && !!window.r40owner;" "const capOk = (r) => has('acct_key_cap') && r.cap;"
+# CK538 body 多送 aibd 不收的欄位(18992 定案:多一個就 400 bad_seat_brand;r42_brand_switch_owner_check)
+k r40/r40-brand.js "{ seat_id: sid, brand: b }, tr('把 {n}" "{ seat_id: sid, brand: b, idem_key: 'x' }, tr('把 {n}"
+# CK539 aibd 回 done:false 也當成換好了(r43_brand_final_shape)
+k r40/r40-brand.js "if (!r || r.done === false) throw" "if (!r) throw"
+# CK540 交接摘要是 aibd 整理的，沒寫明(r43_brand_final_shape)
+k r40/r40-brand.js "r.handoff === 'aibd_summary' ? tr(" "false ? tr("
+# CK541 只認 acts 清單，不認 capabilities.seat_brand_set:true(r43_brand_final_shape)
+k r40/r40-brand.js "(C.seat_brand_set === true ||" "(false ||"
+# CK542 換之後才失敗(brand_start_failed)把 back 讀反(back:false 也說回到原本的;r43_brand_stopped_says_stopped)
+k r40/r40-brand.js "(bd.back === true ? FULL.bsf_back : FULL.bsf_stopped)" "(bd.back !== false ? FULL.bsf_back : FULL.bsf_stopped)"
+# CK552 先停了席才失敗的又寫成「沒有改動」(那一位其實停著;r43_brand_stopped_says_stopped)
+k r40/r40-brand.js "text: f ? tr(f) : tr('沒有改動:{w}'" "text: false ? tr(f) : tr('沒有改動:{w}'"
+# CK553 停不確定(stop_unconfirmed)沒叫人看停止卡(r43_brand_stopped_says_stopped)
+k r40/r40-brand.js "    stop_unconfirmed: '沒有換品牌;這一位可能停著，看它的停止卡'," "    stop_unconfirmed_x: '沒有換品牌;這一位可能停著，看它的停止卡',"
+# CK543 名稱太長驗證窗寫不下，沒說先改短名稱(18992 定案;r43_cap_refused_says_unchanged)
+k r40/r40-acct.js "window_text_too_long: ['名稱太長，驗證窗寫不下;先把名稱改短再放寬'" "window_text_too_long: ['驗證窗放不下'"
+# CK544 驗證窗沒確認(owner_check_not_approved)只吐代號(r43_cap_refused_says_unchanged)
+k r40/r40-acct.js "    owner_check_not_approved: ['驗證窗沒有確認'," "    owner_check_not_approved_x: ['驗證窗沒有確認',"
 # CK536 小尺寸自訂格右邊留白又被蓋回 8px,格名壓到 ⠿(r43_slot_grip_small_clickable)
 k r40/r40-extra.css ".rm.z-s .rmcu{padding-right:26px}" ".rm.z-s .rmcu{}"
 # CK537 ⠿ 沒疊在格名上面，點到的是格名
 k r40/r40-extra.css ".rm .rmcu .rmh{position:absolute;z-index:1;" ".rm .rmcu .rmh{position:absolute;"
+# CK554 首句沒打進去也不給重送(afb95 r2 L1;r43_brand_resend_first_line)
+k r40/r40-brand.js "const rs = r.first_line === false &&" "const rs = false &&"
+# CK555 重送首句沒用 seat_input 送那一行(r43_brand_resend_first_line)
+k r40/r40-brand.js "act('seat_input', { seat_id: n.resend.sid, text: n.resend.line }" "act('seat_input', { seat_id: n.resend.sid, text: '' }"
+# CK556 沒有 summary_line 也出重送鈕(r43_brand_resend_first_line)
+k r40/r40-brand.js "typeof r.summary_line === 'string' && r.summary_line ?" "true ?"
+# CK557 讀不到交接單檔(handoff_unreadable_on_brand)只吐代號(r43_brand_stopped_says_stopped)
+k r40/r40-brand.js "    handoff_unreadable_on_brand: '新品牌" "    handoff_unreadable_x: '新品牌"
+# CK558 「升成受信任」又留在設定窗外面(r43 L2;r42_sp_buttons_simple)
+k r40/r40-seat.js "b.matches('[data-sendback],[data-rcpask],[data-trust]')" "b.matches('[data-sendback],[data-rcpask]')"
+# CK559 右上「使用中,不倒數」不在翻譯表(r43 N1;r43_lock_active_lang)
+k r40/r40-i18n.js "    '使用中,不倒數': [" "    '使用中，不倒數': ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

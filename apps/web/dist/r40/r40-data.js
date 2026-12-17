@@ -9,6 +9,7 @@
   // 畫面四語(r40-i18n.js,39ac5 12-17 r41):照 <html lang> 換表裡看得到的字;產生出來的檔不動
   try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); } catch (e) { /* 測試的假 document 沒有 createElement */ }
   const R40_TODO = { // R22:整塊不給人看(開發用的備註;只有 not_built 的 say 會給人看,那一句在 TR 裡)
+    'seat.brand_set': { why: 'not_wired', say: '席位設定窗「AI 品牌」換別家:要 aibd 的 seat_brand_set(本人驗證、同一席重開 + 交接摘要;18992 q_69a55fc2,b58db 12-17)' },
     'tk.hourly': { why: 'not_wired', say: '席位「數據與設定」底下的 Token 消耗曲線:要 aibd 給每小時用量(capabilities.seat_usage_hourly,GET /api/v1/seats/<id>/usage?by=hour;b58db 12-17 請 18992);舊 aibd 寫「—」' },
     'chat.agree': { why: 'not_wired', say: '對話裡的「認同」:要 aibd 的 thread_react 收 emoji "agree"(capabilities.thread_react 有 agree;18992 5ffa100f23);舊 aibd 灰掉' },
     'proj.date': { why: 'not_wired', say: '專案的最後日期(這版 AIB 沒有開發流程看板)' },
@@ -343,6 +344,10 @@
     const mo = document.createElement('script');
     mo.src = 'r40-model.js';
     document.body.append(mo);
+    // 設定窗「AI 品牌」:換別家要本人驗證(r40-brand.js,b58db 12-17 Andy;aibd 沒有 seat_brand_set 就寫不能換、不送)
+    const bd = document.createElement('script');
+    bd.src = 'r40-brand.js';
+    document.body.append(bd);
     // 左欄「停著的 AI」與再啟動(r40-stop.js,39ac5 12-16 Andy 急件:換版後席都停了,新畫面找不到、開不回來;也用上面的本人驗證)
     const st = document.createElement('script');
     st.src = 'r40-stop.js';

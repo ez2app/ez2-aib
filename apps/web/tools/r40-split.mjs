@@ -285,6 +285,8 @@ js = once(js, "${!cf&&catNm('p:'+p.id)?", "${p.oc?' · 舊席 '+esc(p.oc):''}${!
 js = once(js, "MODELS[b][0][1]:'沒有版號紀錄'):(MODELS[b]?.find", "MODELS[b][0][1]:(window.r40data&&r40data.dfltName?r40data.dfltName(b):'沒有版號紀錄')):(MODELS[b]?.find", 'S44');
 // S45 S46 S47(39ac5 12-16,9ad07 r41 1):開著的席在設定窗選了別的模型 ⇒ 交給 r40-model.js 先問再換(seat_model_set);拿掉「沿用原本的 · 沒有版號紀錄」,沒指定模型的席照寫它現在用的(預設(…))
 js = once(js, "function choose(v){const p=PK,put=", "function choose(v){if(PK&&PK.f==='model'&&PK.u[0]==='+'&&window.r40model&&r40model.differs(PK.u,v)){const u=PK.u;closePick();r40model.ask(u,v);return}const p=PK,put=", 'S45');
+// S45b(b58db 12-17):開著的席在設定窗選了別的品牌 ⇒ 一律交給 r40-brand.js(本人驗證才換);沒載到 r40-brand 也不在頁面上假裝換了
+js = once(js, "function choose(v){if(PK&&PK.f==='model'", "function choose(v){if(PK&&PK.f==='brand'&&PK.u[0]==='+'){const u=PK.u;closePick();if(window.r40brand)r40brand.ask(u,v);return}if(PK&&PK.f==='model'", 'S45b');
 js = once(js, "[...(s&&s.ai===b&&!s.m?[[b+':','沿用原本的','沒有版號紀錄']]:[]),...MODELS[b]", "[...(s&&s.ai===b&&!s.m&&!MODELS[b].some(x=>x[0]==='')?[[b+':',modelName(b,''),'現在用的']]:[]),...MODELS[b]", 'S46');
 js = once(js, "...(a.model?[]:[['','沿用原本的(沒有版號紀錄)']])", "...(a.model||(MODELS[a.brand]||[]).some(x=>x[0]==='')?[]:[['',modelName(a.brand,'')]])", 'S47');
 // S48(39ac5 12-16 r41 1):席記的模型不在選單上(記 claude-opus-5-5,選單是別名)⇒ 照版本目錄寫「Opus 5.5(claude-opus-5-5)」,不印原碼
@@ -301,6 +303,8 @@ js = once(js, "const lgKeep=()=>{try{localStorage.setItem('aib.r40.lang',JSON.st
 js = once(js, "const lgSet=()=>{lgKeep();draw();lgSend()},lgSend=()=>CW?.f.contentWindow?.postMessage({lg:lgCur()},location.origin);", "const lgHtml=()=>{const c=String(lgCur()[0]);document.documentElement.lang=/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(c)?c:'zh-TW'},lgSet=()=>{lgKeep();lgHtml();draw();lgSend()},lgSend=()=>CW?.f.contentWindow?.postMessage({lg:lgCur()},location.origin);lgHtml();", 'S53');
 // S54(b58db,合併時由 S52 改名 S54:39ac5 語系已用 S52/S53 12-17,9ad07 r41 空檔第 2 項):連點兩下頭像的設定窗,設定區加「算力來源」一格(r40-src.js row();點了開跟頭像左下小標同一個選來源的窗 ⇒ 同一支 act、同一個指紋規則;關掉回到設定窗)。r40-src 沒載好就不畫
 js = once(js, "${['model','brain','role'].map(f=>fd(c,f)).join('')}</div>", "${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src&&r40src.row?r40src.row(o.code,panel):''}</div>", 'S54');
+// S54b(b58db 12-17,Andy「AI 模型上方，應該要有個 AI 品牌…切換後要生物辨識」):設定窗多一格 AI 品牌，在模型上面
+js = once(js, "${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src", "${['brand','model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src", 'S54b');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">
