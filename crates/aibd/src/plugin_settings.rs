@@ -16,6 +16,10 @@
 //!   only the values set are kept; a broken file answers 503 `store_unreadable` and is never
 //!   overwritten; a key the table no longer has is kept and not answered.
 //! - **Every write names the revision it read**; another is 409 `revision_conflict`. One lock.
+//! - `aib-host` here is the host cards' display only. Its low-disk limits (`low_free_gb`,
+//!   `on_low`) stay in [`crate::host_limits`]' own file (`<home>/state/aib-plugin/data/aib-host/
+//!   settings.json`): `auto_clean` asks the owner's fingerprint, which no field here does, so the
+//!   two share no file and no key.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -37,7 +37,7 @@ sc '        if d.idem_seen.iter().any(|x| x == k) {' '        if d.idem_seen.ite
 # SC13 a merged file is merged again (reason: backup_not_once)
 sc '    if d.v >= SHAPE {' '    if d.v > SHAPE {' an_older_file_is_merged_once_after_a_backup
 # SC14 the backup is not the file (reason: backup_not_the_file)
-sc '    crate::platform::write_private_file(&backup, &bytes).map_err(|_| not_backed_up())?;' '    crate::platform::write_private_file(&backup, &bytes[..bytes.len() / 2]).map_err(|_| not_backed_up())?;' an_older_file_is_merged_once_after_a_backup
+sc '    crate::fs_plain::write_new(&backup, &bytes).map_err(|_| not_backed_up())?;' '    crate::fs_plain::write_new(&backup, &bytes[..bytes.len() / 2]).map_err(|_| not_backed_up())?;' an_older_file_is_merged_once_after_a_backup
 # SC15 merging drops the counts (reason: merged_twice)
 sc '            Some(o) => o.count += h.count.max(1),' '            Some(o) => o.count += h.count.max(1) * 0,' an_older_file_is_merged_once_after_a_backup
 # SC16 a read on a new folder writes a file (reason: read_wrote_file)
@@ -67,4 +67,12 @@ sc '        Ok(_) => return Err(KEY_WRONG_LENGTH),' '        Ok(_) => {}' \
 sc '        Ok(k) if k.len() != 32 => json!({"on": false, "why": KEY_WRONG_LENGTH}),' \
    '        Ok(k) if k.len() != 32 && k.is_empty() => json!({"on": false, "why": KEY_WRONG_LENGTH}),' \
    a_key_of_the_wrong_length_is_said_and_kept
+# SC25 (afb95 REVIEW-r45-18992-top M1) clearing follows a linked backup folder
+sc '        _ if !crate::fs_plain::is_plain_dir(&folder) => return "not_cleared",' \
+   '        _ if !crate::fs_plain::is_plain_dir(&folder) && false => return "not_cleared",' \
+   a_linked_backup_folder_is_never_followed
+# SC26 (M1) a merge writes its backup through a linked folder
+sc '    let folder = crate::fs_plain::dir_in(dir, BACKUP_DIR).map_err(|_| not_backed_up())?;' \
+   '    let folder = { std::fs::create_dir_all(dir.join(BACKUP_DIR)).map_err(|_| not_backed_up())?; dir.join(BACKUP_DIR) };' \
+   a_linked_backup_folder_is_never_followed
 echo "knives-sent-count: 全咬"

@@ -1,6 +1,9 @@
 //! 「AIB 主機」's space limit (DRAFT-aib-plugin-spec-v1 r3 §8; 9ad07 12-15 ④): the plugin's own
 //! settings `low_free_gb` (5–500, default 25) and `on_low` (`warn` | `no_compile` | `auto_clean`,
 //! default `warn`), kept in the plugin's settings file (spec r3 §3.1, [`settings_file`]).
+//! - Apart from the host cards' display settings (`plugin_settings` table `aib-host`, in
+//!   `<data>/plugin-settings/aib-host/settings.json`): those are page-only and never ask the
+//!   owner; these limits can ask the owner's fingerprint, so they share no file and no key.
 //!
 //! - `act host_limits_get {}`: the limit now, with its range and choices.
 //! - `act host_limits_set {low_free_gb?, on_low?, ticket?}`: the built-in page in this pairing

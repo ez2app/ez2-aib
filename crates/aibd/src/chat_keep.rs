@@ -362,8 +362,16 @@ pub fn say_off_once() -> bool {
 /// backups of older files go too. `cleared`, `none` (there was none) or `not_cleared` (one is
 /// left: the answer says so). Plain files only; a link is removed as a link, never followed.
 fn clear_backups(dir: &Path) -> &'static str {
-    let Ok(rd) = std::fs::read_dir(dir.join(BACKUP_DIR)) else {
-        return "none";
+    let folder = dir.join(BACKUP_DIR);
+    match std::fs::symlink_metadata(&folder) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return "none",
+        // afb95 REVIEW-r45-18992-top M1: a link (or anything but a plain folder) is never
+        // followed: nothing elsewhere is deleted, and the answer says the backup is left
+        _ if !crate::fs_plain::is_plain_dir(&folder) => return "not_cleared",
+        _ => {}
+    }
+    let Ok(rd) = std::fs::read_dir(&folder) else {
+        return "not_cleared";
     };
     let (mut seen, mut left) = (0, 0);
     for e in rd {
@@ -410,15 +418,14 @@ fn load_merged(dir: &Path) -> Result<Doc, Refused> {
         return Ok(d);
     }
     let stamp = now().replace([':', '-', '.'], "");
-    let backup = dir.join(BACKUP_DIR).join(format!("{FILE}-{stamp}"));
     let bytes = std::fs::read(path(dir)).map_err(|_| Refused(500, "internal", "not read"))?;
     let not_backed_up = || Refused(500, "internal", "the backup was not written");
-    // never over another backup (two merges in one second: the second is refused)
-    if backup.exists() {
-        return Err(not_backed_up());
-    }
-    std::fs::create_dir_all(dir.join(BACKUP_DIR)).map_err(|_| not_backed_up())?;
-    crate::platform::write_private_file(&backup, &bytes).map_err(|_| not_backed_up())?;
+    // afb95 REVIEW-r45-18992-top M1: the backup folder a plain folder, made here, never through
+    // a link; the file a new one, never over another backup (two merges in one second: the
+    // second is refused)
+    let folder = crate::fs_plain::dir_in(dir, BACKUP_DIR).map_err(|_| not_backed_up())?;
+    let backup = folder.join(format!("{FILE}-{stamp}"));
+    crate::fs_plain::write_new(&backup, &bytes).map_err(|_| not_backed_up())?;
     merge_old(&mut d);
     save(dir, &d)?;
     Ok(d)
@@ -2048,6 +2055,45 @@ mod tests {
         )
         .unwrap();
         assert_eq!(again["backup"], "none");
+    }
+
+    /// afb95 REVIEW-r45-18992-top M1: a backup folder that is a link is never followed: clearing
+    /// deletes nothing where it points (and says not_cleared), a merge writes nothing there.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_backup_folder_is_never_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("data");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("keep.txt"), "not the backup's").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, d.join(BACKUP_DIR)).unwrap();
+        let old = json!({"version": 1, "next_n": 1, "history": [
+            {"n": 1, "text": "舊的一句", "at": "2026-12-17T01:00:01Z"}],
+            "favorites": [], "cats": []});
+        std::fs::write(d.join(FILE), serde_json::to_vec(&old).unwrap()).unwrap();
+        let there = |p: &Path| std::fs::read_dir(p).unwrap().count();
+        assert!(
+            a(&d, HISTORY_LIST, json!({"type": HISTORY_LIST})).is_err(),
+            "reason: merged_without_backup"
+        );
+        assert_eq!(there(&elsewhere), 1, "reason: backup_written_through_link");
+        std::fs::remove_file(d.join(FILE)).unwrap();
+        let r = a(
+            &d,
+            HISTORY_DELETE,
+            json!({"type": HISTORY_DELETE, "all": true}),
+        )
+        .unwrap();
+        assert_eq!(
+            r["backup"], "not_cleared",
+            "reason: linked_backup_said_cleared"
+        );
+        assert!(
+            elsewhere.join("keep.txt").exists(),
+            "reason: clear_followed_link"
+        );
     }
 
     /// afb95 L2, 9ad07 12-17: a key file of the wrong length stops counting by hash, says so
