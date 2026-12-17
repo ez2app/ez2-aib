@@ -14311,12 +14311,12 @@ lateChecks.push((async () => {
         ok(rd.includes("const stopped = !!(sx && !sx.on && !sx.old && FULL[a.seat] && window.r40stop && typeof window.r40stop.go === 'function');")
           && rd.includes("const open = stopped ? rsGo(FULL[a.seat]).then((v) => { if (!v || v.kind === 'fail') throw") && rd.includes('let rsq = Promise.resolve();') && rd.includes("if (r.wait) notify(tr('{n} 已送出再啟動', { n: o.n }), r.wait, k); else notify(tr('{n} 開好了', { n: o.n }), tr('可以開始派工'), k);"), 'reason: r40_open_stopped_hooks');
         // aeb5c L3:一起開啟好幾位停著的，下一位等前一位「送出去」就送，不等它開起來(實跑 rsGo;r40stop.go 的 sent 在送出後叫)
-        lateChecks.push((async () => { const i = rd.indexOf('const rsGo = '), src = rd.slice(i, rd.indexOf('\n', i)), log = [], t0 = Date.now();
-          const window = { r40stop: { go: (id, sent) => new Promise((ok) => { log.push(id + '@' + Math.round((Date.now() - t0) / 10)); setTimeout(() => { if (sent) sent(); }, 20); setTimeout(() => ok({ kind: 'up', id }), 300); }) } };
+        lateChecks.push((async () => { const i = rd.indexOf('const rsGo = '), src = rd.slice(i, rd.indexOf('\n', i)), log = []; let late = 0;
+          // 三位都送出去了才算開起來;等到 3 秒還沒有三位 = 有人在等前一位開起來(不比真的時間,機器忙也一樣)
+          const window = { r40stop: { go: (id, sent) => new Promise((ok) => { log.push(id); setTimeout(() => { if (sent) sent(); }, 20); let n = 0; const up = () => { if (log.length === 3) ok({ kind: 'up', id }); else if (++n > 300) { late++; ok({ kind: 'up', id }); } else setTimeout(up, 10); }; up(); }) } };
           const rsGo = new Function('window', 'let rsq = Promise.resolve();' + src + '\nreturn rsGo;')(window);
           const R = await Promise.all(['a', 'b', 'c'].map((x) => rsGo(x)));
-          const at = log.map((x) => Number(x.split('@')[1]));
-          ok(i > 0 && R.map((v) => v.id).join('') === 'abc' && log.map((x) => x[0]).join('') === 'abc' && at[2] < 20 && r('r40-stop.js').includes("async function go(id, sent) {") && r('r40-stop.js').includes("if (typeof sent === 'function') sent();"), 'reason: r40_open_stopped_next_after_sent ' + log.join(' ')); })());
+          ok(i > 0 && R.map((v) => v.id).join('') === 'abc' && log.join('') === 'abc' && late === 0 && r('r40-stop.js').includes("async function go(id, sent) {") && r('r40-stop.js').includes("if (typeof sent === 'function') sent();"), 'reason: r40_open_stopped_next_after_sent ' + log.join(' ') + ' late ' + late); })());
         const mk = (after) => { let n = 0; const SE = [{ seat_id: 'seat_aaaaa1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_bbbbb1', state: 'open', persona: { uid: 'u1' } }];
           const ss = () => (n ? after : [{ id: 's0', seat_id: 'seat_aaaaa1', state: 'stop_unconfirmed', started_at: '2026-12-16T02:00:00Z', ended_at: '2026-12-16T02:00:01Z', exit_code: 1 }, { id: 's9', seat_id: 'seat_bbbbb1', state: 'running', started_at: '2026-12-16T01:00:00Z', ended_at: null }]);
           const sb = { sessionStorage: { getItem: () => 't' }, setTimeout: (fn) => fn(), Promise, Date, JSON, Object, String, Array, Set, Number, encodeURIComponent,
@@ -17354,11 +17354,11 @@ lateChecks.push((async () => {
   { const bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8'), sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8');
     const run = async (codes) => { const els = [{ dataset: { r40bdg: 'ab12c' }, innerHTML: '', hidden: true }], timers = [], seen = [];
       const doc = { hidden: false, documentElement: { lang: 'zh-TW' }, head: { append: () => {} }, createElement: () => ({}), addEventListener: () => {}, querySelector: () => null, querySelectorAll: (q) => (q === '[data-r40bdg]' ? els : []) };
-      const bx = { document: doc, sessionStorage: { getItem: () => 'T' }, Map, Set, Promise, String, Array, Object, Date, Math, JSON, Error, performance: { now: () => 0 }, setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout: () => {}, AbortController: function () { this.signal = { aborted: false }; this.abort = () => {}; },
+      const bx = { document: doc, sessionStorage: { getItem: () => 'T' }, Map, Set, Promise, String, Array, Object, Date: { now: () => 1e12 + 1234 }, Math, JSON, Error, performance: { now: () => 0 }, setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout: () => {}, AbortController: function () { this.signal = { aborted: false }; this.abort = () => {}; },
         fetch: async (u) => { if (u === '/api/v1/plugins') return { ok: true, json: async () => [] }; if (u === '/api/v1/seat-watch') { const c = codes.length > 1 ? codes.shift() : codes[0]; seen.push(c); if (c === 0) throw new Error('連不上'); return c === 200 ? { ok: true, json: async () => ({ seats: [] }) } : { ok: false, status: c }; } return { ok: false, status: 599, body: null }; } };
       bx.window = bx; vm.createContext(bx); vm.runInContext(bg, bx); vm.runInContext(sa, bx);
       const tick = () => new Promise((q) => setTimeout(q, 5)); await tick(); await tick();
-      const shown0 = !els[0].hidden, waits = timers.filter(([, ms]) => ms >= 1000 && ms % 1000 === 0).map(([, ms]) => ms); // 另外那個是分鐘計時器的第一下(不是整秒)
+      const shown0 = !els[0].hidden, waits = timers.filter(([, ms]) => ms >= 1000 && ms % 1000 === 0).map(([, ms]) => ms); // 另外那個是分鐘計時器的第一下(時鐘固定在不是整秒,不會碰巧是整秒)
       for (const [f, ms] of timers.splice(0)) if (ms >= 1000 && ms % 1000 === 0) f(); await tick(); await tick();
       return { shown0, waits, shownAfter: !els[0].hidden, seen }; };
     const a = await run([0, 200]), b = await run([503, 200]), c = await run([403]), d = await run([404]);
