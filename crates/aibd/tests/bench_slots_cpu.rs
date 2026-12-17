@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
+#![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
 #![cfg(unix)]
 
 //! 9ad07 q_050890eb condition c: the before / after numbers of the slots list's CPU work
@@ -104,12 +105,18 @@ async fn bench_100_slots_calls_with_a_big_pending_folder() {
     let cred = d.page(true).await;
     let r = d.call("GET", "/api/v1/slots", Some(&cred), None).await;
     assert_eq!(r.code, 200, "{}", r.body);
+    // BENCH_CALLS: more calls for a profiler to sample (100 by default, the number in the table)
+    let calls: usize = std::env::var("BENCH_CALLS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    println!("BENCH-START calls={calls}");
     let (c0, w0) = (cpu_s(), std::time::Instant::now());
-    for _ in 0..100 {
+    for _ in 0..calls {
         let r = d.call("GET", "/api/v1/slots", Some(&cred), None).await;
         assert_eq!(r.code, 200, "{}", r.body);
     }
     let (cpu, wall) = (cpu_s() - c0, w0.elapsed().as_secs_f64());
-    println!("BENCH slots_calls=100 pending_files={files} cpu_s={cpu:.3} wall_s={wall:.3}");
+    println!("BENCH slots_calls={calls} pending_files={files} cpu_s={cpu:.3} wall_s={wall:.3}");
     d.shutdown().await;
 }
