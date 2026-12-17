@@ -591,8 +591,15 @@ pub fn git_override(args: &[String], env: &[(String, String)]) -> Option<String>
 /// or base64 runs, `token=` / `Authorization:` values (afb95 L3).
 pub fn mask(cmd: &str) -> String {
     let mut out: Vec<String> = Vec::new();
+    // the next word only; or a header's whole value, up to the next option or URL
     let mut hide_next = false;
+    let mut hide_header = false;
     for w in cmd.split(' ') {
+        if hide_header && !(w.starts_with('-') || w.contains("://")) {
+            out.push("***".into());
+            continue;
+        }
+        hide_header = false;
         if hide_next {
             out.push("***".into());
             hide_next = false;
@@ -604,9 +611,12 @@ pub fn mask(cmd: &str) -> String {
             hide_next = true;
             continue;
         }
-        if lw.starts_with("authorization:") {
+        if lw
+            .trim_start_matches(['\'', '"'])
+            .starts_with("authorization:")
+        {
             out.push("Authorization:***".into());
-            hide_next = true;
+            hide_header = true;
             continue;
         }
         let mut s = w.to_owned();
@@ -1080,9 +1090,15 @@ mod tests {
     fn layer_a_reads_the_programs_and_leaves_the_rest() {
         let p = piece_call(&sv(&["GIT_SSH_COMMAND=/usr/bin/ssh -i k", "git", "push"])).unwrap();
         assert_eq!(p.prog, "git");
-        assert!(git_override(&p.args, &p.env).is_some(), "k12_git_ssh_command");
+        assert!(
+            git_override(&p.args, &p.env).is_some(),
+            "k12_git_ssh_command"
+        );
         let p = piece_call(&sv(&["git", "-c", "core.sshCommand=ssh -i k", "push"])).unwrap();
-        assert!(git_override(&p.args, &p.env).is_none(), "plain_ssh_left_to_b");
+        assert!(
+            git_override(&p.args, &p.env).is_none(),
+            "plain_ssh_left_to_b"
+        );
         assert!(piece_call(&sv(&["grep", "ssh", "x"])).is_none(), "k15_grep");
         assert!(piece_call(&sv(&["man", "scp"])).is_none(), "k15_man");
         let p = piece_call(&sv(&["timeout", "5", "/usr/bin/ssh", "andymini"])).unwrap();
