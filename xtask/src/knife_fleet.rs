@@ -1253,6 +1253,55 @@ mod tests {
     }
 
     #[test]
+    fn merge_counts_cached_continued_and_ran_apart() {
+        // afb95 12-18 B L: one host continued, one with the cache off that still has a reused row
+        let d = tempfile::tempdir().unwrap();
+        let p = |n: &str| d.path().join(n).display().to_string();
+        let commit = "a".repeat(40);
+        let plan = serde_json::json!({"commit": commit, "knives": {
+            "a": {"host": "h1"}, "b": {"host": "h1"}, "c": {"host": "h2"}, "d": {"host": "h2"}}});
+        std::fs::write(p("plan.json"), plan.to_string()).unwrap();
+        let plan_sha = sha_hex(&std::fs::read(p("plan.json")).unwrap());
+        let rows = |l: &str, rs: &[serde_json::Value]| {
+            let t: String = rs.iter().map(|r| format!("{r}\n")).collect();
+            std::fs::write(p(l), t).unwrap();
+        };
+        rows(
+            "h1.jsonl",
+            &[
+                serde_json::json!({"knife": "a", "status": "BIT", "reused": true}),
+                serde_json::json!({"knife": "b", "status": "BIT"}),
+            ],
+        );
+        rows(
+            "h2.jsonl",
+            &[
+                serde_json::json!({"knife": "c", "status": "BIT", "reused": true}),
+                serde_json::json!({"knife": "d", "status": "BIT"}),
+            ],
+        );
+        let meta = |h: &str, cache: &str| {
+            serde_json::json!({"host": h, "commit": commit, "plan_sha256": plan_sha, "cache": cache,
+                "started": 100, "ended": 200, "continued_from_sha256": if cache == "continue" { Some("b".repeat(64)) } else { None },
+                "continued_rows": 1, "continued_at": 100})
+        };
+        std::fs::write(p("h1.jsonl.meta.json"), meta("h1", "continue").to_string()).unwrap();
+        std::fs::write(p("h2.jsonl.meta.json"), meta("h2", "off").to_string()).unwrap();
+        let args: Vec<String> = ["--plan", &p("plan.json"), "--out", &p("r.md"), &p("h1.jsonl"), &p("h2.jsonl")]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert_eq!(cmd_merge(&args), Ok(0));
+        let t = std::fs::read_to_string(p("r.md")).unwrap();
+        assert!(t.contains("COUNT total=4 RAN=2 CACHED=1 CONTINUED=1 BIT=4"), "{t}");
+        assert!(
+            t.contains("CONTINUED h1 rows_at_stop=1 reused_bit=1 stop_sha16=bbbbbbbbbbbbbbbb continued_at=100"),
+            "{t}"
+        );
+        assert!(!t.contains("CONTINUED h2"), "{t}");
+    }
+
+    #[test]
     fn a_continued_run_says_its_reuse_apart() {
         let sha = "198c9c6f0123456789abcdef";
         let l = continued_line("linmini", 247, 240, sha, 1_766_000_000);
