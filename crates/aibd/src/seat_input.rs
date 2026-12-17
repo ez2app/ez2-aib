@@ -1143,6 +1143,22 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                         "this seat has stopped",
                     );
                 };
+                // afb95 (artifact MCP r1): a work or dgrs seat posts; its files are in the shared
+                // pending folder, which a safe seat neither reads nor writes
+                let (store, s) = (st.store.clone(), seat.clone());
+                let mode_may_post = tokio::task::spawn_blocking(move || {
+                    let mode = store.seat_meta(&s).ok().flatten().and_then(|m| m.mode);
+                    crate::seat_pending::mode_may_read(mode.as_deref())
+                })
+                .await
+                .unwrap_or(false);
+                if !mode_may_post {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        "mode_not_allowed",
+                        "only a work or dgrs seat posts artifacts",
+                    );
+                }
                 return artifact_post(st, seat, body).await;
             }
             return crate::seat_send::act(st, key, body).await;

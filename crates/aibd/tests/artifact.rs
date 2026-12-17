@@ -25,12 +25,23 @@ async fn a_seat_posts_its_own_and_only_the_built_in_page_reads_them() {
     std::fs::create_dir_all(&pending).unwrap();
     std::env::set_var("AIBD_PLAN_PENDING", &pending);
     let mut d = Daemon::start(dir.path()).await;
-    let (seat, _) = d.open("safe", &seat_dir(dir.path(), "seat")).await;
+    let (seat, _) = d.open("dgrs", &seat_dir(dir.path(), "seat")).await;
+    let (safe, _) = d.open("safe", &seat_dir(dir.path(), "safe")).await;
     let page = d.page(true).await;
     let file = pending.join("REPORT-x.md");
     std::fs::write(&file, "# 報告\n全部過\n").unwrap();
     let path = file.to_string_lossy().into_owned();
 
+    // afb95 (artifact MCP r1): a safe seat posts nothing (pending is not its)
+    let safe_tok = aibd::seat_token::tokens().issue(&safe).unwrap();
+    let r = act(
+        &d,
+        &safe_tok,
+        json!({"type": "artifact_post", "paths": [path]}),
+    )
+    .await;
+    assert_eq!(r.code, 403, "reason: safe_seat_posted {}", r.body);
+    assert_eq!(r.json["code"], "mode_not_allowed");
     let tok = aibd::seat_token::tokens().issue(&seat).unwrap();
     // the seat is the token's: a seat key is refused
     let r = act(

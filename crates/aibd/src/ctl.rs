@@ -1660,6 +1660,20 @@ fn mcp_base_tools() -> Value {
             },
         },
         {
+            "name": "artifact_post",
+            "description": "Show the person files you wrote in the shared pending folder: 1 to 8 absolute paths inside it (a picture png/jpg/gif/webp, or md/txt/html/svg/pdf/json/log), with an optional one-line title (at most 80 characters) and kind (screenshot, page, doc, design or other). The page lists them under your seat; posting the same path again is one row. Only a work or dgrs seat posts; a link, a file outside pending or a secret-looking file is refused.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 8},
+                    "title": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["screenshot", "page", "doc", "design", "other"]},
+                },
+                "required": ["paths"],
+                "additionalProperties": false,
+            },
+        },
+        {
             "name": "seat_handoff",
             "description": "Say your handoff note is written: give the absolute path of the .md you wrote. The page then shows the person it is written and where. aibd does not read the file.",
             "inputSchema": {
@@ -2209,6 +2223,21 @@ fn pending_write(c: &Client, args: &Value) -> Result<String, String> {
     ))
 }
 
+/// `artifact_post`: the paths (title and kind when given) as aibd's act; its answer as one line.
+fn artifact_post(c: &Client, args: &Value) -> Result<String, String> {
+    let paths = args["paths"]
+        .as_array()
+        .ok_or("artifact_post needs paths")?;
+    let mut body = json!({"type": aibd::artifact::POST, "paths": paths});
+    for k in ["title", "kind"] {
+        if let Some(v) = args.get(k).filter(|v| !v.is_null()) {
+            body[k] = v.clone();
+        }
+    }
+    let r = c.request("POST", "/api/v1/act", Some(body))?;
+    Ok(format!("給主人看了:{}", r))
+}
+
 /// `brain_note`: aibd's answer as one line.
 fn brain_note(c: &Client, args: &Value) -> Result<String, String> {
     let text = args["text"].as_str().ok_or("brain_note needs text")?;
@@ -2590,6 +2619,7 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                 Some("pending_list") => pending_list(c, args),
                 Some("pending_read") => pending_read(c, args),
                 Some("pending_write") => pending_write(c, args),
+                Some("artifact_post") => artifact_post(c, args),
                 Some("brain_note") => brain_note(c, args),
                 Some("host_list") => host_list(c),
                 Some("host_exec") => host_exec(c, args),
@@ -4788,6 +4818,7 @@ mod tests {
                 "dm_show",
                 "dm_done",
                 "pending_write",
+                "artifact_post",
                 "seat_handoff",
                 "persona_propose",
                 "brain_note",

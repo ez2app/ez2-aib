@@ -1288,6 +1288,11 @@ pub fn talk_args(config_path: &str, mode: &str) -> Vec<String> {
     talk_args_with(config_path, mode, now_gate_on())
 }
 
+/// artifact_post (DESIGN-artifact-post-aibd, afb95 12-17): a seat shows the person files it wrote
+/// in the shared pending folder. Given to the seats that read pending (work / dgrs), as aibd
+/// lets only those post.
+pub const ARTIFACT_TOOL: &str = "mcp__aibd__artifact_post";
+
 /// [`talk_args`] with the gate switch given (tests; `gate` = [`now_gate_on`]).
 pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> {
     // C18 (3e53b 20:29 condition 4a): a host seat talks to nobody; it keeps three reads of the
@@ -1300,6 +1305,7 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     if crate::seat_pending::mode_may_read(Some(mode)) {
         allowed.extend(PENDING_TOOLS);
         allowed.push(VERIFY_TOOL);
+        allowed.push(ARTIFACT_TOOL);
     }
     if receipt_tool_for(mode) {
         allowed.push(RECEIPT_TOOL);
@@ -5895,6 +5901,8 @@ mod tests {
                 .split(',')
                 .any(|t| t == crate::dev_flow_tool::FLOW_TOOL);
             assert_eq!(has, may, "reason: flow_tool {mode}");
+            let posts = a[3].split(',').any(|t| t == ARTIFACT_TOOL);
+            assert_eq!(posts, may, "reason: artifact_tool {mode}");
         }
     }
 
