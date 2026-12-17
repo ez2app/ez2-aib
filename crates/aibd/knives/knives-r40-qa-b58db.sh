@@ -15,7 +15,7 @@ k r40/r40-qa-btn.js "filter((x) => x && x.state === 'asked').length" "length"
 k r40/r40-qa-btn.js "act(s ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } :" "act(false ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } :"
 # QA3 舊 aibd 沒有 qa_list 也給能按的鈕(r44_qa_btn_html)
 k r40/r40-qa-btn.js "if (!ok) return '<span class=\"tabw tqaw\" data-r40qaw><button type=\"button\" class=\"bt tab tqa zero\" data-r40qa disabled" "if (false) return '<span class=\"tabw tqaw\" data-r40qaw><button type=\"button\" class=\"bt tab tqa zero\" data-r40qa disabled"
-# QA4 按下沒告訴浮板(r44_qa_btn_toggle;實測先紅 net_card_drawn)
+# QA4 按下沒告訴浮板(r44_qa_btn_toggle)
 k r40/r40-qa-btn.js "window.dispatchEvent(new CustomEvent('r40qa:toggle'," "void (new CustomEvent('r40qa:toggle',"
 # QA5 範圍外的檔案也畫成可看的檔卡(r44_qa_cards_fixture)
 k r40/r40-qa-btn.js "if (!c.in_scope) return" "if (false) return"
@@ -33,6 +33,12 @@ k r40/r40-qa-btn.js "if (!TH.has(sha)) { const r" "if (true) { const r"
 k ws.js "if (R40_FRAME && blk.includes('\"qa.changed\"')) window.dispatchEvent(new CustomEvent('r40qa:changed'));" "if (false) window.dispatchEvent(new CustomEvent('r40qa:changed'));"
 # QA12 問答四語少了(r44_qa_lang)
 k r40/r40-i18n.js "    '問答': ['Q&A'," "    '問答x': ['Q&A',"
+# QA13 浮板在也不叫它的 toggle(39ac5 介面;r44_qa_btn_uses_board)
+k r40/r40-qa-btn.js "if (P()) { P().toggle(); inject(); return; }" ""
+# QA14 浮板發的未答數不認五碼(r44_qa_btn_uses_board)
+k r40/r40-qa-btn.js "(d.seat === s || s.replace(/^seat_/, '').startsWith(String(d.seat)))" "(d.seat === s)"
+# QA15 只畫「它答」那幾張時，預覽的 idx 用錯(r44_qa_cards_split_keeps_idx)
+k r40/r40-qa-btn.js "card(c, all.indexOf(c) >= 0 ? all.indexOf(c) : xs.indexOf(c), pair && pair.id)" "card(c, xs.indexOf(c), pair && pair.id)"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-qa-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-qa-b58db: 全咬"

@@ -3,12 +3,14 @@
 // - 鈕：插在「指令」前面(ws.js 每次重畫按鈕列都會蓋掉，用 MutationObserver 補回;只補一次，不重畫別人的鈕)
 //   數字 = 這一席還沒答(state=asked)的問數;共同對話(shared)數全部。qa.changed 事件來才重數，不用計時器(R2、R13)
 //   aibd 沒有 qa_list(capabilities.acts 沒列)⇒ 鈕畫成灰、寫「這版 AIB 還不能記問答」(R40_TODO qa.list)
-// - 按下：發 r40qa:toggle {seat, scope} 給浮板(39ac5);浮板開關後叫 r40qa.setOpen(bool) 讓鈕的 aria-expanded 跟著
-// - 小卡:r40qa.cards(pair) 回 HTML;問和答的原文、檔名、網址、別站的標題說明一律 data-no-t(不翻譯，b58db 遇事不決 q_2ec6fefd)
+// - 介面照 39ac5 q 12-17(浮板 r40-qa.js 用 window.r40qa):按下叫 r40qa.toggle();數字聽浮板發的 window 'r40qa' 事件 {seat, unanswered},
+//   浮板還沒載好時才自己讀 qa_list(同一時間只有一邊讀);開著沒有看 r40qa.isOpen()
+// - 小卡:window.r40qaCards(cards, pair) 回 HTML(浮板呼叫);問和答的原文、檔名、網址、別站的標題說明一律 data-no-t(不翻譯，b58db 遇事不決 q_2ec6fefd)
 //   縮圖用 qa_thumb 拿 base64,拼成 data: 網址(CSP img-src 'self' data: 不用放寬;39ac5);連結預覽只有真人按「預覽」才抓(afb95 M1)
 (function () {
   'use strict';
-  if (window.r40qa) return;
+  if (window.r40qaBtn) return;
+  const P = () => (window.r40qa && typeof window.r40qa.toggle === 'function' ? window.r40qa : null); // 39ac5 的浮板
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
   const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
@@ -33,10 +35,11 @@
   // 現在這一列該畫的樣子;一樣就不動(不讓 i18n 和這支互相改)
   function inject() {
     const ok = can('qa_list'), key = ok ? (seatOf() || 'all') : 'old';
-    if (ok && nFor !== key) recount();
+    if (ok && nFor !== key && !P()) recount();
+    const on = P() && typeof P().isOpen === 'function' ? !!P().isOpen() : open;
     for (const c of document.querySelectorAll('.cmdw')) {
       const row = c.parentNode; if (!row) continue;
-      const has = row.querySelector('[data-r40qaw]'), want = btnHTML(ok ? n : 0, ok, open);
+      const has = row.querySelector('[data-r40qaw]'), want = btnHTML(ok ? n : 0, ok, on);
       if (has && has.dataset.k === want) continue;
       if (has) has.remove();
       c.insertAdjacentHTML('beforebegin', want);
@@ -66,9 +69,16 @@
     const b = e.target && e.target.closest && e.target.closest('[data-r40qa]'); if (!b || b.disabled) return;
     e.preventDefault();
     const s = seatOf();
+    if (P()) { P().toggle(); inject(); return; }
     window.dispatchEvent(new CustomEvent('r40qa:toggle', { detail: { seat: s || null, scope: s ? 'seat' : 'all' } }));
   });
-  window.addEventListener('r40qa:changed', () => { nFor = null; inject(); }); // ws.js 收到 qa.changed
+  window.addEventListener('r40qa:changed', () => { if (P()) return; nFor = null; inject(); }); // ws.js 收到 qa.changed;浮板在就由浮板讀
+  // 浮板讀完 qa_list 發 'r40qa' {seat, unanswered}(seat 是完整席號或五碼都認);開關也發，順便重畫 aria-expanded
+  window.addEventListener('r40qa', (e) => {
+    const d = (e && e.detail) || {}, s = seatOf(), m = d.seat == null ? !s : !!s && (d.seat === s || s.replace(/^seat_/, '').startsWith(String(d.seat)));
+    if (m && Number.isFinite(d.unanswered)) { n = d.unanswered; nFor = s || 'all'; }
+    inject();
+  });
 
   // ---------- 小卡 ----------
   const size = (b) => (b == null ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B');
@@ -104,6 +114,8 @@
     return '';
   }
   function cards(pair) { const L = pair && Array.isArray(pair.cards) ? pair.cards : []; return L.length ? `<div class="qacs">${L.map((c, i) => card(c, i, pair.id)).join('')}</div>` : ''; }
+  // 39ac5 的浮板叫這支:r40qaCards(cards, pair);它照 card.from 分到「你問」「它答」下面時，會先把 cards 篩過再傳進來;idx 用原本在 pair.cards 的位置(預覽要對)
+  window.r40qaCards = (L, pair) => { const all = pair && Array.isArray(pair.cards) ? pair.cards : []; const xs = Array.isArray(L) ? L : all; return xs.length ? `<div class="qacs">${xs.map((c) => card(c, all.indexOf(c) >= 0 ? all.indexOf(c) : xs.indexOf(c), pair && pair.id)).join('')}</div>` : ''; };
   // 問的那一段沒有字(只貼圖)⇒「(圖片)」;機密沒存 ⇒ 照實說
   function qText(pair) { if (!pair) return ''; if (pair.secret_withheld && pair.secret_withheld.q) return '這一問看起來含密碼或權杖，沒有存'; if (pair.attach_only || !pair.q) return '(圖片)'; return null; }
 
@@ -135,5 +147,5 @@
   const mo = new MutationObserver(() => inject());
   const go = () => { mo.observe(document.body || document.documentElement, { childList: true, subtree: true }); inject(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
-  window.r40qa = { btnHTML, inject, recount, setOpen, card, cards, qText, thumbs, size, _st: () => ({ n, nFor, open }) };
+  window.r40qaBtn = { btnHTML, inject, recount, setOpen, card, cards, qText, thumbs, size, _st: () => ({ n, nFor, open }) };
 })();

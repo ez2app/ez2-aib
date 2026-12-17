@@ -17178,7 +17178,7 @@ lateChecks.push((async () => {
       document: { readyState: 'complete', body: {}, querySelectorAll: () => rows, addEventListener: (t, f) => { (L['d:' + t] = L['d:' + t] || []).push(f); } } };
     ctx.window.addEventListener = (t, f) => { L['w:' + t] = f; }; ctx.window.dispatchEvent = (e) => ev.push([e.type, e.detail]);
     ctx.window.__hasAct = (t) => acts.includes(t); ctx.window.__seatMode = () => mode;
-    vm.createContext(ctx); vm.runInContext(qs, ctx); return { Q: ctx.window.r40qa, sent, ev, L };
+    vm.createContext(ctx); vm.runInContext(qs, ctx); return { Q: ctx.window.r40qaBtn, W: ctx.window, sent, ev, L };
   };
   // 鈕:有 qa_list ⇒ 數字 = 這一席 asked 的數(假資料裡 2 對 asked);沒有 ⇒ 灰、寫還不能記
   const a = mk(['qa_list'], 'seat_aaaa000000000001'); await a.Q.recount();
@@ -17192,8 +17192,15 @@ lateChecks.push((async () => {
   // 按下 ⇒ 發 r40qa:toggle {seat, scope} 給浮板
   for (const f of a.L['d:click']) f({ target: { closest: (q) => (q === '[data-r40qa]' ? { disabled: false } : null) }, preventDefault() {} });
   ok(JSON.stringify(a.ev[0]) === JSON.stringify(['r40qa:toggle', { seat: 'seat_aaaa000000000001', scope: 'seat' }]), 'reason: r44_qa_btn_toggle ' + JSON.stringify(a.ev));
+  // 39ac5 的浮板在(window.r40qa.toggle):按下叫它的 toggle、不發事件;數字聽浮板的 'r40qa' {seat, unanswered}(五碼也認),浮板在就不自己讀
+  { const b = mk(['qa_list'], 'seat_aaaa000000000001'); let tg = 0; b.W.r40qa = { toggle: () => { tg++; }, isOpen: () => tg % 2 === 1 }; await b.Q.recount(); const before = b.sent.length;
+    for (const f of b.L['d:click']) f({ target: { closest: (q) => (q === '[data-r40qa]' ? { disabled: false } : null) }, preventDefault() {} });
+    b.L['w:r40qa']({ detail: { seat: 'aaaa0', unanswered: 7 } }); const n1 = b.Q._st().n; b.L['w:r40qa']({ detail: { seat: 'bbbbb', unanswered: 9 } }); const n2 = b.Q._st().n;
+    b.L['w:r40qa:changed'](); 
+    ok(tg === 1 && b.ev.length === 0 && n1 === 7 && n2 === 7 && b.sent.length === before, 'reason: r44_qa_btn_uses_board ' + JSON.stringify([tg, b.ev, n1, n2, b.sent.length, before])); }
   // 小卡:三種都畫;檔名 / 網址 / 別站字 data-no-t;in_scope:false 只列路徑;shown_whole:false 不給預覽鈕;can_preview 才有預覽鈕;failed 照實說;全部跳脫
-  const all = FX.answer.items.map((p) => a.Q.cards(p)).join('\n');
+  const all = FX.answer.items.map((p) => a.W.r40qaCards(p.cards, p)).join('\n');
+  { const p0 = FX.answer.items[0], onlyA = p0.cards.filter((c) => c.from === 'a'), h = a.W.r40qaCards(onlyA, p0); ok(h.includes('data-qaidx="1"') && !h.includes('data-qacard="image"') && a.W.r40qaCards([], p0) === '', 'reason: r44_qa_cards_split_keeps_idx ' + h.slice(0, 300)); }
   const byId = (id) => a.Q.cards(FX.answer.items.find((p) => p.id === id) || {});
   const P = FX.answer.items, img = P.find((p) => p.cards.some((c) => c.kind === 'image' && c.from === 'q' && p.attach_only)), out = img && a.Q.cards(img);
   const long = P.find((p) => p.cards.some((c) => c.kind === 'link' && c.shown_whole === false)), lh = long && a.Q.cards(long);
