@@ -94,7 +94,7 @@ k ws.js "const acNo5h = (L) => !achPick(L, '5h') && L.some((x) => x && x.name ==
 # CK42 到上限不看 limited_until(acct_limited_until_not_said)
 k ws.js "r = lu > nowS ? lu : arReset(a, nowS);" "r = arReset(a, nowS);"
 # CK43 到期不顯示 aibd 說的 expires_said(acct_expires_said_not_shown)
-k ws.js "typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am" "false ? a.expires_said : am"
+k ws.js "const exp = expW ? expW : am" "const exp = false ? expW : am"
 # CK44 帳號接力那行不照 aibd 的 said 寫(ar_relay_said_not_shown;afb95 N2)
 k ws.js "typeof P.last_relay.said === 'string' && P.last_relay.said ? P.last_relay.said : ''" "''"
 # CK45 AI 登入把「剩多少」寫成用了多少(r40_acct_rows)
@@ -914,9 +914,49 @@ k r40/shell.js $'new MutationObserver(()=>{if(LBC&&!$(\'#lbp\')?.classList' $'ne
 # CK454 「刪除」按鈕寫死中文,en / ja 不換(9ad07 12-17 實走 46fc88a4ae;r42_acct_rm_lang)
 k r40/r40-acct.js $'color:var(--red)">${esc(w(\'rm\'))}</button>' $'color:var(--red)">刪除</button>'
 # CK455 aibd 的 spent_said 照原樣中文,en / ja 不換(9ad07 12-17 實走 46fc88a4ae;r42_acct_spent_said_lang)
-k r40/r40-acct.js 'esc(SAID[c.said] ? w(SAID[c.said]) : c.said)' 'esc(c.said)'
+k r40/r40-acct.js 'SAID[c.said] ? w(SAID[c.said]) : c.said, sd' 'c.said, sd'
 # CK456 認不出的 spent_said 被吞掉,不原樣顯示(r42_acct_spent_said_lang)
-k r40/r40-acct.js 'w(SAID[c.said]) : c.said)' "w(SAID[c.said]) : '')"
+k r40/r40-acct.js 'w(SAID[c.said]) : c.said, sd' "w(SAID[c.said]) : '', sd"
+# CK457 spent_code local_count 不照這一語寫(新 aibd;18992 195e17085b;r42_acct_spent_code)
+k r40/r40-acct.js "c.code === 'local_count' ? w('spentLocal')" "c.code === 'local_count' ? c.said"
+# CK458 spent_code null 還是寫出 spent_said(r42_acct_spent_code)
+k r40/r40-acct.js "c.code === null ? '' : SAID" "c.code === null ? c.said : SAID"
+# CK459 舊頁 expires_code 不看，照 expires_said(r42_ws_expires_spent_code)
+k ws.js "expW = EXPW[a.expires_code] || (typeof" "expW = (typeof"
+# CK460 舊頁 + 舊 aibd(沒 expires_code)不再照 expires_said 原字(r42_ws_expires_spent_code)
+k ws.js "? a.expires_said : '');" "? '' : '');"
+# CK461 舊頁 spent_code local_count 不用頁面自己的字(r42_ws_expires_spent_code)
+k ws.js "a.spent_code === 'local_count' ? '本機累計，不是帳單'" "a.spent_code === 'local_count' ? a.spent_said"
+# CK462 舊頁 + 舊 aibd(沒 spent_code)不再照 spent_said 原字(r42_ws_expires_spent_code)
+k ws.js "typeof a.spent_said === 'string' ? a.spent_said : ''; // r42 spent_code" "typeof a.spent_said === 'string' ? '' : ''; // r42 spent_code"
+# CK463 舊頁帳號接力不看 label_kind,預設名「主帳號」不換語(18992 195e17085b;r42_ws_label_kind)
+k ws.js "(a && a.label_kind === 'default' && typeof acctLabel === 'function' ? acctLabel(a)" "(false && typeof acctLabel === 'function' ? acctLabel(a)"
+# CK464 舊 aibd(沒 label_kind)不再照 label 原字(列名與接力那一行掉成「原本的登入」/ 空;ah_relay 先紅;r42_ws_label_kind)
+k ws.js "typeof acctLabel === 'function' ? acctLabel(a) : a && a.label);" "typeof acctLabel === 'function' ? acctLabel(a) : '');"
+# CK465 接力那一行不看 from_label_kind(r42_ws_label_kind)
+k ws.js "label_kind: P.last_relay.from_label_kind }" "label_kind: P.last_relay.from_kind }"
+# CK466 列上的名字不走 arLb,還是寫 label 原字(r42_ws_label_kind)
+k ws.js "nowS), name = arLb(a) || (a.first" "nowS), name = a.label || (a.first"
+# CK467 算力來源不看 label_kind,預設名「主帳號」不換語(18992 195e17085b;r42_src_label_kind)
+k r40/r40-src.js "(o && o.label_kind === 'default' ? tr('主帳號')" "(false ? tr('主帳號')"
+# CK468 舊 aibd(沒 label_kind)不再照 label 原字(r42_src_label_kind)
+k r40/r40-src.js "? tr('主帳號') : o && o.label);" "? tr('主帳號') : '');"
+# CK469 指定的那組(seat_pinned)不看 label_kind(r42_src_label_kind)
+k r40/r40-src.js "pn = P ? lbOf(P) ||" "pn = P ? P.label ||"
+# CK470 四語表少了「主帳號」(en 還是中文;r42_src_label_kind)
+k r40/r40-src.js "en: { '主帳號': 'Main account', " "en: { "
+# CK475 刪除確認窗標題寫死中文(r42 第 3 項 9ad07 12-17;r42_acct_rm_dialog_lang)
+k r40/r40-acct.js $'${esc(w(\'rmT\', { n: r.n }))}' $'刪除 ${esc(r.n)}'
+# CK476 停用確認窗「一併停下」寫死中文(r42_acct_dz_dialog_lang)
+k r40/r40-acct.js $'> ${esc(w(\'dzStop\'))}</label>' '> 一併停下正在用它的席</label>'
+# CK477 刪除結果寫死中文(r42_acct_rm_dialog_lang)
+k r40/r40-acct.js "ST.msg = w('rmDone', { p: N, l: d.label });" "ST.msg = '已刪除 ' + N + ' 帳號「' + d.label + '」';"
+# CK478 錯誤字不照語系拿(r42_acct_err_lang)
+k r40/r40-acct.js "pk(LWHY[c]) || pk(WHY[c])" "LWHY[c] || WHY[c]"
+# CK479 忙什麼用中文頓號接(r42_acct_dz_dialog_lang)
+k r40/r40-acct.js "b.join(w('sep'))" "b.join('、')"
+# CK480 測試機那一行不照語系(r42_acct_dz_dialog_lang)
+k r40/r40-acct.js "w('leaseL', {" "w('leaseLx', {"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

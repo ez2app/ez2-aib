@@ -6588,6 +6588,15 @@ lateChecks.push((async () => {
     ok(/到「外掛」打開「多帳號接力」/.test(h) && !/data-aradd/.test(h), 'reason: ar_plugin_off ' + h);
     c.reply.acct_list.plugin_on = true; await c.arLoad(true); h = c.arHtml('claude');
     ok(!h.includes('<b>公司</b>') && h.includes('&lt;b&gt;公司&lt;/b&gt;') && !h.includes('<i>公司</i>'), 'reason: ar_label_as_html');
+    { // r42(18992 195e17085b label_kind):default ⇒ 這一框語言的「主帳號」(acctLabel);owner / 沒這欄(舊 aibd)⇒ 照 label;接力那一行看 from_label_kind / to_label_kind(9ad07 12-17)
+      const Y = { provider: 'grok', accounts: [{ id: 'grok:first', label: '主帳號', label_kind: 'default', first: true, method: 'oauth', state: 'ok' }, { id: 'g2', label: '公司', label_kind: 'owner', method: 'oauth', state: 'ok' }, { id: 'g3', label: '舊的', method: 'oauth', state: 'ok' }],
+        last_relay: { from_label: '主帳號', from_label_kind: 'default', to_label: '公司', to_label_kind: 'owner', at: Math.floor(Date.now() / 1000) - 60 } };
+      const Z = { provider: 'copilot', accounts: [{ id: 'copilot:first', label: '主帳號', first: true, method: 'oauth', state: 'ok' }, { id: 'c2', label: 'B', method: 'oauth', state: 'ok' }], last_relay: { from_label: '主帳號', to_label: 'B', at: Math.floor(Date.now() / 1000) - 60 } };
+      c.S.ar.d.providers.push(Y, Z); c.acctLabel = (x) => (x && x.label_kind === 'default' ? 'Main account' : x && x.label);
+      const hy = c.arHtml('grok'), hz = c.arHtml('copilot'); delete c.acctLabel; const hn = c.arHtml('grok');
+      const nmY = (hy.match(/class="arnm" title="[^"]*">([^<]*)</g) || []).map((m) => m.replace(/^[^]*>/, '').replace(/<$/, ''));
+      ok(JSON.stringify(nmY) === JSON.stringify(['Main account', '公司', '舊的']) && hy.includes('從「Main account」換到「公司」') && hz.includes('從「主帳號」換到「B」') && (hz.match(/class="arnm"[^>]*>主帳號</g) || []).length === 1 && hn.includes('從「主帳號」換到「公司」'),
+        'reason: r42_ws_label_kind ' + JSON.stringify(nmY) + hy.slice(0, 300)); }
     { // Andy 10:3x / ebab8 10:36:帳號接力可收合(evFoldBtn、1 組預設收 / ≥2 組預設開、每家記住、新狀況自動開一次、收合時 + 加帳號仍在)
       c.evFoldBtn = (attr, id, fold, cls) => `<button type="button" class="${cls}" ${attr}="${id}" aria-expanded="${!fold}">v</button>`;
       const X = { provider: 'codex', accounts: [{ id: 'x1', first: true, method: 'oauth', state: 'ok' }] }; c.S.ar.d.providers.push(X);
@@ -14525,8 +14534,13 @@ lateChecks.push((async () => {
   const sameDay = new Date(soon * 1000).toDateString() === new Date(now * 1000).toDateString();
   const w1 = box.st({ state: 'limit', limited_until: soon, usage: [] }, null, now).w, w2 = box.st({ state: 'limit', limited_until: tmr, usage: [] }, null, now).w, w0 = box.st({ state: 'limit', usage: [] }, null, now).w;
   ok(w1 === '到上限 · ' + (sameDay ? hm(soon) : box.md(soon * 1000)) + ' 恢復' && w2 === '到上限 · ' + box.md(tmr * 1000) + ' 恢復' && w0 === '到上限', 'reason: acct_limited_until_not_said ' + JSON.stringify([w1, w2, w0]));
-  ok(ws.includes("const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';") && ws.includes("else if (exp !== '—') amParts.push("), 'reason: acct_expires_said_not_shown');
-  ok(ws.includes("const spentSaid = typeof a.spent_said === 'string' && a.spent_said ?") && (ws.match(/\(\$\{pct\}%\)<\/b><\/span>\$\{spentSaid\}|未設上限'\}<\/b><\/span>\$\{spentSaid\}/g) || []).length === 2, 'reason: acct_spent_said_not_shown');
+  ok(ws.includes("const exp = expW ? expW : am && am.renews ? am.renews : '—';") && ws.includes("else if (exp !== '—') amParts.push("), 'reason: acct_expires_said_not_shown');
+  ok(ws.includes("const spentSaid = spW ? `<span class=\"acpold\">${esc(spW)}</span>` : '';") && (ws.match(/\(\$\{pct\}%\)<\/b><\/span>\$\{spentSaid\}|未設上限'\}<\/b><\/span>\$\{spentSaid\}/g) || []).length === 2, 'reason: acct_spent_said_not_shown');
+  { // r42(18992 195e17085b):expires_code / spent_code ⇒ 頁面自己的字;沒這兩欄(舊 aibd)或不認得的代碼 ⇒ 照 *_said 原字(9ad07 12-17)
+    const l1 = ws.split('\n').find((x) => x.includes('const EXPW = {')) || '', l2 = ws.split('\n').find((x) => x.includes("const spW = a.spent_code === 'local_count'")) || '';
+    const f = new Function('a', l1 + '\n' + l2 + '\nreturn [expW, spW];');
+    const r = [f({ expires_code: 'key_no_end', expires_said: 'x', spent_code: 'local_count', spent_said: 'y' }), f({ expires_code: 'unknown', spent_code: null, spent_said: 'y' }), f({ expires_said: '舊說法', spent_said: '舊累計' }), f({ expires_code: 'new_code', expires_said: '原字', spent_code: 'new_code', spent_said: '原字2' }), f({})];
+    ok(JSON.stringify(r) === JSON.stringify([['金鑰沒有到期日', '本機累計，不是帳單'], ['查不到', ''], ['舊說法', '舊累計'], ['原字', '原字2'], ['', '']]), 'reason: r42_ws_expires_spent_code ' + JSON.stringify(r)); }
 }
 // r40 左上更新燈照 VN.kind(b58db 轉 9ad07 12-15):green = 正式版(綠燈、✓、「有新版」),yellow / 沒寫 = 預覽版(黃);不再寫死黃
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), i = sh.indexOf('function brandt(){'), j = sh.indexOf('\nfunction brandPlay', i);
@@ -14880,6 +14894,10 @@ lateChecks.push((async () => {
   { const sz = mk(ALL).A.body(), sj = ja.A.body(), sk = ko.A.body(), se = en.A.body();
     const odd = mk(ALL, 'en'); odd.ST.d.providers[0].accounts[1].spent_said = '新的說法 <b>'; const so = odd.A.body();
     ok(so.includes('· 新的說法 &lt;b&gt;</small>') && sz.includes('· 本機累計，不是帳單') && se.includes('· Running total on this machine, not a bill') && !se.includes('本機累計') && sj.includes('· この端末での累計で、請求額ではありません') && sk.includes('· 이 기기에서의 누계이며 청구액이 아닙니다'), 'reason: r42_acct_spent_said_lang ' + se.slice(0, 600) + so.slice(0, 600)); }
+  // 8c. spent_code(18992 195e17085b):local_count ⇒ 這一語自己寫;null ⇒ 不寫;沒這欄(舊 aibd)/ 不認得 ⇒ 退回 SAID 認句子(9ad07 12-17)
+  { const sp = (lang, code) => { const x = mk(ALL, lang), k1 = x.ST.d.providers[0].accounts[1]; if (code !== 'absent') k1.spent_code = code; const m = /data-r40capl>[^]*?<\/small>/.exec(x.A.body()); return m ? m[0].replace(/^[^]*<\/b>/, '').replace('</small>', '') : '?'; };
+    const r = [sp('en', 'local_count'), sp('ja', 'local_count'), sp('ko', 'local_count'), sp('zh-TW', 'local_count'), sp('en', null), sp('en', 'absent'), sp('en', 'new_code')];
+    ok(JSON.stringify(r) === JSON.stringify([' · Running total on this machine, not a bill', ' · この端末での累計で、請求額ではありません', ' · 이 기기에서의 누계이며 청구액이 아닙니다', ' · 本機累計，不是帳單', '', ' · Running total on this machine, not a bill', ' · Running total on this machine, not a bill']), 'reason: r42_acct_spent_code ' + JSON.stringify(r)); }
   const wt = /const W = \{([\s\S]*?)\n  \};/.exec(ac), rowsW = wt ? wt[1].split('\n').join(' ').match(/\w+: \[[^\]]*\]/g) || [] : [];
   ok(rowsW.length >= 25 && rowsW.every((x) => (x.match(/'(?:[^'\\]|\\.)+'/g) || []).length === 4), 'reason: r42_acct_words_four ' + rowsW.length);
   // 10. 還沒存的順序遇到別處加 / 刪帳號(重讀時那一家的組數變了)⇒ 丟掉，照 aibd 的新順序
@@ -15757,6 +15775,11 @@ lateChecks.push((async () => {
   const away = t('ddddd'), wait = t('aaaaa'), gone = t('ccccc'), on = t('bbbbb');
   ok(away.includes('st-warn') && away.includes('指定的那組到上限，暫用下一組(指定的是「G」,到上限 · ') && wait.includes('st-ok') && wait.includes('已指定「K2」:下次重開這一席才換')
     && gone.includes('指定的那組已移除，照順序(原本指定「舊的」') && on.includes('這一席指定用這一組') && on.includes('st-warn'), 'reason: r40_src_pinned_away ' + away + wait + gone + on);
+  { // r42(18992 195e17085b label_kind):列名與指定的那組(seat_pinned[x].label_kind)照這一頁的語言寫「主帳號」;owner / 沒這欄(舊 aibd)照 label(9ad07 12-17)
+    const lk = (kind, pinKind) => { const d = D({ seat_ddddd0123456789a: Object.assign({ id: 'claude:first', label: '主帳號', state: 'pin_next_start' }, pinKind ? { label_kind: pinKind } : {}) }); const f = d.providers[0].accounts[0]; f.label = '主帳號'; if (kind) f.label_kind = kind; X._set(d); return [t('aaaaa'), t('ddddd')]; };
+    ctx.document.documentElement = { lang: 'en' }; const nw = lk('default', 'default'), ow = lk('owner', 'owner'), old = lk('', ''); ctx.document.documentElement = { lang: 'ja' }; const jw = lk('default', 'default'); delete ctx.document.documentElement;
+    ok(nw[0].includes('Main account') && !nw[0].includes('主帳號') && nw[1].includes('Main account') && !nw[1].includes('主帳號') && jw[0].includes('メインアカウント') && jw[1].includes('メインアカウント')
+      && ow[0].includes('主帳號') && ow[1].includes('主帳號') && old[0].includes('主帳號') && old[1].includes('主帳號') && !old[0].includes('Main account'), 'reason: r42_src_label_kind ' + JSON.stringify([nw, old])); }
   ok(JSON.stringify(X._pin.act('seat_a', 'claude:k2')) === '["seat_acct_pin",{"seat_id":"seat_a","id":"claude:k2"}]' && JSON.stringify(X._pin.act('seat_a', '')) === '["seat_acct_pin",{"seat_id":"seat_a","id":null}]'
     && X._pin.get({ seat_pinned: { s: { id: 'claude:k1', state: 'on_pin' } }, seat_orders: { s: { custom: ['claude:k2'] } } }, 's').id === 'claude:k1' && !X._pin.can({ providers: [], seat_orders: {} }) && !sc.includes("'seat_acct_order'"), 'reason: r40_src_pin_act');
   // level:aibd 說 full 就算到上限(就算 state 還是 ok)
@@ -16236,6 +16259,37 @@ lateChecks.push((async () => {
   const asked = calls.length === 0 && box.innerHTML.includes('<div class="ov"><div class="sys" role="dialog"') && box.innerHTML.includes('確定刪除「公司 Key」?這組的登入與金鑰會真的刪掉,不能救回。');
   await A._rmGo();
   ok(asked && calls[0] === 'acct_remove {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已刪除 Claude 帳號「公司 Key」'), 'reason: r40_acct_delete_no_confirm ' + JSON.stringify(calls));
+})());
+// r42 第 3 項(9ad07 12-17):刪除 / 停用確認窗與結果、錯誤字跟著語系(en / ja);本人驗證窗的字(r40owner.act 第三個參數)照中文不動
+lateChecks.push((async () => {
+  const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
+  const run = async (lang, failWith) => {
+    const calls = [], box = { innerHTML: '', querySelector: () => ({ focus() {} }) };
+    const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, document: { documentElement: { lang }, getElementById: () => box, querySelector: () => null, addEventListener: () => {} } };
+    ctx.window.r40owner = { act: async (t, b, what) => { calls.push([t, what]); if (failWith) throw Object.assign(new Error('x'), { code: failWith });
+      if (t === 'acct_disable' && b.dry) return { seats: [{ seat: 'seat_ab12c0000000000', in_turn: true, busy: ['lease_held_or_queued', 'receipt_in_flight'] }], said: ['aibd 的話'], rejoin_can: true };
+      if (t === 'acct_disable') return { done: true, seats: [{ seat: 'seat_ab12c0000000000', stopped: true, lease_left: true, rejoin_failed: 'lease_held' }, { seat: 'seat_cd34e0000000000', stopped: true, rejoined: true }] };
+      return { done: true }; }, said: () => '' };
+    vm.createContext(ctx); vm.runInContext(ac, ctx);
+    const A = ctx.window.r40acct, acc = [{ id: 'claude', first: true, method: 'oauth', usage: [] }, { id: 'claude:k', label: 'Co Key', method: 'api_key', usage: [] }];
+    A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', accounts: acc }] } : {}), get: async () => ({ hosts: [{ name: 'mac-a', seat: 'ab12c' }] }) });
+    await new Promise((r) => setTimeout(r, 5));
+    const R = A._rows({ providers: [{ provider: 'claude', accounts: acc }] }, 0);
+    A._rmAsk(Object.assign({}, R[1], { n: 'Claude Co Key' })); const rmD = box.innerHTML; await A._rmGo(); const rmM = A._st.msg;
+    A._dzAsk(R[0]); await new Promise((r) => setTimeout(r, 5)); const dzD = box.innerHTML; await A._dzGo(); await new Promise((r) => setTimeout(r, 5)); const dzM = A._st.msg, body = A.body() || '';
+    await A._enGo(Object.assign({}, R[1], { dz: Object.assign({}, R[1].dz, { off: true }) })); const enM = A._st.msg;
+    return { rmD, rmM, dzD, dzM, enM, body, whats: calls.map((c) => c[1]) };
+  };
+  const en = await run('en'), ja = await run('ja'), enBad = await run('en', 'no_account');
+  ok(en.rmD.includes('<h2 id="r40rmt">Delete Claude Co Key</h2>') && en.rmD.includes('Delete “Co Key”? This sign-in and its key are deleted for good and cannot be recovered.') && en.rmD.includes('>Cancel</button>') && en.rmD.includes('>Delete (confirm it is you)</button>')
+    && en.rmM === 'Deleted the Claude account “Co Key”' && ja.rmD.includes('「Co Key」を削除しますか?') && ja.rmM === 'Claude のアカウント「Co Key」を削除しました', 'reason: r42_acct_rm_dialog_lang ' + en.rmD.slice(0, 300) + en.rmM);
+  ok(en.dzD.includes('Emergency stop Claude') && en.dzD.includes('<p>aibd 的話</p>') && en.dzD.includes(' · still working on this turn · Holds a test machine or is queued, A receipt is still running') && en.dzD.includes('Also stop the seats using it') && en.dzD.includes('After stopping, continue on the next account')
+    && en.dzD.includes('To use it again later, press “Re-enable” (confirm it is you).') && en.dzD.includes('>Stop</button>') && !/[停刪讀]/.test(en.dzD.replace('aibd 的話', '').replace(/Claude [^<]*/g, ''))
+    && en.dzM.startsWith('Stopped Claude “') && en.dzM.includes('@ab12c:Continue was ticked, but it holds a test machine') && en.dzM.includes('@cd34e:Continued on the next account') && en.body.includes('@ab12c holds a test machine「mac-a」; please have a person check')
+    && en.enM.startsWith('Re-enabled Claude “Co Key”') && ja.dzD.includes('使っている席も止める') && ja.enM.startsWith('Claude「Co Key」を再有効化しました'), 'reason: r42_acct_dz_dialog_lang ' + en.dzD.slice(0, 500) + ' | ' + en.dzM);
+  ok(enBad.rmM === 'Not deleted “Co Key”: This account can no longer be found' && enBad.enM === 'Not re-enabled “Co Key”: This account can no longer be found' && en.whats.includes('刪除 Claude 帳號「Co Key」') && en.whats.some((x) => /^停用 Claude 帳號/.test(x)), 'reason: r42_acct_err_lang ' + JSON.stringify([enBad.rmM, enBad.enM, en.whats]));
+  const lw = /const LWHY = \{([\s\S]*?)\n  \};/.exec(ac), rows = lw ? lw[1].split('\n').filter((x) => /^\s+\w+: \[/.test(x)) : [];
+  ok(rows.length === 18 && rows.every((x) => (x.match(/'(?:[^'\\]|\\.)+'/g) || []).length === 4), 'reason: r42_acct_lwhy_four ' + rows.length);
 })());
 // r40 AI 登入的緊急停用 / 重新啟用(18992 42e4ee1177):停用先確認窗、不要指紋;重新啟用走本人驗證;已停用寫「已停用 · HH:MM」
 lateChecks.push((async () => {

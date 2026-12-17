@@ -56,7 +56,8 @@ k 'const relog = a.method !== '\''api_key'\'' && RELOG_NAME[pv] && arHas('\''pro
 # AR21 有席在用沒說白話
 k '  const AR_ERR = { in_use:' '  const AR_ERR = { in_usex:'
 # AR23 接替紀錄的名稱當 HTML
-k '換到「${esc(P.last_relay.to_label || '\'''\'')}」' '換到「${P.last_relay.to_label || '\'''\''}」'
+# (r42 b58db 12-17:「換到」那一段改走 arLb 讀 to_label_kind,錨點跟著;咬的還是名稱當 HTML)
+k '換到「${esc(arLb({ label: P.last_relay.to_label, label_kind: P.last_relay.to_label_kind }) || '\'''\'')}」' '換到「${arLb({ label: P.last_relay.to_label, label_kind: P.last_relay.to_label_kind }) || '\'''\''}」'
 # AR24 送完 arPend 沒清
 k '    finally { delete body.key; S.arPend = null; S.ar.busy = false;' '    finally { delete body.key; S.ar.busy = false;'
 # AR22 帳號列不能拖
