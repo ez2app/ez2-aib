@@ -157,6 +157,21 @@ pub fn may_send(
     Ok(())
 }
 
+/// NR1 (r46 DESIGN-msg-need-wake r2 §3, 9ad07 q_56fa06f3 2): the receiver cannot write back to
+/// the sender (a safe or work seat's letter to a dgrs seat is refused, [`may_send`] the other
+/// way) ⇒ the sender's answer says so, so a seat that waits for a letter knows none can come.
+pub const REPLY_NONE_WORDS: &str =
+    "this seat cannot write back to you; its answer goes to pending/ or to the person's page";
+
+/// `{"reply_path": "none", "reply_words": …}` when the receiver cannot send to the sender, else
+/// an empty object.
+pub fn reply_path(from_mode: Option<&str>, to_mode: Option<&str>, dgrs_on: bool) -> Value {
+    match may_send(to_mode, from_mode, dgrs_on) {
+        Ok(()) => json!({}),
+        Err(_) => json!({"reply_path": "none", "reply_words": REPLY_NONE_WORDS}),
+    }
+}
+
 /// The one stream-json line the receiver reads: aibd's own words naming the sender, then the
 /// text, in one block that starts with `[aibd]` (afb95 OPINION-seat-slash-skill M: a last block
 /// that starts with `/name` is run by the receiving seat's claude as its own skill).
@@ -1785,6 +1800,8 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
     let cabin = fm.cabin.clone().unwrap_or_default();
     let admitted = pace().admit(&from, to, &cabin, now);
     if let Err(code) = admitted {
+        // NR4: which limit, in aibd's own log (codes only)
+        tracing::info!(why = code, "seat_send_refused");
         if code == "talk_round_limit" {
             journal(
                 &st,
@@ -1862,11 +1879,15 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             .await
             .unwrap_or(false)
     };
-    let level_answer = match &level {
+    let mut level_answer = match &level {
         Ok(_) => json!({"level": crate::urgent::URGENT}),
         Err(Some(why)) => json!({"level": "normal", "level_downgraded": why}),
         Err(None) => json!({"level": "normal"}),
     };
+    merge(
+        &mut level_answer,
+        &reply_path(fm.mode.as_deref(), tm.mode.as_deref(), dgrs_on),
+    );
     // B1dm-S5: the row first (queued), then the line; nothing is typed that is not kept
     let Some(mut row) = queued_row(&from, to, fm.mode.as_deref(), text, &sha) else {
         return refuse(
@@ -2011,6 +2032,22 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
 
 #[cfg(test)]
 mod tests {
+
+    /// NR1: the receiver cannot write back ⇒ reply_path none; it can ⇒ nothing added
+    #[test]
+    fn reply_path_is_none_only_when_the_receiver_cannot_send_back() {
+        let none =
+            serde_json::json!({"reply_path": "none", "reply_words": super::REPLY_NONE_WORDS});
+        assert_eq!(super::reply_path(Some("dgrs"), Some("safe"), true), none);
+        assert_eq!(
+            super::reply_path(Some("dgrs"), Some("dgrs"), true),
+            serde_json::json!({})
+        );
+        assert_eq!(
+            super::reply_path(Some("safe"), Some("safe"), true),
+            serde_json::json!({})
+        );
+    }
     // aeb5c REVIEW-nextsend L1: a seat's own next step sent back is from system:next, carries its
     // own marker, is no work order and not the 自動推進's; it waits to be written like any row
     #[test]
