@@ -84,9 +84,11 @@
     const p = sp.parentNode.querySelector('[data-r40bnote]'), want = note && note.code === c && Date.now() < note.until ? note : null;
     if (!want) { if (p) p.remove(); return; }
     const h = `<p class="${want.bad ? 'bad' : 'dim'} sm" data-r40bnote role="status">${esc(want.text)}${want.resend ? ` <button class="s" type="button" data-r40bresend ${busy ? 'disabled' : ''}>${esc(tr('重送首句'))}</button>` : ''}</p>`;
-    if (p && p.outerHTML === h) return;
+    // 記住自己寫過的那一段,不拿 outerHTML 比:瀏覽器讀回來是 data-r40bnote="",永遠不相等 ⇒ 觀察器不停重寫,整頁鎖死(Andy 12-17 20:54)
+    if (p && p.__h === h) return;
     if (p) p.remove();
     sp.insertAdjacentHTML('afterend', h);
+    const q = sp.parentNode.querySelector('[data-r40bnote]'); if (q) q.__h = h;
   }
   async function resend() {
     const n = note; if (!n || !n.resend || busy || !window.r40owner) return;

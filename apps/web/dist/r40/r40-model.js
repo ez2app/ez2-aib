@@ -96,9 +96,11 @@
     const want = note && note.code === c && Date.now() < note.until ? note : null;
     if (!want) { if (p) p.remove(); return; }
     const h = `<p class="${want.bad ? 'bad' : 'dim'} sm" data-r40mnote role="status">${esc(want.text)}</p>`;
-    if (p && p.outerHTML === h) return;
+    // 記住自己寫過的那一段,不拿 outerHTML 比:瀏覽器讀回來是 data-r40mnote="",永遠不相等 ⇒ 觀察器不停重寫,整頁鎖死(Andy 12-17 20:54)
+    if (p && p.__h === h) return;
     if (p) p.remove();
     sp.insertAdjacentHTML('afterend', h);
+    const q = sp.parentNode.querySelector('[data-r40mnote]'); if (q) q.__h = h;
   }
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('[data-r40m]'); if (!t) return;

@@ -923,6 +923,10 @@ k r40-look.js $'${seg(ACC, L.accent, \'data-r40acc\')}`;' $'${seg(ACC, L.accent,
 k widgets/r40-widgets.css "padding:10px 12px;background:var(--gold-cap,#14110a);" "padding:10px 12px;background:#14110a;"
 # RS462 淺色下小膠囊沒換色(r44_widget_panel_follows_theme)
 k r40-extra.css ":root[data-theme=light]{--cb-chip:var(--gold-hov);" ":root[data-theme=light]{--x-chip:var(--gold-hov);"
+# RS463 換模型那一句又拿 outerHTML 比:觀察器自己觸發自己,整頁鎖死(r44_note_observer_settles;Andy 12-17 20:54)
+k r40-model.js "if (p && p.__h === h) return;" "if (p && p.outerHTML === h) return;"
+# RS464 換品牌那一句也是(r44_note_observer_settles)
+k r40-brand.js "if (p && p.__h === h) return;" "if (p && p.outerHTML === h) return;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

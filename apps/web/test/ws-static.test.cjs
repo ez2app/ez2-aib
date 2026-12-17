@@ -17338,6 +17338,27 @@ lateChecks.push((async () => {
   const left = ['aaaaa', 'bbbbb', 'ccccc'].map((c) => sst({ st: 'ok', code: c }));
   ok(t0 > 0 && s0 > 0 && cells.idle === '閒置中' && html.includes('<h4>閒置中<i class="rmq"> · 排隊 2</i><b>3</b></h4>') && !/排隊/.test(cells.code)
     && JSON.stringify(left) === JSON.stringify([['code', '寫程式'], ['idle', '閒置中'], ['load', '排隊中']]), 'reason: r42_left_col_no_queue_word ' + JSON.stringify([cells, left])); }
+// 設定窗寫「送出中」那一句時不可以自己觸發自己(Andy 12-17 20:54 換模型按完指紋整頁鎖死;9ad07)。
+//   假畫面照瀏覽器的兩件事做:讀回來的 outerHTML 把沒有值的屬性寫成 x="",改了畫面就再叫觀察器;超過 50 輪 = 鎖死
+lateChecks.push((async () => {
+  for (const [file, name, key, opt] of [['r40-model.js', 'r40model', 'r40mnote', 'claude:fable'], ['r40-brand.js', 'r40brand', 'r40bnote', 'codex']]) {
+    const src = fs.readFileSync(path.join(__dirname, '../dist/r40', file), 'utf8'), H = {};
+    let seen = null, dirty = false, p = null, writes = 0;
+    const real = (h) => h.replace(new RegExp(' data-' + key + '(?=[ >])'), ' data-' + key + '=""');
+    const parent = { querySelector: (q) => (q === '[data-' + key + ']' ? p : null) };
+    const sp = { parentNode: parent, insertAdjacentHTML: (w, h) => { writes++; dirty = true; p = { outerHTML: real(h), remove() { p = null; dirty = true; } }; } };
+    const box = { innerHTML: '', querySelector: (q) => (q === '.box.sp:not(.pm) .fds' ? sp : q === '[data-r40m="no"]' ? { focus() {} } : null) };
+    const o = { code: '41eda', n: '研究員', c: { u: '+k1', brand: 'claude', model: 'opus' } };
+    const ctx = { window: { R40_FULL: { '41eda': 'seat_41eda0123456789a' }, r40data: { _ver: { capabilities: { seat_brand_set: true } } }, r40owner: { act: () => new Promise(() => {}), said: () => '' } },
+      S: { sp: '41eda', open: [o] }, panel() {}, modelName: (b, m) => m || b, setTimeout: () => 0, Date, Promise, String, Math, MutationObserver: function (f) { this.observe = () => { seen = f; }; },
+      document: { readyState: 'complete', getElementById: () => box, querySelector: (q) => (q === '#over .box.sp' ? {} : null), addEventListener: (ty, f) => { H[ty] = f; } } };
+    vm.createContext(ctx); vm.runInContext(src, ctx);
+    const X = ctx.window[name]; X.ask('+k1', opt);
+    if (name === 'r40model') H.click({ target: { closest: () => ({ dataset: { r40m: 'yes' } }) }, preventDefault() {}, stopImmediatePropagation() {} });
+    let turns = 0; while (dirty && turns < 50) { dirty = false; turns++; seen(); }
+    ok(seen && X._st().note && p && p.outerHTML.includes('data-' + key + '=""') && writes === 1 && turns < 5, 'reason: r44_note_observer_settles ' + file + ' ' + JSON.stringify({ turns, writes }));
+  }
+})());
 // 席位設定窗「AI 品牌」(r40-brand.js,b58db 12-17;Andy「AI 模型上方…AI 品牌…切換後要生物辨識才可切換」,換了選 1:同一席重開 + 交接摘要)
 lateChecks.push((async () => {
   const br = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-brand.js'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
