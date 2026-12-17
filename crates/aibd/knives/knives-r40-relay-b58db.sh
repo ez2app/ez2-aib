@@ -32,7 +32,7 @@ k r40/r40-relay.js "(can && x.state === 'cd' ?" "(x.state === 'cd' ?"
 # RL11 這次不換了卡還在(r45_relay_skip)
 k r40/r40-relay.js "if (how === 'skip' && c) { delete st.cd[seat]; st.held.add(seat);" "if (how === 'skip' && c) { st.held.add(seat);"
 # RL12 認不得的原因不寫(r45_relay_skip)
-k r40/r40-relay.js "const whyText = (w) => (w && WHY[w]) || String(w || '').slice(0, 80);" "const whyText = (w) => (w && WHY[w]) || '';"
+k r40/r40-relay.js "const whyText = (w) => (w && WHY[w]) || plain(w || '')" "const whyText = (w) => (w && WHY[w]) || '' && plain(w || '')"
 # RL13 卡上的帳號名不跳脫(r45_relay_escaped)
 k r40/r40-relay.js '<b class="rlt">${esc(head1(x))}</b>' '<b class="rlt">${head1(x)}</b>'
 # RL14 帳號名不截、控制字元照放(r45_relay_escaped)
@@ -71,6 +71,12 @@ k r40/r40-relay.js "if (!/^seat_/.test(seat) || !ends || st.cd[seat]) continue;"
 k r40/r40-relay.js "all_full: '所有帳號都滿了', " ""
 # RL31 事件歷史裡的 chosen / end / failed 不交給卡(r45_relay_hooked)
 k ws.js "e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed') && typeof window" "false) && typeof window"
+# RL32 帳號名的雙向控制字(RLO)照放,「A → B」可能顯示成反方向(afb95 L1;r45_relay_bidi)
+k r40/r40-relay.js "const lbl = (x) => plain(x).replace(" "const lbl = (x) => String(x == null ? '' : x).replace("
+# RL33 認不得的原因照原文時零寬字照放(afb95 L1;r45_relay_bidi)
+k r40/r40-relay.js "|| plain(w || '').replace(/[" "|| String(w || '').replace(/["
+# RL34 按了這次不換，對話頁再送舊清單那一位又閃回來(afb95 L2;r45_relay_bidi)
+k r40/r40-relay.js "if (how === 'skip') { if (c) gone.add(c.seat + ':' + c.ends); LIST" "if (how === 'skip') { LIST"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-relay-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-relay-b58db: 全咬"

@@ -19,9 +19,11 @@
   const STUCK_S = 120;
   const FAIL_SHOW_S = 600; // 換不成的那張卡留多久(aibd 10 分鐘內不再倒數)
   const WHY = { account_full: '帳號額度用完了', turn_hit_limit: '這一輪撞到上限', all_full: '所有帳號都滿了', relayed_recently: '剛換過，10 分鐘內不再換', dgrs_input_off: '這台沒開 dgrs 輸入', seat_busy: '這一席還有信在排', stop_unconfirmed: '沒確認這一席停好了', restart_refused: '重開這一席被擋下' };
-  const whyText = (w) => (w && WHY[w]) || String(w || '').slice(0, 80); // 認不得的照原文
+  // 零寬字與雙向控制字(RLO 等)拿掉，不然「A → B」可能顯示成反方向(afb95 REVIEW-r45-relay-cd L1;照 ws.js updPlain)
+  const plain = (t) => String(t == null ? '' : t).replace(/[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+  const whyText = (w) => (w && WHY[w]) || plain(w || '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80); // 認不得的照原文
   const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
-  const lbl = (x) => String(x == null ? '' : x).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 40);
+  const lbl = (x) => plain(x).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 40);
   const tsOf = (t) => { const n = Date.parse(t); return Number.isFinite(n) ? n / 1000 : 0; };
   function fresh() { return { cd: {}, held: new Set(), fail: {}, log: [], seen: new Set(), n: 0 }; }
   const keyOf = (e) => String(e.global_seq != null ? e.global_seq : e.event_id || e.id || (e.type + ':' + (e.occurred_at || '') + ':' + JSON.stringify(e.payload || {})));
@@ -237,7 +239,8 @@
       try {
         await (window.__r40RelayMock ? window.__r40RelayMock.act({ type: 'relay_choose', seat_id: seat, chose: how }) : act({ type: 'relay_choose', seat_id: seat, chose: how }));
         const c = LIST.find((x) => x.seat === seat);
-        if (how === 'skip') { LIST = LIST.filter((x) => x.seat !== seat); if (!quiet) say((c && c.name ? c.name + ':' : '') + '已停，這位 AI 會等你。要換的話，在它的對話裡按「改成現在換」'); }
+        if (how === 'skip') { if (c) gone.add(c.seat + ':' + c.ends); LIST = LIST.filter((x) => x.seat !== seat); // 對話頁剛好再送一份舊清單也不會閃回來(afb95 L2)
+          if (!quiet) say((c && c.name ? c.name + ':' : '') + '已停，這位 AI 會等你。要換的話，在它的對話裡按「改成現在換」'); }
         else if (c) c.chose = 'now';
         toChat({ r40relayChose: { seat, chose: how } });
       } catch (e) { say(failWord(e)); draw(); return false; }

@@ -18001,6 +18001,10 @@ lateChecks.push((async () => {
   // 帳號名稱不帶控制字元、最多 40 字;卡上的字都跳脫
   { const st = RL.fresh(); RL.keep(st, CD('seat_a', T0, { from: '<img src=x>\u0007' + 'x'.repeat(60) })); const h = RL.cardHtml(RL.view(st, T0), { can: true });
     ok(!h.includes('<img') && h.includes('&lt;img') && st.cd.seat_a.from.length === 40 && !/\u0007/.test(st.cd.seat_a.from), 'reason: r45_relay_escaped'); }
+  // 零寬字與雙向控制字(RLO 等)拿掉，帳號名、原因都一樣;一般的字照留(afb95 REVIEW-r45-relay-cd L1);按「這次不換」的那一位記進 gone,對話頁再送一份舊清單也不閃回(L2)
+  { const st = RL.fresh(); RL.keep(st, CD('seat_a', T0, { from: 'Key\u202eA', to: '\u2066金鑰\u200bB\uFEFF' })); const rsrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-relay.js'), 'utf8');
+    ok(RL.lbl('a\u202eb') === 'ab' && RL.lbl('甲 乙-1') === '甲 乙-1' && RL.whyText('x\u2066y\u200bz\u061c') === 'xyz' && st.cd.seat_a.from === 'KeyA' && st.cd.seat_a.to === '金鑰B'
+      && /if \(how === 'skip'\) \{ if \(c\) gone\.add\(c\.seat \+ ':' \+ c\.ends\);/.test(rsrc), 'reason: r45_relay_bidi ' + JSON.stringify([RL.lbl('a\u202eb'), st.cd.seat_a])); }
   // 18992 五點(fixture RELAY-CARD-FIXTURE-18992-1217):別的分頁按了(relay_chosen)也收卡;moving ⇒ 換帳號中;not_needed ⇒ 收卡寫一行;
   //   relay_failed ⇒ 紅卡寫原因 + 下一步(10 分鐘後收);停著的席「改成現在換」;重開頁面 acct_list 兩欄補上(不蓋事件給的)
   { const E = (type, seat, at, p) => ({ type, global_seq: type + seat + at, occurred_at: iso(at), payload: Object.assign({ seat }, p || {}) });
