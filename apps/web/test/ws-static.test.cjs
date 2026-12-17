@@ -12241,7 +12241,13 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     T.fail = {}; await T.X.bndRenew('seat_a'); ok(T.n('finger:site_bind_renew') === 1 && T.n('finger:seat_restart') === 2 && T.S.mode === 'seat_a', 'reason: bnd_renew_not_started ' + JSON.stringify(T.calls.map((c) => c[0])));
     // 能做的事變了:工具寫人話,不印工具名;沒有變更清單 = 紀錄不能信
     T.fail.seat_restart = { code: 'restart_refused', body: { message: 'site_bind_changed' } }; T.reply.site_bind_check = { done: true, state: 'changed', renew: true, changes: [{ what: 'rights', was: '1', now: '2' }], tools: { added: ['mcp__aibd__site_push', 'mcp__aibd__new_tool'], gone: ['Write'] } };
-    await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('多了:推程式、用 AIB 工具:new tool') && h.includes('少了:寫檔') && !h.includes('mcp__') && !h.includes('new_tool'), 'reason: bnd_tools_in_code'); // 表裡沒有的照 SPEC-tool-words 第 5 條:寫「用 AIB 工具:名稱」,不猜
+    await T.X.bndGo('seat_a'); h = T.html(); { const main = h.replace(/<details class="bndraw">[\s\S]*?<\/details>/g, '').replace(/<[^>]*>/g, '');
+      // afb95 REVIEW-r45-toolwords1 L2:主行是白話(不印程式名);原名在滑過的提示與「原名」點開裡,逐項列得出來
+      ok(main.includes('多了:推程式、用 AIB 工具:new tool') && main.includes('少了:寫檔') && !main.includes('mcp__') && !main.includes('new_tool')
+        && h.includes('<span title="mcp__aibd__site_push">推程式</span>') && h.includes('<summary class="bndrawh">原名</summary><code>mcp__aibd__site_push</code> <code>mcp__aibd__new_tool</code></details>') && h.includes('<code>Write</code>'), 'reason: bnd_tools_in_code'); } // 表裡沒有的照 SPEC-tool-words 第 5 條:寫「用 AIB 工具:名稱」,不猜
+    // 幾個工具合成同一個字:寫「改檔(2 個工具)」,不只寫一個「改檔」;外來名稱的方向 / 零寬字元拿掉(L1)
+    T.reply.site_bind_check = { done: true, state: 'changed', renew: true, changes: [{ what: 'rights', was: '1', now: '2' }], tools: { added: ['Edit', 'mcp__aibd__change', 'mcp__ev\u202eil__x'], gone: [] } };
+    await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('<span title="Edit, mcp__aibd__change">改檔(2 個工具)</span>') && !/[\u202e\u200b]/.test(h) && h.includes('<code>mcp__evil__x</code>'), 'reason: r45_bnd_raw_names ' + h.slice(h.indexOf('多了'), h.indexOf('多了') + 400)); // 表裡沒有的照 SPEC-tool-words 第 5 條:寫「用 AIB 工具:名稱」,不猜
     T.reply.site_bind_check = { done: true, state: 'changed', renew: false, changes: [], tools: null }; await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('綁定紀錄對不上'), 'reason: bnd_untrusted_not_said');
     // 紀錄不能信、換了客戶:沒有指紋鈕,只有解除(先問一次);硬叫重新確認也不送
     ok(!h.includes('data-bnd="renew"') && h.includes('class="k danger" data-bnd="end"') && h.includes('再綁定新的一位'), 'reason: bnd_finger_on_an_untrusted_record'); { const n = T.n('finger:site_bind_renew'); await T.X.bndRenew('seat_a'); ok(T.n('finger:site_bind_renew') === n, 'reason: bnd_renew_sent_anyway'); }
@@ -18082,6 +18088,13 @@ lateChecks.push((async () => {
   // 表裡沒有的不猜:AIB 的 / 別家 MCP / 其他,底線換空格;四語
   const fb = [X.toolWord('mcp__aibd__new_tool', {}), X.toolWord('mcp__github__create_issue', {}), X.toolWord('weird_tool', {}), at('en', () => X.toolWord('mcp__aibd__new_tool', {})), at('ko', () => X.toolWord('mcp__github__create_issue', {}))];
   ok(fb.join('|') === '用 AIB 工具:new tool|用 github 的工具:create issue|用工具:weird tool|Use AIB tool: new tool|github 도구 사용: create issue' && !fb.some((x) => !x.trim()), 'reason: r45_tool_words_fallback ' + JSON.stringify(fb));
+  // afb95 REVIEW-r45-toolwords1 TW15:別家伺服器取 AIB 的工具名,不能變成表裡的字(伺服器名要正好是 aibd)
+  const fake = ['mcp__evil__seat_send', 'mcp__aibd_x__host_exec', 'mcp__aibdx__site_push'], tw = [];
+  for (const l of LG) for (const n of fake) { const k = n.split('__')[2], w = X.TOOL_W[l][k], ws0 = Array.isArray(w) ? w : [w], v = at(l, () => X.toolVerb(n)), o = at(l, () => X.toolWord(n, { to: 'seat_9ad0767f8dc2bb6e' })); if (X.toolKey(n) !== null || ws0.some((x) => v === x || o.startsWith(x.replace('{x}', '')))) tw.push(l + ':' + n + '=' + v); }
+  ok(!tw.length && X.toolKey('mcp__aibd__seat_send') === 'seat_send', 'reason: r45_tool_words_not_spoofed ' + tw.join(' / '));
+  // L1:外來的名稱與對象拿掉方向、零寬、控制字元(Cc / Cf),不截字
+  const bd = [X.toolVerb('mcp__ev\u202eil__seat\u200b_send'), X.toolWord('weird\u2066_tool', { file_path: '/a/b\u202e/x\u200bgpj.js' }), X.toolRaw({ name: 'mcp__ev\u202eil__x\u0007', input: { command: 'ls\u200f -la' } })];
+  ok(bd.join('|') === '用 evil 的工具:seat send|用工具:weird tool · xgpj.js|mcp__evil__x · ls -la' && !bd.some((x) => /[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(x)), 'reason: r45_tool_words_plain ' + JSON.stringify(bd));
   // 跟著頁面語言換;正在…與做完同一個動詞;跑測試 / 提交照講
   const dg = [X.toolDoing(X.DOING({ name: 'mcp__aibd__seat_inbox', input: {} })), at('ja', () => X.toolDoing(X.DOING({ name: 'mcp__aibd__seat_inbox', input: {} }))), X.DOING({ name: 'Bash', input: { command: 'npm test' } }), at('en', () => X.DOING({ name: 'Bash', input: { command: 'git commit -m x' } }))];
   ok(dg.join('|') === '正在看收件匣|実行中:受信箱を見る|跑測試|Commit', 'reason: r45_tool_words_lang ' + JSON.stringify(dg));
@@ -18102,7 +18115,7 @@ lateChecks.push((async () => {
     const un = []; for (const l of ['en', 'ja', 'ko']) for (const x of SS) if (trI(l, x) === x) un.push(l + ':' + x);
     ok(!un.length, 'reason: r45_tool_status_lang ' + un.slice(0, 4).join(' / ')); }
   // 原本 BND_W.t(綁站清單的 9 個)併進 TOOL_W,不留兩份
-  ok(!/\n {6}t: \{ site_status:/.test(wsT) && wsT.includes("map((t) => toolVerb(String(t)))") && (wsT.match(/const TOOL_W = \{/g) || []).length === 1, 'reason: r45_tool_words_one_table');
+  ok(!/\n {6}t: \{ site_status:/.test(wsT) && wsT.includes("const r = toolPlain(t), v = toolVerb(String(t));") && (wsT.match(/const TOOL_W = \{/g) || []).length === 1, 'reason: r45_tool_words_one_table');
 }
 // r45 N1(aeb5c VERIFY-r44-f4bd1cb375 f-04):連結卡的網址不用瀏覽器預設藍;深色用 --gold、淺色用 --gold-tx,兩邊對浮板底都 ≥ 4.5:1
 { const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
