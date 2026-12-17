@@ -28,7 +28,7 @@ k r40/r40-cmd.js "const b = sendBtn(); if (b && !b.disabled) b.click();" ""
 # CM9 共同對話也攔(反方向;r45_cmd_picker)
 k r40/r40-cmd.js "return /^seat_/.test(m) ? m : '';" "return m || 'seat_x';"
 # CM10 ws.js 沒接結果那一行(r45_cmd_hooked)
-k ws.js "actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : []).sort(" "actItems(s.seat_id)).sort("
+k ws.js "actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], " "actItems(s.seat_id), "
 # CM11 指令那幾句不在翻譯表(r45_cmd_lang)
 k r40/r40-i18n.js "    ['── 已換成 {x} · 只有這次對話 ──', [" "    ['── 已換成 {x} · 只有這一次 ──', ["
 # CM12 當場換也一律問「會重新啟動」(r45_model_live)

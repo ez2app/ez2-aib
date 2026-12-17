@@ -13,7 +13,7 @@ k() { python3 -I scripts/knife.py apps/web/dist/ws.js "$1" "$2" \
 # SP1 Esc is not told apart: the cancel reply falls through to "AIB 沒回圖"
 k "      if (r && r.result === 'capture_cancelled') { CT.note = '已取消截圖'; return render(); }" "      if (r && r.result === 'capture_cancelled_' + CT.note) { CT.note = '已取消截圖'; return render(); }"
 # SP2 the picked area opens the annotation window again instead of becoming a thumbnail
-k "      CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; render();" "      annOpen(b64Blob(r.data_base64, 'image/png'), thumb && full && true); CT.note = ''; render();"
+k "      CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att[CT.att.length - 1];" "      annOpen(b64Blob(r.data_base64, 'image/png'), thumb && full && true); CT.note = ''; CT.shotPick = CT.att[CT.att.length - 1];"
 # SP3 any base64 is kept as a PNG (no PNG signature asked)
 k "/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}" "/^[A-Za-z0-9+/]*={0,2}"
 # SP4 capture_busy loses its own words
