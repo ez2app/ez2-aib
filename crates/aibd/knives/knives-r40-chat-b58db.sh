@@ -849,8 +849,8 @@ k ../test/meters-measure.test.cjs "PAGE = '/r40/ez2.html';" "PAGE = '/index.html
 k ws.js $'data-aseat="${esc(s.seat_id)}">${esc(needW(\'ans\'))}</button>' $'data-aseat="${esc(s.seat_id)}">回答</button>'
 # CK422 被問卡的抬頭寫死中文(need_ask_head_four_lang)
 k ws.js $'const askRow = (x, W) => `<div class="askr"><span class="askt"><b>${esc(needW(\'head\'))}</b>' $'const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>'
-# CK423 回到預設還送 null,不送 default_path(18992 #13;r41_brainlib_default_path)
-k r40/widgets/aib-brain-lib/aib-brain-lib.js "else if (k === 'reset') take('brain_lib_use', defP());" "else if (k === 'reset') take('brain_lib_use', null);"
+# CK423 回到預設還送 null,不送 default_path(18992 #13;r41_brainlib_default_path)。r42 起只在能簽的機器送 default_path(aeb5c M1),錨點跟著;原本另擬的 CK509 同一刀併進來
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "take('brain_lib_use', S.st && S.st.can_sign === false ? null : defP());" "take('brain_lib_use', null);"
 # CK424 unchanged 當成換了(r41_brainlib_unchanged)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.msg = same ? t('same') : toDef ?" "S.msg = toDef ?"
 # CK425 confirm none 鈕沒灰(r41_brainlib_confirm_words)
@@ -983,6 +983,37 @@ k r40/r40-i18n.js "    '複製': ['Copy'," "    '複製 ': ['Copy',"
 k ws.js "bill ? BILLW[A.method] + (A.method === 'aib_compute' ? '' : ':' + whoN) : whoN;" "whoN;"
 # CK497 每輪用量滑過的多行說明不逐行換,en / ja 還是中文(Andy 12-17 🎫;r42_tu_tip_lang)
 k ws.js "    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).map(tT).join('\\n');" "    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).join('\\n');"
+# CK498 存帳號順序改走 ST.act、不經本人驗證(afb95 REVIEW-r42-integ N2;9ad07 派;r42_acct_order_save)
+k r40/r40-acct.js "const x = await window.r40owner.act('acct_order', { provider: pv, ids: ids.slice() }, w('ordWhat', { p: N, x: lab.join(' → ') }));" "const x = await ST.act({ type: 'acct_order', provider: pv, ids: ids.slice() });"
+# CK499 ws.js 不告訴外框哪一席在排隊,左欄照舊寫「閒置中」(aeb5c;9ad07 派;r42_left_queued)
+k ws.js "return !!(s && !isLegacy(s) && queuedOf(s)); };" "return false; };"
+# CK500 「排隊中」en / ja 照中文(r42_left_queued)
+k r40/r40-i18n.js "    '排隊中': ['Queued'," "    '排隊中 ': ['Queued',"
+# CK501 流光不停(3 輪改成一直跑,耗電;Andy 12-17「要能節能」;r42_tk_curve)
+k r40/r40-extra.css ".tkc.go .tl3{animation:tkFlow 2.4s 1.1s linear 3}" ".tkc.go .tl3{animation:tkFlow 2.4s 1.1s linear infinite}"
+# CK502 減少動態時照樣跑動畫(r42_tk_curve)
+k r40/r40-extra.css "@media (prefers-reduced-motion:reduce){.tkc .tl2" "@media (prefers-reduced-motion:no-preference){.tkc .tl2"
+# CK503 窗開著時每次重畫都重讀用量(變成輪詢;r42_tk_curve)
+k r40/r40-data.js "if (opening && TKS[c] !== 'load') tkLoad(c);" "if (TKS[c] !== 'load') tkLoad(c);"
+# CK504 沒有每小時用量的舊 aibd 一律寫「剛開的席位」,不寫「—」(r42_tk_curve)
+k r40/r40-data.js "if (!tkCan()) return DASH + ' ' + tr('這版 AIB 還沒有每小時用量');" "if (!tkCan()) return '';"
+# CK505 外掛管理按開，主機列不跟著馬上重讀(等下一輪取樣 / 心跳;9ad07 r42 派 3;r42_plugin_set_tells_slots)
+k r40/r40-plug.js "if (r && r.state === 'ok') { const SL = window.__r40Slots; if (SL && typeof SL.pluginChanged === 'function') SL.pluginChanged(name, on); }" "if (r && r.state === 'ok') { }"
+# CK506 開了不重讀資料流(r42_plugin_on_rereads_now)
+k r40/widgets/r40-slots.js "for (const s of STREAMS.values()) if (s.id === id) { s.on = on; if (s.subs.size) pull(s); }" "for (const s of STREAMS.values()) if (s.id === id) { s.on = on; }"
+# CK507 一開始讀到「關」的外掛清單不更新，開了還是當關(r42_plugin_on_rereads_now)
+k r40/widgets/r40-slots.js "if (installed) installed.set(id, on);" "if (installed) installed.has(id);"
+# CK508 不能簽的機器按「回到預設」照送 default_path(一律被拒;aeb5c M1;ws-static 先紅在 r41_brainlib,r42_brainlib_reset_cannot_sign 也守)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "take('brain_lib_use', S.st && S.st.can_sign === false ? null : defP());" "take('brain_lib_use', defP());"
+# CK509 併進 CK423(同一刀:能簽的機器也送 null)
+# CK510 不能簽又沒有確認方式時「回到預設」灰掉(aeb5c M1;ws-static 先紅在 r41_brainlib,r42_brainlib_reset_cannot_sign 也守)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js $'if (mineOf(S.st)) h += `<button type="button" class="bl-link" data-bl="reset"${S.busy ? \' disabled\' : \'\'}>' $'if (mineOf(S.st)) h += `<button type="button" class="bl-link" data-bl="reset"${dis()}>'
+# CK511 不能簽被拒只寫「只能用預設」,沒講沒有改動(aeb5c N1;ws-static 先紅在 r41_brainlib,r42_brainlib_refused_says_unchanged 也守)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (c === 'owner_cannot_sign') return t('defOnlyNo');" "if (c === 'owner_cannot_sign') return t('defOnly');"
+# CK512 數字不照頁面語言,英文頁還寫「55 萬」(shell.js 是產生的檔，先紅在 r40_regen_equals_dist;r42_tk_num_lang 也守)
+k r40/shell.js "if(l&&!/^zh/i.test(l))try{" "if(false)try{"
+# CK513 Token 消耗那一塊的字不在翻譯表(r42_tk_words_lang)
+k r40/r40-i18n.js "['開席以來 · {x} 起', [" "['開席以來 ‧ {x} 起', ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

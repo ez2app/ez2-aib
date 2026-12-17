@@ -230,6 +230,8 @@
   const ppMore = () => { const n = stoppedSeats().length; return n > 6 ? `<button type="button" class="addb ppmore" data-ppmore="1" aria-expanded="${S.ppAll ? 'true' : 'false'}">${S.ppAll ? '收起停著的席' : '還有 ' + (n - 6) + ' 席停著'}</button>` : ''; };
   // 排隊中:aibd 同時只跑 N 個場次,滿了新開 / 重開的席排隊、說話送不到它,直到有席停
   const queuedOf = (s) => { if (s && s.queue && typeof s.queue === 'object') { const lim = Number(s.queue.limit) || 0; if (lim) S.maxRun = lim; return { pos: Number(s.queue.position) || 0, slots: lim || S.maxRun || 0 }; } const x = s && lastSession(s.seat_id); if (!x || x.state !== 'pending') return null; const q = x.queue || (S.qv && S.qv[x.id]) || {}; return { pos: Number(q.position) || 0, slots: Number(q.slots) || S.maxRun || 0 }; }; // a9136 fe15f9d18:席 JSON queue {position, limit};舊 aibd 讀場次
+  // r40 外框左欄問這一席是不是在排隊(r40-split S35e;五碼 = seat_ 後 5 碼):只讀,不改畫面
+  if (typeof window !== 'undefined') window.__seatQueued = (c) => { const s = (S.seats || []).find((x) => x && String(x.seat_id || '').replace(/^seat_/, '').slice(0, 5) === String(c || '')); return !!(s && !isLegacy(s) && queuedOf(s)); };
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
   const isStopped = (s) => !!s && !isLegacy(s) && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
   // pv12 樣張五段(Andy 11-29「五段 可以」):管主機席角標與同名席碼、停下的原因列、管主機重開的卡字、站容器收回、停掉的席給「再啟動」

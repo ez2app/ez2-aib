@@ -14708,6 +14708,20 @@ lateChecks.push((async () => {
     for (const cf of ['fingerprint', 'password', undefined]) { const st = { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false }; if (cf) st.confirm = cf;
       const x = mountWith((t) => (t === 'brain_lib_status' ? st : null)); await tick(); r.ncOther.push([cf || '(沒給)', x.el.innerHTML.includes('data-bl="reset"'), x.el.innerHTML.includes('bl-noc')]); }
     await tick(); r.cs = cs.el.innerHTML; cs.press('data-bl', 'reset'); await tick(); r.cs2 = cs.el.innerHTML; r.csSent = cs.sent.slice();
+    // aeb5c M1 / 9ad07 r42:不能簽的機器留著驗不過的設定列 ⇒「回到預設」不灰(confirm none 也一樣),送 {path:null};能簽的照送 default_path。N1:被拒寫明「沒有改動」
+    { const U = { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false, confirm: 'none', default_path: '/Users/x/Ez2/Vault' };
+      const m1 = mountWith((t) => (t === 'brain_lib_status' ? U : t === 'brain_lib_use' ? { path: '/Users/x/Ez2/Vault', source: 'default', ok: true, can_sign: false, brains: 5 } : null)); await tick();
+      const h1 = m1.el.innerHTML, btn = (h1.match(/<button[^>]*data-bl="reset"[^>]*>/) || [''])[0]; m1.press('data-bl', 'reset'); await tick();
+      const m2 = mountWith((t) => (t === 'brain_lib_status' ? Object.assign({}, U, { can_sign: true, confirm: 'fingerprint' }) : t === 'brain_lib_use' ? { path: '/Users/x/Ez2/Vault', source: 'default', ok: true, can_sign: true, brains: 5 } : null)); await tick();
+      m2.press('data-bl', 'reset'); await tick();
+      const n1 = mountWith((t) => (t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', ok: false, why: 'missing', can_sign: true, confirm: 'fingerprint' } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : t === 'brain_lib_use' ? Promise.reject(err('owner_cannot_sign', 403)) : null)); await tick();
+      n1.press('data-bl', 'make'); n1.press('data-bl', 'create'); await tick(3); const hn = n1.el.innerHTML;
+      const n2 = mountWith((t) => (t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', ok: false, why: 'missing', can_sign: true, confirm: 'fingerprint' } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : null), 'en'); await tick();
+      n2.press('data-bl', 'make'); n2.press('data-bl', 'create'); await tick(3); const he = n2.el.innerHTML;
+      ok(btn && !btn.includes('disabled') && m1.sent.includes('brain_lib_use {"path":null}') && !m1.sent.some((x) => x.includes('/Users/x/Ez2/Vault')) && m1.el.innerHTML.includes('已回到預設的庫'),
+        'reason: r42_brainlib_reset_cannot_sign ' + JSON.stringify([btn, m1.sent]));
+      ok(m2.sent.includes('brain_lib_use {"path":"/Users/x/Ez2/Vault"}') && !m2.sent.includes('brain_lib_use {"path":null}'), 'reason: r42_brainlib_reset_can_sign ' + JSON.stringify(m2.sent));
+      ok(hn.includes('沒有改動;這台只能用預設 ~/Ez2/Vault') && he.includes('Nothing was changed.'), 'reason: r42_brainlib_refused_says_unchanged ' + JSON.stringify([hn.slice(-300), he.slice(-300)])); }
     const cd = mountWith((t) => t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: true, brains: 2 } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : null);
     await tick(); cd.press('data-bl', 'pick'); cd.press('data-bl', 'make'); cd.press('data-bl', 'create'); await tick(); r.cd = cd.el.innerHTML;
     // 18992 的五個拒絕碼(四語)+ library_exists 原地「用這個」(框裡改過就不用舊路徑)
@@ -14885,9 +14899,9 @@ lateChecks.push((async () => {
   a.A._mvTo(0, 1); h = a.A.body();
   ok(JSON.stringify(a.ST.ord.claude) === JSON.stringify(['claude:k1', 'claude', 'claude:k2']) && h.indexOf('Claude Key A') < h.indexOf('Claude 原本的登入') && h.includes('data-r40ordsave="claude"') && h.includes('存 Claude 的順序(要本人驗證)') && h.includes('data-r40ordundo="claude"'), 'reason: r42_acct_order_pending ' + JSON.stringify(a.ST.ord));
   a.A._mvTo(1, 0); ok(!a.ST.ord.claude && !a.A.body().includes('data-r40ordsave'), 'reason: r42_acct_order_back_same');
-  // 3. 存 = acct_order {provider, ids} 走本人驗證,確認字寫順序;存好清掉、重讀
+  // 3. 存 = acct_order {provider, ids} 走本人驗證,確認字寫順序;存好清掉、重讀。一定走 r40owner,不能改走 ST.act(afb95 REVIEW-r42-integ N2:後端也擋,頁面這層也要有刀)
   a.A._mvTo(2, 0); await a.A._ordSave('claude');
-  ok(a.own.length === 1 && a.own[0][0] === 'acct_order' && JSON.stringify(a.own[0][1]) === JSON.stringify({ provider: 'claude', ids: ['claude:k2', 'claude', 'claude:k1'] }) && a.own[0][2] === '改 Claude 帳號接替順序:Key B → 原本的登入 → Key A' && !a.ST.ord.claude && a.ST.msg === '已存 Claude 的順序' && a.sent.some((b) => b.type === 'acct_list'),
+  ok(a.own.length === 1 && a.own[0][0] === 'acct_order' && JSON.stringify(a.own[0][1]) === JSON.stringify({ provider: 'claude', ids: ['claude:k2', 'claude', 'claude:k1'] }) && a.own[0][2] === '改 Claude 帳號接替順序:Key B → 原本的登入 → Key A' && !a.ST.ord.claude && a.ST.msg === '已存 Claude 的順序' && a.sent.some((b) => b.type === 'acct_list') && !a.sent.some((b) => b.type === 'acct_order'),
     'reason: r42_acct_order_save ' + JSON.stringify([a.own, a.ST.msg]));
   // 4. order_changed ⇒ 丟掉沒存的順序、說要重排
   const c = mk(ALL); c.box.ownErr = 'order_changed'; c.A.body(); c.A._mvTo(0, 1); await c.A._ordSave('claude');
@@ -15538,6 +15552,37 @@ lateChecks.push((async () => {
     ok(got.join('|') === 'Copy|コピー|Selected, press ⌘C|en|ja|ko|zh-TW|zh-TW|Thu|木|週四'
       && wj.includes("new Intl.DateTimeFormat(L, { weekday: 'short' }).format(d)") && !wj.includes("Intl.DateTimeFormat('zh-TW'") && wj.includes("lang: pgLang(), onClose: calClose,")
       && wj.includes("lo.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });") && wj.includes('if (lo) lo.disconnect(); };'), 'reason: r42_i18n_copy_and_date ' + JSON.stringify(got));
+  }
+  // r42 左欄席在排隊寫「排隊中」(aeb5c 提、9ad07 派;b58db 12-17):aibd /now 把沒在跑的都算 idle,排隊只有 ws.js 的 queuedOf 知道;
+  //   ws.js 掛 window.__seatQueued(五碼),外框 sst(r40-split S35e)先問它;舊 ws.js 沒這個就照舊(?.)
+  {
+    const wsj = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), sp = fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8');
+    const line = (wsj.split('\n').find((l) => l.includes('window.__seatQueued = (c) =>')) || '').trim();
+    const W = {}, S = { seats: [{ seat_id: 'seat_aaaaa111', queue: { position: 2, limit: 12 } }, { seat_id: 'seat_bbbbb222', queue: null }, { seat_id: 'seat_ccccc333', queue: { position: 1, limit: 12 }, origin: 'legacy' }] };
+    const isLegacy = (x) => !!x && (x.origin === 'legacy' || x.legacy === true), queuedOf = (x) => (x && x.queue && typeof x.queue === 'object' ? { pos: x.queue.position } : null);
+    if (line) new Function('window', 'S', 'isLegacy', 'queuedOf', line)(W, S, isLegacy, queuedOf);
+    const q = W.__seatQueued ? ['aaaaa', 'bbbbb', 'ccccc', 'zzzzz', ''].map((c) => W.__seatQueued(c)) : null;
+    const sst = (sh.split('\n').find((l) => l.startsWith('const sst=o=>{')) || '');
+    ok(JSON.stringify(q) === '[true,false,false,false,false]' && sst.includes("if(o.st!=='ok')return['load','開啟中…'];if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];") && sp.includes("'S35e');")
+      && t('排隊中') === 'Queued' && mk('ja').X.t('排隊中') === '順番待ち', 'reason: r42_left_queued ' + JSON.stringify([q, line.slice(0, 80)]));
+  }
+  // r42 席位「數據與設定」的 Token 消耗曲線(Andy 12-17「最底下沒有帶出他的算力動畫曲線，我要很豐富的超炫動畫、但要能節能」;b58db):
+  //   shell.js tokBox(r40-split S35f)多面積漸層、沿線流光、尖峰點、最新點;沒資料照 TK.why 寫(舊 aibd「—」),不再一律「剛開的席位」。
+  //   r40-data 開窗才讀一次 seats/<id>/usage?by=hour(capabilities.seat_usage_hourly),不輪詢;動畫只在 .tkc.go,有限次數,滑過才無限,減少動態全關
+  {
+    const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), cx = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    const i0 = sh.indexOf('const big4='), i1 = sh.indexOf("document.addEventListener('toggle'");
+    const TK = { h: {}, why: (c) => (c === 'old' ? '— 這版 AIB 還沒有每小時用量' : '') }, esc = (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
+    const tokBox = i0 > 0 && i1 > i0 ? new Function('TK', 'esc', 'S', sh.slice(i0, i1) + '\nreturn tokBox;')(TK, esc, {}) : null;
+    TK.h.abcde = [[490000, 100, 50, 900, 2], [490001, 400, 200, 100, 3], [490003, 10, 5, 0, 1]];
+    const on = tokBox ? tokBox('abcde') : '', old = tokBox ? tokBox('old') : '', fresh = tokBox ? tokBox('nnnnn') : '';
+    const blk = rd.slice(rd.indexOf('const TKS = {};'), rd.indexOf('spHook();') + 9);
+    ok(on.includes('<linearGradient id="tkg"') && on.includes('<path class="tl3" pathLength="1" d="M0,') && /<i class="tpk" data-st="left:33\.3%;top:[\d.]+px"><\/i><i class="tnow" data-st="left:100%;top:[\d.]+px"><\/i><u><\/u>/.test(on)
+      && old.includes('<p class="dim" data-tkwhy>— 這版 AIB 還沒有每小時用量</p>') && fresh.includes('<p class="dim" data-tkwhy>剛開的席位,還沒有紀錄。</p>')
+      && blk.includes("get('/api/v1/seats/' + encodeURIComponent(id) + '/usage?by=hour')") && blk.includes('api._ver.capabilities.seat_usage_hourly') && !/setInterval|setTimeout|requestAnimationFrame/.test(blk) && blk.includes("if (opening && TKS[c] !== 'load') tkLoad(c);") && blk.includes("api.TK.why = (c) => { const st = TKS[c]; if (!tkCan()) return DASH + ' ' + tr('這版 AIB 還沒有每小時用量');")
+      && cx.includes('.tkc.go .tl3{animation:tkFlow 2.4s 1.1s linear 3}') && cx.includes('.tkc.go .tpk::after{animation:tkRing 1.6s 1.3s ease-out 3}') && (cx.match(/infinite/g) || []).length === 2 && (cx.match(/\.tkc:hover [^{]*\{animation:[^}]*infinite\}/g) || []).length === 2
+      && cx.includes('@media (prefers-reduced-motion:reduce){.tkc .tl2,.tkc .ta,.tkc .tl3,.tkc .tpk,.tkc .tnow,.tkc .tpk::after{animation:none!important}}'),
+    'reason: r42_tk_curve ' + JSON.stringify([on.slice(on.indexOf('<svg'), on.indexOf('<svg') + 60), old.slice(0, 120), blk.length]));
   }
 }
 // r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;
@@ -16818,4 +16863,40 @@ lateChecks.push((async () => {
     m4.app.inert = true; m4.api.paint(); ok(m4.box.hidden && m4.box.innerHTML === '', 'reason: r40_consent_locked_hides');
   })());
 }
+// 主機外掛關掉再打開，主機列馬上回來(9ad07 r42 派 3):r40-plug.js plugin_set 成功 ⇒ r40-slots pluginChanged:記下開關、送一次心跳、重讀資料流;不等計時器
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist/r40'), sl = fs.readFileSync(path.join(D, 'widgets/r40-slots.js'), 'utf8'), pg = fs.readFileSync(path.join(D, 'r40-plug.js'), 'utf8');
+  const a = sl.indexOf('  const STREAMS = new Map();'), b0 = sl.indexOf('  const pluginOn = (id) =>'), b = sl.indexOf('\n', b0);
+  const srv = { on: false }, reads = [], acts = [], timers = [], painted = [];
+  const box = { document: { hidden: false, documentElement: { lang: 'zh-TW', dataset: {} }, addEventListener() {} }, window: {}, Map, Set, Math, Number, Array, String, Object, JSON, Promise, Error,
+    setTimeout: (f, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {}, P0: () => null, HB: { paint() { painted.push(1); } },
+    get: async (u) => { reads.push(u); if (u === '/api/v1/plugins') return { plugins: [{ name: 'aib-host', on: srv.on }] }; return { plugin_on: srv.on, hosts: [{ name: 'h1', cadence_s: 15 }] }; } };
+  box.window.r40owner = { act: async (t, body) => { acts.push(t + ':' + JSON.stringify(body)); return { plugin_on: srv.on }; } };
+  vm.createContext(box); vm.runInContext(sl.slice(a, b) + '\nthis.T = { streamOf, pull, WATCH, pluginOn, pluginChanged: typeof pluginChanged === "function" ? pluginChanged : null };', box);
+  const T = box.T, tick = () => new Promise((r) => setImmediate(r));
+  const s = T.streamOf('aib-host', 'host.samples@1'); s.subs.add(() => {}); T.WATCH.set('aib-host', { t: 0, focus: null, on: null });
+  await T.pull(s); await tick(); await tick();
+  const off0 = T.pluginOn('aib-host');
+  srv.on = true; const r0 = reads.length, a0 = acts.length;
+  if (T.pluginChanged) T.pluginChanged('aib-host', true);
+  const on1 = T.pluginOn('aib-host'); await tick(); await tick();
+  const fresh = reads.slice(r0), beats = acts.slice(a0);
+  ok(off0 === false && !!T.pluginChanged && on1 === true && fresh.includes('/api/v1/plugins/aib-host/data/host.samples%401') && beats.some((x) => x.startsWith('plugin_watch:')) && s.on === true && T.pluginOn('aib-host') === true && painted.length > 0,
+    'reason: r42_plugin_on_rereads_now ' + JSON.stringify([off0, on1, fresh, beats, s.on]));
+  // 關:同樣當下就收(不等下一輪)
+  srv.on = false; T.pluginChanged && T.pluginChanged('aib-host', false);
+  ok(T.pluginOn('aib-host') === false, 'reason: r42_plugin_off_hides_now');
+  // r40-plug:plugin_set 回 ok 才叫，叫在 act 之後;沒有 __r40Slots(舊頁)不出錯
+  const i1 = pg.indexOf("const r = await ST.act({ type: 'plugin_set', name, on });"), i2 = pg.indexOf("if (r && r.state === 'ok') { const SL = window.__r40Slots; if (SL && typeof SL.pluginChanged === 'function') SL.pluginChanged(name, on); }");
+  ok(i1 > 0 && i2 > i1 && sl.includes('window.__r40Slots = { reg, pluginChanged, '), 'reason: r42_plugin_set_tells_slots');
+})());
+// Token 消耗那一塊四語(b58db 12-17 r42,andymini en / ja 實走還是「55 萬」「開席以來」):big4 照頁面語言縮寫，中文照舊;字在 r40-i18n 表裡
+{ const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const line = (sh.match(/const big4=n=>\{[^\n]*\};/) || [''])[0];
+  const b4 = (lang) => { const g = { document: { documentElement: { lang } }, Intl }; vm.createContext(g); return vm.runInContext(line + ';big4', g); };
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
+  const got = line ? [b4('zh-TW')(550000), b4('en')(550000), b4('ja')(550000), b4('ko')(550000), b4('')(12345)] : [];
+  const words = [tr('en', '開席以來 · 12/16 08:00 起'), tr('en', '輸出 430K · 新輸入 120K · 另外重讀 1.2M'), tr('en', '50K / 小時'), tr('ja', '每小時一筆,共 31 筆'), tr('ko', 'Token 紀錄'), tr('en', '花掉'), tr('ja', '3 次')];
+  ok(got[0] === '55 萬' && got[1] === '550K' && /^55\s?万$/.test(got[2]) && /^55\s?만$/.test(got[3]) && got[4] === '1 萬', 'reason: r42_tk_num_lang ' + JSON.stringify(got));
+  ok(words.join('|') === 'Since the seat opened · from 12/16 08:00|Output 430K · new input 120K · re-read separately 1.2M|50K / hour|1 時間ごとに 1 行、全 31 行|Token 기록|Used|3 回', 'reason: r42_tk_words_lang ' + JSON.stringify(words)); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

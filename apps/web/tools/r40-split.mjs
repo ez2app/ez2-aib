@@ -249,6 +249,16 @@ js = once(js, "function lbOpen(k){if(LBC===k){lbClose();return}LBC=k;", "functio
 //   看得到左欄、位置算好之後：開著哪一格(LBC)就把 up 加回去，面板回到原處(收成小圖示時照 S35c 收起)
 //   回到對話時左欄是 draw() 重畫的新 .who,S35b 的 ResizeObserver 還盯著舊的 ⇒ #app 換內容(childList,不看子樹)時，開著面板又沒 up 才排一次 lbQ(下一格 lbPlace;不是輪詢)
 js = once(js, "height:Math.max(0,h)+'px'})}", "height:Math.max(0,h)+'px'});if(LBC)p.classList.add('up')}", 'S35d');
+// S35e(b58db 12-17,aeb5c 提、9ad07 派):席在排隊(aibd 滿了,seats 的 queue 或場次 pending 在排)時左欄寫「排隊中」,不寫「閒置中」:
+//   aibd 的 /now 把沒在跑的都算 idle 間,排隊只有 ws.js 知道(queuedOf),它在對話框那一框掛 __seatQueued(五碼)給外框問;舊 ws.js 沒有就照舊
+js = once(js, "if(o.st!=='ok')return['load','開啟中…'];", "if(o.st!=='ok')return['load','開啟中…'];if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];", 'S35e');
+// S35f(b58db 12-17,Andy「最底下沒有帶出他的算力動畫曲線，我要很豐富的超炫動畫、但要能節能」):席位「數據與設定」的 Token 消耗
+//   沒資料時照 r40-data 的 TK.why 寫(舊 aibd「—」、讀取中、讀不到),不再一律寫「剛開的席位」;有資料時曲線多三樣給動畫用:
+//   面積漸層(#tkg)、一條沿線流光(.tl3,pathLength=1)、尖峰點與最新那一小時的點(HTML,不會被 preserveAspectRatio 壓扁)。動畫全在 r40-extra.css,只在 .tkc.go 跑
+js = once(js, "if(!L)return '<section class=\"tk\"><h3>Token 消耗</h3><p class=\"dim\">剛開的席位,還沒有紀錄。</p></section>';", "if(!L){const w=TK.why?TK.why(id):'';return `<section class=\"tk\"><h3>Token 消耗</h3><p class=\"dim\" data-tkwhy>${esc(w||'剛開的席位,還沒有紀錄。')}</p></section>`}", 'S35f');
+js = once(js, "<path class=\"ta\" d=\"${d}V${H}H0Z\"/><path class=\"tl2\" d=\"${d}\"/></svg><u></u>", "<defs><linearGradient id=\"tkg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" class=\"tg0\"/><stop offset=\"1\" class=\"tg1\"/></linearGradient></defs><path class=\"ta\" d=\"${d}V${H}H0Z\"/><path class=\"tl2\" pathLength=\"1\" d=\"${d}\"/><path class=\"tl3\" pathLength=\"1\" d=\"${d}\"/></svg><i class=\"tpk\" data-st=\"left:${(pk/(n-1)*100).toFixed(1)}%;top:${Y(mx).toFixed(1)}px\"></i><i class=\"tnow\" data-st=\"left:100%;top:${Y(V[n-1]).toFixed(1)}px\"></i><u></u>", 'S35f2');
+// S35g(b58db 12-17 r42,andymini en / ja 實走 Token 消耗還寫「55 萬」):頁面不是中文時，數字照頁面語言縮寫(550K / 55万 / 55만);中文照舊
+js = once(js, "const big4=n=>n>=1e8?(n/1e8).toFixed(1)+' 億':n>=1e4?Math.round(n/1e4).toLocaleString()+' 萬':n.toLocaleString();", "const big4=n=>{const l=globalThis.document?.documentElement?.lang||'';if(l&&!/^zh/i.test(l))try{return new Intl.NumberFormat(l,{notation:'compact',maximumFractionDigits:1}).format(n)}catch(e){}return n>=1e8?(n/1e8).toFixed(1)+' 億':n>=1e4?Math.round(n/1e4).toLocaleString()+' 萬':n.toLocaleString()};", 'S35g');
 js = once(js, "lbInert=v=>{const p=$('#lbp');if(p)p.inert=v};", "lbInert=v=>{const p=$('#lbp');if(p)p.inert=v};\n{const a=document.getElementById('app');if(a&&typeof MutationObserver==='function')new MutationObserver(()=>{if(LBC&&!$('#lbp')?.classList.contains('up'))lbQ()}).observe(a,{childList:true})}", 'S35d2');
 js = once(js, "addEventListener('resize',lbPlace);", "addEventListener('resize',lbPlace);document.addEventListener('scroll',lbQ,{capture:true,passive:true});", 'S35b2');
 js = once(js, "closePick();close();draw();$('#app').inert=$('#chat').inert=true;", "closePick();close();lbClose(false);lbFullX();fxShut();draw();$('#app').inert=$('#chat').inert=true;lbInert(true);", 'S35a');

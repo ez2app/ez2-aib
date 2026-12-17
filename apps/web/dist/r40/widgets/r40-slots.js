@@ -118,6 +118,15 @@
   function reg(d) { if (!d || !d.id || d.slot !== 'hostbar') return; REG.set(d.id, d); HB.want(d); }
   get('/api/v1/plugins').then((L) => { const A = Array.isArray(L) ? L : (L && L.plugins) || []; installed = new Map(A.filter((x) => x && x.name).map((x) => [String(x.name), x.on !== false])); HB.paint(); }, () => { installed = null; HB.paint(); });
   // 開關:資料流 / 心跳說 plugin_on:false 為準;GET /api/v1/plugins 那一列 on:false 也算關(null = 開關檔讀不到，看資料流)
+  // 外掛管理那邊按開 / 關(r40-plug.js plugin_set 成功後叫;9ad07 r42 派 3):不等下一輪取樣(最多 30–120 秒)或心跳(40 秒),
+  //   當下把開關記下、送一次心跳(開了 aibd 才開始取樣)、重讀這個外掛的資料流、重畫;一次性，不是計時器
+  function pluginChanged(id, on) {
+    id = String(id || ''); if (!id) return; on = on !== false;
+    if (installed) installed.set(id, on);
+    const w = WATCH.get(id); if (w) { w.on = on; beat(id); }
+    for (const s of STREAMS.values()) if (s.id === id) { s.on = on; if (s.subs.size) pull(s); }
+    HB.paint();
+  }
   const pluginOn = (id) => { const w = WATCH.get(id); if (w && w.on === false) return false; for (const s of STREAMS.values()) if (s.id === id && s.on === false) return false; return installed ? installed.get(id) !== false : true; };
 
   /* ---------- 主機列 ---------- */
@@ -293,7 +302,7 @@
   //   或下一筆資料才放回(andymini 實走：送一句話 ⇒ .hb 被拿掉 250 ms)⇒ 看 DOM,被拿掉的同一輪(畫面更新前)就放回新的輸入框旁;不是計時器
   if (typeof MutationObserver === 'function') new MutationObserver(() => { if (HB.root && !HB.root.hidden && !HB.root.isConnected) HB.place(); }).observe(document.documentElement, { childList: true, subtree: true });
   hbLoad(); // aibd 存著的主機列版面(舊 aibd ⇒ 照舊用這台瀏覽器的)
-  window.__r40Slots = { reg, _hb: HB, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _hbLoad: hbLoad };
+  window.__r40Slots = { reg, pluginChanged, _hb: HB, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _hbLoad: hbLoad };
   // 第一方的主機外掛跟頁面一起出貨
   const s = document.createElement('script'); s.src = 'widgets/aib-host/aib-host.js'; document.head.append(s);
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'widgets/aib-host/aib-host.css'; document.head.append(l);
