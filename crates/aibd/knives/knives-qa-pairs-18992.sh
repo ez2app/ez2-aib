@@ -76,3 +76,10 @@ qk '            labels.push(punycode(&l)?);' '            labels.push(punycode(&
 # QP18 (afb95 L1) more than three link cards a pair
 qk '            if links >= LINKS_MAX {' '            if links >= LINKS_MAX * 2 {' \
    cards_say_what_is_named_and_look_only_in_pending
+# QP20 (9ad07 12-18) a letter into a turn under way freezes the question (reason: letter_in_turn_froze)
+qk '            return Undo::Nothing;' '            if seat.is_empty() { return Undo::Nothing; }' \
+   a_letter_into_a_turn_under_way_leaves_the_question_to_that_turns_answer
+# QP21 (9ad07 12-18) a letter that starts a turn freezes nothing (reason: fresh_letter_not_frozen)
+qk '    pub fn other_writes(&self, seat: &str, fresh: bool) -> Undo {' \
+   '    pub fn other_writes(&self, seat: &str, fresh: bool) -> Undo { let fresh = fresh && seat.is_empty();' \
+   a_letter_into_a_turn_under_way_leaves_the_question_to_that_turns_answer

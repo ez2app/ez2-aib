@@ -393,9 +393,15 @@ impl QaPairs {
         }
     }
 
-    /// A write to `seat` that is not the person's: the open pair takes no more answers (the
-    /// turn it starts is not an answer to the person). A pair still asked has no answer.
-    pub fn other_writes(&self, seat: &str) -> Undo {
+    /// A write to `seat` that is not the person's. `fresh`: it starts a turn (the seat was not
+    /// in one): the open pair takes no more answers (that turn is not an answer to the person),
+    /// and a pair still asked has no answer. Written into a turn under way it starts none, so
+    /// it changes nothing: that turn's end still answers the open pair (9ad07 12-18: a letter
+    /// delivered into the owner's turn froze the pair as other_write and dropped the answer).
+    pub fn other_writes(&self, seat: &str, fresh: bool) -> Undo {
+        if !fresh {
+            return Undo::Nothing;
+        }
         let r = self.with(|d| {
             let Some(id) = d.open.remove(seat) else {
                 return (None, false);
@@ -1327,7 +1333,7 @@ mod tests {
         q.asked("seat_a", &ask("q?"), true);
         q.turn_ended("seat_a", Some(&result("mine")), false);
         // a seat's letter starts a turn: its answer is not the person's
-        let u = q.other_writes("seat_a");
+        let u = q.other_writes("seat_a", true);
         q.turn_ended("seat_a", Some(&result("the letter's answer")), false);
         let p = &list(&q, "seat_a")[0];
         assert_eq!(p["a"], "mine", "reason: foreign_turn_taken");
@@ -1342,12 +1348,43 @@ mod tests {
         );
         // a pair still asked when another writes has no answer
         q.asked("seat_a", &ask("q2?"), true);
-        q.other_writes("seat_a");
+        q.other_writes("seat_a", true);
         let p = &list(&q, "seat_a")[0];
         assert_eq!(
             (p["state"].as_str(), p["no_answer_why"].as_str()),
             (Some("no_answer"), Some("other_write"))
         );
+    }
+
+    /// 9ad07 12-18 (the owner's 23:59 case): a letter written into a turn under way starts no
+    /// turn and freezes nothing; that turn's end answers the person's question, every text the
+    /// person typed into it too; the next turn a letter starts does not replace the answer.
+    #[test]
+    fn a_letter_into_a_turn_under_way_leaves_the_question_to_that_turns_answer() {
+        let (_d, q) = new();
+        q.asked("seat_a", &ask("剛又卡死了?"), true);
+        assert_eq!(q.other_writes("seat_a", false), Undo::Nothing);
+        q.asked("seat_a", &ask("還在嗎?"), false);
+        q.turn_ended("seat_a", Some(&result("處理好了")), false);
+        let l = list(&q, "seat_a");
+        assert_eq!(l.len(), 1, "reason: letter_made_a_pair");
+        let p = &l[0];
+        assert_eq!(
+            (p["state"].as_str(), p["a"].as_str()),
+            (Some("answered"), Some("處理好了")),
+            "reason: letter_in_turn_froze"
+        );
+        assert_eq!(
+            p["q"], "剛又卡死了?\n還在嗎?",
+            "reason: texts_in_turn_split"
+        );
+        assert_eq!(p["frozen"], false, "reason: letter_in_turn_froze");
+        // the next turn, started by a letter, is not an answer to it
+        q.other_writes("seat_a", true);
+        q.turn_ended("seat_a", Some(&result("the letter's answer")), false);
+        let p = &list(&q, "seat_a")[0];
+        assert_eq!(p["a"], "處理好了", "reason: next_letter_replaced");
+        assert_eq!(p["frozen"], true, "reason: fresh_letter_not_frozen");
     }
 
     #[test]
@@ -1360,7 +1397,7 @@ mod tests {
         q.undo(&u);
         assert_eq!(list(&q, "seat_a").len(), 1, "reason: failed_write_kept");
         // and a letter after it still freezes the old one (appendix 1 L1)
-        q.other_writes("seat_a");
+        q.other_writes("seat_a", true);
         q.turn_ended("seat_a", Some(&result("letter")), false);
         assert_eq!(
             list(&q, "seat_a")[0]["a"],
@@ -1659,7 +1696,10 @@ mod tests {
             );
         }
         assert!(
-            ss.contains(concat!("(Some(q), None) => q.other_writes", "(seat_id),")),
+            ss.contains(concat!(
+                "(Some(q), None) => q.other_writes",
+                "(seat_id, fresh),"
+            )),
             "reason: other_write_not_frozen"
         );
         assert!(
