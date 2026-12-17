@@ -96,10 +96,15 @@
       const r = await get('/api/v1/seat-watch');
       if (g !== W.gen) return;
       W.facts.clear(); for (const f of (r && Array.isArray(r.seats) ? r.seats : [])) take(f);
-      W.ok = true; W.err = null;
+      W.ok = true; W.err = null; W.back = 0;
     } catch (e) { // 404 舊 aibd ⇒ 不畫;其他(403 使用者資料夾頁…)⇒ 告訴外掛「讀不到」。都不開串流
       if (g !== W.gen) return; W.ok = false; W.facts.clear();
-      W.err = e && e.status === 404 ? null : { code: 'unreadable', status: (e && e.status) || 0 }; emit(); return;
+      W.err = e && e.status === 404 ? null : { code: 'unreadable', status: (e && e.status) || 0 }; emit();
+      // 39ac5 12-17(Andy 19:5x 換版後每個頭像都掛著灰「?」):換版時 aibd 正在重開,讀不到(連不上 / 5xx)只是一下子,以前讀一次失敗就再也不讀(只有分頁藏起來再回來才重讀)。
+      //   現在連不上 / 5xx 照串流同一套退避(2、4…最多 120 秒)再讀;讀到了「?」就收掉。404(舊 aibd)、403(使用者資料夾頁)是一直讀不到,不重試
+      const st = (e && e.status) || 0;
+      if (st !== 404 && st !== 403 && !document.hidden) { W.back = Math.min(120, (W.back || 1) * 2); setTimeout(() => { if (g === W.gen && !W.ctl && !document.hidden && W.subs.size) watchOpen(); }, W.back * 1000); }
+      return;
     }
     emit();
     stream(g);

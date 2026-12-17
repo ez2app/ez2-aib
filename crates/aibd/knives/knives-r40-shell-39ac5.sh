@@ -861,6 +861,10 @@ k r40-aislots.js "return slot(h).stay ? s.raw : 'idle'; }," "return s.raw; },"
 k r40-aislots.js "if (ch) try { parent.postMessage('aib-rooms'" "if (true) try { parent.postMessage('aib-rooms'"
 # RS437 影子頭像下的字不讀同一份(r44_slot_shadow_says_state)
 k r40-aislots.js "const w = SS[sh.seat], lbl = (w && w.t) ||" "const w = null, lbl ="
+# RS438 讀不到卡住資料一次就不再讀(換版時 aibd 重開,之後每個頭像一直掛灰「?」;r44_stuck_unreadable_retries)
+k widgets/r40-badge.js "if (st !== 404 && st !== 403 && !document.hidden) {" "if (false) {"
+# RS439 另一個方向:403 / 404(一直讀不到)也一直重試(r44_stuck_unreadable_retries)
+k widgets/r40-badge.js "if (st !== 404 && st !== 403 && !document.hidden) {" "if (!document.hidden) {"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

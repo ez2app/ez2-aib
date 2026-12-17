@@ -16412,6 +16412,19 @@ lateChecks.push((async () => {
     ok(u0.every(([hd, h]) => !hd && h.includes('title="卡住提醒讀不到資料,不知道有沒有卡住"') && h.includes('lv-info')) && ha === '' && hq.includes('讀不到') && !hq.includes(' hidden')
       && o0.every(([hd, h]) => hd && h === '') && g0.every(([hd, h]) => hd && h === '') && u1.every(([hd, h]) => hd && h === ''), 'reason: r40_stuck_unreadable ' + JSON.stringify([u0, o0, g0, u1]));
   }
+  // 39ac5 12-17(Andy 19:5x 換版後每個頭像都掛灰「?」):讀不到 seat-watch 時,連不上 / 5xx 會退避再讀,讀到就收掉「?」;403 / 404 不重試
+  { const bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8'), sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8');
+    const run = async (codes) => { const els = [{ dataset: { r40bdg: 'ab12c' }, innerHTML: '', hidden: true }], timers = [], seen = [];
+      const doc = { hidden: false, documentElement: { lang: 'zh-TW' }, head: { append: () => {} }, createElement: () => ({}), addEventListener: () => {}, querySelector: () => null, querySelectorAll: (q) => (q === '[data-r40bdg]' ? els : []) };
+      const bx = { document: doc, sessionStorage: { getItem: () => 'T' }, Map, Set, Promise, String, Array, Object, Date, Math, JSON, Error, performance: { now: () => 0 }, setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout: () => {}, AbortController: function () { this.signal = { aborted: false }; this.abort = () => {}; },
+        fetch: async (u) => { if (u === '/api/v1/plugins') return { ok: true, json: async () => [] }; if (u === '/api/v1/seat-watch') { const c = codes.length > 1 ? codes.shift() : codes[0]; seen.push(c); if (c === 0) throw new Error('連不上'); return c === 200 ? { ok: true, json: async () => ({ seats: [] }) } : { ok: false, status: c }; } return { ok: false, status: 599, body: null }; } };
+      bx.window = bx; vm.createContext(bx); vm.runInContext(bg, bx); vm.runInContext(sa, bx);
+      const tick = () => new Promise((q) => setTimeout(q, 5)); await tick(); await tick();
+      const shown0 = !els[0].hidden, waits = timers.filter(([, ms]) => ms >= 1000 && ms % 1000 === 0).map(([, ms]) => ms); // 另外那個是分鐘計時器的第一下(不是整秒)
+      for (const [f, ms] of timers.splice(0)) if (ms >= 1000 && ms % 1000 === 0) f(); await tick(); await tick();
+      return { shown0, waits, shownAfter: !els[0].hidden, seen }; };
+    const a = await run([0, 200]), b = await run([503, 200]), c = await run([403]), d = await run([404]);
+    ok(a.shown0 && JSON.stringify(a.waits) === '[2000]' && !a.shownAfter && JSON.stringify(a.seen) === '[0,200]' && b.shown0 && !b.shownAfter && c.shown0 && c.waits.length === 0 && c.shownAfter && d.waits.length === 0 && !d.shown0, 'reason: r44_stuck_unreadable_retries ' + JSON.stringify([a, b, c, d])); }
   // 卡住提醒的串流只要 seat.watch、從現在開始(cursor 最大值 + types,18992 f48c3b72bf;不用 from=now:舊 aibd 會忽略它從 0 重播);回 400 ⇒ 只帶 cursor,這一頁之後都用舊的
   { const bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');
     const run = async (newOk) => { const urls = [], got = []; let re = 0; // 斷了只重連一次
