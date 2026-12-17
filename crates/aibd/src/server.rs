@@ -610,6 +610,10 @@ pub async fn run(
     crate::seat_tick::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)
     crate::account_relay::ensure_started(Some(state.clone()));
+    // DESIGN-auto-relay r5 F1: idle seats move when the accounts change
+    crate::account_relay::start_recompute(state.clone());
+    // DESIGN-model-live r1: a late error answer to a set_model puts the old model back
+    crate::model_live::install(state.store.clone());
     // disk-clean: the six-hour patrol lists what a clean would take (plugin off: no thread)
     crate::disk_clean::patrol_start(&state);
     // 6770f 12-04: the owner-approval agent is there after a restart (macOS)

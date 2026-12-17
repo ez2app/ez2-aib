@@ -454,6 +454,14 @@ pub static PROVIDER_LOGIN_WAIT: Timer = Timer::operation(
     "only while a login round runs: look whether the login program ended, kill its group at 10 min (DESIGN-relogin-card r2, a9136 11-21)",
 );
 
+/// DESIGN-model-live r1: claude's answer to aibd's own set_model, when the seat is idle.
+pub static MODEL_SET_WAIT: Timer = Timer::operation(
+    "seat.model_set_wait",
+    ms(100),
+    secs(5),
+    "only while a claude seat's model is changed live with it idle: wait for claude's answer to aibd's own set_model control_request (it comes at once when idle), give up at 5 s and put the old model back (DESIGN-model-live r1, 18992)",
+);
+
 /// One codesign check: how long it may take before its group is killed.
 pub static CODESIGN_WAIT: Timer = Timer::operation(
     "provider.codesign_wait",
@@ -557,6 +565,14 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
     "account.relay",
     secs(30),
     "only while the account-relay plugin is on and a seat waits at its limit: relay each waiting seat whose handoff reads back, not in a turn, at most once in ten minutes (6770f IFACE-account-relay r1)",
+);
+
+/// DESIGN-auto-relay r5 F1: a change of the accounts (or a limit that ended) is looked at for
+/// every running seat, not only one that hit its limit in a turn.
+pub static ACCOUNT_RELAY_RECOMPUTE: Timer = Timer::resident(
+    "account.relay_recompute",
+    secs(30),
+    "only while the account-relay plugin is on: read the book and the running seats; when the accounts, their order, what is disabled or which limits still hold changed since the last look, put every idle seat whose account is full on the waiting list, so it goes on without waiting for a turn of its own (DESIGN-auto-relay r5 F1, 18992)",
 );
 
 /// account-relay N2 (3e53b REVIEW-acctrelay-6770f-28fb5682): `codex login --with-api-key`
@@ -800,6 +816,8 @@ pub static ALL: &[&Timer] = &[
     &DM_MIRROR,
     &SEAT_TICK,
     &ACCOUNT_RELAY,
+    &ACCOUNT_RELAY_RECOMPUTE,
+    &MODEL_SET_WAIT,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,

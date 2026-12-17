@@ -897,7 +897,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 23] = [
+pub const WORK_DENY_NAMES: &[&str] = &[
     "trusted",
     // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
     "sitedev",
@@ -919,6 +919,10 @@ pub const WORK_DENY_NAMES: [&str; 23] = [
     // the person's sent history and favourites (#976, 9ad07 REVIEW-pr976-f8946ab41e L1): a work
     // seat opened before the file was first written would read it once it is there
     crate::chat_keep::FILE,
+    // its HMAC key (a work seat with it could try sentences against the hashed counts) and the
+    // backups of the file before a merge (DESIGN-sent-count-autofav r1; afb95 L1, L2)
+    crate::chat_keep::KEY_FILE,
+    crate::chat_keep::BACKUP_DIR,
     // what tells the same command again (afb95 2.1.5 r3 L5)
     crate::work_audit::key::FILE,
     // AI Dev Flow's file and its sidecars (afb95 REVIEW-dev-flow-resume-e280cb0c9 L1): made at the
@@ -1284,6 +1288,11 @@ pub fn talk_args(config_path: &str, mode: &str) -> Vec<String> {
     talk_args_with(config_path, mode, now_gate_on())
 }
 
+/// artifact_post (DESIGN-artifact-post-aibd, afb95 12-17): a seat shows the person files it wrote
+/// in the shared pending folder. Given to the seats that read pending (work / dgrs), as aibd
+/// lets only those post.
+pub const ARTIFACT_TOOL: &str = "mcp__aibd__artifact_post";
+
 /// [`talk_args`] with the gate switch given (tests; `gate` = [`now_gate_on`]).
 pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> {
     // C18 (3e53b 20:29 condition 4a): a host seat talks to nobody; it keeps three reads of the
@@ -1296,6 +1305,7 @@ pub fn talk_args_with(config_path: &str, mode: &str, gate: bool) -> Vec<String> 
     if crate::seat_pending::mode_may_read(Some(mode)) {
         allowed.extend(PENDING_TOOLS);
         allowed.push(VERIFY_TOOL);
+        allowed.push(ARTIFACT_TOOL);
     }
     if receipt_tool_for(mode) {
         allowed.push(RECEIPT_TOOL);
@@ -4794,6 +4804,7 @@ pub(crate) async fn start_session(
     // own helper from the system store; the key is in no argument and no variable.
     // DESIGN-keychain-once r1: aibd reads the key itself, once, before the seat starts (the
     // person meets the keychain window here, at the open); the helper then asks aibd
+    let mut warm_hold = None;
     if let Some(id) = crate::account_relay::key_helper_for(seat_id) {
         let exe = std::env::current_exe().ok();
         // the AIB home whose book the helper reads, named in its command (afb95 M1 ③)
@@ -4804,6 +4815,9 @@ pub(crate) async fn start_session(
         })
         .await
         .unwrap_or(Err("empty"));
+        if warm.is_ok() {
+            warm_hold = Some(crate::account_relay::KeyWarmHold::new(seat_id));
+        }
         if let Err(why) = warm {
             let msg = if why == "timeout" {
                 "macOS 鑰匙圈正在等待授權（逾時未回應），請先在系統彈窗按「永遠允許」，或重新貼上 API Key 後再試"
@@ -4980,6 +4994,10 @@ pub(crate) async fn start_session(
             })?;
             if let (Some(n), Some(o)) = (repo_note, v.as_object_mut()) {
                 o.insert("work_repo_note".into(), serde_json::json!(n));
+            }
+            // the key read before the start stays with the seat (afb95 code N2)
+            if let Some(h) = warm_hold {
+                h.started();
             }
             Ok(v)
         }
@@ -5488,6 +5506,8 @@ mod tests {
             "person.id",
             "messages.sqlite",
             "chat-keep.json",
+            "chat-keep.key",
+            "chat-keep-backup",
             "runs-key",
             "output.noindex",
         ] {
@@ -5881,6 +5901,8 @@ mod tests {
                 .split(',')
                 .any(|t| t == crate::dev_flow_tool::FLOW_TOOL);
             assert_eq!(has, may, "reason: flow_tool {mode}");
+            let posts = a[3].split(',').any(|t| t == ARTIFACT_TOOL);
+            assert_eq!(posts, may, "reason: artifact_tool {mode}");
         }
     }
 

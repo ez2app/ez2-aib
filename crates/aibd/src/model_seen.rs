@@ -213,7 +213,7 @@ pub fn install(store: Arc<aib_store::Store>, data: &Path) {
 /// The seat `seat_id` said it runs `model` (its output's own line): kept, with what the seat
 /// was opened as. Called from the seat's output reader when a session's model changes, so once
 /// a session; nothing happens before [`install`] or for a seat the store does not know.
-pub fn said(seat_id: &str, model: &str) {
+pub fn said(seat_id: &str, model: &str, first: bool) {
     let Some((store, path)) = HOME.get() else {
         return;
     };
@@ -226,8 +226,47 @@ pub fn said(seat_id: &str, model: &str) {
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let mut seen = load(path);
     let at = crate::sessions::now_rfc3339();
-    if seen.learn(&meta.provider, meta.model.as_deref(), model, &at) && save(path, &seen).is_err() {
+    // DESIGN-model-live r1 §2 (Andy 12-17 「預設」 shown as Fable): only a session's first model
+    // line can say what the default runs; a later change (a /model or set_model) never does
+    let opened = opened_for(first, meta.model.as_deref(), model);
+    if seen.learn(&meta.provider, opened, model, &at) && save(path, &seen).is_err() {
         tracing::warn!("model_seen: the models seats said are not written");
+    }
+}
+
+/// What a model line is learned as (DESIGN-model-live §2): a session's first line, as what the
+/// seat was opened with (none: the brand's default); a later change, as itself, so it is never
+/// taken for what the default runs.
+pub fn opened_for<'a>(first: bool, opened: Option<&'a str>, model: &'a str) -> Option<&'a str> {
+    if first {
+        opened
+    } else {
+        Some(model)
+    }
+}
+
+/// What `brand`'s CLI itself said its default runs (claude's `initialize` `models` row
+/// `default`, DESIGN-model-live r1 §2): kept as the brand's default, the one source the page's
+/// 「預設」 reads, over anything a seat said later.
+pub fn default_from_list(brand: &str, id: &str) {
+    let Some((_, path)) = HOME.get() else {
+        return;
+    };
+    if !aib_seatopen::AIB2_BRANDS.contains(&brand) || !plain(id) {
+        return;
+    }
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = load(path);
+    let b = seen.brands.entry(brand.to_owned()).or_default();
+    if b.default_said.as_ref().is_some_and(|s| s.id == id) {
+        return;
+    }
+    b.default_said = Some(Said {
+        id: id.to_owned(),
+        at: crate::sessions::now_rfc3339(),
+    });
+    if save(path, &seen).is_err() {
+        tracing::warn!("model_seen: the default the CLI said is not written");
     }
 }
 
@@ -592,5 +631,48 @@ mod tests {
         let mut s2 = got;
         assert!(s2.learn("copilot", None, "claude-opus-5.5", "2026-12-14T12:00:00Z"));
         assert!(!s2.brands["copilot"].unavailable.contains("claude-opus-5.5"));
+    }
+
+    /// DESIGN-model-live §2 (Andy 12-17: 「預設」 shown as Fable after a /model fable): only a
+    /// session's first model line says what the default runs; a later switch never does.
+    #[test]
+    fn a_switch_after_the_start_does_not_move_the_default() {
+        let mut s = Seen::default();
+        let at = "2026-12-17T12:00:00Z";
+        assert!(s.learn(
+            "claude",
+            opened_for(true, None, "claude-opus-5-5"),
+            "claude-opus-5-5",
+            at
+        ));
+        s.learn(
+            "claude",
+            opened_for(false, None, "claude-fable-5-2"),
+            "claude-fable-5-2",
+            at,
+        );
+        assert_eq!(
+            s.brands["claude"]
+                .default_said
+                .as_ref()
+                .map(|d| d.id.as_str()),
+            Some("claude-opus-5-5"),
+            "reason: switch_moved_the_default"
+        );
+        // a new seat opened on the default, at its start, still says it
+        s.learn(
+            "claude",
+            opened_for(true, None, "claude-sonnet-5-5"),
+            "claude-sonnet-5-5",
+            at,
+        );
+        assert_eq!(
+            s.brands["claude"]
+                .default_said
+                .as_ref()
+                .map(|d| d.id.as_str()),
+            Some("claude-sonnet-5-5"),
+            "reason: start_did_not_say_the_default"
+        );
     }
 }

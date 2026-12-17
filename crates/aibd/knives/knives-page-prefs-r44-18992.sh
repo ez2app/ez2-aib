@@ -48,3 +48,6 @@ bk '        if !seen.insert(code) {' '        if !seen.insert(code) && code.is_e
 # LC4 a quiet entry of another length is kept
 bk '            c.len() == 5' '            c.len() >= 4' \
    the_left_column_folds_take_their_own_shape_only
+# AB1 (b58db / 9ad07 12-17) a note-bar place past 10000 is kept
+bk '        if !o[k].as_u64().is_some_and(|n| n <= ANNBAR_MAX) {' '        if !o[k].as_u64().is_some_and(|n| n <= ANNBAR_MAX + 1) {' \
+   the_note_bar_place_takes_its_own_shape_only

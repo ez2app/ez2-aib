@@ -292,6 +292,11 @@ pub struct Book {
     /// conversation's whole cost; [`reset_spend_once`]); there, it is never cleared again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_reset_v2: Option<SpendReset>,
+    /// Seats whose automatic move the person stopped (「這次不換」), and when (9ad07 q_1c01e82e):
+    /// held until the person does something on that seat (a message, an account picked for it),
+    /// kept across a restart. An older aibd drops it when it writes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub relay_held: BTreeMap<String, u64>,
 }
 
 /// When the key spend was cleared, and why ([`Book::spend_reset_v2`]).
@@ -1444,6 +1449,30 @@ pub fn key_warm(seat: &str, id: &str) -> Result<(), &'static str> {
     }
 }
 
+/// A seat's place on a key read by [`key_warm`] before its start is known (afb95 code N2):
+/// dropped without [`KeyWarmHold::started`] (the start failed on any path), the seat is taken
+/// off and a key no running seat uses is wiped.
+pub struct KeyWarmHold(Option<String>);
+
+impl KeyWarmHold {
+    pub fn new(seat: &str) -> Self {
+        KeyWarmHold(Some(seat.to_owned()))
+    }
+
+    /// The seat started: its place stays until its session ends ([`key_seat_ended`]).
+    pub fn started(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for KeyWarmHold {
+    fn drop(&mut self) {
+        if let Some(seat) = self.0.take() {
+            key_seat_ended(&seat);
+        }
+    }
+}
+
 /// How long a seat's open waits for its key's first read ([`key_warm`]).
 pub const KEY_WARM_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -1540,9 +1569,6 @@ pub async fn key_act(st: &AppState, seat: &str, body: Value) -> Response {
     ) {
         return refuse_word(status, word);
     }
-    if !key_rate_ok(seat, &asked, std::time::Instant::now()) {
-        return refuse_word(429, "key_rate");
-    }
     let (s2, a2) = (seat.to_owned(), asked.clone());
     let got = tokio::task::spawn_blocking(move || {
         key_for(&s2, &a2, &|id| {
@@ -1554,6 +1580,12 @@ pub async fn key_act(st: &AppState, seat: &str, body: Value) -> Response {
     let Ok(mut key) = got else {
         return refuse_word(503, "keychain_locked");
     };
+    // counted only when a key is really handed out (afb95 code N1: a refused store read is
+    // 503 again within the minute, never 429)
+    if !key_rate_ok(seat, &asked, std::time::Instant::now()) {
+        wipe(&mut key);
+        return refuse_word(429, "key_rate");
+    }
     crate::seats::side_event(
         st,
         "account_relay",
@@ -2661,6 +2693,7 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     }
     let _ = with_book(&home, |b| reading_in_book(b, &id, seat, q, t));
     if limit_of(q, t).is_some() {
+        chain_saw_limit(&home, seat, &id);
         ensure_started(None);
     }
 }
@@ -2705,13 +2738,28 @@ pub fn relay_pick(
     how: RelayHow,
     t: u64,
 ) -> Option<(String, String, &'static str)> {
+    let chain = chain_of(home, seat);
     with_book(home, |b| {
-        if !may_relay(b, seat, t) {
+        // DESIGN-auto-relay r5 F3: a relay whose first turn bounced off the next account's limit
+        // is not a relay; the 10-minute guard is for real loops only
+        if !chain_may_relay(chain.as_ref(), may_relay(b, seat, t)) {
             return None;
         }
         // the account the seat's program runs (9ad07 pv22b C), not the book's next one
         let from = in_use(b, seat, family_name);
-        let to = b.relay_to(family_name, seat, &from, t, |id| usable(home, id))?;
+        // a seat given an account by share_out goes there while it is still free (9ad07
+        // q_f75c7f9b ④); else the next free one, with no new countdown
+        let given = targets()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(seat)
+            .filter(|id| *id != from && !b.full(id, t) && usable(home, id));
+        let to = match given {
+            Some(id) => id,
+            None => pick_in_chain(b, family_name, seat, &from, t, chain.as_ref(), &|id| {
+                usable(home, id)
+            })?,
+        };
         let direction = relay_direction(&b.ordered_with(family_name, Some(seat)), &from, &to);
         if to == first_id(family_name) {
             b.seats.remove(seat);
@@ -2720,6 +2768,7 @@ pub fn relay_pick(
         }
         b.relayed.insert(seat.to_owned(), t);
         b.waiting.remove(seat);
+        chain_picked(home, seat, &from, &to);
         let (fl, tl) = (b.label(&from), b.label(&to));
         let (fk, tk) = (b.label_kind(&from), b.label_kind(&to));
         b.last_relay.insert(
@@ -2732,6 +2781,539 @@ pub fn relay_pick(
     })
     .ok()
     .flatten()
+}
+
+// ---- a seat's relay chain (DESIGN-auto-relay r5 F3, afb95 app. 4 L2) ----
+
+/// The relays of one seat from one limit until a turn works: the accounts tried, the account it
+/// went to last, and whether that one bounced (its first turn failed on its own limit). Kept in
+/// memory: a restart starts a new chain.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chain {
+    pub tried: std::collections::BTreeSet<String>,
+    pub last_to: Option<String>,
+    pub bounced: bool,
+}
+
+fn chains() -> &'static std::sync::Mutex<BTreeMap<String, (u64, Chain)>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, (u64, Chain)>>> =
+        std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// A chain is the seat's in this AIB home (tests and a preview's home never share one).
+fn chain_key(home: &Path, seat: &str) -> String {
+    format!("{}|{seat}", home.display())
+}
+
+/// A chain left with no turn for longer than this is over (a seat that sat idle since).
+pub const CHAIN_MAX_S: u64 = 3600;
+
+fn chain_of(home: &Path, seat: &str) -> Option<Chain> {
+    let mut m = chains()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let key = chain_key(home, seat);
+    if m.get(&key)
+        .is_some_and(|(at, _)| now().saturating_sub(*at) > CHAIN_MAX_S)
+    {
+        m.remove(&key);
+    }
+    m.get(&key).map(|(_, c)| c.clone())
+}
+
+/// The next account for `seat` from `from`: free now, usable, and not tried yet in its chain
+/// (afb95 app. 4 L2: each account at most once in one chain).
+pub fn pick_in_chain(
+    b: &Book,
+    family_name: &str,
+    seat: &str,
+    from: &str,
+    t: u64,
+    chain: Option<&Chain>,
+    usable: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    let tried = |id: &str| chain.is_some_and(|c| c.tried.contains(id));
+    b.relay_to(family_name, seat, from, t, |id| usable(id) && !tried(id))
+}
+
+/// May the seat relay now: once in [`RELAY_EVERY_S`] (`may`), or at once when its last relay
+/// bounced.
+pub fn chain_may_relay(c: Option<&Chain>, may: bool) -> bool {
+    may || c.is_some_and(|c| c.bounced)
+}
+
+/// A relay from `from` to `to` was made: both are tried in this chain.
+pub fn chain_after_pick(c: &mut Chain, from: &str, to: &str) {
+    c.tried.insert(from.to_owned());
+    c.tried.insert(to.to_owned());
+    c.last_to = Some(to.to_owned());
+    c.bounced = false;
+}
+
+/// The seat's account `id` was seen at its limit: when it is the one the chain just went to,
+/// that relay bounced.
+pub fn chain_after_limit(c: &mut Chain, id: &str) {
+    if c.last_to.as_deref() == Some(id) {
+        c.bounced = true;
+    }
+}
+
+fn chain_picked(home: &Path, seat: &str, from: &str, to: &str) {
+    let mut m = chains()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let e = m.entry(chain_key(home, seat)).or_default();
+    e.0 = now();
+    chain_after_pick(&mut e.1, from, to);
+}
+
+fn chain_saw_limit(home: &Path, seat: &str, id: &str) {
+    if let Some((_, c)) = chains()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get_mut(&chain_key(home, seat))
+    {
+        chain_after_limit(c, id);
+    }
+}
+
+fn chain_end(home: &Path, seat: &str) {
+    chains()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&chain_key(home, seat));
+}
+
+// ---- F1: idle seats move when the accounts change (DESIGN-auto-relay r5) ----
+
+/// Seats put on the waiting list by a change of the book, not by a turn of their own: they go
+/// on in the same conversation on the next account (as a seat stuck at its limit does), only
+/// while not in a turn.
+fn book_moves() -> &'static std::sync::Mutex<std::collections::BTreeSet<String>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeSet<String>>> =
+        std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+fn book_moved(seat: &str) -> bool {
+    book_moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains(seat)
+}
+
+/// The running seats that should move now: not in a turn, of a relay family, the account they
+/// run is full, and another of their order is free and not disabled.
+pub fn seats_to_move(
+    b: &Book,
+    live: &[(String, String, bool)],
+    t: u64,
+    in_use_of_seat: &dyn Fn(&str, &str) -> String,
+    usable: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for (seat, fam, in_turn) in live {
+        if *in_turn || b.waiting.contains_key(seat) {
+            continue;
+        }
+        let cur = in_use_of_seat(seat, fam);
+        if !b.full(&cur, t) {
+            continue;
+        }
+        let free = b
+            .ordered_with(fam, Some(seat))
+            .into_iter()
+            .any(|id| id != cur && !b.full(&id, t) && !b.disabled.contains_key(&id) && usable(&id));
+        if free {
+            out.push(seat.clone());
+        }
+    }
+    out
+}
+
+/// How long a move is shown before it goes (Andy 12-17: automatic, no confirmation, but a
+/// 30 s countdown the person can stop).
+pub const MOVE_COUNTDOWN_S: u64 = 30;
+/// The act the page answers a countdown with: `{seat_id, chose: "now"|"skip"}`.
+pub const MOVE_CHOOSE: &str = "relay_choose";
+
+/// The countdowns under way and the person's 「這次不換」, kept across looks.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Moves {
+    /// Seats shown a countdown, and when it started (0: the person said go now).
+    pub pending: BTreeMap<String, u64>,
+}
+
+/// What each countdown under way said (`{from, to, why, ends_at}`), for a page that opens again.
+fn said() -> &'static std::sync::Mutex<BTreeMap<String, Value>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, Value>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+fn countdowns_said() -> BTreeMap<String, Value> {
+    said()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Seats whose automatic move failed, and when: not shown a countdown again for
+/// [`RELAY_EVERY_S`].
+fn failed_moves() -> &'static std::sync::Mutex<BTreeMap<String, u64>> {
+    static F: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// A book move of `seat` failed: whether it was one (then it is dropped and held back a while).
+fn move_failed(seat: &str) -> bool {
+    let was = book_moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat);
+    if was {
+        failed_moves()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(seat.to_owned(), now());
+    }
+    was
+}
+
+impl Moves {
+    /// One look. `sig`: the book's sign now; `can`: the seats that may move now (re-read each
+    /// look). The seats newly shown a countdown, and the seats to move now (their countdown
+    /// over, not stopped, all of them, oldest first).
+    pub fn step(
+        &mut self,
+        held: &BTreeMap<String, u64>,
+        can: &[String],
+        now: u64,
+    ) -> (Vec<String>, Vec<String>) {
+        // a seat the person stopped stays stopped whatever else of the book changed
+        self.pending
+            .retain(|s, _| can.contains(s) && !held.contains_key(s));
+        let mut shown = Vec::new();
+        for s in can {
+            if !held.contains_key(s) && !self.pending.contains_key(s) {
+                self.pending.insert(s.clone(), now);
+                shown.push(s.clone());
+            }
+        }
+        let mut due: Vec<(u64, String)> = self
+            .pending
+            .iter()
+            .filter(|(_, at)| now.saturating_sub(**at) >= MOVE_COUNTDOWN_S || **at == 0)
+            .map(|(s, at)| (*at, s.clone()))
+            .collect();
+        due.sort();
+        // every seat whose countdown is over goes in this look (Andy 21:40 via 9ad07: no fixed
+        // number; they are spread over the free accounts instead, [`share_out`])
+        let go: Vec<String> = due.into_iter().map(|(_, s)| s).collect();
+        for s in &go {
+            self.pending.remove(s);
+        }
+        (shown, go)
+    }
+
+    /// The person's answer to a countdown: `now` goes at the next look; a stop takes the
+    /// countdown away (the caller writes the hold in the book). `false`: no countdown for it.
+    pub fn choose(&mut self, seat: &str, now_go: bool) -> bool {
+        if !self.pending.contains_key(seat) && !now_go {
+            return false;
+        }
+        if now_go {
+            self.pending.insert(seat.to_owned(), 0);
+        } else {
+            self.pending.remove(seat);
+        }
+        true
+    }
+}
+
+/// The person did something on `seat` (a message to it, an account picked for it): an earlier
+/// 「這次不換」 on it ends (9ad07 q_1c01e82e).
+pub fn person_acted(seat: &str) {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    if read_book(&home).relay_held.contains_key(seat) {
+        let _ = with_book(&home, |b| {
+            b.relay_held.remove(seat);
+        });
+    }
+}
+
+/// Where each moving seat goes (9ad07 q_f75c7f9b, Andy 21:40): each seat in turn takes, among
+/// the free accounts of its own order, the one with the fewest seats on it so far (those already
+/// running there and those given it in this look), the earlier in its order on a tie. Usage does
+/// not rise until a moved seat has run, so reading the book again would not spread them; what is
+/// left of a quota is not read here, so they are shared out evenly. One free account: all of them.
+pub fn share_out(
+    seats: &[(String, Vec<String>)],
+    running_on: &BTreeMap<String, usize>,
+) -> BTreeMap<String, String> {
+    let mut on = running_on.clone();
+    let mut out = BTreeMap::new();
+    for (seat, free) in seats {
+        let pick = free
+            .iter()
+            .enumerate()
+            .min_by_key(|(i, id)| (on.get(*id).copied().unwrap_or(0), *i))
+            .map(|(_, id)| id.clone());
+        if let Some(id) = pick {
+            *on.entry(id.clone()).or_default() += 1;
+            out.insert(seat.clone(), id);
+        }
+    }
+    out
+}
+
+/// The account a moving seat was given by [`share_out`] (taken by [`relay_pick`] while it is
+/// still free; else the next free one, with no new countdown).
+fn targets() -> &'static std::sync::Mutex<BTreeMap<String, String>> {
+    static T: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, String>>> =
+        std::sync::OnceLock::new();
+    T.get_or_init(Default::default)
+}
+
+fn moves() -> &'static std::sync::Mutex<Moves> {
+    static M: std::sync::OnceLock<std::sync::Mutex<Moves>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+/// `relay_choose {seat_id, chose}` from the built-in page (the caller checked the page).
+pub fn choose_act(body: &Value) -> Response {
+    let only = body.as_object().is_some_and(|o| {
+        o.keys()
+            .all(|k| matches!(k.as_str(), "type" | "seat_id" | "chose"))
+    });
+    let seat = body.get("seat_id").and_then(Value::as_str).filter(|_| only);
+    let chose = body.get("chose").and_then(Value::as_str);
+    let (Some(seat), Some(c @ ("now" | "skip"))) = (seat, chose) else {
+        return refuse(StatusCode::BAD_REQUEST, "invalid_request");
+    };
+    let home = crate::plugins_page::home_now();
+    // b58db 12-17 ④: 「改成現在換」 after a stop goes too (the stop is taken off)
+    let held = home
+        .as_deref()
+        .is_some_and(|h| read_book(h).relay_held.contains_key(seat));
+    let counting = moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .pending
+        .contains_key(seat);
+    if !counting && !(held && c == "now") {
+        return refuse(StatusCode::CONFLICT, "no_countdown");
+    }
+    moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .choose(seat, c == "now");
+    if held && c == "now" {
+        if let Some(h) = home.as_deref() {
+            let _ = with_book(h, |b| {
+                b.relay_held.remove(seat);
+            });
+        }
+    }
+    said()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat);
+    if let Some(st) = state_slot().get().map(|(st, _)| st.clone()) {
+        append_event(
+            &st,
+            "account.relay_chosen",
+            json!({"seat": seat, "chose": c}),
+        );
+    }
+    // a stop is kept in the book: it holds across looks, book changes and a restart
+    if c == "skip" {
+        let Some(home) = home else {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home");
+        };
+        if with_book(&home, |b| {
+            b.relay_held.insert(seat.to_owned(), now());
+        })
+        .is_err()
+        {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+        }
+    }
+    Json(json!({"done": true, "seat_id": seat, "chose": c})).into_response()
+}
+
+fn append_event(st: &AppState, kind: &str, payload: Value) {
+    let Ok(event_id) = crate::sessions::new_id("ev_") else {
+        return;
+    };
+    let e = aib_store::NewEvent {
+        event_id: event_id.clone(),
+        aggregate_type: "account_relay".into(),
+        aggregate_id: event_id,
+        sequence: 1,
+        event_type: kind.into(),
+        correlation_id: None,
+        occurred_at: crate::sessions::now_rfc3339(),
+        payload,
+    };
+    let _ = st.store.append(vec![e]);
+}
+
+/// F1's resident look ([`crate::timers::ACCOUNT_RELAY_RECOMPUTE`]): every idle running seat whose
+/// account is full and that has a free account in its order is shown a 30 s countdown
+/// (`account.relay_countdown`, the page's card); when it is over and not stopped, every one of
+/// them is given an account ([`share_out`]) and goes on the waiting list; the relay pass starts
+/// them one after another (each a stop and a start of its own), and the move's own event says
+/// `auto` and `why`.
+pub fn start_recompute(st: AppState) {
+    let _ = std::thread::Builder::new()
+        .name("aibd-account-recompute".into())
+        .spawn(move || {
+            let op = crate::timers::ACCOUNT_RELAY_RECOMPUTE.begin(None);
+            while op.tick() {
+                let Some(home) = crate::plugins_page::home_now() else {
+                    continue;
+                };
+                if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+                    continue;
+                }
+                let t = now();
+                let live: Vec<(String, String, bool)> = st
+                    .sessions
+                    .list()
+                    .into_iter()
+                    .filter(|r| r.state == "running")
+                    .filter_map(|r| r.seat_id)
+                    .filter_map(|seat| {
+                        let meta = st.store.seat_meta(&seat).ok().flatten()?;
+                        let fam = family(&meta.provider)?;
+                        let busy = st.sessions.in_turn(&seat);
+                        Some((seat, fam.name.to_owned(), busy))
+                    })
+                    .collect();
+                let b = read_book(&home);
+                let held_back: Vec<String> = {
+                    let mut f = failed_moves()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    f.retain(|_, at| t.saturating_sub(*at) < RELAY_EVERY_S);
+                    f.keys().cloned().collect()
+                };
+                let can: Vec<String> =
+                    seats_to_move(&b, &live, t, &|s, f| in_use(&b, s, f), &|id| {
+                        usable(&home, id)
+                    })
+                    .into_iter()
+                    .filter(|s| !held_back.contains(s))
+                    .collect();
+                // a countdown that ended with no move (the seat no longer needs one) is said
+                let gone: Vec<String> = {
+                    let mut said = said()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let gone: Vec<String> =
+                        said.keys().filter(|s| !can.contains(s)).cloned().collect();
+                    for s in &gone {
+                        said.remove(s);
+                    }
+                    gone
+                };
+                for s in gone {
+                    append_event(
+                        &st,
+                        "account.relay_countdown_end",
+                        json!({"seat": s, "outcome": "not_needed"}),
+                    );
+                }
+                let (shown, go) = moves()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .step(&b.relay_held, &can, t);
+                for s in &shown {
+                    let fam = live
+                        .iter()
+                        .find(|(x, _, _)| x == s)
+                        .map(|(_, f, _)| f.as_str())
+                        .unwrap_or("");
+                    let cur = in_use(&b, s, fam);
+                    let to = b
+                        .relay_to(fam, s, &cur, t, |id| usable(&home, id))
+                        .map(|id| b.label(&id));
+                    let card = json!({"seat": s, "from": b.label(&cur), "to": to,
+                        "why": "account_full", "ends_at": t + MOVE_COUNTDOWN_S});
+                    said()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(s.clone(), card.clone());
+                    append_event(&st, "account.relay_countdown", card);
+                }
+                // read again: a countdown ran 30 s, what is free may have changed
+                let b = read_book(&home);
+                let still = seats_to_move(&b, &live, now(), &|x, f| in_use(&b, x, f), &|id| {
+                    usable(&home, id)
+                });
+                let going: Vec<(String, Vec<String>)> = go
+                    .into_iter()
+                    .filter(|s| still.contains(s))
+                    .filter_map(|s| {
+                        let fam = live.iter().find(|(x, _, _)| *x == s)?.1.clone();
+                        let cur = in_use(&b, &s, &fam);
+                        let free: Vec<String> = b
+                            .ordered_with(&fam, Some(&s))
+                            .into_iter()
+                            .filter(|id| {
+                                *id != cur
+                                    && !b.full(id, t)
+                                    && !b.disabled.contains_key(id)
+                                    && usable(&home, id)
+                            })
+                            .collect();
+                        Some((s, free))
+                    })
+                    .collect();
+                let mut running_on: BTreeMap<String, usize> = BTreeMap::new();
+                for (x, f, _) in &live {
+                    *running_on.entry(in_use(&b, x, f)).or_default() += 1;
+                }
+                let given = share_out(&going, &running_on);
+                let moved = given.len();
+                for s in given.keys() {
+                    said()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(s);
+                    append_event(
+                        &st,
+                        "account.relay_countdown_end",
+                        json!({"seat": s, "outcome": "moving"}),
+                    );
+                }
+                targets()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(given.clone());
+                book_moves()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(given.keys().cloned());
+                let _ = with_book(&home, |b| {
+                    for s in given.keys() {
+                        b.waiting.entry(s.clone()).or_insert(t);
+                    }
+                });
+                if moved > 0 {
+                    tracing::info!(
+                        n = moved,
+                        "account relay: idle seats on a full account go on"
+                    );
+                    ensure_started(None);
+                }
+            }
+        });
 }
 
 /// Whether a relay goes `back` to an account earlier in the seat's order (one that freed) or
@@ -3074,7 +3656,7 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         limit_failed_at(seat_id).as_deref(),
         st.sessions.last_input_at(seat_id).as_deref(),
         st.sessions.in_turn(seat_id),
-    );
+    ) || (book_moved(seat_id) && !st.sessions.in_turn(seat_id));
     let judged = waits.ready(
         &book,
         t,
@@ -3131,6 +3713,12 @@ pub fn ctx_file_written(seat_id: &str, p: PathBuf) {
 /// ([`limit_failed`]); any other end takes it away. Either way the program has read its
 /// context file, which goes.
 pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
+    // a turn that did not fail on a limit: the seat's relay chain is over (r5 F3)
+    if !failed.is_some_and(is_usage_limit_text) {
+        if let Some(home) = crate::plugins_page::home_now() {
+            chain_end(&home, seat_id);
+        }
+    }
     let at = crate::sessions::now_rfc3339();
     record_turn_end(
         &mut limit_failed()
@@ -3204,6 +3792,10 @@ async fn relay_rejoin(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(seat_id);
+    let by_book = book_moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
     let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
         return Err("restart_refused");
     };
@@ -3227,7 +3819,9 @@ async fn relay_rejoin(
         "account.relay",
         json!({"provider": judged.family(), "from_label": from_label, "to_label": to_label,
             "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed,
-            "handoff": false, "how": how.word(), "said": how.said(&to_label)}),
+            "handoff": false, "how": how.word(), "said": how.said(&to_label),
+            // 9ad07 q_e7fcfb32 ②: an automatic move says so, and why
+            "auto": by_book, "why": if by_book { "account_full" } else { "turn_hit_limit" }}),
     )
     .await;
     Ok(())
@@ -3504,6 +4098,18 @@ pub fn ensure_started(st: Option<AppState>) {
                     let r = rt.block_on(relay_one(&st, &home, &seat));
                     if let Err(why) = r {
                         tracing::info!(seat = %seat, why, "account relay: the seat waits");
+                        // an automatic move that could not go: said once, and not tried again
+                        // for RELAY_EVERY_S (no card every look for a seat that cannot move)
+                        if move_failed(&seat) {
+                            let _ = with_book(&home, |b| {
+                                b.waiting.remove(&seat);
+                            });
+                            append_event(
+                                &st,
+                                "account.relay_failed",
+                                json!({"seat": seat, "why": why, "auto": true}),
+                            );
+                        }
                     }
                 }
             }
@@ -3660,6 +4266,9 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
         "seat_accounts": book.seats,
         // 9ad07 12-15 ①: what each live seat's program runs now (the card shows this one)
         "seat_running": seats_running(live, &run),
+        // b58db 12-17: a page that opens again reads the moves under way and the stops
+        "relay_countdown": countdowns_said(),
+        "relay_held": book.relay_held.keys().collect::<Vec<_>>(),
         "terms_note": "請確認各家服務條款是否允許多帳號"})
 }
 
@@ -5040,6 +5649,8 @@ pub async fn pin_act(st: AppState, body: Value, by: String) -> Response {
         Ok(Err(reason)) => return refuse(StatusCode::CONFLICT, reason),
         Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
     }
+    // the person picked an account for this seat: an earlier stop on it ends
+    person_acted(&code);
     crate::seats::side_event(
         &st,
         "account_relay",
@@ -9271,6 +9882,27 @@ mod tests {
         assert!(key_for("seat_kh3", "claude:kh01cc33", &|_| Some(b"x".to_vec())).is_err());
     }
 
+    /// afb95 code N2: a key read for a seat whose start then failed does not stay; a seat that
+    /// started keeps it.
+    #[test]
+    fn a_key_read_for_a_start_that_failed_does_not_stay() {
+        let reads = std::cell::Cell::new(0u32);
+        let read = |_: &str| {
+            reads.set(reads.get() + 1);
+            Some(KH_KEY.as_bytes().to_vec())
+        };
+        let id = "claude:kw01aa11";
+        key_for("seat_kw1", id, &read).unwrap();
+        drop(KeyWarmHold::new("seat_kw1"));
+        key_for("seat_kw2", id, &read).unwrap();
+        assert_eq!(reads.get(), 2, "reason: failed_start_kept_the_key");
+        KeyWarmHold::new("seat_kw2").started();
+        key_for("seat_kw3", id, &read).unwrap();
+        assert_eq!(reads.get(), 2, "reason: started_seat_lost_its_key");
+        key_seat_ended("seat_kw2");
+        key_seat_ended("seat_kw3");
+    }
+
     /// M1 ②: one hand-out per seat and account in a minute.
     #[test]
     fn a_seat_gets_its_key_once_a_minute() {
@@ -9359,5 +9991,223 @@ mod tests {
             std::os::unix::fs::symlink(&f, &l).unwrap();
             assert_eq!(seat_token_plain(&l), None, "reason: token_link_followed");
         }
+    }
+
+    // ---- DESIGN-auto-relay r5 F3, afb95 app. 4 L2 ----
+
+    /// A relay whose first turn fails on the next account's limit lets the next relay go at
+    /// once; a relay with a good first turn still holds the 10 minutes.
+    #[test]
+    fn a_bounce_does_not_count_as_a_relay() {
+        let mut c = Chain::default();
+        chain_after_pick(&mut c, "claude:first", "claude:a");
+        assert!(
+            !chain_may_relay(Some(&c), false),
+            "reason: good_relay_lets_go_early"
+        );
+        // a limit seen on another account is not this relay's bounce
+        chain_after_limit(&mut c, "claude:first");
+        assert!(
+            !chain_may_relay(Some(&c), false),
+            "reason: other_accounts_limit_bounced"
+        );
+        chain_after_limit(&mut c, "claude:a");
+        assert!(
+            chain_may_relay(Some(&c), false),
+            "reason: bounce_counted_as_relay"
+        );
+        // the next relay starts a fresh wait
+        chain_after_pick(&mut c, "claude:a", "claude:b");
+        assert!(!chain_may_relay(Some(&c), false));
+        assert!(chain_may_relay(None, true) && !chain_may_relay(None, false));
+    }
+
+    /// afb95 app. 4 L2: three accounts that all bounce are tried once each, then nothing is
+    /// left to go to (the person's card: all at their limit).
+    #[test]
+    fn three_bounces_then_nothing_left() {
+        let mut b = Book::default();
+        for id in ["claude:a", "claude:b"] {
+            b.accounts.push(acct(id, id));
+        }
+        let mut c = Chain::default();
+        let mut from = "claude:first".to_owned();
+        let mut went = Vec::new();
+        for _ in 0..5 {
+            let Some(to) = pick_in_chain(&b, "claude", "seat_x", &from, 100, Some(&c), &|_| true)
+            else {
+                break;
+            };
+            chain_after_pick(&mut c, &from, &to);
+            chain_after_limit(&mut c, &to);
+            went.push(to.clone());
+            from = to;
+        }
+        assert_eq!(
+            went,
+            ["claude:a", "claude:b"],
+            "reason: account_tried_twice_in_a_chain"
+        );
+        assert!(chain_may_relay(Some(&c), false));
+    }
+
+    // ---- DESIGN-auto-relay r5 F1 ----
+
+    /// An idle seat on a full account moves when another of its order is free; a seat in a
+    /// turn, on a free account, or with nothing free to go to stays.
+    #[test]
+    fn an_idle_seat_on_a_full_account_moves_on_a_change() {
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "A"), acct("claude:b", "B")],
+            ..Default::default()
+        };
+        b.limits.insert("claude:first".into(), Limit { until: 500 });
+        let at_first = |_: &str, _: &str| "claude:first".to_owned();
+        let live = vec![
+            ("s_idle".to_owned(), "claude".to_owned(), false),
+            ("s_busy".to_owned(), "claude".to_owned(), true),
+        ];
+        assert_eq!(
+            seats_to_move(&b, &live, 100, &at_first, &|_| true),
+            ["s_idle"],
+            "reason: idle_seat_on_full_account_stays"
+        );
+        // its account free again (the limit ended): nothing moves
+        assert!(seats_to_move(&b, &live, 600, &at_first, &|_| true).is_empty());
+        // nothing free to go to: nothing moves
+        b.limits.insert("claude:a".into(), Limit { until: 500 });
+        b.limits.insert("claude:b".into(), Limit { until: 500 });
+        assert!(
+            seats_to_move(&b, &live, 100, &at_first, &|_| true).is_empty(),
+            "reason: moved_to_nothing"
+        );
+    }
+
+    /// 9ad07 q_e7fcfb32 ② / q_1c01e82e / q_f75c7f9b: a countdown shows first; every one over goes
+    /// in the same look; "now" skips the wait; a stop held in the book holds whatever else of the
+    /// book changes, until it is taken off.
+    #[test]
+    fn moves_count_down_then_all_go_and_a_stop_holds() {
+        let mut m = Moves::default();
+        let can: Vec<String> = ["s1", "s2", "s3"].iter().map(|x| x.to_string()).collect();
+        let mut held = BTreeMap::new();
+        let (shown, go) = m.step(&held, &can, 100);
+        assert_eq!(shown.len(), 3, "reason: no_countdown_shown");
+        assert!(go.is_empty(), "reason: moved_before_countdown");
+        assert!(m.choose("s3", false));
+        held.insert("s3".to_owned(), 100);
+        let (_, go) = m.step(&held, &can, 100 + MOVE_COUNTDOWN_S);
+        assert_eq!(go, ["s1", "s2"], "reason: not_all_moved_in_one_look");
+        assert!(!go.contains(&"s3".to_owned()), "reason: stop_not_held");
+        // s1 and s2 moved: no longer on a full account, so only s3 may still move
+        let can = vec!["s3".to_owned()];
+        // the book changes for other reasons: no countdown comes back for s3
+        let (shown, go) = m.step(&held, &can, 500);
+        assert!(shown.is_empty() && go.is_empty(), "reason: stop_retried");
+        // the person wrote to s3: the hold is gone and its countdown comes back
+        held.remove("s3");
+        let (shown, _) = m.step(&held, &can, 600);
+        assert_eq!(shown, ["s3"], "reason: hold_never_ends");
+        assert!(m.choose("s3", true));
+        let (_, go) = m.step(&held, &can, 601);
+        assert_eq!(go, ["s3"], "reason: now_waited");
+        // 「改成現在換」 after a stop: the caller took the hold off; choose("now") is taken
+        assert!(m.choose("nobody", true), "reason: now_after_stop_refused");
+        assert!(!m.choose("nobody2", false));
+        // the hold is in the book, so it is read back after a restart
+        let b = Book {
+            relay_held: [("s3".to_owned(), 1)].into_iter().collect(),
+            ..Default::default()
+        };
+        let back: Book = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert!(
+            back.relay_held.contains_key("s3"),
+            "reason: hold_lost_on_restart"
+        );
+    }
+
+    /// 9ad07 q_e7fcfb32 ③: a seat that moved does not move back when its old account frees,
+    /// while its own account is not full.
+    #[test]
+    fn a_seat_that_moved_does_not_move_back_when_the_old_account_frees() {
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "A")],
+            ..Default::default()
+        };
+        b.limits.insert("claude:first".into(), Limit { until: 500 });
+        let on_a = |_: &str, _: &str| "claude:a".to_owned();
+        let live = vec![("s1".to_owned(), "claude".to_owned(), false)];
+        assert!(
+            seats_to_move(&b, &live, 600, &on_a, &|_| true).is_empty(),
+            "reason: ping_pong"
+        );
+        assert!(seats_to_move(&b, &live, 100, &on_a, &|_| true).is_empty());
+    }
+
+    /// 9ad07 q_f75c7f9b (Andy 21:40): ten full seats and three free accounts all move in one look
+    /// and are shared out (the running seats counted); ten seats and one free account all go to it.
+    #[test]
+    fn full_seats_are_shared_out_over_the_free_accounts() {
+        let three: Vec<String> = ["claude:a", "claude:b", "claude:c"]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        let seats: Vec<(String, Vec<String>)> =
+            (0..10).map(|i| (format!("s{i}"), three.clone())).collect();
+        let mut running = BTreeMap::new();
+        running.insert("claude:a".to_owned(), 2usize);
+        let given = share_out(&seats, &running);
+        assert_eq!(given.len(), 10, "reason: a_seat_left_behind");
+        let count = |id: &str| given.values().filter(|v| *v == id).count();
+        // 2 already on a: 12 in all over three accounts, 4 each
+        assert_eq!(
+            (count("claude:a"), count("claude:b"), count("claude:c")),
+            (2, 4, 4),
+            "reason: not_spread"
+        );
+        let one = vec!["claude:a".to_owned()];
+        let seats: Vec<(String, Vec<String>)> =
+            (0..10).map(|i| (format!("s{i}"), one.clone())).collect();
+        let given = share_out(&seats, &BTreeMap::new());
+        assert_eq!(given.len(), 10, "reason: one_account_not_taken_by_all");
+        assert!(given.values().all(|v| v == "claude:a"));
+    }
+
+    /// 9ad07 (after 2d52bc2a): the account a seat was given goes while it is still free; when it
+    /// filled meanwhile, the next free one is taken, and what relay_pick says (the relay event's
+    /// to_label) is the account really used.
+    #[test]
+    fn the_relay_says_the_account_really_used() {
+        let t = tempfile::tempdir().unwrap();
+        with_book(t.path(), |b| {
+            b.accounts = vec![acct("codex:a", "第二組"), acct("codex:b", "第三組")];
+            b.limits.insert("codex:first".into(), Limit { until: 9000 });
+        })
+        .unwrap();
+        targets()
+            .lock()
+            .unwrap()
+            .insert("s_given".into(), "codex:b".into());
+        let got = relay_pick(t.path(), "s_given", "codex", RelayHow::Rejoined, 5000);
+        assert_eq!(
+            got.map(|(_, to, _)| to),
+            Some("第三組".to_owned()),
+            "reason: given_account_not_taken"
+        );
+        // given b, but b filled meanwhile: the next free one, and that is what is said
+        with_book(t.path(), |b| {
+            b.limits.insert("codex:b".into(), Limit { until: 9000 });
+        })
+        .unwrap();
+        targets()
+            .lock()
+            .unwrap()
+            .insert("s_full".into(), "codex:b".into());
+        let got = relay_pick(t.path(), "s_full", "codex", RelayHow::Rejoined, 5000);
+        assert_eq!(
+            got.map(|(_, to, _)| to),
+            Some("第二組".to_owned()),
+            "reason: full_given_account_said"
+        );
     }
 }

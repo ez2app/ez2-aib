@@ -480,6 +480,9 @@ pub fn version_body_with(
             "seat_usage_hourly": true,
             // r43: POST act seat_brand_set (18992 DESIGN-seat-brand-set r1)
             "seat_brand_set": true,
+            // DESIGN-model-live r1: a claude seat's model is changed live where its session said its
+            // models (seat_model_set answers {live, restart, at, from, to})
+            "seat_model_live": true,
             // DESIGN-ai-rooms 2.3: `/now` has `rooms` (room, kind, room_since, reviewer, err)
             // and takes `?history=`
             "now_rooms": true,

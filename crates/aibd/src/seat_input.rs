@@ -99,6 +99,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::UNMOVE,
     crate::media::PUT,
     crate::media::TEXT_PUT,
+    crate::design_put::PUT,
     crate::slot_icons::PUT,
     crate::screen_capture::KIND,
     crate::screen_capture::PERMISSION_OPEN,
@@ -202,9 +203,14 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::chat_keep::FAV_PIN_ORDER,
     crate::chat_keep::SLASH_RECENT_GET,
     crate::chat_keep::SLASH_RECENT_SET,
+    crate::artifact::LIST,
+    crate::artifact::VIEW,
+    crate::artifact::CARDS,
+    crate::artifact::FILE_VIEW,
     crate::qa_pairs::LIST,
     crate::qa_pairs::PIN,
     crate::qa_pairs::DELETE,
+    crate::account_relay::MOVE_CHOOSE,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -643,6 +649,87 @@ impl crate::qa_pairs::Look for QaLook {
     }
 }
 
+/// What the artifacts read of aibd: a seat's name and whether it is archived; its live session
+/// and the n of that session's last output record.
+struct ArtLook {
+    store: std::sync::Arc<aib_store::Store>,
+    sessions: std::sync::Arc<crate::sessions::Sessions>,
+}
+
+impl crate::artifact::Look for ArtLook {
+    fn seat(&self, seat: &str) -> Option<(String, bool)> {
+        let s = self.store.seat(seat).ok().flatten()?;
+        Some((s.name, s.state == "archived"))
+    }
+    fn session(&self, seat: &str) -> Option<(String, Option<i64>)> {
+        let id = self.sessions.live_session(seat)?;
+        let agg = crate::session_output::aggregate_id(&id);
+        let last = crate::output_seg::kept(&self.store, &id, || {
+            self.store
+                .events_of_before(&agg, i64::MAX, 1)
+                .map(|v| v.first().map(|e| e.sequence))
+        })
+        .ok()
+        .and_then(|k| match k {
+            crate::output_seg::Kept::Segments(dir, told) => Some(crate::output_seg::last_n(
+                &crate::output_seg::segments(&dir, &told, true),
+            )),
+            crate::output_seg::Kept::Events(n) => n,
+        });
+        Some((id, last))
+    }
+}
+
+/// Where the artifacts are read: aibd's data folder, the shared pending folder, the home.
+fn art_places(st: &AppState) -> crate::artifact::Places {
+    crate::artifact::Places {
+        data: crate::registry::data_of(st),
+        pending: crate::docs::root(),
+        home: directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf()),
+    }
+}
+
+/// `artifact_post` from `seat` (its own token): kept, then `artifact.posted {seat, id, n}`.
+async fn artifact_post(st: AppState, seat: String, body: Value) -> Response {
+    let places = art_places(&st);
+    let look = ArtLook {
+        store: st.store.clone(),
+        sessions: st.sessions.clone(),
+    };
+    let who = seat.clone();
+    let got =
+        tokio::task::spawn_blocking(move || crate::artifact::post(&places, &who, &body, &look))
+            .await;
+    match got {
+        Ok(Ok((answer, event))) => {
+            if let Some((id, n)) = event {
+                if let Ok(event_id) = crate::sessions::new_id("ev_") {
+                    let ev = NewEvent {
+                        event_id: event_id.clone(),
+                        aggregate_type: "artifact".into(),
+                        aggregate_id: event_id,
+                        sequence: 1,
+                        event_type: crate::artifact::EVENT.into(),
+                        correlation_id: None,
+                        occurred_at: crate::sessions::now_rfc3339(),
+                        // nothing else: no path, no title (afb95 knife art_event_no_content)
+                        payload: json!({"seat": seat, "id": id, "n": n}),
+                    };
+                    let store = st.store.clone();
+                    let _ = tokio::task::spawn_blocking(move || store.append(vec![ev])).await;
+                }
+            }
+            Json(answer).into_response()
+        }
+        Ok(Err(crate::artifact::Refused(code, word, why))) => refuse(
+            StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            word,
+            why,
+        ),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+    }
+}
+
 /// The act's name as it may be logged: one of [`PAGE_ACTS`] (a fixed word), else none.
 pub fn logged_act(kind: Option<&Value>) -> Option<&'static str> {
     let k = kind.and_then(Value::as_str)?;
@@ -1039,6 +1126,41 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 };
                 return crate::account_relay::key_act(&st, &seat, body).await;
             }
+            // DESIGN-artifact-post-aibd r1 (afb95 knife art_other_seat_cannot_read): artifacts
+            // are read from the built-in page only; a seat's token posts its own and reads none
+            if crate::artifact::is_page_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "artifacts are read from the built-in page only",
+                );
+            }
+            if crate::artifact::is_post(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                // afb95 (artifact MCP r1): a work or dgrs seat posts; its files are in the shared
+                // pending folder, which a safe seat neither reads nor writes
+                let (store, s) = (st.store.clone(), seat.clone());
+                let mode_may_post = tokio::task::spawn_blocking(move || {
+                    let mode = store.seat_meta(&s).ok().flatten().and_then(|m| m.mode);
+                    crate::seat_pending::mode_may_read(mode.as_deref())
+                })
+                .await
+                .unwrap_or(false);
+                if !mode_may_post {
+                    return refuse(
+                        StatusCode::FORBIDDEN,
+                        "mode_not_allowed",
+                        "only a work or dgrs seat posts artifacts",
+                    );
+                }
+                return artifact_post(st, seat, body).await;
+            }
             return crate::seat_send::act(st, key, body).await;
         }
         // 0d (3e53b REVIEW-ctlread 甲): the start-up token reads the listed acts, nothing else
@@ -1288,6 +1410,57 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             {
                 Ok(Ok(v)) => Json(v).into_response(),
                 Ok(Err(crate::chat_keep::Refused(code, word, why))) => refuse(
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    word,
+                    why,
+                ),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+            };
+        }
+        // DESIGN-auto-relay r5 F1 (9ad07 q_e7fcfb32 ②): the person's answer to a move's 30 s
+        // countdown (go now / not this time); the built-in page in this pairing only
+        Some(crate::account_relay::MOVE_CHOOSE) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a move's countdown is answered from the built-in page in this pairing only",
+                );
+            }
+            return crate::account_relay::choose_act(&body);
+        }
+        // DESIGN-artifact-post-aibd r1: the artifacts and file cards, the built-in page in this
+        // pairing only (no `k @ (…)` binding: every_page_act_arm_is_listed reads the pattern
+        // lines that start `Some(` or `crate::`)
+        Some(
+            crate::artifact::LIST
+            | crate::artifact::VIEW
+            | crate::artifact::CARDS
+            | crate::artifact::FILE_VIEW,
+        ) => {
+            let user_page_reads_none = held_as_user_page(&page).await;
+            if user_page_reads_none || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "artifacts are read from the built-in page in this pairing only",
+                );
+            }
+            let (places, kind) = (
+                art_places(&st),
+                kind.as_deref().unwrap_or_default().to_owned(),
+            );
+            let look = ArtLook {
+                store: st.store.clone(),
+                sessions: st.sessions.clone(),
+            };
+            return match tokio::task::spawn_blocking(move || {
+                crate::artifact::page_act(&places, &kind, &body, &look)
+            })
+            .await
+            {
+                Ok(Ok(v)) => Json(v).into_response(),
+                Ok(Err(crate::artifact::Refused(code, word, why))) => refuse(
                     StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
                     word,
                     why,
@@ -2467,6 +2640,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 crate::media::text_put_act(st, body).await
             };
         }
+        // DESIGN-artifact-post-aibd r2 (b58db 「🎨 進入設計」): the page's own picture copied into
+        // the shared design folder, from the built-in page in this pairing only (a seat token
+        // never reaches this match)
+        Some(crate::design_put::PUT) => {
+            let user_page_saves_none = held_as_user_page(&page).await;
+            if user_page_saves_none || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a picture is saved for design from the built-in page in this pairing only",
+                );
+            }
+            return crate::design_put::act(st, body).await;
+        }
         // DESIGN-r40-ai-slots §6 / §9: a slot's own icon is the person's, kept from the built-in
         // page in this pairing only (a seat token never reaches this match)
         Some(crate::slot_icons::PUT) => {
@@ -3115,6 +3302,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "media must be 1 to 4 picture ids or {file, name}",
         );
     };
+    // DESIGN-sent-count-autofav r1 (afb95 L3): one idem_key is counted once in the sent history
+    let idem_key = match body.get("idem_key") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(k)) if idem_key_ok(k) => Some(k.clone()),
+        Some(_) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "idem_key must be 1 to 128 printable ASCII characters",
+            )
+        }
+    };
     // what the person typed, before any attachment lines: the sent history keeps only this
     let typed = text;
     let with_pictures;
@@ -3184,6 +3383,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     // 問答: the built-in page's own send (the sent history's test below) is the person's
     // question; its cards are read from the whole text written, attachment lines too
     let person_asks = !page.carried && !held_as_user_page(&page).await;
+    // 9ad07 q_1c01e82e: the person wrote to this seat, so an earlier 「這次不換」 on it ends
+    if person_asks {
+        let sid = seat_id.to_owned();
+        let _ = tokio::task::spawn_blocking(move || crate::account_relay::person_acted(&sid)).await;
+    }
     let ask = person_asks.then(|| crate::qa_pairs::Ask {
         source: crate::qa_pairs::Source::Input,
         words: typed.to_owned(),
@@ -3233,10 +3437,40 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         }),
     };
     // the built-in page's send goes in its sent history (IFACE row 14: aibd keeps it, the page
-    // adds none); a user folder page's or a carried pairing's does not
-    if !page.carried && !held_as_user_page(&page).await {
-        let (dir, t) = (st.contacts.folder().to_path_buf(), typed.to_owned());
-        let _ = tokio::task::spawn_blocking(move || crate::chat_keep::history_add(&dir, &t)).await;
+    // adds none); a user folder page's or a carried pairing's does not. Counted only once it
+    // reached the seat (DESIGN-sent-count-autofav r1 §2-3): a late one (202) is not counted.
+    let mut history = None;
+    if !page.carried && !held_as_user_page(&page).await && !late {
+        let (dir, t, to) = (
+            st.contacts.folder().to_path_buf(),
+            typed.to_owned(),
+            seat_id.to_owned(),
+        );
+        history = tokio::task::spawn_blocking(move || {
+            crate::chat_keep::history_add(&dir, &t, &to, idem_key.as_deref())
+        })
+        .await
+        .ok()
+        .flatten();
+    }
+    // afb95 L2: counting by hash off (the key file is wrong) is said once per run, never silent
+    if let Some(why) = history.as_ref().and_then(|h| h.off) {
+        if crate::chat_keep::say_off_once() {
+            if let Ok(event_id) = crate::sessions::new_id("ev_") {
+                let ev = NewEvent {
+                    event_id: event_id.clone(),
+                    aggregate_type: "chat_keep".into(),
+                    aggregate_id: event_id,
+                    sequence: 1,
+                    event_type: crate::chat_keep::EVENT_COUNTING_OFF.into(),
+                    correlation_id: None,
+                    occurred_at: crate::sessions::now_rfc3339(),
+                    payload: json!({ "why": why }),
+                };
+                let store = st.store.clone();
+                let _ = tokio::task::spawn_blocking(move || store.append(vec![ev])).await;
+            }
+        }
     }
     let store = st.store.clone();
     // written already: a journal that fails is said, the text is not resent (§6)
@@ -3256,9 +3490,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "session_id": session_id,
             "journaled": journaled,
             "delivery": if late { "pending" } else { "written" },
+            // null: not counted (a late one, a secret, a retry, not the built-in page)
+            "history": history.map(|h| json!({"n": h.n, "count": h.count,
+                "auto_fav_added": h.auto_fav_added, "counting_off": h.off})),
         })),
     )
         .into_response()
+}
+
+/// An idem_key as the page makes them: 1–128 printable ASCII characters, no space.
+fn idem_key_ok(k: &str) -> bool {
+    (1..=128).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// N-workspace (519d0 09:2x 「對話框優先」step 4: the seat window's stop button): the act kind

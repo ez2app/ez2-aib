@@ -217,6 +217,20 @@ impl Store {
         event_id: &str,
         occurred_at: &str,
     ) -> Result<bool> {
+        let said = serde_json::json!({ "model": model });
+        self.set_model_said(seat_id, model, said, event_id, occurred_at)
+    }
+
+    /// [`Store::set_model`] with the `seat.model_set` event's payload given (a live switch says
+    /// `{seat, from, to, by, restart: false}`, DESIGN-model-live r1).
+    pub fn set_model_said(
+        &self,
+        seat_id: &str,
+        model: &str,
+        said: serde_json::Value,
+        event_id: &str,
+        occurred_at: &str,
+    ) -> Result<bool> {
         if model.is_empty() {
             return Err(StoreError::Invalid("an empty model is not a value"));
         }
@@ -246,7 +260,7 @@ impl Store {
                     event_type: "seat.model_set".into(),
                     correlation_id: None,
                     occurred_at,
-                    payload: serde_json::json!({ "model": model }),
+                    payload: said,
                 },
             )?;
             tx.commit()?;

@@ -86,6 +86,8 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ("aib-cloud", "crates/*/Cargo.toml"),
     ("aib-dmq", "aib/tests/fixtures/dm-spec/"),
     ("aib-dmq-store", "aib/src/cockpit/dmq-route.sh"),
+    // seat_dir.rs reads the 1.x queue it replaces (found by the path check, 18992 12-17)
+    ("aib-dmq-store", "aib/src/cockpit/dm_queue.py"),
     ("aib-lease", "aib/tools/governance/host_lease.py"),
     ("aib-plan", "aib/src/cockpit/"),
     // card.rs a_theme_file_gives_its_card_and_the_shipped_theme_reads: the shipped theme
@@ -99,6 +101,15 @@ pub const EXTRA_INPUTS: &[(&str, &str)] = &[
     ("aib-sys", "crates/"),
     ("aib-title", "aib/src/cockpit/"),
     ("aibd", "docs/perf/timers.md"),
+    // 001c4 12-17: page_static / page_controls / dev_flow_* read the page and its tests
+    ("aibd", "apps/web/"),
+    // dev_flow_* read the glossary; seat_plugins embeds the skills; persona_write reads the
+    // 1.x memory folder; site_* / ez2_host read aib-cloud-host's fixtures; winstart its lib
+    ("aibd", "docs/i18n/"),
+    ("aibd", "seat-plugins/aib/skills/"),
+    ("aibd", "aib/src/memory/"),
+    ("aibd", "crates/aib-cloud-host/fixtures/"),
+    ("aibd", "crates/aib-start/src/lib.rs"),
 ];
 
 /// Does a closure entry (a crate folder or an [`EXTRA_INPUTS`] pattern) cover `path`?
@@ -1350,6 +1361,138 @@ mod tests {
                 "{c} reads outside its folder but is not on EXTRA_INPUTS"
             );
         }
+    }
+
+    /// 001c4 12-17: path by path, not crate by crate. Every literal path a crate reads outside its
+    /// folder (`include_str!` from the file's folder, `CARGO_MANIFEST_DIR` from the crate's) is
+    /// inside a crate it depends on by path, or covered by an EXTRA_INPUTS pattern of that crate
+    /// itself (a dependency's `**` does not say what this crate reads). A read whose literal names only the repo root or `crates` (the rest is joined
+    /// in code, out of this scan's sight) stays on the crate-level check above.
+    #[test]
+    fn every_path_a_crate_reads_outside_is_listed() {
+        const OUTSIDE_IS_A_DEP: &[&str] = &["aib-reflect", "aib-cloud-host"];
+        fn walk(d: &Path, out: &mut Vec<std::path::PathBuf>) {
+            let Ok(rd) = std::fs::read_dir(d) else {
+                return;
+            };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        /// `rel` from the repo folder `base`; `None` when it climbs out of the repo.
+        fn norm(base: &str, rel: &str) -> Option<String> {
+            let mut parts: Vec<&str> = base.split('/').filter(|x| !x.is_empty()).collect();
+            for seg in rel.trim_start_matches('/').split('/') {
+                match seg {
+                    "" | "." => {}
+                    ".." => {
+                        parts.pop()?;
+                    }
+                    x => parts.push(x),
+                }
+            }
+            Some(parts.join("/"))
+        }
+        /// The crates `name` depends on by path, transitively, itself included.
+        fn path_closure(root: &Path, name: &str) -> BTreeSet<String> {
+            let mut todo = vec![name.to_owned()];
+            let mut seen = BTreeSet::new();
+            while let Some(n) = todo.pop() {
+                if !seen.insert(n.clone()) {
+                    continue;
+                }
+                let toml = std::fs::read_to_string(root.join("crates").join(&n).join("Cargo.toml"))
+                    .unwrap_or_default();
+                for l in toml.lines() {
+                    if let Some(at) = l.find("path = \"../") {
+                        let rest = &l[at + "path = \"../".len()..];
+                        if let Some(dep) = rest.split('"').next() {
+                            todo.push(dep.trim_end_matches('/').to_owned());
+                        }
+                    }
+                }
+            }
+            seen
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut bad = Vec::new();
+        let mut checked = 0usize;
+        for c in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
+            let name = c.file_name().to_string_lossy().into_owned();
+            let deps = path_closure(&root, &name);
+            let listed: Vec<&str> = EXTRA_INPUTS
+                .iter()
+                .filter(|(n, _)| *n == name)
+                .map(|(_, p)| *p)
+                .collect();
+            let mut files = Vec::new();
+            walk(&c.path().join("src"), &mut files);
+            walk(&c.path().join("tests"), &mut files);
+            for f in files {
+                let text = std::fs::read_to_string(&f).unwrap_or_default();
+                let rel_dir = f
+                    .parent()
+                    .and_then(|d| d.strip_prefix(&root).ok())
+                    .map(|d| d.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_default();
+                let lines: Vec<&str> = text.lines().collect();
+                for (i, l) in lines.iter().enumerate() {
+                    let next = lines.get(i + 1).copied().unwrap_or("");
+                    let by_file =
+                        l.contains("include_str!(\"../") || l.contains("include_bytes!(\"../");
+                    let by_crate = l.contains("CARGO_MANIFEST_DIR")
+                        && (l.contains("/..") || l.contains("\"..") || next.contains("\"../"));
+                    if !(by_file || by_crate) {
+                        continue;
+                    }
+                    let base = if by_file {
+                        rel_dir.clone()
+                    } else {
+                        format!("crates/{name}")
+                    };
+                    let both = format!("{l}\n{next}");
+                    let lits: Vec<&str> = both
+                        .split('"')
+                        .skip(1)
+                        .step_by(2)
+                        .filter(|x| x.starts_with("../") || x.starts_with("/../"))
+                        .collect();
+                    for lit in lits {
+                        checked += 1;
+                        let Some(to) = norm(&base, lit) else {
+                            bad.push(format!(
+                                "{}:{} {lit} climbs out of the repo",
+                                f.display(),
+                                i + 1
+                            ));
+                            continue;
+                        };
+                        let inside = deps.iter().any(|d| {
+                            to == format!("crates/{d}") || to.starts_with(&format!("crates/{d}/"))
+                        });
+                        let only_root = to.is_empty() || to == "crates";
+                        let covered = listed.iter().any(|p| {
+                            *p == "**"
+                                || covers(p, &to)
+                                || covers(p, &format!("{to}/"))
+                                || p.starts_with(&format!("{to}/"))
+                        });
+                        let crate_listed = EXTRA_INPUTS.iter().any(|(n, _)| *n == name)
+                            || OUTSIDE_IS_A_DEP.contains(&name.as_str());
+                        if !(inside || covered || (only_root && crate_listed)) {
+                            bad.push(format!("{name}: {} reads {to}", f.display()));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked >= 20, "only {checked} paths: the scan is broken");
+        assert!(bad.is_empty(), "reason: outside_read_not_listed {bad:#?}");
     }
 
     #[test]

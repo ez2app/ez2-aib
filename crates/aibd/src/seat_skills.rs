@@ -136,14 +136,31 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
     let Ok(v) = serde_json::from_slice::<Value>(raw) else {
         return false;
     };
+    // DESIGN-model-live r1: the answer to aibd's own set_model is read here too, never kept
+    if crate::model_live::heard(&v) {
+        return true;
+    }
     let Some(list) = commands_of(&v) else {
         return false;
     };
+    // the models the session said it takes, and what its default runs (DESIGN-model-live §2/§3)
+    let models = models_of(&v);
+    if let Some(d) = models
+        .iter()
+        .find(|m| m["value"] == "default")
+        .and_then(|m| m["resolvedModel"].as_str())
+    {
+        crate::model_seen::default_from_list("claude", d);
+    }
     let waiting = asked()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(session);
     if let Some(seat) = crate::usage::board().seat_of(session) {
+        models_kept()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(seat.clone(), models);
         kept().lock().unwrap_or_else(|e| e.into_inner()).insert(
             seat,
             (crate::sessions::now_rfc3339(), session.to_owned(), list),
@@ -153,6 +170,51 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
         a.tell();
     }
     true
+}
+
+/// Each seat's models as its session's `initialize` said them.
+fn models_kept() -> &'static Mutex<BTreeMap<String, Vec<Value>>> {
+    static M: OnceLock<Mutex<BTreeMap<String, Vec<Value>>>> = OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+/// The models `seat`'s session said it takes (empty: not said).
+pub fn models_of_seat(seat: &str) -> Vec<Value> {
+    models_kept()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(seat)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The models of aibd's own `initialize` answer: `{value, resolvedModel, displayName,
+/// description}` each as said (afb95 N2: a description and its prices are passed through,
+/// never read), plain values only, at most 20.
+pub fn models_of(v: &Value) -> Vec<Value> {
+    let Some(list) = v
+        .pointer("/response/response/models")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter(|m| {
+            m["value"].as_str().is_some_and(crate::model_live::value_ok)
+                && m["resolvedModel"]
+                    .as_str()
+                    .is_some_and(aib_seatopen::model_shape)
+        })
+        .take(20)
+        .map(|m| {
+            json!({
+                "value": m["value"],
+                "resolvedModel": m["resolvedModel"],
+                "displayName": text(m.get("displayName")),
+                "description": text(m.get("description")),
+            })
+        })
+        .collect()
 }
 
 /// The commands of a `control_response` to aibd's own request; `None` for any other line.
@@ -216,7 +278,9 @@ pub fn list_body(body: &Value) -> Value {
     };
     match kept().lock().unwrap_or_else(|e| e.into_inner()).get(seat) {
         Some((at, session, list)) => {
-            json!({"seat_id": seat, "skills": list, "at": at, "session": session})
+            json!({"seat_id": seat, "skills": list, "at": at, "session": session,
+                "models": models_of_seat(seat),
+                "current": crate::usage::board().seat_models().get(seat)})
         }
         None => json!({"seat_id": seat, "skills": null, "why": "not_said"}),
     }

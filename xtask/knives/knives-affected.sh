@@ -59,9 +59,10 @@ kf '            todo.push(name.to_string());' '            let _ = name; // knif
 # KF18 the knife's own anchor file changing is not noticed
 kf '    if let Some(f) = changed.iter().find(|f| **f == e.call.file || *f == src) {' \
   '    if let Some(f) = changed.iter().find(|f| *f == src) { // knife' its_anchor_file_or_script_changing_affects_it
-# KF19 only a closure folder itself counts, not the files in it
+# KF19 only a closure folder itself counts, not the files in it (covers stays in use: the
+# mutant must build under -D warnings, receipt 18992-r45rc-a94dd010e2)
 kf '            if let Some(f) = changed.iter().find(|f| !is_knife_script(f) && covers(d, f)) {' \
-  '            if let Some(f) = changed.iter().find(|f| !is_knife_script(f) && *f == d) { // knife' \
+  '            if let Some(f) = changed.iter().find(|f| !is_knife_script(f) && (*f == d || (covers(d, f) && f.is_empty()))) { // knife' \
   a_change_in_the_closure_affects_and_outside_does_not
 # KF20 the verdicts are swapped
 kf '                "verdict": if j.affected { "cannot_reuse" } else { "could_reuse" },' \
@@ -108,3 +109,6 @@ python3 -I scripts/knife.py xtask/src/knife_anchors.rs \
   '    files_in(&root.join("xtask/knives"), "sh", &mut files);' \
   '    // knife: xtask/knives/*.sh not read' \
   --expect-fail a_crates_own_knife_script_is_read -- cargo test --locked -p aib-xtask a_crates_own_knife_script_is_read
+# KF-P1 (001c4 12-17) a path a crate reads outside is not listed: the crate-level check stays green, the path check turns red
+kf '    ("aibd", "apps/web/"),' '    ("aibd", "apps/web/x/"), // knife' \
+  every_path_a_crate_reads_outside_is_listed

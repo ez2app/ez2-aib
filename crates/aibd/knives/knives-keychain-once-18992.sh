@@ -37,3 +37,6 @@ kh '    if !addr.ip().is_loopback() {' '    if !addr.ip().is_loopback() && addr.
 kh '        if m.mode() & 0o777 != 0o600 || m.uid() != nix::unistd::getuid().as_raw() {' \
    '        if m.mode() & 0o700 != 0o600 || m.uid() != nix::unistd::getuid().as_raw() {' \
    the_served_event_and_the_helper_carry_no_key
+# KH9 (afb95 code N2) a key read for a start that failed stays in memory
+kh '            key_seat_ended(&seat);' '            key_seat_ended(&seat[..0]);' \
+   a_key_read_for_a_start_that_failed_does_not_stay
