@@ -32,7 +32,7 @@ k ws.js "(e.target.matches && e.target.matches('input,textarea,select'))) return
 # AN11 Shift 不鎖正方 / 45°(r45_ann_shift)
 k ws.js "const m = Math.max(Math.abs(dx), Math.abs(dy)); return" "const m = Math.abs(dx); return"
 # AN12 工具列沒浮在圖上(r45_ann_float)
-k ws.js "T.classList.add('annfloat'); C.append(T);" "T.classList.add('annfloat');"
+k ws.js "T.classList.add('annfloat'); C.append(T); annBarDrag(T, C);" "T.classList.add('annfloat'); annBarDrag(T, C);"
 # AN13 裁切後馬賽克的取樣沒跟著換座標(會露出別處的原圖;afb95 REVIEW-r45-shot-ann N1;先紅 r45_ann_crop_tool,r45_ann_mosaic_after_crop 也守)
 k ws.js "for (const q of [o.a, o.b]) if (q) { q.x -= r.x; q.y -= r.y; } o.r = { x: o.r.x - r.x, y: o.r.y - r.y, w: o.r.w, h: o.r.h };" "for (const q of [o.a, o.b]) if (q) { q.x -= r.x; q.y -= r.y; }"
 # AN14 馬賽克放大時平滑(格子糊掉、接近原圖;r45_ann_mosaic_after_crop)
@@ -49,6 +49,16 @@ k ws.js "const design = ctHas('design_put') ?" "const design = true ?"
 k ws.js "if (m === 'drop') { CT.att.splice(k, 1); return render(); }" "if (m === 'drop') { return render(); }"
 # AN20 標註後送沒開那一張的標註窗(r45_shot_pick)
 k ws.js "im.onload = () => annBuild(im, true, k); im.src = a.full || a.thumb; return render(); }" "return render(); }"
+# AN21 選取工具點了不會選中(r45_ann_edit)
+k ws.js "const i = annHit(p); ANN.sel = i >= 0 ? i : null;" "const i = -1; ANN.sel = null;"
+# AN22 拖右下角不改大小、當成搬(r45_ann_edit)
+k ws.js "if (ANN.grab.size) annGrabSize(o, p); else annGrabMove(" "if (false) annGrabSize(o, p); else annGrabMove("
+# AN23 Delete 沒刪選中的(r45_ann_delete)
+k ws.js "e.preventDefault(); ANN.ops.splice(ANN.sel, 1); ANN.sel = null;" "e.preventDefault(); ANN.sel = null;"
+# AN24 工具列拖不動(r45_ann_bar_drag)
+k ws.js "T.addEventListener('pointermove', (e) => { if (!g) return;" "T.addEventListener('pointermove', (e) => { if (true) return;"
+# AN25 拖到按鈕上也當成拖工具列(按鈕按不到;r45_ann_bar_drag)
+k ws.js "if (e.target.closest('button,input,select')) return; const b = T.getBoundingClientRect()" "const b = T.getBoundingClientRect()"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

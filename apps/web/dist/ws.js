@@ -8380,9 +8380,9 @@
   const annKeyName = (k) => (/Mac|iPhone|iPad/.test((typeof navigator !== 'undefined' && navigator.platform) || '') ? k : k.replace('⇧⌘', 'Ctrl+Shift+').replace('⌘', 'Ctrl+'));
   // 標註窗:常駐在 body(整頁重畫不動它)。第一步拖框裁切(或整張),之後六樣工具;所有筆畫記成清單,⌘Z / ⇧⌘Z 照清單重畫
   const ANN = { el: null };
-  const ANN_TOOLS = [['rect', '▭ 框'], ['ellipse', '◯ 圈'], ['arrow', '➚ 箭頭'], ['num', '① 號碼'], ['zoom', '🔍 放大鏡'], ['mosaic', '▦ 馬賽克'], ['text', 'T 文字'], ['crop', '✂ 裁切']];
+  const ANN_TOOLS = [['sel', '↖ 選取'], ['rect', '▭ 框'], ['ellipse', '◯ 圈'], ['arrow', '➚ 箭頭'], ['num', '① 號碼'], ['zoom', '🔍 放大鏡'], ['mosaic', '▦ 馬賽克'], ['text', 'T 文字'], ['crop', '✂ 裁切']];
   // 快捷鍵(DESIGN-shot-editor §3):工具一個字母、顏色 1–5;工具列滑過看得到
-  const ANN_KEYS = { r: 'rect', o: 'ellipse', a: 'arrow', n: 'num', z: 'zoom', m: 'mosaic', t: 'text', c: 'crop' };
+  const ANN_KEYS = { v: 'sel', r: 'rect', o: 'ellipse', a: 'arrow', n: 'num', z: 'zoom', m: 'mosaic', t: 'text', c: 'crop' };
   const ANN_COLORS = ['#ff3b30', '#e2b34a', '#5fbf7a', '#5aa9ff', '#ffffff'];
   function annOpen(blob, fromShot, slot) {
     if (!blob || !/^image\//.test(blob.type || 'image/png')) return;
@@ -8400,8 +8400,8 @@
     const d = document.createElement('div'); d.className = 'anndlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', '截圖標註');
     d.innerHTML = `<div class="annh"><b>📸 ${fromShot ? '截圖' : '圖片'}</b><span class="annst" data-annst>拖框選範圍 · 或按「整張」· Esc 取消</span><span class="annw">${fromShot && ctHas('screen_capture') ? 'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)' : ''}</span><button type="button" class="ghx" data-annx="1" aria-label="關">×</button></div><div class="annc"><canvas class="annv" data-annv></canvas><input class="anntx" data-anntx hidden maxlength="200" placeholder="打字,Enter 放上"></div><div class="annfoot"><input class="apq annnote" data-annnote placeholder="附一句話（按「送進對話」時一起帶進輸入框）" maxlength="500"><div class="annfmts"><select class="fvsel" data-annfmt aria-label="存檔格式"><option value="webp">WebP 小檔</option><option value="png">PNG 無損</option><option value="jpg">JPG 相容</option></select><select class="fvsel" data-annq aria-label="畫質"><option value="high">高畫質 92%</option><option value="normal">標準 82%</option><option value="min">高壓縮 70%</option></select></div></div><div class="annt"><button type="button" class="k" data-annall="1">整張</button>${ANN_TOOLS.map(([k, w]) => `<button type="button" class="k" data-anntool="${k}" title="${esc(Object.keys(ANN_KEYS).find((x) => ANN_KEYS[x] === k) || '').toUpperCase()}" disabled>${w}</button>`).join('')}${ANN_COLORS.map((c, i) => `<button type="button" class="annsw ${i ? '' : 'on'}" data-anncol="${c}" data-bg="${c}" aria-label="顏色 ${c}"></button>`).join('')}<button type="button" class="k" data-annpick="1" disabled>🎨 從圖上取色</button><button type="button" class="k" data-annundo="1" disabled>${annKeyName('⌘Z')}</button><button type="button" class="k" data-annredo="1" disabled>${annKeyName('⇧⌘Z')}</button><span class="annouts"><button type="button" class="k annout" data-annclip="1" disabled>複製到剪貼簿</button><button type="button" class="k annout" data-annwebp="1" disabled>存檔</button><button type="button" class="go annok" data-annok="1" disabled>送進對話</button></span></div><div class="cthf">送出前請自己看一下:密碼、權杖、Email 的地方用「▦ 馬賽克」蓋掉</div>`;
     document.body.appendChild(d); ANN.el = d; ctPaint(d);
-    { const T = d.querySelector('.annt'), C = d.querySelector('.annc'), F = d.querySelector('.annfoot'); if (T && C) { T.classList.add('annfloat'); C.append(T); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b); } } // §3 工具列浮在圖的中下方;複製 / 存檔收到下面那列
-    Object.assign(ANN, { img, crop: null, drag: null, ops: [], redo: [], tool: 'rect', col: ANN_COLORS[0], picking: false, work: null, slot: slot != null ? slot : null });
+    { const T = d.querySelector('.annt'), C = d.querySelector('.annc'), F = d.querySelector('.annfoot'); if (T && C) { T.classList.add('annfloat'); C.append(T); annBarDrag(T, C); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b); } } // §3 工具列浮在圖的中下方;複製 / 存檔收到下面那列
+    Object.assign(ANN, { img, crop: null, drag: null, sel: null, grab: null, ops: [], redo: [], tool: 'rect', col: ANN_COLORS[0], picking: false, work: null, slot: slot != null ? slot : null });
     const cv = d.querySelector('[data-annv]');
     ANN.cv = cv; annFit(); annDraw();
     annCrop({ x: 0, y: 0, w: img.naturalWidth || img.width, h: img.naturalHeight || img.height }); // 一進來整張就選好、工具直接能用(§3);要裁切用 ✂ 工具
@@ -8409,6 +8409,16 @@
     d.addEventListener('click', annClick); d.addEventListener('keydown', annKey);
     addEventListener('resize', annResize);
     d.tabIndex = -1; d.focus();
+  }
+  // §3 工具列可拖(拖工具列空白處;按鈕照常按);位置記在這一頁(ANN_BAR),下次開標註窗照放;aibd 還沒有存這個的名字
+  let ANN_BAR = null;
+  function annBarDrag(T, C) {
+    const put = (p) => { T.style.left = p.x + 'px'; T.style.top = p.y + 'px'; T.style.bottom = 'auto'; T.style.transform = 'none'; };
+    if (ANN_BAR) put(ANN_BAR);
+    let g = null;
+    T.addEventListener('pointerdown', (e) => { if (e.target.closest('button,input,select')) return; const b = T.getBoundingClientRect(), c = C.getBoundingClientRect(); g = { dx: e.clientX - b.left, dy: e.clientY - b.top, c }; T.setPointerCapture(e.pointerId); e.preventDefault(); });
+    T.addEventListener('pointermove', (e) => { if (!g) return; const b = T.getBoundingClientRect(); ANN_BAR = { x: Math.round(Math.min(Math.max(0, e.clientX - g.c.left - g.dx), g.c.width - b.width)), y: Math.round(Math.min(Math.max(0, e.clientY - g.c.top - g.dy), g.c.height - b.height)) }; put(ANN_BAR); });
+    T.addEventListener('pointerup', () => { g = null; });
   }
   function annResize() { if (ANN.el) { annFit(); annDraw(); } }
   function annClose() { if (ANN.el) { ANN.el.remove(); ANN.el = null; removeEventListener('resize', annResize); } }
@@ -8420,9 +8430,15 @@
     ANN.k = k; ANN.cv.width = Math.round(sw * k); ANN.cv.height = Math.round(sh * k);
   }
   const annPt = (e) => { const b = ANN.cv.getBoundingClientRect(); return { x: (e.clientX - b.left) / ANN.k, y: (e.clientY - b.top) / ANN.k }; };
+  // §3 畫好的形狀可以改(↖ 選取 / V):點一下選中、拖動搬、拖右下角改大小、Delete 刪;號碼 / 放大鏡 / 文字只能搬
+  function annBox(o) { const R0 = o.t === 'num' ? 18 : o.t === 'zoom' ? 40 : o.t === 'text' ? 30 : 0; return R0 ? { x: o.a.x - R0, y: o.a.y - R0, w: R0 * 2, h: R0 * 2 } : { x: o.r.x - 6, y: o.r.y - 6, w: o.r.w + 12, h: o.r.h + 12 }; }
+  function annHit(p) { for (let i = ANN.ops.length - 1; i >= 0; i--) { const b = annBox(ANN.ops[i]); if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) return i; } return -1; }
+  function annGrabMove(o, dx, dy) { for (const q of [o.a, o.b]) if (q) { q.x += dx; q.y += dy; } o.r = { x: o.r.x + dx, y: o.r.y + dy, w: o.r.w, h: o.r.h }; }
+  function annGrabSize(o, p) { if (['num', 'zoom', 'text'].includes(o.t)) return; const x0 = o.r.x, y0 = o.r.y, w = Math.max(4, p.x - x0), h = Math.max(4, p.y - y0); o.r = { x: x0, y: y0, w, h }; if (o.t === 'arrow') o.b = { x: o.a.x <= o.b.x ? x0 + w : x0, y: o.a.y <= o.b.y ? y0 + h : y0 }; else { o.a = { x: x0, y: y0 }; o.b = { x: x0 + w, y: y0 + h }; } }
   function annDown(e) {
     const p = annPt(e);
     if (ANN.picking) { const c = annPixel(p); ANN.picking = false; annBtns(); return ctPicked(c); }
+    if (ANN.crop && ANN.tool === 'sel') { const i = annHit(p); ANN.sel = i >= 0 ? i : null; if (i < 0) return annDraw(); const b = annBox(ANN.ops[i]); ANN.grab = { i, last: p, size: Math.abs(p.x - (b.x + b.w)) < 12 && Math.abs(p.y - (b.y + b.h)) < 12 }; ANN.cv.setPointerCapture(e.pointerId); return annDraw(); }
     if (ANN.crop && ANN.tool === 'text') return annText(p);
     if (ANN.crop && ANN.tool === 'num') { const n = ANN.ops.filter((o) => o.t === 'num').length + 1; ANN.ops.push({ t: 'num', col: ANN.col, a: p, b: p, r: { x: p.x, y: p.y, w: 0, h: 0 }, n }); ANN.redo = []; annDraw(); return annBtns(); } // §4-1 號碼標記:點一下放一個,自動加一
     ANN.drag = { a: p, b: p }; ANN.cv.setPointerCapture(e.pointerId);
@@ -8433,8 +8449,10 @@
     if (t === 'arrow') { const L = Math.hypot(dx, dy), an = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4); return { x: a.x + L * Math.cos(an), y: a.y + L * Math.sin(an) }; }
     const m = Math.max(Math.abs(dx), Math.abs(dy)); return { x: a.x + Math.sign(dx || 1) * m, y: a.y + Math.sign(dy || 1) * m };
   }
-  function annMove(e) { if (ANN.drag) { const p = annPt(e); ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p; annDraw(); } }
+  function annMove(e) { if (ANN.grab) { const p = annPt(e), o = ANN.ops[ANN.grab.i]; if (o) { if (ANN.grab.size) annGrabSize(o, p); else annGrabMove(o, p.x - ANN.grab.last.x, p.y - ANN.grab.last.y); } ANN.grab.last = p; return annDraw(); }
+    if (ANN.drag) { const p = annPt(e); ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p; annDraw(); } }
   function annUp() {
+    if (ANN.grab) { ANN.grab = null; ANN.redo = []; return annDraw(); }
     const D = ANN.drag; ANN.drag = null; if (!D) return;
     const r = { x: Math.min(D.a.x, D.b.x), y: Math.min(D.a.y, D.b.y), w: Math.abs(D.b.x - D.a.x), h: Math.abs(D.b.y - D.a.y) };
     if (!ANN.crop) { if (r.w > 8 && r.h > 8) annCrop(r); else annDraw(); return; }
@@ -8477,6 +8495,7 @@
   }
   function annDraw() {
     const x = ANN.cv.getContext('2d'); x.clearRect(0, 0, ANN.cv.width, ANN.cv.height); annPaint(x, ANN.k);
+    if (ANN.tool === 'sel' && ANN.sel != null && ANN.ops[ANN.sel]) { const b = annBox(ANN.ops[ANN.sel]), k = ANN.k; x.save(); x.setLineDash([4, 3]); x.strokeStyle = '#e2b34a'; x.lineWidth = 1.5; x.strokeRect(b.x * k, b.y * k, b.w * k, b.h * k); x.fillStyle = '#e2b34a'; x.fillRect((b.x + b.w) * k - 5, (b.y + b.h) * k - 5, 10, 10); x.restore(); }
     const D = ANN.drag; if (!D) return;
     const r = { x: Math.min(D.a.x, D.b.x) * ANN.k, y: Math.min(D.a.y, D.b.y) * ANN.k, w: Math.abs(D.b.x - D.a.x) * ANN.k, h: Math.abs(D.b.y - D.a.y) * ANN.k };
     // 標註中(有範圍、不是裁切工具):拖曳的預覽畫成最後的形狀(圈就是圈、箭頭就是箭頭),不再一律方框
@@ -8519,6 +8538,7 @@
     if (e.metaKey || e.ctrlKey || e.altKey || imeBusy(e) || (e.target.matches && e.target.matches('input,textarea,select'))) return; // 附一句話那格打字不攔
     // Enter = 送出：只在焦點是工具 / 顏色鈕、或沒有焦點(畫布、窗本身)時;焦點在別的按鈕(取消、複製、存檔…)讓那顆自己處理(9ad07 讀碼:Tab 到取消按 Enter 會送出)
     const onBtn = e.target.closest && e.target.closest('button'), toolBtn = onBtn && onBtn.matches('[data-anntool],[data-anncol]');
+    if ((e.key === 'Delete' || e.key === 'Backspace') && ANN.tool === 'sel' && ANN.sel != null && ANN.ops[ANN.sel]) { e.preventDefault(); ANN.ops.splice(ANN.sel, 1); ANN.sel = null; ANN.redo = []; annDraw(); return annBtns(); }
     if (e.key === 'Enter' && ANN.crop && !imeBusy(e) && (!onBtn || toolBtn)) { e.preventDefault(); return annDone(); }
     if (e.key === 'Enter' && !imeBusy(e)) return; // 別的按鈕自己處理
     const kk = String(e.key || '').toLowerCase();

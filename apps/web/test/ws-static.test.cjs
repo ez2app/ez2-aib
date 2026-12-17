@@ -17780,7 +17780,7 @@ lateChecks.push((async () => {
     const sq = sh({ x: 0, y: 0 }, { x: 10, y: -30 }, 'rect'), ar = sh({ x: 0, y: 0 }, { x: 10, y: 9 }, 'arrow');
     ok(JSON.stringify(sq) === JSON.stringify({ x: 30, y: -30 }) && Math.abs(ar.x - ar.y) < 1e-9 && W.includes("ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p;"), 'reason: r45_ann_shift ' + JSON.stringify([sq, ar])); }
   // 浮動工具列：移進圖那一格、置中離底 24 px;複製 / 存檔 / 整張搬到下面那列;送出留在工具列
-  ok(W.includes("T.classList.add('annfloat'); C.append(T); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b);") && /\.annc \.annt\.annfloat\{position:absolute;left:50%;bottom:24px;transform:translateX\(-50%\)/.test(CSS) && /\.annc:hover \.annt\.annfloat:not\(:hover\)\{opacity:\.45\}/.test(CSS), 'reason: r45_ann_float'); }
+  ok(W.includes("T.classList.add('annfloat'); C.append(T); annBarDrag(T, C); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b);") && /\.annc \.annt\.annfloat\{position:absolute;left:50%;bottom:24px;transform:translateX\(-50%\)/.test(CSS) && /\.annc:hover \.annt\.annfloat:not\(:hover\)\{opacity:\.45\}/.test(CSS), 'reason: r45_ann_float'); }
 // r45 截完跳的選單(b58db 12-17;DESIGN-shot-editor §2):預設已放入對話;標註後送 / 複製圖 / 拿掉 / 收起;沒有存檔的路就不放「進入設計」
 lateChecks.push((async () => {
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
@@ -17798,4 +17798,35 @@ lateChecks.push((async () => {
     'reason: r45_shot_pick ' + JSON.stringify([h0, ann, c.CT.att, e.CT.note]));
   ok(W.includes("CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att.length - 1; render();") && W.includes("if (media.length) { CT.shotPick = null; CT.att = CT.att.filter(") && W.includes("{ const sm = x.closest('[data-shotm]'); if (sm) return shotPickDo(sm.dataset.shotm); }"), 'reason: r45_shot_pick_hooked');
 })());
+// r45 截圖標註:畫好的形狀可以改(↖ 選取 / V)、工具列可拖(b58db 12-17;DESIGN-shot-editor §3)
+{ const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
+  const src = cut('  function annBox(o) {', '  function annMove(e) {') + cut('  function annMove(e) {', '\n  }\n') + '\n  }\n' + cut('  function annUp() {', '\n  }\n') + '\n  }\n';
+  const run = (ops) => { const ANN = { crop: { x: 0, y: 0 }, tool: 'sel', ops, redo: [1], cv: { setPointerCapture() {} } };
+    const F = new Function('ANN', 'annPt', 'annPixel', 'annBtns', 'ctPicked', 'annText', 'annDraw', 'annCrop', 'annShift', src + '\nreturn { annDown, annMove, annUp, annHit };')(ANN, (e) => e.p, () => '', () => {}, () => {}, () => {}, () => {}, () => {}, (a, b) => b);
+    return { ANN, F }; };
+  const R1 = () => ({ t: 'rect', col: '#f00', a: { x: 10, y: 10 }, b: { x: 60, y: 40 }, r: { x: 10, y: 10, w: 50, h: 30 } });
+  // 點到中間 ⇒ 選中、拖了就搬
+  const m = run([R1()]); m.F.annDown({ p: { x: 30, y: 20 }, pointerId: 1 }); m.F.annMove({ p: { x: 40, y: 25 } }); m.F.annUp();
+  // 點到右下角 ⇒ 改大小
+  const z = run([R1()]); z.F.annDown({ p: { x: 66, y: 46 }, pointerId: 1 }); z.F.annMove({ p: { x: 90, y: 70 } }); z.F.annUp();
+  // 點到空白 ⇒ 不選、什麼都沒動(反方向)
+  const n = run([R1()]); n.F.annDown({ p: { x: 300, y: 300 }, pointerId: 1 }); n.F.annMove({ p: { x: 310, y: 310 } }); n.F.annUp();
+  ok(JSON.stringify(m.ANN.ops[0].r) === JSON.stringify({ x: 20, y: 15, w: 50, h: 30 }) && m.ANN.ops[0].a.x === 20 && m.ANN.sel === 0 && m.ANN.redo.length === 0
+    && JSON.stringify(z.ANN.ops[0].r) === JSON.stringify({ x: 10, y: 10, w: 80, h: 60 }) && z.ANN.ops[0].b.x === 90
+    && n.ANN.sel === null && JSON.stringify(n.ANN.ops[0].r) === JSON.stringify({ x: 10, y: 10, w: 50, h: 30 }) && n.ANN.ops.length === 1, 'reason: r45_ann_edit ' + JSON.stringify([m.ANN.ops[0].r, z.ANN.ops[0].r, n.ANN.sel]));
+  // Delete 刪選中的;沒選中不刪
+  { const key = cut('  function annKey(e) {', '\n  }\n') + '\n  }\n', keys = cut('  const ANN_KEYS = ', ';') + ';';
+    const del = (sel) => { const ANN = { crop: { x: 0 }, tool: 'sel', sel, ops: [R1(), R1()], redo: [], el: { querySelectorAll: () => [] } };
+      new Function('ANN', 'ANN_COLORS', 'imeBusy', 'annClose', 'annUndo', 'annDone', 'annBtns', 'annDraw', keys + '\n' + key + '\nreturn annKey;')(ANN, [], () => false, () => {}, () => {}, () => {}, () => {}, () => {})({ key: 'Delete', target: { matches: () => false, closest: () => null }, preventDefault() {} });
+      return ANN.ops.length; };
+    ok(del(1) === 1 && del(null) === 2 && W.includes("['sel', '↖ 選取'], ['rect', '▭ 框'],") && W.includes("const ANN_KEYS = { v: 'sel', r: 'rect',"), 'reason: r45_ann_delete'); }
+  // 工具列可拖：拖空白處搬、按鈕照按;位置在這一頁記著
+  { const fn = cut('  let ANN_BAR = null;', '  function annResize() {'), H = {};
+    const T = { style: {}, addEventListener: (t, f) => { H[t] = f; }, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 100, top: 400, width: 300, height: 40 }) }, C = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
+    const G = new Function(fn + '\nreturn { annBarDrag, bar: () => ANN_BAR };')(); G.annBarDrag(T, C);
+    H.pointerdown({ target: { closest: () => null }, clientX: 110, clientY: 410, pointerId: 1, preventDefault() {} }); H.pointermove({ clientX: 210, clientY: 110 }); H.pointerup();
+    const T2 = { style: {}, addEventListener: () => {} }; G.annBarDrag(T2, C);
+    const btnDown = {}; const T3 = { style: {}, addEventListener: (t, f) => { btnDown[t] = f; }, setPointerCapture() { throw new Error('should not'); }, getBoundingClientRect: T.getBoundingClientRect }; G.annBarDrag(T3, C);
+    let threw = false; try { btnDown.pointerdown({ target: { closest: () => ({}) }, clientX: 1, clientY: 1, pointerId: 1, preventDefault() {} }); } catch (e) { threw = true; }
+    ok(T.style.left === '200px' && T.style.top === '100px' && T.style.transform === 'none' && T2.style.left === '200px' && !threw, 'reason: r45_ann_bar_drag ' + JSON.stringify([T.style, T2.style, threw])); } }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
