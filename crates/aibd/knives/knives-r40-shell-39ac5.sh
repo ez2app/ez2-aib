@@ -805,6 +805,12 @@ w "return c === 'forbidden' && typeof r === 'string' && r ? r : ''; };" "return 
 k r40-perm.js "toSafe.length > 1 ? tr('關掉「{x}」其中任何一項" "toSafe.length > 99 ? tr('關掉「{x}」其中任何一項"
 # RS402 剛取消過指紋窗(pair_touch_cooling)寫成「先關掉另一個驗證視窗」(afb95 附錄 7 N1;ez_add_forbidden_cooling_says_wait)
 w "if (r === 'pair_touch_cooling') return ezW('forbidCool');" "if (r === 'pair_touch_coolingX') return ezW('forbidCool');"
+# RS403 網站清單量測沒守門就開瀏覽器(本人那台也會開;r43_browser_tests_only_on_test_machine)
+k ../../test/meters-measure.test.cjs "if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI" "if (false && process.env.AIB_TEST_MACHINE !== '1' && process.env.CI"
+# RS404 品牌圖量測沒守門就開瀏覽器(r43_browser_tests_only_on_test_machine)
+k ../../test/logo-measure.test.cjs "if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI" "if (false && process.env.AIB_TEST_MACHINE !== '1' && process.env.CI"
+# RS405 貼卡冷卻秒數跟 aibd TOUCH_COOL 對不上(afb95 附錄 9 N1;r43_cooling_words_follow_touch_cool)
+w "等一下(約 30 秒)再按一次" "等一下(約 20 秒)再按一次"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -4,6 +4,7 @@
 // 用法:node apps/web/test/meters-measure.test.cjs [dist 夾]。找不到瀏覽器 ⇒ 結束碼 2(沒量不算通過);AIB_PAGE_BROWSER = 執行檔路徑。
 // 只用 node 內建模組;伺服器只綁 127.0.0.1、埠由系統挑;整支只開一個瀏覽器(用完即丟的設定夾),用瀏覽器自己的關閉。
 'use strict';
+if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI !== 'true') { console.error('這支會開無頭瀏覽器,只在測試機或 CI 跑:測試機上加 AIB_TEST_MACHINE=1 再跑。沒量不算通過。'); process.exit(2); } // 9ad07 ISSUES 241(12-17):在本人那台跑,瀏覽器落在 aibd 的 coalition 裡,換版時席會回不來
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process');
 const DIST = path.resolve(process.argv[2] || path.join(__dirname, '..', 'dist'));
 const LANGS = ['zh-TW', 'en', 'ja', 'ko'], WIDTHS = [220, 249, 290, 301, 380, 800];
