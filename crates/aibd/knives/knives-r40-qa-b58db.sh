@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# r44 問答鈕與小卡(apps/web/dist/r40/r40-qa-btn.js;b58db 12-17):刀照目標檔分(DESIGN-dev-optimize 第 8 條),只錨 r40-qa-btn.js 與它的接線
+# 每一把改壞一處，要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;後面寫守這一處的那一條
+# 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼
+set -u
+umask 022
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# QA1 數字算成全部的對數，不是還沒答的(r44_qa_btn_count_asked)
+k r40/r40-qa-btn.js "filter((x) => x && x.state === 'asked').length" "length"
+# QA2 本席的窗也問全部(r44_qa_btn_shared_all / count_asked)
+k r40/r40-qa-btn.js "act(s ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } :" "act(false ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } :"
+# QA3 舊 aibd 沒有 qa_list 也給能按的鈕(r44_qa_btn_html)
+k r40/r40-qa-btn.js "if (!ok) return '<span class=\"tabw tqaw\" data-r40qaw><button type=\"button\" class=\"bt tab tqa zero\" data-r40qa disabled" "if (false) return '<span class=\"tabw tqaw\" data-r40qaw><button type=\"button\" class=\"bt tab tqa zero\" data-r40qa disabled"
+# QA4 按下沒告訴浮板(r44_qa_btn_toggle;實測先紅 net_card_drawn)
+k r40/r40-qa-btn.js "window.dispatchEvent(new CustomEvent('r40qa:toggle'," "void (new CustomEvent('r40qa:toggle',"
+# QA5 範圍外的檔案也畫成可看的檔卡(r44_qa_cards_fixture)
+k r40/r40-qa-btn.js "if (!c.in_scope) return" "if (false) return"
+# QA6 網址太長也給預覽鈕(r44_qa_cards_fixture)
+k r40/r40-qa-btn.js "else if (c.can_preview) body =" "else if (c.can_preview || c.shown_whole === false) body ="
+# QA7 不是 https 的網址也做成連結(r44_qa_cards_escape)
+k r40/r40-qa-btn.js "const href = /^https:\/\//.test(String(c.url || '')) ? esc(c.url) : '';" "const href = esc(c.url);"
+# QA8 別站標題沒跳脫(r44_qa_cards_escape)
+k r40/r40-qa-btn.js '<b data-no-t>${esc(p.title)}</b>' '<b data-no-t>${p.title}</b>'
+# QA9 只貼圖的問沒寫「(圖片)」(r44_qa_q_text)
+k r40/r40-qa-btn.js "if (pair.attach_only || !pair.q) return '(圖片)';" ""
+# QA10 同一張縮圖每次都問(r44_qa_thumb_data_url)
+k r40/r40-qa-btn.js "if (!TH.has(sha)) { const r" "if (true) { const r"
+# QA11 ws.js 收到 qa.changed 沒叫重數(r44_qa_btn_hooked;實測先紅 r40_frame_flag)
+k ws.js "if (R40_FRAME && blk.includes('\"qa.changed\"')) window.dispatchEvent(new CustomEvent('r40qa:changed'));" "if (false) window.dispatchEvent(new CustomEvent('r40qa:changed'));"
+# QA12 問答四語少了(r44_qa_lang)
+k r40/r40-i18n.js "    '問答': ['Q&A'," "    '問答x': ['Q&A',"
+# 彙總:不咬的把數
+if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-qa-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-r40-qa-b58db: 全咬"

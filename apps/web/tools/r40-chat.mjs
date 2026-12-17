@@ -263,6 +263,7 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <script src="chat-brands.js"></script>
 <script src="r40-slotpal.js"></script>
 <script src="r40-aislots.js"></script>
+<script src="r40-qa-btn.js"></script>
 ${tags}
 <script src="widgets/nixie-tick.js"></script>
 <script src="widgets/wx.js"></script>
