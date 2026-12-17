@@ -1393,10 +1393,34 @@ pub fn run_knives_with_workers_for_script(
     pre_not_run: usize,
     script_label: &str,
 ) -> Result<Summary, String> {
+    run_knives_with_config(
+        repo,
+        src,
+        knives,
+        run_noop,
+        workers,
+        pre_not_run,
+        script_label,
+        ResumeConfig::from_env(),
+    )
+}
+
+/// [`run_knives_with_workers_for_script`] with the resume settings given, not read from the
+/// environment (r45 knife-fleet: the caller decides the ledger, the run id and the switches).
+#[allow(clippy::too_many_arguments)]
+pub fn run_knives_with_config(
+    repo: &Path,
+    src: &Source,
+    knives: Vec<Knife>,
+    run_noop: bool,
+    workers: usize,
+    pre_not_run: usize,
+    script_label: &str,
+    cfg: ResumeConfig,
+) -> Result<Summary, String> {
     if *src == Source::InPlace && workers > 1 {
         return Err("in place: one worker (they would share the tree)".into());
     }
-    let cfg = ResumeConfig::from_env();
     println!("{}", cfg.describe());
     let tree_id = if cfg.is_active() {
         tree_id_of(repo, src)

@@ -29,6 +29,7 @@ mod knife_baseline;
 mod knife_compile;
 mod knife_control;
 mod knife_count;
+mod knife_fleet;
 mod knife_here;
 mod knife_migr;
 mod knife_names;
@@ -479,6 +480,7 @@ fn main() -> ExitCode {
             ExitCode::from(knife_compile::run(Path::new(root), Path::new(tsv)))
         }
         [cmd, rest @ ..] if cmd == "knife-shards" => ExitCode::from(knife_shards::run(rest)),
+        [cmd, rest @ ..] if cmd == "knife-fleet" => ExitCode::from(knife_fleet::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-precheck" => ExitCode::from(knife_precheck::run(rest)),
         [cmd, rest @ ..] if cmd == "knife-control" => ExitCode::from(knife_control::run(rest)),
         [cmd, sub, rest @ ..] if cmd == "knife-count" && sub == "check" => {

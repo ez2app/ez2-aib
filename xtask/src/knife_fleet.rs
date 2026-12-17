@@ -1,0 +1,842 @@
+//! `aib-xtask knife-fleet`: the seats' knife receipt run, spread over the leased test machines
+//! (001c4 DESIGN-r45-knife-fleet-receipt r3; afb95 REVIEW-r45-knife-fleet 5619a61f / 3bc5a1c6).
+//! First commit: `plan` / `run` / `merge`, the cache off.
+//!
+//! - **plan** (at a checkout of the commit): the commit's crate knives, each given to one host
+//!   that may run it by its script's `os=` header; knives last seen red first, then the heaviest,
+//!   each to the host with the fewest seconds so far. A knife no host of the plan runs is refused,
+//!   or, with `--os`, counted as LEFT-OUT; never dropped without a word.
+//! - **run** (on one host, in its lease): that host's knives through aib-knife's own runner in a
+//!   clean root of the commit (`Source::Commit`), with agy's resume ledger (crates/aib-knife
+//!   `resume.rs`: one JSONL row per knife, the baseline once per command, fail-first). The tree
+//!   cache stays off here (`AIB_KNIFE_TREE_CACHE` is not read: the config is given). A planned
+//!   knife the runner wrote no row for gets a NOT-RUN row, so none goes missing silently.
+//! - **merge**: the ledgers against the plan (each knife exactly once, from its own host, the
+//!   same commit), against their SHA256SUMS when given; the receipt's three first lines.
+//!
+//! What a verdict is stays aib-knife's (`outcome::decide`): BIT only when the `--expect-fail`
+//! test itself failed (afb95 L2).
+
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// A machine of the run and the system it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Host {
+    pub name: String,
+    /// `macos`, `linux` or `windows`.
+    pub os: String,
+}
+
+/// One knife to place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub name: String,
+    /// The script header's `os=`: `macos`, `unix`, `windows` or `any`.
+    pub os: String,
+    pub secs: u64,
+    /// Red, timed out or not run the last time: placed first (three-plugins #12).
+    pub red_last: bool,
+}
+
+/// Which systems may run a knife of header `os`.
+pub fn runs_on(header_os: &str, host_os: &str) -> bool {
+    match header_os {
+        "macos" => host_os == "macos",
+        "unix" => host_os == "macos" || host_os == "linux",
+        "windows" => host_os == "windows",
+        "any" => true,
+        _ => false,
+    }
+}
+
+/// Every knife to exactly one host that may run it: red-last first, then heaviest, then name
+/// byte order; each onto the allowed host with the fewest seconds so far (ties: the host listed
+/// first). A knife no host may run is `Err` (never dropped).
+pub fn assign(items: &[Item], hosts: &[Host]) -> Result<BTreeMap<String, Vec<String>>, String> {
+    if hosts.is_empty() {
+        return Err("no host".into());
+    }
+    let mut seen = BTreeSet::new();
+    for h in hosts {
+        if !seen.insert(h.name.clone()) {
+            return Err(format!("host {} listed twice", h.name));
+        }
+    }
+    let mut order: Vec<&Item> = items.iter().collect();
+    order.sort_by(|a, b| {
+        b.red_last
+            .cmp(&a.red_last)
+            .then(b.secs.cmp(&a.secs))
+            .then(a.name.cmp(&b.name))
+    });
+    let mut load: Vec<u64> = vec![0; hosts.len()];
+    let mut out: BTreeMap<String, Vec<String>> =
+        hosts.iter().map(|h| (h.name.clone(), Vec::new())).collect();
+    let mut names = BTreeSet::new();
+    for it in order {
+        if !names.insert(it.name.clone()) {
+            return Err(format!("knife {} listed twice", it.name));
+        }
+        let best = (0..hosts.len())
+            .filter(|&i| runs_on(&it.os, &hosts[i].os))
+            .min_by_key(|&i| (load[i], i))
+            .ok_or_else(|| {
+                format!(
+                    "knife {} (os={}) has no host that may run it",
+                    it.name, it.os
+                )
+            })?;
+        load[best] += it.secs.max(1);
+        out.get_mut(&hosts[best].name)
+            .expect("every host is in the map")
+            .push(it.name.clone());
+    }
+    Ok(out)
+}
+
+/// The plan and the ledgers agree: every planned knife has exactly one row, from the host it was
+/// given to; no row names a knife the plan does not have. `rows` are (host, knife). Every problem
+/// is listed.
+pub fn merge_check(plan: &BTreeMap<String, Vec<String>>, rows: &[(String, String)]) -> Vec<String> {
+    let mut want: BTreeMap<&str, &str> = BTreeMap::new();
+    for (h, ks) in plan {
+        for k in ks {
+            want.insert(k.as_str(), h.as_str());
+        }
+    }
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut bad = Vec::new();
+    for (h, k) in rows {
+        match want.get(k.as_str()) {
+            None => bad.push(format!("NOT-PLANNED {k} (from {h})")),
+            Some(w) if *w != h => bad.push(format!("WRONG-HOST {k} planned {w}, ran {h}")),
+            Some(_) => {}
+        }
+        *seen.entry(k.as_str()).or_insert(0) += 1;
+    }
+    for (k, h) in &want {
+        match seen.get(k).copied().unwrap_or(0) {
+            0 => bad.push(format!("MISSING {k} (planned {h})")),
+            1 => {}
+            n => bad.push(format!("TWICE {k} ({n} rows)")),
+        }
+    }
+    bad
+}
+
+/// The NOT-RUN rows for planned knives the runner wrote nothing for (a baseline that was red, an
+/// anchor not found once, an unsafe path, a program not there: the run log says which).
+pub fn fill_missing(mine: &[String], written: &BTreeSet<String>) -> Vec<String> {
+    mine.iter()
+        .filter(|k| !written.contains(k.as_str()))
+        .cloned()
+        .collect()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn sha_hex(b: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(b);
+    hex(&h.finalize())
+}
+
+/// `aib-xtask knife-fleet …` usage.
+pub const USAGE: &str = "aib-xtask knife-fleet plan  --commit SHA --hosts NAME:OS[,NAME:OS…] [--secs LEDGER]... [--source PREFIX]... [--subset SCRIPT]... [--os OS,…] --out PLAN.json\n\
+aib-xtask knife-fleet run   --plan PLAN.json --host NAME --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
+aib-xtask knife-fleet merge --plan PLAN.json --out RECEIPT.md [--sums SHA256SUMS] LEDGER...";
+
+const DEFAULT_SECS: u64 = 90;
+
+/// `aib-xtask knife-fleet`: rc 0 done (run / merge: every knife BIT), 1 a knife not bitten or a
+/// check failed, 2 a usage, read or git problem (nothing judged).
+pub fn run(args: &[String]) -> u8 {
+    let r = match args.first().map(String::as_str) {
+        Some("plan") => cmd_plan(&args[1..]),
+        Some("run") => cmd_run(&args[1..]),
+        Some("merge") => cmd_merge(&args[1..]),
+        _ => Err(format!("usage:\n{USAGE}")),
+    };
+    match r {
+        Ok(rc) => rc,
+        Err(e) => {
+            eprintln!("knife-fleet: {e}");
+            2
+        }
+    }
+}
+
+/// `--name` ⇒ its values, in order.
+type Opts = BTreeMap<String, Vec<String>>;
+
+/// `--name value` pairs; a name may repeat; anything else is a positional.
+fn opts(args: &[String]) -> Result<(Opts, Vec<String>), String> {
+    let mut o: Opts = BTreeMap::new();
+    let mut pos = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if let Some(n) = a.strip_prefix("--") {
+            let v = it.next().ok_or(format!("--{n} needs a value"))?;
+            o.entry(n.to_owned()).or_default().push(v.clone());
+        } else {
+            pos.push(a.clone());
+        }
+    }
+    Ok((o, pos))
+}
+
+fn one<'a>(o: &'a Opts, n: &str) -> Result<&'a str, String> {
+    match o.get(n).map(Vec::as_slice) {
+        Some([v]) => Ok(v),
+        Some(_) => Err(format!("--{n} given twice")),
+        None => Err(format!("--{n} is required")),
+    }
+}
+
+/// `git <args>` in `dir`, stdout as text; a failure is `Err`.
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let o = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-pager",
+        ])
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("git {args:?}: {e}"))?;
+    if !o.status.success() {
+        return Err(format!(
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    String::from_utf8(o.stdout).map_err(|_| format!("git {args:?}: not UTF-8"))
+}
+
+/// The script a knife is written in (`at` without its `:line`).
+fn script_of(at: &str) -> String {
+    at.rsplit_once(':')
+        .filter(|(_, l)| l.chars().all(|c| c.is_ascii_digit()))
+        .map_or(at, |(p, _)| p)
+        .to_owned()
+}
+
+/// The `os=` a script runs on, as run-knives.sh reads its header: `job=rust-windows` is windows.
+fn script_os(text: &str) -> Result<String, String> {
+    let job = crate::knife_anchors::knives_job(text)?;
+    if job == "rust-windows" {
+        return Ok("windows".into());
+    }
+    Ok(crate::knife_anchors::knives_os(text))
+}
+
+/// Every JSON line of the files given.
+fn read_jsonl(paths: &[String]) -> Result<Vec<serde_json::Value>, String> {
+    let mut rows = Vec::new();
+    for p in paths {
+        let t = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
+        for (i, l) in t.lines().enumerate() {
+            if l.trim().is_empty() {
+                continue;
+            }
+            let v: serde_json::Value =
+                serde_json::from_str(l).map_err(|e| format!("{p}:{}: {e}", i + 1))?;
+            rows.push(v);
+        }
+    }
+    Ok(rows)
+}
+
+fn cmd_plan(args: &[String]) -> Result<u8, String> {
+    let (o, _) = opts(args)?;
+    let commit = one(&o, "commit")?;
+    let out = one(&o, "out")?;
+    let root = Path::new(".");
+    let head = git(root, &["rev-parse", "HEAD"])?;
+    let full = git(root, &["rev-parse", &format!("{commit}^{{commit}}")])?;
+    if head.trim() != full.trim() {
+        return Err(format!(
+            "the tree here is {}, not {commit}: plan from a checkout of the commit",
+            head.trim()
+        ));
+    }
+    let hosts: Vec<Host> = one(&o, "hosts")?
+        .split(',')
+        .map(|h| {
+            h.split_once(':')
+                .filter(|(n, os)| !n.is_empty() && matches!(*os, "macos" | "linux" | "windows"))
+                .map(|(n, os)| Host {
+                    name: n.into(),
+                    os: os.into(),
+                })
+                .ok_or(format!("--hosts {h}: NAME:macos|linux|windows"))
+        })
+        .collect::<Result<_, _>>()?;
+    let (_, knives, unresolved) = crate::knife_anchors::collect(root);
+    let (entries, bad) = crate::knife_spec::entries(&knives);
+    if !unresolved.is_empty() || !bad.is_empty() {
+        for u in unresolved.iter().chain(&bad) {
+            eprintln!("UNRESOLVED {u}");
+        }
+        return Err("the knife list is the whole list or nothing".into());
+    }
+    let sources = o.get("source").cloned().unwrap_or_default();
+    // --subset: only the knives a script lists (a cut of a repo script, e.g. r44's 292 of
+    // r40-shell); each must be one of the repo's own, found by its name, never added
+    let mut subset: Option<BTreeSet<String>> = None;
+    for f in o.get("subset").map(Vec::as_slice).unwrap_or(&[]) {
+        let t = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+        let scan = crate::knife_anchors::scan_text(f, &crate::knife_anchors::lf(&t));
+        let (es, bad) = crate::knife_spec::entries(&scan.knives);
+        if !bad.is_empty() || !scan.unresolved.is_empty() {
+            return Err(format!(
+                "{f}: knives not read: {bad:?} {:?}",
+                scan.unresolved
+            ));
+        }
+        let known: BTreeSet<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+        if let Some(e) = es.iter().find(|e| !known.contains(e.name.as_str())) {
+            return Err(format!(
+                "{f}: knife {} ({}) is not a knife of the repo at this commit",
+                e.name, e.knife.at
+            ));
+        }
+        subset
+            .get_or_insert_with(BTreeSet::new)
+            .extend(es.into_iter().map(|e| e.name));
+    }
+    // --os: the systems this plan covers; a knife none of them runs is LEFT-OUT (counted)
+    let only_os: Option<Vec<String>> = o
+        .get("os")
+        .and_then(|v| v.first())
+        .map(|v| v.split(',').map(str::to_owned).collect());
+    let mut left_out: BTreeMap<String, usize> = BTreeMap::new();
+    let mut secs: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut red: BTreeMap<String, bool> = BTreeMap::new();
+    for r in read_jsonl(o.get("secs").map(Vec::as_slice).unwrap_or(&[]))? {
+        let (Some(k), Some(t)) = (r["knife"].as_str(), r["status"].as_str()) else {
+            continue;
+        };
+        if t == "BIT" {
+            if let Some(s) = r["total_secs"].as_f64() {
+                secs.entry(k.into()).or_default().push(s.ceil() as u64);
+            }
+        }
+        red.insert(k.into(), t != "BIT");
+    }
+    let mut items = Vec::new();
+    let mut fields = BTreeMap::new();
+    let mut os_cache: BTreeMap<String, String> = BTreeMap::new();
+    let mut not_covered = 0usize;
+    for e in &entries {
+        let script = script_of(&e.knife.at);
+        if script.starts_with(".github/") {
+            not_covered += 1;
+            continue;
+        }
+        if !sources.is_empty() && !sources.iter().any(|s| script.starts_with(s.as_str())) {
+            continue;
+        }
+        if subset.as_ref().is_some_and(|n| !n.contains(&e.name)) {
+            continue;
+        }
+        let os = match os_cache.get(&script) {
+            Some(os) => os.clone(),
+            None => {
+                let t = std::fs::read_to_string(&script).map_err(|e| format!("{script}: {e}"))?;
+                let os = script_os(&t).map_err(|e| format!("{script}: {e}"))?;
+                os_cache.insert(script.clone(), os.clone());
+                os
+            }
+        };
+        if let Some(only) = &only_os {
+            if !only.iter().any(|h| runs_on(&os, h)) {
+                *left_out.entry(os.clone()).or_default() += 1;
+                continue;
+            }
+        }
+        let s = secs
+            .get(&e.name)
+            .map(|v| crate::knife_shards::median(v))
+            .unwrap_or(DEFAULT_SECS);
+        items.push(Item {
+            name: e.name.clone(),
+            os: os.clone(),
+            secs: s,
+            red_last: red.get(&e.name).copied().unwrap_or(false),
+        });
+        fields.insert(
+            e.name.clone(),
+            serde_json::json!({"script": script, "at": e.knife.at, "os": os, "secs": s,
+                "file": e.call.file, "old": e.call.old, "new": e.call.new,
+                "expect_fail": e.call.expect_fail, "cmd": e.call.cmd}),
+        );
+    }
+    if items.is_empty() {
+        return Err("no knife selected".into());
+    }
+    let placed = assign(&items, &hosts)?;
+    let mut knives_v = serde_json::Map::new();
+    for (h, ks) in &placed {
+        for k in ks {
+            let mut f = fields.remove(k).expect("every placed knife has its fields");
+            f["host"] = serde_json::Value::from(h.clone());
+            knives_v.insert(k.clone(), f);
+        }
+    }
+    let plan = serde_json::json!({"v": 1, "commit": full.trim(),
+        "hosts": hosts.iter().map(|h| serde_json::json!({"name": h.name, "os": h.os})).collect::<Vec<_>>(),
+        "not_covered_workflow_knives": not_covered, "left_out_by_os": left_out,
+        "subset": o.get("subset").cloned().unwrap_or_default(), "knives": knives_v});
+    let text = serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())? + "\n";
+    std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
+    println!(
+        "PLAN {out} sha16={} knives={}",
+        &sha_hex(text.as_bytes())[..16],
+        items.len()
+    );
+    for (host, ks) in &placed {
+        let s: u64 = items
+            .iter()
+            .filter(|i| ks.contains(&i.name))
+            .map(|i| i.secs)
+            .sum();
+        println!("  {host}: {} knives, est {} min", ks.len(), s.div_ceil(60));
+    }
+    if not_covered > 0 {
+        println!("  NOT-COVERED {not_covered} workflow knives (they run in CI only)");
+    }
+    for (os, n) in &left_out {
+        println!("  LEFT-OUT os={os}: {n} knives (no host of --os runs them)");
+    }
+    Ok(0)
+}
+
+/// The plan as read back: commit, and the whole document.
+fn read_plan(path: &str) -> Result<(String, serde_json::Value), String> {
+    let t = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(&t).map_err(|e| format!("{path}: {e}"))?;
+    let commit = v["commit"]
+        .as_str()
+        .filter(|c| c.len() == 40 && c.chars().all(|x| x.is_ascii_hexdigit()))
+        .ok_or(format!("{path}: no full commit"))?
+        .to_owned();
+    if !v["knives"].is_object() {
+        return Err(format!("{path}: no knives"));
+    }
+    Ok((commit, v))
+}
+
+fn cmd_run(args: &[String]) -> Result<u8, String> {
+    let (o, _) = opts(args)?;
+    let plan_path = one(&o, "plan")?;
+    let (commit, plan) = read_plan(plan_path)?;
+    let host = one(&o, "host")?;
+    let repo = PathBuf::from(one(&o, "repo")?);
+    let ledger = PathBuf::from(one(&o, "ledger")?);
+    let run_id = o
+        .get("run-id")
+        .and_then(|v| v.first())
+        .cloned()
+        .unwrap_or_else(|| format!("{host}-{}", std::process::id()));
+    git(&repo, &["cat-file", "-e", &format!("{commit}^{{commit}}")])?;
+    if ledger.exists() {
+        return Err(format!(
+            "{}: already there (a ledger is one run's)",
+            ledger.display()
+        ));
+    }
+    let mine: Vec<(String, serde_json::Value)> = plan["knives"]
+        .as_object()
+        .expect("checked")
+        .iter()
+        .filter(|(_, v)| v["host"].as_str() == Some(host))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if mine.is_empty() {
+        return Err(format!("no knife of the plan is for host {host}"));
+    }
+    let knives: Vec<aib_knife::spec::Knife> = mine
+        .iter()
+        .map(|(k, v)| aib_knife::spec::Knife {
+            name: k.clone(),
+            file: v["file"].as_str().unwrap_or("").into(),
+            old: v["old"].as_str().unwrap_or("").into(),
+            new: v["new"].as_str().unwrap_or("").into(),
+            expect_fail: v["expect_fail"].as_str().unwrap_or("").into(),
+            cmd: v["cmd"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            timeout_s: aib_knife::spec::DEFAULT_TIMEOUT_S,
+        })
+        .collect();
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    println!(
+        "KNIFE-FLEET run host={host} commit={commit} knives={} cache=off run_id={run_id}",
+        knives.len()
+    );
+    // agy's resume ledger: one row per knife; the baseline once per command; fail-first.
+    // The tree cache is off in this commit whatever the environment says (afb95: cache later).
+    let cfg = aib_knife::resume::ResumeConfig {
+        tree_cache_on: false,
+        baseline_once_on: true,
+        fail_first_on: true,
+        ledger_path: Some(ledger.clone()),
+        baseline_cache_path: None,
+        progress_path: ledger.parent().map(|d| d.join("latest-progress.json")),
+        run_id: Some(run_id.clone()),
+        shard_total: None,
+        ttl_secs: 14 * 24 * 3600,
+    };
+    let sum = aib_knife::runner::run_knives_with_config(
+        &repo,
+        &aib_knife::runner::Source::Commit(commit.clone()),
+        knives,
+        true,
+        1,
+        0,
+        &format!("fleet:{host}"),
+        cfg,
+    )?;
+    let ledger_s = ledger.display().to_string();
+    let written: BTreeSet<String> = if ledger.exists() {
+        read_jsonl(std::slice::from_ref(&ledger_s))?
+            .iter()
+            .filter_map(|r| r["knife"].as_str().map(str::to_owned))
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
+    let names: Vec<String> = mine.iter().map(|(k, _)| k.clone()).collect();
+    let missing = fill_missing(&names, &written);
+    if !missing.is_empty() {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&ledger)
+            .map_err(|e| format!("{ledger_s}: {e}"))?;
+        for k in &missing {
+            let row = serde_json::json!({"knife": k, "status": "NOT-RUN",
+                "why": "no ledger row from the runner: baseline red, anchor not once, unsafe path or a program not there (the run log says which)",
+                "total_secs": 0, "baseline_secs": 0, "mutate_secs": 0});
+            writeln!(f, "{row}").map_err(|e| format!("{ledger_s}: {e}"))?;
+        }
+    }
+    let ended = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let meta = serde_json::json!({"host": host, "os": std::env::consts::OS, "commit": commit,
+        "plan_sha256": sha_hex(&std::fs::read(plan_path).map_err(|e| format!("{plan_path}: {e}"))?),
+        "run_id": run_id, "started": started, "ended": ended, "cache": "off",
+        "knives": names.len(), "runner_bit": sum.bit, "runner_survived": sum.survived,
+        "runner_not_fallen": sum.not_fallen, "runner_not_run": sum.not_run});
+    let meta_path = format!("{ledger_s}.meta.json");
+    std::fs::write(&meta_path, meta.to_string() + "\n").map_err(|e| format!("{meta_path}: {e}"))?;
+    println!(
+        "LEDGER {ledger_s} knives={} bit={} no_row={} meta={meta_path}",
+        names.len(),
+        sum.bit,
+        missing.len()
+    );
+    Ok(u8::from(sum.bit != names.len()))
+}
+
+fn cmd_merge(args: &[String]) -> Result<u8, String> {
+    let (o, ledgers) = opts(args)?;
+    let plan_path = one(&o, "plan")?;
+    let (commit, plan) = read_plan(plan_path)?;
+    let out = one(&o, "out")?;
+    if ledgers.is_empty() {
+        return Err("no ledger given".into());
+    }
+    let plan_sha = sha_hex(&std::fs::read(plan_path).map_err(|e| format!("{plan_path}: {e}"))?);
+    let mut problems = Vec::new();
+    // the ledgers and their meta are the ones the sums name (afb95: PLAN / ledgers / SHA256SUMS)
+    if let Some(sums) = o.get("sums").and_then(|v| v.first()) {
+        let t = std::fs::read_to_string(sums).map_err(|e| format!("{sums}: {e}"))?;
+        let listed: BTreeMap<String, String> = t
+            .lines()
+            .filter_map(|l| l.split_once("  "))
+            .map(|(h, f)| {
+                (
+                    f.trim().rsplit('/').next().unwrap_or("").to_owned(),
+                    h.to_owned(),
+                )
+            })
+            .collect();
+        for f in ledgers
+            .iter()
+            .flat_map(|l| [l.clone(), format!("{l}.meta.json")])
+        {
+            let base = f.rsplit('/').next().unwrap_or(&f).to_owned();
+            let got = sha_hex(&std::fs::read(&f).map_err(|e| format!("{f}: {e}"))?);
+            match listed.get(&base) {
+                Some(w) if *w == got => {}
+                Some(_) => problems.push(format!("SUM-MISMATCH {base}")),
+                None => problems.push(format!("SUM-MISSING {base}")),
+            }
+        }
+    }
+    let mut rows: Vec<(String, serde_json::Value)> = Vec::new();
+    let mut hosts_meta: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+    for l in &ledgers {
+        let m: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(format!("{l}.meta.json"))
+                .map_err(|e| format!("{l}.meta.json: {e}"))?,
+        )
+        .map_err(|e| format!("{l}.meta.json: {e}"))?;
+        let host = m["host"]
+            .as_str()
+            .ok_or(format!("{l}.meta.json: no host"))?;
+        if m["commit"].as_str() != Some(commit.as_str()) {
+            problems.push(format!("OTHER-COMMIT {l}: {}", m["commit"]));
+        }
+        if m["plan_sha256"].as_str() != Some(plan_sha.as_str()) {
+            problems.push(format!("OTHER-PLAN {l}"));
+        }
+        if hosts_meta.insert(host.to_owned(), m.clone()).is_some() {
+            problems.push(format!("HOST-TWICE {host}"));
+        }
+        for r in read_jsonl(std::slice::from_ref(l))? {
+            rows.push((host.to_owned(), r));
+        }
+    }
+    let mut placed: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (k, v) in plan["knives"].as_object().expect("checked") {
+        placed
+            .entry(v["host"].as_str().unwrap_or("").to_owned())
+            .or_default()
+            .push(k.clone());
+    }
+    let pairs: Vec<(String, String)> = rows
+        .iter()
+        .map(|(h, r)| (h.clone(), r["knife"].as_str().unwrap_or("").to_owned()))
+        .collect();
+    problems.extend(merge_check(&placed, &pairs));
+    let count = |t: &str| rows.iter().filter(|(_, r)| r["status"] == t).count();
+    let others = rows.len() - count("BIT");
+    // #20: every row is counted under one of the engine's five words, or named; the words add up
+    let statuses: Vec<&str> = rows
+        .iter()
+        .map(|(_, r)| r["status"].as_str().unwrap_or(""))
+        .collect();
+    let unknown = unknown_statuses(&statuses);
+    for (i, st) in &unknown {
+        let (h, r) = &rows[*i];
+        problems.push(format!(
+            "STATUS-UNKNOWN {} {st:?} on {h}",
+            r["knife"].as_str().unwrap_or("")
+        ));
+    }
+    let left_out: u64 = plan["left_out_by_os"].as_object().map_or(0, |m| {
+        m.values().filter_map(serde_json::Value::as_u64).sum()
+    });
+    let mut text = format!(
+        "KNIFE-FLEET on (cache=off) plan={} commit={commit}\nCOUNT total={} RAN={} CACHED=0 BIT={} SURVIVED={} NOT-FALLEN={} TIMEOUT={} NOT-RUN={} OTHER={} left_out={left_out}\nHOSTS",
+        &plan_sha[..16],
+        rows.len(),
+        rows.len(),
+        count("BIT"),
+        count("SURVIVED"),
+        count("NOT-FALLEN"),
+        count("TIMEOUT"),
+        count("NOT-RUN"),
+        unknown.len(),
+    );
+    for (h, m) in &hosts_meta {
+        let mins = (m["ended"].as_u64().unwrap_or(0))
+            .saturating_sub(m["started"].as_u64().unwrap_or(0))
+            .div_ceil(60);
+        let n = rows.iter().filter(|(rh, _)| rh == h).count();
+        text.push_str(&format!(" {h}={n}/{mins}min"));
+    }
+    text.push('\n');
+    for h in hosts_meta.keys() {
+        let ks: Vec<&str> = rows
+            .iter()
+            .filter(|(rh, _)| rh == h)
+            .filter_map(|(_, r)| r["knife"].as_str())
+            .collect();
+        text.push_str(&format!("RAN-ON {h}: {}\n", ks.join(" ")));
+    }
+    for p in &problems {
+        text.push_str(&format!("PROBLEM {p}\n"));
+    }
+    for (h, r) in &rows {
+        if r["status"] != "BIT" {
+            let k = r["knife"].as_str().unwrap_or("");
+            let at = plan["knives"][k]["at"].as_str().unwrap_or("");
+            text.push_str(&format!(
+                "NOT-BITTEN {k} {} on {h} ({at})\n",
+                r["status"].as_str().unwrap_or("")
+            ));
+        }
+    }
+    std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
+    print!("{text}");
+    Ok(u8::from(!problems.is_empty() || others > 0))
+}
+
+/// The status words the engine writes in a ledger row (runner: BIT / SURVIVED / NOT-FALLEN /
+/// TIMEOUT / NOT-RUN).
+pub const STATUSES: [&str; 5] = ["BIT", "SURVIVED", "NOT-FALLEN", "TIMEOUT", "NOT-RUN"];
+
+/// Every row whose status is none of [`STATUSES`], by its index (#20: 37 BIT + 1 NOT-RUN of 39
+/// rows, and the 39th was in no count).
+pub fn unknown_statuses<'a>(statuses: &[&'a str]) -> Vec<(usize, &'a str)> {
+    statuses
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !STATUSES.contains(s))
+        .map(|(i, s)| (i, *s))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_row_is_in_one_count_or_named() {
+        let rows = ["BIT", "NOT-RUN", "BITX", "TIMEOUT", "", "SURVIVED", "NOT-FALLEN"];
+        let u = unknown_statuses(&rows);
+        assert_eq!(u, vec![(2, "BITX"), (4, "")], "reason: unknown_missed");
+        let known = rows.len() - u.len();
+        let counted: usize = STATUSES
+            .iter()
+            .map(|t| rows.iter().filter(|r| *r == t).count())
+            .sum();
+        assert_eq!(counted, known, "reason: counts_do_not_add_up");
+    }
+
+    fn h(n: &str, os: &str) -> Host {
+        Host {
+            name: n.into(),
+            os: os.into(),
+        }
+    }
+    fn it(n: &str, os: &str, secs: u64, red: bool) -> Item {
+        Item {
+            name: n.into(),
+            os: os.into(),
+            secs,
+            red_last: red,
+        }
+    }
+
+    #[test]
+    fn every_knife_goes_to_one_host_of_its_os() {
+        let hosts = [h("mini", "macos"), h("lin", "linux"), h("win", "windows")];
+        let items = [
+            it("m1", "macos", 90, false),
+            it("u1", "unix", 80, false),
+            it("u2", "unix", 70, false),
+            it("w1", "windows", 60, false),
+            it("a1", "any", 50, false),
+        ];
+        let p = assign(&items, &hosts).unwrap();
+        assert!(
+            p["mini"].contains(&"m1".to_string()),
+            "reason: macos_off_mac {p:?}"
+        );
+        assert!(p["win"].contains(&"w1".to_string()));
+        assert!(!p["lin"].contains(&"m1".to_string()) && !p["win"].contains(&"m1".to_string()));
+        assert!(
+            !p["win"].iter().any(|k| k.starts_with('u')),
+            "reason: unix_on_windows"
+        );
+        let all: Vec<&String> = p.values().flatten().collect();
+        assert_eq!(all.len(), 5, "reason: not_exactly_once {p:?}");
+        let set: BTreeSet<&String> = all.iter().copied().collect();
+        assert_eq!(set.len(), 5);
+    }
+
+    #[test]
+    fn a_knife_no_host_may_run_is_refused_never_dropped() {
+        let e = assign(&[it("m1", "macos", 1, false)], &[h("lin", "linux")]).unwrap_err();
+        assert!(e.contains("m1"), "{e}");
+        assert!(assign(&[it("x", "beos", 1, false)], &[h("mini", "macos")]).is_err());
+        assert!(assign(&[it("x", "any", 1, false)], &[]).is_err());
+        assert!(assign(
+            &[it("x", "any", 1, false)],
+            &[h("a", "macos"), h("a", "linux")]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn red_last_goes_first_then_heaviest_to_the_lightest_host() {
+        let hosts = [h("a", "macos"), h("b", "macos")];
+        let items = [
+            it("big", "macos", 100, false),
+            it("red", "macos", 1, true),
+            it("mid", "macos", 60, false),
+            it("small", "macos", 50, false),
+        ];
+        let p = assign(&items, &hosts).unwrap();
+        // red (1s) to a; big (100) to b; mid (60) to a (1 < 100); small (50) to a (61 < 100)
+        assert_eq!(p["a"], vec!["red", "mid", "small"], "{p:?}");
+        assert_eq!(p["b"], vec!["big"]);
+    }
+
+    #[test]
+    fn merge_finds_missing_twice_unplanned_and_wrong_host() {
+        let mut plan = BTreeMap::new();
+        plan.insert("a".to_string(), vec!["k1".to_string(), "k2".to_string()]);
+        plan.insert("b".to_string(), vec!["k3".to_string()]);
+        let r = |h: &str, k: &str| (h.to_string(), k.to_string());
+        assert!(merge_check(&plan, &[r("a", "k1"), r("a", "k2"), r("b", "k3")]).is_empty());
+        let bad = merge_check(
+            &plan,
+            &[r("a", "k1"), r("a", "k1"), r("a", "k3"), r("b", "k9")],
+        );
+        let text = bad.join(" | ");
+        for w in ["TWICE k1", "WRONG-HOST k3", "NOT-PLANNED k9", "MISSING k2"] {
+            assert!(text.contains(w), "reason: {w} not_found in {text}");
+        }
+    }
+
+    #[test]
+    fn a_planned_knife_without_a_row_gets_one() {
+        let mine = vec!["k1".to_string(), "k2".to_string(), "k3".to_string()];
+        let written: BTreeSet<String> = ["k2".to_string()].into_iter().collect();
+        assert_eq!(fill_missing(&mine, &written), vec!["k1", "k3"]);
+        let all: BTreeSet<String> = mine.iter().cloned().collect();
+        assert!(fill_missing(&mine, &all).is_empty());
+    }
+
+    #[test]
+    fn script_of_takes_the_line_off_only() {
+        assert_eq!(script_of("crates/a/knives/k.sh:12"), "crates/a/knives/k.sh");
+        assert_eq!(script_of("crates/a/knives/k.sh"), "crates/a/knives/k.sh");
+    }
+
+    #[test]
+    fn a_windows_job_script_is_windows() {
+        assert_eq!(
+            script_os("#!/bin/bash\n# aib-knives: job=rust-windows\n").unwrap(),
+            "windows"
+        );
+        assert_eq!(
+            script_os("#!/bin/bash\n# aib-knives: os=unix\n").unwrap(),
+            "unix"
+        );
+    }
+}
