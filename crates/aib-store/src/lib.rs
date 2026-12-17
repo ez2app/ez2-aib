@@ -42,7 +42,7 @@ pub use migrate::{Migration, MIGRATIONS};
 pub use nav_folders::{Exists, NavChange, NavFolder, NavItem, NavTree, NavWrite, Place};
 pub use perm_templates::{PermTemplate, PermTemplateLog, TplWrite};
 pub use registry_archive::{ArchivedItem, MergeBatch, MergeStep, SeatNext};
-pub use seat_meta::{ResumeFill, SeatMeta};
+pub use seat_meta::{BrandRow, ResumeFill, SeatMeta};
 pub use seat_perm::{PermState, PermWrite, SeatPerm, SeatPermLog, SEAT_PERM_LOG_MAX};
 pub use seats::{IdemKey, Seat, SeatArchive, SeatCreate, ARCHIVED};
 pub use sessions::{seat_sessions_running_at, SessionRow, ENDED_BY_RESTART};

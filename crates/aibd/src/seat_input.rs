@@ -238,6 +238,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::default_model::KIND,
     crate::seat_model::KIND,
     crate::seat_clear::KIND,
+    crate::seat_brand::KIND,
     crate::seat_next_send::KIND,
     crate::seat_next_send::LIMIT_SET,
     crate::seat_next_send::LIMIT_STATUS,
@@ -2569,6 +2570,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::seat_model::KIND) => return crate::seat_model::act(st, page, body).await,
         // 1a93b DESIGN-seat-clear r1: stop the seat and open it on a new conversation that reads its handoff
         Some(crate::seat_clear::KIND) => return crate::seat_clear::act(st, page, body).await,
+        // r43 (b58db q_69a55fc2, 18992 DESIGN-seat-brand-set r1): the seat on another AI brand
+        Some(crate::seat_brand::KIND) => return crate::seat_brand::act(st, page, body).await,
         // 5b560 12-08 浮動訊息: the notice card sends a seat's own next step back to it after 15 s
         Some(crate::seat_next_send::KIND) => return crate::seat_next_send::act(st, page, body).await,
         // Andy 12-08 16:5x: the whole machine's next_auto_limit, from the built-in page in this

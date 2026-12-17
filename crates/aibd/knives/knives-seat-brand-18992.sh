@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# r43 seat_brand_set (18992 DESIGN-seat-brand-set r1; afb95 REVIEW r0 M1 M2 L1 L2 L4): a seat
+# moved to another AI brand. Each rule, broken, turns its own test red. Run from the repo root.
+set -eo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+bs() { python3 -I scripts/knife.py crates/aibd/src/seat_brand.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "seat_brand::tests::$3"; }
+# BS1 the brand is written over a row that is not the one read (afb95 L4: back only to from)
+python3 -I scripts/knife.py crates/aib-store/src/seat_meta.rs \
+  '                 AND model_pinned = ?9 AND resume_id IS ?10",' \
+  '                 AND model_pinned = ?9 AND (resume_id IS ?10 OR 1)",' \
+  --expect-fail a_brand_is_set_only_from_the_row_read_and_goes_back_only_to_it \
+  -- cargo test -p aib-store --locked --test seat_meta a_brand_is_set_only_from_the_row_read_and_goes_back_only_to_it
+# BS2 the same brand is switched again
+bs '    if from == to {' '    if from == to && from.is_empty() {' \
+   a_brand_that_cannot_take_the_seat_is_refused_before_anything
+# BS3 a mode the new brand does not run is let by
+bs '    if !aib_seatopen::pipe_modes(to).contains(&mode) {' \
+   '    if !aib_seatopen::pipe_modes(to).contains(&mode) && mode.is_empty() {' \
+   a_brand_that_cannot_take_the_seat_is_refused_before_anything
+# BS4 a brand not logged in here is let by
+bs '    if !logged_in {' '    if !logged_in && from.is_empty() {' \
+   a_brand_that_cannot_take_the_seat_is_refused_before_anything
+# BS5 the switch runs with the ticket not checked
+bs '    if !crate::owner_ok::approved_for(ticket, &the_ask) {' \
+   '    if !crate::owner_ok::approved_for(ticket, &the_ask) && ticket.is_empty() {' \
+   the_steps_run_in_order_and_a_failed_start_stops_first
+# BS6 another field (a mode) is taken
+bs '    if o.keys().any(|k| !FIELDS.contains(&k.as_str())) {' \
+   '    if o.keys().any(|k| !FIELDS.contains(&k.as_str())) && false {' \
+   only_the_brand_fields_are_taken
+# BS7 the summary grows past its cap
+bs '    if s.len() > SUMMARY_MAX {' '    if s.len() > SUMMARY_MAX * 4 {' \
+   the_summary_is_data_under_aibds_words_and_stays_small
+# BS8 the operation is not wired: every ask answers owner_check_unavailable
+python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs \
+  '    crate::seat_brand::OP,' '    // crate::seat_brand::OP,' \
+  --expect-fail every_operation_constant_is_wired \
+  -- cargo test -p aibd --locked --lib owner_ok::tests::every_operation_constant_is_wired
+# BS9 (afb95 M1) an item the seat has off that the new brand cannot hold back is given back
+bs '        && item == "brain"' '        && (item == "brain" || !item.is_empty())' \
+   a_switch_never_gives_back_an_item_the_seat_has_off
+# BS10 (afb95 M2) a failed start goes back to the old brand with the new one not stopped
+bs '    if !new_stopped {' '    if !new_stopped && false {' \
+   the_steps_run_in_order_and_a_failed_start_stops_first
+# BS11 (afb95 L1) the ask's from is not the row read
+bs '            "from": {"brand": meta.provider, "model": meta.model},' \
+   '            "from": {"brand": to.provider, "model": meta.model},' \
+   the_ask_is_bound_to_the_row_read_and_its_mode
+# BS12 (afb95 L1) the mode is not in the ask
+bs '            "mode": mode,' '            "mode": mode.get(..0),' \
+   the_ask_is_bound_to_the_row_read_and_its_mode
+# BS13 (afb95 L2) a window too long is cut instead of refused
+bs '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX && crate::owner_ok::object_shown(&s) == s)' \
+   '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX * 2 && crate::owner_ok::object_shown(&s) == s)' \
+   the_window_says_the_switch_whole_or_not_at_all
