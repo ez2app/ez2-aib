@@ -15802,6 +15802,14 @@ lateChecks.push((async () => {
   ok(rd.includes("sc.src = 'r40-src.js';") && sh.includes("${window.r40src?window.r40src.tag(o.code):''}</span>`;") && gp.includes("bm(id)+((window.parent.r40src&&window.parent.r40src.tag(id))||'')}</span>`;")
     && cd.includes("for (const k of ['click', 'dblclick', 'pointerdown', 'mousedown']) addEventListener(k, srcClick, true);") && rd.includes("'seat.src': { why: 'not_wired'"), 'reason: r40_src_hooked');
 })());
+// Andy 12-17「右下框線上的主機一會兒出現、一會兒消失」:對話框重畫把主機列拿掉 ⇒ MutationObserver 同一輪放回(不等 2 秒計時器 / 下一筆資料)
+{ const sl = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-slots.js'), 'utf8');
+  const line = sl.split('\n').find((x) => x.includes('new MutationObserver(() => { if (HB.root &&')) || '';
+  let cb = null, obs = null; const de = { tag: 'html' }, HB = { root: { hidden: false, isConnected: true }, n: 0, place() { this.n++; this.root.isConnected = true; } };
+  const box = { HB, document: { documentElement: de }, MutationObserver: function (f) { cb = f; this.observe = (t, o) => { obs = [t, o]; }; } };
+  vm.createContext(box); vm.runInContext(line, box);
+  const r = []; if (!cb) cb = () => {}; cb(); r.push(HB.n); HB.root.isConnected = false; cb(); r.push(HB.n, HB.root.isConnected); HB.root.isConnected = false; HB.root.hidden = true; cb(); r.push(HB.n); HB.root = null; cb(); r.push(HB.n);
+  ok(line && obs && obs[0] === de && obs[1].childList === true && obs[1].subtree === true && JSON.stringify(r) === '[0,1,true,1,1]', 'reason: r42_hostbar_back_same_tick ' + JSON.stringify([r, obs && obs[1]])); }
 // r40 主機列(r40-slots.js 外框插槽 + ctx、widgets/aib-host/ 外掛;b58db 12-15;外掛規格 v1 r2 §2 §3.1 §8,9ad07 SPEC-host-plugin-seat-source B)
 lateChecks.push((async () => {
   const W = path.join(__dirname, '../dist/r40/widgets'), sl = fs.readFileSync(path.join(W, 'r40-slots.js'), 'utf8'), ah = fs.readFileSync(path.join(W, 'aib-host/aib-host.js'), 'utf8');
