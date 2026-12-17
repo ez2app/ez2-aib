@@ -15539,6 +15539,19 @@ lateChecks.push((async () => {
       && wj.includes("new Intl.DateTimeFormat(L, { weekday: 'short' }).format(d)") && !wj.includes("Intl.DateTimeFormat('zh-TW'") && wj.includes("lang: pgLang(), onClose: calClose,")
       && wj.includes("lo.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });") && wj.includes('if (lo) lo.disconnect(); };'), 'reason: r42_i18n_copy_and_date ' + JSON.stringify(got));
   }
+  // r42 左欄席在排隊寫「排隊中」(aeb5c 提、9ad07 派;b58db 12-17):aibd /now 把沒在跑的都算 idle,排隊只有 ws.js 的 queuedOf 知道;
+  //   ws.js 掛 window.__seatQueued(五碼),外框 sst(r40-split S35e)先問它;舊 ws.js 沒這個就照舊(?.)
+  {
+    const wsj = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), sp = fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8');
+    const line = (wsj.split('\n').find((l) => l.includes('window.__seatQueued = (c) =>')) || '').trim();
+    const W = {}, S = { seats: [{ seat_id: 'seat_aaaaa111', queue: { position: 2, limit: 12 } }, { seat_id: 'seat_bbbbb222', queue: null }, { seat_id: 'seat_ccccc333', queue: { position: 1, limit: 12 }, origin: 'legacy' }] };
+    const isLegacy = (x) => !!x && (x.origin === 'legacy' || x.legacy === true), queuedOf = (x) => (x && x.queue && typeof x.queue === 'object' ? { pos: x.queue.position } : null);
+    if (line) new Function('window', 'S', 'isLegacy', 'queuedOf', line)(W, S, isLegacy, queuedOf);
+    const q = W.__seatQueued ? ['aaaaa', 'bbbbb', 'ccccc', 'zzzzz', ''].map((c) => W.__seatQueued(c)) : null;
+    const sst = (sh.split('\n').find((l) => l.startsWith('const sst=o=>{')) || '');
+    ok(JSON.stringify(q) === '[true,false,false,false,false]' && sst.includes("if(o.st!=='ok')return['load','開啟中…'];if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];") && sp.includes("'S35e');")
+      && t('排隊中') === 'Queued' && mk('ja').X.t('排隊中') === '順番待ち', 'reason: r42_left_queued ' + JSON.stringify([q, line.slice(0, 80)]));
+  }
 }
 // r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;
 //   有給就照它(ISO 或 unix 秒,最多 15 分);讀得到單的狀態時,倒數到 0 還在等就等 aibd 說到期(finger_expired);讀不到就到倒數為止(finger_timeout)

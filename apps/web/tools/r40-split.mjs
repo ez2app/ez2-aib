@@ -249,6 +249,9 @@ js = once(js, "function lbOpen(k){if(LBC===k){lbClose();return}LBC=k;", "functio
 //   看得到左欄、位置算好之後：開著哪一格(LBC)就把 up 加回去，面板回到原處(收成小圖示時照 S35c 收起)
 //   回到對話時左欄是 draw() 重畫的新 .who,S35b 的 ResizeObserver 還盯著舊的 ⇒ #app 換內容(childList,不看子樹)時，開著面板又沒 up 才排一次 lbQ(下一格 lbPlace;不是輪詢)
 js = once(js, "height:Math.max(0,h)+'px'})}", "height:Math.max(0,h)+'px'});if(LBC)p.classList.add('up')}", 'S35d');
+// S35e(b58db 12-17,aeb5c 提、9ad07 派):席在排隊(aibd 滿了,seats 的 queue 或場次 pending 在排)時左欄寫「排隊中」,不寫「閒置中」:
+//   aibd 的 /now 把沒在跑的都算 idle 間,排隊只有 ws.js 知道(queuedOf),它在對話框那一框掛 __seatQueued(五碼)給外框問;舊 ws.js 沒有就照舊
+js = once(js, "if(o.st!=='ok')return['load','開啟中…'];", "if(o.st!=='ok')return['load','開啟中…'];if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];", 'S35e');
 js = once(js, "lbInert=v=>{const p=$('#lbp');if(p)p.inert=v};", "lbInert=v=>{const p=$('#lbp');if(p)p.inert=v};\n{const a=document.getElementById('app');if(a&&typeof MutationObserver==='function')new MutationObserver(()=>{if(LBC&&!$('#lbp')?.classList.contains('up'))lbQ()}).observe(a,{childList:true})}", 'S35d2');
 js = once(js, "addEventListener('resize',lbPlace);", "addEventListener('resize',lbPlace);document.addEventListener('scroll',lbQ,{capture:true,passive:true});", 'S35b2');
 js = once(js, "closePick();close();draw();$('#app').inert=$('#chat').inert=true;", "closePick();close();lbClose(false);lbFullX();fxShut();draw();$('#app').inert=$('#chat').inert=true;lbInert(true);", 'S35a');
