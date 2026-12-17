@@ -28,13 +28,15 @@ pub const LIST: &str = "ghost_list";
 
 /// One process in the snapshot. Only the bare program name goes anywhere near the page
 /// (afb95 decision 2: no command line, no full path, no environment).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Proc {
     pub pid: u32,
     pub parent: u32,
     pub name: String,
     pub rss: u64,
     pub start: u64,
+    /// the account it runs as; `None` when not read
+    pub user: Option<sysinfo::Uid>,
 }
 
 /// Every process now with its memory and start; `None` = not read. Blocking: call it from
@@ -45,7 +47,9 @@ pub fn procs_now() -> Option<Vec<Proc>> {
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
-        ProcessRefreshKind::nothing().with_memory(),
+        ProcessRefreshKind::nothing()
+            .with_memory()
+            .with_user(sysinfo::UpdateKind::OnlyIfNotSet),
     );
     let out: Vec<Proc> = sys
         .processes()
@@ -56,6 +60,7 @@ pub fn procs_now() -> Option<Vec<Proc>> {
             name: p.name().to_string_lossy().into_owned(),
             rss: p.memory(),
             start: p.start_time(),
+            user: p.user_id().cloned(),
         })
         .collect();
     (!out.is_empty()).then_some(out)
@@ -81,6 +86,67 @@ pub fn tree_rss(root: u32, procs: &[Proc]) -> u64 {
         );
     }
     sum
+}
+
+/// The AI programs a person may start outside AIB, by their bare program name (afb95
+/// decision 2: a hint only, the name can be anything).
+pub fn outside_kind(name: &str) -> Option<&'static str> {
+    let n = name.to_ascii_lowercase();
+    let n = n.strip_suffix(".exe").unwrap_or(&n);
+    ["claude", "codex", "grok", "copilot", "agy"]
+        .into_iter()
+        .find(|k| *k == n)
+}
+
+/// Whether `pid` is `root` or under it (parents followed at most 64 steps).
+pub fn under(pid: u32, root: u32, procs: &[Proc]) -> bool {
+    let mut at = pid;
+    for _ in 0..64 {
+        if at == root {
+            return true;
+        }
+        match procs.iter().find(|p| p.pid == at) {
+            Some(p) if p.parent != 0 && p.parent != at => at = p.parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The AI programs of this account that aibd did not start (not under aibd's own process):
+/// the kind, pid, start, memory and the bare program name; never a command line, a path, the
+/// environment or open files (afb95 decision 2). Where it runs (terminal, folder) is not read:
+/// null, the page says 量不到.
+pub fn outside(procs: &[Proc], aibd: u32, muted: &[String]) -> (Vec<Value>, usize) {
+    let me = procs
+        .iter()
+        .find(|p| p.pid == aibd)
+        .and_then(|p| p.user.clone());
+    let mut rows = Vec::new();
+    let mut quiet = 0;
+    for p in procs {
+        let Some(kind) = outside_kind(&p.name) else {
+            continue;
+        };
+        let same_user = me.is_some() && p.user == me;
+        if !same_user || under(p.pid, aibd, procs) {
+            continue;
+        }
+        if muted.iter().any(|m| m.eq_ignore_ascii_case(&p.name)) {
+            quiet += 1;
+            continue;
+        }
+        rows.push(json!({
+            "kind": kind,
+            "pid": p.pid,
+            "started_at": (p.start > 0).then(|| crate::install::rfc3339(p.start)),
+            "rss": p.rss,
+            "term": Value::Null,
+            "exe": p.name,
+            "cwd_tail": Value::Null,
+        }));
+    }
+    (rows, quiet)
 }
 
 /// What the seat's status line says.
@@ -229,7 +295,7 @@ pub async fn list(st: &AppState, counts_only: bool, lim: Limits) -> Value {
     let started = crate::api::process_started_at().unwrap_or(0);
     let mut grace_until: Option<i64> = None;
     let mut out = Vec::new();
-    let mut muted_n = 0u32;
+    let mut muted_n = 0usize;
     for m in &metas {
         // host and site seats are the person's own doors; not listed
         if matches!(m.mode.as_deref(), Some("host" | "site")) {
@@ -297,11 +363,24 @@ pub async fn list(st: &AppState, counts_only: bool, lim: Limits) -> Value {
         )
         .collect();
     let shown: Vec<&Row<'_>> = rows.iter().filter(|r| !r.muted).collect();
+    let muted_exe: Vec<String> = prefs
+        .get("outside")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let (outside_v, outside_muted) = procs.as_deref().map_or((Vec::new(), 0), |p| {
+        outside(p, std::process::id(), &muted_exe)
+    });
     let counts = json!({
         "seats": shown.len(),
-        "outside": Value::Null,
+        "outside": procs.as_ref().map(|_| outside_v.len()),
         "left": Value::Null,
-        "muted": muted_n,
+        "muted": muted_n + outside_muted,
     });
     let at = crate::sessions::now_rfc3339();
     if counts_only {
@@ -319,7 +398,7 @@ pub async fn list(st: &AppState, counts_only: bool, lim: Limits) -> Value {
         "grace": grace,
         "limits": {"stuck_min": lim.stuck_min, "wake_min": lim.wake_min, "idle_min": lim.idle_min},
         "seats": seats_v,
-        "outside": [],
+        "outside": outside_v,
         "left": [],
         "rest_all": ghost::rest_all(&rows),
         "counts": counts,
@@ -341,7 +420,73 @@ mod tests {
             name: "x".into(),
             rss,
             start: 0,
+            user: None,
         }
+    }
+
+    fn named(pid: u32, parent: u32, name: &str, user: Option<sysinfo::Uid>) -> Proc {
+        Proc {
+            name: name.into(),
+            user,
+            ..p(pid, parent, 1)
+        }
+    }
+
+    #[test]
+    fn outside_lists_this_accounts_ai_programs_not_under_aibd_and_only_their_bare_names() {
+        let me = procs_now()
+            .and_then(|ps| ps.into_iter().find(|x| x.pid == std::process::id()))
+            .and_then(|x| x.user);
+        let Some(me) = me else {
+            // a platform where the account is not read lists nothing; nothing to check here
+            return;
+        };
+        let procs = [
+            named(100, 1, "aibd", Some(me.clone())),
+            named(101, 100, "claude", Some(me.clone())),
+            named(200, 1, "claude", Some(me.clone())),
+            named(201, 1, "Codex.exe", Some(me.clone())),
+            named(202, 1, "vim", Some(me.clone())),
+            named(203, 1, "grok", None),
+        ];
+        let (rows, quiet) = outside(&procs, 100, &[]);
+        let pids: Vec<u64> = rows.iter().filter_map(|r| r["pid"].as_u64()).collect();
+        assert_eq!(pids, vec![200, 201], "reason: outside_list {rows:?}");
+        assert_eq!(rows[1]["kind"], "codex", "reason: exe_suffix_case");
+        assert_eq!(quiet, 0);
+        let keys: Vec<&String> = rows[0].as_object().unwrap().keys().collect();
+        for k in keys {
+            assert!(
+                [
+                    "kind",
+                    "pid",
+                    "started_at",
+                    "rss",
+                    "term",
+                    "exe",
+                    "cwd_tail"
+                ]
+                .contains(&k.as_str()),
+                "reason: field_leaks {k}"
+            );
+        }
+        let (rows, quiet) = outside(&procs, 100, &["claude".into()]);
+        assert_eq!(rows.len(), 1, "reason: mute_ignored");
+        assert_eq!(quiet, 1);
+    }
+
+    #[test]
+    fn under_follows_parents_and_stops_on_a_loop() {
+        let procs = [
+            p(10, 1, 0),
+            p(11, 10, 0),
+            p(12, 11, 0),
+            p(30, 31, 0),
+            p(31, 30, 0),
+        ];
+        assert!(under(12, 10, &procs), "reason: grandchild_not_under");
+        assert!(!under(10, 11, &procs), "reason: parent_under_child");
+        assert!(!under(30, 99, &procs), "reason: loop_under");
     }
 
     #[test]
