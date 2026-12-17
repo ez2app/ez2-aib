@@ -153,13 +153,14 @@ impl MessageDb {
     /// its next look starts.
     pub fn sched_last_due(&self, sched_id: &str) -> Result<Option<i64>> {
         let c = self.read()?;
-        c.query_row(
-            "SELECT MAX(due_at) FROM seat_schedule_runs WHERE sched_id = ?1 AND manual = 0",
-            params![sched_id],
-            |r| r.get::<_, Option<i64>>(0),
-        )
-        .optional()
-        .map(Option::flatten)
+        let due = c
+            .query_row(
+                "SELECT MAX(due_at) FROM seat_schedule_runs WHERE sched_id = ?1 AND manual = 0",
+                params![sched_id],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()?;
+        Ok(due.flatten())
     }
 
     /// How many runs of a schedule count toward its n times ([`COUNTED`], manual ones never).
