@@ -14,7 +14,7 @@ use crate::resume::{
     crate_key_for, hash_whole_tree, knife_uid, ResumeConfig, ResumeLedger, ResumeState,
 };
 use crate::spec::{parse as parse_spec, Knife};
-use aib_sys::run_group::run_with_timeout;
+use aib_sys::run_group::run_with_timeout_dropping;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -529,7 +529,7 @@ pub fn populate_root(repo: &Path, src: &Source, root: &TempRoot) -> Result<(), S
             if !st.success() {
                 return Err(format!("tar extract failed: {st}"));
             }
-            Ok(())
+            index_root(repo, sha, &root.path)
         }
         Source::Worktree => {
             let skipped =
@@ -541,6 +541,74 @@ pub fn populate_root(repo: &Path, src: &Source, root: &TempRoot) -> Result<(), S
         }
         Source::InPlace => Err("in place: there is no root to fill".into()),
     }
+}
+
+/// git with no system, global or template setting and none of the caller's GIT_* locations
+/// (afb95 12-17 N3 condition 1).
+fn clean_git() -> std::process::Command {
+    let mut c = std::process::Command::new("git");
+    for k in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_TEMPLATE_DIR",
+        "GIT_CEILING_DIRECTORIES",
+    ] {
+        c.env_remove(k);
+    }
+    c.env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+        .args(["-c", "init.templateDir="]);
+    c
+}
+
+/// A root made from a commit gets a `.git` whose index is that commit's tree (#24, afb95 12-17
+/// N3): tests that ask git which files there are (`git ls-files`, docs_only_ci) see the commit's
+/// own list. `git init` without templates, the objects borrowed from `repo` by an absolute
+/// alternates path, then `read-tree <commit>`: nothing is hashed or committed. Only `ls-files`
+/// is promised; `git status` may list every file as changed. The engine runs no other git there.
+pub fn index_root(repo: &Path, sha: &str, root: &Path) -> Result<(), String> {
+    let run = |c: &mut std::process::Command, what: &str| -> Result<String, String> {
+        let o = c.output().map_err(|e| format!("{what}: {e}"))?;
+        if !o.status.success() {
+            return Err(format!(
+                "{what}: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    let objects = run(
+        clean_git().arg("-C").arg(repo).args([
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "objects",
+        ]),
+        "git rev-parse objects",
+    )?;
+    if !Path::new(&objects).is_absolute() {
+        return Err(format!("objects path {objects:?} is not absolute"));
+    }
+    run(
+        clean_git().args(["init", "-q", "--template="]).arg(root),
+        "git init root",
+    )?;
+    let alt = root.join(".git").join("objects").join("info");
+    fs::create_dir_all(&alt).map_err(|e| format!("alternates: {e}"))?;
+    fs::write(alt.join("alternates"), format!("{objects}\n"))
+        .map_err(|e| format!("alternates: {e}"))?;
+    run(
+        clean_git()
+            .arg("-C")
+            .arg(root)
+            .args(["read-tree", "--end-of-options", sha]),
+        "git read-tree",
+    )?;
+    Ok(())
 }
 
 /// Page knives on `apps/web/...` run `node apps/web/test/ws-static.test.cjs` directly.
@@ -654,19 +722,11 @@ pub fn decide_node_page(
     }
 }
 
-/// The resume switches ([`crate::resume::ResumeConfig::from_env`]); a knife's command gets each
-/// as empty, which reads as unset.
-pub const RESUME_SWITCHES: [&str; 9] = [
-    "AIB_KNIFE_TREE_CACHE",
-    "AIB_KNIFE_BASELINE_ONCE",
-    "AIB_KNIFE_FAIL_FIRST",
-    "AIB_KNIFE_LEDGER_FILE",
-    "AIB_KNIFE_PROGRESS_FILE",
-    "AIB_KNIFE_RUN_ID",
-    "AIB_KNIFE_SHARD_TOTAL",
-    "AIB_KNIFE_CACHE_TTL_DAYS",
-    "AIB_KNIFE_BASELINE_CACHE_FILE",
-];
+/// Every variable of the run whose name starts with this is kept from a knife's command (#31,
+/// 12-17): the run's resume switches (`AIB_KNIFE_LEDGER_FILE`, `AIB_KNIFE_TREE_CACHE` …) and any
+/// switch added later, by prefix, never by a list. Under a knife, aib-knife's own tests wrote
+/// their rows into the run's ledger and read its tree cache.
+pub const KEPT_FROM_KNIVES: &str = "AIB_KNIFE_";
 
 /// What a knife's command gets on top of the caller's environment.
 fn knife_env(
@@ -674,12 +734,7 @@ fn knife_env(
     worker_home: Option<&Path>,
     worker_tmp: Option<&Path>,
 ) -> Vec<(OsString, OsString)> {
-    // the run's own resume switches stop here: a knife's command (aib-knife's own tests among
-    // them) reads them as unset, so it never writes its rows into the run's ledger (#25, 12-17)
-    let mut env: Vec<(OsString, OsString)> = RESUME_SWITCHES
-        .iter()
-        .map(|k| (OsString::from(k), OsString::new()))
-        .collect();
+    let mut env: Vec<(OsString, OsString)> = Vec::new();
     if let Some(t) = target_dir {
         env.push((OsString::from("CARGO_TARGET_DIR"), t.as_os_str().to_owned()));
     }
@@ -709,7 +764,14 @@ fn run_cmd_in(
     let prog = OsString::from(&cmd[0]);
     let args: Vec<OsString> = cmd[1..].iter().map(OsString::from).collect();
     let env = knife_env(target_dir, worker_home, worker_tmp);
-    let g = run_with_timeout(&prog, &args, root, &env, Duration::from_secs(timeout_s))?;
+    let g = run_with_timeout_dropping(
+        &prog,
+        &args,
+        root,
+        &env,
+        Some(KEPT_FROM_KNIVES),
+        Duration::from_secs(timeout_s),
+    )?;
     Ok(Run {
         rc: g.rc,
         timed_out: g.timed_out,
@@ -1817,34 +1879,6 @@ pub fn report_files(runs: &[FileRun]) -> i32 {
 #[cfg(test)]
 mod tests {
 
-    /// #25: every switch resume reads is one a knife's command does not see.
-    #[test]
-    fn every_resume_switch_is_kept_from_a_knifes_command() {
-        let src = include_str!("resume.rs");
-        let mut read: Vec<&str> = src
-            .split('"')
-            .filter(|w| w.starts_with("AIB_KNIFE_") && !w.contains(' '))
-            .collect();
-        read.sort_unstable();
-        read.dedup();
-        assert!(read.len() >= 9, "reason: switches_not_found {read:?}");
-        for k in &read {
-            assert!(RESUME_SWITCHES.contains(k), "reason: switch_passed_on {k}");
-        }
-    }
-
-    /// #25: the command gets every switch, empty (read as unset), whatever else it gets.
-    #[test]
-    fn a_knifes_command_gets_the_resume_switches_empty() {
-        let home = Path::new("h");
-        for env in [knife_env(None, None, None), knife_env(None, Some(home), Some(home))] {
-            for k in RESUME_SWITCHES {
-                let got: Vec<_> = env.iter().filter(|(n, _)| n == k).collect();
-                assert_eq!(got.len(), 1, "reason: switch_not_set {k}");
-                assert!(got[0].1.is_empty(), "reason: switch_not_empty {k}");
-            }
-        }
-    }
     use super::*;
 
     /// The lock goes with the run, also while a second handle of it is open: what a child started by
@@ -2569,6 +2603,43 @@ mod tests {
     /// 9ad07 12-16 M1: a commit is named by its own git tree, whatever is checked out; a working
     /// tree by every file in it; what cannot be told is empty (and then nothing is reused).
     #[cfg(unix)]
+    /// #24 / afb95 N3: a root made from a commit answers `git ls-files` with the commit's files,
+    /// and its .git has no hooks (no template is copied in).
+    #[cfg(unix)]
+    #[test]
+    fn a_root_from_a_commit_lists_its_files_and_has_no_hooks() {
+        let repo = tempfile::tempdir().unwrap();
+        let d = repo.path();
+        let git = |dir: &Path, args: &[&str]| {
+            let o = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8(o.stdout).unwrap().trim().to_owned()
+        };
+        git(d, &["init", "-q"]);
+        fs::create_dir_all(d.join("d")).unwrap();
+        fs::write(d.join("a.txt"), "a\n").unwrap();
+        fs::write(d.join("d/b.txt"), "b\n").unwrap();
+        git(d, &["add", "-A"]);
+        git(d, &["commit", "-qm", "one"]);
+        let sha = git(d, &["rev-parse", "HEAD"]);
+        fs::write(d.join("not-committed.txt"), "x\n").unwrap();
+        let root = TempRoot::create("aib-knife-test-root").unwrap();
+        populate_root(d, &Source::Commit(sha), &root).unwrap();
+        let listed = git(&root.path, &["ls-files"]);
+        assert_eq!(listed, "a.txt\nd/b.txt", "reason: ls_files_not_the_commit");
+        let hooks = root.path.join(".git").join("hooks");
+        let n = fs::read_dir(&hooks).map(|r| r.count()).unwrap_or(0);
+        assert_eq!(n, 0, "reason: template_hooks_copied");
+    }
+
     #[test]
     fn a_commit_is_named_by_its_own_tree_not_by_the_checkout() {
         let repo = tempfile::tempdir().unwrap();

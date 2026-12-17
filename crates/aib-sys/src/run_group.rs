@@ -162,13 +162,47 @@ pub fn umask_022() {
 /// Run `program` with `args` in `cwd` (inheriting env plus `extra_env`),
 /// killing its entire process group / Job if it exceeds `timeout`. Asked to stop meanwhile
 /// ([`crate::stop`]): the tree is stopped and there is no exit code.
-#[cfg(unix)]
-#[allow(clippy::disallowed_methods)] // aib-sys is below aibd::timers; short poll for process-group timeout
 pub fn run_with_timeout(
     program: &OsStr,
     args: &[OsString],
     cwd: &Path,
     extra_env: &[(OsString, OsString)],
+    timeout: Duration,
+) -> std::io::Result<GroupRun> {
+    run_with_timeout_dropping(program, args, cwd, extra_env, None, timeout)
+}
+
+/// The names in the caller's environment that start with `prefix` (on Windows, where names
+/// are not case sensitive, compared in upper case): what [`run_with_timeout_dropping`] keeps
+/// from the command.
+pub fn names_with_prefix(
+    vars: impl Iterator<Item = (OsString, OsString)>,
+    prefix: &str,
+) -> Vec<OsString> {
+    let up = |s: &str| {
+        if cfg!(windows) {
+            s.to_ascii_uppercase()
+        } else {
+            s.to_owned()
+        }
+    };
+    let p = up(prefix);
+    vars.map(|(k, _)| k)
+        .filter(|k| k.to_str().is_some_and(|n| up(n).starts_with(&p)))
+        .collect()
+}
+
+/// [`run_with_timeout`], and every variable of the caller's environment whose name starts with
+/// `drop_prefix` is not passed on (aib-knife #31: a knife's command never sees the run's own
+/// `AIB_KNIFE_*` switches). `extra_env` is set after, so it may still name one.
+#[cfg(unix)]
+#[allow(clippy::disallowed_methods)] // aib-sys is below aibd::timers; short poll for process-group timeout
+pub fn run_with_timeout_dropping(
+    program: &OsStr,
+    args: &[OsString],
+    cwd: &Path,
+    extra_env: &[(OsString, OsString)],
+    drop_prefix: Option<&str>,
     timeout: Duration,
 ) -> std::io::Result<GroupRun> {
     use std::os::unix::process::CommandExt;
@@ -181,6 +215,11 @@ pub fn run_with_timeout(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
+    if let Some(p) = drop_prefix {
+        for k in names_with_prefix(std::env::vars_os(), p) {
+            cmd.env_remove(k);
+        }
+    }
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
@@ -223,11 +262,12 @@ pub fn run_with_timeout(
 /// Windows implementation using [`crate::session::SessionTree`] (`KILL_ON_JOB_CLOSE`).
 #[cfg(windows)]
 #[allow(clippy::disallowed_methods)] // aib-sys is below aibd::timers; short poll for Job timeout
-pub fn run_with_timeout(
+pub fn run_with_timeout_dropping(
     program: &OsStr,
     args: &[OsString],
     cwd: &Path,
     extra_env: &[(OsString, OsString)],
+    drop_prefix: Option<&str>,
     timeout: Duration,
 ) -> std::io::Result<GroupRun> {
     use crate::session::{SessionTree, Spec};
@@ -237,11 +277,24 @@ pub fn run_with_timeout(
     for a in args {
         argv.push(a.to_string_lossy().into_owned());
     }
+    // a variable is kept out by starting from an empty block: the caller's, less the dropped
+    // names, then extra_env (not_yet_windows_verified)
+    let (env, clear_env) = match drop_prefix {
+        Some(p) => {
+            let gone = names_with_prefix(std::env::vars_os(), p);
+            let mut e: Vec<(OsString, OsString)> = std::env::vars_os()
+                .filter(|(k, _)| !gone.contains(k))
+                .collect();
+            e.extend(extra_env.iter().cloned());
+            (e, true)
+        }
+        None => (extra_env.to_vec(), false),
+    };
     let spec = Spec {
         argv,
         cwd: Some(cwd.to_path_buf()),
-        env: extra_env.to_vec(),
-        clear_env: false,
+        env,
+        clear_env,
         stdin: false,
     };
     let mut tree = SessionTree::spawn(&spec).map_err(|e| std::io::Error::other(e.tag()))?;
@@ -278,6 +331,24 @@ pub fn run_with_timeout(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_names_with_the_prefix_are_dropped() {
+        let o = |s: &str| std::ffi::OsString::from(s);
+        let vars = vec![
+            (o("AIB_KNIFE_LEDGER_FILE"), o("x")),
+            (o("AIB_KNIFE_NEW_ONE"), o("")),
+            (o("AIB_KNIFEX"), o("y")),
+            (o("PATH"), o("/bin")),
+            (o("AIB_HOME"), o("h")),
+        ];
+        let got = names_with_prefix(vars.into_iter(), "AIB_KNIFE_");
+        assert_eq!(
+            got,
+            vec![o("AIB_KNIFE_LEDGER_FILE"), o("AIB_KNIFE_NEW_ONE")],
+            "reason: wrong_names"
+        );
+    }
+
     use super::*;
 
     #[test]
