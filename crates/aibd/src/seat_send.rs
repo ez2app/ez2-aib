@@ -72,6 +72,12 @@ pub const RESUME: &str = "talk_resume";
 /// The card id prefix of a stopped cabin.
 const STOPPED_CARD: &str = "talk:stopped:";
 
+/// act type: 繼續 on a stopped pair's card (r46 DESIGN-msg-need-wake §1 A6).
+pub const PAIR_RESUME: &str = "talk_pair_resume";
+
+/// The card id prefix of a pair stopped at [`ROUND_LIMIT`]: `talk:pair:<a>:<b>:<since>`.
+const PAIR_CARD: &str = "talk:pair:";
+
 /// How long an idempotency key is remembered.
 const KEY_TTL: Duration = Duration::from_secs(600);
 
@@ -342,6 +348,9 @@ pub struct Pace {
     /// again), so a restart is not a way around the stop for a seat (it cannot restart aibd)
     /// but is for the user (5d33a PREREAD-roundlimit N1).
     stopped: HashMap<String, i64>,
+    /// r46 A6: pairs that reached [`ROUND_LIMIT`], with when (unix seconds); a slot-1 card each
+    /// until a person types to one of them or presses 繼續 ([`Pace::resume_pair`]).
+    pair_stopped: HashMap<(String, String), i64>,
     /// `None` = the first request with this key is still being sent (5d33a L2).
     keys: HashMap<(String, String), (Instant, String, Option<Value>)>,
     /// One seat's hour ([`crate::talk_limit`]); read from the data folder on first use.
@@ -379,6 +388,7 @@ impl Pace {
         }
         let pair = pair_of(from, to);
         if self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT {
+            self.pair_stopped.entry(pair).or_insert_with(unix_now);
             return Err("talk_round_limit");
         }
         let q = self
@@ -468,6 +478,29 @@ impl Pace {
     /// stopped cabin do not (5d33a answer 6).
     pub fn person_spoke(&mut self, seat: &str) {
         self.rounds.retain(|(a, b), _| a != seat && b != seat);
+        self.pair_stopped.retain(|(a, b), _| a != seat && b != seat);
+    }
+
+    /// The pairs stopped at [`ROUND_LIMIT`] and when each stopped (unix seconds).
+    pub fn stopped_pairs(&self) -> Vec<((String, String), i64)> {
+        let mut v: Vec<_> = self
+            .pair_stopped
+            .iter()
+            .map(|(p, t)| (p.clone(), *t))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// r46 A6 繼續 on a pair's card: the two seats count their rounds afresh. False when that
+    /// pair was not stopped.
+    pub fn resume_pair(&mut self, a: &str, b: &str) -> bool {
+        let pair = pair_of(a, b);
+        if self.pair_stopped.remove(&pair).is_none() {
+            return false;
+        }
+        self.rounds.remove(&pair);
+        true
     }
 
     /// Claims `(from, key)` for `sha`: the kept answer when that text was sent, `Ok(None)`
@@ -697,7 +730,83 @@ fn held_in(h: &mut HashMap<String, bool>, message_id: &str) -> bool {
 /// The slot-1 card of each stopped cabin (5d33a answer 3): fixed words only, 繼續 its one
 /// action ([`RESUME`]).
 pub fn cards() -> Vec<crate::slots::Card> {
-    cards_of(&pace().stopped())
+    let p = pace();
+    let mut c = cards_of(&p.stopped());
+    c.extend(pair_cards_of(&p.stopped_pairs()));
+    c
+}
+
+/// r46 A6: the slot-1 card of each pair stopped at [`ROUND_LIMIT`]: 繼續 ([`PAIR_RESUME`]) or
+/// 叫它們停 (`later`: slot_dismiss; the pair stays stopped until a person types to one).
+fn pair_cards_of(stopped: &[((String, String), i64)]) -> Vec<crate::slots::Card> {
+    stopped
+        .iter()
+        .map(|((a, b), at)| crate::slots::Card {
+            card_id: format!("{PAIR_CARD}{a}:{b}:{at}"),
+            slot: 1,
+            name: crate::slots::NAMES[0],
+            kind: "talk.pair_stopped".into(),
+            seat_id: Some(a.clone()),
+            session_id: None,
+            at: crate::sessions::rfc3339_of_unix(*at),
+            global_seq: None,
+            item: Some(format!("兩席互傳 {ROUND_LIMIT} 封，停下了")),
+            why: Some(format!(
+                "這兩席沒有真人插話、互傳了 {ROUND_LIMIT} 封，可能在繞圈;看過沒問題就按繼續(重算這一對),要它們停就按先放著"
+            )),
+            pct: None,
+            card: None,
+            rec: None,
+            state: None,
+            src: Some(b.clone()),
+            tag: None,
+            open: None,
+            actions: &["resume", "later"],
+        })
+        .collect()
+}
+
+/// The two seats of a pair card's id `talk:pair:<a>:<b>:<since>`, or `None`.
+pub fn pair_of_card(card_id: &str) -> Option<(String, String)> {
+    let mut it = card_id.strip_prefix(PAIR_CARD)?.split(':');
+    let (a, b, since) = (it.next()?, it.next()?, it.next()?);
+    let seat = |s: &str| {
+        s.starts_with("seat_")
+            && s.len() <= 64
+            && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+    };
+    (it.next().is_none() && seat(a) && seat(b) && a != b && since.parse::<i64>().is_ok())
+        .then(|| (a.to_owned(), b.to_owned()))
+}
+
+/// `{"type":"talk_pair_resume","card_id":"talk:pair:<a>:<b>:<since>"}` from the built-in page
+/// (the slots' gate in seat_input.rs): the pair counts afresh; journaled `seat.message.resumed`.
+/// 404 when that pair is not stopped.
+pub async fn pair_resume_act(st: AppState, body: Value) -> Response {
+    let pair = body
+        .get("card_id")
+        .and_then(Value::as_str)
+        .filter(|_| {
+            body.as_object()
+                .is_some_and(|o| o.keys().all(|k| k == "type" || k == "card_id"))
+        })
+        .and_then(pair_of_card);
+    let Some((a, b)) = pair else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "body must be {type, card_id: \"talk:pair:<seat>:<seat>:<since>\"}",
+        );
+    };
+    if !pace().resume_pair(&a, &b) {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "card_not_found",
+            "this pair is not stopped",
+        );
+    }
+    journal(&st, "seat.message.resumed", json!({ "pair": [a, b] })).await;
+    (StatusCode::OK, Json(json!({ "ok": true, "pair": [a, b] }))).into_response()
 }
 
 fn cards_of(stopped: &[(String, i64)]) -> Vec<crate::slots::Card> {
@@ -2889,6 +2998,74 @@ mod tests {
             Ok(()),
             "reason: person_did_not_reset"
         );
+    }
+
+    /// MN9 (r46 A6): a pair stopped at the round limit is a slot-1 card; 繼續 on it lets the
+    /// pair send again and takes the card off; a pair not stopped has no card and no 繼續; a
+    /// person typing to one of them takes the card off too.
+    #[test]
+    fn a_stopped_pair_is_a_card_and_resume_lets_it_send_again() {
+        // one seat's hour not counted: only the pair's rounds stop it here
+        let mut p = Pace {
+            level: Some(crate::talk_limit::Level::Off),
+            ..Pace::default()
+        };
+        let mut t = Instant::now();
+        let (a, b) = ("seat_aaaaaaaaaaaaaaaa", "seat_bbbbbbbbbbbbbbbb");
+        for _ in 0..ROUND_LIMIT {
+            t += Duration::from_secs(11);
+            p.admit(a, b, "c1", t).unwrap();
+        }
+        assert!(
+            p.stopped_pairs().is_empty(),
+            "reason: card_before_the_limit"
+        );
+        t += Duration::from_secs(11);
+        assert_eq!(p.admit(b, a, "c1", t), Err("talk_round_limit"));
+        let stopped = p.stopped_pairs();
+        assert_eq!(stopped.len(), 1, "reason: stopped_pair_no_card");
+        let cards = pair_cards_of(&stopped);
+        assert_eq!(cards[0].slot, 1);
+        assert_eq!(cards[0].actions, &["resume", "later"]);
+        assert_eq!(
+            pair_of_card(&cards[0].card_id),
+            Some((a.to_owned(), b.to_owned())),
+            "reason: card_id_not_read_back"
+        );
+        assert!(
+            !p.resume_pair(a, "seat_cccccccccccccccc"),
+            "reason: resumed_a_pair_not_stopped"
+        );
+        assert!(p.resume_pair(b, a), "reason: resume_refused");
+        assert!(
+            p.stopped_pairs().is_empty(),
+            "reason: card_stays_after_resume"
+        );
+        t += Duration::from_secs(11);
+        assert_eq!(
+            p.admit(a, b, "c1", t),
+            Ok(()),
+            "reason: resume_did_not_clear_the_rounds"
+        );
+        // stopped again, then a person types to one of them: the card goes
+        for _ in 0..ROUND_LIMIT {
+            t += Duration::from_secs(11);
+            let _ = p.admit(a, b, "c1", t);
+        }
+        assert_eq!(p.stopped_pairs().len(), 1);
+        p.person_spoke(b);
+        assert!(p.stopped_pairs().is_empty(), "reason: person_left_the_card");
+        // a card id of anything else is not a pair
+        for bad in [
+            "talk:pair:seat_a:seat_a:1",
+            "talk:pair:seat_a:seat_b",
+            "talk:pair:seat_a:seat_b:x",
+            "talk:pair:seat_a:bob:1",
+            "talk:pair:seat_a:seat_b:1:2",
+            "talk:stopped:c1",
+        ] {
+            assert_eq!(pair_of_card(bad), None, "reason: read_{bad}");
+        }
     }
 
     /// A 429 for the pace says how long to wait: from the oldest of the minute's six.
