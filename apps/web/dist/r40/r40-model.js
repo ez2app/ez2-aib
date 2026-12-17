@@ -72,9 +72,21 @@
   }
   // aibd 當場換的條件(model_live::plan):claude、正在跑、要的版本在這一席這一段自己說過的清單裡(seat_skills 的 models,同一份 models_of_seat)
   //   ⇒ 確認窗先問 seat_skills,清單裡有才寫「當場換」;讀不到 / 沒說過 / 不在清單 ⇒ 照重新啟動寫(aibd 也會走重新啟動)
+  const LIVE_WAIT_MS = 1500;
+  // afb95 M1(REVIEW-r45-p123 附錄 1、2):只為了挑一句字的唯讀查詢,走頁面一般的 POST /api/v1/act,不經 r40owner
+  //   ⇒ 不會叫指紋窗、不送重新配對;不是 200(202、403、pair_carried…)一律當沒有清單
+  const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
+  async function plainAct(body) {
+    const f = window.fetch; if (typeof f !== 'function') return null;
+    let t = ''; try { t = sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { /* 讀不到:照樣送,aibd 會拒 */ }
+    const r = await f.call(window, '/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }), body: JSON.stringify(body), cache: 'no-store', credentials: 'omit' });
+    return r && r.status === 200 ? r.json().catch(() => null) : null;
+  }
   async function liveSeat(code, m) {
-    const sid = full(code); if (!sid || !m || !window.r40owner) return false;
-    try { const r = await window.r40owner.act('seat_skills', { seat_id: sid }); const L = r && Array.isArray(r.models) ? r.models : []; return L.some((x) => x && (x.value === m || x.resolvedModel === m)); } catch (e) { return false; }
+    const sid = full(code); if (!sid || !m) return false;
+    // 9ad07:aibd 慢的時候不能讓人選了模型卻什麼都沒出現 ⇒ 最多等 LIVE_WAIT_MS,到了就照重新啟動寫(單發計時,不輪詢)
+    const late = new Promise((ok) => setTimeout(() => ok(null), LIVE_WAIT_MS));
+    try { const r = await Promise.race([plainAct({ type: 'seat_skills', seat_id: sid }), late]); const L = r && Array.isArray(r.models) ? r.models : []; return L.some((x) => x && (x.value === m || x.resolvedModel === m)); } catch (e) { return false; }
   }
   async function ask(u, v) {
     const o = openOf(u), box = $o(), i = String(v).indexOf(':'); if (!o || !box || i < 0 || busy) return;

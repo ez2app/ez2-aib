@@ -16271,11 +16271,14 @@ lateChecks.push((async () => {
       modelName: (b, m) => (m ? ({ opus: 'Opus 5.5(claude-opus-5-5)', fable: 'Fable 5.2(claude-fable-5-2)' }[m] || m) : '預設(x)'),
       setTimeout: (f) => setTimeout(f, 1), Date, Promise, String, Math, crypto: { randomUUID: () => 'u1' }, MutationObserver: function () { this.observe = () => {}; },
       document: { readyState: 'complete', getElementById: () => box, querySelector: () => null, addEventListener: (ty, f) => { H[ty] = f; } } };
-    ctx.window.r40owner = { act: async (ty, b) => { if (ty === 'seat_skills') return { models: [{ value: 'haiku', resolvedModel: 'claude-haiku-x' }, { value: 'fable', resolvedModel: 'claude-fable-5-2' }] }; acts.push([ty, b]); if (fail) throw Object.assign(new Error(fail), { code: fail }); return {}; }, said: (e) => (e && e.code === 'finger_cancel' ? '你按了取消,所以什麼都沒改。' : '') };
+    ctx.window.r40owner = { act: async (ty, b) => { acts.push([ty, b]); if (fail) throw Object.assign(new Error(fail), { code: fail }); return {}; }, said: (e) => (e && e.code === 'finger_cancel' ? '你按了取消,所以什麼都沒改。' : '') };
     ctx.window.crypto = ctx.crypto;
+    // afb95 M1:seat_skills 走頁面一般的 fetch;__ssk(body) 回 { status, j }(測試各自換),r40owner.act 一次都不該收到 seat_skills
+    const fetched = []; ctx.window.__ssk = () => ({ status: 200, j: { models: [{ value: 'haiku', resolvedModel: 'claude-haiku-x' }, { value: 'fable', resolvedModel: 'claude-fable-5-2' }] } });
+    ctx.window.fetch = async (u, op) => { const b = JSON.parse(op.body); fetched.push([u, b.type, op.headers]); const r = await ctx.window.__ssk(b); return { status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.j }; };
     vm.createContext(ctx); vm.runInContext(mo, ctx);
     const tap = (d) => H.click({ target: { closest: () => ({ dataset: d }) }, preventDefault() {}, stopImmediatePropagation() {} });
-    return { X: ctx.window.r40model, win: ctx.window, o, box, acts, tap };
+    return { X: ctx.window.r40model, win: ctx.window, o, box, acts, tap, fetched };
   };
   const a = mk('claude');
   ok(a.X.differs('+k1', 'claude:fable') && !a.X.differs('+k1', 'claude:opus') && !a.X.differs('+zz', 'claude:fable') && !a.X.differs('+k1', 'codex:fable'), 'reason: r40_model_ask_only_when_changed');
@@ -16290,7 +16293,7 @@ lateChecks.push((async () => {
   // r45 當場換(b58db,假資料;18992 形狀定了只換 r40data.liveModel / modelRank 的來源):不比較貴 ⇒ 不問直接換;比較貴 ⇒ 問且寫新舊名字;不知道貴不貴 ⇒ 問;回 live ⇒ 寫當場換好了
   {
     const L1 = mk('claude'); const R1 = { liveModel: () => true, modelRank: (b, id) => ({ opus: 2, fable: 3, haiku: 1 }[id] ?? null), dfltId: () => '' };
-    const ctxSet = (X, R, reply) => { X.win.r40data = R; if (reply) X.win.r40owner.act = async (ty, b) => { if (ty === 'seat_skills') return { models: [{ value: 'haiku', resolvedModel: 'claude-haiku-x' }, { value: 'fable', resolvedModel: 'claude-fable-5-2' }] }; X.acts.push([ty, b]); return reply; }; };
+    const ctxSet = (X, R, reply) => { X.win.r40data = R; if (reply) X.win.r40owner.act = async (ty, b) => { X.acts.push([ty, b]); return reply; }; };
     ctxSet(L1, R1, { live: true, from: 'opus', to: 'haiku', restart: false }); await L1.X.ask('+k1', 'claude:haiku'); await new Promise((r) => setTimeout(r, 20));
     const L2 = mk('claude'); ctxSet(L2, R1); await L2.X.ask('+k1', 'claude:fable');
     const L3 = mk('claude'); ctxSet(L3, { liveModel: () => true, modelRank: () => null, dfltId: () => '' }); await L3.X.ask('+k1', 'claude:fable');
@@ -16305,22 +16308,35 @@ lateChecks.push((async () => {
       && D({ live: false, restart: true, session_id: 's' }, m) === '已換好:X · 重新啟動過,對話接回來了' && D({}, m) === '已換好:X' && D(null, m) === '已換好:X', 'reason: r45_p3_note_follows_route');
     // afb95 L3:沒見過的回應形狀(值不是 true、只有 at、多了欄位)只寫「已換好」,不猜是哪條路
     ok([{ live: 'true' }, { restart: 1 }, { at: 'next_turn' }, { live: 1, at: 'now' }, { restart: 'true', live: false }, { code: 'x' }, 'ok', 7].every((r) => D(r, m) === '已換好:X'), 'reason: r45_p3_unknown_shape_plain');
-    const P = mk('claude'); P.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; P.win.r40owner.act = async (ty, b) => { if (ty === 'seat_skills') return { skills: null, why: 'not_said' }; P.acts.push([ty, b]); return { live: false, restart: true }; };
+    const P = mk('claude'); P.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; P.win.__ssk = () => ({ status: 200, j: { skills: null, why: 'not_said' } }); P.win.r40owner.act = async (ty, b) => { P.acts.push([ty, b]); return { live: false, restart: true }; };
     await P.X.ask('+k1', 'claude:haiku'); const pAsk = P.box.innerHTML; const t0 = Date.now(); P.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
     // w-24 那一種(假供應者:這一段沒說過模型清單 ⇒ aibd 走重新啟動):確認窗就寫重新啟動,結果也寫重新啟動過
     ok(pAsk.includes('換了會重新啟動這一位,對話會接回來') && !pAsk.includes('當場換'), 'reason: r45_p3_confirm_follows_seat ' + pAsk.slice(0, 300));
     const st = P.X._st();
     ok(st.note.text === '已換好:haiku · 重新啟動過,對話接回來了' && !/重新啟動中/.test(st.note.text) && st.note.until - t0 <= 6000 + 30 && st.note.until - t0 >= 5900, 'reason: r45_p3_note_closes ' + JSON.stringify(st));
-    { const Q = mk('claude'); Q.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; Q.win.r40owner.act = async (ty) => { if (ty === 'seat_skills') throw Object.assign(new Error('x'), { code: 'not_implemented' }); return {}; };
+    { const Q = mk('claude'); Q.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; Q.win.__ssk = () => ({ status: 403, j: { code: 'forbidden', reason: 'not_implemented' } });
       await Q.X.ask('+k1', 'claude:haiku');
-      const N = mk('claude'); N.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; N.win.r40owner.act = async (ty) => (ty === 'seat_skills' ? { models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] } : {});
+      const N = mk('claude'); N.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; N.win.__ssk = () => ({ status: 200, j: { models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] } });
       await N.X.ask('+k1', 'claude:haiku');
-      const Y = mk('claude'); Y.win.r40data = { liveModel: () => true, modelRank: (b, id) => (id === 'opus' ? 1 : 2), dfltId: () => '' }; Y.win.r40owner.act = async (ty) => (ty === 'seat_skills' ? { models: [{ value: 'sonnet', resolvedModel: 'claude-haiku-x' }] } : {});
+      const Y = mk('claude'); Y.win.r40data = { liveModel: () => true, modelRank: (b, id) => (id === 'opus' ? 1 : 2), dfltId: () => '' }; Y.win.__ssk = () => ({ status: 200, j: { models: [{ value: 'sonnet', resolvedModel: 'claude-haiku-x' }] } });
       await Y.X.ask('+k1', 'claude:claude-haiku-x');
-      const Z = mk('claude'); Z.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; let rel = null; Z.win.r40owner.act = async (ty) => (ty === 'seat_skills' ? new Promise((r) => { rel = r; }) : {});
-      const z1 = Z.X.ask('+k1', 'claude:haiku'); Z.X.ask('+k1', 'grok:fable'); rel({ models: [{ value: 'haiku' }] }); await z1;
+      const Z = mk('claude'); Z.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; let rel = null; Z.win.__ssk = () => new Promise((r) => { rel = r; });
+      const z1 = Z.X.ask('+k1', 'claude:haiku'); Z.X.ask('+k1', 'grok:fable'); await new Promise((r) => setTimeout(r, 0)); if (rel) rel({ status: 200, j: { models: [{ value: 'haiku' }] } }); await z1;
       ok(Q.box.innerHTML.includes('換了會重新啟動這一位') && !Q.box.innerHTML.includes('當場換') && N.box.innerHTML.includes('換了會重新啟動這一位') && !N.box.innerHTML.includes('當場換')
         && Y.box.innerHTML.includes('當場換') && Z.box.innerHTML.includes('Grok') && Z.X._st().ask.b === 'grok', 'reason: r45_p3_live_from_seat_list ' + JSON.stringify([Q.box.innerHTML.slice(0, 160), N.box.innerHTML.slice(0, 160), Y.box.innerHTML.slice(0, 160), Z.box.innerHTML.slice(0, 160)])); }
+    // 9ad07:seat_skills 一直不回 ⇒ 不能卡住什麼都不出現;等到上限(1.5 秒,測試裡計時器 1 ms)就照重新啟動寫
+    { const H2 = mk('claude'); H2.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; H2.win.__ssk = () => new Promise(() => {});
+      await H2.X.ask('+k1', 'claude:haiku');
+      ok(H2.box.innerHTML.includes('換了會重新啟動這一位') && !H2.box.innerHTML.includes('當場換') && mo.includes('const LIVE_WAIT_MS = 1500;') && mo.includes("Promise.race([plainAct({ type: 'seat_skills', seat_id: sid }), late])"), 'reason: r45_p3_skills_never_answers ' + H2.box.innerHTML.slice(0, 200)); }
+    // afb95 M1:配對是換版延續來的(403 pair_carried)、要本人驗證(202 + ticket):都不叫 r40owner(不送重新配對、不開指紋窗),寫重新啟動
+    { const mkM = async (st, j) => { const X = mk('claude'); X.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; const own = []; X.win.r40owner.act = async (ty, b) => { own.push(ty); return {}; }; X.win.__ssk = () => ({ status: st, j }); await X.X.ask('+k1', 'claude:haiku'); return { X, own }; };
+      const pc = await mkM(403, { code: 'pair_carried', reconfirm_act: 'seat_skills' }), tk = await mkM(202, { ticket: 'tk1', code: 'AB12' });
+      const quiet = (m) => m.own.length === 0 && m.X.fetched.length === 1 && m.X.fetched[0][0] === '/api/v1/act' && m.X.fetched[0][1] === 'seat_skills' && m.X.box.innerHTML.includes('換了會重新啟動這一位') && !m.X.box.innerHTML.includes('當場換') && !/指紋|Touch ID|Windows Hello|r40rct/.test(m.X.box.innerHTML);
+      { const E = mk('claude'); E.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; E.win.__ssk = () => { throw new Error('offline'); }; await E.X.ask('+k1', 'claude:haiku');
+        ok(E.box.innerHTML.includes('換了會重新啟動這一位') && !E.box.innerHTML.includes('當場換'), 'reason: r45_p3_skills_fetch_throws ' + E.box.innerHTML.slice(0, 160)); }
+      ok(quiet(pc), 'reason: r45_p3_skills_pair_carried_quiet ' + JSON.stringify([pc.own, pc.X.fetched.map((x) => x[1]), pc.X.box.innerHTML.slice(0, 160)]));
+      ok(quiet(tk), 'reason: r45_p3_skills_ticket_quiet ' + JSON.stringify([tk.own, tk.X.fetched.map((x) => x[1]), tk.X.box.innerHTML.slice(0, 160)]));
+      ok(!/r40owner\.act\('seat_skills'/.test(mo) && /async function plainAct\(body\)/.test(mo) && mo.includes("return r && r.status === 200 ? r.json().catch(() => null) : null;"), 'reason: r45_p3_skills_plain_static'); }
     const C = mk('codex'); C.win.r40data = { liveModel: () => true, modelRank: () => null, dfltId: () => '' }; C.X.ask('+k1', 'codex:fable');
     ok(C.box.innerHTML.includes('換了會重新啟動這一位,對話會接回來') && !C.box.innerHTML.includes('當場換'), 'reason: r45_p3_live_claude_only ' + C.box.innerHTML.slice(0, 300));
     const ja = (k) => ['en', 'ja', 'ko'].every((l) => mo.includes(k + "': '"));
