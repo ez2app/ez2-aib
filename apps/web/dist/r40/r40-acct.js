@@ -25,6 +25,7 @@
     up: ['往前', 'Move up', '上へ', '위로'], down: ['往後', 'Move down', '下へ', '아래로'],
     save: ['存 {p} 的順序(要本人驗證)', 'Save the {p} order (confirm it is you)', '{p} の順番を保存(本人確認あり)', '{p} 순서 저장(본인 확인 필요)'],
     undo: ['還原', 'Undo', '元に戻す', '되돌리기'],
+    rm: ['刪除', 'Delete', '削除', '삭제'],
     drag: ['拖曳或按往前 / 往後改同一家的順序;第 1 組到上限，新開的席改用下一組', 'Drag, or use Move up / Move down, to reorder within one provider; when the first reaches its limit, new seats use the next', 'ドラッグか「上へ / 下へ」で同じ会社の中の順番を変えます。1 番目が上限に達したら、新しく開く席は次のものを使います', '끌거나 위로 / 아래로로 같은 회사 안의 순서를 바꿉니다. 1번째가 한도에 닿으면 새로 여는 자리는 다음 것을 씁니다'],
     ordWhat: ['改 {p} 帳號接替順序:{x}', 'Change the {p} account order: {x}', '{p} のアカウントの順番を変更:{x}', '{p} 계정 순서 변경: {x}'],
     ordDone: ['已存 {p} 的順序', 'Saved the {p} order', '{p} の順番を保存しました', '{p} 순서를 저장했습니다'],
@@ -112,7 +113,7 @@
     // 每組的動作在小字那一行,展開就看得到(Andy 12-15:緊急停用 / 刪除);停用不要指紋、重新啟用要(18992 42e4ee1177);主帳號沒有刪除
     const mvOk = (r) => has('acct_order') && r.mv && r.mv.n > 1 && !ST.saving;
     const capOk = (r) => has('acct_key_cap') && r.cap;
-    const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">刪除</button>` : ''].filter(Boolean).join(' · ');
+    const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">${esc(w('rm'))}</button>` : ''].filter(Boolean).join(' · ');
     // Key 的額度(照 ws.js arHtml miniHtml):有上限 =「額度上限 $已用 / $上限 (%)」;沒有 =「未設上限」(用過寫金額);後面接 aibd 的 spent_said(本機累計，不是帳單)
     const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sd = c.said ? ' · ' + esc(c.said) : '';
       if (c.cap !== null) { const pct = Math.min(100, Math.round((c.spent / c.cap) * 100)); return `<small class="capl${pct >= 85 ? ' bad' : ''}" data-r40capl>${esc(w('capT'))} <b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (${pct}%)</b>${sd}</small>`; }
