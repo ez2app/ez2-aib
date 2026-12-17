@@ -15608,7 +15608,10 @@ lateChecks.push((async () => {
     ok(rs && JSON.stringify(bx.opened) === '["add_host"]' && sp.hidden && !sl2.includes('hbaddpop') && !sl2.includes('data-hbst') && !wc2.includes('.hbaddpop') && !/#[0-9a-f]{3,6}(?![0-9a-f])/i.test(setCss.replace('.hsdot.off{background:#d33}', '')) && setCss.includes('.hbset :focus-visible{outline:2px solid var(--gold)'), 'reason: r45_panel_add_reset_css ' + JSON.stringify(bx.opened));
     // 位置靠左 / 置中 / 靠右:主機列、主機面板、設定面板一起走;底下的字、連不上的樣子由外掛照設定畫
     ok(sl2.includes("const pos = HB.look.pos, rs = pos === 'r' ? right + 'px' : '', ls = pos === 'l' ? Math.round(lim - hr.left) + 'px' : pos === 'c' ? Math.round(t.offsetLeft + t.offsetWidth / 2) + 'px' : '';") && sl2.includes('for (const x of [HB.root, HB.pop, HB.sp]) {')
-      && wc2.includes('.send>.hb.pc,.send>.hbpop.pc,.send>.hbset.pc{translate:-50% 0}') && wc2.includes('.hb.tx .hbh[data-tx]::after{content:attr(data-tx);'), 'reason: r45_panel_pos_label'); }
+      && wc2.includes('.send>.hb.pc,.send>.hbpop.pc,.send>.hbset.pc{translate:-50% 0}') && wc2.includes('.hb.tx .hbh[data-tx]::after{content:attr(data-tx);'), 'reason: r45_panel_pos_label');
+    // 面板實走(andymini 12-17):窄視窗高度照上面剩多少、按了以後焦點放回同一顆、重點色字走 --gold-soft(淺色 / 玫瑰底對比)
+    ok(sl2.includes('p.style.maxHeight = top > 0 ? Math.max(180, Math.round(top - 46)) + \'px\' : \'\';') && (sl2.match(/HB\.setDraw\(\); back\(\); return;/g) || []).length === 2
+      && (wc2.match(/var\(--gold-soft,var\(--gold\)\)/g) || []).length >= 6, 'reason: r45_panel_walk_fixes'); }
   // r44(Andy 12-17 20:0x「很多底色沒做好」):三種重點色 × 深淺兩主題,膠囊底 / 滑過 / 選中 / 名牌上的字對比都 ≥ 4.5:1;淺色下 cap / hov / deep / line 都有自己的值(不再沿用深色)
   { const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
     const vars = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };

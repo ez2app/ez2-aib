@@ -1081,6 +1081,10 @@ k widgets/r40-slots.js "add: ['＋ 加一台主機', '＋ Add a host', '＋ ホ�
 k widgets/r40-widgets.css "max-height:min(560px,calc(100vh - 160px));overflow:auto;background:var(--panel);" "max-height:min(560px,calc(100vh - 160px));overflow:auto;background:#1a1712;"
 # RS548 底下的字沒畫出來(r45_panel_pos_label)
 k widgets/r40-widgets.css ".hb.tx .hbh[data-tx]::after{content:attr(data-tx);" ".hb.tx .hbh[data-tx]::after{content:\"\";"
+# RS549 按了以後焦點沒放回(r45_panel_walk_fixes)
+k widgets/r40-slots.js 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); back(); return; }' 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); return; }'
+# RS550 面板高度沒照上面剩多少(r45_panel_walk_fixes)
+k widgets/r40-slots.js 'Math.max(180, Math.round(top - 46))' 'Math.max(180, Math.round(top + 46))'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -316,7 +316,8 @@
     setOpen(v) {
       const p = HB.sp; if (!p) return; v = !!v; HB.add.setAttribute('aria-expanded', String(v));
       if (!v) { if (!p.hidden) { p.hidden = true; p.textContent = ''; } return; }
-      HB.panel(null); p.hidden = false; HB.setDraw(); const f = p.querySelector('[role=tab][aria-selected=true]'); if (f && f.focus) f.focus();
+      // 高度照輸入框上面還剩多少(窄視窗 1000 × 760 實走：固定 560 會頂出畫面上緣)
+      HB.panel(null); p.hidden = false; const hs = HB.host(), top = hs && hs.getBoundingClientRect ? hs.getBoundingClientRect().top : 0; p.style.maxHeight = top > 0 ? Math.max(180, Math.round(top - 46)) + 'px' : ''; HB.setDraw(); const f = p.querySelector('[role=tab][aria-selected=true]'); if (f && f.focus) f.focus();
     },
     setDraw() {
       const p = HB.sp; if (!p || p.hidden) return;
@@ -372,8 +373,10 @@
       if (d.hs === 'add') { HB.setOpen(false); if (HB.pv) { if (window.__r40Todo) window.__r40Todo(hbSay(HB_PV)); return; } openTarget(HB.plug, 'add_host'); return; }
       if (d.hs === 'reset') { HB.look = hbLookFix(null); HB.lookRO = null; HB.restyle(); HB.lookSave(); HB.setDraw(); return; }
       if (d.t) { HB.tab = d.t; HB.setDraw(); const f = HB.sp.querySelector('#hst-' + d.t); if (f) f.focus(); return; }
-      if (d.k === 'st') { if (HB.P.style !== d.v) { HB.P.style = d.v; HB.save(); HB.restyle(); } HB.setDraw(); return; }
-      if (d.k) { const v = d.v === 'true' ? true : d.v === 'false' ? false : /^\d+$/.test(d.v) ? Number(d.v) : d.v; HB.lookSet({ [d.k]: v }, true); HB.setDraw(); return; }
+      // 按了重畫面板之後，焦點放回同一顆(實走：不放回會掉到 body,鍵盤要從頭來)
+      const back = () => { const f = [...HB.sp.querySelectorAll('[data-k]')].find((x) => x.dataset.k === d.k && x.dataset.v === d.v); if (f && f.focus) f.focus(); };
+      if (d.k === 'st') { if (HB.P.style !== d.v) { HB.P.style = d.v; HB.save(); HB.restyle(); } HB.setDraw(); back(); return; }
+      if (d.k) { const v = d.v === 'true' ? true : d.v === 'false' ? false : /^\d+$/.test(d.v) ? Number(d.v) : d.v; HB.lookSet({ [d.k]: v }, true); HB.setDraw(); back(); return; }
       if (d.fx && d.hk) { const k = d.hk, on = d.fx === '1'; let f = HB.P.fix ? HB.P.fix.slice() : HB.keys.filter((x) => HB.fixed(x)); f = f.filter((x) => x !== k); if (on) f.push(k); HB.P.fix = f; if (!on) HB.P.open = true; HB.save(); HB.paint(); HB.setDraw(); return; }
       if (d.mv && d.hk) { const o = HB.ordered(), i = o.indexOf(d.hk), j = i + Number(d.mv); if (i < 0 || j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; HB.P.order = o; HB.save(); HB.paint(); HB.setDraw(); const f = [...HB.sp.querySelectorAll('[data-mv]')].find((x) => x.dataset.mv === d.mv && x.dataset.hk === d.hk); if (f && !f.disabled) f.focus(); }
     },

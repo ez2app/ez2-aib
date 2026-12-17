@@ -100,22 +100,23 @@
 .hb .hbz[hidden]{display:none}
 .hb .hbnone{color:var(--dim);font-size:12px;white-space:nowrap;padding:0 2px 0 10px}.hb .hbnone[hidden]{display:none}
 .hb.empty .hbarw,.hb.empty .hbbar,.hb.empty .hbz{display:none}
-/* r45「＋」主機列設定面板(39ac5;定稿 FINAL-hostsofa ce1c07d5):位置跟主機面板 .hbpop 同一處;顏色都用佈景變數 */
+/* r45「＋」主機列設定面板(39ac5;定稿 FINAL-hostsofa ce1c07d5):位置跟主機面板 .hbpop 同一處;顏色都用佈景變數。
+   重點色的字用 --gold-soft(佈景 A 照底色算到對比 ≥ 4.5;andymini 實走奶油底 + 玫瑰色時 --gold 的字太淡) */
 .send>.hbset{position:absolute;bottom:calc(100% + 38px);width:360px;max-width:calc(100% - 24px);max-height:min(560px,calc(100vh - 160px));overflow:auto;background:var(--panel);border:1px solid var(--gold3);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:12px 14px;z-index:9;color:var(--text);font-size:13px}
 .send>.hbset[hidden]{display:none}
 .send>.hb.pc,.send>.hbpop.pc,.send>.hbset.pc{translate:-50% 0}
-.hbset h2{margin:0 0 8px;font-size:15px;color:var(--gold);display:flex;align-items:center;gap:8px}
+.hbset h2{margin:0 0 8px;font-size:15px;color:var(--gold-soft,var(--gold));display:flex;align-items:center;gap:8px}
 .hbset button{font:inherit;color:inherit;cursor:pointer}
 .hbset .hsx{margin-left:auto;background:none;border:0;color:var(--dim);font-size:14px;min-width:32px;min-height:32px;border-radius:8px}
-.hbset .hsadd{width:100%;min-height:34px;border:1px dashed var(--gold3);background:var(--goldbg);color:var(--gold);border-radius:10px;margin-bottom:8px}
+.hbset .hsadd{width:100%;min-height:34px;border:1px dashed var(--gold3);background:var(--goldbg);color:var(--gold-soft,var(--gold));border-radius:10px;margin-bottom:8px}
 .hbset .hstabs{display:flex;border-bottom:1px solid var(--line);margin-bottom:8px}
 .hbset .hstabs button{flex:1;border:0;background:none;padding:7px 0;color:var(--dim);border-bottom:2px solid transparent}
-.hbset .hstabs button[aria-selected=true]{color:var(--gold);font-weight:600;border-color:var(--gold)}
+.hbset .hstabs button[aria-selected=true]{color:var(--gold-soft,var(--gold));font-weight:600;border-color:var(--gold)}
 .hbset .hsrow{display:flex;align-items:center;gap:10px;margin:6px 0;min-height:32px}
 .hbset .hslab{flex:none;width:76px;color:var(--dim)}
 .hbset .hsseg{flex:1;display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
 .hbset .hsseg button{flex:1;min-height:30px;border:0;background:none;padding:0 6px;white-space:nowrap}
-.hbset .hsseg button[aria-pressed=true]{background:var(--goldbg);color:var(--gold);font-weight:600}
+.hbset .hsseg button[aria-pressed=true]{background:var(--goldbg);color:var(--gold-soft,var(--gold));font-weight:600}
 .hbset input[type=range]{flex:1;min-width:0;accent-color:var(--gold)}
 .hbset .hsn{flex:none;width:62px;text-align:right;font-variant-numeric:tabular-nums}
 .hbset .hscol{flex:none;width:36px;height:30px;border:1px solid var(--line);border-radius:8px;background:none;padding:0}
@@ -130,8 +131,8 @@
 .hbset .hsmv:disabled{opacity:.35;cursor:default}
 .hbset .hsnote{margin:8px 0 2px;color:var(--dim);font-size:12px}
 .hbset .hsft{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
-.hbset .hsft .hswarn{color:var(--gold)}
-.hbset .hsft button{border:1px solid var(--gold3);background:none;color:var(--gold);border-radius:999px;min-height:30px;padding:0 12px}
+.hbset .hsft .hswarn{color:var(--gold-soft,var(--gold))}
+.hbset .hsft button{border:1px solid var(--gold3);background:none;color:var(--gold-soft,var(--gold));border-radius:999px;min-height:30px;padding:0 12px}
 .hbset :focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 /* 底下的字(設定):外掛在格子上標 data-tx,這裡畫在坐墊下面;只當文字 */
 .hb.tx .hbh[data-tx]::after{content:attr(data-tx);position:absolute;left:50%;top:calc(100% + 2px);transform:translateX(-50%);font:600 10px/1.2 -apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--dim);white-space:nowrap;pointer-events:none}
