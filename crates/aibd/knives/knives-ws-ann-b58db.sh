@@ -43,7 +43,7 @@ k ws.js "if (e.key === 'Enter' && ANN.crop && !imeBusy(e) && (!onBtn || toolBtn)
 k ws.js "toolBtn = onBtn && onBtn.matches('[data-anntool],[data-anncol]');" "toolBtn = false;"
 # AN17 截完不跳選單(r45_shot_pick_hooked)
 k ws.js "CT.note = ''; CT.shotPick = CT.att.length - 1; render(); // §2" "CT.note = ''; render(); // §2"
-# AN18 沒有存檔的路也放「進入設計」(按了沒反應;r45_shot_pick)
+# AN18 沒有存檔的路也放「進入設計」(按了沒反應;先紅 branch_only_act_not_gated,r45_shot_pick 也守)
 k ws.js "const design = ctHas('design_put') ?" "const design = true ?"
 # AN19 拿掉沒拿掉那一張(r45_shot_pick)
 k ws.js "if (m === 'drop') { CT.att.splice(k, 1); return render(); }" "if (m === 'drop') { return render(); }"
@@ -59,6 +59,10 @@ k ws.js "e.preventDefault(); ANN.ops.splice(ANN.sel, 1); ANN.sel = null;" "e.pre
 k ws.js "T.addEventListener('pointermove', (e) => { if (!g) return;" "T.addEventListener('pointermove', (e) => { if (true) return;"
 # AN25 拖到按鈕上也當成拖工具列(按鈕按不到;r45_ann_bar_drag)
 k ws.js "if (e.target.closest('button,input,select')) return; const b = T.getBoundingClientRect()" "const b = T.getBoundingClientRect()"
+# AN26 進入設計不先講「所有 AI 都讀得到」就存(afb95 L1;先紅 branch_only_act_not_gated,r45_shot_design 也守)
+k ws.js "if (m === 'design' && a && ctHas('design_put')) { CT.shotDesign = true; return render(); }" "if (m === 'design' && a && ctHas('design_put')) m = 'designok';"
+# AN27 送 design_put 帶的不是上傳的 media_id(r45_shot_design)
+k ws.js "act('design_put', { media_id: String(a.id) })" "act('design_put', { media_id: String(a.full) })"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

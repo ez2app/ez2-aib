@@ -155,6 +155,8 @@ for (const t of acts) {
   if (/^slash_recent_(get|set)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("if (!ctHas('slash_recent_get') || SL.recBusy) return Promise.resolve();") && ws.includes("if (ctHas('slash_recent_set')) act('slash_recent_set'"), 'reason: branch_only_act_not_gated ' + t); continue; } // 18992 9a2f31c540,還沒進這條分支的 aibd
   if (t === 'seat_skills' && !rust.includes('"' + t + '"')) { ok(ws.includes("    if (hasAct('seat_skills') !== true) return Promise.resolve();"), 'reason: branch_only_act_not_gated ' + t); continue; } // 18992 3e013bea95,還沒進這條分支的 aibd
   if (/^acct_(disable|enable)$/.test(t) && !rust.includes('"' + t + '"')) { ok(ws.includes("const stopB = off ? (arHas('acct_enable') ?") && ws.includes(": arHas('acct_disable') ? `<button type=\"button\" class=\"k n\" data-ardis="), 'reason: branch_only_act_not_gated ' + t); continue; }
+  // 截完 → 進入設計(18992 design_put,afb95 已准,還沒進這條分支的 aibd;b58db r45):頁面看 version.acts 有它才放這顆、才送。合進來後拿掉這行
+  if (t === 'design_put' && !rust.includes('"' + t + '"')) { ok(ws.includes("const design = ctHas('design_put') ?") && ws.includes("if (m === 'design' && a && ctHas('design_put')) { CT.shotDesign = true; return render(); }"), 'reason: branch_only_act_not_gated ' + t); continue; }
   ok(rust.includes('"' + t + '"'), 'reason: act_unknown_to_aibd ' + t);
 }
 
@@ -17793,6 +17795,14 @@ lateChecks.push((async () => {
   await a.F.shotPickDo('ann'); const ann = a.st.ann;
   const c = mk([]); await c.F.shotPickDo('drop'); const d = mk([]); await d.F.shotPickDo('x'); const e = mk([]); await e.F.shotPickDo('copy');
   const none = mk([]); none.CT.shotPick = null;
+  // 進入設計：先問(講所有 AI 都讀得到),確定才送 design_put {media_id};取消不送;沒有 design_put 按了也不進確認(兩個方向)
+  const sent = []; const dz = mk(['design_put']); dz.F.__act = null;
+  const dz2 = (() => { const st = { renders: 0 }, CT = { att: [{ id: 'm1', thumb: 't', full: 'f' }], shotPick: 0 };
+    const F = new Function('CT', 'ctHas', 'render', 'annBuild', 'Image', 'b64Blob', 'navigator', 'ClipboardItem', 'act', src + '\nreturn { shotPickHtml, shotPickDo };')(CT, (t) => t === 'design_put', () => {}, () => {}, function () {}, () => ({}), {}, function () {}, async (t, b) => { sent.push([t, b]); return { path: '~/.ez2-aib/pending/design/design-x.png', shared: true }; });
+    return { F, CT }; })();
+  await dz2.F.shotPickDo('design'); const ask = dz2.F.shotPickHtml(), sent0 = sent.length; await dz2.F.shotPickDo('designno'); const back = dz2.F.shotPickHtml(); await dz2.F.shotPickDo('design'); await dz2.F.shotPickDo('designok');
+  ok(ask.includes('所有 AI 都讀得到') && sent0 === 0 && back.includes('data-shotm="design"') && JSON.stringify(sent) === JSON.stringify([['design_put', { media_id: 'm1' }]]) && dz2.CT.note === '已存成設計稿:~/.ez2-aib/pending/design/design-x.png(所有 AI 都讀得到)' && dz2.CT.shotPick === null,
+    'reason: r45_shot_design ' + JSON.stringify([ask.slice(0, 120), sent, dz2.CT.note]));
   ok(h0.includes('📸 已放入對話') && h0.includes('data-shotm="ann"') && h0.includes('data-shotm="copy"') && !h0.includes('data-shotm="design"') && h1.includes('data-shotm="design"')
     && JSON.stringify(ann) === '[true,1]' && a.CT.shotPick === null && c.CT.att.length === 1 && c.CT.att[0].id === 'm1' && d.CT.att.length === 2 && d.CT.shotPick === null && e.CT.note === '已複製這張截圖(還在對話的附件裡)' && none.F.shotPickHtml() === '',
     'reason: r45_shot_pick ' + JSON.stringify([h0, ann, c.CT.att, e.CT.note]));

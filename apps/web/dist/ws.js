@@ -8177,12 +8177,19 @@
   //   「🎨 進入設計」等 aibd 給存檔的路(18992),沒有之前不放這一顆(不放按了沒反應的鈕)
   function shotPickHtml() {
     const k = CT.shotPick; if (k == null || !CT.att[k]) return '';
+    // 進入設計前先講清楚(afb95 L1,R32):存進設計夾後每一席 AI 都讀得到;要遮的先用 ✏️ 標註蓋好再存
+    if (CT.shotDesign) return `<div class="shotpick" role="group" aria-label="存成設計稿"><span>🎨 存成設計稿?</span><small>存進設計夾後，所有 AI 都讀得到;要遮的先按「✏️ 標註後送」蓋好再存</small><button type="button" class="k g" data-shotm="designok">確定存</button><button type="button" class="k" data-shotm="designno">取消</button></div>`;
     const design = ctHas('design_put') ? '<button type="button" class="k" data-shotm="design">🎨 進入設計</button>' : '';
     return `<div class="shotpick" role="group" aria-label="這張截圖要做什麼"><span>📸 已放入對話</span><button type="button" class="k" data-shotm="ann">✏️ 標註後送</button>${design}<button type="button" class="k" data-shotm="copy">⧉ 複製圖</button><button type="button" class="k" data-shotm="drop">拿掉</button><button type="button" class="ghx" data-shotm="x" aria-label="關">×</button></div>`;
   }
   async function shotPickDo(m) {
-    const k = CT.shotPick, a = k != null ? CT.att[k] : null; CT.shotPick = null;
+    const k = CT.shotPick, a = k != null ? CT.att[k] : null;
+    if (m === 'design' && a && ctHas('design_put')) { CT.shotDesign = true; return render(); }
+    if (m === 'designno') { CT.shotDesign = false; return render(); }
+    CT.shotPick = null; CT.shotDesign = false;
     if (!a) return render();
+    // 18992 design_put {media_id}:aibd 從這張上傳(media_put)複製進 pending/design/,檔名 aibd 給;回 {path, shared:true}
+    if (m === 'designok') { try { const r = await act('design_put', { media_id: String(a.id) }); CT.note = '已存成設計稿' + (r && r.path ? ':' + r.path : '') + (r && r.shared ? '(所有 AI 都讀得到)' : ''); } catch (e) { CT.note = '沒存成設計稿:' + ((e && (e.code || e.reason)) || '沒有回應'); } return render(); }
     if (m === 'ann') { const im = new Image(); im.onload = () => annBuild(im, true, k); im.src = a.full || a.thumb; return render(); }
     if (m === 'drop') { CT.att.splice(k, 1); return render(); }
     if (m === 'copy') {
