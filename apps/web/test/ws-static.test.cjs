@@ -14482,7 +14482,7 @@ lateChecks.push((async () => {
   ok(html.indexOf('<script src="widgets/wx.js"></script>') > 0 && html.indexOf('<script src="widgets/wx.js"></script>') < html.indexOf('<script src="widgets/calendar.js"></script>') && W('wx.js').includes('window.WX = api') && W('wx.js').startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室'), 'reason: r40_widget_wx_not_copied');
   ok(cal.includes("wxkey: ['天氣:授權碼要重搬',") && cal.includes("wxnone: ['天氣:地點不支援',") && cal.includes("wxhttp: ['天氣:氣象單位沒回應',") && cal.includes("wxerr: ['天氣:讀不到',") && cal.includes("W.err === 'none' ? U('wxnone') : W.err === 'http' ? U('wxhttp') : U('wxerr')"), 'reason: r40_widget_wx_error_words');
   ok(wj.includes("weather: window.WX && WXOK ? wxGet : undefined,") && wj.includes("WXOK = !(e && e.status === 404);") && wj.includes("if (WXOK === null && window.WX) { wxProbe().then(() => calOpen(from)); return; }") && wj.includes("if (!d || d.code || !d.days) throw d || {}; return d;"), 'reason: r40_widget_wx_drawn_without_backend');
-  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週')") && wj.includes("el('button', 'cbrec cbsoon', '⏱ 排程外掛還在開發中')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,"), 'reason: r40_widget_calendar_sched');
+  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週')") && wj.includes("el('button', 'cbrec cbsoon', '⏱ 排程外掛還在開發中')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: pgLang(), onClose: calClose,"), 'reason: r40_widget_calendar_sched');
   // 行事曆定稿(Andy 12-15,9ad07 轉;樣稿 cal-mock-9ad07):照搬那支只開三個口(r40-widgets.mjs C4–C6),外觀在 r40-widgets.css 蓋,不手改照搬的檔
   { const tool = fs.readFileSync(path.join(__dirname, '../tools/r40-widgets.mjs'), 'utf8'), wc = W('r40-widgets.css');
     ok(["'C4');", "'C5');", "'C6');"].every((x) => tool.includes(x)) && cal.includes("if (opt.mark) { const mk = opt.mark(yy, mm, dd) || [];") && cal.includes("if (opt.detail) { const ex = opt.detail(py, pm, pd); if (ex) dt.append(ex); }") && cal.includes("if (opt.after) opt.after(root); }")
@@ -15483,6 +15483,16 @@ lateChecks.push((async () => {
     ok(got.join('|') === "● Last reachable · 12/17 13:00|Not checked yet|1 site(s) · Server (connection check only) · root@192.0.2.1|Take back the site key|✕ Offline|Test machine · macOS · ● Can't connect|Disk 12G left / 50G · Temp 45°|Status|テスト機 · 接続できません|ディスクの空きが少ない|Not removed: Can't find this host (another tab may have removed it)"
       && hj.includes("return ['● ' + (at ? '上次連得上 · ' + when(at) : '連得上'), 'ok'];") && hj.includes("if (!c) return ['還沒檢查', 'dim'];") && hj.includes("(mine.length ? mine.length + ' 個網站 · ' : '') + '伺服器(只檢查連線)'")
       && aj.includes("const KIND = { lease: '測試機', managed: '登記的主機', ez2: 'Ez2 主機' };") && aj.includes("lowd: '空間偏少', off: '連不上'") && aj.includes("set(q('jobk'), dim || ez ? '狀態' : '現在在做');") && aj.includes("${t != null ? ' · 溫度 ' + esc(t) : ''}"), 'reason: r42_i18n_hosts ' + JSON.stringify(got));
+  }
+  // r42 複製鈕四語、行事曆膠囊的星期跟頁面語言(b58db 12-17,Andy r41 截圖 en / ja:「複製」「12/17 週四」照中文)
+  {
+    const wj = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.js'), 'utf8');
+    const m = /const pgLang = \(\) => \{([^\n]*)\};/.exec(wj), pg = (lang) => (m ? new Function('document', m[1])({ documentElement: { lang } }) : null);
+    const d = new Date(Date.UTC(2026, 11, 17, 4)), wd = (L) => new Intl.DateTimeFormat(L, { weekday: 'short' }).format(d);
+    const got = [t('複製'), mk('ja').X.t('複製'), t('已選取,按 ⌘C'), pg('en'), pg('ja-JP'), pg('ko'), pg('zh-TW'), pg(''), wd(pg('en')), wd(pg('ja')), wd(pg('zh-TW'))];
+    ok(got.join('|') === 'Copy|コピー|Selected, press ⌘C|en|ja|ko|zh-TW|zh-TW|Thu|木|週四'
+      && wj.includes("new Intl.DateTimeFormat(L, { weekday: 'short' }).format(d)") && !wj.includes("Intl.DateTimeFormat('zh-TW'") && wj.includes("lang: pgLang(), onClose: calClose,")
+      && wj.includes("lo.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });") && wj.includes('if (lo) lo.disconnect(); };'), 'reason: r42_i18n_copy_and_date ' + JSON.stringify(got));
   }
 }
 // r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;

@@ -372,6 +372,12 @@
     '跟原本一樣，沒有改': ['Same as before, nothing changed', '元と同じなので、変えていません', '원래와 같아 바꾸지 않았습니다'],
     '已經有一個在列了，等它列完再按': ['One list is already being made; wait for it, then press again', 'すでに一覧を作成中です。終わってから押してください', '이미 목록을 만드는 중입니다. 끝난 뒤 누르세요'],
     '存好了,所有主機都照這個': ['Saved; all hosts use this now', '保存しました。すべてのホストがこの設定になります', '저장했습니다. 모든 호스트가 이 설정을 따릅니다'],
+    // 複製鈕與行事曆膠囊的說明(b58db 12-17,Andy r41 截圖 en / ja:「複製」照中文;日期的星期改在 r40-widgets.js 跟 <html lang>)
+    '複製': ['Copy', 'コピー', '복사'],
+    '複製原文': ['Copy the original text', '原文をコピー', '원문 복사'],
+    '已選取,按 ⌘C': ['Selected, press ⌘C', '選択しました。⌘C を押してください', '선택됨, ⌘C 누르기'],
+    '已選取,按 Ctrl+C': ['Selected, press Ctrl+C', '選択しました。Ctrl+C を押してください', '선택됨, Ctrl+C 누르기'],
+    '點開看萬年行事曆與排程': ['Open the calendar and schedule', '開いてカレンダーと予定を見る', '열어서 달력과 일정 보기'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [

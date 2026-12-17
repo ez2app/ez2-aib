@@ -925,6 +925,12 @@ k r40/r40-i18n.js "    ['✓ 這一回合做完 · {x}', [" "    ['✓ 這一回
 k r40/r40-i18n.js "    '還沒檢查': ['Not checked yet'," "    '還沒檢查 ': ['Not checked yet',"
 # CK493 主機小窗「測試機 · 連不上」第一段照留,種類不換(r42_i18n_hosts)
 k r40/r40-i18n.js "    ['測試機 · {x}', [" "    ['測試機 ·· {x}', ["
+# CK494 行事曆膠囊的星期寫死繁中(Andy 12-17 en / ja 截圖「12/17 週四」;r42_i18n_copy_and_date)
+k r40/widgets/r40-widgets.js "new Intl.DateTimeFormat(L, { weekday: 'short' })" "new Intl.DateTimeFormat('zh-TW', { weekday: 'short' })"
+# CK495 換語言後膠囊不重畫,要等下一分鐘(r42_i18n_copy_and_date)
+k r40/widgets/r40-widgets.js "if (lo) lo.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });" "void 0;"
+# CK496 「複製」鈕 en / ja 照中文(r42_i18n_copy_and_date)
+k r40/r40-i18n.js "    '複製': ['Copy'," "    '複製 ': ['Copy',"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

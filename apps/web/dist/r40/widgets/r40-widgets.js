@@ -27,15 +27,20 @@
   const usable = (id) => REG.has(id) && (id.startsWith('g:') || (installed ? installed.has(id) : BUILTIN.includes(id)));
   window.__r40Widgets = { reg, get ids() { return [...REG.keys()].filter(usable); } };
 
+  // 頁面語言 → 行事曆用的四語之一(<html lang> 由 r40 外框設;認不得的照繁中)
+  const pgLang = () => { const l = String(document.documentElement.lang || '').toLowerCase(); return l.startsWith('en') ? 'en' : l.startsWith('ja') ? 'ja' : l.startsWith('ko') ? 'ko' : 'zh-TW'; };
   // 燈管時鐘:艦長室原樣
   reg({ id: 'nixie-clock', title: '燈管時鐘', icon: '🕰', mount(box) { const n = el('span', 'nixie'); n.setAttribute('role', 'timer'); n.setAttribute('aria-live', 'off'); box.append(n); return window.__nixieMount ? window.__nixieMount(n) : () => {}; } });
   // 行事曆:膠囊 = 今天日期 + 星期(艦長室 chipCal 的字);點開 = 萬年行事曆 + 今天 / 本週排程
   reg({ id: 'calendar', title: '行事曆', icon: '📅', mount(box) {
     const b = el('button', 'cbcal'); b.type = 'button';
-    const draw = () => { const d = new Date(), txt = '📅 ' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + new Intl.DateTimeFormat('zh-TW', { weekday: 'short' }).format(d), full = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'full' }).format(d) + ' · 點開看萬年行事曆與排程';
+    // 星期跟頁面語言(Andy 12-17 en / ja 截圖還是「週四」):照 <html lang>,換語言當下重畫(不另開計時)
+    const draw = () => { const d = new Date(), L = pgLang(), txt = '📅 ' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + new Intl.DateTimeFormat(L, { weekday: 'short' }).format(d), full = new Intl.DateTimeFormat(L, { dateStyle: 'full' }).format(d) + ' · 點開看萬年行事曆與排程';
       if (b.textContent !== txt) b.textContent = txt; if (b.title !== full) { b.title = full; b.setAttribute('aria-label', full); } };
     b.addEventListener('click', (e) => { if (!drag.moved) calOpen(b); e.stopPropagation(); });
-    draw(); const iv = setInterval(() => { if (!document.hidden) draw(); }, 60000); box.append(b); return () => clearInterval(iv);
+    draw(); const iv = setInterval(() => { if (!document.hidden) draw(); }, 60000); box.append(b);
+    const lo = typeof MutationObserver === 'function' ? new MutationObserver(draw) : null; if (lo) lo.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    return () => { clearInterval(iv); if (lo) lo.disconnect(); };
   }, warn: () => false }); // 排程前 5 分鐘亮:排程外掛還在開發中(r40-data sched not_built)⇒ 先不亮
   // 曲線那幾格(chat-gauge13 畫的小橫條 + 數字)本身就是條上的格子:把它的 .gw 搬進「|」左 / 右那段,點它照樣開最近 10 分鐘
   // 它沒數字(H[k] 沒有 ⇒ span 是空的)= 後端沒給 ⇒ 不出現(CPU 使用率、熱度目前 aibd 沒給:列給 9ad07)
@@ -259,7 +264,7 @@
     document.body.append(calBox);
     // 艦長室 showCalendar 同一個呼叫(含天氣 / 地點 / 自動偵測);天氣由 aibd 代理(001c4,形狀同艦長室 /api/wx),aibd 沒有這支 ⇒ 不給 weather,面板就不畫天氣
     // mark / detail / footFold / after:r40-widgets.mjs 的 C4–C6(🔑 恢復日、點日子的當天紀錄、底部一行可展開、右下今天 / 本週)
-    calPanel = window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,
+    calPanel = window.CALENDAR.mount(calBox, { now: Date.now(), lang: pgLang(), onClose: calClose,
       weather: window.WX && WXOK ? wxGet : undefined,
       place: wxPlace(), onPlace: (id) => wxSet('place', id),
       mark: calMarks, detail: calDetail, footFold: ['紅字 = 台灣放假日;節氣、農曆依香港天文台。', '看完整說明'], after: calSide });
