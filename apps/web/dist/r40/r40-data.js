@@ -650,6 +650,13 @@
           if (id) FULL[c] = id;
           if (c && c !== tmp) { if (SD.in['a:' + tmp]) { SD.in['a:' + c] = SD.in['a:' + tmp]; delete SD.in['a:' + tmp]; sdKeep(); } o.code = c; }
           o.st = 'ok';
+          // 從專案開的:記進這位的專案歷史(a.h)與席表(a.s)。人格清單只在載頁時讀一次,不記的話不重新整理、再選同一個專案帶不回剛開的這一席(aeb5c 12-17 L1)
+          if (c && a.pj && Array.isArray(a.h)) {
+            const at = fmt(new Date().toISOString());
+            a.h = [[a.pj, at, c]].concat(a.h.filter((h) => !(h[0] === a.pj && h[2] === c)));
+            if (Array.isArray(a.s)) { const s0 = a.s.find((x) => x.id === c); if (s0) Object.assign(s0, { on: true, old: false, at }); else a.s.unshift({ id: c, m: a.model || '', at, mode: S.mode || 'safe', ai: a.brand || '', on: true, old: false }); }
+            S.pjKey = null; // shell 的 pjAuto 看勾的專案沒變就不重算(取消再勾是在專案頁做的,AI 頁畫的時候還是同一組)⇒ 歷史變了,下次畫 AI 頁要重算
+          }
           if (r.wait) notify(tr('{n} 已送出再啟動', { n: o.n }), r.wait, k); else notify(tr('{n} 開好了', { n: o.n }), tr('可以開始派工'), k);
           if (i === jobs.length - 1 && !S.first) S.first = [Math.round((Date.now() - S.t0) / 1000), S.clicks];
           draw();

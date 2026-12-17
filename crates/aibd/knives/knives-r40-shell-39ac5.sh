@@ -775,6 +775,12 @@ k r40-plug.js "observe(document.documentElement, { attributes: true, attributeFi
 k r40-i18n.js "['目前版本 {x}', ['Current version {x}'" "['目前版本了 {x}', ['Current version {x}'"
 # RS387 「帶來…」不先換就串上說明(en / ja 下那一段是中文;r42_plug_brings_said_in_lang)
 k r40-plug.js "window.r40i18n.t(BRINGS[nm].say) : BRINGS[nm].say)" "BRINGS[nm].say : BRINGS[nm].say)"
+# RS388 從專案開好的席不記進這位的專案歷史(不重新整理再選同一個專案帶不回;r42_pj_reselect_brings_new_seat)
+k r40-data.js "if (c && a.pj && Array.isArray(a.h)) {" "if (false) {"
+# RS389 同一席再開一次專案歷史記兩筆(r42_pj_record_once)
+k r40-data.js "a.h = [[a.pj, at, c]].concat(a.h.filter((h) => !(h[0] === a.pj && h[2] === c)));" "a.h = [[a.pj, at, c]].concat(a.h);"
+# RS390 記了專案歷史但不讓 AI 頁重算(專案頁取消再勾同一個,AI 頁還是同一組就不帶回;實走 pjB 抓到;r42_pj_reselect_brings_new_seat)
+k r40-data.js "            S.pjKey = null; // shell 的 pjAuto" "            void 0; // shell 的 pjAuto"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

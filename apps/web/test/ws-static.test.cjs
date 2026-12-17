@@ -13634,6 +13634,26 @@ lateChecks.push((async () => {
     // 回到對話時 .who 是新的(ResizeObserver 盯的是舊的):#app 換內容時開著面板又沒 up 才排一次 lbQ
     && sh.includes("{const a=document.getElementById('app');if(a&&typeof MutationObserver==='function')new MutationObserver(()=>{if(LBC&&!$('#lbp')?.classList.contains('up'))lbQ()}).observe(a,{childList:true})}"), 'reason: r42_lbp_back_after_hidden ' + JSON.stringify([a, b]));
 }
+// r42 aeb5c L1(9ad07 派):從專案開完席，不重新整理、再選同一個專案，要帶回剛開的那一席。開好時記進這位的專案歷史 a.h 與席表 a.s,
+//   再用 shell.js 自己的 pjAI / pjAuto 跑一次「再選這個專案」
+{
+  const dat = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+  const i0 = dat.indexOf('          // 從專案開的:記進這位的專案歷史'), i1 = dat.indexOf('          if (r.wait) notify(', i0);
+  const rec = i0 > 0 && i1 > i0 ? new Function('a', 'c', 'S', 'fmt', dat.slice(i0, i1)) : null;
+  const j0 = sh.indexOf('const pjAI=()=>'), j1 = sh.indexOf('\n', sh.indexOf('function pjAuto(){'));
+  const run = (a, S) => { const picked = []; new Function('S', 'pickSeat', sh.slice(j0, j1) + '\npjAuto();')(S, (x, id) => picked.push(id)); return picked; };
+  const a = { u: 'p1', n: '甲', h: [['old', '2026-12-01 10:00', 'zzzzz']], s: [], w: {}, pj: 'P9', model: 'm', brand: 'claude' };
+  const before = rec && run({ h: a.h.slice() }, { ps: new Set(['P9']), as: new Set(), A: [Object.assign({}, a, { h: a.h.slice() })], pjKey: '' }).length;
+  const S = { ps: new Set(['P9']), as: new Set(), A: [a], pjKey: 'P9', mode: 'work' }; if (rec) rec(a, 'abcde', S, () => '2026-12-17 20:00'); const picked = rec ? run(a, S) : [];
+  ok(rec && before === 0 && a.h[0].join('|') === 'P9|2026-12-17 20:00|abcde' && a.s[0].id === 'abcde' && a.s[0].on && a.s[0].mode === 'work' && S.as.has('p1') && picked.join() === 'abcde',
+    'reason: r42_pj_reselect_brings_new_seat ' + JSON.stringify({ before, h: a.h, s: a.s, as: [...S.as], picked }));
+  // 同一席再開一次:不重複記，席表那一筆改成在跑
+  if (rec) { a.s[0].on = false; rec(a, 'abcde', { mode: 'work' }, () => '2026-12-17 21:00'); }
+  ok(rec && a.h.filter((h) => h[2] === 'abcde').length === 1 && a.s.filter((x) => x.id === 'abcde').length === 1 && a.s[0].on === true, 'reason: r42_pj_record_once ' + JSON.stringify([a.h, a.s]));
+  // 沒綁專案開的不記
+  const b = { u: 'p2', h: [], s: [], pj: '' }; if (rec) rec(b, 'fffff', { mode: 'safe' }, () => 'x');
+  ok(rec && b.h.length === 0 && b.s.length === 0, 'reason: r42_pj_record_only_with_project');
+}
 // r40 外框(39ac5 12-15,DESIGN-r40b-port r0;r40-split.mjs 從 r40b 拆出來):CSP 下要能跑、假資料拿乾淨、「還沒接上」只登記在一張表
 {
   const D40 = path.join(__dirname, '../dist/r40'), r = (f) => fs.readFileSync(path.join(D40, f), 'utf8');
