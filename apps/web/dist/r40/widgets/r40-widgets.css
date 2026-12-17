@@ -84,11 +84,12 @@
 .send>.hb{position:absolute;top:-25px;height:48px;display:flex;align-items:center;gap:4px;padding:0 10px 0 6px;border:1.5px solid var(--gold3);border-radius:999px;background:var(--panel);box-shadow:0 0 0 4px var(--bg,#0c0d10);z-index:4;user-select:none;-webkit-user-select:none;overflow:visible}
 .send>.hb[hidden]{display:none}
 .hb .hbarw{width:26px;height:26px;border:0;background:transparent;color:var(--gold);font-size:16px;cursor:pointer;padding:0}
-.hb .hbz{display:flex;align-items:center;gap:6px;padding:14px 8px;margin:-14px -4px;overflow:visible;transition:max-width .35s ease,opacity .25s}
+.hb .hbz{display:flex;align-items:center;gap:6px;padding:22px 20px;margin:-22px -16px;overflow:visible;transition:max-width .35s ease,opacity .25s} /* r44:光暈(.hau 外擴 7 + 模糊 12 = 19px)整圈留得下,收合段捲動時上下不再被切成直邊(Andy 19:5x「光暈變方形」) */
 .hb .hbfold{max-width:900px;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior:contain}
 .hb .hbfold::-webkit-scrollbar{display:none}
 .send>.hb{max-width:calc(100% - 40px)}
 .hb .hbfix{flex:none}
+.hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}
 .hb.closed .hbfold{max-width:0!important;opacity:0;padding:0;margin:0;overflow:hidden;pointer-events:none}
 .hb .hbz[hidden]{display:none}
 .hb .hbbar{width:1px;height:26px;background:var(--gold3);margin:0 6px;opacity:.7}
@@ -101,7 +102,14 @@
 .hb .hbic svg{width:18px;height:18px;fill:none;stroke:var(--gold);stroke-width:1.4}
 .hb .hbic:hover{background:var(--goldbg)}.hb .hbic.on{border-color:var(--gold3);background:var(--goldbg)}
 .hb .hbvs{width:1px;height:18px;background:var(--line);margin:0 2px}
-.hb .hbh{position:relative;display:flex;align-items:center;padding:2px 3px;border-radius:999px;cursor:pointer;outline:none}
+.hb .hbh{position:relative;display:flex;align-items:center;padding:2px 3px;border-radius:10px;cursor:pointer;outline:none;transform-origin:50% 100%;transition:transform .18s ease-out;--hbp:10px} /* r44:圓角跟卡(.hbx 7px + 3px)一樣,選中 / 滑過的底不再是另一個形狀 */
+.hb:not(.v) .hbh{--hbp:33px}
+/* r44(Andy 12-17 19:5x):滑過一張 ⇒ 那張放大 1.6 倍、往上浮(可以超出主機列上框線),左右鄰卡讓位(推開,不是蓋上去);只用 transform,不重排 */
+.hb .hbh:hover,.hb .hbh:focus-visible{transform:translateY(-10px) scale(1.6);z-index:6}
+.hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{transform:translateX(var(--hbp))}
+.hb .hbh:has(~ .hbh:hover),.hb .hbh:has(~ .hbh:focus-visible){transform:translateX(calc(-1 * var(--hbp)))}
+.hb .hbh:hover .hcap,.hb .hbh:focus-visible .hcap{display:flex}
+@media (prefers-reduced-motion:reduce){.hb .hbh,.hb .hbh:hover,.hb .hbh:focus-visible,.hb .hbh:hover ~ .hbh,.hb .hbh:has(~ .hbh:hover),.hb .hbh:focus-visible ~ .hbh,.hb .hbh:has(~ .hbh:focus-visible){transform:none;transition:none}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow:inset 0 0 0 1px var(--gold)}.hb .hbh:hover .hcap,.hb .hbh:focus-visible .hcap{display:none}}
 .hb .hbh:hover,.hb .hbh:focus-visible{background:var(--goldbg)}
 .hb .hbh.sel{background:var(--goldbg);box-shadow:inset 0 0 0 1px var(--gold3)}
 .hb .hbh.drag{opacity:.6}

@@ -55,6 +55,15 @@
   const gb = (v) => (num(v) == null ? '—' : (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + 'G');
   const job = (h) => { if (!h) return '—'; const st = stOf(h), w = whyTxt(h); if (DIM[st]) return ST_TXT[st] + (w ? ':' + w : ''); const L = h.lease; if (L && L.run) return (L.seat ? L.seat + ' 在用:' : '') + L.run + (num(L.queue) ? ` · 排隊 ${L.queue}` : ''); return L ? '閒著' + (num(L.queue) ? ` · 排隊 ${L.queue}` : '') : '—'; };
 
+  // r44(Andy 12-17 19:5x):小卡上一眼看得出 Mac / Windows / Linux。os 是取樣器給的(host_sampler.rs:macos / linux / other;Windows 主機由 aibd 主機資料標 windows);
+  //   沒有或認不得就不畫(照原本的樣子)。系統名是產品名,四語都一樣
+  const OS = { macos: ['Mac', 'M11.2 3.1c.6-.8 1-1.8.9-2.8-.9 0-2 .6-2.6 1.4-.6.7-1 1.7-.9 2.7 1 .1 2-.5 2.6-1.3zM13.8 11.6c0-1.9 1.6-2.9 1.7-2.9-.9-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7s-1.6-.7-2.6-.7C5.6 7.2 4.2 8 3.5 9.4c-1.5 2.6-.4 6.4 1.1 8.5.7 1 1.5 2.2 2.6 2.1 1 0 1.4-.7 2.7-.7s1.6.7 2.7.6c1.1 0 1.8-1 2.5-2.1.8-1.2 1.1-2.3 1.1-2.4 0 0-2.4-.9-2.4-3.8z'],
+    windows: ['Windows', 'M2 4.6l7-1v6.8H2zm8-1.1L20 2v8.4H10zM2 11.4h7v6.8l-7-1zm8 0h10V20l-10-1.4z'],
+    linux: ['Linux', 'M10 2c-2 0-3.2 1.7-3.2 4 0 1.1.2 1.8-.3 2.9C5.6 10.8 4 12.6 4 15.2c0 1 .3 1.8.8 2.4-.6.4-1.3.9-1 1.6.4.8 2 .5 3.2.5h6c1.2 0 2.8.3 3.2-.5.3-.7-.4-1.2-1-1.6.5-.6.8-1.4.8-2.4 0-2.6-1.6-4.4-2.5-6.3-.5-1.1-.3-1.8-.3-2.9C13.2 3.7 12 2 10 2zM8.6 5.6a.7.9 0 110 1.8.7.9 0 010-1.8zm2.8 0a.7.9 0 110 1.8.7.9 0 010-1.8zM10 8.2l1.6.9-1.6.8-1.6-.8z'] };
+  const osOf = (h) => (h && typeof h.os === 'string' && OS[h.os] ? h.os : '');
+  const pct = (v) => (num(v) == null ? '—' : Math.round(v) + '%');
+  const capTxt = (k, h) => { if (!h) return [k, '']; const o = osOf(h), st = stOf(h); return [k + (o ? ' · ' + OS[o][0] : ''), DIM[st] ? ST_TXT[st] : 'CPU ' + pct(h.cpu && h.cpu.used_pct) + ' · 記憶體 ' + pct(h.mem && h.mem.used_pct) + ' · 剩 ' + gb(h.disk && h.disk.free_gb)]; };
+
   /* ---------- 一格 ---------- */
   const svg = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
   function rack(v, k) {
@@ -104,9 +113,12 @@
     const au = document.createElement('span'), ar = document.createElement('span'), ai = document.createElement('i'), ri = document.createElement('i');
     au.className = 'hau'; ar.className = 'har'; au.append(ai); ar.append(ri);
     const [s, R] = rack(v, k); box.append(au, ar, s, R.fan, R.la); el.append(box);
+    // 系統小圖示(卡底右下)與放大時的兩行字(滑過才看得到;r40-widgets.css .hbh:hover)
+    const osb = document.createElement('span'); osb.className = 'hos'; osb.hidden = true; osb.innerHTML = '<svg viewBox="0 0 22 22" aria-hidden="true"><path d=""/></svg>'; box.append(osb);
+    const cap = document.createElement('span'); cap.className = 'hcap'; cap.setAttribute('aria-hidden', 'true'); const c1 = document.createElement('b'), c2 = document.createElement('small'); cap.append(c1, c2); el.append(cap);
     el.setAttribute('aria-label', k);
     // 動畫狀態(樣稿 frame()):角度、速度、負載都慢慢追(負載 0.35 / 秒、速度 0.4 / 秒 ⇒ 約 6–8 秒跟上)
-    const A = { ang: Math.random() * 360, ld: 0, v: 0, fan: 0, led: 0, st: '', c1: '', c2: '', pts: '', dp: -1, a: '' };
+    const A = { ang: Math.random() * 360, ld: 0, v: 0, fan: 0, led: 0, st: '', c1: '', c2: '', pts: '', dp: -1, a: '', os: null, cap: '' };
     function draw() { // 資料來了:只改變了的屬性
       const h = find(k), st = stOf(h);
       if (A.st !== st) { A.st = st; el.dataset.s = st; el.classList.toggle('off', !!DIM[st]); el.classList.toggle('lowd', st === 'lowd'); }
@@ -114,7 +126,9 @@
       if (pts !== A.pts) { A.pts = pts; R.ln.setAttribute('points', pts); }
       const fr = h && h.disk && num(h.disk.free_gb) != null && num(h.disk.total_gb) ? Math.min(1, h.disk.free_gb / h.disk.total_gb) : 0;
       if (Math.abs(fr - A.dp) > 0.002) { A.dp = fr; R.disk(fr); }
-      const lab = k + ' · ' + ST_TXT[st]; if (A.a !== lab) { A.a = lab; el.setAttribute('aria-label', lab); }
+      const o = osOf(h); if (A.os !== o) { A.os = o; osb.hidden = !o; el.dataset.os = o || ''; if (o) { osb.querySelector('path').setAttribute('d', OS[o][1]); osb.title = OS[o][0]; } }
+      const [t1, t2] = capTxt(k, h), ct = t1 + '|' + t2; if (A.cap !== ct) { A.cap = ct; c1.textContent = t1; c2.textContent = t2; }
+      const lab = k + (o ? ' · ' + OS[o][0] : '') + ' · ' + ST_TXT[st]; if (A.a !== lab) { A.a = lab; el.setAttribute('aria-label', lab); }
     }
     const off1 = ctx.subscribe(STREAM, (d) => { feed(d); draw(); });
     draw();
@@ -228,6 +242,6 @@
     permissions: { acts: ['host_limits_get', 'host_limits_set', 'host_clean_plan'], data: [STREAM] },
     hosts: (d) => list(d).map((h) => h.name),
     mount, tip, panel: { mount: panelMount },
-    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, rows }, // ws-static 在 vm 裡實跑
+    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, rows, osOf, capTxt, OS }, // ws-static 在 vm 裡實跑
   });
 })();

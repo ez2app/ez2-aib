@@ -239,6 +239,7 @@
       const a = open ? '＞' : '＜'; if (HB.arw.textContent !== a) { HB.arw.textContent = a; HB.arw.title = open ? '收起收合的主機' : '展開收合的主機'; HB.arw.setAttribute('aria-expanded', String(open)); }
       HB.fold.hidden = !want.fold.length && !HB.drag;
       for (const b of HB.ap.querySelectorAll('[data-hbst]')) { const on = b.dataset.hbst === HB.P.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
+      const fit = !(HB.fold.scrollWidth > HB.fold.clientWidth + 1); if (HB.fold.dataset && HB.fold.dataset.fit !== String(fit)) HB.fold.dataset.fit = String(fit); // r44:收合段不用捲時不切邊,放大的卡才浮得出來(39ac5)
       rafKick();
     },
     addOpen(v) { HB.ap.hidden = !v; HB.add.setAttribute('aria-expanded', String(!!v)); },
@@ -255,7 +256,7 @@
     showTip() {
       const t = HB.tip; if (!t) return;
       const k = HB.hov, c = k && HB.cells.get(k), d = HB.plug;
-      if (!c || k === HB.sel || HB.drag || !d.tip) { if (!t.hidden) t.hidden = true; return; }
+      if (!c || k === HB.sel || HB.drag || !d.tip || !reduced()) { if (!t.hidden) t.hidden = true; return; } // r44:滑過的卡自己放大、寫主機名 / 系統 / 數字(.hcap);只有減少動態時才出這個提示框
       const h = d.tip(k); if (!h) { t.hidden = true; return; }
       if (t.innerHTML !== h) t.innerHTML = h;
       const hr = HB.host().getBoundingClientRect(), r = c.el.getBoundingClientRect();

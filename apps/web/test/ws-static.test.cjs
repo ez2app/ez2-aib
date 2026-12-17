@@ -16160,6 +16160,17 @@ lateChecks.push((async () => {
   ok(JSON.stringify(plug.hosts(D)) === '["mac-a","pro13","eu01","ez-shop","m1","win1","x9"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
   const st = plug.hosts(D).map((k) => plug._t.stOf(D.hosts.find((h) => h.name === k))).join();
   ok(st === 'busy,off,lowd,ok,wait,uns,off', 'reason: r40_host_states ' + st);
+  // r44(Andy 12-17 19:5x):小卡的系統圖示、放大時的字;光暈圓角、滑過放大推開(兩個方向)
+  { const css = fs.readFileSync(path.join(W, 'r40-widgets.css'), 'utf8'), T = plug._t;
+    ok(T.osOf({ os: 'macos' }) === 'macos' && T.osOf({ os: 'windows' }) === 'windows' && T.osOf({ os: 'linux' }) === 'linux' && T.osOf({ os: 'other' }) === '' && T.osOf({ os: 'macOS 15.6' }) === '' && T.osOf({}) === '' && T.osOf(null) === ''
+      && JSON.stringify(T.capTxt('lin-a', { name: 'lin-a', state: 'ok', os: 'linux', cpu: { used_pct: 12.4 }, mem: { used_pct: 40 }, disk: { free_gb: 29.4, total_gb: 100 } })) === '["lin-a · Linux","CPU 12% · 記憶體 40% · 剩 29.4G"]'
+      && JSON.stringify(T.capTxt('p', { name: 'p', state: 'offline' })) === '["p","連不上"]' && Object.keys(T.OS).join() === 'macos,windows,linux', 'reason: r44_hostcard_os_and_caption');
+    ok(ah.includes("const lab = k + (o ? ' · ' + OS[o][0] : '') + ' · ' + ST_TXT[st];") && ah.includes("osb.hidden = !o;") && /\.hbx \.hos svg\{[^}]*fill:/.test(hc) && !/<img|url\(/.test(hc.slice(hc.indexOf('.hbx .hos'))), 'reason: r44_hostcard_os_icon_inline');
+    ok(/\.hb \.hbz\{[^}]*padding:22px 20px;margin:-22px -16px/.test(css) && /\.hb \.hbh\{[^}]*border-radius:10px/.test(css) && !/\.hb \.hbh\{[^}]*border-radius:999px/.test(css), 'reason: r44_hostcard_glow_round');
+    ok(/\.hb \.hbh:hover,\.hb \.hbh:focus-visible\{transform:translateY\(-10px\) scale\(1\.6\)/.test(css) && /\.hb \.hbh:hover ~ \.hbh,[^{]*\{transform:translateX\(var\(--hbp\)\)\}/.test(css) && /\.hb \.hbh:has\(~ \.hbh:hover\),[^{]*\{transform:translateX\(calc\(-1 \* var\(--hbp\)\)\)\}/.test(css)
+      && /\.hb \.hbh\{[^}]*transition:transform \.18s/.test(css) && !/\.hb \.hbh[^{]*:hover[^{]*\{[^}]*(width|height|margin|left|top):/.test(css.replace(/@media \(prefers-reduced-motion:reduce\)\{[^@]*\}\}/, '')), 'reason: r44_hostcard_hover_grows_pushes');
+    ok(/@media \(prefers-reduced-motion:reduce\)\{\.hb \.hbh,[^{]*\{transform:none;transition:none\}\.hb \.hbh:hover,\.hb \.hbh:focus-visible\{box-shadow:inset 0 0 0 1px var\(--gold\)\}/.test(css) && sl.includes("|| !d.tip || !reduced()) { if (!t.hidden) t.hidden = true; return; }"), 'reason: r44_hostcard_reduced_motion_border_only');
+    ok(sl.includes("const fit = !(HB.fold.scrollWidth > HB.fold.clientWidth + 1);") && css.includes('.hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}'), 'reason: r44_hostcard_fold_not_clipped'); }
   ok(plug.tip('mac-a').includes('CPU 78% · 記憶體 61%') && plug.tip('mac-a').includes('現在:ebab8 在用:編譯 · 排隊 1') && plug.tip('mac-a').includes('測試機 · macOS 15.6 · ') && plug.tip('mac-a').includes('溫度 62°')
     && plug.tip('pro13').includes('連不上</div><div class="d">這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU') && !plug.tip('eu01').includes('現在:'), 'reason: r40_host_tip ' + plug.tip('pro13'));
   // 18992 r4:waiting / unsupported 有字;不認得的 why 碼不印出來;溫度照 max_c / speed_limit_pct;清理清單照 rows / skipped / total_gb

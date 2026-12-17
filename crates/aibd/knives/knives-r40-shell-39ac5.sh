@@ -865,6 +865,22 @@ k r40-aislots.js "const w = SS[sh.seat], lbl = (w && w.t) ||" "const w = null, l
 k widgets/r40-badge.js "if (st !== 404 && st !== 403 && !document.hidden) {" "if (false) {"
 # RS439 另一個方向:403 / 404(一直讀不到)也一直重試(r44_stuck_unreadable_retries)
 k widgets/r40-badge.js "if (st !== 404 && st !== 403 && !document.hidden) {" "if (!document.hidden) {"
+# RS440 光暈又被收合段切成直邊(r44_hostcard_glow_round)
+k widgets/r40-widgets.css "padding:22px 20px;margin:-22px -16px;" "padding:14px 8px;margin:-14px -4px;"
+# RS441 卡的底又是膠囊形,跟卡不同圓角(r44_hostcard_glow_round)
+k widgets/r40-widgets.css "border-radius:10px;cursor:pointer;outline:none;transform-origin" "border-radius:999px;cursor:pointer;outline:none;transform-origin"
+# RS442 滑過不放大(r44_hostcard_hover_grows_pushes)
+k widgets/r40-widgets.css "{transform:translateY(-10px) scale(1.6);z-index:6}" "{z-index:6}"
+# RS443 放大的卡蓋住鄰卡,鄰卡不讓位(r44_hostcard_hover_grows_pushes)
+k widgets/r40-widgets.css ".hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{transform:translateX(var(--hbp))}" ".hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{}"
+# RS444 減少動態時照樣放大(r44_hostcard_reduced_motion_border_only)
+k widgets/r40-widgets.css "{transform:none;transition:none}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow" "{}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow"
+# RS445 系統讀不懂也亂畫圖示(r44_hostcard_os_and_caption)
+k widgets/aib-host/aib-host.js "typeof h.os === 'string' && OS[h.os] ? h.os : ''" "typeof h.os === 'string' ? 'macos' : ''"
+# RS446 放大時不寫數字(r44_hostcard_os_and_caption)
+k widgets/aib-host/aib-host.js "'CPU ' + pct(h.cpu && h.cpu.used_pct) + ' · 記憶體 '" "'' + ' · 記憶體 '"
+# RS447 收合段不用捲也切邊,放大的卡浮不出來(r44_hostcard_fold_not_clipped)
+k widgets/r40-widgets.css ".hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}" ".hb:not(.closed) .hbfold[data-fit=true]{}"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
