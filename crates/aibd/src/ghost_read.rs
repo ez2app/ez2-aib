@@ -427,6 +427,9 @@ pub async fn list(st: &AppState, counts_only: bool, lim: Limits) -> Value {
         "seats": seats_v,
         "outside": outside_v,
         "left": left_v.unwrap_or_default(),
+        // Windows ends a left program only by force (ghost_end hard_only): the page shows that
+        // one button from the start
+        "end_hard_only": cfg!(windows),
         "rest_all": ghost::rest_all(&rows),
         "counts": counts,
     });
