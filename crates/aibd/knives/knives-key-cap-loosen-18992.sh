@@ -23,9 +23,10 @@ kc '    cap_looser || (reset && spent > 0.0)' '    cap_looser || (reset && spent
 kc '        .is_some_and(|o| o.keys().all(|k| KEY_CAP_FIELDS.contains(&k.as_str())))' \
    '        .is_some_and(|o| o.keys().all(|k| KEY_CAP_FIELDS.contains(&k.as_str()) || true))' \
    a_key_budget_made_looser_needs_the_owner_and_a_tighter_one_does_not
-# KC6 a window too long is cut instead of refused
-kc '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX' \
-   '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX * 2' \
+# KC6 a window too long is shown instead of refused (object_shown cuts past RESOURCE_MAX with …, so
+# the length bound alone is no mutation: KSEQ 6 MISSES in 18992-r43cap-ecdfac6ae; both checks let go)
+kc '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX && crate::owner_ok::object_shown(&s) == s)' \
+   '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX * 2 || crate::owner_ok::object_shown(&s) == s)' \
    a_key_budget_window_says_before_and_after_whole_or_not_at_all
 # KC7 the book is written without the fingerprint's ticket checked
 kc '        if !crate::owner_ok::approved_for(&ticket, &ask) {' \

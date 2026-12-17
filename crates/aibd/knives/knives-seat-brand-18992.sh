@@ -52,9 +52,9 @@ bs '            "from": {"brand": meta.provider, "model": meta.model},' \
 # BS12 (afb95 L1) the mode is not in the ask
 bs '            "mode": mode,' '            "mode": mode.get(..0),' \
    the_ask_is_bound_to_the_row_read_and_its_mode
-# BS13 (afb95 L2) a window too long is cut instead of refused
+# BS13 (afb95 L2) a window too long is shown instead of refused (both checks let go, as KC6)
 bs '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX && crate::owner_ok::object_shown(&s) == s)' \
-   '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX * 2 && crate::owner_ok::object_shown(&s) == s)' \
+   '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX * 2 || crate::owner_ok::object_shown(&s) == s)' \
    the_window_says_the_switch_whole_or_not_at_all
 # BS14 (afb95 r1 M1) a failed start that left its process (failed, slot held) is not seen
 bs '        .any(|(state, holds)| *holds && !matches!(*state, "running" | "pending"))' \
