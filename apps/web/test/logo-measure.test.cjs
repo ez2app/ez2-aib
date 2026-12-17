@@ -14,7 +14,7 @@
 //   環境變數 AIB_PAGE_BROWSER = 瀏覽器執行檔路徑(優先用它)。
 // 只用 node 內建模組;Mac / Windows / Linux 同一支。伺服器只綁 127.0.0.1、埠由系統挑。
 'use strict';
-if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI !== 'true') { console.error('這支會開無頭瀏覽器,只在測試機或 CI 跑:測試機上加 AIB_TEST_MACHINE=1 再跑。沒量不算通過。'); process.exit(2); } // 9ad07 ISSUES 241(12-17):在本人那台跑,瀏覽器落在 aibd 的 coalition 裡,換版時席會回不來
+if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI !== 'true') { console.error('這支會開無頭瀏覽器,只在測試機或 CI 跑:測試機上加 AIB_TEST_MACHINE=1 再跑。沒量不算通過。'); process.exit(2); } // 9ad07 ISSUES 241(12-17):在本人那台跑,瀏覽器落在 aibd 的 coalition 裡,換版時席會回不來。這是提示,不是防線(afb95 附錄 11):同一個使用者的 AI 設了旗標照樣能跑;換版真正擋的是 b3w;旗標只放行測試,不放行權限
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
