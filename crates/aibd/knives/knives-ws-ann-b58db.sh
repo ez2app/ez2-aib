@@ -41,6 +41,14 @@ k ws.js "x.imageSmoothingEnabled = false; x.drawImage(sc, 0, 0, sw, sh, r.x, r.y
 k ws.js "if (e.key === 'Enter' && ANN.crop && !imeBusy(e) && (!onBtn || toolBtn)) {" "if (e.key === 'Enter' && ANN.crop && !imeBusy(e)) {"
 # AN16 焦點在工具鈕上按 Enter 不送(反方向;r45_ann_keys)
 k ws.js "toolBtn = onBtn && onBtn.matches('[data-anntool],[data-anncol]');" "toolBtn = false;"
+# AN17 截完不跳選單(r45_shot_pick_hooked)
+k ws.js "CT.note = ''; CT.shotPick = CT.att.length - 1; render(); // §2" "CT.note = ''; render(); // §2"
+# AN18 沒有存檔的路也放「進入設計」(按了沒反應;r45_shot_pick)
+k ws.js "const design = ctHas('design_put') ?" "const design = true ?"
+# AN19 拿掉沒拿掉那一張(r45_shot_pick)
+k ws.js "if (m === 'drop') { CT.att.splice(k, 1); return render(); }" "if (m === 'drop') { return render(); }"
+# AN20 標註後送沒開那一張的標註窗(r45_shot_pick)
+k ws.js "im.onload = () => annBuild(im, true, k); im.src = a.full || a.thumb; return render(); }" "return render(); }"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

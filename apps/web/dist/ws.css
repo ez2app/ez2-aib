@@ -2947,3 +2947,6 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .annc .annt.annfloat{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:2;max-width:calc(100% - 24px);justify-content:center;padding:6px 10px;border:1px solid var(--gold);border-radius:999px;background:rgba(20,18,14,.92);box-shadow:0 8px 24px #000a;transition:opacity .15s ease}
 .annc:hover .annt.annfloat:not(:hover){opacity:.45}
 @media (prefers-reduced-motion:reduce){.annc .annt.annfloat{transition:none}}
+/* r45 截完跳的選單(b58db,DESIGN-shot-editor §2):預設已放入對話,旁邊給標註後送 / 複製 / 拿掉 */
+.shotpick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0;padding:6px 10px;border:1px solid var(--gold);border-radius:999px;background:rgba(20,18,14,.92);font-size:13px}
+.shotpick>span{color:var(--gold);font-weight:700;margin-right:4px}

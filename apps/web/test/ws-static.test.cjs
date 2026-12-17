@@ -17781,4 +17781,21 @@ lateChecks.push((async () => {
     ok(JSON.stringify(sq) === JSON.stringify({ x: 30, y: -30 }) && Math.abs(ar.x - ar.y) < 1e-9 && W.includes("ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p;"), 'reason: r45_ann_shift ' + JSON.stringify([sq, ar])); }
   // 浮動工具列：移進圖那一格、置中離底 24 px;複製 / 存檔 / 整張搬到下面那列;送出留在工具列
   ok(W.includes("T.classList.add('annfloat'); C.append(T); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b);") && /\.annc \.annt\.annfloat\{position:absolute;left:50%;bottom:24px;transform:translateX\(-50%\)/.test(CSS) && /\.annc:hover \.annt\.annfloat:not\(:hover\)\{opacity:\.45\}/.test(CSS), 'reason: r45_ann_float'); }
+// r45 截完跳的選單(b58db 12-17;DESIGN-shot-editor §2):預設已放入對話;標註後送 / 複製圖 / 拿掉 / 收起;沒有存檔的路就不放「進入設計」
+lateChecks.push((async () => {
+  const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
+  const src = cut('  function shotPickHtml() {', '  // ---- 圖:截圖 / 貼上 / 拖入 / 選檔 ⇒ 標註窗 ----');
+  const mk = (acts) => { const st = { ann: null, renders: 0 }, CT = { att: [{ id: 'm1', thumb: 't', full: 'data:image/png;base64,QUJD' }, { id: 'm2', thumb: 't2', full: 'f2' }], shotPick: 1 };
+    const F = new Function('CT', 'ctHas', 'render', 'annBuild', 'Image', 'b64Blob', 'navigator', 'ClipboardItem', src + '\nreturn { shotPickHtml, shotPickDo };')(CT, (t) => acts.includes(t), () => { st.renders++; }, (im, shot, k) => { st.ann = [shot, k]; },
+      function () { const im = {}; Object.defineProperty(im, 'src', { set(v) { im._s = v; if (im.onload) im.onload(); } }); return im; }, () => ({}), { clipboard: { write: async () => {} } }, function (o) { this.o = o; });
+    return { F, CT, st }; };
+  const a = mk([]), h0 = a.F.shotPickHtml(), b = mk(['design_put']), h1 = b.F.shotPickHtml();
+  await a.F.shotPickDo('ann'); const ann = a.st.ann;
+  const c = mk([]); await c.F.shotPickDo('drop'); const d = mk([]); await d.F.shotPickDo('x'); const e = mk([]); await e.F.shotPickDo('copy');
+  const none = mk([]); none.CT.shotPick = null;
+  ok(h0.includes('📸 已放入對話') && h0.includes('data-shotm="ann"') && h0.includes('data-shotm="copy"') && !h0.includes('data-shotm="design"') && h1.includes('data-shotm="design"')
+    && JSON.stringify(ann) === '[true,1]' && a.CT.shotPick === null && c.CT.att.length === 1 && c.CT.att[0].id === 'm1' && d.CT.att.length === 2 && d.CT.shotPick === null && e.CT.note === '已複製這張截圖(還在對話的附件裡)' && none.F.shotPickHtml() === '',
+    'reason: r45_shot_pick ' + JSON.stringify([h0, ann, c.CT.att, e.CT.note]));
+  ok(W.includes("CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att.length - 1; render();") && W.includes("if (media.length) { CT.shotPick = null; CT.att = CT.att.filter(") && W.includes("{ const sm = x.closest('[data-shotm]'); if (sm) return shotPickDo(sm.dataset.shotm); }"), 'reason: r45_shot_pick_hooked');
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
