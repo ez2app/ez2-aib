@@ -494,6 +494,21 @@ impl MessageDb {
     /// [`Self::open_to`] for many receivers in one query (5d33a REVIEW-ws-slots 7075ce31 N1:
     /// the slots list asked once per seat): up to `limit` open rows per receiver, each
     /// receiver's oldest first.
+    /// r46 DESIGN-msg-need-wake §1 A2: the letters to a seat a sweep may archive (status done,
+    /// or a notice read), oldest first, at most `limit` ([`PAGE_MAX`] at most).
+    pub fn to_sweep(&self, limit: u32) -> Result<Vec<MessageRow>> {
+        let c = self.read()?;
+        let mut st = c.prepare(&format!(
+            "SELECT {COLS} FROM messages WHERE to_key LIKE 'seat:%'
+             AND (json_extract(item, '$.status') = 'done'
+                  OR (json_extract(item, '$.status') = 'read'
+                      AND json_extract(item, '$.kind') = 'notice'))
+             ORDER BY created_unix, rowid LIMIT ?1"
+        ))?;
+        let rows = st.query_map(params![i64::from(limit.clamp(1, PAGE_MAX))], from_row)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     pub fn open_to_each(&self, to_keys: &[String], limit: u32) -> Result<Vec<MessageRow>> {
         if to_keys.is_empty() {
             return Ok(Vec::new());

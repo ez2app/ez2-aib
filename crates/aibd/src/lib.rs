@@ -169,6 +169,7 @@ pub mod model_live;
 pub mod model_seen;
 pub mod msg_release;
 pub mod msg_supersede;
+pub mod msg_sweep;
 pub mod nav_folders;
 pub mod net_allow;
 pub mod nodes;

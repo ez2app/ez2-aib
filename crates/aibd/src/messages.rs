@@ -729,6 +729,8 @@ pub(crate) fn read_one_now(
                 extra,
                 std::slice::from_ref(&*after),
             );
+            // r46 A2: a notice read is put away by the sweep
+            crate::msg_sweep::poke();
             Ok(*after)
         }
         Ok(Updated::Stale(cur)) if matches!(status_of(&cur), Some(Status::Read)) => Ok(*cur),
@@ -778,6 +780,8 @@ pub(crate) fn done_one_now(
         json!({ "by": me }),
         std::slice::from_ref(&after),
     );
+    // r46 A2: a closed letter is put away 12 hours on
+    crate::msg_sweep::poke();
     // a row the 1.x ledger brought (`dm_id`) is closed there too; no other row reads the ledger
     let imported = after.item.contains_key("dm_id");
     let root = imported
@@ -905,6 +909,7 @@ pub async fn read_as(st: AppState, me: String, with_body: bool, body: Value) -> 
             moved.clone(),
         )
         .await;
+    crate::msg_sweep::poke();
     let last = now_row.unwrap_or(last);
     Json(json!({
         "message": object(&last, &me, with_body),
@@ -1064,6 +1069,7 @@ pub async fn done_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         vec![after.clone()],
     )
     .await;
+    crate::msg_sweep::poke();
     // DESIGN-web-inbox-aibd-7ebca-1121 r1 C: a letter from a moved code's ledger is closed
     // there too, one way; a failure is said, the close here stands
     let ledger_closed = match crate::seat_move::ledger().and_then(|q| {

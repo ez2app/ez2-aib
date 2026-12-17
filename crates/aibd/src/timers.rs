@@ -602,6 +602,14 @@ pub static ACCOUNT_LOGOUT: Timer = Timer::operation(
     "only while acct_logout runs the provider's own logout in one account's folder (codex logout, fixed args, a clean environment): re-check the child until it exits, kill its group at 31 s and answer logout_unconfirmed (afb95 OPINION-acct-use-and-logout B)",
 );
 
+/// r46 DESIGN-msg-need-wake §1 A2: letters to seats closed 12 hours ago, and notices read, are
+/// put away.
+pub static MSG_SWEEP: Timer = Timer::resident(
+    "msg.sweep",
+    secs(600),
+    "only while a letter to a seat was closed less than 12 hours ago: archive the letters closed 12 hours ago (done_12h) and the notices read (notice_read), status only, the texts kept; started at aibd's start and by a close or a read, ends on a pass with nothing left waiting (r46 DESIGN-msg-need-wake §1 A2, 18992)",
+);
+
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.
 pub static RECEIPT_POLL: Timer = Timer::resident(
     "receipt.poll",
@@ -828,6 +836,7 @@ pub static ALL: &[&Timer] = &[
     &ACCOUNT_RELAY,
     &ACCOUNT_RELAY_RECOMPUTE,
     &MODEL_SET_WAIT,
+    &MSG_SWEEP,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,
