@@ -879,11 +879,25 @@ mod tests {
         // never said to be as it was (afb95 L2)
         let lock = || h.write("new", ".git/index.lock", "");
         let no = h.carry(FREE, &lock);
-        assert_eq!(
-            no,
-            Err(No::HalfMerged(Half::NotAsItWas)),
-            "reason: called_unchanged"
+        // a newer git refuses before it begins (not as it was); an old one (2.39.5) leaves its
+        // empty half, and the lock keeps aibd from taking the half back (IndexLocked, 9ad07
+        // 12-18): its marks stay where git left them
+        assert!(
+            matches!(
+                no,
+                Err(No::HalfMerged(Half::NotAsItWas | Half::IndexLocked))
+            ),
+            "reason: called_unchanged {no:?}"
         );
+        if no == Err(No::HalfMerged(Half::IndexLocked)) {
+            assert!(
+                h.at("new").join(".git/MERGE_HEAD").exists(),
+                "reason: marks_taken_under_a_lock"
+            );
+            for f in ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE"] {
+                let _ = std::fs::remove_file(h.at("new").join(".git").join(f));
+            }
+        }
         std::fs::remove_file(h.at("new").join(".git/index.lock")).expect("away");
         assert_eq!(h.code(), "carried");
     }
