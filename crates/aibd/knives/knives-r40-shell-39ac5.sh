@@ -1048,7 +1048,7 @@ k widgets/aib-host/aib-host.js "class: 'hqv ' + (HQV[cls] || 'hqv0')," "class: '
 # RS531 設定面板拉桿拖的時候每一步都存(r45_panel_drag_saves_once)
 k widgets/r40-slots.js "HB.lookSet({ [d.r]: Number(t.value) }, 'live');" "HB.lookSet({ [d.r]: Number(t.value) }, true);"
 # RS532 放手後大小 / 放大沒重掛(放大三層不會重算;r45_panel_drag_saves_once)
-k widgets/r40-slots.js "if (d.r && HB_PLUG_KEYS.includes(d.r)) HB.restyle(); HB.lookSave();" "HB.lookSave();"
+k widgets/r40-slots.js "if (d.r && HB_PLUG_KEYS.includes(d.r)) HB.restyle(); HB.lookSave([d.r || 'color']);" "HB.lookSave([d.r || 'color']);"
 # RS533 固定 / 收合改了沒存(r45_panel_hosts_reuse_fix_order)
 k widgets/r40-slots.js "HB.P.fix = f; if (!on) HB.P.open = true; HB.save();" "HB.P.fix = f; if (!on) HB.P.open = true;"
 # RS534 往前 / 往後沒寫回 order(r45_panel_hosts_reuse_fix_order)
@@ -1058,7 +1058,7 @@ k widgets/r40-slots.js "p.replaceChildren(head, add, tabs, body, ft);" "p.replac
 # RS536 分頁左右鍵不換(r45_panel_show_keys_no_ls)
 k widgets/r40-slots.js "(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3" "(i + (e.key === 'ArrowRight' ? 0 : 2)) % 3"
 # RS537 外觀存進瀏覽器(規格只走 prefs_set;r45_panel_show_keys_no_ls)
-k widgets/r40-slots.js 'if (!LF.srv) return; const v = lookOut(HB.look);' "try { localStorage.setItem('aib.r40.hostlook', JSON.stringify(HB.look)); } catch (e) { /* 存不了 */ } if (!LF.srv) return; const v = lookOut(HB.look);"
+k widgets/r40-slots.js ' const v = lookOut(HB.look);' " try { localStorage.setItem('aib.r40.hostlook', JSON.stringify(HB.look)); } catch (e) { /* 存不了 */ } const v = lookOut(HB.look);"
 # RS538 主機名用 innerHTML 放進面板(r45_panel_hosts_reuse_fix_order)
 k widgets/r40-slots.js "mk('b', '', k)" "(() => { const b = mk('b', '', null); b.innerHTML = k; return b; })()"
 # RS539 位置設定沒用(r45_panel_pos_label)
@@ -1078,13 +1078,13 @@ k widgets/r40-slots.js "if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); 
 # RS546 面板的字少了日文 / 韓文(r45_panel_tabs_first_add)
 k widgets/r40-slots.js "add: ['＋ 加一台主機', '＋ Add a host', '＋ ホストを追加', '＋ 호스트 추가']," "add: ['＋ 加一台主機', '＋ Add a host'],"
 # RS547 設定面板底色寫死(r45_panel_add_reset_css)
-k widgets/r40-widgets.css "max-height:min(560px,calc(100vh - 160px));overflow:hidden auto;background:var(--panel);" "max-height:min(560px,calc(100vh - 160px));overflow:hidden auto;background:#1a1712;"
+k widgets/r40-widgets.css "display:flex;flex-direction:column;overflow:hidden;background:var(--panel);" "display:flex;flex-direction:column;overflow:hidden;background:#1a1712;"
 # RS548 底下的字沒畫出來(r45_panel_pos_label)
 k widgets/r40-widgets.css ".hb.tx .hbh[data-tx]::after{content:attr(data-tx);" ".hb.tx .hbh[data-tx]::after{content:\"\";"
 # RS549 按了以後焦點沒放回(r45_panel_walk_fixes)
 k widgets/r40-slots.js 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); back(); return; }' 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); return; }'
 # RS550 面板高度沒照上面剩多少(r45_panel_walk_fixes)
-k widgets/r40-slots.js 'getBoundingClientRect().top - HB.clipTop(hs)' 'getBoundingClientRect().top - 0'
+k widgets/r40-slots.js 'lim = Math.max(HB.clipTop(hs) + 52,' 'lim = Math.max(0,'
 # RS551 溫度狀態不認得也寫正常(r45_host_real_fields)
 k widgets/aib-host/aib-host.js "return T.state === 'normal' ? w4('ok')" "return T.state !== 'throttled' ? w4('ok')"
 # RS552 swap 不看 high(r45_host_real_fields)
@@ -1099,6 +1099,20 @@ k widgets/r40-slots.js '(e) => { LF.err = true;' '(e) => { LF.err = false;'
 k widgets/r40-slots.js 'LF.rev = (await lfGet()).revision; return lfPut(v);' 'return lfPut(v);'
 # RS557 滑出速度存成 ms(r45_look_prefs_hostbar_look)
 k widgets/r40-slots.js "o[k === 'ms' ? 'speed' : k] = L[k];" "o[k] = L[k];"
+# RS558 顯示設定每次全送(不是只送改了的;r45_show_plugin_settings)
+k widgets/r40-slots.js 'HB.psSave(K.filter((k) => k in PS_MAP));' 'HB.psSave(Object.keys(PS_MAP));'
+# RS559 顯示設定存失敗靜靜吞掉(r45_show_plugin_settings)
+k widgets/r40-slots.js '(e) => { PS.err = true;' '(e) => { PS.err = false;'
+# RS560 顯示設定 409 不重讀就再送(r45_show_plugin_settings)
+k widgets/r40-slots.js 'PS.rev = (await psGet()).revision; return psPut(patch);' 'return psPut(patch);'
+# RS561 讀回來的列舉沒換成頁面的值(r45_show_plugin_settings)
+k widgets/r40-slots.js 'o[k] = E ? E.indexOf(vals[s]) : vals[s];' 'o[k] = vals[s];'
+# RS562 外掛的 ctx.settings 沒帶自己的 id(r45_ctx_settings_wired)
+k widgets/r40-slots.js "{ type: 'plugin_settings_set', id: plug.id, expected_revision: j.revision, patch }" "{ type: 'plugin_settings_set', id: 'aib-host', expected_revision: j.revision, patch }"
+# RS563 面板上緣沒停在「記憶體 / 空間」膠囊下面(r45_panel_walk_fixes)
+k widgets/r40-slots.js 'gr && gr.height ? gr.bottom + 8 : 0' '0'
+# RS564 面板標題 / 底下那行跟著捲(r45_panel_walk_fixes)
+k widgets/r40-widgets.css '.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:none}' '.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:1}'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -102,9 +102,11 @@
 .hb.empty .hbarw,.hb.empty .hbbar,.hb.empty .hbz{display:none}
 /* r45「＋」主機列設定面板(39ac5;定稿 FINAL-hostsofa ce1c07d5):位置跟主機面板 .hbpop 同一處;顏色都用佈景變數。
    重點色的字用 --gold-soft(佈景 A 照底色算到對比 ≥ 4.5;andymini 實走奶油底 + 玫瑰色時 --gold 的字太淡) */
-.send>.hbset{position:absolute;bottom:calc(100% + 38px);width:360px;max-width:calc(100% - 24px);max-height:min(560px,calc(100vh - 160px));overflow:hidden auto;background:var(--panel);border:1px solid var(--gold3);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:12px 14px;z-index:9;color:var(--text);font-size:13px}
+.send>.hbset{position:absolute;bottom:calc(100% + 38px);width:360px;max-width:calc(100% - 24px);max-height:min(560px,calc(100vh - 160px));display:flex;flex-direction:column;overflow:hidden;background:var(--panel);border:1px solid var(--gold3);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:12px 14px;z-index:9;color:var(--text);font-size:13px}
 .send>.hbset[hidden]{display:none}
 .send>.hb.pc,.send>.hbpop.pc,.send>.hbset.pc{translate:-50% 0}
+/* 面板是一欄：標題、加主機、分頁、底下那一行固定，只有中間捲(9ad07:✕ 和「恢復預設」一直看得到) */
+.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:none}.hbset>.hsbody{flex:1 1 auto;min-height:0;overflow:hidden auto;overscroll-behavior:contain}
 .hbset h2{margin:0 0 8px;font-size:15px;color:var(--gold-soft,var(--gold));display:flex;align-items:center;gap:8px}
 .hbset button{font:inherit;color:inherit;cursor:pointer}
 .hbset .hsx{margin-left:auto;background:none;border:0;color:var(--dim);font-size:14px;min-width:32px;min-height:32px;border-radius:8px}

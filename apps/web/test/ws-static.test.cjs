@@ -15607,7 +15607,7 @@ lateChecks.push((async () => {
     ok(shown.m === false && shown.restyle === 1 && shown.save === 0 && t2 === 'hosts' && HB.tab === 'show' && !sl2.includes('HB_LOOK_KEY') && sl2.includes("if (PF.srv) return pfSave(Object.assign({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style })); try {") && (sl2.match(/localStorage\.setItem\(/g) || []).length === 1
       && sl2.includes("document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); }"), 'reason: r45_panel_show_keys_no_ls ' + JSON.stringify([shown, t2, HB.tab]));
     // 外觀存進 page_prefs hostbar_look(18992 8af2094122):整份 10 個鍵一起送(ms 存成 speed);409 重讀再送;失敗照實寫在面板底下;讀到 {} 用預設;aibd 太舊寫「還存不進」
-    lateChecks.push((async () => { await null; const sent = []; let mode = 'ok', rv = 5; bx.post = async (p, b) => { sent.push(JSON.parse(JSON.stringify(b))); if (b.expected_revision !== rv) throw Object.assign(new Error('HTTP 409'), { status: 409 }); if (mode === 'bad') throw Object.assign(new Error('HTTP 422'), { status: 422 }); return { revision: ++rv }; };
+    let lfDone; const LFQ = () => new Promise((r) => { if (lfDone) r(); else lfDone = r; }); lateChecks.push((async () => { await null; const sent = []; let mode = 'ok', rv = 5; bx.post = async (p, b) => { sent.push(JSON.parse(JSON.stringify(b))); if (b.expected_revision !== rv) throw Object.assign(new Error('HTTP 409'), { status: 409 }); if (mode === 'bad') throw Object.assign(new Error('HTTP 422'), { status: 422 }); return { revision: ++rv }; };
       bx.get = async (p) => { if (mode === 'old') throw new Error('HTTP 404'); return { name: p.split('/').pop(), revision: rv, value: mode === 'empty' ? {} : { size: 120, zoom: 200, gap: 10, pos: 'c', lean: 'n', deg: 3, sofa: true, thick: 1, color: '', speed: 300 } }; };
       const LF = vm.runInContext('LF', bx), lookLoad = vm.runInContext('lookLoad', bx); HB.lookSave = ls0; HB.lookDirty = false; HB.restyle = () => calls.restyle++;
       const r1 = await lookLoad(); const got = { size: HB.look.size, ms: HB.look.ms, pos: HB.look.pos, m: HB.look.m, rev: LF.rev, srv: LF.srv };
@@ -15619,7 +15619,26 @@ lateChecks.push((async () => {
       ok(r1 === true && got.size === 120 && got.ms === 300 && got.pos === 'c' && got.m === true && got.rev === 5 && got.srv === true
         && s1.type === 'prefs_set' && s1.name === 'hostbar_look' && s1.expected_revision === 5 && Object.keys(s1.value).sort().join() === 'color,deg,gap,lean,pos,size,sofa,speed,thick,zoom' && s1.value.size === 130 && s1.value.speed === 300 && !('ms' in s1.value) && !('os' in s1.value)
         && n409 === 3 && e409 === false && sent[1].expected_revision === 6 && sent[2].expected_revision === 7 && bad[0] === true && bad[1] === '外觀剛才沒存進 AIB,再改一次會重送' && fixed[0] === false && fixed[1] === '改了馬上生效' && showTxt.includes('這一頁的設定還存不進 AIB')
-        && emptyKeeps && r0 === false && oldTxt.includes('外觀還存不進 AIB') && sent.length === n0, 'reason: r45_look_prefs_hostbar_look ' + JSON.stringify([got, s1, n409, bad, fixed, showTxt, oldTxt, sent.length - n0])); })());
+        && emptyKeeps && r0 === false && oldTxt.includes('外觀還存不進 AIB') && sent.length === n0, 'reason: r45_look_prefs_hostbar_look ' + JSON.stringify([got, s1, n409, bad, fixed, showTxt, oldTxt, sent.length - n0])); })().finally(() => { const r = lfDone; lfDone = true; if (typeof r === 'function') r(); }));
+    // 顯示分頁 = plugin_settings 的 aib-host(18992 3a7f9d108b):讀到的值換成頁面的鍵;只送改了的鍵;409 重讀再送;失敗照實寫;aibd 太舊寫「還存不進」
+    lateChecks.push((async () => { await LFQ(); const sent = []; let rv = 3, fail = false, gone = false; const vals = { badge: 'small', badge_light: 'breathe', label: 'cpu', busy_lamp: false, offline_look: true, show_mem: true, show_disk: false, show_temp: true, show_user: true, show_age: true };
+      bx.post = async (p, b) => { sent.push(JSON.parse(JSON.stringify(b))); if (gone) throw Object.assign(new Error('HTTP 404'), { status: 404 }); if (b.type === 'plugin_settings_get') return { id: 'aib-host', revision: rv, values: vals, fields: [] };
+        if (b.type === 'plugin_settings_set') { if (b.expected_revision !== rv) throw Object.assign(new Error('HTTP 409'), { status: 409 }); if (fail) throw Object.assign(new Error('HTTP 400'), { status: 400 }); return { done: true, id: 'aib-host', revision: ++rv, values: vals }; } return { revision: 1 }; };
+      const PS = vm.runInContext('PS', bx), LF = vm.runInContext('LF', bx), psLoad = vm.runInContext('psLoad', bx); LF.srv = false; HB.lookSave = ls0; HB.lookDirty = false; HB.restyle = () => calls.restyle++;
+      const r1 = await psLoad(); const got = { os: HB.look.os, fx: HB.look.fx, txt: HB.look.txt, busy: HB.look.busy, dk: HB.look.dk, rev: PS.rev };
+      HB.sp.hidden = false; HB.tab = 'show'; HB.setDraw(); const okTxt = HB.st.textContent; const n0 = sent.length;
+      HB.lookSet({ os: 0, tp: false }, true); await PS.q; const s1 = sent.slice(n0);
+      rv++; /* 另一頁先存了 */ HB.lookSet({ fx: 2 }, true); await PS.q; const s2 = sent.slice(n0 + s1.length);
+      fail = true; HB.lookSet({ m: false }, true); await PS.q; const bad = [PS.err, HB.st.textContent]; fail = false; HB.lookSet({ m: true }, true); await PS.q; const fixed = [PS.err, HB.st.textContent];
+      const nPage = sent.length; HB.lookSet({ size: 120 }, true); await PS.q; const pageOnly = sent.slice(nPage).filter((b) => /^plugin_settings/.test(b.type)).length;
+      PS.srv = false; gone = true; const r0 = await psLoad(); HB.setDraw(); const oldTxt = HB.st.textContent;
+      ok(r1 === true && got.os === 1 && got.fx === 1 && got.txt === 'cpu' && got.busy === false && got.dk === false && got.rev === 3 && okTxt === '改了馬上生效'
+        && s1.length === 1 && s1[0].type === 'plugin_settings_set' && s1[0].id === 'aib-host' && s1[0].expected_revision === 3 && JSON.stringify(s1[0].patch) === '{"badge":"off","show_temp":false}' && Object.keys(s1[0]).sort().join() === 'expected_revision,id,patch,type'
+        && s2.map((b) => b.type).join() === 'plugin_settings_set,plugin_settings_get,plugin_settings_set' && JSON.stringify(s2[2].patch) === '{"badge_light":"orbit"}' && s2[2].expected_revision === 5
+        && bad[0] === true && bad[1] === '這一頁的設定剛才沒存進 AIB,再改一次會重送' && fixed[0] === false && fixed[1] === '改了馬上生效' && pageOnly === 0
+        && r0 === false && oldTxt.includes('這一頁的設定還存不進 AIB'), 'reason: r45_show_plugin_settings ' + JSON.stringify([got, okTxt, s1, s2, bad, fixed, pageOnly, oldTxt])); })());
+    // 外掛的 ctx.settings 接真的 act(plugin_settings_get / _set 帶自己的 id);store 照舊 not_wired
+    ok(sl2.includes("settings: { get: () => post('/api/v1/act', { type: 'plugin_settings_get', id: plug.id }).then((j) => j && j.values),") && sl2.includes("{ type: 'plugin_settings_set', id: plug.id, expected_revision: j.revision, patch }") && !/settings: \{ get: \(\) => Promise\.reject/.test(sl2) && /store: \{ get: \(\) => Promise\.reject\(Object\.assign\(new Error\('not_wired'\)/.test(sl2), 'reason: r45_ctx_settings_wired');
     // 加主機在面板第一顆;恢復預設只還原外觀;小膠囊選單拿掉;設定面板的顏色都用佈景變數
     HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=reset]') } }); const rs = JSON.stringify(HB.look) === JSON.stringify(vm.runInContext('hbLookFix(null)', bx)) && HB.P.style === 'h';
     HB.setOpen(true); HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=add]') } });
@@ -15629,8 +15648,10 @@ lateChecks.push((async () => {
     ok(sl2.includes("const pos = HB.look.pos, rs = pos === 'r' ? right + 'px' : '', ls = pos === 'l' ? Math.round(lim - hr.left) + 'px' : pos === 'c' ? Math.round(t.offsetLeft + t.offsetWidth / 2) + 'px' : '';") && sl2.includes('for (const x of [HB.root, HB.pop, HB.sp]) {')
       && wc2.includes('.send>.hb.pc,.send>.hbpop.pc,.send>.hbset.pc{translate:-50% 0}') && wc2.includes('.hb.tx .hbh[data-tx]::after{content:attr(data-tx);'), 'reason: r45_panel_pos_label');
     // 面板實走(andymini 12-17):窄視窗高度照上面剩多少、按了以後焦點放回同一顆、重點色字走 --gold-soft(淺色 / 玫瑰底對比)
-    ok(sl2.includes('p.style.maxHeight = top > 0 ? Math.max(180, Math.round(top - 46 - 44)) + \'px\' : \'\';') && sl2.includes('getBoundingClientRect().top - HB.clipTop(hs)') && (sl2.match(/HB\.setDraw\(\); back\(\); return;/g) || []).length === 2
-      && (wc2.match(/var\(--gold-soft,var\(--gold\)\)/g) || []).length >= 6 && sl2.includes('f.focus({ preventScroll: true })') && /\.send>\.hbset\{[^}]*overflow:hidden auto;/.test(wc2), 'reason: r45_panel_walk_fixes'); }
+    // 面板第二輪(9ad07):上緣停在「記憶體 / 空間」膠囊下面;面板是一欄，標題 / 加主機 / 分頁 / 底下那行固定，只有中間捲
+    ok(sl2.includes('p.style.maxHeight = room > 0 ? Math.max(180, Math.round(room)) + \'px\' : \'\';') && sl2.includes('lim = Math.max(HB.clipTop(hs) + 52, gr && gr.height ? gr.bottom + 8 : 0); return hs.getBoundingClientRect().top - 38 - lim;')
+      && /\.send>\.hbset\{[^}]*display:flex;flex-direction:column;overflow:hidden;/.test(wc2) && wc2.includes('.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:none}.hbset>.hsbody{flex:1 1 auto;min-height:0;overflow:hidden auto;') && (sl2.match(/HB\.setDraw\(\); back\(\); return;/g) || []).length === 2
+      && (wc2.match(/var\(--gold-soft,var\(--gold\)\)/g) || []).length >= 6 && sl2.includes('f.focus({ preventScroll: true })'), 'reason: r45_panel_walk_fixes'); }
   // r44(Andy 12-17 20:0x「很多底色沒做好」):三種重點色 × 深淺兩主題,膠囊底 / 滑過 / 選中 / 名牌上的字對比都 ≥ 4.5:1;淺色下 cap / hov / deep / line 都有自己的值(不再沿用深色)
   { const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
     const vars = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };

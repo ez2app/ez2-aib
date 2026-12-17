@@ -103,8 +103,10 @@
         const off = () => { s.subs.delete(cb); offs.delete(off); }; offs.add(off); return off;
       },
       act(type, body) { if (!perm.includes(type)) return Promise.reject(Object.assign(new Error('not_permitted'), { code: 'not_permitted' })); return act(type, body); },
-      // aibd 還沒有 plugin_settings_* / plugin_store_*(18992 12-15:先別接)⇒ 一律 not_wired,外掛自己寫「這個功能還沒接上」
-      settings: { get: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })), set: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })) },
+      // 外掛自己的設定(plugin_settings,18992 3a7f9d108b):get ⇒ values(每一項都有);set(patch) ⇒ 只改給的鍵(null = 回預設),先讀 revision 再送;錯誤帶 HTTP 狀態
+      //   aib-host 的設定由外框面板讀寫(外掛從 ctx.look 拿),它自己不叫這兩支。plugin_store_* 還沒有 ⇒ store 照舊 not_wired
+      settings: { get: () => post('/api/v1/act', { type: 'plugin_settings_get', id: plug.id }).then((j) => j && j.values),
+        set: (patch) => post('/api/v1/act', { type: 'plugin_settings_get', id: plug.id }).then((j) => post('/api/v1/act', { type: 'plugin_settings_set', id: plug.id, expected_revision: j.revision, patch })).then((j) => j && j.values) },
       store: { get: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })), set: () => Promise.reject(Object.assign(new Error('not_wired'), { code: 'not_wired' })) },
       watch(o) {
         const f = o && o.focus ? String(o.focus) : null;
@@ -219,6 +221,7 @@
     live: ['改了馬上生效', 'Changes apply right away', '変更はすぐ反映されます', '바꾸면 바로 적용됩니다'],
     unsaved: ['外觀還存不進 AIB,重新整理會回到預設', 'The look can\'t be saved to AIB yet; reloading resets it', '外観はまだ AIB に保存できません。再読み込みで元に戻ります', '모양은 아직 AIB에 저장되지 않습니다. 새로고침하면 기본값으로 돌아갑니다'],
     failed: ['外觀剛才沒存進 AIB,再改一次會重送', 'The look wasn\'t saved to AIB; change it again to retry', '外観を AIB に保存できませんでした。もう一度変えると送り直します', '모양을 AIB에 저장하지 못했습니다. 다시 바꾸면 다시 보냅니다'],
+    failedShow: ['這一頁的設定剛才沒存進 AIB,再改一次會重送', 'These settings weren\'t saved to AIB; change one again to retry', 'このページの設定を AIB に保存できませんでした。もう一度変えると送り直します', '이 페이지의 설정을 AIB에 저장하지 못했습니다. 다시 바꾸면 다시 보냅니다'],
     unsavedShow: ['這一頁的設定還存不進 AIB,重新整理會回到預設', 'These settings can\'t be saved to AIB yet; reloading resets them', 'このページの設定はまだ AIB に保存できません。再読み込みで元に戻ります', '이 페이지의 설정은 아직 AIB에 저장되지 않습니다. 새로고침하면 기본값으로 돌아갑니다'],
     reset: ['恢復預設', 'Reset', '初期設定に戻す', '기본값으로'],
   };
@@ -237,6 +240,21 @@
     let j; try { j = await lfGet(); } catch (e) { return false; }
     LF.srv = true; LF.rev = j.revision;
     if (!HB.lookDirty && Object.keys(j.value).length) { HB.look = hbLookFix(Object.assign({}, HB.look, lookIn(j.value))); HB.lookRO = null; HB.restyle(); }
+    HB.ftSay(); return true;
+  }
+  // 「顯示」分頁 = aib-host 外掛的設定(plugin_settings,18992 3a7f9d108b plugin_settings.rs;9ad07 q_2af7abac)。面板在外框，由外框讀寫;外掛照舊從 ctx.look 拿外框併好的那一份
+  //   讀:act plugin_settings_get {id},values 每一項都有(沒設過 = 預設);存:plugin_settings_set {id, expected_revision, patch} 只送改了的鍵;409 重讀再送;失敗照實寫
+  //   頁面的鍵 → 存檔的鍵(列舉照順序 0 / 1 / 2;不認得的值 hbLookFix 換回預設)
+  const PS_MAP = { os: ['badge', ['off', 'small', 'normal']], fx: ['badge_light', ['off', 'breathe', 'orbit']], txt: ['label'], busy: ['busy_lamp'], bad: ['offline_look'], m: ['show_mem'], dk: ['show_disk'], tp: ['show_temp'], who: ['show_user'], ago: ['show_age'] };
+  const psOut = (k, v) => { const E = PS_MAP[k][1]; return E ? E[v] : v; };
+  const psIn = (vals) => { const o = {}; for (const k in PS_MAP) { const [s, E] = PS_MAP[k]; if (vals && Object.prototype.hasOwnProperty.call(vals, s)) o[k] = E ? E.indexOf(vals[s]) : vals[s]; } return o; };
+  const PS = { rev: 0, srv: false, err: false, q: Promise.resolve() };
+  const psGet = () => post('/api/v1/act', { type: 'plugin_settings_get', id: 'aib-host' }).then((j) => { if (!j || j.id !== 'aib-host' || !j.values || typeof j.values !== 'object' || Array.isArray(j.values) || !Number.isFinite(j.revision)) throw new Error('plugin_settings aib-host'); return j; });
+  const psPut = (patch) => post('/api/v1/act', { type: 'plugin_settings_set', id: 'aib-host', expected_revision: PS.rev, patch }).then((r) => { PS.rev = Number(r && r.revision) || PS.rev + 1; });
+  async function psLoad() {
+    let j; try { j = await psGet(); } catch (e) { return false; } // aibd 太舊 / 不收 ⇒ 顯示分頁照實寫「還存不進」
+    PS.srv = true; PS.rev = j.revision;
+    if (!HB.lookDirty) { const n = hbLookFix(Object.assign({}, HB.look, psIn(j.values))); if (JSON.stringify(n) !== JSON.stringify(HB.look)) { HB.look = n; HB.lookRO = null; HB.restyle(); } }
     HB.ftSay(); return true;
   }
   const HB_PLUG_KEYS = ['size', 'zoom', 'fx', 'm', 'dk', 'tp', 'who', 'ago', 'busy', 'txt', 'bad']; // 改了要重掛外掛的(放大三層、螢幕顯示、標誌光效、燈、底下的字、連不上的樣子)
@@ -331,11 +349,13 @@
     tab: 'look',
     // 往上找第一層會裁掉內容的(overflow 不是 visible);沒有 = 視窗頂(0)。只在打開面板時算一次
     clipTop(el) { for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.overflowY !== 'visible' || s.overflowX !== 'visible') return Math.max(0, a.getBoundingClientRect().top); } return 0; },
+    // 面板能多高：輸入框上緣往上，停在「會裁掉它的那一層 + 對話框上緣那排鈕」和右上「記憶體 / 空間」膠囊下緣，兩個取低的(9ad07:1600 × 1000 外觀分頁的 ✕ 被膠囊蓋住)
+    room(hs) { const g = document.querySelector('.gs'), gr = g && g.getBoundingClientRect ? g.getBoundingClientRect() : null, lim = Math.max(HB.clipTop(hs) + 52, gr && gr.height ? gr.bottom + 8 : 0); return hs.getBoundingClientRect().top - 38 - lim; },
     setOpen(v) {
       const p = HB.sp; if (!p) return; v = !!v; HB.add.setAttribute('aria-expanded', String(v));
       if (!v) { if (!p.hidden) { p.hidden = true; p.textContent = ''; } return; }
       // 高度照輸入框上面還剩多少，算到會裁掉它的那一層為止，再讓出對話框上緣那一排鈕(窄視窗 1000 × 760 實走：照整個視窗算，標題被對話框上緣蓋住)
-      HB.panel(null); p.hidden = false; const hs = HB.host(), top = hs && hs.getBoundingClientRect ? hs.getBoundingClientRect().top - HB.clipTop(hs) : 0; p.style.maxHeight = top > 0 ? Math.max(180, Math.round(top - 46 - 44)) + 'px' : ''; HB.setDraw(); const f = p.querySelector('[role=tab][aria-selected=true]'); if (f && f.focus) f.focus();
+      HB.panel(null); p.hidden = false; const hs = HB.host(), room = hs && hs.getBoundingClientRect ? HB.room(hs) : 0; p.style.maxHeight = room > 0 ? Math.max(180, Math.round(room)) + 'px' : ''; HB.setDraw(); const f = p.querySelector('[role=tab][aria-selected=true]'); if (f && f.focus) f.focus();
     },
     setDraw() {
       const p = HB.sp; if (!p || p.hidden) return;
@@ -380,7 +400,7 @@
     // 面板底下那一行：存得進就寫「馬上生效」;aibd 太舊 / 剛才沒存成功 / 顯示分頁(外掛設定還沒接上)照實寫(只改這一行，不重畫面板，焦點不會掉)
     ftSay() {
       const s = HB.st; if (!s || !HB.sp || HB.sp.hidden) return;
-      const k = HB.tab === 'show' ? 'unsavedShow' : HB.tab === 'hosts' ? 'live' : !LF.srv ? 'unsaved' : LF.err ? 'failed' : 'live';
+      const k = HB.tab === 'show' ? (!PS.srv ? 'unsavedShow' : PS.err ? 'failedShow' : 'live') : HB.tab === 'hosts' ? 'live' : !LF.srv ? 'unsaved' : LF.err ? 'failed' : 'live';
       s.textContent = hbW(k); s.classList.toggle('hswarn', k !== 'live');
     },
     // 改設定:先過 hbLookFix(範圍 / 型別),只在值真的變了才動;影響外掛(放大三層、螢幕、標誌、燈)的要重掛,其他只改 CSS 變數
@@ -388,13 +408,20 @@
       const n = hbLookFix(Object.assign({}, HB.look, o)), ch = Object.keys(n).filter((k) => n[k] !== HB.look[k]); if (!ch.length) return false;
       HB.look = n; HB.lookRO = null; HB.lookDirty = true;
       if (save !== 'live' && ch.some((k) => HB_PLUG_KEYS.includes(k))) HB.restyle(); else HB.paint();
-      if (save === true) HB.lookSave(); return true;
+      if (save === true) HB.lookSave(ch); return true;
     },
     // 存外觀:只走 prefs_set hostbar_look(不寫瀏覽器儲存);一筆接一筆送,409 ⇒ 重讀 revision 再送這一頁的(本人剛改的為準);失敗不吞：面板底下照實寫
-    lookSave() {
-      if (!LF.srv) return; const v = lookOut(HB.look);
+    // ch = 改了哪幾個鍵(沒給 = 全部，例如恢復預設);外觀的整份送 hostbar_look,顯示的只送改了的到 plugin_settings
+    lookSave(ch) {
+      const K = ch || Object.keys(HB.look); HB.psSave(K.filter((k) => k in PS_MAP));
+      if (!LF.srv || !K.some((k) => HB_PAGE_KEYS.includes(k))) return; const v = lookOut(HB.look);
       LF.q = LF.q.then(() => lfPut(v)).catch(async (e) => { if (e.status !== 409) throw e; LF.rev = (await lfGet()).revision; return lfPut(v); })
         .then(() => { if (LF.err) { LF.err = false; HB.ftSay(); } }, (e) => { LF.err = true; console.warn('r40: 主機列外觀沒存進 AIB', e); HB.ftSay(); });
+    },
+    psSave(P) {
+      if (!PS.srv || !P.length) return; const patch = {}; for (const k of P) patch[PS_MAP[k][0]] = psOut(k, HB.look[k]);
+      PS.q = PS.q.then(() => psPut(patch)).catch(async (e) => { if (e.status !== 409) throw e; PS.rev = (await psGet()).revision; return psPut(patch); })
+        .then(() => { if (PS.err) { PS.err = false; HB.ftSay(); } }, (e) => { PS.err = true; console.warn('r40: 主機列顯示設定沒存進 AIB', e); HB.ftSay(); });
     },
     setClick(e) {
       const b = e.target.closest && e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
@@ -413,7 +440,7 @@
     setInput(e) { const t = e.target, d = t.dataset; if (d.r) { HB.lookSet({ [d.r]: Number(t.value) }, 'live'); const o = t.nextElementSibling; if (o) o.textContent = HB.look[d.r] + ({ size: '%', zoom: '%', deg: '°', ms: hbW('msU') }[d.r] || ''); } else if (d.col) HB.lookSet({ color: t.value }, 'live'); },
     setChange(e) {
       const t = e.target, d = t.dataset;
-      if (d.r || d.col) { if (d.r && HB_PLUG_KEYS.includes(d.r)) HB.restyle(); HB.lookSave(); return; }
+      if (d.r || d.col) { if (d.r && HB_PLUG_KEYS.includes(d.r)) HB.restyle(); HB.lookSave([d.r || 'color']); return; }
       if (d.b) { HB.lookSet({ [d.b]: !!t.checked }, true); }
     },
     setKey(e) { // 分頁:左右鍵換、Home / End 到頭尾(WAI-ARIA tabs)
@@ -485,8 +512,8 @@
   // Andy 12-17「右下框線上的主機一會兒出現、一會兒消失」:對話框重畫(ws.js render 換掉輸入框那一段)把主機列一起拿掉，原本要等上面 2 秒那一下
   //   或下一筆資料才放回(測試機實走：送一句話 ⇒ .hb 被拿掉 250 ms)⇒ 看 DOM,被拿掉的同一輪(畫面更新前)就放回新的輸入框旁;不是計時器
   if (typeof MutationObserver === 'function') new MutationObserver(() => { if (HB.root && !HB.root.hidden && !HB.root.isConnected) HB.place(); }).observe(document.documentElement, { childList: true, subtree: true });
-  lookLoad(); hbLoad(); // aibd 存著的主機列版面(舊 aibd ⇒ 照舊用這台瀏覽器的)
-  window.__r40Slots = { reg, pluginChanged, _hb: HB, _hbLookVars: hbLookVars, _HB_LOOK: HB_LOOK, _hbLookFix: hbLookFix, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _lf: LF, _lookLoad: lookLoad, _hbLoad: hbLoad };
+  lookLoad(); psLoad(); hbLoad(); // aibd 存著的主機列版面(舊 aibd ⇒ 照舊用這台瀏覽器的)
+  window.__r40Slots = { reg, pluginChanged, _hb: HB, _hbLookVars: hbLookVars, _HB_LOOK: HB_LOOK, _hbLookFix: hbLookFix, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _lf: LF, _lookLoad: lookLoad, _ps: PS, _psLoad: psLoad, _hbLoad: hbLoad };
   // 第一方的主機外掛跟頁面一起出貨
   const s = document.createElement('script'); s.src = 'widgets/aib-host/aib-host.js'; document.head.append(s);
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'widgets/aib-host/aib-host.css'; document.head.append(l);
