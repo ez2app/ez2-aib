@@ -1444,6 +1444,30 @@ pub fn key_warm(seat: &str, id: &str) -> Result<(), &'static str> {
     }
 }
 
+/// A seat's place on a key read by [`key_warm`] before its start is known (afb95 code N2):
+/// dropped without [`KeyWarmHold::started`] (the start failed on any path), the seat is taken
+/// off and a key no running seat uses is wiped.
+pub struct KeyWarmHold(Option<String>);
+
+impl KeyWarmHold {
+    pub fn new(seat: &str) -> Self {
+        KeyWarmHold(Some(seat.to_owned()))
+    }
+
+    /// The seat started: its place stays until its session ends ([`key_seat_ended`]).
+    pub fn started(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for KeyWarmHold {
+    fn drop(&mut self) {
+        if let Some(seat) = self.0.take() {
+            key_seat_ended(&seat);
+        }
+    }
+}
+
 /// How long a seat's open waits for its key's first read ([`key_warm`]).
 pub const KEY_WARM_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -1540,9 +1564,6 @@ pub async fn key_act(st: &AppState, seat: &str, body: Value) -> Response {
     ) {
         return refuse_word(status, word);
     }
-    if !key_rate_ok(seat, &asked, std::time::Instant::now()) {
-        return refuse_word(429, "key_rate");
-    }
     let (s2, a2) = (seat.to_owned(), asked.clone());
     let got = tokio::task::spawn_blocking(move || {
         key_for(&s2, &a2, &|id| {
@@ -1554,6 +1575,12 @@ pub async fn key_act(st: &AppState, seat: &str, body: Value) -> Response {
     let Ok(mut key) = got else {
         return refuse_word(503, "keychain_locked");
     };
+    // counted only when a key is really handed out (afb95 code N1: a refused store read is
+    // 503 again within the minute, never 429)
+    if !key_rate_ok(seat, &asked, std::time::Instant::now()) {
+        wipe(&mut key);
+        return refuse_word(429, "key_rate");
+    }
     crate::seats::side_event(
         st,
         "account_relay",
@@ -9367,6 +9394,27 @@ mod tests {
             Err("keychain_locked")
         );
         assert!(key_for("seat_kh3", "claude:kh01cc33", &|_| Some(b"x".to_vec())).is_err());
+    }
+
+    /// afb95 code N2: a key read for a seat whose start then failed does not stay; a seat that
+    /// started keeps it.
+    #[test]
+    fn a_key_read_for_a_start_that_failed_does_not_stay() {
+        let reads = std::cell::Cell::new(0u32);
+        let read = |_: &str| {
+            reads.set(reads.get() + 1);
+            Some(KH_KEY.as_bytes().to_vec())
+        };
+        let id = "claude:kw01aa11";
+        key_for("seat_kw1", id, &read).unwrap();
+        drop(KeyWarmHold::new("seat_kw1"));
+        key_for("seat_kw2", id, &read).unwrap();
+        assert_eq!(reads.get(), 2, "reason: failed_start_kept_the_key");
+        KeyWarmHold::new("seat_kw2").started();
+        key_for("seat_kw3", id, &read).unwrap();
+        assert_eq!(reads.get(), 2, "reason: started_seat_lost_its_key");
+        key_seat_ended("seat_kw2");
+        key_seat_ended("seat_kw3");
     }
 
     /// M1 ②: one hand-out per seat and account in a minute.

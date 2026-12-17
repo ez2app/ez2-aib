@@ -4794,6 +4794,7 @@ pub(crate) async fn start_session(
     // own helper from the system store; the key is in no argument and no variable.
     // DESIGN-keychain-once r1: aibd reads the key itself, once, before the seat starts (the
     // person meets the keychain window here, at the open); the helper then asks aibd
+    let mut warm_hold = None;
     if let Some(id) = crate::account_relay::key_helper_for(seat_id) {
         let exe = std::env::current_exe().ok();
         // the AIB home whose book the helper reads, named in its command (afb95 M1 ③)
@@ -4804,6 +4805,9 @@ pub(crate) async fn start_session(
         })
         .await
         .unwrap_or(Err("empty"));
+        if warm.is_ok() {
+            warm_hold = Some(crate::account_relay::KeyWarmHold::new(seat_id));
+        }
         if let Err(why) = warm {
             let msg = if why == "timeout" {
                 "macOS 鑰匙圈正在等待授權（逾時未回應），請先在系統彈窗按「永遠允許」，或重新貼上 API Key 後再試"
@@ -4980,6 +4984,10 @@ pub(crate) async fn start_session(
             })?;
             if let (Some(n), Some(o)) = (repo_note, v.as_object_mut()) {
                 o.insert("work_repo_note".into(), serde_json::json!(n));
+            }
+            // the key read before the start stays with the seat (afb95 code N2)
+            if let Some(h) = warm_hold {
+                h.started();
             }
             Ok(v)
         }
