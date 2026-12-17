@@ -15330,6 +15330,61 @@
       "date": "2026-12-18",
       "status": "pending_andy",
       "scope_note": "aibd 叫醒席:它在對話串被點名 30 分沒回;{thread} 對話串編號，只帶代碼(afb95 §5-3)"
+    },
+    {
+      "key": "ui.msg.hold.seat_input_closed",
+      "zh-TW": "收件的 AI 已經關了，信送不進去",
+      "en": "The receiving AI was closed; the letter could not be given to it",
+      "ja": "受け取る AI が閉じていて、手紙を渡せませんでした",
+      "ko": "받는 AI가 닫혀 있어 편지를 전하지 못했습니다",
+      "source": "18992",
+      "date": "2026-12-18",
+      "status": "pending_andy",
+      "scope_note": "信等你看(hold_human)的原因 hold_why=seat_input_closed 的白話;頁面只出白話，不出代碼(afb95 L3)"
+    },
+    {
+      "key": "ui.msg.hold.seat_swapping",
+      "zh-TW": "收件的 AI 正在換版或換帳號，信先停著",
+      "en": "The receiving AI was being switched over; the letter is waiting",
+      "ja": "受け取る AI が切り替え中で、手紙は止まっています",
+      "ko": "받는 AI가 전환 중이어서 편지가 멈춰 있습니다",
+      "source": "18992",
+      "date": "2026-12-18",
+      "status": "pending_andy",
+      "scope_note": "信等你看(hold_human)的原因 hold_why=seat_swapping 的白話;頁面只出白話，不出代碼(afb95 L3)"
+    },
+    {
+      "key": "ui.msg.hold.not_a_member",
+      "zh-TW": "收件的 AI 已經不在這個對話裡",
+      "en": "The receiving AI is no longer in this conversation",
+      "ja": "受け取る AI はもうこの会話にいません",
+      "ko": "받는 AI가 더 이상 이 대화에 없습니다",
+      "source": "18992",
+      "date": "2026-12-18",
+      "status": "pending_andy",
+      "scope_note": "信等你看(hold_human)的原因 hold_why=not_a_member 的白話;頁面只出白話，不出代碼(afb95 L3)"
+    },
+    {
+      "key": "ui.msg.hold.text_expired",
+      "zh-TW": "信放太久，內文已經不留了",
+      "en": "The letter waited too long; its text is no longer kept",
+      "ja": "手紙が長く待ちすぎて、本文はもう残っていません",
+      "ko": "편지가 너무 오래 기다려 본문이 더 이상 남아 있지 않습니다",
+      "source": "18992",
+      "date": "2026-12-18",
+      "status": "pending_andy",
+      "scope_note": "信等你看(hold_human)的原因 hold_why=text_expired 的白話;頁面只出白話，不出代碼(afb95 L3)"
+    },
+    {
+      "key": "ui.msg.hold.internal",
+      "zh-TW": "aibd 自己出錯，信沒送出去",
+      "en": "aibd itself failed; the letter was not sent",
+      "ja": "aibd 自身のエラーで、手紙は送られませんでした",
+      "ko": "aibd 자체 오류로 편지가 보내지지 않았습니다",
+      "source": "18992",
+      "date": "2026-12-18",
+      "status": "pending_andy",
+      "scope_note": "信等你看(hold_human)的原因 hold_why=internal 的白話;頁面只出白話，不出代碼(afb95 L3)"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"

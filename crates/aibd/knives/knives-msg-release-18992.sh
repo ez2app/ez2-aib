@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# XR1–XR6 (msg_release.rs; 18992 12-18; r46 DESIGN-msg-need-wake r2 §1 A1, afb95 REVIEW §5-1 M1 and
+# XR1–XR8 (msg_release.rs; 18992 12-18; r46 DESIGN-msg-need-wake r2 §1 A1, afb95 REVIEW §5-1 M1 and
 # appendix): a held letter goes back in the queue with its hold marks off; sent on to another seat
 # it is judged as its original sender (by the row's own key) and keeps that sender; the old row is
 # superseded by the new. Each rule, broken, turns its own test red. Run from the repo root.
@@ -31,3 +31,8 @@ xr '    it.insert("superseded_by".into(), json!(new_id));' '    it.insert("super
 xi '    if let Err(code) = may_reach(&row, &to, &metas, crate::seat_input::dgrs_input_on()) {' \
    '    if let Err(code) = may_reach(&row, &here, &metas, crate::seat_input::dgrs_input_on()) {' \
    a_held_letter_is_sent_again_by_the_page_only_and_never_past_its_senders_rules
+# XR7 (L3) a hold code's words come in the wrong language
+xr '        "en" => 1,' '        "en" => 0,' every_hold_code_has_the_glossarys_plain_words
+# XR8 (L3) a code that puts nothing on hold has words
+xr '        .find(|(c, _)| *c == code)' '        .find(|(c, _)| *c == code || !code.is_empty())' \
+   every_hold_code_has_the_glossarys_plain_words

@@ -30,6 +30,70 @@ pub const RELEASE: &str = "message_release";
 /// The marks a hold leaves on a row; taken off when it goes back in the queue.
 pub const HOLD_MARKS: [&str; 4] = ["failed", "failed_code", "hold_why", "session_id"];
 
+/// afb95 L3: the plain words of each [`crate::seat_send::HOLD_CODES`] (zh-TW, en, ja, ko; the
+/// glossary's `ui.msg.hold.<code>`): the page shows these, never the code.
+pub const HOLD_WORDS: [(&str, [&str; 4]); 5] = [
+    (
+        "seat_input_closed",
+        [
+            "收件的 AI 已經關了，信送不進去",
+            "The receiving AI was closed; the letter could not be given to it",
+            "受け取る AI が閉じていて、手紙を渡せませんでした",
+            "받는 AI가 닫혀 있어 편지를 전하지 못했습니다",
+        ],
+    ),
+    (
+        "seat_swapping",
+        [
+            "收件的 AI 正在換版或換帳號，信先停著",
+            "The receiving AI was being switched over; the letter is waiting",
+            "受け取る AI が切り替え中で、手紙は止まっています",
+            "받는 AI가 전환 중이어서 편지가 멈춰 있습니다",
+        ],
+    ),
+    (
+        "not_a_member",
+        [
+            "收件的 AI 已經不在這個對話裡",
+            "The receiving AI is no longer in this conversation",
+            "受け取る AI はもうこの会話にいません",
+            "받는 AI가 더 이상 이 대화에 없습니다",
+        ],
+    ),
+    (
+        "text_expired",
+        [
+            "信放太久，內文已經不留了",
+            "The letter waited too long; its text is no longer kept",
+            "手紙が長く待ちすぎて、本文はもう残っていません",
+            "편지가 너무 오래 기다려 본문이 더 이상 남아 있지 않습니다",
+        ],
+    ),
+    (
+        "internal",
+        [
+            "aibd 自己出錯，信沒送出去",
+            "aibd itself failed; the letter was not sent",
+            "aibd 自身のエラーで、手紙は送られませんでした",
+            "aibd 자체 오류로 편지가 보내지지 않았습니다",
+        ],
+    ),
+];
+
+/// The plain words of a hold code in `lang` (zh-TW, en, ja, ko; anything else zh-TW), or `None`.
+pub fn hold_words(code: &str, lang: &str) -> Option<&'static str> {
+    let i = match lang {
+        "en" => 1,
+        "ja" => 2,
+        "ko" => 3,
+        _ => 0,
+    };
+    HOLD_WORDS
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, w)| w[i])
+}
+
 /// The row's item back in the queue (the person's move), or `None` when it is not on hold.
 pub fn released_item(item: &Map<String, Value>, at: i64) -> Option<Map<String, Value>> {
     let req = aib_dmq::Request {
@@ -329,6 +393,31 @@ pub async fn release(st: AppState, body: Value) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// L3: every hold code has its plain words in four languages, the glossary's, and no
+    /// other code has any.
+    #[test]
+    fn every_hold_code_has_the_glossarys_plain_words() {
+        let codes: Vec<&str> = HOLD_WORDS.iter().map(|(c, _)| *c).collect();
+        assert_eq!(codes, crate::seat_send::HOLD_CODES, "reason: codes_differ");
+        let g: Value =
+            serde_json::from_str(include_str!("../../../docs/i18n/GLOSSARY-aib2.json")).unwrap();
+        let terms = g["terms"].as_array().unwrap();
+        for (code, words) in HOLD_WORDS {
+            let key = format!("ui.msg.hold.{code}");
+            let t = terms
+                .iter()
+                .find(|t| t["key"] == key.as_str())
+                .unwrap_or_else(|| panic!("reason: not_in_glossary {key}"));
+            for (lang, w) in ["zh-TW", "en", "ja", "ko"].iter().zip(words) {
+                assert_eq!(t[*lang], w, "reason: differs {key} {lang}");
+                assert_eq!(hold_words(code, lang), Some(w));
+                assert!(!w.contains(code), "reason: code_in_words {key}");
+            }
+        }
+        assert_eq!(hold_words("seat_takes_no_input", "zh-TW"), None);
+        assert_eq!(hold_words("internal", "xx"), Some(HOLD_WORDS[4].1[0]));
+    }
 
     fn held(status: &str) -> MessageRow {
         let mut r = crate::seat_send::queued_row(
