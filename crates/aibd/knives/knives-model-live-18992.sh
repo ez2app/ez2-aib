@@ -37,3 +37,6 @@ ml '    let Some(store) = store.filter(|_| ok) else {' '    let Some(store) = st
 # ML8 (L1) a late success sets its model over a later choice of the seat
 ml '        late_list.retain(|(_, q)| q.seat != p.seat);' '        late_list.retain(|(_, q)| q.seat != p.seat || true);' \
    a_success_after_the_wait_sets_the_record_to_what_runs
+# ML9 (afb95 appendix 1 L3) the model is written with no request out first
+ml '    begin(id, p);' '    if id.is_empty() { begin(id, p) }' \
+   the_request_is_out_before_its_model_is_written

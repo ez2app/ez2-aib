@@ -184,6 +184,27 @@ fn late_answer(store: Option<&aib_store::Store>, id: &str, ok: bool) {
     let _ = store.set_model_said(&p.seat, &p.to, said, &ev, &crate::sessions::now_rfc3339());
 }
 
+/// A request out, then its model written (afb95 appendix 1 L3: in this order, so an earlier
+/// request of the seat whose wait ends in between is superseded and puts nothing back over this
+/// one). Not written: the request is taken back, `false`.
+fn start(store: &aib_store::Store, id: &str, p: Pending, said: Value) -> bool {
+    let (seat, to) = (p.seat.clone(), p.to.clone());
+    begin(id, p);
+    let written = crate::sessions::new_id("ev_").ok().and_then(|ev| {
+        store
+            .set_model_said(&seat, &to, said, &ev, &crate::sessions::now_rfc3339())
+            .ok()
+    });
+    if written != Some(true) {
+        pending()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id);
+        return false;
+    }
+    true
+}
+
 /// The wait of a request is over: `took` is its answer (`None`: none in time). A refusal was put
 /// back by [`heard_in`]; no answer puts `mine` back, unless a later choice of the seat took this
 /// one's place (M1: then nothing is put back, `superseded`).
@@ -262,22 +283,6 @@ pub async fn switch(
         return Err("internal");
     };
     let in_turn = st.sessions.in_turn(seat);
-    let (store, s, t, said) = (
-        st.store.clone(),
-        seat.to_owned(),
-        to.to_owned(),
-        json!({"seat": seat, "from": from, "to": to, "by": by, "restart": false}),
-    );
-    let written = tokio::task::spawn_blocking(move || {
-        let ev = crate::sessions::new_id("ev_").map_err(|_| ())?;
-        store
-            .set_model_said(&s, &t, said, &ev, &crate::sessions::now_rfc3339())
-            .map_err(|_| ())
-    })
-    .await;
-    if !matches!(written, Ok(Ok(true))) {
-        return Err("not_written");
-    }
     let waiter = (!in_turn).then(|| Arc::new(Waiter::default()));
     let p = Pending {
         seat: seat.to_owned(),
@@ -290,7 +295,17 @@ pub async fn switch(
         waiter: None,
         ..p.clone()
     };
-    begin(&id, p);
+    let (store, i, said) = (
+        st.store.clone(),
+        id.clone(),
+        json!({"seat": seat, "from": from, "to": to, "by": by, "restart": false}),
+    );
+    let started = tokio::task::spawn_blocking(move || start(&store, &i, p, said))
+        .await
+        .unwrap_or(false);
+    if !started {
+        return Err("not_written");
+    }
     let (sessions, s, line) = (st.sessions.clone(), seat.to_owned(), request_line(&id, to));
     let sent = tokio::task::spawn_blocking(move || sessions.write_control(&s, &line))
         .await
@@ -454,11 +469,6 @@ mod tests {
     /// What `switch` does before it sends: the model written, the request out.
     fn ask(store: &aib_store::Store, seat: &str, id: &str, from: &str, to: &str) -> Pending {
         let said = json!({"seat": seat, "from": from, "to": to, "by": "page:t", "restart": false});
-        let ev = format!("ev_{id}");
-        assert_eq!(
-            store.set_model_said(seat, to, said, &ev, AT).ok(),
-            Some(true)
-        );
         let p = Pending {
             seat: seat.to_owned(),
             from: from.to_owned(),
@@ -470,8 +480,41 @@ mod tests {
             waiter: None,
             ..p.clone()
         };
-        begin(id, p);
+        assert!(start(store, id, p, said), "precondition: written");
         mine
+    }
+
+    /// afb95 appendix 1 L3: the request is out before the model is written (an earlier wait
+    /// ending in between is then superseded); a seat that is not there takes its request back.
+    #[test]
+    fn the_request_is_out_before_its_model_is_written() {
+        let src = include_str!("model_live.rs").replace("\r\n", "\n");
+        let at = src
+            .find(concat!("fn start(", "store: &aib_store::Store"))
+            .unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let out = body
+            .find(concat!("begin(", "id, p);"))
+            .expect("reason: not_begun");
+        let written = body.find(concat!(".set_model_", "said(")).unwrap();
+        assert!(out < written, "reason: written_before_out");
+        let d = tempfile::tempdir().expect("dir");
+        let store = store_with(d.path(), "seat_ml_there", "claude-opus-5-5");
+        let p = Pending {
+            seat: "seat_ml_not_there".to_owned(),
+            from: "a".to_owned(),
+            to: "b".to_owned(),
+            by: "page:t".to_owned(),
+            waiter: None,
+        };
+        assert!(!start(&store, "aibd_model_gone_1", p, json!({})));
+        assert!(
+            !pending()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key("aibd_model_gone_1"),
+            "reason: request_left_out"
+        );
     }
 
     fn success(id: &str) -> Value {
