@@ -77,6 +77,7 @@
     sAgo: [(n) => n + ' 秒前', (n) => n + 's ago', (n) => n + ' 秒前', (n) => n + '초 전'], mAgo: [(n) => n + ' 分前', (n) => n + ' min ago', (n) => n + ' 分前', (n) => n + '분 전'],
     use: [(s) => s + ' 在用', (s) => s + ' using', (s) => s + ' 使用中', (s) => s + ' 사용 중'], mins: [(n) => n + ' 分', (n) => n + ' min', (n) => n + ' 分', (n) => n + '분'],
     q: [(n) => '排 ' + n, (n) => n + ' queued', (n) => '待ち ' + n, (n) => '대기 ' + n],
+    up: [(t) => '開機 ' + t, (t) => 'Up ' + t, (t) => '起動 ' + t, (t) => '가동 ' + t], days: [(n) => n + ' 天', (n) => n + ' d', (n) => n + ' 日', (n) => n + '일'], hrs: [(n) => n + ' 時', (n) => n + ' h', (n) => n + ' 時間', (n) => n + '시간'],
   };
   const svg = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
   const w4 = (key, a) => { const L = W4[key], x = L[LI[LANG] || 0]; return typeof x === 'function' ? x(a) : x; };
@@ -96,9 +97,11 @@
     if (ls && typeof ls.owner === 'string' && ls.owner) { M.who = ls.owner.slice(0, 12); if (typeof ls.what === 'string' && ls.what) M.run = ls.what.slice(0, 60); const t0 = typeof ls.since === 'string' ? Date.parse(ls.since) : NaN; if (Number.isFinite(t0)) M.mins = Math.max(0, Math.round((Date.now() - t0) / 60000)); }
     if (ls && num(ls.queue) > 0) M.queue = Math.round(ls.queue);
     M.alert = M.low ? 'lowd' : h.swap && h.swap.high === true ? 'swap' : ''; // swap 只看後端的 high(80% 起);沒有這欄 = 沒有 swap 或沒讀
+    const up = num(h.up_s); if (up != null && up >= 0) M.up = Math.floor(up); // 開機多久(18992 r45):只在最大那一層畫;沒有這欄就不畫
     const ag = num(h.age_s), cd = num(h.cadence_s); if (ag != null) M.ago = Math.round(ag); M.stale = ag != null && cd != null && cd > 0 && ag > 3 * cd; // 超過 3 輪沒更新:整台變淡、寫多久前
     return M;
   }
+  const upTxt = (s) => w4('up', s >= 86400 ? w4('days', Math.floor(s / 86400)) : s >= 3600 ? w4('hrs', Math.floor(s / 3600)) : w4('mins', Math.floor(s / 60)));
   const agoTxt = (s) => (s < 120 ? w4('sAgo', s) : w4('mAgo', Math.round(s / 60)));
   // 畫一張螢幕(只在內容變了才叫):清掉重建這一張 SVG 的子元素;回傳狀態燈(使用中會閃，由 ctx.raf 改 opacity)
   function scrPaint(s, M, hz, tier, F) {
@@ -128,6 +131,7 @@
       if (F.tp) { T(13, y, 9, w4('temp'), 'd'); T(156, y, 9, M.temp || w4('na'), M.temp ? (M.tsev || 't') : 'na', 'end'); }
       if (F.who && M.who) { T(13, 107, 8.5, M.who + (M.run ? ' · ' + M.run : ''), 'g'); const r = [M.mins != null ? w4('mins', M.mins) : '', M.queue ? w4('q', M.queue) : ''].filter(Boolean).join(' · '); if (r) T(156, 107, 8.5, r, 'd', 'end'); }
       else if (F.who && M.queue) T(156, 107, 8.5, w4('q', M.queue), 'd', 'end');
+      if (!(F.who && M.who) && M.up != null) T(13, 107, 8.5, upTxt(M.up), 'd'); // 開機多久:左下角，有人在用時讓位
     } else if (tier === 1) { big(36, 38, 25, 'middle'); crv(11, 44, 50, 26, 4); if (F.dk && M.disk != null) bar(11, 80, 50, 6, M.disk, M.low ? 'hot' : sevOf(M.disk)); lamp(36, 14, 4); }
     else if (tier === 2) {
       lamp(14, 16, 3.6); big(36, 40, 22, 'middle'); crv(11, 45, 50, 16, 2.4);
@@ -136,7 +140,7 @@
       lamp(13, 16, 2.8); T(19, 19, 9, M.name, 't'); big(11, 39, 18); T(61, 38, 7, 'CPU', 'd', 'end'); crv(11, 42, 50, 14, 1.4);
       let y = 67; for (const [n, v, t] of rows) { T(11, y, 7.5, w4(n), 'd'); T(61, y, 7.5, t, sv(v), 'end'); if (v != null) bar(11, y + 2.5, 50, 3, v, n === 'disk' && M.low ? 'hot' : sevOf(v)); y += 15; }
       if (F.tp) { T(11, y, 7.5, w4('temp'), 'd'); T(61, y, 7.5, M.temp || w4('na'), M.temp ? (M.tsev || 't') : 'na', 'end'); }
-      const last = M.alert ? ['⚠ ' + w4(M.alert), 'hot'] : F.who && M.who ? [w4('use', M.who), 'g'] : F.ago && M.ago != null ? [agoTxt(M.ago), 'd'] : null; if (last) T(11, Math.min(112, y + 12), 7, last[0], last[1]);
+      const last = M.alert ? ['⚠ ' + w4(M.alert), 'hot'] : F.who && M.who ? [w4('use', M.who), 'g'] : F.ago && M.ago != null ? [agoTxt(M.ago), 'd'] : M.up != null ? [upTxt(M.up), 'd'] : null; if (last) T(11, Math.min(112, y + 12), 7, last[0], last[1]);
     }
     s.replaceChildren(...kids); return lamps;
   }
@@ -299,6 +303,6 @@
     permissions: { acts: ['host_limits_get', 'host_limits_set', 'host_clean_plan'], data: [STREAM] },
     hosts: (d) => list(d).map((h) => h.name),
     mount, tip, panel: { mount: panelMount },
-    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, tempSev, rows, osOf, OS, scrModel, scrPaint, tierOf, sevOf, w4, setLang: (l) => { LANG = l; } }, // ws-static 在 vm 裡實跑
+    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, tempSev, upTxt, rows, osOf, OS, scrModel, scrPaint, tierOf, sevOf, w4, setLang: (l) => { LANG = l; } }, // ws-static 在 vm 裡實跑
   });
 })();

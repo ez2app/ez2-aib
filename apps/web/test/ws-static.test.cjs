@@ -15706,6 +15706,16 @@ lateChecks.push((async () => {
       const S1 = T.scrModel(Object.assign({}, H, { swap: { used_pct: 92, high: false } }), 'a'), S2 = T.scrModel(Object.assign({}, H, { swap: undefined, lease: { state: 'free', queue: 0 } }), 'a');
       ok(JSON.stringify(R) === JSON.stringify([['正常', ''], ['降速 70%', 'hot'], ['降速', 'hot'], ['有警告', 'bad'], ['96°', 'bad'], [null, ''], [null, ''], [null, '']]) && S1.alert === '' && S2.alert === '' && !('who' in S2) && !('queue' in S2)
         && T.stOf(Object.assign({}, H, { cpu: { used_pct: 5 } })) === 'busy' && T.stOf({ name: 'z', state: 'ok', cpu: { used_pct: 5 }, lease: { state: 'free' } }) === 'ok', 'reason: r45_host_real_fields ' + JSON.stringify([R, S1.alert, S2])); }
+    // r45 開機多久 up_s(18992 r45 主機列欄位;9ad07 q_602ff356:只在最大那一層畫，沒有這欄不畫):左下角 / 直立最後一行;有人在用、提醒、幾秒前先
+    { const tx = (s) => s.kids.filter((k) => k.tag === 'text').map((k) => k.textContent), no = { m: true, dk: true, tp: true, who: true, ago: false }, B = { name: 'u', kind: 'lease', state: 'ok', cpu: { used_pct: 9 } };
+      const pnt = (h, hz, tier, F) => { const s = T.scrModel(h, 'u'), e = mkE('svg'); T.scrPaint(e, s, hz, tier, F || no); return tx(e); };
+      const U = Object.assign({}, B, { up_s: 3 * 86400 + 5000 }), Uh = Object.assign({}, B, { up_s: 5 * 3600 + 59 }), Um = Object.assign({}, B, { up_s: 720 });
+      const r = [pnt(U, true, 3), pnt(Uh, true, 3), pnt(Um, false, 3), pnt(U, true, 2), pnt(U, false, 2), pnt(U, true, 1), pnt(B, true, 3), pnt(B, false, 3)];
+      const has = (a, t) => a.includes(t), anyUp = (a) => a.some((x) => /^開機 /.test(x));
+      const held = pnt(Object.assign({}, U, { lease: { state: 'held', owner: '9ad07', what: 'x' } }), true, 3);
+      T.setLang('en'); const en = pnt(U, true, 3); T.setLang('zh-TW');
+      ok(has(r[0], '開機 3 天') && has(r[1], '開機 5 時') && has(r[2], '開機 12 分') && !anyUp(r[3]) && !anyUp(r[4]) && !anyUp(r[5]) && !anyUp(r[6]) && !anyUp(r[7]) && !anyUp(held) && has(en, 'Up 3 d')
+        && T.scrModel(Object.assign({}, B, { up_s: -1 }), 'u').up === undefined && T.scrModel(Object.assign({}, B, { up_s: 'x' }), 'u').up === undefined, 'reason: r45_host_up_s_large_only ' + JSON.stringify([r, held, en])); }
     const txt = (s) => s.kids.filter((k) => k.tag === 'text').map((k) => k.textContent), all = { m: true, dk: true, tp: true, who: true, ago: true };
     const s3 = mkE('svg'), L3 = T.scrPaint(s3, M, true, 3, all), t3 = txt(s3), s1 = mkE('svg'); T.scrPaint(s1, M, false, 1, all); const s2 = mkE('svg'); T.scrPaint(s2, M2, true, 3, all); const sOff = mkE('svg'); T.scrPaint(sOff, T.scrModel(null, 'x'), true, 1, all);
     const s3n = mkE('svg'); T.scrPaint(s3n, M, true, 3, { m: false, dk: false, tp: false, who: false, ago: false });

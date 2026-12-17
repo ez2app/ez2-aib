@@ -1151,6 +1151,14 @@ k r40-qa.js 'expected_revision: ST.ahRev, value: { sec: ST.ah }' 'expected_revis
 k r40-qa.js 'v < 3 || v > 300' 'v < 1 || v > 300'
 # RS583 收起時沒清計時器(r45_qa_autohide_one_timer_cleared)
 k r40-qa.js 'ST.tick = null; clearTimeout(ST.aht); ST.aht = null;' 'ST.tick = null;'
+# RS584 有 up_s 也不畫開機多久(r45_host_up_s_large_only)
+k widgets/aib-host/aib-host.js 'if (up != null && up >= 0) M.up = Math.floor(up);' 'if (false) M.up = 0;'
+# RS585 有人在用時開機多久還疊在左下角(r45_host_up_s_large_only)
+k widgets/aib-host/aib-host.js 'if (!(F.who && M.who) && M.up != null) T(13, 107' 'if (M.up != null) T(13, 107'
+# RS586 不滿一天也寫成天(r45_host_up_s_large_only)
+k widgets/aib-host/aib-host.js 's >= 86400 ?' 's >= 3600 ?'
+# RS587 直立最大那一層不寫開機多久(r45_host_up_s_large_only)
+k widgets/aib-host/aib-host.js ': M.up != null ? [upTxt(M.up)' ': false ? [upTxt(M.up)'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
