@@ -4,7 +4,8 @@
 //! appendix 1; Andy 12-17 20:3x 「強制所有跑刀，如果有開啟外掛，就強制跑」).
 //!
 //! **A seat belt against a slip, not a wall.** A command written into another file and run, the
-//! knife engine called by its own name, a script on a test machine: none are seen. The check that
+//! knife engine called by its own name, a script on a test machine, `xargs bash`, `make`,
+//! `find -exec` (afb95 L3): none are seen. The check that
 //! counts is the receipt (merge checks the PLAN, every knife's ledger row and SHA256SUMS).
 //!
 //! The switch: `timesave-fleet` in `~/.ez2-aib/state/aib-plugin/switches.json`. `"on"` forces;
@@ -54,6 +55,11 @@ pub fn is_knife_script(w: &str) -> bool {
         return false;
     }
     c[n - 1].starts_with("knives-") || (n >= 4 && c[n - 4] == "crates")
+}
+
+/// A knife script by its name alone (`knives-x.sh`, after `cd …/knives`).
+pub fn is_knife_name(w: &str) -> bool {
+    !w.contains(['/', '\\']) && w.starts_with("knives-") && w.ends_with(".sh")
 }
 
 fn base(w: &str) -> &str {
@@ -153,7 +159,7 @@ pub fn piece_runs_knives(
         return Ok(None);
     };
     let b = base(&prog);
-    if is_knife_script(&prog) {
+    if is_knife_script(&prog) || (prog.starts_with("./") && is_knife_name(&prog[2..])) {
         return Ok(Some(format!("runs {prog}")));
     }
     if matches!(b, "bash" | "sh" | "zsh" | "dash" | "ksh" | "source" | ".") {
@@ -162,7 +168,26 @@ pub fn piece_runs_knives(
         if opts.iter().any(|o| o.as_str() == "-n") {
             return Ok(None);
         }
-        if let Some(k) = args.iter().find(|a| is_knife_script(a)) {
+        // afb95 L1: `bash -c '…'` is split like ssh's remote command (the same 3 levels)
+        let dash_c = opts
+            .iter()
+            .any(|o| !o.starts_with("--") && o[1..].contains('c'));
+        if dash_c {
+            let Some(text) = args.get(opts.len()) else {
+                return Ok(None);
+            };
+            if depth >= 3 {
+                return Ok(None);
+            }
+            for p in split(text)? {
+                if let Some(r) = piece_runs_knives(&p, split, depth + 1)? {
+                    return Ok(Some(format!("{b} -c: {r}")));
+                }
+            }
+            return Ok(None);
+        }
+        // afb95 L2: after `cd …/knives`, a lone `knives-*.sh` is a knife script too
+        if let Some(k) = args.iter().find(|a| is_knife_script(a) || is_knife_name(a)) {
             return Ok(Some(format!("{b} {k}")));
         }
         return Ok(None);
@@ -283,6 +308,10 @@ mod tests {
             blocked("aib lease acquire --what=跑刀 --run-id r"),
             "kn8_lease_zh"
         );
+        assert!(blocked("bash -c 'bash crates/aibd/knives/knives-x.sh'"), "kn9_bash_c");
+        assert!(blocked("zsh -lc 'cd r && timeout 9 sh crates/a/knives/k.sh'"), "kn10_zsh_lc");
+        assert!(blocked("cd crates/aibd/knives && bash knives-x.sh"), "kn11_lone_name");
+        assert!(blocked("cd crates/aibd/knives && ./knives-x.sh"), "kn12_lone_path");
     }
 
     #[test]
@@ -300,6 +329,9 @@ mod tests {
             "aib lease acquire --what \"tests only\" --run-id r",
             "ssh linmini-seat 'grep -c BIT crates/aibd/knives/knives-x.sh'",
             "bash scripts/other.sh crates/aibd/knives-notes.txt",
+            "bash -c 'grep -c BIT crates/aibd/knives/knives-x.sh'",
+            "bash -c 'bash -n knives-x.sh'",
+            "bash notes-knives.sh",
         ] {
             assert_eq!(run(c, true), Outcome::Pass, "{c}");
         }
@@ -355,5 +387,8 @@ mod tests {
         );
         assert!(!is_knife_script("crates/aibd/knives/k.txt"));
         assert!(!is_knife_script("crates/aibd/src/knives.sh"));
+        assert!(is_knife_name("knives-x.sh"));
+        assert!(!is_knife_name("a/knives-x.sh"), "a path is is_knife_script's");
+        assert!(!is_knife_name("knives-x.txt"));
     }
 }

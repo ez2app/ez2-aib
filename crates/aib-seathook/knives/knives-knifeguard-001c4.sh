@@ -72,3 +72,23 @@ ku '        Err(e) => return Outcome::PassNotRead(e),' \
 ki '        Err(e) => return Outcome::PassNotRead(e),' \
         '        Err(e) => return Outcome::Block(e), // knife' \
   a_broken_switch_file_passes_this_rule_only
+# KN8 (afb95 L1) zsh -lc '… sh <knife script>' not split
+ku '        if dash_c {' \
+        '        if dash_c && depth > 9 { // knife' \
+  knife_runs_outside_the_fleet_are_refused
+# KN9 (afb95 L2) bash knives-x.sh after cd …/knives let through
+ku '.find(|a| is_knife_script(a) || is_knife_name(a))' \
+        '.find(|a| is_knife_script(a) || (is_knife_name(a) && a.is_empty()))' \
+  knife_runs_outside_the_fleet_are_refused
+# KN10 (afb95 L2) ./knives-x.sh after cd …/knives let through
+ku '(prog.starts_with("./") && is_knife_name(&prog[2..]))' \
+        '(prog.starts_with("./") && is_knife_name(&prog[2..]) && prog.is_empty())' \
+  knife_runs_outside_the_fleet_are_refused
+# KP8 (afb95 L1, let-through) every bash -c text refused (bash -c 'grep … knives-x.sh')
+ku '            let Some(text) = args.get(opts.len()) else {' \
+        '            let Some(text) = args.get(opts.len()).map(|_| "bash knives-x.sh") else { // knife' \
+  reading_checking_and_the_fleet_pass
+# KP9 (afb95 L2, let-through) any name with knives in it counts (bash notes-knives.sh)
+ku '&& w.starts_with("knives-") &&' \
+        '&& w.contains("knives") &&' \
+  reading_checking_and_the_fleet_pass
