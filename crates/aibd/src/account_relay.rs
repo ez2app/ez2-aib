@@ -464,6 +464,18 @@ impl Book {
         self.accounts.iter().find(|a| a.id == id)
     }
 
+    /// Whose word [`Self::label`] is (39ac5 r42 主帳號): [`LABEL_DEFAULT`], aibd's own name for
+    /// a first account the owner never renamed, which a page may say in its own language; or
+    /// [`LABEL_OWNER`], a name the owner gave, shown as it is. A fingerprint window keeps the
+    /// label itself either way (the person compares it word for word).
+    pub fn label_kind(&self, id: &str) -> &'static str {
+        if id.ends_with(":first") && !self.first_labels.contains_key(id) {
+            LABEL_DEFAULT
+        } else {
+            LABEL_OWNER
+        }
+    }
+
     pub fn label(&self, id: &str) -> String {
         if id.ends_with(":first") {
             return self
@@ -1371,6 +1383,17 @@ pub const KEY_NO_END: &str = "金鑰沒有到期日";
 /// What a key account's spend is said to be until the provider's own bill is read (9ad07 12-15 D).
 pub const KEY_SPENT_LOCAL: &str = "本機累計，不是帳單";
 
+/// [`Book::label_kind`]: aibd's own name for a first account (主帳號), the page's to translate.
+pub const LABEL_DEFAULT: &str = "default";
+/// [`Book::label_kind`]: a name the owner gave, shown as it is.
+pub const LABEL_OWNER: &str = "owner";
+/// 9ad07 r42: the account list's `*_said` words as codes too, for a page to say in its own
+/// language (the words stay, R14): a key has no end ([`KEY_NO_END`]), a renewal not known
+/// ([`crate::account_usage::RENEWS_UNKNOWN`]), a key's spend counted here ([`KEY_SPENT_LOCAL`]).
+pub const EXPIRES_KEY_NO_END: &str = "key_no_end";
+pub const EXPIRES_UNKNOWN: &str = "unknown";
+pub const SPENT_LOCAL: &str = "local_count";
+
 /// `acct_key_cap`: set or clear an API-key account's USD budget cap, or reset its spent counter.
 pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
     let Some(id) = body.get("id").and_then(Value::as_str).map(str::to_owned) else {
@@ -2042,13 +2065,19 @@ pub fn turn_account(seat: &str) -> Option<Value> {
     let home = crate::plugins_page::home_now()?;
     let book = read_book(&home);
     let id = known_in_use(&book, seat)?;
-    let a = book.account(&id);
-    Some(json!({
+    Some(account_said(&book, &id))
+}
+
+/// [`turn_account`]'s words for account `id` of `book`.
+fn account_said(book: &Book, id: &str) -> Value {
+    let a = book.account(id);
+    json!({
         "id": id,
-        "label": book.label(&id),
+        "label": book.label(id),
+        "label_kind": book.label_kind(id),
         "method": a.map_or("oauth", |a| a.method.as_str()),
         "key_last4": a.and_then(|a| a.key_last4.clone()),
-    }))
+    })
 }
 
 /// [`in_use_of`] with this aibd's own record of the seat's start.
@@ -2247,9 +2276,11 @@ pub fn relay_pick(
         b.relayed.insert(seat.to_owned(), t);
         b.waiting.remove(seat);
         let (fl, tl) = (b.label(&from), b.label(&to));
+        let (fk, tk) = (b.label_kind(&from), b.label_kind(&to));
         b.last_relay.insert(
             family_name.to_owned(),
-            json!({"from_label": fl, "to_label": tl, "seat": seat, "at": t,
+            json!({"from_label": fl, "to_label": tl, "from_label_kind": fk, "to_label_kind": tk,
+                "seat": seat, "at": t,
                 "direction": direction, "how": how.word(), "said": how.said(&tl)}),
         );
         Some((fl, tl, direction))
@@ -3105,6 +3136,7 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                 json!({
                     "id": id,
                     "label": book.label(id),
+                    "label_kind": book.label_kind(id),
                     "method": a.map_or("oauth", |a| a.method.as_str()),
                     "key_last4": a.and_then(|a| a.key_last4.clone()),
                     "first": *id == first_id(name),
@@ -3116,6 +3148,8 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
                     // 9ad07 12-15 B, D: a key has no end; its spend is aibd's own count
                     "expires_said": if a.is_some_and(|a| a.method == "api_key") { KEY_NO_END } else { crate::account_usage::RENEWS_UNKNOWN },
                     "spent_said": a.is_some_and(|a| a.method == "api_key").then_some(KEY_SPENT_LOCAL),
+                    "expires_code": if a.is_some_and(|a| a.method == "api_key") { EXPIRES_KEY_NO_END } else { EXPIRES_UNKNOWN },
+                    "spent_code": a.is_some_and(|a| a.method == "api_key").then_some(SPENT_LOCAL),
                     "seats_using": using,
                     "usage": usage.get(id.as_str()).cloned().unwrap_or_else(|| json!([])),
                     "guard": guard,
@@ -4435,7 +4469,8 @@ pub fn seat_pins(book: &Book, run: &BTreeMap<String, String>, now: u64) -> Value
         };
         out.insert(
             seat.clone(),
-            json!({"id": pin, "label": book.label(pin), "state": state}),
+            json!({"id": pin, "label": book.label(pin), "label_kind": book.label_kind(pin),
+                "state": state}),
         );
     }
     Value::Object(out)
@@ -6370,6 +6405,94 @@ mod tests {
             row("claude:k1")["spent_said"],
             KEY_SPENT_LOCAL,
             "reason: local_spend_not_said"
+        );
+        // 9ad07 r42: and as codes, for the page's own language
+        assert_eq!(row("claude:o1")["expires_code"], EXPIRES_UNKNOWN);
+        assert_eq!(row("claude:o1")["spent_code"], Value::Null);
+        assert_eq!(
+            row("claude:k1")["expires_code"],
+            EXPIRES_KEY_NO_END,
+            "reason: key_end_code_not_said"
+        );
+        assert_eq!(
+            row("claude:k1")["spent_code"],
+            SPENT_LOCAL,
+            "reason: local_spend_code_not_said"
+        );
+    }
+
+    /// 39ac5 r42 主帳號: a first account the owner never renamed is aibd's own word
+    /// (`default`, the page says it in its language); one the owner renamed, and every other
+    /// account, is the owner's (`owner`, shown as it is). The list, a seat's pin and the last
+    /// relay say which.
+    #[test]
+    fn a_first_account_s_own_name_is_said_as_aibd_s_word() {
+        let mut b = Book {
+            accounts: vec![acct("claude:o1", "O"), acct("codex:a", "第二組")],
+            ..Book::default()
+        };
+        b.first_labels.insert("codex:first".into(), "公司".into());
+        assert_eq!(b.label_kind("claude:first"), LABEL_DEFAULT);
+        assert_eq!(b.label("claude:first"), "主帳號");
+        assert_eq!(
+            b.label_kind("codex:first"),
+            LABEL_OWNER,
+            "reason: renamed_first_said_default"
+        );
+        assert_eq!(
+            b.label_kind("claude:o1"),
+            LABEL_OWNER,
+            "reason: owner_name_said_default"
+        );
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("state/accounts")).unwrap();
+        with_book(t.path(), |x| *x = b.clone()).unwrap();
+        let body = list_body(t.path(), true, &[], &json!({}), 10);
+        let row = |provider: &str, id: &str| {
+            body["providers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["provider"] == provider)
+                .and_then(|p| p["accounts"].as_array())
+                .and_then(|a| a.iter().find(|r| r["id"] == id))
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(
+            row("claude", "claude:first")["label_kind"],
+            LABEL_DEFAULT,
+            "reason: first_row_not_default"
+        );
+        assert_eq!(row("codex", "codex:first")["label_kind"], LABEL_OWNER);
+        assert_eq!(row("codex", "codex:first")["label"], "公司");
+        assert_eq!(row("claude", "claude:o1")["label_kind"], LABEL_OWNER);
+        // a seat's pin says it too
+        b.seat_order
+            .insert("s1".into(), vec!["claude:first".to_owned()]);
+        // a turn's account says it (turn_usage keeps it with the turn)
+        assert_eq!(
+            account_said(&b, "claude:first")["label_kind"],
+            LABEL_DEFAULT,
+            "reason: turn_kind_not_said"
+        );
+        let pins = seat_pins(&b, &BTreeMap::new(), 10);
+        assert_eq!(
+            pins["s1"]["label_kind"], LABEL_DEFAULT,
+            "reason: pin_kind_not_said"
+        );
+        // and the last relay, both ends
+        let r = tempfile::tempdir().unwrap();
+        with_book(r.path(), |x| {
+            x.accounts = vec![acct("codex:a", "第二組")];
+        })
+        .unwrap();
+        assert!(relay_pick(r.path(), "s1", "codex", RelayHow::Handoff, 5000).is_some());
+        let last = read_book(r.path()).last_relay["codex"].clone();
+        assert_eq!(
+            (&last["from_label_kind"], &last["to_label_kind"]),
+            (&json!(LABEL_DEFAULT), &json!(LABEL_OWNER)),
+            "reason: relay_kind_not_said"
         );
     }
 
