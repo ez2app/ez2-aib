@@ -1046,10 +1046,22 @@ mod tests {
         let seat = |extra: &str| -> Result<String, String> {
             Ok(format!("hostname 100.2.2.2\nidentitiesonly yes\nproxycommand none\nidentityfile ~/.ssh/ez2-pro13\n{extra}"))
         };
-        g_.insert("-o ControlMaster=no pro13-seat".into(), seat("controlmaster false\n"));
-        g_.insert("-S none pro13-seat".into(), seat("controlmaster false\ncontrolpath none\n"));
-        g_.insert("-S /tmp/s pro13-seat".into(), seat("controlmaster false\ncontrolpath /tmp/s\n"));
-        g_.insert("-o ControlMaster=auto pro13-seat".into(), seat("controlmaster auto\n"));
+        g_.insert(
+            "-o ControlMaster=no pro13-seat".into(),
+            seat("controlmaster false\n"),
+        );
+        g_.insert(
+            "-S none pro13-seat".into(),
+            seat("controlmaster false\ncontrolpath none\n"),
+        );
+        g_.insert(
+            "-S /tmp/s pro13-seat".into(),
+            seat("controlmaster false\ncontrolpath /tmp/s\n"),
+        );
+        g_.insert(
+            "-o ControlMaster=auto pro13-seat".into(),
+            seat("controlmaster auto\n"),
+        );
         let mut fp = BTreeMap::new();
         fp.insert("/h/.ssh/id_rsa".into(), Ok(Some("SHA256:ANDY".into())));
         fp.insert("/h/.ssh/ez2-pro13".into(), Ok(Some("SHA256:SEAT".into())));
@@ -1270,8 +1282,16 @@ mod tests {
 
     #[test]
     fn a_control_socket_to_a_test_machine_is_refused() {
-        assert_eq!(cmd("ssh -o ControlMaster=no pro13-seat x"), Some(Verdict::Pass), "l1_no");
-        assert_eq!(cmd("ssh -S none pro13-seat x"), Some(Verdict::Pass), "l1_none");
+        assert_eq!(
+            cmd("ssh -o ControlMaster=no pro13-seat x"),
+            Some(Verdict::Pass),
+            "l1_no"
+        );
+        assert_eq!(
+            cmd("ssh -S none pro13-seat x"),
+            Some(Verdict::Pass),
+            "l1_none"
+        );
         assert!(
             matches!(cmd("ssh -S /tmp/s pro13-seat x"), Some(Verdict::Block(m)) if m.contains("control socket")),
             "l1_dash_s"
@@ -1284,19 +1304,35 @@ mod tests {
 
     #[test]
     fn settings_that_stay_are_refused_by_a_path_only() {
-        let blocked = |c: &str| matches!(cmd(c), Some(Verdict::Block(m)) if m.contains("later commands"));
-        assert!(blocked("git config core.sshCommand '/usr/bin/ssh -i ~/.ssh/id_rsa'"), "l2_git_config");
-        assert!(blocked("git config --global core.SSHCommand /opt/x/connect"), "l2_git_global");
-        assert!(blocked("export GIT_SSH_COMMAND='/usr/bin/ssh -i k'"), "l2_export_cmd");
+        let blocked =
+            |c: &str| matches!(cmd(c), Some(Verdict::Block(m)) if m.contains("later commands"));
+        assert!(
+            blocked("git config core.sshCommand '/usr/bin/ssh -i ~/.ssh/id_rsa'"),
+            "l2_git_config"
+        );
+        assert!(
+            blocked("git config --global core.SSHCommand /opt/x/connect"),
+            "l2_git_global"
+        );
+        assert!(
+            blocked("export GIT_SSH_COMMAND='/usr/bin/ssh -i k'"),
+            "l2_export_cmd"
+        );
         assert!(blocked("export RSYNC_RSH=/usr/bin/ssh"), "l2_export_rsh");
         assert!(blocked("declare -x GIT_SSH=/opt/x/connect"), "l2_declare");
         assert!(blocked("cd x && GIT_SSH_COMMAND=/usr/bin/ssh"), "l2_bare");
         // the other side: a plain name (layer B sees it), reading it, other variables
-        assert!(cmd("git config core.sshCommand 'ssh -i ~/.ssh/ez2-pro13'").is_none(), "l2_plain");
+        assert!(
+            cmd("git config core.sshCommand 'ssh -i ~/.ssh/ez2-pro13'").is_none(),
+            "l2_plain"
+        );
         assert!(cmd("git config --get core.sshCommand").is_none(), "l2_get");
         assert!(cmd("export RSYNC_RSH=ssh").is_none(), "l2_export_plain");
         assert!(cmd("export GIT_DIR=/tmp/g").is_none(), "l2_other_var");
-        assert!(cmd("export PATH=/usr/bin/ssh-tools:$PATH").is_none(), "l2_path_var");
+        assert!(
+            cmd("export PATH=/usr/bin/ssh-tools:$PATH").is_none(),
+            "l2_path_var"
+        );
     }
 
     #[test]
