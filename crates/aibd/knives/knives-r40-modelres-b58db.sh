@@ -19,6 +19,12 @@ k r40/r40-brand.js "tell(sid, note.text, note.bad); reopen(o.code);" "tell(sid, 
 k r40/r40-model.js "(sp ? S.sp === code : !(b && b.children.length))" "(true)"
 # MR5 換好那一句 20 秒就不見(r45_model_result_visible)
 k r40/r40-model.js "tr('已換成 {m},重新啟動中', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 60000 };" "tr('已換成 {m},重新啟動中', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 20000 };"
+# MR6 設定窗:第一次被後來那次取代也寫「沒換成」(18992 model_superseded;r45_model_superseded_r40)
+k r40/r40-model.js "if (c === 'model_superseded') note = {" "if (c === 'x_superseded') note = {"
+# MR7 席窗「換模型」:被取代當成失敗(r45_model_superseded_ws)
+k ws.js "if (c === 'model_superseded') return { keep: false, calm: true," "if (c === 'x_superseded') return { keep: false, calm: true,"
+# MR8 席窗:被取代那句寫成紅字(r45_model_superseded_ws)
+k ws.js "f.calm ? undefined : 'err');" "'err');"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-modelres-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-modelres-b58db: 全咬"

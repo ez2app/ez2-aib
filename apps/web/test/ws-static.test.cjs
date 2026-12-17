@@ -17442,6 +17442,9 @@ lateChecks.push((async () => {
   ok(m1.html === '<panel 41eda>' && m1.said.length === 1 && m1.said[0][0] === 'seat_41eda0123456789a' && m1.said[0][1].includes('已換成') && m1.said[0][2] === '' && m1.note.until - Date.now() > 30000
     && m2.html === '' && m2.said.length === 1 && m3.html === '<panel 41eda>' && m3.said[0][2] === 'warn' && m3.said[0][1].startsWith('沒換成')
     && b1.html === '<panel 41eda>' && b1.said.length === 1 && b1.said[0][1].includes('已換成') && b2.html === '' && b2.said[0][2] === 'warn', 'reason: r45_model_result_visible ' + JSON.stringify([m1, m2, m3, b1, b2].map((x) => [x.html, x.said])));
+  // 18992(9ad07 12-17):同一席 5 秒內連換兩次,第一次回 409 model_superseded(restart:false)⇒ 不是失敗:不寫「沒換成」、不是 warn、不改這格的模型,等後來那次
+  const m4 = await run('r40-model.js', 'r40model', 'claude:fable', false, 'model_superseded');
+  ok(m4.note && m4.note.bad === false && m4.note.text === '這次沒換:你後來又選了別的版本,照後來那次換' && m4.said.length === 1 && m4.said[0][2] === '' && !m4.said[0][1].startsWith('沒換成'), 'reason: r45_model_superseded_r40 ' + JSON.stringify([m4.note, m4.said]));
 })());
 // 席位設定窗「AI 品牌」(r40-brand.js,b58db 12-17;Andy「AI 模型上方…AI 品牌…切換後要生物辨識才可切換」,換了選 1:同一席重開 + 交接摘要)
 lateChecks.push((async () => {
@@ -18218,4 +18221,20 @@ lateChecks.push((async () => {
   const jsPre = (src.match(/const PRE = \/(.*?)\/, LONG = /) || [])[1], jsLong = (src.match(/LONG = \/(.*?)\/;/) || [])[1], jsPath = (src.match(/const PATH = \/(.*?)\/, WS = /) || [])[1];
   ok(rsPre && rsPre === jsPre && rsLong === jsLong && rsPath && rsPath.replace(/\//g, '\\/') === jsPath && rs.includes('t.split_whitespace().any(|w| {') && rs.includes("w.split(['/', '\\\\']).any(|g| long.is_match(g))")
     && rs.includes('        // a rule failed to build: keep nothing rather than keep a token\n        return true;'), 'reason: r45_secretish_same_rule ' + JSON.stringify([rsPre === jsPre, rsLong, jsLong, rsPath, jsPath])); }
+// r45 model_superseded(18992;9ad07 12-17):席窗「換模型」第一次被後來那次取代 ⇒ 不當失敗(說一句、不是紅字),四語;其他失敗照舊
+{ const ws = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
+  const a = ws.indexOf('  const MSW_W = {'), b = ws.indexOf('\n', ws.indexOf('  const mswW = (k, x) =>', a)), c = ws.indexOf('  const MSW_NOT = ['), d = ws.indexOf('\n  }\n', ws.indexOf('  function mswFail(e, v) {', c)) + 4;
+  const g = ws.indexOf('  async function mswGo() {'), h = ws.indexOf('\n  }\n', g) + 4;
+  let lang = 'zh-TW'; const said = [];
+  const box = vm.createContext({ askLang: () => lang, restartWhyOf: () => '', actRefused: () => '', errText: (e) => 'ERR ' + (e && e.code), MODEL_RE: /^[a-z0-9.:-]+$/, S: { dd: null, dismissed: new Set() }, render() {}, tick() {}, idem: () => 'k', seatName: () => 'x', mswKeeps: () => true, mswVal: (M) => M.v, seatById: () => ({ seat_id: 's1', model: 'a' }), act: async () => ({}),
+    say: (t, k) => said.push([t, k]), fingerAct: async () => { throw Object.assign(new Error('x'), { code: box.fail }); } });
+  vm.runInContext(ws.slice(a, b) + '\n' + ws.slice(c, d) + '\n' + ws.slice(g, h) + '\nthis.mswFail = mswFail; this.mswGo = mswGo;', box);
+  const r = ['zh-TW', 'en', 'ja', 'ko'].map((l) => { lang = l; return box.mswFail({ code: 'model_superseded' }, 'b'); });
+  lang = 'zh-TW';
+  lateChecks.push((async () => {
+    box.fail = 'model_superseded'; box.S.mswap = { seat: 's1', v: 'b', at: 'top' }; await box.mswGo();
+    box.fail = 'restart_refused'; box.S.mswap = { seat: 's1', v: 'b', at: 'top' }; await box.mswGo();
+    ok(r.every((x) => x.keep === false && x.calm === true && x.t && !/undefined/.test(x.t)) && new Set(r.map((x) => x.t)).size === 4 && r[0].t === '這次沒換:你後來又選了別的模型,照後來那次換'
+      && said.length === 2 && said[0][1] === undefined && said[0][0].includes('這次沒換') && said[1][1] === 'err', 'reason: r45_model_superseded_ws ' + JSON.stringify([r, said]));
+  })()); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
