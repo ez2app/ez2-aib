@@ -76,4 +76,6 @@ kf apps/web/dist/ws.css '.me .md-c,.me .md-pre,.me .md-t th{background:' '.me .m
 kf apps/web/dist/ws.js 'MD_OL = /^\s*(\d{1,3})' 'MD_OL = /^\s*(\d{1,9})'
 # MD33 行內碼裡的 | 也切格(reason: md_table_code_cell)
 kf apps/web/dist/ws.js "      if (e > 0) { c += t.slice(k, e + 1)" "      if (e > t.length) { c += t.slice(k, e + 1)"
+# MD36 空白行又去試每條規則、走行內轉換,一大段空行比 r44 慢約 2 倍(9ad07 r46 Windows 實量 listGap@32768 28 → 50–60 ms;reason: r46_md_blank_line_shortcut)
+kf apps/web/dist/ws.js '      if (!ln.trim()) { seg.push({ b: false, h: ln }); i++; continue; }' '      if (false) { seg.push({ b: false, h: ln }); i++; continue; }'
 echo "knives-md-render: 全咬"

@@ -14761,6 +14761,14 @@ lateChecks.push((async () => {
     const took = (t) => { let best = Infinity; for (let r = 0; r < 3; r++) { const t0 = process.hrtime.bigint(); md(t); best = Math.min(best, Number(process.hrtime.bigint() - t0) / 1e6); } return best; };
     for (const [k, t] of Object.entries(bad)) for (const n of [1024, 4096, K]) { const ms = took(t.slice(0, n - 1) + t.slice(-1)); if (ms > 50) { slow.push(k + '@' + n + ' ' + ms.toFixed(0) + 'ms'); break; } }
     ok(slow.length === 0, 'reason: md_no_slow_line ' + slow.join(', '));
+    // 9ad07 r46:一大段空行(listGap)比 r44 慢約 2 倍 ⇒ 整行空白直接當普通行,不試任何規則。量時間會被機器忙蓋掉,改數正規式:
+    //   2000 行空白(含全形空白、tab):有捷徑時一行約 2 次(找收尾 ``` 那一輪 + 切行 / 跳脫),每行再試規則、走行內轉換就是一行 20 次(實數 4042 對 41242)。輸出照舊(空行原樣留下)
+    { const P = RegExp.prototype, T0 = P.test, E0 = P.exec; let calls = 0;
+      const gap = '前\n' + ['', ' ', '\t', '\u3000', '  \t '].join('\n').concat('\n').repeat(400) + '後', want = gap.replace(/\r\n?/g, '\n');
+      let h;
+      try { P.test = function (x) { calls++; return T0.call(this, x); }; P.exec = function (x) { calls++; return E0.call(this, x); }; h = md(gap); } finally { P.test = T0; P.exec = E0; }
+      const lines = gap.split('\n').length;
+      ok(h === want && calls <= lines * 3, 'reason: r46_md_blank_line_shortcut calls=' + calls + ' lines=' + lines + ' same=' + (h === want)); }
     ok(md('# 標題 ##  ') === '<div class="md-h md-h1">標題</div>' && md('## a#b') === '<div class="md-h md-h2">a#b</div>' && md('# ##') === '# ##' && md('[t](#x) [u](/y)') === 't u', 'reason: md_heading_trim'); }
   ok(md('# 大\n## 中\n### 小\n#不是') === '<div class="md-h md-h1">大</div><div class="md-h md-h2">中</div><div class="md-h md-h3">小</div>#不是', 'reason: md_heading');
   ok(md('前\n- a\n* **b**\n後') === '前<ul class="md-ul"><li>a</li><li><b class="md-b">b</b></li></ul>後', 'reason: md_ul');

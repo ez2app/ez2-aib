@@ -223,6 +223,8 @@
     L.forEach((x, k) => { if (/^\s*```\s*$/.test(x)) lastClose = k; });
     for (let i = 0; i < L.length;) {
       const ln = L[i];
+      // 整行空白:直接當普通行,不試任何規則(9ad07 r46:一大段空行時每行都試七條規則,比 r44 慢約 2 倍);空白行本來就不會成為任何區塊,行內也轉不出東西
+      if (!ln.trim()) { seg.push({ b: false, h: ln }); i++; continue; }
       if (/^\s*```/.test(ln) && lastClose > i) {
         const code = [];
         for (i++; i < L.length && !/^\s*```\s*$/.test(L[i]); i++) code.push(L[i]);
