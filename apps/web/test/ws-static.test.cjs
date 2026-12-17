@@ -18179,4 +18179,14 @@ lateChecks.push((async () => {
     box.sessRead(); const d = calls;
     ok(hear && i > 0 && a === 1 && b === 2 && c === 2 && d === 3, 'reason: r45_stop_left_coalesce ' + JSON.stringify([hear, a, b, c, d]));
   })()); }
+// r45 f-10(aeb5c VERIFY-r44-f4bd1cb375 f-10):「回到最新 / N 則新訊息」不再疊在最底那顆「這一回合做完」上:錯開到右邊、底不透明,深 / 淺字對底 ≥ 4.5:1
+{ const wc = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
+  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
+  const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const six = (c) => (/^#[0-9a-f]{3}$/i.test(c) ? '#' + [...c.slice(1)].map((x) => x + x).join('') : c);
+  const D = rootV(sc, ':root'), Lt = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
+  const rule = (wc.match(/\n\.tl>\.tlend\.k\{([^}]*)\}/) || [])[1] || '', ev = (wc.match(/\n\.ev\{([^}]*)\}/) || [])[1] || '';
+  ok(rule.includes('align-self:flex-end') && rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && ev.includes('align-self:center')
+    && cr(six(D.text), six(D.panel2)) >= 4.5 && cr(six(Lt.text), six(Lt.panel2)) >= 4.5, 'reason: r45_tl_end_apart ' + JSON.stringify([rule, D.text, D.panel2, Lt.text, Lt.panel2])); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

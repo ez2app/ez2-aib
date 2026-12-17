@@ -61,6 +61,10 @@ k r40/r40-extra.css ":root[data-theme=light] .qac .qacb>a,:root[data-theme=light
 k r40/r40-extra.css "border-radius:6px;background:var(--panel2);color:var(--text);cursor:pointer}" "border-radius:6px;background:#efefef;color:var(--text);cursor:pointer}"
 # QA26 小鈕的字寫死白(淺色白字配淺底;f-09;r45_art_copy_btn_themed)
 k r40/r40-extra.css "border-radius:6px;background:var(--panel2);color:var(--text);cursor:pointer}" "border-radius:6px;background:var(--panel2);color:#fff;cursor:pointer}"
+# QA27 「回到最新」又疊回中間,跟「這一回合做完」同一條線(aeb5c f-10;r45_tl_end_apart)
+k ws.css ".tl>.tlend.k{align-self:flex-end;" ".tl>.tlend.k{align-self:center;"
+# QA28 「回到最新」的底又變透明,兩個字疊著看得到(r45_tl_end_apart)
+k ws.css "margin-right:14px;background:var(--panel2);" "margin-right:14px;background:transparent;"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-qa-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-qa-b58db: 全咬"
