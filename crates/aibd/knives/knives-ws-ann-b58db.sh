@@ -103,6 +103,12 @@ k ws.js "g.drawImage(s, 0, 0); for (const o of ANN.ops) if (o.t === 'mosaic') an
 k ws.js "else if (o && o.t === 'mosaic' && was) annUnveil(was);" ""
 # AN47 刪掉馬賽克沒標(r45_ann_unveil)
 k ws.js "if (x.closest('[data-annpdel]')) { annSnap(); if (o.t === 'mosaic') annUnveil(o.r);" "if (x.closest('[data-annpdel]')) { annSnap();"
+# AN48 大圖的馬賽克格子不跟著放大(afb95 L1;r45_ann_mosaic_cell)
+k ws.js "return Math.max(12, Math.ceil(Math.min(w, h) / 60)); }" "return 12; }"
+# AN49 小圖的格子小於 12(r45_ann_mosaic_cell 反方向)
+k ws.js "return Math.max(12, Math.ceil(Math.min(w, h) / 60)); }" "return Math.max(6, Math.ceil(Math.min(w, h) / 60)); }"
+# AN50 畫面上的格子沒用同一個值(r45_ann_mosaic_cell)
+k ws.js "const cell = Math.max(1, Math.round(annCell(s) * k))," "const cell = Math.max(6, Math.round(12 * k)),"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

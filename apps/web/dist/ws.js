@@ -8593,13 +8593,15 @@
     if (o.t === 'rect') x.strokeRect(r.x, r.y, r.w, r.h);
     else if (o.t === 'ellipse') { x.beginPath(); x.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.max(1, r.w / 2), Math.max(1, r.h / 2), 0, 0, Math.PI * 2); x.stroke(); }
     else if (o.t === 'arrow') { const ax = o.a.x * k, ay = o.a.y * k, bx = o.b.x * k, by = o.b.y * k, an = Math.atan2(by - ay, bx - ax), hl = Math.max(10, 16 * k); x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke(); x.beginPath(); x.moveTo(bx, by); x.lineTo(bx - hl * Math.cos(an - 0.45), by - hl * Math.sin(an - 0.45)); x.lineTo(bx - hl * Math.cos(an + 0.45), by - hl * Math.sin(an + 0.45)); x.closePath(); x.fill(); }
-    else if (o.t === 'mosaic') { const cell = Math.max(6, Math.round(12 * k)), sc = document.createElement('canvas'), sw = Math.max(1, Math.ceil(r.w / cell)), sh = Math.max(1, Math.ceil(r.h / cell)); sc.width = sw; sc.height = sh; sc.getContext('2d').drawImage(s, o.r.x, o.r.y, Math.max(1, o.r.w), Math.max(1, o.r.h), 0, 0, sw, sh); x.imageSmoothingEnabled = false; x.drawImage(sc, 0, 0, sw, sh, r.x, r.y, r.w, r.h); }
+    else if (o.t === 'mosaic') { const cell = Math.max(1, Math.round(annCell(s) * k)), sc = document.createElement('canvas'), sw = Math.max(1, Math.ceil(r.w / cell)), sh = Math.max(1, Math.ceil(r.h / cell)); sc.width = sw; sc.height = sh; sc.getContext('2d').drawImage(s, o.r.x, o.r.y, Math.max(1, o.r.w), Math.max(1, o.r.h), 0, 0, sw, sh); x.imageSmoothingEnabled = false; x.drawImage(sc, 0, 0, sw, sh, r.x, r.y, r.w, r.h); }
     else if (o.t === 'zoom') { const R = Math.max(40, Math.max(r.w, r.h) / 2 || 60 * k), cx = o.a.x * k, cy = o.a.y * k, z = o.z || 2; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.save(); x.clip(); x.drawImage(base || s, o.a.x - R / k / z, o.a.y - R / k / z, (2 * R) / k / z, (2 * R) / k / z, cx - R, cy - R, 2 * R, 2 * R); x.restore(); x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke(); }
     else if (o.t === 'num') { const cx = o.a.x * k, cy = o.a.y * k, R0 = Math.max(12, 16 * k); x.beginPath(); x.arc(cx, cy, R0, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = `800 ${Math.round(R0 * 1.15)}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(o.n || 1), cx, cy + 1); }
     else if (o.t === 'text' && o.s) { const fz = (o.f || 22) * k; x.font = `700 ${fz}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; x.lineWidth = Math.max(1, 4 * k); x.strokeStyle = '#000a'; x.strokeText(o.s, o.a.x * k, o.a.y * k); x.fillText(o.s, o.a.x * k, o.a.y * k); }
     x.restore();
   }
   // 放大鏡一律從「蓋過所有馬賽克的底圖」取樣(9ad07 讀碼:從原圖取樣會把馬賽克底下的字放大印出來;跟加的先後順序無關)
+  // 馬賽克一格 = max(12, ceil(原圖短邊 / 60)) 原圖像素;畫面 = 這個 × k,匯出與 annMosaicBase 同一個值(afb95 L1)
+  function annCell(s) { const w = s.width || s.naturalWidth || 0, h = s.height || s.naturalHeight || 0; return Math.max(12, Math.ceil(Math.min(w, h) / 60)); }
   function annMosaicBase(s) {
     if (!ANN.ops.some((o) => o.t === 'mosaic')) return s;
     const c = document.createElement('canvas'); c.width = s.width || s.naturalWidth; c.height = s.height || s.naturalHeight;

@@ -17890,6 +17890,12 @@ lateChecks.push((async () => {
     const tc = H({ ops: [RECT()] }); tc.F.annDown({ p: { x: 126, y: 40 }, pointerId: 1, pointerType: 'touch' }); const tSel = tc.ANN.grab ? 'grab' : 'none';
     ok(mSel === 'none' && tSel === 'grab' && tc.ANN.sel === 0, 'reason: r45_ann_touch ' + JSON.stringify([mSel, tSel])); }
 
+  // afb95 L1:馬賽克一格 = max(12, ceil(短邊 / 60)) 原圖像素;大圖一格 ≥ 30、小圖一格 = 12(兩個方向);畫面用同一個值 × k
+  { const fc = new Function(cut('  function annCell(s) {', '  function annMosaicBase(s) {') + '\nreturn annCell;')();
+    const big = fc({ width: 2400, height: 1800 }), small = fc({ width: 900, height: 600 }), img = fc({ naturalWidth: 3000, naturalHeight: 1800 });
+    const ln = ws.split('\n').find((l) => l.includes("o.t === 'mosaic'") && l.includes('const cell')) || '';
+    ok(big >= 30 && small === 12 && img >= 30 && ln.includes('annCell(s) * k') && !/\b12 \* k/.test(ln), 'reason: r45_ann_mosaic_cell ' + JSON.stringify([big, small, img])); }
+
   // 工具列可拖：拖空白處搬、按鈕照按;位置在這一頁記著
   lateChecks.push((async () => { const fn = cut('  let ANN_BAR = null, ANN_BAR_REV', '  function annResize() {'), H = {};
     const T = { style: {}, addEventListener: (t, f) => { H[t] = f; }, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 100, top: 400, width: 300, height: 40 }) }, C = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
