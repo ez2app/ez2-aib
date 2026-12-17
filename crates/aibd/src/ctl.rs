@@ -1349,6 +1349,7 @@ fn mcp_base_tools() -> Value {
                 "properties": {
                     "to": {"type": "string", "description": "the seat_id from seat_list"},
                     "text": {"type": "string", "description": "what to say (at most 32 KiB)"},
+                    "kind": {"type": "string", "enum": ["order", "rule", "pipeline", "notice", "other"], "description": "what the letter is (left out: other); an order or pipeline is closed by the receiver with evidence, not a reason alone"},
                 },
                 "required": ["to", "text"],
                 "additionalProperties": false,
@@ -2587,14 +2588,20 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                             // one key per tools/call (this process + its JSON-RPC id): a request
                             // the client sends twice is sent once (519d0 06:15 / 5d33a)
                             Some(json!({"type": "seat_send", "to": to, "text": text,
+                                "kind": args.get("kind").cloned().unwrap_or(Value::Null),
                                 "idempotency_key": aibd::dev_flow_tool::idem_of(&id)})),
                         )
                         .map(|r| {
-                            format!(
+                            let sent = format!(
                                 "已送出 {}({})",
                                 r["message_id"].as_str().unwrap_or("?"),
                                 r["state"].as_str().unwrap_or("?")
-                            )
+                            );
+                            // NR1: the receiver cannot write back; the seat reads it here
+                            match r["reply_words"].as_str() {
+                                Some(w) => format!("{sent}\n{w}"),
+                                None => sent,
+                            }
                         }),
                     _ => Err("seat_send needs to and text".into()),
                 },
@@ -4879,6 +4886,52 @@ mod tests {
             aibd::dev_flow_tool::idem_of(&json!(3)),
             "reason: no_idempotency_key"
         );
+    }
+
+    /// NR6 (r46): a letter's kind goes to aibd as asked; the words saying the receiver cannot
+    /// write back reach the seat in the tool's answer, and a plain answer has no second line.
+    #[test]
+    fn seat_send_passes_the_kind_and_shows_when_no_reply_can_come() {
+        for (answer, kind, words) in [
+            (
+                r#"{"message_id":"q_1","state":"delivered","reply_path":"none","reply_words":"no way back"}"#,
+                Some("order"),
+                Some("no way back"),
+            ),
+            (r#"{"message_id":"q_2","state":"delivered"}"#, None, None),
+        ] {
+            let (mut c, server) = fake(vec![answer]);
+            c.token = "seat-token-xyz".into();
+            let mut args = json!({"to": "seat_b", "text": "請做"});
+            if let Some(k) = kind {
+                args["kind"] = json!(k);
+            }
+            let call = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": "seat_send", "arguments": args}});
+            let input = format!("{call}\n");
+            let mut out = Vec::new();
+            mcp(&c, &mut input.as_bytes(), &mut out).unwrap();
+            let line: Value =
+                serde_json::from_str(String::from_utf8(out).unwrap().lines().next().unwrap())
+                    .unwrap();
+            let text = line["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            match words {
+                Some(w) => assert!(
+                    text.ends_with(&format!("\n{w}")),
+                    "reason: words_lost {text}"
+                ),
+                None => assert!(!text.contains('\n'), "reason: extra_line {text}"),
+            }
+            let req = server.join().unwrap();
+            assert_eq!(
+                body_of(&req[0])["kind"],
+                kind.map_or(Value::Null, |k| json!(k)),
+                "reason: kind_not_passed"
+            );
+        }
     }
 
     /// 0eed7 RETRACT-T4 M1: the reviewer reads the author's tree through aibd with its own

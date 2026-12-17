@@ -157,6 +157,22 @@ pub fn may_send(
     Ok(())
 }
 
+/// r46 DESIGN-msg-need-wake §1 A3 / A4 (1.x dm_queue.py KINDS, BROADCAST_KINDS,
+/// CLOSE_BY_REPLY_REFUSED_KINDS): the kinds a seat may name on a letter; none named is `other`.
+pub const LETTER_KINDS: [&str; 5] = ["order", "rule", "pipeline", "notice", "other"];
+/// The kinds a reply alone does not close: the receiver closes them with evidence.
+pub const CLOSE_NEEDS_EVIDENCE: [&str; 2] = ["order", "pipeline"];
+
+/// The `kind` a seat_send asked for, or `None` (refused) for anything not in [`LETTER_KINDS`].
+pub fn letter_kind(v: Option<&Value>) -> Option<&'static str> {
+    match v {
+        None | Some(Value::Null) => Some("other"),
+        Some(v) => v
+            .as_str()
+            .and_then(|k| LETTER_KINDS.iter().copied().find(|x| *x == k)),
+    }
+}
+
 /// NR1 (r46 DESIGN-msg-need-wake r2 §3, 9ad07 q_56fa06f3 2): the receiver cannot write back to
 /// the sender (a safe or work seat's letter to a dgrs seat is refused, [`may_send`] the other
 /// way) ⇒ the sender's answer says so, so a seat that waits for a letter knows none can come.
@@ -1702,6 +1718,13 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "level is normal or urgent",
         );
     };
+    let Some(kind) = letter_kind(body.get("kind")) else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "kind is order, rule, pipeline, notice or other",
+        );
+    };
     let store = st.store.clone();
     let metas = match tokio::task::spawn_blocking(move || store.seat_metas()).await {
         Ok(Ok(m)) => m,
@@ -1896,6 +1919,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "no message id",
         );
     };
+    row.item.insert("kind".into(), json!(kind));
     if let Ok(by) = &level {
         row.item
             .insert("level".into(), json!(crate::urgent::URGENT));
