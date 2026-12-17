@@ -3,7 +3,7 @@
 **這一版做了什麼**
 - **指令用起來跟 CLI 一樣**:對話裡打 `/model` 會跳出清單，用上下鍵和 Enter 選;Claude 席換模型當場就換，不用重開。只有終端機能用的指令，會告訴你改按哪裡。
 - **對話裡的表格、清單、引用都畫出來**,不再是一排直線和星號;動作名稱改成你的語言。
-- **截圖可以標註**:截完直接放進對話，按「標註後送」可以畫框、圈、箭頭、號碼和馬賽克;點一下就選到，能改、搬、刪、復原。送出的是蓋好馬賽克的那張，原圖不會一起送出;密碼這類東西請直接裁掉，不要只靠馬賽克。
+- **截圖可以標註**:截完直接放進對話，按「標註後送」可以畫框、圈、箭頭、號碼和馬賽克;點一下就選到，能改、搬、刪、復原。送出的是蓋好馬賽克的那張，原圖不會一起送出;密碼這類東西請直接裁掉，不要只靠馬賽克。沒打馬賽克的原圖還留在這台電腦的 AIB 資料夾裡，完全權限的 AI 讀得到，累積超過 200 張或 512 MB 才會自動清掉。
 - **送出紀錄會數次數**:同一句只留一筆，寫送過幾次;送到第 6 次自動加進最愛，可以按「不要加」。
 - **問答板寫誰答的**:席位、代號、模型和時間;幾秒不動會自動收起，時間可以改。換到這一版以前的舊題沒有這個資料。
 - **主機列換新樣子**:每台一個坐墊，寫溫度、空間、開機多久與誰在用;讀不到就寫讀不到。大小、顏色和顯示項目可以設定。
@@ -17,7 +17,7 @@
 ## English Summary
 - **Commands work as in the CLI**: type `/model` in a conversation and a list opens; choose with the arrow keys and Enter. A Claude seat changes model on the spot, without a restart. A command only a terminal can run tells you which button to use instead.
 - **Tables, lists and quotes are drawn** in the conversation, and the names of the steps an AI takes are in your language.
-- **Mark up a screenshot**: it goes straight into the conversation, and "mark up, then send" draws boxes, circles, arrows, numbers and mosaic. One click selects a shape to change, move, delete or undo. The picture sent is the one with the mosaic on it; the original is not sent along. Crop out things like passwords instead of relying on mosaic alone.
+- **Mark up a screenshot**: it goes straight into the conversation, and "mark up, then send" draws boxes, circles, arrows, numbers and mosaic. One click selects a shape to change, move, delete or undo. The picture sent is the one with the mosaic on it; the original is not sent along. Crop out things like passwords instead of relying on mosaic alone. The original without the mosaic stays in AIB's folder on this computer, where an AI with full access can read it; it is cleared only after more than 200 pictures or 512 MB have built up.
 - **Sent history counts**: the same line is kept once with how many times you sent it; at the sixth time it joins your favourites, and you can refuse.
 - **The Q&A board says who answered**: seat, code, model and time. It folds away after some seconds without use, and you choose how many. Questions from before this version do not carry this.
 - **A new host bar**: one seat cushion a host, with heat, disk space, uptime and who is using it; what cannot be read says so. Size, colours and what is shown are yours to set.
@@ -31,7 +31,7 @@
 ## 日本語の概要
 - **コマンドが CLI と同じように使えます**:会話で `/model` と打つと一覧が開き、矢印キーと Enter で選べます。Claude のシートは再起動なしでその場でモデルが変わります。ターミナルでしか使えないコマンドは、代わりに押すボタンを案内します。
 - **会話の中の表・リスト・引用を描画します**。AI の動作名もあなたの言語で表示します。
-- **スクリーンショットに書き込めます**:撮るとそのまま会話に入り、枠、丸、矢印、番号、モザイクを描いて送れます。クリックひとつで図形を選び、変更、移動、削除、取り消しができます。送るのはモザイクをかけた画像で、元の画像は一緒に送りません。パスワードなどはモザイクだけに頼らず、切り取ってください。
+- **スクリーンショットに書き込めます**:撮るとそのまま会話に入り、枠、丸、矢印、番号、モザイクを描いて送れます。クリックひとつで図形を選び、変更、移動、削除、取り消しができます。送るのはモザイクをかけた画像で、元の画像は一緒に送りません。パスワードなどはモザイクだけに頼らず、切り取ってください。モザイクのない元の画像はこのパソコンの AIB のフォルダに残り、フルアクセスの AI は読めます。200 枚または 512 MB を超えるまで自動では消えません。
 - **送信履歴が回数を数えます**:同じ文は 1 件にまとめて回数を表示し、6 回目で自動的にお気に入りに入ります(断れます)。
 - **Q&A ボードに誰が答えたかを表示**:シート、コード、モデル、時刻。数秒使わないと自動で閉じ、秒数は変えられます。この版より前の質問にはこの情報がありません。
 - **ホストバーが新しくなりました**:ホストごとに座席ひとつ、温度、空き容量、稼働時間、使用中のシートを表示します。読めないものは読めないと書きます。大きさ、色、表示項目を設定できます。
@@ -45,7 +45,7 @@
 ## 한국어 요약
 - **명령을 CLI처럼 쓸 수 있습니다**: 대화에서 `/model`을 입력하면 목록이 열리고 화살표 키와 Enter로 고릅니다. Claude 좌석은 다시 시작하지 않고 바로 모델이 바뀝니다. 터미널에서만 되는 명령은 대신 누를 버튼을 알려 줍니다.
 - **대화 속 표, 목록, 인용을 그려 줍니다**. AI가 하는 동작의 이름도 사용자의 언어로 보입니다.
-- **스크린샷에 표시할 수 있습니다**: 찍으면 바로 대화에 들어가고, 상자, 원, 화살표, 번호, 모자이크를 그려 보낼 수 있습니다. 한 번 클릭하면 도형이 선택되어 수정, 이동, 삭제, 실행 취소를 할 수 있습니다. 보내는 것은 모자이크를 씌운 그림이며 원본은 함께 보내지 않습니다. 비밀번호 같은 것은 모자이크에만 맡기지 말고 잘라 내세요.
+- **스크린샷에 표시할 수 있습니다**: 찍으면 바로 대화에 들어가고, 상자, 원, 화살표, 번호, 모자이크를 그려 보낼 수 있습니다. 한 번 클릭하면 도형이 선택되어 수정, 이동, 삭제, 실행 취소를 할 수 있습니다. 보내는 것은 모자이크를 씌운 그림이며 원본은 함께 보내지 않습니다. 비밀번호 같은 것은 모자이크에만 맡기지 말고 잘라 내세요. 모자이크가 없는 원본은 이 컴퓨터의 AIB 폴더에 남아 있고, 전체 권한을 가진 AI는 읽을 수 있습니다. 200장 또는 512 MB를 넘어야 자동으로 지워집니다.
 - **보낸 기록이 횟수를 셉니다**: 같은 문장은 하나로 두고 보낸 횟수를 적으며, 여섯 번째에 즐겨찾기에 자동으로 들어갑니다(거절할 수 있습니다).
 - **질문과 답 보드에 누가 답했는지 나옵니다**: 좌석, 코드, 모델, 시간. 몇 초 동안 쓰지 않으면 저절로 접히며 시간은 바꿀 수 있습니다. 이 버전 이전의 질문에는 이 정보가 없습니다.
 - **새 호스트 바**: 호스트마다 좌석 하나에 온도, 남은 공간, 켜진 시간, 누가 쓰는지를 보여 줍니다. 읽지 못한 것은 읽지 못했다고 적습니다. 크기, 색, 표시 항목을 정할 수 있습니다.
@@ -65,6 +65,7 @@
 ## 更新前先知道
 - **已裝 preview.14 到 preview.22 之間任一版，要換到這一版**:資料庫格式與帳號簿(`book.json`)皆向下相容;關掉 `aibd` → 裝新版 → 再開即可。
 - 關掉 `aibd` 時，正在跑的 AI 席位會一起停掉(資料留著)。
+- **Windows**:每次更新後，頁面要重新配對一次;AI 席位都會是停著的，要在頁面上一位一位開回來。對話和資料都留著。
 - **Mac 升級後若要使用 📸 截圖**:若非正式簽章版本，需在「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」重新勾選 `aib-capture`。
 
 ## 安裝
