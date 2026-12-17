@@ -648,8 +648,9 @@
   resMark();
   const resPush = (k, pt) => { const L = RES[k], cut = pt[0] - RES_KEEP; L.push(pt); while (L.length && L[0][0] < cut) L.shift(); };
   let budgetOk = true, thermOk = true, hostBusy = false;
-  async function host() {
-    if (document.hidden || hostBusy) return;
+  // force = 空間面板的「現在重量」/ 打開面板(看不到頁面也量這一次);量完發 r40res,面板只換標題那一行(b58db 12-17 r45,Andy 21:50「何時會重新偵測」)
+  async function host(force) {
+    if ((document.hidden && !force) || hostBusy) return false;
     hostBusy = true;
     const t = Math.round(Date.now() / 1000), was = RES.cpu.length + ':' + RES.mem.length + ':' + RES.disk.length + ':' + RES.temp.length;
     try {
@@ -678,7 +679,10 @@
     resMark();
     try { sessionStorage.setItem(RES_KEY, JSON.stringify({ mem: RES.mem, disk: RES.disk, temp: RES.temp, cpu: RES.cpu })); } catch (e) { /* 存不了:這一頁照樣量 */ }
     hostBusy = false;
+    try { window.dispatchEvent(new CustomEvent('r40res')); } catch (e) { /* 舊瀏覽器：面板等下次打開再讀 */ }
+    return true;
   }
+  window.__r40ResNow = () => host(true);
   host(); setInterval(host, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) host(); });
 

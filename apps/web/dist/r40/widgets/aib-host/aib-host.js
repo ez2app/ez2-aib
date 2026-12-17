@@ -158,7 +158,7 @@
 
   /* ---------- 面板 ---------- */
   // 門檻全機一份(18992 r4 §8 / 6e6786c313:host_limits_get {} 不帶主機);選項照 aibd 回的 choices
-  const ON_LOW = { warn: '提醒我', no_compile: '不開新的編譯 / 測試', auto_clean: '自動清理安全可清的(要本人驗證)' };
+  const ON_LOW = { warn: '提醒我', no_compile: '不開新的編譯 / 測試', auto_clean: '自動清理安全可清的(還沒開放)' }; // 這一版不會刪任何東西(host_limits.rs v1 deletes nothing):不能選(b58db 12-17 r45,9ad07 A3)
   const KIND_ROW = { build_tmp: '編譯暫存', bundle: '舊的交件包' };
   const WHY = { not_wired: '這個功能還沒接上', not_permitted: '這個功能還沒接上', finger_cancel: '你按了取消，所以什麼都沒改', finger_denied: '驗證窗按了拒絕，所以什麼都沒改', finger_expired: '時間到了，所以什麼都沒改',
     limits_unchanged: '跟原本一樣，沒有改', clean_plan_busy: '已經有一個在列了，等它列完再按' };
@@ -200,8 +200,9 @@
       const lo = L ? L.min : 5, hi = L ? L.max : 500;
       const { L: items, S: skip, tot } = rows(P.plan);
       q('lim').innerHTML = `<div class="th">剩不到 <input type="number" min="${esc(lo)}" max="${esc(hi)}" step="1" data-hpl="gb" value="${L ? esc(L.low_free_gb) : 25}"${dis} aria-label="門檻(G)"> G 時:</div>`
-        + `<div role="radiogroup" aria-label="低於門檻時">${C.map((v) => `<label class="ck"><input type="radio" name="hpl-${esc(k)}" value="${v}"${L && L.on_low === v ? ' checked' : ''}${dis}> ${ON_LOW[v]}</label>`).join('')}</div>`
-        + '<p class="note">不管選哪一個，低於門檻時都會提醒你;「不開新的編譯 / 測試」和「自動清理」是再多做的事。</p>'
+        + `<div role="radiogroup" aria-label="低於門檻時">${C.map((v) => `<label class="ck"><input type="radio" name="hpl-${esc(k)}" value="${v}"${L && L.on_low === v ? ' checked' : ''}${v === 'auto_clean' ? ' disabled' : dis}> ${ON_LOW[v]}</label>`).join('')}</div>`
+        + '<p class="note">不管選哪一個，低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：這一版不會刪任何東西。</p>'
+        + (L && L.on_low === 'auto_clean' ? '<p class="note bad">現在設成「自動清理」,但這一版不會刪任何東西，效果跟「不開新的編譯 / 測試」一樣。</p>' : '')
         + (L && typeof L.problem === 'string' && L.problem ? `<p class="note bad">${esc(L.problem)}</p>` : '')
         + (P.limErr ? `<p class="note bad">${esc(P.limErr)}</p>` : !L ? '<p class="note">讀取中…</p>' : '')
         + `<div class="hpb"><button type="button" class="btn pri" data-hpl="plan"${P.busy ? ' disabled' : ''}>立刻清理安全可清的…</button><button type="button" class="btn" data-hpl="save"${dis}>存設定</button></div>`

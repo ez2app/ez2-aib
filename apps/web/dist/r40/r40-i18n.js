@@ -578,6 +578,15 @@
     '這一席還有信在排': ['this seat still has messages queued', 'この席にはまだ順番待ちのメッセージがあります', '이 자리에 아직 대기 중인 메시지가 있습니다'],
     '沒確認這一席停好了': ['couldn’t confirm this seat stopped', 'この席が止まったことを確認できませんでした', '이 자리가 멈춘 것을 확인하지 못했습니다'],
     '重開這一席被擋下': ['restarting this seat was refused', 'この席の再起動が拒否されました', '이 자리의 재시작이 거부되었습니다'],
+    // 空間面板：幾秒前量的、現在重量、自動清理還沒開放(r40-space.js / aib-host.js,b58db 12-17 r45;9ad07 A)
+    '自動清理安全可清的(還沒開放)': ['Clean up what is safe automatically (not open yet)', '安全に消せるものを自動で片付ける(まだ使えません)', '안전한 것 자동 정리(아직 열리지 않음)'],
+    '不管選哪一個,低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：這一版不會刪任何東西。': ['Whichever you pick, you are reminded below the threshold; "Don\'t start new builds / tests" does more on top. "Clean up automatically" is not open yet: this version deletes nothing.', 'どれを選んでも、しきい値を下回ると知らせます。「新しいビルド / テストを始めない」はさらに行います。「自動で片付ける」はまだ使えません。このバージョンは何も削除しません。', '무엇을 고르든 기준 아래로 내려가면 알려 드립니다. “새 빌드 / 테스트 시작 안 함”은 거기에 더해 동작합니다. “자동 정리”는 아직 열리지 않았습니다. 이 버전은 아무것도 지우지 않습니다.'],
+    '不管選哪一個，低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：這一版不會刪任何東西。': ['Whichever you pick, you are reminded below the threshold; "Don\'t start new builds / tests" does more on top. "Clean up automatically" is not open yet: this version deletes nothing.', 'どれを選んでも、しきい値を下回ると知らせます。「新しいビルド / テストを始めない」はさらに行います。「自動で片付ける」はまだ使えません。このバージョンは何も削除しません。', '무엇을 고르든 기준 아래로 내려가면 알려 드립니다. “새 빌드 / 테스트 시작 안 함”은 거기에 더해 동작합니다. “자동 정리”는 아직 열리지 않았습니다. 이 버전은 아무것도 지우지 않습니다.'],
+    '現在設成「自動清理」,但這一版不會刪任何東西，效果跟「不開新的編譯 / 測試」一樣。': ['It is set to "Clean up automatically", but this version deletes nothing; it works the same as "Don\'t start new builds / tests".', '「自動で片付ける」に設定されていますが、このバージョンは何も削除しません。「新しいビルド / テストを始めない」と同じ動きです。', '“자동 정리”로 설정되어 있지만 이 버전은 아무것도 지우지 않습니다. “새 빌드 / 테스트 시작 안 함”과 똑같이 동작합니다.'],
+    '現在重量': ['Measure now', '今すぐ測る', '지금 다시 측정'],
+    '量測中…': ['Measuring…', '測定中…', '측정 중…'],
+    '量好了': ['Measured', '測りました', '측정했습니다'],
+    '上一次還在量，等它回來就會更新': ['The last measurement is still running; this updates when it returns', '前回の測定がまだ続いています。終わったら更新されます', '이전 측정이 아직 진행 중입니다. 끝나면 업데이트됩니다'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -817,6 +826,10 @@
     ['{n} 沒換成帳號:{x}。10 分鐘內不會再自動換，要換請按左下「AI 登入」', ['{n} Account not switched: {x}. It won’t switch automatically again for 10 min; to switch, use "AI sign-in" at the bottom left', '{n} アカウントを切り替えられませんでした:{x}。10 分間は自動で切り替えません。切り替えるときは左下の「AI ログイン」を押してください', '{n} 계정 전환 실패: {x}. 10분 동안은 자동 전환하지 않습니다. 전환하려면 왼쪽 아래 “AI 로그인”을 누르세요']],
     ['{n} 不用換了(帳號空出來了，或這一席已經接著做 / 停了)', ['{n} No switch needed (the account freed up, or this seat went on / stopped)', '{n} 切り替え不要になりました(アカウントが空いた、またはこの席が続行 / 停止した)', '{n} 전환할 필요가 없어졌습니다(계정이 비었거나 이 자리가 계속 진행 / 멈춤)']],
     ['{n} 已停，這位 AI 會等你', ['{n} Stopped; this AI will wait for you', '{n} 止めました。この AI はあなたを待ちます', '{n} 멈췄습니다. 이 AI는 당신을 기다립니다']],
+    // 空間面板：幾秒前量的、現在重量、自動清理還沒開放(r40-space.js / aib-host.js,b58db 12-17 r45;9ad07 A)
+    ['剩 {n} · 剛剛量的', ['{n} left · measured just now', '残り {n} · たった今測定', '{n} 남음 · 방금 측정']],
+    ['剩 {n} · {m} 秒前量的', ['{n} left · measured {m} s ago', '残り {n} · {m} 秒前に測定', '{n} 남음 · {m}초 전 측정']],
+    ['剩 {n} · {m} 分鐘前量的', ['{n} left · measured {m} min ago', '残り {n} · {m} 分前に測定', '{n} 남음 · {m}분 전 측정']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [
