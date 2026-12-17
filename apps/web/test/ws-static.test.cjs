@@ -13488,7 +13488,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 22 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 24 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -17665,4 +17665,47 @@ lateChecks.push((async () => {
   for (const m of qcss.matchAll(/([^{}@]+)\{[^{}]*\}/g)) for (const sel of m[1].split(',')) { const last = sel.trim().split(/[\s>+~]+/).pop() || ''; const cls = [...last.matchAll(/\.([A-Za-z][\w-]*)/g)].map((x) => x[1]); if (cls.length) subj.push([sel.trim(), cls]); }
   const hit = subj.filter(([, cls]) => cls.every((c) => used.has(c))).map(([s]) => s);
   ok(used.has('qacb') && used.has('qach') && used.has('qacv') && used.has('qac') && subj.length > 20 && !hit.length && !/\.qac \.qab\b|\.qa-link \.qah\b|^\.qacs\{/m.test(xcss), 'reason: r44_qacard_class_no_clash ' + JSON.stringify([hit.slice(0, 6), [...used], subj.length])); }
+// r45 指令跟 CLI 一樣(r40-cmd.js,b58db 12-17;Andy 20:57,草圖 VIEW-cli-parity-b58db-1217 第二版 Andy 說可以)
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-cmd.js'), 'utf8'), C = require(path.join(__dirname, '../dist/r40/r40-cmd.js'));
+  const ML = [{ id: 'claude-fable-5-2', label: 'Fable 5.2' }, { id: 'claude-opus-5-5', label: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5' }];
+  const one = (q) => C.match(q, ML).map((m) => m.id).join();
+  const g = ['Fable 5.2', 'fable5.2', 'fable', 'claude-fable-5-2', 'FABLE 5.2', 'opus'].map(one), many = C.match('5.5', ML).length, none = C.match('gpt5', ML).length, pre = C.match('o', ML).map((m) => m.id).join(); // 開頭一樣的先於包含(o ⇒ Opus,不是 Opus + Sonnet)
+  ok(g.every((x, i) => x === (i === 5 ? 'claude-opus-5-5' : 'claude-fable-5-2')) && many === 3 && none === 0 && pre === 'claude-opus-5-5' && JSON.stringify(C.parse('/model Fable 5.2')) === JSON.stringify({ name: 'model', arg: 'Fable 5.2' }) && C.parse('hello') === null && JSON.stringify(C.parse('/model')) === JSON.stringify({ name: 'model', arg: '' }),
+    'reason: r45_cmd_match ' + JSON.stringify([g, many, none]));
+  // 頁面:Enter 時先看指令(capture),寬鬆對名字、選單、結果那一行、不能用的不送
+  const mk = (mode) => {
+    const H = {}, made = [], st = { renders: 0, clicks: 0 };
+    const btn = { disabled: false, click() { st.clicks++; } };
+    const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: (q) => (q === '.send' ? { querySelector: (x) => (x === '[data-send]' ? btn : null) } : null), dispatchEvent(ev) { if (H.input) H.input({ target: inp }); } };
+    const ctx = { window: { innerHeight: 800, addEventListener() {}, __seatMode: () => mode, __seatModels: () => ({ list: ML, cur: 'claude-opus-5-5' }), __wsRender: () => { st.renders++; } }, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
+      document: { addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() { el.gone = 1; } }; made.push(el); return el; }, body: { append() {} } } };
+    vm.createContext(ctx); vm.runInContext(src, ctx);
+    const key = (v, k, extra) => { inp.value = v; const e = Object.assign({ target: inp, key: k || 'Enter', shiftKey: false, isComposing: false, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }, extra || {}); H.keydown(e); return e; };
+    return { X: ctx.window.__r40Cmd, inp, key, st, made, rows: () => ctx.window.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) };
+  };
+  const a = mk('seat_x');
+  const ea = a.key('/model Fable 5.2'), va = a.inp.value, ra = a.rows().pop();
+  const eb = a.key('/model gpt5'), pb = a.X._st(), nb = pb && pb.items.length, noteb = pb && pb.note; a.key('', 'Escape');
+  const ec = a.key('/model'), pc = !!a.X._st(), vc = a.inp.value; a.key('', 'Escape');
+  const ed = a.key('/model opus'), rd = a.rows().pop();
+  const ee = a.key('/color'), re = a.rows().pop();
+  const ef = a.key('/compact'), rf = a.rows().pop();
+  const n0 = a.rows().length, eg = a.key('hello'), n1 = a.rows().length;
+  ok(!ea.prevented && va === '/model claude-fable-5-2' && ra === '── 已換成 Fable 5.2 · 只有這次對話 ──' && eb.prevented && nb === 4 && noteb === '對不到「gpt5」。這一席可選:' && ec.prevented && pc && vc === '/model '
+    && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── /compact 已送出 ──' && !eg.prevented && n0 === n1,
+    'reason: r45_cmd_enter ' + JSON.stringify([ea.prevented, va, ra, eb.prevented, nb, noteb, ec.prevented, pc, vc, rd, re, rf, eg.prevented]));
+  // 選單:↓ 再 Enter ⇒ 換成那一個 id、按送出;不在單席窗(共同對話)不攔
+  const b = mk('seat_x'); b.key('/model'); const s0 = b.X._st().sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = b.X._st().sel; b.key('/model ', 'Enter');
+  const c = mk('shared'), ecx = c.key('/model gpt5');
+  ok(s0 === 0 && s1 === 2 && b.inp.value === '/model claude-sonnet-5-5' && b.st.clicks === 1 && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
+  // 接線：不用觀察器 / 計時器 / 瀏覽器儲存;ws.js 給模型清單、接結果那一行;chat.html 載入
+  const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+  ok(!/MutationObserver|setInterval|setTimeout|localStorage|sessionStorage/.test(src.replace(/^\s*\/\/.*$/gm, '')) && W.includes("window.__seatModels = (id) => { const s = seatById(id); return { list: s ? mswList(s) : [], cur: String((s && s.model) || '') }; };")
+    && W.includes("actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : []).sort(") && CH.indexOf('<script src="r40-cmd.js">') > CH.indexOf('<script src="r40-qa-btn.js">'), 'reason: r45_cmd_hooked');
+  const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── /compact 已送出 ──'), tr('en', '對不到「gpt5」。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
+  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 보냄 ──|No match for "gpt5". This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

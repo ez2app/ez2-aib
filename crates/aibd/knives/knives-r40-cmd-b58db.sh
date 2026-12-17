@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# r45 指令跟 CLI 一樣(b58db 12-17,Andy 20:57;9ad07 派):刀照目標檔分，只錨 r40-cmd.js、ws.js 那兩處、r40-i18n 那幾句
+# 每一把改壞一處，要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;後面寫守這一處的那一條
+# 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼
+set -u
+umask 022
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# CM1 名字不寬鬆(空白 / 點 / 橫線照算;r45_cmd_match)
+k r40/r40-cmd.js "replace(/[\s._\-]+/g, '')" "replace(/[_]+/g, '')"
+# CM2 只打家族名(fable)對不到(r45_cmd_match)
+k r40/r40-cmd.js "const pre = L.filter((m) => keys(m).some((x) => x && x.startsWith(k))); if (pre.length) return pre;" ""
+# CM3 對不到也照送給 CLI(r45_cmd_enter)
+k r40/r40-cmd.js "if (H.length > 1) open(s, H); else open(s, L, '對不到「'" "if (H.length > 1) open(s, H); else return void (L, '對不到「'"
+# CM4 單打 /model 不跳選單(r45_cmd_enter)
+k r40/r40-cmd.js "if (!c.arg) { e.preventDefault(); e.stopImmediatePropagation();" "if (false) { e.preventDefault(); e.stopImmediatePropagation();"
+# CM5 對到了不換成 CLI 認得的 id(r45_cmd_enter)
+k r40/r40-cmd.js "t.value = '/model ' + m.id; say(s, '已換成 '" "say(s, '已換成 '"
+# CM6 這裡不能用的照送(r45_cmd_enter)
+k r40/r40-cmd.js "if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) {" "if (false) {"
+# CM7 指令送出後沒有那一行(r45_cmd_enter)
+k r40/r40-cmd.js "    say(s, '/' + c.name + ' 已送出');" ""
+# CM8 選單選到的沒送出(r45_cmd_picker)
+k r40/r40-cmd.js "const b = sendBtn(); if (b && !b.disabled) b.click();" ""
+# CM9 共同對話也攔(反方向;r45_cmd_picker)
+k r40/r40-cmd.js "return /^seat_/.test(m) ? m : '';" "return m || 'seat_x';"
+# CM10 ws.js 沒接結果那一行(r45_cmd_hooked)
+k ws.js "actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : []).sort(" "actItems(s.seat_id)).sort("
+# CM11 指令那幾句不在翻譯表(r45_cmd_lang)
+k r40/r40-i18n.js "    ['── 已換成 {x} · 只有這次對話 ──', [" "    ['── 已換成 {x} · 只有這一次 ──', ["
+# 彙總:不咬的把數
+if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-cmd-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-r40-cmd-b58db: 全咬"
