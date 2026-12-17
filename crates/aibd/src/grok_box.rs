@@ -144,7 +144,13 @@ mod tests {
     fn work_words_rejects_non_macos_and_zero_port() {
         // r44 (R16): the folders absolute on this platform (Windows: a drive)
         let p = |x: &str| PathBuf::from(abs(x));
-        let (bin, state, work, tmp, home) = (p("/tmp/gbin"), p("/tmp/gstate"), p("/tmp/gwork"), p("/tmp/gtmp"), p("/Users/nobody"));
+        let (bin, state, work, tmp, home) = (
+            p("/tmp/gbin"),
+            p("/tmp/gstate"),
+            p("/tmp/gwork"),
+            p("/tmp/gtmp"),
+            p("/Users/nobody"),
+        );
         let b = GrokWorkBox {
             grok_bin_dir: &bin,
             state: &state,

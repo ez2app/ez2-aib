@@ -135,7 +135,13 @@ mod tests {
     fn work_words_rejects_non_macos_and_zero_port() {
         // r44 (R16): the folders absolute on this platform (Windows: a drive)
         let p = |x: &str| PathBuf::from(abs(x));
-        let (bin, state, work, tmp, home) = (p("/tmp/cbin"), p("/tmp/cstate"), p("/tmp/cwork"), p("/tmp/ctmp"), p("/Users/nobody"));
+        let (bin, state, work, tmp, home) = (
+            p("/tmp/cbin"),
+            p("/tmp/cstate"),
+            p("/tmp/cwork"),
+            p("/tmp/ctmp"),
+            p("/Users/nobody"),
+        );
         let b = CopilotWorkBox {
             copilot_bin_dir: &bin,
             state: &state,
