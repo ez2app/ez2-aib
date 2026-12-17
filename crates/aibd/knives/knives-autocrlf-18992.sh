@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# ACR1–ACR13 (18992 12-18; DESIGN-r45-crlf-author-dirty-001c4-1217 甲 + r1, afb95
+# ACR1–ACR16 (18992 12-18; DESIGN-r45-crlf-author-dirty-001c4-1217 甲 + r1, afb95
 # REVIEW-r45-crlf): on Windows aibd's git says the person's own core.autocrlf, read once by the
 # person's git, so a tree their git wrote with CRLF does not read as all changed. Only true /
 # false / input (and N1's aliases) are given; anything else adds nothing and logs
@@ -51,3 +51,13 @@ ac '    .args(["config", "--get", "core.autocrlf"]);' '    .args(["config", "--g
 ac '    autocrlf_answer(code, &out).unwrap_or_else(|why| {' \
    '    autocrlf_answer(code, &out[..0]).unwrap_or_else(|why| {' \
    the_one_read_asks_the_persons_git_in_their_repo
+# ACR14 the one read is given a variable other than HOME / USERPROFILE / SystemRoot
+ac 'pub(crate) const AUTOCRLF_ENV: [&str; 3] = ["HOME", "USERPROFILE", "SystemRoot"];' \
+   'pub(crate) const AUTOCRLF_ENV: [&str; 3] = ["HOME", "USERPROFILE", "PATH"];' \
+   the_one_reads_command_has_its_own_env_and_args_only
+# ACR15 the one read may start fsmonitor (the repo's own setting, a program)
+ac $'\n        "core.fsmonitor=false",' $'\n        "core.fsmonitor=true",' \
+   the_one_reads_command_has_its_own_env_and_args_only
+# ACR16 the one read may reach the network
+ac $'\n        "protocol.allow=never",\n        "--no-pager",' $'\n        "protocol.allow=always",\n        "--no-pager",' \
+   the_one_reads_command_has_its_own_env_and_args_only
