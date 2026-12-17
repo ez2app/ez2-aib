@@ -11,7 +11,7 @@
 (function () {
   'use strict';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const ST = { act: null, ver: null, get: null, tpl: null, log: {}, mode: {}, busy: false, msg: '', bad: false, naming: false, sw: null, turn: {}, tt: null }; // sw = 正在換的那一項 {k, want, phase: 'finger' | 'send' | 'restart'}
+  const ST = { act: null, ver: null, get: null, tpl: null, log: {}, mode: {}, busy: false, msg: '', bad: false, naming: false, sw: null, turn: {}, tt: null, gap: 3000 }; // sw = 正在換的那一項 {k, want, phase: 'finger' | 'send' | 'restart'}
   const has = (t) => { const v = ST.ver && ST.ver(), c = v && v.capabilities; return !!(c && Array.isArray(c.acts) && c.acts.includes(t)); };
   // aibd perm_tpl::ITEMS(11 項)與 r40b PI 的對照:r40b 多一項 hostadm(主機設定),aibd 沒有
   const AIBD = ['chat', 'code', 'own', 'cmd', 'persona', 'brain', 'any', 'anycmd', 'net', 'push', 'host'];
@@ -51,11 +51,12 @@
     if (!ST.get) return Promise.resolve();
     return ST.get('/api/v1/usage').then((u) => { ST.turn[sid] = ((u && u.usage) || []).some((r) => r && r.seat_id === sid && !!r.turn_started_at); }, () => { delete ST.turn[sid]; });
   }
-  /** 正在做事時每 3 秒(跟對話頁 r40-chat-data 讀 usage 同間隔)再讀一次,做完就把開關放回來;窗關了就停 */
+  /** 權限頁開著就每 3 秒(跟對話頁 r40-chat-data 讀 usage 同間隔)再讀一次:開始做事就畫灰、做完就放回來;窗關了就停。
+   *  r43(aeb5c VERIFY-r42-86911aa61f L1):原本只在打開時就在做事才讀,閒著打開、之後才開始做事的不會變灰 */
   function turnTick() {
     if (ST.tt || typeof setTimeout !== 'function') return;
-    const sid = cur && full(cur.code); if (!sid || !ST.turn[sid]) return;
-    ST.tt = setTimeout(() => { ST.tt = null; const box = document.getElementById('over'), s2 = cur && full(cur.code); if (s2 !== sid || !box || !box.querySelector('[data-r40perm]')) return; readTurn(sid).then(() => { paint(); turnTick(); }); }, 3000);
+    if (!(cur && full(cur.code))) return;
+    ST.tt = setTimeout(() => { ST.tt = null; const box = document.getElementById('over'), sid = cur && full(cur.code); if (!sid || !box || !box.querySelector('[data-r40perm]')) return; readTurn(sid).then(() => { paint(); turnTick(); }); }, ST.gap);
   }
   async function load(sid) {
     const jobs = [readTurn(sid)];

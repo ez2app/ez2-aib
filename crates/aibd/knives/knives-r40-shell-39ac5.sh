@@ -811,6 +811,12 @@ k ../../test/meters-measure.test.cjs "if (process.env.AIB_TEST_MACHINE !== '1' &
 k ../../test/logo-measure.test.cjs "if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI" "if (false && process.env.AIB_TEST_MACHINE !== '1' && process.env.CI"
 # RS405 貼卡冷卻秒數跟 aibd TOUCH_COOL 對不上(afb95 附錄 9 N1;r43_cooling_words_follow_touch_cool)
 w "等一下(約 30 秒)再按一次" "等一下(約 20 秒)再按一次"
+# RS406 閒著時打開權限頁,之後開始做事不會變灰(只在打開時就忙才讀;aeb5c VERIFY-r42-86911aa61f L1;r43_perm_goes_grey_when_turn_starts)
+k r40-perm.js "if (!(cur && full(cur.code))) return;" "if (!(cur && full(cur.code)) || !ST.turn[full(cur.code)]) return;"
+# RS407 這一輪做完不重畫,開關一直灰(r43_perm_comes_back_when_turn_ends)
+k r40-perm.js "readTurn(sid).then(() => { paint(); turnTick(); });" "readTurn(sid).then(() => { if (ST.turn[sid]) paint(); turnTick(); });"
+# RS408 權限頁關了還一直讀 usage(r43_perm_stops_reading_when_closed)
+k r40-perm.js "if (!sid || !box || !box.querySelector('[data-r40perm]')) return; readTurn" "if (!sid || !box) return; readTurn"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
