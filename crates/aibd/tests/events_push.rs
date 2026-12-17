@@ -176,3 +176,76 @@ async fn a_stream_from_now_sends_only_the_types_it_named() {
     }
     let _ = tokio::time::timeout(Duration::from_secs(15), d.shutdown()).await;
 }
+
+/// What comes until the chunked body's end, the connection's end, or `ms`: (text, ended).
+fn read_to_end(s: &mut TcpStream, ms: u64) -> (String, bool) {
+    let end = Instant::now() + Duration::from_millis(ms);
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    while Instant::now() < end {
+        match s.read(&mut buf) {
+            Ok(0) => return (String::from_utf8_lossy(&got).into_owned(), true),
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+            Err(_) => {}
+        }
+        let t = String::from_utf8_lossy(&got).into_owned();
+        if t.contains("0\r\n\r\n") {
+            return (t, true);
+        }
+    }
+    (String::from_utf8_lossy(&got).into_owned(), false)
+}
+
+/// afb95 REVIEW-r45-relogin appendix 1 (M-backend): a page that revokes its pairing has its open
+/// stream ended at once, not when the page goes away; another page's stream goes on receiving.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revoked_pages_stream_ends_and_another_pages_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let (addr, _) = d.addr_token();
+    let (gone, kept) = (d.page(true).await, d.page(true).await);
+    let q = "?types=seat.opened&from=now";
+    let (g2, k2) = (gone.clone(), kept.clone());
+    let (mut sg, mut sk) = tokio::task::spawn_blocking(move || {
+        let mut sg = open_q(addr, &g2, q, None);
+        let mut sk = open_q(addr, &k2, q, None);
+        let hg = read_until(&mut sg, |t| t.contains("text/event-stream"));
+        let hk = read_until(&mut sk, |t| t.contains("text/event-stream"));
+        assert!(hg.contains("text/event-stream"), "{hg}");
+        assert!(hk.contains("text/event-stream"), "{hk}");
+        (sg, sk)
+    })
+    .await
+    .unwrap();
+
+    let t0 = Instant::now();
+    let r = d
+        .call("POST", "/api/v1/pair/revoke", Some(&gone), None)
+        .await;
+    assert_eq!(r.code, 204, "{}", r.body);
+    let (sg, (said, ended)) = tokio::task::spawn_blocking(move || {
+        let e = read_to_end(&mut sg, 8_000);
+        (sg, e)
+    })
+    .await
+    .unwrap();
+    assert!(ended, "reason: revoked_stream_open {said}");
+    assert!(
+        t0.elapsed() < Duration::from_secs(5),
+        "reason: revoked_stream_slow {:?}",
+        t0.elapsed()
+    );
+
+    // the page not revoked is still told of a new seat
+    let (b, _) = d.open("safe", &seat_dir(dir.path(), "b")).await;
+    let b2 = b.clone();
+    let (sk, got) = tokio::task::spawn_blocking(move || {
+        let t = read_until(&mut sk, |t| t.contains(&b2));
+        (sk, t)
+    })
+    .await
+    .unwrap();
+    assert!(got.contains(&b), "reason: other_stream_ended {got}");
+    drop((sg, sk));
+    let _ = tokio::time::timeout(Duration::from_secs(15), d.shutdown()).await;
+}
