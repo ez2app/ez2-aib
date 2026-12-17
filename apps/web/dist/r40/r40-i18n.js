@@ -588,6 +588,27 @@
     '不管選哪一個,低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：空間低於門檻時不會自動刪任何東西。': ['Whichever you pick, you are reminded below the threshold; "Don\'t start new builds / tests" does more on top. "Clean up automatically" is not open yet: nothing is deleted automatically when space runs low.', 'どれを選んでも、しきい値を下回ると知らせます。「新しいビルド / テストを始めない」はさらに行います。「自動で片付ける」はまだ使えません。空き容量がしきい値を下回っても、自動では何も削除しません。', '무엇을 고르든 기준 아래로 내려가면 알려 드립니다. “새 빌드 / 테스트 시작 안 함”은 거기에 더해 동작합니다. “자동 정리”는 아직 열리지 않았습니다. 공간이 기준 아래로 내려가도 자동으로 아무것도 지우지 않습니다.'],
     '不管選哪一個，低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：空間低於門檻時不會自動刪任何東西。': ['Whichever you pick, you are reminded below the threshold; "Don\'t start new builds / tests" does more on top. "Clean up automatically" is not open yet: nothing is deleted automatically when space runs low.', 'どれを選んでも、しきい値を下回ると知らせます。「新しいビルド / テストを始めない」はさらに行います。「自動で片付ける」はまだ使えません。空き容量がしきい値を下回っても、自動では何も削除しません。', '무엇을 고르든 기준 아래로 내려가면 알려 드립니다. “새 빌드 / 테스트 시작 안 함”은 거기에 더해 동작합니다. “자동 정리”는 아직 열리지 않았습니다. 공간이 기준 아래로 내려가도 자동으로 아무것도 지우지 않습니다.'],
     '現在設成「自動清理」,但它還沒開放：空間低於門檻時不會自動刪任何東西，效果跟「不開新的編譯 / 測試」一樣。': ['It is set to "Clean up automatically", but that is not open yet: nothing is deleted automatically when space runs low, so it works the same as "Don\'t start new builds / tests".', '「自動で片付ける」に設定されていますが、まだ使えません。空き容量がしきい値を下回っても自動では何も削除せず、「新しいビルド / テストを始めない」と同じ動きです。', '“자동 정리”로 설정되어 있지만 아직 열리지 않았습니다. 공간이 기준 아래로 내려가도 자동으로 아무것도 지우지 않으며 “새 빌드 / 테스트 시작 안 함”과 똑같이 동작합니다.'],
+    // 席窗工具列的狀態字、結果太大 / 沒存、跑中那張卡的小計(ws.js wkHtml / bigRowHtml / workSum / outFullHtml;b58db 12-17 r45 程式用字全翻第一批;9ad07 SPEC-tool-words)
+    '執行中': ['Running', '実行中', '실행 중'],
+    '沒有存': ['Not saved', '保存されていません', '저장 안 됨'],
+    '結果很長,下面點開讀全文': ['Long result; open below to read it all', '結果が長いので、下で開いて全文を読めます', '결과가 깁니다. 아래에서 열어 전체를 읽으세요'],
+    '結果太大': ['Result too large', '結果が大きすぎます', '결과가 너무 큽니다'],
+    '回了失敗碼': ['Returned a failure code', '失敗コードを返しました', '실패 코드를 반환함'],
+    '指令跑完了,但回了不是 0 的結束碼(例:搜尋沒對到)。不一定是壞事,點開看輸出': ['The command finished but returned a non-zero exit code (for example, a search found nothing). That is not always bad; open it to see the output', 'コマンドは終わりましたが、0 以外の終了コードを返しました(例:検索で見つからなかった)。悪いとは限りません。開いて出力を見てください', '명령은 끝났지만 0이 아닌 종료 코드를 반환했습니다(예: 검색 결과 없음). 꼭 나쁜 것은 아닙니다. 열어서 출력을 보세요'],
+    '出錯': ['Error', 'エラー', '오류'],
+    '還沒有結果': ['No result yet', 'まだ結果がありません', '아직 결과가 없습니다'],
+    '這支工具的結果沒有存': ['This tool\'s result was not saved', 'このツールの結果は保存されていません', '이 도구의 결과는 저장되지 않았습니다'],
+    '(沒有輸出)': ['(no output)', '(出力なし)', '(출력 없음)'],
+    '測試 綠': ['Tests green', 'テスト 成功', '테스트 통과'],
+    '測試 紅': ['Tests red', 'テスト 失敗', '테스트 실패'],
+    '測試跑中': ['Tests running', 'テスト実行中', '테스트 실행 중'],
+    '提交中': ['Committing', 'コミット中', '커밋 중'],
+    '提交沒成功': ['Commit failed', 'コミットできませんでした', '커밋 실패'],
+    '點開讀全文': ['Open to read it all', '開いて全文を読む', '열어서 전체 읽기'],
+    '點開看前 2 KB': ['Open to see the first 2 KB', '開いて先頭 2 KB を見る', '열어서 앞 2 KB 보기'],
+    '工具的細節後面沒有存，回覆照常': ['Tool details after this point were not saved; replies were', 'これ以降のツールの詳細は保存されていません。返信は保存されています', '이후 도구 세부 정보는 저장되지 않았습니다. 답장은 그대로 저장됩니다'],
+    '存滿了，後面的回覆也沒有存；再啟動這一席就會繼續存': ['Storage is full and later replies were not saved either; restart this seat to keep saving', '保存がいっぱいで、以降の返信も保存されていません。この席を再起動すると保存を再開します', '저장 공간이 가득 차 이후 답장도 저장되지 않았습니다. 이 자리를 다시 시작하면 계속 저장됩니다'],
+    '輸出太多,後面沒有存': ['Too much output; the rest was not saved', '出力が多すぎて、残りは保存されていません', '출력이 너무 많아 나머지는 저장되지 않았습니다'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -831,6 +852,19 @@
     ['剩 {n} · 剛剛量的', ['{n} left · measured just now', '残り {n} · たった今測定', '{n} 남음 · 방금 측정']],
     ['剩 {n} · {m} 秒前量的', ['{n} left · measured {m} s ago', '残り {n} · {m} 秒前に測定', '{n} 남음 · {m}초 전 측정']],
     ['剩 {n} · {m} 分鐘前量的', ['{n} left · measured {m} min ago', '残り {n} · {m} 分前に測定', '{n} 남음 · {m}분 전 측정']],
+    // 席窗工具列的狀態字、結果太大 / 沒存、跑中那張卡的小計(ws.js wkHtml / bigRowHtml / workSum / outFullHtml;b58db 12-17 r45 程式用字全翻第一批;9ad07 SPEC-tool-words)
+    ['讀 {n} 檔', ['Read {n} files', '{n} 件のファイルを読んだ', '파일 {n}개 읽음']],
+    ['查 {n} 次', ['Searched {n} times', '{n} 回検索', '{n}번 검색']],
+    ['改 {n} 檔', ['Edited {n} files', '{n} 件のファイルを直した', '파일 {n}개 고침']],
+    ['指令 {n} 個', ['{n} commands', 'コマンド {n} 件', '명령 {n}개']],
+    ['…還有 {n} 個', ['…and {n} more', '…ほかに {n} 件', '…그 외 {n}개']],
+    ['再看 {n} 行', ['Show {n} more lines', 'あと {n} 行見る', '{n}줄 더 보기']],
+    ['只顯示到 {n} 行(還有 {m} 行沒顯示)', ['Showing up to {n} lines ({m} more not shown)', '{n} 行まで表示({m} 行は表示していません)', '{n}줄까지만 표시({m}줄은 표시 안 함)']],
+    ['結果太大(約 {n} KB),已截斷,不顯示', ['Result too large (about {n} KB); cut and not shown', '結果が大きすぎます(約 {n} KB)。切り捨てたため表示しません', '결과가 너무 큽니다(약 {n} KB). 잘려서 표시하지 않습니다']],
+    ['結果太大(約 {n} KB 以上),已截斷,不顯示', ['Result too large (over about {n} KB); cut and not shown', '結果が大きすぎます(約 {n} KB 以上)。切り捨てたため表示しません', '결과가 너무 큽니다(약 {n} KB 이상). 잘려서 표시하지 않습니다']],
+    ['一則工具結果太大(約 {n} KB),已截斷,不顯示', ['A tool result was too large (about {n} KB); cut and not shown', 'ツールの結果が大きすぎます(約 {n} KB)。切り捨てたため表示しません', '도구 결과가 너무 큽니다(약 {n} KB). 잘려서 표시하지 않습니다']],
+    ['一則工具結果太大(約 {n} KB 以上),已截斷,不顯示', ['A tool result was too large (over about {n} KB); cut and not shown', 'ツールの結果が大きすぎます(約 {n} KB 以上)。切り捨てたため表示しません', '도구 결과가 너무 큽니다(약 {n} KB 이상). 잘려서 표시하지 않습니다']],
+    ['這一則很長(約 {n} KB),先沒讀全文', ['This one is long (about {n} KB); not read in full yet', 'この 1 件は長いため(約 {n} KB)、まだ全文を読んでいません', '이 항목은 깁니다(약 {n} KB). 아직 전체를 읽지 않았습니다']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [

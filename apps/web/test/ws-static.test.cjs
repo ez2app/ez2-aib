@@ -12219,7 +12219,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     const S = { seats: binds.map((b) => ({ seat_id: b.seat, name: 'N-' + b.seat, mode: 'site' })), mode: 'shared', bnd: null };
     const bx = { S, T, act: go(''), fingerAct: go('finger:'), askLang: () => lang, hasAct: (x) => ACTS.includes(x), render() {}, say: (t) => T.said.push(t), tick: async () => {}, soft: (p) => p, get: async () => null, idem: () => 'k' + ++T.k, isLegacy: () => false, lastSession: (id) => { const v = id in T.live ? T.live[id] : (binds.find((b) => b.seat === id) || {}).running; return v ? { state: v === true ? 'running' : v } : null; }, esc: (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), setTimeout: (f) => T.later.push(f),
       seatById: (id) => S.seats.find((s) => s.seat_id === id), seatShort: (s) => s.name, personas: () => [['aib000', 'AIB'], ['mine01', '<我的>']], personaBuiltin: (u) => u === 'aib000', pbW: () => ['AIB'], rgOk: (r) => !!r && r.done === true, rgCode: (e) => e.code || '', errText: (e) => 'ERR ' + e.code, restartWhyOf: () => 'RESTART', openWhy: () => 'OPENWHY', ssErr: () => '', ssCode: (c) => /^[a-z0-9]{8}$/.test(c), ssWin: () => false, ezW: (k) => k, ezSiteCode: (s) => s.site_code };
-    vm.createContext(bx); vm.runInContext(ws.match(/^  const isStopped = .*$/m)[0] + '\n' + ws.slice(a, z) + '\nObject.assign(this, { BND_W, bndS, bndLoad, bndGo, bndRenew, bndBind, bndDo, bndClick, bndHtml, bndTag });', bx); T.X = bx; T.S = S;
+    vm.createContext(bx); vm.runInContext(ws.match(/^  const isStopped = .*$/m)[0] + '\n' + ws.slice(ws.indexOf('  const TOOL_W = {'), ws.indexOf('  const toolDoing = ')) + ws.slice(a, z) + '\nObject.assign(this, { BND_W, bndS, bndLoad, bndGo, bndRenew, bndBind, bndDo, bndClick, bndHtml, bndTag });', bx); T.X = bx; T.S = S;
     T.html = (h = 'running') => bx.bndHtml({ id: 'card1' }, { site_code: 'aaaa2345', domain: 'shop.example', health: h }, false); T.n = (t) => T.calls.filter((c) => c[0] === t).length;
     T.tap = (k, v, more) => { const d = Object.assign({ bnd: k, bndv: v }, more); return bx.bndClick({ closest: () => ({ dataset: d, disabled: false }) }); };
     return T;
@@ -12241,7 +12241,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     T.fail = {}; await T.X.bndRenew('seat_a'); ok(T.n('finger:site_bind_renew') === 1 && T.n('finger:seat_restart') === 2 && T.S.mode === 'seat_a', 'reason: bnd_renew_not_started ' + JSON.stringify(T.calls.map((c) => c[0])));
     // 能做的事變了:工具寫人話,不印工具名;沒有變更清單 = 紀錄不能信
     T.fail.seat_restart = { code: 'restart_refused', body: { message: 'site_bind_changed' } }; T.reply.site_bind_check = { done: true, state: 'changed', renew: true, changes: [{ what: 'rights', was: '1', now: '2' }], tools: { added: ['mcp__aibd__site_push', 'mcp__aibd__new_tool'], gone: ['Write'] } };
-    await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('多了:推程式、其他工具') && h.includes('少了:寫檔') && !h.includes('mcp__') && !h.includes('new_tool'), 'reason: bnd_tools_in_code');
+    await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('多了:推程式、用 AIB 工具:new tool') && h.includes('少了:寫檔') && !h.includes('mcp__') && !h.includes('new_tool'), 'reason: bnd_tools_in_code'); // 表裡沒有的照 SPEC-tool-words 第 5 條:寫「用 AIB 工具:名稱」,不猜
     T.reply.site_bind_check = { done: true, state: 'changed', renew: false, changes: [], tools: null }; await T.X.bndGo('seat_a'); h = T.html(); ok(h.includes('綁定紀錄對不上'), 'reason: bnd_untrusted_not_said');
     // 紀錄不能信、換了客戶:沒有指紋鈕,只有解除(先問一次);硬叫重新確認也不送
     ok(!h.includes('data-bnd="renew"') && h.includes('class="k danger" data-bnd="end"') && h.includes('再綁定新的一位'), 'reason: bnd_finger_on_an_untrusted_record'); { const n = T.n('finger:site_bind_renew'); await T.X.bndRenew('seat_a'); ok(T.n('finger:site_bind_renew') === n, 'reason: bnd_renew_sent_anyway'); }
@@ -15915,7 +15915,7 @@ lateChecks.push((async () => {
     const ph = '只對 AIB2整合統籌 說…(⌘+Enter 送出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)';
     const got = [t('數據與設定'), t('訊息'), t('✓ 這一回合做完 · 13:43'), t('▶ 開始 · claude-fake · 13:43'), t('✗ 這一回合出錯 · 13:43'), t('上一回合 3 分 12 秒 · 4 步'), t(ph), J(ph), J('✓ 這一回合做完 · 13:43'), t('5 分'), t('在想…'), t('✓ 這一回合做完 · '), J(' ✗ 這一回合出錯 ·'), t('▶ 開始 · claude-fake · '), t('✗ 甲 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次 · ')];
     ok(got.join('|') === 'Stats & settings|Messages|✓ Round done · 13:43|▶ Started · claude-fake · 13:43|✗ This round hit an error · 13:43|Last round 3 min 12 s · 4 steps|Only to AIB2整合統籌… (⌘+Enter to send · ↑ recalls sent · paste / drop images too)|AIB2整合統籌 だけに…(⌘+Enter で送信 · ↑ で送信履歴 · 画像の貼り付け / ドロップも可)|✓ この回は完了 · 13:43|5 min|Thinking…|✓ Round done · | ✗ この回でエラー ·|▶ Started · claude-fake · |✗ 甲: this round went past the 10-minute limit, so AIB stopped it; split the work smaller and send again · '
-      && wsj.includes("'✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}") && wsj.includes('<div class="ev gn">▶ 開始${j.model ? \' · \' + esc(j.model) : \'\'} · ${tfs(it.occurred_at)}</div>') && wsj.includes("tabBtn('inb', '訊息', n)")
+      && wsj.includes("'✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}") && wsj.includes(">▶ ${esc(typeof cliW === 'function' ? cliW('start') : '開始')}${mw ? ' · ' + esc(mw) : ''} · ${tfs(it.occurred_at)}</div>") && wsj.includes("tabBtn('inb', '訊息', n)")
       && wsj.includes('placeholder="只對 ${esc(phWho(s))} 說…${sendHint(\'送出\')}"') && wsj.includes("sendKey(w).replace(/\\)$/, ' · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)')") && cf.includes('title="這一位的數據與設定">數據與設定</button>'), 'reason: r42_i18n_seat_view ' + JSON.stringify(got));
   }
   // r42 主機面板與主機小窗四語(b58db 12-17,Andy r41 截圖 en / ja:上次連得上、還沒檢查、收回網站鑰匙、離線、測試機 · 連不上、狀態、溫度)。登記表單在 #over .sys,照規矩不換
@@ -18045,4 +18045,49 @@ lateChecks.push((async () => {
   const gM1 = ['en', 'ja', 'ko'].map((l) => [tr(l, '不管選哪一個，低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：空間低於門檻時不會自動刪任何東西。'), tr(l, '現在設成「自動清理」,但它還沒開放：空間低於門檻時不會自動刪任何東西，效果跟「不開新的編譯 / 測試」一樣。')]); // afb95 M1:只講自動那條路(手動清理會搬進垃圾桶、7 天後真的刪)
   ok(gM1.every(([a, b]) => !/還沒開放|不會自動刪/.test(a + b)) && /nothing is deleted automatically/.test(gM1[0][0]) && !/deletes nothing/.test(JSON.stringify(gM1)), 'reason: r45_space_m1_lang ' + JSON.stringify(gM1));
   ok(g.join('|') === '14G left · measured 30 s ago|今すぐ測る|안전한 것 자동 정리(아직 열리지 않음)', 'reason: r45_space_lang ' + JSON.stringify(g)); }
+// r45 程式用字全翻第一批(b58db 12-17;Andy 22:47「這類的字，能翻成語系內容嗎？」22:50「把所有類似的全翻」;9ad07 SPEC-tool-words 79a0b14c):
+//   對話裡的工具名、狀態字、CLI 自己印的英文狀態、模型代號 ⇒ 使用者的語言;原始名稱只在滑過的提示與點開的內容
+{ const wsT = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), ctl = fs.readFileSync(path.join(__dirname, '../../../crates/aibd/src/ctl.rs'), 'utf8');
+  const cutT = (a, b) => { const i = wsT.indexOf(a), j = wsT.indexOf(b, i); return i >= 0 && j > i ? wsT.slice(i, j) : ''; };
+  const blk = cutT('  const TOOL_W = {', '  function wkHtml(c, res) {'), wk0 = wsT.indexOf('  const BIG_PEEK = '), wk1 = wsT.indexOf('\n  }\n', wsT.indexOf('  function wkHtml(c, res) {')) + 4;
+  const lim = (wsT.match(/  function isLimitText\(s\) \{[\s\S]*?\n  \}\n/) || [''])[0];
+  const box = { LANG: 'zh-TW', S: { wkOpen: new Set() }, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), chvSpan: () => '', TEST_RE: /\b(npm|node)\s+(run\s+)?test\b|cargo test/, Object, String, Array, RegExp, Set, Map, Math,
+    seatById: (id) => (id === 's1' ? { provider: 'claude' } : null), mswList: () => [{ id: 'claude-opus-5-5', label: 'Opus 5.5' }] };
+  vm.createContext(box);
+  vm.runInContext('const askLang = () => this.LANG;\n' + lim + blk + wsT.slice(wsT.indexOf('  function wkHtml(c, res) {'), wk1) + '\n' + (wsT.match(/  const DOING = \(c\) => \{[\s\S]*?\n  \};\n/) || [''])[0] + '\nObject.assign(this, { TOOL_W, toolWord, toolVerb, toolKey, toolLine, toolRaw, toolDoing, DOING, wkHtml, modelWord, cliStat, CLI_W });', box);
+  const X = box, LG = ['zh-TW', 'en', 'ja', 'ko'], at = (l, f) => { X.LANG = l; try { return f(); } finally { X.LANG = 'zh-TW'; } };
+  // ctl.rs 的每一個工具(席的 MCP 清單 + 沙盒 look / change / run / save)四語都有字，不是退路，四語各不同於中文
+  const listed = ((ctl.match(/assert_eq!\(\s*tools,\s*\[([\s\S]*?)\],\s*"reason: extra_tool"/) || [])[1] || '').match(/"([a-z_]+)"/g) || [], defs = ctl.match(/^ {12}"name": "([a-z_]+)"/gm) || [];
+  const names = [...new Set(listed.concat(defs).map((x) => x.replace(/.*"([a-z_]+)"$/, '$1')))];
+  const missT = names.filter((n) => !X.toolKey('mcp__aibd__' + n) || !LG.every((l) => { const w = X.TOOL_W[l][n]; return (Array.isArray(w) ? w.every(Boolean) : typeof w === 'string' && w) && (l === 'zh-TW' || JSON.stringify(w) !== JSON.stringify(X.TOOL_W['zh-TW'][n])); }));
+  const keySame = LG.every((l) => Object.keys(X.TOOL_W[l]).sort().join() === Object.keys(X.TOOL_W['zh-TW']).sort().join());
+  ok(names.length >= 40 && names.includes('seat_inbox') && names.includes('dev_flow') && names.includes('look') && !missT.length && keySame, 'reason: r45_tool_words_ctl ' + JSON.stringify([names.length, missT]));
+  // 對象:傳訊息給 @代號、檔案寫檔名、指令寫第一行;別家 CLI 的同義工具歸到同一個字
+  const w1 = [X.toolWord('mcp__aibd__seat_inbox', {}), X.toolWord('mcp__aibd__seat_send', { to: 'seat_9ad0767f8dc2bb6e', text: 'x' }), X.toolWord('Read', { file_path: '/a/b/ws.js' }), X.toolWord('Bash', { command: 'ls -la\nrm x' }), X.toolWord('shell', { command: 'git status' }), X.toolWord('MultiEdit', { file_path: 'c.css' })];
+  ok(w1.join('|') === '看收件匣|傳訊息給 @9ad07|讀檔 · ws.js|跑指令 · ls -la|跑指令 · git status|改檔 · c.css' && at('en', () => X.toolWord('mcp__aibd__seat_send', { to: 'seat_18992d04ac0c7e89' })) === 'Message @18992', 'reason: r45_tool_words_target ' + JSON.stringify(w1));
+  // 表裡沒有的不猜:AIB 的 / 別家 MCP / 其他,底線換空格;四語
+  const fb = [X.toolWord('mcp__aibd__new_tool', {}), X.toolWord('mcp__github__create_issue', {}), X.toolWord('weird_tool', {}), at('en', () => X.toolWord('mcp__aibd__new_tool', {})), at('ko', () => X.toolWord('mcp__github__create_issue', {}))];
+  ok(fb.join('|') === '用 AIB 工具:new tool|用 github 的工具:create issue|用工具:weird tool|Use AIB tool: new tool|github 도구 사용: create issue' && !fb.some((x) => !x.trim()), 'reason: r45_tool_words_fallback ' + JSON.stringify(fb));
+  // 跟著頁面語言換;正在…與做完同一個動詞;跑測試 / 提交照講
+  const dg = [X.toolDoing(X.DOING({ name: 'mcp__aibd__seat_inbox', input: {} })), at('ja', () => X.toolDoing(X.DOING({ name: 'mcp__aibd__seat_inbox', input: {} }))), X.DOING({ name: 'Bash', input: { command: 'npm test' } }), at('en', () => X.DOING({ name: 'Bash', input: { command: 'git commit -m x' } }))];
+  ok(dg.join('|') === '正在看收件匣|実行中:受信箱を見る|跑測試|Commit', 'reason: r45_tool_words_lang ' + JSON.stringify(dg));
+  // 守門：四語各畫一次每一支工具的那一列(開著),看得到的字(拿掉標籤、title、點開的原名那一行)不得有程式名
+  const CODE = /mcp__|\bseat_[a-z]|\b[a-z]+(?:_[a-z0-9]+)+\b/;
+  const seen = []; for (const l of LG) for (const n of names.map((x) => 'mcp__aibd__' + x).concat('Read', 'Bash', 'WebSearch', 'mcp__aibd__brand_new_one', 'mcp__other__do_thing')) { X.S.wkOpen = new Set(['t1']); const h = at(l, () => X.wkHtml({ id: 't1', name: n, input: { to: 'seat_9ad0767f8dc2bb6e' } }, { text: 'ok', err: false }));
+    const vis = h.replace(/<div class="wkname">[\s\S]*?<\/div>/, '').replace(/ title="[^"]*"/g, '').replace(/<[^>]+>/g, ' ');
+    if (CODE.test(vis)) seen.push(l + ':' + n + ':' + vis.trim().slice(0, 60)); if (!h.includes('title="' + n) || !h.includes('<div class="wkname">' + n)) seen.push('raw missing ' + n); }
+  ok(!seen.length, 'reason: r45_tool_words_guard ' + seen.slice(0, 5).join(' / '));
+  // CLI 自己印的英文狀態 ⇒ 白話(原文進提示);認不得的照原文。模型代號 ⇒ 清單上的名字
+  const cs = [X.cliStat("You've hit your limit · resets 5pm"), X.cliStat('Compacting conversation…'), X.cliStat('API error, retrying in 4s (connection reset)'), X.cliStat('hello world'), at('en', () => X.cliStat('Auto-compact in progress'))];
+  ok(cs.join('|') === '額度到了|正在整理(壓縮)對話|連線不穩，稍後重試||Compacting the conversation' && X.modelWord('s1', 'claude-opus-5-5') === 'Opus 5.5' && X.modelWord('s1', 'gpt-x') === 'gpt-x' && LG.every((l) => Object.keys(X.CLI_W[l]).join() === Object.keys(X.CLI_W['zh-TW']).join())
+    && wsT.includes("txt: cw || s.slice(0, 160), raw: cw ? s.slice(0, 300) : ''") && wsT.includes('${ln.raw ? ` title="${esc(ln.raw)}"` : \'\'}') && wsT.includes("modelWord(s.seat_id, s.model)") && wsT.includes("<span title=\"stderr\">${esc(typeof cliW === 'function' ? cliW('err') : 'stderr')}</span>"), 'reason: r45_cli_words ' + JSON.stringify(cs));
+  // 席窗的狀態字與小計(中文寫在 ws.js,r40 框裡由 r40-i18n 換):從 ws.js 取原句，四語都要換掉
+  { const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), trI = (lang, x) => { const bx = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; bx.window = bx; vm.createContext(bx); vm.runInContext(isrc, bx); return bx.r40i18n.t(x); };
+    const pk = (re) => (re.exec(wsT) || [])[1] || '?';
+    const SS = [pk(/<div class="ev">([^<]*)<\/div>' : w === 'all'/), pk(/res\.big\.tr \? '([^']*)'/), pk(/title="(指令跑完了[^"]*)"/), pk(/<span class="wkst run">([^<]*)</), pk(/<span class="wkst bad">([^<]*)</), '讀 3 檔', '測試 綠', '提交沒成功', '只顯示到 200 行(還有 31 行沒顯示)', '一則工具結果太大(約 258 KB 以上),已截斷,不顯示'];
+    const un = []; for (const l of ['en', 'ja', 'ko']) for (const x of SS) if (trI(l, x) === x) un.push(l + ':' + x);
+    ok(!un.length, 'reason: r45_tool_status_lang ' + un.slice(0, 4).join(' / ')); }
+  // 原本 BND_W.t(綁站清單的 9 個)併進 TOOL_W,不留兩份
+  ok(!/\n {6}t: \{ site_status:/.test(wsT) && wsT.includes("map((t) => toolVerb(String(t)))") && (wsT.match(/const TOOL_W = \{/g) || []).length === 1, 'reason: r45_tool_words_one_table');
+}
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

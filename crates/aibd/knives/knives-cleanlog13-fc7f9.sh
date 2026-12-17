@@ -57,7 +57,7 @@ k '${tw && j.why === '\''provider_quota'\'' && typeof resetRow === '\''function'
 # TQ5 上一回合的 stderr 混進來(ebab8 11-29 06:06)
 k '        errAt = [];' '        ;'
 # TQ6 被砍回合的 stderr 併進下一回合(3e53b N2;001c4 12-15 重錨:0661332a65 在同一處加了 lastTx = null,只拿掉 errAt 那一段)
-k '{ errAt = []; lastTx = null; rows.push(' '{ lastTx = null; rows.push('
+k '{ errAt = []; lastTx = null; const mw = ' '{ lastTx = null; const mw = '
 # BNM1 抬頭又寫 Agy(f163c N / ebab8 11-29 06:11)
 k 'agy: '\''Antigravity'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N' 'agy: '\''Agy'\'', grok: '\''Grok'\'', copilot: '\''Copilot'\'' }; // f163c N'
 # BNM2 原型鍵當品牌名(f163c N / ebab8 11-29 06:11)

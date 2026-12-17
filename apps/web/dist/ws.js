@@ -315,7 +315,7 @@
   const modelSeen = (s) => (s && typeof s.model_seen === 'string' && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(s.model_seen) && s.model_seen !== s.model ? s.model_seen : '');
   const BRAND_NAME = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', grok: 'Grok', copilot: 'Copilot' }; // f163c N(ebab8 06:11):抬頭別寫 Agy,整頁同一個品牌顯示名(key 不動)
   const brandName = (p) => { const k = typeof pvKey === 'function' ? pvKey(p) : String(p || '').toLowerCase(); return Object.prototype.hasOwnProperty.call(BRAND_NAME, k) ? BRAND_NAME[k] : p ? p[0].toUpperCase() + p.slice(1) : ''; };
-  const modelText = (s) => [[brandName(s.provider), s.model].filter(Boolean).join(' '), modelSeen(s)].filter(Boolean).join(' · ');
+  const modelText = (s) => [[brandName(s.provider), s.model && typeof modelWord === 'function' ? modelWord(s.seat_id, s.model) : s.model].filter(Boolean).join(' '), modelSeen(s)].filter(Boolean).join(' · '); // 代號換成清單上的名字(modelWord)
   // 一個標誌:品牌色 + 外框(綠 = 在跑,金 = 等回應 / 等你決定);滑過看席位與模型;雙擊切到該席
   // 「你」的圓框改冠(5b560 q_9a211f2c 准;樣稿 r16 國王 / 女王兩款,縮在 15 px 圓框內,金色跟著佈景):滑過看名字
   // (聯絡人自己那列的 name;aibd 現在給 null ⇒「你」,四語)。冠款存本機、在佈景頁選;沒選 = 兩款輪播(純 CSS 只動透明度,減少動態 16 秒一步)
@@ -6260,11 +6260,96 @@
   }
 
   // ---------- 中:某一席自己的運作窗 ----------
-  function toolLine(c) {
-    const i = c.input || {};
-    const arg = i.file_path ? String(i.file_path).split(/[\\/]/).pop() : i.command || i.pattern || i.description || i.url || i.query || '';
-    return String(c.name || 'tool') + (arg ? ' · ' + String(arg).split('\n')[0].slice(0, 140) : '');
+  // 工具名翻成使用者的語言(Andy 12-17 22:47「這類的字，能翻成語系內容嗎？不然不易辨識」;9ad07 SPEC-tool-words 79a0b14c):
+  //   一張表四語，一支 toolWord(name, input);席窗工具列、正在…、跑中那三行、綁站的工具清單都走它(原本 BND_W.t 那 9 個併進來，不留兩份)
+  //   能講對象就講(傳訊息給 @代號;檔案寫檔名、指令寫第一行，照原本 toolLine);原始名稱留在滑過的提示與展開的內容
+  //   表裡沒有的不猜:AIB 的寫「用 AIB 工具:名稱」、別家 MCP 寫「用 X 的工具:Y」、其他寫「用工具:名稱」(底線換空格)
+  //   別家 CLI 的同義工具(codex shell / apply_patch、gemini 系 read_file / run_shell_command…)歸到同一個字(TOOL_SAME)
+  const TOOL_W = {
+    'zh-TW': { seat_inbox: '看收件匣', seat_send: ['傳訊息', '傳訊息給 {x}'], seat_done: '把訊息標成處理完', seat_list: '看有哪些 AI', seat_tree: '看分工樹', seat_now: '更新工作狀態', seat_now_all: '看大家在做什麼', seat_handoff: '交接工作', seat_receipt: '交收據', seat_verify: '驗收',
+      thread_list: '看有哪些對話', thread_view: '讀對話', thread_open: '開新對話', thread_send: '在對話留言', thread_react: '按表情', dm_waiting: '看未讀私訊', dm_show: '讀私訊', dm_done: '把私訊標成處理完', ask_person: '問你一個問題',
+      pending_list: '看共用文件', pending_read: '讀共用文件', pending_write: '寫共用文件', brain_note: '記到第二大腦', plan_note: '記到計畫', persona_propose: '提議改人格', dev_flow: '看開發流程', host_list: '看主機清單', host_exec: '在主機上跑指令',
+      site_list: '看網站清單', site_info: '看網站規格與版本', site_status: '看網站狀態', site_logs: '看錯誤紀錄', site_push: '推程式', site_push_list: '看推送紀錄', site_push_undo: '復原推送', site_cache_flush: '清快取',
+      catalog_list: '看功能清單', assistant_suggest: '提建議', owner_request: '請你核准', owner_request_status: '看核准進度', owner_request_withdraw: '收回核准請求', look: '看檔案或資料夾', change: '改檔', run: '跑指令', save: '存檔並提交',
+      Read: '讀檔', Edit: '改檔', Write: '寫檔', Bash: '跑指令', Grep: '找檔案', WebSearch: '上網搜尋', WebFetch: '讀網頁', Agent: '叫助手幫忙', Skill: '用技能', ToolSearch: '找工具', TodoWrite: '更新待辦',
+      Monitor: '盯著進度', TaskStop: '停掉背景工作', ScheduleWakeup: '設定稍後再看', CronCreate: '設定定時工作', CronList: '看定時工作', CronDelete: '刪掉定時工作', test: '跑測試', commit: '提交',
+      aib: '用 AIB 工具:{x}', other: '用 {s} 的工具:{x}', plain: '用工具:{x}', doing: '正在{x}' },
+    en: { seat_inbox: 'Check inbox', seat_send: ['Send a message', 'Message {x}'], seat_done: 'Mark a message as handled', seat_list: 'See which AIs there are', seat_tree: 'See the work tree', seat_now: 'Update work status', seat_now_all: 'See what everyone is doing', seat_handoff: 'Hand off work', seat_receipt: 'Hand in a receipt', seat_verify: 'Verify',
+      thread_list: 'See conversations', thread_view: 'Read a conversation', thread_open: 'Start a conversation', thread_send: 'Post in a conversation', thread_react: 'React with an emoji', dm_waiting: 'Check unread direct messages', dm_show: 'Read a direct message', dm_done: 'Mark a direct message as handled', ask_person: 'Ask you a question',
+      pending_list: 'See shared documents', pending_read: 'Read a shared document', pending_write: 'Write a shared document', brain_note: 'Note it in the second brain', plan_note: 'Note it in the plan', persona_propose: 'Propose a persona change', dev_flow: 'See the development flow', host_list: 'See hosts', host_exec: 'Run a command on a host',
+      site_list: 'See sites', site_info: 'See site limits and versions', site_status: 'See site status', site_logs: 'See error logs', site_push: 'Push code', site_push_list: 'See push history', site_push_undo: 'Undo a push', site_cache_flush: 'Clear cache',
+      catalog_list: 'See the feature list', assistant_suggest: 'Make a suggestion', owner_request: 'Ask for your approval', owner_request_status: 'Check approval progress', owner_request_withdraw: 'Withdraw an approval request', look: 'Look at a file or folder', change: 'Edit a file', run: 'Run a command', save: 'Save and commit',
+      Read: 'Read a file', Edit: 'Edit a file', Write: 'Write a file', Bash: 'Run a command', Grep: 'Find files', WebSearch: 'Search the web', WebFetch: 'Read a web page', Agent: 'Get a helper', Skill: 'Use a skill', ToolSearch: 'Find a tool', TodoWrite: 'Update to-dos',
+      Monitor: 'Watch progress', TaskStop: 'Stop a background task', ScheduleWakeup: 'Check back later', CronCreate: 'Set a scheduled task', CronList: 'See scheduled tasks', CronDelete: 'Delete a scheduled task', test: 'Run tests', commit: 'Commit',
+      aib: 'Use AIB tool: {x}', other: 'Use {s} tool: {x}', plain: 'Use tool: {x}', doing: 'Now: {x}' },
+    ja: { seat_inbox: '受信箱を見る', seat_send: ['メッセージを送る', '{x} にメッセージを送る'], seat_done: 'メッセージを処理済みにする', seat_list: 'AI の一覧を見る', seat_tree: '分担ツリーを見る', seat_now: '作業状況を更新', seat_now_all: 'みんなの作業を見る', seat_handoff: '作業を引き継ぐ', seat_receipt: '受領書を出す', seat_verify: '検収する',
+      thread_list: '会話の一覧を見る', thread_view: '会話を読む', thread_open: '新しい会話を始める', thread_send: '会話に書き込む', thread_react: 'リアクションする', dm_waiting: '未読の個別メッセージを見る', dm_show: '個別メッセージを読む', dm_done: '個別メッセージを処理済みにする', ask_person: 'あなたに質問する',
+      pending_list: '共有文書を見る', pending_read: '共有文書を読む', pending_write: '共有文書を書く', brain_note: 'セカンドブレインに記録', plan_note: '計画に記録', persona_propose: 'ペルソナの変更を提案', dev_flow: '開発の流れを見る', host_list: 'ホスト一覧を見る', host_exec: 'ホストでコマンドを実行',
+      site_list: 'サイト一覧を見る', site_info: 'サイトの割り当てとバージョンを見る', site_status: 'サイトの状態を見る', site_logs: 'エラー記録を見る', site_push: '反映する', site_push_list: '反映の記録を見る', site_push_undo: '反映を元に戻す', site_cache_flush: 'キャッシュを消す',
+      catalog_list: '機能一覧を見る', assistant_suggest: '提案する', owner_request: '承認をお願いする', owner_request_status: '承認の進み具合を見る', owner_request_withdraw: '承認のお願いを取り下げる', look: 'ファイルかフォルダを見る', change: 'ファイルを直す', run: 'コマンドを実行', save: '保存してコミット',
+      Read: 'ファイルを読む', Edit: 'ファイルを直す', Write: 'ファイルを書く', Bash: 'コマンドを実行', Grep: 'ファイルを探す', WebSearch: 'ウェブ検索', WebFetch: 'ウェブページを読む', Agent: 'ヘルパーに頼む', Skill: 'スキルを使う', ToolSearch: 'ツールを探す', TodoWrite: 'ToDo を更新',
+      Monitor: '進み具合を見守る', TaskStop: 'バックグラウンド作業を止める', ScheduleWakeup: 'あとで見に来るよう設定', CronCreate: '定期作業を設定', CronList: '定期作業を見る', CronDelete: '定期作業を消す', test: 'テストを実行', commit: 'コミット',
+      aib: 'AIB のツールを使う:{x}', other: '{s} のツールを使う:{x}', plain: 'ツールを使う:{x}', doing: '実行中:{x}' },
+    ko: { seat_inbox: '받은 편지함 보기', seat_send: ['메시지 보내기', '{x}에게 메시지 보내기'], seat_done: '메시지를 처리 완료로 표시', seat_list: 'AI 목록 보기', seat_tree: '분담 트리 보기', seat_now: '작업 상태 업데이트', seat_now_all: '모두의 작업 보기', seat_handoff: '작업 인계', seat_receipt: '영수증 제출', seat_verify: '검수',
+      thread_list: '대화 목록 보기', thread_view: '대화 읽기', thread_open: '새 대화 열기', thread_send: '대화에 글 남기기', thread_react: '이모지로 반응', dm_waiting: '안 읽은 개인 메시지 보기', dm_show: '개인 메시지 읽기', dm_done: '개인 메시지를 처리 완료로 표시', ask_person: '질문하기',
+      pending_list: '공유 문서 보기', pending_read: '공유 문서 읽기', pending_write: '공유 문서 쓰기', brain_note: '세컨드 브레인에 기록', plan_note: '계획에 기록', persona_propose: '페르소나 변경 제안', dev_flow: '개발 흐름 보기', host_list: '호스트 목록 보기', host_exec: '호스트에서 명령 실행',
+      site_list: '사이트 목록 보기', site_info: '사이트 할당량과 버전 보기', site_status: '사이트 상태 보기', site_logs: '오류 기록 보기', site_push: '코드 올리기', site_push_list: '올리기 기록 보기', site_push_undo: '올리기 되돌리기', site_cache_flush: '캐시 비우기',
+      catalog_list: '기능 목록 보기', assistant_suggest: '제안하기', owner_request: '승인 요청', owner_request_status: '승인 진행 보기', owner_request_withdraw: '승인 요청 취소', look: '파일이나 폴더 보기', change: '파일 고치기', run: '명령 실행', save: '저장하고 커밋',
+      Read: '파일 읽기', Edit: '파일 고치기', Write: '파일 쓰기', Bash: '명령 실행', Grep: '파일 찾기', WebSearch: '웹 검색', WebFetch: '웹 페이지 읽기', Agent: '도우미에게 맡기기', Skill: '스킬 사용', ToolSearch: '도구 찾기', TodoWrite: '할 일 업데이트',
+      Monitor: '진행 지켜보기', TaskStop: '백그라운드 작업 중지', ScheduleWakeup: '나중에 다시 보기 설정', CronCreate: '정기 작업 설정', CronList: '정기 작업 보기', CronDelete: '정기 작업 삭제', test: '테스트 실행', commit: '커밋',
+      aib: 'AIB 도구 사용: {x}', other: '{s} 도구 사용: {x}', plain: '도구 사용: {x}', doing: '진행 중: {x}' },
+  };
+  const TOOL_SAME = { MultiEdit: 'Edit', NotebookEdit: 'Edit', NotebookRead: 'Read', Glob: 'Grep', LS: 'Grep', Task: 'Agent',
+    shell: 'Bash', exec_command: 'Bash', local_shell: 'Bash', run_shell_command: 'Bash', apply_patch: 'Edit', replace: 'Edit', read_file: 'Read', write_file: 'Write', list_directory: 'Grep', glob: 'Grep', search_file_content: 'Grep', web_search: 'WebSearch', google_web_search: 'WebSearch', web_fetch: 'WebFetch', update_plan: 'TodoWrite' };
+  const toolLg = () => { const l = typeof askLang === 'function' ? askLang() : 'zh-TW'; return TOOL_W[l] ? l : 'zh-TW'; };
+  const toolSay = (k, v) => String(TOOL_W[toolLg()][k]).replace(/\{([xs])\}/g, (_, x) => String((v || {})[x] || ''));
+  // 名稱 → 表裡的 key(沒有 ⇒ null);mcp__aibd__x ⇒ x,別家 MCP 不歸(不猜)
+  function toolKey(name) {
+    const n = String(name || ''), m = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(n), b = m ? (m[1] === 'aibd' ? m[2] : '') : n, k = TOOL_SAME[b] || b;
+    return k && Object.prototype.hasOwnProperty.call(TOOL_W['zh-TW'], k) && !/^(aib|other|plain|doing)$/.test(k) ? k : null;
   }
+  const toolArg = (i) => { const a = i.file_path ? String(i.file_path).split(/[\\/]/).pop() : i.notebook_path ? String(i.notebook_path).split(/[\\/]/).pop() : i.path || i.command || i.pattern || i.description || i.url || i.query || ''; return String(Array.isArray(a) ? a.join(' ') : a).split('\n')[0].slice(0, 140); };
+  const toolSeat = (to) => { const t = String(to || ''), m = /^seat_([0-9a-f]{5})/.exec(t); return t ? '@' + (m ? m[1] : t.slice(0, 24)) : ''; };
+  // 只有動詞(綁站的清單、表頭)
+  function toolVerb(name) {
+    const n = String(name || ''), k = toolKey(n), L = TOOL_W[toolLg()];
+    if (k) { const w = L[k]; return Array.isArray(w) ? w[0] : w; }
+    const m = /^mcp__(.+?)__(.+)$/.exec(n), sp = (x) => String(x).replace(/_+/g, ' ').trim();
+    return m ? (m[1] === 'aibd' ? toolSay('aib', { x: sp(m[2]) }) : toolSay('other', { s: sp(m[1]), x: sp(m[2]) })) : toolSay('plain', { x: sp(n || '?') });
+  }
+  // 一行:動詞 + 對象
+  function toolWord(name, input) {
+    const k = toolKey(name), i = input && typeof input === 'object' ? input : {}, L = TOOL_W[toolLg()];
+    if (k && Array.isArray(L[k])) { const x = toolSeat(i.to || i.seat_id); return x ? L[k][1].replace('{x}', x) : L[k][0]; }
+    const arg = toolArg(i);
+    return toolVerb(name) + (arg ? ' · ' + arg : '');
+  }
+  const toolDoing = (w) => toolSay('doing', { x: w });
+  function toolLine(c) { return toolWord(c && c.name, c && c.input); }
+  // 模型代號 → 這家清單上的名字(「claude-opus-5-5」⇒「Opus 5.5」);清單沒有就照代號(不猜)。代號放在滑過的提示
+  function modelWord(seatId, id) {
+    const m = String(id || ''); if (!m) return '';
+    const s = typeof seatById === 'function' ? seatById(seatId) : null, L = s && typeof mswList === 'function' ? mswList(s) : [], x = (Array.isArray(L) ? L : []).find((o) => o && o.id === m);
+    return x && typeof x.label === 'string' && x.label.trim() ? x.label.trim().slice(0, 64) : m;
+  }
+  // CLI 自己印的英文狀態(額度到了、整理對話、重試)與席窗上的固定字:主要那行寫白話，原文放提示(SPEC-tool-words 第一批)
+  const CLI_W = {
+    'zh-TW': { limit: '額度到了', compact: '正在整理(壓縮)對話', retry: '連線不穩，稍後重試', think: '思考:', err: '程式訊息', start: '開始' },
+    en: { limit: 'Usage limit reached', compact: 'Compacting the conversation', retry: 'Connection unstable, retrying soon', think: 'Thinking:', err: 'Program message', start: 'Started' },
+    ja: { limit: '利用上限に達しました', compact: '会話を整理(圧縮)中', retry: '接続が不安定です。まもなく再試行します', think: '思考:', err: 'プログラムのメッセージ', start: '開始' },
+    ko: { limit: '사용 한도에 도달했습니다', compact: '대화를 정리(압축)하는 중', retry: '연결이 불안정합니다. 곧 다시 시도합니다', think: '생각:', err: '프로그램 메시지', start: '시작' },
+  };
+  const cliW = (k) => CLI_W[toolLg()][k];
+  // 認得的英文狀態 ⇒ 白話;認不得 ⇒ null(照原文印，那是程式自己的話)
+  function cliStat(line) {
+    const t = String(line || '').trim(); if (!t) return null;
+    if (typeof isLimitText === 'function' && isLimitText(t)) return cliW('limit');
+    if (/^(auto-?)?compact(ing)?\b/i.test(t)) return cliW('compact');
+    if (/\bretrying\b/i.test(t) && /\b(api|request|connection|overloaded)\b/i.test(t)) return cliW('retry');
+    return null;
+  }
+  // 原始名稱(滑過的提示、展開的內容):查問題用
+  function toolRaw(c) { const a = toolArg((c && c.input) || {}); return String((c && c.name) || 'tool') + (a ? ' · ' + a : ''); }
   // N-ws-seat-window 第一批:工具那一行點開看結果(先 12 行,「再看」到 200 行);結果來自 stream-json 的 user.tool_result(對 tool_use.id)
   const WK_HEAD = 12, WK_MAX = 200;
   function resText(c) {
@@ -6308,7 +6393,8 @@
         body = `<pre class="wkr ${res.err ? 'err' : ''}">${esc(L.slice(0, n).join('\n') || '(沒有輸出)')}</pre>${more > 0 ? `<button type="button" class="more wkmore" data-wkall="${esc(id)}">${all ? '只顯示到 ' + WK_MAX + ' 行(還有 ' + more + ' 行沒顯示)' : '再看 ' + Math.min(more, WK_MAX - WK_HEAD) + ' 行 ' + chvSpan(false)}</button>` : ''}`;
       }
     }
-    return `<div class="wkb ${open ? 'open' : ''}"><button type="button" class="wk wkx ${/^(Bash)$/.test(c.name) ? 'v' : ''}${res && res.err ? ' err' : ''}" data-wk="${esc(id)}" aria-expanded="${open ? 'true' : 'false'}"><span>${esc(toolLine(c))}</span>${st}</button>${body}</div>`;
+    const raw = typeof toolRaw === 'function' ? toolRaw(c) : ''; // 原始名稱：滑過看得到，點開的第一行也寫(查問題用;SPEC-tool-words 第 4 條)
+    return `<div class="wkb ${open ? 'open' : ''}"><button type="button" class="wk wkx ${/^(Bash)$/.test(c.name) ? 'v' : ''}${res && res.err ? ' err' : ''}" data-wk="${esc(id)}" aria-expanded="${open ? 'true' : 'false'}"${raw ? ` title="${esc(raw)}"` : ''}><span>${esc(toolLine(c))}</span>${st}</button>${open && raw ? `<div class="wkname">${esc(raw)}</div>` : ''}${body}</div>`;
   }
   // c44(7ebca 18:44 / 519d0 18:45):GET usage 的 now + 每列 turn_started_at / turn_output_at。
   // 這一輪開始超過 N 秒(aibd 給 noreply_s 就用它,不然 90)模型一個字都沒吐 ⇒ none;
@@ -6437,11 +6523,11 @@
       if (Array.isArray(it.files) && it.files.length) { const fh = outFilesHtml(sid, it); if (fh) rows.push({ t: it.occurred_at, h: fh }); } // 截圖 / 大的工具輸出成檔:要看才拿
       if (it.type === 'session.output_truncated') { rows.push({ t: it.occurred_at, h: outFullHtml(p.what) }); continue; }
       if (it.type !== 'session.output' || typeof p.line !== 'string') continue;
-      if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err" data-k="e:${esc(String(it.event_id || it.sequence || it.occurred_at))}"><span>${esc(p.line.slice(0, 300))}</span><span>stderr</span></div>` }); } continue; }
+      if (p.stream === 'stderr') { if (p.line.trim()) { errAt.push(rows.length); rows.push({ t: it.occurred_at, h: `<div class="wk err" data-k="e:${esc(String(it.event_id || it.sequence || it.occurred_at))}"><span>${esc(p.line.slice(0, 300))}</span><span title="stderr">${esc(typeof cliW === 'function' ? cliW('err') : 'stderr')}</span></div>` }); } continue; }
       let j = null;
       j = lineJ(it, p);
       if (!j || typeof j !== 'object') { const b = !j && bigOut(it, p); if (b) rows.push({ t: it.occurred_at, h: bigRowHtml(it, p, b, 'big:' + sid + ':' + (it.sequence ?? it.occurred_at), sid) }); else if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
-      if (j.type === 'system' && j.subtype === 'init') { errAt = []; lastTx = null; rows.push({ t: it.occurred_at, h: `<div class="ev gn">▶ 開始${j.model ? ' · ' + esc(j.model) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
+      if (j.type === 'system' && j.subtype === 'init') { errAt = []; lastTx = null; const mw = j.model ? (typeof modelWord === 'function' ? modelWord(seatId, j.model) : String(j.model)) : ''; rows.push({ t: it.occurred_at, h: `<div class="ev gn"${mw && mw !== String(j.model) ? ` title="${esc(String(j.model))}"` : ''}>▶ ${esc(typeof cliW === 'function' ? cliW('start') : '開始')}${mw ? ' · ' + esc(mw) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
         let tn = 0;
         for (const [ci, c] of j.message.content.entries()) {
@@ -6978,13 +7064,10 @@
     const tip = W.uses.slice(0, 14).map(toolLine).join('\n') + (W.uses.length > 14 ? '\n…還有 ' + (W.uses.length - 14) + ' 個' : '');
     return `<button type="button" class="wsum" data-openseat="${esc(id)}" title="${esc(tip)}">${P.map(([x, c]) => `<span class="${c}">${esc(x)}</span>`).join('<i>·</i>')}<b>看這一席 ›</b></button>`;
   }
+  // 正在做的那一件(跑中那三行、等回覆列):跟工具列同一個字(toolWord);跑測試 / 提交另外講(SPEC-tool-words 第 6 條:進行中 / 完成同一個動詞)
   const DOING = (c) => {
-    const n = String(c.name || '').replace(/^mcp__[^_]+__/, ''), i = c.input || {}, f = i.file_path ? String(i.file_path).split(/[\\/]/).pop() : '';
-    if (/^(Read|NotebookRead)$/.test(n)) return '讀 ' + f;
-    if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n)) return '改 ' + f;
-    if (/^(Grep|Glob|LS)$/.test(n)) return '找檔案';
-    if (n === 'Bash') { const k = String(i.command || ''); return TEST_RE.test(k) ? '跑測試' : /\bgit\s+commit\b/.test(k) ? '提交' : '跑指令 ' + k.split('\n')[0].slice(0, 60); }
-    if (/send|post/.test(n)) return '寫回覆';
+    const i = c.input || {}, k = toolKey(c.name);
+    if (k === 'Bash' || k === 'run') { const cmd = String(i.command || ''); if (TEST_RE.test(cmd)) return TOOL_W[toolLg()].test; if (/\bgit\s+commit\b/.test(cmd)) return TOOL_W[toolLg()].commit; }
     return toolLine(c);
   };
   // 席在跑:最下面一行「@席 正在 …」,時間從這一回合第一筆輸出算
@@ -7009,7 +7092,7 @@
     if (!V && !run) return null;
     let what;
     if (V && !V.started) what = V.queued || run ? '它正在忙,這句排在後面' : '已送到,等它開始';
-    else { const Wt = S.out && workTools(id, String(T.since || ''), ''); let cur = null; if (Wt) for (const c of Wt.uses) if (String(c.id || '') && !Wt.RES.has(c.id)) cur = c; what = cur ? '正在' + DOING(cur) : '在想…'; }
+    else { const Wt = S.out && workTools(id, String(T.since || ''), ''); let cur = null; if (Wt) for (const c of Wt.uses) if (String(c.id || '') && !Wt.RES.has(c.id)) cur = c; what = cur ? toolDoing(DOING(cur)) : '在想…'; }
     return { what, base: V ? V.at : Date.parse(T.since), run };
   }
   const median = (a) => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : 0; };
@@ -7042,7 +7125,8 @@
         if (s) {
           flushBuf(it.occurred_at); hasErr = true;
           if (!fatal && FATAL_CLI_RE.test(s)) fatal = s.slice(0, 140);
-          pushLine({ cls: 'err', txt: s.slice(0, 160), at: it.occurred_at });
+          const cw = typeof cliStat === 'function' ? cliStat(s) : null;
+          pushLine({ cls: 'err', txt: cw || s.slice(0, 160), raw: cw ? s.slice(0, 300) : '', at: it.occurred_at });
         }
         continue;
       }
@@ -7053,7 +7137,8 @@
         if (s) {
           const isF = FATAL_CLI_RE.test(s);
           if (isF) { hasErr = true; if (!fatal) fatal = s.slice(0, 140); }
-          pushLine({ cls: isF ? 'err' : '', txt: s.slice(0, 140), at: it.occurred_at });
+          const cw = typeof cliStat === 'function' ? cliStat(s) : null;
+          pushLine({ cls: isF ? 'err' : '', txt: cw || s.slice(0, 140), raw: cw ? s.slice(0, 300) : '', at: it.occurred_at });
         }
         continue;
       }
@@ -7075,7 +7160,7 @@
             }
           } else if (c.type === 'thinking' && typeof c.thinking === 'string') {
             const last = c.thinking.split(/\n+/).map((x) => x.trim()).filter(Boolean).pop();
-            if (last) pushLine({ cls: 'thk', txt: '思考: ' + last.slice(0, 130), at: it.occurred_at });
+            if (last) pushLine({ cls: 'thk', txt: (typeof cliW === 'function' ? cliW('think') : '思考:') + ' ' + last.slice(0, 130), at: it.occurred_at });
           } else if (c.type === 'tool_use') {
             const item = { cls: '', txt: '▸ ' + DOING(c), at: it.occurred_at };
             pushLine(item); if (c.id) byId.set(c.id, item);
@@ -7094,9 +7179,9 @@
       }
       if (j.error || (j.is_error && j.result)) {
         hasErr = true;
-        const em = String((j.error && j.error.message) || j.result || j.message || p.line).slice(0, 160);
+        const em = String((j.error && j.error.message) || j.result || j.message || p.line).slice(0, 160), cw = typeof cliStat === 'function' ? cliStat(em) : null;
         if (!fatal && FATAL_CLI_RE.test(em)) fatal = em;
-        pushLine({ cls: 'err', txt: em, at: it.occurred_at });
+        pushLine({ cls: 'err', txt: cw || em, raw: cw ? em : '', at: it.occurred_at });
       }
     }
     flushBuf('');
@@ -7134,7 +7219,7 @@
     const auto = sid && S.autoStopped && S.autoStopped[sid];
     const head = auto ? `<span class="stn">偵測到錯誤，已自動停止</span>` : stl && stl.none ? stallHtml(id, stl) : `<span class="spn"></span> ${esc(P.what)} · <b data-since="${esc(iso)}">${esc(durS(el))}</b>${fresh}${usual}${stl ? ' ' + stallHtml(id, stl) : ''}`;
     const stop = !auto && sid && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="k wstop" data-stop="${esc(sid)}">${S.stopArm === sid ? '再按一次停止' : '先停手'}</button>` : '';
-    const cli = strm.lines.length ? `<div class="runl-cli${strm.hasErr ? ' has-err' : ''}">${strm.lines.map((ln) => `<div class="runl-ln ${ln.cls}">${esc(ln.txt)}</div>`).join('')}</div>` : '';
+    const cli = strm.lines.length ? `<div class="runl-cli${strm.hasErr ? ' has-err' : ''}">${strm.lines.map((ln) => `<div class="runl-ln ${ln.cls}"${ln.raw ? ` title="${esc(ln.raw)}"` : ''}>${esc(ln.txt)}</div>`).join('')}</div>` : '';
     return { t: shared ? '\uffff' + id : '\uffff', run: true, h: `<div class="msg runl${stl && stl.none ? ' stall' : ''}" data-stall="${stl ? (stl.none ? 'none' : 'quiet') : ''}"><div class="who">${logo(s, 'sm')}</div><div class="body">${head}</div>${stop}${shared ? `<button type="button" class="wsum" data-openseat="${esc(id)}"><b>看這一席 ›</b></button>` : ''}${cli}</div>` };
   }
   // 單席窗:自己直接送的話(aibd 的輸出裡沒有),送出當下就放進時間軸
@@ -13860,22 +13945,18 @@
   // 管這個站的 AI(Andy 12-11:綁定後專門管那個站;每次開啟前檢查有沒有變更,沒有就直接開始;不綁死角色,自己建的角色一樣可以)。
   // aibd 給清單與檢查結果;頁面不自己判斷能不能開。開啟 = seat_restart(aibd 先檢查),被擋才問哪裡變了
   const BND_W = {
-    'zh-TW': { title: '管這個站的 AI', none: '還沒有。綁好的 AI 才能改這個站', add: '＋ 綁定 AI', run: '在跑', off: '停著', open: '開啟', chat: '看對話', more: '更多', checking: '檢查中:授權、網址、能做的事', started: '沒有變更,已開始', who: '讓誰管 {d}?', dflt: '預設角色', mine: '我建的角色', noMine: '還沒有自己建的角色', sameHere: '已經在管這個站,可以再多一位', new1: '會開一個專管這個站的新對話,其他對話不受影響。角色之後可以換。', push: '把程式推上網站,仍要你另外准許。', bind: '按指紋,綁定', cancel: '取消', bound: '綁好了,已開始', role: '換角色', end: '解除綁定', roleQ: '{n} 換成哪個角色?', roleH: '管的網站和能做的事不變,對話也留著。', roleGo: '換角色', roleOk: '換好了,下次開啟就用新角色', endQ: '{n} 不再管 {d}?', endH: '馬上停下來,等你准許的推送也會取消。對話留著;要再管,就重新綁定。', endOk: '解除了', endHalf: '已解除,不能再改這個站;但程式還沒停下來,請到對話按停止', not: '{n} 還沒開啟', was: '綁定時', now: '現在', again: '按指紋,重新確認', later: '先不要開', retry: '再檢查一次', loading: '讀取中…', reread: '再讀一次', hasIt: '剛才沒收到回應,但已經綁好了,就在名單裡', unsure: '沒收到 AIB 的回應,不確定綁好了沒有。再按一次不會多綁一位', wait: '請在系統視窗按指紋', tag: '管 {d}', halt: 'AIB 已讓它停下', plus: '多了', minus: '少了', other: '其他工具', file: '它的工作資料夾裡有「{f}」,AIB 不讓它開。請把這個檔移走再檢查,或解除後綁定新的一位',
+    'zh-TW': { title: '管這個站的 AI', none: '還沒有。綁好的 AI 才能改這個站', add: '＋ 綁定 AI', run: '在跑', off: '停著', open: '開啟', chat: '看對話', more: '更多', checking: '檢查中:授權、網址、能做的事', started: '沒有變更,已開始', who: '讓誰管 {d}?', dflt: '預設角色', mine: '我建的角色', noMine: '還沒有自己建的角色', sameHere: '已經在管這個站,可以再多一位', new1: '會開一個專管這個站的新對話,其他對話不受影響。角色之後可以換。', push: '把程式推上網站,仍要你另外准許。', bind: '按指紋,綁定', cancel: '取消', bound: '綁好了,已開始', role: '換角色', end: '解除綁定', roleQ: '{n} 換成哪個角色?', roleH: '管的網站和能做的事不變,對話也留著。', roleGo: '換角色', roleOk: '換好了,下次開啟就用新角色', endQ: '{n} 不再管 {d}?', endH: '馬上停下來,等你准許的推送也會取消。對話留著;要再管,就重新綁定。', endOk: '解除了', endHalf: '已解除,不能再改這個站;但程式還沒停下來,請到對話按停止', not: '{n} 還沒開啟', was: '綁定時', now: '現在', again: '按指紋,重新確認', later: '先不要開', retry: '再檢查一次', loading: '讀取中…', reread: '再讀一次', hasIt: '剛才沒收到回應,但已經綁好了,就在名單裡', unsure: '沒收到 AIB 的回應,不確定綁好了沒有。再按一次不會多綁一位', wait: '請在系統視窗按指紋', tag: '管 {d}', halt: 'AIB 已讓它停下', plus: '多了', minus: '少了', file: '它的工作資料夾裡有「{f}」,AIB 不讓它開。請把這個檔移走再檢查,或解除後綁定新的一位',
       c: { domain: '網址不一樣了', customer: '客戶不一樣了', rights: '它能做的事不一樣了', seat: '不是綁定時的那一位', provider: 'AI 的品牌不一樣了', none: '綁定紀錄對不上,不能當成你同意過的' },
-      e: { site_not_bound: '已經解除綁定。要再管這個站,請重新綁定', site_bind_unread: '綁定紀錄讀不到。請解除後重新綁定', site_bind_still_runs: '這個 AI 的權限剛才變了或已解除,不能再改這個站;但程式還沒停下來,請到對話按停止', site_bind_changed: '跟綁定時不一樣,要重新確認', site_bind_rebind: '不能沿用這段對話。請先解除,再綁定新的一位', site_bind_not_off: '已讓它停下,但解除沒有記下來。請再按一次解除', site_seat_folder: '它的工作資料夾被換過了。請先解除,再綁定新的一位', site_start_args: '啟動方式跟你同意的不一樣,AIB 沒有開。請更新 AIB 再試', site_bind_same: '沒有變更,不用按指紋,直接按「開啟」', site_role_file: '這個角色的內容檔不對,請換一個角色', site_seat_running: '它正在跑。請先到對話按停止', persona: '找不到這個角色,請換一個', persona_archived: '這個角色已經封存,請換一個', site_card_expired: '主機授權到期了。請先加入新的授權', ez2_no_owner_card: '這台電腦沒有這個客戶的主機授權。請先加入', site_stopped: '網站停著。請先恢復網站', site_not_yours: '主機說這個客戶不能管這個站', not_registered: '主機沒有這個站的登記', site_not_on_card: '主機授權裡沒有這個站了', ez2_refused: '主機不同意。請問主機管理員', ez2_unreachable: '連不上主機,不知道有沒有變更', ez2_timeout: '主機沒有回應,不知道有沒有變更', ez2_too_fast: '問得太快,等幾秒再檢查', ez2_no_endpoint: '還沒有主機的連線資料' },
-      t: { site_status: '看網站狀態', site_logs: '看錯誤紀錄', site_info: '看網站規格與版本', site_push: '推程式', site_push_undo: '復原推送', site_cache_flush: '清快取', Read: '讀檔', Edit: '改檔', Write: '寫檔' } },
-    en: { title: 'AIs managing this site', none: 'None yet. Only an AI you bind can change this site', add: '+ Bind an AI', run: 'Running', off: 'Stopped', open: 'Open', chat: 'View chat', more: 'More', checking: 'Checking access, address and what it can do', started: 'Nothing changed. Started', who: 'Who manages {d}?', dflt: 'Built-in roles', mine: 'Roles I made', noMine: 'You have not made any roles yet', sameHere: 'Already manages this site; you can add another', new1: 'Opens a new chat just for this site. Other chats stay as they are. You can change the role later.', push: 'Pushing code to the site still needs your separate OK.', bind: 'Bind with fingerprint', cancel: 'Cancel', bound: 'Bound and started', role: 'Change role', end: 'Unbind', roleQ: 'Which role for {n}?', roleH: 'The site, what it can do and the chat stay the same.', roleGo: 'Change role', roleOk: 'Changed. The new role is used the next time it opens', endQ: 'Stop {n} managing {d}?', endH: 'It stops now, and pushes waiting for your OK are cancelled. The chat stays. To use it here again, bind again.', endOk: 'Unbound', endHalf: 'Unbound: it can no longer change this site. But it has not stopped yet. Press Stop in its chat', not: '{n} was not opened', was: 'When bound', now: 'Now', again: 'Confirm with fingerprint', later: 'Not now', retry: 'Check again', loading: 'Loading…', reread: 'Read again', hasIt: 'There was no answer just now, but it is bound: see the list', unsure: 'AIB did not answer, so it is not certain that it was bound. Pressing again does not bind a second one', wait: 'Use your fingerprint in the system window', tag: 'Manages {d}', halt: 'AIB stopped it', plus: 'Added', minus: 'Removed', other: 'other tools', file: 'Its work folder has “{f}”, so AIB does not open it. Move that file away and check again, or unbind and bind a new AI',
+      e: { site_not_bound: '已經解除綁定。要再管這個站,請重新綁定', site_bind_unread: '綁定紀錄讀不到。請解除後重新綁定', site_bind_still_runs: '這個 AI 的權限剛才變了或已解除,不能再改這個站;但程式還沒停下來,請到對話按停止', site_bind_changed: '跟綁定時不一樣,要重新確認', site_bind_rebind: '不能沿用這段對話。請先解除,再綁定新的一位', site_bind_not_off: '已讓它停下,但解除沒有記下來。請再按一次解除', site_seat_folder: '它的工作資料夾被換過了。請先解除,再綁定新的一位', site_start_args: '啟動方式跟你同意的不一樣,AIB 沒有開。請更新 AIB 再試', site_bind_same: '沒有變更,不用按指紋,直接按「開啟」', site_role_file: '這個角色的內容檔不對,請換一個角色', site_seat_running: '它正在跑。請先到對話按停止', persona: '找不到這個角色,請換一個', persona_archived: '這個角色已經封存,請換一個', site_card_expired: '主機授權到期了。請先加入新的授權', ez2_no_owner_card: '這台電腦沒有這個客戶的主機授權。請先加入', site_stopped: '網站停著。請先恢復網站', site_not_yours: '主機說這個客戶不能管這個站', not_registered: '主機沒有這個站的登記', site_not_on_card: '主機授權裡沒有這個站了', ez2_refused: '主機不同意。請問主機管理員', ez2_unreachable: '連不上主機,不知道有沒有變更', ez2_timeout: '主機沒有回應,不知道有沒有變更', ez2_too_fast: '問得太快,等幾秒再檢查', ez2_no_endpoint: '還沒有主機的連線資料' }, },
+    en: { title: 'AIs managing this site', none: 'None yet. Only an AI you bind can change this site', add: '+ Bind an AI', run: 'Running', off: 'Stopped', open: 'Open', chat: 'View chat', more: 'More', checking: 'Checking access, address and what it can do', started: 'Nothing changed. Started', who: 'Who manages {d}?', dflt: 'Built-in roles', mine: 'Roles I made', noMine: 'You have not made any roles yet', sameHere: 'Already manages this site; you can add another', new1: 'Opens a new chat just for this site. Other chats stay as they are. You can change the role later.', push: 'Pushing code to the site still needs your separate OK.', bind: 'Bind with fingerprint', cancel: 'Cancel', bound: 'Bound and started', role: 'Change role', end: 'Unbind', roleQ: 'Which role for {n}?', roleH: 'The site, what it can do and the chat stay the same.', roleGo: 'Change role', roleOk: 'Changed. The new role is used the next time it opens', endQ: 'Stop {n} managing {d}?', endH: 'It stops now, and pushes waiting for your OK are cancelled. The chat stays. To use it here again, bind again.', endOk: 'Unbound', endHalf: 'Unbound: it can no longer change this site. But it has not stopped yet. Press Stop in its chat', not: '{n} was not opened', was: 'When bound', now: 'Now', again: 'Confirm with fingerprint', later: 'Not now', retry: 'Check again', loading: 'Loading…', reread: 'Read again', hasIt: 'There was no answer just now, but it is bound: see the list', unsure: 'AIB did not answer, so it is not certain that it was bound. Pressing again does not bind a second one', wait: 'Use your fingerprint in the system window', tag: 'Manages {d}', halt: 'AIB stopped it', plus: 'Added', minus: 'Removed', file: 'Its work folder has “{f}”, so AIB does not open it. Move that file away and check again, or unbind and bind a new AI',
       c: { domain: 'The address is different', customer: 'The customer is different', rights: 'What it can do is different', seat: 'This is not the AI you bound', provider: 'The AI brand is different', none: 'The binding record does not match, so it cannot count as your OK' },
-      e: { site_not_bound: 'It was unbound. To use it for this site again, bind again', site_bind_unread: 'The binding record cannot be read. Unbind it, then bind again', site_bind_still_runs: 'Its right just changed or was taken back, so it cannot change this site any more; but its program has not stopped yet. Press Stop in its chat', site_bind_changed: 'It is not as it was when bound. Confirm again', site_bind_rebind: 'This chat cannot be carried over. Unbind it, then bind a new AI', site_bind_not_off: 'It was stopped, but the unbinding was not saved. Press Unbind again', site_seat_folder: 'Its work folder was replaced. Unbind it, then bind a new AI', site_start_args: 'It would not start the way you agreed to, so AIB did not open it. Update AIB and try again', site_bind_same: 'Nothing changed, so no fingerprint is needed. Press Open', site_role_file: 'This role’s file is not right. Choose another role', site_seat_running: 'It is running. Press Stop in its chat first', persona: 'This role was not found. Choose another', persona_archived: 'This role is archived. Choose another', site_card_expired: 'The host access has expired. Add new access first', ez2_no_owner_card: 'This computer has no host access for this customer. Add it first', site_stopped: 'The site is stopped. Bring it back first', site_not_yours: 'The host says this customer may not manage this site', not_registered: 'The host has no record of this site', site_not_on_card: 'This site is no longer in the host access', ez2_refused: 'The host said no. Ask the host administrator', ez2_unreachable: 'The host cannot be reached, so it is not known whether anything changed', ez2_timeout: 'The host did not answer, so it is not known whether anything changed', ez2_too_fast: 'Asked too quickly. Wait a few seconds and check again', ez2_no_endpoint: 'There is no connection data for the host yet' },
-      t: { site_status: 'see site status', site_logs: 'see error logs', site_info: 'see site limits and versions', site_push: 'push code', site_push_undo: 'undo a push', site_cache_flush: 'clear cache', Read: 'read files', Edit: 'edit files', Write: 'write files' } },
-    ja: { title: 'このサイトを管理する AI', none: 'まだありません。登録した AI だけがこのサイトを変更できます', add: '＋ AI を登録', run: '実行中', off: '停止中', open: '開く', chat: '会話を見る', more: 'その他', checking: '確認中:利用権、アドレス、できること', started: '変更なし。開始しました', who: '{d} をだれに任せますか？', dflt: '標準の役割', mine: '自分で作った役割', noMine: '自分で作った役割はまだありません', sameHere: 'すでにこのサイトを管理中です。もう一人追加できます', new1: 'このサイト専用の新しい会話を開きます。ほかの会話はそのままです。役割は後で変えられます。', push: 'サイトへの反映には、別にあなたの許可が必要です。', bind: '指紋で登録', cancel: 'キャンセル', bound: '登録して開始しました', role: '役割を変える', end: '登録を解除', roleQ: '{n} をどの役割にしますか？', roleH: '管理するサイト、できること、会話は変わりません。', roleGo: '役割を変える', roleOk: '変更しました。次に開くときから新しい役割です', endQ: '{n} による {d} の管理をやめますか？', endH: 'すぐに停止し、許可待ちの反映も取り消します。会話は残ります。また任せるときは登録し直してください。', endOk: '解除しました', endHalf: '解除したので、このサイトはもう変更できません。ただしプログラムがまだ止まっていません。会話で停止を押してください', not: '{n} は開いていません', was: '登録時', now: '現在', again: '指紋で確認し直す', later: '今は開かない', retry: 'もう一度確認', loading: '読み込み中…', reread: 'もう一度読む', hasIt: '返事はありませんでしたが、登録できています。一覧にあります', unsure: 'AIB から返事がなく、登録できたか分かりません。もう一度押しても二人にはなりません', wait: 'システムの画面で指紋を使ってください', tag: '{d} を管理', halt: 'AIB が停止しました', plus: '追加', minus: '削除', other: 'その他のツール', file: '作業フォルダーに「{f}」があるため、AIB は開きません。このファイルを移してから確認し直すか、解除して新しい AI を登録してください',
+      e: { site_not_bound: 'It was unbound. To use it for this site again, bind again', site_bind_unread: 'The binding record cannot be read. Unbind it, then bind again', site_bind_still_runs: 'Its right just changed or was taken back, so it cannot change this site any more; but its program has not stopped yet. Press Stop in its chat', site_bind_changed: 'It is not as it was when bound. Confirm again', site_bind_rebind: 'This chat cannot be carried over. Unbind it, then bind a new AI', site_bind_not_off: 'It was stopped, but the unbinding was not saved. Press Unbind again', site_seat_folder: 'Its work folder was replaced. Unbind it, then bind a new AI', site_start_args: 'It would not start the way you agreed to, so AIB did not open it. Update AIB and try again', site_bind_same: 'Nothing changed, so no fingerprint is needed. Press Open', site_role_file: 'This role’s file is not right. Choose another role', site_seat_running: 'It is running. Press Stop in its chat first', persona: 'This role was not found. Choose another', persona_archived: 'This role is archived. Choose another', site_card_expired: 'The host access has expired. Add new access first', ez2_no_owner_card: 'This computer has no host access for this customer. Add it first', site_stopped: 'The site is stopped. Bring it back first', site_not_yours: 'The host says this customer may not manage this site', not_registered: 'The host has no record of this site', site_not_on_card: 'This site is no longer in the host access', ez2_refused: 'The host said no. Ask the host administrator', ez2_unreachable: 'The host cannot be reached, so it is not known whether anything changed', ez2_timeout: 'The host did not answer, so it is not known whether anything changed', ez2_too_fast: 'Asked too quickly. Wait a few seconds and check again', ez2_no_endpoint: 'There is no connection data for the host yet' }, },
+    ja: { title: 'このサイトを管理する AI', none: 'まだありません。登録した AI だけがこのサイトを変更できます', add: '＋ AI を登録', run: '実行中', off: '停止中', open: '開く', chat: '会話を見る', more: 'その他', checking: '確認中:利用権、アドレス、できること', started: '変更なし。開始しました', who: '{d} をだれに任せますか？', dflt: '標準の役割', mine: '自分で作った役割', noMine: '自分で作った役割はまだありません', sameHere: 'すでにこのサイトを管理中です。もう一人追加できます', new1: 'このサイト専用の新しい会話を開きます。ほかの会話はそのままです。役割は後で変えられます。', push: 'サイトへの反映には、別にあなたの許可が必要です。', bind: '指紋で登録', cancel: 'キャンセル', bound: '登録して開始しました', role: '役割を変える', end: '登録を解除', roleQ: '{n} をどの役割にしますか？', roleH: '管理するサイト、できること、会話は変わりません。', roleGo: '役割を変える', roleOk: '変更しました。次に開くときから新しい役割です', endQ: '{n} による {d} の管理をやめますか？', endH: 'すぐに停止し、許可待ちの反映も取り消します。会話は残ります。また任せるときは登録し直してください。', endOk: '解除しました', endHalf: '解除したので、このサイトはもう変更できません。ただしプログラムがまだ止まっていません。会話で停止を押してください', not: '{n} は開いていません', was: '登録時', now: '現在', again: '指紋で確認し直す', later: '今は開かない', retry: 'もう一度確認', loading: '読み込み中…', reread: 'もう一度読む', hasIt: '返事はありませんでしたが、登録できています。一覧にあります', unsure: 'AIB から返事がなく、登録できたか分かりません。もう一度押しても二人にはなりません', wait: 'システムの画面で指紋を使ってください', tag: '{d} を管理', halt: 'AIB が停止しました', plus: '追加', minus: '削除', file: '作業フォルダーに「{f}」があるため、AIB は開きません。このファイルを移してから確認し直すか、解除して新しい AI を登録してください',
       c: { domain: 'アドレスが違います', customer: 'お客様が違います', rights: 'できることが違います', seat: '登録した AI ではありません', provider: 'AI のブランドが違います', none: '登録の記録が合わないため、あなたの許可として扱えません' },
-      e: { site_not_bound: '登録は解除されています。また任せるときは登録し直してください', site_bind_unread: '登録の記録を読めません。解除してから登録し直してください', site_bind_still_runs: 'この AI の権限が変わったか解除されたため、このサイトはもう変更できません。ただしプログラムはまだ止まっていません。会話で停止を押してください', site_bind_changed: '登録時と違います。確認し直してください', site_bind_rebind: 'この会話は引き継げません。解除してから新しい AI を登録してください', site_bind_not_off: '停止しましたが、解除を保存できませんでした。もう一度解除を押してください', site_seat_folder: '作業フォルダーが入れ替わっています。解除してから新しい AI を登録してください', site_start_args: '許可した開始方法と違うため、AIB は開きませんでした。AIB を更新してもう一度試してください', site_bind_same: '変更はありません。指紋は不要です。「開く」を押してください', site_role_file: 'この役割のファイルが正しくありません。別の役割を選んでください', site_seat_running: '実行中です。先に会話で停止を押してください', persona: 'この役割が見つかりません。別の役割を選んでください', persona_archived: 'この役割はアーカイブ済みです。別の役割を選んでください', site_card_expired: 'ホストの利用権が期限切れです。先に新しい利用権を追加してください', ez2_no_owner_card: 'このパソコンにはこのお客様の利用権がありません。先に追加してください', site_stopped: 'サイトは停止中です。先に再開してください', site_not_yours: 'このお客様はこのサイトを管理できないとホストが答えました', not_registered: 'ホストにこのサイトの登録がありません', site_not_on_card: '利用権にこのサイトがもうありません', ez2_refused: 'ホストが許可しませんでした。ホスト管理者に聞いてください', ez2_unreachable: 'ホストに接続できず、変更の有無が分かりません', ez2_timeout: 'ホストから返事がなく、変更の有無が分かりません', ez2_too_fast: '確認が速すぎます。数秒待ってからもう一度', ez2_no_endpoint: 'ホストの接続情報がまだありません' },
-      t: { site_status: 'サイトの状態を見る', site_logs: 'エラー記録を見る', site_info: 'サイトの割り当てとバージョンを見る', site_push: '反映する', site_push_undo: '反映を元に戻す', site_cache_flush: 'キャッシュを消す', Read: 'ファイルを読む', Edit: 'ファイルを直す', Write: 'ファイルを書く' } },
-    ko: { title: '이 사이트를 관리하는 AI', none: '아직 없습니다. 연결한 AI만 이 사이트를 고칠 수 있습니다', add: '+ AI 연결', run: '실행 중', off: '멈춤', open: '열기', chat: '대화 보기', more: '더 보기', checking: '확인 중: 이용 권한, 주소, 할 수 있는 일', started: '바뀐 것이 없어 시작했습니다', who: '{d}을(를) 누구에게 맡길까요?', dflt: '기본 역할', mine: '내가 만든 역할', noMine: '아직 직접 만든 역할이 없습니다', sameHere: '이미 이 사이트를 관리합니다. 한 명 더 추가할 수 있습니다', new1: '이 사이트만 맡는 새 대화를 엽니다. 다른 대화는 그대로입니다. 역할은 나중에 바꿀 수 있습니다.', push: '사이트에 올리려면 따로 허락해야 합니다.', bind: '지문으로 연결', cancel: '취소', bound: '연결하고 시작했습니다', role: '역할 바꾸기', end: '연결 해제', roleQ: '{n}을(를) 어떤 역할로 바꿀까요?', roleH: '관리하는 사이트, 할 수 있는 일, 대화는 그대로입니다.', roleGo: '역할 바꾸기', roleOk: '바꿨습니다. 다음에 열 때부터 새 역할을 씁니다', endQ: '{n}이(가) {d} 관리를 그만두게 할까요?', endH: '바로 멈추고, 허락을 기다리는 올리기도 취소합니다. 대화는 남습니다. 다시 맡기려면 새로 연결하세요.', endOk: '해제했습니다', endHalf: '해제해서 이 사이트를 더는 고칠 수 없습니다. 다만 프로그램이 아직 멈추지 않았습니다. 대화에서 중지를 누르세요', not: '{n}을(를) 열지 않았습니다', was: '연결할 때', now: '지금', again: '지문으로 다시 확인', later: '지금은 열지 않기', retry: '다시 확인', loading: '읽는 중…', reread: '다시 읽기', hasIt: '방금 답은 없었지만 연결되었습니다. 목록에 있습니다', unsure: 'AIB가 답하지 않아 연결되었는지 확실하지 않습니다. 다시 눌러도 한 명 더 연결되지 않습니다', wait: '시스템 창에서 지문을 쓰세요', tag: '{d} 관리', halt: 'AIB가 멈췄습니다', plus: '추가', minus: '빠짐', other: '다른 도구', file: '작업 폴더에 “{f}” 파일이 있어 AIB가 열지 않습니다. 이 파일을 옮긴 뒤 다시 확인하거나, 해제하고 새 AI를 연결하세요',
+      e: { site_not_bound: '登録は解除されています。また任せるときは登録し直してください', site_bind_unread: '登録の記録を読めません。解除してから登録し直してください', site_bind_still_runs: 'この AI の権限が変わったか解除されたため、このサイトはもう変更できません。ただしプログラムはまだ止まっていません。会話で停止を押してください', site_bind_changed: '登録時と違います。確認し直してください', site_bind_rebind: 'この会話は引き継げません。解除してから新しい AI を登録してください', site_bind_not_off: '停止しましたが、解除を保存できませんでした。もう一度解除を押してください', site_seat_folder: '作業フォルダーが入れ替わっています。解除してから新しい AI を登録してください', site_start_args: '許可した開始方法と違うため、AIB は開きませんでした。AIB を更新してもう一度試してください', site_bind_same: '変更はありません。指紋は不要です。「開く」を押してください', site_role_file: 'この役割のファイルが正しくありません。別の役割を選んでください', site_seat_running: '実行中です。先に会話で停止を押してください', persona: 'この役割が見つかりません。別の役割を選んでください', persona_archived: 'この役割はアーカイブ済みです。別の役割を選んでください', site_card_expired: 'ホストの利用権が期限切れです。先に新しい利用権を追加してください', ez2_no_owner_card: 'このパソコンにはこのお客様の利用権がありません。先に追加してください', site_stopped: 'サイトは停止中です。先に再開してください', site_not_yours: 'このお客様はこのサイトを管理できないとホストが答えました', not_registered: 'ホストにこのサイトの登録がありません', site_not_on_card: '利用権にこのサイトがもうありません', ez2_refused: 'ホストが許可しませんでした。ホスト管理者に聞いてください', ez2_unreachable: 'ホストに接続できず、変更の有無が分かりません', ez2_timeout: 'ホストから返事がなく、変更の有無が分かりません', ez2_too_fast: '確認が速すぎます。数秒待ってからもう一度', ez2_no_endpoint: 'ホストの接続情報がまだありません' }, },
+    ko: { title: '이 사이트를 관리하는 AI', none: '아직 없습니다. 연결한 AI만 이 사이트를 고칠 수 있습니다', add: '+ AI 연결', run: '실행 중', off: '멈춤', open: '열기', chat: '대화 보기', more: '더 보기', checking: '확인 중: 이용 권한, 주소, 할 수 있는 일', started: '바뀐 것이 없어 시작했습니다', who: '{d}을(를) 누구에게 맡길까요?', dflt: '기본 역할', mine: '내가 만든 역할', noMine: '아직 직접 만든 역할이 없습니다', sameHere: '이미 이 사이트를 관리합니다. 한 명 더 추가할 수 있습니다', new1: '이 사이트만 맡는 새 대화를 엽니다. 다른 대화는 그대로입니다. 역할은 나중에 바꿀 수 있습니다.', push: '사이트에 올리려면 따로 허락해야 합니다.', bind: '지문으로 연결', cancel: '취소', bound: '연결하고 시작했습니다', role: '역할 바꾸기', end: '연결 해제', roleQ: '{n}을(를) 어떤 역할로 바꿀까요?', roleH: '관리하는 사이트, 할 수 있는 일, 대화는 그대로입니다.', roleGo: '역할 바꾸기', roleOk: '바꿨습니다. 다음에 열 때부터 새 역할을 씁니다', endQ: '{n}이(가) {d} 관리를 그만두게 할까요?', endH: '바로 멈추고, 허락을 기다리는 올리기도 취소합니다. 대화는 남습니다. 다시 맡기려면 새로 연결하세요.', endOk: '해제했습니다', endHalf: '해제해서 이 사이트를 더는 고칠 수 없습니다. 다만 프로그램이 아직 멈추지 않았습니다. 대화에서 중지를 누르세요', not: '{n}을(를) 열지 않았습니다', was: '연결할 때', now: '지금', again: '지문으로 다시 확인', later: '지금은 열지 않기', retry: '다시 확인', loading: '읽는 중…', reread: '다시 읽기', hasIt: '방금 답은 없었지만 연결되었습니다. 목록에 있습니다', unsure: 'AIB가 답하지 않아 연결되었는지 확실하지 않습니다. 다시 눌러도 한 명 더 연결되지 않습니다', wait: '시스템 창에서 지문을 쓰세요', tag: '{d} 관리', halt: 'AIB가 멈췄습니다', plus: '추가', minus: '빠짐', file: '작업 폴더에 “{f}” 파일이 있어 AIB가 열지 않습니다. 이 파일을 옮긴 뒤 다시 확인하거나, 해제하고 새 AI를 연결하세요',
       c: { domain: '주소가 다릅니다', customer: '고객이 다릅니다', rights: '할 수 있는 일이 다릅니다', seat: '연결한 그 AI가 아닙니다', provider: 'AI 브랜드가 다릅니다', none: '연결 기록이 맞지 않아 허락한 것으로 볼 수 없습니다' },
-      e: { site_not_bound: '연결이 해제되었습니다. 다시 맡기려면 새로 연결하세요', site_bind_unread: '연결 기록을 읽을 수 없습니다. 해제한 뒤 다시 연결하세요', site_bind_still_runs: '이 AI의 권한이 방금 바뀌었거나 해제되어 더 이상 이 사이트를 바꿀 수 없습니다. 하지만 프로그램이 아직 멈추지 않았습니다. 대화에서 중지를 누르세요', site_bind_changed: '연결할 때와 다릅니다. 다시 확인하세요', site_bind_rebind: '이 대화는 이어서 쓸 수 없습니다. 해제한 뒤 새 AI를 연결하세요', site_bind_not_off: '멈췄지만 해제가 저장되지 않았습니다. 해제를 다시 누르세요', site_seat_folder: '작업 폴더가 바뀌었습니다. 해제한 뒤 새 AI를 연결하세요', site_start_args: '허락한 시작 방식과 달라 AIB가 열지 않았습니다. AIB를 업데이트하고 다시 해 보세요', site_bind_same: '바뀐 것이 없어 지문이 필요 없습니다. 열기를 누르세요', site_role_file: '이 역할의 파일이 올바르지 않습니다. 다른 역할을 고르세요', site_seat_running: '실행 중입니다. 먼저 대화에서 중지를 누르세요', persona: '이 역할을 찾을 수 없습니다. 다른 역할을 고르세요', persona_archived: '보관된 역할입니다. 다른 역할을 고르세요', site_card_expired: '호스트 이용 권한이 끝났습니다. 먼저 새 권한을 추가하세요', ez2_no_owner_card: '이 컴퓨터에 이 고객의 호스트 권한이 없습니다. 먼저 추가하세요', site_stopped: '사이트가 멈춰 있습니다. 먼저 다시 켜세요', site_not_yours: '이 고객은 이 사이트를 관리할 수 없다고 호스트가 답했습니다', not_registered: '호스트에 이 사이트 등록이 없습니다', site_not_on_card: '호스트 권한에 이 사이트가 더는 없습니다', ez2_refused: '호스트가 허락하지 않았습니다. 호스트 관리자에게 물어보세요', ez2_unreachable: '호스트에 연결할 수 없어 바뀌었는지 알 수 없습니다', ez2_timeout: '호스트가 답하지 않아 바뀌었는지 알 수 없습니다', ez2_too_fast: '너무 빨리 물었습니다. 몇 초 뒤 다시 확인하세요', ez2_no_endpoint: '아직 호스트 연결 정보가 없습니다' },
-      t: { site_status: '사이트 상태 보기', site_logs: '오류 기록 보기', site_info: '사이트 할당량과 버전 보기', site_push: '코드 올리기', site_push_undo: '올리기 되돌리기', site_cache_flush: '캐시 비우기', Read: '파일 읽기', Edit: '파일 고치기', Write: '파일 쓰기' } },
+      e: { site_not_bound: '연결이 해제되었습니다. 다시 맡기려면 새로 연결하세요', site_bind_unread: '연결 기록을 읽을 수 없습니다. 해제한 뒤 다시 연결하세요', site_bind_still_runs: '이 AI의 권한이 방금 바뀌었거나 해제되어 더 이상 이 사이트를 바꿀 수 없습니다. 하지만 프로그램이 아직 멈추지 않았습니다. 대화에서 중지를 누르세요', site_bind_changed: '연결할 때와 다릅니다. 다시 확인하세요', site_bind_rebind: '이 대화는 이어서 쓸 수 없습니다. 해제한 뒤 새 AI를 연결하세요', site_bind_not_off: '멈췄지만 해제가 저장되지 않았습니다. 해제를 다시 누르세요', site_seat_folder: '작업 폴더가 바뀌었습니다. 해제한 뒤 새 AI를 연결하세요', site_start_args: '허락한 시작 방식과 달라 AIB가 열지 않았습니다. AIB를 업데이트하고 다시 해 보세요', site_bind_same: '바뀐 것이 없어 지문이 필요 없습니다. 열기를 누르세요', site_role_file: '이 역할의 파일이 올바르지 않습니다. 다른 역할을 고르세요', site_seat_running: '실행 중입니다. 먼저 대화에서 중지를 누르세요', persona: '이 역할을 찾을 수 없습니다. 다른 역할을 고르세요', persona_archived: '보관된 역할입니다. 다른 역할을 고르세요', site_card_expired: '호스트 이용 권한이 끝났습니다. 먼저 새 권한을 추가하세요', ez2_no_owner_card: '이 컴퓨터에 이 고객의 호스트 권한이 없습니다. 먼저 추가하세요', site_stopped: '사이트가 멈춰 있습니다. 먼저 다시 켜세요', site_not_yours: '이 고객은 이 사이트를 관리할 수 없다고 호스트가 답했습니다', not_registered: '호스트에 이 사이트 등록이 없습니다', site_not_on_card: '호스트 권한에 이 사이트가 더는 없습니다', ez2_refused: '호스트가 허락하지 않았습니다. 호스트 관리자에게 물어보세요', ez2_unreachable: '호스트에 연결할 수 없어 바뀌었는지 알 수 없습니다', ez2_timeout: '호스트가 답하지 않아 바뀌었는지 알 수 없습니다', ez2_too_fast: '너무 빨리 물었습니다. 몇 초 뒤 다시 확인하세요', ez2_no_endpoint: '아직 호스트 연결 정보가 없습니다' }, },
   };
   const bndOf = (k, c) => String((typeof fpSay === 'function' ? fpSay : (t) => t)(((T) => (c === undefined ? T[k] : Object.prototype.hasOwnProperty.call(T[k], c) ? T[k][c] : ''))(BND_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || BND_W['zh-TW'])));
   const bndW = (k, v) => bndOf(k).replace(/\{([ndf])\}/g, (_, x) => String((v || {})[x] || ''));
@@ -13917,7 +13998,7 @@
   }
   // 變了什麼:一項一行,原本和現在都寫。工具換成人話,認不得的寫「其他工具」
   function bndDiff(C) {
-    const tool = (l) => [...new Set((Array.isArray(l) ? l : []).map((t) => bndOf('t', String(t).replace(/^mcp__aibd__/, '')) || bndW('other')))].join('、');
+    const tool = (l) => [...new Set((Array.isArray(l) ? l : []).map((t) => toolVerb(String(t))))].join('、'); // 工具的字跟席窗同一張表(TOOL_W)
     const rows = (Array.isArray(C.changes) ? C.changes : []).filter((c) => c && bndOf('c', c.what)), T = C.tools || {};
     if (!rows.length) return `<div class="bndc">${esc(bndOf('c', 'none'))}</div>`;
     return rows.map((c) => `<div class="bndc">${esc(bndOf('c', c.what))}${c.what === 'rights' ? ['plus:added', 'minus:gone'].map((k) => k.split(':')).filter(([, f]) => tool(T[f])).map(([w, f]) => `<small>${esc(bndW(w))}:${esc(tool(T[f]))}</small>`).join('') : c.what === 'seat' ? '' : `<small>${esc(bndW('was'))}:${esc(c.was)}</small><small class="bndnow">${esc(bndW('now'))}:${esc(c.now)}</small>`}</div>`).join('');
