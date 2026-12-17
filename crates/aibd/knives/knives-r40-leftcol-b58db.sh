@@ -36,11 +36,11 @@ k r40/r40-i18n.js "    ['已封存:{x}(在 AI 頁找得回來)', [" "    ['已�
 # LC13 按了「關閉」左欄沒有馬上寫「停止中…」(aeb5c N4;r45_stop_left_seat)
 k r40/r40-seat.js "    mark('ing');" "    void 0;"
 # LC14 AIB 回那一段結束了也不寫「已停止」(r45_stop_left_seat)
-k r40/r40-seat.js "{ mark('ed'); try" "{ mark('ing'); try"
+k r40/r40-seat.js "{ mark(rec); try" "{ mark('ing'); try"
 # LC15 沒關成還留著「停止中…」(r45_stop_left_seat)
 k r40/r40-seat.js "      mark('');" "      void 0;"
 # LC16 讀到 sessions 最新那一段結束了,左欄不寫「已停止」(r45_stop_left_data)
-k r40/r40-data.js "(k === 'ed' || o.stop === 'ed')" "(o.stop === 'ed')"
+k r40/r40-data.js "{ o.stop = k || undefined; ch = true; }" "{ o.stop = k ? o.stop : undefined; ch = true; }"
 # LC17 再啟動以後左欄還寫「已停止」(r45_stop_left_data)
 k r40/r40-data.js "if (was.stop) { was.stop = undefined; draw(); }" "if (was.stop) { draw(); }"
 # LC18 「停止中…」沒有四語(r45_stop_left_lang)
@@ -51,6 +51,14 @@ k ws.js "{ try { parent.postMessage({ r40sess: 1 }, location.origin); }" "{ try 
 k r40/r40-data.js "e.source === CW.f.contentWindow) sessRead();" "e.source === CW.f.contentWindow) void 0;"
 # LC21 讀著的時候又來一筆就漏掉(r45_stop_left_coalesce)
 k r40/r40-data.js "if (again) sessRead(); });" "if (again) void 0; });"
+# LC22 結束了不看 holds_slot(還佔著位子也寫已停止;9ad07 12-17 N4;r45_stop_left_data)
+k r40/r40-data.js "typeof x.holds_slot === 'boolean' ? (x.holds_slot ? 'dirty' : 'ed') :" "false ? 'ed' :"
+# LC23 舊後端沒帶 holds_slot 時 stop_unconfirmed 也寫已停止(r45_stop_left_data)
+k r40/r40-data.js "x.state === 'stop_unconfirmed' ? 'dirty' : 'ed');" "'ed');"
+# LC24 「還沒停乾淨」沒有四語(r45_stop_left_lang)
+k r40/r40-i18n.js "'還沒停乾淨': ['Not fully stopped'," "'還沒停乾淨': ['Not stopped',"
+# LC25 淺色的還沒停乾淨字對底不夠(r45_stop_left_warn_themes)
+k r40/r40-extra.css ':root[data-theme=light] [data-st][data-r="warn"]{--k:#9a5b00;--c:#9a5b00;color:#9a5b00}' ':root[data-theme=light] [data-st][data-r="warn"]{--k:#f0a04a;--c:#f0a04a;color:#f0a04a}'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-leftcol-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-leftcol-b58db: 全咬"

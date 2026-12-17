@@ -97,7 +97,9 @@ js = once(js, "A:(real?D.people:NEWP).map(", "A:(D.people.length?D.people:NEWP.f
 js = once(js, "sst=o=>{if(o.st!=='ok')return['load','開啟中…'];", "sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];if(o.st!=='ok')return['load','開啟中…'];", 'S16b');
 // S16n(aeb5c N4,9ad07 12-17:新停一席左欄 18 秒沒變、要重整才看到):r40-seat.js 按了「關閉」就把那一位寫 o.stop='ing',
 //  左欄馬上寫「停止中…」;AIB 回來那一段結束了(ended_at)寫 'ed' =「已停止」;再啟動 / 又在跑了就拿掉(r40-data.js R40_STOP / R40_SESS / R40_LIVE)
-js = once(js, "if(o.st!=='ok')return['load','開啟中…'];", "if(o.st!=='ok')return['load','開啟中…'];if(o.stop==='ing')return['load','停止中…'];if(o.stop==='ed')return['idle','已停止'];", 'S16n');
+js = once(js, "if(o.st!=='ok')return['load','開啟中…'];", "if(o.st!=='ok')return['load','開啟中…'];if(o.stop==='ing')return['load','停止中…'];if(o.stop==='ed')return['idle','已停止'];if(o.stop==='dirty')return['warn','還沒停乾淨'];", 'S16n');
+// S16n2(9ad07 12-17:結束了但 holds_slot 還佔著 = 還沒停乾淨;滑過說怎麼辦):左欄那顆點 / 那行字掛 title(r40-i18n 會翻 title;記在 __ti,字一樣不重寫)
+js = once(js, "if(e.tagName==='SMALL'&&e.textContent!==t)e.textContent=t;", "if(e.tagName==='SMALL'&&e.textContent!==t)e.textContent=t;const ti=o.stop==='dirty'?'有程序還在跑,可以到它的設定窗按「再停一次」':'';if(e.__ti!==ti){e.__ti=ti;if(ti)e.title=ti;else e.removeAttribute('title')}", 'S16n2');
 // S17(9ad07 12-15):真資料下不放假字、不放假指紋
 //  a 對話框的開場白是 r40b 假對話用的(「…(預覽的假回覆)」),產品沒有人讀它 ⇒ 整段拿掉
 //  b 權限切換的「按指紋(模擬)」會假裝改了權限 ⇒ 換成「還沒接上」(perm.switch),不接 data-pmok
