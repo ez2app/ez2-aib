@@ -54,6 +54,8 @@ pub const VIEW_IMAGE_MAX: u64 = 4 * 1024 * 1024;
 /// A text `artifact_view` shows at most: bytes and lines.
 pub const VIEW_TEXT_MAX: u64 = 256 * 1024;
 pub const VIEW_LINES: usize = 200;
+/// A picture's first bytes read for its width and height.
+pub const SIZE_HEAD: u64 = 256 * 1024;
 /// A text card's first lines.
 pub const HEAD_LINES: usize = 6;
 /// A list's items at most, and when not said.
@@ -181,11 +183,6 @@ pub fn path_of(tok: &str, home: Option<&Path>) -> Option<PathBuf> {
     (plain && p.file_name().is_some() && !tok.contains('\0')).then_some(p)
 }
 
-/// `p` is inside `root` (by parts, nothing resolved).
-fn under(p: &Path, root: &Path) -> bool {
-    p != root && p.starts_with(root)
-}
-
 fn ext_of(p: &Path) -> String {
     p.extension()
         .and_then(|e| e.to_str())
@@ -249,7 +246,10 @@ fn card(
 ) -> Value {
     let name = name_of(path);
     let ext = ext_of(path);
-    let in_scope = places.pending.as_deref().is_some_and(|r| under(path, r));
+    let in_scope = places
+        .pending
+        .as_deref()
+        .is_some_and(|r| crate::fs_plain::plain_under(r, path));
     let shown = if as_written.is_empty() {
         shown(path, places.home.as_deref())
     } else {
@@ -269,14 +269,13 @@ fn card(
         }
     };
     if IMAGE.contains(&ext.as_str()) && !missing {
-        let read = crate::fs_plain::read(path, READ_MAX).ok();
-        let sha = known_sha
-            .map(str::to_owned)
-            .or_else(|| read.as_deref().map(crate::media::sha_hex));
-        let (w, h) = read
-            .as_deref()
-            .and_then(crate::media::size_of)
+        // its size from its first bytes only, its sha the row's (afb95 REVIEW-r45 L1): a list
+        // or a reply's cards never read whole pictures
+        let (w, h) = crate::fs_plain::read_head(path, SIZE_HEAD)
+            .ok()
+            .and_then(|(b, _)| crate::media::size_of(&b))
             .map_or((None, None), |(w, h)| (Some(w), Some(h)));
+        let sha = known_sha.map(str::to_owned);
         return json!({"kind": "image", "sha": sha, "name": name, "w": w, "h": h,
             "bytes": bytes, "in_scope": true, "posted_by": posted_by, "from": from});
     }
@@ -297,7 +296,11 @@ fn checked(tok: &str, places: &Places) -> Result<(PathBuf, String, u64), &'stati
     if !ALLOWED.contains(&ext_of(&p).as_str()) {
         return Err("kind_not_allowed");
     }
-    if !places.pending.as_deref().is_some_and(|r| under(&p, r)) {
+    if !places
+        .pending
+        .as_deref()
+        .is_some_and(|r| crate::fs_plain::plain_under(r, &p))
+    {
         return Err("out_of_scope");
     }
     match there(&p) {
@@ -534,7 +537,12 @@ pub fn view(places: &Places, body: &Value) -> Result<Value, Refused> {
             .find(|r| r.id == id)
             .ok_or(Refused(404, "not_found", "no such artifact"))?;
     let p = path_of(&r.path, places.home.as_deref())
-        .filter(|p| places.pending.as_deref().is_some_and(|root| under(p, root)))
+        .filter(|p| {
+            places
+                .pending
+                .as_deref()
+                .is_some_and(|root| crate::fs_plain::plain_under(root, p))
+        })
         .ok_or(Refused(
             403,
             "out_of_scope",
@@ -582,13 +590,16 @@ pub fn file_view(places: &Places, body: &Value) -> Result<Value, Refused> {
         .get("path")
         .and_then(Value::as_str)
         .ok_or(bad("path is text"))?;
-    let p = path_of(tok, places.home.as_deref())
-        .filter(|p| places.pending.as_deref().is_some_and(|root| under(p, root)))
-        .ok_or(Refused(
-            403,
-            "out_of_scope",
-            "not in the shared pending folder",
-        ))?;
+    let out = Refused(403, "out_of_scope", "not in the shared pending folder");
+    let p = path_of(tok, places.home.as_deref()).ok_or(out.clone())?;
+    // a reply's path: inside pending with no link at any level (afb95 REVIEW-r45 M1)
+    let inside = places
+        .pending
+        .as_deref()
+        .is_some_and(|root| crate::fs_plain::plain_under(root, &p));
+    if !inside {
+        return Err(out);
+    }
     if !ALLOWED.contains(&ext_of(&p).as_str()) {
         return Err(Refused(403, "kind_not_allowed", "not a kind shown here"));
     }
@@ -731,6 +742,49 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fv["refused"], "not_plain", "reason: link_followed {fv}");
+    }
+
+    /// afb95 REVIEW-r45 M1: a folder in pending that is a link elsewhere: a post through it is
+    /// refused and no row is kept; file_view and file_cards do not read through it.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_link_in_pending_is_not_inside() {
+        let t = places();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::fs::write(elsewhere.path().join("notes.md"), "outside words").unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), pending(&t).join("x")).unwrap();
+        let path = "~/.ez2-aib/pending/x/notes.md";
+        let (v, ev) = post(
+            &t.places,
+            "seat_a",
+            &json!({"type": POST, "paths": [path]}),
+            &L,
+        )
+        .unwrap();
+        assert_eq!(
+            v["cards"][0]["card"]["refused"], "out_of_scope",
+            "reason: folder_link_taken {v}"
+        );
+        assert!(ev.is_none(), "reason: folder_link_taken");
+        assert!(
+            load(&t.places.data).unwrap().items.is_empty(),
+            "reason: folder_link_taken"
+        );
+        let fv = file_view(
+            &t.places,
+            &json!({"type": FILE_VIEW, "seat": "seat_a", "path": path}),
+        );
+        assert_eq!(fv.unwrap_err().0, 403, "reason: folder_link_read");
+        let c = file_cards(
+            &t.places,
+            &json!({"type": CARDS, "seat": "seat_a", "paths": [path]}),
+        )
+        .unwrap();
+        assert_eq!(c["cards"][0]["in_scope"], false, "reason: folder_link_read");
+        assert!(
+            !c.to_string().contains("outside words"),
+            "reason: folder_link_read"
+        );
     }
 
     /// art_seat_is_the_tokens: a `seat` key is refused; the row's seat is the poster's.

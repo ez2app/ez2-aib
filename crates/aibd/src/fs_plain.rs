@@ -71,6 +71,34 @@ pub fn read_head(p: &Path, max: u64) -> Result<(Vec<u8>, bool), Plain> {
     Ok((bytes, more))
 }
 
+/// `p` is inside `root` by parts, and `root` and every folder between it and `p` is a plain
+/// folder: no link at any level (a Windows junction is a link to std's `is_symlink`), afb95
+/// REVIEW-r45-designput-artifact M1: O_NOFOLLOW guards only the last part. `p` itself is not
+/// looked at here (its own read does that).
+pub fn plain_under(root: &Path, p: &Path) -> bool {
+    let Ok(rest) = p.strip_prefix(root) else {
+        return false;
+    };
+    let parts: Vec<std::path::Component> = rest.components().collect();
+    let Some((last, folders)) = parts.split_last() else {
+        return false;
+    };
+    if !matches!(last, std::path::Component::Normal(_)) || !is_plain_dir(root) {
+        return false;
+    }
+    let mut at = root.to_path_buf();
+    for c in folders {
+        let std::path::Component::Normal(n) = c else {
+            return false;
+        };
+        at.push(n);
+        if !is_plain_dir(&at) {
+            return false;
+        }
+    }
+    true
+}
+
 /// A folder itself, not a link to one.
 pub fn is_plain_dir(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_dir())
@@ -184,6 +212,33 @@ mod tests {
             assert!(
                 !elsewhere.path().join("design").exists(),
                 "reason: made_through_a_link"
+            );
+        }
+    }
+
+    /// Inside by parts with every folder between plain: a folder that is a link one level
+    /// down, a `..` part, the root itself or a path elsewhere is not inside.
+    #[test]
+    fn under_a_root_means_no_link_at_any_level() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("pending");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        assert!(plain_under(&root, &root.join("a.md")));
+        assert!(plain_under(&root, &root.join("sub").join("a.md")));
+        assert!(!plain_under(&root, &root), "reason: root_inside");
+        assert!(!plain_under(&root, &t.path().join("a.md")));
+        assert!(
+            !plain_under(&root, &root.join("..").join("a.md")),
+            "reason: dotdot_inside"
+        );
+        assert!(!plain_under(&root, &root.join("none").join("a.md")));
+        #[cfg(unix)]
+        {
+            let elsewhere = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(elsewhere.path(), root.join("x")).unwrap();
+            assert!(
+                !plain_under(&root, &root.join("x").join("notes.md")),
+                "reason: link_folder_inside"
             );
         }
     }

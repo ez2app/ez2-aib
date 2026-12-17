@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# FP1–FP7 (18992 12-17; DESIGN-artifact-post-aibd r2, afb95 r44-integration N1): the shared
+# FP1–FP8 (18992 12-17; DESIGN-artifact-post-aibd r2, afb95 r44-integration N1): the shared
 # fs_plain reads a plain file only, at most max bytes; makes a folder under a plain folder with no
 # link at any level; writes a new file never over another, owner only. Each, broken, turns its own
 # test red and still builds under -D warnings. Run from the repo root.
@@ -23,4 +23,6 @@ fp '    if !is_plain_dir(&d) {' '    if !is_plain_dir(&d) && d.as_os_str().is_em
 fp '    o.write(true).create_new(true);' '    o.write(true).create(true).truncate(true);' a_new_file_is_never_written_over_one
 # FP7 a new file is readable by others (reason: not_owner_only)
 fp '        o.mode(0o600).custom_flags(nix::libc::O_NOFOLLOW);' '        o.mode(0o644).custom_flags(nix::libc::O_NOFOLLOW);' a_new_file_is_never_written_over_one
+# FP8 afb95 REVIEW-r45 M1: a folder that is a link one level down counts as inside (reason: link_folder_inside)
+fp '        if !is_plain_dir(&at) {' '        if !is_plain_dir(&at) && at.as_os_str().is_empty() {' under_a_root_means_no_link_at_any_level
 echo "knives-fs-plain: 全咬"
