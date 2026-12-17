@@ -688,7 +688,7 @@ k ws.js "k[0] + k[1]) - hit) : k[0]" "k[0] + k[1])) : k[0]"
 # CK341 認不得的付費方式(含還沒接的 AIB 算力)也猜一個圖示(turn_usage_codex_total、turn_usage_bill_icon)
 k ws.js "TU_BILL[A.method] : '';" "TU_BILL[A.method] : '🔮';"
 # CK342 滑過少了 ✨ / ⚡ 是什麼那一行(turn_usage_not_on_last_card)
-k ws.js " + what;" ";"
+k ws.js "cost && !cx ? cost : '', what].filter(Boolean)" "cost && !cx ? cost : ''].filter(Boolean)"
 # CK343 請求檔讀不到又說「會被退回,不會跳指紋視窗」(afb95 N8:可能只是還沒寫完,runner 晚點讀得到仍會跳窗;r40_consent_unreadable_grey)
 k r40/r40-consent.js "unreadable: '讀不到這個請求;如果跳出指紋視窗,先按取消。'," "unreadable: '讀不到這個請求檔,會被退回,不會跳指紋視窗。',"
 # CK344 欄頭「…就在指紋視窗按取消」沒有簽核單也寫(aeb5c L1;r40_consent_hint_only_with_sheet)
