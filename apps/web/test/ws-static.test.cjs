@@ -15393,6 +15393,11 @@ lateChecks.push((async () => {
     for (const th of ['dark', 'light']) for (const acc of ['gold', 'blue', 'green']) { const V = set(th, acc); for (const [b, fg] of PAIRS) { if (!V[b] || !V[fg]) { miss.push(th + '/' + acc + ':' + b + '/' + fg); continue; } const r = cr(V[b], V[fg]); if (r < 4.5) bad.push(th + '/' + acc + ':' + b + '↔' + fg + '=' + r.toFixed(2)); }
       if (th === 'light') { const D = set('dark', acc); for (const k of ['gold-cap', 'gold-hov', 'gold-deep', 'gold-line']) if (V[k] === D[k]) bad.push('light/' + acc + ' ' + k + ' 跟深色一樣'); if (lum(V['gold-cap']) < 0.6) bad.push('light/' + acc + ' 膠囊底太深'); } }
     ok(!bad.length && !miss.length && /:root\[data-theme=light\] \.head \.tab\[aria-selected=true\] i\{color:var\(--gold-cap\)\}/.test(xc), 'reason: r44_light_accent_contrast ' + JSON.stringify([bad, miss])); }
+  // r44(9ad07):小工具面板(.cbpal / .cbghost / .cbp)不再寫死深色底:用 --gold-cap 與 --cb-*,淺色跟著換;深色的 fallback 跟原值一樣(深色看起來不變)
+  { const wc2 = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.css'), 'utf8'), rule = (sel) => ((wc2.match(new RegExp('(?:^|\\n|\\})' + sel.replace(/[.[\]]/g, '\\$&') + '\\{([^}]*)\\}')) || [])[1] || '');
+    const pal = rule('.cbpal'), gh = rule('.cbghost'), cp = rule('.cbp'), on = rule('.cbp.on'), hint = rule('.cbhint');
+    ok(pal.includes('background:var(--gold-cap,#14110a)') && gh.includes('background:var(--gold-cap,#14110a)') && cp.includes('background:var(--cb-chip,#1e1910)') && cp.includes('border:1px solid var(--cb-chip-line,#6b5420)') && on.includes('background:var(--cb-chip-on,#2a2212)') && hint.includes('color:var(--cb-hint,#bfa767)')
+      && ![pal, gh, cp, on].some((r) => /background:#/.test(r)) && /:root\[data-theme=light\]\{--cb-chip:var\(--gold-hov\);--cb-chip-line:var\(--gold-line\);--cb-chip-on:var\(--gold-cap\);--cb-hint:var\(--gold-soft\)\}/.test(xc), 'reason: r44_widget_panel_follows_theme ' + JSON.stringify([pal, cp])); }
   ok(rd.includes("lk.src = 'r40-look.js';") && rd.includes('if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;') && rd.includes("'theme.size': { why: 'not_wired'") && !/\bdraw\(|render\(|style=|sessionStorage/.test(lk), 'reason: r40_look_not_hooked');
 }
 // r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的

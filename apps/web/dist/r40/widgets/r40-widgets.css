@@ -31,13 +31,13 @@
 .cbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);border-radius:999px;padding:0 7px;margin-left:6px;cursor:pointer;flex:none}
 .cbc button:focus-visible,.cbarw:focus-visible,.cbadd:focus-visible,.cbp:focus-visible{outline:2px solid var(--gold-pale,#f0d68c);outline-offset:1px}
 /* 加小工具的面板 */
-.cbpal{position:fixed;z-index:40;width:min(320px,calc(100vw - 24px));padding:10px 12px;background:#14110a;border:2px solid #000;border-radius:12px;box-shadow:0 0 0 2px var(--gold3,#c9982f),0 8px 24px rgba(0,0,0,.5);color:var(--gold-pale,#f0d68c);font-size:12.5px}
+.cbpal{position:fixed;z-index:40;width:min(320px,calc(100vw - 24px));padding:10px 12px;background:var(--gold-cap,#14110a);border:2px solid #000;border-radius:12px;box-shadow:0 0 0 2px var(--gold3,#c9982f),0 8px 24px rgba(0,0,0,.5);color:var(--gold-pale,#f0d68c);font-size:12.5px}
 .cbpal h5{margin:0 0 4px;font-size:13px}
-.cbhint{margin:0 0 8px;color:#bfa767;line-height:1.4}
+.cbhint{margin:0 0 8px;color:var(--cb-hint,#bfa767);line-height:1.4}
 .cbrow{display:flex;flex-wrap:wrap;gap:6px}
-.cbp{font:inherit;color:inherit;background:#1e1910;border:1px solid #6b5420;border-radius:999px;padding:3px 10px;cursor:grab;touch-action:none}
-.cbp.on{border-color:var(--gold-pale,#f0d68c);background:#2a2212}
-.cbghost{position:fixed;z-index:50;pointer-events:none;padding:3px 10px;border-radius:999px;background:#14110a;border:1px solid var(--gold-pale,#f0d68c);color:var(--gold-pale,#f0d68c);font-size:12.5px;opacity:.9}
+.cbp{font:inherit;color:inherit;background:var(--cb-chip,#1e1910);border:1px solid var(--cb-chip-line,#6b5420);border-radius:999px;padding:3px 10px;cursor:grab;touch-action:none}
+.cbp.on{border-color:var(--gold-pale,#f0d68c);background:var(--cb-chip-on,#2a2212)}
+.cbghost{position:fixed;z-index:50;pointer-events:none;padding:3px 10px;border-radius:999px;background:var(--gold-cap,#14110a);border:1px solid var(--gold-pale,#f0d68c);color:var(--gold-pale,#f0d68c);font-size:12.5px;opacity:.9}
 /* 行事曆彈窗(Andy 12-15 定稿,樣稿 cal-mock-9ad07):艦長室那份(calendar.css,照搬不手改)在這裡蓋成 AIB 的深色金框;重點色跟著佈景換(--gold / --gold3)
    上下月的格子:ws.css 有一條短名 .o(膠囊)會套到萬年曆的 .ez2cal-c.o ⇒ 這裡全部蓋回來(原本 11/29、1/1 被灰色模糊圓蓋住) */
 .cbcaldlg{position:fixed}

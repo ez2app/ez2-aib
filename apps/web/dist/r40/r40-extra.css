@@ -27,6 +27,8 @@ html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 :root[data-theme=light][data-accent=green]{--gold-cap:#e8f6ee;--gold-hov:#cdeedb;--gold-line:#9dd1b2;--gold-deep:#031a0d;--gold-soft:#165c35;--gold-pale:#165c35;--gold2:#0e4527}
 /* 選中分頁上的數字圓章:底 deep(深)、字原本 --gold2,淺色下兩個都深 ⇒ 字改用 cap(淺) */
 :root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}
+/* 小工具面板(.cbpal 加小工具、.cbghost 拖曳中的那顆;r40-widgets.css 原本寫死深色):底改用 --gold-cap,淺色跟著換;小膠囊與提示字的顏色淺色另給(深色照原值) */
+:root[data-theme=light]{--cb-chip:var(--gold-hov);--cb-chip-line:var(--gold-line);--cb-chip-on:var(--gold-cap);--cb-hint:var(--gold-soft)}
 
 /* b58db 12-15 左下「主機」網站「收回網站鑰匙」先問一次:問句一行、按鈕下一行(.sub>span 原本左右撐開) */
 .lb9 .sub>.r40take{flex-direction:column;align-items:flex-start;gap:6px;padding:6px 0;color:var(--text)}
