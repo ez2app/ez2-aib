@@ -414,3 +414,14 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .rlc .rll button.rlnow{background:var(--panel2);color:var(--gold);font-weight:600}
 .ev.rlline{margin:8px 0;text-align:center;font-size:12.5px}
 .ev.rlline button{margin-left:6px;font-size:12px}
+/* r45 佈景(39ac5;r40-look.js):奶油 / 自訂底色時(data-ground),原本寫死顏色的幾處跟著底色換;深色 / 淺色(沒有 data-ground)照舊 */
+:root[data-ground] .head.head{background:linear-gradient(var(--hd1),var(--hd2))}
+:root[data-ground] .avcard{background:var(--panel);color:var(--cardtx)}
+:root[data-ground][data-theme=light] .dev{color:var(--dim)}
+/* 佈景面板:色點、編輯區 */
+.lkdot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+.lked{margin:10px 0 4px;padding:12px;border:1px solid var(--gold-line);border-radius:12px;background:var(--panel2)}
+.lked .lkr{display:flex;align-items:center;gap:8px;margin-bottom:8px}.lked .lkr>span{width:40px;flex:none;color:var(--dim);font-size:13px}
+.lked input[type=text]{flex:1;min-width:0;font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+.lked input[type=color]{width:46px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+.lked .lkb{display:flex;gap:8px;flex-wrap:wrap}.lked .dim{margin:4px 0 8px;font-size:12.5px}

@@ -870,7 +870,7 @@ k widgets/r40-widgets.css "padding:22px 20px;margin:-22px -16px;" "padding:14px 
 # RS441 卡的底又是膠囊形,跟卡不同圓角(r44_hostcard_glow_round)
 k widgets/r40-widgets.css "border-radius:10px;cursor:pointer;outline:none;transform-origin" "border-radius:999px;cursor:pointer;outline:none;transform-origin"
 # RS442 滑過不放大(r44_hostcard_hover_grows_pushes)
-k widgets/r40-widgets.css "{transform:translateY(-10px) scale(1.6);z-index:6}" "{z-index:6}"
+k widgets/r40-widgets.css "{transform:translateY(-10px) scale(var(--hb-zoom,1.6))}" "{transform:translateY(-10px)}"
 # RS443 放大的卡蓋住鄰卡,鄰卡不讓位(r44_hostcard_hover_grows_pushes)
 k widgets/r40-widgets.css ".hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{transform:translateX(var(--hbp))}" ".hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{}"
 # RS444 減少動態時照樣放大(r44_hostcard_reduced_motion_border_only)
@@ -878,13 +878,13 @@ k widgets/r40-widgets.css "{transform:none;transition:none}.hb .hbh:hover,.hb .h
 # RS445 系統讀不懂也亂畫圖示(r44_hostcard_os_and_caption)
 k widgets/aib-host/aib-host.js "typeof h.os === 'string' && OS[h.os] ? h.os : ''" "typeof h.os === 'string' ? 'macos' : ''"
 # RS446 提示框又停在原位,被放大的那顆蓋住(r44_hostcard_reduced_motion_border_only)
-k widgets/r40-slots.js "const top = reduced() ? r.top : r.bottom - 10 - 1.6 * (c.el.offsetHeight || r.height);" "const top = r.top;"
+k widgets/r40-slots.js "const top = reduced() ? r.top : r.bottom - 10 - HB.look.zoom / 100 * (c.el.offsetHeight || r.height);" "const top = r.top;"
 # RS447 收合段不用捲也切邊,放大的卡浮不出來(r44_hostcard_fold_not_clipped)
 k widgets/r40-widgets.css ".hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}" ".hb:not(.closed) .hbfold[data-fit=true]{}"
 # RS448 提示框又寫取樣器的原字 macos(r44_hostcard_os_and_caption)
 k widgets/aib-host/aib-host.js "os = osOf(h) ? ' · ' + OS[osOf(h)][0] :" "os = false ? '' :"
-# RS449 系統小圖示又不在卡底正中(r44_hostcard_os_icon_inline)
-k widgets/aib-host/aib-host.css ".hbx .hos{position:absolute;left:50%;bottom:-5px;" ".hbx .hos{position:absolute;right:-3px;bottom:-3px;"
+# RS449 系統標誌又不在坐墊正前方(r45 搬到外框 .hbos;r44_hostcard_os_icon_inline)
+k widgets/r40-widgets.css "{display:block;position:absolute;left:50%;bottom:-4px;width:var(--hb-os,20px);" "{display:block;position:absolute;right:-3px;bottom:-4px;width:var(--hb-os,20px);"
 # RS450 鄰卡讓位又只靠 :has()(不支援的瀏覽器不讓位;r44_hostcard_neighbors_class)
 k widgets/r40-slots.js "if (x.classList.contains('hbl') !== l) x.classList.toggle('hbl', l);" ""
 # RS451 hbl / hbr 沒有樣式(r44_hostcard_neighbors_no_has)
@@ -918,7 +918,7 @@ k r40-extra.css ";--gold-soft:#17497f;" ";--gold-soft:#9ac1e8;"
 # RS459 選中分頁的數字圓章淺色下深底深字(r44_light_accent_contrast)
 k r40-extra.css ":root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}" ""
 # RS460 佈景又畫一排按了沒用的「字的大小」(r40_look_body)
-k r40-look.js $'${seg(ACC, L.accent, \'data-r40acc\')}`;' $'${seg(ACC, L.accent, \'data-r40acc\')}<h4>字的大小</h4>`;'
+k r40-look.js $'${ED && ED.k === \'a\' ? editor(L) : \'\'}`;' $'${ED && ED.k === \'a\' ? editor(L) : \'\'}<h4>字的大小</h4>`;'
 # RS461 加小工具的面板又寫死深色底(淺色主題還是一塊黑;r44_widget_panel_follows_theme)
 k widgets/r40-widgets.css "padding:10px 12px;background:var(--gold-cap,#14110a);" "padding:10px 12px;background:#14110a;"
 # RS462 淺色下小膠囊沒換色(r44_widget_panel_follows_theme)
@@ -949,6 +949,172 @@ k r40-i18n.js "['用過 {n} 次', ['Used {n} times'," "['用過 {n} 次X', ['Use
 w "CT.sentHist = null; // afb95 L1" "CT.sentHist = CT.sentHist; // afb95 L1"
 # RS482 「不要」又成了全頁字對照,核准的拒絕鈕變 Undo(r45_sent_count_four_languages;afb95 M1)
 k r40-i18n.js "'不要加': ['Remove'," "'不要': ['Undo',"
+# RS474 深 / 淺 × 金 / 藍 / 綠 也被算色蓋掉(現有的值會變;r45_look_builtin_unchanged)
+k r40-look.js "if (!builtinG || !builtinA) Object.assign(vars, derive(ab[2], g));" "Object.assign(vars, derive(ab[2], g));"
+# RS475 9ad07 函式沒涵蓋的變數沒算(卡片、泡泡、綠紅、玻璃、席名色;r45_look_contrast_all)
+k r40-look.js "for (const k of ['bg', 'panel', 'panel2', 'line', 'text', 'dim']) vars[k] = g[k]; Object.assign(vars, extras(g));" "for (const k of ['bg', 'panel', 'panel2', 'line', 'text', 'dim']) vars[k] = g[k];"
+# RS476 席名色、綠、紅不照底色調亮暗(r45_look_contrast_all)
+k r40-look.js "const keep = (c, bgs, min, light) => { if (bgs.every((b) => cr(c, b) >= min)) return c;" "const keep = (c, bgs, min, light) => { if (true) return c;"
+# RS477 讀回來的色碼不只收 #rrggbb(r45_look_store_sanitized)
+k r40-look.js $'const OKC = (v) => typeof v === \'string\' && /^#[0-9a-f]{6}$/i.test(v);' $'const OKC = (v) => typeof v === \'string\' && v.length > 0;'
+# RS478 自訂名稱不跳脫(r45_look_store_sanitized)
+k r40-look.js ': `<span data-no-t>${esc(b[1])}</span>`);' ': `<span data-no-t>${b[1]}</span>`);'
+# RS479 內建的也能改色 / 刪掉(r45_look_edit_rules)
+k r40-look.js $'+ (bi ? `<p class="dim">' $'+ (false ? `<p class="dim">'
+# RS480 奶油 / 自訂底色時,外框頂列照舊寫死深 / 白(r45_look_hardcoded_follow)
+k r40-extra.css ":root[data-ground] .head.head{background:linear-gradient(var(--hd1),var(--hd2))}" ""
+# RS489 主機膠囊自己又寫一份高(兩顆走樣;r45_hostcap_one_rule)
+k widgets/r40-widgets.css ".send>.hb{position:absolute;top:-17px;" ".send>.hb{position:absolute;height:48px;top:-17px;"
+# RS490 主機卡沒站到膠囊底,頭頂不露(r45_hostcap_head_above)
+k widgets/r40-widgets.css ".send>.hb>.hbz{align-self:flex-end;align-items:flex-end;margin-bottom:-24px}" ".send>.hb>.hbz{align-self:flex-end;align-items:flex-end;margin-bottom:-12px}"
+# RS491 產生器沒把 .gs 的邊、圈、底拿掉(r45_hostcap_one_rule)
+k ../../tools/r40-chat.mjs "color:var(--gold-pale)}', 'C49');" "color:var(--gold-pale);height:32px}', 'C49');"
+# RS492 主機的箭頭又自己一套(r45_hostcap_one_rule)
+k widgets/r40-widgets.css ".cbarw,.hb .hbarw{flex:none;" ".cbarw{flex:none;"
+# RS493 設定面板蓋到露出來的頭(r45_hostcap_arrow_pops;r45 定稿小窗拿掉、改設定面板)
+k widgets/r40-widgets.css ".send>.hbset{position:absolute;bottom:calc(100% + 38px);" ".send>.hbset{position:absolute;bottom:calc(100% + 8px);"
+# RS494 名稱留著零寬 / 雙向控制字(r45_look_afb95_l1_l2;afb95 L1)
+k r40-look.js "\\u007f\\u061C\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]/g" "\\u007f]/g"
+# RS495 預覽中關掉面板,預覽的顏色留在畫面上(r45_look_afb95_l1_l2;afb95 L2)
+k r40-look.js "if (lbIs(p)) return; ED = null; apply(read()); };" "if (lbIs(p)) return; };"
+# RS496 滑過放大預設退回 1.5(r44 是 1.6;r45_sofa_look_vars)
+k widgets/r40-slots.js "const HB_LOOK = { size: 100, zoom: 160," "const HB_LOOK = { size: 100, zoom: 150,"
+# RS497 沙發顏色沒過 #rrggbb 就放進 CSS 變數(r45_sofa_look_vars)
+k widgets/r40-slots.js "'--sofa-tint': hbOkc(L.color) ? L.color.toLowerCase() : ''" "'--sofa-tint': L.color ? String(L.color) : ''"
+# RS498 橫式後仰跟直立一樣斜(r45_sofa_look_vars)
+k widgets/r40-slots.js "* L.deg * (style === 'h' ? 0.7 : 1);" "* L.deg;"
+# RS499 主機卡大小不跟著 --hb-k(r45_hostcap_head_above)
+k widgets/aib-host/aib-host.css "svg.rkv{width:calc(24px * var(--hb-k,1));height:calc(40px * var(--hb-k,1));" "svg.rkv{width:24px;height:40px;"
+# RS500 卡與卡的間距寫死(r45_sofa_cell_layers)
+k widgets/r40-widgets.css ".hb .hbz{display:flex;align-items:center;gap:calc(var(--hb-gap,12px) - 6px);" ".hb .hbz{display:flex;align-items:center;gap:6px;"
+# RS501 坐墊厚度寫死(r45_sofa_cell_layers)
+k widgets/r40-widgets.css "height:calc(6px + var(--hb-thick,2) * 3px);" "height:12px;"
+# RS502 沙發開關沒接到 class(r45_sofa_vars_only_on_change)
+k widgets/r40-slots.js "HB.root.classList.toggle('sofa', !!HB.look.sofa);" "HB.root.classList.toggle('sofa', true);"
+# RS503 坐墊擋住點擊(r45_sofa_cell_layers)
+k widgets/r40-widgets.css "transition:transform var(--hb-ms,180ms) cubic-bezier(.3,1.5,.6,1);pointer-events:none;z-index:1}" "transition:transform .18s cubic-bezier(.3,1.5,.6,1);z-index:1}"
+# RS504 連不上還斜躺著(r45_sofa_cell_layers)
+k widgets/r40-widgets.css ".hb .hbh.off>:not(.hbcu):not(.hbos){transform:none} /* 連不上:坐直 */" "/* 連不上:坐直 */"
+# RS505 Linux 標誌不是黃底(r44_hostcard_os_icon_inline)
+k widgets/r40-widgets.css ".hb .hbh[data-os=linux]>.hbos{--os-bg:#ffc928;" ".hb .hbh[data-os=linux]>.hbos{--os-bg:#fff;"
+# RS506 平板的空間條被坐墊蓋住(r45_sofa_tablet)
+k widgets/aib-host/aib-host.js "crv(14, 50, 140, 26, 5); if (F.dk && M.disk != null) bar(14, 82, 140, 7," "crv(14, 50, 140, 26, 5); if (F.dk && M.disk != null) bar(14, 92, 140, 7,"
+# RS507 連不上用半透明(會透出沙發線;r45_sofa_offline)
+k widgets/aib-host/aib-host.css ".hbh.off .hbx>svg{filter:grayscale(1) brightness(.78)}" ".hbh.off .hbx>svg{filter:grayscale(1) brightness(.78);opacity:.5}"
+# RS508 淺色底的沙發顏色沒了(r45_sofa_theme_colors)
+k widgets/r40-widgets.css ":root[data-theme=light] .hb{--sofa-b0:" ":root[data-theme=lite] .hb{--sofa-b0:"
+# RS510 主機列樣子的範圍沒擋(滑過放大 321、滑出 801 照收;r45_sofafx_look_fix)
+k widgets/r40-slots.js "if (Number.isInteger(v) && v >= R[0] && v <= R[1]) L[k] = v;" "if (Number.isInteger(v)) L[k] = v;"
+# RS511 滑出速度沒接到 CSS 變數(r45_sofa_look_vars)
+k widgets/r40-slots.js "'--hb-ms': L.ms + 'ms'," "'--hb-ms': '180ms',"
+# RS512 標誌標準直徑還是 20(Andy 22:34「再小一點點」= 17;r45_sofa_look_vars)
+k widgets/r40-slots.js "(L.os === 1 ? 14 : 17)" "(L.os === 1 ? 14 : 20)"
+# RS513 CPU 沒讀到畫成 0%(r45_sofafx_model)
+k widgets/aib-host/aib-host.js "M.cpu = c == null ? null : Math.round(c);" "M.cpu = Math.round(c || 0);"
+# RS514 曲線又先填 13 個假的點(r45_sofafx_no_fake)
+k widgets/aib-host/aib-host.js "const L = HIST.get(h.name) || []; L.push(c);" "const L = HIST.get(h.name) || []; if (!L.length) for (let i = 0; i < 13; i++) L.push(c); L.push(c);"
+# RS515 超過 3 輪沒更新不變淡(r45_sofafx_model)
+k widgets/aib-host/aib-host.js "M.stale = ag != null && cd != null && cd > 0 && ag > 3 * cd;" "M.stale = false;"
+# RS516 提醒沒蓋過「幾秒前」(r45_sofafx_screen_real)
+k widgets/aib-host/aib-host.js "if (M.alert) T(156, 20, 8.5, '⚠ ' + w4(M.alert), 'hot', 'end'); else if" "if (false) T(156, 20, 8.5, '⚠ ' + w4(M.alert), 'hot', 'end'); else if"
+# RS517 平板第三層的寬度門檻錯(r45_sofafx_tiers)
+k widgets/aib-host/aib-host.js "(hz ? (px < 80 ? 1 : px < 150 ? 2 : 3)" "(hz ? (px < 80 ? 1 : px < 250 ? 2 : 3)"
+# RS518 光效只開呼吸也在轉光環(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "fx === 2 ? Math.round(A.ang) : null" "fx ? Math.round(A.ang) : null"
+# RS519 標誌光效又回到每格都送(實走多約 8 個百分點,照規格降 10 fps;r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "if (fx && A.bt >= 0.095) {" "if (fx) {"
+# RS520 連不上的標誌還在發光(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "const fx = A.os && !DIM[A.st] && ctx.badge ?" "const fx = A.os && ctx.badge ?"
+# RS521 減少動態還開 rAF(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "const off2 = still ? () => {} : ctx.raf((dt0) => {" "const off2 = ctx.raf((dt0) => {"
+# RS522 光效「呼吸」沒藏光環(r45_sofafx_badge_glow)
+k widgets/r40-widgets.css ".hb.fx0 .hbos>.rg,.hb.fx1 .hbos>.rg," ".hb.fx0 .hbos>.rg,"
+# RS523 光環不照角度轉(r45_sofafx_badge_glow)
+k widgets/r40-widgets.css "#000 calc(100% - 1.4px));will-change:transform}" "#000 calc(100% - 1.4px))}"
+# RS524 減少動態還換放大那張螢幕(r45_sofafx_layers_lamp)
+k widgets/aib-host/aib-host.css "@media (prefers-reduced-motion:reduce){.hbx .hs1{display:none}" "@media (prefers-reduced-motion:reduce){.hbx .hs1{}"
+# RS525 關掉「會閃」狀態燈照閃(r45_sofafx_layers_lamp)
+k widgets/aib-host/aib-host.js "A.st === 'busy' && lk.busy !== false ?" "A.st === 'busy' ?"
+# RS526 螢幕顯示關掉記憶體還畫(r45_sofafx_screen_real)
+k widgets/aib-host/aib-host.js "if (F.m) rows.push(['mem'," "rows.push(['mem',"
+# RS527 滑過放大的過場寫死 .18s(r44_hostcard_hover_grows_pushes)
+k widgets/r40-widgets.css "transform-origin:50% 100%;transition:transform var(--hb-ms,180ms) ease-out;--hbp:10px}" "transform-origin:50% 100%;transition:transform .18s ease-out;--hbp:10px}"
+# RS528 Windows 標誌的光不是藍色(r45_sofafx_brand_colors)
+k widgets/r40-widgets.css ".hb .hbh[data-os=windows]>.hbos{--os-g1:#3d9bff;" ".hb .hbh[data-os=windows]>.hbos{--os-g1:#888888;"
+# RS529 標誌呼吸變不到 0.01 也送(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "ctx.badge(g !== A.og ? (A.og = g) : null," "ctx.badge(A.og = g,"
+# RS530 螢幕上的類名又用通用名(會撞到頁面的 .sv;r45_sofafx_screen_real)
+k widgets/aib-host/aib-host.js "class: 'hqv ' + (HQV[cls] || 'hqv0')," "class: 'sv ' + cls,"
+# RS531 設定面板拉桿拖的時候每一步都存(r45_panel_drag_saves_once)
+k widgets/r40-slots.js "HB.lookSet({ [d.r]: Number(t.value) }, 'live');" "HB.lookSet({ [d.r]: Number(t.value) }, true);"
+# RS532 放手後大小 / 放大沒重掛(放大三層不會重算;r45_panel_drag_saves_once)
+k widgets/r40-slots.js "if (d.r && HB_PLUG_KEYS.includes(d.r)) HB.restyle(); HB.lookSave([d.r || 'color']);" "HB.lookSave([d.r || 'color']);"
+# RS533 固定 / 收合改了沒存(r45_panel_hosts_reuse_fix_order)
+k widgets/r40-slots.js "HB.P.fix = f; if (!on) HB.P.open = true; HB.save();" "HB.P.fix = f; if (!on) HB.P.open = true;"
+# RS534 往前 / 往後沒寫回 order(r45_panel_hosts_reuse_fix_order)
+k widgets/r40-slots.js "[o[i], o[j]] = [o[j], o[i]]; HB.P.order = o;" "[o[i], o[j]] = [o[j], o[i]];"
+# RS535 加主機不是第一顆(r45_panel_tabs_first_add)
+k widgets/r40-slots.js "p.replaceChildren(head, add, tabs, body, ft);" "p.replaceChildren(head, tabs, body, add, ft);"
+# RS536 分頁左右鍵不換(r45_panel_show_keys_no_ls)
+k widgets/r40-slots.js "(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3" "(i + (e.key === 'ArrowRight' ? 0 : 2)) % 3"
+# RS537 外觀存進瀏覽器(規格只走 prefs_set;r45_panel_show_keys_no_ls)
+k widgets/r40-slots.js ' const v = lookOut(HB.look);' " try { localStorage.setItem('aib.r40.hostlook', JSON.stringify(HB.look)); } catch (e) { /* 存不了 */ } const v = lookOut(HB.look);"
+# RS538 主機名用 innerHTML 放進面板(r45_panel_hosts_reuse_fix_order)
+k widgets/r40-slots.js "mk('b', '', k)" "(() => { const b = mk('b', '', null); b.innerHTML = k; return b; })()"
+# RS539 位置設定沒用(r45_panel_pos_label)
+k widgets/r40-slots.js "const pos = HB.look.pos, rs =" "const pos = 'r', rs ="
+# RS540 簡單樣式還出現坐墊厚度(r45_panel_drag_saves_once)
+k widgets/r40-slots.js "if (L.sofa) { body.append(seg('thick'," "if (true) { body.append(seg('thick',"
+# RS541 螢幕顯示的勾選框沒照勾的值(r45_panel_show_keys_no_ls)
+k widgets/r40-slots.js "if (d.b) { HB.lookSet({ [d.b]: !!t.checked }, true); }" "if (d.b) { HB.lookSet({ [d.b]: true }, true); }"
+# RS542 底下的字在連不上時寫 0%(r45_panel_label_bad)
+k widgets/aib-host/aib-host.js "lk.txt === 'cpu' ? (DIM[st] ? w4(st) :" "lk.txt === 'cpu' ? (DIM[st] ? '0%' :"
+# RS543 關掉「連不上的變灰…」還是變灰(r45_panel_label_bad)
+k widgets/aib-host/aib-host.js "el.classList.toggle('off', !!DIM[st] && lk.bad !== false);" "el.classList.toggle('off', !!DIM[st]);"
+# RS544 恢復預設連直立 / 橫式也改(只該還原外觀;r45_panel_add_reset_css)
+k widgets/r40-slots.js "if (d.hs === 'reset') { HB.look = hbLookFix(null);" "if (d.hs === 'reset') { HB.P.style = 'v'; HB.look = hbLookFix(null);"
+# RS545 Esc 關不掉設定面板(r45_panel_show_keys_no_ls)
+k widgets/r40-slots.js "if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); }" "if (false) { HB.setOpen(false); HB.add.focus(); }"
+# RS546 面板的字少了日文 / 韓文(r45_panel_tabs_first_add)
+k widgets/r40-slots.js "add: ['＋ 加一台主機', '＋ Add a host', '＋ ホストを追加', '＋ 호스트 추가']," "add: ['＋ 加一台主機', '＋ Add a host'],"
+# RS547 設定面板底色寫死(r45_panel_add_reset_css)
+k widgets/r40-widgets.css "display:flex;flex-direction:column;overflow:hidden;background:var(--panel);" "display:flex;flex-direction:column;overflow:hidden;background:#1a1712;"
+# RS548 底下的字沒畫出來(r45_panel_pos_label)
+k widgets/r40-widgets.css ".hb.tx .hbh[data-tx]::after{content:attr(data-tx);" ".hb.tx .hbh[data-tx]::after{content:\"\";"
+# RS549 按了以後焦點沒放回(r45_panel_walk_fixes)
+k widgets/r40-slots.js 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); back(); return; }' 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); return; }'
+# RS550 面板高度沒照上面剩多少(r45_panel_walk_fixes)
+k widgets/r40-slots.js 'lim = Math.max(HB.clipTop(hs) + 52,' 'lim = Math.max(0,'
+# RS551 溫度狀態不認得也寫正常(r45_host_real_fields)
+k widgets/aib-host/aib-host.js "return T.state === 'normal' ? w4('ok')" "return T.state !== 'throttled' ? w4('ok')"
+# RS552 swap 不看 high(r45_host_real_fields)
+k widgets/aib-host/aib-host.js "h.swap && h.swap.high === true ? 'swap'" "h.swap ? 'swap'"
+# RS553 租約在做什麼寫成誰(r45_sofafx_model)
+k widgets/aib-host/aib-host.js 'M.run = ls.what.slice(0, 60);' 'M.run = ls.owner.slice(0, 60);'
+# RS554 外觀存到 hostbar 裡(r45_look_prefs_hostbar_look)
+k widgets/r40-slots.js "{ type: 'prefs_set', name: 'hostbar_look', expected_revision: LF.rev, value }" "{ type: 'prefs_set', name: 'hostbar', expected_revision: LF.rev, value }"
+# RS555 存失敗靜靜吞掉(r45_look_prefs_hostbar_look)
+k widgets/r40-slots.js '(e) => { LF.err = true;' '(e) => { LF.err = false;'
+# RS556 409 不重讀就再送(r45_look_prefs_hostbar_look)
+k widgets/r40-slots.js 'LF.rev = (await lfGet()).revision; return lfPut(v);' 'return lfPut(v);'
+# RS557 滑出速度存成 ms(r45_look_prefs_hostbar_look)
+k widgets/r40-slots.js "o[k === 'ms' ? 'speed' : k] = L[k];" "o[k] = L[k];"
+# RS558 顯示設定每次全送(不是只送改了的;r45_show_plugin_settings)
+k widgets/r40-slots.js 'HB.psSave(K.filter((k) => k in PS_MAP));' 'HB.psSave(Object.keys(PS_MAP));'
+# RS559 顯示設定存失敗靜靜吞掉(r45_show_plugin_settings)
+k widgets/r40-slots.js '(e) => { PS.err = true;' '(e) => { PS.err = false;'
+# RS560 顯示設定 409 不重讀就再送(r45_show_plugin_settings)
+k widgets/r40-slots.js 'PS.rev = (await psGet()).revision; return psPut(patch);' 'return psPut(patch);'
+# RS561 讀回來的列舉沒換成頁面的值(r45_show_plugin_settings)
+k widgets/r40-slots.js 'o[k] = E ? E.indexOf(vals[s]) : vals[s];' 'o[k] = vals[s];'
+# RS562 外掛的 ctx.settings 沒帶自己的 id(r45_ctx_settings_wired)
+k widgets/r40-slots.js "{ type: 'plugin_settings_set', id: plug.id, expected_revision: j.revision, patch }" "{ type: 'plugin_settings_set', id: 'aib-host', expected_revision: j.revision, patch }"
+# RS563 面板上緣沒停在「記憶體 / 空間」膠囊下面(r45_panel_walk_fixes)
+k widgets/r40-slots.js 'gr && gr.height ? gr.bottom + 8 : 0' '0'
+# RS564 面板標題 / 底下那行跟著捲(r45_panel_walk_fixes)
+k widgets/r40-widgets.css '.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:none}' '.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:1}'
+# RS565 F1 量之前沒寫左欄寬度(改 dist 的 shell.js:先紅 r40_regen_equals_dist,也紅 r45_f1_fold_reload_measure)
+k shell.js $'const tk=$(\'.talk\');if(tk)tk.style.setProperty(\'--sw\',(SD.min?64:SD.w)+\'px\');const b=slot' $'const b=slot'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

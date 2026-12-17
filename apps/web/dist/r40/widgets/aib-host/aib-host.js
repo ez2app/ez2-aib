@@ -1,7 +1,7 @@
 /* AIB 主機外掛(第一方，畫面那一半;b58db 12-15)。後端 18992(取樣器 host-sampler、資料流 host.samples@1、act host_limits_* / host_clean_plan)。
    規格:pending/SPEC-host-plugin-seat-source-9ad07-1215.md B、外掛規格 v1 r2 §8;樣稿 ~/wt.noindex/host-mock-9ad07/host-bar-fullpage.html(定稿)、host-bar-mock.html(面板)。
    只走 ctx(規格 §7 狗糧):這支不碰 fetch、不讀 r40 內部、不寫瀏覽器儲存。
-   - 主機列每台一格(插槽 hostbar,per host):會動的小主機(直立 / 橫式):狀態燈、活動燈、風扇(三段轉速)、CPU 小曲線、空間條;平常不顯字，滑過出資訊卡(tip),點一下開面板。
+   - 主機列每台一格(插槽 hostbar,per host):小螢幕(直立 / 平板;r45 起):狀態燈、CPU、小曲線、空間條，放大後多顯示記憶體、溫度、誰在用(都是真的讀數);滑過出資訊卡(tip),點一下開面板。
    - 外框極光：順時鐘、平滑、羽化外散;隨負載慢慢變快變暖(約 6–8 秒跟上);連不上 = 暗灰慢轉。全部在 ctx.raf(共用、≤ 30 fps、收著就停)裡改屬性，不重建 DOM。
      prefers-reduced-motion:不轉，只留靜態淡光。
    - 面板(插槽 panel):CPU / 記憶體 / 空間 / 溫度、現在在做什麼(誰拿租約)、佔最多空間的(面板開著才有)、空間門檻(host_limits_get / set)、
@@ -17,7 +17,8 @@
   const STREAM = 'host.samples@1';
 
   // 資料(18992 規格 r4 §8,6e6786c313):{plugin_on, stream, asof, hosts:[{name, kind lease|managed|ez2, state waiting|ok|offline|unsupported, why?, os, sampled_at, age_s, cadence_s,
-  //   cpu{used_pct}, mem{total_gb, used_pct}, disk{total_gb, free_gb, used_pct}, temp{speed_limit_pct}|{max_c}, low}]};沒讀到的欄位不出現(不是 0)。lease / top_space 有給才畫
+  //   cpu{used_pct}, mem{total_gb, used_pct}, disk{total_gb, free_gb, used_pct}, temp{state normal|throttled|warning, speed_limit_pct?}(Mac)|{max_c}(Linux), swap{total_gb, used_gb, used_pct, high},
+  //   lease{state, owner?, what?(外來字，只放 textContent), since?(RFC 3339), queue?}, low}]};沒讀到的欄位不出現(不是 0、不准當正常)。lease / swap / top_space 有給才畫(18992 274e6ea3ce,9ad07 q_892bfcf0)
   let D = null; const HIST = new Map(), SEEN = new Map();
   const list = (d) => (Array.isArray(d) ? d : d && Array.isArray(d.hosts) ? d.hosts : []).filter((h) => h && typeof h.name === 'string' && h.name);
   const find = (k) => list(D).find((h) => h.name === k) || null;
@@ -26,15 +27,15 @@
     for (const h of list(d)) { // CPU 小曲線:每筆新取樣一個點，留 14 個
       const c = num(h.cpu && h.cpu.used_pct), at = h.sampled_at;
       if (c == null || SEEN.get(h.name) === at) continue;
-      SEEN.set(h.name, at); const L = HIST.get(h.name) || []; if (!L.length) for (let i = 0; i < 13; i++) L.push(c); L.push(c); while (L.length > 14) L.shift(); HIST.set(h.name, L);
+      SEEN.set(h.name, at); const L = HIST.get(h.name) || []; L.push(c); // r45:不先填假的(Andy「要真的」),兩筆以上才畫曲線
+      while (L.length > 14) L.shift(); HIST.set(h.name, L);
     }
   }
   // 狀態:off 連不上 / wait 還沒有第一筆讀數 / uns 這一版不讀(Windows)/ lowd 空間低於門檻 / busy 有人拿租約在做事或 CPU ≥ 60 / ok
   const lowOf = (h) => h.low === true || !!(h.low && typeof h.low === 'object' && h.low.below);
-  const stOf = (h) => (!h || h.state === 'offline' ? 'off' : h.state === 'waiting' ? 'wait' : h.state === 'unsupported' ? 'uns' : lowOf(h) ? 'lowd' : (h.lease && h.lease.run) || (num(h.cpu && h.cpu.used_pct) || 0) >= 60 ? 'busy' : 'ok');
+  const stOf = (h) => (!h || h.state === 'offline' ? 'off' : h.state === 'waiting' ? 'wait' : h.state === 'unsupported' ? 'uns' : lowOf(h) ? 'lowd' : (h.lease && h.lease.owner) || (num(h.cpu && h.cpu.used_pct) || 0) >= 60 ? 'busy' : 'ok');
   const DIM = { off: 1, wait: 1, uns: 1 }; // 沒有讀數的三種:暗灰、慢轉、不閃
   const ST_TXT = { ok: '連得到 · 閒著', busy: '連得到 · 在做事', lowd: '空間偏少', off: '連不上', wait: '等第一筆讀數', uns: '這一版還不讀' };
-  const FAN = { off: 0, wait: 0, uns: 0, ok: 360 / 2.2, lowd: 360 / 1.4, busy: 360 / 0.6 }; // 度 / 秒(樣稿 spin 2.2 / 1.4 / 0.6 秒一圈)
   // offline / unsupported 的 why 碼 → 白話(四語,R22;18992 q_5e87 / q_aeb6d436408d39ac §3,9ad07 12-15 定 owner_key 那句);不認得的碼不印出來
   const WHY4 = {
     ssh_config_owner_key: ['這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙', 'This host uses your personal key. AI can\'t use it; switch it to a dedicated key', 'このホストはあなた個人の鍵を使っています。AI は使えないので、専用の鍵に変えてください', '이 호스트는 본인 개인 키를 씁니다. AI는 쓸 수 없으니 전용 키로 바꿔 주세요'],
@@ -50,10 +51,13 @@
   const LI = { 'zh-TW': 0, en: 1, ja: 2, ko: 3 };
   let LANG = 'zh-TW';
   const whyTxt = (h) => { const w = h && h.why; if (!w) return ''; const L = WHY4[w]; if (L) return L[LI[LANG] || 0]; return h.kind === 'ez2' ? String(w) : ''; }; // Ez2 的 why 是 aibd 寫好的白話(到期日等)
-  const temp = (h) => { const T = h && h.temp; if (!T) return null; const c = num(T.max_c), p = num(T.speed_limit_pct); return c != null ? Math.round(c) + '°' : p != null ? (p >= 100 ? '沒降速' : '降速到 ' + Math.round(p) + '%') : null; };
+  // 溫度:Mac 只有三種狀態(不寫度數):正常 / 降速 N% / 有警告;Linux 寫度數。沒有這欄或狀態不認得 = 讀不到(null),不准寫正常
+  const temp = (h) => { const T = h && h.temp; if (!T || typeof T !== 'object') return null; const c = num(T.max_c), p = num(T.speed_limit_pct); if (c != null) return Math.round(c) + '°';
+    return T.state === 'normal' ? w4('ok') : T.state === 'throttled' ? (p != null && p < 100 ? w4('slow', Math.round(p)) : w4('slow0')) : T.state === 'warning' ? w4('twarn') : null; };
+  const tempSev = (h) => { const T = h && h.temp; if (!T || typeof T !== 'object') return ''; const c = num(T.max_c); return c != null ? (c >= 95 ? 'bad' : c >= 85 ? 'hot' : '') : T.state === 'warning' ? 'bad' : T.state === 'throttled' ? 'hot' : ''; };
   const short = (k) => k.replace(/[^\w-]/g, '').toUpperCase().slice(0, 8) || k.slice(0, 4);
   const gb = (v) => (num(v) == null ? '—' : (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + 'G');
-  const job = (h) => { if (!h) return '—'; const st = stOf(h), w = whyTxt(h); if (DIM[st]) return ST_TXT[st] + (w ? ':' + w : ''); const L = h.lease; if (L && L.run) return (L.seat ? L.seat + ' 在用:' : '') + L.run + (num(L.queue) ? ` · 排隊 ${L.queue}` : ''); return L ? '閒著' + (num(L.queue) ? ` · 排隊 ${L.queue}` : '') : '—'; };
+  const job = (h) => { if (!h) return '—'; const st = stOf(h), w = whyTxt(h); if (DIM[st]) return ST_TXT[st] + (w ? ':' + w : ''); const L = h.lease; if (L && L.owner) return L.owner + ' 在用' + (L.what ? ':' + L.what : '') + (num(L.queue) ? ` · 排隊 ${L.queue}` : ''); return L ? '閒著' + (num(L.queue) ? ` · 排隊 ${L.queue}` : '') : '—'; };
 
   // r44(Andy 12-17 19:5x):小卡上一眼看得出 Mac / Windows / Linux。os 是取樣器給的(host_sampler.rs:macos / linux / other;Windows 主機由 aibd 主機資料標 windows);
   //   沒有或認不得就不畫(照原本的樣子)。系統名是產品名,四語都一樣
@@ -62,40 +66,79 @@
     linux: ['Linux', 'M10 2c-2 0-3.2 1.7-3.2 4 0 1.1.2 1.8-.3 2.9C5.6 10.8 4 12.6 4 15.2c0 1 .3 1.8.8 2.4-.6.4-1.3.9-1 1.6.4.8 2 .5 3.2.5h6c1.2 0 2.8.3 3.2-.5.3-.7-.4-1.2-1-1.6.5-.6.8-1.4.8-2.4 0-2.6-1.6-4.4-2.5-6.3-.5-1.1-.3-1.8-.3-2.9C13.2 3.7 12 2 10 2zM8.6 5.6a.7.9 0 110 1.8.7.9 0 010-1.8zm2.8 0a.7.9 0 110 1.8.7.9 0 010-1.8zM10 8.2l1.6.9-1.6.8-1.6-.8z'] };
   const osOf = (h) => (h && typeof h.os === 'string' && OS[h.os] ? h.os : '');
 
-  /* ---------- 一格 ---------- */
+  /* ---------- 一格:會動的小螢幕(r45 沙發定稿 FINAL-hostsofa ce1c07d5、SPEC-hostbar-look b3b9f978;Andy「裡面的 CPU/溫度/狀態要真的，因為用戶可能會放大」) ----------
+     直立 24 × 40、平板 56 × 40(都 × --hb-k);螢幕上只畫讀到的數字：沒讀到寫「讀不到」或不畫，不畫 0、不沿用舊的。風扇與亂數閃燈拿掉(會動的都要對應真的讀數)。
+     放大分三層，照實際畫出來的寬(不是倍率):平板 < 80 / < 150 px、直立 < 34 / < 66 px。平常一張(.hs0)、滑過放大另一張(.hs1),內容變了才重畫 */
+  const W4 = { // 螢幕上的字(四語,R22);主機名、席代號、工作名是外來字,只走 textContent
+    na: ['讀不到', 'No data', '読めません', '읽을 수 없음'], mem: ['記憶體', 'Memory', 'メモリ', '메모리'], memS: ['記憶', 'Mem', 'メモリ', '메모리'], disk: ['空間', 'Disk', 'ディスク', '디스크'],
+    temp: ['溫度', 'Temp', '温度', '온도'], ok: ['正常', 'Normal', '正常', '정상'], off: ['連不上', 'Offline', '接続できません', '연결 안 됨'], wait: ['等讀數', 'Waiting', '待機中', '대기 중'],
+    uns: ['還不讀', 'Not read', '未対応', '미지원'], ez: ['連得到', 'Online', '接続中', '연결됨'], lowd: ['空間偏少', 'Low disk', '空き不足', '공간 부족'], swap: ['記憶體吃緊', 'Memory tight', 'メモリ逼迫', '메모리 부족'],
+    free: [(g) => '剩 ' + g, (g) => g + ' free', (g) => '残り ' + g, (g) => g + ' 남음'], slow: [(p) => '降速 ' + p + '%', (p) => 'Throttled ' + p + '%', (p) => p + '% に減速', (p) => p + '%로 감속'], slow0: ['降速', 'Throttled', '減速中', '감속 중'], twarn: ['有警告', 'Warning', '警告あり', '경고 있음'],
+    sAgo: [(n) => n + ' 秒前', (n) => n + 's ago', (n) => n + ' 秒前', (n) => n + '초 전'], mAgo: [(n) => n + ' 分前', (n) => n + ' min ago', (n) => n + ' 分前', (n) => n + '분 전'],
+    use: [(s) => s + ' 在用', (s) => s + ' using', (s) => s + ' 使用中', (s) => s + ' 사용 중'], mins: [(n) => n + ' 分', (n) => n + ' min', (n) => n + ' 分', (n) => n + '분'],
+    q: [(n) => '排 ' + n, (n) => n + ' queued', (n) => '待ち ' + n, (n) => '대기 ' + n],
+  };
   const svg = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
-  function rack(v, k) {
-    const s = svg('svg', v ? { class: 'rkv', viewBox: '0 0 30 50', 'aria-hidden': 'true' } : { class: 'rk', viewBox: '0 0 120 32', 'aria-hidden': 'true' });
-    const R = {};
-    if (v) {
-      s.append(svg('rect', { class: 'case', x: 1, y: 1, width: 28, height: 48, rx: 4 }));
-      const t = svg('text', { x: 15, y: 7.6, class: 'hplate', 'text-anchor': 'middle' }); t.textContent = short(k); s.append(t);
-      s.append(svg('rect', { class: 'bay', x: 4, y: 9.5, width: 17, height: 3.2, rx: 0.6 }), svg('rect', { class: 'bay', x: 4, y: 13.8, width: 17, height: 3.2, rx: 0.6 }), svg('rect', { class: 'u', x: 4, y: 19, width: 19, height: 10, rx: 1.2 }));
-      R.ln = svg('polyline', { class: 'cpuln', points: '' }); s.append(R.ln);
-      R.lp = svg('circle', { class: 'led p', cx: 7, cy: 33, r: 1.7 }); s.append(R.lp, svg('circle', { class: 'led', cx: 12, cy: 33, r: 1.4 }));
-      s.append(svg('circle', { class: 'fanr', cx: 13, cy: 42, r: 4.6 }));
-      R.sc = 0.8; R.dy = 0; R.fanAt = [13, 42, 4.6, 'M0 0l0-4M0 0l3.5 2M0 0l-3.5 2']; R.ledAt = [12, 33, 1.4];
-      s.append(svg('rect', { class: 'diskbg', x: 24.6, y: 9.5, width: 2.2, height: 36, rx: 1.1 })); R.db = svg('rect', { class: 'diskbar', x: 24.6, y: 45.5, width: 2.2, height: 0, rx: 1.1 }); s.append(R.db);
-      R.pt = (x, i) => `${5 + i * 1.25},${27 - x / 100 * 8}`; R.disk = (p) => { R.db.setAttribute('y', (9.5 + 36 * (1 - p)).toFixed(2)); R.db.setAttribute('height', (36 * p).toFixed(2)); };
+  const w4 = (key, a) => { const L = W4[key], x = L[LI[LANG] || 0]; return typeof x === 'function' ? x(a) : x; };
+  const sevOf = (v) => (v >= 95 ? 'bad' : v >= 85 ? 'hot' : 'ok'); // 未滿 85 綠、85–94 橘、95 以上紅
+  const HQ = { t: 'hq0', d: 'hq1', na: 'hq2', g: 'hq3', hot: 'hq4', bad: 'hq5' }, HQV = { ok: 'hqv0', hot: 'hqv1', bad: 'hqv2' };
+  const tierOf = (px, hz) => (hz ? (px < 80 ? 1 : px < 150 ? 2 : 3) : (px < 34 ? 1 : px < 66 ? 2 : 3));
+  // 一張螢幕要畫的東西(純資料，不含語言;ws-static 實跑)。lease / swap / temp 是後端欄位:有給才畫
+  function scrModel(h, k) {
+    const st = stOf(h), M = { st, name: k };
+    if (DIM[st]) return M;
+    if (h.kind === 'ez2') { M.ez = true; return M; }
+    const c = num(h.cpu && h.cpu.used_pct), m = num(h.mem && h.mem.used_pct), D0 = h.disk || {}, fg = num(D0.free_gb), tg = num(D0.total_gb);
+    const du = num(D0.used_pct) != null ? D0.used_pct : fg != null && tg ? 100 * (1 - fg / tg) : null;
+    M.cpu = c == null ? null : Math.round(c); const L = HIST.get(k) || []; if (L.length > 1) M.line = L.slice();
+    M.mem = m == null ? null : Math.round(m); M.disk = du == null ? null : Math.round(du); M.free = fg == null ? null : gb(fg); M.low = st === 'lowd';
+    M.temp = temp(h); M.tsev = tempSev(h); const ls = h.lease;
+    if (ls && typeof ls.owner === 'string' && ls.owner) { M.who = ls.owner.slice(0, 12); if (typeof ls.what === 'string' && ls.what) M.run = ls.what.slice(0, 60); const t0 = typeof ls.since === 'string' ? Date.parse(ls.since) : NaN; if (Number.isFinite(t0)) M.mins = Math.max(0, Math.round((Date.now() - t0) / 60000)); }
+    if (ls && num(ls.queue) > 0) M.queue = Math.round(ls.queue);
+    M.alert = M.low ? 'lowd' : h.swap && h.swap.high === true ? 'swap' : ''; // swap 只看後端的 high(80% 起);沒有這欄 = 沒有 swap 或沒讀
+    const ag = num(h.age_s), cd = num(h.cadence_s); if (ag != null) M.ago = Math.round(ag); M.stale = ag != null && cd != null && cd > 0 && ag > 3 * cd; // 超過 3 輪沒更新:整台變淡、寫多久前
+    return M;
+  }
+  const agoTxt = (s) => (s < 120 ? w4('sAgo', s) : w4('mAgo', Math.round(s / 60)));
+  // 畫一張螢幕(只在內容變了才叫):清掉重建這一張 SVG 的子元素;回傳狀態燈(使用中會閃，由 ctx.raf 改 opacity)
+  function scrPaint(s, M, hz, tier, F) {
+    const W = hz ? 168 : 72, kids = [], lamps = [], dead = !!DIM[M.st];
+    // 類名都加 hq 前綴(頁面上 ws.css 有 .sv、chat.css 有 .st / .na / .g 之類的通用類名，會撞到;andymini 實走看到空間條被撐成大方塊、字疊在一起)
+    const T = (x, y, z, t, cls, end) => { const e = svg('text', { x, y, 'font-size': z, class: 'hq ' + (HQ[cls] || 'hq0'), 'text-anchor': end || 'start' }); e.textContent = t; kids.push(e); return e; };
+    const bar = (x, y, w, hh, v, cls) => { kids.push(svg('rect', { class: 'hqb', x, y, width: w, height: hh, rx: hh / 2 }), svg('rect', { class: 'hqv ' + (HQV[cls] || 'hqv0'), x, y, width: Math.max(hh, w * Math.min(100, v) / 100).toFixed(1), height: hh, rx: hh / 2 })); };
+    const crv = (x, y, w, hh, sw) => { const L = M.line; if (!L) return; const p = L.map((v, i) => `${(x + i * w / (L.length - 1)).toFixed(1)},${(y + hh - Math.min(100, v) / 100 * hh).toFixed(1)}`).join(' ');
+      kids.push(svg('polygon', { class: 'hqa', points: `${x},${y + hh} ${p} ${x + w},${y + hh}` }), svg('polyline', { class: 'hql', points: p, 'stroke-width': sw })); };
+    const lamp = (cx, cy, r) => { const e = svg('circle', { class: 'hqp', cx, cy, r }); kids.push(e); lamps.push(e); };
+    const pct = (v) => (v == null ? w4('na') : v + '%'), sv = (v) => (v == null ? 'na' : v >= 85 ? sevOf(v) : 't');
+    kids.push(svg('rect', { class: 'case', x: 1, y: 1, width: W - 2, height: 118, rx: hz ? 14 : 11 }), svg('rect', { class: 'scr', x: 6, y: 6, width: W - 12, height: 108, rx: hz ? 9 : 7 }));
+    const mid = (t) => T(W / 2, hz ? 70 : 66, hz ? (tier > 1 ? 17 : 26) : (tier > 1 ? 13 : 16), t, 'd', 'middle');
+    if (dead || M.ez) { mid(w4(dead ? M.st : 'ez')); s.replaceChildren(...kids); return lamps; }
+    const rows = []; if (F.m) rows.push(['mem', M.mem, pct(M.mem)]); if (F.dk) rows.push(['disk', M.disk, M.free == null ? w4('na') : w4('free', M.free)]);
+    const big = (x, y, z, end) => T(x, y, M.cpu == null ? z * 0.55 : z, pct(M.cpu), M.cpu == null ? 'na' : 't', end);
+    if (hz && tier === 1) { big(15, 46, 35); lamp(148, 24, 7); crv(14, 50, 140, 26, 5); if (F.dk && M.disk != null) bar(14, 82, 140, 7, M.disk, M.low ? 'hot' : sevOf(M.disk)); }
+    else if (hz && tier === 2) {
+      lamp(17, 23, 5); T(28, 29, 17, 'CPU', 'd'); big(154, 30, 24, 'end'); crv(14, 36, 140, 18, 3);
+      let y = 74; for (const [n, v, t] of rows) { T(14, y, 17, w4(n), 'd'); T(154, y, 17, t, sv(v), 'end'); y += 20; }
+      if (F.tp && rows.length < 2) { T(14, y, 15, w4('temp'), 'd'); T(154, y, 15, M.temp || w4('na'), M.temp ? (M.tsev || 't') : 'na', 'end'); }
+    } else if (hz) {
+      lamp(15, 17, 3.4); T(22, 21, 11, M.name, 't');
+      if (M.alert) T(156, 20, 8.5, '⚠ ' + w4(M.alert), 'hot', 'end'); else if (F.ago && M.ago != null) T(156, 20, 8, agoTxt(M.ago), 'd', 'end');
+      big(13, 47, 23); T(13, 57, 7.5, 'CPU', 'd'); crv(62, 27, 93, 28, 1.6);
+      let y = 69; for (const [n, v, t] of rows) { T(13, y, 9, w4(n), 'd'); if (v != null) bar(48, y - 6, 62, 5, v, n === 'disk' && M.low ? 'hot' : sevOf(v)); T(156, y, 9, t, sv(v), 'end'); y += 12; }
+      if (F.tp) { T(13, y, 9, w4('temp'), 'd'); T(156, y, 9, M.temp || w4('na'), M.temp ? (M.tsev || 't') : 'na', 'end'); }
+      if (F.who && M.who) { T(13, 107, 8.5, M.who + (M.run ? ' · ' + M.run : ''), 'g'); const r = [M.mins != null ? w4('mins', M.mins) : '', M.queue ? w4('q', M.queue) : ''].filter(Boolean).join(' · '); if (r) T(156, 107, 8.5, r, 'd', 'end'); }
+      else if (F.who && M.queue) T(156, 107, 8.5, w4('q', M.queue), 'd', 'end');
+    } else if (tier === 1) { big(36, 38, 25, 'middle'); crv(11, 44, 50, 26, 4); if (F.dk && M.disk != null) bar(11, 80, 50, 6, M.disk, M.low ? 'hot' : sevOf(M.disk)); lamp(36, 14, 4); }
+    else if (tier === 2) {
+      lamp(14, 16, 3.6); big(36, 40, 22, 'middle'); crv(11, 45, 50, 16, 2.4);
+      let y = 78; for (const [n, v] of rows) { T(11, y, 12, w4(n === 'mem' ? 'memS' : 'disk'), 'd'); T(62, y, 12, n === 'mem' ? pct(v) : M.free == null ? w4('na') : M.free, sv(v), 'end'); y += 16; }
     } else {
-      s.append(svg('rect', { class: 'case', x: 1, y: 1, width: 118, height: 30, rx: 5 }), svg('rect', { class: 'u', x: 5, y: 5, width: 17, height: 18, rx: 1.5 }));
-      for (const y of [6.5, 11.8, 17.1]) s.append(svg('rect', { class: 'bay', x: 6.5, y, width: 14, height: 4.2, rx: 0.7 }));
-      s.append(svg('rect', { class: 'u', x: 24, y: 5, width: 40, height: 18, rx: 1.5 }));
-      R.ln = svg('polyline', { class: 'cpuln', points: '' }); s.append(R.ln);
-      const t = svg('text', { x: 67, y: 11, class: 'hplate' }); t.textContent = short(k); s.append(t);
-      R.lp = svg('circle', { class: 'led p', cx: 69, cy: 17.5, r: 2 }); s.append(R.lp, svg('circle', { class: 'led', cx: 75, cy: 17.5, r: 1.6 }));
-      s.append(svg('path', { class: 'vent', d: 'M84 7v15M87 7v15M90 7v15M93 7v15' }));
-      s.append(svg('circle', { class: 'fanr', cx: 107, cy: 14.5, r: 7 }));
-      R.sc = 104 / 120; R.dy = (28 - 32 * R.sc) / 2; R.fanAt = [107, 14.5, 7, 'M0 0l0-6M0 0l5.2 3M0 0l-5.2 3']; R.ledAt = [75, 17.5, 1.6];
-      s.append(svg('rect', { class: 'diskbg', x: 5, y: 25.5, width: 110, height: 2.4, rx: 1.2 })); R.db = svg('rect', { class: 'diskbar', x: 5, y: 25.5, width: 0, height: 2.4, rx: 1.2 }); s.append(R.db);
-      R.pt = (x, i) => `${26 + i * 2.6},${19 - x / 100 * 12}`; R.disk = (p) => R.db.setAttribute('width', (110 * p).toFixed(2));
+      lamp(13, 16, 2.8); T(19, 19, 9, M.name, 't'); big(11, 39, 18); T(61, 38, 7, 'CPU', 'd', 'end'); crv(11, 42, 50, 14, 1.4);
+      let y = 67; for (const [n, v, t] of rows) { T(11, y, 7.5, w4(n), 'd'); T(61, y, 7.5, t, sv(v), 'end'); if (v != null) bar(11, y + 2.5, 50, 3, v, n === 'disk' && M.low ? 'hot' : sevOf(v)); y += 15; }
+      if (F.tp) { T(11, y, 7.5, w4('temp'), 'd'); T(61, y, 7.5, M.temp || w4('na'), M.temp ? (M.tsev || 't') : 'na', 'end'); }
+      const last = M.alert ? ['⚠ ' + w4(M.alert), 'hot'] : F.who && M.who ? [w4('use', M.who), 'g'] : F.ago && M.ago != null ? [agoTxt(M.ago), 'd'] : null; if (last) T(11, Math.min(112, y + 12), 7, last[0], last[1]);
     }
-    // 會一直動的兩樣(風扇葉、活動燈)放在 SVG 上面的兩個小 span,只改 transform / opacity,交給合成器(SVG 屬性每格改會讓整格重新排版)
-    const at = (x, y, r) => `left:${(2 + (x - r) * R.sc).toFixed(2)}px;top:${(2 + R.dy + (y - r) * R.sc).toFixed(2)}px;width:${(2 * r * R.sc).toFixed(2)}px;height:${(2 * r * R.sc).toFixed(2)}px`;
-    const [fx, fy, fr, fd] = R.fanAt; R.fan = document.createElement('span'); R.fan.className = 'hfan'; R.fan.style.cssText = at(fx, fy, fr);
-    R.fan.innerHTML = `<svg viewBox="${-fr} ${-fr} ${2 * fr} ${2 * fr}" aria-hidden="true"><path class="fanb" d="${fd}"/></svg>`;
-    const [lx, ly, lr] = R.ledAt; R.la = document.createElement('span'); R.la.className = 'hled'; R.la.style.cssText = at(lx, ly, lr);
-    return [s, R];
+    s.replaceChildren(...kids); return lamps;
   }
   // 顏色(樣稿 auColor):負載 0–100 分成 20 段，慢慢追的時候一段換一次色，不是每一格都換
   function aurora(ld, st) {
@@ -105,25 +148,31 @@
     return [`hsl(${f(mix(44, 26, t))} ${f(mix(78, 95, t))}% ${f(mix(56, 58, t))}%)`, `hsl(${f(mix(190, 40, t))} ${f(mix(85, 95, t))}% ${f(mix(72, 66, t))}%)`];
   }
   function mount(el, ctx) {
-    const k = ctx.key, v = ctx.style !== 'h'; LANG = ctx.lang;
+    const k = ctx.key, hz = ctx.style === 'h'; LANG = ctx.lang;
+    // 外框的樣子設定(r40-slots.js HB_LOOK;舊外框沒有 ctx.look 就照預設):螢幕顯示哪幾項、大小與滑過倍率(算三層)、狀態燈閃不閃、標誌光效。設定改了外框會整格重掛
+    const lk = ctx.look || {}, on = (n) => lk[n] !== false, F = { m: on('m'), dk: on('dk'), tp: on('tp'), who: on('who'), ago: on('ago') };
+    const base = (hz ? 56 : 24) * (num(lk.size) || 100) / 100, t0 = tierOf(base, hz), t1 = tierOf(base * (num(lk.zoom) || 160) / 100, hz);
     // 極光 = 兩層各一塊轉動的漸層(光暈 .hau 模糊外散、框線 .har 只露 1.4px):每格只改 transform,交給合成器，不重畫
     const box = document.createElement('span'); box.className = 'hbx';
     const au = document.createElement('span'), ar = document.createElement('span'), ai = document.createElement('i'), ri = document.createElement('i');
     au.className = 'hau'; ar.className = 'har'; au.append(ai); ar.append(ri);
-    const [s, R] = rack(v, k); box.append(au, ar, s, R.fan, R.la); el.append(box);
-    // 系統小圖示(卡底正中,草圖 VIEW-hostbar-hover-9ad07-1217)
-    const osb = document.createElement('span'); osb.className = 'hos'; osb.hidden = true; osb.innerHTML = '<svg viewBox="0 0 22 22" aria-hidden="true"><path d=""/></svg>'; box.append(osb);
+    const vb = hz ? '0 0 168 120' : '0 0 72 120', cls = hz ? 'rk' : 'rkv';
+    const s0 = svg('svg', { class: cls + ' hs0', viewBox: vb, 'aria-hidden': 'true' }), s1 = t1 !== t0 ? svg('svg', { class: cls + ' hs1', viewBox: vb, 'aria-hidden': 'true' }) : null; // 兩層一樣就只畫一張
+    box.append(au, ar, s0); if (s1) box.append(s1); el.append(box);
+    // r45:系統標誌由外框畫在坐墊前面(照這一格的 data-os);這裡只標系統、寫進 aria
     el.setAttribute('aria-label', k);
     // 動畫狀態(樣稿 frame()):角度、速度、負載都慢慢追(負載 0.35 / 秒、速度 0.4 / 秒 ⇒ 約 6–8 秒跟上)
-    const A = { ang: Math.random() * 360, ld: 0, v: 0, fan: 0, led: 0, st: '', c1: '', c2: '', pts: '', dp: -1, a: '', os: null };
-    function draw() { // 資料來了:只改變了的屬性
+    const A = { ang: Math.random() * 360, ld: 0, v: 0, br: 0, bt: 0, bl: 0, lo: '', og: -1, ol: -1, st: '', c1: '', c2: '', sig: '', tx: '', stale: false, a: '', os: null, lamps: [] };
+    function draw() { // 資料來了:只改變了的
       const h = find(k), st = stOf(h);
-      if (A.st !== st) { A.st = st; el.dataset.s = st; el.classList.toggle('off', !!DIM[st]); el.classList.toggle('lowd', st === 'lowd'); }
-      const L = HIST.get(k) || [], pts = L.map(R.pt).join(' ');
-      if (pts !== A.pts) { A.pts = pts; R.ln.setAttribute('points', pts); }
-      const fr = h && h.disk && num(h.disk.free_gb) != null && num(h.disk.total_gb) ? Math.min(1, h.disk.free_gb / h.disk.total_gb) : 0;
-      if (Math.abs(fr - A.dp) > 0.002) { A.dp = fr; R.disk(fr); }
-      const o = osOf(h); if (A.os !== o) { A.os = o; osb.hidden = !o; el.dataset.os = o || ''; if (o) { osb.querySelector('path').setAttribute('d', OS[o][1]); osb.title = OS[o][0]; } }
+      if (A.st !== st) { A.st = st; el.dataset.s = st; el.classList.toggle('off', !!DIM[st] && lk.bad !== false); el.classList.toggle('lowd', st === 'lowd'); } // 設定關掉「連不上的變灰、坐直、掛驚嘆號」就照一般的畫
+      const M = scrModel(h, k), sig = JSON.stringify(M) + LANG;
+      if (sig !== A.sig) { A.sig = sig; A.lamps = scrPaint(s0, M, hz, t0, F); if (s1) A.lamps = A.lamps.concat(scrPaint(s1, M, hz, t1, F)); A.lo = ''; }
+      // 底下的字(設定:不顯示 / 名稱 / CPU):外框用 data-tx 畫在坐墊下面(CSS attr(),只當文字)
+      const tx = lk.txt === 'name' ? k.slice(0, 10) : lk.txt === 'cpu' ? (DIM[st] ? w4(st) : M.cpu == null ? w4('na') : M.cpu + '%') : '';
+      if (A.tx !== tx) { A.tx = tx; if (tx) el.dataset.tx = tx; else delete el.dataset.tx; }
+      if (A.stale !== !!M.stale) { A.stale = !!M.stale; el.classList.toggle('stale', A.stale); }
+      const o = osOf(h); if (A.os !== o) { A.os = o; el.dataset.os = o || ''; }
       const lab = k + (o ? ' · ' + OS[o][0] : '') + ' · ' + ST_TXT[st]; if (A.a !== lab) { A.a = lab; el.setAttribute('aria-label', lab); }
     }
     const off1 = ctx.subscribe(STREAM, (d) => { feed(d); draw(); });
@@ -132,6 +181,7 @@
     const paintAu = () => { const [c1, c2] = aurora(A.ld, A.st); if (c1 !== A.c1) { A.c1 = c1; box.style.setProperty('--au1', c1); } if (c2 !== A.c2) { A.c2 = c2; box.style.setProperty('--au2', c2); } };
     if (still) { box.classList.add('still'); paintAu(); }
     let acc = 0; // 極光轉得慢，20 fps 就很順;省下合成器每秒的模糊重疊
+    // 收合的、分頁藏起來的:外框的 ctx.raf 不叫(真的停);減少動態:不開，只留靜態淡光(CSS 預設值)
     const off2 = still ? () => {} : ctx.raf((dt0) => {
       acc += dt0; if (acc < 0.048) return; const dt = Math.min(0.1, acc); acc = 0;
       const h = find(k), cpu = DIM[A.st] ? 0 : num(h && h.cpu && h.cpu.used_pct) || 0;
@@ -140,8 +190,18 @@
       A.v += (vT - A.v) * Math.min(1, dt * 0.4); A.ang = (A.ang + A.v * dt) % 360;
       const rot = `rotate(${A.ang.toFixed(1)}deg)`; ai.style.transform = rot; ri.style.transform = rot;
       paintAu();
-      const fs = FAN[A.st] || 0; if (fs) { A.fan = (A.fan + fs * dt) % 360; R.fan.style.transform = `rotate(${A.fan.toFixed(1)}deg)`; }
-      A.led += dt; if (A.led > 0.16) { A.led = 0; const on = !DIM[A.st] && Math.random() < cpu / 100 + 0.1 ? '1' : '0.15'; if (R.la.style.opacity !== on) R.la.style.opacity = on; } // 活動燈照 CPU 閃
+      // 狀態燈:有人在用才閃(0.6 秒換一次，只改 opacity,換了才寫);關掉「會閃」就不閃
+      const lo = A.st === 'busy' && lk.busy !== false ? ((A.bl = (A.bl + dt) % 1.2) < 0.6 ? '1' : '0.3') : '';
+      if (lo !== A.lo) { A.lo = lo; for (const e of A.lamps) e.style.opacity = lo; }
+      // 系統標誌三層光(外框畫在坐墊前):光環跟主機外框同一個角度 A.ang 轉;光暈與圖案約 4 秒呼吸一輪。
+      //   andymini 實走(12-17 23:07,6 台 60 秒):寫在格子上的 CSS 變數 20 fps,開比關多約 8 個百分點 ⇒ 照規格降到 10 fps,
+      //   改由外框的 ctx.badge 直接改三層的 transform / opacity(各自一層合成，不重算整格的樣式)。變不到 0.01 不送;沒有系統、連不上、光效關 = 不送(CSS 照靜態)
+      const fx = A.os && !DIM[A.st] && ctx.badge ? (lk.fx === 0 || lk.fx === 1 ? lk.fx : 2) : 0;
+      A.bt += dt;
+      if (fx && A.bt >= 0.095) {
+        A.br = (A.br + A.bt / 4) % 1; A.bt = 0; const w = (1 - Math.cos(A.br * 2 * Math.PI)) / 2, g = Math.round(22 + 40 * w) / 100, l = Math.round(84 + 16 * w) / 100;
+        ctx.badge(g !== A.og ? (A.og = g) : null, fx === 2 ? Math.round(A.ang) : null, l !== A.ol ? (A.ol = l) : null);
+      }
     });
     return () => { off1(); off2(); };
   }
@@ -239,6 +299,6 @@
     permissions: { acts: ['host_limits_get', 'host_limits_set', 'host_clean_plan'], data: [STREAM] },
     hosts: (d) => list(d).map((h) => h.name),
     mount, tip, panel: { mount: panelMount },
-    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, rows, osOf, OS }, // ws-static 在 vm 裡實跑
+    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, tempSev, rows, osOf, OS, scrModel, scrPaint, tierOf, sevOf, w4, setLang: (l) => { LANG = l; } }, // ws-static 在 vm 裡實跑
   });
 })();

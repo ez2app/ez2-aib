@@ -91,7 +91,7 @@ body:before,body:after{display:none!important}
 .rml>span{display:flex;align-items:center;gap:6px;white-space:nowrap;flex:none}.rml .rmn{font-weight:600}
 .rml>.k-you{color:#f0b429;font-weight:600}
 /* 即時曲線:黑底金邊的一條,嵌在線上;左右收合 = 每格寬度慢慢變 0 */
-.gs{position:absolute;right:18px;top:0;transform:translateY(-50%);display:flex;align-items:center;height:32px;padding:0 5px 0 2px;background:var(--gold-cap);border:2px solid #000;border-radius:999px;box-shadow:0 0 0 2px var(--gold3);color:var(--gold-pale);box-sizing:border-box}
+.gs{position:absolute;right:18px;top:0;transform:translateY(-50%);display:flex;align-items:center;padding:0 5px 0 2px;color:var(--gold-pale)}
 .gw{display:grid;grid-template-columns:1fr;transition:grid-template-columns .55s cubic-bezier(.45,.05,.2,1),opacity .4s ease}.gw.off{grid-template-columns:0fr;opacity:0;pointer-events:none}
 .frh .g{min-width:0;overflow:hidden;display:flex;align-items:center;height:28px;font-size:12.5px;font-weight:600;white-space:nowrap;color:var(--gold-pale);font-variant-numeric:tabular-nums;--gc:var(--gold)}
 .g:before{content:"";flex:none;width:1px;height:14px;margin:0 5px 0 0;background:var(--gold-line)}.g b{font-weight:600;opacity:.78;margin-right:5px}.g span{min-width:28px;margin:0 5px;text-align:right}

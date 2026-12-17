@@ -11,28 +11,24 @@
 .hbx .har i{background:conic-gradient(transparent 0deg,var(--au1,transparent) 60deg,transparent 120deg,var(--au2,transparent) 200deg,transparent 260deg,var(--au1,transparent) 320deg,transparent 360deg)}
 .hbx.still .hau,.hbx.still .har{opacity:.3}
 .hbh.off .hbx .hau,.hbh.off .hbx .har{opacity:.25}
-svg.rk{width:104px;height:28px;overflow:visible}
-svg.rkv{width:24px;height:40px;overflow:visible}
-.rk .case,.rkv .case{fill:var(--gold-cap,#211d14);stroke:color-mix(in srgb,var(--gold3) 35%,transparent);stroke-width:1}
-.rk .u,.rkv .u{fill:var(--gold-cap,#151209);stroke:var(--gold-line,#3a3220);stroke-width:.6}
-.rk .bay,.rkv .bay{fill:var(--gold-hov,#2a2418)}
-.rk .vent{stroke:var(--gold-line,#3a3220);stroke-width:.7}
-.rk .led,.rkv .led{fill:var(--hoff)}
-.hbh[data-s=ok] .led.p{fill:var(--hok);filter:drop-shadow(0 0 2px var(--hok))}
-.hbh[data-s=busy] .led.p{fill:var(--hwarn);filter:drop-shadow(0 0 2px var(--hwarn))}
-.hbh[data-s=lowd] .led.p{fill:var(--hhot);filter:drop-shadow(0 0 2px var(--hhot))}
-.hbh[data-s=off] .led.p{fill:var(--hbad);opacity:.8}.hbh[data-s=wait] .led.p,.hbh[data-s=uns] .led.p{fill:#8a8478;opacity:.6}
-.hbx .hled{position:absolute;border-radius:50%;background:var(--gold);opacity:.15;will-change:opacity;pointer-events:none}
-.hbx .hfan{position:absolute;will-change:transform;pointer-events:none}
-.hbx .hfan svg{display:block;width:100%;height:100%;overflow:visible}
-.hbh.off .hbx .hled{opacity:.15!important}
-.fanr{fill:none;stroke:var(--hoff);stroke-width:.8}
-.fanb{stroke:var(--gold3);stroke-width:1.2;fill:none;stroke-linecap:round}
-.cpuln{fill:none;stroke:var(--gold);stroke-width:1.1;opacity:.9}
-.diskbar{fill:var(--gold3)}.diskbg{fill:var(--gold-hov,#2a2418)}
-.hbh[data-s=lowd] .diskbar{fill:var(--hhot)}
-.hbh.off .cpuln{opacity:.15}
-.hbx .hplate{font-size:5px;font-weight:600;fill:var(--dim);letter-spacing:.2px}
+/* r45(39ac5,9ad07 SPEC-hostbar-look 22:32 Andy「橫式做成平板、更高一點」):橫式改平板 56 × 40,跟直立一樣高;大小跟著主機列的 --hb-k */
+svg.rk{width:calc(56px * var(--hb-k,1));height:calc(40px * var(--hb-k,1));overflow:visible}
+svg.rkv{width:calc(24px * var(--hb-k,1));height:calc(40px * var(--hb-k,1));overflow:visible}
+/* r45 小螢幕(39ac5;FINAL-hostsofa、SPEC-hostbar-look b3b9f978):外殼 + 深色螢幕，上面只有真的讀數。字與條的顏色照讀數:未滿 85 綠、85–94 橘、95 以上紅;沒讀到用淡灰寫「讀不到」 */
+.rk .case,.rkv .case{fill:var(--gold-cap,#191713);stroke:var(--gold3);stroke-width:2.4}
+.rk .scr,.rkv .scr{fill:#101318}
+.hbx .hq{font-family:-apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;font-weight:600;fill:#f3ecdb}
+.hbx .hq1{fill:#a9b0bd;font-weight:500}.hbx .hq2{fill:#8d93a0;font-weight:500}.hbx .hq3{fill:var(--gold)}.hbx .hq4{fill:var(--hhot)}.hbx .hq5{fill:var(--hbad)}
+.hbx .hqb{fill:#3a4150}.hbx .hqv0{fill:var(--hok)}.hbx .hqv1{fill:var(--hhot)}.hbx .hqv2{fill:var(--hbad)}
+.hbx .hql{fill:none;stroke:var(--gold);stroke-linejoin:round;stroke-linecap:round}.hbx .hqa{fill:var(--gold);opacity:.16}
+.hbx .hqp{fill:var(--hok)}.hbh[data-s=busy] .hqp{fill:var(--hwarn)}.hbh[data-s=lowd] .hqp{fill:var(--hhot)}
+.hbh.off .rk .case,.hbh.off .rkv .case{stroke:#77736a}
+/* 兩張螢幕:平常 .hs0;滑過 / 鍵盤選到換放大那張 .hs1(兩層一樣時只有一張)。減少動態不放大，照舊 .hs0 */
+.hbx .hs1{position:absolute;left:2px;top:2px;opacity:0}
+.hbh:hover .hbx .hs1,.hbh:focus-visible .hbx .hs1{opacity:1}.hbh:hover .hbx .hs0:not(:last-child),.hbh:focus-visible .hbx .hs0:not(:last-child){opacity:0}
+@media (prefers-reduced-motion:reduce){.hbx .hs1{display:none}.hbh:hover .hbx .hs0:not(:last-child),.hbh:focus-visible .hbx .hs0:not(:last-child){opacity:1}}
+/* 超過 3 輪沒更新:整台變淡(不用半透明，免得透出後面的沙發),放大後寫多久前 */
+.hbh.stale .hbx>svg{filter:saturate(.3) brightness(.75)}
 /* 面板(樣稿 .pop) */
 .hbpop h2{margin:0;font-size:17px;color:var(--gold);display:flex;align-items:center;gap:8px}
 .hbpop h2 small{color:var(--dim);font-size:12px;font-weight:400}
@@ -58,7 +54,7 @@ svg.rkv{width:24px;height:40px;overflow:visible}
 .hbpop .note.bad{color:#ff6b5b}
 .hbpop .note[hidden]{display:none}
 .hbpop .tag{font-size:10px;border:1px dashed var(--dim);color:var(--dim);border-radius:6px;padding:0 5px}
-/* r44(39ac5;Andy 12-17 19:5x,草圖 VIEW-hostbar-hover-9ad07-1217):系統小圖示在卡底正中,騎在卡的下框線上 */
-.hbx .hos{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);width:11px;height:11px;border-radius:50%;background:var(--panel,#15171c);display:grid;place-items:center;pointer-events:none;box-shadow:0 0 0 1px color-mix(in srgb,var(--gold3) 45%,transparent)}
-.hbx .hos[hidden]{display:none}
-.hbx .hos svg{width:8px;height:8px;fill:var(--gold-pale,#f0d68c)}
+/* r45:系統標誌搬到外框的坐墊前面(r40-widgets.css .hbos,照這一格的 data-os 畫);卡上不再畫小圖示 */
+/* 連不上 / 等待 / 不支援:整台變灰(不用半透明,免得透出後面的沙發);連不上再掛紅色驚嘆號。坐直由外框管 */
+.hbh.off .hbx>svg{filter:grayscale(1) brightness(.78)}
+.hbh.off[data-s=off] .hbx::after{content:"!";position:absolute;right:-4px;top:-4px;width:12px;height:12px;border-radius:50%;background:#d33;color:#fff;font:700 9px/12px -apple-system,"Segoe UI",sans-serif;text-align:center;box-shadow:0 0 0 1.5px var(--panel,#15171c);pointer-events:none;z-index:3}

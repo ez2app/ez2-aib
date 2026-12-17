@@ -256,9 +256,9 @@ k r40/r40-perm.js "|| Object.values(MODE).includes(nm) ||" "||"
 # CK123 權限頁沒換成真的(r40_perm_not_hooked)
 k r40/r40-data.js "perm = window.r40perm.open;" ""
 # CK124 重點色不照存的那一個亮(r40_look_body;9ad07 R40_TODO theme.more)
-k r40/r40-look.js $'${seg(ACC, L.accent, \'data-r40acc\')}' $'${seg(ACC, \'gold\', \'data-r40acc\')}'
+k r40/r40-look.js $'\'dark\')) : L.accent;' $'\'dark\')) : \'gold\';'
 # CK125 重點色沒寫到 <html>(r40_look_apply)
-k r40/r40-look.js "if (L.accent === 'gold') delete h.dataset.accent; else h.dataset.accent = L.accent;" ""
+k r40/r40-look.js "if (P.accent) h.dataset.accent = P.accent; else delete h.dataset.accent;" ""
 # CK126 對話框不跟外框換(r40_look_frame_follows)
 k r40/r40-look.js "addEventListener('storage', (e) => { if (e.key === KEY) { apply(read()); paint(); } });" ""
 # CK127 藍沒換 --gold(r40_look_css)
@@ -282,7 +282,7 @@ k r40/r40-data.js "if (k === 'host') window.r40host.full();" ""
 # CK141 藍沒配 39ac5 的 --gold3(r40_look_accent_set;9ad07 佈景補色)
 k r40/r40-extra.css "#4da6ff;--gold2:#8ac2ff;--gold3:#3596e7;" "#4da6ff;--gold2:#8ac2ff;"
 # CK142 小工具列的框線寫死金色(r40_look_accent_set)
-k r40/widgets/r40-widgets.css ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);" ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;"
+k r40/widgets/r40-widgets.css ".cbadd,.hb .hbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);" ".cbadd,.hb .hbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;"
 # CK143 舊頁帳號框的幾位在用不照 seat_running 數(ar_using_seat_running;9ad07 12-15 舊頁客戶還在用)
 k ws.js "    if (SR && typeof SR === 'object' && Object.keys(SR).length) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;" "    if (false) return 0;"
 # CK144 停用確認的在用位數不照 seat_running(ar_using_seat_running)
@@ -357,8 +357,8 @@ k r40/r40-data.js "sc.src = 'r40-src.js';" "sc.src = '';"
 k r40/widgets/aib-host/aib-host.js "const S = window.__r40Slots; if (!S) return;" "const S = window.__r40Slots; if (!S) return; fetch('/api/v1/x');"
 # CK178 共用 rAF 不限 30 fps(r40_hostbar_one_raf;效能守則 4)
 k r40/widgets/r40-slots.js "if (t - rafLast >= 33) {" "if (true) {"
-# CK179 風扇改回每格改 SVG 屬性(會重新排版)(r40_hostbar_anim_compositor;效能守則 5)
-k r40/widgets/aib-host/aib-host.js 'R.fan.style.transform = `rotate(${A.fan.toFixed(1)}deg)`;' $'R.fan.setAttribute(\'transform\', `rotate(${A.fan.toFixed(1)})`);'
+# CK179 狀態燈改回每格改 SVG 屬性(會重新排版)(r40_hostbar_anim_compositor;效能守則 5;r45 風扇拿掉後 39ac5 改錨在狀態燈)
+k r40/widgets/aib-host/aib-host.js "for (const e of A.lamps) e.style.opacity = lo;" "for (const e of A.lamps) e.setAttribute('opacity', lo);"
 # CK180 連不上的主機不畫成暗灰(r40_host_states)
 k r40/widgets/aib-host/aib-host.js "(!h || h.state === 'offline' ? 'off' :" "(!h ? 'off' :"
 # CK181 「確認清理」假裝能按(真的刪還沒接上)(r40_host_clean_not_faked)
@@ -500,7 +500,7 @@ k r40/widgets/r40-widgets.js "try { j = await pfGet(n); } catch (e) { return fal
 # CK250 主機列搬到 aibd 之後沒刪瀏覽器的 key(r40_hostbar_prefs_aibd;9ad07 12-16 page_prefs hostbar)
 k r40/widgets/r40-slots.js "try { await pfPut(was); lsDrop(); }" "try { await pfPut(was); }"
 # CK251 新 aibd 主機列還寫 localStorage(r40_hostbar_prefs_aibd)
-k r40/widgets/r40-slots.js "if (PF.srv) return pfSave({ open: P.open," "if (false) return pfSave({ open: P.open,"
+k r40/widgets/r40-slots.js "if (PF.srv) return pfSave(Object.assign({ open: P.open," "if (false) return pfSave(Object.assign({ open: P.open,"
 # CK252 aibd 已經有了,這台的舊 key 沒刪(r40_hostbar_prefs_aibd)
 k r40/widgets/r40-slots.js "{ take(j.value); lsDrop(); return true; }" "{ take(j.value); return true; }"
 # CK253 存的時候 409 沒重讀 revision(r40_hostbar_prefs_aibd)
