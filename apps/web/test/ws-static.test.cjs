@@ -18791,7 +18791,7 @@ lateChecks.push((async () => {
   const bad = list('PATH_SECRETS'), keep = list('PATHS_KEPT'), tok = list('TOKENS');
   const OLD = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9+/_-]{40,})/;
   const r = [bad.length, keep.length, tok.length, bad.map((x) => SE.test(x)), keep.map((x) => SE.test(x)), tok.map((x) => SE.test(x)), keep.map((x) => OLD.test(x) && [...x].length >= 60)];
-  ok(bad.length === 11 && keep.length === 4 && tok.length === 6 && r[3].every(Boolean) && r[4].every((x) => !x) && r[5].every(Boolean) && r[6].every(Boolean)
+  ok(bad.length === 12 && keep.length === 4 && tok.length === 6 && r[3].every(Boolean) && r[4].every((x) => !x) && r[5].every(Boolean) && r[6].every(Boolean)
     && ['sk-short', '0123456789abcdef0123456789abcdef0123456', '請把 ~/a/b 改成 c', 'ghp_short', '', null].every((x) => !SE.test(x)), 'reason: r45_secretish_paths ' + JSON.stringify(r));
   // 兩邊的規則逐字一樣(Rust 的 raw 字串 vs JS 的 regex 原文)
   const rsPre = (rs.match(/\n {20}r"(\(sk-[^"]*)",\n/) || [])[1], rsLong = (rs.match(/regex::Regex::new\(r"(\[A-Za-z0-9\+\/_-\]\{40,\})"\)/) || [])[1], rsPath = (rs.match(/regex::Regex::new\(r#"([^"]*"[^#]*)"#\)/) || [])[1];

@@ -1292,8 +1292,11 @@ mod tests {
     /// aeb5c N3 (afb95 REVIEW-r44c 附錄 4): the page's ws-static runs `SECRETISH` on these same
     /// two lists. A token in a path, a long run right after a path start, and base64 with `/`
     /// in the middle are still refused ...
-    const PATH_SECRETS: [&str; 11] = [
+    const PATH_SECRETS: [&str; 12] = [
         "/tmp/QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZn",
+        // a word only counts as a path when it starts like one: slashes and dashes in the
+        // middle of a 40+ long word do not make it a path (knife SX3 bites on this one)
+        "src-gen/out-dir/abc-def/ghi-jkl/mno-pqr/stu",
         // final rule (9ad07 / afb95 q_5618bcf8e5b7c916): standard base64 that starts with `/` and
         // has `/` inside is judged whole, quoted or not; base64url cut into path parts is refused
         // by the mixed-part check
