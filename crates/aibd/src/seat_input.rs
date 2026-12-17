@@ -1027,6 +1027,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 };
                 return crate::messages::seat_act(st, &seat, body).await;
             }
+            // DESIGN-keychain-once r1: a Claude key seat's helper asks for its own key; the
+            // seat is the token's, the account the book's (account_relay::key_act)
+            if crate::account_relay::is_key_act(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return crate::account_relay::key_act(&st, &seat, body).await;
+            }
             return crate::seat_send::act(st, key, body).await;
         }
         // 0d (3e53b REVIEW-ctlread 甲): the start-up token reads the listed acts, nothing else

@@ -4792,41 +4792,29 @@ pub(crate) async fn start_session(
     }
     // M2 (3e53b PRE-READ r2 1.): a Claude API key account's seat reads its key through aibd's
     // own helper from the system store; the key is in no argument and no variable.
-    // Guard against silent hangs when macOS Keychain blocks ad-hoc/updated builds waiting for
-    // an "Always Allow" prompt by probing `aibd acct-key <id>` with a 2-second timeout first.
+    // DESIGN-keychain-once r1: aibd reads the key itself, once, before the seat starts (the
+    // person meets the keychain window here, at the open); the helper then asks aibd
     if let Some(id) = crate::account_relay::key_helper_for(seat_id) {
         let exe = std::env::current_exe().ok();
         // the AIB home whose book the helper reads, named in its command (afb95 M1 ③)
         let aib_home = crate::plugins_page::home_now();
-        if let (Some(exe_path), Some(probe_home)) = (exe.clone(), aib_home.clone()) {
-            let probe_id = id.clone();
-            let probe = tokio::task::spawn_blocking(move || {
-                let mut cmd = std::process::Command::new(&exe_path);
-                cmd.arg("acct-key").arg(&probe_id).arg(&probe_home);
-                let (code, mut out) =
-                    crate::gh_view::run_timed(cmd, &crate::timers::CODESIGN_WAIT, None);
-                let non_empty = !out.iter().all(|b| b.is_ascii_whitespace());
-                out.fill(0);
-                match code {
-                    Some(0) if non_empty => Ok(()),
-                    None => Err("timeout"),
-                    _ => Err("empty"),
-                }
-            })
-            .await
-            .unwrap_or(Err("join"));
-            if let Err(why) = probe {
-                let msg = if why == "timeout" {
-                    "macOS 鑰匙圈正在等待授權（逾時未回應），請先在系統彈窗按「永遠允許」，或重新貼上 API Key 後再試"
-                } else {
-                    "讀不到這組 API Key（鑰匙圈可能被拒絕或遺失），請重新貼上 API Key 或改用下一組可用帳號"
-                };
-                return Err(serde_json::json!({
-                    "code": "keychain_locked",
-                    "reason": "keychain_locked",
-                    "message": msg,
-                }));
-            }
+        let (warm_seat, warm_id) = (seat_id.to_owned(), id.clone());
+        let warm = tokio::task::spawn_blocking(move || {
+            crate::account_relay::key_warm(&warm_seat, &warm_id)
+        })
+        .await
+        .unwrap_or(Err("empty"));
+        if let Err(why) = warm {
+            let msg = if why == "timeout" {
+                "macOS 鑰匙圈正在等待授權（逾時未回應），請先在系統彈窗按「永遠允許」，或重新貼上 API Key 後再試"
+            } else {
+                "讀不到這組 API Key（鑰匙圈可能被拒絕或遺失），請重新貼上 API Key 或改用下一組可用帳號"
+            };
+            return Err(serde_json::json!({
+                "code": "keychain_locked",
+                "reason": "keychain_locked",
+                "message": msg,
+            }));
         }
         let folded = exe
             .as_deref()
