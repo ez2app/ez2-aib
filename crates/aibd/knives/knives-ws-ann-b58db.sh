@@ -54,7 +54,7 @@ k ws.js "if (t && (t.edge || t.i === ANN.sel)) { ANN.sel = t.i; annSnap();" "if 
 # AN22 ⌥ 拖還是去選 / 搬(要一定畫新的;§6;r45_ann_select_move)
 k ws.js "const t = e.altKey ? null : annPick(ANN.ops, p, tol, annMeasure);" "const t = annPick(ANN.ops, p, tol, annMeasure);"
 # AN23 搬了不能 ⌘Z(沒先存一份;§6;r45_ann_select_move)
-k ws.js "ANN.sel = t.i; annSnap(); ANN.grab = { k: 'mv', p, moved: false };" "ANN.sel = t.i; ANN.grab = { k: 'mv', p, moved: false };"
+k ws.js "ANN.sel = t.i; annSnap(); ANN.grab = { k: 'mv', p, moved: false," "ANN.sel = t.i; ANN.grab = { k: 'mv', p, moved: false,"
 # AN24 工具列拖不動(r45_ann_bar_drag)
 k ws.js "T.addEventListener('pointermove', (e) => { if (!g) return;" "T.addEventListener('pointermove', (e) => { if (true) return;"
 # AN25 拖到按鈕上也當成拖工具列(按鈕按不到;r45_ann_bar_drag)
@@ -95,6 +95,14 @@ k ws.js "const cols = o.t === 'mosaic' ? '' :" "const cols = false ? '' :"
 k ws.js "lw = Math.max(1, (o.w || 3) * k);" "lw = Math.max(2, 3 * k);"
 # AN43 又出現 ↖ 選取工具(r45_ann_no_sel_tool)
 k ws.js "const ANN_TOOLS = [['rect', '▭ 框']," "const ANN_TOOLS = [['sel', '↖ 選取'], ['rect', '▭ 框'],"
+# AN44 放大鏡又從原圖取樣(露出馬賽克底下;9ad07 讀碼 1;r45_ann_zoom_no_unmask)
+k ws.js "x.save(); x.clip(); x.drawImage(base || s, o.a.x - R / k / z," "x.save(); x.clip(); x.drawImage(s, o.a.x - R / k / z,"
+# AN45 底圖沒先蓋上馬賽克(r45_ann_zoom_no_unmask)
+k ws.js "g.drawImage(s, 0, 0); for (const o of ANN.ops) if (o.t === 'mosaic') annOp(g, o, 1, s); return c;" "g.drawImage(s, 0, 0); return c;"
+# AN46 搬走馬賽克沒標「這塊不再遮住了」(9ad07 讀碼 2;r45_ann_unveil)
+k ws.js "else if (o && o.t === 'mosaic' && was) annUnveil(was);" ""
+# AN47 刪掉馬賽克沒標(r45_ann_unveil)
+k ws.js "if (x.closest('[data-annpdel]')) { annSnap(); if (o.t === 'mosaic') annUnveil(o.r);" "if (x.closest('[data-annpdel]')) { annSnap();"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

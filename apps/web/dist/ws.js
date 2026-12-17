@@ -8411,7 +8411,7 @@
     d.innerHTML = `<div class="annh"><b>📸 ${fromShot ? '截圖' : '圖片'}</b><span class="annst" data-annst>拖框選範圍 · 或按「整張」· Esc 取消</span><span class="annw">${fromShot && ctHas('screen_capture') ? 'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)' : ''}</span><button type="button" class="ghx" data-annx="1" aria-label="關">×</button></div><div class="annc"><canvas class="annv" data-annv></canvas><input class="anntx" data-anntx hidden maxlength="200" placeholder="打字,Enter 放上"></div><div class="annfoot"><input class="apq annnote" data-annnote placeholder="附一句話（按「送進對話」時一起帶進輸入框）" maxlength="500"><div class="annfmts"><select class="fvsel" data-annfmt aria-label="存檔格式"><option value="webp">WebP 小檔</option><option value="png">PNG 無損</option><option value="jpg">JPG 相容</option></select><select class="fvsel" data-annq aria-label="畫質"><option value="high">高畫質 92%</option><option value="normal">標準 82%</option><option value="min">高壓縮 70%</option></select></div></div><div class="annt"><button type="button" class="k" data-annall="1">整張</button>${ANN_TOOLS.map(([k, w]) => `<button type="button" class="k" data-anntool="${k}" title="${esc(Object.keys(ANN_KEYS).find((x) => ANN_KEYS[x] === k) || '').toUpperCase()}" disabled>${w}</button>`).join('')}${ANN_COLORS.map((c, i) => `<button type="button" class="annsw ${i ? '' : 'on'}" data-anncol="${c}" data-bg="${c}" aria-label="顏色 ${c}"></button>`).join('')}<button type="button" class="k" data-annpick="1" disabled>🎨 從圖上取色</button><button type="button" class="k" data-annundo="1" disabled>${annKeyName('⌘Z')}</button><button type="button" class="k" data-annredo="1" disabled>${annKeyName('⇧⌘Z')}</button><span class="annouts"><button type="button" class="k annout" data-annclip="1" disabled>複製到剪貼簿</button><button type="button" class="k annout" data-annwebp="1" disabled>存檔</button><button type="button" class="go annok" data-annok="1" disabled>送進對話</button></span></div><div class="cthf">送出前請自己看一下:密碼、權杖、Email 的地方用「▦ 馬賽克」蓋掉</div>`;
     document.body.appendChild(d); ANN.el = d; ctPaint(d);
     { const T = d.querySelector('.annt'), C = d.querySelector('.annc'), F = d.querySelector('.annfoot'); if (T && C) { T.classList.add('annfloat'); C.append(T); annBarDrag(T, C); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b); } } // §3 工具列浮在圖的中下方;複製 / 存檔收到下面那列
-    Object.assign(ANN, { img, crop: null, drag: null, sel: null, grab: null, pickBack: false, past: [], future: [], ops: [], redo: [], tool: 'rect', col: ANN_COLORS[0], picking: false, work: null, slot: slot != null ? slot : null });
+    Object.assign(ANN, { img, crop: null, drag: null, sel: null, grab: null, pickBack: false, past: [], future: [], unveil: [], ops: [], redo: [], tool: 'rect', col: ANN_COLORS[0], picking: false, work: null, slot: slot != null ? slot : null });
     const cv = d.querySelector('[data-annv]');
     ANN.cv = cv; annFit(); annDraw();
     annCrop({ x: 0, y: 0, w: img.naturalWidth || img.width, h: img.naturalHeight || img.height }); // 一進來整張就選好、工具直接能用(§3);要裁切用 ✂ 工具
@@ -8492,6 +8492,8 @@
     o.a = { x: fx, y: fy }; o.b = { x: p.x, y: p.y }; annFitR(o);
   }
   // 復原:每次改之前存一份(搬、改大小、換色、刪、新增、改字都一樣);裁切會換座標 ⇒ 裁切後清掉
+  // 馬賽克被搬走 / 刪掉:原本那一塊畫紅虛線、狀態列寫一行(9ad07 讀碼 2;不多問,⌘Z 復原時一起收掉)
+  const annUnveil = (r) => { (ANN.unveil = ANN.unveil || []).push(Object.assign({}, r)); const st = ANN.el && ANN.el.querySelector('[data-annst]'); if (st) { st.textContent = '這塊不再遮住了(⌘Z 可以放回去)'; st.classList.add('bad'); } };
   const annSnap = () => { ANN.past.push(JSON.stringify(ANN.ops)); if (ANN.past.length > 100) ANN.past.shift(); ANN.future = []; };
   const annTol = (e) => ((e && e.pointerType === 'touch' ? 22 : 10) / (ANN.k || 1)); // 觸控點選範圍 44 px 見方
   const annMeasure = (o) => { try { const x = ANN.cv.getContext('2d'); x.save(); x.font = `700 ${o.f || 22}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; const w = x.measureText(String(o.s || '')).width; x.restore(); return w; } catch (e) { return String(o.s || '').length * (o.f || 22) * 0.9; } };
@@ -8529,7 +8531,7 @@
     { const b = x.closest('[data-annpz]'); if (b) { annSnap(); o.z = Number(b.dataset.annpz); return done(); } }
     if (x.closest('[data-annpedit]')) { annText(o.a, ANN.sel); return true; }
     if (x.closest('[data-annpdup]')) { annSnap(); const c = JSON.parse(JSON.stringify(o)); annMoveOp(c, 24, 24); ANN.ops.push(c); ANN.sel = ANN.ops.length - 1; return done(); }
-    if (x.closest('[data-annpdel]')) { annSnap(); ANN.ops.splice(ANN.sel, 1); ANN.sel = null; return done(); }
+    if (x.closest('[data-annpdel]')) { annSnap(); if (o.t === 'mosaic') annUnveil(o.r); ANN.ops.splice(ANN.sel, 1); ANN.sel = null; return done(); }
     return false;
   }
   function annDown(e) {
@@ -8538,9 +8540,9 @@
     if (ANN.crop && ANN.tool !== 'crop') {
       const tol = annTol(e), o = ANN.sel != null ? ANN.ops[ANN.sel] : null;
       const h = o && !e.altKey ? annHandles(o, annMeasure).find((q) => Math.hypot(q.x - p.x, q.y - p.y) < tol + 4) : null;
-      if (h) { annSnap(); ANN.grab = { k: h.k, p, moved: false }; ANN.cv.setPointerCapture(e.pointerId); return annPop(); }
+      if (h) { annSnap(); ANN.grab = { k: h.k, p, moved: false, r0: Object.assign({}, o.r) }; ANN.cv.setPointerCapture(e.pointerId); return annPop(); }
       const t = e.altKey ? null : annPick(ANN.ops, p, tol, annMeasure);
-      if (t && (t.edge || t.i === ANN.sel)) { ANN.sel = t.i; annSnap(); ANN.grab = { k: 'mv', p, moved: false }; ANN.cv.setPointerCapture(e.pointerId); annDraw(); return annPop(); }
+      if (t && (t.edge || t.i === ANN.sel)) { ANN.sel = t.i; annSnap(); ANN.grab = { k: 'mv', p, moved: false, r0: Object.assign({}, ANN.ops[t.i].r) }; ANN.cv.setPointerCapture(e.pointerId); annDraw(); return annPop(); }
       if (ANN.tool === 'text' && !t) return annText(p);
       ANN.drag = { a: p, b: p, in: t ? t.i : null }; ANN.cv.setPointerCapture(e.pointerId); return;
     }
@@ -8556,7 +8558,7 @@
     if (ANN.grab) { const p = annPt(e), o = ANN.ops[ANN.sel]; if (o) { if (ANN.grab.k === 'mv') annMoveOp(o, p.x - ANN.grab.p.x, p.y - ANN.grab.p.y); else annSizeOp(o, ANN.grab.k, p); } if (Math.hypot(p.x - ANN.grab.p.x, p.y - ANN.grab.p.y) > 0) ANN.grab.moved = true; if (ANN.grab.k === 'mv') ANN.grab.p = p; annDraw(); return annPop(); }
     if (ANN.drag) { const p = annPt(e); ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p; annDraw(); } }
   function annUp() {
-    if (ANN.grab) { if (!ANN.grab.moved) ANN.past.pop(); ANN.grab = null; annDraw(); annBtns(); return annPop(); } // 只點一下沒動:那份復原點拿掉
+    if (ANN.grab) { const o = ANN.ops[ANN.sel], was = ANN.grab.r0; if (!ANN.grab.moved) ANN.past.pop(); else if (o && o.t === 'mosaic' && was) annUnveil(was); ANN.grab = null; annDraw(); annBtns(); return annPop(); } // 只點一下沒動:那份復原點拿掉
     const D = ANN.drag; ANN.drag = null; if (!D) return;
     const r = { x: Math.min(D.a.x, D.b.x), y: Math.min(D.a.y, D.b.y), w: Math.abs(D.b.x - D.a.x), h: Math.abs(D.b.y - D.a.y) };
     if (!ANN.crop) { if (r.w > 8 && r.h > 8) annCrop(r); else annDraw(); return; }
@@ -8585,29 +8587,37 @@
   }
   // 把清單畫到一張 2d 上(k = 縮放;匯出時 k = 1)
   // 一筆標註畫到 x 上(k = 縮放;s = 底圖);清單、拖曳中的預覽都用這一支(9ad07 DESIGN-shot-editor §1:拉的時候就是最後的樣子)
-  function annOp(x, o, k, s) {
+  function annOp(x, o, k, s, base) {
     const r = { x: o.r.x * k, y: o.r.y * k, w: o.r.w * k, h: o.r.h * k }, lw = Math.max(1, (o.w || 3) * k); // 線粗存在那一筆(o.w),畫面和匯出照同一個比例
     x.save(); x.strokeStyle = o.col; x.fillStyle = o.col; x.lineWidth = lw; x.lineCap = 'round';
     if (o.t === 'rect') x.strokeRect(r.x, r.y, r.w, r.h);
     else if (o.t === 'ellipse') { x.beginPath(); x.ellipse(r.x + r.w / 2, r.y + r.h / 2, Math.max(1, r.w / 2), Math.max(1, r.h / 2), 0, 0, Math.PI * 2); x.stroke(); }
     else if (o.t === 'arrow') { const ax = o.a.x * k, ay = o.a.y * k, bx = o.b.x * k, by = o.b.y * k, an = Math.atan2(by - ay, bx - ax), hl = Math.max(10, 16 * k); x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke(); x.beginPath(); x.moveTo(bx, by); x.lineTo(bx - hl * Math.cos(an - 0.45), by - hl * Math.sin(an - 0.45)); x.lineTo(bx - hl * Math.cos(an + 0.45), by - hl * Math.sin(an + 0.45)); x.closePath(); x.fill(); }
     else if (o.t === 'mosaic') { const cell = Math.max(6, Math.round(12 * k)), sc = document.createElement('canvas'), sw = Math.max(1, Math.ceil(r.w / cell)), sh = Math.max(1, Math.ceil(r.h / cell)); sc.width = sw; sc.height = sh; sc.getContext('2d').drawImage(s, o.r.x, o.r.y, Math.max(1, o.r.w), Math.max(1, o.r.h), 0, 0, sw, sh); x.imageSmoothingEnabled = false; x.drawImage(sc, 0, 0, sw, sh, r.x, r.y, r.w, r.h); }
-    else if (o.t === 'zoom') { const R = Math.max(40, Math.max(r.w, r.h) / 2 || 60 * k), cx = o.a.x * k, cy = o.a.y * k, z = o.z || 2; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.save(); x.clip(); x.drawImage(s, o.a.x - R / k / z, o.a.y - R / k / z, (2 * R) / k / z, (2 * R) / k / z, cx - R, cy - R, 2 * R, 2 * R); x.restore(); x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke(); }
+    else if (o.t === 'zoom') { const R = Math.max(40, Math.max(r.w, r.h) / 2 || 60 * k), cx = o.a.x * k, cy = o.a.y * k, z = o.z || 2; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.save(); x.clip(); x.drawImage(base || s, o.a.x - R / k / z, o.a.y - R / k / z, (2 * R) / k / z, (2 * R) / k / z, cx - R, cy - R, 2 * R, 2 * R); x.restore(); x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke(); }
     else if (o.t === 'num') { const cx = o.a.x * k, cy = o.a.y * k, R0 = Math.max(12, 16 * k); x.beginPath(); x.arc(cx, cy, R0, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = `800 ${Math.round(R0 * 1.15)}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(o.n || 1), cx, cy + 1); }
     else if (o.t === 'text' && o.s) { const fz = (o.f || 22) * k; x.font = `700 ${fz}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; x.lineWidth = Math.max(1, 4 * k); x.strokeStyle = '#000a'; x.strokeText(o.s, o.a.x * k, o.a.y * k); x.fillText(o.s, o.a.x * k, o.a.y * k); }
     x.restore();
   }
+  // 放大鏡一律從「蓋過所有馬賽克的底圖」取樣(9ad07 讀碼:從原圖取樣會把馬賽克底下的字放大印出來;跟加的先後順序無關)
+  function annMosaicBase(s) {
+    if (!ANN.ops.some((o) => o.t === 'mosaic')) return s;
+    const c = document.createElement('canvas'); c.width = s.width || s.naturalWidth; c.height = s.height || s.naturalHeight;
+    const g = c.getContext('2d'); g.drawImage(s, 0, 0); for (const o of ANN.ops) if (o.t === 'mosaic') annOp(g, o, 1, s); return c;
+  }
   function annPaint(x, k) {
     const s = annSrc(); x.drawImage(s, 0, 0, s.width * k, s.height * k);
-    for (const o of ANN.ops) annOp(x, o, k, s);
+    const base = ANN.ops.some((o) => o.t === 'zoom') ? annMosaicBase(s) : s; ANN._base = base;
+    for (const o of ANN.ops) annOp(x, o, k, s, base);
   }
   function annDraw() {
     const x = ANN.cv.getContext('2d'); x.clearRect(0, 0, ANN.cv.width, ANN.cv.height); annPaint(x, ANN.k);
+    for (const u of ANN.unveil || []) { const k = ANN.k; x.save(); x.setLineDash([6, 4]); x.strokeStyle = '#ff5a52'; x.lineWidth = 2; x.strokeRect(u.x * k, u.y * k, u.w * k, u.h * k); x.restore(); } // 搬走 / 刪掉的馬賽克原本那一塊(只畫在畫面上，不進匯出)
     if (ANN.sel != null && ANN.ops[ANN.sel] && !ANN.drag) { const o = ANN.ops[ANN.sel], b = annBoxOf(o, annMeasure), k = ANN.k; x.save(); x.setLineDash([5, 4]); x.strokeStyle = '#fff'; x.lineWidth = 1.5; if (o.t !== 'arrow') x.strokeRect((b.x - 5) * k, (b.y - 5) * k, (b.w + 10) * k, (b.h + 10) * k); x.setLineDash([]); x.fillStyle = '#fff'; x.strokeStyle = '#000'; for (const q of annHandles(o, annMeasure)) { x.beginPath(); x.arc(q.x * k, q.y * k, 6, 0, Math.PI * 2); x.fill(); x.stroke(); } x.restore(); }
     const D = ANN.drag; if (!D) return;
     const r = { x: Math.min(D.a.x, D.b.x) * ANN.k, y: Math.min(D.a.y, D.b.y) * ANN.k, w: Math.abs(D.b.x - D.a.x) * ANN.k, h: Math.abs(D.b.y - D.a.y) * ANN.k };
     // 標註中(有範圍、不是裁切工具):拖曳的預覽畫成最後的形狀(圈就是圈、箭頭就是箭頭),不再一律方框
-    if (ANN.crop && ANN.tool !== 'crop') { const p = { x: Math.min(D.a.x, D.b.x), y: Math.min(D.a.y, D.b.y), w: Math.abs(D.b.x - D.a.x), h: Math.abs(D.b.y - D.a.y) }; return annOp(x, { t: ANN.tool, col: ANN.col, a: D.a, b: D.b, r: p }, ANN.k, annSrc()); }
+    if (ANN.crop && ANN.tool !== 'crop') { const p = { x: Math.min(D.a.x, D.b.x), y: Math.min(D.a.y, D.b.y), w: Math.abs(D.b.x - D.a.x), h: Math.abs(D.b.y - D.a.y) }; return annOp(x, { t: ANN.tool, col: ANN.col, a: D.a, b: D.b, r: p }, ANN.k, annSrc(), ANN.tool === 'zoom' ? annMosaicBase(annSrc()) : null); }
     x.save(); x.setLineDash([6, 4]); x.strokeStyle = ANN.crop ? ANN.col : '#e2b34a'; x.lineWidth = 2;
     if (!ANN.crop) { x.fillStyle = '#0009'; x.fillRect(0, 0, ANN.cv.width, r.y); x.fillRect(0, r.y + r.h, ANN.cv.width, ANN.cv.height - r.y - r.h); x.fillRect(0, r.y, r.x, r.h); x.fillRect(r.x + r.w, r.y, ANN.cv.width - r.x - r.w, r.h); x.fillStyle = '#e2b34a'; x.font = '12px sans-serif'; x.fillText(`${Math.round(r.w / ANN.k)} × ${Math.round(r.h / ANN.k)}`, r.x + 4, Math.max(12, r.y - 6)); }
     x.strokeRect(r.x, r.y, r.w, r.h); x.restore();
@@ -8635,7 +8645,7 @@
     if (x.closest('[data-annclip]')) return annClip(x.closest('[data-annclip]'));
     if (x.closest('[data-annwebp]')) return annWebp(x.closest('[data-annwebp]'));
   }
-  function annUndo(redo) { const A = redo ? ANN.future : ANN.past, B = redo ? ANN.past : ANN.future; if (!A.length) return; B.push(JSON.stringify(ANN.ops)); ANN.ops = JSON.parse(A.pop()); ANN.sel = null; annDraw(); annBtns(); annPop(); }
+  function annUndo(redo) { const A = redo ? ANN.future : ANN.past, B = redo ? ANN.past : ANN.future; if (!A.length) return; B.push(JSON.stringify(ANN.ops)); ANN.ops = JSON.parse(A.pop()); ANN.sel = null; ANN.unveil = []; annDraw(); annBtns(); annPop(); }
   function annKey(e) {
     if (e.target.matches && e.target.matches('[data-anntx]')) {
       if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target, v = t.value.trim();
@@ -8650,7 +8660,7 @@
     if (e.metaKey || e.ctrlKey || e.altKey || imeBusy(e) || (e.target.matches && e.target.matches('input,textarea,select'))) return; // 附一句話那格打字不攔
     // Enter = 送出：只在焦點是工具 / 顏色鈕、或沒有焦點(畫布、窗本身)時;焦點在別的按鈕(取消、複製、存檔…)讓那顆自己處理(9ad07 讀碼:Tab 到取消按 Enter 會送出)
     const onBtn = e.target.closest && e.target.closest('button'), toolBtn = onBtn && onBtn.matches('[data-anntool],[data-anncol]');
-    if ((e.key === 'Delete' || e.key === 'Backspace') && ANN.sel != null && ANN.ops[ANN.sel]) { e.preventDefault(); annSnap(); ANN.ops.splice(ANN.sel, 1); ANN.sel = null; annDraw(); annBtns(); return annPop(); }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && ANN.sel != null && ANN.ops[ANN.sel]) { e.preventDefault(); annSnap(); if (ANN.ops[ANN.sel].t === 'mosaic') annUnveil(ANN.ops[ANN.sel].r); ANN.ops.splice(ANN.sel, 1); ANN.sel = null; annDraw(); annBtns(); return annPop(); }
     if (e.key === 'Enter' && ANN.crop && !imeBusy(e) && (!onBtn || toolBtn)) { e.preventDefault(); return annDone(); }
     if (e.key === 'Enter' && !imeBusy(e)) return; // 別的按鈕自己處理
     const kk = String(e.key || '').toLowerCase();

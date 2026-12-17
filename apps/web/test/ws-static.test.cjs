@@ -17725,7 +17725,7 @@ lateChecks.push((async () => {
 // r45 截圖標註窗第一顆(b58db 12-17;9ad07 DESIGN-shot-editor §1 / §3,Andy 19:0x「圈、箭頭拉的時候都是方框」「一進去要先按整張」)
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
   const cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
-  const src = cut('  function annOp(x, o, k, s) {', '  function annPixel(p) {');
+  const src = cut('  function annOp(x, o, k, s, base) {', '  function annPixel(p) {');
   const run = (ann) => { const calls = []; const x = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => { calls.push(k); }), set: (t, k, v) => { t[k] = v; return true; } });
     const ANN = Object.assign({ cv: { width: 400, height: 300, getContext: () => x }, k: 1, ops: [], col: '#f00' }, ann);
     new Function('ANN', 'annSrc', 'document', src + '\nreturn annDraw;')(ANN, () => ({ width: 400, height: 300 }), { createElement: () => ({ getContext: () => x }) })();
@@ -17744,7 +17744,7 @@ lateChecks.push((async () => {
   { let crop2 = null; const A2 = { drag: { a: { x: 50, y: 40 }, b: { x: 250, y: 190 } }, crop: { x: 100, y: 100, w: 400, h: 300 }, tool: 'crop', ops: [{ t: 'mosaic', col: '#f00', a: { x: 60, y: 50 }, b: { x: 100, y: 80 }, r: { x: 60, y: 50, w: 40, h: 30 } }], redo: [] };
     const orig = { x: A2.crop.x + A2.ops[0].r.x, y: A2.crop.y + A2.ops[0].r.y };
     new Function('ANN', 'annCrop', 'annDraw', 'annBtns', up + '\nreturn annUp;')(A2, (r) => { crop2 = r; }, () => {}, () => {})();
-    const op = cut('  function annOp(x, o, k, s) {', '  function annPaint(x, k) {'), got = { src: null, dst: null, smooth: null };
+    const op = cut('  function annOp(x, o, k, s, base) {', '  function annPaint(x, k) {'), got = { src: null, dst: null, smooth: null };
     const sc = { getContext: () => ({ drawImage: (img, sx, sy, sw, sh) => { got.src = [sx, sy, sw, sh]; } }) };
     const X = { save() {}, restore() {}, set imageSmoothingEnabled(v) { got.smooth = v; }, drawImage: (img, a, b, c, d, dx, dy, dw, dh) => { got.dst = [dx, dy, dw, dh]; } };
     new Function('document', op + '\nreturn annOp;')({ createElement: () => sc })(X, A2.ops[0], 1, { work: 1 });
@@ -17761,7 +17761,7 @@ lateChecks.push((async () => {
     const F2 = new Function('ANN', 'ANN_COLORS', 'annPt', 'annPixel', 'annBtns', 'ctPicked', 'annText', 'annDraw', 'annCrop', 'ctPaint', src2 + '\nreturn { annDown, annUp };')(ANN, [], (e) => e.p, () => '', () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
     F2.annDown({ p: { x: 50, y: 60 }, pointerId: 1 }); F2.annUp(); ANN.sel = null; F2.annDown({ p: { x: 200, y: 80 }, pointerId: 1 }); F2.annUp();
     const nums = ANN.ops.filter((o) => o.t === 'num'); ANN.redo = [];
-    const op = cut('  function annOp(x, o, k, s) {', '  function annPaint(x, k) {'), calls = [];
+    const op = cut('  function annOp(x, o, k, s, base) {', '  function annPaint(x, k) {'), calls = [];
     const x = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => { calls.push(k + (k === 'fillText' ? ':' + a[0] : '')); }), set: (t, k, v) => { t[k] = v; return true; } });
     new Function(op + '\nreturn annOp;')()(x, nums[1], 1, {});
     ok(nums.length === 2 && nums[0].n === 1 && nums[1].n === 2 && nums[1].a.x === 200 && ANN.redo.length === 0 && calls.includes('arc') && calls.includes('fillText:2') && !calls.includes('strokeRect'), 'reason: r45_ann_num ' + JSON.stringify([nums, calls])); }
@@ -17863,11 +17863,28 @@ lateChecks.push((async () => {
       && col === '#3' && w === 6 && col0 === '#f00' && dup === 2 && afterDel === 1 && e.ANN.ops.length === 2 && JSON.stringify(t.st.text) === JSON.stringify([{ x: 5, y: 30 }, 0]) && !/prompt\(/.test(cut('  // §6 點一下就選到', '  function annCrop(r) {')),
       'reason: r45_ann_pop ' + JSON.stringify([col, w, col0, dup, afterDel, t.st.text])); }
   // 線粗、字大小、放大倍率存在那一筆，畫面(k<1)和匯出(k=1)同一個比例
-  { const op = cut('  function annOp(x, o, k, s) {', '  function annPaint(x, k) {'); const rec = []; const X = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { if (k === 'lineWidth' || k === 'font') rec.push(k + '=' + v); t[k] = v; return true; } });
+  { const op = cut('  function annOp(x, o, k, s, base) {', '  function annPaint(x, k) {'); const rec = []; const X = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { if (k === 'lineWidth' || k === 'font') rec.push(k + '=' + v); t[k] = v; return true; } });
     const f = new Function('document', op + '\nreturn annOp;')({ createElement: () => ({ getContext: () => X }) });
     f(X, Object.assign(RECT(), { w: 6 }), 0.5, {}); f(X, Object.assign(RECT(), { w: 6 }), 1, {}); f(X, { t: 'text', s: 'a', f: 30, col: '#f00', a: { x: 0, y: 0 }, r: { x: 0, y: 0, w: 0, h: 0 } }, 0.5, {});
     ok(rec[0] === 'lineWidth=3' && rec[1] === 'lineWidth=6' && rec.some((x) => x.startsWith('font=700 15px')), 'reason: r45_ann_export_same ' + JSON.stringify(rec)); }
   ok(!W.includes("['sel', '↖ 選取']") && !W.includes("v: 'sel'"), 'reason: r45_ann_no_sel_tool');
+  // 9ad07 讀碼 1:放大鏡一律從蓋過馬賽克的底圖取樣(先馬賽克再放大鏡、先放大鏡再馬賽克、放大鏡搬到馬賽克上 都一樣),不准取原圖
+  { const src3 = cut('  function annOp(x, o, k, s, base) {', '  function annDraw() {');
+    const runZ = (ops) => { const S0 = { tag: 'orig', width: 400, height: 300 }, made = [], zoomSrc = [];
+      const draws = {}; const mkCtx = (tag) => { let clipped = false; return { save() {}, restore() {}, beginPath() {}, arc() {}, stroke() {}, fill() {}, clip() { clipped = true; }, set imageSmoothingEnabled(v) {}, drawImage(img) { draws[tag] = (draws[tag] || 0) + 1; if (clipped) { zoomSrc.push(img.tag === 'orig' ? 'orig' : img.tag + ':' + (draws[img.tag] || 0)); clipped = false; } }, getContext() { return this; } }; };
+      const doc = { createElement: () => { const c = { tag: 'c' + made.length, width: 0, height: 0 }; const g = mkCtx(c.tag); c.getContext = () => g; made.push(c); return c; } };
+      const ANN = { ops }; const F = new Function('ANN', 'document', 'annSrc', src3 + '\nreturn annPaint;')(ANN, doc, () => S0);
+      F(mkCtx('main'), 1); return zoomSrc; };
+    const MZ = () => ({ t: 'mosaic', col: '#f00', a: { x: 0, y: 0 }, b: { x: 100, y: 100 }, r: { x: 0, y: 0, w: 100, h: 100 } }), ZM = (x) => ({ t: 'zoom', col: '#f00', a: { x, y: 50 }, b: { x, y: 50 }, r: { x, y: 50, w: 0, h: 0 }, z: 3 });
+    const z1 = runZ([MZ(), ZM(50)]), z2 = runZ([ZM(50), MZ()]), z3 = runZ([MZ(), ZM(300)]), z0 = runZ([ZM(50)]);
+    const covered = (z) => z.length === 1 && /:([2-9]|\d\d)$/.test(z[0]); // 底圖上畫過原圖 + 至少一塊馬賽克
+    ok(covered(z1) && covered(z2) && covered(z3) && z0[0] === 'orig', 'reason: r45_ann_zoom_no_unmask ' + JSON.stringify([z1, z2, z3, z0])); }
+  // 9ad07 讀碼 2:搬走 / 刪掉馬賽克 ⇒ 原本那一塊標出來、狀態列寫一行;⌘Z 一起收掉;搬別的不標(反方向)
+  { const MZ = () => ({ t: 'mosaic', col: '#f00', a: { x: 10, y: 10 }, b: { x: 110, y: 70 }, r: { x: 10, y: 10, w: 100, h: 60 } });
+    const m = H({ ops: [MZ()] }); m.F.annDown({ p: { x: 60, y: 40 }, pointerId: 1 }); m.F.annMove({ p: { x: 160, y: 140 } }); m.F.annUp(); const u1 = JSON.stringify(m.ANN.unveil); m.F.annUndo(false); const u2 = m.ANN.unveil.length;
+    const d = H({ ops: [MZ()], sel: 0 }); d.F.annPopClick({ closest: (q) => (q === '[data-annpdel]' ? {} : null) });
+    const r = H({ ops: [RECT()] }); r.F.annDown({ p: { x: 10, y: 40 }, pointerId: 1 }); r.F.annMove({ p: { x: 30, y: 60 } }); r.F.annUp();
+    ok(u1 === JSON.stringify([{ x: 10, y: 10, w: 100, h: 60 }]) && u2 === 0 && JSON.stringify(d.ANN.unveil) === JSON.stringify([{ x: 10, y: 10, w: 100, h: 60 }]) && !(r.ANN.unveil || []).length, 'reason: r45_ann_unveil ' + JSON.stringify([u1, u2, d.ANN.unveil, r.ANN.unveil])); }
   // 觸控點選範圍比較大(44 px 見方):框外 16 px,滑鼠點不到、手指點得到
   { const ms = H({ ops: [RECT()] }); ms.F.annDown({ p: { x: 126, y: 40 }, pointerId: 1, pointerType: 'mouse' }); const mSel = ms.ANN.grab ? 'grab' : 'none';
     const tc = H({ ops: [RECT()] }); tc.F.annDown({ p: { x: 126, y: 40 }, pointerId: 1, pointerType: 'touch' }); const tSel = tc.ANN.grab ? 'grab' : 'none';
