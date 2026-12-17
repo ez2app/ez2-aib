@@ -16111,6 +16111,50 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
       && ![pal, gh, cp, on].some((r) => /background:#/.test(r)) && /:root\[data-theme=light\]\{--cb-chip:var\(--gold-hov\);--cb-chip-line:var\(--gold-line\);--cb-chip-on:var\(--gold-cap\);--cb-hint:var\(--gold-soft\)\}/.test(xc), 'reason: r44_widget_panel_follows_theme ' + JSON.stringify([pal, cp])); }
   ok(rd.includes("lk.src = 'r40-look.js';") && rd.includes('if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;') && rd.includes("'theme.size': { why: 'not_wired'") && !/\bdraw\(|render\(|style=|sessionStorage/.test(lk), 'reason: r40_look_not_hooked');
 }
+// aeb5c VERIFY-r45-pv2-ann M1(9ad07 12-18):標註的編輯列用 P.hidden = true 收,可是 .annc .annpop 寫了 display:flex,蓋掉 [hidden],收不起來還擋圖。
+//   通用檢查:ws.js、r40/*.js 裡用 hidden 收起來的元素(字串裡 class="…" … hidden,或 X.hidden = / toggleAttribute('hidden') 而 X 是 querySelector('.類') / className = '類'),
+//   它的類在 css 有「顯示」(display 不是 none)的規則,每一個載那支 css 的頁面都要有「.類[hidden]{display:none}」或整頁的「[hidden]{display:none!important}」。列出缺的
+{ const jsF = ['apps/web/dist/ws.js', ...fs.readdirSync(path.join(root, 'apps/web/dist/r40')).filter((f) => f.endsWith('.js')).map((f) => 'apps/web/dist/r40/' + f)];
+  const hid = new Map(); // class -> [where]
+  const add = (c, w) => { if (!hid.has(c)) hid.set(c, []); hid.get(c).push(w); };
+  for (const f of jsF) {
+    const L = fs.readFileSync(path.join(root, f), 'utf8').split('\n');
+    L.forEach((ln, i) => {
+      // 1) 字串裡的 <x class="a b" ... hidden>
+      for (const m of ln.matchAll(/<[a-z][a-z0-9]*\s[^<>]*?class="([^"$]+)"[^<>]*?\shidden[\s>=]/g)) m[1].split(/\s+/).forEach((c) => add(c, f + ':' + (i + 1)));
+      for (const m of ln.matchAll(/<[a-z][a-z0-9]*\s[^<>]*?\shidden\s[^<>]*?class="([^"$]+)"/g)) m[1].split(/\s+/).forEach((c) => add(c, f + ':' + (i + 1)));
+      // 2) X.hidden = … / X.toggleAttribute('hidden' …):往回找 X 是哪個 class
+      for (const m of ln.matchAll(/([A-Za-z_$][\w$]*)\.(?:hidden\s*=(?!=)|toggleAttribute\(\s*'hidden')/g)) {
+        const v = m[1]; let c = null;
+        for (let j = i; j >= Math.max(0, i - 40) && !c; j--) {
+          const t = L[j], re = new RegExp('\\b' + v.replace(/\$/g, '\\$') + "\\s*=\\s*[^;,]*?querySelector\\(\\s*'\\.([\\w-]+)|\\b" + v.replace(/\$/g, '\\$') + "\\.className\\s*=\\s*'([\\w-]+)");
+          const k = re.exec(t); if (k) c = k[1] || k[2];
+        }
+        if (c) add(c, f + ':' + (i + 1));
+      }
+    });
+  }
+  // 頁面各自載哪些 css(dist/*.html、dist/r40/*.html 的 <link>);一條「顯示」規則要在每一個載它的頁面上都被 [hidden] 蓋掉
+  const pages = [];
+  for (const d of ['apps/web/dist', 'apps/web/dist/r40']) for (const h of fs.readdirSync(root + '/' + d).filter((f) => f.endsWith('.html'))) {
+    const s = fs.readFileSync(root + '/' + d + '/' + h, 'utf8'); const L = [...s.matchAll(/<link[^>]*href="([^"]+\.css)"/g)].map((m) => path.posix.normalize(d + '/' + m[1]));
+    if (L.length) pages.push([d + '/' + h, L]);
+  }
+  const rulesOf = new Map();
+  for (const f of new Set(pages.flatMap((p) => p[1]))) { let s = ''; try { s = fs.readFileSync(root + '/' + f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); } catch (e) { continue; } rulesOf.set(f, [...s.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2]])); }
+  const glob = (f) => (rulesOf.get(f) || []).some(([sel, b]) => sel.split(',').some((x) => x.trim() === '[hidden]') && /display:\s*none\s*!important/.test(b));
+  const lastIs = (x, c) => new RegExp('\\.' + c + '(?![\\w-])[^\\s>+~]*$').test(x.trim()) && !/\[hidden\]/.test(x.trim().split(/[\s>+~]+/).pop());
+  const miss = [];
+  for (const [c, where] of hid) for (const [f, R0] of rulesOf) {
+    const shows = R0.filter(([sel, b]) => /display:\s*(?!none)[a-z-]+/.test(b) && sel.split(',').some((x) => lastIs(x, c)));
+    if (!shows.length) continue;
+    for (const [pg, L] of pages.filter((p) => p[1].includes(f))) {
+      const ok = L.some(glob) || L.some((g) => (rulesOf.get(g) || []).some(([sel, b]) => /display:\s*none/.test(b) && sel.split(',').some((x) => new RegExp('\\.' + c + '(?![\\w-])[^\\s>+~]*\\[hidden\\]').test(x))));
+      if (!ok) miss.push(c + ' | ' + f.replace('apps/web/dist/', '') + ' "' + shows[0][0].slice(0, 60) + '" | 頁 ' + pg.replace('apps/web/dist/', '') + ' | 收起在 ' + where.slice(0, 2).map((w) => w.replace('apps/web/dist/', '')).join(','));
+    }
+  }
+  ok(hid.size >= 20 && hid.has('annpop') && miss.length === 0, 'reason: hidden_beats_display ' + [...new Set(miss)].join(' ; '));
+}
 // 等到條件成立(每 10 ms 看一次,最多 3 秒)再斷言;不等固定時間(9ad07 r46:等 5 / 10 ms 就檢查,Windows 機器忙時還沒畫完就紅)
 const waitUntil = async (f, cap = 3000) => { for (const t0 = Date.now(); !f() && Date.now() - t0 < cap;) await new Promise((r) => setTimeout(r, 10)); };
 // r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的
