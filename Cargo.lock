@@ -399,6 +399,7 @@ version = "0.2.0-preview.22"
 dependencies = [
  "aib-sys",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

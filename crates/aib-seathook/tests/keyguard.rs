@@ -27,7 +27,11 @@ fn keygen(path: &Path) {
 }
 
 fn fp_by_keygen(pubf: &Path) -> String {
-    let o = Command::new("ssh-keygen").arg("-lf").arg(pubf).output().unwrap();
+    let o = Command::new("ssh-keygen")
+        .arg("-lf")
+        .arg(pubf)
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&o.stdout)
         .split_whitespace()
         .nth(1)
@@ -106,16 +110,22 @@ impl Home {
         ch.wait_with_output().unwrap()
     }
     fn standin(&self, args: &[&str]) -> Output {
-        self.cmd(self.root.join(".ez2-aib/keyguard/bin/ssh").to_str().unwrap())
-            .args(args)
-            .output()
-            .unwrap()
+        self.cmd(
+            self.root
+                .join(".ez2-aib/keyguard/bin/ssh")
+                .to_str()
+                .unwrap(),
+        )
+        .args(args)
+        .output()
+        .unwrap()
     }
     fn f(&self) -> String {
         self.root.join("ssh_config").display().to_string()
     }
     fn events(&self) -> String {
-        std::fs::read_to_string(self.root.join(".ez2-aib/seathook/events.jsonl")).unwrap_or_default()
+        std::fs::read_to_string(self.root.join(".ez2-aib/seathook/events.jsonl"))
+            .unwrap_or_default()
     }
 }
 
@@ -142,7 +152,10 @@ fn layer_a_on_the_real_ssh_g() {
     let o = h.hook(&format!("ssh -F {f} andymini uptime"));
     assert_eq!(o.status.code(), Some(2), "k1: {}", err(&o));
     assert!(err(&o).contains("andymini-seat"), "k1_hint: {}", err(&o));
-    let o = h.hook(&format!("ssh -F {f} -i {}/k/andy pro13-seat uptime", h.root.display()));
+    let o = h.hook(&format!(
+        "ssh -F {f} -i {}/k/andy pro13-seat uptime",
+        h.root.display()
+    ));
     assert_eq!(o.status.code(), Some(2), "k2: {}", err(&o));
     let o = h.hook(&format!("ssh -F {f} 100.64.9.9 uptime"));
     assert_eq!(o.status.code(), Some(2), "k3: {}", err(&o));
@@ -155,7 +168,10 @@ fn layer_a_on_the_real_ssh_g() {
     let o = h.hook("grep -n ssh notes.txt");
     assert_eq!(o.status.code(), Some(0), "k15");
     let ev = h.events();
-    assert!(ev.contains("\"result\":\"block\"") && ev.contains("\"result\":\"pass\""), "events: {ev}");
+    assert!(
+        ev.contains("\"result\":\"block\"") && ev.contains("\"result\":\"pass\""),
+        "events: {ev}"
+    );
     assert!(!ev.contains("ProxyCommand=nc"), "l3_masked: {ev}");
 }
 
@@ -167,9 +183,18 @@ fn default_keys_and_a_key_with_no_pub() {
     let dot = h.root.join(".ssh");
     std::fs::create_dir_all(&dot).unwrap();
     std::fs::copy(h.root.join("k/andy"), dot.join("id_ed25519")).unwrap();
-    std::fs::set_permissions(dot.join("id_ed25519"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::set_permissions(
+        dot.join("id_ed25519"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
     let o = h.hook(&format!("ssh -F {f} bare uptime"));
-    assert_eq!(o.status.code(), Some(2), "k13+k14 (no .pub, -y): {}", err(&o));
+    assert_eq!(
+        o.status.code(),
+        Some(2),
+        "k13+k14 (no .pub, -y): {}",
+        err(&o)
+    );
 }
 
 #[test]
@@ -178,7 +203,10 @@ fn layer_b_refuses_in_a_script_and_runs_the_real_one_otherwise() {
     let f = h.f();
     let o = h.standin(&["-F", &f, "andymini", "true"]);
     assert_eq!(o.status.code(), Some(255), "k8: {}", err(&o));
-    assert!(!String::from_utf8_lossy(&o.stdout).contains("REAL"), "k8_not_run");
+    assert!(
+        !String::from_utf8_lossy(&o.stdout).contains("REAL"),
+        "k8_not_run"
+    );
     let o = h.standin(&["-F", &f, "pro13-seat", "true"]);
     assert_eq!(o.status.code(), Some(0), "k4_b: {}", err(&o));
     assert!(

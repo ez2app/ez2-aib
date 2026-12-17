@@ -132,7 +132,9 @@ fn short_opts(
                 let rest: String = chars[j + 1..].iter().collect();
                 let v = if rest.is_empty() {
                     i += 1;
-                    args.get(i).cloned().ok_or(format!("-{c} without its value"))?
+                    args.get(i)
+                        .cloned()
+                        .ok_or(format!("-{c} without its value"))?
                 } else {
                     rest
                 };
@@ -204,10 +206,10 @@ fn remote_of(op: &str) -> Option<String> {
             return Some(hp.to_owned());
         }
     }
-    if let Some(r) = op.strip_prefix('[').or_else(|| {
-        op.split_once("@[")
-            .map(|(_, r)| r)
-    }) {
+    if let Some(r) = op
+        .strip_prefix('[')
+        .or_else(|| op.split_once("@[").map(|(_, r)| r))
+    {
         let (h, after) = r.split_once(']')?;
         return after.starts_with(':').then(|| {
             let user = op.split_once("@[").map(|(u, _)| format!("{u}@"));
@@ -223,18 +225,34 @@ fn remote_of(op: &str) -> Option<String> {
 
 /// The places a call goes to. `prog` is the program's base name; `env` the variables it runs
 /// with (RSYNC_RSH, GIT_SSH, GIT_SSH_COMMAND). Err = not read (the caller decides).
-pub fn targets(prog: &str, args: &[String], env: &[(String, String)]) -> Result<Vec<Target>, String> {
-    let envv = |k: &str| env.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+pub fn targets(
+    prog: &str,
+    args: &[String],
+    env: &[(String, String)],
+) -> Result<Vec<Target>, String> {
+    let envv = |k: &str| {
+        env.iter()
+            .rev()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.clone())
+    };
     match prog {
         "ssh" => {
             let (opts, ops) = short_opts(args, SSH_VAL, SSH_KEEP, None)?;
             let dest = ops.first().ok_or("ssh without a destination")?;
             let (mut o, host) = ssh_dest(dest)?;
             o.splice(0..0, opts);
-            Ok(vec![Target { opts: o, dest: host }])
+            Ok(vec![Target {
+                opts: o,
+                dest: host,
+            }])
         }
         "scp" | "sftp" => {
-            let vals = if prog == "scp" { "cDFiJloPSX" } else { "BbcDFiJloPRSsX" };
+            let vals = if prog == "scp" {
+                "cDFiJloPSX"
+            } else {
+                "BbcDFiJloPRSsX"
+            };
             let (opts, ops) = short_opts(args, vals, "FiJlo", Some('P'))?;
             let remotes: Vec<String> = if prog == "sftp" {
                 let d = ops.first().ok_or("sftp without a destination")?;
@@ -423,7 +441,9 @@ pub fn judge_target(cfg: &Config, probe: &dyn Probe, t: &Target) -> (Verdict, Op
 }
 
 fn judge_resolved(cfg: &Config, probe: &dyn Probe, r: &Resolved, dest: &str) -> Verdict {
-    if r.proxyjump != "none" && !r.proxyjump.is_empty() || r.proxycommand != "none" && !r.proxycommand.is_empty() {
+    if r.proxyjump != "none" && !r.proxyjump.is_empty()
+        || r.proxycommand != "none" && !r.proxycommand.is_empty()
+    {
         return Verdict::Block(format!(
             "{dest} goes through a jump or a proxy command: keyguard does not judge those"
         ));
@@ -477,9 +497,21 @@ pub fn judge_call(cfg: &Config, probe: &dyn Probe, ts: &[Target]) -> (Verdict, V
     (worst, seen)
 }
 
-/// Layer A: one piece of a command (its words), with the variables set in front of it. None =
-/// not a call of this check. `Some(Err)` = a call not read.
-pub fn piece_call(words_in: &[String]) -> Option<(String, bool, Vec<String>, Vec<(String, String)>)> {
+/// One call of a program of this check, as layer A reads it from the words of a piece.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Call {
+    /// the base name (`ssh`, `git` …)
+    pub prog: String,
+    /// named by a path: layer B never sees it
+    pub absolute: bool,
+    pub args: Vec<String>,
+    /// the variables set in front of it
+    pub env: Vec<(String, String)>,
+}
+
+/// Layer A: one piece of a command (its words), wrappers (`env`, `timeout` …) and the variables
+/// set in front of it taken off. None = not a call of this check.
+pub fn piece_call(words_in: &[String]) -> Option<Call> {
     let mut w: Vec<String> = words_in.to_vec();
     let mut env = Vec::new();
     loop {
@@ -517,7 +549,12 @@ pub fn piece_call(words_in: &[String]) -> Option<(String, bool, Vec<String>, Vec
         return None;
     }
     let absolute = first.contains('/') || first.contains('\\');
-    Some((b, absolute, w[1..].to_vec(), env))
+    Some(Call {
+        prog: b,
+        absolute,
+        args: w[1..].to_vec(),
+        env,
+    })
 }
 
 /// Layer A on git: an ssh program named by GIT_SSH / GIT_SSH_COMMAND / `-c core.sshCommand=`
@@ -647,7 +684,13 @@ pub fn check_command(
     };
     let mut worst: Option<(Verdict, Vec<Resolved>)> = None;
     for w in &pieces {
-        let Some((prog, absolute, args, env)) = piece_call(w) else {
+        let Some(Call {
+            prog,
+            absolute,
+            args,
+            env,
+        }) = piece_call(w)
+        else {
             continue;
         };
         if prog == "git" {
@@ -864,7 +907,10 @@ mod tests {
     }
 
     fn g(host: &str, files: &[&str], only: bool) -> Result<String, String> {
-        let mut s = format!("hostname {host}\nidentitiesonly {}\nproxycommand none\n", if only { "yes" } else { "no" });
+        let mut s = format!(
+            "hostname {host}\nidentitiesonly {}\nproxycommand none\n",
+            if only { "yes" } else { "no" }
+        );
         for f in files {
             s.push_str(&format!("identityfile {f}\n"));
         }
@@ -881,15 +927,36 @@ mod tests {
     fn fake() -> Fake {
         let mut g_ = BTreeMap::new();
         g_.insert("andymini".into(), g("100.1.1.1", &["~/.ssh/id_rsa"], true));
-        g_.insert("pro13-seat".into(), g("100.2.2.2", &["~/.ssh/ez2-pro13"], true));
-        g_.insert("-i /h/.ssh/id_rsa pro13-seat".into(), g("100.2.2.2", &["/h/.ssh/id_rsa", "~/.ssh/ez2-pro13"], true));
-        g_.insert("bare".into(), g("100.2.2.2", &["~/.ssh/id_rsa", "~/.ssh/id_ed25519"], true));
+        g_.insert(
+            "pro13-seat".into(),
+            g("100.2.2.2", &["~/.ssh/ez2-pro13"], true),
+        );
+        g_.insert(
+            "-i /h/.ssh/id_rsa pro13-seat".into(),
+            g("100.2.2.2", &["/h/.ssh/id_rsa", "~/.ssh/ez2-pro13"], true),
+        );
+        g_.insert(
+            "bare".into(),
+            g("100.2.2.2", &["~/.ssh/id_rsa", "~/.ssh/id_ed25519"], true),
+        );
         g_.insert("loose".into(), g("100.2.2.2", &["~/.ssh/ez2-pro13"], false));
-        g_.insert("100.9.9.9".into(), g("100.9.9.9", &["~/.ssh/id_rsa"], false));
+        g_.insert(
+            "100.9.9.9".into(),
+            g("100.9.9.9", &["~/.ssh/id_rsa"], false),
+        );
         g_.insert("fd7a::1".into(), g("fd7a::1", &["~/.ssh/id_rsa"], false));
-        g_.insert("-p 22 fd7a::1".into(), g("fd7a::1", &["~/.ssh/id_rsa"], false));
-        g_.insert("github.com".into(), g("github.com", &["~/.ssh/id_rsa"], false));
-        g_.insert("git@github.com".into(), g("github.com", &["~/.ssh/id_rsa"], false));
+        g_.insert(
+            "-p 22 fd7a::1".into(),
+            g("fd7a::1", &["~/.ssh/id_rsa"], false),
+        );
+        g_.insert(
+            "github.com".into(),
+            g("github.com", &["~/.ssh/id_rsa"], false),
+        );
+        g_.insert(
+            "git@github.com".into(),
+            g("github.com", &["~/.ssh/id_rsa"], false),
+        );
         g_.insert("-J andymini pro13-seat".into(), Ok("hostname 100.2.2.2\nidentitiesonly yes\nproxyjump andymini\nidentityfile ~/.ssh/ez2-pro13\n".into()));
         g_.insert("slow".into(), Err("timed out after 5 s".into()));
         let mut fp = BTreeMap::new();
@@ -903,7 +970,10 @@ mod tests {
     }
 
     fn verdict(prog: &str, args: &[&str], env: &[(&str, &str)]) -> Verdict {
-        let env: Vec<(String, String)> = env.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect();
+        let env: Vec<(String, String)> = env
+            .iter()
+            .map(|(a, b)| ((*a).into(), (*b).into()))
+            .collect();
         match targets(prog, &sv(args), &env) {
             Ok(ts) => judge_call(&cfg(), &fake(), &ts).0,
             Err(e) => Verdict::Block(e),
@@ -917,27 +987,85 @@ mod tests {
     #[test]
     fn andys_key_to_a_test_machine_is_refused() {
         let v = verdict("ssh", &["andymini", "uptime"], &[]);
-        assert!(matches!(&v, Verdict::Block(m) if m.contains("use andymini-seat")), "k1_alias: {v:?}");
-        assert!(blocked(&verdict("ssh", &["-i", "/h/.ssh/id_rsa", "pro13-seat"], &[])), "k2_dash_i");
-        assert!(blocked(&verdict("ssh", &["100.9.9.9"], &[])), "k3_not_on_table");
+        assert!(
+            matches!(&v, Verdict::Block(m) if m.contains("use andymini-seat")),
+            "k1_alias: {v:?}"
+        );
+        assert!(
+            blocked(&verdict(
+                "ssh",
+                &["-i", "/h/.ssh/id_rsa", "pro13-seat"],
+                &[]
+            )),
+            "k2_dash_i"
+        );
+        assert!(
+            blocked(&verdict("ssh", &["100.9.9.9"], &[])),
+            "k3_not_on_table"
+        );
         assert!(blocked(&verdict("ssh", &["bare"], &[])), "k13_default_keys");
-        assert!(blocked(&verdict("ssh", &["loose"], &[])), "identitiesonly_no");
+        assert!(
+            blocked(&verdict("ssh", &["loose"], &[])),
+            "identitiesonly_no"
+        );
         assert!(blocked(&verdict("ssh", &["slow"], &[])), "k6_ssh_g_failed");
-        assert!(blocked(&verdict("ssh", &["-J", "andymini", "pro13-seat"], &[])), "k11_jump");
-        assert!(blocked(&verdict("scp", &["-P", "22", "[fd7a::1]:x", "."], &[])), "k18_ipv6");
-        assert!(blocked(&verdict("rsync", &["-e", "ssh -i /h/.ssh/id_rsa", "a", "pro13-seat:b"], &[])), "k12_rsync_e");
-        assert!(blocked(&verdict("rsync", &["a", "andymini:b"], &[])), "rsync_alias");
-        assert!(blocked(&verdict("rsync", &["a", "pro13-seat::mod"], &[])), "rsync_daemon");
-        assert!(blocked(&verdict("scp", &["-S", "/x/ssh", "a", "pro13-seat:b"], &[])), "scp_dash_s");
+        assert!(
+            blocked(&verdict("ssh", &["-J", "andymini", "pro13-seat"], &[])),
+            "k11_jump"
+        );
+        assert!(
+            blocked(&verdict("scp", &["-P", "22", "[fd7a::1]:x", "."], &[])),
+            "k18_ipv6"
+        );
+        assert!(
+            blocked(&verdict(
+                "rsync",
+                &["-e", "ssh -i /h/.ssh/id_rsa", "a", "pro13-seat:b"],
+                &[]
+            )),
+            "k12_rsync_e"
+        );
+        assert!(
+            blocked(&verdict("rsync", &["a", "andymini:b"], &[])),
+            "rsync_alias"
+        );
+        assert!(
+            blocked(&verdict("rsync", &["a", "pro13-seat::mod"], &[])),
+            "rsync_daemon"
+        );
+        assert!(
+            blocked(&verdict("scp", &["-S", "/x/ssh", "a", "pro13-seat:b"], &[])),
+            "scp_dash_s"
+        );
     }
 
     #[test]
     fn a_seat_key_passes_and_github_is_logged_only() {
-        assert_eq!(verdict("ssh", &["pro13-seat", "uptime"], &[]), Verdict::Pass, "k4_seat");
-        assert_eq!(verdict("scp", &["a", "pro13-seat:b"], &[]), Verdict::Pass, "k4_scp");
-        assert_eq!(verdict("rsync", &["-a", "x/", "pro13-seat:y/"], &[]), Verdict::Pass, "k4_rsync");
-        assert_eq!(verdict("ssh", &["git@github.com"], &[]), Verdict::LogOnly, "k5_github");
-        assert_eq!(verdict("scp", &["a", "./b:c"], &[]), Verdict::Pass, "local_paths_only");
+        assert_eq!(
+            verdict("ssh", &["pro13-seat", "uptime"], &[]),
+            Verdict::Pass,
+            "k4_seat"
+        );
+        assert_eq!(
+            verdict("scp", &["a", "pro13-seat:b"], &[]),
+            Verdict::Pass,
+            "k4_scp"
+        );
+        assert_eq!(
+            verdict("rsync", &["-a", "x/", "pro13-seat:y/"], &[]),
+            Verdict::Pass,
+            "k4_rsync"
+        );
+        assert_eq!(
+            verdict("ssh", &["git@github.com"], &[]),
+            Verdict::LogOnly,
+            "k5_github"
+        );
+        assert_eq!(
+            verdict("scp", &["a", "./b:c"], &[]),
+            Verdict::Pass,
+            "local_paths_only"
+        );
     }
 
     #[test]
@@ -951,23 +1079,26 @@ mod tests {
     #[test]
     fn layer_a_reads_the_programs_and_leaves_the_rest() {
         let p = piece_call(&sv(&["GIT_SSH_COMMAND=/usr/bin/ssh -i k", "git", "push"])).unwrap();
-        assert_eq!(p.0, "git");
-        assert!(git_override(&p.2, &p.3).is_some(), "k12_git_ssh_command");
+        assert_eq!(p.prog, "git");
+        assert!(git_override(&p.args, &p.env).is_some(), "k12_git_ssh_command");
         let p = piece_call(&sv(&["git", "-c", "core.sshCommand=ssh -i k", "push"])).unwrap();
-        assert!(git_override(&p.2, &p.3).is_none(), "plain_ssh_left_to_b");
+        assert!(git_override(&p.args, &p.env).is_none(), "plain_ssh_left_to_b");
         assert!(piece_call(&sv(&["grep", "ssh", "x"])).is_none(), "k15_grep");
         assert!(piece_call(&sv(&["man", "scp"])).is_none(), "k15_man");
         let p = piece_call(&sv(&["timeout", "5", "/usr/bin/ssh", "andymini"])).unwrap();
-        assert!(p.1, "absolute_seen");
+        assert!(p.absolute, "absolute_seen");
         let p = piece_call(&sv(&["\\ssh", "andymini"])).unwrap();
-        assert_eq!(p.0, "ssh");
+        assert_eq!(p.prog, "ssh");
     }
 
     #[test]
     fn settings_not_read_are_said() {
         assert!(parse_config("").is_err(), "k10_empty");
         assert!(parse_config("test_host = 1.2.3.4\n").is_err(), "no_quotes");
-        assert!(parse_config("test_host = \"a\"\nandy_key = \"MD5:x\"\n").is_err(), "md5");
+        assert!(
+            parse_config("test_host = \"a\"\nandy_key = \"MD5:x\"\n").is_err(),
+            "md5"
+        );
         assert!(parse_config("tests = \"a\"\n").is_err(), "unknown_key");
     }
 
@@ -979,10 +1110,22 @@ mod tests {
     #[test]
     fn layer_a_on_whole_commands() {
         assert!(cmd("ls -la; echo hi").is_none(), "l4_no_call");
-        assert!(matches!(cmd("cd x && ssh andymini uptime"), Some(Verdict::Block(_))), "k1_in_a_list");
-        assert!(matches!(cmd("bash -c 'ssh andymini uptime'"), Some(Verdict::Block(_))), "dash_c");
         assert!(
-            matches!(cmd("bash <<'E'\nssh andymini x\nE"), Some(Verdict::Block(_))),
+            matches!(cmd("cd x && ssh andymini uptime"), Some(Verdict::Block(_))),
+            "k1_in_a_list"
+        );
+        assert!(
+            matches!(
+                cmd("bash -c 'ssh andymini uptime'"),
+                Some(Verdict::Block(_))
+            ),
+            "dash_c"
+        );
+        assert!(
+            matches!(
+                cmd("bash <<'E'\nssh andymini x\nE"),
+                Some(Verdict::Block(_))
+            ),
             "heredoc_to_bash"
         );
         assert!(
@@ -993,10 +1136,16 @@ mod tests {
         assert!(cmd("grep -n ssh notes.txt").is_none(), "k15_grep");
         assert!(cmd("man scp").is_none(), "k15_man");
         assert!(
-            matches!(cmd("echo 'x | /usr/bin/ssh andymini"), Some(Verdict::Block(_))),
+            matches!(
+                cmd("echo 'x | /usr/bin/ssh andymini"),
+                Some(Verdict::Block(_))
+            ),
             "k17_path_unsplit"
         );
-        assert!(cmd("echo 'x | ssh andymini").is_none(), "plain_unsplit_to_b");
+        assert!(
+            cmd("echo 'x | ssh andymini").is_none(),
+            "plain_unsplit_to_b"
+        );
         assert!(
             matches!(cmd("/usr/bin/ssh -o"), Some(Verdict::Block(_))),
             "k17_path_unread"
@@ -1021,15 +1170,26 @@ mod tests {
     #[test]
     fn layer_b_judges_the_real_argv() {
         let env: Vec<(String, String)> = Vec::new();
-        let b = |p: &str, a: &[&str], d: u32| {
-            check_standin(&Ok(cfg()), &fake(), p, &sv(a), &env, d).0
-        };
+        let b =
+            |p: &str, a: &[&str], d: u32| check_standin(&Ok(cfg()), &fake(), p, &sv(a), &env, d).0;
         assert!(blocked(&b("ssh", &["andymini", "x"], 0)), "k8_script");
-        assert_eq!(b("ssh", &["pro13-seat", "x"], 1), Verdict::Pass, "rsync_then_ssh");
+        assert_eq!(
+            b("ssh", &["pro13-seat", "x"], 1),
+            Verdict::Pass,
+            "rsync_then_ssh"
+        );
         assert!(blocked(&b("ssh", &["pro13-seat", "x"], 2)), "k16_loop");
         assert!(blocked(&b("ssh", &["-o"], 0)), "unread_refused");
         assert_eq!(b("scp", &["a", "b"], 0), Verdict::Pass, "local_copy");
-        let v = check_standin(&Err("x".into()), &fake(), "ssh", &sv(&["pro13-seat"]), &env, 0).0;
+        let v = check_standin(
+            &Err("x".into()),
+            &fake(),
+            "ssh",
+            &sv(&["pro13-seat"]),
+            &env,
+            0,
+        )
+        .0;
         assert!(blocked(&v), "k10_b");
     }
 
@@ -1065,7 +1225,11 @@ mod tests {
             "k16_found"
         );
         let only_me = vec![kg.clone(), kg.clone()];
-        assert_eq!(find_real("ssh", &only_me, Some(&kg), &me, &same), None, "k16_none");
+        assert_eq!(
+            find_real("ssh", &only_me, Some(&kg), &me, &same),
+            None,
+            "k16_none"
+        );
         // the stand-in folder named another way is still the same file
         let dirs = vec![t.path().join("kg").join("..").join("kg"), real.clone()];
         assert_eq!(
@@ -1085,15 +1249,25 @@ mod tests {
             &Verdict::Pass,
             &[],
         );
-        assert!(!l.contains("abc") && l.contains("\"result\":\"pass\""), "{l}");
+        assert!(
+            !l.contains("abc") && l.contains("\"result\":\"pass\""),
+            "{l}"
+        );
     }
 
     #[test]
     fn tokens_and_secrets() {
         assert_eq!(expand("~/.ssh/id_rsa", "/h").unwrap(), "/h/.ssh/id_rsa");
         assert!(expand("~/.ssh/%u", "/h").is_err(), "token");
-        let m = mask("curl -H Authorization: Bearer xyz https://u:p@h/x?token=abc -o ProxyCommand=x");
-        assert!(!m.contains("xyz") && !m.contains("u:p@") && !m.contains("abc") && !m.contains("ProxyCommand"), "{m}");
+        let m =
+            mask("curl -H Authorization: Bearer xyz https://u:p@h/x?token=abc -o ProxyCommand=x");
+        assert!(
+            !m.contains("xyz")
+                && !m.contains("u:p@")
+                && !m.contains("abc")
+                && !m.contains("ProxyCommand"),
+            "{m}"
+        );
         assert!(words("ssh -i 'a b'").unwrap() == sv(&["ssh", "-i", "a b"]));
         assert!(words("ssh $X").is_err());
     }

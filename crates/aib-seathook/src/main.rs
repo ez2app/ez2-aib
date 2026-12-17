@@ -388,7 +388,10 @@ fn run5(prog: &Path, args: &[String]) -> Result<String, String> {
 
 impl aib_seathook::keyguard::Probe for RealProbe {
     fn ssh_g(&self, opts: &[String], dest: &str) -> Result<String, String> {
-        let ssh = self.ssh.as_ref().ok_or("the real ssh was not found on PATH")?;
+        let ssh = self
+            .ssh
+            .as_ref()
+            .ok_or("the real ssh was not found on PATH")?;
         let mut a = vec!["-G".to_owned()];
         a.extend(opts.iter().cloned());
         a.push(dest.to_owned());
@@ -535,12 +538,9 @@ fn keyguard_hook(rest: &[String]) -> i32 {
         ssh: kg_real("ssh"),
     };
     let cfg = kg_config();
-    let Some((verdict, seen)) = check_command(
-        &cfg,
-        &probe,
-        cmd,
-        aib_seathook::sheetguard::pieces_of(cmd),
-    ) else {
+    let Some((verdict, seen)) =
+        check_command(&cfg, &probe, cmd, aib_seathook::sheetguard::pieces_of(cmd))
+    else {
         return 0;
     };
     let seat = kg_seat(v.get("session_id").and_then(|x| x.as_str()));
@@ -576,9 +576,22 @@ fn keyguard_standin(prog: &str, args: &[String]) -> i32 {
         check_standin(&cfg, &probe, prog, args, &env, depth)
     };
     let line = format!("{prog} {}", args.join(" "));
-    kg_log(&event_line(now_secs(), &kg_seat(None), "path", &line, &verdict, &seen));
+    kg_log(&event_line(
+        now_secs(),
+        &kg_seat(None),
+        "path",
+        &line,
+        &verdict,
+        &seen,
+    ));
     if let K::Block(why) = &verdict {
-        eprintln!("{}", kg_refusal(&format!("{prog} ({})", aib_seathook::keyguard::mask(&line)), why));
+        eprintln!(
+            "{}",
+            kg_refusal(
+                &format!("{prog} ({})", aib_seathook::keyguard::mask(&line)),
+                why
+            )
+        );
         return 255;
     }
     let Some(real) = kg_real(prog) else {
@@ -589,7 +602,8 @@ fn keyguard_standin(prog: &str, args: &[String]) -> i32 {
         return 255;
     };
     let mut c = Command::new(&real);
-    c.args(args).env("AIB_KEYGUARD_DEPTH", (depth + 1).to_string());
+    c.args(args)
+        .env("AIB_KEYGUARD_DEPTH", (depth + 1).to_string());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
