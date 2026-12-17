@@ -80,11 +80,12 @@
     try {
       const r = await act({ type: 'file_view', seat: c.seat, path: x.path || p });
       if (lay !== mine) return;
-      if (r.b64 && /^image\/(png|jpeg|gif|webp)$/.test(String(r.mime || ''))) { body.innerHTML = ''; const im = document.createElement('img'); im.alt = x.name || ''; im.src = 'data:' + r.mime + ';base64,' + r.b64; body.append(im); }
+      if (r.secret_withheld === true) body.textContent = '這個檔看起來含密碼或權杖，沒有顯示';
+      else if (r.b64 && /^image\/(png|jpeg|gif|webp)$/.test(String(r.mime || ''))) { body.innerHTML = ''; const im = document.createElement('img'); im.alt = x.name || ''; im.src = 'data:' + r.mime + ';base64,' + r.b64; body.append(im); }
       else if (typeof r.text === 'string' && /\.html?$/i.test(p)) { body.innerHTML = `<p class="dim sm">這裡先顯示網頁的原始碼</p><pre class="artmd" data-no-t>${esc(r.text.slice(0, 200000))}</pre>`; }
-      else if (typeof r.text === 'string') { body.innerHTML = `<pre class="artmd" data-no-t>${esc(r.text.split('\n').slice(0, 200).join('\n'))}</pre>`; }
+      else if (typeof r.text === 'string') { body.innerHTML = `${r.truncated === true ? '<p class="dim sm">只顯示前 256 KB</p>' : ''}<pre class="artmd" data-no-t>${esc(r.text.split('\n').slice(0, 200).join('\n'))}</pre>`; }
       else body.textContent = '這個檔不能在這裡預覽';
-    } catch (e) { if (lay === mine) body.textContent = (e.code === 'too_big' ? '檔案太大，不能在這裡預覽' : '讀不到:' + (e.code || '沒有回應')); }
+    } catch (e) { if (lay === mine) body.textContent = e.code === 'too_big' ? (/\.html?$/i.test(p) ? '網頁還不能在這裡預覽' : /\.pdf$/i.test(p) ? '這個檔不能在這裡預覽' : '檔案太大，不能在這裡預覽') : '讀不到:' + (e.code || '沒有回應'); } // 18992:html 等 afb95、pdf 先回 too_big
   }
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;

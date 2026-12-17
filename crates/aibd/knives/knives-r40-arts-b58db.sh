@@ -27,6 +27,8 @@ k ws.js '${AR ? AR.badge(text, key) : '"''"'}<span class="msg-tm">' '<span class
 k r40/chat-group40.js "window.__r40Arts.block(m.body,'g:'+m.id,String(m.from_seat||''))" "''"
 # AR9 成品那幾句不在翻譯表(r44_arts_lang)
 k r40/r40-i18n.js "    ['📎 {n} 個成品', [" "    ['📎 {n} 件成品', ["
+# AR10 機密的檔照樣顯示(18992 secret_withheld;r44_arts_hooked)
+k r40/r40-arts.js "if (r.secret_withheld === true) body.textContent = '這個檔看起來含密碼或權杖，沒有顯示';" "if (false) body.textContent = '';"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-arts-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-arts-b58db: 全咬"

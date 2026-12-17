@@ -436,6 +436,10 @@
     '點了打開這一段、捲到成品': ['Opens this part and scrolls to the results', 'この区切りを開いて成果物まで移動します', '이 구간을 열고 결과물로 이동합니다'],
     // r44 成品預覽:網頁先顯示原始碼(b58db 12-17)
     '這裡先顯示網頁的原始碼': ['Showing the page source here for now', 'ここでは今はページのソースを表示します', '여기서는 지금 페이지 소스를 표시합니다'],
+    // r44 成品預覽(b58db 12-17,對齊 18992 file_view)
+    '這個檔看起來含密碼或權杖，沒有顯示': ['This file looked like it held a password or token, so it is not shown', 'このファイルはパスワードやトークンを含むように見えたため、表示しません', '이 파일은 비밀번호나 토큰을 포함한 것 같아 표시하지 않습니다'],
+    '只顯示前 256 KB': ['Showing the first 256 KB only', '最初の 256 KB だけ表示しています', '처음 256 KB만 표시합니다'],
+    '網頁還不能在這裡預覽': ['Web pages cannot be previewed here yet', 'ウェブページはまだここでプレビューできません', '웹 페이지는 아직 여기서 미리 볼 수 없습니다'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [

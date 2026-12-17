@@ -17262,7 +17262,7 @@ lateChecks.push((async () => {
   ok(ev.includes('<code data-no-t>/tmp/a&amp;b.png</code>') && !ev.includes('/tmp/a&b.png') && !ev.includes('<img src=x'), 'reason: r44_arts_escape ' + ev);
   // html 沙盒：不給腳本、不同源、不設 src;接線:ws.js outCard、共同對話(C47)、chat.html 載入;不寫瀏覽器儲存、不用計時器
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), G = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
-  ok(!/srcdoc\s*=|iframe|allow-scripts/.test(src.replace(/^\s*\/\/.*$/gm, '')) && src.includes('這裡先顯示網頁的原始碼') && !/localStorage|sessionStorage\.setItem|setInterval|setTimeout/.test(src)
+  ok(!/srcdoc\s*=|iframe|allow-scripts/.test(src.replace(/^\s*\/\/.*$/gm, '')) && src.includes('這裡先顯示網頁的原始碼') && src.includes("if (r.secret_withheld === true) body.textContent = '這個檔看起來含密碼或權杖，沒有顯示';") && src.includes("'網頁還不能在這裡預覽'") && !/用系統開/.test(src) && !/localStorage|sessionStorage\.setItem|setInterval|setTimeout/.test(src)
     && W.includes("<div class=\"body\">${mdHtml(text)}</div>${AR ? AR.block(text, key, S.mode) : ''}") && W.includes("${AR ? AR.badge(text, key) : ''}<span class=\"msg-tm\">") && G.includes("window.__r40Arts.block(m.body,'g:'+m.id,String(m.from_seat||''))") && CH.indexOf('<script src="r40-arts.js">') > CH.indexOf('<script src="r40-qa-btn.js">'),
     'reason: r44_arts_hooked');
   // 四語
