@@ -8770,7 +8770,7 @@ const shortcutChecks = (async () => {
     { const AP2 = apMk({ crypto: {} }).AIB_PAGE, again = apMk(); const first = again.AIB_PAGE; vm.runInContext(apSrc, again);
       const i = ws.indexOf('  const PG = typeof AIB_PAGE'), j = ws.indexOf('\n', ws.indexOf('  const TAB = PG ? PG.TAB : (() => {')); const mk = (g) => { const c = vm.createContext(Object.assign({ crypto: require('crypto').webcrypto }, g)); vm.runInContext(ws.slice(i, j).replace('const PG', 'this.PG').replace('const TAB', 'this.TAB').replace('PG ? PG.TAB', 'this.PG ? this.PG.TAB'), c); return c; };
       const w1 = mk({ AIB_PAGE: AP }), w2 = mk({}), w3 = mk({ AIB_PAGE: { TAB: 'zz' } });
-      ok(/^[0-9a-f]{16}$/.test(AP.TAB) && /^[0-9a-f]{16}$/.test(AP2.TAB) && AP.TAB !== AP2.TAB && again.AIB_PAGE === first && !/localStorage|sessionStorage/.test(apSrc), 'reason: perf_tab_16_hex ' + AP.TAB + ' ' + AP2.TAB);
+      ok(/^[0-9a-f]{16}$/.test(AP.TAB) && /^[0-9a-f]{16}$/.test(AP2.TAB) && AP.TAB !== AP2.TAB && again.AIB_PAGE === first && !/localStorage/.test(apSrc) && !/sessionStorage/.test(apSrc.slice(0, apSrc.indexOf('  // ---------- 頁面開著時配對失效'))) && (apSrc.match(/sessionStorage\.\w+\(([^)]*)\)/g) || []).every((x) => /\((KEEP_KEY|'aib\.page_credential')/.test(x)), 'reason: perf_tab_16_hex ' + AP.TAB + ' ' + AP2.TAB);
       ok(w1.TAB === AP.TAB && /^[0-9a-f]{16}$/.test(w2.TAB) && w2.PG === null && w3.PG === null && w3.TAB !== 'zz', 'reason: perf_tab_shared_with_ws ' + JSON.stringify([w1.TAB, w2.TAB, w3.TAB]));
       const h1 = AP.tabH({ Authorization: 'Bearer x' }), h2 = AP.tabH({ Accept: 'a' });
       ok(h1['X-AIB-Tab'] === AP.TAB && !('X-AIB-Tab' in h2), 'reason: perf_tab_only_with_credential');
@@ -8826,6 +8826,76 @@ const shortcutChecks = (async () => {
       ok(sent.length === 2 && sent[0][0] === 'page_perf_report' && sent[0][1].tab === 'a' && !('sample' in sent[0][1]) && !('at' in sent[0][1]), 'reason: perf_send_flat ' + JSON.stringify(sent[0]));
       ok(!hid1 && h1.includes('這一頁的每分鐘新增的畫面元件、記憶體用量、效能數字、每分鐘重畫次數一直在漲 · 重新整理這一頁就可以放掉') && !h1.includes('secret_key') && !h1.includes('nodes_added_per_min') && h1.includes('>量不到</span>') && h1.includes('這個瀏覽器量不到') && !/<td>0<\/td>/.test(h1) && box.hidden === true && warn.length === 1, 'reason: perf_note_from_aibd_over ' + h1.slice(0, 200)); })().catch((e) => ok(false, 'reason: perf_note_from_aibd_over ' + e.message));
     ok(['zh-TW', 'en', 'ja', 'ko'].every((k) => ws.includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { tail:') && read('apps/web/dist/aib-page.js').includes((k === 'zh-TW' ? "'zh-TW'" : '    ' + k) + ': { names: { heap_mb:')) && ws.includes("b.className = 'perfnote'; b.setAttribute('role', 'status'); document.body.appendChild(b);") && ws.includes("if (hasAct('page_perf_report') === true && token()) act('page_perf_report', s).then("), 'reason: perf_note_four_languages'); }
+    // 頁面開著時配對失效(9ad07 12-17 插件;真人遇到「整個卡死」):讀成功過之後 401 + pair/status 也 401 才算;403 / 404 / 單一支 401 照原樣交回;
+    // 失效後每一框不再送 /api/(輪詢停住),最外框整頁「重新配對」;連不上跟 401 分開(上方一條「可能正在換新版」);草稿留在分頁、配好放回
+    lateChecks.push((async () => {
+      const mkDoc = () => { const body = { kids: [], appendChild(x) { this.kids.push(x); return x; } }; const mk = (tag) => ({ tag, style: {}, attrs: {}, kids: [], hidden: false, textContent: '', on: {}, setAttribute(k, v) { this.attrs[k] = v; }, append(...a) { this.kids.push(...a); }, appendChild(x) { this.kids.push(x); return x; }, addEventListener(t, f) { this.on[t] = f; }, focus() {} }); return { body, documentElement: { lang: 'zh-TW' }, createElement: mk }; };
+      const mkWin = (path, routes, extra) => {
+        const calls = [], store = new Map(), replaced = [];
+        const win = Object.assign({ crypto: require('crypto').webcrypto, document: mkDoc(), calls, replaced, frames: [], URL,
+          location: { href: 'http://aib.test' + path, origin: 'http://aib.test', pathname: path, hash: '', replace: (u) => replaced.push(u) },
+          sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+          fetch: (u, i) => { calls.push([String(u), i && i.headers && i.headers.Authorization]); const f = routes(String(u), i); return f instanceof Error ? Promise.reject(f) : Promise.resolve({ status: f, ok: f >= 200 && f < 300 }); } }, extra || {});
+        win.window = win; if (!win.top) win.top = win; win.store = store; vm.createContext(win); vm.runInContext(read('apps/web/dist/aib-page.js'), win); return win;
+      };
+      const H = { headers: { Authorization: 'Bearer tok', Accept: 'application/json' } };
+      const tick = () => new Promise((r) => setImmediate(r));
+      const settled = async (p) => { let s = 'pending'; p.then((r) => { s = r && r.status; }, (e) => { s = 'err:' + (e && e.name); }); for (let k = 0; k < 5; k++) await tick(); return s; };
+      let mode = {}; const R = (u) => { const p = new URL(u, 'http://aib.test').pathname; return p === '/api/v1/pair/status' ? (mode.probe || 200) : (mode[p] !== undefined ? mode[p] : 200); };
+      // 開頁第一次就 401:照原樣交回(r40 toPair 去配對),不蓋整頁
+      const a = mkWin('/r40/shell.html', R); mode = { '/api/v1/seats': 401, probe: 401 };
+      const a1 = await settled(a.fetch('/api/v1/seats', H));
+      ok(a1 === 401 && !a.AIB_PAGE._auth.A.lost && a.document.body.kids.length === 0, 'reason: relogin_boot_401_passes ' + a1);
+      // 讀成功過 → 403 / 404 照原樣;401 但 pair/status 200(單一支的 401)也照原樣
+      mode = {}; await settled(a.fetch('/api/v1/seats', H));
+      mode = { '/api/v1/act': 403, probe: 401 }; const a2 = await settled(a.fetch('/api/v1/act', H));
+      mode = { '/api/v1/x': 404, probe: 401 }; const a3 = await settled(a.fetch('/api/v1/x', H));
+      const n3 = a.calls.length; mode = { '/api/v1/act': 401, probe: 200 }; const a4 = await settled(a.fetch('/api/v1/act', H));
+      ok(a2 === 403 && a3 === 404 && a4 === 401 && a.calls.length === n3 + 2 && a.calls[n3 + 1][0] === '/api/v1/pair/status' && a.calls[n3 + 1][1] === 'Bearer tok' && !a.AIB_PAGE._auth.A.lost && a.document.body.kids.length === 0, 'reason: relogin_not_for_403_404_single ' + JSON.stringify([a2, a3, a4]));
+      // 配對畫面自己的 pair/status 401 不管(過期 / 取消由配對畫面說)
+      mode = { probe: 401 }; const a5 = await settled(a.fetch('/api/v1/pair/status', H));
+      ok(a5 === 401 && !a.AIB_PAGE._auth.A.lost, 'reason: relogin_pair_paths_untouched');
+      // 連不上:上方一條,有回應就收;還沒讀成功過的頁不出
+      mode = { '/api/v1/seats': new TypeError('Failed to fetch') }; const d1 = await settled(a.fetch('/api/v1/seats', H));
+      const bar = a.document.body.kids.find((x) => x.className === 'aibdown');
+      const barOn = !!bar && !bar.hidden && bar.textContent === '連不上 AIB,可能正在換新版,等一下會自己回來' && bar.attrs.role === 'status';
+      mode = {}; await settled(a.fetch('/api/v1/seats', H));
+      ok(d1 === 'err:TypeError' && barOn && bar.hidden === true && !a.AIB_PAGE._auth.A.lost, 'reason: relogin_down_is_not_401 ' + JSON.stringify([d1, barOn]));
+      const ab = { name: 'AbortError' }; mode = { '/api/v1/seats': Object.assign(new Error('x'), ab) }; await settled(a.fetch('/api/v1/seats', H));
+      ok(bar.hidden === true, 'reason: relogin_abort_not_down');
+      // 真的失效:pair/status 也 401 ⇒ 交回的 Promise 不結束、之後不再送;整頁蓋上(四語、主要按鈕)
+      a.AIB_PAGE.keep('ws.drafts', () => ({ shared: '打到一半', seat_a: '給 A 的' }));
+      mode = { '/api/v1/seats': 401, probe: 401 }; const l1 = await settled(a.fetch('/api/v1/seats', H));
+      const n4 = a.calls.length; const l2 = await settled(a.fetch('/api/v1/threads', H)); const l3 = await settled(a.fetch('/api/v1/events/stream', H));
+      const box = a.document.body.kids.find((x) => x.className === 'aiblost'), card = box && box.kids[0], btn = card && card.kids[2];
+      ok(l1 === 'pending' && l2 === 'pending' && l3 === 'pending' && a.calls.length === n4 && a.AIB_PAGE._auth.A.lost, 'reason: relogin_polling_stops ' + JSON.stringify([l1, l2, l3, a.calls.length - n4]));
+      ok(box && box.attrs.role === 'alertdialog' && card.kids[0].textContent === 'AIB 換好新版了,要重新配對一次' && /打到一半的字會留著/.test(card.kids[1].textContent) && btn.tag === 'button' && btn.textContent === '重新配對' && typeof btn.on.click === 'function' && !bar.hidden === false, 'reason: relogin_panel');
+      // 按「重新配對」:草稿收進這個分頁、拿掉憑證、去配對畫面(r40 帶 ?to=r40);配好回來拿一次就刪
+      a.store.set('aib.page_credential', 'tok'); btn.on.click();
+      const kept1 = a.AIB_PAGE.kept('ws.drafts'), kept2 = a.AIB_PAGE.kept('ws.drafts');
+      ok(a.replaced[0] === '/?to=r40' && !a.store.has('aib.page_credential') && kept1 && kept1.shared === '打到一半' && kept1.seat_a === '給 A 的' && kept2 === null && !a.store.has('aib.relogin.keep'), 'reason: relogin_drafts_kept ' + JSON.stringify([a.replaced, kept1, kept2]));
+      // 超過 30 分鐘的不還
+      a.store.set('aib.relogin.keep', JSON.stringify({ at: Date.now() - 31 * 60 * 1000, v: { 'ws.drafts': { shared: 'x' } } }));
+      ok(a.AIB_PAGE.kept('ws.drafts') === null && !a.store.has('aib.relogin.keep'), 'reason: relogin_drafts_expire');
+      // 子框遇到:最外框蓋整頁,每一框都停;首頁(不是 r40)去 /
+      mode = {}; const top = mkWin('/', R); const kid = mkWin('/r40/chat.html', R, { top }); top.frames = [kid];
+      await settled(top.fetch('/api/v1/seats', H));
+      mode = { '/api/v1/out': 401, probe: 401 }; const k1 = await settled(kid.fetch('/api/v1/out', H)); const nT = top.calls.length; const k2 = await settled(top.fetch('/api/v1/seats', H));
+      const tbox = top.document.body.kids.find((x) => x.className === 'aiblost');
+      tbox.kids[0].kids[2].on.click();
+      ok(k1 === 'pending' && k2 === 'pending' && top.calls.length === nT && kid.AIB_PAGE._auth.A.lost && top.AIB_PAGE._auth.A.lost && tbox && kid.document.body.kids.length === 0 && top.replaced[0] === '/', 'reason: relogin_child_frame_covers_top ' + JSON.stringify([k1, k2, top.replaced]));
+      // 四語
+      const ap = read('apps/web/dist/aib-page.js');
+      for (const lg of ['en', 'ja', 'ko']) { const w2 = mkWin('/r40/shell.html', R); w2.document.documentElement.lang = lg; mode = {}; await settled(w2.fetch('/api/v1/seats', H)); mode = { '/api/v1/seats': 401, probe: 401 }; await settled(w2.fetch('/api/v1/seats', H)); const b2 = w2.document.body.kids.find((x) => x.className === 'aiblost'); ok(b2 && b2.kids[0].kids[2].textContent === { en: 'Pair again', ja: 'もう一度ペアリング', ko: '다시 페어링' }[lg] && !/[\u4e00-\u9fff]/.test(lg === 'en' ? b2.kids[0].kids[0].textContent + b2.kids[0].kids[1].textContent : ''), 'reason: relogin_four_languages ' + lg); }
+      ok(!/終端機|terminal/i.test(ap.slice(ap.indexOf('const RL = {'), ap.indexOf('const rl = '))), 'reason: relogin_no_terminal_word');
+    })());
+    // 對話框(ws.js)把每一格的草稿交給 aib-page.js,配好回來放回原格(已有字的格不蓋)
+    { const i = ws.indexOf("  if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {"), j = ws.indexOf('\n  }\n', i) + 4;
+      const reg = {}; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };
+      const c = vm.createContext({ S, AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, kept: (k) => (k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null) }, document: { getElementById: (x) => (x === 'inp' ? inp : null) } });
+      vm.runInContext(ws.slice(i, j), c);
+      const out = reg['ws.drafts'] && reg['ws.drafts']();
+      ok(i > 0 && S.drafts.shared === '回來的' && S.drafts.node === '已有' && !('seat_b' in S.drafts) && out && out.seat_a === '還沒送的字' && out.shared === '回來的' && out.node === '已有', 'reason: relogin_ws_drafts ' + JSON.stringify([S.drafts, out])); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
