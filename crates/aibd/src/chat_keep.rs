@@ -505,7 +505,7 @@ pub fn history_add(dir: &Path, text: &str, to: &str, idem: Option<&str>) -> Opti
     );
     // pushed out of the history: its count kept by hash, no text
     while d.history.len() > HISTORY_MAX {
-        if let (Some(old), Some(key)) = (d.history.pop(), key.as_deref()) {
+        if let (Some(old), Some(key)) = (d.history.pop(), key.as_deref().ok()) {
             d.counts.push(Counted {
                 h: mac(key, &normal(&old.text)),
                 count: old.count,
@@ -521,10 +521,10 @@ pub fn history_add(dir: &Path, text: &str, to: &str, idem: Option<&str>) -> Opti
     for f in d.favorites.iter_mut().filter(|f| normal(&f.text) == k) {
         f.count = count;
     }
-    let off = h.as_ref().is_some_and(|h| d.auto_off.contains(h));
+    let auto_off = h.as_ref().is_some_and(|h| d.auto_off.contains(h));
     let is_fav = d.favorites.iter().any(|f| normal(&f.text) == k);
     let mut auto_fav_added = false;
-    if count > AUTO_FAV_AFTER && !is_fav && !off && d.favorites.len() < FAV_KEEP_MAX {
+    if count > AUTO_FAV_AFTER && !is_fav && !auto_off && d.favorites.len() < FAV_KEEP_MAX {
         if let Ok(fav_id) = crate::sessions::new_id("fv_") {
             auto_fav_added = true;
             d.favorites.insert(

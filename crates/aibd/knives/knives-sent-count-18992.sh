@@ -17,9 +17,9 @@ sc '    t.split_whitespace().collect::<Vec<_>>().join(" ")' '    t.trim().to_own
 # SC3 the seat it went to is not kept (reason: to_not_kept)
 sc '            to: to.to_owned(),' '            to: to.chars().take(0).collect(),' sends_of_one_sentence_are_counted_on_one_entry
 # SC4 the 5th send makes the favourite (reason: auto_fav_too_early)
-sc '    if count > AUTO_FAV_AFTER && !is_fav && !off && d.favorites.len() < FAV_KEEP_MAX {' '    if count >= AUTO_FAV_AFTER && !is_fav && !off && d.favorites.len() < FAV_KEEP_MAX {' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
+sc '    if count > AUTO_FAV_AFTER && !is_fav && !auto_off && d.favorites.len() < FAV_KEEP_MAX {' '    if count >= AUTO_FAV_AFTER && !is_fav && !auto_off && d.favorites.len() < FAV_KEEP_MAX {' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
 # SC5 a taken-off favourite comes back on its own (reason: auto_fav_after_taken_off)
-sc '    let off = h.as_ref().is_some_and(|h| d.auto_off.contains(h));' '    let off = h.as_ref().is_some_and(|h| d.auto_off.contains(h) && h.is_empty());' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
+sc '    let auto_off = h.as_ref().is_some_and(|h| d.auto_off.contains(h));' '    let auto_off = h.as_ref().is_some_and(|h| d.auto_off.contains(h) && h.is_empty());' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
 # SC6 taking an automatic favourite off is not remembered (reason: auto_fav_after_taken_off)
 sc '            if !d.auto_off.contains(&h) {' '            if !d.auto_off.contains(&h) && h.is_empty() {' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
 # SC7 a favourite's count is not kept up (reason: fav_count_not_kept)
