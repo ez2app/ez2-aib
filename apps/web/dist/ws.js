@@ -128,8 +128,19 @@
   const keptBack = () => { if (typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; };
   if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {
     keptBack();
-    AIB_PAGE.keep('ws.drafts', () => { const i = document.getElementById('inp'); if (i && !i.disabled) S.drafts[S.mode] = i.value; const o = {}; for (const [m, t] of Object.entries(S.drafts)) if (typeof t === 'string' && t.trim()) o[m] = t; return Object.keys(o).length ? o : null; });
-    if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending); // 換到新畫面前等送完(aeb5c VERIFY-r44swap)
+    // 每份草稿一行一行看(行 = 段):像密碼或鑰匙的那一行整行不留(不截一半),數有幾段沒留,交回 { v, secret } 讓 aib-page.js 在按鈕前先說(afb95 M1)
+    AIB_PAGE.keep('ws.drafts', () => {
+      const i = document.getElementById('inp'); if (i && !i.disabled) S.drafts[S.mode] = i.value;
+      const o = {}; let secret = 0;
+      for (const [m, t] of Object.entries(S.drafts)) {
+        if (typeof t !== 'string' || !t.trim()) continue;
+        const keepL = t.split('\n').filter((l) => { if (SECRETISH.test(l)) { secret += 1; return false; } return true; }).join('\n');
+        if (keepL.trim()) o[m] = keepL;
+      }
+      return { v: Object.keys(o).length ? o : null, secret };
+    });
+    // 換到新畫面前等:送出中、標註視窗開著、附件上傳中、貼了還沒送的附件 / 長文 / 檔案(aeb5c VERIFY-r44swap;afb95 忙的判定)。這一版沒有語音輸入
+    if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending || !!ANN.el || CT.att.some((a) => a && a.busy) || attCount() > 0);
   }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // 訊息內文的 markdown 顯示(9ad07 12-15 Andy「對話中顯示的是 markdown 語法」):先整段 esc,再在跳脫過的字上轉;只產生下面這幾個固定標籤與 class,

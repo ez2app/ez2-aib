@@ -105,13 +105,15 @@
   // 配對有帶過去的換版(aeb5c VERIFY-r44swap;9ad07 12-18):r40 外框沒有自己的新版檢查 ⇒ 經過這裡的 /api/v1/version 回覆都看一眼
   // (外框開頁那次、對話框 ws.js verCheck、斷線接回時最外框自己讀一次);version / local_label / preview_version 跟開頁時不同 = 換了版,
   // r40 的頁就自動換到新畫面:先等各框登記的「正在送出」(busy)都送完,草稿照上面收好,再重新載入。只是 aibd 重開(版本沒變)不換。
-  const AUTH = { ok: false, lost: false, down: false, keep: new Map(), busy: new Map(), box: null, bar: null, probe: null, ver: null, swap: false };
+  const AUTH = { ok: false, lost: false, down: false, keep: new Map(), busy: new Map(), box: null, bar: null, probe: new Map(), ver: null, swap: false, hold: '', busyAt: 0, plan: null, held: false };
+  // 草稿放在這個分頁的 sessionStorage(同源的框都讀得到)⇒ 同源的框裡若放 AI 或客戶寫的 HTML,一定要 sandbox 且不給 allow-same-origin,
+  // 不然那段 HTML 讀得到草稿和 aib.page_credential(afb95 M2;現在 r40 沒有這種框,之後加的人照這條)
   const KEEP_KEY = 'aib.relogin.keep', KEEP_MS = 30 * 60 * 1000, KEEP_MAX = 200000;
   const RL = {
-    'zh-TW': { h: '這個分頁要重新配對一次', p: '配對已經失效(常見的原因:AIB 剛換好新版)。打到一半的字會留著,配好後回到原來的格子。', b: '重新配對', down: '連不上 AIB,可能正在換新版,等一下會自己回來', swap: 'AIB 換好新版了,正在換到新畫面…' },
-    en: { h: 'This tab needs to pair again', p: 'The pairing is no longer valid (a common reason: AIB was just updated). Anything you were typing is kept and goes back into its box after pairing.', b: 'Pair again', down: 'Cannot reach AIB. It may be updating and will come back by itself shortly', swap: 'AIB has been updated. Switching to the new screen…' },
-    ja: { h: 'このタブはもう一度ペアリングが必要です', p: 'ペアリングが無効になりました(よくある理由:AIB が新しい版に入れ替わったばかり)。入力途中の文字は残り、ペアリング後に元の欄へ戻ります。', b: 'もう一度ペアリング', down: 'AIB につながりません。新しい版に入れ替え中かもしれません。少しすると自動で戻ります', swap: 'AIB が新しい版になりました。新しい画面に切り替えています…' },
-    ko: { h: '이 탭은 다시 페어링해야 합니다', p: '페어링이 더 이상 유효하지 않습니다(흔한 이유: AIB가 방금 새 버전으로 바뀜). 입력 중이던 글은 남아 있고 페어링 후 원래 칸으로 돌아갑니다.', b: '다시 페어링', down: 'AIB에 연결할 수 없습니다. 새 버전으로 바꾸는 중일 수 있으며 잠시 후 저절로 돌아옵니다', swap: 'AIB가 새 버전으로 바뀌었습니다. 새 화면으로 바꾸는 중…' },
+    'zh-TW': { h: '這個分頁要重新配對一次', p: '配對已經失效(常見的原因:AIB 剛換好新版)。打到一半的字會留著,配好後回到原來的格子。', b: '重新配對', down: '連不上 AIB,可能正在換新版,等一下會自己回來', swap: 'AIB 換好新版了,正在換到新畫面…', secret: '有 {n} 段像密碼或鑰匙沒有留,請重貼。', long: '有 {n} 份字太長沒有留,請先複製。', copy: '先回去複製', swapHeld: 'AIB 換好新版了。', sSecret: '有 {n} 段像密碼的字不會留,先複製再按。', sLong: '有 {n} 份字太長不會留,先複製再按。', busy: '還有東西在送出或上傳,好了會自己換;也可以現在換。', now: '現在換' },
+    en: { h: 'This tab needs to pair again', p: 'The pairing is no longer valid (a common reason: AIB was just updated). Anything you were typing is kept and goes back into its box after pairing.', b: 'Pair again', down: 'Cannot reach AIB. It may be updating and will come back by itself shortly', swap: 'AIB has been updated. Switching to the new screen…', secret: '{n} piece(s) that look like a password or key were not kept; please paste them again.', long: '{n} draft(s) were too long to keep; please copy them first.', copy: 'Go back and copy first', swapHeld: 'AIB has been updated.', sSecret: '{n} piece(s) that look like a password will not be kept; copy them before you press.', sLong: '{n} draft(s) are too long to keep; copy them before you press.', busy: 'Something is still sending or uploading; the screen switches by itself when it is done, or you can switch now.', now: 'Switch now' },
+    ja: { h: 'このタブはもう一度ペアリングが必要です', p: 'ペアリングが無効になりました(よくある理由:AIB が新しい版に入れ替わったばかり)。入力途中の文字は残り、ペアリング後に元の欄へ戻ります。', b: 'もう一度ペアリング', down: 'AIB につながりません。新しい版に入れ替え中かもしれません。少しすると自動で戻ります', swap: 'AIB が新しい版になりました。新しい画面に切り替えています…', secret: 'パスワードや鍵のように見える {n} か所は残していません。もう一度貼り付けてください。', long: '長すぎて残せなかった入力が {n} 件あります。先にコピーしてください。', copy: '戻ってコピーする', swapHeld: 'AIB が新しい版になりました。', sSecret: 'パスワードのように見える {n} か所は残りません。コピーしてから押してください。', sLong: '長すぎて残せない入力が {n} 件あります。コピーしてから押してください。', busy: 'まだ送信中かアップロード中です。終わると自動で切り替わります。今すぐ切り替えることもできます。', now: '今すぐ切り替え' },
+    ko: { h: '이 탭은 다시 페어링해야 합니다', p: '페어링이 더 이상 유효하지 않습니다(흔한 이유: AIB가 방금 새 버전으로 바뀜). 입력 중이던 글은 남아 있고 페어링 후 원래 칸으로 돌아갑니다.', b: '다시 페어링', down: 'AIB에 연결할 수 없습니다. 새 버전으로 바꾸는 중일 수 있으며 잠시 후 저절로 돌아옵니다', swap: 'AIB가 새 버전으로 바뀌었습니다. 새 화면으로 바꾸는 중…', secret: '비밀번호나 키처럼 보이는 {n}곳은 남기지 않았습니다. 다시 붙여 넣으세요.', long: '너무 길어서 남기지 못한 입력이 {n}건 있습니다. 먼저 복사하세요.', copy: '돌아가서 먼저 복사', swapHeld: 'AIB가 새 버전으로 바뀌었습니다.', sSecret: '비밀번호처럼 보이는 {n}곳은 남지 않습니다. 복사한 뒤 누르세요.', sLong: '너무 길어서 남지 않는 입력이 {n}건 있습니다. 복사한 뒤 누르세요.', busy: '아직 보내거나 올리는 중입니다. 끝나면 저절로 바뀌며, 지금 바꿀 수도 있습니다.', now: '지금 바꾸기' },
   };
   const rl = (d) => { const l = String((d && d.documentElement && d.documentElement.lang) || ''); return RL[l] || RL[/^en/i.test(l) ? 'en' : /^ja/i.test(l) ? 'ja' : /^ko/i.test(l) ? 'ko' : 'zh-TW']; };
   const apiPath = (u) => { try { const x = new URL(String(u && typeof u === 'object' && 'url' in u ? u.url : u), w.location.href); return x.origin === w.location.origin && x.pathname.startsWith('/api/') ? x.pathname : ''; } catch (e) { return ''; } };
@@ -120,22 +122,61 @@
   const topA = () => { try { const t = w.top; if (t && t !== w && t.AIB_PAGE && t.AIB_PAGE._auth) return t.AIB_PAGE._auth; } catch (e) { /* 跨來源 */ } return null; };
   const eachA = (x, f) => { try { if (x.AIB_PAGE && x.AIB_PAGE._auth) f(x.AIB_PAGE._auth.A); } catch (e) { /* 跨來源的框不管 */ } let n = 0; try { n = x.frames.length; } catch (e) { n = 0; } for (let k = 0; k < n; k++) eachA(x.frames[k], f); };
   const never = () => new Promise(() => { /* 配對失效：不送、也不結束 */ });
+  // 淺色主題(r40 :root[data-theme=light];cream 也算淺)跟著換;讀不到主題 = 深色(b58db 12-18 afb95 / aeb5c)
+  const COL = {
+    dark: { bg: '#0e1014', card: '#1a1d24', text: '#eee', dim: '#cfd3da', line: '#e6b93a', btn: '#e6b93a', btnText: '#1a1d24', warn: '#ffb4a8' },
+    light: { bg: '#f4f5f7', card: '#fff', text: '#1b1e24', dim: '#5a6170', line: '#b8891a', btn: '#8a6510', btnText: '#fff', warn: '#b3362d' },
+  };
+  const col = (d) => { let t = ''; try { t = String((d && d.documentElement && d.documentElement.dataset.theme) || ''); } catch (e) { t = ''; } return /^(light|cream)$/.test(t) ? COL.light : COL.dark; };
+  // 上方那一條(連不上 / 換好新版);有 go = 帶一顆按鈕(像密碼的字不留、一直在忙、配對失效先回去複製)
   function paintBar() {
     const d = w.document; let b = AUTH.bar;
-    if (!(AUTH.down || AUTH.swap) || AUTH.lost) { if (b) b.hidden = true; return; }
+    const on = AUTH.lost ? AUTH.held : AUTH.down || AUTH.swap;
+    if (!on) { if (b) b.hidden = true; return; }
+    const c = col(d), t = rl(d);
     if (!b) {
       // 72px:在 r40 上方那一排按鈕下面,不蓋住(b58db 12-18 實走截圖)
       b = AUTH.bar = d.createElement('div'); b.className = 'aibdown'; b.setAttribute('role', 'status');
-      Object.assign(b.style, { position: 'fixed', top: '72px', left: '50%', transform: 'translateX(-50%)', zIndex: '9500', maxWidth: 'min(640px, calc(100vw - 24px))', padding: '8px 16px', borderRadius: '999px', background: '#1a1d24', color: '#eee', border: '1px solid #e6b93a', font: '13px/1.5 system-ui, sans-serif' });
       d.body.appendChild(b);
     }
-    b.hidden = false; b.textContent = AUTH.swap ? rl(d).swap : rl(d).down;
+    Object.assign(b.style, { position: 'fixed', top: '72px', left: '50%', transform: 'translateX(-50%)', zIndex: '9500', maxWidth: 'min(640px, calc(100vw - 24px))', padding: '8px 16px', borderRadius: '999px', background: c.card, color: c.text, border: '1px solid ' + c.line, font: '13px/1.5 system-ui, sans-serif', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' });
+    b.hidden = false; b.textContent = '';
+    const msg = d.createElement('span');
+    let go = null, label = '';
+    if (AUTH.lost) { msg.textContent = t.h + ' ' + heldLine(t, AUTH.plan); go = relogin; label = t.b; }
+    else if (AUTH.swap && AUTH.hold) { msg.textContent = [t.swapHeld, AUTH.plan && AUTH.plan.secret ? t.sSecret.replace('{n}', AUTH.plan.secret) : '', AUTH.plan && AUTH.plan.long ? t.sLong.replace('{n}', AUTH.plan.long) : '', AUTH.hold === 'busy' ? t.busy : ''].filter(Boolean).join(' '); go = swapGo; label = t.now; }
+    else msg.textContent = AUTH.swap ? t.swap : t.down;
+    if (!go) { b.textContent = msg.textContent; return; }
+    b.appendChild(msg);
+    {
+      const k = d.createElement('button'); k.type = 'button'; k.className = 'aibdown-go'; k.textContent = label;
+      Object.assign(k.style, { minHeight: '32px', padding: '0 16px', borderRadius: '999px', border: '0', background: c.btn, color: c.btnText, font: '600 13px/1 system-ui, sans-serif', cursor: 'pointer' });
+      k.addEventListener('click', go); b.appendChild(k);
+    }
   }
-  // 各框登記的草稿收進這個分頁(重新配對、換到新畫面都走這裡)
+  // 各框登記的草稿先算一遍(不寫):收得下的、像密碼沒留的段數、太長沒留的份數
+  //   keep 登記的函式可以交回 { v, secret }:v = 要留的,secret = 像密碼或鑰匙、沒放進 v 的段數(ws.js 用 SECRETISH 一段一段看)
+  function plan() {
+    const keep = {}; let n = 0, secret = 0, long = 0;
+    eachA(w, (a) => {
+      for (const [k, f] of a.keep) {
+        try {
+          let v = f();
+          if (v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'v') && typeof v.secret === 'number') { secret += Math.max(0, Math.floor(v.secret)); v = v.v; }
+          if (v == null) continue;
+          const s = JSON.stringify(v);
+          if (!s) continue;
+          if (n + s.length <= KEEP_MAX) { keep[k] = v; n += s.length; } else long += 1;
+        } catch (e) { /* 這一份收不到就算了 */ }
+      }
+    });
+    return { keep, secret, long };
+  }
+  const heldLine = (t, p) => [p && p.secret ? t.secret.replace('{n}', p.secret) : '', p && p.long ? t.long.replace('{n}', p.long) : ''].filter(Boolean).join(' ');
+  // 收進這個分頁(重新配對、換到新畫面都走這裡);像密碼的、太長的不收(上面已經先說了)
   function stash() {
-    const keep = {}; let n = 0;
-    eachA(w, (a) => { for (const [k, f] of a.keep) { try { const v = f(); const s = JSON.stringify(v); if (v != null && s && n + s.length <= KEEP_MAX) { keep[k] = v; n += s.length; } } catch (e) { /* 這一份收不到就算了 */ } } });
-    try { if (Object.keys(keep).length) w.sessionStorage.setItem(KEEP_KEY, JSON.stringify({ at: Date.now(), v: keep })); } catch (e) { /* 存不了照樣走 */ }
+    const p = plan();
+    try { if (Object.keys(p.keep).length) w.sessionStorage.setItem(KEEP_KEY, JSON.stringify({ at: Date.now(), v: p.keep })); } catch (e) { /* 存不了照樣走 */ }
   }
   function relogin() {
     stash();
@@ -143,18 +184,28 @@
     const r40 = /^\/r40\//.test(w.location.pathname), h = /^#pv=[A-Za-z0-9_-]{43}$/.test(w.location.hash || '') ? w.location.hash : '';
     w.location.replace(r40 ? '/?to=r40' + h : '/');
   }
+  // 配對失效:整頁蓋上。有像密碼 / 太長沒留的 ⇒ 按「重新配對」之前就寫出來,另給「先回去複製」:收成上方一條(帶「重新配對」),底下的字可以選、可以複製
   function paintLost() {
     const d = w.document; if (AUTH.box || !d.body) return;
-    if (AUTH.bar) AUTH.bar.hidden = true;
-    const t = rl(d), b = AUTH.box = d.createElement('div'), c = d.createElement('div'), h = d.createElement('h2'), p = d.createElement('p'), k = d.createElement('button');
+    AUTH.plan = plan(); AUTH.held = false; paintBar();
+    const c = col(d), t = rl(d), b = AUTH.box = d.createElement('div'), card = d.createElement('div'), h = d.createElement('h2'), p = d.createElement('p'), k = d.createElement('button');
     b.className = 'aiblost'; b.setAttribute('role', 'alertdialog'); b.setAttribute('aria-modal', 'true'); b.setAttribute('aria-labelledby', 'aiblost-h');
-    Object.assign(b.style, { position: 'fixed', inset: '0', zIndex: '9600', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0e1014', color: '#eee', font: '15px/1.6 system-ui, sans-serif' });
-    Object.assign(c.style, { maxWidth: 'min(520px, calc(100vw - 40px))', padding: '28px 30px', borderRadius: '16px', background: '#1a1d24', border: '1px solid #e6b93a', textAlign: 'center' });
+    Object.assign(b.style, { position: 'fixed', inset: '0', zIndex: '9600', display: 'flex', alignItems: 'center', justifyContent: 'center', background: c.bg, color: c.text, font: '15px/1.6 system-ui, sans-serif' });
+    Object.assign(card.style, { maxWidth: 'min(520px, calc(100vw - 40px))', padding: '28px 30px', borderRadius: '16px', background: c.card, border: '1px solid ' + c.line, textAlign: 'center' });
     h.id = 'aiblost-h'; h.textContent = t.h; Object.assign(h.style, { margin: '0 0 10px', font: '600 20px/1.4 system-ui, sans-serif' });
-    p.textContent = t.p; Object.assign(p.style, { margin: '0 0 20px', color: '#cfd3da' });
-    k.type = 'button'; k.className = 'aiblost-go'; k.textContent = t.b; Object.assign(k.style, { minHeight: '44px', padding: '0 26px', borderRadius: '10px', border: '0', background: '#e6b93a', color: '#1a1d24', font: '600 15px/1 system-ui, sans-serif', cursor: 'pointer' });
-    k.addEventListener('click', relogin);
-    c.append(h, p, k); b.appendChild(c); d.body.appendChild(b); try { k.focus(); } catch (e) { /* 焦點給不了不擋 */ }
+    p.textContent = t.p; Object.assign(p.style, { margin: '0 0 20px', color: c.dim });
+    card.append(h, p);
+    const held = heldLine(t, AUTH.plan);
+    if (held) { const q = d.createElement('p'); q.className = 'aiblost-held'; q.textContent = held; Object.assign(q.style, { margin: '-8px 0 20px', color: c.warn, fontWeight: '600' }); card.appendChild(q); }
+    k.type = 'button'; k.className = 'aiblost-go'; k.textContent = t.b; Object.assign(k.style, { minHeight: '44px', padding: '0 26px', borderRadius: '10px', border: '0', background: c.btn, color: c.btnText, font: '600 15px/1 system-ui, sans-serif', cursor: 'pointer' });
+    k.addEventListener('click', relogin); card.appendChild(k);
+    if (held) {
+      const m = d.createElement('button'); m.type = 'button'; m.className = 'aiblost-copy'; m.textContent = t.copy;
+      Object.assign(m.style, { minHeight: '44px', padding: '0 20px', marginLeft: '10px', borderRadius: '10px', border: '1px solid ' + c.line, background: 'transparent', color: c.text, font: '600 15px/1 system-ui, sans-serif', cursor: 'pointer' });
+      m.addEventListener('click', () => { b.hidden = true; AUTH.held = true; paintBar(); });
+      card.appendChild(m);
+    }
+    b.appendChild(card); d.body.appendChild(b); try { k.focus(); } catch (e) { /* 焦點給不了不擋 */ }
   }
   const A = {
     keep: AUTH.keep, busy: AUTH.busy, get ok() { return AUTH.ok; }, get lost() { return AUTH.lost; },
@@ -168,19 +219,31 @@
       const id = [v.version, v.local_label, v.preview_version].map((x) => (x == null ? '' : String(x))).join('|');
       if (AUTH.ver === null) { AUTH.ver = id; return; }
       if (id === AUTH.ver || AUTH.swap || !/^\/r40\//.test(w.location.pathname)) return;
-      AUTH.swap = true; paintBar(); swapNow();
+      AUTH.swap = true; AUTH.busyAt = 0; paintBar(); swapNow();
     },
   };
-  // 各框登記的「正在送出」都送完才換;等的時候只在這一頁看(不打 aibd)
+  // 換到新畫面(9ad07 q_bceb9a6c):
+  // - 有像密碼的草稿(或太長收不下的)⇒ 不自動換:上方一條「AIB 換好新版了」+ 有幾段不會留 +「現在換」;按了才收(不含那幾段)、重新載入。
+  // - 各框登記的「正在忙」(送出中、標註視窗開著、附件上傳中 / 貼了還沒送)都好了才換;一直忙到 BUSY_MS 就同樣改給「現在換」(之後忙完還是自己換)。
+  //   等的時候只在這一頁看(不打 aibd)。
+  const BUSY_MS = 60 * 1000;
   function swapNow() {
-    if (AUTH.lost) return;
+    if (AUTH.lost || AUTH.hold === 'held') return;
+    AUTH.plan = plan();
+    if (AUTH.plan.secret || AUTH.plan.long) { AUTH.hold = 'held'; paintBar(); return; }
     let busy = false; eachA(w, (a) => { for (const f of a.busy.values()) { try { if (f()) busy = true; } catch (e) { /* 讀不到當不忙 */ } } });
-    if (busy) { setTimeout(swapNow, 500); return; }
-    stash(); w.location.reload();
+    if (busy) {
+      if (!AUTH.busyAt) AUTH.busyAt = Date.now();
+      if (!AUTH.hold && Date.now() - AUTH.busyAt >= BUSY_MS) { AUTH.hold = 'busy'; paintBar(); }
+      setTimeout(swapNow, 500); return;
+    }
+    swapGo();
   }
+  function swapGo() { stash(); w.location.reload(); }
   const T = () => { const t = topA(); return t ? t.A : A; };
   const seen = () => AUTH.ok || (topA() ? topA().A.ok : false);
-  const probe = (b) => { if (!AUTH.probe) AUTH.probe = F0('/api/v1/pair/status', { headers: tabH({ Accept: 'application/json', Authorization: b }), cache: 'no-store', credentials: 'omit' }).then((r) => r.status === 401, () => false).finally(() => { AUTH.probe = null; }); return AUTH.probe; };
+  // 每把憑證各問一次(同一把同時多個 401 共用一次;不同框拿不同憑證時各自問)(afb95 L3)
+  const probe = (b) => { let q = AUTH.probe.get(b); if (!q) { q = F0('/api/v1/pair/status', { headers: tabH({ Accept: 'application/json', Authorization: b }), cache: 'no-store', credentials: 'omit' }).then((r) => r.status === 401, () => false).finally(() => { AUTH.probe.delete(b); }); AUTH.probe.set(b, q); } return q; };
   const F0 = typeof w.fetch === 'function' ? w.fetch.bind(w) : null;
   if (F0) w.fetch = function (u, i) {
     const path = apiPath(u);
@@ -193,7 +256,7 @@
       if (r.status !== 401) { if (b && r.ok) AUTH.ok = true; return r; }
       if (!b || !seen() || AUTH.lost) return r;
       return probe(b).then((gone) => { if (!gone) return r; T().onLost(); return never(); });
-    }, (e) => { if (b && seen() && !AUTH.lost && !(e && e.name === 'AbortError')) T().onDown(true); throw e; });
+    }, (e) => { if (b && seen() && !AUTH.lost && e && e.name === 'TypeError') T().onDown(true); throw e; }); // 只有 TypeError(網路斷)算連不上;中止、逾時(AbortError / TimeoutError)不算(afb95)
   };
   // 草稿：各框登記「要留的東西」(重新配對前收);配好回來拿一次(拿了就刪)
   function keep(name, f) { if (typeof name === 'string' && typeof f === 'function') AUTH.keep.set(name, f); }
@@ -207,5 +270,7 @@
       return v;
     } catch (e) { return null; }
   }
+  // 開頁就把過期(30 分鐘)或壞掉的草稿刪掉,不等有人來拿(afb95 L1)
+  try { const j = JSON.parse(w.sessionStorage.getItem(KEEP_KEY) || 'null'); if (j !== null && !(j && typeof j === 'object' && j.v && Date.now() - Number(j.at) < KEEP_MS)) w.sessionStorage.removeItem(KEEP_KEY); } catch (e) { try { w.sessionStorage.removeItem(KEEP_KEY); } catch (e2) { /* 讀不到 sessionStorage */ } }
   w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, keep, kept, busy, _auth: { A, paintLost, relogin, probe, swapNow }, _t: { sample, tick, P } };
 })(window);

@@ -8783,7 +8783,7 @@ const shortcutChecks = (async () => {
         L.forEach((l, n) => { if (/'Bearer ' \+/.test(l) && !/tabH\(\{/.test(l) && !(f === 'tree.js' && L[n + 1] === '    tabH(h);')) miss.push(f + ':' + (n + 1)); });
         if (/'Bearer ' \+/.test(src) && !src.includes(ALIAS)) miss.push(f + ' alias'); }
       ok(!miss.length, 'reason: perf_tab_every_credentialed_fetch ' + miss.join());
-      const html = { 'index.html': 'aib-page.js', 'r40/chat.html': '../aib-page.js', 'r40/shell.html': '../aib-page.js', 'r40/flow.html': '../aib-page.js', 'dev-flow.html': 'aib-page.js', 'saved.html': 'aib-page.js' };
+      const html = { 'index.html': 'aib-page.js', 'r40/chat.html': '../aib-page.js', 'r40/shell.html': '../aib-page.js', 'r40/flow.html': '../aib-page.js', 'r40/ez2.html': '../aib-page.js', 'dev-flow.html': 'aib-page.js', 'saved.html': 'aib-page.js' };
       const hb = Object.entries(html).filter(([f, s]) => { const t = read('apps/web/dist/' + f), first = /<script src="([^"]+)"/.exec(t); return !first || first[1] !== s || t.includes('<script src="' + s + '" defer'); });
       ok(!hb.length, 'reason: perf_aib_page_loaded_first ' + hb.map((x) => x[0]).join()); }
     // 沒有 ws.js 的頁(外框、流程頁):aib-page.js 自己量、送;draw 包一層數次數
@@ -8888,6 +8888,45 @@ const shortcutChecks = (async () => {
       const ap = read('apps/web/dist/aib-page.js');
       for (const lg of ['en', 'ja', 'ko']) { const w2 = mkWin('/r40/shell.html', R); w2.document.documentElement.lang = lg; mode = {}; await settled(w2.fetch('/api/v1/seats', H)); mode = { '/api/v1/seats': 401, probe: 401 }; await settled(w2.fetch('/api/v1/seats', H)); const b2 = w2.document.body.kids.find((x) => x.className === 'aiblost'); ok(b2 && b2.kids[0].kids[2].textContent === { en: 'Pair again', ja: 'もう一度ペアリング', ko: '다시 페어링' }[lg] && !/[\u4e00-\u9fff]/.test(lg === 'en' ? b2.kids[0].kids[0].textContent + b2.kids[0].kids[1].textContent : ''), 'reason: relogin_four_languages ' + lg); }
       ok(!/終端機|terminal/i.test(ap.slice(ap.indexOf('const RL = {'), ap.indexOf('const rl = '))), 'reason: relogin_no_terminal_word');
+      const lost = async (w2, kf) => { if (kf) w2.AIB_PAGE.keep('ws.drafts', kf); mode = {}; await settled(w2.fetch('/api/v1/seats', H)); mode = { '/api/v1/seats': 401, probe: 401 }; await settled(w2.fetch('/api/v1/seats', H)); return w2.document.body.kids.find((x) => x.className === 'aiblost'); };
+      // 像密碼的段數 / 太長的份數:按「重新配對」之前就寫出來,另給「先回去複製」(收成上方一條,帶「重新配對」)(afb95 M1 / L2)
+      { const w3 = mkWin('/r40/shell.html', R); const b3 = await lost(w3, () => ({ v: { shared: '留得住' }, secret: 2 })); const c3 = (b3 && b3.kids[0]) || { kids: [] };
+        const held = c3.kids.find((x) => x.className === 'aiblost-held'), cp = c3.kids.find((x) => x.className === 'aiblost-copy');
+        ok(held && held.textContent === '有 2 段像密碼或鑰匙沒有留,請重貼。' && c3.kids.indexOf(held) < c3.kids.indexOf(c3.kids.find((x) => x.className === 'aiblost-go')) && cp && cp.textContent === '先回去複製', 'reason: relogin_secret_said_before_button ' + JSON.stringify(c3.kids.map((x) => x.textContent)));
+        if (cp) cp.on.click(); const bar3 = w3.document.body.kids.find((x) => x.className === 'aibdown'), go3 = bar3 && bar3.kids.find((x) => x.className === 'aibdown-go');
+        ok(b3.hidden === true && bar3 && !bar3.hidden && bar3.kids[0].textContent.includes('有 2 段像密碼或鑰匙沒有留') && go3 && go3.textContent === '重新配對', 'reason: relogin_copy_first_bar');
+        if (go3) go3.on.click(); const k3 = w3.AIB_PAGE.kept('ws.drafts'); ok(w3.replaced[0] === '/?to=r40' && k3 && k3.shared === '留得住', 'reason: relogin_copy_first_then_pair ' + JSON.stringify(k3)); }
+      { const w4 = mkWin('/r40/shell.html', R); const b4 = await lost(w4, () => ({ shared: 'x'.repeat(200001) })); const c4 = (b4 && b4.kids[0]) || { kids: [] }, held = c4.kids.find((x) => x.className === 'aiblost-held');
+        ok(held && held.textContent === '有 1 份字太長沒有留,請先複製。', 'reason: relogin_too_long_said');
+        const w5 = mkWin('/r40/shell.html', R); const b5 = await lost(w5, () => ({ v: { shared: '一般' }, secret: 0 })); ok(b5.kids[0].kids.length === 3 && !b5.kids[0].kids.some((x) => x.className === 'aiblost-copy'), 'reason: relogin_nothing_held_no_line'); }
+      for (const lg of ['zh-TW', 'en', 'ja', 'ko']) { const L = ap.split('\n').find((x) => x.startsWith(lg === 'zh-TW' ? "    'zh-TW': { h:" : '    ' + lg + ': { h:')) || ''; ok(['secret', 'long', 'copy', 'swapHeld', 'sSecret', 'sLong', 'busy', 'now'].every((k) => L.includes(', ' + k + ": '")) && (lg !== 'en' || !/[\u4e00-\u9fff]/.test(L)) && L.split('{n}').length === 5, 'reason: relogin_held_four_languages ' + lg); }
+      // 淺色主題跟著換;讀不到主題 = 深色
+      { const w6 = mkWin('/r40/shell.html', R); w6.document.documentElement.dataset = { theme: 'light' }; const b6 = await lost(w6); const w7 = mkWin('/r40/shell.html', R); const b7 = await lost(w7);
+        ok(b6.style.background === '#f4f5f7' && b6.kids[0].style.background === '#fff' && b7.style.background === '#0e1014' && b7.kids[0].style.background === '#1a1d24', 'reason: relogin_light_theme ' + [b6.style.background, b7.style.background]); }
+      // 只有 TypeError 算連不上;逾時(TimeoutError)不算
+      { const w8 = mkWin('/r40/shell.html', R); mode = {}; await settled(w8.fetch('/api/v1/seats', H)); mode = { '/api/v1/seats': Object.assign(new Error('t'), { name: 'TimeoutError' }) }; await settled(w8.fetch('/api/v1/seats', H));
+        ok(!w8.document.body.kids.some((x) => x.className === 'aibdown' && !x.hidden), 'reason: relogin_timeout_not_down'); }
+      // 開頁就刪過期的草稿(不等有人拿);沒過期的留著
+      { const st = new Map([['aib.relogin.keep', JSON.stringify({ at: Date.now() - 31 * 60 * 1000, v: { 'ws.drafts': { shared: 'x' } } })]]); const ss = { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem: (k, v) => st.set(k, String(v)), removeItem: (k) => st.delete(k) };
+        mkWin('/r40/shell.html', R, { sessionStorage: ss }); const gone = !st.has('aib.relogin.keep');
+        st.set('aib.relogin.keep', JSON.stringify({ at: Date.now(), v: { 'ws.drafts': { shared: 'x' } } })); mkWin('/r40/shell.html', R, { sessionStorage: ss });
+        ok(gone && st.has('aib.relogin.keep'), 'reason: relogin_expired_cleared_on_load'); }
+      // 不同憑證各問一次 pair/status;同一把同時的只問一次
+      { const w9 = mkWin('/r40/shell.html', R); mode = {}; await settled(w9.fetch('/api/v1/seats', H)); mode = { '/api/v1/seats': 401, probe: 200 }; const n9 = w9.calls.length;
+        const H2 = { headers: { Authorization: 'Bearer tok2' } }; await Promise.all([settled(w9.fetch('/api/v1/seats', H)), settled(w9.fetch('/api/v1/seats', H)), settled(w9.fetch('/api/v1/seats', H2))]);
+        const pr = w9.calls.slice(n9).filter((c) => c[0] === '/api/v1/pair/status'); ok(pr.length === 2 && pr.map((c) => c[1]).sort().join() === 'Bearer tok,Bearer tok2', 'reason: relogin_probe_per_credential ' + JSON.stringify(pr)); }
+      // 整條走一次:r40 失效 → 按重新配對 → 首頁(ws.js,還沒有憑證)不拿 → 配好 r40Go 換頁(不拿)→ 對話框有憑證才拿到
+      { const st = new Map(), ss = { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem: (k, v) => st.set(k, String(v)), removeItem: (k) => st.delete(k) };
+        const wsI = ws.indexOf('  const keptBack = () => {'), wsJ = ws.indexOf('\n  }\n', wsI) + 4;
+        const wsIn = (win, cred) => { const S = { mode: 'shared', drafts: { shared: '' }, sending: false }; vm.runInContext(SECRETISH_SRC + ws.slice(wsI, wsJ), vm.createContext({ S, ANN: { el: null }, CT: { att: [], txt: [], fil: [] }, attCount: () => 0, token: () => cred, AIB_PAGE: win.AIB_PAGE, document: { getElementById: () => null } })); return S; };
+        const top = mkWin('/r40/shell.html', R, { sessionStorage: ss }), chat = mkWin('/r40/chat.html', R, { top, sessionStorage: ss }); top.frames = [chat];
+        const S1 = wsIn(chat, 'tok'); S1.drafts.shared = '打到一半\nsk-' + 'abcdefghijklmnopqrstuv1234';
+        mode = {}; await settled(chat.fetch('/api/v1/seats', H)); mode = { '/api/v1/seats': 401, probe: 401 }; await settled(chat.fetch('/api/v1/seats', H));
+        const tb = top.document.body.kids.find((x) => x.className === 'aiblost'); const said = tb.kids[0].kids.some((x) => x.className === 'aiblost-held' && x.textContent === '有 1 段像密碼或鑰匙沒有留,請重貼。');
+        (tb.kids[0].kids.find((x) => x.className === 'aiblost-go') || { on: { click() {} } }).on.click();
+        const home = mkWin('/', R, { sessionStorage: ss }); const Sh = wsIn(home, ''); const homeTook = Sh.drafts.shared;
+        const chat2 = mkWin('/r40/chat.html', R, { sessionStorage: ss }); const S2 = wsIn(chat2, 'tok-new');
+        ok(said && top.replaced[0] === '/?to=r40' && homeTook === '' && S2.drafts.shared === '打到一半' && !st.has('aib.relogin.keep') && !String(st.get('aib.relogin.keep') || '').includes('sk-'), 'reason: relogin_full_chain_drafts ' + JSON.stringify([said, top.replaced, homeTook, S2.drafts])); }
     })());
     // 配對有帶過去的換版(aeb5c VERIFY-r44swap;9ad07 12-18):r40 外框看經過的 /api/v1/version,版本變了 ⇒ 等送完、草稿收好、重新載入;
     // 只是重開(版本沒變)不換;首頁不自動換(它有自己的「重新載入」);斷線接回時最外框自己讀一次版本;配對沒帶 ⇒ 出「要重新配對一次」不換
@@ -8932,17 +8971,44 @@ const shortcutChecks = (async () => {
       ok(t2.reloads.length === 0 && t2.document.body.kids.some((x) => x.className === 'aiblost') && t2.AIB_PAGE._auth.A.lost, 'reason: swap_not_carried_asks_pairing ' + JSON.stringify(t2.reloads));
       const ap = read('apps/web/dist/aib-page.js');
       ok(['AIB has been updated. Switching to the new screen…', 'AIB が新しい版になりました。新しい画面に切り替えています…', 'AIB가 새 버전으로 바뀌었습니다. 새 화면으로 바꾸는 중…'].every((x) => ap.includes("swap: '" + x + "'")), 'reason: swap_four_languages');
+      // 有像密碼的草稿:不自動換,上方一條「AIB 換好新版了」+ 有幾段不會留 +「現在換」;按了才收(不含那幾段)、重新載入(9ad07 q_bceb9a6c)
+      { ver = { version: '0.45.0', local_label: 'r45a' }; mode = {}; const w3 = mkWin('/r40/shell.html', R); w3.fetch('/api/v1/version', H); await settle();
+        w3.AIB_PAGE.keep('ws.drafts', () => ({ v: { seat_a: '留得住' }, secret: 1 })); ver = { version: '0.45.1', local_label: 'r45a' }; w3.fetch('/api/v1/version', H); await settle(); await new Promise((r) => setTimeout(r, 600));
+        const b3 = w3.document.body.kids.find((x) => x.className === 'aibdown'), go = b3 && b3.kids.find((x) => x.className === 'aibdown-go');
+        ok(w3.reloads.length === 0 && b3 && !b3.hidden && (b3.kids[0] || {}).textContent === 'AIB 換好新版了。 有 1 段像密碼的字不會留,先複製再按。' && go && go.textContent === '現在換', 'reason: swap_secret_holds ' + JSON.stringify([w3.reloads, b3 && b3.kids.map((x) => x.textContent)]));
+        if (go) go.on.click(); const k3 = w3.AIB_PAGE.kept('ws.drafts'); ok(w3.reloads.join() === 'reload' && k3 && k3.seat_a === '留得住', 'reason: swap_secret_press_now ' + JSON.stringify(k3)); }
+      // 一直忙:60 秒還在忙就同樣給「現在換」;之後忙完還是自己換。忙不到 60 秒不出按鈕
+      { let now = 1e12; const clock = { now: () => now }; ver = { version: '0.45.0', local_label: 'r45a' }; mode = {}; const w4 = mkWin('/r40/shell.html', R, { Date: Object.assign(function () {}, clock) });
+        w4.fetch('/api/v1/version', H); await settle(); let busyNow = true; w4.AIB_PAGE.busy('ws.sending', () => busyNow); w4.AIB_PAGE.keep('ws.drafts', () => ({ v: { seat_a: '字' }, secret: 0 }));
+        ver = { version: '0.45.1', local_label: 'r45a' }; w4.fetch('/api/v1/version', H); await settle();
+        const bt = () => { const b = w4.document.body.kids.find((x) => x.className === 'aibdown'); return b && !b.hidden && b.kids.find((x) => x.className === 'aibdown-go'); };
+        now += 59 * 1000; await new Promise((r) => setTimeout(r, 600)); const before = !!bt();
+        now += 2 * 1000; await new Promise((r) => setTimeout(r, 600)); const after = bt(); const bb = w4.document.body.kids.find((x) => x.className === 'aibdown'), txt = bb ? (bb.kids[0] ? bb.kids[0].textContent : bb.textContent) : '';
+        busyNow = false; await new Promise((r) => setTimeout(r, 600));
+        ok(!before && after && after.textContent === '現在換' && txt === 'AIB 換好新版了。 還有東西在送出或上傳,好了會自己換;也可以現在換。' && w4.reloads.join() === 'reload', 'reason: swap_busy_60s_button ' + JSON.stringify([before, !!after, txt, w4.reloads])); }
     })());
-    ok(ws.includes("    if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending);"), 'reason: swap_ws_busy_registered');
+    ok(ws.includes("    if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending || !!ANN.el || CT.att.some((a) => a && a.busy) || attCount() > 0);"), 'reason: swap_ws_busy_registered');
+    const SECRETISH_SRC = (() => { const i = ws.indexOf('  const SECRETISH = (() => {'), j = ws.indexOf('  })();', i) + 8; return ws.slice(i, j); })();
     // 對話框(ws.js)把每一格的草稿交給 aib-page.js,配好回來放回原格(已有字的格不蓋)
     // 配對畫面(還沒有憑證)不拿,配好那一下才拿(實走:配對畫面先用掉,回到外框就沒了)
     { const i = ws.indexOf('  const keptBack = () => {'), j = ws.indexOf('\n  }\n', i) + 4;
       const run = (cred) => { const reg = {}, took = []; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };
-        const c = vm.createContext({ S, token: () => cred || '', AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, kept: (k) => { took.push(k); return k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null; } }, document: { getElementById: (x) => (x === 'inp' ? inp : null) } });
-        vm.runInContext(ws.slice(i, j), c); return { S, took, out: reg['ws.drafts'] && reg['ws.drafts']() }; };
+        const bz = {}, ANN = { el: null }, CT = { att: [], txt: [], fil: [] };
+        const c = vm.createContext({ S, ANN, CT, attCount: () => CT.att.length + CT.txt.length + CT.fil.length, token: () => cred || '', AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, busy: (k, f) => { bz[k] = f; }, kept: (k) => { took.push(k); return k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null; } }, document: { getElementById: (x) => (x === 'inp' ? inp : null) } });
+        vm.runInContext(SECRETISH_SRC + ws.slice(i, j), c); const r = reg['ws.drafts'] && reg['ws.drafts'](); return { S, took, inp, reg, bz, ANN, CT, out: r && r.v, secret: r && r.secret }; };
       const a = run('tok'), b = run(null);
-      ok(i > 0 && a.S.drafts.shared === '回來的' && a.S.drafts.node === '已有' && !('seat_b' in a.S.drafts) && a.out && a.out.seat_a === '還沒送的字' && a.out.shared === '回來的' && a.out.node === '已有'
-        && b.took.length === 0 && b.S.drafts.shared === '' && ws.includes("        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿\n        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n"), 'reason: relogin_ws_drafts ' + JSON.stringify([a.S.drafts, a.out, b.took])); }
+      ok(i > 0 && a.S.drafts.shared === '回來的' && a.S.drafts.node === '已有' && !('seat_b' in a.S.drafts) && a.out && a.out.seat_a === '還沒送的字' && a.out.shared === '回來的' && a.out.node === '已有' && a.secret === 0
+        && b.took.length === 0 && b.S.drafts.shared === '' && ws.includes("        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿\n        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n"), 'reason: relogin_ws_drafts ' + JSON.stringify([a.S.drafts, a.out, b.took]));
+      // 像密碼或鑰匙的那一行整行不留(不截一半),數段數;都像密碼的那格整格不留;一般的字(含短路徑)照留(afb95 M1,兩個方向)
+      const KEY = 'sk-' + 'abcdefghijklmnopqrstuv1234';
+      a.inp.value = '第一行\n' + KEY + '\n第三行 ./src/main.rs'; a.S.drafts.node = 'export TOKEN=' + KEY; const m = a.reg['ws.drafts']();
+      ok(m.secret === 2 && m.v.seat_a === '第一行\n第三行 ./src/main.rs' && !('node' in m.v) && !JSON.stringify(m.v).includes(KEY), 'reason: relogin_ws_secret_lines_dropped ' + JSON.stringify(m));
+      a.inp.value = '一般的字 ./notes/b.txt'; a.S.drafts.node = '已有'; const m2 = a.reg['ws.drafts']();
+      ok(m2.secret === 0 && m2.v.seat_a === '一般的字 ./notes/b.txt' && m2.v.node === '已有', 'reason: relogin_ws_plain_kept ' + JSON.stringify(m2));
+      // 忙:送出中、標註視窗開著、附件上傳中、貼了還沒送的;都沒有 = 不忙
+      const f = a.bz['ws.sending'], st = [f()]; a.S.sending = true; st.push(f()); a.S.sending = false; a.ANN.el = {}; st.push(f()); a.ANN.el = null;
+      a.CT.att.push({ busy: true }); st.push(f()); a.CT.att[0].busy = false; st.push(f()); a.CT.att.length = 0; a.CT.txt.push({}); st.push(f()); a.CT.txt.length = 0; st.push(f());
+      ok(st.join() === 'false,true,true,true,true,true,false', 'reason: swap_ws_busy_kinds ' + st.join()); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
