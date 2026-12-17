@@ -172,6 +172,54 @@ fn pct(part: f64, whole: f64) -> Option<f64> {
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
+/// `<total> <part>` as two finite non-negative numbers with the total over 0 and the part not
+/// over it (afb95 appendix 2 condition 4: else the field is dropped, never clamped).
+fn total_used(v: &str) -> Option<(f64, f64)> {
+    let n: Vec<f64> = v
+        .split_whitespace()
+        .map(|x| x.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0))
+        .collect::<Option<_>>()?;
+    match n[..] {
+        [total, part] if total > 0.0 && part <= total => Some((total, part)),
+        _ => None,
+    }
+}
+
+/// Where the Windows sampler is installed, relative to the ssh login folder (as
+/// `aib_lease::hosts::WINDOWS_PROBE`).
+pub const WIN_EXE: &str = r".ez2-aib\bin\aib-lease.exe";
+/// certutil's last line when it hashed the file.
+pub const CERTUTIL_TAIL: &str = "CertUtil: -hashfile command completed successfully.";
+/// The line the Windows loop prints after certutil: its exit code.
+pub const CERTUTIL_RC: &str = "AIB certutil_rc ";
+/// certutil missing, failed, or printed anything but its fixed lines.
+pub const CERTUTIL_UNREAD: &str = "certutil output not read";
+
+/// certutil's answer for [`WIN_EXE`] ⇒ its SHA-256 in lowercase, or [`CERTUTIL_UNREAD`]
+/// (afb95 appendix 2 condition 1): exactly the fixed head (`SHA256 hash of <file>:`; older
+/// Windows `SHA256 hash of file <file>:`), one line of 64 hex (spaces taken out: older Windows
+/// prints a space every two; either case), the fixed tail, and an exit code of 0. A line more
+/// or less, another language, a missing certutil, a non-zero code ⇒ not read, never a guess.
+pub fn certutil_hash(lines: &[String]) -> Result<String, &'static str> {
+    let [head, hex, tail, rc] = lines else {
+        return Err(CERTUTIL_UNREAD);
+    };
+    let heads = [
+        format!("SHA256 hash of {WIN_EXE}:"),
+        format!("SHA256 hash of file {WIN_EXE}:"),
+    ];
+    let hex: String = hex.chars().filter(|c| *c != ' ').collect();
+    let ok = heads.contains(head)
+        && tail == CERTUTIL_TAIL
+        && rc.strip_prefix(CERTUTIL_RC) == Some("0")
+        && hex.len() == 64
+        && hex.chars().all(|c| c.is_ascii_hexdigit());
+    if !ok {
+        return Err(CERTUTIL_UNREAD);
+    }
+    Ok(hex.to_ascii_lowercase())
+}
+
 /// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `swap`, `lease`, `up_s`, `low`:
 /// free space under the owner's `low_free_gb`, [`crate::host_limits`]) and the CPU ticks to keep
 /// for the next round. A value not read is left out, never 0.
@@ -187,6 +235,7 @@ pub fn read_round(
     let mut ticks = None;
     let (mut speed, mut notes, mut warned, mut other) = (None, None, false, None);
     let (mut swap_all, mut swap_used, mut swap_free_kb) = (None, None, None);
+    let (mut cpu_pct, mut mem_b) = (None, None);
     let mut lease = Map::new();
     for l in lines {
         let Some(rest) = l.strip_prefix("AIB ") else {
@@ -204,11 +253,21 @@ pub fn read_round(
                 let os = match v.trim() {
                     "Darwin" => "macos",
                     "Linux" => "linux",
+                    "Windows" => "windows",
                     _ => "other",
                 };
                 f.insert("os".into(), json!(os));
             }
             "ncpu" => ncpu = num(v).filter(|n| *n > 0.0),
+            // Windows' `aib-lease sample-loop` (afb95 appendix 2 condition 4): a number out of
+            // its range drops its field, never clamped into it
+            "cpu_pct" => cpu_pct = num(v).filter(|p| *p <= 100.0),
+            "mem_b" => mem_b = total_used(v),
+            "swap_b" => {
+                if let Some((all, used)) = total_used(v) {
+                    (swap_all, swap_used) = (Some(all), Some(used));
+                }
+            }
             "cpu_ps" => cpu_ps = num(v),
             "memsize" => memsize = num(v),
             "pagesize" => pagesize = num(v),
@@ -278,8 +337,8 @@ pub fn read_round(
                 }
             }
             "disk_kb" => {
-                let n: Vec<f64> = v.split_whitespace().filter_map(num).collect();
-                if let [total, free] = n[..] {
+                // afb95 appendix 2 condition 4 on every OS: free over the total, or no total ⇒ no disk
+                if let Some((total, free)) = total_used(v) {
                     let free_gb = free / (1024.0 * 1024.0);
                     f.insert(
                         "disk".into(),
@@ -295,6 +354,7 @@ pub fn read_round(
     }
     // macOS: the processes' own %CPU over the cores; Linux: busy ticks since the last round
     let cpu = match (cpu_ps, ncpu, ticks, prev) {
+        _ if cpu_pct.is_some() => cpu_pct.map(one_place),
         (Some(p), Some(n), _, _) => pct(p, n * 100.0),
         (_, _, Some(now), Some(was)) if now.total > was.total && now.busy >= was.busy => {
             pct((now.busy - was.busy) as f64, (now.total - was.total) as f64)
@@ -305,6 +365,7 @@ pub fn read_round(
         f.insert("cpu".into(), json!({"used_pct": c}));
     }
     let mem = match (memsize, pagesize, vm_free, mem_total, mem_avail) {
+        _ if mem_b.is_some() => mem_b,
         (Some(all), Some(page), Some(free), _, _) => Some((all, all - free * page)),
         (_, _, _, Some(t), Some(a)) => Some((t * 1024.0, (t - a) * 1024.0)),
         _ => None,
@@ -1178,6 +1239,122 @@ mod tests {
         }
         let none = read_round(&lines("AIB lease_owner \"9ad07\""), None, 25).0;
         assert!(none.get("lease").is_none(), "reason: lease_without_state");
+    }
+
+    /// afb95 appendix 2 condition 4: the Windows loop's numbers are read when sane and their
+    /// field is dropped when not (used over the total, a total of 0, CPU over 100), never
+    /// clamped; the edges stay; the exe's own lines (`aib_lease::sampler`) read back.
+    #[test]
+    fn a_windows_round_keeps_only_sane_numbers() {
+        let (f, _) = read_round(
+            &lines(
+                "AIB os Windows\nAIB cpu_pct 12.34\nAIB mem_b 17179869184 8589934592\n\
+                 AIB swap_b 4294967296 4294967296\nAIB disk_kb 1000 250\nAIB up_s 90",
+            ),
+            None,
+            25,
+        );
+        assert_eq!(f["os"], "windows");
+        assert_eq!(f["cpu"]["used_pct"], json!(12.3));
+        assert_eq!(f["mem"], json!({"total_gb": 16.0, "used_pct": 50.0}));
+        assert_eq!(f["swap"]["used_pct"], json!(100.0));
+        assert_eq!(f["swap"]["high"], true);
+        assert_eq!(f["disk"]["used_pct"], json!(75.0));
+        assert_eq!(f["up_s"], 90);
+        assert!(f.get("temp").is_none() && f.get("lease").is_none());
+        for (line, field) in [
+            ("AIB cpu_pct 100.5", "cpu"),
+            ("AIB cpu_pct -1", "cpu"),
+            ("AIB cpu_pct NaN", "cpu"),
+            ("AIB mem_b 8 9", "mem"),
+            ("AIB mem_b 0 0", "mem"),
+            ("AIB mem_b 8", "mem"),
+            ("AIB mem_b 8 4 2", "mem"),
+            ("AIB swap_b 4 5", "swap"),
+            ("AIB swap_b 0 0", "swap"),
+            ("AIB disk_kb 100 101", "disk"),
+            ("AIB disk_kb 0 0", "disk"),
+        ] {
+            let (f, _) = read_round(&lines(&format!("AIB os Windows\n{line}")), None, 25);
+            assert!(f.get(field).is_none(), "reason: {line} kept");
+        }
+        for (line, field) in [
+            ("AIB cpu_pct 100", "cpu"),
+            ("AIB cpu_pct 0", "cpu"),
+            ("AIB mem_b 8 8", "mem"),
+            ("AIB swap_b 4 0", "swap"),
+            ("AIB disk_kb 100 100", "disk"),
+        ] {
+            let (f, _) = read_round(&lines(&format!("AIB os Windows\n{line}")), None, 25);
+            assert!(f.get(field).is_some(), "reason: {line} dropped");
+        }
+        let r = aib_lease::sampler::Round {
+            cpu_pct: Some(40.0),
+            mem_b: Some((8 * GIB as u64, 2 * GIB as u64)),
+            swap_b: Some((GIB as u64, 0)),
+            disk_kb: Some((2048, 1024)),
+            up_s: Some(5),
+        };
+        let (f, _) = read_round(&aib_lease::sampler::round_lines(&r), None, 25);
+        for k in ["cpu", "mem", "swap", "disk", "up_s"] {
+            assert!(f.get(k).is_some(), "reason: {k} not read back");
+        }
+    }
+
+    /// afb95 appendix 2 condition 1: certutil's answer is read only in its fixed shape (green
+    /// both ways: the shape is read in either case and with the old spacing; a line more or
+    /// less, another language, a non-zero code or not 64 hex is not read).
+    #[test]
+    fn certutil_is_read_only_in_its_fixed_shape() {
+        let hex = "ab".repeat(31) + "0f";
+        let spaced = hex
+            .as_bytes()
+            .chunks(2)
+            .map(|c| String::from_utf8_lossy(c).into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let head = format!("SHA256 hash of {WIN_EXE}:");
+        let out = |head: &str, mid: &str, rc: &str| {
+            vec![
+                head.to_owned(),
+                mid.to_owned(),
+                CERTUTIL_TAIL.to_owned(),
+                format!("{CERTUTIL_RC}{rc}"),
+            ]
+        };
+        assert_eq!(certutil_hash(&out(&head, &hex, "0")), Ok(hex.clone()));
+        let upper = hex.to_ascii_uppercase();
+        assert_eq!(certutil_hash(&out(&head, &upper, "0")), Ok(hex.clone()));
+        assert_eq!(certutil_hash(&out(&head, &spaced, "0")), Ok(hex.clone()));
+        let older = format!("SHA256 hash of file {WIN_EXE}:");
+        assert_eq!(certutil_hash(&out(&older, &hex, "0")), Ok(hex.clone()));
+        let mut more = out(&head, &hex, "0");
+        more.push(String::new());
+        let mut less = out(&head, &hex, "0");
+        less.remove(0);
+        let mut other_tail = out(&head, &hex, "0");
+        other_tail[2] = "CertUtil: -hashfile 命令成功完成。".into();
+        let mut no_rc = out(&head, &hex, "0");
+        no_rc.pop();
+        for bad in [
+            more,
+            less,
+            other_tail,
+            no_rc,
+            out(&head, &hex, "1"),
+            out(&head, &hex, "9009"),
+            out("SHA256 雜湊 .ez2-aib:", &hex, "0"),
+            out(&format!("SHA1 hash of {WIN_EXE}:"), &hex, "0"),
+            out(&head, &hex[..63], "0"),
+            out(&head, &format!("{}zz", &hex[..62]), "0"),
+            out(&head, &format!("{hex}00"), "0"),
+        ] {
+            assert_eq!(
+                certutil_hash(&bad),
+                Err(CERTUTIL_UNREAD),
+                "reason: {bad:?} read"
+            );
+        }
     }
 
     /// Spec r3 §8: one connection answers round after round (this computer's own `/bin/sh` runs
