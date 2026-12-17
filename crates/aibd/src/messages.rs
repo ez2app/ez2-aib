@@ -984,23 +984,6 @@ pub async fn done_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         _ => return stale(&row),
     }
     let evidence = str_field(&body, "evidence");
-    // r46 A4: a work order or pipeline letter is not closed by a reason alone; a seat gives
-    // evidence (a reply's id, a PR, a receipt path). A page's button is the person's own.
-    let kind = row
-        .item
-        .get("kind")
-        .and_then(Value::as_str)
-        .unwrap_or("other");
-    if !me.starts_with("human:")
-        && evidence.is_none()
-        && crate::seat_send::CLOSE_NEEDS_EVIDENCE.contains(&kind)
-    {
-        return refuse(
-            StatusCode::BAD_REQUEST,
-            "evidence_needed",
-            "a work order is closed with evidence: a message id, a PR or a receipt path",
-        );
-    }
     // a page's button is the person's decision; a seat says why or gives evidence
     let fallback = me.starts_with("human:").then_some(PAGE_DONE_WHY);
     let why = str_field(&body, "why").or(evidence.is_none().then_some(fallback).flatten());
@@ -1012,6 +995,24 @@ pub async fn done_as(st: AppState, me: String, with_body: bool, body: Value) -> 
         tokio::task::spawn_blocking(move || evidence::classify(&me2, ev2.as_deref(), &probe))
             .await
             .unwrap_or((None, None));
+    // r46 A4: a work order or pipeline letter is not closed by a reason alone; a seat gives
+    // evidence aibd can place (a reply it sent, a PR url). A page's button is the person's
+    // own. Text given as evidence that is neither does not count.
+    let kind = row
+        .item
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("other");
+    if !me.starts_with("human:")
+        && evidence_ref.0.is_none()
+        && crate::seat_send::CLOSE_NEEDS_EVIDENCE.contains(&kind)
+    {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "evidence_needed",
+            "a work order is closed with evidence: the id of a reply you sent, or a PR url",
+        );
+    }
     let item = match move_row(&row, &me, Status::Done, why, evidence, evidence_ref.clone()) {
         Ok(i) => i,
         Err(r) => return *r,

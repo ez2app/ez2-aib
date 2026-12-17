@@ -13,6 +13,17 @@ si() { python3 -I scripts/knife.py crates/aibd/src/seat_send.rs "$1" "$2" --expe
         -- cargo test -p aibd --locked --test seat_send_reply_path "$3"; }
 lk() { python3 -I scripts/knife.py crates/aibd/src/seat_send.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --test letter_kind "$3"; }
+# NR1 a receiver that cannot write back is not said
+ss '        Err(_) => json!({"reply_path": "none", "reply_words": REPLY_NONE_WORDS}),' \
+   '        Err(_) => json!({}),' \
+   reply_path_is_none_only_when_the_receiver_cannot_send_back
+# NR2 the way back is judged the way the letter went (sender → receiver)
+ss '    match may_send(to_mode, from_mode, dgrs_on) {' '    match may_send(from_mode, to_mode, dgrs_on) {' \
+   reply_path_is_none_only_when_the_receiver_cannot_send_back
+# NR3 the letter's answer does not carry it (judged for the sender's own mode both ways)
+si '        &reply_path(fm.mode.as_deref(), tm.mode.as_deref(), dgrs_on),' \
+   '        &reply_path(fm.mode.as_deref(), fm.mode.as_deref(), dgrs_on),' \
+   a_letter_to_a_seat_that_cannot_write_back_says_so
 # NR7 a kind not on the list is taken (as other)
 lk '            .and_then(|k| LETTER_KINDS.iter().copied().find(|x| *x == k)),' \
    '            .map(|k| LETTER_KINDS.iter().copied().find(|x| *x == k).unwrap_or("other")),' \

@@ -76,11 +76,24 @@ async fn a_work_order_is_closed_with_evidence_and_a_plain_letter_with_a_reason()
                 r.body
             );
             assert_eq!(r.json["code"], "evidence_needed", "{}", r.body);
+            // text that is no reply and no PR is not evidence
             let r = act(
                 &mut d,
                 &tb,
                 json!({"type": "message_done", "message_id": id, "expected_revision": rev,
-                    "evidence": "q_0123456789abcdef"}),
+                    "evidence": "做完了"}),
+            )
+            .await;
+            assert_eq!(
+                r.code, 400,
+                "reason: words_taken_as_evidence {kind:?} {}",
+                r.body
+            );
+            let r = act(
+                &mut d,
+                &tb,
+                json!({"type": "message_done", "message_id": id, "expected_revision": rev,
+                    "evidence": "https://github.com/o/r/pull/1"}),
             )
             .await;
             assert_eq!(r.code, 200, "reason: evidence_refused {kind:?} {}", r.body);
