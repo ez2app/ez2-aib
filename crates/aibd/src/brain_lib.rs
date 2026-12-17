@@ -338,8 +338,9 @@ pub fn confirm_word() -> &'static str {
     }
 }
 
-/// An index under `root` (`.ez2/index`), read without following a link: the active brains with
-/// a route key, its `generatedAt`, the two files' bytes. `None`: not a library.
+/// An index under `root` (`.ez2/index`), read without following a link: how many brains the
+/// brain list would use ([`crate::registry::index_brains`]: active, with a route key, once per
+/// route key, inside the library), its `generatedAt`, the two files' bytes. `None`: not a library.
 pub fn index_at(root: &Path) -> Option<(usize, Option<String>, u64)> {
     let dir = root.join(".ez2").join("index");
     let mut bytes = 0u64;
@@ -354,16 +355,7 @@ pub fn index_at(root: &Path) -> Option<(usize, Option<String>, u64)> {
         }
     }
     let v = v?;
-    let items = v.get("items")?.as_array()?;
-    let brains = items
-        .iter()
-        .filter(|i| {
-            i.get("status").and_then(Value::as_str) == Some("active")
-                && i.get("routeKey")
-                    .and_then(Value::as_str)
-                    .is_some_and(|k| !k.is_empty())
-        })
-        .count();
+    let brains = crate::registry::index_brains(&v)?.len();
     let at = v
         .get("generatedAt")
         .and_then(Value::as_str)
@@ -1512,6 +1504,37 @@ mod tests {
             index_at(&home.join("a/b")),
             None,
             "reason: index_through_link"
+        );
+    }
+
+    /// aeb5c L3 (12-17): the library card counts the brains the brain list uses, not every
+    /// active row: a route key listed again and a folder outside the library are not counted.
+    #[cfg(unix)]
+    #[test]
+    fn the_library_card_counts_the_brains_the_list_uses() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join(".ez2").join("index");
+        std::fs::create_dir_all(&dir).unwrap();
+        let row = |k: &str, f: &str, s: &str| serde_json::json!({"routeKey": k, "folderPath": f, "status": s, "title": k});
+        let items = vec![
+            row("a", "A", "active"),
+            row("b", "B", "active"),
+            row("c", "C", "active"),
+            row("d", "D", "active"),
+            row("e", "E", "active"),
+            row("a", "A2", "active"),
+            row("f", "../F", "active"),
+            row("g", "G", "archived"),
+            row("", "H", "active"),
+        ];
+        let index = serde_json::json!({"items": items, "generatedAt": "2026-12-17T00:00:00Z"});
+        std::fs::write(dir.join(INDEX_FILES[0]), index.to_string()).unwrap();
+        let listed = crate::registry::index_candidates(t.path()).expect("reason: list_unread");
+        assert_eq!(listed.len(), 5, "reason: list_count {listed:?}");
+        assert_eq!(
+            index_at(t.path()).map(|v| v.0),
+            Some(5),
+            "reason: card_counts_what_the_list_leaves_out"
         );
     }
 
