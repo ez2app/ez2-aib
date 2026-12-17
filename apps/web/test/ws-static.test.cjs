@@ -14876,6 +14876,10 @@ lateChecks.push((async () => {
   { const rmB = (x) => (x.A.body().match(/data-r40rm="[^"]*"[^>]*>([^<]*)</g) || []).map((m) => m.replace(/^[\s\S]*>|<$/g, ''));
     const rz = rmB(mk(ALL)), re = rmB(en), rj = rmB(ja), rk = rmB(ko);
     ok(rz.length === 2 && rz.every((x) => x === '刪除') && re.every((x) => x === 'Delete') && rj.every((x) => x === '削除') && rk.every((x) => x === '삭제') && re.length === 2, 'reason: r42_acct_rm_lang ' + JSON.stringify([rz, re, rj, rk])); }
+  // 8c. aibd 的 spent_said(只有中文)認得就換成這一語;認不出的原樣(9ad07 12-17)
+  { const sz = mk(ALL).A.body(), sj = ja.A.body(), sk = ko.A.body(), se = en.A.body();
+    const odd = mk(ALL, 'en'); odd.ST.d.providers[0].accounts[1].spent_said = '新的說法 <b>'; const so = odd.A.body();
+    ok(so.includes('· 新的說法 &lt;b&gt;</small>') && sz.includes('· 本機累計，不是帳單') && se.includes('· Running total on this machine, not a bill') && !se.includes('本機累計') && sj.includes('· この端末での累計で、請求額ではありません') && sk.includes('· 이 기기에서의 누계이며 청구액이 아닙니다'), 'reason: r42_acct_spent_said_lang ' + se.slice(0, 600) + so.slice(0, 600)); }
   const wt = /const W = \{([\s\S]*?)\n  \};/.exec(ac), rowsW = wt ? wt[1].split('\n').join(' ').match(/\w+: \[[^\]]*\]/g) || [] : [];
   ok(rowsW.length >= 25 && rowsW.every((x) => (x.match(/'(?:[^'\\]|\\.)+'/g) || []).length === 4), 'reason: r42_acct_words_four ' + rowsW.length);
   // 10. 還沒存的順序遇到別處加 / 刪帳號(重讀時那一家的組數變了)⇒ 丟掉，照 aibd 的新順序

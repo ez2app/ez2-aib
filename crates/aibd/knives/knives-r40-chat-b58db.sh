@@ -913,6 +913,10 @@ k r40/shell.js "height:Math.max(0,h)+'px'});if(LBC)p.classList.add('up')}" "heig
 k r40/shell.js $'new MutationObserver(()=>{if(LBC&&!$(\'#lbp\')?.classList' $'new MutationObserver(()=>{if(false&&!$(\'#lbp\')?.classList'
 # CK454 「刪除」按鈕寫死中文,en / ja 不換(9ad07 12-17 實走 46fc88a4ae;r42_acct_rm_lang)
 k r40/r40-acct.js $'color:var(--red)">${esc(w(\'rm\'))}</button>' $'color:var(--red)">刪除</button>'
+# CK455 aibd 的 spent_said 照原樣中文,en / ja 不換(9ad07 12-17 實走 46fc88a4ae;r42_acct_spent_said_lang)
+k r40/r40-acct.js 'esc(SAID[c.said] ? w(SAID[c.said]) : c.said)' 'esc(c.said)'
+# CK456 認不出的 spent_said 被吞掉,不原樣顯示(r42_acct_spent_said_lang)
+k r40/r40-acct.js 'w(SAID[c.said]) : c.said)' "w(SAID[c.said]) : '')"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

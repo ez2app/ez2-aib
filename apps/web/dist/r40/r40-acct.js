@@ -26,6 +26,7 @@
     save: ['存 {p} 的順序(要本人驗證)', 'Save the {p} order (confirm it is you)', '{p} の順番を保存(本人確認あり)', '{p} 순서 저장(본인 확인 필요)'],
     undo: ['還原', 'Undo', '元に戻す', '되돌리기'],
     rm: ['刪除', 'Delete', '削除', '삭제'],
+    spentLocal: ['本機累計，不是帳單', 'Running total on this machine, not a bill', 'この端末での累計で、請求額ではありません', '이 기기에서의 누계이며 청구액이 아닙니다'],
     drag: ['拖曳或按往前 / 往後改同一家的順序;第 1 組到上限，新開的席改用下一組', 'Drag, or use Move up / Move down, to reorder within one provider; when the first reaches its limit, new seats use the next', 'ドラッグか「上へ / 下へ」で同じ会社の中の順番を変えます。1 番目が上限に達したら、新しく開く席は次のものを使います', '끌거나 위로 / 아래로로 같은 회사 안의 순서를 바꿉니다. 1번째가 한도에 닿으면 새로 여는 자리는 다음 것을 씁니다'],
     ordWhat: ['改 {p} 帳號接替順序:{x}', 'Change the {p} account order: {x}', '{p} のアカウントの順番を変更:{x}', '{p} 계정 순서 변경: {x}'],
     ordDone: ['已存 {p} 的順序', 'Saved the {p} order', '{p} の順番を保存しました', '{p} 순서를 저장했습니다'],
@@ -47,6 +48,8 @@
     not_api_key: ['這組不是 API Key,不能設額度', 'This one is not an API key; it has no budget cap', 'これは API キーではないので上限額はありません', '이것은 API 키가 아니라 한도를 둘 수 없습니다'],
     book_not_written: ['AIB 寫不進帳號簿', 'AIB could not write the account book', 'AIB がアカウント帳に書き込めませんでした', 'AIB가 계정 장부에 쓰지 못했습니다'],
   };
+  // aibd 回的固定中文(account_relay.rs KEY_SPENT_LOCAL)→ 這一頁的語言;認不出的原樣顯示(9ad07 12-17)
+  const SAID = { '本機累計，不是帳單': 'spentLocal' };
   const lgI = () => { const l = String((document.documentElement && document.documentElement.lang) || '').toLowerCase(); return l.startsWith('en') ? 1 : l.startsWith('ja') ? 2 : l.startsWith('ko') ? 3 : 0; };
   const w = (k, v) => { const e = W[k]; let s = e ? e[lgI()] || e[0] : k; if (v) s = s.replace(/\{(\w)\}/g, (m, x) => (x in v ? String(v[x]) : m)); return s; };
   const has = (t) => { const v = ST.ver && ST.ver(), c = v && v.capabilities; return !!(c && Array.isArray(c.acts) && c.acts.includes(t)); };
@@ -115,7 +118,7 @@
     const capOk = (r) => has('acct_key_cap') && r.cap;
     const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">${esc(w('rm'))}</button>` : ''].filter(Boolean).join(' · ');
     // Key 的額度(照 ws.js arHtml miniHtml):有上限 =「額度上限 $已用 / $上限 (%)」;沒有 =「未設上限」(用過寫金額);後面接 aibd 的 spent_said(本機累計，不是帳單)
-    const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sd = c.said ? ' · ' + esc(c.said) : '';
+    const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sd = c.said ? ' · ' + esc(SAID[c.said] ? w(SAID[c.said]) : c.said) : '';
       if (c.cap !== null) { const pct = Math.min(100, Math.round((c.spent / c.cap) * 100)); return `<small class="capl${pct >= 85 ? ' bad' : ''}" data-r40capl>${esc(w('capT'))} <b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (${pct}%)</b>${sd}</small>`; }
       return `<small class="capl" data-r40capl>${esc(w('capT'))} <b>${c.spent > 0 ? '$' + c.spent.toFixed(2) + ' · ' : ''}${esc(w('noCap'))}</b>${sd}</small>`; };
     const capEd = (r, k) => (ST.capAt !== r.mv.pv + ':' + r.mv.id || !capOk(r) ? '' : `<div class="capin" data-r40capbox><label>${esc(w('capUsd'))}<input class="field" type="number" step="0.5" min="0.01" max="100000" inputmode="decimal" data-r40capv="${k}" placeholder="${esc(w('capEg'))}" value="${esc(ST.capV)}"></label> <button type="button" class="s g" data-r40capok="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capSave'))}</button>${r.cap.cap !== null ? ` <button type="button" class="s" data-r40capclr="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capClr'))}</button>` : ''}${r.cap.spent > 0 ? ` <button type="button" class="s" data-r40caprst="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capRst'))}</button>` : ''} <button type="button" class="s" data-r40capx>${esc(w('cancel'))}</button></div>`);
