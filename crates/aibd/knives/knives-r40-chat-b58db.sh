@@ -849,8 +849,8 @@ k ../test/meters-measure.test.cjs "PAGE = '/r40/ez2.html';" "PAGE = '/index.html
 k ws.js $'data-aseat="${esc(s.seat_id)}">${esc(needW(\'ans\'))}</button>' $'data-aseat="${esc(s.seat_id)}">回答</button>'
 # CK422 被問卡的抬頭寫死中文(need_ask_head_four_lang)
 k ws.js $'const askRow = (x, W) => `<div class="askr"><span class="askt"><b>${esc(needW(\'head\'))}</b>' $'const askRow = (x, W) => `<div class="askr"><span class="askt"><b>等你決定</b>'
-# CK423 回到預設還送 null,不送 default_path(18992 #13;r41_brainlib_default_path)
-k r40/widgets/aib-brain-lib/aib-brain-lib.js "else if (k === 'reset') take('brain_lib_use', defP());" "else if (k === 'reset') take('brain_lib_use', null);"
+# CK423 回到預設還送 null,不送 default_path(18992 #13;r41_brainlib_default_path)。r42 起只在能簽的機器送 default_path(aeb5c M1),錨點跟著;原本另擬的 CK509 同一刀併進來
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "take('brain_lib_use', S.st && S.st.can_sign === false ? null : defP());" "take('brain_lib_use', null);"
 # CK424 unchanged 當成換了(r41_brainlib_unchanged)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "S.msg = same ? t('same') : toDef ?" "S.msg = toDef ?"
 # CK425 confirm none 鈕沒灰(r41_brainlib_confirm_words)
@@ -1003,6 +1003,13 @@ k r40/r40-plug.js "if (r && r.state === 'ok') { const SL = window.__r40Slots; if
 k r40/widgets/r40-slots.js "for (const s of STREAMS.values()) if (s.id === id) { s.on = on; if (s.subs.size) pull(s); }" "for (const s of STREAMS.values()) if (s.id === id) { s.on = on; }"
 # CK507 一開始讀到「關」的外掛清單不更新，開了還是當關(r42_plugin_on_rereads_now)
 k r40/widgets/r40-slots.js "if (installed) installed.set(id, on);" "if (installed) installed.has(id);"
+# CK508 不能簽的機器按「回到預設」照送 default_path(一律被拒;aeb5c M1;ws-static 先紅在 r41_brainlib,r42_brainlib_reset_cannot_sign 也守)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "take('brain_lib_use', S.st && S.st.can_sign === false ? null : defP());" "take('brain_lib_use', defP());"
+# CK509 併進 CK423(同一刀:能簽的機器也送 null)
+# CK510 不能簽又沒有確認方式時「回到預設」灰掉(aeb5c M1;ws-static 先紅在 r41_brainlib,r42_brainlib_reset_cannot_sign 也守)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js $'if (mineOf(S.st)) h += `<button type="button" class="bl-link" data-bl="reset"${S.busy ? \' disabled\' : \'\'}>' $'if (mineOf(S.st)) h += `<button type="button" class="bl-link" data-bl="reset"${dis()}>'
+# CK511 不能簽被拒只寫「只能用預設」,沒講沒有改動(aeb5c N1;ws-static 先紅在 r41_brainlib,r42_brainlib_refused_says_unchanged 也守)
+k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (c === 'owner_cannot_sign') return t('defOnlyNo');" "if (c === 'owner_cannot_sign') return t('defOnly');"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

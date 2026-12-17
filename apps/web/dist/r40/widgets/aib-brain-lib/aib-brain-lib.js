@@ -29,6 +29,7 @@
     src: { 'zh-TW': '來源:{n}', en: 'Source: {n}', ja: '設定元:{n}', ko: '출처: {n}' },
     owner_set_unverified: { 'zh-TW': '這個庫的設定沒有通過驗證(例如這台換過金鑰),請你本人再確認一次;不會自己退回預設', en: 'This library setting could not be verified (for example, the key on this computer changed). Please confirm it again yourself; it will not fall back to the default on its own', ja: 'この庫の設定を検証できませんでした(このコンピューターの鍵が変わった場合など)。本人がもう一度確認してください。自動では既定に戻りません', ko: '이 보관함 설정을 검증하지 못했습니다(예: 이 컴퓨터의 키가 바뀜). 본인이 다시 확인해 주세요. 기본값으로 자동으로 돌아가지 않습니다' },
     again: { 'zh-TW': '再確認一次這個庫', en: 'Confirm this library again', ja: 'この庫をもう一度確認する', ko: '이 보관함 다시 확인' },
+    defOnlyNo: { 'zh-TW': '沒有改動;這台只能用預設 ~/Ez2/Vault', en: 'Nothing was changed. This computer can only use the default ~/Ez2/Vault', ja: '何も変更していません。このコンピューターでは既定の ~/Ez2/Vault しか使えません', ko: '아무것도 바뀌지 않았습니다. 이 컴퓨터는 기본 ~/Ez2/Vault만 쓸 수 있습니다' }, // aeb5c N1 / 9ad07 r42:被拒時明講沒有改動
     defOnly: { 'zh-TW': '這台只能用預設 ~/Ez2/Vault', en: 'This computer can only use the default ~/Ez2/Vault', ja: 'このコンピューターでは既定の ~/Ez2/Vault しか使えません', ko: '이 컴퓨터는 기본 ~/Ez2/Vault만 쓸 수 있습니다' },
     window_too_long: { 'zh-TW': '路徑太長,確認窗放不下，沒有改動;請換一個短一點的位置', en: 'The path is too long for the confirmation window; nothing was changed. Choose a shorter location', ja: 'パスが長すぎて確認画面に表示できないため、何も変更していません。短い場所を選んでください', ko: '경로가 너무 길어 확인 창에 표시할 수 없어 아무것도 바꾸지 않았습니다. 더 짧은 위치를 고르세요' },
     // 18992 q 12-17 給的字(繁 / en / ja / ko 照 18992,R22;library_exists 的鈕名改成這一格真的有的「用這個」)
@@ -97,7 +98,7 @@
     const defP = () => (S.st && typeof S.st.default_path === 'string' && S.st.default_path ? S.st.default_path : null);
     const mineOf = (st) => !!st && (st.source === 'owner_set' || st.source === 'set');
     const when = (v) => { const n = num(v); if (n == null) return '—'; const ms = n < 1e12 ? n * 1000 : n; try { return new Intl.DateTimeFormat(lk(ctx.lang), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(ms); } catch (e) { return new Date(ms).toISOString().slice(0, 16).replace('T', ' '); } };
-    const said = (e) => { const c = String((e && e.code) || ''); if (c === 'preview_no_library_change') return t('preview'); if (c === 'owner_cannot_sign') return t('defOnly'); if (c === 'scan_not_on_windows') return t('noScanWin'); if (ERRW.includes(c)) return t(c); return (ctx.said && ctx.said(e)) || t('fail'); }; // 18992 的拒絕碼:有四語字的照字,library_* 的字 18992 寫好再補 // 預覽裡 use / create / scan 一律 403 這個碼(18992)
+    const said = (e) => { const c = String((e && e.code) || ''); if (c === 'preview_no_library_change') return t('preview'); if (c === 'owner_cannot_sign') return t('defOnlyNo'); if (c === 'scan_not_on_windows') return t('noScanWin'); if (ERRW.includes(c)) return t(c); return (ctx.said && ctx.said(e)) || t('fail'); }; // 18992 的拒絕碼:有四語字的照字,library_* 的字 18992 寫好再補 // 預覽裡 use / create / scan 一律 403 這個碼(18992)
     const onWin = () => { const p = String((S.st && (S.st.default_path || S.st.path)) || ''); return /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\'); }; // afb95 N2:scan_act 在 Windows 回 scan_not_on_windows
     const two = () => `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scan'))}</button><button type="button" class="bl-big" data-bl="make"${S.busy ? ' disabled' : ''}>${esc(t('make'))}</button></div>`;
     function head() {
@@ -130,9 +131,11 @@
     function body() {
       let h = head();
       if (S.old || S.err || !S.st) return h;
-      const bad = S.st.ok !== true, rs = `<button type="button" class="bl-link" data-bl="reset"${dis()} title="${esc(cfw())}">${esc(t('reset'))}</button>${defP() ? ` <span class="bl-dim bl-defp">${esc(t('defIs', defP()))}</span>` : ''}${S.st.confirm === 'none' ? ` <span class="bl-dim bl-noc">${esc(t('noConfirm'))}</span>` : ''}`; // afb95 附錄 3:status.confirm none
+      const rsTail = `${defP() ? ` <span class="bl-dim bl-defp">${esc(t('defIs', defP()))}</span>` : ''}${S.st.confirm === 'none' ? ` <span class="bl-dim bl-noc">${esc(t('noConfirm'))}</span>` : ''}`; // afb95 附錄 3:status.confirm none
+      const bad = S.st.ok !== true, rs = `<button type="button" class="bl-link" data-bl="reset"${dis()} title="${esc(cfw())}">${esc(t('reset'))}</button>` + rsTail;
       if (S.st.can_sign === false) { // afb95 條件一:這台不能簽，只留回到預設(不叫人確認、不換、不建)
-        if (mineOf(S.st)) h += rs;
+        // aeb5c M1 / 9ad07 r42:這台回到預設送 {path:null}(aibd 清掉設定列，不用本人確認)⇒ 不能因為沒有確認方式就灰掉;只有送出中才灰
+        if (mineOf(S.st)) h += `<button type="button" class="bl-link" data-bl="reset"${S.busy ? ' disabled' : ''}>${esc(t('reset'))}</button>` + rsTail;
         // 9ad07 12-17:用的是預設、它又不能用(~/Ez2/Vault 不在等)⇒ 加唯讀的掃描(找到的只列、沒有「用這個」)和一句去哪台換;換 / 建照舊不給
         else if (bad) h += `<p class="bl-line bl-dim">${esc(t('elsewhere'))}</p>` + (S.mode === 'scan' ? scanHtml() + (S.scan && S.scan.state === 'running' ? '' : `<button type="button" class="bl-link" data-bl="back">${esc(t('back'))}</button>`) : onWin() ? `<p class="bl-line bl-dim" data-bl-nowin>${esc(t('noScanWin'))}</p>` : `<div class="bl-two"><button type="button" class="bl-big" data-bl="scan"${S.busy ? ' disabled' : ''}>${esc(t('scanRo'))}</button></div>`);
         if (S.msg) h += `<p class="bl-line bl-msg" role="status">${esc(S.msg)}</p>`; return h;
@@ -194,7 +197,7 @@
       else if (k === 'pick') { S.mode = 'pick'; S.msg = ''; paint(); }
       else if (k === 'back') { S.mode = 'view'; S.scan = null; S.msg = ''; paint(); }
       else if (k === 'stop') scanStop();
-      else if (k === 'reset') take('brain_lib_use', defP()); // 18992:沒有另外的 reset 動作,回到預設 = use default_path(舊 aibd 沒這欄才送 null)
+      else if (k === 'reset') take('brain_lib_use', S.st && S.st.can_sign === false ? null : defP()); // 18992:沒有另外的 reset 動作,回到預設 = use default_path(舊 aibd 沒這欄才送 null);這台不能簽 ⇒ 送 null(清掉設定列;送預設路徑一律被拒,aeb5c M1)
       else if (k === 'useit' && S.exists) { const i = el.querySelector('[data-blpath]'), v = i ? i.value.trim() : S.exists; if (v === S.exists) take('brain_lib_use', S.exists); else { S.exists = ''; S.msg = ''; S.path = v; paint(); } } // 新開撞到已存在的夾:直接用它(本人確認);框裡改過路徑就不用舊的
       else if (k === 'again' && S.st && S.st.path) take('brain_lib_use', String(S.st.path)); // 條件二：換過金鑰，請本人再按一次
       else if (k === 'create') { const i = el.querySelector('[data-blpath]'); S.path = i ? i.value.trim() : S.path; take('brain_lib_create', S.path); }

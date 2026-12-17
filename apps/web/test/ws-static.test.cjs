@@ -14708,6 +14708,20 @@ lateChecks.push((async () => {
     for (const cf of ['fingerprint', 'password', undefined]) { const st = { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false }; if (cf) st.confirm = cf;
       const x = mountWith((t) => (t === 'brain_lib_status' ? st : null)); await tick(); r.ncOther.push([cf || '(沒給)', x.el.innerHTML.includes('data-bl="reset"'), x.el.innerHTML.includes('bl-noc')]); }
     await tick(); r.cs = cs.el.innerHTML; cs.press('data-bl', 'reset'); await tick(); r.cs2 = cs.el.innerHTML; r.csSent = cs.sent.slice();
+    // aeb5c M1 / 9ad07 r42:不能簽的機器留著驗不過的設定列 ⇒「回到預設」不灰(confirm none 也一樣),送 {path:null};能簽的照送 default_path。N1:被拒寫明「沒有改動」
+    { const U = { path: '/Users/x/Notes', source: 'owner_set', set_at: 1797465600, ok: false, verified: false, why: 'owner_set_unverified', can_sign: false, confirm: 'none', default_path: '/Users/x/Ez2/Vault' };
+      const m1 = mountWith((t) => (t === 'brain_lib_status' ? U : t === 'brain_lib_use' ? { path: '/Users/x/Ez2/Vault', source: 'default', ok: true, can_sign: false, brains: 5 } : null)); await tick();
+      const h1 = m1.el.innerHTML, btn = (h1.match(/<button[^>]*data-bl="reset"[^>]*>/) || [''])[0]; m1.press('data-bl', 'reset'); await tick();
+      const m2 = mountWith((t) => (t === 'brain_lib_status' ? Object.assign({}, U, { can_sign: true, confirm: 'fingerprint' }) : t === 'brain_lib_use' ? { path: '/Users/x/Ez2/Vault', source: 'default', ok: true, can_sign: true, brains: 5 } : null)); await tick();
+      m2.press('data-bl', 'reset'); await tick();
+      const n1 = mountWith((t) => (t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', ok: false, why: 'missing', can_sign: true, confirm: 'fingerprint' } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : t === 'brain_lib_use' ? Promise.reject(err('owner_cannot_sign', 403)) : null)); await tick();
+      n1.press('data-bl', 'make'); n1.press('data-bl', 'create'); await tick(3); const hn = n1.el.innerHTML;
+      const n2 = mountWith((t) => (t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', ok: false, why: 'missing', can_sign: true, confirm: 'fingerprint' } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : null), 'en'); await tick();
+      n2.press('data-bl', 'make'); n2.press('data-bl', 'create'); await tick(3); const he = n2.el.innerHTML;
+      ok(btn && !btn.includes('disabled') && m1.sent.includes('brain_lib_use {"path":null}') && !m1.sent.some((x) => x.includes('/Users/x/Ez2/Vault')) && m1.el.innerHTML.includes('已回到預設的庫'),
+        'reason: r42_brainlib_reset_cannot_sign ' + JSON.stringify([btn, m1.sent]));
+      ok(m2.sent.includes('brain_lib_use {"path":"/Users/x/Ez2/Vault"}') && !m2.sent.includes('brain_lib_use {"path":null}'), 'reason: r42_brainlib_reset_can_sign ' + JSON.stringify(m2.sent));
+      ok(hn.includes('沒有改動;這台只能用預設 ~/Ez2/Vault') && he.includes('Nothing was changed.'), 'reason: r42_brainlib_refused_says_unchanged ' + JSON.stringify([hn.slice(-300), he.slice(-300)])); }
     const cd = mountWith((t) => t === 'brain_lib_status' ? { path: '~/Ez2/Vault', source: 'default', set_at: null, ok: true, verified: true, can_sign: true, brains: 2 } : t === 'brain_lib_create' ? Promise.reject(err('owner_cannot_sign', 403)) : null);
     await tick(); cd.press('data-bl', 'pick'); cd.press('data-bl', 'make'); cd.press('data-bl', 'create'); await tick(); r.cd = cd.el.innerHTML;
     // 18992 的五個拒絕碼(四語)+ library_exists 原地「用這個」(框裡改過就不用舊路徑)
