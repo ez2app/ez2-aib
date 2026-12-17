@@ -83,15 +83,27 @@ mod tests {
     fn the_head_file_must_name_the_commit_run() {
         assert!(head_matches("12d0baf92a\n", C).is_ok());
         assert!(head_matches(&format!("# r44 head\n\n{C}  integ/r44\n"), C).is_ok());
-        assert!(head_matches("12D0BAF92A\n", C).is_ok(), "reason: case_refused");
+        assert!(
+            head_matches("12D0BAF92A\n", C).is_ok(),
+            "reason: case_refused"
+        );
         let e = head_matches("a0e5247014\n", C).unwrap_err();
         assert!(e.contains("nothing is run"), "reason: other_head_run {e}");
         assert!(head_matches("", C).is_err(), "reason: empty_file_taken");
         assert!(head_matches("# only a comment\n", C).is_err());
-        assert!(head_matches("12d0baf9\n", C).is_err(), "reason: short_prefix_taken");
+        assert!(
+            head_matches("12d0baf9\n", C).is_err(),
+            "reason: short_prefix_taken"
+        );
         assert!(head_matches("12d0baf92a\n", "12d0baf92a").is_ok());
-        assert!(head_matches("12d0baf92a\n", "12d0").is_err(), "reason: short_commit_taken");
-        assert!(head_matches("12d0baf92azz\n", C).is_err(), "reason: not_hex_taken");
+        assert!(
+            head_matches("12d0baf92a\n", "12d0").is_err(),
+            "reason: short_commit_taken"
+        );
+        assert!(
+            head_matches("12d0baf92azz\n", C).is_err(),
+            "reason: not_hex_taken"
+        );
     }
 
     #[test]

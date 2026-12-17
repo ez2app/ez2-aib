@@ -8,7 +8,10 @@ use std::process::Command;
 fn git(dir: &Path, args: &[&str]) -> String {
     let o = Command::new("git")
         .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .args([
             "-c",
@@ -66,7 +69,15 @@ fn a_run_on_a_head_not_shipped_or_without_a_good_head_file_runs_nothing() {
     let pre = |commit: &str| {
         knife(
             r,
-            &["run", "--precheck-only", "--head-file", &hfs, "--from-commit", commit, "k.sh"],
+            &[
+                "run",
+                "--precheck-only",
+                "--head-file",
+                &hfs,
+                "--from-commit",
+                commit,
+                "k.sh",
+            ],
         )
     };
 
@@ -75,16 +86,26 @@ fn a_run_on_a_head_not_shipped_or_without_a_good_head_file_runs_nothing() {
     let (rc, out) = pre(&one);
     assert_eq!(rc, 4, "reason: other_head_rc\n{out}");
     assert!(out.contains("HEAD-STOP "), "reason: other_head_line\n{out}");
-    assert!(!out.contains("FILE k.sh"), "reason: other_head_read_scripts\n{out}");
+    assert!(
+        !out.contains("FILE k.sh"),
+        "reason: other_head_read_scripts\n{out}"
+    );
 
     // the same commit, asked by its short form: HEAD-OK with the full sha, then the precheck
     let (rc, out) = pre(&two[..12]);
     assert_ne!(rc, 4, "reason: right_head_refused\n{out}");
-    assert!(out.contains(&format!("HEAD-OK {two} ")), "reason: right_head_line\n{out}");
+    assert!(
+        out.contains(&format!("HEAD-OK {two} ")),
+        "reason: right_head_line\n{out}"
+    );
     assert!(!out.contains("HEAD-STOP"), "reason: right_head_stop\n{out}");
 
     // a head file not there, empty or not hex is a no, never a pass
-    for (what, body) in [("empty", Some("")), ("not_hex", Some("main\n")), ("gone", None)] {
+    for (what, body) in [
+        ("empty", Some("")),
+        ("not_hex", Some("main\n")),
+        ("gone", None),
+    ] {
         match body {
             Some(b) => std::fs::write(&hf, b).expect("hf"),
             None => std::fs::remove_file(&hf).expect("rm hf"),
