@@ -1946,6 +1946,12 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
     if dispatch {
         row.item.insert(crate::urgent::DISPATCH.into(), json!(true));
     }
+    // r46 A3: this sender's earlier live letter of the same working kind to this seat
+    let superseded = crate::msg_supersede::before_insert(&st, &row, kind).await;
+    if !superseded.is_empty() {
+        let ids: Vec<&str> = superseded.iter().map(|r| r.message_id.as_str()).collect();
+        row.item.insert("supersedes".into(), json!(ids));
+    }
     let message_id = row.message_id.clone();
     let hand = InHand::take(&message_id);
     let db = st.messages.clone();
@@ -1959,6 +1965,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "nothing was written",
         );
     }
+    crate::msg_supersede::mark(&st, superseded, &message_id).await;
     let sessions = st.sessions.clone();
     let t = to.to_owned();
     let written =
