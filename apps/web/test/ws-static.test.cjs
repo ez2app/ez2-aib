@@ -8998,7 +8998,7 @@ const shortcutChecks = (async () => {
         vm.runInContext(SECRETISH_SRC + ws.slice(i, j), c); const r = reg['ws.drafts'] && reg['ws.drafts'](); return { S, took, inp, reg, bz, ANN, CT, out: r && r.v, secret: r && r.secret }; };
       const a = run('tok'), b = run(null), ez = run('tok', 'ez2');
       // Ez2 主機那一框不登記、不拿(aeb5c 複審 89985fc737 N:同一個鍵,先載入會拿走對話框的草稿);忙的照登記
-      ok(ez.took.length === 0 && !('ws.drafts' in ez.reg) && !('ws.where' in ez.reg) && typeof ez.bz['ws.sending'] === 'function' && a.took.join() === 'ws.drafts,ws.where' && 'ws.drafts' in a.reg && a.reg['ws.where']() === 'seat_a', 'reason: relogin_ez2_frame_no_drafts ' + JSON.stringify([ez.took, Object.keys(ez.reg)]));
+      ok(ez.took.length === 0 && !('ws.drafts' in ez.reg) && !('ws.where' in ez.reg) && typeof ez.bz['ws.sending'] === 'function' && a.took.join() === 'ws.drafts,ws.where' && 'ws.drafts' in a.reg && typeof a.reg['ws.where'] === 'function' && a.reg['ws.where']() === 'seat_a', 'reason: relogin_ez2_frame_no_drafts ' + JSON.stringify([ez.took, Object.keys(ez.reg)]));
       ok(i > 0 && a.S.drafts.shared === '回來的' && a.S.drafts.node === '已有' && !('seat_b' in a.S.drafts) && a.out && a.out.seat_a === '還沒送的字' && a.out.shared === '回來的' && a.out.node === '已有' && a.secret === 0
         && b.took.length === 0 && b.S.drafts.shared === '' && ws.includes("        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿\n        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n"), 'reason: relogin_ws_drafts ' + JSON.stringify([a.S.drafts, a.out, b.took]));
       // 像密碼或鑰匙的那一行整行不留(不截一半),數段數;都像密碼的那格整格不留;一般的字(含短路徑)照留(afb95 M1,兩個方向)
