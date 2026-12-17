@@ -173,7 +173,8 @@ const AIB_HOST_FIELDS: &[Field] = &[
     Field {
         key: "label",
         kind: Kind::Enum(&["none", "name", "cpu"]),
-        default: "\"name\"",
+        // 9ad07 12-17 (FINAL-hostsofa): the approved design shows no text under the cards
+        default: "\"none\"",
         owner_when: OwnerWhen::Never,
     },
     display_bool("busy_lamp"),
@@ -592,7 +593,7 @@ mod tests {
         );
         assert_eq!(
             got,
-            json!({"badge": "normal", "badge_light": "orbit", "label": "name", "busy_lamp": true,
+            json!({"badge": "normal", "badge_light": "orbit", "label": "none", "busy_lamp": true,
                 "offline_look": true, "show_mem": true, "show_disk": true, "show_temp": true,
                 "show_user": true, "show_age": true}),
             "reason: host_defaults"
