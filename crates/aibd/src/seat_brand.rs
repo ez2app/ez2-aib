@@ -959,7 +959,10 @@ mod tests {
         let code = src.split("#[cfg(test)]").next().unwrap();
         for gone in [
             concat!("create", "_new(true)"),
-            concat!("doc_root(", "\"pending\")"),
+            // pending is read only to check a seat's own note path (path_ours); nothing writes
+            concat!("fs::", "write("),
+            concat!("File::", "create("),
+            concat!("Open", "Options"),
             concat!("PathBuf::from(&pre", ".meta.cwd)"),
         ] {
             assert!(
