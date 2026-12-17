@@ -9,7 +9,7 @@
 //!   variable. The private half is the owner's, used when a release is signed; no seat holds it
 //!   and nothing in this repository signs. Until the owner puts the release key in, [`PUBLIC`]
 //!   is all zeros, which `verify_strict` never accepts: no bundle loads. No switch, feature or
-//!   debug build skips the check; the test key lives under `#[cfg(test)]` only.
+//!   debug build skips the check; the test key lives in the tests module only.
 //! - **Checked at every load, never cached** ([`load`]): the folder is no link; the manifest and
 //!   its signature are read without following a link and verified before the manifest is parsed;
 //!   the manifest's id is the one asked for (L2) and known to this aibd, at or above its floor
