@@ -420,7 +420,7 @@ fn qa_autohide_ok(v: &Value) -> Result<(), Refused> {
 /// `ghost_mute`: `{seats, outside}`. `seats` maps a 2.0 seat id (`seat_` and 16 lowercase hex)
 /// to the kinds muted for it, each one of [`crate::ghost::KIND_WORDS`], none twice; `outside`
 /// lists bare program names (no `/`, `\`, control character), none twice.
-fn ghost_mute_ok(v: &Value) -> Result<(), Refused> {
+pub(crate) fn ghost_mute_ok(v: &Value) -> Result<(), Refused> {
     let o = exactly(v, &["seats", "outside"])?;
     let seats = o["seats"]
         .as_object()

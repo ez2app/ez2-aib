@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 70] = [
+pub const ACTIONS: [(&str, &str); 72] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::rules::OP, "改 AI 資源規矩"),
@@ -178,6 +178,8 @@ pub const ACTIONS: [(&str, &str); 70] = [
     (crate::merge_acts::OP_BRAIN, "合併相似的第二大腦"),
     (crate::seat_tick::OP_SET, "設定定時送給一席的話"),
     (crate::seat_tick::OP_RESUME, "讓暫停的定時送話恢復"),
+    (crate::ghost_act::OP_REST, "讓一席先休息(還有事沒做完)"),
+    (crate::ghost_act::OP_REST_ALL, "讓幾席一起先休息"),
     (crate::perm_tpl::OP, "讓權限模板多開項目"),
     (
         crate::perm_apply::OP_OPEN,
@@ -393,6 +395,41 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(params).ok()?;
     let n = |key: &str| v[key].as_u64();
     Some(match operation {
+        // r46 ghost seats (afb95 REVIEW-ghost-seats decision 1): the seat and what is unfinished;
+        // a batch's count, its match code and the safe seats on it
+        crate::ghost_act::OP_REST => {
+            let blocks: Vec<String> = v["blocks"]
+                .as_array()?
+                .iter()
+                .map(|b| b.as_str().and_then(crate::ghost::block_words))
+                .collect::<Option<_>>()?;
+            format!(
+                "讓席 {} 先休息(對話留著)。還沒做完:{}",
+                seat_code(&v)?,
+                blocks.join("、")
+            )
+        }
+        crate::ghost_act::OP_REST_ALL => {
+            let safe: Vec<String> = v["safe"]
+                .as_array()?
+                .iter()
+                .map(|c| {
+                    c.as_str()
+                        .filter(|c| c.len() == 5 && c.bytes().all(|b| b.is_ascii_alphanumeric()))
+                        .map(str::to_owned)
+                })
+                .collect::<Option<_>>()?;
+            let extra = if safe.is_empty() {
+                String::new()
+            } else {
+                format!("。含安全席 {}", safe.join("、"))
+            };
+            format!(
+                "讓 {} 席先休息(對話留著),對照碼 {}{extra}",
+                n("count")?,
+                piece(&v, "list_sha")?
+            )
+        }
         crate::repos::OP_REGISTER => format!("登記這個資料夾當倉:{}", piece(&v, "name")?),
         // A11: a dgrs open with no repo, and a page's restart of a dgrs seat
         crate::repos::OP_OPEN => match v["kind"].as_str() {
@@ -1022,6 +1059,9 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::seat_tick::OP_SET, Idle::Unaudited),
     // AUDIT #9
     (crate::seat_tick::OP_RESUME, Idle::Unaudited),
+    // r46 ghost seats: a seat not running, an empty batch ⇒ nothing, before any window
+    (crate::ghost_act::OP_REST, Idle::Checked),
+    (crate::ghost_act::OP_REST_ALL, Idle::Checked),
     (crate::provider_login::OP, Idle::Unaudited),
     (crate::session_policy_setup::OP, Idle::Unaudited),
     // every program found named already ⇒ policy_nothing_new before the ask
@@ -1169,6 +1209,8 @@ pub const WIRED: &[&str] = &[
     crate::gh_token::OP,            // repo.gh_token_set (DESIGN-gh-token-card)
     crate::seat_tick::OP_SET,
     crate::seat_tick::OP_RESUME,
+    crate::ghost_act::OP_REST,
+    crate::ghost_act::OP_REST_ALL,
     crate::provider_login::OP, // provider.login (重新登入)
     // session_policy.init (W-10: no hold, a fresh check each time)
     crate::session_policy_setup::OP,

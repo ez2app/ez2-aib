@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# GJ1–GJ16 (ghost.rs; 18992 12-18; DESIGN-ghost-seats-9ad07-1218 r1 §1/§3, afb95 REVIEW-ghost-seats-design
+# GJ1–GJ16, GA4 (ghost.rs; 18992 12-18; DESIGN-ghost-seats-9ad07-1218 r1 §1/§3, afb95 REVIEW-ghost-seats-design
 # decision 1 and M2): a seat is listed under one kind, at the limit and not a minute before; a seat
 # that waits is not idle; what aibd could not read never lists a seat and never reads as clean; the
 # batch takes clean, unmuted no-wake / idle seats and its match code is the sorted list's. Each rule,
@@ -59,3 +59,6 @@ gj '        .filter(|r| r.judged.kind.in_rest_all() && r.check.clean() && !r.mut
 # GJ16 the batch takes a stuck seat
 gj '        matches!(self, Kind::NoWake | Kind::Idle)' '        !matches!(self, Kind::NoReach)' \
    rest_all_takes_only_clean_unmuted_no_wake_and_idle
+# GA4 the window's word for an open turn is not said
+gj '        "turn_open" => Some("有一輪還沒做完".to_owned()),' '        "turn_open" => Some("open".to_owned()),' \
+   a_block_word_is_said_in_the_window

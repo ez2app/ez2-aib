@@ -127,6 +127,24 @@ pub struct Judged {
     pub since: i64,
 }
 
+/// A block code in the fingerprint window's words (decision 1: what is unfinished); `None`
+/// for a code this build does not know, or a lease's host that is not a plain name.
+pub fn block_words(code: &str) -> Option<String> {
+    match code {
+        "turn_open" => Some("有一輪還沒做完".to_owned()),
+        "work_running" => Some("它開的程式還在跑".to_owned()),
+        "ticket" => Some("有一張單在等確認".to_owned()),
+        _ => {
+            let host = code.strip_prefix("lease:")?;
+            let plain = (1..=64).contains(&host.len())
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+            plain.then(|| format!("借著測試機 {host}"))
+        }
+    }
+}
+
 /// Whether nothing is judged yet: aibd or the seat started less than [`GRACE_SECS`] ago (a
 /// seat whose start aibd could not read is in grace too: not listed rather than guessed).
 pub fn in_grace(aibd_started_at: i64, f: &Facts, now: i64) -> bool {
@@ -498,6 +516,19 @@ mod tests {
             Value::Null,
             "reason: unknown_read_as_zero"
         );
+    }
+
+    #[test]
+    fn a_block_word_is_said_in_the_window() {
+        assert_eq!(block_words("turn_open").as_deref(), Some("有一輪還沒做完"));
+        assert_eq!(
+            block_words("work_running").as_deref(),
+            Some("它開的程式還在跑")
+        );
+        assert_eq!(block_words("ticket").as_deref(), Some("有一張單在等確認"));
+        assert_eq!(block_words("lease:h1").as_deref(), Some("借著測試機 h1"));
+        assert_eq!(block_words("lease:a b"), None, "reason: odd_host_said");
+        assert_eq!(block_words("unread"), None, "reason: unknown_code_said");
     }
 
     #[test]

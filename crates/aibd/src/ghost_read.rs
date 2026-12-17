@@ -178,7 +178,7 @@ pub fn seat_facts(
 
 /// Tickets waiting in the consent queue per 2.0 seat id; `None` where aibd cannot read it.
 #[cfg(target_os = "macos")]
-fn tickets_by_seat() -> Option<BTreeMap<String, u32>> {
+pub(crate) fn tickets_by_seat() -> Option<BTreeMap<String, u32>> {
     let (list, _) = crate::consent_pending::waiting_now();
     let mut by = BTreeMap::new();
     for v in &list {
@@ -191,7 +191,7 @@ fn tickets_by_seat() -> Option<BTreeMap<String, u32>> {
 
 /// Only macOS has the consent queue: not read elsewhere.
 #[cfg(not(target_os = "macos"))]
-fn tickets_by_seat() -> Option<BTreeMap<String, u32>> {
+pub(crate) fn tickets_by_seat() -> Option<BTreeMap<String, u32>> {
     None
 }
 
