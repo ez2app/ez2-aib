@@ -1018,6 +1018,10 @@ k r40/r40-i18n.js "['開席以來 · {x} 起', [" "['開席以來 ‧ {x} 起', 
 k r40/r40-plug.js "add(window); for (const f of document.querySelectorAll('iframe')) add(f.contentWindow); return L;" "add(window); return L;"
 # CK515 日文 / 韓文數字是 43.5万 / 124만,{n} 只吃阿拉伯數字 ⇒ 那一行沒換(先紅在 r41_i18n_table_whole;r42_tk_words_lang 也守)
 k r40/r40-i18n.js "['輸出 {x} · 新輸入 {y} · 另外重讀 {z}', [" "['輸出 {x} · 新輸入 {y} · 另外重讀 {n}', ["
+# CK529 英文又寫「1 AIs」(P 換完不改單數;aeb5c r42pre N;r42_en_plural)
+k r40/r40-i18n.js "      return sing(out, i);" "      return out;"
+# CK530 「<b>1</b> 位 AI」數字在前一格時沒改單數(r42_en_plural_split_node)
+k r40/r40-i18n.js $'if (pv && String(pv.textContent || \'\').trim() === \'1\') out = out.replace(SG1, \'$1$2\');' $'if (false) out = out.replace(SG1, \'$1$2\');'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

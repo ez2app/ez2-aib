@@ -16975,4 +16975,10 @@ lateChecks.push((async () => {
   const words = [tr('en', '開席以來 · 12/16 08:00 起'), tr('en', '輸出 430K · 新輸入 120K · 另外重讀 1.2M'), tr('en', '50K / 小時'), tr('ja', '每小時一筆,共 31 筆'), tr('ko', 'Token 紀錄'), tr('en', '花掉'), tr('ja', '3 次'), tr('ja', '輸出 43.5万 · 新輸入 11.8万 · 另外重讀 124万')];
   ok(got[0] === '55 萬' && got[1] === '550K' && /^55\s?万$/.test(got[2]) && /^55\s?만$/.test(got[3]) && got[4] === '1 萬', 'reason: r42_tk_num_lang ' + JSON.stringify(got));
   ok(words.join('|') === 'Since the seat opened · from 12/16 08:00|Output 430K · new input 120K · re-read separately 1.2M|50K / hour|1 時間ごとに 1 行、全 31 行|Token 기록|Used|3 回|出力 43.5万 · 新規入力 11.8万 · 別に再読込 124万', 'reason: r42_tk_words_lang ' + JSON.stringify(words)); }
+// 英文單複數(aeb5c r42pre N、9ad07 派:「1 AIs」):數字是 1 寫單數，其他複數;ja / ko 照原本寫法;「<b>1</b> 位 AI」數字在前一格也要對
+{ const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
+  const got = [tr('en', '1 位 AI'), tr('en', '3 位 AI'), tr('en', '找 1 位 AI'), tr('en', '有 1 個 AI 使用中'), tr('en', '有 2 個 AI 使用中'), tr('en', '1 在跑 / 共 1 席'), tr('en', '1 在跑 / 共 3 席'), tr('ja', '1 位 AI'), tr('ko', '1 位 AI'), tr('en', '11 位 AI')];
+  ok(got.join('|') === '1 AI|3 AIs|Find among 1 AI|1 AI in use|2 AIs in use|1 running / 1 seat|1 running / 3 seats|AI 1 人|AI 1개|11 AIs', 'reason: r42_en_plural ' + JSON.stringify(got));
+  ok(src.includes("if (pv && String(pv.textContent || '').trim() === '1') out = out.replace(SG1, '$1$2');"), 'reason: r42_en_plural_split_node'); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
