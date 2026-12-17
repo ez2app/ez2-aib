@@ -668,16 +668,12 @@ pub const RESUME_SWITCHES: [&str; 9] = [
     "AIB_KNIFE_BASELINE_CACHE_FILE",
 ];
 
-fn run_cmd_in(
-    root: &Path,
-    cmd: &[String],
-    timeout_s: u64,
+/// What a knife's command gets on top of the caller's environment.
+fn knife_env(
     target_dir: Option<&Path>,
     worker_home: Option<&Path>,
     worker_tmp: Option<&Path>,
-) -> std::io::Result<Run> {
-    let prog = OsString::from(&cmd[0]);
-    let args: Vec<OsString> = cmd[1..].iter().map(OsString::from).collect();
+) -> Vec<(OsString, OsString)> {
     // the run's own resume switches stop here: a knife's command (aib-knife's own tests among
     // them) reads them as unset, so it never writes its rows into the run's ledger (#25, 12-17)
     let mut env: Vec<(OsString, OsString)> = RESUME_SWITCHES
@@ -699,6 +695,20 @@ fn run_cmd_in(
         env.push((OsString::from("TEMP"), t.as_os_str().to_owned()));
         env.push((OsString::from("TMP"), t.as_os_str().to_owned()));
     }
+    env
+}
+
+fn run_cmd_in(
+    root: &Path,
+    cmd: &[String],
+    timeout_s: u64,
+    target_dir: Option<&Path>,
+    worker_home: Option<&Path>,
+    worker_tmp: Option<&Path>,
+) -> std::io::Result<Run> {
+    let prog = OsString::from(&cmd[0]);
+    let args: Vec<OsString> = cmd[1..].iter().map(OsString::from).collect();
+    let env = knife_env(target_dir, worker_home, worker_tmp);
     let g = run_with_timeout(&prog, &args, root, &env, Duration::from_secs(timeout_s))?;
     Ok(Run {
         rc: g.rc,
@@ -1823,18 +1833,17 @@ mod tests {
         }
     }
 
-    /// #25: the command really sees them empty (the ledger a parent run writes is not its own).
-    #[cfg(unix)]
+    /// #25: the command gets every switch, empty (read as unset), whatever else it gets.
     #[test]
-    fn a_knifes_command_sees_the_resume_switches_empty() {
-        let d = tempfile::tempdir().expect("tempdir");
-        let cmd: Vec<String> = ["sh", "-c", "printf '[%s]' \"${AIB_KNIFE_LEDGER_FILE-unset}\""]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let r = run_plain(d.path(), &cmd, 30).expect("run");
-        let out = r.output.expect("output");
-        assert_eq!(out.trim(), "[]", "reason: ledger_switch_seen");
+    fn a_knifes_command_gets_the_resume_switches_empty() {
+        let home = Path::new("h");
+        for env in [knife_env(None, None, None), knife_env(None, Some(home), Some(home))] {
+            for k in RESUME_SWITCHES {
+                let got: Vec<_> = env.iter().filter(|(n, _)| n == k).collect();
+                assert_eq!(got.len(), 1, "reason: switch_not_set {k}");
+                assert!(got[0].1.is_empty(), "reason: switch_not_empty {k}");
+            }
+        }
     }
     use super::*;
 
