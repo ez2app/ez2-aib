@@ -954,7 +954,8 @@ mod tests {
         g_.insert("loose".into(), g("100.2.2.2", &["~/.ssh/ez2-pro13"], false));
         g_.insert(
             "100.9.9.9".into(),
-            g("100.9.9.9", &["~/.ssh/id_rsa"], false),
+            // a seat key, identitiesonly yes: only "not on the table" refuses it (K3)
+            g("100.9.9.9", &["~/.ssh/ez2-pro13"], true),
         );
         g_.insert("fd7a::1".into(), g("fd7a::1", &["~/.ssh/id_rsa"], false));
         g_.insert(
@@ -1112,6 +1113,10 @@ mod tests {
     #[test]
     fn settings_not_read_are_said() {
         assert!(parse_config("").is_err(), "k10_empty");
+        assert!(
+            parse_config("test_host = \"a\"\n").is_err(),
+            "k10_no_andy_key"
+        );
         assert!(parse_config("test_host = 1.2.3.4\n").is_err(), "no_quotes");
         assert!(
             parse_config("test_host = \"a\"\nandy_key = \"MD5:x\"\n").is_err(),
