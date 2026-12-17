@@ -15486,7 +15486,7 @@ lateChecks.push((async () => {
       && JSON.parse(V({ color: '#ABCDEF' }, 'v'))['--sofa-tint'] === '#abcdef' && ['red', 'url(x)', '#abc', '#abcdef;x', 5].every((c) => JSON.parse(V({ color: c }, 'v'))['--sofa-tint'] === ''), 'reason: r45_sofa_look_vars ' + V({}, 'h'));
     ok(sl.includes("if (HB.lookOn !== sig && HB.root.style && HB.root.style.setProperty) { HB.lookOn = sig;") && sl.includes("HB.root.classList.toggle('sofa', !!HB.look.sofa); HB.root.classList.toggle('tint', !!V['--sofa-tint']);") && sl.includes("sig = JSON.stringify(V) + HB.look.sofa + HB.look.fx;"), 'reason: r45_sofa_vars_only_on_change');
     // 每格:外掛的卡 + 外框的坐墊、標誌(點不到、讀屏不念);放大 / 後仰動的是卡;連不上坐直;坐墊滑過彈回
-    ok(sl.includes("const cu = el('span', 'hbcu'), os = el('span', 'hbos'); cu.setAttribute('aria-hidden', 'true'); os.setAttribute('aria-hidden', 'true');") && sl.includes("os.append(el('i', 'gl'), el('i', 'rg'), el('i', 'lg')); e.append(cu, os);")
+    ok(sl.includes("const cu = el('span', 'hbcu'), os = el('span', 'hbos'); cu.setAttribute('aria-hidden', 'true'); os.setAttribute('aria-hidden', 'true');") && sl.includes("const gl = el('i', 'gl'), rg = el('i', 'rg'), lg = el('i', 'lg'); os.append(gl, rg, lg); e.append(cu, os);")
       && /\.hb\.sofa \.hbcu\{display:block;[^}]*pointer-events:none;z-index:1\}/.test(wc) && /\{display:block;position:absolute;left:50%;bottom:-4px;width:var\(--hb-os,20px\);[^}]*pointer-events:none;z-index:2\}/.test(wc) && /\.hb \.hbos>i\{[^}]*pointer-events:none\}/.test(wc)
       && wc.includes('.hb.sofa .hbh>:not(.hbcu):not(.hbos){transform:rotate(var(--hb-tilt,-4deg))}') && wc.indexOf('.hb .hbh.off>:not(.hbcu):not(.hbos){transform:none}') >= 0 && wc.indexOf('.hb .hbh.off>:not(.hbcu):not(.hbos){transform:none}') < wc.indexOf('.hb .hbh:hover>:not(.hbcu):not(.hbos),')
       && wc.includes('.hb.sofa .hbh:hover>.hbcu,.hb.sofa .hbh:focus-visible>.hbcu,.hb.sofa .hbh.off>.hbcu{transform:none}') && /\.hb\.sofa \.hbcu\{[^}]*transform:scaleY\(\.78\)/.test(wc)
@@ -15526,26 +15526,27 @@ lateChecks.push((async () => {
     const s3n = mkE('svg'); T.scrPaint(s3n, M, true, 3, { m: false, dk: false, tp: false, who: false, ago: false });
     T.setLang('en'); const sEn = mkE('svg'); T.scrPaint(sEn, M2, true, 3, all); T.setLang('zh-TW');
     ok(t3.includes('a') && t3.includes('讀不到') && !t3.some((x) => /^0%$/.test(x)) && t3.includes('⚠ 記憶體吃緊') && !t3.some((x) => /秒前/.test(x)) && t3.includes('9ad07 · r44 整套測試') && t3.includes('23 分 · 排 4') && t3.includes('88%') && t3.includes('剩 22G') && L3.length === 1
-      && txt(s1).join() === '讀不到' && s1.kids.some((k) => k.tag === 'polyline') && s1.kids.filter((k) => k.a.class === 'sv hot').length === 0 && s1.kids.filter((k) => /^sv /.test(k.a.class || '')).length === 1
+      && txt(s1).join() === '讀不到' && s1.kids.some((k) => k.tag === 'polyline') && s1.kids.filter((k) => k.a.class === 'hqv hqv1').length === 0 && s1.kids.filter((k) => /^hqv /.test(k.a.class || '')).length === 1
       && txt(s2).includes('⚠ 空間偏少') && txt(s2).includes('7%') && txt(sOff).join() === '連不上' && !sOff.kids.some((k) => k.tag === 'circle')
       && !txt(s3n).some((x) => /^(記憶體|空間|溫度|9ad07)/.test(x)) && txt(sEn).includes('⚠ Low disk') && txt(sEn).includes('No data'), 'reason: r45_sofafx_screen_real ' + JSON.stringify([t3, txt(s1), txt(s2), txt(sEn)]));
     ok(ah.includes("const L = HIST.get(h.name) || []; L.push(c);") && !/for \(let i = 0; i < 13; i\+\+\) L\.push/.test(ah) && !/FAN\b|hfan|hled|Math\.random\(\) < cpu/.test(ah) && !/\.hfan|\.hled|fanb/.test(hc)
       && ah.includes("if (ls && typeof ls.seat === 'string' && ls.seat) { M.who = ls.seat.slice(0, 12);") && !/innerHTML/.test(ah.slice(ah.indexOf('function scrPaint'), ah.indexOf('// 顏色(樣稿 auColor)'))), 'reason: r45_sofafx_no_fake');
-    // 標誌光效:共用 ctx.raf、同一個角度 A.ang;每輪 ≤ 3 個變數、變不到 0.01 不寫;連不上 / 光效關 / 沒有系統不寫;減少動態不開;沒有 CSS 無限動畫、沒有 blur
-    const run = (o) => { const el = mkE('div'); let cb = null; const ctx = { key: 'a', style: o.style || 'v', lang: 'zh-TW', reducedMotion: !!o.still, look: o.look || {}, subscribe: (n, f) => { f({ hosts: [o.h] }); return () => {}; }, raf: (f) => { cb = f; return () => {}; } };
-      plug.mount(el, ctx); const W = []; const sp = el.style.setProperty; el.style.setProperty = (k, v) => { W.push(k); sp(k, v); }; if (cb) for (let i = 0; i < 40; i++) cb(0.05); return { el, W, cb }; };
+    // 標誌光效:共用 ctx.raf、同一個角度 A.ang;10 fps(andymini 實走 20 fps 多約 8 個百分點,照規格降)、經 ctx.badge 只改 transform / opacity;變不到 0.01 不送;連不上 / 光效關 / 沒有系統不送;減少動態不開;沒有 CSS 無限動畫、沒有 blur
+    const run = (o) => { const el = mkE('div'); let cb = null; const ctx = { key: 'a', style: o.style || 'v', lang: 'zh-TW', reducedMotion: !!o.still, look: o.look || {}, subscribe: (n, f) => { f({ hosts: [o.h] }); return () => {}; }, raf: (f) => { cb = f; return () => {}; }, badge: (o, a, l) => W.push([o, a, l]) }; const W = [];
+      plug.mount(el, ctx); if (cb) for (let i = 0; i < 40; i++) cb(0.05); return { el, W, cb }; };
     const hOk = { name: 'a', kind: 'lease', state: 'ok', os: 'macos', cpu: { used_pct: 40 } }, r2 = run({ h: hOk }), r1 = run({ h: hOk, look: { fx: 1 } }), r0 = run({ h: hOk, look: { fx: 0 } }), rOff = run({ h: { name: 'a', state: 'offline', os: 'macos' } }), rNo = run({ h: { name: 'a', state: 'ok' } }), rS = run({ h: hOk, still: true });
-    const per = (r) => r.W.length / 40;
-    ok(r2.W.includes('--os-a') && r2.W.includes('--os-o') && r2.W.includes('--os-l') && per(r2) <= 3 && !r1.W.includes('--os-a') && r1.W.includes('--os-o') && r0.W.length === 0 && rOff.W.length === 0 && rNo.W.length === 0 && rS.cb === null
-      && ah.includes("if (fx === 2) el.style.setProperty('--os-a', A.ang.toFixed(1) + 'deg');") && ah.includes("if (g !== A.og) { A.og = g;") && (ah.match(/ctx\.raf\(\(/g) || []).length === 1
-      && !/@keyframes|animation:/.test(wc + hc) && !/\.hbos[^{]*\{[^}]*(blur|filter)/.test(wc) && /\.hb \.hbos>\.rg\{[^}]*transform:rotate\(var\(--os-a,0deg\)\)\}/.test(wc) && /\.hb \.hbos>\.gl\{[^}]*opacity:var\(--os-o,\.3\)\}/.test(wc) && /\.hb \.hbos>\.lg\{[^}]*opacity:var\(--os-l,1\)\}/.test(wc)
+    const per = (r) => r.W.length / 40, has = (r, i) => r.W.some((c) => c[i] != null);
+    ok(has(r2, 0) && has(r2, 1) && has(r2, 2) && per(r2) <= 0.5 && !has(r1, 1) && has(r1, 0) && r0.W.length === 0 && rOff.W.length === 0 && rNo.W.length === 0 && rS.cb === null && r2.W.filter((c) => c[0] != null).every((c, i, x) => !i || c[0] !== x[i - 1][0])
+      && ah.includes("ctx.badge(g !== A.og ? (A.og = g) : null, fx === 2 ? Math.round(A.ang) : null, l !== A.ol ? (A.ol = l) : null);") && ah.includes("if (fx && A.bt >= 0.095) {") && (ah.match(/ctx\.raf\(\(/g) || []).length === 1
+      && sl.includes("B.f = (o, a, l) => { if (o != null) gl.style.opacity = String(o); if (a != null) rg.style.transform = 'rotate(' + a + 'deg)'; if (l != null) lg.style.opacity = String(l); };") && !/--os-[aol]\b/.test(wc + ah + sl)
+      && !/@keyframes|animation:/.test(wc + hc) && !/\.hbos[^{]*\{[^}]*(blur|filter)/.test(wc) && /\.hb \.hbos>\.rg\{[^}]*will-change:transform\}/.test(wc) && /\.hb \.hbos>\.gl\{[^}]*opacity:\.3;will-change:opacity\}/.test(wc) && /\.hb \.hbos>\.lg\{[^}]*will-change:opacity\}/.test(wc)
       && wc.includes('.hb.fx0 .hbos>.gl,.hb.fx0 .hbos>.rg,.hb.fx1 .hbos>.rg,.hb .hbh.off>.hbos>.gl,.hb .hbh.off>.hbos>.rg{display:none}') && wc.includes('.hb.noos .hbh>.hbos{display:none}'), 'reason: r45_sofafx_badge_glow ' + JSON.stringify([per(r2), r1.W.slice(0, 4), r0.W.length, rOff.W.length]));
     // 品牌色:Mac 銀白(淺底改灰藍銀)、Windows 藍、Linux 黃
     ok(wc.includes('.hb .hbh[data-os=macos]>.hbos{--os-g1:#aab6cc;--os-g2:#fff}:root[data-theme=light] .hb .hbh[data-os=macos]>.hbos{--os-g1:#6f7f9c;--os-g2:#b9c6dc}') && wc.includes('.hb .hbh[data-os=windows]>.hbos{--os-g1:#3d9bff;') && wc.includes('.hb .hbh[data-os=linux]>.hbos{--os-g1:#ffb300;'), 'reason: r45_sofafx_brand_colors');
     // 放大三層:平常一張、滑過另一張(兩層一樣只畫一張);減少動態只留平常那張。狀態燈只有使用中閃
     const vS = run({ h: hOk }), vL = run({ h: hOk, look: { zoom: 320 } }), hS = run({ h: hOk, style: 'h', look: { size: 80, zoom: 100 } }), svgs = (r) => r.el.kids[0].kids.filter((k) => k.tag === 'svg').map((k) => k.a.class).join();
     const busy = run({ h: Object.assign({}, hOk, { cpu: { used_pct: 70 } }) }), quiet = run({ h: Object.assign({}, hOk, { cpu: { used_pct: 70 } }), look: { busy: false } });
-    const lampsOp = (r) => r.el.kids[0].kids.filter((k) => k.tag === 'svg').flatMap((s) => s.kids.filter((k) => k.a.class === 'slp').map((k) => k.style.opacity));
+    const lampsOp = (r) => r.el.kids[0].kids.filter((k) => k.tag === 'svg').flatMap((s) => s.kids.filter((k) => k.a.class === 'hqp').map((k) => k.style.opacity));
     ok(svgs(vS) === 'rkv hs0,rkv hs1' && svgs(hS) === 'rk hs0' && svgs(vL) === 'rkv hs0,rkv hs1' && hc.includes('@media (prefers-reduced-motion:reduce){.hbx .hs1{display:none}')
       && lampsOp(busy).some((x) => x === '0.3' || x === '1') && lampsOp(quiet).every((x) => x === undefined || x === '') && lampsOp(vS).every((x) => x === undefined || x === ''), 'reason: r45_sofafx_layers_lamp ' + JSON.stringify([svgs(vS), svgs(hS), lampsOp(busy)]));
     // 滑出速度:滑過放大、回去、標誌、坐墊、「＜」與收合段共用 --hb-ms;減少動態時不做過場

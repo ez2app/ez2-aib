@@ -17,11 +17,11 @@ svg.rkv{width:calc(24px * var(--hb-k,1));height:calc(40px * var(--hb-k,1));overf
 /* r45 小螢幕(39ac5;FINAL-hostsofa、SPEC-hostbar-look b3b9f978):外殼 + 深色螢幕，上面只有真的讀數。字與條的顏色照讀數:未滿 85 綠、85–94 橘、95 以上紅;沒讀到用淡灰寫「讀不到」 */
 .rk .case,.rkv .case{fill:var(--gold-cap,#191713);stroke:var(--gold3);stroke-width:2.4}
 .rk .scr,.rkv .scr{fill:#101318}
-.hbx .st{font-family:-apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;font-weight:600;fill:#f3ecdb}
-.hbx .st.d{fill:#a9b0bd;font-weight:500}.hbx .st.na{fill:#8d93a0;font-weight:500}.hbx .st.g{fill:var(--gold)}.hbx .st.hot{fill:var(--hhot)}.hbx .st.bad{fill:var(--hbad)}
-.hbx .sbg{fill:#3a4150}.hbx .sv.ok{fill:var(--hok)}.hbx .sv.hot{fill:var(--hhot)}.hbx .sv.bad{fill:var(--hbad)}
-.hbx .sln{fill:none;stroke:var(--gold);stroke-linejoin:round;stroke-linecap:round}.hbx .sar{fill:var(--gold);opacity:.16}
-.hbx .slp{fill:var(--hok)}.hbh[data-s=busy] .slp{fill:var(--hwarn)}.hbh[data-s=lowd] .slp{fill:var(--hhot)}
+.hbx .hq{font-family:-apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;font-weight:600;fill:#f3ecdb}
+.hbx .hq1{fill:#a9b0bd;font-weight:500}.hbx .hq2{fill:#8d93a0;font-weight:500}.hbx .hq3{fill:var(--gold)}.hbx .hq4{fill:var(--hhot)}.hbx .hq5{fill:var(--hbad)}
+.hbx .hqb{fill:#3a4150}.hbx .hqv0{fill:var(--hok)}.hbx .hqv1{fill:var(--hhot)}.hbx .hqv2{fill:var(--hbad)}
+.hbx .hql{fill:none;stroke:var(--gold);stroke-linejoin:round;stroke-linecap:round}.hbx .hqa{fill:var(--gold);opacity:.16}
+.hbx .hqp{fill:var(--hok)}.hbh[data-s=busy] .hqp{fill:var(--hwarn)}.hbh[data-s=lowd] .hqp{fill:var(--hhot)}
 .hbh.off .rk .case,.hbh.off .rkv .case{stroke:#77736a}
 /* 兩張螢幕:平常 .hs0;滑過 / 鍵盤選到換放大那張 .hs1(兩層一樣時只有一張)。減少動態不放大，照舊 .hs0 */
 .hbx .hs1{position:absolute;left:2px;top:2px;opacity:0}

@@ -112,6 +112,8 @@
         if (!WATCH.has(plug.id)) WATCH.set(plug.id, { t: 0, focus: null, on: null });
         WATCH.get(plug.id).focus = f; beat(plug.id); // focus = 主機暱稱;沒有就不帶這個鍵
       },
+      // r45:主機列那一格的系統標誌三層光(外框畫的):外掛在 ctx.raf 裡送光暈 opacity / 光環角度 / 圖案 opacity,外框直接改那三層(null = 這次不改)
+      badge(o, a, l) { if (!dead && extra && extra.badge) extra.badge(o, a, l); },
       raf(cb) { if (dead) return () => {}; const r = { cb, on: () => ctx.visible }; RAF.add(r); rafKick(); const off = () => { RAF.delete(r); offs.delete(off); }; offs.add(off); return off; },
       open(target) { if (!dead) openTarget(plug, target, extra); },
       _kill() { dead = true; for (const f of [...offs]) f(); },
@@ -243,13 +245,14 @@
     cellOf(k) {
       let c = HB.cells.get(k); if (c) return c.el;
       const d = HB.plug, e = el('div', 'hbh'); e.dataset.hbk = k; e.tabIndex = 0; e.setAttribute('role', 'button');
-      const ctx = makeCtx(d, { key: k, slot: 'hostbar', visible: () => HB.root && HB.root.isConnected && HB.visible(k) });
+      const B = { f: null }, ctx = makeCtx(d, { key: k, slot: 'hostbar', visible: () => HB.root && HB.root.isConnected && HB.visible(k), badge: (o, a, l) => { if (B.f) B.f(o, a, l); } });
       let off = null; const t0 = performance.now();
       try { off = d.mount(e, ctx); } catch (x) { off = null; }
       if (typeof off !== 'function' || performance.now() - t0 > 50) { ctx._kill(); if (typeof off === 'function') try { off(); } catch (x) { /* 已經壞了 */ } return null; } // 規格 §2.2:丟例外 / 超過 50 ms ⇒ 這一格不出現
       // 沙發:坐墊、系統標誌是外框畫的,疊在外掛那張卡前面(標誌照外掛標在這一格的 data-os;讀不到系統就不畫)。點不到、讀屏不念
       const cu = el('span', 'hbcu'), os = el('span', 'hbos'); cu.setAttribute('aria-hidden', 'true'); os.setAttribute('aria-hidden', 'true');
-      os.append(el('i', 'gl'), el('i', 'rg'), el('i', 'lg')); e.append(cu, os); // 標誌三層:光暈 .gl(呼吸)、光環 .rg(繞)、圖案 .lg(淡呼吸);外掛在 ctx.raf 寫 --os-o / --os-a / --os-l
+      const gl = el('i', 'gl'), rg = el('i', 'rg'), lg = el('i', 'lg'); os.append(gl, rg, lg); e.append(cu, os); // 標誌三層:光暈 .gl(呼吸)、光環 .rg(繞)、圖案 .lg(淡呼吸)
+      B.f = (o, a, l) => { if (o != null) gl.style.opacity = String(o); if (a != null) rg.style.transform = 'rotate(' + a + 'deg)'; if (l != null) lg.style.opacity = String(l); }; // 只改 transform / opacity(各自一層)
       HB.cells.set(k, { el: e, off, ctx }); return e;
     },
     drop(k) { const c = HB.cells.get(k); if (!c) return; try { c.off(); } catch (x) { /* 照收 */ } c.ctx._kill(); c.el.remove(); HB.cells.delete(k); if (HB.sel === k) HB.panel(null); },

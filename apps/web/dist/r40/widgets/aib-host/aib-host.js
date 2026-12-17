@@ -77,6 +77,7 @@
   const svg = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
   const w4 = (key, a) => { const L = W4[key], x = L[LI[LANG] || 0]; return typeof x === 'function' ? x(a) : x; };
   const sevOf = (v) => (v >= 95 ? 'bad' : v >= 85 ? 'hot' : 'ok'); // 未滿 85 綠、85–94 橘、95 以上紅
+  const HQ = { t: 'hq0', d: 'hq1', na: 'hq2', g: 'hq3', hot: 'hq4', bad: 'hq5' }, HQV = { ok: 'hqv0', hot: 'hqv1', bad: 'hqv2' };
   const tierOf = (px, hz) => (hz ? (px < 80 ? 1 : px < 150 ? 2 : 3) : (px < 34 ? 1 : px < 66 ? 2 : 3));
   // 一張螢幕要畫的東西(純資料，不含語言;ws-static 實跑)。lease / swap / temp 是後端欄位:有給才畫
   function scrModel(h, k) {
@@ -98,11 +99,12 @@
   // 畫一張螢幕(只在內容變了才叫):清掉重建這一張 SVG 的子元素;回傳狀態燈(使用中會閃，由 ctx.raf 改 opacity)
   function scrPaint(s, M, hz, tier, F) {
     const W = hz ? 168 : 72, kids = [], lamps = [], dead = !!DIM[M.st];
-    const T = (x, y, z, t, cls, end) => { const e = svg('text', { x, y, 'font-size': z, class: 'st ' + (cls || ''), 'text-anchor': end || 'start' }); e.textContent = t; kids.push(e); return e; };
-    const bar = (x, y, w, hh, v, cls) => { kids.push(svg('rect', { class: 'sbg', x, y, width: w, height: hh, rx: hh / 2 }), svg('rect', { class: 'sv ' + cls, x, y, width: Math.max(hh, w * Math.min(100, v) / 100).toFixed(1), height: hh, rx: hh / 2 })); };
+    // 類名都加 hq 前綴(頁面上 ws.css 有 .sv、chat.css 有 .st / .na / .g 之類的通用類名，會撞到;andymini 實走看到空間條被撐成大方塊、字疊在一起)
+    const T = (x, y, z, t, cls, end) => { const e = svg('text', { x, y, 'font-size': z, class: 'hq ' + (HQ[cls] || 'hq0'), 'text-anchor': end || 'start' }); e.textContent = t; kids.push(e); return e; };
+    const bar = (x, y, w, hh, v, cls) => { kids.push(svg('rect', { class: 'hqb', x, y, width: w, height: hh, rx: hh / 2 }), svg('rect', { class: 'hqv ' + (HQV[cls] || 'hqv0'), x, y, width: Math.max(hh, w * Math.min(100, v) / 100).toFixed(1), height: hh, rx: hh / 2 })); };
     const crv = (x, y, w, hh, sw) => { const L = M.line; if (!L) return; const p = L.map((v, i) => `${(x + i * w / (L.length - 1)).toFixed(1)},${(y + hh - Math.min(100, v) / 100 * hh).toFixed(1)}`).join(' ');
-      kids.push(svg('polygon', { class: 'sar', points: `${x},${y + hh} ${p} ${x + w},${y + hh}` }), svg('polyline', { class: 'sln', points: p, 'stroke-width': sw })); };
-    const lamp = (cx, cy, r) => { const e = svg('circle', { class: 'slp', cx, cy, r }); kids.push(e); lamps.push(e); };
+      kids.push(svg('polygon', { class: 'hqa', points: `${x},${y + hh} ${p} ${x + w},${y + hh}` }), svg('polyline', { class: 'hql', points: p, 'stroke-width': sw })); };
+    const lamp = (cx, cy, r) => { const e = svg('circle', { class: 'hqp', cx, cy, r }); kids.push(e); lamps.push(e); };
     const pct = (v) => (v == null ? w4('na') : v + '%'), sv = (v) => (v == null ? 'na' : v >= 85 ? sevOf(v) : 't');
     kids.push(svg('rect', { class: 'case', x: 1, y: 1, width: W - 2, height: 118, rx: hz ? 14 : 11 }), svg('rect', { class: 'scr', x: 6, y: 6, width: W - 12, height: 108, rx: hz ? 9 : 7 }));
     const mid = (t) => T(W / 2, hz ? 70 : 66, hz ? (tier > 1 ? 17 : 26) : (tier > 1 ? 13 : 16), t, 'd', 'middle');
@@ -156,7 +158,7 @@
     // r45:系統標誌由外框畫在坐墊前面(照這一格的 data-os);這裡只標系統、寫進 aria
     el.setAttribute('aria-label', k);
     // 動畫狀態(樣稿 frame()):角度、速度、負載都慢慢追(負載 0.35 / 秒、速度 0.4 / 秒 ⇒ 約 6–8 秒跟上)
-    const A = { ang: Math.random() * 360, ld: 0, v: 0, br: 0, bl: 0, lo: '', og: -1, ol: -1, st: '', c1: '', c2: '', sig: '', stale: false, a: '', os: null, lamps: [] };
+    const A = { ang: Math.random() * 360, ld: 0, v: 0, br: 0, bt: 0, bl: 0, lo: '', og: -1, ol: -1, st: '', c1: '', c2: '', sig: '', stale: false, a: '', os: null, lamps: [] };
     function draw() { // 資料來了:只改變了的
       const h = find(k), st = stOf(h);
       if (A.st !== st) { A.st = st; el.dataset.s = st; el.classList.toggle('off', !!DIM[st]); el.classList.toggle('lowd', st === 'lowd'); }
@@ -184,14 +186,14 @@
       // 狀態燈:有人在用才閃(0.6 秒換一次，只改 opacity,換了才寫);關掉「會閃」就不閃
       const lo = A.st === 'busy' && lk.busy !== false ? ((A.bl = (A.bl + dt) % 1.2) < 0.6 ? '1' : '0.3') : '';
       if (lo !== A.lo) { A.lo = lo; for (const e of A.lamps) e.style.opacity = lo; }
-      // 系統標誌三層光(外框畫在坐墊前、是這一格的子元素):光環跟主機外框同一個角度 A.ang 轉;光暈與圖案約 4 秒呼吸一輪。
-      //   每輪最多寫 3 個 CSS 變數，變不到 0.01 不寫;沒有系統、連不上、光效關 = 不寫(CSS 照靜態)
-      const fx = A.os && !DIM[A.st] ? (lk.fx === 0 || lk.fx === 1 ? lk.fx : 2) : 0;
-      if (fx) {
-        A.br = (A.br + dt / 4) % 1; const w = (1 - Math.cos(A.br * 2 * Math.PI)) / 2, g = Math.round(22 + 40 * w) / 100, l = Math.round(84 + 16 * w) / 100;
-        if (fx === 2) el.style.setProperty('--os-a', A.ang.toFixed(1) + 'deg');
-        if (g !== A.og) { A.og = g; el.style.setProperty('--os-o', String(g)); }
-        if (l !== A.ol) { A.ol = l; el.style.setProperty('--os-l', String(l)); }
+      // 系統標誌三層光(外框畫在坐墊前):光環跟主機外框同一個角度 A.ang 轉;光暈與圖案約 4 秒呼吸一輪。
+      //   andymini 實走(12-17 23:07,6 台 60 秒):寫在格子上的 CSS 變數 20 fps,開比關多約 8 個百分點 ⇒ 照規格降到 10 fps,
+      //   改由外框的 ctx.badge 直接改三層的 transform / opacity(各自一層合成，不重算整格的樣式)。變不到 0.01 不送;沒有系統、連不上、光效關 = 不送(CSS 照靜態)
+      const fx = A.os && !DIM[A.st] && ctx.badge ? (lk.fx === 0 || lk.fx === 1 ? lk.fx : 2) : 0;
+      A.bt += dt;
+      if (fx && A.bt >= 0.095) {
+        A.br = (A.br + A.bt / 4) % 1; A.bt = 0; const w = (1 - Math.cos(A.br * 2 * Math.PI)) / 2, g = Math.round(22 + 40 * w) / 100, l = Math.round(84 + 16 * w) / 100;
+        ctx.badge(g !== A.og ? (A.og = g) : null, fx === 2 ? Math.round(A.ang) : null, l !== A.ol ? (A.ol = l) : null);
       }
     });
     return () => { off1(); off2(); };

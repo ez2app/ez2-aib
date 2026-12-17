@@ -138,12 +138,12 @@
 /* 系統標誌(坐墊正前方、坐墊上層;直徑 --hb-os 預設 20):Mac 黑底白蘋果、Windows 藍底白窗、Linux 黃底企鵝。外掛在格子上標 data-os;沒標就不畫 */
 .hb .hbh[data-os=macos]>.hbos,.hb .hbh[data-os=windows]>.hbos,.hb .hbh[data-os=linux]>.hbos{display:block;position:absolute;left:50%;bottom:-4px;width:var(--hb-os,20px);height:var(--hb-os,20px);margin-left:calc(var(--hb-os,20px) / -2);box-sizing:border-box;transform-origin:50% 100%;transition:transform var(--hb-ms,180ms) ease-out;pointer-events:none;z-index:2}
 /* r45 定稿(SPEC b3b9f978 22:34,Andy「小小的呼吸極光、配合自己的 logo 品牌色、也跟手機外框一樣順時鐘繞光，中心 logo 隱隱非常淡的呼吸」):
-   三層 = 光暈 .gl(--os-o 呼吸 .22–.62)、光環 .rg(整片畫好，跟主機外框同一個角度 --os-a 轉)、圖案 .lg(--os-l 淡呼吸 .84–1)。三個變數由 aib-host 在共用的 ctx.raf 寫;
-   沒寫(減少動態、分頁藏起來、收合)= 靜態淡光。沒有 CSS 無限動畫、沒有 blur;連不上 = 灰、不發光 */
+   三層 = 光暈 .gl(呼吸 .22–.62)、光環 .rg(整片畫好，跟主機外框同一個角度轉)、圖案 .lg(淡呼吸 .84–1)。aib-host 在共用的 ctx.raf(10 fps)經 ctx.badge 直接改這三層的 opacity / transform;
+   沒改(減少動態、分頁藏起來、收合)= 這裡的靜態淡光。各自一層(will-change),改了只重新合成。沒有 CSS 無限動畫、沒有 blur;連不上 = 灰、不發光 */
 .hb .hbos>i{position:absolute;inset:0;border-radius:50%;pointer-events:none}
-.hb .hbos>.lg{box-sizing:border-box;border:1.3px solid var(--sofa-pipe);background:var(--os-bg) var(--os-img) 50% 50%/64% no-repeat;opacity:var(--os-l,1)}
-.hb .hbos>.gl{inset:-6px;background:radial-gradient(closest-side,var(--os-g1) 42%,transparent);opacity:var(--os-o,.3)}
-.hb .hbos>.rg{inset:-2.5px;background:conic-gradient(transparent 0 25%,var(--os-g1) 62%,var(--os-g2) 93%,transparent 97%);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 2px),#000 calc(100% - 1.4px));mask:radial-gradient(closest-side,transparent calc(100% - 2px),#000 calc(100% - 1.4px));transform:rotate(var(--os-a,0deg))}
+.hb .hbos>.lg{box-sizing:border-box;border:1.3px solid var(--sofa-pipe);background:var(--os-bg) var(--os-img) 50% 50%/64% no-repeat;will-change:opacity}
+.hb .hbos>.gl{inset:-6px;background:radial-gradient(closest-side,var(--os-g1) 42%,transparent);opacity:.3;will-change:opacity}
+.hb .hbos>.rg{inset:-2.5px;background:conic-gradient(transparent 0 25%,var(--os-g1) 62%,var(--os-g2) 93%,transparent 97%);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 2px),#000 calc(100% - 1.4px));mask:radial-gradient(closest-side,transparent calc(100% - 2px),#000 calc(100% - 1.4px));will-change:transform}
 .hb .hbh[data-os=macos]>.hbos{--os-g1:#aab6cc;--os-g2:#fff}:root[data-theme=light] .hb .hbh[data-os=macos]>.hbos{--os-g1:#6f7f9c;--os-g2:#b9c6dc}
 .hb .hbh[data-os=windows]>.hbos{--os-g1:#3d9bff;--os-g2:#a9d6ff}.hb .hbh[data-os=linux]>.hbos{--os-g1:#ffb300;--os-g2:#fff3c4}
 .hb.fx0 .hbos>.gl,.hb.fx0 .hbos>.rg,.hb.fx1 .hbos>.rg,.hb .hbh.off>.hbos>.gl,.hb .hbh.off>.hbos>.rg{display:none}

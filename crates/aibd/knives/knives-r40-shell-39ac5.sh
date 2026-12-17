@@ -1020,17 +1020,17 @@ k widgets/aib-host/aib-host.js "if (M.alert) T(156, 20, 8.5, '⚠ ' + w4(M.alert
 # RS517 平板第三層的寬度門檻錯(r45_sofafx_tiers)
 k widgets/aib-host/aib-host.js "(hz ? (px < 80 ? 1 : px < 150 ? 2 : 3)" "(hz ? (px < 80 ? 1 : px < 250 ? 2 : 3)"
 # RS518 光效只開呼吸也在轉光環(r45_sofafx_badge_glow)
-k widgets/aib-host/aib-host.js "if (fx === 2) el.style.setProperty('--os-a'," "if (fx) el.style.setProperty('--os-a',"
-# RS519 呼吸的 opacity 每格都寫(r45_sofafx_badge_glow)
-k widgets/aib-host/aib-host.js "if (g !== A.og) { A.og = g;" "if (true) { A.og = g;"
+k widgets/aib-host/aib-host.js "fx === 2 ? Math.round(A.ang) : null" "fx ? Math.round(A.ang) : null"
+# RS519 標誌光效又回到每格都送(實走多約 8 個百分點,照規格降 10 fps;r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "if (fx && A.bt >= 0.095) {" "if (fx) {"
 # RS520 連不上的標誌還在發光(r45_sofafx_badge_glow)
-k widgets/aib-host/aib-host.js "const fx = A.os && !DIM[A.st] ?" "const fx = A.os ?"
+k widgets/aib-host/aib-host.js "const fx = A.os && !DIM[A.st] && ctx.badge ?" "const fx = A.os && ctx.badge ?"
 # RS521 減少動態還開 rAF(r45_sofafx_badge_glow)
 k widgets/aib-host/aib-host.js "const off2 = still ? () => {} : ctx.raf((dt0) => {" "const off2 = ctx.raf((dt0) => {"
 # RS522 光效「呼吸」沒藏光環(r45_sofafx_badge_glow)
 k widgets/r40-widgets.css ".hb.fx0 .hbos>.rg,.hb.fx1 .hbos>.rg," ".hb.fx0 .hbos>.rg,"
 # RS523 光環不照角度轉(r45_sofafx_badge_glow)
-k widgets/r40-widgets.css ";transform:rotate(var(--os-a,0deg))}" "}"
+k widgets/r40-widgets.css "#000 calc(100% - 1.4px));will-change:transform}" "#000 calc(100% - 1.4px))}"
 # RS524 減少動態還換放大那張螢幕(r45_sofafx_layers_lamp)
 k widgets/aib-host/aib-host.css "@media (prefers-reduced-motion:reduce){.hbx .hs1{display:none}" "@media (prefers-reduced-motion:reduce){.hbx .hs1{}"
 # RS525 關掉「會閃」狀態燈照閃(r45_sofafx_layers_lamp)
@@ -1041,6 +1041,10 @@ k widgets/aib-host/aib-host.js "if (F.m) rows.push(['mem'," "rows.push(['mem',"
 k widgets/r40-widgets.css "transform-origin:50% 100%;transition:transform var(--hb-ms,180ms) ease-out;--hbp:10px}" "transform-origin:50% 100%;transition:transform .18s ease-out;--hbp:10px}"
 # RS528 Windows 標誌的光不是藍色(r45_sofafx_brand_colors)
 k widgets/r40-widgets.css ".hb .hbh[data-os=windows]>.hbos{--os-g1:#3d9bff;" ".hb .hbh[data-os=windows]>.hbos{--os-g1:#888888;"
+# RS529 標誌呼吸變不到 0.01 也送(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "ctx.badge(g !== A.og ? (A.og = g) : null," "ctx.badge(A.og = g,"
+# RS530 螢幕上的類名又用通用名(會撞到頁面的 .sv;r45_sofafx_screen_real)
+k widgets/aib-host/aib-host.js "class: 'hqv ' + (HQV[cls] || 'hqv0')," "class: 'sv ' + cls,"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
