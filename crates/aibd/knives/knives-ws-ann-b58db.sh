@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# r45 截圖標註窗(b58db 12-17,9ad07 DESIGN-shot-editor §1 / §3):刀照目標檔分，只錨 ws.js 標註窗那幾處與 r40-i18n 工具名
+# 每一把改壞一處，要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;後面寫守這一處的那一條
+# 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼
+set -u
+umask 022
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# AN1 拖曳預覽又一律方框(r45_ann_preview_shape)
+k ws.js "    if (ANN.crop && ANN.tool !== 'crop') { const p =" "    if (false) { const p ="
+# AN2 裁切工具也畫成形狀，沒有虛線框(反方向;r45_ann_preview_shape)
+k ws.js "    if (ANN.crop && ANN.tool !== 'crop') {" "    if (ANN.crop) {"
+# AN3 一進來沒有整張選好(r45_ann_crop_tool)
+k ws.js "    annCrop({ x: 0, y: 0, w: img.naturalWidth || img.width, h: img.naturalHeight || img.height });" "    void 0;"
+# AN4 裁切工具沒把已畫的跟著搬(r45_ann_crop_tool)
+k ws.js "o.r = { x: o.r.x - r.x, y: o.r.y - r.y, w: o.r.w, h: o.r.h };" "o.r = o.r;"
+# AN5 工具列沒有 ✂ 裁切(r45_ann_crop_tool)
+k ws.js "['text', 'T 文字'], ['crop', '✂ 裁切']];" "['text', 'T 文字']];"
+# AN6 工具名不在翻譯表(r45_ann_lang)
+k r40/r40-i18n.js "    '✂ 裁切': [" "    '✂ 剪裁': ["
+# 彙總:不咬的把數
+if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-ws-ann-b58db: 全咬"

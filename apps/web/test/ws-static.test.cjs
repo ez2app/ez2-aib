@@ -17720,4 +17720,25 @@ lateChecks.push((async () => {
   const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── /compact 已送出 ──'), tr('en', '對不到「gpt5」。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
   ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 보냄 ──|No match for "gpt5". This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
 })());
+// r45 截圖標註窗第一顆(b58db 12-17;9ad07 DESIGN-shot-editor §1 / §3,Andy 19:0x「圈、箭頭拉的時候都是方框」「一進去要先按整張」)
+{ const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
+  const cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
+  const src = cut('  function annOp(x, o, k, s) {', '  function annPixel(p) {');
+  const run = (ann) => { const calls = []; const x = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => { calls.push(k); }), set: (t, k, v) => { t[k] = v; return true; } });
+    const ANN = Object.assign({ cv: { width: 400, height: 300, getContext: () => x }, k: 1, ops: [], col: '#f00' }, ann);
+    new Function('ANN', 'annSrc', 'document', src + '\nreturn annDraw;')(ANN, () => ({ width: 400, height: 300 }), { createElement: () => ({ getContext: () => x }) })();
+    return calls; };
+  const drag = { a: { x: 10, y: 10 }, b: { x: 110, y: 80 } }, crop = { x: 0, y: 0, w: 400, h: 300 };
+  const el = run({ crop, tool: 'ellipse', drag }), ar = run({ crop, tool: 'arrow', drag }), re = run({ crop, tool: 'rect', drag }), sel = run({ crop: null, tool: 'rect', drag }), cp = run({ crop, tool: 'crop', drag });
+  ok(el.includes('ellipse') && !el.includes('strokeRect') && !el.includes('setLineDash') && ar.includes('lineTo') && !ar.includes('strokeRect') && re.includes('strokeRect') && !re.includes('setLineDash')
+    && sel.includes('setLineDash') && sel.includes('strokeRect') && cp.includes('setLineDash'), 'reason: r45_ann_preview_shape ' + JSON.stringify([el, ar, re, sel, cp]));
+  // ✂ 裁切變成工具：框一塊 ⇒ 範圍往裡縮、已畫的跟著搬;一進來整張選好
+  const up = cut('  function annUp() {', '\n  }\n') + '\n  }\n';
+  let cropped = null; const ANN = { drag: { a: { x: 50, y: 40 }, b: { x: 250, y: 190 } }, crop: { x: 100, y: 100, w: 400, h: 300 }, tool: 'crop', ops: [{ t: 'rect', a: { x: 60, y: 50 }, b: { x: 70, y: 60 }, r: { x: 60, y: 50, w: 10, h: 10 } }], redo: [] };
+  new Function('ANN', 'annCrop', 'annDraw', 'annBtns', up + '\nreturn annUp;')(ANN, (r) => { cropped = r; }, () => {}, () => {})();
+  ok(JSON.stringify(cropped) === JSON.stringify({ x: 150, y: 140, w: 200, h: 150 }) && JSON.stringify(ANN.ops[0].r) === JSON.stringify({ x: 10, y: 10, w: 10, h: 10 }) && ANN.ops[0].a.x === 10 && ANN.tool === 'rect'
+    && W.includes("annCrop({ x: 0, y: 0, w: img.naturalWidth || img.width, h: img.naturalHeight || img.height }); // 一進來整張就選好") && W.includes("['text', 'T 文字'], ['crop', '✂ 裁切']];"), 'reason: r45_ann_crop_tool ' + JSON.stringify([cropped, ANN.ops[0]]));
+  const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+  ok([tr('en', '◯ 圈'), tr('ja', '✂ 裁切'), tr('ko', '➚ 箭頭')].join('|') === '◯ Circle|✂ 切り抜き|➚ 화살표', 'reason: r45_ann_lang'); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
