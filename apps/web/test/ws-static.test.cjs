@@ -15467,6 +15467,15 @@ lateChecks.push((async () => {
   const rf = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
   ok(['r40-data.js', 'r40-chat-data.js', 'r40-flow-data.js'].every((f) => rf(f).includes("try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); }"))
     && !['shell.js', 'shell.html', 'chat.html', 'flow.js', 'flow.html'].some((f) => rf(f).includes('r40-i18n')), 'reason: r41_i18n_loaded_by_data_files');
+  // r42 單席對話四語(b58db 12-17,Andy「這個翻譯再看一下那些要修」:5f2ea2701e 實走 en / ja,席窗頂牌、事件列、分頁、輸入框提示還是中文)
+  {
+    const J = mk('ja').X.t, wsj = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cf = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-frame40.js'), 'utf8');
+    const ph = '只對 AIB2整合統籌 說…(⌘+Enter 送出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)';
+    const got = [t('數據與設定'), t('訊息'), t('✓ 這一回合做完 · 13:43'), t('▶ 開始 · claude-fake · 13:43'), t('✗ 這一回合出錯 · 13:43'), t('上一回合 3 分 12 秒 · 4 步'), t(ph), J(ph), J('✓ 這一回合做完 · 13:43'), t('5 分'), t('在想…')];
+    ok(got.join('|') === 'Stats & settings|Messages|✓ Round done · 13:43|▶ Started · claude-fake · 13:43|✗ This round hit an error · 13:43|Last round 3 min 12 s · 4 steps|Only to AIB2整合統籌… (⌘+Enter to send · ↑ recalls sent · paste / drop images too)|AIB2整合統籌 だけに…(⌘+Enter で送信 · ↑ で送信履歴 · 画像の貼り付け / ドロップも可)|✓ この回は完了 · 13:43|5 min|Thinking…'
+      && wsj.includes("'✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}") && wsj.includes('<div class="ev gn">▶ 開始${j.model ? \' · \' + esc(j.model) : \'\'} · ${tfs(it.occurred_at)}</div>') && wsj.includes("tabBtn('inb', '訊息', n)")
+      && wsj.includes('placeholder="只對 ${esc(phWho(s))} 說…${sendHint(\'送出\')}"') && wsj.includes("sendKey(w).replace(/\\)$/, ' · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)')") && cf.includes('title="這一位的數據與設定">數據與設定</button>'), 'reason: r42_i18n_seat_view ' + JSON.stringify(got));
+  }
 }
 // r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;
 //   有給就照它(ISO 或 unix 秒,最多 15 分);讀得到單的狀態時,倒數到 0 還在等就等 aibd 說到期(finger_expired);讀不到就到倒數為止(finger_timeout)

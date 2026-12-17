@@ -917,6 +917,10 @@ k r40/r40-acct.js $'color:var(--red)">${esc(w(\'rm\'))}</button>' $'color:var(--
 k r40/r40-acct.js 'esc(SAID[c.said] ? w(SAID[c.said]) : c.said)' 'esc(c.said)'
 # CK456 認不出的 spent_said 被吞掉,不原樣顯示(r42_acct_spent_said_lang)
 k r40/r40-acct.js 'w(SAID[c.said]) : c.said)' "w(SAID[c.said]) : '')"
+# CK490 席窗頂牌「數據與設定」表裡沒有,en / ja 照中文(Andy 12-17「這個翻譯再看一下那些要修」;r42_i18n_seat_view)。CK482–489 留給同一天別的分支
+k r40/r40-i18n.js "    '數據與設定': ['Stats & settings'," "    '數據與設定 ': ['Stats & settings',"
+# CK491 席窗事件列「✓ 這一回合做完 · 時間」不換(r42_i18n_seat_view)
+k r40/r40-i18n.js "    ['✓ 這一回合做完 · {x}', [" "    ['✓ 這一回合做完 ·· {x}', ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

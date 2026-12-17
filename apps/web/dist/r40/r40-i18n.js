@@ -267,6 +267,27 @@
     '固定顯示的小工具': ['Pinned widgets', '固定表示のウィジェット', '고정된 위젯'],
     '右邊固定(一直看得到),左邊收合(展開才看得到)': ['Right side pinned (always visible), left side folded (visible when expanded)', '右は固定(常に表示)、左はたたむ(展開で表示)', '오른쪽은 고정(항상 보임), 왼쪽은 접힘(펼치면 보임)'],
     '展開:看「|」左邊收合的小工具': ['Expand: see the widgets folded left of "|"', '展開:「|」の左にたたんだウィジェットを見る', '펼치기: 「|」 왼쪽에 접힌 위젯 보기'],
+    // 單席對話(b58db 12-17,Andy「這個翻譯再看一下那些要修」:5f2ea2701e 實走 en / ja 還是中文的):頂牌「數據與設定」、事件列、狀態字、輸入框提示
+    '數據與設定': ['Stats & settings', 'データと設定', '통계와 설정'],
+    '這一位的數據與設定': ['This AI\'s stats and settings', 'この AI のデータと設定', '이 AI의 통계와 설정'],
+    '回共同對話': ['Back to group chat', 'みんなの会話に戻る', '공동 대화로 돌아가기'],
+    '展開對話': ['Expand the chat', '会話を広げる', '대화 펼치기'],
+    '展開下面的 AI': ['Show the AIs below', '下の AI を表示', '아래 AI 펼치기'],
+    '最後一句': ['Last message', '最後のひとこと', '마지막 메시지'],
+    '訊息': ['Messages', 'メッセージ', '메시지'],
+    '在想…': ['Thinking…', '考え中…', '생각 중…'],
+    '這一席還沒有輸出': ['No output from this seat yet', 'この席はまだ出力がありません', '이 자리는 아직 출력이 없습니다'],
+    '沒在跑': ['Not running', '動いていません', '실행 안 함'],
+    '在做': ['Working', '作業中', '작업 중'],
+    '等回應': ['Waiting for a reply', '返信待ち', '응답 대기'],
+    '用量': ['Usage', '使用量', '사용량'],
+    '交接並清空': ['Hand off and clear', '引き継いでクリア', '인계 후 비우기'],
+    '請這一席寫交接單;清空那一步要後端': ['Ask this seat to write a handoff; the clearing step needs the backend', 'この席に引き継ぎ書を書かせます。クリアの手順はバックエンドが必要です', '이 자리에 인계서를 쓰게 합니다. 비우기 단계는 백엔드가 필요합니다'],
+    '■ 停止': ['■ Stop', '■ 停止', '■ 중지'],
+    '再按一次停止': ['Press again to stop', 'もう一度押して停止', '한 번 더 눌러 중지'],
+    '已再送一次;這一輪還沒結束的話,會排在它後面': ['Sent again; if this round hasn\'t finished, it waits behind it', 'もう一度送りました。この回がまだ終わっていなければ、その後ろに並びます', '다시 보냈습니다. 이번 차례가 아직 안 끝났으면 그 뒤에 줄을 섭니다'],
+    '這一回合在跑 ·': ['This round is running ·', 'この回は実行中 ·', '이번 차례 실행 중 ·'],
+    '從這一回合第一筆輸出算起': ['Counted from this round\'s first output', 'この回の最初の出力から数えています', '이번 차례 첫 출력부터 계산'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -338,6 +359,20 @@
     ['等別席 {x}', ['Waiting for another seat {x}', 'ほかの席を待機 {x}', '다른 자리 대기 {x}']],
     ['目前:每位夥伴一小時最多傳 {n} 封。', ['Now: each partner sends at most {n} messages an hour.', '現在:各パートナーは 1 時間に最大 {n} 通まで。', '지금: 파트너마다 한 시간에 최대 {n}통.']],
     ['寫給大家;要誰接手就 @ 誰({x} 送出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)', ['Write to everyone; @ whoever should take it ({x} to send · ↑ recalls sent · paste / drop images too)', 'みんなへ。引き継いでほしい相手に @({x} で送信 · ↑ で送信履歴 · 画像の貼り付け / ドロップも可)', '모두에게; 맡길 사람은 @ ({x} 보내기 · ↑ 보낸 기록 · 이미지 붙여넣기 / 끌어놓기 가능)']],
+    // 單席對話(b58db 12-17,Andy「這個翻譯再看一下那些要修」:5f2ea2701e 實走 en / ja 還是中文的):頂牌「數據與設定」、事件列、狀態字、輸入框提示
+    ['▶ 開始 · {x}', ['▶ Started · {x}', '▶ 開始 · {x}', '▶ 시작 · {x}']],
+    ['✓ 這一回合做完 · {x}', ['✓ Round done · {x}', '✓ この回は完了 · {x}', '✓ 이번 차례 완료 · {x}']],
+    ['✗ 這一回合出錯 · {x}', ['✗ This round hit an error · {x}', '✗ この回でエラー · {x}', '✗ 이번 차례 오류 · {x}']],
+    ['✗ {x} 帳號額度用完了(供應商回報);等重算或到官方頁處理 · {y}', ['✗ {x}: the account quota is used up (reported by the provider); wait for the reset or handle it on the official page · {y}', '✗ {x} アカウントの枠を使い切りました(提供元の報告)。リセットを待つか公式ページで対応してください · {y}', '✗ {x} 계정 한도를 다 썼습니다(제공사 보고). 초기화를 기다리거나 공식 페이지에서 처리하세요 · {y}']],
+    ['✗ {x} 用了這一席不給用的工具,AIB 已停掉這一回合;換個說法再送一次 · {y}', ['✗ {x} used a tool this seat may not use, so AIB stopped this round; rephrase and send again · {y}', '✗ {x} がこの席で使えないツールを使ったため、AIB がこの回を止めました。言い方を変えてもう一度送ってください · {y}', '✗ {x}이(가) 이 자리에서 쓸 수 없는 도구를 써서 AIB가 이번 차례를 멈췄습니다. 다르게 말해 다시 보내세요 · {y}']],
+    ['✗ {x} 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次 · {y}', ['✗ {x}: this round went past the 10-minute limit, so AIB stopped it; split the work smaller and send again · {y}', '✗ {x} この回が 10 分の上限を超えたため、AIB が止めました。小さく分けてもう一度送ってください · {y}', '✗ {x} 이번 차례가 10분 제한을 넘어 AIB가 멈췄습니다. 일을 잘게 나눠 다시 보내세요 · {y}']],
+    ['上一回合 {x} · {n} 步', ['Last round {x} · {n} steps', '前回 {x} · {n} ステップ', '지난 차례 {x} · {n}단계']],
+    ['上一回合 {x}', ['Last round {x}', '前回 {x}', '지난 차례 {x}']],
+    ['{n} 小時 {m} 分', ['{n} h {m} min', '{n} 時間 {m} 分', '{n}시간 {m}분']],
+    ['{n} 分 {m} 秒', ['{n} min {m} s', '{n} 分 {m} 秒', '{n}분 {m}초']],
+    ['程式印的原始訊息({n} 行)', ['Raw program output ({n} lines)', 'プログラムの生の出力({n} 行)', '프로그램 원본 출력({n}줄)']],
+    ['看更早的 {n} 列(前面還有 {m} 列)', ['Show {n} earlier rows ({m} more before)', '前の {n} 行を見る(さらに前に {m} 行)', '이전 {n}줄 보기(앞에 {m}줄 더)']],
+    ['只對 {x} 說…({y} 送出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)', ['Only to {x}… ({y} to send · ↑ recalls sent · paste / drop images too)', '{x} だけに…({y} で送信 · ↑ で送信履歴 · 画像の貼り付け / ドロップも可)', '{x}에게만… ({y} 보내기 · ↑ 보낸 기록 · 이미지 붙여넣기 / 끌어놓기 가능)']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [
