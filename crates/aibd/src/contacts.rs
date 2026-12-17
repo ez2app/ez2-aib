@@ -717,13 +717,16 @@ impl LibMark {
     }
 }
 
+/// What a [`KeptRead`] holds: the library's mark and when it was read, the key, the value.
+type Kept<K, V> = (LibMark, std::time::Instant, K, std::sync::Arc<V>);
+
 /// One read of the message library kept while the library has not changed ([`LibMark`]: this
 /// process's writes, the file's and its write-ahead log's size and time, so another process's
 /// write counts too) and for at most [`KEEP_FACTS`], for the same `K` it was asked with
 /// (9ad07 q_00d1ec79, CPU design 2: the slots list ran two json_extract scans of the messages
 /// a request, about once a second a tab). A read that fails is not kept.
 pub struct KeptRead<K, V> {
-    slot: Mutex<Option<(LibMark, std::time::Instant, K, std::sync::Arc<V>)>>,
+    slot: Mutex<Option<Kept<K, V>>>,
     reads: std::sync::atomic::AtomicU64,
 }
 
