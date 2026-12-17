@@ -27,6 +27,7 @@
 - **Left column and disk space**: closing a seat says "stopping" at once and "stopped" when it has; the disk space panel says how old its numbers are and can measure again.
 - **Fewer false "some lines were not read" notices**, and less processor use with many seats.
 - Windows: these were mainly built and tested on macOS; on Windows mostly the automated tests ran.
+- **Windows, after every update**: the page has to be paired again once, and every AI seat is stopped; start them again one by one on the page. Conversations and data are kept.
 
 ## 日本語の概要
 - **コマンドが CLI と同じように使えます**:会話で `/model` と打つと一覧が開き、矢印キーと Enter で選べます。Claude のシートは再起動なしでその場でモデルが変わります。ターミナルでしか使えないコマンドは、代わりに押すボタンを案内します。
@@ -41,6 +42,7 @@
 - **左の列と空き容量**:閉じるとすぐ「停止中」、止まったら「停止しました」と表示します。空き容量は何秒前の値かを示し、測り直せます。
 - **「読めなかった行があります」の誤表示を減らし**、シートが多いときの CPU 使用も減らしました。
 - Windows:上記は主に macOS でビルドと実機確認をしました。Windows では主に自動テストを実行しています。
+- **Windows では更新のたびに**:ページをもう一度ペアリングする必要があり、AI のシートはすべて止まっています。ページで一つずつ開き直してください。会話とデータは残ります。
 
 ## 한국어 요약
 - **명령을 CLI처럼 쓸 수 있습니다**: 대화에서 `/model`을 입력하면 목록이 열리고 화살표 키와 Enter로 고릅니다. Claude 좌석은 다시 시작하지 않고 바로 모델이 바뀝니다. 터미널에서만 되는 명령은 대신 누를 버튼을 알려 줍니다.
@@ -55,6 +57,7 @@
 - **왼쪽 열과 남은 공간**: 닫으면 바로 "중지 중", 멈추면 "중지됨"으로 나옵니다. 남은 공간은 몇 초 전에 잰 값인지 보여 주고 다시 잴 수 있습니다.
 - **"읽지 못한 줄이 있습니다"라는 잘못된 알림이 줄었고**, 좌석이 많을 때 CPU도 덜 씁니다.
 - Windows: 위 내용은 주로 macOS에서 빌드하고 실제로 확인했습니다. Windows에서는 주로 자동 테스트를 실행했습니다.
+- **Windows에서는 업데이트할 때마다**: 페이지를 한 번 다시 페어링해야 하고, AI 좌석은 모두 멈춰 있습니다. 페이지에서 하나씩 다시 열어 주세요. 대화와 데이터는 그대로 남습니다.
 
 ## 支援平台
 | 平台 | 檔案 |
