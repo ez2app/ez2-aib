@@ -29,7 +29,7 @@ ks "if hidden(c) && c != '\\r' {" "if hidden(c) && c == '\\x01' {" \
 ks '    "--ignore-submodules=none",' '    // knife' \
    a_submodule_moved_is_listed_whatever_gitmodules_says
 # RDK5 settings are listed among the rest
-ks 'all.sort_by_key(File::first);' 'all.reverse();' \
+ks 'all.sort_by_key(File::first);' 'let _ = File::first; all.reverse();' \
    the_list_has_what_matters_first_and_every_file
 # RDK6 what is over the bound is not said
 ks 'return Ok((Out { bytes, cut: true }, 0));' 'return Ok((Out { bytes, cut: false }, 0));' \
@@ -68,7 +68,7 @@ ks '    more || unseen(c)' '    (more && c.is_ascii()) || unseen(c)' what_is_dra
 kp() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_diff.rs "$1" "$2" --expect-fail "$3" \
          -- cargo test -p aibd --locked --lib dev_flow_diff::tests::; }
 # RDK27 (afb95 L3) a page is as long as its names are
-kp 'if used > 0 && used + more > ROWS {' 'if i % 500 == 0 && used > 0 {' \
+kp 'if used > 0 && used + more > ROWS {' 'if i % 500 == 0 && used > 0 && ROWS > 0 {' \
    every_page_of_a_list_fits_and_none_is_left_out
 # RDK28 a long name is given whole
 kp 'json!({ "n": i + 1, "name": shown(&f.name),' 'json!({ "n": i + 1, "name": f.name.repeat(9),' \
@@ -179,7 +179,7 @@ kw 'CODE if rd(first_claim(&self.db, &other.id))?.is_none() => continue,' \
    'CODE if rd(first_claim(&self.db, &other.id))?.is_none() && seat.is_empty() => continue,' \
    two_tasks_let_go_of_do_not_hold_each_other
 # RDK46 and as the call sees it
-kj '            CODE => !self.let_go(id)?,' '                CODE => true,' \
+kj '            CODE => !self.let_go(id)?,' '                CODE => !(self.let_go(id)? && false),' \
    two_tasks_let_go_of_do_not_hold_each_other
 
 # RDK46b (afb95 0701e3ec3 L1) an amended work is counted from a claim the move let go of
