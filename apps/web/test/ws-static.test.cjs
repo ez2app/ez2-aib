@@ -16155,7 +16155,7 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
   }
   ok(hid.size >= 20 && hid.has('annpop') && miss.length === 0, 'reason: hidden_beats_display ' + [...new Set(miss)].join(' ; '));
 }
-// 等到條件成立(每 10 ms 看一次,最多 3 秒)再斷言;不等固定時間(9ad07 r46:等 5 / 10 ms 就檢查,Windows 機器忙時還沒畫完就紅)
+// 等到條件成立(每 10 ms 看一次,最多 3 秒)再斷言;不等固定時間。(那兩條在 Windows 紅的真正原因是時區,見檔頭 SYS_TZ / vmLocal;001c4 NOTE-win-r40-tz)
 const waitUntil = async (f, cap = 3000) => { for (const t0 = Date.now(); !f() && Date.now() - t0 < cap;) await new Promise((r) => setTimeout(r, 10)); };
 // r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的
 lateChecks.push((async () => {
