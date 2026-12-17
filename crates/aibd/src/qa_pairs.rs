@@ -1590,6 +1590,25 @@ mod tests {
         q.other_writes("seat_a", true);
         q.asked("seat_a", &ask("卡住了?"), false);
         q.asked("seat_a", &ask("還在嗎?"), false);
+        // each of the two places that mark it, seen alone: the pair made in a letter's turn is
+        // mixed before any more letters (QP23) …
+        assert_eq!(
+            list(&q, "seat_a")[0]["mixed"],
+            true,
+            "reason: mixed_not_recorded"
+        );
+        // … and a letter marks one made in the person's own turn (QP22)
+        q.asked("seat_b", &ask("自己開的?"), true);
+        assert!(
+            list(&q, "seat_b")[0].get("mixed").is_none(),
+            "reason: own_turn_mixed"
+        );
+        q.other_writes("seat_b", false);
+        assert_eq!(
+            list(&q, "seat_b")[0]["mixed"],
+            true,
+            "reason: mixed_not_recorded"
+        );
         let u = q.other_writes("seat_a", false);
         q.undo(&u);
         assert!(
