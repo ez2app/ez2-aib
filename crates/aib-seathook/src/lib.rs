@@ -20,6 +20,7 @@
 
 use std::fmt;
 
+pub mod keyguard;
 pub mod sheetguard;
 
 /// What one check found.

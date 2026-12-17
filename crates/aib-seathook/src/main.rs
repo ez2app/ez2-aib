@@ -5,6 +5,12 @@
 //!   aib-seathook sheetguard [--warn] [--seats a,b] Claude Code PreToolUse hook (matcher Bash): the hook's JSON
 //!                                              on standard input; exit 2 + a reason on standard error
 //!                                              blocks the call (HOOK-sheet-snippet-guard-fc7f9-1206-r1)
+//!   aib-seathook keyguard [--warn]            Claude Code PreToolUse hook (matcher Bash), layer A of
+//!                                              keyguard (r45): an ssh / scp / sftp / rsync in the command
+//!                                              text that would use Andy's own key is refused (exit 2)
+//!   ssh / scp / sftp / rsync (a link to this binary in ~/.ez2-aib/keyguard/bin, first on the seat's PATH):
+//!                                              layer B, the same judgement on the real argv; passed ⇒
+//!                                              the real program found on PATH is run in its place
 //!   aib-seathook install-pre-push [--repo DIR] writes the clone's pre-push hook (a two-line shim
 //!                                              that runs this binary by its absolute path);
 //!                                              a pre-push hook that is not ours is left alone (exit 2)
@@ -361,6 +367,248 @@ fn sheetguard(rest: &[String]) -> i32 {
     }
 }
 
+/// keyguard's machine side: the real `ssh -G` and the key files (afb95 L1: 5 s, the whole process
+/// group killed).
+struct RealProbe {
+    ssh: Option<PathBuf>,
+}
+
+const KG_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn run5(prog: &Path, args: &[String]) -> Result<String, String> {
+    let a: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+    let cwd = std::env::temp_dir();
+    match aib_sys::run_group::run_with_timeout(prog.as_os_str(), &a, &cwd, &[], KG_WAIT) {
+        Err(e) => Err(format!("{} not run: {e}", prog.display())),
+        Ok(r) if r.timed_out => Err(format!("{} took more than 5 s", prog.display())),
+        Ok(r) if r.rc == Some(0) => Ok(r.output),
+        Ok(r) => Err(format!("{} exit {:?}", prog.display(), r.rc)),
+    }
+}
+
+impl aib_seathook::keyguard::Probe for RealProbe {
+    fn ssh_g(&self, opts: &[String], dest: &str) -> Result<String, String> {
+        let ssh = self.ssh.as_ref().ok_or("the real ssh was not found on PATH")?;
+        let mut a = vec!["-G".to_owned()];
+        a.extend(opts.iter().cloned());
+        a.push(dest.to_owned());
+        run5(ssh, &a)
+    }
+    fn fingerprint(&self, path: &str) -> Result<Option<String>, String> {
+        use aib_seathook::keyguard::fingerprint_of_pub;
+        if !Path::new(path).exists() {
+            return Ok(None);
+        }
+        let pubf = format!("{path}.pub");
+        if let Ok(t) = std::fs::read_to_string(&pubf) {
+            let line = t.lines().next().unwrap_or("");
+            return fingerprint_of_pub(line).map(Some);
+        }
+        // M4: no .pub ⇒ the public half from the key itself; a key that asks for a passphrase
+        // fails or takes 5 s, and is refused
+        let keygen = self
+            .ssh
+            .as_ref()
+            .and_then(|s| s.parent())
+            .map(|d| d.join(format!("ssh-keygen{}", std::env::consts::EXE_SUFFIX)))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from("ssh-keygen"));
+        let out = run5(&keygen, &["-y".into(), "-f".into(), path.into()])?;
+        let line = out
+            .lines()
+            .find(|l| {
+                l.split_whitespace().count() >= 2
+                    && ["ssh-", "ecdsa-", "sk-"].iter().any(|p| l.starts_with(p))
+            })
+            .ok_or("ssh-keygen -y printed no key")?;
+        fingerprint_of_pub(line).map(Some)
+    }
+    fn home(&self) -> String {
+        std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_default()
+    }
+}
+
+/// Two names for one file: the inode on unix, the canonical path elsewhere.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (std::fs::metadata(a), std::fs::metadata(b)) {
+            (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => false,
+        }
+    }
+}
+
+fn kg_standin_dir() -> PathBuf {
+    state_home().join("keyguard").join("bin")
+}
+
+fn kg_real(prog: &str) -> Option<PathBuf> {
+    let me = std::env::current_exe().ok()?;
+    let dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let sd = kg_standin_dir();
+    aib_seathook::keyguard::find_real(prog, &dirs, Some(&sd), &me, &same_file)
+}
+
+fn kg_config() -> Result<aib_seathook::keyguard::Config, String> {
+    let p = state_home().join("keyguard.toml");
+    let t = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    aib_seathook::keyguard::parse_config(&t)
+}
+
+fn kg_seat(session: Option<&str>) -> String {
+    std::env::var("AIB_SEAT_CODE")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| session.and_then(aib_seathook::sheetguard::seat_of_session))
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// One event line; the file is moved to `.1` past 5 MB (afb95 L3). A line not written is said.
+fn kg_log(line: &str) {
+    let dir = state_home().join("seathook");
+    let f = dir.join("events.jsonl");
+    let _ = std::fs::create_dir_all(&dir);
+    if std::fs::metadata(&f).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
+        let _ = std::fs::rename(&f, dir.join("events.jsonl.1"));
+    }
+    let wrote = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&f)
+        .and_then(|mut h| h.write_all(format!("{line}\n").as_bytes()));
+    if let Err(e) = wrote {
+        eprintln!("keyguard: could not write {}: {e}", f.display());
+    }
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn kg_refusal(what: &str, why: &str) -> String {
+    format!(
+        "keyguard: {what} refused.\n{why}\nA seat reaches a test machine with its own key (the *-seat names, ez2-* keys), never with Andy's.\nRecord: ~/.ez2-aib/seathook/events.jsonl"
+    )
+}
+
+/// Layer A: the PreToolUse hook on Bash. Anything that cannot be read as hook input passes.
+fn keyguard_hook(rest: &[String]) -> i32 {
+    use aib_seathook::keyguard::{check_command, event_line, mentions_call, Verdict as K};
+    if rest.iter().any(|a| a == "--help") {
+        println!("usage: aib-seathook keyguard [--warn]   (Claude Code PreToolUse hook; the hook JSON on standard input)");
+        return 0;
+    }
+    let warn = rest.iter().any(|a| a == "--warn");
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
+        return 0;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&input) else {
+        return 0;
+    };
+    if v.get("tool_name").and_then(|x| x.as_str()) != Some("Bash") {
+        return 0;
+    }
+    let Some(cmd) = v.pointer("/tool_input/command").and_then(|x| x.as_str()) else {
+        return 0;
+    };
+    if !mentions_call(cmd) {
+        return 0;
+    }
+    let probe = RealProbe {
+        ssh: kg_real("ssh"),
+    };
+    let cfg = kg_config();
+    let Some((verdict, seen)) = check_command(
+        &cfg,
+        &probe,
+        cmd,
+        aib_seathook::sheetguard::pieces_of(cmd),
+    ) else {
+        return 0;
+    };
+    let seat = kg_seat(v.get("session_id").and_then(|x| x.as_str()));
+    kg_log(&event_line(now_secs(), &seat, "cmd", cmd, &verdict, &seen));
+    match verdict {
+        K::Block(why) => {
+            eprintln!("{}", kg_refusal("this command", &why));
+            if warn {
+                0
+            } else {
+                2
+            }
+        }
+        K::Pass | K::LogOnly => 0,
+    }
+}
+
+/// Layer B: run as `ssh` / `scp` / `sftp` / `rsync` from the stand-in folder.
+fn keyguard_standin(prog: &str, args: &[String]) -> i32 {
+    use aib_seathook::keyguard::{check_standin, event_line, Verdict as K};
+    let depth: u32 = std::env::var("AIB_KEYGUARD_DEPTH")
+        .ok()
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(0);
+    let env: Vec<(String, String)> = std::env::vars().collect();
+    let probe = RealProbe {
+        ssh: kg_real("ssh"),
+    };
+    let cfg = kg_config();
+    let (verdict, seen) = if prog == "ssh" && args == ["-V"] {
+        (K::Pass, Vec::new())
+    } else {
+        check_standin(&cfg, &probe, prog, args, &env, depth)
+    };
+    let line = format!("{prog} {}", args.join(" "));
+    kg_log(&event_line(now_secs(), &kg_seat(None), "path", &line, &verdict, &seen));
+    if let K::Block(why) = &verdict {
+        eprintln!("{}", kg_refusal(&format!("{prog} ({})", aib_seathook::keyguard::mask(&line)), why));
+        return 255;
+    }
+    let Some(real) = kg_real(prog) else {
+        eprintln!(
+            "{}",
+            kg_refusal(prog, &format!("the real {prog} was not found on PATH (the stand-in folder and this file are skipped)"))
+        );
+        return 255;
+    };
+    let mut c = Command::new(&real);
+    c.args(args).env("AIB_KEYGUARD_DEPTH", (depth + 1).to_string());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let e = c.arg0(prog).exec();
+        eprintln!("keyguard: {} not run: {e}", real.display());
+        255
+    }
+    #[cfg(not(unix))]
+    {
+        match c.status() {
+            Ok(s) => s.code().unwrap_or(255),
+            Err(e) => {
+                eprintln!("keyguard: {} not run: {e}", real.display());
+                255
+            }
+        }
+    }
+}
+
 fn main() {
     // afb95 REVIEW-rules-l1-cc3675ea8a M1: a seat started under L1 throttles its disk IO, and
     // this guard runs in it with 10 s; it takes its own IO back first (the nice value stays)
@@ -368,6 +616,18 @@ fn main() {
     let io_at_start = aib_sys::background::io_policy_self();
     #[cfg(target_os = "macos")]
     let _ = aib_sys::background::io_default_self();
+    // layer B: this binary run by the name of a stand-in
+    let argv0 = std::env::args().next().unwrap_or_default();
+    let name = argv0
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(".exe")
+        .to_owned();
+    if matches!(name.as_str(), "ssh" | "scp" | "sftp" | "rsync") {
+        let rest: Vec<String> = std::env::args().skip(1).collect();
+        std::process::exit(keyguard_standin(&name, &rest));
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(target_os = "macos")]
     if args.first().map(String::as_str) == Some("io-policy") {
@@ -382,9 +642,10 @@ fn main() {
         Some((cmd, rest)) if cmd == "pre-push" => pre_push(rest),
         Some((cmd, rest)) if cmd == "install-pre-push" => install(rest),
         Some((cmd, rest)) if cmd == "sheetguard" => sheetguard(rest),
+        Some((cmd, rest)) if cmd == "keyguard" => keyguard_hook(rest),
         _ => {
             eprintln!(
-                "usage: aib-seathook pre-push [REMOTE [URL]] | sheetguard [--warn] [--seats a,b] | install-pre-push [--repo DIR]"
+                "usage: aib-seathook pre-push [REMOTE [URL]] | sheetguard [--warn] [--seats a,b] | keyguard [--warn] | install-pre-push [--repo DIR]"
             );
             2
         }
