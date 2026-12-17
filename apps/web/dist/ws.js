@@ -52,7 +52,7 @@
     const bld = r.headers && typeof r.headers.get === 'function' ? r.headers.get('x-aibd-build') : '';
     if (bld) {
       if (!S.__build) S.__build = bld;
-      else if (S.__build !== bld && !S.__reloading) { S.__reloading = true; try { location.reload(); } catch (_) { /* ignore */ } }
+      else if (S.__build !== bld && !S.__reloading) { S.__reloading = true; newBuild(); }
     }
     let j = {}, tx = '';
     try { tx = await r.text(); j = JSON.parse(tx); } catch (e) { j = {}; }
@@ -61,6 +61,15 @@
     if (!r.ok) { const er = new ApiError(r.status, j.code, j.message); er.reason = j.reason || ''; er.body = j; throw er; }
     j.__status = r.status;
     return j;
+  }
+  // 回應的 x-aibd-build 跟這一框第一次看到的不同 = aibd 換了版(aeb5c M1:框自己 reload 會丟草稿、跳回共同對話):
+  // 不自己 reload ⇒ 交給最外框 aib-page.js 走同一套換版(等送完 → 收草稿和停在哪一席 → 有像鑰匙的行就等真人按「現在換」→ 換);
+  // 跟 /api/v1/version 那條(onVer)先到哪個都一樣,一次換版只走一次。外框不是 r40 的頁、不在、或叫不動 ⇒ 先收這一框的草稿和停在哪一席,再自己 reload
+  function newBuild() {
+    const P = typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE : null;
+    try { if (P && typeof P.newBuild === 'function' && P.newBuild()) return; } catch (e) { /* 叫不動:自己換 */ }
+    try { if (P && P._auth && typeof P._auth.stash === 'function') P._auth.stash(); } catch (e) { /* 收不到照樣換,不卡在舊頁 */ }
+    try { location.reload(); } catch (_) { /* ignore */ }
   }
   const get = (p, opt) => call('GET', p, undefined, opt);
   const GUIDE_ACTS = new Set([
@@ -127,7 +136,7 @@
   //   配對畫面(還沒有憑證)不拿:拿了就被配對畫面用掉,配好換到的那一頁拿不到(b58db 12-18 實走 r45 換版重現);配好那一下(tick)再拿一次
   //   Ez2 主機那一框(data-part="ez2",也載 ws.js)不登記也不拿:它用同一個鍵,先載入就會把對話框的草稿拿走、收的時候也會蓋掉(aeb5c 複審 89985fc737 N)
   const DRAFTS_HERE = !(typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-part') === 'ez2');
-  const keptBack = () => { if (!DRAFTS_HERE || typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; };
+  const keptBack = () => { if (!DRAFTS_HERE || typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; const kw = AIB_PAGE.kept('ws.where'); if (typeof kw === 'string' && /^seat_[A-Za-z0-9_-]{1,80}$/.test(kw)) S.whereBack = kw; };
   if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {
     keptBack();
     // 每份草稿一行一行看(行 = 段):像密碼或鑰匙的那一行整行不留(不截一半),數有幾段沒留,交回 { v, secret } 讓 aib-page.js 在按鈕前先說(afb95 M1)
@@ -141,6 +150,8 @@
       }
       return { v: Object.keys(o).length ? o : null, secret };
     });
+    // 停在哪一席也一起留(換完回到原本那一席,不是共同對話;aeb5c M1);共同對話、樹項目照開頁的預設
+    if (DRAFTS_HERE) AIB_PAGE.keep('ws.where', () => (typeof S.mode === 'string' && /^seat_/.test(S.mode) ? S.mode : null));
     // 換到新畫面前等:送出中、標註視窗開著、附件上傳中、貼了還沒送的附件 / 長文 / 檔案(aeb5c VERIFY-r44swap;afb95 忙的判定)。這一版沒有語音輸入
     if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending || !!ANN.el || CT.att.some((a) => a && a.busy) || attCount() > 0);
   }
@@ -16144,6 +16155,7 @@
     const sqe = document.getElementById('sq'), sqF = sqe && document.activeElement === sqe ? { a: sqe.selectionStart, b: sqe.selectionEnd } : null;
     const ezf = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-ezf]') ? { a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const ae = document.activeElement, ansF = ae && ae.dataset && ae.dataset.ansfor ? { card: ae.dataset.ansfor, a: ae.selectionStart, pop: !!(ae.closest && ae.closest('.tabpop')) } : null; // pop:同一張卡在「待決」和右欄各一份 ⇒ 重畫後游標回到原本那一份
+    if (S.whereBack && S.seats.length) { if (S.mode === 'shared' && seatById(S.whereBack)) S.mode = S.whereBack; S.whereBack = ''; } // 換版 / 重新配對前停的那一席:席清單到了才放回(aeb5c M1)
     const seat = S.mode !== 'shared' && S.mode !== 'cat' ? seatById(S.mode) : null;
     if (S.mode === 'node' && !S.nt) S.mode = 'shared';
     if (S.mode === 'cat' && !S.cat) S.mode = 'shared';

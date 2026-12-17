@@ -221,6 +221,13 @@
       if (id === AUTH.ver || AUTH.swap || !/^\/r40\//.test(w.location.pathname)) return;
       AUTH.swap = true; AUTH.busyAt = 0; paintBar(); swapNow();
     },
+    // 對話框看到回應的 x-aibd-build 換了(ws.js newBuild;aeb5c M1):跟上面同一套、同一次(onVer 先到就不再走);只在 r40 的頁接,接了回 true
+    onBuild() {
+      if (AUTH.lost) return true; // 配對失效那一套會收草稿、重新配對
+      if (!/^\/r40\//.test(w.location.pathname)) return false;
+      if (!AUTH.swap) { AUTH.swap = true; AUTH.busyAt = 0; paintBar(); swapNow(); }
+      return true;
+    },
   };
   // 換到新畫面(9ad07 q_bceb9a6c):
   // - 有像密碼的草稿(或太長收不下的)⇒ 不自動換:上方一條「AIB 換好新版了」+ 有幾段不會留 +「現在換」;按了才收(不含那幾段)、重新載入。
@@ -259,6 +266,8 @@
     }, (e) => { if (b && seen() && !AUTH.lost && e && e.name === 'TypeError') T().onDown(true); throw e; }); // 只有 TypeError(網路斷)算連不上;中止、逾時(AbortError / TimeoutError)不算(afb95)
   };
   // 草稿：各框登記「要留的東西」(重新配對前收);配好回來拿一次(拿了就刪)
+  // ws.js 看到 aibd 換了版:交給最外框(同源拿得到;拿不到 = 自己這一框當最外框)。回 false = 這裡不換,呼叫的人自己收草稿再 reload
+  function newBuild() { return T().onBuild() === true; }
   function keep(name, f) { if (typeof name === 'string' && typeof f === 'function') AUTH.keep.set(name, f); }
   function busy(name, f) { if (typeof name === 'string' && typeof f === 'function') AUTH.busy.set(name, f); }
   function kept(name) {
@@ -272,5 +281,5 @@
   }
   // 開頁就把過期(30 分鐘)或壞掉的草稿刪掉,不等有人來拿(afb95 L1)
   try { const j = JSON.parse(w.sessionStorage.getItem(KEEP_KEY) || 'null'); if (j !== null && !(j && typeof j === 'object' && j.v && Date.now() - Number(j.at) < KEEP_MS)) w.sessionStorage.removeItem(KEEP_KEY); } catch (e) { try { w.sessionStorage.removeItem(KEEP_KEY); } catch (e2) { /* 讀不到 sessionStorage */ } }
-  w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, keep, kept, busy, _auth: { A, paintLost, relogin, probe, swapNow }, _t: { sample, tick, P } };
+  w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, keep, kept, busy, newBuild, _auth: { A, paintLost, relogin, probe, swapNow, stash }, _t: { sample, tick, P } };
 })(window);

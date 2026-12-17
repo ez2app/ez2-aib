@@ -79,6 +79,22 @@ k ws.js "!!S.sending || !!ANN.el || CT.att.some((a) => a && a.busy) || attCount(
 k aib-page.js "else if (AUTH.swap && AUTH.hold) {" "else if (false) {"
 # RL24 Ez2 主機那一框也登記、也拿草稿,先載入就把對話框的拿走(aeb5c 複審 89985fc737 N;relogin_ez2_frame_no_drafts)
 k ws.js "const DRAFTS_HERE = !(typeof document" "const DRAFTS_HERE = true || !(typeof document"
+# RL25 對話框看到 build 換了就自己 reload,丟草稿、跳回共同對話(aeb5c M1;r45_build_change_frame_hands_to_top)
+k ws.js "S.__reloading = true; newBuild(); }" "S.__reloading = true; try { location.reload(); } catch (_) { /* ignore */ } }"
+# RL26 交給自己這一框不交外框:外框沒收到這框的草稿,框自己換(r45_build_change_frame_hands_to_top)
+k aib-page.js "function newBuild() { return T().onBuild() === true; }" "function newBuild() { return A.onBuild() === true; }"
+# RL27 外框不在 / 不是 r40:reload 前沒收草稿(r45_build_change_solo_stashes_first)
+k ws.js "    try { if (P && P._auth && typeof P._auth.stash === 'function') P._auth.stash(); } catch (e) { /* 收不到照樣換,不卡在舊頁 */ }" ""
+# RL28 外框叫不動就丟錯、卡在舊頁(r45_build_change_threw;本來 r45_build_change_top_stuck_still_swaps 那幾步)
+k ws.js "try { if (P && typeof P.newBuild === 'function' && P.newBuild()) return; } catch (e) { /* 叫不動:自己換 */ }" "if (P && typeof P.newBuild === 'function' && P.newBuild()) return;"
+# RL29 兩框都看到換版 ⇒ 外框換兩次(一次換版只走一次;r45_build_change_frame_hands_to_top)
+k aib-page.js "      if (!AUTH.swap) { AUTH.swap = true; AUTH.busyAt = 0; paintBar(); swapNow(); }" "      AUTH.swap = true; AUTH.busyAt = 0; AUTH.hold = ''; paintBar(); swapNow();"
+# RL30 停在哪一席沒留,換完回到共同對話(relogin_ez2_frame_no_drafts)
+k ws.js "    if (DRAFTS_HERE) AIB_PAGE.keep('ws.where', () => (typeof S.mode === 'string' && /^seat_/.test(S.mode) ? S.mode : null));" ""
+# RL31 留了那一席但沒放回(r45_build_change_back_to_seat)
+k ws.js "if (S.mode === 'shared' && seatById(S.whereBack)) S.mode = S.whereBack; S.whereBack = ''; }" "S.whereBack = ''; }"
+# RL32 有像鑰匙的行還是自己換,不等真人按(r45_build_change_held_once)
+k aib-page.js "    if (AUTH.plan.secret || AUTH.plan.long) { AUTH.hold = 'held'; paintBar(); return; }" "    if (AUTH.plan.long) { AUTH.hold = 'held'; paintBar(); return; }"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-relogin-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-relogin-b58db: 全咬"

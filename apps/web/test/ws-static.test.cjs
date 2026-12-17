@@ -8998,7 +8998,7 @@ const shortcutChecks = (async () => {
         vm.runInContext(SECRETISH_SRC + ws.slice(i, j), c); const r = reg['ws.drafts'] && reg['ws.drafts'](); return { S, took, inp, reg, bz, ANN, CT, out: r && r.v, secret: r && r.secret }; };
       const a = run('tok'), b = run(null), ez = run('tok', 'ez2');
       // Ez2 主機那一框不登記、不拿(aeb5c 複審 89985fc737 N:同一個鍵,先載入會拿走對話框的草稿);忙的照登記
-      ok(ez.took.length === 0 && !('ws.drafts' in ez.reg) && typeof ez.bz['ws.sending'] === 'function' && a.took.join() === 'ws.drafts' && 'ws.drafts' in a.reg, 'reason: relogin_ez2_frame_no_drafts ' + JSON.stringify([ez.took, Object.keys(ez.reg)]));
+      ok(ez.took.length === 0 && !('ws.drafts' in ez.reg) && !('ws.where' in ez.reg) && typeof ez.bz['ws.sending'] === 'function' && a.took.join() === 'ws.drafts,ws.where' && 'ws.drafts' in a.reg && a.reg['ws.where']() === 'seat_a', 'reason: relogin_ez2_frame_no_drafts ' + JSON.stringify([ez.took, Object.keys(ez.reg)]));
       ok(i > 0 && a.S.drafts.shared === '回來的' && a.S.drafts.node === '已有' && !('seat_b' in a.S.drafts) && a.out && a.out.seat_a === '還沒送的字' && a.out.shared === '回來的' && a.out.node === '已有' && a.secret === 0
         && b.took.length === 0 && b.S.drafts.shared === '' && ws.includes("        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿\n        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n"), 'reason: relogin_ws_drafts ' + JSON.stringify([a.S.drafts, a.out, b.took]));
       // 像密碼或鑰匙的那一行整行不留(不截一半),數段數;都像密碼的那格整格不留;一般的字(含短路徑)照留(afb95 M1,兩個方向)
@@ -9011,6 +9011,52 @@ const shortcutChecks = (async () => {
       const f = a.bz['ws.sending'], st = [f()]; a.S.sending = true; st.push(f()); a.S.sending = false; a.ANN.el = {}; st.push(f()); a.ANN.el = null;
       a.CT.att.push({ busy: true }); st.push(f()); a.CT.att[0].busy = false; st.push(f()); a.CT.att.length = 0; a.CT.txt.push({}); st.push(f()); a.CT.txt.length = 0; st.push(f());
       ok(st.join() === 'false,true,true,true,true,true,false', 'reason: swap_ws_busy_kinds ' + st.join()); }
+    // aeb5c M1(9ad07 q_910591ce):回應的 x-aibd-build 換了,r40 的對話框不自己 reload(會丟草稿、跳回共同對話)⇒ 交給最外框走同一套換版;
+    // 一次換版只換一次;外框不是 r40 / 叫不動 ⇒ 先收這一框的草稿和停在哪一席再自己 reload;換完回到原本那一席。走真的路:ws.js 的 call() 收到換掉的 build 標頭
+    lateChecks.push((async () => {
+      const c0 = ws.indexOf('  class ApiError extends Error {'), c1 = ws.indexOf('  const get = (p, opt) =>');
+      const mkDoc = () => { const body = { kids: [], appendChild(x) { this.kids.push(x); return x; } }; const mk = (tag) => ({ tag, style: {}, attrs: {}, kids: [], hidden: false, textContent: '', on: {}, setAttribute(k, v) { this.attrs[k] = v; }, append(...a) { this.kids.push(...a); }, appendChild(x) { this.kids.push(x); return x; }, addEventListener(t, f) { this.on[t] = f; }, focus() {} }); return { body, documentElement: { lang: 'zh-TW' }, createElement: mk }; };
+      let build = 'b1', ver = { version: '0.45.0', local_label: 'r45a' };
+      const mkWin = (path, top, withWs) => {
+        const store = new Map(), reloads = [];
+        const win = { crypto: require('crypto').webcrypto, document: mkDoc(), reloads, frames: [], URL, setTimeout, console,
+          location: { href: 'http://aib.test' + path, origin: 'http://aib.test', pathname: path, hash: '', replace: (u) => reloads.push('replace:' + u), reload: () => reloads.push('reload') },
+          sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+          fetch: (u) => { const j = new URL(String(u), 'http://aib.test').pathname === '/api/v1/version' ? ver : {}; const r = { status: 200, ok: true, headers: { get: (k) => (k === 'x-aibd-build' ? build : null) }, text: () => Promise.resolve(JSON.stringify(j)), json: () => Promise.resolve(j) }; r.clone = () => ({ json: () => Promise.resolve(j) }); return Promise.resolve(r); } };
+        win.window = win; win.top = top || win; win.store = store; vm.createContext(win); vm.runInContext(read('apps/web/dist/aib-page.js'), win);
+        if (withWs) vm.runInContext('const LOOK = false, TAB = "t1", S = { mode: "seat_a" }, token = () => "tok", dryNote = () => {};\n' + ws.slice(c0, c1) + '\nthis.wsCall = call;', win);
+        return win;
+      };
+      const settle = async () => { for (let k = 0; k < 8; k++) await new Promise((r) => setImmediate(r)); };
+      const two = async (k) => { build = 'b1'; await k.wsCall('GET', '/api/v1/seats'); build = 'b2'; await k.wsCall('GET', '/api/v1/seats'); await k.wsCall('GET', '/api/v1/now'); await settle(); };
+      // 1) r40:外框換一次、草稿和那一席收在外框;對話框不自己 reload
+      const top = mkWin('/r40/shell.html'), kid = mkWin('/r40/chat.html', top, true), ez = mkWin('/r40/ez2.html', top, true); top.frames = [kid, ez];
+      kid.AIB_PAGE.keep('ws.drafts', () => ({ v: { seat_a: '寫到一半' }, secret: 0 })); kid.AIB_PAGE.keep('ws.where', () => 'seat_a');
+      await two(kid); await two(ez);
+      const kd = top.AIB_PAGE.kept('ws.drafts'), kw = top.AIB_PAGE.kept('ws.where');
+      ok(c0 > 0 && c1 > c0 && kid.reloads.length === 0 && ez.reloads.length === 0 && top.reloads.join() === 'reload' && kd && kd.seat_a === '寫到一半' && kw === 'seat_a', 'reason: r45_build_change_frame_hands_to_top ' + JSON.stringify([kid.reloads, ez.reloads, top.reloads, kd, kw]));
+      // 2) 有像鑰匙的行:外框停住等真人按;之後版本那條(onVer)也到了 ⇒ 還是同一次,按了才換一次
+      const t2 = mkWin('/r40/shell.html'), k2 = mkWin('/r40/chat.html', t2, true); t2.frames = [k2];
+      k2.AIB_PAGE.keep('ws.drafts', () => ({ v: { seat_a: '留得住' }, secret: 1 }));
+      ver = { version: '0.45.0', local_label: 'r45a' }; t2.fetch('/api/v1/version', { headers: { Authorization: 'Bearer tok' } }); await settle();
+      await two(k2); ver = { version: '0.45.0', local_label: 'r45b' }; t2.fetch('/api/v1/version', { headers: { Authorization: 'Bearer tok' } }); await settle();
+      const bar = t2.document.body.kids.find((x) => x.className === 'aibdown'), go = bar && bar.kids.find((x) => x.className === 'aibdown-go'), held = k2.reloads.length === 0 && t2.reloads.length === 0 && !!go;
+      if (go) go.on.click(); const k2d = t2.AIB_PAGE.kept('ws.drafts');
+      ok(held && t2.reloads.join() === 'reload' && k2.reloads.length === 0 && k2d && k2d.seat_a === '留得住', 'reason: r45_build_change_held_once ' + JSON.stringify([held, t2.reloads, k2.reloads, k2d]));
+      // 3) 不在 r40(單獨開 ws.js 那頁):照舊 reload,但先收這一框的草稿和那一席
+      const solo = mkWin('/', null, true); solo.AIB_PAGE.keep('ws.drafts', () => ({ v: { shared: '單頁的' }, secret: 0 })); solo.AIB_PAGE.keep('ws.where', () => 'seat_b');
+      await two(solo); const sd = solo.AIB_PAGE.kept('ws.drafts'), sw = solo.AIB_PAGE.kept('ws.where');
+      ok(solo.reloads.join() === 'reload' && sd && sd.shared === '單頁的' && sw === 'seat_b', 'reason: r45_build_change_solo_stashes_first ' + JSON.stringify([solo.reloads, sd, sw]));
+      // 4) 外框叫不動(newBuild 丟錯):不卡在舊頁,收這一框的再自己 reload;沒有 aib-page.js 也照舊 reload
+      const stuck = mkWin('/r40/chat.html', null, true), took = []; stuck.AIB_PAGE.newBuild = () => { throw new Error('x'); }; stuck.AIB_PAGE._auth.stash = () => took.push('stash');
+      await two(stuck); const bare = mkWin('/r40/chat.html', null, true); bare.AIB_PAGE = undefined; await two(bare);
+      ok(stuck.reloads.join() === 'reload' && took.join() === 'stash' && bare.reloads.join() === 'reload', 'reason: r45_build_change_top_stuck_still_swaps ' + JSON.stringify([stuck.reloads, took, bare.reloads]));
+    })().catch((e) => { if (e && e.code === 'ERR_ASSERTION') throw e; ok(false, 'reason: r45_build_change_threw ' + (e && e.stack)); }));
+    // 換完回到原本那一席:席清單到了才放回;那一席不在了 ⇒ 共同對話;已經自己換到別的窗 ⇒ 不搶
+    { const i = ws.indexOf('    if (S.whereBack && S.seats.length)'), j = ws.indexOf('\n', i), line = ws.slice(i, j);
+      const run = (S, ids) => { vm.runInContext(line, vm.createContext({ S, seatById: (id) => (ids.includes(id) ? { seat_id: id } : null) })); return S; };
+      const early = run({ mode: 'shared', whereBack: 'seat_a', seats: [] }, []), back = run({ mode: 'shared', whereBack: 'seat_a', seats: [1] }, ['seat_a']), gone = run({ mode: 'shared', whereBack: 'seat_x', seats: [1] }, ['seat_a']), moved = run({ mode: 'seat_c', whereBack: 'seat_a', seats: [1] }, ['seat_a', 'seat_c']);
+      ok(i > 0 && early.mode === 'shared' && early.whereBack === 'seat_a' && back.mode === 'seat_a' && !back.whereBack && gone.mode === 'shared' && !gone.whereBack && moved.mode === 'seat_c' && ws.includes("    if (S.whereBack && S.seats.length) { if (S.mode === 'shared' && seatById(S.whereBack)) S.mode = S.whereBack; S.whereBack = ''; } // 換版 / 重新配對前停的那一席:席清單到了才放回(aeb5c M1)\n    const seat = S.mode !== 'shared'"), 'reason: r45_build_change_back_to_seat ' + JSON.stringify([early, back, gone, moved])); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
