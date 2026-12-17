@@ -725,7 +725,10 @@ pub fn brain_folder(root: &Path, route_key: &str) -> Result<String, &'static str
 }
 
 pub fn index_candidates(root: &Path) -> Option<Vec<Candidate>> {
-    let b = std::fs::read(root.join(".ez2").join("index").join("folder-id-index.json")).ok()?;
+    // afb95 r42bc N2: read as the library card reads it (not through a link, size bounded)
+    let b = crate::brain_lib::read_plain(
+        &root.join(".ez2").join("index").join("folder-id-index.json"),
+    )?;
     let v: Value = serde_json::from_slice(&b).ok()?;
     let mut out = index_brains(&v)?;
     out.truncate(LIST_MAX);

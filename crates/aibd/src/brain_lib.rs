@@ -365,7 +365,7 @@ pub fn index_at(root: &Path) -> Option<(usize, Option<String>, u64)> {
 
 /// A plain file's bytes (not a link, at most [`INDEX_MAX`]), every piece below `.ez2` checked
 /// not to be a link first.
-fn read_plain(p: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_plain(p: &Path) -> Option<Vec<u8>> {
     use std::io::Read;
     for a in [p.parent()?.parent()?, p.parent()?, p] {
         if std::fs::symlink_metadata(a).ok()?.file_type().is_symlink() {
@@ -1504,6 +1504,16 @@ mod tests {
             index_at(&home.join("a/b")),
             None,
             "reason: index_through_link"
+        );
+        // afb95 r42bc N2: the brain list reads it the same way (not through the link)
+        assert!(
+            crate::registry::index_candidates(&home.join("x/Vault")).is_some(),
+            "reason: plain_index_unread"
+        );
+        assert_eq!(
+            crate::registry::index_candidates(&home.join("a/b")),
+            None,
+            "reason: list_index_through_link"
         );
     }
 
