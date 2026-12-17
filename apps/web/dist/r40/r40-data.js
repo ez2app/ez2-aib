@@ -150,6 +150,8 @@
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
   // 還在的席(18992 12-16:看 ended_at,不看 state;秒退的那段是 stop_unconfirmed + ended_at)
   const liveOf = (L) => new Set((Array.isArray(L) ? L : []).filter((x) => x && x.ended_at == null && ['running', 'pending', 'stop_unconfirmed'].includes(x.state)).map((x) => x.seat_id));
+  // aeb5c N4:這一席最新那一段(sessions 新到舊,第一筆)= 結束了 'ed' / 還在 '' / 沒有它的段 undefined
+  const stopOf = (L, sid) => { const x = sid && (Array.isArray(L) ? L : []).find((y) => y && y.seat_id === sid); return x ? (x.ended_at == null ? '' : 'ed') : undefined; };
   function people(pb, sb, ssb, bd, TE) {
     const seats = (sb && sb.seats) || [];
     const live = liveOf(ssb && ssb.sessions);
@@ -548,11 +550,21 @@
     window.R40_SESS = (L) => {
       const live = liveOf(L); let ch = false;
       for (const p of api.D.people || []) for (const x of p.s || []) { const on = !x.old && live.has(FULL[x.id]); if (x.on !== on) { x.on = on; ch = true; } }
+      // aeb5c N4:左欄開著的那幾位,最新那一段結束了(ended_at)寫「已停止」、又在跑了拿掉;sessions 裡沒有它的不動(剛開、還沒讀到)
+      for (const o of S.open) { const k = stopOf(L, FULL[o.code]); if (k !== undefined && o.stop !== k && (k === 'ed' || o.stop === 'ed')) { o.stop = k || undefined; ch = true; } }
       if (ch) draw();
+    };
+    // aeb5c N4(9ad07 12-17:新停一席左欄 18 秒沒變、要重整才看到):r40-seat.js 按了「關閉」就叫這支,左欄那一位馬上寫「停止中…」(shell sst S16n)
+    //   how = 'ing'(送出中)/ 'ed'(AIB 回那一段結束了)/ ''(沒關成,照原樣)
+    window.R40_STOP = (sid, how) => {
+      const c = code(sid); let ch = false;
+      for (const o of S.open) if (o.code === c && o.stop !== (how || undefined)) { o.stop = how || undefined; ch = true; }
+      if (ch) { if (typeof sdTick === 'function') sdTick(); draw(); }
     };
     window.R40_LIVE = (sid, uid, brand, model) => {
       const c = code(sid); if (!c) return; FULL[c] = sid;
-      if (S.open.some((o) => o.code === c && o.st !== 'bad')) return;
+      const was = S.open.find((o) => o.code === c && o.st !== 'bad');
+      if (was) { if (was.stop) { was.stop = undefined; draw(); } return; } // 剛停的那位再啟動:左欄拿掉「已停止」(aeb5c N4)
       const a = api.D.people.find((p) => p.u === String(uid)) || { u: String(uid || c), n: c, b: '', r: '' };
       for (const x of a.s || []) if (x.id === c) x.on = true; // AI 頁那位的卡跟著寫在跑
       S.open.push({ k: a.u + '-live-' + c, n: (SD.nm && SD.nm['a:' + c]) || a.n, n0: a.n, pj: api.pjOf(sid), seat: seatName(a, c), code: c, brand, mid: model, ctx: 0, model: liveModel(brand, model), brain: a.b, role: a.r, st: 'ok' });

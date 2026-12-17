@@ -609,6 +609,9 @@
     '工具的細節後面沒有存，回覆照常': ['Tool details after this point were not saved; replies were', 'これ以降のツールの詳細は保存されていません。返信は保存されています', '이후 도구 세부 정보는 저장되지 않았습니다. 답장은 그대로 저장됩니다'],
     '存滿了，後面的回覆也沒有存；再啟動這一席就會繼續存': ['Storage is full and later replies were not saved either; restart this seat to keep saving', '保存がいっぱいで、以降の返信も保存されていません。この席を再起動すると保存を再開します', '저장 공간이 가득 차 이후 답장도 저장되지 않았습니다. 이 자리를 다시 시작하면 계속 저장됩니다'],
     '輸出太多,後面沒有存': ['Too much output; the rest was not saved', '出力が多すぎて、残りは保存されていません', '출력이 너무 많아 나머지는 저장되지 않았습니다'],
+    // 左欄那一位剛按了關閉:停止中… / 已停止(shell sst S16n、r40-data R40_STOP;aeb5c N4;b58db 12-17 r45)
+    '停止中…': ['Stopping…', '停止しています…', '중지하는 중…'],
+    '已停止': ['Stopped', '停止しました', '중지됨'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [

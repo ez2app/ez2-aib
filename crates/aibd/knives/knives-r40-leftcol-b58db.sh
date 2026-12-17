@@ -33,6 +33,18 @@ k r40/r40-stop.js "[...new Set(o.quiet.filter(" "[...(o.quiet.filter("
 k r40/r40-stop.js "note[id] = { kind: 'arch', say: '已封存' }; }" "note[id] = { kind: 'up', say: '已封存' }; }"
 # LC12 「已封存」那一行沒有四語(r45_archive_not_opened)
 k r40/r40-i18n.js "    ['已封存:{x}(在 AI 頁找得回來)', [" "    ['已封存 :{x}(在 AI 頁找得回來)', ["
+# LC13 按了「關閉」左欄沒有馬上寫「停止中…」(aeb5c N4;r45_stop_left_seat)
+k r40/r40-seat.js "    mark('ing');" "    void 0;"
+# LC14 AIB 回那一段結束了也不寫「已停止」(r45_stop_left_seat)
+k r40/r40-seat.js "{ mark('ed'); try" "{ mark('ing'); try"
+# LC15 沒關成還留著「停止中…」(r45_stop_left_seat)
+k r40/r40-seat.js "      mark('');" "      void 0;"
+# LC16 讀到 sessions 最新那一段結束了,左欄不寫「已停止」(r45_stop_left_data)
+k r40/r40-data.js "(k === 'ed' || o.stop === 'ed')" "(o.stop === 'ed')"
+# LC17 再啟動以後左欄還寫「已停止」(r45_stop_left_data)
+k r40/r40-data.js "if (was.stop) { was.stop = undefined; draw(); }" "if (was.stop) { draw(); }"
+# LC18 「停止中…」沒有四語(r45_stop_left_lang)
+k r40/r40-i18n.js "'停止中…': ['Stopping…'," "'停止中…': ['Stopping',"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-leftcol-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-leftcol-b58db: 全咬"

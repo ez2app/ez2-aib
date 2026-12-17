@@ -54,14 +54,21 @@
     const s = ask.s, n = ask.n, c = ask.c;
     if (!s || !window.r40owner) return back();
     busy = true; back();
+    // aeb5c N4:按了「關閉」左欄那一位馬上寫「停止中…」(AIB 停一席要等它收尾,最多好幾秒),不要讓人以為按了沒用
+    const mark = (how) => { if (kind !== 'close') return; try { if (typeof window.R40_STOP === 'function') window.R40_STOP(c, how); } catch (e) { /* 左欄下次讀到 */ } };
+    mark('ing');
+    let rec = null;
     const id = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
     try {
       if (kind === 'open') await window.r40owner.act('seat_restart', { seat_id: s.seat, idem_key: id() }, '開啟 ' + n);
-      else await window.r40owner.act('session_stop', { session_id: s.session }, '關閉 ' + n);
+      else rec = await window.r40owner.act('session_stop', { session_id: s.session }, '關閉 ' + n);
+      // AIB 回的是停好的那一段:結束了(ended_at)左欄寫「已停止」,停著的 AI 那張卡讀一次(只在按了之後讀,R2 / R13)
+      if (kind === 'close' && rec && rec.ended_at) { mark('ed'); try { if (window.r40stop) window.r40stop.load(); } catch (e) { /* 下次讀到 */ } }
       note = { code: c, text: kind === 'open' ? '已送出開啟,等它跑起來…' : '已送出關閉,等它停下…', bad: false, until: Date.now() + 20000 };
     } catch (e) {
       const why = window.r40owner.said(e) || (e && e.body && e.body.message) || (e && e.code) || '沒有回應';
       note = { code: c, text: (kind === 'open' ? '沒開成:' : '沒關成:') + why, bad: true, until: Date.now() + 60000 };
+      mark('');
     }
     busy = false;
     if (code() === c) back();
