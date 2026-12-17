@@ -899,6 +899,14 @@ k widgets/r40-slots.js "if (HOS.p || (HOS.map && HOS.keys === k)) return" "if (H
 k r40-extra.css ".rm .rms{padding-top:9px;padding-right:9px;margin-top:-7px;margin-right:-7px}" ".rm .rms{padding-top:2px;padding-right:2px;margin-top:0;margin-right:0}"
 # RS456 另一個方向:多留了空間卻沒抵掉,整排往下 / 往左跑(r44_slot_bang_not_clipped)
 k r40-extra.css ".rm .rms{padding-top:9px;padding-right:9px;margin-top:-7px;margin-right:-7px}" ".rm .rms{padding-top:9px;padding-right:9px;margin-top:0;margin-right:0}"
+# RS457 淺色主題膠囊底又沿用深色那份(r44_light_accent_contrast)
+k r40-extra.css ":root[data-theme=light]{--gold-cap:#fbf3dc;" ":root[data-theme=light]{--x-cap:#fbf3dc;"
+# RS458 淺色藍膠囊上的字太淡(對比不到 4.5;r44_light_accent_contrast)
+k r40-extra.css ";--gold-soft:#17497f;" ";--gold-soft:#9ac1e8;"
+# RS459 選中分頁的數字圓章淺色下深底深字(r44_light_accent_contrast)
+k r40-extra.css ":root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}" ""
+# RS460 佈景又畫一排按了沒用的「字的大小」(r40_look_body)
+k r40-look.js $'${seg(ACC, L.accent, \'data-r40acc\')}`;' $'${seg(ACC, L.accent, \'data-r40acc\')}<h4>字的大小</h4>`;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

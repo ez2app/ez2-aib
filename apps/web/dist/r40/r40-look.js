@@ -13,7 +13,6 @@
   'use strict';
   const KEY = 'aib.r40.look';
   const ACC = [['gold', '金(預設)'], ['blue', '藍'], ['green', '綠']];
-  const FSZ = [['s', '小'], ['m', '中'], ['l', '大']]; // 字的大小:畫照 r40b,點了說還沒接上
   const ok = (L, v, d) => (L.some(([k]) => k === v) ? v : d);
   function read() {
     let o = {};
@@ -25,10 +24,9 @@
     if (L.accent === 'gold') delete h.dataset.accent; else h.dataset.accent = L.accent;
   }
   const seg = (L, cur, at) => `<div class="seg">${L.map(([k, n]) => `<button type="button" class="${k === cur ? 'on' : ''}" aria-pressed="${k === cur}" ${at.includes('=') ? at : `${at}="${k}"`}>${n}</button>`).join('')}</div>`;
-  const todo = (k) => (window.r40data && typeof window.r40data.todo === 'function' ? window.r40data.todo(k) : '—');
   function body() {
     const D = !!document.documentElement.dataset.theme, L = read();
-    return `<p class="demo">「畫面顏色」從設定頁搬過來,設定頁不再重複</p><h4>畫面顏色</h4><div class="seg"><button type="button" class="${D ? '' : 'on'}" data-theme-to="" aria-pressed="${!D}">深色</button><button type="button" class="${D ? 'on' : ''}" data-theme-to="light" aria-pressed="${D}">淺色</button></div><h4>重點色</h4>${seg(ACC, L.accent, 'data-r40acc')}<p class="demo">${todo('theme.size')} 字的大小:這個功能還沒接上</p><h4>字的大小</h4>${seg(FSZ, 'm', 'data-todo="theme.size"')}`;
+    return `<p class="demo">「畫面顏色」從設定頁搬過來,設定頁不再重複</p><h4>畫面顏色</h4><div class="seg"><button type="button" class="${D ? '' : 'on'}" data-theme-to="" aria-pressed="${!D}">深色</button><button type="button" class="${D ? 'on' : ''}" data-theme-to="light" aria-pressed="${D}">淺色</button></div><h4>重點色</h4>${seg(ACC, L.accent, 'data-r40acc')}`; // 9ad07 12-17 r44(Andy「字的大小：這個功能還沒接上」那行):字的大小沒接上就拿掉，不畫一排按了沒用的鈕;要接得先把 r40 寫死的 px 換成變數(R40_TODO theme.size)
   }
   // 只重畫佈景這一塊
   // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫

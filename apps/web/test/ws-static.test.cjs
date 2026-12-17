@@ -15263,7 +15263,7 @@ lateChecks.push((async () => {
   vm.createContext(box); vm.runInContext(lk, box);
   const K = box.window.r40look, h = K.body();
   ok(root.dataset.accent === 'blue' && !('fsz' in root.dataset) && h.includes('aria-pressed="true" data-r40acc="blue">藍</button>') && h.includes('aria-pressed="false" data-r40acc="gold">金(預設)</button>') && h.includes('data-theme-to="light"')
-    && h.includes('<span data-todo="theme.size">—</span> 字的大小:這個功能還沒接上') && h.includes('class="on" aria-pressed="true" data-todo="theme.size">中</button>') && !/data-r40fs|示範/.test(h), 'reason: r40_look_body ' + h);
+    && !h.includes('字的大小') && !h.includes('theme.size') && !/data-r40fs|示範/.test(h), 'reason: r40_look_body ' + h);
   K._apply({ accent: 'gold' }); LS['aib.r40.look'] = '{"accent":"<x>"}';
   ok(!('accent' in root.dataset) && K._read().accent === 'gold', 'reason: r40_look_apply');
   ok(ON.includes('storage') && ON.includes('click:cap') && cd.includes("lk.src = 'r40-look.js';"), 'reason: r40_look_frame_follows');
@@ -15271,8 +15271,20 @@ lateChecks.push((async () => {
   const accOk = (k) => { const r = (xc.match(new RegExp(':root\\[data-accent=' + k + '\\]\\{([^}]*)\\}')) || [])[1] || ''; return ['--gold:', '--goldbg:', '--ink:', '--gold-ink:'].concat(GV).every((v) => r.includes(v)); }; // 39ac5 的金色那一組藍 / 綠都要配到(外框 / 對話框 :root 定義的 --gold-* / --goldN 全部;淺色深字 --gold-tx 只在淺色)
   const lightTx = (k) => /--gold-tx:#[0-9a-f]{6}/.test((xc.match(new RegExp(':root\\[data-theme=light\\]\\[data-accent=' + k + '\\]\\{([^}]*)\\}')) || [])[1] || '');
   const wc = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.css'), 'utf8');
-  ok(accOk('blue') && accOk('green') && !/:root\[data-theme=light\]\[data-accent=[a-z]+\]\{[^}]*--gold2:/.test(xc) && !/#c9982f(?!\))|#f0d68c(?!\))/.test(wc), 'reason: r40_look_accent_set');
+  ok(accOk('blue') && accOk('green') && !/#c9982f(?!\))|#f0d68c(?!\))/.test(wc), 'reason: r40_look_accent_set');
   ok(xc.includes(':root[data-accent=blue]{--gold:#4da6ff;') && xc.includes(':root[data-accent=green]{--gold:#58c78b;') && GV.length >= 12 && GV.includes('--gold-cap:') && lightTx('blue') && lightTx('green') && !/r40acc-tx/.test(xc) && !/zoom\s*:/.test(xc), 'reason: r40_look_css');
+  // r44(Andy 12-17 20:0x「很多底色沒做好」):三種重點色 × 深淺兩主題,膠囊底 / 滑過 / 選中 / 名牌上的字對比都 ≥ 4.5:1;淺色下 cap / hov / deep / line 都有自己的值(不再沿用深色)
+  { const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
+    const vars = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
+    const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const base = Object.assign({}, vars(sc, ':root'), vars(cc, ':root')), lightBase = Object.assign({}, base, vars(sc, ':root[data-theme=light]'));
+    const set = (theme, acc) => Object.assign({}, theme === 'light' ? lightBase : base, acc === 'gold' ? {} : vars(xc, ':root[data-accent=' + acc + ']'), theme === 'light' ? vars(xc, ':root[data-theme=light]') : {}, theme === 'light' && acc !== 'gold' ? vars(xc, ':root[data-theme=light][data-accent=' + acc + ']') : {});
+    const PAIRS = [['gold-cap', 'gold-soft'], ['gold-cap', 'gold-pale'], ['gold-hov', 'gold2'], ['gold-hov', 'gold-pale'], ['gold-hi', 'gold-deep'], ['gold-lo', 'gold-deep'], ['gold', 'gold-deep']];
+    const bad = [], miss = [];
+    for (const th of ['dark', 'light']) for (const acc of ['gold', 'blue', 'green']) { const V = set(th, acc); for (const [b, fg] of PAIRS) { if (!V[b] || !V[fg]) { miss.push(th + '/' + acc + ':' + b + '/' + fg); continue; } const r = cr(V[b], V[fg]); if (r < 4.5) bad.push(th + '/' + acc + ':' + b + '↔' + fg + '=' + r.toFixed(2)); }
+      if (th === 'light') { const D = set('dark', acc); for (const k of ['gold-cap', 'gold-hov', 'gold-deep', 'gold-line']) if (V[k] === D[k]) bad.push('light/' + acc + ' ' + k + ' 跟深色一樣'); if (lum(V['gold-cap']) < 0.6) bad.push('light/' + acc + ' 膠囊底太深'); } }
+    ok(!bad.length && !miss.length && /:root\[data-theme=light\] \.head \.tab\[aria-selected=true\] i\{color:var\(--gold-cap\)\}/.test(xc), 'reason: r44_light_accent_contrast ' + JSON.stringify([bad, miss])); }
   ok(rd.includes("lk.src = 'r40-look.js';") && rd.includes('if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;') && rd.includes("'theme.size': { why: 'not_wired'") && !/\bdraw\(|render\(|style=|sessionStorage/.test(lk), 'reason: r40_look_not_hooked');
 }
 // r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的
