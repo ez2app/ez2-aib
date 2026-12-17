@@ -16303,6 +16303,8 @@ lateChecks.push((async () => {
   { const D = a.X._done, m = 'X';
     ok(D({ live: true, restart: false, at: 'now' }, m) === '已換好:X · 當場換,沒有重新啟動' && D({ live: true, restart: false, at: 'next_turn' }, m) === '已換成 X · 這一輪做完就用新的'
       && D({ live: false, restart: true, session_id: 's' }, m) === '已換好:X · 重新啟動過,對話接回來了' && D({}, m) === '已換好:X' && D(null, m) === '已換好:X', 'reason: r45_p3_note_follows_route');
+    // afb95 L3:沒見過的回應形狀(值不是 true、只有 at、多了欄位)只寫「已換好」,不猜是哪條路
+    ok([{ live: 'true' }, { restart: 1 }, { at: 'next_turn' }, { live: 1, at: 'now' }, { restart: 'true', live: false }, { code: 'x' }, 'ok', 7].every((r) => D(r, m) === '已換好:X'), 'reason: r45_p3_unknown_shape_plain');
     const P = mk('claude'); P.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; P.win.r40owner.act = async (ty, b) => { if (ty === 'seat_skills') return { skills: null, why: 'not_said' }; P.acts.push([ty, b]); return { live: false, restart: true }; };
     await P.X.ask('+k1', 'claude:haiku'); const pAsk = P.box.innerHTML; const t0 = Date.now(); P.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
     // w-24 那一種(假供應者:這一段沒說過模型清單 ⇒ aibd 走重新啟動):確認窗就寫重新啟動,結果也寫重新啟動過

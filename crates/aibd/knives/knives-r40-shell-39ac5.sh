@@ -1203,6 +1203,8 @@ k r40-model.js 'return L.some((x) => x && (x.value === m || x.resolvedModel === 
 k r40-model.js 'if (ask0 !== a0) return; a0.live = ok;' 'a0.live = ok;'
 # RS609 讀不到這一席的清單也當成能當場換(r45_p3_live_from_seat_list)
 k r40-model.js 'resolvedModel === m)); } catch (e) { return false; }' 'resolvedModel === m)); } catch (e) { return true; }'
+# RS610 沒見過的回應形狀(restart 不是 true)也猜成重新啟動過(afb95 L3;r45_p3_unknown_shape_plain)
+k r40-model.js 'const doneText = (r, m) => (r && r.restart === true ?' 'const doneText = (r, m) => (r && r.restart ?'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
