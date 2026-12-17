@@ -11,6 +11,8 @@
   const btns = () => { try { return typeof spBtns === 'function' ? spBtns() : []; } catch (e) { return []; } }; // eslint-disable-line no-undef
   const isStop = (b) => b.matches('[data-stop]') && !b.closest('.srcol');
   const isGo = (b) => b.matches('[data-restart]');
+  const isMsw = (b) => b.matches('[data-msw]'); // ws.js 標頭的「換模型」
+  const isDev = (b) => b.matches('[data-sendback],[data-rcpask]'); // 交回本機原倉(新分支)、跑收據:開發用
   // 這一席現在的樣子:讀對話框標頭的鈕(面板也是讀這些)
   function seatState() {
     const B = btns(), st = B.find(isStop), go = B.find(isGo);
@@ -25,10 +27,14 @@
     const box = $o(), spa = box && box.querySelector('.box.sp .spa');
     if (!spa || spa.querySelector('[data-r40pw]')) return;
     const B = btns(), s = seatState();
-    for (const b of spa.querySelectorAll('[data-spa]')) { const x = B[+b.dataset.spa]; if (x && (isStop(x) || isGo(x))) b.remove(); }
-    spa.insertAdjacentHTML('beforeend',
-      `<button class="s" type="button" data-r40pw="open" ${s.run || !s.canGo || busy ? 'disabled' : ''}>開啟本席</button>`
-      + `<button class="s red" type="button" data-r40pw="close" ${!s.run || !s.canStop || busy ? 'disabled' : ''}>關閉本席</button>`);
+    // Andy 12-17「按鈕太複雜了，把不必要的收掉」:換模型拿掉(上面「AI 模型」那格就能換);開發用的兩顆(交回本機原倉、跑收據)收進「更多」;
+    //   開啟 / 關閉只出現在用得到的那一顆(不再一顆亮一顆灰)
+    const more = [];
+    for (const b of spa.querySelectorAll('[data-spa]')) { const x = B[+b.dataset.spa]; if (!x) continue; if (isStop(x) || isGo(x) || isMsw(x)) b.remove(); else if (isDev(x)) { more.push(b); b.remove(); } }
+    spa.insertAdjacentHTML('beforeend', s.run
+      ? `<button class="s red" type="button" data-r40pw="close" ${!s.canStop || busy ? 'disabled' : ''}>關閉本席</button>`
+      : `<button class="s" type="button" data-r40pw="open" ${!s.canGo || busy ? 'disabled' : ''}>開啟本席</button>`);
+    if (more.length) { spa.insertAdjacentHTML('beforeend', '<details class="spmore" data-r40more><summary class="s">更多</summary><div class="spa"></div></details>'); const m = spa.querySelector('[data-r40more] .spa'); for (const b of more) m.append(b); }
     if (note && note.code === code() && Date.now() < note.until) spa.insertAdjacentHTML('afterend', `<p class="${note.bad ? 'bad' : 'dim'} sm" data-r40pwnote role="status">${esc(note.text)}</p>`);
   }
   const back = () => { try { if (typeof panel === 'function') panel(); } catch (e) {} inject(); }; // eslint-disable-line no-undef

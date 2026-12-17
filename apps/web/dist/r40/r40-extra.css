@@ -314,3 +314,6 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 @keyframes tkRing{from{transform:scale(.4);opacity:.9}to{transform:scale(1.8);opacity:0}}
 @keyframes tkBreath{50%{box-shadow:0 0 16px 4px var(--tc)}}
 @media (prefers-reduced-motion:reduce){.tkc .tl2,.tkc .ta,.tkc .tl3,.tkc .tpk,.tkc .tnow,.tkc .tpk::after{animation:none!important}}
+
+/* 席位設定窗「更多」(b58db 12-17,Andy「按鈕太複雜了」):開發用的鈕收在這裡 */
+.box.sp .spmore{display:contents}.box.sp .spmore>summary{list-style:none;cursor:pointer}.box.sp .spmore>summary::-webkit-details-marker{display:none}.box.sp .spmore>summary::after{content:' ▸'}.box.sp .spmore[open]>summary::after{content:' ▾'}.box.sp .spmore>.spa{flex-basis:100%;margin-top:0}
