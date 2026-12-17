@@ -10099,6 +10099,8 @@ mod tests {
         let (_, go) = m.step(&held, &can, 100 + MOVE_COUNTDOWN_S);
         assert_eq!(go, ["s1", "s2"], "reason: not_all_moved_in_one_look");
         assert!(!go.contains(&"s3".to_owned()), "reason: stop_not_held");
+        // s1 and s2 moved: no longer on a full account, so only s3 may still move
+        let can = vec!["s3".to_owned()];
         // the book changes for other reasons: no countdown comes back for s3
         let (shown, go) = m.step(&held, &can, 500);
         assert!(shown.is_empty() && go.is_empty(), "reason: stop_retried");
