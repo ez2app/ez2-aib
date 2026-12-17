@@ -383,7 +383,7 @@ k shell.js $'</p>${window.r40stop?window.r40stop.big():\'\'}<button class="big" 
 # RS196 停著名單讀到了,空頁不重畫、卡一直出不來(r40_stop_empty)
 k r40-stop.js $'else if (document.querySelector(\'#app .empty\') && typeof draw === \'function\') draw();' $'else if (false && typeof draw === \'function\') draw();'
 # RS197 名單沒變也整頁重畫(R15;r40_stop_empty)
-k r40-stop.js 'if (k !== drawn) {' 'if (k === k) {'
+k r40-stop.js 'if (k !== drawn || force === true) {' 'if (k === k) {'
 # RS198 aibd 擋下的原因沒換白話(r40_stop_refused)
 k r40-stop.js $'start_failed: \'AI 程式沒能啟動\', version_unread' $'start_failed: \'start_failed\', version_unread'
 # RS199 aibd 擋下的寫成「沒有再啟動:restart_refused」(r40_stop_refused)
