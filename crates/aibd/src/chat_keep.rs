@@ -182,12 +182,34 @@ pub fn secretish(t: &str) -> bool {
     };
     pre.is_match(t)
         || t.split_whitespace().any(|w| {
-            if path.is_match(w) {
-                w.split(['/', '\\']).any(|g| long.is_match(g))
+            if is_path(path, w) {
+                w.split(['/', '\\']).any(|g| long.is_match(g) || mixed(g))
             } else {
                 long.is_match(w)
             }
         })
+}
+
+/// 9ad07 / afb95 final rule (q_5618bcf8e5b7c916): a word is a path only when it starts as one
+/// and, with its opening and closing quotes and brackets taken off, holds a character outside
+/// `[A-Za-z0-9+/=]`; standard base64 that starts with `/` is judged whole. The page's `isPath`.
+fn is_path(path: &regex::Regex, w: &str) -> bool {
+    path.is_match(w)
+        && w.trim_start_matches(['"', '\'', '`', '(', '<', '['])
+            .trim_end_matches(['"', '\'', '`', ')', '>', ']'])
+            .chars()
+            .any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')))
+}
+
+/// A part of a path that looks like a key: 16 characters or more, no `.`, and upper case, lower
+/// case and digits all in it (the page's `MIXED`). A long path with spaces is still not kept:
+/// what follows a space does not start as a path.
+fn mixed(g: &str) -> bool {
+    g.chars().count() >= 16
+        && !g.contains('.')
+        && g.chars().any(|c| c.is_ascii_uppercase())
+        && g.chars().any(|c| c.is_ascii_lowercase())
+        && g.chars().any(|c| c.is_ascii_digit())
 }
 
 /// One writer at a time in this process (the file is read, changed and written whole).
@@ -1269,8 +1291,16 @@ mod tests {
     /// aeb5c N3 (afb95 REVIEW-r44c 附錄 4): the page's ws-static runs `SECRETISH` on these same
     /// two lists. A token in a path, a long run right after a path start, and base64 with `/`
     /// in the middle are still refused ...
-    const PATH_SECRETS: [&str; 7] = [
+    const PATH_SECRETS: [&str; 11] = [
         "/tmp/QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZn",
+        // final rule (9ad07 / afb95 q_5618bcf8e5b7c916): standard base64 that starts with `/` and
+        // has `/` inside is judged whole, quoted or not; base64url cut into path parts is refused
+        // by the mixed-part check
+        "/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4=",
+        "'/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4='",
+        "/a/b/IAqFs-UyOImRIRIp9XP-2/SyAEKeRwWDLmJ5fOHlbLxc",
+        // every part shorter than 16: only "base64 characters only = judged whole" refuses it
+        "/WzteV/SK1XFb5IKUGIbay/VCJ1Xpc+ewxPp/2uxkIaI=",
         "/a/sk-abcdefghijklmnopqrst",
         "金鑰 QUJDREVGR0hJSktM/TU5PUFFSU1RVVldYWVphYmNkZWZnaGlq 給你",
         "~/keys/QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZn.txt",
@@ -1292,13 +1322,121 @@ mod tests {
         let d = dir.path();
         for (i, t) in PATH_SECRETS.iter().enumerate() {
             assert!(secretish(t), "reason: path_secret_kept {i}");
-            assert!(!history_add(d, t), "reason: path_secret_in_history {i}");
+            assert!(!add(d, t), "reason: path_secret_in_history {i}");
         }
         for (i, t) in PATHS_KEPT.iter().enumerate() {
-            assert!(t.chars().count() >= 60, "reason: path_too_short_to_test {i}");
+            assert!(
+                t.chars().count() >= 60,
+                "reason: path_too_short_to_test {i}"
+            );
             assert!(!secretish(t), "reason: long_path_refused {i}");
-            assert!(history_add(d, t), "reason: long_path_not_kept {i}");
+            assert!(add(d, t), "reason: long_path_not_kept {i}");
         }
+    }
+
+    /// Final rule receipt (afb95 q_221ae9221f977c82): one fixed corpus (xorshift32, seed
+    /// 0x9E3779B9, 12000 texts: standard base64 that starts with `/` in three placements,
+    /// base64url in three, made-up paths starting `/` `~/` `./` `C:\`, some quoted or bracketed
+    /// inside a sentence). The page's ws-static (r45_secretish_corpus_same) runs `SECRETISH` on the
+    /// same corpus and checks these same three numbers: the count refused and the FNV-1a of every
+    /// result in order, so the two rules agree text by text. No real path of any machine is here.
+    const CORPUS_N: usize = 12000;
+    const CORPUS_BLOCKED: usize = 10870;
+    const CORPUS_FNV: u32 = 3428301203;
+
+    struct Xs(u32);
+    impl Xs {
+        fn next(&mut self) -> u32 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            self.0 = x;
+            x
+        }
+        fn pick(&mut self, n: usize) -> usize {
+            (self.next() % n as u32) as usize
+        }
+        fn rand(&mut self, a: &str, n: usize) -> String {
+            let b = a.as_bytes();
+            (0..n).map(|_| b[self.pick(b.len())] as char).collect()
+        }
+    }
+
+    fn corpus(n: usize) -> Vec<String> {
+        const AZ: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        let b64 = format!("{AZ}+/");
+        let url = format!("{AZ}-_");
+        let seg = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.";
+        let low = "abcdefghijklmnopqrstuvwxyz0123456789-_.";
+        let cut = |k: &str, i: usize| format!("{}/{}", &k[..i], &k[i..]);
+        let mut r = Xs(0x9E37_79B9);
+        let one = |r: &mut Xs, k: usize| -> String {
+            match k {
+                0 => format!("/tmp/{}=", r.rand(&b64, 43)),
+                1 => {
+                    let key = format!("{}=", r.rand(&b64, 43));
+                    let i = 5 + r.pick(35);
+                    format!("/{}", cut(&key, i))
+                }
+                2 => format!("/a/b/{}", cut(&format!("{}=", r.rand(&b64, 43)), 22)),
+                3 => format!("/tmp/{}", r.rand(&url, 43)),
+                4 => {
+                    let key = r.rand(&url, 43);
+                    let i = 5 + r.pick(34);
+                    format!("/{}", cut(&key, i))
+                }
+                5 => format!("/a/b/{}", cut(&r.rand(&url, 43), 21)),
+                _ => {
+                    let st = r.pick(4);
+                    let al = if r.pick(2) == 0 { seg } else { low };
+                    let lead = ["/", "~/", "./", "C:\\"][st];
+                    let sep = if st == 3 { "\\" } else { "/" };
+                    let m = 2 + r.pick(7);
+                    let mut g = Vec::new();
+                    for _ in 0..m {
+                        let len = 1 + r.pick(24);
+                        g.push(r.rand(al, len));
+                    }
+                    format!("{lead}{}", g.join(sep))
+                }
+            }
+        };
+        let mut out = Vec::with_capacity(n);
+        for _ in 0..n {
+            let k = r.pick(8);
+            if k < 7 {
+                out.push(one(&mut r, k));
+                continue;
+            }
+            let q = r.pick(4);
+            let k2 = r.pick(7);
+            let inner = one(&mut r, k2);
+            out.push(format!(
+                "看 {}{}{} 好",
+                ["\"", "'", "(", ""][q],
+                inner,
+                ["\"", "'", ")", ""][q]
+            ));
+        }
+        out
+    }
+
+    #[test]
+    fn secretish_corpus_is_the_same_on_both_sides() {
+        let c = corpus(CORPUS_N);
+        let (mut h, mut n) = (2_166_136_261u32, 0usize);
+        for t in &c {
+            let b = secretish(t);
+            n += usize::from(b);
+            h ^= u32::from(b);
+            h = h.wrapping_mul(16_777_619);
+        }
+        assert_eq!(
+            (c.len(), n, h),
+            (CORPUS_N, CORPUS_BLOCKED, CORPUS_FNV),
+            "reason: corpus_not_same_as_page"
+        );
     }
 
     /// 5b560 12-09 (6): what is kept is still there when aibd starts again (read from the file,
@@ -1399,6 +1537,50 @@ mod tests {
         for t in TOKENS {
             assert!(!file.contains(t), "reason: token_in_file");
         }
+    }
+
+    /// N3 final rule (9ad07 / afb95): standard base64 that starts with `/` and has `/` inside is
+    /// refused at every door of this file: sent history, a favourite's text, a tag (at most 40
+    /// characters, so the tag gets its first 40). The first rule (path parts only) kept all three.
+    const SLASH_KEY: &str = "/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4=";
+
+    #[test]
+    fn a_key_that_starts_with_a_slash_is_refused_at_every_door() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        assert!(!add(d, SLASH_KEY), "reason: slash_key_in_history");
+        let r = a(
+            d,
+            FAV_ADD,
+            json!({"type": FAV_ADD, "message_id": "q_1", "seat_id": "seat_1", "text": SLASH_KEY}),
+        );
+        assert_eq!(
+            r.unwrap_err().1,
+            "looks_like_secret",
+            "reason: slash_key_as_favourite"
+        );
+        let id = a(
+            d,
+            FAV_ADD,
+            json!({"type": FAV_ADD, "message_id": "q_2", "seat_id": "seat_1", "text": "ok"}),
+        )
+        .unwrap()["fav_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let tag: String = SLASH_KEY.chars().take(TAG_MAX).collect();
+        let r = a(
+            d,
+            FAV_TAG,
+            json!({"type": FAV_TAG, "fav_id": id, "tag": tag}),
+        );
+        assert_eq!(
+            r.unwrap_err().1,
+            "looks_like_secret",
+            "reason: slash_key_as_tag"
+        );
+        let file = std::fs::read_to_string(d.join(FILE)).unwrap();
+        assert!(!file.contains(&tag), "reason: slash_key_in_file");
     }
 
     /// IFACE rows 15–20: at most 100 kept / listed, 50 favourites listed newest first; delete
