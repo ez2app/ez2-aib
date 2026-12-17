@@ -308,10 +308,22 @@ mod tests {
             blocked("aib lease acquire --what=跑刀 --run-id r"),
             "kn8_lease_zh"
         );
-        assert!(blocked("bash -c 'bash crates/aibd/knives/knives-x.sh'"), "kn9_bash_c");
-        assert!(blocked("zsh -lc 'cd r && timeout 9 sh crates/a/knives/k.sh'"), "kn10_zsh_lc");
-        assert!(blocked("cd crates/aibd/knives && bash knives-x.sh"), "kn11_lone_name");
-        assert!(blocked("cd crates/aibd/knives && ./knives-x.sh"), "kn12_lone_path");
+        assert!(
+            blocked("bash -c 'bash crates/aibd/knives/knives-x.sh'"),
+            "kn9_bash_c"
+        );
+        assert!(
+            blocked("zsh -lc 'cd r && timeout 9 sh crates/a/knives/k.sh'"),
+            "kn10_zsh_lc"
+        );
+        assert!(
+            blocked("cd crates/aibd/knives && bash knives-x.sh"),
+            "kn11_lone_name"
+        );
+        assert!(
+            blocked("cd crates/aibd/knives && ./knives-x.sh"),
+            "kn12_lone_path"
+        );
     }
 
     #[test]
@@ -388,7 +400,10 @@ mod tests {
         assert!(!is_knife_script("crates/aibd/knives/k.txt"));
         assert!(!is_knife_script("crates/aibd/src/knives.sh"));
         assert!(is_knife_name("knives-x.sh"));
-        assert!(!is_knife_name("a/knives-x.sh"), "a path is is_knife_script's");
+        assert!(
+            !is_knife_name("a/knives-x.sh"),
+            "a path is is_knife_script's"
+        );
         assert!(!is_knife_name("knives-x.txt"));
     }
 }
