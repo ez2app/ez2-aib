@@ -571,7 +571,7 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
 /// every running seat, not only one that hit its limit in a turn.
 pub static ACCOUNT_RELAY_RECOMPUTE: Timer = Timer::resident(
     "account.relay_recompute",
-    secs(20),
+    secs(30),
     "only while the account-relay plugin is on: read the book and the running seats; when the accounts, their order, what is disabled or which limits still hold changed since the last look, put every idle seat whose account is full on the waiting list, so it goes on without waiting for a turn of its own (DESIGN-auto-relay r5 F1, 18992)",
 );
 
