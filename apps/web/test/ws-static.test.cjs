@@ -18449,10 +18449,10 @@ lateChecks.push((async () => {
   vm.runInContext(sstSrc.replace('const sst=', 'this.sst='), sb);
   const J = (x) => JSON.stringify(x);
   ok(typeof sb.sst === 'function' && J(sb.sst({ st: 'ok', stop: 'ing' })) === J(['load', '停止中…']) && J(sb.sst({ st: 'ok', stop: 'ed' })) === J(['idle', '已停止'])
-    && J(sb.sst({ st: 'ok' })) === J(['idle', '閒置中']) && J(sb.sst({ st: 'bad', stop: 'ing' })) === J(['bad', '沒開成 · 按一下重試']), 'reason: r45_stop_left_sst ' + sstSrc.slice(0, 200));
+    && J(sb.sst({ st: 'ok', stop: 'dirty' })) === J(['warn', '還沒停乾淨']) && J(sb.sst({ st: 'ok' })) === J(['idle', '閒置中']) && J(sb.sst({ st: 'bad', stop: 'ing' })) === J(['bad', '沒開成 · 按一下重試']), 'reason: r45_stop_left_sst ' + sstSrc.slice(0, 200));
   // r40-data:R40_SESS / R40_STOP / R40_LIVE 在一個小沙盒跑
   const grab = (a, b) => { const i = rd.indexOf(a), j = rd.indexOf(b, i); return i < 0 || j < 0 ? '' : rd.slice(i, j); };
-  const stopOfSrc = (rd.match(/\n  const stopOf = [^\n]*\n/) || [''])[0], liveSrc = (rd.match(/\n  const liveOf = [^\n]*\n/) || [''])[0];
+  const stopOfSrc = (rd.match(/\n  const stopKind = [^\n]*\n/) || [''])[0] + (rd.match(/\n  const stopOf = [^\n]*\n/) || [''])[0], liveSrc = (rd.match(/\n  const liveOf = [^\n]*\n/) || [''])[0];
   const blk = grab('    window.R40_SESS = (L) => {', '    // 已經在 AIB 首頁配對過才會走到這裡');
   const box = vm.createContext({ window: {}, draws: 0, ticks: 0 });
   vm.runInContext(`const S = { open: [] }, FULL = {}, api = { D: { people: [] }, pjOf: () => '' }, SD = {}; const code = (id) => String(id || '').replace(/^seat_/, '').slice(0, 5);
@@ -18466,22 +18466,32 @@ lateChecks.push((async () => {
   W.R40_SESS([{ seat_id: 'seat_aaaaa', state: 'exited', ended_at: '2026-12-17T00:00:01Z' }, { seat_id: 'seat_aaaaa', state: 'exited', ended_at: 'x' }]); r.push(st()); // 結束了:已停止;bbbbb 沒有段:不動
   W.R40_SESS([{ seat_id: 'seat_aaaaa', state: 'running', ended_at: null }, { seat_id: 'seat_aaaaa', state: 'exited', ended_at: 'x' }]); r.push(st()); // 又在跑:拿掉
   W.R40_STOP('aaaaa', 'ing'); W.R40_STOP('aaaaa', ''); r.push(st()); // 沒關成:照原樣
-  W.R40_SESS([{ seat_id: 'seat_bbbbb', state: 'stop_unconfirmed', ended_at: 'y' }]); r.push(st()); // 別處停的(席窗的停止、AI 自己結束)也寫已停止
+  W.R40_SESS([{ seat_id: 'seat_bbbbb', state: 'stop_unconfirmed', ended_at: 'y' }]); r.push(st()); // 別處停的;舊後端沒帶 holds_slot、state 是 stop_unconfirmed ⇒ 還沒停乾淨
   W.R40_LIVE('seat_bbbbb', 'u', 'claude', 'm'); r.push(st(), S0.open.length); // 再啟動:拿掉,不放第二次
-  ok(J(r) === J(['["ing","-"]', true, '["ing","-"]', '["ed","-"]', '["-","-"]', '["-","-"]', '["-","ed"]', '["-","-"]', 2]), 'reason: r45_stop_left_data ' + J(r));
+  // 9ad07 12-17:ended_at 有值看同一筆的 holds_slot。true = 還沒停乾淨(不寫已停止);false = 已停止(stop_unconfirmed 也一樣)
+  W.R40_SESS([{ seat_id: 'seat_aaaaa', state: 'stop_unconfirmed', ended_at: 'z', holds_slot: true }]); r.push(st());
+  W.R40_SESS([{ seat_id: 'seat_aaaaa', state: 'stop_unconfirmed', ended_at: 'z', holds_slot: false }]); r.push(st());
+  W.R40_STOP('aaaaa', { state: 'stop_unconfirmed', ended_at: 'z', holds_slot: true }); r.push(st()); // 按「關閉」AIB 回的那一段
+  W.R40_STOP('bbbbb', { state: 'exited', ended_at: 'z', holds_slot: false }); r.push(st());
+  W.R40_STOP('bbbbb', { state: 'running', ended_at: null, holds_slot: true }); r.push(st()); // 還在跑:照「停止中…」
+  ok(J(r) === J(['["ing","-"]', true, '["ing","-"]', '["ed","-"]', '["-","-"]', '["-","-"]', '["-","dirty"]', '["-","-"]', 2, '["dirty","-"]', '["ed","-"]', '["dirty","-"]', '["dirty","ed"]', '["dirty","ing"]']), 'reason: r45_stop_left_data ' + J(r));
   // r40-seat:按了確定就寫,沒關成收回,AIB 回結束了才寫已停止並讀一次停著的 AI;開啟不寫
   const run = sw.slice(sw.indexOf('async function run(kind)'), sw.indexOf("document.addEventListener('click'"));
-  const iIng = run.indexOf("mark('ing');"), iAct = run.indexOf("rec = await window.r40owner.act('session_stop'"), iEd = run.indexOf("if (kind === 'close' && rec && rec.ended_at) { mark('ed'); try { if (window.r40stop) window.r40stop.load(); }"), iBack = run.indexOf("mark('');");
+  const iIng = run.indexOf("mark('ing');"), iAct = run.indexOf("rec = await window.r40owner.act('session_stop'"), iEd = run.indexOf("if (kind === 'close' && rec && rec.ended_at) { mark(rec); try { if (window.r40stop) window.r40stop.load(); }"), iBack = run.indexOf("mark('');");
   ok(iIng > 0 && iAct > iIng && iEd > iAct && iBack > iEd && run.includes("const mark = (how) => { if (kind !== 'close') return;") && run.indexOf('window.R40_STOP(c, how)') > 0, 'reason: r45_stop_left_seat ' + J([iIng, iAct, iEd, iBack]));
   // 四語
-  ok(i18.includes("'停止中…': ['Stopping…', '停止しています…', '중지하는 중…']") && i18.includes("'已停止': ['Stopped', '停止しました', '중지됨']"), 'reason: r45_stop_left_lang');
+  ok(i18.includes("'停止中…': ['Stopping…', '停止しています…', '중지하는 중…']") && i18.includes("'已停止': ['Stopped', '停止しました', '중지됨']") && i18.includes("'還沒停乾淨': ['Not fully stopped', '完全には止まっていません', '완전히 멈추지 않음']")
+    && i18.includes("'有程序還在跑,可以到它的設定窗按「再停一次」': [") && sh.includes("const ti=o.stop==='dirty'?'有程序還在跑,可以到它的設定窗按「再停一次」':'';"), 'reason: r45_stop_left_lang');
   // 深 / 淺兩邊:左欄那顆點(停止中 / 已停止用預設的 --k)對側欄底 ≥ 3:1
-  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
+  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#(?:[0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f]))/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
   const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const six = (c) => (/^#[0-9a-f]{3}$/i.test(c) ? '#' + [...c.slice(1)].map((x) => x + x).join('') : c);
   const D = rootV(sc, ':root'), Lt = Object.assign({}, D, rootV(sc, ':root[data-theme=light]')), k = ((sc.match(/\[data-st\]\{--k:(#[0-9a-f]{6})\}/i) || [])[1]) || '';
   const noLoad = !/\[data-r=(load|idle)\]\{--k:/.test(sc);
+  // 還沒停乾淨(9ad07 12-17):警示色不用灰,點和字都是;深 / 淺字對側欄底 ≥ 4.5
+  const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), w = xc.match(/\n\[data-st\]\[data-r="warn"\]\{--k:(#[0-9a-f]{6});--c:\1;color:\1\}:root\[data-theme=light\] \[data-st\]\[data-r="warn"\]\{--k:(#[0-9a-f]{6});--c:\2;color:\2\}/) || [];
+  ok(w[1] && w[2] && w[1] !== k && w[2] !== k && [D.panel, D.bg].every((b) => cr(w[1], six(b)) >= 4.5) && [Lt.panel, Lt.bg].every((b) => cr(w[2], six(b)) >= 4.5), 'reason: r45_stop_left_warn_themes ' + J([w[1], w[2]]));
   ok(k && noLoad && [D.panel, D.bg].every((b) => cr(k, six(b)) >= 3) && [Lt.panel, Lt.bg].every((b) => cr(k, six(b)) >= 3), 'reason: r45_stop_left_dot_themes ' + J([k, D.panel, Lt.panel, k && cr(k, six(Lt.panel))])); }
 // r45 N4 之二:別處停的席(席窗的停止、AI 自己結束、API)— 對話框事件串流收到 session 開始 / 結束就叫外框讀一次;一陣子好幾筆只多讀一次
 { const R = (f) => fs.readFileSync(path.join(__dirname, '../dist/' + f), 'utf8'), ws = R('ws.js'), rd = R('r40/r40-data.js');

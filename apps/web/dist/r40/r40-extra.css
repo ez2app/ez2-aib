@@ -7,6 +7,8 @@
 /* 開席失敗(9ad07 12-15 急件):那一位的小點變紅 */
 html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 [data-r="bad"]{--c:var(--red,#ee8078);color:var(--red,#ee8078)}
+/* 9ad07 12-17 N4:還沒停乾淨(結束了但 holds_slot 還佔著)= 警示色,不用灰;點和字都是,深 / 淺各一組(字對底 ≥ 4.5) */
+[data-st][data-r="warn"]{--k:#f0a04a;--c:#f0a04a;color:#f0a04a}:root[data-theme=light] [data-st][data-r="warn"]{--k:#9a5b00;--c:#9a5b00;color:#9a5b00}
 .nt.bad b:before{background:var(--red,#ee8078)}
 
 /* b58db 12-15 左下「佈景」的重點色(R40_TODO theme.more;r40-look.js 寫 <html data-accent>,外框與對話框都載這支 css)
