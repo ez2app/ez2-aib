@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SC1–SC19 (18992 12-17; 9ad07 DESIGN-sent-count-autofav r1, afb95 L1–L3): the sent history
+# SC1–SC27 (18992 12-17; 9ad07 DESIGN-sent-count-autofav r1, afb95 L1–L3): the sent history
 # counts each sentence on one entry; the 6th send makes an automatic favourite once and never
 # again after the person takes it off; a sentence pushed out keeps counting by an HMAC only;
 # an older file is merged once after a backup; one idem_key counts once. Each, broken, turns
@@ -19,7 +19,7 @@ sc '            to: to.to_owned(),' '            to: to.chars().take(0).collect(
 # SC4 the 5th send makes the favourite (reason: auto_fav_too_early)
 sc '    if count > AUTO_FAV_AFTER && !is_fav && !auto_off && d.favorites.len() < FAV_KEEP_MAX {' '    if count >= AUTO_FAV_AFTER && !is_fav && !auto_off && d.favorites.len() < FAV_KEEP_MAX {' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
 # SC5 a taken-off favourite comes back on its own (reason: auto_fav_after_taken_off)
-sc '    let auto_off = h.as_ref().is_some_and(|h| d.auto_off.contains(h));' '    let auto_off = h.as_ref().is_some_and(|h| d.auto_off.contains(h) && h.is_empty());' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
+sc '    let auto_off = h.as_ref().is_none_or(|h| d.auto_off.contains(h));' '    let auto_off = h.as_ref().is_none_or(|h| d.auto_off.contains(h) && h.is_empty());' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
 # SC6 taking an automatic favourite off is not remembered (reason: auto_fav_after_taken_off)
 sc '            if !d.auto_off.contains(&h) {' '            if !d.auto_off.contains(&h) && h.is_empty() {' the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off
 # SC7 a favourite's count is not kept up (reason: fav_count_not_kept)
@@ -75,4 +75,6 @@ sc '        _ if !crate::fs_plain::is_plain_dir(&folder) => return "not_cleared"
 sc '    let folder = crate::fs_plain::dir_in(dir, BACKUP_DIR).map_err(|_| not_backed_up())?;' \
    '    let folder = { std::fs::create_dir_all(dir.join(BACKUP_DIR)).map_err(|_| not_backed_up())?; dir.join(BACKUP_DIR) };' \
    a_linked_backup_folder_is_never_followed
+# SC27 (afb95 M2) with the key unreadable the 6th send makes an automatic favourite (reason: auto_fav_without_key)
+sc '    let auto_off = h.as_ref().is_none_or(|h| d.auto_off.contains(h));' '    let auto_off = h.as_ref().is_some_and(|h| d.auto_off.contains(h));' no_automatic_favourite_while_the_key_cannot_be_read
 echo "knives-sent-count: 全咬"

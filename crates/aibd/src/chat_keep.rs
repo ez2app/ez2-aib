@@ -521,7 +521,8 @@ pub fn history_add(dir: &Path, text: &str, to: &str, idem: Option<&str>) -> Opti
     for f in d.favorites.iter_mut().filter(|f| normal(&f.text) == k) {
         f.count = count;
     }
-    let auto_off = h.as_ref().is_some_and(|h| d.auto_off.contains(h));
+    // no key, no automatic favourite: one the person took off is known by its hash only (afb95 M2)
+    let auto_off = h.as_ref().is_none_or(|h| d.auto_off.contains(h));
     let is_fav = d.favorites.iter().any(|f| normal(&f.text) == k);
     let mut auto_fav_added = false;
     if count > AUTO_FAV_AFTER && !is_fav && !auto_off && d.favorites.len() < FAV_KEEP_MAX {
@@ -2123,6 +2124,28 @@ mod tests {
             h["counting"],
             json!({"on": false, "why": KEY_WRONG_LENGTH}),
             "reason: read_says_counting_on"
+        );
+    }
+
+    /// afb95 M2 (REVIEW-r45-18992-top): with the key unreadable, a taken-off automatic
+    /// favourite cannot be known, so the 6th send makes none.
+    #[test]
+    fn no_automatic_favourite_while_the_key_cannot_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        assert!(add(d, "第一句"));
+        std::fs::write(d.join(KEY_FILE), b"short").unwrap();
+        for i in 1..=AUTO_FAV_AFTER + 1 {
+            let x = history_add(d, "部署到測試機", "", None).unwrap();
+            assert_eq!(x.count, i, "reason: not_counted_without_key");
+            assert!(!x.auto_fav_added, "reason: auto_fav_without_key {i}");
+        }
+        assert!(
+            a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap()["favorites"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "reason: auto_fav_without_key"
         );
     }
 
