@@ -15163,6 +15163,33 @@ lateChecks.push((async () => {
   st.open = false; await wait(30); const n1 = st.n; await wait(60);
   ok(st.n === n1, 'reason: r43_perm_stops_reading_when_closed ' + JSON.stringify({ n1, n: st.n }));
 })());
+// r44 自訂格:描述、滑過、依格名與描述自動放 AI(39ac5;9ad07 派,Andy 12-17 18:1x)
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-aislots.js'), 'utf8');
+  const T = (() => { const m = { exports: {} }; vm.runInNewContext(src, { module: m, window: undefined, console, setTimeout, clearTimeout }); return m.exports; })();
+  const n0 = T.norm({ slots: [{ id: 's1', name: '開發', icon: '', color: 0, stay: false, anim: 'hover', desc: '頁面\u0007前端' + 'x'.repeat(80), auto: true }, { id: 's2', name: '審查', icon: '', color: 0, stay: false, anim: 'hover' }], order: ['you'], home: { aa111: '-', bb222: 's2', cc333: 'zz' } });
+  ok(n0.slots[0].desc === Array.from('頁面 前端' + 'x'.repeat(80)).slice(0, 60).join('') && n0.slots[0].auto === true && n0.slots[1].desc === '' && n0.slots[1].auto === false && JSON.stringify(n0.home) === '{"aa111":"-","bb222":"s2"}', 'reason: r44_slot_desc_kept ' + JSON.stringify(n0));
+  ok(JSON.stringify(T.words('前端、頁面 開發,code-review;x')) === '["前端","頁面","開發","code","review"]' && T.match({ name: '開發', desc: '頁面、前端' }, 'AIB2網頁版頁面工程師') && !T.match({ name: '審查', desc: '' }, 'AIB2網頁版頁面工程師') && T.match({ name: '審查', desc: '' }, '驗收 審查'), 'reason: r44_slot_words_match');
+  const INFO = { aa111: 'AIB2網頁版頁面工程師 作者 寫 r44 問答板', bb222: 'AIB2驗收審查員 驗收', cc333: '整合統籌 換上' };
+  const mk = (p) => { const m = T.create({ prefs: p, info: (s) => INFO[s] || '', setTimeout: () => 0, clearTimeout: () => {} }); for (const s of Object.keys(INFO)) m.state(s, 'idle'); return m; };
+  const S = (id, name, desc, auto) => ({ id, name, icon: '', color: 0, stay: false, anim: 'hover', desc, auto });
+  { const m = mk({ slots: [S('s1', '前台', '頁面、前端', true), S('s2', '頁面二', '頁面', true), S('s3', '審查', '', false)], order: ['you', 's1', 's2', 's3'], home: {} }), V = m.view();
+    ok(JSON.stringify(V.cells.s1.seats) === '["aa111"]' && V.cells.s2.seats.length === 0 && JSON.stringify(V.auto) === '["aa111"]', 'reason: r44_slot_auto_first_match ' + JSON.stringify([V.cells.s1, V.cells.s2, V.auto]));
+    ok(V.cells.s3.seats.length === 0 && V.cells.idle.seats.includes('bb222'), 'reason: r44_slot_auto_off_not_placed ' + JSON.stringify(V.cells.s3)); }
+  { const m = mk({ slots: [S('s1', '前台', '頁面', true), S('s3', '審查', '', false)], order: ['you', 's1', 's3'], home: { aa111: '-', cc333: 's1', bb222: 's3' } }), V = m.view();
+    ok(!V.cells.s1.seats.includes('aa111') && V.cells.idle.seats.includes('aa111') && V.cells.s1.seats.includes('cc333') && V.cells.s3.seats.includes('bb222') && V.auto.length === 0, 'reason: r44_slot_manual_wins ' + JSON.stringify([V.cells, V.auto])); }
+  // 頁面:滑過寫格名 + 描述 + 現在幾位;aibd 不收新欄位 ⇒ 拿掉再送,其他照存
+  const calls = [], H = {};
+  const box = { console, setTimeout, clearTimeout, Promise, JSON, Object, Array, Math, Number, String, Uint8Array, crypto: { getRandomValues: (a) => a }, matchMedia: () => ({ matches: false }), sessionStorage: { getItem: () => '' },
+    document: { hidden: false, documentElement: { dataset: { frame: 'r40' }, lang: 'zh-TW' }, addEventListener: (t, f) => { H[t] = f; }, querySelectorAll: () => [] },
+    fetch: async (u, o) => { const b = o && o.body ? JSON.parse(o.body) : null; calls.push(b); const ok = !b || !(b.value && JSON.stringify(b.value).match(/"desc"|"auto"|":"-"/)); const j = !b ? { name: 'ai_slots', revision: 1, value: { slots: [S('s1', '前台', '頁面', true)], order: ['you', 's1'], home: {} } } : ok ? { revision: 2 } : { code: 'invalid_request' }; return { ok, status: ok ? 200 : 400, json: async () => j }; } };
+  box.window = box; vm.createContext(box); vm.runInContext(src, box); await new Promise((r) => setTimeout(r, 20));
+  const A = box.__r40AiSlots, V = A.view([]), h = A.cell('s1', '前台', V);
+  ok(/title="前台\n頁面\n現在有 0 位"/.test(h) && /<span class="rmst">自動放<\/span>/.test(h), 'reason: r44_slot_hover_says_desc ' + h);
+  A._page.setHome('aa111', null); for (let i = 0; i < 10 && calls.filter(Boolean).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+  const sent = calls.filter(Boolean);
+  ok(sent.length === 2 && JSON.stringify(sent[0].value.home) === '{"aa111":"-"}' && JSON.stringify(sent[1].value.home) === '{}' && !('desc' in sent[1].value.slots[0]) && !('auto' in sent[1].value.slots[0]) && sent[1].value.slots[0].name === '前台', 'reason: r44_slot_old_aibd_saves_rest ' + JSON.stringify(sent));
+})());
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');

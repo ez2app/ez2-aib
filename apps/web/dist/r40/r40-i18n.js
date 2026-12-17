@@ -32,6 +32,14 @@
     '收起': ['Collapse', '折りたたむ', '접기'],
     '展開': ['Expand', '展開', '펼치기'],
     '收合': ['Collapse', '折りたたむ', '접기'],
+    // r44 自訂格:描述與自動放(39ac5;Andy 12-17 18:1x)
+    '描述(最多 60 個字,滑過格子會看到;關鍵詞用「、」或空格分開)': ['Description (up to 60 characters, shown when you hover the box; separate keywords with spaces)', '説明(60 文字まで。ボックスにマウスを乗せると表示。キーワードは空白で区切る)', '설명(최대 60자, 칸 위에 마우스를 올리면 보임; 키워드는 공백으로 구분)'],
+    '依照格名與描述自動放 AI(比對人格名、角色、分類、狀態列;拖出去的不再自動放)': ['Put AIs in automatically by box name and description (matched against persona name, role, category and status line; an AI you drag out is not put back)', 'ボックス名と説明で AI を自動で入れる(ペルソナ名・役割・分類・状態行と照合。ドラッグで出した AI は戻さない)', '칸 이름과 설명으로 AI 자동 배치(페르소나 이름·역할·분류·상태 줄과 비교; 끌어낸 AI는 다시 넣지 않음)'],
+    '自動放': ['Auto', '自動', '자동'],
+    '交回自動放(依格名與描述)': ['Back to automatic (by box name and description)', '自動に戻す(ボックス名と説明で)', '자동 배치로 되돌리기(칸 이름과 설명으로)'],
+    '這一版 AIB 還不能存描述與自動放': ['This AIB version cannot save descriptions or automatic placement yet', 'この版の AIB では説明と自動配置をまだ保存できません', '이 버전의 AIB는 아직 설명과 자동 배치를 저장할 수 없습니다'],
+    '這一版 AIB 還不能存格子的描述與自動放;其他照存': ['This AIB version cannot save box descriptions or automatic placement yet; everything else was saved', 'この版の AIB ではボックスの説明と自動配置をまだ保存できません。ほかは保存しました', '이 버전의 AIB는 아직 칸 설명과 자동 배치를 저장할 수 없습니다. 나머지는 저장했습니다'],
+    '依格名與描述自動放進來的(拖出去就不再自動放)': ['Put here automatically by box name and description (drag it out and it stays out)', 'ボックス名と説明で自動で入りました(ドラッグで出せば戻しません)', '칸 이름과 설명으로 자동 배치됨(끌어내면 다시 넣지 않음)'],
     // 左欄
     '收成功能列': ['Shrink to the feature bar', '機能バーに縮める', '기능 막대로 줄이기'],
     '左右拖拉;點兩下收成功能列': ['Drag left or right; double-click to shrink to the feature bar', '左右にドラッグ。ダブルクリックで機能バーに縮める', '좌우로 끌기. 두 번 클릭하면 기능 막대로 줄어듭니다'],
@@ -438,6 +446,7 @@
     ['{n} 後鎖定', ['Locks in {n}', '{n} 後にロック', '{n} 후 잠금']],
     ['{n} 後鎖定,點開可以馬上鎖定或改時間', ['Locks in {n}; open to lock now or change the time', '{n} 後にロック。開くとすぐロック・時間変更できます', '{n} 후 잠금, 열어서 바로 잠그거나 시간 변경']],
     ['{n} 位 AI', ['{n} AIs', 'AI {n} 人', 'AI {n}개']],
+    ['現在有 {n} 位', ['{n} here now', 'いま {n} 人', '지금 {n}명']], // r44 自訂格滑過(39ac5)
     ['{n} 位', ['{n}', '{n} 人', '{n}개']],
     ['剩 {n}', ['{n} left', '残り {n}', '{n} 남음']],
     ['找 {n} 個專案', ['Find among {n} projects', '{n} 件のプロジェクトから探す', '프로젝트 {n}개에서 찾기']],

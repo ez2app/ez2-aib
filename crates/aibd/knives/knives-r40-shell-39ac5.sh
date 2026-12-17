@@ -821,6 +821,24 @@ k r40-perm.js "if (!sid || !box || !box.querySelector('[data-r40perm]')) return;
 k r40-perm.js "const dim = live && !!ST.turn[sid];" "const dim = false && !!ST.turn[sid];"
 # RS410 另一個方向:閒著也整列轉灰(r40_perm_switch_live)
 k r40-perm.js "const dim = live && !!ST.turn[sid];" "const dim = live;"
+# RS414 勾了自動也不放(r44_slot_auto_first_match)
+k r40-aislots.js "if (s && s.auto && match(s, t)) return k;" "if (false) return k;"
+# RS415 不是照順序第一個對到的格(r44_slot_auto_first_match)
+k r40-aislots.js "for (const k of P.order) { const s = slot(k); if (s && s.auto" "for (const k of P.order.slice().reverse()) { const s = slot(k); if (s && s.auto"
+# RS416 沒勾自動也照放(r44_slot_auto_first_match)
+k r40-aislots.js "s.auto && match(s, t)" "match(s, t)"
+# RS417 拖出來的('-')又被自動放回(r44_slot_manual_wins)
+k r40-aislots.js "if (h === OUT) return null;" "if (false) return null;"
+# RS418 讀進來把描述丟了(r44_slot_desc_kept)
+k r40-aislots.js "desc, auto: s.auto === true });" "desc: '', auto: s.auto === true });"
+# RS419 讀進來把手動拖出('-')丟了(r44_slot_desc_kept)
+k r40-aislots.js "(seen.has(id) || id === OUT)" "seen.has(id)"
+# RS420 滑過格子看不到描述(r44_slot_hover_says_desc)
+k r40-aislots.js "[s.name, s.desc || '', T(" "[s.name, '', T("
+# RS421 舊 aibd 不收新欄位就整個沒存(r44_slot_old_aibd_saves_rest)
+k r40-aislots.js "if (e.status === 400 && ext && EXT !== true)" "if (false)"
+# RS422 兩個字的詞不算(r44_slot_words_match)
+k r40-aislots.js ".filter((w) => chars(w).length >= 2);" ".filter((w) => chars(w).length >= 9);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
