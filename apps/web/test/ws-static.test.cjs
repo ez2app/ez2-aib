@@ -15451,7 +15451,7 @@ lateChecks.push((async () => {
   // r45 誰答的(9ad07 q_981409a8;Andy 12-18「問答 也要帶出 回答的 當時席位是誰」):答的那一段先寫 @代號 名字 · 模型 · 時間;同名的靠代號分;改過名寫當時的、提示寫現在的;沒有 by 寫現在的名字 + 提示;沒有 model 不寫
   { const base = FX.items.find((p) => p.state === 'answered' && p.a), T = '2026-12-18T00:14:00+08:00';
     const pr = (seat, name, by) => Object.assign(JSON.parse(JSON.stringify(base)), { id: 'qa_' + seat, seat: 'seat_' + seat + '00000000001', seat_name: name, by });
-    const a = mk({ room: '' }); a.box.parent.modelName = (b, m) => (b === 'claude' && m === 'claude-fable-5-2' ? 'Claude Fable 5.2' : m); a.P._st.tab = 'all';
+    const a = mk({ room: '' }); a.box.parent.r40data = { modelOf: (b, m) => (b === 'claude' && m === 'claude-fable-5-2' ? 'Claude Fable 5.2' : m) }; a.P._st.tab = 'all';
     const s1 = pr('9ad07', 'AIB2整合統籌', { seat: 'seat_9ad0700000000001', code: '9ad07', name: 'AIB2整合統籌', provider: 'claude', model: 'claude-fable-5-2', at: T });
     const s2 = pr('f6ed3', 'AIB2整合統籌', { seat: 'seat_f6ed300000000001', code: 'f6ed3', name: 'AIB2整合統籌', provider: 'claude', model: 'claude-opus-5-5', at: T });
     const h1 = a.P._card(s1, true), h2 = a.P._card(s2, true), hm = (new Date(T)).toTimeString().slice(0, 5);
@@ -15472,7 +15472,8 @@ lateChecks.push((async () => {
     const btn = (sc) => { const b = { dataset: { qa: 'go', seat: sc } }; b.closest = (q) => (q === '[data-qa]' ? b : null); return { target: b }; };
     await a.P._click(btn('9ad07')); const r1 = [a.box.__dlg.cur, tt.hidden]; await a.P._click(btn('gone0'));
     ok(r1[0] === '9ad07' && r1[1] === true && tt.hidden === false && tt.textContent === '找不到這一位', 'reason: r45_qa_who_opens_seat ' + JSON.stringify([r1, tt.textContent]));
-    ok(/\.qawho\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/.test(css) && /\.qaa small\.qaby\{display:flex;[^}]*min-width:0/.test(css) && /\.qaby>span\{flex:none\}/.test(css) && /\.qasp b\{min-width:0;overflow:hidden;text-overflow:ellipsis/.test(css), 'reason: r45_qa_who_long_name'); }
+    ok(/\.qawho\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/.test(css) && /\.qaa small\.qaby\{display:flex;[^}]*min-width:0/.test(css) && /\.qaby>span\{flex:none;white-space:pre\}/.test(css) && /\.qasp b\{min-width:0;overflow:hidden;text-overflow:ellipsis/.test(css), 'reason: r45_qa_who_long_name');
+    { const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'); ok(rd.includes('  api.modelOf = (b, m) => { try { return String(modelName(b, m)); } catch (e) { return String(m); } };'), 'reason: r45_qa_who_model_from_shell'); } }
   // r45 問答板自動收回(9ad07 q_74f40e4b;Andy 12-18「要有個設定，n秒不動、或未 hover 他就要收回去」):假時間;一個計時器;到 n 才收;游標在板上 / 釘住 / 0 不收;有動作從頭數;背景不數;設定存 qa_autohide
   { const a = mk({ room: 'aaaa0' }), S = ST(a), Tm = { now: 0, q: [], id: 0 };
     a.box.setTimeout = (f, ms) => { const id = ++Tm.id; Tm.q.push({ id, at: Tm.now + (ms || 0), f }); return id; };

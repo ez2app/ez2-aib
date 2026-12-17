@@ -475,6 +475,8 @@
   };
   /** 席記的模型不在選單上(例如記的是 claude-opus-5-5,選單是別名):照目錄找同一版的名字;找不到照原樣 */
   api.verName = (b, m) => { const L = (provOf(b) || {}).models || [], x = L.find((y) => y && (y.id === m || y.model_id === m)); return x ? verLabel(x) : m; };
+  // 給對話那一框用：問答板「誰答的」寫模型的名字(39ac5 r45,9ad07 q_981409a8);外框的 modelName 是這一框的全域 const,別框拿不到
+  api.modelOf = (b, m) => { try { return String(modelName(b, m)); } catch (e) { return String(m); } };
   /** 兩個寫法是不是同一版(別名 opus 跟它說過的 claude-opus-5-5):換模型時同一版不問、不送 */
   // r45 當場換模型(b58db,9ad07 派;18992 形狀定了只換這兩支的來源):aibd 說能當場換(capabilities.seat_model_live)、這家每個版本的貴不貴(models[].cost_rank,數字大 = 貴)
   api.liveModel = () => { const C = api._ver && api._ver.capabilities; return !!(C && C.seat_model_live === true); };

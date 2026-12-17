@@ -38,7 +38,7 @@
   const hhmm = (t) => { const d = new Date(t); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'), n = new Date(); return (d.toDateString() === n.toDateString() ? '' : p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ') + p(d.getHours()) + ':' + p(d.getMinutes()); };
   // 誰答的(9ad07 q_981409a8;Andy 12-18「問答 也要帶出 回答的 當時席位是誰」):by = aibd 答的當下記的 {seat, code, name, provider, model, at}。
   //   改過名 ⇒ 寫當時的名字、提示寫現在的;沒有 by(舊的一對、舊 aibd)⇒ 代號 + 現在的名字;沒有 model ⇒ 不寫(不猜)。名字與代號不翻。
-  const mdl = (b, m) => { if (!m) return ''; try { const f = parent.modelName; if (typeof f === 'function') return String(f(String(b || ''), String(m))); } catch (e) { /* 不在外框裡 */ } return String(m); };
+  const mdl = (b, m) => { if (!m) return ''; try { const f = parent.r40data && parent.r40data.modelOf; if (typeof f === 'function') return String(f(String(b || ''), String(m))); } catch (e) { /* 不在外框裡 */ } return String(m); };
   function whoOf(p) {
     const by = p.by && typeof p.by === 'object' ? p.by : null, sc = code((by && (by.code || by.seat)) || p.seat), now = String(p.seat_name || '');
     if (!by) return { sc, name: now, tip: tr('當時沒有記錄，這是現在的名字'), m: '', at: p.answered_at };

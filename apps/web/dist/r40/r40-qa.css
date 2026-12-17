@@ -46,7 +46,7 @@
 :root[data-theme=light] .qa2{color:var(--gold-tx,#8a6300)}
 
 /* 誰答的(r45,9ad07 q_981409a8):那一位的顏色;名字太長結尾 …,不把時間、按鈕擠出去 */
-.qaa small.qaby{display:flex;align-items:baseline;min-width:0;white-space:nowrap}.qaby>span{flex:none}
+.qaa small.qaby{display:flex;align-items:baseline;min-width:0;white-space:nowrap}.qaby>span{flex:none;white-space:pre}
 .qawho{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--kc,var(--gold));cursor:pointer}.qawho:hover,.qawho:focus-visible{text-decoration:underline}
 .qasp{max-width:100%;box-sizing:border-box;min-width:0}.qasp b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 自動收回那一列(r45,9ad07 q_74f40e4b) */

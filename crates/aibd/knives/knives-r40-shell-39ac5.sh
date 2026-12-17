@@ -1171,6 +1171,8 @@ k widgets/aib-host/aib-host.js '+ (winCode(h) ? `<div' '+ (false ? `<div'
 k widgets/aib-host/aib-host.js '&& !M.code ?' '&& false ?'
 # RS593 現在在做那一行前面多一段「沒有讀這台:」(r45_host_win_not_read_tip)
 k widgets/aib-host/aib-host.js ') return w; if (DIM[st])' ') void w; if (DIM[st])'
+# RS594 對話那一框拿不到模型的名字,只寫代號(r45_qa_who_model_from_shell)
+k r40-data.js '  api.modelOf = (b, m) =>' '  api.modelOf0 = (b, m) =>'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
