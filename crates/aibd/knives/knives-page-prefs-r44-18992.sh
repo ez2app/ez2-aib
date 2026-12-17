@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# page_prefs r44 (18992): left column folds leftcol (b58db 12-17); 問答 board qa_board {pin, tab, per} (39ac5 12-17; r6 §4 / §0.6), and the
+# page_prefs r44 (18992): 問答 hiding qa_autohide {sec} (9ad07 / 39ac5 12-18); left column folds leftcol (b58db 12-17); 問答 board qa_board {pin, tab, per} (39ac5 12-17; r6 §4 / §0.6), and the
 # AI slots' optional desc / auto and home "-" (39ac5 12-17, Andy 18:1x). Each rule, broken, turns
 # its test red. Run from the repo root.
 set -eo pipefail
@@ -51,3 +51,18 @@ bk '            c.len() == 5' '            c.len() >= 4' \
 # AB1 (b58db / 9ad07 12-17) a note-bar place past 10000 is kept
 bk '        if !o[k].as_u64().is_some_and(|n| n <= ANNBAR_MAX) {' '        if !o[k].as_u64().is_some_and(|n| n <= ANNBAR_MAX + 1) {' \
    the_note_bar_place_takes_its_own_shape_only
+# QA1 (9ad07 / 39ac5 12-18) qa_autohide takes 2 seconds
+bk 'pub const QA_AUTOHIDE_MIN: u64 = 3;' 'pub const QA_AUTOHIDE_MIN: u64 = 2;' \
+   the_qa_autohide_takes_0_or_3_to_300_seconds_only
+# QA2 qa_autohide takes 301 seconds
+bk 'pub const QA_AUTOHIDE_MAX: u64 = 300;' 'pub const QA_AUTOHIDE_MAX: u64 = 301;' \
+   the_qa_autohide_takes_0_or_3_to_300_seconds_only
+# QA3 0 (never) is refused
+bk '    let never = sec == Some(0);' '    let never = sec == Some(0) && sec.is_none();' \
+   the_qa_autohide_takes_0_or_3_to_300_seconds_only
+# QA4 1 second is taken (the gap below 3 is not checked)
+bk '    let never = sec == Some(0);' '    let never = sec.is_some_and(|n| n < QA_AUTOHIDE_MIN);' \
+   the_qa_autohide_takes_0_or_3_to_300_seconds_only
+# QA5 a key beyond sec is kept
+bk '    let o = exactly(v, &["sec"])?;' '    let o = exactly(v, &["sec"]).or_else(|_| v.as_object().ok_or(bad("x")))?;' \
+   the_qa_autohide_takes_0_or_3_to_300_seconds_only

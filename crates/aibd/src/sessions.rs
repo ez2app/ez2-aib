@@ -1801,7 +1801,7 @@ impl Sessions {
         let qa = self.qa.get().cloned();
         let qa_undo = match (&qa, ask) {
             (Some(q), Some(a)) => q.asked(seat_id, a, fresh),
-            (Some(q), None) => q.other_writes(seat_id),
+            (Some(q), None) => q.other_writes(seat_id, fresh),
             (None, _) => crate::qa_pairs::Undo::Nothing,
         };
         let (qa2, qa_undo2) = (qa.clone(), qa_undo.clone());

@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const LIST: &str = "qa_list";
 pub const PIN: &str = "qa_pin";
@@ -175,6 +175,79 @@ struct Pair {
     outline: Vec<String>,
     #[serde(default)]
     cards: Vec<Card>,
+    /// Another's words went into the same turn (b58db / 9ad07 12-18): a letter written into the
+    /// turn under way, or the pair asked inside a turn another's write started. Its answer may
+    /// answer the letter as much as the person (the page: 「可能已在這則回答」).
+    #[serde(default)]
+    mixed: bool,
+    /// How many letters were written into its turns while it was open (afb95 L1).
+    #[serde(default)]
+    letters_in_turn: u32,
+    /// Who answered, as that seat was when its turn wrote the answer (the owner 12-18:
+    /// 「問答 也要帶出 回答的 當時席位是誰」). Display only (afb95 REVIEW-r45-qa-AB B4): it never
+    /// decides who may see or change anything, nor whose work a thing is; only [`view`] reads
+    /// it (a_seats_answer_carries_who_answered_then checks this file's source). Absent on a
+    /// pair answered before r45, never filled in later; an r44 aibd reads the file and drops it
+    /// when it writes the file again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    by: Option<By>,
+}
+
+/// [`Pair::by`]: `code` is the identity, `name` and `model` are hints (afb95 B2, B3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+struct By {
+    seat: String,
+    code: String,
+    name: String,
+    provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
+    at: String,
+}
+
+/// A seat as it is now: its code, display name and provider ([`QaPairs::set_who`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Who {
+    pub code: String,
+    pub name: String,
+    pub provider: String,
+}
+
+/// How aibd tells who a seat is now (`None`: no such seat).
+pub type WhoOf = Arc<dyn Fn(&str) -> Option<Who> + Send + Sync>;
+
+/// [`By::name`]'s most characters; a longer one is cut and ends in `…` (afb95 B2).
+pub const BY_NAME_MAX: usize = 40;
+
+/// A character a name loses (afb95 B1, the class of the page's toolPlain): every Cc and Cf, and
+/// the line and paragraph separators.
+fn name_drops(c: char) -> bool {
+    c.is_control()
+        || crate::skills_page::is_invisible(c)
+        || matches!(c,
+            '\u{0600}'..='\u{0605}'
+            | '\u{06DD}'
+            | '\u{070F}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08E2}'
+            | '\u{206A}'..='\u{206F}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{110BD}'
+            | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}')
+}
+
+/// A seat's name as [`By`] keeps it: the characters [`name_drops`] are gone, at most
+/// [`BY_NAME_MAX`] kept, a cut marked with `…`.
+pub fn by_name(name: &str) -> String {
+    let kept: Vec<char> = name.chars().filter(|c| !name_drops(*c)).collect();
+    let mut out: String = kept.iter().take(BY_NAME_MAX).collect();
+    if kept.len() > BY_NAME_MAX {
+        out.push('…');
+    }
+    out
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -207,6 +280,12 @@ pub enum Undo {
         state: State,
         why: Option<String>,
     },
+    /// A letter went into the turn under way: the open pair was marked mixed.
+    Mixed {
+        id: String,
+        mixed: bool,
+        letters_in_turn: u32,
+    },
     /// Nothing was changed.
     Nothing,
 }
@@ -227,7 +306,11 @@ pub struct QaPairs {
     /// Each seat's last words in its turn under way, and whether that turn failed (codex says
     /// so in its turn's end).
     said: Mutex<HashMap<String, (String, bool)>>,
+    /// Each seat's model in its turn under way, as its transcript says (claude's assistant
+    /// lines); none when it says none.
+    models: Mutex<HashMap<String, String>>,
     events: Option<std::sync::Arc<aib_store::Store>>,
+    who: OnceLock<WhoOf>,
 }
 
 impl QaPairs {
@@ -242,8 +325,15 @@ impl QaPairs {
             pending,
             doc: Mutex::new(None),
             said: Mutex::new(HashMap::new()),
+            models: Mutex::new(HashMap::new()),
             events,
+            who: OnceLock::new(),
         }
+    }
+
+    /// How aibd tells who a seat is (once; the server sets it). Unset: answers carry no `by`.
+    pub fn set_who(&self, f: WhoOf) {
+        let _ = self.who.set(f);
     }
 
     fn path(&self) -> PathBuf {
@@ -373,6 +463,11 @@ impl QaPairs {
                 pinned: false,
                 outline: Vec::new(),
                 cards,
+                // asked inside a turn another's write started (the person's own turn has its
+                // pair open)
+                mixed: !fresh,
+                letters_in_turn: 0,
+                by: None,
             });
             d.open.insert(seat.to_owned(), id.clone());
             let undo = Undo::Made {
@@ -393,9 +488,16 @@ impl QaPairs {
         }
     }
 
-    /// A write to `seat` that is not the person's: the open pair takes no more answers (the
-    /// turn it starts is not an answer to the person). A pair still asked has no answer.
-    pub fn other_writes(&self, seat: &str) -> Undo {
+    /// A write to `seat` that is not the person's. `fresh`: it starts a turn (the seat was not
+    /// in one): the open pair takes no more answers (that turn is not an answer to the person),
+    /// and a pair still asked has no answer. Written into a turn under way it starts none: that
+    /// turn's end still answers the open pair (9ad07 12-18: a letter delivered into the owner's
+    /// turn froze the pair as other_write and dropped the answer), which is marked mixed and
+    /// counts the letter.
+    pub fn other_writes(&self, seat: &str, fresh: bool) -> Undo {
+        if !fresh {
+            return self.letter_in_turn(seat);
+        }
         let r = self.with(|d| {
             let Some(id) = d.open.remove(seat) else {
                 return (None, false);
@@ -415,6 +517,36 @@ impl QaPairs {
                 p.no_answer_why = Some("other_write".into());
             }
             (Some((undo, id, p.state)), true)
+        });
+        match r {
+            Ok(Some((undo, id, state))) => {
+                self.emit(&id, seat, state.word());
+                undo
+            }
+            _ => Undo::Nothing,
+        }
+    }
+
+    /// A letter written into `seat`'s turn under way: its open pair, if any, is mixed.
+    fn letter_in_turn(&self, seat: &str) -> Undo {
+        let r = self.with(|d| {
+            let Some(p) = d
+                .open
+                .get(seat)
+                .cloned()
+                .and_then(|id| d.pairs.iter_mut().find(|p| p.id == id))
+                .filter(|p| !p.frozen)
+            else {
+                return (None, false);
+            };
+            let undo = Undo::Mixed {
+                id: p.id.clone(),
+                mixed: p.mixed,
+                letters_in_turn: p.letters_in_turn,
+            };
+            p.mixed = true;
+            p.letters_in_turn = p.letters_in_turn.saturating_add(1);
+            (Some((undo, p.id.clone(), p.state)), true)
         });
         match r {
             Ok(Some((undo, id, state))) => {
@@ -445,6 +577,17 @@ impl QaPairs {
                 if let Some(p) = d.pairs.iter_mut().find(|p| &p.id == id) {
                     p.q = q.clone();
                     p.q_added = *q_added;
+                }
+                ((), true)
+            }
+            Undo::Mixed {
+                id,
+                mixed,
+                letters_in_turn,
+            } => {
+                if let Some(p) = d.pairs.iter_mut().find(|p| &p.id == id) {
+                    p.mixed = *mixed;
+                    p.letters_in_turn = *letters_in_turn;
                 }
                 ((), true)
             }
@@ -483,6 +626,17 @@ impl QaPairs {
         };
         let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
         if v.get("type").and_then(Value::as_str) == Some("assistant") {
+            // a hint (afb95 B3): kept only in the model words' own form, else none
+            if let Some(m) = v
+                .pointer("/message/model")
+                .and_then(Value::as_str)
+                .filter(|m| crate::model_live::value_ok(m))
+            {
+                self.models
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(seat.to_owned(), m.to_owned());
+            }
             let text = claude_text(&v);
             if !text.is_empty() {
                 said.insert(seat.to_owned(), (text, false));
@@ -537,6 +691,12 @@ impl QaPairs {
             Some(_) => ((!last.is_empty()).then_some(last), false, true),
             None => ((!last.is_empty()).then_some(last), failed, false),
         };
+        let model = self
+            .models
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(seat);
+        let who = self.who.get().and_then(|f| f(seat));
         let home = home_dir();
         let pending = self.pending.clone();
         let r = self.with(|d| {
@@ -556,8 +716,18 @@ impl QaPairs {
                 return (None, false);
             };
             let text = text.trim();
+            let at = crate::sessions::now_rfc3339();
             p.turn_n += 1;
-            p.answered_at = Some(crate::sessions::now_rfc3339());
+            p.answered_at = Some(at.clone());
+            // the answer's seat as it is now; a later answer replaces it whole
+            p.by = who.map(|w| By {
+                seat: seat.to_owned(),
+                code: w.code,
+                name: by_name(&w.name),
+                provider: w.provider,
+                model,
+                at,
+            });
             p.state = State::Answered;
             p.no_answer_why = None;
             p.cards.retain(|c| card_side(c) == Side::Q);
@@ -593,6 +763,10 @@ impl QaPairs {
     /// session is not running (the page shows 「沒等到答」, appendix 1 N2).
     pub fn session_ended(&self, seat: &str, by: &str) {
         self.said
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(seat);
+        self.models
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(seat);
@@ -773,7 +947,7 @@ pub fn is_act(body: &Value) -> bool {
 }
 
 fn view(p: &Pair, name: &str, archived: bool, live: bool) -> Value {
-    json!({
+    let mut v = json!({
         "id": p.id,
         "seat": p.seat,
         "seat_name": name,
@@ -795,7 +969,20 @@ fn view(p: &Pair, name: &str, archived: bool, live: bool) -> Value {
         "pinned": p.pinned,
         "outline": p.outline,
         "cards": p.cards,
-    })
+    });
+    // absent = false / 0, so an older page reads the item as before
+    if let Some(o) = v.as_object_mut() {
+        if p.mixed {
+            o.insert("mixed".into(), json!(true));
+        }
+        if p.letters_in_turn > 0 {
+            o.insert("letters_in_turn".into(), json!(p.letters_in_turn));
+        }
+        if let Some(b) = &p.by {
+            o.insert("by".into(), json!(b));
+        }
+    }
+    v
 }
 
 fn load(path: &Path) -> Result<Doc, Refused> {
@@ -1327,7 +1514,7 @@ mod tests {
         q.asked("seat_a", &ask("q?"), true);
         q.turn_ended("seat_a", Some(&result("mine")), false);
         // a seat's letter starts a turn: its answer is not the person's
-        let u = q.other_writes("seat_a");
+        let u = q.other_writes("seat_a", true);
         q.turn_ended("seat_a", Some(&result("the letter's answer")), false);
         let p = &list(&q, "seat_a")[0];
         assert_eq!(p["a"], "mine", "reason: foreign_turn_taken");
@@ -1342,11 +1529,184 @@ mod tests {
         );
         // a pair still asked when another writes has no answer
         q.asked("seat_a", &ask("q2?"), true);
-        q.other_writes("seat_a");
+        q.other_writes("seat_a", true);
         let p = &list(&q, "seat_a")[0];
         assert_eq!(
             (p["state"].as_str(), p["no_answer_why"].as_str()),
             (Some("no_answer"), Some("other_write"))
+        );
+    }
+
+    /// 9ad07 12-18 (the owner's 23:59 case): a letter written into a turn under way starts no
+    /// turn and freezes nothing; that turn's end answers the person's question, every text the
+    /// person typed into it too; the next turn a letter starts does not replace the answer.
+    #[test]
+    fn a_letter_into_a_turn_under_way_leaves_the_question_to_that_turns_answer() {
+        let (_d, q) = new();
+        q.asked("seat_a", &ask("剛又卡死了?"), true);
+        assert!(
+            matches!(q.other_writes("seat_a", false), Undo::Mixed { .. }),
+            "reason: letter_in_turn_not_marked"
+        );
+        q.asked("seat_a", &ask("還在嗎?"), false);
+        q.turn_ended("seat_a", Some(&result("處理好了")), false);
+        let l = list(&q, "seat_a");
+        assert_eq!(l.len(), 1, "reason: letter_made_a_pair");
+        let p = &l[0];
+        assert_eq!(
+            (p["state"].as_str(), p["a"].as_str()),
+            (Some("answered"), Some("處理好了")),
+            "reason: letter_in_turn_froze"
+        );
+        assert_eq!(
+            p["q"], "剛又卡死了?\n還在嗎?",
+            "reason: texts_in_turn_split"
+        );
+        assert_eq!(p["frozen"], false, "reason: letter_in_turn_froze");
+        assert_eq!(p["mixed"], true, "reason: mixed_not_recorded");
+        assert_eq!(p["letters_in_turn"], 1, "reason: letters_not_counted");
+        // the next turn, started by a letter, is not an answer to it
+        q.other_writes("seat_a", true);
+        q.turn_ended("seat_a", Some(&result("the letter's answer")), false);
+        let p = &list(&q, "seat_a")[0];
+        assert_eq!(p["a"], "處理好了", "reason: next_letter_replaced");
+        assert_eq!(p["frozen"], true, "reason: fresh_letter_not_frozen");
+    }
+
+    /// b58db / 9ad07 12-18, the owner's order on seat 9ad07 (23:58–00:04, order and kind of
+    /// writes only, no text): a letter starts the turn, the person types twice, another letter
+    /// comes, the turn ends. One pair, mixed, answered by that turn; the pair before it keeps
+    /// its answer (frozen, not superseded); a turn of the person's own is not mixed. A failed
+    /// letter write puts the mark back.
+    #[test]
+    fn the_persons_texts_in_a_turn_a_letter_started_are_one_mixed_pair() {
+        let (_d, q) = new();
+        q.asked("seat_a", &ask("前一題?"), true);
+        q.turn_ended("seat_a", Some(&result("前答")), false);
+        assert!(
+            list(&q, "seat_a")[0].get("mixed").is_none(),
+            "reason: own_turn_mixed"
+        );
+        q.other_writes("seat_a", true);
+        q.asked("seat_a", &ask("卡住了?"), false);
+        q.asked("seat_a", &ask("還在嗎?"), false);
+        let u = q.other_writes("seat_a", false);
+        q.undo(&u);
+        assert!(
+            list(&q, "seat_a")[0].get("letters_in_turn").is_none(),
+            "reason: failed_letter_counted"
+        );
+        q.other_writes("seat_a", false);
+        q.turn_ended("seat_a", Some(&result("都處理了")), false);
+        let l = list(&q, "seat_a");
+        assert_eq!(l.len(), 2, "reason: texts_in_turn_split");
+        assert_eq!(l[0]["q"], "卡住了?\n還在嗎?", "reason: texts_in_turn_split");
+        assert_eq!(
+            (l[0]["state"].as_str(), l[0]["a"].as_str()),
+            (Some("answered"), Some("都處理了")),
+            "reason: letter_in_turn_froze"
+        );
+        assert_eq!(l[0]["mixed"], true, "reason: mixed_not_recorded");
+        assert_eq!(l[0]["letters_in_turn"], 1, "reason: letters_not_counted");
+        assert_eq!(
+            (
+                l[1]["state"].as_str(),
+                l[1]["a"].as_str(),
+                l[1]["frozen"].as_bool()
+            ),
+            (Some("answered"), Some("前答"), Some(true)),
+            "reason: earlier_pair_superseded"
+        );
+    }
+
+    fn said_by(model: &str, text: &str) -> Vec<u8> {
+        json!({"type": "assistant", "message": {"model": model,
+            "content": [{"type": "text", "text": text}]}})
+        .to_string()
+        .into_bytes()
+    }
+
+    /// The owner 12-18 「問答 也要帶出 回答的 當時席位是誰」, afb95 REVIEW-r45-qa-AB B1–B6: the
+    /// answering turn writes who the seat was then; the name loses every hidden character and
+    /// a cut is marked; a model not in the model words' form is left out; the next answering
+    /// turn replaces `by` whole; a pair with no answer, and one written before r45, has none.
+    #[test]
+    fn a_seats_answer_carries_who_answered_then() {
+        let (_d, q) = new();
+        let name = std::sync::Arc::new(Mutex::new(String::from(
+            "AIB2\u{200B}整合\u{202E}統籌\n\u{2028}\u{FEFF}\u{2060}\u{0007}\u{FFF9}",
+        )));
+        let n2 = name.clone();
+        q.set_who(Arc::new(move |seat| {
+            (seat == "seat_a").then(|| Who {
+                code: "aaaa1".into(),
+                name: n2.lock().unwrap().clone(),
+                provider: "claude".into(),
+            })
+        }));
+        q.asked("seat_a", &ask("q?"), true);
+        assert!(
+            list(&q, "seat_a")[0].get("by").is_none(),
+            "reason: by_before_answer"
+        );
+        q.heard("seat_a", &said_by("claude-opus-5-5", "a"), false);
+        q.turn_ended("seat_a", Some(&result("a")), false);
+        let p = &list(&q, "seat_a")[0];
+        assert_eq!(p["by"]["seat"], "seat_a");
+        assert_eq!(p["by"]["code"], "aaaa1", "reason: by_code_missing");
+        assert_eq!(
+            p["by"]["name"], "AIB2整合統籌",
+            "reason: hidden_kept {}",
+            p["by"]
+        );
+        assert_eq!(p["by"]["provider"], "claude");
+        assert_eq!(p["by"]["model"], "claude-opus-5-5", "reason: model_dropped");
+        assert_eq!(p["by"]["at"], p["answered_at"], "reason: by_at_not_answer");
+        // the seat renamed, a model not in the words' form: the next answer replaces it whole
+        *name.lock().unwrap() = "一".repeat(BY_NAME_MAX + 1);
+        q.heard("seat_a", &said_by("Opus 5.5 \u{202E}", "b"), false);
+        q.turn_ended("seat_a", Some(&result("b")), false);
+        let p = &list(&q, "seat_a")[0];
+        assert_eq!(
+            p["by"]["name"],
+            format!("{}…", "一".repeat(BY_NAME_MAX)),
+            "reason: cut_not_marked"
+        );
+        assert!(p["by"].get("model").is_none(), "reason: bad_model_kept");
+        assert_eq!(by_name(&"一".repeat(BY_NAME_MAX)), "一".repeat(BY_NAME_MAX));
+        // a pair from before r45 has no by, and reads; a field this version does not know
+        // is read past (an r44 aibd reads an r45 file the same way)
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join(FILE),
+            json!({"version": 1, "pairs": [{"id": "qa_0000000000000001", "seat": "seat_a",
+                "source": "input", "asked_at": "2026-12-01T00:00:00Z", "q": "old?",
+                "a": "old", "answered_at": "2026-12-01T00:00:01Z", "state": "answered",
+                "no_answer_why": null, "later_field": 1}], "open": {}})
+            .to_string(),
+        )
+        .unwrap();
+        let old = QaPairs::new(d.path(), None, None);
+        let p = &list(&old, "seat_a")[0];
+        assert_eq!(p["a"], "old", "reason: old_file_unread");
+        assert!(p.get("by").is_none(), "reason: by_backfilled");
+        // display only (afb95 B4): this file reads by in view() alone
+        let src = include_str!("qa_pairs.rs");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        let reads: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .filter(|l| {
+                // `p.by` as a whole name (not p.bytes())
+                l.match_indices("p.by").any(|(i, _)| {
+                    !l[i + 4..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                })
+            })
+            .collect();
+        assert_eq!(
+            reads,
+            ["p.by = who.map(|w| By {", "if let Some(b) = &p.by {"],
+            "reason: by_feeds_a_decision"
         );
     }
 
@@ -1360,7 +1720,7 @@ mod tests {
         q.undo(&u);
         assert_eq!(list(&q, "seat_a").len(), 1, "reason: failed_write_kept");
         // and a letter after it still freezes the old one (appendix 1 L1)
-        q.other_writes("seat_a");
+        q.other_writes("seat_a", true);
         q.turn_ended("seat_a", Some(&result("letter")), false);
         assert_eq!(
             list(&q, "seat_a")[0]["a"],
@@ -1562,6 +1922,9 @@ mod tests {
                     pinned: false,
                     outline: Vec::new(),
                     cards: Vec::new(),
+                    mixed: false,
+                    letters_in_turn: 0,
+                    by: None,
                 });
             }
             ((), true)
@@ -1676,7 +2039,10 @@ mod tests {
             );
         }
         assert!(
-            ss.contains(concat!("(Some(q), None) => q.other_writes", "(seat_id),")),
+            ss.contains(concat!(
+                "(Some(q), None) => q.other_writes",
+                "(seat_id, fresh),"
+            )),
             "reason: other_write_not_frozen"
         );
         assert!(

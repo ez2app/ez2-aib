@@ -583,11 +583,28 @@ pub async fn run(
         state.store.clone(),
     )));
     // 問答 (DESIGN-qa-pair-aibd r4): the person's questions and the answers of their turns
-    sessions.set_qa(Arc::new(crate::qa_pairs::QaPairs::new(
+    let qa = Arc::new(crate::qa_pairs::QaPairs::new(
         state.contacts.folder(),
         crate::docs::doc_root("pending"),
         Some(state.store.clone()),
-    )));
+    ));
+    // 問答 `by` (the owner 12-18): who a seat is when its turn answers; its code as the seat's
+    // own AIB_SEAT_CODE says it (a moved seat's old code, else its own)
+    {
+        let (store, db) = (state.store.clone(), state.messages.clone());
+        qa.set_who(Arc::new(move |seat| {
+            let name = store.seat(seat).ok().flatten()?.name;
+            let provider = store.seat_meta(seat).ok().flatten()?.provider;
+            let code = crate::seat_dm::moved_code(&db, seat)
+                .unwrap_or_else(|| crate::seats::seat_code(seat));
+            Some(crate::qa_pairs::Who {
+                code,
+                name,
+                provider,
+            })
+        }));
+    }
+    sessions.set_qa(qa);
     // G13: a seat's turn answer back into the conversation that called it
     crate::reply_back::start(state.clone());
     // FLOW 5.2.1: the reading seats' answers, and the rounds still running waited on again
