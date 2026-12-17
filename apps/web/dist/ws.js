@@ -144,13 +144,65 @@
   }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // 訊息內文的 markdown 顯示(9ad07 12-15 Andy「對話中顯示的是 markdown 語法」):先整段 esc,再在跳脫過的字上轉;只產生下面這幾個固定標籤與 class,
-  // 原文的任何字都不會變成標籤或屬性(ol 的 start 只放數字)。範圍:**粗體**、`行內碼`、``` 區塊、- / * / 1. 清單、# / ## / ### 標題;[字](網址) 只留字,不做外部連結。
+  // 原文的任何字都不會變成標籤或屬性(ol 的 start 只放數字)。範圍:**粗體**、*斜體*、~~刪除線~~、`行內碼`、``` 區塊、- / * / + / 1. 清單(含層次、[ ] 待辦)、# 到 ###### 標題、| 表格 |、> 引用、--- 分隔線;[字](網址) 與 ![說明](圖) 只留字,不做外部連結。
   // 輸入框與草稿不轉;預覽列、第一行照舊純文字。r40 共同對話的泡泡經 window.__aibMd 共用同一份。
   const mdInline = (s) => s.split(/(`[^`\n]+`)/).map((p, k) => (k % 2 ? `<code class="md-c">${p.slice(1, -1)}</code>` : p
-    .replace(/\[([^[\]\n]{1,200})\]\((?:https?:|mailto:|\/|\.\/|#)[^()\s]{0,2048}\)/gi, '$1')
-    .replace(/\*\*(?=\S)(.+?)\*\*/g, (m, b) => (/\s$/.test(b) ? m : `<b class="md-b">${b}</b>`)))).join('');
-  function mdHtml(src) {
-    const L = esc(src).replace(/\r\n?/g, '\n').split('\n'), seg = [];
+    .replace(/!\[([^[\]\n]{0,200})\]\([^()\s]{1,2048}\)/g, '$1')
+    .replace(/\[([^[\]\n]{1,200})\]\((?:https?:|file:|mailto:|\/|\.\/|#)[^()\s]{0,2048}\)/gi, '$1')
+    .replace(/\*\*\*([^\s*<][^*\n<]{0,400})\*\*\*/g, (m, b) => (/\s$/.test(b) ? m : `<b class="md-b"><i class="md-i">${b}</i></b>`))
+    .replace(/\*\*(?=\S)(.+?)\*\*/g, (m, b) => (/\s$/.test(b) ? m : `<b class="md-b">${b}</b>`))
+    // 斜體:前後要是空白、中文或標點才算;*.js、a*b*c、/*註解*/ 不是(萬用字元、算式、程式照原樣)
+    .replace(/(^|[^\w*/\\.-])\*([^\s*<./][^*\n<]{0,400})\*(?![\w*/.-])/g, (m, a, b) => (/\s$/.test(b) ? m : `${a}<i class="md-i">${b}</i>`))
+    .replace(/~~([^\s~<][^~\n<]{0,400})~~/g, (m, b) => (/\s$/.test(b) ? m : `<s class="md-s">${b}</s>`)))).join('');
+  // 表格一行切成格(Andy 12-18「|---|---| 的語法,如何在對話中也能正確的顯示」):頭尾的 | 不算,\| 是字;逐字走一遍,不用會回溯的正規式
+  const mdCells = (ln) => {
+    const t = ln.trim(), out = []; let c = '';
+    for (let k = t[0] === '|' ? 1 : 0; k < t.length; k++) {
+      if (t[k] === '\\' && t[k + 1] === '|') { c += '|'; k++; } else if (t[k] === '|') { out.push(c.trim()); c = ''; } else c += t[k];
+    }
+    if (c.trim() || !out.length) out.push(c.trim());
+    return out;
+  };
+  // 第二行是 |---|:--:| 而且格數跟表頭一樣才是表格;交回每一欄靠哪邊,不是就 null。超過 40 欄當普通字
+  const mdTable = (hd, dl) => {
+    if (dl === undefined || !hd.includes('|') || !dl.includes('|') || !dl.includes('-')) return null;
+    const d = mdCells(dl);
+    if (d.length > 40 || !d.every((x) => /^:?-+:?$/.test(x)) || mdCells(hd).length !== d.length) return null;
+    return d.map((x) => (x.endsWith(':') ? (x[0] === ':' ? ' class="md-tc"' : ' class="md-tr"') : ''));
+  };
+  const MD_UL = /^\s*[-*+]\s+/, MD_OL = /^\s*(\d{1,9})[.)]\s+/, MD_HR = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/, MD_Q = /^ {0,3}&gt;(?:&gt;| |$)/;
+  const mdInd = (ln) => { let n = 0; for (const c of ln) { if (c === ' ') n++; else if (c === '\t') n += 4; else break; } return n; };
+  // 清單:縮排 2 格以上就往裡一層(最多 6 層);縮排的續行留在同一項裡;交回 [html, 下一行]
+  function mdList(L, i) {
+    const st = []; let h = '';
+    const close = () => { h += `</li></${st.pop().o ? 'ol' : 'ul'}>`; };
+    for (; i < L.length; i++) {
+      const ln = L[i], isU = MD_UL.test(ln), isO = !isU && MD_OL.test(ln);
+      if (MD_HR.test(ln)) break;
+      if (!isU && !isO) {
+        let k = i; while (k < L.length && !L[k].trim()) k++; // 空行後面還是縮排的,才算同一張清單
+        if (k >= L.length || mdInd(L[k]) < 2 || mdInd(L[k]) <= st[0].ind || /^\s*```/.test(L[k]) || mdTable(L[k], L[k + 1])) break;
+        if (k > i) { i = k - 1; continue; }
+        h += `\n${mdInline(ln.trim())}`; continue;
+      }
+      const ind = mdInd(ln), num = isO ? Number(MD_OL.exec(ln)[1]) : 1;
+      while (st.length > 1 && ind < st[st.length - 1].ind && ind < st[st.length - 2].ind + 2) close();
+      const top = st[st.length - 1];
+      if (top && (ind < top.ind + 2 || st.length >= 6)) { if (top.o === isO) h += '</li>'; else close(); }
+      if (!top || !st.length || st[st.length - 1] !== top || (ind >= top.ind + 2 && st.length < 6)) {
+        st.push({ ind, o: isO });
+        h += isO ? `<ol class="md-ol"${num !== 1 ? ` start="${num}"` : ''}>` : '<ul class="md-ul">';
+      }
+      const t = ln.replace(isO ? MD_OL : MD_UL, ''), box = /^\[([ xX])\]\s/.exec(t);
+      h += `<li>${box ? (box[1] === ' ' ? '☐ ' : '☑ ') : ''}${mdInline(box ? t.slice(4) : t)}`;
+    }
+    while (st.length) close();
+    return [h, i];
+  }
+  // 只吃已經跳脫過的行;外面一律經 mdHtml(不把「已跳脫」做成參數,免得 .map(mdHtml) 這種叫法跳過 esc)
+  const mdHtml = (src) => mdBlocks(esc(src).replace(/\r\n?/g, '\n').split('\n'), 0);
+  function mdBlocks(L, depth) {
+    const seg = [];
     // 最後一個收尾 ``` 在哪一行:開頭後面沒有收尾的就當普通字(afb95 N1),一次算好,不每個開頭都往後找
     let lastClose = -1;
     L.forEach((x, k) => { if (/^\s*```\s*$/.test(x)) lastClose = k; });
@@ -163,19 +215,29 @@
         seg.push({ b: true, h: `<pre class="md-pre"><code>${code.join('\n')}</code></pre>` });
         continue;
       }
-      // 標題:只用不回溯的 /^(#{1,3})\s+(.*)$/ 抓,結尾的空白和 # 用迴圈去掉(afb95 L1:原本一條 \s*#*\s*$ 的正規式在長空白行是 n³,會卡死頁面)
-      const hd = /^(#{1,3})\s+(.*)$/.exec(ln);
+      // 標題:只用不回溯的 /^(#{1,6})\s+(.*)$/ 抓,結尾的空白和 # 用迴圈去掉(afb95 L1:原本一條 \s*#*\s*$ 的正規式在長空白行是 n³,會卡死頁面)
+      const hd = /^(#{1,6})\s+(.*)$/.exec(ln);
       let ht = hd ? hd[2].trimEnd() : '';
       while (ht.endsWith('#')) ht = ht.slice(0, -1);
       ht = ht.trimEnd();
-      if (hd && ht) { seg.push({ b: true, h: `<div class="md-h md-h${hd[1].length}">${mdInline(ht)}</div>` }); i++; continue; }
-      const ul = /^\s*[-*]\s+/, ol = /^\s*(\d{1,9})[.)]\s+/;
-      if (ul.test(ln) || ol.test(ln)) {
-        const isO = !ul.test(ln), re = isO ? ol : ul, first = isO ? Number(ol.exec(ln)[1]) : 1, li = [];
-        for (; i < L.length && re.test(L[i]); i++) li.push(`<li>${mdInline(L[i].replace(re, ''))}</li>`);
-        seg.push({ b: true, h: isO ? `<ol class="md-ol"${first !== 1 ? ` start="${first}"` : ''}>${li.join('')}</ol>` : `<ul class="md-ul">${li.join('')}</ul>` });
+      if (hd && ht) { seg.push({ b: true, h: `<div class="md-h md-h${Math.min(hd[1].length, 4)}">${mdInline(ht)}</div>` }); i++; continue; }
+      const al = mdTable(ln, L[i + 1]);
+      if (al) {
+        // 多出來的格併進最後一格,字不會不見;少的就少,不補空格;格裡的 <br> 換行
+        const tr = (x, tag) => { const c = mdCells(x), n = al.length; if (c.length > n) c.push(c.splice(n - 1).join(' | ')); return `<tr>${c.map((v, k) => `<${tag}${al[k]}>${mdInline(v).replace(/&lt;br ?\/?&gt;/gi, '<br>')}</${tag}>`).join('')}</tr>`; };
+        const rows = [], head = tr(ln, 'th');
+        for (i += 2; i < L.length && L[i].includes('|'); i++) rows.push(tr(L[i], 'td'));
+        seg.push({ b: true, h: `<div class="md-tw"><table class="md-t"><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>` });
         continue;
       }
+      if (MD_HR.test(ln)) { seg.push({ b: true, h: '<div class="md-hr"></div>' }); i++; continue; }
+      if (depth < 3 && MD_Q.test(ln)) {
+        const q = [];
+        for (; i < L.length && MD_Q.test(L[i]); i++) q.push(L[i].replace(/^ {0,3}&gt; ?/, ''));
+        seg.push({ b: true, h: `<div class="md-q">${mdBlocks(q, depth + 1)}</div>` });
+        continue;
+      }
+      if (MD_UL.test(ln) || MD_OL.test(ln)) { const [h, n] = mdList(L, i); seg.push({ b: true, h }); i = n; continue; }
       seg.push({ b: false, h: mdInline(ln) });
       i++;
     }
@@ -11548,7 +11610,7 @@
   // SC_KEEP = ws.css 裡會自己捲動(overflow auto / scroll)的區;.tl 與 .adlg 各有自己的還原(keepScroll / apRestore)。
   // 還原放在 render 之後的微任務(見 render);重畫後同一區已被別處捲過就不蓋。
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
-  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.md-pre', '.db', '.atxp'];
+  const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.md-pre', '.md-tw', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
   const SC_SELF = ['.tl', '.adlg', '.nnext', '.perflog']; // .perflog:效能紀錄在 body 底下,render 不碰它
   function scKeep(root) {

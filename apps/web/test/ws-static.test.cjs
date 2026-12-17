@@ -14634,10 +14634,12 @@ lateChecks.push((async () => {
   const a = ws.indexOf('  const esc = ('), b = ws.indexOf('  try { window.__aibMd = mdHtml;');
   ok(a > 0 && b > a, 'reason: md_block_found');
   const md = new Function(ws.slice(a, b) + 'return mdHtml;')();
-  const TAG = /<\/?([a-z0-9]+)([^>]*)>/gi, OKTAG = /^(?:b|code|pre|div|ul|ol|li)$/, OKATTR = /^(?:| class="md-[a-z0-9 -]+"| class="md-ol" start="\d{1,9}")$/;
+  const TAG = /<\/?([a-z0-9]+)([^>]*)>/gi, OKTAG = /^(?:b|i|s|br|code|pre|div|ul|ol|li|table|thead|tbody|tr|th|td)$/, OKATTR = /^(?:| class="md-[a-z0-9 -]+"| class="md-ol" start="\d{1,9}")$/;
   const onlyOurs = (h) => [...h.matchAll(TAG)].every((m) => OKTAG.test(m[1]) && OKATTR.test(m[2]));
   const evil = ['**<script>alert(1)</script>**', '`<img src=x onerror=alert(1)>`', '**`<svg onload=alert(1)>`**', '```\n</code></pre><img src=x onerror=alert(1)>\n```',
-    '# <iframe src=javascript:alert(1)>', '- <a href="javascript:alert(1)">x</a>', '1. "><img onerror=alert(1)>', '[x](https://e.example/"onmouseover="alert(1))', '**"onerror="alert(1)**', "`'onerror='alert(1)`", '<b class="md-b" onclick=alert(1)>x</b>'];
+    '# <iframe src=javascript:alert(1)>', '- <a href="javascript:alert(1)">x</a>', '1. "><img onerror=alert(1)>', '[x](https://e.example/"onmouseover="alert(1))', '**"onerror="alert(1)**', "`'onerror='alert(1)`", '<b class="md-b" onclick=alert(1)>x</b>',
+    '| <img src=x onerror=alert(1)> | "onclick="alert(1) |\n|---|:-:|\n| </td></table><script>x</script> | **<svg onload=alert(1)>**<br onclick=alert(1)> |', '> <img src=x onerror=alert(1)>\n>> <script>x</script>', '*<img src=x onerror=alert(1)>* ~~<svg onload=alert(1)>~~ ***<a href=x>***',
+    '- a\n  - <img src=x onerror=alert(1)>\n    <script>x</script>\n- [x] <iframe>', '![<img onerror=alert(1)>](x) ![a](javascript:alert)', '#### <iframe src=x>'];
   for (const t of evil) {
     const h = md(t);
     ok(onlyOurs(h) && !/<(?:script|img|svg|iframe|a)\b/i.test(h) && !/\son[a-z]+=/i.test(h.replace(/&[a-z#0-9]+;|[^<>]+(?=<|$)/gi, '')), 'reason: md_no_raw_tag ' + JSON.stringify(t) + ' → ' + h);
@@ -14650,7 +14652,8 @@ lateChecks.push((async () => {
   ok(md('```\n沒關') === '```\n沒關' && md('```a\n```b\nc\n```\nd') === '<pre class="md-pre"><code>```b\nc</code></pre>d', 'reason: md_fence_unclosed'); // afb95 N1:沒收尾的開頭當普通字
   // afb95 L1 / M1:病態行(一則 32 KiB 的上限)都要很快畫完;原本的標題、連結正規式是 n³ / n²,會卡死頁面
   { const K = 32 * 1024, slow = [];
-    const bad = { head: '# a' + ' '.repeat(K - 4) + 'x', head2: '## ' + ' '.repeat(K - 4) + '#', link: '[a'.repeat(K / 2), link2: '[' + 'a'.repeat(150) + '](', linkUrl: '[x](http://' + 'a'.repeat(K - 12), bold: '**a '.repeat(K / 4), code: '`a'.repeat(K / 2), list: '- ' + '*'.repeat(K - 2), fence: '```a\n'.repeat(K / 5) };
+    const bad = { head: '# a' + ' '.repeat(K - 4) + 'x', head2: '## ' + ' '.repeat(K - 4) + '#', link: '[a'.repeat(K / 2), link2: '[' + 'a'.repeat(150) + '](', linkUrl: '[x](http://' + 'a'.repeat(K - 12), bold: '**a '.repeat(K / 4), code: '`a'.repeat(K / 2), list: '- ' + '*'.repeat(K - 2), fence: '```a\n'.repeat(K / 5), pipes: '|'.repeat(K / 2) + '\n' + '|-'.repeat(K / 4), table: '|a|b|\n|-|-|\n' + '|x|\n'.repeat(K / 4 - 4), heads: '|a|\n'.repeat(K / 4), dashes: '|a|\n|' + '-'.repeat(K - 6),
+      deep: Array.from({ length: 250 }, (_, k) => ' '.repeat(k) + '- a').join('\n'), listGap: '- a\n' + '\n'.repeat(K - 8) + 'x', gaps: ('- a\n' + '\n'.repeat(60) + '  b\n').repeat(K / 70 | 0), quote: '>'.repeat(K), quotes: '> a\n'.repeat(K / 4), star: '*a '.repeat(K / 3 | 0), star3: '***a '.repeat(K / 5 | 0), tilde: '~~a '.repeat(K / 4), img: '![a'.repeat(K / 3 | 0), img2: ('![' + 'a'.repeat(190) + '](').repeat(K / 200 | 0), hr: '-'.repeat(K - 1) + 'x', spaces: ' '.repeat(K) };
     bad.link2 = bad.link2.repeat(Math.floor(K / bad.link2.length));
     // 由短到長:1 KiB、4 KiB、32 KiB;短的就慢了就不再試長的(回溯的寫法在 32 KiB 要跑幾小時,不能讓整支測試卡住)
     const took = (t) => { let best = Infinity; for (let r = 0; r < 3; r++) { const t0 = process.hrtime.bigint(); md(t); best = Math.min(best, Number(process.hrtime.bigint() - t0) / 1e6); } return best; };
@@ -14660,6 +14663,23 @@ lateChecks.push((async () => {
   ok(md('# 大\n## 中\n### 小\n#不是') === '<div class="md-h md-h1">大</div><div class="md-h md-h2">中</div><div class="md-h md-h3">小</div>#不是', 'reason: md_heading');
   ok(md('前\n- a\n* **b**\n後') === '前<ul class="md-ul"><li>a</li><li><b class="md-b">b</b></li></ul>後', 'reason: md_ul');
   ok(md('1. a\n2. b') === '<ol class="md-ol"><li>a</li><li>b</li></ol>' && md('3) x') === '<ol class="md-ol" start="3"><li>x</li></ol>', 'reason: md_ol');
+  // 表格(Andy 12-18):第二行是 |---| 而且格數一樣才轉;靠右 / 置中照冒號;\\| 是字;多的格不丟字;不是表格的 | 照舊
+  { const T2 = (h, b) => `<div class="md-tw"><table class="md-t"><thead><tr>${h}</tr></thead><tbody>${b}</tbody></table></div>`;
+    ok(md('前\n\n| 事 | 進度 |\n|---|---|\n| **甲** | `50%` |\n| 乙 | a & b |\n\n後') === '前\n' + T2('<th>事</th><th>進度</th>', '<tr><td><b class="md-b">甲</b></td><td><code class="md-c">50%</code></td></tr><tr><td>乙</td><td>a &amp; b</td></tr>') + '\n後', 'reason: md_table ' + JSON.stringify(md('前\n\n| 事 | 進度 |\n|---|---|\n| **甲** | `50%` |\n| 乙 | a & b |\n\n後')));
+    ok(md('a | b | c\n:-- | :-: | --:\n1 | 2 | 3') === T2('<th>a</th><th class="md-tc">b</th><th class="md-tr">c</th>', '<tr><td>1</td><td class="md-tc">2</td><td class="md-tr">3</td></tr>'), 'reason: md_table_align');
+    ok(md('|a|b|\n|-|-|\n|x\\|y|z<br>w|\n|1|2|3|\n|只有一格|') === T2('<th>a</th><th>b</th>', '<tr><td>x|y</td><td>z<br>w</td></tr><tr><td>1</td><td>2 | 3</td></tr><tr><td>只有一格</td></tr>'), 'reason: md_table_no_text_lost');
+    ok(['a | b', '| a | b |\n|---|', '| a |\n普通', 'x\n|---|---|', '|---|---|', 'cat x | wc\n好'].every((t) => md(t) === t), 'reason: md_table_only_when_it_is'); }
+  // 兩層清單、續行、待辦(Andy 12-18「還有沒有類似的,一併修正」)
+  ok(md('- a\n  - b\n  - c\n- d') === '<ul class="md-ul"><li>a<ul class="md-ul"><li>b</li><li>c</li></ul></li><li>d</li></ul>' && md('1. a\n   - x\n2. b') === '<ol class="md-ol"><li>a<ul class="md-ul"><li>x</li></ul></li><li>b</li></ol>', 'reason: md_list_nested ' + md('1. a\n   - x\n2. b'));
+  ok(md('- a\n    - b\n  - c\n- d') === '<ul class="md-ul"><li>a<ul class="md-ul"><li>b</li><li>c</li></ul></li><li>d</li></ul>', 'reason: md_list_outdent');
+  ok(md('- a\n  續\n\n  再\n- b\n\n外') === '<ul class="md-ul"><li>a\n續\n再</li><li>b</li></ul>\n外' && md('- a\n1. b') === '<ul class="md-ul"><li>a</li></ul><ol class="md-ol"><li>b</li></ol>', 'reason: md_list_goes_on ' + JSON.stringify([md('- a\n  續\n\n  再\n- b\n\n外'), md('- a\n1. b')]));
+  ok(md('- [ ] 做\n- [x] 好\n+ c') === '<ul class="md-ul"><li>☐ 做</li><li>☑ 好</li><li>c</li></ul>', 'reason: md_list_task');
+  ok(md('上\n---\n下') === '上<div class="md-hr"></div>下' && md('--') === '--', 'reason: md_hr');
+  ok(md('> a\n> - b\n後') === '<div class="md-q">a<ul class="md-ul"><li>b</li></ul></div>後' && md('>5 個') === '&gt;5 個', 'reason: md_quote');
+  ok(md('#### 小') === '<div class="md-h md-h4">小</div>' && md('###### 小') === '<div class="md-h md-h4">小</div>', 'reason: md_heading_small');
+  ok(md('看 *斜* 和 ~~刪~~、***重***') === '看 <i class="md-i">斜</i> 和 <s class="md-s">刪</s>、<b class="md-b"><i class="md-i">重</i></b>', 'reason: md_italic_strike');
+  ok(['*.js 和 *.css', 'a*b*c', 'r40-*.mjs 與 k-*.sh', '(*.js|*.css)', '/*x*/', '2 * 3 * 4', 'a~b~c', '~/x ~/y', 'x-*-y-*', 'snake_case_name', '__init__'].every((t) => md(t) === t), 'reason: md_stars_that_are_not_italic ' + ['*.js 和 *.css', 'a*b*c', 'r40-*.mjs 與 k-*.sh', '(*.js|*.css)', '/*x*/', '2 * 3 * 4', 'a~b~c', '~/x ~/y', 'x-*-y-*', 'snake_case_name', '__init__'].filter((t) => md(t) !== t).join(' ; '));
+  ok(md('![問答板](a/b.png) [開](file:///x/y.html)') === '問答板 開', 'reason: md_image_and_file_link');
   ok(md('看 [這裡](https://e.example/a?b=1&c=2) 與 arr[i](x)') === '看 這裡 與 arr[i](x)' && !md('[t](https://e.example)').includes('href'), 'reason: md_link_text_only');
   ok(md('一\n\n二') === '一\n\n二' && md('a & b < c') === 'a &amp; b &lt; c' && md(null) === '' && md('x\r\ny') === 'x\ny', 'reason: md_plain_kept');
   // 套用的地方:單席輸出卡、單席裡的共同對話鏡像、共同對話、配對、項目對話、討論串;預覽列照舊 esc
@@ -14670,7 +14690,7 @@ lateChecks.push((async () => {
   const g40 = read('apps/web/dist/r40/chat-group40.js'), tool = read('apps/web/tools/r40-chat.mjs');
   ok(g40.includes('const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,') && tool.includes("\"const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,\", 'C14'"), 'reason: md_r40_bubble');
   const css = read('apps/web/dist/ws.css');
-  ok(['.md-b{', '.md-c{', '.md-pre{', '.md-h{', '.md-h1{', '.md-ul,.md-ol{'].every((k) => css.includes(k)) && !ws.slice(a, b).includes('style='), 'reason: md_css_classes');
+  ok(['.md-b{', '.md-c{', '.md-pre{', '.md-h{', '.md-h1{', '.md-ul,.md-ol{', '.md-tw{', '.md-t{', '.md-tc{', '.md-tr{', '.md-hr{', '.md-q{', '.md-i{', '.md-s{', '.md-h4{'].every((k) => css.includes(k)) && !ws.slice(a, b).includes('style='), 'reason: md_css_classes');
 }
 // 對話框上緣小工具列(SPEC-chatbar-widgets-9ad07-1215,b58db):外掛宣告、沒裝不畫、拖放 / 存設定、溫度讀不到、三家瀏覽器、艦長室照搬
 {

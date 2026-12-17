@@ -2940,9 +2940,20 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .md-pre{margin:6px 0;padding:8px 10px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;overflow-x:auto;white-space:pre;font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace}
 .md-pre code{font:inherit;background:none;border:0;padding:0}
 .md-h{font-weight:700;margin:6px 0 2px;line-height:1.35}
-.md-h1{font-size:1.25em}.md-h2{font-size:1.15em}.md-h3{font-size:1.05em}
+.md-h1{font-size:1.25em}.md-h2{font-size:1.15em}.md-h3{font-size:1.05em}.md-h4{font-size:1em}
 .md-ul,.md-ol{margin:4px 0;padding-left:1.5em;white-space:normal}
 .md-ul li,.md-ol li{margin:1px 0;white-space:pre-wrap}
+.md-i{font-style:italic}.md-s{text-decoration:line-through;opacity:.75}
+.md-hr{height:1px;margin:10px 0;background:var(--line2)}
+.md-q{margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid var(--line2);color:var(--dim)}
+/* 表格:跟佈景走;太寬只有表格自己左右捲,對話框不會被撐開 */
+.md-tw{margin:8px 0;max-width:100%;width:fit-content;overflow-x:auto;border:1px solid var(--line2);border-radius:10px}
+.md-t{border-collapse:collapse;white-space:normal;font-variant-numeric:tabular-nums}
+.md-t th,.md-t td{padding:7px 14px;text-align:left;vertical-align:top;border:0;border-bottom:1px solid var(--line2);min-width:4.5em;overflow-wrap:break-word}
+.md-t th{background:var(--panel2);font-weight:700;white-space:nowrap}
+.md-t td+td,.md-t th+th{border-left:1px solid var(--line2)}
+.md-t tbody tr:last-child td{border-bottom:0}
+.md-t .md-tc{text-align:center}.md-t .md-tr{text-align:right}
 /* 頁面效能監測(9ad07 12-15):超過門檻才出現的右下角一行;點開看最近每分鐘一筆的紀錄 */
 .perfnote{position:fixed;right:12px;bottom:12px;z-index:9000;max-width:min(560px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--panel,#1a1d24);color:var(--text,#eee);border:1px solid var(--gold,#e6b93a);box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;cursor:pointer}
 .perfnote[hidden]{display:none}
