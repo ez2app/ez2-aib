@@ -29,6 +29,10 @@ k aib-page.js "if (!path || path.startsWith('/api/v1/pair/')) return F0(u, i);" 
 k aib-page.js "if (Object.keys(keep).length) w.sessionStorage.setItem(KEEP_KEY," "if (false) w.sessionStorage.setItem(KEEP_KEY,"
 # RL10 子框遇到只停自己，最外框沒蓋、別框照跑(relogin_child_frame_covers_top)
 k aib-page.js "onLost() { eachA(w, (a) => a.lost1()); paintLost(); }," "onLost() { A.lost1(); paintLost(); },"
+# RL11 配對畫面(還沒有憑證)就把草稿拿走,配好換到的那一頁拿不到(b58db 12-18 實走;relogin_ws_drafts)
+k ws.js "if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts');" "const kd = AIB_PAGE.kept('ws.drafts');"
+# RL12 留在首頁配好時不拿回草稿(relogin_ws_drafts)
+k ws.js "        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)" "        // 拿掉"
 # SW1 經過的 /api/v1/version 不看,換了版外框還停在舊畫面(swap_waits_send_keeps_draft)
 k aib-page.js "r.clone().json().then((v) => T().onVer(v), () => null);" "r.clone().json().then(() => null, () => null);"
 # SW2 正在送出也直接換,送到一半斷掉(swap_waits_send_keeps_draft)

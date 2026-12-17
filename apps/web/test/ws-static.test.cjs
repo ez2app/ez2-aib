@@ -8935,12 +8935,14 @@ const shortcutChecks = (async () => {
     })());
     ok(ws.includes("    if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending);"), 'reason: swap_ws_busy_registered');
     // 對話框(ws.js)把每一格的草稿交給 aib-page.js,配好回來放回原格(已有字的格不蓋)
-    { const i = ws.indexOf("  if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {"), j = ws.indexOf('\n  }\n', i) + 4;
-      const reg = {}; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };
-      const c = vm.createContext({ S, AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, kept: (k) => (k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null) }, document: { getElementById: (x) => (x === 'inp' ? inp : null) } });
-      vm.runInContext(ws.slice(i, j), c);
-      const out = reg['ws.drafts'] && reg['ws.drafts']();
-      ok(i > 0 && S.drafts.shared === '回來的' && S.drafts.node === '已有' && !('seat_b' in S.drafts) && out && out.seat_a === '還沒送的字' && out.shared === '回來的' && out.node === '已有', 'reason: relogin_ws_drafts ' + JSON.stringify([S.drafts, out])); }
+    // 配對畫面(還沒有憑證)不拿,配好那一下才拿(實走:配對畫面先用掉,回到外框就沒了)
+    { const i = ws.indexOf('  const keptBack = () => {'), j = ws.indexOf('\n  }\n', i) + 4;
+      const run = (cred) => { const reg = {}, took = []; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };
+        const c = vm.createContext({ S, token: () => cred || '', AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, kept: (k) => { took.push(k); return k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null; } }, document: { getElementById: (x) => (x === 'inp' ? inp : null) } });
+        vm.runInContext(ws.slice(i, j), c); return { S, took, out: reg['ws.drafts'] && reg['ws.drafts']() }; };
+      const a = run('tok'), b = run(null);
+      ok(i > 0 && a.S.drafts.shared === '回來的' && a.S.drafts.node === '已有' && !('seat_b' in a.S.drafts) && a.out && a.out.seat_a === '還沒送的字' && a.out.shared === '回來的' && a.out.node === '已有'
+        && b.took.length === 0 && b.S.drafts.shared === '' && ws.includes("        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿\n        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n"), 'reason: relogin_ws_drafts ' + JSON.stringify([a.S.drafts, a.out, b.took])); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;

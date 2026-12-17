@@ -124,9 +124,10 @@
   };
   const el = document.getElementById('app');
   // 配對失效(aib-page.js 整頁「重新配對」)前,打到一半的字交給 aib-page.js 留在這個分頁;配好回來放回原格(9ad07 12-17 插件 3)
+  //   配對畫面(還沒有憑證)不拿:拿了就被配對畫面用掉,配好換到的那一頁拿不到(b58db 12-18 實走 r45 換版重現);配好那一下(tick)再拿一次
+  const keptBack = () => { if (typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; };
   if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {
-    const kd = AIB_PAGE.kept('ws.drafts');
-    if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t;
+    keptBack();
     AIB_PAGE.keep('ws.drafts', () => { const i = document.getElementById('inp'); if (i && !i.disabled) S.drafts[S.mode] = i.value; const o = {}; for (const [m, t] of Object.entries(S.drafts)) if (typeof t === 'string' && t.trim()) o[m] = t; return Object.keys(o).length ? o : null; });
     if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending); // 換到新畫面前等送完(aeb5c VERIFY-r44swap)
   }
@@ -17551,7 +17552,9 @@
         S.userPage = !!st.user_page;
         if (st.user_page) { S.banner = '這是用戶資料夾頁的配對:只能叫安全模式的席,讀不到本文'; S.bannerKind = 'err'; }
         S.paired = true; S.pair = null; PAIR_HOLD.on = false;
-        if (await r40Go(st)) return; // R40-0:配好就進 r40 外框(正式版也是;?home=1、子框、用戶資料夾頁留下)
+        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿
+        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)
+        // R40-0:配好就進 r40 外框(正式版也是;?home=1、子框、用戶資料夾頁留下)
         // §19e(Andy 20:5x「直接進畫面?或著有進度條說明?」):先畫框架,資料到一塊補一塊;串流當下就連,不等 2 秒定時器
         if (!PUSH.started && !PUSH.off) { PUSH.started = true; pushLoop(); }
         S.boot = S.boot || { at: Date.now() };
