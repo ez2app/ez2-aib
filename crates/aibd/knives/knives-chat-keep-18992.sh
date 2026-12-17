@@ -19,8 +19,8 @@ ci '    if !page.carried && !held_as_user_page(&page).await {' '    if !page.car
 ci '            if keep_from_user_page {' '            if keep_from_user_page && false {' sent_history_and_favourites_are_there_after_aibd_starts_again
 # CK4 a user folder page's send is kept as the person's
 ci '    if !page.carried && !held_as_user_page(&page).await {' '    if !page.carried || held_as_user_page(&page).await {' sent_history_and_favourites_are_there_after_aibd_starts_again
-# CK5 the token rule matches nothing
-ck '    .is_none_or(|re| re.is_match(t))' '    .is_none_or(|re| re.is_match(t) && t.is_empty())' text_that_looks_like_a_token_is_never_written
+# CK5 the token rule matches nothing (b58db r45 N3: secretish is three rules now; the prefixed-token one, re-anchored)
+ck '    pre.is_match(t)' '    (pre.is_match(t) && t.is_empty())' text_that_looks_like_a_token_is_never_written
 # CK6 a sent token is kept in the history
 ck '    if t.is_empty() || t.len() > TEXT_MAX || secretish(t) {' '    if t.is_empty() || t.len() > TEXT_MAX || (secretish(t) && t.is_empty()) {' text_that_looks_like_a_token_is_never_written
 # CK7 a token is kept as a favourite

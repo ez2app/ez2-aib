@@ -18189,4 +18189,20 @@ lateChecks.push((async () => {
   const rule = (wc.match(/\n\.tl>\.tlend\.k\{([^}]*)\}/) || [])[1] || '', ev = (wc.match(/\n\.ev\{([^}]*)\}/) || [])[1] || '';
   ok(rule.includes('align-self:flex-end') && rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && ev.includes('align-self:center')
     && cr(six(D.text), six(D.panel2)) >= 4.5 && cr(six(Lt.text), six(Lt.panel2)) >= 4.5, 'reason: r45_tl_end_apart ' + JSON.stringify([rule, D.text, D.panel2, Lt.text, Lt.panel2])); }
+// r45 N3(aeb5c VERIFY-r44 N3;afb95 REVIEW-r44c 附錄 4):長路徑不當密碼。ws.js SECRETISH 跟 aibd chat_keep.rs secretish 同一條、同一組測資:
+//   這裡直接讀 chat_keep.rs 的 PATH_SECRETS / PATHS_KEPT / TOKENS,頁面這邊的判斷要一樣;兩邊的前綴規則與長串規則逐字相同;不截字
+{ const ws = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), rs = fs.readFileSync(path.join(__dirname, '../../../crates/aibd/src/chat_keep.rs'), 'utf8');
+  const i = ws.indexOf('  const SECRETISH = (() => {'), j = ws.indexOf('  })();', i) + 7, src = ws.slice(i, j);
+  const box = vm.createContext({}); vm.runInContext(src.replace('const SECRETISH =', 'this.SECRETISH ='), box); const SE = box.SECRETISH;
+  const list = (name) => { const m = rs.match(new RegExp('const ' + name + ': \\[&str; (\\d+)\\] = \\[\\n([\\s\\S]*?)\\n    \\];')); if (!m) return []; const L = [...m[2].matchAll(/^ {8}("(?:[^"\\]|\\.)*"),$/gm)].map((x) => JSON.parse(x[1])); return L.length === Number(m[1]) ? L : []; };
+  const bad = list('PATH_SECRETS'), keep = list('PATHS_KEPT'), tok = list('TOKENS');
+  const OLD = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9+/_-]{40,})/;
+  const r = [bad.length, keep.length, tok.length, bad.map((x) => SE.test(x)), keep.map((x) => SE.test(x)), tok.map((x) => SE.test(x)), keep.map((x) => OLD.test(x) && [...x].length >= 60)];
+  ok(bad.length === 7 && keep.length === 4 && tok.length === 6 && r[3].every(Boolean) && r[4].every((x) => !x) && r[5].every(Boolean) && r[6].every(Boolean)
+    && ['sk-short', '0123456789abcdef0123456789abcdef0123456', '請把 ~/a/b 改成 c', 'ghp_short', '', null].every((x) => !SE.test(x)), 'reason: r45_secretish_paths ' + JSON.stringify(r));
+  // 兩邊的規則逐字一樣(Rust 的 raw 字串 vs JS 的 regex 原文)
+  const rsPre = (rs.match(/\n {20}r"(\(sk-[^"]*)",\n/) || [])[1], rsLong = (rs.match(/regex::Regex::new\(r"(\[A-Za-z0-9\+\/_-\]\{40,\})"\)/) || [])[1], rsPath = (rs.match(/regex::Regex::new\(r#"([^"]*"[^#]*)"#\)/) || [])[1];
+  const jsPre = (src.match(/const PRE = \/(.*?)\/, LONG = /) || [])[1], jsLong = (src.match(/LONG = \/(.*?)\/;/) || [])[1], jsPath = (src.match(/const PATH = \/(.*?)\/, WS = /) || [])[1];
+  ok(rsPre && rsPre === jsPre && rsLong === jsLong && rsPath && rsPath.replace(/\//g, '\\/') === jsPath && rs.includes('t.split_whitespace().any(|w| {') && rs.includes("w.split(['/', '\\\\']).any(|g| long.is_match(g))")
+    && rs.includes('        // a rule failed to build: keep nothing rather than keep a token\n        return true;'), 'reason: r45_secretish_same_rule ' + JSON.stringify([rsPre === jsPre, rsLong, jsLong, rsPath, jsPath])); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

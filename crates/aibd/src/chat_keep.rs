@@ -104,18 +104,36 @@ struct Fav {
 }
 
 /// The page's `SECRETISH` (ws.js), the same rule: an API key, a GitHub / Slack / AWS token, a
-/// JWT, or any run of 40 or more base64 / hex-like characters.
+/// JWT, or any run of 40 or more base64 / hex-like characters. A word that starts as a path
+/// (`/`, `~/`, `./` or `X:\`, after any opening quote or bracket) is cut at `/` and `\`, and
+/// only a part holding such a run counts, so a long path of short parts is kept (aeb5c N3, afb95
+/// REVIEW-r44c 附錄 4). The five prefixed tokens count anywhere, inside a path too.
 pub fn secretish(t: &str) -> bool {
-    static RE: OnceLock<Option<regex::Regex>> = OnceLock::new();
-    RE.get_or_init(|| {
-        regex::Regex::new(
-            r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9+/_-]{40,})",
-        )
-        .ok()
-    })
-    .as_ref()
-    // the rule failed to build: keep nothing rather than keep a token
-    .is_none_or(|re| re.is_match(t))
+    static RE: OnceLock<Option<[regex::Regex; 3]>> = OnceLock::new();
+    let Some([pre, long, path]) = RE
+        .get_or_init(|| {
+            Some([
+                regex::Regex::new(
+                    r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})",
+                )
+                .ok()?,
+                regex::Regex::new(r"[A-Za-z0-9+/_-]{40,}").ok()?,
+                regex::Regex::new(r#"^["'`(<\[]*(/|~/|\./|[A-Za-z]:\\)"#).ok()?,
+            ])
+        })
+        .as_ref()
+    else {
+        // a rule failed to build: keep nothing rather than keep a token
+        return true;
+    };
+    pre.is_match(t)
+        || t.split_whitespace().any(|w| {
+            if path.is_match(w) {
+                w.split(['/', '\\']).any(|g| long.is_match(g))
+            } else {
+                long.is_match(w)
+            }
+        })
 }
 
 /// One writer at a time in this process (the file is read, changed and written whole).
@@ -905,6 +923,41 @@ mod tests {
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0In0",
         "0123456789abcdef0123456789abcdef01234567",
     ];
+
+    /// aeb5c N3 (afb95 REVIEW-r44c 附錄 4): the page's ws-static runs `SECRETISH` on these same
+    /// two lists. A token in a path, a long run right after a path start, and base64 with `/`
+    /// in the middle are still refused ...
+    const PATH_SECRETS: [&str; 7] = [
+        "/tmp/QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZn",
+        "/a/sk-abcdefghijklmnopqrst",
+        "金鑰 QUJDREVGR0hJSktM/TU5PUFFSU1RVVldYWVphYmNkZWZnaGlq 給你",
+        "~/keys/QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZn.txt",
+        "\"/tmp/QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZn\"",
+        "C:\\keys\\QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZn",
+        "./ghp_abcdefghijklmnopqrstuvwxyz/x",
+    ];
+    /// ... and a long path whose parts are all short is kept (each of these the old rule refused).
+    const PATHS_KEPT: [&str; 4] = [
+        "/private/tmp/build-r5-1217-224300/home/ez2-aib/pending/notes.md",
+        "看一下 ~/wt.noindex/r44-builds-f4bd1cb375/aibd-aarch64-apple-darwin/bin/aibd 對不對",
+        "./apps/web/dist/r40/r40-i18n-and-more-words/and-more-parts/x.js",
+        "C:\\Users\\someone/AppData/Local/AIB-previews/r44-builds-f4bd1cb375/aibd.exe",
+    ];
+
+    #[test]
+    fn a_long_path_of_short_parts_is_kept_and_a_token_in_a_path_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for (i, t) in PATH_SECRETS.iter().enumerate() {
+            assert!(secretish(t), "reason: path_secret_kept {i}");
+            assert!(!history_add(d, t), "reason: path_secret_in_history {i}");
+        }
+        for (i, t) in PATHS_KEPT.iter().enumerate() {
+            assert!(t.chars().count() >= 60, "reason: path_too_short_to_test {i}");
+            assert!(!secretish(t), "reason: long_path_refused {i}");
+            assert!(history_add(d, t), "reason: long_path_not_kept {i}");
+        }
+    }
 
     /// 5b560 12-09 (6): what is kept is still there when aibd starts again (read from the file,
     /// nothing kept in memory): sent history, a favourite, its tag.

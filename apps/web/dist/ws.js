@@ -7665,7 +7665,14 @@
   // 5b560 12-09(Andy「收藏升級或重開就不見」):自訂分類清單整份交 aibd(fav_cats_set,開收藏時 fav_cats_get 讀回);沒有這兩個 act ⇒ 照舊只在本頁
   const saveFavCats = () => { if (ctHas('fav_cats_set')) act('fav_cats_set', { cats: (CT.favCats || []).slice(0, 50) }).catch((e) => say(errText(e), 'err')); };
   const allFavCats = () => { const s = new Set(CT.favCats || []); for (const f of CT.favs || []) if (f && f.tag) s.add(String(f.tag).trim()); return [...s].filter(Boolean); };
-  const SECRETISH = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9+/_-]{40,})/;
+  // aeb5c N3(afb95 REVIEW-r44c 附錄 4):跟 aibd chat_keep.rs secretish 同一條。五種前綴的權杖在哪裡都擋(路徑裡也擋);
+  //   40 字以上的長串:以 / ~/ ./ X:\ 開頭(前面可有引號、括號)的那個字當路徑,在 / 和 \ 切段,有一段含長串才擋 ⇒ 每段都短的長路徑會存;
+  //   不是路徑開頭的照舊擋(含中間有 / 的 base64)。字的切法照 Rust split_whitespace(同一組空白)
+  const SECRETISH = (() => {
+    const PRE = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})/, LONG = /[A-Za-z0-9+/_-]{40,}/;
+    const PATH = /^["'`(<\[]*(\/|~\/|\.\/|[A-Za-z]:\\)/, WS = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+    return { test: (s) => { const t = String(s == null ? '' : s); return PRE.test(t) || t.split(WS).some((w) => (PATH.test(w) ? w.split(/[/\\]/).some((g) => LONG.test(g)) : LONG.test(w))); } };
+  })();
   const ctHas = (t) => hasAct(t) === true;
   // ebab8 11:56(客戶 Windows 截圖):黃字印了內部介面名 ⇒ 白話、灰字、四語;截圖那件不寫在這裡(按了會說怎麼用系統截圖貼上)
   const CT_MISS = { 'zh-TW': '這一版 AIB 還不會保存送出紀錄和收藏,重新整理這一頁就會清空。', en: "This version of AIB doesn't save sent messages or favourites yet; reloading this page clears them.", ja: 'この版の AIB は送信履歴とお気に入りをまだ保存しません。このページを再読み込みすると消えます。', ko: '이번 버전의 AIB는 보낸 기록과 즐겨찾기를 아직 저장하지 않습니다. 이 페이지를 새로 고치면 지워집니다.' };
