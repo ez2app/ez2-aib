@@ -21,7 +21,7 @@ k 'if (!code) { E.msg = { bad: true, text: ezErr('\''ez2_code_shape'\'') }; retu
 # EZ4 加成功不清掉貼的碼
 k 'E.code = '\'''\''; E.form = false;' 'E.form = false;'
 # EZ5 原文錯誤直接顯示
-k 'const ezWhy = (e) => ezErr(ezCodeOf(e));' 'const ezWhy = (e) => String((e && e.code) || '\'''\'');'
+k 'const ezWhy = (e) => ezForbid(e) || ezErr(ezCodeOf(e));' 'const ezWhy = (e) => String((e && e.code) || '\'''\'');'
 # EZ6 none 當成 0 畫(未載明寫成數字)
 k 'const ezVal = (v, fmt, none) => (ezNum(v) !== null ? fmt(v) : v === '"'"'none'"'"' ? none : ezW('"'"'unread'"'"'));' 'const ezVal = (v, fmt, none) => (ezNum(v) !== null ? fmt(v) : fmt(0));'
 # EZ7 網站列不核網址(容器代號 / 標記會上畫面)
