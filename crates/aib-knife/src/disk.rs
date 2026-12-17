@@ -42,8 +42,14 @@ mod tests {
     fn a_run_starts_only_above_the_line_after_the_root() {
         assert!(decide(33 * GB, 17, 15).is_ok(), "reason: 33_refused");
         let e = decide(32 * GB, 17, 15).unwrap_err();
-        assert!(e.contains("free=32G") && e.contains("= 15G"), "reason: 32_taken {e}");
+        assert!(
+            e.contains("free=32G") && e.contains("= 15G"),
+            "reason: 32_taken {e}"
+        );
         assert!(decide(10 * GB, 17, 15).is_err(), "reason: under_root_taken");
-        assert!(gate(&std::env::temp_dir(), 0, 0).is_ok(), "reason: temp_not_read");
+        assert!(
+            gate(&std::env::temp_dir(), 0, 0).is_ok(),
+            "reason: temp_not_read"
+        );
     }
 }

@@ -529,18 +529,19 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
             "off"
         }
     );
-    // step 4 (9ad07): --reuse-page PREV: the page knives (crate apps) BIT in PREV, a ledger of
-    // this commit, are seeded in; the engine reuses one only when its tree hash is the same.
-    // Crate knives are never seeded: they run again.
     // 9ad07 12-18: the root grows on the temp folder's disk; start only when free - root > line
     let gb = |k: &str, d: u64| -> Result<u64, String> {
-        o.get(k)
-            .and_then(|v| v.first())
-            .map_or(Ok(d), |v| v.parse().map_err(|_| format!("--{k} {v}: not a number")))
+        o.get(k).and_then(|v| v.first()).map_or(Ok(d), |v| {
+            v.parse().map_err(|_| format!("--{k} {v}: not a number"))
+        })
     };
     println!(
         "{}",
-        aib_knife::disk::gate(&std::env::temp_dir(), gb("root-gb", 17)?, gb("floor-gb", 15)?)?
+        aib_knife::disk::gate(
+            &std::env::temp_dir(),
+            gb("root-gb", 17)?,
+            gb("floor-gb", 15)?
+        )?
     );
     let mut seeded: BTreeSet<String> = BTreeSet::new();
     let mut continued_rows = 0usize;
@@ -565,6 +566,9 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
             names.len() - seeded.len()
         );
     }
+    // step 4 (9ad07): --reuse-page PREV: the page knives (crate apps) BIT in PREV, a ledger of
+    // this commit, are seeded in; the engine reuses one only when its tree hash is the same.
+    // Crate knives are never seeded: they run again.
     if let Some(prev) = o.get("reuse-page").and_then(|v| v.first()) {
         let pm: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(format!("{prev}.meta.json"))
@@ -951,11 +955,21 @@ mod tests {
     fn a_changed_or_finished_ledger_is_not_continued() {
         let l = b"{\"knife\":\"a\",\"status\":\"BIT\"}\n".to_vec();
         let want = sha_hex(&l);
-        assert_eq!(continue_check(&l, &want, false), Ok(want.clone()), "reason: same_refused");
+        assert_eq!(
+            continue_check(&l, &want, false),
+            Ok(want.clone()),
+            "reason: same_refused"
+        );
         let mut one = l.clone();
         one[3] ^= 1;
-        assert!(continue_check(&one, &want, false).is_err(), "reason: changed_taken");
-        assert!(continue_check(&l, &want, true).is_err(), "reason: finished_taken");
+        assert!(
+            continue_check(&one, &want, false).is_err(),
+            "reason: changed_taken"
+        );
+        assert!(
+            continue_check(&l, &want, true).is_err(),
+            "reason: finished_taken"
+        );
     }
 
     #[test]
