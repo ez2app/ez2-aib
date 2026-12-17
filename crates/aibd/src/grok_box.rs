@@ -129,15 +129,28 @@ pub fn git_words(g: &GrokGitBox<'_>, macos: Option<&str>) -> Result<Vec<OsString
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    /// `p` ("/x/…") as an absolute path on this platform: Windows needs a drive (r44, R16).
+    fn abs(p: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{p}")
+        } else {
+            p.to_owned()
+        }
+    }
 
     #[test]
     fn work_words_rejects_non_macos_and_zero_port() {
+        // r44 (R16): the folders absolute on this platform (Windows: a drive)
+        let p = |x: &str| PathBuf::from(abs(x));
+        let (bin, state, work, tmp, home) = (p("/tmp/gbin"), p("/tmp/gstate"), p("/tmp/gwork"), p("/tmp/gtmp"), p("/Users/nobody"));
         let b = GrokWorkBox {
-            grok_bin_dir: Path::new("/tmp/gbin"),
-            state: Path::new("/tmp/gstate"),
-            work: Path::new("/tmp/gwork"),
-            tmp: Path::new("/tmp/gtmp"),
-            user_home: Path::new("/Users/nobody"),
+            grok_bin_dir: &bin,
+            state: &state,
+            work: &work,
+            tmp: &tmp,
+            user_home: &home,
             tunnel_port: 12345,
         };
         assert!(work_words(&b, None).is_err());

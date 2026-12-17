@@ -5199,22 +5199,26 @@ mod tests {
     #[test]
     fn the_default_claude_folder_is_claude_config_dir_else_the_users_home() {
         use super::default_claude_dir;
-        let env = |pairs: &'static [(&'static str, &'static str)]| {
-            move |k: &str| {
-                pairs
-                    .iter()
-                    .find(|(n, _)| *n == k)
-                    .map(|(_, v)| (*v).to_owned())
-            }
+        // r44 (R16): HOME absolute on this platform (Windows: a drive; home_dir takes only
+        // absolute paths, and USERPROFILE first, which is not set here)
+        let home = if cfg!(windows) { "C:/h" } else { "/h" };
+        let env = |pairs: Vec<(&'static str, String)>| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
         };
         assert_eq!(
-            default_claude_dir(env(&[("CLAUDE_CONFIG_DIR", "/c/acct"), ("HOME", "/h")])),
+            default_claude_dir(env(vec![
+                ("CLAUDE_CONFIG_DIR", "/c/acct".to_owned()),
+                ("HOME", home.to_owned())
+            ])),
             Some(std::path::PathBuf::from("/c/acct")),
             "reason: config_dir_unread"
         );
         assert_eq!(
-            default_claude_dir(env(&[("HOME", "/h"), ("EZ2_AIB_HOME", "/h/.ez2-aib")])),
-            Some(std::path::PathBuf::from("/h/.claude")),
+            default_claude_dir(env(vec![
+                ("HOME", home.to_owned()),
+                ("EZ2_AIB_HOME", format!("{home}/.ez2-aib"))
+            ])),
+            Some(std::path::PathBuf::from(home).join(".claude")),
             "reason: not_users_home"
         );
     }

@@ -908,12 +908,17 @@ mod scan {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Condvar;
 
-    /// Depth below a root, entries, seconds (plan §3).
+    /// Depth below a root, entries, seconds (plan §3). Only the Unix walk reads them (the scan
+    /// answers `scan_not_on_windows` elsewhere), so off Unix they are not built (r44, R16).
+    #[cfg(unix)]
     pub const DEPTH: usize = 8;
+    #[cfg(unix)]
     pub const ITEMS: u64 = 200_000;
+    #[cfg(unix)]
     pub const SECS: u64 = 120;
     /// Folder names never gone into (P2): the trash, package and git stores, folders made not
     /// to be indexed, and cloud folders.
+    #[cfg(unix)]
     pub const SKIP_NAMES: [&str; 8] = [
         ".Trash",
         "node_modules",
@@ -957,6 +962,7 @@ mod scan {
     }
 
     /// Whether `name` (in `parent`) is a folder the scan does not go into.
+    #[cfg(unix)]
     pub fn skipped(name: &str, at: &Path, skip: &[PathBuf]) -> bool {
         SKIP_NAMES.contains(&name)
             || name.ends_with(".noindex")
@@ -1241,6 +1247,15 @@ mod scan {
 mod tests {
     use super::*;
 
+    /// `p` ("/x/…") as an absolute path on this platform: Windows needs a drive (r44, R16).
+    fn abs(p: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{p}")
+        } else {
+            p.to_owned()
+        }
+    }
+
     #[test]
     fn the_operation_is_the_one_the_registry_reserved() {
         assert_eq!(OP_SET, crate::registry::LIBRARY_SET_OP);
@@ -1418,15 +1433,19 @@ mod tests {
 
     #[test]
     fn a_library_is_only_inside_home_away_from_the_protected_folders() {
-        let h = Path::new("/h");
-        let data = Path::new("/h/Library/Application Support/app.Ez2.AIB");
-        let ok = |p: &str| in_range(h, data, Path::new(p), &[]);
+        // r44 (R16): every path absolute on this platform (Windows: a drive), same checks
+        let (hs, ds) = (abs("/h"), abs("/h/Library/Application Support/app.Ez2.AIB"));
+        let (h, data) = (Path::new(&hs), Path::new(&ds));
+        let ok = |p: &str| in_range(h, data, Path::new(&abs(p)), &[]);
         assert_eq!(ok("/h/Ez2/Vault"), Ok(()), "reason: plain_folder_refused");
         assert_eq!(ok("/h/Notes"), Ok(()), "reason: plain_folder_refused");
         assert_eq!(ok("/h"), Err("library_is_home"));
         assert_eq!(ok("/other/Vault"), Err("library_outside_home"));
         assert_eq!(ok("/h/../h/x"), Err("library_path_bad"));
-        assert_eq!(ok("rel"), Err("library_path_bad"));
+        assert_eq!(
+            in_range(h, data, Path::new("rel"), &[]),
+            Err("library_path_bad")
+        );
         for p in [
             "/h/.ssh",
             "/h/.ssh/x",
@@ -1437,21 +1456,17 @@ mod tests {
             assert_eq!(ok(p), Err("library_protected"), "reason: {p} taken");
         }
         // a seat's folder (given at use and create): neither over it nor in it
-        let seat = [PathBuf::from("/h/work/seat1")];
-        assert_eq!(
-            in_range(h, data, Path::new("/h/work"), &seat),
-            Err("library_protected")
-        );
-        assert_eq!(
-            in_range(h, data, Path::new("/h/work/seat1/v"), &seat),
-            Err("library_protected")
-        );
-        assert_eq!(in_range(h, data, Path::new("/h/work2"), &seat), Ok(()));
+        let seat = [PathBuf::from(abs("/h/work/seat1"))];
+        let at = |p: &str| in_range(h, data, Path::new(&abs(p)), &seat);
+        assert_eq!(at("/h/work"), Err("library_protected"));
+        assert_eq!(at("/h/work/seat1/v"), Err("library_protected"));
+        assert_eq!(at("/h/work2"), Ok(()));
         // aibd's own folder wherever it is, and nothing above it
-        let own = Path::new("/h/aibd-data");
+        let owns = abs("/h/aibd-data");
+        let own = Path::new(&owns);
         for p in ["/h/aibd-data", "/h/aibd-data/v"] {
             assert_eq!(
-                in_range(h, own, Path::new(p), &[]),
+                in_range(h, own, Path::new(&abs(p)), &[]),
                 Err("library_protected"),
                 "reason: data_taken {p}"
             );

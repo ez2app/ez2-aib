@@ -584,7 +584,8 @@ mod tests {
             .any(|w| w == ["--permission-mode", "dontAsk"]));
         assert!(args
             .windows(2)
-            .any(|w| w == ["--leader-socket", "/tmp/grok-state/leader.sock"]));
+            .any(|w| w[0] == "--leader-socket"
+                && w[1] == Path::new("/tmp/grok-state").join("leader.sock").to_string_lossy()));
 
         let mut env = vec![("GROK_AUTH_PATH".to_owned(), "/bad".to_owned())];
         work_env(&mut env, Path::new("/tmp/grok-state/auth.json"), 19001);
