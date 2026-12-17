@@ -10,6 +10,11 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 fr() { python3 -I scripts/knife.py crates/aibd/src/consent_run.rs "$1" "$2" \
   --expect-fail "consent_run::tests::$3" \
   -- cargo test -p aibd --locked --lib "consent_run::tests::$3"; }
+# r44 (001c4 12-17): no_sha / kept moved to sha_hide.rs unchanged; their knives (FD27–FD31) mutate it there
+# and run the same consent_run tests
+fs() { python3 -I scripts/knife.py crates/aibd/src/sha_hide.rs "$1" "$2" \
+  --expect-fail "consent_run::tests::$3" \
+  -- cargo test -p aibd --locked --lib "consent_run::tests::$3"; }
 ft() { python3 -I scripts/knife.py crates/aibd/src/touch.rs "$1" "$2" \
   --expect-fail "consent_run::tests::$3" \
   -- cargo test -p aibd --locked --lib "consent_run::tests::$3"; }
@@ -111,23 +116,23 @@ fr '    let purpose = whole(&purpose(bytes), PURPOSE_MAX).ok_or(TooLong {' \
    '    let purpose = Some(purpose(bytes)).ok_or(TooLong {' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD27 runs of hex digits are kept (c2f0b L1)
-fr '        let enough = if pieces.len() > 1 { 12 } else { 8 };' \
+fs '        let enough = if pieces.len() > 1 { 12 } else { 8 };' \
    '        let enough = if pieces.len() > 1 { 120 } else { 80 };' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD28 a separator between hex digits ends the run (f163c r6 / r7 L1)
-fr '            if gap > 0 && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {' \
+fs '            if gap > 0 && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {' \
    '            if gap == 1 && c.get(i + gap).is_some_and(char::is_ascii_hexdigit) {' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD29 full-width letters and digits pass as they are (f163c r6 L1)
-fr "            '\\u{FF01}'..='\\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c)," \
+fs "            '\\u{FF01}'..='\\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c)," \
    "            '\\u{FF01}'..='\\u{FF5E}' => c," \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD30 a look-alike letter passes as it is (c2f0b r6 L1)
-fr '        .map(|c| if kept(c) { c } else { '"'"'?'"'"' })' \
+fs '        .map(|c| if kept(c) { c } else { '"'"'?'"'"' })' \
    '        .map(|c| if kept(c) || c != '"'"'?'"'"' { c } else { '"'"'?'"'"' })' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD31 any run of digits and dots passes as an IPv4 address (3e53b r8 N1)
-fr '            !letter && dots_only && pieces.len() == 4 && pieces.iter().all(|n| (1..=3).contains(n));' \
+fs '            !letter && dots_only && pieces.len() == 4 && pieces.iter().all(|n| (1..=3).contains(n));' \
    '            !letter && dots_only && !pieces.is_empty() && pieces.iter().all(|n| (1..=4).contains(n));' \
    the_sheets_own_words_cannot_show_a_second_sha
 # FD32 the SIGN file name reaches the window at any length (Andy 12-04 16:05 via ebab8; 001c4 12-16 丙:

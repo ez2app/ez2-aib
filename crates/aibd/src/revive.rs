@@ -1651,7 +1651,7 @@ mod tests {
         let found = claude_dir_for(&config, cwd.to_str().unwrap());
         assert_eq!(found, project);
         assert_eq!(
-            conversation(Some(id), Some(&found), true, || None),
+            conversation(Some(id), &[found.as_path()], true, || None),
             Some((id.to_owned(), true))
         );
         assert_eq!(

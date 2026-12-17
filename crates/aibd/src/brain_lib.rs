@@ -291,7 +291,7 @@ pub fn resolve(home_raw: &Path, typed: &str) -> Result<PathBuf, &'static str> {
 /// The window can say `path` as it is (afb95 #13 extras): no character the window drops, no
 /// piece it would hide as a sha; else refused (`library_path_unshowable`), never changed.
 pub fn showable(path: &str) -> bool {
-    crate::owner_ok::clean_resource(path) == path && crate::consent_run::no_sha(path) == path
+    crate::owner_ok::clean_resource(path) == path && crate::sha_hide::no_sha(path) == path
 }
 
 fn path_of(bytes: &[u8]) -> Result<PathBuf, &'static str> {

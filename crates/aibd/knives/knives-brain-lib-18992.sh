@@ -57,11 +57,11 @@ kr '    if row.resource != window(WINDOW_USE, p) && row.resource != window(WINDO
 kr '    verify(&crate::owner_ok::binding(&row.ticket, &ask), &row.sig)' \
    '    verify(&crate::owner_ok::binding(&row.ticket, &ask), &row.sig) || !row.sig.is_empty()'
 # BK10 (V2) a path the window shows otherwise (cut, or a dropped character) is taken (red on cut_shown)
-kw '    crate::owner_ok::clean_resource(path) == path && crate::consent_run::no_sha(path) == path' \
-   '    (crate::owner_ok::clean_resource(path) == path || path.len() > 1) && crate::consent_run::no_sha(path) == path'
+kw '    crate::owner_ok::clean_resource(path) == path && crate::sha_hide::no_sha(path) == path' \
+   '    (crate::owner_ok::clean_resource(path) == path || path.len() > 1) && crate::sha_hide::no_sha(path) == path'
 # BK11 (V2) a path the window shows as a sha is taken (red on sha_shown)
-kw '    crate::owner_ok::clean_resource(path) == path && crate::consent_run::no_sha(path) == path' \
-   '    crate::owner_ok::clean_resource(path) == path && (crate::consent_run::no_sha(path) == path || path.len() > 1)'
+kw '    crate::owner_ok::clean_resource(path) == path && crate::sha_hide::no_sha(path) == path' \
+   '    crate::owner_ok::clean_resource(path) == path && (crate::sha_hide::no_sha(path) == path || path.len() > 1)'
 # BK12 (M1) `..` in a path is taken (red on the ../ path)
 kp '            .any(|c| matches!(c, Component::CurDir | Component::ParentDir))' \
    '            .any(|c| matches!(c, Component::CurDir))'

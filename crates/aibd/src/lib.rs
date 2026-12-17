@@ -290,6 +290,7 @@ pub mod session_policy_add;
 pub mod session_policy_setup;
 pub mod session_policy_swap;
 pub mod sessions;
+pub mod sha_hide;
 pub mod site_op_sign;
 pub mod site_op_web;
 pub mod site_reach;
