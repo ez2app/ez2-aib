@@ -454,6 +454,20 @@ mod tests {
             "reason: turn_not_block"
         );
         assert_eq!(c.view()["unread"], 3);
+        // a turn or a ticket aibd could not read blocks (clean is what aibd saw)
+        c.turn_open = None;
+        assert_eq!(
+            c.blocks(),
+            vec!["turn_open".to_owned()],
+            "reason: unknown_turn_clean"
+        );
+        c.turn_open = Some(false);
+        c.tickets = None;
+        assert_eq!(
+            c.blocks(),
+            vec!["ticket".to_owned()],
+            "reason: unknown_ticket_clean"
+        );
         let blind = Check::default();
         assert_eq!(
             blind.view()["dirty"],
