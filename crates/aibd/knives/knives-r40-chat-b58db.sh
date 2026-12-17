@@ -866,17 +866,17 @@ k ws.css ".dcd .chip,.dcd .ans .k,.askbar .askb .k{white-space:normal;" ".dcd .c
 # CK430 決定卡答題不帶 card_id(afb95 N2b;need_decision_answer_card_id)
 k ws.js "Object.assign(seat ? { seat_id: seat } : {}, { answer: text, card_id: card })" "Object.assign(seat ? { seat_id: seat } : {}, { answer: text })"
 # r41 修(9ad07 12-17):換語系後面板認不出來不重畫;每一把拿掉看 LBC 那一段 ⇒ 英文 aria-label 比不到(r41_panel_redraw_other_lang)。CK431–443 在 r42 兩條分支
-# CK444 r40-acct.js 只比中文 aria-label
+# CK444 r40-acct.js 只比中文 aria-label(reason: r42_acct_repaint_other_lang)
 k r40/r40-acct.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
-# CK445 r40-host.js 只比中文 aria-label
+# CK445 r40-host.js 只比中文 aria-label(reason: r41_panel_redraw_other_lang)
 k r40/r40-host.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
-# CK446 r40-gh.js 只比中文 aria-label
+# CK446 r40-gh.js 只比中文 aria-label(reason: r41_panel_redraw_other_lang)
 k r40/r40-gh.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
-# CK447 r40-look.js 只比中文 aria-label
+# CK447 r40-look.js 只比中文 aria-label(reason: r41_panel_redraw_other_lang)
 k r40/r40-look.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
-# CK448 r40-skill.js 只比中文 aria-label
+# CK448 r40-skill.js 只比中文 aria-label(reason: r41_panel_redraw_other_lang)
 k r40/r40-skill.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
-# CK449 r40-plug.js 只比中文 aria-label
+# CK449 r40-plug.js 只比中文 aria-label(reason: r41_panel_redraw_other_lang)
 k r40/r40-plug.js "if (p.id === 'lbp' && typeof LBC !== 'undefined') return LBC === k;" "if (false) return LBC === k;"
 # CK450 整頁(.lbfull)不收四語表裡的譯字(r41_panel_redraw_other_lang)
 k r40/r40-plug.js "return l === zh || (Array.isArray(T) && T.includes(l));" "return l === zh;"
@@ -1034,13 +1034,13 @@ k r40/shell.js "const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;" "con
 k r40/r40-i18n.js "['{n} 排隊中 / 共 {m} 席', [" "['{n} 排隊 / 共 {m} 席', ["
 # CK533 下方「AI 在做什麼」排隊的席又寫成閒置(chat-room40 產生檔;r42_rooms_queued、r40_regen_equals_dist)
 k r40/chat-room40.js "function want(s,i){if(window.__seatQueued?.(s.id))return" "function want(s,i){if(0)return"
-# CK534 閒置格名不再寫「排隊 n」
+# CK534 閒置格名不再寫「排隊 n」(reason: r40_regen_equals_dist)
 k r40/chat-room40.js "const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;" "const q=0;"
-# CK535 排隊變了不重畫(重畫鍵少了排隊)
+# CK535 排隊變了不重畫(重畫鍵少了排隊)(reason: r40_regen_equals_dist)
 k r40/chat-room40.js "JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),SV?" "JSON.stringify([open,size,SV?"
 # CK545 「· 排隊 n」又併進格名，左欄非排隊的席讀成「閒置中 · 排隊 2」(aeb5c REVIEW-r42n3 M;r42_left_col_no_queue_word)
 k r40/chat-room40.js "return [r,n,q]});" "return [r,q?n+' · 排隊 '+q:n,q]});"
-# CK546 左欄排隊的席沒寫排隊中(同一條測試的另一個方向)
+# CK546 左欄排隊的席沒寫排隊中(同一條測試的另一個方向)(reason: r40_regen_equals_dist)
 k r40/shell.js "if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];" ""
 # CK547 閒置格標題不再寫「· 排隊 n」(r42_left_col_no_queue_word)
 k r40/chat-room40.js ".replace('<b>',q?'<i class=" ".replace('<b>',0?'<i class="
@@ -1092,7 +1092,7 @@ k r40/r40-acct.js "window_text_too_long: ['名稱太長，驗證窗寫不下;先
 k r40/r40-acct.js "    owner_check_not_approved: ['驗證窗沒有確認'," "    owner_check_not_approved_x: ['驗證窗沒有確認',"
 # CK536 小尺寸自訂格右邊留白又被蓋回 8px,格名壓到 ⠿(r43_slot_grip_small_clickable)
 k r40/r40-extra.css ".rm.z-s .rmcu{padding-right:26px}" ".rm.z-s .rmcu{}"
-# CK537 ⠿ 沒疊在格名上面，點到的是格名
+# CK537 ⠿ 沒疊在格名上面，點到的是格名(reason: r43_slot_grip_small_clickable)
 k r40/r40-extra.css ".rm .rmcu .rmh{position:absolute;z-index:1;" ".rm .rmcu .rmh{position:absolute;"
 # CK554 首句沒打進去也不給重送(afb95 r2 L1;r43_brand_resend_first_line)
 k r40/r40-brand.js "const rs = r.first_line === false &&" "const rs = false &&"
