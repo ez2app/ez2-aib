@@ -18,7 +18,7 @@ k r40/r40-cmd.js "if (H.length > 1) open(s, H); else open(s, L, '對不到「'" 
 # CM4 單打 /model 不跳選單(r45_cmd_enter)
 k r40/r40-cmd.js "if (!c.arg) { e.preventDefault(); e.stopImmediatePropagation();" "if (false) { e.preventDefault(); e.stopImmediatePropagation();"
 # CM5 對到了不換成 CLI 認得的 id(r45_cmd_enter)
-k r40/r40-cmd.js "t.value = '/model ' + m.id; say(s, '已換成 '" "say(s, '已換成 '"
+k r40/r40-cmd.js "t.value = '/model ' + m.id; say(s, '/model '" "say(s, '/model '"
 # CM6 這裡不能用的照送(r45_cmd_enter)
 k r40/r40-cmd.js "if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) {" "if (false) {"
 # CM7 指令送出後沒有那一行(r45_cmd_enter)
@@ -39,6 +39,8 @@ k r40/r40-model.js "? tr('從 {a} 換成 {b} · 比較貴'," "? tr('從 {a} 換�
 k r40/r40-model.js "return a == null || c == null ? null : c > a;" "return a == null || c == null ? false : c > a;"
 # CM15 當場換好了寫成重新啟動中(r45_model_live)
 k r40/r40-model.js "text: r && r.live === true && r.restart !== true ?" "text: false ?"
+# CM16 送出前就說「已換成」(afb95 N1;r45_cmd_enter)
+k r40/r40-cmd.js "say(s, '/model ' + (m.label || m.id) + ' 已送出'); return;" "say(s, '已換成 ' + (m.label || m.id) + ' · 只有這次對話'); return;"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-cmd-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-cmd-b58db: 全咬"

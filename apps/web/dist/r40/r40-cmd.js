@@ -2,7 +2,7 @@
 // - 單打 /model(或 /model 加空白)⇒ 輸入框上方跳選單:↑↓ 選、Enter 確定、Esc 關，滑鼠也能點;現在用的那個標綠點;繼續打字就過濾
 // - 名字寬鬆：去空白、大小寫、. - _ 都不算(「Fable 5.2」「fable5.2」「fable」「claude-fable-5-2」同一個)
 //   只對到一個 ⇒ 換成 CLI 認得的 id 再送(/model claude-fable-5-2);兩個以上 ⇒ 選單只列對到的;對不到 ⇒ 不送，列出可選的
-// - 指令送出後對話裡一定有一行淡字(已換成 X · 只有這次對話 / /compact 已送出 / 這裡不能用 + 去哪裡做);不出現原始標籤字
+// - 指令送出後對話裡一定有一行淡字(/model Fable 5.2 已送出 / 已經是 X / /compact 已送出 / 這裡不能用 + 去哪裡做);送出前不說「已換成」(afb95 N1),CLI 的回覆照畫
 // - 模型清單先用 aibd capabilities.providers 的 models(ws.js mswList);18992 的 seat_skills models / current / cost_rank / 當場換 定了再接
 // - 選單是 body 底下一個 fixed 的層，照輸入框的位置擺(不蓋輸入框);不用 MutationObserver、不用計時器、不寫瀏覽器儲存
 (function () {
@@ -57,7 +57,7 @@
     shut();
     if (m.id === models(s).cur) { say(s, '已經是 ' + (m.label || m.id)); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return; }
     i.value = '/model ' + m.id; i.dispatchEvent(new Event('input', { bubbles: true }));
-    say(s, '已換成 ' + (m.label || m.id) + ' · 只有這次對話');
+    say(s, '/model ' + (m.label || m.id) + ' 已送出'); // afb95 N1:送出前不說「已換成」,CLI 的回覆接著畫(R40 實話)
     const b = sendBtn(); if (b && !b.disabled) b.click();
   }
   // Enter:先看是不是指令(capture,在 ws.js 送出之前)
@@ -83,7 +83,7 @@
       if (H.length === 1) {
         const m = H[0];
         if (m.id === M.cur) { e.preventDefault(); e.stopImmediatePropagation(); say(s, '已經是 ' + (m.label || m.id)); return; }
-        t.value = '/model ' + m.id; say(s, '已換成 ' + (m.label || m.id) + ' · 只有這次對話'); return; // 讓 ws.js 接著送 CLI 認得的 id
+        t.value = '/model ' + m.id; say(s, '/model ' + (m.label || m.id) + ' 已送出'); return; // 讓 ws.js 接著送 CLI 認得的 id
       }
       e.preventDefault(); e.stopImmediatePropagation();
       if (H.length > 1) open(s, H); else open(s, L, '對不到「' + c.arg + '」。這一席可選:');

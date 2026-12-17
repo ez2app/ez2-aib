@@ -17704,7 +17704,7 @@ lateChecks.push((async () => {
   const ee = a.key('/color'), re = a.rows().pop();
   const ef = a.key('/compact'), rf = a.rows().pop();
   const n0 = a.rows().length, eg = a.key('hello'), n1 = a.rows().length;
-  ok(!ea.prevented && va === '/model claude-fable-5-2' && ra === '── 已換成 Fable 5.2 · 只有這次對話 ──' && eb.prevented && nb === 4 && noteb === '對不到「gpt5」。這一席可選:' && ec.prevented && pc && vc === '/model '
+  ok(!ea.prevented && va === '/model claude-fable-5-2' && ra === '── /model Fable 5.2 已送出 ──' && eb.prevented && nb === 4 && noteb === '對不到「gpt5」。這一席可選:' && ec.prevented && pc && vc === '/model '
     && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── /compact 已送出 ──' && !eg.prevented && n0 === n1,
     'reason: r45_cmd_enter ' + JSON.stringify([ea.prevented, va, ra, eb.prevented, nb, noteb, ec.prevented, pc, vc, rd, re, rf, eg.prevented]));
   // 選單:↓ 再 Enter ⇒ 換成那一個 id、按送出;不在單席窗(共同對話)不攔
