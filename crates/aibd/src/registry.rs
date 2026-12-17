@@ -727,6 +727,16 @@ pub fn brain_folder(root: &Path, route_key: &str) -> Result<String, &'static str
 pub fn index_candidates(root: &Path) -> Option<Vec<Candidate>> {
     let b = std::fs::read(root.join(".ez2").join("index").join("folder-id-index.json")).ok()?;
     let v: Value = serde_json::from_slice(&b).ok()?;
+    let mut out = index_brains(&v)?;
+    out.truncate(LIST_MAX);
+    Some(out)
+}
+
+/// The brains a library's index lists that aibd uses: active, with a route key, the first of
+/// each route key, inside the library. The brain list and the library card
+/// ([`crate::brain_lib::index_at`]) both count these (aeb5c L3 12-17: the card said 7 brains,
+/// the list had 5). `None`: no `items` list.
+pub fn index_brains(v: &Value) -> Option<Vec<Candidate>> {
     let mut out: Vec<Candidate> = Vec::new();
     for i in v.get("items")?.as_array()? {
         if i.get("status").and_then(Value::as_str) != Some("active") {
@@ -762,7 +772,6 @@ pub fn index_candidates(root: &Path) -> Option<Vec<Candidate>> {
             notes: None,
         });
     }
-    out.truncate(LIST_MAX);
     Some(out)
 }
 
