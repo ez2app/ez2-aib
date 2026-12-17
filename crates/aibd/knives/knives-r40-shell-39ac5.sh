@@ -1115,6 +1115,10 @@ k widgets/r40-slots.js 'gr && gr.height ? gr.bottom + 8 : 0' '0'
 k widgets/r40-widgets.css '.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:none}' '.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:1}'
 # RS565 F1 量之前沒寫左欄寬度(改 dist 的 shell.js:先紅 r40_regen_equals_dist,也紅 r45_f1_fold_reload_measure)
 k shell.js $'const tk=$(\'.talk\');if(tk)tk.style.setProperty(\'--sw\',(SD.min?64:SD.w)+\'px\');const b=slot' $'const b=slot'
+# RS566 淺色裡「共同對話」「數據與設定」還是黑底(r45_f4_light_no_black)
+k r40-extra.css ':root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:var(--gold-cap);' ':root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:#17140d;'
+# RS567 淺色裡上下拉把還是黑框(r45_f4_light_no_black)
+k r40-extra.css ':root[data-theme=light] .frb .pull{border-color:var(--gold-line);' ':root[data-theme=light] .frb .pull{border-color:#000;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

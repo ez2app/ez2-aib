@@ -15641,6 +15641,12 @@ lateChecks.push((async () => {
     ok(sl2.includes("settings: { get: () => post('/api/v1/act', { type: 'plugin_settings_get', id: plug.id }).then((j) => j && j.values),") && sl2.includes("{ type: 'plugin_settings_set', id: plug.id, expected_revision: j.revision, patch }") && !/settings: \{ get: \(\) => Promise\.reject/.test(sl2) && /store: \{ get: \(\) => Promise\.reject\(Object\.assign\(new Error\('not_wired'\)/.test(sl2), 'reason: r45_ctx_settings_wired');
     // F1(9ad07 r44):左欄收合後重新整理，對話框量之前先寫上左欄寬度(產生器規則 S56,不手改 dist)
     { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'); ok(sh.includes("const tk=$('.talk');if(tk)tk.style.setProperty('--sw',(SD.min?64:SD.w)+'px');const b=slot.getBoundingClientRect();") && fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8').includes("'S56');"), 'reason: r45_f1_fold_reload_measure'); }
+    // F4(9ad07 r44):淺色裡「共同對話」「數據與設定」、「小 中 大」、工具列按鈕外框、上下兩顆拉把不再是黑底 / 黑框(照 VIEW-light-accent);r40-extra.css 對話框也載
+    { const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), ch = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+      ok(xc.includes(':root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:var(--gold-cap);color:var(--gold-soft);box-shadow:none}')
+        && xc.includes(':root[data-theme=light] .rm .rmz.seg button:not([aria-pressed=true]),:root[data-theme=light] .frh .seg button:not([aria-pressed=true]){background:var(--gold-cap);color:var(--gold-soft)}')
+        && xc.includes(':root[data-theme=light] .bt.tab{border-color:var(--gold-line)}') && xc.includes(':root[data-theme=light] .frh .pull,:root[data-theme=light] .frb .pull{border-color:var(--gold-line);background:linear-gradient(var(--gold-cap),var(--gold-hov));box-shadow:none}')
+        && ch.includes('<link rel="stylesheet" href="r40-extra.css">'), 'reason: r45_f4_light_no_black'); }
     // 加主機在面板第一顆;恢復預設只還原外觀;小膠囊選單拿掉;設定面板的顏色都用佈景變數
     HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=reset]') } }); const rs = JSON.stringify(HB.look) === JSON.stringify(vm.runInContext('hbLookFix(null)', bx)) && HB.P.style === 'h';
     HB.setOpen(true); HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=add]') } });
