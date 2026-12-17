@@ -276,7 +276,7 @@ mod tests {
         let r = save(
             p.path(),
             m.path(),
-            &json!({"type": PUT, "media_id": kept(m.path(), true), "note": "/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4="}),
+            &json!({"type": PUT, "media_id": kept(m.path(), true), "note": "/VFkjVygPE7JZvsT2uPcx7M0mc/EzqMwVt2VoKfZkFg="}),
         );
         assert_eq!(
             r.unwrap_err().1,

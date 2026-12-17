@@ -905,7 +905,7 @@ mod tests {
         let t = places();
         std::fs::write(
             pending(&t).join("s.md"),
-            "# 金鑰\n/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4=\n",
+            "# 金鑰\n/VFkjVygPE7JZvsT2uPcx7M0mc/EzqMwVt2VoKfZkFg=\n",
         )
         .unwrap();
         let v = file_view(
