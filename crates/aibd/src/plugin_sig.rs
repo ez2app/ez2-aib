@@ -20,7 +20,12 @@
 //!   a page is served from them ([`Loaded::file`]), never opened again. A path swapped under the
 //!   folder after the walk cannot bring other bytes in: what is kept is what hashed right.
 //! - **Limits** (N2): manifest [`MANIFEST_MAX`], one file [`FILE_MAX`], [`FILES_MAX`] files,
-//!   [`TOTAL_MAX`] in all.
+//!   [`TOTAL_MAX`] in all, folders [`DEPTH_MAX`] deep (afb95 r0-code N2). A listed file is read
+//!   to its listed length and no further: one longer than listed is a changed file (afb95
+//!   r0-code N4), the cap itself is the manifest's.
+//! - **Installing** (afb95 r0-code N1): a bundle goes in a folder nobody opens in Finder or
+//!   Explorer; a `.DS_Store` or `desktop.ini` they leave is a file the manifest does not list,
+//!   and the bundle is refused (`plugin_file_unlisted`). The check is not loosened for them.
 //! - **Refusals** name a code only ([`Refusal::code`]); nothing of the manifest is said back (N3).
 //! - The bundle's aibd range (N1): the plugin API it was built for ([`PLUGIN_API`]), not aibd's
 //!   version string (preview.21 named r40–r42 alike).
@@ -45,6 +50,8 @@ pub const MIN_PLUGIN: &[(&str, (u64, u64, u64))] = &[];
 pub const MANIFEST_MAX: u64 = 1 << 20;
 pub const FILE_MAX: u64 = 8 << 20;
 pub const FILES_MAX: usize = 512;
+/// How many folders deep a bundle's walk goes (afb95 r0-code N2); deeper refuses it.
+pub const DEPTH_MAX: usize = 32;
 pub const TOTAL_MAX: u64 = 32 << 20;
 pub const MANIFEST: &str = "manifest.json";
 pub const SIG: &str = "manifest.sig";
@@ -155,7 +162,7 @@ fn load_with(
         return Err(Refusal::ManifestBad);
     }
     let mut found = Vec::new();
-    walk(dir, "", &mut found)?;
+    walk(dir, "", 0, &mut found)?;
     for p in &found {
         if !listed.contains_key(p.as_str()) {
             return Err(Refusal::FileUnlisted);
@@ -171,7 +178,8 @@ fn load_with(
         if total > TOTAL_MAX {
             return Err(Refusal::TooBig);
         }
-        let bytes = read_plain(&dir.join(p), FILE_MAX).map_err(|_| Refusal::FileChanged)?;
+        // to its listed length and no further (N4): a longer file is a changed one
+        let bytes = read_plain(&dir.join(p), *len).map_err(|_| Refusal::FileChanged)?;
         if bytes.len() as u64 != *len || hex(&Sha256::digest(&bytes)) != *sha {
             return Err(Refusal::FileChanged);
         }
@@ -258,7 +266,7 @@ impl Manifest {
                 }
                 let cd = match h.get("cdhash_macos") {
                     None | Some(Value::Null) => None,
-                    Some(c) => Some(c.as_str()?.to_owned()),
+                    Some(c) => Some(cdhash_ok(c.as_str()?)?.to_owned()),
                 };
                 Some(Helper {
                     path: path.to_owned(),
@@ -274,6 +282,12 @@ impl Manifest {
             helper,
         })
     }
+}
+
+/// A CDHash as `csops` gives it: 40 lowercase hex digits (afb95 r0-code N3); anything else
+/// makes no manifest.
+fn cdhash_ok(c: &str) -> Option<&str> {
+    (c.len() == 40 && c.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))).then_some(c)
 }
 
 /// `a.b.c`, three plain numbers.
@@ -306,7 +320,10 @@ pub fn path_ok(p: &str) -> bool {
 
 /// Every file under `dir` (relative, `/`), the manifest and its signature at the top left out; a
 /// link or a special file anywhere refuses the bundle.
-fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), Refusal> {
+fn walk(dir: &Path, rel: &str, depth: usize, out: &mut Vec<String>) -> Result<(), Refusal> {
+    if depth > DEPTH_MAX {
+        return Err(Refusal::TooBig);
+    }
     for e in std::fs::read_dir(dir).map_err(|_| Refusal::Unsafe)? {
         let e = e.map_err(|_| Refusal::Unsafe)?;
         let name = e.file_name();
@@ -321,7 +338,7 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), Refusal> {
             return Err(Refusal::Unsafe);
         }
         if m.is_dir() {
-            walk(&e.path(), &p, out)?;
+            walk(&e.path(), &p, depth + 1, out)?;
         } else if m.is_file() {
             if rel.is_empty() && (p == MANIFEST || p == SIG) {
                 continue;
@@ -580,6 +597,33 @@ mod tests {
             Refusal::TooBig,
             "reason: many_files_loaded"
         );
+        // r0-code N2: folders deeper than DEPTH_MAX (empty ones) refuse it; as deep loads
+        let deep = d.path().join("deep");
+        bundle(&deep, "demo-plug", "1.2.0", &[("index.html", b"x")]);
+        let mut at = deep.clone();
+        for _ in 0..DEPTH_MAX {
+            at = at.join("d");
+        }
+        std::fs::create_dir_all(&at).unwrap();
+        assert!(
+            load_t(&deep, "demo-plug").is_ok(),
+            "reason: depth_max_refused"
+        );
+        std::fs::create_dir(at.join("d")).unwrap();
+        assert_eq!(
+            load_t(&deep, "demo-plug").unwrap_err(),
+            Refusal::TooBig,
+            "reason: deep_folders_walked"
+        );
+        // r0-code N4: a file longer than listed is a changed file, read no further
+        let long = d.path().join("long");
+        bundle(&long, "demo-plug", "1.2.0", &[("index.html", b"x")]);
+        std::fs::write(long.join("index.html"), b"xy").unwrap();
+        assert_eq!(
+            load_t(&long, "demo-plug").unwrap_err(),
+            Refusal::FileChanged,
+            "reason: long_file_loaded"
+        );
     }
 
     #[test]
@@ -600,6 +644,22 @@ mod tests {
         let mut extra = ok.clone();
         extra["run"] = json!("x");
         assert!(Manifest::of(&extra).is_none(), "reason: unknown_key_taken");
+        // r0-code N3: a helper's CDHash is 40 lowercase hex digits
+        let helper = |cd: &str| {
+            let mut m = ok.clone();
+            m["files"] = json!([{"path": "bin/h", "len": 1, "sha256": "0".repeat(64)}]);
+            m["helper"] = json!({"path": "bin/h", "cdhash_macos": cd});
+            Manifest::of(&m)
+        };
+        let good = "0123456789abcdef0123456789abcdef01234567";
+        assert!(helper(good).is_some(), "reason: good_cdhash_refused");
+        for cd in [
+            &good[..39],
+            &good.to_uppercase()[..],
+            "0123456789abcdef0123456789abcdef0123456g",
+        ] {
+            assert!(helper(cd).is_none(), "reason: cdhash_taken {cd}");
+        }
         // N3: a refusal says a code, nothing of the manifest
         assert_eq!(Refusal::ManifestBad.code(), "plugin_manifest_bad");
     }

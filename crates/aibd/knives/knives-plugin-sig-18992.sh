@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# plugin_sig (18992 DESIGN-plugin-sig r0; afb95 REVIEW-plugin-sig r0 d63022d6 L1-L3, N1-N3): a
+# plugin_sig (18992 DESIGN-plugin-sig r0; afb95 REVIEW-plugin-sig r0 d63022d6 L1-L3, N1-N3; r0-code N2/N3 PS9-PS10): a
 # first-party plugin bundle loads only signed, as its own known id, at its floor, every file
-# listed and unchanged. Each rule, broken, turns its own test red. Run from the repo root.
+# listed and unchanged; r0-code N2/N3 PS9-PS10. Each rule, broken, turns its own test red. Run from the repo root.
 # Not cut alone (two layers each, a single cut cannot bite): a link (walk refuses it and the
 # read does not follow it), the file count (manifest and walk both count).
 set -eo pipefail
@@ -35,3 +35,9 @@ pk '        if bytes.len() as u64 != *len || hex(&Sha256::digest(&bytes)) != *sh
 # PS8 (N2) one file over its cap is let in by the manifest
 pk '        if *len > FILE_MAX {' '        if *len > FILE_MAX * 2 {' \
    a_bundle_too_big_is_refused
+# PS9 (r0-code N2) folders deeper than DEPTH_MAX are walked
+pk '    if depth > DEPTH_MAX {' '    if depth > DEPTH_MAX && rel.is_empty() {' \
+   a_bundle_too_big_is_refused
+# PS10 (r0-code N3) a helper CDHash not 40 lowercase hex is taken
+pk '(c.len() == 40 && c.bytes()' '(c.len() == 40 || c.bytes()' \
+   a_manifest_path_or_field_out_of_shape_is_no_manifest
