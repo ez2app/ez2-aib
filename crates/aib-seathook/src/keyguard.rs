@@ -1338,28 +1338,43 @@ mod tests {
             matches!(cmd("rsync -e 'ssh -S /tmp/s' f pro13-seat:x"), Some(Verdict::Block(m)) if m.contains("control socket")),
             "l6_rsync_e"
         );
-        assert_eq!(cmd("scp f pro13-seat:x"), Some(Verdict::Pass), "l6_scp_plain");
+        assert_eq!(
+            cmd("scp f pro13-seat:x"),
+            Some(Verdict::Pass),
+            "l6_scp_plain"
+        );
     }
 
     #[test]
     fn a_lasting_setting_in_what_cannot_be_split_is_refused() {
         // afb95 M4: the splitter gives Err on case / function bodies
-        let not_read = |c: &str| {
-            check_command(&Ok(cfg()), &fake(), c, Err("not split".into())).map(|x| x.0)
-        };
+        let not_read =
+            |c: &str| check_command(&Ok(cfg()), &fake(), c, Err("not split".into())).map(|x| x.0);
         assert!(
-            matches!(not_read("case a in a) export GIT_SSH_COMMAND=/opt/c;; esac"), Some(Verdict::Block(_))),
+            matches!(
+                not_read("case a in a) export GIT_SSH_COMMAND=/opt/c;; esac"),
+                Some(Verdict::Block(_))
+            ),
             "m4_case"
         );
         assert!(
-            matches!(not_read("f() { export RSYNC_RSH=/opt/c; }; f"), Some(Verdict::Block(_))),
+            matches!(
+                not_read("f() { export RSYNC_RSH=/opt/c; }; f"),
+                Some(Verdict::Block(_))
+            ),
             "m4_function"
         );
         assert!(
-            matches!(not_read("f() { git config core.SSHCommand /opt/c; }; f"), Some(Verdict::Block(_))),
+            matches!(
+                not_read("f() { git config core.SSHCommand /opt/c; }; f"),
+                Some(Verdict::Block(_))
+            ),
             "m4_sshcommand"
         );
-        assert!(not_read("f() { ssh pro13-seat x; }; f").is_none(), "m4_plain_ssh_to_b");
+        assert!(
+            not_read("f() { ssh pro13-seat x; }; f").is_none(),
+            "m4_plain_ssh_to_b"
+        );
         // L5: a mention in a command that is read is not a setting
         assert!(cmd("echo GIT_SSH=/x").is_none(), "l5_echo");
     }
