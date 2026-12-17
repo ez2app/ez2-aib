@@ -39,6 +39,10 @@ k r40/r40-qa-btn.js "if (P()) { P().toggle(); inject(); return; }" ""
 k r40/r40-qa-btn.js "(d.seat === s || s.replace(/^seat_/, '').startsWith(String(d.seat)))" "(d.seat === s)"
 # QA15 只畫「它答」那幾張時，預覽的 idx 用錯(r44_qa_cards_split_keeps_idx)
 k r40/r40-qa-btn.js "card(c, all.indexOf(c) >= 0 ? all.indexOf(c) : xs.indexOf(c), pair && pair.id)" "card(c, xs.indexOf(c), pair && pair.id)"
+# QA16 小卡內文改回 .qab(撞到問答板本身:fixed、沒開時看不到;r44_qacard_class_no_clash)
+k r40/r40-qa-btn.js '<div class="qacb"><b class="qach" data-no-t>' '<div class="qab"><b class="qach" data-no-t>'
+# QA17 網域那行改回 .qah(撞到板子標頭;r44_qacard_class_no_clash)
+k r40/r40-qa-btn.js '<b class="qach" data-no-t>' '<b class="qah" data-no-t>'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-qa-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-qa-b58db: 全咬"

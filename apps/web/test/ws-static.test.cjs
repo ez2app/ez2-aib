@@ -17643,4 +17643,16 @@ lateChecks.push((async () => {
   const g = [tr('en', '── 19:24 換版接回 ──'), tr('ja', '── 11:09 換帳號到 Ez2APP ──'), tr('ko', '읽' ) && tr('ko', '讀上一段對話'), tr('en', '── 08:00 開了新的一段 ──')];
   ok(g.join('|') === '── 19:24 Back after an update ──|── 11:09 アカウントを Ez2APP に切り替え ──|이전 대화 불러오기|── 08:00 A new part began ──', 'reason: r44_old_sessions_lang ' + JSON.stringify(g));
 })());
+// r44 小卡撞名(aeb5c 實走,9ad07 讀碼):問答小卡 / 成品小卡用到的 class 不得被問答板 r40-qa.css 的規則選到
+//   (原本 .qab / .qah / .qacs 撞到板子本身:position:fixed、沒開 opacity 0 / visibility hidden ⇒ 小卡的字全看不到)
+//   不開瀏覽器：把 r40-qa.css 每條規則最後那一段(真正選到的元素)的 class 拿出來，跟小卡 HTML 用到的 class 比
+{ const qcss = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-qa.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), xcss = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+  const qb = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-qa-btn.js'), 'utf8'), ar = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8');
+  const cut2 = (t, a, b) => { const i = t.indexOf(a), j = t.indexOf(b, i + 1); return i >= 0 && j > i ? t.slice(i, j) : ''; };
+  const used = new Set(); for (const part of [cut2(qb, '  const thumb = (sha) =>', '  function cards(pair) {'), cut2(qb, '  function cards(pair) {', '\n  function '), cut2(qb, '  window.r40qaCards = ', '\n'), cut2(ar, '    return paths.map((p) =>', '\n'), cut2(ar, '    return `<div class="arts"', '\n')])
+    for (const m of part.matchAll(/class="([^"]*)"/g)) for (const c of m[1].split(/\s+/)) if (c && !c.includes('$')) used.add(c);
+  const subj = []; // 每條選擇器最後那一段的 class
+  for (const m of qcss.matchAll(/([^{}@]+)\{[^{}]*\}/g)) for (const sel of m[1].split(',')) { const last = sel.trim().split(/[\s>+~]+/).pop() || ''; const cls = [...last.matchAll(/\.([A-Za-z][\w-]*)/g)].map((x) => x[1]); if (cls.length) subj.push([sel.trim(), cls]); }
+  const hit = subj.filter(([, cls]) => cls.every((c) => used.has(c))).map(([s]) => s);
+  ok(used.has('qacb') && used.has('qach') && used.has('qacv') && used.has('qac') && subj.length > 20 && !hit.length && !/\.qac \.qab\b|\.qa-link \.qah\b|^\.qacs\{/m.test(xcss), 'reason: r44_qacard_class_no_clash ' + JSON.stringify([hit.slice(0, 6), [...used], subj.length])); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

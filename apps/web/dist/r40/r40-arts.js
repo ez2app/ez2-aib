@@ -32,7 +32,7 @@
   const C = new Map(); // key → {paths, seat, cards|null, busy, err}
   const name = (p) => String(p).split(/[\\/]/).pop();
   function chips(paths, note) {
-    return paths.map((p) => `<div class="qac qa-file" data-artpath="${esc(p)}"><span class="qai" aria-hidden="true">📄</span><div class="qab"><b data-no-t>${esc(name(p))}</b><code data-no-t>${esc(p)}</code><button type="button" class="s" data-artcopy="${esc(p)}">複製路徑</button></div></div>`).join('')
+    return paths.map((p) => `<div class="qac qa-file" data-artpath="${esc(p)}"><span class="qai" aria-hidden="true">📄</span><div class="qacb"><b data-no-t>${esc(name(p))}</b><code data-no-t>${esc(p)}</code><button type="button" class="s" data-artcopy="${esc(p)}">複製路徑</button></div></div>`).join('')
       + (note ? `<small class="dim artnote">${esc(note)}</small>` : '');
   }
   function inner(k) {
@@ -54,7 +54,7 @@
     const k = String(key || ''); if (!C.has(k)) C.set(k, { paths, seat: seat || '', cards: null, busy: false, err: '' });
     const c = C.get(k);
     if (can('file_cards') && !c.cards && !c.busy && !c.err) load(k);
-    return `<div class="arts" data-arts="${esc(k)}"><div class="artsh">📎 ${paths.length} 個成品</div><div class="qacs">${inner(k)}</div></div>`;
+    return `<div class="arts" data-arts="${esc(k)}"><div class="artsh">📎 ${paths.length} 個成品</div><div class="qacv">${inner(k)}</div></div>`;
   }
   // 收起的卡那一行：角落標「📎 n 個成品」
   const badge = (text, key) => { const n = find(text).length; return n ? `<span class="artn" data-artsgo="${esc(key)}" title="點了打開這一段、捲到成品">📎 ${n} 個成品</span>` : ''; };
@@ -65,7 +65,7 @@
     c.busy = false; paint(k);
   }
   function paint(k) {
-    for (const b of document.querySelectorAll('[data-arts]')) if (b.dataset.arts === k) { const q = b.querySelector('.qacs'); if (q) q.innerHTML = inner(k); if (window.r40qaBtn && typeof window.r40qaBtn.thumbs === 'function') window.r40qaBtn.thumbs(b); }
+    for (const b of document.querySelectorAll('[data-arts]')) if (b.dataset.arts === k) { const q = b.querySelector('.qacv'); if (q) q.innerHTML = inner(k); if (window.r40qaBtn && typeof window.r40qaBtn.thumbs === 'function') window.r40qaBtn.thumbs(b); }
   }
   // 預覽層：圖片看大圖、md 前 200 行純文字、html 放沙盒;Esc / 點外面 / ✕ 關
   let lay = null;

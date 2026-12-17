@@ -92,12 +92,12 @@
     if (k === 'image') {
       const pic = thumb(c.sha) || '<span class="qai" aria-hidden="true">🖼</span>';
       const big = c.sha ? `<button type="button" class="s" data-qabig="${esc(c.sha)}">點開看大圖</button>` : '';
-      return `${head}${pic}<div class="qab"><b data-no-t>${esc(c.name)}</b><small>${c.w && c.h ? `${c.w}×${c.h} · ` : ''}${esc(size(c.bytes))}</small>${big}</div></div>`;
+      return `${head}${pic}<div class="qacb"><b data-no-t>${esc(c.name)}</b><small>${c.w && c.h ? `${c.w}×${c.h} · ` : ''}${esc(size(c.bytes))}</small>${big}</div></div>`;
     }
     if (k === 'file') {
-      if (!c.in_scope) return `${head}<span class="qai" aria-hidden="true">📁</span><div class="qab"><code data-no-t>${esc(c.path)}</code><small>不在可看的資料夾，只列路徑</small></div></div>`;
+      if (!c.in_scope) return `${head}<span class="qai" aria-hidden="true">📁</span><div class="qacb"><code data-no-t>${esc(c.path)}</code><small>不在可看的資料夾，只列路徑</small></div></div>`;
       const pic = thumb(c.thumb_sha) || `<span class="qai" aria-hidden="true">${ICON[String(c.ext || '').toLowerCase()] || '📄'}</span>`;
-      return `${head}${pic}<div class="qab"><b data-no-t>${esc(c.name)}</b><small>${esc(size(c.bytes))}</small></div></div>`;
+      return `${head}${pic}<div class="qacb"><b data-no-t>${esc(c.name)}</b><small>${esc(size(c.bytes))}</small></div></div>`;
     }
     if (k === 'link') {
       const href = /^https:\/\//.test(String(c.url || '')) ? esc(c.url) : '';
@@ -109,13 +109,13 @@
       else if (c.can_preview) body = `<button type="button" class="s" data-qaprev="${i}">預覽</button>`;
       else if (c.shown_whole === false) body = '<small>網址太長，不抓預覽</small>';
       else body = '<small>連結預覽沒開(設定裡可以開)</small>';
-      return `${head}<span class="qai" aria-hidden="true">🔗</span><div class="qab"><b class="qah" data-no-t>${esc(c.host)}</b>${a}${body}</div></div>`;
+      return `${head}<span class="qai" aria-hidden="true">🔗</span><div class="qacb"><b class="qach" data-no-t>${esc(c.host)}</b>${a}${body}</div></div>`;
     }
     return '';
   }
-  function cards(pair) { const L = pair && Array.isArray(pair.cards) ? pair.cards : []; return L.length ? `<div class="qacs">${L.map((c, i) => card(c, i, pair.id)).join('')}</div>` : ''; }
+  function cards(pair) { const L = pair && Array.isArray(pair.cards) ? pair.cards : []; return L.length ? `<div class="qacv">${L.map((c, i) => card(c, i, pair.id)).join('')}</div>` : ''; }
   // 39ac5 的浮板叫這支:r40qaCards(cards, pair);它照 card.from 分到「你問」「它答」下面時，會先把 cards 篩過再傳進來;idx 用原本在 pair.cards 的位置(預覽要對)
-  window.r40qaCards = (L, pair) => { const all = pair && Array.isArray(pair.cards) ? pair.cards : []; const xs = Array.isArray(L) ? L : all; return xs.length ? `<div class="qacs">${xs.map((c) => card(c, all.indexOf(c) >= 0 ? all.indexOf(c) : xs.indexOf(c), pair && pair.id)).join('')}</div>` : ''; };
+  window.r40qaCards = (L, pair) => { const all = pair && Array.isArray(pair.cards) ? pair.cards : []; const xs = Array.isArray(L) ? L : all; return xs.length ? `<div class="qacv">${xs.map((c) => card(c, all.indexOf(c) >= 0 ? all.indexOf(c) : xs.indexOf(c), pair && pair.id)).join('')}</div>` : ''; };
   // 問的那一段沒有字(只貼圖)⇒「(圖片)」;機密沒存 ⇒ 照實說
   function qText(pair) { if (!pair) return ''; if (pair.secret_withheld && pair.secret_withheld.q) return '這一問看起來含密碼或權杖，沒有存'; if (pair.attach_only || !pair.q) return '(圖片)'; return null; }
 
@@ -139,7 +139,7 @@
     b.disabled = true; b.textContent = '抓預覽中…';
     let nc;
     try { const r = await act({ type: 'qa_link_preview', id, idx }); nc = r && r.card ? r.card : r; }
-    catch (e2) { nc = { kind: 'link', url: c.querySelector('a') ? c.querySelector('a').getAttribute('href') : '', host: (c.querySelector('.qah') || {}).textContent || '', preview: { failed: e2.code || 'qa_link_failed' }, from: c.dataset.from }; }
+    catch (e2) { nc = { kind: 'link', url: c.querySelector('a') ? c.querySelector('a').getAttribute('href') : '', host: (c.querySelector('.qach') || {}).textContent || '', preview: { failed: e2.code || 'qa_link_failed' }, from: c.dataset.from }; }
     c.outerHTML = card(nc, idx, id);
     thumbs(document);
   });
