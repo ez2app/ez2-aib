@@ -3197,6 +3197,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     // 問答: the built-in page's own send (the sent history's test below) is the person's
     // question; its cards are read from the whole text written, attachment lines too
     let person_asks = !page.carried && !held_as_user_page(&page).await;
+    // 9ad07 q_1c01e82e: the person wrote to this seat, so an earlier 「這次不換」 on it ends
+    if person_asks {
+        let sid = seat_id.to_owned();
+        let _ = tokio::task::spawn_blocking(move || crate::account_relay::person_acted(&sid)).await;
+    }
     let ask = person_asks.then(|| crate::qa_pairs::Ask {
         source: crate::qa_pairs::Source::Input,
         words: typed.to_owned(),

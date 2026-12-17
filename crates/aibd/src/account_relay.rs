@@ -292,6 +292,11 @@ pub struct Book {
     /// conversation's whole cost; [`reset_spend_once`]); there, it is never cleared again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_reset_v2: Option<SpendReset>,
+    /// Seats whose automatic move the person stopped (「這次不換」), and when (9ad07 q_1c01e82e):
+    /// held until the person does something on that seat (a message, an account picked for it),
+    /// kept across a restart. An older aibd drops it when it writes.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub relay_held: BTreeMap<String, u64>,
 }
 
 /// When the key spend was cleared, and why ([`Book::spend_reset_v2`]).
@@ -2888,30 +2893,6 @@ fn book_moved(seat: &str) -> bool {
         .contains(seat)
 }
 
-/// What of the book decides which account a seat should run: the accounts, the orders, what is
-/// disabled, the spending caps, and which limits still hold at `t`. A change of it is looked
-/// at for every running seat.
-pub fn book_sig(b: &Book, t: u64) -> String {
-    let held: Vec<&String> = b
-        .limits
-        .iter()
-        .filter(|(_, l)| l.until > t)
-        .map(|(id, _)| id)
-        .collect();
-    let ids: Vec<(&String, &String)> = b.accounts.iter().map(|a| (&a.id, &a.method)).collect();
-    let caps: Vec<&String> = b
-        .accounts
-        .iter()
-        .filter(|a| b.cap_reached_at(&a.id, t))
-        .map(|a| &a.id)
-        .collect();
-    serde_json::to_string(&json!({
-        "ids": ids, "order": b.order, "seat_order": b.seat_order,
-        "disabled": b.disabled.keys().collect::<Vec<_>>(), "held": held, "caps": caps,
-    }))
-    .unwrap_or_default()
-}
-
 /// The running seats that should move now: not in a turn, of a relay family, the account they
 /// run is full, and another of their order is free and not disabled.
 pub fn seats_to_move(
@@ -2955,25 +2936,24 @@ pub const MOVE_CHOOSE: &str = "relay_choose";
 pub struct Moves {
     /// Seats shown a countdown, and when it started (0: the person said go now).
     pub pending: BTreeMap<String, u64>,
-    /// Seats the person stopped: not moved again until the book's sign changes.
-    pub held: std::collections::BTreeSet<String>,
-    pub sig: String,
 }
 
 impl Moves {
     /// One look. `sig`: the book's sign now; `can`: the seats that may move now (re-read each
     /// look). The seats newly shown a countdown, and the seats to move now (their countdown
     /// over, not stopped, at most [`MOVES_PER_TICK`], oldest first).
-    pub fn step(&mut self, sig: &str, can: &[String], now: u64) -> (Vec<String>, Vec<String>) {
-        if self.sig != sig {
-            // the accounts changed again: a stop is for the change it was said on
-            self.held.clear();
-            self.sig = sig.to_owned();
-        }
-        self.pending.retain(|s, _| can.contains(s));
+    pub fn step(
+        &mut self,
+        held: &BTreeMap<String, u64>,
+        can: &[String],
+        now: u64,
+    ) -> (Vec<String>, Vec<String>) {
+        // a seat the person stopped stays stopped whatever else of the book changed
+        self.pending
+            .retain(|s, _| can.contains(s) && !held.contains_key(s));
         let mut shown = Vec::new();
         for s in can {
-            if !self.held.contains(s) && !self.pending.contains_key(s) {
+            if !held.contains_key(s) && !self.pending.contains_key(s) {
                 self.pending.insert(s.clone(), now);
                 shown.push(s.clone());
             }
@@ -2996,7 +2976,8 @@ impl Moves {
         (shown, go)
     }
 
-    /// The person's answer to a countdown. `false`: no countdown for that seat.
+    /// The person's answer to a countdown: `now` goes at the next look; a stop takes the
+    /// countdown away (the caller writes the hold in the book). `false`: no countdown for it.
     pub fn choose(&mut self, seat: &str, now_go: bool) -> bool {
         if !self.pending.contains_key(seat) {
             return false;
@@ -3005,9 +2986,21 @@ impl Moves {
             self.pending.insert(seat.to_owned(), 0);
         } else {
             self.pending.remove(seat);
-            self.held.insert(seat.to_owned());
         }
         true
+    }
+}
+
+/// The person did something on `seat` (a message to it, an account picked for it): an earlier
+/// 「這次不換」 on it ends (9ad07 q_1c01e82e).
+pub fn person_acted(seat: &str) {
+    let Some(home) = crate::plugins_page::home_now() else {
+        return;
+    };
+    if read_book(&home).relay_held.contains_key(seat) {
+        let _ = with_book(&home, |b| {
+            b.relay_held.remove(seat);
+        });
     }
 }
 
@@ -3033,6 +3026,19 @@ pub fn choose_act(body: &Value) -> Response {
         .choose(seat, c == "now");
     if !done {
         return refuse(StatusCode::CONFLICT, "no_countdown");
+    }
+    // a stop is kept in the book: it holds across looks, book changes and a restart
+    if c == "skip" {
+        let Some(home) = crate::plugins_page::home_now() else {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home");
+        };
+        if with_book(&home, |b| {
+            b.relay_held.insert(seat.to_owned(), now());
+        })
+        .is_err()
+        {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written");
+        }
     }
     Json(json!({"done": true, "seat_id": seat, "chose": c})).into_response()
 }
@@ -3092,18 +3098,22 @@ pub fn start_recompute(st: AppState) {
                 let (shown, go) = moves()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .step(&book_sig(&b, t), &can, t);
+                    .step(&b.relay_held, &can, t);
                 for s in &shown {
                     let fam = live
                         .iter()
                         .find(|(x, _, _)| x == s)
                         .map(|(_, f, _)| f.as_str())
                         .unwrap_or("");
+                    let cur = in_use(&b, s, fam);
+                    let to = b
+                        .relay_to(fam, s, &cur, t, |id| usable(&home, id))
+                        .map(|id| b.label(&id));
                     append_event(
                         &st,
                         "account.relay_countdown",
-                        json!({"seat": s, "from": b.label(&in_use(&b, s, fam)),
-                            "why": "account_full", "deadline": t + MOVE_COUNTDOWN_S}),
+                        json!({"seat": s, "from": b.label(&cur), "to": to,
+                            "why": "account_full", "ends_at": t + MOVE_COUNTDOWN_S}),
                     );
                 }
                 let mut moved = 0usize;
@@ -5454,6 +5464,8 @@ pub async fn pin_act(st: AppState, body: Value, by: String) -> Response {
         Ok(Err(reason)) => return refuse(StatusCode::CONFLICT, reason),
         Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "book_not_written"),
     }
+    // the person picked an account for this seat: an earlier stop on it ends
+    person_acted(&code);
     crate::seats::side_event(
         &st,
         "account_relay",
@@ -9857,8 +9869,7 @@ mod tests {
     // ---- DESIGN-auto-relay r5 F1 ----
 
     /// An idle seat on a full account moves when another of its order is free; a seat in a
-    /// turn, on a free account, or with nothing free to go to stays; a change of the accounts
-    /// or a limit that ended changes the book's sign.
+    /// turn, on a free account, or with nothing free to go to stays.
     #[test]
     fn an_idle_seat_on_a_full_account_moves_on_a_change() {
         let mut b = Book {
@@ -9885,40 +9896,45 @@ mod tests {
             seats_to_move(&b, &live, 100, &at_first, &|_| true).is_empty(),
             "reason: moved_to_nothing"
         );
-        // the sign changes when an account is added and when a limit ends, not otherwise
-        let s1 = book_sig(&b, 100);
-        assert_eq!(book_sig(&b, 200), s1, "reason: sign_moves_with_nothing");
-        assert_ne!(book_sig(&b, 600), s1, "reason: limit_end_not_seen");
-        b.accounts.push(acct("claude:c", "C"));
-        assert_ne!(book_sig(&b, 100), s1, "reason: new_account_not_seen");
     }
 
-    /// 9ad07 q_e7fcfb32 ① ②: a countdown shows first; at most two go a look, oldest first;
-    /// the person's stop holds until the accounts change again; "now" skips the wait.
+    /// 9ad07 q_e7fcfb32 ① ② / q_1c01e82e: a countdown shows first; at most two go a look,
+    /// oldest first; "now" skips the wait; a stop held in the book holds whatever else of the
+    /// book changes, until it is taken off.
     #[test]
     fn moves_count_down_go_a_few_at_a_time_and_a_stop_holds() {
         let mut m = Moves::default();
         let can: Vec<String> = ["s1", "s2", "s3"].iter().map(|x| x.to_string()).collect();
-        let (shown, go) = m.step("sig1", &can, 100);
+        let mut held = BTreeMap::new();
+        let (shown, go) = m.step(&held, &can, 100);
         assert_eq!(shown.len(), 3, "reason: no_countdown_shown");
         assert!(go.is_empty(), "reason: moved_before_countdown");
         assert!(m.choose("s3", false));
-        let (_, go) = m.step("sig1", &can, 100 + MOVE_COUNTDOWN_S);
+        held.insert("s3".to_owned(), 100);
+        let (_, go) = m.step(&held, &can, 100 + MOVE_COUNTDOWN_S);
         assert_eq!(go.len(), MOVES_PER_TICK, "reason: all_moved_at_once");
         assert!(!go.contains(&"s3".to_owned()), "reason: stop_not_held");
-        let (shown, go) = m.step("sig1", &can, 200);
+        // the book changes for other reasons: no countdown comes back for s3
+        let (shown, go) = m.step(&held, &can, 500);
         assert!(shown.is_empty() && go.is_empty(), "reason: stop_retried");
-        // the accounts change again: the stop was for the last change
-        let (shown, _) = m.step("sig2", &can, 300);
-        assert!(
-            shown.contains(&"s3".to_owned()),
-            "reason: stop_kept_forever"
-        );
-        // go now
+        // the person wrote to s3: the hold is gone and its countdown comes back
+        held.remove("s3");
+        let (shown, _) = m.step(&held, &can, 600);
+        assert_eq!(shown, ["s3"], "reason: hold_never_ends");
         assert!(m.choose("s3", true));
-        let (_, go) = m.step("sig2", &can, 301);
+        let (_, go) = m.step(&held, &can, 601);
         assert_eq!(go, ["s3"], "reason: now_waited");
         assert!(!m.choose("nobody", true));
+        // the hold is in the book, so it is read back after a restart
+        let b = Book {
+            relay_held: [("s3".to_owned(), 1)].into_iter().collect(),
+            ..Default::default()
+        };
+        let back: Book = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert!(
+            back.relay_held.contains_key("s3"),
+            "reason: hold_lost_on_restart"
+        );
     }
 
     /// 9ad07 q_e7fcfb32 ③: a seat that moved does not move back when its old account frees,

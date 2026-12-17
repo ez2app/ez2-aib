@@ -23,15 +23,12 @@ rc '        if *in_turn || b.waiting.contains_key(seat) {' '        if (*in_turn
 # RF2 (r5 F1) a seat on a free account is moved
 rc '        if !b.full(&cur, t) {' '        if !b.full(&cur, t) && cur.is_empty() {' \
    an_idle_seat_on_a_full_account_moves_on_a_change
-# RF3 (r5 F1) a limit that ended does not change the book's sign
-rc '        .filter(|(_, l)| l.until > t)' '        .filter(|(_, l)| l.until > t.min(0))' \
-   an_idle_seat_on_a_full_account_moves_on_a_change
 # RF4 (9ad07 q_e7fcfb32 ①) every full seat moves in the same look
 rc '            .take(MOVES_PER_TICK)' '            .take(MOVES_PER_TICK * 10)' \
    moves_count_down_go_a_few_at_a_time_and_a_stop_holds
 # RF5 (②) the person's stop is tried again on the next look
-rc '            if !self.held.contains(s) && !self.pending.contains_key(s) {' \
-   '            if (!self.held.contains(s) || !s.is_empty()) && !self.pending.contains_key(s) {' \
+rc '            if !held.contains_key(s) && !self.pending.contains_key(s) {' \
+   '            if (!held.contains_key(s) || !s.is_empty()) && !self.pending.contains_key(s) {' \
    moves_count_down_go_a_few_at_a_time_and_a_stop_holds
 # RF6 (②) a move goes before its countdown is over
 rc '            .filter(|(_, at)| now.saturating_sub(**at) >= MOVE_COUNTDOWN_S || **at == 0)' \
