@@ -886,7 +886,13 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
 
 /// A continued run, said apart from the cache (afb95 12-18): the rows its stop left, how many BITs
 /// of them were reused, the ledger sha256 at the stop and when the run went on (unix secs).
-pub fn continued_line(host: &str, rows_at_stop: usize, reused: usize, sha: &str, at: u64) -> String {
+pub fn continued_line(
+    host: &str,
+    rows_at_stop: usize,
+    reused: usize,
+    sha: &str,
+    at: u64,
+) -> String {
     let sha16 = sha.get(..16).unwrap_or("沒有紀錄");
     format!(
         "CONTINUED {host} rows_at_stop={rows_at_stop} reused_bit={reused} stop_sha16={sha16} continued_at={at} (its own BITs before the stop, not cache; reused_bit here is not a breach of cache off)"
