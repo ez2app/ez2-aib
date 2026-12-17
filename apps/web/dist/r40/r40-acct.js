@@ -24,9 +24,12 @@
     if (SR) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;
     return Number(a.seats_using) > 0 ? Number(a.seats_using) : 0;
   }
+  const ACCT_MAIN = { 'zh-TW': '主帳號', en: 'Main account', ja: 'メインアカウント', ko: '기본 계정' };
+  const shownLabel = (a) => { if (a.label_kind !== 'default') return a.label; const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW'); return ACCT_MAIN[l] || ACCT_MAIN[l.split('-')[0]] || a.label; };
   /** 一列:{n 名稱, s 狀態字, c ok | bad | dim, p 每週剩幾 %(條的長度), note 小字} */
   function row(pv, a, k, nowS, SR) {
-    const n = (NAME[pv] || pv) + ' ' + (a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)));
+    // r42(18992 label_kind):列上的名字,aibd 預設名照這一頁的語言;刪除 / 重綁 / 停用的確認字(del / rl / dz)照原名
+    const n = (NAME[pv] || pv) + ' ' + (shownLabel(a) || (a.first ? '原本的登入' : '帳號 ' + (k + 1)));
     const del = !a.first ? { pv, id: a.id, label: a.label || '帳號 ' + (k + 1), key: a.method === 'api_key' } : null;
     const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, label: a.label || (a.first ? '原本的登入' : '帳號 ' + (k + 1)), browser: typeof a.browser === 'string' ? a.browser : '' } : null;
     const w = week(a), left = w ? Math.max(0, Math.min(100, Math.round(100 - w.used_pct))) : null;

@@ -709,8 +709,6 @@ w $'${!def && got.includes(o) ? \' data-no-t\' : \'\'}' $'${!def && got.includes
 k r40-i18n.js ',.gz-mtx,.nwho,' ',.gz-mtx,'
 # RS351 「N 分前」沒有句型(待決卡的時間照中文;r41_dq_words)
 k r40-i18n.js "['{n} 分前', ['{n} min ago'" "['{n} 分前了', ['{n} min ago'"
-# RS352 沒掛四語表的 r40 框(Ez2 框)也照 <html lang>(那框一直是中文,英文瀏覽器的人看到中文;r41_dq_asklang_r40)
-w "=== 'r40' && typeof r40i18n === 'object') {" "=== 'r40') {"
 # RS370 外框還沒載時讀到的語系不記下來(重開頁回到中文;r41_lang_applied_after_shell)
 k r40-data.js "{ LANG.want = L; return; }" "{ return; }"
 # RS371 外框載好後不套記下的語系(r41_lang_applied_after_shell)
@@ -731,6 +729,52 @@ k r40-perm.js "dropN.length && !(r && r.unchanged) ?" "dropN.length ?"
 w "if (!r.top && !r.bottom) { if (S.tpH" "if (false) { if (S.tpH"
 # RS382 藏著時不沿用上次的高(新畫的待決框沒有上限,卡多時超出外框;tab_pop_hidden_keeps_last_height)
 w "if (S.tpH && S.tpH.k === S.tabPop) p.style.maxHeight = S.tpH.h + " "if (false) p.style.maxHeight = S.tpH.h + "
+# RS352 沒掛四語表、也沒標 data-lg-r40 的 r40 框也照 <html lang>(那框一直是中文,英文瀏覽器的人看到中文;r41_dq_asklang_r40)
+w "=== 'r40' && (typeof r40i18n === 'object' || h.hasAttribute('data-lg-r40'))) {" "=== 'r40') {"
+# RS353 左下面板「收起…」沒有句型(r41_i18n_p3_panels)
+k r40-i18n.js "['收起{x}', ['Collapse {x}'" "['收起了{x}', ['Collapse {x}'"
+# RS354 「關掉」不分地方都換成 Close(只有整頁的關鈕是 Close,別處的「關掉」可能是關閉功能;r41_i18n_p3_panels)
+k r40-i18n.js "['關掉', '[data-lbfx2]'," "['關掉', '*',"
+# RS355 「 · 」串起來的句子不逐段換(頭像提示的狀態照中文;r41_i18n_p3_panels)
+k r40-i18n.js "if (s.includes(' · ')) { let hit = false;" "if (false) { let hit = false;"
+# RS356 逐段換時名字段也拿去換(換不到時變成空的;r41_i18n_p3_panels)
+k r40-i18n.js "return w == null ? p : w; }); if (hit)" "return w == null ? '' : w; }); if (hit)"
+# RS357 外掛面板的「預設 N」沒有句型(r41_i18n_p3_panels)
+k r40-i18n.js "['預設 {n}', ['Default {n}'" "['預設了 {n}', ['Default {n}'"
+# RS358 逐段換時第一段(名字)也拿去換(席叫「本機」在英文下變 This computer;9ad07 12-17;r41_i18n_p3_panels)
+k r40-i18n.js "const w = j > 0 && /[㐀-鿿]/.test(p) ? one(p, i) : null;" "const w = j > -1 && /[㐀-鿿]/.test(p) ? one(p, i) : null;"
+# RS359 Ez2 框標了 data-lg-r40,askLang 還是不照 <html lang>(鈕字照瀏覽器語言;r41_dq_asklang_r40)
+w "(typeof r40i18n === 'object' || h.hasAttribute('data-lg-r40'))" "(typeof r40i18n === 'object')"
+# RS360 Ez2 框不標 data-lg-r40(r42_ez_frame_lang)
+k r40-ez.js "h.setAttribute('data-lg-r40', ''); lgTake();" "lgTake();"
+# RS361 外框換語言時 Ez2 框不跟著換(r42_ez_frame_lang)
+k r40-ez.js "new MutationObserver(lgTake).observe(" "new MutationObserver(() => {}).observe("
+# RS362 外框是自訂語系(x:名字)時 Ez2 框照抄進 lang(r42_ez_frame_lang)
+k r40-ez.js "? c : 'zh-TW');" "? c : c);"
+# RS363 AI 登入面板的列不看 label_kind(預設名「主帳號」英文下照中文;r42_acct_label_kind)
+k r40-acct.js "if (a.label_kind !== 'default') return a.label;" "return a.label;"
+# RS364 重綁的確認字也換成這一語(本人驗證要照原名對;r42_acct_label_kind)
+k r40-acct.js "const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, label: a.label ||" "const rl = a.method !== 'api_key' && RL[pv] ? { pv, id: a.id, label: shownLabel(a) ||"
+# RS365 ws.js 的帳號名不看 label_kind(r42_ws_acct_label_kind)
+w "const acctLabel = (a) => (a && a.label_kind === 'default' ? ACCT_MAIN[askLang()] || a.label : a && a.label);" "const acctLabel = (a) => (a && a.label);"
+# RS366 接力卡標題照 label 原字(預設名不換;r42_ws_acct_label_kind)
+w '${esc(acctLabel(nextAcct) || nextDisp)}</div>' '${esc(nextAcct.label || nextDisp)}</div>'
+# RS374 AI 狀態「等你決定 …」沒有句型(左欄、下方格子英文下照中文;r42_i18n_states)
+k r40-i18n.js "['等你決定 {x}', ['Waiting for you {x}'" "['等你決定了 {x}', ['Waiting for you {x}'"
+# RS375 答題後「已回答」不在表裡(r42_i18n_states)
+k r40-i18n.js "    '已回答': ['Answered'," "    '已回答了': ['Answered',"
+# RS376 Ez2 框換了語言不叫 ws.js 重畫(開著的整頁要重開才換字;r42_ez_frame_lang)
+k r40-ez.js "if (h.lang !== c) { h.lang = c; if (typeof window.__wsRender === 'function') window.__wsRender(); } };" "if (h.lang !== c) { h.lang = c; } };"
+# RS383 外掛名與說明一律挑中文(en / ja 下是中文;r42_plug_pick_lang)
+k r40-plug.js "const t = s(M[lg]) || s(I[key]) || s(M['zh-TW'])" "const t = s(M['zh-TW']) || s(I[key]) || s(M[lg])"
+# RS384 只有英文的說明在英文下也換成中文(r42_plug_pick_lang)
+k r40-plug.js "key === 'summary' && lg === 'zh-TW' && SUM_ZH[t]" "key === 'summary' && SUM_ZH[t]"
+# RS385 換語言時外掛面板不重畫(名字留在舊的語言;r42_plug_repaint_on_lang)
+k r40-plug.js "observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });" "observe(document.documentElement, { attributes: true, attributeFilter: ['dir'] });"
+# RS386 版號提示「目前版本 …」沒有句型(r42_i18n_brand_tip_words)
+k r40-i18n.js "['目前版本 {x}', ['Current version {x}'" "['目前版本了 {x}', ['Current version {x}'"
+# RS387 「帶來…」不先換就串上說明(en / ja 下那一段是中文;r42_plug_brings_said_in_lang)
+k r40-plug.js "window.r40i18n.t(BRINGS[nm].say) : BRINGS[nm].say)" "BRINGS[nm].say : BRINGS[nm].say)"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

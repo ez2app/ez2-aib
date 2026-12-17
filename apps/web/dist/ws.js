@@ -3885,7 +3885,7 @@
         const GL = { full: ['已達上限', '!'], relog: ['要重登', '↻'], use: ['使用中', '●'], in: ['已登入', '●'], none: ['未量到', '○'] }[gst];
         const pick5 = (w) => fresh.find((x) => x.window === w && x.tier === 'shared') || fresh.find((x) => x.window === w);
         const p5 = pick5('5h'), p7 = pick5('7d'), pc = (r) => (r && typeof r.used_pct === 'number' ? Math.round(r.used_pct) + '%' : '—'), at = (r) => (r && Number(r.resets_at) > nowS && typeof arHm === 'function' ? ' · ' + arHm(Number(r.resets_at)) + ' 重算' : '');
-        const acct = typeof arInUse === 'function' ? arInUse(k) : null, an = acct ? acct.label || (acct.first ? '原本的登入' : acct.id) : '';
+        const acct = typeof arInUse === 'function' ? arInUse(k) : null, an = acct ? acctLabel(acct) || (acct.first ? '原本的登入' : acct.id) : '';
         const tip = [nm + (k === 'gemini' ? '(Google · Gemini 模型)' : ''), [an, GL[0]].filter(Boolean).join(' · '), '5 小時 ' + pc(p5) + at(p5), '每週 ' + pc(p7) + at(p7)];
         const on = S.acuGrid === k;
         if (on) acgDetail = `<div class="acgx" id="acgx" role="region" aria-label="${esc(nm)} 詳情"><div class="acgxh">${typeof brandBox === 'function' ? brandBox(k) : ''}<b>${esc(nm)}</b><span class="acgd ${gst}" aria-hidden="true">${GL[1]}</span><span class="acs">${esc(GL[0])}</span></div>${acuMetaRow(k, nm)}${flow}${note}${lines}${acuSyncRow(k, mine, nowS)}${arHtml(k)}${typeof resetRow === 'function' && typeof pvKey === 'function' ? resetRow(pvKey(k), nm) : ''}<div class="acgb">${typeof ddHtml === 'function' ? `<span class="acgbl">重綁用</span>${ddHtml('rlb:' + k, nm + ' 重綁用的瀏覽器', [{ v: 'page', t: '這個瀏覽器', sel: cur === 'page' }].concat(L.map((b) => ({ v: b.id, t: b.name, sel: cur === b.id }))))}` : pick}<span class="acbtn">${btn}</span>${openBtn}</div></div>`;
@@ -3908,7 +3908,7 @@
         const provObj = arAccts(k).P;
         const recAt = provObj && Number(provObj.ahead_earliest_reset) > nowS ? Number(provObj.ahead_earliest_reset) : 0;
         const recHtml = recAt ? `<div class="arnote">⏳ 排在前面的帳號預計 ${esc(arHm(recAt))} 恢復，之後新開的 AI 會回到它（已在跑、已有對話的不換）</div>` : '';
-        const kLabel = activeAcct.label || activeAcct.id;
+        const kLabel = acctLabel(activeAcct) || activeAcct.id;
         const kTail = activeAcct.key_last4 ? ` · 尾碼 ${activeAcct.key_last4}` : '';
         cardMetaRow = `<div class="acmeta"><span class="acme"><i class="acml">帳號：</i><b title="${esc(kLabel)}">${esc(kLabel)}</b></span><span class="acmsep"></span><span class="acmp-w"><i class="acml">方案：</i><span class="acmp">API Key${esc(kTail)}</span></span></div>`;
         cardLines = `<div class="acl ${kBand}"><span class="acn">API 額度</span><span class="acb" role="img" aria-label="API 額度 ${esc(kText)}">${kCells}</span><b class="acp">${esc(cap ? pct + '%' : '$' + spent.toFixed(2))}</b><span class="acm">${esc(kText)}</span></div>${recHtml}`;
@@ -6482,9 +6482,9 @@
     const nm2 = typeof acuMetaFor === 'function' ? acuMetaFor(nextKey, null) : { account: '', plan: '', renews: '' };
     const nextRows = Array.isArray(nextAcct.usage) && nextAcct.usage.length ? nextAcct.usage : (nextAcct.first ? mine : []);
     const nextBars = typeof achMini === 'function' ? achMini(nextRows) : '';
-    const nextDisp = nm2.account || nextAcct.label || nextAcct.id;
+    const nextDisp = nm2.account || acctLabel(nextAcct) || nextAcct.id;
     const switchBtn = seatId ? `<div class="qlact"><button type="button" class="k g" data-qlswitch="${esc(seatId)}"${S.sending ? ' disabled' : ''}>${esc(L.switchBtn)}</button></div>` : '';
-    const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(byOwner ? L.ownerTitle : L.relayTitle)}：${esc(nextAcct.label || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(byOwner ? L.ownerFoot : L.relayFoot)}</div>${switchBtn}</div>`;
+    const relayBox = `<div class="qlcard relay" role="status"><div class="qlt">🔄 ${esc(byOwner ? L.ownerTitle : L.relayTitle)}：${esc(acctLabel(nextAcct) || nextDisp)}</div><div class="qlmeta"><span>${esc(L.acct)}：<b>${esc(nextDisp)}</b></span><span>${esc(L.plan)}：<span class="acmp">${esc(nm2.plan || (nextAcct.method === 'api_key' ? 'API' : '—'))}</span></span><span>${esc(L.exp)}：<b>${esc(nm2.renews || '—')}</b></span></div><div class="qlbars">${nextBars}</div><div class="qlfoot">${esc(byOwner ? L.ownerFoot : L.relayFoot)}</div>${switchBtn}</div>`;
     return limitBox + relayBox;
   }
   // 每輪用量(18992 081c57d44b:GET sessions/{id}/output 給頁面時,一輪最後那一行帶 turn_usage;舊 session / 沒有用量 = 不畫)。
@@ -8847,9 +8847,13 @@
     ko: { firstL: '앞', secondL: '뒤', first: '앞의 요청대로', second: '뒤의 요청대로', doneFirst: '선택함: 앞의 요청', doneSecond: '선택함: 뒤의 요청', odd: '스레드에서 확인하세요', review: '리뷰대로 수정', keep: '원래 요청 유지', open: '스레드 열기', doneReview: '선택함: 리뷰대로 수정', doneKeep: '선택함: 원래 요청 유지', answered: '이미 답했습니다' },
   };
   // 39ac5 12-17(9ad07:待決兩邊的表不互相蓋):r40 的框(<html data-frame="r40">)以那一框的 <html lang> 為準,跟 r40 換語言同一個來源;
-  // 只在有掛四語表(r40i18n:對話框、流程框)的框才這樣;Ez2 框(ez2.html)沒收 r40 的語言、<html lang> 一直是中文,照舊。
+  // 只在有掛四語表(r40i18n:對話框、流程框)或標了 data-lg-r40(Ez2 框:r40-ez.js 照外框的 <html lang> 設)的框才這樣;其他照舊。
   // 舊頁照舊讀 aib.ws.lang / 瀏覽器語言。實走:頁面換英文、瀏覽器是中文時,待決卡原本鈕字中文、席寫的「取消」被四語表換成 Cancel
-  const askLang = () => { try { const h = document.documentElement; if (h && h.getAttribute('data-frame') === 'r40' && typeof r40i18n === 'object') { const l = String(h.lang || '').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; } } catch (e) {} try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
+  const askLang = () => { try { const h = document.documentElement; if (h && h.getAttribute('data-frame') === 'r40' && (typeof r40i18n === 'object' || h.hasAttribute('data-lg-r40'))) { const l = String(h.lang || '').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; } } catch (e) {} try { const v = localStorage.getItem(LANG_KEY); if (/^(zh-TW|en|ja|ko)$/.test(v)) return v; } catch (e) {} const l = String((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase(); return /^zh/.test(l) ? 'zh-TW' : /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : 'zh-TW'; };
+  // r42(18992 定好 label_kind):帳號列上 aibd 給的預設名(每家第一組的「主帳號」,label_kind="default")照這一框的語言顯示;
+  // 本人取的名字("owner")或舊 aibd 沒這欄 ⇒ 照 label 原字。本人驗證 / 指紋確認裡的字不經過這裡,照原名
+  const ACCT_MAIN = { 'zh-TW': '主帳號', en: 'Main account', ja: 'メインアカウント', ko: '기본 계정' };
+  const acctLabel = (a) => (a && a.label_kind === 'default' ? ACCT_MAIN[askLang()] || a.label : a && a.label);
   // 519d0 ORDER-autodrive 清單 1(Andy 11-20 00:2x 那輪 23 分有 14 分不知道在等他):要你決定的題目直接在對話裡出按鈕列、
   // 分頁標題前面加「(N) 等你決定」、新題目到時響一聲。題目來自卡槽 seat.asked(第一輪 slots 沒帶到就讀待人決策第 1 頁)
   S.askDone = S.askDone || {};

@@ -14564,6 +14564,36 @@ lateChecks.push((async () => {
     ok(bg.includes("const psGet = (id) => actOf('plugin_settings_get', { id })") && bg.includes("if (i || e.code !== 'revision_conflict') throw e;") && bg.includes("function reload(id) { if (!LIVE.has(id)) return; unmount(id); mount(id); }") && sa.includes('ctx.settings.get().then((s) => { m = mins(s && s.minutes); run(); }'), 'reason: r40_badge_settings'); }
   ok(rd.includes("pl.src = 'r40-plug.js';") && rd.includes("LBP.plug.body = () => { const h = window.r40plug.body(); return h == null ? orig() : h; };") && rd.includes("window.r40plug.init({ act });") && rd.includes("'plug.more': { why: 'no_backend'"), 'reason: r40_plug_wired');
 })().catch((e) => ok(false, 'reason: r40_plug ' + e.message)));
+// r42 外掛面板的名字與說明照這一框的語言挑(39ac5 12-17;9ad07 a:f1e055c069 真 build en / ja 下外掛名與說明是中文):
+//   aibd 的內建外掛卡四語都給(card.author.title / summary);沒有這一語照中文;只有英文的那幾句(SUM_ZH)只在中文換成中文;換語言時重畫
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-plug.js'), 'utf8');
+  const MO = [], pb = { innerHTML: '' }, html = { lang: 'zh-TW' };
+  const doc = { hidden: false, addEventListener() {}, querySelector: (q) => (q === '#lbp.up' ? { getAttribute: () => '外掛', querySelector: () => pb } : null), querySelectorAll: () => [], createElement: (t) => ({ tag: t, dataset: {} }), head: { append() {} }, documentElement: html };
+  const box = { document: doc, setInterval: () => 0, MutationObserver: class { constructor(f) { this.f = f; } observe(t, o) { MO.push({ f: this.f, t, o }); } }, r40data: { todo: () => '' }, PLG: [{ id: 'ai' }, { id: 'proj' }], draw: () => {} };
+  box.window = box; vm.createContext(box); vm.runInContext(src, box);
+  const four = (z, e, j, k) => ({ 'zh-TW': z, en: e, ja: j, ko: k });
+  const dc = { name: 'disk-clean', on: false, builtin: true, card: { author: { title: four('清理空間', 'Disk cleanup', 'ディスクの整理', '디스크 정리'), summary: four('清理空間:只列舊檔', 'Disk cleanup: old files only', 'ディスクの整理:古いファイルだけ', '디스크 정리: 오래된 파일만') } } };
+  const zhOnly = { name: 'z', card: { author: { title: { 'zh-TW': '只有中文' } } } };
+  const enOnly = { name: 'x', summary: 'Skip what need not run again, stop what is sure to fail, and keep the book of what that saved.' };
+  const P = box.window.r40plug, at = (l) => { html.lang = l; return [P._pick(dc, 'title'), P._pick(dc, 'summary'), P._pick(zhOnly, 'title'), P._pick(enOnly, 'summary')]; };
+  const zh = at('zh-TW'), en = at('en'), ja = at('ja'), ko = at('ko-KR');
+  ok(zh[0] === '清理空間' && zh[1] === '清理空間:只列舊檔' && zh[3] === '略過不必重跑的檢查、提早擋下必敗步驟，並記錄省下的時間。', 'reason: r42_plug_pick_zh ' + JSON.stringify(zh));
+  ok(en[0] === 'Disk cleanup' && en[1] === 'Disk cleanup: old files only' && en[2] === '只有中文' && en[3] === enOnly.summary, 'reason: r42_plug_pick_lang ' + JSON.stringify(en));
+  ok(ja[0] === 'ディスクの整理' && ko[0] === '디스크 정리' && ko[1] === '디스크 정리: 오래된 파일만', 'reason: r42_plug_pick_ja_ko ' + JSON.stringify([ja, ko]));
+  const lo = MO.find((m) => m.t === html && m.o && Array.isArray(m.o.attributeFilter) && m.o.attributeFilter.includes('lang'));
+  P.init({ act: async (b) => (b.type === 'plugin_list' ? { state: 'ok', plugins: [dc], switches_readable: true } : {}) }); await new Promise((r) => setImmediate(r));
+  html.lang = 'zh-TW'; P._repaint(); const h0 = pb.innerHTML; html.lang = 'en'; if (lo) lo.f(); const h1 = pb.innerHTML;
+  ok(lo && /清理空間/.test(h0) && /Disk cleanup/.test(h1) && !/清理空間/.test(h1), 'reason: r42_plug_repaint_on_lang ' + JSON.stringify([!!lo, h0.slice(0, 200), h1.slice(0, 200)]));
+  // 「帶來…」先照 r40-i18n 換再串說明(說明已是這一語,整句不會在表裡;串起來的第一段 r40-i18n 當名字照留)
+  { const fl = { name: 'ai-dev-flow', on: true, runs: 'builtin', builtin: true, card: { author: { title: four('AI 開發流程', 'AI Dev Flow', 'AI 開発フロー', 'AI 개발 플로우'), summary: four('AI 開發流程:拆', 'AI Dev Flow: splits', 'AI 開発フロー:分け', 'AI 개발 플로우: 나누') } } };
+    box.window.r40i18n = { t: (s) => (s === '帶來:左欄「專案」的開發流程' ? 'Adds: the dev flow' : s) };
+    P.init({ act: async (b) => (b.type === 'plugin_list' ? { state: 'ok', plugins: [fl], switches_readable: true } : {}) }); await new Promise((r) => setImmediate(r)); P._repaint();
+    ok(pb.innerHTML.includes('Adds: the dev flow · AI Dev Flow: splits'), 'reason: r42_plug_brings_said_in_lang ' + pb.innerHTML.slice(0, 300)); delete box.window.r40i18n; }
+  // 外框的字:版號提示、卡住提醒的名字(r40-i18n 表)
+  const t = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  ok(["['目前版本 {x}', ['Current version {x}'", "['安裝於 {x}', ['Installed {x}'", "['有新版本 {x}', ['New version {x}'", "['有預覽版 {x}', ['Preview {x} available'", "'卡住提醒': ['Stuck alert'", "'剛剛升級': ['Just updated'", "'升級': ['Update'"].every((x) => t.includes(x)), 'reason: r42_i18n_brand_tip_words');
+})());
 // 第二大腦庫(aib-brain-lib;9ad07 #13):外掛面板的 slot "card"(r40-plug.js)+ 外掛本身(widgets/aib-brain-lib/),vm 實跑
 lateChecks.push((async () => {
   const D = path.join(__dirname, '../dist/r40'), src = fs.readFileSync(path.join(D, 'r40-plug.js'), 'utf8'), bl = fs.readFileSync(path.join(D, 'widgets/aib-brain-lib/aib-brain-lib.js'), 'utf8');
@@ -14725,6 +14755,16 @@ lateChecks.push((async () => {
   ok(ac.includes("`<div class=\"it ord\"><span class=\"order\">${k + 1}</span><b>${esc(r.n)}</b><span class=\"st ${r.c}\">${esc(r.s)}</span><div class=\"meter\"><i data-st=\"width:${r.p}%\"></i></div>") && !/style=/.test(ac) && ac.includes('<h4>先用哪個(到上限就換下一個)· 每週剩多少</h4>'), 'reason: r40_acct_not_r40b_look');
   ok(ac.includes('data-r40acadd') && !ac.includes('data-todo="lb.ai.oauth"') && !rd.includes("'lb.ai.oauth'") && !rd.includes("'lb.ai.add'") && ac.includes("if (ST.err === 'old') return null;") && rd.includes('return h == null ? orig() : h;'), 'reason: r40_acct_old_aibd_or_add_fake');
   ok(ac.includes("await ST.act({ type: 'acct_list' })"), 'reason: r40_acct_act_shape');
+  // r42(18992 label_kind):aibd 的預設名照這一頁的語言;本人取的名字、舊 aibd(沒這欄)照原字;重綁 / 停用的確認字照原名
+  { const mk = (lang) => { const b = { window: {}, document: { documentElement: { lang }, querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 }; vm.createContext(b); vm.runInContext(ac, b); return b.window.r40acct; };
+    const first = { id: 'claude:first', first: true, label: '主帳號', label_kind: 'default', state: 'ok', usage: [] };
+    const E = mk('en'), r1 = E._row('claude', first, 0, nowS), r2 = E._row('claude', Object.assign({}, first, { label_kind: 'owner' }), 0, nowS), r3 = E._row('claude', Object.assign({}, first, { label_kind: undefined }), 0, nowS);
+    const got = [r1.n, r2.n, r3.n, mk('ja')._row('claude', first, 0, nowS).n, mk('ko-KR')._row('claude', first, 0, nowS).n, mk('zh-TW')._row('claude', first, 0, nowS).n, r1.rl && r1.rl.label, r1.dz && r1.dz.label];
+    ok(JSON.stringify(got) === JSON.stringify(['Claude Main account', 'Claude 主帳號', 'Claude 主帳號', 'Claude メインアカウント', 'Claude 기본 계정', 'Claude 主帳號', '主帳號', '主帳號']), 'reason: r42_acct_label_kind ' + JSON.stringify(got));
+    const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), m = W.match(/^  const ACCT_MAIN = .*\n  const acctLabel = .*$/m);
+    const wb = { lang: 'en' }; vm.createContext(wb); vm.runInContext('const askLang = () => lang;\n' + (m ? m[0] : '') + '\nthis.f = acctLabel;', wb);
+    const wg = m ? [wb.f(first), wb.f({ label: '主帳號', label_kind: 'owner' }), wb.f({ label: 'Ultra' }), wb.f(null)] : [];
+    ok(m && JSON.stringify(wg.slice(0, 3)) === JSON.stringify(['Main account', '主帳號', 'Ultra']) && wg[3] == null && (W.match(/acctLabel\((acct|activeAcct|nextAcct)\)/g) || []).length === 4, 'reason: r42_ws_acct_label_kind ' + JSON.stringify(wg)); }
   ok(rd.includes("if (window.r40acct) acctHook(); else window.__r40acctHook = acctHook;") && ac.includes('if (window.__r40acctHook) window.__r40acctHook();'), 'reason: r40_acct_load_race');
 }
 // r41 修(9ad07 12-17,b58db 實走找到):換語系後 r40-i18n 把面板的 aria-label 換成 en / ja / ko,六個面板不能再只比中文 aria-label 才重畫
@@ -15279,13 +15319,27 @@ lateChecks.push((async () => {
   // 39ac5 12-17 待決英文實走(integ b7da5b63bc):頁面換英文、瀏覽器是中文時,卡上鈕字(needW / ASK_WORD 照 askLang)還是中文,
   // 席寫的選項「取消」「新增」卻被四語表換成 Cancel / Add。改:r40 框的 askLang 照那一框的 <html lang>;席寫的選項標 data-no-t;標哪一席的 .nwho 不換
   { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), al = (W.match(/^  const askLang = \(\) => \{.*$/m) || [''])[0];
-    const run = (frame, hl, ls, nav, noT) => { const c = vm.createContext({ r40i18n: noT ? undefined : {}, LANG_KEY: 'aib.ws.lang', document: { documentElement: { lang: hl, getAttribute: (k) => (k === 'data-frame' ? frame : null) } }, localStorage: { getItem: () => ls }, navigator: { languages: [nav], language: nav } }); vm.runInContext(al + '\nthis.f = askLang;', c); return c.f(); };
-    const got = [run('r40', 'en', null, 'zh-TW'), run('r40', 'zh-TW', 'en', 'en-US'), run('r40', 'ja-JP', null, 'zh-TW'), run('r40', 'ko', null, 'zh-TW'), run('r40', 'fr', null, 'en'), run(null, 'zh-TW', 'ko', 'zh-TW'), run(null, 'zh-TW', null, 'en-US'), run('r40', 'zh-TW', null, 'en-US', 1)];
-    ok(al && got.join() === 'en,zh-TW,ja,ko,zh-TW,ko,en,en', 'reason: r41_dq_asklang_r40 ' + got.join());
+    const run = (frame, hl, ls, nav, noT, sync) => { const c = vm.createContext({ r40i18n: noT ? undefined : {}, LANG_KEY: 'aib.ws.lang', document: { documentElement: { lang: hl, getAttribute: (k) => (k === 'data-frame' ? frame : null), hasAttribute: (k) => k === 'data-lg-r40' && !!sync } }, localStorage: { getItem: () => ls }, navigator: { languages: [nav], language: nav } }); vm.runInContext(al + '\nthis.f = askLang;', c); return c.f(); };
+    const got = [run('r40', 'en', null, 'zh-TW'), run('r40', 'zh-TW', 'en', 'en-US'), run('r40', 'ja-JP', null, 'zh-TW'), run('r40', 'ko', null, 'zh-TW'), run('r40', 'fr', null, 'en'), run(null, 'zh-TW', 'ko', 'zh-TW'), run(null, 'zh-TW', null, 'en-US'), run('r40', 'zh-TW', null, 'en-US', 1), run('r40', 'ja', null, 'en-US', 1, 1)];
+    ok(al && got.join() === 'en,zh-TW,ja,ko,zh-TW,ko,en,en,ja', 'reason: r41_dq_asklang_r40 ' + got.join());
+    // r42:Ez2 框(ez2.html)照外框的 <html lang>:r40-ez.js 設自己的 lang、標 data-lg-r40,外框換語言跟著換
+    { const ez = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-ez.js'), 'utf8'); let obs = null;
+      const ph = { lang: 'en', dataset: {} }, h = { lang: 'zh-TW', dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+      const win = { document: { documentElement: ph } }, box = vm.createContext({ document: { documentElement: h, head: { append() {} }, createElement: () => ({}), getElementById: () => null, querySelectorAll: () => [] }, localStorage: { setItem() {} }, addEventListener() {}, MutationObserver: function (cb) { this.observe = (n, o) => { obs = [cb, n, o]; }; }, location: { origin: 'x' }, setTimeout, clearTimeout });
+      let rr = 0; box.window = box; box.parent = win; box.window.parent = win; vm.runInContext(ez, box); box.__wsRender = () => { rr++; };
+      const first = [h.lang, 'data-lg-r40' in h.attrs]; ph.lang = 'ko'; obs && obs[0](); const second = h.lang; obs && obs[0](); const rr1 = rr; ph.lang = 'x:克林貢語'; obs && obs[0]();
+      ok(first.join() === 'en,true' && second === 'ko' && h.lang === 'zh-TW' && obs && obs[1] === ph && obs[2].attributeFilter.join() === 'lang' && rr1 === 1 && rr === 2, 'reason: r42_ez_frame_lang ' + JSON.stringify([first, second, h.lang, rr1, rr])); } // 換了才叫 ws.js 重畫(ko 一次、同一語不叫、x:→zh-TW 一次)
     const db = W.slice(W.indexOf('  function decideBox(s) {'), W.indexOf('  async function answer(seat, card, text) {'));
     ok(/data-pick="\$\{esc\(o\)\}"[^>]*\$\{!def && got\.includes\(o\) \? ' data-no-t' : ''\}/.test(db), 'reason: r41_dq_seat_options_kept');
     const nw = E.el('設定', { sel: ['.nwho'] }); E.X._pass(nw.firstChild, 0);
     ok(nw.firstChild.nodeValue === '設定' && t('待決 · 2 件') === 'Pending · 2' && t('5 分前') === '5 min ago' && t('3 時前') === '3 h ago' && t('照建議') === 'Go with the suggestion' && t('再點一次 / 點外面 / Esc 關') === 'Click again / click outside / Esc to close' && mk('ja').X.t('5 分前') === '5 分前', 'reason: r41_dq_words ' + JSON.stringify([nw.firstChild.nodeValue, t('待決 · 2 件'), t('5 分前')])); }
+  // 第 3 項(39ac5 12-17 英文實走):左下六個面板、整頁、新增語系窗、一起開啟窗;「關掉」只換整頁的關鈕;「 · 」串起來的逐段換(名字照留)
+  { const lb = E.el('關掉', { sel: ['[data-lbfx2]'] }), lb2 = E.el('關掉'); [lb, lb2].forEach((x) => E.X._doText(x.firstChild, 0));
+    const got = [t('收起主機'), t('收起SKILL'), t('清理空間(內建)'), t('主機(整頁)'), t('預設 20'), t('一起開啟 3 位'), t('字的大小:這個功能還沒接上'), t('AIB2整合統籌 · 閒置中 · Click to open'), t('甲乙 · 丙丁'), t('本機 · 閒置中 · Click to open'), t('深色 · 淺色'), mk('ja').X.t('+ 新增技能'), mk('ko').X.t('深色'), lb.firstChild.nodeValue, lb2.firstChild.nodeValue];
+    ok(JSON.stringify(got) === JSON.stringify(['Collapse Hosts', 'Collapse SKILL', 'Free up space (built-in)', 'Hosts (full page)', 'Default 20', 'Open 3 together', 'Text size: not connected yet', 'AIB2整合統籌 · Idle · Click to open', '甲乙 · 丙丁', '本機 · Idle · Click to open', '深色 · Light', '+ スキルを追加', '어둡게', 'Close', '關掉']), 'reason: r41_i18n_p3_panels ' + JSON.stringify(got)); }
+  // r42(r41 真 build 實走):AI 的狀態字(左欄「等你決定 · 模型」、下方格子「等你決定 4」)與答題後的提示
+  { const got = [t('等你決定 · claude-opus-5-5'), t('等你決定 4'), t('寫程式'), t('等別席 2'), t('已回答'), t('已經答過了'), mk('ja').X.t('審核中 · x'), mk('ko').X.t('等你決定 3')];
+    ok(JSON.stringify(got) === JSON.stringify(['Waiting for you · claude-opus-5-5', 'Waiting for you 4', 'Coding', 'Waiting for another seat 2', 'Answered', 'Already answered', 'レビュー中 · x', '결정 대기 3']), 'reason: r42_i18n_states ' + JSON.stringify(got)); }
   // 效能:中文時不掛觀察器(只看 lang);換成 en 才掛、同一幀合併(requestAnimationFrame)一次做;換回中文拔掉
   { const obs = [], rafs = []; let dis = 0;
     const NP = {}; Object.defineProperty(NP, 'textContent', { configurable: true, get() { return ''; }, set() {} });
@@ -16152,7 +16206,7 @@ lateChecks.push((async () => {
   const a0 = ws.indexOf('  function limitCardHtml('), b0 = ws.indexOf('\n  }\n', a0), src = ws.slice(a0, b0 + 4) + ws.slice(ws.indexOf('  function arUsing('), ws.indexOf('\n  }\n', ws.indexOf('  function arUsing(')) + 4);
   const metaAsk = [];
   const sb = { S: { ar: { d: { seat_running: { s1: 'claude:k', s3: 'claude:k2' }, seat_accounts: { s1: 'claude:first', s2: 'claude:first', s3: 'claude:first' }, seat_relay_owner: ['s1'] } }, acu: { rows: [] }, sending: false },
-    esc: (x) => String(x), ACU_ENGINE: {}, askLang: () => 'zh-TW', arOn: () => true, arInUse: () => ({ id: 'claude:k2', label: '備用 Key', method: 'api_key' }),
+    esc: (x) => String(x), ACU_ENGINE: {}, askLang: () => 'zh-TW', acctLabel: (a) => a && a.label, arOn: () => true, arInUse: () => ({ id: 'claude:k2', label: '備用 Key', method: 'api_key' }),
     acuMetaFor: (k) => { metaAsk.push(k); return { account: k, plan: '', renews: '' }; }, achMini: () => '', isBillingOrKeyError: () => false, out: null };
   vm.createContext(sb); vm.runInContext(src + '\nout = limitCardHtml;', sb);
   const own = sb.out('claude', 'Claude', 'limit', 's1'), auto = sb.out('claude', 'Claude', 'limit', 's2'), same = sb.out('claude', 'Claude', 'limit', 's3');
