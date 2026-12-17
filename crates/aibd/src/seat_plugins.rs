@@ -817,13 +817,31 @@ pub(crate) fn remove_all(p: &Path) -> std::io::Result<()> {
         if m.is_file() {
             writable(p, false)?;
         }
-        return std::fs::remove_file(p);
+        return remove_entry(p, &m);
     }
     writable(p, true)?;
     for e in std::fs::read_dir(p)? {
         remove_all(&e?.path())?;
     }
     std::fs::remove_dir(p)
+}
+
+/// Take away the file or link `p` itself.
+#[cfg(not(windows))]
+fn remove_entry(p: &Path, _m: &std::fs::Metadata) -> std::io::Result<()> {
+    std::fs::remove_file(p)
+}
+
+/// Take away the file or link `p` itself: on Windows a link to a folder (a junction, or a
+/// folder symlink, also one that leads nowhere) is a folder entry, and `remove_dir` takes the
+/// entry only, never what it points at.
+#[cfg(windows)]
+fn remove_entry(p: &Path, m: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::os::windows::fs::FileTypeExt;
+    if m.file_type().is_symlink_dir() {
+        return std::fs::remove_dir(p);
+    }
+    std::fs::remove_file(p)
 }
 
 /// Move `p` into `bin` as `<unix seconds>-<name>` (`-2` … when that second has one).
@@ -898,6 +916,34 @@ mod tests {
 
     fn turn_on(r: &skills_page::Roots, name: &str) {
         skills_page::make_link(&r.source.join(name), &r.claude.join(name)).unwrap();
+    }
+
+    /// A folder with links to folders in it goes, a link that leads nowhere too; what the links
+    /// point at stays as it was (afb95 REVIEW-r44-winbuild L1; on Windows the links are
+    /// junctions).
+    #[test]
+    fn a_folder_with_links_goes_and_what_they_point_at_stays() {
+        let h = tmp("links");
+        let (kept, gone) = (h.join("kept"), h.join("gone"));
+        for d in [&kept, &gone] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("a.txt"), "x").unwrap();
+        }
+        let d = h.join("d");
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        skills_page::make_link(&kept, &d.join("one")).unwrap();
+        skills_page::make_link(&kept, &d.join("sub").join("two")).unwrap();
+        skills_page::make_link(&gone, &d.join("three")).unwrap();
+        remove_all(&gone).unwrap();
+        let went = remove_all(&d);
+        assert_eq!(
+            std::fs::read_to_string(kept.join("a.txt")).unwrap_or_default(),
+            "x",
+            "reason: link_target_emptied"
+        );
+        assert!(went.is_ok(), "reason: link_not_removed {went:?}");
+        assert!(!d.exists(), "reason: link_not_removed");
+        remove_all(&h).unwrap();
     }
 
     fn user_skills(data: &Path) -> PathBuf {
@@ -1160,7 +1206,7 @@ mod tests {
             "reason: plugin_json_keys {v}"
         );
         // turned off: gone at the next start, kept in the trash
-        std::fs::remove_file(r.claude.join("on-one")).unwrap();
+        remove_all(&r.claude.join("on-one")).unwrap();
         assert!(
             sync_with(&data, Some(&r), BTreeMap::new()).is_some(),
             "reason: local_not_given"
