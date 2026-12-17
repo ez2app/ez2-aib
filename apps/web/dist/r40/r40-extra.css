@@ -317,3 +317,5 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 
 /* 席位設定窗「更多」(b58db 12-17,Andy「按鈕太複雜了」):開發用的鈕收在這裡 */
 .box.sp .spmore{display:contents}.box.sp .spmore>summary{list-style:none;cursor:pointer}.box.sp .spmore>summary::-webkit-details-marker{display:none}.box.sp .spmore>summary::after{content:' ▸'}.box.sp .spmore[open]>summary::after{content:' ▾'}.box.sp .spmore>.spa{flex-basis:100%;margin-top:0}
+/* 「AI 在做什麼」閒置格標題後的「· 排隊 n」(aeb5c REVIEW-r42n3 M:另放一格，不併進格名)*/
+.rm .rmc h4 .rmq{font-style:normal;font-weight:400;opacity:.8}

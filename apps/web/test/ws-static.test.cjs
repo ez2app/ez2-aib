@@ -14046,7 +14046,18 @@ lateChecks.push((async () => {
       const h = sb.r40stop.seats(A, { aaaaa: 'seat_aaaaa1', bbbbb: 'seat_bbbbb1', ccccc: 'seat_ccccc1' }), li = h.split('<li>').slice(1);
       ok(li.length === 3 && /aaaaa<\/b> <span class="ok">在跑/.test(li[0]) && !li[0].includes('data-r40go') && /bbbbb<\/b> <span class="bad">停著/.test(li[1]) && li[1].includes('data-r40go="seat_bbbbb1"')
         && /ccccc<\/b> <span class="dim">已封存/.test(li[2]) && !li[2].includes('data-r40go') && h.includes('這位的席位 · 3 席') && got.length > 0 && got.every((n) => n === 2) && sb.r40stop.seats({ s: [] }, {}) === '', 'reason: r40_ai_seats ' + h.slice(0, 300) + ' ' + got);
+      // aeb5c REVIEW-r42n3 N:排隊的席(chat 框 __seatQueued)寫「排隊中」,不寫「在跑」;沒排隊的照寫在跑
+      sb.document.querySelectorAll = () => [{ contentWindow: { __seatQueued: (c) => c === 'aaaaa' } }];
+      const A2 = { s: [A.s[0], { id: 'ddddd', on: true, old: false, ai: 'claude', m: 'm1', at: '' }] }, h2 = sb.r40stop.seats(A2, { aaaaa: 'seat_aaaaa1', ddddd: 'seat_ddddd1' }).split('<li>').slice(1);
+      ok(h2.length === 2 && /aaaaa<\/b> <span class="dim">排隊中/.test(h2[0]) && !h2[0].includes('在跑') && /ddddd<\/b> <span class="ok">在跑/.test(h2[1]), 'reason: r42_ai_seats_queued ' + h2.join('|').slice(0, 300));
     })()); }
+// AI 頁設定「席位」那格與選席位清單：排隊的寫「排隊中」(aeb5c REVIEW-r42n3 N;r40-split S35g3)
+{ const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), iq = sh.indexOf('const qd=');
+  const f0 = sh.indexOf('function fd(a,f){'), c0 = sh.indexOf('function choices(){');
+  ok(iq > 0 && f0 > iq && c0 > iq && sh.includes("s?(qd(s)?'排隊中':s.on?'使用中':s.old?'已封存':'已停'):''") && sh.includes("qd(x)?'排隊中':x.on?'使用中':x.old?'已封存':'已停']") && !/[^)]\?\(s\.on\?'使用中'/.test(sh), 'reason: r42_ai_seat_field_queued');
+  const qd = new Function('CW', sh.slice(iq, sh.indexOf(';', iq)) + ';return qd;')({ f: { contentWindow: { __seatQueued: (c) => c === 'aaaaa' } } });
+  const pick = (x) => (qd(x) ? '排隊中' : x.on ? '使用中' : x.old ? '已封存' : '已停');
+  ok([pick({ id: 'aaaaa', on: true }), pick({ id: 'bbbbb', on: true }), pick({ id: 'aaaaa', on: false })].join() === '排隊中,使用中,已停', 'reason: r42_ai_seat_field_queued_eval'); }
   { // 舊畫面:停著的席全部算,頭像列先 6 席 + 「還有 N 席停著」
     const line = (p) => { const i = ws.indexOf(p); return i < 0 ? '' : ws.slice(i, ws.indexOf('\n', i)); };
     const c = { S: { ppAll: false }, L: [] }; vm.createContext(c);
@@ -17012,7 +17023,9 @@ lateChecks.push((async () => {
   ok(got.join('|') === '1 AI|3 AIs|Find among 1 AI|1 AI in use|2 AIs in use|1 running / 1 seat|1 running / 3 seats|AI 1 人|AI 1개|11 AIs', 'reason: r42_en_plural ' + JSON.stringify(got));
   ok(src.includes("if (pv && String(pv.textContent || '').trim() === '1') out = out.replace(SG1, '$1$2');"), 'reason: r42_en_plural_split_node');
   const q4 = [tr('en', '1 在跑 · 1 排隊中 / 共 3 席'), tr('ja', '1 排隊中 / 共 2 席'), tr('ko', '這個人格有 1 個 AI 排隊中 · 共 2 席'), tr('en', '有 1 個 AI 使用中 · 1 個排隊中 · 共 3 席'), tr('en', '都停著 / 共 1 席')];
-  ok(q4.join('|') === '1 running · 1 queued / 3 seats|1 順番待ち / 全 2 席|이 페르소나의 AI 1개 대기 중 · 총 2자리|1 AI in use · 1 queued · 3 seats|All stopped / 1 seat', 'reason: r42_ai_page_queued_lang ' + JSON.stringify(q4)); }
+  ok(q4.join('|') === '1 running · 1 queued / 3 seats|1 順番待ち / 全 2 席|이 페르소나의 AI 1개 대기 중 · 총 2자리|1 AI in use · 1 queued · 3 seats|All stopped / 1 seat', 'reason: r42_ai_page_queued_lang ' + JSON.stringify(q4));
+  const q5 = [tr('en', ' · 排隊 2'), tr('ja', ' · 排隊 1'), tr('ko', ' · 排隊 3'), tr('en', '排隊中')]; // 閒置格標題後另放的那一格(aeb5c REVIEW-r42n3 M)、AI 頁席位
+  ok(q5.join('|') === ' · 2 queued| · 1 件待ち| · 3개 대기|Queued', 'reason: r42_rooms_queued_lang ' + JSON.stringify(q5)); }
 // 上方 AI 頁:排隊中的席不寫「在跑 / 使用中」(aeb5c r42pre N、9ad07 派;r40-split S35g2,ws.js __seatQueued)
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
   const i0 = sh.indexOf('const onCount=a=>'), i1 = sh.indexOf('const catName=');
@@ -17025,12 +17038,26 @@ lateChecks.push((async () => {
 // 下方「AI 在做什麼」:排隊的席放閒置格但寫「排隊中」,格名「閒置中 · 排隊 n」(9ad07 r42 N2;r40-chat C46)
 { const rm = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8');
   const w0 = rm.indexOf('function want(s,i){'), w1 = rm.indexOf('}', rm.indexOf("['idle','閒置']", w0)) + 1;
-  const l0 = rm.indexOf('live=(SV?'), l1 = rm.indexOf(';', rm.indexOf("排隊 '+q", l0)) ;
+  const l0 = rm.indexOf('live=(SV?'), l1 = rm.indexOf('return [r,n,q]})', l0) + 'return [r,n,q]})'.length;
   const Q = ['bbbbb'], window = { __seatQueued: (c) => Q.includes(c), __act: { aaaaa: { r: 'code', l: '寫程式' }, bbbbb: { r: 'code', l: '寫程式' } } };
   const want = new Function('window', 'F', 'mode', 'at', 'now', rm.slice(w0, w1) + '\nreturn want;')(window, {}, 'live', () => null, () => 0);
   const by = { code: [{ id: 'aaaaa' }], idle: [{ id: 'bbbbb' }, { id: 'ccccc' }] }, R = [['code', '寫程式'], ['idle', '閒置中'], ['run', '跑測試']];
   const live = new Function('window', 'by', 'R', 'SV', 'SL', 'let ' + rm.slice(l0, l1) + ';\nreturn live;')(window, by, R, null, null);
   const g = [want({ id: 'aaaaa' }, 0), want({ id: 'bbbbb' }, 1), want({ id: 'ccccc' }, 2), live];
   ok(w0 > 0 && l0 > 0 && rm.includes("JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join('')")
-    && JSON.stringify(g) === JSON.stringify([['code', '寫程式'], ['idle', '排隊中'], ['idle', '閒置'], [['code', '寫程式'], ['idle', '閒置中 · 排隊 1']]]), 'reason: r42_rooms_queued ' + JSON.stringify(g)); }
+    && JSON.stringify(g) === JSON.stringify([['code', '寫程式'], ['idle', '排隊中'], ['idle', '閒置'], [['code', '寫程式', 0], ['idle', '閒置中', 1]]]), 'reason: r42_rooms_queued ' + JSON.stringify(g));
+  // aeb5c REVIEW-r42n3 M:左欄(shell sst)讀格子 h4 的第一個文字節點當每一席的狀態 ⇒ 「· 排隊 n」另放 <i class="rmq">,不准併進格名;
+  //   兩個方向都測：不是排隊的席寫「閒置中」(不帶排隊字)、排隊的席寫「排隊中」;格子標題照樣看得到「· 排隊 2」
+  const t0 = rm.indexOf('${live.map(([r,n,q])=>'), t1 = rm.indexOf(".join('')}", t0) + ".join('')}".length;
+  const by2 = { code: [{ id: 'aaaaa' }], idle: [{ id: 'bbbbb' }, { id: 'ccccc' }, { id: 'ddddd' }] }, Q2 = ['ccccc', 'ddddd'];
+  const live2 = new Function('window', 'by', 'R', 'SV', 'SL', 'let ' + rm.slice(l0, l1) + ';\nreturn live;')({ __seatQueued: (c) => Q2.includes(c) }, by2, R, null, null);
+  const html = new Function('live', 'by', 'SV', 'SL', 'return `' + rm.slice(t0, t1) + '`;')(live2, by2, null, null);
+  const cells = {}; for (const m of html.matchAll(/<div class="rmc k-(\w+)" data-r="\w+"><h4>([^<]*)/g)) cells[m[1]] = m[2];
+  const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), s0 = sh.indexOf('const sst=o=>'), s1 = sh.indexOf('\n', s0);
+  const home = { aaaaa: 'code', bbbbb: 'idle', ccccc: 'idle', ddddd: 'idle' };
+  const CW = { f: { contentWindow: { __seatQueued: (c) => Q2.includes(c) }, contentDocument: { querySelector: (q) => { const c = /data-rs="(\w+)"/.exec(q)[1], r = home[c]; return r ? { closest: () => ({ dataset: { r }, querySelector: () => ({ firstChild: { textContent: cells[r] } }) }) } : null; } } } };
+  const sst = new Function('CW', sh.slice(s0, s1) + '\nreturn sst;')(CW);
+  const left = ['aaaaa', 'bbbbb', 'ccccc'].map((c) => sst({ st: 'ok', code: c }));
+  ok(t0 > 0 && s0 > 0 && cells.idle === '閒置中' && html.includes('<h4>閒置中<i class="rmq"> · 排隊 2</i><b>3</b></h4>') && !/排隊/.test(cells.code)
+    && JSON.stringify(left) === JSON.stringify([['code', '寫程式'], ['idle', '閒置中'], ['load', '排隊中']]), 'reason: r42_left_col_no_queue_word ' + JSON.stringify([cells, left])); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

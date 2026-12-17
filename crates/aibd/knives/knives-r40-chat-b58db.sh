@@ -1038,6 +1038,20 @@ k r40/chat-room40.js "function want(s,i){if(window.__seatQueued?.(s.id))return" 
 k r40/chat-room40.js "const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;" "const q=0;"
 # CK535 排隊變了不重畫(重畫鍵少了排隊)
 k r40/chat-room40.js "JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),SV?" "JSON.stringify([open,size,SV?"
+# CK545 「· 排隊 n」又併進格名，左欄非排隊的席讀成「閒置中 · 排隊 2」(aeb5c REVIEW-r42n3 M;r42_left_col_no_queue_word)
+k r40/chat-room40.js "return [r,n,q]});" "return [r,q?n+' · 排隊 '+q:n,q]});"
+# CK546 左欄排隊的席沒寫排隊中(同一條測試的另一個方向)
+k r40/shell.js "if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];" ""
+# CK547 閒置格標題不再寫「· 排隊 n」(r42_left_col_no_queue_word)
+k r40/chat-room40.js ".replace('<b>',q?'<i class=" ".replace('<b>',0?'<i class="
+# CK548 AI 頁「這位的席位」排隊的又寫在跑(aeb5c REVIEW-r42n3 N;r42_ai_seats_queued)
+k r40/r40-stop.js "const tag = x.on && queued(x.id) ?" "const tag = false ?"
+# CK549 設定「席位」那格排隊的寫使用中(r42_ai_seat_field_queued)
+k r40/shell.js "s?(qd(s)?'排隊中':s.on?" "s?(false?'排隊中':s.on?"
+# CK550 選席位清單排隊的寫使用中(r42_ai_seat_field_queued)
+k r40/shell.js "qd(x)?'排隊中':x.on?'使用中'" "false?'排隊中':x.on?'使用中'"
+# CK551 「· 排隊 n」不在翻譯表(en / ja / ko 留中文;r42_rooms_queued_lang)
+k r40/r40-i18n.js "['· 排隊 {n}', [" "['· 排隊候 {n}', ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
