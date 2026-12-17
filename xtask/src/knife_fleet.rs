@@ -798,8 +798,11 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
     );
     let mut host_secs: Vec<f64> = Vec::new();
     for h in hosts_meta.keys() {
-        let mine: Vec<&serde_json::Value> =
-            rows.iter().filter(|(rh, _)| rh == h).map(|(_, r)| r).collect();
+        let mine: Vec<&serde_json::Value> = rows
+            .iter()
+            .filter(|(rh, _)| rh == h)
+            .map(|(_, r)| r)
+            .collect();
         let actual: f64 = mine.iter().filter_map(|r| r["total_secs"].as_f64()).sum();
         let pred: f64 = mine
             .iter()

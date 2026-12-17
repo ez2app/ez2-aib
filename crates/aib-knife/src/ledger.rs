@@ -218,7 +218,10 @@ mod tests {
         assert_eq!(rows.len(), 2, "reason: lines");
         assert_eq!(rows[0]["kind"], "stop", "reason: kind");
         assert_eq!(rows[0]["class"], 3, "reason: class");
-        assert!(rows[0]["saved_est_s"].is_null(), "reason: unknown_written_as_number");
+        assert!(
+            rows[0]["saved_est_s"].is_null(),
+            "reason: unknown_written_as_number"
+        );
         assert_eq!(rows[1]["actual_s"], 12.35, "reason: secs");
         assert_eq!(rows[1]["v"], 2, "reason: v");
     }
