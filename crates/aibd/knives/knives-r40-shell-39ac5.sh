@@ -895,6 +895,10 @@ k widgets/r40-slots.js "if (h && typeof h.name === 'string' && !h.os && m[h.name
 k widgets/r40-slots.js "if (h && typeof h.name === 'string' && !h.os && m[h.name]) h.os = m[h.name];" "if (h && typeof h.name === 'string' && m[h.name]) h.os = m[h.name];"
 # RS454 每次取樣都去讀主機清單(r44_hostcard_os_from_host_list)
 k widgets/r40-slots.js "if (HOS.p || (HOS.map && HOS.keys === k)) return" "if (HOS.p) return"
+# RS455 自訂格右上「!」又被那一排切掉一半(r44_slot_bang_not_clipped)
+k r40-extra.css ".rm .rms{padding-top:9px;padding-right:9px;margin-top:-7px;margin-right:-7px}" ".rm .rms{padding-top:2px;padding-right:2px;margin-top:0;margin-right:0}"
+# RS456 另一個方向:多留了空間卻沒抵掉,整排往下 / 往左跑(r44_slot_bang_not_clipped)
+k r40-extra.css ".rm .rms{padding-top:9px;padding-right:9px;margin-top:-7px;margin-right:-7px}" ".rm .rms{padding-top:9px;padding-right:9px;margin-top:0;margin-right:0}"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

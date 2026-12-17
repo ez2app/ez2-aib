@@ -15217,6 +15217,9 @@ lateChecks.push((async () => {
     P.inst.state('ee555', 'idle'); P.inst.state('ee555', 'run'); A.view(['ee555']); const n1 = posts.length, a1 = JSON.stringify(box.__seatState);
     A.view(['ee555']); const n2 = posts.length; P.inst.state('ee555', 'think'); A.view(['ee555']);
     ok(a1 === '{"ee555":{"r":"run","t":"執行測試"}}' && n1 === 1 && n2 === 1 && posts.length === 2 && box.__seatState.ee555.t === '想與回覆' && A.view([]) && !('ee555' in box.__seatState), 'reason: r44_seat_state_published_on_change ' + JSON.stringify([a1, n1, n2, posts.length])); }
+  // r44(Andy 12-17 20:2x):自訂格右上「!」角標完整露出:那一排(.rms,overflow-x:auto)上、右留的空間 ≥ 角標往外的 7px;負 margin 抵掉,版面不動
+  { const ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), b = /\n\.rm \.rmbang\{position:absolute;top:-(\d+)px;right:-(\d+)px/.exec(ex), m = /\n\.rm \.rms\{padding-top:(\d+)px;padding-right:(\d+)px;margin-top:-(\d+)px;margin-right:-(\d+)px\}/.exec(ex);
+    ok(b && m && +m[1] >= +b[1] + 2 && +m[2] >= +b[2] + 2 && +m[1] - +m[3] === 2 && +m[2] - +m[4] === 2, 'reason: r44_slot_bang_not_clipped ' + JSON.stringify([b && b.slice(1), m && m.slice(1)])); }
   A._page.setHome('aa111', null); for (let i = 0; i < 10 && calls.filter(Boolean).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
   const sent = calls.filter(Boolean);
   ok(sent.length === 2 && JSON.stringify(sent[0].value.home) === '{"aa111":"-"}' && JSON.stringify(sent[1].value.home) === '{}' && !('desc' in sent[1].value.slots[0]) && !('auto' in sent[1].value.slots[0]) && sent[1].value.slots[0].name === '前台', 'reason: r44_slot_old_aibd_saves_rest ' + JSON.stringify(sent));
