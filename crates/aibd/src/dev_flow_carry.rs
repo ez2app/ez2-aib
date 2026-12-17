@@ -531,6 +531,9 @@ mod tests {
             for f in ["old", "new"] {
                 std::fs::create_dir_all(h.at(f)).expect("folder");
                 h.g(f, &["init", "-q"]);
+                // in the folder, not only on `g`'s own argv: aibd's git on Windows goes by what
+                // the person's git says there (seat_worktree::author_autocrlf)
+                h.g(f, &["config", "core.autocrlf", "false"]);
             }
             h.put("old", &[("a.rs", "one\n")]);
             h.put("old", &[("a.rs", "two\n"), ("src/b.rs", "b\n")]);
