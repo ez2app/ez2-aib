@@ -17686,6 +17686,20 @@ lateChecks.push((async () => {
   click(a, '[data-r40arch]', { r40arch: 'seat_aaaaa1' }); await tick(); const n1 = a.acts.length;
   click(a, '[data-r40arch]', { r40arch: 'seat_aaaaa1' }); for (let i = 0; i < 6; i++) await tick();
   ok(n1 === 0 && a.acts.length === 1 && a.acts[0][0] === 'seat_archive' && a.acts[0][1] === 'seat_aaaaa1' && /^封存 甲\(aaaaa\)$/.test(a.acts[0][2]) && sp.includes('data-r40arch="${esc(s.id)}"'), 'reason: r44_stopped_archive_two_clicks ' + JSON.stringify(a.acts));
+  // r45 L1(aeb5c VERIFY-r44 f-22):封存完那一位離開清單後，窗裡寫「已封存:aaaaa(在 AI 頁找得回來)」,不寫「剛開起來」;四語
+  { const posts2 = [], H2 = {}, OV = { innerHTML: '', querySelector: () => null }; let SE2 = [{ seat_id: 'seat_aaaaa1', state: 'open', persona: { uid: 'u1' } }];
+    const sb2 = { sessionStorage: { getItem: () => 't' }, setTimeout, Promise, Date, JSON, Object, String, Array, Set, Number, encodeURIComponent,
+      document: { addEventListener(t, f) { H2[t] = f; }, querySelector: () => null, querySelectorAll: () => [], getElementById: (id) => (id === 'over' ? OV : null) },
+      fetch: async (p2, o) => { if (o && o.method === 'POST') { posts2.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ revision: 4 }) }; }
+        if (p2.includes('/prefs/leftcol')) return { ok: true, status: 200, json: async () => ({ name: 'leftcol', revision: 3, value: { shared: 'open', stopped: 'open', quiet: [] } }) };
+        return { ok: true, json: async () => (p2.includes('/seats') ? { seats: SE2 } : p2.includes('/sessions') ? { sessions: [] } : { personas: [{ uid: 'u1', display_name: '甲' }] }) }; } };
+    sb2.window = sb2; sb2.r40owner = { act: async () => { SE2 = [{ seat_id: 'seat_aaaaa1', state: 'archived', persona: { uid: 'u1' } }]; return { ok: true }; }, said: () => '' };
+    vm.createContext(sb2); vm.runInContext(sp, sb2); for (let i = 0; i < 6; i++) await tick();
+    await sb2.r40stop.show(); const c2 = (sel, val) => H2.click({ target: { closest: (q) => (q === sel ? { dataset: val || {} } : null) }, preventDefault() {}, stopImmediatePropagation() {} });
+    c2('[data-r40arch]', { r40arch: 'seat_aaaaa1' }); await tick(); c2('[data-r40arch]', { r40arch: 'seat_aaaaa1' }); for (let i = 0; i < 8; i++) await tick();
+    const isrc2 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), tr2 = (lang, x) => { const bx = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; bx.window = bx; vm.createContext(bx); vm.runInContext(isrc2, bx); return bx.r40i18n.t(x); };
+    const L5 = [tr2('en', '已封存:aaaaa(在 AI 頁找得回來)'), tr2('ja', '剛開起來:aaaaa(在左欄)'), tr2('ko', '已封存:aaaaa、bbbbb(在 AI 頁找得回來)')];
+    ok(OV.innerHTML.includes('已封存:aaaaa(在 AI 頁找得回來)') && !OV.innerHTML.includes('剛開起來') && L5.every((x) => !/[封開]/.test(x)), 'reason: r45_archive_not_opened ' + JSON.stringify([OV.innerHTML.slice(-200), L5])); }
   // 共同對話那列:收合時只剩一行、仍能點進去(data-room)
   ok(shj.includes('${window.r40stop&&window.r40stop.shFold&&window.r40stop.shFold()?`<div class="r40slim"><button class="wr air shr') && shj.includes('data-r40shfold aria-expanded="true" title="收合共同對話">▾</button></div>`}') && (shj.match(/data-room="" title="大家一起的對話"/g) || []).length === 2, 'reason: r44_leftcol_shared_hooked');
 })());

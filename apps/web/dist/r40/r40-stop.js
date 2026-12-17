@@ -118,7 +118,7 @@
     if (!L.length) return '';
     return `<button type="button" class="r40stopbig" data-r40stop aria-haspopup="dialog"><b>${L.length} 位 AI 停著</b><span>這幾位沒有自己回來。按這裡看全部、一位一位開回來</span></button>`;
   }
-  const say = (n) => (n ? `<br><small class="${n.kind === 'fail' ? 'bad' : n.kind === 'up' ? 'ok' : 'dim'}" role="status">${esc(n.say)}</small>` + (n.err ? `<br><code class="r40stoperr">${esc(n.err)}</code>` : '') : '');
+  const say = (n) => (n ? `<br><small class="${n.kind === 'fail' ? 'bad' : n.kind === 'up' || n.kind === 'arch' ? 'ok' : 'dim'}" role="status">${esc(n.say)}</small>` + (n.err ? `<br><code class="r40stoperr">${esc(n.err)}</code>` : '') : '');
   // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格的每一席都列出來,各自的狀態;停著的有自己的再啟動(跟上面的窗同一個 go)
   //   a = r40 people 的一位(a.s = 這位全部的席,{id 五碼, on, old, m, ai, at});full = 五碼 → 完整席 id
   // 排隊中(aeb5c REVIEW-r42n3 N):只有 chat 那一框的 ws.js __seatQueued 知道;跟 shell 的 qd 同一個來源(席的五碼)
@@ -143,12 +143,13 @@
   function paint() {
     const box = document.getElementById('over'); if (!box) return;
     if (box.querySelector('[data-r40v]')) return; // 本人驗證窗在上面:等它收
-    const up = Object.keys(note).filter((k) => note[k].kind === 'up' && !L.some((s) => s.id === k));
+    const up = Object.keys(note).filter((k) => note[k].kind === 'up' && !L.some((s) => s.id === k)), ar = Object.keys(note).filter((k) => note[k].kind === 'arch' && !L.some((s) => s.id === k));
     // 9ad07 12-16:跟 r40 其他深色窗同一套(設計稿的 .box.sp:深底、金邊、header 右上關閉);換版不關席、席會自己回來(Andy 新規),這裡只放沒回來的
     box.innerHTML = `<div class="ov"><div class="box sp r40stopw" role="dialog" aria-modal="true" aria-labelledby="r40st"><header><div><h2 id="r40st">停著的 AI · ${L.length} 位</h2>`
       + '<span class="dim sm">這幾位沒有自己回來,按再啟動把它開回來;完全權限的要你按指紋</span></div><button class="s" type="button" data-r40stopx>關閉</button></header>'
       + (L.length ? `<ul class="r40stopl">${L.map(item).join('')}</ul>` : '<p>沒有停著的 AI 了。</p>')
       + (up.length ? `<p class="ok sm">剛開起來:${up.map((k) => esc(five(k))).join('、')}(在左欄)</p>` : '')
+      + (ar.length ? `<p class="ok sm">已封存:${ar.map((k) => esc(five(k))).join('、')}(在 AI 頁找得回來)</p>` : '')
       + '</div></div>';
   }
   async function show() { open = true; paint(); try { await load(); } catch (e) { /* 讀不到就用上次的 */ } paint(); const b = document.querySelector('#over [data-r40go]:not([disabled]),#over [data-r40stopx]'); if (b) b.focus(); }
@@ -195,7 +196,7 @@
     const s = L.find((x) => x.id === id); ask = ''; if (!s || !window.r40owner) return;
     busy = 'arch:' + id; paint();
     try { await window.r40owner.act('seat_archive', { seat_id: id, idem_key: 'r40arch-' + five(id) + '-' + Date.now().toString(36) }, '封存 ' + s.name + '(' + s.code + ')', [['之後', '不再算進停著;在 AI 頁找得回來，資料不刪']]);
-      note[id] = { kind: 'up', say: '已封存' }; }
+      note[id] = { kind: 'arch', say: '已封存' }; } // 封存不是開起來(aeb5c r44 L1 f-22):自己一種，不算進「剛開起來」
     catch (e) { const said = window.r40owner.said && window.r40owner.said(e); note[id] = { kind: 'fail', say: '沒有封存:' + (said || (e && e.code) || '讀不到原因') }; }
     busy = ''; try { await load(); } catch (e) { /* 用上次的 */ } redraw(true);
   }

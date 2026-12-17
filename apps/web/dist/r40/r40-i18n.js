@@ -865,6 +865,9 @@
     ['一則工具結果太大(約 {n} KB),已截斷,不顯示', ['A tool result was too large (about {n} KB); cut and not shown', 'ツールの結果が大きすぎます(約 {n} KB)。切り捨てたため表示しません', '도구 결과가 너무 큽니다(약 {n} KB). 잘려서 표시하지 않습니다']],
     ['一則工具結果太大(約 {n} KB 以上),已截斷,不顯示', ['A tool result was too large (over about {n} KB); cut and not shown', 'ツールの結果が大きすぎます(約 {n} KB 以上)。切り捨てたため表示しません', '도구 결과가 너무 큽니다(약 {n} KB 이상). 잘려서 표시하지 않습니다']],
     ['這一則很長(約 {n} KB),先沒讀全文', ['This one is long (about {n} KB); not read in full yet', 'この 1 件は長いため(約 {n} KB)、まだ全文を読んでいません', '이 항목은 깁니다(약 {n} KB). 아직 전체를 읽지 않았습니다']],
+    // 停著的 AI 窗：剛開起來 / 已封存那一行(r40-stop.js;aeb5c r44 L1;b58db 12-17 r45)
+    ['剛開起來:{x}(在左欄)', ['Just started: {x} (in the left column)', '起動しました:{x}(左の列にあります)', '방금 시작함: {x}(왼쪽 열에 있음)']],
+    ['已封存:{x}(在 AI 頁找得回來)', ['Archived: {x} (you can find it again on the AI page)', 'アーカイブしました:{x}(AI ページで見つけられます)', '보관함: {x}(AI 페이지에서 다시 찾을 수 있음)']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [

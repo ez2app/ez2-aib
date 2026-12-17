@@ -29,6 +29,10 @@ k r40/shell.js "window.r40stop&&window.r40stop.shFold&&window.r40stop.shFold()?"
 k r40/r40-i18n.js "    '確定封存?': [" "    '確定封存？': ["
 # LC10 quiet 有重複照送(aibd 會 400;r44_leftcol_rules)
 k r40/r40-stop.js "[...new Set(o.quiet.filter(" "[...(o.quiet.filter("
+# LC11 封存完又寫成「剛開起來」(aeb5c r44 L1 f-22;r45_archive_not_opened)
+k r40/r40-stop.js "note[id] = { kind: 'arch', say: '已封存' }; }" "note[id] = { kind: 'up', say: '已封存' }; }"
+# LC12 「已封存」那一行沒有四語(r45_archive_not_opened)
+k r40/r40-i18n.js "    ['已封存:{x}(在 AI 頁找得回來)', [" "    ['已封存 :{x}(在 AI 頁找得回來)', ["
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-leftcol-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-leftcol-b58db: 全咬"
