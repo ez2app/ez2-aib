@@ -53,6 +53,10 @@ k r40/chat-boot.js "Object.assign(A, window.__actTurn(next))" "Object.assign(A, 
 k r40/chat-boot.js "if (A[c].tn && !T[c]) A[c]" "if (false) A[c]"
 # QA22 等你決定也被蓋成「想與回覆」(r44_running_turn_is_not_idle)
 k r40/chat-boot.js "if (!A[c] || A[c].r === 'idle') A[c]" "if (true) A[c]"
+# QA23 深色的連結網址又回到瀏覽器預設藍(aeb5c r44 N1 f-04;r45_qa_link_readable)
+k r40/r40-extra.css ".qac .qacb>a{color:var(--gold);text-decoration:underline;" ".qac .qacb>a{text-decoration:underline;"
+# QA24 淺色的連結網址用淺金(對白底不夠;r45_qa_link_readable)
+k r40/r40-extra.css ":root[data-theme=light] .qac .qacb>a,:root[data-theme=light] .qac.qa-link .qach{color:var(--gold-tx)}" ""
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-qa-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-qa-b58db: 全咬"

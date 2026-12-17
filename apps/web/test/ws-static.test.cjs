@@ -18090,4 +18090,11 @@ lateChecks.push((async () => {
   // 原本 BND_W.t(綁站清單的 9 個)併進 TOOL_W,不留兩份
   ok(!/\n {6}t: \{ site_status:/.test(wsT) && wsT.includes("map((t) => toolVerb(String(t)))") && (wsT.match(/const TOOL_W = \{/g) || []).length === 1, 'reason: r45_tool_words_one_table');
 }
+// r45 N1(aeb5c VERIFY-r44-f4bd1cb375 f-04):連結卡的網址不用瀏覽器預設藍;深色用 --gold、淺色用 --gold-tx,兩邊對浮板底都 ≥ 4.5:1
+{ const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
+  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
+  const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
+  ok(/\n\.qac \.qacb>a\{color:var\(--gold\);/.test(xc) && xc.includes(':root[data-theme=light] .qac .qacb>a,:root[data-theme=light] .qac.qa-link .qach{color:var(--gold-tx)}') && [D.panel, D.panel2, D.bg].every((b) => cr(D.gold, b) >= 4.5) && ['#ffffff', L.panel2, L.bg].every((b) => cr(L['gold-tx'], b) >= 4.5), 'reason: r45_qa_link_readable ' + [cr(D.gold, D.panel).toFixed(2), cr(L['gold-tx'], L.panel2).toFixed(2)].join('/')); } // 淺色 --panel 寫成 #fff(三碼),用 #ffffff 算
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

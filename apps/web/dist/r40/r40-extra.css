@@ -347,6 +347,9 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .qac .qacb small{opacity:.75}
 .qac .qacb .s{align-self:flex-start;margin-top:3px}
 .qac.qa-link .qach{color:var(--gold)}
+/* r45 N1(aeb5c VERIFY-r44 f-04):連結卡的網址原本是瀏覽器預設藍 rgb(0,0,238),深色浮板上讀不到 ⇒ 深色用重點色、淺色用重點色的深字(--gold-tx);網域那行淺色也用深字 */
+.qac .qacb>a{color:var(--gold);text-decoration:underline;text-underline-offset:2px}
+:root[data-theme=light] .qac .qacb>a,:root[data-theme=light] .qac.qa-link .qach{color:var(--gold-tx)}
 /* r44 AI 的成品小卡(r40-arts.js,b58db 12-17,Andy 20:0x):泡泡內文下方;角落「📎 n 個成品」;預覽層(看大圖 / md / html 沙盒) */
 .arts{margin-top:8px}
 .arts .artsh{font-size:12px;opacity:.8;margin-bottom:2px}
