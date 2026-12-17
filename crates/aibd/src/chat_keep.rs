@@ -309,17 +309,81 @@ pub fn mac(key: &[u8], msg: &str) -> String {
     outer[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The key the counts are kept under: made once (32 random bytes, owner only). `None` when it
-/// cannot be read or made: then nothing is counted by hash (the counts start again from 0).
-fn key(dir: &Path) -> Option<Vec<u8>> {
+/// Why the counts by hash are off (afb95 L2, 9ad07 12-17: said, never silent; the key file is
+/// never replaced by aibd).
+pub const KEY_WRONG_LENGTH: &str = "key_wrong_length";
+/// The key file is there and could not be read.
+pub const KEY_UNREADABLE: &str = "key_unreadable";
+/// No key file, and one could not be made.
+pub const KEY_NOT_MADE: &str = "key_not_made";
+
+/// The key the counts are kept under: made once (32 random bytes, owner only), or why there is
+/// none: then nothing is counted by hash (the history's own counts go on).
+fn key_of(dir: &Path) -> Result<Vec<u8>, &'static str> {
     let p = dir.join(KEY_FILE);
-    if let Ok(k) = std::fs::read(&p) {
-        return (k.len() == 32).then_some(k);
+    match std::fs::read(&p) {
+        Ok(k) if k.len() == 32 => return Ok(k),
+        Ok(_) => return Err(KEY_WRONG_LENGTH),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(KEY_UNREADABLE),
+        Err(_) => {}
     }
     let mut k = vec![0u8; 32];
-    getrandom::fill(&mut k).ok()?;
-    crate::platform::write_private_file(&p, &k).ok()?;
-    Some(k)
+    getrandom::fill(&mut k).map_err(|_| KEY_NOT_MADE)?;
+    crate::platform::write_private_file(&p, &k).map_err(|_| KEY_NOT_MADE)?;
+    Ok(k)
+}
+
+fn key(dir: &Path) -> Option<Vec<u8>> {
+    key_of(dir).ok()
+}
+
+/// Whether sends are counted by hash, as the page reads it: `{on: true}`, or `{on: false, why}`
+/// (read only: no key is made here).
+pub fn counting(dir: &Path) -> Value {
+    match std::fs::read(dir.join(KEY_FILE)) {
+        Ok(k) if k.len() != 32 => json!({"on": false, "why": KEY_WRONG_LENGTH}),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            json!({"on": false, "why": KEY_UNREADABLE})
+        }
+        _ => json!({"on": true}),
+    }
+}
+
+/// The event's type when counting by hash is off (said once per aibd run, [`say_off_once`]).
+pub const EVENT_COUNTING_OFF: &str = "chat_keep.counting_off";
+
+/// `true` the first time in this run: the caller writes [`EVENT_COUNTING_OFF`] then.
+pub fn say_off_once() -> bool {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    !SAID.swap(true, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Clearing all (9ad07 12-17 on afb95 L1: when the history is cleared the words are gone): the
+/// backups of older files go too. `cleared`, `none` (there was none) or `not_cleared` (one is
+/// left: the answer says so). Plain files only; a link is removed as a link, never followed.
+fn clear_backups(dir: &Path) -> &'static str {
+    let Ok(rd) = std::fs::read_dir(dir.join(BACKUP_DIR)) else {
+        return "none";
+    };
+    let (mut seen, mut left) = (0, 0);
+    for e in rd {
+        let Ok(e) = e else {
+            left += 1;
+            continue;
+        };
+        seen += 1;
+        let plain_or_link = std::fs::symlink_metadata(e.path())
+            .map(|m| !m.is_dir())
+            .unwrap_or(false);
+        if !plain_or_link || std::fs::remove_file(e.path()).is_err() {
+            left += 1;
+        }
+    }
+    match (seen, left) {
+        (0, 0) => "none",
+        (_, 0) => "cleared",
+        _ => "not_cleared",
+    }
 }
 
 /// What one send did to the history: `{n, count, auto_fav_added}` for the page.
@@ -328,6 +392,8 @@ pub struct Added {
     pub n: u64,
     pub count: u64,
     pub auto_fav_added: bool,
+    /// Counting by hash is off, and why ([`KEY_WRONG_LENGTH`] …; afb95 L2).
+    pub off: Option<&'static str>,
 }
 
 /// The file in the shape it is merged into (§3; afb95 L2): an older one is copied to a dated
@@ -392,9 +458,10 @@ pub fn history_add(dir: &Path, text: &str, to: &str, idem: Option<&str>) -> Opti
             d.idem_seen.remove(0);
         }
     }
-    let key = key(dir);
+    let key = key_of(dir);
+    let off = key.as_ref().err().copied();
     let k = normal(t);
-    let h = key.as_deref().map(|key| mac(key, &k));
+    let h = key.as_deref().ok().map(|key| mac(key, &k));
     let at = now();
     // the same sentence again: its count, from the history or from the counts kept by hash
     let earlier = d.history.iter().position(|e| normal(&e.text) == k);
@@ -476,6 +543,7 @@ pub fn history_add(dir: &Path, text: &str, to: &str, idem: Option<&str>) -> Opti
         n,
         count,
         auto_fav_added,
+        off,
     })
 }
 
@@ -499,7 +567,7 @@ pub fn act(dir: &Path, kind: &str, body: &Value) -> Result<Value, Refused> {
                         "to": h.to, "auto_fav": auto_fav})
                 })
                 .collect();
-            Ok(json!({ "history": rows }))
+            Ok(json!({ "history": rows, "counting": counting(dir) }))
         }
         HISTORY_DELETE => history_delete(dir, body),
         FAV_ADD => fav_add(dir, body),
@@ -564,6 +632,10 @@ fn history_delete(dir: &Path, body: &Value) -> Result<Value, Refused> {
     let deleted = before - d.history.len();
     if deleted > 0 {
         save(dir, &d)?;
+    }
+    if all {
+        let backup = clear_backups(dir);
+        return Ok(json!({ "deleted": deleted, "kept": d.history.len(), "backup": backup }));
     }
     Ok(json!({ "deleted": deleted, "kept": d.history.len() }))
 }
@@ -1941,6 +2013,70 @@ mod tests {
         assert_eq!(
             history_add(d, "一句", "", Some("k2")).map(|x| x.count),
             Some(2)
+        );
+    }
+
+    /// afb95 L1, 9ad07 12-17: clearing all (stars kept or not) deletes the older file's backup,
+    /// so no cleared words stay on the disk; one deleted by n keeps it.
+    #[test]
+    fn a_clear_leaves_no_old_text_in_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let old = json!({"version": 1, "next_n": 1, "history": [
+            {"n": 1, "text": "舊的一句", "at": "2026-12-17T01:00:01Z"}],
+            "favorites": [], "cats": []});
+        std::fs::write(d.join(FILE), serde_json::to_vec(&old).unwrap()).unwrap();
+        a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+        let files = |d: &Path| std::fs::read_dir(d.join(BACKUP_DIR)).unwrap().count();
+        assert_eq!(files(d), 1, "precondition: a backup");
+        // one deleted by n keeps the backup and says nothing of it
+        let one = a(d, HISTORY_DELETE, json!({"type": HISTORY_DELETE, "n": 1})).unwrap();
+        assert!(one.get("backup").is_none());
+        assert_eq!(files(d), 1);
+        let r = a(
+            d,
+            HISTORY_DELETE,
+            json!({"type": HISTORY_DELETE, "all": true, "keep_starred": true}),
+        )
+        .unwrap();
+        assert_eq!(r["backup"], "cleared", "reason: backup_kept_after_clear");
+        assert_eq!(files(d), 0, "reason: old_text_left_in_backup");
+        let again = a(
+            d,
+            HISTORY_DELETE,
+            json!({"type": HISTORY_DELETE, "all": true}),
+        )
+        .unwrap();
+        assert_eq!(again["backup"], "none");
+    }
+
+    /// afb95 L2, 9ad07 12-17: a key file of the wrong length stops counting by hash, says so
+    /// (the send's answer and the page's read), and is never replaced by aibd.
+    #[test]
+    fn a_key_of_the_wrong_length_is_said_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        assert!(add(d, "第一句"));
+        assert_eq!(history_add(d, "第二句", "", None).unwrap().off, None);
+        let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+        assert_eq!(h["counting"], json!({"on": true}));
+        std::fs::write(d.join(KEY_FILE), b"short").unwrap();
+        let got = history_add(d, "第三句", "", None).unwrap();
+        assert_eq!(
+            got.off,
+            Some(KEY_WRONG_LENGTH),
+            "reason: counting_off_silent"
+        );
+        assert_eq!(
+            std::fs::read(d.join(KEY_FILE)).unwrap(),
+            b"short",
+            "reason: key_replaced"
+        );
+        let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+        assert_eq!(
+            h["counting"],
+            json!({"on": false, "why": KEY_WRONG_LENGTH}),
+            "reason: read_says_counting_on"
         );
     }
 

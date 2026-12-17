@@ -31,7 +31,7 @@ sc '                h: mac(key, &normal(&old.text)),' '                h: format
 # SC10 the hash is not an HMAC (reason: not_hmac)
 sc '        .chain_update(pad(0x5c))' '        .chain_update(pad(0x36))' the_hash_is_an_hmac_under_this_folders_key
 # SC11 the key is not random (reason: key_not_random)
-sc '    getrandom::fill(&mut k).ok()?;' '    getrandom::fill(&mut k[..0]).ok()?;' the_hash_is_an_hmac_under_this_folders_key
+sc '    getrandom::fill(&mut k).map_err(|_| KEY_NOT_MADE)?;' '    getrandom::fill(&mut k[..0]).map_err(|_| KEY_NOT_MADE)?;' the_hash_is_an_hmac_under_this_folders_key
 # SC12 one idem_key counts every time (reason: idem_counted_twice)
 sc '        if d.idem_seen.iter().any(|x| x == k) {' '        if d.idem_seen.iter().any(|x| x == k && x.is_empty()) {' one_idem_key_counts_once
 # SC13 a merged file is merged again (reason: backup_not_once)
@@ -54,4 +54,17 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs '    crate::chat_keep::KEY_
 python3 -I scripts/knife.py crates/aibd/src/seats.rs '    crate::chat_keep::BACKUP_DIR,' '    crate::chat_keep::FILE,' \
   --expect-fail seats::tests::a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder \
   -- cargo test -p aibd --locked --lib seats::tests::a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
+# SC21 (afb95 L1, 9ad07 12-17) clearing all leaves the older texts in the backup
+sc '        let backup = clear_backups(dir);' '        let backup = { let _ = clear_backups; "cleared" };' \
+   a_clear_leaves_no_old_text_in_the_backup
+# SC22 (afb95 L2) a key of the wrong length is used and counting goes on unsaid
+sc '        Ok(_) => return Err(KEY_WRONG_LENGTH),' '        Ok(k) => return Ok(k),' \
+   a_key_of_the_wrong_length_is_said_and_kept
+# SC23 (L2) a key of the wrong length is replaced by aibd
+sc '        Ok(_) => return Err(KEY_WRONG_LENGTH),' '        Ok(_) => {}' \
+   a_key_of_the_wrong_length_is_said_and_kept
+# SC24 (L2) the page's read says counting is on with a key of the wrong length
+sc '        Ok(k) if k.len() != 32 => json!({"on": false, "why": KEY_WRONG_LENGTH}),' \
+   '        Ok(k) if k.len() != 32 && k.is_empty() => json!({"on": false, "why": KEY_WRONG_LENGTH}),' \
+   a_key_of_the_wrong_length_is_said_and_kept
 echo "knives-sent-count: 全咬"

@@ -3453,6 +3453,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         .ok()
         .flatten();
     }
+    // afb95 L2: counting by hash off (the key file is wrong) is said once per run, never silent
+    if let Some(why) = history.as_ref().and_then(|h| h.off) {
+        if crate::chat_keep::say_off_once() {
+            if let Ok(event_id) = crate::sessions::new_id("ev_") {
+                let ev = NewEvent {
+                    event_id: event_id.clone(),
+                    aggregate_type: "chat_keep".into(),
+                    aggregate_id: event_id,
+                    sequence: 1,
+                    event_type: crate::chat_keep::EVENT_COUNTING_OFF.into(),
+                    correlation_id: None,
+                    occurred_at: crate::sessions::now_rfc3339(),
+                    payload: json!({ "why": why }),
+                };
+                let store = st.store.clone();
+                let _ = tokio::task::spawn_blocking(move || store.append(vec![ev])).await;
+            }
+        }
+    }
     let store = st.store.clone();
     // written already: a journal that fails is said, the text is not resent (§6)
     let journaled = matches!(
@@ -3473,7 +3492,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "delivery": if late { "pending" } else { "written" },
             // null: not counted (a late one, a secret, a retry, not the built-in page)
             "history": history.map(|h| json!({"n": h.n, "count": h.count,
-                "auto_fav_added": h.auto_fav_added})),
+                "auto_fav_added": h.auto_fav_added, "counting_off": h.off})),
         })),
     )
         .into_response()
