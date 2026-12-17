@@ -1010,6 +1010,10 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "take('brain_lib_use', S.st && S.st
 k r40/widgets/aib-brain-lib/aib-brain-lib.js $'if (mineOf(S.st)) h += `<button type="button" class="bl-link" data-bl="reset"${S.busy ? \' disabled\' : \'\'}>' $'if (mineOf(S.st)) h += `<button type="button" class="bl-link" data-bl="reset"${dis()}>'
 # CK511 不能簽被拒只寫「只能用預設」,沒講沒有改動(aeb5c N1;ws-static 先紅在 r41_brainlib,r42_brainlib_refused_says_unchanged 也守)
 k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (c === 'owner_cannot_sign') return t('defOnlyNo');" "if (c === 'owner_cannot_sign') return t('defOnly');"
+# CK512 數字不照頁面語言,英文頁還寫「55 萬」(shell.js 是產生的檔，先紅在 r40_regen_equals_dist;r42_tk_num_lang 也守)
+k r40/shell.js "if(l&&!/^zh/i.test(l))try{" "if(false)try{"
+# CK513 Token 消耗那一塊的字不在翻譯表(r42_tk_words_lang)
+k r40/r40-i18n.js "['開席以來 · {x} 起', [" "['開席以來 ‧ {x} 起', ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

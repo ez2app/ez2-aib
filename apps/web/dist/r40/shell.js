@@ -82,7 +82,7 @@ const detail=a=>`<aside class="side" data-keep="side" aria-label="${esc(a.n)} �
 /* ---------- 一位 AI 的數據與設定(連點兩下圓圈) ---------- */
 const KC={you:'#f0b429',code:'#4d9dff',run:'#a684ff',review:'#f2789f',look:'#36c5d0',think:'#57cc8a',wait:'#c99a6b',idle:'#7d828c'};
 const TK=r40data.TK;
-const big4=n=>n>=1e8?(n/1e8).toFixed(1)+' 億':n>=1e4?Math.round(n/1e4).toLocaleString()+' 萬':n.toLocaleString();
+const big4=n=>{const l=globalThis.document?.documentElement?.lang||'';if(l&&!/^zh/i.test(l))try{return new Intl.NumberFormat(l,{notation:'compact',maximumFractionDigits:1}).format(n)}catch(e){}return n>=1e8?(n/1e8).toFixed(1)+' 億':n>=1e4?Math.round(n/1e4).toLocaleString()+' 萬':n.toLocaleString()};
 const hm=h=>{const d=new Date(h*36e5);return [`${d.getMonth()+1}/${d.getDate()}`,String(d.getHours()).padStart(2,'0')+':00']};
 /* 開席以來的 token:花掉 = 輸出 + 新輸入(跟 2.0 的算法一樣),重讀另外列 */
 function tokBox(id){const L=TK.h[id];if(!L){const w=TK.why?TK.why(id):'';return `<section class="tk"><h3>Token 消耗</h3><p class="dim" data-tkwhy>${esc(w||'剛開的席位,還沒有紀錄。')}</p></section>`}
