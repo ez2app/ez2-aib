@@ -15517,10 +15517,15 @@ lateChecks.push((async () => {
     vm.createContext(box); vm.runInContext(ah, box); const T = plug._t, now = Math.floor(Date.now() / 1000);
     ok([[79, true, 1], [80, true, 2], [149, true, 2], [150, true, 3], [33, false, 1], [34, false, 2], [65, false, 2], [66, false, 3]].every(([px, hz, t]) => T.tierOf(px, hz) === t) && T.sevOf(84) === 'ok' && T.sevOf(85) === 'hot' && T.sevOf(94) === 'hot' && T.sevOf(95) === 'bad', 'reason: r45_sofafx_tiers');
     T.feed({ hosts: [{ name: 'a', state: 'ok', sampled_at: 1, cpu: { used_pct: 12 } }] }); T.feed({ hosts: [{ name: 'a', state: 'ok', sampled_at: 2, cpu: { used_pct: 30 } }] });
-    const H = { name: 'a', kind: 'lease', state: 'ok', age_s: 50, cadence_s: 15, mem: { used_pct: 88 }, disk: { free_gb: 22, total_gb: 460 }, swap: { used_pct: 92 }, lease: { seat: '9ad07', run: 'r44 整套測試', started_at: now - 23 * 60, queue: 4 } };
+    const H = { name: 'a', kind: 'lease', state: 'ok', age_s: 50, cadence_s: 15, mem: { used_pct: 88 }, disk: { free_gb: 22, total_gb: 460 }, swap: { total_gb: 4, used_gb: 3.7, used_pct: 92, high: true }, lease: { state: 'held', owner: '9ad07', what: 'r44 整套測試', since: new Date(Date.now() - 23 * 60000).toISOString(), queue: 4 } };
     const M = T.scrModel(H, 'a'), M2 = T.scrModel({ name: 'b', kind: 'lease', state: 'ok', age_s: 3, cadence_s: 15, cpu: { used_pct: 7 }, low: true }, 'b');
-    ok(M.cpu === null && JSON.stringify(M.line) === '[12,30]' && M.mem === 88 && M.disk === 95 && M.free === '22G' && M.temp === null && M.who === '9ad07' && M.mins === 23 && M.queue === 4 && M.alert === 'swap' && M.stale === true
+    ok(M.cpu === null && JSON.stringify(M.line) === '[12,30]' && M.mem === 88 && M.disk === 95 && M.free === '22G' && M.temp === null && M.who === '9ad07' && M.run === 'r44 整套測試' && M.mins === 23 && M.queue === 4 && M.alert === 'swap' && M.stale === true
       && M2.alert === 'lowd' && M2.stale === false && M2.line === undefined && M2.mem === null && !('who' in M2) && T.scrModel(null, 'x').st === 'off' && T.scrModel({ name: 'e', kind: 'ez2', state: 'ok' }, 'e').ez === true, 'reason: r45_sofafx_model ' + JSON.stringify([M, M2]));
+    // 後端真欄位(18992 274e6ea3ce):Mac 溫度三種狀態、Linux 度數;沒有 temp / 狀態不認得 = 讀不到;swap 只看 high
+    { const tp = (x) => [T.temp({ temp: x }), T.tempSev({ temp: x })]; const R = [tp({ state: 'normal' }), tp({ state: 'throttled', speed_limit_pct: 70 }), tp({ state: 'throttled' }), tp({ state: 'warning' }), tp({ max_c: 96 }), tp({}), tp({ state: 'hot' }), [T.temp({}), '']];
+      const S1 = T.scrModel(Object.assign({}, H, { swap: { used_pct: 92, high: false } }), 'a'), S2 = T.scrModel(Object.assign({}, H, { swap: undefined, lease: { state: 'free', queue: 0 } }), 'a');
+      ok(JSON.stringify(R) === JSON.stringify([['正常', ''], ['降速 70%', 'hot'], ['降速', 'hot'], ['有警告', 'bad'], ['96°', 'bad'], [null, ''], [null, ''], [null, '']]) && S1.alert === '' && S2.alert === '' && !('who' in S2) && !('queue' in S2)
+        && T.stOf(Object.assign({}, H, { cpu: { used_pct: 5 } })) === 'busy' && T.stOf({ name: 'z', state: 'ok', cpu: { used_pct: 5 }, lease: { state: 'free' } }) === 'ok', 'reason: r45_host_real_fields ' + JSON.stringify([R, S1.alert, S2])); }
     const txt = (s) => s.kids.filter((k) => k.tag === 'text').map((k) => k.textContent), all = { m: true, dk: true, tp: true, who: true, ago: true };
     const s3 = mkE('svg'), L3 = T.scrPaint(s3, M, true, 3, all), t3 = txt(s3), s1 = mkE('svg'); T.scrPaint(s1, M, false, 1, all); const s2 = mkE('svg'); T.scrPaint(s2, M2, true, 3, all); const sOff = mkE('svg'); T.scrPaint(sOff, T.scrModel(null, 'x'), true, 1, all);
     const s3n = mkE('svg'); T.scrPaint(s3n, M, true, 3, { m: false, dk: false, tp: false, who: false, ago: false });
@@ -15530,7 +15535,7 @@ lateChecks.push((async () => {
       && txt(s2).includes('⚠ 空間偏少') && txt(s2).includes('7%') && txt(sOff).join() === '連不上' && !sOff.kids.some((k) => k.tag === 'circle')
       && !txt(s3n).some((x) => /^(記憶體|空間|溫度|9ad07)/.test(x)) && txt(sEn).includes('⚠ Low disk') && txt(sEn).includes('No data'), 'reason: r45_sofafx_screen_real ' + JSON.stringify([t3, txt(s1), txt(s2), txt(sEn)]));
     ok(ah.includes("const L = HIST.get(h.name) || []; L.push(c);") && !/for \(let i = 0; i < 13; i\+\+\) L\.push/.test(ah) && !/FAN\b|hfan|hled|Math\.random\(\) < cpu/.test(ah) && !/\.hfan|\.hled|fanb/.test(hc)
-      && ah.includes("if (ls && typeof ls.seat === 'string' && ls.seat) { M.who = ls.seat.slice(0, 12);") && !/innerHTML/.test(ah.slice(ah.indexOf('function scrPaint'), ah.indexOf('// 顏色(樣稿 auColor)'))), 'reason: r45_sofafx_no_fake');
+      && ah.includes("if (ls && typeof ls.owner === 'string' && ls.owner) { M.who = ls.owner.slice(0, 12); if (typeof ls.what === 'string' && ls.what) M.run = ls.what.slice(0, 60);") && !/innerHTML/.test(ah.slice(ah.indexOf('function scrPaint'), ah.indexOf('// 顏色(樣稿 auColor)'))), 'reason: r45_sofafx_no_fake');
     // 標誌光效:共用 ctx.raf、同一個角度 A.ang;10 fps(andymini 實走 20 fps 多約 8 個百分點,照規格降)、經 ctx.badge 只改 transform / opacity;變不到 0.01 不送;連不上 / 光效關 / 沒有系統不送;減少動態不開;沒有 CSS 無限動畫、沒有 blur
     const run = (o) => { const el = mkE('div'); let cb = null; const ctx = { key: 'a', style: o.style || 'v', lang: 'zh-TW', reducedMotion: !!o.still, look: o.look || {}, subscribe: (n, f) => { f({ hosts: [o.h] }); return () => {}; }, raf: (f) => { cb = f; return () => {}; }, badge: (o, a, l) => W.push([o, a, l]) }; const W = [];
       plug.mount(el, ctx); if (cb) for (let i = 0; i < 40; i++) cb(0.05); return { el, W, cb }; };
@@ -16526,9 +16531,9 @@ lateChecks.push((async () => {
   let plug = null; const box = { window: { __r40Slots: { reg: (d) => { plug = d; } } }, document: {}, Math, Date, JSON, String, Number, Array, Object };
   vm.createContext(box); vm.runInContext(ah, box);
   const t = Math.floor(Date.now() / 1000), D = { hosts: [
-    { name: 'mac-a', kind: 'lease', state: 'ok', os: 'macOS 15.6', sampled_at: t, cpu: { used_pct: 78 }, mem: { used_pct: 61 }, disk: { free_gb: 70, total_gb: 228 }, temp: { max_c: 62 }, lease: { seat: 'ebab8', run: '編譯', queue: 1 } },
+    { name: 'mac-a', kind: 'lease', state: 'ok', os: 'macOS 15.6', sampled_at: t, cpu: { used_pct: 78 }, mem: { used_pct: 61 }, disk: { free_gb: 70, total_gb: 228 }, temp: { max_c: 62 }, lease: { state: 'held', owner: 'ebab8', what: '編譯', queue: 1 } },
     { name: 'pro13', kind: 'lease', state: 'offline', why: 'ssh_config_owner_key', sampled_at: t },
-    { name: 'eu01', kind: 'lease', state: 'ok', sampled_at: t, cpu: { used_pct: 20 }, disk: { free_gb: 18, total_gb: 160 }, temp: { speed_limit_pct: 80 }, low: true },
+    { name: 'eu01', kind: 'lease', state: 'ok', sampled_at: t, cpu: { used_pct: 20 }, disk: { free_gb: 18, total_gb: 160 }, temp: { state: 'throttled', speed_limit_pct: 80 }, low: true },
     { name: 'ez-shop', kind: 'ez2', state: 'ok', why: '到期 2027-03-01' }, { name: 'm1', kind: 'managed', state: 'waiting' }, { name: 'win1', kind: 'lease', state: 'unsupported', why: 'not_yet_windows_verified' },
     { name: 'x9', kind: 'lease', state: 'offline', why: 'made_up_code' }, { kind: 'x' }] };
   plug._t.feed(D);
@@ -16566,7 +16571,7 @@ lateChecks.push((async () => {
     && plug.tip('pro13').includes('連不上</div><div class="d">這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU') && !plug.tip('eu01').includes('現在:'), 'reason: r40_host_tip ' + plug.tip('pro13'));
   // 18992 r4:waiting / unsupported 有字;不認得的 why 碼不印出來;溫度照 max_c / speed_limit_pct;清理清單照 rows / skipped / total_gb
   ok(plug.tip('m1').includes('等第一筆讀數') && plug.tip('win1').includes('Windows 主機這一版還沒驗過，先不讀') && plug.tip('win1').split('這一版還不讀').length === 2 && plug.tip('x9').includes('連不上') && !plug.tip('x9').includes('made_up_code')
-    && plug._t.temp(D.hosts[2]) === '降速到 80%' && plug._t.temp({ temp: { speed_limit_pct: 100 } }) === '正常' /* r45:Mac 沒降速寫「正常」(9ad07 22:38) */ && plug._t.temp({}) === null
+    && plug._t.temp(D.hosts[2]) === '降速 80%' && plug._t.temp({ temp: { speed_limit_pct: 100 } }) === null /* r45 後端真欄位:沒有 state 的不算正常(18992 274e6ea3ce) */ && plug._t.temp({ temp: { state: 'normal' } }) === '正常' && plug._t.temp({}) === null
     && JSON.stringify(plug._t.rows({ rows: [{ kind: 'build_tmp', name: 'tgt-a', size_gb: 3.5 }, { kind: 'bundle', name: 'x.bundle', kb: 1048576 }], skipped: [{ name: 'tgt-b', why: 'in_use' }], total_gb: 4.5 })) === '{"L":[{"label":"編譯暫存 · tgt-a","gb":3.5},{"label":"舊的交件包 · x.bundle","gb":1}],"S":[{"label":"tgt-b"}],"tot":4.5}', 'reason: r40_host_r4_shapes');
   ok(ah.includes("q('jobw').hidden = !(dim || ez || (h && h.lease)); set(q('job'), ez ? (whyTxt(h) || '—') : job(h));") && ah.includes("ctx.act('host_limits_get', {})") && !ah.includes("'host_limits_set', { host") && ah.includes('不管選哪一個，低於門檻時都會提醒你') && ah.includes("if (x && x.nothing) P.msg"), 'reason: r40_host_limits_global');
   ok(sl.includes('if (vis) w.t = setTimeout(() => beat(id), 40000);') && sl.includes("if (vis && w.focus) body.focus = w.focus;") && sl.includes('s.on = !(r && r.plugin_on === false);') && sl.includes('want(d) { pvLoad(); HB.plug = d; watchOn(d.id);'), 'reason: r40_hostbar_watch');

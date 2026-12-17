@@ -1085,6 +1085,12 @@ k widgets/r40-widgets.css ".hb.tx .hbh[data-tx]::after{content:attr(data-tx);" "
 k widgets/r40-slots.js 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); back(); return; }' 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); return; }'
 # RS550 面板高度沒照上面剩多少(r45_panel_walk_fixes)
 k widgets/r40-slots.js 'Math.max(180, Math.round(top - 46))' 'Math.max(180, Math.round(top + 46))'
+# RS551 溫度狀態不認得也寫正常(r45_host_real_fields)
+k widgets/aib-host/aib-host.js "return T.state === 'normal' ? w4('ok')" "return T.state !== 'throttled' ? w4('ok')"
+# RS552 swap 不看 high(r45_host_real_fields)
+k widgets/aib-host/aib-host.js "h.swap && h.swap.high === true ? 'swap'" "h.swap ? 'swap'"
+# RS553 租約在做什麼寫成誰(r45_sofafx_model)
+k widgets/aib-host/aib-host.js 'M.run = ls.what.slice(0, 60);' 'M.run = ls.owner.slice(0, 60);'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -17,7 +17,8 @@
   const STREAM = 'host.samples@1';
 
   // 資料(18992 規格 r4 §8,6e6786c313):{plugin_on, stream, asof, hosts:[{name, kind lease|managed|ez2, state waiting|ok|offline|unsupported, why?, os, sampled_at, age_s, cadence_s,
-  //   cpu{used_pct}, mem{total_gb, used_pct}, disk{total_gb, free_gb, used_pct}, temp{speed_limit_pct}|{max_c}, low}]};沒讀到的欄位不出現(不是 0)。lease / top_space 有給才畫
+  //   cpu{used_pct}, mem{total_gb, used_pct}, disk{total_gb, free_gb, used_pct}, temp{state normal|throttled|warning, speed_limit_pct?}(Mac)|{max_c}(Linux), swap{total_gb, used_gb, used_pct, high},
+  //   lease{state, owner?, what?(外來字，只放 textContent), since?(RFC 3339), queue?}, low}]};沒讀到的欄位不出現(不是 0、不准當正常)。lease / swap / top_space 有給才畫(18992 274e6ea3ce,9ad07 q_892bfcf0)
   let D = null; const HIST = new Map(), SEEN = new Map();
   const list = (d) => (Array.isArray(d) ? d : d && Array.isArray(d.hosts) ? d.hosts : []).filter((h) => h && typeof h.name === 'string' && h.name);
   const find = (k) => list(D).find((h) => h.name === k) || null;
@@ -32,7 +33,7 @@
   }
   // 狀態:off 連不上 / wait 還沒有第一筆讀數 / uns 這一版不讀(Windows)/ lowd 空間低於門檻 / busy 有人拿租約在做事或 CPU ≥ 60 / ok
   const lowOf = (h) => h.low === true || !!(h.low && typeof h.low === 'object' && h.low.below);
-  const stOf = (h) => (!h || h.state === 'offline' ? 'off' : h.state === 'waiting' ? 'wait' : h.state === 'unsupported' ? 'uns' : lowOf(h) ? 'lowd' : (h.lease && h.lease.run) || (num(h.cpu && h.cpu.used_pct) || 0) >= 60 ? 'busy' : 'ok');
+  const stOf = (h) => (!h || h.state === 'offline' ? 'off' : h.state === 'waiting' ? 'wait' : h.state === 'unsupported' ? 'uns' : lowOf(h) ? 'lowd' : (h.lease && h.lease.owner) || (num(h.cpu && h.cpu.used_pct) || 0) >= 60 ? 'busy' : 'ok');
   const DIM = { off: 1, wait: 1, uns: 1 }; // 沒有讀數的三種:暗灰、慢轉、不閃
   const ST_TXT = { ok: '連得到 · 閒著', busy: '連得到 · 在做事', lowd: '空間偏少', off: '連不上', wait: '等第一筆讀數', uns: '這一版還不讀' };
   // offline / unsupported 的 why 碼 → 白話(四語,R22;18992 q_5e87 / q_aeb6d436408d39ac §3,9ad07 12-15 定 owner_key 那句);不認得的碼不印出來
@@ -50,10 +51,13 @@
   const LI = { 'zh-TW': 0, en: 1, ja: 2, ko: 3 };
   let LANG = 'zh-TW';
   const whyTxt = (h) => { const w = h && h.why; if (!w) return ''; const L = WHY4[w]; if (L) return L[LI[LANG] || 0]; return h.kind === 'ez2' ? String(w) : ''; }; // Ez2 的 why 是 aibd 寫好的白話(到期日等)
-  const temp = (h) => { const T = h && h.temp; if (!T) return null; const c = num(T.max_c), p = num(T.speed_limit_pct); return c != null ? Math.round(c) + '°' : p != null ? (p >= 100 ? w4('ok') : w4('slow', Math.round(p))) : null; }; // Mac 沒降速 = 正常(不寫度數;9ad07 22:38 實讀)
+  // 溫度:Mac 只有三種狀態(不寫度數):正常 / 降速 N% / 有警告;Linux 寫度數。沒有這欄或狀態不認得 = 讀不到(null),不准寫正常
+  const temp = (h) => { const T = h && h.temp; if (!T || typeof T !== 'object') return null; const c = num(T.max_c), p = num(T.speed_limit_pct); if (c != null) return Math.round(c) + '°';
+    return T.state === 'normal' ? w4('ok') : T.state === 'throttled' ? (p != null && p < 100 ? w4('slow', Math.round(p)) : w4('slow0')) : T.state === 'warning' ? w4('twarn') : null; };
+  const tempSev = (h) => { const T = h && h.temp; if (!T || typeof T !== 'object') return ''; const c = num(T.max_c); return c != null ? (c >= 95 ? 'bad' : c >= 85 ? 'hot' : '') : T.state === 'warning' ? 'bad' : T.state === 'throttled' ? 'hot' : ''; };
   const short = (k) => k.replace(/[^\w-]/g, '').toUpperCase().slice(0, 8) || k.slice(0, 4);
   const gb = (v) => (num(v) == null ? '—' : (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + 'G');
-  const job = (h) => { if (!h) return '—'; const st = stOf(h), w = whyTxt(h); if (DIM[st]) return ST_TXT[st] + (w ? ':' + w : ''); const L = h.lease; if (L && L.run) return (L.seat ? L.seat + ' 在用:' : '') + L.run + (num(L.queue) ? ` · 排隊 ${L.queue}` : ''); return L ? '閒著' + (num(L.queue) ? ` · 排隊 ${L.queue}` : '') : '—'; };
+  const job = (h) => { if (!h) return '—'; const st = stOf(h), w = whyTxt(h); if (DIM[st]) return ST_TXT[st] + (w ? ':' + w : ''); const L = h.lease; if (L && L.owner) return L.owner + ' 在用' + (L.what ? ':' + L.what : '') + (num(L.queue) ? ` · 排隊 ${L.queue}` : ''); return L ? '閒著' + (num(L.queue) ? ` · 排隊 ${L.queue}` : '') : '—'; };
 
   // r44(Andy 12-17 19:5x):小卡上一眼看得出 Mac / Windows / Linux。os 是取樣器給的(host_sampler.rs:macos / linux / other;Windows 主機由 aibd 主機資料標 windows);
   //   沒有或認不得就不畫(照原本的樣子)。系統名是產品名,四語都一樣
@@ -69,7 +73,7 @@
     na: ['讀不到', 'No data', '読めません', '읽을 수 없음'], mem: ['記憶體', 'Memory', 'メモリ', '메모리'], memS: ['記憶', 'Mem', 'メモリ', '메모리'], disk: ['空間', 'Disk', 'ディスク', '디스크'],
     temp: ['溫度', 'Temp', '温度', '온도'], ok: ['正常', 'Normal', '正常', '정상'], off: ['連不上', 'Offline', '接続できません', '연결 안 됨'], wait: ['等讀數', 'Waiting', '待機中', '대기 중'],
     uns: ['還不讀', 'Not read', '未対応', '미지원'], ez: ['連得到', 'Online', '接続中', '연결됨'], lowd: ['空間偏少', 'Low disk', '空き不足', '공간 부족'], swap: ['記憶體吃緊', 'Memory tight', 'メモリ逼迫', '메모리 부족'],
-    free: [(g) => '剩 ' + g, (g) => g + ' free', (g) => '残り ' + g, (g) => g + ' 남음'], slow: [(p) => '降速到 ' + p + '%', (p) => 'Throttled to ' + p + '%', (p) => p + '% に減速', (p) => p + '%로 감속'],
+    free: [(g) => '剩 ' + g, (g) => g + ' free', (g) => '残り ' + g, (g) => g + ' 남음'], slow: [(p) => '降速 ' + p + '%', (p) => 'Throttled ' + p + '%', (p) => p + '% に減速', (p) => p + '%로 감속'], slow0: ['降速', 'Throttled', '減速中', '감속 중'], twarn: ['有警告', 'Warning', '警告あり', '경고 있음'],
     sAgo: [(n) => n + ' 秒前', (n) => n + 's ago', (n) => n + ' 秒前', (n) => n + '초 전'], mAgo: [(n) => n + ' 分前', (n) => n + ' min ago', (n) => n + ' 分前', (n) => n + '분 전'],
     use: [(s) => s + ' 在用', (s) => s + ' using', (s) => s + ' 使用中', (s) => s + ' 사용 중'], mins: [(n) => n + ' 分', (n) => n + ' min', (n) => n + ' 分', (n) => n + '분'],
     q: [(n) => '排 ' + n, (n) => n + ' queued', (n) => '待ち ' + n, (n) => '대기 ' + n],
@@ -85,13 +89,13 @@
     if (DIM[st]) return M;
     if (h.kind === 'ez2') { M.ez = true; return M; }
     const c = num(h.cpu && h.cpu.used_pct), m = num(h.mem && h.mem.used_pct), D0 = h.disk || {}, fg = num(D0.free_gb), tg = num(D0.total_gb);
-    const du = num(D0.used_pct) != null ? D0.used_pct : fg != null && tg ? 100 * (1 - fg / tg) : null, sw = num(h.swap && h.swap.used_pct);
+    const du = num(D0.used_pct) != null ? D0.used_pct : fg != null && tg ? 100 * (1 - fg / tg) : null;
     M.cpu = c == null ? null : Math.round(c); const L = HIST.get(k) || []; if (L.length > 1) M.line = L.slice();
     M.mem = m == null ? null : Math.round(m); M.disk = du == null ? null : Math.round(du); M.free = fg == null ? null : gb(fg); M.low = st === 'lowd';
-    M.temp = temp(h); const ls = h.lease;
-    if (ls && typeof ls.seat === 'string' && ls.seat) { M.who = ls.seat.slice(0, 12); if (typeof ls.run === 'string' && ls.run) M.run = ls.run.slice(0, 40); const t0 = num(ls.started_at); if (t0 != null && t0 > 0) M.mins = Math.max(0, Math.round((Date.now() / 1000 - t0) / 60)); }
+    M.temp = temp(h); M.tsev = tempSev(h); const ls = h.lease;
+    if (ls && typeof ls.owner === 'string' && ls.owner) { M.who = ls.owner.slice(0, 12); if (typeof ls.what === 'string' && ls.what) M.run = ls.what.slice(0, 60); const t0 = typeof ls.since === 'string' ? Date.parse(ls.since) : NaN; if (Number.isFinite(t0)) M.mins = Math.max(0, Math.round((Date.now() - t0) / 60000)); }
     if (ls && num(ls.queue) > 0) M.queue = Math.round(ls.queue);
-    M.alert = M.low ? 'lowd' : sw != null && sw >= 80 ? 'swap' : '';
+    M.alert = M.low ? 'lowd' : h.swap && h.swap.high === true ? 'swap' : ''; // swap 只看後端的 high(80% 起);沒有這欄 = 沒有 swap 或沒讀
     const ag = num(h.age_s), cd = num(h.cadence_s); if (ag != null) M.ago = Math.round(ag); M.stale = ag != null && cd != null && cd > 0 && ag > 3 * cd; // 超過 3 輪沒更新:整台變淡、寫多久前
     return M;
   }
@@ -115,13 +119,13 @@
     else if (hz && tier === 2) {
       lamp(17, 23, 5); T(28, 29, 17, 'CPU', 'd'); big(154, 30, 24, 'end'); crv(14, 36, 140, 18, 3);
       let y = 74; for (const [n, v, t] of rows) { T(14, y, 17, w4(n), 'd'); T(154, y, 17, t, sv(v), 'end'); y += 20; }
-      if (F.tp && rows.length < 2) { T(14, y, 15, w4('temp'), 'd'); T(154, y, 15, M.temp || w4('na'), M.temp ? 't' : 'na', 'end'); }
+      if (F.tp && rows.length < 2) { T(14, y, 15, w4('temp'), 'd'); T(154, y, 15, M.temp || w4('na'), M.temp ? (M.tsev || 't') : 'na', 'end'); }
     } else if (hz) {
       lamp(15, 17, 3.4); T(22, 21, 11, M.name, 't');
       if (M.alert) T(156, 20, 8.5, '⚠ ' + w4(M.alert), 'hot', 'end'); else if (F.ago && M.ago != null) T(156, 20, 8, agoTxt(M.ago), 'd', 'end');
       big(13, 47, 23); T(13, 57, 7.5, 'CPU', 'd'); crv(62, 27, 93, 28, 1.6);
       let y = 69; for (const [n, v, t] of rows) { T(13, y, 9, w4(n), 'd'); if (v != null) bar(48, y - 6, 62, 5, v, n === 'disk' && M.low ? 'hot' : sevOf(v)); T(156, y, 9, t, sv(v), 'end'); y += 12; }
-      if (F.tp) { T(13, y, 9, w4('temp'), 'd'); T(156, y, 9, M.temp || w4('na'), M.temp ? 't' : 'na', 'end'); }
+      if (F.tp) { T(13, y, 9, w4('temp'), 'd'); T(156, y, 9, M.temp || w4('na'), M.temp ? (M.tsev || 't') : 'na', 'end'); }
       if (F.who && M.who) { T(13, 107, 8.5, M.who + (M.run ? ' · ' + M.run : ''), 'g'); const r = [M.mins != null ? w4('mins', M.mins) : '', M.queue ? w4('q', M.queue) : ''].filter(Boolean).join(' · '); if (r) T(156, 107, 8.5, r, 'd', 'end'); }
       else if (F.who && M.queue) T(156, 107, 8.5, w4('q', M.queue), 'd', 'end');
     } else if (tier === 1) { big(36, 38, 25, 'middle'); crv(11, 44, 50, 26, 4); if (F.dk && M.disk != null) bar(11, 80, 50, 6, M.disk, M.low ? 'hot' : sevOf(M.disk)); lamp(36, 14, 4); }
@@ -131,7 +135,7 @@
     } else {
       lamp(13, 16, 2.8); T(19, 19, 9, M.name, 't'); big(11, 39, 18); T(61, 38, 7, 'CPU', 'd', 'end'); crv(11, 42, 50, 14, 1.4);
       let y = 67; for (const [n, v, t] of rows) { T(11, y, 7.5, w4(n), 'd'); T(61, y, 7.5, t, sv(v), 'end'); if (v != null) bar(11, y + 2.5, 50, 3, v, n === 'disk' && M.low ? 'hot' : sevOf(v)); y += 15; }
-      if (F.tp) { T(11, y, 7.5, w4('temp'), 'd'); T(61, y, 7.5, M.temp || w4('na'), M.temp ? 't' : 'na', 'end'); }
+      if (F.tp) { T(11, y, 7.5, w4('temp'), 'd'); T(61, y, 7.5, M.temp || w4('na'), M.temp ? (M.tsev || 't') : 'na', 'end'); }
       const last = M.alert ? ['⚠ ' + w4(M.alert), 'hot'] : F.who && M.who ? [w4('use', M.who), 'g'] : F.ago && M.ago != null ? [agoTxt(M.ago), 'd'] : null; if (last) T(11, Math.min(112, y + 12), 7, last[0], last[1]);
     }
     s.replaceChildren(...kids); return lamps;
@@ -295,6 +299,6 @@
     permissions: { acts: ['host_limits_get', 'host_limits_set', 'host_clean_plan'], data: [STREAM] },
     hosts: (d) => list(d).map((h) => h.name),
     mount, tip, panel: { mount: panelMount },
-    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, rows, osOf, OS, scrModel, scrPaint, tierOf, sevOf, w4, setLang: (l) => { LANG = l; } }, // ws-static 在 vm 裡實跑
+    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, tempSev, rows, osOf, OS, scrModel, scrPaint, tierOf, sevOf, w4, setLang: (l) => { LANG = l; } }, // ws-static 在 vm 裡實跑
   });
 })();
