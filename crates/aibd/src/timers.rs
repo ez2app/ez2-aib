@@ -403,6 +403,15 @@ pub static GH_VIEW_WAIT: Timer = Timer::operation(
     "only during a trusted seat's gh_view act: re-check the one gh read until it exits, kill it at 20 s so a hung gh cannot hold the answer (DESIGN-trusted-g1g4 §1, 7b81e 11-20)",
 );
 
+/// r45 CRLF (001c4 / afb95): the one `git config --get core.autocrlf` read of the person's
+/// setting before aibd's git runs on a repo, Windows only.
+pub static GIT_AUTOCRLF_WAIT: Timer = Timer::operation(
+    "git.autocrlf_wait",
+    ms(100),
+    secs(10),
+    "only while aibd reads the person's core.autocrlf for a repo on Windows: re-check the one git config read until it exits, kill it at 10 s so a hung git cannot hold a git call (DESIGN-r45-crlf-author-dirty-001c4-1217 r1 L1, afb95)",
+);
+
 /// B3 slice 4: one host seat's `host_exec` ssh run; at its time (the seat's, at most 600 s),
 /// a take-back or the seat's close its group is killed.
 pub static HOST_EXEC_WAIT: Timer = Timer::operation(
@@ -798,6 +807,7 @@ pub static ALL: &[&Timer] = &[
     &ACCOUNT_KEY_LOGIN,
     &ACCOUNT_LOGOUT,
     &GH_VIEW_WAIT,
+    &GIT_AUTOCRLF_WAIT,
     &HOST_EXEC_WAIT,
     &REPO_PUSH_WAIT,
     &PREVIEW_PORT_WAIT,

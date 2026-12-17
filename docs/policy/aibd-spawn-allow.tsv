@@ -2,7 +2,7 @@
 # a Command::new outside test code, path<TAB>category<TAB>n<TAB>reason (n = Command::new count, 3e53b L1). get = on a GET path today (debt, rows only go away).
 crates/aibd/src/hosts.rs	get	2	GET /api/v1/hosts → list → spawn_blocking(probe) → ssh per host; 60 s cache, stale ⇒ up to 15 s in the request
 crates/aibd/src/workspace.rs	get	1	GET /api/v1/version → login_now → copilot_token_stored → /usr/bin/security, on the async thread, every call
-crates/aibd/src/seat_worktree.rs	get	1	GET /api/v1/seats, /seats/{id}, /search (read_all → tree_state git per own-tree seat) and /seats/{id}/tree{,/log,/diff}
+crates/aibd/src/seat_worktree.rs	get	2	GET /api/v1/seats, /seats/{id}, /search (read_all → tree_state git per own-tree seat) and /seats/{id}/tree{,/log,/diff}; on Windows the same calls first read the person's core.autocrlf once per repo per 10 s (git config --get, r45 CRLF)
 crates/aibd/src/preview_tree.rs	get	1	GET /api/v1/nodes/{id}/preview-tree, /preview_up → in_any git merge-base per head × preview
 crates/aibd/src/preview_up.rs	get	2	same two GETs → expand_heads → git rev-parse per head; cargo build only from act preview_up
 crates/aibd/src/provider_fetch/maker.rs	get	1	GET /api/v1/guide and /session-policy → look → codesign --verify per native program, every call (guide p50 9.1 s 11-28)
