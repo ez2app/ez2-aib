@@ -957,6 +957,10 @@ k r40/r40-acct.js "pk(LWHY[c]) || pk(WHY[c])" "LWHY[c] || WHY[c]"
 k r40/r40-acct.js "b.join(w('sep'))" "b.join('、')"
 # CK480 測試機那一行不照語系(r42_acct_dz_dialog_lang)
 k r40/r40-acct.js "w('leaseL', {" "w('leaseLx', {"
+# CK471 停著的 AI 那一列退回透明底(Andy 12-17「要非常明顯」;r42_stop_loud)
+k r40/r40-extra.css "border-radius:12px;background:#c62828;color:#fff;" "border-radius:12px;background:none;color:#fff;"
+# CK472 滑過退成面板色(.wr:hover 蓋掉紅底;r42_stop_loud)
+k r40/r40-extra.css ".wr.r40stop:hover,.wr.r40stop:focus-visible{background:#e53935;color:#fff}" ""
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

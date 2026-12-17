@@ -227,8 +227,11 @@ html[data-frame=r40] .lg[data-avc]:focus-visible{outline:2px solid var(--gold,#e
 /* 「你決定:…」那一則(council_kind review)= 系統的一行小字,不是泡泡(chat-group40 C35) */
 .gz-d.gz-rvl span{font-size:12px;opacity:.75;font-weight:400}
 /* 39ac5 12-16(Andy 急件 A):左欄「停著的 AI · N 位」與再啟動的窗(r40-stop.js) */
-.r40stop{display:flex;align-items:center;gap:10px;margin:6px 0;border:1px dashed var(--red);color:var(--text)}.r40stop small{color:var(--red)}
-.r40stop-n{flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--red);color:#fff;font:700 12px/22px sans-serif;text-align:center}
+/* Andy 12-17「停著的 x 位，要非常明顯」:整條深紅底白字(白字對比 5:1 以上)、數字放大成白底紅字的圓、外圈紅光;滑過不退成面板色 */
+.r40stop{display:flex;align-items:center;gap:12px;margin:8px 0;padding:11px 12px;border:2px solid var(--red);border-radius:12px;background:#c62828;color:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 35%,transparent),0 4px 14px color-mix(in srgb,var(--red) 45%,transparent)}
+.wr.r40stop:hover,.wr.r40stop:focus-visible{background:#e53935;color:#fff}
+.r40stop b{color:#fff;font-size:15px;font-weight:800}.r40stop small{display:block;color:#fff;font-weight:600;opacity:.95}
+.r40stop-n{flex:none;min-width:32px;height:32px;padding:0 8px;border-radius:16px;background:#fff;color:#c62828;font:800 17px/32px sans-serif;text-align:center}
 .rail .r40stop{justify-content:center;padding:8px 0}
 .box.r40stopw{max-width:min(640px,calc(100vw - 32px));text-align:left}.r40stopl{list-style:none;margin:12px 0;padding:0;max-height:min(60vh,520px);overflow:auto}
 .r40stopl li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}.r40stopl li:last-child{border-bottom:0}
