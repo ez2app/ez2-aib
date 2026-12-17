@@ -17,8 +17,8 @@ cargo run -q --locked -p aib-xtask -- knife-control --name KN0 \
   --then --run 'test =3' \
   -- cargo test -p aib-seathook --locked --test knifeguard
 # KN1 bash <knife script> let through
-ku '        if let Some(k) = args.iter().find(|a| is_knife_script(a)) {' \
-        '        if let Some(k) = args.iter().find(|a| is_knife_script(a) && a.is_empty()) { // knife' \
+ku '.find(|a| is_knife_script(a) || is_knife_name(a))' \
+        '.find(|a| (is_knife_script(a) && a.is_empty()) || is_knife_name(a))' \
   knife_runs_outside_the_fleet_are_refused
 # KN2 timeout in front hides the shell
 ku '            "timeout" | "gtimeout" => {' \
@@ -37,16 +37,16 @@ ku '            if about_knives && !what.starts_with("knife-fleet:") {' \
         '            if about_knives && !what.starts_with("knife-fleet:") && what.is_empty() { // knife' \
   knife_runs_outside_the_fleet_are_refused
 # KN6 a knife script run by its path let through
-ku '    if is_knife_script(&prog) {' \
-        '    if is_knife_script(&prog) && prog.is_empty() { // knife' \
+ku '    if is_knife_script(&prog) ||' \
+        '    if (is_knife_script(&prog) && prog.is_empty()) ||' \
   knife_runs_outside_the_fleet_are_refused
 # KN7 (binary) the refusal not given: exit 0
 ki '    if !on || !mentions(cmd) {' \
         '    if on || !mentions(cmd) { // knife' \
   on_refuses_with_the_designed_words_and_logs
 # KP1 reading a knife script (cat / grep / sed -n / head / shasum / diff, ssh … grep) refused
-ku '    if is_knife_script(&prog) {' \
-        '    if is_knife_script(&prog) || args.iter().any(|a| is_knife_script(a)) { // knife' \
+ku '    if is_knife_script(&prog) ||' \
+        '    if is_knife_script(&prog) || args.iter().any(|a| is_knife_script(a)) ||' \
   reading_checking_and_the_fleet_pass
 # KP2 bash -n refused
 ku '        if opts.iter().any(|o| o.as_str() == "-n") {' \
