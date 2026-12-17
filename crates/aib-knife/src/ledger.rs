@@ -79,6 +79,9 @@ pub struct Plan {
     pub pred_s: Option<f64>,
     pub actual_s: Option<f64>,
     pub queue_wait_s: Option<f64>,
+    /// epoch seconds: when its first knife started, when its last ended (from the rows)
+    pub first_start: Option<u64>,
+    pub last_end: Option<u64>,
 }
 
 /// One `reuse` line: a BIT taken from an earlier run; `audit` is `none` until a spot check ran
@@ -90,6 +93,9 @@ pub struct Reuse {
     pub from_run: String,
     pub prev_secs: Option<f64>,
     pub audit: &'static str,
+    /// epoch seconds of the run that reused it (not when the knife first ran: the page counts
+    /// a saving on the day it was made)
+    pub reused_at: Option<u64>,
 }
 
 /// What a line holds, kind by kind. Sealed: only the three kinds here.
@@ -120,7 +126,8 @@ impl Kind for Plan {
     fn fields(&self) -> serde_json::Map<String, serde_json::Value> {
         let v = serde_json::json!({"uid": self.cell, "cell": self.cell, "knives": self.knives,
             "pred_s": secs(self.pred_s), "actual_s": secs(self.actual_s),
-            "queue_wait_s": secs(self.queue_wait_s)});
+            "queue_wait_s": secs(self.queue_wait_s),
+            "first_start": self.first_start, "last_end": self.last_end});
         v.as_object().cloned().unwrap_or_default()
     }
 }
@@ -129,7 +136,8 @@ impl Kind for Reuse {
     const KIND: &'static str = "reuse";
     fn fields(&self) -> serde_json::Map<String, serde_json::Value> {
         let v = serde_json::json!({"uid": self.uid, "knife": self.knife,
-            "from_run": self.from_run, "prev_secs": secs(self.prev_secs), "audit": self.audit});
+            "from_run": self.from_run, "prev_secs": secs(self.prev_secs), "audit": self.audit,
+            "reused_at": self.reused_at});
         v.as_object().cloned().unwrap_or_default()
     }
 }
@@ -209,6 +217,8 @@ mod tests {
             pred_s: Some(10.0),
             actual_s: Some(12.345),
             queue_wait_s: None,
+            first_start: Some(100),
+            last_end: None,
         });
         let rows: Vec<serde_json::Value> = std::fs::read_to_string(&p)
             .unwrap()
@@ -224,5 +234,7 @@ mod tests {
         );
         assert_eq!(rows[1]["actual_s"], 12.35, "reason: secs");
         assert_eq!(rows[1]["v"], 2, "reason: v");
+        assert_eq!(rows[1]["first_start"], 100, "reason: start");
+        assert!(rows[1]["last_end"].is_null(), "reason: end_made_up");
     }
 }

@@ -796,34 +796,32 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
         "merge",
         "fleet",
     );
-    let mut host_secs: Vec<f64> = Vec::new();
+    let mut spans: Vec<Span> = Vec::new();
     for h in hosts_meta.keys() {
         let mine: Vec<&serde_json::Value> = rows
             .iter()
             .filter(|(rh, _)| rh == h)
             .map(|(_, r)| r)
             .collect();
-        let actual: f64 = mine.iter().filter_map(|r| r["total_secs"].as_f64()).sum();
+        let sp = span_of(&mine);
         let pred: f64 = mine
             .iter()
             .filter_map(|r| r["knife"].as_str())
             .filter_map(|k| plan["knives"][k]["secs"].as_f64())
             .sum();
-        host_secs.push(actual);
         pw.write(&aib_knife::ledger::Plan {
             cell: h.clone(),
             knives: mine.len(),
             pred_s: (pred > 0.0).then_some(pred),
-            actual_s: Some(actual),
+            actual_s: Some(sp.secs),
             queue_wait_s: None,
+            first_start: sp.first_start,
+            last_end: sp.last_end,
         });
+        spans.push(sp);
     }
-    let serial: f64 = host_secs.iter().sum();
-    let longest = host_secs.iter().copied().fold(0.0f64, f64::max);
-    text.push_str(&format!(
-        "FLEET knife_secs_sum={serial:.0} longest_host={longest:.0} saved_by_sharing={:.0} (knife seconds; the wall clock of each host is its meta)\n",
-        serial - longest
-    ));
+    text.push_str(&fleet_line(&spans));
+    text.push('\n');
     for h in hosts_meta.keys() {
         let ks: Vec<&str> = rows
             .iter()
@@ -850,6 +848,62 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
     Ok(u8::from(!problems.is_empty() || others > 0))
 }
 
+/// One host's rows in time: the knife seconds, when its first knife started (its end less its
+/// seconds), when its last ended. Rows with no end (NOT-RUN filled in) give no time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub secs: f64,
+    pub first_start: Option<u64>,
+    pub last_end: Option<u64>,
+}
+
+pub fn span_of(rows: &[&serde_json::Value]) -> Span {
+    let secs: f64 = rows.iter().filter_map(|r| r["total_secs"].as_f64()).sum();
+    let mut first: Option<u64> = None;
+    let mut last: Option<u64> = None;
+    for r in rows {
+        let Some(end) = r["finished_at"].as_u64() else {
+            continue;
+        };
+        let s = r["total_secs"].as_f64().unwrap_or(0.0).max(0.0).round();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // s >= 0, rounded
+        let start = end.saturating_sub(s as u64);
+        first = Some(first.map_or(start, |f| f.min(start)));
+        last = Some(last.map_or(end, |l| l.max(end)));
+    }
+    Span {
+        secs,
+        first_start: first,
+        last_end: last,
+    }
+}
+
+/// 9ad07 12-18: saved by sharing = the hosts' seconds added up − (the latest end of all − the
+/// earliest start of all); hosts need not start together. Negative is written negative; a time
+/// not known is said, not 0.
+pub fn fleet_line(spans: &[Span]) -> String {
+    let sum: f64 = spans.iter().map(|s| s.secs).sum();
+    let longest = spans.iter().map(|s| s.secs).fold(0.0f64, f64::max);
+    let start = spans.iter().filter_map(|s| s.first_start).min();
+    let end = spans.iter().filter_map(|s| s.last_end).max();
+    let all_timed = spans
+        .iter()
+        .all(|s| s.first_start.is_some() && s.last_end.is_some());
+    match (start, end) {
+        (Some(a), Some(b)) if all_timed => {
+            let wall = b.saturating_sub(a);
+            #[allow(clippy::cast_precision_loss)] // seconds, far below 2^52
+            let saved = sum - wall as f64;
+            format!(
+                "FLEET knife_secs_sum={sum:.0} wall={wall} (earliest start {a} .. latest end {b}) saved_by_sharing={saved:.0} longest_host={longest:.0}"
+            )
+        }
+        _ => format!(
+            "FLEET knife_secs_sum={sum:.0} wall=沒有紀錄 saved_by_sharing=未驗 longest_host={longest:.0}"
+        ),
+    }
+}
+
 /// The spot check of reused BITs (9ad07 12-18 ① 抽驗): every reused row of `ledger` gets one
 /// ledger v2 `reuse` line; those run again in `spot` say `match` (BIT again) or `mismatch`, the
 /// others `none`. Prints `AUDIT agree=… of … pool=…`.
@@ -867,7 +921,12 @@ fn cmd_audit(args: &[String]) -> Result<u8, String> {
             ))
         })
         .collect();
-    let (lines, agree, checked) = audit_lines(&rows, &again);
+    // the run that reused them: its meta's start (the page counts a saving on that day)
+    let reused_at = std::fs::read_to_string(format!("{ledger}.meta.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|m| m["started"].as_u64());
+    let (lines, agree, checked) = audit_lines(&rows, &again, reused_at);
     let host = rows
         .first()
         .and_then(|r| r["knife_uid"].as_str())
@@ -896,6 +955,7 @@ fn cmd_audit(args: &[String]) -> Result<u8, String> {
 pub fn audit_lines(
     rows: &[serde_json::Value],
     again: &BTreeMap<String, String>,
+    reused_at: Option<u64>,
 ) -> (Vec<aib_knife::ledger::Reuse>, usize, usize) {
     let mut out = Vec::new();
     let (mut agree, mut checked) = (0, 0);
@@ -919,6 +979,7 @@ pub fn audit_lines(
             from_run: "ledger".into(),
             prev_secs: r["total_secs"].as_f64(),
             audit,
+            reused_at,
         });
     }
     (out, agree, checked)
@@ -1085,6 +1146,36 @@ mod tests {
     }
 
     /// ① spot check: a knife run again BIT is `match`, anything else `mismatch`, not checked `none`.
+    /// 9ad07 12-18: saved = sum − (latest end − earliest start); hosts that do not start
+    /// together save less, and a negative saving stays negative.
+    #[test]
+    fn sharing_is_measured_from_the_earliest_start_to_the_latest_end() {
+        let r = |end: u64, s: f64| serde_json::json!({"finished_at": end, "total_secs": s});
+        let a = [r(1100, 100.0), r(1200, 100.0)];
+        let b = [r(1300, 100.0)];
+        let sa = span_of(&a.iter().collect::<Vec<_>>());
+        let sb = span_of(&b.iter().collect::<Vec<_>>());
+        assert_eq!((sa.first_start, sa.last_end), (Some(1000), Some(1200)));
+        let l = fleet_line(&[sa.clone(), sb]);
+        assert!(
+            l.contains("wall=300 ") && l.contains("saved_by_sharing=0 "),
+            "{l}"
+        );
+        let late = [r(2000, 100.0)];
+        let sl = span_of(&late.iter().collect::<Vec<_>>());
+        let l = fleet_line(&[sa, sl]);
+        assert!(
+            l.contains("saved_by_sharing=-700 "),
+            "reason: negative_hidden {l}"
+        );
+        let nr = serde_json::json!({"status": "NOT-RUN", "total_secs": 0});
+        let none = span_of(&[&nr]);
+        assert!(
+            fleet_line(&[none]).contains("wall=沒有紀錄"),
+            "reason: unknown_as_0"
+        );
+    }
+
     #[test]
     fn the_spot_check_marks_each_reused_row() {
         let rows = [
@@ -1097,7 +1188,11 @@ mod tests {
             .iter()
             .map(|(k, s)| ((*k).to_owned(), (*s).to_owned()))
             .collect();
-        let (lines, agree, checked) = audit_lines(&rows, &again);
+        let (lines, agree, checked) = audit_lines(&rows, &again, Some(500));
+        assert!(
+            lines.iter().all(|l| l.reused_at == Some(500)),
+            "reason: reused_at"
+        );
         assert_eq!(lines.len(), 3, "reason: only_reused");
         assert_eq!((agree, checked), (1, 2), "reason: counts");
         let words: Vec<&str> = lines.iter().map(|l| l.audit).collect();
