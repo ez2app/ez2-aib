@@ -583,6 +583,7 @@
       const [L, ok] = segRun(r.output);
       o = S.out[id] = { seg: true, items: L, next: segNum(r.next), prev: segNum(r.prev), more: r.more_before === true, gap: !ok };
       segLoadList(id);
+      { const sd = o && S.mode && S.mode !== 'shared' && S.mode !== 'node' && S.mode !== 'cat' && lastSession(S.mode); if (sd && String(sd.id || sd.session_id) === id) oldMore(S.mode).then((n) => { if (n) renderSoft(); }, () => {}); } // 開頁先帶上一段
       return segGrew(L.length);
     }
     if (o.reload) { delete S.out[id]; return loadOutSeg(id); }
@@ -638,6 +639,58 @@
       return old.length;
     } finally { o.loadingBefore = false; }
   }
+  // 上一段(以前的)session(9ad07 急件 Andy「對話記錄全部消失」):GET seats/{id}/sessions(aibd 存的，換版前的也在)照 started_at 新到舊;
+  //   開頁先帶上一段(加上這一段 = 最近 2 段);往上捲到頂(這一段讀完了)⇒ 再接更早一段;一段只讀最後 SEG_N 行，那段還有更早的往上捲再讀
+  //   分隔線:上一段是換版停的(shutdown / aibd_restart)⇒「HH:MM 換版接回」;有 account.relay 事件說這一段是換帳號開的 ⇒「HH:MM 換帳號到 X」;其他「HH:MM 開了新的一段」
+  //   沒有分段路由(舊 aibd)⇒ 不讀(不猜)
+  S.outOld = S.outOld || {};
+  const OLD_SWAP = ['shutdown', 'aibd_restart'];
+  const hmOf = (t) => { const d = new Date(t); return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function oldSep(prev, next, relay) {
+    const at = hmOf(next && next.started_at), r = relay && next && relay[next.id || next.session_id];
+    if (r) return (at ? at + ' ' : '') + '換帳號到 ' + (r || '另一個帳號');
+    if (prev && OLD_SWAP.includes(prev.ended_by)) return (at ? at + ' ' : '') + '換版接回';
+    return (at ? at + ' ' : '') + '開了新的一段';
+  }
+  async function oldRelay() {
+    const M = {}; let r = null;
+    try { r = await evFirst('account.relay'); } catch (e) { r = null; }
+    for (const e of (r && r.events) || []) { const p = e && e.payload; if (e.type === 'account.relay' && p && p.session_id) M[p.session_id] = String(p.to_label || '').slice(0, 40) || '另一個帳號'; }
+    return M;
+  }
+  async function oldMore(seatId) {
+    if (!segOn()) return 0;
+    const se = lastSession(seatId), cur = se ? String(se.id || se.session_id || '') : ''; if (!cur) return 0;
+    let P = S.outOld[seatId]; if (!P || P.cur !== cur) P = S.outOld[seatId] = { cur, list: [], ss: null, relay: null, done: false, busy: false };
+    if (P.busy) return 0;
+    P.busy = true;
+    try {
+      const g0 = P.list[0];
+      if (g0 && g0.o.more && g0.o.prev != null) { // 最早接上的那一段還有更早的行
+        const r = await get(segBase(g0.sid) + '?before=' + g0.o.prev + '&limit=' + SEG_N + outMb());
+        const [L] = segRun(r.output), old = segUp(L, null, g0.o.prev);
+        g0.o.items.unshift(...old); const pv = segNum(r.prev); if (pv != null && old.length) g0.o.prev = pv; g0.o.more = r.more_before === true && old.length > 0;
+        return old.length;
+      }
+      if (P.done) return 0;
+      if (!P.ss) {
+        const r = await get('/api/v1/seats/' + encodeURIComponent(seatId) + '/sessions');
+        P.ss = (Array.isArray(r && r.sessions) ? r.sessions : []).filter((x) => x && (x.id || x.session_id)).sort((a, b) => String(b.started_at || '').localeCompare(String(a.started_at || '')));
+        P.relay = await oldRelay();
+      }
+      const ids = P.ss.map((x) => String(x.id || x.session_id)), i0 = ids.indexOf(cur), at = (i0 < 0 ? 0 : i0 + 1) + P.list.length;
+      const want = P.ss[at], newer = at > 0 ? P.ss[at - 1] : se;
+      if (!want) { P.done = true; return 0; }
+      const wid = String(want.id || want.session_id);
+      const r = await get(segBase(wid) + '?limit=' + SEG_N + outMb());
+      const [L] = segRun(r.output);
+      P.list.unshift({ sid: wid, at: String((newer && newer.started_at) || want.ended_at || ''), sep: oldSep(want, newer, P.relay), o: { seg: true, items: L, prev: segNum(r.prev), more: r.more_before === true } });
+      if (at + 1 >= P.ss.length) P.done = true;
+      return L.length || 1;
+    } catch (e) { P.done = true; return 0; } finally { P.busy = false; }
+  }
+  // 還有沒有更早的可以接(上一段還沒讀、或接上的那段還有更早的行)
+  const oldCan = (seatId) => { if (!segOn()) return false; const P = S.outOld[seatId], se = lastSession(seatId), cur = se ? String(se.id || se.session_id || '') : ''; if (!P || P.cur !== cur) return !!cur; return !!((P.list[0] && P.list[0].o.more) || !P.done); };
   // 段列表:cut / changed 要說;磁碟快滿(paused)要警告。讀不到(舊 aibd、權限)就不說
   S.segInfo = S.segInfo || {};
   function segLoadList(id) {
@@ -6354,10 +6407,18 @@
     if (it._j === undefined) { let j = null; try { j = JSON.parse(p.line); } catch (e) { j = null; } it._j = j; }
     return it._j;
   }
+  // 9ad07 急件(Andy 12-17 19:3x「對話記錄全部消失」):對話框只畫這一段 session,換版 / 換帳號接力都開新的一段,畫面就像清空。
+  //   資料沒掉 ⇒ 上一段(以前的)接在前面畫，段與段之間一條分隔「── 19:24 換版接回 ──」(oldMore 讀;OLD_* 在下面)
   function outItems(seatId) {
-    const se = lastSession(seatId);
-    const o = se && S.out[se.id || se.session_id];
-    const sid = se ? String(se.id || se.session_id || '') : ''; // fc7f9 12-07(Andy「複製、加入最愛不見了」):席的輸出每段文字也有複製與 ☆,key = o:<session>:<事件序號>[:第幾段]
+    const se = lastSession(seatId), sid = se ? String(se.id || se.session_id || '') : '', o = se && S.out[sid];
+    const cur = o ? outItemsOf(seatId, o, sid) : [];
+    const P = S.outOld && S.outOld[seatId];
+    if (!o || !P || P.cur !== sid || !P.list.length) return cur;
+    const rows = [];
+    for (const g of P.list) { rows.push(...outItemsOf(seatId, g.o, g.sid)); rows.push({ t: g.at, h: `<div class="ev oldsep" role="separator" data-k="sep:${esc(g.sid)}">── ${esc(g.sep)} ──</div>` }); }
+    return rows.concat(cur);
+  }
+  function outItemsOf(seatId, o, sid) { // fc7f9 12-07(Andy「複製、加入最愛不見了」):席的輸出每段文字也有複製與 ☆,key = o:<session>:<事件序號>[:第幾段]
     const rows = [];
     if (!o) return rows;
     let errAt = []; // 這一回合到目前為止的 stderr 列(rows 的索引)
@@ -6650,7 +6711,7 @@
     st.hold = false;
     st.pin = from;
     const out = (L) => L.map((h) => (typeof h === 'function' ? h() : h)).join(''); // seatFold 給的卡是函式:只產生畫得出來的那幾列
-    if (!from) { const so = segOf(key); return (so && so.more ? `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">${so.loadingBefore ? '讀取中…' : '讀更早的 ' + SEG_N + ' 行'}</button>` : '') + out(hs); } // 分段:頁面上的都畫了,aibd 那邊還有更早的
+    if (!from) { const so = segOf(key); return (so && so.more ? `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">${so.loadingBefore ? '讀取中…' : '讀更早的 ' + SEG_N + ' 行'}</button>` : so && key.indexOf('seat:') === 0 && oldCan(key.slice(5)) ? `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">${S.outOld[key.slice(5)] && S.outOld[key.slice(5)].busy ? '讀取中…' : '讀上一段對話'}</button>` : '') + out(hs); } // 分段:頁面上的都畫了,aibd 那邊還有更早的
     return `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">看更早的 ${Math.min(TL_CAP, from)} 列(前面還有 ${from} 列)</button>` + out(hs.slice(from));
   }
   // 對話區跟不跟新輸出捲(Andy 12-07「往上拉時會一直被拉下來」;5b560):只看使用者有沒有往上捲。
@@ -6765,9 +6826,18 @@
     render();
     const t2 = document.getElementById('tl'); if (t2) t2.scrollTop = t2.scrollHeight - h0 + y0;
   }
+  // 這一段讀完了，往上再接上一段(換版 / 換帳號之前的;9ad07 急件)
+  async function tlMoreOld(key) {
+    const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
+    const st = S.tlWin && S.tlWin[key]; render();
+    await oldMore(key.slice(5));
+    if (st) { st.pin = 0; st.hold = true; }
+    render();
+    const t2 = document.getElementById('tl'); if (t2) t2.scrollTop = t2.scrollHeight - h0 + y0;
+  }
   function tlMore(key) {
     const st = S.tlWin && S.tlWin[key]; if (!st) return;
-    if (!st.pin) { const so = segOf(key); if (so && so.more) return tlMoreSeg(key); }
+    if (!st.pin) { const so = segOf(key); if (so && so.more) return tlMoreSeg(key); if (so && oldCan(key.slice(5))) return tlMoreOld(key); }
     const t = document.getElementById('tl'), h0 = t ? t.scrollHeight : 0, y0 = t ? t.scrollTop : 0;
     if (st.pin != null) { st.pin = Math.max(0, st.pin - TL_CAP); st.hold = true; } // 開頭往前移 TL_CAP 列;這一次重畫不管貼不貼底都照它
     render();

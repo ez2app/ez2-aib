@@ -6821,7 +6821,7 @@ lateChecks.push((async () => {
 // 5b560 12-08(Andy 附圖 md_f6cbbd977050d0e0):工具讀圖的 tool_result 超過一行上限被截斷 ⇒ 收成一行灰字、工具列寫「結果太大」;一般短行照舊
 {
   const h0 = ws.indexOf('  const BIG_PEEK = '), h1 = ws.indexOf('  function wkHtml(c, res) {'), w1 = ws.indexOf('\n  }\n', h1) + 4;
-  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
+  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItemsOf(seatId, o, sid) {', a)) + 4;
   const t0 = ws.indexOf('  function workTools(id, from, to) {'), t1 = ws.indexOf('\n  }\n', t0) + 4;
   const L = (line, extra) => ({ type: 'session.output', occurred_at: '2026-12-08T15:00:0' + (L.n = (L.n || 0) + 1) + 'Z', sequence: L.n, payload: Object.assign({ line, stream: 'stdout' }, extra || {}) });
   const big = '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_01AbC","type":"tool_result","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"' + 'iVBORw0KGgo'.repeat(24000);
@@ -6848,7 +6848,7 @@ lateChecks.push((async () => {
 
 // ebab8 11-29 06:06(n=61 Antigravity 429):result 行帶 why = provider_quota ⇒ 白話 + 官方頁鈕、這一回合的 stderr 收進細節;沒有 why / 表外字詞照舊
 {
-  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
+  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItemsOf(seatId, o, sid) {', a)) + 4;
   const L = (line, stream) => ({ type: 'session.output', occurred_at: '2026-11-29T06:05:0' + (L.n = (L.n || 0) + 1) + 'Z', payload: { line, stream: stream || 'stdout' } });
   const mk = (why) => { L.n = 0; const box = { S: { out: { s1: { items: [L('{"type":"system","subtype":"init"}'), L('error: Individual quota reached <b>', 'stderr'), L('AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED"}', 'stderr'), L(JSON.stringify(Object.assign({ type: 'result', is_error: true }, why ? { why } : {})))] } } },
       lastSession: () => ({ id: 's1' }), esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), hhmm: () => '06:05', fullT: () => '06:05', tfs: () => '06:05', wkHtml: () => '', resText: () => '', seatById: () => ({ provider: 'agy' }), pvKey: (k) => k,
@@ -8399,7 +8399,7 @@ const shortcutChecks = (async () => {
   vm.createContext(sb);
   vm.runInContext(`const esc = (x) => String(x); const mdHtml = esc; const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => ''; const youBadge = () => '<y>';
     const copyBtn = (k, t) => { calls.push(['copy', k, t]); return '<cp>'; }; const favBtn = (k, t, from, at, ref) => { calls.push(['fav', k, t, from, ref && ref.seat_id]); return '<fv>'; };
-    ${fnSrc('lineJ')}${fnSrc('tuHtml')}${fnSrc('outCard')}${fnSrc('outItems')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
+    ${fnSrc('lineJ')}${fnSrc('tuHtml')}${fnSrc('outCard')}${fnSrc('outItems')}${fnSrc('outItemsOf')}${fnSrc('saidRows')} this.outItems = outItems; this.saidRows = saidRows;`, sb);
   sb.S.out.s1 = { items: [
     { type: 'session.output', sequence: 7, occurred_at: 'a', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '第一段\n全文' }, { type: 'tool_use', id: 'x' }, { type: 'text', text: '第二段' }] } }) } },
     { type: 'session.output', sequence: 8, occurred_at: 'b', payload: { line: JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '   ' }] } }) } },
@@ -11336,7 +11336,7 @@ const shortcutChecks = (async () => {
 // 5b560 q_7d4c4f073b44b769(Andy 12-07 同意):席的對話窗收合——它說的每一段是一張卡,最新一段展開、舊的收;席在跑時全收,只留「在跑」那一列;
 // 「最新」在全部列上判(只畫 200 列之前);點開的舊段留著開,新一段進來前一段收回
 {
-  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItems(seatId) {', a)) + 4;
+  const a = ws.indexOf('  const TURN_WHY = '), b = ws.indexOf('\n  }\n', ws.indexOf('  function outItemsOf(seatId, o, sid) {', a)) + 4;
   const c0 = ws.indexOf('  function tuHtml(u) {'), c1 = ws.indexOf('  // 共同對話裡寄給這一席的(@ 它)', c0);
   const t0 = ws.indexOf('  const TL_CAP = 200;'), t1 = ws.indexOf('  function tlMore(key) {', t0);
   ok(c0 > 0 && c1 > c0 && t0 > 0 && t1 > t0, 'reason: sf_missing');
@@ -12803,7 +12803,7 @@ ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.
     ok(h.includes('讀不到:&lt;zz&gt;') && !h.includes('<zz>'), 'reason: seg_err_not_escaped ' + h);
   })());
   // 接線:loadOut 有分段就走 loadOutSeg;席窗上方有段狀態;捲到頂讀更早;事件來了段列表重讀;點檔才拿
-  ok(ws.includes('    if (await segKnown()) return loadOutSeg(id);') && ws.includes("      ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}") && ws.includes("if (!st.pin) { const so = segOf(key); if (so && so.more) return tlMoreSeg(key); }") && ws.includes('"session\\.output_(segment|paused|resumed)"') && ws.includes("{ const b = x.closest('[data-outfile]'); if (b) return outFileOpen("), 'reason: seg_not_wired');
+  ok(ws.includes('    if (await segKnown()) return loadOutSeg(id);') && ws.includes("      ${se ? segBar(se.id || se.session_id) : ''}${swOldHtml()}${seatInbox(s)}") && ws.includes("if (!st.pin) { const so = segOf(key); if (so && so.more) return tlMoreSeg(key); if (so && oldCan(key.slice(5))) return tlMoreOld(key); }") && ws.includes('"session\\.output_(segment|paused|resumed)"') && ws.includes("{ const b = x.closest('[data-outfile]'); if (b) return outFileOpen("), 'reason: seg_not_wired');
 }
 let lgChecks = Promise.resolve();
 // 免密登入卡(SPEC-site-login-card-39ac5-1211-r7 第五節):連結只在閉包、核 origin、120 秒丟、同步開、預設上次用的、舊 aibd 灰鈕、最近 10 次收合、錯字不印碼
@@ -16838,7 +16838,7 @@ lateChecks.push((async () => {
   const sb = { S: { said: {}, out: {} } };
   vm.createContext(sb);
   vm.runInContext(`const esc = (x) => String(x).replace(/"/g, '&quot;'); const mdHtml = esc; const lastSession = () => ({ id: 's1' }); const tfs = () => 'T'; const fullT = () => 'F'; const wkHtml = () => '<wk>'; const resText = () => ''; const copyBtn = () => '<cp>'; const favBtn = () => '<fv>';
-    ${fnSrc('lineJ')}${fnSrc('tuHtml')}${fnSrc('outCard')}${fnSrc('outItems')} this.outItems = outItems; this.tuHtml = tuHtml;`, sb);
+    ${fnSrc('lineJ')}${fnSrc('tuHtml')}${fnSrc('outCard')}${fnSrc('outItems')}${fnSrc('outItemsOf')} this.outItems = outItems; this.tuHtml = tuHtml;`, sb);
   const L = (o, seq, extra) => Object.assign({ type: 'session.output', sequence: seq, occurred_at: 't' + seq, payload: { line: JSON.stringify(o) } }, extra || {});
   const key = { input: 10000, output: 2000, cache_read: 300, cache_write: 0, account: { label: '公司', method: 'api_key', key_last4: 'ABCDWXYZ' }, cost_usd: 0.1234, cost_said: '本機估算' };
   const oa = { input: 500, output: 400, cache_read: 0, cache_write: 99, account: { label: 'Max 2', method: 'oauth' } };
@@ -17545,5 +17545,42 @@ lateChecks.push((async () => {
   ok(n1 === 0 && a.acts.length === 1 && a.acts[0][0] === 'seat_archive' && a.acts[0][1] === 'seat_aaaaa1' && /^封存 甲\(aaaaa\)$/.test(a.acts[0][2]) && sp.includes('data-r40arch="${esc(s.id)}"'), 'reason: r44_stopped_archive_two_clicks ' + JSON.stringify(a.acts));
   // 共同對話那列:收合時只剩一行、仍能點進去(data-room)
   ok(shj.includes('${window.r40stop&&window.r40stop.shFold&&window.r40stop.shFold()?`<div class="r40slim"><button class="wr air shr') && shj.includes('data-r40shfold aria-expanded="true" title="收合共同對話">▾</button></div>`}') && (shj.match(/data-room="" title="大家一起的對話"/g) || []).length === 2, 'reason: r44_leftcol_shared_hooked');
+})());
+// 對話框接上一段 session(b58db 12-17 r44,9ad07 急件 Andy「對話記錄全部消失」):換版 / 換帳號開了新的一段，上一段接在前面畫 + 分隔線
+lateChecks.push((async () => {
+  const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
+  const a0 = W.indexOf('  S.outOld = S.outOld || {};'), a1 = W.indexOf('  // 段列表:cut / changed 要說');
+  const mk = (on, relayEv) => {
+    const reqs = [], S = { mode: 'seat_x' };
+    const SS = [{ id: 's3', seat_id: 'seat_x', started_at: '2026-12-17T11:24:00Z', ended_by: null }, { id: 's1', seat_id: 'seat_x', started_at: '2026-12-17T01:00:00Z', ended_at: '2026-12-17T03:09:00Z', ended_by: 'api' }, { id: 's2', seat_id: 'seat_x', started_at: '2026-12-17T03:09:05Z', ended_at: '2026-12-17T11:23:50Z', ended_by: 'shutdown' }];
+    const get = async (u) => { reqs.push(u); if (u.endsWith('/seats/seat_x/sessions')) return { sessions: SS }; const m = /sessions\/(s\d)\/output\?limit=500$/.exec(u); if (m) return { output: [{ n: 1, type: 'session.output', payload: { line: m[1] } }, { n: 2, type: 'session.output', payload: { line: m[1] + 'b' } }], prev: 1, more_before: false }; throw new Error('unexpected ' + u); };
+    const f = new Function('S', 'get', 'segOn', 'lastSession', 'segBase', 'segRun', 'segUp', 'segNum', 'outMb', 'evFirst', 'SEG_N', W.slice(a0, a1) + '\nreturn { oldMore, oldSep, oldCan, hmOf };');
+    const segRun = (L) => [L || [], true], segNum = (v) => (Number.isInteger(v) ? v : null);
+    const X = f(S, get, () => on, () => SS[0], (id) => '/api/v1/sessions/' + id + '/output', segRun, (L) => L, segNum, () => '', async () => ({ events: relayEv || [] }), 500);
+    return { X, S, reqs };
+  };
+  const relay = [{ type: 'account.relay', payload: { session_id: 's2', to_label: 'Ez2APP' } }];
+  const a = mk(true, relay); const n1 = await a.X.oldMore('seat_x'); const L1 = a.S.outOld.seat_x.list.map((g) => [g.sid, g.sep.replace(/^\d\d:\d\d /, '')]);
+  const n2 = await a.X.oldMore('seat_x'); const L2 = a.S.outOld.seat_x.list.map((g) => [g.sid, g.sep.replace(/^\d\d:\d\d /, '')]); const n3 = await a.X.oldMore('seat_x');
+  ok(n1 > 0 && JSON.stringify(L1) === '[["s2","換版接回"]]' && n2 > 0 && JSON.stringify(L2) === '[["s1","換帳號到 Ez2APP"],["s2","換版接回"]]' && n3 === 0 && a.S.outOld.seat_x.done === true && !a.X.oldCan('seat_x')
+    && a.reqs.filter((u) => u.endsWith('/seats/seat_x/sessions')).length === 1 && a.reqs.includes('/api/v1/sessions/s2/output?limit=500') && a.reqs.includes('/api/v1/sessions/s1/output?limit=500') && a.S.outOld.seat_x.list[1].at === '2026-12-17T11:24:00Z',
+    'reason: r44_old_sessions_chain ' + JSON.stringify([n1, L1, n2, L2, n3, a.reqs]));
+  // 反方向：舊 aibd(沒有分段路由)不讀、不猜;沒有 relay 事件、上一段不是換版停的 ⇒「開了新的一段」
+  const b = mk(false); const nb = await b.X.oldMore('seat_x');
+  ok(nb === 0 && b.reqs.length === 0 && !b.X.oldCan('seat_x') && b.X.oldSep({ ended_by: 'api' }, { started_at: 'x' }, {}) === '開了新的一段' && b.X.oldSep({ ended_by: 'aibd_restart' }, { id: 'q', started_at: 'x' }, {}) === '換版接回', 'reason: r44_old_sessions_old_aibd ' + JSON.stringify(b.reqs));
+  // 畫:上一段的列 + 分隔線 + 這一段;換了一段(P.cur 對不上)只畫這一段
+  const o0 = W.indexOf('  function outItems(seatId) {'), o1 = W.indexOf('  function outItemsOf(seatId, o, sid) {');
+  const esc = (x) => String(x).replace(/[<>&"]/g, '');
+  const draw = (cur) => new Function('S', 'lastSession', 'outItemsOf', 'esc', W.slice(o0, o1) + '\nreturn outItems;')({ out: { s3: { items: [] } }, outOld: { seat_x: { cur, list: [{ sid: 's2', at: 'T2', sep: '19:24 換版接回', o: { items: [] } }] } } }, () => ({ id: 's3' }), (id, o, sid) => [{ t: sid, h: 'row:' + sid }], esc)('seat_x');
+  const d1 = draw('s3'), d2 = draw('s9');
+  ok(JSON.stringify(d1.map((r) => r.h)) === JSON.stringify(['row:s2', '<div class="ev oldsep" role="separator" data-k="sep:s2">── 19:24 換版接回 ──</div>', 'row:s3']) && d1[1].t === 'T2' && JSON.stringify(d2.map((r) => r.h)) === '["row:s3"]', 'reason: r44_old_sessions_drawn ' + JSON.stringify([d1, d2]));
+  // 接線：開頁先帶上一段;這一段讀完了「讀上一段對話」鈕、捲到頂接上一段
+  ok(W.includes("if (sd && String(sd.id || sd.session_id) === id) oldMore(S.mode).then((n) => { if (n) renderSoft(); }, () => {}); } // 開頁先帶上一段")
+    && W.includes("if (so && oldCan(key.slice(5))) return tlMoreOld(key); }") && W.includes("'讀上一段對話'}</button>` : '') + out(hs); }") && /\n\.ev\.oldsep\{/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8')), 'reason: r44_old_sessions_hooked');
+  // 四語
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
+  const g = [tr('en', '── 19:24 換版接回 ──'), tr('ja', '── 11:09 換帳號到 Ez2APP ──'), tr('ko', '읽' ) && tr('ko', '讀上一段對話'), tr('en', '── 08:00 開了新的一段 ──')];
+  ok(g.join('|') === '── 19:24 Back after an update ──|── 11:09 アカウントを Ez2APP に切り替え ──|이전 대화 불러오기|── 08:00 A new part began ──', 'reason: r44_old_sessions_lang ' + JSON.stringify(g));
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
