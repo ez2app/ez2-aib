@@ -3128,6 +3128,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "media must be 1 to 4 picture ids or {file, name}",
         );
     };
+    // DESIGN-sent-count-autofav r1 (afb95 L3): one idem_key is counted once in the sent history
+    let idem_key = match body.get("idem_key") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(k)) if idem_key_ok(k) => Some(k.clone()),
+        Some(_) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "idem_key must be 1 to 128 printable ASCII characters",
+            )
+        }
+    };
     // what the person typed, before any attachment lines: the sent history keeps only this
     let typed = text;
     let with_pictures;
@@ -3251,10 +3263,21 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         }),
     };
     // the built-in page's send goes in its sent history (IFACE row 14: aibd keeps it, the page
-    // adds none); a user folder page's or a carried pairing's does not
-    if !page.carried && !held_as_user_page(&page).await {
-        let (dir, t) = (st.contacts.folder().to_path_buf(), typed.to_owned());
-        let _ = tokio::task::spawn_blocking(move || crate::chat_keep::history_add(&dir, &t)).await;
+    // adds none); a user folder page's or a carried pairing's does not. Counted only once it
+    // reached the seat (DESIGN-sent-count-autofav r1 §2-3): a late one (202) is not counted.
+    let mut history = None;
+    if !page.carried && !held_as_user_page(&page).await && !late {
+        let (dir, t, to) = (
+            st.contacts.folder().to_path_buf(),
+            typed.to_owned(),
+            seat_id.to_owned(),
+        );
+        history = tokio::task::spawn_blocking(move || {
+            crate::chat_keep::history_add(&dir, &t, &to, idem_key.as_deref())
+        })
+        .await
+        .ok()
+        .flatten();
     }
     let store = st.store.clone();
     // written already: a journal that fails is said, the text is not resent (§6)
@@ -3274,9 +3297,17 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             "session_id": session_id,
             "journaled": journaled,
             "delivery": if late { "pending" } else { "written" },
+            // null: not counted (a late one, a secret, a retry, not the built-in page)
+            "history": history.map(|h| json!({"n": h.n, "count": h.count,
+                "auto_fav_added": h.auto_fav_added})),
         })),
     )
         .into_response()
+}
+
+/// An idem_key as the page makes them: 1–128 printable ASCII characters, no space.
+fn idem_key_ok(k: &str) -> bool {
+    (1..=128).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// N-workspace (519d0 09:2x 「對話框優先」step 4: the seat window's stop button): the act kind

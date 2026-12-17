@@ -14,11 +14,11 @@ ci() { python3 -I scripts/knife.py crates/aibd/src/seat_input.rs "$1" "$2" --exp
 # CK1 kept only in memory: the file is written somewhere a restart does not read
 ck '    crate::platform::write_private_file(&path(dir), &bytes)' '    crate::platform::write_private_file(&path(dir).with_extension("gone"), &bytes)' what_is_kept_is_read_back_from_the_file_after_a_restart
 # CK2 the built-in page's send is not kept (what the page fell back to its memory for)
-ci '    if !page.carried && !held_as_user_page(&page).await {' '    if !page.carried && !held_as_user_page(&page).await && false {' sent_history_and_favourites_are_there_after_aibd_starts_again
+ci '    if !page.carried && !held_as_user_page(&page).await && !late {' '    if !page.carried && !held_as_user_page(&page).await && !late && false {' sent_history_and_favourites_are_there_after_aibd_starts_again
 # CK3 a user folder page reads and changes the favourites
 ci '            if keep_from_user_page {' '            if keep_from_user_page && false {' sent_history_and_favourites_are_there_after_aibd_starts_again
 # CK4 a user folder page's send is kept as the person's
-ci '    if !page.carried && !held_as_user_page(&page).await {' '    if !page.carried || held_as_user_page(&page).await {' sent_history_and_favourites_are_there_after_aibd_starts_again
+ci '    if !page.carried && !held_as_user_page(&page).await && !late {' '    if !page.carried || held_as_user_page(&page).await && !late {' sent_history_and_favourites_are_there_after_aibd_starts_again
 # CK5 the token rule matches nothing
 ck '    .is_none_or(|re| re.is_match(t))' '    .is_none_or(|re| re.is_match(t) && t.is_empty())' text_that_looks_like_a_token_is_never_written
 # CK6 a sent token is kept in the history
@@ -28,7 +28,7 @@ ck '    if secretish(text) {' '    if secretish(text) && text.is_empty() {' text
 # CK8 a token is kept as a tag
 ck '    if secretish(&t) {' '    if secretish(&t) && t.is_empty() {' text_that_looks_like_a_token_is_never_written
 # CK9 more than 100 sent texts kept
-ck '    d.history.truncate(HISTORY_MAX);' '    d.history.truncate(HISTORY_MAX + 1);' the_acts_keep_their_limits_and_shapes
+ck '    while d.history.len() > HISTORY_MAX {' '    while d.history.len() > HISTORY_MAX + 1 {' the_acts_keep_their_limits_and_shapes
 # CK10 more than 50 favourites given at once
 ck '        None | Some(Value::Bool(false)) => FAV_LIST_MAX,' '        None | Some(Value::Bool(false)) => FAV_LIST_MAX + 1,' the_acts_keep_their_limits_and_shapes
 # CK17 all: true gives only 50 (the page loses the 51st on)
@@ -54,5 +54,5 @@ python3 -I scripts/knife.py crates/aibd/src/seats.rs '    crate::chat_keep::FILE
   --expect-fail seats::tests::a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder \
   -- cargo test -p aibd --locked --lib seats::tests::a_work_seat_is_read_denied_all_but_the_way_to_its_own_folder
 # CK21 a carried pairing's send is kept as the person's (9ad07 REVIEW-pr976-f8946ab41e N1)
-ci '    if !page.carried && !held_as_user_page(&page).await {' '    if !(page.carried && false) && !held_as_user_page(&page).await {' sent_history_and_favourites_are_there_after_aibd_starts_again
+ci '    if !page.carried && !held_as_user_page(&page).await && !late {' '    if !(page.carried && false) && !held_as_user_page(&page).await && !late {' sent_history_and_favourites_are_there_after_aibd_starts_again
 echo "knives-chat-keep: 全咬"

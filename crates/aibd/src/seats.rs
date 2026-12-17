@@ -897,7 +897,7 @@ pub fn deny_trusted_in_work_settings(argv: &mut [String], data_dir: &str) -> boo
 
 /// What a work seat's sandbox is read-denied under aibd's data folder whether or not it is
 /// there yet (the listing below covers what is there when the seat starts).
-pub const WORK_DENY_NAMES: [&str; 23] = [
+pub const WORK_DENY_NAMES: &[&str] = &[
     "trusted",
     // 管理網站 seats' site lists (site_seat::DIR; 3e53b 12-02 00:49)
     "sitedev",
@@ -919,6 +919,10 @@ pub const WORK_DENY_NAMES: [&str; 23] = [
     // the person's sent history and favourites (#976, 9ad07 REVIEW-pr976-f8946ab41e L1): a work
     // seat opened before the file was first written would read it once it is there
     crate::chat_keep::FILE,
+    // its HMAC key (a work seat with it could try sentences against the hashed counts) and the
+    // backups of the file before a merge (DESIGN-sent-count-autofav r1; afb95 L1, L2)
+    crate::chat_keep::KEY_FILE,
+    crate::chat_keep::BACKUP_DIR,
     // what tells the same command again (afb95 2.1.5 r3 L5)
     crate::work_audit::key::FILE,
     // AI Dev Flow's file and its sidecars (afb95 REVIEW-dev-flow-resume-e280cb0c9 L1): made at the
@@ -5496,6 +5500,8 @@ mod tests {
             "person.id",
             "messages.sqlite",
             "chat-keep.json",
+            "chat-keep.key",
+            "chat-keep-backup",
             "runs-key",
             "output.noindex",
         ] {

@@ -50,6 +50,20 @@ pub const CATS_MAX: usize = 50;
 pub const ABBR_MAX: usize = 8;
 /// Favourites pinned to the command bar at most; one more is refused (`pin_full`).
 pub const PIN_MAX: usize = 24;
+/// DESIGN-sent-count-autofav r1: the shape the history is merged into once.
+pub const SHAPE: u32 = 2;
+/// Counts kept of sentences pushed out of the history (§2-8).
+pub const COUNTS_MAX: usize = 1000;
+/// idem_keys remembered as counted.
+pub const IDEM_MAX: usize = 200;
+/// A sentence is made a favourite on its own when sent more than this many times (§2-4).
+pub const AUTO_FAV_AFTER: u64 = 5;
+/// The category an automatic favourite goes in.
+pub const AUTO_TAG: &str = "常用";
+/// The key's file, beside the chat-keep file (32 random bytes, owner only).
+pub const KEY_FILE: &str = "chat-keep.key";
+/// The folder the older file is copied to before it is merged (owner-only copies).
+pub const BACKUP_DIR: &str = "chat-keep-backup";
 
 /// Why an act was refused: status, code, message (the message never quotes the text).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +89,30 @@ struct Doc {
     /// The 「/」 menu's 最近使用, newest first ([`SLASH_RECENT_SET`]).
     #[serde(default)]
     slash_recent: Vec<String>,
+    /// DESIGN-sent-count-autofav r1: the shape of the sent history ([`SHAPE`]); older files are
+    /// merged once ([`merge_old`]). Not `version` (an older aibd refuses a file whose `version`
+    /// is not 1).
+    #[serde(default)]
+    v: u32,
+    /// The counts of sentences pushed out of the history: keyed by an HMAC of the sentence (afb95
+    /// L1), no text, at most [`COUNTS_MAX`], the least recently used dropped first.
+    #[serde(default)]
+    counts: Vec<Counted>,
+    /// Sentences whose automatic favourite the person took off (by the same HMAC): never added
+    /// automatically again (§2-5).
+    #[serde(default)]
+    auto_off: Vec<String>,
+    /// The idem_keys already counted, newest last (afb95 L3), at most [`IDEM_MAX`].
+    #[serde(default)]
+    idem_seen: Vec<String>,
+}
+
+/// One sentence's count when it is no longer in the history (no text, its HMAC only).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+struct Counted {
+    h: String,
+    count: u64,
+    at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -82,6 +120,16 @@ struct Sent {
     n: u64,
     text: String,
     at: String,
+    /// How many times the person sent this sentence (§2-2).
+    #[serde(default = "one")]
+    count: u64,
+    /// The seat it went to last (a seat id; never in an event or a log: afb95 N1).
+    #[serde(default)]
+    to: String,
+}
+
+fn one() -> u64 {
+    1
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -101,6 +149,12 @@ struct Fav {
     /// r9-2: its place there, smallest first; `None` when not pinned
     #[serde(default)]
     pin_order: Option<u64>,
+    /// How many times its sentence was sent (0: never sent through the page since).
+    #[serde(default)]
+    count: u64,
+    /// Added on its own on the 6th send (§2-4), not by the person.
+    #[serde(default)]
+    auto: bool,
 }
 
 /// The page's `SECRETISH` (ws.js), the same rule: an API key, a GitHub / Slack / AWS token, a
@@ -229,42 +283,223 @@ fn tag_of(body: &Value) -> Result<String, Refused> {
     Ok(t)
 }
 
-/// The built-in page's `seat_input` was typed: keep its text (not the same as the newest one,
-/// not one that looks like a secret, not empty, not longer than [`TEXT_MAX`]). Whether it was
-/// kept; a file that cannot be read or written keeps nothing and the send is not affected.
-pub fn history_add(dir: &Path, text: &str) -> bool {
+/// A sentence as one (§2-1): trimmed, every run of white space one space.
+pub fn normal(t: &str) -> String {
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// HMAC-SHA256 (RFC 2104) of `msg` under `key`, its first 16 bytes in hex (afb95 L1).
+pub fn mac(key: &[u8], msg: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let pad = |b: u8| k.iter().map(|x| x ^ b).collect::<Vec<u8>>();
+    let inner = Sha256::new()
+        .chain_update(pad(0x36))
+        .chain_update(msg.as_bytes())
+        .finalize();
+    let outer = Sha256::new()
+        .chain_update(pad(0x5c))
+        .chain_update(inner)
+        .finalize();
+    outer[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The key the counts are kept under: made once (32 random bytes, owner only). `None` when it
+/// cannot be read or made: then nothing is counted by hash (the counts start again from 0).
+fn key(dir: &Path) -> Option<Vec<u8>> {
+    let p = dir.join(KEY_FILE);
+    if let Ok(k) = std::fs::read(&p) {
+        return (k.len() == 32).then_some(k);
+    }
+    let mut k = vec![0u8; 32];
+    getrandom::fill(&mut k).ok()?;
+    crate::platform::write_private_file(&p, &k).ok()?;
+    Some(k)
+}
+
+/// What one send did to the history: `{n, count, auto_fav_added}` for the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Added {
+    pub n: u64,
+    pub count: u64,
+    pub auto_fav_added: bool,
+}
+
+/// The file in the shape it is merged into (§3; afb95 L2): an older one is copied to a dated
+/// backup first (never over another), then the same sentences made one entry each with their
+/// count and the newest time, once (`v` set); a merged file is never merged again.
+fn load_merged(dir: &Path) -> Result<Doc, Refused> {
+    let mut d = load(dir)?;
+    if d.v >= SHAPE {
+        return Ok(d);
+    }
+    if !path(dir).exists() {
+        // nothing kept yet: nothing to merge, and a read writes no file
+        d.v = SHAPE;
+        return Ok(d);
+    }
+    let stamp = now().replace([':', '-', '.'], "");
+    let backup = dir.join(BACKUP_DIR).join(format!("{FILE}-{stamp}"));
+    let bytes = std::fs::read(path(dir)).map_err(|_| Refused(500, "internal", "not read"))?;
+    let not_backed_up = || Refused(500, "internal", "the backup was not written");
+    // never over another backup (two merges in one second: the second is refused)
+    if backup.exists() {
+        return Err(not_backed_up());
+    }
+    std::fs::create_dir_all(dir.join(BACKUP_DIR)).map_err(|_| not_backed_up())?;
+    crate::platform::write_private_file(&backup, &bytes).map_err(|_| not_backed_up())?;
+    merge_old(&mut d);
+    save(dir, &d)?;
+    Ok(d)
+}
+
+/// §3: the same sentences one entry each (the newest kept, its count the number of entries).
+fn merge_old(d: &mut Doc) {
+    let mut out: Vec<Sent> = Vec::new();
+    for h in d.history.drain(..) {
+        let k = normal(&h.text);
+        match out.iter_mut().find(|o| normal(&o.text) == k) {
+            Some(o) => o.count += h.count.max(1),
+            None => out.push(h),
+        }
+    }
+    d.history = out;
+    d.v = SHAPE;
+}
+
+/// The built-in page's `seat_input` was written to `to` (the caller has checked it is the
+/// person's own send from the built-in page in this pairing, written, not queued): counted
+/// (§2). A text that looks like a secret is skipped before anything (afb95 ③); one `idem_key`
+/// counts once (L3). `None`: not kept (empty, too long, a secret, a retry, the file unreadable).
+pub fn history_add(dir: &Path, text: &str, to: &str, idem: Option<&str>) -> Option<Added> {
     let t = text.trim();
     if t.is_empty() || t.len() > TEXT_MAX || secretish(t) {
-        return false;
+        return None;
     }
     let _g = lock();
-    let Ok(mut d) = load(dir) else {
-        return false;
-    };
-    if d.history.first().is_some_and(|h| h.text == t) {
-        return false;
+    let mut d = load_merged(dir).ok()?;
+    if let Some(k) = idem.filter(|k| !k.is_empty()) {
+        if d.idem_seen.iter().any(|x| x == k) {
+            return None;
+        }
+        d.idem_seen.push(k.to_owned());
+        if d.idem_seen.len() > IDEM_MAX {
+            d.idem_seen.remove(0);
+        }
     }
+    let key = key(dir);
+    let k = normal(t);
+    let h = key.as_deref().map(|key| mac(key, &k));
+    let at = now();
+    // the same sentence again: its count, from the history or from the counts kept by hash
+    let earlier = d.history.iter().position(|e| normal(&e.text) == k);
+    let before = match earlier {
+        Some(i) => d.history.remove(i).count,
+        None => match &h {
+            Some(h) => match d.counts.iter().position(|c| &c.h == h) {
+                Some(i) => d.counts.remove(i).count,
+                None => 0,
+            },
+            None => 0,
+        },
+    };
+    // a favourite keeps its count when the history was cleared around it (§2-7)
+    let starred = d
+        .favorites
+        .iter()
+        .filter(|f| normal(&f.text) == k)
+        .map(|f| f.count)
+        .max()
+        .unwrap_or(0);
+    let count = before.max(starred) + 1;
     d.next_n += 1;
+    let n = d.next_n;
     d.history.insert(
         0,
         Sent {
-            n: d.next_n,
+            n,
             text: t.to_owned(),
-            at: now(),
+            at: at.clone(),
+            count,
+            to: to.to_owned(),
         },
     );
-    d.history.truncate(HISTORY_MAX);
-    save(dir, &d).is_ok()
+    // pushed out of the history: its count kept by hash, no text
+    while d.history.len() > HISTORY_MAX {
+        if let (Some(old), Some(key)) = (d.history.pop(), key.as_deref()) {
+            d.counts.push(Counted {
+                h: mac(key, &normal(&old.text)),
+                count: old.count,
+                at: old.at,
+            });
+        }
+    }
+    if d.counts.len() > COUNTS_MAX {
+        d.counts.sort_by(|a, b| b.at.cmp(&a.at));
+        d.counts.truncate(COUNTS_MAX);
+    }
+    // a favourite of the same sentence counts too
+    for f in d.favorites.iter_mut().filter(|f| normal(&f.text) == k) {
+        f.count = count;
+    }
+    let off = h.as_ref().is_some_and(|h| d.auto_off.contains(h));
+    let is_fav = d.favorites.iter().any(|f| normal(&f.text) == k);
+    let mut auto_fav_added = false;
+    if count > AUTO_FAV_AFTER && !is_fav && !off && d.favorites.len() < FAV_KEEP_MAX {
+        if let Ok(fav_id) = crate::sessions::new_id("fv_") {
+            auto_fav_added = true;
+            d.favorites.insert(
+                0,
+                Fav {
+                    fav_id,
+                    message_id: String::new(),
+                    seat_id: String::new(),
+                    text: t.to_owned(),
+                    tag: AUTO_TAG.to_owned(),
+                    at,
+                    abbr: String::new(),
+                    pinned: false,
+                    pin_order: None,
+                    count,
+                    auto: true,
+                },
+            );
+        }
+    }
+    save(dir, &d).ok()?;
+    Some(Added {
+        n,
+        count,
+        auto_fav_added,
+    })
 }
 
 /// One act of this module on `dir` (aibd's data folder). The caller has checked the page.
 pub fn act(dir: &Path, kind: &str, body: &Value) -> Result<Value, Refused> {
     let _g = lock();
+    // an older file is merged once, whatever act comes first (afb95 L2)
+    load_merged(dir)?;
     match kind {
         HISTORY_LIST => {
             only(body, &[])?;
             let d = load(dir)?;
-            Ok(json!({ "history": d.history.iter().take(HISTORY_MAX).collect::<Vec<_>>() }))
+            let rows: Vec<Value> = d
+                .history
+                .iter()
+                .take(HISTORY_MAX)
+                .map(|h| {
+                    let k = normal(&h.text);
+                    let auto_fav = d.favorites.iter().any(|f| f.auto && normal(&f.text) == k);
+                    json!({"n": h.n, "text": h.text, "at": h.at, "count": h.count,
+                        "to": h.to, "auto_fav": auto_fav})
+                })
+                .collect();
+            Ok(json!({ "history": rows }))
         }
         HISTORY_DELETE => history_delete(dir, body),
         FAV_ADD => fav_add(dir, body),
@@ -316,8 +551,13 @@ fn history_delete(dir: &Path, body: &Value) -> Result<Value, Refused> {
         (true, None) if keep_starred => {
             let favs = &d.favorites;
             d.history.retain(|h| favs.iter().any(|f| f.text == h.text));
+            // §2-7: the counts of the sentences not starred go with them
+            d.counts.clear();
         }
-        (true, None) => d.history.clear(),
+        (true, None) => {
+            d.history.clear();
+            d.counts.clear();
+        }
         (false, Some(n)) => d.history.retain(|h| h.n != n),
         _ => return Err(bad("give n, or all: true")),
     }
@@ -360,6 +600,12 @@ fn fav_add(dir: &Path, body: &Value) -> Result<Value, Refused> {
         ));
     }
     let fav_id = crate::sessions::new_id("fv_").map_err(|_| Refused(500, "internal", "no id"))?;
+    let k = normal(&text);
+    let count = d
+        .history
+        .iter()
+        .find(|h| normal(&h.text) == k)
+        .map_or(0, |h| h.count);
     d.favorites.insert(
         0,
         Fav {
@@ -372,6 +618,8 @@ fn fav_add(dir: &Path, body: &Value) -> Result<Value, Refused> {
             abbr: String::new(),
             pinned: false,
             pin_order: None,
+            count,
+            auto: false,
         },
     );
     save(dir, &d)?;
@@ -735,7 +983,17 @@ fn fav_tag(dir: &Path, body: &Value) -> Result<Value, Refused> {
 fn fav_delete(dir: &Path, body: &Value) -> Result<Value, Refused> {
     only(body, &["fav_id"])?;
     let mut d = load(dir)?;
-    let id = fav_of(&mut d, body)?.fav_id.clone();
+    let f = fav_of(&mut d, body)?;
+    let (id, auto, text) = (f.fav_id.clone(), f.auto, f.text.clone());
+    // §2-5: an automatic favourite the person took off is never added on its own again
+    if auto {
+        if let Some(key) = key(dir) {
+            let h = mac(&key, &normal(&text));
+            if !d.auto_off.contains(&h) {
+                d.auto_off.push(h);
+            }
+        }
+    }
     d.favorites.retain(|f| f.fav_id != id);
     save(dir, &d)?;
     Ok(json!({ "done": true }))
@@ -750,6 +1008,11 @@ mod tests {
         act(dir, kind, &body)
     }
 
+    /// One send, kept or not (no seat, no idem_key).
+    fn add(dir: &Path, t: &str) -> bool {
+        history_add(dir, t, "", None).is_some()
+    }
+
     /// Andy via 9ad07 12-15 (「清空只刪沒加星的」): clearing all with keep_starred leaves the sent
     /// texts that are a favourite's text and deletes the rest; plain all still clears them all;
     /// keep_starred alone is refused.
@@ -758,7 +1021,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         for t in ["甲", "乙", "丙", "丁"] {
-            assert!(history_add(d, t));
+            assert!(add(d, t));
         }
         for t in ["乙", "丁"] {
             a(d, FAV_ADD, json!({"type": FAV_ADD, "text": t})).unwrap();
@@ -912,9 +1175,13 @@ mod tests {
     fn what_is_kept_is_read_back_from_the_file_after_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        assert!(history_add(d, "第一句"));
-        assert!(history_add(d, "第二句"));
-        assert!(!history_add(d, "第二句"), "reason: same_as_newest_kept");
+        assert!(add(d, "第一句"));
+        assert!(add(d, "第二句"));
+        assert_eq!(
+            history_add(d, "第二句", "", None).map(|x| x.count),
+            Some(2),
+            "reason: same_sentence_not_counted"
+        );
         let id = a(d, FAV_ADD, json!({"type": FAV_ADD, "message_id": "q_00000000000000a1", "seat_id": "seat_0000000000000001", "text": "常用指令", "tag": "工作"})).unwrap()["fav_id"].as_str().unwrap().to_owned();
         // nothing held in memory: a new read of the file is all a restarted aibd has
         let raw: Value = serde_json::from_slice(&std::fs::read(d.join(FILE)).unwrap()).unwrap();
@@ -955,7 +1222,7 @@ mod tests {
         let d = dir.path();
         for (i, t) in TOKENS.iter().enumerate() {
             assert!(secretish(t), "reason: rule_misses {i}");
-            assert!(!history_add(d, t), "reason: token_kept_in_history {i}");
+            assert!(!add(d, t), "reason: token_kept_in_history {i}");
             let r = a(
                 d,
                 FAV_ADD,
@@ -975,7 +1242,7 @@ mod tests {
             "ghp_short",
         ] {
             assert!(!secretish(t), "reason: rule_too_wide {t}");
-            assert!(history_add(d, t), "reason: plain_text_not_kept {t}");
+            assert!(add(d, t), "reason: plain_text_not_kept {t}");
         }
         let id = a(
             d,
@@ -1009,7 +1276,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         for i in 0..(HISTORY_MAX + 5) {
-            assert!(history_add(d, &format!("第 {i} 句")));
+            assert!(add(d, &format!("第 {i} 句")));
         }
         let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
         let l = h["history"].as_array().unwrap();
@@ -1308,10 +1575,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         std::fs::write(d.join(FILE), b"{not json").unwrap();
-        assert!(
-            !history_add(d, "一句"),
-            "reason: unreadable_file_overwritten"
-        );
+        assert!(!add(d, "一句"), "reason: unreadable_file_overwritten");
         assert_eq!(
             a(
                 d,
@@ -1335,7 +1599,7 @@ mod tests {
     fn the_file_is_the_owners_only() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        assert!(history_add(dir.path(), "一句"));
+        assert!(add(dir.path(), "一句"));
         let mode = std::fs::metadata(dir.path().join(FILE))
             .unwrap()
             .permissions()
@@ -1489,5 +1753,291 @@ mod tests {
             json!({"type": FAV_PIN_ORDER, "order": [], "x": 1})
         )
         .is_err());
+    }
+
+    // ---- DESIGN-sent-count-autofav r1 (9ad07 12-17) ----
+
+    fn count_of(dir: &Path, t: &str) -> Option<u64> {
+        history_add(dir, t, "seat_1", None).map(|x| x.count)
+    }
+
+    /// §2-1/2: the same sentence (white space aside) is one entry, counted, moved first.
+    #[test]
+    fn sends_of_one_sentence_are_counted_on_one_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        assert_eq!(count_of(d, "甲 句"), Some(1));
+        assert_eq!(count_of(d, "乙"), Some(1));
+        assert_eq!(
+            count_of(d, "  甲\n 句 "),
+            Some(2),
+            "reason: same_sentence_not_counted"
+        );
+        let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+        let l = h["history"].as_array().unwrap();
+        assert_eq!(l.len(), 2, "reason: same_sentence_two_entries");
+        assert_eq!(
+            (l[0]["count"].as_u64(), l[1]["count"].as_u64()),
+            (Some(2), Some(1))
+        );
+        assert_eq!(l[0]["to"], "seat_1", "reason: to_not_kept");
+        assert_eq!(l[0]["auto_fav"], false);
+    }
+
+    /// §2-4/5: the 6th send makes an automatic favourite (5 do not), once; taken off, it is
+    /// never added on its own again.
+    #[test]
+    fn the_sixth_send_makes_a_favourite_once_and_not_after_it_is_taken_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for i in 1..=AUTO_FAV_AFTER {
+            let x = history_add(d, "部署到測試機", "", None).unwrap();
+            assert!(!x.auto_fav_added, "reason: auto_fav_too_early {i}");
+        }
+        let favs =
+            |d: &Path| a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap()["favorites"].clone();
+        assert!(
+            favs(d).as_array().unwrap().is_empty(),
+            "reason: auto_fav_too_early"
+        );
+        let x = history_add(d, "部署到測試機", "", None).unwrap();
+        assert_eq!(
+            (x.count, x.auto_fav_added),
+            (6, true),
+            "reason: no_auto_fav_on_sixth"
+        );
+        let f = favs(d);
+        assert_eq!(f.as_array().unwrap().len(), 1);
+        assert_eq!(f[0]["auto"], true, "reason: auto_not_said");
+        assert_eq!(f[0]["tag"], AUTO_TAG);
+        assert_eq!(f[0]["count"], 6, "reason: fav_count_not_kept");
+        let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+        assert_eq!(h["history"][0]["auto_fav"], true);
+        let x = history_add(d, "部署到測試機", "", None).unwrap();
+        assert!(!x.auto_fav_added, "reason: auto_fav_twice");
+        assert_eq!(favs(d)[0]["count"], 7, "reason: fav_count_not_kept");
+        let id = favs(d)[0]["fav_id"].as_str().unwrap().to_owned();
+        a(d, FAV_DELETE, json!({"type": FAV_DELETE, "fav_id": id})).unwrap();
+        for _ in 0..3 {
+            let x = history_add(d, "部署到測試機", "", None).unwrap();
+            assert!(!x.auto_fav_added, "reason: auto_fav_after_taken_off");
+        }
+        assert!(
+            favs(d).as_array().unwrap().is_empty(),
+            "reason: auto_fav_after_taken_off"
+        );
+        // another sentence's taking off does not hold this one back
+        for _ in 0..6 {
+            history_add(d, "看收據", "", None).unwrap();
+        }
+        assert_eq!(
+            favs(d).as_array().unwrap().len(),
+            1,
+            "reason: no_auto_fav_on_sixth"
+        );
+    }
+
+    /// §2-8, afb95 L1: a sentence pushed out of the 100 keeps its count, by an HMAC only; the
+    /// file holds no copy of its text.
+    #[test]
+    fn a_sentence_pushed_out_keeps_counting_by_hash_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        assert_eq!(count_of(d, "很少用的一句話"), Some(1));
+        assert_eq!(count_of(d, "很少用的一句話"), Some(2));
+        for i in 0..HISTORY_MAX {
+            assert!(add(d, &format!("第 {i} 句")));
+        }
+        let file = std::fs::read_to_string(d.join(FILE)).unwrap();
+        assert!(
+            !file.contains("很少用的一句話"),
+            "reason: text_kept_after_push_out"
+        );
+        let raw: Value = serde_json::from_str(&file).unwrap();
+        assert_eq!(
+            raw["counts"].as_array().unwrap().len(),
+            1,
+            "reason: count_dropped"
+        );
+        let pushed = raw["counts"][0]["h"].clone();
+        assert_eq!(
+            count_of(d, "很少用的一句話"),
+            Some(3),
+            "reason: count_dropped"
+        );
+        // back in the history: its hashed count goes (第 0 句 was pushed out in its place)
+        let raw: Value = serde_json::from_slice(&std::fs::read(d.join(FILE)).unwrap()).unwrap();
+        assert!(
+            raw["counts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|c| c["h"] != pushed),
+            "reason: count_kept_twice"
+        );
+    }
+
+    /// afb95 L1: the same sentence the same hash under one key; another key another hash; RFC
+    /// 4231 case 2 (first 16 bytes); the key file is the owner's only.
+    #[test]
+    fn the_hash_is_an_hmac_under_this_folders_key() {
+        assert_eq!(
+            mac(b"Jefe", "what do ya want for nothing?"),
+            "5bdcc146bf60754e6a042426089575c7",
+            "reason: not_hmac"
+        );
+        let (k1, k2) = ([1u8; 32], [2u8; 32]);
+        assert_eq!(mac(&k1, "一句"), mac(&k1, "一句"));
+        assert_ne!(
+            mac(&k1, "一句"),
+            mac(&k2, "一句"),
+            "reason: same_hash_any_key"
+        );
+        assert_ne!(mac(&k1, "一句"), mac(&k1, "二句"));
+        let (x, y) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (kx, ky) = (key(x.path()).unwrap(), key(y.path()).unwrap());
+        assert_eq!(kx.len(), 32);
+        assert_ne!(kx, ky, "reason: key_not_random");
+        assert_eq!(key(x.path()).unwrap(), kx, "reason: key_not_kept");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(x.path().join(KEY_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "reason: key_not_owner_only");
+        }
+    }
+
+    /// afb95 ③: a text that looks like a secret is not counted, kept or made a favourite.
+    #[test]
+    fn a_secret_is_never_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for _ in 0..7 {
+            assert_eq!(
+                history_add(d, TOKENS[0], "", None),
+                None,
+                "reason: secret_counted"
+            );
+        }
+        let file = std::fs::read_to_string(d.join(FILE)).unwrap_or_default();
+        assert!(!file.contains(TOKENS[0]), "reason: secret_counted");
+        assert!(!file.contains("\"h\""), "reason: secret_counted");
+    }
+
+    /// afb95 L3: one idem_key counts once.
+    #[test]
+    fn one_idem_key_counts_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        assert!(history_add(d, "一句", "", Some("k1")).is_some());
+        assert_eq!(
+            history_add(d, "一句", "", Some("k1")),
+            None,
+            "reason: idem_counted_twice"
+        );
+        assert_eq!(
+            history_add(d, "一句", "", Some("k2")).map(|x| x.count),
+            Some(2)
+        );
+    }
+
+    /// §3, afb95 L2: an older file is merged once into one entry a sentence, after a backup
+    /// equal to it; read again, nothing is counted twice and no second backup is made; an older
+    /// aibd still reads the merged file (version 1).
+    #[test]
+    fn an_older_file_is_merged_once_after_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let old = json!({"version": 1, "next_n": 3, "history": [
+            {"n": 3, "text": "甲", "at": "2026-12-17T01:00:03Z"},
+            {"n": 2, "text": "乙", "at": "2026-12-17T01:00:02Z"},
+            {"n": 1, "text": " 甲 ", "at": "2026-12-17T01:00:01Z"}],
+            "favorites": [], "cats": []});
+        let bytes = serde_json::to_vec(&old).unwrap();
+        std::fs::write(d.join(FILE), &bytes).unwrap();
+        let backups = |d: &Path| -> Vec<PathBuf> {
+            std::fs::read_dir(d.join(BACKUP_DIR))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.to_string_lossy().contains(FILE))
+                .collect()
+        };
+        for _ in 0..2 {
+            let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+            let l = h["history"].as_array().unwrap();
+            assert_eq!(l.len(), 2, "reason: not_merged");
+            assert_eq!(
+                (l[0]["text"].as_str(), l[0]["count"].as_u64()),
+                (Some("甲"), Some(2)),
+                "reason: merged_twice"
+            );
+        }
+        let b = backups(d);
+        assert_eq!(b.len(), 1, "reason: backup_not_once");
+        assert_eq!(
+            std::fs::read(&b[0]).unwrap(),
+            bytes,
+            "reason: backup_not_the_file"
+        );
+        // an older aibd's reading: version 1, the fields it knows
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct OldSent {
+            n: u64,
+            text: String,
+            at: String,
+        }
+        #[derive(Deserialize)]
+        struct OldDoc {
+            version: u32,
+            history: Vec<OldSent>,
+        }
+        let o: OldDoc = serde_json::from_slice(&std::fs::read(d.join(FILE)).unwrap()).unwrap();
+        assert_eq!(
+            (o.version, o.history.len()),
+            (1, 2),
+            "reason: older_aibd_refuses"
+        );
+        // nothing kept yet: a read writes no file
+        let e = tempfile::tempdir().unwrap();
+        a(e.path(), HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+        assert!(!e.path().join(FILE).exists(), "reason: read_wrote_file");
+    }
+
+    /// §2-7: clearing all but the starred keeps the starred sentences' counts, and a favourite
+    /// keeps its count when the history was cleared around it.
+    #[test]
+    fn clearing_keeps_the_starred_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for _ in 0..3 {
+            add(d, "甲");
+        }
+        add(d, "乙");
+        a(d, FAV_ADD, json!({"type": FAV_ADD, "text": "甲"})).unwrap();
+        let f = a(d, FAV_LIST, json!({"type": FAV_LIST})).unwrap();
+        assert_eq!(
+            f["favorites"][0]["count"], 3,
+            "reason: fav_count_not_from_history"
+        );
+        a(
+            d,
+            HISTORY_DELETE,
+            json!({"type": HISTORY_DELETE, "all": true, "keep_starred": true}),
+        )
+        .unwrap();
+        let h = a(d, HISTORY_LIST, json!({"type": HISTORY_LIST})).unwrap();
+        assert_eq!(h["history"][0]["count"], 3, "reason: starred_count_lost");
+        a(
+            d,
+            HISTORY_DELETE,
+            json!({"type": HISTORY_DELETE, "all": true}),
+        )
+        .unwrap();
+        assert_eq!(count_of(d, "甲"), Some(4), "reason: starred_count_lost");
+        assert_eq!(count_of(d, "乙"), Some(1), "reason: cleared_count_kept");
     }
 }

@@ -17,4 +17,4 @@ star_ '        (true, None) if keep_starred => {' '        (true, None) if keep_
 # KZ3 keep_starred without all taken (reason: keep_starred_without_all)
 star_ '    if keep_starred && !all {' '    if keep_starred && !all && false {'
 # KZ4 plain all leaves one (reason: all_kept_some)
-star_ '        (true, None) => d.history.clear(),' '        (true, None) => d.history.truncate(1),'
+star_ '            d.history.clear();' '            d.history.truncate(1);'
