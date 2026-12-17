@@ -933,6 +933,8 @@ k r40/widgets/r40-widgets.js "if (lo) lo.observe(document.documentElement, { att
 k r40/r40-i18n.js "    '複製': ['Copy'," "    '複製 ': ['Copy',"
 # CK481 滑過用量那一行不說 🎫 / 🔑 / 🔮 是什麼(Andy 12-17;r42_tu_bill_said)
 k ws.js "bill ? BILLW[A.method] + (A.method === 'aib_compute' ? '' : ':' + whoN) : whoN;" "whoN;"
+# CK497 每輪用量滑過的多行說明不逐行換,en / ja 還是中文(Andy 12-17 🎫;r42_tu_tip_lang)
+k ws.js "    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).map(tT).join('\\n');" "    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).join('\\n');"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

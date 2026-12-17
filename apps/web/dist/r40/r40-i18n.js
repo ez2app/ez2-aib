@@ -378,6 +378,13 @@
     '已選取,按 ⌘C': ['Selected, press ⌘C', '選択しました。⌘C を押してください', '선택됨, ⌘C 누르기'],
     '已選取,按 Ctrl+C': ['Selected, press Ctrl+C', '選択しました。Ctrl+C を押してください', '선택됨, Ctrl+C 누르기'],
     '點開看萬年行事曆與排程': ['Open the calendar and schedule', '開いてカレンダーと予定を見る', '열어서 달력과 일정 보기'],
+    // 每輪用量滑過的說明(b58db 12-17,Andy「🎫 這一個沒有說明到是什麼」):ws.js tuHtml 逐行過 r40i18n.t(多行的 title 整句比不到,所以一行一行換)
+    '🔮 = 用 AIB 算力': ['🔮 = paid with AIB compute', '🔮 = AIB の計算資源を使用', '🔮 = AIB 연산 자원 사용'],
+    'AIB 算力': ['AIB compute', 'AIB の計算資源', 'AIB 연산 자원'],
+    '原本的登入': ['original sign-in', '元のログイン', '원래 로그인'],
+    '本機估算': ['estimated on this computer', 'このコンピューターでの見積もり', '이 컴퓨터에서 추정'],
+    '✨ 這一輪新算的(輸入 + 輸出 + 快取寫)· ⚡ 從快取讀回來的(快取讀)': ['✨ newly computed this round (input + output + cache write) · ⚡ read back from cache (cache read)', '✨ この回で新しく計算した分(入力 + 出力 + キャッシュ書き込み)· ⚡ キャッシュから読んだ分(キャッシュ読み込み)', '✨ 이번 차례에 새로 계산한 양(입력 + 출력 + 캐시 쓰기) · ⚡ 캐시에서 읽은 양(캐시 읽기)'],
+    '✨ 這一輪新算的(合計扣掉其中快取)· ⚡ 從快取讀回來的': ['✨ newly computed this round (total minus the cached part) · ⚡ read back from cache', '✨ この回で新しく計算した分(合計からキャッシュ分を引いたもの)· ⚡ キャッシュから読んだ分', '✨ 이번 차례에 새로 계산한 양(합계에서 캐시분 제외) · ⚡ 캐시에서 읽은 양'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -504,6 +511,16 @@
     ['☐ {x}(正在用或還不能清，跳過)', ['☐ {x} (in use or not cleanable yet, skipped)', '☐ {x}(使用中かまだ消せないため飛ばします)', '☐ {x} (사용 중이거나 아직 정리 불가, 건너뜀)']],
     ['門檻要是 {n} 到 {m} 的整數', ['The threshold must be a whole number from {n} to {m}', 'しきい値は {n}〜{m} の整数にしてください', '기준은 {n}~{m} 사이의 정수여야 합니다']],
     ['沒有成功:{x}', ['Didn\'t work: {x}', 'うまくいきませんでした:{x}', '실패: {x}']],
+    // 每輪用量滑過的說明(b58db 12-17,Andy「🎫 這一個沒有說明到是什麼」):ws.js tuHtml 逐行過 r40i18n.t(多行的 title 整句比不到,所以一行一行換)
+    ['輸入 {n} · 輸出 {m} · 快取讀 {x} · 快取寫 {y}', ['Input {n} · Output {m} · Cache read {x} · Cache write {y}', '入力 {n} · 出力 {m} · キャッシュ読み込み {x} · キャッシュ書き込み {y}', '입력 {n} · 출력 {m} · 캐시 읽기 {x} · 캐시 쓰기 {y}']],
+    ['輸入 {n} · 輸出 {m} · 其中快取 {x} · 其中推理 {y}', ['Input {n} · Output {m} · of which cached {x} · of which reasoning {y}', '入力 {n} · 出力 {m} · うちキャッシュ {x} · うち推論 {y}', '입력 {n} · 출력 {m} · 그중 캐시 {x} · 그중 추론 {y}']],
+    ['🎫 = 用帳號方案(訂閱)的額度:帳號「{x}」', ['🎫 = paid from the account plan (subscription) quota: account "{x}"', '🎫 = アカウントのプラン(サブスクリプション)の枠を使用:アカウント「{x}」', '🎫 = 계정 요금제(구독) 한도 사용: 계정 "{x}"']],
+    ['🔑 = 用 API Key 付(照用量計費):API Key「{x}」 …{y}', ['🔑 = paid by API key (billed by usage): API key "{x}" …{y}', '🔑 = API キーで支払い(使用量で課金):API キー「{x}」 …{y}', '🔑 = API 키로 결제(사용량 과금): API 키 "{x}" …{y}']],
+    ['🔑 = 用 API Key 付(照用量計費):API Key「{x}」', ['🔑 = paid by API key (billed by usage): API key "{x}"', '🔑 = API キーで支払い(使用量で課金):API キー「{x}」', '🔑 = API 키로 결제(사용량 과금): API 키 "{x}"']],
+    ['帳號「{x}」', ['Account "{x}"', 'アカウント「{x}」', '계정 "{x}"']],
+    ['約 ${n}({x})', ['About ${n} ({x})', '約 ${n}({x})', '약 ${n}({x})']],
+    ['這一輪新算 {n} token、從快取讀 {m} token', ['{n} tokens newly computed this round, {m} tokens read from cache', 'この回で新しく計算 {n} トークン、キャッシュから読み込み {m} トークン', '이번 차례 새로 계산 {n}토큰, 캐시에서 읽음 {m}토큰']],
+    ['這一輪新算 {n} token', ['{n} tokens newly computed this round', 'この回で新しく計算 {n} トークン', '이번 차례 새로 계산 {n}토큰']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [

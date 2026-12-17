@@ -16399,6 +16399,10 @@ lateChecks.push((async () => {
   ok(/ · 🎫<\/span>$/.test(bl('oauth')) && / · 🔑<\/span>$/.test(bl('api_key')) && / · 🔮<\/span>$/.test(bl('aib_compute')) && bl('aib_compute').includes('\n🔮 = 用 AIB 算力\n') && !bl('aib_compute').includes('帳號「') && /> · ✨ 1k<\/span>$/.test(bl('aib')) && /> · ✨ 1k<\/span>$/.test(bl('toString')) && /> · ✨ 1k<\/span>$/.test(bl(undefined)) && !ws.includes("'👤 '") && !/\$\{tuNum\(\w+\)\} token/.test(ws), 'reason: turn_usage_bill_icon');
   // Andy 12-17「🎫 這一個沒有說明到是什麼」:滑過先說圖示是什麼,再寫哪個帳號
   ok(bl('oauth').includes('title="輸入') && bl('oauth').includes('\n🎫 = 用帳號方案(訂閱)的額度:帳號「') && bl('api_key').includes('\n🔑 = 用 API Key 付(照用量計費):API Key「') && bl('aib_compute').includes('\n🔮 = 用 AIB 算力\n') && bl('oauth').includes(';🎫 = 用帳號方案(訂閱)的額度:帳號「x」;'), 'reason: r42_tu_bill_said ' + bl('oauth'));
+  // r40 頁四語:多行的 title 一行一行過 r40i18n.t(整句比不到);aria-label 開頭那句也換;沒有 r40i18n(舊頁)照中文
+  { const hadW = 'window' in sb; if (!hadW) sb.window = sb; const W = sb.window, had = W.r40i18n; W.r40i18n = { t: (s) => '«' + s + '»' };
+    const h = bl('oauth'); if (had === undefined) delete W.r40i18n; else W.r40i18n = had; if (!hadW) delete sb.window;
+    ok(h.includes('title="«輸入 1,000 · 輸出 0 · 快取讀 0 · 快取寫 0»\n«🎫 = 用帳號方案(訂閱)的額度:帳號「x」»\n«✨ 這一輪新算的(輸入 + 輸出 + 快取寫)· ⚡ 從快取讀回來的(快取讀)»"') && h.includes('aria-label="«這一輪新算 1,000 token»;«輸入 1,000') && bl('oauth').includes('title="輸入 1,000'), 'reason: r42_tu_tip_lang ' + h); }
 }
 // 39ac5 12-16(9ad07,盤點 ❌ 6):共同對話的 📸 放進一張打得開的圖(aib-capture 截的 media_id 直接用);圖送不出去 ⇒ 字照送、明說;只有圖 ⇒ 整句沒送、照實說
 lateChecks.push((async () => {
