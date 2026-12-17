@@ -12,10 +12,10 @@ ks() { python3 -I scripts/knife.py crates/aib-seathook/src/sheetguard.rs "$1" "$
          --expect-fail "$3" -- cargo test -p aib-seathook --locked --lib "keyguard::tests::$3"; }
 ki() { python3 -I scripts/knife.py crates/aib-seathook/src/keyguard.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aib-seathook --locked --test keyguard "$3"; }
-# KG0 control: a comment changes, the 15 unit tests and the 5 real-program tests stay green
+# KG0 control: a comment changes, the 16 unit tests and the 5 real-program tests stay green
 cargo run -q --locked -p aib-xtask -- knife-control --name KG0 \
   --mark crates/aib-seathook/src/keyguard.rs '/// What to do with one call.' \
-  --run 'test keyguard::tests::=15' \
+  --run 'test keyguard::tests::=16' \
   -- cargo test -p aib-seathook --locked --lib keyguard::tests:: \
   --then --run 'test =5' \
   -- cargo test -p aib-seathook --locked --test keyguard
@@ -52,8 +52,8 @@ ku '                if o.starts_with("rsync://") || o.contains("::") {' \
         '                if o.starts_with("rsync://") { // knife' \
   andys_key_to_a_test_machine_is_refused
 # K12 GIT_SSH_COMMAND by a path is not seen
-ku '        .filter(|(k, _)| k == "GIT_SSH" || k == "GIT_SSH_COMMAND")' \
-        '        .filter(|(k, _)| k == "GIT_SSH" || k == "GIT_SSH_COMMANDX") // knife' \
+ku 'k.eq_ignore_ascii_case("GIT_SSH_COMMAND"))' \
+        'k.eq_ignore_ascii_case("GIT_SSH_COMMANDX"))' \
   layer_a_reads_the_programs_and_leaves_the_rest
 # K17 ssh by a path whose words cannot be read is left to layer B (which never sees it)
 ku '            Err(e) if absolute => {' \
@@ -112,12 +112,12 @@ ku '        return by_path(v).then(|| v.clone());' \
         '        return (by_path(v) && v.is_empty()).then(|| v.clone()); // knife' \
   settings_that_stay_are_refused_by_a_path_only
 # L2 export GIT_SSH_COMMAND / RSYNC_RSH by a path let through
-ku '        .find(|(k, v)| VARS.contains(k) && by_path(v))' \
-        '        .find(|(k, v)| VARS.contains(k) && by_path(v) && k.is_empty()) // knife' \
+ku '.find(|(k, v)| VARS.iter().any(|n| n.eq_ignore_ascii_case(k)) && by_path(v))' \
+        '.find(|(k, v)| VARS.iter().any(|n| n.eq_ignore_ascii_case(k)) && by_path(v) && k.is_empty())' \
   settings_that_stay_are_refused_by_a_path_only
 # L2 let-through direction: a plain name (layer B sees it) refused
-ku '        .find(|(k, v)| VARS.contains(k) && by_path(v))' \
-        '        .find(|(k, v)| VARS.contains(k) && (by_path(v) || !k.is_empty())) // knife' \
+ku '.find(|(k, v)| VARS.iter().any(|n| n.eq_ignore_ascii_case(k)) && by_path(v))' \
+        '.find(|(k, v)| VARS.iter().any(|n| n.eq_ignore_ascii_case(k)) && (by_path(v) || !k.is_empty()))' \
   settings_that_stay_are_refused_by_a_path_only
 # M4 (afb95 12-18) a lasting setting in a command not split let through
 ku '        Err(e) if names_lasting_setting(cmd) => {' \
@@ -139,3 +139,11 @@ ku '        w.iter().take_while(|x| x.contains('"'"'='"'"')).collect()' \
 ku 'short_opts(args, vals, "FiJlo", Some('"'"'P'"'"'))?' \
         'short_opts(args, vals, "FiJl", Some('"'"'P'"'"'))? /* knife */' \
   a_control_socket_by_scp_or_rsync_is_refused
+# L7 (afb95 12-18) a variable name in another case not matched (git on Windows reads git_ssh_command)
+ku '.find(|(k, v)| VARS.iter().any(|n| n.eq_ignore_ascii_case(k)) && by_path(v))' \
+        '.find(|(k, v)| VARS.contains(k) && by_path(v))' \
+  variable_names_in_any_case_are_the_same_setting
+# L7 a command naming Rsync_Rsh in another case not looked at
+ku '        .any(|w| low.contains(w))' \
+        '        .any(|w| cmd.contains(w) || low.is_empty())' \
+  variable_names_in_any_case_are_the_same_setting

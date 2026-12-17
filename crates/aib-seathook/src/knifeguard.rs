@@ -288,7 +288,7 @@ mod tests {
             "kn2_timeout"
         );
         assert!(
-            blocked("ssh linmini-seat 'cd r && bash crates/aib-seathook/knives/k.sh'"),
+            blocked("ssh host-c-seat 'cd r && bash crates/aib-seathook/knives/k.sh'"),
             "kn3_ssh"
         );
         assert!(
@@ -339,7 +339,7 @@ mod tests {
             "bash -n crates/aibd/knives/knives-x.sh",
             "aib lease acquire --what \"knife-fleet: 12 knives\" --run-id r",
             "aib lease acquire --what \"tests only\" --run-id r",
-            "ssh linmini-seat 'grep -c BIT crates/aibd/knives/knives-x.sh'",
+            "ssh host-c-seat 'grep -c BIT crates/aibd/knives/knives-x.sh'",
             "bash scripts/other.sh crates/aibd/knives-notes.txt",
             "bash -c 'grep -c BIT crates/aibd/knives/knives-x.sh'",
             "bash -c 'bash -n knives-x.sh'",

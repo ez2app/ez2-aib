@@ -41,7 +41,7 @@ pub enum Verdict {
 /// - `test_host`: a test machine's hostname as `ssh -G` prints it (an address or a name);
 /// - `log_only`: a place that is only logged (`github.com`);
 /// - `andy_key`: a fingerprint (`SHA256:…`) of one of Andy's own keys;
-/// - `rename`: `"andymini -> andymini-seat"`, the name to say in the refusal.
+/// - `rename`: `"host-a -> host-a-seat"`, the name to say in the refusal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Config {
     pub test_hosts: BTreeSet<String>,
@@ -237,7 +237,8 @@ pub fn targets(
     let envv = |k: &str| {
         env.iter()
             .rev()
-            .find(|(n, _)| n == k)
+            // afb95 L7: Windows variable names are one name in any case (git reads git_ssh_command)
+            .find(|(n, _)| n.eq_ignore_ascii_case(k))
             .map(|(_, v)| v.clone())
     };
     match prog {
@@ -584,7 +585,7 @@ pub fn piece_call(words_in: &[String]) -> Option<Call> {
 pub fn git_override(args: &[String], env: &[(String, String)]) -> Option<String> {
     let mut vals: Vec<String> = env
         .iter()
-        .filter(|(k, _)| k == "GIT_SSH" || k == "GIT_SSH_COMMAND")
+        .filter(|(k, _)| k.eq_ignore_ascii_case("GIT_SSH") || k.eq_ignore_ascii_case("GIT_SSH_COMMAND"))
         .map(|(_, v)| v.clone())
         .collect();
     let mut i = 0;
@@ -646,7 +647,7 @@ pub fn lasting_override(w: &[String]) -> Option<String> {
     words
         .into_iter()
         .filter_map(|x| x.split_once('='))
-        .find(|(k, v)| VARS.contains(k) && by_path(v))
+        .find(|(k, v)| VARS.iter().any(|n| n.eq_ignore_ascii_case(k)) && by_path(v))
         .map(|(_, v)| v.to_owned())
 }
 
@@ -706,9 +707,11 @@ pub fn mask(cmd: &str) -> String {
 
 /// L4: only a command that names one of these runs `ssh -G`; others pass with no delay.
 pub fn mentions_call(cmd: &str) -> bool {
-    ["ssh", "scp", "sftp", "rsync", "git", "GIT_SSH", "RSYNC_RSH"]
+    // afb95 L7: the variable names in any case (Windows)
+    let low = cmd.to_ascii_lowercase();
+    ["ssh", "scp", "sftp", "rsync", "git", "git_ssh", "rsync_rsh"]
         .iter()
-        .any(|w| cmd.contains(w))
+        .any(|w| low.contains(w))
 }
 
 /// A program of this check named by a path in the text (`/usr/bin/ssh`, `C:\…\ssh.exe`): layer B
@@ -1022,31 +1025,31 @@ mod tests {
 
     fn cfg() -> Config {
         parse_config(
-            "test_host = \"100.1.1.1\"\ntest_host = \"100.2.2.2\"\nlog_only = \"github.com\"\nandy_key = \"SHA256:ANDY\"\nrename = \"andymini -> andymini-seat\"\n",
+            "test_host = \"100.1.1.1\"\ntest_host = \"100.2.2.2\"\nlog_only = \"github.com\"\nandy_key = \"SHA256:ANDY\"\nrename = \"host-a -> host-a-seat\"\n",
         )
         .unwrap()
     }
 
     fn fake() -> Fake {
         let mut g_ = BTreeMap::new();
-        g_.insert("andymini".into(), g("100.1.1.1", &["~/.ssh/id_rsa"], true));
+        g_.insert("host-a".into(), g("100.1.1.1", &["~/.ssh/id_rsa"], true));
         g_.insert(
-            "pro13-seat".into(),
-            g("100.2.2.2", &["~/.ssh/ez2-pro13"], true),
+            "host-b-seat".into(),
+            g("100.2.2.2", &["~/.ssh/ez2-host-b"], true),
         );
         g_.insert(
-            "-i /h/.ssh/id_rsa pro13-seat".into(),
-            g("100.2.2.2", &["/h/.ssh/id_rsa", "~/.ssh/ez2-pro13"], true),
+            "-i /h/.ssh/id_rsa host-b-seat".into(),
+            g("100.2.2.2", &["/h/.ssh/id_rsa", "~/.ssh/ez2-host-b"], true),
         );
         g_.insert(
             "bare".into(),
             g("100.2.2.2", &["~/.ssh/id_rsa", "~/.ssh/id_ed25519"], true),
         );
-        g_.insert("loose".into(), g("100.2.2.2", &["~/.ssh/ez2-pro13"], false));
+        g_.insert("loose".into(), g("100.2.2.2", &["~/.ssh/ez2-host-b"], false));
         g_.insert(
             "100.9.9.9".into(),
             // a seat key, identitiesonly yes: only "not on the table" refuses it (K3)
-            g("100.9.9.9", &["~/.ssh/ez2-pro13"], true),
+            g("100.9.9.9", &["~/.ssh/ez2-host-b"], true),
         );
         g_.insert("fd7a::1".into(), g("fd7a::1", &["~/.ssh/id_rsa"], false));
         g_.insert(
@@ -1061,35 +1064,35 @@ mod tests {
             "git@github.com".into(),
             g("github.com", &["~/.ssh/id_rsa"], false),
         );
-        g_.insert("-J andymini pro13-seat".into(), Ok("hostname 100.2.2.2\nidentitiesonly yes\nproxyjump andymini\nidentityfile ~/.ssh/ez2-pro13\n".into()));
+        g_.insert("-J host-a host-b-seat".into(), Ok("hostname 100.2.2.2\nidentitiesonly yes\nproxyjump host-a\nidentityfile ~/.ssh/ez2-host-b\n".into()));
         g_.insert("slow".into(), Err("timed out after 5 s".into()));
         // afb95 L1: the same seat target, with and without a control socket
         let seat = |extra: &str| -> Result<String, String> {
-            Ok(format!("hostname 100.2.2.2\nidentitiesonly yes\nproxycommand none\nidentityfile ~/.ssh/ez2-pro13\n{extra}"))
+            Ok(format!("hostname 100.2.2.2\nidentitiesonly yes\nproxycommand none\nidentityfile ~/.ssh/ez2-host-b\n{extra}"))
         };
         g_.insert(
-            "-o ControlMaster=no pro13-seat".into(),
+            "-o ControlMaster=no host-b-seat".into(),
             seat("controlmaster false\n"),
         );
         g_.insert(
-            "-S none pro13-seat".into(),
+            "-S none host-b-seat".into(),
             seat("controlmaster false\ncontrolpath none\n"),
         );
         g_.insert(
-            "-S /tmp/s pro13-seat".into(),
+            "-S /tmp/s host-b-seat".into(),
             seat("controlmaster false\ncontrolpath /tmp/s\n"),
         );
         g_.insert(
-            "-o ControlPath=/tmp/s pro13-seat".into(),
+            "-o ControlPath=/tmp/s host-b-seat".into(),
             seat("controlmaster false\ncontrolpath /tmp/s\n"),
         );
         g_.insert(
-            "-o ControlMaster=auto pro13-seat".into(),
+            "-o ControlMaster=auto host-b-seat".into(),
             seat("controlmaster auto\n"),
         );
         let mut fp = BTreeMap::new();
         fp.insert("/h/.ssh/id_rsa".into(), Ok(Some("SHA256:ANDY".into())));
-        fp.insert("/h/.ssh/ez2-pro13".into(), Ok(Some("SHA256:SEAT".into())));
+        fp.insert("/h/.ssh/ez2-host-b".into(), Ok(Some("SHA256:SEAT".into())));
         Fake { g: g_, fp }
     }
 
@@ -1114,15 +1117,15 @@ mod tests {
 
     #[test]
     fn andys_key_to_a_test_machine_is_refused() {
-        let v = verdict("ssh", &["andymini", "uptime"], &[]);
+        let v = verdict("ssh", &["host-a", "uptime"], &[]);
         assert!(
-            matches!(&v, Verdict::Block(m) if m.contains("use andymini-seat")),
+            matches!(&v, Verdict::Block(m) if m.contains("use host-a-seat")),
             "k1_alias: {v:?}"
         );
         assert!(
             blocked(&verdict(
                 "ssh",
-                &["-i", "/h/.ssh/id_rsa", "pro13-seat"],
+                &["-i", "/h/.ssh/id_rsa", "host-b-seat"],
                 &[]
             )),
             "k2_dash_i"
@@ -1138,7 +1141,7 @@ mod tests {
         );
         assert!(blocked(&verdict("ssh", &["slow"], &[])), "k6_ssh_g_failed");
         assert!(
-            blocked(&verdict("ssh", &["-J", "andymini", "pro13-seat"], &[])),
+            blocked(&verdict("ssh", &["-J", "host-a", "host-b-seat"], &[])),
             "k11_jump"
         );
         assert!(
@@ -1148,21 +1151,21 @@ mod tests {
         assert!(
             blocked(&verdict(
                 "rsync",
-                &["-e", "ssh -i /h/.ssh/id_rsa", "a", "pro13-seat:b"],
+                &["-e", "ssh -i /h/.ssh/id_rsa", "a", "host-b-seat:b"],
                 &[]
             )),
             "k12_rsync_e"
         );
         assert!(
-            blocked(&verdict("rsync", &["a", "andymini:b"], &[])),
+            blocked(&verdict("rsync", &["a", "host-a:b"], &[])),
             "rsync_alias"
         );
         assert!(
-            blocked(&verdict("rsync", &["a", "pro13-seat::mod"], &[])),
+            blocked(&verdict("rsync", &["a", "host-b-seat::mod"], &[])),
             "rsync_daemon"
         );
         assert!(
-            blocked(&verdict("scp", &["-S", "/x/ssh", "a", "pro13-seat:b"], &[])),
+            blocked(&verdict("scp", &["-S", "/x/ssh", "a", "host-b-seat:b"], &[])),
             "scp_dash_s"
         );
     }
@@ -1170,17 +1173,17 @@ mod tests {
     #[test]
     fn a_seat_key_passes_and_github_is_logged_only() {
         assert_eq!(
-            verdict("ssh", &["pro13-seat", "uptime"], &[]),
+            verdict("ssh", &["host-b-seat", "uptime"], &[]),
             Verdict::Pass,
             "k4_seat"
         );
         assert_eq!(
-            verdict("scp", &["a", "pro13-seat:b"], &[]),
+            verdict("scp", &["a", "host-b-seat:b"], &[]),
             Verdict::Pass,
             "k4_scp"
         );
         assert_eq!(
-            verdict("rsync", &["-a", "x/", "pro13-seat:y/"], &[]),
+            verdict("rsync", &["-a", "x/", "host-b-seat:y/"], &[]),
             Verdict::Pass,
             "k4_rsync"
         );
@@ -1199,8 +1202,8 @@ mod tests {
     #[test]
     fn a_key_whose_fingerprint_cannot_be_read_is_refused() {
         let mut f = fake();
-        f.fp.insert("/h/.ssh/ez2-pro13".into(), Err("needs a passphrase".into()));
-        let ts = targets("ssh", &sv(&["pro13-seat"]), &[]).unwrap();
+        f.fp.insert("/h/.ssh/ez2-host-b".into(), Err("needs a passphrase".into()));
+        let ts = targets("ssh", &sv(&["host-b-seat"]), &[]).unwrap();
         assert!(blocked(&judge_call(&cfg(), &f, &ts).0), "k14_fp_unread");
     }
 
@@ -1219,9 +1222,9 @@ mod tests {
         );
         assert!(piece_call(&sv(&["grep", "ssh", "x"])).is_none(), "k15_grep");
         assert!(piece_call(&sv(&["man", "scp"])).is_none(), "k15_man");
-        let p = piece_call(&sv(&["timeout", "5", "/usr/bin/ssh", "andymini"])).unwrap();
+        let p = piece_call(&sv(&["timeout", "5", "/usr/bin/ssh", "host-a"])).unwrap();
         assert!(p.absolute, "absolute_seen");
-        let p = piece_call(&sv(&["\\ssh", "andymini"])).unwrap();
+        let p = piece_call(&sv(&["\\ssh", "host-a"])).unwrap();
         assert_eq!(p.prog, "ssh");
     }
 
@@ -1249,39 +1252,39 @@ mod tests {
     fn layer_a_on_whole_commands() {
         assert!(cmd("ls -la; echo hi").is_none(), "l4_no_call");
         assert!(
-            matches!(cmd("cd x && ssh andymini uptime"), Some(Verdict::Block(_))),
+            matches!(cmd("cd x && ssh host-a uptime"), Some(Verdict::Block(_))),
             "k1_in_a_list"
         );
         assert!(
             matches!(
-                cmd("bash -c 'ssh andymini uptime'"),
+                cmd("bash -c 'ssh host-a uptime'"),
                 Some(Verdict::Block(_))
             ),
             "dash_c"
         );
         assert!(
             matches!(
-                cmd("bash <<'E'\nssh andymini x\nE"),
+                cmd("bash <<'E'\nssh host-a x\nE"),
                 Some(Verdict::Block(_))
             ),
             "heredoc_to_bash"
         );
         assert!(
-            matches!(cmd("ssh andymini 'cat SIGN-x.sh'"), Some(Verdict::Block(_))),
+            matches!(cmd("ssh host-a 'cat SIGN-x.sh'"), Some(Verdict::Block(_))),
             "k7_sheet_name_no_pass"
         );
-        assert_eq!(cmd("ssh pro13-seat uptime"), Some(Verdict::Pass), "k4");
+        assert_eq!(cmd("ssh host-b-seat uptime"), Some(Verdict::Pass), "k4");
         assert!(cmd("grep -n ssh notes.txt").is_none(), "k15_grep");
         assert!(cmd("man scp").is_none(), "k15_man");
         assert!(
             matches!(
-                cmd("echo 'x | /usr/bin/ssh andymini"),
+                cmd("echo 'x | /usr/bin/ssh host-a"),
                 Some(Verdict::Block(_))
             ),
             "k17_path_unsplit"
         );
         assert!(
-            cmd("echo 'x | ssh andymini").is_none(),
+            cmd("echo 'x | ssh host-a").is_none(),
             "plain_unsplit_to_b"
         );
         assert!(
@@ -1297,7 +1300,7 @@ mod tests {
         );
         assert!(cmd("git push origin x").is_none(), "git_left_to_b");
         let no_cfg: Result<Config, String> = Err("not there".into());
-        let c = "ssh pro13-seat uptime";
+        let c = "ssh host-b-seat uptime";
         let v = check_command(&no_cfg, &fake(), c, crate::sheetguard::pieces_of(c));
         assert!(
             matches!(&v, Some((Verdict::Block(m), _)) if m.contains("keyguard.toml")),
@@ -1308,21 +1311,21 @@ mod tests {
     #[test]
     fn a_control_socket_to_a_test_machine_is_refused() {
         assert_eq!(
-            cmd("ssh -o ControlMaster=no pro13-seat x"),
+            cmd("ssh -o ControlMaster=no host-b-seat x"),
             Some(Verdict::Pass),
             "l1_no"
         );
         assert_eq!(
-            cmd("ssh -S none pro13-seat x"),
+            cmd("ssh -S none host-b-seat x"),
             Some(Verdict::Pass),
             "l1_none"
         );
         assert!(
-            matches!(cmd("ssh -S /tmp/s pro13-seat x"), Some(Verdict::Block(m)) if m.contains("control socket")),
+            matches!(cmd("ssh -S /tmp/s host-b-seat x"), Some(Verdict::Block(m)) if m.contains("control socket")),
             "l1_dash_s"
         );
         assert!(
-            matches!(cmd("ssh -o ControlMaster=auto pro13-seat x"), Some(Verdict::Block(m)) if m.contains("control socket")),
+            matches!(cmd("ssh -o ControlMaster=auto host-b-seat x"), Some(Verdict::Block(m)) if m.contains("control socket")),
             "l1_master_auto"
         );
     }
@@ -1331,15 +1334,15 @@ mod tests {
     fn a_control_socket_by_scp_or_rsync_is_refused() {
         // afb95 L6
         assert!(
-            matches!(cmd("scp -o ControlPath=/tmp/s f pro13-seat:x"), Some(Verdict::Block(m)) if m.contains("control socket")),
+            matches!(cmd("scp -o ControlPath=/tmp/s f host-b-seat:x"), Some(Verdict::Block(m)) if m.contains("control socket")),
             "l6_scp"
         );
         assert!(
-            matches!(cmd("rsync -e 'ssh -S /tmp/s' f pro13-seat:x"), Some(Verdict::Block(m)) if m.contains("control socket")),
+            matches!(cmd("rsync -e 'ssh -S /tmp/s' f host-b-seat:x"), Some(Verdict::Block(m)) if m.contains("control socket")),
             "l6_rsync_e"
         );
         assert_eq!(
-            cmd("scp f pro13-seat:x"),
+            cmd("scp f host-b-seat:x"),
             Some(Verdict::Pass),
             "l6_scp_plain"
         );
@@ -1372,11 +1375,25 @@ mod tests {
             "m4_sshcommand"
         );
         assert!(
-            not_read("f() { ssh pro13-seat x; }; f").is_none(),
+            not_read("f() { ssh host-b-seat x; }; f").is_none(),
             "m4_plain_ssh_to_b"
         );
         // L5: a mention in a command that is read is not a setting
         assert!(cmd("echo GIT_SSH=/x").is_none(), "l5_echo");
+    }
+
+    #[test]
+    fn variable_names_in_any_case_are_the_same_setting() {
+        // afb95 L7: on Windows git reads git_ssh_command (andywin 12-18: PowerShell $env:git_ssh_command
+        // and cmd's set git_ssh_command both made git spawn the program named)
+        assert!(cmd("export git_ssh_command=/opt/c").is_some_and(|v| matches!(v, Verdict::Block(_))), "l7_export_lower");
+        assert!(cmd("Rsync_Rsh=/opt/c").is_some_and(|v| matches!(v, Verdict::Block(_))), "l7_bare_mixed");
+        assert!(
+            cmd("git_ssh_command='/usr/bin/ssh -i ~/.ssh/id_rsa' git push").is_some_and(|v| matches!(v, Verdict::Block(_))),
+            "l7_git_lower"
+        );
+        assert!(cmd("export git_ssh_command=ssh").is_none(), "l7_plain_name_lower");
+        assert!(cmd("export GIT_SSHX=/opt/c").is_none(), "l7_other_name");
     }
 
     #[test]
@@ -1400,7 +1417,7 @@ mod tests {
         assert!(blocked("cd x && GIT_SSH_COMMAND=/usr/bin/ssh"), "l2_bare");
         // the other side: a plain name (layer B sees it), reading it, other variables
         assert!(
-            cmd("git config core.sshCommand 'ssh -i ~/.ssh/ez2-pro13'").is_none(),
+            cmd("git config core.sshCommand 'ssh -i ~/.ssh/ez2-host-b'").is_none(),
             "l2_plain"
         );
         assert!(cmd("git config --get core.sshCommand").is_none(), "l2_get");
@@ -1417,20 +1434,20 @@ mod tests {
         let env: Vec<(String, String)> = Vec::new();
         let b =
             |p: &str, a: &[&str], d: u32| check_standin(&Ok(cfg()), &fake(), p, &sv(a), &env, d).0;
-        assert!(blocked(&b("ssh", &["andymini", "x"], 0)), "k8_script");
+        assert!(blocked(&b("ssh", &["host-a", "x"], 0)), "k8_script");
         assert_eq!(
-            b("ssh", &["pro13-seat", "x"], 1),
+            b("ssh", &["host-b-seat", "x"], 1),
             Verdict::Pass,
             "rsync_then_ssh"
         );
-        assert!(blocked(&b("ssh", &["pro13-seat", "x"], 2)), "k16_loop");
+        assert!(blocked(&b("ssh", &["host-b-seat", "x"], 2)), "k16_loop");
         assert!(blocked(&b("ssh", &["-o"], 0)), "unread_refused");
         assert_eq!(b("scp", &["a", "b"], 0), Verdict::Pass, "local_copy");
         let v = check_standin(
             &Err("x".into()),
             &fake(),
             "ssh",
-            &sv(&["pro13-seat"]),
+            &sv(&["host-b-seat"]),
             &env,
             0,
         )

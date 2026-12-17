@@ -48,7 +48,7 @@ fn home() -> Home {
     keygen(&k.join("andy"));
     keygen(&k.join("seat"));
     let cfg = format!(
-        "Host andymini\n  HostName 100.64.0.1\n  IdentityFile {k}/andy\n\nHost pro13-seat\n  HostName 100.64.0.2\n  IdentityFile {k}/seat\n  IdentitiesOnly yes\n\nHost bare\n  HostName 100.64.0.2\n  IdentitiesOnly yes\n\nHost jump\n  HostName 100.64.0.2\n  IdentityFile {k}/seat\n  IdentitiesOnly yes\n  ProxyJump andymini\n",
+        "Host host-a\n  HostName 100.64.0.1\n  IdentityFile {k}/andy\n\nHost host-b-seat\n  HostName 100.64.0.2\n  IdentityFile {k}/seat\n  IdentitiesOnly yes\n\nHost bare\n  HostName 100.64.0.2\n  IdentitiesOnly yes\n\nHost jump\n  HostName 100.64.0.2\n  IdentityFile {k}/seat\n  IdentitiesOnly yes\n  ProxyJump host-a\n",
         k = k.display()
     );
     std::fs::write(root.join("ssh_config"), cfg).unwrap();
@@ -58,7 +58,7 @@ fn home() -> Home {
     std::fs::write(
         state.join("keyguard.toml"),
         format!(
-            "test_host = \"100.64.0.2\"\ntest_host = \"100.64.0.1\"\nlog_only = \"github.com\"\nandy_key = \"{andy}\"\nrename = \"andymini -> andymini-seat\"\n"
+            "test_host = \"100.64.0.2\"\ntest_host = \"100.64.0.1\"\nlog_only = \"github.com\"\nandy_key = \"{andy}\"\nrename = \"host-a -> host-a-seat\"\n"
         ),
     )
     .unwrap();
@@ -150,21 +150,21 @@ fn fingerprints_match_ssh_keygen() {
 fn layer_a_on_the_real_ssh_g() {
     let h = home();
     let f = h.f();
-    let o = h.hook(&format!("ssh -F {f} andymini uptime"));
+    let o = h.hook(&format!("ssh -F {f} host-a uptime"));
     assert_eq!(o.status.code(), Some(2), "k1: {}", err(&o));
-    assert!(err(&o).contains("andymini-seat"), "k1_hint: {}", err(&o));
+    assert!(err(&o).contains("host-a-seat"), "k1_hint: {}", err(&o));
     let o = h.hook(&format!(
-        "ssh -F {f} -i {}/k/andy pro13-seat uptime",
+        "ssh -F {f} -i {}/k/andy host-b-seat uptime",
         h.root.display()
     ));
     assert_eq!(o.status.code(), Some(2), "k2: {}", err(&o));
     let o = h.hook(&format!("ssh -F {f} 100.64.9.9 uptime"));
     assert_eq!(o.status.code(), Some(2), "k3: {}", err(&o));
-    let o = h.hook(&format!("ssh -F {f} pro13-seat uptime"));
+    let o = h.hook(&format!("ssh -F {f} host-b-seat uptime"));
     assert_eq!(o.status.code(), Some(0), "k4: {}", err(&o));
     let o = h.hook(&format!("ssh -F {f} jump uptime"));
     assert_eq!(o.status.code(), Some(2), "k11: {}", err(&o));
-    let o = h.hook(&format!("ssh -F {f} -o ProxyCommand=nc pro13-seat uptime"));
+    let o = h.hook(&format!("ssh -F {f} -o ProxyCommand=nc host-b-seat uptime"));
     assert_eq!(o.status.code(), Some(2), "k11_o: {}", err(&o));
     let o = h.hook("grep -n ssh notes.txt");
     assert_eq!(o.status.code(), Some(0), "k15");
@@ -202,13 +202,13 @@ fn default_keys_and_a_key_with_no_pub() {
 fn layer_b_refuses_in_a_script_and_runs_the_real_one_otherwise() {
     let h = home();
     let f = h.f();
-    let o = h.standin(&["-F", &f, "andymini", "true"]);
+    let o = h.standin(&["-F", &f, "host-a", "true"]);
     assert_eq!(o.status.code(), Some(255), "k8: {}", err(&o));
     assert!(
         !String::from_utf8_lossy(&o.stdout).contains("REAL"),
         "k8_not_run"
     );
-    let o = h.standin(&["-F", &f, "pro13-seat", "true"]);
+    let o = h.standin(&["-F", &f, "host-b-seat", "true"]);
     assert_eq!(o.status.code(), Some(0), "k4_b: {}", err(&o));
     assert!(
         String::from_utf8_lossy(&o.stdout).contains("REAL -F"),
@@ -217,7 +217,7 @@ fn layer_b_refuses_in_a_script_and_runs_the_real_one_otherwise() {
     );
     // K10: no settings ⇒ refused, and said
     std::fs::remove_file(h.root.join(".ez2-aib/keyguard.toml")).unwrap();
-    let o = h.standin(&["-F", &f, "pro13-seat", "true"]);
+    let o = h.standin(&["-F", &f, "host-b-seat", "true"]);
     assert_eq!(o.status.code(), Some(255), "k10");
     assert!(err(&o).contains("keyguard.toml"), "k10_said: {}", err(&o));
 }
@@ -242,7 +242,7 @@ fn layer_b_with_no_real_program_is_refused() {
                 h.root.join(".ez2-aib/keyguard/bin").display()
             ),
         )
-        .args(["-F", &f, "pro13-seat", "true"])
+        .args(["-F", &f, "host-b-seat", "true"])
         .output()
         .unwrap();
     assert_eq!(o.status.code(), Some(255), "k16: {}", err(&o));
