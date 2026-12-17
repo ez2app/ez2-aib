@@ -883,7 +883,7 @@ k widgets/r40-slots.js "const top = reduced() ? r.top : r.bottom - 10 - HB.look.
 k widgets/r40-widgets.css ".hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}" ".hb:not(.closed) .hbfold[data-fit=true]{}"
 # RS448 提示框又寫取樣器的原字 macos(r44_hostcard_os_and_caption)
 k widgets/aib-host/aib-host.js "os = osOf(h) ? ' · ' + OS[osOf(h)][0] :" "os = false ? '' :"
-# RS449 系統標誌又不在坐墊正前方(r45 搬到外框 .hbos;r44_hostcard_os_icon_inline)
+# RS449 系統標誌又不在坐墊正前方(r45 搬到外框 .hbos;r45_sofa_cell_layers 核 left:50%;r44_hostcard_os_icon_inline 只核 display:block,不核位置)
 k widgets/r40-widgets.css "{display:block;position:absolute;left:50%;bottom:-4px;width:var(--hb-os,20px);" "{display:block;position:absolute;right:-3px;bottom:-4px;width:var(--hb-os,20px);"
 # RS450 鄰卡讓位又只靠 :has()(不支援的瀏覽器不讓位;r44_hostcard_neighbors_class)
 k widgets/r40-slots.js "if (x.classList.contains('hbl') !== l) x.classList.toggle('hbl', l);" ""
@@ -1211,6 +1211,22 @@ k r40-model.js 'setTimeout(() => ok(null), LIVE_WAIT_MS)' 'setTimeout(() => ok({
 k r40-model.js 'return r && r.status === 200 ? r.json().catch(() => null) : null;' 'return r && r.status === 200 ? r.json().catch(() => null) : r && r.status === 403 ? window.r40owner.act(body.type, body) : null;'
 # RS613 seat_skills 回 202(要本人驗證)時改走 r40owner:會開指紋窗(afb95 M1;r45_p3_skills_ticket_quiet)
 k r40-model.js 'return r && r.status === 200 ? r.json().catch(() => null) : null;' 'return r && r.status === 200 ? r.json().catch(() => null) : r && r.status === 202 ? window.r40owner.act(body.type, body) : null;'
+# RS650 淺色裡直立拉把還是黑框(aeb5c k=light;r45_pv3_light_like_dark)
+k r40-extra.css ':root[data-theme=light] .sdv i{border-color:var(--gold-line);' ':root[data-theme=light] .sdv i{border-color:#000;'
+# RS651 淺色裡指令選單還是深底(9ad07 同類;r45_pv3_light_like_dark)
+k r40-extra.css ':root[data-theme=light] .cmdpop{background:var(--panel);' ':root[data-theme=light] .cmdpop{background:#1b170f;'
+# RS652 淺色裡頂列分頁膠囊還是黑框(9ad07 同類;r45_pv3_light_like_dark)
+k r40-extra.css ':root[data-theme=light] .head .tabs,:root[data-theme=light] .head .lk,' ':root[data-theme=light] .head .lk,'
+# RS653 平台認不出來就當 Mac(9ad07 預覽 3;r45_pv3_os_from_browser)
+k ../aib-page.js "? 'mac' : ''; };" "? 'mac' : 'mac'; };"
+# RS654 右上角認不出來的電腦寫成「這台 Mac」(9ad07 預覽 3;r45_pv3_os_from_browser)
+k shell.js ":'這台電腦'};" ":'這台 Mac'};"
+# RS655 主機卡在 Windows 以外一律寫「這台 Mac」(9ad07 預覽 3;r45_pv3_os_from_browser)
+k r40-host.js "out.push(it(isMac() ? '這台 Mac' : '這台電腦'," "out.push(it(!isWin() ? '這台 Mac' : '這台電腦',"
+# RS656 本人驗證窗在看不出系統時又寫 Touch ID(Linux 也說 Touch ID;9ad07 預覽 3;r45_pv3_owner_title_by_os)
+k r40-owner.js ": tr('確認是你本人'); };" ": tr('{h}:確認是你本人', { h: 'Touch ID' }); };"
+# RS657 本人驗證窗的 Mac 也寫成 Windows Hello(標題不照系統;r45_pv3_owner_title_by_os)
+k r40-owner.js "k === 'mac' ? tr('{h}:確認是你本人', { h: 'Touch ID' })" "k === 'mac' ? tr('{h}:確認是你本人', { h: 'Windows Hello' })"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -15,7 +15,7 @@
   },
   "shell.js": {
    "tool": "r40-split",
-   "sha256": "ec0205d2c61aae988013c61bb7e782aa9809063ed1bee7f992b9e054a0bc6772"
+   "sha256": "999b9910d7b3a74f6eba447512954f64c2ce4bc62d861881d719f65fc0ff56b9"
   },
   "chat-brands.css": {
    "tool": "r40-chat",

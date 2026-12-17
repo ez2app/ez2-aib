@@ -16079,6 +16079,34 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
         && xc.includes(':root[data-theme=light] .rm .rmz.seg button:not([aria-pressed=true]),:root[data-theme=light] .frh .seg button:not([aria-pressed=true]){background:var(--gold-cap);color:var(--gold-soft)}')
         && xc.includes(':root[data-theme=light] .bt.tab{border-color:var(--gold-line)}') && xc.includes(':root[data-theme=light] .frh .pull,:root[data-theme=light] .frb .pull{border-color:var(--gold-line);background:linear-gradient(var(--gold-cap),var(--gold-hov));box-shadow:none}')
         && ch.includes('<link rel="stylesheet" href="r40-extra.css">'), 'reason: r45_f4_light_no_black'); }
+    // 預覽 3(aeb5c k=light、9ad07「同類的一起翻」):淺色裡寫死深色的那幾樣都有自己的淺色規則(拉把照 F4 的上下拉把);深色那條原樣不動
+    { const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
+      // 把 r40-extra.css 拆成「選擇器 → 宣告」,只看淺色那幾條
+      const L = {}; for (const m of xc.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) for (const sel of m[1].split(',')) { const k = sel.trim(); if (k.startsWith(':root[data-theme=light] ')) L[k.slice(24)] = (L[k.slice(24)] || '') + m[2] + ';'; }
+      const has = (sel, re) => re.test(L[sel] || '');
+      const darkHex = /#(0|1|2|3)[0-9a-f]{2,5}\b|#000\b/i;
+      const want = [['.sdv i', /border-color:var\(--gold-line\)/], ['.sdv i', /background:linear-gradient\(90deg,var\(--gold-cap\),var\(--gold-hov\)\)/], ['.sdv i', /box-shadow:none/], ['.sdv i:after', /opacity:\.3/],
+        ...['.head .tabs', '.head .lk', '.lgb', '.tbs', '.frb .lkp', '.frb .lgp', '.gs', '.send>.hb', '.cbpal'].map((x) => [x, /border-color:var\(--gold-line\)/]),
+        ['.cmdpop', /background:var\(--panel\)/], ['.gp', /background:var\(--panel\)/], ['.artlay .artbox', /background:var\(--panel\)/], ['.cbsched', /background:var\(--panel2\)/], ['.cbcaldlg .ez2cal input', /background:var\(--panel2\)/]];
+      const miss = want.filter(([x, re]) => !has(x, re)).map(([x]) => x);
+      const darkInLight = Object.entries(L).filter(([k, v]) => /^(\.sdv|\.cmdpop|\.gp|\.artlay)/.test(k) && /background:[^;]*/.test(v) && darkHex.test(v.match(/background:[^;]*/)[0])).map(([k]) => k);
+      ok(!miss.length && !darkInLight.length && sc.includes('.sdv i{position:absolute;left:1px;top:50%;width:12px;height:56px;transform:translateY(-50%);box-sizing:border-box;border:2px solid #000;border-radius:5px;background:linear-gradient(90deg,#59606e,#343a45 45%,#23272f)'),
+        'reason: r45_pv3_light_like_dark ' + JSON.stringify({ miss, darkInLight })); }
+    // 預覽 3(9ad07,Windows 實走):右上角的電腦名照瀏覽器的平台,不看示意稿的 #os(r44 起 Windows 上也寫「這台 Mac」);認不出來寫「這台電腦」,不寫 Mac
+    { const apSrc = fs.readFileSync(path.join(__dirname, '../dist/aib-page.js'), 'utf8'), sj = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), hj = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-host.js'), 'utf8');
+      const osOf = (platform) => { const pw = { crypto: require('crypto').webcrypto, navigator: { userAgent: '', platform }, location: { pathname: '/' } }; pw.self = pw; pw.top = pw; vm.createContext(pw); pw.window = pw; vm.runInContext(apSrc, pw); return pw.AIB_PAGE.os(); };
+      const got = ['Win32', 'MacIntel', 'Linux x86_64', ''].map(osOf);
+      const def = (sj.match(/\nconst osKind=[^\n]*\n/) || [''])[0];
+      const nameOf = (k, sample) => { const c = vm.createContext({ AIB_PAGE: { os: () => k }, $: () => ({ value: sample }) }); vm.runInContext(def.replace('const osKind=', 'this.osKind=').replace(',osName=', ';this.osName='), c); return c.osName(); };
+      const names = [nameOf('win', 'mac'), nameOf('mac', 'win'), nameOf('', 'mac')];
+      ok(JSON.stringify(got) === '["win","mac","",""]' && JSON.stringify(names) === '["這台 Windows","這台 Mac","這台電腦"]' && !sj.includes("$('#os').value==='win'?'這台 Windows':'這台 Mac'") && sj.includes('${osName()}</span>')
+        && hj.includes("out.push(it(isMac() ? '這台 Mac' : '這台電腦',"), 'reason: r45_pv3_os_from_browser ' + JSON.stringify({ got, names })); }
+  // r45 預覽 3(9ad07 q_392193085b4067bd a):本人驗證窗的標題,Windows 寫 Windows Hello、Mac 寫 Touch ID,Linux / 看不出的寫中性的「確認是你本人」(四語);不再只看 userAgent 有沒有 Windows
+  { const ow = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8'), a = ow.indexOf('  const TR = {'), b = ow.indexOf('  const tok = '), c = ow.indexOf('  const osKind = '), d = ow.indexOf('\n', ow.indexOf('  const title = '));
+    const mk = (os, lang) => new Function('document', 'AIB_PAGE', ow.slice(a, b) + ow.slice(c, d) + '\nreturn title();')({ documentElement: { lang } }, os === null ? undefined : { os: () => os });
+    const got = [['win', 'zh-TW'], ['mac', 'zh-TW'], ['', 'zh-TW'], [null, 'zh-TW'], ['', 'en'], ['', 'ja'], ['', 'ko'], ['win', 'en']].map(([o, l]) => { try { return mk(o, l); } catch (e) { return 'ERR ' + e.message; } });
+    ok(a > 0 && b > a && c > 0 && d > c && JSON.stringify(got) === JSON.stringify(['Windows Hello:確認是你本人', 'Touch ID:確認是你本人', '確認是你本人', '確認是你本人', 'Confirm it is you', 'ご本人の確認', '본인 확인', 'Windows Hello: confirm it is you'])
+      && !/isWin\(\)|userAgent/.test(ow) && ow.includes('<h2 id="r40vt">${esc(title())}</h2>'), 'reason: r45_pv3_owner_title_by_os ' + JSON.stringify(got)); }
     // 加主機在面板第一顆;恢復預設只還原外觀;小膠囊選單拿掉;設定面板的顏色都用佈景變數
     HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=reset]') } }); const rs = JSON.stringify(HB.look) === JSON.stringify(vm.runInContext('hbLookFix(null)', bx)) && HB.P.style === 'h';
     HB.setOpen(true); HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=add]') } });
@@ -16894,7 +16922,7 @@ lateChecks.push((async () => {
     lang(B.r40data, 'ja'); const j1 = D.todo(tk);
     lang(B.r40data, 'zh-TW'); const z2 = D.todo(tk);
     ok(e1 === 'You pressed Cancel, so nothing was changed.' && k1.startsWith('확인 창에서 거부') && z1 === '你按了取消,所以什麼都沒改。' && j1.includes('title="この機能はまだつながっていません"') && z2.includes('title="這個功能還沒接上"')
-      && rd('r40-owner.js').includes("${esc(tr('{h}:確認是你本人', { h: isWin() ? 'Windows Hello' : 'Touch ID' }))}") && rd('r40-data.js').includes("notify(tr('{n} 開好了', { n: o.n }), tr('可以開始派工'), k)"), 'reason: r40_r22_owner_and_notices ' + e1 + ' ' + j1); }
+      && rd('r40-owner.js').includes("tr('{h}:確認是你本人', { h: 'Windows Hello' })") && rd('r40-data.js').includes("notify(tr('{n} 開好了', { n: o.n }), tr('可以開始派工'), k)"), 'reason: r40_r22_owner_and_notices ' + e1 + ' ' + j1); }
   lang(B.r40talk, 'zh-TW'); lang(B.r40perm, 'zh-TW');
   ok(T._conv.sum([{ state: 'open', source: 'ai_suggest', text: 'x' }])[0] === 'AI 的建議:x' && P._html({ code: 'ab12c', n: '甲' }).includes('>權限<'), 'reason: r40_r22_zh_unchanged');
 })());
@@ -18175,7 +18203,7 @@ lateChecks.push((async () => {
   const cells = {}; for (const m of html.matchAll(/<div class="rmc k-(\w+)" data-r="\w+"><h4>([^<]*)/g)) cells[m[1]] = m[2];
   const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), s0 = sh.indexOf('const sst=o=>'), s1 = sh.indexOf('\n', s0);
   const home = { aaaaa: 'code', bbbbb: 'idle', ccccc: 'idle', ddddd: 'idle' };
-  const CW = { f: { contentWindow: { __seatQueued: (c) => Q2.includes(c), __seatState: Object.fromEntries(Object.entries(home).map(([c, r]) => [c, { r, t: cells[r] }])) }, contentDocument: { querySelector: (q) => { const c = /data-rs="(\w+)"/.exec(q)[1], r = home[c]; return r ? { closest: () => ({ dataset: { r }, querySelector: () => ({ firstChild: { textContent: cells[r] } }) }) } : null; } } } };
+  const CW = { f: { contentWindow: { __seatQueued: (c) => Q2.includes(c), __seatState: Object.fromEntries(Object.entries(home).map(([c, r]) => [c, { r, t: cells[r] }])) }, contentDocument: { querySelector: (q) => { const c = (/data-rs="(\w+)"/.exec(q) || [])[1], r = home[c]; return r ? { closest: () => ({ dataset: { r }, querySelector: () => ({ firstChild: { textContent: cells[r] } }) }) } : null; } } } };
   const sst = new Function('CW', sh.slice(s0, s1) + '\nreturn sst;')(CW);
   const left = ['aaaaa', 'bbbbb', 'ccccc'].map((c) => sst({ st: 'ok', code: c }));
   ok(t0 > 0 && s0 > 0 && cells.idle === '閒置中' && html.includes('<h4>閒置中<i class="rmq"> · 排隊 2</i><b>3</b></h4>') && !/排隊/.test(cells.code)

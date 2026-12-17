@@ -52,7 +52,7 @@ w "for (const x of m.addedNodes) n += 1 + (x.getElementsByTagName ? x.getElement
 w " && o.outerHTML === o.__l) continue;" ") continue;"
 # TP20 共同對話又先把全部列組成 HTML 再交 tlCap 切(shared_rows_lazy)
 w "        return () => r.mk(open); // 交函式給 tlCap" "        return r.mk(open); // 交函式給 tlCap"
-# TP21 往上看時重畫,不把畫面最上面那一則放回原位(tl_reading_up_anchor_and_new_count / tl_kept_no_scroll_write)
+# TP21 往上看時重畫,不把畫面最上面那一則放回原位(tl_reading_up_anchor_and_new_count)
 w "    if (Math.abs(d) >= 1) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }" "    if (false) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }"
 # TP22 「回到最新」不寫新進來幾則(tl_reading_up_anchor_and_new_count)
 w "tlEndPaint(b, S.tlFree ? tlNewN(t) : 0, S.tlFree ? tlNewBy(t) : []);" "tlEndPaint(b, 0, S.tlFree ? tlNewBy(t) : []);"
@@ -94,7 +94,7 @@ w "long_tasks: lt ? perfCap(PERF.lt - PERF.lt0, 100000) : null," "long_tasks: lt
 w "probe: null, browser: br[0], browser_major: br[1]," "probe: null, browser: br[0], browser_major: br[1], ua: String(w.navigator && w.navigator.userAgent),"
 # TP41 請求不帶 X-AIB-Tab(18992 B6 分不出分頁)(perf_tab_header)
 w "    if (t) h['X-AIB-Tab'] = TAB; //" "    if (0) h['X-AIB-Tab'] = TAB; //"
-# TP42 aibd 回不認得的名字,提示把欄位名直接放上畫面(aib_page_perf → aib_page_note_from_over、perf_note_from_aibd_over;那一行在共用的 aib-page.js)
+# TP42 aibd 回不認得的名字,提示把欄位名直接放上畫面(aib_page_note_from_over;那一行在共用的 aib-page.js)
 p aib-page.js "(over || []).map((k) => s.names[k] || s.other)" "(over || []).map((k) => s.names[k] || k)"
 # TP43 重畫花的時間沒量(render_ms 永遠 0)(perf_wired)
 w "    PERF.rms += perfNow() - pfT0;" "    PERF.rms += 0;"
