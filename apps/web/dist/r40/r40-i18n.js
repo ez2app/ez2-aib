@@ -288,7 +288,7 @@
     '已再送一次;這一輪還沒結束的話,會排在它後面': ['Sent again; if this round hasn\'t finished, it waits behind it', 'もう一度送りました。この回がまだ終わっていなければ、その後ろに並びます', '다시 보냈습니다. 이번 차례가 아직 안 끝났으면 그 뒤에 줄을 섭니다'],
     '這一回合在跑 ·': ['This round is running ·', 'この回は実行中 ·', '이번 차례 실행 중 ·'],
     '從這一回合第一筆輸出算起': ['Counted from this round\'s first output', 'この回の最初の出力から数えています', '이번 차례 첫 출력부터 계산'],
-    // 事件列的時間是另一個 <span class="tf">,文字節點只到「 · 」為止(12-17 andymini 實走看到的形狀)
+    // 事件列的時間是另一個 <span class="tf">,文字節點只到「 · 」為止(12-17 測試機實走看到的形狀)
     '✓ 這一回合做完 ·': ['✓ Round done ·', '✓ この回は完了 ·', '✓ 이번 차례 완료 ·'],
     '✗ 這一回合出錯 ·': ['✗ This round hit an error ·', '✗ この回でエラー ·', '✗ 이번 차례 오류 ·'],
     '▶ 開始 ·': ['▶ Started ·', '▶ 開始 ·', '▶ 시작 ·'],
@@ -395,7 +395,7 @@
     '這版 AIB 還沒有每小時用量': ['This AIB version has no hourly usage yet', 'この版の AIB には 1 時間ごとの使用量がまだありません', '이 버전의 AIB에는 아직 시간별 사용량이 없습니다'],
     '— 這版 AIB 還沒有每小時用量': ['— This AIB version has no hourly usage yet', '— この版の AIB には 1 時間ごとの使用量がまだありません', '— 이 버전의 AIB에는 아직 시간별 사용량이 없습니다'],
     '讀不到用量': ['Couldn\'t read usage', '使用量を読めません', '사용량을 읽을 수 없음'],
-    // 席位「數據與設定」Token 消耗(b58db 12-17 r42,andymini en / ja 實走還是中文):開席以來、輸出 / 新輸入 / 重讀、每小時、紀錄表頭;數字本身由 shell.js big4 照頁面語言寫
+    // 席位「數據與設定」Token 消耗(b58db 12-17 r42,測試機 en / ja 實走還是中文):開席以來、輸出 / 新輸入 / 重讀、每小時、紀錄表頭;數字本身由 shell.js big4 照頁面語言寫
     'Token 紀錄': ['Token log', 'Token 記録', 'Token 기록'],
     '時間': ['Time', '時刻', '시간'],
     '花掉': ['Used', '消費', '사용'],
@@ -549,7 +549,7 @@
     ['這一輪新算 {n} token', ['{n} tokens newly computed this round', 'この回で新しく計算 {n} トークン', '이번 차례 새로 계산 {n}토큰']],
     // Token 消耗曲線(b58db 12-17,Andy 要算力動畫曲線):沒資料時的說明
     ['讀不到用量({x})', ['Couldn\'t read usage ({x})', '使用量を読めません({x})', '사용량을 읽을 수 없음({x})']],
-    // 席位「數據與設定」Token 消耗(b58db 12-17 r42,andymini en / ja 實走還是中文):開席以來、輸出 / 新輸入 / 重讀、每小時、紀錄表頭;數字本身由 shell.js big4 照頁面語言寫
+    // 席位「數據與設定」Token 消耗(b58db 12-17 r42,測試機 en / ja 實走還是中文):開席以來、輸出 / 新輸入 / 重讀、每小時、紀錄表頭;數字本身由 shell.js big4 照頁面語言寫
     ['開席以來 · {x} 起', ['Since the seat opened · from {x}', '席を開いてから · {x} から', '자리를 연 뒤 · {x}부터']],
     ['輸出 {x} · 新輸入 {y} · 另外重讀 {z}', ['Output {x} · new input {y} · re-read separately {z}', '出力 {x} · 新規入力 {y} · 別に再読込 {z}', '출력 {x} · 새 입력 {y} · 별도 다시 읽기 {z}']],
     ['{x} / 小時', ['{x} / hour', '{x} / 時間', '{x} / 시간']],

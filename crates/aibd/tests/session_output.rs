@@ -162,7 +162,7 @@ impl Daemon {
     /// red (never skipped). Both streams' ends are told before the segment closes: the second
     /// end's event is written first, then the segment file is synced and its closing told
     /// (`SessionOutput::closed` → `output_seg::Writer::close`), so a reader can see both ends a
-    /// moment before the segment's close (r42w 4b73f51e9a linmini, under a full workspace).
+    /// moment before the segment's close (r42w 4b73f51e9a test host, under a full workspace).
     async fn segment_closed(&self, id: &str) -> Value {
         let end = Instant::now() + Duration::from_secs(30);
         loop {

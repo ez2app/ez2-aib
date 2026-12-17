@@ -15610,7 +15610,7 @@ lateChecks.push((async () => {
   ok(['r40-data.js', 'r40-chat-data.js', 'r40-flow-data.js'].every((f) => rf(f).includes("try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); }"))
     && !['shell.js', 'shell.html', 'chat.html', 'flow.js', 'flow.html'].some((f) => rf(f).includes('r40-i18n')), 'reason: r41_i18n_loaded_by_data_files');
   // r42 單席對話四語(b58db 12-17,Andy「這個翻譯再看一下那些要修」:5f2ea2701e 實走 en / ja,席窗頂牌、事件列、分頁、輸入框提示還是中文)
-  //   事件列的時間是另一個 <span class="tf">(tfs),文字節點只到「 · 」為止:照這個形狀比(andymini 實走才看出來)
+  //   事件列的時間是另一個 <span class="tf">(tfs),文字節點只到「 · 」為止:照這個形狀比(測試機實走才看出來)
   {
     const J = mk('ja').X.t, wsj = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cf = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-frame40.js'), 'utf8');
     const ph = '只對 AIB2整合統籌 說…(⌘+Enter 送出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)';
@@ -16972,7 +16972,7 @@ lateChecks.push((async () => {
   ok(T.pluginOn('aib-host') === false, 'reason: r42_plugin_off_hides_now');
   // r40-plug:plugin_set 回 ok 才叫，叫在 act 之後;沒有 __r40Slots(舊頁)不出錯
   const i1 = pg.indexOf("const r = await ST.act({ type: 'plugin_set', name, on });"), i2 = pg.indexOf("if (r && r.state === 'ok') slotsAll().forEach((SL) => { try { SL.pluginChanged(name, on); }");
-  // 主機列在 chat.html 那一框(andymini r42pre 實走：外框沒有 __r40Slots)⇒ 自己這框 + 同源 iframe 都找;跨源讀了會丟錯的框略過
+  // 主機列在 chat.html 那一框(測試機 r42pre 實走：外框沒有 __r40Slots)⇒ 自己這框 + 同源 iframe 都找;跨源讀了會丟錯的框略過
   const sa = (pg.match(/  const slotsAll = \(\) => \{[^\n]*\n/) || [''])[0], hits = [];
   const fr = (S) => ({ contentWindow: S === 'x' ? { get __r40Slots() { throw new Error('cross'); } } : { __r40Slots: S } });
   const one = { pluginChanged: (id, on) => hits.push('frame ' + id + ' ' + on) };
@@ -16996,7 +16996,7 @@ lateChecks.push((async () => {
     ok(!!line && sbx.window.__r40Slots === undefined && onNow === true && rd1.includes('/api/v1/plugins/aib-host/data/host.samples%401') && ac1.includes('plugin_watch') && offNow === false,
       'reason: r42_plugin_set_reaches_chat_frame ' + JSON.stringify([!!line, onNow, rd1, ac1, offNow])); }
 })());
-// Token 消耗那一塊四語(b58db 12-17 r42,andymini en / ja 實走還是「55 萬」「開席以來」):big4 照頁面語言縮寫，中文照舊;字在 r40-i18n 表裡
+// Token 消耗那一塊四語(b58db 12-17 r42,測試機 en / ja 實走還是「55 萬」「開席以來」):big4 照頁面語言縮寫，中文照舊;字在 r40-i18n 表裡
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const line = (sh.match(/const big4=n=>\{[^\n]*\};/) || [''])[0];
   const b4 = (lang) => { const g = { document: { documentElement: { lang } }, Intl }; vm.createContext(g); return vm.runInContext(line + ';big4', g); };

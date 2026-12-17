@@ -130,7 +130,7 @@
     P.busy = false; repaint();
   }
 
-  // 主機列(r40-slots.js)在對話框那一框(chat.html iframe),不在外框:自己這框 + 同源的 iframe 都找(andymini r42pre 實走：外框沒有 __r40Slots)
+  // 主機列(r40-slots.js)在對話框那一框(chat.html iframe),不在外框:自己這框 + 同源的 iframe 都找(測試機 r42pre 實走：外框沒有 __r40Slots)
   const slotsAll = () => { const L = []; const add = (w) => { try { const S = w && w.__r40Slots; if (S && typeof S.pluginChanged === 'function' && !L.includes(S)) L.push(S); } catch (e) { /* 跨源的框讀不到就算了 */ } }; add(window); for (const f of document.querySelectorAll('iframe')) add(f.contentWindow); return L; };
   async function set(name, on) {
     if (ST.busy || !ST.act) return;

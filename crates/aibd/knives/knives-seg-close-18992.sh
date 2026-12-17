@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# r42w (9ad07 12-17, linmini 4b73f51e9a): both streams' ends close the session's segment and say
+# r42w (9ad07 12-17, test host 4b73f51e9a): both streams' ends close the session's segment and say
 # so; the test waits for that close (at most 30 s, then red), never reads before it. Run from the
 # repo root.
 set -eo pipefail
