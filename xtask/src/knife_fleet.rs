@@ -714,7 +714,15 @@ mod tests {
 
     #[test]
     fn every_row_is_in_one_count_or_named() {
-        let rows = ["BIT", "NOT-RUN", "BITX", "TIMEOUT", "", "SURVIVED", "NOT-FALLEN"];
+        let rows = [
+            "BIT",
+            "NOT-RUN",
+            "BITX",
+            "TIMEOUT",
+            "",
+            "SURVIVED",
+            "NOT-FALLEN",
+        ];
         let u = unknown_statuses(&rows);
         assert_eq!(u, vec![(2, "BITX"), (4, "")], "reason: unknown_missed");
         let known = rows.len() - u.len();
