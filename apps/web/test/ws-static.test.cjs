@@ -14657,7 +14657,7 @@ lateChecks.push((async () => {
   ok(md('```\n沒關') === '```\n沒關' && md('```a\n```b\nc\n```\nd') === '<pre class="md-pre"><code>```b\nc</code></pre>d', 'reason: md_fence_unclosed'); // afb95 N1:沒收尾的開頭當普通字
   // afb95 L1 / M1:病態行(一則 32 KiB 的上限)都要很快畫完;原本的標題、連結正規式是 n³ / n²,會卡死頁面
   { const K = 32 * 1024, slow = [];
-    const bad = { head: '# a' + ' '.repeat(K - 4) + 'x', head2: '## ' + ' '.repeat(K - 4) + '#', link: '[a'.repeat(K / 2), link2: '[' + 'a'.repeat(150) + '](', linkUrl: '[x](http://' + 'a'.repeat(K - 12), bold: '**a '.repeat(K / 4), code: '`a'.repeat(K / 2), list: '- ' + '*'.repeat(K - 2), fence: '```a\n'.repeat(K / 5), pipes: '|'.repeat(K / 2) + '\n' + '|-'.repeat(K / 4), table: '|a|b|\n|-|-|\n' + '|x|\n'.repeat(K / 4 - 4), heads: '|a|\n'.repeat(K / 4), dashes: '|a|\n|' + '-'.repeat(K - 6),
+    const bad = { hrs: '- '.repeat(K / 2 - 1) + 'x', hrs2: '- - -' + ' '.repeat(K - 6) + 'x', ticks: '|a|\n|-|\n' + '|`'.repeat(K / 2 - 4), head: '# a' + ' '.repeat(K - 4) + 'x', head2: '## ' + ' '.repeat(K - 4) + '#', link: '[a'.repeat(K / 2), link2: '[' + 'a'.repeat(150) + '](', linkUrl: '[x](http://' + 'a'.repeat(K - 12), bold: '**a '.repeat(K / 4), code: '`a'.repeat(K / 2), list: '- ' + '*'.repeat(K - 2), fence: '```a\n'.repeat(K / 5), pipes: '|'.repeat(K / 2) + '\n' + '|-'.repeat(K / 4), table: '|a|b|\n|-|-|\n' + '|x|\n'.repeat(K / 4 - 4), heads: '|a|\n'.repeat(K / 4), dashes: '|a|\n|' + '-'.repeat(K - 6),
       deep: Array.from({ length: 250 }, (_, k) => ' '.repeat(k) + '- a').join('\n'), listGap: '- a\n' + '\n'.repeat(K - 8) + 'x', gaps: ('- a\n' + '\n'.repeat(60) + '  b\n').repeat(K / 70 | 0), quote: '>'.repeat(K), quotes: '> a\n'.repeat(K / 4), star: '*a '.repeat(K / 3 | 0), star3: '***a '.repeat(K / 5 | 0), tilde: '~~a '.repeat(K / 4), img: '![a'.repeat(K / 3 | 0), img2: ('![' + 'a'.repeat(190) + '](').repeat(K / 200 | 0), hr: '-'.repeat(K - 1) + 'x', spaces: ' '.repeat(K) };
     bad.link2 = bad.link2.repeat(Math.floor(K / bad.link2.length));
     // 由短到長:1 KiB、4 KiB、32 KiB;短的就慢了就不再試長的(回溯的寫法在 32 KiB 要跑幾小時,不能讓整支測試卡住)
@@ -14674,6 +14674,11 @@ lateChecks.push((async () => {
     ok(md('a | b | c\n:-- | :-: | --:\n1 | 2 | 3') === T2('<th>a</th><th class="md-tc">b</th><th class="md-tr">c</th>', '<tr><td>1</td><td class="md-tc">2</td><td class="md-tr">3</td></tr>'), 'reason: md_table_align');
     ok(md('|a|b|\n|-|-|\n|x\\|y|z<br>w|\n|1|2|3|\n|只有一格|') === T2('<th>a</th><th>b</th>', '<tr><td>x|y</td><td>z<br>w</td></tr><tr><td>1</td><td>2 | 3</td></tr><tr><td>只有一格</td></tr>'), 'reason: md_table_no_text_lost');
     ok(['a | b', '| a | b |\n|---|', '| a |\n普通', 'x\n|---|---|', '|---|---|', 'cat x | wc\n好'].every((t) => md(t) === t), 'reason: md_table_only_when_it_is'); }
+  // aeb5c 12-18:行內碼裡的 | 不切格、<br> 照字;年份開頭的句子不是清單;中間有空白的 * * * 也是分隔線
+  ok(md('|a|b|\n|-|-|\n|`x | y`|`<br>`|\n|`沒收|尾|') === '<div class="md-tw"><table class="md-t"><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td><code class="md-c">x | y</code></td><td><code class="md-c">&lt;br&gt;</code></td></tr><tr><td>`沒收</td><td>尾</td></tr></tbody></table></div>', 'reason: md_table_code_cell');
+  ok(md('2026. 是今年') === '2026. 是今年' && md('12. x').includes('start="12"'), 'reason: md_year_is_not_a_list');
+  ok(['* * *', '- - -', '***', '_ _ _'].every((t) => md(t) === '<div class="md-hr"></div>') && md('- - x').includes('<li>'), 'reason: md_hr_spaced');
+  { const css = read('apps/web/dist/ws.css'); ok(css.includes('.me .md-c,.me .md-pre,.me .md-t th{background:color-mix(in srgb,currentColor 10%,transparent)}') && css.indexOf('.me .md-t th{') > css.indexOf('.md-t th{background:var(--panel2)'), 'reason: md_own_bubble_header'); }
   // 兩層清單、續行、待辦(Andy 12-18「還有沒有類似的,一併修正」)
   ok(md('- a\n  - b\n  - c\n- d') === '<ul class="md-ul"><li>a<ul class="md-ul"><li>b</li><li>c</li></ul></li><li>d</li></ul>' && md('1. a\n   - x\n2. b') === '<ol class="md-ol"><li>a<ul class="md-ul"><li>x</li></ul></li><li>b</li></ol>', 'reason: md_list_nested ' + md('1. a\n   - x\n2. b'));
   ok(md('- a\n    - b\n  - c\n- d') === '<ul class="md-ul"><li>a<ul class="md-ul"><li>b</li><li>c</li></ul></li><li>d</li></ul>', 'reason: md_list_outdent');

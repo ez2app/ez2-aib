@@ -59,7 +59,7 @@ kf apps/web/dist/ws.js ' || mdCells(hd).length !== d.length) return null;' ') re
 # MD24 多出來的格丟掉(reason: md_table_no_text_lost)
 kf apps/web/dist/ws.js "c.push(c.splice(n - 1).join(' | '));" "c.splice(n);"
 # MD25 格裡的字把跳脫還原(reason: md_no_raw_tag)
-kf apps/web/dist/ws.js "mdInline(v).replace(/&lt;br ?\/?&gt;/gi, '<br>')" "mdInline(v).replace(/&lt;/gi, '<')"
+kf apps/web/dist/ws.js "|&lt;br ?\/?&gt;/gi, (m, c) => c || '<br>')" "|&lt;/gi, (m, c) => c || '<')"
 # MD26 靠右 / 置中沒照冒號(reason: md_table_align)
 kf apps/web/dist/ws.js "return d.map((x) => (x.endsWith(':') ?" "return d.map((x) => (x.endsWith('!') ?"
 # MD27 清單沒有層次(reason: md_list_nested)
@@ -70,4 +70,10 @@ kf apps/web/dist/ws.js '      if (MD_HR.test(ln)) { seg.push(' '      if (MD_HR.
 kf apps/web/dist/ws.js '\*([^\s*<./][^*\n<]{0,400})\*(?![\w*/.-])/g' '\*([^\s*<][^*\n<]{0,400})\*/g'
 # MD30 引用不轉(reason: md_quote)
 kf apps/web/dist/ws.js '      if (depth < 3 && MD_Q.test(ln)) {' '      if (depth < 0 && MD_Q.test(ln)) {'
+# MD31 真人自己那一則的表頭照舊用深底(aeb5c M1)(reason: md_own_bubble_header)
+kf apps/web/dist/ws.css '.me .md-c,.me .md-pre,.me .md-t th{background:' '.me .md-c,.me .md-pre{background:'
+# MD32 年份開頭的句子變清單(reason: md_year_is_not_a_list)
+kf apps/web/dist/ws.js 'MD_OL = /^\s*(\d{1,3})' 'MD_OL = /^\s*(\d{1,9})'
+# MD33 行內碼裡的 | 也切格(reason: md_table_code_cell)
+kf apps/web/dist/ws.js "      if (e > 0) { c += t.slice(k, e + 1)" "      if (e > t.length) { c += t.slice(k, e + 1)"
 echo "knives-md-render: 全咬"

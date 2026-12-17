@@ -2966,6 +2966,10 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .md-t td+td,.md-t th+th{border-left:1px solid var(--line2)}
 .md-t tbody tr:last-child td{border-bottom:0}
 .md-t .md-tc{text-align:center}.md-t .md-tr{text-align:right}
+/* 真人自己那一則(金色底深字):底和線用泡泡自己的字色調淡,字才看得到(aeb5c M1:表頭 1.03) */
+.me .md-c,.me .md-pre,.me .md-t th{background:color-mix(in srgb,currentColor 10%,transparent)}
+.me .md-c,.me .md-pre,.me .md-tw,.me .md-q,.me .md-t th,.me .md-t td{border-color:color-mix(in srgb,currentColor 32%,transparent)}
+.me .md-hr{background:color-mix(in srgb,currentColor 32%,transparent)}.me .md-q{color:inherit}
 /* 頁面效能監測(9ad07 12-15):超過門檻才出現的右下角一行;點開看最近每分鐘一筆的紀錄 */
 .perfnote{position:fixed;right:12px;bottom:12px;z-index:9000;max-width:min(560px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--panel,#1a1d24);color:var(--text,#eee);border:1px solid var(--gold,#e6b93a);box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.5;cursor:pointer}
 .perfnote[hidden]{display:none}

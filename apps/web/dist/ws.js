@@ -156,11 +156,13 @@
     // 斜體:前後要是空白、中文或標點才算;*.js、a*b*c、/*註解*/ 不是(萬用字元、算式、程式照原樣)
     .replace(/(^|[^\w*/\\.-])\*([^\s*<./][^*\n<]{0,400})\*(?![\w*/.-])/g, (m, a, b) => (/\s$/.test(b) ? m : `${a}<i class="md-i">${b}</i>`))
     .replace(/~~([^\s~<][^~\n<]{0,400})~~/g, (m, b) => (/\s$/.test(b) ? m : `<s class="md-s">${b}</s>`)))).join('');
-  // 表格一行切成格(Andy 12-18「|---|---| 的語法,如何在對話中也能正確的顯示」):頭尾的 | 不算,\| 是字;逐字走一遍,不用會回溯的正規式
+  // 表格一行切成格(Andy 12-18「|---|---| 的語法,如何在對話中也能正確的顯示」):頭尾的 | 不算,\| 和行內碼裡的 | 是字;逐字走一遍,不用會回溯的正規式
   const mdCells = (ln) => {
-    const t = ln.trim(), out = []; let c = '';
+    const t = ln.trim(), out = []; let c = '', tick = true;
     for (let k = t[0] === '|' ? 1 : 0; k < t.length; k++) {
-      if (t[k] === '\\' && t[k + 1] === '|') { c += '|'; k++; } else if (t[k] === '|') { out.push(c.trim()); c = ''; } else c += t[k];
+      const e = t[k] === '`' && tick ? t.indexOf('`', k + 1) : -1;
+      if (t[k] === '`' && e < 0) tick = false; // 後面沒有收尾的,不再往後找
+      if (e > 0) { c += t.slice(k, e + 1).replace(/\\\|/g, '|'); k = e; } else if (t[k] === '\\' && t[k + 1] === '|') { c += '|'; k++; } else if (t[k] === '|') { out.push(c.trim()); c = ''; } else c += t[k];
     }
     if (c.trim() || !out.length) out.push(c.trim());
     return out;
@@ -172,7 +174,7 @@
     if (d.length > 40 || !d.every((x) => /^:?-+:?$/.test(x)) || mdCells(hd).length !== d.length) return null;
     return d.map((x) => (x.endsWith(':') ? (x[0] === ':' ? ' class="md-tc"' : ' class="md-tr"') : ''));
   };
-  const MD_UL = /^\s*[-*+]\s+/, MD_OL = /^\s*(\d{1,9})[.)]\s+/, MD_HR = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/, MD_Q = /^ {0,3}&gt;(?:&gt;| |$)/;
+  const MD_UL = /^\s*[-*+]\s+/, MD_OL = /^\s*(\d{1,3})[.)]\s+/, MD_HR = /^\s*(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/, MD_Q = /^ {0,3}&gt;(?:&gt;| |$)/;
   const mdInd = (ln) => { let n = 0; for (const c of ln) { if (c === ' ') n++; else if (c === '\t') n += 4; else break; } return n; };
   // 清單:縮排 2 格以上就往裡一層(最多 6 層);縮排的續行留在同一項裡;交回 [html, 下一行]
   function mdList(L, i) {
@@ -180,7 +182,7 @@
     const close = () => { h += `</li></${st.pop().o ? 'ol' : 'ul'}>`; };
     for (; i < L.length; i++) {
       const ln = L[i], isU = MD_UL.test(ln), isO = !isU && MD_OL.test(ln);
-      if (MD_HR.test(ln)) break;
+      if (st.length && MD_HR.test(ln)) break; // 第一行一定吃掉,不會停在原地
       if (!isU && !isO) {
         let k = i; while (k < L.length && !L[k].trim()) k++; // 空行後面還是縮排的,才算同一張清單
         if (k >= L.length || mdInd(L[k]) < 2 || mdInd(L[k]) <= st[0].ind || /^\s*```/.test(L[k]) || mdTable(L[k], L[k + 1])) break;
@@ -226,7 +228,7 @@
       const al = mdTable(ln, L[i + 1]);
       if (al) {
         // 多出來的格併進最後一格,字不會不見;少的就少,不補空格;格裡的 <br> 換行
-        const tr = (x, tag) => { const c = mdCells(x), n = al.length; if (c.length > n) c.push(c.splice(n - 1).join(' | ')); return `<tr>${c.map((v, k) => `<${tag}${al[k]}>${mdInline(v).replace(/&lt;br ?\/?&gt;/gi, '<br>')}</${tag}>`).join('')}</tr>`; };
+        const tr = (x, tag) => { const c = mdCells(x), n = al.length; if (c.length > n) c.push(c.splice(n - 1).join(' | ')); return `<tr>${c.map((v, k) => `<${tag}${al[k]}>${mdInline(v).replace(/(<code class="md-c">[^<]*<\/code>)|&lt;br ?\/?&gt;/gi, (m, c) => c || '<br>')}</${tag}>`).join('')}</tr>`; };
         const rows = [], head = tr(ln, 'th');
         for (i += 2; i < L.length && L[i].includes('|'); i++) rows.push(tr(L[i], 'td'));
         seg.push({ b: true, h: `<div class="md-tw"><table class="md-t"><thead>${head}</thead><tbody>${rows.join('')}</tbody></table></div>` });
