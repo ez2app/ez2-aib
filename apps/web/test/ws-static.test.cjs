@@ -14525,8 +14525,13 @@ lateChecks.push((async () => {
   const sameDay = new Date(soon * 1000).toDateString() === new Date(now * 1000).toDateString();
   const w1 = box.st({ state: 'limit', limited_until: soon, usage: [] }, null, now).w, w2 = box.st({ state: 'limit', limited_until: tmr, usage: [] }, null, now).w, w0 = box.st({ state: 'limit', usage: [] }, null, now).w;
   ok(w1 === '到上限 · ' + (sameDay ? hm(soon) : box.md(soon * 1000)) + ' 恢復' && w2 === '到上限 · ' + box.md(tmr * 1000) + ' 恢復' && w0 === '到上限', 'reason: acct_limited_until_not_said ' + JSON.stringify([w1, w2, w0]));
-  ok(ws.includes("const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';") && ws.includes("else if (exp !== '—') amParts.push("), 'reason: acct_expires_said_not_shown');
-  ok(ws.includes("const spentSaid = typeof a.spent_said === 'string' && a.spent_said ?") && (ws.match(/\(\$\{pct\}%\)<\/b><\/span>\$\{spentSaid\}|未設上限'\}<\/b><\/span>\$\{spentSaid\}/g) || []).length === 2, 'reason: acct_spent_said_not_shown');
+  ok(ws.includes("const exp = expW ? expW : am && am.renews ? am.renews : '—';") && ws.includes("else if (exp !== '—') amParts.push("), 'reason: acct_expires_said_not_shown');
+  ok(ws.includes("const spentSaid = spW ? `<span class=\"acpold\">${esc(spW)}</span>` : '';") && (ws.match(/\(\$\{pct\}%\)<\/b><\/span>\$\{spentSaid\}|未設上限'\}<\/b><\/span>\$\{spentSaid\}/g) || []).length === 2, 'reason: acct_spent_said_not_shown');
+  { // r42(18992 195e17085b):expires_code / spent_code ⇒ 頁面自己的字;沒這兩欄(舊 aibd)或不認得的代碼 ⇒ 照 *_said 原字(9ad07 12-17)
+    const l1 = ws.split('\n').find((x) => x.includes('const EXPW = {')) || '', l2 = ws.split('\n').find((x) => x.includes("const spW = a.spent_code === 'local_count'")) || '';
+    const f = new Function('a', l1 + '\n' + l2 + '\nreturn [expW, spW];');
+    const r = [f({ expires_code: 'key_no_end', expires_said: 'x', spent_code: 'local_count', spent_said: 'y' }), f({ expires_code: 'unknown', spent_code: null, spent_said: 'y' }), f({ expires_said: '舊說法', spent_said: '舊累計' }), f({ expires_code: 'new_code', expires_said: '原字', spent_code: 'new_code', spent_said: '原字2' }), f({})];
+    ok(JSON.stringify(r) === JSON.stringify([['金鑰沒有到期日', '本機累計，不是帳單'], ['查不到', ''], ['舊說法', '舊累計'], ['原字', '原字2'], ['', '']]), 'reason: r42_ws_expires_spent_code ' + JSON.stringify(r)); }
 }
 // r40 左上更新燈照 VN.kind(b58db 轉 9ad07 12-15):green = 正式版(綠燈、✓、「有新版」),yellow / 沒寫 = 預覽版(黃);不再寫死黃
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), i = sh.indexOf('function brandt(){'), j = sh.indexOf('\nfunction brandPlay', i);
@@ -14880,6 +14885,10 @@ lateChecks.push((async () => {
   { const sz = mk(ALL).A.body(), sj = ja.A.body(), sk = ko.A.body(), se = en.A.body();
     const odd = mk(ALL, 'en'); odd.ST.d.providers[0].accounts[1].spent_said = '新的說法 <b>'; const so = odd.A.body();
     ok(so.includes('· 新的說法 &lt;b&gt;</small>') && sz.includes('· 本機累計，不是帳單') && se.includes('· Running total on this machine, not a bill') && !se.includes('本機累計') && sj.includes('· この端末での累計で、請求額ではありません') && sk.includes('· 이 기기에서의 누계이며 청구액이 아닙니다'), 'reason: r42_acct_spent_said_lang ' + se.slice(0, 600) + so.slice(0, 600)); }
+  // 8c. spent_code(18992 195e17085b):local_count ⇒ 這一語自己寫;null ⇒ 不寫;沒這欄(舊 aibd)/ 不認得 ⇒ 退回 SAID 認句子(9ad07 12-17)
+  { const sp = (lang, code) => { const x = mk(ALL, lang), k1 = x.ST.d.providers[0].accounts[1]; if (code !== 'absent') k1.spent_code = code; const m = /data-r40capl>[^]*?<\/small>/.exec(x.A.body()); return m ? m[0].replace(/^[^]*<\/b>/, '').replace('</small>', '') : '?'; };
+    const r = [sp('en', 'local_count'), sp('ja', 'local_count'), sp('ko', 'local_count'), sp('zh-TW', 'local_count'), sp('en', null), sp('en', 'absent'), sp('en', 'new_code')];
+    ok(JSON.stringify(r) === JSON.stringify([' · Running total on this machine, not a bill', ' · この端末での累計で、請求額ではありません', ' · 이 기기에서의 누계이며 청구액이 아닙니다', ' · 本機累計，不是帳單', '', ' · Running total on this machine, not a bill', ' · Running total on this machine, not a bill']), 'reason: r42_acct_spent_code ' + JSON.stringify(r)); }
   const wt = /const W = \{([\s\S]*?)\n  \};/.exec(ac), rowsW = wt ? wt[1].split('\n').join(' ').match(/\w+: \[[^\]]*\]/g) || [] : [];
   ok(rowsW.length >= 25 && rowsW.every((x) => (x.match(/'(?:[^'\\]|\\.)+'/g) || []).length === 4), 'reason: r42_acct_words_four ' + rowsW.length);
   // 10. 還沒存的順序遇到別處加 / 刪帳號(重讀時那一家的組數變了)⇒ 丟掉，照 aibd 的新順序

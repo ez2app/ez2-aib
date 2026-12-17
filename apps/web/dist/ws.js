@@ -3714,7 +3714,9 @@
       if (am && am.account) amParts.push(`<span class="arsma" title="${esc('帳號：' + am.account)}">帳號：<b>${esc(am.account)}</b></span>`);
       if (am && am.plan) amParts.push(`<span class="arsmp">方案：<span class="acmp">${esc(am.plan)}</span></span>`);
       // 到期:aibd 說的 expires_said(claude 讀不到續約日 =「查不到」、Key =「金鑰沒有到期日」)優先,不自己推算
-      const exp = typeof a.expires_said === 'string' && a.expires_said ? a.expires_said : am && am.renews ? am.renews : '—';
+      // r42(18992 195e17085b expires_code):key_no_end / unknown ⇒ 頁面自己的字;沒這欄(舊 aibd)或不認得 ⇒ 照 expires_said
+      const EXPW = { key_no_end: '金鑰沒有到期日', unknown: '查不到' }, expW = EXPW[a.expires_code] || (typeof a.expires_said === 'string' ? a.expires_said : '');
+      const exp = expW ? expW : am && am.renews ? am.renews : '—';
       if (am) amParts.push(`<span class="arsmd acmhov" tabindex="0">到期：<b>${esc(exp)}</b>${acuHistPop(am, name)}</span>`);
       else if (exp !== '—') amParts.push(`<span class="arsmd">到期：<b>${esc(exp)}</b></span>`);
       const amHtml = amParts.length ? `<div class="arsubmeta">${amParts.join('')}</div>` : '';
@@ -3723,7 +3725,8 @@
       if (a.method === 'api_key') {
         const cap = typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null;
         const spent = typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0;
-        const spentSaid = typeof a.spent_said === 'string' && a.spent_said ? `<span class="acpold">${esc(a.spent_said)}</span>` : ''; // 18992 D:「本機累計,不是帳單」
+        const spW = a.spent_code === 'local_count' ? '本機累計，不是帳單' : a.spent_code === null ? '' : typeof a.spent_said === 'string' ? a.spent_said : ''; // r42 spent_code;沒這欄照 spent_said
+        const spentSaid = spW ? `<span class="acpold">${esc(spW)}</span>` : ''; // 18992 D:「本機累計,不是帳單」
         if (cap !== null) {
           const pct = Math.min(100, Math.round((spent / cap) * 100));
           const band = typeof acuBand === 'function' ? acuBand(pct) : 'lo';

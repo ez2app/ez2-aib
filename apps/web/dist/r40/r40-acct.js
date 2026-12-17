@@ -92,7 +92,7 @@
       const list = ord ? ord.map((id) => all.find((a) => a.id === id)).filter(Boolean) : all;
       // 排序 / 額度(r42):pv、id、這一家第幾組 / 共幾組;Key 才有 cap(cap_usd 沒有 = 未設上限;spent_usd 本機累計)
       list.forEach((a, j) => { const r = row(P.provider, a, all.indexOf(a), nowS, SR); r.mv = { pv: P.provider, id: a.id, i: j, n: list.length };
-        r.cap = a.method === 'api_key' ? { cap: typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null, spent: typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0, said: typeof a.spent_said === 'string' ? a.spent_said : '' } : null;
+        r.cap = a.method === 'api_key' ? { cap: typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null, spent: typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0, said: typeof a.spent_said === 'string' ? a.spent_said : '', code: 'spent_code' in a ? a.spent_code : undefined } : null;
         L.push(r); });
     }
     return L;
@@ -118,7 +118,8 @@
     const capOk = (r) => has('acct_key_cap') && r.cap;
     const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">${esc(w('rm'))}</button>` : ''].filter(Boolean).join(' · ');
     // Key 的額度(照 ws.js arHtml miniHtml):有上限 =「額度上限 $已用 / $上限 (%)」;沒有 =「未設上限」(用過寫金額);後面接 aibd 的 spent_said(本機累計，不是帳單)
-    const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sd = c.said ? ' · ' + esc(SAID[c.said] ? w(SAID[c.said]) : c.said) : '';
+    // r42(18992 195e17085b spent_code):"local_count" ⇒ 這一頁的語言自己寫;null ⇒ 不寫;沒這欄(舊 aibd)或不認得的代碼 ⇒ 退回 SAID 認句子，再認不出照 spent_said 原字
+    const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sw = c.code === 'local_count' ? w('spentLocal') : c.code === null ? '' : SAID[c.said] ? w(SAID[c.said]) : c.said, sd = sw ? ' · ' + esc(sw) : '';
       if (c.cap !== null) { const pct = Math.min(100, Math.round((c.spent / c.cap) * 100)); return `<small class="capl${pct >= 85 ? ' bad' : ''}" data-r40capl>${esc(w('capT'))} <b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (${pct}%)</b>${sd}</small>`; }
       return `<small class="capl" data-r40capl>${esc(w('capT'))} <b>${c.spent > 0 ? '$' + c.spent.toFixed(2) + ' · ' : ''}${esc(w('noCap'))}</b>${sd}</small>`; };
     const capEd = (r, k) => (ST.capAt !== r.mv.pv + ':' + r.mv.id || !capOk(r) ? '' : `<div class="capin" data-r40capbox><label>${esc(w('capUsd'))}<input class="field" type="number" step="0.5" min="0.01" max="100000" inputmode="decimal" data-r40capv="${k}" placeholder="${esc(w('capEg'))}" value="${esc(ST.capV)}"></label> <button type="button" class="s g" data-r40capok="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capSave'))}</button>${r.cap.cap !== null ? ` <button type="button" class="s" data-r40capclr="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capClr'))}</button>` : ''}${r.cap.spent > 0 ? ` <button type="button" class="s" data-r40caprst="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capRst'))}</button>` : ''} <button type="button" class="s" data-r40capx>${esc(w('cancel'))}</button></div>`);
