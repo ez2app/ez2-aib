@@ -1110,6 +1110,10 @@ k r40/r40-seat.js "b.matches('[data-sendback],[data-rcpask],[data-trust]')" "b.m
 k r40/r40-i18n.js "    '使用中,不倒數': [" "    '使用中，不倒數': ["
 # CK560 沒 shown 時「改前」又寫頁面自己記的品牌 / 模型(afb95 REVIEW-r43-integ N1;r43_brand_no_shown_no_before)
 k r40/r40-brand.js "[[tr('改前'), tr('讀不到，以驗證窗為準')]," "[[tr('改前'), bName(was) + ' · ' + mName(was, o.c.model)],"
+# CK607 更新的「檢查時間」又寫成 UTC,不是這台的本地時間(reason: r40_upd_vn_not_real —— 預期值改由頁面 vm 的 vmLocal 算之後,它還是要抓得到「不是本地時間」;afb95 附錄 25 T1)。這台時區是 UTC 時這把會活下來(本地 = UTC);12-18 量:Mac 與 andymini / linmini / pro13 都是 Asia/Taipei
+k r40/r40-upd.js "pad(d.getHours()) + ':' + pad(d.getMinutes());" "pad(d.getUTCHours()) + ':' + pad(d.getMinutes());"
+# CK608 AI 登入「用完了 · 何時恢復」的時刻又寫成 UTC(reason: r40_acct_held_is_limit —— 同 CK607,afb95 附錄 25 T1;停用時刻 r40_acct_disable_rows 用同一個 hm 也會紅)。這台時區是 UTC 時這把會活下來
+k r40/r40-acct.js "const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours())" "const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getUTCHours())"
 # CK609 暫設 TZ 的檢查還原時停在 UTC(Windows 上 delete TZ 的樣子),之後用本地時間的預期全偏(reason: ws_static_tz_back_to_system —— ws-static 檔尾自我檢查;afb95 附錄 25 T2)。這台時區本來就是 UTC 時這把會活下來
 k ../test/ws-static.test.cjs "else if (SYS_TZ) process.env.TZ = SYS_TZ;" "else if (SYS_TZ) process.env.TZ = 'UTC';"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
