@@ -2747,9 +2747,19 @@ pub fn relay_pick(
         }
         // the account the seat's program runs (9ad07 pv22b C), not the book's next one
         let from = in_use(b, seat, family_name);
-        let to = pick_in_chain(b, family_name, seat, &from, t, chain.as_ref(), &|id| {
-            usable(home, id)
-        })?;
+        // a seat given an account by share_out goes there while it is still free (9ad07
+        // q_f75c7f9b ④); else the next free one, with no new countdown
+        let given = targets()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(seat)
+            .filter(|id| *id != from && !b.full(id, t) && usable(home, id));
+        let to = match given {
+            Some(id) => id,
+            None => pick_in_chain(b, family_name, seat, &from, t, chain.as_ref(), &|id| {
+                usable(home, id)
+            })?,
+        };
         let direction = relay_direction(&b.ordered_with(family_name, Some(seat)), &from, &to);
         if to == first_id(family_name) {
             b.seats.remove(seat);
@@ -2925,9 +2935,6 @@ pub fn seats_to_move(
 /// How long a move is shown before it goes (Andy 12-17: automatic, no confirmation, but a
 /// 30 s countdown the person can stop).
 pub const MOVE_COUNTDOWN_S: u64 = 30;
-/// Seats started on another account in one look at most (9ad07 q_e7fcfb32 ①: a new account is
-/// not filled by every full seat at once; the book is read again before each one).
-pub const MOVES_PER_TICK: usize = 2;
 /// The act the page answers a countdown with: `{seat_id, chose: "now"|"skip"}`.
 pub const MOVE_CHOOSE: &str = "relay_choose";
 
@@ -2941,7 +2948,7 @@ pub struct Moves {
 impl Moves {
     /// One look. `sig`: the book's sign now; `can`: the seats that may move now (re-read each
     /// look). The seats newly shown a countdown, and the seats to move now (their countdown
-    /// over, not stopped, at most [`MOVES_PER_TICK`], oldest first).
+    /// over, not stopped, all of them, oldest first).
     pub fn step(
         &mut self,
         held: &BTreeMap<String, u64>,
@@ -2965,11 +2972,9 @@ impl Moves {
             .map(|(s, at)| (*at, s.clone()))
             .collect();
         due.sort();
-        let go: Vec<String> = due
-            .into_iter()
-            .take(MOVES_PER_TICK)
-            .map(|(_, s)| s)
-            .collect();
+        // every seat whose countdown is over goes in this look (Andy 21:40 via 9ad07: no fixed
+        // number; they are spread over the free accounts instead, [`share_out`])
+        let go: Vec<String> = due.into_iter().map(|(_, s)| s).collect();
         for s in &go {
             self.pending.remove(s);
         }
@@ -3002,6 +3007,39 @@ pub fn person_acted(seat: &str) {
             b.relay_held.remove(seat);
         });
     }
+}
+
+/// Where each moving seat goes (9ad07 q_f75c7f9b, Andy 21:40): each seat in turn takes, among
+/// the free accounts of its own order, the one with the fewest seats on it so far (those already
+/// running there and those given it in this look), the earlier in its order on a tie. Usage does
+/// not rise until a moved seat has run, so reading the book again would not spread them; what is
+/// left of a quota is not read here, so they are shared out evenly. One free account: all of them.
+pub fn share_out(
+    seats: &[(String, Vec<String>)],
+    running_on: &BTreeMap<String, usize>,
+) -> BTreeMap<String, String> {
+    let mut on = running_on.clone();
+    let mut out = BTreeMap::new();
+    for (seat, free) in seats {
+        let pick = free
+            .iter()
+            .enumerate()
+            .min_by_key(|(i, id)| (on.get(*id).copied().unwrap_or(0), *i))
+            .map(|(_, id)| id.clone());
+        if let Some(id) = pick {
+            *on.entry(id.clone()).or_default() += 1;
+            out.insert(seat.clone(), id);
+        }
+    }
+    out
+}
+
+/// The account a moving seat was given by [`share_out`] (taken by [`relay_pick`] while it is
+/// still free; else the next free one, with no new countdown).
+fn targets() -> &'static std::sync::Mutex<BTreeMap<String, String>> {
+    static T: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, String>>> =
+        std::sync::OnceLock::new();
+    T.get_or_init(Default::default)
 }
 
 fn moves() -> &'static std::sync::Mutex<Moves> {
@@ -3062,9 +3100,10 @@ fn append_event(st: &AppState, kind: &str, payload: Value) {
 
 /// F1's resident look ([`crate::timers::ACCOUNT_RELAY_RECOMPUTE`]): every idle running seat whose
 /// account is full and that has a free account in its order is shown a 30 s countdown
-/// (`account.relay_countdown`, the page's card); when it is over and not stopped, at most
-/// [`MOVES_PER_TICK`] go on the waiting list a look, the book read again for each one, and the
-/// relay pass goes on with them (the move's own event says `auto` and `why`).
+/// (`account.relay_countdown`, the page's card); when it is over and not stopped, every one of
+/// them is given an account ([`share_out`]) and goes on the waiting list; the relay pass starts
+/// them one after another (each a stop and a start of its own), and the move's own event says
+/// `auto` and `why`.
 pub fn start_recompute(st: AppState) {
     let _ = std::thread::Builder::new()
         .name("aibd-account-recompute".into())
@@ -3116,25 +3155,49 @@ pub fn start_recompute(st: AppState) {
                             "why": "account_full", "ends_at": t + MOVE_COUNTDOWN_S}),
                     );
                 }
-                let mut moved = 0usize;
-                for s in go {
-                    // read again before each one: the one before may have changed what is free
-                    let b = read_book(&home);
-                    let still = seats_to_move(&b, &live, now(), &|x, f| in_use(&b, x, f), &|id| {
-                        usable(&home, id)
-                    });
-                    if !still.contains(&s) {
-                        continue;
-                    }
-                    book_moves()
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .insert(s.clone());
-                    let _ = with_book(&home, |b| {
-                        b.waiting.entry(s.clone()).or_insert(t);
-                    });
-                    moved += 1;
+                // read again: a countdown ran 30 s, what is free may have changed
+                let b = read_book(&home);
+                let still = seats_to_move(&b, &live, now(), &|x, f| in_use(&b, x, f), &|id| {
+                    usable(&home, id)
+                });
+                let going: Vec<(String, Vec<String>)> = go
+                    .into_iter()
+                    .filter(|s| still.contains(s))
+                    .filter_map(|s| {
+                        let fam = live.iter().find(|(x, _, _)| *x == s)?.1.clone();
+                        let cur = in_use(&b, &s, &fam);
+                        let free: Vec<String> = b
+                            .ordered_with(&fam, Some(&s))
+                            .into_iter()
+                            .filter(|id| {
+                                *id != cur
+                                    && !b.full(id, t)
+                                    && !b.disabled.contains_key(id)
+                                    && usable(&home, id)
+                            })
+                            .collect();
+                        Some((s, free))
+                    })
+                    .collect();
+                let mut running_on: BTreeMap<String, usize> = BTreeMap::new();
+                for (x, f, _) in &live {
+                    *running_on.entry(in_use(&b, x, f)).or_default() += 1;
                 }
+                let given = share_out(&going, &running_on);
+                let moved = given.len();
+                targets()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(given.clone());
+                book_moves()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(given.keys().cloned());
+                let _ = with_book(&home, |b| {
+                    for s in given.keys() {
+                        b.waiting.entry(s.clone()).or_insert(t);
+                    }
+                });
                 if moved > 0 {
                     tracing::info!(
                         n = moved,
@@ -9898,11 +9961,11 @@ mod tests {
         );
     }
 
-    /// 9ad07 q_e7fcfb32 ① ② / q_1c01e82e: a countdown shows first; at most two go a look,
-    /// oldest first; "now" skips the wait; a stop held in the book holds whatever else of the
+    /// 9ad07 q_e7fcfb32 ② / q_1c01e82e / q_f75c7f9b: a countdown shows first; every one over goes
+    /// in the same look; "now" skips the wait; a stop held in the book holds whatever else of the
     /// book changes, until it is taken off.
     #[test]
-    fn moves_count_down_go_a_few_at_a_time_and_a_stop_holds() {
+    fn moves_count_down_then_all_go_and_a_stop_holds() {
         let mut m = Moves::default();
         let can: Vec<String> = ["s1", "s2", "s3"].iter().map(|x| x.to_string()).collect();
         let mut held = BTreeMap::new();
@@ -9912,7 +9975,7 @@ mod tests {
         assert!(m.choose("s3", false));
         held.insert("s3".to_owned(), 100);
         let (_, go) = m.step(&held, &can, 100 + MOVE_COUNTDOWN_S);
-        assert_eq!(go.len(), MOVES_PER_TICK, "reason: all_moved_at_once");
+        assert_eq!(go, ["s1", "s2"], "reason: not_all_moved_in_one_look");
         assert!(!go.contains(&"s3".to_owned()), "reason: stop_not_held");
         // the book changes for other reasons: no countdown comes back for s3
         let (shown, go) = m.step(&held, &can, 500);
@@ -9953,5 +10016,34 @@ mod tests {
             "reason: ping_pong"
         );
         assert!(seats_to_move(&b, &live, 100, &on_a, &|_| true).is_empty());
+    }
+
+    /// 9ad07 q_f75c7f9b (Andy 21:40): ten full seats and three free accounts all move in one look
+    /// and are shared out (the running seats counted); ten seats and one free account all go to it.
+    #[test]
+    fn full_seats_are_shared_out_over_the_free_accounts() {
+        let three: Vec<String> = ["claude:a", "claude:b", "claude:c"]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        let seats: Vec<(String, Vec<String>)> =
+            (0..10).map(|i| (format!("s{i}"), three.clone())).collect();
+        let mut running = BTreeMap::new();
+        running.insert("claude:a".to_owned(), 2usize);
+        let given = share_out(&seats, &running);
+        assert_eq!(given.len(), 10, "reason: a_seat_left_behind");
+        let count = |id: &str| given.values().filter(|v| *v == id).count();
+        // 2 already on a: 12 in all over three accounts, 4 each
+        assert_eq!(
+            (count("claude:a"), count("claude:b"), count("claude:c")),
+            (2, 4, 4),
+            "reason: not_spread"
+        );
+        let one = vec!["claude:a".to_owned()];
+        let seats: Vec<(String, Vec<String>)> =
+            (0..10).map(|i| (format!("s{i}"), one.clone())).collect();
+        let given = share_out(&seats, &BTreeMap::new());
+        assert_eq!(given.len(), 10, "reason: one_account_not_taken_by_all");
+        assert!(given.values().all(|v| v == "claude:a"));
     }
 }
