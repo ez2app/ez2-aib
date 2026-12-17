@@ -4,7 +4,7 @@
 //! filled once. Mirrors the Python spec S1–S4 / R8
 //! (aib/tests/test-restart-a11-revive-2240e-1113.py, frozen reference).
 
-use aib_store::{NewEvent, ResumeFill, Seat, SeatCreate, SeatMeta, Store, StoreError};
+use aib_store::{BrandRow, NewEvent, ResumeFill, Seat, SeatCreate, SeatMeta, Store, StoreError};
 use serde_json::json;
 
 fn seat(id: &str, at: &str) -> Seat {
@@ -628,4 +628,96 @@ fn a_personas_last_open_is_its_seats_newest_started_session() {
         "reason: never_started_listed {got:?}"
     );
     assert_eq!(got.len(), 2, "{got:?}");
+}
+
+/// r43 seat_brand_set (afb95 L4): the brand, model, pin and conversation are written only from
+/// the row as read; going back is the same write the other way, so it reaches only that row.
+#[test]
+fn a_brand_is_set_only_from_the_row_read_and_goes_back_only_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("aibd.sqlite")).unwrap();
+    open_with_meta(&s, "seat_a", "t1", meta("seat_a", Some("conv-1"))).unwrap();
+    let from = BrandRow::of(&meta("seat_a", Some("conv-1")));
+    let to = BrandRow {
+        provider: "codex".into(),
+        model: None,
+        pinned: false,
+        resume_id: Some("conv-2".into()),
+    };
+    // a row that is not the one read (another model meanwhile): nothing written
+    let mut stale = from.clone();
+    stale.model = Some("model-y".into());
+    assert!(
+        !s.set_brand("seat_a", &stale, &to, false, "ev_b0", "t2")
+            .unwrap(),
+        "reason: brand_set_over_another_row"
+    );
+    let mut stale = from.clone();
+    stale.resume_id = None;
+    assert!(
+        !s.set_brand("seat_a", &stale, &to, false, "ev_b1", "t2")
+            .unwrap(),
+        "reason: brand_set_over_another_row"
+    );
+    let mut stale = from.clone();
+    stale.pinned = false;
+    assert!(
+        !s.set_brand("seat_a", &stale, &to, false, "ev_b2", "t2")
+            .unwrap(),
+        "reason: brand_set_over_another_row"
+    );
+    assert_eq!(
+        s.seat_meta("seat_a").unwrap(),
+        Some(meta("seat_a", Some("conv-1")))
+    );
+    assert!(s
+        .set_brand("seat_a", &from, &to, false, "ev_b3", "t3")
+        .unwrap());
+    let now = s.seat_meta("seat_a").unwrap().unwrap();
+    assert_eq!(BrandRow::of(&now), to);
+    assert_eq!(
+        now.mode.as_deref(),
+        Some("dgrs"),
+        "reason: mode_changed_by_brand"
+    );
+    assert_eq!(now.persona_uid.as_deref(), Some("persona-1"));
+    // the same switch again finds the new row: nothing written
+    assert!(!s
+        .set_brand("seat_a", &from, &to, false, "ev_b4", "t4")
+        .unwrap());
+    // back: only from the new row, only to the old one
+    assert!(s
+        .set_brand("seat_a", &to, &from, true, "ev_b5", "t5")
+        .unwrap());
+    assert_eq!(
+        s.seat_meta("seat_a").unwrap().unwrap().resume_id.as_deref(),
+        Some("conv-1")
+    );
+    let evs = s.events_of("seat_a", 0, 10).unwrap();
+    let set: Vec<_> = evs
+        .iter()
+        .filter(|e| e.event_type == "seat.brand_set")
+        .collect();
+    assert_eq!(set.len(), 2, "reason: one_event_per_brand_set");
+    assert_eq!(
+        set[0].payload,
+        json!({"from": "claude", "to": "codex", "back": false})
+    );
+    assert_eq!(
+        set[1].payload,
+        json!({"from": "codex", "to": "claude", "back": true})
+    );
+    assert!(
+        !evs.iter().any(|e| e.payload.to_string().contains("conv-")),
+        "reason: id_in_event"
+    );
+    assert!(!s
+        .set_brand("seat_nope", &from, &to, false, "ev_b6", "t6")
+        .unwrap());
+    let mut empty = to.clone();
+    empty.provider = String::new();
+    assert!(matches!(
+        s.set_brand("seat_a", &from, &empty, false, "ev_b7", "t7"),
+        Err(StoreError::Invalid(_))
+    ));
 }

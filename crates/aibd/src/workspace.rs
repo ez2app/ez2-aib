@@ -478,6 +478,8 @@ pub fn version_body_with(
             // b58db r42 (Token 曲線): GET /api/v1/seats/{id}/usage?by=hour; a page that does
             // not see this writes 「—」
             "seat_usage_hourly": true,
+            // r43: POST act seat_brand_set (18992 DESIGN-seat-brand-set r1)
+            "seat_brand_set": true,
             // DESIGN-ai-rooms 2.3: `/now` has `rooms` (room, kind, room_since, reviewer, err)
             // and takes `?history=`
             "now_rooms": true,

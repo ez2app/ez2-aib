@@ -58,6 +58,9 @@ argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "z
 # compiler may not remove (f163c / c2f0b REVIEW-rusqlite-apikey L1). Already in the lock (argon2, aib-cloud-host).
 zeroize = "1.9.2"
 subtle = "2.6.1"
+# plugin_sig (18992 DESIGN-plugin-sig r0, afb95 REVIEW d63022d6): a plugin bundle's ed25519 signature,
+# verify_strict only. Already in the lock (aib-cloud-host), same version and features.
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["fast", "zeroize"] }
 # network: this computer's interface addresses for host_addr::own_addresses (hostmode r4 §2,
 # sandboxnet r6 §15.1; 3e53b 11-23). No new crate: Windows' `windows` gains IpHelper / WinSock.
 sysinfo = { version = "0.40.1", default-features = false, features = ["system", "disk", "network"] }
