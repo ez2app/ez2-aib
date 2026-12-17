@@ -17043,7 +17043,10 @@ lateChecks.push((async () => {
   const q4 = [tr('en', '1 在跑 · 1 排隊中 / 共 3 席'), tr('ja', '1 排隊中 / 共 2 席'), tr('ko', '這個人格有 1 個 AI 排隊中 · 共 2 席'), tr('en', '有 1 個 AI 使用中 · 1 個排隊中 · 共 3 席'), tr('en', '都停著 / 共 1 席')];
   ok(q4.join('|') === '1 running · 1 queued / 3 seats|1 順番待ち / 全 2 席|이 페르소나의 AI 1개 대기 중 · 총 2자리|1 AI in use · 1 queued · 3 seats|All stopped / 1 seat', 'reason: r42_ai_page_queued_lang ' + JSON.stringify(q4));
   const q5 = [tr('en', ' · 排隊 2'), tr('ja', ' · 排隊 1'), tr('ko', ' · 排隊 3'), tr('en', '排隊中')]; // 閒置格標題後另放的那一格(aeb5c REVIEW-r42n3 M)、AI 頁席位
-  ok(q5.join('|') === ' · 2 queued| · 1 件待ち| · 3개 대기|Queued', 'reason: r42_rooms_queued_lang ' + JSON.stringify(q5)); }
+  ok(q5.join('|') === ' · 2 queued| · 1 件待ち| · 3개 대기|Queued', 'reason: r42_rooms_queued_lang ' + JSON.stringify(q5));
+  // 右上鎖定鈕兩種字都要換(r43 N1,aeb5c VERIFY-r42-86911aa61f:en「使用中,不倒數」沒翻)
+  const shL = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), q6 = [tr('en', '使用中,不倒數'), tr('ja', '使用中,不倒數'), tr('ko', '使用中,不倒數'), tr('en', '閒置,4:52 後鎖定')];
+  ok(shL.includes("const t=act?'使用中,不倒數':'閒置,'+left+' 後鎖定';") && q6.join('|') === 'In use, no countdown|使用中、カウントなし|사용 중, 카운트다운 없음|Idle, locks in 4:52', 'reason: r43_lock_active_lang ' + JSON.stringify(q6)); }
 // 上方 AI 頁:排隊中的席不寫「在跑 / 使用中」(aeb5c r42pre N、9ad07 派;r40-split S35g2,ws.js __seatQueued)
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
   const i0 = sh.indexOf('const onCount=a=>'), i1 = sh.indexOf('const catName=');
