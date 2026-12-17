@@ -983,6 +983,8 @@ k r40/r40-i18n.js "    '複製': ['Copy'," "    '複製 ': ['Copy',"
 k ws.js "bill ? BILLW[A.method] + (A.method === 'aib_compute' ? '' : ':' + whoN) : whoN;" "whoN;"
 # CK497 每輪用量滑過的多行說明不逐行換,en / ja 還是中文(Andy 12-17 🎫;r42_tu_tip_lang)
 k ws.js "    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).map(tT).join('\\n');" "    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).join('\\n');"
+# CK498 存帳號順序改走 ST.act、不經本人驗證(afb95 REVIEW-r42-integ N2;9ad07 派;r42_acct_order_save)
+k r40/r40-acct.js "const x = await window.r40owner.act('acct_order', { provider: pv, ids: ids.slice() }, w('ordWhat', { p: N, x: lab.join(' → ') }));" "const x = await ST.act({ type: 'acct_order', provider: pv, ids: ids.slice() });"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

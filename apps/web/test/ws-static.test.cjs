@@ -14885,9 +14885,9 @@ lateChecks.push((async () => {
   a.A._mvTo(0, 1); h = a.A.body();
   ok(JSON.stringify(a.ST.ord.claude) === JSON.stringify(['claude:k1', 'claude', 'claude:k2']) && h.indexOf('Claude Key A') < h.indexOf('Claude 原本的登入') && h.includes('data-r40ordsave="claude"') && h.includes('存 Claude 的順序(要本人驗證)') && h.includes('data-r40ordundo="claude"'), 'reason: r42_acct_order_pending ' + JSON.stringify(a.ST.ord));
   a.A._mvTo(1, 0); ok(!a.ST.ord.claude && !a.A.body().includes('data-r40ordsave'), 'reason: r42_acct_order_back_same');
-  // 3. 存 = acct_order {provider, ids} 走本人驗證,確認字寫順序;存好清掉、重讀
+  // 3. 存 = acct_order {provider, ids} 走本人驗證,確認字寫順序;存好清掉、重讀。一定走 r40owner,不能改走 ST.act(afb95 REVIEW-r42-integ N2:後端也擋,頁面這層也要有刀)
   a.A._mvTo(2, 0); await a.A._ordSave('claude');
-  ok(a.own.length === 1 && a.own[0][0] === 'acct_order' && JSON.stringify(a.own[0][1]) === JSON.stringify({ provider: 'claude', ids: ['claude:k2', 'claude', 'claude:k1'] }) && a.own[0][2] === '改 Claude 帳號接替順序:Key B → 原本的登入 → Key A' && !a.ST.ord.claude && a.ST.msg === '已存 Claude 的順序' && a.sent.some((b) => b.type === 'acct_list'),
+  ok(a.own.length === 1 && a.own[0][0] === 'acct_order' && JSON.stringify(a.own[0][1]) === JSON.stringify({ provider: 'claude', ids: ['claude:k2', 'claude', 'claude:k1'] }) && a.own[0][2] === '改 Claude 帳號接替順序:Key B → 原本的登入 → Key A' && !a.ST.ord.claude && a.ST.msg === '已存 Claude 的順序' && a.sent.some((b) => b.type === 'acct_list') && !a.sent.some((b) => b.type === 'acct_order'),
     'reason: r42_acct_order_save ' + JSON.stringify([a.own, a.ST.msg]));
   // 4. order_changed ⇒ 丟掉沒存的順序、說要重排
   const c = mk(ALL); c.box.ownErr = 'order_changed'; c.A.body(); c.A._mvTo(0, 1); await c.A._ordSave('claude');
