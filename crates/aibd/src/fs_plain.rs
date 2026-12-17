@@ -155,10 +155,70 @@ pub fn write_new(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
+/// A junction at `at` to the folder `to`, for tests: cmd's built-in `mklink /J` (no privilege
+/// needed). One that cannot be made fails the test, never skips it.
+#[cfg(all(test, windows))]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn test_junction(at: &Path, to: &Path) {
+    let cmd = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        .join("System32")
+        .join("cmd.exe");
+    let made = std::process::Command::new(cmd)
+        .args(["/c", "mklink", "/J"])
+        .arg(at)
+        .arg(to)
+        .status()
+        .unwrap()
+        .success();
+    assert!(made, "mklink /J failed");
+    assert!(
+        std::fs::read_dir(at).is_ok(),
+        "the junction does not lead anywhere"
+    );
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// Windows: a junction is a link. The folder itself, the folder above it, or a folder on the
+    /// way to a file being one is refused, nothing is made through it, and a read of one is
+    /// Unsafe (afb95 W1).
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_is_a_link_at_every_level() {
+        let (t, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(elsewhere.path().join("notes.md"), b"x").unwrap();
+        let root = t.path().join("root");
+        std::fs::create_dir(&root).unwrap();
+        let j = root.join("design");
+        test_junction(&j, elsewhere.path());
+        assert!(!is_plain_dir(&j), "reason: junction_is_plain");
+        assert!(
+            dir_in(&root, "design").is_err(),
+            "reason: junction_folder_taken"
+        );
+        assert_eq!(read(&j, 5), Err(Plain::Unsafe), "reason: junction_read");
+        assert!(
+            !plain_under(&root, &j.join("notes.md")),
+            "reason: junction_folder_inside"
+        );
+        let up = t.path().join("up");
+        test_junction(&up, elsewhere.path());
+        assert!(
+            dir_in(&up, "design").is_err(),
+            "reason: junction_above_taken"
+        );
+        assert!(
+            !plain_under(&up, &up.join("notes.md")),
+            "reason: junction_root_inside"
+        );
+        assert!(
+            !elsewhere.path().join("design").exists(),
+            "reason: made_through_a_junction"
+        );
+    }
 
     /// A plain file reads; more than `max` is TooBig; a folder is Unsafe; a link to a plain file
     /// is Unsafe.

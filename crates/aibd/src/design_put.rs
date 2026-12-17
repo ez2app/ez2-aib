@@ -308,4 +308,32 @@ mod tests {
             "reason: link_followed"
         );
     }
+
+    /// The same on Windows with a junction: the design folder, or the pending folder itself.
+    #[cfg(windows)]
+    #[test]
+    fn a_design_folder_that_is_a_junction_is_refused() {
+        let (p, m, elsewhere) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        crate::fs_plain::test_junction(&p.path().join(DIR), elsewhere.path());
+        let up = p.path().join("up");
+        crate::fs_plain::test_junction(&up, elsewhere.path());
+        for pending in [p.path(), up.as_path()] {
+            let e = save(
+                pending,
+                m.path(),
+                &json!({"type": PUT, "media_id": kept(m.path(), true)}),
+            )
+            .unwrap_err();
+            assert_eq!(e.1, "design_folder_unsafe", "reason: junction_followed");
+        }
+        assert_eq!(
+            std::fs::read_dir(elsewhere.path()).unwrap().count(),
+            0,
+            "reason: junction_followed"
+        );
+    }
 }
