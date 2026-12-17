@@ -6,91 +6,92 @@
 # Run from the repo root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-F=crates/aib-seathook/src/keyguard.rs
-ku() { python3 -I scripts/knife.py "$1" "$2" "$3" \
-         --expect-fail "$4" -- cargo test -p aib-seathook --locked --lib "keyguard::tests::$4"; }
-ki() { python3 -I scripts/knife.py "$1" "$2" "$3" \
-         --expect-fail "$4" -- cargo test -p aib-seathook --locked --test keyguard "$4"; }
+ku() { python3 -I scripts/knife.py crates/aib-seathook/src/keyguard.rs "$1" "$2" \
+         --expect-fail "$3" -- cargo test -p aib-seathook --locked --lib "keyguard::tests::$3"; }
+ks() { python3 -I scripts/knife.py crates/aib-seathook/src/sheetguard.rs "$1" "$2" \
+         --expect-fail "$3" -- cargo test -p aib-seathook --locked --lib "keyguard::tests::$3"; }
+ki() { python3 -I scripts/knife.py crates/aib-seathook/src/keyguard.rs "$1" "$2" \
+         --expect-fail "$3" -- cargo test -p aib-seathook --locked --test keyguard "$3"; }
 # KG0 control: a comment changes, the 11 unit tests and the 5 real-program tests stay green
 cargo run -q --locked -p aib-xtask -- knife-control --name KG0 \
-  --mark "$F" '/// What to do with one call.' \
+  --mark crates/aib-seathook/src/keyguard.rs '/// What to do with one call.' \
   --run 'test keyguard::tests::=11' \
   -- cargo test -p aib-seathook --locked --lib keyguard::tests:: \
   --then --run 'test =5' \
   -- cargo test -p aib-seathook --locked --test keyguard
 # K1/K2 Andy's key by fingerprint is not seen
-ku "$F" '            Ok(Some(fp)) if cfg.andy_keys.contains(&fp) => {' \
+ku '            Ok(Some(fp)) if cfg.andy_keys.contains(&fp) => {' \
         '            Ok(Some(fp)) if cfg.andy_keys.contains(&fp) && fp.is_empty() => { // knife' \
   andys_key_to_a_test_machine_is_refused
 # K3 a place not on the table is let through
-ku "$F" '    if !cfg.test_hosts.contains(&r.hostname) {' \
+ku '    if !cfg.test_hosts.contains(&r.hostname) {' \
         '    if !cfg.test_hosts.contains(&r.hostname) && r.hostname.is_empty() { // knife' \
   andys_key_to_a_test_machine_is_refused
 # K13 identitiesonly no (the agent / default keys may hand over Andy's key) is let through
-ku "$F" '    if !r.identitiesonly {' \
+ku '    if !r.identitiesonly {' \
         '    if !r.identitiesonly && r.hostname.is_empty() { // knife' \
   andys_key_to_a_test_machine_is_refused
 # K11 a jump host is let through
-ku "$F" '    if r.proxyjump != "none" && !r.proxyjump.is_empty()' \
+ku '    if r.proxyjump != "none" && !r.proxyjump.is_empty()' \
         '    if r.proxyjump != "none" && r.proxyjump.is_empty() // knife' \
   andys_key_to_a_test_machine_is_refused
 # K6 ssh -G failing or taking 5 s is let through
-ku "$F" '        Err(e) => return (Verdict::Block(format!("ssh -G {}: {e}", t.dest)), None),' \
+ku '        Err(e) => return (Verdict::Block(format!("ssh -G {}: {e}", t.dest)), None),' \
         '        Err(e) => return (if e.is_empty() { Verdict::Block(t.dest.clone()) } else { Verdict::Pass }, None), // knife' \
   andys_key_to_a_test_machine_is_refused
 # K14 a key whose fingerprint cannot be read is let through
-ku "$F" '            Err(e) => return Verdict::Block(format!("{f}: fingerprint not read: {e}")),' \
+ku '            Err(e) => return Verdict::Block(format!("{f}: fingerprint not read: {e}")),' \
         '            Err(_e) => {} // knife' \
   a_key_whose_fingerprint_cannot_be_read_is_refused
 # M2 scp -S (another program to connect with) is read as nothing
-ku "$F" "                } else if c == 'S' && port_flag.is_some() {" \
+ku "                } else if c == 'S' && port_flag.is_some() {" \
         "                } else if c == 'S' && port_flag.is_none() { // knife" \
   andys_key_to_a_test_machine_is_refused
 # M2 an rsync daemon (host::module) is read as a plain place
-ku "$F" '                if o.starts_with("rsync://") || o.contains("::") {' \
+ku '                if o.starts_with("rsync://") || o.contains("::") {' \
         '                if o.starts_with("rsync://") { // knife' \
   andys_key_to_a_test_machine_is_refused
 # K12 GIT_SSH_COMMAND by a path is not seen
-ku "$F" '        .filter(|(k, _)| k == "GIT_SSH" || k == "GIT_SSH_COMMAND")' \
+ku '        .filter(|(k, _)| k == "GIT_SSH" || k == "GIT_SSH_COMMAND")' \
         '        .filter(|(k, _)| k == "GIT_SSH" || k == "GIT_SSH_COMMANDX") // knife' \
   layer_a_reads_the_programs_and_leaves_the_rest
 # K17 ssh by a path whose words cannot be read is left to layer B (which never sees it)
-ku "$F" '            Err(e) if absolute => {' \
+ku '            Err(e) if absolute => {' \
         '            Err(e) if absolute && e.is_empty() => { // knife' \
   layer_a_on_whole_commands
 # layer A does not look inside bash -c
-ku crates/aib-seathook/src/sheetguard.rs '                if let Some(at) = args.iter().position(|a| a == "-c") {' \
+ks '                if let Some(at) = args.iter().position(|a| a == "-c") {' \
         '                if let Some(at) = args.iter().position(|a| a == "-C") { // knife' \
   layer_a_on_whole_commands
 # K16 a stand-in that reaches itself again and again is not stopped
-ku "$F" '    if depth >= 2 {' \
+ku '    if depth >= 2 {' \
         '    if depth >= 3 { // knife' \
   layer_b_judges_the_real_argv
 # K16 the real program found is this very file under another name
-ku "$F" '        if !cand.is_file() || same(&cand, me) {' \
+ku '        if !cand.is_file() || same(&cand, me) {' \
         '        if !cand.is_file() || (same(&cand, me) && cand.as_os_str().is_empty()) { // knife' \
   the_real_program_is_not_the_stand_in
 # K10 settings with no key of Andy's are taken as read
-ku "$F" '    if c.andy_keys.is_empty() {' \
+ku '    if c.andy_keys.is_empty() {' \
         '    if c.andy_keys.is_empty() && c.test_hosts.len() > 99 { // knife' \
   settings_not_read_are_said
 # L3 a header's value is logged
-ku "$F" '            hide_header = true;' \
+ku '            hide_header = true;' \
         '            hide_header = out.is_empty(); // knife' \
   events_are_masked
 # K4 (let through) a seat key to a test machine is refused
-ku "$F" '    let mut worst = Verdict::Pass;' \
+ku '    let mut worst = Verdict::Pass;' \
         '    let mut worst = Verdict::LogOnly; // knife' \
   a_seat_key_passes_and_github_is_logged_only
 # K5 (let through) github.com is not logged only but refused
-ku "$F" '    if cfg.log_only.contains(&r.hostname) {' \
+ku '    if cfg.log_only.contains(&r.hostname) {' \
         '    if cfg.log_only.contains(&r.hostname) && r.hostname.is_empty() { // knife' \
   a_seat_key_passes_and_github_is_logged_only
 # K15 (let through) grep / man of the word ssh is taken as a call
-ku "$F" '    if !matches!(b.as_str(), "ssh" | "scp" | "sftp" | "rsync" | "git") {' \
+ku '    if !matches!(b.as_str(), "ssh" | "scp" | "sftp" | "rsync" | "git") {' \
         '    if !matches!(b.as_str(), "ssh" | "scp" | "sftp" | "rsync" | "git" | "grep") { // knife' \
   layer_a_reads_the_programs_and_leaves_the_rest
 # the fingerprint is not the one ssh-keygen prints (real ssh-keygen in a fake home)
-ki "$F" '    Ok(format!("SHA256:{}", b64_encode_nopad(&d)))' \
+ki '    Ok(format!("SHA256:{}", b64_encode_nopad(&d)))' \
         '    Ok(format!("SHA256:{}", b64_encode_nopad(&d[1..]))) // knife' \
   fingerprints_match_ssh_keygen
