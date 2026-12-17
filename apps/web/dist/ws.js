@@ -7681,7 +7681,12 @@
   const SECRETISH = (() => {
     const PRE = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})/, LONG = /[A-Za-z0-9+/_-]{40,}/;
     const PATH = /^["'`(<\[]*(\/|~\/|\.\/|[A-Za-z]:\\)/, WS = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
-    return { test: (s) => { const t = String(s == null ? '' : s); return PRE.test(t) || t.split(WS).some((w) => (PATH.test(w) ? w.split(/[/\\]/).some((g) => LONG.test(g)) : LONG.test(w))); } };
+    // 9ad07 / afb95 定稿(q_5618bcf8e5b7c916):路徑開頭還不夠,去掉頭尾引號、括號後要有 [A-Za-z0-9+/=] 以外的字才當路徑(/ 開頭的標準 base64 照整串判);
+    //   當成路徑後每一段:含 40 字以上長串,或 ≥16 字、沒有 .、大寫小寫數字都有(MIXED)⇒ 擋。有空白的長路徑仍然不存(空白後那截不是路徑開頭)
+    const OPEN = /^["'`(<\[]+/, CLOSE = /["'`)>\]]+$/, B64 = /^[A-Za-z0-9+/=]*$/;
+    const MIXED = (g) => [...g].length >= 16 && !g.includes('.') && /[A-Z]/.test(g) && /[a-z]/.test(g) && /[0-9]/.test(g);
+    const isPath = (w) => PATH.test(w) && !B64.test(w.replace(OPEN, '').replace(CLOSE, ''));
+    return { test: (s) => { const t = String(s == null ? '' : s); return PRE.test(t) || t.split(WS).some((w) => (isPath(w) ? w.split(/[/\\]/).some((g) => LONG.test(g) || MIXED(g)) : LONG.test(w))); } };
   })();
   const ctHas = (t) => hasAct(t) === true;
   // ebab8 11:56(客戶 Windows 截圖):黃字印了內部介面名 ⇒ 白話、灰字、四語;截圖那件不寫在這裡(按了會說怎麼用系統截圖貼上)

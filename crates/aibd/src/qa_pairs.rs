@@ -1475,6 +1475,23 @@ mod tests {
         assert_eq!(p["truncated"]["a"], true, "reason: cut_not_said");
     }
 
+    /// N3 final rule (9ad07 / afb95): a key that starts with `/` and has `/` inside is not kept,
+    /// neither as the person's question nor as the answer.
+    #[test]
+    fn a_key_that_starts_with_a_slash_is_not_kept_either_side() {
+        let (_d, q) = new();
+        let key = "/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4=";
+        q.asked("seat_a", &ask(key), true);
+        q.turn_ended("seat_a", Some(&result(key)), false);
+        let p = &list(&q, "seat_a")[0];
+        assert_eq!(p["q"], "", "reason: slash_key_kept_as_question");
+        assert_eq!(p["secret_withheld"]["q"], true);
+        assert!(p["a"].is_null(), "reason: slash_key_kept_as_answer");
+        assert_eq!(p["secret_withheld"]["a"], true);
+        let raw = std::fs::read_to_string(q.path()).unwrap();
+        assert!(!raw.contains(key), "reason: slash_key_in_file");
+    }
+
     #[test]
     fn the_list_takes_only_its_keys_and_pins_first() {
         let (_d, q) = new();
