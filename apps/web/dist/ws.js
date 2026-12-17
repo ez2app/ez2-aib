@@ -8849,7 +8849,8 @@
     if (ANN.tool === 'crop') { if (r.w > 8 && r.h > 8) { ANN.past = []; ANN.future = []; ANN.sel = null; for (const o of ANN.ops) { for (const q of [o.a, o.b]) if (q) { q.x -= r.x; q.y -= r.y; } o.r = { x: o.r.x - r.x, y: o.r.y - r.y, w: o.r.w, h: o.r.h }; } annCrop({ x: ANN.crop.x + r.x, y: ANN.crop.y + r.y, w: r.w, h: r.h }); ANN.tool = 'rect'; annBtns(); } else annDraw(); return; }
     const moved = Math.hypot(D.b.x - D.a.x, D.b.y - D.a.y) > 6;
     if (!moved && D.in != null) { ANN.sel = D.in; annDraw(); return annPop(); } // 點一下空心框 / 圈裡面 = 選到它
-    if (!moved && ANN.sel != null) { ANN.sel = null; annDraw(); return annPop(); } // 點空白 = 取消選取
+    // 點空白 = 取消選取;號碼工具例外:點一下就放下一個(aeb5c VERIFY-r45-pv2-ann L1,Andy 要的是點一下放一個;取消選取照舊按 Esc)
+    if (!moved && ANN.sel != null && ANN.tool !== 'num') { ANN.sel = null; annDraw(); return annPop(); }
     if (!moved && ANN.tool === 'num') { annSnap(); ANN.ops.push({ t: 'num', col: ANN.col, a: D.a, b: D.a, r: { x: D.a.x, y: D.a.y, w: 0, h: 0 }, n: ANN.ops.filter((o) => o.t === 'num').length + 1 }); ANN.sel = ANN.ops.length - 1; annDraw(); annBtns(); return annPop(); } // §4-1 號碼:點一下放一個,自動加一
     if (!moved && ANN.tool !== 'zoom') return annDraw();
     annSnap(); ANN.ops.push({ t: ANN.tool, col: ANN.col, a: D.a, b: D.b, r }); ANN.sel = ANN.ops.length - 1; annDraw(); annBtns(); annPop(); // 剛畫好自動選到

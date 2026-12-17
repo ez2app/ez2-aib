@@ -18630,6 +18630,13 @@ lateChecks.push((async () => {
     const x = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => { calls.push(k + (k === 'fillText' ? ':' + a[0] : '')); }), set: (t, k, v) => { t[k] = v; return true; } });
     new Function(op + '\nreturn annOp;')()(x, nums[1], 1, {});
     ok(nums.length === 2 && nums[0].n === 1 && nums[1].n === 2 && nums[1].a.x === 200 && ANN.redo.length === 0 && calls.includes('arc') && calls.includes('fillText:2') && !calls.includes('strokeRect'), 'reason: r45_ann_num ' + JSON.stringify([nums, calls])); }
+  // aeb5c VERIFY-r45-pv2-ann L1:號碼放好會自動選到,下一下點空白原本先當「取消選取」⇒ 連點三下只放兩個。號碼工具點一下就放一個(不清選取);別的工具點空白照舊取消選取
+  { const src3 = cut('  // §6 點一下就選到', '  function annCrop(r) {'), mk = (tool) => ({ crop: { x: 0, y: 0, w: 400, h: 300 }, tool, ops: [], past: [], future: [], sel: null, k: 1, el: null, col: '#f00', cv: { setPointerCapture() {} } });
+    const run = (ANN) => new Function('ANN', 'ANN_COLORS', 'annPt', 'annPixel', 'annBtns', 'ctPicked', 'annText', 'annDraw', 'annCrop', 'ctPaint', src3 + '\nreturn { annDown, annUp };')(ANN, [], (e) => e.p, () => '', () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    const N = mk('num'), FN = run(N); for (const [x, y] of [[50, 60], [200, 80], [300, 200]]) { FN.annDown({ p: { x, y }, pointerId: 1 }); FN.annUp(); }
+    const R = mk('rect'), FR = run(R);
+    R.ops.push({ t: 'rect', col: '#f00', a: { x: 10, y: 10 }, b: { x: 60, y: 60 }, r: { x: 10, y: 10, w: 50, h: 50 } }); R.sel = 0; FR.annDown({ p: { x: 300, y: 250 }, pointerId: 1 }); FR.annUp();
+    ok(N.ops.filter((o) => o.t === 'num').map((o) => o.n).join() === '1,2,3' && N.sel === 2 && R.sel === null && R.ops.length === 1, 'reason: r45_ann_num_one_click_each ' + JSON.stringify([N.ops.map((o) => o.n), N.sel, R.sel, R.ops.length])); }
   // 快捷鍵:字母換工具、1–5 換色、Enter 送出;在附一句話那格打字不攔
   { const key = cut('  function annKey(e) {', '\n  }\n') + '\n  }\n', keys = cut('  const ANN_KEYS = ', ';') + ';';
     const run = (ev, crop) => { const st = { done: 0, undo: 0, close: 0, btns: 0 }, cols = [{ dataset: { anncol: '#a' }, classList: { toggle() {} } }];

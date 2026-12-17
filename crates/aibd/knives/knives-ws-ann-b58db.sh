@@ -113,6 +113,8 @@ k ws.js "const cell = Math.max(1, Math.round(annCell(s) * k))," "const cell = Ma
 k ws.js "const g = (typeof ANN === 'object' && ANN && ANN.img) || s," "const g = s,"
 # AN52 標註的編輯列收起來時(hidden)還是被 display:flex 撐開,浮在圖上擋住、按了沒反應(aeb5c VERIFY-r45-pv2-ann M1;reason: hidden_beats_display)
 k ws.css ".annc .annpop[hidden]{display:none}" ".annc .annpop[data-x]{display:none}"
+# AN53 號碼工具放好一個之後,下一下點空白先被當「取消選取」,連點三下只放兩個(aeb5c VERIFY-r45-pv2-ann L1;reason: r45_ann_num_one_click_each)
+k ws.js "    if (!moved && ANN.sel != null && ANN.tool !== 'num') { ANN.sel = null;" "    if (!moved && ANN.sel != null) { ANN.sel = null;"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"
