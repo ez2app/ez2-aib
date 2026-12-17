@@ -1106,6 +1106,8 @@ k r40/r40-brand.js "    handoff_unreadable_on_brand: '新品牌" "    handoff_un
 k r40/r40-seat.js "b.matches('[data-sendback],[data-rcpask],[data-trust]')" "b.matches('[data-sendback],[data-rcpask]')"
 # CK559 右上「使用中,不倒數」不在翻譯表(r43 N1;r43_lock_active_lang)
 k r40/r40-i18n.js "    '使用中,不倒數': [" "    '使用中，不倒數': ["
+# CK560 沒 shown 時「改前」又寫頁面自己記的品牌 / 模型(afb95 REVIEW-r43-integ N1;r43_brand_no_shown_no_before)
+k r40/r40-brand.js "[[tr('改前'), tr('讀不到，以驗證窗為準')]," "[[tr('改前'), bName(was) + ' · ' + mName(was, o.c.model)],"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

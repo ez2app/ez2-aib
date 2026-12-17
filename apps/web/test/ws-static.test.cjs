@@ -17124,8 +17124,12 @@ lateChecks.push((async () => {
   const same = mk(['seat_brand_set']); await same.B.ask('+7', 'claude'); ok(same.sent.length === 0 && !same.B._st().note, 'reason: r42_brand_same_sends_nothing');
   const go = mk(['seat_brand_set']); await go.B.ask('+7', 'codex'); const g = go.sent[0] || [];
   ok(g[0] === 'seat_brand_set' && JSON.stringify(g[1]) === JSON.stringify({ seat_id: 'seat_41eda0123456789a', brand: 'codex' }) && g[2] === '把 頁面工程師(41eda)從 Claude 換成 Codex'
-    && typeof g[3] === 'function' && JSON.stringify(g[3]({})) === JSON.stringify([['改前', 'Claude · claude:opus'], ['改後', 'Codex'], ['之後', '同一席重開一段新對話，先讀交接摘要;原本的對話留著可看']]) && JSON.stringify(g[3]({ shown: [{ k: '席', v: '@41eda' }] })) === '[]' && go.o.c.brand === 'codex' && go.o.brand === 'codex' && go.B._st().note.text === '已換成 Codex,重新開始中(先讀交接摘要)',
+    && typeof g[3] === 'function' && JSON.stringify(g[3]({})) === JSON.stringify([['改前', '讀不到，以驗證窗為準'], ['改後', 'Codex'], ['之後', '同一席重開一段新對話，先讀交接摘要;原本的對話留著可看']]) && JSON.stringify(g[3]({ shown: [{ k: '席', v: '@41eda' }] })) === '[]' && go.o.c.brand === 'codex' && go.o.brand === 'codex' && go.B._st().note.text === '已換成 Codex,重新開始中(先讀交接摘要)',
     'reason: r42_brand_switch_owner_check ' + JSON.stringify([g, go.B._st()]));
+  // afb95 REVIEW-r43-integ N1:沒 shown 時「改前」不寫頁面自己記的品牌 / 模型(可能跟驗證窗對不上);有 shown 時頁面一行都不加(兩個方向)
+  { const nos = JSON.stringify(g[3]({})), ja = mk(['seat_brand_set'], 'ja'); await ja.B.ask('+7', 'codex'); const gj = ja.sent[0] || [];
+    ok(!nos.includes('claude:opus') && !nos.includes('Claude ·') && JSON.stringify(g[3]({ shown: [{ k: '品牌', v: 'Claude · opus → Codex' }] })) === '[]' && JSON.stringify(gj[3]({})[0]) === JSON.stringify(['変更前', '読み取れません。確認ウィンドウの内容が正です']),
+      'reason: r43_brand_no_shown_no_before ' + JSON.stringify([nos, gj[3] && gj[3]({})])); }
   const R = [];
   for (const [lang, c, want] of [['zh-TW', 'owner_declined', '沒有改動:驗證窗按了拒絕'], ['zh-TW', 'seat_busy', '沒有改動:它正在做事，等這一輪做完再換'], ['zh-TW', 'finger_cancel', '沒有改動:你按了取消'], ['zh-TW', 'brand_not_logged_in', '沒有改動:這台還沒登入這一家'], ['en', 'owner_check_expired', 'Nothing was changed: The confirmation expired'], ['ja', 'window_text_too_long', '何も変更していません:確認ウィンドウに変更前後が収まりません']]) {
     const x = mk(['seat_brand_set'], lang, c); await x.B.ask('+7', 'codex'); R.push([c, x.B._st().note.text === want && x.B._st().note.bad && x.o.c.brand === 'claude', x.B._st().note.text]); }
