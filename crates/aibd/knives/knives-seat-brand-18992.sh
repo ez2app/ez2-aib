@@ -64,7 +64,15 @@ bs '        .any(|(state, holds)| *holds && !matches!(*state, "running" | "pendi
 bs '        .any(|(state, holds)| *holds && !matches!(*state, "running" | "pending"))' \
    '        .any(|(state, holds)| (*holds || state.len() > 1) && !matches!(*state, "running" | "pending"))' \
    a_session_left_holding_its_slot_stops_the_switch_and_its_going_back
-# BS16 (afb95 r1 L1) aibd's summary is not a handoff name in pending
-bs '    pending.join(format!("HANDOFF-{code}-brand-{stamp}.md"))' \
-   '    pending.join(format!("AIB-{code}-brand-{stamp}.md"))' \
-   aibds_summary_is_written_where_handoffs_go_not_in_the_work_tree
+# BS16 (afb95 r1 / r2) a seat's note is taken where the new brand cannot read it (a safe seat)
+bs '    brand == "claude" && matches!(mode, "work" | "dgrs")' \
+   '    brand == "claude" && matches!(mode, "work" | "dgrs" | "safe")' \
+   a_handoff_is_one_the_new_brand_can_read
+# BS17 (afb95 r1 / r2) a seat's note on another brand is let by
+bs '    brand == "claude" && matches!(mode, "work" | "dgrs")' \
+   '    (brand == "claude" || brand == "codex") && matches!(mode, "work" | "dgrs")' \
+   a_handoff_is_one_the_new_brand_can_read
+# BS18 (afb95 r1 / r2) the unreadable note is not refused before anything
+bs '        Some(_) if !note_readable(&a.brand, &mode) => {' \
+   '        Some(_) if !note_readable(&a.brand, &mode) && mode.is_empty() => {' \
+   a_handoff_is_one_the_new_brand_can_read
