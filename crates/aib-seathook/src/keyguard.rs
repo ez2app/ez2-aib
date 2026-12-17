@@ -19,7 +19,11 @@
 //! process group killed after); a jump / proxy is refused (M1); the hostname is looked up in the
 //! table of the settings: a test machine is refused when a key it may use is one of Andy's (by
 //! fingerprint, `identitiesonly` not yes counts as may, M3 / M4), a listed place is logged only,
-//! anything else is refused. Settings not read ⇒ refused, and said so.
+//! anything else is refused. Settings not read ⇒ refused, and said so. A control socket
+//! (`controlmaster` not no, `controlpath` not none) to a test machine is refused (afb95 L1).
+//! Settings that stay for later commands and name an ssh program by a path (`git config
+//! core.sshCommand`, `export GIT_SSH[_COMMAND]` / `RSYNC_RSH`) are refused in layer A (L2);
+//! PowerShell `$env:` / `setx` and a file edited by hand (`.git/config`, a profile) are not seen.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -101,8 +105,8 @@ pub struct Target {
 
 /// The options of ssh that take a value (OpenSSH 9).
 const SSH_VAL: &str = "BbcDEeFIiJLlmOoPpQRSWw";
-/// Of those, the ones `ssh -G` must see to resolve the same way.
-const SSH_KEEP: &str = "FiJlop";
+/// Of those, the ones `ssh -G` must see to resolve the same way (`-S`: a control socket, L1).
+const SSH_KEEP: &str = "FiJlopS";
 
 fn short_opts(
     args: &[String],
@@ -376,6 +380,10 @@ pub struct Resolved {
     pub identitiesonly: bool,
     pub proxyjump: String,
     pub proxycommand: String,
+    /// `false` / `no` when not set (afb95 L1)
+    pub controlmaster: String,
+    /// empty or `none` when not set
+    pub controlpath: String,
 }
 
 pub fn parse_ssh_g(out: &str) -> Result<Resolved, String> {
@@ -394,6 +402,8 @@ pub fn parse_ssh_g(out: &str) -> Result<Resolved, String> {
             "identitiesonly" => r.identitiesonly = v.trim() == "yes",
             "proxyjump" => r.proxyjump = v.trim().to_owned(),
             "proxycommand" => r.proxycommand = v.trim().to_owned(),
+            "controlmaster" => r.controlmaster = v.trim().to_ascii_lowercase(),
+            "controlpath" => r.controlpath = v.trim().to_owned(),
             _ => {}
         }
     }
@@ -460,6 +470,16 @@ fn judge_resolved(cfg: &Config, probe: &dyn Probe, r: &Resolved, dest: &str) -> 
     }
     if !cfg.test_hosts.contains(&r.hostname) {
         return Verdict::Block(format!("{dest} ({}) is not on the table", r.hostname));
+    }
+    // afb95 L1: a control socket may ride a connection someone opened with another key
+    if !matches!(r.controlmaster.as_str(), "" | "no" | "false")
+        || !matches!(r.controlpath.as_str(), "" | "none")
+    {
+        return Verdict::Block(format!(
+            "{dest}: a control socket (controlmaster {}, controlpath {}) may use a connection opened with another key",
+            if r.controlmaster.is_empty() { "-" } else { &r.controlmaster },
+            if r.controlpath.is_empty() { "-" } else { &r.controlpath }
+        ));
     }
     if !r.identitiesonly {
         return Verdict::Block(format!(
@@ -589,6 +609,43 @@ pub fn git_override(args: &[String], env: &[(String, String)]) -> Option<String>
     })
 }
 
+/// The value's program is named by a path (or the value is not read): layer B never sees it.
+fn by_path(v: &str) -> bool {
+    words(v)
+        .ok()
+        .and_then(|w| w.first().cloned())
+        .is_none_or(|p| p.contains('/') || p.contains('\\'))
+}
+
+/// afb95 L2: a setting that stays for later commands and names an ssh program by a path:
+/// `git config [scope] core.sshCommand <v>`, `export` / `declare -x` / a bare assignment of
+/// `GIT_SSH`, `GIT_SSH_COMMAND` or `RSYNC_RSH`. Some(the value) = refuse.
+pub fn lasting_override(w: &[String]) -> Option<String> {
+    const VARS: [&str; 3] = ["GIT_SSH", "GIT_SSH_COMMAND", "RSYNC_RSH"];
+    let first = w.first()?.trim_start_matches('\\');
+    if base(first) == "git" {
+        let at = w.iter().position(|x| x == "config")?;
+        let rest = &w[at + 1..];
+        let k = rest
+            .iter()
+            .position(|x| x.eq_ignore_ascii_case("core.sshCommand"))?;
+        // `--unset` / `--get` give no value after the key
+        let v = rest.get(k + 1)?;
+        return by_path(v).then(|| v.clone());
+    }
+    let from = match first {
+        "export" | "typeset" => 1,
+        "declare" | "local" | "readonly" => 1,
+        _ => 0,
+    };
+    w[from..]
+        .iter()
+        .filter(|x| !x.starts_with('-'))
+        .filter_map(|x| x.split_once('='))
+        .find(|(k, v)| VARS.contains(k) && by_path(v))
+        .map(|(_, v)| v.to_owned())
+}
+
 /// Hide what may be a secret before logging: values of `-o`, `sshpass -p`, `user:pass@`, long hex
 /// or base64 runs, `token=` / `Authorization:` values (afb95 L3).
 pub fn mask(cmd: &str) -> String {
@@ -645,7 +702,7 @@ pub fn mask(cmd: &str) -> String {
 
 /// L4: only a command that names one of these runs `ssh -G`; others pass with no delay.
 pub fn mentions_call(cmd: &str) -> bool {
-    ["ssh", "scp", "sftp", "rsync", "git"]
+    ["ssh", "scp", "sftp", "rsync", "git", "GIT_SSH", "RSYNC_RSH"]
         .iter()
         .any(|w| cmd.contains(w))
 }
@@ -696,6 +753,19 @@ pub fn check_command(
     };
     let mut worst: Option<(Verdict, Vec<Resolved>)> = None;
     for w in &pieces {
+        // a bare `VAR=/path` piece with no program after it stays in the shell too
+        let bare = w.iter().all(|x| x.contains('='));
+        if bare || piece_call(w).is_none_or(|c| c.prog == "git") {
+            if let Some(v) = lasting_override(w) {
+                return Some((
+                    Verdict::Block(format!(
+                        "this sets an ssh program by a path for later commands ({}); layer B never sees it",
+                        mask(&v)
+                    )),
+                    Vec::new(),
+                ));
+            }
+        }
         let Some(Call {
             prog,
             absolute,
@@ -972,6 +1042,14 @@ mod tests {
         );
         g_.insert("-J andymini pro13-seat".into(), Ok("hostname 100.2.2.2\nidentitiesonly yes\nproxyjump andymini\nidentityfile ~/.ssh/ez2-pro13\n".into()));
         g_.insert("slow".into(), Err("timed out after 5 s".into()));
+        // afb95 L1: the same seat target, with and without a control socket
+        let seat = |extra: &str| -> Result<String, String> {
+            Ok(format!("hostname 100.2.2.2\nidentitiesonly yes\nproxycommand none\nidentityfile ~/.ssh/ez2-pro13\n{extra}"))
+        };
+        g_.insert("-o ControlMaster=no pro13-seat".into(), seat("controlmaster false\n"));
+        g_.insert("-S none pro13-seat".into(), seat("controlmaster false\ncontrolpath none\n"));
+        g_.insert("-S /tmp/s pro13-seat".into(), seat("controlmaster false\ncontrolpath /tmp/s\n"));
+        g_.insert("-o ControlMaster=auto pro13-seat".into(), seat("controlmaster auto\n"));
         let mut fp = BTreeMap::new();
         fp.insert("/h/.ssh/id_rsa".into(), Ok(Some("SHA256:ANDY".into())));
         fp.insert("/h/.ssh/ez2-pro13".into(), Ok(Some("SHA256:SEAT".into())));
@@ -1188,6 +1266,37 @@ mod tests {
             matches!(&v, Some((Verdict::Block(m), _)) if m.contains("keyguard.toml")),
             "k10_no_settings: {v:?}"
         );
+    }
+
+    #[test]
+    fn a_control_socket_to_a_test_machine_is_refused() {
+        assert_eq!(cmd("ssh -o ControlMaster=no pro13-seat x"), Some(Verdict::Pass), "l1_no");
+        assert_eq!(cmd("ssh -S none pro13-seat x"), Some(Verdict::Pass), "l1_none");
+        assert!(
+            matches!(cmd("ssh -S /tmp/s pro13-seat x"), Some(Verdict::Block(m)) if m.contains("control socket")),
+            "l1_dash_s"
+        );
+        assert!(
+            matches!(cmd("ssh -o ControlMaster=auto pro13-seat x"), Some(Verdict::Block(m)) if m.contains("control socket")),
+            "l1_master_auto"
+        );
+    }
+
+    #[test]
+    fn settings_that_stay_are_refused_by_a_path_only() {
+        let blocked = |c: &str| matches!(cmd(c), Some(Verdict::Block(m)) if m.contains("later commands"));
+        assert!(blocked("git config core.sshCommand '/usr/bin/ssh -i ~/.ssh/id_rsa'"), "l2_git_config");
+        assert!(blocked("git config --global core.SSHCommand /opt/x/connect"), "l2_git_global");
+        assert!(blocked("export GIT_SSH_COMMAND='/usr/bin/ssh -i k'"), "l2_export_cmd");
+        assert!(blocked("export RSYNC_RSH=/usr/bin/ssh"), "l2_export_rsh");
+        assert!(blocked("declare -x GIT_SSH=/opt/x/connect"), "l2_declare");
+        assert!(blocked("cd x && GIT_SSH_COMMAND=/usr/bin/ssh"), "l2_bare");
+        // the other side: a plain name (layer B sees it), reading it, other variables
+        assert!(cmd("git config core.sshCommand 'ssh -i ~/.ssh/ez2-pro13'").is_none(), "l2_plain");
+        assert!(cmd("git config --get core.sshCommand").is_none(), "l2_get");
+        assert!(cmd("export RSYNC_RSH=ssh").is_none(), "l2_export_plain");
+        assert!(cmd("export GIT_DIR=/tmp/g").is_none(), "l2_other_var");
+        assert!(cmd("export PATH=/usr/bin/ssh-tools:$PATH").is_none(), "l2_path_var");
     }
 
     #[test]
