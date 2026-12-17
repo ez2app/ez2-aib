@@ -17846,12 +17846,18 @@ lateChecks.push((async () => {
       return ANN.ops.length; };
     ok(del(1) === 1 && del(null) === 2 && W.includes("['sel', '↖ 選取'], ['rect', '▭ 框'],") && W.includes("const ANN_KEYS = { v: 'sel', r: 'rect',"), 'reason: r45_ann_delete'); }
   // 工具列可拖：拖空白處搬、按鈕照按;位置在這一頁記著
-  { const fn = cut('  let ANN_BAR = null;', '  function annResize() {'), H = {};
+  lateChecks.push((async () => { const fn = cut('  let ANN_BAR = null, ANN_BAR_REV', '  function annResize() {'), H = {};
     const T = { style: {}, addEventListener: (t, f) => { H[t] = f; }, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 100, top: 400, width: 300, height: 40 }) }, C = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
-    const G = new Function(fn + '\nreturn { annBarDrag, bar: () => ANN_BAR };')(); G.annBarDrag(T, C);
+    const sentP = []; const G = new Function('get', 'act', fn + '\nreturn { annBarDrag, bar: () => ANN_BAR };')(() => Promise.reject(new Error('404')), async (t, b) => { sentP.push(b); return {}; }); G.annBarDrag(T, C);
     H.pointerdown({ target: { closest: () => null }, clientX: 110, clientY: 410, pointerId: 1, preventDefault() {} }); H.pointermove({ clientX: 210, clientY: 110 }); H.pointerup();
     const T2 = { style: {}, addEventListener: () => {} }; G.annBarDrag(T2, C);
     const btnDown = {}; const T3 = { style: {}, addEventListener: (t, f) => { btnDown[t] = f; }, setPointerCapture() { throw new Error('should not'); }, getBoundingClientRect: T.getBoundingClientRect }; G.annBarDrag(T3, C);
     let threw = false; try { btnDown.pointerdown({ target: { closest: () => ({}) }, clientX: 1, clientY: 1, pointerId: 1, preventDefault() {} }); } catch (e) { threw = true; }
-    ok(T.style.left === '200px' && T.style.top === '100px' && T.style.transform === 'none' && T2.style.left === '200px' && !threw, 'reason: r45_ann_bar_drag ' + JSON.stringify([T.style, T2.style, threw])); } }
+    await new Promise((r) => setImmediate(r));
+    ok(T.style.left === '200px' && T.style.top === '100px' && T.style.transform === 'none' && T2.style.left === '200px' && !threw && sentP.length === 0, 'reason: r45_ann_bar_drag ' + JSON.stringify([T.style, T2.style, threw, sentP])); 
+    // 有 annbar(18992 ed47becfc3):開窗讀回位置;拖完存 prefs_set {name:'annbar', expected_revision, value:{x, y}}
+    const sent2 = []; const G2 = new Function('get', 'act', fn + '\nreturn { annBarDrag };')(async () => ({ name: 'annbar', revision: 4, value: { x: 33, y: 44 } }), async (t, b) => { sent2.push([t, b]); return { revision: 5 }; });
+    const H2 = {}, T4 = { style: {}, addEventListener: (t, f) => { H2[t] = f; }, setPointerCapture() {}, getBoundingClientRect: T.getBoundingClientRect, isConnected: true }; G2.annBarDrag(T4, C); await new Promise((r) => setImmediate(r));
+    const loaded = T4.style.left; H2.pointerdown({ target: { closest: () => null }, clientX: 110, clientY: 410, pointerId: 1, preventDefault() {} }); H2.pointermove({ clientX: 210, clientY: 110 }); H2.pointerup(); await new Promise((r) => setImmediate(r));
+    ok(loaded === '33px' && JSON.stringify(sent2) === JSON.stringify([['prefs_set', { name: 'annbar', expected_revision: 4, value: { x: 200, y: 100 } }]]), 'reason: r45_ann_bar_saved ' + JSON.stringify([loaded, sent2])); })()); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

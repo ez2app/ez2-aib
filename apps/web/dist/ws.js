@@ -8420,15 +8420,27 @@
     addEventListener('resize', annResize);
     d.tabIndex = -1; d.focus();
   }
-  // §3 工具列可拖(拖工具列空白處;按鈕照常按);位置記在這一頁(ANN_BAR),下次開標註窗照放;aibd 還沒有存這個的名字
-  let ANN_BAR = null;
+  // §3 工具列可拖(拖工具列空白處;按鈕照常按);位置存 aibd page_prefs annbar {x, y}(18992 ed47becfc3,整數 0–10000),下次開標註窗照放;
+  //   舊 aibd 沒有這個名字(讀不到)⇒ 只記在這一頁
+  let ANN_BAR = null, ANN_BAR_REV = null, ANN_BAR_READ = null;
+  function annBarLoad() {
+    if (!ANN_BAR_READ) ANN_BAR_READ = get('/api/v1/prefs/annbar').then((r) => { ANN_BAR_REV = Number(r && r.revision) || 0; const v = r && r.value; if (v && Number.isInteger(v.x) && Number.isInteger(v.y)) ANN_BAR = { x: v.x, y: v.y }; }, () => { /* 舊 aibd:只記這一頁 */ });
+    return ANN_BAR_READ;
+  }
+  async function annBarSave() {
+    if (ANN_BAR_REV == null || !ANN_BAR) return;
+    const c = (n) => Math.max(0, Math.min(10000, Math.round(n)));
+    try { const r = await act('prefs_set', { name: 'annbar', expected_revision: ANN_BAR_REV, value: { x: c(ANN_BAR.x), y: c(ANN_BAR.y) } }); ANN_BAR_REV = Number(r && r.revision) || ANN_BAR_REV + 1; }
+    catch (e) { if (e && e.status === 409) { ANN_BAR_READ = null; ANN_BAR_REV = null; } } // 別頁改過:下次開標註窗重讀
+  }
   function annBarDrag(T, C) {
     const put = (p) => { T.style.left = p.x + 'px'; T.style.top = p.y + 'px'; T.style.bottom = 'auto'; T.style.transform = 'none'; };
     if (ANN_BAR) put(ANN_BAR);
+    annBarLoad().then(() => { if (ANN_BAR && T.isConnected !== false) put(ANN_BAR); });
     let g = null;
     T.addEventListener('pointerdown', (e) => { if (e.target.closest('button,input,select')) return; const b = T.getBoundingClientRect(), c = C.getBoundingClientRect(); g = { dx: e.clientX - b.left, dy: e.clientY - b.top, c }; T.setPointerCapture(e.pointerId); e.preventDefault(); });
     T.addEventListener('pointermove', (e) => { if (!g) return; const b = T.getBoundingClientRect(); ANN_BAR = { x: Math.round(Math.min(Math.max(0, e.clientX - g.c.left - g.dx), g.c.width - b.width)), y: Math.round(Math.min(Math.max(0, e.clientY - g.c.top - g.dy), g.c.height - b.height)) }; put(ANN_BAR); });
-    T.addEventListener('pointerup', () => { g = null; });
+    T.addEventListener('pointerup', () => { if (g) annBarSave(); g = null; });
   }
   function annResize() { if (ANN.el) { annFit(); annDraw(); } }
   function annClose() { if (ANN.el) { ANN.el.remove(); ANN.el = null; removeEventListener('resize', annResize); } }

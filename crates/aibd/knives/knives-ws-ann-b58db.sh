@@ -73,6 +73,12 @@ k ws.js "const shotAtt = () => (CT.shotPick && CT.att.includes(CT.shotPick) ? CT
 k ws.js "if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att =" "if (media.length) { CT.shotPick = null; CT.att ="
 # AN32 拿掉附件時沒清(r45_shot_design_cleared)
 k ws.js "if (!shotAtt()) { CT.shotPick = null; CT.shotDesign = false; } return render(); }" "CT.shotPick = null; return render(); }"
+# AN33 拖完沒存 aibd(換頁就忘;r45_ann_bar_saved)
+k ws.js "T.addEventListener('pointerup', () => { if (g) annBarSave(); g = null; });" "T.addEventListener('pointerup', () => { g = null; });"
+# AN34 開窗沒讀回上次的位置(r45_ann_bar_saved)
+k ws.js "annBarLoad().then(() => { if (ANN_BAR && T.isConnected !== false) put(ANN_BAR); });" ""
+# AN35 舊 aibd(讀不到 annbar)也去存(反方向;r45_ann_bar_drag)
+k ws.js "    if (ANN_BAR_REV == null || !ANN_BAR) return;" "    if (!ANN_BAR) return;"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"
