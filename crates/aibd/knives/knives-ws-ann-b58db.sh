@@ -109,6 +109,8 @@ k ws.js "return Math.max(12, Math.ceil(Math.min(w, h) / 60)); }" "return 12; }"
 k ws.js "return Math.max(12, Math.ceil(Math.min(w, h) / 60)); }" "return Math.max(6, Math.ceil(Math.min(w, h) / 60)); }"
 # AN50 畫面上的格子沒用同一個值(r45_ann_mosaic_cell)
 k ws.js "const cell = Math.max(1, Math.round(annCell(s) * k))," "const cell = Math.max(6, Math.round(12 * k)),"
+# AN51 格子照裁切後的圖算(先裁小再打馬賽克就變弱;afb95 附錄 6;r45_ann_mosaic_cell)
+k ws.js "const g = (typeof ANN === 'object' && ANN && ANN.img) || s," "const g = s,"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

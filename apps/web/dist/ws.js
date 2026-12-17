@@ -8600,8 +8600,9 @@
     x.restore();
   }
   // 放大鏡一律從「蓋過所有馬賽克的底圖」取樣(9ad07 讀碼:從原圖取樣會把馬賽克底下的字放大印出來;跟加的先後順序無關)
-  // 馬賽克一格 = max(12, ceil(原圖短邊 / 60)) 原圖像素;畫面 = 這個 × k,匯出與 annMosaicBase 同一個值(afb95 L1)
-  function annCell(s) { const w = s.width || s.naturalWidth || 0, h = s.height || s.naturalHeight || 0; return Math.max(12, Math.ceil(Math.min(w, h) / 60)); }
+  // 馬賽克一格 = max(12, ceil(原圖短邊 / 60)) 原圖像素(裁切前的原圖);畫面 = 這個 × k,匯出與 annMosaicBase 同一個值(afb95 L1)
+  function annCell(s) { const g = (typeof ANN === 'object' && ANN && ANN.img) || s, w = g.naturalWidth || g.width || 0, h = g.naturalHeight || g.height || 0; // 用還沒裁切的原圖:像素密度不因裁切改變(afb95 L1 附錄 6)
+    return Math.max(12, Math.ceil(Math.min(w, h) / 60)); }
   function annMosaicBase(s) {
     if (!ANN.ops.some((o) => o.t === 'mosaic')) return s;
     const c = document.createElement('canvas'); c.width = s.width || s.naturalWidth; c.height = s.height || s.naturalHeight;
