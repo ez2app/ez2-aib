@@ -15639,6 +15639,8 @@ lateChecks.push((async () => {
         && r0 === false && oldTxt.includes('這一頁的設定還存不進 AIB'), 'reason: r45_show_plugin_settings ' + JSON.stringify([got, okTxt, s1, s2, bad, fixed, pageOnly, oldTxt])); })());
     // 外掛的 ctx.settings 接真的 act(plugin_settings_get / _set 帶自己的 id);store 照舊 not_wired
     ok(sl2.includes("settings: { get: () => post('/api/v1/act', { type: 'plugin_settings_get', id: plug.id }).then((j) => j && j.values),") && sl2.includes("{ type: 'plugin_settings_set', id: plug.id, expected_revision: j.revision, patch }") && !/settings: \{ get: \(\) => Promise\.reject/.test(sl2) && /store: \{ get: \(\) => Promise\.reject\(Object\.assign\(new Error\('not_wired'\)/.test(sl2), 'reason: r45_ctx_settings_wired');
+    // F1(9ad07 r44):左欄收合後重新整理，對話框量之前先寫上左欄寬度(產生器規則 S56,不手改 dist)
+    { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'); ok(sh.includes("const tk=$('.talk');if(tk)tk.style.setProperty('--sw',(SD.min?64:SD.w)+'px');const b=slot.getBoundingClientRect();") && fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8').includes("'S56');"), 'reason: r45_f1_fold_reload_measure'); }
     // 加主機在面板第一顆;恢復預設只還原外觀;小膠囊選單拿掉;設定面板的顏色都用佈景變數
     HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=reset]') } }); const rs = JSON.stringify(HB.look) === JSON.stringify(vm.runInContext('hbLookFix(null)', bx)) && HB.P.style === 'h';
     HB.setOpen(true); HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=add]') } });

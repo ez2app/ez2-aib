@@ -519,7 +519,7 @@ const chatSeat=o=>({id:o.code,n:o.n,ai:o.brand,m:o.mid,ctx:o.ctx,rv:/審查|驗�
 function chat(){const h=$('#chat'),ok=S.open.filter(o=>o.st==='ok'),slot=$('#slot');if(S.v!=='main'||S.tab!=='talk'||!ok.length||!slot){h.hidden=true;return}
  if(!CW){h.innerHTML='';const f=document.createElement('iframe');f.title='多 AI 對話';CW={f,n:ok.map(o=>o.k)};try{sessionStorage.setItem('aib.r40.chat',JSON.stringify({os:$('#os').value,seats:ok.map(chatSeat),theme:document.documentElement.dataset.theme||'classic'}))}catch(e){}f.src='chat.html';h.append(f)}
  else ok.filter(o=>!CW.n.includes(o.k)).forEach(o=>{CW.n.push(o.k);CW.f.contentWindow.postMessage({add:chatSeat(o)},location.origin)});
- const b=slot.getBoundingClientRect();Object.assign(h.style,{left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px'});h.hidden=false}
+ const tk=$('.talk');if(tk)tk.style.setProperty('--sw',(SD.min?64:SD.w)+'px');const b=slot.getBoundingClientRect();Object.assign(h.style,{left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px'});h.hidden=false}
 addEventListener('resize',()=>{if(S)chat()});
 {let a=0;for(const k of ['pointermove','pointerdown','keydown','wheel'])addEventListener(k,()=>{const n=Date.now();if(CW&&n-a>1000){a=n;CW.f.contentWindow?.postMessage({act:1},location.origin)}},{passive:true,capture:true})}
 addEventListener('change',e=>{if(e.target.id==='res'&&CW)CW.f.contentWindow.postMessage({res:e.target.value},location.origin);if(e.target.id==='act'&&CW)CW.f.contentWindow.postMessage({acts:e.target.value},location.origin)});

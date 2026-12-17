@@ -1113,6 +1113,8 @@ k widgets/r40-slots.js "{ type: 'plugin_settings_set', id: plug.id, expected_rev
 k widgets/r40-slots.js 'gr && gr.height ? gr.bottom + 8 : 0' '0'
 # RS564 面板標題 / 底下那行跟著捲(r45_panel_walk_fixes)
 k widgets/r40-widgets.css '.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:none}' '.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:1}'
+# RS565 F1 量之前沒寫左欄寬度(改 dist 的 shell.js:先紅 r40_regen_equals_dist,也紅 r45_f1_fold_reload_measure)
+k shell.js $'const tk=$(\'.talk\');if(tk)tk.style.setProperty(\'--sw\',(SD.min?64:SD.w)+\'px\');const b=slot' $'const b=slot'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
