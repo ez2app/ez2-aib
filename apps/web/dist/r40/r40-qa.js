@@ -15,7 +15,9 @@
   const lg = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : ''; };
   const tr = (s, v) => { const T = TR[lg()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const code = (s) => String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5);
+  // 席代號只認 5 個小寫十六進位字;其他(怪的 by.code、外來字)一律當沒有：畫「@?」、不進 data-st(afb95 L1:data-st 走 style.cssText,esc 不擋 ; 和 ))
+  const code = (s) => { const c = String(s || '').replace(/^(seat:)+/, '').replace(/^seat_/, '').slice(0, 5); return /^[0-9a-f]{5}$/.test(c) ? c : ''; };
+  const plain = (x) => String(x == null ? '' : x).replace(/[\p{Cc}\p{Cf}]/gu, ''); // 名字去掉控制字元與格式字元(afb95 N;同 ws.js toolPlain),不只靠 aibd
   const full = (c) => { try { const F = parent.R40_FULL || {}; return F[c] || 'seat_' + c; } catch (e) { return 'seat_' + c; } };
   const calm = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
   const GAP = 5000, SLIDE = 1100, FADE = 900, EASE = 'cubic-bezier(.22,.9,.24,1)', LOW = 240, HIGH = 260, MAXL = 12;
@@ -40,12 +42,12 @@
   //   改過名 ⇒ 寫當時的名字、提示寫現在的;沒有 by(舊的一對、舊 aibd)⇒ 代號 + 現在的名字;沒有 model ⇒ 不寫(不猜)。名字與代號不翻。
   const mdl = (b, m) => { if (!m) return ''; try { const f = parent.r40data && parent.r40data.modelOf; if (typeof f === 'function') return String(f(String(b || ''), String(m))); } catch (e) { /* 不在外框裡 */ } return String(m); };
   function whoOf(p) {
-    const by = p.by && typeof p.by === 'object' ? p.by : null, sc = code((by && (by.code || by.seat)) || p.seat), now = String(p.seat_name || '');
+    const by = p.by && typeof p.by === 'object' ? p.by : null, sc = code((by && (by.code || by.seat)) || p.seat), now = plain(p.seat_name);
     if (!by) return { sc, name: now, tip: tr('當時沒有記錄，這是現在的名字'), m: '', at: p.answered_at };
-    const then = String(by.name || '');
+    const then = plain(by.name);
     return { sc, name: then || now, tip: then && now && then !== now ? tr('現在叫 {n}', { n: now }) : '', m: mdl(by.provider, by.model), at: by.at || p.answered_at };
   }
-  const whoHtml = (w) => `<button type="button" class="qawho" data-qa="go" data-seat="${esc(w.sc)}" title="${esc([w.tip, tr('打開這一位')].filter(Boolean).join('\n'))}" data-st="--kc:var(--sk-${esc(w.sc)},var(--gold))"><span data-no-t>@${esc(w.sc)}${w.name ? ' ' + esc(w.name) : ''}</span></button>`;
+  const whoHtml = (w) => `<button type="button" class="qawho" data-qa="go" data-seat="${esc(w.sc)}" title="${esc([w.tip, tr('打開這一位')].filter(Boolean).join('\n'))}"${w.sc ? ` data-st="--kc:var(--sk-${esc(w.sc)},var(--gold))"` : ''}><span data-no-t>@${esc(w.sc || '?')}${w.name ? ' ' + esc(w.name) : ''}</span></button>`;
   // 同一輪有別席的信進來(qa_list mixed,9ad07 q_59c28246):不寫成單純答完,寫「可能已在這則回答」,點了展開並捲到答的那一段
   const mixHtml = (p) => (p.mixed === true && p.a ? `<button type="button" class="qamix" data-qa="mix">${esc(tr('可能已在這則回答'))}</button>` : '');
   const first = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(), m = s.match(/^.*?[\u3002\uff01\uff1f!?](?=\s|$)|^.*?[\u3002\uff01\uff1f]/); const x = Array.from(m ? m[0] : s); return x.length > n ? x.slice(0, n).join('') + '…' : x.join(''); };
@@ -96,7 +98,7 @@
   }
   function qText(p) { const b = window.r40qaBtn && typeof window.r40qaBtn.qText === 'function' ? window.r40qaBtn.qText(p) : null; if (typeof b === 'string') return b; return p.secret_withheld && p.secret_withheld.q ? tr('這一問看起來含密碼或權杖,沒有存') : p.attach_only || !p.q ? tr('(圖片)') : p.q; }
   function cardHtml(p, o) {
-    const sc = code(p.seat), sp = ST.tab === 'all' ? `<button type="button" class="qasp" data-qa="seat" data-seat="${esc(sc)}" title="${esc(tr('只看這一位'))}" data-st="--kc:var(--sk-${esc(sc)},var(--gold))"><b data-no-t>@${esc(sc)}${p.seat_name ? ' ' + esc(p.seat_name) : ''}</b>${p.archived ? ` <i>${esc(tr('已封存'))}</i>` : ''}</button>` : '';
+    const sc = code(p.seat), sp = ST.tab === 'all' ? `<button type="button" class="qasp" data-qa="seat" data-seat="${esc(sc)}" title="${esc(tr('只看這一位'))}"${sc ? ` data-st="--kc:var(--sk-${esc(sc)},var(--gold))"` : ''}><b data-no-t>@${esc(sc || '?')}${plain(p.seat_name) ? ' ' + esc(plain(p.seat_name)) : ''}</b>${p.archived ? ` <i>${esc(tr('已封存'))}</i>` : ''}</button>` : '';
     const t = hhmm(p.answered_at || p.asked_at), grey = p.state === 'superseded' || p.state === 'no_answer' || (p.state === 'asked' && !p.session_live);
     const tools = `<span class="qatl"><button type="button" data-qa="pinone" aria-pressed="${!!p.pinned}" title="${esc(tr('把這一則釘在最上面'))}" aria-label="${esc(tr('把這一則釘在最上面'))}">📌</button><button type="button" data-qa="copy" title="${esc(tr('複製'))}" aria-label="${esc(tr('複製'))}">⧉</button><button type="button" data-qa="del" title="${esc(tr('刪除'))}" aria-label="${esc(tr('刪除'))}">🗑</button></span>`;
     const head = `<div class="qa1"><button type="button" class="qaht" data-qa="fold" aria-expanded="${o}"><span aria-hidden="true">${o ? '▾' : '▸'}</span> <span data-no-t>${esc(first(qText(p), 40))}</span></button><time>${esc(t)}</time>${tools}</div>`;
