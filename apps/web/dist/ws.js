@@ -123,6 +123,12 @@
     stopArm: null, rejoin: {}, q: '', sr: null, card: null, itemTalk: [], itemOff: false, cat: '', catCounts: null, catThreads: null, evOpen: undefined, evAll: false, answered: {}, ansDraft: {}, version: undefined, add: null, aslots: null, usage: null, dismissed: new Set(), readSent: new Set(), readOff: false, ntReadOff: false, gen: 0,
   };
   const el = document.getElementById('app');
+  // 配對失效(aib-page.js 整頁「重新配對」)前,打到一半的字交給 aib-page.js 留在這個分頁;配好回來放回原格(9ad07 12-17 插件 3)
+  if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {
+    const kd = AIB_PAGE.kept('ws.drafts');
+    if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t;
+    AIB_PAGE.keep('ws.drafts', () => { const i = document.getElementById('inp'); if (i && !i.disabled) S.drafts[S.mode] = i.value; const o = {}; for (const [m, t] of Object.entries(S.drafts)) if (typeof t === 'string' && t.trim()) o[m] = t; return Object.keys(o).length ? o : null; });
+  }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // 訊息內文的 markdown 顯示(9ad07 12-15 Andy「對話中顯示的是 markdown 語法」):先整段 esc,再在跳脫過的字上轉;只產生下面這幾個固定標籤與 class,
   // 原文的任何字都不會變成標籤或屬性(ol 的 start 只放數字)。範圍:**粗體**、`行內碼`、``` 區塊、- / * / 1. 清單、# / ## / ### 標題;[字](網址) 只留字,不做外部連結。

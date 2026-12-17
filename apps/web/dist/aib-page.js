@@ -94,5 +94,92 @@
     w.__aibPerf = { get log() { return P.log.slice(); }, get now() { return { tab: TAB, renders: P.r, nodes: P.nodes, render_ms: Math.round(P.rms), long_tasks: P.ltOk ? P.lt : null }; }, sample: () => tick(o.tok) };
     return true;
   }
-  w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, _t: { sample, tick, P } };
+  // ---------- 頁面開著時配對失效 / 連不上(b58db 12-17;9ad07 插件,真人遇到「整個卡死」)----------
+  // 每一框都經這裡的 fetch:同源 /api/ 帶 Bearer 的請求，這一頁「讀成功過」之後才看:
+  // - 回 401 ⇒ 用同一把憑證問一次 /api/v1/pair/status;也是 401 才算配對失效(單一支 act 的 401、403、404 一律照原樣交回呼叫的人)。
+  //   失效 ⇒ 每一框之後的 /api/ 請求都不送(交回一個不會結束的 Promise:等著的輪詢就停在那裡，不再打),最外框整頁蓋上說明 +「重新配對」。
+  // - 連不上(fetch 丟錯，不是中止)⇒ 最外框上方一條「連不上 AIB,可能正在換新版」;之後任何一次有回應就收掉。
+  // 開頁第一次就 401(還沒讀成功過)照原樣交回:r40 外框 toPair() 直接去配對畫面。/api/v1/pair/ 底下的不看(配對畫面自己處理過期 / 取消)。
+  // 「重新配對」:先收各框交來的草稿(keep 登記的)放進這個分頁的 sessionStorage(30 分鐘內、讀一次就刪),拿掉憑證，整頁去配對畫面;
+  // 配好回來各框用 kept() 拿回去。草稿只放這個分頁自己的 sessionStorage,不送出去。
+  const AUTH = { ok: false, lost: false, down: false, keep: new Map(), box: null, bar: null, probe: null };
+  const KEEP_KEY = 'aib.relogin.keep', KEEP_MS = 30 * 60 * 1000, KEEP_MAX = 200000;
+  const RL = {
+    'zh-TW': { h: '這個分頁要重新配對一次', p: '配對已經失效(常見的原因:AIB 剛換好新版)。打到一半的字會留著,配好後回到原來的格子。', b: '重新配對', down: '連不上 AIB,可能正在換新版,等一下會自己回來' },
+    en: { h: 'This tab needs to pair again', p: 'The pairing is no longer valid (a common reason: AIB was just updated). Anything you were typing is kept and goes back into its box after pairing.', b: 'Pair again', down: 'Cannot reach AIB. It may be updating and will come back by itself shortly' },
+    ja: { h: 'このタブはもう一度ペアリングが必要です', p: 'ペアリングが無効になりました(よくある理由:AIB が新しい版に入れ替わったばかり)。入力途中の文字は残り、ペアリング後に元の欄へ戻ります。', b: 'もう一度ペアリング', down: 'AIB につながりません。新しい版に入れ替え中かもしれません。少しすると自動で戻ります' },
+    ko: { h: '이 탭은 다시 페어링해야 합니다', p: '페어링이 더 이상 유효하지 않습니다(흔한 이유: AIB가 방금 새 버전으로 바뀜). 입력 중이던 글은 남아 있고 페어링 후 원래 칸으로 돌아갑니다.', b: '다시 페어링', down: 'AIB에 연결할 수 없습니다. 새 버전으로 바꾸는 중일 수 있으며 잠시 후 저절로 돌아옵니다' },
+  };
+  const rl = (d) => { const l = String((d && d.documentElement && d.documentElement.lang) || ''); return RL[l] || RL[/^en/i.test(l) ? 'en' : /^ja/i.test(l) ? 'ja' : /^ko/i.test(l) ? 'ko' : 'zh-TW']; };
+  const apiPath = (u) => { try { const x = new URL(String(u && typeof u === 'object' && 'url' in u ? u.url : u), w.location.href); return x.origin === w.location.origin && x.pathname.startsWith('/api/') ? x.pathname : ''; } catch (e) { return ''; } };
+  const bearer = (i) => { const h = i && i.headers; if (!h) return ''; const v = typeof h.get === 'function' ? h.get('Authorization') : h.Authorization || h.authorization; return /^Bearer [^\s]+$/.test(String(v || '')) ? String(v) : ''; };
+  // 同源的最外框(它也載了這一份);拿不到就自己這一框當最外框
+  const topA = () => { try { const t = w.top; if (t && t !== w && t.AIB_PAGE && t.AIB_PAGE._auth) return t.AIB_PAGE._auth; } catch (e) { /* 跨來源 */ } return null; };
+  const eachA = (x, f) => { try { if (x.AIB_PAGE && x.AIB_PAGE._auth) f(x.AIB_PAGE._auth.A); } catch (e) { /* 跨來源的框不管 */ } let n = 0; try { n = x.frames.length; } catch (e) { n = 0; } for (let k = 0; k < n; k++) eachA(x.frames[k], f); };
+  const never = () => new Promise(() => { /* 配對失效：不送、也不結束 */ });
+  function paintBar() {
+    const d = w.document; let b = AUTH.bar;
+    if (!AUTH.down || AUTH.lost) { if (b) b.hidden = true; return; }
+    if (!b) {
+      b = AUTH.bar = d.createElement('div'); b.className = 'aibdown'; b.setAttribute('role', 'status');
+      Object.assign(b.style, { position: 'fixed', top: '10px', left: '50%', transform: 'translateX(-50%)', zIndex: '9500', maxWidth: 'min(640px, calc(100vw - 24px))', padding: '8px 16px', borderRadius: '999px', background: '#1a1d24', color: '#eee', border: '1px solid #e6b93a', font: '13px/1.5 system-ui, sans-serif' });
+      d.body.appendChild(b);
+    }
+    b.hidden = false; b.textContent = rl(d).down;
+  }
+  function relogin() {
+    const keep = {}; let n = 0;
+    eachA(w, (a) => { for (const [k, f] of a.keep) { try { const v = f(); const s = JSON.stringify(v); if (v != null && s && n + s.length <= KEEP_MAX) { keep[k] = v; n += s.length; } } catch (e) { /* 這一份收不到就算了 */ } } });
+    try { if (Object.keys(keep).length) w.sessionStorage.setItem(KEEP_KEY, JSON.stringify({ at: Date.now(), v: keep })); w.sessionStorage.removeItem('aib.page_credential'); } catch (e) { /* 存不了照樣去配對 */ }
+    const r40 = /^\/r40\//.test(w.location.pathname), h = /^#pv=[A-Za-z0-9_-]{43}$/.test(w.location.hash || '') ? w.location.hash : '';
+    w.location.replace(r40 ? '/?to=r40' + h : '/');
+  }
+  function paintLost() {
+    const d = w.document; if (AUTH.box || !d.body) return;
+    if (AUTH.bar) AUTH.bar.hidden = true;
+    const t = rl(d), b = AUTH.box = d.createElement('div'), c = d.createElement('div'), h = d.createElement('h2'), p = d.createElement('p'), k = d.createElement('button');
+    b.className = 'aiblost'; b.setAttribute('role', 'alertdialog'); b.setAttribute('aria-modal', 'true'); b.setAttribute('aria-labelledby', 'aiblost-h');
+    Object.assign(b.style, { position: 'fixed', inset: '0', zIndex: '9600', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0e1014', color: '#eee', font: '15px/1.6 system-ui, sans-serif' });
+    Object.assign(c.style, { maxWidth: 'min(520px, calc(100vw - 40px))', padding: '28px 30px', borderRadius: '16px', background: '#1a1d24', border: '1px solid #e6b93a', textAlign: 'center' });
+    h.id = 'aiblost-h'; h.textContent = t.h; Object.assign(h.style, { margin: '0 0 10px', font: '600 20px/1.4 system-ui, sans-serif' });
+    p.textContent = t.p; Object.assign(p.style, { margin: '0 0 20px', color: '#cfd3da' });
+    k.type = 'button'; k.className = 'aiblost-go'; k.textContent = t.b; Object.assign(k.style, { minHeight: '44px', padding: '0 26px', borderRadius: '10px', border: '0', background: '#e6b93a', color: '#1a1d24', font: '600 15px/1 system-ui, sans-serif', cursor: 'pointer' });
+    k.addEventListener('click', relogin);
+    c.append(h, p, k); b.appendChild(c); d.body.appendChild(b); try { k.focus(); } catch (e) { /* 焦點給不了不擋 */ }
+  }
+  const A = {
+    keep: AUTH.keep, get ok() { return AUTH.ok; }, get lost() { return AUTH.lost; },
+    lost1() { AUTH.lost = true; AUTH.down = false; },
+    // 只在最外框跑:每一框都停，最外框整頁蓋上
+    onLost() { eachA(w, (a) => a.lost1()); paintLost(); },
+    onDown(on) { if (AUTH.lost || AUTH.down === on) return; AUTH.down = on; paintBar(); },
+  };
+  const T = () => { const t = topA(); return t ? t.A : A; };
+  const seen = () => AUTH.ok || (topA() ? topA().A.ok : false);
+  const probe = (b) => { if (!AUTH.probe) AUTH.probe = F0('/api/v1/pair/status', { headers: tabH({ Accept: 'application/json', Authorization: b }), cache: 'no-store', credentials: 'omit' }).then((r) => r.status === 401, () => false).finally(() => { AUTH.probe = null; }); return AUTH.probe; };
+  const F0 = typeof w.fetch === 'function' ? w.fetch.bind(w) : null;
+  if (F0) w.fetch = function (u, i) {
+    const path = apiPath(u);
+    if (!path || path.startsWith('/api/v1/pair/')) return F0(u, i);
+    if (AUTH.lost) return never();
+    const b = bearer(i);
+    return F0(u, i).then((r) => {
+      T().onDown(false); // 有回應 = 連得上
+      if (r.status !== 401) { if (b && r.ok) AUTH.ok = true; return r; }
+      if (!b || !seen() || AUTH.lost) return r;
+      return probe(b).then((gone) => { if (!gone) return r; T().onLost(); return never(); });
+    }, (e) => { if (b && seen() && !AUTH.lost && !(e && e.name === 'AbortError')) T().onDown(true); throw e; });
+  };
+  // 草稿：各框登記「要留的東西」(重新配對前收);配好回來拿一次(拿了就刪)
+  function keep(name, f) { if (typeof name === 'string' && typeof f === 'function') AUTH.keep.set(name, f); }
+  function kept(name) {
+    try {
+      const j = JSON.parse(w.sessionStorage.getItem(KEEP_KEY) || 'null'); if (!j || typeof j !== 'object' || !j.v) return null;
+      if (!(Date.now() - Number(j.at) < KEEP_MS)) { w.sessionStorage.removeItem(KEEP_KEY); return null; }
+      const v = Object.prototype.hasOwnProperty.call(j.v, name) ? j.v[name] : null; delete j.v[name];
+      if (Object.keys(j.v).length) w.sessionStorage.setItem(KEEP_KEY, JSON.stringify(j)); else w.sessionStorage.removeItem(KEEP_KEY);
+      return v;
+    } catch (e) { return null; }
+  }
+  w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, keep, kept, _auth: { A, paintLost, relogin, probe }, _t: { sample, tick, P } };
 })(window);
