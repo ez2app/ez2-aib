@@ -1014,7 +1014,7 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (c === 'owner_cannot_sign') ret
 k r40/shell.js "if(l&&!/^zh/i.test(l))try{" "if(false)try{"
 # CK513 Token 消耗那一塊的字不在翻譯表(r42_tk_words_lang)
 k r40/r40-i18n.js "['開席以來 · {x} 起', [" "['開席以來 ‧ {x} 起', ["
-# CK514 只找外框的 __r40Slots,主機列在 chat.html 那一框找不到(andymini r42pre 實走;r42_plugin_set_tells_slots)
+# CK514 只找外框的 __r40Slots,主機列在 chat.html 那一框找不到(andymini r42pre 實走;r42_plugin_set_tells_slots,shell / chat 兩個環境那條 r42_plugin_set_reaches_chat_frame 也獨立紅)
 k r40/r40-plug.js "add(window); for (const f of document.querySelectorAll('iframe')) add(f.contentWindow); return L;" "add(window); return L;"
 # CK515 日文 / 韓文數字是 43.5万 / 124만,{n} 只吃阿拉伯數字 ⇒ 那一行沒換(先紅在 r41_i18n_table_whole;r42_tk_words_lang 也守)
 k r40/r40-i18n.js "['輸出 {x} · 新輸入 {y} · 另外重讀 {z}', [" "['輸出 {x} · 新輸入 {y} · 另外重讀 {n}', ["

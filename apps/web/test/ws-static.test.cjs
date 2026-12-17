@@ -16949,6 +16949,22 @@ lateChecks.push((async () => {
   const g = { window: { __r40Slots: null }, document: { querySelectorAll: (q) => (q === 'iframe' ? [fr('x'), fr(one), fr(one)] : []) } }; vm.createContext(g);
   const L = sa ? vm.runInContext(sa + ';slotsAll()', g) : [];
   ok(i1 > 0 && i2 > i1 && sl.includes('window.__r40Slots = { reg, pluginChanged, ') && L.length === 1 && L[0] === one, 'reason: r42_plugin_set_tells_slots ' + JSON.stringify([i1, i2, L.length]));
+  // aeb5c VERIFY-r42pre M1(82fc2a6c):外框(shell)與對話框(chat.html)是兩個環境，只有 chat 有 __r40Slots。外框照 r40-plug 真的那兩行(slotsAll + plugin_set 回 ok 那一行)跑，
+  //   要叫到 chat 那邊的 pluginChanged:開 ⇒ 當下重讀資料流 + 心跳;關 ⇒ 當下收
+  { const chat = { reads: [], acts: [] };
+    const cbx = { document: { hidden: false, documentElement: { lang: 'zh-TW', dataset: {} }, addEventListener() {} }, window: {}, Map, Set, Math, Number, Array, String, Object, JSON, Promise, Error,
+      setTimeout: () => 0, clearTimeout() {}, P0: () => null, HB: { paint() {} }, get: async (u) => { chat.reads.push(u); return u === '/api/v1/plugins' ? { plugins: [{ name: 'aib-host', on: false }] } : { plugin_on: chat.on === true, hosts: [] }; } };
+    cbx.window.r40owner = { act: async (t) => { chat.acts.push(t); return { plugin_on: chat.on === true }; } };
+    vm.createContext(cbx); vm.runInContext(sl.slice(a, b) + '\nwindow.__r40Slots = { pluginChanged };\nthis.T = { streamOf, WATCH, pluginOn };', cbx);
+    const st = cbx.T.streamOf('aib-host', 'host.samples@1'); st.subs.add(() => {}); cbx.T.WATCH.set('aib-host', { t: 0, focus: null, on: false });
+    await new Promise((r) => setImmediate(r));
+    const line = (pg.match(/ {6}if \(r && r\.state === 'ok'\) slotsAll\(\)[^\n]*\n/) || [''])[0];
+    const sbx = { window: {}, document: { querySelectorAll: (q) => (q === 'iframe' ? [{ contentWindow: cbx.window }] : []) } }; vm.createContext(sbx);
+    vm.runInContext(sa, sbx); const run = (on) => vm.runInContext('(function (r, name, on) {\n' + line + '})({ state: "ok" }, "aib-host", ' + on + ');', sbx);
+    const r0 = chat.reads.length, a0 = chat.acts.length; chat.on = true; run(true); const onNow = cbx.T.pluginOn('aib-host'), rd1 = chat.reads.slice(r0), ac1 = chat.acts.slice(a0);
+    chat.on = false; run(false); const offNow = cbx.T.pluginOn('aib-host');
+    ok(!!line && sbx.window.__r40Slots === undefined && onNow === true && rd1.includes('/api/v1/plugins/aib-host/data/host.samples%401') && ac1.includes('plugin_watch') && offNow === false,
+      'reason: r42_plugin_set_reaches_chat_frame ' + JSON.stringify([!!line, onNow, rd1, ac1, offNow])); }
 })());
 // Token 消耗那一塊四語(b58db 12-17 r42,andymini en / ja 實走還是「55 萬」「開席以來」):big4 照頁面語言縮寫，中文照舊;字在 r40-i18n 表裡
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
