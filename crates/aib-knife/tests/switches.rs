@@ -56,7 +56,10 @@ mod unix {
         let (rc_off, out_off) = run(t.path(), None);
         assert_eq!(rc_on, 0, "reason: switches_on_seen\n{out_on}");
         assert_eq!(rc_off, 0, "reason: switches_off_red\n{out_off}");
-        assert!(verdict(&out_on).contains(" verdict=ALL-BIT "), "reason: on_verdict\n{out_on}");
+        assert!(
+            verdict(&out_on).contains(" verdict=ALL-BIT "),
+            "reason: on_verdict\n{out_on}"
+        );
         assert_eq!(verdict(&out_on), verdict(&out_off), "reason: on_off_differ");
     }
 }
