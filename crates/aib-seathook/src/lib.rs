@@ -21,6 +21,7 @@
 use std::fmt;
 
 pub mod keyguard;
+pub mod knifeguard;
 pub mod sheetguard;
 
 /// What one check found.

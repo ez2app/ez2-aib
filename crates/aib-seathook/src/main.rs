@@ -623,6 +623,74 @@ fn keyguard_standin(prog: &str, args: &[String]) -> i32 {
     }
 }
 
+/// knifeguard (DESIGN-r45-knife-fleet-receipt §11): PreToolUse on Bash, its own hook line so a
+/// failure here never touches sheetguard (afb95 L1). Anything not read passes and is logged.
+fn knifeguard_hook(rest: &[String]) -> i32 {
+    use aib_seathook::knifeguard::{check, switch_on, Outcome, REFUSAL};
+    if rest.iter().any(|a| a == "--help") {
+        println!("usage: aib-seathook knifeguard [--warn]   (Claude Code PreToolUse hook; the hook JSON on standard input)");
+        return 0;
+    }
+    let warn = rest.iter().any(|a| a == "--warn");
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
+        return 0;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&input) else {
+        return 0;
+    };
+    if v.get("tool_name").and_then(|x| x.as_str()) != Some("Bash") {
+        return 0;
+    }
+    let Some(cmd) = v.pointer("/tool_input/command").and_then(|x| x.as_str()) else {
+        return 0;
+    };
+    if !aib_seathook::knifeguard::mentions(cmd) {
+        return 0;
+    }
+    let sw_path = state_home()
+        .join("state")
+        .join("aib-plugin")
+        .join("switches.json");
+    let switch = match std::fs::read_to_string(&sw_path) {
+        Ok(t) => switch_on(Some(&t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => switch_on(None),
+        Err(e) => Err(format!("{}: {e}", sw_path.display())),
+    };
+    let out = check(
+        cmd,
+        switch,
+        aib_seathook::sheetguard::pieces_of(cmd),
+        &aib_seathook::sheetguard::pieces_of,
+    );
+    let seat = kg_seat(v.get("session_id").and_then(|x| x.as_str()));
+    let (verdict, why) = match &out {
+        Outcome::Pass => return 0,
+        Outcome::Block(r) => (if warn { "warn" } else { "block" }, r.clone()),
+        Outcome::PassNotRead(e) => ("pass_not_read", e.clone()),
+    };
+    let line = serde_json::json!({
+        "at": now_secs(), "check": "knifeguard", "seat": seat, "verdict": verdict,
+        "why": why, "cmd": aib_seathook::keyguard::mask(&cmd.chars().take(200).collect::<String>()),
+    });
+    kg_log(&line.to_string());
+    match out {
+        Outcome::Block(r) => {
+            eprintln!("{REFUSAL}\n({r})");
+            if warn {
+                0
+            } else {
+                2
+            }
+        }
+        Outcome::PassNotRead(e) => {
+            eprintln!("knifeguard: not read, this rule lets it through: {e}");
+            0
+        }
+        Outcome::Pass => 0,
+    }
+}
+
 fn main() {
     // afb95 REVIEW-rules-l1-cc3675ea8a M1: a seat started under L1 throttles its disk IO, and
     // this guard runs in it with 10 s; it takes its own IO back first (the nice value stays)
@@ -657,9 +725,10 @@ fn main() {
         Some((cmd, rest)) if cmd == "install-pre-push" => install(rest),
         Some((cmd, rest)) if cmd == "sheetguard" => sheetguard(rest),
         Some((cmd, rest)) if cmd == "keyguard" => keyguard_hook(rest),
+        Some((cmd, rest)) if cmd == "knifeguard" => knifeguard_hook(rest),
         _ => {
             eprintln!(
-                "usage: aib-seathook pre-push [REMOTE [URL]] | sheetguard [--warn] [--seats a,b] | keyguard [--warn] | install-pre-push [--repo DIR]"
+                "usage: aib-seathook pre-push [REMOTE [URL]] | sheetguard [--warn] [--seats a,b] | keyguard [--warn] | knifeguard [--warn] | install-pre-push [--repo DIR]"
             );
             2
         }
