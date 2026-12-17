@@ -47,15 +47,17 @@ async fn a_work_order_is_closed_with_evidence_and_a_plain_letter_with_a_reason()
         let r = act(&mut d, &ta, send).await;
         assert!(r.code == 200 || r.code == 202, "{}", r.body);
         let id = r.json["message_id"].as_str().unwrap().to_string();
-        // the turn the letter started ends in the harness; read it, then close
+        // the turn the letter started ends in the harness; once it is handed to the seat (not
+        // still queued behind the last letter's turn), close it
         let mut rev = None;
-        for _ in 0..100 {
+        for _ in 0..300 {
             let r = act(&mut d, &tb, json!({"type": "message_inbox"})).await;
             if let Some(m) = r.json["messages"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .find(|m| m["message_id"] == id.as_str())
+                .filter(|m| matches!(m["status"].as_str(), Some("delivered" | "read")))
             {
                 rev = m["revision"].as_i64();
                 break;
