@@ -883,7 +883,7 @@ k widgets/r40-slots.js "const top = reduced() ? r.top : r.bottom - 10 - HB.look.
 k widgets/r40-widgets.css ".hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}" ".hb:not(.closed) .hbfold[data-fit=true]{}"
 # RS448 提示框又寫取樣器的原字 macos(r44_hostcard_os_and_caption)
 k widgets/aib-host/aib-host.js "os = osOf(h) ? ' · ' + OS[osOf(h)][0] :" "os = false ? '' :"
-# RS449 系統標誌又不在坐墊正前方(r45 搬到外框 .hbos;r44_hostcard_os_icon_inline)
+# RS449 系統標誌又不在坐墊正前方(r45 搬到外框 .hbos;r45_sofa_cell_layers 核 left:50%;r44_hostcard_os_icon_inline 只核 display:block,不核位置)
 k widgets/r40-widgets.css "{display:block;position:absolute;left:50%;bottom:-4px;width:var(--hb-os,20px);" "{display:block;position:absolute;right:-3px;bottom:-4px;width:var(--hb-os,20px);"
 # RS450 鄰卡讓位又只靠 :has()(不支援的瀏覽器不讓位;r44_hostcard_neighbors_class)
 k widgets/r40-slots.js "if (x.classList.contains('hbl') !== l) x.classList.toggle('hbl', l);" ""
@@ -1223,6 +1223,10 @@ k ../aib-page.js "? 'mac' : ''; };" "? 'mac' : 'mac'; };"
 k shell.js ":'這台電腦'};" ":'這台 Mac'};"
 # RS655 主機卡在 Windows 以外一律寫「這台 Mac」(9ad07 預覽 3;r45_pv3_os_from_browser)
 k r40-host.js "out.push(it(isMac() ? '這台 Mac' : '這台電腦'," "out.push(it(!isWin() ? '這台 Mac' : '這台電腦',"
+# RS656 本人驗證窗在看不出系統時又寫 Touch ID(Linux 也說 Touch ID;9ad07 預覽 3;r45_pv3_owner_title_by_os)
+k r40-owner.js ": tr('確認是你本人'); };" ": tr('{h}:確認是你本人', { h: 'Touch ID' }); };"
+# RS657 本人驗證窗的 Mac 也寫成 Windows Hello(標題不照系統;r45_pv3_owner_title_by_os)
+k r40-owner.js "k === 'mac' ? tr('{h}:確認是你本人', { h: 'Touch ID' })" "k === 'mac' ? tr('{h}:確認是你本人', { h: 'Windows Hello' })"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
