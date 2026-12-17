@@ -16271,7 +16271,7 @@ lateChecks.push((async () => {
       modelName: (b, m) => (m ? ({ opus: 'Opus 5.5(claude-opus-5-5)', fable: 'Fable 5.2(claude-fable-5-2)' }[m] || m) : '預設(x)'),
       setTimeout: (f) => setTimeout(f, 1), Date, Promise, String, Math, crypto: { randomUUID: () => 'u1' }, MutationObserver: function () { this.observe = () => {}; },
       document: { readyState: 'complete', getElementById: () => box, querySelector: () => null, addEventListener: (ty, f) => { H[ty] = f; } } };
-    ctx.window.r40owner = { act: async (ty, b) => { acts.push([ty, b]); if (fail) throw Object.assign(new Error(fail), { code: fail }); return {}; }, said: (e) => (e && e.code === 'finger_cancel' ? '你按了取消,所以什麼都沒改。' : '') };
+    ctx.window.r40owner = { act: async (ty, b) => { if (ty === 'seat_skills') return { models: [{ value: 'haiku', resolvedModel: 'claude-haiku-x' }, { value: 'fable', resolvedModel: 'claude-fable-5-2' }] }; acts.push([ty, b]); if (fail) throw Object.assign(new Error(fail), { code: fail }); return {}; }, said: (e) => (e && e.code === 'finger_cancel' ? '你按了取消,所以什麼都沒改。' : '') };
     ctx.window.crypto = ctx.crypto;
     vm.createContext(ctx); vm.runInContext(mo, ctx);
     const tap = (d) => H.click({ target: { closest: () => ({ dataset: d }) }, preventDefault() {}, stopImmediatePropagation() {} });
@@ -16290,10 +16290,10 @@ lateChecks.push((async () => {
   // r45 當場換(b58db,假資料;18992 形狀定了只換 r40data.liveModel / modelRank 的來源):不比較貴 ⇒ 不問直接換;比較貴 ⇒ 問且寫新舊名字;不知道貴不貴 ⇒ 問;回 live ⇒ 寫當場換好了
   {
     const L1 = mk('claude'); const R1 = { liveModel: () => true, modelRank: (b, id) => ({ opus: 2, fable: 3, haiku: 1 }[id] ?? null), dfltId: () => '' };
-    const ctxSet = (X, R, reply) => { X.win.r40data = R; if (reply) X.win.r40owner.act = async (ty, b) => { X.acts.push([ty, b]); return reply; }; };
-    ctxSet(L1, R1, { live: true, from: 'opus', to: 'haiku', restart: false }); L1.X.ask('+k1', 'claude:haiku'); await new Promise((r) => setTimeout(r, 20));
-    const L2 = mk('claude'); ctxSet(L2, R1); L2.X.ask('+k1', 'claude:fable');
-    const L3 = mk('claude'); ctxSet(L3, { liveModel: () => true, modelRank: () => null, dfltId: () => '' }); L3.X.ask('+k1', 'claude:fable');
+    const ctxSet = (X, R, reply) => { X.win.r40data = R; if (reply) X.win.r40owner.act = async (ty, b) => { if (ty === 'seat_skills') return { models: [{ value: 'haiku', resolvedModel: 'claude-haiku-x' }, { value: 'fable', resolvedModel: 'claude-fable-5-2' }] }; X.acts.push([ty, b]); return reply; }; };
+    ctxSet(L1, R1, { live: true, from: 'opus', to: 'haiku', restart: false }); await L1.X.ask('+k1', 'claude:haiku'); await new Promise((r) => setTimeout(r, 20));
+    const L2 = mk('claude'); ctxSet(L2, R1); await L2.X.ask('+k1', 'claude:fable');
+    const L3 = mk('claude'); ctxSet(L3, { liveModel: () => true, modelRank: () => null, dfltId: () => '' }); await L3.X.ask('+k1', 'claude:fable');
     const L4 = mk('claude'); ctxSet(L4, { liveModel: () => false, modelRank: () => 1, dfltId: () => '' }); L4.X.ask('+k1', 'claude:haiku');
     ok(L1.acts.length === 1 && L1.acts[0][0] === 'seat_model_set' && L1.X._st().note.text === '已換好:haiku · 當場換,沒有重新啟動' && !L1.box.innerHTML.includes('data-r40m')
       && L2.acts.length === 0 && L2.box.innerHTML.includes('從 opus 換成 fable · 比較貴當場換，不用重新啟動')
@@ -16303,10 +16303,22 @@ lateChecks.push((async () => {
   { const D = a.X._done, m = 'X';
     ok(D({ live: true, restart: false, at: 'now' }, m) === '已換好:X · 當場換,沒有重新啟動' && D({ live: true, restart: false, at: 'next_turn' }, m) === '已換成 X · 這一輪做完就用新的'
       && D({ live: false, restart: true, session_id: 's' }, m) === '已換好:X · 重新啟動過,對話接回來了' && D({}, m) === '已換好:X' && D(null, m) === '已換好:X', 'reason: r45_p3_note_follows_route');
-    const P = mk('claude'); P.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; P.win.r40owner.act = async (ty, b) => { P.acts.push([ty, b]); return { live: false, restart: true }; };
-    const t0 = Date.now(); P.X.ask('+k1', 'claude:haiku'); await new Promise((r) => setTimeout(r, 20));
+    const P = mk('claude'); P.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; P.win.r40owner.act = async (ty, b) => { if (ty === 'seat_skills') return { skills: null, why: 'not_said' }; P.acts.push([ty, b]); return { live: false, restart: true }; };
+    await P.X.ask('+k1', 'claude:haiku'); const pAsk = P.box.innerHTML; const t0 = Date.now(); P.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
+    // w-24 那一種(假供應者:這一段沒說過模型清單 ⇒ aibd 走重新啟動):確認窗就寫重新啟動,結果也寫重新啟動過
+    ok(pAsk.includes('換了會重新啟動這一位,對話會接回來') && !pAsk.includes('當場換'), 'reason: r45_p3_confirm_follows_seat ' + pAsk.slice(0, 300));
     const st = P.X._st();
     ok(st.note.text === '已換好:haiku · 重新啟動過,對話接回來了' && !/重新啟動中/.test(st.note.text) && st.note.until - t0 <= 6000 + 30 && st.note.until - t0 >= 5900, 'reason: r45_p3_note_closes ' + JSON.stringify(st));
+    { const Q = mk('claude'); Q.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; Q.win.r40owner.act = async (ty) => { if (ty === 'seat_skills') throw Object.assign(new Error('x'), { code: 'not_implemented' }); return {}; };
+      await Q.X.ask('+k1', 'claude:haiku');
+      const N = mk('claude'); N.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; N.win.r40owner.act = async (ty) => (ty === 'seat_skills' ? { models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] } : {});
+      await N.X.ask('+k1', 'claude:haiku');
+      const Y = mk('claude'); Y.win.r40data = { liveModel: () => true, modelRank: (b, id) => (id === 'opus' ? 1 : 2), dfltId: () => '' }; Y.win.r40owner.act = async (ty) => (ty === 'seat_skills' ? { models: [{ value: 'sonnet', resolvedModel: 'claude-haiku-x' }] } : {});
+      await Y.X.ask('+k1', 'claude:claude-haiku-x');
+      const Z = mk('claude'); Z.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; let rel = null; Z.win.r40owner.act = async (ty) => (ty === 'seat_skills' ? new Promise((r) => { rel = r; }) : {});
+      const z1 = Z.X.ask('+k1', 'claude:haiku'); Z.X.ask('+k1', 'grok:fable'); rel({ models: [{ value: 'haiku' }] }); await z1;
+      ok(Q.box.innerHTML.includes('換了會重新啟動這一位') && !Q.box.innerHTML.includes('當場換') && N.box.innerHTML.includes('換了會重新啟動這一位') && !N.box.innerHTML.includes('當場換')
+        && Y.box.innerHTML.includes('當場換') && Z.box.innerHTML.includes('Grok') && Z.X._st().ask.b === 'grok', 'reason: r45_p3_live_from_seat_list ' + JSON.stringify([Q.box.innerHTML.slice(0, 160), N.box.innerHTML.slice(0, 160), Y.box.innerHTML.slice(0, 160), Z.box.innerHTML.slice(0, 160)])); }
     const C = mk('codex'); C.win.r40data = { liveModel: () => true, modelRank: () => null, dfltId: () => '' }; C.X.ask('+k1', 'codex:fable');
     ok(C.box.innerHTML.includes('換了會重新啟動這一位,對話會接回來') && !C.box.innerHTML.includes('當場換'), 'reason: r45_p3_live_claude_only ' + C.box.innerHTML.slice(0, 300));
     const ja = (k) => ['en', 'ja', 'ko'].every((l) => mo.includes(k + "': '"));

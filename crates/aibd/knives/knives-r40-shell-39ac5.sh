@@ -1197,6 +1197,12 @@ k r40-model.js "return b === 'claude' && !!(R" "return !!(R"
 k r40-model.js 'reopen(a.code); arm();' 'reopen(a.code);'
 # RS606 這一輪做完才換(at next_turn)寫成當場換好(r45_p3_note_follows_route)
 k r40-model.js "r.live === true && r.at === 'next_turn'" "r.live === true && r.at === 'later'"
+# RS607 確認窗沒照這一席說過的模型清單，就寫「當場換」(w-24;r45_p3_confirm_follows_seat)
+k r40-model.js 'return L.some((x) => x && (x.value === m || x.resolvedModel === m)); }' 'return true; }'
+# RS608 等清單的時候又選了別的版本，舊的那次蓋掉新的(r45_p3_live_from_seat_list)
+k r40-model.js 'if (ask0 !== a0) return; a0.live = ok;' 'a0.live = ok;'
+# RS609 讀不到這一席的清單也當成能當場換(r45_p3_live_from_seat_list)
+k r40-model.js 'resolvedModel === m)); } catch (e) { return false; }' 'resolvedModel === m)); } catch (e) { return true; }'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

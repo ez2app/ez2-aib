@@ -70,10 +70,18 @@
     const R = window.r40data, cur = String(o.c.model || ''), mm = m || (R && R.dfltId ? R.dfltId(b) : ''); // 選「預設」= 它實際用的那一版
     return b === o.c.brand && m !== cur && !(R && R.sameVer && R.sameVer(b, mm, cur));
   }
-  function ask(u, v) {
+  // aibd 當場換的條件(model_live::plan):claude、正在跑、要的版本在這一席這一段自己說過的清單裡(seat_skills 的 models,同一份 models_of_seat)
+  //   ⇒ 確認窗先問 seat_skills,清單裡有才寫「當場換」;讀不到 / 沒說過 / 不在清單 ⇒ 照重新啟動寫(aibd 也會走重新啟動)
+  async function liveSeat(code, m) {
+    const sid = full(code); if (!sid || !m || !window.r40owner) return false;
+    try { const r = await window.r40owner.act('seat_skills', { seat_id: sid }); const L = r && Array.isArray(r.models) ? r.models : []; return L.some((x) => x && (x.value === m || x.resolvedModel === m)); } catch (e) { return false; }
+  }
+  async function ask(u, v) {
     const o = openOf(u), box = $o(), i = String(v).indexOf(':'); if (!o || !box || i < 0 || busy) return;
     const b = String(v).slice(0, i), m = String(v).slice(i + 1), was = String(o.c.model || '');
-    ask0 = { u, b, m, was, code: o.code, n: o.n, live: live(b) };
+    const R1 = window.r40data, mm = m || (R1 && R1.dfltId ? R1.dfltId(b) : '');
+    const a0 = ask0 = { u, b, m, was, code: o.code, n: o.n, live: false };
+    if (live(b)) { const ok = await liveSeat(o.code, mm); if (ask0 !== a0) return; a0.live = ok; } // 等的時候又選了別的:照後來那次
     if (ask0.live) {
       const R0 = window.r40data, p = pricier(b, was, m || (R0 && R0.dfltId ? R0.dfltId(b) : ''));
       if (p === false) return go(); // 當場換、不比較貴:不問
