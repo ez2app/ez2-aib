@@ -268,8 +268,6 @@ mod tests {
         );
     }
 
-    /// A `design` folder that is a link is refused and nothing is written through it.
-    #[cfg(unix)]
     /// N3 final rule (9ad07 / afb95): a note that is a key starting with `/` (with `/` inside)
     /// is refused like any other secret.
     #[test]
@@ -287,6 +285,8 @@ mod tests {
         );
     }
 
+    /// A `design` folder that is a link is refused and nothing is written through it.
+    #[cfg(unix)]
     #[test]
     fn a_design_folder_that_is_a_link_is_refused() {
         let (p, m, elsewhere) = (
