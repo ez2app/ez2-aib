@@ -14904,7 +14904,8 @@ lateChecks.push((async () => {
     const sent = [], own = [], de = { lang: lang || 'zh-TW' };
     const box = { window: {}, document: { documentElement: de, querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 }; vm.createContext(box); vm.runInContext(ac, box);
     const A = box.window.r40acct, ST = A._st;
-    box.window.r40owner = { act: async (t, b, what) => { own.push([t, JSON.parse(JSON.stringify(b)), what]); if (box.ownErr) { const e = new Error('x'); e.code = box.ownErr; throw e; } return box.ownRes || { done: true }; }, said: () => '' };
+    box.window.r40owner = { act: async (t, b, what, more) => { own.push([t, JSON.parse(JSON.stringify(b)), what, typeof more === 'function' && box.first ? more(box.first) : null]); if (box.ownErr) { const e = new Error('x'); e.code = box.ownErr; if (box.ownBody) e.body = box.ownBody; throw e; } if (t === 'acct_key_cap' && !box.ownRes) return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd, loosen: false }; return box.ownRes || { done: true }; }, said: () => '',
+      _SAY: { finger_cancel: '你按了取消' }, tr: (x) => (de.lang === 'en' && x === '你按了取消' ? 'You pressed Cancel' : x) };
     ST.act = async (b) => { sent.push(JSON.parse(JSON.stringify(b))); if (b.type === 'acct_list') return box.list; if (box.capErr) { const e = new Error('x'); e.code = box.capErr; throw e; } return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd }; };
     ST.ver = () => ({ capabilities: { acts } });
     box.list = { plugin_on: true, providers: [
@@ -14932,12 +14933,29 @@ lateChecks.push((async () => {
   // 5. Key 的額度行:有上限 $已用 / $上限 (%) + aibd 的 spent_said;沒上限 =「未設上限」;訂閱的不出
   h = mk(ALL).A.body();
   ok(h.includes('額度上限 <b>$2.50 / $10.00 (25%)</b> · 本機累計，不是帳單') && h.includes('額度上限 <b>未設上限</b>') && (h.match(/data-r40capl/g) || []).length === 2 && (h.match(/data-r40cap="/g) || []).length === 2, 'reason: r42_acct_cap_line ' + h.slice(0, 900));
-  // 6. 設額度 / 不限 / 歸零已用 = acct_key_cap(不叫本人驗證);只送 id 與要改的那一欄
+  // 6. 設額度 / 不限 / 歸零已用 = acct_key_cap;r43 起一律走 r40owner(收緊 aibd 直接 200,放寬 202 才叫確認窗),不走 ST.act;只送 id 與要改的那一欄
   const d = mk(ALL); d.A.body(); await d.A._capGo(1, 12.5, false); await d.A._capGo(1, null, false); await d.A._capGo(1, undefined, true);
-  const caps = d.sent.filter((b) => b.type === 'acct_key_cap');
-  ok(JSON.stringify(caps) === JSON.stringify([{ type: 'acct_key_cap', id: 'claude:k1', cap_usd: 12.5 }, { type: 'acct_key_cap', id: 'claude:k1', cap_usd: null }, { type: 'acct_key_cap', id: 'claude:k1', reset_spent: true }]) && d.own.length === 0 && d.ST.msg.includes('已歸零'),
+  const caps = d.own.filter((b) => b[0] === 'acct_key_cap').map((b) => b[1]);
+  ok(JSON.stringify(caps) === JSON.stringify([{ id: 'claude:k1', cap_usd: 12.5 }, { id: 'claude:k1', cap_usd: null }, { id: 'claude:k1', reset_spent: true }]) && !d.sent.some((b) => b.type === 'acct_key_cap') && d.ST.msg.includes('已歸零'),
     'reason: r42_acct_cap_send ' + JSON.stringify([caps, d.ST.msg]));
-  d.box.capErr = 'not_api_key'; await d.A._capGo(1, 5, false); ok(d.ST.msg === '沒存額度:這組不是 API Key,不能設額度' && d.ST.bad, 'reason: r42_acct_cap_err ' + d.ST.msg);
+  d.box.ownErr = 'not_api_key'; await d.A._capGo(1, 5, false); ok(d.ST.msg === '沒有改動，額度沒存:這組不是 API Key,不能設額度' && d.ST.bad, 'reason: r42_acct_cap_err ' + d.ST.msg);
+  // r43(Andy 12-17「照建議」;18992 形狀、afb95 四條):放寬 ⇒ 確認窗寫改前 / 改後(aibd 的 before / after);被拒每一種都寫「沒有改動」+ 原因，四語;收緊照舊直接存
+  { const L = mk(ALL); L.A.body(); L.box.first = { __status: 202, ticket: 't1', before: { cap_usd: 10, spent_usd: 2.5 }, after: { cap_usd: null, spent_usd: 0 } }; L.box.ownRes = { done: true, id: 'claude:k1', cap_usd: null, loosen: true };
+    await L.A._capGo(1, null, true); const o1 = L.own[L.own.length - 1];
+    ok(o1[0] === 'acct_key_cap' && JSON.stringify(o1[1]) === JSON.stringify({ id: 'claude:k1', cap_usd: null, reset_spent: true }) && o1[2] === '放寬 Claude Key A 的花錢上限' && JSON.stringify(o1[3]) === JSON.stringify([['改前', '上限 $10.00 · 已用 $2.50'], ['改後', '上限 不限 · 已用 $0.00']]) && !L.ST.bad,
+      'reason: r43_cap_loosen_shows_before_after ' + JSON.stringify([o1, L.ST.msg]));
+    const T = mk(ALL); T.A.body(); await T.A._capGo(1, 3, false);
+    ok(T.ST.msg === '已設 Claude Key A 的額度上限 $3.00' && !T.ST.bad, 'reason: r43_cap_tighten_saves ' + T.ST.msg);
+    const R = [];
+    for (const [lang, c, want] of [['zh-TW', 'owner_declined', '驗證窗按了拒絕'], ['zh-TW', 'owner_check_expired', '確認單過期了'], ['zh-TW', 'ticket_mismatch', '確認單和這次的改動對不上'], ['zh-TW', 'window_text_too_long', '名稱太長，驗證窗寫不下;先把名稱改短再放寬'], ['zh-TW', 'owner_check_not_approved', '驗證窗沒有確認'], ['zh-TW', 'owner_check_unavailable', '這台現在叫不出驗證窗'], ['zh-TW', 'finger_cancel', '你按了取消'], ['en', 'owner_declined', 'Deny was pressed in the check window'], ['en', 'finger_cancel', 'You pressed Cancel'], ['ja', 'ticket_mismatch', '確認内容がこの変更と一致しません'], ['ko', 'window_text_too_long', '이름이 너무 길어 확인 창에 들어가지 않습니다. 이름을 먼저 줄인 뒤 한도를 올리세요'], ['en', 'owner_check_not_approved', 'The check window was not confirmed']]) {
+      const E = mk(ALL, lang); E.A.body(); E.box.ownErr = c; E.box.ownBody = { reason: c }; await E.A._capGo(1, null, false);
+      const head = { 'zh-TW': '沒有改動，額度沒存:', en: 'Nothing was changed; the cap was not saved: ', ja: '何も変更していません。上限額は保存していません:', ko: '아무것도 바뀌지 않았습니다. 한도를 저장하지 않았습니다: ' }[lang];
+      R.push([lang, c, E.ST.msg === head + want && E.ST.bad === true, E.ST.msg]); }
+    ok(R.every((x) => x[2]), 'reason: r43_cap_refused_says_unchanged ' + JSON.stringify(R.filter((x) => !x[2])));
+    const P = mk(ALL); P.A.body(); P.box.ownRes = { done: false, ticket: 't2', reason: 'owner_check_pending' }; await P.A._capGo(1, null, false);
+    ok(P.ST.msg === '沒有改動，額度沒存:還沒有本人確認' && P.ST.bad, 'reason: r43_cap_pending_not_saved ' + P.ST.msg);
+    const N = mk(ALL); delete N.box.window.r40owner; const hn = N.A.body(); await N.A._capGo(1, null, false);
+    ok(!hn.includes('data-r40cap="') && !N.sent.some((b) => b.type === 'acct_key_cap'), 'reason: r43_cap_no_owner_no_button'); }
   // 7. 舊 aibd(沒有 acct_order / acct_key_cap)⇒ 沒有這些鈕，也不能排、不能送
   const o = mk(['acct_list']); h = o.A.body(); o.A._mvTo(0, 1); await o.A._capGo(1, 3, false);
   ok(!/data-r40mv|data-r40drag|data-r40cap="|data-r40ordsave|data-r40draghint/.test(h) && !o.ST.ord.claude && !o.sent.some((b) => b.type === 'acct_key_cap') && h.includes('額度上限'), 'reason: r42_acct_old_aibd_no_order_cap');
@@ -16010,7 +16028,7 @@ lateChecks.push((async () => {
     const menu2 = box.innerHTML;
     for (const f of DW.click || []) f(hit('[data-r40srcx]', { dataset: { r40srcx: 'no' } }));
     ok(menu2.includes('r40srcm') && backs === 1, 'reason: r40_src_tag_no_back ' + backs);
-    ok(sh.includes("${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src&&r40src.row?r40src.row(o.code,panel):''}</div>"), 'reason: r40_src_panel_row_hooked');
+    ok(sh.includes("${['brand','model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src&&r40src.row?r40src.row(o.code,panel):''}</div>"), 'reason: r40_src_panel_row_hooked');
     // R22:換 <html lang> 這一格與小標的滑過字跟著換(表在 r40-src.js 自己,跟 r40data.tr 同一套;r40_r22_every_key 核每個鍵三語都有)
     ctx.document.documentElement = { lang: 'en' }; X._set(D()); const en = X.row('aaaaa'), ja = (ctx.document.documentElement.lang = 'ja', X.row('aaaaa')); ctx.document.documentElement.lang = 'zh-TW';
     ok(en.includes('<em>Compute source</em><b>Claude original sign-in · Subscription <small>In order</small></b>') && en.includes('Click here to change the source') && !/[\u3400-\u9fff]/.test(en.replace(/data-r40srcrow="[^"]*"/, ''))
@@ -17060,6 +17078,58 @@ lateChecks.push((async () => {
   const left = ['aaaaa', 'bbbbb', 'ccccc'].map((c) => sst({ st: 'ok', code: c }));
   ok(t0 > 0 && s0 > 0 && cells.idle === '閒置中' && html.includes('<h4>閒置中<i class="rmq"> · 排隊 2</i><b>3</b></h4>') && !/排隊/.test(cells.code)
     && JSON.stringify(left) === JSON.stringify([['code', '寫程式'], ['idle', '閒置中'], ['load', '排隊中']]), 'reason: r42_left_col_no_queue_word ' + JSON.stringify([cells, left])); }
+// 席位設定窗「AI 品牌」(r40-brand.js,b58db 12-17;Andy「AI 模型上方…AI 品牌…切換後要生物辨識才可切換」,換了選 1:同一席重開 + 交接摘要)
+lateChecks.push((async () => {
+  const br = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-brand.js'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const mk = (acts, lang, err, res, caps) => {
+    const sent = [], o = { code: '41eda', n: '頁面工程師', brand: 'claude', mid: 'opus', c: { u: '+7', brand: 'claude', model: 'opus' } };
+    const ctx = { window: {}, S: { open: [o], sp: '41eda' }, AIS: { claude: 'Claude', codex: 'Codex' }, modelName: (b, m) => (m ? b + ':' + m : '預設'), panel: () => {}, setTimeout: () => 0, Date, Promise, String, Math, crypto: { randomUUID: () => 'u1' },
+      MutationObserver: function () { this.observe = () => {}; }, document: { readyState: 'complete', documentElement: { lang: lang || 'zh-TW' }, getElementById: () => null, querySelector: () => null, addEventListener() {} } };
+    ctx.window.crypto = ctx.crypto; ctx.window.R40_FULL = { '41eda': 'seat_41eda0123456789a' };
+    ctx.window.r40data = { _ver: { capabilities: Object.assign({ acts }, caps || {}) } };
+    ctx.window.r40owner = { act: async (t, b, what, more) => { sent.push([t, JSON.parse(JSON.stringify(b)), what, more]); if (err) { const c = typeof err === 'string' ? err : err.code, e = new Error(c); e.code = c; e.body = Object.assign({ reason: c }, err.body || {}); throw e; } return res || { done: true, handoff: 'seat' }; }, _SAY: { finger_cancel: '你按了取消' }, tr: (x) => x };
+    vm.createContext(ctx); vm.runInContext(br, ctx); return { ctx, o, sent, B: ctx.window.r40brand };
+  };
+  const old = mk(['acct_list']); await old.B.ask('+7', 'codex');
+  ok(old.sent.length === 0 && old.B._st().note.text === '這版 AIB 還不能換品牌，沒有改動' && old.B._st().note.bad && old.o.c.brand === 'claude', 'reason: r42_brand_old_aibd_no_switch ' + JSON.stringify(old.B._st()));
+  const same = mk(['seat_brand_set']); await same.B.ask('+7', 'claude'); ok(same.sent.length === 0 && !same.B._st().note, 'reason: r42_brand_same_sends_nothing');
+  const go = mk(['seat_brand_set']); await go.B.ask('+7', 'codex'); const g = go.sent[0] || [];
+  ok(g[0] === 'seat_brand_set' && JSON.stringify(g[1]) === JSON.stringify({ seat_id: 'seat_41eda0123456789a', brand: 'codex' }) && g[2] === '把 頁面工程師(41eda)從 Claude 換成 Codex'
+    && typeof g[3] === 'function' && JSON.stringify(g[3]({})) === JSON.stringify([['改前', 'Claude · claude:opus'], ['改後', 'Codex'], ['之後', '同一席重開一段新對話，先讀交接摘要;原本的對話留著可看']]) && JSON.stringify(g[3]({ shown: [{ k: '席', v: '@41eda' }] })) === '[]' && go.o.c.brand === 'codex' && go.o.brand === 'codex' && go.B._st().note.text === '已換成 Codex,重新開始中(先讀交接摘要)',
+    'reason: r42_brand_switch_owner_check ' + JSON.stringify([g, go.B._st()]));
+  const R = [];
+  for (const [lang, c, want] of [['zh-TW', 'owner_declined', '沒有改動:驗證窗按了拒絕'], ['zh-TW', 'seat_busy', '沒有改動:它正在做事，等這一輪做完再換'], ['zh-TW', 'finger_cancel', '沒有改動:你按了取消'], ['zh-TW', 'brand_not_logged_in', '沒有改動:這台還沒登入這一家'], ['en', 'owner_check_expired', 'Nothing was changed: The confirmation expired'], ['ja', 'window_text_too_long', '何も変更していません:確認ウィンドウに変更前後が収まりません']]) {
+    const x = mk(['seat_brand_set'], lang, c); await x.B.ask('+7', 'codex'); R.push([c, x.B._st().note.text === want && x.B._st().note.bad && x.o.c.brand === 'claude', x.B._st().note.text]); }
+  // 18992 定案(12-17):capabilities.seat_brand_set:true 也算;done:false 不當成換了;handoff aibd_summary 要寫明不是 AI 自己寫的;換之後才失敗(brand_start_failed)照實說接回原本的
+  { const cap = mk(['acct_list'], 'zh-TW', null, null, { seat_brand_set: true }); await cap.B.ask('+7', 'codex');
+    const pend = mk(['seat_brand_set'], 'zh-TW', null, { done: false, reason: 'owner_check_pending' }); await pend.B.ask('+7', 'codex');
+    const sum = mk(['seat_brand_set'], 'zh-TW', null, { done: true, handoff: 'aibd_summary' }); await sum.B.ask('+7', 'codex');
+    const sumKo = mk(['seat_brand_set'], 'ko', null, { done: true, handoff: 'aibd_summary' }); await sumKo.B.ask('+7', 'codex');
+    const q = [cap.sent.length, pend.o.c.brand, pend.B._st().note.text, sum.o.c.brand, sum.B._st().note.text, sumKo.B._st().note.text];
+    ok(q[0] === 1 && q[1] === 'claude' && q[2] === '沒有改動:還在等驗證窗確認' && q[3] === 'codex' && q[4] === '已換成 Codex,重新開始中(交接摘要由 AIB 整理，不是 AI 自己寫的)' && q[5] === 'Codex(으)로 바꿨습니다. 다시 시작하는 중(인수인계 요약은 AI가 아니라 AIB가 정리했습니다)',
+      'reason: r43_brand_final_shape ' + JSON.stringify(q)); }
+  for (const [lang, c, want] of [['zh-TW', 'mode_not_on_brand', '沒有改動:這一席現在的模式，那一家不支援'], ['en', 'owner_check_not_approved', 'Nothing was changed: The check window was not confirmed'], ['ja', 'seat_restarting', '何も変更していません:再起動中です。少し待ってから切り替えてください'], ['zh-TW', 'seat_not_found', '沒有改動:找不到這一位，請重新整理']]) {
+    const x = mk(['seat_brand_set'], lang, c); await x.B.ask('+7', 'codex'); R.push([c, x.B._st().note.text === want && x.B._st().note.bad && x.o.c.brand === 'claude', x.B._st().note.text]); }
+  // 18992 12-17:先停了席才失敗的,那一位真的停了 ⇒ 不寫「沒有改動」,照實說停著 / 去哪接回;perm_pending、item_not_enforceable_on_brand 照 9ad07 的句子
+  const R2 = [];
+  for (const [lang, err, want] of [['zh-TW', { code: 'brand_start_failed', body: { back: true } }, '新品牌開不起來，已回到原本的品牌和對話'], ['zh-TW', { code: 'brand_start_failed', body: { back: false } }, '新品牌開不起來，這一位停著(沒有兩個品牌同時跑);到它的停止卡處理'],
+    ['zh-TW', 'brand_start_failed', '新品牌開不起來，這一位停著(沒有兩個品牌同時跑);到它的停止卡處理'], ['zh-TW', 'stop_unconfirmed', '沒有換品牌;這一位可能停著，看它的停止卡'], ['en', 'seat_changed', 'Something else changed this seat at the same moment; the brand was not switched. This seat is stopped; press Restart to bring it back'],
+    ['ja', 'summary_not_written', '引き継ぎ要約を書けなかったため、ブランドは切り替えていません。この席は停止中です。再起動で戻してください'], ['zh-TW', 'perm_pending', '這一位的權限還在等重開，沒有改動;先重開這一位再換品牌'], ['ko', 'item_not_enforceable_on_brand', '이 자리에는 새 브랜드가 막을 수 없는 꺼진 권한이 있습니다. 아무것도 바뀌지 않았습니다'], ['zh-TW', 'seat_archived', '沒有改動:這一位已封存']]) {
+    const x = mk(['seat_brand_set'], lang, err); await x.B.ask('+7', 'codex'); R2.push([JSON.stringify(err), x.B._st().note.text === want && x.B._st().note.bad && x.o.c.brand === 'claude', x.B._st().note.text]); }
+  // afb95 r2 L1:首句沒打進去(first_line:false + aibd_summary + summary_line)⇒ 給「重送首句」,按了用 seat_input 送那一行;沒有 summary_line 不出鈕
+  { const rs = mk(['seat_brand_set'], 'zh-TW', null, { done: true, seat_id: 'seat_41eda0123456789a', handoff: 'aibd_summary', first_line: false, summary_line: '先讀交接摘要:…' }); await rs.B.ask('+7', 'codex');
+    const n1 = rs.B._st().note; await rs.B.resend(); const s2 = rs.sent[1] || [], n2 = rs.B._st().note;
+    const no = mk(['seat_brand_set'], 'zh-TW', null, { done: true, handoff: 'aibd_summary', first_line: true }); await no.B.ask('+7', 'codex');
+    const no2 = mk(['seat_brand_set'], 'zh-TW', null, { done: true, handoff: 'aibd_summary', first_line: false }); await no2.B.ask('+7', 'codex');
+    const q = [n1.text, JSON.stringify(n1.resend), s2[0], JSON.stringify(s2[1]), n2.text, n2.resend || null, no.B._st().note.resend || null, no2.B._st().note.resend || null, no2.sent.length];
+    ok(q[0] === '已換成 Codex,但交接摘要沒打進新對話;按「重送首句」補送' && q[1] === JSON.stringify({ sid: 'seat_41eda0123456789a', line: '先讀交接摘要:…' }) && q[2] === 'seat_input' && q[3] === JSON.stringify({ seat_id: 'seat_41eda0123456789a', text: '先讀交接摘要:…' })
+      && q[4] === '已重送首句' && q[5] === null && q[6] === null && q[7] === null && q[8] === 1, 'reason: r43_brand_resend_first_line ' + JSON.stringify(q)); }
+  { const x = mk(['seat_brand_set'], 'zh-TW', 'handoff_unreadable_on_brand'); await x.B.ask('+7', 'codex'); R2.push(['handoff_unreadable_on_brand', x.B._st().note.text === '沒有改動:新品牌在這個權限下讀不到交接單檔;不指定交接單再換一次(由 AIB 整理摘要)' && x.o.c.brand === 'claude', x.B._st().note.text]); }
+  ok(R2.every((x) => x[1]), 'reason: r43_brand_stopped_says_stopped ' + JSON.stringify(R2.filter((x) => !x[1])));
+  ok(R.every((x) => x[1]), 'reason: r42_brand_refused_unchanged ' + JSON.stringify(R.filter((x) => !x[1])));
+  ok(sh.includes("${['brand','model','brain','role'].map(f=>fd(c,f))") && sh.includes("function choose(v){if(PK&&PK.f==='brand'&&PK.u[0]==='+'){const u=PK.u;closePick();if(window.r40brand)r40brand.ask(u,v);return}") && rd.includes("bd.src = 'r40-brand.js';") && rd.includes("'seat.brand_set': { why: 'not_wired'"),
+    'reason: r42_brand_row_hooked');
+})());
 // 小尺寸時自訂格右上 ⠿(點一下編輯)要點得到:右邊留白不被 .rm.z-s .rmc 蓋回、按鈕疊在格名上面(Andy 12-17 截圖「點不到」)
 { const cx = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
   const zs = /\.rm\.z-s \.rmcu\{padding-right:(\d+)px\}/.exec(cx), h = /\.rm \.rmcu \.rmh\{([^}]*)\}/.exec(cx);

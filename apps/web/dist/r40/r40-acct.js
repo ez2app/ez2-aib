@@ -8,7 +8,7 @@
 // 「+ 登入另一個帳號」:API Key(acct_add)與 OAuth(acct_add method oauth,開瀏覽器登入);OAuth 的那幾列多一顆「重綁」(provider_relogin + account_id)。
 // 順序就是唯一規則(Andy 12-15,9ad07 轉):不再有「先用 Key、訂閱當備用」的開關(18992 拿掉那支 act 與後台的自動提升 / 收回);要先用 Key 就把 Key 排到前面。
 // 帳號接力的順序與 Key 上限(9ad07 12-17,r42;照 ws.js aiLoginHtml):同一家內拖拉或「往前 / 往後」排,改了才出「存順序(要本人驗證)」「還原」,存 = acct_order {provider, ids}(r40owner)
-//   API Key 那幾組多一行「額度上限 $已用 / $上限 (%)」或「未設上限」,「設額度」⇒ 上限 / 不限 / 歸零已用 = acct_key_cap(只在本機內建頁，不要本人驗證);只照順序(不分 Key 或訂閱先後)
+//   API Key 那幾組多一行「額度上限 $已用 / $上限 (%)」或「未設上限」,「設額度」⇒ 上限 / 不限 / 歸零已用 = acct_key_cap(只在本機內建頁;r43 起走 r40owner:收緊 aibd 直接存，放寬要本人確認);只照順序(不分 Key 或訂閱先後)
 //   aibd 沒有 acct_order / acct_key_cap(capabilities.acts)就不出這些鈕;新加的字四語(照 <html lang>)
 // 兩條都要本人驗證(r40-owner.js),登入那一步照 ws.js relogin():開登入頁 → Claude / Antigravity 貼回碼、其他家在登入頁輸入這裡的碼 → 每 3 秒問結果。
 (function () {
@@ -77,7 +77,20 @@
     capSet: ['已設 {n} 的額度上限 ${m}', 'Set the budget cap of {n} to ${m}', '{n} の上限額を ${m} にしました', '{n}의 한도를 ${m}(으)로 설정했습니다'],
     capOff: ['已取消 {n} 的額度上限', 'Removed the budget cap of {n}', '{n} の上限額を外しました', '{n}의 한도를 없앴습니다'],
     capZero: ['已歸零 {n} 的已用金額', 'Reset the spent amount of {n}', '{n} の使用額をリセットしました', '{n}의 사용액을 초기화했습니다'],
-    capNo: ['沒存額度:{w}', 'Cap not saved: {w}', '上限額を保存していません:{w}', '한도를 저장하지 않았습니다: {w}'],
+    capNo: ['沒有改動，額度沒存:{w}', 'Nothing was changed; the cap was not saved: {w}', '何も変更していません。上限額は保存していません:{w}', '아무것도 바뀌지 않았습니다. 한도를 저장하지 않았습니다: {w}'],
+    // r43 花錢上限放寬要本人確認(Andy 12-17「照建議」;18992 形狀、afb95 四條):確認窗寫改前 / 改後(aibd 回的 before / after);被拒一律「沒有改動」+ 原因
+    capWhat: ['放寬 {n} 的花錢上限', 'Loosen the spending cap of {n}', '{n} の上限額をゆるめる', '{n}의 지출 한도 완화'],
+    capBefore: ['改前', 'Before', '変更前', '변경 전'], capAfter: ['改後', 'After', '変更後', '변경 후'],
+    capLine: ['上限 {m} · 已用 {s}', 'Cap {m} · spent {s}', '上限 {m} · 使用済み {s}', '한도 {m} · 사용 {s}'], capNone: ['不限', 'no limit', '上限なし', '제한 없음'],
+    owner_declined: ['驗證窗按了拒絕', 'Deny was pressed in the check window', '確認ウィンドウで拒否されました', '확인 창에서 거부를 눌렀습니다'],
+    owner_check_unavailable: ['這台現在叫不出驗證窗', 'This computer cannot show the check window right now', 'このパソコンでは今、確認ウィンドウを出せません', '이 컴퓨터에서는 지금 확인 창을 띄울 수 없습니다'],
+    owner_check_expired: ['確認單過期了', 'The confirmation expired', '確認の期限が切れました', '확인 기한이 지났습니다'],
+    ticket_mismatch: ['確認單和這次的改動對不上', 'The confirmation does not match this change', '確認内容がこの変更と一致しません', '확인 내용이 이번 변경과 맞지 않습니다'],
+    // 18992 定案(12-17):名稱很長、金額又大(40 字 + $100000)驗證窗寫不下 ⇒ 403 window_text_too_long,整句拒不截字;提示先改短名稱
+    window_text_too_long: ['名稱太長，驗證窗寫不下;先把名稱改短再放寬', 'The name is too long for the check window; shorten the name first, then raise the cap', '名前が長すぎて確認ウィンドウに収まりません。先に名前を短くしてから上限を上げてください', '이름이 너무 길어 확인 창에 들어가지 않습니다. 이름을 먼저 줄인 뒤 한도를 올리세요'],
+    owner_check_not_approved: ['驗證窗沒有確認', 'The check window was not confirmed', '確認ウィンドウで確認されませんでした', '확인 창에서 확인되지 않았습니다'],
+    owner_check_pending: ['還沒有本人確認', 'Not yet confirmed by you', 'まだ本人確認されていません', '아직 본인 확인이 되지 않았습니다'],
+    bad_acct_cap: ['送出的內容不對', 'What was sent is not valid', '送信内容が正しくありません', '보낸 내용이 올바르지 않습니다'],
     bad_acct_cap: ['金額不對(0.01–100000)', 'The amount is not valid (0.01–100000)', '金額が正しくありません(0.01–100000)', '금액이 올바르지 않습니다(0.01–100000)'],
     not_api_key: ['這組不是 API Key,不能設額度', 'This one is not an API key; it has no budget cap', 'これは API キーではないので上限額はありません', '이것은 API 키가 아니라 한도를 둘 수 없습니다'],
     book_not_written: ['AIB 寫不進帳號簿', 'AIB could not write the account book', 'AIB がアカウント帳に書き込めませんでした', 'AIB가 계정 장부에 쓰지 못했습니다'],
@@ -149,7 +162,7 @@
     const busy = LG.cur && !LG.cur.done;
     // 每組的動作在小字那一行,展開就看得到(Andy 12-15:緊急停用 / 刪除);停用不要指紋、重新啟用要(18992 42e4ee1177);主帳號沒有刪除
     const mvOk = (r) => has('acct_order') && r.mv && r.mv.n > 1 && !ST.saving;
-    const capOk = (r) => has('acct_key_cap') && r.cap;
+    const capOk = (r) => has('acct_key_cap') && r.cap && !!window.r40owner; // r43:一律走本人確認那條路(收緊 aibd 直接 200,放寬 202 叫確認窗);沒有 r40owner 就不給鈕
     const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">${esc(w('rm'))}</button>` : ''].filter(Boolean).join(' · ');
     // Key 的額度(照 ws.js arHtml miniHtml):有上限 =「額度上限 $已用 / $上限 (%)」;沒有 =「未設上限」(用過寫金額);後面接 aibd 的 spent_said(本機累計，不是帳單)
     // r42(18992 195e17085b spent_code):"local_count" ⇒ 這一頁的語言自己寫;null ⇒ 不寫;沒這欄(舊 aibd)或不認得的代碼 ⇒ 退回 SAID 認句子，再認不出照 spent_said 原字
@@ -213,9 +226,12 @@
     const r = ST.rows[k]; if (!r || !r.cap || ST.busyCap || !has('acct_key_cap')) return;
     const body = { id: r.mv.id }; if (v !== undefined) body.cap_usd = v; if (rst) body.reset_spent = true;
     const nm = r.n; ST.busyCap = true; ST.msg = ''; repaint();
-    try { const x = await ST.act(Object.assign({ type: 'acct_key_cap' }, body)); ST.capAt = ''; ST.capV = ''; ST.bad = false;
+    // r43:放寬不放 ST.act(不會叫確認窗)。aibd 自己判收緊 / 放寬:收緊或沒變 200;放寬 202 + ticket ⇒ r40owner 畫確認窗(改前 / 改後照 aibd 的 before / after),本人按完帶 ticket 重送
+    const money = (x) => (x && typeof x === 'object' ? w('capLine', { m: typeof x.cap_usd === 'number' && x.cap_usd > 0 ? '$' + x.cap_usd.toFixed(2) : w('capNone'), s: '$' + (typeof x.spent_usd === 'number' ? x.spent_usd : 0).toFixed(2) }) : '—');
+    const more = (f) => [[w('capBefore'), money(f && f.before)], [w('capAfter'), money(f && f.after)]];
+    try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm }), more); if (x && x.done === false) throw Object.assign(new Error('owner_check_pending'), { code: 'owner_check_pending' }); ST.capAt = ''; ST.capV = ''; ST.bad = false;
       ST.msg = rst ? w('capZero', { n: nm }) : x && typeof x.cap_usd === 'number' ? w('capSet', { n: nm, m: x.cap_usd.toFixed(2) }) : w('capOff', { n: nm }); }
-    catch (e) { const c = String((e && ((e.body && e.body.reason) || e.code)) || ''); ST.msg = w('capNo', { w: W[c] ? w(c) : lwhy(c) }); ST.bad = true; }
+    catch (e) { const c = String((e && ((e.body && e.body.reason) || e.code)) || ''), O = window.r40owner, say = O && O._SAY && O._SAY[c] && typeof O.tr === 'function' ? O.tr(O._SAY[c]) : ''; ST.msg = w('capNo', { w: W[c] ? w(c) : say || lwhy(c) }); ST.bad = true; } // 不退回別的確認方式
     ST.busyCap = false; ST.at = 0; load(); repaint();
   }
   // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
