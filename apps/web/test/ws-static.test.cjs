@@ -16078,6 +16078,15 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
       const darkInLight = Object.entries(L).filter(([k, v]) => /^(\.sdv|\.cmdpop|\.gp|\.artlay)/.test(k) && /background:[^;]*/.test(v) && darkHex.test(v.match(/background:[^;]*/)[0])).map(([k]) => k);
       ok(!miss.length && !darkInLight.length && sc.includes('.sdv i{position:absolute;left:1px;top:50%;width:12px;height:56px;transform:translateY(-50%);box-sizing:border-box;border:2px solid #000;border-radius:5px;background:linear-gradient(90deg,#59606e,#343a45 45%,#23272f)'),
         'reason: r45_pv3_light_like_dark ' + JSON.stringify({ miss, darkInLight })); }
+    // 預覽 3(9ad07,Windows 實走):右上角的電腦名照瀏覽器的平台,不看示意稿的 #os(r44 起 Windows 上也寫「這台 Mac」);認不出來寫「這台電腦」,不寫 Mac
+    { const apSrc = fs.readFileSync(path.join(__dirname, '../dist/aib-page.js'), 'utf8'), sj = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), hj = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-host.js'), 'utf8');
+      const osOf = (platform) => { const pw = { crypto: require('crypto').webcrypto, navigator: { userAgent: '', platform }, location: { pathname: '/' } }; pw.self = pw; pw.top = pw; vm.createContext(pw); pw.window = pw; vm.runInContext(apSrc, pw); return pw.AIB_PAGE.os(); };
+      const got = ['Win32', 'MacIntel', 'Linux x86_64', ''].map(osOf);
+      const def = (sj.match(/\nconst osKind=[^\n]*\n/) || [''])[0];
+      const nameOf = (k, sample) => { const c = vm.createContext({ AIB_PAGE: { os: () => k }, $: () => ({ value: sample }) }); vm.runInContext(def.replace('const osKind=', 'this.osKind=').replace(',osName=', ';this.osName='), c); return c.osName(); };
+      const names = [nameOf('win', 'mac'), nameOf('mac', 'win'), nameOf('', 'mac')];
+      ok(JSON.stringify(got) === '["win","mac","",""]' && JSON.stringify(names) === '["這台 Windows","這台 Mac","這台電腦"]' && !sj.includes("$('#os').value==='win'?'這台 Windows':'這台 Mac'") && sj.includes('${osName()}</span>')
+        && hj.includes("out.push(it(isMac() ? '這台 Mac' : '這台電腦',"), 'reason: r45_pv3_os_from_browser ' + JSON.stringify({ got, names })); }
     // 加主機在面板第一顆;恢復預設只還原外觀;小膠囊選單拿掉;設定面板的顏色都用佈景變數
     HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=reset]') } }); const rs = JSON.stringify(HB.look) === JSON.stringify(vm.runInContext('hbLookFix(null)', bx)) && HB.P.style === 'h';
     HB.setOpen(true); HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=add]') } });

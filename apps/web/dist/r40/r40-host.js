@@ -20,6 +20,7 @@
   const pad = (n) => String(n).padStart(2, '0');
   const when = (at) => { const d = new Date(at * 1000); return (d.toDateString() === new Date().toDateString() ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
   const isWin = () => /Windows/i.test(navigator.userAgent || '');
+  const isMac = () => (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.os === 'function' ? AIB_PAGE.os() : (/Windows/i.test(navigator.userAgent || '') ? 'win' : /Mac/i.test(navigator.userAgent || '') ? 'mac' : '')) === 'mac';
 
   async function load(force) {
     if (!ST.act) return;
@@ -81,7 +82,7 @@
 
   function rows() {
     const D = ST.d, out = [], down = [];
-    out.push(it(isWin() ? '這台電腦' : '這台 Mac', '● 在線', 'ok', '本機'));
+    out.push(it(isMac() ? '這台 Mac' : '這台電腦', '● 在線', 'ok', '本機')); // 預覽 3:認不出來也寫「這台電腦」,不猜 Mac
     const srv = (D.srv || []).filter((h) => h.kind === 'server'), sites = (D.srv || []).filter((h) => (h.source === 'site' || h.source === 'site_live') && h.kind === 'test_container');
     for (const h of srv) {
       const [s, c] = step(h), mine = sites.filter((x) => x.via === h.id);

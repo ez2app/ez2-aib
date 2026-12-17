@@ -1217,6 +1217,12 @@ k r40-extra.css ':root[data-theme=light] .sdv i{border-color:var(--gold-line);' 
 k r40-extra.css ':root[data-theme=light] .cmdpop{background:var(--panel);' ':root[data-theme=light] .cmdpop{background:#1b170f;'
 # RS652 淺色裡頂列分頁膠囊還是黑框(9ad07 同類;r45_pv3_light_like_dark)
 k r40-extra.css ':root[data-theme=light] .head .tabs,:root[data-theme=light] .head .lk,' ':root[data-theme=light] .head .lk,'
+# RS653 平台認不出來就當 Mac(9ad07 預覽 3;r45_pv3_os_from_browser)
+k ../aib-page.js "? 'mac' : ''; };" "? 'mac' : 'mac'; };"
+# RS654 右上角認不出來的電腦寫成「這台 Mac」(9ad07 預覽 3;r45_pv3_os_from_browser)
+k shell.js ":'這台電腦'};" ":'這台 Mac'};"
+# RS655 主機卡在 Windows 以外一律寫「這台 Mac」(9ad07 預覽 3;r45_pv3_os_from_browser)
+k r40-host.js "out.push(it(isMac() ? '這台 Mac' : '這台電腦'," "out.push(it(!isWin() ? '這台 Mac' : '這台電腦',"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

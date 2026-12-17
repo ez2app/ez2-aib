@@ -281,5 +281,7 @@
   }
   // 開頁就把過期(30 分鐘)或壞掉的草稿刪掉,不等有人來拿(afb95 L1)
   try { const j = JSON.parse(w.sessionStorage.getItem(KEEP_KEY) || 'null'); if (j !== null && !(j && typeof j === 'object' && j.v && Date.now() - Number(j.at) < KEEP_MS)) w.sessionStorage.removeItem(KEEP_KEY); } catch (e) { try { w.sessionStorage.removeItem(KEEP_KEY); } catch (e2) { /* 讀不到 sessionStorage */ } }
-  w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, keep, kept, busy, newBuild, _auth: { A, paintLost, relogin, probe, swapNow, stash }, _t: { sample, tick, P } };
+  // 這一頁開在哪一種電腦(39ac5 預覽 3,9ad07):照瀏覽器說的平台判斷,認不出來回 '' —— 寫「這台電腦」,不猜 Mac(外框右上角、示意稿的 #os 只留給示意稿)
+  const os = () => { const n = w.navigator || {}, p = String(n.platform || ''); return /^Win/i.test(p) ? 'win' : /^Mac/i.test(p) ? 'mac' : ''; }; // 只看 navigator.platform(Win32 / MacIntel / Linux …),不讀整串瀏覽器字(perf_no_raw_ua)
+  w.AIB_PAGE = { TAB, tabH, os, page, frame, browser, cap, overLine, perfStart, keep, kept, busy, newBuild, _auth: { A, paintLost, relogin, probe, swapNow, stash }, _t: { sample, tick, P } };
 })(window);

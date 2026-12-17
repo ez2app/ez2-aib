@@ -334,6 +334,15 @@ ${body}
 </body>
 </html>
 `;
+// S57(39ac5 12-18 預覽 3,9ad07:Windows 實走右上角寫「這台 Mac」;r44 起就是這樣):示意稿用 #os 下拉決定 Mac / Windows,真的頁面沒人設它 ⇒ 永遠是 Mac。
+//   真的頁面(有 AIB_PAGE)照瀏覽器判斷(AIB_PAGE.os():win / mac / 認不出來是 '');示意稿沒有 AIB_PAGE,照舊看 #os。認不出來寫「這台電腦」,不寫 Mac
+{
+  const nOs = js.split("$('#os').value").length - 1;
+  if (nOs !== 4) { console.error('S57:#os 用到的地方是 ' + nOs + ' 個(預期 4)'); process.exit(1); }
+  js = once(js, "${$('#os').value==='win'?'這台 Windows':'這台 Mac'}", "${osName()}", 'S57a');
+  js = js.split("$('#os').value").join('osKind()');
+  js = once(js, "const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];\n", "const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];\nconst osKind=()=>typeof AIB_PAGE==='object'&&AIB_PAGE&&typeof AIB_PAGE.os==='function'?AIB_PAGE.os():$('#os').value,osName=()=>{const k=osKind();return k==='win'?'這台 Windows':k==='mac'?'這台 Mac':'這台電腦'};\n", 'S57b');
+}
 fs.writeFileSync(path.join(out, 'shell.html'), shell);
 fs.writeFileSync(path.join(out, 'shell.css'), css.trim() + '\n');
 fs.writeFileSync(path.join(out, 'brands.css'), brands + '\n');
