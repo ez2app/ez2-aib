@@ -6529,10 +6529,12 @@
     return `<span class="tku" title="${esc(tip)}" aria-label="${esc(said)}"> · ✨ ${tuNum(fresh)}${hit ? ' + ⚡ ' + tuNum(hit) : ''}${bill ? ' · ' + bill : ''}</span>`;
   }
   // 收起的卡那一行也帶「· 🔑 12.3k token」(9ad07 12-15:不必展開才看得到);展開的照舊畫在底列時間後
+  // r44 成品小卡(b58db,Andy 12-17 20:0x「AI 產生的截圖、網頁旁邊都要有個預覽可以點擊」):r40 對話框才有 r40-arts.js;角落「📎 n 個成品」、內文下方畫卡
   function outCard(lg, key, text, at, open, act, tu) {
-    const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}<span class="msg-tm">${tfs(at, null, false)}</span>${open ? '' : tuHtml(tu)}<span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
+    const AR = typeof window !== 'undefined' && window.__r40Arts ? window.__r40Arts : null;
+    const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}${AR ? AR.badge(text, key) : ''}<span class="msg-tm">${tfs(at, null, false)}</span>${open ? '' : tuHtml(tu)}<span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
     if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;
-    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${mdHtml(text)}</div><div class="tm">${tfs(at, fullT(at), false)}${tuHtml(tu)}<span class="oact">${act || ''}</span></div></div></div></div>`;
+    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${mdHtml(text)}</div>${AR ? AR.block(text, key, S.mode) : ''}<div class="tm">${tfs(at, fullT(at), false)}${tuHtml(tu)}<span class="oact">${act || ''}</span></div></div></div></div>`;
   }
 
   // 「最新一段」在全部列上判(只畫最近 200 列之前),所以只畫 200 列不會讓別段變成「最新」

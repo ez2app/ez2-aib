@@ -17231,4 +17231,44 @@ lateChecks.push((async () => {
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
   const g = [tr('en', '問答'), tr('en', '2 個問題還沒答'), tr('ja', '抓不到預覽:不是公開網站'), tr('ko', '(圖片)'), tr('en', '連結預覽沒開(設定裡可以開)'), tr('ja', '點開看大圖')];
   ok(g.join('|') === 'Q&A|2 unanswered|プレビューを取得できません:公開サイトではありません|(이미지)|Link previews are off (turn on in Settings)|大きく表示', 'reason: r44_qa_lang ' + JSON.stringify(g)); }
+// r44 AI 的成品小卡(r40-arts.js,b58db 12-17,Andy 20:0x「AI 產生的截圖、網頁旁邊都要有個預覽可以點擊」;9ad07 派)
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8'), A = require(path.join(__dirname, '../dist/r40/r40-arts.js'));
+  // 找路徑(兩個方向):截圖 / 網頁 / md / pdf 的本機路徑會找到;網址、別的副檔名、句尾標點、重複的不算
+  const f1 = A.find('截圖在 ~/.ez2-aib/pending/SHOTS-x/a1.png。另有 `/Users/x/w/report.html`,說明 ~/.ez2-aib/pending/VERIFY-x.md;同一張 ~/.ez2-aib/pending/SHOTS-x/a1.png');
+  const f2 = A.find('看 https://example.com/a.png 或 ~/x/a.rs、/Users/x/a.json、C:\\Users\\a\\b.pdf');
+  const f3 = A.find(Array.from({ length: 12 }, (_, i) => '/tmp/s' + i + '.png').join(' '));
+  ok(JSON.stringify(f1) === JSON.stringify(['~/.ez2-aib/pending/SHOTS-x/a1.png', '/Users/x/w/report.html', '~/.ez2-aib/pending/VERIFY-x.md']) && JSON.stringify(f2) === JSON.stringify(['C:\\Users\\a\\b.pdf']) && f3.length === 8 && A.find('沒有檔案') .length === 0,
+    'reason: r44_arts_find ' + JSON.stringify([f1, f2, f3.length]));
+  // 頁面:有 file_cards ⇒ 問 aibd 一次、用 r40qaCards 畫;沒有 ⇒ 只畫路徑 + 複製 + 實話
+  const mk = (acts, reply) => {
+    const sent = [], els = [];
+    const ctx = { window: {}, sessionStorage: { getItem: () => 't' }, JSON, Promise, String, Number, Array, Map, Math, RegExp, Object, requestAnimationFrame: (f) => f(),
+      fetch: async (u, o) => { const b = JSON.parse(o.body); sent.push(b); return { ok: true, status: 200, json: async () => reply(b) }; },
+      document: { querySelectorAll: () => els, addEventListener() {}, createElement: () => ({ setAttribute() {}, append() {} }), body: { append() {} } } };
+    ctx.window.__hasAct = (t) => acts.includes(t); ctx.window.r40qaCards = (cards) => cards.map((c) => '[card ' + c.kind + ' ' + (c.name || c.path) + ']').join('');
+    vm.createContext(ctx); vm.runInContext(src, ctx); return { R: ctx.window.__r40Arts, sent };
+  };
+  const txt = '做好了，截圖 ~/.ez2-aib/pending/SHOTS-x/a1.png,頁面 ~/.ez2-aib/pending/VIEW-x.html';
+  const a = mk(['file_cards', 'file_view'], () => ({ cards: [{ kind: 'image', name: 'a1.png', sha: null, in_scope: true, path: '~/.ez2-aib/pending/SHOTS-x/a1.png' }, { kind: 'file', name: 'VIEW-x.html', path: '~/.ez2-aib/pending/VIEW-x.html', in_scope: true }] }));
+  const h0 = a.R.block(txt, 'o:s1:9', 'seat_x'); await new Promise((r) => setImmediate(r)); const h1 = a.R.block(txt, 'o:s1:9', 'seat_x'); a.R.block(txt, 'o:s1:9', 'seat_x');
+  ok(h0.includes('📎 2 個成品') && h0.includes('讀取中…') && a.sent.length === 1 && JSON.stringify(a.sent[0]) === JSON.stringify({ type: 'file_cards', seat: 'seat_x', paths: ['~/.ez2-aib/pending/SHOTS-x/a1.png', '~/.ez2-aib/pending/VIEW-x.html'] })
+    && h1.includes('[card image a1.png][card file VIEW-x.html]') && h1.includes('data-artview="o:s1:9" data-artidx="1"') && a.R.badge(txt, 'o:s1:9').includes('📎 2 個成品') && a.R.block('沒有路徑', 'k2', 's') === '' && a.R.badge('沒有', 'k') === '',
+    'reason: r44_arts_cards ' + JSON.stringify([h0.slice(0, 200), h1.slice(0, 300), a.sent]));
+  const b = mk(['qa_list'], () => ({}));
+  const hb = b.R.block(txt, 'o:s1:9', 'seat_x');
+  ok(b.sent.length === 0 && hb.includes('這版 AIB 還不能預覽檔案') && hb.includes('data-artcopy="~/.ez2-aib/pending/VIEW-x.html"') && !hb.includes('data-artview') && hb.includes('<code data-no-t>'), 'reason: r44_arts_old_aibd ' + hb.slice(0, 300));
+  const ev = b.R.block('看 /tmp/a&b.png 和 /tmp/a"><img src=x onerror=1>.png', 'k3', 's');
+  ok(ev.includes('<code data-no-t>/tmp/a&amp;b.png</code>') && !ev.includes('/tmp/a&b.png') && !ev.includes('<img src=x'), 'reason: r44_arts_escape ' + ev);
+  // html 沙盒：不給腳本、不同源、不設 src;接線:ws.js outCard、共同對話(C47)、chat.html 載入;不寫瀏覽器儲存、不用計時器
+  const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), G = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+  ok(!/srcdoc\s*=|iframe|allow-scripts/.test(src.replace(/^\s*\/\/.*$/gm, '')) && src.includes('這裡先顯示網頁的原始碼') && !/localStorage|sessionStorage\.setItem|setInterval|setTimeout/.test(src)
+    && W.includes("<div class=\"body\">${mdHtml(text)}</div>${AR ? AR.block(text, key, S.mode) : ''}") && W.includes("${AR ? AR.badge(text, key) : ''}<span class=\"msg-tm\">") && G.includes("window.__r40Arts.block(m.body,'g:'+m.id,String(m.from_seat||''))") && CH.indexOf('<script src="r40-arts.js">') > CH.indexOf('<script src="r40-qa-btn.js">'),
+    'reason: r44_arts_hooked');
+  // 四語
+  const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+  const g = [tr('en', '📎 1 個成品'), tr('en', '📎 2 個成品'), tr('ja', '這版 AIB 還不能預覽檔案'), tr('ko', '複製路徑'), tr('en', '預覽 a1.png')];
+  ok(g.join('|') === '📎 1 file|📎 2 files|この AIB ではまだファイルをプレビューできません|경로 복사|Preview a1.png', 'reason: r44_arts_lang ' + JSON.stringify(g));
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
