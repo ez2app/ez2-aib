@@ -125,11 +125,13 @@
   const el = document.getElementById('app');
   // 配對失效(aib-page.js 整頁「重新配對」)前,打到一半的字交給 aib-page.js 留在這個分頁;配好回來放回原格(9ad07 12-17 插件 3)
   //   配對畫面(還沒有憑證)不拿:拿了就被配對畫面用掉,配好換到的那一頁拿不到(b58db 12-18 實走 r45 換版重現);配好那一下(tick)再拿一次
-  const keptBack = () => { if (typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; };
+  //   Ez2 主機那一框(data-part="ez2",也載 ws.js)不登記也不拿:它用同一個鍵,先載入就會把對話框的草稿拿走、收的時候也會蓋掉(aeb5c 複審 89985fc737 N)
+  const DRAFTS_HERE = !(typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-part') === 'ez2');
+  const keptBack = () => { if (!DRAFTS_HERE || typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; };
   if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {
     keptBack();
     // 每份草稿一行一行看(行 = 段):像密碼或鑰匙的那一行整行不留(不截一半),數有幾段沒留,交回 { v, secret } 讓 aib-page.js 在按鈕前先說(afb95 M1)
-    AIB_PAGE.keep('ws.drafts', () => {
+    if (DRAFTS_HERE) AIB_PAGE.keep('ws.drafts', () => {
       const i = document.getElementById('inp'); if (i && !i.disabled) S.drafts[S.mode] = i.value;
       const o = {}; let secret = 0;
       for (const [m, t] of Object.entries(S.drafts)) {

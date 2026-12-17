@@ -8917,7 +8917,7 @@ const shortcutChecks = (async () => {
         const pr = w9.calls.slice(n9).filter((c) => c[0] === '/api/v1/pair/status'); ok(pr.length === 2 && pr.map((c) => c[1]).sort().join() === 'Bearer tok,Bearer tok2', 'reason: relogin_probe_per_credential ' + JSON.stringify(pr)); }
       // 整條走一次:r40 失效 → 按重新配對 → 首頁(ws.js,還沒有憑證)不拿 → 配好 r40Go 換頁(不拿)→ 對話框有憑證才拿到
       { const st = new Map(), ss = { getItem: (k) => (st.has(k) ? st.get(k) : null), setItem: (k, v) => st.set(k, String(v)), removeItem: (k) => st.delete(k) };
-        const wsI = ws.indexOf('  const keptBack = () => {'), wsJ = ws.indexOf('\n  }\n', wsI) + 4;
+        const wsI = ws.indexOf('  const DRAFTS_HERE = '), wsJ = ws.indexOf('\n  }\n', wsI) + 4;
         const wsIn = (win, cred) => { const S = { mode: 'shared', drafts: { shared: '' }, sending: false }; vm.runInContext(SECRETISH_SRC + ws.slice(wsI, wsJ), vm.createContext({ S, ANN: { el: null }, CT: { att: [], txt: [], fil: [] }, attCount: () => 0, token: () => cred, AIB_PAGE: win.AIB_PAGE, document: { getElementById: () => null } })); return S; };
         const top = mkWin('/r40/shell.html', R, { sessionStorage: ss }), chat = mkWin('/r40/chat.html', R, { top, sessionStorage: ss }); top.frames = [chat];
         const S1 = wsIn(chat, 'tok'); S1.drafts.shared = '打到一半\nsk-' + 'abcdefghijklmnopqrstuv1234';
@@ -8991,12 +8991,14 @@ const shortcutChecks = (async () => {
     const SECRETISH_SRC = (() => { const i = ws.indexOf('  const SECRETISH = (() => {'), j = ws.indexOf('  })();', i) + 8; return ws.slice(i, j); })();
     // 對話框(ws.js)把每一格的草稿交給 aib-page.js,配好回來放回原格(已有字的格不蓋)
     // 配對畫面(還沒有憑證)不拿,配好那一下才拿(實走:配對畫面先用掉,回到外框就沒了)
-    { const i = ws.indexOf('  const keptBack = () => {'), j = ws.indexOf('\n  }\n', i) + 4;
-      const run = (cred) => { const reg = {}, took = []; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };
+    { const i = ws.indexOf('  const DRAFTS_HERE = '), j = ws.indexOf('\n  }\n', i) + 4;
+      const run = (cred, part) => { const reg = {}, took = []; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };
         const bz = {}, ANN = { el: null }, CT = { att: [], txt: [], fil: [] };
-        const c = vm.createContext({ S, ANN, CT, attCount: () => CT.att.length + CT.txt.length + CT.fil.length, token: () => cred || '', AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, busy: (k, f) => { bz[k] = f; }, kept: (k) => { took.push(k); return k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null; } }, document: { getElementById: (x) => (x === 'inp' ? inp : null) } });
+        const c = vm.createContext({ S, ANN, CT, attCount: () => CT.att.length + CT.txt.length + CT.fil.length, token: () => cred || '', AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, busy: (k, f) => { bz[k] = f; }, kept: (k) => { took.push(k); return k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null; } }, document: { documentElement: { getAttribute: (k) => (k === 'data-part' ? part || null : null) }, getElementById: (x) => (x === 'inp' ? inp : null) } });
         vm.runInContext(SECRETISH_SRC + ws.slice(i, j), c); const r = reg['ws.drafts'] && reg['ws.drafts'](); return { S, took, inp, reg, bz, ANN, CT, out: r && r.v, secret: r && r.secret }; };
-      const a = run('tok'), b = run(null);
+      const a = run('tok'), b = run(null), ez = run('tok', 'ez2');
+      // Ez2 主機那一框不登記、不拿(aeb5c 複審 89985fc737 N:同一個鍵,先載入會拿走對話框的草稿);忙的照登記
+      ok(ez.took.length === 0 && !('ws.drafts' in ez.reg) && typeof ez.bz['ws.sending'] === 'function' && a.took.join() === 'ws.drafts' && 'ws.drafts' in a.reg, 'reason: relogin_ez2_frame_no_drafts ' + JSON.stringify([ez.took, Object.keys(ez.reg)]));
       ok(i > 0 && a.S.drafts.shared === '回來的' && a.S.drafts.node === '已有' && !('seat_b' in a.S.drafts) && a.out && a.out.seat_a === '還沒送的字' && a.out.shared === '回來的' && a.out.node === '已有' && a.secret === 0
         && b.took.length === 0 && b.S.drafts.shared === '' && ws.includes("        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿\n        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n"), 'reason: relogin_ws_drafts ' + JSON.stringify([a.S.drafts, a.out, b.took]));
       // 像密碼或鑰匙的那一行整行不留(不截一半),數段數;都像密碼的那格整格不留;一般的字(含短路徑)照留(afb95 M1,兩個方向)
