@@ -76,3 +76,11 @@ bs '    brand == "claude" && matches!(mode, "work" | "dgrs")' \
 bs '        Some(_) if !note_readable(&a.brand, &mode) => {' \
    '        Some(_) if !note_readable(&a.brand, &mode) && mode.is_empty() => {' \
    a_handoff_is_one_the_new_brand_can_read
+# BS19 (afb95 r2 N2) a control character of the seat's words is kept (user_line would refuse it)
+bs '            .map(|c| if c.is_control() { '"' '"' } else { c })' \
+   '            .map(|c| if c == '"'\\n'"' { '"' '"' } else { c })' \
+   the_summary_is_data_under_aibds_words_and_stays_small
+# BS20 (afb95 r2 L1) a summary whose first line did not go in is not in the answer
+bs '            out["summary_line"] = json!(summary_line(&from.provider, &to.provider, text));' \
+   '            out["summary_lost"] = json!(summary_line(&from.provider, &to.provider, text));' \
+   the_steps_run_in_order_and_a_failed_start_stops_first
