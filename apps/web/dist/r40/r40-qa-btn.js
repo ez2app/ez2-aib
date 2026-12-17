@@ -27,6 +27,8 @@
 
   // ---------- 按鈕 ----------
   let n = 0, nFor = null, open = false, busy = false;
+  // 浮板開著才由它數(它讀完發 'r40qa');關著它不讀,鈕自己數(aeb5c r44 M2:浮板一載好鈕就不數,數字停在 0)
+  const shown = () => { const p = P(); return !!p && typeof p.isOpen === 'function' && !!p.isOpen(); };
   function btnHTML(cnt, ok, on) {
     if (!ok) return '<span class="tabw tqaw" data-r40qaw><button type="button" class="bt tab tqa zero" data-r40qa disabled title="這版 AIB 還不能記問答">問答<i class="tbn">—</i></button></span>';
     const t = cnt ? `${cnt} 個問題還沒答` : '真人問題和對應的回答，一問一答配成一對';
@@ -35,7 +37,7 @@
   // 現在這一列該畫的樣子;一樣就不動(不讓 i18n 和這支互相改)
   function inject() {
     const ok = can('qa_list'), key = ok ? (seatOf() || 'all') : 'old';
-    if (ok && nFor !== key && !P()) recount();
+    if (ok && nFor !== key && !shown()) recount();
     const on = P() && typeof P().isOpen === 'function' ? !!P().isOpen() : open;
     for (const c of document.querySelectorAll('.cmdw')) {
       const row = c.parentNode; if (!row) continue;
@@ -56,7 +58,7 @@
         again = false;
         const s = seatOf(), key = s || 'all'; nFor = key;
         try { const r = await act(s ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } : { type: 'qa_list', scope: 'all', limit: 50 });
-          if (nFor === key) n = (Array.isArray(r.items) ? r.items : []).filter((x) => x && x.state === 'asked').length; }
+          if (nFor === key) n = (Array.isArray(r.items) ? r.items : []).filter((x) => x && x.state === 'asked' && x.session_live !== false).length; }
         catch (e) { if (nFor === key) n = 0; }
       } while (again);
       busy = false; run = null;
@@ -72,7 +74,7 @@
     if (P()) { P().toggle(); inject(); return; }
     window.dispatchEvent(new CustomEvent('r40qa:toggle', { detail: { seat: s || null, scope: s ? 'seat' : 'all' } }));
   });
-  window.addEventListener('r40qa:changed', () => { if (P()) return; nFor = null; inject(); }); // ws.js 收到 qa.changed;浮板在就由浮板讀
+  window.addEventListener('r40qa:changed', () => { if (shown()) return; nFor = null; inject(); }); // ws.js 收到 qa.changed;浮板開著就由浮板讀
   // 浮板讀完 qa_list 發 'r40qa' {seat, unanswered}(seat 是完整席號或五碼都認);開關也發，順便重畫 aria-expanded
   window.addEventListener('r40qa', (e) => {
     const d = (e && e.detail) || {}, s = seatOf(), m = d.seat == null ? !s : !!s && (d.seat === s || s.replace(/^seat_/, '').startsWith(String(d.seat)));

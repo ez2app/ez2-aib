@@ -10,7 +10,7 @@ k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
 # QA1 數字算成全部的對數，不是還沒答的(r44_qa_btn_count_asked)
-k r40/r40-qa-btn.js "filter((x) => x && x.state === 'asked').length" "length"
+k r40/r40-qa-btn.js "filter((x) => x && x.state === 'asked' && x.session_live !== false).length" "length"
 # QA2 本席的窗也問全部(r44_qa_btn_shared_all / count_asked)
 k r40/r40-qa-btn.js "act(s ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } :" "act(false ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } :"
 # QA3 舊 aibd 沒有 qa_list 也給能按的鈕(r44_qa_btn_html)
@@ -43,6 +43,16 @@ k r40/r40-qa-btn.js "card(c, all.indexOf(c) >= 0 ? all.indexOf(c) : xs.indexOf(c
 k r40/r40-qa-btn.js '<div class="qacb"><b class="qach" data-no-t>' '<div class="qab"><b class="qach" data-no-t>'
 # QA17 網域那行改回 .qah(撞到板子標頭;r44_qacard_class_no_clash)
 k r40/r40-qa-btn.js '<b class="qach" data-no-t>' '<b class="qah" data-no-t>'
+# QA18 浮板一載好(關著)鈕就不重數(aeb5c r44 M2;r44_qa_btn_counts_when_board_shut)
+k r40/r40-qa-btn.js "() => { if (shown()) return; nFor = null; inject(); }" "() => { if (P()) return; nFor = null; inject(); }"
+# QA19 停掉的那一場沒答的也算(r44_qa_btn_counts_when_board_shut)
+k r40/r40-qa-btn.js " && x.session_live !== false)" ")"
+# QA20 這一輪還在跑,/now 說閒置就寫閒置(aeb5c r44 M3;r44_running_turn_is_not_idle)
+k r40/chat-boot.js "Object.assign(A, window.__actTurn(next))" "Object.assign(A, next, { _: window.__actTurn({}) })"
+# QA21 那一輪結束還留在「想與回覆」(r44_running_turn_is_not_idle)
+k r40/chat-boot.js "if (A[c].tn && !T[c]) A[c]" "if (false) A[c]"
+# QA22 等你決定也被蓋成「想與回覆」(r44_running_turn_is_not_idle)
+k r40/chat-boot.js "if (!A[c] || A[c].r === 'idle') A[c]" "if (true) A[c]"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-qa-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-qa-b58db: 全咬"

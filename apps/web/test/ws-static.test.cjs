@@ -13926,7 +13926,7 @@ lateChecks.push((async () => {
     ok(ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); }") && fsrc.includes("if (e.origin !== location.origin) return;\n      if (!e.data || e.data.r40fold !== 1) return;") && fsrc.includes("if (![...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) return;"), 'reason: r40_fold_hears_stream');
   }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
-  ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, next)'), 'reason: r40_act_same_object');
+  ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, window.__actTurn(next))'), 'reason: r40_act_same_object');
   // 39ac5 12-16(9ad07 轉 Andy 急件 A / B / C):換版後席全停了 ⇒ 新畫面左欄「停著的 AI」列出全部、一位一位再啟動;舊畫面不再只列 6 席;再啟動後讀到結果才說開起來 / 開不起來
   { const T = require(path.join(__dirname, '../dist/r40/r40-stop.js')), now = Date.parse('2026-12-16T11:00:00Z'), iso = (ms) => new Date(ms).toISOString();
     const seat = (id, o) => Object.assign({ seat_id: 'seat_' + id + '00000000000', persona: { uid: 'p' + id }, provider: 'claude', model: 'claude-opus-5-5', mode: 'dgrs', updated_at: '2026-12-16T01:00:00Z' }, o || {});
@@ -14118,6 +14118,11 @@ lateChecks.push((async () => {
     ok(nw.urls.length === 2 && nw.urls[0] === '/api/v1/now' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(q) && Math.abs(qt - (T - 1800e3)) < 5000
       && A.aaaaa.r === 'code' && A.aaaaa.l === '改登入頁' && A.bbbbb.r === 'review' && A.ccccc.r === 'review' && A.ccccc.l === '這一輪出錯了' && !A.ddddd
       && nw.win.__SEATS[0].rv === false && nw.win.__SEATS[2].rv === true, 'reason: r40_rooms_eight ' + JSON.stringify([nw.urls, A]));
+    // aeb5c r44 M3:/now 說 idle、那一輪還在跑(__turn)⇒ think;你決定 / 等別席 / 寫程式不蓋;那一輪結束 ⇒ 放回 idle,不等下一次 /now
+    { const rm = (id, room) => ({ seat_id: 'seat_' + id + '1', room, room_since: iso(T), reviewer: false, err: null }), J = { now: [], rooms: [rm('aaaaa', 'idle'), rm('bbbbb', 'you'), rm('ccccc', 'code'), rm('ddddd', 'idle')] };
+      const b = boot([J, J, J]); b.win.__turn = { aaaaa: 1, bbbbb: 1, ccccc: 1 }; await tick(); const A = b.win.__act, say = () => ['aaaaa', 'bbbbb', 'ccccc', 'ddddd'].map((c) => A[c] && A[c].r).join();
+      const s1 = say(); b.win.__turn = {}; b.win.__actTurn(A); const s2 = say(); b.win.__turn = { ddddd: 1 }; b.win.__actTurn(A); const s3 = say(); b.win.__turn = null; b.win.__actTurn(A); const s4 = say();
+      ok(s1 === 'think,you,code,idle' && s2 === 'idle,you,code,idle' && s3 === 'idle,you,code,think' && s4 === 'idle,you,code,idle' && r('r40-chat-data.js').includes('window.__turn = T;\n      if (window.__actTurn && window.__act) window.__actTurn(window.__act);'), 'reason: r44_running_turn_is_not_idle ' + JSON.stringify([s1, s2, s3, s4])); }
     // 這半小時:窗口前那一筆(60 分鐘前進 idle)算窗口開頭在哪(0 秒),20 分鐘前的 think 從 600 秒起,1.5 分鐘前的 code 從 1710 秒起;from / to 是時:分
     const ea = ev.aaaaa || [];
     ok(ea.length === 3 && ea[0][0] === 0 && ea[0][1] === 'idle' && ea[1][1] === 'think' && Math.abs(ea[1][0] - 600) <= 3 && ea[2][1] === 'code' && Math.abs(ea[2][0] - 1710) <= 3 && ev.bbbbb && ev.bbbbb[0][1] === 'look'
@@ -17472,8 +17477,8 @@ lateChecks.push((async () => {
   };
   // 鈕:有 qa_list ⇒ 數字 = 這一席 asked 的數(假資料裡 2 對 asked);沒有 ⇒ 灰、寫還不能記
   const a = mk(['qa_list'], 'seat_aaaa000000000001'); await a.Q.recount();
-  const asked = FX.answer.items.filter((x) => x.state === 'asked').length;
-  ok(a.sent[0] && JSON.stringify(a.sent[0]) === JSON.stringify({ type: 'qa_list', scope: 'seat', seat: 'seat_aaaa000000000001', limit: 50 }) && a.Q._st().n === asked && asked === 2, 'reason: r44_qa_btn_count_asked ' + JSON.stringify([a.sent, a.Q._st()]));
+  const asked = FX.answer.items.filter((x) => x.state === 'asked' && x.session_live !== false).length; // 停掉的那一場沒答的不算(跟浮板同一條)
+  ok(a.sent[0] && JSON.stringify(a.sent[0]) === JSON.stringify({ type: 'qa_list', scope: 'seat', seat: 'seat_aaaa000000000001', limit: 50 }) && a.Q._st().n === asked && asked === 1 && FX.answer.items.filter((x) => x.state === 'asked').length === 2, 'reason: r44_qa_btn_count_asked ' + JSON.stringify([a.sent, a.Q._st()]));
   const sh = mk(['qa_list'], 'shared'); await sh.Q.recount();
   ok(JSON.stringify(sh.sent[0]) === JSON.stringify({ type: 'qa_list', scope: 'all', limit: 50 }), 'reason: r44_qa_btn_shared_all ' + JSON.stringify(sh.sent));
   const h1 = a.Q.btnHTML(2, true, false), h0 = a.Q.btnHTML(0, false, false);
@@ -17488,6 +17493,11 @@ lateChecks.push((async () => {
     b.L['w:r40qa']({ detail: { seat: 'aaaa0', unanswered: 7 } }); const n1 = b.Q._st().n; b.L['w:r40qa']({ detail: { seat: 'bbbbb', unanswered: 9 } }); const n2 = b.Q._st().n;
     b.L['w:r40qa:changed'](); 
     ok(tg === 1 && b.ev.length === 0 && n1 === 7 && n2 === 7 && b.sent.length === before, 'reason: r44_qa_btn_uses_board ' + JSON.stringify([tg, b.ev, n1, n2, b.sent.length, before])); }
+  // aeb5c r44 M2:浮板載好但關著,問答變了 ⇒ 鈕自己重數;換到別席也數;已經停掉的那一場沒答的不算(跟浮板同一條)
+  { const b = mk(['qa_list'], 'seat_aaaa000000000001', () => ({ items: [{ state: 'asked', session_live: true }, { state: 'asked', session_live: false }, { state: 'answered', session_live: true }] }));
+    let on = false; b.W.r40qa = { toggle() {}, isOpen: () => on }; await b.Q.recount(); const s0 = b.sent.length;
+    b.L['w:r40qa:changed'](); await new Promise((res) => setTimeout(res, 5)); const s1 = b.sent.length; on = true; b.L['w:r40qa:changed'](); await new Promise((res) => setTimeout(res, 5));
+    ok(s1 === s0 + 1 && b.sent.length === s1 && b.Q._st().n === 1, 'reason: r44_qa_btn_counts_when_board_shut ' + JSON.stringify([s0, s1, b.sent.length, b.Q._st()])); }
   // 小卡:三種都畫;檔名 / 網址 / 別站字 data-no-t;in_scope:false 只列路徑;shown_whole:false 不給預覽鈕;can_preview 才有預覽鈕;failed 照實說;全部跳脫
   const all = FX.answer.items.map((p) => a.W.r40qaCards(p.cards, p)).join('\n');
   { const p0 = FX.answer.items[0], onlyA = p0.cards.filter((c) => c.from === 'a'), h = a.W.r40qaCards(onlyA, p0); ok(h.includes('data-qaidx="1"') && !h.includes('data-qacard="image"') && a.W.r40qaCards([], p0) === '', 'reason: r44_qa_cards_split_keeps_idx ' + h.slice(0, 300)); }

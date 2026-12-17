@@ -74,6 +74,15 @@
     rebuild(nowMs);
     return next;
   }
+  // 這一輪還在跑(GET usage 的 turn_started_at → window.__turn,r40-chat-data 每 3 秒讀)而 /now 說閒置 ⇒ 想與回覆;那一輪結束就放回閒置。
+  //   aibd 的 rooms:席清掉自己的狀態列、又 90 秒沒有輸出(想很久、跑很久的指令)就算 idle(rooms.rs decide),重整後也是(aeb5c r44 M3)。
+  //   只補 idle:你決定 / 等別席 / 正在做的種類照 aibd 的;tn = 這裡補的
+  window.__actTurn = (A) => {
+    const T = window.__turn || {};
+    for (const c of Object.keys(A)) if (A[c].tn && !T[c]) A[c] = { r: 'idle', l: A[c].l };
+    for (const c of Object.keys(T)) if (!A[c] || A[c].r === 'idle') A[c] = { r: 'think', l: (A[c] && A[c].l) || '', tn: 1 };
+    return A;
+  };
   async function now() {
     try {
       const tabH = (h) => (typeof AIB_PAGE === 'object' && AIB_PAGE ? AIB_PAGE.tabH(h) : h); // X-AIB-Tab:共用 aib-page.js(9ad07 12-15)
@@ -92,7 +101,7 @@
           next[code] = { r: ROOM[n.state], l: String(n.item || '').slice(0, 40) };
         }
       }
-      const A = window.__act; for (const k of Object.keys(A)) delete A[k]; Object.assign(A, next); // 同一個物件:chat-group40 一開始就抓住它(b58db 12-15)
+      const A = window.__act; for (const k of Object.keys(A)) delete A[k]; Object.assign(A, window.__actTurn(next)); // 同一個物件:chat-group40 一開始就抓住它(b58db 12-15)
     } catch (e) { /* 讀不到就維持上一次 */ }
   }
   now();

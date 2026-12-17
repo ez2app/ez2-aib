@@ -551,6 +551,7 @@
       for (const r of (u && u.usage) || []) { const c = code(r.seat_id); if (!last[c] || String(r.at) > String(last[c].at)) last[c] = r; }
       for (const [c, r] of Object.entries(last)) if (r.turn_started_at) T[c] = Date.parse(r.turn_started_at) || Date.now();
       window.__turn = T;
+      if (window.__actTurn && window.__act) window.__actTurn(window.__act); // 狀態不等 15 秒那一輪 /now(chat-boot.js)
     } catch (e) { if (e && (e.status === 404 || e.status === 405)) window.__turn = null; }
   }
   turns(); setInterval(turns, 3000);
