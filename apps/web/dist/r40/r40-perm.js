@@ -84,8 +84,10 @@
       const w = ST.sw && ST.sw.sid === sid && ST.sw.k === k ? ST.sw : null;
       const em = !known ? '—' : w ? tr(SWSAY[w.phase]) : pend ? (P[k] ? tr('重開後打開') : tr('重開後關掉')) : '';
       const live = known && canSw();
+      // 正在做事畫灰要看得出來(afb95 REVIEW-r43-permlive N2:原本只有開關圖 .5 透明,截圖看不出):整列轉灰、字也淡;shell.css 是產生檔,用 data-st(r40-st 套成 style)
+      const dim = live && !!ST.turn[sid];
       // aibd 沒有的項目(主機設定 hostadm)畫灰、旁邊寫「—」:按了也不會送(39ac5 12-17 r42,9ad07 派第 4 件)
-      return `<button class="sw" role="switch" aria-checked="${on}" data-r40pk="${k}"${live ? '' : ' data-todo="perm.item"'} ${k === 'chat' || !known || !N || (live && (NOSW.includes(k) || ST.busy || !!ST.sw || !!ST.turn[sid])) ? 'disabled' : ''}><span><b>${esc(tr(n))}</b><small>${esc(tr(t))}</small></span><em>${esc(em)}</em><svg viewBox="0 0 46 26" aria-hidden="true"><rect width="46" height="26" rx="13"/><circle cx="13" cy="13" r="10"/></svg></button>`;
+      return `<button class="sw" role="switch" aria-checked="${on}" data-r40pk="${k}"${live ? '' : ' data-todo="perm.item"'}${dim ? ' data-st="filter:grayscale(1);opacity:.55"' : ''} ${k === 'chat' || !known || !N || (live && (NOSW.includes(k) || ST.busy || !!ST.sw || !!ST.turn[sid])) ? 'disabled' : ''}><span><b>${esc(tr(n))}</b><small>${esc(tr(t))}</small></span><em>${esc(em)}</em><svg viewBox="0 0 46 26" aria-hidden="true"><rect width="46" height="26" rx="13"/><circle cx="13" cy="13" r="10"/></svg></button>`;
     };
     const T = ST.tpl || [], canApply = has('perm_template_apply');
     const pms = !has('perm_template_list') ? `<p class="dim sm">${esc(tr('用模板換權限:這一版 AIB 還沒有(要新版 AIB)'))}</p>`

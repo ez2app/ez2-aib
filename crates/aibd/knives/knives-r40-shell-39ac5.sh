@@ -817,6 +817,10 @@ k r40-perm.js "if (!(cur && full(cur.code))) return;" "if (!(cur && full(cur.cod
 k r40-perm.js "readTurn(sid).then(() => { paint(); turnTick(); });" "readTurn(sid).then(() => { if (ST.turn[sid]) paint(); turnTick(); });"
 # RS408 權限頁關了還一直讀 usage(r43_perm_stops_reading_when_closed)
 k r40-perm.js "if (!sid || !box || !box.querySelector('[data-r40perm]')) return; readTurn" "if (!sid || !box) return; readTurn"
+# RS409 正在做事的灰又淡到看不出(只剩開關圖半透明;afb95 REVIEW-r43-permlive N2;r42_perm_busy_grey)
+k r40-perm.js "const dim = live && !!ST.turn[sid];" "const dim = false && !!ST.turn[sid];"
+# RS410 另一個方向:閒著也整列轉灰(r40_perm_switch_live)
+k r40-perm.js "const dim = live && !!ST.turn[sid];" "const dim = live;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

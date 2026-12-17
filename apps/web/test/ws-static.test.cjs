@@ -15083,14 +15083,14 @@ lateChecks.push((async () => {
   const tick = () => new Promise((r) => setTimeout(r, 5));
   { const a = mk('work', row('seat_ab12c0000000000', '2026-12-17T08:00:00.000Z')); a.P.open(); await tick();
     const h = a.P._html(a.o); await a.P._toggle('code'); await a.P._apply('t1');
-    ok(/data-r40pturn>它正在做事,等這一輪做完再改<\/p>/.test(h) && /data-r40pk="code" disabled/.test(h) && /data-r40ps="t1" aria-pressed="false" disabled/.test(h) && a.own.length === 0, 'reason: r42_perm_busy_grey ' + h);
+    ok(/data-r40pturn>它正在做事,等這一輪做完再改<\/p>/.test(h) && /data-r40pk="code" data-st="filter:grayscale\(1\);opacity:\.55" disabled/.test(h) && /data-r40ps="t1" aria-pressed="false" disabled/.test(h) && a.own.length === 0, 'reason: r42_perm_busy_grey ' + h);
     a.st.U = row('seat_ab12c0000000000', null); a.P.open(); await tick();
     const h2 = a.P._html(a.o);
-    ok(!/data-r40pturn/.test(h2) && !/data-r40pk="code" disabled/.test(h2), 'reason: r42_perm_busy_clears_after_turn ' + h2); }
+    ok(!/data-r40pturn/.test(h2) && !/data-r40pk="code"[^>]*(?:disabled|data-st)/.test(h2), 'reason: r42_perm_busy_clears_after_turn ' + h2); }
   { const a = mk('work', row('seat_zz99z0000000000', '2026-12-17T08:00:00.000Z')); a.P.open(); await tick(); const h = a.P._html(a.o);
-    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code" disabled/.test(h), 'reason: r42_perm_busy_only_this_seat ' + h); }
+    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code"[^>]*(?:disabled|data-st)/.test(h), 'reason: r42_perm_busy_only_this_seat ' + h); }
   { const a = mk('work', null); a.P.open(); await tick(); const h = a.P._html(a.o);
-    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code" disabled/.test(h), 'reason: r42_perm_busy_unknown_stays_usable ' + h); }
+    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code"[^>]*(?:disabled|data-st)/.test(h), 'reason: r42_perm_busy_unknown_stays_usable ' + h); }
   { const a = mk('work', null); a.P.open(); await tick(); const h = a.P._html(a.o);
     ok(/data-r40psafe>關掉「寫程式、讀寫自己的資料夾、跑常用指令」其中任何一項,就會降到討論研究:它只能讀和討論,不能改檔或跑指令;手上要寫程式的事會做不了。<\/p>/.test(h), 'reason: r42_perm_safe_said_work ' + h); }
   { const a = mk('dgrs', null); a.P.open(); await tick(); const h = a.P._html(a.o);
@@ -15134,7 +15134,7 @@ lateChecks.push((async () => {
   P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_log', 'seat_perm_set'] } }), get: async (p) => { if (p === '/api/v1/usage') { st.n++; return st.U; } return { seats: [] }; },
     act: async (b) => (b.type === 'seat_perm_log' ? { now: { base: 'work', items: G } } : {}) });
   const o = { code: 'ab12c', n: '甲' }; box.S = { open: [o], sp: 'ab12c' };
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), grey = () => /data-r40pk="code" disabled/.test(P._html(o)) && /data-r40pturn/.test(P._html(o));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), grey = () => /data-r40pk="code" data-st="filter:grayscale\(1\);opacity:\.55" disabled/.test(P._html(o)) && /data-r40pturn/.test(P._html(o));
   P.open(); await wait(20);
   const idle0 = grey();
   st.U = row('2026-12-17T08:00:00.000Z'); await wait(60);
