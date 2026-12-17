@@ -124,7 +124,7 @@ pub const CONFIG_UNREAD: &str = "ssh_config_not_read";
 /// [`END`]; anything else ⇒ exit. Each round's
 /// commands read `/dev/null`, never the line aibd writes next. POSIX sh, also run as is by a
 /// zsh or bash login shell (no glob: zsh stops at one that matches nothing).
-pub const REMOTE_LOOP: &str = r#"while read -r w; do case "$w" in p) { W="$HOME/wt.noindex"; L=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | tr -d '\n' | head -c 16384); echo "AIBP lease $L"; find "$W" -mindepth 1 -maxdepth 1 -type d -name 'tgt-*' | while IFS= read -r d; do r=$(find "$d" -mmin -1440 -print | head -n 1 | wc -l | tr -d ' '); if pgrep -f "$d" >/dev/null; then u=1; else u=0; fi; k=$(du -sk "$d" | cut -f1); echo "AIBP tgt ${d##*/} ${k:-x} $r $u"; find "$d" -maxdepth 1 -type f -name 'IN-USE-BY-*.txt' | while IFS= read -r f; do echo "AIBP inuse ${d##*/} $(head -c 300 "$f" | tr -c 'A-Za-z0-9._:=@-' ' ')"; done; done; find "$W" -mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 | while IFS= read -r b; do k=$(du -sk "$b" | cut -f1); echo "AIBP bundle ${b##*/} ${k:-x}"; done; } </dev/null 2>/dev/null; echo @@end;; s) { o=$(uname -s); echo "AIB os $o"; if [ "$o" = Darwin ]; then echo "AIB ncpu $(sysctl -n hw.ncpu)"; echo "AIB cpu_ps $(ps -A -o %cpu= | awk '{s+=$1} END {print s+0}')"; echo "AIB memsize $(sysctl -n hw.memsize)"; vm_stat | awk '/page size of/ {print "AIB pagesize", $8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); print "AIB vm_free", $NF}'; pmset -g therm | awk -F= '/CPU_Speed_Limit/ {gsub(/ /, "", $2); print "AIB speed_limit", $2} /^Note: No (thermal warning level|performance warning level|CPU power status) has been recorded/ {n++; next} /[Ww]arning [Ll]evel/ {print "AIB therm_warn"; next} /^CPU_[A-Za-z_]+ *=/ || /^[ \t]*$/ {next} {o++} END {print "AIB therm_notes", n+0; print "AIB therm_other", o+0}'; sysctl -n vm.swapusage | awk '{print "AIB swap_mac", $3, $6}'; else head -n 1 /proc/stat | sed 's/^cpu */AIB cpu_ticks /'; awk '/^MemTotal:/ {print "AIB mem_total_kb", $2} /^MemAvailable:/ {print "AIB mem_avail_kb", $2} /^SwapTotal:/ {print "AIB swap_total_kb", $2} /^SwapFree:/ {print "AIB swap_free_kb", $2}' /proc/meminfo; find -L /sys/class/thermal -maxdepth 2 -name temp -path '*thermal_zone*' | xargs cat | sort -n | tail -n 1 | sed 's/^/AIB temp_milli_c /'; fi; df -Pk "$HOME" | awk 'NR==2 {print "AIB disk_kb", $2, $4}'; PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | awk '/^  "state": |^    "(owner|what|acquired_at)": / {sub(/^ +"/, ""); sub(/,$/, ""); k = $0; sub(/".*/, "", k); v = $0; sub(/^[^"]*": /, "", v); print "AIB lease_" k, v} /^  "queue": \[\],?$/ {print "AIB lease_queue 0"} /^  "queue": \[$/ {q = 1; c = 0; next} q && /^    \{/ {c++} q && /^  \]/ {print "AIB lease_queue", c; q = 0}'; } </dev/null 2>/dev/null; echo @@end;; *) exit 0;; esac; done"#;
+pub const REMOTE_LOOP: &str = r#"while read -r w; do case "$w" in p) { W="$HOME/wt.noindex"; L=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | tr -d '\n' | head -c 16384); echo "AIBP lease $L"; find "$W" -mindepth 1 -maxdepth 1 -type d -name 'tgt-*' | while IFS= read -r d; do r=$(find "$d" -mmin -1440 -print | head -n 1 | wc -l | tr -d ' '); if pgrep -f "$d" >/dev/null; then u=1; else u=0; fi; k=$(du -sk "$d" | cut -f1); echo "AIBP tgt ${d##*/} ${k:-x} $r $u"; find "$d" -maxdepth 1 -type f -name 'IN-USE-BY-*.txt' | while IFS= read -r f; do echo "AIBP inuse ${d##*/} $(head -c 300 "$f" | tr -c 'A-Za-z0-9._:=@-' ' ')"; done; done; find "$W" -mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 | while IFS= read -r b; do k=$(du -sk "$b" | cut -f1); echo "AIBP bundle ${b##*/} ${k:-x}"; done; } </dev/null 2>/dev/null; echo @@end;; s) { o=$(uname -s); echo "AIB os $o"; if [ "$o" = Darwin ]; then echo "AIB ncpu $(sysctl -n hw.ncpu)"; echo "AIB cpu_ps $(ps -A -o %cpu= | awk '{s+=$1} END {print s+0}')"; echo "AIB memsize $(sysctl -n hw.memsize)"; vm_stat | awk '/page size of/ {print "AIB pagesize", $8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); print "AIB vm_free", $NF}'; pmset -g therm | awk -F= '/CPU_Speed_Limit/ {gsub(/ /, "", $2); print "AIB speed_limit", $2} /^Note: No (thermal warning level|performance warning level|CPU power status) has been recorded/ {n++; next} /[Ww]arning [Ll]evel/ {print "AIB therm_warn"; next} /^CPU_[A-Za-z_]+ *=/ || /^[ \t]*$/ {next} {o++} END {print "AIB therm_notes", n+0; print "AIB therm_other", o+0}'; sysctl -n vm.swapusage | awk '{print "AIB swap_mac", $3, $6}'; b=$(sysctl -n kern.boottime | sed -n 's/^{ sec = \([0-9]*\),.*/\1/p'); [ -n "$b" ] && echo "AIB up_s $(( $(date +%s) - b ))"; else head -n 1 /proc/stat | sed 's/^cpu */AIB cpu_ticks /'; awk '/^MemTotal:/ {print "AIB mem_total_kb", $2} /^MemAvailable:/ {print "AIB mem_avail_kb", $2} /^SwapTotal:/ {print "AIB swap_total_kb", $2} /^SwapFree:/ {print "AIB swap_free_kb", $2}' /proc/meminfo; awk '{print "AIB up_s", int($1)}' /proc/uptime; find -L /sys/class/thermal -maxdepth 2 -name temp -path '*thermal_zone*' | xargs cat | sort -n | tail -n 1 | sed 's/^/AIB temp_milli_c /'; fi; df -Pk "$HOME" | awk 'NR==2 {print "AIB disk_kb", $2, $4}'; PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | awk '/^  "state": |^    "(owner|what|acquired_at)": / {sub(/^ +"/, ""); sub(/,$/, ""); k = $0; sub(/".*/, "", k); v = $0; sub(/^[^"]*": /, "", v); print "AIB lease_" k, v} /^  "queue": \[\],?$/ {print "AIB lease_queue 0"} /^  "queue": \[$/ {q = 1; c = 0; next} q && /^    \{/ {c++} q && /^  \]/ {print "AIB lease_queue", c; q = 0}'; } </dev/null 2>/dev/null; echo @@end;; *) exit 0;; esac; done"#;
 
 /// A lease's `what` shown at most, in characters (the panel reads the whole lease).
 pub const LEASE_WHAT_MAX: usize = 60;
@@ -172,7 +172,7 @@ fn pct(part: f64, whole: f64) -> Option<f64> {
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-/// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `swap`, `lease`, `low`:
+/// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `swap`, `lease`, `up_s`, `low`:
 /// free space under the owner's `low_free_gb`, [`crate::host_limits`]) and the CPU ticks to keep
 /// for the next round. A value not read is left out, never 0.
 pub fn read_round(
@@ -236,6 +236,12 @@ pub fn read_round(
             "speed_limit" => speed = num(v),
             "therm_notes" => notes = v.trim().parse::<u64>().ok(),
             "therm_other" => other = v.trim().parse::<u64>().ok(),
+            // 9ad07 12-17: how long the machine has been up, every OS (the large layer shows it)
+            "up_s" => {
+                if let Ok(n) = v.trim().parse::<u64>() {
+                    f.insert("up_s".into(), json!(n));
+                }
+            }
             "therm_warn" => warned = true,
             "swap_mac" => {
                 let n: Vec<f64> = v.split_whitespace().filter_map(swap_size).collect();
@@ -1161,6 +1167,15 @@ mod tests {
         )
         .0;
         assert_eq!(free["lease"], json!({"state": "free", "queue": 0}));
+        let up = |l: &str| read_round(&lines(l), None, 25).0.get("up_s").cloned();
+        assert_eq!(
+            up("AIB up_s 4103108"),
+            Some(json!(4103108)),
+            "reason: up_not_said"
+        );
+        for bad in ["AIB up_s -5", "AIB up_s 1.5", "AIB up_s x", "AIB up_s "] {
+            assert_eq!(up(bad), None, "reason: up_guessed {bad}");
+        }
         let none = read_round(&lines("AIB lease_owner \"9ad07\""), None, 25).0;
         assert!(none.get("lease").is_none(), "reason: lease_without_state");
     }
