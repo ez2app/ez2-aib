@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# QR0–QR7 (001c4 12-17; r41 M1, aeb5c VERIFY-r41-f05017fdda: every queued seat on a second
+# QR0–QR8 (001c4 12-17; r41 M1, aeb5c VERIFY-r41-f05017fdda: every queued seat on a second
 # account ended policy_refused / env_not_allowed at its dequeue, safe and work): the account
 # folder the relay gave a seat after the gate is aibd's, so the dequeue does not judge it again;
 # only that name with the book's folder for that seat, never the name alone, never a session
@@ -11,13 +11,15 @@ rq() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aibd --locked --lib "sessions::tests::$3"; }
 ra() { python3 -I scripts/knife.py crates/aibd/src/account_relay.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aibd --locked --lib "account_relay::tests::$3"; }
-# QR0 control: a comment changes, both tests stay green
+# QR0 control: a comment changes, all three tests stay green
 cargo run -q --locked -p aib-xtask -- knife-control --name QR0 \
   --mark crates/aibd/src/sessions.rs '/// The env a queued session'"'"'s dequeue judges at the gate again ([`Sessions`] `regate`): all of' \
   --run 'test sessions::tests::a_queued_seat_s_relay_folder_is_aibds_and_a_request_s_env_is_judged=1' --tail a_queued_seat_s_relay \
   -- cargo test -p aibd --locked --lib sessions::tests::a_queued_seat_s_relay_folder_is_aibds_and_a_request_s_env_is_judged \
   --then --run 'test account_relay::tests::a_seat_s_relay_env_is_its_book_account_s_folder_only=1' --tail a_seat_s_relay_env \
-  -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_relay_env_is_its_book_account_s_folder_only
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_seat_s_relay_env_is_its_book_account_s_folder_only \
+  --then --run 'test account_relay::tests::a_queued_seat_whose_account_moved_is_judged_again=1' --tail a_queued_seat_whose \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_queued_seat_whose_account_moved_is_judged_again
 # QR1 the relay's folder judged again at the dequeue (red: relay_folder_judged_again; the M1 itself)
 rq '        .filter(|(k, v)| !seat.is_some_and(|s| relay(s, k, v)))' \
    '        .filter(|(k, v)| !seat.is_some_and(|s| relay(s, k, v) && k.is_empty())) // knife' \
@@ -46,4 +48,8 @@ ra '    if id == first_id(f.name) || book.account(id).is_none() {' \
 ra '    let Some(id) = book.seats.get(seat_id).map(String::as_str) else {' \
    '    let Some(id) = book.seats.get(seat_id).or_else(|| book.seats.get("s1")).map(String::as_str) else { // knife' \
   a_seat_s_relay_env_is_its_book_account_s_folder_only
+# QR8 (9ad07 12-17) a queued seat moved to another account passes with its old folder: any account's folder of the book counts (red: queued_old_account_passed)
+ra '    crate::allowlist::env_name_eq(f.env, name) && dir.to_string_lossy() == value' \
+   '    crate::allowlist::env_name_eq(f.env, name) && (dir.to_string_lossy() == value || book.accounts.iter().any(|a| folder_of(home, &a.id).is_some_and(|d| d.to_string_lossy() == value))) // knife' \
+  a_queued_seat_whose_account_moved_is_judged_again
 echo "knives-queued-relay-env: 全咬"

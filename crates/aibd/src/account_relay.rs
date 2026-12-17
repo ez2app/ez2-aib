@@ -6167,6 +6167,37 @@ mod tests {
         );
     }
 
+    /// 9ad07 12-17 (r41 M1 follow-up): a queued seat keeps the env it was queued with, the book
+    /// is read again at its dequeue. Its account moved meanwhile (a relay, a disabled account):
+    /// the old folder is no longer the book's for that seat, so it is judged by the gate as any
+    /// request's env (refused, the seat starts on neither account); the new folder is the one
+    /// that would pass.
+    #[test]
+    fn a_queued_seat_whose_account_moved_is_judged_again() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        let mut b = Book::default();
+        b.accounts.push(acct("claude:a", "A"));
+        b.accounts.push(acct("claude:b", "B"));
+        b.seats.insert("s1".into(), "claude:a".into());
+        let a = folder_of(home, "claude:a").unwrap();
+        let a = a.to_string_lossy();
+        let nb = folder_of(home, "claude:b").unwrap();
+        let nb = nb.to_string_lossy();
+        assert!(seat_env_is(home, &b, "s1", "CLAUDE_CONFIG_DIR", &a));
+        assert!(!seat_env_is(home, &b, "s1", "CLAUDE_CONFIG_DIR", &nb));
+        // the relay moves s1 while it waits in the queue
+        b.seats.insert("s1".into(), "claude:b".into());
+        assert!(
+            !seat_env_is(home, &b, "s1", "CLAUDE_CONFIG_DIR", &a),
+            "reason: queued_old_account_passed"
+        );
+        assert!(
+            seat_env_is(home, &b, "s1", "CLAUDE_CONFIG_DIR", &nb),
+            "reason: moved_account_not_read_again"
+        );
+    }
+
     /// 9ad07 pv22b C: what a seat says is its program's account, not the book's next one.
     #[test]
     fn a_seat_s_limit_goes_on_the_account_its_program_runs() {
