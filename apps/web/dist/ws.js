@@ -8175,22 +8175,25 @@
   }
   // §2 截完跳的選單(9ad07 DESIGN-shot-editor;Andy 19:0x「截圖放入對話、截圖進入設計」):預設已放進對話(縮圖在下面),旁邊浮出 ✏️ 標註後送 / ⧉ 複製 / 拿掉 / ✕;
   //   「🎨 進入設計」等 aibd 給存檔的路(18992),沒有之前不放這一顆(不放按了沒反應的鈕)
+  // 選單記的是那張附件本身(9ad07 讀碼 3:記序號的話，前面那張被拿掉時會指到別張);用的時候再找，找不到就收起
+  const shotAtt = () => (CT.shotPick && CT.att.includes(CT.shotPick) ? CT.shotPick : null);
+  const shotOff = () => { CT.shotPick = null; CT.shotDesign = false; }; // 選單和「存成設計稿?」一起清(9ad07 讀碼 2)
   function shotPickHtml() {
-    const k = CT.shotPick; if (k == null || !CT.att[k]) return '';
+    const a = shotAtt(); if (!a) return '';
     // 進入設計前先講清楚(afb95 L1,R32):存進設計夾後每一席 AI 都讀得到;要遮的先用 ✏️ 標註蓋好再存
     if (CT.shotDesign) return `<div class="shotpick" role="group" aria-label="存成設計稿"><span>🎨 存成設計稿?</span><small>存進設計夾後，所有 AI 都讀得到;要遮的先按「✏️ 標註後送」蓋好再存</small><button type="button" class="k g" data-shotm="designok">確定存</button><button type="button" class="k" data-shotm="designno">取消</button></div>`;
     const design = ctHas('design_put') ? '<button type="button" class="k" data-shotm="design">🎨 進入設計</button>' : '';
     return `<div class="shotpick" role="group" aria-label="這張截圖要做什麼"><span>📸 已放入對話</span><button type="button" class="k" data-shotm="ann">✏️ 標註後送</button>${design}<button type="button" class="k" data-shotm="copy">⧉ 複製圖</button><button type="button" class="k" data-shotm="drop">拿掉</button><button type="button" class="ghx" data-shotm="x" aria-label="關">×</button></div>`;
   }
   async function shotPickDo(m) {
-    const k = CT.shotPick, a = k != null ? CT.att[k] : null;
+    const a = shotAtt(), k = a ? CT.att.indexOf(a) : -1;
     if (m === 'design' && a && ctHas('design_put')) { CT.shotDesign = true; return render(); }
     if (m === 'designno') { CT.shotDesign = false; return render(); }
-    CT.shotPick = null; CT.shotDesign = false;
+    shotOff();
     if (!a) return render();
     // 18992 design_put {media_id}:aibd 從這張上傳(media_put)複製進 pending/design/,檔名 aibd 給;回 {path, shared:true}
     if (m === 'designok') { try { const r = await act('design_put', { media_id: String(a.id) }); CT.note = '已存成設計稿' + (r && r.path ? ':' + r.path : '') + (r && r.shared ? '(所有 AI 都讀得到)' : ''); } catch (e) { CT.note = '沒存成設計稿:' + ((e && (e.code || e.reason)) || '沒有回應'); } return render(); }
-    if (m === 'ann') { const im = new Image(); im.onload = () => annBuild(im, true, k); im.src = a.full || a.thumb; return render(); }
+    if (m === 'ann') { const im = new Image(); im.onload = () => { annBuild(im, true, k); ANN.pickBack = true; }; im.src = a.full || a.thumb; return render(); } // 標註完回到選單(9ad07 讀碼 1:蓋好的那張要存得進設計)
     if (m === 'drop') { CT.att.splice(k, 1); return render(); }
     if (m === 'copy') {
       try { if (!navigator.clipboard || typeof ClipboardItem === 'undefined') throw new Error('no clipboard'); const b64 = String(a.full || '').split(',')[1] || ''; await navigator.clipboard.write([new ClipboardItem({ 'image/png': b64Blob(b64, 'image/png') })]); CT.note = '已複製這張截圖(還在對話的附件裡)'; }
@@ -8241,7 +8244,7 @@
       const full = 'data:image/png;base64,' + r.data_base64, thumb = await ctAttThumb(full);
       CT.permNeed = false; // 截得到 = 權限已經開了,滑過選單不再出 ⚠
       if (CT.att.length + (CT.txt || []).length >= 4) { CT.note = '附件一次最多 4 個:這張沒放進去,先送出或拿掉一個'; return render(); }
-      CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att.length - 1; render(); // §2 截完跳選單(預設 = 已放入對話)
+      CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att[CT.att.length - 1]; CT.shotDesign = false; render(); // §2 截完跳選單(預設 = 已放入對話)
     } catch (e) {
       const code = e && (e.code || e.reason);
       // 5b560 12-09(主人:按一下就自動跳出 Mac 設定):aibd 有 screen_permission_open ⇒ 一顆「打開螢幕錄製設定」,人按了才叫
@@ -8408,7 +8411,7 @@
     d.innerHTML = `<div class="annh"><b>📸 ${fromShot ? '截圖' : '圖片'}</b><span class="annst" data-annst>拖框選範圍 · 或按「整張」· Esc 取消</span><span class="annw">${fromShot && ctHas('screen_capture') ? 'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)' : ''}</span><button type="button" class="ghx" data-annx="1" aria-label="關">×</button></div><div class="annc"><canvas class="annv" data-annv></canvas><input class="anntx" data-anntx hidden maxlength="200" placeholder="打字,Enter 放上"></div><div class="annfoot"><input class="apq annnote" data-annnote placeholder="附一句話（按「送進對話」時一起帶進輸入框）" maxlength="500"><div class="annfmts"><select class="fvsel" data-annfmt aria-label="存檔格式"><option value="webp">WebP 小檔</option><option value="png">PNG 無損</option><option value="jpg">JPG 相容</option></select><select class="fvsel" data-annq aria-label="畫質"><option value="high">高畫質 92%</option><option value="normal">標準 82%</option><option value="min">高壓縮 70%</option></select></div></div><div class="annt"><button type="button" class="k" data-annall="1">整張</button>${ANN_TOOLS.map(([k, w]) => `<button type="button" class="k" data-anntool="${k}" title="${esc(Object.keys(ANN_KEYS).find((x) => ANN_KEYS[x] === k) || '').toUpperCase()}" disabled>${w}</button>`).join('')}${ANN_COLORS.map((c, i) => `<button type="button" class="annsw ${i ? '' : 'on'}" data-anncol="${c}" data-bg="${c}" aria-label="顏色 ${c}"></button>`).join('')}<button type="button" class="k" data-annpick="1" disabled>🎨 從圖上取色</button><button type="button" class="k" data-annundo="1" disabled>${annKeyName('⌘Z')}</button><button type="button" class="k" data-annredo="1" disabled>${annKeyName('⇧⌘Z')}</button><span class="annouts"><button type="button" class="k annout" data-annclip="1" disabled>複製到剪貼簿</button><button type="button" class="k annout" data-annwebp="1" disabled>存檔</button><button type="button" class="go annok" data-annok="1" disabled>送進對話</button></span></div><div class="cthf">送出前請自己看一下:密碼、權杖、Email 的地方用「▦ 馬賽克」蓋掉</div>`;
     document.body.appendChild(d); ANN.el = d; ctPaint(d);
     { const T = d.querySelector('.annt'), C = d.querySelector('.annc'), F = d.querySelector('.annfoot'); if (T && C) { T.classList.add('annfloat'); C.append(T); annBarDrag(T, C); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b); } } // §3 工具列浮在圖的中下方;複製 / 存檔收到下面那列
-    Object.assign(ANN, { img, crop: null, drag: null, sel: null, grab: null, ops: [], redo: [], tool: 'rect', col: ANN_COLORS[0], picking: false, work: null, slot: slot != null ? slot : null });
+    Object.assign(ANN, { img, crop: null, drag: null, sel: null, grab: null, pickBack: false, ops: [], redo: [], tool: 'rect', col: ANN_COLORS[0], picking: false, work: null, slot: slot != null ? slot : null });
     const cv = d.querySelector('[data-annv]');
     ANN.cv = cv; annFit(); annDraw();
     annCrop({ x: 0, y: 0, w: img.naturalWidth || img.width, h: img.naturalHeight || img.height }); // 一進來整張就選好、工具直接能用(§3);要裁切用 ✂ 工具
@@ -8598,6 +8601,7 @@
         const t = document.createElement('canvas'), k = Math.min(1, 96 / Math.max(c.width, c.height)); t.width = Math.max(1, Math.round(c.width * k)); t.height = Math.max(1, Math.round(c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
         const item = { id: String(r.media_id), thumb: t.toDataURL('image/png'), full: c.toDataURL('image/png') };
         if (ANN.slot != null && CT.att[ANN.slot]) CT.att[ANN.slot] = item; else CT.att.push(item);
+        if (ANN.pickBack) { CT.shotPick = item; CT.shotDesign = false; } // 從截完的選單進來 ⇒ 回到選單，指的是蓋好的這張(新的 media_id)
         annClose(); CT.note = ''; render(); applyNote(); const i2 = document.getElementById('inp'); if (i2) i2.focus(); return;
       } catch (e) { btn.disabled = false; btn.textContent = '送進對話'; annSay(attErr(e, true), true); return; }
     }
@@ -15937,7 +15941,7 @@
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
     const sent = CT.att.slice(), sentT = CT.txt.slice(), sentF = (CT.fil || []).slice(), media = sent.map((a) => a.id).concat(tids, sentF.map((f) => ({ file: f.id, name: f.name }))); // 超過 4 個上面已整封擋下,這裡不截(aeb5c M1)
     try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length || sentF.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; throw e; }
-    if (media.length) { CT.shotPick = null; CT.att = CT.att.filter((a) => !sent.includes(a)); CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1; if (CT.fil) CT.fil = CT.fil.filter((x) => !sentF.includes(x)); CT.note = ''; } // 送成功才清:只清這次送出的(送出途中再貼的留著,afb95 #964 L1)
+    if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att = CT.att.filter((a) => !sent.includes(a)); CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1; if (CT.fil) CT.fil = CT.fil.filter((x) => !sentF.includes(x)); CT.note = ''; } // 送成功才清:只清這次送出的(送出途中再貼的留著,afb95 #964 L1)
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
     return r.__status === 202 ? '它正在忙,這句排在後面;這一回合結束就收到' : '已送出';
   }
@@ -16683,7 +16687,7 @@
     { const sm = x.closest('[data-shotm]'); if (sm) return shotPickDo(sm.dataset.shotm); }
     const ate = x.closest('[data-attedit]'); if (ate) { const k = Number(ate.dataset.attedit), a = CT.att[k]; if (a) { const im = new Image(); im.onload = () => annBuild(im, false, k); im.src = a.full || a.thumb; } return; }
     const atb = x.closest('[data-attbig]'); if (atb) return attBig(Number(atb.dataset.attbig));
-    const atx = x.closest('[data-attx]'); if (atx) { CT.att.splice(Number(atx.dataset.attx), 1); CT.shotPick = null; return render(); }
+    const atx = x.closest('[data-attx]'); if (atx) { CT.att.splice(Number(atx.dataset.attx), 1); if (!shotAtt()) { CT.shotPick = null; CT.shotDesign = false; } return render(); }
     const flx = x.closest('[data-filx]'); if (flx) { fileX(Number(flx.dataset.filx)); CT.note = ''; return; }
     const txx = x.closest('[data-txtx]'); if (txx) { CT.txt.splice(Number(txx.dataset.txtx), 1); CT.txtOpen = -1; CT.note = ''; return render(); }
     const txo = x.closest('[data-txtopen]'); if (txo) { const k = Number(txo.dataset.txtopen); CT.txtOpen = CT.txtOpen === k ? -1 : k; return render(); }

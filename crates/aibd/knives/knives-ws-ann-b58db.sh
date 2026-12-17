@@ -41,14 +41,14 @@ k ws.js "x.imageSmoothingEnabled = false; x.drawImage(sc, 0, 0, sw, sh, r.x, r.y
 k ws.js "if (e.key === 'Enter' && ANN.crop && !imeBusy(e) && (!onBtn || toolBtn)) {" "if (e.key === 'Enter' && ANN.crop && !imeBusy(e)) {"
 # AN16 焦點在工具鈕上按 Enter 不送(反方向;r45_ann_keys)
 k ws.js "toolBtn = onBtn && onBtn.matches('[data-anntool],[data-anncol]');" "toolBtn = false;"
-# AN17 截完不跳選單(r45_shot_pick_hooked)
-k ws.js "CT.note = ''; CT.shotPick = CT.att.length - 1; render(); // §2" "CT.note = ''; render(); // §2"
+# AN17 截完不跳選單(先紅 r45_shot_design_cleared,r45_shot_pick_hooked 也守)
+k ws.js "CT.note = ''; CT.shotPick = CT.att[CT.att.length - 1]; CT.shotDesign = false; render(); // §2" "CT.note = ''; render(); // §2"
 # AN18 沒有存檔的路也放「進入設計」(按了沒反應;先紅 branch_only_act_not_gated,r45_shot_pick 也守)
 k ws.js "const design = ctHas('design_put') ?" "const design = true ?"
 # AN19 拿掉沒拿掉那一張(r45_shot_pick)
 k ws.js "if (m === 'drop') { CT.att.splice(k, 1); return render(); }" "if (m === 'drop') { return render(); }"
-# AN20 標註後送沒開那一張的標註窗(r45_shot_pick)
-k ws.js "im.onload = () => annBuild(im, true, k); im.src = a.full || a.thumb; return render(); }" "return render(); }"
+# AN20 標註後送沒開那一張的標註窗(先紅 r45_shot_back_after_ann,r45_shot_pick 也守)
+k ws.js "im.onload = () => { annBuild(im, true, k); ANN.pickBack = true; }; im.src = a.full || a.thumb; return render(); }" "return render(); }"
 # AN21 選取工具點了不會選中(r45_ann_edit)
 k ws.js "const i = annHit(p); ANN.sel = i >= 0 ? i : null;" "const i = -1; ANN.sel = null;"
 # AN22 拖右下角不改大小、當成搬(r45_ann_edit)
@@ -63,6 +63,16 @@ k ws.js "if (e.target.closest('button,input,select')) return; const b = T.getBou
 k ws.js "if (m === 'design' && a && ctHas('design_put')) { CT.shotDesign = true; return render(); }" "if (m === 'design' && a && ctHas('design_put')) m = 'designok';"
 # AN27 送 design_put 帶的不是上傳的 media_id(r45_shot_design)
 k ws.js "act('design_put', { media_id: String(a.id) })" "act('design_put', { media_id: String(a.full) })"
+# AN28 標註完沒回到選單(蓋好的那張存不進設計;9ad07 讀碼 1;r45_shot_back_after_ann)
+k ws.js "        if (ANN.pickBack) { CT.shotPick = item; CT.shotDesign = false; }" "        if (false) { CT.shotPick = item; CT.shotDesign = false; }"
+# AN29 縮圖上的 ✎ 標註完也跳選單(反方向;r45_shot_back_only_from_pick)
+k ws.js "        if (ANN.pickBack) { CT.shotPick = item;" "        if (true) { CT.shotPick = item;"
+# AN30 選單又用序號認圖(前面那張拿掉就指錯;9ad07 讀碼 3;先紅 r45_shot_design,r45_shot_ref_not_index 也守)
+k ws.js "const shotAtt = () => (CT.shotPick && CT.att.includes(CT.shotPick) ? CT.shotPick : null);" "const shotAtt = () => (CT.shotPick ? CT.att[1] || null : null);"
+# AN31 送出時沒清「存成設計稿?」(下一張直接跳到確定存;9ad07 讀碼 2;r45_shot_design_cleared)
+k ws.js "if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att =" "if (media.length) { CT.shotPick = null; CT.att ="
+# AN32 拿掉附件時沒清(r45_shot_design_cleared)
+k ws.js "if (!shotAtt()) { CT.shotPick = null; CT.shotDesign = false; } return render(); }" "CT.shotPick = null; return render(); }"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

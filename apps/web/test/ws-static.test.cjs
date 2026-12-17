@@ -17786,27 +17786,42 @@ lateChecks.push((async () => {
 // r45 截完跳的選單(b58db 12-17;DESIGN-shot-editor §2):預設已放入對話;標註後送 / 複製圖 / 拿掉 / 收起;沒有存檔的路就不放「進入設計」
 lateChecks.push((async () => {
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
-  const src = cut('  function shotPickHtml() {', '  // ---- 圖:截圖 / 貼上 / 拖入 / 選檔 ⇒ 標註窗 ----');
-  const mk = (acts) => { const st = { ann: null, renders: 0 }, CT = { att: [{ id: 'm1', thumb: 't', full: 'data:image/png;base64,QUJD' }, { id: 'm2', thumb: 't2', full: 'f2' }], shotPick: 1 };
-    const F = new Function('CT', 'ctHas', 'render', 'annBuild', 'Image', 'b64Blob', 'navigator', 'ClipboardItem', src + '\nreturn { shotPickHtml, shotPickDo };')(CT, (t) => acts.includes(t), () => { st.renders++; }, (im, shot, k) => { st.ann = [shot, k]; },
+  const src = cut('  // 選單記的是那張附件本身', '  // ---- 圖:截圖 / 貼上 / 拖入 / 選檔 ⇒ 標註窗 ----');
+  const mk = (acts) => { const st = { ann: null, renders: 0 }, CT = { att: [{ id: 'm1', thumb: 't', full: 'data:image/png;base64,QUJD' }, { id: 'm2', thumb: 't2', full: 'f2' }] }; CT.shotPick = CT.att[1]; const ANN = {};
+    const F = new Function('CT', 'ANN', 'ctHas', 'render', 'annBuild', 'Image', 'b64Blob', 'navigator', 'ClipboardItem', src + '\nreturn { shotPickHtml, shotPickDo };')(CT, ANN, (t) => acts.includes(t), () => { st.renders++; }, (im, shot, k) => { st.ann = [shot, k]; },
       function () { const im = {}; Object.defineProperty(im, 'src', { set(v) { im._s = v; if (im.onload) im.onload(); } }); return im; }, () => ({}), { clipboard: { write: async () => {} } }, function (o) { this.o = o; });
-    return { F, CT, st }; };
+    return { F, CT, st, ANN }; };
   const a = mk([]), h0 = a.F.shotPickHtml(), b = mk(['design_put']), h1 = b.F.shotPickHtml();
   await a.F.shotPickDo('ann'); const ann = a.st.ann;
   const c = mk([]); await c.F.shotPickDo('drop'); const d = mk([]); await d.F.shotPickDo('x'); const e = mk([]); await e.F.shotPickDo('copy');
   const none = mk([]); none.CT.shotPick = null;
   // 進入設計：先問(講所有 AI 都讀得到),確定才送 design_put {media_id};取消不送;沒有 design_put 按了也不進確認(兩個方向)
   const sent = []; const dz = mk(['design_put']); dz.F.__act = null;
-  const dz2 = (() => { const st = { renders: 0 }, CT = { att: [{ id: 'm1', thumb: 't', full: 'f' }], shotPick: 0 };
-    const F = new Function('CT', 'ctHas', 'render', 'annBuild', 'Image', 'b64Blob', 'navigator', 'ClipboardItem', 'act', src + '\nreturn { shotPickHtml, shotPickDo };')(CT, (t) => t === 'design_put', () => {}, () => {}, function () {}, () => ({}), {}, function () {}, async (t, b) => { sent.push([t, b]); return { path: '~/.ez2-aib/pending/design/design-x.png', shared: true }; });
+  const dz2 = (() => { const st = { renders: 0 }, CT = { att: [{ id: 'm1', thumb: 't', full: 'f' }] }; CT.shotPick = CT.att[0];
+    const F = new Function('CT', 'ANN', 'ctHas', 'render', 'annBuild', 'Image', 'b64Blob', 'navigator', 'ClipboardItem', 'act', src + '\nreturn { shotPickHtml, shotPickDo };')(CT, {}, (t) => t === 'design_put', () => {}, () => {}, function () {}, () => ({}), {}, function () {}, async (t, b) => { sent.push([t, b]); return { path: '~/.ez2-aib/pending/design/design-x.png', shared: true }; });
     return { F, CT }; })();
   await dz2.F.shotPickDo('design'); const ask = dz2.F.shotPickHtml(), sent0 = sent.length; await dz2.F.shotPickDo('designno'); const back = dz2.F.shotPickHtml(); await dz2.F.shotPickDo('design'); await dz2.F.shotPickDo('designok');
   ok(ask.includes('所有 AI 都讀得到') && sent0 === 0 && back.includes('data-shotm="design"') && JSON.stringify(sent) === JSON.stringify([['design_put', { media_id: 'm1' }]]) && dz2.CT.note === '已存成設計稿:~/.ez2-aib/pending/design/design-x.png(所有 AI 都讀得到)' && dz2.CT.shotPick === null,
     'reason: r45_shot_design ' + JSON.stringify([ask.slice(0, 120), sent, dz2.CT.note]));
+  // 9ad07 讀碼 1:從選單進標註 ⇒ 標註完回到選單、指的是蓋好的那張(新的 media_id),進入設計送的是新的
+  { const b2 = mk(['design_put']); await b2.F.shotPickDo('ann'); const flag = b2.ANN.pickBack, hidden = b2.F.shotPickHtml();
+    const back = cut('        if (ANN.slot != null && CT.att[ANN.slot]) CT.att[ANN.slot] = item; else CT.att.push(item);', '\n        annClose();');
+    const item = { id: 'm9', thumb: 'n', full: 'n' }; new Function('ANN', 'CT', 'item', back)(Object.assign(b2.ANN, { slot: 1 }), b2.CT, item);
+    const sent2 = []; const again = b2.F.shotPickHtml();
+    ok(flag === true && hidden === '' && b2.CT.att[1] === item && b2.CT.shotPick === item && again.includes('data-shotm="design"'), 'reason: r45_shot_back_after_ann ' + JSON.stringify([flag, hidden, b2.CT.att, again.slice(0, 80)])); }
+  // 反方向：不是從選單進的標註(縮圖上的 ✎)不回選單
+  { const CT2 = { att: [{ id: 'a' }] }, ANN2 = { slot: 0, pickBack: false }, item = { id: 'b' }; new Function('ANN', 'CT', 'item', cut('        if (ANN.slot != null && CT.att[ANN.slot]) CT.att[ANN.slot] = item; else CT.att.push(item);', '\n        annClose();'))(ANN2, CT2, item);
+    ok(CT2.shotPick === undefined, 'reason: r45_shot_back_only_from_pick'); }
+  // 9ad07 讀碼 3:記的是那張本身;前面那張被拿掉,選單照樣指對的那張,拿掉也拿對的
+  { const r3 = mk([]); r3.CT.att.splice(0, 1); const h3 = r3.F.shotPickHtml(); await r3.F.shotPickDo('drop');
+    const r4 = mk([]); r4.CT.att.splice(1, 1); const h4 = r4.F.shotPickHtml();
+    ok(h3.includes('📸 已放入對話') && r3.CT.att.length === 0 && h4 === '', 'reason: r45_shot_ref_not_index ' + JSON.stringify([h3.slice(0, 40), r3.CT.att, h4])); }
+  // 9ad07 讀碼 2:清選單的地方都一起清「存成設計稿?」
+  ok(W.includes("if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att =") && W.includes("if (!shotAtt()) { CT.shotPick = null; CT.shotDesign = false; } return render(); }") && W.includes("CT.shotPick = CT.att[CT.att.length - 1]; CT.shotDesign = false; render();"), 'reason: r45_shot_design_cleared');
   ok(h0.includes('📸 已放入對話') && h0.includes('data-shotm="ann"') && h0.includes('data-shotm="copy"') && !h0.includes('data-shotm="design"') && h1.includes('data-shotm="design"')
     && JSON.stringify(ann) === '[true,1]' && a.CT.shotPick === null && c.CT.att.length === 1 && c.CT.att[0].id === 'm1' && d.CT.att.length === 2 && d.CT.shotPick === null && e.CT.note === '已複製這張截圖(還在對話的附件裡)' && none.F.shotPickHtml() === '',
     'reason: r45_shot_pick ' + JSON.stringify([h0, ann, c.CT.att, e.CT.note]));
-  ok(W.includes("CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att.length - 1; render();") && W.includes("if (media.length) { CT.shotPick = null; CT.att = CT.att.filter(") && W.includes("{ const sm = x.closest('[data-shotm]'); if (sm) return shotPickDo(sm.dataset.shotm); }"), 'reason: r45_shot_pick_hooked');
+  ok(W.includes("CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att[CT.att.length - 1]; CT.shotDesign = false; render();") && W.includes("if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att = CT.att.filter(") && W.includes("{ const sm = x.closest('[data-shotm]'); if (sm) return shotPickDo(sm.dataset.shotm); }"), 'reason: r45_shot_pick_hooked');
 })());
 // r45 截圖標註:畫好的形狀可以改(↖ 選取 / V)、工具列可拖(b58db 12-17;DESIGN-shot-editor §3)
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
