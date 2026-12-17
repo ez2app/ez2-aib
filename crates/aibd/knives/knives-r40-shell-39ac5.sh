@@ -1159,6 +1159,18 @@ k widgets/aib-host/aib-host.js 'if (!(F.who && M.who) && M.up != null) T(13, 107
 k widgets/aib-host/aib-host.js 's >= 86400 ?' 's >= 3600 ?'
 # RS587 直立最大那一層不寫開機多久(r45_host_up_s_large_only)
 k widgets/aib-host/aib-host.js ': M.up != null ? [upTxt(M.up)' ': false ? [upTxt(M.up)'
+# RS588 Windows 沒讀當成連得到,畫出數字(r45_host_win_not_read_screen)
+k widgets/aib-host/aib-host.js $'h.state === \'not_read\' ? \'nr\' : h.state' 'h.state'
+# RS589 讀取程式被換過沒用警告色(r45_host_win_not_read_screen)
+k widgets/aib-host/aib-host.js $'M.code === \'win_hash_differs\' ? \'hot\'' $'M.code === \'win_hash_differs\' ? \'d\''
+# RS590 不認得的碼沒寫「讀不到」(r45_host_win_not_read_tip)
+k widgets/aib-host/aib-host.js $': w4(\'na\'); } const w = h && h.why;' $': \'\'; } const w = h && h.why;'
+# RS591 滑過沒寫為什麼不讀(r45_host_win_not_read_tip)
+k widgets/aib-host/aib-host.js '+ (winCode(h) ? `<div' '+ (false ? `<div'
+# RS592 不認得的碼螢幕上寫成「還不讀」(r45_host_win_not_read_screen)
+k widgets/aib-host/aib-host.js '&& !M.code ?' '&& false ?'
+# RS593 現在在做那一行前面多一段「沒有讀這台:」(r45_host_win_not_read_tip)
+k widgets/aib-host/aib-host.js ') return w; if (DIM[st])' ') void w; if (DIM[st])'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

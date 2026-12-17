@@ -33,9 +33,9 @@
   }
   // 狀態:off 連不上 / wait 還沒有第一筆讀數 / uns 這一版不讀(Windows)/ lowd 空間低於門檻 / busy 有人拿租約在做事或 CPU ≥ 60 / ok
   const lowOf = (h) => h.low === true || !!(h.low && typeof h.low === 'object' && h.low.below);
-  const stOf = (h) => (!h || h.state === 'offline' ? 'off' : h.state === 'waiting' ? 'wait' : h.state === 'unsupported' ? 'uns' : lowOf(h) ? 'lowd' : (h.lease && h.lease.owner) || (num(h.cpu && h.cpu.used_pct) || 0) >= 60 ? 'busy' : 'ok');
-  const DIM = { off: 1, wait: 1, uns: 1 }; // 沒有讀數的三種:暗灰、慢轉、不閃
-  const ST_TXT = { ok: '連得到 · 閒著', busy: '連得到 · 在做事', lowd: '空間偏少', off: '連不上', wait: '等第一筆讀數', uns: '這一版還不讀' };
+  const stOf = (h) => (!h || h.state === 'offline' ? 'off' : h.state === 'waiting' ? 'wait' : h.state === 'not_read' ? 'nr' : h.state === 'unsupported' ? 'uns' : lowOf(h) ? 'lowd' : (h.lease && h.lease.owner) || (num(h.cpu && h.cpu.used_pct) || 0) >= 60 ? 'busy' : 'ok');
+  const DIM = { off: 1, wait: 1, uns: 1, nr: 1 }; // 沒有讀數的:暗灰、慢轉、不閃(nr = Windows 沒讀,跟 uns 同一個樣子)
+  const ST_TXT = { ok: '連得到 · 閒著', busy: '連得到 · 在做事', lowd: '空間偏少', off: '連不上', wait: '等第一筆讀數', uns: '這一版還不讀', nr: '沒有讀這台' };
   // offline / unsupported 的 why 碼 → 白話(四語,R22;18992 q_5e87 / q_aeb6d436408d39ac §3,9ad07 12-15 定 owner_key 那句);不認得的碼不印出來
   const WHY4 = {
     ssh_config_owner_key: ['這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙', 'This host uses your personal key. AI can\'t use it; switch it to a dedicated key', 'このホストはあなた個人の鍵を使っています。AI は使えないので、専用の鍵に変えてください', '이 호스트는 본인 개인 키를 씁니다. AI는 쓸 수 없으니 전용 키로 바꿔 주세요'],
@@ -46,18 +46,26 @@
     'no answer in time': ['等不到它回應', 'No answer in time', '時間内に応答がありません', '제때 응답이 없습니다'],
     'connection ended': ['連線斷了', 'The connection ended', '接続が切れました', '연결이 끊겼습니다'],
     'ssh did not start': ['這台電腦的 ssh 沒有啟動', 'ssh didn\'t start on this computer', 'このコンピューターで ssh が起動しませんでした', '이 컴퓨터에서 ssh가 시작되지 않았습니다'],
+    // r45 Windows 沒讀的碼(18992 q_c2bed9d3 state not_read + code;9ad07 q_602ff356 定字):不寫數字;win_hash_differs 用警告色，其他三個一般灰字
+    win_not_allowed: ['還沒允許讀這台 Windows', 'Reading this Windows host isn\'t allowed yet', 'この Windows の読み取りはまだ許可されていません', '이 Windows의 읽기를 아직 허용하지 않았습니다'],
+    win_certutil_unread: ['核對不了這台的讀取程式，所以沒讀', 'Couldn\'t check this host\'s reader program, so it wasn\'t read', 'このホストの読み取りプログラムを確認できなかったため、読んでいません', '이 호스트의 읽기 프로그램을 확인할 수 없어 읽지 않았습니다'],
+    win_hash_differs: ['這台的讀取程式被換過，所以沒讀', 'This host\'s reader program was replaced, so it wasn\'t read', 'このホストの読み取りプログラムが差し替えられていたため、読んでいません', '이 호스트의 읽기 프로그램이 바뀌어 있어 읽지 않았습니다'],
+    win_too_old: ['這台的讀取程式太舊，要更新才讀得到', 'This host\'s reader program is too old; update it to read', 'このホストの読み取りプログラムが古すぎます。更新すると読めます', '이 호스트의 읽기 프로그램이 너무 오래되었습니다. 업데이트해야 읽을 수 있습니다'],
     not_yet_windows_verified: ['Windows 主機這一版還沒驗過，先不讀', 'Windows hosts aren\'t verified in this version yet, so they aren\'t read', 'Windows ホストはこの版ではまだ検証していないため、読みません', 'Windows 호스트는 이 버전에서 아직 검증하지 않아 읽지 않습니다'],
   };
   const LI = { 'zh-TW': 0, en: 1, ja: 2, ko: 3 };
   let LANG = 'zh-TW';
-  const whyTxt = (h) => { const w = h && h.why; if (!w) return ''; const L = WHY4[w]; if (L) return L[LI[LANG] || 0]; return h.kind === 'ez2' ? String(w) : ''; }; // Ez2 的 why 是 aibd 寫好的白話(到期日等)
+  const WINWHY = ['AIB 只執行你允許過的那一版讀取程式', 'AIB only runs the reader build you allowed', 'AIB はあなたが許可した版の読み取りプログラムだけを実行します', 'AIB는 허용한 버전의 읽기 프로그램만 실행합니다']; // 滑過時多一行：為什麼不連 / 不讀
+  const winCode = (h) => (h && h.state === 'not_read' && typeof h.code === 'string' && /^win_/.test(h.code) && WHY4[h.code] ? h.code : '');
+  // not_read 看 code、unsupported 看 why;不認得的碼一律「讀不到」(9ad07 q_602ff356 (2))
+  const whyTxt = (h) => { if (h && (h.state === 'not_read' || h.state === 'unsupported')) { const L = WHY4[h.state === 'not_read' ? h.code : h.why]; return L ? L[LI[LANG] || 0] : w4('na'); } const w = h && h.why; if (!w) return ''; const L = WHY4[w]; if (L) return L[LI[LANG] || 0]; return h.kind === 'ez2' ? String(w) : ''; }; // Ez2 的 why 是 aibd 寫好的白話(到期日等)
   // 溫度:Mac 只有三種狀態(不寫度數):正常 / 降速 N% / 有警告;Linux 寫度數。沒有這欄或狀態不認得 = 讀不到(null),不准寫正常
   const temp = (h) => { const T = h && h.temp; if (!T || typeof T !== 'object') return null; const c = num(T.max_c), p = num(T.speed_limit_pct); if (c != null) return Math.round(c) + '°';
     return T.state === 'normal' ? w4('ok') : T.state === 'throttled' ? (p != null && p < 100 ? w4('slow', Math.round(p)) : w4('slow0')) : T.state === 'warning' ? w4('twarn') : null; };
   const tempSev = (h) => { const T = h && h.temp; if (!T || typeof T !== 'object') return ''; const c = num(T.max_c); return c != null ? (c >= 95 ? 'bad' : c >= 85 ? 'hot' : '') : T.state === 'warning' ? 'bad' : T.state === 'throttled' ? 'hot' : ''; };
   const short = (k) => k.replace(/[^\w-]/g, '').toUpperCase().slice(0, 8) || k.slice(0, 4);
   const gb = (v) => (num(v) == null ? '—' : (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + 'G');
-  const job = (h) => { if (!h) return '—'; const st = stOf(h), w = whyTxt(h); if (DIM[st]) return ST_TXT[st] + (w ? ':' + w : ''); const L = h.lease; if (L && L.owner) return L.owner + ' 在用' + (L.what ? ':' + L.what : '') + (num(L.queue) ? ` · 排隊 ${L.queue}` : ''); return L ? '閒著' + (num(L.queue) ? ` · 排隊 ${L.queue}` : '') : '—'; };
+  const job = (h) => { if (!h) return '—'; const st = stOf(h), w = whyTxt(h); if (st === 'nr') return w; if (DIM[st]) return ST_TXT[st] + (w ? ':' + w : ''); const L = h.lease; if (L && L.owner) return L.owner + ' 在用' + (L.what ? ':' + L.what : '') + (num(L.queue) ? ` · 排隊 ${L.queue}` : ''); return L ? '閒著' + (num(L.queue) ? ` · 排隊 ${L.queue}` : '') : '—'; };
 
   // r44(Andy 12-17 19:5x):小卡上一眼看得出 Mac / Windows / Linux。os 是取樣器給的(host_sampler.rs:macos / linux / other;Windows 主機由 aibd 主機資料標 windows);
   //   沒有或認不得就不畫(照原本的樣子)。系統名是產品名,四語都一樣
@@ -72,7 +80,7 @@
   const W4 = { // 螢幕上的字(四語,R22);主機名、席代號、工作名是外來字,只走 textContent
     na: ['讀不到', 'No data', '読めません', '읽을 수 없음'], mem: ['記憶體', 'Memory', 'メモリ', '메모리'], memS: ['記憶', 'Mem', 'メモリ', '메모리'], disk: ['空間', 'Disk', 'ディスク', '디스크'],
     temp: ['溫度', 'Temp', '温度', '온도'], ok: ['正常', 'Normal', '正常', '정상'], off: ['連不上', 'Offline', '接続できません', '연결 안 됨'], wait: ['等讀數', 'Waiting', '待機中', '대기 중'],
-    uns: ['還不讀', 'Not read', '未対応', '미지원'], ez: ['連得到', 'Online', '接続中', '연결됨'], lowd: ['空間偏少', 'Low disk', '空き不足', '공간 부족'], swap: ['記憶體吃緊', 'Memory tight', 'メモリ逼迫', '메모리 부족'],
+    uns: ['還不讀', 'Not read', '未対応', '미지원'], nr: ['還不讀', 'Not read', '未読', '읽지 않음'], ez: ['連得到', 'Online', '接続中', '연결됨'], lowd: ['空間偏少', 'Low disk', '空き不足', '공간 부족'], swap: ['記憶體吃緊', 'Memory tight', 'メモリ逼迫', '메모리 부족'],
     free: [(g) => '剩 ' + g, (g) => g + ' free', (g) => '残り ' + g, (g) => g + ' 남음'], slow: [(p) => '降速 ' + p + '%', (p) => 'Throttled ' + p + '%', (p) => p + '% に減速', (p) => p + '%로 감속'], slow0: ['降速', 'Throttled', '減速中', '감속 중'], twarn: ['有警告', 'Warning', '警告あり', '경고 있음'],
     sAgo: [(n) => n + ' 秒前', (n) => n + 's ago', (n) => n + ' 秒前', (n) => n + '초 전'], mAgo: [(n) => n + ' 分前', (n) => n + ' min ago', (n) => n + ' 分前', (n) => n + '분 전'],
     use: [(s) => s + ' 在用', (s) => s + ' using', (s) => s + ' 使用中', (s) => s + ' 사용 중'], mins: [(n) => n + ' 分', (n) => n + ' min', (n) => n + ' 分', (n) => n + '분'],
@@ -87,6 +95,7 @@
   // 一張螢幕要畫的東西(純資料，不含語言;ws-static 實跑)。lease / swap / temp 是後端欄位:有給才畫
   function scrModel(h, k) {
     const st = stOf(h), M = { st, name: k };
+    if (st === 'nr') M.code = winCode(h);
     if (DIM[st]) return M;
     if (h.kind === 'ez2') { M.ez = true; return M; }
     const c = num(h.cpu && h.cpu.used_pct), m = num(h.mem && h.mem.used_pct), D0 = h.disk || {}, fg = num(D0.free_gb), tg = num(D0.total_gb);
@@ -114,8 +123,8 @@
     const lamp = (cx, cy, r) => { const e = svg('circle', { class: 'hqp', cx, cy, r }); kids.push(e); lamps.push(e); };
     const pct = (v) => (v == null ? w4('na') : v + '%'), sv = (v) => (v == null ? 'na' : v >= 85 ? sevOf(v) : 't');
     kids.push(svg('rect', { class: 'case', x: 1, y: 1, width: W - 2, height: 118, rx: hz ? 14 : 11 }), svg('rect', { class: 'scr', x: 6, y: 6, width: W - 12, height: 108, rx: hz ? 9 : 7 }));
-    const mid = (t) => T(W / 2, hz ? 70 : 66, hz ? (tier > 1 ? 17 : 26) : (tier > 1 ? 13 : 16), t, 'd', 'middle');
-    if (dead || M.ez) { mid(w4(dead ? M.st : 'ez')); s.replaceChildren(...kids); return lamps; }
+    const mid = (t, cls) => T(W / 2, hz ? 70 : 66, hz ? (tier > 1 ? 17 : 26) : (tier > 1 ? 13 : 16), t, cls || 'd', 'middle');
+    if (dead || M.ez) { mid(w4(dead ? (M.st === 'nr' && !M.code ? 'na' : M.st) : 'ez'), M.code === 'win_hash_differs' ? 'hot' : 'd'); s.replaceChildren(...kids); return lamps; }
     const rows = []; if (F.m) rows.push(['mem', M.mem, pct(M.mem)]); if (F.dk) rows.push(['disk', M.disk, M.free == null ? w4('na') : w4('free', M.free)]);
     const big = (x, y, z, end) => T(x, y, M.cpu == null ? z * 0.55 : z, pct(M.cpu), M.cpu == null ? 'na' : 't', end);
     if (hz && tier === 1) { big(15, 46, 35); lamp(148, 24, 7); crv(14, 50, 140, 26, 5); if (F.dk && M.disk != null) bar(14, 82, 140, 7, M.disk, M.low ? 'hot' : sevOf(M.disk)); }
@@ -216,7 +225,7 @@
     if (h.kind === 'ez2') return `<b>${esc(k)}</b><div>${kind} · ${h.state === 'offline' ? '連不上' : '連得到'}</div>${h.why ? `<div class="d">${esc(whyTxt(h))}</div>` : ''}<div class="d">Ez2 主機只看狀態 · 點一下看細節</div>`;
     const c = num(h.cpu && h.cpu.used_pct), m = num(h.mem && h.mem.used_pct), t = temp(h), os = osOf(h) ? ' · ' + OS[osOf(h)][0] : typeof h.os === 'string' && h.os && h.os !== 'other' ? ' · ' + h.os : '';
     return `<b>${esc(k)}</b><div>${kind ? kind : ''}${esc(os)}${kind || os ? ' · ' : ''}${ST_TXT[st]}${num(h.slow_rounds) > 0 ? '(連線慢)' : ''}</div>`
-      + (DIM[st] ? (whyTxt(h) ? `<div class="d">${esc(whyTxt(h))}</div>` : '') : `<div>CPU ${c == null ? '—' : Math.round(c) + '%'} · 記憶體 ${m == null ? '—' : Math.round(m) + '%'}</div><div>空間 剩 ${gb(h.disk && h.disk.free_gb)} / ${gb(h.disk && h.disk.total_gb)}${t != null ? ' · 溫度 ' + esc(t) : ''}</div>${h.lease ? `<div class="d">現在:${esc(job(h))}</div>` : ''}`)
+      + (DIM[st] ? (whyTxt(h) ? `<div class="${winCode(h) === 'win_hash_differs' ? 'w' : 'd'}">${esc(whyTxt(h))}</div>` : '') + (winCode(h) ? `<div class="d">${esc(WINWHY[LI[LANG] || 0])}</div>` : '') : `<div>CPU ${c == null ? '—' : Math.round(c) + '%'} · 記憶體 ${m == null ? '—' : Math.round(m) + '%'}</div><div>空間 剩 ${gb(h.disk && h.disk.free_gb)} / ${gb(h.disk && h.disk.total_gb)}${t != null ? ' · 溫度 ' + esc(t) : ''}</div>${h.lease ? `<div class="d">現在:${esc(job(h))}</div>` : ''}`)
       + '<div class="d">點一下看細節與空間設定</div>';
   }
 
@@ -303,6 +312,6 @@
     permissions: { acts: ['host_limits_get', 'host_limits_set', 'host_clean_plan'], data: [STREAM] },
     hosts: (d) => list(d).map((h) => h.name),
     mount, tip, panel: { mount: panelMount },
-    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, tempSev, upTxt, rows, osOf, OS, scrModel, scrPaint, tierOf, sevOf, w4, setLang: (l) => { LANG = l; } }, // ws-static 在 vm 裡實跑
+    _t: { feed, stOf, aurora, job, hist: HIST, whyTxt, temp, tempSev, upTxt, winCode, rows, osOf, OS, scrModel, scrPaint, tierOf, sevOf, w4, setLang: (l) => { LANG = l; } }, // ws-static 在 vm 裡實跑
   });
 })();

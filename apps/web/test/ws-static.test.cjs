@@ -15716,6 +15716,22 @@ lateChecks.push((async () => {
       T.setLang('en'); const en = pnt(U, true, 3); T.setLang('zh-TW');
       ok(has(r[0], '開機 3 天') && has(r[1], '開機 5 時') && has(r[2], '開機 12 分') && !anyUp(r[3]) && !anyUp(r[4]) && !anyUp(r[5]) && !anyUp(r[6]) && !anyUp(r[7]) && !anyUp(held) && has(en, 'Up 3 d')
         && T.scrModel(Object.assign({}, B, { up_s: -1 }), 'u').up === undefined && T.scrModel(Object.assign({}, B, { up_s: 'x' }), 'u').up === undefined, 'reason: r45_host_up_s_large_only ' + JSON.stringify([r, held, en])); }
+    // r45 Windows 沒讀(18992 q_c2bed9d3 state not_read + code;9ad07 q_602ff356):四個碼四語;不寫數字;被換過用警告色;unsupported 同一個樣子;不認得的碼「讀不到」
+    { const tx = (e) => e.kids.filter((k) => k.tag === 'text').map((k) => [k.textContent, k.a.class]), nr = (code, x) => Object.assign({ name: 'w-' + code, kind: 'lease', state: 'not_read', code, why: 'english words', os: 'windows', cpu: { used_pct: 50 }, mem: { used_pct: 61 }, up_s: 99999 }, x || {});
+      const pn = (h, hz, tier) => { const e = mkE('svg'); T.scrPaint(e, T.scrModel(h, h.name), hz, tier, { m: true, dk: true, tp: true, who: true, ago: true }); return tx(e); };
+      const H4 = ['win_not_allowed', 'win_certutil_unread', 'win_hash_differs', 'win_too_old'].map((c) => nr(c)), U = nr('win_made_up', { name: 'w-u' }), O = { name: 'w-old', kind: 'lease', state: 'unsupported', why: 'not_yet_windows_verified', os: 'windows' }, Ux = { name: 'w-x', kind: 'lease', state: 'unsupported', why: 'odd_code' };
+      const scr = H4.map((h) => pn(h, true, 3)), su = pn(U, true, 3), so = pn(O, true, 3), s1 = pn(H4[2], false, 1);
+      T.feed({ hosts: H4.concat([U, O, Ux]) }); const tp = (h) => plug.tip(h.name);
+      const words = ['還沒允許讀這台 Windows', '核對不了這台的讀取程式，所以沒讀', '這台的讀取程式被換過，所以沒讀', '這台的讀取程式太舊，要更新才讀得到'];
+      ok(H4.every((h) => T.stOf(h) === 'nr') && T.stOf(O) === 'uns' && JSON.stringify(scr.map((x) => x[0])) === JSON.stringify([['還不讀', 'hq hq1'], ['還不讀', 'hq hq1'], ['還不讀', 'hq hq4'], ['還不讀', 'hq hq1']]) && JSON.stringify(s1) === JSON.stringify([['還不讀', 'hq hq4']])
+        && JSON.stringify(su) === JSON.stringify([['讀不到', 'hq hq1']]) && JSON.stringify(so) === JSON.stringify([['還不讀', 'hq hq1']]) && scr.concat([su]).every((x) => x.length === 1 && !/\d/.test(x[0][0])), 'reason: r45_host_win_not_read_screen ' + JSON.stringify([scr, su, so]));
+      ok(H4.every((h, j) => tp(h).includes(`<div class="${j === 2 ? 'w' : 'd'}">${words[j]}</div><div class="d">AIB 只執行你允許過的那一版讀取程式</div>`) && tp(h).includes('沒有讀這台') && !/\d+%|開機/.test(tp(h)) && T.job(h) === words[j])
+        && tp(U).includes('<div class="d">讀不到</div>') && !tp(U).includes('AIB 只執行') && !tp(U).includes('made_up') && tp(Ux).includes('<div class="d">讀不到</div>') && tp(O).includes('Windows 主機這一版還沒驗過，先不讀')
+        && /\.send>\.hbtip \.w\{color:var\(--hhot,#ff9a3c\)/.test(fs.readFileSync(path.join(D, 'r40-widgets.css'), 'utf8')), 'reason: r45_host_win_not_read_tip ' + tp(H4[2]));
+      T.setLang('ja'); const ja = [T.whyTxt(H4[0]), T.whyTxt(U)]; T.setLang('en'); const en = [T.whyTxt(H4[3]), T.whyTxt(U), plug.tip(H4[2].name)]; T.setLang('zh-TW');
+      const i18 = fs.readFileSync(path.join(D, '../r40-i18n.js'), 'utf8');
+      ok(ja[0] === 'この Windows の読み取りはまだ許可されていません' && ja[1] === '読めません' && en[0] === 'This host\'s reader program is too old; update it to read' && en[1] === 'No data' && en[2].includes('AIB only runs the reader build you allowed')
+        && i18.includes("'沒有讀這台': ['This host was not read',") && i18.includes("'● 沒有讀這台': ['● This host was not read',"), 'reason: r45_host_win_not_read_lang ' + JSON.stringify([ja, en.slice(0, 2)])); T.feed({ hosts: [] }); }
     const txt = (s) => s.kids.filter((k) => k.tag === 'text').map((k) => k.textContent), all = { m: true, dk: true, tp: true, who: true, ago: true };
     const s3 = mkE('svg'), L3 = T.scrPaint(s3, M, true, 3, all), t3 = txt(s3), s1 = mkE('svg'); T.scrPaint(s1, M, false, 1, all); const s2 = mkE('svg'); T.scrPaint(s2, M2, true, 3, all); const sOff = mkE('svg'); T.scrPaint(sOff, T.scrModel(null, 'x'), true, 1, all);
     const s3n = mkE('svg'); T.scrPaint(s3n, M, true, 3, { m: false, dk: false, tp: false, who: false, ago: false });
