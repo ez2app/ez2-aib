@@ -2802,6 +2802,7 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 /* 席輸出分段(API-seat-output-segments r2):段狀態、成檔的截圖 */
 .ev.segw{margin:4px 0;font-size:12px}
 .ev.segw.bad{color:var(--orange)}
+.ev.oldsep{margin:14px 0 10px;text-align:center;font-size:12px;opacity:.75;letter-spacing:.02em} /* 上一段 session 和這一段之間(換版接回 / 換帳號;9ad07 急件 Andy「對話記錄全部消失」)*/
 .outfiles{display:flex;flex-direction:column;gap:6px;margin:4px 0 6px}
 .outfile .k{margin-right:6px}
 .outimg{display:block;max-width:100%;max-height:480px;margin-top:6px;border:1px solid var(--line);border-radius:8px}
