@@ -519,8 +519,15 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     println!(
-        "KNIFE-FLEET run host={host} commit={commit} knives={} cache=off run_id={run_id}",
-        knives.len()
+        "KNIFE-FLEET run host={host} commit={commit} knives={} cache={} run_id={run_id}",
+        knives.len(),
+        if cont.is_some() {
+            "continue"
+        } else if o.contains_key("reuse-page") {
+            "page"
+        } else {
+            "off"
+        }
     );
     // step 4 (9ad07): --reuse-page PREV: the page knives (crate apps) BIT in PREV, a ledger of
     // this commit, are seeded in; the engine reuses one only when its tree hash is the same.
@@ -824,7 +831,11 @@ pub fn continue_rows(
             ));
         }
     }
-    Ok(prev.iter().filter(|r| r["status"] == "BIT").cloned().collect())
+    Ok(prev
+        .iter()
+        .filter(|r| r["status"] == "BIT")
+        .cloned()
+        .collect())
 }
 
 /// The ledger after a page-reuse run: the last row of each knife; a knife whose only row is the
@@ -920,9 +931,7 @@ mod tests {
     /// and after the run each knife has one row, the kept ones marked reused.
     #[test]
     fn a_stopped_run_continues_from_its_own_bits() {
-        let j = |k: &str, h: &str, s: &str| {
-            serde_json::json!({"knife": k, "knife_uid": format!("fleet:{h}::{k}#1"), "status": s})
-        };
+        let j = |k: &str, h: &str, s: &str| serde_json::json!({"knife": k, "knife_uid": format!("fleet:{h}::{k}#1"), "status": s});
         let mine: BTreeSet<String> = ["a", "b", "c"].iter().map(|s| (*s).to_owned()).collect();
         let prev = [j("a", "lin", "BIT"), j("b", "lin", "SURVIVED")];
         let kept = continue_rows(&prev, "lin", &mine).unwrap();
