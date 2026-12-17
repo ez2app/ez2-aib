@@ -15163,6 +15163,64 @@ lateChecks.push((async () => {
   st.open = false; await wait(30); const n1 = st.n; await wait(60);
   ok(st.n === n1, 'reason: r43_perm_stops_reading_when_closed ' + JSON.stringify({ n1, n: st.n }));
 })());
+// r44 自訂格:描述、滑過、依格名與描述自動放 AI(39ac5;9ad07 派,Andy 12-17 18:1x)
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-aislots.js'), 'utf8');
+  const T = (() => { const m = { exports: {} }; vm.runInNewContext(src, { module: m, window: undefined, console, setTimeout, clearTimeout }); return m.exports; })();
+  const n0 = T.norm({ slots: [{ id: 's1', name: '開發', icon: '', color: 0, stay: false, anim: 'hover', desc: '頁面\u0007前端' + 'x'.repeat(80), auto: true }, { id: 's2', name: '審查', icon: '', color: 0, stay: false, anim: 'hover' }], order: ['you'], home: { aa111: '-', bb222: 's2', cc333: 'zz' } });
+  ok(n0.slots[0].desc === Array.from('頁面 前端' + 'x'.repeat(80)).slice(0, 60).join('') && n0.slots[0].auto === true && n0.slots[1].desc === '' && n0.slots[1].auto === false && JSON.stringify(n0.home) === '{"aa111":"-","bb222":"s2"}', 'reason: r44_slot_desc_kept ' + JSON.stringify(n0));
+  ok(JSON.stringify(T.words('前端、頁面 開發,code-review;x')) === '["前端","頁面","開發","code","review"]' && T.match({ name: '開發', desc: '頁面、前端' }, 'AIB2網頁版頁面工程師') && !T.match({ name: '審查', desc: '' }, 'AIB2網頁版頁面工程師') && T.match({ name: '審查', desc: '' }, '驗收 審查'), 'reason: r44_slot_words_match');
+  ok(T.match({ name: '前端頁面開發', desc: '' }, '負責前端頁面開發的人') && T.match({ name: 'r44 頁面', desc: '' }, '做 r44 頁面') && T.match({ name: 'a-b', desc: '' }, 'x a-b y') && !T.match({ name: '前端頁面開發', desc: '' }, '前端工程師'), 'reason: r44_slot_whole_name_match');
+  const INFO = { aa111: 'AIB2網頁版頁面工程師 作者 寫 r44 問答板', bb222: 'AIB2驗收審查員 驗收', cc333: '整合統籌 換上' };
+  const mk = (p) => { const m = T.create({ prefs: p, info: (s) => INFO[s] || '', setTimeout: () => 0, clearTimeout: () => {} }); for (const s of Object.keys(INFO)) m.state(s, 'idle'); return m; };
+  const S = (id, name, desc, auto) => ({ id, name, icon: '', color: 0, stay: false, anim: 'hover', desc, auto });
+  { const m = mk({ slots: [S('s1', '前台', '頁面、前端', true), S('s2', '頁面二', '頁面', true), S('s3', '審查', '', false)], order: ['you', 's1', 's2', 's3'], home: {} }), V = m.view();
+    ok(JSON.stringify(V.cells.s1.seats) === '["aa111"]' && V.cells.s2.seats.length === 0 && JSON.stringify(V.auto) === '["aa111"]', 'reason: r44_slot_auto_first_match ' + JSON.stringify([V.cells.s1, V.cells.s2, V.auto]));
+    ok(V.cells.s3.seats.length === 0 && V.cells.idle.seats.includes('bb222'), 'reason: r44_slot_auto_off_not_placed ' + JSON.stringify(V.cells.s3)); }
+  { const m = mk({ slots: [S('s1', '前台', '頁面', true), S('s3', '審查', '', false)], order: ['you', 's1', 's3'], home: { aa111: '-', cc333: 's1', bb222: 's3' } }), V = m.view();
+    ok(!V.cells.s1.seats.includes('aa111') && V.cells.idle.seats.includes('aa111') && V.cells.s1.seats.includes('cc333') && V.cells.s3.seats.includes('bb222') && V.auto.length === 0, 'reason: r44_slot_manual_wins ' + JSON.stringify([V.cells, V.auto])); }
+  // 頁面:滑過寫格名 + 描述 + 現在幾位;aibd 不收新欄位 ⇒ 拿掉再送,其他照存
+  const calls = [], H = {};
+  const box = { console, setTimeout, clearTimeout, Promise, JSON, Object, Array, Math, Number, String, Uint8Array, crypto: { getRandomValues: (a) => a }, matchMedia: () => ({ matches: false }), sessionStorage: { getItem: () => '' },
+    document: { hidden: false, documentElement: { dataset: { frame: 'r40' }, lang: 'zh-TW' }, addEventListener: (t, f) => { H[t] = f; }, querySelectorAll: () => [] },
+    fetch: async (u, o) => { const b = o && o.body ? JSON.parse(o.body) : null; calls.push(b); const ok = !b || !(b.value && JSON.stringify(b.value).match(/"desc"|"auto"|":"-"/)); const j = !b ? { name: 'ai_slots', revision: 1, value: { slots: [S('s1', '前台', '頁面', true)], order: ['you', 's1'], home: {} } } : ok ? { revision: 2 } : { code: 'invalid_request' }; return { ok, status: ok ? 200 : 400, json: async () => j }; } };
+  box.window = box; vm.createContext(box); vm.runInContext(src, box); await new Promise((r) => setTimeout(r, 20));
+  const A = box.__r40AiSlots, V = A.view([]), h = A.cell('s1', '前台', V);
+  ok(/title="前台\n頁面\n現在有 0 位"/.test(h) && /<span class="rmst">自動放<\/span>/.test(h), 'reason: r44_slot_hover_says_desc ' + h);
+  // 影子頭像下寫它現在的運作狀態(Andy 12-17 19:0x),不再寫「出門中」;點的顏色跟那一格
+  { const shadow = (st, alert) => { const sm = { textContent: '', className: '' }, g = { dataset: {}, classList: { add() {} }, removeAttribute() {}, setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k]; }, querySelector: (q) => (q === 'small' ? sm : null), querySelectorAll: () => [] };
+      const into = { got: [], append(x) { this.got.push(x); } }, real = { cloneNode: () => g };
+      const fb = { __slots: 1, querySelector: (q) => (q === '[data-in="s1"]' ? into : q === '.rmb[data-rs="aa111"]' ? real : null), querySelectorAll: () => [] };
+      A.decorate(fb, { cells: { s1: { seats: [], shadows: [{ seat: 'aa111', alert, st }] } } }); return sm.textContent + '|' + sm.className; };
+    const r = [shadow('think', false), shadow('run', false), shadow('you', true)];
+    box.__seatState.aa111 = { r: 'look', t: '查資料' }; const r2 = shadow('think', false); delete box.__seatState.aa111;
+    ok(JSON.stringify(r) === '["想與回覆|rmstx k-think","執行測試|rmstx k-run","等你決定|rmstx k-you"]' && r2 === '查資料|rmstx k-look', 'reason: r44_slot_shadow_says_state ' + JSON.stringify(r));
+    const m = T.create({ prefs: { slots: [S('s1', '前台', '', false)], order: ['you', 's1'], home: { aa111: 's1' } }, setTimeout: (f) => { f(); return 1; }, clearTimeout: () => {} }); m.state('aa111', 'idle'); m.state('aa111', 'think');
+    const sh = m.view().cells.s1.shadows;
+    ok(sh.length === 1 && sh[0].st === 'think' && !r.some((x) => /出門中/.test(x)), 'reason: r44_slot_shadow_state_from_model ' + JSON.stringify(sh)); }
+  // r44 左欄 × 格子聯動(Andy 12-17 19:4x):同一份資料 ⇒ 格子放的格、左欄的字與點、自訂格影子的字一致;左欄不再翻格子的 DOM
+  { const m = T.create({ prefs: { slots: [S('s1', '前台', '', false), S('s2', '審查', '', false)], order: ['you', 's1', 's2'], home: { aa111: 's1', cc333: 's2' } }, setTimeout: (f) => { f(); return 1; }, clearTimeout: () => {} });
+    const feed = { aa111: 'think', bb222: 'run', cc333: 'idle', dd444: 'you' };
+    for (const [c, k] of Object.entries(feed)) { m.state(c, 'idle'); m.state(c, k); }
+    const V = m.view(), cellOf = (c) => Object.keys(V.cells).filter((k) => T.ST.includes(k) && V.cells[k].seats.includes(c));
+    const st = Object.fromEntries(Object.keys(feed).map((c) => [c, m.stateOf(c)]));
+    ok(JSON.stringify(st) === '{"aa111":"think","bb222":"run","cc333":"idle","dd444":"you"}' && Object.keys(feed).every((c) => c === 'cc333' ? cellOf(c).length === 0 : JSON.stringify(cellOf(c)) === JSON.stringify([st[c]])) && V.cells.s1.shadows[0].st === st.aa111, 'reason: r44_seat_state_one_source ' + JSON.stringify([st, V.cells]));
+    const w = T.create({ prefs: { slots: [S('s1', '前台', '', false)], order: ['you', 's1'], home: { aa111: 's1' } }, setTimeout: () => 1, clearTimeout: () => {} }); w.state('aa111', 'idle'); w.state('aa111', 'code'); const W = w.view();
+    ok(W.cells.s1.seats.includes('aa111') && w.stateOf('aa111') === 'idle', 'reason: r44_seat_state_one_source 3 秒內還在家 ' + w.stateOf('aa111')); }
+  { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), s0 = sh.indexOf('const sst=o=>'), s1 = sh.indexOf('\n', s0);
+    const CW = { f: { contentWindow: { __seatQueued: () => false, __seatState: { aa111: { r: 'think', t: '想與回覆' } } }, contentDocument: { querySelector: () => { throw new Error('左欄又去翻格子的 DOM'); } } } };
+    const sst = new Function('CW', sh.slice(s0, s1) + '\nreturn sst;')(CW);
+    let r; try { r = [sst({ st: 'ok', code: 'aa111' }), sst({ st: 'ok', code: 'zz999' })]; } catch (e) { r = String(e.message); }
+    ok(JSON.stringify(r) === '[["think","想與回覆"],["idle","閒置中"]]' && !/sdTick\(\);lkMenu\(\)/.test(sh) && /e\.data==='aib-rooms'\)sdTick\(\)/.test(sh), 'reason: r44_left_reads_seat_state ' + JSON.stringify(r)); }
+  // 頁面:view() 把 {r, t} 寫進 __seatState,只改有變的席;有變才通知外框
+  { const posts = []; box.parent = { postMessage: (m) => posts.push(m) }; box.location = { origin: 'x' }; const P = A._page;
+    P.inst.state('ee555', 'idle'); P.inst.state('ee555', 'run'); A.view(['ee555']); const n1 = posts.length, a1 = JSON.stringify(box.__seatState);
+    A.view(['ee555']); const n2 = posts.length; P.inst.state('ee555', 'think'); A.view(['ee555']);
+    ok(a1 === '{"ee555":{"r":"run","t":"執行測試"}}' && n1 === 1 && n2 === 1 && posts.length === 2 && box.__seatState.ee555.t === '想與回覆' && A.view([]) && !('ee555' in box.__seatState), 'reason: r44_seat_state_published_on_change ' + JSON.stringify([a1, n1, n2, posts.length])); }
+  A._page.setHome('aa111', null); for (let i = 0; i < 10 && calls.filter(Boolean).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+  const sent = calls.filter(Boolean);
+  ok(sent.length === 2 && JSON.stringify(sent[0].value.home) === '{"aa111":"-"}' && JSON.stringify(sent[1].value.home) === '{}' && !('desc' in sent[1].value.slots[0]) && !('auto' in sent[1].value.slots[0]) && sent[1].value.slots[0].name === '前台', 'reason: r44_slot_old_aibd_saves_rest ' + JSON.stringify(sent));
+})());
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
@@ -15589,6 +15647,10 @@ lateChecks.push((async () => {
     .concat(E.X._P.filter(([k, v]) => v.length !== 3 || (k.match(/\{[a-z]\}/g) || []).some((h) => v.some((x) => !x.includes(h))) || /[㐀-鿿]/.test(v[0])));
   const keys = [...src.matchAll(/^    '([^']+)': \[/gm)].map((m) => m[1]), dup = keys.filter((k, i) => keys.indexOf(k) !== i);
   ok(!bad.length && !dup.length && keys.length >= 150 && Object.keys(E.X._T).length + E.X._P.length >= 180, 'reason: r41_i18n_table_whole ' + JSON.stringify([bad.slice(0, 3), dup, keys.length]));
+  // r44 自訂格:編輯窗整窗與格子上的字四語(9ad07 12-17 補 R22;原本只有新加的描述那兩句)
+  { const L = ['編輯格子', '新增格子', '+ 新增格子', '一鍵套用範本', '總經理、指揮軍師、開發、審查、跑腿 五格(同名的不重建;之後可改名、刪掉)', '格名(最多 8 個字)', '圖示(可不選)', '上傳 SVG…', '底色(10 種,亮色主題另有一份)', '自訂', '做事時也留在家(只在頭像亮狀態,不搬走)', '圖示動畫', '滑過才動', '有 AI 在做事時才動', '一直動', '一直動會多吃一點電。', '刪掉這格', '確定刪掉?裡面的 AI 都會沒有家', '儲存', '建立', '請給這格一個名字', '取消', '不放圖示', '拖曳可移動 · 點一下編輯', '編輯格子「開發」', '新增格子:最多 12 個格子', '開發(你的格子,左右鍵可移位)', '寫程式(自動分的格子,左右鍵可移位)', '把 ab12c 移到…', '「開發」(現在的家)', '不要家(照狀態自動排)', 'ab12c 的家(它出門做事中),點一下跳到它現在的位置', '出門中', '在等你', '描述(最多 60 個字,滑過格子會看到;關鍵詞用「、」或空格分開)', '依照格名與描述自動放 AI(比對人格名、角色、分類、狀態列;拖出去的不再自動放)', '現在有 3 位', '只有本人的頁面能改格子', '格子沒存進 AIB,等一下再試'];
+    const miss = L.filter((x) => { const o = t(x); return o === x || /[\u4e00-\u9fff]/.test(o.replace(/開發|寫程式/g, '')); });
+    ok(!miss.length, 'reason: r44_slot_dialog_four_languages ' + miss.join(' | ')); }
   // 換字:文字節點換成英文、原文記著;程式改成別的中文就照新的換;換回中文照原文放回
   const a = E.el('送出'); E.X._doText(a.firstChild, 0);
   const a1 = a.firstChild.nodeValue, a2 = a.textContent;
@@ -16098,6 +16160,33 @@ lateChecks.push((async () => {
   ok(JSON.stringify(plug.hosts(D)) === '["mac-a","pro13","eu01","ez-shop","m1","win1","x9"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
   const st = plug.hosts(D).map((k) => plug._t.stOf(D.hosts.find((h) => h.name === k))).join();
   ok(st === 'busy,off,lowd,ok,wait,uns,off', 'reason: r40_host_states ' + st);
+  // r44(9ad07:支援大部分瀏覽器):鄰卡讓位由 JS 換卡時加 hbl / hbr(不只靠 :has);取樣器沒回 os ⇒ 退讀主機清單的 os(兩個方向)
+  { const i = sl.indexOf('  const OSN = (v) =>'), j = sl.indexOf('  async function pull(s) {'), acts = [];
+    const bx = { Promise, Array, String, Object, JSON }; bx.owner = () => ({ act: async (t, b) => { acts.push([t, b]); return { hosts: [{ name: 'andywin', os: 'windows' }, { name: 'ben', os: 'Windows' }, { name: 'mac-a', os: 'mac' }, { name: 'x', os: 'plan9' }] }; } });
+    vm.createContext(bx); vm.runInContext(sl.slice(i, j) + '\nthis.hostOs = hostOs; this.withOs = withOs; this.OSN = OSN;', bx);
+    const m = await bx.hostOs(['andywin', 'ben', 'mac-a']); await bx.hostOs(['ben', 'mac-a', 'andywin']);
+    const R = bx.withOs({ hosts: [{ name: 'andywin', state: 'unsupported' }, { name: 'mac-a', os: 'linux' }, { name: 'x' }, { name: 'zz' }] }, m);
+    ok(JSON.stringify(m) === '{"andywin":"windows","ben":"windows","mac-a":"macos"}' && acts.length === 1 && JSON.stringify(acts[0]) === '["managed_host_candidates",{"kind":"test"}]'
+      && R.hosts[0].os === 'windows' && R.hosts[1].os === 'linux' && !('os' in R.hosts[2]) && !('os' in R.hosts[3]), 'reason: r44_hostcard_os_from_host_list ' + JSON.stringify([m, acts, R]));
+    ok(sl.includes("if (s.name === 'host.samples@1' && r && Array.isArray(r.hosts) && r.hosts.some((h) => h && !h.os)) withOs(r, await hostOs("), 'reason: r44_hostcard_os_only_when_missing'); }
+  { const a = sl.indexOf('    push(c) {'), b = sl.indexOf('\n    },', a) + 6;
+    const mk = (n) => { const z = { children: [] }; for (let k = 0; k < n; k++) { const x = { i: k, parentElement: z, cls: new Set(), classList: { contains: (c) => x.cls.has(c), toggle: (c, v) => { if (v) x.cls.add(c); else x.cls.delete(c); } }, compareDocumentPosition: (o) => (o.i > x.i ? 4 : o.i < x.i ? 2 : 0) }; z.children.push(x); } return z; };
+    const fold = mk(4), fix = mk(2), HB = { fold, fix, pushed: null }; vm.runInNewContext('HB.push = function ' + sl.slice(a + 4, b).replace(/^push/, '').replace(/,\s*$/, '') + ';', { HB });
+    const cls = () => [...fold.children, ...fix.children].map((x) => (x.cls.has('hbl') ? 'L' : x.cls.has('hbr') ? 'R' : '-')).join('');
+    HB.push(fold.children[2]); const s1 = cls(); HB.push(fix.children[0]); const s2 = cls(); HB.push(null); const s3 = cls();
+    ok(s1 === 'LL-R--' && s2 === '-----R' && s3 === '------', 'reason: r44_hostcard_neighbors_class ' + JSON.stringify([s1, s2, s3])); }
+  { const css = fs.readFileSync(path.join(W, 'r40-widgets.css'), 'utf8');
+    ok(/\.hb \.hbh\.hbr,[^{]*\{transform:translateX\(var\(--hbp\)\)\}/.test(css) && /\.hb \.hbh\.hbl\{transform:translateX\(calc\(-1 \* var\(--hbp\)\)\)\}/.test(css) && sl.includes("r.addEventListener('focusin', (e) => {") && sl.includes("HB.hov = k; HB.push(c); HB.showTip();"), 'reason: r44_hostcard_neighbors_no_has'); }
+  // r44(Andy 12-17 19:5x):小卡的系統圖示、放大時的字;光暈圓角、滑過放大推開(兩個方向)
+  { const css = fs.readFileSync(path.join(W, 'r40-widgets.css'), 'utf8'), T = plug._t; plug._t.feed({ hosts: D.hosts.concat([{ name: 'mac-b', kind: 'lease', state: 'ok', os: 'macos', sampled_at: t, cpu: { used_pct: 9 }, mem: { used_pct: 51 }, disk: { free_gb: 43, total_gb: 228 } }]) });
+    ok(T.osOf({ os: 'macos' }) === 'macos' && T.osOf({ os: 'windows' }) === 'windows' && T.osOf({ os: 'linux' }) === 'linux' && T.osOf({ os: 'other' }) === '' && T.osOf({ os: 'macOS 15.6' }) === '' && T.osOf({}) === '' && T.osOf(null) === ''
+      && Object.keys(T.OS).join() === 'macos,windows,linux' && /測試機 · Mac · /.test(plug.tip('mac-b')) && !/macos/.test(plug.tip('mac-b')), 'reason: r44_hostcard_os_and_caption');
+    ok(ah.includes("const lab = k + (o ? ' · ' + OS[o][0] : '') + ' · ' + ST_TXT[st];") && ah.includes("osb.hidden = !o;") && /\.hbx \.hos\{position:absolute;left:50%;bottom:-5px;transform:translateX\(-50%\)/.test(hc) && /\.hbx \.hos svg\{[^}]*fill:/.test(hc) && !/<img|url\(/.test(hc.slice(hc.indexOf('.hbx .hos'))), 'reason: r44_hostcard_os_icon_inline');
+    ok(/\.hb \.hbz\{[^}]*padding:22px 20px;margin:-22px -16px/.test(css) && /\.hb \.hbh\{[^}]*border-radius:10px/.test(css) && !/\.hb \.hbh\{[^}]*border-radius:999px/.test(css), 'reason: r44_hostcard_glow_round');
+    ok(/\.hb \.hbh:hover,\.hb \.hbh:focus-visible\{transform:translateY\(-10px\) scale\(1\.6\)/.test(css) && /\.hb \.hbh:hover ~ \.hbh,[^{]*\{transform:translateX\(var\(--hbp\)\)\}/.test(css) && /\.hb \.hbh:has\(~ \.hbh:hover\),[^{]*\{transform:translateX\(calc\(-1 \* var\(--hbp\)\)\)\}/.test(css)
+      && /\.hb \.hbh\{[^}]*transition:transform \.18s/.test(css) && !/\.hb \.hbh[^{]*:hover[^{]*\{[^}]*(width|height|margin|left|top):/.test(css.replace(/@media \(prefers-reduced-motion:reduce\)\{[^@]*\}\}/, '')), 'reason: r44_hostcard_hover_grows_pushes');
+    ok(/@media \(prefers-reduced-motion:reduce\)\{\.hb \.hbh,[^{]*\{transform:none;transition:none\}\.hb \.hbh:hover,\.hb \.hbh:focus-visible\{box-shadow:inset 0 0 0 1px var\(--gold\)\}/.test(css) && sl.includes("const top = reduced() ? r.top : r.bottom - 10 - 1.6 * (c.el.offsetHeight || r.height);") && sl.includes("if (!c || k === HB.sel || HB.drag || !d.tip) { if (!t.hidden) t.hidden = true; return; }"), 'reason: r44_hostcard_reduced_motion_border_only');
+    ok(sl.includes("const fit = !(HB.fold.scrollWidth > HB.fold.clientWidth + 1);") && css.includes('.hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}'), 'reason: r44_hostcard_fold_not_clipped'); }
   ok(plug.tip('mac-a').includes('CPU 78% · 記憶體 61%') && plug.tip('mac-a').includes('現在:ebab8 在用:編譯 · 排隊 1') && plug.tip('mac-a').includes('測試機 · macOS 15.6 · ') && plug.tip('mac-a').includes('溫度 62°')
     && plug.tip('pro13').includes('連不上</div><div class="d">這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU') && !plug.tip('eu01').includes('現在:'), 'reason: r40_host_tip ' + plug.tip('pro13'));
   // 18992 r4:waiting / unsupported 有字;不認得的 why 碼不印出來;溫度照 max_c / speed_limit_pct;清理清單照 rows / skipped / total_gb
@@ -16350,6 +16439,19 @@ lateChecks.push((async () => {
     ok(u0.every(([hd, h]) => !hd && h.includes('title="卡住提醒讀不到資料,不知道有沒有卡住"') && h.includes('lv-info')) && ha === '' && hq.includes('讀不到') && !hq.includes(' hidden')
       && o0.every(([hd, h]) => hd && h === '') && g0.every(([hd, h]) => hd && h === '') && u1.every(([hd, h]) => hd && h === ''), 'reason: r40_stuck_unreadable ' + JSON.stringify([u0, o0, g0, u1]));
   }
+  // 39ac5 12-17(Andy 19:5x 換版後每個頭像都掛灰「?」):讀不到 seat-watch 時,連不上 / 5xx 會退避再讀,讀到就收掉「?」;403 / 404 不重試
+  { const bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8'), sa = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/stuck-alert/stuck-alert.js'), 'utf8');
+    const run = async (codes) => { const els = [{ dataset: { r40bdg: 'ab12c' }, innerHTML: '', hidden: true }], timers = [], seen = [];
+      const doc = { hidden: false, documentElement: { lang: 'zh-TW' }, head: { append: () => {} }, createElement: () => ({}), addEventListener: () => {}, querySelector: () => null, querySelectorAll: (q) => (q === '[data-r40bdg]' ? els : []) };
+      const bx = { document: doc, sessionStorage: { getItem: () => 'T' }, Map, Set, Promise, String, Array, Object, Date, Math, JSON, Error, performance: { now: () => 0 }, setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout: () => {}, AbortController: function () { this.signal = { aborted: false }; this.abort = () => {}; },
+        fetch: async (u) => { if (u === '/api/v1/plugins') return { ok: true, json: async () => [] }; if (u === '/api/v1/seat-watch') { const c = codes.length > 1 ? codes.shift() : codes[0]; seen.push(c); if (c === 0) throw new Error('連不上'); return c === 200 ? { ok: true, json: async () => ({ seats: [] }) } : { ok: false, status: c }; } return { ok: false, status: 599, body: null }; } };
+      bx.window = bx; vm.createContext(bx); vm.runInContext(bg, bx); vm.runInContext(sa, bx);
+      const tick = () => new Promise((q) => setTimeout(q, 5)); await tick(); await tick();
+      const shown0 = !els[0].hidden, waits = timers.filter(([, ms]) => ms >= 1000 && ms % 1000 === 0).map(([, ms]) => ms); // 另外那個是分鐘計時器的第一下(不是整秒)
+      for (const [f, ms] of timers.splice(0)) if (ms >= 1000 && ms % 1000 === 0) f(); await tick(); await tick();
+      return { shown0, waits, shownAfter: !els[0].hidden, seen }; };
+    const a = await run([0, 200]), b = await run([503, 200]), c = await run([403]), d = await run([404]);
+    ok(a.shown0 && JSON.stringify(a.waits) === '[2000]' && !a.shownAfter && JSON.stringify(a.seen) === '[0,200]' && b.shown0 && !b.shownAfter && c.shown0 && c.waits.length === 0 && c.shownAfter && d.waits.length === 0 && !d.shown0, 'reason: r44_stuck_unreadable_retries ' + JSON.stringify([a, b, c, d])); }
   // 卡住提醒的串流只要 seat.watch、從現在開始(cursor 最大值 + types,18992 f48c3b72bf;不用 from=now:舊 aibd 會忽略它從 0 重播);回 400 ⇒ 只帶 cursor,這一頁之後都用舊的
   { const bg = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-badge.js'), 'utf8');
     const run = async (newOk) => { const urls = [], got = []; let re = 0; // 斷了只重連一次
@@ -17102,7 +17204,7 @@ lateChecks.push((async () => {
   const cells = {}; for (const m of html.matchAll(/<div class="rmc k-(\w+)" data-r="\w+"><h4>([^<]*)/g)) cells[m[1]] = m[2];
   const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), s0 = sh.indexOf('const sst=o=>'), s1 = sh.indexOf('\n', s0);
   const home = { aaaaa: 'code', bbbbb: 'idle', ccccc: 'idle', ddddd: 'idle' };
-  const CW = { f: { contentWindow: { __seatQueued: (c) => Q2.includes(c) }, contentDocument: { querySelector: (q) => { const c = /data-rs="(\w+)"/.exec(q)[1], r = home[c]; return r ? { closest: () => ({ dataset: { r }, querySelector: () => ({ firstChild: { textContent: cells[r] } }) }) } : null; } } } };
+  const CW = { f: { contentWindow: { __seatQueued: (c) => Q2.includes(c), __seatState: Object.fromEntries(Object.entries(home).map(([c, r]) => [c, { r, t: cells[r] }])) }, contentDocument: { querySelector: (q) => { const c = /data-rs="(\w+)"/.exec(q)[1], r = home[c]; return r ? { closest: () => ({ dataset: { r }, querySelector: () => ({ firstChild: { textContent: cells[r] } }) }) } : null; } } } };
   const sst = new Function('CW', sh.slice(s0, s1) + '\nreturn sst;')(CW);
   const left = ['aaaaa', 'bbbbb', 'ccccc'].map((c) => sst({ st: 'ok', code: c }));
   ok(t0 > 0 && s0 > 0 && cells.idle === '閒置中' && html.includes('<h4>閒置中<i class="rmq"> · 排隊 2</i><b>3</b></h4>') && !/排隊/.test(cells.code)

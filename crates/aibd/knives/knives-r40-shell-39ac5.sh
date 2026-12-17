@@ -302,8 +302,8 @@ k r40-aislots.js "      im.dataset.k = key; if (u) im.src = u; else im.removeAtt
 k r40-aislots.js "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 3;" "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 4;"
 # RS156 自訂格子:減少動態時還在動(r40_slots_anim_max_3)
 k r40-aislots.js "      if (P && !reduced && !hidden) {" "      if (P && !hidden) {"
-# RS157 自訂格子:出門到「等你決定」家裡的影子沒亮(r40_slots_shadow_alert)
-k r40-aislots.js "cells[h].shadows.push({ seat, alert: s.out === 'you' });" "cells[h].shadows.push({ seat, alert: false });"
+# RS157 自訂格子:出門到「等你決定」家裡的影子沒亮(r40_slots_shadow_alert;錨點跟著 r44 影子帶 st)
+k r40-aislots.js "cells[h].shadows.push({ seat, alert: s.out === 'you', st: s.out });" "cells[h].shadows.push({ seat, alert: false, st: s.out });"
 # RS158 自訂格子:做事也留在家的,等你決定時第一格沒有那一份(r40_slots_stay_home)
 k r40-aislots.js "        if (h && stay && s.out === 'you') cells.you.seats.push(seat);" "        void stay;"
 # RS159 自訂格子:409 不重讀就放棄(r40_slots_409_reread)
@@ -821,6 +821,80 @@ k r40-perm.js "if (!sid || !box || !box.querySelector('[data-r40perm]')) return;
 k r40-perm.js "const dim = live && !!ST.turn[sid];" "const dim = false && !!ST.turn[sid];"
 # RS410 另一個方向:閒著也整列轉灰(r40_perm_switch_live)
 k r40-perm.js "const dim = live && !!ST.turn[sid];" "const dim = live;"
+# RS414 勾了自動也不放(r44_slot_auto_first_match)
+k r40-aislots.js "if (s && s.auto && match(s, t)) return k;" "if (false) return k;"
+# RS415 不是照順序第一個對到的格(r44_slot_auto_first_match)
+k r40-aislots.js "for (const k of P.order) { const s = slot(k); if (s && s.auto" "for (const k of P.order.slice().reverse()) { const s = slot(k); if (s && s.auto"
+# RS416 沒勾自動也照放(r44_slot_auto_first_match)
+k r40-aislots.js "s.auto && match(s, t)" "match(s, t)"
+# RS417 拖出來的('-')又被自動放回(r44_slot_manual_wins)
+k r40-aislots.js "if (h === OUT) return null;" "if (false) return null;"
+# RS418 讀進來把描述丟了(r44_slot_desc_kept)
+k r40-aislots.js "desc, auto: s.auto === true });" "desc: '', auto: s.auto === true });"
+# RS419 讀進來把手動拖出('-')丟了(r44_slot_desc_kept)
+k r40-aislots.js "(seen.has(id) || id === OUT)" "seen.has(id)"
+# RS420 滑過格子看不到描述(r44_slot_hover_says_desc)
+k r40-aislots.js "[s.name, s.desc || '', T(" "[s.name, '', T("
+# RS421 舊 aibd 不收新欄位就整個沒存(r44_slot_old_aibd_saves_rest)
+k r40-aislots.js "if (e.status === 400 && ext && EXT !== true)" "if (false)"
+# RS422 兩個字的詞不算(r44_slot_words_match)
+k r40-aislots.js ".filter((w) => chars(w).length >= 2);" ".filter((w) => chars(w).length >= 9);"
+# RS426 格名整串被包含不算(標點拆開後剩一個字的會漏;r44_slot_whole_name_match)
+k r40-aislots.js "if (chars(whole).length >= 2 && t.includes(whole)) return true;" "if (false) return true;"
+# RS427 編輯格子的舊字又只有中文(r44_slot_dialog_four_languages)
+k r40-i18n.js "'刪掉這格': [" "'刪掉這格X': ["
+# RS428 帶名字的那幾句(編輯格子「…」等)沒有四語(r44_slot_dialog_four_languages)
+k r40-i18n.js "['編輯格子「{x}」', [" "['編輯格子「{x}」X', ["
+# RS429 影子頭像下又寫「出門中」,看不出它在做什麼(r44_slot_shadow_says_state)
+k r40-aislots.js "lbl = (w && w.t) || NAME[sh.st] || (sh.alert ? NAME.you : '出門中');" "lbl = sh.alert ? NAME.you : '出門中';"
+# RS430 點的顏色不跟狀態格(r44_slot_shadow_says_state)
+k r40-aislots.js "sm.className = 'rmstx k-' + ((w && w.r) || (ST.includes(sh.st) ? sh.st : 'idle'));" "sm.className = 'rmstx';"
+# RS431 影子沒帶它現在的狀態(r44_slot_shadow_state_from_model)
+k r40-aislots.js "alert: s.out === 'you', st: s.out });" "alert: s.out === 'you' });"
+# RS432 左欄又去翻格子的 DOM(同一席兩格時抓第一格、在家寫格名;r44_left_reads_seat_state)
+k shell.js "const w=CW?.f.contentWindow?.__seatState?.[o.code];return w?[w.r,w.t]:" "const w=CW?.f.contentDocument?.querySelector('.rmb')&&null;return w?[w.r,w.t]:"
+# RS433 左欄又跟著每秒的鎖定倒數重算(r44_left_reads_seat_state)
+k shell.js "location.origin);lkMenu();if(!act" "location.origin);sdTick();lkMenu();if(!act"
+# RS435 在家(3 秒內還沒出門)的席寫成它做事的狀態,跟格子不一致(r44_seat_state_one_source)
+k r40-aislots.js "return slot(h).stay ? s.raw : 'idle'; }," "return s.raw; },"
+# RS436 沒變也每次通知外框(r44_seat_state_published_on_change)
+k r40-aislots.js "if (ch) try { parent.postMessage('aib-rooms'" "if (true) try { parent.postMessage('aib-rooms'"
+# RS437 影子頭像下的字不讀同一份(r44_slot_shadow_says_state)
+k r40-aislots.js "const w = SS[sh.seat], lbl = (w && w.t) ||" "const w = null, lbl ="
+# RS438 讀不到卡住資料一次就不再讀(換版時 aibd 重開,之後每個頭像一直掛灰「?」;r44_stuck_unreadable_retries)
+k widgets/r40-badge.js "if (st !== 404 && st !== 403 && !document.hidden) {" "if (false) {"
+# RS439 另一個方向:403 / 404(一直讀不到)也一直重試(r44_stuck_unreadable_retries)
+k widgets/r40-badge.js "if (st !== 404 && st !== 403 && !document.hidden) {" "if (!document.hidden) {"
+# RS440 光暈又被收合段切成直邊(r44_hostcard_glow_round)
+k widgets/r40-widgets.css "padding:22px 20px;margin:-22px -16px;" "padding:14px 8px;margin:-14px -4px;"
+# RS441 卡的底又是膠囊形,跟卡不同圓角(r44_hostcard_glow_round)
+k widgets/r40-widgets.css "border-radius:10px;cursor:pointer;outline:none;transform-origin" "border-radius:999px;cursor:pointer;outline:none;transform-origin"
+# RS442 滑過不放大(r44_hostcard_hover_grows_pushes)
+k widgets/r40-widgets.css "{transform:translateY(-10px) scale(1.6);z-index:6}" "{z-index:6}"
+# RS443 放大的卡蓋住鄰卡,鄰卡不讓位(r44_hostcard_hover_grows_pushes)
+k widgets/r40-widgets.css ".hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{transform:translateX(var(--hbp))}" ".hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{}"
+# RS444 減少動態時照樣放大(r44_hostcard_reduced_motion_border_only)
+k widgets/r40-widgets.css "{transform:none;transition:none}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow" "{}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow"
+# RS445 系統讀不懂也亂畫圖示(r44_hostcard_os_and_caption)
+k widgets/aib-host/aib-host.js "typeof h.os === 'string' && OS[h.os] ? h.os : ''" "typeof h.os === 'string' ? 'macos' : ''"
+# RS446 提示框又停在原位,被放大的那顆蓋住(r44_hostcard_reduced_motion_border_only)
+k widgets/r40-slots.js "const top = reduced() ? r.top : r.bottom - 10 - 1.6 * (c.el.offsetHeight || r.height);" "const top = r.top;"
+# RS447 收合段不用捲也切邊,放大的卡浮不出來(r44_hostcard_fold_not_clipped)
+k widgets/r40-widgets.css ".hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}" ".hb:not(.closed) .hbfold[data-fit=true]{}"
+# RS448 提示框又寫取樣器的原字 macos(r44_hostcard_os_and_caption)
+k widgets/aib-host/aib-host.js "os = osOf(h) ? ' · ' + OS[osOf(h)][0] :" "os = false ? '' :"
+# RS449 系統小圖示又不在卡底正中(r44_hostcard_os_icon_inline)
+k widgets/aib-host/aib-host.css ".hbx .hos{position:absolute;left:50%;bottom:-5px;" ".hbx .hos{position:absolute;right:-3px;bottom:-3px;"
+# RS450 鄰卡讓位又只靠 :has()(不支援的瀏覽器不讓位;r44_hostcard_neighbors_class)
+k widgets/r40-slots.js "if (x.classList.contains('hbl') !== l) x.classList.toggle('hbl', l);" ""
+# RS451 hbl / hbr 沒有樣式(r44_hostcard_neighbors_no_has)
+k widgets/r40-widgets.css ".hb .hbh.hbl{transform:translateX(calc(-1 * var(--hbp)))}" ".hb .hbh.hbl{}"
+# RS452 取樣器沒回 os 也不退讀主機清單(Windows 主機沒有圖示;r44_hostcard_os_from_host_list)
+k widgets/r40-slots.js "if (h && typeof h.name === 'string' && !h.os && m[h.name]) h.os = m[h.name];" "if (false) h.os = m[h.name];"
+# RS453 另一個方向:主機清單的 os 蓋掉取樣器讀到的(r44_hostcard_os_from_host_list)
+k widgets/r40-slots.js "if (h && typeof h.name === 'string' && !h.os && m[h.name]) h.os = m[h.name];" "if (h && typeof h.name === 'string' && m[h.name]) h.os = m[h.name];"
+# RS454 每次取樣都去讀主機清單(r44_hostcard_os_from_host_list)
+k widgets/r40-slots.js "if (HOS.p || (HOS.map && HOS.keys === k)) return" "if (HOS.p) return"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

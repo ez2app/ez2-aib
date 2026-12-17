@@ -243,7 +243,7 @@ addEventListener('resize',()=>gmX());addEventListener('blur',()=>gmX());document
 const ach=n=>{const t=n.replace(/^(AIB\s*2?(\.0)?|心\+)\s*/,'').trim()||n;return [...t][0]},acol=o=>AC[Math.max(0,S.open.indexOf(o))%AC.length];
 const sav=(o,s='')=>`<span class="sav ${s}" data-st="--c:${acol(o)}" aria-hidden="true">${esc(ach(o.n))}<span class="sbm k-${o.brand}"><i></i></span>${window.r40src?window.r40src.tag(o.code):''}</span>`;
 /* 狀態跟下面「AI 在做什麼」同一個來源 */
-const sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];if(o.st!=='ok')return['load','開啟中…'];if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];const b=CW?.f.contentDocument?.querySelector(`.rmb[data-rs="${o.code}"]`)?.closest('.rmc');return b?[b.dataset.r,b.querySelector('h4').firstChild.textContent]:['idle','閒置中']};
+const sst=o=>{if(o.st==='bad')return['bad','沒開成 · 按一下重試'];if(o.st!=='ok')return['load','開啟中…'];if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];const w=CW?.f.contentWindow?.__seatState?.[o.code];return w?[w.r,w.t]:['idle','閒置中']};
 const projs=()=>{const M=new Map;M.set('',{id:'',t:'AI分類',ai:[]});const C=new Map(SD.cat.filter(c=>ctab(c)==='ai').map(c=>['p:c:'+c.id,{id:'c:'+c.id,cat:true,t:c.n,up:c.up,ai:[]}]));for(const o of pgm()?S.A.map(a=>({ky:'h:'+a.u})):S.open){const g=SD.in[ky(o)],h='';(g&&C.has(g)&&canIn(ky(o),g)?C.get(g):M.get(h)).ai.push(o)}
  const L=[...M.values()],fill=p=>{const k='p:'+p.id;if(!p.cat)p.t=nm(k,p.t);p.ai=srt(k+'#ai',p.ai,ky);p.cs=srt(k+'#c',[...C.values()].filter(c=>c.up===k),c=>'p:'+c.id);p.cs.forEach(fill);p.all=[...p.cs.flatMap(c=>c.all),...p.ai]},R=[...C.values()].filter(c=>!c.up);L.forEach(fill);R.forEach(fill);
  return srt('top',[...R,...L.filter(p=>p.id&&p.all.length),...L.filter(p=>p.id&&!p.all.length),...L.filter(p=>!p.id)],p=>'p:'+p.id)};
@@ -544,7 +544,7 @@ const mmss=n=>`${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;
 function tick(){const c=$('#cd');if(c)c.textContent=S.left?mmss(S.left)+' 內有效':'已過期';
  if(S.v==='main'&&!S.locked){const l=$('#lk'),gone=Date.now()-last,act=gone<GRACE,rem=Math.max(0,Math.ceil((S.idle*1000+GRACE-gone)/1000)),left=mmss(Math.min(rem,S.idle)),soon=!act&&rem<=Math.min(30,S.idle/2);
   if(l){l.classList.toggle('soon',soon);const t=act?'使用中,不倒數':'閒置,'+left+' 後鎖定';if(l.dataset.t!==t){l.dataset.t=t;l.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 017-.5"/></svg><span class="num">${t}</span>`}}
-  if(emb())CW?.f.contentWindow?.postMessage({lk:{t:act?'使用中':left+' 後鎖定',soon}},location.origin);sdTick();lkMenu();if(!act&&gone>=S.idle*1000+GRACE)lock()}
+  if(emb())CW?.f.contentWindow?.postMessage({lk:{t:act?'使用中':left+' 後鎖定',soon}},location.origin);lkMenu();if(!act&&gone>=S.idle*1000+GRACE)lock()}
  const s=S.first||[Math.round((Date.now()-S.t0)/1000),S.clicks];$('#tm').textContent=(S.first?'到開好 AI:':'目前:')+s[0]+' 秒 · '+s[1]+' 下'}
 function lock(){if(S.locked||S.v!=='main')return;lgX();endDrag();S.locked=true;S.menu=false;$('#lkm').innerHTML='';closePick();close();lbClose(false);lbFullX();fxShut();draw();$('#app').inert=$('#chat').inert=true;lbInert(true);
  $('#lockbox').innerHTML=`<div class="lockov" role="dialog" aria-modal="true" aria-labelledby="lt"><div class="card"><h1 id="lt">AIB 已鎖定</h1><p class="dim">剛才的勾選和設定都還在。AI 會繼續工作。</p><button class="big" data-a="unlock">確認是我,解鎖</button></div></div>`;$('#lockbox .big').focus()}

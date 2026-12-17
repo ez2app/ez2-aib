@@ -58,3 +58,7 @@ svg.rkv{width:24px;height:40px;overflow:visible}
 .hbpop .note.bad{color:#ff6b5b}
 .hbpop .note[hidden]{display:none}
 .hbpop .tag{font-size:10px;border:1px dashed var(--dim);color:var(--dim);border-radius:6px;padding:0 5px}
+/* r44(39ac5;Andy 12-17 19:5x,草圖 VIEW-hostbar-hover-9ad07-1217):系統小圖示在卡底正中,騎在卡的下框線上 */
+.hbx .hos{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);width:11px;height:11px;border-radius:50%;background:var(--panel,#15171c);display:grid;place-items:center;pointer-events:none;box-shadow:0 0 0 1px color-mix(in srgb,var(--gold3) 45%,transparent)}
+.hbx .hos[hidden]{display:none}
+.hbx .hos svg{width:8px;height:8px;fill:var(--gold-pale,#f0d68c)}
