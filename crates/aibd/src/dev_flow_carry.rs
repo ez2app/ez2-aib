@@ -61,8 +61,8 @@ pub(crate) enum No {
     NewUnsafe(String),
     /// `new` has work of its own.
     OtherWork,
-    /// `new` is in the middle of a merge.
-    HalfMerged,
+    /// `new` is in the middle of a merge; which check said so ([`Half`]).
+    HalfMerged(Half),
     /// Tracked files of `new` with changes not committed.
     Dirty(Vec<String>),
     /// Files of `new` git does not track, where the work would be written.
@@ -75,14 +75,51 @@ pub(crate) enum No {
     Git(String),
 }
 
+/// Which check found `new` in the middle of a merge (r46, 9ad07 12-18: a red on pro13's git
+/// 2.39.5 that said only `merge_left_half`). The page's code stays `merge_left_half`; this word
+/// goes beside it and into aibd's log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Half {
+    /// before anything: a `MERGE_HEAD` is there ([`ready`])
+    MergeHead,
+    /// a `MERGE_HEAD` that is not this carry's own merge ([`half`])
+    NotOurs,
+    /// this carry's own merge, but `new` holds more than it put there ([`abort`])
+    MoreThanMerged,
+    /// `merge --abort` itself failed
+    AbortFailed,
+    /// the merge failed and `new` is not as it was (an index lock, HEAD moved, files changed)
+    NotAsItWas,
+}
+
+impl Half {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Half::MergeHead => "merge_head",
+            Half::NotOurs => "not_ours",
+            Half::MoreThanMerged => "more_than_merged",
+            Half::AbortFailed => "abort_failed",
+            Half::NotAsItWas => "not_as_it_was",
+        }
+    }
+}
+
 impl No {
+    /// [`Half`]'s word when this is [`No::HalfMerged`].
+    pub(crate) fn half(&self) -> Option<&'static str> {
+        match self {
+            No::HalfMerged(h) => Some(h.word()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn code(&self) -> &'static str {
         match self {
             No::Same => "same_folder",
             No::OldUnread(_) => "old_folder_unread",
             No::NewUnsafe(_) => "new_folder_unsafe",
             No::OtherWork => "folder_has_other_work",
-            No::HalfMerged => "merge_left_half",
+            No::HalfMerged(_) => "merge_left_half",
             No::Dirty(_) => "new_folder_dirty",
             No::InWay(_) => "would_overwrite",
             No::Settings(_) => "settings_touched",
@@ -162,7 +199,7 @@ fn half(new: &Path, main: &str) -> Result<bool, No> {
     }
     let read = |f| wt::plain_read(&dot, f, 4096).unwrap_or_default();
     let ours = read("MERGE_HEAD").trim() == main && read("MERGE_MSG").starts_with(&words(main));
-    ours.then_some(true).ok_or(No::HalfMerged)
+    ours.then_some(true).ok_or(No::HalfMerged(Half::NotOurs))
 }
 
 /// What a folder window of the system leaves in a folder it was opened in (18992 N2).
@@ -318,7 +355,7 @@ fn take(locks: &[Lock]) -> Vec<MutexGuard<'_, ()>> {
 pub(crate) fn ready(new: &Path, hooks: &Path) -> Result<(), No> {
     read_plain(new).map_err(No::NewUnsafe)?;
     if std::fs::symlink_metadata(new.join(".git").join("MERGE_HEAD")).is_ok() {
-        return Err(No::HalfMerged);
+        return Err(No::HalfMerged(Half::MergeHead));
     }
     let on_branch = asks(new, hooks, &["symbolic-ref", "-q", "HEAD"])?;
     let begun = on_branch && head_of(new, hooks).is_ok();
@@ -443,10 +480,10 @@ fn abort(two: &Two<'_>, main: &str) -> Result<(), No> {
     let as_put = asks(new, hooks, &index)? && asks(new, hooks, &files)?;
     let more = says(new, hooks, &others)?;
     if !as_put || lines(&more).iter().any(|n| !trail(n)) {
-        return Err(No::HalfMerged);
+        return Err(No::HalfMerged(Half::MoreThanMerged));
     }
     let args = ["merge", "--abort"];
-    git(new, hooks, &args).map_err(|_| No::HalfMerged)?;
+    git(new, hooks, &args).map_err(|_| No::HalfMerged(Half::AbortFailed))?;
     Ok(())
 }
 
@@ -503,7 +540,14 @@ fn bring(
         }
         // git stopped as it writes leaves no MERGE_HEAD, and files (afb95 L2): said, not cleared
         let as_it_was = wt::untouched(new, hooks, &seen.was, &paths);
-        return Err(if as_it_was { why } else { No::HalfMerged });
+        if !as_it_was {
+            tracing::info!(
+                code = why.code(),
+                "dev-flow: a carry's merge failed and left the folder changed"
+            );
+        }
+        let left = No::HalfMerged(Half::NotAsItWas);
+        return Err(if as_it_was { why } else { left });
     }
     let now = head_of(new, hooks)?;
     let got = holds(new, hooks, main, &now)?;
@@ -744,9 +788,44 @@ mod tests {
         // never said to be as it was (afb95 L2)
         let lock = || h.write("new", ".git/index.lock", "");
         let no = h.carry(FREE, &lock);
-        assert_eq!(no, Err(No::HalfMerged), "reason: called_unchanged");
+        assert_eq!(
+            no,
+            Err(No::HalfMerged(Half::NotAsItWas)),
+            "reason: called_unchanged"
+        );
         std::fs::remove_file(h.at("new").join(".git/index.lock")).expect("away");
         assert_eq!(h.code(), "carried");
+    }
+
+    // r46: the code stays merge_left_half; which check said it goes beside it
+    #[test]
+    fn a_half_merge_says_which_check_found_it() {
+        let words: Vec<&str> = [
+            Half::MergeHead,
+            Half::NotOurs,
+            Half::MoreThanMerged,
+            Half::AbortFailed,
+            Half::NotAsItWas,
+        ]
+        .iter()
+        .map(|h| {
+            assert_eq!(
+                No::HalfMerged(*h).code(),
+                "merge_left_half",
+                "reason: code_changed"
+            );
+            No::HalfMerged(*h).half().expect("reason: half_not_said")
+        })
+        .collect();
+        let mut all = words.clone();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(
+            all.len(),
+            words.len(),
+            "reason: two_checks_one_word {words:?}"
+        );
+        assert_eq!(No::OtherWork.half(), None, "reason: half_on_another");
     }
 
     // CAR6 going ahead, a file git ignores where one goes stops it, and one changed

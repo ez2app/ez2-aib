@@ -229,7 +229,7 @@ kc '    if !there.is_empty() {' '    if there.len() > 9 {' a_file_in_the_way_is_
 # RDK56 a file changed is merged over
 kc '    if !changed.is_empty() {' '    if changed.len() > 9 {' a_file_in_the_way_is_never_written_over
 # RDK57 any merge left half is taken back
-kc 'ours.then_some(true).ok_or(No::HalfMerged)' 'Some(ours || true).ok_or(No::HalfMerged)' \
+kc 'ours.then_some(true).ok_or(No::HalfMerged(Half::NotOurs))' 'Some(ours || true).ok_or(No::HalfMerged(Half::NotOurs))' \
    its_own_merge_left_half_is_taken_back_and_no_other
 # RDK58 the first name of the changed files loses its beginning
 python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
