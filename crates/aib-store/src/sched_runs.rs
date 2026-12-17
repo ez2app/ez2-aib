@@ -236,7 +236,8 @@ mod tests {
     }
 
     /// S1: a run key is had once; counted runs leave manual ones and the ones not sent out;
-    /// the last due leaves manual runs out; a page is newest first, 20 at most.
+    /// the last due leaves manual runs out; open runs are the sent and waiting ones, by hand
+    /// or not; a page is newest first, 20 at most.
     #[test]
     fn a_run_key_is_had_once_and_only_real_runs_count() {
         let (_d, m) = db();
@@ -255,7 +256,8 @@ mod tests {
             .unwrap();
         m.sched_run_end(b.unwrap(), NOT_SENT, "seat_not_running", Some(201), "")
             .unwrap();
-        m.sched_run_begin(run("sc_a|manual|300|x", 300, SENT, true))
+        let hand = m
+            .sched_run_begin(run("sc_a|manual|300|x", 300, SENT, true))
             .unwrap();
         let w = m
             .sched_run_begin(run("sc_a|2026-12-23|09:00", 250, WAITING, false))
@@ -275,7 +277,8 @@ mod tests {
             .iter()
             .map(|r| r.row_id)
             .collect();
-        assert_eq!(open, vec![a.unwrap(), w.unwrap()]);
+        // a run sent by hand is followed to its end too
+        assert_eq!(open, vec![a.unwrap(), hand.unwrap(), w.unwrap()]);
         for i in 0..30 {
             m.sched_run_begin(run(&format!("sc_a|manual|{i}"), 400 + i, SENT, true))
                 .unwrap();

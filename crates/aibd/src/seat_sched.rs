@@ -1318,7 +1318,7 @@ mod tests {
     const H: i64 = 3600;
     const DAY: i64 = 86_400;
     /// 2026-12-14 00:00 UTC, a Monday.
-    const MON: i64 = 1_765_670_400;
+    const MON: i64 = 1_797_206_400;
 
     struct Fixed(i64);
     impl Zone for Fixed {

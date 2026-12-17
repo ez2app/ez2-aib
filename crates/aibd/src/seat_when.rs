@@ -283,7 +283,7 @@ mod tests {
     }
 
     /// 2026-12-14 00:00 UTC, a Monday.
-    const MON: i64 = 1_765_670_400;
+    const MON: i64 = 1_797_206_400;
     const H: i64 = 3600;
 
     fn weekly(days: &[u8], h: u8, m: u8) -> Weekly {
