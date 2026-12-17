@@ -34,8 +34,8 @@ ne '                    "dropped_ids": dropped.iter().take(50).collect::<Vec<_>>
    '                    "dropped_ids": dropped.iter().take(0).collect::<Vec<_>>(), // knife' \
    the_tree_comes_into_aibd_once_and_the_table_is_the_tree
 # NI6 assignments keep reading the file after the tree came in
-ne '    tree_in_db().or_else(|| tree_path().and_then(|p| read_tree(&p).ok().flatten()))' \
-   '    None.or_else(|| tree_path().and_then(|p| read_tree(&p).ok().flatten())) // knife' \
+ne $'    tree_in_db()\n        .or_else(|| tree_path().and_then(|p| read_tree_kept(&p, std::time::SystemTime::now())))' \
+   $'    None // knife\n        .or_else(|| tree_path().and_then(|p| read_tree_kept(&p, std::time::SystemTime::now())))' \
    the_tree_comes_into_aibd_once_and_the_table_is_the_tree
 # NI7 the table stays the tree with the flag off (no way back)
 ne '    tree_in_db_on().then_some(())?;' \
