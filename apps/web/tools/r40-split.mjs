@@ -310,6 +310,8 @@ js = once(js, "${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40s
 //  b 左欄不跟著每秒的鎖定倒數重算:對話框有變才送 'aib-rooms',那時才更新(只改有變的那幾個字)
 js = once(js, "const b=CW?.f.contentDocument?.querySelector(`.rmb[data-rs=\"${o.code}\"]`)?.closest('.rmc');return b?[b.dataset.r,b.querySelector('h4').firstChild.textContent]:['idle','閒置中']};", "const w=CW?.f.contentWindow?.__seatState?.[o.code];return w?[w.r,w.t]:['idle','閒置中']};", 'S55a');
 js = once(js, "location.origin);sdTick();lkMenu();", "location.origin);lkMenu();", 'S55b');
+// S53h(b58db 12-17 r44,Andy 19:5x「左方的 AI 也應該把有在運作中的往上運動，但不要過度」):AI 分類那幾串(…#ai)釘住的照舊最上，再來運作中的(r40-heat.js 30 秒最多換一次的 __r40Heat),同一熱度照使用者拖的順序
+js = once(js, "w.sort((a,b)=>SD.pin.has(b.k)-SD.pin.has(a.k)||(at.get(a.k)??1e4+a.i)-(at.get(b.k)??1e4+b.i));", "w.sort((a,b)=>SD.pin.has(b.k)-SD.pin.has(a.k)||(p.endsWith('#ai')&&window.__r40Heat?window.__r40Heat.has(b.k)-window.__r40Heat.has(a.k):0)||(at.get(a.k)??1e4+a.i)-(at.get(b.k)??1e4+b.i));", 'S53h');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

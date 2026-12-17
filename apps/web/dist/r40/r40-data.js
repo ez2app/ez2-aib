@@ -352,6 +352,10 @@
     const st = document.createElement('script');
     st.src = 'r40-stop.js';
     document.body.append(st);
+    // 左欄運作中的 AI 緩緩往上(r40-heat.js,b58db 12-17 Andy 19:5x;讀 39ac5 的 __seatState,30 秒最多換一次)
+    const ht = document.createElement('script');
+    ht.src = 'r40-heat.js';
+    document.body.append(ht);
     // 頭像左下的算力來源小標與選來源的窗(r40-src.js;9ad07 SPEC-host-plugin-seat-source A)。shell.js 的 sav() 叫它,要先載
     const sc = document.createElement('script');
     sc.src = 'r40-src.js';

@@ -17269,4 +17269,42 @@ lateChecks.push((async () => {
 { const cx = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
   const zs = /\.rm\.z-s \.rmcu\{padding-right:(\d+)px\}/.exec(cx), h = /\.rm \.rmcu \.rmh\{([^}]*)\}/.exec(cx);
   ok(cc.includes('.rm.z-s .rmc{padding:') && zs && +zs[1] >= 6 + 16 && h && /position:absolute/.test(h[1]) && /z-index:[1-9]/.test(h[1]), 'reason: r43_slot_grip_small_clickable ' + JSON.stringify([zs && zs[1], h && h[1]])); }
+// r44 左欄運作中的 AI 緩緩往上(r40-heat.js,b58db 12-17,Andy 19:5x;讀 39ac5 的 __seatState,30 秒最多換一次)
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-heat.js'), 'utf8'), T = require(path.join(__dirname, '../dist/r40/r40-heat.js'));
+  const open = [{ code: 'aaaaa' }, { code: 'bbbbb' }, { code: 'ccccc' }, { code: 'ddddd' }];
+  const H = T.heatOf(open, { aaaaa: { r: 'idle' }, bbbbb: { r: 'code' }, ccccc: { r: 'wait' }, ddddd: { r: 'think' }, zzzzz: { r: 'run' } });
+  ok(JSON.stringify([...H]) === '["a:bbbbb","a:ddddd"]' && T.nextAt(0, 5) === 5 && T.nextAt(1000, 2000) === 31000 && T.nextAt(1000, 40000) === 40000, 'reason: r44_heat_rules ' + JSON.stringify([...H]));
+  // 頁面：一次性 setTimeout(不輪詢);30 秒內的變化合在一起只換一次;滑鼠在左欄上不換，離開才換
+  const mk = () => {
+    const timers = [], H2 = {}, st = { aaaaa: { r: 'idle' }, bbbbb: { r: 'idle' } }; let hover = false, draws = 0, now = 1000;
+    const sb = { Date: { now: () => now }, Math, Set, Map, Array, JSON, String, Object, matchMedia: () => ({ matches: true }),
+      setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, location: { origin: 'o' },
+      addEventListener: (t, f) => { H2['w:' + t] = f; },
+      document: { querySelector: (q) => (q === '.who:hover' && hover ? {} : null), querySelectorAll: () => [], addEventListener: (t, f) => { H2['d:' + t] = f; } },
+      CW: { f: { contentWindow: { __seatState: st } } }, S: { open: [{ code: 'aaaaa' }, { code: 'bbbbb' }] }, sdDraw: () => { draws++; } };
+    sb.window = sb; vm.createContext(sb); vm.runInContext(src, sb);
+    const ping = () => H2['w:message']({ origin: 'o', data: 'aib-rooms' });
+    const fire = () => { const x = timers.shift(); if (x) x[0](); return x; };
+    return { sb, st, timers, ping, fire, setNow: (v) => { now = v; }, draws: () => draws, hover: (v) => { hover = v; }, H2 };
+  };
+  const a = mk();
+  a.st.bbbbb.r = 'code'; a.ping(); const t1 = a.timers.length, d1 = a.timers[0] && a.timers[0][1]; a.fire(); const dr1 = a.draws(), h1 = a.sb.r40heat._st().H.join();
+  a.setNow(11000); a.st.aaaaa.r = 'run'; a.ping(); a.st.aaaaa.r = 'think'; a.ping(); a.st.bbbbb.r = 'idle'; a.ping();
+  const t2 = a.timers.length, d2 = a.timers[0] && a.timers[0][1], dr2 = a.draws();
+  a.setNow(31000); a.fire(); const dr3 = a.draws(), h3 = a.sb.r40heat._st().H.join();
+  ok(t1 === 1 && d1 === 0 && dr1 === 1 && h1 === 'a:bbbbb' && t2 === 1 && d2 === 20000 && dr2 === 1 && dr3 === 2 && h3 === 'a:aaaaa', 'reason: r44_heat_not_too_often ' + JSON.stringify([t1, d1, dr1, h1, t2, d2, dr2, dr3, h3]));
+  // 反方向：有變就要換(不會一直不換);滑鼠在左欄上那次不換，滑鼠離開再排一次就換
+  const b = mk(); b.hover(true); b.st.aaaaa.r = 'code'; b.ping(); b.fire(); const k1 = b.draws(); b.hover(false);
+  b.H2['d:mouseout']({ target: { closest: () => ({ contains: () => false }) }, relatedTarget: null }); b.fire(); const k2 = b.draws();
+  b.st.aaaaa.r = 'code'; b.ping(); const k3 = b.timers.length;
+  ok(k1 === 0 && k2 === 1 && b.sb.r40heat._st().H.join() === 'a:aaaaa' && k3 === 0, 'reason: r44_heat_does_move ' + JSON.stringify([k1, k2, k3]));
+  // 排序:shell srt 只在 …#ai 串裡把運作中的排前面;釘住的照舊最上;不寫計時輪詢;r40-data 載這支
+  const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const s0 = sh.indexOf('const srt=(p,L,f)=>'), s1 = sh.indexOf('\n', s0);
+  const srt = (heat, pin) => new Function('SD', 'window', sh.slice(s0, s1) + '\nreturn srt;')({ ord: {}, pin: new Set(pin) }, { __r40Heat: new Set(heat) });
+  const L = [{ k: 'a:1' }, { k: 'a:2' }, { k: 'a:3' }];
+  const o1 = srt(['a:3'], [])('p:#ai', L, (x) => x.k).map((x) => x.k).join(), o2 = srt(['a:3'], ['a:1'])('p:#ai', L, (x) => x.k).map((x) => x.k).join(), o3 = srt(['a:3'], [])('top', L, (x) => x.k).map((x) => x.k).join();
+  ok(o1 === 'a:3,a:1,a:2' && o2 === 'a:1,a:3,a:2' && o3 === 'a:1,a:2,a:3' && !/setInterval/.test(src) && rd.includes("ht.src = 'r40-heat.js';"), 'reason: r44_heat_sort ' + JSON.stringify([o1, o2, o3]));
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
