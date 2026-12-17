@@ -793,6 +793,14 @@ k r40-perm.js "const jobs = [readTurn(sid)];" "const jobs = [];"
 k r40-perm.js '${safeSay}</section>' '</section>'
 # RS396 重開期間又送一次(409 seat_restarting)只寫代號(r42_perm_restarting_said)
 k r40-perm.js "seat_restarting: 'AIB 正在重新啟動這一位" "x_restarting: 'AIB 正在重新啟動這一位"
+# RS397 貼卡加入在跳指紋前被拒(forbidden + reason)還是只寫「這張卡片沒有權限」(ez_add_forbidden_busy_says_reason)
+w "  const ezWhy = (e) => ezForbid(e) || ezErr(ezCodeOf(e));" "  const ezWhy = (e) => ezErr(ezCodeOf(e));"
+# RS398 另一個指紋窗還開著(pair_touch_busy)不講要先關掉那個(ez_add_forbidden_busy_says_reason)
+w "if (r === 'pair_touch_busy') return ezW('forbidBusy');" "if (r === 'pair_touch_busyX') return ezW('forbidBusy');"
+# RS399 叫不出本人驗證的別名(owner_check_none 等)不照原因說(ez_add_forbidden_owner_off_says_reason)
+w "if (a === 'owner_check_unavailable') return ezW('forbidOwnerOff');" "if (r === 'owner_check_unavailable') return ezW('forbidOwnerOff');"
+# RS400 另一個方向:沒 reason 的 forbidden 也改寫(應照舊「這張卡片沒有權限」;ez_add_forbidden_no_reason_unchanged)
+w "return c === 'forbidden' && typeof r === 'string' && r ? r : ''; };" "return c === 'forbidden' ? String(r || 'x') : ''; };"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
