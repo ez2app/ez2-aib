@@ -147,7 +147,7 @@ pub(crate) fn sha_hex(b: &[u8]) -> String {
 
 /// `aib-xtask knife-fleet …` usage.
 pub const USAGE: &str = "aib-xtask knife-fleet plan  --commit SHA --hosts NAME:OS[,NAME:OS…] [--secs LEDGER]... [--source PREFIX]... [--subset SCRIPT]... [--os OS,…] --out PLAN.json\n\
-aib-xtask knife-fleet run   --plan PLAN.json --host NAME [--only-script SCRIPT] [--reuse-page PREV.jsonl | --continue SHA256] --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
+aib-xtask knife-fleet run   --plan PLAN.json --host NAME [--only-script SCRIPT] [--reuse-page PREV.jsonl | --continue SHA256] [--root-gb 17] [--floor-gb 15] --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
 aib-xtask knife-fleet merge --plan PLAN.json --out RECEIPT.md [--sums SHA256SUMS] LEDGER...\n\
 aib-xtask knife-fleet queue init|drive|merge … (⑦: one script at a time, from a shared list; see knife_fleet_queue)";
 
@@ -532,20 +532,24 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
     // step 4 (9ad07): --reuse-page PREV: the page knives (crate apps) BIT in PREV, a ledger of
     // this commit, are seeded in; the engine reuses one only when its tree hash is the same.
     // Crate knives are never seeded: they run again.
+    // 9ad07 12-18: the root grows on the temp folder's disk; start only when free - root > line
+    let gb = |k: &str, d: u64| -> Result<u64, String> {
+        o.get(k)
+            .and_then(|v| v.first())
+            .map_or(Ok(d), |v| v.parse().map_err(|_| format!("--{k} {v}: not a number")))
+    };
+    println!(
+        "{}",
+        aib_knife::disk::gate(&std::env::temp_dir(), gb("root-gb", 17)?, gb("floor-gb", 15)?)?
+    );
     let mut seeded: BTreeSet<String> = BTreeSet::new();
     let mut continued_rows = 0usize;
     if let Some(want) = &cont {
-        let meta = format!("{}.meta.json", ledger.display());
-        if Path::new(&meta).exists() {
-            return Err(format!("{meta}: that run finished, nothing to continue"));
-        }
         let ledger_s = ledger.display().to_string();
-        let got = sha_hex(&std::fs::read(&ledger).map_err(|e| format!("{ledger_s}: {e}"))?);
-        if got != *want {
-            return Err(format!(
-                "{ledger_s}: sha256 {got}, not the {want} the stop recorded"
-            ));
-        }
+        let bytes = std::fs::read(&ledger).map_err(|e| format!("{ledger_s}: {e}"))?;
+        let meta = format!("{ledger_s}.meta.json");
+        let got = continue_check(&bytes, want, Path::new(&meta).exists())
+            .map_err(|e| format!("{ledger_s}: {e}"))?;
         let names: BTreeSet<String> = mine.iter().map(|(k, _)| k.clone()).collect();
         let prev = read_jsonl(std::slice::from_ref(&ledger_s))?;
         continued_rows = prev.len();
@@ -813,6 +817,19 @@ pub fn seed_rows(prev: &[serde_json::Value], mine: &BTreeSet<String>) -> Vec<ser
         .collect()
 }
 
+/// A ledger may be continued only when it is the bytes the stop recorded (`want`, its sha256)
+/// and its run did not finish (no meta). Ok = its sha256.
+pub fn continue_check(bytes: &[u8], want: &str, has_meta: bool) -> Result<String, String> {
+    if has_meta {
+        return Err("that run finished (its meta is there), nothing to continue".into());
+    }
+    let got = sha_hex(bytes);
+    if got != want {
+        return Err(format!("sha256 {got}, not the {want} the stop recorded"));
+    }
+    Ok(got)
+}
+
 /// The BIT rows a stopped run of `host` left, to go on with (`--continue`). Every row must be one
 /// of this host's knives of this plan with this host's knife uid; any other row is refused.
 pub fn continue_rows(
@@ -929,6 +946,18 @@ mod tests {
 
     /// A stopped run goes on: its BIT rows are kept, a row of another host or knife is refused,
     /// and after the run each knife has one row, the kept ones marked reused.
+    /// 9ad07 12-18: one character changed in the ledger ⇒ not continued; a finished run neither.
+    #[test]
+    fn a_changed_or_finished_ledger_is_not_continued() {
+        let l = b"{\"knife\":\"a\",\"status\":\"BIT\"}\n".to_vec();
+        let want = sha_hex(&l);
+        assert_eq!(continue_check(&l, &want, false), Ok(want.clone()), "reason: same_refused");
+        let mut one = l.clone();
+        one[3] ^= 1;
+        assert!(continue_check(&one, &want, false).is_err(), "reason: changed_taken");
+        assert!(continue_check(&l, &want, true).is_err(), "reason: finished_taken");
+    }
+
     #[test]
     fn a_stopped_run_continues_from_its_own_bits() {
         let j = |k: &str, h: &str, s: &str| serde_json::json!({"knife": k, "knife_uid": format!("fleet:{h}::{k}#1"), "status": s});

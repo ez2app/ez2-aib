@@ -20,6 +20,7 @@
 
 pub mod anchor;
 pub mod count;
+pub mod disk;
 pub mod head;
 pub mod names;
 pub mod outcome;

@@ -38,6 +38,7 @@
 //! | DBT1 | `clock_gettime(CLOCK_MONOTONIC)` (macOS), `clock_gettime(CLOCK_BOOTTIME)` (Linux), `QueryInterruptTime` (Windows) ([`bootclock`]): milliseconds since boot with sleep counted, for AI Dev Flow's time spans (FLOW 1.1 做法 r2 M3); Windows and Linux as documented, not yet measured across a sleep | **public** (`time.h`, `realtimeapiset.h`) |
 //! | PW1 | on battery, low power ([`power`]): IOKit, `NSProcessInfo`, WinRT | public |
 //! | K1 | `RegisterHotKey(NULL, 1..=3, MOD_CONTROL \| … \| MOD_NOREPEAT)`, `GetMessageW`, `OpenInputDesktop` / `GetUserObjectInformationW(UOI_NAME)` / `CloseDesktop` ([`hotkey`], Windows only; elsewhere not there yet): at most three system-wide keys the person set, held by a process of their own (`aibd hotkey-run`) that ends with aibd. The system tells only of those keys: no hook, no raw input, no key state (`test_only_calls` refuses their names); nothing is told while the lock screen is up | public (`winuser.h`) |
+//! | DF1 | `statvfs` (macOS, Linux), `GetDiskFreeSpaceExW` (Windows) ([`diskfree`]): the bytes free to this user on the disk a path is on; knife-fleet does not start a run that would take a test machine under its 15 GB line (9ad07 12-18) | **public** (`sys/statvfs.h`, `fileapi.h`) |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
 //! T1 reading would cause an action, so it fails closed (error, never 0 or a guess).
@@ -87,6 +88,7 @@ pub mod capture;
 pub mod credstore;
 #[cfg(target_os = "macos")]
 pub mod disclaim;
+pub mod diskfree;
 // DESIGN-durable-replace-c2f0b-1128: flush, then rename (Windows MoveFileExW WRITE_THROUGH)
 pub mod durable;
 pub mod fake;
