@@ -47,8 +47,12 @@ pub fn check(repo: &Path, file: &Path, src: &Source) -> Result<String, String> {
     let Source::Commit(asked) = src else {
         return Err("--head-file needs --from-commit (a worktree is no one head)".into());
     };
-    let meta = std::fs::metadata(file)
+    // a link is not followed: the head file is the file named, not where a link points (afb95 N1)
+    let meta = std::fs::symlink_metadata(file)
         .map_err(|e| format!("the head file {} is not read: {e}", file.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("the head file {} is a link", file.display()));
+    }
     if !meta.is_file() || meta.len() > HEAD_FILE_MAX {
         return Err(format!(
             "the head file {} is not a file of at most {HEAD_FILE_MAX} bytes",
@@ -57,10 +61,14 @@ pub fn check(repo: &Path, file: &Path, src: &Source) -> Result<String, String> {
     }
     let text = std::fs::read_to_string(file)
         .map_err(|e| format!("the head file {} is not read: {e}", file.display()))?;
+    // a commit is never read as a flag (afb95 N2): refused here, and git is told options end
+    if asked.is_empty() || asked.starts_with('-') {
+        return Err(format!("commit {asked:?} is not a commit name"));
+    }
     let full = std::process::Command::new("git")
         .arg("-C")
         .arg(repo)
-        .args(["rev-parse", "--verify", "--quiet"])
+        .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
         .arg(format!("{asked}^{{commit}}"))
         .output()
         .ok()
@@ -125,6 +133,15 @@ mod tests {
         // not a git repo: the commit cannot be resolved, so it is a no
         let e = check(&d, &ok, &src).unwrap_err();
         assert!(e.contains("not a commit"), "reason: unresolved_taken {e}");
+        let e = check(&d, &ok, &Source::Commit("--output=x".into())).unwrap_err();
+        assert!(e.contains("not a commit name"), "reason: flag_taken {e}");
+        #[cfg(unix)]
+        {
+            let link = d.join("link.txt");
+            std::os::unix::fs::symlink(&ok, &link).unwrap();
+            let e = check(&d, &link, &src).unwrap_err();
+            assert!(e.contains("is a link"), "reason: link_followed {e}");
+        }
         std::fs::remove_dir_all(&d).ok();
     }
 }

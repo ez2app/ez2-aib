@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aib-knives: os=any
+# aib-knives: os=unix   # HF8 bites the link test, which is cfg(unix); the rest run anywhere
 # aib-knife --head-file (r45, 001c4 12-17, 9ad07 (b)): the head shipped must be the commit asked
 # for; a head file not there, too big or not in form is a no; a worktree run is a no; both the
 # one-script form and `aib-knife run` stop with HEAD-STOP (exit 4) before anything runs.
@@ -40,3 +40,9 @@ hb '    if let Some(stop) = head_gate(&repo, &head_at, &src) {' \
 # HF7 the one-script form never asks the head file
 hb '    if let Some(stop) = head_gate(&repo, &head_file, &src) {' \
    '    if let Some(stop) = head_gate(&repo, &head_file.clone().filter(|_| false), &src) { // knife'
+# HF8 a link is followed to the file it points at (afb95 N1)
+hu '    if meta.file_type().is_symlink() {' '    if meta.file_type().is_symlink() && meta.len() > u64::MAX - 1 { // knife' \
+  a_head_file_not_read_or_a_worktree_run_is_refused
+# HF9 a commit that starts with - goes to git as a flag (afb95 N2)
+hu "    if asked.is_empty() || asked.starts_with('-') {" "    if asked.is_empty() { // knife" \
+  a_head_file_not_read_or_a_worktree_run_is_refused
