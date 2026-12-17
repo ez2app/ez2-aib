@@ -39,8 +39,8 @@ si '        .filter(|(_, s)| !held.contains(s))' \
 pp '    if order.first().and_then(Value::as_str) != Some("you") {' \
    '    if order.first().and_then(Value::as_str) != Some("you") && false {'
 # AJ8 a home in a slot not there is taken (red on bad_shape_taken)
-pp '        if !short || !slot.as_str().is_some_and(|x| ids.contains(x)) {' \
-   '        if !short || !slot.as_str().is_some_and(|x| ids.contains(x) || !x.is_empty()) {'
+pp '                .is_some_and(|x| x == HOME_OUT || ids.contains(x))' \
+   '                .is_some_and(|x| x == HOME_OUT || ids.contains(x) || !x.is_empty())'
 # AJ9 a 13th slot is taken (red on bad_shape_taken)
 pp '    if slots.len() > SLOTS_MAX {' \
    '    if slots.len() > SLOTS_MAX + 1 {'
