@@ -846,11 +846,21 @@ k r40-i18n.js "'刪掉這格': [" "'刪掉這格X': ["
 # RS428 帶名字的那幾句(編輯格子「…」等)沒有四語(r44_slot_dialog_four_languages)
 k r40-i18n.js "['編輯格子「{x}」', [" "['編輯格子「{x}」X', ["
 # RS429 影子頭像下又寫「出門中」,看不出它在做什麼(r44_slot_shadow_says_state)
-k r40-aislots.js "const lbl = NAME[sh.st] || (sh.alert ? NAME.you : '出門中');" "const lbl = sh.alert ? NAME.you : '出門中';"
+k r40-aislots.js "lbl = (w && w.t) || NAME[sh.st] || (sh.alert ? NAME.you : '出門中');" "lbl = sh.alert ? NAME.you : '出門中';"
 # RS430 點的顏色不跟狀態格(r44_slot_shadow_says_state)
-k r40-aislots.js "sm.className = 'rmstx k-' + (ST.includes(sh.st) ? sh.st : 'idle');" "sm.className = 'rmstx';"
+k r40-aislots.js "sm.className = 'rmstx k-' + ((w && w.r) || (ST.includes(sh.st) ? sh.st : 'idle'));" "sm.className = 'rmstx';"
 # RS431 影子沒帶它現在的狀態(r44_slot_shadow_state_from_model)
 k r40-aislots.js "alert: s.out === 'you', st: s.out });" "alert: s.out === 'you' });"
+# RS432 左欄又去翻格子的 DOM(同一席兩格時抓第一格、在家寫格名;r44_left_reads_seat_state)
+k shell.js "const w=CW?.f.contentWindow?.__seatState?.[o.code];return w?[w.r,w.t]:" "const w=CW?.f.contentDocument?.querySelector('.rmb')&&null;return w?[w.r,w.t]:"
+# RS433 左欄又跟著每秒的鎖定倒數重算(r44_left_reads_seat_state)
+k shell.js "location.origin);lkMenu();if(!act" "location.origin);sdTick();lkMenu();if(!act"
+# RS435 在家(3 秒內還沒出門)的席寫成它做事的狀態,跟格子不一致(r44_seat_state_one_source)
+k r40-aislots.js "return slot(h).stay ? s.raw : 'idle'; }," "return s.raw; },"
+# RS436 沒變也每次通知外框(r44_seat_state_published_on_change)
+k r40-aislots.js "if (ch) try { parent.postMessage('aib-rooms'" "if (true) try { parent.postMessage('aib-rooms'"
+# RS437 影子頭像下的字不讀同一份(r44_slot_shadow_says_state)
+k r40-aislots.js "const w = SS[sh.seat], lbl = (w && w.t) ||" "const w = null, lbl ="
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

@@ -305,6 +305,11 @@ js = once(js, "const lgSet=()=>{lgKeep();draw();lgSend()},lgSend=()=>CW?.f.conte
 js = once(js, "${['model','brain','role'].map(f=>fd(c,f)).join('')}</div>", "${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src&&r40src.row?r40src.row(o.code,panel):''}</div>", 'S54');
 // S54b(b58db 12-17,Andy「AI 模型上方，應該要有個 AI 品牌…切換後要生物辨識」):設定窗多一格 AI 品牌，在模型上面
 js = once(js, "${['model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src", "${['brand','model','brain','role'].map(f=>fd(c,f)).join('')}${window.r40src", 'S54b');
+// S55(39ac5 r44,Andy 12-17 19:4x「這兩個的狀態要聯動,也要把他們在那個格子同步,但要注意效能」):
+//  a 左欄每席的狀態字與點的顏色讀對話框的 window.__seatState(r40-aislots.js 每次排格算一次),不再去翻格子的 DOM(同一席出現在兩格時只抓到第一格、在自訂格的家裡寫成格名)
+//  b 左欄不跟著每秒的鎖定倒數重算:對話框有變才送 'aib-rooms',那時才更新(只改有變的那幾個字)
+js = once(js, "const b=CW?.f.contentDocument?.querySelector(`.rmb[data-rs=\"${o.code}\"]`)?.closest('.rmc');return b?[b.dataset.r,b.querySelector('h4').firstChild.textContent]:['idle','閒置中']};", "const w=CW?.f.contentWindow?.__seatState?.[o.code];return w?[w.r,w.t]:['idle','閒置中']};", 'S55a');
+js = once(js, "location.origin);sdTick();lkMenu();", "location.origin);lkMenu();", 'S55b');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

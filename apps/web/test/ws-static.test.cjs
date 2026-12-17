@@ -15193,10 +15193,30 @@ lateChecks.push((async () => {
       const fb = { __slots: 1, querySelector: (q) => (q === '[data-in="s1"]' ? into : q === '.rmb[data-rs="aa111"]' ? real : null), querySelectorAll: () => [] };
       A.decorate(fb, { cells: { s1: { seats: [], shadows: [{ seat: 'aa111', alert, st }] } } }); return sm.textContent + '|' + sm.className; };
     const r = [shadow('think', false), shadow('run', false), shadow('you', true)];
-    ok(JSON.stringify(r) === '["想與回覆|rmstx k-think","執行測試|rmstx k-run","等你決定|rmstx k-you"]', 'reason: r44_slot_shadow_says_state ' + JSON.stringify(r));
+    box.__seatState.aa111 = { r: 'look', t: '查資料' }; const r2 = shadow('think', false); delete box.__seatState.aa111;
+    ok(JSON.stringify(r) === '["想與回覆|rmstx k-think","執行測試|rmstx k-run","等你決定|rmstx k-you"]' && r2 === '查資料|rmstx k-look', 'reason: r44_slot_shadow_says_state ' + JSON.stringify(r));
     const m = T.create({ prefs: { slots: [S('s1', '前台', '', false)], order: ['you', 's1'], home: { aa111: 's1' } }, setTimeout: (f) => { f(); return 1; }, clearTimeout: () => {} }); m.state('aa111', 'idle'); m.state('aa111', 'think');
     const sh = m.view().cells.s1.shadows;
     ok(sh.length === 1 && sh[0].st === 'think' && !r.some((x) => /出門中/.test(x)), 'reason: r44_slot_shadow_state_from_model ' + JSON.stringify(sh)); }
+  // r44 左欄 × 格子聯動(Andy 12-17 19:4x):同一份資料 ⇒ 格子放的格、左欄的字與點、自訂格影子的字一致;左欄不再翻格子的 DOM
+  { const m = T.create({ prefs: { slots: [S('s1', '前台', '', false), S('s2', '審查', '', false)], order: ['you', 's1', 's2'], home: { aa111: 's1', cc333: 's2' } }, setTimeout: (f) => { f(); return 1; }, clearTimeout: () => {} });
+    const feed = { aa111: 'think', bb222: 'run', cc333: 'idle', dd444: 'you' };
+    for (const [c, k] of Object.entries(feed)) { m.state(c, 'idle'); m.state(c, k); }
+    const V = m.view(), cellOf = (c) => Object.keys(V.cells).filter((k) => T.ST.includes(k) && V.cells[k].seats.includes(c));
+    const st = Object.fromEntries(Object.keys(feed).map((c) => [c, m.stateOf(c)]));
+    ok(JSON.stringify(st) === '{"aa111":"think","bb222":"run","cc333":"idle","dd444":"you"}' && Object.keys(feed).every((c) => c === 'cc333' ? cellOf(c).length === 0 : JSON.stringify(cellOf(c)) === JSON.stringify([st[c]])) && V.cells.s1.shadows[0].st === st.aa111, 'reason: r44_seat_state_one_source ' + JSON.stringify([st, V.cells]));
+    const w = T.create({ prefs: { slots: [S('s1', '前台', '', false)], order: ['you', 's1'], home: { aa111: 's1' } }, setTimeout: () => 1, clearTimeout: () => {} }); w.state('aa111', 'idle'); w.state('aa111', 'code'); const W = w.view();
+    ok(W.cells.s1.seats.includes('aa111') && w.stateOf('aa111') === 'idle', 'reason: r44_seat_state_one_source 3 秒內還在家 ' + w.stateOf('aa111')); }
+  { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), s0 = sh.indexOf('const sst=o=>'), s1 = sh.indexOf('\n', s0);
+    const CW = { f: { contentWindow: { __seatQueued: () => false, __seatState: { aa111: { r: 'think', t: '想與回覆' } } }, contentDocument: { querySelector: () => { throw new Error('左欄又去翻格子的 DOM'); } } } };
+    const sst = new Function('CW', sh.slice(s0, s1) + '\nreturn sst;')(CW);
+    let r; try { r = [sst({ st: 'ok', code: 'aa111' }), sst({ st: 'ok', code: 'zz999' })]; } catch (e) { r = String(e.message); }
+    ok(JSON.stringify(r) === '[["think","想與回覆"],["idle","閒置中"]]' && !/sdTick\(\);lkMenu\(\)/.test(sh) && /e\.data==='aib-rooms'\)sdTick\(\)/.test(sh), 'reason: r44_left_reads_seat_state ' + JSON.stringify(r)); }
+  // 頁面:view() 把 {r, t} 寫進 __seatState,只改有變的席;有變才通知外框
+  { const posts = []; box.parent = { postMessage: (m) => posts.push(m) }; box.location = { origin: 'x' }; const P = A._page;
+    P.inst.state('ee555', 'idle'); P.inst.state('ee555', 'run'); A.view(['ee555']); const n1 = posts.length, a1 = JSON.stringify(box.__seatState);
+    A.view(['ee555']); const n2 = posts.length; P.inst.state('ee555', 'think'); A.view(['ee555']);
+    ok(a1 === '{"ee555":{"r":"run","t":"執行測試"}}' && n1 === 1 && n2 === 1 && posts.length === 2 && box.__seatState.ee555.t === '想與回覆' && A.view([]) && !('ee555' in box.__seatState), 'reason: r44_seat_state_published_on_change ' + JSON.stringify([a1, n1, n2, posts.length])); }
   A._page.setHome('aa111', null); for (let i = 0; i < 10 && calls.filter(Boolean).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
   const sent = calls.filter(Boolean);
   ok(sent.length === 2 && JSON.stringify(sent[0].value.home) === '{"aa111":"-"}' && JSON.stringify(sent[1].value.home) === '{}' && !('desc' in sent[1].value.slots[0]) && !('auto' in sent[1].value.slots[0]) && sent[1].value.slots[0].name === '前台', 'reason: r44_slot_old_aibd_saves_rest ' + JSON.stringify(sent));
@@ -17144,7 +17164,7 @@ lateChecks.push((async () => {
   const cells = {}; for (const m of html.matchAll(/<div class="rmc k-(\w+)" data-r="\w+"><h4>([^<]*)/g)) cells[m[1]] = m[2];
   const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), s0 = sh.indexOf('const sst=o=>'), s1 = sh.indexOf('\n', s0);
   const home = { aaaaa: 'code', bbbbb: 'idle', ccccc: 'idle', ddddd: 'idle' };
-  const CW = { f: { contentWindow: { __seatQueued: (c) => Q2.includes(c) }, contentDocument: { querySelector: (q) => { const c = /data-rs="(\w+)"/.exec(q)[1], r = home[c]; return r ? { closest: () => ({ dataset: { r }, querySelector: () => ({ firstChild: { textContent: cells[r] } }) }) } : null; } } } };
+  const CW = { f: { contentWindow: { __seatQueued: (c) => Q2.includes(c), __seatState: Object.fromEntries(Object.entries(home).map(([c, r]) => [c, { r, t: cells[r] }])) }, contentDocument: { querySelector: (q) => { const c = /data-rs="(\w+)"/.exec(q)[1], r = home[c]; return r ? { closest: () => ({ dataset: { r }, querySelector: () => ({ firstChild: { textContent: cells[r] } }) }) } : null; } } } };
   const sst = new Function('CW', sh.slice(s0, s1) + '\nreturn sst;')(CW);
   const left = ['aaaaa', 'bbbbb', 'ccccc'].map((c) => sst({ st: 'ok', code: c }));
   ok(t0 > 0 && s0 > 0 && cells.idle === '閒置中' && html.includes('<h4>閒置中<i class="rmq"> · 排隊 2</i><b>3</b></h4>') && !/排隊/.test(cells.code)

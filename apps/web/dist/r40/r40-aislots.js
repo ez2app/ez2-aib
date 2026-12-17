@@ -122,6 +122,8 @@
       // 頁面用:這一輪還在的席(關掉的席拿掉)、這席的家、現在的狀態、現在這份 prefs
       keep(ids) { const on = new Set(ids.map(String)); for (const [seat, s] of S) if (!on.has(seat)) { stop(s); S.delete(seat); } },
       homeOf, slot, isAuto, manual: (seat) => !!(P && P.home[seat]),
+      // r44(Andy 12-17 19:4x「這兩個的狀態要聯動,也要把他們在那個格子同步」):一席一個運作狀態,跟 view() 放的格同一條規則
+      stateOf(seat) { const s = S.get(String(seat)); if (!s) return 'idle'; const h = homeOf(String(seat)); if (!h) return s.out || s.raw; if (s.out !== null) return s.out; return slot(h).stay ? s.raw : 'idle'; },
       raw: (seat) => (S.get(String(seat)) || {}).raw || 'idle',
       get P() { return P; },
     };
@@ -251,7 +253,17 @@
 
   // chat-room40 C32 叫的幾支
   function feed(id, key) { inst.state(id, key); }
-  function view(ids) { inst.keep(ids); return (lastV = inst.view()); }
+  // 席狀態唯一來源(r44):格子放哪一格、外框左欄寫什麼字與點的顏色、自訂格影子寫什麼,都讀這一份;每次 view() 算一次,只改有變的席
+  const SS = (typeof window !== 'undefined' && window.__seatState) || {};
+  if (typeof window !== 'undefined') window.__seatState = SS;
+  function publish(ids) {
+    let ch = 0; const on = new Set(ids.map(String));
+    for (const k of Object.keys(SS)) if (!on.has(k)) { delete SS[k]; ch++; }
+    for (const id of on) { const r = inst.stateOf(id), t = NAME[r] || NAME.idle, o = SS[id]; if (!o || o.r !== r || o.t !== t) { SS[id] = { r, t }; ch++; } }
+    if (ch) try { parent.postMessage('aib-rooms', location.origin); } catch (e) { /* 沒有外框(單獨開對話框):不用通知 */ }
+    return ch;
+  }
+  function view(ids) { inst.keep(ids); lastV = inst.view(); publish(ids); return lastV; }
   const name = (r) => (NAME[r] || (inst.slot(r) || {}).name || r);
   const st = (id, r) => (ST.includes(r) ? r : inst.raw(id));
   const sig = (V) => JSON.stringify([LOADED, REV, theme(), V.order, V.auto || [], window.r40i18n ? document.documentElement.lang : '', Object.entries(V.cells).map(([k, c]) => [k, c.seats, c.shadows]), P() && P().slots]); // 不含 icon:滑過只換圖(icons),不重畫整排
@@ -287,10 +299,10 @@
         g.removeAttribute('data-rs'); g.removeAttribute('title'); g.removeAttribute('draggable');
         g.classList.add('rmsh'); g.dataset.shadow = sh.seat;
         // Andy 12-17 19:0x「出門中改成運作狀態,例如想與回覆就寫想與回覆」:寫它現在在的那個狀態格的名字(四語跟著狀態格),點的顏色也跟那一格
-        const lbl = NAME[sh.st] || (sh.alert ? NAME.you : '出門中');
+        const w = SS[sh.seat], lbl = (w && w.t) || NAME[sh.st] || (sh.alert ? NAME.you : '出門中'); // 跟外框左欄、格子同一份(__seatState)
         g.setAttribute('aria-label', `${sh.seat} 的家(${sh.alert ? '它在等你決定' : '它出門做事中'}),點一下跳到它現在的位置`);
         g.title = g.getAttribute('aria-label');
-        const sm = g.querySelector('small'); if (sm) { sm.textContent = lbl; sm.className = 'rmstx k-' + (ST.includes(sh.st) ? sh.st : 'idle'); }
+        const sm = g.querySelector('small'); if (sm) { sm.textContent = lbl; sm.className = 'rmstx k-' + ((w && w.r) || (ST.includes(sh.st) ? sh.st : 'idle')); }
         for (const p of g.querySelectorAll('progress')) p.remove();
         into.append(g);
       }
@@ -528,6 +540,6 @@ ${old ? '' : `<div class="rdt"><button type="button" data-tpl ${left < 1 ? 'disa
 
   if (mm && mm.addEventListener) mm.addEventListener('change', () => { inst.setReduced(mm.matches); reIcons(); });
   document.addEventListener('visibilitychange', () => { inst.setHidden(document.hidden); reIcons(); });
-  Object.assign(api, { feed, view, homed: (id) => !!inst.homeOf(id), name, st, sig, cell, addH, decorate, load, _page: { inst, openDlg, openMenu, template, setHome, place, nudge, upload, svgWash, upUrl } });
+  Object.assign(api, { feed, view, homed: (id) => !!inst.homeOf(id), name, st, sig, cell, addH, decorate, load, _page: { inst, publish, SS, openDlg, openMenu, template, setHome, place, nudge, upload, svgWash, upUrl } });
   load();
 })();
