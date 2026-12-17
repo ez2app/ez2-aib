@@ -357,8 +357,8 @@ k r40/r40-data.js "sc.src = 'r40-src.js';" "sc.src = '';"
 k r40/widgets/aib-host/aib-host.js "const S = window.__r40Slots; if (!S) return;" "const S = window.__r40Slots; if (!S) return; fetch('/api/v1/x');"
 # CK178 共用 rAF 不限 30 fps(r40_hostbar_one_raf;效能守則 4)
 k r40/widgets/r40-slots.js "if (t - rafLast >= 33) {" "if (true) {"
-# CK179 風扇改回每格改 SVG 屬性(會重新排版)(r40_hostbar_anim_compositor;效能守則 5)
-k r40/widgets/aib-host/aib-host.js 'R.fan.style.transform = `rotate(${A.fan.toFixed(1)}deg)`;' $'R.fan.setAttribute(\'transform\', `rotate(${A.fan.toFixed(1)})`);'
+# CK179 狀態燈改回每格改 SVG 屬性(會重新排版)(r40_hostbar_anim_compositor;效能守則 5;r45 風扇拿掉後 39ac5 改錨在狀態燈)
+k r40/widgets/aib-host/aib-host.js "for (const e of A.lamps) e.style.opacity = lo;" "for (const e of A.lamps) e.setAttribute('opacity', lo);"
 # CK180 連不上的主機不畫成暗灰(r40_host_states)
 k r40/widgets/aib-host/aib-host.js "(!h || h.state === 'offline' ? 'off' :" "(!h ? 'off' :"
 # CK181 「確認清理」假裝能按(真的刪還沒接上)(r40_host_clean_not_faked)

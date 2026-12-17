@@ -992,17 +992,55 @@ k widgets/r40-widgets.css "height:calc(6px + var(--hb-thick,2) * 3px);" "height:
 # RS502 沙發開關沒接到 class(r45_sofa_vars_only_on_change)
 k widgets/r40-slots.js "HB.root.classList.toggle('sofa', !!HB.look.sofa);" "HB.root.classList.toggle('sofa', true);"
 # RS503 坐墊擋住點擊(r45_sofa_cell_layers)
-k widgets/r40-widgets.css "transition:transform .18s cubic-bezier(.3,1.5,.6,1);pointer-events:none;z-index:1}" "transition:transform .18s cubic-bezier(.3,1.5,.6,1);z-index:1}"
+k widgets/r40-widgets.css "transition:transform var(--hb-ms,180ms) cubic-bezier(.3,1.5,.6,1);pointer-events:none;z-index:1}" "transition:transform .18s cubic-bezier(.3,1.5,.6,1);z-index:1}"
 # RS504 連不上還斜躺著(r45_sofa_cell_layers)
 k widgets/r40-widgets.css ".hb .hbh.off>:not(.hbcu):not(.hbos){transform:none} /* 連不上:坐直 */" "/* 連不上:坐直 */"
 # RS505 Linux 標誌不是黃底(r44_hostcard_os_icon_inline)
 k widgets/r40-widgets.css ".hb .hbh[data-os=linux]>.hbos{--os-bg:#ffc928;" ".hb .hbh[data-os=linux]>.hbos{--os-bg:#fff;"
 # RS506 平板的空間條被坐墊蓋住(r45_sofa_tablet)
-k widgets/aib-host/aib-host.js "{ class: 'diskbg', x: 12, y: 40, width: 60, height: 3, rx: 1.5 }" "{ class: 'diskbg', x: 12, y: 49, width: 60, height: 3, rx: 1.5 }"
+k widgets/aib-host/aib-host.js "crv(14, 50, 140, 26, 5); if (F.dk && M.disk != null) bar(14, 82, 140, 7," "crv(14, 50, 140, 26, 5); if (F.dk && M.disk != null) bar(14, 92, 140, 7,"
 # RS507 連不上用半透明(會透出沙發線;r45_sofa_offline)
-k widgets/aib-host/aib-host.css ".hbh.off .hbx .hled{filter:grayscale(1) brightness(.78)}" ".hbh.off .hbx .hled{opacity:.5}"
+k widgets/aib-host/aib-host.css ".hbh.off .hbx>svg{filter:grayscale(1) brightness(.78)}" ".hbh.off .hbx>svg{filter:grayscale(1) brightness(.78);opacity:.5}"
 # RS508 淺色底的沙發顏色沒了(r45_sofa_theme_colors)
 k widgets/r40-widgets.css ":root[data-theme=light] .hb{--sofa-b0:" ":root[data-theme=lite] .hb{--sofa-b0:"
+# RS510 主機列樣子的範圍沒擋(滑過放大 321、滑出 801 照收;r45_sofafx_look_fix)
+k widgets/r40-slots.js "if (Number.isInteger(v) && v >= R[0] && v <= R[1]) L[k] = v;" "if (Number.isInteger(v)) L[k] = v;"
+# RS511 滑出速度沒接到 CSS 變數(r45_sofa_look_vars)
+k widgets/r40-slots.js "'--hb-ms': L.ms + 'ms'," "'--hb-ms': '180ms',"
+# RS512 標誌標準直徑還是 20(Andy 22:34「再小一點點」= 17;r45_sofa_look_vars)
+k widgets/r40-slots.js "(L.os === 1 ? 14 : 17)" "(L.os === 1 ? 14 : 20)"
+# RS513 CPU 沒讀到畫成 0%(r45_sofafx_model)
+k widgets/aib-host/aib-host.js "M.cpu = c == null ? null : Math.round(c);" "M.cpu = Math.round(c || 0);"
+# RS514 曲線又先填 13 個假的點(r45_sofafx_no_fake)
+k widgets/aib-host/aib-host.js "const L = HIST.get(h.name) || []; L.push(c);" "const L = HIST.get(h.name) || []; if (!L.length) for (let i = 0; i < 13; i++) L.push(c); L.push(c);"
+# RS515 超過 3 輪沒更新不變淡(r45_sofafx_model)
+k widgets/aib-host/aib-host.js "M.stale = ag != null && cd != null && cd > 0 && ag > 3 * cd;" "M.stale = false;"
+# RS516 提醒沒蓋過「幾秒前」(r45_sofafx_screen_real)
+k widgets/aib-host/aib-host.js "if (M.alert) T(156, 20, 8.5, '⚠ ' + w4(M.alert), 'hot', 'end'); else if" "if (false) T(156, 20, 8.5, '⚠ ' + w4(M.alert), 'hot', 'end'); else if"
+# RS517 平板第三層的寬度門檻錯(r45_sofafx_tiers)
+k widgets/aib-host/aib-host.js "(hz ? (px < 80 ? 1 : px < 150 ? 2 : 3)" "(hz ? (px < 80 ? 1 : px < 250 ? 2 : 3)"
+# RS518 光效只開呼吸也在轉光環(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "if (fx === 2) el.style.setProperty('--os-a'," "if (fx) el.style.setProperty('--os-a',"
+# RS519 呼吸的 opacity 每格都寫(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "if (g !== A.og) { A.og = g;" "if (true) { A.og = g;"
+# RS520 連不上的標誌還在發光(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "const fx = A.os && !DIM[A.st] ?" "const fx = A.os ?"
+# RS521 減少動態還開 rAF(r45_sofafx_badge_glow)
+k widgets/aib-host/aib-host.js "const off2 = still ? () => {} : ctx.raf((dt0) => {" "const off2 = ctx.raf((dt0) => {"
+# RS522 光效「呼吸」沒藏光環(r45_sofafx_badge_glow)
+k widgets/r40-widgets.css ".hb.fx0 .hbos>.rg,.hb.fx1 .hbos>.rg," ".hb.fx0 .hbos>.rg,"
+# RS523 光環不照角度轉(r45_sofafx_badge_glow)
+k widgets/r40-widgets.css ";transform:rotate(var(--os-a,0deg))}" "}"
+# RS524 減少動態還換放大那張螢幕(r45_sofafx_layers_lamp)
+k widgets/aib-host/aib-host.css "@media (prefers-reduced-motion:reduce){.hbx .hs1{display:none}" "@media (prefers-reduced-motion:reduce){.hbx .hs1{}"
+# RS525 關掉「會閃」狀態燈照閃(r45_sofafx_layers_lamp)
+k widgets/aib-host/aib-host.js "A.st === 'busy' && lk.busy !== false ?" "A.st === 'busy' ?"
+# RS526 螢幕顯示關掉記憶體還畫(r45_sofafx_screen_real)
+k widgets/aib-host/aib-host.js "if (F.m) rows.push(['mem'," "rows.push(['mem',"
+# RS527 滑過放大的過場寫死 .18s(r44_hostcard_hover_grows_pushes)
+k widgets/r40-widgets.css "transform-origin:50% 100%;transition:transform var(--hb-ms,180ms) ease-out;--hbp:10px}" "transform-origin:50% 100%;transition:transform .18s ease-out;--hbp:10px}"
+# RS528 Windows 標誌的光不是藍色(r45_sofafx_brand_colors)
+k widgets/r40-widgets.css ".hb .hbh[data-os=windows]>.hbos{--os-g1:#3d9bff;" ".hb .hbh[data-os=windows]>.hbos{--os-g1:#888888;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
