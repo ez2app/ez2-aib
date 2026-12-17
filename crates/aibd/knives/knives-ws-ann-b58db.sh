@@ -12,7 +12,7 @@ k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
 # AN1 拖曳預覽又一律方框(r45_ann_preview_shape)
 k ws.js "    if (ANN.crop && ANN.tool !== 'crop') { const p =" "    if (false) { const p ="
 # AN2 裁切工具也畫成形狀，沒有虛線框(反方向;r45_ann_preview_shape)
-k ws.js "    if (ANN.crop && ANN.tool !== 'crop') {" "    if (ANN.crop) {"
+k ws.js "    if (ANN.crop && ANN.tool !== 'crop') { const p =" "    if (ANN.crop) { const p ="
 # AN3 一進來沒有整張選好(r45_ann_crop_tool)
 k ws.js "    annCrop({ x: 0, y: 0, w: img.naturalWidth || img.width, h: img.naturalHeight || img.height });" "    void 0;"
 # AN4 裁切工具沒把已畫的跟著搬(r45_ann_crop_tool)
@@ -22,7 +22,7 @@ k ws.js "['text', 'T 文字'], ['crop', '✂ 裁切']];" "['text', 'T 文字']];
 # AN6 工具名不在翻譯表(r45_ann_lang)
 k r40/r40-i18n.js "    '✂ 裁切': [" "    '✂ 剪裁': ["
 # AN7 號碼不會自動加一(r45_ann_num)
-k ws.js "const n = ANN.ops.filter((o) => o.t === 'num').length + 1;" "const n = 1;"
+k ws.js "n: ANN.ops.filter((o) => o.t === 'num').length + 1 }); ANN.sel = ANN.ops.length - 1;" "n: 1 }); ANN.sel = ANN.ops.length - 1;"
 # AN8 號碼畫成方框(r45_ann_num)
 k ws.js "    else if (o.t === 'num') {" "    else if (o.t === 'num_x') {"
 # AN9 字母快捷鍵不換工具(r45_ann_keys)
@@ -49,12 +49,12 @@ k ws.js "const design = ctHas('design_put') ?" "const design = true ?"
 k ws.js "if (m === 'drop') { CT.att.splice(k, 1); return render(); }" "if (m === 'drop') { return render(); }"
 # AN20 標註後送沒開那一張的標註窗(先紅 r45_shot_back_after_ann,r45_shot_pick 也守)
 k ws.js "im.onload = () => { annBuild(im, true, k); ANN.pickBack = true; }; im.src = a.full || a.thumb; return render(); }" "return render(); }"
-# AN21 選取工具點了不會選中(r45_ann_edit)
-k ws.js "const i = annHit(p); ANN.sel = i >= 0 ? i : null;" "const i = -1; ANN.sel = null;"
-# AN22 拖右下角不改大小、當成搬(r45_ann_edit)
-k ws.js "if (ANN.grab.size) annGrabSize(o, p); else annGrabMove(" "if (false) annGrabSize(o, p); else annGrabMove("
-# AN23 Delete 沒刪選中的(r45_ann_delete)
-k ws.js "e.preventDefault(); ANN.ops.splice(ANN.sel, 1); ANN.sel = null;" "e.preventDefault(); ANN.sel = null;"
+# AN21 點空心框裡面也當成按在線上(會誤搬;§6;r45_ann_select_move)
+k ws.js "if (t && (t.edge || t.i === ANN.sel)) { ANN.sel = t.i; annSnap();" "if (t) { ANN.sel = t.i; annSnap();"
+# AN22 ⌥ 拖還是去選 / 搬(要一定畫新的;§6;r45_ann_select_move)
+k ws.js "const t = e.altKey ? null : annPick(ANN.ops, p, tol, annMeasure);" "const t = annPick(ANN.ops, p, tol, annMeasure);"
+# AN23 搬了不能 ⌘Z(沒先存一份;§6;r45_ann_select_move)
+k ws.js "ANN.sel = t.i; annSnap(); ANN.grab = { k: 'mv', p, moved: false };" "ANN.sel = t.i; ANN.grab = { k: 'mv', p, moved: false };"
 # AN24 工具列拖不動(r45_ann_bar_drag)
 k ws.js "T.addEventListener('pointermove', (e) => { if (!g) return;" "T.addEventListener('pointermove', (e) => { if (true) return;"
 # AN25 拖到按鈕上也當成拖工具列(按鈕按不到;r45_ann_bar_drag)
@@ -79,6 +79,22 @@ k ws.js "T.addEventListener('pointerup', () => { if (g) annBarSave(); g = null; 
 k ws.js "annBarLoad().then(() => { if (ANN_BAR && T.isConnected !== false) put(ANN_BAR); });" ""
 # AN35 舊 aibd(讀不到 annbar)也去存(反方向;r45_ann_bar_drag)
 k ws.js "    if (ANN_BAR_REV == null || !ANN_BAR) return;" "    if (!ANN_BAR) return;"
+# AN36 疊在一起時沒選最上面那個(r45_ann_pick)
+k ws.js "    for (let i = ops.length - 1; i >= 0; i--) {" "    for (let i = 0; i < ops.length; i++) {"
+# AN37 觸控點選範圍沒放大(r45_ann_pick 的觸控那格由 annTol 給;r45_ann_touch)
+k ws.js "((e && e.pointerType === 'touch' ? 22 : 10) / (ANN.k || 1))" "(10 / (ANN.k || 1))"
+# AN38 拖白點不改大小(r45_ann_resize)
+k ws.js "    o.a = { x: fx, y: fy }; o.b = { x: p.x, y: p.y }; annFitR(o);" "    void fx; void fy;"
+# AN39 號碼工具點在已有的東西上又放一個新號碼(r45_ann_resize)
+k ws.js "    if (!moved && D.in != null) { ANN.sel = D.in; annDraw(); return annPop(); }" ""
+# AN40 編輯列換色不能 ⌘Z(r45_ann_pop)
+k ws.js "if (b) { annSnap(); o.col = b.dataset.annpc; return done(); }" "if (b) { o.col = b.dataset.annpc; return done(); }"
+# AN41 馬賽克也給換色(r45_ann_pop)
+k ws.js "const cols = o.t === 'mosaic' ? '' :" "const cols = false ? '' :"
+# AN42 匯出的線粗跟畫面不同比例(r45_ann_export_same)
+k ws.js "lw = Math.max(1, (o.w || 3) * k);" "lw = Math.max(2, 3 * k);"
+# AN43 又出現 ↖ 選取工具(r45_ann_no_sel_tool)
+k ws.js "const ANN_TOOLS = [['rect', '▭ 框']," "const ANN_TOOLS = [['sel', '↖ 選取'], ['rect', '▭ 框'],"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

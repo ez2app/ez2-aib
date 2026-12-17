@@ -2951,3 +2951,7 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .shotpick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0;padding:6px 10px;border:1px solid var(--gold);border-radius:999px;background:rgba(20,18,14,.92);font-size:13px}
 .shotpick>span{color:var(--gold);font-weight:700;margin-right:4px}
 .annc .annt.annfloat{cursor:move}.annc .annt.annfloat button{cursor:pointer}
+/* r45 截圖標註：選到時浮出的編輯列(b58db,DESIGN-shot-editor §6) */
+.annc .annpop{position:absolute;z-index:3;display:flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:calc(100% - 8px);padding:5px 8px;border:1px solid var(--gold);border-radius:12px;background:rgba(20,18,14,.95);box-shadow:0 8px 22px #000b}
+.annc .annpop .annpg{width:1px;height:18px;margin:0 3px;background:var(--line2)}
+.annc .annpop .k.on{border-color:var(--gold);color:var(--gold)}

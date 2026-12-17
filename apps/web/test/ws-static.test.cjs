@@ -8513,7 +8513,7 @@ const shortcutChecks = (async () => {
   // 卡片視窗(核准卡每次推送都會重畫):組字中不重建;有焦點的框沿用原節點
   const rc0 = ws.indexOf('  function renderCard() {'), rc = ws.slice(rc0, ws.indexOf('    if (!dlg.open) dlg.showModal();\n  }', rc0));
   ok(rc.includes('    if (html !== dlgHtml && imeHold(dlg)) { cardHeld = true; return; }') && rc.includes('const cKept = fkSet(dlg, html, dlg.dataset.id === n.id ? fkTake(dlg) : null); if (cwF && !cKept) {') && !/dlg\.innerHTML = html/.test(rc) && rc.includes("      if (html !== dlgHtml) { if (imeHold(dlg)) { cardHeld = true; return; } fkSet(dlg, html, dlg.dataset.evk === evk ? fkTake(dlg) : null);") && ws.includes('  function oaRepaint() { if (S.card && ((S.card.ev && S.card.ev.oa) || cardHeld)) { cardHeld = false; renderCard(); } }'), 'reason: card_dlg_ime_not_wired');
-  ok(ws.includes("      if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target; if (t.value.trim()) { ANN.ops.push("), 'reason: ann_text_enter_ime');
+  ok(ws.includes("      if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target, v = t.value.trim();"), 'reason: ann_text_enter_ime');
 }
 // fc7f9 12-07(Andy:Firefox + 嘸蝦米打快就出英字):render 時有焦點的輸入框沿用原節點(不換、不重新 focus)
 {
@@ -17757,15 +17757,14 @@ lateChecks.push((async () => {
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CSS = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
   const cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
   // 號碼：點一下放一個、自動加一;畫成實心圓 + 數字
-  { const down = cut('  function annDown(e) {', '\n  }\n') + '\n  }\n';
-    const ANN = { crop: { x: 0, y: 0, w: 10, h: 10 }, tool: 'num', ops: [{ t: 'rect' }], redo: [1], col: '#f00' };
-    const f = new Function('ANN', 'annPt', 'annPixel', 'annBtns', 'ctPicked', 'annText', 'annDraw', down + '\nreturn annDown;')(ANN, (e) => e.p, () => '', () => 'b', () => {}, () => {}, () => {});
-    f({ p: { x: 5, y: 6 } }); f({ p: { x: 7, y: 8 } });
-    const nums = ANN.ops.filter((o) => o.t === 'num');
+  { const src2 = cut('  // §6 點一下就選到', '  function annCrop(r) {'), ANN = { crop: { x: 0, y: 0, w: 400, h: 300 }, tool: 'num', ops: [], past: [], future: [], sel: null, k: 1, el: null, col: '#f00', cv: { setPointerCapture() {} } };
+    const F2 = new Function('ANN', 'ANN_COLORS', 'annPt', 'annPixel', 'annBtns', 'ctPicked', 'annText', 'annDraw', 'annCrop', 'ctPaint', src2 + '\nreturn { annDown, annUp };')(ANN, [], (e) => e.p, () => '', () => {}, () => {}, () => {}, () => {}, () => {}, () => {});
+    F2.annDown({ p: { x: 50, y: 60 }, pointerId: 1 }); F2.annUp(); ANN.sel = null; F2.annDown({ p: { x: 200, y: 80 }, pointerId: 1 }); F2.annUp();
+    const nums = ANN.ops.filter((o) => o.t === 'num'); ANN.redo = [];
     const op = cut('  function annOp(x, o, k, s) {', '  function annPaint(x, k) {'), calls = [];
     const x = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => { calls.push(k + (k === 'fillText' ? ':' + a[0] : '')); }), set: (t, k, v) => { t[k] = v; return true; } });
     new Function(op + '\nreturn annOp;')()(x, nums[1], 1, {});
-    ok(nums.length === 2 && nums[0].n === 1 && nums[1].n === 2 && nums[1].a.x === 7 && ANN.redo.length === 0 && calls.includes('arc') && calls.includes('fillText:2') && !calls.includes('strokeRect'), 'reason: r45_ann_num ' + JSON.stringify([nums, calls])); }
+    ok(nums.length === 2 && nums[0].n === 1 && nums[1].n === 2 && nums[1].a.x === 200 && ANN.redo.length === 0 && calls.includes('arc') && calls.includes('fillText:2') && !calls.includes('strokeRect'), 'reason: r45_ann_num ' + JSON.stringify([nums, calls])); }
   // 快捷鍵:字母換工具、1–5 換色、Enter 送出;在附一句話那格打字不攔
   { const key = cut('  function annKey(e) {', '\n  }\n') + '\n  }\n', keys = cut('  const ANN_KEYS = ', ';') + ';';
     const run = (ev, crop) => { const st = { done: 0, undo: 0, close: 0, btns: 0 }, cols = [{ dataset: { anncol: '#a' }, classList: { toggle() {} } }];
@@ -17823,28 +17822,57 @@ lateChecks.push((async () => {
     'reason: r45_shot_pick ' + JSON.stringify([h0, ann, c.CT.att, e.CT.note]));
   ok(W.includes("CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att[CT.att.length - 1]; CT.shotDesign = false; render();") && W.includes("if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att = CT.att.filter(") && W.includes("{ const sm = x.closest('[data-shotm]'); if (sm) return shotPickDo(sm.dataset.shotm); }"), 'reason: r45_shot_pick_hooked');
 })());
-// r45 截圖標註:畫好的形狀可以改(↖ 選取 / V)、工具列可拖(b58db 12-17;DESIGN-shot-editor §3)
+// r45 截圖標註 §6 點一下就選到(Andy 12-17 21:3x;9ad07 範本 VIEW-shot-editor)、工具列可拖(b58db 12-17)
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
-  const src = cut('  function annBox(o) {', '  function annMove(e) {') + cut('  function annMove(e) {', '\n  }\n') + '\n  }\n' + cut('  function annUp() {', '\n  }\n') + '\n  }\n';
-  const run = (ops) => { const ANN = { crop: { x: 0, y: 0 }, tool: 'sel', ops, redo: [1], cv: { setPointerCapture() {} } };
-    const F = new Function('ANN', 'annPt', 'annPixel', 'annBtns', 'ctPicked', 'annText', 'annDraw', 'annCrop', 'annShift', src + '\nreturn { annDown, annMove, annUp, annHit };')(ANN, (e) => e.p, () => '', () => {}, () => {}, () => {}, () => {}, () => {}, (a, b) => b);
-    return { ANN, F }; };
-  const R1 = () => ({ t: 'rect', col: '#f00', a: { x: 10, y: 10 }, b: { x: 60, y: 40 }, r: { x: 10, y: 10, w: 50, h: 30 } });
-  // 點到中間 ⇒ 選中、拖了就搬
-  const m = run([R1()]); m.F.annDown({ p: { x: 30, y: 20 }, pointerId: 1 }); m.F.annMove({ p: { x: 40, y: 25 } }); m.F.annUp();
-  // 點到右下角 ⇒ 改大小
-  const z = run([R1()]); z.F.annDown({ p: { x: 66, y: 46 }, pointerId: 1 }); z.F.annMove({ p: { x: 90, y: 70 } }); z.F.annUp();
-  // 點到空白 ⇒ 不選、什麼都沒動(反方向)
-  const n = run([R1()]); n.F.annDown({ p: { x: 300, y: 300 }, pointerId: 1 }); n.F.annMove({ p: { x: 310, y: 310 } }); n.F.annUp();
-  ok(JSON.stringify(m.ANN.ops[0].r) === JSON.stringify({ x: 20, y: 15, w: 50, h: 30 }) && m.ANN.ops[0].a.x === 20 && m.ANN.sel === 0 && m.ANN.redo.length === 0
-    && JSON.stringify(z.ANN.ops[0].r) === JSON.stringify({ x: 10, y: 10, w: 80, h: 60 }) && z.ANN.ops[0].b.x === 90
-    && n.ANN.sel === null && JSON.stringify(n.ANN.ops[0].r) === JSON.stringify({ x: 10, y: 10, w: 50, h: 30 }) && n.ANN.ops.length === 1, 'reason: r45_ann_edit ' + JSON.stringify([m.ANN.ops[0].r, z.ANN.ops[0].r, n.ANN.sel]));
-  // Delete 刪選中的;沒選中不刪
-  { const key = cut('  function annKey(e) {', '\n  }\n') + '\n  }\n', keys = cut('  const ANN_KEYS = ', ';') + ';';
-    const del = (sel) => { const ANN = { crop: { x: 0 }, tool: 'sel', sel, ops: [R1(), R1()], redo: [], el: { querySelectorAll: () => [] } };
-      new Function('ANN', 'ANN_COLORS', 'imeBusy', 'annClose', 'annUndo', 'annDone', 'annBtns', 'annDraw', keys + '\n' + key + '\nreturn annKey;')(ANN, [], () => false, () => {}, () => {}, () => {}, () => {}, () => {})({ key: 'Delete', target: { matches: () => false, closest: () => null }, preventDefault() {} });
-      return ANN.ops.length; };
-    ok(del(1) === 1 && del(null) === 2 && W.includes("['sel', '↖ 選取'], ['rect', '▭ 框'],") && W.includes("const ANN_KEYS = { v: 'sel', r: 'rect',"), 'reason: r45_ann_delete'); }
+  const H = (ann) => { const src = cut('  // §6 點一下就選到', '  function annCrop(r) {') + cut('  function annUndo(redo) {', '\n  function annKey(e) {'), st = { cropped: null, text: null };
+    const ANN = Object.assign({ crop: { x: 0, y: 0, w: 400, h: 300 }, tool: 'rect', col: '#f00', ops: [], past: [], future: [], sel: null, k: 1, el: null, cv: { setPointerCapture() {}, getContext: () => ({ save() {}, restore() {}, measureText: (t) => ({ width: String(t).length * 10 }) }) } }, ann);
+    const F = new Function('ANN', 'ANN_COLORS', 'annPt', 'annPixel', 'annBtns', 'ctPicked', 'annText', 'annDraw', 'annCrop', 'ctPaint', src + '\nreturn { annBoxOf, annPick, annHandles, annDown, annMove, annUp, annUndo, annPopHtml, annPopClick };')(
+      ANN, ['#1', '#2', '#3', '#4', '#5'], (e) => e.p, () => '', () => {}, () => {}, (p, i) => { st.text = [p, i]; }, () => {}, (r) => { st.cropped = r; }, () => {});
+    return { ANN, F, st }; };
+  const RECT = () => ({ t: 'rect', col: '#f00', a: { x: 10, y: 10 }, b: { x: 110, y: 70 }, r: { x: 10, y: 10, w: 100, h: 60 } });
+  const ELL = () => ({ t: 'ellipse', col: '#f00', a: { x: 200, y: 100 }, b: { x: 300, y: 160 }, r: { x: 200, y: 100, w: 100, h: 60 } });
+  const ARR = () => ({ t: 'arrow', col: '#f00', a: { x: 20, y: 200 }, b: { x: 120, y: 200 }, r: { x: 20, y: 200, w: 100, h: 0 } });
+  const NUM = (x, y) => ({ t: 'num', col: '#f00', a: { x, y }, b: { x, y }, r: { x, y, w: 0, h: 0 }, n: 1 });
+  // 點到哪一個(純函式):每種形狀的線上 / 裡面 / 外面、疊在一起選最上面、觸控範圍比較大
+  { const { F } = H({}), ops = [RECT(), ELL(), ARR(), NUM(60, 12)], P = (x, y, tol) => F.annPick(ops, { x, y }, tol || 10);
+    const g = [P(10, 40), P(60, 50), P(200, 250), P(250, 130), P(300, 130), P(70, 202), P(70, 230), P(60, 12), P(125, 40), P(125, 40, 22)];
+    ok(JSON.stringify(g) === JSON.stringify([{ i: 0, edge: true }, { i: 0, edge: false }, null, { i: 1, edge: false }, { i: 1, edge: true }, { i: 2, edge: true }, null, { i: 3, edge: true }, null, { i: 0, edge: true }]), 'reason: r45_ann_pick ' + JSON.stringify(g)); }
+  // 按在線上拖 = 搬,⌘Z 復原;點裡面不誤搬、只選到;從裡面拖 = 畫新的、剛畫好自動選到;⌥ 拖一定畫新的
+  { const m = H({ ops: [RECT()] }); m.F.annDown({ p: { x: 10, y: 40 }, pointerId: 1 }); m.F.annMove({ p: { x: 30, y: 60 } }); m.F.annUp(); const moved = JSON.stringify(m.ANN.ops[0].r); m.F.annUndo(false); const back = JSON.stringify(m.ANN.ops[0].r); m.F.annUndo(true); const again = JSON.stringify(m.ANN.ops[0].r);
+    const c = H({ ops: [RECT()] }); c.F.annDown({ p: { x: 60, y: 40 }, pointerId: 1 }); c.F.annUp();
+    const d = H({ ops: [RECT()] }); d.F.annDown({ p: { x: 40, y: 30 }, pointerId: 1 }); d.F.annMove({ p: { x: 90, y: 60 } }); d.F.annUp();
+    const a = H({ ops: [RECT()] }); a.F.annDown({ p: { x: 10, y: 40 }, pointerId: 1, altKey: true }); a.F.annMove({ p: { x: 60, y: 90 } }); a.F.annUp();
+    ok(moved === JSON.stringify({ x: 30, y: 30, w: 100, h: 60 }) && back === JSON.stringify({ x: 10, y: 10, w: 100, h: 60 }) && again === moved && m.ANN.sel === null
+      && c.ANN.sel === 0 && c.ANN.ops.length === 1 && JSON.stringify(c.ANN.ops[0].r) === JSON.stringify(RECT().r) && c.ANN.past.length === 0
+      && d.ANN.ops.length === 2 && d.ANN.sel === 1 && JSON.stringify(d.ANN.ops[0].r) === JSON.stringify(RECT().r) && a.ANN.ops.length === 2 && JSON.stringify(a.ANN.ops[0].r) === JSON.stringify(RECT().r),
+      'reason: r45_ann_select_move ' + JSON.stringify([moved, back, c.ANN.sel, d.ANN.ops.length, a.ANN.ops.length])); }
+  // 拖白點改大小(框是對角固定、箭頭拖那一端),⌘Z 復原;號碼工具點在已有的東西上 = 選到，不放新號碼
+  { const z = H({ ops: [RECT()], sel: 0 }); z.F.annDown({ p: { x: 110, y: 70 }, pointerId: 1 }); z.F.annMove({ p: { x: 150, y: 100 } }); z.F.annUp(); const big = JSON.stringify(z.ANN.ops[0].r); z.F.annUndo(false);
+    const ar = H({ ops: [ARR()], sel: 0 }); ar.F.annDown({ p: { x: 120, y: 200 }, pointerId: 1 }); ar.F.annMove({ p: { x: 150, y: 240 } }); ar.F.annUp();
+    const n = H({ ops: [RECT()], tool: 'num' }); n.F.annDown({ p: { x: 300, y: 250 }, pointerId: 1 }); n.F.annUp(); n.F.annDown({ p: { x: 60, y: 40 }, pointerId: 1 }); n.F.annUp();
+    ok(big === JSON.stringify({ x: 10, y: 10, w: 140, h: 90 }) && JSON.stringify(z.ANN.ops[0].r) === JSON.stringify(RECT().r) && ar.ANN.ops[0].b.x === 150 && ar.ANN.ops[0].a.x === 20
+      && n.ANN.ops.filter((o) => o.t === 'num').length === 1 && n.ANN.sel === 0, 'reason: r45_ann_resize ' + JSON.stringify([big, ar.ANN.ops[0].b, n.ANN.ops.length, n.ANN.sel])); }
+  // 編輯列只放那一種能改的;換色 / 線粗 / 刪 / 再一個 都能 ⌘Z;改字用 anntx(不用 prompt)
+  { const { F } = H({}), hp = (o) => F.annPopHtml(o);
+    const r = hp(RECT()), mo = hp({ t: 'mosaic', r: {} }), tx = hp({ t: 'text', s: 'hi', col: '#f00', a: { x: 0, y: 0 }, r: {} }), nm = hp(NUM(1, 1)), zm = hp({ t: 'zoom', col: '#f00', a: { x: 0, y: 0 }, r: { w: 0, h: 0 } });
+    const e = H({ ops: [RECT()], sel: 0 }), click = (sel) => e.F.annPopClick({ closest: (q) => (q === sel ? { dataset: { annpc: '#3', annpw: '6', annpf: '4', annpn: '1', annpz: '3' } } : null) });
+    click('[data-annpc]'); const col = e.ANN.ops[0].col; click('[data-annpw]'); const w = e.ANN.ops[0].w; e.F.annUndo(false); e.F.annUndo(false); const col0 = e.ANN.ops[0].col;
+    e.ANN.sel = 0; click('[data-annpdup]'); const dup = e.ANN.ops.length; click('[data-annpdel]'); const afterDel = e.ANN.ops.length; e.F.annUndo(false);
+    const t = H({ ops: [{ t: 'text', s: 'hi', col: '#f00', a: { x: 5, y: 30 }, b: { x: 5, y: 30 }, r: { x: 5, y: 30, w: 0, h: 0 } }], sel: 0 }); t.F.annPopClick({ closest: (q) => (q === '[data-annpedit]' ? {} : null) });
+    ok(r.includes('data-annpc="#1"') && r.includes('data-annpw="2">細線') && !r.includes('data-annpedit') && !mo.includes('data-annpc') && mo.includes('data-annpdel') && tx.includes('data-annpedit') && tx.includes('data-annpf="4"') && nm.includes('data-annpn="1"') && zm.includes('data-annpz="3">3 倍')
+      && col === '#3' && w === 6 && col0 === '#f00' && dup === 2 && afterDel === 1 && e.ANN.ops.length === 2 && JSON.stringify(t.st.text) === JSON.stringify([{ x: 5, y: 30 }, 0]) && !/prompt\(/.test(cut('  // §6 點一下就選到', '  function annCrop(r) {')),
+      'reason: r45_ann_pop ' + JSON.stringify([col, w, col0, dup, afterDel, t.st.text])); }
+  // 線粗、字大小、放大倍率存在那一筆，畫面(k<1)和匯出(k=1)同一個比例
+  { const op = cut('  function annOp(x, o, k, s) {', '  function annPaint(x, k) {'); const rec = []; const X = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { if (k === 'lineWidth' || k === 'font') rec.push(k + '=' + v); t[k] = v; return true; } });
+    const f = new Function('document', op + '\nreturn annOp;')({ createElement: () => ({ getContext: () => X }) });
+    f(X, Object.assign(RECT(), { w: 6 }), 0.5, {}); f(X, Object.assign(RECT(), { w: 6 }), 1, {}); f(X, { t: 'text', s: 'a', f: 30, col: '#f00', a: { x: 0, y: 0 }, r: { x: 0, y: 0, w: 0, h: 0 } }, 0.5, {});
+    ok(rec[0] === 'lineWidth=3' && rec[1] === 'lineWidth=6' && rec.some((x) => x.startsWith('font=700 15px')), 'reason: r45_ann_export_same ' + JSON.stringify(rec)); }
+  ok(!W.includes("['sel', '↖ 選取']") && !W.includes("v: 'sel'"), 'reason: r45_ann_no_sel_tool');
+  // 觸控點選範圍比較大(44 px 見方):框外 16 px,滑鼠點不到、手指點得到
+  { const ms = H({ ops: [RECT()] }); ms.F.annDown({ p: { x: 126, y: 40 }, pointerId: 1, pointerType: 'mouse' }); const mSel = ms.ANN.grab ? 'grab' : 'none';
+    const tc = H({ ops: [RECT()] }); tc.F.annDown({ p: { x: 126, y: 40 }, pointerId: 1, pointerType: 'touch' }); const tSel = tc.ANN.grab ? 'grab' : 'none';
+    ok(mSel === 'none' && tSel === 'grab' && tc.ANN.sel === 0, 'reason: r45_ann_touch ' + JSON.stringify([mSel, tSel])); }
+
   // 工具列可拖：拖空白處搬、按鈕照按;位置在這一頁記著
   lateChecks.push((async () => { const fn = cut('  let ANN_BAR = null, ANN_BAR_REV', '  function annResize() {'), H = {};
     const T = { style: {}, addEventListener: (t, f) => { H[t] = f; }, setPointerCapture() {}, getBoundingClientRect: () => ({ left: 100, top: 400, width: 300, height: 40 }) }, C = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) };
