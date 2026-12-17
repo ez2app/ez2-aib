@@ -32,6 +32,24 @@
     '收起': ['Collapse', '折りたたむ', '접기'],
     '展開': ['Expand', '展開', '펼치기'],
     '收合': ['Collapse', '折りたたむ', '접기'],
+    // r45 佈景:底色、重點色、自訂(39ac5;9ad07 派,Andy 同意外觀)
+    '底色': ['Background', '背景色', '배경색'],
+    '藍': ['Blue', '青', '파랑'],
+    '綠': ['Green', '緑', '초록'],
+    '奶油(護眼)': ['Cream (easy on the eyes)', 'クリーム(目にやさしい)', '크림(눈 보호)'],
+    '粉玫瑰金': ['Rose gold', 'ローズゴールド', '로즈 골드'],
+    '＋ 自訂': ['＋ Custom', '＋ カスタム', '＋ 사용자 지정'],
+    '名稱': ['Name', '名前', '이름'],
+    '顏色': ['Colour', '色', '색'],
+    '存起來': ['Save', '保存', '저장'],
+    '刪掉': ['Delete', '削除', '삭제'],
+    '我的底色': ['My background', 'マイ背景色', '내 배경색'],
+    '我的重點色': ['My accent', 'マイアクセント色', '내 강조색'],
+    '內建的只能改名稱;要別的顏色,請按「＋ 自訂」另存一個。': ['Built-in ones can only be renamed. For another colour, press "＋ Custom" and save a new one.', '内蔵のものは名前だけ変えられます。別の色は「＋ カスタム」で新しく保存してください。', '기본 항목은 이름만 바꿀 수 있습니다. 다른 색은 "＋ 사용자 지정"으로 새로 저장하세요.'],
+    '選一個底色就好,卡片、線和字會自動配。': ['Just pick a background; cards, lines and text are matched automatically.', '背景色を選ぶだけで、カード・線・文字は自動で合わせます。', '배경색만 고르면 카드·선·글자는 자동으로 맞춥니다.'],
+    '選一個顏色就好,其餘深淺自動配。': ['Just pick a colour; the lighter and darker shades are matched automatically.', '色を選ぶだけで、濃淡は自動で合わせます。', '색만 고르면 나머지 명암은 자동으로 맞춥니다.'],
+    '先取一個名稱': ['Give it a name first', '先に名前を付けてください', '먼저 이름을 정하세요'],
+    '色碼要像 #d9a3ac 這樣': ['The colour code should look like #d9a3ac', '色コードは #d9a3ac のように入力してください', '색 코드는 #d9a3ac 처럼 입력하세요'],
     // r45 送出紀錄記次數 + 自動進最愛(39ac5;Andy 12-17 21:48)
     '依次數': ['By count', '回数順', '횟수순'],
     '不要加': ['Remove', '外す', '빼기'], // 只給自動加入最愛那顆;「不要」是全頁字對照,會換掉核准的拒絕鈕(afb95 M1)
@@ -650,6 +668,7 @@
     ['圖示讀不到({x})', ['Cannot read the icon ({x})', 'アイコンを読めません({x})', '아이콘을 읽을 수 없음({x})']],
     ['已上傳;清掉了:{x}', ['Uploaded; removed: {x}', 'アップロードしました。除去:{x}', '업로드했습니다; 지운 것: {x}']],
     ['AIB 不收這個 SVG:{x}', ['AIB refused this SVG: {x}', 'AIB はこの SVG を受け付けません:{x}', 'AIB가 이 SVG를 받지 않습니다: {x}']],
+    ['這個顏色直接當底,字會看不清楚,已調成接近的 {x}。', ['Used as a background this colour would make text hard to read, so it was adjusted to the close {x}.', 'この色をそのまま背景にすると文字が読みにくいため、近い {x} に調整しました。', '이 색을 그대로 배경으로 쓰면 글자가 잘 안 보여 가까운 {x}(으)로 조정했습니다.']],
     ['用過 {n} 次', ['Used {n} times', '{n} 回使用', '{n}번 사용']], // r45 送出紀錄記次數(39ac5)
     ['送過 {n} 次', ['Sent {n} times', '{n} 回送信', '{n}번 보냄']],
     ['★ 已自動加入最愛:「{x}」用過 {n} 次', ['★ Added to favorites automatically: "{x}" used {n} times', '★ お気に入りに自動で追加しました:「{x}」{n} 回使用', '★ 즐겨찾기에 자동으로 추가함: "{x}" {n}번 사용']],

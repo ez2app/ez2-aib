@@ -256,9 +256,9 @@ k r40/r40-perm.js "|| Object.values(MODE).includes(nm) ||" "||"
 # CK123 權限頁沒換成真的(r40_perm_not_hooked)
 k r40/r40-data.js "perm = window.r40perm.open;" ""
 # CK124 重點色不照存的那一個亮(r40_look_body;9ad07 R40_TODO theme.more)
-k r40/r40-look.js $'${seg(ACC, L.accent, \'data-r40acc\')}' $'${seg(ACC, \'gold\', \'data-r40acc\')}'
+k r40/r40-look.js $'\'dark\')) : L.accent;' $'\'dark\')) : \'gold\';'
 # CK125 重點色沒寫到 <html>(r40_look_apply)
-k r40/r40-look.js "if (L.accent === 'gold') delete h.dataset.accent; else h.dataset.accent = L.accent;" ""
+k r40/r40-look.js "if (P.accent) h.dataset.accent = P.accent; else delete h.dataset.accent;" ""
 # CK126 對話框不跟外框換(r40_look_frame_follows)
 k r40/r40-look.js "addEventListener('storage', (e) => { if (e.key === KEY) { apply(read()); paint(); } });" ""
 # CK127 藍沒換 --gold(r40_look_css)

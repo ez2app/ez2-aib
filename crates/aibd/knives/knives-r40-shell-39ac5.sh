@@ -918,7 +918,7 @@ k r40-extra.css ";--gold-soft:#17497f;" ";--gold-soft:#9ac1e8;"
 # RS459 選中分頁的數字圓章淺色下深底深字(r44_light_accent_contrast)
 k r40-extra.css ":root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}" ""
 # RS460 佈景又畫一排按了沒用的「字的大小」(r40_look_body)
-k r40-look.js $'${seg(ACC, L.accent, \'data-r40acc\')}`;' $'${seg(ACC, L.accent, \'data-r40acc\')}<h4>字的大小</h4>`;'
+k r40-look.js $'${ED && ED.k === \'a\' ? editor(L) : \'\'}`;' $'${ED && ED.k === \'a\' ? editor(L) : \'\'}<h4>字的大小</h4>`;'
 # RS461 加小工具的面板又寫死深色底(淺色主題還是一塊黑;r44_widget_panel_follows_theme)
 k widgets/r40-widgets.css "padding:10px 12px;background:var(--gold-cap,#14110a);" "padding:10px 12px;background:#14110a;"
 # RS462 淺色下小膠囊沒換色(r44_widget_panel_follows_theme)
@@ -949,6 +949,20 @@ k r40-i18n.js "['用過 {n} 次', ['Used {n} times'," "['用過 {n} 次X', ['Use
 w "CT.sentHist = null; // afb95 L1" "CT.sentHist = CT.sentHist; // afb95 L1"
 # RS482 「不要」又成了全頁字對照,核准的拒絕鈕變 Undo(r45_sent_count_four_languages;afb95 M1)
 k r40-i18n.js "'不要加': ['Remove'," "'不要': ['Undo',"
+# RS474 深 / 淺 × 金 / 藍 / 綠 也被算色蓋掉(現有的值會變;r45_look_builtin_unchanged)
+k r40-look.js "if (!builtinG || !builtinA) Object.assign(vars, derive(ab[2], g));" "Object.assign(vars, derive(ab[2], g));"
+# RS475 9ad07 函式沒涵蓋的變數沒算(卡片、泡泡、綠紅、玻璃、席名色;r45_look_contrast_all)
+k r40-look.js "for (const k of ['bg', 'panel', 'panel2', 'line', 'text', 'dim']) vars[k] = g[k]; Object.assign(vars, extras(g));" "for (const k of ['bg', 'panel', 'panel2', 'line', 'text', 'dim']) vars[k] = g[k];"
+# RS476 席名色、綠、紅不照底色調亮暗(r45_look_contrast_all)
+k r40-look.js "const keep = (c, bgs, min, light) => { if (bgs.every((b) => cr(c, b) >= min)) return c;" "const keep = (c, bgs, min, light) => { if (true) return c;"
+# RS477 讀回來的色碼不只收 #rrggbb(r45_look_store_sanitized)
+k r40-look.js $'const OKC = (v) => typeof v === \'string\' && /^#[0-9a-f]{6}$/i.test(v);' $'const OKC = (v) => typeof v === \'string\' && v.length > 0;'
+# RS478 自訂名稱不跳脫(r45_look_store_sanitized)
+k r40-look.js ': `<span data-no-t>${esc(b[1])}</span>`);' ': `<span data-no-t>${b[1]}</span>`);'
+# RS479 內建的也能改色 / 刪掉(r45_look_edit_rules)
+k r40-look.js $'+ (bi ? `<p class="dim">' $'+ (false ? `<p class="dim">'
+# RS480 奶油 / 自訂底色時,外框頂列照舊寫死深 / 白(r45_look_hardcoded_follow)
+k r40-extra.css ":root[data-ground] .head.head{background:linear-gradient(var(--hd1),var(--hd2))}" ""
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

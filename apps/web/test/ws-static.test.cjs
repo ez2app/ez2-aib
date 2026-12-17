@@ -15409,7 +15409,7 @@ lateChecks.push((async () => {
     document: { documentElement: root, querySelector: () => null, querySelectorAll: () => [] } };
   vm.createContext(box); vm.runInContext(lk, box);
   const K = box.window.r40look, h = K.body();
-  ok(root.dataset.accent === 'blue' && !('fsz' in root.dataset) && h.includes('aria-pressed="true" data-r40acc="blue">藍</button>') && h.includes('aria-pressed="false" data-r40acc="gold">金(預設)</button>') && h.includes('data-theme-to="light"')
+  ok(root.dataset.accent === 'blue' && !('fsz' in root.dataset) && h.includes('aria-pressed="true" data-r40acc="blue"><i class="lkdot" data-st="background:#4da6ff"></i>藍</button>') && h.includes('aria-pressed="false" data-r40acc="gold"><i class="lkdot" data-st="background:#e0ab1f"></i>金(預設)</button>') && h.includes('data-r40gnd="paper"') && h.includes('data-r40acc="rose"') && (h.match(/data-r40lknew=/g) || []).length === 2
     && !h.includes('字的大小') && !h.includes('theme.size') && !/data-r40fs|示範/.test(h), 'reason: r40_look_body ' + h);
   K._apply({ accent: 'gold' }); LS['aib.r40.look'] = '{"accent":"<x>"}';
   ok(!('accent' in root.dataset) && K._read().accent === 'gold', 'reason: r40_look_apply');
@@ -15420,6 +15420,39 @@ lateChecks.push((async () => {
   const wc = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.css'), 'utf8');
   ok(accOk('blue') && accOk('green') && !/#c9982f(?!\))|#f0d68c(?!\))/.test(wc), 'reason: r40_look_accent_set');
   ok(xc.includes(':root[data-accent=blue]{--gold:#4da6ff;') && xc.includes(':root[data-accent=green]{--gold:#58c78b;') && GV.length >= 12 && GV.includes('--gold-cap:') && lightTx('blue') && lightTx('green') && !/r40acc-tx/.test(xc) && !/zoom\s*:/.test(xc), 'reason: r40_look_css');
+  // r45 佈景 A(39ac5;9ad07 派,Andy 同意外觀;示意 VIEW-theme-ground-accent-size a88e4b59、算色 theme-derive 54ce6111):底色 / 重點色 / 自訂 / 改名
+  { const mkL = (stored, theme) => { const LS2 = { 'aib.r40.look': stored == null ? null : JSON.stringify(stored) }, props = {}, r2 = { dataset: theme ? { theme } : {}, style: { setProperty: (k, v) => { props[k] = v; }, removeProperty: (k) => { delete props[k]; }, colorScheme: '' } };
+      const b2 = { window: {}, JSON, Object, String, Array, Math, Date, localStorage: { getItem: (k) => (k in LS2 ? LS2[k] : null), setItem: (k, v) => { LS2[k] = String(v); } }, addEventListener: () => {}, document: { documentElement: r2, querySelector: () => null, querySelectorAll: () => [] } };
+      vm.createContext(b2); vm.runInContext(lk, b2); return { K: b2.window.r40look, r2, props, LS2 }; };
+    // 深色 / 淺色 × 金 / 藍 / 綠:照原本的 data-theme + data-accent,一個變數都不蓋(現有的值不准變)
+    const six = []; for (const gk of ['dark', 'light']) for (const ac of ['gold', 'blue', 'green']) { const m = mkL({ ground: gk, accent: ac }); six.push([gk, ac, m.r2.dataset.theme || '', m.r2.dataset.accent || '', m.r2.dataset.ground || '', Object.keys(m.props).length].join(':')); }
+    ok(six.join(' ') === 'dark:gold::::0 dark:blue::blue::0 dark:green::green::0 light:gold:light:::0 light:blue:light:blue::0 light:green:light:green::0', 'reason: r45_look_builtin_unchanged ' + six.join(' '));
+    // 奶油 / 自訂底色 × 四個內建重點色與自訂重點色;深 / 淺 × 玫瑰金與自訂重點色:字對底每一對 ≥ 4.5,而且 9ad07 函式沒涵蓋的變數都有值
+    const Th = mkL(null).K._theme, NEED = ['bg', 'panel', 'panel2', 'card', 'line', 'line2', 'text', 'dim', 'ai', 'me', 'green', 'red', 'g1', 'g2', 'ed', 'ed2', 'hi', 'pop', 'glow', 'hd1', 'hd2', 'cardtx', 'gold', 'gold-cap', 'gold-deep', 'gold-tx'].concat([...Array(12).keys()].map((i) => 'sc' + i));
+    const PAIRS = ['gold-deep>gold', 'gold-deep>gold-hi', 'gold-deep>gold-lo', 'ink>gold', 'gold-soft>gold-cap', 'gold-pale>gold-cap', 'gold-pale>gold-hov', 'gold2>gold-hov', 'gold-tx>bg', 'gold-tx>panel', 'gold-tx>panel2', 'text>bg', 'text>panel', 'text>panel2', 'dim>bg', 'dim>panel', 'dim>panel2', 'text>me', 'text>ai', 'green>panel', 'red>panel', 'green>bg', 'red>bg'].concat([...Array(12).keys()].map((i) => 'sc' + i + '>panel'));
+    const bad = [], miss = [];
+    for (const [gn, gh] of [['paper', '#f6efda'], ['mint', '#dff3ea'], ['navy', '#0e1a2e'], ['plum', '#2a1630'], ['mid', '#7f7f7f']]) for (const [an, ah] of [['gold', ''], ['blue', ''], ['green', ''], ['rose', ''], ['red', '#e53935'], ['teal', '#00a3a3']]) {
+      const st = { ground: gn === 'paper' ? 'paper' : 'my' + gn, accent: ah ? 'my' + an : an, myG: gn === 'paper' ? [] : [['my' + gn, gn, gh]], myA: ah ? [['my' + an, an, ah]] : [] }, m = mkL(st), V = Object.fromEntries(Object.entries(m.props).map(([k, v]) => [k.slice(2), v]));
+      for (const k of NEED) if (!V[k]) miss.push(gn + '/' + an + ':' + k);
+      for (const p of PAIRS) { const [x, y] = p.split('>'); if (!V[x] || !V[y]) continue; const r = Th.cr(V[x], V[y]); if (!(r >= 4.5)) bad.push(gn + '/' + an + ' ' + p + '=' + r.toFixed(2)); }
+      if (m.r2.dataset.ground !== 'custom' || (Th.ground(gh || '#f6efda').light ? m.r2.dataset.theme !== 'light' : m.r2.dataset.theme)) bad.push(gn + ' data-ground / data-theme ' + JSON.stringify(m.r2.dataset)); }
+    for (const gk of ['dark', 'light']) for (const [an, ah] of [['rose', ''], ['red', '#e53935']]) { const m = mkL({ ground: gk, accent: ah ? 'myr' : an, myA: ah ? [['myr', 'r', ah]] : [] }), V = Object.fromEntries(Object.entries(m.props).map(([k, v]) => [k.slice(2), v])), G = Th.GROUND[gk];
+      for (const p of PAIRS.slice(0, 11)) { const [x, y] = p.split('>'); const r = Th.cr(V[x] || G[x], V[y] || G[y]); if (!(r >= 4.5)) bad.push(gk + '/' + an + ' ' + p + '=' + r.toFixed(2)); }
+      if ('bg' in V || m.r2.dataset.ground || m.r2.dataset.accent) bad.push(gk + '/' + an + ' 底色不該被蓋 / 不該標 data-accent'); }
+    ok(!bad.length && !miss.length, 'reason: r45_look_contrast_all ' + JSON.stringify([bad.slice(0, 8), miss.slice(0, 8)]));
+    // 存讀:舊資料 {accent} 照讀;色碼只收 #rrggbb;id、名稱洗過;名稱一律純文字(esc + data-no-t),內建沒改名走四語
+    { const m = mkL({ accent: 'green' }), R = m.K._read(); ok(R.accent === 'green' && R.ground === '' && !m.r2.dataset.theme, 'reason: r45_look_old_data');
+      const m2 = mkL({ ground: 'myx', accent: 'gold', myG: [['myx', '<img src=x>', '#F6EFDA'], ['myy', 'ok', 'red'], ['../a', 'bad', '#000000'], ['myz', '', '#111111']], names: { light: '白天', evil: 'x', gold: '<b>' } }), R2 = m2.K._read(), h2 = m2.K.body();
+      ok(JSON.stringify(R2.myG) === '[["myx","<img src=x>","#f6efda"]]' && JSON.stringify(R2.names) === '{"light":"白天","gold":"<b>"}' && h2.includes('<span data-no-t>&lt;img src=x&gt;</span>') && h2.includes('<span data-no-t>白天</span>') && h2.includes('<span data-no-t>&lt;b&gt;</span>') && /data-r40gnd="dark"><i class="lkdot"[^>]*><\/i>深色<\/button>/.test(h2) && !/<img src=x>/.test(h2), 'reason: r45_look_store_sanitized ' + h2); }
+    // 已選中的再點一下 = 開編輯;內建只能改名(沒有顏色、沒有刪掉);自訂可改名、改色、刪
+    { const m = mkL({ ground: 'paper', accent: 'rose', myA: [['myq', '我的', '#123456']] }), ev = (ds) => ({ target: { closest: () => ({ dataset: ds, closest: () => null }) }, stopPropagation: () => {} });
+      m.K._click(ev({ r40gnd: 'paper' })); const e1 = m.K._ed(), h1 = m.K.body();
+      m.K._click(ev({ r40lkcancel: '' })); m.K._click(ev({ r40acc: 'myq' })); m.K._click(ev({ r40acc: 'myq' })); const e2 = m.K._ed(), h2 = m.K.body();
+      ok(e1 && e1.builtin && e1.k === 'g' && h1.includes('data-r40lkname') && !h1.includes('data-r40lkcolor') && !h1.includes('data-r40lkdel') && e2 && !e2.builtin && e2.id === 'myq' && h2.includes('data-r40lkcolor') && h2.includes('data-r40lkdel'), 'reason: r45_look_edit_rules ' + JSON.stringify([e1, e2]));
+      m.K._click(ev({ r40lkdel: '' })); const R = m.K._read(); ok(!R.myA.length && R.accent === 'gold' && !m.K._ed(), 'reason: r45_look_delete_custom ' + JSON.stringify(R)); }
+    // 奶油 / 自訂底色時,寫死顏色的幾處跟著換;深 / 淺照舊
+    ok(/:root\[data-ground\] \.head\.head\{background:linear-gradient\(var\(--hd1\),var\(--hd2\)\)\}/.test(xc) && /:root\[data-ground\] \.avcard\{background:var\(--panel\);color:var\(--cardtx\)\}/.test(xc) && lk.includes("if (P.ground) h.dataset.ground = P.ground; else delete h.dataset.ground;"), 'reason: r45_look_hardcoded_follow');
+    const ez = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-ez.js'), 'utf8'); ok(ez.includes("lk.src = 'r40-look.js'") && cd.includes("lk.src = 'r40-look.js';"), 'reason: r45_look_three_frames'); }
   // r44(Andy 12-17 20:0x「很多底色沒做好」):三種重點色 × 深淺兩主題,膠囊底 / 滑過 / 選中 / 名牌上的字對比都 ≥ 4.5:1;淺色下 cap / hov / deep / line 都有自己的值(不再沿用深色)
   { const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
     const vars = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
