@@ -194,6 +194,7 @@ pub mod personas;
 pub mod plan_route;
 pub mod platform;
 pub mod plugin_settings;
+pub mod plugin_sig;
 pub mod plugins_page;
 pub mod site_bind;
 pub mod site_bind_args;
