@@ -17977,11 +17977,26 @@ lateChecks.push((async () => {
   // 帳號名稱不帶控制字元、最多 40 字;卡上的字都跳脫
   { const st = RL.fresh(); RL.keep(st, CD('seat_a', T0, { from: '<img src=x>\u0007' + 'x'.repeat(60) })); const h = RL.cardHtml(RL.view(st, T0), { can: true });
     ok(!h.includes('<img') && h.includes('&lt;img') && st.cd.seat_a.from.length === 40 && !/\u0007/.test(st.cd.seat_a.from), 'reason: r45_relay_escaped'); }
+  // 18992 五點(fixture RELAY-CARD-FIXTURE-18992-1217):別的分頁按了(relay_chosen)也收卡;moving ⇒ 換帳號中;not_needed ⇒ 收卡寫一行;
+  //   relay_failed ⇒ 紅卡寫原因 + 下一步(10 分鐘後收);停著的席「改成現在換」;重開頁面 acct_list 兩欄補上(不蓋事件給的)
+  { const E = (type, seat, at, p) => ({ type, global_seq: type + seat + at, occurred_at: iso(at), payload: Object.assign({ seat }, p || {}) });
+    const a = RL.fresh(); RL.keep(a, CD('seat_a', T0)); RL.keep(a, E('account.relay_chosen', 'seat_a', T0 + 2, { chose: 'skip' }));
+    const heldA = a.held.has('seat_a') && RL.view(a, T0 + 3).n === 0 && a.log.some((x) => x.kind === 'skip');
+    const nowOk = RL.chose(a, 'seat_a', 'now', T0 + 4), nowNo = RL.chose(a, 'seat_zz', 'now', T0 + 4);
+    const b = RL.fresh(); RL.keep(b, CD('seat_b', T0)); RL.keep(b, E('account.relay_countdown_end', 'seat_b', T0 + 10, { outcome: 'moving' })); const mv = (RL.view(b, T0 + 11).list[0] || {}).state;
+    RL.keep(b, CD('seat_c', T0)); RL.keep(b, E('account.relay_countdown_end', 'seat_c', T0 + 9, { outcome: 'not_needed' })); const nn = !b.cd.seat_c && b.log.some((x) => x.kind === 'notneeded');
+    const stray = RL.keep(b, E('account.relay_countdown_end', 'seat_q', T0 + 9, { outcome: 'moving' }));
+    const f = RL.fresh(); RL.keep(f, CD('seat_f', T0)); RL.keep(f, E('account.relay_failed', 'seat_f', T0 + 31, { why: 'all_full', auto: true }));
+    const fv = RL.view(f, T0 + 40), fh = RL.cardHtml(fv, { can: true }), gone = RL.view(f, T0 + 31 + RL.FAIL_SHOW_S + 1).n;
+    RL.keep(f, CD('seat_f', T0 + 700)); const reFail = !f.fail.seat_f && (RL.view(f, T0 + 701).list[0] || {}).state === 'cd';
+    const g = RL.fresh(); RL.keep(g, CD('seat_g', T0)); const sd = RL.seed(g, { relay_countdown: { seat_g: { seat: 'seat_g', from: 'X', ends_at: T0 + 99 }, seat_h: { seat: 'seat_h', from: 'Key-H', to: null, why: 'account_full', ends_at: T0 + 20 }, bad: { seat: 'nope', ends_at: T0 } }, relay_held: ['seat_i', 3, 'x'] });
+    ok(heldA && nowOk && !a.held.has('seat_a') && !nowNo && mv === 'going' && nn && !stray && (fv.list[0] || {}).state === 'fail' && fh.includes('沒換成帳號') && fh.includes('所有帳號都滿了') && fh.includes('data-rlok') && !fh.includes('data-rlnow') && gone === 0 && reFail
+      && sd && g.cd.seat_g.from === 'Key-A' && g.cd.seat_h.to === '' && !g.cd.nope && g.held.has('seat_i') && g.held.size === 1 && !RL.seed(g, {}), 'reason: r45_relay_18992_five ' + JSON.stringify([heldA, nowOk, nowNo, mv, nn, stray, fv.list.map((x) => x.state), gone, reFail, sd])); }
   // 接線:ws.js 串流當下給、事件歷史重開頁也給(類型在 WTR_T)、對話行接進 seatWin、席名;chat.html 在 ws.js 後面載;外框由 r40-data.js 載
   //   不用觀察器、不寫瀏覽器儲存;只有「鍵盤本來就停在卡上的鈕」才放回焦點(不搶焦點)
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8'), RD = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
   const code = rsrc.replace(/^\s*\/\/.*$/gm, '');
-  ok(W.includes("if (R40_FRAME && blk.includes('\"account.relay') && window.__r40Relay)") && W.includes("'seat.merge_unsafe', 'account.relay_countdown', 'account.relay']).join(',');") && W.includes("window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []") && W.includes('window.__seatNameOf = (id) =>')
+  ok(W.includes("if (R40_FRAME && blk.includes('\"account.relay') && window.__r40Relay)") && W.includes("'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed']).join(',');") && W.includes("window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []") && W.includes("for (const e of ev) if ((e.type === 'account.relay_countdown' || e.type === 'account.relay' || e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed') && typeof window !== 'undefined' && window.__r40Relay) window.__r40Relay.ev(e);") && W.includes('window.__seatNameOf = (id) =>')
     && CH.indexOf('<script src="r40-relay.js">') > CH.indexOf('<script src="../ws.js">') && RD.includes("rl.src = 'r40-relay.js';") && !/MutationObserver|localStorage|setInterval/.test(code) && (code.match(/\.focus\(/g) || []).length === 1 && code.includes('box.contains(a)'), 'reason: r45_relay_hooked'); }
 // r45 換帳號倒數卡四語:卡上的字、對話那一行、按鈕(帶名字 / 秒數 / 時間的句子也換)
 { const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');

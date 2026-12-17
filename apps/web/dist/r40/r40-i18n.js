@@ -569,6 +569,15 @@
     '這版 AIB 還不能在這裡改': ['This AIB version can’t change it here', 'この AIB ではここで変更できません', '이 AIB 버전에서는 여기서 바꿀 수 없습니다'],
     '沒送到 AIB,時間到還是會自動換': ['Didn’t reach AIB; it still switches automatically when time is up', 'AIB に届きませんでした。時間になれば自動で切り替わります', 'AIB에 전달되지 않았습니다. 시간이 되면 그래도 자동 전환됩니다'],
     '已停，這位 AI 會等你。要換的話，在它的對話裡按「改成現在換」': ['Stopped; this AI will wait for you. To switch, press “Switch now instead” in its conversation', '止めました。この AI はあなたを待ちます。切り替えるときは、その会話で「今すぐ切り替えに変更」を押してください', '멈췄습니다. 이 AI는 당신을 기다립니다. 전환하려면 그 대화에서 “지금 전환으로 변경”을 누르세요'],
+    // 換帳號倒數卡：換不成 / 不用換了 / 停著的席(r40-relay.js,b58db 12-17 r45;18992 fixture RELAY-CARD-FIXTURE-18992-1217)
+    '沒換成帳號': ['Account not switched', 'アカウントを切り替えられませんでした', '계정을 전환하지 못했습니다'],
+    '已停，這位 AI 會等你': ['Stopped; this AI will wait for you', '止めました。この AI はあなたを待ちます', '멈췄습니다. 이 AI는 당신을 기다립니다'],
+    '所有帳號都滿了': ['all accounts are full', 'すべてのアカウントが上限です', '모든 계정이 한도에 도달했습니다'],
+    '剛換過，10 分鐘內不再換': ['just switched; no switch again within 10 min', '切り替えたばかりなので 10 分間は切り替えません', '방금 전환해서 10분 안에는 다시 전환하지 않습니다'],
+    '這台沒開 dgrs 輸入': ['dgrs input is off on this machine', 'このマシンは dgrs 入力がオフです', '이 기기는 dgrs 입력이 꺼져 있습니다'],
+    '這一席還有信在排': ['this seat still has messages queued', 'この席にはまだ順番待ちのメッセージがあります', '이 자리에 아직 대기 중인 메시지가 있습니다'],
+    '沒確認這一席停好了': ['couldn’t confirm this seat stopped', 'この席が止まったことを確認できませんでした', '이 자리가 멈춘 것을 확인하지 못했습니다'],
+    '重開這一席被擋下': ['restarting this seat was refused', 'この席の再起動が拒否されました', '이 자리의 재시작이 거부되었습니다'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -801,6 +810,13 @@
     ['{n} 已改成現在換，換好了會在這裡寫一行', ['{n} Changed to switch now; a line appears here once it’s done', '{n} 今すぐ切り替えに変更しました。切り替わったらここに 1 行出ます', '{n} 지금 전환으로 바꿨습니다. 전환되면 여기에 한 줄이 표시됩니다']],
     ['{n} 還沒換好:{x} 額滿，{m} 分鐘沒有換好的消息。請按左下「AI 登入」看這一席現在用哪個帳號', ['{n} Not switched yet: {x} is full and there has been no word for {m} min. Check "AI sign-in" at the bottom left for the account this seat uses now', '{n} まだ切り替わっていません:{x} が上限で、{m} 分間切り替え完了の知らせがありません。左下の「AI ログイン」でこの席が今使っているアカウントを見てください', '{n} 아직 전환되지 않음: {x} 한도 도달, {m}분 동안 전환 소식이 없습니다. 왼쪽 아래 “AI 로그인”에서 이 자리가 지금 쓰는 계정을 확인하세요']],
     ['{n} 分鐘沒有換好的消息。請按左下「AI 登入」看這一席現在用哪個帳號', ['No word of the switch for {n} min. Check "AI sign-in" at the bottom left for the account this seat uses now', '{n} 分間切り替え完了の知らせがありません。左下の「AI ログイン」でこの席が今使っているアカウントを見てください', '{n}분 동안 전환 소식이 없습니다. 왼쪽 아래 “AI 로그인”에서 이 자리가 지금 쓰는 계정을 확인하세요']],
+    // 換帳號倒數卡：換不成 / 不用換了 / 停著的席(r40-relay.js,b58db 12-17 r45;18992 fixture RELAY-CARD-FIXTURE-18992-1217)
+    ['{n} 位 AI 沒換成帳號', ['{n} AIs could not switch account', '{n} 件の AI がアカウントを切り替えられませんでした', 'AI {n}개가 계정을 전환하지 못했습니다']],
+    ['{x}。10 分鐘內不會再自動換，要換請按左下「AI 登入」', ['{x}. It won’t switch automatically again for 10 min; to switch, use "AI sign-in" at the bottom left', '{x}。10 分間は自動で切り替えません。切り替えるときは左下の「AI ログイン」を押してください', '{x}. 10분 동안은 자동 전환하지 않습니다. 전환하려면 왼쪽 아래 “AI 로그인”을 누르세요']],
+    ['沒換成帳號:{x}', ['Account not switched: {x}', 'アカウントを切り替えられませんでした:{x}', '계정 전환 실패: {x}']],
+    ['{n} 沒換成帳號:{x}。10 分鐘內不會再自動換，要換請按左下「AI 登入」', ['{n} Account not switched: {x}. It won’t switch automatically again for 10 min; to switch, use "AI sign-in" at the bottom left', '{n} アカウントを切り替えられませんでした:{x}。10 分間は自動で切り替えません。切り替えるときは左下の「AI ログイン」を押してください', '{n} 계정 전환 실패: {x}. 10분 동안은 자동 전환하지 않습니다. 전환하려면 왼쪽 아래 “AI 로그인”을 누르세요']],
+    ['{n} 不用換了(帳號空出來了，或這一席已經接著做 / 停了)', ['{n} No switch needed (the account freed up, or this seat went on / stopped)', '{n} 切り替え不要になりました(アカウントが空いた、またはこの席が続行 / 停止した)', '{n} 전환할 필요가 없어졌습니다(계정이 비었거나 이 자리가 계속 진행 / 멈춤)']],
+    ['{n} 已停，這位 AI 會等你', ['{n} Stopped; this AI will wait for you', '{n} 止めました。この AI はあなたを待ちます', '{n} 멈췄습니다. 이 AI는 당신을 기다립니다']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [
