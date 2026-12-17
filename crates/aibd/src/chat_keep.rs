@@ -1299,12 +1299,14 @@ mod tests {
         "src-gen/out-dir/abc-def/ghi-jkl/mno-pqr/stu",
         // final rule (9ad07 / afb95 q_5618bcf8e5b7c916): standard base64 that starts with `/` and
         // has `/` inside is judged whole, quoted or not; base64url cut into path parts is refused
-        // by the mixed-part check
-        "/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4=",
-        "'/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4='",
-        "/a/b/IAqFs-UyOImRIRIp9XP-2/SyAEKeRwWDLmJ5fOHlbLxc",
+        // by the mixed-part check. The three keys below (and SLASH_KEY, also used by artifact,
+        // design_put and qa_pairs tests) are random 32 bytes made for these tests (b58db 12-18,
+        // from the OS random source, base64 / base64url), not taken from any file or setting
+        "/VFkjVygPE7JZvsT2uPcx7M0mc/EzqMwVt2VoKfZkFg=",
+        "'/VFkjVygPE7JZvsT2uPcx7M0mc/EzqMwVt2VoKfZkFg='",
+        "/a/b/ZEY0d72LCyvXOMP2BpAHQ/yGxKimcA3bypVrjqpkdi6g",
         // every part shorter than 16: only "base64 characters only = judged whole" refuses it
-        "/WzteV/SK1XFb5IKUGIbay/VCJ1Xpc+ewxPp/2uxkIaI=",
+        "/0ieFWY2iZxlA6/d337+JqW78OlvpP/AnVjEUu5Sr/Q=",
         "/a/sk-abcdefghijklmnopqrst",
         "金鑰 QUJDREVGR0hJSktM/TU5PUFFSU1RVVldYWVphYmNkZWZnaGlq 給你",
         "~/keys/QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZn.txt",
@@ -1546,7 +1548,8 @@ mod tests {
     /// N3 final rule (9ad07 / afb95): standard base64 that starts with `/` and has `/` inside is
     /// refused at every door of this file: sent history, a favourite's text, a tag (at most 40
     /// characters, so the tag gets its first 40). The first rule (path parts only) kept all three.
-    const SLASH_KEY: &str = "/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4=";
+    // random 32 bytes made for this test (see PATH_SECRETS), not from any real file
+    const SLASH_KEY: &str = "/VFkjVygPE7JZvsT2uPcx7M0mc/EzqMwVt2VoKfZkFg=";
 
     #[test]
     fn a_key_that_starts_with_a_slash_is_refused_at_every_door() {

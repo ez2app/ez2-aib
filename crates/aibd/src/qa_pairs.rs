@@ -1853,7 +1853,7 @@ mod tests {
     #[test]
     fn a_key_that_starts_with_a_slash_is_not_kept_either_side() {
         let (_d, q) = new();
-        let key = "/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4=";
+        let key = "/VFkjVygPE7JZvsT2uPcx7M0mc/EzqMwVt2VoKfZkFg=";
         q.asked("seat_a", &ask(key), true);
         q.turn_ended("seat_a", Some(&result(key)), false);
         let p = &list(&q, "seat_a")[0];
