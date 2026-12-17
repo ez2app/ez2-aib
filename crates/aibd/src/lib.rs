@@ -17,6 +17,7 @@ pub mod aib_cmd;
 pub mod alive;
 pub mod allowlist;
 pub mod api;
+pub mod artifact;
 pub mod asks;
 pub mod assign;
 pub mod assistant;

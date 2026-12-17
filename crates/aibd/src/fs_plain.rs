@@ -22,9 +22,9 @@ pub enum Plain {
     TooBig,
 }
 
-/// A plain file's bytes, opened without following a link (Windows: the reparse point itself,
-/// refused), at most `max` bytes (more: [`Plain::TooBig`]).
-pub fn read(p: &Path, max: u64) -> Result<Vec<u8>, Plain> {
+/// A plain file opened without following a link (Windows: the reparse point itself, refused),
+/// checked again on the opened handle.
+fn open_plain(p: &Path) -> Result<std::fs::File, Plain> {
     let mut o = std::fs::OpenOptions::new();
     o.read(true);
     #[cfg(unix)]
@@ -43,14 +43,32 @@ pub fn read(p: &Path, max: u64) -> Result<Vec<u8>, Plain> {
     if m.file_type().is_symlink() || !m.is_file() {
         return Err(Plain::Unsafe);
     }
+    Ok(f)
+}
+
+/// A plain file's bytes ([`open_plain`]), at most `max` bytes (more: [`Plain::TooBig`]).
+pub fn read(p: &Path, max: u64) -> Result<Vec<u8>, Plain> {
     let mut bytes = Vec::new();
-    f.take(max + 1)
+    open_plain(p)?
+        .take(max + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| Plain::Unsafe)?;
     if bytes.len() as u64 > max {
         return Err(Plain::TooBig);
     }
     Ok(bytes)
+}
+
+/// A plain file's first `max` bytes ([`open_plain`]) and whether there was more.
+pub fn read_head(p: &Path, max: u64) -> Result<(Vec<u8>, bool), Plain> {
+    let mut bytes = Vec::new();
+    open_plain(p)?
+        .take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Plain::Unsafe)?;
+    let more = bytes.len() as u64 > max;
+    bytes.truncate(usize::try_from(max).unwrap_or(usize::MAX));
+    Ok((bytes, more))
 }
 
 /// A folder itself, not a link to one.
@@ -124,6 +142,12 @@ mod tests {
         assert_eq!(read(&f, 5).unwrap(), b"12345");
         assert_eq!(read(&f, 4), Err(Plain::TooBig), "reason: over_max_read");
         assert_eq!(read(t.path(), 5), Err(Plain::Unsafe));
+        assert_eq!(
+            read_head(&f, 3).unwrap(),
+            (b"123".to_vec(), true),
+            "reason: head_not_cut"
+        );
+        assert_eq!(read_head(&f, 5).unwrap(), (b"12345".to_vec(), false));
         #[cfg(unix)]
         {
             let l = t.path().join("l.txt");

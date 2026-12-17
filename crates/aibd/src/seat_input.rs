@@ -203,6 +203,10 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::chat_keep::FAV_PIN_ORDER,
     crate::chat_keep::SLASH_RECENT_GET,
     crate::chat_keep::SLASH_RECENT_SET,
+    crate::artifact::LIST,
+    crate::artifact::VIEW,
+    crate::artifact::CARDS,
+    crate::artifact::FILE_VIEW,
     crate::qa_pairs::LIST,
     crate::qa_pairs::PIN,
     crate::qa_pairs::DELETE,
@@ -645,6 +649,87 @@ impl crate::qa_pairs::Look for QaLook {
     }
 }
 
+/// What the artifacts read of aibd: a seat's name and whether it is archived; its live session
+/// and the n of that session's last output record.
+struct ArtLook {
+    store: std::sync::Arc<aib_store::Store>,
+    sessions: std::sync::Arc<crate::sessions::Sessions>,
+}
+
+impl crate::artifact::Look for ArtLook {
+    fn seat(&self, seat: &str) -> Option<(String, bool)> {
+        let s = self.store.seat(seat).ok().flatten()?;
+        Some((s.name, s.state == "archived"))
+    }
+    fn session(&self, seat: &str) -> Option<(String, Option<i64>)> {
+        let id = self.sessions.live_session(seat)?;
+        let agg = crate::session_output::aggregate_id(&id);
+        let last = crate::output_seg::kept(&self.store, &id, || {
+            self.store
+                .events_of_before(&agg, i64::MAX, 1)
+                .map(|v| v.first().map(|e| e.sequence))
+        })
+        .ok()
+        .and_then(|k| match k {
+            crate::output_seg::Kept::Segments(dir, told) => Some(crate::output_seg::last_n(
+                &crate::output_seg::segments(&dir, &told, true),
+            )),
+            crate::output_seg::Kept::Events(n) => n,
+        });
+        Some((id, last))
+    }
+}
+
+/// Where the artifacts are read: aibd's data folder, the shared pending folder, the home.
+fn art_places(st: &AppState) -> crate::artifact::Places {
+    crate::artifact::Places {
+        data: crate::registry::data_of(st),
+        pending: crate::docs::root(),
+        home: directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf()),
+    }
+}
+
+/// `artifact_post` from `seat` (its own token): kept, then `artifact.posted {seat, id, n}`.
+async fn artifact_post(st: AppState, seat: String, body: Value) -> Response {
+    let places = art_places(&st);
+    let look = ArtLook {
+        store: st.store.clone(),
+        sessions: st.sessions.clone(),
+    };
+    let who = seat.clone();
+    let got =
+        tokio::task::spawn_blocking(move || crate::artifact::post(&places, &who, &body, &look))
+            .await;
+    match got {
+        Ok(Ok((answer, event))) => {
+            if let Some((id, n)) = event {
+                if let Ok(event_id) = crate::sessions::new_id("ev_") {
+                    let ev = NewEvent {
+                        event_id: event_id.clone(),
+                        aggregate_type: "artifact".into(),
+                        aggregate_id: event_id,
+                        sequence: 1,
+                        event_type: crate::artifact::EVENT.into(),
+                        correlation_id: None,
+                        occurred_at: crate::sessions::now_rfc3339(),
+                        // nothing else: no path, no title (afb95 knife art_event_no_content)
+                        payload: json!({"seat": seat, "id": id, "n": n}),
+                    };
+                    let store = st.store.clone();
+                    let _ = tokio::task::spawn_blocking(move || store.append(vec![ev])).await;
+                }
+            }
+            Json(answer).into_response()
+        }
+        Ok(Err(crate::artifact::Refused(code, word, why))) => refuse(
+            StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            word,
+            why,
+        ),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+    }
+}
+
 /// The act's name as it may be logged: one of [`PAGE_ACTS`] (a fixed word), else none.
 pub fn logged_act(kind: Option<&Value>) -> Option<&'static str> {
     let k = kind.and_then(Value::as_str)?;
@@ -1041,6 +1126,25 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 };
                 return crate::account_relay::key_act(&st, &seat, body).await;
             }
+            // DESIGN-artifact-post-aibd r1 (afb95 knife art_other_seat_cannot_read): artifacts
+            // are read from the built-in page only; a seat's token posts its own and reads none
+            if crate::artifact::is_page_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "artifacts are read from the built-in page only",
+                );
+            }
+            if crate::artifact::is_post(&body) {
+                let Some(seat) = crate::seat_token::tokens().seat(&key) else {
+                    return refuse(
+                        StatusCode::UNAUTHORIZED,
+                        "unauthorized",
+                        "this seat has stopped",
+                    );
+                };
+                return artifact_post(st, seat, body).await;
+            }
             return crate::seat_send::act(st, key, body).await;
         }
         // 0d (3e53b REVIEW-ctlread 甲): the start-up token reads the listed acts, nothing else
@@ -1308,6 +1412,45 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return crate::account_relay::choose_act(&body);
+        }
+        // DESIGN-artifact-post-aibd r1: the artifacts and file cards, the built-in page in this
+        // pairing only (no `k @ (…)` binding: every_page_act_arm_is_listed reads the pattern
+        // lines that start `Some(` or `crate::`)
+        Some(
+            crate::artifact::LIST
+            | crate::artifact::VIEW
+            | crate::artifact::CARDS
+            | crate::artifact::FILE_VIEW,
+        ) => {
+            let user_page_reads_none = held_as_user_page(&page).await;
+            if user_page_reads_none || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "artifacts are read from the built-in page in this pairing only",
+                );
+            }
+            let (places, kind) = (
+                art_places(&st),
+                kind.as_deref().unwrap_or_default().to_owned(),
+            );
+            let look = ArtLook {
+                store: st.store.clone(),
+                sessions: st.sessions.clone(),
+            };
+            return match tokio::task::spawn_blocking(move || {
+                crate::artifact::page_act(&places, &kind, &body, &look)
+            })
+            .await
+            {
+                Ok(Ok(v)) => Json(v).into_response(),
+                Ok(Err(crate::artifact::Refused(code, word, why))) => refuse(
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    word,
+                    why,
+                ),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+            };
         }
         // 問答 (DESIGN-qa-pair-aibd r4): the built-in page in this pairing only
         Some(crate::qa_pairs::LIST | crate::qa_pairs::PIN | crate::qa_pairs::DELETE) => {

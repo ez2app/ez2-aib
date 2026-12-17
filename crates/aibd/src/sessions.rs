@@ -1681,6 +1681,15 @@ impl Sessions {
         self.qa.get().cloned()
     }
 
+    /// The id of `seat_id`'s session running now (not stopping), if any.
+    pub fn live_session(&self, seat_id: &str) -> Option<String> {
+        lock(&self.inner)
+            .live
+            .values()
+            .find(|e| e.rec.seat_id.as_deref() == Some(seat_id) && !e.stopping)
+            .map(|e| e.rec.id.clone())
+    }
+
     /// `seat_id` has a session running now (not stopping, not waiting for a slot).
     pub fn has_live(&self, seat_id: &str) -> bool {
         lock(&self.inner)
