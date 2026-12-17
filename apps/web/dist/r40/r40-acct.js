@@ -27,6 +27,40 @@
     undo: ['還原', 'Undo', '元に戻す', '되돌리기'],
     rm: ['刪除', 'Delete', '削除', '삭제'],
     spentLocal: ['本機累計，不是帳單', 'Running total on this machine, not a bill', 'この端末での累計で、請求額ではありません', '이 기기에서의 누계이며 청구액이 아닙니다'],
+    // r42 第 3 項(9ad07 12-17):刪除 / 停用確認窗、刪除 / 停用 / 重新啟用的結果與錯誤字四語;本人驗證窗裡的字(r40owner.act 第三個參數、aibd 的 said)不在這裡
+    rmT: ['刪除 {n}', 'Delete {n}', '{n} を削除', '{n} 삭제'],
+    rmQ: ['確定刪除「{l}」?這組的登入會真的刪掉,不能救回。', 'Delete “{l}”? This sign-in is deleted for good and cannot be recovered.', '「{l}」を削除しますか?このログインは完全に削除され、元に戻せません。', '「{l}」을(를) 삭제할까요? 이 로그인은 완전히 삭제되며 되돌릴 수 없습니다.'],
+    rmQk: ['確定刪除「{l}」?這組的登入與金鑰會真的刪掉,不能救回。', 'Delete “{l}”? This sign-in and its key are deleted for good and cannot be recovered.', '「{l}」を削除しますか?このログインとキーは完全に削除され、元に戻せません。', '「{l}」을(를) 삭제할까요? 이 로그인과 키는 완전히 삭제되며 되돌릴 수 없습니다.'],
+    rmOk: ['刪除(要本人驗證)', 'Delete (confirm it is you)', '削除(本人確認あり)', '삭제(본인 확인 필요)'],
+    rmDone: ['已刪除 {p} 帳號「{l}」', 'Deleted the {p} account “{l}”', '{p} のアカウント「{l}」を削除しました', '{p} 계정 「{l}」을(를) 삭제했습니다'],
+    rmNo: ['沒刪除「{l}」:{w}', 'Not deleted “{l}”: {w}', '「{l}」を削除していません:{w}', '「{l}」을(를) 삭제하지 않았습니다: {w}'],
+    loading: ['讀取中…', 'Loading…', '読み込み中…', '불러오는 중…'],
+    dzT: ['緊急停用 {n}', 'Emergency stop {n}', '{n} を緊急停止', '{n} 긴급 중지'],
+    dzNoUse: ['新開的席、接力都不再用「{l}」。', 'New seats and the relay will no longer use “{l}”.', '新しく開く席もリレーも「{l}」を使わなくなります。', '새로 여는 자리와 릴레이 모두 「{l}」을(를) 더 이상 쓰지 않습니다.'],
+    inTurn: [' · 這一輪還在做', ' · still working on this turn', ' · このターンはまだ作業中', ' · 이번 차례 아직 작업 중'],
+    bz_lease_held_or_queued: ['手上有測試機或在排隊', 'Holds a test machine or is queued', 'テスト機を持っているか順番待ち中', '테스트 기기를 잡고 있거나 대기 중'],
+    bz_receipt_in_flight: ['有收據還在跑', 'A receipt is still running', '実行中のレシートがあります', '실행 중인 영수증이 있음'],
+    bz_background_work: ['背景還有工作在跑', 'Background work is still running', 'バックグラウンドの作業が実行中', '백그라운드 작업이 실행 중'],
+    bz_procs_unread: ['有程式的輸出還沒讀', 'Program output not read yet', '未読のプログラム出力があります', '아직 읽지 않은 프로그램 출력이 있음'],
+    sep: ['、', ', ', '、', ', '], semi: [';', '; ', '。', '; '],
+    dzStop: ['一併停下正在用它的席', 'Also stop the seats using it', '使っている席も止める', '이 계정을 쓰는 자리도 함께 중지'],
+    dzRe: ['停完直接換下一個帳號接續', 'After stopping, continue on the next account', '止めたら次のアカウントで続ける', '중지 후 다음 계정으로 이어서 진행'],
+    dzLater: ['之後要再用,按「重新啟用」(要本人驗證)。', 'To use it again later, press “Re-enable” (confirm it is you).', 'また使うときは「再有効化」を押します(本人確認あり)。', '다시 쓰려면 「다시 사용」을 누르세요(본인 확인 필요).'],
+    dzOk: ['停用', 'Stop', '停止', '중지'],
+    dzDryErr: ['讀不到停用前的資料:{w}', 'Could not read what stopping would affect: {w}', '停止の前の情報を読めませんでした:{w}', '중지 전 정보를 읽지 못했습니다: {w}'],
+    noFeat: ['這台 AIB 還沒有這個功能', 'This AIB does not have this feature yet', 'この AIB にはまだこの機能がありません', '이 AIB에는 아직 이 기능이 없습니다'],
+    rejoined: ['已換下一個帳號接續', 'Continued on the next account', '次のアカウントで続けています', '다음 계정으로 이어서 진행'],
+    rjLease: ['有勾接續,但它手上有測試機,要先由人放掉才接', 'Continue was ticked, but it holds a test machine; a person must release it first', '続行にチェックしましたが、テスト機を持っているので人が先に手放す必要があります', '이어서 진행을 체크했지만 테스트 기기를 잡고 있어 사람이 먼저 놓아야 합니다'],
+    rjWait: ['帳號停用,等換帳號', 'Account stopped; waiting for another account', 'アカウント停止中、別のアカウント待ち', '계정 중지됨, 다른 계정 대기 중'],
+    leaseL: ['{s} 手上有測試機{h},請人看', '{s} holds a test machine{h}; please have a person check', '{s} がテスト機を持っています{h}。人が確認してください', '{s}이(가) 테스트 기기를 잡고 있습니다{h}. 사람이 확인하세요'],
+    dzSame: ['{p}「{l}」本來就停用了', '{p} “{l}” was already stopped', '{p}「{l}」はもともと停止中です', '{p} 「{l}」은(는) 이미 중지되어 있습니다'],
+    dzDone: ['已停用 {p}「{l}」', 'Stopped {p} “{l}”', '{p}「{l}」を停止しました', '{p} 「{l}」을(를) 중지했습니다'],
+    dzOn: ['還有 {n} 位 AI 在用它({s})', '{n} AIs still use it ({s})', 'まだ {n} 人の AI が使っています({s})', '아직 AI {n}명이 사용 중({s})'],
+    dzNo: ['沒停用「{l}」:{w}', 'Not stopped “{l}”: {w}', '「{l}」を停止していません:{w}', '「{l}」을(를) 중지하지 않았습니다: {w}'],
+    enSame: ['{p}「{l}」本來就沒停用', '{p} “{l}” was not stopped', '{p}「{l}」はもともと停止していません', '{p} 「{l}」은(는) 중지되어 있지 않았습니다'],
+    enDone: ['已重新啟用 {p}「{l}」', 'Re-enabled {p} “{l}”', '{p}「{l}」を再有効化しました', '{p} 「{l}」을(를) 다시 사용하도록 했습니다'],
+    enNo: ['沒重新啟用「{l}」:{w}', 'Not re-enabled “{l}”: {w}', '「{l}」を再有効化していません:{w}', '「{l}」을(를) 다시 사용하지 않았습니다: {w}'],
+    offline: ['連不上', 'Cannot connect', '接続できません', '연결할 수 없음'],
     drag: ['拖曳或按往前 / 往後改同一家的順序;第 1 組到上限，新開的席改用下一組', 'Drag, or use Move up / Move down, to reorder within one provider; when the first reaches its limit, new seats use the next', 'ドラッグか「上へ / 下へ」で同じ会社の中の順番を変えます。1 番目が上限に達したら、新しく開く席は次のものを使います', '끌거나 위로 / 아래로로 같은 회사 안의 순서를 바꿉니다. 1번째가 한도에 닿으면 새로 여는 자리는 다음 것을 씁니다'],
     ordWhat: ['改 {p} 帳號接替順序:{x}', 'Change the {p} account order: {x}', '{p} のアカウントの順番を変更:{x}', '{p} 계정 순서 변경: {x}'],
     ordDone: ['已存 {p} 的順序', 'Saved the {p} order', '{p} の順番を保存しました', '{p} 순서를 저장했습니다'],
@@ -198,7 +232,10 @@
   /* ---------- 加帳號(API Key)----------
      窗畫在外框的 #over(.ov > .box,同 r40b 其他對話窗);金鑰讀出來就清掉輸入框,送出物件拿到結果(或出錯)就刪 key,不進 console、不存 */
   const KEY_RE = /^\S{20,300}$/;
-  const WHY = { acct_label: '名稱要 1–40 字', bad_acct_label: '名稱要 1–40 字', key_expired: 'Key 過期了,請再貼一次', key_invalid: 'Key 不對', duplicate: '這把 Key 已經加過了', plugin_off: '要先到「外掛」打開「多帳號接力」', page_only: '只有本人的頁面能加帳號' };
+  // 錯誤字四語(r42 第 3 項):[zh-TW, en, ja, ko],pk() 照 <html lang> 拿
+  const pk = (a) => (Array.isArray(a) ? a[lgI()] || a[0] : a);
+  const NAME_LEN = ['名稱要 1–40 字', 'The name must be 1–40 characters', '名前は 1〜40 文字にしてください', '이름은 1–40자여야 합니다'];
+  const WHY = { acct_label: NAME_LEN, bad_acct_label: NAME_LEN, key_expired: ['Key 過期了,請再貼一次', 'The key has expired; paste it again', 'キーの期限が切れています。もう一度貼り付けてください', '키가 만료되었습니다. 다시 붙여넣으세요'], key_invalid: ['Key 不對', 'The key is not valid', 'キーが正しくありません', '키가 올바르지 않습니다'], duplicate: ['這把 Key 已經加過了', 'This key was already added', 'このキーはもう追加されています', '이 키는 이미 추가되었습니다'], plugin_off: W.plugin_off, page_only: ['只有本人的頁面能加帳號', 'Only your own page can add accounts', 'アカウントを追加できるのは本人のページだけです', '본인 페이지에서만 계정을 추가할 수 있습니다'] };
   const addable = () => (ST.d ? ST.d.providers.filter((P) => P && typeof P.provider === 'string' && P.supported !== false) : []);
   function addOpen() {
     const box = document.getElementById('over'); if (!box) return;
@@ -246,7 +283,7 @@
       ST.bad = false; ST.msg = '已加入 ' + label + '(API Key …' + String((r && r.key_last4) || last4).slice(-4) + ')';
     } catch (e) {
       delete body.key;
-      const c = (e && e.code) || '', w = window.r40owner.said(e) || WHY[c] || '沒加入:' + (c || '連不上');
+      const c = (e && e.code) || '', w = window.r40owner.said(e) || pk(WHY[c]) || '沒加入:' + (c || '連不上');
       if (document.getElementById('over') && !document.querySelector('[data-r40acdlg]')) { addOpen(); } // 驗證窗收掉時把加帳號的窗畫回來
       const d2 = document.querySelector('[data-r40acdlg]');
       if (d2) { d2.querySelector('[data-r40acf="pv"]').value = pv; d2.querySelector('[data-r40acf="label"]').value = label; d2.querySelector('[data-r40acchk]').textContent = w + '(Key 沒留在頁面,要再貼一次)'; d2.querySelector('[data-r40acf="key"]').focus(); const g2 = d2.querySelector('[data-r40acgo]'); g2.disabled = false; g2.textContent = '加入(要本人驗證)'; }
@@ -258,13 +295,26 @@
      → 每 3 秒 provider_relogin_state,ok / failed / 10 分鐘到。登入窗畫在 #over(.ov > .box);「收起」只收窗,這一輪照跑、結果寫在面板。
      沒有取消登入的 act:這一輪 10 分鐘內沒登完 aibd 自己結束。網址、碼都不進 console、不存。 */
   const LWHY = {
-    provider: '這一家還不能從頁面登入', login_in_parent: '預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入加或重綁', login_not_tried_here: '這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版',
-    login_running: '已經有一輪登入在跑', login_cooling: '剛登入過,30 秒後再按', provider_not_listed: '這台的開席清單沒有這一家', no_account: '這一組帳號找不到了',
-    login_not_started: '登入程式開不起來', url_host_refused: '登入程式給的網址不是官方登入頁,沒有轉給你', no_url: '登入程式沒給登入網址',
-    timeout: '10 分鐘內沒登入完,這一輪結束了', exit_not_0: '登入沒成功(登入程式回報失敗)', not_logged_in: '登入程式結束了,但還是沒有登入', code: '碼要 8–512 個字、不能有空白,只能送一次', login_id: '這一輪登入找不到了',
-    too_many: '這一家已經加滿了', label_taken: '這個名稱已經用過了', not_supported: '這一家不能這樣加',
+    provider: ['這一家還不能從頁面登入', 'This provider cannot sign in from the page yet', 'この会社はまだページからログインできません', '이 제공자는 아직 페이지에서 로그인할 수 없습니다'],
+    login_in_parent: ['預覽版不開瀏覽器登入,請到正式版 AIB 的 AI 登入加或重綁', 'The preview does not open browser sign-in; add or re-link in AI sign-in on the main AIB', 'プレビュー版はブラウザでのログインを開きません。正式版 AIB の AI ログインで追加か再連携してください', '미리보기는 브라우저 로그인을 열지 않습니다. 정식 AIB의 AI 로그인에서 추가하거나 다시 연결하세요'],
+    login_not_tried_here: ['這一版 AIB 在 Windows 先只支援 Claude,這一家要等下一版', 'On Windows this AIB supports only Claude for now; this provider comes in a later version', 'この版の AIB は Windows ではまず Claude だけに対応しています。この会社は次の版で対応します', '이 버전의 AIB는 Windows에서 우선 Claude만 지원합니다. 이 제공자는 다음 버전에서 지원합니다'],
+    login_running: ['已經有一輪登入在跑', 'A sign-in is already running', 'ログインがすでに実行中です', '로그인이 이미 진행 중입니다'],
+    login_cooling: ['剛登入過,30 秒後再按', 'Just signed in; press again in 30 seconds', 'ログインしたばかりです。30 秒後にもう一度押してください', '방금 로그인했습니다. 30초 후에 다시 누르세요'],
+    provider_not_listed: ['這台的開席清單沒有這一家', 'The seat list on this machine does not include this provider', 'この端末の席の一覧にこの会社はありません', '이 기기의 자리 목록에 이 제공자가 없습니다'],
+    no_account: ['這一組帳號找不到了', 'This account can no longer be found', 'このアカウントが見つかりません', '이 계정을 찾을 수 없습니다'],
+    login_not_started: ['登入程式開不起來', 'The sign-in program did not start', 'ログインプログラムを起動できません', '로그인 프로그램을 시작할 수 없습니다'],
+    url_host_refused: ['登入程式給的網址不是官方登入頁,沒有轉給你', 'The sign-in program gave a link that is not the official sign-in page, so it was not passed on', 'ログインプログラムが示した URL は公式のログインページではないため、お渡ししていません', '로그인 프로그램이 준 주소가 공식 로그인 페이지가 아니어서 전달하지 않았습니다'],
+    no_url: ['登入程式沒給登入網址', 'The sign-in program gave no sign-in link', 'ログインプログラムがログイン URL を出しませんでした', '로그인 프로그램이 로그인 주소를 주지 않았습니다'],
+    timeout: ['10 分鐘內沒登入完,這一輪結束了', 'Sign-in did not finish within 10 minutes; this round has ended', '10 分以内にログインが終わらなかったため、この回は終了しました', '10분 안에 로그인이 끝나지 않아 이번 회차가 종료되었습니다'],
+    exit_not_0: ['登入沒成功(登入程式回報失敗)', 'Sign-in failed (the sign-in program reported an error)', 'ログインできませんでした(ログインプログラムが失敗を報告)', '로그인에 실패했습니다(로그인 프로그램이 실패를 보고함)'],
+    not_logged_in: ['登入程式結束了,但還是沒有登入', 'The sign-in program ended, but you are still not signed in', 'ログインプログラムは終了しましたが、ログインしていません', '로그인 프로그램이 끝났지만 아직 로그인되지 않았습니다'],
+    code: ['碼要 8–512 個字、不能有空白,只能送一次', 'The code must be 8–512 characters with no spaces, and can be sent once', 'コードは 8〜512 文字で空白なし、送れるのは 1 回だけです', '코드는 공백 없이 8–512자여야 하며 한 번만 보낼 수 있습니다'],
+    login_id: ['這一輪登入找不到了', 'This sign-in round can no longer be found', 'このログインの回が見つかりません', '이번 로그인 회차를 찾을 수 없습니다'],
+    too_many: ['這一家已經加滿了', 'This provider is already full', 'この会社はもう上限まで追加されています', '이 제공자는 이미 가득 찼습니다'],
+    label_taken: ['這個名稱已經用過了', 'This name is already used', 'この名前はもう使われています', '이 이름은 이미 사용 중입니다'],
+    not_supported: ['這一家不能這樣加', 'This provider cannot be added this way', 'この会社はこの方法では追加できません', '이 제공자는 이 방법으로 추가할 수 없습니다'],
   };
-  const lwhy = (c) => LWHY[c] || WHY[c] || (c ? '(' + c + ')' : '連不上');
+  const lwhy = (c) => pk(LWHY[c]) || pk(WHY[c]) || (c ? '(' + c + ')' : w('offline'));
   const okUrl = (u) => (typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\//i.test(u) ? u : '');
   const CODE_OK = /^\S{8,512}$/;
   const LG = { cur: null };
@@ -328,9 +378,9 @@
   function rmAsk(r) {
     const box = document.getElementById('over'); if (!box || !r || !r.del || !window.r40owner) return;
     rmAt = r.del;
-    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rmt" data-r40rmdlg><h2 id="r40rmt">刪除 ${esc(r.n)}</h2>`
-      + `<p>確定刪除「${esc(r.del.label)}」?這組的登入${r.del.key ? '與金鑰' : ''}會真的刪掉,不能救回。</p>`
-      + `<div class="acts"><button class="s" type="button" data-r40rmno>取消</button><button class="s red" type="button" data-r40rmok>刪除(要本人驗證)</button></div></div></div>`;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40rmt" data-r40rmdlg><h2 id="r40rmt">${esc(w('rmT', { n: r.n }))}</h2>`
+      + `<p>${esc(w(r.del.key ? 'rmQk' : 'rmQ', { l: r.del.label }))}</p>`
+      + `<div class="acts"><button class="s" type="button" data-r40rmno>${esc(w('cancel'))}</button><button class="s red" type="button" data-r40rmok>${esc(w('rmOk'))}</button></div></div></div>`;
     box.querySelector('[data-r40rmno]').focus();
   }
   function rmShut() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40rmdlg]')) box.innerHTML = ''; }
@@ -338,8 +388,8 @@
     const d = rmAt; if (!d) return;
     rmAt = null; rmShut();
     const N = NAME[d.pv] || d.pv;
-    try { await window.r40owner.act('acct_remove', { provider: d.pv, id: d.id }, '刪除 ' + N + ' 帳號「' + d.label + '」'); ST.msg = '已刪除 ' + N + ' 帳號「' + d.label + '」'; ST.bad = false; }
-    catch (e) { ST.msg = '沒刪除「' + d.label + '」:' + (window.r40owner.said(e) || lwhy(e && e.code)); ST.bad = true; }
+    try { await window.r40owner.act('acct_remove', { provider: d.pv, id: d.id }, '刪除 ' + N + ' 帳號「' + d.label + '」'); ST.msg = w('rmDone', { p: N, l: d.label }); ST.bad = false; }
+    catch (e) { ST.msg = w('rmNo', { l: d.label, w: window.r40owner.said(e) || lwhy(e && e.code) }); ST.bad = true; }
     ST.at = 0; load(); repaint();
   }
   document.addEventListener('click', (e) => {
@@ -357,7 +407,7 @@
      確定送 {provider, id, stop_seats, rejoin};回來的 seats[]:沒接續的寫 aibd 的 said(沒有就「帳號停用,等換帳號」),手上有測試機的顯眼列出哪一席、哪台
      舊 aibd 不認 dry ⇒ 只寫「新開的席、接力都不再用它」,照舊送 {provider, id}
      重新啟用:acct_enable 兩段式(202 + ticket → 本人驗證 → 帶 ticket),走 r40owner */
-  const BUSY = { lease_held_or_queued: '手上有測試機或在排隊', receipt_in_flight: '有收據還在跑', background_work: '背景還有工作在跑', procs_unread: '有程式的輸出還沒讀' };
+  const BUSY = (k) => (W['bz_' + k] ? w('bz_' + k) : ''); // 四語在 W 的 bz_*
   const sc = (s) => '@' + String(s || '').replace(/^seat_/, '').slice(0, 5);
   let dzAt = null;
   function dzDraw() {
@@ -365,20 +415,20 @@
     const D = z.dry, seats = D && Array.isArray(D.seats) ? D.seats : [], said = D && Array.isArray(D.said) ? D.said : [];
     const canRe = !!(D && D.rejoin_can) && z.stop;
     if (!canRe) z.rejoin = false;
-    const mid = z.loading ? '<p>讀取中…</p>' : z.err ? `<p class="bad">${esc(z.err)}</p>` : !D ? `<p>新開的席、接力都不再用「${esc(z.label)}」。</p>`
+    const mid = z.loading ? `<p>${esc(w('loading'))}</p>` : z.err ? `<p class="bad">${esc(z.err)}</p>` : !D ? `<p>${esc(w('dzNoUse', { l: z.label }))}</p>`
       : said.map((l) => `<p>${esc(l)}</p>`).join('')
-        + (seats.length ? `<ul>${seats.map((x) => { const b = (Array.isArray(x.busy) ? x.busy : []).map((k) => BUSY[k] || '').filter(Boolean); return `<li>${esc(sc(x.seat))}${x.in_turn ? ' · 這一輪還在做' : ''}${b.length ? ' · ' + esc(b.join('、')) : ''}</li>`; }).join('')}</ul>` : '')
-        + `<label class="ck"><input type="checkbox" data-r40dzstop${z.stop ? ' checked' : ''}> 一併停下正在用它的席</label>`
-        + `<label class="ck"><input type="checkbox" data-r40dzre${z.rejoin ? ' checked' : ''}${canRe ? '' : ' disabled'}> 停完直接換下一個帳號接續</label>`;
-    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40dzt" data-r40dzdlg><h2 id="r40dzt">緊急停用 ${esc(z.n)}</h2>${mid}`
-      + '<p><small>之後要再用,按「重新啟用」(要本人驗證)。</small></p>'
-      + `<div class="acts"><button class="s" type="button" data-r40dzno>取消</button><button class="s red" type="button" data-r40dzok${z.loading || z.err ? ' disabled' : ''}>停用</button></div></div></div>`;
+        + (seats.length ? `<ul>${seats.map((x) => { const b = (Array.isArray(x.busy) ? x.busy : []).map((k) => BUSY(k)).filter(Boolean); return `<li>${esc(sc(x.seat))}${x.in_turn ? esc(w('inTurn')) : ''}${b.length ? ' · ' + esc(b.join(w('sep'))) : ''}</li>`; }).join('')}</ul>` : '')
+        + `<label class="ck"><input type="checkbox" data-r40dzstop${z.stop ? ' checked' : ''}> ${esc(w('dzStop'))}</label>`
+        + `<label class="ck"><input type="checkbox" data-r40dzre${z.rejoin ? ' checked' : ''}${canRe ? '' : ' disabled'}> ${esc(w('dzRe'))}</label>`;
+    box.innerHTML = `<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40dzt" data-r40dzdlg><h2 id="r40dzt">${esc(w('dzT', { n: z.n }))}</h2>${mid}`
+      + `<p><small>${esc(w('dzLater'))}</small></p>`
+      + `<div class="acts"><button class="s" type="button" data-r40dzno>${esc(w('cancel'))}</button><button class="s red" type="button" data-r40dzok${z.loading || z.err ? ' disabled' : ''}>${esc(w('dzOk'))}</button></div></div></div>`;
   }
   async function dzDry() {
     const z = dzAt; if (!z) return;
     z.loading = true; z.err = ''; dzDraw();
     try { const r = await window.r40owner.act('acct_disable', { provider: z.pv, id: z.id, dry: true, stop_seats: z.stop }, '停用前先看會影響誰'); if (dzAt !== z) return; z.dry = r && typeof r === 'object' && Array.isArray(r.said) ? r : null; }
-    catch (e) { if (dzAt !== z) return; const c = String((e && (e.code || (e.body && e.body.reason))) || ''); if (/bad_acct_disable|unknown/.test(c)) z.dry = null; else z.err = '讀不到停用前的資料:' + dzWhy(e); } // 舊 aibd 不認 dry
+    catch (e) { if (dzAt !== z) return; const c = String((e && (e.code || (e.body && e.body.reason))) || ''); if (/bad_acct_disable|unknown/.test(c)) z.dry = null; else z.err = w('dzDryErr', { w: dzWhy(e) }); } // 舊 aibd 不認 dry
     z.loading = false; dzDraw();
   }
   function dzAsk(r) {
@@ -387,18 +437,18 @@
     dzDraw(); dzDry(); const b = box.querySelector('[data-r40dzno]'); if (b) b.focus();
   }
   function dzShut() { const box = document.getElementById('over'); if (box && box.querySelector('[data-r40dzdlg]')) box.innerHTML = ''; }
-  const dzWhy = (e) => window.r40owner.said(e) || (e && /unknown_act|HTTP 404/.test(String(e.code || '')) ? '這台 AIB 還沒有這個功能' : lwhy(e && e.code));
+  const dzWhy = (e) => window.r40owner.said(e) || (e && /unknown_act|HTTP 404/.test(String(e.code || '')) ? w('noFeat') : lwhy(e && e.code));
   // 停完的每一席:接續了 / 沒接續(aibd 的 said)/ 有勾接續但手上有測試機 / 手上有測試機(哪一台,讀 /api/v1/hosts 的 seat:去掉 seat_ 後兩邊互比開頭,18992 12-16)
   async function dzAfter(seats) {
     const left = seats.filter((x) => x && x.lease_left), hosts = left.length && ST.get ? await ST.get('/api/v1/hosts').then((r) => (Array.isArray(r && r.hosts) ? r.hosts : []), () => []) : [];
-    const lines = seats.map((x) => { const w = x.rejoined ? '已換下一個帳號接續' : x.rejoin_failed === 'lease_held' ? '有勾接續,但它手上有測試機,要先由人放掉才接' : x.rejoin_failed === 'stopped_for_disabled_account' ? '帳號停用,等換帳號' : String(x.said || '') || (x.stopped ? '帳號停用,等換帳號' : '');
-      return sc(x.seat) + (w ? ':' + w : ''); });
+    const lines = seats.map((x) => { const t = x.rejoined ? w('rejoined') : x.rejoin_failed === 'lease_held' ? w('rjLease') : x.rejoin_failed === 'stopped_for_disabled_account' ? w('rjWait') : String(x.said || '') || (x.stopped ? w('rjWait') : '');
+      return sc(x.seat) + (t ? ':' + t : ''); });
     ST.lease = left.map((x) => leaseLine(x.seat, hostsOn(hosts, x.seat)));
     return lines;
   }
   const bare = (v) => String(v || '').replace(/^seat_/, '');
   const hostsOn = (hosts, s) => { const k = bare(s); return hosts.filter((h) => { const o = h && bare(h.seat); return o && k && (o.startsWith(k) || k.startsWith(o)); }).map((h) => String(h.name || h.id || '')).filter(Boolean); };
-  const leaseLine = (seat, h) => sc(seat) + ' 手上有測試機' + (h.length ? '「' + h.join('」「') + '」' : '') + ',請人看';
+  const leaseLine = (seat, h) => w('leaseL', { s: sc(seat), h: h.length ? '「' + h.join('」「') + '」' : '' });
   async function dzGo() {
     const z = dzAt; if (!z || z.loading || z.err) return;
     dzAt = null; dzShut();
@@ -408,9 +458,9 @@
       const r = await window.r40owner.act('acct_disable', body, '停用 ' + N + ' 帳號「' + z.label + '」');
       const seats = r && Array.isArray(r.seats) ? r.seats : [], on = r && Array.isArray(r.seats_on) ? r.seats_on : [];
       const L = seats.length ? await dzAfter(seats) : [];
-      ST.msg = r && r.nothing ? N + '「' + z.label + '」本來就停用了' : '已停用 ' + N + '「' + z.label + '」' + (L.length ? ';' + L.join(';') : on.length ? ';還有 ' + on.length + ' 位 AI 在用它(' + on.map(sc).join('、') + ')' : '');
+      ST.msg = r && r.nothing ? w('dzSame', { p: N, l: z.label }) : w('dzDone', { p: N, l: z.label }) + (L.length ? w('semi') + L.join(w('semi')) : on.length ? w('semi') + w('dzOn', { n: on.length, s: on.map(sc).join(w('sep')) }) : '');
       ST.bad = false;
-    } catch (e) { ST.msg = '沒停用「' + z.label + '」:' + dzWhy(e); ST.bad = true; }
+    } catch (e) { ST.msg = w('dzNo', { l: z.label, w: dzWhy(e) }); ST.bad = true; }
     ST.at = 0; load(); repaint();
   }
   async function enGo(r) {
@@ -418,8 +468,8 @@
     const N = NAME[z.pv] || z.pv;
     try {
       const x = await window.r40owner.act('acct_enable', { provider: z.pv, id: z.id }, '重新啟用 ' + N + ' 帳號「' + z.label + '」');
-      ST.msg = x && x.nothing ? N + '「' + z.label + '」本來就沒停用' : '已重新啟用 ' + N + '「' + z.label + '」'; ST.bad = false;
-    } catch (e) { ST.msg = '沒重新啟用「' + z.label + '」:' + dzWhy(e); ST.bad = true; }
+      ST.msg = x && x.nothing ? w('enSame', { p: N, l: z.label }) : w('enDone', { p: N, l: z.label }); ST.bad = false;
+    } catch (e) { ST.msg = w('enNo', { l: z.label, w: dzWhy(e) }); ST.bad = true; }
     ST.at = 0; load(); repaint();
   }
   document.addEventListener('click', (e) => {

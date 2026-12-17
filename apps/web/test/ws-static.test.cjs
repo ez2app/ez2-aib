@@ -16260,6 +16260,37 @@ lateChecks.push((async () => {
   await A._rmGo();
   ok(asked && calls[0] === 'acct_remove {"provider":"claude","id":"claude:k"}' && (A.body() || '').includes('已刪除 Claude 帳號「公司 Key」'), 'reason: r40_acct_delete_no_confirm ' + JSON.stringify(calls));
 })());
+// r42 第 3 項(9ad07 12-17):刪除 / 停用確認窗與結果、錯誤字跟著語系(en / ja);本人驗證窗的字(r40owner.act 第三個參數)照中文不動
+lateChecks.push((async () => {
+  const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');
+  const run = async (lang, failWith) => {
+    const calls = [], box = { innerHTML: '', querySelector: () => ({ focus() {} }) };
+    const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, document: { documentElement: { lang }, getElementById: () => box, querySelector: () => null, addEventListener: () => {} } };
+    ctx.window.r40owner = { act: async (t, b, what) => { calls.push([t, what]); if (failWith) throw Object.assign(new Error('x'), { code: failWith });
+      if (t === 'acct_disable' && b.dry) return { seats: [{ seat: 'seat_ab12c0000000000', in_turn: true, busy: ['lease_held_or_queued', 'receipt_in_flight'] }], said: ['aibd 的話'], rejoin_can: true };
+      if (t === 'acct_disable') return { done: true, seats: [{ seat: 'seat_ab12c0000000000', stopped: true, lease_left: true, rejoin_failed: 'lease_held' }, { seat: 'seat_cd34e0000000000', stopped: true, rejoined: true }] };
+      return { done: true }; }, said: () => '' };
+    vm.createContext(ctx); vm.runInContext(ac, ctx);
+    const A = ctx.window.r40acct, acc = [{ id: 'claude', first: true, method: 'oauth', usage: [] }, { id: 'claude:k', label: 'Co Key', method: 'api_key', usage: [] }];
+    A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', accounts: acc }] } : {}), get: async () => ({ hosts: [{ name: 'mac-a', seat: 'ab12c' }] }) });
+    await new Promise((r) => setTimeout(r, 5));
+    const R = A._rows({ providers: [{ provider: 'claude', accounts: acc }] }, 0);
+    A._rmAsk(Object.assign({}, R[1], { n: 'Claude Co Key' })); const rmD = box.innerHTML; await A._rmGo(); const rmM = A._st.msg;
+    A._dzAsk(R[0]); await new Promise((r) => setTimeout(r, 5)); const dzD = box.innerHTML; await A._dzGo(); await new Promise((r) => setTimeout(r, 5)); const dzM = A._st.msg, body = A.body() || '';
+    await A._enGo(Object.assign({}, R[1], { dz: Object.assign({}, R[1].dz, { off: true }) })); const enM = A._st.msg;
+    return { rmD, rmM, dzD, dzM, enM, body, whats: calls.map((c) => c[1]) };
+  };
+  const en = await run('en'), ja = await run('ja'), enBad = await run('en', 'no_account');
+  ok(en.rmD.includes('<h2 id="r40rmt">Delete Claude Co Key</h2>') && en.rmD.includes('Delete “Co Key”? This sign-in and its key are deleted for good and cannot be recovered.') && en.rmD.includes('>Cancel</button>') && en.rmD.includes('>Delete (confirm it is you)</button>')
+    && en.rmM === 'Deleted the Claude account “Co Key”' && ja.rmD.includes('「Co Key」を削除しますか?') && ja.rmM === 'Claude のアカウント「Co Key」を削除しました', 'reason: r42_acct_rm_dialog_lang ' + en.rmD.slice(0, 300) + en.rmM);
+  ok(en.dzD.includes('Emergency stop Claude') && en.dzD.includes('<p>aibd 的話</p>') && en.dzD.includes(' · still working on this turn · Holds a test machine or is queued, A receipt is still running') && en.dzD.includes('Also stop the seats using it') && en.dzD.includes('After stopping, continue on the next account')
+    && en.dzD.includes('To use it again later, press “Re-enable” (confirm it is you).') && en.dzD.includes('>Stop</button>') && !/[停刪讀]/.test(en.dzD.replace('aibd 的話', '').replace(/Claude [^<]*/g, ''))
+    && en.dzM.startsWith('Stopped Claude “') && en.dzM.includes('@ab12c:Continue was ticked, but it holds a test machine') && en.dzM.includes('@cd34e:Continued on the next account') && en.body.includes('@ab12c holds a test machine「mac-a」; please have a person check')
+    && en.enM.startsWith('Re-enabled Claude “Co Key”') && ja.dzD.includes('使っている席も止める') && ja.enM.startsWith('Claude「Co Key」を再有効化しました'), 'reason: r42_acct_dz_dialog_lang ' + en.dzD.slice(0, 500) + ' | ' + en.dzM);
+  ok(enBad.rmM === 'Not deleted “Co Key”: This account can no longer be found' && enBad.enM === 'Not re-enabled “Co Key”: This account can no longer be found' && en.whats.includes('刪除 Claude 帳號「Co Key」') && en.whats.some((x) => /^停用 Claude 帳號/.test(x)), 'reason: r42_acct_err_lang ' + JSON.stringify([enBad.rmM, enBad.enM, en.whats]));
+  const lw = /const LWHY = \{([\s\S]*?)\n  \};/.exec(ac), rows = lw ? lw[1].split('\n').filter((x) => /^\s+\w+: \[/.test(x)) : [];
+  ok(rows.length === 18 && rows.every((x) => (x.match(/'(?:[^'\\]|\\.)+'/g) || []).length === 4), 'reason: r42_acct_lwhy_four ' + rows.length);
+})());
 // r40 AI 登入的緊急停用 / 重新啟用(18992 42e4ee1177):停用先確認窗、不要指紋;重新啟用走本人驗證;已停用寫「已停用 · HH:MM」
 lateChecks.push((async () => {
   const ac = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8');

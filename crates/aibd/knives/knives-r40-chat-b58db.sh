@@ -945,6 +945,18 @@ k r40/r40-src.js "? tr('主帳號') : o && o.label);" "? tr('主帳號') : '');"
 k r40/r40-src.js "pn = P ? lbOf(P) ||" "pn = P ? P.label ||"
 # CK470 四語表少了「主帳號」(en 還是中文;r42_src_label_kind)
 k r40/r40-src.js "en: { '主帳號': 'Main account', " "en: { "
+# CK475 刪除確認窗標題寫死中文(r42 第 3 項 9ad07 12-17;r42_acct_rm_dialog_lang)
+k r40/r40-acct.js $'${esc(w(\'rmT\', { n: r.n }))}' $'刪除 ${esc(r.n)}'
+# CK476 停用確認窗「一併停下」寫死中文(r42_acct_dz_dialog_lang)
+k r40/r40-acct.js $'> ${esc(w(\'dzStop\'))}</label>' '> 一併停下正在用它的席</label>'
+# CK477 刪除結果寫死中文(r42_acct_rm_dialog_lang)
+k r40/r40-acct.js "ST.msg = w('rmDone', { p: N, l: d.label });" "ST.msg = '已刪除 ' + N + ' 帳號「' + d.label + '」';"
+# CK478 錯誤字不照語系拿(r42_acct_err_lang)
+k r40/r40-acct.js "pk(LWHY[c]) || pk(WHY[c])" "LWHY[c] || WHY[c]"
+# CK479 忙什麼用中文頓號接(r42_acct_dz_dialog_lang)
+k r40/r40-acct.js "b.join(w('sep'))" "b.join('、')"
+# CK480 測試機那一行不照語系(r42_acct_dz_dialog_lang)
+k r40/r40-acct.js "w('leaseL', {" "w('leaseLx', {"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
