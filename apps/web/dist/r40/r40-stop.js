@@ -99,10 +99,12 @@
   const say = (n) => (n ? `<br><small class="${n.kind === 'fail' ? 'bad' : n.kind === 'up' ? 'ok' : 'dim'}" role="status">${esc(n.say)}</small>` + (n.err ? `<br><code class="r40stoperr">${esc(n.err)}</code>` : '') : '');
   // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格的每一席都列出來,各自的狀態;停著的有自己的再啟動(跟上面的窗同一個 go)
   //   a = r40 people 的一位(a.s = 這位全部的席,{id 五碼, on, old, m, ai, at});full = 五碼 → 完整席 id
+  // 排隊中(aeb5c REVIEW-r42n3 N):只有 chat 那一框的 ws.js __seatQueued 知道;跟 shell 的 qd 同一個來源(席的五碼)
+  const queued = (id) => { const F = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('iframe') : []; for (const f of F) { try { const q = f.contentWindow && f.contentWindow.__seatQueued; if (typeof q === 'function' && q(id)) return true; } catch (e) { /* 別的來源的框 */ } } return false; };
   function seats(a, full) {
     const S0 = (a && Array.isArray(a.s) ? a.s : []); if (!S0.length) return '';
     const li = S0.map((x) => { const id = (full && full[x.id]) || '', st = L.find((y) => y.id === id), n = note[id];
-      const tag = x.on ? '<span class="ok">在跑</span>' : x.old ? '<span class="dim">已封存</span>' : '<span class="bad">停著</span>';
+      const tag = x.on && queued(x.id) ? '<span class="dim">排隊中</span>' : x.on ? '<span class="ok">在跑</span>' : x.old ? '<span class="dim">已封存</span>' : '<span class="bad">停著</span>';
       const btn = st ? `<button class="s g" type="button" data-r40go="${esc(id)}" ${busy ? 'disabled' : ''}>${busy === id ? '再啟動中…' : '再啟動'}</button>` : '';
       return `<li><div><b class="num">${esc(x.id)}</b> ${tag}<br><small class="dim">${esc([x.ai, x.m, x.at].filter(Boolean).join(' · '))}</small>${say(n)}</div>${btn}</li>`; }).join('');
     return `<div class="r40seats" data-r40seats><h4>這位的席位 · ${S0.length} 席</h4><ul class="r40stopl">${li}</ul></div>`;

@@ -198,7 +198,9 @@ for (const [name, f] of JS) {
   //   但那格的標題寫「閒置中 · 排隊 n」,排隊那位的提示寫排隊中;排隊有變就重畫(簽章帶排隊旗標)。排隊只有 ws.js 的 __seatQueued 知道
   if (name === 'chat-room40.js') {
     s = once(s, "function want(s,i){const a=window.__act[s.id];", "function want(s,i){if(window.__seatQueued?.(s.id))return ['idle','排隊中'];const a=window.__act[s.id];", 'C46a');
-    s = once(s, "live=SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r]);", "live=(SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r])).map(([r,n])=>{const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;return [r,q?n+' · 排隊 '+q:n]});", 'C46b');
+    s = once(s, "live=SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r]);", "live=(SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r])).map(([r,n])=>{const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;return [r,n,q]});", 'C46b');
+    // C46d(aeb5c REVIEW-r42n3 M):排隊數不能併進格名 n ⇒ 左欄(shell 讀 h4 第一個文字節點當每一席的狀態)會讀成「閒置中 · 排隊 2」;另放一個 <i class="rmq">,h4 第一個文字節點照舊只有格名
+    s = once(s, "${live.map(([r,n])=>SV?SL.cell(r,n,SV):`<div class=\"rmc k-${r}\" data-r=\"${r}\"><h4>${n}<b>${by[r].length}</b></h4><div class=\"rmi\" data-in=\"${r}\"></div></div>`).join('')}", "${live.map(([r,n,q])=>(SV?SL.cell(r,n,SV):`<div class=\"rmc k-${r}\" data-r=\"${r}\"><h4>${n}<b>${by[r].length}</b></h4><div class=\"rmi\" data-in=\"${r}\"></div></div>`).replace('<b>',q?'<i class=\"rmq\"> · 排隊 '+q+'</i><b>':'<b>')).join('')}", 'C46d');
     s = once(s, "const k=JSON.stringify([open,size,", "const k=JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),", 'C46c');
   }
   if (/createElement\('style'\)/.test(s)) die(name + ':還有 JS 塞 <style>');
