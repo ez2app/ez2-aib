@@ -13900,6 +13900,9 @@ lateChecks.push((async () => {
     const sh = r('shell.js'), rd = r('r40-data.js'), sp = r('r40-stop.js');
     ok(sh.includes("<small>${ok} 位 AI</small></span></button>${undB()}${window.r40stop?window.r40stop.row():''}") && rd.includes("st.src = 'r40-stop.js';") && rd.includes("window.R40_LIVE = (sid, uid, brand, model) => {") && rd.includes("st: 'ok' });\n      draw();")
       && sp.includes("await window.r40owner.act('seat_restart', { seat_id: id,") && !/say: '已再啟動/.test(sp) && sp.includes('for (const ms of [2000, 3000, 5000]) {') && /\n\.r40stop\{/.test(r('r40-extra.css')), 'reason: r40_stop_hooks');
+    // Andy 12-17「停著的 x 位，要非常明顯」:整條深紅底白字、數字白底紅字放大、滑過不退成面板色(.wr:hover 會蓋掉)
+    { const xc = r('r40-extra.css'), m = /\n\.r40stop\{([^}]*)\}/.exec(xc), b = m ? m[1] : '';
+      ok(/background:#c62828/.test(b) && /color:#fff/.test(b) && /border:2px solid/.test(b) && /box-shadow:/.test(b) && /\n\.wr\.r40stop:hover[^{]*\{background:#e53935/.test(xc) && /\.r40stop-n\{[^}]*background:#fff;color:#c62828;font:800 17px/.test(xc) && /\.r40stop b\{color:#fff/.test(xc) && /\.r40stop small\{display:block;color:#fff/.test(xc), 'reason: r42_stop_loud ' + b); }
     // S37:席全停時對話頁是「還沒有開 AI」、沒有左欄:那頁也有「N 位 AI 停著」卡;名單變了才重畫,有左欄畫左欄、空頁重畫整頁
     ok(sh.includes("勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():''}<button class=\"big\" data-tab=\"ai\">") && sp.includes('window.r40stop = { row, big, seats, go, show,')
       && /function big\(\) \{\n {4}if \(!L\.length\) return '';\n {4}return `<button type="button" class="r40stopbig" data-r40stop /.test(sp)
