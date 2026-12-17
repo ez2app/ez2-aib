@@ -1389,6 +1389,20 @@ fn mcp_base_tools() -> Value {
             },
         },
         {
+            "name": "seat_wait",
+            "description": "Say what a work order from seat_inbox is waiting for (another seat, a receipt, a review), when you cannot close it yet: the message stays open and read, and the person's page shows your words as what you say you wait for. Give the rev seat_inbox showed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "message_id": {"type": "string", "description": "the id from seat_inbox"},
+                    "revision": {"type": "integer", "description": "the rev seat_inbox showed for it"},
+                    "who": {"type": "string", "description": "what or whom you wait for, one line, at most 120 characters"},
+                },
+                "required": ["message_id", "who"],
+                "additionalProperties": false,
+            },
+        },
+        {
             "name": "thread_list",
             "description": "List the shared conversations (threads) you are a member of, newest first: one per item of the project tree, or free ones.",
             "inputSchema": {
@@ -2477,6 +2491,48 @@ fn seat_done(c: &Client, args: &Value) -> Result<String, String> {
     }
 }
 
+/// r46 A5 `seat_wait`: the letter as seat_inbox shows it (a `revision` it no longer has is not
+/// written: it changed since), read first when it is not yet (only a read letter is waited on),
+/// then `message_wait` at the revision the read left. The letter stays open.
+fn seat_wait(c: &Client, args: &Value) -> Result<String, String> {
+    let (Some(id), Some(who)) = (args["message_id"].as_str(), args["who"].as_str()) else {
+        return Err("seat_wait needs message_id and who".into());
+    };
+    let inbox = c.request(
+        "POST",
+        "/api/v1/act",
+        Some(json!({"type": "message_inbox"})),
+    )?;
+    let m = inbox["messages"]
+        .as_array()
+        .and_then(|a| a.iter().find(|m| m["message_id"] == id))
+        .ok_or_else(|| format!("{id} 不在你的未結案訊息裡"))?;
+    let mut rev = m["revision"].as_i64().unwrap_or(0);
+    if let Some(s) = args["revision"].as_i64().filter(|s| *s != rev) {
+        return Err(format!(
+            "{id} 沒寫:你看到的是 rev {s},現在是 rev {rev}(信改過),請重跑 seat_inbox 再看一次"
+        ));
+    }
+    if m["status"] != "read" {
+        let r = c.request(
+            "POST",
+            "/api/v1/act",
+            Some(json!({"type": "message_read", "thread_id": m["thread_id"], "message_id": id})),
+        )?;
+        rev = r["message"]["revision"].as_i64().unwrap_or(rev);
+    }
+    c.request(
+        "POST",
+        "/api/v1/act",
+        Some(
+            json!({"type": "message_wait", "message_id": id, "expected_revision": rev, "who": who}),
+        ),
+    )?;
+    Ok(format!(
+        "{id} 記下了:在等 {who}(信還開著，做完再用 seat_done 結)"
+    ))
+}
+
 /// One message of [`seat_done`]: find it in the inbox; a `seen` rev it no longer has is not
 /// closed (it changed since seat_inbox: read it again); mark it read when it is not yet (the
 /// dm queue core closes only what was read), then close it at the revision the read left.
@@ -2613,6 +2669,7 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                     )
                     .map(|r| inbox_text(&r)),
                 Some("seat_done") => seat_done(c, args),
+                Some("seat_wait") => seat_wait(c, args),
                 Some("thread_list") => {
                     let mut b = json!({"type": "thread_list"});
                     if let Some(n) = args["node"].as_str() {
@@ -4828,6 +4885,7 @@ mod tests {
                 "seat_send",
                 "seat_inbox",
                 "seat_done",
+                "seat_wait",
                 "thread_list",
                 "thread_view",
                 "thread_open",

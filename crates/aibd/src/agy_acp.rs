@@ -28,6 +28,7 @@ pub const AIB_TOOLS: &[&str] = &[
     "seat_send",
     "seat_inbox",
     "seat_done",
+    "seat_wait",
     "seat_list",
     "seat_receipt",
     "seat_handoff",

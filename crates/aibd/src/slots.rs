@@ -1397,6 +1397,8 @@ pub async fn list(
     live.extend(andy_cards(&andy.0, &andy.1));
     live.extend(next.as_ref().map(next_cards).unwrap_or_default());
     live.extend(mail_cards(&mail, now.saturating_sub(STUCK_MIN * 60)));
+    // r46 A5: a work order read and left four hours (the seat's own wait shown as its words)
+    live.extend(crate::msg_wait::wait_cards(&mail, now));
     // N-webonly-c32: open messages a seat was reminded of and still has not closed
     live.extend(crate::mail_nudge::cards(
         &mail,

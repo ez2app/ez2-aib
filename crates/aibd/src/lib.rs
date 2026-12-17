@@ -170,6 +170,7 @@ pub mod model_seen;
 pub mod msg_release;
 pub mod msg_supersede;
 pub mod msg_sweep;
+pub mod msg_wait;
 pub mod nav_folders;
 pub mod net_allow;
 pub mod nodes;

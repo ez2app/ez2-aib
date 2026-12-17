@@ -1225,7 +1225,7 @@ pub async fn outbox_as(st: AppState, me: String, body: Value) -> Response {
 pub fn is_seat_act(body: &Value) -> bool {
     matches!(
         body.get("type").and_then(Value::as_str),
-        Some(INBOX | READ | DONE | OUTBOX)
+        Some(INBOX | READ | DONE | OUTBOX | crate::msg_wait::WAIT)
     )
 }
 
@@ -1236,6 +1236,8 @@ pub async fn seat_act(st: AppState, seat_id: &str, body: Value) -> Response {
     match body.get("type").and_then(Value::as_str) {
         Some(READ) => read_as(st, me, true, body).await,
         Some(DONE) => done_as(st, me, true, body).await,
+        // r46 A5: the seat says what it waits for; the letter stays read
+        Some(crate::msg_wait::WAIT) => crate::msg_wait::wait_as(st, me, body).await,
         Some(OUTBOX) => outbox_as(st, me, body).await,
         _ => inbox_as(st, me, body).await,
     }
