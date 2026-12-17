@@ -270,6 +270,23 @@ mod tests {
 
     /// A `design` folder that is a link is refused and nothing is written through it.
     #[cfg(unix)]
+    /// N3 final rule (9ad07 / afb95): a note that is a key starting with `/` (with `/` inside)
+    /// is refused like any other secret.
+    #[test]
+    fn a_note_that_is_a_key_starting_with_a_slash_is_refused() {
+        let (p, m) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let r = save(
+            p.path(),
+            m.path(),
+            &json!({"type": PUT, "media_id": kept(m.path(), true), "note": "/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4="}),
+        );
+        assert_eq!(
+            r.unwrap_err().1,
+            "looks_like_secret",
+            "reason: slash_key_note_kept"
+        );
+    }
+
     #[test]
     fn a_design_folder_that_is_a_link_is_refused() {
         let (p, m, elsewhere) = (

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# SX1–SX18(b58db 12-17 r45,12-18 定稿規則 SX9–18;aeb5c VERIFY-r44 N3,afb95 REVIEW-r44c 附錄 4,9ad07 派):長路徑不當密碼。
+# SX1–SX21(b58db 12-17 r45,12-18 定稿規則 SX9–21;aeb5c VERIFY-r44 N3,afb95 REVIEW-r44c 附錄 4,9ad07 派):長路徑不當密碼。
 # aibd chat_keep.rs secretish 與頁面 ws.js SECRETISH 同一條、同一組測資(PATH_SECRETS / PATHS_KEPT)。兩個方向都有刀:
 #   放過頭(路徑裡的權杖、路徑開頭後的長串、中間含 / 的 base64 要擋)、又變嚴(每段都短的長路徑要存)。
 # Rust 那幾把要變紅的是 chat_keep::tests::a_long_path_of_short_parts_is_kept_and_a_token_in_a_path_is_not;
@@ -13,6 +13,8 @@ r() { python3 -I scripts/knife.py crates/aibd/src/chat_keep.rs "$1" "$2" --expec
   -- cargo test -p aibd --locked --lib "chat_keep::tests::$3" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS chat_keep.rs: $1" >&2; }; }
 q() { python3 -I scripts/knife.py crates/aibd/src/qa_pairs.rs "$1" "$2" --expect-fail "qa_pairs::tests::$3" \
   -- cargo test -p aibd --locked --lib "qa_pairs::tests::$3" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS qa_pairs.rs: $1" >&2; }; }
+f() { python3 -I scripts/knife.py "crates/aibd/src/$1.rs" "$2" "$3" --expect-fail "$1::tests::$4" \
+  -- cargo test -p aibd --locked --lib "$1::tests::$4" || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1.rs: $2" >&2; }; }
 k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
@@ -52,6 +54,12 @@ q "            let secret = crate::chat_keep::secretish(words);" "            le
 q "            if crate::chat_keep::secretish(text) {" "            if false {" a_key_that_starts_with_a_slash_is_not_kept_either_side
 # SX18 Rust 與頁面不再逐筆一致(混合段門檻改 20:頁面還是 16)
 r "    g.chars().count() >= 16" "    g.chars().count() >= 20" secretish_corpus_is_the_same_on_both_sides
+# SX19 作品卡的開頭幾行這一處不擋(artifact head_of)
+f artifact "    if lines.iter().any(|l| crate::chat_keep::secretish(l)) {" "    if false {" a_key_that_starts_with_a_slash_is_withheld_in_card_and_view
+# SX20 看作品全文這一處不擋(artifact file_view)
+f artifact "        if crate::chat_keep::secretish(&text) {" "        if false {" a_key_that_starts_with_a_slash_is_withheld_in_card_and_view
+# SX21 設計圖存檔的名字 / 備註這一處不擋(design_put words)
+f design_put "    if crate::chat_keep::secretish(&t) {" "    if false {" a_note_that_is_a_key_starting_with_a_slash_is_refused
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-secretish-paths-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-secretish-paths-b58db: 全咬"
