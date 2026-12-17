@@ -2661,6 +2661,7 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     }
     let _ = with_book(&home, |b| reading_in_book(b, &id, seat, q, t));
     if limit_of(q, t).is_some() {
+        chain_saw_limit(seat, &id);
         ensure_started(None);
     }
 }
@@ -2705,13 +2706,18 @@ pub fn relay_pick(
     how: RelayHow,
     t: u64,
 ) -> Option<(String, String, &'static str)> {
+    let chain = chain_of(seat);
     with_book(home, |b| {
-        if !may_relay(b, seat, t) {
+        // DESIGN-auto-relay r5 F3: a relay whose first turn bounced off the next account's limit
+        // is not a relay; the 10-minute guard is for real loops only
+        if !chain_may_relay(chain.as_ref(), may_relay(b, seat, t)) {
             return None;
         }
         // the account the seat's program runs (9ad07 pv22b C), not the book's next one
         let from = in_use(b, seat, family_name);
-        let to = b.relay_to(family_name, seat, &from, t, |id| usable(home, id))?;
+        let to = pick_in_chain(b, family_name, seat, &from, t, chain.as_ref(), &|id| {
+            usable(home, id)
+        })?;
         let direction = relay_direction(&b.ordered_with(family_name, Some(seat)), &from, &to);
         if to == first_id(family_name) {
             b.seats.remove(seat);
@@ -2720,6 +2726,7 @@ pub fn relay_pick(
         }
         b.relayed.insert(seat.to_owned(), t);
         b.waiting.remove(seat);
+        chain_picked(seat, &from, &to);
         let (fl, tl) = (b.label(&from), b.label(&to));
         let (fk, tk) = (b.label_kind(&from), b.label_kind(&to));
         b.last_relay.insert(
@@ -2732,6 +2739,93 @@ pub fn relay_pick(
     })
     .ok()
     .flatten()
+}
+
+// ---- a seat's relay chain (DESIGN-auto-relay r5 F3, afb95 app. 4 L2) ----
+
+/// The relays of one seat from one limit until a turn works: the accounts tried, the account it
+/// went to last, and whether that one bounced (its first turn failed on its own limit). Kept in
+/// memory: a restart starts a new chain.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chain {
+    pub tried: std::collections::BTreeSet<String>,
+    pub last_to: Option<String>,
+    pub bounced: bool,
+}
+
+fn chains() -> &'static std::sync::Mutex<BTreeMap<String, Chain>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, Chain>>> =
+        std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn chain_of(seat: &str) -> Option<Chain> {
+    chains()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(seat)
+        .cloned()
+}
+
+/// The next account for `seat` from `from`: free now, usable, and not tried yet in its chain
+/// (afb95 app. 4 L2: each account at most once in one chain).
+pub fn pick_in_chain(
+    b: &Book,
+    family_name: &str,
+    seat: &str,
+    from: &str,
+    t: u64,
+    chain: Option<&Chain>,
+    usable: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    let tried = |id: &str| chain.is_some_and(|c| c.tried.contains(id));
+    b.relay_to(family_name, seat, from, t, |id| usable(id) && !tried(id))
+}
+
+/// May the seat relay now: once in [`RELAY_EVERY_S`] (`may`), or at once when its last relay
+/// bounced.
+pub fn chain_may_relay(c: Option<&Chain>, may: bool) -> bool {
+    may || c.is_some_and(|c| c.bounced)
+}
+
+/// A relay from `from` to `to` was made: both are tried in this chain.
+pub fn chain_after_pick(c: &mut Chain, from: &str, to: &str) {
+    c.tried.insert(from.to_owned());
+    c.tried.insert(to.to_owned());
+    c.last_to = Some(to.to_owned());
+    c.bounced = false;
+}
+
+/// The seat's account `id` was seen at its limit: when it is the one the chain just went to,
+/// that relay bounced.
+pub fn chain_after_limit(c: &mut Chain, id: &str) {
+    if c.last_to.as_deref() == Some(id) {
+        c.bounced = true;
+    }
+}
+
+fn chain_picked(seat: &str, from: &str, to: &str) {
+    let mut m = chains()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    chain_after_pick(m.entry(seat.to_owned()).or_default(), from, to);
+}
+
+fn chain_saw_limit(seat: &str, id: &str) {
+    if let Some(c) = chains()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get_mut(seat)
+    {
+        chain_after_limit(c, id);
+    }
+}
+
+fn chain_end(seat: &str) {
+    chains()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat);
 }
 
 /// Whether a relay goes `back` to an account earlier in the seat's order (one that freed) or
@@ -3131,6 +3225,10 @@ pub fn ctx_file_written(seat_id: &str, p: PathBuf) {
 /// ([`limit_failed`]); any other end takes it away. Either way the program has read its
 /// context file, which goes.
 pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
+    // a turn that did not fail on a limit: the seat's relay chain is over (r5 F3)
+    if !failed.is_some_and(is_usage_limit_text) {
+        chain_end(seat_id);
+    }
     let at = crate::sessions::now_rfc3339();
     record_turn_end(
         &mut limit_failed()
@@ -9359,5 +9457,63 @@ mod tests {
             std::os::unix::fs::symlink(&f, &l).unwrap();
             assert_eq!(seat_token_plain(&l), None, "reason: token_link_followed");
         }
+    }
+
+    // ---- DESIGN-auto-relay r5 F3, afb95 app. 4 L2 ----
+
+    /// A relay whose first turn fails on the next account's limit lets the next relay go at
+    /// once; a relay with a good first turn still holds the 10 minutes.
+    #[test]
+    fn a_bounce_does_not_count_as_a_relay() {
+        let mut c = Chain::default();
+        chain_after_pick(&mut c, "claude:first", "claude:a");
+        assert!(
+            !chain_may_relay(Some(&c), false),
+            "reason: good_relay_lets_go_early"
+        );
+        // a limit seen on another account is not this relay's bounce
+        chain_after_limit(&mut c, "claude:first");
+        assert!(
+            !chain_may_relay(Some(&c), false),
+            "reason: other_accounts_limit_bounced"
+        );
+        chain_after_limit(&mut c, "claude:a");
+        assert!(
+            chain_may_relay(Some(&c), false),
+            "reason: bounce_counted_as_relay"
+        );
+        // the next relay starts a fresh wait
+        chain_after_pick(&mut c, "claude:a", "claude:b");
+        assert!(!chain_may_relay(Some(&c), false));
+        assert!(chain_may_relay(None, true) && !chain_may_relay(None, false));
+    }
+
+    /// afb95 app. 4 L2: three accounts that all bounce are tried once each, then nothing is
+    /// left to go to (the person's card: all at their limit).
+    #[test]
+    fn three_bounces_then_nothing_left() {
+        let mut b = Book::default();
+        for id in ["claude:a", "claude:b"] {
+            b.accounts.push(acct(id, id));
+        }
+        let mut c = Chain::default();
+        let mut from = "claude:first".to_owned();
+        let mut went = Vec::new();
+        for _ in 0..5 {
+            let Some(to) = pick_in_chain(&b, "claude", "seat_x", &from, 100, Some(&c), &|_| true)
+            else {
+                break;
+            };
+            chain_after_pick(&mut c, &from, &to);
+            chain_after_limit(&mut c, &to);
+            went.push(to.clone());
+            from = to;
+        }
+        assert_eq!(
+            went,
+            ["claude:a", "claude:b"],
+            "reason: account_tried_twice_in_a_chain"
+        );
+        assert!(chain_may_relay(Some(&c), false));
     }
 }
