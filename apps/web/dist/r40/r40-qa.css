@@ -24,7 +24,7 @@
 .qa1{display:flex;align-items:center;gap:6px}
 .qaht{flex:1;min-width:0;text-align:left;border:0;background:none;color:var(--gold-pale,#f0d68c);font:inherit;font-weight:700;cursor:pointer;padding:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qa1 time{font-size:12px;color:var(--dim,#9aa0aa);white-space:nowrap}
-.qatl{display:none;gap:0}.qa.on .qatl,.qa:hover .qatl,.qa:focus-within .qatl{display:inline-flex}
+.qatl{display:none;gap:0}.qa.on .qatl,.qa[data-pin] .qatl,.qa:hover .qatl,.qa:focus-within .qatl{display:inline-flex}
 .qa2{margin:4px 0 0;font-size:13px;color:var(--gold-soft,#d9c48c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qasp{display:inline-flex;gap:4px;align-items:center;margin:4px 0 0;border:1px solid var(--kc,var(--gold));border-radius:999px;background:none;color:var(--kc,var(--gold));font:inherit;font-size:12px;padding:1px 9px;cursor:pointer}.qasp i{font-style:normal;opacity:.75}
 .qaq,.qaa{margin-top:8px}.qaq small,.qaa small{display:block;font-size:12px;color:var(--gold,#e8b83a);margin-bottom:2px}

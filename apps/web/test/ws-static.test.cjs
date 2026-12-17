@@ -15187,6 +15187,7 @@ lateChecks.push((async () => {
     ok(S.auto === newest && JSON.stringify(open) === JSON.stringify([newest]), 'reason: r43_qa_newest_open ' + JSON.stringify([S.auto, newest, open]));
     const p0 = it.find((p) => p.id === 'qa_0a1b2c3d4e5f6071'), h0 = a.P._card(p0, false);
     ok(/大綱:<span data-no-t>① 左欄把排隊數併進名字了 ② 改了什麼/.test(h0) && /📸1 🔗1/.test(h0) && !/class="qa on"/.test(h0), 'reason: r43_qa_collapsed_outline ' + h0);
+    ok(/data-qid="qa_1b2c3d4e5f607182" data-pin>/.test(a.P._card(it.find((p) => p.id === 'qa_1b2c3d4e5f607182'), false)) && /\.qa\[data-pin\] \.qatl/.test(css), 'reason: r43_qa_pinned_shows_pin');
     ok(a.P._pageIds().ids[0] === 'qa_1b2c3d4e5f607182' && it.find((p) => p.id === 'qa_1b2c3d4e5f607182').pinned, 'reason: r43_qa_pinned_on_top ' + JSON.stringify(a.P._pageIds()));
     const by = (id, on) => a.P._card(it.find((p) => p.id === id), on);
     const sup = it.find((p) => p.state === 'superseded'), late = it.find((p) => p.state === 'asked' && !p.session_live), att = it.find((p) => p.attach_only), sec = it.find((p) => p.secret_withheld.q), trn = it.find((p) => p.truncated.a), frz = it.find((p) => p.frozen), arc = it.find((p) => p.archived);
@@ -15200,6 +15201,8 @@ lateChecks.push((async () => {
     const g = mk({ room: '' }); g.P._st.tab = 'seat'; await g.P._load(); const b2 = g.sent.find((x) => x.type === 'qa_list');
     ok(b1.scope === 'seat' && b1.seat === 'seat_aaaa000000000001' && b2.scope === 'all' && !('seat' in b2) && Object.keys(b1).sort().join() === 'limit,scope,seat,type', 'reason: r43_qa_tabs_scope ' + JSON.stringify([b1, b2]));
     ok(a.box.lastEv && a.box.lastEv.type === 'r40qa' && a.box.lastEv.detail.seat === 'aaaa0' && a.P.unanswered('aaaa0') === FX.items.filter((p) => p.seat.slice(5, 10) === 'aaaa0' && p.state === 'asked' && p.session_live).length && a.box.lastEv.detail.unanswered === a.P.unanswered('aaaa0'), 'reason: r43_qa_unanswered_count ' + JSON.stringify(a.box.lastEv && a.box.lastEv.detail)); }
+  { const g = mk({ room: '' }); g.P._st.tab = 'all'; await g.P._load(); const d = g.box.lastEv && g.box.lastEv.detail, want = FX.items.filter((p) => p.state === 'asked' && p.session_live).length;
+    ok(d && d.seat === null && d.unanswered === want && want > 0, 'reason: r43_qa_group_event_seat_null ' + JSON.stringify(d)); }
   // 更新時換位:那一則到第 1 位、原位以上各降一格、以下不動;5 秒合併;第 2 頁不拉回
   const many = (n) => { const d = JSON.parse(JSON.stringify(FX)); const t0 = Date.parse('2026-12-17T10:00:00Z'); d.items = Array.from({ length: n }, (_, i) => ({ ...JSON.parse(JSON.stringify(FX.items[0])), id: 'qa_' + String(i).padStart(16, '0'), pinned: false, asked_at: new Date(t0 + (n - i) * 60000).toISOString(), answered_at: new Date(t0 + (n - i) * 60000 + 1000).toISOString() })); return d; };
   { const d = many(8), a = mk({ data: d }); a.P._st.tab = 'all'; await a.P._load(); const o0 = ST(a).order.slice();

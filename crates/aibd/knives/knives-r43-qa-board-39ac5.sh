@@ -57,6 +57,10 @@ k r40-qa.js "ST.tab = r ? 'seat' : 'all';" "ST.tab = r ? ST.tab : 'all';"
 k r40-qa.js "const right = rr.right, left" "const right = rr.right + 22, left"
 # QB24 別的訊息先進來(other_write)沒說原因(r43_qa_states_said)
 k r40-qa.js "other_write: " "other_writeX: "
+# QB25 共同對話的事件還帶五碼,鈕的數字不更新(r43_qa_group_event_seat_null)
+k r40-qa.js "detail: { seat: c || null, unanswered: n }" "detail: { seat: c, unanswered: n }"
+# QB26 收合的釘住卡看不出是釘住的(r43_qa_pinned_shows_pin)
+k r40-qa.css ".qa[data-pin] .qatl," ".qa[data-pinX] .qatl,"
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r43-qa-board-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi

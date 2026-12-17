@@ -59,7 +59,8 @@
     const was = ST.auto; ST.auto = ST.order[0] || ''; if (was && was !== ST.auto && ST.user[was] !== true) delete ST.user[was];
     say(); paint();
   }
-  const say = () => { const c = room(), n = ST.items.filter((p) => code(p.seat) === c && p.state === 'asked' && p.session_live).length; try { window.dispatchEvent(new CustomEvent('r40qa', { detail: { seat: c, unanswered: n } })); } catch (e) { /* 舊瀏覽器 */ } };
+  // 共同對話(全席)發 seat:null + 全部還沒答的數(b58db 的鈕只認 null)
+  const say = () => { const c = room(), n = ST.items.filter((p) => (!c || code(p.seat) === c) && p.state === 'asked' && p.session_live).length; try { window.dispatchEvent(new CustomEvent('r40qa', { detail: { seat: c || null, unanswered: n } })); } catch (e) { /* 舊瀏覽器 */ } };
   // 頁:釘住的另算;每頁 = 最新展開 1 則 + 收合最多 per 則;搜尋時全列
   function pageIds() {
     const P = ST.items.filter((p) => p.pinned && !ST.gone[p.id]).map((p) => p.id), L = ST.order.filter((id) => ST.byId[id] && !ST.gone[id]);
@@ -91,7 +92,7 @@
     if (!o) {
       const n = (k) => (p.cards || []).filter((c) => c && c.kind === k).length, ic = (n('image') ? ' 📸' + n('image') : '') + (n('link') ? ' 🔗' + n('link') : '') + (n('file') ? ' 📄' + n('file') : '');
       const line2 = grey || p.state === 'asked' ? esc(ss) : `${esc(tr('大綱:'))}<span data-no-t>${(p.outline || []).slice(0, 5).map((x, i) => esc('①②③④⑤'[i] + ' ' + Array.from(String(x)).slice(0, 12).join(''))).join(' ')}</span>${esc(ic)}`;
-      return `<article class="qa" role="listitem" data-qid="${esc(p.id)}"${grey ? ' data-grey' : ''}>${head}${sp}<p class="qa2">${line2}</p></article>`;
+      return `<article class="qa" role="listitem" data-qid="${esc(p.id)}"${grey ? ' data-grey' : ''}${p.pinned ? ' data-pin' : ''}>${head}${sp}<p class="qa2">${line2}</p></article>`;
     }
     const md = typeof window.__aibMd === 'function' ? window.__aibMd : null; // 答照對話泡泡同一份 Markdown(ws.js mdHtml:先 esc 再轉)
     const a = p.secret_withheld && p.secret_withheld.a ? `<p class="qan">${esc(tr('這一答看起來含密碼或權杖,沒有存'))}</p>` : p.a ? `<div class="qatx${md ? ' qamd' : ''}${ST.longs[p.id] ? '' : ' qacl'}" data-no-t>${md ? md(p.a) : esc(p.a)}</div>${String(p.a).split('\n').length > MAXL || p.a.length > 900 ? `<button type="button" class="qamore" data-qa="more">${esc(ST.longs[p.id] ? tr('收起全文') : tr('展開全文'))}</button>` : ''}` : '';
