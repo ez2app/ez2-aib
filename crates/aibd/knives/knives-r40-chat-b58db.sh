@@ -961,6 +961,10 @@ k r40/r40-acct.js "w('leaseL', {" "w('leaseLx', {"
 k r40/r40-extra.css "border-radius:12px;background:#c62828;color:#fff;" "border-radius:12px;background:none;color:#fff;"
 # CK472 滑過退成面板色(.wr:hover 蓋掉紅底;r42_stop_loud)
 k r40/r40-extra.css ".wr.r40stop:hover,.wr.r40stop:focus-visible{background:#e53935;color:#fff}" ""
+# CK473 主機列被對話框重畫拿掉後不在同一輪放回(Andy 12-17「一會兒出現、一會兒消失」;r42_hostbar_back_same_tick)
+k r40/widgets/r40-slots.js "!HB.root.hidden && !HB.root.isConnected) HB.place(); })" "!HB.root.hidden && !HB.root.isConnected) void 0; })"
+# CK474 只看最上層，不看裡面(輸入框那一段在深處被換掉時不觸發;r42_hostbar_back_same_tick)
+k r40/widgets/r40-slots.js ".observe(document.documentElement, { childList: true, subtree: true });" ".observe(document.documentElement, { childList: true });"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
