@@ -17,7 +17,9 @@ cargo run -q --locked -p aib-xtask -- knife-control --name TC0 \
 tc '            make_writable(&self.path);' \
    '            make_writable(&self.path.join("not-there")); // knife' \
   temp_root_with_read_only_folders_is_removed_whole
-# TC2 the walk follows a link: the folder outside the root changes mode
-tc '        if md.file_type().is_symlink() {' \
-   '        if md.file_type().is_symlink() && md.len() == u64::MAX { // knife' \
+# TC2 the walk follows a link: the folder outside the root changes mode (metadata instead of
+# symlink_metadata; skipping the link alone is not a knife: a link's own mode already has u+w,
+# so nothing was written through it -- 12-18 first try SURVIVED for that reason)
+tc '        let Ok(md) = fs::symlink_metadata(&p) else {' \
+   '        let Ok(md) = fs::metadata(&p) else { // knife' \
   temp_root_link_out_is_not_followed
