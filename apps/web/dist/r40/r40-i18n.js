@@ -406,6 +406,8 @@
     '沒有用': ['None used', '使用なし', '사용 없음'],
     // 席位設定窗「更多」(b58db 12-17,Andy「按鈕太複雜了」)
     '更多': ['More', 'その他', '더 보기'],
+    // 上方 AI 頁的狀態(b58db 12-17 r42,aeb5c N:排隊中另外寫;順手補「· 共 n 席」那幾句原本沒換)
+    '目前沒有 AI 使用中': ['No AI in use now', '今は使用中の AI はありません', '지금 사용 중인 AI 없음'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -439,8 +441,8 @@
     ['{n} 個專案', ['{n} projects', 'プロジェクト {n} 件', '프로젝트 {n}개']],
     ['{n} 個人格', ['{n} personas', 'ペルソナ {n} 件', '페르소나 {n}개']],
     ['全部 {n} 位', ['All {n}', '全 {n} 人', '전체 {n}개']],
-    ['有 {n} 個 AI 使用中', ['{n} AI in use', '{n} 件の AI が使用中', 'AI {n}개 사용 중']],
-    ['這個人格有 {n} 個 AI 使用中', ['This persona has {n} AI in use', 'このペルソナで {n} 件の AI が使用中', '이 페르소나의 AI {n}개 사용 중']],
+    ['有 {n} 個 AI 使用中', ['{n} AIs in use', '{n} 件の AI が使用中', 'AI {n}개 사용 중']],
+    ['這個人格有 {n} 個 AI 使用中', ['This persona has {n} AIs in use', 'このペルソナで {n} 件の AI が使用中', '이 페르소나의 AI {n}개 사용 중']],
     ['{n} 在跑 / 共 {m} 席', ['{n} running / {m} seats', '{n} 実行中 / 全 {m} 席', '{n} 실행 중 / 총 {m}자리']],
     ['最近專案 {n}', ['Recent projects {n}', '最近のプロジェクト {n}', '최근 프로젝트 {n}']],
     ['這位的席位 · {n} 席', ['Its seats · {n}', 'この AI の席 · {n} 席', '이 AI의 자리 · {n}']],
@@ -553,6 +555,22 @@
     ['{x} / 小時', ['{x} / hour', '{x} / 時間', '{x} / 시간']],
     ['每小時一筆,共 {n} 筆', ['One row per hour, {n} rows', '1 時間ごとに 1 行、全 {n} 行', '시간마다 한 줄, 모두 {n}줄']],
     ['{n} 次', ['{n}×', '{n} 回', '{n}회']],
+    // 上方 AI 頁的狀態(b58db 12-17 r42,aeb5c N:排隊中另外寫;順手補「· 共 n 席」那幾句原本沒換)
+    ['{n} 在跑 · {m} 排隊中 / 共 {z} 席', ['{n} running · {m} queued / {z} seats', '{n} 実行中 · {m} 順番待ち / 全 {z} 席', '{n} 실행 중 · {m} 대기 / 총 {z}자리']],
+    ['{n} 排隊中 / 共 {m} 席', ['{n} queued / {m} seats', '{n} 順番待ち / 全 {m} 席', '{n} 대기 / 총 {m}자리']],
+    ['都停著 / 共 {n} 席', ['All stopped / {n} seats', 'すべて停止中 / 全 {n} 席', '모두 멈춤 / 총 {n}자리']],
+    ['有 {n} 個 AI 使用中 · 共 {m} 席', ['{n} AIs in use · {m} seats', '{n} 件の AI が使用中 · 全 {m} 席', 'AI {n}개 사용 중 · 총 {m}자리']],
+    ['這個人格有 {n} 個 AI 使用中 · 共 {m} 席', ['This persona has {n} AIs in use · {m} seats', 'このペルソナで {n} 件の AI が使用中 · 全 {m} 席', '이 페르소나의 AI {n}개 사용 중 · 총 {m}자리']],
+    ['有 {n} 個 AI 使用中 · {m} 個排隊中', ['{n} AIs in use · {m} queued', '{n} 件の AI が使用中 · {m} 件順番待ち', 'AI {n}개 사용 중 · {m}개 대기']],
+    ['有 {n} 個 AI 使用中 · {m} 個排隊中 · 共 {z} 席', ['{n} AIs in use · {m} queued · {z} seats', '{n} 件の AI が使用中 · {m} 件順番待ち · 全 {z} 席', 'AI {n}개 사용 중 · {m}개 대기 · 총 {z}자리']],
+    ['這個人格有 {n} 個 AI 使用中 · {m} 個排隊中', ['This persona has {n} AIs in use · {m} queued', 'このペルソナで {n} 件の AI が使用中 · {m} 件順番待ち', '이 페르소나의 AI {n}개 사용 중 · {m}개 대기']],
+    ['這個人格有 {n} 個 AI 使用中 · {m} 個排隊中 · 共 {z} 席', ['This persona has {n} AIs in use · {m} queued · {z} seats', 'このペルソナで {n} 件の AI が使用中 · {m} 件順番待ち · 全 {z} 席', '이 페르소나의 AI {n}개 사용 중 · {m}개 대기 · 총 {z}자리']],
+    ['有 {n} 個 AI 排隊中', ['{n} AIs queued', '{n} 件の AI が順番待ち', 'AI {n}개 대기 중']],
+    ['有 {n} 個 AI 排隊中 · 共 {m} 席', ['{n} AIs queued · {m} seats', '{n} 件の AI が順番待ち · 全 {m} 席', 'AI {n}개 대기 중 · 총 {m}자리']],
+    ['這個人格有 {n} 個 AI 排隊中', ['This persona has {n} AIs queued', 'このペルソナで {n} 件の AI が順番待ち', '이 페르소나의 AI {n}개 대기 중']],
+    ['這個人格有 {n} 個 AI 排隊中 · 共 {m} 席', ['This persona has {n} AIs queued · {m} seats', 'このペルソナで {n} 件の AI が順番待ち · 全 {m} 席', '이 페르소나의 AI {n}개 대기 중 · 총 {m}자리']],
+    ['目前沒有 AI 使用中 · 共 {n} 席', ['No AI in use now · {n} seats', '今は使用中の AI はありません · 全 {n} 席', '지금 사용 중인 AI 없음 · 총 {n}자리']],
+    ['還沒用過 · 共 {n} 席', ['Not used yet · {n} seats', 'まだ使っていない · 全 {n} 席', '아직 안 씀 · 총 {n}자리']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [
@@ -568,13 +586,16 @@
   const NUM = '([0-9][0-9.,:]*[A-Za-z%]*)';
   const PR = P.map(([zh, to]) => { const names = []; const re = new RegExp('^' + zh.split(/(\{[a-z]\})/).map((p) => (/^\{[a-z]\}$/.test(p) ? (names.push(p), /\{[nm]\}/.test(p) ? NUM : '(.+?)') : esc(p))).join('') + '$'); return [re, names, to, zh.replace(/\{[a-z]\}/g, '').length]; })
     .sort((a, b) => b[3] - a[3]); // 字面多的先比(「全部 {n} 位」比「{n} 位」先)
+  // 英文單複數(aeb5c r42pre N、9ad07 派:「1 AIs」):表裡的英文一律寫複數，數字剛好是 1 才改單數;ja / ko 沒有單複數，照它們的寫法
+  const SG = /(^|[^\d.,])1 (AI|seat|project|host|row|item|turn|reply|file|message|site)s\b/g, SG1 = /^(\s*)(AI|seat|project|host|row|item|turn|reply|file|message|site)s\b/;
+  const sing = (out, i) => (i === 0 && typeof out === 'string' ? out.replace(SG, '$11 $2') : out);
   /** 一句:表裡有就換,帶數字 / 名字的照 P;都沒有回 null */
   function one(s, i) {
     if (Object.prototype.hasOwnProperty.call(T, s)) return T[s][i];
     for (const [re, names, to] of PR) {
       const m = re.exec(s); if (!m) continue;
       let out = to[i]; names.forEach((k, j) => { const v = m[j + 1], w = v.length < s.length ? one(v, i) : null; out = out.split(k).join(w == null ? v : w); });
-      return out;
+      return sing(out, i);
     }
     // 用「 · 」串起來的(名字 · 狀態 · 說明):整句不在表裡時逐段換,換得到的段才換。第一段一律照留:頁面上這種句子第一段都是名字
     // (頭像提示「席名 · 閒置中 · …」、「席名 · 模型 · 模式 · 代號」),席叫「本機」也不換(9ad07 12-17:用位置標,不靠「表裡沒有」)
@@ -595,6 +616,7 @@
     const zh = k && cur === k.out ? k.zh : cur; // 不是上次換上去的那句 ⇒ 程式換了新的中文
     if (!/[㐀-鿿]/.test(zh)) { if (k) txt.delete(n); return; }
     let out = i < 0 ? zh : t2(zh, i);
+    if (i === 0 && out !== zh && SG1.test(out)) { const pv = n.previousSibling; if (pv && String(pv.textContent || '').trim() === '1') out = out.replace(SG1, '$1$2'); } // 「<b>1</b> 位 AI」:數字在前一格
     if (i >= 0 && out === zh) { const z = zh.trim(), c = CTX.find((x) => x[0] === z && n.parentElement && n.parentElement.closest(x[1])); if (c) out = zh.replace(z, c[2][i]); }
     if (out === zh) { if (k) txt.delete(n); if (cur !== zh) n.nodeValue = zh; return; }
     txt.set(n, { zh, out }); if (cur !== out) { n.nodeValue = out; if (last.push(zh) > 20) last.shift(); }

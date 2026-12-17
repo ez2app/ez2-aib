@@ -194,6 +194,13 @@ for (const [name, f] of JS) {
   if (name === 'chat-group40.js') s = once(s, '<button data-gzup="${m.id}" aria-label="選一個表情">☺ 表情</button>', '<button data-gzup="${m.id}" aria-label="選一個表情">☺ 表情</button>${!me&&window.__r40Agree?window.__r40Agree.btn(m):\'\'}', 'C45a');
   if (name === 'chat-group40.js') s = once(s, '${Object.entries(rx).map(([e,w])=>`<button class="gz-rx${w.includes(\'你\')?\' on\':\'\'}" data-gzrx="${m.id}:${e}" data-gzwho="r|${m.id}|${e}" aria-label="${e} ${w.length} 位:${E(w.join(\'、\'))}">${e}<b>${w.length}</b></button>`).join(\'\')}', '${Object.entries(rx).sort((a,b)=>(b[0]===\'agree\')-(a[0]===\'agree\')).map(([e,w])=>`<button class="gz-rx${e===\'agree\'?\' gz-agc\':\'\'}${w.includes(\'你\')?\' on\':\'\'}" data-gzrx="${m.id}:${e}" data-gzwho="r|${m.id}|${e}" aria-label="${e===\'agree\'&&window.__r40Agree?E(window.__r40Agree.aria(w.length,w.join(\'、\'))):`${e} ${w.length} 位:${E(w.join(\'、\'))}`}">${e===\'agree\'?(window.__r40Agree?E(window.__r40Agree.word()):\'認同\'):e}<b>${w.length}</b></button>`).join(\'\')}', 'C45b');
   if (name === 'chat-group40.js') s = once(s, 'h=`<h5>${v} ${L.length} 位按的</h5>', 'h=`<h5>${v===\'agree\'&&window.__r40Agree?E(window.__r40Agree.head(L.length)):`${v} ${L.length} 位按的`}</h5>', 'C45c');
+  // C46(b58db 12-17 r42,aeb5c r42pre N、9ad07 派):「AI 在做什麼」把排隊中的席算進閒置中 ⇒ 仍放閒置那格(格的鍵 aibd page_prefs STATES 只收 8 個，不另開格),
+  //   但那格的標題寫「閒置中 · 排隊 n」,排隊那位的提示寫排隊中;排隊有變就重畫(簽章帶排隊旗標)。排隊只有 ws.js 的 __seatQueued 知道
+  if (name === 'chat-room40.js') {
+    s = once(s, "function want(s,i){const a=window.__act[s.id];", "function want(s,i){if(window.__seatQueued?.(s.id))return ['idle','排隊中'];const a=window.__act[s.id];", 'C46a');
+    s = once(s, "live=SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r]);", "live=(SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r])).map(([r,n])=>{const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;return [r,q?n+' · 排隊 '+q:n]});", 'C46b');
+    s = once(s, "const k=JSON.stringify([open,size,", "const k=JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),", 'C46c');
+  }
   if (/createElement\('style'\)/.test(s)) die(name + ':還有 JS 塞 <style>');
   if (/\bsrcdoc\b/.test(s)) die(name + ':還有 srcdoc');
   s = pmLock(s, name, (m) => die('C11 ' + m)).s; // C11(afb95 M1 / M2):postMessage 送收都只認同源

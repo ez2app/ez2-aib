@@ -14031,7 +14031,7 @@ lateChecks.push((async () => {
     // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格兩席,一席在跑、一席停著 ⇒ 兩席都列;停著的有再啟動(完整席 id),封存的沒有;
     //   卡上「共 N 席」(S38),側欄接 r40-stop 的 seats(S39);r40-stop 讀到 sessions 交給 r40-data 更新使用中(R40_SESS)
     // 9ad07 12-16:卡上長句被截掉 ⇒ 不只一席的卡寫「N 在跑 / 共 M 席」(側欄照原句);側欄的再啟動不折行
-    ok(sh.includes("const status=(a,full)=>{const n=onCount(a),m=a.s.length;if(m>1&&!full)return n?`<span class=\"st live\">${n} 在跑 / 共 ${m} 席</span>`:`<span class=\"st\">都停著 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:'';")
+    ok(sh.includes("const status=(a,full)=>{const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;if(m>1&&!full)return n||q?`<span class=\"st live\">${[n?n+' 在跑':'',q?q+' 排隊中':''].filter(Boolean).join(' · ')} / 共 ${m} 席</span>`:`<span class=\"st\">都停著 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:''") // r42 b58db:排隊中另外算(r42_ai_page_queued)
       && r('r40-extra.css').includes('.r40stopl li>button{flex:none;white-space:nowrap}') &&sh.includes("${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`")
       && rd.includes('window.R40_SESS = (L) => {') && rd.includes('const live = liveOf(ssb && ssb.sessions);') && sp.includes("if (typeof window.R40_SESS === 'function') window.R40_SESS(ss && ss.sessions);") && /\n\.r40seats\{/.test(r('r40-extra.css')), 'reason: r40_ai_seats_hooks');
     lateChecks.push((async () => {
@@ -16717,7 +16717,7 @@ lateChecks.push((async () => {
     ok(n.slots.length === 12 && n.slots[0].name === '一二三四五六七八' && n.slots[0].color === '#aabbcc' && Object.keys(n.home).join() === 'aaaaa' && n.order[1] === 'idle' && !n.order.includes('zzz') && T.norm(null) === null, 'reason: r40_slots_norm ' + JSON.stringify([n.slots.length, n.slots[0], n.home, n.order.slice(0, 3)])); }
   // 接進 chat-room40(C32 a–g)、chat.html 先載色票與這支
   const iP = SCH.indexOf('<script src="r40-slotpal.js">'), iS = SCH.indexOf('<script src="r40-aislots.js">'), iR = SCH.indexOf('<script src="chat-room40.js">');
-  ok(iP > 0 && iP < iS && iS < iR && SCR.includes('const SL=window.__r40AiSlots&&window.__r40AiSlots.view?window.__r40AiSlots:null;') && SCR.includes('SL.feed(s.id,SL.homed(s.id)?want(s,i)[0]:k)') && SCR.includes('const k=JSON.stringify([open,size,SV?SL.sig(SV):0,') && SCR.includes('live=SV?SV.order.map((r)=>[r,SL.name(r)])') && SCR.includes('SV?SL.cell(r,n,SV):') && SCR.includes('if(SV&&open)SL.decorate(box,SV);'), 'reason: r40_slots_room_hooks');
+  ok(iP > 0 && iP < iS && iS < iR && SCR.includes('const SL=window.__r40AiSlots&&window.__r40AiSlots.view?window.__r40AiSlots:null;') && SCR.includes('SL.feed(s.id,SL.homed(s.id)?want(s,i)[0]:k)') && SCR.includes("const k=JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),SV?SL.sig(SV):0,") && SCR.includes('live=(SV?SV.order.map((r)=>[r,SL.name(r)])') && SCR.includes('SV?SL.cell(r,n,SV):') && SCR.includes('if(SV&&open)SL.decorate(box,SV);'), 'reason: r40_slots_room_hooks');
   // 圖示一律 <img src=data:>,src 用 DOM 設;SVG 字串不進 innerHTML
   // 「移到…」選單:開的時候記住,Esc / 點外面 / 選完都關得掉(12-16 實走抓到沒記住 ⇒ Esc 關不掉、會疊好幾個)
   ok(SLS.includes('    document.body.append(m); MENU = m;') && SLS.includes("if (e.key === 'Escape') { e.preventDefault(); closeMenu();") && SLS.includes('function closeMenu() { if (MENU) { MENU.remove(); MENU = null; } }') && SLS.includes('    closeMenu();\n    const seat = btn.dataset.rs'), 'reason: r40_slots_menu_closes');
@@ -16979,6 +16979,22 @@ lateChecks.push((async () => {
   const g = { window: { __r40Slots: null }, document: { querySelectorAll: (q) => (q === 'iframe' ? [fr('x'), fr(one), fr(one)] : []) } }; vm.createContext(g);
   const L = sa ? vm.runInContext(sa + ';slotsAll()', g) : [];
   ok(i1 > 0 && i2 > i1 && sl.includes('window.__r40Slots = { reg, pluginChanged, ') && L.length === 1 && L[0] === one, 'reason: r42_plugin_set_tells_slots ' + JSON.stringify([i1, i2, L.length]));
+  // aeb5c VERIFY-r42pre M1(82fc2a6c):外框(shell)與對話框(chat.html)是兩個環境，只有 chat 有 __r40Slots。外框照 r40-plug 真的那兩行(slotsAll + plugin_set 回 ok 那一行)跑，
+  //   要叫到 chat 那邊的 pluginChanged:開 ⇒ 當下重讀資料流 + 心跳;關 ⇒ 當下收
+  { const chat = { reads: [], acts: [] };
+    const cbx = { document: { hidden: false, documentElement: { lang: 'zh-TW', dataset: {} }, addEventListener() {} }, window: {}, Map, Set, Math, Number, Array, String, Object, JSON, Promise, Error,
+      setTimeout: () => 0, clearTimeout() {}, P0: () => null, HB: { paint() {} }, get: async (u) => { chat.reads.push(u); return u === '/api/v1/plugins' ? { plugins: [{ name: 'aib-host', on: false }] } : { plugin_on: chat.on === true, hosts: [] }; } };
+    cbx.window.r40owner = { act: async (t) => { chat.acts.push(t); return { plugin_on: chat.on === true }; } };
+    vm.createContext(cbx); vm.runInContext(sl.slice(a, b) + '\nwindow.__r40Slots = { pluginChanged };\nthis.T = { streamOf, WATCH, pluginOn };', cbx);
+    const st = cbx.T.streamOf('aib-host', 'host.samples@1'); st.subs.add(() => {}); cbx.T.WATCH.set('aib-host', { t: 0, focus: null, on: false });
+    await new Promise((r) => setImmediate(r));
+    const line = (pg.match(/ {6}if \(r && r\.state === 'ok'\) slotsAll\(\)[^\n]*\n/) || [''])[0];
+    const sbx = { window: {}, document: { querySelectorAll: (q) => (q === 'iframe' ? [{ contentWindow: cbx.window }] : []) } }; vm.createContext(sbx);
+    vm.runInContext(sa, sbx); const run = (on) => vm.runInContext('(function (r, name, on) {\n' + line + '})({ state: "ok" }, "aib-host", ' + on + ');', sbx);
+    const r0 = chat.reads.length, a0 = chat.acts.length; chat.on = true; run(true); const onNow = cbx.T.pluginOn('aib-host'), rd1 = chat.reads.slice(r0), ac1 = chat.acts.slice(a0);
+    chat.on = false; run(false); const offNow = cbx.T.pluginOn('aib-host');
+    ok(!!line && sbx.window.__r40Slots === undefined && onNow === true && rd1.includes('/api/v1/plugins/aib-host/data/host.samples%401') && ac1.includes('plugin_watch') && offNow === false,
+      'reason: r42_plugin_set_reaches_chat_frame ' + JSON.stringify([!!line, onNow, rd1, ac1, offNow])); }
 })());
 // Token 消耗那一塊四語(b58db 12-17 r42,andymini en / ja 實走還是「55 萬」「開席以來」):big4 照頁面語言縮寫，中文照舊;字在 r40-i18n 表裡
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
@@ -16989,4 +17005,32 @@ lateChecks.push((async () => {
   const words = [tr('en', '開席以來 · 12/16 08:00 起'), tr('en', '輸出 430K · 新輸入 120K · 另外重讀 1.2M'), tr('en', '50K / 小時'), tr('ja', '每小時一筆,共 31 筆'), tr('ko', 'Token 紀錄'), tr('en', '花掉'), tr('ja', '3 次'), tr('ja', '輸出 43.5万 · 新輸入 11.8万 · 另外重讀 124万')];
   ok(got[0] === '55 萬' && got[1] === '550K' && /^55\s?万$/.test(got[2]) && /^55\s?만$/.test(got[3]) && got[4] === '1 萬', 'reason: r42_tk_num_lang ' + JSON.stringify(got));
   ok(words.join('|') === 'Since the seat opened · from 12/16 08:00|Output 430K · new input 120K · re-read separately 1.2M|50K / hour|1 時間ごとに 1 行、全 31 行|Token 기록|Used|3 回|出力 43.5万 · 新規入力 11.8万 · 別に再読込 124万', 'reason: r42_tk_words_lang ' + JSON.stringify(words)); }
+// 英文單複數(aeb5c r42pre N、9ad07 派:「1 AIs」):數字是 1 寫單數，其他複數;ja / ko 照原本寫法;「<b>1</b> 位 AI」數字在前一格也要對
+{ const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
+  const got = [tr('en', '1 位 AI'), tr('en', '3 位 AI'), tr('en', '找 1 位 AI'), tr('en', '有 1 個 AI 使用中'), tr('en', '有 2 個 AI 使用中'), tr('en', '1 在跑 / 共 1 席'), tr('en', '1 在跑 / 共 3 席'), tr('ja', '1 位 AI'), tr('ko', '1 位 AI'), tr('en', '11 位 AI')];
+  ok(got.join('|') === '1 AI|3 AIs|Find among 1 AI|1 AI in use|2 AIs in use|1 running / 1 seat|1 running / 3 seats|AI 1 人|AI 1개|11 AIs', 'reason: r42_en_plural ' + JSON.stringify(got));
+  ok(src.includes("if (pv && String(pv.textContent || '').trim() === '1') out = out.replace(SG1, '$1$2');"), 'reason: r42_en_plural_split_node');
+  const q4 = [tr('en', '1 在跑 · 1 排隊中 / 共 3 席'), tr('ja', '1 排隊中 / 共 2 席'), tr('ko', '這個人格有 1 個 AI 排隊中 · 共 2 席'), tr('en', '有 1 個 AI 使用中 · 1 個排隊中 · 共 3 席'), tr('en', '都停著 / 共 1 席')];
+  ok(q4.join('|') === '1 running · 1 queued / 3 seats|1 順番待ち / 全 2 席|이 페르소나의 AI 1개 대기 중 · 총 2자리|1 AI in use · 1 queued · 3 seats|All stopped / 1 seat', 'reason: r42_ai_page_queued_lang ' + JSON.stringify(q4)); }
+// 上方 AI 頁:排隊中的席不寫「在跑 / 使用中」(aeb5c r42pre N、9ad07 派;r40-split S35g2,ws.js __seatQueued)
+{ const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+  const i0 = sh.indexOf('const onCount=a=>'), i1 = sh.indexOf('const catName=');
+  const mk = (Q) => new Function('CW', sh.slice(i0, i1) + '\nreturn status;')({ f: { contentWindow: { __seatQueued: (c) => Q.includes(c) } } });
+  const A = { d: 1, s: [{ id: 'aaaaa', on: true }, { id: 'bbbbb', on: true }, { id: 'ccccc', on: false }] }, one = { d: 1, s: [{ id: 'bbbbb', on: true }] };
+  const st = mk(['bbbbb']), st0 = mk([]);
+  const got = [st(A, false), st(A, true), st(one, false), st(one, true), st0(A, false), mk(['aaaaa', 'bbbbb'])(A, false)];
+  ok(i0 > 0 && got[0] === '<span class="st live">1 在跑 · 1 排隊中 / 共 3 席</span>' && got[1] === '<span class="st live">這個人格有 1 個 AI 使用中 · 1 個排隊中 · 共 3 席</span>' && got[2] === '<span class="st live">有 1 個 AI 排隊中</span>'
+    && got[3] === '<span class="st live">這個人格有 1 個 AI 排隊中</span>' && got[4] === '<span class="st live">2 在跑 / 共 3 席</span>' && got[5] === '<span class="st live">2 排隊中 / 共 3 席</span>', 'reason: r42_ai_page_queued ' + JSON.stringify(got)); }
+// 下方「AI 在做什麼」:排隊的席放閒置格但寫「排隊中」,格名「閒置中 · 排隊 n」(9ad07 r42 N2;r40-chat C46)
+{ const rm = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8');
+  const w0 = rm.indexOf('function want(s,i){'), w1 = rm.indexOf('}', rm.indexOf("['idle','閒置']", w0)) + 1;
+  const l0 = rm.indexOf('live=(SV?'), l1 = rm.indexOf(';', rm.indexOf("排隊 '+q", l0)) ;
+  const Q = ['bbbbb'], window = { __seatQueued: (c) => Q.includes(c), __act: { aaaaa: { r: 'code', l: '寫程式' }, bbbbb: { r: 'code', l: '寫程式' } } };
+  const want = new Function('window', 'F', 'mode', 'at', 'now', rm.slice(w0, w1) + '\nreturn want;')(window, {}, 'live', () => null, () => 0);
+  const by = { code: [{ id: 'aaaaa' }], idle: [{ id: 'bbbbb' }, { id: 'ccccc' }] }, R = [['code', '寫程式'], ['idle', '閒置中'], ['run', '跑測試']];
+  const live = new Function('window', 'by', 'R', 'SV', 'SL', 'let ' + rm.slice(l0, l1) + ';\nreturn live;')(window, by, R, null, null);
+  const g = [want({ id: 'aaaaa' }, 0), want({ id: 'bbbbb' }, 1), want({ id: 'ccccc' }, 2), live];
+  ok(w0 > 0 && l0 > 0 && rm.includes("JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join('')")
+    && JSON.stringify(g) === JSON.stringify([['code', '寫程式'], ['idle', '排隊中'], ['idle', '閒置'], [['code', '寫程式'], ['idle', '閒置中 · 排隊 1']]]), 'reason: r42_rooms_queued ' + JSON.stringify(g)); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

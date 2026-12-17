@@ -1014,7 +1014,7 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (c === 'owner_cannot_sign') ret
 k r40/shell.js "if(l&&!/^zh/i.test(l))try{" "if(false)try{"
 # CK513 Token 消耗那一塊的字不在翻譯表(r42_tk_words_lang)
 k r40/r40-i18n.js "['開席以來 · {x} 起', [" "['開席以來 ‧ {x} 起', ["
-# CK514 只找外框的 __r40Slots,主機列在 chat.html 那一框找不到(andymini r42pre 實走;r42_plugin_set_tells_slots)
+# CK514 只找外框的 __r40Slots,主機列在 chat.html 那一框找不到(andymini r42pre 實走;r42_plugin_set_tells_slots,shell / chat 兩個環境那條 r42_plugin_set_reaches_chat_frame 也獨立紅)
 k r40/r40-plug.js "add(window); for (const f of document.querySelectorAll('iframe')) add(f.contentWindow); return L;" "add(window); return L;"
 # CK515 日文 / 韓文數字是 43.5万 / 124만,{n} 只吃阿拉伯數字 ⇒ 那一行沒換(先紅在 r41_i18n_table_whole;r42_tk_words_lang 也守)
 k r40/r40-i18n.js "['輸出 {x} · 新輸入 {y} · 另外重讀 {z}', [" "['輸出 {x} · 新輸入 {y} · 另外重讀 {n}', ["
@@ -1024,6 +1024,20 @@ k r40/r40-seat.js "if (isStop(x) || isGo(x) || isMsw(x)) b.remove();" "if (isSto
 k r40/r40-seat.js "else if (isDev(x)) { more.push(b); b.remove(); }" "else if (false) { more.push(b); b.remove(); }"
 # CK523 開啟 / 關閉出錯那一顆(在跑卻給開啟;r42_sp_buttons_simple)
 k r40/r40-seat.js "spa.insertAdjacentHTML('beforeend', s.run" "spa.insertAdjacentHTML('beforeend', !s.run"
+# CK529 英文又寫「1 AIs」(P 換完不改單數;aeb5c r42pre N;r42_en_plural)
+k r40/r40-i18n.js "      return sing(out, i);" "      return out;"
+# CK530 「<b>1</b> 位 AI」數字在前一格時沒改單數(r42_en_plural_split_node)
+k r40/r40-i18n.js $'if (pv && String(pv.textContent || \'\').trim() === \'1\') out = out.replace(SG1, \'$1$2\');' $'if (false) out = out.replace(SG1, \'$1$2\');'
+# CK531 上方 AI 頁又把排隊中的席算成在跑(shell.js 產生檔，先紅在 r40_regen_equals_dist;r42_ai_page_queued 也守)
+k r40/shell.js "const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;" "const q=0,n=onCount(a),m=a.s.length;"
+# CK532 排隊中那幾句不在翻譯表(r42_ai_page_queued_lang)
+k r40/r40-i18n.js "['{n} 排隊中 / 共 {m} 席', [" "['{n} 排隊 / 共 {m} 席', ["
+# CK533 下方「AI 在做什麼」排隊的席又寫成閒置(chat-room40 產生檔;r42_rooms_queued、r40_regen_equals_dist)
+k r40/chat-room40.js "function want(s,i){if(window.__seatQueued?.(s.id))return" "function want(s,i){if(0)return"
+# CK534 閒置格名不再寫「排隊 n」
+k r40/chat-room40.js "const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;" "const q=0;"
+# CK535 排隊變了不重畫(重畫鍵少了排隊)
+k r40/chat-room40.js "JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),SV?" "JSON.stringify([open,size,SV?"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
