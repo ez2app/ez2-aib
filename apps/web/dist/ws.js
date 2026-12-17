@@ -670,7 +670,17 @@
   }
   // 只收 (lo, hi) 之間、一行比一行大的(同一批裡重的、範圍外的都不收)
   function segUp(L, lo, hi) { const out = []; let last = lo == null ? 0 : lo; for (const x of L) if (x.n > last && x.n < hi) { out.push(x); last = x.n; } return out; }
-  async function loadOutSeg(id) {
+  // 同一席同時只讀一趟(Andy 12-18「有幾行沒讀到或讀重了,這是什麼」):兩趟撞在一起時後到的那批跟前一批重,行其實沒少,卻標成 gap。後來的等同一趟
+  const SEG_BUSY = new Map(), SEG_RE = {};
+  function loadOutSeg(id) {
+    const on = SEG_BUSY.get(id); if (on) return on;
+    const p = segLoad(id).finally(() => { SEG_BUSY.delete(id); });
+    SEG_BUSY.set(id, p);
+    return p;
+  }
+  // 真的漏了:先自己從最後面重讀一次(同一席一分鐘最多一次;正在往上看時不重讀,免得正在看的被拿掉),還是漏才請人按「重讀」
+  const segRetry = (id) => { if (S.tlFree || Date.now() - (SEG_RE[id] || 0) < 60000) return false; SEG_RE[id] = Date.now(); return true; };
+  async function segLoad(id) {
     if (S.outSid !== id) { S.outSid = id; outFilesKeep(id); } // 換席:別席開著的檔(含截圖)清掉
     let o = S.out[id];
     if (!o || !o.seg) {
@@ -682,7 +692,7 @@
       { const sd = o && S.mode && S.mode !== 'shared' && S.mode !== 'node' && S.mode !== 'cat' && lastSession(S.mode); if (sd && String(sd.id || sd.session_id) === id) oldMore(S.mode).then((n) => { if (n) renderSoft(); }, () => {}); } // 開頁先帶上一段
       return segGrew(L.length);
     }
-    if (o.reload) { delete S.out[id]; return loadOutSeg(id); }
+    if (o.reload) { delete S.out[id]; return segLoad(id); }
     if (S.tlFree && o.items.length >= SEG_HARD) return false; // 往上看又到上限:新行先不讀,回到底部再讀
     if (S.segInfo[id] && S.segInfo[id].dirty) segLoadList(id); // 開新段 / 收段 / 停存 / 續存的事件來過
     let added = 0;
@@ -690,6 +700,7 @@
       const r = await get(segBase(id) + '?after=' + (o.next == null ? 0 : o.next) + '&limit=' + SEG_N + outMb());
       const [L, ok] = segRun(r.output);
       if (!ok || (L.length && L[0].n !== (o.next == null ? 1 : o.next + 1))) o.gap = true; // 漏一批或重一批
+      if (o.gap && segRetry(id)) { delete S.out[id]; return segLoad(id); }
       const fresh = segUp(L, o.next, Infinity); // 重的那幾行不再放進來
       o.items.push(...fresh); added += fresh.length;
       if (fresh.length && o.prev == null) o.prev = fresh[0].n;
@@ -724,7 +735,8 @@
     const o = S.out[id]; if (!o || !o.seg || !o.more || o.prev == null || o.loadingBefore) return 0;
     o.loadingBefore = true;
     try {
-      const r = await get(segBase(id) + '?before=' + o.prev + '&limit=' + SEG_N + outMb());
+      const rd = () => get(segBase(id) + '?before=' + o.prev + '&limit=' + SEG_N + outMb());
+      const r = await rd().catch(rd); // 一次沒讀到(網路、換版)先自己再讀一次
       const [L, ok] = segRun(r.output);
       if (!ok || (L.length && L[L.length - 1].n !== o.prev - 1)) o.gap = true;
       const old = segUp(L, null, o.prev);

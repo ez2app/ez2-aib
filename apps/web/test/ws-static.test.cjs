@@ -12976,7 +12976,20 @@ ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.
     T = mkSeg({ total: 1300, mangle: (L, p) => (p.includes('before=') ? L.slice(0, -1) : L) }); await T.X.loadOutSeg('s1'); await T.X.loadOutBefore('s1');
     ok(T.S.out.s1.gap === true && T.X.segBar('s1').includes('data-segreload="s1"'), 'reason: seg_scroll_up_gap_or_dup missed');
     T = mkSeg({ total: 650, mangle: (L, p) => (p.includes('after=') ? [L[0]].concat(L) : p.includes('limit=100') && !p.includes('after=') && !p.includes('before=') ? L.filter((x) => x.n <= 600) : L) }); await T.X.loadOutSeg('s1'); await T.X.loadOutSeg('s1');
-    o = T.S.out.s1; ok(o.gap === true && contiguous(ns(o).slice(-10)) && new Set(ns(o)).size === ns(o).length, 'reason: seg_dup_kept ' + JSON.stringify(ns(o).slice(-12)));
+    o = T.S.out.s1; ok(!o.gap && !T.X.segBar('s1').includes('data-segreload') && T.asked.filter((p) => p.endsWith('/output?limit=100')).length === 2, 'reason: seg_gap_not_reread_first ' + JSON.stringify(T.asked)); // 第一次:自己從最後面重讀,不先叫人按
+    await T.X.loadOutSeg('s1'); o = T.S.out.s1; ok(o.gap === true && T.X.segBar('s1').includes('data-segreload="s1"') && T.asked.filter((p) => p.endsWith('/output?limit=100')).length === 2, 'reason: seg_gap_reread_forever ' + JSON.stringify(T.asked)); // 還是壞:說出來,不一直重讀
+    ok(o.gap === true && contiguous(ns(o).slice(-10)) && new Set(ns(o)).size === ns(o).length, 'reason: seg_dup_kept ' + JSON.stringify(ns(o).slice(-12)));
+    // 正在往上看時碰到壞的一批:不重讀(看的位置不動),照舊說出來
+    T = mkSeg({ total: 650, mangle: (L, p) => (p.includes('after=') ? [L[0]].concat(L) : L.filter((x) => x.n <= 600)) }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; T.S.tlFree = true; await T.X.loadOutSeg('s1');
+    ok(T.S.out.s1 === o && o.gap === true, 'reason: seg_reread_while_reading_back');
+    // 兩趟同時讀同一席(Andy 12-18「有幾行沒讀到或讀重了」):只讀一趟,行都在,不說漏了;讀完下一趟照常
+    T = mkSeg({ total: 600 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; { const mk3 = mkSeg({ total: 650 }); mk3.S.out.s1 = o; await Promise.all([mk3.X.loadOutSeg('s1'), mk3.X.loadOutSeg('s1')]);
+      ok(!o.gap && ns(o).length === 150 && contiguous(ns(o)) && mk3.asked.filter((p) => p.includes('after=600')).length === 1, 'reason: seg_two_at_once_say_gap ' + JSON.stringify([o.gap, mk3.asked]));
+      await mk3.X.loadOutSeg('s1'); ok(mk3.asked.some((p) => p.includes('after=650')), 'reason: seg_busy_never_freed'); }
+    // 往上讀一次沒讀到:自己再讀一次;兩次都沒有才丟出去(呼叫的人標 gap)
+    { T = mkSeg({ total: 1300 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; const g0 = T.box.get; let bad = 1; T.box.get = (p) => (p.includes('before=') && bad-- > 0 ? Promise.reject(new Error('down')) : g0(p));
+      await T.X.loadOutBefore('s1').catch(() => {}); ok(!o.gap && ns(o).length === 600 && contiguous(ns(o)), 'reason: seg_up_not_retried ' + ns(o).length);
+      bad = 2; let threw = false; try { await T.X.loadOutBefore('s1'); } catch (e) { threw = true; } ok(threw && o.loadingBefore === false, 'reason: seg_up_retry_hides_failure'); }
     // 段狀態:cut、changed 要說;paused 要警告(寫剩幾 GB)
     T = mkSeg({ total: 10, segs: { segments: [{ seg: 1, first: 1, last: 5, state: 'cut' }, { seg: 2, first: 6, last: 8, state: 'changed' }, { seg: 3, first: 9, last: 10, state: 'open' }], last: 10, store: { state: 'paused', free_gib: 9 } } });
     await T.X.loadOutSeg('s1'); await new Promise((r) => setTimeout(r, 0)); let h = T.X.segBar('s1');
