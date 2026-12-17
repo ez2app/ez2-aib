@@ -15187,6 +15187,16 @@ lateChecks.push((async () => {
   box.window = box; vm.createContext(box); vm.runInContext(src, box); await new Promise((r) => setTimeout(r, 20));
   const A = box.__r40AiSlots, V = A.view([]), h = A.cell('s1', '前台', V);
   ok(/title="前台\n頁面\n現在有 0 位"/.test(h) && /<span class="rmst">自動放<\/span>/.test(h), 'reason: r44_slot_hover_says_desc ' + h);
+  // 影子頭像下寫它現在的運作狀態(Andy 12-17 19:0x),不再寫「出門中」;點的顏色跟那一格
+  { const shadow = (st, alert) => { const sm = { textContent: '', className: '' }, g = { dataset: {}, classList: { add() {} }, removeAttribute() {}, setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k]; }, querySelector: (q) => (q === 'small' ? sm : null), querySelectorAll: () => [] };
+      const into = { got: [], append(x) { this.got.push(x); } }, real = { cloneNode: () => g };
+      const fb = { __slots: 1, querySelector: (q) => (q === '[data-in="s1"]' ? into : q === '.rmb[data-rs="aa111"]' ? real : null), querySelectorAll: () => [] };
+      A.decorate(fb, { cells: { s1: { seats: [], shadows: [{ seat: 'aa111', alert, st }] } } }); return sm.textContent + '|' + sm.className; };
+    const r = [shadow('think', false), shadow('run', false), shadow('you', true)];
+    ok(JSON.stringify(r) === '["想與回覆|rmstx k-think","執行測試|rmstx k-run","等你決定|rmstx k-you"]', 'reason: r44_slot_shadow_says_state ' + JSON.stringify(r));
+    const m = T.create({ prefs: { slots: [S('s1', '前台', '', false)], order: ['you', 's1'], home: { aa111: 's1' } }, setTimeout: (f) => { f(); return 1; }, clearTimeout: () => {} }); m.state('aa111', 'idle'); m.state('aa111', 'think');
+    const sh = m.view().cells.s1.shadows;
+    ok(sh.length === 1 && sh[0].st === 'think' && !r.some((x) => /出門中/.test(x)), 'reason: r44_slot_shadow_state_from_model ' + JSON.stringify(sh)); }
   A._page.setHome('aa111', null); for (let i = 0; i < 10 && calls.filter(Boolean).length < 2; i++) await new Promise((r) => setTimeout(r, 10));
   const sent = calls.filter(Boolean);
   ok(sent.length === 2 && JSON.stringify(sent[0].value.home) === '{"aa111":"-"}' && JSON.stringify(sent[1].value.home) === '{}' && !('desc' in sent[1].value.slots[0]) && !('auto' in sent[1].value.slots[0]) && sent[1].value.slots[0].name === '前台', 'reason: r44_slot_old_aibd_saves_rest ' + JSON.stringify(sent));

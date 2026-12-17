@@ -302,8 +302,8 @@ k r40-aislots.js "      im.dataset.k = key; if (u) im.src = u; else im.removeAtt
 k r40-aislots.js "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 3;" "const MAX = 12, NMAX = 8, WAIT = 3000, ANIM_MAX = 4;"
 # RS156 自訂格子:減少動態時還在動(r40_slots_anim_max_3)
 k r40-aislots.js "      if (P && !reduced && !hidden) {" "      if (P && !hidden) {"
-# RS157 自訂格子:出門到「等你決定」家裡的影子沒亮(r40_slots_shadow_alert)
-k r40-aislots.js "cells[h].shadows.push({ seat, alert: s.out === 'you' });" "cells[h].shadows.push({ seat, alert: false });"
+# RS157 自訂格子:出門到「等你決定」家裡的影子沒亮(r40_slots_shadow_alert;錨點跟著 r44 影子帶 st)
+k r40-aislots.js "cells[h].shadows.push({ seat, alert: s.out === 'you', st: s.out });" "cells[h].shadows.push({ seat, alert: false, st: s.out });"
 # RS158 自訂格子:做事也留在家的,等你決定時第一格沒有那一份(r40_slots_stay_home)
 k r40-aislots.js "        if (h && stay && s.out === 'you') cells.you.seats.push(seat);" "        void stay;"
 # RS159 自訂格子:409 不重讀就放棄(r40_slots_409_reread)
@@ -845,6 +845,12 @@ k r40-aislots.js "if (chars(whole).length >= 2 && t.includes(whole)) return true
 k r40-i18n.js "'刪掉這格': [" "'刪掉這格X': ["
 # RS428 帶名字的那幾句(編輯格子「…」等)沒有四語(r44_slot_dialog_four_languages)
 k r40-i18n.js "['編輯格子「{x}」', [" "['編輯格子「{x}」X', ["
+# RS429 影子頭像下又寫「出門中」,看不出它在做什麼(r44_slot_shadow_says_state)
+k r40-aislots.js "const lbl = NAME[sh.st] || (sh.alert ? NAME.you : '出門中');" "const lbl = sh.alert ? NAME.you : '出門中';"
+# RS430 點的顏色不跟狀態格(r44_slot_shadow_says_state)
+k r40-aislots.js "sm.className = 'rmstx k-' + (ST.includes(sh.st) ? sh.st : 'idle');" "sm.className = 'rmstx';"
+# RS431 影子沒帶它現在的狀態(r44_slot_shadow_state_from_model)
+k r40-aislots.js "alert: s.out === 'you', st: s.out });" "alert: s.out === 'you' });"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

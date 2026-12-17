@@ -323,3 +323,5 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 /* r44 自動放 AI(39ac5;Andy 12-17 18:1x):依格名與描述自動放進來的頭像,角落標小「自」 */
 .rm .rmb:has(.rmauto){position:relative}
 .rmauto{position:absolute;top:-2px;right:calc(50% - 24px);min-width:14px;height:14px;padding:0 2px;border-radius:7px;background:var(--gold,#e8b83a);color:var(--gold-cap,#14110a);font:700 9px/14px system-ui,sans-serif;text-align:center;pointer-events:none}
+/* r44 自訂格:不在家的影子頭像下寫它現在的運作狀態(跟狀態格同一套字),前面的點跟那一格同色(Andy 12-17 19:0x) */
+.rmsh small.rmstx{display:inline-flex;align-items:center;gap:4px}.rmsh small.rmstx:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--kc);flex:none}

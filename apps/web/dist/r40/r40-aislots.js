@@ -101,7 +101,7 @@
         if (h && (s.out === null || stay)) cells[h].seats.push(seat);
         else cells[s.out || s.raw].seats.push(seat);
         if (h && stay && s.out === 'you') cells.you.seats.push(seat);
-        if (h && !stay && s.out !== null) cells[h].shadows.push({ seat, alert: s.out === 'you' });
+        if (h && !stay && s.out !== null) cells[h].shadows.push({ seat, alert: s.out === 'you', st: s.out });
       }
       const order = (P ? P.order : ST).filter((k) => (ST.includes(k) ? cells[k].seats.length > 0 : !!cells[k]));
       const animating = [];
@@ -286,10 +286,11 @@
         const g = real.cloneNode(true);
         g.removeAttribute('data-rs'); g.removeAttribute('title'); g.removeAttribute('draggable');
         g.classList.add('rmsh'); g.dataset.shadow = sh.seat;
-        const lbl = sh.alert ? '在等你' : '出門中';
+        // Andy 12-17 19:0x「出門中改成運作狀態,例如想與回覆就寫想與回覆」:寫它現在在的那個狀態格的名字(四語跟著狀態格),點的顏色也跟那一格
+        const lbl = NAME[sh.st] || (sh.alert ? NAME.you : '出門中');
         g.setAttribute('aria-label', `${sh.seat} 的家(${sh.alert ? '它在等你決定' : '它出門做事中'}),點一下跳到它現在的位置`);
         g.title = g.getAttribute('aria-label');
-        const sm = g.querySelector('small'); if (sm) sm.textContent = lbl;
+        const sm = g.querySelector('small'); if (sm) { sm.textContent = lbl; sm.className = 'rmstx k-' + (ST.includes(sh.st) ? sh.st : 'idle'); }
         for (const p of g.querySelectorAll('progress')) p.remove();
         into.append(g);
       }
