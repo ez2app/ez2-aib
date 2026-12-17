@@ -669,18 +669,15 @@ pub fn scan_text(name: &str, text: &str) -> Scan {
     scan
 }
 
-/// Count of `old` in `text`, non-overlapping (Python `str.count`). An empty
-/// anchor is never "exactly once".
+/// Count of `old` in `text`: aib-knife's own ([`aib_knife::anchor::count`]), so knife-anchors and
+/// the engine's precheck judge an anchor one way (r45).
 pub fn count(text: &str, old: &str) -> usize {
-    if old.is_empty() {
-        return 0;
-    }
-    text.matches(old).count()
+    aib_knife::anchor::count(text, old)
 }
 
-/// CRLF read as LF, as knife.py's text mode reads it.
+/// CRLF read as LF: aib-knife's own ([`aib_knife::anchor::lf`]).
 pub(crate) fn lf(t: &str) -> String {
-    t.replace("\r\n", "\n")
+    aib_knife::anchor::lf(t)
 }
 
 fn files_in(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {

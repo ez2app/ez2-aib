@@ -6,12 +6,27 @@
 //! the knifed build) and the file must then read back byte-identical, or the whole run
 //! stops (design §7.1 step 2). The file side lives in the runner; this is the pure part.
 
+/// Count of `old` in `text`, non-overlapping (Python `str.count`). An empty anchor is never
+/// "exactly once". The one count of the repo: `aib-xtask knife-anchors` and the precheck call this
+/// (moved here from xtask in r45, 9ad07 12-17: one rule, not two copies).
+pub fn count(text: &str, old: &str) -> usize {
+    if old.is_empty() {
+        return 0;
+    }
+    text.matches(old).count()
+}
+
+/// CRLF read as LF, as knife.py's text mode reads it (`aib-xtask knife-anchors` counts on this).
+pub fn lf(t: &str) -> String {
+    t.replace("\r\n", "\n")
+}
+
 /// The knifed text, or `Err(count)` when `old` does not occur exactly once.
 pub fn apply(text: &str, old: &str, new: &str) -> Result<String, usize> {
     if old.is_empty() {
         return Err(0);
     }
-    match text.matches(old).count() {
+    match count(text, old) {
         1 => Ok(text.replacen(old, new, 1)),
         n => Err(n),
     }

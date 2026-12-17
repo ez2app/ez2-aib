@@ -14,8 +14,10 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 set -eu
 ka() { python3 -I scripts/knife.py xtask/src/knife_anchors.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aib-xtask --locked; }
-ka '    text.matches(old).count()' '    let _ = (text, old); 1 // knife: always once' \
-  run_is_red_when_an_anchor_moved_and_green_when_it_is_there
+# r45 (001c4 12-17): the count moved to aib-knife's anchor.rs (one count for knife-anchors and the precheck);
+# this knife follows it there and still turns knife-anchors' own test red
+python3 -I scripts/knife.py crates/aib-knife/src/anchor.rs '    text.matches(old).count()' '    let _ = (text, old); 1 // knife: always once' \
+  --expect-fail run_is_red_when_an_anchor_moved_and_green_when_it_is_there -- cargo test -p aib-xtask --locked
 ka '                    Err(e) => scan.unresolved.push(format!("{at}: {e}")),' \
   '                    Err(_) => {} // knife: skip what cannot be read' \
   what_cannot_be_read_is_unresolved_not_skipped

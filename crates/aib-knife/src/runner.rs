@@ -4,7 +4,7 @@
 //! never mutating the caller's working tree. Supports both Cargo knives and direct Node
 //! page knives (`apps/web/...` -> `node apps/web/test/ws-static.test.cjs`).
 
-use crate::anchor::{apply, line_ends, restored};
+use crate::anchor::{apply, count, line_ends, restored};
 use crate::names::panic_lines;
 use crate::outcome::{
     decide, decide_noop, not_run_in, Leftovers, Noop, Outcome, Run, Verdict, Why,
@@ -1556,11 +1556,8 @@ pub fn anchor_problems(root: &Path, knives: &[Knife]) -> Vec<String> {
         match text {
             None => out.push(format!("{} {}: file not readable", k.name, k.file)),
             Some(t) => {
-                let n = if k.old.is_empty() {
-                    0
-                } else {
-                    t.matches(k.old.as_str()).count()
-                };
+                // the repo's one count (anchor::count, as apply and knife-anchors count; r45)
+                let n = count(t, &k.old);
                 if n != 1 {
                     out.push(format!("{} {}: found {n} times", k.name, k.file));
                 }
