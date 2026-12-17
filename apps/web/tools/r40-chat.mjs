@@ -238,6 +238,8 @@ css += '\n#atpop .atsel{border-color:#e8b83a!important;background:color-mix(in s
   const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(f3c64b|231a05|2b2514|14110a|8a6300)(?![0-9a-f])/i); if (left) { console.error('C28:還有寫死的金色 ' + left[0]); process.exit(1); }
   css = once(css, ":root{--gold3:#c9982f;", ":root{--gold-arrow:#f3c64b;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold3:#c9982f;", 'C28');
 }
+// C49(39ac5 12-17,9ad07 主機膠囊 VIEW-hostcapsule-9ad07-1217):右上 .gs 的高、邊、圈、底、圓角搬到 widgets/r40-widgets.css 跟主機膠囊共用一條(.gs,.send>.hb),這裡拿掉,兩顆以後不會走樣
+css = once(css, '.gs{position:absolute;right:18px;top:0;transform:translateY(-50%);display:flex;align-items:center;height:32px;padding:0 5px 0 2px;background:var(--gold-cap);border:2px solid #000;border-radius:999px;box-shadow:0 0 0 2px var(--gold3);color:var(--gold-pale);box-sizing:border-box}', '.gs{position:absolute;right:18px;top:0;transform:translateY(-50%);display:flex;align-items:center;padding:0 5px 0 2px;color:var(--gold-pale)}', 'C49');
 fs.writeFileSync(path.join(out, 'chat.css'), '/* 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(chat-css40.css + meet40.css + mg29/chat.css) */\n' + css.trim() + '\n');
 const tags = JS.map(([n]) => `<script src="${n}"></script>`).join('\n');
 fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>

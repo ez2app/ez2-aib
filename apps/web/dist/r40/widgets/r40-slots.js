@@ -192,7 +192,7 @@
     build() {
       if (HB.root) return HB.root;
       const r = el('div', 'hb'); r.setAttribute('role', 'toolbar'); r.setAttribute('aria-label', '主機');
-      const arw = el('button', 'hbarw'); arw.type = 'button'; arw.dataset.hb = 'arw';
+      const arw = el('button', 'hbarw'); arw.type = 'button'; arw.dataset.hb = 'arw'; arw.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>'; // 跟上緣 .cbarw 同一個箭頭(r45 膠囊)
       const fold = el('div', 'hbz hbfold'), bar = el('span', 'hbbar'), fix = el('div', 'hbz hbfix');
       fold.dataset.hbz = 'fold'; fix.dataset.hbz = 'fix'; bar.setAttribute('aria-hidden', 'true');
       const add = el('button', 'hbadd', '＋'); add.type = 'button'; add.dataset.hb = 'add'; add.title = '加主機 · 樣式'; add.setAttribute('aria-haspopup', 'true'); add.setAttribute('aria-expanded', 'false');
@@ -249,7 +249,7 @@
       for (const [z, L] of [[HB.fold, want.fold], [HB.fix, want.fix]]) L.forEach((c, i) => { if (z.children[i] !== c) z.insertBefore(c, z.children[i] || null); });
       const open = HB.P.open || !!HB.drag;
       HB.root.classList.toggle('closed', !open); HB.root.classList.toggle('v', HB.P.style === 'v');
-      const a = open ? '＞' : '＜'; if (HB.arw.textContent !== a) { HB.arw.textContent = a; HB.arw.title = open ? '收起收合的主機' : '展開收合的主機'; HB.arw.setAttribute('aria-expanded', String(open)); }
+      if (HB.arwO !== open) { HB.arwO = open; HB.arw.title = open ? '收起收合的主機' : '展開收合的主機'; HB.arw.setAttribute('aria-expanded', String(open)); }
       HB.fold.hidden = !want.fold.length && !HB.drag;
       for (const b of HB.ap.querySelectorAll('[data-hbst]')) { const on = b.dataset.hbst === HB.P.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
       const fit = !(HB.fold.scrollWidth > HB.fold.clientWidth + 1); if (HB.fold.dataset && HB.fold.dataset.fit !== String(fit)) HB.fold.dataset.fit = String(fit); // r44:收合段不用捲時不切邊,放大的卡才浮得出來(39ac5)

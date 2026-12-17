@@ -282,7 +282,7 @@ k r40/r40-data.js "if (k === 'host') window.r40host.full();" ""
 # CK141 藍沒配 39ac5 的 --gold3(r40_look_accent_set;9ad07 佈景補色)
 k r40/r40-extra.css "#4da6ff;--gold2:#8ac2ff;--gold3:#3596e7;" "#4da6ff;--gold2:#8ac2ff;"
 # CK142 小工具列的框線寫死金色(r40_look_accent_set)
-k r40/widgets/r40-widgets.css ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);" ".cbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;"
+k r40/widgets/r40-widgets.css ".cbadd,.hb .hbadd{font:inherit;color:inherit;background:none;border:1px dashed var(--gold3,#c9982f);" ".cbadd,.hb .hbadd{font:inherit;color:inherit;background:none;border:1px dashed #c9982f;"
 # CK143 舊頁帳號框的幾位在用不照 seat_running 數(ar_using_seat_running;9ad07 12-15 舊頁客戶還在用)
 k ws.js "    if (SR && typeof SR === 'object' && Object.keys(SR).length) return Object.values(SR).filter((v) => v === a.id || (a.first && v === pv + ':first')).length;" "    if (false) return 0;"
 # CK144 停用確認的在用位數不照 seat_running(ar_using_seat_running)

@@ -14534,7 +14534,7 @@ lateChecks.push((async () => {
       && !/hd\.append\(fixEl|\.cbfix,\.cbx\{position:absolute/.test(wj + wc), 'reason: r40_widget_one_bar');
     ok(wj.includes("const fx = lit.concat(P.fix.filter(shows)), ln = open ? P.line.filter((id) => shows(id) && !lit.includes(id)) : [];") && wj.includes("const shows = (id) => { if (!usable(id)) return false; const d = REG.get(id); return !d.has || !!d.has(); };")
       && wj.includes("}, has: () => (k === 'cpu' ? !!(window.__RES && window.__RES.cpuOn) || (!!gText(k) && gText(k) !== '—') : !!gText(k)), warn:") && wj.includes("const w = gwOf(k); if (w) box.append(w);") && !wj.includes("'讀不到')") && !wj.includes("el('button', 'cbg')"), 'reason: r40_widget_unreadable_shown');
-    ok(wj.includes("if (t.dataset.cbarw) setOpen(!P.open);") && wj.includes("arrow.setAttribute('aria-expanded', String(P.open))") && wc.includes('.cbarw[aria-expanded=false] svg{transform:rotate(180deg)}'), 'reason: r40_widget_arrow');
+    ok(wj.includes("if (t.dataset.cbarw) setOpen(!P.open);") && wj.includes("arrow.setAttribute('aria-expanded', String(P.open))") && wc.includes('.cbarw[aria-expanded=false] svg,.hb .hbarw[aria-expanded=false] svg{transform:rotate(180deg)}'), 'reason: r40_widget_arrow');
     ok(wj.includes("if (drag.moved && e.target.closest && e.target.closest('.gs,.cbpal')) { e.stopPropagation(); e.preventDefault(); }") && wj.includes("for (const [z, box] of [['fix', fixEl], ['line', lineEl]])") && wj.includes("dragOpen = true; paint();"), 'reason: r40_widget_drag_zones');
     ok(wj.includes("'拖到「|」右邊 = 固定,一直看得到;拖到「|」左邊 = 收合,按 ＞ 展開才看得到。") && !wj.includes('拖到最左邊那段'), 'reason: r40_widget_pal_words'); }
   // CPU(18992 709f361cbb,9ad07 12-15):/api/v1/host 有 cpu ⇒ 那一格出現(null 先寫「—」);數字進曲線、top 前 5 名進 10 分鐘面板;第一次有點時請外框送 {res} 讓 chat-gauge13 重畫;沒有 cpu 欄位(舊 aibd)不出現
@@ -15453,6 +15453,23 @@ lateChecks.push((async () => {
     // 奶油 / 自訂底色時,寫死顏色的幾處跟著換;深 / 淺照舊
     ok(/:root\[data-ground\] \.head\.head\{background:linear-gradient\(var\(--hd1\),var\(--hd2\)\)\}/.test(xc) && /:root\[data-ground\] \.avcard\{background:var\(--panel\);color:var\(--cardtx\)\}/.test(xc) && lk.includes("if (P.ground) h.dataset.ground = P.ground; else delete h.dataset.ground;"), 'reason: r45_look_hardcoded_follow');
     const ez = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-ez.js'), 'utf8'); ok(ez.includes("lk.src = 'r40-look.js'") && cd.includes("lk.src = 'r40-look.js';"), 'reason: r45_look_three_frames'); }
+  // r45 主機膠囊(39ac5 12-17,9ad07 VIEW-hostcapsule-9ad07-1217):跟右上 .gs 同一顆 —— 高、邊、圈、底、圓角只寫在一條;主機頭頂高過膠囊頂
+  { const D = path.join(__dirname, '../dist/r40'), wc = fs.readFileSync(path.join(D, 'widgets/r40-widgets.css'), 'utf8'), cc = fs.readFileSync(path.join(D, 'chat.css'), 'utf8'), xc = fs.readFileSync(path.join(D, 'r40-extra.css'), 'utf8');
+    const ONE = '.gs,.send>.hb{height:32px;box-sizing:border-box;border:2px solid #000;border-radius:999px;box-shadow:0 0 0 2px var(--gold3);background:var(--gold-cap)}';
+    const bad = []; for (const css of [wc, cc, xc]) for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) { if (m[0].trim() === ONE) continue; const sel = m[1].split(',').map((x) => x.trim()); if (sel.some((x) => x === '.gs' || x === '.send>.hb') && /(^|;)\s*(height|border|border-radius|box-shadow|background)\s*:/.test(m[2])) bad.push(m[0].trim().slice(0, 90)); }
+    const gen = read('apps/web/tools/r40-chat.mjs');
+    ok(wc.split(ONE).length === 2 && !bad.length && gen.includes("'.gs{position:absolute;right:18px;top:0;transform:translateY(-50%);display:flex;align-items:center;padding:0 5px 0 2px;color:var(--gold-pale)}', 'C49');")
+      && ['.cbarw,.hb .hbarw{', '.cbarw svg,.hb .hbarw svg{', '.cbbar,.hb .hbbar{', '.cbadd,.hb .hbadd{'].every((s) => wc.includes(s)) && !/(^|[}\n])\.hb \.hb(arw|bar|add)\{/.test(wc), 'reason: r45_hostcap_one_rule ' + JSON.stringify(bad));
+    // 主機卡頭頂:膠囊外緣頂 = 0;內緣 = 邊 2;卡(svg 高 40)底 = 內緣底 - 2 ⇒ 頭頂 = 2 + 28 - 2 - 40 = -12(高過膠囊頂、蓋過上框線);卡底 = .hbz 下留白 22 + .hbh 2 + .hbx 2 - (-margin-bottom)
+    const num = (re, s) => { const m = s.match(re); return m ? Number(m[1]) : NaN; };
+    const top = num(/\.send>\.hb\{position:absolute;top:(-?\d+)px;/, wc), mb = num(/\.send>\.hb>\.hbz\{align-self:flex-end;align-items:flex-end;margin-bottom:(-?\d+)px\}/, wc), padZ = num(/\.hb \.hbz\{[^}]*padding:(\d+)px \d+px;margin:-\1px/, wc);
+    const hc = fs.readFileSync(path.join(D, 'widgets/aib-host/aib-host.css'), 'utf8'), padX = num(/\.hbx\{[^}]*padding:(\d+)px/, hc), padH = num(/\.hb \.hbh\{[^}]*padding:(\d+)px \d+px/, wc), svgH = num(/svg\.rkv\{width:24px;height:(\d+)px/, hc);
+    const lift = padZ + padH + padX + mb, head = 2 + 28 - lift - svgH;
+    ok(top + 16 === -1 && lift === 2 && svgH === 40 && head < 0 && head === -12, 'reason: r45_hostcap_head_above ' + JSON.stringify({ top, mb, padZ, padX, padH, svgH, lift, head }));
+    // 箭頭跟上緣同一個(svg + aria-expanded 轉向);面板 / 加主機的小窗往上讓開露出來的頭
+    const sj = fs.readFileSync(path.join(D, 'widgets/r40-slots.js'), 'utf8');
+    ok(sj.includes(`arw.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';`) && sj.includes("if (HB.arwO !== open) { HB.arwO = open;") && !sj.includes("open ? '＞' : '＜'")
+      && wc.includes('.hb .hbaddpop{position:absolute;right:2px;bottom:calc(100% + 18px);') && wc.includes('.send>.hbpop{position:absolute;bottom:calc(100% + 38px);'), 'reason: r45_hostcap_arrow_pops'); }
   // r44(Andy 12-17 20:0x「很多底色沒做好」):三種重點色 × 深淺兩主題,膠囊底 / 滑過 / 選中 / 名牌上的字對比都 ≥ 4.5:1;淺色下 cap / hov / deep / line 都有自己的值(不再沿用深色)
   { const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
     const vars = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };

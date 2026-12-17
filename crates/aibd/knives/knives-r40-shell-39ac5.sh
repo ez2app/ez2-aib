@@ -963,6 +963,16 @@ k r40-look.js ': `<span data-no-t>${esc(b[1])}</span>`);' ': `<span data-no-t>${
 k r40-look.js $'+ (bi ? `<p class="dim">' $'+ (false ? `<p class="dim">'
 # RS480 奶油 / 自訂底色時,外框頂列照舊寫死深 / 白(r45_look_hardcoded_follow)
 k r40-extra.css ":root[data-ground] .head.head{background:linear-gradient(var(--hd1),var(--hd2))}" ""
+# RS489 主機膠囊自己又寫一份高(兩顆走樣;r45_hostcap_one_rule)
+k widgets/r40-widgets.css ".send>.hb{position:absolute;top:-17px;" ".send>.hb{position:absolute;height:48px;top:-17px;"
+# RS490 主機卡沒站到膠囊底,頭頂不露(r45_hostcap_head_above)
+k widgets/r40-widgets.css ".send>.hb>.hbz{align-self:flex-end;align-items:flex-end;margin-bottom:-24px}" ".send>.hb>.hbz{align-self:flex-end;align-items:flex-end;margin-bottom:-12px}"
+# RS491 產生器沒把 .gs 的邊、圈、底拿掉(r45_hostcap_one_rule)
+k ../../tools/r40-chat.mjs "color:var(--gold-pale)}', 'C49');" "color:var(--gold-pale);height:32px}', 'C49');"
+# RS492 主機的箭頭又自己一套(r45_hostcap_one_rule)
+k widgets/r40-widgets.css ".cbarw,.hb .hbarw{flex:none;" ".cbarw{flex:none;"
+# RS493 加主機的小窗蓋到露出來的頭(r45_hostcap_arrow_pops)
+k widgets/r40-widgets.css ".hb .hbaddpop{position:absolute;right:2px;bottom:calc(100% + 18px);" ".hb .hbaddpop{position:absolute;right:2px;bottom:calc(100% + 8px);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
