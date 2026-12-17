@@ -65,7 +65,7 @@
   /* ---------- 一格 ---------- */
   const svg = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
   function rack(v, k) {
-    const s = svg('svg', v ? { class: 'rkv', viewBox: '0 0 30 50', 'aria-hidden': 'true' } : { class: 'rk', viewBox: '0 0 120 32', 'aria-hidden': 'true' });
+    const s = svg('svg', v ? { class: 'rkv', viewBox: '0 0 30 50', 'aria-hidden': 'true' } : { class: 'rk', viewBox: '0 0 84 60', 'aria-hidden': 'true' });
     const R = {};
     if (v) {
       s.append(svg('rect', { class: 'case', x: 1, y: 1, width: 28, height: 48, rx: 4 }));
@@ -78,17 +78,17 @@
       s.append(svg('rect', { class: 'diskbg', x: 24.6, y: 9.5, width: 2.2, height: 36, rx: 1.1 })); R.db = svg('rect', { class: 'diskbar', x: 24.6, y: 45.5, width: 2.2, height: 0, rx: 1.1 }); s.append(R.db);
       R.pt = (x, i) => `${5 + i * 1.25},${27 - x / 100 * 8}`; R.disk = (p) => { R.db.setAttribute('y', (9.5 + 36 * (1 - p)).toFixed(2)); R.db.setAttribute('height', (36 * p).toFixed(2)); };
     } else {
-      s.append(svg('rect', { class: 'case', x: 1, y: 1, width: 118, height: 30, rx: 5 }), svg('rect', { class: 'u', x: 5, y: 5, width: 17, height: 18, rx: 1.5 }));
-      for (const y of [6.5, 11.8, 17.1]) s.append(svg('rect', { class: 'bay', x: 6.5, y, width: 14, height: 4.2, rx: 0.7 }));
-      s.append(svg('rect', { class: 'u', x: 24, y: 5, width: 40, height: 18, rx: 1.5 }));
+      // r45 平板(9ad07 SPEC-hostbar-look 22:32;Andy「橫式做成平板、更高一點」):84 × 60 畫成 56 × 40。外框、螢幕、左上燈、右上風扇、中間 CPU 折線(底下淡色填滿)、底部空間條。
+      //   坐墊蓋住卡底約 1/4、標誌蓋住底部正中 20px:空間條放在 y 40(畫面上離卡底約 12–14px,坐著時坐墊只蓋到約 7px),兩邊都露得出來
+      s.append(svg('rect', { class: 'case', x: 0.8, y: 0.8, width: 82.4, height: 58.4, rx: 8 }), svg('rect', { class: 'scr', x: 7, y: 5.5, width: 70, height: 49, rx: 3.5 }));
+      R.ar = svg('polygon', { class: 'cpuar', points: '' }); s.append(R.ar);
       R.ln = svg('polyline', { class: 'cpuln', points: '' }); s.append(R.ln);
-      const t = svg('text', { x: 67, y: 11, class: 'hplate' }); t.textContent = short(k); s.append(t);
-      R.lp = svg('circle', { class: 'led p', cx: 69, cy: 17.5, r: 2 }); s.append(R.lp, svg('circle', { class: 'led', cx: 75, cy: 17.5, r: 1.6 }));
-      s.append(svg('path', { class: 'vent', d: 'M84 7v15M87 7v15M90 7v15M93 7v15' }));
-      s.append(svg('circle', { class: 'fanr', cx: 107, cy: 14.5, r: 7 }));
-      R.sc = 104 / 120; R.dy = (28 - 32 * R.sc) / 2; R.fanAt = [107, 14.5, 7, 'M0 0l0-6M0 0l5.2 3M0 0l-5.2 3']; R.ledAt = [75, 17.5, 1.6];
-      s.append(svg('rect', { class: 'diskbg', x: 5, y: 25.5, width: 110, height: 2.4, rx: 1.2 })); R.db = svg('rect', { class: 'diskbar', x: 5, y: 25.5, width: 0, height: 2.4, rx: 1.2 }); s.append(R.db);
-      R.pt = (x, i) => `${26 + i * 2.6},${19 - x / 100 * 12}`; R.disk = (p) => R.db.setAttribute('width', (110 * p).toFixed(2));
+      R.lp = svg('circle', { class: 'led p', cx: 13, cy: 12.6, r: 2.2 }); s.append(R.lp, svg('circle', { class: 'led', cx: 19.5, cy: 12.6, r: 1.6 }));
+      const t = svg('text', { x: 26, y: 14.4, class: 'hplate' }); t.textContent = short(k); s.append(t);
+      s.append(svg('circle', { class: 'fanr', cx: 68, cy: 14.5, r: 5 }));
+      R.sc = 56 / 84; R.dy = 0; R.fanAt = [68, 14.5, 5, 'M0 0l0-3.8M0 0l3.3 1.9M0 0l-3.3 1.9']; R.ledAt = [19.5, 12.6, 1.6];
+      s.append(svg('rect', { class: 'diskbg', x: 12, y: 40, width: 60, height: 3, rx: 1.5 })); R.db = svg('rect', { class: 'diskbar', x: 12, y: 40, width: 0, height: 3, rx: 1.5 }); s.append(R.db);
+      R.pt = (x, i) => `${12 + i * 4.3},${36 - x / 100 * 16}`; R.disk = (p) => R.db.setAttribute('width', (60 * p).toFixed(2));
     }
     // 會一直動的兩樣(風扇葉、活動燈)放在 SVG 上面的兩個小 span,只改 transform / opacity,交給合成器(SVG 屬性每格改會讓整格重新排版)
     const at = (x, y, r) => `left:${(2 + (x - r) * R.sc).toFixed(2)}px;top:${(2 + R.dy + (y - r) * R.sc).toFixed(2)}px;width:${(2 * r * R.sc).toFixed(2)}px;height:${(2 * r * R.sc).toFixed(2)}px`;
@@ -111,8 +111,7 @@
     const au = document.createElement('span'), ar = document.createElement('span'), ai = document.createElement('i'), ri = document.createElement('i');
     au.className = 'hau'; ar.className = 'har'; au.append(ai); ar.append(ri);
     const [s, R] = rack(v, k); box.append(au, ar, s, R.fan, R.la); el.append(box);
-    // 系統小圖示(卡底正中,草圖 VIEW-hostbar-hover-9ad07-1217)
-    const osb = document.createElement('span'); osb.className = 'hos'; osb.hidden = true; osb.innerHTML = '<svg viewBox="0 0 22 22" aria-hidden="true"><path d=""/></svg>'; box.append(osb);
+    // r45:系統標誌由外框畫在坐墊前面(照這一格的 data-os);這裡只標系統、寫進 aria
     el.setAttribute('aria-label', k);
     // 動畫狀態(樣稿 frame()):角度、速度、負載都慢慢追(負載 0.35 / 秒、速度 0.4 / 秒 ⇒ 約 6–8 秒跟上)
     const A = { ang: Math.random() * 360, ld: 0, v: 0, fan: 0, led: 0, st: '', c1: '', c2: '', pts: '', dp: -1, a: '', os: null };
@@ -120,10 +119,10 @@
       const h = find(k), st = stOf(h);
       if (A.st !== st) { A.st = st; el.dataset.s = st; el.classList.toggle('off', !!DIM[st]); el.classList.toggle('lowd', st === 'lowd'); }
       const L = HIST.get(k) || [], pts = L.map(R.pt).join(' ');
-      if (pts !== A.pts) { A.pts = pts; R.ln.setAttribute('points', pts); }
+      if (pts !== A.pts) { A.pts = pts; R.ln.setAttribute('points', pts); if (R.ar) R.ar.setAttribute('points', L.length ? `12,36 ${pts} ${12 + (L.length - 1) * 4.3},36` : ''); }
       const fr = h && h.disk && num(h.disk.free_gb) != null && num(h.disk.total_gb) ? Math.min(1, h.disk.free_gb / h.disk.total_gb) : 0;
       if (Math.abs(fr - A.dp) > 0.002) { A.dp = fr; R.disk(fr); }
-      const o = osOf(h); if (A.os !== o) { A.os = o; osb.hidden = !o; el.dataset.os = o || ''; if (o) { osb.querySelector('path').setAttribute('d', OS[o][1]); osb.title = OS[o][0]; } }
+      const o = osOf(h); if (A.os !== o) { A.os = o; el.dataset.os = o || ''; }
       const lab = k + (o ? ' · ' + OS[o][0] : '') + ' · ' + ST_TXT[st]; if (A.a !== lab) { A.a = lab; el.setAttribute('aria-label', lab); }
     }
     const off1 = ctx.subscribe(STREAM, (d) => { feed(d); draw(); });

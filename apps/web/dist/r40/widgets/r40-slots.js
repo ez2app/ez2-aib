@@ -178,8 +178,15 @@
   const hbNone = () => hbSay(HB.pv ? HB_PV : HB_NONE);
   // 只問一次;讀不到 / 舊 aibd 沒有這個欄位 = 不是預覽
   const pvLoad = () => { if (HB.pvQ) return; HB.pvQ = get('/api/v1/version').then((v) => { const pv = !!(v && v.preview === true); if (pv !== HB.pv) { HB.pv = pv; HB.paint(); } }, () => {}); };
+  // r45 沙發(39ac5 12-17,9ad07 SPEC-hostbar-look 1758a101、VIEW-hostsofa5;Andy「沙發很好」):樣子的設定 = 一個物件,畫面全靠 CSS 變數。
+  //   之後「＋」面板存進 page_prefs hostbar.look(驗證在 aibd);這一顆只用預設,不讀不存
+  const HB_LOOK = { size: 100, zoom: 160, gap: 12, pos: 'r', lean: 'l', deg: 4, sofa: true, thick: 2, color: '' };
+  const hbOkc = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  // 變數:--hb-k 大小倍率、--hb-zoom 滑過倍率、--hb-gap 卡與卡的間距(px)、--hb-tilt 後仰角(橫式 0.7 倍)、--hb-thick 坐墊厚度、--sofa-tint 沙發顏色(過 #rrggbb 才放)
+  const hbLookVars = (L, style) => { const tilt = (L.lean === 'l' ? -1 : L.lean === 'r' ? 1 : 0) * L.deg * (style === 'h' ? 0.7 : 1); return { '--hb-k': String(L.size / 100), '--hb-zoom': String(L.zoom / 100), '--hb-gap': L.gap + 'px', '--hb-tilt': Math.round(tilt * 100) / 100 + 'deg', '--hb-thick': String(L.thick), '--sofa-tint': hbOkc(L.color) ? L.color.toLowerCase() : '' }; };
   const HB = {
     P: hbOld() || { v: 1, open: false, fix: null, order: [], style: 'v' },
+    look: Object.assign({}, HB_LOOK), lookOn: '',
     save() { const P = HB.P; if (PF.srv) return pfSave({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style }); try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了就只這一頁 */ } },
     plug: null, keys: [], cells: new Map(), root: null, pop: null, tip: null, sel: null, panelOff: null, hov: null,
     pv: false, pvQ: null,
@@ -232,6 +239,8 @@
       let off = null; const t0 = performance.now();
       try { off = d.mount(e, ctx); } catch (x) { off = null; }
       if (typeof off !== 'function' || performance.now() - t0 > 50) { ctx._kill(); if (typeof off === 'function') try { off(); } catch (x) { /* 已經壞了 */ } return null; } // 規格 §2.2:丟例外 / 超過 50 ms ⇒ 這一格不出現
+      // 沙發:坐墊、系統標誌是外框畫的,疊在外掛那張卡前面(標誌照外掛標在這一格的 data-os;讀不到系統就不畫)。點不到、讀屏不念
+      const cu = el('span', 'hbcu'), os = el('span', 'hbos'); cu.setAttribute('aria-hidden', 'true'); os.setAttribute('aria-hidden', 'true'); e.append(cu, os);
       HB.cells.set(k, { el: e, off, ctx }); return e;
     },
     drop(k) { const c = HB.cells.get(k); if (!c) return; try { c.off(); } catch (x) { /* 照收 */ } c.ctx._kill(); c.el.remove(); HB.cells.delete(k); if (HB.sel === k) HB.panel(null); },
@@ -249,6 +258,7 @@
       for (const [z, L] of [[HB.fold, want.fold], [HB.fix, want.fix]]) L.forEach((c, i) => { if (z.children[i] !== c) z.insertBefore(c, z.children[i] || null); });
       const open = HB.P.open || !!HB.drag;
       HB.root.classList.toggle('closed', !open); HB.root.classList.toggle('v', HB.P.style === 'v');
+      { const V = hbLookVars(HB.look, HB.P.style), sig = JSON.stringify(V) + HB.look.sofa; if (HB.lookOn !== sig && HB.root.style && HB.root.style.setProperty) { HB.lookOn = sig; for (const [k, v] of Object.entries(V)) { if (v) HB.root.style.setProperty(k, v); else HB.root.style.removeProperty(k); } HB.root.classList.toggle('sofa', !!HB.look.sofa); HB.root.classList.toggle('tint', !!V['--sofa-tint']); } } // 值變了才改
       if (HB.arwO !== open) { HB.arwO = open; HB.arw.title = open ? '收起收合的主機' : '展開收合的主機'; HB.arw.setAttribute('aria-expanded', String(open)); }
       HB.fold.hidden = !want.fold.length && !HB.drag;
       for (const b of HB.ap.querySelectorAll('[data-hbst]')) { const on = b.dataset.hbst === HB.P.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
@@ -278,8 +288,8 @@
       const h = d.tip(k); if (!h) { t.hidden = true; return; }
       if (t.innerHTML !== h) t.innerHTML = h;
       const hr = HB.host().getBoundingClientRect(), r = c.el.getBoundingClientRect();
-      // r44(9ad07 補充、草圖):滑過的那顆會放大 1.6 倍、往上浮 10px(r40-widgets.css;以卡底為軸)⇒ 提示框貼在放大後那顆的正上方;減少動態時不放大,照原位
-      const top = reduced() ? r.top : r.bottom - 10 - 1.6 * (c.el.offsetHeight || r.height);
+      // r44(9ad07 補充、草圖):滑過的那顆會放大 1.6 倍(r45:倍率照 HB.look.zoom)、往上浮 10px(r40-widgets.css;以卡底為軸)⇒ 提示框貼在放大後那顆的正上方;減少動態時不放大,照原位
+      const top = reduced() ? r.top : r.bottom - 10 - HB.look.zoom / 100 * (c.el.offsetHeight || r.height);
       t.style.left = (r.left + r.width / 2 - hr.left) + 'px'; t.style.top = (top - hr.top - 8) + 'px'; t.hidden = false;
     },
     panel(k) {
@@ -323,7 +333,7 @@
   //   或下一筆資料才放回(測試機實走：送一句話 ⇒ .hb 被拿掉 250 ms)⇒ 看 DOM,被拿掉的同一輪(畫面更新前)就放回新的輸入框旁;不是計時器
   if (typeof MutationObserver === 'function') new MutationObserver(() => { if (HB.root && !HB.root.hidden && !HB.root.isConnected) HB.place(); }).observe(document.documentElement, { childList: true, subtree: true });
   hbLoad(); // aibd 存著的主機列版面(舊 aibd ⇒ 照舊用這台瀏覽器的)
-  window.__r40Slots = { reg, pluginChanged, _hb: HB, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _hbLoad: hbLoad };
+  window.__r40Slots = { reg, pluginChanged, _hb: HB, _hbLookVars: hbLookVars, _HB_LOOK: HB_LOOK, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _hbLoad: hbLoad };
   // 第一方的主機外掛跟頁面一起出貨
   const s = document.createElement('script'); s.src = 'widgets/aib-host/aib-host.js'; document.head.append(s);
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'widgets/aib-host/aib-host.css'; document.head.append(l);

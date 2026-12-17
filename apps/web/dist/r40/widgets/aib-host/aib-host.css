@@ -11,8 +11,10 @@
 .hbx .har i{background:conic-gradient(transparent 0deg,var(--au1,transparent) 60deg,transparent 120deg,var(--au2,transparent) 200deg,transparent 260deg,var(--au1,transparent) 320deg,transparent 360deg)}
 .hbx.still .hau,.hbx.still .har{opacity:.3}
 .hbh.off .hbx .hau,.hbh.off .hbx .har{opacity:.25}
-svg.rk{width:104px;height:28px;overflow:visible}
-svg.rkv{width:24px;height:40px;overflow:visible}
+/* r45(39ac5,9ad07 SPEC-hostbar-look 22:32 Andy「橫式做成平板、更高一點」):橫式改平板 56 × 40,跟直立一樣高;大小跟著主機列的 --hb-k */
+svg.rk{width:calc(56px * var(--hb-k,1));height:calc(40px * var(--hb-k,1));overflow:visible}
+svg.rkv{width:calc(24px * var(--hb-k,1));height:calc(40px * var(--hb-k,1));overflow:visible}
+.rk .scr{fill:#0d0f13;stroke:color-mix(in srgb,var(--gold3) 25%,transparent);stroke-width:.6}.rk .cpuar{fill:var(--gold);opacity:.16;stroke:none}
 .rk .case,.rkv .case{fill:var(--gold-cap,#211d14);stroke:color-mix(in srgb,var(--gold3) 35%,transparent);stroke-width:1}
 .rk .u,.rkv .u{fill:var(--gold-cap,#151209);stroke:var(--gold-line,#3a3220);stroke-width:.6}
 .rk .bay,.rkv .bay{fill:var(--gold-hov,#2a2418)}
@@ -58,7 +60,7 @@ svg.rkv{width:24px;height:40px;overflow:visible}
 .hbpop .note.bad{color:#ff6b5b}
 .hbpop .note[hidden]{display:none}
 .hbpop .tag{font-size:10px;border:1px dashed var(--dim);color:var(--dim);border-radius:6px;padding:0 5px}
-/* r44(39ac5;Andy 12-17 19:5x,草圖 VIEW-hostbar-hover-9ad07-1217):系統小圖示在卡底正中,騎在卡的下框線上 */
-.hbx .hos{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);width:11px;height:11px;border-radius:50%;background:var(--panel,#15171c);display:grid;place-items:center;pointer-events:none;box-shadow:0 0 0 1px color-mix(in srgb,var(--gold3) 45%,transparent)}
-.hbx .hos[hidden]{display:none}
-.hbx .hos svg{width:8px;height:8px;fill:var(--gold-pale,#f0d68c)}
+/* r45:系統標誌搬到外框的坐墊前面(r40-widgets.css .hbos,照這一格的 data-os 畫);卡上不再畫小圖示 */
+/* 連不上 / 等待 / 不支援:整台變灰(不用半透明,免得透出後面的沙發);連不上再掛紅色驚嘆號。坐直由外框管 */
+.hbh.off .hbx>svg,.hbh.off .hbx .hfan,.hbh.off .hbx .hled{filter:grayscale(1) brightness(.78)}
+.hbh[data-s=off] .hbx::after{content:"!";position:absolute;right:-4px;top:-4px;width:12px;height:12px;border-radius:50%;background:#d33;color:#fff;font:700 9px/12px -apple-system,"Segoe UI",sans-serif;text-align:center;box-shadow:0 0 0 1.5px var(--panel,#15171c);pointer-events:none;z-index:3}
