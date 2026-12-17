@@ -1201,10 +1201,16 @@ k r40-model.js "r.live === true && r.at === 'next_turn'" "r.live === true && r.a
 k r40-model.js 'return L.some((x) => x && (x.value === m || x.resolvedModel === m)); }' 'return true; }'
 # RS608 等清單的時候又選了別的版本，舊的那次蓋掉新的(r45_p3_live_from_seat_list)
 k r40-model.js 'if (ask0 !== a0) return; a0.live = ok;' 'a0.live = ok;'
-# RS609 讀不到這一席的清單也當成能當場換(r45_p3_live_from_seat_list)
+# RS609 讀不到這一席的清單也當成能當場換(r45_p3_skills_fetch_throws)
 k r40-model.js 'resolvedModel === m)); } catch (e) { return false; }' 'resolvedModel === m)); } catch (e) { return true; }'
 # RS610 沒見過的回應形狀(restart 不是 true)也猜成重新啟動過(afb95 L3;r45_p3_unknown_shape_plain)
 k r40-model.js 'const doneText = (r, m) => (r && r.restart === true ?' 'const doneText = (r, m) => (r && r.restart ?'
+# RS611 seat_skills 等太久時當成能當場換(9ad07;r45_p3_skills_never_answers)
+k r40-model.js 'setTimeout(() => ok(null), LIVE_WAIT_MS)' 'setTimeout(() => ok({ models: [{ value: m }] }), LIVE_WAIT_MS)'
+# RS612 seat_skills 回 403(換版延續來的配對)時改走 r40owner:會送重新配對、開指紋窗(afb95 M1;r45_p3_skills_pair_carried_quiet)
+k r40-model.js 'return r && r.status === 200 ? r.json().catch(() => null) : null;' 'return r && r.status === 200 ? r.json().catch(() => null) : r && r.status === 403 ? window.r40owner.act(body.type, body) : null;'
+# RS613 seat_skills 回 202(要本人驗證)時改走 r40owner:會開指紋窗(afb95 M1;r45_p3_skills_ticket_quiet)
+k r40-model.js 'return r && r.status === 200 ? r.json().catch(() => null) : null;' 'return r && r.status === 200 ? r.json().catch(() => null) : r && r.status === 202 ? window.r40owner.act(body.type, body) : null;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
