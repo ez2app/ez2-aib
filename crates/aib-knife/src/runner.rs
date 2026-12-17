@@ -654,6 +654,20 @@ pub fn decide_node_page(
     }
 }
 
+/// The resume switches ([`crate::resume::ResumeConfig::from_env`]); a knife's command gets each
+/// as empty, which reads as unset.
+pub const RESUME_SWITCHES: [&str; 9] = [
+    "AIB_KNIFE_TREE_CACHE",
+    "AIB_KNIFE_BASELINE_ONCE",
+    "AIB_KNIFE_FAIL_FIRST",
+    "AIB_KNIFE_LEDGER_FILE",
+    "AIB_KNIFE_PROGRESS_FILE",
+    "AIB_KNIFE_RUN_ID",
+    "AIB_KNIFE_SHARD_TOTAL",
+    "AIB_KNIFE_CACHE_TTL_DAYS",
+    "AIB_KNIFE_BASELINE_CACHE_FILE",
+];
+
 fn run_cmd_in(
     root: &Path,
     cmd: &[String],
@@ -664,7 +678,12 @@ fn run_cmd_in(
 ) -> std::io::Result<Run> {
     let prog = OsString::from(&cmd[0]);
     let args: Vec<OsString> = cmd[1..].iter().map(OsString::from).collect();
-    let mut env = Vec::new();
+    // the run's own resume switches stop here: a knife's command (aib-knife's own tests among
+    // them) reads them as unset, so it never writes its rows into the run's ledger (#25, 12-17)
+    let mut env: Vec<(OsString, OsString)> = RESUME_SWITCHES
+        .iter()
+        .map(|k| (OsString::from(k), OsString::new()))
+        .collect();
     if let Some(t) = target_dir {
         env.push((OsString::from("CARGO_TARGET_DIR"), t.as_os_str().to_owned()));
     }
@@ -1787,6 +1806,36 @@ pub fn report_files(runs: &[FileRun]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+
+    /// #25: every switch resume reads is one a knife's command does not see.
+    #[test]
+    fn every_resume_switch_is_kept_from_a_knifes_command() {
+        let src = include_str!("resume.rs");
+        let mut read: Vec<&str> = src
+            .split('"')
+            .filter(|w| w.starts_with("AIB_KNIFE_") && !w.contains(' '))
+            .collect();
+        read.sort_unstable();
+        read.dedup();
+        assert!(read.len() >= 9, "reason: switches_not_found {read:?}");
+        for k in &read {
+            assert!(RESUME_SWITCHES.contains(k), "reason: switch_passed_on {k}");
+        }
+    }
+
+    /// #25: the command really sees them empty (the ledger a parent run writes is not its own).
+    #[cfg(unix)]
+    #[test]
+    fn a_knifes_command_sees_the_resume_switches_empty() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let cmd: Vec<String> = ["sh", "-c", "printf '[%s]' \"${AIB_KNIFE_LEDGER_FILE-unset}\""]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let r = run_plain(d.path(), &cmd, 30).expect("run");
+        let out = r.output.expect("output");
+        assert_eq!(out.trim(), "[]", "reason: ledger_switch_seen");
+    }
     use super::*;
 
     /// The lock goes with the run, also while a second handle of it is open: what a child started by
