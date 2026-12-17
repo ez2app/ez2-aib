@@ -8889,6 +8889,51 @@ const shortcutChecks = (async () => {
       for (const lg of ['en', 'ja', 'ko']) { const w2 = mkWin('/r40/shell.html', R); w2.document.documentElement.lang = lg; mode = {}; await settled(w2.fetch('/api/v1/seats', H)); mode = { '/api/v1/seats': 401, probe: 401 }; await settled(w2.fetch('/api/v1/seats', H)); const b2 = w2.document.body.kids.find((x) => x.className === 'aiblost'); ok(b2 && b2.kids[0].kids[2].textContent === { en: 'Pair again', ja: 'もう一度ペアリング', ko: '다시 페어링' }[lg] && !/[\u4e00-\u9fff]/.test(lg === 'en' ? b2.kids[0].kids[0].textContent + b2.kids[0].kids[1].textContent : ''), 'reason: relogin_four_languages ' + lg); }
       ok(!/終端機|terminal/i.test(ap.slice(ap.indexOf('const RL = {'), ap.indexOf('const rl = '))), 'reason: relogin_no_terminal_word');
     })());
+    // 配對有帶過去的換版(aeb5c VERIFY-r44swap;9ad07 12-18):r40 外框看經過的 /api/v1/version,版本變了 ⇒ 等送完、草稿收好、重新載入;
+    // 只是重開(版本沒變)不換;首頁不自動換(它有自己的「重新載入」);斷線接回時最外框自己讀一次版本;配對沒帶 ⇒ 出「要重新配對一次」不換
+    lateChecks.push((async () => {
+      const mkDoc = () => { const body = { kids: [], appendChild(x) { this.kids.push(x); return x; } }; const mk = (tag) => ({ tag, style: {}, attrs: {}, kids: [], hidden: false, textContent: '', on: {}, setAttribute(k, v) { this.attrs[k] = v; }, append(...a) { this.kids.push(...a); }, appendChild(x) { this.kids.push(x); return x; }, addEventListener(t, f) { this.on[t] = f; }, focus() {} }); return { body, documentElement: { lang: 'zh-TW' }, createElement: mk }; };
+      const mkWin = (path, routes, extra) => {
+        const calls = [], store = new Map(), reloads = [];
+        const win = Object.assign({ crypto: require('crypto').webcrypto, document: mkDoc(), calls, reloads, frames: [], URL, setTimeout,
+          location: { href: 'http://aib.test' + path, origin: 'http://aib.test', pathname: path, hash: '', replace: (u) => reloads.push('replace:' + u), reload: () => reloads.push('reload') },
+          sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+          fetch: (u, i) => { calls.push(String(u)); const f = routes(String(u), i); if (f instanceof Error) return Promise.reject(f); const [st, j] = Array.isArray(f) ? f : [f, {}]; const r = { status: st, ok: st >= 200 && st < 300, json: () => Promise.resolve(j) }; r.clone = () => ({ json: () => Promise.resolve(j) }); return Promise.resolve(r); } }, extra || {});
+        win.window = win; if (!win.top) win.top = win; win.store = store; vm.createContext(win); vm.runInContext(read('apps/web/dist/aib-page.js'), win); return win;
+      };
+      const H = { headers: { Authorization: 'Bearer tok' } };
+      const tick = () => new Promise((r) => setImmediate(r));
+      const settle = async () => { for (let k = 0; k < 6; k++) await tick(); };
+      let ver = { version: '0.45.0', local_label: 'r45a', preview_version: null, instance_id: 'i1', started_at: 1 }, mode = {};
+      const R = (u) => { const p = new URL(u, 'http://aib.test').pathname; if (mode[p] !== undefined) return mode[p]; if (p === '/api/v1/pair/status') return mode.probe || 200; return p === '/api/v1/version' ? [200, ver] : 200; };
+      const w1 = mkWin('/r40/shell.html', R); const bar = () => w1.document.body.kids.find((x) => x.className === 'aibdown');
+      w1.fetch('/api/v1/version', H); await settle();
+      ver = Object.assign({}, ver, { instance_id: 'i2', started_at: 2 }); w1.fetch('/api/v1/version', H); await settle();
+      ok(w1.reloads.length === 0 && !bar(), 'reason: swap_restart_same_version_stays');
+      let sending = true; w1.AIB_PAGE.busy('ws.sending', () => sending); w1.AIB_PAGE.keep('ws.drafts', () => ({ seat_a: '寫到一半' }));
+      ver = Object.assign({}, ver, { local_label: 'r45b' }); w1.fetch('/api/v1/version', H); await settle();
+      const waited = w1.reloads.length === 0 && bar() && bar().textContent === 'AIB 換好新版了,正在換到新畫面…' && !bar().hidden;
+      sending = false; await new Promise((r) => setTimeout(r, 650));
+      const kp = w1.AIB_PAGE.kept('ws.drafts');
+      ok(waited && w1.reloads.join() === 'reload' && kp && kp.seat_a === '寫到一半', 'reason: swap_waits_send_keeps_draft ' + JSON.stringify([waited, w1.reloads, kp]));
+      // 首頁不自動換
+      ver = { version: '0.45.0', local_label: 'r45a' }; const h = mkWin('/', R); h.fetch('/api/v1/version', H); await settle(); ver = { version: '0.45.1', local_label: 'r45a' }; h.fetch('/api/v1/version', H); await settle();
+      ok(h.reloads.length === 0, 'reason: swap_home_page_not_auto');
+      // 斷線接回:最外框自己讀一次版本(子框的回應也算接回);換了版就換畫面
+      ver = { version: '0.45.0', local_label: 'r45a' }; mode = {}; const top = mkWin('/r40/shell.html', R), kid = mkWin('/r40/chat.html', R, { top }); top.frames = [kid];
+      top.fetch('/api/v1/version', H); await settle(); kid.fetch('/api/v1/seats', H); await settle();
+      mode = { '/api/v1/seats': new TypeError('Failed to fetch') }; kid.fetch('/api/v1/seats', H).catch(() => null); await settle();
+      ver = { version: '0.45.1', local_label: 'r45a' }; mode = {}; const n0 = top.calls.length; kid.fetch('/api/v1/seats', H); await new Promise((r) => setTimeout(r, 50)); await settle();
+      ok(top.calls.slice(n0).includes('/api/v1/version') && top.reloads.join() === 'reload', 'reason: swap_recheck_after_reconnect ' + JSON.stringify([top.calls.slice(n0), top.reloads]));
+      // 配對沒帶過去:接回後是 401 ⇒ 要重新配對,不換畫面
+      ver = { version: '0.45.0', local_label: 'r45a' }; mode = {}; const t2 = mkWin('/r40/shell.html', R); t2.fetch('/api/v1/version', H); await settle(); t2.fetch('/api/v1/seats', H); await settle();
+      mode = { '/api/v1/seats': new TypeError('Failed to fetch') }; t2.fetch('/api/v1/seats', H).catch(() => null); await settle();
+      mode = { '/api/v1/seats': 401, '/api/v1/version': 401, probe: 401 }; t2.fetch('/api/v1/seats', H); await new Promise((r) => setTimeout(r, 50)); await settle();
+      ok(t2.reloads.length === 0 && t2.document.body.kids.some((x) => x.className === 'aiblost') && t2.AIB_PAGE._auth.A.lost, 'reason: swap_not_carried_asks_pairing ' + JSON.stringify(t2.reloads));
+      const ap = read('apps/web/dist/aib-page.js');
+      ok(['AIB has been updated. Switching to the new screen…', 'AIB が新しい版になりました。新しい画面に切り替えています…', 'AIB가 새 버전으로 바뀌었습니다. 새 화면으로 바꾸는 중…'].every((x) => ap.includes("swap: '" + x + "'")), 'reason: swap_four_languages');
+    })());
+    ok(ws.includes("    if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending);"), 'reason: swap_ws_busy_registered');
     // 對話框(ws.js)把每一格的草稿交給 aib-page.js,配好回來放回原格(已有字的格不蓋)
     { const i = ws.indexOf("  if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {"), j = ws.indexOf('\n  }\n', i) + 4;
       const reg = {}; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };

@@ -102,13 +102,16 @@
   // 開頁第一次就 401(還沒讀成功過)照原樣交回:r40 外框 toPair() 直接去配對畫面。/api/v1/pair/ 底下的不看(配對畫面自己處理過期 / 取消)。
   // 「重新配對」:先收各框交來的草稿(keep 登記的)放進這個分頁的 sessionStorage(30 分鐘內、讀一次就刪),拿掉憑證，整頁去配對畫面;
   // 配好回來各框用 kept() 拿回去。草稿只放這個分頁自己的 sessionStorage,不送出去。
-  const AUTH = { ok: false, lost: false, down: false, keep: new Map(), box: null, bar: null, probe: null };
+  // 配對有帶過去的換版(aeb5c VERIFY-r44swap;9ad07 12-18):r40 外框沒有自己的新版檢查 ⇒ 經過這裡的 /api/v1/version 回覆都看一眼
+  // (外框開頁那次、對話框 ws.js verCheck、斷線接回時最外框自己讀一次);version / local_label / preview_version 跟開頁時不同 = 換了版,
+  // r40 的頁就自動換到新畫面:先等各框登記的「正在送出」(busy)都送完,草稿照上面收好,再重新載入。只是 aibd 重開(版本沒變)不換。
+  const AUTH = { ok: false, lost: false, down: false, keep: new Map(), busy: new Map(), box: null, bar: null, probe: null, ver: null, swap: false };
   const KEEP_KEY = 'aib.relogin.keep', KEEP_MS = 30 * 60 * 1000, KEEP_MAX = 200000;
   const RL = {
-    'zh-TW': { h: 'AIB 換好新版了,要重新配對一次', p: '打到一半的字會留著,配好後回到原來的格子。', b: '重新配對', down: '連不上 AIB,可能正在換新版,等一下會自己回來' },
-    en: { h: 'AIB has been updated and needs pairing again', p: 'Anything you were typing is kept and goes back into its box after pairing.', b: 'Pair again', down: 'Cannot reach AIB. It may be updating and will come back by itself shortly' },
-    ja: { h: 'AIB が新しい版になりました。もう一度ペアリングしてください', p: '入力途中の文字は残り、ペアリング後に元の欄へ戻ります。', b: 'もう一度ペアリング', down: 'AIB につながりません。新しい版に入れ替え中かもしれません。少しすると自動で戻ります' },
-    ko: { h: 'AIB가 새 버전으로 바뀌었습니다. 다시 페어링해 주세요', p: '입력 중이던 글은 남아 있고 페어링 후 원래 칸으로 돌아갑니다.', b: '다시 페어링', down: 'AIB에 연결할 수 없습니다. 새 버전으로 바꾸는 중일 수 있으며 잠시 후 저절로 돌아옵니다' },
+    'zh-TW': { h: 'AIB 換好新版了,要重新配對一次', p: '打到一半的字會留著,配好後回到原來的格子。', b: '重新配對', down: '連不上 AIB,可能正在換新版,等一下會自己回來', swap: 'AIB 換好新版了,正在換到新畫面…' },
+    en: { h: 'AIB has been updated and needs pairing again', p: 'Anything you were typing is kept and goes back into its box after pairing.', b: 'Pair again', down: 'Cannot reach AIB. It may be updating and will come back by itself shortly', swap: 'AIB has been updated. Switching to the new screen…' },
+    ja: { h: 'AIB が新しい版になりました。もう一度ペアリングしてください', p: '入力途中の文字は残り、ペアリング後に元の欄へ戻ります。', b: 'もう一度ペアリング', down: 'AIB につながりません。新しい版に入れ替え中かもしれません。少しすると自動で戻ります', swap: 'AIB が新しい版になりました。新しい画面に切り替えています…' },
+    ko: { h: 'AIB가 새 버전으로 바뀌었습니다. 다시 페어링해 주세요', p: '입력 중이던 글은 남아 있고 페어링 후 원래 칸으로 돌아갑니다.', b: '다시 페어링', down: 'AIB에 연결할 수 없습니다. 새 버전으로 바꾸는 중일 수 있으며 잠시 후 저절로 돌아옵니다', swap: 'AIB가 새 버전으로 바뀌었습니다. 새 화면으로 바꾸는 중…' },
   };
   const rl = (d) => { const l = String((d && d.documentElement && d.documentElement.lang) || ''); return RL[l] || RL[/^en/i.test(l) ? 'en' : /^ja/i.test(l) ? 'ja' : /^ko/i.test(l) ? 'ko' : 'zh-TW']; };
   const apiPath = (u) => { try { const x = new URL(String(u && typeof u === 'object' && 'url' in u ? u.url : u), w.location.href); return x.origin === w.location.origin && x.pathname.startsWith('/api/') ? x.pathname : ''; } catch (e) { return ''; } };
@@ -119,18 +122,23 @@
   const never = () => new Promise(() => { /* 配對失效：不送、也不結束 */ });
   function paintBar() {
     const d = w.document; let b = AUTH.bar;
-    if (!AUTH.down || AUTH.lost) { if (b) b.hidden = true; return; }
+    if (!(AUTH.down || AUTH.swap) || AUTH.lost) { if (b) b.hidden = true; return; }
     if (!b) {
       b = AUTH.bar = d.createElement('div'); b.className = 'aibdown'; b.setAttribute('role', 'status');
       Object.assign(b.style, { position: 'fixed', top: '10px', left: '50%', transform: 'translateX(-50%)', zIndex: '9500', maxWidth: 'min(640px, calc(100vw - 24px))', padding: '8px 16px', borderRadius: '999px', background: '#1a1d24', color: '#eee', border: '1px solid #e6b93a', font: '13px/1.5 system-ui, sans-serif' });
       d.body.appendChild(b);
     }
-    b.hidden = false; b.textContent = rl(d).down;
+    b.hidden = false; b.textContent = AUTH.swap ? rl(d).swap : rl(d).down;
   }
-  function relogin() {
+  // 各框登記的草稿收進這個分頁(重新配對、換到新畫面都走這裡)
+  function stash() {
     const keep = {}; let n = 0;
     eachA(w, (a) => { for (const [k, f] of a.keep) { try { const v = f(); const s = JSON.stringify(v); if (v != null && s && n + s.length <= KEEP_MAX) { keep[k] = v; n += s.length; } } catch (e) { /* 這一份收不到就算了 */ } } });
-    try { if (Object.keys(keep).length) w.sessionStorage.setItem(KEEP_KEY, JSON.stringify({ at: Date.now(), v: keep })); w.sessionStorage.removeItem('aib.page_credential'); } catch (e) { /* 存不了照樣去配對 */ }
+    try { if (Object.keys(keep).length) w.sessionStorage.setItem(KEEP_KEY, JSON.stringify({ at: Date.now(), v: keep })); } catch (e) { /* 存不了照樣走 */ }
+  }
+  function relogin() {
+    stash();
+    try { w.sessionStorage.removeItem('aib.page_credential'); } catch (e) { /* 拿不掉照樣去配對 */ }
     const r40 = /^\/r40\//.test(w.location.pathname), h = /^#pv=[A-Za-z0-9_-]{43}$/.test(w.location.hash || '') ? w.location.hash : '';
     w.location.replace(r40 ? '/?to=r40' + h : '/');
   }
@@ -148,12 +156,27 @@
     c.append(h, p, k); b.appendChild(c); d.body.appendChild(b); try { k.focus(); } catch (e) { /* 焦點給不了不擋 */ }
   }
   const A = {
-    keep: AUTH.keep, get ok() { return AUTH.ok; }, get lost() { return AUTH.lost; },
+    keep: AUTH.keep, busy: AUTH.busy, get ok() { return AUTH.ok; }, get lost() { return AUTH.lost; },
     lost1() { AUTH.lost = true; AUTH.down = false; },
     // 只在最外框跑:每一框都停，最外框整頁蓋上
     onLost() { eachA(w, (a) => a.lost1()); paintLost(); },
-    onDown(on) { if (AUTH.lost || AUTH.down === on) return; AUTH.down = on; paintBar(); },
+    onDown(on, b) { if (AUTH.lost || AUTH.down === on) return; AUTH.down = on; paintBar(); if (!on && b) w.fetch('/api/v1/version', { headers: tabH({ Accept: 'application/json', Authorization: b }), cache: 'no-store', credentials: 'omit' }).catch(() => null); },
+    // 經過的 /api/v1/version:第一份當基準;之後不同 = 換了版(只在 r40 的頁自動換)
+    onVer(v) {
+      if (!v || typeof v !== 'object' || AUTH.lost) return;
+      const id = [v.version, v.local_label, v.preview_version].map((x) => (x == null ? '' : String(x))).join('|');
+      if (AUTH.ver === null) { AUTH.ver = id; return; }
+      if (id === AUTH.ver || AUTH.swap || !/^\/r40\//.test(w.location.pathname)) return;
+      AUTH.swap = true; paintBar(); swapNow();
+    },
   };
+  // 各框登記的「正在送出」都送完才換;等的時候只在這一頁看(不打 aibd)
+  function swapNow() {
+    if (AUTH.lost) return;
+    let busy = false; eachA(w, (a) => { for (const f of a.busy.values()) { try { if (f()) busy = true; } catch (e) { /* 讀不到當不忙 */ } } });
+    if (busy) { setTimeout(swapNow, 500); return; }
+    stash(); w.location.reload();
+  }
   const T = () => { const t = topA(); return t ? t.A : A; };
   const seen = () => AUTH.ok || (topA() ? topA().A.ok : false);
   const probe = (b) => { if (!AUTH.probe) AUTH.probe = F0('/api/v1/pair/status', { headers: tabH({ Accept: 'application/json', Authorization: b }), cache: 'no-store', credentials: 'omit' }).then((r) => r.status === 401, () => false).finally(() => { AUTH.probe = null; }); return AUTH.probe; };
@@ -164,7 +187,8 @@
     if (AUTH.lost) return never();
     const b = bearer(i);
     return F0(u, i).then((r) => {
-      T().onDown(false); // 有回應 = 連得上
+      T().onDown(false, b); // 有回應 = 連得上;剛接回 ⇒ 最外框讀一次版本
+      if (path === '/api/v1/version' && r.ok && typeof r.clone === 'function') r.clone().json().then((v) => T().onVer(v), () => null);
       if (r.status !== 401) { if (b && r.ok) AUTH.ok = true; return r; }
       if (!b || !seen() || AUTH.lost) return r;
       return probe(b).then((gone) => { if (!gone) return r; T().onLost(); return never(); });
@@ -172,6 +196,7 @@
   };
   // 草稿：各框登記「要留的東西」(重新配對前收);配好回來拿一次(拿了就刪)
   function keep(name, f) { if (typeof name === 'string' && typeof f === 'function') AUTH.keep.set(name, f); }
+  function busy(name, f) { if (typeof name === 'string' && typeof f === 'function') AUTH.busy.set(name, f); }
   function kept(name) {
     try {
       const j = JSON.parse(w.sessionStorage.getItem(KEEP_KEY) || 'null'); if (!j || typeof j !== 'object' || !j.v) return null;
@@ -181,5 +206,5 @@
       return v;
     } catch (e) { return null; }
   }
-  w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, keep, kept, _auth: { A, paintLost, relogin, probe }, _t: { sample, tick, P } };
+  w.AIB_PAGE = { TAB, tabH, page, frame, browser, cap, overLine, perfStart, keep, kept, busy, _auth: { A, paintLost, relogin, probe, swapNow }, _t: { sample, tick, P } };
 })(window);

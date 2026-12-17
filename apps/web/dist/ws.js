@@ -128,6 +128,7 @@
     const kd = AIB_PAGE.kept('ws.drafts');
     if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t;
     AIB_PAGE.keep('ws.drafts', () => { const i = document.getElementById('inp'); if (i && !i.disabled) S.drafts[S.mode] = i.value; const o = {}; for (const [m, t] of Object.entries(S.drafts)) if (typeof t === 'string' && t.trim()) o[m] = t; return Object.keys(o).length ? o : null; });
+    if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending); // 換到新畫面前等送完(aeb5c VERIFY-r44swap)
   }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // 訊息內文的 markdown 顯示(9ad07 12-15 Andy「對話中顯示的是 markdown 語法」):先整段 esc,再在跳脫過的字上轉;只產生下面這幾個固定標籤與 class,
