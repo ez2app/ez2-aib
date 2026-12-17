@@ -450,6 +450,7 @@ pub const GET_READS: &[&str] = &[
     crate::guard::USAGE,
     crate::guard::SEAT,
     crate::guard::SEAT_SESSIONS,
+    crate::guard::SEAT_USAGE,
     crate::guard::SESSIONS,
     crate::guard::SESSION,
     crate::guard::SESSION_OUTPUT,

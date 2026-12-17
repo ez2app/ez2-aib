@@ -475,6 +475,9 @@ pub fn version_body_with(
             // DESIGN-seat-plugin-skills r1 (9ad07 12-15): a claude seat this aibd starts is given
             // the skills turned on, as plugins; the page's Skill words say so only when this is here
             "seat_plugins": true,
+            // b58db r42 (Token 曲線): GET /api/v1/seats/{id}/usage?by=hour; a page that does
+            // not see this writes 「—」
+            "seat_usage_hourly": true,
             // DESIGN-ai-rooms 2.3: `/now` has `rooms` (room, kind, room_since, reviewer, err)
             // and takes `?history=`
             "now_rooms": true,
