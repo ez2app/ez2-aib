@@ -15101,14 +15101,14 @@ lateChecks.push((async () => {
   const tick = () => new Promise((r) => setTimeout(r, 5));
   { const a = mk('work', row('seat_ab12c0000000000', '2026-12-17T08:00:00.000Z')); a.P.open(); await tick();
     const h = a.P._html(a.o); await a.P._toggle('code'); await a.P._apply('t1');
-    ok(/data-r40pturn>它正在做事,等這一輪做完再改<\/p>/.test(h) && /data-r40pk="code" disabled/.test(h) && /data-r40ps="t1" aria-pressed="false" disabled/.test(h) && a.own.length === 0, 'reason: r42_perm_busy_grey ' + h);
+    ok(/data-r40pturn>它正在做事,等這一輪做完再改<\/p>/.test(h) && /data-r40pk="code" data-st="filter:grayscale\(1\);opacity:\.55" disabled/.test(h) && /data-r40ps="t1" aria-pressed="false" disabled/.test(h) && a.own.length === 0, 'reason: r42_perm_busy_grey ' + h);
     a.st.U = row('seat_ab12c0000000000', null); a.P.open(); await tick();
     const h2 = a.P._html(a.o);
-    ok(!/data-r40pturn/.test(h2) && !/data-r40pk="code" disabled/.test(h2), 'reason: r42_perm_busy_clears_after_turn ' + h2); }
+    ok(!/data-r40pturn/.test(h2) && !/data-r40pk="code"[^>]*(?:disabled|data-st)/.test(h2), 'reason: r42_perm_busy_clears_after_turn ' + h2); }
   { const a = mk('work', row('seat_zz99z0000000000', '2026-12-17T08:00:00.000Z')); a.P.open(); await tick(); const h = a.P._html(a.o);
-    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code" disabled/.test(h), 'reason: r42_perm_busy_only_this_seat ' + h); }
+    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code"[^>]*(?:disabled|data-st)/.test(h), 'reason: r42_perm_busy_only_this_seat ' + h); }
   { const a = mk('work', null); a.P.open(); await tick(); const h = a.P._html(a.o);
-    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code" disabled/.test(h), 'reason: r42_perm_busy_unknown_stays_usable ' + h); }
+    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code"[^>]*(?:disabled|data-st)/.test(h), 'reason: r42_perm_busy_unknown_stays_usable ' + h); }
   { const a = mk('work', null); a.P.open(); await tick(); const h = a.P._html(a.o);
     ok(/data-r40psafe>關掉「寫程式、讀寫自己的資料夾、跑常用指令」其中任何一項,就會降到討論研究:它只能讀和討論,不能改檔或跑指令;手上要寫程式的事會做不了。<\/p>/.test(h), 'reason: r42_perm_safe_said_work ' + h); }
   { const a = mk('dgrs', null); a.P.open(); await tick(); const h = a.P._html(a.o);
@@ -15137,6 +15137,32 @@ lateChecks.push((async () => {
   const wsx = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), say = (wsx.match(/forbidCool: '[^']*'/g) || []).join(' | ');
   ok(n && (wsx.match(/forbidCool: '/g) || []).length === 4 && say.includes('約 ' + n + ' 秒') && say.includes('about ' + n + ' seconds') && say.includes(n + ' 秒ほど') && say.includes(n + '초쯤'), 'reason: r43_cooling_words_follow_touch_cool n=' + n + ' ' + say);
 }
+// r43(aeb5c VERIFY-r42-86911aa61f L1):權限頁開著就跟著那一位的狀態變灰 / 變回,不用關掉重開;窗關了就不再讀
+lateChecks.push((async () => {
+  const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
+  const PI = [['chat', '對話', ''], ['code', '寫程式', ''], ['own', '讀寫自己的資料夾', ''], ['cmd', '跑常用指令', ''], ['brain', '更新第二大腦', '']];
+  const G = { chat: true, code: true, own: true, cmd: true, brain: true };
+  const sid = 'seat_ab12c0000000000', row = (t) => ({ usage: [{ seat_id: sid, session_id: 's1', turn_started_at: t }] });
+  const st = { U: row(null), n: 0, open: true }, over = { innerHTML: '', querySelector: (s) => (st.open && s === '[data-r40perm]' ? {} : null), contains: () => false };
+  const box = { window: { R40_FULL: { ab12c: sid }, __r40PI: PI, __r40RISK: [], crypto: { randomUUID: () => 'u1' } }, crypto: { randomUUID: () => 'u1' }, Promise, Object, setTimeout, clearTimeout, MutationObserver: function () { this.observe = () => {}; },
+    document: { readyState: 'complete', documentElement: { lang: 'zh-TW' }, getElementById: (id) => (id === 'over' ? over : null), querySelector: () => null, addEventListener: () => {}, activeElement: null } };
+  vm.createContext(box); vm.runInContext(pm, box);
+  const P = box.window.r40perm; P._st.gap = 10;
+  box.window.r40owner = { act: async () => ({}), said: () => '' };
+  P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_log', 'seat_perm_set'] } }), get: async (p) => { if (p === '/api/v1/usage') { st.n++; return st.U; } return { seats: [] }; },
+    act: async (b) => (b.type === 'seat_perm_log' ? { now: { base: 'work', items: G } } : {}) });
+  const o = { code: 'ab12c', n: '甲' }; box.S = { open: [o], sp: 'ab12c' };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), grey = () => /data-r40pk="code" data-st="filter:grayscale\(1\);opacity:\.55" disabled/.test(P._html(o)) && /data-r40pturn/.test(P._html(o));
+  P.open(); await wait(20);
+  const idle0 = grey();
+  st.U = row('2026-12-17T08:00:00.000Z'); await wait(60);
+  const busy1 = grey(), shown = /data-r40pturn/.test(over.innerHTML);
+  ok(!idle0 && busy1 && shown, 'reason: r43_perm_goes_grey_when_turn_starts ' + JSON.stringify({ idle0, busy1, shown }));
+  st.U = row(null); await wait(60);
+  ok(!grey() && !/data-r40pturn/.test(over.innerHTML), 'reason: r43_perm_comes_back_when_turn_ends ' + P._html(o).slice(0, 200));
+  st.open = false; await wait(30); const n1 = st.n; await wait(60);
+  ok(st.n === n1, 'reason: r43_perm_stops_reading_when_closed ' + JSON.stringify({ n1, n: st.n }));
+})());
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
