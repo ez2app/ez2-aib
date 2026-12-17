@@ -4,6 +4,7 @@
 //! "real ssh" behind the stand-in is a script that runs `/usr/bin/ssh -G` and only prints anything
 //! else). Unix only; on Windows: not_yet_windows_verified.
 #![cfg(unix)]
+#![allow(clippy::unwrap_used)] // test code: a panic is the failure report
 
 use std::io::Write;
 use std::os::unix::fs::{symlink, PermissionsExt};

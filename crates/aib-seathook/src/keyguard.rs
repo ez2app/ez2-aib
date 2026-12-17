@@ -436,7 +436,14 @@ pub fn judge_target(cfg: &Config, probe: &dyn Probe, t: &Target) -> (Verdict, Op
         Ok(r) => r,
         Err(e) => return (Verdict::Block(e), None),
     };
-    let v = judge_resolved(cfg, probe, &r, &t.dest);
+    let v = match judge_resolved(cfg, probe, &r, &t.dest) {
+        // afb95 6: every refusal of a name that has a seat name says which one to use
+        Verdict::Block(m) => match cfg.rename.get(&t.dest) {
+            Some(n) => Verdict::Block(format!("{m}; use {n}")),
+            None => Verdict::Block(m),
+        },
+        other => other,
+    };
     (v, Some(r))
 }
 
@@ -467,12 +474,7 @@ fn judge_resolved(cfg: &Config, probe: &dyn Probe, r: &Resolved, dest: &str) -> 
         };
         match probe.fingerprint(&p) {
             Ok(Some(fp)) if cfg.andy_keys.contains(&fp) => {
-                let better = cfg
-                    .rename
-                    .get(dest)
-                    .map(|n| format!("; use {n}"))
-                    .unwrap_or_default();
-                return Verdict::Block(format!("{dest} would use Andy's own key ({f}){better}"));
+                return Verdict::Block(format!("{dest} would use Andy's own key ({f})"));
             }
             Ok(_) => {}
             Err(e) => return Verdict::Block(format!("{f}: fingerprint not read: {e}")),
