@@ -15865,6 +15865,8 @@ lateChecks.push((async () => {
     ok(sj.includes(`arw.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';`) && sj.includes("if (HB.arwO !== open) { HB.arwO = open;") && !sj.includes("open ? '＞' : '＜'")
       && wc.includes('.send>.hbset{position:absolute;bottom:calc(100% + 38px);') /* r45 定稿:小窗拿掉，改設定面板 */ && wc.includes('.send>.hbpop{position:absolute;bottom:calc(100% + 38px);'), 'reason: r45_hostcap_arrow_pops'); }
   // r45 主機沙發(39ac5 12-17,9ad07 SPEC-hostbar-look 1758a101、VIEW-hostsofa5 a1a39504;Andy「沙發很好,滑過可以放更大」)
+// 狗糧(規格 §7)先看原文再跑:外掛碼一旦自己 fetch,下面在 vm 裡跑會先丟 ReferenceError(引擎算 NOT-FALLEN,CK177 k173 at 0a120f3cff);同一條後面 lateChecks 那份照留
+ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|parent\./.test(fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/aib-host/aib-host.js'), 'utf8')), 'reason: r40_host_plugin_only_ctx');
   { const D = path.join(__dirname, '../dist/r40/widgets'), sl = fs.readFileSync(path.join(D, 'r40-slots.js'), 'utf8'), wc = fs.readFileSync(path.join(D, 'r40-widgets.css'), 'utf8'), ah = fs.readFileSync(path.join(D, 'aib-host/aib-host.js'), 'utf8'), hc = fs.readFileSync(path.join(D, 'aib-host/aib-host.css'), 'utf8');
     // 設定物件 → CSS 變數:預設值照規格;顏色過 #rrggbb 才放;橫式後仰 0.7 倍
     const lk = sl.slice(sl.indexOf('  const HB_LOOK = '), sl.indexOf('  const HB = {')), X = vm.runInNewContext(lk + '\n({ HB_LOOK, hbLookVars })', {});
