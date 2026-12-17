@@ -132,9 +132,56 @@ impl Drop for TempRoot {
     fn drop(&mut self) {
         let marker = self.path.join(MARKER_FILE);
         if fs::read_to_string(&marker).ok().as_deref() == Some(self.token.as_str()) {
+            make_writable(&self.path);
             let _ = fs::remove_dir_all(&self.path);
         }
     }
+}
+
+/// Give the owner back write (and, on folders, read and enter) on everything under `root`, never
+/// following a link: a test that leaves a read-only folder in `.worker-tmp` made `remove_dir_all`
+/// stop half way and left about 9 GB a root behind (9ad07 12-17, ledger row ①). Only for the
+/// engine's own temp root (its marker checked by the caller); a link is left as it is, so nothing
+/// outside the root changes mode. Errors are skipped: removal says what is left.
+pub fn make_writable(root: &Path) {
+    let mut todo = vec![root.to_path_buf()];
+    while let Some(p) = todo.pop() {
+        let Ok(md) = fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if md.file_type().is_symlink() {
+            continue;
+        }
+        let perm = md.permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perm = perm;
+            let want = perm.mode() | if md.is_dir() { 0o700 } else { 0o200 };
+            if want != perm.mode() {
+                perm.set_mode(want);
+                let _ = fs::set_permissions(&p, perm);
+            }
+        }
+        #[cfg(not(unix))]
+        if perm.readonly() {
+            clear_read_only(&p, perm);
+        }
+        if md.is_dir() {
+            if let Ok(rd) = fs::read_dir(&p) {
+                todo.extend(rd.flatten().map(|e| e.path()));
+            }
+        }
+    }
+}
+
+/// Windows: a read-only file cannot be removed; the attribute is all there is to clear (the file
+/// is one of the engine's own temp root, so "writable by everyone" is not a question here).
+#[cfg(not(unix))]
+#[allow(clippy::permissions_set_readonly_false)]
+fn clear_read_only(p: &Path, mut perm: fs::Permissions) {
+    perm.set_readonly(false);
+    let _ = fs::set_permissions(p, perm);
 }
 
 /// The first line of a restore note: its form. A note of an older form has no bytes put there.
@@ -1925,6 +1972,45 @@ mod tests {
         let gone = t.path.join("gone");
         assert!(work_root(&gone).is_err(), "taken");
         assert!(!gone.exists(), "made");
+    }
+
+    /// A root a test left read-only folders in is still removed whole (9ad07 12-17 ①).
+    #[cfg(unix)]
+    #[test]
+    fn temp_root_with_read_only_folders_is_removed_whole() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        let path = t.path.clone();
+        let deep = t.worker_tmp().join("ro").join("inner");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("f"), "x").unwrap();
+        fs::set_permissions(deep.join("f"), fs::Permissions::from_mode(0o400)).unwrap();
+        fs::set_permissions(&deep, fs::Permissions::from_mode(0o500)).unwrap();
+        fs::set_permissions(t.worker_tmp().join("ro"), fs::Permissions::from_mode(0o500)).unwrap();
+        drop(t);
+        assert!(!path.exists(), "left_behind");
+    }
+
+    /// A link in the root to a read-only folder outside: the root goes, the folder outside keeps its
+    /// mode and its file (the walk never follows a link).
+    #[cfg(unix)]
+    #[test]
+    fn temp_root_link_out_is_not_followed() {
+        use std::os::unix::fs::PermissionsExt;
+        let outside = TempRoot::create("aib-knife-test-out").unwrap();
+        let keep = outside.path.join("keep");
+        fs::create_dir_all(&keep).unwrap();
+        fs::write(keep.join("f"), "x").unwrap();
+        fs::set_permissions(&keep, fs::Permissions::from_mode(0o500)).unwrap();
+        let t = TempRoot::create("aib-knife-test").unwrap();
+        let path = t.path.clone();
+        std::os::unix::fs::symlink(&keep, t.worker_tmp().join("out")).unwrap();
+        drop(t);
+        assert!(!path.exists(), "left_behind");
+        let mode = fs::metadata(&keep).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o500, "followed_the_link");
+        assert!(keep.join("f").exists(), "removed_outside");
+        fs::set_permissions(&keep, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     /// The bytes of `name` under `root`.
