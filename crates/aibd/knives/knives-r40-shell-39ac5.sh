@@ -945,6 +945,10 @@ w "(CT.favByCount ? (b.count || 0) - (a.count || 0) : 0)" "(CT.favByCount ? 0 : 
 w "kind === 'seat' ? CT.sentHist : null); CT.sentHist = null;" "CT.sentHist); CT.sentHist = null;"
 # RS473 新字少一語(r45_sent_count_four_languages)
 k r40-i18n.js "['用過 {n} 次', ['Used {n} times'," "['用過 {n} 次X', ['Used {n} times',"
+# RS481 送出前沒清上一次的次數,快捷指令留下的會被下一句拿去用(r45_hist_res_from_seat_input;afb95 L1)
+w "CT.sentHist = null; // afb95 L1" "CT.sentHist = CT.sentHist; // afb95 L1"
+# RS482 「不要」又成了全頁字對照,核准的拒絕鈕變 Undo(r45_sent_count_four_languages;afb95 M1)
+k r40-i18n.js "'不要加': ['Remove'," "'不要': ['Undo',"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

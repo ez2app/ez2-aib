@@ -15356,7 +15356,7 @@ lateChecks.push((async () => {
   { acts.length = 0; const c = mk([{ fav_id: 'f9', text: '繼續', count: 6, auto: true, tag: '常用' }]);
     await c.F.ctHistAdd('繼續', 'seat:x', { n: 3, count: 5 }); const h5 = c.F.ctAutoFavHtml();
     await c.F.ctHistAdd('繼續', 'seat:x', { n: 3, count: 6, auto_fav_added: true }); const h6 = c.F.ctAutoFavHtml();
-    ok(h5 === '' && /class="ctauto" role="status" aria-live="polite"><span>★ 已自動加入最愛:「繼續」用過 6 次<\/span> · <button type="button" class="ctautono" data-ctautono="1">不要<\/button>/.test(h6) && c.CT.hist[0].auto === true, 'reason: r45_auto_fav_hint_on_sixth ' + h6);
+    ok(h5 === '' && /class="ctauto" role="status" aria-live="polite"><span>★ 已自動加入最愛:「繼續」用過 6 次<\/span> · <button type="button" class="ctautono" data-ctautono="1">不要加<\/button>/.test(h6) && c.CT.hist[0].auto === true, 'reason: r45_auto_fav_hint_on_sixth ' + h6);
     await c.F.ctAutoFavNo(); ok(c.F.ctAutoFavHtml() === '' && acts.some(([t, b]) => t === 'fav_delete' && b.fav_id === 'f9') && !c.CT.favs.some((x) => x.id === 'f9') && c.CT.hist[0].auto === false, 'reason: r45_auto_fav_no ' + JSON.stringify(acts)); }
   // 讀 aibd:新欄位照讀;舊 aibd 沒有 count / to / auto_fav ⇒ 照舊(次數 0、不標自動)
   { const c = mk(); c.CT.hist = null; c.act = async () => ({ history: [{ n: 1, text: 'a', at: 't', count: 12, to: 'seat_9ad0767f8dc2bb6e', auto_fav: true }, { n: 2, text: 'b', at: 't' }] }); await c.F.ctHistLoad();
@@ -15369,7 +15369,7 @@ lateChecks.push((async () => {
     const o1 = c.F.favList().map((f) => f.text).join(''); c.CT.favByCount = true; const o2 = c.F.favList().map((f) => f.text).join('');
     ok(o1 === 'xyz' && o2 === 'yxz' && ws.includes("${f.count > 1 ? ` · <span>用過 ${f.count} 次</span>` : ''}${f.auto ? ' · <span>自動加入</span>' : ''}") && ws.includes('data-fvbycount="1"'), 'reason: r45_fav_count_sort ' + o1 + ' ' + o2); }
   // 只有單席(seat_input)把 aibd 的 history 交給 ctHistAdd;共同對話不計次
-  ok(ws.includes("CT.sentHist = r && r.history && typeof r.history === 'object' ? r.history : null;") && ws.includes("kind === 'seat' ? CT.sentHist : null); CT.sentHist = null;"), 'reason: r45_hist_res_from_seat_input');
+  ok(ws.includes("CT.sentHist = r && r.history && typeof r.history === 'object' ? r.history : null;") && ws.includes("kind === 'seat' ? CT.sentHist : null); CT.sentHist = null;") && ws.indexOf("CT.sentHist = null; // afb95 L1") > ws.indexOf("async function doSend(") && ws.indexOf("CT.sentHist = null; // afb95 L1") < ws.indexOf("const typed = i ? i.value.trim()", ws.indexOf("async function doSend(")), 'reason: r45_hist_res_from_seat_input');
 })());
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
@@ -15831,8 +15831,8 @@ lateChecks.push((async () => {
     const miss = L.filter((x) => { const o = t(x); return o === x || /[\u4e00-\u9fff]/.test(o.replace(/開發|寫程式/g, '')); });
     ok(!miss.length, 'reason: r44_slot_dialog_four_languages ' + miss.join(' | ')); }
   // r45 送出紀錄記次數:新字四語(使用者那句原字不翻)
-  { const L = ['依次數', '不要', '自動加入', '用過 12 次', '送過 3 次', '★ 已自動加入最愛:「繼續」用過 6 次', '★ 已自動加入最愛:「繼續」'], got = L.map((x) => t(x));
-    ok(got.every((o, i) => o !== L[i]) && got[5] === '★ Added to favorites automatically: "繼續" used 6 times' && mk('ja').X.t('用過 7 次') === '7 回使用' && mk('ko').X.t('不要') === '취소', 'reason: r45_sent_count_four_languages ' + JSON.stringify(got)); }
+  { const L = ['依次數', '不要加', '自動加入', '用過 12 次', '送過 3 次', '★ 已自動加入最愛:「繼續」用過 6 次', '★ 已自動加入最愛:「繼續」'], got = L.map((x) => t(x));
+    ok(got.every((o, i) => o !== L[i]) && got[5] === '★ Added to favorites automatically: "繼續" used 6 times' && mk('ja').X.t('用過 7 次') === '7 回使用' && mk('ko').X.t('不要加') === '빼기' && ['en', 'ja', 'ko'].every((l) => mk(l).X.t('不要') !== 'Undo' && mk(l).X.t('不要') !== '取り消す' && mk(l).X.t('不要') !== '취소'), 'reason: r45_sent_count_four_languages ' + JSON.stringify(got)); }
   // 換字:文字節點換成英文、原文記著;程式改成別的中文就照新的換;換回中文照原文放回
   const a = E.el('送出'); E.X._doText(a.firstChild, 0);
   const a1 = a.firstChild.nodeValue, a2 = a.textContent;

@@ -7910,7 +7910,7 @@
   function ctAutoFavHtml() {
     const a = CT.autoFav; if (!a) return '';
     const s = String(a.text).split('\n')[0], short = s.length > 24 ? s.slice(0, 24) + '…' : s;
-    return `<div class="ctauto" role="status" aria-live="polite"><span>★ 已自動加入最愛:「${esc(short)}」${a.n ? '用過 ' + a.n + ' 次' : ''}</span> · <button type="button" class="ctautono" data-ctautono="1">不要</button></div>`;
+    return `<div class="ctauto" role="status" aria-live="polite"><span>★ 已自動加入最愛:「${esc(short)}」${a.n ? '用過 ' + a.n + ' 次' : ''}</span> · <button type="button" class="ctautono" data-ctautono="1">不要加</button></div>`;
   }
   async function ctAutoFavNo() {
     const a = CT.autoFav; CT.autoFav = null; clearTimeout(CT.autoFavT); if (!a) return render();
@@ -16228,6 +16228,7 @@
   }
   async function doSend(kind, code) {
     if (S.npLocked) return; // 18992 L1:畫面遮住時不送
+    CT.sentHist = null; // afb95 L1:快捷指令 / 交接請求也走 sendSeat,這次送出前先清掉上一次的次數
     const i = document.getElementById('inp');
     const typed = i ? i.value.trim() : '';
     if (typed && u8len(typed) > SEND_MAX && !S.sending) { // aibd 一句最多收 32 KB:不偷切,單席改成附件、其他說清楚
