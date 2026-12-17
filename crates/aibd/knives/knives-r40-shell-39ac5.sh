@@ -1119,6 +1119,62 @@ k shell.js $'const tk=$(\'.talk\');if(tk)tk.style.setProperty(\'--sw\',(SD.min?6
 k r40-extra.css ':root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:var(--gold-cap);' ':root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:#17140d;'
 # RS567 淺色裡上下拉把還是黑框(r45_f4_light_no_black)
 k r40-extra.css ':root[data-theme=light] .frb .pull{border-color:var(--gold-line);' ':root[data-theme=light] .frb .pull{border-color:#000;'
+# RS568 答的那一段沒寫誰答的(r45_qa_who_same_name)
+k r40-qa.js '${((w) => whoHtml(w) + (w.m' '${((w) => (w.m'
+# RS569 全席的名牌沒有代號,同名的兩位分不出來(r45_qa_who_same_name)
+k r40-qa.js '<b data-no-t>@${esc(sc)}${p.seat_name' '<b data-no-t>${p.seat_name'
+# RS570 改過名的寫成現在的名字(r45_qa_who_renamed)
+k r40-qa.js 'name: then || now,' 'name: now || then,'
+# RS571 沒有 by 的沒說這是現在的名字(r45_qa_who_no_by)
+k r40-qa.js '{ sc, name: now, tip: tr(' '{ sc, name: now, tip: void tr('
+# RS572 沒有 model 時拿別的字補上(r45_qa_who_no_model)
+k r40-qa.js 'const mdl = (b, m) => { if (!m) return' 'const mdl = (b, m) => { if (!m) m = b; if (!m) return'
+# RS573 點誰答的不會打開那一位(r45_qa_who_opens_seat)
+k r40-qa.js 'g.go(sc); if (!g' 'void sc; if (!g'
+# RS574 名字太長會把時間擠出去(r45_qa_who_long_name)
+k r40-qa.css '.qawho{flex:0 1 auto;min-width:0;' '.qawho{flex:none;min-width:0;'
+# RS575 到 n 秒也不收(r45_qa_autohide_at_n)
+k r40-qa.js 'if (blocked()) return arm(); close(); }' 'if (blocked()) return arm(); }'
+# RS576 游標在板上也收(r45_qa_autohide_hover_keeps)
+k r40-qa.js 'if (ST.pin || ST.hover || ST.ahHold' 'if (ST.pin || ST.ahHold'
+# RS577 釘住也在數(r45_qa_autohide_pinned_keeps)
+k r40-qa.js 'if (!ST.open || ST.pin || !(ST.ah > 0)' 'if (!ST.open || !(ST.ah > 0)'
+# RS578 設成不收(0)反而馬上收(r45_qa_autohide_zero_never)
+k r40-qa.js '!(ST.ah > 0) || document.hidden) return;' '!(ST.ah >= 0) || document.hidden) return;'
+# RS579 分頁在背景還在數(r45_qa_autohide_hidden_tab)
+k r40-qa.js '|| document.hidden) return;' ') return;'
+# RS580 搜尋框有字、焦點在那裡也收(r45_qa_autohide_search_undo_preview_keep)
+k r40-qa.js 'return !!(q && q.value && document.activeElement === q);' 'return false;'
+# RS581 自動收回存進別的名字的值(r45_qa_autohide_saved_own_name)
+k r40-qa.js 'expected_revision: ST.ahRev, value: { sec: ST.ah }' 'expected_revision: ST.ahRev, value: { sec: ST.ah, pin: ST.pin }'
+# RS582 自訂收 2 秒(r45_qa_autohide_custom_3_300)
+k r40-qa.js 'v < 3 || v > 300' 'v < 1 || v > 300'
+# RS583 收起時沒清計時器(r45_qa_autohide_one_timer_cleared)
+k r40-qa.js 'ST.tick = null; clearTimeout(ST.aht); ST.aht = null;' 'ST.tick = null;'
+# RS584 有 up_s 也不畫開機多久(r45_host_up_s_large_only)
+k widgets/aib-host/aib-host.js 'if (up != null && up >= 0) M.up = Math.floor(up);' 'if (false) M.up = 0;'
+# RS585 有人在用時開機多久還疊在左下角(r45_host_up_s_large_only)
+k widgets/aib-host/aib-host.js 'if (!(F.who && M.who) && M.up != null) T(13, 107' 'if (M.up != null) T(13, 107'
+# RS586 不滿一天也寫成天(r45_host_up_s_large_only)
+k widgets/aib-host/aib-host.js 's >= 86400 ?' 's >= 3600 ?'
+# RS587 直立最大那一層不寫開機多久(r45_host_up_s_large_only)
+k widgets/aib-host/aib-host.js ': M.up != null ? [upTxt(M.up)' ': false ? [upTxt(M.up)'
+# RS588 Windows 沒讀當成連得到,畫出數字(r45_host_win_not_read_screen)
+k widgets/aib-host/aib-host.js $'h.state === \'not_read\' ? \'nr\' : h.state' 'h.state'
+# RS589 讀取程式被換過沒用警告色(r45_host_win_not_read_screen)
+k widgets/aib-host/aib-host.js $'M.code === \'win_hash_differs\' ? \'hot\'' $'M.code === \'win_hash_differs\' ? \'d\''
+# RS590 不認得的碼沒寫「讀不到」(r45_host_win_not_read_tip)
+k widgets/aib-host/aib-host.js $': w4(\'na\'); } const w = h && h.why;' $': \'\'; } const w = h && h.why;'
+# RS591 滑過沒寫為什麼不讀(r45_host_win_not_read_tip)
+k widgets/aib-host/aib-host.js '+ (winCode(h) ? `<div' '+ (false ? `<div'
+# RS592 不認得的碼螢幕上寫成「還不讀」(r45_host_win_not_read_screen)
+k widgets/aib-host/aib-host.js '&& !M.code ?' '&& false ?'
+# RS593 現在在做那一行前面多一段「沒有讀這台:」(r45_host_win_not_read_tip)
+k widgets/aib-host/aib-host.js ') return w; if (DIM[st])' ') void w; if (DIM[st])'
+# RS594 對話那一框拿不到模型的名字,只寫代號(r45_qa_who_model_from_shell)
+k r40-data.js '  api.modelOf = (b, m) =>' '  api.modelOf0 = (b, m) =>'
+# RS595 同一輪有別席的信，還是寫成單純答完(r45_qa_mixed_not_plain)
+k r40-qa.js '(p.mixed === true && p.a ?' '(false ?'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

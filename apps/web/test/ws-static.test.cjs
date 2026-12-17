@@ -15448,6 +15448,72 @@ lateChecks.push((async () => {
     const miss = []; for (const l of ['en', 'ja', 'ko']) for (const k of new Set(keys)) if (!TR[l][k]) miss.push(l + ':' + k);
     const en = mk({ lang: 'en' }); en.P._st.tab = 'all'; await en.P._load(); const he = en.P._card(FX.items.find((p) => p.state === 'superseded'), false);
     ok(!miss.length && /Replaced by the next question/.test(he), 'reason: r43_qa_lang ' + miss.join()); }
+  // r45 誰答的(9ad07 q_981409a8;Andy 12-18「問答 也要帶出 回答的 當時席位是誰」):答的那一段先寫 @代號 名字 · 模型 · 時間;同名的靠代號分;改過名寫當時的、提示寫現在的;沒有 by 寫現在的名字 + 提示;沒有 model 不寫
+  { const base = FX.items.find((p) => p.state === 'answered' && p.a), T = '2026-12-18T00:14:00+08:00';
+    const pr = (seat, name, by) => Object.assign(JSON.parse(JSON.stringify(base)), { id: 'qa_' + seat, seat: 'seat_' + seat + '00000000001', seat_name: name, by });
+    const a = mk({ room: '' }); a.box.parent.r40data = { modelOf: (b, m) => (b === 'claude' && m === 'claude-fable-5-2' ? 'Claude Fable 5.2' : m) }; a.P._st.tab = 'all';
+    const s1 = pr('9ad07', 'AIB2整合統籌', { seat: 'seat_9ad0700000000001', code: '9ad07', name: 'AIB2整合統籌', provider: 'claude', model: 'claude-fable-5-2', at: T });
+    const s2 = pr('f6ed3', 'AIB2整合統籌', { seat: 'seat_f6ed300000000001', code: 'f6ed3', name: 'AIB2整合統籌', provider: 'claude', model: 'claude-opus-5-5', at: T });
+    const h1 = a.P._card(s1, true), h2 = a.P._card(s2, true), hm = (new Date(T)).toTimeString().slice(0, 5);
+    const ans = (h) => (h.match(/<div class="qaa"><small class="qaby">([\s\S]*?)<\/small>/) || [])[1] || '';
+    ok(/^<button type="button" class="qawho" data-qa="go" data-seat="9ad07"[^>]*data-st="--kc:var\(--sk-9ad07,var\(--gold\)\)"><span data-no-t>@9ad07 AIB2整合統籌<\/span><\/button><span data-no-t> · Claude Fable 5\.2<\/span><span> · /.test(ans(h1)) && ans(h1).endsWith(' · ' + hm + '</span>')
+      && /@f6ed3 AIB2整合統籌/.test(ans(h2)) && !/9ad07/.test(h2) && /class="qasp"[^>]*><b data-no-t>@9ad07 AIB2整合統籌<\/b>/.test(h1) && /<b data-no-t>@f6ed3 AIB2整合統籌<\/b>/.test(a.P._card(s2, false)), 'reason: r45_qa_who_same_name ' + ans(h1));
+    const rn = pr('aaaa0', '新名字', { seat: 'seat_aaaa000000000001', code: 'aaaa0', name: '舊名字', provider: 'claude', model: 'claude-fable-5-2', at: T }), hr = ans(a.P._card(rn, true));
+    ok(/@aaaa0 舊名字</.test(hr) && /title="現在叫 新名字\n打開這一位"/.test(hr) && !/新名字</.test(hr), 'reason: r45_qa_who_renamed ' + hr);
+    const nb = pr('aaaa0', '整合統籌', undefined), hn = ans(a.P._card(nb, true));
+    ok(/@aaaa0 整合統籌</.test(hn) && /title="當時沒有記錄，這是現在的名字\n打開這一位"/.test(hn) && !/Claude/.test(hn) && (hn.match(/ · /g) || []).length === 1, 'reason: r45_qa_who_no_by ' + hn);
+    const nm = pr('aaaa0', '整合統籌', { seat: 'seat_aaaa000000000001', code: 'aaaa0', name: '整合統籌', provider: 'claude', at: T }), hx = ans(a.P._card(nm, true));
+    ok(!/Claude|claude/.test(hx) && /title="打開這一位"/.test(hx), 'reason: r45_qa_who_no_model ' + hx);
+    const en = mk({ lang: 'en' }), he = ans(en.P._card(rn, true));
+    ok(/@aaaa0 舊名字</.test(he) && /title="Now called 新名字\nOpen this AI"/.test(he) && /claude-fable-5-2/.test(he), 'reason: r45_qa_who_lang ' + he);
+    // 點 ⇒ 打開那一位;找不到 ⇒ 說找不到
+    const tt = { hidden: true, append() {} }, el = { contains: () => true, querySelector: (q) => (q === '.qato' ? tt : null) }; a.P._bind(el);
+    a.box.__dlg = { cur: '', go(c) { if (c !== 'gone0') this.cur = c; } };
+    const btn = (sc) => { const b = { dataset: { qa: 'go', seat: sc } }; b.closest = (q) => (q === '[data-qa]' ? b : null); return { target: b }; };
+    await a.P._click(btn('9ad07')); const r1 = [a.box.__dlg.cur, tt.hidden]; await a.P._click(btn('gone0'));
+    ok(r1[0] === '9ad07' && r1[1] === true && tt.hidden === false && tt.textContent === '找不到這一位', 'reason: r45_qa_who_opens_seat ' + JSON.stringify([r1, tt.textContent]));
+    ok(/\.qawho\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/.test(css) && /\.qaa small\.qaby\{display:flex;[^}]*min-width:0/.test(css) && /\.qaby>span\{flex:none;white-space:pre\}/.test(css) && /\.qasp b\{min-width:0;overflow:hidden;text-overflow:ellipsis/.test(css), 'reason: r45_qa_who_long_name');
+    { const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'); ok(rd.includes('  api.modelOf = (b, m) => { try { return String(modelName(b, m)); } catch (e) { return String(m); } };'), 'reason: r45_qa_who_model_from_shell'); } }
+  // r45 同一輪有別席的信(qa_list mixed,9ad07 q_59c28246):寫「可能已在這則回答」,不寫成單純答完;點了展開並捲到答的那一段;沒有這欄照舊
+  { const a = mk(), base = FX.items.find((p) => p.state === 'answered' && p.a), mx = Object.assign(JSON.parse(JSON.stringify(base)), { mixed: true }), no = Object.assign(JSON.parse(JSON.stringify(base)), { mixed: false }), na = Object.assign(JSON.parse(JSON.stringify(base)), { mixed: true, a: null, state: 'asked' });
+    const B = '<button type="button" class="qamix" data-qa="mix">可能已在這則回答</button>', h0 = a.P._card(mx, false), h1 = a.P._card(mx, true);
+    ok(h0.includes('<p class="qa2">' + B) && /<small class="qaby">[\s\S]*<span> · <\/span><button type="button" class="qamix" data-qa="mix">可能已在這則回答<\/button><\/small>/.test(h1) && !a.P._card(no, true).includes('qamix') && !a.P._card(base, false).includes('qamix') && !a.P._card(na, false).includes('qamix')
+      && src.includes("if (k === 'mix') { ST.user[id] = true; paint(); const a = el.querySelector(`[data-qid=\"${id}\"] .qaa`); if (a && a.scrollIntoView) a.scrollIntoView(") && /\.qamix\{[^}]*color:var\(--hhot,#ff9a3c\)/.test(css), 'reason: r45_qa_mixed_not_plain ' + h0.slice(0, 400));
+    const en = mk({ lang: 'en' }); ok(en.P._card(mx, false).includes('>May already be answered here</button>'), 'reason: r45_qa_mixed_lang'); }
+  // r45 問答板自動收回(9ad07 q_74f40e4b;Andy 12-18「要有個設定，n秒不動、或未 hover 他就要收回去」):假時間;一個計時器;到 n 才收;游標在板上 / 釘住 / 0 不收;有動作從頭數;背景不數;設定存 qa_autohide
+  { const a = mk({ room: 'aaaa0' }), S = ST(a), Tm = { now: 0, q: [], id: 0 };
+    a.box.setTimeout = (f, ms) => { const id = ++Tm.id; Tm.q.push({ id, at: Tm.now + (ms || 0), f }); return id; };
+    a.box.clearTimeout = (id) => { Tm.q = Tm.q.filter((x) => x.id !== id); };
+    const adv = (ms) => { const end = Tm.now + ms; for (;;) { const d = Tm.q.filter((x) => x.at <= end).sort((x, y) => x.at - y.at)[0]; if (!d) break; Tm.q = Tm.q.filter((x) => x !== d); Tm.now = d.at; d.f(); } Tm.now = end; };
+    const srch = { value: '' }, el = { removeAttribute(k) { if (k === 'data-open') this.shut = (this.shut || 0) + 1; }, contains: () => true, querySelector: (q) => (q === '.qas' ? srch : null) }; a.P._bind(el);
+    const go = (o) => { el.shut = 0; Object.assign(S, { open: true, pin: false, hover: false, ah: 10, gone: {}, ahHold: 0 }, o || {}); a.box.document.hidden = false; a.P._arm(); };
+    go(); adv(9999); const r1 = [S.open, Tm.q.length]; adv(1);
+    ok(r1[0] === true && r1[1] === 1 && S.open === false && el.shut === 1 && Tm.q.length === 0, 'reason: r45_qa_autohide_at_n ' + JSON.stringify([r1, S.open, Tm.q.length]));
+    go({ hover: true }); adv(60000); const r2 = S.open && Tm.q.length === 1; S.hover = false; a.P._arm(); adv(9999); const r2b = S.open; adv(1);
+    ok(r2 && r2b && !S.open, 'reason: r45_qa_autohide_hover_keeps ' + JSON.stringify([r2, r2b, S.open]));
+    go({ pin: true }); adv(600000); ok(S.open && Tm.q.length === 0, 'reason: r45_qa_autohide_pinned_keeps ' + JSON.stringify([S.open, Tm.q.length]));
+    go({ ah: 0 }); adv(600000); ok(S.open && Tm.q.length === 0, 'reason: r45_qa_autohide_zero_never ' + JSON.stringify([S.open, Tm.q.length]));
+    go(); adv(8000); a.P._arm(); adv(8000); const r5 = S.open; adv(2000); ok(r5 && !S.open, 'reason: r45_qa_autohide_activity_restarts');
+    go(); srch.value = 'x'; a.box.document.activeElement = srch; adv(30000); const r6 = S.open; srch.value = ''; a.box.document.activeElement = null; adv(10000);
+    go({ gone: { qa_x: 1 } }); adv(30000); const r7 = S.open; S.gone = {}; adv(10000); const r7b = S.open;
+    go(); a.P.hold(true); adv(30000); const r8 = S.open; a.P.hold(false); adv(9999); const r8b = S.open; adv(1);
+    ok(r6 && r7 && !r7b && r8 && r8b && !S.open, 'reason: r45_qa_autohide_search_undo_preview_keep ' + JSON.stringify([r6, r7, r7b, r8, r8b, S.open]));
+    go(); a.box.document.hidden = true; a.H.visibilitychange(); a.P._arm(); adv(600000); const r9 = [S.open, Tm.q.length]; a.box.document.hidden = false; a.H.visibilitychange(); adv(9999); const r9b = S.open; adv(1);
+    ok(r9[0] && r9[1] === 0 && r9b && !S.open, 'reason: r45_qa_autohide_hidden_tab ' + JSON.stringify([r9, r9b, S.open]));
+    go(); a.P.close(); ok(Tm.q.length === 0 && !S.open, 'reason: r45_qa_autohide_one_timer_cleared');
+    const ld = src.slice(src.indexOf('  async function load() {'), src.indexOf('  // 共同對話(全席)發'));
+    ok(ld.length > 200 && !/arm\(|poke\(|open\(/.test(ld) && (src.match(/ST\.aht = setTimeout\(/g) || []).length === 1 && !/setInterval|requestAnimationFrame\(\(\) => ahPaint/.test(src), 'reason: r45_qa_autohide_new_answer_no_restart'); }
+  // 設定:qa_autohide {sec} 自己一個名字;這版 aibd 沒有 ⇒ 只放這個分頁並說;自訂 3–300 整數
+  { const a = mk(), S = ST(a), ss = {}; a.box.sessionStorage = { getItem: (k) => (k in ss ? ss[k] : null), setItem: (k, v) => { ss[k] = String(v); } };
+    await a.P._ahLoad(); const r0 = [S.ahOk, S.ah]; await a.P._ahSet(30);
+    ok(r0[0] === false && r0[1] === 10 && ss['aib.r40.qa_autohide'] === '30' && !a.sent.some((x) => x.type === 'prefs_set'), 'reason: r45_qa_autohide_no_pref_tab_only ' + JSON.stringify([r0, ss, a.sent]));
+    const b = mk(); b.P._use({ get: async (p) => (p === '/api/v1/prefs/qa_autohide' ? { name: 'qa_autohide', revision: 3, value: { sec: 5 } } : { events: [], next_cursor: 0 }) });
+    await b.P._ahLoad(); const r1 = [ST(b).ahOk, ST(b).ah]; await b.P._ahSet(0); const ps = b.sent.filter((x) => x.type === 'prefs_set');
+    ok(r1[0] === true && r1[1] === 5 && ps.length === 1 && JSON.stringify(ps[0]) === '{"type":"prefs_set","name":"qa_autohide","expected_revision":3,"value":{"sec":0}}', 'reason: r45_qa_autohide_saved_own_name ' + JSON.stringify([r1, ps]));
+    const c = mk(); c.P._use({ get: async (p) => (p === '/api/v1/prefs/qa_autohide' ? { name: 'qa_autohide', revision: 0, value: {} } : { events: [], next_cursor: 0 }) }); await c.P._ahLoad();
+    const bad = []; for (const t of ['2', '301', '7.5', 'abc', '']) { await c.P._ahCustom(t); if (ST(c).ah !== 10 || !ST(c).ahBad) bad.push(t); } await c.P._ahCustom('45');
+    ok(!bad.length && ST(c).ah === 45 && !ST(c).ahBad && ST(c).ahOk, 'reason: r45_qa_autohide_custom_3_300 ' + JSON.stringify([bad, ST(c).ah]));
+    ok(/<button type="button" class="qagear" data-qa="gear" aria-expanded="false">⚙<\/button>/.test(src) && /\['0', '5', '10', '30', 'c'\]/.test(src) && src.includes("ah: 10, ahRev: null") && /釘住時不會收/.test(src), 'reason: r45_qa_autohide_row'); }
 })());
 // r44(9ad07 轉 Andy 12-17 18:3x):AIB 標誌提示框寫出 local_label(r42(86911aa61f) · 0.2.0-preview.21);沒有 local_label 照舊
 {
@@ -15647,6 +15713,32 @@ lateChecks.push((async () => {
       const S1 = T.scrModel(Object.assign({}, H, { swap: { used_pct: 92, high: false } }), 'a'), S2 = T.scrModel(Object.assign({}, H, { swap: undefined, lease: { state: 'free', queue: 0 } }), 'a');
       ok(JSON.stringify(R) === JSON.stringify([['正常', ''], ['降速 70%', 'hot'], ['降速', 'hot'], ['有警告', 'bad'], ['96°', 'bad'], [null, ''], [null, ''], [null, '']]) && S1.alert === '' && S2.alert === '' && !('who' in S2) && !('queue' in S2)
         && T.stOf(Object.assign({}, H, { cpu: { used_pct: 5 } })) === 'busy' && T.stOf({ name: 'z', state: 'ok', cpu: { used_pct: 5 }, lease: { state: 'free' } }) === 'ok', 'reason: r45_host_real_fields ' + JSON.stringify([R, S1.alert, S2])); }
+    // r45 開機多久 up_s(18992 r45 主機列欄位;9ad07 q_602ff356:只在最大那一層畫，沒有這欄不畫):左下角 / 直立最後一行;有人在用、提醒、幾秒前先
+    { const tx = (s) => s.kids.filter((k) => k.tag === 'text').map((k) => k.textContent), no = { m: true, dk: true, tp: true, who: true, ago: false }, B = { name: 'u', kind: 'lease', state: 'ok', cpu: { used_pct: 9 } };
+      const pnt = (h, hz, tier, F) => { const s = T.scrModel(h, 'u'), e = mkE('svg'); T.scrPaint(e, s, hz, tier, F || no); return tx(e); };
+      const U = Object.assign({}, B, { up_s: 3 * 86400 + 5000 }), Uh = Object.assign({}, B, { up_s: 5 * 3600 + 59 }), Um = Object.assign({}, B, { up_s: 720 });
+      const r = [pnt(U, true, 3), pnt(Uh, true, 3), pnt(Um, false, 3), pnt(U, true, 2), pnt(U, false, 2), pnt(U, true, 1), pnt(B, true, 3), pnt(B, false, 3)];
+      const has = (a, t) => a.includes(t), anyUp = (a) => a.some((x) => /^開機 /.test(x));
+      const held = pnt(Object.assign({}, U, { lease: { state: 'held', owner: '9ad07', what: 'x' } }), true, 3);
+      T.setLang('en'); const en = pnt(U, true, 3); T.setLang('zh-TW');
+      ok(has(r[0], '開機 3 天') && has(r[1], '開機 5 時') && has(r[2], '開機 12 分') && !anyUp(r[3]) && !anyUp(r[4]) && !anyUp(r[5]) && !anyUp(r[6]) && !anyUp(r[7]) && !anyUp(held) && has(en, 'Up 3 d')
+        && T.scrModel(Object.assign({}, B, { up_s: -1 }), 'u').up === undefined && T.scrModel(Object.assign({}, B, { up_s: 'x' }), 'u').up === undefined, 'reason: r45_host_up_s_large_only ' + JSON.stringify([r, held, en])); }
+    // r45 Windows 沒讀(18992 q_c2bed9d3 state not_read + code;9ad07 q_602ff356):四個碼四語;不寫數字;被換過用警告色;unsupported 同一個樣子;不認得的碼「讀不到」
+    { const tx = (e) => e.kids.filter((k) => k.tag === 'text').map((k) => [k.textContent, k.a.class]), nr = (code, x) => Object.assign({ name: 'w-' + code, kind: 'lease', state: 'not_read', code, why: 'english words', os: 'windows', cpu: { used_pct: 50 }, mem: { used_pct: 61 }, up_s: 99999 }, x || {});
+      const pn = (h, hz, tier) => { const e = mkE('svg'); T.scrPaint(e, T.scrModel(h, h.name), hz, tier, { m: true, dk: true, tp: true, who: true, ago: true }); return tx(e); };
+      const H4 = ['win_not_allowed', 'win_certutil_unread', 'win_hash_differs', 'win_too_old'].map((c) => nr(c)), U = nr('win_made_up', { name: 'w-u' }), O = { name: 'w-old', kind: 'lease', state: 'unsupported', why: 'not_yet_windows_verified', os: 'windows' }, Ux = { name: 'w-x', kind: 'lease', state: 'unsupported', why: 'odd_code' };
+      const scr = H4.map((h) => pn(h, true, 3)), su = pn(U, true, 3), so = pn(O, true, 3), s1 = pn(H4[2], false, 1);
+      T.feed({ hosts: H4.concat([U, O, Ux]) }); const tp = (h) => plug.tip(h.name);
+      const words = ['還沒允許讀這台 Windows', '核對不了這台的讀取程式，所以沒讀', '這台的讀取程式被換過，所以沒讀', '這台的讀取程式太舊，要更新才讀得到'];
+      ok(H4.every((h) => T.stOf(h) === 'nr') && T.stOf(O) === 'uns' && JSON.stringify(scr.map((x) => x[0])) === JSON.stringify([['還不讀', 'hq hq1'], ['還不讀', 'hq hq1'], ['還不讀', 'hq hq4'], ['還不讀', 'hq hq1']]) && JSON.stringify(s1) === JSON.stringify([['還不讀', 'hq hq4']])
+        && JSON.stringify(su) === JSON.stringify([['讀不到', 'hq hq1']]) && JSON.stringify(so) === JSON.stringify([['還不讀', 'hq hq1']]) && scr.concat([su]).every((x) => x.length === 1 && !/\d/.test(x[0][0])), 'reason: r45_host_win_not_read_screen ' + JSON.stringify([scr, su, so]));
+      ok(H4.every((h, j) => tp(h).includes(`<div class="${j === 2 ? 'w' : 'd'}">${words[j]}</div><div class="d">AIB 只執行你允許過的那一版讀取程式</div>`) && tp(h).includes('沒有讀這台') && !/\d+%|開機/.test(tp(h)) && T.job(h) === words[j])
+        && tp(U).includes('<div class="d">讀不到</div>') && !tp(U).includes('AIB 只執行') && !tp(U).includes('made_up') && tp(Ux).includes('<div class="d">讀不到</div>') && tp(O).includes('Windows 主機這一版還沒驗過，先不讀')
+        && /\.send>\.hbtip \.w\{color:var\(--hhot,#ff9a3c\)/.test(fs.readFileSync(path.join(D, 'r40-widgets.css'), 'utf8')), 'reason: r45_host_win_not_read_tip ' + tp(H4[2]));
+      T.setLang('ja'); const ja = [T.whyTxt(H4[0]), T.whyTxt(U)]; T.setLang('en'); const en = [T.whyTxt(H4[3]), T.whyTxt(U), plug.tip(H4[2].name)]; T.setLang('zh-TW');
+      const i18 = fs.readFileSync(path.join(D, '../r40-i18n.js'), 'utf8');
+      ok(ja[0] === 'この Windows の読み取りはまだ許可されていません' && ja[1] === '読めません' && en[0] === 'This host\'s reader program is too old; update it to read' && en[1] === 'No data' && en[2].includes('AIB only runs the reader build you allowed')
+        && i18.includes("'沒有讀這台': ['This host was not read',") && i18.includes("'● 沒有讀這台': ['● This host was not read',"), 'reason: r45_host_win_not_read_lang ' + JSON.stringify([ja, en.slice(0, 2)])); T.feed({ hosts: [] }); }
     const txt = (s) => s.kids.filter((k) => k.tag === 'text').map((k) => k.textContent), all = { m: true, dk: true, tp: true, who: true, ago: true };
     const s3 = mkE('svg'), L3 = T.scrPaint(s3, M, true, 3, all), t3 = txt(s3), s1 = mkE('svg'); T.scrPaint(s1, M, false, 1, all); const s2 = mkE('svg'); T.scrPaint(s2, M2, true, 3, all); const sOff = mkE('svg'); T.scrPaint(sOff, T.scrModel(null, 'x'), true, 1, all);
     const s3n = mkE('svg'); T.scrPaint(s3n, M, true, 3, { m: false, dk: false, tp: false, who: false, ago: false });
