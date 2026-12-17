@@ -15448,6 +15448,31 @@ lateChecks.push((async () => {
     const miss = []; for (const l of ['en', 'ja', 'ko']) for (const k of new Set(keys)) if (!TR[l][k]) miss.push(l + ':' + k);
     const en = mk({ lang: 'en' }); en.P._st.tab = 'all'; await en.P._load(); const he = en.P._card(FX.items.find((p) => p.state === 'superseded'), false);
     ok(!miss.length && /Replaced by the next question/.test(he), 'reason: r43_qa_lang ' + miss.join()); }
+  // r45 誰答的(9ad07 q_981409a8;Andy 12-18「問答 也要帶出 回答的 當時席位是誰」):答的那一段先寫 @代號 名字 · 模型 · 時間;同名的靠代號分;改過名寫當時的、提示寫現在的;沒有 by 寫現在的名字 + 提示;沒有 model 不寫
+  { const base = FX.items.find((p) => p.state === 'answered' && p.a), T = '2026-12-18T00:14:00+08:00';
+    const pr = (seat, name, by) => Object.assign(JSON.parse(JSON.stringify(base)), { id: 'qa_' + seat, seat: 'seat_' + seat + '00000000001', seat_name: name, by });
+    const a = mk({ room: '' }); a.box.parent.modelName = (b, m) => (b === 'claude' && m === 'claude-fable-5-2' ? 'Claude Fable 5.2' : m); a.P._st.tab = 'all';
+    const s1 = pr('9ad07', 'AIB2整合統籌', { seat: 'seat_9ad0700000000001', code: '9ad07', name: 'AIB2整合統籌', provider: 'claude', model: 'claude-fable-5-2', at: T });
+    const s2 = pr('f6ed3', 'AIB2整合統籌', { seat: 'seat_f6ed300000000001', code: 'f6ed3', name: 'AIB2整合統籌', provider: 'claude', model: 'claude-opus-5-5', at: T });
+    const h1 = a.P._card(s1, true), h2 = a.P._card(s2, true), hm = (new Date(T)).toTimeString().slice(0, 5);
+    const ans = (h) => (h.match(/<div class="qaa"><small class="qaby">([\s\S]*?)<\/small>/) || [])[1] || '';
+    ok(/^<button type="button" class="qawho" data-qa="go" data-seat="9ad07"[^>]*data-st="--kc:var\(--sk-9ad07,var\(--gold\)\)"><span data-no-t>@9ad07 AIB2整合統籌<\/span><\/button><span data-no-t> · Claude Fable 5\.2<\/span><span> · /.test(ans(h1)) && ans(h1).endsWith(' · ' + hm + '</span>')
+      && /@f6ed3 AIB2整合統籌/.test(ans(h2)) && !/9ad07/.test(h2) && /class="qasp"[^>]*><b data-no-t>@9ad07 AIB2整合統籌<\/b>/.test(h1) && /<b data-no-t>@f6ed3 AIB2整合統籌<\/b>/.test(a.P._card(s2, false)), 'reason: r45_qa_who_same_name ' + ans(h1));
+    const rn = pr('aaaa0', '新名字', { seat: 'seat_aaaa000000000001', code: 'aaaa0', name: '舊名字', provider: 'claude', model: 'claude-fable-5-2', at: T }), hr = ans(a.P._card(rn, true));
+    ok(/@aaaa0 舊名字</.test(hr) && /title="現在叫 新名字\n打開這一位"/.test(hr) && !/新名字</.test(hr), 'reason: r45_qa_who_renamed ' + hr);
+    const nb = pr('aaaa0', '整合統籌', undefined), hn = ans(a.P._card(nb, true));
+    ok(/@aaaa0 整合統籌</.test(hn) && /title="當時沒有記錄，這是現在的名字\n打開這一位"/.test(hn) && !/Claude/.test(hn) && (hn.match(/ · /g) || []).length === 1, 'reason: r45_qa_who_no_by ' + hn);
+    const nm = pr('aaaa0', '整合統籌', { seat: 'seat_aaaa000000000001', code: 'aaaa0', name: '整合統籌', provider: 'claude', at: T }), hx = ans(a.P._card(nm, true));
+    ok(!/Claude|claude/.test(hx) && /title="打開這一位"/.test(hx), 'reason: r45_qa_who_no_model ' + hx);
+    const en = mk({ lang: 'en' }), he = ans(en.P._card(rn, true));
+    ok(/@aaaa0 舊名字</.test(he) && /title="Now called 新名字\nOpen this AI"/.test(he) && /claude-fable-5-2/.test(he), 'reason: r45_qa_who_lang ' + he);
+    // 點 ⇒ 打開那一位;找不到 ⇒ 說找不到
+    const tt = { hidden: true, append() {} }, el = { contains: () => true, querySelector: (q) => (q === '.qato' ? tt : null) }; a.P._bind(el);
+    a.box.__dlg = { cur: '', go(c) { if (c !== 'gone0') this.cur = c; } };
+    const btn = (sc) => { const b = { dataset: { qa: 'go', seat: sc } }; b.closest = (q) => (q === '[data-qa]' ? b : null); return { target: b }; };
+    await a.P._click(btn('9ad07')); const r1 = [a.box.__dlg.cur, tt.hidden]; await a.P._click(btn('gone0'));
+    ok(r1[0] === '9ad07' && r1[1] === true && tt.hidden === false && tt.textContent === '找不到這一位', 'reason: r45_qa_who_opens_seat ' + JSON.stringify([r1, tt.textContent]));
+    ok(/\.qawho\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/.test(css) && /\.qaa small\.qaby\{display:flex;[^}]*min-width:0/.test(css) && /\.qaby>span\{flex:none\}/.test(css) && /\.qasp b\{min-width:0;overflow:hidden;text-overflow:ellipsis/.test(css), 'reason: r45_qa_who_long_name'); }
 })());
 // r44(9ad07 轉 Andy 12-17 18:3x):AIB 標誌提示框寫出 local_label(r42(86911aa61f) · 0.2.0-preview.21);沒有 local_label 照舊
 {

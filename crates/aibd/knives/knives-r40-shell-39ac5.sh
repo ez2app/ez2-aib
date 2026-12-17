@@ -1119,6 +1119,20 @@ k shell.js $'const tk=$(\'.talk\');if(tk)tk.style.setProperty(\'--sw\',(SD.min?6
 k r40-extra.css ':root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:var(--gold-cap);' ':root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:#17140d;'
 # RS567 淺色裡上下拉把還是黑框(r45_f4_light_no_black)
 k r40-extra.css ':root[data-theme=light] .frb .pull{border-color:var(--gold-line);' ':root[data-theme=light] .frb .pull{border-color:#000;'
+# RS568 答的那一段沒寫誰答的(r45_qa_who_same_name)
+k r40-qa.js '${((w) => whoHtml(w) + (w.m' '${((w) => (w.m'
+# RS569 全席的名牌沒有代號,同名的兩位分不出來(r45_qa_who_same_name)
+k r40-qa.js '<b data-no-t>@${esc(sc)}${p.seat_name' '<b data-no-t>${p.seat_name'
+# RS570 改過名的寫成現在的名字(r45_qa_who_renamed)
+k r40-qa.js 'name: then || now,' 'name: now || then,'
+# RS571 沒有 by 的沒說這是現在的名字(r45_qa_who_no_by)
+k r40-qa.js '{ sc, name: now, tip: tr(' '{ sc, name: now, tip: void tr('
+# RS572 沒有 model 時拿別的字補上(r45_qa_who_no_model)
+k r40-qa.js 'const mdl = (b, m) => { if (!m) return' 'const mdl = (b, m) => { if (!m) m = b; if (!m) return'
+# RS573 點誰答的不會打開那一位(r45_qa_who_opens_seat)
+k r40-qa.js 'g.go(sc); if (!g' 'void sc; if (!g'
+# RS574 名字太長會把時間擠出去(r45_qa_who_long_name)
+k r40-qa.css '.qawho{flex:0 1 auto;min-width:0;' '.qawho{flex:none;min-width:0;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
