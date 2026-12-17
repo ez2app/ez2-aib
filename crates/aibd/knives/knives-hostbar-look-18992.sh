@@ -12,8 +12,9 @@ hl() { python3 -I scripts/knife.py crates/aibd/src/page_prefs.rs "$1" "$2" --exp
 hl '        if !o[k].as_u64().is_some_and(|n| (lo..=hi).contains(&n)) {' \
    '        if !o[k].as_u64().is_some_and(|n| (lo..=hi + 1).contains(&n)) {' \
    the_host_row_look_takes_its_own_shape_only
-# HL2 zoom stops at 220 (the spec's earlier bound), so 320 is refused
-hl '    ("zoom", 100, 320),' '    ("zoom", 100, 220),' \
+# HL2 zoom stops at 220 (the spec's earlier bound), so 320 is refused. The anchor starts at the
+# line break so it is LOOK_INTS's row, not the test's own copy of the spec (indented deeper).
+hl $'\n    ("zoom", 100, 320),' $'\n    ("zoom", 100, 220),' \
    the_host_row_look_takes_its_own_shape_only
 # HL3 a pos other than l / c / r is kept
 hl '    if !matches!(o["pos"].as_str(), Some("l" | "c" | "r")) {' \

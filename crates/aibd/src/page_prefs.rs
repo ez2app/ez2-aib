@@ -759,8 +759,18 @@ mod tests {
     /// SPEC-hostbar-look-9ad07-1217: the host row's look, every key, each in its bounds.
     #[test]
     fn the_host_row_look_takes_its_own_shape_only() {
+        // The spec's bounds, written out here rather than read from LOOK_INTS, so a bound
+        // changed in the code turns this red (HL2 survived when the test read LOOK_INTS).
+        let spec: [(&str, u64, u64); 6] = [
+            ("size", 80, 150),
+            ("zoom", 100, 320),
+            ("gap", 6, 28),
+            ("deg", 1, 10),
+            ("thick", 1, 3),
+            ("speed", 60, 800),
+        ];
         let mut goods = vec![look()];
-        for (k, lo, hi) in LOOK_INTS {
+        for (k, lo, hi) in spec {
             for n in [lo, hi] {
                 let mut g = look();
                 g[k] = json!(n);
@@ -786,7 +796,7 @@ mod tests {
             );
         }
         let mut bads = Vec::new();
-        for (k, lo, hi) in LOOK_INTS {
+        for (k, lo, hi) in spec {
             for v in [json!(lo - 1), json!(hi + 1), json!(2.5), json!("100")] {
                 let mut b = look();
                 b[k] = v;
