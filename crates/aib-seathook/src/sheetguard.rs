@@ -185,6 +185,35 @@ pub fn judge(cmd: &str) -> Guard {
     Guard::Pass
 }
 
+/// The words of every piece a command runs, split as [`judge`] splits it (keyguard layer A, afb95
+/// r45 M2): a heredoc body handed to a shell or to ssh is split too, and so is the text after a
+/// shell's `-c`. `Err` = the command (or such a body) cannot be split.
+pub fn pieces_of(cmd: &str) -> Result<Vec<Vec<String>>, String> {
+    let mut queue = split(cmd)?.pieces;
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < queue.len() {
+        let p = queue[i].clone();
+        i += 1;
+        if let Ok(Some((n, args))) = program_of(&p) {
+            if SHELL_LIKE.contains(&n.as_str()) || SSH_LIKE.contains(&n.as_str()) {
+                for b in &p.bodies {
+                    queue.extend(split(b)?.pieces);
+                }
+            }
+            if SHELL_LIKE.contains(&n.as_str()) {
+                if let Some(at) = args.iter().position(|a| a == "-c") {
+                    if let Some(text) = args.get(at + 1) {
+                        queue.extend(split(text)?.pieces);
+                    }
+                }
+            }
+        }
+        out.push(p.words);
+    }
+    Ok(out)
+}
+
 /// `SIGN-` only at the start of a word: DESIGN-notes.md names no sheet, while ./SIGN-, /SIGN-, a quote,
 /// =SIGN- or $(…SIGN- in front still count (f163c r3 L1, c2f0b: any character that is not a letter or digit)
 fn names_sheet(text: &str) -> bool {

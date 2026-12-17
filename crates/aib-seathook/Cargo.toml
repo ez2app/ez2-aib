@@ -9,9 +9,9 @@ publish = false
 
 [dependencies]
 serde_json = "1"
-
-# afb95 REVIEW-rules-l1 M1: the disk IO back to the default at start (xtask SYS_ALLOWED)
-[target.'cfg(target_os = "macos")'.dependencies]
+sha2 = "0.10.9"
+# afb95 REVIEW-rules-l1 M1: the disk IO back to the default at start (xtask SYS_ALLOWED, macOS);
+# keyguard (r45): `ssh -G` / `ssh-keygen -y` with 5 s and the whole process group killed (L1)
 aib-sys = { path = "../aib-sys" }
 
 [dev-dependencies]
