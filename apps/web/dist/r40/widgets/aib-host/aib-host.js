@@ -103,7 +103,7 @@
   // 畫一張螢幕(只在內容變了才叫):清掉重建這一張 SVG 的子元素;回傳狀態燈(使用中會閃，由 ctx.raf 改 opacity)
   function scrPaint(s, M, hz, tier, F) {
     const W = hz ? 168 : 72, kids = [], lamps = [], dead = !!DIM[M.st];
-    // 類名都加 hq 前綴(頁面上 ws.css 有 .sv、chat.css 有 .st / .na / .g 之類的通用類名，會撞到;andymini 實走看到空間條被撐成大方塊、字疊在一起)
+    // 類名都加 hq 前綴(頁面上 ws.css 有 .sv、chat.css 有 .st / .na / .g 之類的通用類名，會撞到;測試機實走看到空間條被撐成大方塊、字疊在一起)
     const T = (x, y, z, t, cls, end) => { const e = svg('text', { x, y, 'font-size': z, class: 'hq ' + (HQ[cls] || 'hq0'), 'text-anchor': end || 'start' }); e.textContent = t; kids.push(e); return e; };
     const bar = (x, y, w, hh, v, cls) => { kids.push(svg('rect', { class: 'hqb', x, y, width: w, height: hh, rx: hh / 2 }), svg('rect', { class: 'hqv ' + (HQV[cls] || 'hqv0'), x, y, width: Math.max(hh, w * Math.min(100, v) / 100).toFixed(1), height: hh, rx: hh / 2 })); };
     const crv = (x, y, w, hh, sw) => { const L = M.line; if (!L) return; const p = L.map((v, i) => `${(x + i * w / (L.length - 1)).toFixed(1)},${(y + hh - Math.min(100, v) / 100 * hh).toFixed(1)}`).join(' ');
@@ -194,7 +194,7 @@
       const lo = A.st === 'busy' && lk.busy !== false ? ((A.bl = (A.bl + dt) % 1.2) < 0.6 ? '1' : '0.3') : '';
       if (lo !== A.lo) { A.lo = lo; for (const e of A.lamps) e.style.opacity = lo; }
       // 系統標誌三層光(外框畫在坐墊前):光環跟主機外框同一個角度 A.ang 轉;光暈與圖案約 4 秒呼吸一輪。
-      //   andymini 實走(12-17 23:07,6 台 60 秒):寫在格子上的 CSS 變數 20 fps,開比關多約 8 個百分點 ⇒ 照規格降到 10 fps,
+      //   測試機實走(12-17 23:07,6 台 60 秒):寫在格子上的 CSS 變數 20 fps,開比關多約 8 個百分點 ⇒ 照規格降到 10 fps,
       //   改由外框的 ctx.badge 直接改三層的 transform / opacity(各自一層合成，不重算整格的樣式)。變不到 0.01 不送;沒有系統、連不上、光效關 = 不送(CSS 照靜態)
       const fx = A.os && !DIM[A.st] && ctx.badge ? (lk.fx === 0 || lk.fx === 1 ? lk.fx : 2) : 0;
       A.bt += dt;

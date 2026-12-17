@@ -15612,7 +15612,7 @@ lateChecks.push((async () => {
       && !txt(s3n).some((x) => /^(記憶體|空間|溫度|9ad07)/.test(x)) && txt(sEn).includes('⚠ Low disk') && txt(sEn).includes('No data'), 'reason: r45_sofafx_screen_real ' + JSON.stringify([t3, txt(s1), txt(s2), txt(sEn)]));
     ok(ah.includes("const L = HIST.get(h.name) || []; L.push(c);") && !/for \(let i = 0; i < 13; i\+\+\) L\.push/.test(ah) && !/FAN\b|hfan|hled|Math\.random\(\) < cpu/.test(ah) && !/\.hfan|\.hled|fanb/.test(hc)
       && ah.includes("if (ls && typeof ls.owner === 'string' && ls.owner) { M.who = ls.owner.slice(0, 12); if (typeof ls.what === 'string' && ls.what) M.run = ls.what.slice(0, 60);") && !/innerHTML/.test(ah.slice(ah.indexOf('function scrPaint'), ah.indexOf('// 顏色(樣稿 auColor)'))), 'reason: r45_sofafx_no_fake');
-    // 標誌光效:共用 ctx.raf、同一個角度 A.ang;10 fps(andymini 實走 20 fps 多約 8 個百分點,照規格降)、經 ctx.badge 只改 transform / opacity;變不到 0.01 不送;連不上 / 光效關 / 沒有系統不送;減少動態不開;沒有 CSS 無限動畫、沒有 blur
+    // 標誌光效:共用 ctx.raf、同一個角度 A.ang;10 fps(測試機實走 20 fps 多約 8 個百分點,照規格降)、經 ctx.badge 只改 transform / opacity;變不到 0.01 不送;連不上 / 光效關 / 沒有系統不送;減少動態不開;沒有 CSS 無限動畫、沒有 blur
     const run = (o) => { const el = mkE('div'); let cb = null; const ctx = { key: 'a', style: o.style || 'v', lang: 'zh-TW', reducedMotion: !!o.still, look: o.look || {}, subscribe: (n, f) => { f({ hosts: [o.h] }); return () => {}; }, raf: (f) => { cb = f; return () => {}; }, badge: (o, a, l) => W.push([o, a, l]) }; const W = [];
       plug.mount(el, ctx); if (cb) for (let i = 0; i < 40; i++) cb(0.05); return { el, W, cb }; };
     const hOk = { name: 'a', kind: 'lease', state: 'ok', os: 'macos', cpu: { used_pct: 40 } }, r2 = run({ h: hOk }), r1 = run({ h: hOk, look: { fx: 1 } }), r0 = run({ h: hOk, look: { fx: 0 } }), rOff = run({ h: { name: 'a', state: 'offline', os: 'macos' } }), rNo = run({ h: { name: 'a', state: 'ok' } }), rS = run({ h: hOk, still: true });
@@ -15717,6 +15717,12 @@ lateChecks.push((async () => {
     ok(sl2.includes("settings: { get: () => post('/api/v1/act', { type: 'plugin_settings_get', id: plug.id }).then((j) => j && j.values),") && sl2.includes("{ type: 'plugin_settings_set', id: plug.id, expected_revision: j.revision, patch }") && !/settings: \{ get: \(\) => Promise\.reject/.test(sl2) && /store: \{ get: \(\) => Promise\.reject\(Object\.assign\(new Error\('not_wired'\)/.test(sl2), 'reason: r45_ctx_settings_wired');
     // F1(9ad07 r44):左欄收合後重新整理，對話框量之前先寫上左欄寬度(產生器規則 S56,不手改 dist)
     { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'); ok(sh.includes("const tk=$('.talk');if(tk)tk.style.setProperty('--sw',(SD.min?64:SD.w)+'px');const b=slot.getBoundingClientRect();") && fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8').includes("'S56');"), 'reason: r45_f1_fold_reload_measure'); }
+    // F4(9ad07 r44):淺色裡「共同對話」「數據與設定」、「小 中 大」、工具列按鈕外框、上下兩顆拉把不再是黑底 / 黑框(照 VIEW-light-accent);r40-extra.css 對話框也載
+    { const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), ch = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+      ok(xc.includes(':root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:var(--gold-cap);color:var(--gold-soft);box-shadow:none}')
+        && xc.includes(':root[data-theme=light] .rm .rmz.seg button:not([aria-pressed=true]),:root[data-theme=light] .frh .seg button:not([aria-pressed=true]){background:var(--gold-cap);color:var(--gold-soft)}')
+        && xc.includes(':root[data-theme=light] .bt.tab{border-color:var(--gold-line)}') && xc.includes(':root[data-theme=light] .frh .pull,:root[data-theme=light] .frb .pull{border-color:var(--gold-line);background:linear-gradient(var(--gold-cap),var(--gold-hov));box-shadow:none}')
+        && ch.includes('<link rel="stylesheet" href="r40-extra.css">'), 'reason: r45_f4_light_no_black'); }
     // 加主機在面板第一顆;恢復預設只還原外觀;小膠囊選單拿掉;設定面板的顏色都用佈景變數
     HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=reset]') } }); const rs = JSON.stringify(HB.look) === JSON.stringify(vm.runInContext('hbLookFix(null)', bx)) && HB.P.style === 'h';
     HB.setOpen(true); HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=add]') } });
@@ -15725,7 +15731,7 @@ lateChecks.push((async () => {
     // 位置靠左 / 置中 / 靠右:主機列、主機面板、設定面板一起走;底下的字、連不上的樣子由外掛照設定畫
     ok(sl2.includes("const pos = HB.look.pos, rs = pos === 'r' ? right + 'px' : '', ls = pos === 'l' ? Math.round(lim - hr.left) + 'px' : pos === 'c' ? Math.round(t.offsetLeft + t.offsetWidth / 2) + 'px' : '';") && sl2.includes('for (const x of [HB.root, HB.pop, HB.sp]) {')
       && wc2.includes('.send>.hb.pc,.send>.hbpop.pc,.send>.hbset.pc{translate:-50% 0}') && wc2.includes('.hb.tx .hbh[data-tx]::after{content:attr(data-tx);'), 'reason: r45_panel_pos_label');
-    // 面板實走(andymini 12-17):窄視窗高度照上面剩多少、按了以後焦點放回同一顆、重點色字走 --gold-soft(淺色 / 玫瑰底對比)
+    // 面板實走(測試機 12-17):窄視窗高度照上面剩多少、按了以後焦點放回同一顆、重點色字走 --gold-soft(淺色 / 玫瑰底對比)
     // 面板第二輪(9ad07):上緣停在「記憶體 / 空間」膠囊下面;面板是一欄，標題 / 加主機 / 分頁 / 底下那行固定，只有中間捲
     ok(sl2.includes('p.style.maxHeight = room > 0 ? Math.max(180, Math.round(room)) + \'px\' : \'\';') && sl2.includes('lim = Math.max(HB.clipTop(hs) + 52, gr && gr.height ? gr.bottom + 8 : 0); return hs.getBoundingClientRect().top - 38 - lim;')
       && /\.send>\.hbset\{[^}]*display:flex;flex-direction:column;overflow:hidden;/.test(wc2) && wc2.includes('.hbset>h2,.hbset>.hsadd,.hbset>.hstabs,.hbset>.hsft{flex:none}.hbset>.hsbody{flex:1 1 auto;min-height:0;overflow:hidden auto;') && (sl2.match(/HB\.setDraw\(\); back\(\); return;/g) || []).length === 2
