@@ -15474,6 +15474,12 @@ lateChecks.push((async () => {
     ok(r1[0] === '9ad07' && r1[1] === true && tt.hidden === false && tt.textContent === '找不到這一位', 'reason: r45_qa_who_opens_seat ' + JSON.stringify([r1, tt.textContent]));
     ok(/\.qawho\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/.test(css) && /\.qaa small\.qaby\{display:flex;[^}]*min-width:0/.test(css) && /\.qaby>span\{flex:none;white-space:pre\}/.test(css) && /\.qasp b\{min-width:0;overflow:hidden;text-overflow:ellipsis/.test(css), 'reason: r45_qa_who_long_name');
     { const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'); ok(rd.includes('  api.modelOf = (b, m) => { try { return String(modelName(b, m)); } catch (e) { return String(m); } };'), 'reason: r45_qa_who_model_from_shell'); } }
+  // r45 同一輪有別席的信(qa_list mixed,9ad07 q_59c28246):寫「可能已在這則回答」,不寫成單純答完;點了展開並捲到答的那一段;沒有這欄照舊
+  { const a = mk(), base = FX.items.find((p) => p.state === 'answered' && p.a), mx = Object.assign(JSON.parse(JSON.stringify(base)), { mixed: true }), no = Object.assign(JSON.parse(JSON.stringify(base)), { mixed: false }), na = Object.assign(JSON.parse(JSON.stringify(base)), { mixed: true, a: null, state: 'asked' });
+    const B = '<button type="button" class="qamix" data-qa="mix">可能已在這則回答</button>', h0 = a.P._card(mx, false), h1 = a.P._card(mx, true);
+    ok(h0.includes('<p class="qa2">' + B) && /<small class="qaby">[\s\S]*<span> · <\/span><button type="button" class="qamix" data-qa="mix">可能已在這則回答<\/button><\/small>/.test(h1) && !a.P._card(no, true).includes('qamix') && !a.P._card(base, false).includes('qamix') && !a.P._card(na, false).includes('qamix')
+      && src.includes("if (k === 'mix') { ST.user[id] = true; paint(); const a = el.querySelector(`[data-qid=\"${id}\"] .qaa`); if (a && a.scrollIntoView) a.scrollIntoView(") && /\.qamix\{[^}]*color:var\(--hhot,#ff9a3c\)/.test(css), 'reason: r45_qa_mixed_not_plain ' + h0.slice(0, 400));
+    const en = mk({ lang: 'en' }); ok(en.P._card(mx, false).includes('>May already be answered here</button>'), 'reason: r45_qa_mixed_lang'); }
   // r45 問答板自動收回(9ad07 q_74f40e4b;Andy 12-18「要有個設定，n秒不動、或未 hover 他就要收回去」):假時間;一個計時器;到 n 才收;游標在板上 / 釘住 / 0 不收;有動作從頭數;背景不數;設定存 qa_autohide
   { const a = mk({ room: 'aaaa0' }), S = ST(a), Tm = { now: 0, q: [], id: 0 };
     a.box.setTimeout = (f, ms) => { const id = ++Tm.id; Tm.q.push({ id, at: Tm.now + (ms || 0), f }); return id; };

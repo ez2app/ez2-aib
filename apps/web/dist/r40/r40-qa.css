@@ -54,3 +54,4 @@
 .qaah{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--gold-line,rgba(232,184,58,.35));font-size:12px}.qaah[hidden]{display:none}
 .qaseg{display:inline-flex;border:1px solid var(--gold-line,rgba(232,184,58,.35));border-radius:999px;overflow:hidden}.qaseg button{border:0;background:none;color:inherit;font:inherit;padding:2px 9px;cursor:pointer}.qaseg button[aria-pressed=true]{background:var(--gold-cap,rgba(232,184,58,.18));color:var(--gold-soft,var(--gold,#e8b83a));font-weight:600}.qaseg button:disabled{opacity:.5;cursor:default}
 .qaahn{width:64px;font:inherit;padding:1px 6px}.qaahn[aria-invalid]{outline:1px solid var(--bad,#d9534f)}.qaahm{flex-basis:100%;opacity:.8}.qaahm:empty{display:none}
+.qamix{border:0;background:none;padding:0;font:inherit;color:var(--hhot,#ff9a3c);text-decoration:underline dotted;cursor:pointer;margin-right:6px}.qaby>.qamix{flex:none}

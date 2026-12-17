@@ -1173,6 +1173,8 @@ k widgets/aib-host/aib-host.js '&& !M.code ?' '&& false ?'
 k widgets/aib-host/aib-host.js ') return w; if (DIM[st])' ') void w; if (DIM[st])'
 # RS594 對話那一框拿不到模型的名字,只寫代號(r45_qa_who_model_from_shell)
 k r40-data.js '  api.modelOf = (b, m) =>' '  api.modelOf0 = (b, m) =>'
+# RS595 同一輪有別席的信，還是寫成單純答完(r45_qa_mixed_not_plain)
+k r40-qa.js '(p.mixed === true && p.a ?' '(false ?'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
