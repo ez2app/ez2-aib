@@ -885,6 +885,16 @@ k widgets/r40-widgets.css ".hb:not(.closed) .hbfold[data-fit=true]{overflow:visi
 k widgets/aib-host/aib-host.js "os = osOf(h) ? ' · ' + OS[osOf(h)][0] :" "os = false ? '' :"
 # RS449 系統小圖示又不在卡底正中(r44_hostcard_os_icon_inline)
 k widgets/aib-host/aib-host.css ".hbx .hos{position:absolute;left:50%;bottom:-5px;" ".hbx .hos{position:absolute;right:-3px;bottom:-3px;"
+# RS450 鄰卡讓位又只靠 :has()(不支援的瀏覽器不讓位;r44_hostcard_neighbors_class)
+k widgets/r40-slots.js "if (x.classList.contains('hbl') !== l) x.classList.toggle('hbl', l);" ""
+# RS451 hbl / hbr 沒有樣式(r44_hostcard_neighbors_no_has)
+k widgets/r40-widgets.css ".hb .hbh.hbl{transform:translateX(calc(-1 * var(--hbp)))}" ".hb .hbh.hbl{}"
+# RS452 取樣器沒回 os 也不退讀主機清單(Windows 主機沒有圖示;r44_hostcard_os_from_host_list)
+k widgets/r40-slots.js "if (h && typeof h.name === 'string' && !h.os && m[h.name]) h.os = m[h.name];" "if (false) h.os = m[h.name];"
+# RS453 另一個方向:主機清單的 os 蓋掉取樣器讀到的(r44_hostcard_os_from_host_list)
+k widgets/r40-slots.js "if (h && typeof h.name === 'string' && !h.os && m[h.name]) h.os = m[h.name];" "if (h && typeof h.name === 'string' && m[h.name]) h.os = m[h.name];"
+# RS454 每次取樣都去讀主機清單(r44_hostcard_os_from_host_list)
+k widgets/r40-slots.js "if (HOS.p || (HOS.map && HOS.keys === k)) return" "if (HOS.p) return"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

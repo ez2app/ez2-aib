@@ -106,9 +106,10 @@
 .hb:not(.v) .hbh{--hbp:33px}
 /* r44(Andy 12-17 19:5x):滑過一張 ⇒ 那張放大 1.6 倍、往上浮(可以超出主機列上框線),左右鄰卡讓位(推開,不是蓋上去);只用 transform,不重排 */
 .hb .hbh:hover,.hb .hbh:focus-visible{transform:translateY(-10px) scale(1.6);z-index:6}
-.hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{transform:translateX(var(--hbp))}
+.hb .hbh.hbr,.hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{transform:translateX(var(--hbp))} /* hbl / hbr 由 r40-slots.js 換卡時加(每個瀏覽器都行);:has() 是加分 */
+.hb .hbh.hbl{transform:translateX(calc(-1 * var(--hbp)))}
 .hb .hbh:has(~ .hbh:hover),.hb .hbh:has(~ .hbh:focus-visible){transform:translateX(calc(-1 * var(--hbp)))}
-@media (prefers-reduced-motion:reduce){.hb .hbh,.hb .hbh:hover,.hb .hbh:focus-visible,.hb .hbh:hover ~ .hbh,.hb .hbh:has(~ .hbh:hover),.hb .hbh:focus-visible ~ .hbh,.hb .hbh:has(~ .hbh:focus-visible){transform:none;transition:none}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow:inset 0 0 0 1px var(--gold)}}
+@media (prefers-reduced-motion:reduce){.hb .hbh,.hb .hbh.hbl,.hb .hbh.hbr,.hb .hbh:hover,.hb .hbh:focus-visible,.hb .hbh:hover ~ .hbh,.hb .hbh:has(~ .hbh:hover),.hb .hbh:focus-visible ~ .hbh,.hb .hbh:has(~ .hbh:focus-visible){transform:none;transition:none}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow:inset 0 0 0 1px var(--gold)}}
 .hb .hbh:hover,.hb .hbh:focus-visible{background:var(--goldbg)}
 .hb .hbh.sel{background:var(--goldbg);box-shadow:inset 0 0 0 1px var(--gold3)}
 .hb .hbh.drag{opacity:.6}

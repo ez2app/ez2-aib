@@ -36,12 +36,24 @@
     if (!s) { s = { id, name, data: undefined, ok: null, subs: new Set(), t: 0, focus: new Set(), cad: 30 }; STREAMS.set(k, s); }
     return s;
   }
+  // r44(9ad07 12-17;Andy「支援大部分瀏覽器」那封的第 2 件):取樣器沒回 os(Windows 主機不經取樣器、state=unsupported)⇒ 退讀主機清單的 os。
+  //   外框讀一次 managed_host_candidates {kind:'test'}(ws.js hsCandLoad 同一支;只回名字、os,不回位址 / 帳號 / 鑰匙),主機名單變了才再讀;串流那台已有 os 不蓋
+  const OSN = (v) => { const o = String(v || '').toLowerCase(); return /^(mac|macos|darwin|osx)$/.test(o) ? 'macos' : /^(win|windows)$/.test(o) ? 'windows' : /^linux$/.test(o) ? 'linux' : ''; };
+  const HOS = { map: null, p: null, keys: '' };
+  function hostOs(names) {
+    const k = names.slice().sort().join('\n'); if (HOS.p || (HOS.map && HOS.keys === k)) return HOS.p || Promise.resolve(HOS.map);
+    const o = owner(); if (!o) return Promise.resolve(HOS.map);
+    HOS.keys = k; HOS.p = o.act('managed_host_candidates', { kind: 'test' }, '').then((r) => { const m = {}; for (const h of (r && Array.isArray(r.hosts) ? r.hosts : [])) if (h && typeof h.name === 'string' && OSN(h.os)) m[h.name] = OSN(h.os); HOS.map = m; return m; }, () => { HOS.map = HOS.map || {}; return HOS.map; }).finally(() => { HOS.p = null; });
+    return HOS.p;
+  }
+  function withOs(r, m) { if (!m || !r || !Array.isArray(r.hosts)) return r; for (const h of r.hosts) if (h && typeof h.name === 'string' && !h.os && m[h.name]) h.os = m[h.name]; return r; }
   async function pull(s) {
     clearTimeout(s.t); s.t = 0;
     if (document.hidden) return; // 沒有頁面在前景就停;回來再讀
     try {
       const r = await get('/api/v1/plugins/' + encodeURIComponent(s.id) + '/data/' + encodeURIComponent(s.name));
       // 回什麼就給什麼(不包 data;18992 6e6786c313):{plugin_on, stream, asof, hosts};plugin_on:false = 外掛關著。取樣間隔逐台給 ⇒ 取最短的(最少 5 秒)
+      if (s.name === 'host.samples@1' && r && Array.isArray(r.hosts) && r.hosts.some((h) => h && !h.os)) withOs(r, await hostOs(r.hosts.map((h) => h && h.name).filter(Boolean)));
       s.ok = true; s.data = r; s.on = !(r && r.plugin_on === false);
       const C = (r && Array.isArray(r.hosts) ? r.hosts : []).map((h) => Number(h && h.cadence_s)).filter((n) => n > 0);
       s.cad = Math.max(5, C.length ? Math.min(...C) : Number(r && r.cadence_s) || 30);
@@ -191,7 +203,8 @@
       const pop = el('div', 'hbpop'); pop.hidden = true; pop.setAttribute('role', 'dialog');
       const tip = el('div', 'hbtip'); tip.hidden = true; tip.setAttribute('role', 'tooltip');
       HB.root = r; HB.pop = pop; HB.tip = tip; HB.fold = fold; HB.fix = fix; HB.arw = arw; HB.add = add; HB.ap = ap; HB.none = none;
-      r.addEventListener('click', HB.click); r.addEventListener('pointerover', HB.over); r.addEventListener('pointerleave', () => { HB.hov = null; HB.showTip(); });
+      r.addEventListener('click', HB.click); r.addEventListener('pointerover', HB.over); r.addEventListener('pointerleave', () => { HB.hov = null; HB.push(null); HB.showTip(); });
+      r.addEventListener('focusin', (e) => { const c = e.target.closest && e.target.closest('[data-hbk]'); HB.push(c || null); }); r.addEventListener('focusout', (e) => { if (!r.contains(e.relatedTarget)) HB.push(HB.hov ? HB.cells.get(HB.hov) && HB.cells.get(HB.hov).el : null); });
       r.addEventListener('pointerdown', HB.down);
       fold.addEventListener('wheel', (e) => { if (fold.scrollWidth <= fold.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); fold.scrollLeft += e.deltaY; }, { passive: false }); // 收合段太長:滾輪左右捲
       document.addEventListener('pointerdown', (e) => { if (!HB.root || HB.root.contains(e.target) || (HB.pop && HB.pop.contains(e.target))) return; if (!HB.ap.hidden) HB.addOpen(false); });
@@ -252,7 +265,12 @@
       if (b.dataset.hb === 'addhost') { HB.addOpen(false); if (HB.pv) { if (window.__r40Todo) window.__r40Todo(hbSay(HB_PV)); return; } openTarget(HB.plug, 'add_host'); return; }
       if (b.dataset.hbk) HB.panel(HB.sel === b.dataset.hbk ? null : b.dataset.hbk);
     },
-    over(e) { const c = e.target.closest && e.target.closest('[data-hbk]'); const k = c ? c.dataset.hbk : null; if (k !== HB.hov) { HB.hov = k; HB.showTip(); } },
+    over(e) { const c = e.target.closest && e.target.closest('[data-hbk]'); const k = c ? c.dataset.hbk : null; if (k !== HB.hov) { HB.hov = k; HB.push(c); HB.showTip(); } },
+    // r44(9ad07:支援大部分瀏覽器):放大那顆的左右鄰卡讓位,不只靠 CSS :has();換卡(pointerover / leave、focusin / out)才改,同一張上不重複動
+    push(c) {
+      if (HB.pushed === c) return; HB.pushed = c || null;
+      for (const z of [HB.fold, HB.fix]) if (z) for (const x of z.children) { const l = !!c && c.parentElement === z && !!(x.compareDocumentPosition(c) & 4), rr = !!c && c.parentElement === z && !!(c.compareDocumentPosition(x) & 4); if (x.classList.contains('hbl') !== l) x.classList.toggle('hbl', l); if (x.classList.contains('hbr') !== rr) x.classList.toggle('hbr', rr); }
+    },
     showTip() {
       const t = HB.tip; if (!t) return;
       const k = HB.hov, c = k && HB.cells.get(k), d = HB.plug;

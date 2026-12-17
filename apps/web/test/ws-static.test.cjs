@@ -16160,6 +16160,23 @@ lateChecks.push((async () => {
   ok(JSON.stringify(plug.hosts(D)) === '["mac-a","pro13","eu01","ez-shop","m1","win1","x9"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
   const st = plug.hosts(D).map((k) => plug._t.stOf(D.hosts.find((h) => h.name === k))).join();
   ok(st === 'busy,off,lowd,ok,wait,uns,off', 'reason: r40_host_states ' + st);
+  // r44(9ad07:支援大部分瀏覽器):鄰卡讓位由 JS 換卡時加 hbl / hbr(不只靠 :has);取樣器沒回 os ⇒ 退讀主機清單的 os(兩個方向)
+  { const i = sl.indexOf('  const OSN = (v) =>'), j = sl.indexOf('  async function pull(s) {'), acts = [];
+    const bx = { Promise, Array, String, Object, JSON }; bx.owner = () => ({ act: async (t, b) => { acts.push([t, b]); return { hosts: [{ name: 'andywin', os: 'windows' }, { name: 'ben', os: 'Windows' }, { name: 'mac-a', os: 'mac' }, { name: 'x', os: 'plan9' }] }; } });
+    vm.createContext(bx); vm.runInContext(sl.slice(i, j) + '\nthis.hostOs = hostOs; this.withOs = withOs; this.OSN = OSN;', bx);
+    const m = await bx.hostOs(['andywin', 'ben', 'mac-a']); await bx.hostOs(['ben', 'mac-a', 'andywin']);
+    const R = bx.withOs({ hosts: [{ name: 'andywin', state: 'unsupported' }, { name: 'mac-a', os: 'linux' }, { name: 'x' }, { name: 'zz' }] }, m);
+    ok(JSON.stringify(m) === '{"andywin":"windows","ben":"windows","mac-a":"macos"}' && acts.length === 1 && JSON.stringify(acts[0]) === '["managed_host_candidates",{"kind":"test"}]'
+      && R.hosts[0].os === 'windows' && R.hosts[1].os === 'linux' && !('os' in R.hosts[2]) && !('os' in R.hosts[3]), 'reason: r44_hostcard_os_from_host_list ' + JSON.stringify([m, acts, R]));
+    ok(sl.includes("if (s.name === 'host.samples@1' && r && Array.isArray(r.hosts) && r.hosts.some((h) => h && !h.os)) withOs(r, await hostOs("), 'reason: r44_hostcard_os_only_when_missing'); }
+  { const a = sl.indexOf('    push(c) {'), b = sl.indexOf('\n    },', a) + 6;
+    const mk = (n) => { const z = { children: [] }; for (let k = 0; k < n; k++) { const x = { i: k, parentElement: z, cls: new Set(), classList: { contains: (c) => x.cls.has(c), toggle: (c, v) => { if (v) x.cls.add(c); else x.cls.delete(c); } }, compareDocumentPosition: (o) => (o.i > x.i ? 4 : o.i < x.i ? 2 : 0) }; z.children.push(x); } return z; };
+    const fold = mk(4), fix = mk(2), HB = { fold, fix, pushed: null }; vm.runInNewContext('HB.push = function ' + sl.slice(a + 4, b).replace(/^push/, '').replace(/,\s*$/, '') + ';', { HB });
+    const cls = () => [...fold.children, ...fix.children].map((x) => (x.cls.has('hbl') ? 'L' : x.cls.has('hbr') ? 'R' : '-')).join('');
+    HB.push(fold.children[2]); const s1 = cls(); HB.push(fix.children[0]); const s2 = cls(); HB.push(null); const s3 = cls();
+    ok(s1 === 'LL-R--' && s2 === '-----R' && s3 === '------', 'reason: r44_hostcard_neighbors_class ' + JSON.stringify([s1, s2, s3])); }
+  { const css = fs.readFileSync(path.join(W, 'r40-widgets.css'), 'utf8');
+    ok(/\.hb \.hbh\.hbr,[^{]*\{transform:translateX\(var\(--hbp\)\)\}/.test(css) && /\.hb \.hbh\.hbl\{transform:translateX\(calc\(-1 \* var\(--hbp\)\)\)\}/.test(css) && sl.includes("r.addEventListener('focusin', (e) => {") && sl.includes("HB.hov = k; HB.push(c); HB.showTip();"), 'reason: r44_hostcard_neighbors_no_has'); }
   // r44(Andy 12-17 19:5x):小卡的系統圖示、放大時的字;光暈圓角、滑過放大推開(兩個方向)
   { const css = fs.readFileSync(path.join(W, 'r40-widgets.css'), 'utf8'), T = plug._t; plug._t.feed({ hosts: D.hosts.concat([{ name: 'mac-b', kind: 'lease', state: 'ok', os: 'macos', sampled_at: t, cpu: { used_pct: 9 }, mem: { used_pct: 51 }, disk: { free_gb: 43, total_gb: 228 } }]) });
     ok(T.osOf({ os: 'macos' }) === 'macos' && T.osOf({ os: 'windows' }) === 'windows' && T.osOf({ os: 'linux' }) === 'linux' && T.osOf({ os: 'other' }) === '' && T.osOf({ os: 'macOS 15.6' }) === '' && T.osOf({}) === '' && T.osOf(null) === ''
