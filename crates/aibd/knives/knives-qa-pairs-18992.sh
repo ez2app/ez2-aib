@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# aib-knives: os=unix
+# 問答 qa_pairs.rs (18992 DESIGN-qa-pair-aibd r4; afb95 REVIEW-qa-pair-aibd-r0 + appendix 1;
+# 9ad07 r6): a question takes its turns' answers until the next one, a write not the person's
+# freezes it, a failed write leaves nothing, nothing secret is kept, cards look only in pending
+# and show a link as it would go out. Each rule, broken, turns its own test red. Run from the
+# repo root. Not cut alone (two layers): a deleted pair revived (the pair is gone from the
+# list and its open mark both); a link with user@ (the @ check, and the host's label check that refuses
+# '@' too: QP19 missed in receipt 18992-r44qa-d91107c16 and was taken out).
+set -eo pipefail
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+qk() { python3 -I scripts/knife.py crates/aibd/src/qa_pairs.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "qa_pairs::tests::$3"; }
+# QP1 (9ad07 r1) a new question does not take the seat's answers: the old pair keeps them
+qk '            d.open.insert(seat.to_owned(), id.clone());' \
+   '            if seat.is_empty() { d.open.insert(seat.to_owned(), id.clone()); }' \
+   a_question_takes_the_answers_of_its_turns_until_the_next_question
+# QP2 (r2) a write not the person's does not freeze the open pair
+qk '            let Some(id) = d.open.remove(seat) else {' \
+   '            let Some(id) = d.open.remove(seat).filter(|_| seat.is_empty()) else {' \
+   a_write_that_is_not_the_persons_freezes_the_pair
+# QP3 (appendix 1 L1) a failed person's write leaves its pair
+qk '                d.pairs.retain(|p| &p.id != id);' \
+   '                d.pairs.retain(|p| &p.id != id || !seat.is_empty());' \
+   a_failed_persons_write_leaves_nothing
+# QP4 (r4 §2.3) text typed into the turn under way makes a new pair
+qk '            if !fresh {' '            if !fresh && seat.is_empty() {' \
+   text_typed_into_the_turn_is_added_and_a_new_turn_supersedes
+# QP5 (001c4) aibd stopping for a swap gives the question up
+qk '        if by != "api" {' '        if by != "api" && by.is_empty() {' \
+   a_stop_ends_a_question_unanswered_and_a_swap_does_not
+# QP6 (r2 thread) codex's agentMessage is not its answer
+qk '                    said.insert(seat.to_owned(), (text.to_owned(), false));' \
+   '                    said.insert(seat.to_owned(), (text.get(..0).unwrap_or_default().to_owned(), false));' \
+   a_codex_answer_is_its_last_agent_message
+# QP7 (R32) a text that looks like a token is kept
+qk '            let secret = crate::chat_keep::secretish(words);' \
+   '            let secret = crate::chat_keep::secretish(words) && words.is_empty();' \
+   a_secret_is_not_kept_and_a_long_text_is_cut
+# QP8 a cut answer is not said to be cut
+qk '                p.a_cut = long || a_cut;' '                p.a_cut = a_cut && long;' \
+   a_secret_is_not_kept_and_a_long_text_is_cut
+# QP9 (R29) an unknown key is taken
+qk '        only(body, &["scope", "seat", "q", "limit", "before"])?;' \
+   '        only(body, &["scope", "seat", "q", "limit", "before", "x"])?;' \
+   the_list_takes_only_its_keys_and_pins_first
+# QP10 a pinned pair is not first
+qk '                    .cmp(&a.pinned)' '                    .cmp(&b.pinned)' \
+   the_list_takes_only_its_keys_and_pins_first
+# QP11 (r4 §3) a full seat gets one more pair
+qk '            if mine >= SEAT_MAX || d.pairs.len() >= ALL_MAX {' \
+   '            if mine > SEAT_MAX || d.pairs.len() >= ALL_MAX {' \
+   a_full_seat_refuses_a_new_pair_and_drops_none
+# QP12 (aeb5c) an outline point is longer than 12 characters
+qk '        let p: String = p.chars().take(POINT_MAX).collect();' \
+   '        let p: String = p.chars().take(POINT_MAX * 2).collect();' \
+   the_outline_is_taken_by_rule
+# QP13 (r3) a code fence is read into the outline
+qk '            fence = !fence;' '            fence = fence && t.is_empty();' \
+   the_outline_is_taken_by_rule
+# QP14 (39ac5) the outline's first point is not the answer's first sentence
+qk '            first = Some(first_sentence(&plain(t)));' \
+   '            first = Some(plain(t).clone() + &first_sentence(&plain(t))[..0]);' \
+   the_outline_is_taken_by_rule
+# QP15 (afb95 L2) a file card reads outside pending
+qk '        let in_scope = pending.is_some_and(|r| under(&path, r));' \
+   '        let in_scope = pending.is_some_and(|r| under(&path, r) || path.starts_with(r.parent().unwrap_or(r)));' \
+   cards_say_what_is_named_and_look_only_in_pending
+# QP16 (afb95 N2 / appendix 1 N1) a link keeps its query
+qk "    let rest = rest.split(['?', '#']).next().unwrap_or_default();" \
+   "    let rest = rest.split(['\\u{0}']).next().unwrap_or_default();" \
+   cards_say_what_is_named_and_look_only_in_pending
+# QP17 (appendix 1 N1) a host is not shown in punycode
+qk '            labels.push(punycode(&l)?);' '            labels.push(punycode(&l).map(|_| l.clone())?);' \
+   cards_say_what_is_named_and_look_only_in_pending
+# QP18 (afb95 L1) more than three link cards a pair
+qk '            if links >= LINKS_MAX {' '            if links >= LINKS_MAX * 2 {' \
+   cards_say_what_is_named_and_look_only_in_pending

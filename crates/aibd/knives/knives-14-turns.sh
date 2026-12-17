@@ -13,8 +13,8 @@ tq() { python3 -I scripts/knife.py crates/aibd/src/sessions.rs "$1" "$2" --expec
 tu() { python3 -I scripts/knife.py crates/aibd/src/turns.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "turns::tests::$3"; }
 # TQ1 a seat in a turn is written to anyway
-tq $'        if self.turns.in_turn(seat_id) {\n            return Err(InputError::InTurn);\n        }\n        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun))' \
-   $'        let _ = begun; // knife\n        self.write_input_within(seat_id, line, INPUT_WAIT, None)' \
+tq $'        if self.turns.in_turn(seat_id) {\n            return Err(InputError::InTurn);\n        }\n        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun), None)' \
+   $'        let _ = begun; // knife\n        self.write_input_within(seat_id, line, INPUT_WAIT, None, None)' \
    a_message_to_a_seat_in_a_turn_waits_for_its_end
 # TQ2 the end of a turn writes nothing that waited
 tq '                        let _ = tx.send(seat.clone());' \

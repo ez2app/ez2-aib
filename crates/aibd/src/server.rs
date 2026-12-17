@@ -575,6 +575,12 @@ pub async fn run(
         state.messages.clone(),
         state.store.clone(),
     )));
+    // 問答 (DESIGN-qa-pair-aibd r4): the person's questions and the answers of their turns
+    sessions.set_qa(Arc::new(crate::qa_pairs::QaPairs::new(
+        state.contacts.folder(),
+        crate::docs::doc_root("pending"),
+        Some(state.store.clone()),
+    )));
     // G13: a seat's turn answer back into the conversation that called it
     crate::reply_back::start(state.clone());
     // FLOW 5.2.1: the reading seats' answers, and the rounds still running waited on again

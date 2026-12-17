@@ -1147,6 +1147,9 @@ pub struct Sessions {
     /// N-workspace: what a seat has not seen of its shared conversations, put in front of the
     /// text that starts its next turn. Set once by the server; unset = nothing added.
     catch_up: std::sync::OnceLock<Arc<dyn crate::catch_up::CatchUp>>,
+    /// 問答 (DESIGN-qa-pair-aibd r4): the person's questions and the answers of their turns.
+    /// Set once by the server; unset = nothing kept.
+    qa: std::sync::OnceLock<Arc<crate::qa_pairs::QaPairs>>,
     /// G1 (c2f0b 12-06 乙): the old code the library holds for a seat now, asked again when a
     /// seat's session leaves the queue. Set once by the server; unset = the env as queued.
     seat_code: std::sync::OnceLock<SeatCode>,
@@ -1360,6 +1363,7 @@ impl Sessions {
             started: std::sync::OnceLock::new(),
             turns: Arc::default(),
             catch_up: std::sync::OnceLock::new(),
+            qa: std::sync::OnceLock::new(),
             seat_code: std::sync::OnceLock::new(),
             personas: Mutex::default(),
             me: me.clone(),
@@ -1566,7 +1570,19 @@ impl Sessions {
     /// S89-input: write `line` to the stdin of `seat_id`'s running session, waiting at most
     /// [`INPUT_WAIT`] (call it off the async runtime). Where it went, or why nothing was.
     pub fn write_input(&self, seat_id: &str, line: &[u8]) -> Result<Written, InputError> {
-        self.write_input_within(seat_id, line, INPUT_WAIT, None)
+        self.write_input_within(seat_id, line, INPUT_WAIT, None, None)
+    }
+
+    /// [`Sessions::write_input`] saying whose words these are (afb95 REVIEW-qa-pair-aibd
+    /// appendix 1 L1): `ask` = the person's question ([`crate::qa_pairs`]); `None` = anyone
+    /// else's, which freezes the seat's open question.
+    pub fn write_input_as(
+        &self,
+        seat_id: &str,
+        line: &[u8],
+        ask: Option<&crate::qa_pairs::Ask>,
+    ) -> Result<Written, InputError> {
+        self.write_input_within(seat_id, line, INPUT_WAIT, None, ask)
     }
 
     /// N-workspace: [`Sessions::write_input`] for a message another seat sends: refused with
@@ -1590,7 +1606,7 @@ impl Sessions {
         if self.turns.in_turn(seat_id) {
             return Err(InputError::InTurn);
         }
-        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun))
+        self.write_input_within(seat_id, line, INPUT_WAIT, Some(begun), None)
     }
 
     /// S89-live-2: the persona card a codex seat's session hands over in thread/start, set by
@@ -1636,6 +1652,24 @@ impl Sessions {
         let _ = self.catch_up.set(c);
     }
 
+    /// Set the question and answer pairs (once; the server does it).
+    pub fn set_qa(&self, q: Arc<crate::qa_pairs::QaPairs>) {
+        let _ = self.qa.set(q);
+    }
+
+    /// The question and answer pairs, when the server set them.
+    pub fn qa(&self) -> Option<Arc<crate::qa_pairs::QaPairs>> {
+        self.qa.get().cloned()
+    }
+
+    /// `seat_id` has a session running now (not stopping, not waiting for a slot).
+    pub fn has_live(&self, seat_id: &str) -> bool {
+        lock(&self.inner)
+            .live
+            .values()
+            .any(|e| e.rec.seat_id.as_deref() == Some(seat_id) && !e.stopping)
+    }
+
     /// Whether `seat_id` is in a turn now (a text was written, its result not printed yet).
     pub fn in_turn(&self, seat_id: &str) -> bool {
         self.turns.in_turn(seat_id)
@@ -1664,6 +1698,7 @@ impl Sessions {
         line: &[u8],
         wait: Duration,
         alone: Option<&dyn Fn()>,
+        ask: Option<&crate::qa_pairs::Ask>,
     ) -> Result<Written, InputError> {
         use std::io::Write as _;
         use std::sync::atomic::Ordering::SeqCst;
@@ -1728,10 +1763,20 @@ impl Sessions {
         // before this thread wakes, and a began after that would leave the seat in a turn it
         // already ended. A write that fails takes it back. Looked at again in the same step: a
         // person's text may have begun one since (afb95 int8 L1).
+        let fresh = !self.turns.in_turn(seat_id);
         if !self.turns.begins(seat_id, alone) {
             pipe.busy.store(false, SeqCst);
             return Err(InputError::InTurn);
         }
+        // 問答 (appendix 1 L1): whose write this is goes with the write; done before it, so a
+        // turn that ends before this returns finds its question, and put back if it fails
+        let qa = self.qa.get().cloned();
+        let qa_undo = match (&qa, ask) {
+            (Some(q), Some(a)) => q.asked(seat_id, a, fresh),
+            (Some(q), None) => q.other_writes(seat_id),
+            (None, _) => crate::qa_pairs::Undo::Nothing,
+        };
+        let (qa2, qa_undo2) = (qa.clone(), qa_undo.clone());
         let done = Arc::new((Mutex::new(0u64), std::sync::Condvar::new()));
         let result: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
         let (p2, d2, r2) = (pipe.clone(), done.clone(), result.clone());
@@ -1752,6 +1797,9 @@ impl Sessions {
                 }
                 if !ok {
                     turns.ended(&seat);
+                    if let Some(q) = &qa2 {
+                        q.undo(&qa_undo2);
+                    }
                 }
                 p2.busy.store(false, SeqCst);
                 *r2.lock().unwrap_or_else(|e| e.into_inner()) = Some(ok);
@@ -1761,6 +1809,9 @@ impl Sessions {
             });
         if spawned.is_err() {
             self.turns.ended(seat_id);
+            if let Some(q) = &qa {
+                q.undo(&qa_undo);
+            }
             pipe.busy.store(false, SeqCst);
             return Err(InputError::Closed);
         }
@@ -2373,6 +2424,7 @@ impl Sessions {
                 let codex = pipe.as_ref().and_then(|p| p.codex.clone());
                 // FLOW 3.3.4: what its turns take; a turn still on when its output ends is over
                 let usage = crate::dev_flow_usage::listen(self.store.clone(), &id, &seat);
+                let qa = self.qa.get().cloned();
                 Box::new(move |line: &[u8], cut: bool| match &codex {
                     None => {
                         // c44: Claude prints an init line of its own at each turn's start;
@@ -2388,7 +2440,14 @@ impl Sessions {
                         crate::dev_flow_council::heard(&seat, line, cut);
                         // before the turn is over: when it began is still known
                         usage.line(line, cut, || turns.turn_of(&seat).map(|t| t.started_at));
+                        // 問答: the seat's words, and its turn's answer to the open question
+                        if let Some(q) = &qa {
+                            q.heard(&seat, line, cut);
+                        }
                         if crate::turns::ends_turn(line, cut) {
+                            if let Some(q) = &qa {
+                                q.turn_ended(&seat, Some(line), cut);
+                            }
                             // G13: the answer goes back to the conversation that called it
                             if !cut {
                                 crate::reply_back::heard(&seat, line);
@@ -2409,6 +2468,13 @@ impl Sessions {
                         // 2.1.5: the commands it runs, as a claude seat's above
                         crate::work_audit::heard_codex(&seat, line, cut);
                         let h = c.heard(line, cut);
+                        // 問答: codex's answer is its turn's last agentMessage
+                        if let Some(q) = &qa {
+                            q.heard(&seat, line, cut);
+                            if h.turn_ended {
+                                q.turn_ended(&seat, None, false);
+                            }
+                        }
                         if let (Some(r), Some(p)) = (&h.reply, &pipe) {
                             // codex asked aibd something: answered "no" at once
                             let mut w = p.w.lock().unwrap_or_else(|e| e.into_inner());
@@ -2782,6 +2848,10 @@ impl Sessions {
             );
             crate::dev_flow_summary::failed(seat, "session_ended");
             crate::dev_flow_council::failed(seat, "session_ended");
+            // 問答: a stop someone asked for ends an unanswered question; any other end keeps it
+            if let Some(q) = self.qa.get() {
+                q.session_ended(seat, by);
+            }
         }
         let back = self
             .rejoined

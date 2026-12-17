@@ -202,6 +202,9 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::chat_keep::FAV_PIN_ORDER,
     crate::chat_keep::SLASH_RECENT_GET,
     crate::chat_keep::SLASH_RECENT_SET,
+    crate::qa_pairs::LIST,
+    crate::qa_pairs::PIN,
+    crate::qa_pairs::DELETE,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -624,6 +627,22 @@ pub async fn act(
     r
 }
 
+/// What 問答's list reads of aibd: a seat's name and whether it is archived, whether it runs.
+struct QaLook {
+    store: std::sync::Arc<aib_store::Store>,
+    sessions: std::sync::Arc<crate::sessions::Sessions>,
+}
+
+impl crate::qa_pairs::Look for QaLook {
+    fn seat(&self, seat: &str) -> Option<(String, bool)> {
+        let s = self.store.seat(seat).ok().flatten()?;
+        Some((s.name, s.state == "archived"))
+    }
+    fn live(&self, seat: &str) -> bool {
+        self.sessions.has_live(seat)
+    }
+}
+
 /// The act's name as it may be logged: one of [`PAGE_ACTS`] (a fixed word), else none.
 pub fn logged_act(kind: Option<&Value>) -> Option<&'static str> {
     let k = kind.and_then(Value::as_str)?;
@@ -667,6 +686,15 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             // 管理網站 seat (DESIGN-jn-siteseat-08de5-1202): the same closed list, its site tools
             if let Some(r) = crate::site_seat::site_seat_gate(&st, &key, &body).await {
                 return r;
+            }
+            // 問答: the person's questions and the seats' answers are read and kept from the
+            // built-in page only; a seat's token neither reads nor changes them
+            if crate::qa_pairs::is_act(&body) {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "questions and answers are read from the built-in page only",
+                );
             }
             // the category folders are the person's screen and their names the person's words
             // (分類夾 r2 §2, 18992 M3): a seat's token neither reads nor sets them
@@ -1248,6 +1276,35 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             {
                 Ok(Ok(v)) => Json(v).into_response(),
                 Ok(Err(crate::chat_keep::Refused(code, word, why))) => refuse(
+                    StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                    word,
+                    why,
+                ),
+                Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
+            };
+        }
+        // 問答 (DESIGN-qa-pair-aibd r4): the built-in page in this pairing only
+        Some(crate::qa_pairs::LIST | crate::qa_pairs::PIN | crate::qa_pairs::DELETE) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "questions and answers are read from the built-in page in this pairing only",
+                );
+            }
+            let Some(qa) = st.sessions.qa() else {
+                return refuse(StatusCode::SERVICE_UNAVAILABLE, "qa_off", "not kept here");
+            };
+            let act = kind.clone().unwrap_or_default();
+            let (store, sessions) = (st.store.clone(), st.sessions.clone());
+            return match tokio::task::spawn_blocking(move || {
+                let look = QaLook { store, sessions };
+                qa.act(&act, &body, &look)
+            })
+            .await
+            {
+                Ok(Ok(v)) => Json(v).into_response(),
+                Ok(Err(crate::qa_pairs::Refused(code, word, why))) => refuse(
                     StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
                     word,
                     why,
@@ -3112,6 +3169,14 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
     } else {
         text
     };
+    // 問答: the built-in page's own send (the sent history's test below) is the person's
+    // question; its cards are read from the whole text written, attachment lines too
+    let person_asks = !page.carried && !held_as_user_page(&page).await;
+    let ask = person_asks.then(|| crate::qa_pairs::Ask {
+        source: crate::qa_pairs::Source::Input,
+        words: typed.to_owned(),
+        full: text.to_owned(),
+    });
     let Typed {
         session_id,
         late,
@@ -3119,7 +3184,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         len,
         digest,
         user_page: _,
-    } = match type_to_seat(&st, &page, seat_id, text).await {
+    } = match type_to_seat_as(&st, &page, seat_id, text, ask).await {
         Ok(t) => t,
         Err(r) => {
             // the files go back to aibd, so the page can send them again
@@ -3406,6 +3471,19 @@ pub async fn type_to_seat(
     seat_id: &str,
     text: &str,
 ) -> Result<Typed, Box<Response>> {
+    type_to_seat_as(st, page, seat_id, text, None).await
+}
+
+/// [`type_to_seat`] saying the words are the person's question (`ask`, 問答): only the
+/// built-in page's own send and a pending card the person pressed say so; every other caller
+/// types as anyone else ([`crate::sessions::Sessions::write_input_as`]).
+pub async fn type_to_seat_as(
+    st: &AppState,
+    page: &crate::pairing::PageAccess,
+    seat_id: &str,
+    text: &str,
+    ask: Option<crate::qa_pairs::Ask>,
+) -> Result<Typed, Box<Response>> {
     macro_rules! refuse {
         ($($a:expr),* $(,)?) => { return Err(Box::new(refuse($($a),*))) };
     }
@@ -3471,7 +3549,9 @@ pub async fn type_to_seat(
     let sid = seat_id.to_owned();
     let len = text.len();
     let digest = hex(&Sha256::digest(text.as_bytes()));
-    let written = tokio::task::spawn_blocking(move || sessions.write_input(&sid, &line)).await;
+    let written =
+        tokio::task::spawn_blocking(move || sessions.write_input_as(&sid, &line, ask.as_ref()))
+            .await;
     let (session_id, late) = match written {
         Ok(Ok(w)) => (w.session_id, w.late),
         // S89-live-4 (0eed7 C): a queued seat is told it waits for a slot, and how many run at once
@@ -3577,9 +3657,10 @@ mod tests {
         // the box's own two checks carry the same codes and the same condition (two older
         // knives are anchored on those lines, so they stay written out; this keeps them equal)
         let src = include_str!("seat_input.rs");
+        // 問答 r44: type_to_seat says "anyone else" and types through type_to_seat_as
         let fnsrc = &src[src
-            .find("pub async fn type_to_seat(")
-            .expect("type_to_seat")..];
+            .find("pub async fn type_to_seat_as(")
+            .expect("type_to_seat_as")..];
         let fnsrc = &fnsrc[..fnsrc.find("\n}\n").expect("end")];
         for (cond, code) in [
             (

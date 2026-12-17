@@ -45,6 +45,13 @@ pub const SEAT_COLORS: &str = "seat_colors";
 /// here, not in the browser): `{v, add}`; `v` one of [`LANGS`] or `x:<a language's name>`,
 /// `add` the AI-translated languages `[{n, st, by?}]` ([`lang_ok`]).
 pub const LANG: &str = "lang";
+/// 問答's board (39ac5 / 9ad07 r6 §4 / §0.6): `{pin, tab, per}`; pinned or not, the tab last
+/// chosen (`seat` / `all`), cards a page (5, 10 or 20).
+pub const QA_BOARD: &str = "qa_board";
+/// The left column's folds (b58db 12-17, Andy 18:1x): `{shared, stopped, quiet}`; the shared
+/// and stopped groups `open` or `fold`, and the seats folded quiet (short codes, at most
+/// [`HOMES_MAX`], each once).
+pub const LEFTCOL: &str = "leftcol";
 /// The languages the page itself speaks, and `auto` (the browser's).
 pub const LANGS: [&str; 5] = ["auto", "zh-TW", "en", "ja", "ko"];
 /// `lang.v` at most, in bytes.
@@ -56,7 +63,7 @@ pub const LANG_NAME_MAX: usize = 40;
 /// `lang.add[].by` at most, in bytes.
 pub const LANG_BY_MAX: usize = 16;
 /// The names this version keeps.
-pub const NAMES: [&str; 8] = [
+pub const NAMES: [&str; 10] = [
     PINS_AI,
     PINS_PROJECT,
     CHATBAR,
@@ -65,6 +72,8 @@ pub const NAMES: [&str; 8] = [
     AI_SLOTS,
     SEAT_COLORS,
     LANG,
+    QA_BOARD,
+    LEFTCOL,
 ];
 /// The colours a seat may take: `0..=COLORS_LAST`.
 pub const COLORS_LAST: u64 = 11;
@@ -72,6 +81,10 @@ pub const COLORS_LAST: u64 = 11;
 pub const SLOTS_MAX: usize = 12;
 /// A slot's name at most, in characters (§1).
 pub const SLOT_NAME_MAX: usize = 8;
+/// A slot's description at most, in characters (39ac5 12-17: shown on hover).
+pub const SLOT_DESC_MAX: usize = 60;
+/// `home`'s value for a seat taken out by hand: never put in a slot on its own.
+pub const HOME_OUT: &str = "-";
 /// Seats with a home at most.
 pub const HOMES_MAX: usize = 200;
 /// The state slots' keys (chat-room40's R), `you` (等你決定) always first in `order`.
@@ -217,6 +230,8 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         AI_SLOTS => ai_slots_ok(value),
         SEAT_COLORS => seat_colors_ok(value),
         LANG => lang_ok(value),
+        QA_BOARD => qa_board_ok(value),
+        LEFTCOL => leftcol_ok(value),
         PINS_AI | PINS_PROJECT => pins_ok(value),
         _ => Err(bad("no such preference")),
     };
@@ -294,6 +309,53 @@ fn wx_ok(v: &Value) -> Result<(), Refused> {
         if !ok {
             return Err(bad(format!("{k} is a city code or null")));
         }
+    }
+    Ok(())
+}
+
+/// `leftcol`: `{shared, stopped, quiet}`: shared and stopped `open` or `fold`; quiet a list of
+/// 5-character `[0-9a-z]` seat codes, at most [`HOMES_MAX`], none twice.
+fn leftcol_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["shared", "stopped", "quiet"])?;
+    for k in ["shared", "stopped"] {
+        if !matches!(o[k].as_str(), Some("open" | "fold")) {
+            return Err(bad(format!("{k} is open or fold")));
+        }
+    }
+    let quiet = o["quiet"]
+        .as_array()
+        .ok_or_else(|| bad("quiet is a list"))?;
+    if quiet.len() > HOMES_MAX {
+        return Err(bad(format!("at most {HOMES_MAX} in quiet")));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for c in quiet {
+        let code = c.as_str().filter(|c| {
+            c.len() == 5
+                && c.bytes()
+                    .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+        });
+        let Some(code) = code else {
+            return Err(bad("a quiet entry is 5 of 0-9 a-z"));
+        };
+        if !seen.insert(code) {
+            return Err(bad("a quiet entry is listed once"));
+        }
+    }
+    Ok(())
+}
+
+/// `qa_board`: `{pin, tab, per}`: pin true or false, tab `seat` or `all`, per 5, 10 or 20.
+fn qa_board_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["pin", "tab", "per"])?;
+    if !o["pin"].is_boolean() {
+        return Err(bad("pin is true or false"));
+    }
+    if !matches!(o["tab"].as_str(), Some("seat" | "all")) {
+        return Err(bad("tab is seat or all"));
+    }
+    if !matches!(o["per"].as_u64(), Some(5 | 10 | 20)) {
+        return Err(bad("per is 5, 10 or 20"));
     }
     Ok(())
 }
@@ -444,6 +506,25 @@ fn color_ok(v: &Value) -> bool {
 /// [`icon_ok`], [`color_ok`], stay a bool, anim one of [`ANIMS`]); order `you` first, then states
 /// and slots' ids, each once; home a seat's short code (5 lowercase hex) to a slot's id, at most
 /// [`HOMES_MAX`].
+/// A slot's keys: the six it always has, and `desc` / `auto` when written (no other).
+fn slot_keys(v: &Value) -> Result<&serde_json::Map<String, Value>, Refused> {
+    const MUST: [&str; 6] = ["id", "name", "icon", "color", "stay", "anim"];
+    const MAY: [&str; 2] = ["desc", "auto"];
+    let o = v
+        .as_object()
+        .ok_or_else(|| bad("a slot is {id, name, icon, color, stay, anim, desc?, auto?}"))?;
+    if !MUST.iter().all(|k| o.contains_key(*k))
+        || !o
+            .keys()
+            .all(|k| MUST.contains(&k.as_str()) || MAY.contains(&k.as_str()))
+    {
+        return Err(bad(
+            "a slot has id, name, icon, color, stay, anim, and desc / auto only",
+        ));
+    }
+    Ok(o)
+}
+
 fn ai_slots_ok(v: &Value) -> Result<(), Refused> {
     let o = exactly(v, &["slots", "order", "home"])?;
     let slots = o["slots"]
@@ -454,7 +535,9 @@ fn ai_slots_ok(v: &Value) -> Result<(), Refused> {
     }
     let mut ids = std::collections::HashSet::new();
     for one in slots {
-        let s = exactly(one, &["id", "name", "icon", "color", "stay", "anim"])?;
+        // 39ac5 12-17 (Andy 18:1x): desc and auto are optional; a slot written before has
+        // neither and is taken as it is
+        let s = slot_keys(one)?;
         let id = s["id"]
             .as_str()
             .filter(|x| slot_id_ok(x))
@@ -484,6 +567,20 @@ fn ai_slots_ok(v: &Value) -> Result<(), Refused> {
         if !s["anim"].as_str().is_some_and(|a| ANIMS.contains(&a)) {
             return Err(bad("anim is hover, busy or always"));
         }
+        let desc_ok = match s.get("desc") {
+            None => true,
+            Some(d) => d.as_str().is_some_and(|d| {
+                d.chars().count() <= SLOT_DESC_MAX && !d.chars().any(char::is_control)
+            }),
+        };
+        if !desc_ok {
+            return Err(bad(format!(
+                "a slot's desc is 0 to {SLOT_DESC_MAX} characters, no control character"
+            )));
+        }
+        if s.get("auto").is_some_and(|a| !a.is_boolean()) {
+            return Err(bad("auto is true or false"));
+        }
     }
     let order = o["order"]
         .as_array()
@@ -512,8 +609,13 @@ fn ai_slots_ok(v: &Value) -> Result<(), Refused> {
             && seat
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if !short || !slot.as_str().is_some_and(|x| ids.contains(x)) {
-            return Err(bad("home maps a seat's short code to a slot's id"));
+        // "-": taken out by hand, never put in a slot on its own (39ac5 12-17)
+        if !short
+            || !slot
+                .as_str()
+                .is_some_and(|x| x == HOME_OUT || ids.contains(x))
+        {
+            return Err(bad("home maps a seat's short code to a slot's id or -"));
         }
     }
     Ok(())
@@ -547,6 +649,60 @@ mod tests {
 
     fn ask(name: &str, rev: u64, value: Value) -> Value {
         json!({"type": "prefs_set", "name": name, "expected_revision": rev, "value": value})
+    }
+
+    /// b58db 12-17 (Andy 18:1x): the left column's folds, their own shape only.
+    #[test]
+    fn the_left_column_folds_take_their_own_shape_only() {
+        let many: Vec<String> = (0..=HOMES_MAX).map(|i| format!("{i:05}")).collect();
+        let fine: Vec<String> = (0..HOMES_MAX).map(|i| format!("{i:05}")).collect();
+        for good in [
+            json!({"shared": "open", "stopped": "fold", "quiet": ["18992", "9ad07"]}),
+            json!({"shared": "fold", "stopped": "open", "quiet": []}),
+            json!({"shared": "fold", "stopped": "open", "quiet": fine}),
+        ] {
+            assert!(
+                parse_set(&ask(LEFTCOL, 0, good.clone())).is_ok(),
+                "reason: folds_refused {good}"
+            );
+        }
+        for bad in [
+            json!({"shared": "open", "stopped": "fold"}),
+            json!({"shared": "shut", "stopped": "fold", "quiet": []}),
+            json!({"shared": "open", "stopped": true, "quiet": []}),
+            json!({"shared": "open", "stopped": "fold", "quiet": ["18992", "18992"]}),
+            json!({"shared": "open", "stopped": "fold", "quiet": ["1899"]}),
+            json!({"shared": "open", "stopped": "fold", "quiet": ["9AD07"]}),
+            json!({"shared": "open", "stopped": "fold", "quiet": many}),
+            json!({"shared": "open", "stopped": "fold", "quiet": [], "x": 1}),
+        ] {
+            assert!(
+                parse_set(&ask(LEFTCOL, 0, bad.clone())).is_err(),
+                "reason: folds_taken {bad}"
+            );
+        }
+    }
+
+    /// 39ac5 12-17 (問答 r44): the board's pin, tab and page size, its own shape only.
+    #[test]
+    fn the_qa_board_takes_its_own_shape_only() {
+        let ok = json!({"pin": true, "tab": "all", "per": 10});
+        assert!(
+            parse_set(&ask(QA_BOARD, 0, ok)).is_ok(),
+            "reason: board_refused"
+        );
+        for bad in [
+            json!({"pin": true, "tab": "all"}),
+            json!({"pin": "yes", "tab": "all", "per": 10}),
+            json!({"pin": true, "tab": "mine", "per": 10}),
+            json!({"pin": true, "tab": "seat", "per": 7}),
+            json!({"pin": true, "tab": "seat", "per": 10, "x": 1}),
+        ] {
+            assert!(
+                parse_set(&ask(QA_BOARD, 0, bad.clone())).is_err(),
+                "reason: board_taken {bad}"
+            );
+        }
     }
 
     /// afb95 REVIEW-batch-1216 2②: the act's gate reads NAMES, so every name kept here (one
@@ -923,6 +1079,51 @@ mod tests {
                 "reason: bad_shape_taken {value} {r:?}"
             );
         }
+    }
+
+    /// 39ac5 12-17 (Andy 18:1x): a slot may say what it is for (`desc`, hover) and whether AIB
+    /// puts seats in it by its name and words (`auto`); a seat taken out by hand is `-`.
+    /// Slots written before (neither field) are taken as they are.
+    #[test]
+    fn a_slot_may_say_its_words_and_auto_and_a_seat_may_be_kept_out() {
+        let with = |extra: Value| {
+            let mut s = json!({"id": "s000000", "name": "a", "icon": "", "color": 0,
+                "stay": false, "anim": "hover"});
+            for (k, v) in extra.as_object().unwrap() {
+                s[k] = v.clone();
+            }
+            json!({"slots": [s], "order": ["you"], "home": {"18992": "-"}})
+        };
+        for extra in [
+            json!({}),
+            json!({"desc": "", "auto": false}),
+            json!({"desc": "審查、驗收的席", "auto": true}),
+            json!({"desc": "字".repeat(SLOT_DESC_MAX)}),
+        ] {
+            let v = with(extra.clone());
+            assert!(
+                parse_set(&ask(AI_SLOTS, 0, v)).is_ok(),
+                "reason: slot_words_refused {extra}"
+            );
+        }
+        for extra in [
+            json!({"desc": "字".repeat(SLOT_DESC_MAX + 1)}),
+            json!({"desc": "a\nb"}),
+            json!({"desc": 3}),
+            json!({"auto": "yes"}),
+            json!({"auto": true, "why": 1}),
+        ] {
+            let v = with(extra.clone());
+            assert!(
+                parse_set(&ask(AI_SLOTS, 0, v)).is_err(),
+                "reason: slot_words_taken {extra}"
+            );
+        }
+        let v = json!({"slots": [], "order": ["you"], "home": {"18992": "+"}});
+        assert!(
+            parse_set(&ask(AI_SLOTS, 0, v)).is_err(),
+            "reason: home_mark_taken"
+        );
     }
 
     /// Only a list of aibd-shaped ids, each once, at most 200; only the names it keeps; only
