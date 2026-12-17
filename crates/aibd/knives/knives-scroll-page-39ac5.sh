@@ -27,8 +27,8 @@ kf ws.js 'S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode =
 kf ws.js "  el.addEventListener('wheel', (e) => { if (e.deltaY < 0) tlWheelUp(e); }" "  el.addEventListener('wheel', (e) => { if (false) tlWheelUp(e); }"
 # S9 對話區在頂端、或滾的是裡面能捲的區塊,滾輪往上也鬆開(aeb5c REVIEW-scroll-a66b059e9c L1)
 kf ws.js "|| !t.contains(e.target) || t.scrollTop <= 0) return;" "|| !t.contains(e.target)) return;"
-# S10 「回到最新」沒有新內容也出現
-kf ws.js "!!S.tlFree && t.childElementCount > (S.tlFreeN || 0)" "!!S.tlFree"
+# S10 往上捲離底「回到最新」不出現,要等新列(9ad07 q_9d7271ca:Andy 定案改成往上捲就出現;b58db 改刀,原意相反;tl_end_shown_when_scrolled_up)
+kf ws.js "t.classList.toggle('free', !!S.tlFree); //" "t.classList.toggle('free', !!S.tlFree && t.childElementCount > (S.tlFreeN || 0)); //"
 # S11 「回到最新」出現 / 消失改高度(往下捲到底會跳)
 kf ws.css '.tl>.tlend{display:inline-flex;visibility:hidden;' '.tl>.tlend{display:none;visibility:hidden;'
 # S12 重畫整個換掉捲動節點(滾輪落在舊節點、平滑捲動被打斷)

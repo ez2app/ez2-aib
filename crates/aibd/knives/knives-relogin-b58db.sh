@@ -16,7 +16,7 @@ k aib-page.js "if (r.status !== 401) { if (b && r.ok) AUTH.ok = true; return r; 
 # RL3 失效後輪詢沒停，照樣送(relogin_polling_stops)
 k aib-page.js "    if (AUTH.lost) return never();" "    if (false) return never();"
 # RL4 對話框的草稿沒交出去，配好回來字不見(relogin_ws_drafts)
-k ws.js "    AIB_PAGE.keep('ws.drafts', () => {" "    AIB_PAGE.keep('ws.drafts_off', () => {"
+k ws.js "if (DRAFTS_HERE) AIB_PAGE.keep('ws.drafts', () => {" "if (DRAFTS_HERE) AIB_PAGE.keep('ws.drafts_off', () => {"
 # RL5 單一支 act 的 401 不問 pair/status 就判失效(relogin_not_for_403_404_single)
 k aib-page.js "if (!gone) return r; T().onLost();" "T().onLost();"
 # RL6 開頁第一次 401 也蓋整頁(r40 toPair 不再直接去配對;relogin_boot_401_passes)
@@ -77,6 +77,8 @@ k aib-page.js "if (!AUTH.hold && Date.now() - AUTH.busyAt >= BUSY_MS) { AUTH.hol
 k ws.js "!!S.sending || !!ANN.el || CT.att.some((a) => a && a.busy) || attCount() > 0" "!!S.sending"
 # SW11 停住了但上方那一條沒有「現在換」(swap_secret_holds)
 k aib-page.js "else if (AUTH.swap && AUTH.hold) {" "else if (false) {"
+# RL24 Ez2 主機那一框也登記、也拿草稿,先載入就把對話框的拿走(aeb5c 複審 89985fc737 N;relogin_ez2_frame_no_drafts)
+k ws.js "const DRAFTS_HERE = !(typeof document" "const DRAFTS_HERE = true || !(typeof document"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-relogin-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-relogin-b58db: 全咬"

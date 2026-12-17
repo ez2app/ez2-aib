@@ -457,11 +457,23 @@ progress.ctxp::-moz-progress-bar{background:var(--orange)}
 .pp .startc{font-size:14px;padding:8px 18px;font-weight:700}
 .md{cursor:pointer}
 .tl{max-height:calc(100vh - 330px);min-height:280px;overflow-y:auto}
-.tl>.tlmore{align-self:center}
-.tl>.tlend{display:inline-flex;visibility:hidden;opacity:0;pointer-events:none;position:sticky;bottom:4px;align-self:center;z-index:2;box-shadow:0 2px 10px rgba(0,0,0,.35);transition:opacity .2s ease,visibility .2s}.tl.free>.tlend{visibility:visible;opacity:1;pointer-events:auto}
+.tl>.tlmore{align-self:center;margin:6px 0 10px}
+/* 「回到最新」與「讀上一段 / 看更早」同一套膠囊(9ad07 q_9d7271ca;Andy 看過 FINAL-back-to-latest-9ad07-1217 定案):深底 + 重點色框 + 重點色圓箭頭;
+   有新訊息整顆重點色、字和箭頭圈換深色。只用佈景變數(r40-look 算色:--gold-pale 對 --gold-cap、--gold-deep 對 --gold 都 ≥ 4.5:1;沒載 r40 的舊頁用括號裡的深色) */
+.aibback{display:inline-flex;align-items:center;height:38px;min-height:38px;padding:0;margin:0;border:0;border-radius:999px;font-family:inherit;font-weight:700;font-size:14px;line-height:1;cursor:pointer;color:var(--gold-pale,#f0d68c);background:var(--gold-cap,#14110a);box-shadow:0 0 0 2px var(--gold3,#c9982f),0 8px 22px rgba(0,0,0,.35)}
+.aibback>i{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;background:linear-gradient(180deg,var(--gold-hi,#f3cb55),var(--gold) 55%,var(--gold-lo,#dfac2c))}
+.aibback svg{width:18px;height:18px;stroke:var(--gold-deep,#231a05);stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.aibback>span{padding:0 16px 0 11px;white-space:nowrap}.aibback b{font-variant-numeric:tabular-nums;font-size:15px}
+.aibback .who{display:none;padding:0 12px 0 0;font-style:normal}.aibback.new .who:not(:empty){display:flex}
+.aibback .who u{width:22px;height:22px;border-radius:50%;margin-left:-7px;border:2px solid var(--gold);display:grid;place-items:center;font:700 11px/1 system-ui,sans-serif;color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.6);text-decoration:none;background:var(--c,#555)}.aibback .who u:first-child{margin-left:0}
+.aibback.new{color:var(--gold-deep,#231a05);background:linear-gradient(180deg,var(--gold-hi,#f3cb55),var(--gold) 60%,var(--gold-lo,#dfac2c))}
+.aibback.new>i{background:var(--gold-deep,#231a05)}.aibback.new svg{stroke:var(--gold-hi,#f3cb55)}
+.aibback:hover{filter:brightness(1.08)}.aibback:focus-visible{outline:3px solid var(--blue,#6aa6f0);outline-offset:4px}
+.aibback.new.hop>i svg{animation:aibhop .5s ease 2}@keyframes aibhop{50%{transform:translateY(3px)}}
+@media (prefers-reduced-motion:reduce){.aibback.new.hop>i svg{animation:none}}
+/* 位置:對話區底邊正中、貼在工具列上方,浮在上層;一直佔位(只換看不看得到),出現 / 消失不改對話高度。動畫只動 transform / opacity */
+.tl>.tlend{display:inline-flex;visibility:hidden;opacity:0;pointer-events:none;position:sticky;bottom:10px;align-self:center;z-index:2;transform:translateY(14px) scale(.96);transition:opacity .18s ease,transform .18s ease,visibility .18s}.tl.free>.tlend{visibility:visible;opacity:1;pointer-events:auto}.tl.free>.tlend{transform:none}
 @media (prefers-reduced-motion:reduce){.tl>.tlend{transition:none}}
-/* aeb5c VERIFY-r44 f-10:「回到最新 / N 則新訊息」浮在最底那顆「這一回合做完」上,兩個膠囊字疊在一起 ⇒ 錯開到右邊、自己的底不透明(深 / 淺都用佈景色) */
-.tl>.tlend.k{align-self:flex-end;margin-right:14px;background:var(--panel2);color:var(--text);border-color:var(--line2)}
 .tl .empty{color:var(--dim);font-size:13px;text-align:center;padding:24px 0}
 .msg .body,.out .body{white-space:pre-wrap;word-break:break-word}
 .out .body{font-size:14px}

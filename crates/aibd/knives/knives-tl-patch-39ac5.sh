@@ -55,7 +55,7 @@ w "        return () => r.mk(open); // 交函式給 tlCap" "        return r.mk(
 # TP21 往上看時重畫,不把畫面最上面那一則放回原位(tl_reading_up_anchor_and_new_count / tl_kept_no_scroll_write)
 w "    if (Math.abs(d) >= 1) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }" "    if (false) { t.scrollTop += d; tlScrolled.y = t.scrollTop; }"
 # TP22 「回到最新」不寫新進來幾則(tl_reading_up_anchor_and_new_count)
-w "w = n > 0 ? uiW('tl_new').replace('{n}', n) : uiW('tl_end');" "w = uiW('tl_end');"
+w "tlEndPaint(b, S.tlFree ? tlNewN(t) : 0, S.tlFree ? tlNewBy(t) : []);" "tlEndPaint(b, 0, S.tlFree ? tlNewBy(t) : []);"
 # TP26 往上看時錨在只露一截的那則(它變矮,正在讀的那則就被推走)(tl_anchor_row_starting_in_view)
 w "      if (r.top >= top - 1) return part && r.top >= tr.bottom ? part : a;" "      return a;"
 # TP27 背景讀回來的 renderSoft 又每次馬上畫(同一格叫幾次畫幾次)(rendersoft_one_per_frame)

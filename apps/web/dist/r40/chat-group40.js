@@ -23,9 +23,9 @@ const body=(t)=>{let h=(window.__aibMd||E)(t).replace(ALLG,(x)=>`<b class="gz-at
 const img=(k)=>window.__IMG[k]||k;
 const box=document.createElement('section');box.className='gz';box.tabIndex=0;box.setAttribute('role','log');box.setAttribute('aria-label','共同對話');
 const bar=document.createElement('div'),list=document.createElement('div'),typ=document.createElement('div'),dn=document.createElement('button'),rep=document.createElement('div');
-bar.className='gz-bar';list.className='gz-l';typ.className='gz-t';dn.className='gz-dn';rep.className='gz-rep';dn.hidden=rep.hidden=true;box.append(bar,list,typ);
+bar.className='gz-bar';list.className='gz-l';typ.className='gz-t';dn.className='gz-dn aibback';dn.type='button';dn.innerHTML='<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v13M6 12.5l6 6 6-6"/></svg></i><span></span><em class="who" aria-hidden="true"></em>';rep.className='gz-rep';dn.hidden=rep.hidden=true;box.append(bar,list,typ);
 /* 收合:off=收起來的,pin=你自己打開的(不再自動收) */
-const off=new Set(),pin=new Set(),full=new Set();let auto=true,unseen=0,sv=0,stick=true,comp={re:'',imgs:[]};
+const off=new Set(),pin=new Set(),full=new Set();let auto=true,unseen=0,ubys=[],sv=0,stick=true,comp={re:'',imgs:[]};
 const shut=new Set(),keepShut=()=>{try{localStorage.setItem('aib.r40.grp.fold',JSON.stringify({s:[...shut].slice(-300),o:[...pin].slice(-300)}))}catch(e){}};
 try{const v=JSON.parse(localStorage.getItem('aib.r40.grp.fold')||'{}');for(const k of v.s||[]){shut.add(k);off.add(k)}for(const k of v.o||[])pin.add(k)}catch(e){}
 try{auto=localStorage.getItem('aib.r40.grp.auto')!=='0'}catch(e){}
@@ -65,7 +65,12 @@ function keep(f){const top=box.getBoundingClientRect().top,a=[...list.children].
 function fold(){if(!auto||box.hidden||!box.clientHeight)return;const top=box.getBoundingClientRect().top,by={};for(const x of list.children){const k=x.dataset.k;if(!k||off.has(k)||pin.has(k))continue;by[k]=Math.max(by[k]??-1e9,x.getBoundingClientRect().bottom)}
  const go=Object.keys(by).filter((k)=>by[k]<=top&&closed(PO.find((m)=>key(m)===k)));if(go.length)keep(()=>go.forEach((k)=>off.add(k)))}
 function bars(){const n=off.size,t=box.scrollTop<40,o=pin.size;const h=n||o||!auto?`${n?`<button data-gzb="${t?'all':'top'}">${t?`打開上面 ${n} 則`:`↑ 上面收了 ${n} 則`}</button>`:o&&auto?'<button data-gzb="shut">再收起來</button>':''}<button data-gzb="auto" role="switch" aria-checked="${auto}">自動收合<i></i></button>`:'';if(bar.__h!==h){const f=bar.contains(document.activeElement)&&document.activeElement.dataset.gzb;bar.__h=h;bar.innerHTML=h;if(f)(Q(`[data-gzb="${f}"]`,bar)||box).focus({preventScroll:true})}bar.hidden=!h;
- const e=atEnd();if(e)unseen=0;dn.hidden=e||box.hidden;const w=unseen?`↓ ${unseen} 則新訊息`:'↓ 到最新';if(dn.textContent!==w)dn.textContent=w}
+ const e=atEnd();if(e){unseen=0;ubys=[]}dn.hidden=e||box.hidden;dnPaint()}
+/* 「回到最新」(9ad07 q_9d7271ca,跟 ws.js 那顆同一套 .aibback):往上捲離底就出現;有新的 = 整顆重點色 + N 則新訊息(99+)+ 最近三位的小頭像;多了箭頭點兩下;四語 */
+const DNW={'zh-TW':['回到最新','{n} 則新訊息','{n} 則新訊息,回到最新'],en:['Back to latest','{n} new messages','{n} new messages, back to latest'],ja:['最新へ戻る','新着 {n} 件','新着 {n} 件、最新へ戻る'],ko:['최신으로','새 메시지 {n}개','새 메시지 {n}개, 최신으로']};
+function dnPaint(){const W=DNW[(window.AIBMeet&&AIBMeet.lang&&AIBMeet.lang())||'zh-TW']||DNW['zh-TW'],n=unseen,num=n>99?'99+':String(n),k=(n?num+'|'+ubys.join(','):'')+W[0];if(dn.dataset.k===k)return;const prev=+(dn.dataset.n||0);dn.dataset.k=k;dn.dataset.n=n;dn.classList.toggle('new',n>0);
+ const [x,y]=W[1].split('{n}');Q('span',dn).innerHTML=n?`${E(x)}<b>${num}</b>${E(y||'')}`:E(W[0]);dn.setAttribute('aria-label',n?W[2].replace('{n}',num):W[0]);
+ Q('.who',dn).innerHTML=n?ubys.slice(-3).map((id)=>`<u data-st="--c:${col(id)}">${E(ch(name(id)))}</u>`).join(''):'';if(n>prev){dn.classList.remove('hop');void dn.offsetWidth;dn.classList.add('hop')}}
 let tm=0,pt=0;box.addEventListener('scroll',()=>{if(box.isConnected&&box.clientHeight){if(box.scrollTop||!sv)sv=box.scrollTop}stick=atEnd();if(stick)mine=box.scrollTop;pop();bars();clearTimeout(tm);tm=setTimeout(fold,260)},{passive:true});
 function jump(id){const m=PO.find((x)=>x.id===id);if(!m)return;if(off.has(key(m))||off.has(id))keep(()=>{for(const k of [key(m),id]){off.delete(k);shut.delete(k)}pin.add(key(m));keepShut()});stick=false;const x=Q(`[data-id="${id}"]`,list);if(!x)return;const b=x.getBoundingClientRect(),c=box.getBoundingClientRect();box.scrollTo({top:box.scrollTop+b.top-c.top-Math.max(40,(c.height-b.height)/2),behavior:'smooth'});x.classList.remove('hit');void x.offsetWidth;x.classList.add('hit');setTimeout(()=>x.classList.remove('hit'),1800)}
 /* 已讀名單 */
@@ -140,7 +145,7 @@ document.addEventListener('error',(e)=>{if(e.target.tagName==='IMG'&&e.target.cl
 let q=0;let live=null;const hole=document.createElement('div'),back=document.createElement('div');hole.className='gzs';back.className='gzbg';document.body.append(back,box);
 const fit=(x,r)=>{const t=[r.left,r.top,r.width,r.height].map((v)=>v+'px').join(' ');if(x.__t===t)return;x.__t=t;Object.assign(x.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'})};
 function sit(){const r=hole.getBoundingClientRect(),f=Q('.box.ctr>.fr');if(f)fit(back,f.getBoundingClientRect());if(r.height>0)fit(box,r);const v=r.height>0?'':'none';if(box.style.display!==v){box.style.display=v;if(!v&&live)stick?go():box.scrollTop=sv}}
-window.__grp={box,dn,rep,changed(isNew,me){if(isNew){if(me){stick=true;go()}else if(!atEnd())unseen++}if(q)return;q=1;setTimeout(()=>{q=0;draw();typing();setTimeout(fold,330)},0)},
+window.__grp={box,dn,rep,changed(isNew,me,from){if(isNew){if(me){stick=true;go()}else if(!atEnd()){const L=(Array.isArray(from)?from:[]).filter((id)=>id&&id!=='andy');unseen+=Math.max(1,L.length);for(const id of L){const j=ubys.indexOf(id);if(j>=0)ubys.splice(j,1);ubys.push(id)}ubys=ubys.slice(-3)}}if(q)return;q=1;setTimeout(()=>{q=0;draw();typing();setTimeout(fold,330)},0)},
  last(){const m=PO[PO.length-1];return m?{n:name(sid(m)),t:one(m.body)||'圖片'}:null},
  /* 產品每秒會把整個框重畫;清單不放進去,疊在框後面、對著一塊空位(.gzs)擺,捲動位置和選取的字才不會跑掉 */
  at(b,on){const tl=Q('.box.ctr>.tl'),sd=Q('.box.ctr>.send');if(tl&&hole.parentNode!==b)tl.after(hole);if(dn.parentNode!==b)b.append(dn);if(sd&&rep.nextElementSibling!==sd)sd.before(rep);
