@@ -15450,6 +15450,10 @@ lateChecks.push((async () => {
       m.K._click(ev({ r40lkcancel: '' })); m.K._click(ev({ r40acc: 'myq' })); m.K._click(ev({ r40acc: 'myq' })); const e2 = m.K._ed(), h2 = m.K.body();
       ok(e1 && e1.builtin && e1.k === 'g' && h1.includes('data-r40lkname') && !h1.includes('data-r40lkcolor') && !h1.includes('data-r40lkdel') && e2 && !e2.builtin && e2.id === 'myq' && h2.includes('data-r40lkcolor') && h2.includes('data-r40lkdel'), 'reason: r45_look_edit_rules ' + JSON.stringify([e1, e2]));
       m.K._click(ev({ r40lkdel: '' })); const R = m.K._read(); ok(!R.myA.length && R.accent === 'gold' && !m.K._ed(), 'reason: r45_look_delete_custom ' + JSON.stringify(R)); }
+    // afb95 L1 / L2:名稱拿掉零寬與雙向控制字;編輯中面板關掉 ⇒ 收掉編輯、照存的值套回去
+    { const m = mkL({ ground: 'paper', accent: 'gold', myA: [['myq', '\u202Eab\u200Bc\uFEFF', '#123456']] }), R = m.K._read();
+      m.K._open('a', 'myq'); const had = !!m.K._ed(); m.K._edGone(); const gone = m.K._ed() === null, again = mkL({ ground: 'paper', accent: 'gold' });
+      ok(R.myA[0][1] === 'abc' && had && gone && JSON.stringify(m.props) === JSON.stringify(again.props), 'reason: r45_look_afb95_l1_l2 ' + JSON.stringify([R.myA, had, gone])); }
     // 奶油 / 自訂底色時,寫死顏色的幾處跟著換;深 / 淺照舊
     ok(/:root\[data-ground\] \.head\.head\{background:linear-gradient\(var\(--hd1\),var\(--hd2\)\)\}/.test(xc) && /:root\[data-ground\] \.avcard\{background:var\(--panel\);color:var\(--cardtx\)\}/.test(xc) && lk.includes("if (P.ground) h.dataset.ground = P.ground; else delete h.dataset.ground;"), 'reason: r45_look_hardcoded_follow');
     const ez = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-ez.js'), 'utf8'); ok(ez.includes("lk.src = 'r40-look.js'") && cd.includes("lk.src = 'r40-look.js';"), 'reason: r45_look_three_frames'); }

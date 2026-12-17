@@ -973,6 +973,10 @@ k ../../tools/r40-chat.mjs "color:var(--gold-pale)}', 'C49');" "color:var(--gold
 k widgets/r40-widgets.css ".cbarw,.hb .hbarw{flex:none;" ".cbarw{flex:none;"
 # RS493 加主機的小窗蓋到露出來的頭(r45_hostcap_arrow_pops)
 k widgets/r40-widgets.css ".hb .hbaddpop{position:absolute;right:2px;bottom:calc(100% + 18px);" ".hb .hbaddpop{position:absolute;right:2px;bottom:calc(100% + 8px);"
+# RS494 名稱留著零寬 / 雙向控制字(r45_look_afb95_l1_l2;afb95 L1)
+k r40-look.js "\\u007f\\u061C\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]/g" "\\u007f]/g"
+# RS495 預覽中關掉面板,預覽的顏色留在畫面上(r45_look_afb95_l1_l2;afb95 L2)
+k r40-look.js "if (lbIs(p)) return; ED = null; apply(read()); };" "if (lbIs(p)) return; };"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

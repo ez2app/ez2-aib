@@ -60,7 +60,7 @@
   const BG = [['dark', '深色', '#0c0d10'], ['light', '淺色', '#f4f5f7'], ['paper', '奶油(護眼)', '#f6efda']];
   const BA = [['gold', '金(預設)', '#e0ab1f'], ['blue', '藍', '#4da6ff'], ['green', '綠', '#58c78b'], ['rose', '粉玫瑰金', '#d9a3ac']];
   const OKC = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
-  const nm = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, NMAX);
+  const nm = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').trim().slice(0, NMAX); // 控制字、零寬、雙向控制都拿掉(跟 ws.js updPlain 同一組;afb95 L1)
   const IDOK = (v) => typeof v === 'string' && /^my[0-9a-z]{1,24}$/.test(v);
   const myList = (L) => (Array.isArray(L) ? L : []).filter((x) => Array.isArray(x) && IDOK(x[0]) && nm(x[1]) && OKC(x[2])).slice(0, MYMAX).map((x) => [x[0], nm(x[1]), x[2].toLowerCase()]);
   function read() {
@@ -170,10 +170,14 @@
     ED.hex = v.toLowerCase(); const g = ED.k === 'g' ? ground(ED.hex) : null; ED.say = g && g.bg !== ED.hex ? '這個顏色直接當底,字會看不清楚,已調成接近的 ' + g.bg + '。' : '';
     preview(); const box = t.closest('[data-r40lked]'); for (const q of ['[data-r40lkcolor]', '[data-r40lkhex]']) { const x = box.querySelector(q); if (x && x !== t) x.value = ED.hex; } const s = box.querySelector('[data-r40lksay]'); if (s) s.textContent = T(ED.say || (ED.k === 'g' ? '選一個底色就好,卡片、線和字會自動配。' : '選一個顏色就好,其餘深淺自動配。'));
   }
+  // 預覽中沒按取消就把佈景面板關掉(點外面 / Esc / 換格):照存的值套回去、收掉編輯(afb95 L2)。只在編輯中、點或按鍵之後看一次
+  const edGone = () => { if (!ED) return; for (const p of document.querySelectorAll('#lbp.up, .lbfull')) if (lbIs(p)) return; ED = null; apply(read()); };
+  const edWatch = () => { if (ED && typeof requestAnimationFrame === 'function') requestAnimationFrame(edGone); };
   apply(read());
+  addEventListener('click', edWatch); addEventListener('keydown', edWatch);
   addEventListener('storage', (e) => { if (e.key === KEY) { apply(read()); paint(); } });
   addEventListener('click', onClick, true); // window 的 capture 比 shell.js 掛在 document 的 capture 先到
   addEventListener('input', onInput, true);
-  root.r40look = { _lbIs: lbIs, _repaint: paint, body, _read: read, _apply: apply, _plan: plan, _open: (k, id) => { open(k, id); }, _ed: () => ED, _click: onClick, KEY, _theme: { derive, ground, GROUND, extras, cr, BG, BA, SC } };
+  root.r40look = { _lbIs: lbIs, _repaint: paint, body, _read: read, _apply: apply, _plan: plan, _open: (k, id) => { open(k, id); }, _ed: () => ED, _click: onClick, _edGone: edGone, KEY, _theme: { derive, ground, GROUND, extras, cr, BG, BA, SC } };
   if (root.__r40lookHook) root.__r40lookHook();
 })(typeof window !== 'undefined' ? window : globalThis);
