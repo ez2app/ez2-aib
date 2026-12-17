@@ -139,7 +139,7 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn sha_hex(b: &[u8]) -> String {
+pub(crate) fn sha_hex(b: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(b);
     hex(&h.finalize())
@@ -147,8 +147,9 @@ fn sha_hex(b: &[u8]) -> String {
 
 /// `aib-xtask knife-fleet …` usage.
 pub const USAGE: &str = "aib-xtask knife-fleet plan  --commit SHA --hosts NAME:OS[,NAME:OS…] [--secs LEDGER]... [--source PREFIX]... [--subset SCRIPT]... [--os OS,…] --out PLAN.json\n\
-aib-xtask knife-fleet run   --plan PLAN.json --host NAME --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
-aib-xtask knife-fleet merge --plan PLAN.json --out RECEIPT.md [--sums SHA256SUMS] LEDGER...";
+aib-xtask knife-fleet run   --plan PLAN.json --host NAME [--only-script SCRIPT] --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
+aib-xtask knife-fleet merge --plan PLAN.json --out RECEIPT.md [--sums SHA256SUMS] LEDGER...\n\
+aib-xtask knife-fleet queue init|drive|merge … (⑦: one script at a time, from a shared list; see knife_fleet_queue)";
 
 const DEFAULT_SECS: u64 = 90;
 
@@ -159,6 +160,7 @@ pub fn run(args: &[String]) -> u8 {
         Some("plan") => cmd_plan(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
         Some("merge") => cmd_merge(&args[1..]),
+        Some("queue") => crate::knife_fleet_queue::cmd(&args[1..]),
         _ => Err(format!("usage:\n{USAGE}")),
     };
     match r {
@@ -171,10 +173,10 @@ pub fn run(args: &[String]) -> u8 {
 }
 
 /// `--name` ⇒ its values, in order.
-type Opts = BTreeMap<String, Vec<String>>;
+pub(crate) type Opts = BTreeMap<String, Vec<String>>;
 
 /// `--name value` pairs; a name may repeat; anything else is a positional.
-fn opts(args: &[String]) -> Result<(Opts, Vec<String>), String> {
+pub(crate) fn opts(args: &[String]) -> Result<(Opts, Vec<String>), String> {
     let mut o: Opts = BTreeMap::new();
     let mut pos = Vec::new();
     let mut it = args.iter();
@@ -189,7 +191,7 @@ fn opts(args: &[String]) -> Result<(Opts, Vec<String>), String> {
     Ok((o, pos))
 }
 
-fn one<'a>(o: &'a Opts, n: &str) -> Result<&'a str, String> {
+pub(crate) fn one<'a>(o: &'a Opts, n: &str) -> Result<&'a str, String> {
     match o.get(n).map(Vec::as_slice) {
         Some([v]) => Ok(v),
         Some(_) => Err(format!("--{n} given twice")),
@@ -198,7 +200,7 @@ fn one<'a>(o: &'a Opts, n: &str) -> Result<&'a str, String> {
 }
 
 /// `git <args>` in `dir`, stdout as text; a failure is `Err`.
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let o = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -240,7 +242,7 @@ fn script_os(text: &str) -> Result<String, String> {
 }
 
 /// Every JSON line of the files given.
-fn read_jsonl(paths: &[String]) -> Result<Vec<serde_json::Value>, String> {
+pub(crate) fn read_jsonl(paths: &[String]) -> Result<Vec<serde_json::Value>, String> {
     let mut rows = Vec::new();
     for p in paths {
         let t = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
@@ -422,7 +424,7 @@ fn cmd_plan(args: &[String]) -> Result<u8, String> {
 }
 
 /// The plan as read back: commit, and the whole document.
-fn read_plan(path: &str) -> Result<(String, serde_json::Value), String> {
+pub(crate) fn read_plan(path: &str) -> Result<(String, serde_json::Value), String> {
     let t = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let v: serde_json::Value = serde_json::from_str(&t).map_err(|e| format!("{path}: {e}"))?;
     let commit = v["commit"]
@@ -455,16 +457,31 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
             ledger.display()
         ));
     }
+    // --only-script (⑦ queue): every knife of that one script, whoever the plan gave it to
+    let only = o.get("only-script").and_then(|v| v.first()).cloned();
     let mine: Vec<(String, serde_json::Value)> = plan["knives"]
         .as_object()
         .expect("checked")
         .iter()
-        .filter(|(_, v)| v["host"].as_str() == Some(host))
+        .filter(|(_, v)| match &only {
+            Some(s) => v["script"].as_str() == Some(s.as_str()),
+            None => v["host"].as_str() == Some(host),
+        })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     if mine.is_empty() {
-        return Err(format!("no knife of the plan is for host {host}"));
+        return Err(match &only {
+            Some(s) => format!("no knife of the plan is in {s}"),
+            None => format!("no knife of the plan is for host {host}"),
+        });
     }
+    // the script as the commit has it: the queue takes a ledger only for the script it planned
+    let script_sha = match &only {
+        Some(s) => Some(sha_hex(
+            git(&repo, &["show", &format!("{commit}:{s}")])?.as_bytes(),
+        )),
+        None => None,
+    };
     let knives: Vec<aib_knife::spec::Knife> = mine
         .iter()
         .map(|(k, v)| aib_knife::spec::Knife {
@@ -543,7 +560,8 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
         .map_or(0, |d| d.as_secs());
     let meta = serde_json::json!({"host": host, "os": std::env::consts::OS, "commit": commit,
         "plan_sha256": sha_hex(&std::fs::read(plan_path).map_err(|e| format!("{plan_path}: {e}"))?),
-        "run_id": run_id, "started": started, "ended": ended, "cache": "off",
+        "run_id": run_id, "started": started, "ended": ended, "cache": "off", "tree": "commit",
+        "script": only, "script_sha256": script_sha,
         "knives": names.len(), "runner_bit": sum.bit, "runner_survived": sum.survived,
         "runner_not_fallen": sum.not_fallen, "runner_not_run": sum.not_run});
     let meta_path = format!("{ledger_s}.meta.json");

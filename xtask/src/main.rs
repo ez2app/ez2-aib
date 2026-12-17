@@ -30,6 +30,7 @@ mod knife_compile;
 mod knife_control;
 mod knife_count;
 mod knife_fleet;
+mod knife_fleet_queue;
 mod knife_here;
 mod knife_migr;
 mod knife_names;
