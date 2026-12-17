@@ -147,7 +147,7 @@ pub(crate) fn sha_hex(b: &[u8]) -> String {
 
 /// `aib-xtask knife-fleet …` usage.
 pub const USAGE: &str = "aib-xtask knife-fleet plan  --commit SHA --hosts NAME:OS[,NAME:OS…] [--secs LEDGER]... [--source PREFIX]... [--subset SCRIPT]... [--os OS,…] --out PLAN.json\n\
-aib-xtask knife-fleet run   --plan PLAN.json --host NAME [--only-script SCRIPT] [--reuse-page PREV.jsonl] --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
+aib-xtask knife-fleet run   --plan PLAN.json --host NAME [--only-script SCRIPT] [--reuse-page PREV.jsonl | --continue SHA256] --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
 aib-xtask knife-fleet merge --plan PLAN.json --out RECEIPT.md [--sums SHA256SUMS] LEDGER...\n\
 aib-xtask knife-fleet queue init|drive|merge … (⑦: one script at a time, from a shared list; see knife_fleet_queue)";
 
@@ -451,11 +451,25 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
         .cloned()
         .unwrap_or_else(|| format!("{host}-{}", std::process::id()));
     git(&repo, &["cat-file", "-e", &format!("{commit}^{{commit}}")])?;
-    if ledger.exists() {
-        return Err(format!(
-            "{}: already there (a ledger is one run's)",
-            ledger.display()
-        ));
+    // --continue SHA256 (9ad07 12-18): a run that stopped part way (disk, a kill) goes on in its
+    // own ledger. The ledger must be the bytes the stop recorded (its sha256), unfinished (no
+    // meta), and only this host's knives of this plan; its BIT rows are reused by the engine on
+    // the same knife uid and tree hash, everything else runs.
+    let cont = o.get("continue").and_then(|v| v.first()).cloned();
+    if cont.is_some() && o.contains_key("reuse-page") {
+        return Err("--continue and --reuse-page: one or the other".into());
+    }
+    match (&cont, ledger.exists()) {
+        (None, true) => {
+            return Err(format!(
+                "{}: already there (a ledger is one run's; a stopped run goes on with --continue <its sha256>)",
+                ledger.display()
+            ));
+        }
+        (Some(_), false) => {
+            return Err(format!("{}: no ledger to continue", ledger.display()));
+        }
+        _ => {}
     }
     // --only-script (⑦ queue): every knife of that one script, whoever the plan gave it to
     let only = o.get("only-script").and_then(|v| v.first()).cloned();
@@ -512,6 +526,34 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
     // this commit, are seeded in; the engine reuses one only when its tree hash is the same.
     // Crate knives are never seeded: they run again.
     let mut seeded: BTreeSet<String> = BTreeSet::new();
+    let mut continued_rows = 0usize;
+    if let Some(want) = &cont {
+        let meta = format!("{}.meta.json", ledger.display());
+        if Path::new(&meta).exists() {
+            return Err(format!("{meta}: that run finished, nothing to continue"));
+        }
+        let ledger_s = ledger.display().to_string();
+        let got = sha_hex(&std::fs::read(&ledger).map_err(|e| format!("{ledger_s}: {e}"))?);
+        if got != *want {
+            return Err(format!(
+                "{ledger_s}: sha256 {got}, not the {want} the stop recorded"
+            ));
+        }
+        let names: BTreeSet<String> = mine.iter().map(|(k, _)| k.clone()).collect();
+        let prev = read_jsonl(std::slice::from_ref(&ledger_s))?;
+        continued_rows = prev.len();
+        seeded = continue_rows(&prev, host, &names)?
+            .iter()
+            .filter_map(|r| r["knife"].as_str().map(str::to_owned))
+            .collect();
+        println!(
+            "CONTINUE {ledger_s} sha16={} rows={} bit_kept={} to_run={}",
+            &got[..16],
+            prev.len(),
+            seeded.len(),
+            names.len() - seeded.len()
+        );
+    }
     if let Some(prev) = o.get("reuse-page").and_then(|v| v.first()) {
         let pm: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(format!("{prev}.meta.json"))
@@ -558,7 +600,7 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
     )?;
     let ledger_s = ledger.display().to_string();
     let mut reused = 0usize;
-    if !seeded.is_empty() {
+    if !seeded.is_empty() || cont.is_some() {
         let rows = fold_ledger(&read_jsonl(std::slice::from_ref(&ledger_s))?, &seeded);
         reused = rows.iter().filter(|r| r["reused"] == true).count();
         let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
@@ -594,7 +636,9 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
     let meta = serde_json::json!({"host": host, "os": std::env::consts::OS, "commit": commit,
         "plan_sha256": sha_hex(&std::fs::read(plan_path).map_err(|e| format!("{plan_path}: {e}"))?),
         "run_id": run_id, "started": started, "ended": ended,
-        "cache": if seeded.is_empty() { "off" } else { "page" }, "reused": reused, "tree": "commit",
+        "cache": if cont.is_some() { "continue" } else if seeded.is_empty() { "off" } else { "page" },
+        "reused": reused, "tree": "commit",
+        "continued_from_sha256": cont, "continued_rows": continued_rows,
         "script": only, "script_sha256": script_sha,
         "knives": names.len(), "runner_bit": sum.bit, "runner_survived": sum.survived,
         "runner_not_fallen": sum.not_fallen, "runner_not_run": sum.not_run});
@@ -702,7 +746,13 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
     });
     let mut text = format!(
         "KNIFE-FLEET on (cache={}) plan={} commit={commit}\nCOUNT total={} RAN={} CACHED={cached} BIT={} SURVIVED={} NOT-FALLEN={} TIMEOUT={} NOT-RUN={} OTHER={} left_out={left_out}\nHOSTS",
-        if cached == 0 { "off" } else { "page" },
+        {
+            let c: BTreeSet<&str> = hosts_meta
+                .values()
+                .map(|m| m["cache"].as_str().unwrap_or("off"))
+                .collect();
+            c.into_iter().collect::<Vec<_>>().join("+")
+        },
         &plan_sha[..16],
         rows.len(),
         rows.len() - cached,
@@ -754,6 +804,27 @@ pub fn seed_rows(prev: &[serde_json::Value], mine: &BTreeSet<String>) -> Vec<ser
         .filter(|r| r["knife"].as_str().is_some_and(|k| mine.contains(k)))
         .cloned()
         .collect()
+}
+
+/// The BIT rows a stopped run of `host` left, to go on with (`--continue`). Every row must be one
+/// of this host's knives of this plan with this host's knife uid; any other row is refused.
+pub fn continue_rows(
+    prev: &[serde_json::Value],
+    host: &str,
+    mine: &BTreeSet<String>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let uid_head = format!("fleet:{host}::");
+    for (i, r) in prev.iter().enumerate() {
+        let k = r["knife"].as_str().unwrap_or("");
+        let uid = r["knife_uid"].as_str().unwrap_or("");
+        if !mine.contains(k) || !uid.starts_with(&uid_head) || r.get("reused").is_some() {
+            return Err(format!(
+                "row {}: {k:?} {uid:?} is not a knife this host ran for this plan",
+                i + 1
+            ));
+        }
+    }
+    Ok(prev.iter().filter(|r| r["status"] == "BIT").cloned().collect())
 }
 
 /// The ledger after a page-reuse run: the last row of each knife; a knife whose only row is the
@@ -843,6 +914,41 @@ mod tests {
             folded[0]["reused"].is_null() && folded[0]["status"] == "SURVIVED",
             "reason: rerun_kept_old"
         );
+    }
+
+    /// A stopped run goes on: its BIT rows are kept, a row of another host or knife is refused,
+    /// and after the run each knife has one row, the kept ones marked reused.
+    #[test]
+    fn a_stopped_run_continues_from_its_own_bits() {
+        let j = |k: &str, h: &str, s: &str| {
+            serde_json::json!({"knife": k, "knife_uid": format!("fleet:{h}::{k}#1"), "status": s})
+        };
+        let mine: BTreeSet<String> = ["a", "b", "c"].iter().map(|s| (*s).to_owned()).collect();
+        let prev = [j("a", "lin", "BIT"), j("b", "lin", "SURVIVED")];
+        let kept = continue_rows(&prev, "lin", &mine).unwrap();
+        assert_eq!(kept.len(), 1, "reason: kept_wrong");
+        assert_eq!(kept[0]["knife"], "a", "reason: kept_wrong");
+        assert!(
+            continue_rows(&[j("a", "pro", "BIT")], "lin", &mine).is_err(),
+            "reason: other_host_taken"
+        );
+        assert!(
+            continue_rows(&[j("z", "lin", "BIT")], "lin", &mine).is_err(),
+            "reason: other_knife_taken"
+        );
+        let seeded: BTreeSet<String> = ["a".to_owned()].into();
+        let mut after = prev.to_vec();
+        after.push(j("b", "lin", "BIT"));
+        after.push(j("c", "lin", "BIT"));
+        let folded = fold_ledger(&after, &seeded);
+        assert_eq!(folded.len(), 3, "reason: one_row_each");
+        assert_eq!(folded[1]["status"], "BIT", "reason: rerun_kept_old");
+        let reused: Vec<&str> = folded
+            .iter()
+            .filter(|r| r["reused"] == true)
+            .map(|r| r["knife"].as_str().unwrap())
+            .collect();
+        assert_eq!(reused, ["a"], "reason: reused_wrong");
     }
 
     #[test]
