@@ -217,6 +217,21 @@ pub fn sse_of(e: &aib_store::StoredEvent) -> Event {
         .data(data.to_string())
 }
 
+/// Whether the credential that opened a stream still opens it (afb95 REVIEW-r45-relogin appendix
+/// 1, M-backend): a page's pairing still confirmed, a preview's parent pairing still confirmed;
+/// the start-up token and a seat's token are not ended by a pairing. Read the same way as the
+/// guard, changing nothing (a carried pairing is not marked used by it).
+fn opener_holds(c: &crate::guard::Caller, pairing: Option<&crate::pairing::Pairing>) -> bool {
+    use crate::guard::Caller;
+    match c {
+        Caller::Page(p) if p.preview => crate::web_preview::parent_of(&p.digest)
+            .is_some_and(|parent| pairing.is_some_and(|pr| pr.confirmed_digest(parent))),
+        Caller::Page(p) => pairing.is_some_and(|pr| pr.confirmed_digest(p.digest)),
+        Caller::StartupToken | Caller::Seat(_) => true,
+        Caller::Anonymous => false,
+    }
+}
+
 /// `GET /api/v1/events/stream`.
 pub async fn stream(
     State(st): State<AppState>,
@@ -322,6 +337,11 @@ pub async fn stream(
         let mut consent_listening = consent_listening;
         loop {
             if CLOSING.load(Ordering::SeqCst) {
+                return;
+            }
+            // M-backend: a revoked or lapsed credential's stream ends here; a revoke wakes every
+            // stream (crate::pairing), so it ends at once, not when the page goes away
+            if !opener_holds(&c, pairing.as_deref()) {
                 return;
             }
             // mark seen before reading: a write during the read wakes the next round

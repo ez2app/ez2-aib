@@ -168,6 +168,15 @@ pub fn token(presented: &str) -> Option<(Hash, Hash)> {
     book().token(presented, Instant::now())
 }
 
+/// The parent pairing's credential digest of the live token whose digest is `d` (an event
+/// stream a preview opened ends with its pairing).
+pub fn parent_of(d: &Hash) -> Option<Hash> {
+    let mut b = book();
+    b.purge(Instant::now());
+    let i = find(&b.tokens, d)?;
+    Some(b.tokens[i].parent)
+}
+
 /// Does this piece of a URL carry a code or a token?
 pub fn in_url(part: &str) -> bool {
     part.contains(PREFIX)

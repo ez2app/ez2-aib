@@ -1062,6 +1062,9 @@ impl Pairing {
             if p.stored != Stored::Revoked {
                 p.stored = Stored::Revoked;
                 inner.revocations += 1;
+                // every open event stream looks at its credential again and a revoked one's
+                // ends (afb95 REVIEW-r45-relogin appendix 1, M-backend)
+                crate::events_push::woke();
             }
             let linked = p.linked.take();
             if let Some(c) = p.cred {
