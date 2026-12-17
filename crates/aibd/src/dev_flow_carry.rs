@@ -545,7 +545,10 @@ fn empty_half(new: &Path, hooks: &Path) -> Result<bool, No> {
 ///   nothing changed or added, HEAD where it was and the index HEAD's ([`empty_half`]). Anything
 ///   else now: `not_as_it_was`, nothing taken.
 /// - Another git at work in the folder (its `index.lock`, a person's own `git merge` just
-///   begun): `index_locked`, nothing taken. Looked at last, nearest the removal.
+///   begun): `index_locked`, nothing taken. Looked at last, nearest the removal. Left open on
+///   purpose (9ad07 12-18): a git that takes the lock in the few microseconds between that look
+///   and the removal; no git command runs in between, and aibd cannot take git's own lock for it
+///   (the stop being undone may have left one).
 /// - `MERGE_HEAD` goes first: git itself says "a merge is under way" by `MERGE_HEAD` alone
 ///   (status, commit, `merge --abort`; `commit` reads `MERGE_MSG` only beside a `MERGE_HEAD`). A
 ///   stop after it leaves a folder git reads as no merge, the other two only stale words the next
