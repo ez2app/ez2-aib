@@ -15170,6 +15170,7 @@ lateChecks.push((async () => {
   const n0 = T.norm({ slots: [{ id: 's1', name: '開發', icon: '', color: 0, stay: false, anim: 'hover', desc: '頁面\u0007前端' + 'x'.repeat(80), auto: true }, { id: 's2', name: '審查', icon: '', color: 0, stay: false, anim: 'hover' }], order: ['you'], home: { aa111: '-', bb222: 's2', cc333: 'zz' } });
   ok(n0.slots[0].desc === Array.from('頁面 前端' + 'x'.repeat(80)).slice(0, 60).join('') && n0.slots[0].auto === true && n0.slots[1].desc === '' && n0.slots[1].auto === false && JSON.stringify(n0.home) === '{"aa111":"-","bb222":"s2"}', 'reason: r44_slot_desc_kept ' + JSON.stringify(n0));
   ok(JSON.stringify(T.words('前端、頁面 開發,code-review;x')) === '["前端","頁面","開發","code","review"]' && T.match({ name: '開發', desc: '頁面、前端' }, 'AIB2網頁版頁面工程師') && !T.match({ name: '審查', desc: '' }, 'AIB2網頁版頁面工程師') && T.match({ name: '審查', desc: '' }, '驗收 審查'), 'reason: r44_slot_words_match');
+  ok(T.match({ name: '前端頁面開發', desc: '' }, '負責前端頁面開發的人') && T.match({ name: 'r44 頁面', desc: '' }, '做 r44 頁面') && T.match({ name: 'a-b', desc: '' }, 'x a-b y') && !T.match({ name: '前端頁面開發', desc: '' }, '前端工程師'), 'reason: r44_slot_whole_name_match');
   const INFO = { aa111: 'AIB2網頁版頁面工程師 作者 寫 r44 問答板', bb222: 'AIB2驗收審查員 驗收', cc333: '整合統籌 換上' };
   const mk = (p) => { const m = T.create({ prefs: p, info: (s) => INFO[s] || '', setTimeout: () => 0, clearTimeout: () => {} }); for (const s of Object.keys(INFO)) m.state(s, 'idle'); return m; };
   const S = (id, name, desc, auto) => ({ id, name, icon: '', color: 0, stay: false, anim: 'hover', desc, auto });
@@ -15616,6 +15617,10 @@ lateChecks.push((async () => {
     .concat(E.X._P.filter(([k, v]) => v.length !== 3 || (k.match(/\{[a-z]\}/g) || []).some((h) => v.some((x) => !x.includes(h))) || /[㐀-鿿]/.test(v[0])));
   const keys = [...src.matchAll(/^    '([^']+)': \[/gm)].map((m) => m[1]), dup = keys.filter((k, i) => keys.indexOf(k) !== i);
   ok(!bad.length && !dup.length && keys.length >= 150 && Object.keys(E.X._T).length + E.X._P.length >= 180, 'reason: r41_i18n_table_whole ' + JSON.stringify([bad.slice(0, 3), dup, keys.length]));
+  // r44 自訂格:編輯窗整窗與格子上的字四語(9ad07 12-17 補 R22;原本只有新加的描述那兩句)
+  { const L = ['編輯格子', '新增格子', '+ 新增格子', '一鍵套用範本', '總經理、指揮軍師、開發、審查、跑腿 五格(同名的不重建;之後可改名、刪掉)', '格名(最多 8 個字)', '圖示(可不選)', '上傳 SVG…', '底色(10 種,亮色主題另有一份)', '自訂', '做事時也留在家(只在頭像亮狀態,不搬走)', '圖示動畫', '滑過才動', '有 AI 在做事時才動', '一直動', '一直動會多吃一點電。', '刪掉這格', '確定刪掉?裡面的 AI 都會沒有家', '儲存', '建立', '請給這格一個名字', '取消', '不放圖示', '拖曳可移動 · 點一下編輯', '編輯格子「開發」', '新增格子:最多 12 個格子', '開發(你的格子,左右鍵可移位)', '寫程式(自動分的格子,左右鍵可移位)', '把 ab12c 移到…', '「開發」(現在的家)', '不要家(照狀態自動排)', 'ab12c 的家(它出門做事中),點一下跳到它現在的位置', '出門中', '在等你', '描述(最多 60 個字,滑過格子會看到;關鍵詞用「、」或空格分開)', '依照格名與描述自動放 AI(比對人格名、角色、分類、狀態列;拖出去的不再自動放)', '現在有 3 位', '只有本人的頁面能改格子', '格子沒存進 AIB,等一下再試'];
+    const miss = L.filter((x) => { const o = t(x); return o === x || /[\u4e00-\u9fff]/.test(o.replace(/開發|寫程式/g, '')); });
+    ok(!miss.length, 'reason: r44_slot_dialog_four_languages ' + miss.join(' | ')); }
   // 換字:文字節點換成英文、原文記著;程式改成別的中文就照新的換;換回中文照原文放回
   const a = E.el('送出'); E.X._doText(a.firstChild, 0);
   const a1 = a.firstChild.nodeValue, a2 = a.textContent;

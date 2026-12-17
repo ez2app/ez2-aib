@@ -839,6 +839,12 @@ k r40-aislots.js "[s.name, s.desc || '', T(" "[s.name, '', T("
 k r40-aislots.js "if (e.status === 400 && ext && EXT !== true)" "if (false)"
 # RS422 兩個字的詞不算(r44_slot_words_match)
 k r40-aislots.js ".filter((w) => chars(w).length >= 2);" ".filter((w) => chars(w).length >= 9);"
+# RS426 格名整串被包含不算(標點拆開後剩一個字的會漏;r44_slot_whole_name_match)
+k r40-aislots.js "if (chars(whole).length >= 2 && t.includes(whole)) return true;" "if (false) return true;"
+# RS427 編輯格子的舊字又只有中文(r44_slot_dialog_four_languages)
+k r40-i18n.js "'刪掉這格': [" "'刪掉這格X': ["
+# RS428 帶名字的那幾句(編輯格子「…」等)沒有四語(r44_slot_dialog_four_languages)
+k r40-i18n.js "['編輯格子「{x}」', [" "['編輯格子「{x}」X', ["
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

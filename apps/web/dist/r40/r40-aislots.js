@@ -30,6 +30,7 @@
   function match(s, text) {
     const t = String(text || '').toLowerCase(), mine = (s.name + ' ' + (s.desc || '')).toLowerCase();
     if (!t) return false;
+    const whole = String(s.name || '').trim().toLowerCase(); if (chars(whole).length >= 2 && t.includes(whole)) return true; // 格名整串(含標點、空白也一起)被席的字包含就算(9ad07 12-17)
     return words(mine).some((w) => t.includes(w)) || words(t).some((w) => mine.includes(w));
   }
   // 讀進來的 prefs 一律先洗過:壞的格丟掉,order 補齊('you' 第一、缺的狀態照預設順序接在後面、缺的自訂格再接),home 只留指到還在的格
