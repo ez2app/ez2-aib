@@ -175,6 +175,14 @@ struct Pair {
     outline: Vec<String>,
     #[serde(default)]
     cards: Vec<Card>,
+    /// Another's words went into the same turn (b58db / 9ad07 12-18): a letter written into the
+    /// turn under way, or the pair asked inside a turn another's write started. Its answer may
+    /// answer the letter as much as the person (the page: 「可能已在這則回答」).
+    #[serde(default)]
+    mixed: bool,
+    /// How many letters were written into its turns while it was open (afb95 L1).
+    #[serde(default)]
+    letters_in_turn: u32,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -206,6 +214,12 @@ pub enum Undo {
         id: String,
         state: State,
         why: Option<String>,
+    },
+    /// A letter went into the turn under way: the open pair was marked mixed.
+    Mixed {
+        id: String,
+        mixed: bool,
+        letters_in_turn: u32,
     },
     /// Nothing was changed.
     Nothing,
@@ -373,6 +387,10 @@ impl QaPairs {
                 pinned: false,
                 outline: Vec::new(),
                 cards,
+                // asked inside a turn another's write started (the person's own turn has its
+                // pair open)
+                mixed: !fresh,
+                letters_in_turn: 0,
             });
             d.open.insert(seat.to_owned(), id.clone());
             let undo = Undo::Made {
@@ -395,12 +413,13 @@ impl QaPairs {
 
     /// A write to `seat` that is not the person's. `fresh`: it starts a turn (the seat was not
     /// in one): the open pair takes no more answers (that turn is not an answer to the person),
-    /// and a pair still asked has no answer. Written into a turn under way it starts none, so
-    /// it changes nothing: that turn's end still answers the open pair (9ad07 12-18: a letter
-    /// delivered into the owner's turn froze the pair as other_write and dropped the answer).
+    /// and a pair still asked has no answer. Written into a turn under way it starts none: that
+    /// turn's end still answers the open pair (9ad07 12-18: a letter delivered into the owner's
+    /// turn froze the pair as other_write and dropped the answer), which is marked mixed and
+    /// counts the letter.
     pub fn other_writes(&self, seat: &str, fresh: bool) -> Undo {
         if !fresh {
-            return Undo::Nothing;
+            return self.letter_in_turn(seat);
         }
         let r = self.with(|d| {
             let Some(id) = d.open.remove(seat) else {
@@ -431,6 +450,36 @@ impl QaPairs {
         }
     }
 
+    /// A letter written into `seat`'s turn under way: its open pair, if any, is mixed.
+    fn letter_in_turn(&self, seat: &str) -> Undo {
+        let r = self.with(|d| {
+            let Some(p) = d
+                .open
+                .get(seat)
+                .cloned()
+                .and_then(|id| d.pairs.iter_mut().find(|p| p.id == id))
+                .filter(|p| !p.frozen)
+            else {
+                return (None, false);
+            };
+            let undo = Undo::Mixed {
+                id: p.id.clone(),
+                mixed: p.mixed,
+                letters_in_turn: p.letters_in_turn,
+            };
+            p.mixed = true;
+            p.letters_in_turn = p.letters_in_turn.saturating_add(1);
+            (Some((undo, p.id.clone(), p.state)), true)
+        });
+        match r {
+            Ok(Some((undo, id, state))) => {
+                self.emit(&id, seat, state.word());
+                undo
+            }
+            _ => Undo::Nothing,
+        }
+    }
+
     /// The write that [`QaPairs::asked`] or [`QaPairs::other_writes`] was for failed: put
     /// everything back as it was.
     pub fn undo(&self, u: &Undo) {
@@ -451,6 +500,17 @@ impl QaPairs {
                 if let Some(p) = d.pairs.iter_mut().find(|p| &p.id == id) {
                     p.q = q.clone();
                     p.q_added = *q_added;
+                }
+                ((), true)
+            }
+            Undo::Mixed {
+                id,
+                mixed,
+                letters_in_turn,
+            } => {
+                if let Some(p) = d.pairs.iter_mut().find(|p| &p.id == id) {
+                    p.mixed = *mixed;
+                    p.letters_in_turn = *letters_in_turn;
                 }
                 ((), true)
             }
@@ -779,7 +839,7 @@ pub fn is_act(body: &Value) -> bool {
 }
 
 fn view(p: &Pair, name: &str, archived: bool, live: bool) -> Value {
-    json!({
+    let mut v = json!({
         "id": p.id,
         "seat": p.seat,
         "seat_name": name,
@@ -801,7 +861,17 @@ fn view(p: &Pair, name: &str, archived: bool, live: bool) -> Value {
         "pinned": p.pinned,
         "outline": p.outline,
         "cards": p.cards,
-    })
+    });
+    // absent = false / 0, so an older page reads the item as before
+    if let Some(o) = v.as_object_mut() {
+        if p.mixed {
+            o.insert("mixed".into(), json!(true));
+        }
+        if p.letters_in_turn > 0 {
+            o.insert("letters_in_turn".into(), json!(p.letters_in_turn));
+        }
+    }
+    v
 }
 
 fn load(path: &Path) -> Result<Doc, Refused> {
@@ -1363,7 +1433,10 @@ mod tests {
     fn a_letter_into_a_turn_under_way_leaves_the_question_to_that_turns_answer() {
         let (_d, q) = new();
         q.asked("seat_a", &ask("剛又卡死了?"), true);
-        assert_eq!(q.other_writes("seat_a", false), Undo::Nothing);
+        assert!(
+            matches!(q.other_writes("seat_a", false), Undo::Mixed { .. }),
+            "reason: letter_in_turn_not_marked"
+        );
         q.asked("seat_a", &ask("還在嗎?"), false);
         q.turn_ended("seat_a", Some(&result("處理好了")), false);
         let l = list(&q, "seat_a");
@@ -1379,12 +1452,60 @@ mod tests {
             "reason: texts_in_turn_split"
         );
         assert_eq!(p["frozen"], false, "reason: letter_in_turn_froze");
+        assert_eq!(p["mixed"], true, "reason: mixed_not_recorded");
+        assert_eq!(p["letters_in_turn"], 1, "reason: letters_not_counted");
         // the next turn, started by a letter, is not an answer to it
         q.other_writes("seat_a", true);
         q.turn_ended("seat_a", Some(&result("the letter's answer")), false);
         let p = &list(&q, "seat_a")[0];
         assert_eq!(p["a"], "處理好了", "reason: next_letter_replaced");
         assert_eq!(p["frozen"], true, "reason: fresh_letter_not_frozen");
+    }
+
+    /// b58db / 9ad07 12-18, the owner's order on seat 9ad07 (23:58–00:04, order and kind of
+    /// writes only, no text): a letter starts the turn, the person types twice, another letter
+    /// comes, the turn ends. One pair, mixed, answered by that turn; the pair before it keeps
+    /// its answer (frozen, not superseded); a turn of the person's own is not mixed. A failed
+    /// letter write puts the mark back.
+    #[test]
+    fn the_persons_texts_in_a_turn_a_letter_started_are_one_mixed_pair() {
+        let (_d, q) = new();
+        q.asked("seat_a", &ask("前一題?"), true);
+        q.turn_ended("seat_a", Some(&result("前答")), false);
+        assert!(
+            list(&q, "seat_a")[0].get("mixed").is_none(),
+            "reason: own_turn_mixed"
+        );
+        q.other_writes("seat_a", true);
+        q.asked("seat_a", &ask("卡住了?"), false);
+        q.asked("seat_a", &ask("還在嗎?"), false);
+        let u = q.other_writes("seat_a", false);
+        q.undo(&u);
+        assert!(
+            list(&q, "seat_a")[0].get("letters_in_turn").is_none(),
+            "reason: failed_letter_counted"
+        );
+        q.other_writes("seat_a", false);
+        q.turn_ended("seat_a", Some(&result("都處理了")), false);
+        let l = list(&q, "seat_a");
+        assert_eq!(l.len(), 2, "reason: texts_in_turn_split");
+        assert_eq!(l[0]["q"], "卡住了?\n還在嗎?", "reason: texts_in_turn_split");
+        assert_eq!(
+            (l[0]["state"].as_str(), l[0]["a"].as_str()),
+            (Some("answered"), Some("都處理了")),
+            "reason: letter_in_turn_froze"
+        );
+        assert_eq!(l[0]["mixed"], true, "reason: mixed_not_recorded");
+        assert_eq!(l[0]["letters_in_turn"], 1, "reason: letters_not_counted");
+        assert_eq!(
+            (
+                l[1]["state"].as_str(),
+                l[1]["a"].as_str(),
+                l[1]["frozen"].as_bool()
+            ),
+            (Some("answered"), Some("前答"), Some(true)),
+            "reason: earlier_pair_superseded"
+        );
     }
 
     #[test]
@@ -1582,6 +1703,8 @@ mod tests {
                     pinned: false,
                     outline: Vec::new(),
                     cards: Vec::new(),
+                    mixed: false,
+                    letters_in_turn: 0,
                 });
             }
             ((), true)

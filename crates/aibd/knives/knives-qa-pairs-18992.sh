@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # 問答 qa_pairs.rs (18992 DESIGN-qa-pair-aibd r4; afb95 REVIEW-qa-pair-aibd-r0 + appendix 1;
-# 9ad07 r6): a question takes its turns' answers until the next one, a write not the person's
+# 9ad07 r6; QP20–QP27 9ad07 / b58db / afb95 12-18 letters in a turn, mixed): a question takes its turns' answers until the next one, a write not the person's
 # freezes it, a failed write leaves nothing, nothing secret is kept, cards look only in pending
 # and show a link as it would go out. Each rule, broken, turns its own test red. Run from the
 # repo root. Not cut alone (two layers): a deleted pair revived (the pair is gone from the
@@ -77,9 +77,28 @@ qk '            labels.push(punycode(&l)?);' '            labels.push(punycode(&
 qk '            if links >= LINKS_MAX {' '            if links >= LINKS_MAX * 2 {' \
    cards_say_what_is_named_and_look_only_in_pending
 # QP20 (9ad07 12-18) a letter into a turn under way freezes the question (reason: letter_in_turn_froze)
-qk '            return Undo::Nothing;' '            if seat.is_empty() { return Undo::Nothing; }' \
+qk '            return self.letter_in_turn(seat);' '            if seat.is_empty() { return self.letter_in_turn(seat); }' \
    a_letter_into_a_turn_under_way_leaves_the_question_to_that_turns_answer
 # QP21 (9ad07 12-18) a letter that starts a turn freezes nothing (reason: fresh_letter_not_frozen)
 qk '    pub fn other_writes(&self, seat: &str, fresh: bool) -> Undo {' \
    '    pub fn other_writes(&self, seat: &str, fresh: bool) -> Undo { let fresh = fresh && seat.is_empty();' \
    a_letter_into_a_turn_under_way_leaves_the_question_to_that_turns_answer
+
+# QP22 (b58db / 9ad07 12-18) a letter into the turn under way is not recorded as mixed (reason: mixed_not_recorded)
+qk '            p.mixed = true;' '            p.mixed |= seat.is_empty();' \
+   the_persons_texts_in_a_turn_a_letter_started_are_one_mixed_pair
+# QP23 a pair asked inside a turn a letter started is not mixed (reason: mixed_not_recorded)
+qk '                mixed: !fresh,' '                mixed: !fresh && seat.is_empty(),' \
+   the_persons_texts_in_a_turn_a_letter_started_are_one_mixed_pair
+# QP24 every pair reads mixed (reason: own_turn_mixed)
+qk '                mixed: !fresh,' '                mixed: !fresh || !seat.is_empty(),' \
+   the_persons_texts_in_a_turn_a_letter_started_are_one_mixed_pair
+# QP25 (afb95 L1) the letters are not counted (reason: letters_not_counted)
+qk '            p.letters_in_turn = p.letters_in_turn.saturating_add(1);' '            p.letters_in_turn = p.letters_in_turn.saturating_add(u32::from(seat.is_empty()));' \
+   the_persons_texts_in_a_turn_a_letter_started_are_one_mixed_pair
+# QP26 a failed letter write keeps its count (reason: failed_letter_counted)
+qk '                    p.letters_in_turn = *letters_in_turn;' '                    p.letters_in_turn = *letters_in_turn + 1;' \
+   the_persons_texts_in_a_turn_a_letter_started_are_one_mixed_pair
+# QP27 the list never says mixed (reason: mixed_not_recorded)
+qk '        if p.mixed {' '        if p.mixed && p.seat.is_empty() {' \
+   the_persons_texts_in_a_turn_a_letter_started_are_one_mixed_pair
