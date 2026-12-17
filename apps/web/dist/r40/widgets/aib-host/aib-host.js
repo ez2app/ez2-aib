@@ -158,12 +158,15 @@
     // r45:系統標誌由外框畫在坐墊前面(照這一格的 data-os);這裡只標系統、寫進 aria
     el.setAttribute('aria-label', k);
     // 動畫狀態(樣稿 frame()):角度、速度、負載都慢慢追(負載 0.35 / 秒、速度 0.4 / 秒 ⇒ 約 6–8 秒跟上)
-    const A = { ang: Math.random() * 360, ld: 0, v: 0, br: 0, bt: 0, bl: 0, lo: '', og: -1, ol: -1, st: '', c1: '', c2: '', sig: '', stale: false, a: '', os: null, lamps: [] };
+    const A = { ang: Math.random() * 360, ld: 0, v: 0, br: 0, bt: 0, bl: 0, lo: '', og: -1, ol: -1, st: '', c1: '', c2: '', sig: '', tx: '', stale: false, a: '', os: null, lamps: [] };
     function draw() { // 資料來了:只改變了的
       const h = find(k), st = stOf(h);
-      if (A.st !== st) { A.st = st; el.dataset.s = st; el.classList.toggle('off', !!DIM[st]); el.classList.toggle('lowd', st === 'lowd'); }
+      if (A.st !== st) { A.st = st; el.dataset.s = st; el.classList.toggle('off', !!DIM[st] && lk.bad !== false); el.classList.toggle('lowd', st === 'lowd'); } // 設定關掉「連不上的變灰、坐直、掛驚嘆號」就照一般的畫
       const M = scrModel(h, k), sig = JSON.stringify(M) + LANG;
       if (sig !== A.sig) { A.sig = sig; A.lamps = scrPaint(s0, M, hz, t0, F); if (s1) A.lamps = A.lamps.concat(scrPaint(s1, M, hz, t1, F)); A.lo = ''; }
+      // 底下的字(設定:不顯示 / 名稱 / CPU):外框用 data-tx 畫在坐墊下面(CSS attr(),只當文字)
+      const tx = lk.txt === 'name' ? k.slice(0, 10) : lk.txt === 'cpu' ? (DIM[st] ? w4(st) : M.cpu == null ? w4('na') : M.cpu + '%') : '';
+      if (A.tx !== tx) { A.tx = tx; if (tx) el.dataset.tx = tx; else delete el.dataset.tx; }
       if (A.stale !== !!M.stale) { A.stale = !!M.stale; el.classList.toggle('stale', A.stale); }
       const o = osOf(h); if (A.os !== o) { A.os = o; el.dataset.os = o || ''; }
       const lab = k + (o ? ' · ' + OS[o][0] : '') + ' · ' + ST_TXT[st]; if (A.a !== lab) { A.a = lab; el.setAttribute('aria-label', lab); }

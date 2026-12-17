@@ -164,7 +164,7 @@
   async function hbLoad() {
     let j; try { j = await pfGet(); } catch (e) { return false; } // 舊 aibd:照舊用瀏覽器
     PF.srv = true; PF.rev = j.revision;
-    const take = (v) => { const n = hbNorm(v); if (n) { Object.assign(HB.P, n); HB.restyle(); } };
+    const take = (v) => { const n = hbNorm(v); if (n) { Object.assign(HB.P, n); if (HB_LOOK_KEY && v[HB_LOOK_KEY]) { HB.look = hbLookFix(v[HB_LOOK_KEY]); HB.lookRO = null; } HB.restyle(); } }; // r45:外觀也從這一份讀(欄位名定了才讀;不像樣的值 hbLookFix 換回預設)
     if (j.revision || Object.keys(j.value).length) { take(j.value); lsDrop(); return true; }
     const o = hbOld(); if (!o) { lsDrop(); return true; }
     const was = { open: o.open, fix: o.fix, order: o.order, style: o.style };
@@ -186,18 +186,49 @@
   //   r45 定稿(FINAL-hostsofa ce1c07d5、SPEC b3b9f978):滑過放大 100–320%、滑出速度 ms 60–800(滑過放大、回去、「＜」展開共用);
   //   系統標誌 os 0 不顯示 / 1 小 14 / 2 標準 17、標誌光效 fx 0 關 / 1 呼吸 / 2 呼吸＋繞光;螢幕顯示 m 記憶體 / dk 空間 / tp 溫度 / who 誰在用 / ago 幾秒前讀的;busy 使用中的燈會閃。
   //   標誌、螢幕、燈三組照規格屬於 aib-host 外掛的設定(ctx.settings 還沒接上),存檔欄位由 18992 定;先放這一個物件，讀寫都走 hbLookFix 一處
-  const HB_LOOK = { size: 100, zoom: 160, ms: 180, gap: 12, pos: 'r', lean: 'l', deg: 4, sofa: true, thick: 2, color: '', os: 2, fx: 2, m: true, dk: true, tp: true, who: true, ago: true, busy: true };
+  const HB_LOOK = { size: 100, zoom: 160, ms: 180, gap: 12, pos: 'r', lean: 'l', deg: 4, sofa: true, thick: 2, color: '', os: 2, fx: 2, txt: 'none', m: true, dk: true, tp: true, who: true, ago: true, busy: true, bad: true };
   // 每一項能放的值(數字 [最小, 最大];字串 = 能選的;布林照預設的型別)。不認得的鍵、型別不對、超出範圍 ⇒ 用預設，不帶進來
-  const HB_RANGE = { size: [80, 150], zoom: [100, 320], ms: [60, 800], gap: [6, 28], deg: [1, 10], thick: [1, 3], os: [0, 2], fx: [0, 2], pos: ['l', 'c', 'r'], lean: ['l', 'n', 'r'] };
+  const HB_RANGE = { size: [80, 150], zoom: [100, 320], ms: [60, 800], gap: [6, 28], deg: [1, 10], thick: [1, 3], os: [0, 2], fx: [0, 2], pos: ['l', 'c', 'r'], lean: ['l', 'n', 'r'], txt: ['none', 'name', 'cpu'] };
   const hbLookFix = (o) => { const L = Object.assign({}, HB_LOOK); if (!o || typeof o !== 'object') return L; for (const k of Object.keys(HB_LOOK)) { const v = o[k], R = HB_RANGE[k];
     if (typeof R === 'object' && typeof R[0] === 'number') { if (Number.isInteger(v) && v >= R[0] && v <= R[1]) L[k] = v; } else if (R) { if (R.includes(v)) L[k] = v; } else if (k === 'color') { if (v === '' || hbOkc(v)) L[k] = v ? v.toLowerCase() : ''; } else if (typeof v === typeof HB_LOOK[k]) L[k] = v; } return L; };
   const hbOkc = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   // 變數:--hb-k 大小倍率、--hb-zoom 滑過倍率、--hb-gap 卡與卡的間距(px)、--hb-tilt 後仰角(橫式 0.7 倍)、--hb-thick 坐墊厚度、--sofa-tint 沙發顏色(過 #rrggbb 才放)
   const hbLookVars = (L, style) => { const tilt = (L.lean === 'l' ? -1 : L.lean === 'r' ? 1 : 0) * L.deg * (style === 'h' ? 0.7 : 1); return { '--hb-k': String(L.size / 100), '--hb-zoom': String(L.zoom / 100), '--hb-gap': L.gap + 'px', '--hb-tilt': Math.round(tilt * 100) / 100 + 'deg', '--hb-thick': String(L.thick), '--sofa-tint': hbOkc(L.color) ? L.color.toLowerCase() : '', '--hb-ms': L.ms + 'ms', '--hb-os': L.os ? (L.os === 1 ? 14 : 17) + 'px' : '' }; };
+  // r45「＋」主機列設定面板的字(四語,R22;定稿 FINAL-hostsofa ce1c07d5 三個分頁)。系統名是產品名，四語都一樣
+  const HB_SW = {
+    title: ['主機列設定', 'Host bar settings', 'ホストバーの設定', '호스트 바 설정'], close: ['關閉', 'Close', '閉じる', '닫기'],
+    add: ['＋ 加一台主機', '＋ Add a host', '＋ ホストを追加', '＋ 호스트 추가'],
+    tHosts: ['主機', 'Hosts', 'ホスト', '호스트'], tLook: ['外觀', 'Look', '外観', '모양'], tShow: ['顯示', 'Display', '表示', '표시'],
+    fixed: ['固定', 'Pinned', '固定', '고정'], folded: ['收合', 'Folded', '折りたたむ', '접기'], up: ['往前', 'Move earlier', '前へ', '앞으로'], down: ['往後', 'Move later', '後ろへ', '뒤로'],
+    sBusy: ['使用中', 'In use', '使用中', '사용 중'], sIdle: ['閒著', 'Idle', '待機中', '유휴'], sOff: ['連不上', 'Offline', '接続できません', '연결 안 됨'],
+    hostsNote: ['收合的按膠囊左邊的「＜」才出來;直接拖主機也能換位置。', 'Folded hosts show up when you press "＜" on the left of the capsule. You can also drag a host to move it.', '折りたたんだホストはカプセル左の「＜」で表示されます。ホストをドラッグしても並べ替えられます。', '접힌 호스트는 캡슐 왼쪽의 「＜」를 누르면 나옵니다. 호스트를 끌어서 순서를 바꿀 수도 있습니다.'],
+    size: ['主機大小', 'Host size', 'ホストの大きさ', '호스트 크기'], zoom: ['滑過放大', 'Zoom on hover', 'ホバーで拡大', '마우스를 올리면 확대'], ms: ['滑出速度', 'Slide speed', '動く速さ', '움직이는 속도'], msU: [' 毫秒', ' ms', ' ミリ秒', '밀리초'],
+    gap: ['間距', 'Spacing', '間隔', '간격'], dir: ['主機方向', 'Orientation', '向き', '방향'], v: ['直立', 'Upright', '縦', '세로'], h: ['橫式(平板)', 'Landscape (tablet)', '横(タブレット)', '가로(태블릿)'],
+    pos: ['位置', 'Position', '位置', '위치'], pl: ['靠左', 'Left', '左寄せ', '왼쪽'], pc: ['置中', 'Center', '中央', '가운데'], pr: ['靠右', 'Right', '右寄せ', '오른쪽'],
+    lean: ['往哪邊躺', 'Lean', '傾ける向き', '기울이는 방향'], ll: ['左', 'Left', '左', '왼쪽'], ln: ['坐直', 'Upright', 'まっすぐ', '똑바로'], lr: ['右', 'Right', '右', '오른쪽'], deg: ['躺多少', 'Lean angle', '傾きの角度', '기울기 각도'],
+    style: ['樣式', 'Style', 'スタイル', '스타일'], sofa: ['沙發', 'Sofa', 'ソファ', '소파'], flat: ['簡單', 'Simple', 'シンプル', '단순'],
+    thick: ['坐墊厚度', 'Cushion', 'クッションの厚さ', '쿠션 두께'], th1: ['薄', 'Thin', '薄い', '얇게'], th2: ['中', 'Medium', '普通', '보통'], th3: ['厚', 'Thick', '厚い', '두껍게'],
+    color: ['沙發顏色', 'Sofa color', 'ソファの色', '소파 색'], cTheme: ['跟著佈景', 'Follow theme', 'テーマに合わせる', '테마 따라'], cRose: ['粉玫瑰金', 'Rose gold', 'ローズゴールド', '로즈 골드'], cPick: ['自訂沙發顏色', 'Custom sofa color', 'ソファの色を選ぶ', '소파 색 직접 고르기'],
+    os: ['系統標誌', 'OS badge', 'OS マーク', 'OS 표시'], os0: ['不顯示', 'Hide', '表示しない', '숨김'], os1: ['小', 'Small', '小', '작게'], os2: ['標準', 'Standard', '標準', '보통'],
+    fx: ['標誌光效', 'Badge glow', 'マークの光', '표시 빛'], fx0: ['關', 'Off', 'オフ', '끔'], fx1: ['呼吸', 'Breathe', '呼吸', '숨쉬기'], fx2: ['呼吸＋繞光', 'Breathe + orbit', '呼吸＋回る光', '숨쉬기 + 회전'],
+    txt: ['底下的字', 'Label below', '下の文字', '아래 글자'], txN: ['不顯示', 'None', 'なし', '없음'], txName: ['名稱', 'Name', '名前', '이름'], txCpu: ['CPU', 'CPU', 'CPU', 'CPU'],
+    scr: ['螢幕顯示', 'On screen', '画面に表示', '화면 표시'], m: ['記憶體', 'Memory', 'メモリ', '메모리'], dk: ['空間', 'Disk', 'ディスク', '디스크'], tp: ['溫度', 'Temperature', '温度', '온도'],
+    who: ['誰在用', 'Who is using it', '使っている人', '사용 중인 사람'], ago: ['幾秒前讀的', 'Seconds since read', '何秒前の値か', '몇 초 전 값인지'],
+    busy: ['使用中的狀態燈會閃', 'Blink the status light while in use', '使用中は状態ランプを点滅', '사용 중이면 상태 표시등 깜빡임'],
+    bad: ['連不上的變灰、坐直、掛紅色驚嘆號', 'Gray out offline hosts, sit them upright and show a red "!"', '接続できないホストはグレーにして、まっすぐ座らせ、赤い「!」を付ける', '연결 안 되는 호스트는 회색으로, 똑바로 앉히고, 빨간 「!」 표시'],
+    live: ['改了馬上生效', 'Changes apply right away', '変更はすぐ反映されます', '바꾸면 바로 적용됩니다'],
+    unsaved: ['外觀還存不進 AIB,重新整理會回到預設', 'The look can\'t be saved to AIB yet; reloading resets it', '外観はまだ AIB に保存できません。再読み込みで元に戻ります', '모양은 아직 AIB에 저장되지 않습니다. 새로고침하면 기본값으로 돌아갑니다'],
+    reset: ['恢復預設', 'Reset', '初期設定に戻す', '기본값으로'],
+  };
+  const hbW = (k) => { const L = (document.documentElement.lang || '').toLowerCase(), i = /^en/.test(L) ? 1 : /^ja/.test(L) ? 2 : /^ko/.test(L) ? 3 : 0; return HB_SW[k][i]; };
+  // 存檔欄位(page_prefs hostbar 裡放 look 的鍵):18992 定了名字就填這裡(例如 'look');空字串 = aibd 還不收，外觀只留在這一頁，面板照實寫「還存不進」
+  const HB_LOOK_KEY = '';
+  const HB_PLUG_KEYS = ['size', 'zoom', 'fx', 'm', 'dk', 'tp', 'who', 'ago', 'busy', 'txt', 'bad']; // 改了要重掛外掛的(放大三層、螢幕顯示、標誌光效、燈、底下的字、連不上的樣子)
+  const OSN_TXT = { macos: 'Mac', windows: 'Windows', linux: 'Linux' };
   const HB = {
     P: hbOld() || { v: 1, open: false, fix: null, order: [], style: 'v' },
     look: hbLookFix(null), lookOn: '', lookRO: null,
-    save() { const P = HB.P; if (PF.srv) return pfSave({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style }); try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了就只這一頁 */ } },
+    save() { const P = HB.P; if (PF.srv) return pfSave(Object.assign({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style }, HB_LOOK_KEY ? { [HB_LOOK_KEY]: Object.assign({}, HB.look) } : {})); try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了就只這一頁 */ } },
     plug: null, keys: [], cells: new Map(), root: null, pop: null, tip: null, sel: null, panelOff: null, hov: null,
     pv: false, pvQ: null,
     want(d) { pvLoad(); HB.plug = d; watchOn(d.id); const s = streamOf(d.id, d.stream); s.subs.add(HB.onData); if (s.ok !== null) HB.onData(s.data); else pull(s); },
@@ -212,32 +243,35 @@
       const arw = el('button', 'hbarw'); arw.type = 'button'; arw.dataset.hb = 'arw'; arw.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>'; // 跟上緣 .cbarw 同一個箭頭(r45 膠囊)
       const fold = el('div', 'hbz hbfold'), bar = el('span', 'hbbar'), fix = el('div', 'hbz hbfix');
       fold.dataset.hbz = 'fold'; fix.dataset.hbz = 'fix'; bar.setAttribute('aria-hidden', 'true');
-      const add = el('button', 'hbadd', '＋'); add.type = 'button'; add.dataset.hb = 'add'; add.title = '加主機 · 樣式'; add.setAttribute('aria-haspopup', 'true'); add.setAttribute('aria-expanded', 'false');
-      const ap = el('div', 'hbaddpop'); ap.hidden = true; ap.setAttribute('role', 'menu');
-      ap.innerHTML = `<button type="button" class="hbic" role="menuitemradio" data-hbst="v" title="直立" aria-label="直立">${ICON.v}</button><button type="button" class="hbic" role="menuitemradio" data-hbst="h" title="橫式" aria-label="橫式">${ICON.h}</button><span class="hbvs" aria-hidden="true"></span><button type="button" class="hbic" role="menuitem" data-hb="addhost" title="加一台主機" aria-label="加一台主機">${ICON.add}</button>`;
+      const add = el('button', 'hbadd', '＋'); add.type = 'button'; add.dataset.hb = 'add'; add.title = hbW('title'); add.setAttribute('aria-label', hbW('title')); add.setAttribute('aria-haspopup', 'dialog'); add.setAttribute('aria-expanded', 'false');
+      // r45:「＋」開主機列設定面板(原本的小膠囊選單拿掉;直立 / 橫式、加主機都併進面板)
+      const sp = el('div', 'hbset'); sp.hidden = true; sp.setAttribute('role', 'dialog'); sp.setAttribute('aria-label', hbW('title'));
+      sp.addEventListener('click', (e) => HB.setClick(e)); sp.addEventListener('input', (e) => HB.setInput(e)); sp.addEventListener('change', (e) => HB.setChange(e)); sp.addEventListener('keydown', (e) => HB.setKey(e));
       const none = el('span', 'hbnone'); none.hidden = true;
-      r.append(arw, fold, bar, fix, none, add, ap);
+      r.append(arw, fold, bar, fix, none, add);
       const pop = el('div', 'hbpop'); pop.hidden = true; pop.setAttribute('role', 'dialog');
       const tip = el('div', 'hbtip'); tip.hidden = true; tip.setAttribute('role', 'tooltip');
-      HB.root = r; HB.pop = pop; HB.tip = tip; HB.fold = fold; HB.fix = fix; HB.arw = arw; HB.add = add; HB.ap = ap; HB.none = none;
+      HB.root = r; HB.pop = pop; HB.tip = tip; HB.fold = fold; HB.fix = fix; HB.arw = arw; HB.add = add; HB.sp = sp; HB.none = none;
       r.addEventListener('click', HB.click); r.addEventListener('pointerover', HB.over); r.addEventListener('pointerleave', () => { HB.hov = null; HB.push(null); HB.showTip(); });
       r.addEventListener('focusin', (e) => { const c = e.target.closest && e.target.closest('[data-hbk]'); HB.push(c || null); }); r.addEventListener('focusout', (e) => { if (!r.contains(e.relatedTarget)) HB.push(HB.hov ? HB.cells.get(HB.hov) && HB.cells.get(HB.hov).el : null); });
       r.addEventListener('pointerdown', HB.down);
       fold.addEventListener('wheel', (e) => { if (fold.scrollWidth <= fold.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); fold.scrollLeft += e.deltaY; }, { passive: false }); // 收合段太長:滾輪左右捲
-      document.addEventListener('pointerdown', (e) => { if (!HB.root || HB.root.contains(e.target) || (HB.pop && HB.pop.contains(e.target))) return; if (!HB.ap.hidden) HB.addOpen(false); });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!HB.ap.hidden) HB.addOpen(false); else if (HB.sel) HB.panel(null); } });
+      document.addEventListener('pointerdown', (e) => { if (!HB.root || HB.root.contains(e.target) || (HB.pop && HB.pop.contains(e.target)) || HB.sp.contains(e.target)) return; if (!HB.sp.hidden) HB.setOpen(false); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); } else if (HB.sel) HB.panel(null); } });
       return r;
     },
     host() { const t = document.getElementById('inp'); return t && t.parentElement; },
     place() {
       const h = HB.host(), t = document.getElementById('inp'); if (!h || !t || !HB.root) return;
-      if (HB.root.parentElement !== h) { h.append(HB.root, HB.pop, HB.tip); }
+      if (HB.root.parentElement !== h) { h.append(HB.root, HB.pop, HB.tip, HB.sp); }
       const right = Math.max(0, h.clientWidth - (t.offsetLeft + t.offsetWidth)) + 18;
-      if (HB.root.style.right !== right + 'px') { HB.root.style.right = right + 'px'; HB.pop.style.right = right + 'px'; }
       // 寬度不蓋到輸入框上面那一排鈕(截圖 / 待決 / 指令):找它們最右邊，主機列左緣停在它右邊 12px;太窄就收合段自己捲
       const hr = h.getBoundingClientRect(); let lim = hr.left + 40;
       for (const sib of h.parentElement ? h.parentElement.children : []) { if (sib === h) continue; const r = sib.getBoundingClientRect(); if (r.width && r.bottom > hr.top - 30 && r.top < hr.top + 4) for (const c of sib.querySelectorAll('button,a,[role=button]')) { const q = c.getBoundingClientRect(); if (q.width && q.bottom > hr.top - 30) lim = Math.max(lim, q.right + 12); } }
       const mw = Math.max(160, Math.round(hr.right - right - lim)) + 'px'; if (HB.root.style.maxWidth !== mw) HB.root.style.maxWidth = mw;
+      // r45 位置(設定面板「靠左 / 置中 / 靠右」):右 = 貼輸入框右緣(原本);左 = 停在那一排鈕右邊;中 = 輸入框正中(.pc 往左挪自己一半)。主機面板、設定面板跟著同一邊
+      const pos = HB.look.pos, rs = pos === 'r' ? right + 'px' : '', ls = pos === 'l' ? Math.round(lim - hr.left) + 'px' : pos === 'c' ? Math.round(t.offsetLeft + t.offsetWidth / 2) + 'px' : '';
+      for (const x of [HB.root, HB.pop, HB.sp]) { if (x.style.right !== rs) x.style.right = rs; if (x.style.left !== ls) x.style.left = ls; if (x.classList.contains('pc') !== (pos === 'c')) x.classList.toggle('pc', pos === 'c'); }
     },
     fixed(k) { const f = HB.P.fix; return f ? f.includes(k) : HB.keys.indexOf(k) < 2; }, // 沒存過:前兩台固定，其他收合(樣稿)
     ordered() { const o = HB.P.order; return HB.keys.slice().sort((a, b) => { const i = o.indexOf(a), j = o.indexOf(b); return (i < 0 ? 1e6 + HB.keys.indexOf(a) : i) - (j < 0 ? 1e6 + HB.keys.indexOf(b) : j); }); },
@@ -263,28 +297,102 @@
       if (!HB.on()) { if (HB.root) { HB.root.hidden = true; HB.panel(null); } for (const k of [...HB.cells.keys()]) HB.drop(k); return; }
       HB.build(); HB.place(); if (HB.root.hidden) HB.root.hidden = false;
       const z0 = !HB.keys.length; HB.root.classList.toggle('empty', z0); HB.none.hidden = !z0; if (z0) { const t = hbNone(); if (HB.none.textContent !== t) HB.none.textContent = t; }
-      if (HB.pv) { const ah = HB.ap.querySelector('[data-hb=addhost]'), t = hbSay(HB_PV); if (ah && ah.title !== t) { ah.title = t; ah.setAttribute('aria-label', t); } }
       for (const k of [...HB.cells.keys()]) if (!HB.keys.includes(k)) HB.drop(k);
       const want = { fold: [], fix: [] };
       for (const k of HB.ordered()) { const c = HB.cellOf(k); if (c) want[HB.fixed(k) ? 'fix' : 'fold'].push(c); }
       for (const [z, L] of [[HB.fold, want.fold], [HB.fix, want.fix]]) L.forEach((c, i) => { if (z.children[i] !== c) z.insertBefore(c, z.children[i] || null); });
       const open = HB.P.open || !!HB.drag;
       HB.root.classList.toggle('closed', !open); HB.root.classList.toggle('v', HB.P.style === 'v');
-      { const V = hbLookVars(HB.look, HB.P.style), sig = JSON.stringify(V) + HB.look.sofa + HB.look.fx; if (HB.lookOn !== sig && HB.root.style && HB.root.style.setProperty) { HB.lookOn = sig; for (const [k, v] of Object.entries(V)) { if (v) HB.root.style.setProperty(k, v); else HB.root.style.removeProperty(k); } HB.root.classList.toggle('sofa', !!HB.look.sofa); HB.root.classList.toggle('tint', !!V['--sofa-tint']); HB.root.classList.toggle('noos', !HB.look.os); HB.root.classList.toggle('fx0', HB.look.fx === 0); HB.root.classList.toggle('fx1', HB.look.fx === 1); } } // 值變了才改
+      { const V = hbLookVars(HB.look, HB.P.style), sig = JSON.stringify(V) + HB.look.sofa + HB.look.fx + HB.look.txt; if (HB.lookOn !== sig && HB.root.style && HB.root.style.setProperty) { HB.lookOn = sig; for (const [k, v] of Object.entries(V)) { if (v) HB.root.style.setProperty(k, v); else HB.root.style.removeProperty(k); } HB.root.classList.toggle('sofa', !!HB.look.sofa); HB.root.classList.toggle('tint', !!V['--sofa-tint']); HB.root.classList.toggle('noos', !HB.look.os); HB.root.classList.toggle('fx0', HB.look.fx === 0); HB.root.classList.toggle('fx1', HB.look.fx === 1); HB.root.classList.toggle('tx', HB.look.txt !== 'none'); } } // 值變了才改
       if (HB.arwO !== open) { HB.arwO = open; HB.arw.title = open ? '收起收合的主機' : '展開收合的主機'; HB.arw.setAttribute('aria-expanded', String(open)); }
       HB.fold.hidden = !want.fold.length && !HB.drag;
-      for (const b of HB.ap.querySelectorAll('[data-hbst]')) { const on = b.dataset.hbst === HB.P.style; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }
       const fit = !(HB.fold.scrollWidth > HB.fold.clientWidth + 1); if (HB.fold.dataset && HB.fold.dataset.fit !== String(fit)) HB.fold.dataset.fit = String(fit); // r44:收合段不用捲時不切邊,放大的卡才浮得出來(39ac5)
       rafKick();
     },
-    addOpen(v) { HB.ap.hidden = !v; HB.add.setAttribute('aria-expanded', String(!!v)); },
+    // r45「＋」主機列設定面板(39ac5 12-17;定稿 FINAL-hostsofa ce1c07d5,9ad07 q_7394fd6b):三個分頁 主機 / 外觀 / 顯示;第一顆是加主機。
+    //   直立 / 橫式、固定 / 收合、順序沿用 HB.P(style / fix / order),不另存一份;其他都在 HB.look(讀寫只走 hbLookFix、lookSave)。
+    //   拉桿拖的時候只改畫面(CSS 變數),放手才存一次、才重掛外掛(放大三層、螢幕顯示要重算);外來字(主機名)只用 textContent
+    tab: 'look',
+    setOpen(v) {
+      const p = HB.sp; if (!p) return; v = !!v; HB.add.setAttribute('aria-expanded', String(v));
+      if (!v) { if (!p.hidden) { p.hidden = true; p.textContent = ''; } return; }
+      HB.panel(null); p.hidden = false; HB.setDraw(); const f = p.querySelector('[role=tab][aria-selected=true]'); if (f && f.focus) f.focus();
+    },
+    setDraw() {
+      const p = HB.sp; if (!p || p.hidden) return;
+      const mk = (tag, cls, txt, at) => { const e = el(tag, cls, txt); if (at) for (const k in at) e.setAttribute(k, at[k]); return e; };
+      const L = HB.look, seg = (k, lab, opts, on) => { const r = mk('div', 'hsrow'), g = mk('div', 'hsseg', null, { role: 'group', 'aria-label': hbW(lab) }); r.append(mk('span', 'hslab', hbW(lab)), g);
+        for (const [v, w] of opts) { const b = mk('button', '', hbW(w), { type: 'button', 'data-k': k, 'data-v': String(v), 'aria-pressed': String(on ? on(v) : L[k] === v) }); g.append(b); } return r; };
+      const rng = (k, lab, step, unit) => { const R = HB_RANGE[k], r = mk('label', 'hsrow'), i = mk('input', '', null, { type: 'range', min: R[0], max: R[1], step, 'data-r': k, 'aria-label': hbW(lab) }); i.value = String(L[k]);
+        r.append(mk('span', 'hslab', hbW(lab)), i, mk('output', 'hsn', L[k] + unit)); return r; };
+      const chk = (k, lab) => { const r = mk('label', 'hsrow hsck'), i = mk('input', '', null, { type: 'checkbox', 'data-b': k }); i.checked = L[k] !== false; r.append(i, mk('span', '', hbW(lab))); return r; };
+      const head = mk('h2', '', null); head.append(mk('span', '', hbW('title')), mk('button', 'hsx', '✕', { type: 'button', 'data-hs': 'x', 'aria-label': hbW('close') }));
+      const add = mk('button', 'hsadd', hbW('add'), { type: 'button', 'data-hs': 'add' }); if (HB.pv) add.title = hbSay(HB_PV);
+      const tabs = mk('div', 'hstabs', null, { role: 'tablist', 'aria-label': hbW('title') });
+      for (const [t, w] of [['hosts', 'tHosts'], ['look', 'tLook'], ['show', 'tShow']]) tabs.append(mk('button', '', hbW(w), { type: 'button', role: 'tab', id: 'hst-' + t, 'data-t': t, 'aria-selected': String(HB.tab === t), 'aria-controls': 'hsp', tabindex: HB.tab === t ? '0' : '-1' }));
+      const body = mk('div', 'hsbody', null, { role: 'tabpanel', id: 'hsp', 'aria-labelledby': 'hst-' + HB.tab });
+      if (HB.tab === 'hosts') {
+        const K = HB.ordered(); K.forEach((k, i) => { const c = HB.cells.get(k), s = c && c.el.dataset.s, os = c && c.el.dataset.os, r = mk('div', 'hshost');
+          const sub = [OSN_TXT[os] || '', s === 'off' ? hbW('sOff') : s === 'busy' ? hbW('sBusy') : s ? hbW('sIdle') : ''].filter(Boolean).join(' · ');
+          r.append(mk('i', 'hsdot' + (s === 'off' ? ' off' : ''), null, { 'aria-hidden': 'true' }), mk('b', '', k), mk('small', '', sub));
+          const g = mk('div', 'hsseg', null, { role: 'group', 'aria-label': k }); const fx = HB.fixed(k);
+          g.append(mk('button', '', hbW('fixed'), { type: 'button', 'data-fx': '1', 'data-hk': k, 'aria-pressed': String(fx) }), mk('button', '', hbW('folded'), { type: 'button', 'data-fx': '0', 'data-hk': k, 'aria-pressed': String(!fx) }));
+          const u = mk('button', 'hsmv', '↑', { type: 'button', 'data-mv': '-1', 'data-hk': k, 'aria-label': k + ' ' + hbW('up') }), d = mk('button', 'hsmv', '↓', { type: 'button', 'data-mv': '1', 'data-hk': k, 'aria-label': k + ' ' + hbW('down') });
+          if (!i) u.disabled = true; if (i === K.length - 1) d.disabled = true; r.append(g, u, d); body.append(r); });
+        body.append(mk('p', 'hsnote', hbW('hostsNote')));
+      } else if (HB.tab === 'look') {
+        body.append(rng('size', 'size', 5, '%'), rng('zoom', 'zoom', 10, '%'), rng('ms', 'ms', 20, hbW('msU')), rng('gap', 'gap', 2, ''),
+          seg('st', 'dir', [['v', 'v'], ['h', 'h']], (v) => HB.P.style === v), seg('pos', 'pos', [['l', 'pl'], ['c', 'pc'], ['r', 'pr']]), seg('lean', 'lean', [['l', 'll'], ['n', 'ln'], ['r', 'lr']]));
+        if (L.lean !== 'n') body.append(rng('deg', 'deg', 1, '°'));
+        body.append(seg('sofa', 'style', [[true, 'sofa'], [false, 'flat']]));
+        if (L.sofa) { body.append(seg('thick', 'thick', [[1, 'th1'], [2, 'th2'], [3, 'th3']]));
+          const r = seg('color', 'color', [['', 'cTheme'], ['#d9a3ac', 'cRose']]), c = mk('input', 'hscol', null, { type: 'color', 'data-col': '1', 'aria-label': hbW('cPick') }); c.value = L.color || '#d7a436'; r.append(c); body.append(r); }
+      } else {
+        body.append(seg('os', 'os', [[0, 'os0'], [1, 'os1'], [2, 'os2']]));
+        if (L.os) body.append(seg('fx', 'fx', [[0, 'fx0'], [1, 'fx1'], [2, 'fx2']]));
+        body.append(seg('txt', 'txt', [['none', 'txN'], ['name', 'txName'], ['cpu', 'txCpu']]));
+        const r = mk('div', 'hsrow hswrap', null, { role: 'group', 'aria-label': hbW('scr') }); r.append(mk('span', 'hslab', hbW('scr')));
+        for (const k of ['m', 'dk', 'tp', 'who', 'ago']) { const l = mk('label', 'hsck'), i = mk('input', '', null, { type: 'checkbox', 'data-b': k }); i.checked = L[k] !== false; l.append(i, mk('span', '', hbW(k))); r.append(l); }
+        body.append(r, chk('busy', 'busy'), chk('bad', 'bad'));
+      }
+      const ft = mk('div', 'hsft'); ft.append(mk('span', HB_LOOK_KEY && PF.srv ? '' : 'hswarn', hbW(HB_LOOK_KEY && PF.srv ? 'live' : 'unsaved')), mk('button', '', hbW('reset'), { type: 'button', 'data-hs': 'reset' }));
+      p.replaceChildren(head, add, tabs, body, ft);
+    },
+    // 改設定:先過 hbLookFix(範圍 / 型別),只在值真的變了才動;影響外掛(放大三層、螢幕、標誌、燈)的要重掛,其他只改 CSS 變數
+    lookSet(o, save) {
+      const n = hbLookFix(Object.assign({}, HB.look, o)), ch = Object.keys(n).filter((k) => n[k] !== HB.look[k]); if (!ch.length) return false;
+      HB.look = n; HB.lookRO = null;
+      if (save !== 'live' && ch.some((k) => HB_PLUG_KEYS.includes(k))) HB.restyle(); else HB.paint();
+      if (save === true) HB.lookSave(); return true;
+    },
+    lookSave() { if (HB_LOOK_KEY && PF.srv) HB.save(); }, // 欄位還沒定(HB_LOOK_KEY 空)= 不存;不寫瀏覽器儲存(規格:只走 prefs_set)
+    setClick(e) {
+      const b = e.target.closest && e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+      if (d.hs === 'x') { HB.setOpen(false); HB.add.focus(); return; }
+      if (d.hs === 'add') { HB.setOpen(false); if (HB.pv) { if (window.__r40Todo) window.__r40Todo(hbSay(HB_PV)); return; } openTarget(HB.plug, 'add_host'); return; }
+      if (d.hs === 'reset') { HB.look = hbLookFix(null); HB.lookRO = null; HB.restyle(); HB.lookSave(); HB.setDraw(); return; }
+      if (d.t) { HB.tab = d.t; HB.setDraw(); const f = HB.sp.querySelector('#hst-' + d.t); if (f) f.focus(); return; }
+      if (d.k === 'st') { if (HB.P.style !== d.v) { HB.P.style = d.v; HB.save(); HB.restyle(); } HB.setDraw(); return; }
+      if (d.k) { const v = d.v === 'true' ? true : d.v === 'false' ? false : /^\d+$/.test(d.v) ? Number(d.v) : d.v; HB.lookSet({ [d.k]: v }, true); HB.setDraw(); return; }
+      if (d.fx && d.hk) { const k = d.hk, on = d.fx === '1'; let f = HB.P.fix ? HB.P.fix.slice() : HB.keys.filter((x) => HB.fixed(x)); f = f.filter((x) => x !== k); if (on) f.push(k); HB.P.fix = f; if (!on) HB.P.open = true; HB.save(); HB.paint(); HB.setDraw(); return; }
+      if (d.mv && d.hk) { const o = HB.ordered(), i = o.indexOf(d.hk), j = i + Number(d.mv); if (i < 0 || j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; HB.P.order = o; HB.save(); HB.paint(); HB.setDraw(); const f = [...HB.sp.querySelectorAll('[data-mv]')].find((x) => x.dataset.mv === d.mv && x.dataset.hk === d.hk); if (f && !f.disabled) f.focus(); }
+    },
+    // 拖的時候(input):只改畫面;放手(change):存一次、要重掛的才重掛
+    setInput(e) { const t = e.target, d = t.dataset; if (d.r) { HB.lookSet({ [d.r]: Number(t.value) }, 'live'); const o = t.nextElementSibling; if (o) o.textContent = HB.look[d.r] + ({ size: '%', zoom: '%', deg: '°', ms: hbW('msU') }[d.r] || ''); } else if (d.col) HB.lookSet({ color: t.value }, 'live'); },
+    setChange(e) {
+      const t = e.target, d = t.dataset;
+      if (d.r || d.col) { if (d.r && HB_PLUG_KEYS.includes(d.r)) HB.restyle(); HB.lookSave(); return; }
+      if (d.b) { HB.lookSet({ [d.b]: !!t.checked }, true); }
+    },
+    setKey(e) { // 分頁:左右鍵換、Home / End 到頭尾(WAI-ARIA tabs)
+      const t = e.target; if (t.getAttribute && t.getAttribute('role') === 'tab' && /^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) {
+        const T = ['hosts', 'look', 'show'], i = T.indexOf(HB.tab), j = e.key === 'Home' ? 0 : e.key === 'End' ? 2 : (i + (e.key === 'ArrowRight' ? 1 : 2)) % 3; e.preventDefault(); HB.tab = T[j]; HB.setDraw(); const f = HB.sp.querySelector('#hst-' + T[j]); if (f) f.focus(); }
+    },
     click(e) {
       if (HB.dragged) { HB.dragged = false; e.preventDefault(); return; }
-      const b = e.target.closest('[data-hb],[data-hbst],[data-hbk]'); if (!b) return;
+      const b = e.target.closest('[data-hb],[data-hbk]'); if (!b) return;
       if (b.dataset.hb === 'arw') { HB.P.open = !HB.P.open; HB.save(); HB.paint(); return; }
-      if (b.dataset.hb === 'add') { HB.addOpen(HB.ap.hidden); return; }
-      if (b.dataset.hbst) { if (HB.P.style !== b.dataset.hbst) { HB.P.style = b.dataset.hbst; HB.save(); HB.restyle(); } return; }
-      if (b.dataset.hb === 'addhost') { HB.addOpen(false); if (HB.pv) { if (window.__r40Todo) window.__r40Todo(hbSay(HB_PV)); return; } openTarget(HB.plug, 'add_host'); return; }
+      if (b.dataset.hb === 'add') { HB.setOpen(HB.sp.hidden); return; }
       if (b.dataset.hbk) HB.panel(HB.sel === b.dataset.hbk ? null : b.dataset.hbk);
     },
     over(e) { const c = e.target.closest && e.target.closest('[data-hbk]'); const k = c ? c.dataset.hbk : null; if (k !== HB.hov) { HB.hov = k; HB.push(c); HB.showTip(); } },
@@ -305,6 +413,7 @@
       t.style.left = (r.left + r.width / 2 - hr.left) + 'px'; t.style.top = (top - hr.top - 8) + 'px'; t.hidden = false;
     },
     panel(k) {
+      if (k && HB.sp && !HB.sp.hidden) HB.setOpen(false); // 主機面板跟設定面板同一個位置，一次只開一個
       if (HB.panelOff) { try { HB.panelOff.off(); } catch (x) { /* 照收 */ } HB.panelOff.ctx.watch({ focus: null }); HB.panelOff.ctx._kill(); HB.panelOff = null; }
       for (const c of HB.cells.values()) c.el.classList.remove('sel');
       HB.sel = k || null;

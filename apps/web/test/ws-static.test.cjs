@@ -15473,18 +15473,18 @@ lateChecks.push((async () => {
     // 箭頭跟上緣同一個(svg + aria-expanded 轉向);面板 / 加主機的小窗往上讓開露出來的頭
     const sj = fs.readFileSync(path.join(D, 'widgets/r40-slots.js'), 'utf8');
     ok(sj.includes(`arw.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';`) && sj.includes("if (HB.arwO !== open) { HB.arwO = open;") && !sj.includes("open ? '＞' : '＜'")
-      && wc.includes('.hb .hbaddpop{position:absolute;right:2px;bottom:calc(100% + 18px);') && wc.includes('.send>.hbpop{position:absolute;bottom:calc(100% + 38px);'), 'reason: r45_hostcap_arrow_pops'); }
+      && wc.includes('.send>.hbset{position:absolute;bottom:calc(100% + 38px);') /* r45 定稿:小窗拿掉，改設定面板 */ && wc.includes('.send>.hbpop{position:absolute;bottom:calc(100% + 38px);'), 'reason: r45_hostcap_arrow_pops'); }
   // r45 主機沙發(39ac5 12-17,9ad07 SPEC-hostbar-look 1758a101、VIEW-hostsofa5 a1a39504;Andy「沙發很好,滑過可以放更大」)
   { const D = path.join(__dirname, '../dist/r40/widgets'), sl = fs.readFileSync(path.join(D, 'r40-slots.js'), 'utf8'), wc = fs.readFileSync(path.join(D, 'r40-widgets.css'), 'utf8'), ah = fs.readFileSync(path.join(D, 'aib-host/aib-host.js'), 'utf8'), hc = fs.readFileSync(path.join(D, 'aib-host/aib-host.css'), 'utf8');
     // 設定物件 → CSS 變數:預設值照規格;顏色過 #rrggbb 才放;橫式後仰 0.7 倍
     const lk = sl.slice(sl.indexOf('  const HB_LOOK = '), sl.indexOf('  const HB = {')), X = vm.runInNewContext(lk + '\n({ HB_LOOK, hbLookVars })', {});
     const V = (o, st) => JSON.stringify(X.hbLookVars(Object.assign({}, X.HB_LOOK, o), st));
-    ok(JSON.stringify(X.HB_LOOK) === '{"size":100,"zoom":160,"ms":180,"gap":12,"pos":"r","lean":"l","deg":4,"sofa":true,"thick":2,"color":"","os":2,"fx":2,"m":true,"dk":true,"tp":true,"who":true,"ago":true,"busy":true}'
+    ok(JSON.stringify(X.HB_LOOK) === '{"size":100,"zoom":160,"ms":180,"gap":12,"pos":"r","lean":"l","deg":4,"sofa":true,"thick":2,"color":"","os":2,"fx":2,"txt":"none","m":true,"dk":true,"tp":true,"who":true,"ago":true,"busy":true,"bad":true}'
       && V({}, 'v') === '{"--hb-k":"1","--hb-zoom":"1.6","--hb-gap":"12px","--hb-tilt":"-4deg","--hb-thick":"2","--sofa-tint":"","--hb-ms":"180ms","--hb-os":"17px"}' /* r45 定稿:滑出速度、標誌直徑 17 */
       && JSON.parse(V({ os: 1 }, 'v'))['--hb-os'] === '14px' && JSON.parse(V({ os: 0 }, 'v'))['--hb-os'] === '' && JSON.parse(V({ ms: 600 }, 'v'))['--hb-ms'] === '600ms'
       && JSON.parse(V({}, 'h'))['--hb-tilt'] === '-2.8deg' && JSON.parse(V({ lean: 'n' }, 'v'))['--hb-tilt'] === '0deg' && JSON.parse(V({ lean: 'r', deg: 6 }, 'v'))['--hb-tilt'] === '6deg'
       && JSON.parse(V({ color: '#ABCDEF' }, 'v'))['--sofa-tint'] === '#abcdef' && ['red', 'url(x)', '#abc', '#abcdef;x', 5].every((c) => JSON.parse(V({ color: c }, 'v'))['--sofa-tint'] === ''), 'reason: r45_sofa_look_vars ' + V({}, 'h'));
-    ok(sl.includes("if (HB.lookOn !== sig && HB.root.style && HB.root.style.setProperty) { HB.lookOn = sig;") && sl.includes("HB.root.classList.toggle('sofa', !!HB.look.sofa); HB.root.classList.toggle('tint', !!V['--sofa-tint']);") && sl.includes("sig = JSON.stringify(V) + HB.look.sofa + HB.look.fx;"), 'reason: r45_sofa_vars_only_on_change');
+    ok(sl.includes("if (HB.lookOn !== sig && HB.root.style && HB.root.style.setProperty) { HB.lookOn = sig;") && sl.includes("HB.root.classList.toggle('sofa', !!HB.look.sofa); HB.root.classList.toggle('tint', !!V['--sofa-tint']);") && sl.includes("sig = JSON.stringify(V) + HB.look.sofa + HB.look.fx + HB.look.txt;"), 'reason: r45_sofa_vars_only_on_change');
     // 每格:外掛的卡 + 外框的坐墊、標誌(點不到、讀屏不念);放大 / 後仰動的是卡;連不上坐直;坐墊滑過彈回
     ok(sl.includes("const cu = el('span', 'hbcu'), os = el('span', 'hbos'); cu.setAttribute('aria-hidden', 'true'); os.setAttribute('aria-hidden', 'true');") && sl.includes("const gl = el('i', 'gl'), rg = el('i', 'rg'), lg = el('i', 'lg'); os.append(gl, rg, lg); e.append(cu, os);")
       && /\.hb\.sofa \.hbcu\{display:block;[^}]*pointer-events:none;z-index:1\}/.test(wc) && /\{display:block;position:absolute;left:50%;bottom:-4px;width:var\(--hb-os,20px\);[^}]*pointer-events:none;z-index:2\}/.test(wc) && /\.hb \.hbos>i\{[^}]*pointer-events:none\}/.test(wc)
@@ -15501,7 +15501,7 @@ lateChecks.push((async () => {
     const bb = (re) => { const m = ah.match(re); return m ? (120 - Number(m[1]) - Number(m[2])) / 3 : NaN; }, hb1 = bb(/bar\(14, (\d+), 140, (\d+), M\.disk/), vb1 = bb(/bar\(11, (\d+), 50, (\d+), M\.disk/);
     ok(/svg\.rk\{width:calc\(56px \* var\(--hb-k,1\)\);height:calc\(40px \* var\(--hb-k,1\)\)/.test(hc) && hb1 > 10 && vb1 > 10 && ah.includes("const vb = hz ? '0 0 168 120' : '0 0 72 120', cls = hz ? 'rk' : 'rkv';"), 'reason: r45_sofa_tablet ' + [hb1, vb1]);
     // 連不上:整台變灰(不用透明),只有連不上掛紅色驚嘆號
-    ok(hc.includes('.hbh.off .hbx>svg{filter:grayscale(1) brightness(.78)}') && hc.includes('.hbh[data-s=off] .hbx::after{content:"!";') && !/\.hbh\.off \.hbx>svg[^{]*\{[^}]*opacity/.test(hc), 'reason: r45_sofa_offline'); }
+    ok(hc.includes('.hbh.off .hbx>svg{filter:grayscale(1) brightness(.78)}') && hc.includes('.hbh.off[data-s=off] .hbx::after{content:"!";') && !/\.hbh\.off \.hbx>svg[^{]*\{[^}]*opacity/.test(hc), 'reason: r45_sofa_offline'); }
   // r45 沙發定稿(39ac5 12-17,9ad07 FINAL-hostsofa ce1c07d5、SPEC-hostbar-look b3b9f978):光效、放大三層、真數字、滑出速度
   { const D = path.join(__dirname, '../dist/r40/widgets'), sl = fs.readFileSync(path.join(D, 'r40-slots.js'), 'utf8'), wc = fs.readFileSync(path.join(D, 'r40-widgets.css'), 'utf8'), ah = fs.readFileSync(path.join(D, 'aib-host/aib-host.js'), 'utf8'), hc = fs.readFileSync(path.join(D, 'aib-host/aib-host.css'), 'utf8');
     // 設定讀進來只走 hbLookFix 一處:範圍外、型別不對、不認得的鍵都用預設;顏色過 #rrggbb
@@ -15549,8 +15549,66 @@ lateChecks.push((async () => {
     const lampsOp = (r) => r.el.kids[0].kids.filter((k) => k.tag === 'svg').flatMap((s) => s.kids.filter((k) => k.a.class === 'hqp').map((k) => k.style.opacity));
     ok(svgs(vS) === 'rkv hs0,rkv hs1' && svgs(hS) === 'rk hs0' && svgs(vL) === 'rkv hs0,rkv hs1' && hc.includes('@media (prefers-reduced-motion:reduce){.hbx .hs1{display:none}')
       && lampsOp(busy).some((x) => x === '0.3' || x === '1') && lampsOp(quiet).every((x) => x === undefined || x === '') && lampsOp(vS).every((x) => x === undefined || x === ''), 'reason: r45_sofafx_layers_lamp ' + JSON.stringify([svgs(vS), svgs(hS), lampsOp(busy)]));
+    // r45 面板「顯示」分頁:底下的字(名稱 / CPU,寫在 data-tx、外框用 attr() 畫)、關掉「連不上的變灰…」就照一般畫
+    { const tC = run({ h: hOk, look: { txt: 'cpu' } }), tN = run({ h: hOk, look: { txt: 'name' } }), t0 = run({ h: hOk }), tOff = run({ h: { name: 'a', state: 'offline' }, look: { txt: 'cpu' } }), nb = run({ h: { name: 'a', state: 'offline' }, look: { bad: false } }), yb = run({ h: { name: 'a', state: 'offline' } });
+      ok(tC.el.dataset.tx === '40%' && tN.el.dataset.tx === 'a' && t0.el.dataset.tx === undefined && tOff.el.dataset.tx === '連不上' && !nb.el.classList.set.has('off') && yb.el.classList.set.has('off') && nb.el.dataset.s === 'off', 'reason: r45_panel_label_bad'); }
     // 滑出速度:滑過放大、回去、標誌、坐墊、「＜」與收合段共用 --hb-ms;減少動態時不做過場
     ok(!/\.18s/.test(wc) && (wc.match(/var\(--hb-ms,180ms\)/g) || []).length >= 6 && wc.includes('.hb .hbarw svg{transition-duration:var(--hb-ms,180ms)}') && wc.includes('@media (prefers-reduced-motion:reduce){.hb .hbarw svg{transition:none}}'), 'reason: r45_sofafx_slide_ms'); }
+  // r45「＋」主機列設定面板(39ac5 12-17;9ad07 q_7394fd6b、定稿 FINAL-hostsofa ce1c07d5):三個分頁、第一顆加主機;拉桿放手才存一次;沿用 fix / order / style;四語;外來字只用 textContent
+  { const sl2 = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-slots.js'), 'utf8'), wc2 = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.css'), 'utf8');
+    const i = sl2.indexOf('  const HB_NONE = {'), j = sl2.indexOf('\n  };\n', sl2.indexOf('  const HB = {')) + 5;
+    const mkE = (tag) => { const e = { tag, className: '', hidden: false, dataset: {}, style: {}, children: [], attrs: {}, parentElement: null, _t: '', disabled: false, value: '', checked: false,
+      get textContent() { return e._t + e.children.map((c) => c.textContent).join(''); }, set textContent(v) { e._t = String(v); e.children = []; },
+      classList: { toggle() {}, contains: () => false }, setAttribute(k, v) { e.attrs[k] = String(v); if (k.startsWith('data-')) e.dataset[k.slice(5).replace(/-(\w)/g, (m, c) => c.toUpperCase())] = String(v); }, getAttribute: (k) => (k in e.attrs ? e.attrs[k] : null),
+      addEventListener() {}, focus() { bx.focused = e; }, append(...k) { for (const x of k) { x.parentElement = e; e.children.push(x); } }, replaceChildren(...k) { e.children = []; e._t = ''; e.append(...k); },
+      all() { return [e, ...e.children.flatMap((c) => c.all())]; }, querySelectorAll(q) { return e.all().slice(1).filter((x) => match(x, q)); }, querySelector(q) { return e.querySelectorAll(q)[0] || null; },
+      get nextElementSibling() { const p = e.parentElement; return p ? p.children[p.children.indexOf(e) + 1] || null : null; }, contains: (x) => e.all().includes(x) }; return e; };
+    const match = (x, q) => { const m = q.match(/^\[([\w-]+)(?:=([^\]]+))?\](?:\[([\w-]+)=([^\]]+)\])?$/); if (q.startsWith('#')) return x.attrs.id === q.slice(1); if (!m) return false; const ok1 = m[2] == null ? m[1] in x.attrs : x.attrs[m[1]] === m[2].replace(/"/g, ''); return ok1 && (!m[3] || x.attrs[m[3]] === m[4].replace(/"/g, '')); };
+    const bx = { document: { documentElement: { lang: 'zh-TW' }, createElement: mkE, getElementById: () => null, addEventListener() {} }, Map, Set, JSON, Math, String, Array, Object, Number, performance: { now: () => 0 },
+      el: (tag, cls, txt) => { const e = mkE(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }, hbOld: () => null, PF: { srv: true }, ICON: { v: '', h: '' }, watchOn() {}, pull() {}, rafKick() {}, makeCtx: () => ({ _kill() {} }),
+      streamOf: () => ({ ok: true, data: { hosts: [] }, subs: new Set() }), pluginOn: () => true, get: async () => ({}), openTarget: (d, t) => bx.opened.push(t), opened: [], window: {} };
+    vm.createContext(bx); vm.runInContext(sl2.slice(i, j) + '\nthis.HB = HB; this.HB_SW = HB_SW; this.hbW = hbW; this.HB_RANGE = HB_RANGE;', bx);
+    const HB = bx.HB, calls = { save: 0, restyle: 0, paint: 0, lookSave: 0 }; HB.build(); HB.keys = ['mac-a', 'win<b>', 'lin-c']; HB.cells = new Map([['mac-a', { el: { dataset: { s: 'busy', os: 'macos' } } }], ['win<b>', { el: { dataset: { s: 'off', os: 'windows' } } }]]);
+    HB.save = () => calls.save++; HB.restyle = () => calls.restyle++; HB.paint = () => calls.paint++; const ls0 = HB.lookSave; HB.lookSave = () => { calls.lookSave++; ls0(); }; HB.panel = () => {};
+    // 四語:每個字四種都有;英文頁拿英文
+    const four = Object.entries(bx.HB_SW).every(([k, v]) => v.length === 4 && v.every((x) => typeof x === 'string' && x.length)); bx.document.documentElement.lang = 'en'; const en = bx.hbW('title'); bx.document.documentElement.lang = 'zh-TW';
+    HB.setOpen(true); const sp = HB.sp, tabs = sp.querySelectorAll('[role=tab]'), kids = sp.children.map((c) => c.className || c.tag);
+    const ranges = Object.fromEntries(sp.querySelectorAll('[data-r]').map((x) => [x.dataset.r, [x.attrs.min, x.attrs.max]]));
+    ok(four && en === 'Host bar settings' && !sp.hidden && JSON.stringify(kids) === '["h2","hsadd","hstabs","hsbody","hsft"]' && sp.children[1].textContent === '＋ 加一台主機' && tabs.length === 3 && tabs.map((t) => t.textContent).join() === '主機,外觀,顯示'
+      && tabs[1].attrs['aria-selected'] === 'true' && bx.focused === tabs[1] && JSON.stringify(ranges) === '{"size":["80","150"],"zoom":["100","320"],"ms":["60","800"],"gap":["6","28"],"deg":["1","10"]}'
+      && HB.add.attrs['aria-expanded'] === 'true' && HB.add.attrs['aria-haspopup'] === 'dialog' && sp.attrs.role === 'dialog' && sp.querySelector('[data-hs=x]').attrs['aria-label'] === '關閉'
+      && sp.children[4].textContent.includes('外觀還存不進 AIB'), 'reason: r45_panel_tabs_first_add ' + JSON.stringify([kids, ranges, tabs.map((t) => t.attrs)]));
+    // 主機分頁:主機名只走 textContent;固定 / 收合、往前 / 往後沿用 HB.P.fix / order 並存檔;第一台不能再往前
+    HB.setClick({ target: { closest: () => tabs[0] } }); const rows = sp.querySelectorAll('[data-hk]'), up0 = sp.querySelector('[data-mv=-1][data-hk=mac-a]');
+    const nm = sp.all().filter((x) => x.tag === 'b').map((x) => x._t), sub = sp.all().filter((x) => x.tag === 'small').map((x) => x._t);
+    HB.setClick({ target: { closest: () => sp.querySelector('[data-fx=0][data-hk=mac-a]') } }); const fixAfter = HB.P.fix.slice(), s1 = calls.save;
+    HB.setClick({ target: { closest: () => sp.querySelector('[data-mv=1][data-hk=mac-a]') } }); const ordAfter = HB.P.order.slice();
+    ok(HB.tab === 'hosts' && JSON.stringify(nm) === '["mac-a","win<b>","lin-c"]' && !sl2.slice(sl2.indexOf('    setDraw() {'), sl2.indexOf('    lookSet(o, save) {')).includes('innerHTML') && sub[0] === 'Mac · 使用中' && sub[1] === 'Windows · 連不上' && up0.disabled === true
+      && JSON.stringify(fixAfter) === '["win<b>"]' && HB.P.open === true && s1 === 1 && JSON.stringify(ordAfter) === '["win<b>","mac-a","lin-c"]' && calls.save === 2 && rows.length >= 9, 'reason: r45_panel_hosts_reuse_fix_order ' + JSON.stringify([nm, sub, fixAfter, ordAfter, calls]));
+    // 外觀:拉桿拖的時候只改畫面(不存、不重掛),放手存一次;大小 / 放大放手才重掛(三層要重算);方向沿用 HB.P.style
+    HB.setClick({ target: { closest: () => sp.querySelector('#hst-look') } }); const c0 = Object.assign({}, calls); const zr = sp.querySelector('[data-r=zoom]');
+    for (const v of [200, 240, 280, 330, 320]) { zr.value = String(v); HB.setInput({ target: zr }); }
+    const midDrag = { look: HB.look.zoom, save: calls.lookSave - c0.lookSave, restyle: calls.restyle - c0.restyle, out: zr.nextElementSibling.textContent };
+    HB.setChange({ target: zr }); const afterRel = { save: calls.lookSave - c0.lookSave, restyle: calls.restyle - c0.restyle };
+    const gr = sp.querySelector('[data-r=gap]'); gr.value = '20'; HB.setInput({ target: gr }); HB.setChange({ target: gr }); const gapRel = { restyle: calls.restyle - c0.restyle, save: calls.lookSave - c0.lookSave };
+    HB.setClick({ target: { closest: () => sp.querySelector('[data-k=st][data-v=h]') } }); const st = HB.P.style;
+    HB.setClick({ target: { closest: () => sp.querySelector('[data-k=pos][data-v=c]') } }); const pos = HB.look.pos;
+    HB.setClick({ target: { closest: () => sp.querySelector('[data-k=sofa][data-v=false]') } }); const sofa = HB.look.sofa, thickGone = !sp.querySelector('[data-k=thick][data-v="1"]');
+    ok(midDrag.look === 320 && midDrag.save === 0 && midDrag.restyle === 0 && midDrag.out === '320%' && afterRel.save === 1 && afterRel.restyle === 1 && gapRel.restyle === 1 && gapRel.save === 2 && HB.look.gap === 20
+      && st === 'h' && pos === 'c' && sofa === false && thickGone, 'reason: r45_panel_drag_saves_once ' + JSON.stringify([midDrag, afterRel, gapRel, st, pos, sofa]));
+    // 顯示:勾選框改了就存、要重掛;不存瀏覽器(外觀欄位還沒定 = 只留這一頁);鍵盤:左右鍵換分頁
+    HB.setClick({ target: { closest: () => sp.querySelector('#hst-show') } }); const c1 = Object.assign({}, calls); const cm = sp.querySelector('[data-b=m]'); cm.checked = false; HB.setChange({ target: cm });
+    const shown = { m: HB.look.m, restyle: calls.restyle - c1.restyle, save: calls.save - c1.save }; HB.setKey({ target: sp.querySelector('#hst-show'), key: 'ArrowRight', preventDefault() {} }); const t2 = HB.tab; HB.setKey({ target: sp.querySelector('#hst-hosts'), key: 'End', preventDefault() {} });
+    ok(shown.m === false && shown.restyle === 1 && shown.save === 0 && t2 === 'hosts' && HB.tab === 'show' && sl2.includes("const HB_LOOK_KEY = '';") && sl2.includes("lookSave() { if (HB_LOOK_KEY && PF.srv) HB.save(); },") && (sl2.match(/localStorage\.setItem\(/g) || []).length === 1
+      && sl2.includes("document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); }"), 'reason: r45_panel_show_keys_no_ls ' + JSON.stringify([shown, t2, HB.tab]));
+    // 加主機在面板第一顆;恢復預設只還原外觀;小膠囊選單拿掉;設定面板的顏色都用佈景變數
+    HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=reset]') } }); const rs = JSON.stringify(HB.look) === JSON.stringify(vm.runInContext('hbLookFix(null)', bx)) && HB.P.style === 'h';
+    HB.setOpen(true); HB.setClick({ target: { closest: () => sp.querySelector('[data-hs=add]') } });
+    const setCss = wc2.slice(wc2.indexOf('.send>.hbset{'), wc2.indexOf('/* 底下的字'));
+    ok(rs && JSON.stringify(bx.opened) === '["add_host"]' && sp.hidden && !sl2.includes('hbaddpop') && !sl2.includes('data-hbst') && !wc2.includes('.hbaddpop') && !/#[0-9a-f]{3,6}(?![0-9a-f])/i.test(setCss.replace('.hsdot.off{background:#d33}', '')) && setCss.includes('.hbset :focus-visible{outline:2px solid var(--gold)'), 'reason: r45_panel_add_reset_css ' + JSON.stringify(bx.opened));
+    // 位置靠左 / 置中 / 靠右:主機列、主機面板、設定面板一起走;底下的字、連不上的樣子由外掛照設定畫
+    ok(sl2.includes("const pos = HB.look.pos, rs = pos === 'r' ? right + 'px' : '', ls = pos === 'l' ? Math.round(lim - hr.left) + 'px' : pos === 'c' ? Math.round(t.offsetLeft + t.offsetWidth / 2) + 'px' : '';") && sl2.includes('for (const x of [HB.root, HB.pop, HB.sp]) {')
+      && wc2.includes('.send>.hb.pc,.send>.hbpop.pc,.send>.hbset.pc{translate:-50% 0}') && wc2.includes('.hb.tx .hbh[data-tx]::after{content:attr(data-tx);'), 'reason: r45_panel_pos_label'); }
   // r44(Andy 12-17 20:0x「很多底色沒做好」):三種重點色 × 深淺兩主題,膠囊底 / 滑過 / 選中 / 名牌上的字對比都 ≥ 4.5:1;淺色下 cap / hov / deep / line 都有自己的值(不再沿用深色)
   { const sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
     const vars = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
@@ -16530,7 +16588,7 @@ lateChecks.push((async () => {
       bx.window = { __r40Todo: (t) => bx.said.push(t) };
       vm.createContext(bx); vm.runInContext(sl.slice(i, j) + '\nthis.HB = HB;', bx);
       const HB = bx.HB; HB.want({ id: 'aib-host', stream: 'host.samples', hosts: (D) => (D.hosts || []).map((h) => h.name), mount: () => () => {} }); await HB.pvQ;
-      if (HB.root) { const ah = HB.ap.querySelector('[data-hb=addhost]'); HB.click({ target: { closest: () => ({ dataset: { hb: 'addhost' } }) }, preventDefault() {} }); bx.ahTitle = ah.title; }
+      if (HB.root) { HB.setClick({ target: { closest: () => ({ disabled: false, dataset: { hs: 'add' } }) } }); bx.ahTitle = 'ok'; } // r45:加主機搬進設定面板(第一顆)
       const r = HB.root, kids = r ? r.children : [];
       return { said: bx.said.slice(), opened: bx.opened.slice(), ahTitle: bx.ahTitle, shown: !!r && !r.hidden, add: kids.some((k) => k.className === 'hbadd' && k.textContent === '＋'), none: (({ hidden, textContent }) => ({ hidden, textContent }))(kids.find((k) => k.className === 'hbnone') || {}), empty: !!r && r.cls.has('empty') }; };
     let z = {}, off = {}, bad = {}, two = {}, en = {}, ko = {}, ja = {}, pv = {}, pven = {}, pvold = {};
@@ -16541,9 +16599,9 @@ lateChecks.push((async () => {
     ok(z.shown === true && z.add === true && z.empty === true && z.none.hidden === false && z.none.textContent === '還沒有其他主機，按 ＋ 加一台'
       && off.shown === false && bad.shown === false && two.shown === true && two.add === true && two.empty === false && two.none.hidden === true
       && /^No other hosts yet/.test(en.none.textContent || '') && /ホスト/.test(ja.none.textContent || '') && /호스트/.test(ko.none.textContent || '')
-      && JSON.stringify(z.opened) === '["add_host"]' && z.said.length === 0 && z.ahTitle === '加一台主機', 'reason: r41_hostbar_zero_hosts ' + JSON.stringify([z, off.shown, bad.shown, two.empty]));
+      && JSON.stringify(z.opened) === '["add_host"]' && z.said.length === 0 && z.ahTitle === 'ok', 'reason: r41_hostbar_zero_hosts ' + JSON.stringify([z, off.shown, bad.shown, two.empty]));
     // 預覽(version preview: true;9ad07 q_6303b68c):灰字改「預覽不連主機」(四語),＋ 的加一台不開加主機、說同一句;讀不到 version = 不是預覽
-    ok(pv.shown === true && pv.add === true && pv.none.textContent === '預覽不連主機' && pv.opened.length === 0 && JSON.stringify(pv.said) === '["預覽不連主機"]' && pv.ahTitle === '預覽不連主機'
+    ok(pv.shown === true && pv.add === true && pv.none.textContent === '預覽不連主機' && pv.opened.length === 0 && JSON.stringify(pv.said) === '["預覽不連主機"]' && pv.ahTitle === 'ok' && sl.includes('if (HB.pv) add.title = hbSay(HB_PV);')
       && pven.none.textContent === 'The preview does not connect to hosts' && pvold.none.textContent === '還沒有其他主機，按 ＋ 加一台' && JSON.stringify(pvold.opened) === '["add_host"]', 'reason: r41_hostbar_preview_words ' + JSON.stringify([pv, pven.none, pvold.none]));
     const w4 = fs.readFileSync(path.join(W, 'r40-widgets.css'), 'utf8');
     ok(w4.includes('.hb .hbnone{color:var(--dim);') && w4.includes('.hb.empty .hbarw,.hb.empty .hbbar,.hb.empty .hbz{display:none}'), 'reason: r41_hostbar_zero_css'); }
@@ -16840,7 +16898,7 @@ lateChecks.push((async () => {
       && n2.sent.length === 0 && n2.removed.length === 0 && n2.set.includes('aib.r40.hostbar') && JSON.parse(n2.store['aib.r40.hostbar']).open === false
       && n3.sent.length === 0 && n3.HB.P.style === 'v' && n3.HB.P.fix === null && n3.HB.P.open === false && n3.drawn.length === 1 && n3.removed.includes('aib.r40.hostbar')
       && n4.sent.length === 2 && JSON.parse(n4.sent[1]).expected_revision === 4 && n4.set.length === 0, 'reason: r40_hostbar_prefs_aibd ' + JSON.stringify([n1.sent, n1.removed, n2.sent, n3.HB.P, n4.sent]));
-    ok((sl.match(/localStorage\.setItem\(/g) || []).length === 1 && sl.includes("if (PF.srv) return pfSave({ open: P.open,"), 'reason: r40_hostbar_prefs_one_writer'); }
+    ok((sl.match(/localStorage\.setItem\(/g) || []).length === 1 && sl.includes("if (PF.srv) return pfSave(Object.assign({ open: P.open,") /* r45:外觀欄位定了也走同一筆 */, 'reason: r40_hostbar_prefs_one_writer'); }
   // 外掛權限字四語(18992 q_85f2):aib-host 宣告的 hosts.read / limits.write 與 accounts.relay 都有字;四語鍵一樣多
   { const w = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), i = w.indexOf('  const PLG_PERM_4 = {'), j = w.indexOf('\n  };\n', i), P4 = i > 0 && j > i ? new Function('return ' + w.slice(i + '  const PLG_PERM_4 = '.length, j + 4))() : {};
     const ks = Object.keys(P4['zh-TW'] || {}).sort().join();

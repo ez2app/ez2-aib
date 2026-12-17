@@ -57,4 +57,4 @@ svg.rkv{width:calc(24px * var(--hb-k,1));height:calc(40px * var(--hb-k,1));overf
 /* r45:系統標誌搬到外框的坐墊前面(r40-widgets.css .hbos,照這一格的 data-os 畫);卡上不再畫小圖示 */
 /* 連不上 / 等待 / 不支援:整台變灰(不用半透明,免得透出後面的沙發);連不上再掛紅色驚嘆號。坐直由外框管 */
 .hbh.off .hbx>svg{filter:grayscale(1) brightness(.78)}
-.hbh[data-s=off] .hbx::after{content:"!";position:absolute;right:-4px;top:-4px;width:12px;height:12px;border-radius:50%;background:#d33;color:#fff;font:700 9px/12px -apple-system,"Segoe UI",sans-serif;text-align:center;box-shadow:0 0 0 1.5px var(--panel,#15171c);pointer-events:none;z-index:3}
+.hbh.off[data-s=off] .hbx::after{content:"!";position:absolute;right:-4px;top:-4px;width:12px;height:12px;border-radius:50%;background:#d33;color:#fff;font:700 9px/12px -apple-system,"Segoe UI",sans-serif;text-align:center;box-shadow:0 0 0 1.5px var(--panel,#15171c);pointer-events:none;z-index:3}

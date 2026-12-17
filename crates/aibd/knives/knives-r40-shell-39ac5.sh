@@ -971,8 +971,8 @@ k widgets/r40-widgets.css ".send>.hb>.hbz{align-self:flex-end;align-items:flex-e
 k ../../tools/r40-chat.mjs "color:var(--gold-pale)}', 'C49');" "color:var(--gold-pale);height:32px}', 'C49');"
 # RS492 主機的箭頭又自己一套(r45_hostcap_one_rule)
 k widgets/r40-widgets.css ".cbarw,.hb .hbarw{flex:none;" ".cbarw{flex:none;"
-# RS493 加主機的小窗蓋到露出來的頭(r45_hostcap_arrow_pops)
-k widgets/r40-widgets.css ".hb .hbaddpop{position:absolute;right:2px;bottom:calc(100% + 18px);" ".hb .hbaddpop{position:absolute;right:2px;bottom:calc(100% + 8px);"
+# RS493 設定面板蓋到露出來的頭(r45_hostcap_arrow_pops;r45 定稿小窗拿掉、改設定面板)
+k widgets/r40-widgets.css ".send>.hbset{position:absolute;bottom:calc(100% + 38px);" ".send>.hbset{position:absolute;bottom:calc(100% + 8px);"
 # RS494 名稱留著零寬 / 雙向控制字(r45_look_afb95_l1_l2;afb95 L1)
 k r40-look.js "\\u007f\\u061C\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]/g" "\\u007f]/g"
 # RS495 預覽中關掉面板,預覽的顏色留在畫面上(r45_look_afb95_l1_l2;afb95 L2)
@@ -1045,6 +1045,42 @@ k widgets/r40-widgets.css ".hb .hbh[data-os=windows]>.hbos{--os-g1:#3d9bff;" ".h
 k widgets/aib-host/aib-host.js "ctx.badge(g !== A.og ? (A.og = g) : null," "ctx.badge(A.og = g,"
 # RS530 螢幕上的類名又用通用名(會撞到頁面的 .sv;r45_sofafx_screen_real)
 k widgets/aib-host/aib-host.js "class: 'hqv ' + (HQV[cls] || 'hqv0')," "class: 'sv ' + cls,"
+# RS531 設定面板拉桿拖的時候每一步都存(r45_panel_drag_saves_once)
+k widgets/r40-slots.js "HB.lookSet({ [d.r]: Number(t.value) }, 'live');" "HB.lookSet({ [d.r]: Number(t.value) }, true);"
+# RS532 放手後大小 / 放大沒重掛(放大三層不會重算;r45_panel_drag_saves_once)
+k widgets/r40-slots.js "if (d.r && HB_PLUG_KEYS.includes(d.r)) HB.restyle(); HB.lookSave();" "HB.lookSave();"
+# RS533 固定 / 收合改了沒存(r45_panel_hosts_reuse_fix_order)
+k widgets/r40-slots.js "HB.P.fix = f; if (!on) HB.P.open = true; HB.save();" "HB.P.fix = f; if (!on) HB.P.open = true;"
+# RS534 往前 / 往後沒寫回 order(r45_panel_hosts_reuse_fix_order)
+k widgets/r40-slots.js "[o[i], o[j]] = [o[j], o[i]]; HB.P.order = o;" "[o[i], o[j]] = [o[j], o[i]];"
+# RS535 加主機不是第一顆(r45_panel_tabs_first_add)
+k widgets/r40-slots.js "p.replaceChildren(head, add, tabs, body, ft);" "p.replaceChildren(head, tabs, body, add, ft);"
+# RS536 分頁左右鍵不換(r45_panel_show_keys_no_ls)
+k widgets/r40-slots.js "(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3" "(i + (e.key === 'ArrowRight' ? 0 : 2)) % 3"
+# RS537 外觀存進瀏覽器(規格只走 prefs_set;r45_panel_show_keys_no_ls)
+k widgets/r40-slots.js "lookSave() { if (HB_LOOK_KEY && PF.srv) HB.save(); }," "lookSave() { try { localStorage.setItem('aib.r40.hostlook', JSON.stringify(HB.look)); } catch (e) { HB.save(); } },"
+# RS538 主機名用 innerHTML 放進面板(r45_panel_hosts_reuse_fix_order)
+k widgets/r40-slots.js "mk('b', '', k)" "(() => { const b = mk('b', '', null); b.innerHTML = k; return b; })()"
+# RS539 位置設定沒用(r45_panel_pos_label)
+k widgets/r40-slots.js "const pos = HB.look.pos, rs =" "const pos = 'r', rs ="
+# RS540 簡單樣式還出現坐墊厚度(r45_panel_drag_saves_once)
+k widgets/r40-slots.js "if (L.sofa) { body.append(seg('thick'," "if (true) { body.append(seg('thick',"
+# RS541 螢幕顯示的勾選框沒照勾的值(r45_panel_show_keys_no_ls)
+k widgets/r40-slots.js "if (d.b) { HB.lookSet({ [d.b]: !!t.checked }, true); }" "if (d.b) { HB.lookSet({ [d.b]: true }, true); }"
+# RS542 底下的字在連不上時寫 0%(r45_panel_label_bad)
+k widgets/aib-host/aib-host.js "lk.txt === 'cpu' ? (DIM[st] ? w4(st) :" "lk.txt === 'cpu' ? (DIM[st] ? '0%' :"
+# RS543 關掉「連不上的變灰…」還是變灰(r45_panel_label_bad)
+k widgets/aib-host/aib-host.js "el.classList.toggle('off', !!DIM[st] && lk.bad !== false);" "el.classList.toggle('off', !!DIM[st]);"
+# RS544 恢復預設連直立 / 橫式也改(只該還原外觀;r45_panel_add_reset_css)
+k widgets/r40-slots.js "if (d.hs === 'reset') { HB.look = hbLookFix(null);" "if (d.hs === 'reset') { HB.P.style = 'v'; HB.look = hbLookFix(null);"
+# RS545 Esc 關不掉設定面板(r45_panel_show_keys_no_ls)
+k widgets/r40-slots.js "if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); }" "if (false) { HB.setOpen(false); HB.add.focus(); }"
+# RS546 面板的字少了日文 / 韓文(r45_panel_tabs_first_add)
+k widgets/r40-slots.js "add: ['＋ 加一台主機', '＋ Add a host', '＋ ホストを追加', '＋ 호스트 추가']," "add: ['＋ 加一台主機', '＋ Add a host'],"
+# RS547 設定面板底色寫死(r45_panel_add_reset_css)
+k widgets/r40-widgets.css "max-height:min(560px,calc(100vh - 160px));overflow:auto;background:var(--panel);" "max-height:min(560px,calc(100vh - 160px));overflow:auto;background:#1a1712;"
+# RS548 底下的字沒畫出來(r45_panel_pos_label)
+k widgets/r40-widgets.css ".hb.tx .hbh[data-tx]::after{content:attr(data-tx);" ".hb.tx .hbh[data-tx]::after{content:\"\";"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
