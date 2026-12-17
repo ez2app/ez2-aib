@@ -17042,11 +17042,11 @@ lateChecks.push((async () => {
   const t = Math.floor(Date.now() / 1000), D = { hosts: [
     { name: 'mac-a', kind: 'lease', state: 'ok', os: 'macOS 15.6', sampled_at: t, cpu: { used_pct: 78 }, mem: { used_pct: 61 }, disk: { free_gb: 70, total_gb: 228 }, temp: { max_c: 62 }, lease: { state: 'held', owner: 'ebab8', what: '編譯', queue: 1 } },
     { name: 'pro13', kind: 'lease', state: 'offline', why: 'ssh_config_owner_key', sampled_at: t },
-    { name: 'eu01', kind: 'lease', state: 'ok', sampled_at: t, cpu: { used_pct: 20 }, disk: { free_gb: 18, total_gb: 160 }, temp: { state: 'throttled', speed_limit_pct: 80 }, low: true },
+    { name: 'h1', kind: 'lease', state: 'ok', sampled_at: t, cpu: { used_pct: 20 }, disk: { free_gb: 18, total_gb: 160 }, temp: { state: 'throttled', speed_limit_pct: 80 }, low: true },
     { name: 'ez-shop', kind: 'ez2', state: 'ok', why: '到期 2027-03-01' }, { name: 'm1', kind: 'managed', state: 'waiting' }, { name: 'win1', kind: 'lease', state: 'unsupported', why: 'not_yet_windows_verified' },
     { name: 'x9', kind: 'lease', state: 'offline', why: 'made_up_code' }, { kind: 'x' }] };
   plug._t.feed(D);
-  ok(JSON.stringify(plug.hosts(D)) === '["mac-a","pro13","eu01","ez-shop","m1","win1","x9"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
+  ok(JSON.stringify(plug.hosts(D)) === '["mac-a","pro13","h1","ez-shop","m1","win1","x9"]' && JSON.stringify(plug.hosts([{ name: 'a' }])) === '["a"]' && plug.hosts(null).length === 0, 'reason: r40_host_list');
   const st = plug.hosts(D).map((k) => plug._t.stOf(D.hosts.find((h) => h.name === k))).join();
   ok(st === 'busy,off,lowd,ok,wait,uns,off', 'reason: r40_host_states ' + st);
   // r44(9ad07:支援大部分瀏覽器):鄰卡讓位由 JS 換卡時加 hbl / hbr(不只靠 :has);取樣器沒回 os ⇒ 退讀主機清單的 os(兩個方向)
@@ -17077,7 +17077,7 @@ lateChecks.push((async () => {
     ok(/@media \(prefers-reduced-motion:reduce\)\{\.hb \.hbh,[^{]*\{transform:none;transition:none\}\.hb \.hbh:hover,\.hb \.hbh:focus-visible\{box-shadow:inset 0 0 0 1px var\(--gold\)\}/.test(css) && sl.includes("const top = reduced() ? r.top : r.bottom - 10 - HB.look.zoom / 100 * (c.el.offsetHeight || r.height);") && sl.includes("if (!c || k === HB.sel || HB.drag || !d.tip) { if (!t.hidden) t.hidden = true; return; }"), 'reason: r44_hostcard_reduced_motion_border_only');
     ok(sl.includes("const fit = !(HB.fold.scrollWidth > HB.fold.clientWidth + 1);") && css.includes('.hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}'), 'reason: r44_hostcard_fold_not_clipped'); }
   ok(plug.tip('mac-a').includes('CPU 78% · 記憶體 61%') && plug.tip('mac-a').includes('現在:ebab8 在用:編譯 · 排隊 1') && plug.tip('mac-a').includes('測試機 · macOS 15.6 · ') && plug.tip('mac-a').includes('溫度 62°')
-    && plug.tip('pro13').includes('連不上</div><div class="d">這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU') && !plug.tip('eu01').includes('現在:'), 'reason: r40_host_tip ' + plug.tip('pro13'));
+    && plug.tip('pro13').includes('連不上</div><div class="d">這台用的是你本人的鑰匙,AI 不能用，請改成專用鑰匙') && plug.tip('ez-shop').includes('Ez2 主機只看狀態') && !plug.tip('ez-shop').includes('CPU') && !plug.tip('h1').includes('現在:'), 'reason: r40_host_tip ' + plug.tip('pro13'));
   // 18992 r4:waiting / unsupported 有字;不認得的 why 碼不印出來;溫度照 max_c / speed_limit_pct;清理清單照 rows / skipped / total_gb
   ok(plug.tip('m1').includes('等第一筆讀數') && plug.tip('win1').includes('Windows 主機這一版還沒驗過，先不讀') && plug.tip('win1').split('這一版還不讀').length === 2 && plug.tip('x9').includes('連不上') && !plug.tip('x9').includes('made_up_code')
     && plug._t.temp(D.hosts[2]) === '降速 80%' && plug._t.temp({ temp: { speed_limit_pct: 100 } }) === null /* r45 後端真欄位:沒有 state 的不算正常(18992 274e6ea3ce) */ && plug._t.temp({ temp: { state: 'normal' } }) === '正常' && plug._t.temp({}) === null
