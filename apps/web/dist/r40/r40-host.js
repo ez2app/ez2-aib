@@ -166,7 +166,7 @@
     if (F.from && !ipOk(F.from)) return WHY.bad_reach_from;
     return '';
   }
-  const FST = 'background:#fff;color:#1b1c20;border-color:#c3c6ce;width:100%;max-width:none;margin-top:4px'; // sys 窗淺底:輸入框白底深字(同 r40-skill.js)
+  const FST = 'background:var(--panel2);color:var(--text);border-color:var(--line2);width:100%;max-width:none;margin-top:4px'; // sys 窗跟佈景(r45 P2):輸入框用底色變數(同 r40-skill.js)
   const F0 = () => ({ name: '', user: '', addr: '', port: '', hostkey: '', from: '', err: '', busy: false });
   let F = F0();
   const fld = (k, lab, ph, max, help) => `<p><label>${esc(lab)}<input class="field" data-st="${FST}" data-r40hf="${k}" maxlength="${max}" placeholder="${esc(ph)}" autocomplete="off" spellcheck="false"></label>${help ? `<small>${esc(help)}</small>` : ''}</p>`;

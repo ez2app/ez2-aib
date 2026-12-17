@@ -204,8 +204,8 @@
     try { const b = await C.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(b)].slice(0, 4).map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; }
   }
   const edVal = () => { const d = document.querySelector('[data-r40skdlg]'); if (!d) return null; const v = (k) => String(d.querySelector(`[data-r40skf="${k}"]`).value); return { name: v('name').trim(), desc: v('desc').replace(/\s+/g, ' ').trim(), body: v('body') }; };
-  // sys 窗是 r40b 的淺色系統窗(#f2f2f4 底、深色字);.field 是深底,放進去字看不到 ⇒ 輸入框改白底深字、用 sys 按鈕的框色
-  const FST = 'background:#fff;color:#1b1c20;border-color:#c3c6ce;width:100%;max-width:none;margin-top:4px';
+  // sys 窗跟佈景(r45 P2;原本是 r40b 的淺色系統窗);.field 照底色變數,用 sys 按鈕的框色
+  const FST = 'background:var(--panel2);color:var(--text);border-color:var(--line2);width:100%;max-width:none;margin-top:4px';
   function edOpen() {
     const box = document.getElementById('over'); if (!box || !window.r40owner) return;
     ED.open = true;
@@ -213,7 +213,7 @@
       + `<p><label>名字<input class="field" data-st="${FST}" data-r40skf="name" autocomplete="off" spellcheck="false" maxlength="64" placeholder="小寫英文、數字、-"></label></p>`
       + `<p><label>說明<input class="field" data-st="${FST}" data-r40skf="desc" maxlength="300" placeholder="一句話說這個技能做什麼"></label></p>`
       + `<p><label>內文<textarea class="field" data-st="${FST}" data-r40skf="body" rows="12" spellcheck="false"></textarea></label></p>`
-      + `<p data-st="color:#b3261e" data-r40skchk role="status"></p><p data-st="color:#575a63" data-r40sksha></p>`
+      + `<p data-st="color:var(--red)" data-r40skchk role="status"></p><p data-st="color:var(--dim)" data-r40sksha></p>`
       + `<small>${esc('啟用時' + truth(true, '<名字>'))} · 改動不會自動推上共用倉</small>`
       + `<div class="acts"><button type="button" class="s" data-r40skx>取消</button><button type="button" class="s g" data-r40skgo disabled>存(要本人驗證)</button></div></div></div>`;
     const d = box.querySelector('[data-r40skdlg]');

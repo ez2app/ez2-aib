@@ -16254,7 +16254,7 @@ lateChecks.push((async () => {
   a.tap({ r40m: 'no' });
   ok(a.acts.length === 0 && a.o.c.model === 'opus' && a.box.innerHTML === '<panel>', 'reason: r40_model_cancel_keeps');
   a.X.ask('+k1', 'claude:fable'); a.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
-  ok(JSON.stringify(a.acts) === '[["seat_model_set",{"seat_id":"seat_41eda0123456789a","model":"fable","idem_key":"u1"}]]' && a.o.c.model === 'fable' && /重新啟動中/.test(a.X._st().note.text), 'reason: r40_model_set_act ' + JSON.stringify([a.acts, a.X._st()]));
+  ok(JSON.stringify(a.acts) === '[["seat_model_set",{"seat_id":"seat_41eda0123456789a","model":"fable","idem_key":"u1"}]]' && a.o.c.model === 'fable' && a.X._st().note.text === '已換好:Fable 5.2(claude-fable-5-2)', 'reason: r40_model_set_act ' + JSON.stringify([a.acts, a.X._st()]));
   const b = mk('claude', 'finger_cancel'); b.X.ask('+k1', 'claude:fable'); b.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
   ok(b.acts.length === 1 && b.o.c.model === 'opus' && b.X._st().note.bad && b.X._st().note.text.startsWith('沒換成:你按了取消'), 'reason: r40_model_fail_keeps ' + JSON.stringify(b.X._st()));
   // r45 當場換(b58db,假資料;18992 形狀定了只換 r40data.liveModel / modelRank 的來源):不比較貴 ⇒ 不問直接換;比較貴 ⇒ 問且寫新舊名字;不知道貴不貴 ⇒ 問;回 live ⇒ 寫當場換好了
@@ -16265,14 +16265,54 @@ lateChecks.push((async () => {
     const L2 = mk('claude'); ctxSet(L2, R1); L2.X.ask('+k1', 'claude:fable');
     const L3 = mk('claude'); ctxSet(L3, { liveModel: () => true, modelRank: () => null, dfltId: () => '' }); L3.X.ask('+k1', 'claude:fable');
     const L4 = mk('claude'); ctxSet(L4, { liveModel: () => false, modelRank: () => 1, dfltId: () => '' }); L4.X.ask('+k1', 'claude:haiku');
-    ok(L1.acts.length === 1 && L1.acts[0][0] === 'seat_model_set' && L1.X._st().note.text === '已換成 haiku · 當場換好了' && !L1.box.innerHTML.includes('data-r40m')
+    ok(L1.acts.length === 1 && L1.acts[0][0] === 'seat_model_set' && L1.X._st().note.text === '已換好:haiku · 當場換,沒有重新啟動' && !L1.box.innerHTML.includes('data-r40m')
       && L2.acts.length === 0 && L2.box.innerHTML.includes('從 opus 換成 fable · 比較貴當場換，不用重新啟動')
       && L3.acts.length === 0 && L3.box.innerHTML.includes('從 opus 換成 fable當場換') && !L3.box.innerHTML.includes('比較貴')
       && L4.box.innerHTML.includes('換了會重新啟動這一位,對話會接回來'), 'reason: r45_model_live ' + JSON.stringify([L1.acts, L1.X._st().note, L2.box.innerHTML.slice(0, 300), L3.box.innerHTML.slice(0, 300)])); }
+  // 9ad07 r45 P3:確認窗說當場換、換好卻寫重新啟動中,10 秒後還在 ⇒ 照 aibd 回的路寫、6 秒後收;非 claude 不寫當場換
+  { const D = a.X._done, m = 'X';
+    ok(D({ live: true, restart: false, at: 'now' }, m) === '已換好:X · 當場換,沒有重新啟動' && D({ live: true, restart: false, at: 'next_turn' }, m) === '已換成 X · 這一輪做完就用新的'
+      && D({ live: false, restart: true, session_id: 's' }, m) === '已換好:X · 重新啟動過,對話接回來了' && D({}, m) === '已換好:X' && D(null, m) === '已換好:X', 'reason: r45_p3_note_follows_route');
+    const P = mk('claude'); P.win.r40data = { liveModel: () => true, modelRank: () => 1, dfltId: () => '' }; P.win.r40owner.act = async (ty, b) => { P.acts.push([ty, b]); return { live: false, restart: true }; };
+    const t0 = Date.now(); P.X.ask('+k1', 'claude:haiku'); await new Promise((r) => setTimeout(r, 20));
+    const st = P.X._st();
+    ok(st.note.text === '已換好:haiku · 重新啟動過,對話接回來了' && !/重新啟動中/.test(st.note.text) && st.note.until - t0 <= 6000 + 30 && st.note.until - t0 >= 5900, 'reason: r45_p3_note_closes ' + JSON.stringify(st));
+    const C = mk('codex'); C.win.r40data = { liveModel: () => true, modelRank: () => null, dfltId: () => '' }; C.X.ask('+k1', 'codex:fable');
+    ok(C.box.innerHTML.includes('換了會重新啟動這一位,對話會接回來') && !C.box.innerHTML.includes('當場換'), 'reason: r45_p3_live_claude_only ' + C.box.innerHTML.slice(0, 300));
+    const ja = (k) => ['en', 'ja', 'ko'].every((l) => mo.includes(k + "': '"));
+    ok(['已換好:{m} · 當場換,沒有重新啟動', '已換好:{m} · 重新啟動過,對話接回來了', '已換成 {m} · 這一輪做完就用新的', '已換好:{m}'].every((k) => mo.split("'" + k + "': '").length === 4) && !mo.includes('重新啟動中') && !mo.includes('當場換好了')
+      && /const arm = \(\) => \{ if \(shut && typeof clearTimeout === 'function'\) clearTimeout\(shut\); shut = note \? setTimeout\(/.test(mo) && mo.includes('reopen(a.code); arm();'), 'reason: r45_p3_static'); void ja; }
   const g = mk('grok'); g.X.ask('+k1', 'grok:fable');
   ok(g.box.innerHTML.includes('Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡') && !g.box.innerHTML.includes('對話會接回來'), 'reason: r40_model_grok_new_talk');
   ok(rd.includes("mo.src = 'r40-model.js';") && sh.includes("if(PK&&PK.f==='model'&&PK.u[0]==='+'&&window.r40model&&r40model.differs(PK.u,v)){const u=PK.u;closePick();r40model.ask(u,v);return}") && !sh.includes('沿用原本的') && sh.includes('?.[1]||(window.r40data&&r40data.verName?r40data.verName(b,m):m))'), 'reason: r40_model_hooked (static)');
 })());
+// r45 P1 / P2(9ad07 VERIFY r45pv1,39ac5 接 b58db):淺色底重點色當字改深一階(--gold-tx,對每個底 ≥ 4.5,自訂重點色也算);我們畫的確認窗跟佈景,仿系統指紋窗不動
+{
+  const D40 = path.join(__dirname, '../dist/r40'), rd = (p) => fs.readFileSync(path.join(D40, p), 'utf8');
+  const lk = rd('r40-look.js'), xc = rd('r40-extra.css'), qc = rd('r40-qa.css'), wc = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'), sh = rd('shell.js');
+  const b = { window: {}, JSON, Object, String, Array, Math, Date, localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, document: { documentElement: { dataset: {}, style: { setProperty() {}, removeProperty() {} } }, querySelector: () => null, querySelectorAll: () => [] } };
+  vm.createContext(b); vm.runInContext(lk, b); const Th = b.window.r40look._theme;
+  const bad = [];
+  for (const gh of ['#f4f5f7', '#f6efda', '#dff3ea', '#ffe0e6', '#fff7b0', '#7f7f7f', '#0c0d10', '#0e1a2e', '#2a1630']) for (const ah of ['#e0ab1f', '#4da6ff', '#58c78b', '#d9a3ac', '#e53935', '#00a3a3', '#ffff00', '#a0ff40', '#ffd1dc']) {
+    const g = Th.ground(gh), o = Th.derive(ah, g), on = g.light ? [g.bg, g.panel, g.panel2, o.goldbg, o['gold-cap'], o['gold-hov']] : [g.bg, g.panel, g.panel2];
+    for (const x of on) { const r = Th.cr(o['gold-tx'], x); if (!(r >= 4.5)) bad.push(gh + '/' + ah + ' ' + o['gold-tx'] + '>' + x + '=' + r.toFixed(2)); } }
+  { const o = Th.derive('#d9a3ac', Th.GROUND.light), p = Th.derive('#d9a3ac', Th.ground('#f6efda')); if (Th.cr(o['gold-tx'], '#ffffff') < 4.5 || Th.cr(p['gold-tx'], p.goldbg) < 4.5 || Th.cr(o.gold, '#ffffff') >= 4.5 && o.gold === o['gold-tx']) bad.push('rose ' + o['gold-tx'] + ' ' + p['gold-tx']); }
+  ok(bad.length === 0, 'reason: r45_p1_tx_contrast ' + bad.slice(0, 8).join(' | '));
+  // 內建淺色 × 金 / 藍 / 綠(CSS 寫死的值):深字對底、面板、選中的淺底 ≥ 4.5
+  const lv = (k, v) => { const r = (xc.match(new RegExp(':root\\[data-theme=light\\]' + (k ? '\\[data-accent=' + k + '\\]' : '') + '\\{([^}]*--' + v + ':[^}]*)\\}')) || [])[1] || ''; return (r.match(new RegExp('--' + v + ':(#[0-9a-f]{6})')) || [])[1]; };
+  const B0 = ['#f4f5f7', '#ffffff', '#eceff4'], bi = [];
+  for (const [k, tx, bg] of [['', '#8a6300', '#fdf5dd'], ['blue', lv('blue', 'gold-tx'), lv('blue', 'goldbg')], ['green', lv('green', 'gold-tx'), lv('green', 'goldbg')]]) for (const x of B0.concat([bg, lv(k, 'gold-cap')])) { const r = x && tx ? Th.cr(tx, x) : 0; if (!(r >= 4.5)) bi.push((k || 'gold') + ' ' + tx + '>' + x + '=' + r); }
+  ok(bi.length === 0 && /--gold-tx:#8a6300/.test(rd('shell.css').match(/:root\{[^}]*\}/)[0]), 'reason: r45_p1_builtin_light ' + bi.join(' | '));
+  // 那幾個地方淺色用 --gold-tx(只在淺色:深色的 :root 也有 --gold-tx:#8a6300,沒包 light 會深字壓深底)
+  ok(wc.includes(':root[data-theme=light] .cthh b,:root[data-theme=light] .annh b{color:var(--gold-tx,#8a6300)}') && wc.includes(':root[data-theme=light] .annt .k.on,:root[data-theme=light] .annc .annpop .k.on{border-color:var(--gold-tx,#8a6300);color:var(--gold-tx,#8a6300)}')
+    && qc.includes(':root[data-theme=light] .qah b{color:var(--gold-tx,#8a6300)}') && !/(^|\})\s*\.(cthh|annh|qah) b\{[^}]*gold-tx/m.test(wc + qc), 'reason: r45_p1_css');
+  // P2:確認窗照佈景;仿系統指紋窗(shell.js sys())照舊
+  ok(xc.includes('.sys:not([aria-labelledby=st]){background:var(--panel);color:var(--text);') && xc.includes('.sys:not([aria-labelledby=st]) .s.g{background:var(--gold);border-color:var(--gold);color:var(--ink)}') && xc.includes('.sys:not([aria-labelledby=st]) .s{background:var(--panel2);')
+    && sh.includes('<div class="sys" role="dialog" aria-modal="true" aria-labelledby="st"><h2 id="st">') && /\.sys\{[^}]*background:#f2f2f4/.test(rd('shell.css')), 'reason: r45_p2_sys_theme');
+  const js = fs.readdirSync(D40).filter((n) => /^r40-.*\.js$/.test(n)).map((n) => [n, rd(n)]), lab = [], white = [];
+  for (const [n, t] of js) { if (/class="sys[^"]*"[^>]*aria-labelledby="st"/.test(t)) lab.push(n); if (/#fff;color:#1b1c20|#1667d9|color:#575a63/.test(t)) white.push(n); }
+  ok(lab.length === 0 && white.length === 0 && !/\.r40srco[^{]*\{[^}]*(#fff\b|#1667d9|#575a63|#c3c6ce)/.test(xc), 'reason: r45_p2_no_white ' + JSON.stringify([lab, white]));
+}
 // r41 #10B 流程頁「討論 → 同意,存成草稿」接真的(r40-flow-talk.js,39ac5 12-17;9ad07、aeb5c M1):act 的順序與形狀、讀回來填進那場討論、草稿確認走本人驗證、重新整理照樣列回來
 lateChecks.push((async () => {
   const ft = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-flow-talk.js'), 'utf8'), fj = fs.readFileSync(path.join(__dirname, '../dist/r40/flow.js'), 'utf8'), fd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-flow-data.js'), 'utf8');
@@ -17962,7 +18002,7 @@ lateChecks.push((async () => {
   };
   const m1 = await run('r40-model.js', 'r40model', 'claude:fable'), m2 = await run('r40-model.js', 'r40model', 'claude:fable', true), m3 = await run('r40-model.js', 'r40model', 'claude:fable', false, 'finger_cancel');
   const b1 = await run('r40-brand.js', 'r40brand', 'codex'), b2 = await run('r40-brand.js', 'r40brand', 'codex', true, 'owner_declined');
-  ok(m1.html === '<panel 41eda>' && m1.said.length === 1 && m1.said[0][0] === 'seat_41eda0123456789a' && m1.said[0][1].includes('已換成') && m1.said[0][2] === '' && m1.note.until - Date.now() > 30000
+  ok(m1.html === '<panel 41eda>' && m1.said.length === 1 && m1.said[0][0] === 'seat_41eda0123456789a' && m1.said[0][1] === '已換好:fable · 當場換,沒有重新啟動' && m1.said[0][2] === '' && m1.note.until - Date.now() > 3000 && m1.note.until - Date.now() <= 6000
     && m2.html === '' && m2.said.length === 1 && m3.html === '<panel 41eda>' && m3.said[0][2] === 'warn' && m3.said[0][1].startsWith('沒換成')
     && b1.html === '<panel 41eda>' && b1.said.length === 1 && b1.said[0][1].includes('已換成') && b2.html === '' && b2.said[0][2] === 'warn', 'reason: r45_model_result_visible ' + JSON.stringify([m1, m2, m3, b1, b2].map((x) => [x.html, x.said])));
   // 18992(9ad07 12-17):同一席 5 秒內連換兩次,第一次回 409 model_superseded(restart:false)⇒ 不是失敗:不寫「沒換成」、不是 warn、不改這格的模型,等後來那次

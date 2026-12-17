@@ -2966,3 +2966,6 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .annc .annpop .k.on{border-color:var(--gold);color:var(--gold)}
 /* r45 席窗工具列點開的第一行：原始工具名(查問題用;b58db 12-17 程式用字全翻) */
 .wkname{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim);padding:2px 10px;word-break:break-all}
+/* r45 P1(9ad07 VERIFY r45pv1):淺色底用重點色當字的地方改深一階 --gold-tx(對底 ≥ 4.5,自訂重點色也照算):送出紀錄、圖片標題、標註窗選中的工具 */
+:root[data-theme=light] .cthh b,:root[data-theme=light] .annh b{color:var(--gold-tx,#8a6300)}
+:root[data-theme=light] .annt .k.on,:root[data-theme=light] .annc .annpop .k.on{border-color:var(--gold-tx,#8a6300);color:var(--gold-tx,#8a6300)}

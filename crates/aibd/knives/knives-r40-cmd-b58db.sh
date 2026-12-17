@@ -37,8 +37,8 @@ k r40/r40-model.js "if (p === false) return go();" ""
 k r40/r40-model.js "? tr('從 {a} 換成 {b} · 比較貴'," "? tr('從 {a} 換成 {b}',"
 # CM14 不知道貴不貴當成不貴(不問就換;r45_model_live)
 k r40/r40-model.js "return a == null || c == null ? null : c > a;" "return a == null || c == null ? false : c > a;"
-# CM15 當場換好了寫成重新啟動中(r45_model_live)
-k r40/r40-model.js "text: r && r.live === true && r.restart !== true ?" "text: false ?"
+# CM15 當場換好了沒照 aibd 回的路寫(r45_model_live;39ac5 r45 P3 改錨點)
+k r40/r40-model.js "text: doneText(r, nameOf(a.b, a.m))" "text: doneText({}, nameOf(a.b, a.m))"
 # CM16 送出前就說「已換成」(afb95 N1;r45_cmd_enter)
 k r40/r40-cmd.js "say(s, '/model ' + (m.label || m.id) + ' 已送出'); return;" "say(s, '已換成 ' + (m.label || m.id) + ' · 只有這次對話'); return;"
 # 彙總:不咬的把數
