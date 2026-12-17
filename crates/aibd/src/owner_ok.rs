@@ -178,6 +178,7 @@ pub const ACTIONS: [(&str, &str); 70] = [
     (crate::merge_acts::OP_BRAIN, "合併相似的第二大腦"),
     (crate::seat_tick::OP_SET, "設定定時送給一席的話"),
     (crate::seat_tick::OP_RESUME, "讓暫停的定時送話恢復"),
+    (crate::seat_sched::OP_SET, "設定一席的每週排程"),
     (crate::perm_tpl::OP, "讓權限模板多開項目"),
     (
         crate::perm_apply::OP_OPEN,
@@ -1022,6 +1023,7 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::seat_tick::OP_SET, Idle::Unaudited),
     // AUDIT #9
     (crate::seat_tick::OP_RESUME, Idle::Unaudited),
+    (crate::seat_sched::OP_SET, Idle::Unaudited),
     (crate::provider_login::OP, Idle::Unaudited),
     (crate::session_policy_setup::OP, Idle::Unaudited),
     // every program found named already ⇒ policy_nothing_new before the ask
@@ -1169,6 +1171,7 @@ pub const WIRED: &[&str] = &[
     crate::gh_token::OP,            // repo.gh_token_set (DESIGN-gh-token-card)
     crate::seat_tick::OP_SET,
     crate::seat_tick::OP_RESUME,
+    crate::seat_sched::OP_SET, // seat.schedule_set (r46 seat schedules)
     crate::provider_login::OP, // provider.login (重新登入)
     // session_policy.init (W-10: no hold, a fresh check each time)
     crate::session_policy_setup::OP,

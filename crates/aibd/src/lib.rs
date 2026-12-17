@@ -277,6 +277,7 @@ pub mod seat_pending;
 pub mod seat_plan_move;
 pub mod seat_plugins;
 pub mod seat_rank;
+pub mod seat_sched;
 pub mod seat_send;
 pub mod seat_skills;
 pub mod seat_tick;

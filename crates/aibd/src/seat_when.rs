@@ -110,6 +110,19 @@ pub fn resolve(local: i64, zone: &dyn Zone) -> Option<i64> {
 /// The first time `w` comes strictly after the UTC instant `t`; `None` when the zone could not
 /// be read. Looks at most eight local days ahead (a weekly time always comes within them).
 pub fn next_after(w: Weekly, t: i64, zone: &dyn Zone) -> Option<i64> {
+    next_slot(w, t, zone).map(|s| s.at)
+}
+
+/// One time a weekly schedule comes: its local day (days since 1970-01-01) and the instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slot {
+    pub day: i64,
+    pub at: i64,
+}
+
+/// [`next_after`] with the local day the time belongs to (a run's key is that day and the
+/// schedule's hour and minute, afb95 S1).
+pub fn next_slot(w: Weekly, t: i64, zone: &dyn Zone) -> Option<Slot> {
     let today = (t + zone.offset(t)?).div_euclid(DAY);
     let at = i64::from(w.hour) * 3600 + i64::from(w.minute) * 60;
     for day in today - 1..=today + 8 {
@@ -118,10 +131,92 @@ pub fn next_after(w: Weekly, t: i64, zone: &dyn Zone) -> Option<i64> {
         }
         let u = resolve(day * DAY + at, zone)?;
         if u > t {
-            return Some(u);
+            return Some(Slot { day, at: u });
         }
     }
     None
+}
+
+/// The times `w` came after `from` and at or before `to`, oldest first, at most `cap` (the
+/// newest `cap` when more came). `None`: the zone could not be read.
+pub fn slots_between(
+    w: Weekly,
+    from: i64,
+    to: i64,
+    cap: usize,
+    zone: &dyn Zone,
+) -> Option<Vec<Slot>> {
+    let mut out: std::collections::VecDeque<Slot> = std::collections::VecDeque::new();
+    let mut t = from;
+    // a week has at most 7: this many weeks back is the most a look goes
+    let start = to.saturating_sub(
+        i64::try_from(cap / 7 + 2)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(7 * DAY),
+    );
+    if t < start {
+        t = start;
+    }
+    while let Some(s) = next_slot(w, t, zone) {
+        if s.at > to {
+            break;
+        }
+        out.push_back(s);
+        if out.len() > cap {
+            out.pop_front();
+        }
+        t = s.at;
+    }
+    Some(out.into())
+}
+
+/// A local day as `YYYY-MM-DD` (proleptic Gregorian; days since 1970-01-01).
+pub fn date_of(day: i64) -> String {
+    // H. Hinnant's civil_from_days
+    let z = day + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// A schedule's time as `HH:MM`.
+pub fn hhmm(w: Weekly) -> String {
+    format!("{:02}:{:02}", w.hour, w.minute)
+}
+
+/// The key of one run (afb95 S1): the schedule's id, the slot's local date and the schedule's
+/// hour and minute. The same run has the same key whatever the clock or the zone did since.
+pub fn run_key(id: &str, w: Weekly, s: Slot) -> String {
+    format!("{id}|{}|{}", date_of(s.day), hhmm(w))
+}
+
+/// This computer's time zone, read through jiff (afb95 REVIEW-seat-schedule-jiff: `=1.1.1`, aibd
+/// only, features std / tz-system / tzdb-zoneinfo / tzdb-bundle-platform; the only place aibd
+/// uses it). Read fresh at each pass, so a change of zone (travel) is followed. A zone jiff
+/// cannot determine is not read (never `Etc/Unknown`, which acts as UTC).
+pub struct Local(jiff::tz::TimeZone);
+
+impl Local {
+    /// The system's zone now; `None` when it could not be read.
+    pub fn now() -> Option<Local> {
+        jiff::tz::TimeZone::try_system()
+            .ok()
+            .filter(|z| !z.is_unknown())
+            .map(Local)
+    }
+}
+
+impl Zone for Local {
+    fn offset(&self, unix: i64) -> Option<i64> {
+        let ts = jiff::Timestamp::from_second(unix).ok()?;
+        Some(i64::from(self.0.to_offset(ts).seconds()))
+    }
 }
 
 /// What a schedule does about times that passed while aibd or the computer was not running.
@@ -151,6 +246,10 @@ pub fn done_count(file_says: u32, records_say: u32) -> u32 {
 pub fn may_run(times: Option<u32>, done: u32) -> bool {
     times.is_none_or(|n| done < n)
 }
+
+/// aibd's one line naming jiff (afb95 C2: pinned; a new feature or version is reviewed again).
+#[cfg(test)]
+const JIFF_LINE: &str = r#"jiff = { version = "=1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }"#;
 
 #[cfg(test)]
 mod tests {
@@ -296,6 +395,129 @@ mod tests {
                 "reason: ran_twice {t}"
             );
         }
+    }
+
+    /// afb95 S1: a run's key is the slot's local date and the schedule's time; the slot after a
+    /// skipped time keeps the skipped day's key; a clock that went back an hour, or a zone
+    /// that moved west after the run, finds the same key again (so it is not had twice).
+    #[test]
+    fn a_runs_key_is_the_local_date_and_the_time_whatever_the_clock_did() {
+        assert_eq!(date_of(0), "1970-01-01");
+        assert_eq!(date_of(MON / DAY), "2026-12-14", "reason: civil_date");
+        assert_eq!(date_of(-1), "1969-12-31");
+        assert_eq!(date_of(11_016), "2000-02-29", "reason: leap_day");
+        let w = weekly(&[0], 9, 0);
+        let plus9 = Fixed(9 * H);
+        let ran = next_slot(w, MON - DAY, &plus9).unwrap();
+        assert_eq!(run_key("sc_a", w, ran), "sc_a|2026-12-14|09:00");
+        // the clock goes back an hour after the run: the same slot comes again, same key
+        let again = next_slot(w, ran.at - H, &plus9).unwrap();
+        assert_eq!(
+            run_key("sc_a", w, again),
+            run_key("sc_a", w, ran),
+            "reason: clock_back_new_key"
+        );
+        // the zone moves west (+9 to +8) right after the run: 09:00 at +8 is still ahead, same day
+        let moved = next_slot(w, ran.at + 30, &Fixed(8 * H)).unwrap();
+        assert_eq!(
+            run_key("sc_a", w, moved),
+            run_key("sc_a", w, ran),
+            "reason: zone_change_new_key"
+        );
+        // a local morning that is the day before in UTC: the key is the local date
+        let early = weekly(&[0], 7, 0);
+        let s0 = next_slot(early, MON - DAY, &Fixed(8 * H)).unwrap();
+        assert_eq!(s0.at, MON - H);
+        assert_eq!(
+            run_key("k", early, s0),
+            "k|2026-12-14|07:00",
+            "reason: utc_date_in_key"
+        );
+        // spring forward: the run at 03:00 keeps 02:30's key
+        let z = Change {
+            at: MON + 6 * DAY + H,
+            old: H,
+            new: 2 * H,
+        };
+        let w2 = weekly(&[6], 2, 30);
+        let s = next_slot(w2, MON, &z).unwrap();
+        assert_eq!(
+            run_key("x", w2, s),
+            "x|2026-12-20|02:30",
+            "reason: skipped_slot_key"
+        );
+    }
+
+    /// The times that came between two instants: oldest first; the newest `cap` when more.
+    #[test]
+    fn the_times_between_two_instants_are_listed_oldest_first() {
+        let z = Fixed(8 * H);
+        let w = weekly(&[0, 1, 2, 3, 4, 5, 6], 9, 0);
+        let got = slots_between(w, MON, MON + 3 * DAY + 2 * H, 10, &z).unwrap();
+        let at: Vec<i64> = got.iter().map(|s| s.at).collect();
+        assert_eq!(
+            at,
+            vec![MON + H, MON + DAY + H, MON + 2 * DAY + H, MON + 3 * DAY + H]
+        );
+        // exactly at a time: it is in (at or before `to`)
+        assert_eq!(
+            slots_between(w, MON, MON + H, 10, &z).unwrap().len(),
+            1,
+            "reason: to_left_out"
+        );
+        // exactly at `from`: it is not (after `from`)
+        assert!(
+            slots_between(w, MON + H, MON + H + 60, 10, &z)
+                .unwrap()
+                .is_empty(),
+            "reason: from_in"
+        );
+        let cut = slots_between(w, MON, MON + 30 * DAY, 3, &z).unwrap();
+        assert_eq!(cut.len(), 3);
+        assert_eq!(cut[2].at, MON + 29 * DAY + H, "reason: cap_kept_oldest");
+        assert_eq!(slots_between(w, MON, MON + DAY, 3, &Unread), None);
+    }
+
+    /// The real zone reads: an offset within a day of UTC, the same for the same instant.
+    #[test]
+    fn this_computers_zone_is_read() {
+        let Some(z) = Local::now() else {
+            // a machine whose zone cannot be read: the schedule says so and sends nothing
+            return;
+        };
+        let o = z.offset(MON).unwrap();
+        assert!(o.abs() <= WIDEST, "reason: offset_out_of_range {o}");
+        assert_eq!(z.offset(MON), z.offset(MON));
+    }
+
+    /// afb95 C2 / C3: jiff is pinned to =1.1.1 with the four features and no default ones, and
+    /// only aibd names it.
+    #[test]
+    fn jiff_is_pinned_and_only_aibd_uses_it() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut users = Vec::new();
+        for e in std::fs::read_dir(&crates).unwrap() {
+            let dir = e.unwrap().path();
+            let Ok(toml) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
+                continue;
+            };
+            if toml.lines().any(|l| l.trim_start().starts_with("jiff")) {
+                users.push(dir.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+        assert_eq!(users, vec!["aibd".to_owned()], "reason: jiff_outside_aibd");
+        let own = std::fs::read_to_string(crates.join("aibd").join("Cargo.toml")).unwrap();
+        let line = own
+            .lines()
+            .find(|l| l.trim_start().starts_with("jiff"))
+            .unwrap();
+        assert_eq!(
+            line.trim(),
+            JIFF_LINE,
+            "reason: jiff_not_pinned_or_features_changed"
+        );
+        let root = std::fs::read_to_string(crates.join("..").join("Cargo.toml")).unwrap();
+        assert!(!root.contains("jiff"), "reason: jiff_in_workspace_deps");
     }
 
     #[test]

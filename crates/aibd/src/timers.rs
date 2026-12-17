@@ -568,6 +568,14 @@ pub static SEAT_TICK: Timer = Timer::resident(
     "only while <data>/seat_ticks.json lists a seat: type each listed seat its sentence when its period (5 min to 1 day) has passed, between turns only (ORDER-webonly-today 7, a9136 11-20)",
 );
 
+/// r46 seat schedules (DESIGN-seat-schedule-9ad07-1218 r1): sleeps to the next weekly time or
+/// its period, whichever is sooner, so a computer that slept is at most a minute late.
+pub static SEAT_SCHEDULE: Timer = Timer::resident(
+    "seat.schedule",
+    secs(60),
+    "only while <data>/seat_schedules.json lists a schedule: sleep to the next weekly time (at most 60 s), then type each schedule due its sentence between turns, write each run down, and write down missed times once (DESIGN-seat-schedule-9ad07-1218, 18992)",
+);
+
 /// account-relay (6770f IFACE r1; 3e53b PRE-READ-multi-account §4): a seat at its limit goes on
 /// with the next account once its handoff is read back.
 pub static ACCOUNT_RELAY: Timer = Timer::resident(
@@ -825,6 +833,7 @@ pub static ALL: &[&Timer] = &[
     &PROVIDER_FETCH_WAIT,
     &DM_MIRROR,
     &SEAT_TICK,
+    &SEAT_SCHEDULE,
     &ACCOUNT_RELAY,
     &ACCOUNT_RELAY_RECOMPUTE,
     &MODEL_SET_WAIT,

@@ -203,6 +203,7 @@ fn prepare(conn: &mut Connection) -> Result<()> {
             crate::perm_templates::add_tables(conn)?;
             crate::registry_archive::add_tables(conn)?;
             crate::seat_perm::add_tables(conn)?;
+            crate::sched_runs::add_tables(conn)?;
             crate::nav_folders::add_tables(conn)
         }
         MESSAGES_SCHEMA => {
@@ -216,6 +217,7 @@ fn prepare(conn: &mut Connection) -> Result<()> {
             crate::perm_templates::add_tables(conn)?;
             crate::registry_archive::add_tables(conn)?;
             crate::seat_perm::add_tables(conn)?;
+            crate::sched_runs::add_tables(conn)?;
             crate::nav_folders::add_tables(conn)
         }
         newer => Err(StoreError::UnknownMigration(newer)),

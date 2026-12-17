@@ -279,6 +279,11 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_tick::CLEAR,
     crate::seat_tick::LIST,
     crate::seat_tick::PAUSE,
+    crate::seat_sched::SET,
+    crate::seat_sched::CLEAR,
+    crate::seat_sched::LIST,
+    crate::seat_sched::RUNS,
+    crate::seat_sched::RUN_NOW,
     crate::legacy_send::ACT,
     crate::threads::OPEN,
     crate::threads::SEND,
@@ -2908,6 +2913,16 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             | crate::seat_tick::PAUSE,
         ) => {
             return crate::seat_tick::act(st, page, body).await
+        }
+        // r46 seat schedules (DESIGN-seat-schedule-9ad07-1218): weekly runs, written down
+        Some(
+            crate::seat_sched::SET
+            | crate::seat_sched::CLEAR
+            | crate::seat_sched::LIST
+            | crate::seat_sched::RUNS
+            | crate::seat_sched::RUN_NOW,
+        ) => {
+            return crate::seat_sched::act(st, page, body).await
         }
         // N-web-dmbridge second batch: a letter to an old-style seat through the 1.x ledger
         Some(crate::legacy_send::ACT) => return crate::legacy_send::act(st, page, body).await,

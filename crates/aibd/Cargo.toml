@@ -48,6 +48,10 @@ directories = "6.0.0"
 # S89-events-push: the Stream trait the SSE body is read through (already in the lock via axum)
 futures-core = "0.3.34"
 getrandom = "0.4.3"
+# seat schedules' local time (seat_when::Local; DESIGN-seat-schedule-9ad07-1218 r2): exact version, no
+# default features; afb95 REVIEW-seat-schedule-jiff d0c8295f8420e5c6 C1-C4. Only aibd (seat_when's
+# test checks it); a new feature or version is reviewed again.
+jiff = { version = "=1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.10.9"

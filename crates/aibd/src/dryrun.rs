@@ -98,6 +98,8 @@ pub const RUNS_DRY: &[&str] = &[
     crate::verify_run::RECEIPT,
     crate::verify_run::EVENTS,
     crate::seat_tick::LIST,
+    crate::seat_sched::LIST,
+    crate::seat_sched::RUNS,
     crate::provider_login::RELOGIN_STATE,
     crate::skills_page::LIST,
     crate::skills_page::READ,

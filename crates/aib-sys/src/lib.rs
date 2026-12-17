@@ -39,6 +39,14 @@
 //! | PW1 | on battery, low power ([`power`]): IOKit, `NSProcessInfo`, WinRT | public |
 //! | K1 | `RegisterHotKey(NULL, 1..=3, MOD_CONTROL \| … \| MOD_NOREPEAT)`, `GetMessageW`, `OpenInputDesktop` / `GetUserObjectInformationW(UOI_NAME)` / `CloseDesktop` ([`hotkey`], Windows only; elsewhere not there yet): at most three system-wide keys the person set, held by a process of their own (`aibd hotkey-run`) that ends with aibd. The system tells only of those keys: no hook, no raw input, no key state (`test_only_calls` refuses their names); nothing is told while the lock screen is up | public (`winuser.h`) |
 //!
+//! Third-party FFI (afb95 REVIEW-seat-schedule-jiff C4): calls a crate makes inside itself, not
+//! ours. Our code calls no `unsafe` API of these crates; a new feature or version of one that
+//! opens another call is reviewed again.
+//!
+//! | # | crate, feature | call | where |
+//! |---|---|---|---|
+//! | X1 | `jiff =1.1.1`, `tz-system` | Windows: the system's current time zone, read only, through `windows-link`; macOS / Linux: `TZ` and `/etc/localtime` read as files, no FFI | `aibd` only (`seat_when::Local`, seat schedules' local time); Windows' zone rules come with `jiff-tzdb`, so a rules update means a new version (r46 upkeep) |
+//!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
 //! T1 reading would cause an action, so it fails closed (error, never 0 or a guess).
 //!
