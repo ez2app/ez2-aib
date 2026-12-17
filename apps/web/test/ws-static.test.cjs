@@ -15476,6 +15476,14 @@ lateChecks.push((async () => {
       && wsj.includes("'✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}") && wsj.includes('<div class="ev gn">▶ 開始${j.model ? \' · \' + esc(j.model) : \'\'} · ${tfs(it.occurred_at)}</div>') && wsj.includes("tabBtn('inb', '訊息', n)")
       && wsj.includes('placeholder="只對 ${esc(phWho(s))} 說…${sendHint(\'送出\')}"') && wsj.includes("sendKey(w).replace(/\\)$/, ' · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)')") && cf.includes('title="這一位的數據與設定">數據與設定</button>'), 'reason: r42_i18n_seat_view ' + JSON.stringify(got));
   }
+  // r42 主機面板與主機小窗四語(b58db 12-17,Andy r41 截圖 en / ja:上次連得上、還沒檢查、收回網站鑰匙、離線、測試機 · 連不上、狀態、溫度)。登記表單在 #over .sys,照規矩不換
+  {
+    const J = mk('ja').X.t, hj = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-host.js'), 'utf8'), aj = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/aib-host/aib-host.js'), 'utf8');
+    const got = [t('● 上次連得上 · 12/17 13:00'), t('還沒檢查'), t('1 個網站 · 伺服器(只檢查連線) · root@192.0.2.1'), t('收回網站鑰匙'), t('✕ 離線'), t('測試機 · macOS · ● 連不上'), t('空間 剩 12G / 50G · 溫度 45°'), t('狀態'), J('測試機 · 連不上'), J('空間偏少'), t('沒有拿掉:找不到這台(可能別的分頁拿掉了)')];
+    ok(got.join('|') === "● Last reachable · 12/17 13:00|Not checked yet|1 site(s) · Server (connection check only) · root@192.0.2.1|Take back the site key|✕ Offline|Test machine · macOS · ● Can't connect|Disk 12G left / 50G · Temp 45°|Status|テスト機 · 接続できません|ディスクの空きが少ない|Not removed: Can't find this host (another tab may have removed it)"
+      && hj.includes("return ['● ' + (at ? '上次連得上 · ' + when(at) : '連得上'), 'ok'];") && hj.includes("if (!c) return ['還沒檢查', 'dim'];") && hj.includes("(mine.length ? mine.length + ' 個網站 · ' : '') + '伺服器(只檢查連線)'")
+      && aj.includes("const KIND = { lease: '測試機', managed: '登記的主機', ez2: 'Ez2 主機' };") && aj.includes("lowd: '空間偏少', off: '連不上'") && aj.includes("set(q('jobk'), dim || ez ? '狀態' : '現在在做');") && aj.includes("${t != null ? ' · 溫度 ' + esc(t) : ''}"), 'reason: r42_i18n_hosts ' + JSON.stringify(got));
+  }
 }
 // r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;
 //   有給就照它(ISO 或 unix 秒,最多 15 分);讀得到單的狀態時,倒數到 0 還在等就等 aibd 說到期(finger_expired);讀不到就到倒數為止(finger_timeout)

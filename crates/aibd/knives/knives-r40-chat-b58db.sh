@@ -921,6 +921,10 @@ k r40/r40-acct.js 'w(SAID[c.said]) : c.said)' "w(SAID[c.said]) : '')"
 k r40/r40-i18n.js "    '數據與設定': ['Stats & settings'," "    '數據與設定 ': ['Stats & settings',"
 # CK491 席窗事件列「✓ 這一回合做完 · 時間」不換(r42_i18n_seat_view)
 k r40/r40-i18n.js "    ['✓ 這一回合做完 · {x}', [" "    ['✓ 這一回合做完 ·· {x}', ["
+# CK492 主機面板「還沒檢查」表裡沒有,en / ja 照中文(Andy 12-17 r41 截圖;r42_i18n_hosts)
+k r40/r40-i18n.js "    '還沒檢查': ['Not checked yet'," "    '還沒檢查 ': ['Not checked yet',"
+# CK493 主機小窗「測試機 · 連不上」第一段照留,種類不換(r42_i18n_hosts)
+k r40/r40-i18n.js "    ['測試機 · {x}', [" "    ['測試機 ·· {x}', ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
