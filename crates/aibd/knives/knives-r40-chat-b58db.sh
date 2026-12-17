@@ -206,9 +206,9 @@ k ws.js "const sp = typeof S !== 'undefined' && !!S && !!S.version && !!S.versio
 # CK98 r40 SKILL 面板同上(r40_skill_ignores_seat_plugins)
 k r40/r40-skill.js "return !!(v && v.capabilities && v.capabilities.seat_plugins === true);" "return false;"
 # CK99 清空在新 aibd 還逐筆刪(hist_clear_not_one_request;18992 18de1207aa keep_starred)
-k ws.js "if (r && typeof r.kept === 'number') return; }" "}"
+k ws.js "if (r && typeof r.kept === 'number') { if (r.backup === 'not_cleared') say(ctK('bk'), 'err'); return; } }" "}"
 # CK100 舊 aibd 回 400 就停,不照逐筆刪(hist_clear_keeps_starred)
-k ws.js "    catch (e) { if (!(e && e.status === 400)) { say('沒清成:' + errText(e), 'err'); return; } }" "    catch (e) { say('沒清成:' + errText(e), 'err'); return; }"
+k ws.js "if (!(e && e.status === 400)) { say('沒清成:' + errText(e), 'err'); return; } }" "say('沒清成:' + errText(e), 'err'); return; }"
 # CK101 新增技能擋名字少了清單裡已有的(r40_skill_new_bad_name_allowed;9ad07 12-15)
 k r40/r40-skill.js "    if (ST.d && ST.d.list.some((x) => x.name === name)) return" "    if (false) return"
 # CK102 驗證窗不對照 aibd 的 sha8(r40_skill_new_not_ws_flow)

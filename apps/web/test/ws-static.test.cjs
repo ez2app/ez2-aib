@@ -12035,13 +12035,13 @@ const shortcutChecks = (async () => {
 ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includes('關掉後 Claude 席不再讀這份指令') && !ws.includes("'所有 AI 都會照這份指令做'") && !ws.includes('>所有 AI 都會照這份指令做') && ws.includes("['', skTruth(b.on, b.name)]]],") && ws.includes("'啟用時' + skTruth(true, b.name)") && ws.includes("${esc('啟用時' + skTruth(true, ''))} · 改動不會自動推上共用倉"), 'reason: sk_words_claim_aib_seats');
 // Andy 12-15(經 9ad07,附圖 md_dbbcd4a88a3b559a)送出紀錄面板:最新在最下面、打開選最下面;↑↓ 兩端循環;✕ 關;清空先確認、只刪沒加星的;不露 seat_ 全碼
 {
-  const h0 = ws.indexOf('  function ctHistTo(to) {'), h1 = ws.indexOf('  function ctHistPut(i) {');
+  const h0 = ws.indexOf('  const CTK = {'), h1 = ws.indexOf('  function ctHistPut(i) {');
   ok(h0 > 0 && h1 > h0, 'reason: hist_block_missing');
   const calls = [], says = [];
   const cx = vm.createContext({ CT: { hist: null, histSel: 0, favs: [{ text: '有星那則' }] }, S: {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), tfs: (a) => 'T' + a, seatName: (x) => x.name, seatById: (id) => (id === 'seat_9ad0767f8dc2bb6e' ? { name: 'AIB2整合統籌' } : null),
-    ctHas: () => true, ctFavLoad: async () => cx.CT.favs, render: () => {}, requestAnimationFrame: () => {}, document: { querySelector: () => null }, errText: (e) => String(e && e.code), say: (m) => says.push(m),
+    ctHas: () => true, ctFavLoad: async () => cx.CT.favs, render: () => {}, requestAnimationFrame: () => {}, document: { querySelector: () => null }, errText: (e) => String(e && e.code), say: (m) => says.push(m), askLang: () => 'zh-TW',
     act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); if (b && b.keep_starred) { if (cx.KS) return { deleted: 2, kept: 1 }; throw Object.assign(new Error('bad'), { status: 400 }); } return t === 'send_history_list' ? { history: [{ n: 7, text: '最新那則' }, { n: 6, text: '有星那則' }, { n: 5, text: '最舊那則' }] } : { deleted: 1 }; } });
-  vm.runInContext(ws.slice(h0, h1) + 'this.F = { ctHistHtml, ctHistTo, ctHistClear };', cx);
+  vm.runInContext(ws.slice(h0, h1) + 'this.F = { ctHistHtml, ctHistTo, ctHistClear }; this.CTK = CTK;', cx);
   cx.CT.hist = [{ text: '最新那則', at: 3, to: 'seat:seat_9ad0767f8dc2bb6e' }, { text: '有星那則', at: 2, to: 'shared' }, { text: '最舊那則', at: 1, to: 'seat:seat_ab12c0000000000' }];
   const h = cx.F.ctHistHtml(), ord = [...h.matchAll(/<span class="cthx">([^<]*)<\/span>/g)].map((m) => m[1]);
   ok(JSON.stringify(ord) === '["最舊那則","有星那則","最新那則"]' && /class="cthr on" data-cthist="0"><span class="cthx">最新那則/.test(h) && h.indexOf('data-cthist="0"') > h.indexOf('data-cthist="2"'), 'reason: hist_newest_at_bottom ' + ord);
@@ -12056,7 +12056,38 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     calls.length = 0; cx.KS = true; cx.CT.hist = [{ text: '最新那則', at: 3 }, { text: '有星那則', at: 2 }];
     await cx.F.ctHistClear();
     ok(JSON.stringify(calls) === JSON.stringify(['send_history_delete {"all":true,"keep_starred":true}']) && JSON.stringify(cx.CT.hist.map((x) => x.text)) === '["有星那則"]', 'reason: hist_clear_not_one_request ' + JSON.stringify(calls));
+    // r45 後端新欄位(q_cdeb89d1):backup not_cleared ⇒ 明講備份沒刪;cleared / none / 沒帶 ⇒ 不多說
+    const clr = async (ans) => { says.length = 0; cx.KS = false; cx.ANS = ans; cx.CT.hist = [{ text: '最新那則', at: 3 }]; await cx.F.ctHistClear(); return says.join('|'); };
+    cx.act = async (t, b) => { if (b && b.keep_starred) { if (cx.ANS instanceof Error) throw cx.ANS; return cx.ANS; } return { history: [] }; };
+    const nc = await clr({ deleted: 1, kept: 0, backup: 'not_cleared' }), cl = await clr({ deleted: 1, kept: 0, backup: 'cleared' }), nn = await clr({ deleted: 1, kept: 0, backup: 'none' }), old = await clr({ deleted: 1, kept: 0 });
+    ok(nc === '紀錄清掉了,但舊的備份檔沒刪掉' && cl === '' && nn === '' && old === '', 'reason: r45_hist_backup_not_cleared_said ' + JSON.stringify([nc, cl, nn, old]));
+    // 備份資料夾不是一般資料夾(409 backup_folder_not_plain {path}):哪個資料夾、為什麼、送出照常但不記錄;路徑當純文字
+    const np = await clr(Object.assign(new Error('x'), { status: 409, code: 'backup_folder_not_plain', body: { code: 'backup_folder_not_plain', path: '/data/aibd/chat-keep-backup', message: 'm' } }));
+    const other = await clr(Object.assign(new Error('x'), { status: 500, code: 'internal', body: { code: 'internal' } }));
+    ok(np.includes('備份資料夾不是一般的資料夾') && np.includes(':/data/aibd/chat-keep-backup。') && np.includes('送出不受影響') && !np.includes('internal') && other === '沒清成:internal', 'reason: r45_hist_backup_not_plain_said ' + JSON.stringify([np, other]));
   })());
+  // 沒在記次數:清單上方一行,白話原因、不露代號、說自動加入最愛也停;有在記 / 舊後端沒帶 ⇒ 不出;讀不出備份資料夾 ⇒ 紅字那行
+  { cx.CT.histConf = false; cx.CT.counting = 'key_wrong_length'; const a = cx.F.ctHistHtml(); cx.CT.counting = 'key_unreadable'; const b = cx.F.ctHistHtml(); cx.CT.counting = 'zzz'; const c = cx.F.ctHistHtml(); cx.CT.counting = null; const d = cx.F.ctHistHtml();
+    cx.CT.histErr = 'X 讀不出'; const e2 = cx.F.ctHistHtml(); cx.CT.histErr = '';
+    ok(a.includes('<div class="cthoff" role="status">目前沒有在記次數:記次數用的鑰匙檔長度不對(可能壞了或被換過)。自動加入最愛也跟著停了;送出照常。</div>') && b.includes('讀不到記次數用的鑰匙檔') && c.includes('原因不明') && !/key_wrong_length|key_unreadable|zzz/.test(a + b + c) && !d.includes('cthoff') && e2.includes('<div class="cthoff bad" role="alert">X 讀不出</div>'), 'reason: r45_hist_counting_off_line'); }
+  // 四語:同一組鍵、都不空、不露代號;換語言真的換字;紅字那行在 ws.css
+  { const L = ['zh-TW', 'en', 'ja', 'ko'], K = Object.keys(cx.CTK['zh-TW']).sort().join();
+    const same = L.every((l) => cx.CTK[l] && Object.keys(cx.CTK[l]).sort().join() === K && Object.values(cx.CTK[l]).every((v) => v && !/key_wrong_length|key_unreadable|backup_folder_not_plain/.test(v)) && cx.CTK[l].off.includes('{why}') && cx.CTK[l].nplain.includes('{path}'));
+    const by = L.map((l) => { cx.askLang = () => l; return vm.runInContext("ctK('off').replace('{why}', ctOffWhy('key_unreadable'))", cx); }); cx.askLang = () => 'zh-TW';
+    ok(same && new Set(by).size === 4 && by[1].startsWith('Send counts are off: the key file') && fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8').includes('.cthoff.bad{color:var(--red)}'), 'reason: r45_hist_fields_four_langs ' + JSON.stringify(by)); }
+  // 讀清單 / 送出時記下:counting {on:false, why} ⇒ 出;{on:true} 或沒帶 ⇒ 不出;送出的 counting_off 一樣(null = 有在記);409 不是一般資料夾 ⇒ histErr
+  { const prevHist = lateChecks[lateChecks.length - 1]; lateChecks.push((async () => {
+    await prevHist; // 同一個 cx:等清空那組跑完才換 act,不然兩組交錯
+    const run = async (ans) => { cx.CT.hist = null; cx.CT.counting = null; cx.CT.histErr = ''; cx.act = async () => { if (ans instanceof Error) throw ans; return ans; }; await vm.runInContext('ctHistLoad()', cx); return [cx.CT.counting, cx.CT.histErr]; };
+    const r1 = await run({ history: [], counting: { on: false, why: 'key_unreadable' } }), r2 = await run({ history: [], counting: { on: true } }), r3 = await run({ history: [] });
+    const r4 = await run(Object.assign(new Error('x'), { status: 409, code: 'backup_folder_not_plain', body: { code: 'backup_folder_not_plain', path: '/p/b' } }));
+    ok(r1[0] === 'key_unreadable' && r2[0] === null && r3[0] === null && r4[1].includes('/p/b') && r1[1] === '', 'reason: r45_hist_counting_read ' + JSON.stringify([r1, r2, r3, r4]));
+    cx.SECRETISH = { test: () => false }; cx.ctAutoFav = () => {}; cx.CT.hist = []; cx.CT.counting = null;
+    await vm.runInContext('ctHistAdd("一句", "shared", { n: 1, count: 1, auto_fav_added: false, counting_off: "key_wrong_length" })', cx); const s1 = cx.CT.counting;
+    await vm.runInContext('ctHistAdd("二句", "shared", { n: 2, count: 1, auto_fav_added: false, counting_off: null })', cx); const s2 = cx.CT.counting;
+    cx.CT.counting = 'key_unreadable'; await vm.runInContext('ctHistAdd("三句", "shared", { n: 3, count: 1 })', cx); const s3 = cx.CT.counting;
+    ok(s1 === 'key_wrong_length' && s2 === null && s3 === 'key_unreadable', 'reason: r45_hist_counting_from_send ' + JSON.stringify([s1, s2, s3]));
+  })()); }
   // 鍵:↑ 舊一則、↓ 新一則,兩端循環;打開選最新(最下面)並捲過去;Esc 先關確認;點清空先確認、✕ 關
   ok(ws.includes("CT.histSel = (CT.histSel + (e.key === 'ArrowUp' ? 1 : n - 1)) % n; render(); ctHistScroll(); }") && ws.includes("CT.histOpen = true; CT.histSel = 0; CT.histConf = false; render(); ctHistScroll();") && ws.includes("if (CT.histConf) CT.histConf = false; else CT.histOpen = false;") && ws.includes("if (x.closest('[data-cthclear]')) { e.stopPropagation(); ctFavLoad().then(() => { CT.histConf = true; render(); }); return; }") && ws.includes("if (x.closest('[data-cthclose]')) { e.stopPropagation(); CT.histOpen = false;") && !ws.includes("act('send_history_delete', { all: true })"), 'reason: hist_keys_and_clicks');
 }

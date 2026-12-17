@@ -7788,7 +7788,7 @@
   }
   // ---------- 對話工具:📸 截圖 + 標註 / 🎨 取色 / ↑ 送出紀錄 / ☆ 收藏(519d0 SPEC-web-capture-history-fav r0,Andy 13:0x;頁面提案 IFACE-chat-tools-page-1a93b-1121,aibd 實際形狀 a9136 IFACE-chat-tools-aibd-a9136-1121 r1:讀寫都是 act)----------
   // 存放都在 aibd(換電腦、換瀏覽器都在);aibd 還沒有對應 act ⇒ 只在本頁有效(不寫瀏覽器儲存),工具列寫一句
-  const CT = { att: [], txt: [], fil: [], txtOpen: -1, hist: null, histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favNewTag: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', favCat: 'all', favCats: ['常用指令', '對話筆記'], favCatMgr: false, favCatNew: '', favCatEdit: '', favCatEditVal: '', favCatConf: '', colors: [], pick: null, note: '' };
+  const CT = { att: [], txt: [], fil: [], txtOpen: -1, hist: null, counting: null, histErr: '', histOpen: false, histSel: 0, favs: null, favOpen: false, favQ: '', favConf: null, favNew: '', favNewTag: '', favEditIdx: -1, favEditTxt: '', favEditTag: '', favCat: 'all', favCats: ['常用指令', '對話筆記'], favCatMgr: false, favCatNew: '', favCatEdit: '', favCatEditVal: '', favCatConf: '', colors: [], pick: null, note: '' };
   // 5b560 12-09(Andy「收藏升級或重開就不見」):自訂分類清單整份交 aibd(fav_cats_set,開收藏時 fav_cats_get 讀回);沒有這兩個 act ⇒ 照舊只在本頁
   const saveFavCats = () => { if (ctHas('fav_cats_set')) act('fav_cats_set', { cats: (CT.favCats || []).slice(0, 50) }).catch((e) => say(errText(e), 'err')); };
   const allFavCats = () => { const s = new Set(CT.favCats || []); for (const f of CT.favs || []) if (f && f.tag) s.add(String(f.tag).trim()); return [...s].filter(Boolean); };
@@ -8106,10 +8106,24 @@
     return CT.txt.map((t) => t.id);
   }
   // ---- 送出紀錄 100 則(↑ 叫回;同上一則不存;權杖樣字串不存)----
+  // r45 後端新欄位(9ad07 q_cdeb89d1 / q_2b5af878;18992 f66e0a1ce5、236da8e159),沒帶(舊後端)就照舊、不多寫:
+  // - 讀清單 {counting:{on:false, why}}、送出 {history:{counting_off}}:清單上方一行「目前沒有在記次數」+ 白話原因(代號不上畫面);自動加入最愛也跟著停
+  // - 全部清掉 {backup:'not_cleared'}:明講「紀錄清掉了,但舊的備份檔沒刪掉」(cleared / none 不多說)
+  // - 備份資料夾不是一般資料夾(409 backup_folder_not_plain {path}):寫哪個資料夾、為什麼讀不出來、送出不受影響但修好前不記錄;路徑當純文字
+  const CTK = {
+    'zh-TW': { off: '目前沒有在記次數:{why}。自動加入最愛也跟著停了;送出照常。', key_wrong_length: '記次數用的鑰匙檔長度不對(可能壞了或被換過)', key_unreadable: '讀不到記次數用的鑰匙檔', other: '原因不明', bk: '紀錄清掉了,但舊的備份檔沒刪掉', nplain: '送出紀錄的備份資料夾不是一般的資料夾(可能被換成捷徑或檔案),所以讀不出紀錄:{path}。送出不受影響,但修好之前不會記錄;請把這個資料夾修好或移走。' },
+    en: { off: 'Send counts are off: {why}. Adding to favourites by itself is off too; sending works as usual.', key_wrong_length: 'the key file used for counting has the wrong length (it may be damaged or replaced)', key_unreadable: 'the key file used for counting cannot be read', other: 'reason unknown', bk: 'The history was cleared, but the old backup files were not deleted', nplain: "The sent history's backup folder is not a plain folder (it may have been replaced by a link or a file), so the history cannot be read: {path}. Sending is not affected, but nothing is recorded until it is fixed; please fix or move this folder." },
+    ja: { off: '送信回数を数えていません:{why}。お気に入りへの自動追加も止まっています。送信はいつも通りです。', key_wrong_length: '回数用の鍵ファイルの長さが合いません(壊れたか入れ替えられた可能性があります)', key_unreadable: '回数用の鍵ファイルを読めません', other: '原因不明', bk: '履歴は消しましたが、古いバックアップファイルは消えていません', nplain: '送信履歴のバックアップフォルダが普通のフォルダではありません(リンクやファイルに置き換えられた可能性があります)。そのため履歴を読めません:{path}。送信には影響しませんが、直るまで記録されません。このフォルダを直すか移動してください。' },
+    ko: { off: '지금은 보낸 횟수를 세지 않습니다: {why}. 즐겨찾기 자동 추가도 멈췄습니다. 보내기는 평소대로 됩니다.', key_wrong_length: '횟수용 키 파일의 길이가 맞지 않습니다(손상되었거나 바뀌었을 수 있음)', key_unreadable: '횟수용 키 파일을 읽을 수 없습니다', other: '원인 불명', bk: '기록은 지웠지만 예전 백업 파일은 지워지지 않았습니다', nplain: '보낸 기록의 백업 폴더가 일반 폴더가 아닙니다(링크나 파일로 바뀌었을 수 있음). 그래서 기록을 읽을 수 없습니다: {path}. 보내기에는 영향이 없지만 고칠 때까지 기록되지 않습니다. 이 폴더를 고치거나 옮기세요.' },
+  };
+  const ctK = (k) => (CTK[typeof askLang === 'function' ? askLang() : 'zh-TW'] || CTK['zh-TW'])[k] || CTK['zh-TW'][k];
+  const ctOffWhy = (w) => ctK(w === 'key_wrong_length' || w === 'key_unreadable' ? w : 'other');
+  const ctNotPlain = (e) => !!e && (e.code === 'backup_folder_not_plain' || (!!e.body && e.body.code === 'backup_folder_not_plain'));
+  const ctNotPlainText = (e) => ctK('nplain').replace('{path}', String((e && e.body && e.body.path) || '?'));
   async function ctHistLoad() {
     if (CT.hist) return CT.hist;
     CT.hist = [];
-    if (ctHas('send_history_list')) { try { const r = await act('send_history_list', {}); if (r && Array.isArray(r.history)) CT.hist = r.history.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.n, text: x.text, at: x.at, to: ctHistToOf(x.to), count: ctCount(x.count), auto: x.auto_fav === true })).slice(0, 100); } catch (e) { /* 讀不到:本頁先記 */ } }
+    if (ctHas('send_history_list')) { try { const r = await act('send_history_list', {}); CT.histErr = ''; CT.counting = r && r.counting && r.counting.on === false ? String(r.counting.why || '') || 'other' : null; if (r && Array.isArray(r.history)) CT.hist = r.history.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.n, text: x.text, at: x.at, to: ctHistToOf(x.to), count: ctCount(x.count), auto: x.auto_fav === true })).slice(0, 100); } catch (e) { CT.histErr = ctNotPlain(e) ? ctNotPlainText(e) : ''; /* 其他讀不到:本頁先記 */ } }
     return CT.hist;
   }
   // 送出後先放進本頁清單(aibd 在 seat_input 成功時自己記;下次開頁從 aibd 讀)
@@ -8123,6 +8137,7 @@
     await ctHistLoad();
     const k = ctSame(t), i0 = CT.hist.findIndex((x) => ctSame(x.text) === k), old = i0 >= 0 ? CT.hist.splice(i0, 1)[0] : null;
     const h = res && typeof res === 'object' ? res : null, n = h && Number.isInteger(h.n) ? h.n : old ? old.id : null;
+    if (h && Object.prototype.hasOwnProperty.call(h, 'counting_off')) CT.counting = typeof h.counting_off === 'string' && h.counting_off ? h.counting_off : null; // 送出時 aibd 說的(null = 有在記)
     CT.hist.unshift({ id: n, text: t, to: String(to || ''), at: new Date().toISOString(), count: h ? ctCount(h.count) : old ? old.count || 0 : 0, auto: !!((old && old.auto) || (h && h.auto_fav_added === true)) }); CT.hist.length = Math.min(CT.hist.length, 100);
     if (h && h.auto_fav_added === true) ctAutoFav(t, ctCount(h.count));
     if (ctHas('send_history_list')) CT.histStale = true; // 號碼(n)要重讀才有,刪單則前重讀
@@ -8148,7 +8163,7 @@
   async function ctHistDel(h) {
     let n = h.id;
     if (n == null) { try { const r = await act('send_history_list', {}); const m = r && Array.isArray(r.history) && r.history.find((x) => x && x.text === h.text); n = m ? m.n : null; } catch (e) { n = null; } }
-    if (n != null) act('send_history_delete', { n }).catch((e) => say(errText(e), 'err'));
+    if (n != null) act('send_history_delete', { n }).catch((e) => say(ctNotPlain(e) ? ctNotPlainText(e) : errText(e), 'err'));
   }
   // Andy 12-15(經 9ad07,附圖 md_dbbcd4a88a3b559a):最新一則在最下面(貼近輸入框),打開時選最下面那則、捲到底;往上越舊。
   // CT.histSel 照舊是 CT.hist 的索引(0 = 最新):↑ = 舊一則、↓ = 新一則,在兩端循環(鍵在 keydown 那段)。
@@ -8166,7 +8181,7 @@
     const rows = L.slice(0, n).map((x, i) => { const favd = ctHistKeep(x), to = ctHistTo(x.to); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span>${x.count > 1 ? `<b class="cthn" title="送過 ${x.count} 次">×${x.count}</b>` : ''}<em${to.tip ? ` title="${esc(to.tip)}"` : ''}>${tfs(x.at, null, false)}${to.w ? ' · ' + esc(to.w) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).reverse().join('');
     const drop = L.filter((x) => !ctHistKeep(x)).length;
     const conf = CT.histConf ? `<div class="cthconf" role="alertdialog" aria-label="清空送出紀錄"><span>會刪除 ${drop} 筆沒有加星的送出紀錄;加了星(最愛)的會留著。這個動作不能復原。</span><button type="button" class="k sm2" data-cthclr="no">取消</button><button type="button" class="k sm2 n" data-cthclr="yes"${drop ? '' : ' disabled'}>刪除</button></div>` : '';
-    return `<div class="cthist" data-cthbox><div class="cthh"><b>送出紀錄</b> ${L.length} / 100 · ↑↓ 選、Enter 放回、Esc 關<button type="button" class="k sm2" data-cthclear="1">清空</button><button type="button" class="k sm2 cthclose" data-cthclose="1" title="關閉(Esc)" aria-label="關閉送出紀錄">✕</button></div>${conf}<div class="cthf">看起來像密碼或權杖的內容不會存</div>${rows || '<div class="empty">還沒有送出過</div>'}</div>`;
+    return `<div class="cthist" data-cthbox><div class="cthh"><b>送出紀錄</b> ${L.length} / 100 · ↑↓ 選、Enter 放回、Esc 關<button type="button" class="k sm2" data-cthclear="1">清空</button><button type="button" class="k sm2 cthclose" data-cthclose="1" title="關閉(Esc)" aria-label="關閉送出紀錄">✕</button></div>${conf}<div class="cthf">看起來像密碼或權杖的內容不會存</div>${CT.histErr ? `<div class="cthoff bad" role="alert">${esc(CT.histErr)}</div>` : ''}${CT.counting ? `<div class="cthoff" role="status">${esc(ctK('off').replace('{why}', ctOffWhy(CT.counting)))}</div>` : ''}${rows || '<div class="empty">還沒有送出過</div>'}</div>`;
   }
   // 選到的那則捲進來(打開時 = 最下面那則)
   function ctHistScroll() { requestAnimationFrame(() => { const b = document.querySelector('.cthist'), on = b && b.querySelector('.cthr.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); else if (b) b.scrollTop = b.scrollHeight; }); }
@@ -8177,8 +8192,8 @@
     if (!ctHas('send_history_delete') || !ctHas('send_history_list')) return;
     // 18992 18de1207aa:{all, keep_starred} 一個請求刪掉沒加星的(星 = 是某則最愛的字,跟 ctHistKeep 同一個認法),回 {deleted, kept}。
     // 舊 aibd 不收 keep_starred 這個鍵,回 400、什麼都沒刪 ⇒ 照下面逐筆刪;其他錯照實說
-    try { const r = await act('send_history_delete', { all: true, keep_starred: true }); if (r && typeof r.kept === 'number') return; }
-    catch (e) { if (!(e && e.status === 400)) { say('沒清成:' + errText(e), 'err'); return; } }
+    try { const r = await act('send_history_delete', { all: true, keep_starred: true }); if (r && typeof r.kept === 'number') { if (r.backup === 'not_cleared') say(ctK('bk'), 'err'); return; } }
+    catch (e) { if (ctNotPlain(e)) { say(ctNotPlainText(e), 'err'); return; } if (!(e && e.status === 400)) { say('沒清成:' + errText(e), 'err'); return; } }
     let left = 0;
     try { const r = await act('send_history_list', {}); for (const h of (r && Array.isArray(r.history) ? r.history : [])) if (h && typeof h.text === 'string' && !ctHistKeep(h) && h.n != null) { try { await act('send_history_delete', { n: h.n }); } catch (e) { left++; } } }
     catch (e) { say('沒清成:' + errText(e), 'err'); return; }
