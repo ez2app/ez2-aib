@@ -37,7 +37,7 @@ k ws.js "const PRE = /(sk-[A-Za-z0-9_-]{16,}|" "const PRE = /(sk-[A-Za-z0-9_-]{9
 # SX9 定稿第 2 點拿掉(/ 開頭的標準 base64 當路徑切段,每段都短就被存;9ad07 / afb95 q_5618bcf8e5b7c916)
 r "            .any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')))" "            .any(|_| true)" a_long_path_of_short_parts_is_kept_and_a_token_in_a_path_is_not
 # SX10 定稿第 3 點拿掉(路徑段不看混合段:切開的 base64url 被存)
-r ".any(|g| long.is_match(g) || mixed(g))" ".any(|g| long.is_match(g))" a_long_path_of_short_parts_is_kept_and_a_token_in_a_path_is_not
+r ".any(|g| long.is_match(g) || mixed(g))" ".any(|g| long.is_match(g) || (mixed(g) && false))" a_long_path_of_short_parts_is_kept_and_a_token_in_a_path_is_not
 # SX11 頁面第 2 點拿掉(r45_secretish_paths)
 k ws.js "const isPath = (w) => PATH.test(w) && !B64.test(w.replace(OPEN, '').replace(CLOSE, ''));" "const isPath = (w) => PATH.test(w);"
 # SX12 頁面第 3 點拿掉(r45_secretish_paths)
