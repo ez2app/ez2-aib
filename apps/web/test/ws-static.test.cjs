@@ -12878,7 +12878,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
   ok(body.includes("const vp = VER.base === null && S.verP; if (vp) S.verP = null;") && body.includes("await (vp || soft(get('/api/v1/version')))"), 'reason: perf_vercheck_asks_version_again');
 }
 // 9ad07 12-15 ⌘R 慢(B):開頁每席只讀最後 SEG_FIRST 行;往上捲、跟上新行照舊每次 SEG_N
-ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.exec(ws)[1]) <= 200 && ws.includes("      const r = await get(segBase(id) + '?limit=' + SEG_FIRST + outMb());") && !ws.includes("get(segBase(id) + '?limit=' + SEG_N)"), 'reason: perf_first_screen_reads_500_lines');
+ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.exec(ws)[1]) <= 200 && ws.includes("      const r = await segGet(segBase(id) + '?limit=' + SEG_FIRST + outMb());") && !/[gG]et\(segBase\(id\) \+ '\?limit=' \+ SEG_N/.test(ws), 'reason: perf_first_screen_reads_500_lines');
 // aeb5c REVIEW ff148d45a M2:@ 清單關著不建(每分鐘 4.8k 節點);打 @ 時 atFill 才填
 {
   const sw = ws.slice(ws.indexOf('  function sharedWin() {'), ws.indexOf('  function sharedWin() {') + 4000);
@@ -12986,6 +12986,13 @@ ok(/  const SEG_FIRST = (\d+);/.test(ws) && Number(/  const SEG_FIRST = (\d+);/.
     T = mkSeg({ total: 600 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; { const mk3 = mkSeg({ total: 650 }); mk3.S.out.s1 = o; await Promise.all([mk3.X.loadOutSeg('s1'), mk3.X.loadOutSeg('s1')]);
       ok(!o.gap && ns(o).length === 150 && contiguous(ns(o)) && mk3.asked.filter((p) => p.includes('after=600')).length === 1, 'reason: seg_two_at_once_say_gap ' + JSON.stringify([o.gap, mk3.asked]));
       await mk3.X.loadOutSeg('s1'); ok(mk3.asked.some((p) => p.includes('after=650')), 'reason: seg_busy_never_freed'); }
+    // aibd 收了連線卻一直不回:到時間就放棄,下一次讀真的送出去(afb95 M1)
+    { T = mkSeg({ total: 600 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; const g0 = T.box.get, waits = []; let hang = true, sent = 0;
+      T.box.AbortSignal = function () {}; T.box.AbortSignal.timeout = (ms) => { const s = { ms, end: null }; waits.push(s); return s; };
+      T.box.get = (p, opt) => { if (!p.includes('after=')) return g0(p); sent++; return hang ? new Promise((_, no) => { if (opt && opt.signal) opt.signal.end = () => no(new Error('timeout')); }) : g0(p); };
+      const p1 = T.X.loadOutSeg('s1').catch(() => 'gave up'); const s1 = waits[waits.length - 1]; if (s1 && s1.end) s1.end();
+      const got = await Promise.race([p1, new Promise((z) => setTimeout(() => z('hung'), 50))]); hang = false; T.X.loadOutSeg('s1').catch(() => {});
+      await new Promise((z) => setTimeout(z, 0)); ok(got === 'gave up' && s1.ms === 30000 && sent === 2 && !o.gap, 'reason: seg_hung_read_blocks ' + JSON.stringify([got, sent])); }
     // 往上讀一次沒讀到:自己再讀一次;兩次都沒有才丟出去(呼叫的人標 gap)
     { T = mkSeg({ total: 1300 }); await T.X.loadOutSeg('s1'); o = T.S.out.s1; const g0 = T.box.get; let bad = 1; T.box.get = (p) => (p.includes('before=') && bad-- > 0 ? Promise.reject(new Error('down')) : g0(p));
       await T.X.loadOutBefore('s1').catch(() => {}); ok(!o.gap && ns(o).length === 600 && contiguous(ns(o)), 'reason: seg_up_not_retried ' + ns(o).length);

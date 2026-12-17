@@ -679,13 +679,16 @@
     return p;
   }
   // 真的漏了:先自己從最後面重讀一次(同一席一分鐘最多一次;正在往上看時不重讀,免得正在看的被拿掉),還是漏才請人按「重讀」
+  // aibd 收了連線卻一直不回(換版到一半)⇒ 等 SEG_WAIT 就放棄這一趟,下一次讀才真的送得出去(afb95 REVIEW 3899321a6f M1)
+  const SEG_WAIT = 30000;
+  const segGet = (p) => get(p, typeof AbortSignal === 'function' && typeof AbortSignal.timeout === 'function' ? { signal: AbortSignal.timeout(SEG_WAIT) } : undefined);
   const segRetry = (id) => { if (S.tlFree || Date.now() - (SEG_RE[id] || 0) < 60000) return false; SEG_RE[id] = Date.now(); return true; };
   async function segLoad(id) {
     if (S.outSid !== id) { S.outSid = id; outFilesKeep(id); } // 換席:別席開著的檔(含截圖)清掉
     let o = S.out[id];
     if (!o || !o.seg) {
       // 開頁:不帶 before / after = 最後 SEG_FIRST 行(不是從第 1 行讀起)
-      const r = await get(segBase(id) + '?limit=' + SEG_FIRST + outMb());
+      const r = await segGet(segBase(id) + '?limit=' + SEG_FIRST + outMb());
       const [L, ok] = segRun(r.output);
       o = S.out[id] = { seg: true, items: L, next: segNum(r.next), prev: segNum(r.prev), more: r.more_before === true, gap: !ok };
       segLoadList(id);
@@ -697,7 +700,7 @@
     if (S.segInfo[id] && S.segInfo[id].dirty) segLoadList(id); // 開新段 / 收段 / 停存 / 續存的事件來過
     let added = 0;
     for (let i = 0; i < 6; i++) {
-      const r = await get(segBase(id) + '?after=' + (o.next == null ? 0 : o.next) + '&limit=' + SEG_N + outMb());
+      const r = await segGet(segBase(id) + '?after=' + (o.next == null ? 0 : o.next) + '&limit=' + SEG_N + outMb());
       const [L, ok] = segRun(r.output);
       if (!ok || (L.length && L[0].n !== (o.next == null ? 1 : o.next + 1))) o.gap = true; // 漏一批或重一批
       if (o.gap && segRetry(id)) { delete S.out[id]; return segLoad(id); }
@@ -735,7 +738,7 @@
     const o = S.out[id]; if (!o || !o.seg || !o.more || o.prev == null || o.loadingBefore) return 0;
     o.loadingBefore = true;
     try {
-      const rd = () => get(segBase(id) + '?before=' + o.prev + '&limit=' + SEG_N + outMb());
+      const rd = () => segGet(segBase(id) + '?before=' + o.prev + '&limit=' + SEG_N + outMb());
       const r = await rd().catch(rd); // 一次沒讀到(網路、換版)先自己再讀一次
       const [L, ok] = segRun(r.output);
       if (!ok || (L.length && L[L.length - 1].n !== o.prev - 1)) o.gap = true;

@@ -40,7 +40,7 @@ k ws.js '      if (segSS()) return true;' '      if (false) return true;'
 # CK15 開頁又 no-store 重抓 ws.js 當基準(perf_ws_js_downloaded_twice / r40_filesig_from_root;D)
 k ws.js "{ cache: base ? 'force-cache' : 'no-store'" "{ cache: 'no-store'"
 # CK16 開頁每席又讀最後 500 行(perf_first_screen_reads_500_lines;B)
-k ws.js "      const r = await get(segBase(id) + '?limit=' + SEG_FIRST + outMb());" "      const r = await get(segBase(id) + '?limit=' + SEG_N + outMb());"
+k ws.js "      const r = await segGet(segBase(id) + '?limit=' + SEG_FIRST + outMb());" "      const r = await segGet(segBase(id) + '?limit=' + SEG_N + outMb());"
 # CK17 表情在本頁先改、不等讀串(r40_react_changed_locally;18992 §2)
 k r40/r40-chat-data.js "emoji: e, on }); if (window.__r40Poke) window.__r40Poke(); }" "emoji: e, on }); m.rx = []; }"
 # CK18 沒有已讀時間又拿現在頂替(r40_read_time_is_now;§5)
