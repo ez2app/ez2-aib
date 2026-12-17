@@ -2688,7 +2688,7 @@ pub fn saw_quota(seat_id: Option<&str>, family_name: &str, q: &Value) {
     }
     let _ = with_book(&home, |b| reading_in_book(b, &id, seat, q, t));
     if limit_of(q, t).is_some() {
-        chain_saw_limit(seat, &id);
+        chain_saw_limit(&home, seat, &id);
         ensure_started(None);
     }
 }
@@ -2733,7 +2733,7 @@ pub fn relay_pick(
     how: RelayHow,
     t: u64,
 ) -> Option<(String, String, &'static str)> {
-    let chain = chain_of(seat);
+    let chain = chain_of(home, seat);
     with_book(home, |b| {
         // DESIGN-auto-relay r5 F3: a relay whose first turn bounced off the next account's limit
         // is not a relay; the 10-minute guard is for real loops only
@@ -2753,7 +2753,7 @@ pub fn relay_pick(
         }
         b.relayed.insert(seat.to_owned(), t);
         b.waiting.remove(seat);
-        chain_picked(seat, &from, &to);
+        chain_picked(home, seat, &from, &to);
         let (fl, tl) = (b.label(&from), b.label(&to));
         let (fk, tk) = (b.label_kind(&from), b.label_kind(&to));
         b.last_relay.insert(
@@ -2780,18 +2780,31 @@ pub struct Chain {
     pub bounced: bool,
 }
 
-fn chains() -> &'static std::sync::Mutex<BTreeMap<String, Chain>> {
-    static C: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, Chain>>> =
+fn chains() -> &'static std::sync::Mutex<BTreeMap<String, (u64, Chain)>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, (u64, Chain)>>> =
         std::sync::OnceLock::new();
     C.get_or_init(Default::default)
 }
 
-fn chain_of(seat: &str) -> Option<Chain> {
-    chains()
+/// A chain is the seat's in this AIB home (tests and a preview's home never share one).
+fn chain_key(home: &Path, seat: &str) -> String {
+    format!("{}|{seat}", home.display())
+}
+
+/// A chain left with no turn for longer than this is over (a seat that sat idle since).
+pub const CHAIN_MAX_S: u64 = 3600;
+
+fn chain_of(home: &Path, seat: &str) -> Option<Chain> {
+    let mut m = chains()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(seat)
-        .cloned()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let key = chain_key(home, seat);
+    if m.get(&key)
+        .is_some_and(|(at, _)| now().saturating_sub(*at) > CHAIN_MAX_S)
+    {
+        m.remove(&key);
+    }
+    m.get(&key).map(|(_, c)| c.clone())
 }
 
 /// The next account for `seat` from `from`: free now, usable, and not tried yet in its chain
@@ -2831,28 +2844,30 @@ pub fn chain_after_limit(c: &mut Chain, id: &str) {
     }
 }
 
-fn chain_picked(seat: &str, from: &str, to: &str) {
+fn chain_picked(home: &Path, seat: &str, from: &str, to: &str) {
     let mut m = chains()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    chain_after_pick(m.entry(seat.to_owned()).or_default(), from, to);
+    let e = m.entry(chain_key(home, seat)).or_default();
+    e.0 = now();
+    chain_after_pick(&mut e.1, from, to);
 }
 
-fn chain_saw_limit(seat: &str, id: &str) {
-    if let Some(c) = chains()
+fn chain_saw_limit(home: &Path, seat: &str, id: &str) {
+    if let Some((_, c)) = chains()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get_mut(seat)
+        .get_mut(&chain_key(home, seat))
     {
         chain_after_limit(c, id);
     }
 }
 
-fn chain_end(seat: &str) {
+fn chain_end(home: &Path, seat: &str) {
     chains()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(seat);
+        .remove(&chain_key(home, seat));
 }
 
 /// Whether a relay goes `back` to an account earlier in the seat's order (one that freed) or
@@ -3254,7 +3269,9 @@ pub fn ctx_file_written(seat_id: &str, p: PathBuf) {
 pub fn turn_ended(seat_id: &str, failed: Option<&str>) {
     // a turn that did not fail on a limit: the seat's relay chain is over (r5 F3)
     if !failed.is_some_and(is_usage_limit_text) {
-        chain_end(seat_id);
+        if let Some(home) = crate::plugins_page::home_now() {
+            chain_end(&home, seat_id);
+        }
     }
     let at = crate::sessions::now_rfc3339();
     record_turn_end(
