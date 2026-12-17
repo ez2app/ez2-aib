@@ -585,7 +585,9 @@ pub fn piece_call(words_in: &[String]) -> Option<Call> {
 pub fn git_override(args: &[String], env: &[(String, String)]) -> Option<String> {
     let mut vals: Vec<String> = env
         .iter()
-        .filter(|(k, _)| k.eq_ignore_ascii_case("GIT_SSH") || k.eq_ignore_ascii_case("GIT_SSH_COMMAND"))
+        .filter(|(k, _)| {
+            k.eq_ignore_ascii_case("GIT_SSH") || k.eq_ignore_ascii_case("GIT_SSH_COMMAND")
+        })
         .map(|(_, v)| v.clone())
         .collect();
     let mut i = 0;
@@ -1045,7 +1047,10 @@ mod tests {
             "bare".into(),
             g("100.2.2.2", &["~/.ssh/id_rsa", "~/.ssh/id_ed25519"], true),
         );
-        g_.insert("loose".into(), g("100.2.2.2", &["~/.ssh/ez2-host-b"], false));
+        g_.insert(
+            "loose".into(),
+            g("100.2.2.2", &["~/.ssh/ez2-host-b"], false),
+        );
         g_.insert(
             "100.9.9.9".into(),
             // a seat key, identitiesonly yes: only "not on the table" refuses it (K3)
@@ -1165,7 +1170,11 @@ mod tests {
             "rsync_daemon"
         );
         assert!(
-            blocked(&verdict("scp", &["-S", "/x/ssh", "a", "host-b-seat:b"], &[])),
+            blocked(&verdict(
+                "scp",
+                &["-S", "/x/ssh", "a", "host-b-seat:b"],
+                &[]
+            )),
             "scp_dash_s"
         );
     }
@@ -1202,7 +1211,10 @@ mod tests {
     #[test]
     fn a_key_whose_fingerprint_cannot_be_read_is_refused() {
         let mut f = fake();
-        f.fp.insert("/h/.ssh/ez2-host-b".into(), Err("needs a passphrase".into()));
+        f.fp.insert(
+            "/h/.ssh/ez2-host-b".into(),
+            Err("needs a passphrase".into()),
+        );
         let ts = targets("ssh", &sv(&["host-b-seat"]), &[]).unwrap();
         assert!(blocked(&judge_call(&cfg(), &f, &ts).0), "k14_fp_unread");
     }
@@ -1256,17 +1268,11 @@ mod tests {
             "k1_in_a_list"
         );
         assert!(
-            matches!(
-                cmd("bash -c 'ssh host-a uptime'"),
-                Some(Verdict::Block(_))
-            ),
+            matches!(cmd("bash -c 'ssh host-a uptime'"), Some(Verdict::Block(_))),
             "dash_c"
         );
         assert!(
-            matches!(
-                cmd("bash <<'E'\nssh host-a x\nE"),
-                Some(Verdict::Block(_))
-            ),
+            matches!(cmd("bash <<'E'\nssh host-a x\nE"), Some(Verdict::Block(_))),
             "heredoc_to_bash"
         );
         assert!(
@@ -1283,10 +1289,7 @@ mod tests {
             ),
             "k17_path_unsplit"
         );
-        assert!(
-            cmd("echo 'x | ssh host-a").is_none(),
-            "plain_unsplit_to_b"
-        );
+        assert!(cmd("echo 'x | ssh host-a").is_none(), "plain_unsplit_to_b");
         assert!(
             matches!(cmd("/usr/bin/ssh -o"), Some(Verdict::Block(_))),
             "k17_path_unread"
@@ -1386,13 +1389,23 @@ mod tests {
     fn variable_names_in_any_case_are_the_same_setting() {
         // afb95 L7: on Windows git reads git_ssh_command (andywin 12-18: PowerShell $env:git_ssh_command
         // and cmd's set git_ssh_command both made git spawn the program named)
-        assert!(cmd("export git_ssh_command=/opt/c").is_some_and(|v| matches!(v, Verdict::Block(_))), "l7_export_lower");
-        assert!(cmd("Rsync_Rsh=/opt/c").is_some_and(|v| matches!(v, Verdict::Block(_))), "l7_bare_mixed");
         assert!(
-            cmd("git_ssh_command='/usr/bin/ssh -i ~/.ssh/id_rsa' git push").is_some_and(|v| matches!(v, Verdict::Block(_))),
+            cmd("export git_ssh_command=/opt/c").is_some_and(|v| matches!(v, Verdict::Block(_))),
+            "l7_export_lower"
+        );
+        assert!(
+            cmd("Rsync_Rsh=/opt/c").is_some_and(|v| matches!(v, Verdict::Block(_))),
+            "l7_bare_mixed"
+        );
+        assert!(
+            cmd("git_ssh_command='/usr/bin/ssh -i ~/.ssh/id_rsa' git push")
+                .is_some_and(|v| matches!(v, Verdict::Block(_))),
             "l7_git_lower"
         );
-        assert!(cmd("export git_ssh_command=ssh").is_none(), "l7_plain_name_lower");
+        assert!(
+            cmd("export git_ssh_command=ssh").is_none(),
+            "l7_plain_name_lower"
+        );
         assert!(cmd("export GIT_SSHX=/opt/c").is_none(), "l7_other_name");
     }
 

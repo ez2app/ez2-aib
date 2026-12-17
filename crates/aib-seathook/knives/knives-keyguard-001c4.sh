@@ -52,8 +52,8 @@ ku '                if o.starts_with("rsync://") || o.contains("::") {' \
         '                if o.starts_with("rsync://") { // knife' \
   andys_key_to_a_test_machine_is_refused
 # K12 GIT_SSH_COMMAND by a path is not seen
-ku 'k.eq_ignore_ascii_case("GIT_SSH_COMMAND"))' \
-        'k.eq_ignore_ascii_case("GIT_SSH_COMMANDX"))' \
+ku '|| k.eq_ignore_ascii_case("GIT_SSH_COMMAND")' \
+        '|| k.eq_ignore_ascii_case("GIT_SSH_COMMANDX")' \
   layer_a_reads_the_programs_and_leaves_the_rest
 # K17 ssh by a path whose words cannot be read is left to layer B (which never sees it)
 ku '            Err(e) if absolute => {' \
