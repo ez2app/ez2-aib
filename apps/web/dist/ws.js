@@ -17186,6 +17186,9 @@
       if (VER.base === null) { VER.base = id; return; }
       if (id === VER.base) return;
       VER.base = id; S.version = v;
+      // r44(9ad07 轉 Andy 12-17 18:0x「為什麼工作畫面還是舊的?」):換版時這一頁只是斷線重連,S.paired 還在,r40Go 只在剛配好那一下叫 ⇒ 停在舊框。
+      //   aibd 換了一顆(instance / 啟動時間 / 版本變)⇒ 照同一套規則(?home=1、子框、用戶資料夾頁留下)換到新畫面
+      if (typeof r40Go === 'function' && await r40Go({ user_page: !!S.userPage })) return;
       if (!S.newVer && (await fileSig()) !== VER.files) S.newVer = true;
       render();
     } catch (e) { /* 下一輪再看 */ } finally { VER.busy = false; }
@@ -17215,6 +17218,7 @@
         try { st = await get('/api/v1/pair/status'); } catch (e) { if (e && (e.status === 401 || e.status === 403)) { dropToken(); S.pair = { view: 'code', msg: pairEndMsg(e, '這個配對已失效,請重新輸入配對碼') }; return; } throw e; }
         if (st.state === 'awaiting_confirmation') { S.pair = { view: 'wait', short: st.short_code || '', left: st.expires_in, chan: typeof st.channel === 'string' ? st.channel : '', kk: typeof st.key_kind === 'string' ? st.key_kind : '' }; Object.assign(PAIR_HOLD, { on: true, chan: S.pair.chan, kk: S.pair.kk, until: Number(st.expires_in) > 0 ? Date.now() + Number(st.expires_in) * 1000 : 0 }); pairHoldPaint(); return; }
         if (st.state !== 'confirmed') { dropToken(); S.pair = { view: 'code', msg: '配對' + (st.state === 'expired' ? '已過期' : '已取消') + ',請重新輸入配對碼' }; return; }
+        S.userPage = !!st.user_page;
         if (st.user_page) { S.banner = '這是用戶資料夾頁的配對:只能叫安全模式的席,讀不到本文'; S.bannerKind = 'err'; }
         S.paired = true; S.pair = null; PAIR_HOLD.on = false;
         if (await r40Go(st)) return; // R40-0:配好就進 r40 外框(正式版也是;?home=1、子框、用戶資料夾頁留下)

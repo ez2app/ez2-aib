@@ -899,6 +899,12 @@ k widgets/r40-slots.js "if (HOS.p || (HOS.map && HOS.keys === k)) return" "if (H
 k r40-extra.css ".rm .rms{padding-top:9px;padding-right:9px;margin-top:-7px;margin-right:-7px}" ".rm .rms{padding-top:2px;padding-right:2px;margin-top:0;margin-right:0}"
 # RS456 另一個方向:多留了空間卻沒抵掉,整排往下 / 往左跑(r44_slot_bang_not_clipped)
 k r40-extra.css ".rm .rms{padding-top:9px;padding-right:9px;margin-top:-7px;margin-right:-7px}" ".rm .rms{padding-top:9px;padding-right:9px;margin-top:0;margin-right:0}"
+# RS411 換版後舊框只重連不跳新畫面(Andy 12-17 18:0x;r44_old_frame_goes_shell_on_swap)
+w "      if (typeof r40Go === 'function' && await r40Go({ user_page: !!S.userPage })) return;" "      if (false) return;"
+# RS412 另一個方向:換版時連 ?home=1 / 用戶資料夾頁也被拉走(r44_old_frame_stays_when_asked)
+w "r40Go({ user_page: !!S.userPage })" "r40Go({})"
+# RS413 用戶資料夾頁的配對沒記下來,換版時被拉到新畫面(r44_old_frame_stays_when_asked)
+w "        S.userPage = !!st.user_page;" "        S.userPage = false;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

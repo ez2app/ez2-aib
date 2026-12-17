@@ -13500,6 +13500,16 @@ lateChecks.push((async () => {
     lateChecks.push((async () => { const go = async (search, frame, st) => { const b = { went: [], URLSearchParams, R40_FRAME: frame, location: { search, replace: (u) => b.went.push(u) }, fetch: async () => { throw new Error('不該問 health'); } }; vm.createContext(b); vm.runInContext(g + '\nthis.f = r40Go;', b); const r = await b.f(st); return r + ':' + b.went.join(); };
       const R = [await go('', false, { state: 'confirmed' }), await go('?to=r40', false, {}), await go('?home=1', false, {}), await go('', true, {}), await go('', false, { user_page: true }), await go('?x=1&home=1', false, {})];
       ok(R.join('|') === 'true:/r40/shell.html|true:/r40/shell.html|false:|false:|false:|false:', 'reason: r40_go_rule ' + R.join('|')); })());
+    // r44(9ad07 轉 Andy 12-17 18:0x):換版時舊框只是重連、S.paired 還在 ⇒ verCheck 看到 aibd 換了一顆就照 r40Go 同一套規則換到新畫面(實跑 verCheck)
+    lateChecks.push((async () => {
+      const vc = ws.slice(ws.indexOf('  async function verCheck() {'), ws.indexOf('  // R40-0(9ad07 12-15'));
+      const run = async (o) => { const b = { went: [], URLSearchParams, R40_FRAME: !!o.frame, Date, location: { search: o.search || '', replace: (u) => b.went.push(u) }, S: { userPage: !!o.up }, VER: { busy: false, at: 0, files: 'f', base: o.base === undefined ? 'i1|t1|v1' : o.base }, drew: 0 };
+        b.soft = (p) => p; b.get = async () => ({ instance_id: o.id || 'i1', started_at: 't1', version: 'v1' }); b.fileSig = async () => 'f'; b.render = () => { b.drew++; };
+        vm.createContext(b); vm.runInContext(g + vc + '\nthis.f = verCheck;', b); await b.f(); return b.went.join() + ':' + b.drew + ':' + b.VER.base; };
+      const R = [await run({ base: null, id: 'i2' }), await run({ id: 'i1' }), await run({ id: 'i2' }), await run({ id: 'i2', search: '?home=1' }), await run({ id: 'i2', up: true }), await run({ id: 'i2', frame: true })];
+      ok(R[0] === ':0:i2|t1|v1' && R[1] === ':0:i1|t1|v1' && R[2] === '/r40/shell.html:0:i2|t1|v1', 'reason: r44_old_frame_goes_shell_on_swap ' + R.join(' / '));
+      ok(R[3] === ':1:i2|t1|v1' && R[4] === ':1:i2|t1|v1' && R[5] === ':1:i2|t1|v1' && /S\.userPage = !!st\.user_page;\n\s*if \(st\.user_page\) \{ S\.banner = /.test(ws), 'reason: r44_old_frame_stays_when_asked ' + R.join(' / '));
+    })());
   }
   // 整頁量測(logo-measure / meters-measure)量的是舊首頁:配好後首頁會跳 /r40/shell.html(上面 r40_go_rule),所以要開 /?home=1 留在舊頁;
   //   開 / 會量到 0 張(9ad07 12-17 integ/r41 紅;b58db 查:72749f460 起,ca8a0125bb 一樣)。這裡不開瀏覽器,只核兩支開的網址
