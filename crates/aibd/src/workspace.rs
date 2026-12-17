@@ -1518,7 +1518,54 @@ fn tree_in_db() -> Option<Value> {
 /// The tree as aibd knows it now: the node table once filled, else the tree file (`None`
 /// when neither is there or the file does not read). Blocking: call off the async threads.
 pub fn current_tree() -> Option<Value> {
-    tree_in_db().or_else(|| tree_path().and_then(|p| read_tree(&p).ok().flatten()))
+    tree_in_db()
+        .or_else(|| tree_path().and_then(|p| read_tree_kept(&p, std::time::SystemTime::now())))
+}
+
+/// A tree file read kept for the next ones (9ad07 q_00d1ec79, CPU design 3: the slots list read
+/// and parsed it four times a request): its size and mtime then (`None`: not to be used
+/// again), the tree, and how many times the file was read.
+type KeptTree = (u64, Option<std::time::SystemTime>, Value, u64);
+
+fn kept_trees() -> &'static std::sync::Mutex<HashMap<PathBuf, KeptTree>> {
+    static K: std::sync::OnceLock<std::sync::Mutex<HashMap<PathBuf, KeptTree>>> =
+        std::sync::OnceLock::new();
+    K.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// A file read is not kept while the file is younger than this (9ad07 condition a: a write in
+/// the same tick as the read would be missed).
+const TREE_FRESH: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// [`read_tree`] of `path`, read again only when the file's size or mtime moved; a read of a
+/// file changed under [`TREE_FRESH`] ago at `now` is not kept. `None` as [`current_tree`] says.
+fn read_tree_kept(path: &Path, now: std::time::SystemTime) -> Option<Value> {
+    let Some((len, mtime)) = std::fs::metadata(path)
+        .ok()
+        .and_then(|m| Some((m.len(), m.modified().ok()?)))
+    else {
+        return read_tree(path).ok().flatten();
+    };
+    let mut g = kept_trees().lock().unwrap_or_else(|e| e.into_inner());
+    let reads = match g.get(path) {
+        Some((l, m, v, _)) if *l == len && *m == Some(mtime) => return Some(v.clone()),
+        Some((_, _, _, r)) => *r,
+        None => 0,
+    };
+    let v = read_tree(path).ok().flatten();
+    match &v {
+        Some(t) => {
+            let keep = now.duration_since(mtime).is_ok_and(|age| age >= TREE_FRESH);
+            g.insert(
+                path.to_path_buf(),
+                (len, keep.then_some(mtime), t.clone(), reads + 1),
+            );
+        }
+        None => {
+            g.remove(path);
+        }
+    }
+    v
 }
 
 /// At start, with `AIBD_TREE_IN_DB=1` only (off by default: aib-plan still writes the file
@@ -1620,6 +1667,63 @@ pub fn host_mode_here() -> &'static str {
 mod tests {
     #![allow(clippy::unwrap_used)] // test code: a panic is the failure report
     use super::*;
+
+    fn tree_reads(p: &Path) -> u64 {
+        kept_trees().lock().unwrap().get(p).map_or(0, |k| k.3)
+    }
+
+    fn mtime_of(p: &Path) -> std::time::SystemTime {
+        std::fs::metadata(p).unwrap().modified().unwrap()
+    }
+
+    fn write_at(p: &Path, id: &str, at: std::time::SystemTime) {
+        std::fs::write(p, json!({"nodes": [{"id": id}]}).to_string()).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    /// 9ad07 q_00d1ec79, CPU design 3: the tree file is read again only when its size or mtime
+    /// moved; what it gives is what reading every time gives; a read of a file changed under
+    /// 2 s ago is not kept; a removed file is no tree.
+    #[test]
+    fn the_tree_file_is_read_again_only_when_it_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("tree.json");
+        let t0 = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        write_at(&p, "N-a", t0);
+        let later = |p: &Path| mtime_of(p) + TREE_FRESH;
+        assert_eq!(
+            read_tree_kept(&p, later(&p)),
+            read_tree(&p).unwrap(),
+            "reason: tree_differs"
+        );
+        read_tree_kept(&p, later(&p));
+        read_tree_kept(&p, later(&p));
+        assert_eq!(tree_reads(&p), 1, "reason: unchanged_tree_reread");
+        // written again, the same size: its mtime tells
+        write_at(&p, "N-b", t0 + std::time::Duration::from_secs(7));
+        assert_eq!(
+            read_tree_kept(&p, later(&p)).unwrap()["nodes"][0]["id"],
+            "N-b",
+            "reason: changed_tree_missed"
+        );
+        assert_eq!(tree_reads(&p), 2, "reason: unchanged_tree_reread");
+        // a file changed under 2 s ago: read each time until it is older
+        write_at(&p, "N-c", t0 + std::time::Duration::from_secs(9));
+        let young = mtime_of(&p) + std::time::Duration::from_secs(1);
+        read_tree_kept(&p, young);
+        read_tree_kept(&p, young);
+        assert_eq!(tree_reads(&p), 4, "reason: young_tree_kept");
+        std::fs::remove_file(&p).unwrap();
+        assert!(
+            read_tree_kept(&p, later(d.path())).is_none(),
+            "reason: removed_tree_kept"
+        );
+    }
 
     /// 9ad07 DESIGN-r40-pick-recent: each persona says when it was last opened, its own; one
     /// never opened says null (the key is there).

@@ -162,6 +162,11 @@ pub fn cards_of(rows: &[MessageRow], live: &[String], plan: &Plan, now: i64) -> 
     out
 }
 
+/// [`cards`]' last read of the open letters, kept while the library has not changed (CPU
+/// design 2).
+pub static IMPORTED_OPEN: crate::contacts::KeptRead<Vec<String>, (Vec<MessageRow>, u64)> =
+    crate::contacts::KeptRead::new();
+
 /// The cabin's live 1.x seats and the cards of their open letters (none unless `legacy_cabin` is
 /// set in `<data>/bridge.json`).
 pub fn cards(db: &aib_store::MessageDb, now: i64) -> Vec<Card> {
@@ -177,14 +182,19 @@ pub fn cards(db: &aib_store::MessageDb, now: i64) -> Vec<Card> {
         return Vec::new();
     };
     let live = crate::legacy_send::cabin_seats(&home.join("instances"), cabin);
-    let (rows, all) = db
-        .imported_open(
-            crate::import::OWNER,
-            &STATUSES,
-            &live,
-            aib_store::IMPORTED_MAX,
-        )
+    let ask = live.clone();
+    let read = IMPORTED_OPEN
+        .get(db, live.clone(), || {
+            db.imported_open(
+                crate::import::OWNER,
+                &STATUSES,
+                &ask,
+                aib_store::IMPORTED_MAX,
+            )
+            .ok()
+        })
         .unwrap_or_default();
+    let (rows, all) = (&read.0, read.1);
     if all > rows.len() as u64 {
         // the oldest are kept; the newest wait for the next read
         tracing::warn!(
@@ -197,7 +207,7 @@ pub fn cards(db: &aib_store::MessageDb, now: i64) -> Vec<Card> {
         return Vec::new();
     }
     let plan = plan_of(crate::workspace::current_tree().as_ref());
-    cards_of(&rows, &live, &plan, now)
+    cards_of(rows, &live, &plan, now)
 }
 
 #[cfg(test)]
