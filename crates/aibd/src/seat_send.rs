@@ -2093,7 +2093,11 @@ mod tests {
             super::settled_item(row.item, &super::Settled::Failed("seat_takes_no_input"), 9)
                 .unwrap();
         assert_eq!(never["status"], "queued");
-        assert!(never.get("hold_why").is_none());
+        // the item's defaults carry hold_why: null; a code is never written
+        assert!(never
+            .get("hold_why")
+            .and_then(serde_json::Value::as_str)
+            .is_none());
         assert_eq!(never["failed"], true);
     }
 
