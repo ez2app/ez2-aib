@@ -150,8 +150,12 @@
   // K2:personas + seats?all=1 + sessions → r40b 的 people(u n c at d s b r h)。on = 這一席現在有 running / pending 的 session(r40b 的「使用中」,同 ws.js present())
   // 還在的席(18992 12-16:看 ended_at,不看 state;秒退的那段是 stop_unconfirmed + ended_at)
   const liveOf = (L) => new Set((Array.isArray(L) ? L : []).filter((x) => x && x.ended_at == null && ['running', 'pending', 'stop_unconfirmed'].includes(x.state)).map((x) => x.seat_id));
-  // aeb5c N4:這一席最新那一段(sessions 新到舊,第一筆)= 結束了 'ed' / 還在 '' / 沒有它的段 undefined
-  const stopOf = (L, sid) => { const x = sid && (Array.isArray(L) ? L : []).find((y) => y && y.seat_id === sid); return x ? (x.ended_at == null ? '' : 'ed') : undefined; };
+  // aeb5c N4:一段停得怎樣。ended_at 沒有 = 還在 '';有 ⇒ 看同一筆的 holds_slot(9ad07 12-17:finish() 停不停得乾淨都寫 ended_at,
+  //   分得出來的是 holds_slot = !releases_slot):false = 已停止 'ed';true = 還有程序佔著位子 'dirty'(還沒停乾淨);
+  //   讀不到 holds_slot(舊後端)⇒ state 是 stop_unconfirmed 算 'dirty',其他算 'ed'。18992 的 ended_at 規則只判「還在不在跑」,不拿來寫字
+  const stopKind = (x) => (!x || typeof x !== 'object' ? undefined : x.ended_at == null ? '' : typeof x.holds_slot === 'boolean' ? (x.holds_slot ? 'dirty' : 'ed') : x.state === 'stop_unconfirmed' ? 'dirty' : 'ed');
+  // 這一席最新那一段(sessions 新到舊,第一筆)停得怎樣;沒有它的段 undefined
+  const stopOf = (L, sid) => stopKind(sid && (Array.isArray(L) ? L : []).find((y) => y && y.seat_id === sid));
   function people(pb, sb, ssb, bd, TE) {
     const seats = (sb && sb.seats) || [];
     const live = liveOf(ssb && ssb.sessions);
@@ -551,15 +555,17 @@
       const live = liveOf(L); let ch = false;
       for (const p of api.D.people || []) for (const x of p.s || []) { const on = !x.old && live.has(FULL[x.id]); if (x.on !== on) { x.on = on; ch = true; } }
       // aeb5c N4:左欄開著的那幾位,最新那一段結束了(ended_at)寫「已停止」、又在跑了拿掉;sessions 裡沒有它的不動(剛開、還沒讀到)
-      for (const o of S.open) { const k = stopOf(L, FULL[o.code]); if (k !== undefined && o.stop !== k && (k === 'ed' || o.stop === 'ed')) { o.stop = k || undefined; ch = true; } }
-      if (ch) draw();
+      // 'ing'(剛按關閉、AIB 還沒回)遇到還在的段不動;結束了寫 'ed' / 'dirty';又在跑了拿掉
+      for (const o of S.open) { const k = stopOf(L, FULL[o.code]); if (k !== undefined && (o.stop || '') !== k && (k || o.stop !== 'ing')) { o.stop = k || undefined; ch = true; } }
+      if (ch) { draw(); if (typeof sdTick === 'function') sdTick(); }
     };
     // aeb5c N4(9ad07 12-17:新停一席左欄 18 秒沒變、要重整才看到):r40-seat.js 按了「關閉」就叫這支,左欄那一位馬上寫「停止中…」(shell sst S16n)
-    //   how = 'ing'(送出中)/ 'ed'(AIB 回那一段結束了)/ ''(沒關成,照原樣)
+    //   how = 'ing'(送出中)/ AIB 回的那一段(照 stopKind:'ed' 已停止 / 'dirty' 還沒停乾淨;還在跑 = 'ing' 不動)/ ''(沒關成,照原樣)
     window.R40_STOP = (sid, how) => {
+      if (how && typeof how === 'object') { const k = stopKind(how); how = k === '' || k === undefined ? 'ing' : k; }
       const c = code(sid); let ch = false;
       for (const o of S.open) if (o.code === c && o.stop !== (how || undefined)) { o.stop = how || undefined; ch = true; }
-      if (ch) { if (typeof sdTick === 'function') sdTick(); draw(); }
+      if (ch) { draw(); if (typeof sdTick === 'function') sdTick(); }
     };
     window.R40_LIVE = (sid, uid, brand, model) => {
       const c = code(sid); if (!c) return; FULL[c] = sid;

@@ -62,8 +62,8 @@
     try {
       if (kind === 'open') await window.r40owner.act('seat_restart', { seat_id: s.seat, idem_key: id() }, '開啟 ' + n);
       else rec = await window.r40owner.act('session_stop', { session_id: s.session }, '關閉 ' + n);
-      // AIB 回的是停好的那一段:結束了(ended_at)左欄寫「已停止」,停著的 AI 那張卡讀一次(只在按了之後讀,R2 / R13)
-      if (kind === 'close' && rec && rec.ended_at) { mark('ed'); try { if (window.r40stop) window.r40stop.load(); } catch (e) { /* 下次讀到 */ } }
+      // AIB 回的是停好的那一段:結束了(ended_at)左欄照 holds_slot 寫「已停止」或「還沒停乾淨」(r40-data stopKind),停著的 AI 那張卡讀一次(只在按了之後讀,R2 / R13)
+      if (kind === 'close' && rec && rec.ended_at) { mark(rec); try { if (window.r40stop) window.r40stop.load(); } catch (e) { /* 下次讀到 */ } }
       note = { code: c, text: kind === 'open' ? '已送出開啟,等它跑起來…' : '已送出關閉,等它停下…', bad: false, until: Date.now() + 20000 };
     } catch (e) {
       const why = window.r40owner.said(e) || (e && e.body && e.body.message) || (e && e.code) || '沒有回應';
