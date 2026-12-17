@@ -1052,6 +1052,10 @@ k r40/shell.js "s?(qd(s)?'排隊中':s.on?" "s?(false?'排隊中':s.on?"
 k r40/shell.js "qd(x)?'排隊中':x.on?'使用中'" "false?'排隊中':x.on?'使用中'"
 # CK551 「· 排隊 n」不在翻譯表(en / ja / ko 留中文;r42_rooms_queued_lang)
 k r40/r40-i18n.js "['· 排隊 {n}', [" "['· 排隊候 {n}', ["
+# CK536 小尺寸自訂格右邊留白又被蓋回 8px,格名壓到 ⠿(r43_slot_grip_small_clickable)
+k r40/r40-extra.css ".rm.z-s .rmcu{padding-right:26px}" ".rm.z-s .rmcu{}"
+# CK537 ⠿ 沒疊在格名上面，點到的是格名
+k r40/r40-extra.css ".rm .rmcu .rmh{position:absolute;z-index:1;" ".rm .rmcu .rmh{position:absolute;"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

@@ -17060,4 +17060,8 @@ lateChecks.push((async () => {
   const left = ['aaaaa', 'bbbbb', 'ccccc'].map((c) => sst({ st: 'ok', code: c }));
   ok(t0 > 0 && s0 > 0 && cells.idle === '閒置中' && html.includes('<h4>閒置中<i class="rmq"> · 排隊 2</i><b>3</b></h4>') && !/排隊/.test(cells.code)
     && JSON.stringify(left) === JSON.stringify([['code', '寫程式'], ['idle', '閒置中'], ['load', '排隊中']]), 'reason: r42_left_col_no_queue_word ' + JSON.stringify([cells, left])); }
+// 小尺寸時自訂格右上 ⠿(點一下編輯)要點得到:右邊留白不被 .rm.z-s .rmc 蓋回、按鈕疊在格名上面(Andy 12-17 截圖「點不到」)
+{ const cx = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
+  const zs = /\.rm\.z-s \.rmcu\{padding-right:(\d+)px\}/.exec(cx), h = /\.rm \.rmcu \.rmh\{([^}]*)\}/.exec(cx);
+  ok(cc.includes('.rm.z-s .rmc{padding:') && zs && +zs[1] >= 6 + 16 && h && /position:absolute/.test(h[1]) && /z-index:[1-9]/.test(h[1]), 'reason: r43_slot_grip_small_clickable ' + JSON.stringify([zs && zs[1], h && h[1]])); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

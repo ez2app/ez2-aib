@@ -120,10 +120,11 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .rm .rmc[draggable=true]{cursor:grab}
 .rm .rmc:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .rm .rmcu{border:1.5px dashed var(--cl);background:var(--cc);padding-right:30px;min-width:96px}
+.rm.z-s .rmcu{padding-right:26px} /* Andy 12-17:小尺寸時 chat.css 的 .rm.z-s .rmc 把右邊留白蓋回 8px,格名和數字壓到 ⠿ 上、點不到 */
 .rm .rmcu h4{color:var(--ct)}
 .rm .rmcu h4:before{display:none}
 .rm .rmcu .rmi:empty{min-height:var(--d);min-width:36px}
-.rm .rmcu .rmh{position:absolute;top:5px;right:6px;width:16px;height:18px;font-size:12px;letter-spacing:-1px;line-height:18px;color:var(--ct);opacity:.75;cursor:grab}
+.rm .rmcu .rmh{position:absolute;z-index:1;top:5px;right:6px;width:16px;height:18px;font-size:12px;letter-spacing:-1px;line-height:18px;color:var(--ct);opacity:.75;cursor:grab}
 .rm .rmcu .rmh:hover{opacity:1}
 .rm .rmic{width:16px;height:16px;flex:none}
 .rm .rmic[data-bad]{display:inline-grid;place-items:center;border:1px dashed var(--ct);border-radius:4px;font-size:11px;line-height:1;color:var(--ct)}
