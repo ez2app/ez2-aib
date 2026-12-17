@@ -320,3 +320,17 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .box.sp .spmore{display:contents}.box.sp .spmore>summary{list-style:none;cursor:pointer}.box.sp .spmore>summary::-webkit-details-marker{display:none}.box.sp .spmore>summary::after{content:' ▸'}.box.sp .spmore[open]>summary::after{content:' ▾'}.box.sp .spmore>.spa{flex-basis:100%;margin-top:0}
 /* 「AI 在做什麼」閒置格標題後的「· 排隊 n」(aeb5c REVIEW-r42n3 M:另放一格，不併進格名)*/
 .rm .rmc h4 .rmq{font-style:normal;font-weight:400;opacity:.8}
+/* r44 左欄收合(r40-stop.js / r40-split S36b,b58db 12-17,Andy「停著的 AI 與共同對話要能收合」):▾ 收合、✕ 先不提醒、收起只剩一行 */
+.r40shw,.r40stopw2{position:relative}
+.r40shw>.wr,.r40stopw2>.wr{padding-right:54px}
+.r40shw>.r40fold,.r40stopw2>.r40fold{position:absolute;top:50%;right:8px;transform:translateY(-50%)}
+.r40stopw2>.r40fold{right:30px}
+.r40stopw2>.r40quiet{position:absolute;top:50%;right:6px;transform:translateY(-50%)}
+.r40fold,.r40quiet{width:22px;height:22px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;opacity:.7;cursor:pointer;line-height:22px;text-align:center}
+.r40fold:hover,.r40quiet:hover,.r40fold:focus-visible,.r40quiet:focus-visible{opacity:1;background:rgba(255,255,255,.08)}
+.r40slim{display:flex;align-items:center;gap:4px;min-height:28px}
+.r40slim>.wr{flex:1;display:flex;align-items:center;gap:6px;min-height:28px;padding:2px 8px}
+.r40slim>.wr b{font-size:12.5px}
+.r40slim>.wr small{opacity:.75}
+.r40stopb{display:flex;gap:6px;flex:none}
+.r40foldold{display:block;padding:2px 10px}

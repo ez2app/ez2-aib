@@ -13939,7 +13939,7 @@ lateChecks.push((async () => {
       const w1 = T.verdict([row], id, t0, now, 's_w').say, w2 = T.verdict([Object.assign({}, row, { why: null })], id, t0, now, 's_w').say;
       ok(w1 === '開不起來:它上一段的對話還被占著,接不回去' && w2 === '開不起來:一啟動就結束了(結束碼 1)', 'reason: r40_stop_why_string ' + w1 + ' / ' + w2); }
     const sh = r('shell.js'), rd = r('r40-data.js'), sp = r('r40-stop.js');
-    ok(sh.includes("<small>${ok} 位 AI</small></span></button>${undB()}${window.r40stop?window.r40stop.row():''}") && rd.includes("st.src = 'r40-stop.js';") && rd.includes("window.R40_LIVE = (sid, uid, brand, model) => {") && rd.includes("st: 'ok' });\n      draw();")
+    ok(sh.includes("<small>${ok} 位 AI</small></span></button><button type=\"button\" class=\"r40fold\" data-r40shfold aria-expanded=\"true\" title=\"收合共同對話\">▾</button></div>`}${undB()}${window.r40stop?window.r40stop.row():''}") && rd.includes("st.src = 'r40-stop.js';") && rd.includes("window.R40_LIVE = (sid, uid, brand, model) => {") && rd.includes("st: 'ok' });\n      draw();")
       && sp.includes("await window.r40owner.act('seat_restart', { seat_id: id,") && !/say: '已再啟動/.test(sp) && sp.includes('for (const ms of [2000, 3000, 5000]) {') && /\n\.r40stop\{/.test(r('r40-extra.css')), 'reason: r40_stop_hooks');
     // Andy 12-17「停著的 x 位，要非常明顯」:整條深紅底白字、數字白底紅字放大、滑過不退成面板色(.wr:hover 會蓋掉)
     { const xc = r('r40-extra.css'), m = /\n\.r40stop\{([^}]*)\}/.exec(xc), b = m ? m[1] : '';
@@ -13947,7 +13947,7 @@ lateChecks.push((async () => {
     // S37:席全停時對話頁是「還沒有開 AI」、沒有左欄:那頁也有「N 位 AI 停著」卡;名單變了才重畫,有左欄畫左欄、空頁重畫整頁
     ok(sh.includes("勾選要一起做事的 AI。開好之後,對話會出現在這裡。</p>${window.r40stop?window.r40stop.big():''}<button class=\"big\" data-tab=\"ai\">") && sp.includes('window.r40stop = { row, big, seats, go, show,')
       && /function big\(\) \{\n {4}if \(!L\.length\) return '';\n {4}return `<button type="button" class="r40stopbig" data-r40stop /.test(sp)
-      && sp.includes("if (k !== drawn) {\n      drawn = k;") && sp.includes("else if (document.querySelector('#app .empty') && typeof draw === 'function') draw();") && /\n\.r40stopbig\{/.test(r('r40-extra.css')), 'reason: r40_stop_empty');
+      && sp.includes("if (k !== drawn || force === true) {\n      drawn = k;") && sp.includes("else if (document.querySelector('#app .empty') && typeof draw === 'function') draw();") && /\n\.r40stopbig\{/.test(r('r40-extra.css')), 'reason: r40_stop_empty');
     // aibd 先擋下的(restart_refused,原因在 message):寫「開不起來:」+ 白話,表外照寫字詞
     const rw = ['start_failed', 'version_unread', 'folder_refused', 'zz_new', ''].map(T.refusedWhy).join('|');
     ok(rw === 'AI 程式沒能啟動|AI 程式沒有回答自己是哪一版;重開 AIB 一次,還不行請聯絡我們|原本的資料夾不在了,或裡面有自己的 Claude 專案設定|AIB 擋下了(zz_new)|AIB 擋下了,沒說原因'
@@ -17167,4 +17167,49 @@ lateChecks.push((async () => {
 { const cx = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), cc = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8');
   const zs = /\.rm\.z-s \.rmcu\{padding-right:(\d+)px\}/.exec(cx), h = /\.rm \.rmcu \.rmh\{([^}]*)\}/.exec(cx);
   ok(cc.includes('.rm.z-s .rmc{padding:') && zs && +zs[1] >= 6 + 16 && h && /position:absolute/.test(h[1]) && /z-index:[1-9]/.test(h[1]), 'reason: r43_slot_grip_small_clickable ' + JSON.stringify([zs && zs[1], h && h[1]])); }
+// r44 左欄收合 / 先不提醒 / 封存停著的席(b58db 12-17,Andy 18:1x「左上的停著的 AI 與共同對話要能收合、或不顯示…或者能對停著的 AI 關閉」;9ad07 派)
+lateChecks.push((async () => {
+  const sp = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-stop.js'), 'utf8'), shj = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+  const T = require(path.join(__dirname, '../dist/r40/r40-stop.js'));
+  // 規則(兩個方向):收合 ⇒ 一行;按過 ✕、停著的都在那時名單裡 ⇒ 一行;有新的一席停下來 ⇒ 整張;沒有停著 ⇒ 不畫
+  const A2 = [{ code: 'aaaaa' }, { code: 'bbbbb' }], A3 = A2.concat([{ code: 'ccccc' }]), N = T.leftNorm;
+  const g = [T.stopLook(A2, N({})), T.stopLook(A2, N({ stopped: 'fold' })), T.stopLook(A2, N({ quiet: ['aaaaa', 'bbbbb'] })), T.stopLook(A3, N({ quiet: ['aaaaa', 'bbbbb'] })), T.stopLook([], N({})), T.stopLook(A3, N({ stopped: 'fold', quiet: [] }))];
+  const nn = N({ shared: 'x', stopped: 'fold', quiet: ['aaaaa', 'BAD', 7, 'seat_aaaaa'] });
+  { const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+    const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
+    const L4 = [tr('en', '停著的 AI'), tr('ja', '封存'), tr('ko', '確定封存?'), tr('en', '沒有封存:seat_busy'), tr('ja', '先不提醒:有新的一席停下來才再展開')];
+    ok(L4.join('|') === 'Stopped AIs|アーカイブ|보관할까요?|Not archived: seat_busy|今は通知しない:別の席が止まったときだけ再び開きます', 'reason: r44_leftcol_lang ' + JSON.stringify(L4)); }
+  ok(g.join() === 'full,slim,slim,full,none,slim' && JSON.stringify(nn) === JSON.stringify({ shared: 'open', stopped: 'fold', quiet: ['aaaaa'] }), 'reason: r44_leftcol_rules ' + JSON.stringify([g, nn]));
+  // 頁面:讀 aibd prefs leftcol;✕ ⇒ 存下現在停著的五碼;▾ ⇒ 收合;按「封存」兩次才送 seat_archive(走 r40owner)
+  const mk = (pref) => {
+    const posts = [], acts = [], H = {};
+    const SE = [{ seat_id: 'seat_aaaaa1', state: 'open', persona: { uid: 'u1' } }, { seat_id: 'seat_bbbbb1', state: 'open', persona: { uid: 'u1' } }];
+    const sb = { sessionStorage: { getItem: () => 't' }, setTimeout, Promise, Date, JSON, Object, String, Array, Set, Number, encodeURIComponent,
+      document: { addEventListener(t, f) { H[t] = f; }, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null },
+      fetch: async (p, o) => { if (o && o.method === 'POST') { const b = JSON.parse(o.body); posts.push(b); return { ok: true, status: 200, json: async () => ({ revision: 4 }) }; }
+        if (p.includes('/prefs/leftcol')) return pref ? { ok: true, status: 200, json: async () => ({ name: 'leftcol', revision: 3, value: pref }) } : { ok: false, status: 404, json: async () => ({ code: 'pref_not_found' }) };
+        return { ok: true, json: async () => (p.includes('/seats') ? { seats: SE } : p.includes('/sessions') ? { sessions: [] } : { personas: [{ uid: 'u1', display_name: '甲' }] }) }; } };
+    sb.window = sb; sb.r40owner = { act: async (t, b, w, m) => { acts.push([t, b.seat_id, w, m]); return { ok: true }; }, said: () => '' };
+    vm.createContext(sb); vm.runInContext(sp, sb); return { sb, posts, acts, H, R: sb.r40stop };
+  };
+  const tick = () => new Promise((r) => setImmediate(r));
+  const a = mk({ shared: 'open', stopped: 'open', quiet: [] }); for (let i = 0; i < 6; i++) await tick();
+  const full = a.R.row();
+  const click = (x, sel, val) => x.H.click({ target: { closest: (q) => (q === sel ? { dataset: val || {} } : null) }, preventDefault() {}, stopImmediatePropagation() {} });
+  click(a, '[data-r40stopquiet]'); await tick(); const q1 = a.posts[0], slimQ = a.R.row();
+  click(a, '[data-r40stopfold]'); await tick(); const opened = a.R.row(), q2 = a.posts[1];
+  click(a, '[data-r40shfold]'); await tick(); const sh1 = a.R.shFold(), q3 = a.posts[2];
+  ok(full.includes('data-r40stopquiet') && full.includes('data-r40stopfold') && full.includes('停著的 AI') && q1 && q1.type === 'prefs_set' && q1.name === 'leftcol' && q1.expected_revision === 3 && JSON.stringify(q1.value.quiet) === '["aaaaa","bbbbb"]'
+    && slimQ.includes('class="r40slim r40stops"') && !slimQ.includes('data-r40stopquiet') && opened.includes('data-r40stopquiet') && JSON.stringify(q2.value) === JSON.stringify({ shared: 'open', stopped: 'open', quiet: [] }) && sh1 === true && q3.value.shared === 'fold',
+    'reason: r44_leftcol_page ' + JSON.stringify([full.slice(0, 120), q1, slimQ.slice(0, 80), q2, q3]));
+  // 舊 aibd(沒有 leftcol,404):收得起來、不存，寫一句還不能記住
+  const o = mk(null); for (let i = 0; i < 6; i++) await tick(); click(o, '[data-r40stopfold]'); await tick();
+  ok(o.posts.length === 0 && o.R.row().includes('r40slim') && o.R.row().includes('這版 AIB 還不能記住收合，重整後會展開'), 'reason: r44_leftcol_old_aibd ' + JSON.stringify([o.posts, o.R.row()]));
+  // 封存:第一下只問、第二下才送 seat_archive(走 r40owner,本人驗證照 aibd)
+  click(a, '[data-r40arch]', { r40arch: 'seat_aaaaa1' }); await tick(); const n1 = a.acts.length;
+  click(a, '[data-r40arch]', { r40arch: 'seat_aaaaa1' }); for (let i = 0; i < 6; i++) await tick();
+  ok(n1 === 0 && a.acts.length === 1 && a.acts[0][0] === 'seat_archive' && a.acts[0][1] === 'seat_aaaaa1' && /^封存 甲\(aaaaa\)$/.test(a.acts[0][2]) && sp.includes('data-r40arch="${esc(s.id)}"'), 'reason: r44_stopped_archive_two_clicks ' + JSON.stringify(a.acts));
+  // 共同對話那列:收合時只剩一行、仍能點進去(data-room)
+  ok(shj.includes('${window.r40stop&&window.r40stop.shFold&&window.r40stop.shFold()?`<div class="r40slim"><button class="wr air shr') && shj.includes('data-r40shfold aria-expanded="true" title="收合共同對話">▾</button></div>`}') && (shj.match(/data-room="" title="大家一起的對話"/g) || []).length === 2, 'reason: r44_leftcol_shared_hooked');
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

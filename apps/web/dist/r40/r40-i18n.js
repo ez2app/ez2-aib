@@ -412,6 +412,20 @@
     '這台還沒登入': ['Not signed in on this computer', 'このパソコンではまだログインしていません', '이 컴퓨터에서 아직 로그인하지 않음'],
     // 右上鎖定鈕:有在動時寫的那句(b58db 12-17 r43 N1,aeb5c VERIFY-r42-86911aa61f:en 還是中文)
     '使用中,不倒數': ['In use, no countdown', '使用中、カウントなし', '사용 중, 카운트다운 없음'],
+    // r44 左欄收合、先不提醒、封存停著的席(b58db 12-17,Andy 18:1x;r40-stop.js、r40-split S36b)
+    '停著': ['Stopped', '停止中', '멈춤'],
+    '停著的 AI': ['Stopped AIs', '停止中の AI', '멈춘 AI'],
+    '收合共同對話': ['Collapse group chat', 'グループ会話をたたむ', '그룹 대화 접기'],
+    '展開共同對話': ['Expand group chat', 'グループ会話を開く', '그룹 대화 펼치기'],
+    '收合停著的 AI': ['Collapse stopped AIs', '停止中の AI をたたむ', '멈춘 AI 접기'],
+    '展開停著的 AI': ['Expand stopped AIs', '停止中の AI を開く', '멈춘 AI 펼치기'],
+    '先不提醒:有新的一席停下來才再展開': ['Not now: opens again only when another seat stops', '今は通知しない:別の席が止まったときだけ再び開きます', '지금은 알리지 않음: 다른 자리가 멈출 때만 다시 펼칩니다'],
+    '這版 AIB 還不能記住收合，重整後會展開': ['This AIB version cannot remember this; it opens again after a reload', 'この AIB ではまだ覚えられません。再読み込みすると開きます', '이 AIB 버전은 아직 기억하지 못합니다. 새로고침하면 다시 펼쳐집니다'],
+    '封存': ['Archive', 'アーカイブ', '보관'],
+    '確定封存?': ['Archive it?', 'アーカイブしますか?', '보관할까요?'],
+    '封存中…': ['Archiving…', 'アーカイブ中…', '보관 중…'],
+    '已封存': ['Archived', 'アーカイブ済み', '보관됨'],
+    '收進封存:不刪資料，在 AI 頁找得回來;刪除只能在封存之後': ['Archive: nothing is deleted and it can be found on the AI page; deleting is only possible after archiving', 'アーカイブ:データは消さず、AI ページで戻せます。削除はアーカイブの後だけです', '보관: 데이터는 지우지 않고 AI 페이지에서 되찾을 수 있습니다. 삭제는 보관한 뒤에만 가능합니다'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -577,6 +591,8 @@
     ['還沒用過 · 共 {n} 席', ['Not used yet · {n} seats', 'まだ使っていない · 全 {n} 席', '아직 안 씀 · 총 {n}자리']],
     // 「AI 在做什麼」閒置格標題後另放的「· 排隊 n」(b58db 12-17 r42,aeb5c REVIEW-r42n3 M)
     ['· 排隊 {n}', ['· {n} queued', '· {n} 件待ち', '· {n}개 대기']],
+    // r44 左欄收合、先不提醒、封存停著的席(b58db 12-17,Andy 18:1x;r40-stop.js、r40-split S36b)
+    ['沒有封存:{x}', ['Not archived: {x}', 'アーカイブしていません:{x}', '보관하지 않음: {x}']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [
