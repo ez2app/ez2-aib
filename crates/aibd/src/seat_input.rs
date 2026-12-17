@@ -205,6 +205,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::qa_pairs::LIST,
     crate::qa_pairs::PIN,
     crate::qa_pairs::DELETE,
+    crate::account_relay::MOVE_CHOOSE,
     crate::brain_note::LIST,
     crate::brain_note::DELETE,
     crate::perm_tpl::LIST,
@@ -1294,6 +1295,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 ),
                 Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "not done"),
             };
+        }
+        // DESIGN-auto-relay r5 F1 (9ad07 q_e7fcfb32 ②): the person's answer to a move's 30 s
+        // countdown (go now / not this time); the built-in page in this pairing only
+        Some(crate::account_relay::MOVE_CHOOSE) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a move's countdown is answered from the built-in page in this pairing only",
+                );
+            }
+            return crate::account_relay::choose_act(&body);
         }
         // 問答 (DESIGN-qa-pair-aibd r4): the built-in page in this pairing only
         Some(crate::qa_pairs::LIST | crate::qa_pairs::PIN | crate::qa_pairs::DELETE) => {

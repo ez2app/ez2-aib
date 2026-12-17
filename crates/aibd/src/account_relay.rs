@@ -2941,15 +2941,129 @@ pub fn seats_to_move(
     out
 }
 
-/// F1's resident look ([`crate::timers::ACCOUNT_RELAY_RECOMPUTE`]): when [`book_sig`] changed,
-/// every idle running seat whose account is full goes on the waiting list and the relay pass is
-/// started; it goes on without a turn of its own having failed.
+/// How long a move is shown before it goes (Andy 12-17: automatic, no confirmation, but a
+/// 30 s countdown the person can stop).
+pub const MOVE_COUNTDOWN_S: u64 = 30;
+/// Seats started on another account in one look at most (9ad07 q_e7fcfb32 ①: a new account is
+/// not filled by every full seat at once; the book is read again before each one).
+pub const MOVES_PER_TICK: usize = 2;
+/// The act the page answers a countdown with: `{seat_id, chose: "now"|"skip"}`.
+pub const MOVE_CHOOSE: &str = "relay_choose";
+
+/// The countdowns under way and the person's 「這次不換」, kept across looks.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Moves {
+    /// Seats shown a countdown, and when it started (0: the person said go now).
+    pub pending: BTreeMap<String, u64>,
+    /// Seats the person stopped: not moved again until the book's sign changes.
+    pub held: std::collections::BTreeSet<String>,
+    pub sig: String,
+}
+
+impl Moves {
+    /// One look. `sig`: the book's sign now; `can`: the seats that may move now (re-read each
+    /// look). The seats newly shown a countdown, and the seats to move now (their countdown
+    /// over, not stopped, at most [`MOVES_PER_TICK`], oldest first).
+    pub fn step(&mut self, sig: &str, can: &[String], now: u64) -> (Vec<String>, Vec<String>) {
+        if self.sig != sig {
+            // the accounts changed again: a stop is for the change it was said on
+            self.held.clear();
+            self.sig = sig.to_owned();
+        }
+        self.pending.retain(|s, _| can.contains(s));
+        let mut shown = Vec::new();
+        for s in can {
+            if !self.held.contains(s) && !self.pending.contains_key(s) {
+                self.pending.insert(s.clone(), now);
+                shown.push(s.clone());
+            }
+        }
+        let mut due: Vec<(u64, String)> = self
+            .pending
+            .iter()
+            .filter(|(_, at)| now.saturating_sub(**at) >= MOVE_COUNTDOWN_S || **at == 0)
+            .map(|(s, at)| (*at, s.clone()))
+            .collect();
+        due.sort();
+        let go: Vec<String> = due
+            .into_iter()
+            .take(MOVES_PER_TICK)
+            .map(|(_, s)| s)
+            .collect();
+        for s in &go {
+            self.pending.remove(s);
+        }
+        (shown, go)
+    }
+
+    /// The person's answer to a countdown. `false`: no countdown for that seat.
+    pub fn choose(&mut self, seat: &str, now_go: bool) -> bool {
+        if !self.pending.contains_key(seat) {
+            return false;
+        }
+        if now_go {
+            self.pending.insert(seat.to_owned(), 0);
+        } else {
+            self.pending.remove(seat);
+            self.held.insert(seat.to_owned());
+        }
+        true
+    }
+}
+
+fn moves() -> &'static std::sync::Mutex<Moves> {
+    static M: std::sync::OnceLock<std::sync::Mutex<Moves>> = std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+/// `relay_choose {seat_id, chose}` from the built-in page (the caller checked the page).
+pub fn choose_act(body: &Value) -> Response {
+    let only = body.as_object().is_some_and(|o| {
+        o.keys()
+            .all(|k| matches!(k.as_str(), "type" | "seat_id" | "chose"))
+    });
+    let seat = body.get("seat_id").and_then(Value::as_str).filter(|_| only);
+    let chose = body.get("chose").and_then(Value::as_str);
+    let (Some(seat), Some(c @ ("now" | "skip"))) = (seat, chose) else {
+        return refuse(StatusCode::BAD_REQUEST, "invalid_request");
+    };
+    let done = moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .choose(seat, c == "now");
+    if !done {
+        return refuse(StatusCode::CONFLICT, "no_countdown");
+    }
+    Json(json!({"done": true, "seat_id": seat, "chose": c})).into_response()
+}
+
+fn append_event(st: &AppState, kind: &str, payload: Value) {
+    let Ok(event_id) = crate::sessions::new_id("ev_") else {
+        return;
+    };
+    let e = aib_store::NewEvent {
+        event_id: event_id.clone(),
+        aggregate_type: "account_relay".into(),
+        aggregate_id: event_id,
+        sequence: 1,
+        event_type: kind.into(),
+        correlation_id: None,
+        occurred_at: crate::sessions::now_rfc3339(),
+        payload,
+    };
+    let _ = st.store.append(vec![e]);
+}
+
+/// F1's resident look ([`crate::timers::ACCOUNT_RELAY_RECOMPUTE`]): every idle running seat whose
+/// account is full and that has a free account in its order is shown a 30 s countdown
+/// (`account.relay_countdown`, the page's card); when it is over and not stopped, at most
+/// [`MOVES_PER_TICK`] go on the waiting list a look, the book read again for each one, and the
+/// relay pass goes on with them (the move's own event says `auto` and `why`).
 pub fn start_recompute(st: AppState) {
     let _ = std::thread::Builder::new()
         .name("aibd-account-recompute".into())
         .spawn(move || {
             let op = crate::timers::ACCOUNT_RELAY_RECOMPUTE.begin(None);
-            let mut last = String::new();
             while op.tick() {
                 let Some(home) = crate::plugins_page::home_now() else {
                     continue;
@@ -2958,12 +3072,6 @@ pub fn start_recompute(st: AppState) {
                     continue;
                 }
                 let t = now();
-                let b = read_book(&home);
-                let sig = book_sig(&b, t);
-                if sig == last {
-                    continue;
-                }
-                last = sig;
                 let live: Vec<(String, String, bool)> = st
                     .sessions
                     .list()
@@ -2977,26 +3085,53 @@ pub fn start_recompute(st: AppState) {
                         Some((seat, fam.name.to_owned(), busy))
                     })
                     .collect();
-                let moves = seats_to_move(&b, &live, t, &|s, f| in_use(&b, s, f), &|id| {
+                let b = read_book(&home);
+                let can = seats_to_move(&b, &live, t, &|s, f| in_use(&b, s, f), &|id| {
                     usable(&home, id)
                 });
-                if moves.is_empty() {
-                    continue;
-                }
-                book_moves()
+                let (shown, go) = moves()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .extend(moves.iter().cloned());
-                let _ = with_book(&home, |b| {
-                    for s in &moves {
-                        b.waiting.entry(s.clone()).or_insert(t);
+                    .step(&book_sig(&b, t), &can, t);
+                for s in &shown {
+                    let fam = live
+                        .iter()
+                        .find(|(x, _, _)| x == s)
+                        .map(|(_, f, _)| f.as_str())
+                        .unwrap_or("");
+                    append_event(
+                        &st,
+                        "account.relay_countdown",
+                        json!({"seat": s, "from": b.label(&in_use(&b, s, fam)),
+                            "why": "account_full", "deadline": t + MOVE_COUNTDOWN_S}),
+                    );
+                }
+                let mut moved = 0usize;
+                for s in go {
+                    // read again before each one: the one before may have changed what is free
+                    let b = read_book(&home);
+                    let still = seats_to_move(&b, &live, now(), &|x, f| in_use(&b, x, f), &|id| {
+                        usable(&home, id)
+                    });
+                    if !still.contains(&s) {
+                        continue;
                     }
-                });
-                tracing::info!(
-                    n = moves.len(),
-                    "account relay: idle seats on a full account wait"
-                );
-                ensure_started(None);
+                    book_moves()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(s.clone());
+                    let _ = with_book(&home, |b| {
+                        b.waiting.entry(s.clone()).or_insert(t);
+                    });
+                    moved += 1;
+                }
+                if moved > 0 {
+                    tracing::info!(
+                        n = moved,
+                        "account relay: idle seats on a full account go on"
+                    );
+                    ensure_started(None);
+                }
             }
         });
 }
@@ -3477,7 +3612,7 @@ async fn relay_rejoin(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(seat_id);
-    book_moves()
+    let by_book = book_moves()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(seat_id);
@@ -3504,7 +3639,9 @@ async fn relay_rejoin(
         "account.relay",
         json!({"provider": judged.family(), "from_label": from_label, "to_label": to_label,
             "direction": direction, "seat": seat_id, "session_id": session, "first_line": typed,
-            "handoff": false, "how": how.word(), "said": how.said(&to_label)}),
+            "handoff": false, "how": how.word(), "said": how.said(&to_label),
+            // 9ad07 q_e7fcfb32 ②: an automatic move says so, and why
+            "auto": by_book, "why": if by_book { "account_full" } else { "turn_hit_limit" }}),
     )
     .await;
     Ok(())
@@ -9754,5 +9891,51 @@ mod tests {
         assert_ne!(book_sig(&b, 600), s1, "reason: limit_end_not_seen");
         b.accounts.push(acct("claude:c", "C"));
         assert_ne!(book_sig(&b, 100), s1, "reason: new_account_not_seen");
+    }
+
+    /// 9ad07 q_e7fcfb32 ① ②: a countdown shows first; at most two go a look, oldest first;
+    /// the person's stop holds until the accounts change again; "now" skips the wait.
+    #[test]
+    fn moves_count_down_go_a_few_at_a_time_and_a_stop_holds() {
+        let mut m = Moves::default();
+        let can: Vec<String> = ["s1", "s2", "s3"].iter().map(|x| x.to_string()).collect();
+        let (shown, go) = m.step("sig1", &can, 100);
+        assert_eq!(shown.len(), 3, "reason: no_countdown_shown");
+        assert!(go.is_empty(), "reason: moved_before_countdown");
+        assert!(m.choose("s3", false));
+        let (_, go) = m.step("sig1", &can, 100 + MOVE_COUNTDOWN_S);
+        assert_eq!(go.len(), MOVES_PER_TICK, "reason: all_moved_at_once");
+        assert!(!go.contains(&"s3".to_owned()), "reason: stop_not_held");
+        let (shown, go) = m.step("sig1", &can, 200);
+        assert!(shown.is_empty() && go.is_empty(), "reason: stop_retried");
+        // the accounts change again: the stop was for the last change
+        let (shown, _) = m.step("sig2", &can, 300);
+        assert!(
+            shown.contains(&"s3".to_owned()),
+            "reason: stop_kept_forever"
+        );
+        // go now
+        assert!(m.choose("s3", true));
+        let (_, go) = m.step("sig2", &can, 301);
+        assert_eq!(go, ["s3"], "reason: now_waited");
+        assert!(!m.choose("nobody", true));
+    }
+
+    /// 9ad07 q_e7fcfb32 ③: a seat that moved does not move back when its old account frees,
+    /// while its own account is not full.
+    #[test]
+    fn a_seat_that_moved_does_not_move_back_when_the_old_account_frees() {
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "A")],
+            ..Default::default()
+        };
+        b.limits.insert("claude:first".into(), Limit { until: 500 });
+        let on_a = |_: &str, _: &str| "claude:a".to_owned();
+        let live = vec![("s1".to_owned(), "claude".to_owned(), false)];
+        assert!(
+            seats_to_move(&b, &live, 600, &on_a, &|_| true).is_empty(),
+            "reason: ping_pong"
+        );
+        assert!(seats_to_move(&b, &live, 100, &on_a, &|_| true).is_empty());
     }
 }
