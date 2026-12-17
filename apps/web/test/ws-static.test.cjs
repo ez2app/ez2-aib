@@ -6588,6 +6588,15 @@ lateChecks.push((async () => {
     ok(/到「外掛」打開「多帳號接力」/.test(h) && !/data-aradd/.test(h), 'reason: ar_plugin_off ' + h);
     c.reply.acct_list.plugin_on = true; await c.arLoad(true); h = c.arHtml('claude');
     ok(!h.includes('<b>公司</b>') && h.includes('&lt;b&gt;公司&lt;/b&gt;') && !h.includes('<i>公司</i>'), 'reason: ar_label_as_html');
+    { // r42(18992 195e17085b label_kind):default ⇒ 這一框語言的「主帳號」(acctLabel);owner / 沒這欄(舊 aibd)⇒ 照 label;接力那一行看 from_label_kind / to_label_kind(9ad07 12-17)
+      const Y = { provider: 'grok', accounts: [{ id: 'grok:first', label: '主帳號', label_kind: 'default', first: true, method: 'oauth', state: 'ok' }, { id: 'g2', label: '公司', label_kind: 'owner', method: 'oauth', state: 'ok' }, { id: 'g3', label: '舊的', method: 'oauth', state: 'ok' }],
+        last_relay: { from_label: '主帳號', from_label_kind: 'default', to_label: '公司', to_label_kind: 'owner', at: Math.floor(Date.now() / 1000) - 60 } };
+      const Z = { provider: 'copilot', accounts: [{ id: 'copilot:first', label: '主帳號', first: true, method: 'oauth', state: 'ok' }, { id: 'c2', label: 'B', method: 'oauth', state: 'ok' }], last_relay: { from_label: '主帳號', to_label: 'B', at: Math.floor(Date.now() / 1000) - 60 } };
+      c.S.ar.d.providers.push(Y, Z); c.acctLabel = (x) => (x && x.label_kind === 'default' ? 'Main account' : x && x.label);
+      const hy = c.arHtml('grok'), hz = c.arHtml('copilot'); delete c.acctLabel; const hn = c.arHtml('grok');
+      const nmY = (hy.match(/class="arnm" title="[^"]*">([^<]*)</g) || []).map((m) => m.replace(/^[^]*>/, '').replace(/<$/, ''));
+      ok(JSON.stringify(nmY) === JSON.stringify(['Main account', '公司', '舊的']) && hy.includes('從「Main account」換到「公司」') && hz.includes('從「主帳號」換到「B」') && (hz.match(/class="arnm"[^>]*>主帳號</g) || []).length === 1 && hn.includes('從「主帳號」換到「公司」'),
+        'reason: r42_ws_label_kind ' + JSON.stringify(nmY) + hy.slice(0, 300)); }
     { // Andy 10:3x / ebab8 10:36:帳號接力可收合(evFoldBtn、1 組預設收 / ≥2 組預設開、每家記住、新狀況自動開一次、收合時 + 加帳號仍在)
       c.evFoldBtn = (attr, id, fold, cls) => `<button type="button" class="${cls}" ${attr}="${id}" aria-expanded="${!fold}">v</button>`;
       const X = { provider: 'codex', accounts: [{ id: 'x1', first: true, method: 'oauth', state: 'ok' }] }; c.S.ar.d.providers.push(X);
@@ -15766,6 +15775,11 @@ lateChecks.push((async () => {
   const away = t('ddddd'), wait = t('aaaaa'), gone = t('ccccc'), on = t('bbbbb');
   ok(away.includes('st-warn') && away.includes('指定的那組到上限，暫用下一組(指定的是「G」,到上限 · ') && wait.includes('st-ok') && wait.includes('已指定「K2」:下次重開這一席才換')
     && gone.includes('指定的那組已移除，照順序(原本指定「舊的」') && on.includes('這一席指定用這一組') && on.includes('st-warn'), 'reason: r40_src_pinned_away ' + away + wait + gone + on);
+  { // r42(18992 195e17085b label_kind):列名與指定的那組(seat_pinned[x].label_kind)照這一頁的語言寫「主帳號」;owner / 沒這欄(舊 aibd)照 label(9ad07 12-17)
+    const lk = (kind, pinKind) => { const d = D({ seat_ddddd0123456789a: Object.assign({ id: 'claude:first', label: '主帳號', state: 'pin_next_start' }, pinKind ? { label_kind: pinKind } : {}) }); const f = d.providers[0].accounts[0]; f.label = '主帳號'; if (kind) f.label_kind = kind; X._set(d); return [t('aaaaa'), t('ddddd')]; };
+    ctx.document.documentElement = { lang: 'en' }; const nw = lk('default', 'default'), ow = lk('owner', 'owner'), old = lk('', ''); ctx.document.documentElement = { lang: 'ja' }; const jw = lk('default', 'default'); delete ctx.document.documentElement;
+    ok(nw[0].includes('Main account') && !nw[0].includes('主帳號') && nw[1].includes('Main account') && !nw[1].includes('主帳號') && jw[0].includes('メインアカウント') && jw[1].includes('メインアカウント')
+      && ow[0].includes('主帳號') && ow[1].includes('主帳號') && old[0].includes('主帳號') && old[1].includes('主帳號') && !old[0].includes('Main account'), 'reason: r42_src_label_kind ' + JSON.stringify([nw, old])); }
   ok(JSON.stringify(X._pin.act('seat_a', 'claude:k2')) === '["seat_acct_pin",{"seat_id":"seat_a","id":"claude:k2"}]' && JSON.stringify(X._pin.act('seat_a', '')) === '["seat_acct_pin",{"seat_id":"seat_a","id":null}]'
     && X._pin.get({ seat_pinned: { s: { id: 'claude:k1', state: 'on_pin' } }, seat_orders: { s: { custom: ['claude:k2'] } } }, 's').id === 'claude:k1' && !X._pin.can({ providers: [], seat_orders: {} }) && !sc.includes("'seat_acct_order'"), 'reason: r40_src_pin_act');
   // level:aibd 說 full 就算到上限(就算 state 還是 ok)

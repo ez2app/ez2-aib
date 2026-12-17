@@ -3505,7 +3505,7 @@
       const next = L.slice(i + 1).concat(L.slice(0, Math.max(0, i))).find((a) => a !== inUse && a.state === 'ok');
       head = `接力順序 ${L.map((_, q) => ACH_NO[q] || q + 1).join('→')} · 用到上限自動換下一個 · ${got}`;
       accts = L.map((a, q) => {
-        const name = a.label || (a.first ? '原本的登入' : a.id), lu = Number(a.limited_until), r = lu > nowS ? lu : typeof arReset === 'function' ? arReset(a, nowS) : 0; // limited_until(含 regain 日期)優先;跨日寫 M/D HH:MM
+        const name = (typeof arLb === 'function' ? arLb(a) : a.label) || (a.first ? '原本的登入' : a.id), lu = Number(a.limited_until), r = lu > nowS ? lu : typeof arReset === 'function' ? arReset(a, nowS) : 0; // limited_until(含 regain 日期)優先;跨日寫 M/D HH:MM
         const tag = inUse && inUse.id === a.id ? '<span class="actag use">使用中</span>' : a.state === 'limit' ? `<span class="actag full">上限${r ? ' · ' + esc(new Date(r * 1000).toDateString() === new Date(nowS * 1000).toDateString() ? arHm(r) : acMdHm(r * 1000)) + ' 恢復' : ''}</span>` : a.state === 'relogin' ? '<span class="actag full">要重綁</span>' : next && next.id === a.id ? '<span class="actag next">下一個</span>' : '<span class="actag next">待命</span>';
         const uRows = Array.isArray(a.usage) && a.usage.length ? a.usage : (a.first ? mine : []);
         return `<div class="acpa"><div class="acpl"><span class="acpe">${esc((ACH_NO[q] || q + 1 + '.') + ' ' + name)}</span><span class="acplan unk">方案未知</span>${tag}</div>${achMini(uRows)}</div>`;
@@ -3578,6 +3578,8 @@
   // 拖曳排順序,第 1 組到上限新開的席改用下一組。加 / 刪 / 改順序都走本人驗證;API Key 只送一次(拿到 202 就從送出物件刪掉),頁面不留、只顯示末 4 碼。
   // 名稱 / 標籤是使用者打的字,一律 esc / textContent。形狀照 IFACE-acctrelay-page-fc7f9-1127(6770f 定案為準)。
   const AR_NAME = { claude: 'Claude', codex: 'Codex', gemini: 'Antigravity', agy: 'Antigravity', copilot: 'Copilot', grok: 'Grok' };
+  // r42(18992 195e17085b label_kind):帳號接力畫面上的名字,aibd 預設名(label_kind "default")照這一框的語言(acctLabel);沒這欄(舊 aibd)照 label。確認字照原名
+  const arLb = (a) => (a && a.label_kind === 'default' && typeof acctLabel === 'function' ? acctLabel(a) : a && a.label);
   const arPv = (pv) => (pv === 'gemini' ? 'agy' : pv);
   const AR_ST = { ok: '可用', limit: '已達上限', relogin: '要重綁', unknown: '量不到' };
   const AR_ERR = { in_use: '有席正在用這組帳號,先收掉那一席再刪', first: '第 1 組是這台原本的登入,不能從這裡刪', order_changed: '帳號剛有變動,順序重新讀過了,再排一次', bad_key: 'API Key 格式不對(前綴或長度)', keychain: '系統鑰匙圈寫不進去,沒有加',
@@ -3664,7 +3666,7 @@
   }
   function arFoldSet(pv, fold) { if (!S.ar) return; if (!S.ar.fold) S.ar.fold = {}; S.ar.fold[pv] = !!fold; arLsSet('aib.acr.fold.' + pv, fold ? '1' : '0'); render(); }
   function arSum(pv, L, inUse) {
-    const nm = (a) => (a ? a.label || (a.first ? '原本的登入' : a.id) : ''), i = inUse ? L.indexOf(inUse) : -1;
+    const nm = (a) => (a ? arLb(a) || (a.first ? '原本的登入' : a.id) : ''), i = inUse ? L.indexOf(inUse) : -1;
     const next = L.slice(i + 1).concat(L.slice(0, Math.max(0, i))).find((a) => a !== inUse && a.state === 'ok');
     const dot = L.some((a) => a.state === 'relogin') ? 'hr' : L.some((a) => a.state === 'limit') ? 'hq' : '';
     const w = ['帳號接力', L.length + ' 組', inUse ? '使用中:' + nm(inUse) : '沒有可用的', next ? '下一組:' + nm(next) : ''].filter(Boolean).join(' · ');
@@ -3684,7 +3686,7 @@
     const canMove = arHas('acct_order') && L.length > 1;
     const rows = L.map((a, i) => {
       const key = pv + ':' + a.id, how = a.method === 'api_key' ? 'Key' + (a.key_last4 ? '…' + String(a.key_last4).slice(-4) : '') : 'OAuth';
-      const st = arState(a, inUse, nowS), name = a.label || (a.first ? '原本的登入' : a.id);
+      const st = arState(a, inUse, nowS), name = arLb(a) || (a.first ? '原本的登入' : a.id);
       const guard = a.guard === 'differs' ? '主設定改過,下次開席前會自動重連一次帳號夾' : a.guard === 'missing' ? '守門設定缺了,下次開席前會自動補連' : '';
       const tip = (a.first ? '這台原本的登入' : '') + (arUsing(pv, a) > 0 ? (a.first ? ' · ' : '') + arUsing(pv, a) + ' 席在用' : '');
       const relog = a.method !== 'api_key' && RELOG_NAME[pv] && arHas('provider_relogin');
@@ -3745,7 +3747,7 @@
     const lrAt = P && P.last_relay ? (typeof P.last_relay.at === 'number' ? P.last_relay.at : Date.parse(P.last_relay.at) / 1000) : NaN; // f163c L1:6770f 送 unix 秒(同 earliest_reset);字串也收
     // 9ad07 12-15(afb95 N2):last_relay 帶 said(how rejoined =「沒有交接,直接接續換到 B」)就照 aibd 的話寫,不自己拼
     const lrSaid = P && P.last_relay && typeof P.last_relay.said === 'string' && P.last_relay.said ? P.last_relay.said : '';
-    const lr = Number.isFinite(lrAt) && lrAt > 0 ? `<div class="arnote">${esc(arHm(lrAt))} ${lrSaid ? esc(lrSaid) : `從「${esc(P.last_relay.from_label || '')}」換到「${esc(P.last_relay.to_label || '')}」`}${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
+    const lr = Number.isFinite(lrAt) && lrAt > 0 ? `<div class="arnote">${esc(arHm(lrAt))} ${lrSaid ? esc(lrSaid) : `從「${esc(arLb({ label: P.last_relay.from_label, label_kind: P.last_relay.from_label_kind }) || '')}」換到「${esc(arLb({ label: P.last_relay.to_label, label_kind: P.last_relay.to_label_kind }) || '')}」`}${P.last_relay.seat ? '(@' + esc(P.last_relay.seat) + ')' : ''}</div>` : '';
     const save = changed ? `<div class="arord"><button type="button" class="k g" data-arordsave="${esc(pv)}"${busy}>存順序(要本人驗證)</button><button type="button" class="k" data-arordundo="${esc(pv)}"${busy}>還原</button></div>` : '';
     const msg = A.msg[pv] ? `<div class="apin skmsg">${esc(A.msg[pv])}</div>` : '';
     const add = arHas('acct_add') && (!P || P.supported !== false) ? `<button type="button" class="k g" data-aradd="${esc(pv)}"${busy}>+ 加帳號</button>` : '';

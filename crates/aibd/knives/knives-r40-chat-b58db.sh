@@ -929,6 +929,22 @@ k ws.js "? a.expires_said : '');" "? '' : '');"
 k ws.js "a.spent_code === 'local_count' ? '本機累計，不是帳單'" "a.spent_code === 'local_count' ? a.spent_said"
 # CK462 舊頁 + 舊 aibd(沒 spent_code)不再照 spent_said 原字(r42_ws_expires_spent_code)
 k ws.js "typeof a.spent_said === 'string' ? a.spent_said : ''; // r42 spent_code" "typeof a.spent_said === 'string' ? '' : ''; // r42 spent_code"
+# CK463 舊頁帳號接力不看 label_kind,預設名「主帳號」不換語(18992 195e17085b;r42_ws_label_kind)
+k ws.js "(a && a.label_kind === 'default' && typeof acctLabel === 'function' ? acctLabel(a)" "(false && typeof acctLabel === 'function' ? acctLabel(a)"
+# CK464 舊 aibd(沒 label_kind)不再照 label 原字(列名與接力那一行掉成「原本的登入」/ 空;ah_relay 先紅;r42_ws_label_kind)
+k ws.js "typeof acctLabel === 'function' ? acctLabel(a) : a && a.label);" "typeof acctLabel === 'function' ? acctLabel(a) : '');"
+# CK465 接力那一行不看 from_label_kind(r42_ws_label_kind)
+k ws.js "label_kind: P.last_relay.from_label_kind }" "label_kind: P.last_relay.from_kind }"
+# CK466 列上的名字不走 arLb,還是寫 label 原字(r42_ws_label_kind)
+k ws.js "nowS), name = arLb(a) || (a.first" "nowS), name = a.label || (a.first"
+# CK467 算力來源不看 label_kind,預設名「主帳號」不換語(18992 195e17085b;r42_src_label_kind)
+k r40/r40-src.js "(o && o.label_kind === 'default' ? tr('主帳號')" "(false ? tr('主帳號')"
+# CK468 舊 aibd(沒 label_kind)不再照 label 原字(r42_src_label_kind)
+k r40/r40-src.js "? tr('主帳號') : o && o.label);" "? tr('主帳號') : '');"
+# CK469 指定的那組(seat_pinned)不看 label_kind(r42_src_label_kind)
+k r40/r40-src.js "pn = P ? lbOf(P) ||" "pn = P ? P.label ||"
+# CK470 四語表少了「主帳號」(en 還是中文;r42_src_label_kind)
+k r40/r40-src.js "en: { '主帳號': 'Main account', " "en: { "
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
