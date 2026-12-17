@@ -15095,6 +15095,19 @@ lateChecks.push((async () => {
   { const a = mk('work', null, 'seat_restarting'); a.P.open(); await tick(); await a.P._toggle('code');
     ok(a.P._st.msg === '沒有關掉「寫程式」:AIB 正在重新啟動這一位,等它回來再改(沒有改)', 'reason: r42_perm_restarting_said ' + a.P._st.msg); }
 })());
+// r43(9ad07 ISSUES 241):會開瀏覽器的兩支量測只在測試機 / CI 跑;守門在開瀏覽器之前
+{
+  for (const n of ['meters-measure', 'logo-measure']) {
+    const s = fs.readFileSync(path.join(__dirname, n + '.test.cjs'), 'utf8'), g = s.indexOf("if (process.env.AIB_TEST_MACHINE !== '1' && process.env.CI !== 'true') {"), sp = s.indexOf('spawn(');
+    ok(g > 0 && sp > g && /process\.exit\(2\); \}/.test(s.slice(g, g + 400)), 'reason: r43_browser_tests_only_on_test_machine ' + n);
+  }
+}
+// r43(afb95 附錄 9 N1):貼卡「約 30 秒」綁 aibd 的 TOUCH_COOL;aibd 改秒數,這裡變紅,四語的字跟著改
+{
+  const pr = fs.readFileSync(path.join(__dirname, '../../../crates/aibd/src/pairing.rs'), 'utf8'), m = pr.match(/pub const TOUCH_COOL: Duration = Duration::from_secs\((\d+)\);/), n = m ? m[1] : '';
+  const wsx = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), say = (wsx.match(/forbidCool: '[^']*'/g) || []).join(' | ');
+  ok(n && (wsx.match(/forbidCool: '/g) || []).length === 4 && say.includes('約 ' + n + ' 秒') && say.includes('about ' + n + ' seconds') && say.includes(n + ' 秒ほど') && say.includes(n + '초쯤'), 'reason: r43_cooling_words_follow_touch_cool n=' + n + ' ' + say);
+}
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
