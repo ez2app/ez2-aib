@@ -2,10 +2,10 @@
 #![allow(clippy::disallowed_methods)] // the shared harness polls on a plain sleep / timeout
 #![cfg(unix)]
 
-//! NR1 (18992 DESIGN-r46-msg-need-wake r2 §3; 9ad07 q_56fa06f3 2): a dgrs seat's letter to a
-//! seat that may not write back to it (a safe seat: safe_cannot_send_to_dgrs) is sent, and the
-//! answer says no letter can come back; to another dgrs seat it says nothing of the kind. Its
-//! own process: the dgrs input switch is process-wide.
+//! NR1 (18992 DESIGN-r46-msg-need-wake r2 §3; 9ad07 q_56fa06f3 2) with r46 reply-once
+//! (DESIGN-r46-reply-once r2): a dgrs seat's letter to a safe seat says it can be answered once;
+//! to another dgrs seat it says nothing of the kind. Its own process: the dgrs input switch is
+//! process-wide.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -28,13 +28,13 @@ async fn a_letter_to_a_seat_that_cannot_write_back_says_so() {
         assert!(r.code == 200 || r.code == 202, "{}", r.body);
         if none {
             assert_eq!(
-                r.json["reply_path"], "none",
+                r.json["reply_path"], "once",
                 "reason: reply_path_missing {}",
                 r.body
             );
             assert_eq!(
                 r.json["reply_words"],
-                aibd::seat_send::REPLY_NONE_WORDS,
+                aibd::reply_once::ONCE_WORDS,
                 "{}",
                 r.body
             );

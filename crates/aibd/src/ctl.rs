@@ -1350,6 +1350,7 @@ fn mcp_base_tools() -> Value {
                     "to": {"type": "string", "description": "the seat_id from seat_list"},
                     "text": {"type": "string", "description": "what to say (at most 32 KiB)"},
                     "kind": {"type": "string", "enum": ["order", "rule", "pipeline", "notice", "other"], "description": "what the letter is (left out: other); an order or pipeline is closed by the receiver with evidence, not a reason alone"},
+                    "reply_to": {"type": "string", "description": "the id of a full-permission seat's letter to you: your one answer to it (to its sender only, at most 4096 bytes, within 24 hours)"},
                 },
                 "required": ["to", "text"],
                 "additionalProperties": false,
@@ -2645,6 +2646,7 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                             // the client sends twice is sent once (519d0 06:15 / 5d33a)
                             Some(json!({"type": "seat_send", "to": to, "text": text,
                                 "kind": args.get("kind").cloned().unwrap_or(Value::Null),
+                                "reply_to": args.get("reply_to").cloned().unwrap_or(Value::Null),
                                 "idempotency_key": aibd::dev_flow_tool::idem_of(&id)})),
                         )
                         .map(|r| {

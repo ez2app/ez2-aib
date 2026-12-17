@@ -188,10 +188,26 @@ pub const REPLY_NONE_WORDS: &str =
 /// `{"reply_path": "none", "reply_words": …}` when the receiver cannot send to the sender, else
 /// an empty object.
 pub fn reply_path(from_mode: Option<&str>, to_mode: Option<&str>, dgrs_on: bool) -> Value {
+    // r46 reply-once: a dgrs seat's letter to a safe or work seat can be answered once
+    if crate::reply_once::allowance(from_mode, to_mode, 0).is_some() {
+        return json!({"reply_path": "once", "reply_words": crate::reply_once::ONCE_WORDS});
+    }
     match may_send(to_mode, from_mode, dgrs_on) {
         Ok(()) => json!({}),
         Err(_) => json!({"reply_path": "none", "reply_words": REPLY_NONE_WORDS}),
     }
+}
+
+/// The marker of a line aibd types on its own account (msg-need r2: not a person, not a seat).
+pub const SYSTEM_NOTICE_MARK: &str = "[aibd 系統提醒，不是真人]";
+
+/// r46 reply-once M1: the line typed into the dgrs seat for an answer: no word of the answer.
+pub fn answer_line(from_seat: &str, letter_id: &str) -> Result<Vec<u8>, TextRefused> {
+    let code = crate::seats::seat_code(from_seat);
+    one_block(
+        &crate::reply_once::notice_text(&code, letter_id),
+        SYSTEM_NOTICE_MARK,
+    )
 }
 
 /// The one stream-json line the receiver reads: aibd's own words naming the sender, then the
@@ -311,6 +327,10 @@ pub enum Caller<'a> {
 /// The line for one waiting row: a call in a thread (`post_id` + `thread` in its item) gets
 /// [`thread_line`]; otherwise the person's row [`person_line`], a seat's [`from_line`].
 fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8>, TextRefused> {
+    // r46 reply-once M1: an answer is never typed; the notice only
+    if let Some(letter) = r.item.get("reply_to").and_then(serde_json::Value::as_str) {
+        return answer_line(r.from_key.trim_start_matches("seat:"), letter);
+    }
     let thread = r
         .item
         .get("post_id")
@@ -331,6 +351,25 @@ fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8
         None if by_person(r) => user_page_line(text),
         None => from_line(text, label),
     }
+}
+
+/// r46 reply-once: whether the queued row `r` to `seat` is an answer its letter's allowance was
+/// spent on, the letter being from `seat` to the answer's sender (read again now).
+async fn answer_spent(st: &AppState, r: &aib_store::MessageRow, seat: &str) -> bool {
+    let Some(letter) = r.item.get("reply_to").and_then(Value::as_str) else {
+        return false;
+    };
+    let (db, id) = (st.messages.clone(), letter.to_owned());
+    let orig = tokio::task::spawn_blocking(move || db.get(&id))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    orig.is_some_and(|o| {
+        o.from_key == format!("seat:{seat}")
+            && o.to_key == r.from_key
+            && crate::reply_once::spent_on(&o, &r.message_id)
+    })
 }
 
 /// Pace of seat-to-seat messages (one aibd, in memory).
@@ -1324,6 +1363,13 @@ pub async fn redeliver(st: AppState, seat: String) {
             let user_page = r.item.get("user_page").and_then(Value::as_bool) == Some(true);
             let dgrs_on = crate::seat_input::dgrs_input_on();
             person_row_may_reach(user_page, to_mode.as_deref(), dgrs_on)
+        } else if answer_spent(&st, &r, &seat).await {
+            // r46 reply-once: an answer whose letter's allowance was spent on it, to that
+            // letter's sender; the receiver still has to take input
+            let dgrs_on = crate::seat_input::dgrs_input_on();
+            mode_takes_input(to_mode.as_deref(), dgrs_on)
+                .then_some(())
+                .ok_or("seat_mode_takes_no_input")
         } else {
             // a 1.x seat's letter through the bridge to a moved code: judged as its sender's
             // 1.x tier when crate::bridge_tier's four conditions hold now (DESIGN-bridge-
@@ -1845,6 +1891,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "level is normal or urgent",
         );
     };
+    let reply_to = body.get("reply_to").and_then(Value::as_str);
     let Some(kind) = letter_kind(body.get("kind")) else {
         return refuse(
             StatusCode::BAD_REQUEST,
@@ -1916,13 +1963,48 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         );
     }
     let dgrs_on = crate::seat_input::dgrs_input_on();
+    // r46 reply-once (DESIGN-r46-reply-once r2): a safe or work seat's letter to a dgrs seat is
+    // sent only as the one answer to that seat's own letter, judged on aibd's row
+    let mut answering: Option<aib_store::MessageRow> = None;
     if let Err(code) = may_send(fm.mode.as_deref(), tm.mode.as_deref(), dgrs_on) {
-        return refuse(StatusCode::FORBIDDEN, code, refusal_words(code));
+        let Some(rid) = reply_to.filter(|_| code == "safe_cannot_send_to_dgrs") else {
+            return refuse(StatusCode::FORBIDDEN, code, refusal_words(code));
+        };
+        if !mode_takes_input(tm.mode.as_deref(), dgrs_on) {
+            let c = "seat_mode_takes_no_input";
+            return refuse(StatusCode::FORBIDDEN, c, refusal_words(c));
+        }
+        let (db, id) = (st.messages.clone(), rid.to_owned());
+        let orig = tokio::task::spawn_blocking(move || db.get(&id))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten();
+        let checked = orig.as_ref().map_or(Err("reply_not_found"), |o| {
+            crate::reply_once::may_answer(o, &from, to, unix_now(), text.len())
+        });
+        if let Err(c) = checked {
+            let status = match c {
+                "reply_not_found" => StatusCode::NOT_FOUND,
+                "reply_too_long" => StatusCode::BAD_REQUEST,
+                _ => StatusCode::FORBIDDEN,
+            };
+            return refuse(status, c, crate::reply_once::refusal_words(c));
+        }
+        answering = orig;
     }
     let label = label_of(&st, Some(fm), &from);
     let line = match from_line(text, &label) {
         Ok(l) => l,
         Err(e) => return refuse(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+    };
+    // an answer to a dgrs seat: its text is checked as any letter's, and never typed (M1)
+    let line = match &answering {
+        Some(o) => match answer_line(&from, &o.message_id) {
+            Ok(l) => l,
+            Err(e) => return refuse(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+        },
+        None => line,
     };
     let sha = hex(&Sha256::digest(text.as_bytes()));
     let now = Instant::now();
@@ -2047,6 +2129,14 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         );
     };
     row.item.insert("kind".into(), json!(kind));
+    if let Some(a) =
+        crate::reply_once::allowance(fm.mode.as_deref(), tm.mode.as_deref(), row.created_unix)
+    {
+        row.item.insert("reply_allow".into(), a);
+    }
+    if let Some(o) = &answering {
+        row.item.insert("reply_to".into(), json!(o.message_id));
+    }
     if let Ok(by) = &level {
         row.item
             .insert("level".into(), json!(crate::urgent::URGENT));
@@ -2062,6 +2152,38 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         row.item.insert("supersedes".into(), json!(ids));
     }
     let message_id = row.message_id.clone();
+    // r46 reply-once: the allowance is spent on the letter's row by its revision before the
+    // answer is kept; a race is refused, and a failed delivery does not give it back (L2)
+    if let Some(o) = &answering {
+        let Some(item) = crate::reply_once::spent(&o.item, &message_id) else {
+            return refuse(
+                StatusCode::CONFLICT,
+                "reply_used",
+                crate::reply_once::refusal_words("reply_used"),
+            );
+        };
+        let (db, id, rev) = (st.messages.clone(), o.message_id.clone(), o.rev);
+        let at = crate::sessions::now_rfc3339();
+        let done = tokio::task::spawn_blocking(move || db.update(&id, rev, item, &at)).await;
+        let Ok(Ok(aib_store::Updated::Done(after))) = done else {
+            return refuse(
+                StatusCode::CONFLICT,
+                "reply_used",
+                crate::reply_once::refusal_words("reply_used"),
+            );
+        };
+        let journaled = journal(
+            &st,
+            "seat.message.reply_spent",
+            json!({"message_id": o.message_id, "answer_id": message_id, "from_seat": from,
+                   "to_seat": to}),
+        )
+        .await;
+        if journaled {
+            let (db, id, rev) = (st.messages.clone(), after.message_id.clone(), after.rev);
+            let _ = tokio::task::spawn_blocking(move || db.mark_journaled(&id, rev)).await;
+        }
+    }
     let hand = InHand::take(&message_id);
     let db = st.messages.clone();
     if !matches!(
@@ -2218,11 +2340,51 @@ mod tests {
     }
 
     /// NR1: the receiver cannot write back ⇒ reply_path none; it can ⇒ nothing added
+    // r46 reply-once M1: a queued answer, written when the dgrs seat's turn ends, is the notice
+    #[test]
+    fn a_queued_answer_is_typed_as_the_notice_without_its_words() {
+        let mut r = super::queued_row(
+            "seat_bbbbbbbbbbbbbbbb",
+            "seat_aaaaaaaaaaaaaaaa",
+            Some("safe"),
+            "DISTINCT-ANSWER-7f3e",
+            "0",
+        )
+        .unwrap();
+        r.item
+            .insert("reply_to".into(), serde_json::json!("q_0000000000000001"));
+        let line = super::line_for(&r, "DISTINCT-ANSWER-7f3e", "b").unwrap();
+        let typed = String::from_utf8_lossy(&line).into_owned();
+        assert!(
+            !typed.contains("DISTINCT-ANSWER"),
+            "reason: answer_typed {typed}"
+        );
+        assert!(
+            typed.contains("q_0000000000000001"),
+            "reason: letter_missing {typed}"
+        );
+        assert!(
+            typed.contains(super::SYSTEM_NOTICE_MARK),
+            "reason: mark_missing {typed}"
+        );
+    }
+
     #[test]
     fn reply_path_is_none_only_when_the_receiver_cannot_send_back() {
         let none =
             serde_json::json!({"reply_path": "none", "reply_words": super::REPLY_NONE_WORDS});
-        assert_eq!(super::reply_path(Some("dgrs"), Some("safe"), true), none);
+        // r46 reply-once: a dgrs seat's letter to a safe or work seat is answered once
+        let once = serde_json::json!({"reply_path": "once",
+            "reply_words": crate::reply_once::ONCE_WORDS});
+        assert_eq!(super::reply_path(Some("dgrs"), Some("safe"), true), once);
+        assert_eq!(super::reply_path(Some("dgrs"), Some("work"), true), once);
+        // judged the way back: a host seat's letter to a safe seat cannot be answered, a safe
+        // seat's to a host seat can (the host seat writes to others)
+        assert_eq!(super::reply_path(Some("host"), Some("safe"), true), none);
+        assert_eq!(
+            super::reply_path(Some("safe"), Some("host"), true),
+            serde_json::json!({})
+        );
         assert_eq!(
             super::reply_path(Some("dgrs"), Some("dgrs"), true),
             serde_json::json!({})

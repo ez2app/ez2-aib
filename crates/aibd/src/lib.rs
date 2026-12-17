@@ -255,6 +255,7 @@ pub mod record_kind;
 pub mod registry;
 pub mod relogin_browser;
 pub mod reply_back;
+pub mod reply_once;
 pub mod repo_push;
 pub mod repos;
 pub mod revive;
