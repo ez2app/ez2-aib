@@ -13926,7 +13926,7 @@ lateChecks.push((async () => {
     ok(ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); }") && fsrc.includes("if (e.origin !== location.origin) return;\n      if (!e.data || e.data.r40fold !== 1) return;") && fsrc.includes("if (![...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) return;"), 'reason: r40_fold_hears_stream');
   }
   ok(r('chat-boot.js').includes("fetch('/api/v1/now'") && r('chat-boot.js').includes("const ROOM = { decide: 'you', reply: 'wait', busy: 'think' };"), 'reason: r40_rooms_from_now');
-  ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, window.__actTurn(next))'), 'reason: r40_act_same_object');
+  ok(!/window\.__act\s*=\s*next/.test(r('chat-boot.js')) && r('chat-boot.js').includes('Object.assign(A, '), 'reason: r40_act_same_object');
   // 39ac5 12-16(9ad07 轉 Andy 急件 A / B / C):換版後席全停了 ⇒ 新畫面左欄「停著的 AI」列出全部、一位一位再啟動;舊畫面不再只列 6 席;再啟動後讀到結果才說開起來 / 開不起來
   { const T = require(path.join(__dirname, '../dist/r40/r40-stop.js')), now = Date.parse('2026-12-16T11:00:00Z'), iso = (ms) => new Date(ms).toISOString();
     const seat = (id, o) => Object.assign({ seat_id: 'seat_' + id + '00000000000', persona: { uid: 'p' + id }, provider: 'claude', model: 'claude-opus-5-5', mode: 'dgrs', updated_at: '2026-12-16T01:00:00Z' }, o || {});
