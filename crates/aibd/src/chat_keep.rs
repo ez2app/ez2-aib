@@ -1301,10 +1301,12 @@ mod tests {
         // has `/` inside is judged whole, quoted or not; base64url cut into path parts is refused
         // by the mixed-part check. The three keys below (and SLASH_KEY, also used by artifact,
         // design_put and qa_pairs tests) are random 32 bytes made for these tests (b58db 12-18,
-        // from the OS random source, base64 / base64url), not taken from any file or setting
+        // from the OS random source, base64 / base64url), not taken from any file or setting.
+        // The base64url one keeps a - or _ in each part, so only the mixed-part check refuses it
+        // (with none, it is plain base64 and the whole-word check takes it: knife SX10 survived)
         "/VFkjVygPE7JZvsT2uPcx7M0mc/EzqMwVt2VoKfZkFg=",
         "'/VFkjVygPE7JZvsT2uPcx7M0mc/EzqMwVt2VoKfZkFg='",
-        "/a/b/ZEY0d72LCyvXOMP2BpAHQ/yGxKimcA3bypVrjqpkdi6g",
+        "/a/b/Gq4JtjuU4E-Q6h7eRe_O7/QQFPiovqTn_4OA8VwuKgtg",
         // every part shorter than 16: only "base64 characters only = judged whole" refuses it
         "/0ieFWY2iZxlA6/d337+JqW78OlvpP/AnVjEUu5Sr/Q=",
         "/a/sk-abcdefghijklmnopqrst",
