@@ -57,6 +57,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::messages::READ,
     crate::messages::DONE,
     STOP,
+    crate::ghost_read::LIST,
     crate::registry::ROLE_ADD,
     crate::registry::PERSONA_ADD,
     crate::registry::BRAIN_ADD,
@@ -1366,6 +1367,13 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::messages::DONE) => return crate::messages::done(st, page, body).await,
         // N-workspace: the seat window's stop button
         Some(STOP) => return session_stop(st, page, body).await,
+        // r46 ghost seats (DESIGN-ghost-seats-9ad07-1218 r1 §4, afb95 M3): read only; a page
+        // carried over an update or a user folder page gets the counts and no list
+        Some(crate::ghost_read::LIST) => {
+            let lower = page.carried || held_as_user_page(&page).await;
+            let v = crate::ghost_read::list(&st, lower, crate::ghost::Limits::default()).await;
+            return Json(v).into_response();
+        }
         // 5b560 12-09 「收藏只要升級或重開就不見」(IFACE-chat-tools-aibd-a9136-1121 rows 14–20):
         // sent history and favourites kept in a file; the built-in page in this pairing only
         Some(

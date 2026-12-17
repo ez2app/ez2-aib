@@ -36,8 +36,8 @@ gj '    (now - last >= lim.idle_min * 60).then_some(Judged {' '    (now - last >
 # GJ9 grace counts from the older start
 gj '    now - aibd_started_at.max(seat) < GRACE_SECS' '    now - aibd_started_at.min(seat) < GRACE_SECS' \
    nothing_is_judged_ten_minutes_after_a_start
-# GJ10 a lease aibd could not read is clean
-gj '            None => b.push("lease:?".to_owned()),' '            None => {}' \
+# GJ10 a program of the seat's own still running is clean
+gj '        if self.work_running != Some(false) {' '        if self.work_running == Some(true) {' \
    unread_and_dirty_never_block_and_what_aibd_cannot_read_does
 # GJ11 a turn aibd could not read is clean
 gj '        if self.turn_open != Some(false) {' '        if self.turn_open == Some(true) {' \

@@ -47,6 +47,9 @@ pub enum Kind {
     Idle,
 }
 
+/// Every kind's word, as [`Kind::word`] gives it (the page's mutes are checked against it).
+pub const KIND_WORDS: [&str; 5] = ["stuck", "stuck_says_wait", "no_reach", "no_wake", "idle"];
+
 impl Kind {
     pub fn word(self) -> &'static str {
         match self {
@@ -181,11 +184,16 @@ pub fn judge(f: &Facts, lim: &Limits, now: i64) -> Option<Judged> {
     })
 }
 
-/// What stops "rest" from being clean (afb95 decision 1): an open turn, a lease aibd can see,
-/// a ticket waiting. Unread letters and unsaved changes are listed, never blocks.
+/// What stops "rest" from being clean (afb95 decision 1): an open turn, a program of the seat's
+/// own still running (a receipt run, a watcher: what may hold a test machine's lease from this
+/// machine), a lease aibd can see, a ticket waiting. Unread letters and unsaved changes are
+/// listed, never blocks. Leases live on the test machines: aibd usually cannot read them
+/// (`None`, shown as 量不到); the program that would hold one is what blocks.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Check {
     pub turn_open: Option<bool>,
+    /// a program the seat started is still running under it
+    pub work_running: Option<bool>,
     /// hosts whose lease the seat holds, as aibd sees them; `None`: aibd could not read it
     pub leases: Option<Vec<String>>,
     pub tickets: Option<u32>,
@@ -194,16 +202,19 @@ pub struct Check {
 }
 
 impl Check {
-    /// The block codes the page puts into words: `turn_open`, `lease:<host>`, `ticket`. A fact
-    /// aibd could not read blocks too: "clean" is what aibd saw, never a guess.
+    /// The block codes the page puts into words: `turn_open`, `work_running`, `lease:<host>`,
+    /// `ticket`. A turn, a program or a ticket aibd could not read blocks too: "clean" is what
+    /// aibd saw, never a guess.
     pub fn blocks(&self) -> Vec<String> {
         let mut b = Vec::new();
         if self.turn_open != Some(false) {
             b.push("turn_open".to_owned());
         }
-        match &self.leases {
-            Some(hosts) => b.extend(hosts.iter().map(|h| format!("lease:{h}"))),
-            None => b.push("lease:?".to_owned()),
+        if self.work_running != Some(false) {
+            b.push("work_running".to_owned());
+        }
+        if let Some(hosts) = &self.leases {
+            b.extend(hosts.iter().map(|h| format!("lease:{h}")));
         }
         if self.tickets != Some(0) {
             b.push("ticket".to_owned());
@@ -216,6 +227,7 @@ impl Check {
     pub fn view(&self) -> Value {
         json!({
             "turn_open": self.turn_open,
+            "work_running": self.work_running,
             "leases": self.leases,
             "tickets": self.tickets,
             "unread": self.unread,
@@ -421,6 +433,7 @@ mod tests {
     fn unread_and_dirty_never_block_and_what_aibd_cannot_read_does() {
         let mut c = Check {
             turn_open: Some(false),
+            work_running: Some(false),
             leases: Some(vec![]),
             tickets: Some(0),
             unread: Some(3),
@@ -433,12 +446,23 @@ mod tests {
             vec!["lease:h1".to_owned()],
             "reason: lease_not_block"
         );
+        // leases live on the test machines: not read is listed, the program that holds one blocks
         c.leases = None;
+        assert!(c.clean(), "reason: unknown_lease_blocks {:?}", c.blocks());
+        assert_eq!(c.view()["leases"], Value::Null);
+        c.work_running = None;
         assert_eq!(
             c.blocks(),
-            vec!["lease:?".to_owned()],
-            "reason: unknown_lease_clean"
+            vec!["work_running".to_owned()],
+            "reason: unknown_work_clean"
         );
+        c.work_running = Some(true);
+        assert_eq!(
+            c.blocks(),
+            vec!["work_running".to_owned()],
+            "reason: work_not_block"
+        );
+        c.work_running = Some(false);
         c.leases = Some(vec![]);
         c.tickets = Some(1);
         assert_eq!(
@@ -501,6 +525,7 @@ mod tests {
         let f = quiet();
         let clean = Check {
             turn_open: Some(false),
+            work_running: Some(false),
             leases: Some(vec![]),
             tickets: Some(0),
             ..Check::default()
