@@ -821,6 +821,12 @@ k r40-perm.js "if (!sid || !box || !box.querySelector('[data-r40perm]')) return;
 k r40-perm.js "const dim = live && !!ST.turn[sid];" "const dim = false && !!ST.turn[sid];"
 # RS410 另一個方向:閒著也整列轉灰(r40_perm_switch_live)
 k r40-perm.js "const dim = live && !!ST.turn[sid];" "const dim = live;"
+# RS411 換版後舊框只重連不跳新畫面(Andy 12-17 18:0x;r44_old_frame_goes_shell_on_swap)
+w "      if (typeof r40Go === 'function' && await r40Go({ user_page: !!S.userPage })) return;" "      if (false) return;"
+# RS412 另一個方向:換版時連 ?home=1 / 用戶資料夾頁也被拉走(r44_old_frame_stays_when_asked)
+w "r40Go({ user_page: !!S.userPage })" "r40Go({})"
+# RS413 用戶資料夾頁的配對沒記下來,換版時被拉到新畫面(r44_old_frame_stays_when_asked)
+w "        S.userPage = !!st.user_page;" "        S.userPage = false;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
