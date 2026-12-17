@@ -717,6 +717,58 @@ impl LibMark {
     }
 }
 
+/// One read of the message library kept while the library has not changed ([`LibMark`]: this
+/// process's writes, the file's and its write-ahead log's size and time, so another process's
+/// write counts too) and for at most [`KEEP_FACTS`], for the same `K` it was asked with
+/// (9ad07 q_00d1ec79, CPU design 2: the slots list ran two json_extract scans of the messages
+/// a request, about once a second a tab). A read that fails is not kept.
+pub struct KeptRead<K, V> {
+    slot: Mutex<Option<(LibMark, std::time::Instant, K, std::sync::Arc<V>)>>,
+    reads: std::sync::atomic::AtomicU64,
+}
+
+impl<K: PartialEq, V> KeptRead<K, V> {
+    pub const fn new() -> Self {
+        KeptRead {
+            slot: Mutex::new(None),
+            reads: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    /// What `read` gives for `key`, read again only when the library may have changed, the
+    /// key is another, or [`KEEP_FACTS`] passed; `None` when `read` fails.
+    pub fn get(
+        &self,
+        db: &aib_store::MessageDb,
+        key: K,
+        read: impl FnOnce() -> Option<V>,
+    ) -> Option<std::sync::Arc<V>> {
+        // the mark before the read: a write after it changes the next one
+        let mark = LibMark::of(db.path());
+        let mut g = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((m, at, k, v)) = g.as_ref() {
+            if *m == mark && *k == key && at.elapsed() < KEEP_FACTS {
+                return Some(v.clone());
+            }
+        }
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let v = std::sync::Arc::new(read()?);
+        *g = Some((mark, std::time::Instant::now(), key, v.clone()));
+        Some(v)
+    }
+
+    /// How many times it read the library (tests).
+    pub fn reads(&self) -> u64 {
+        self.reads.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl<K: PartialEq, V> Default for KeptRead<K, V> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 type KeptFacts = (LibMark, std::time::Instant, std::sync::Arc<Vec<CountFact>>);
 static KEPT_FACTS: Mutex<Option<KeptFacts>> = Mutex::new(None);
 static FACT_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

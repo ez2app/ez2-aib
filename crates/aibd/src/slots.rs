@@ -874,17 +874,25 @@ pub fn unread_cards(rows: &[aib_store::MessageRow], cutoff_unix: i64) -> Vec<Car
         .collect()
 }
 
-/// Every seat's waiting messages (the page of each seat's open messages), in one query.
-fn waiting_mail(st: &AppState) -> Vec<aib_store::MessageRow> {
+/// [`waiting_mail`]'s last read, kept while the library has not changed (CPU design 2).
+pub static WAITING_MAIL: crate::contacts::KeptRead<Vec<String>, Vec<aib_store::MessageRow>> =
+    crate::contacts::KeptRead::new();
+
+/// Every seat's waiting messages (the page of each seat's open messages), in one query, read
+/// again only when the library or the seats changed ([`WAITING_MAIL`]).
+fn waiting_mail(st: &AppState) -> std::sync::Arc<Vec<aib_store::MessageRow>> {
     let Ok(metas) = st.store.seat_metas() else {
-        return Vec::new();
+        return Default::default();
     };
     let keys: Vec<String> = metas
         .iter()
         .map(|m| format!("seat:{}", m.seat_id))
         .collect();
-    st.messages
-        .open_to_each(&keys, aib_store::PAGE_MAX)
+    let ask = keys.clone();
+    WAITING_MAIL
+        .get(&st.messages, keys, || {
+            st.messages.open_to_each(&ask, aib_store::PAGE_MAX).ok()
+        })
         .unwrap_or_default()
 }
 
