@@ -927,6 +927,24 @@ k r40-extra.css ":root[data-theme=light]{--cb-chip:var(--gold-hov);" ":root[data
 k r40-model.js "if (p && p.__h === h) return;" "if (p && p.outerHTML === h) return;"
 # RS464 換品牌那一句也是(r44_note_observer_settles)
 k r40-brand.js "if (p && p.__h === h) return;" "if (p && p.outerHTML === h) return;"
+# RS465 同一句又新增一筆,不移到最新(r45_hist_same_moves_to_newest)
+w "old = i0 >= 0 ? CT.hist.splice(i0, 1)[0] : null;" "old = i0 >= 0 ? CT.hist[i0] : null;"
+# RS466 頁面自己加次數,不照 aibd 回的(r45_hist_count_only_from_aibd)
+w "count: h ? ctCount(h.count) : old ? old.count || 0 : 0," "count: h ? ctCount(h.count) : old ? (old.count || 0) + 1 : 0,"
+# RS467 第 6 次 aibd 說加了也不提示(r45_auto_fav_hint_on_sixth)
+w "if (h && h.auto_fav_added === true) ctAutoFav(t, ctCount(h.count));" "if (false) ctAutoFav(t, ctCount(h.count));"
+# RS468 按「不要」沒拿掉自動加的那顆星(r45_auto_fav_no)
+w "fv = (CT.favs || []).find((x) => x.auto && ctSame(x.text) === k);" "fv = null;"
+# RS469 新欄位不讀(r45_hist_reads_new_fields_old_ok)
+w "to: ctHistToOf(x.to), count: ctCount(x.count), auto: x.auto_fav === true }))" "to: '', count: 0, auto: false }))"
+# RS470 只送過一次也寫 ×1(r45_hist_row_count)
+w '${x.count > 1 ? `<b class="cthn"' '${x.count > 0 ? `<b class="cthn"'
+# RS471 依次數不排(r45_fav_count_sort)
+w "(CT.favByCount ? (b.count || 0) - (a.count || 0) : 0)" "(CT.favByCount ? 0 : 0)"
+# RS472 共同對話也拿單席的次數(r45_hist_res_from_seat_input)
+w "kind === 'seat' ? CT.sentHist : null); CT.sentHist = null;" "CT.sentHist); CT.sentHist = null;"
+# RS473 新字少一語(r45_sent_count_four_languages)
+k r40-i18n.js "['用過 {n} 次', ['Used {n} times'," "['用過 {n} 次X', ['Used {n} times',"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

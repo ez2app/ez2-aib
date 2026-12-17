@@ -7839,7 +7839,7 @@
     const miss = ['send_history_list', 'fav_add', 'fav_edit', 'fav_move', 'fav_cats_set', 'screen_capture'].filter((t) => !ctHas(t)); // 收藏的每一種寫法都存得進 aibd 才拿掉「還不會保存」
     const pop = CT.histOpen ? ctHistHtml() : CT.favOpen ? ctFavHtml() : '';
     const row = inRow ? '' : `<div class="rowb ctrow">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}<span class="tabw tabr"><button type="button" class="bt tab tfav${CT.favOpen ? ' on' : ''}" data-ct="fav" aria-expanded="${!!CT.favOpen}" title="向上打開收藏清單">指令 ${typeof chvSpan === 'function' ? chvSpan(!CT.favOpen) : ''}</button></span></div>`;
-    return `<div class="ctw">${pop}${row}${typeof shotPickHtml === 'function' ? shotPickHtml() : ''}${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length || CT.txt.length || (CT.fil || []).length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc">${a.thumb ? `<img class="atimg" src="${esc(a.thumb)}" alt="圖 ${k + 1}" data-attbig="${k}" title="點開放大">` : '<span class="atimg atwait" aria-label="讀圖中">…</span>'}<button type="button" class="atann" data-attedit="${k}" title="標註這張" aria-label="標註圖 ${k + 1}" ${a.thumb ? '' : 'disabled'}>✎</button><button type="button" class="atx" data-attx="${k}" aria-label="拿掉圖 ${k + 1}">×</button></span>`).join('')}${txtChips()}${(CT.fil || []).length ? filChips() : ''}<span class="cth">${CT.att.length ? '點縮圖放大 · ✎ 標註 · ' : ''}送出時一起交給這一席(${CT.txt.length || (CT.fil || []).length ? '圖、長文、檔案合計' : ''}最多 4 個)</span></div>${txtPeek()}` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
+    return `<div class="ctw">${pop}${row}${typeof shotPickHtml === 'function' ? shotPickHtml() : ''}${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length || CT.txt.length || (CT.fil || []).length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc">${a.thumb ? `<img class="atimg" src="${esc(a.thumb)}" alt="圖 ${k + 1}" data-attbig="${k}" title="點開放大">` : '<span class="atimg atwait" aria-label="讀圖中">…</span>'}<button type="button" class="atann" data-attedit="${k}" title="標註這張" aria-label="標註圖 ${k + 1}" ${a.thumb ? '' : 'disabled'}>✎</button><button type="button" class="atx" data-attx="${k}" aria-label="拿掉圖 ${k + 1}">×</button></span>`).join('')}${txtChips()}${(CT.fil || []).length ? filChips() : ''}<span class="cth">${CT.att.length ? '點縮圖放大 · ✎ 標註 · ' : ''}送出時一起交給這一席(${CT.txt.length || (CT.fil || []).length ? '圖、長文、檔案合計' : ''}最多 4 個)</span></div>${txtPeek()}` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${typeof ctAutoFavHtml === 'function' ? ctAutoFavHtml() : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
   }
   // B42(9ad07 NOTE-long-paste 12-07,Andy「多字變成文件檔?」):貼上超過 8 KB 或 200 行、或拖進 .txt / .md / .html ⇒ 不放進輸入框,
   // 改成附件塊(可展開、可拿掉);送出時經 aibd text_put 存起來(001c4 DESIGN-b42-long-paste r0:拷進那一席的 附件/,檔名由 aibd 起),
@@ -7884,16 +7884,40 @@
   async function ctHistLoad() {
     if (CT.hist) return CT.hist;
     CT.hist = [];
-    if (ctHas('send_history_list')) { try { const r = await act('send_history_list', {}); if (r && Array.isArray(r.history)) CT.hist = r.history.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.n, text: x.text, at: x.at, to: '' })).slice(0, 100); } catch (e) { /* 讀不到:本頁先記 */ } }
+    if (ctHas('send_history_list')) { try { const r = await act('send_history_list', {}); if (r && Array.isArray(r.history)) CT.hist = r.history.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.n, text: x.text, at: x.at, to: ctHistToOf(x.to), count: ctCount(x.count), auto: x.auto_fav === true })).slice(0, 100); } catch (e) { /* 讀不到:本頁先記 */ } }
     return CT.hist;
   }
   // 送出後先放進本頁清單(aibd 在 seat_input 成功時自己記;下次開頁從 aibd 讀)
-  async function ctHistAdd(text, to) {
+  // r45(Andy 12-17 21:48;DESIGN-sent-count-autofav r1 §2 / §4 / §5):同一句 = 去頭尾空白、連續空白併成一個之後完全相同(大小寫、標點不同算不同句)。
+  //   再送同一句不新增:原本那筆移到最新、字照最後一次;次數只用 aibd 回的 seat_input {history:{n, count, auto_fav_added}},頁面不自己加。舊 aibd 沒有 count ⇒ 不寫次數
+  const ctSame = (t) => String(t || '').trim().replace(/\s+/g, ' ');
+  const ctCount = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
+  const ctHistToOf = (v) => { const t = String(v || ''); return /^seat:/.test(t) || t === 'shared' ? t : /^seat_[0-9a-f]/.test(t) ? 'seat:' + t : ''; };
+  async function ctHistAdd(text, to, res) {
     const t = String(text || '').trim(); if (!t || SECRETISH.test(t)) return;
     await ctHistLoad();
-    if (CT.hist[0] && CT.hist[0].text === t) return;
-    CT.hist.unshift({ id: null, text: t, to: String(to || ''), at: new Date().toISOString() }); CT.hist.length = Math.min(CT.hist.length, 100);
+    const k = ctSame(t), i0 = CT.hist.findIndex((x) => ctSame(x.text) === k), old = i0 >= 0 ? CT.hist.splice(i0, 1)[0] : null;
+    const h = res && typeof res === 'object' ? res : null, n = h && Number.isInteger(h.n) ? h.n : old ? old.id : null;
+    CT.hist.unshift({ id: n, text: t, to: String(to || ''), at: new Date().toISOString(), count: h ? ctCount(h.count) : old ? old.count || 0 : 0, auto: !!((old && old.auto) || (h && h.auto_fav_added === true)) }); CT.hist.length = Math.min(CT.hist.length, 100);
+    if (h && h.auto_fav_added === true) ctAutoFav(t, ctCount(h.count));
     if (ctHas('send_history_list')) CT.histStale = true; // 號碼(n)要重讀才有,刪單則前重讀
+  }
+  function ctAutoFav(text, n) {
+    CT.autoFav = { text, n, at: Date.now() }; CT.favs = null; ctFavLoad(); render();
+    clearTimeout(CT.autoFavT); CT.autoFavT = setTimeout(() => { if (CT.autoFav && Date.now() - CT.autoFav.at >= 7900) { CT.autoFav = null; render(); } }, 8000);
+  }
+  function ctAutoFavHtml() {
+    const a = CT.autoFav; if (!a) return '';
+    const s = String(a.text).split('\n')[0], short = s.length > 24 ? s.slice(0, 24) + '…' : s;
+    return `<div class="ctauto" role="status" aria-live="polite"><span>★ 已自動加入最愛:「${esc(short)}」${a.n ? '用過 ' + a.n + ' 次' : ''}</span> · <button type="button" class="ctautono" data-ctautono="1">不要</button></div>`;
+  }
+  async function ctAutoFavNo() {
+    const a = CT.autoFav; CT.autoFav = null; clearTimeout(CT.autoFavT); if (!a) return render();
+    CT.favs = null; await ctFavLoad();
+    const k = ctSame(a.text), fv = (CT.favs || []).find((x) => x.auto && ctSame(x.text) === k);
+    if (fv) { CT.favs = CT.favs.filter((x) => x !== fv); if (fv.id && ctHas('fav_delete')) act('fav_delete', { fav_id: fv.id }).catch((e) => say(errText(e), 'err')); }
+    for (const x of CT.hist || []) if (ctSame(x.text) === k) x.auto = false;
+    render();
   }
   // 刪單則:aibd 用號碼 n;本頁剛加、還沒號碼的先重讀一次找同字那則
   async function ctHistDel(h) {
@@ -7914,7 +7938,7 @@
   const ctHistKeep = (x) => (CT.favs || []).some((f) => f.text === x.text); // 加了星(在收藏裡)的
   function ctHistHtml() {
     const L = CT.hist || [], n = Math.min(30, L.length);
-    const rows = L.slice(0, n).map((x, i) => { const favd = ctHistKeep(x), to = ctHistTo(x.to); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span><em${to.tip ? ` title="${esc(to.tip)}"` : ''}>${tfs(x.at, null, false)}${to.w ? ' · ' + esc(to.w) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).reverse().join('');
+    const rows = L.slice(0, n).map((x, i) => { const favd = ctHistKeep(x), to = ctHistTo(x.to); return `<button type="button" class="cthr ${i === CT.histSel ? 'on' : ''}" data-cthist="${i}"><span class="cthx">${esc(String(x.text).split('\n')[0].slice(0, 120))}</span>${x.count > 1 ? `<b class="cthn" title="送過 ${x.count} 次">×${x.count}</b>` : ''}<em${to.tip ? ` title="${esc(to.tip)}"` : ''}>${tfs(x.at, null, false)}${to.w ? ' · ' + esc(to.w) : ''}</em><span class="cthfv${favd ? ' on' : ''}" data-cthfav="${i}" role="button" tabindex="-1" title="${favd ? '已在收藏中' : '加入收藏'}">${favd ? '★' : '☆'}</span><span class="cthd" data-cthdel="${i}" role="button" tabindex="-1" title="刪這則">✕</span></button>`; }).reverse().join('');
     const drop = L.filter((x) => !ctHistKeep(x)).length;
     const conf = CT.histConf ? `<div class="cthconf" role="alertdialog" aria-label="清空送出紀錄"><span>會刪除 ${drop} 筆沒有加星的送出紀錄;加了星(最愛)的會留著。這個動作不能復原。</span><button type="button" class="k sm2" data-cthclr="no">取消</button><button type="button" class="k sm2 n" data-cthclr="yes"${drop ? '' : ' disabled'}>刪除</button></div>` : '';
     return `<div class="cthist" data-cthbox><div class="cthh"><b>送出紀錄</b> ${L.length} / 100 · ↑↓ 選、Enter 放回、Esc 關<button type="button" class="k sm2" data-cthclear="1">清空</button><button type="button" class="k sm2 cthclose" data-cthclose="1" title="關閉(Esc)" aria-label="關閉送出紀錄">✕</button></div>${conf}<div class="cthf">看起來像密碼或權杖的內容不會存</div>${rows || '<div class="empty">還沒有送出過</div>'}</div>`;
@@ -7946,7 +7970,7 @@
   async function ctFavLoad() {
     if (CT.favs) return CT.favs;
     CT.favs = [];
-    if (ctHas('fav_list')) { try { const r = await act('fav_list', { all: true }); if (r && Array.isArray(r.favorites)) CT.favs = r.favorites.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.fav_id, key: '', text: x.text, from: x.seat_id ? 'seat:' + x.seat_id : 'human:', at: x.at, tag: x.tag || '', ref: { message_id: x.message_id, seat_id: x.seat_id }, abbr: typeof x.abbr === 'string' ? x.abbr : '', pinned: x.pinned === true, pin_order: Number(x.pin_order) || 0 })); } catch (e) { /* 本頁先記 */ } }
+    if (ctHas('fav_list')) { try { const r = await act('fav_list', { all: true }); if (r && Array.isArray(r.favorites)) CT.favs = r.favorites.filter((x) => x && typeof x.text === 'string').map((x) => ({ id: x.fav_id, key: '', text: x.text, from: x.seat_id ? 'seat:' + x.seat_id : 'human:', at: x.at, tag: x.tag || '', count: ctCount(x.count), auto: x.auto === true, ref: { message_id: x.message_id, seat_id: x.seat_id }, abbr: typeof x.abbr === 'string' ? x.abbr : '', pinned: x.pinned === true, pin_order: Number(x.pin_order) || 0 })); } catch (e) { /* 本頁先記 */ } }
     if (ctHas('fav_cats_get')) { try { const r = await act('fav_cats_get', {}); const L = r && Array.isArray(r.cats) ? [...new Set(r.cats.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim()))] : []; if (L.length) CT.favCats = L; } catch (e) { /* 分類照預設 */ } } // aibd 還沒存過(空清單)⇒ 留預設兩個;刪光的人重開會看到預設兩個回來(取捨)
     render(); return CT.favs;
   }
@@ -8125,7 +8149,7 @@
       if (cat === '__none__' && f.tag) return false;
       if (cat !== 'all' && cat !== '__none__' && f.tag !== cat) return false;
       return !q || (f.text + ' ' + (f.tag || '') + ' ' + f.from).toLowerCase().includes(q);
-    });
+    }).sort((a, b) => (CT.favByCount ? (b.count || 0) - (a.count || 0) : 0)); // r45:依次數(多的在前);沒開就照原順序(sort 穩定)
   };
   function ctFavHtml() {
     if (!CT.favOpen) return '';
@@ -8142,9 +8166,9 @@
         return `<div class="fvr"><textarea class="inp fved-inp" data-fvedinp rows="3">${esc(CT.favEditTxt || '')}</textarea><select class="fvsel fved-tag" data-fvedtag>${catOpts(CT.favEditTag)}</select><div class="fvb"><button type="button" class="k sm2" data-fvedx="1">取消</button><button type="button" class="go sm2" data-fvedsave="1">儲存</button></div></div>`;
       }
       const hasJump = !!(f.ref && f.ref.message_id), w = favWait(f);
-      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${tfs(f.at)}${f.tag ? ' · ' + esc(f.tag) : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}"${w ? ' disabled' : ''}>✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 || w || favWait(L[i - 1]) ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 || w || favWait(L[i + 1]) ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}"${w ? ' disabled' : ''}>☆ 取消</button>${w ? '<span class="cth">存進 AIB 中…</span>' : ''}</div><div class="fvcmd"><label>縮寫 <input class="apq fvab" data-fvabbr="${i}" maxlength="16" placeholder="(未設)" value="${esc(f.abbr || '')}"${w ? ' disabled' : ''}></label><label class="fvpin"><input type="checkbox" class="fvpinc" data-fvpin="${i}"${f.pinned ? ' checked' : ''}${w ? ' disabled' : ''}> 掛到常用指令</label></div></div>`; // r9-2 MOCK-cmdbar ④
+      return `<div class="fvr"><div class="fvm"><b>${esc(f.from ? f.from.replace(/^seat:/, '@').replace(/^human:.*/, '你') : '')}</b>${tfs(f.at)}${f.tag ? ' · ' + esc(f.tag) : ''}${f.count > 1 ? ` · <span>用過 ${f.count} 次</span>` : ''}${f.auto ? ' · <span>自動加入</span>' : ''}</div><div class="fvt" title="${esc(f.text)}">${esc(String(f.text).slice(0, 160))}</div><div class="fvb"><button type="button" class="k sm2" data-fvput="${i}">貼回輸入框</button>${hasJump ? `<button type="button" class="k sm2" data-fvjump="${i}">跳到原對話</button>` : ''}<button type="button" class="k sm2" data-fvedit="${i}"${w ? ' disabled' : ''}>✏️ 編輯</button><button type="button" class="k sm2" data-fvmv="${i}:-1" ${i === 0 || w || favWait(L[i - 1]) ? 'disabled' : ''}>↑ 上移</button><button type="button" class="k sm2" data-fvmv="${i}:1" ${i >= L.length - 1 || w || favWait(L[i + 1]) ? 'disabled' : ''}>↓ 下移</button><button type="button" class="k sm2" data-fvdel="${i}"${w ? ' disabled' : ''}>☆ 取消</button>${w ? '<span class="cth">存進 AIB 中…</span>' : ''}</div><div class="fvcmd"><label>縮寫 <input class="apq fvab" data-fvabbr="${i}" maxlength="16" placeholder="(未設)" value="${esc(f.abbr || '')}"${w ? ' disabled' : ''}></label><label class="fvpin"><input type="checkbox" class="fvpinc" data-fvpin="${i}"${f.pinned ? ' checked' : ''}${w ? ' disabled' : ''}> 掛到常用指令</label></div></div>`; // r9-2 MOCK-cmdbar ④
     }).join('');
-    return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${all.length} 則 · Esc 關<button type="button" class="k sm2" data-ct="fav">收起</button></div>${tabs}${mgr}${conf}${addBox}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">此分類還沒有收藏;可在上方貼入指令，或點對話右上的 ☆</div>'}<div class="cthf">${['fav_add', 'fav_edit', 'fav_move', 'fav_cats_set'].every(ctHas) ? '收藏存在 AIB,換電腦、換瀏覽器、重開都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
+    return `<div class="cthist ctfavpop" data-ctfavbox><div class="cthh"><b>收藏</b> ${all.length} 則 · Esc 關${all.some((f) => f.count > 1) ? `<button type="button" class="k sm2${CT.favByCount ? ' on' : ''}" data-fvbycount="1" aria-pressed="${!!CT.favByCount}">依次數</button>` : ''}<button type="button" class="k sm2" data-ct="fav">收起</button></div>${tabs}${mgr}${conf}${addBox}<input class="apq fvq" data-fvq type="search" placeholder="搜尋收藏…" value="${esc(CT.favQ)}">${rows || '<div class="empty">此分類還沒有收藏;可在上方貼入指令，或點對話右上的 ☆</div>'}<div class="cthf">${['fav_add', 'fav_edit', 'fav_move', 'fav_cats_set'].every(ctHas) ? '收藏存在 AIB,換電腦、換瀏覽器、重開都在' : 'AIB 還沒有收藏:只在這一頁有效'}</div></div>`;
   }
   function favBox() { return ''; }
   // ---- 取色 ----
@@ -16058,6 +16082,7 @@
     try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length || sentF.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; throw e; }
     if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att = CT.att.filter((a) => !sent.includes(a)); CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1; if (CT.fil) CT.fil = CT.fil.filter((x) => !sentF.includes(x)); CT.note = ''; } // 送成功才清:只清這次送出的(送出途中再貼的留著,afb95 #964 L1)
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
+    CT.sentHist = r && r.history && typeof r.history === 'object' ? r.history : null; // r45:aibd 的次數(新欄位;舊 aibd 沒有)
     return r.__status === 202 ? '它正在忙,這句排在後面;這一回合結束就收到' : '已送出';
   }
   // 共同對話:打 @ ⇒ 對被 @ 的席各送一次(message_send 存成一筆、有 id、看得到送達)
@@ -16222,7 +16247,7 @@
       else if (kind === 'legacy') { if (await sendLegacy(code, text)) S.drafts[at] = ''; }
       else if (kind === 'node') { await sendNode(text); S.drafts.node = ''; }
       else if (await sendShared(text)) S.drafts.shared = '';
-      ctHistAdd(text, kind === 'seat' ? 'seat:' + at : kind === 'legacy' ? 'seat:' + code : kind); CT.draft = null; // 送出紀錄 100 則(送失敗不會到這行)
+      ctHistAdd(text, kind === 'seat' ? 'seat:' + at : kind === 'legacy' ? 'seat:' + code : kind, kind === 'seat' ? CT.sentHist : null); CT.sentHist = null; CT.draft = null; // 送出紀錄 100 則(送失敗不會到這行)
     } catch (e) { say(errText(e), 'err'); }
     // 0eed7 量用量 N1:送完先把「送出」放開再去重讀(重讀在負載高時要好幾秒,之前這段時間鈕一直是灰的)
     S.sending = false; S.atOpen = false; render();
@@ -16821,6 +16846,8 @@
       }
       return render();
     }
+    if (x.closest('[data-fvbycount]')) { CT.favByCount = !CT.favByCount; CT.favEditIdx = -1; return render(); } // r45 依次數
+    if (x.closest('[data-ctautono]')) { ctAutoFavNo(); return; } // r45 第 6 次那行的「不要」
     const fvcat = x.closest('[data-fvcat]'); if (fvcat) { CT.favCat = fvcat.dataset.fvcat; CT.favEditIdx = -1; CT.favNewTag = (CT.favCat !== 'all' && CT.favCat !== '__none__') ? CT.favCat : ''; return render(); }
     if (x.closest('[data-fvcmgr]')) { CT.favCatMgr = !CT.favCatMgr; CT.favCatEdit = ''; CT.favCatConf = ''; return render(); }
     if (x.closest('[data-fvcadd]')) {

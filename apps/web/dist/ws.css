@@ -1540,6 +1540,13 @@ label.rvr{cursor:pointer}
 .cthx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cthr em{font-style:normal;font-size:11px;color:var(--dim);white-space:nowrap}
 .cthd{color:var(--dim);font-size:11px;padding:0 4px;border-radius:4px}.cthd:hover{color:#eb4040}
+/* r45 送出紀錄記次數(39ac5):×n 次數;第 6 次送出後輸入框下一行提示(約 8 秒淡出,不彈窗、不搶焦點) */
+.cthn{flex:none;font-size:12px;font-weight:700;color:var(--gold);margin:0 6px 0 4px;font-variant-numeric:tabular-nums}
+.ctauto{display:inline-flex;align-items:center;gap:4px;margin-top:4px;padding:3px 12px;border:1px solid var(--gold);border-radius:999px;background:var(--gold-cap,var(--goldbg));color:var(--gold-pale,var(--text));font-size:12.5px;animation:ctautoin .25s ease-out}
+.ctauto .ctautono{border:0;background:none;padding:0;color:var(--gold);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+@keyframes ctautoin{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.ctauto{animation:none}}
+:root[data-theme=light] .cthn,:root[data-theme=light] .ctauto .ctautono{color:var(--gold-tx,#8a6300)}
 .cthfv{color:var(--dim);font-size:12px;padding:0 4px;border-radius:4px}.cthfv:hover,.cthfv.on{color:var(--gold)}
 .cthf{font-size:11px;color:var(--dim);padding:5px 12px}
 .cthist .empty{color:var(--dim);font-size:12.5px;padding:10px 12px}

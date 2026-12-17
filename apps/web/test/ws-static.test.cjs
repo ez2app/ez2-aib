@@ -1893,7 +1893,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok((ws.match(/\$\{chatTools\(\)\}<div class="send"><textarea class="inp" id="inp"/g) || []).length === 3 && (ws.match(/\$\{chatTools\(true\)\}<div class="send"><textarea class="inp" id="inp"/g) || []).length === 1, 'reason: chat_tools_row_missing');
   ok(/data-ct="shot"/.test(ws) && /data-ct="pick"/.test(ws) && /data-ct="file"/.test(ws) && /data-ct="fav"/.test(ws), 'reason: chat_tool_buttons');
   // 送出紀錄:100 則、同上一則不存、權杖樣不存、游標在第一行才吃 ↑、送成功才記
-  ok(/CT\.hist\.length = Math\.min\(CT\.hist\.length, 100\)/.test(ws) && /CT\.hist\[0\]\.text === t\) return/.test(ws) && /SECRETISH\.test\(t\)\) return/.test(ws), 'reason: history_rules');
+  ok(/CT\.hist\.length = Math\.min\(CT\.hist\.length, 100\)/.test(ws) && ws.includes("i0 = CT.hist.findIndex((x) => ctSame(x.text) === k)") && /SECRETISH\.test\(t\)\) return/.test(ws), 'reason: history_rules');
   ok(/t\.value\.lastIndexOf\('\\n', t\.selectionStart - 1\) < 0/.test(ws), 'reason: history_up_not_first_line_only');
   ok(/sendShared\(text\)\) S\.drafts\.shared = '';\n      ctHistAdd\(/.test(ws), 'reason: history_add_not_after_send');
   // 存放只走 aibd;沒有 act 就只在本頁(不寫 localStorage)
@@ -13087,8 +13087,9 @@ let lgChecks = Promise.resolve();
     X.dlg = {}; ok(H(false) && H(true), 'reason: rail_takes_dialog'); X.dlg = null;
     H(true); ok(['dialog[open]', '#gtour', '[role="alertdialog"]', '.anndlg', '.attbig', '.pgbg', '#app [data-archno]', '#app [data-mbno]', '#app [data-pvstopno]', '#app [data-lcno]'].every((q) => X.asked.split(',').includes(q)), 'reason: rail_hides_confirm ' + X.asked);
     { const gone = X.asked.split(',').map((q) => /#app \[(data-\w+)\]/.exec(q)).filter(Boolean).filter((m) => !ws.includes(m[1] + '="')); ok(!gone.length, 'reason: rail_hides_confirm gone ' + gone); }
-    // 每一個「不要 / 取消」都要擋收,或在這張名單裡寫明為什麼不用:aq 是 alertdialog,up、pv 在 dialog 裡;pp、sw 是一直掛著等人的那幾列,沒有打到一半的字
-    { const free = ['aq', 'up', 'pv', 'pp', 'sw'], miss = [...new Set([...ws.matchAll(/data-([a-z]+)no="/g)].map((m) => m[1]))].filter((k) => !free.includes(k) && !X.asked.split(',').includes(`#app [data-${k}no]`)); ok(!miss.length, 'reason: rail_hides_confirm miss ' + miss); }
+    // 每一個「不要 / 取消」都要擋收,或在這張名單裡寫明為什麼不用:aq 是 alertdialog,up、pv 在 dialog 裡;pp、sw 是一直掛著等人的那幾列,沒有打到一半的字;
+    //   ctauto 是第 6 次送出後 8 秒的提示(r45 送出紀錄記次數),不是確認窗、沒有打到一半的字,收起來也只是少看到一行
+    { const free = ['aq', 'up', 'pv', 'pp', 'sw', 'ctauto'], miss = [...new Set([...ws.matchAll(/data-([a-z]+)no="/g)].map((m) => m[1]))].filter((k) => !free.includes(k) && !X.asked.split(',').includes(`#app [data-${k}no]`)); ok(!miss.length, 'reason: rail_hides_confirm miss ' + miss); }
     for (const [k, v] of [['pair', {}], ['boot', {}], ['add', {}], ['sending', true], ['upd', { dlg: true }]]) { const o = X.S[k]; X.S[k] = v; ok(H(true), 'reason: rail_takes_dialog ' + k); X.S[k] = o; } X.S.paired = false; ok(H(true), 'reason: rail_takes_dialog unpaired'); }
   // 正在看的那一席在跑:記到最後輸出 + 90 秒(最多到現在);跑完那次重畫也記;出過聲又卡住的 90 秒後不算;共同對話與別席不算;舊 aibd 沒有用量欄就看輸出
   { const X = side(), W = () => X.C.railWork(), iso = (t) => (t ? new Date(t).toISOString() : null), row = (a, b) => { X.S.usage = { usage: [{ seat_id: 'a', session_id: 's1', turn_started_at: iso(a), turn_output_at: iso(b) }] }; };
@@ -15339,6 +15340,37 @@ lateChecks.push((async () => {
   ok(A && w({}, '0.2.0-preview.21') === '0.2.0-preview.21' && w(null, '0.2.0-preview.21') === '0.2.0-preview.21' && w({ local_label: '<b>x</b>' }, '0.2.0') === '0.2.0' && w({ local_label: 'r42-86911aa61f' }, '') === '', 'reason: r44_ver_label_absent_unchanged');
   ok(src.includes("api.VN = { cur: api.verWith(String((ve && ve.version) || '')),") && up.includes("VN.cur = window.r40data && typeof window.r40data.verWith === 'function' ? window.r40data.verWith(n.current) : n.current;"), 'reason: r44_ver_label_both_paths');
 }
+// r45 送出紀錄記次數 + 自動進最愛(Andy 12-17 21:48;DESIGN-sent-count-autofav r1 §5;39ac5 頁面):同一句只留一筆移到最新、次數只用 aibd 回的、第 6 次那行提示、不要、舊 aibd 照舊
+lateChecks.push((async () => {
+  const a0 = ws.indexOf('  // ---- 送出紀錄 100 則'), a1 = ws.indexOf('  // 刪單則:aibd 用號碼 n'), f0 = ws.indexOf('  const favList = () => {'), f1 = ws.indexOf('  function ctFavHtml() {');
+  const acts = [], mk = (favs) => { const cx = vm.createContext({ CT: { hist: null, favs: null, favQ: '', favCat: 'all' }, SECRETISH: /sk-[A-Za-z0-9]{20,}/, ctHas: () => true, render: () => {}, setTimeout: () => 1, clearTimeout: () => {}, Date, esc: (x) => String(x).replace(/</g, '&lt;'), say: () => {}, errText: () => '',
+    act: async (t, b) => { acts.push([t, b]); if (t === 'send_history_list') return { history: [] }; if (t === 'fav_list') return { favorites: favs || [] }; return {}; } });
+    cx.ctFavLoad = async () => { if (cx.CT.favs) return cx.CT.favs; cx.CT.favs = (favs || []).map((x) => ({ id: x.fav_id, text: x.text, count: x.count || 0, auto: x.auto === true, tag: x.tag || '' })); return cx.CT.favs; };
+    vm.runInContext(ws.slice(a0, a1) + ws.slice(f0, f1) + '\nthis.F = { ctHistAdd, ctHistLoad, ctAutoFavHtml, ctAutoFavNo, ctSame, favList };', cx); return cx; };
+  // A B A ⇒ 2 筆、A 在最新;次數照 aibd 回的(頁面不自己加);沒回次數(舊 aibd / 共同對話)⇒ 不寫次數
+  { const c = mk(); await c.F.ctHistAdd('繼續', 'seat:seat_9ad07', { n: 1, count: 1 }); await c.F.ctHistAdd('好', 'shared', null); await c.F.ctHistAdd('  繼續 ', 'seat:seat_9ad07', { n: 1, count: 2 });
+    const H = c.CT.hist.map((x) => x.text + ':' + x.count).join('|');
+    ok(H === '繼續:2|好:0' && c.F.ctSame(' a  b ') === 'a b' && c.F.ctSame('A') !== c.F.ctSame('a'), 'reason: r45_hist_same_moves_to_newest ' + H);
+    await c.F.ctHistAdd('好', 'shared', null); ok(c.CT.hist.map((x) => x.text + ':' + x.count).join('|') === '好:0|繼續:2', 'reason: r45_hist_count_only_from_aibd ' + JSON.stringify(c.CT.hist)); }
+  // 第 5 次不提示、第 6 次 aibd 說 auto_fav_added 才提示;「不要」= 拿掉那筆自動加的星(fav_delete),送出紀錄那句不再標自動
+  { acts.length = 0; const c = mk([{ fav_id: 'f9', text: '繼續', count: 6, auto: true, tag: '常用' }]);
+    await c.F.ctHistAdd('繼續', 'seat:x', { n: 3, count: 5 }); const h5 = c.F.ctAutoFavHtml();
+    await c.F.ctHistAdd('繼續', 'seat:x', { n: 3, count: 6, auto_fav_added: true }); const h6 = c.F.ctAutoFavHtml();
+    ok(h5 === '' && /class="ctauto" role="status" aria-live="polite"><span>★ 已自動加入最愛:「繼續」用過 6 次<\/span> · <button type="button" class="ctautono" data-ctautono="1">不要<\/button>/.test(h6) && c.CT.hist[0].auto === true, 'reason: r45_auto_fav_hint_on_sixth ' + h6);
+    await c.F.ctAutoFavNo(); ok(c.F.ctAutoFavHtml() === '' && acts.some(([t, b]) => t === 'fav_delete' && b.fav_id === 'f9') && !c.CT.favs.some((x) => x.id === 'f9') && c.CT.hist[0].auto === false, 'reason: r45_auto_fav_no ' + JSON.stringify(acts)); }
+  // 讀 aibd:新欄位照讀;舊 aibd 沒有 count / to / auto_fav ⇒ 照舊(次數 0、不標自動)
+  { const c = mk(); c.CT.hist = null; c.act = async () => ({ history: [{ n: 1, text: 'a', at: 't', count: 12, to: 'seat_9ad0767f8dc2bb6e', auto_fav: true }, { n: 2, text: 'b', at: 't' }] }); await c.F.ctHistLoad();
+    ok(JSON.stringify(c.CT.hist.map((x) => [x.count, x.to, x.auto])) === '[[12,"seat:seat_9ad0767f8dc2bb6e",true],[0,"",false]]', 'reason: r45_hist_reads_new_fields_old_ok ' + JSON.stringify(c.CT.hist)); }
+  // 送出紀錄每列:只送過一次不寫次數;收藏:用過 n 次、自動加入、依次數排
+  { const h0 = ws.indexOf('  function ctHistTo(to) {'), h1 = ws.indexOf('  function ctHistPut(i) {'), cx = vm.createContext({ CT: { hist: [{ text: 'A', count: 12, at: 1 }, { text: 'B', count: 1, at: 2 }], histSel: 0, favs: [] }, esc: (x) => String(x), tfs: () => 'T', seatById: () => null, seatName: () => '' });
+    vm.runInContext(ws.slice(h0, h1) + 'this.F = { ctHistHtml };', cx); const h = cx.F.ctHistHtml();
+    ok(h.includes('<span class="cthx">A</span><b class="cthn" title="送過 12 次">×12</b>') && /<span class="cthx">B<\/span><em/.test(h), 'reason: r45_hist_row_count'); }
+  { const c = mk(); c.CT.favs = [{ text: 'x', count: 2, tag: '' }, { text: 'y', count: 9, tag: '常用' }, { text: 'z', count: 0, tag: '' }];
+    const o1 = c.F.favList().map((f) => f.text).join(''); c.CT.favByCount = true; const o2 = c.F.favList().map((f) => f.text).join('');
+    ok(o1 === 'xyz' && o2 === 'yxz' && ws.includes("${f.count > 1 ? ` · <span>用過 ${f.count} 次</span>` : ''}${f.auto ? ' · <span>自動加入</span>' : ''}") && ws.includes('data-fvbycount="1"'), 'reason: r45_fav_count_sort ' + o1 + ' ' + o2); }
+  // 只有單席(seat_input)把 aibd 的 history 交給 ctHistAdd;共同對話不計次
+  ok(ws.includes("CT.sentHist = r && r.history && typeof r.history === 'object' ? r.history : null;") && ws.includes("kind === 'seat' ? CT.sentHist : null); CT.sentHist = null;"), 'reason: r45_hist_res_from_seat_input');
+})());
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
@@ -15798,6 +15830,9 @@ lateChecks.push((async () => {
   { const L = ['編輯格子', '新增格子', '+ 新增格子', '一鍵套用範本', '總經理、指揮軍師、開發、審查、跑腿 五格(同名的不重建;之後可改名、刪掉)', '格名(最多 8 個字)', '圖示(可不選)', '上傳 SVG…', '底色(10 種,亮色主題另有一份)', '自訂', '做事時也留在家(只在頭像亮狀態,不搬走)', '圖示動畫', '滑過才動', '有 AI 在做事時才動', '一直動', '一直動會多吃一點電。', '刪掉這格', '確定刪掉?裡面的 AI 都會沒有家', '儲存', '建立', '請給這格一個名字', '取消', '不放圖示', '拖曳可移動 · 點一下編輯', '編輯格子「開發」', '新增格子:最多 12 個格子', '開發(你的格子,左右鍵可移位)', '寫程式(自動分的格子,左右鍵可移位)', '把 ab12c 移到…', '「開發」(現在的家)', '不要家(照狀態自動排)', 'ab12c 的家(它出門做事中),點一下跳到它現在的位置', '出門中', '在等你', '描述(最多 60 個字,滑過格子會看到;關鍵詞用「、」或空格分開)', '依照格名與描述自動放 AI(比對人格名、角色、分類、狀態列;拖出去的不再自動放)', '現在有 3 位', '只有本人的頁面能改格子', '格子沒存進 AIB,等一下再試'];
     const miss = L.filter((x) => { const o = t(x); return o === x || /[\u4e00-\u9fff]/.test(o.replace(/開發|寫程式/g, '')); });
     ok(!miss.length, 'reason: r44_slot_dialog_four_languages ' + miss.join(' | ')); }
+  // r45 送出紀錄記次數:新字四語(使用者那句原字不翻)
+  { const L = ['依次數', '不要', '自動加入', '用過 12 次', '送過 3 次', '★ 已自動加入最愛:「繼續」用過 6 次', '★ 已自動加入最愛:「繼續」'], got = L.map((x) => t(x));
+    ok(got.every((o, i) => o !== L[i]) && got[5] === '★ Added to favorites automatically: "繼續" used 6 times' && mk('ja').X.t('用過 7 次') === '7 回使用' && mk('ko').X.t('不要') === '취소', 'reason: r45_sent_count_four_languages ' + JSON.stringify(got)); }
   // 換字:文字節點換成英文、原文記著;程式改成別的中文就照新的換;換回中文照原文放回
   const a = E.el('送出'); E.X._doText(a.firstChild, 0);
   const a1 = a.firstChild.nodeValue, a2 = a.textContent;
