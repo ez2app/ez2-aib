@@ -905,6 +905,12 @@ w "      if (typeof r40Go === 'function' && await r40Go({ user_page: !!S.userPag
 w "r40Go({ user_page: !!S.userPage })" "r40Go({})"
 # RS413 用戶資料夾頁的配對沒記下來,換版時被拉到新畫面(r44_old_frame_stays_when_asked)
 w "        S.userPage = !!st.user_page;" "        S.userPage = false;"
+# RS423 有 local_label 也不寫(r44_ver_label_shown)
+k r40-data.js "return L && ver ? L + ' · ' + ver : ver; }," "return ver; },"
+# RS424 另一個方向:沒有 local_label 也硬塞字(r44_ver_label_absent_unchanged)
+k r40-data.js "return L && ver ? L + ' · ' + ver : ver; }," "return (L || 'r?') + ' · ' + ver; },"
+# RS425 有新版的提示框又只寫版本(r44_ver_label_both_paths)
+k r40-upd.js "VN.cur = window.r40data && typeof window.r40data.verWith === 'function' ? window.r40data.verWith(n.current) : n.current;" "VN.cur = n.current;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
