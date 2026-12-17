@@ -14994,7 +14994,7 @@ lateChecks.push((async () => {
 //   只有第二大腦能在模式裡關(不降);aibd 回 unchanged 時照實寫「沒有變」,不說已降
 lateChecks.push((async () => {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
-  const PI = [['chat', '對話', ''], ['code', '寫程式', ''], ['own', '讀寫自己的資料夾', ''], ['cmd', '跑常用指令', ''], ['brain', '更新第二大腦', ''], ['net', '自己上網', ''], ['any', '讀寫其他資料夾', ''], ['anycmd', '跑任何指令', ''], ['push', '推送到 GitHub', '']];
+  const PI = [['chat', '對話', ''], ['code', '寫程式', ''], ['own', '讀寫自己的資料夾', ''], ['cmd', '跑常用指令', ''], ['brain', '更新第二大腦', ''], ['net', '自己上網', ''], ['any', '讀寫其他資料夾', ''], ['anycmd', '跑任何指令', ''], ['push', '推送到 GitHub', ''], ['hostadm', '主機設定', '']];
   const G = { work: { chat: true, code: true, own: true, cmd: true, brain: true }, dgrs: { chat: true, code: true, own: true, cmd: true, brain: true, any: true, anycmd: true, net: true, push: true } };
   const mk = (base, res) => {
     const own = [], box = { window: { R40_FULL: { ab12c: 'seat_ab12c0000000000' }, __r40PI: PI, __r40RISK: ['any', 'anycmd', 'push'], crypto: { randomUUID: () => 'u1' } }, crypto: { randomUUID: () => 'u1' }, Promise, Object,
@@ -15020,6 +15020,9 @@ lateChecks.push((async () => {
   ok(d1.s && on(d1.s.body) === 'chat,code,own,cmd,brain' && /從 完全權限 到 沙盒開發/.test(d1.s.what) && /降到沙盒開發,一起關掉:讀寫其他資料夾、跑任何指令、推送到 GitHub。/.test(d1.msg), 'reason: r41_perm_lower_dgrs_to_work ' + JSON.stringify(d1));
   const d2 = await go('dgrs', 'own');
   ok(d2.s && on(d2.s.body) === 'chat' && /從 完全權限 到 討論研究/.test(d2.s.what), 'reason: r41_perm_lower_dgrs_to_safe ' + JSON.stringify(d2));
+  // r42(9ad07 派第 4 件):aibd 沒有的「主機設定」畫灰、寫「—」,按了不送
+  { const a = mk('work'); a.P.open(); await new Promise((r) => setTimeout(r, 5)); const h = a.P._html({ code: 'ab12c', n: '甲' }); await a.P._toggle('hostadm');
+    ok(/data-r40pk="hostadm"(?: data-todo="perm.item")? disabled><span><b>主機設定<\/b><small><\/small><\/span><em>—<\/em>/.test(h) && !/data-r40pk="push" disabled/.test(h) && a.own.length === 0, 'reason: r42_perm_hostadm_grey ' + h); }
   const u = await go('work', 'code', { unchanged: true, mode: 'work' });
   ok(u.msg === '已關掉「寫程式」:沒有變(權限跟現在一樣)', 'reason: r41_perm_lower_unchanged_says_so ' + JSON.stringify(u));
 })());
