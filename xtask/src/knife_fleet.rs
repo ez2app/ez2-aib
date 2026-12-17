@@ -147,7 +147,7 @@ pub(crate) fn sha_hex(b: &[u8]) -> String {
 
 /// `aib-xtask knife-fleet …` usage.
 pub const USAGE: &str = "aib-xtask knife-fleet plan  --commit SHA --hosts NAME:OS[,NAME:OS…] [--secs LEDGER]... [--source PREFIX]... [--subset SCRIPT]... [--os OS,…] --out PLAN.json\n\
-aib-xtask knife-fleet run   --plan PLAN.json --host NAME [--only-script SCRIPT] --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
+aib-xtask knife-fleet run   --plan PLAN.json --host NAME [--only-script SCRIPT] [--reuse-page PREV.jsonl] --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
 aib-xtask knife-fleet merge --plan PLAN.json --out RECEIPT.md [--sums SHA256SUMS] LEDGER...\n\
 aib-xtask knife-fleet queue init|drive|merge … (⑦: one script at a time, from a shared list; see knife_fleet_queue)";
 
@@ -508,10 +508,36 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
         "KNIFE-FLEET run host={host} commit={commit} knives={} cache=off run_id={run_id}",
         knives.len()
     );
+    // step 4 (9ad07): --reuse-page PREV: the page knives (crate apps) BIT in PREV, a ledger of
+    // this commit, are seeded in; the engine reuses one only when its tree hash is the same.
+    // Crate knives are never seeded: they run again.
+    let mut seeded: BTreeSet<String> = BTreeSet::new();
+    if let Some(prev) = o.get("reuse-page").and_then(|v| v.first()) {
+        let pm: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(format!("{prev}.meta.json"))
+                .map_err(|e| format!("{prev}.meta.json: {e}"))?,
+        )
+        .map_err(|e| format!("{prev}.meta.json: {e}"))?;
+        if pm["commit"].as_str() != Some(commit.as_str()) {
+            return Err(format!(
+                "{prev}: a ledger of {}, not {commit}",
+                pm["commit"]
+            ));
+        }
+        let names: BTreeSet<String> = mine.iter().map(|(k, _)| k.clone()).collect();
+        let rows = seed_rows(&read_jsonl(std::slice::from_ref(prev))?, &names);
+        let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
+        std::fs::write(&ledger, text).map_err(|e| format!("{}: {e}", ledger.display()))?;
+        seeded = rows
+            .iter()
+            .filter_map(|r| r["knife"].as_str().map(str::to_owned))
+            .collect();
+        println!("REUSE-PAGE seeded {} page knives from {prev}", seeded.len());
+    }
     // agy's resume ledger: one row per knife; the baseline once per command; fail-first.
-    // The tree cache is off in this commit whatever the environment says (afb95: cache later).
+    // The tree cache is on only for the seeded page knives (nothing else is in the ledger).
     let cfg = aib_knife::resume::ResumeConfig {
-        tree_cache_on: false,
+        tree_cache_on: !seeded.is_empty(),
         baseline_once_on: true,
         fail_first_on: true,
         ledger_path: Some(ledger.clone()),
@@ -531,6 +557,13 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
         cfg,
     )?;
     let ledger_s = ledger.display().to_string();
+    let mut reused = 0usize;
+    if !seeded.is_empty() {
+        let rows = fold_ledger(&read_jsonl(std::slice::from_ref(&ledger_s))?, &seeded);
+        reused = rows.iter().filter(|r| r["reused"] == true).count();
+        let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
+        std::fs::write(&ledger, text).map_err(|e| format!("{ledger_s}: {e}"))?;
+    }
     let written: BTreeSet<String> = if ledger.exists() {
         read_jsonl(std::slice::from_ref(&ledger_s))?
             .iter()
@@ -560,7 +593,8 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
         .map_or(0, |d| d.as_secs());
     let meta = serde_json::json!({"host": host, "os": std::env::consts::OS, "commit": commit,
         "plan_sha256": sha_hex(&std::fs::read(plan_path).map_err(|e| format!("{plan_path}: {e}"))?),
-        "run_id": run_id, "started": started, "ended": ended, "cache": "off", "tree": "commit",
+        "run_id": run_id, "started": started, "ended": ended,
+        "cache": if seeded.is_empty() { "off" } else { "page" }, "reused": reused, "tree": "commit",
         "script": only, "script_sha256": script_sha,
         "knives": names.len(), "runner_bit": sum.bit, "runner_survived": sum.survived,
         "runner_not_fallen": sum.not_fallen, "runner_not_run": sum.not_run});
@@ -648,6 +682,7 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
         .collect();
     problems.extend(merge_check(&placed, &pairs));
     let count = |t: &str| rows.iter().filter(|(_, r)| r["status"] == t).count();
+    let cached = rows.iter().filter(|(_, r)| r["reused"] == true).count();
     let others = rows.len() - count("BIT");
     // #20: every row is counted under one of the engine's five words, or named; the words add up
     let statuses: Vec<&str> = rows
@@ -666,10 +701,11 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
         m.values().filter_map(serde_json::Value::as_u64).sum()
     });
     let mut text = format!(
-        "KNIFE-FLEET on (cache=off) plan={} commit={commit}\nCOUNT total={} RAN={} CACHED=0 BIT={} SURVIVED={} NOT-FALLEN={} TIMEOUT={} NOT-RUN={} OTHER={} left_out={left_out}\nHOSTS",
+        "KNIFE-FLEET on (cache={}) plan={} commit={commit}\nCOUNT total={} RAN={} CACHED={cached} BIT={} SURVIVED={} NOT-FALLEN={} TIMEOUT={} NOT-RUN={} OTHER={} left_out={left_out}\nHOSTS",
+        if cached == 0 { "off" } else { "page" },
         &plan_sha[..16],
         rows.len(),
-        rows.len(),
+        rows.len() - cached,
         count("BIT"),
         count("SURVIVED"),
         count("NOT-FALLEN"),
@@ -711,6 +747,41 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
     Ok(u8::from(!problems.is_empty() || others > 0))
 }
 
+/// The rows of `prev` a page-reuse run starts from: page knives (crate apps) of this run, BIT.
+pub fn seed_rows(prev: &[serde_json::Value], mine: &BTreeSet<String>) -> Vec<serde_json::Value> {
+    prev.iter()
+        .filter(|r| r["crate"] == "apps" && r["status"] == "BIT")
+        .filter(|r| r["knife"].as_str().is_some_and(|k| mine.contains(k)))
+        .cloned()
+        .collect()
+}
+
+/// The ledger after a page-reuse run: the last row of each knife; a knife whose only row is the
+/// seeded one was reused (the engine writes no row then) and says so.
+pub fn fold_ledger(
+    rows: &[serde_json::Value],
+    seeded: &BTreeSet<String>,
+) -> Vec<serde_json::Value> {
+    let mut last: BTreeMap<String, (usize, serde_json::Value)> = BTreeMap::new();
+    let mut n: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        let k = r["knife"].as_str().unwrap_or("").to_owned();
+        *n.entry(k.clone()).or_default() += 1;
+        last.insert(k, (i, r.clone()));
+    }
+    let mut out: Vec<(usize, serde_json::Value)> = last
+        .into_iter()
+        .map(|(k, (i, mut r))| {
+            if seeded.contains(&k) && n[&k] == 1 {
+                r["reused"] = serde_json::Value::Bool(true);
+            }
+            (i, r)
+        })
+        .collect();
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, r)| r).collect()
+}
+
 /// The status words the engine writes in a ledger row (runner: BIT / SURVIVED / NOT-FALLEN /
 /// TIMEOUT / NOT-RUN).
 pub const STATUSES: [&str; 5] = ["BIT", "SURVIVED", "NOT-FALLEN", "TIMEOUT", "NOT-RUN"];
@@ -729,6 +800,50 @@ pub fn unknown_statuses<'a>(statuses: &[&'a str]) -> Vec<(usize, &'a str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Step 4: only page knives that were BIT are seeded; the ledger keeps one row per knife and
+    /// marks the ones the engine reused (wrote nothing new for).
+    #[test]
+    fn page_reuse_seeds_page_bits_only_and_marks_the_reused() {
+        let j =
+            |k: &str, c: &str, s: &str| serde_json::json!({"knife": k, "crate": c, "status": s});
+        let prev = [
+            j("p1", "apps", "BIT"),
+            j("p2", "apps", "SURVIVED"),
+            j("c1", "aibd", "BIT"),
+            j("p3", "apps", "BIT"),
+        ];
+        let mine: BTreeSet<String> = ["p1", "p2", "c1"].iter().map(|s| (*s).to_owned()).collect();
+        let seeded_rows = seed_rows(&prev, &mine);
+        let seeded: BTreeSet<String> = seeded_rows
+            .iter()
+            .map(|r| r["knife"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            seeded.iter().collect::<Vec<_>>(),
+            ["p1"],
+            "reason: seeded_wrong"
+        );
+        let mut after = seeded_rows.clone();
+        after.push(j("c1", "aibd", "BIT"));
+        after.push(j("p2", "apps", "BIT"));
+        let folded = fold_ledger(&after, &seeded);
+        assert_eq!(folded.len(), 3, "reason: one_row_each");
+        let reused: Vec<&str> = folded
+            .iter()
+            .filter(|r| r["reused"] == true)
+            .map(|r| r["knife"].as_str().unwrap())
+            .collect();
+        assert_eq!(reused, ["p1"], "reason: reused_wrong");
+        let mut rerun = seeded_rows;
+        rerun.push(j("p1", "apps", "SURVIVED"));
+        let folded = fold_ledger(&rerun, &seeded);
+        assert_eq!(folded.len(), 1);
+        assert!(
+            folded[0]["reused"].is_null() && folded[0]["status"] == "SURVIVED",
+            "reason: rerun_kept_old"
+        );
+    }
 
     #[test]
     fn every_row_is_in_one_count_or_named() {
