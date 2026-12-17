@@ -57,6 +57,15 @@ pub const LEFTCOL: &str = "leftcol";
 pub const ANNBAR: &str = "annbar";
 /// `annbar`'s x / y at most.
 pub const ANNBAR_MAX: u64 = 10_000;
+/// 問答's own hiding after a while (9ad07 / 39ac5 12-18): `{sec}`, a whole number of seconds,
+/// 0 (never) or [`QA_AUTOHIDE_MIN`] to [`QA_AUTOHIDE_MAX`]; with nothing kept the page's own
+/// default (10) holds. Its own name, not a key of [`QA_BOARD`]: an older page sends `qa_board`
+/// back whole and an older aibd refuses a key it does not know, so a rollback keeps working.
+pub const QA_AUTOHIDE: &str = "qa_autohide";
+/// `qa_autohide`'s fewest seconds besides 0.
+pub const QA_AUTOHIDE_MIN: u64 = 3;
+/// `qa_autohide`'s most seconds.
+pub const QA_AUTOHIDE_MAX: u64 = 300;
 /// The host row's look (9ad07 SPEC-hostbar-look-9ad07-1217, Andy approved 12-17): `{size,
 /// zoom, gap, pos, lean, deg, sofa, thick, color, speed}`, every key there ([`hostbar_look_ok`]).
 /// Its own name, not a key of [`HOSTBAR`]: an older page sends `hostbar` back whole and an older
@@ -83,7 +92,7 @@ pub const LANG_NAME_MAX: usize = 40;
 /// `lang.add[].by` at most, in bytes.
 pub const LANG_BY_MAX: usize = 16;
 /// The names this version keeps.
-pub const NAMES: [&str; 12] = [
+pub const NAMES: [&str; 13] = [
     PINS_AI,
     PINS_PROJECT,
     CHATBAR,
@@ -96,6 +105,7 @@ pub const NAMES: [&str; 12] = [
     LEFTCOL,
     ANNBAR,
     HOSTBAR_LOOK,
+    QA_AUTOHIDE,
 ];
 /// The colours a seat may take: `0..=COLORS_LAST`.
 pub const COLORS_LAST: u64 = 11;
@@ -254,6 +264,7 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         SEAT_COLORS => seat_colors_ok(value),
         LANG => lang_ok(value),
         QA_BOARD => qa_board_ok(value),
+        QA_AUTOHIDE => qa_autohide_ok(value),
         LEFTCOL => leftcol_ok(value),
         ANNBAR => annbar_ok(value),
         PINS_AI | PINS_PROJECT => pins_ok(value),
@@ -376,6 +387,21 @@ fn leftcol_ok(v: &Value) -> Result<(), Refused> {
         if !seen.insert(code) {
             return Err(bad("a quiet entry is listed once"));
         }
+    }
+    Ok(())
+}
+
+/// `qa_autohide`: `{sec}`: 0 (never), or a whole number [`QA_AUTOHIDE_MIN`] to
+/// [`QA_AUTOHIDE_MAX`].
+fn qa_autohide_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["sec"])?;
+    let sec = o["sec"].as_u64();
+    let never = sec == Some(0);
+    let within = sec.is_some_and(|n| (QA_AUTOHIDE_MIN..=QA_AUTOHIDE_MAX).contains(&n));
+    if !(never || within) {
+        return Err(bad(format!(
+            "sec is 0 (never) or a whole number {QA_AUTOHIDE_MIN} to {QA_AUTOHIDE_MAX}"
+        )));
     }
     Ok(())
 }
@@ -836,6 +862,54 @@ mod tests {
                 "reason: place_taken {bad}"
             );
         }
+    }
+
+    /// 9ad07 / 39ac5 12-18: 問答's hiding, 0 or 3 to 300 whole seconds, both ends, nothing
+    /// else; its own name, so qa_board stays as it was.
+    #[test]
+    fn the_qa_autohide_takes_0_or_3_to_300_seconds_only() {
+        for good in [0, 3, 10, 300] {
+            assert!(
+                parse_set(&ask(QA_AUTOHIDE, 0, json!({"sec": good}))).is_ok(),
+                "reason: autohide_refused {good}"
+            );
+        }
+        for bad in [
+            json!({"sec": 1}),
+            json!({"sec": 2}),
+            json!({"sec": 301}),
+            json!({"sec": -1}),
+            json!({"sec": 1.5}),
+            json!({"sec": "10"}),
+            json!({"sec": null}),
+            json!({}),
+            json!({"sec": 10, "on": true}),
+            json!(10),
+        ] {
+            assert!(
+                parse_set(&ask(QA_AUTOHIDE, 0, bad.clone())).is_err(),
+                "reason: autohide_taken {bad}"
+            );
+        }
+        assert!(
+            parse_set(&ask(
+                QA_BOARD,
+                0,
+                json!({"pin": true, "tab": "seat", "per": 10, "sec": 10})
+            ))
+            .is_err(),
+            "reason: autohide_inside_qa_board"
+        );
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(
+            set(d.path(), QA_AUTOHIDE, 0, json!({"sec": 30})).unwrap(),
+            Ok(1)
+        );
+        assert_eq!(
+            get(d.path(), QA_AUTOHIDE).unwrap(),
+            (json!({"sec": 30}), 1),
+            "reason: autohide_not_kept"
+        );
     }
 
     /// b58db 12-17 (Andy 18:1x): the left column's folds, their own shape only.
