@@ -1365,6 +1365,8 @@ pub async fn list(
             dm.extend(crate::consent_cards::cards());
             dm.extend(crate::launch_agents::cards());
             dm.extend(crate::seat_send::cards());
+            // r46 ④: what went wrong for a seat that waking does not cover
+            dm.extend(crate::alarm::cards(&st2));
             let tails = segment_tails(&st2.store, &e);
             (
                 e,

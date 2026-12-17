@@ -607,7 +607,7 @@ pub static ACCOUNT_LOGOUT: Timer = Timer::operation(
 pub static MSG_SWEEP: Timer = Timer::resident(
     "msg.sweep",
     secs(600),
-    "only while a letter to a seat was closed less than 12 hours ago: archive the letters closed 12 hours ago (done_12h) and the notices read (notice_read), status only, the texts kept; started at aibd's start and by a close or a read, ends on a pass with nothing left waiting (r46 DESIGN-msg-need-wake §1 A2, 18992)",
+    "only while a letter to a seat was closed less than 12 hours ago, or an alarm may still wake its seat: archive the letters closed 12 hours ago (done_12h) and the notices read (notice_read), status only, the texts kept; wake a seat whose receipt stopped or that was called in a thread 30 min ago, at most 3 times 30 min apart (r46 ④, one timer with the sweep); started at aibd's start, by a close, a read or a new alarm, ends on a pass with nothing left waiting (r46 DESIGN-msg-need-wake §1 A2, §2, 18992)",
 );
 
 /// N-webonly 第 4 件 (7ebca 11-20): a receipt ends without a page open.

@@ -787,6 +787,10 @@ fn reported(run_id: &str, by: impl FnOnce(&mut Run, &str) -> bool) -> Option<Run
 fn tell(st: &AppState, kind: &str, run: &Run) {
     // FLOW 2.4.6: a cell of the flow may wait for this receipt
     crate::dev_flow_receipt::seen(run);
+    // r46 ④: a red or lost receipt wakes its seat; a green one clears its alarms
+    if kind == "seat.receipt_done" {
+        crate::alarm::receipt_ended(&st.messages, run, crate::alarm::now_secs());
+    }
     record(
         st,
         kind,

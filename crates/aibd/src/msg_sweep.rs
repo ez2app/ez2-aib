@@ -95,20 +95,19 @@ fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
-type Handles = (std::sync::Arc<MessageDb>, std::sync::Arc<aib_store::Store>);
+/// aibd's state, kept at aibd's start so a close or an alarm anywhere can start the sweep.
+static STATE: std::sync::OnceLock<AppState> = std::sync::OnceLock::new();
 
-/// The libraries the sweep works on, kept at aibd's start so a close anywhere can start it.
-static HANDLES: std::sync::OnceLock<Handles> = std::sync::OnceLock::new();
-
-/// At aibd's start: keep the libraries and sweep once (then on while a closed letter waits).
+/// At aibd's start: keep the state and sweep once (then on while a closed letter or an alarm
+/// waits).
 pub fn ensure_started(st: &AppState) {
-    let _ = HANDLES.set((st.messages.clone(), st.store.clone()));
+    let _ = STATE.set(st.clone());
     poke();
 }
 
 /// A letter was closed or read: start the sweep unless it runs (nothing before aibd's start).
 pub fn poke() {
-    let Some((db, store)) = HANDLES.get().cloned() else {
+    let Some(st) = STATE.get().cloned() else {
         return;
     };
     AGAIN.store(true, Ordering::SeqCst);
@@ -121,12 +120,16 @@ pub fn poke() {
             let op = crate::timers::MSG_SWEEP.begin(None);
             loop {
                 AGAIN.store(false, Ordering::SeqCst);
-                let (done, later) = pass(&db, unix_now(), &crate::sessions::now_rfc3339());
+                let now = unix_now();
+                let (done, closed_wait) = pass(&st.messages, now, &crate::sessions::now_rfc3339());
+                // r46 ④ (afb95: one timer with the sweep): the alarms looked at on the same pass
+                let alarm_wait = crate::alarm::pass(&st, now);
+                let later = closed_wait || alarm_wait;
                 if !done.is_empty() {
                     let n = done.len();
                     let ok = crate::messages::journal_now(
-                        &store,
-                        &db,
+                        &st.store,
+                        &st.messages,
                         "message.swept",
                         serde_json::json!({"by": "system"}),
                         &done,

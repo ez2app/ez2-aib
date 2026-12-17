@@ -1225,6 +1225,19 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             rows,
         )
         .await;
+        // r46 ④: a call is an alarm until the called seat posts here; this post answers the
+        // sender's own calls in this thread (codes only)
+        let (db, tid, pid, from, called) = (
+            st.messages.clone(),
+            t.thread_id.clone(),
+            post.message_id.clone(),
+            s.key.clone(),
+            to.clone(),
+        );
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::alarm::thread_posted(&db, &tid, &pid, &from, &called, crate::alarm::now_secs());
+        })
+        .await;
         // the called seats that run get it now; the rest at their start (seat side)
         for seat in &to {
             let id = seat.trim_start_matches("seat:").to_owned();

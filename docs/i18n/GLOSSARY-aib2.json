@@ -15297,6 +15297,39 @@
       "date": "2026-12-12",
       "status": "pending_andy",
       "scope_note": "每位客戶一把、加密、只有這台電腦打得開;頁面只出指紋，不出檔名或路徑(R23)。按鈕「建這位客戶的鑰匙」要本人確認"
+    },
+    {
+      "key": "ui.alarm.mark",
+      "zh-TW": "[aibd 系統提醒，不是真人]",
+      "en": "[aibd system reminder, not a person]",
+      "ja": "[aibd システム通知、人間ではありません]",
+      "ko": "[aibd 시스템 알림, 사람이 아닙니다]",
+      "source": "18992",
+      "date": "2026-12-18",
+      "status": "pending_andy",
+      "scope_note": "aibd 叫醒席時每一句開頭的固定標記(afb95 M2):讓席知道這是系統、不是真人指示"
+    },
+    {
+      "key": "ui.alarm.receipt",
+      "zh-TW": "⚠ 收據 {run} 停了:{code}",
+      "en": "⚠ Receipt {run} stopped: {code}",
+      "ja": "⚠ 受領書 {run} が止まりました:{code}",
+      "ko": "⚠ 영수증 {run} 중단됨: {code}",
+      "source": "18992",
+      "date": "2026-12-18",
+      "status": "pending_andy",
+      "scope_note": "aibd 叫醒席:它要的收據紅了 / 斷了;{run} 收據編號、{code} 停的原因代碼，只帶代碼(afb95 §5-3)"
+    },
+    {
+      "key": "ui.alarm.called",
+      "zh-TW": "⚠ 你在 {thread} 被點名 30 分沒回",
+      "en": "⚠ You were called in {thread} 30 minutes ago and have not answered",
+      "ja": "⚠ {thread} で呼ばれてから 30 分、返事がありません",
+      "ko": "⚠ {thread}에서 호출된 지 30분, 답이 없습니다",
+      "source": "18992",
+      "date": "2026-12-18",
+      "status": "pending_andy",
+      "scope_note": "aibd 叫醒席:它在對話串被點名 30 分沒回;{thread} 對話串編號，只帶代碼(afb95 §5-3)"
     }
   ],
   "categories_ref": "~/.ez2-aib/pending/CATEGORIES-usecase-15-519d0-1114.json(15 類用途分類的四語標籤另檔;核對意見見 GLOSSARY-aib2-c43f0-1114-diff.md §3)"
