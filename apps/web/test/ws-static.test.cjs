@@ -17413,6 +17413,30 @@ lateChecks.push((async () => {
     ok(seen && X._st().note && p && p.outerHTML.includes('data-' + key + '=""') && writes === 1 && turns < 5, 'reason: r44_note_observer_settles ' + file + ' ' + JSON.stringify({ turns, writes }));
   }
 })());
+// r45 換模型 / 換品牌按完驗證後結果看得到(aeb5c r44 實走 L,9ad07 C):驗證窗把設定窗換掉了 ⇒ 做完把那一位的設定窗開回來，結果寫在那格下面;
+//   別的窗正開著不搶(只留對話那一行);換好、沒換成都在那一位的對話留一行(r40-cmd 淡字，沒換成是 warn)
+lateChecks.push((async () => {
+  const run = async (file, name, opt, other, fail) => {
+    const src = fs.readFileSync(path.join(__dirname, '../dist/r40', file), 'utf8'), H = {}, said = [];
+    const box = { innerHTML: '', children: other ? [{}] : [], querySelector: (q) => (q === '[data-r40m="no"]' ? { focus() {} } : null) };
+    const o = { code: '41eda', n: '研究員', c: { u: '+k1', brand: 'claude', model: 'opus' } };
+    const ctx = { window: { R40_FULL: { '41eda': 'seat_41eda0123456789a' }, r40data: { _ver: { capabilities: { seat_brand_set: true } } } },
+      S: { sp: other ? 'zzzzz' : '', open: [o] }, panel() { box.innerHTML = '<panel ' + ctx.S.sp + '>'; }, modelName: (b, m) => m || b, setTimeout: (f) => setTimeout(f, 1), Date, Promise, String, Math, MutationObserver: function () { this.observe = () => {}; },
+      CW: { f: { contentWindow: { __r40Cmd: { _say: (s, t, k) => said.push([s, t, k]) } } } },
+      document: { readyState: 'complete', getElementById: () => box, querySelector: () => null, addEventListener: (ty, f) => { H[ty] = f; } } };
+    ctx.window.r40owner = { act: async () => { box.innerHTML = ''; if (fail) throw Object.assign(new Error(fail), { code: fail }); return { done: true, live: true, restart: false }; }, said: () => '' };
+    vm.createContext(ctx); vm.runInContext(src, ctx);
+    const X = ctx.window[name]; ctx.S.sp = other ? 'zzzzz' : '41eda'; await X.ask('+k1', opt);
+    if (name === 'r40model') H.click({ target: { closest: () => ({ dataset: { r40m: 'yes' } }) }, preventDefault() {}, stopImmediatePropagation() {} });
+    await new Promise((r) => setTimeout(r, 20));
+    return { html: box.innerHTML, said, note: X._st().note };
+  };
+  const m1 = await run('r40-model.js', 'r40model', 'claude:fable'), m2 = await run('r40-model.js', 'r40model', 'claude:fable', true), m3 = await run('r40-model.js', 'r40model', 'claude:fable', false, 'finger_cancel');
+  const b1 = await run('r40-brand.js', 'r40brand', 'codex'), b2 = await run('r40-brand.js', 'r40brand', 'codex', true, 'owner_declined');
+  ok(m1.html === '<panel 41eda>' && m1.said.length === 1 && m1.said[0][0] === 'seat_41eda0123456789a' && m1.said[0][1].includes('已換成') && m1.said[0][2] === '' && m1.note.until - Date.now() > 30000
+    && m2.html === '' && m2.said.length === 1 && m3.html === '<panel 41eda>' && m3.said[0][2] === 'warn' && m3.said[0][1].startsWith('沒換成')
+    && b1.html === '<panel 41eda>' && b1.said.length === 1 && b1.said[0][1].includes('已換成') && b2.html === '' && b2.said[0][2] === 'warn', 'reason: r45_model_result_visible ' + JSON.stringify([m1, m2, m3, b1, b2].map((x) => [x.html, x.said])));
+})());
 // 席位設定窗「AI 品牌」(r40-brand.js,b58db 12-17;Andy「AI 模型上方…AI 品牌…切換後要生物辨識才可切換」,換了選 1:同一席重開 + 交接摘要)
 lateChecks.push((async () => {
   const br = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-brand.js'), 'utf8'), sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');

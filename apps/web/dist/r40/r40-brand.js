@@ -49,6 +49,11 @@
     item_not_enforceable_on_brand: '這一位有關掉的權限，新品牌擋不住，沒有改動' };
   const codeOf = (e) => String((e && ((e.body && (e.body.reason || e.body.code)) || e.code)) || '');
   let busy = '', note = null; // note = {code, text, bad, until}
+  // 按完驗證，驗證窗把設定窗換掉了 ⇒ 結果沒人看得到(aeb5c r44 實走 L,9ad07 C):
+  //   做完(換好或沒換成)把那一位的設定窗開回來，結果寫在原本那格下面;別的窗正開著就不搶，只在那一位的對話裡留一行(r40-cmd 的淡字)
+  /* global CW */
+  const reopen = (code) => { try { const b = document.getElementById('over'), sp = b && b.querySelector('.box.sp'); if (typeof panel === 'function' && (sp ? S.sp === code : !(b && b.children.length))) { S.sp = code; panel(); } } catch (e) { /* 外框不在 */ } inject(); };
+  const tell = (sid, text, bad) => { try { const w = typeof CW === 'object' && CW && CW.f ? CW.f.contentWindow : null; if (sid && w && w.__r40Cmd && typeof w.__r40Cmd._say === 'function') w.__r40Cmd._say(sid, text, bad ? 'warn' : ''); } catch (e) { /* 對話框不在 */ } };
 
   async function ask(u, b) {
     const o = openOf(u); if (!o || !o.c || busy) return;
@@ -67,14 +72,14 @@
       o.c.brand = b; o.brand = b; o.c.model = ''; o.mid = ''; o.model = mName(b, '');
       // afb95 r2 L1(18992 349d9d656b):摘要首句沒打進去(first_line:false)時 aibd 回 summary_line ⇒ 給「重送首句」,按了用一般的 seat_input 送這一行;沒這欄就不出鈕
       const rs = r.first_line === false && r.handoff === 'aibd_summary' && typeof r.summary_line === 'string' && r.summary_line ? { sid: String(r.seat_id || sid), line: r.summary_line } : null;
-      note = { code: o.code, resend: rs, text: rs ? tr('已換成 {b},但交接摘要沒打進新對話;按「重送首句」補送', { b: bName(b) }) : r.handoff === 'aibd_summary' ? tr('已換成 {b},重新開始中(交接摘要由 AIB 整理，不是 AI 自己寫的)', { b: bName(b) }) : tr('已換成 {b},重新開始中(先讀交接摘要)', { b: bName(b) }), bad: false, until: Date.now() + 20000 };
+      note = { code: o.code, resend: rs, text: rs ? tr('已換成 {b},但交接摘要沒打進新對話;按「重送首句」補送', { b: bName(b) }) : r.handoff === 'aibd_summary' ? tr('已換成 {b},重新開始中(交接摘要由 AIB 整理，不是 AI 自己寫的)', { b: bName(b) }) : tr('已換成 {b},重新開始中(先讀交接摘要)', { b: bName(b) }), bad: false, until: Date.now() + 60000 };
     } catch (e) {
       const c = codeOf(e), O = window.r40owner, ow = O && O._SAY && O._SAY[c] && typeof O.tr === 'function' ? O.tr(O._SAY[c]) : '';
       const bd = (e && e.body) || {}, f = c === 'brand_start_failed' ? (bd.back === true ? FULL.bsf_back : FULL.bsf_stopped) : FULL[c]; // back 不是 true 就當停著(寧可叫人去看)
       note = { code: o.code, text: f ? tr(f) : tr('沒有改動:{w}', { w: (NOT[c] && tr(NOT[c])) || ow || c || tr('沒有回應') }), bad: true, until: Date.now() + 60000 }; // 不退回別的確認方式
     }
     busy = '';
-    back();
+    tell(sid, note.text, note.bad); reopen(o.code);
   }
   function back() { try { if (S.sp && document.querySelector('#over .box.sp') && typeof panel === 'function') panel(); } catch (e) { /* 設定窗關了 */ } inject(); }
   // 設定窗畫好後，在「AI 品牌」那格下面寫一句(等確認 / 已換 / 沒有改動)

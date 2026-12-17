@@ -46,6 +46,11 @@
   const HALF = { restart_refused: '模型換了,但重新啟動沒成功;請按「開啟本席」', stop_unconfirmed: '模型換了,但沒確認它停了;請到它那格看一下', seat_running: '模型換了,正在重新啟動' }; // R22:值是 tr 的鍵
   const codeOf = (e) => { const c0 = String((e && (e.code || (e.body && e.body.code))) || ''), r = String((e && (e.reason || (e.body && e.body.reason))) || ''); return !c0 || ((c0 === 'forbidden' || c0 === 'not_implemented') && r) ? r : c0; };
   let ask0 = null, busy = '', note = null; // note = {code, text, bad, until}
+  // 按完驗證，驗證窗把設定窗換掉了 ⇒ 結果沒人看得到(aeb5c r44 實走 L,9ad07 C):
+  //   做完(換好或沒換成)把那一位的設定窗開回來，結果寫在原本那格下面;別的窗正開著就不搶，只在那一位的對話裡留一行(r40-cmd 的淡字)
+  /* global CW */
+  const reopen = (code) => { try { const b = document.getElementById('over'), sp = b && b.querySelector('.box.sp'); if (typeof panel === 'function' && (sp ? S.sp === code : !(b && b.children.length))) { S.sp = code; panel(); } } catch (e) { /* 外框不在 */ } inject(); };
+  const tell = (sid, text, bad) => { try { const w = typeof CW === 'object' && CW && CW.f ? CW.f.contentWindow : null; if (sid && w && w.__r40Cmd && typeof w.__r40Cmd._say === 'function') w.__r40Cmd._say(sid, text, bad ? 'warn' : ''); } catch (e) { /* 對話框不在 */ } };
   // r45 當場換(b58db 12-17,9ad07 派;afb95 同意當場換不叫指紋，條件之一:換成比較貴的要寫出新、舊名字)
   //   aibd 能當場換(r40data.liveModel)⇒ 不再一律問「換了會重新啟動」:確定比較便宜 / 一樣 ⇒ 直接換;比較貴或不知道貴不貴 ⇒ 問，寫「從 舊 換成 新 · 比較貴」
   //   回應 {live, from, to, restart, why?}:restart 是 true 才算重啟(要本人驗證時 r40owner 照舊叫);live 是 true 寫「當場換好了」
@@ -94,14 +99,14 @@
     note = { code: a.code, text: tr('換成 {m}:送出中…', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 60000 }; back();
     try {
       const r = await window.r40owner.act('seat_model_set', { seat_id: sid, model: m, idem_key: id }, tr('把 {n}({c})從 {a} 換成 {b}', { n: a.n, c: a.code, a: nameOf(a.b, a.was), b: nameOf(a.b, a.m) }), [[tr('之後'), a.live ? tr('當場換，不用重新啟動') : a.b === 'grok' ? tr('重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡') : tr('重新啟動這一位,對話會接回來')]]);
-      put(); note = { code: a.code, text: r && r.live === true && r.restart !== true ? tr('已換成 {m} · 當場換好了', { m: nameOf(a.b, a.m) }) : tr('已換成 {m},重新啟動中', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 20000 };
+      put(); note = { code: a.code, text: r && r.live === true && r.restart !== true ? tr('已換成 {m} · 當場換好了', { m: nameOf(a.b, a.m) }) : tr('已換成 {m},重新啟動中', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 60000 };
     } catch (e) {
       const c = codeOf(e);
       if (HALF[c]) { put(); note = { code: a.code, text: tr(HALF[c]), bad: c !== 'seat_running', until: Date.now() + 60000 }; }
       else note = { code: a.code, text: tr('沒換成:{w}', { w: (window.r40owner && window.r40owner.said(e)) || (NOT[c] && tr(NOT[c])) || (/^(finger|owner_check)_/.test(c) ? tr('沒有通過本人驗證') : '') || c || tr('沒有回應') }), bad: true, until: Date.now() + 60000 };
     }
     busy = '';
-    try { if (S.sp === a.code && document.querySelector('#over .box.sp')) back(); } catch (e) { /* 設定窗關了 */ }
+    tell(sid, note.text, note.bad); reopen(a.code);
   }
   // 設定窗畫好後，在模型那欄下面寫一句(送出中 / 重新啟動中 / 沒換成)
   function inject() {
