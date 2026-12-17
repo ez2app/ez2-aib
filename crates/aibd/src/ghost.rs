@@ -374,6 +374,9 @@ mod tests {
     #[test]
     fn a_letter_unanswered_for_twenty_minutes_is_no_wake_unless_a_turn_or_a_status_came() {
         let mut f = quiet();
+        // its last turn ended an hour ago, before the letter: not idle, only the letter lists it
+        f.last_turn_start = Some(NOW - 61 * MIN);
+        f.last_turn_end = Some(NOW - 60 * MIN);
         f.letter_at = Some(NOW - 20 * MIN);
         assert_eq!(kind(&f), Some(Kind::NoWake), "reason: no_wake_not_listed");
         f.letter_at = Some(NOW - 19 * MIN);

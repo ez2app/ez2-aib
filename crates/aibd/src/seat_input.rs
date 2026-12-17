@@ -1402,7 +1402,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 Some(crate::ghost_act::REST_ALL) => crate::ghost_act::rest_all(st, body, by).await,
                 Some(crate::ghost_act::MUTE) => crate::ghost_act::mute(st, body).await,
                 Some(crate::ghost_end::END) => crate::ghost_end::end(st, body, by).await,
-                _ => refuse(StatusCode::BAD_REQUEST, "unknown_act_type", "not a ghost act"),
+                _ => refuse(StatusCode::BAD_REQUEST, "not_a_ghost_act", "not a ghost act"),
             };
         }
         // 5b560 12-09 「收藏只要升級或重開就不見」(IFACE-chat-tools-aibd-a9136-1121 rows 14–20):
