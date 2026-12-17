@@ -8,9 +8,9 @@
 (() => {
   if (window.r40qa) return;
   const TR = { // R22:四語表(鍵 = 繁中)
-    en: { '問答': 'Q&A', '本席': 'This AI', '全席': 'All AIs', '搜尋問答': 'Search Q&A', '釘住': 'Pin', '取消釘住': 'Unpin', '關閉': 'Close', '你問': 'You asked', '它答': 'It answered', '已更新': 'Updated', '展開全文': 'Show all', '收起全文': 'Show less', '複製': 'Copy', '刪除': 'Delete', '已刪除這一則': 'Deleted this one', '復原': 'Undo', '大綱:': 'Outline: ', '(圖片)': '(picture)', '這一問看起來含密碼或權杖,沒有存': 'This question looked like it held a password or token, so it was not kept', '這一答看起來含密碼或權杖,沒有存': 'This answer looked like it held a password or token, so it was not kept', '太長,只存了前面一段': 'Too long; only the first part was kept', '等它回答…': 'Waiting for its answer…', '沒等到答': 'No answer came', '被下一問蓋掉,沒答完': 'Replaced by the next question before it answered', '沒答完': 'Not answered', '它被停了': 'it was stopped', '它結束了': 'it ended', '出錯了': 'it failed', '這一位已封存': 'this AI is archived', '已封存': 'Archived', '之後有別的訊息進來,這一則不再更新': 'Other messages came in after this, so this one is no longer updated', '還沒有問答': 'No Q&A yet', '滿了,請刪舊的(不會自動丟)': 'Full. Delete old ones (nothing is dropped automatically)', '這一版 AIB 還沒有問答': 'This AIB version has no Q&A yet', '讀不到問答:{w}': 'Could not read Q&A: {w}', '▲ {n} 則更新': '▲ {n} updated', '上一頁': 'Previous page', '下一頁': 'Next page', '同一輪又補了 {n} 句': '{n} more added in the same turn', '把這一則釘在最上面': 'Pin this one to the top', '複製好了': 'Copied', '沒有複製(這個瀏覽器不讓複製)': 'Not copied (this browser does not allow it)', '沒有刪掉:{w}': 'Not deleted: {w}', '沒有釘:{w}': 'Not pinned: {w}', '只看這一位': 'Show only this AI', '讀取中…': 'Loading…', '連不上': 'Cannot connect' },
-    ja: { '問答': 'Q&A', '本席': 'この AI', '全席': 'すべての AI', '搜尋問答': 'Q&A を検索', '釘住': 'ピン留め', '取消釘住': 'ピン留めを外す', '關閉': '閉じる', '你問': 'あなたの質問', '它答': '回答', '已更新': '更新あり', '展開全文': '全文を表示', '收起全文': '短く表示', '複製': 'コピー', '刪除': '削除', '已刪除這一則': 'この 1 件を削除しました', '復原': '元に戻す', '大綱:': '要点:', '(圖片)': '(画像)', '這一問看起來含密碼或權杖,沒有存': 'この質問はパスワードやトークンを含むようなので保存していません', '這一答看起來含密碼或權杖,沒有存': 'この回答はパスワードやトークンを含むようなので保存していません', '太長,只存了前面一段': '長すぎるため最初の部分だけ保存しました', '等它回答…': '回答を待っています…', '沒等到答': '回答が来ませんでした', '被下一問蓋掉,沒答完': '回答の前に次の質問に置き換わりました', '沒答完': '回答なし', '它被停了': '停止されました', '它結束了': '終了しました', '出錯了': 'エラーになりました', '這一位已封存': 'この AI はアーカイブ済みです', '已封存': 'アーカイブ済み', '之後有別的訊息進來,這一則不再更新': 'この後に別のメッセージが来たため、これ以上更新しません', '還沒有問答': 'まだ Q&A がありません', '滿了,請刪舊的(不會自動丟)': 'いっぱいです。古いものを削除してください(自動では消しません)', '這一版 AIB 還沒有問答': 'この版の AIB にはまだ Q&A がありません', '讀不到問答:{w}': 'Q&A を読めません:{w}', '▲ {n} 則更新': '▲ {n} 件更新', '上一頁': '前のページ', '下一頁': '次のページ', '同一輪又補了 {n} 句': '同じターンで {n} 件追加', '把這一則釘在最上面': 'この 1 件を一番上に固定', '複製好了': 'コピーしました', '沒有複製(這個瀏覽器不讓複製)': 'コピーできませんでした(このブラウザでは不可)', '沒有刪掉:{w}': '削除できませんでした:{w}', '沒有釘:{w}': 'ピン留めできませんでした:{w}', '只看這一位': 'この AI だけ表示', '讀取中…': '読み込み中…', '連不上': '接続できません' },
-    ko: { '問答': 'Q&A', '本席': '이 AI', '全席': '모든 AI', '搜尋問答': 'Q&A 검색', '釘住': '고정', '取消釘住': '고정 해제', '關閉': '닫기', '你問': '내 질문', '它答': '답변', '已更新': '업데이트됨', '展開全文': '전체 보기', '收起全文': '짧게 보기', '複製': '복사', '刪除': '삭제', '已刪除這一則': '이 항목을 삭제했습니다', '復原': '되돌리기', '大綱:': '요점: ', '(圖片)': '(이미지)', '這一問看起來含密碼或權杖,沒有存': '이 질문은 비밀번호나 토큰이 들어 있는 것 같아 저장하지 않았습니다', '這一答看起來含密碼或權杖,沒有存': '이 답변은 비밀번호나 토큰이 들어 있는 것 같아 저장하지 않았습니다', '太長,只存了前面一段': '너무 길어서 앞부분만 저장했습니다', '等它回答…': '답변을 기다리는 중…', '沒等到答': '답변이 오지 않았습니다', '被下一問蓋掉,沒答完': '답하기 전에 다음 질문으로 바뀌었습니다', '沒答完': '답변 없음', '它被停了': '중지되었습니다', '它結束了': '종료되었습니다', '出錯了': '오류가 났습니다', '這一位已封存': '이 AI는 보관되었습니다', '已封存': '보관됨', '之後有別的訊息進來,這一則不再更新': '이후 다른 메시지가 들어와 이 항목은 더 이상 업데이트되지 않습니다', '還沒有問答': '아직 Q&A가 없습니다', '滿了,請刪舊的(不會自動丟)': '가득 찼습니다. 오래된 것을 지우세요(자동으로 지우지 않습니다)', '這一版 AIB 還沒有問答': '이 버전의 AIB에는 아직 Q&A가 없습니다', '讀不到問答:{w}': 'Q&A를 읽지 못했습니다: {w}', '▲ {n} 則更新': '▲ {n}건 업데이트', '上一頁': '이전 페이지', '下一頁': '다음 페이지', '同一輪又補了 {n} 句': '같은 차례에 {n}개 더 추가', '把這一則釘在最上面': '이 항목을 맨 위에 고정', '複製好了': '복사했습니다', '沒有複製(這個瀏覽器不讓複製)': '복사하지 못했습니다(이 브라우저에서는 불가)', '沒有刪掉:{w}': '삭제하지 못했습니다: {w}', '沒有釘:{w}': '고정하지 못했습니다: {w}', '只看這一位': '이 AI만 보기', '讀取中…': '불러오는 중…', '連不上': '연결할 수 없습니다' },
+    en: { '還沒答,就有別的訊息先進來': 'Another message came in before it answered', '問答': 'Q&A', '本席': 'This AI', '全席': 'All AIs', '搜尋問答': 'Search Q&A', '釘住': 'Pin', '取消釘住': 'Unpin', '關閉': 'Close', '你問': 'You asked', '它答': 'It answered', '已更新': 'Updated', '展開全文': 'Show all', '收起全文': 'Show less', '複製': 'Copy', '刪除': 'Delete', '已刪除這一則': 'Deleted this one', '復原': 'Undo', '大綱:': 'Outline: ', '(圖片)': '(picture)', '這一問看起來含密碼或權杖,沒有存': 'This question looked like it held a password or token, so it was not kept', '這一答看起來含密碼或權杖,沒有存': 'This answer looked like it held a password or token, so it was not kept', '太長,只存了前面一段': 'Too long; only the first part was kept', '等它回答…': 'Waiting for its answer…', '沒等到答': 'No answer came', '被下一問蓋掉,沒答完': 'Replaced by the next question before it answered', '沒答完': 'Not answered', '它被停了': 'it was stopped', '它結束了': 'it ended', '出錯了': 'it failed', '這一位已封存': 'this AI is archived', '已封存': 'Archived', '之後有別的訊息進來,這一則不再更新': 'Other messages came in after this, so this one is no longer updated', '還沒有問答': 'No Q&A yet', '滿了,請刪舊的(不會自動丟)': 'Full. Delete old ones (nothing is dropped automatically)', '這一版 AIB 還沒有問答': 'This AIB version has no Q&A yet', '讀不到問答:{w}': 'Could not read Q&A: {w}', '▲ {n} 則更新': '▲ {n} updated', '上一頁': 'Previous page', '下一頁': 'Next page', '同一輪又補了 {n} 句': '{n} more added in the same turn', '把這一則釘在最上面': 'Pin this one to the top', '複製好了': 'Copied', '沒有複製(這個瀏覽器不讓複製)': 'Not copied (this browser does not allow it)', '沒有刪掉:{w}': 'Not deleted: {w}', '沒有釘:{w}': 'Not pinned: {w}', '只看這一位': 'Show only this AI', '讀取中…': 'Loading…', '連不上': 'Cannot connect' },
+    ja: { '還沒答,就有別的訊息先進來': '回答の前に別のメッセージが入りました', '問答': 'Q&A', '本席': 'この AI', '全席': 'すべての AI', '搜尋問答': 'Q&A を検索', '釘住': 'ピン留め', '取消釘住': 'ピン留めを外す', '關閉': '閉じる', '你問': 'あなたの質問', '它答': '回答', '已更新': '更新あり', '展開全文': '全文を表示', '收起全文': '短く表示', '複製': 'コピー', '刪除': '削除', '已刪除這一則': 'この 1 件を削除しました', '復原': '元に戻す', '大綱:': '要点:', '(圖片)': '(画像)', '這一問看起來含密碼或權杖,沒有存': 'この質問はパスワードやトークンを含むようなので保存していません', '這一答看起來含密碼或權杖,沒有存': 'この回答はパスワードやトークンを含むようなので保存していません', '太長,只存了前面一段': '長すぎるため最初の部分だけ保存しました', '等它回答…': '回答を待っています…', '沒等到答': '回答が来ませんでした', '被下一問蓋掉,沒答完': '回答の前に次の質問に置き換わりました', '沒答完': '回答なし', '它被停了': '停止されました', '它結束了': '終了しました', '出錯了': 'エラーになりました', '這一位已封存': 'この AI はアーカイブ済みです', '已封存': 'アーカイブ済み', '之後有別的訊息進來,這一則不再更新': 'この後に別のメッセージが来たため、これ以上更新しません', '還沒有問答': 'まだ Q&A がありません', '滿了,請刪舊的(不會自動丟)': 'いっぱいです。古いものを削除してください(自動では消しません)', '這一版 AIB 還沒有問答': 'この版の AIB にはまだ Q&A がありません', '讀不到問答:{w}': 'Q&A を読めません:{w}', '▲ {n} 則更新': '▲ {n} 件更新', '上一頁': '前のページ', '下一頁': '次のページ', '同一輪又補了 {n} 句': '同じターンで {n} 件追加', '把這一則釘在最上面': 'この 1 件を一番上に固定', '複製好了': 'コピーしました', '沒有複製(這個瀏覽器不讓複製)': 'コピーできませんでした(このブラウザでは不可)', '沒有刪掉:{w}': '削除できませんでした:{w}', '沒有釘:{w}': 'ピン留めできませんでした:{w}', '只看這一位': 'この AI だけ表示', '讀取中…': '読み込み中…', '連不上': '接続できません' },
+    ko: { '還沒答,就有別的訊息先進來': '답하기 전에 다른 메시지가 먼저 들어왔습니다', '問答': 'Q&A', '本席': '이 AI', '全席': '모든 AI', '搜尋問答': 'Q&A 검색', '釘住': '고정', '取消釘住': '고정 해제', '關閉': '닫기', '你問': '내 질문', '它答': '답변', '已更新': '업데이트됨', '展開全文': '전체 보기', '收起全文': '짧게 보기', '複製': '복사', '刪除': '삭제', '已刪除這一則': '이 항목을 삭제했습니다', '復原': '되돌리기', '大綱:': '요점: ', '(圖片)': '(이미지)', '這一問看起來含密碼或權杖,沒有存': '이 질문은 비밀번호나 토큰이 들어 있는 것 같아 저장하지 않았습니다', '這一答看起來含密碼或權杖,沒有存': '이 답변은 비밀번호나 토큰이 들어 있는 것 같아 저장하지 않았습니다', '太長,只存了前面一段': '너무 길어서 앞부분만 저장했습니다', '等它回答…': '답변을 기다리는 중…', '沒等到答': '답변이 오지 않았습니다', '被下一問蓋掉,沒答完': '답하기 전에 다음 질문으로 바뀌었습니다', '沒答完': '답변 없음', '它被停了': '중지되었습니다', '它結束了': '종료되었습니다', '出錯了': '오류가 났습니다', '這一位已封存': '이 AI는 보관되었습니다', '已封存': '보관됨', '之後有別的訊息進來,這一則不再更新': '이후 다른 메시지가 들어와 이 항목은 더 이상 업데이트되지 않습니다', '還沒有問答': '아직 Q&A가 없습니다', '滿了,請刪舊的(不會自動丟)': '가득 찼습니다. 오래된 것을 지우세요(자동으로 지우지 않습니다)', '這一版 AIB 還沒有問答': '이 버전의 AIB에는 아직 Q&A가 없습니다', '讀不到問答:{w}': 'Q&A를 읽지 못했습니다: {w}', '▲ {n} 則更新': '▲ {n}건 업데이트', '上一頁': '이전 페이지', '下一頁': '다음 페이지', '同一輪又補了 {n} 句': '같은 차례에 {n}개 더 추가', '把這一則釘在最上面': '이 항목을 맨 위에 고정', '複製好了': '복사했습니다', '沒有複製(這個瀏覽器不讓複製)': '복사하지 못했습니다(이 브라우저에서는 불가)', '沒有刪掉:{w}': '삭제하지 못했습니다: {w}', '沒有釘:{w}': '고정하지 못했습니다: {w}', '只看這一位': '이 AI만 보기', '讀取中…': '불러오는 중…', '連不上': '연결할 수 없습니다' },
   };
   const lg = () => { const l = String((document.documentElement && document.documentElement.lang) || 'zh-TW').toLowerCase(); return /^ja/.test(l) ? 'ja' : /^ko/.test(l) ? 'ko' : /^en/.test(l) ? 'en' : ''; };
   const tr = (s, v) => { const T = TR[lg()], o = (T && T[s]) || s; return v ? o.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m)) : o; };
@@ -73,7 +73,7 @@
   function stateSay(p) {
     if (p.state === 'asked') return p.session_live ? tr('等它回答…') : tr('沒等到答');
     if (p.state === 'superseded') return tr('被下一問蓋掉,沒答完');
-    if (p.state === 'no_answer') return tr('沒答完') + ({ stopped: ' · ' + tr('它被停了'), exited: ' · ' + tr('它結束了'), failed: ' · ' + tr('出錯了'), archived: ' · ' + tr('這一位已封存') }[p.no_answer_why] || '');
+    if (p.state === 'no_answer') return tr('沒答完') + ({ stopped: ' · ' + tr('它被停了'), exited: ' · ' + tr('它結束了'), failed: ' · ' + tr('出錯了'), archived: ' · ' + tr('這一位已封存'), other_write: ' · ' + tr('還沒答,就有別的訊息先進來') }[p.no_answer_why] || '');
     return '';
   }
   function cardsOf(p, from) {
@@ -81,7 +81,7 @@
     if (typeof window.r40qaCards === 'function') { try { const h = window.r40qaCards(C, p); if (typeof h === 'string') return h; } catch (e) { /* b58db 的小卡壞了:照下面最小的畫 */ } }
     return `<div class="qacs">${C.map((c) => `<span class="qacd" data-k="${esc(c.kind)}" data-no-t>${esc(c.kind === 'link' ? c.host || c.url : c.name || c.path || '')}</span>`).join('')}</div>`;
   }
-  function qText(p) { return p.secret_withheld && p.secret_withheld.q ? tr('這一問看起來含密碼或權杖,沒有存') : p.attach_only || !p.q ? tr('(圖片)') : p.q; }
+  function qText(p) { const b = window.r40qaBtn && typeof window.r40qaBtn.qText === 'function' ? window.r40qaBtn.qText(p) : null; if (typeof b === 'string') return b; return p.secret_withheld && p.secret_withheld.q ? tr('這一問看起來含密碼或權杖,沒有存') : p.attach_only || !p.q ? tr('(圖片)') : p.q; }
   function cardHtml(p, o) {
     const sc = code(p.seat), sp = ST.tab === 'all' ? `<button type="button" class="qasp" data-qa="seat" data-seat="${esc(sc)}" title="${esc(tr('只看這一位'))}" data-st="--kc:var(--sk-${esc(sc)},var(--gold))"><b data-no-t>${esc(p.seat_name || sc)}</b>${p.archived ? ` <i>${esc(tr('已封存'))}</i>` : ''}</button>` : '';
     const t = hhmm(p.answered_at || p.asked_at), grey = p.state === 'superseded' || p.state === 'no_answer' || (p.state === 'asked' && !p.session_live);
@@ -134,6 +134,7 @@
     setT('.qapg span', (ST.page + 1) + ' / ' + pages); pg.querySelector('[data-qa="prev"]').disabled = ST.page <= 0; pg.querySelector('[data-qa="next"]').disabled = ST.page >= pages - 1;
     pg.querySelector('[data-qa="prev"]').setAttribute('aria-label', tr('上一頁')); pg.querySelector('[data-qa="next"]').setAttribute('aria-label', tr('下一頁'));
     list(ids);
+    if (window.r40qaBtn && typeof window.r40qaBtn.thumbs === 'function') { try { window.r40qaBtn.thumbs(el); } catch (e) { /* b58db 的縮圖壞了:卡照樣在 */ } } // 縮圖(b58db r40-qa-btn.js)
   }
   function list(ids) {
     const L = el.querySelector('.qal'), before = {}, nodes = {};
@@ -185,6 +186,7 @@
     ST.tick = null; if (!ST.open) return;
     const r = room(); if (r !== ST.room) { ST.room = r; ST.pick = ''; ST.tab = r ? 'seat' : 'all'; ST.order = []; ST.user = {}; ST.page = 0; ST.up = 0; await load(); }
     try {
+      if (ST.push) { ST.tick = setTimeout(tick, 3000); return; } // ws.js 已經在讀事件,收到 qa.changed 會發 r40qa:changed(b58db):不再自己讀
       if (ST.ev < 0) { const t = await A.get('/api/v1/events?tail=1&limit=1&types=qa.changed'); ST.ev = Number(t && t.next_cursor) || 0; }
       else { const e = await A.get('/api/v1/events?cursor=' + ST.ev + '&limit=50&types=qa.changed'); if (e && e.next_cursor != null) ST.ev = Number(e.next_cursor); if (e && Array.isArray(e.events) && e.events.some((x) => x && x.type === 'qa.changed')) await load(); else if (ST.held) await load(); }
       ST.tick = setTimeout(tick, 3000);
@@ -203,14 +205,14 @@
     ST.open = true; ST.room = room(); if (!ST.room) ST.tab = 'all';
     watch(); paint();
     (window.requestAnimationFrame || ((f) => setTimeout(f, 0)))(() => { el.setAttribute('data-open', ''); place(); });
-    await load(); if (!ST.tick) ST.tick = setTimeout(tick, 3000);
+    await load(); say(); if (!ST.tick) ST.tick = setTimeout(tick, 3000);
     const f = el.querySelector(ST.pin ? '.qas' : '[data-qa="x"]'); if (f) f.focus({ preventScroll: true });
   }
   function close() {
     if (!el || !ST.open) return;
     ST.open = false; el.removeAttribute('data-open'); clearTimeout(ST.tick); ST.tick = null;
     if (ST.pin) { ST.pin = false; save(); }
-    place();
+    place(); say();
   }
   const toggle = () => (ST.open ? (ST.pin ? undefined : close()) : open()); // 釘住時再按「問答」不收(只有 ✕)
   async function onClick(e) {
@@ -237,6 +239,7 @@
     t.textContent = m; if (undo) { const u = document.createElement('button'); u.type = 'button'; u.textContent = tr('復原'); u.addEventListener('click', () => { undo(); t.hidden = true; }); t.append(' ', u); }
     t.hidden = false; clearTimeout(t.__t); t.__t = setTimeout(() => { t.hidden = true; }, undo ? 10000 : 2600);
   }
+  if (typeof addEventListener === 'function') addEventListener('r40qa:changed', () => { ST.push = true; if (ST.open) load(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ST.open && !ST.pin && (!document.activeElement || document.activeElement === document.body || el.contains(document.activeElement))) { e.preventDefault(); close(); } });
   if (typeof addEventListener === 'function') addEventListener('resize', () => place());
   if (typeof MutationObserver === 'function') new MutationObserver(() => { if (el) { el.setAttribute('aria-label', tr('問答')); paint(); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });

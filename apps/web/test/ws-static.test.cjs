@@ -15192,7 +15192,7 @@ lateChecks.push((async () => {
     const sup = it.find((p) => p.state === 'superseded'), late = it.find((p) => p.state === 'asked' && !p.session_live), att = it.find((p) => p.attach_only), sec = it.find((p) => p.secret_withheld.q), trn = it.find((p) => p.truncated.a), frz = it.find((p) => p.frozen), arc = it.find((p) => p.archived);
     ok(/data-grey/.test(by(sup.id, false)) && /被下一問蓋掉,沒答完/.test(by(sup.id, false)) && /沒等到答/.test(by(late.id, true)) && !/等它回答/.test(by(late.id, true)) && /data-grey/.test(by(late.id, false))
       && /\(圖片\)/.test(by(att.id, false)) && /含密碼或權杖,沒有存/.test(by(sec.id, true)) && /只存了前面一段/.test(by(trn.id, true)) && /不再更新/.test(by(frz.id, true))
-      && /<b>已更新<\/b>/.test(by('qa_1b2c3d4e5f607182', true)) && /同一輪又補了 1 句/.test(by('qa_1b2c3d4e5f607182', true)) && /<i>已封存<\/i>/.test(by(arc.id, false)) && /這一位已封存/.test(by(arc.id, false)), 'reason: r43_qa_states_said');
+      && /還沒答,就有別的訊息先進來/.test(a.P._card(Object.assign({}, sup, { state: 'no_answer', no_answer_why: 'other_write', frozen: true }), false))      && /<b>已更新<\/b>/.test(by('qa_1b2c3d4e5f607182', true)) && /同一輪又補了 1 句/.test(by('qa_1b2c3d4e5f607182', true)) && /<i>已封存<\/i>/.test(by(arc.id, false)) && /這一位已封存/.test(by(arc.id, false)), 'reason: r43_qa_states_said');
     const ho = by(p0.id, true);
     ok(/<div class="qatx" data-no-t>這個畫面哪裡怪/.test(ho) && /<div class="qatx qacl" data-no-t>左欄把排隊數/.test(ho) && /class="qasp"[^>]*data-st="--kc:var\(--sk-aaaa0,var\(--gold\)\)"/.test(ho), 'reason: r43_qa_text_not_translated ' + ho.slice(0, 300)); }
   // 本席 / 全席:送出的 scope;共同對話(沒有本席)用全席

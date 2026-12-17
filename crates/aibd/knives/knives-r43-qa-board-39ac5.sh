@@ -55,6 +55,8 @@ k r40-qa.js "const area = rr.right - rr.left, w = ST.small ? area :" "const area
 k r40-qa.js "ST.tab = r ? 'seat' : 'all';" "ST.tab = r ? ST.tab : 'all';"
 # QB23 左右照外框算,比回覆區多出一截(r43_qa_never_covers_input)
 k r40-qa.js "const right = rr.right, left" "const right = rr.right + 22, left"
+# QB24 別的訊息先進來(other_write)沒說原因(r43_qa_states_said)
+k r40-qa.js "other_write: " "other_writeX: "
 
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r43-qa-board-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
