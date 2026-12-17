@@ -2475,10 +2475,10 @@
   const applyTheme = (t) => { const v = THEMES.some(([k]) => k === t) ? t : 'gold'; S.theme = v; try { localStorage.setItem(THEME_KEY, v); } catch (e) {} if (typeof document !== 'undefined' && document.documentElement) { if (v === 'gold') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; } };
   try { applyTheme(localStorage.getItem(THEME_KEY) || 'gold'); } catch (e) {}
   const UI_W = {
-    'zh-TW': { brand: 'AIB 多 AI 工作區', emptyCat: '這個分類目前沒有項目', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', you: '你', crown: '王冠', crown_auto: '輪播', crown_king: '國王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', sub_my: '自訂', fold_all: '全收', open_all: '全開', reset_lay: '回預設', fold_all_t: '全部收合', open_all_t: '全部展開', reset_lay_t: '恢復預設順序與展開狀態', themeTip: '選擇畫面配色主題（即時切換、自動記住）', tl_end: '回到最新 ↓', tl_new: '↓ {n} 則新訊息' },
-    en: { brand: 'AIB Multi-AI Workspace', emptyCat: 'Nothing in this category yet', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', you: 'You', crown: 'Crown', crown_auto: 'Rotate', crown_king: 'King', crown_queen: 'Queen', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', sub_my: 'Custom', fold_all: 'Collapse all', open_all: 'Expand all', reset_lay: 'Reset', fold_all_t: 'Collapse all', open_all_t: 'Expand all', reset_lay_t: 'Restore the default order and open state', themeTip: 'Pick a color theme (instant switch, saved locally)', tl_end: 'Back to latest ↓', tl_new: '↓ {n} new' },
-    ja: { brand: 'AIB マルチAIワークスペース', emptyCat: 'この分類にはまだ項目がありません', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', you: 'あなた', crown: '王冠', crown_auto: '交互に表示', crown_king: '王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', sub_my: 'カスタム', fold_all: 'すべて閉じる', open_all: 'すべて開く', reset_lay: '既定に戻す', fold_all_t: 'すべて閉じる', open_all_t: 'すべて開く', reset_lay_t: '既定の順序と開閉状態に戻す', themeTip: '配色テーマを選択（即時反映）', tl_end: '最新へ戻る ↓', tl_new: '↓ 新着 {n} 件' },
-    ko: { brand: 'AIB 멀티 AI 워크스페이스', emptyCat: '이 분류에는 아직 항목이 없습니다', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', you: '나', crown: '왕관', crown_auto: '번갈아 보기', crown_king: '왕', crown_queen: '여왕', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', sub_my: '사용자 지정', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)', tl_end: '최신으로 ↓', tl_new: '↓ 새 메시지 {n}개' },
+    'zh-TW': { brand: 'AIB 多 AI 工作區', emptyCat: '這個分類目前沒有項目', inbox: '📥 待審區', col_l: '功能', func: '模組', tab_host: '主機', tab_ext: '外掛', tab_theme: '佈景', you: '你', crown: '王冠', crown_auto: '輪播', crown_king: '國王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI登入', sub_on: '已啟用', sub_off: '未啟用', sub_dl: '可下載', sub_my: '自訂', fold_all: '全收', open_all: '全開', reset_lay: '回預設', fold_all_t: '全部收合', open_all_t: '全部展開', reset_lay_t: '恢復預設順序與展開狀態', themeTip: '選擇畫面配色主題（即時切換、自動記住）', tl_end: '回到最新', tl_new: '{n} 則新訊息', tl_new_a: '{n} 則新訊息,回到最新' },
+    en: { brand: 'AIB Multi-AI Workspace', emptyCat: 'Nothing in this category yet', inbox: '📥 Inbox', col_l: 'Features', func: 'Modules', tab_host: 'Host', tab_ext: 'Plugins', tab_theme: 'Theme', you: 'You', crown: 'Crown', crown_auto: 'Rotate', crown_king: 'King', crown_queen: 'Queen', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI Login', sub_on: 'Enabled', sub_off: 'Disabled', sub_dl: 'Available', sub_my: 'Custom', fold_all: 'Collapse all', open_all: 'Expand all', reset_lay: 'Reset', fold_all_t: 'Collapse all', open_all_t: 'Expand all', reset_lay_t: 'Restore the default order and open state', themeTip: 'Pick a color theme (instant switch, saved locally)', tl_end: 'Back to latest', tl_new: '{n} new messages', tl_new_a: '{n} new messages, back to latest' },
+    ja: { brand: 'AIB マルチAIワークスペース', emptyCat: 'この分類にはまだ項目がありません', inbox: '📥 受信箱', col_l: '機能', func: 'モジュール', tab_host: 'ホスト', tab_ext: '拡張', tab_theme: 'テーマ', you: 'あなた', crown: '王冠', crown_auto: '交互に表示', crown_king: '王', crown_queen: '女王', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AIログイン', sub_on: '有効', sub_off: '無効', sub_dl: 'ダウンロード可', sub_my: 'カスタム', fold_all: 'すべて閉じる', open_all: 'すべて開く', reset_lay: '既定に戻す', fold_all_t: 'すべて閉じる', open_all_t: 'すべて開く', reset_lay_t: '既定の順序と開閉状態に戻す', themeTip: '配色テーマを選択（即時反映）', tl_end: '最新へ戻る', tl_new: '新着 {n} 件', tl_new_a: '新着 {n} 件、最新へ戻る' },
+    ko: { brand: 'AIB 멀티 AI 워크스페이스', emptyCat: '이 분류에는 아직 항목이 없습니다', inbox: '📥 수신함', col_l: '기능', func: '모듈', tab_host: '호스트', tab_theme: '테마', you: '나', crown: '왕관', crown_auto: '번갈아 보기', crown_king: '왕', crown_queen: '여왕', tab_ext: '플러그인', tab_skill: 'SKILL', tab_gp: 'GITHUB', tab_login: 'AI 로그인', sub_on: '사용 중', sub_off: '비활성', sub_dl: '다운로드 가능', sub_my: '사용자 지정', fold_all: '모두 접기', open_all: '모두 펼치기', reset_lay: '기본값으로', fold_all_t: '모두 접기', open_all_t: '모두 펼치기', reset_lay_t: '기본 순서와 펼침 상태로 되돌리기', themeTip: '색상 테마 선택(즉시 적용)', tl_end: '최신으로', tl_new: '새 메시지 {n}개', tl_new_a: '새 메시지 {n}개, 최신으로' },
   };
   const uiW = (k) => { const T = UI_W[typeof askLang === 'function' ? askLang() : 'zh-TW'] || UI_W['zh-TW']; return T[k] || UI_W['zh-TW'][k] || k; };
   // 版本號提示片 1(Andy 11-30;DESIGN-update-notice-08de5 r1):滑到或鍵盤停在左上品牌字顯示這台 AIB 的版本。品牌字外觀不改;版本沒讀到或形狀不對就不出提示
@@ -6820,8 +6820,9 @@
     st.hold = false;
     st.pin = from;
     const out = (L) => L.map((h) => (typeof h === 'function' ? h() : h)).join(''); // seatFold 給的卡是函式:只產生畫得出來的那幾列
-    if (!from) { const so = segOf(key); return (so && so.more ? `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">${so.loadingBefore ? '讀取中…' : '讀更早的 ' + SEG_N + ' 行'}</button>` : so && key.indexOf('seat:') === 0 && oldCan(key.slice(5)) ? `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">${S.outOld[key.slice(5)] && S.outOld[key.slice(5)].busy ? '讀取中…' : '讀上一段對話'}</button>` : '') + out(hs); } // 分段:頁面上的都畫了,aibd 那邊還有更早的
-    return `<button type="button" class="k sm2 tlmore" data-tlmore="${esc(key)}">看更早的 ${Math.min(TL_CAP, from)} 列(前面還有 ${from} 列)</button>` + out(hs.slice(from));
+    // 「讀上一段 / 看更早」跟「回到最新」同一套膠囊,箭頭朝上(9ad07 q_9d7271ca)
+    if (!from) { const so = segOf(key); return (so && so.more ? `<button type="button" class="tlmore aibback up" data-tlmore="${esc(key)}"><i>${TL_SVG(true)}</i><span>${so.loadingBefore ? '讀取中…' : '讀更早的 ' + SEG_N + ' 行'}</span></button>` : so && key.indexOf('seat:') === 0 && oldCan(key.slice(5)) ? `<button type="button" class="tlmore aibback up" data-tlmore="${esc(key)}"><i>${TL_SVG(true)}</i><span>${S.outOld[key.slice(5)] && S.outOld[key.slice(5)].busy ? '讀取中…' : '讀上一段對話'}</span></button>` : '') + out(hs); } // 分段:頁面上的都畫了,aibd 那邊還有更早的
+    return `<button type="button" class="tlmore aibback up" data-tlmore="${esc(key)}"><i>${TL_SVG(true)}</i><span>看更早的 ${Math.min(TL_CAP, from)} 列(前面還有 ${from} 列)</span></button>` + out(hs.slice(from));
   }
   // 對話區跟不跟新輸出捲(Andy 12-07「往上拉時會一直被拉下來」;5b560):只看使用者有沒有往上捲。
   // 往上捲(滾輪、觸控板、鍵盤、拖捲軸)一下就鬆開;自己捲回最底(差 2 px 內)或按「回到最新」才再跟;換窗重設。
@@ -6839,8 +6840,17 @@
   function tlNewN(t) {
     const L = t.children ? [...t.children] : []; let i = S.tlFreeK ? L.findIndex((c) => tlRowK(c) === S.tlFreeK) : -1;
     if (i < 0) return Math.max(0, t.childElementCount - (S.tlFreeN || 0));
-    let n = 0; for (i++; i < L.length; i++) if (tlRowK(L[i]) && !L[i].classList.contains('mine')) n++;
+    let n = 0; for (i++; i < L.length; i++) if (tlRowK(L[i]) && !tlMine(L[i])) n++;
     return n;
+  }
+  const tlMine = (c) => c.classList.contains('mine') || c.classList.contains('me'); // 自己說的:共同對話 / 項目對話是 .me
+  // 鬆開之後新進來、最近說話的三位(後說的在後;同一位只算一次)。單席窗只有一位 ⇒ 不放
+  function tlNewBy(t) {
+    if (typeof S.tlKey === 'string' && S.tlKey.indexOf('seat:') === 0) return [];
+    const L = t.children ? [...t.children] : []; let i = S.tlFreeK ? L.findIndex((c) => tlRowK(c) === S.tlFreeK) : -1;
+    if (i < 0) return [];
+    const by = []; for (i++; i < L.length; i++) { const c = L[i], id = tlRowK(c) && !tlMine(c) ? (c.dataset && c.dataset.by) || '' : ''; if (!id) continue; const j = by.indexOf(id); if (j >= 0) by.splice(j, 1); by.push(id); }
+    return by.slice(-3);
   }
   // 往上看時重畫:記下畫面最上面那一則和它離頂多遠,畫完把它放回同一個位置(不靠瀏覽器的 overflow-anchor:Safari 沒有)
   // 錨點 = 第一則「上緣在畫面裡」的(正在讀的那則);上緣在畫面外、只露一截的那則自己變高變矮也算在上面、一起補回
@@ -6914,10 +6924,30 @@
   }
   function tlGlideStop() { tlWheelSmooth.on = false; }
   function tlStill() { try { return typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return true; } }
+  // 「回到最新」(9ad07 q_9d7271ca;Andy 看過 FINAL-back-to-latest-9ad07-1217 定案):對話區底邊正中、貼在工具列上方的膠囊,往上捲離底就出現(不必等新列);
+  // 沒有新訊息 = 深底 + 重點色框 + 重點色圓箭頭 +「回到最新」;有新訊息 = 整顆重點色 +「N 則新訊息」(超過 99 寫 99+)+ 最近三位說話的小頭像(單席窗不放)。
+  // 新訊息進來箭頭點兩下就停(只動 transform);減少動態不動。顏色只用佈景變數(--gold-cap / --gold-pale / --gold3 / --gold / --gold-deep;
+  // r40-look 算色保證字對底 ≥ 4.5:1,自訂重點色也一樣)。鈕一直佔位(只換看不看得到),出現 / 消失不改對話高度;自己說的(.me / .mine)不算新訊息。
+  const TL_SVG = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? 'M12 19V6M6 11.5l6-6 6 6' : 'M12 5v13M6 12.5l6 6 6-6'}"/></svg>`;
   function tlEndMark(t) {
-    if (!t.querySelector(':scope > [data-tlend]')) t.insertAdjacentHTML('beforeend', `<button type="button" class="k sm2 tlend" data-tlend="1">${esc(uiW('tl_end'))}</button>`);
-    { const b = t.querySelector(':scope > [data-tlend]'), n = S.tlFree ? tlNewN(t) : 0, w = n > 0 ? uiW('tl_new').replace('{n}', n) : uiW('tl_end'); if (b && b.nodeType === 1 && b.textContent !== w) b.textContent = w; }
-    t.classList.toggle('free', !!S.tlFree && t.childElementCount > (S.tlFreeN || 0)); // 鬆開而且下面有新的才出現;鈕一直佔位(只換看不看得到),出現 / 消失不改高度(往下捲到底不跳)
+    if (!t.querySelector(':scope > [data-tlend]')) t.insertAdjacentHTML('beforeend', `<button type="button" class="tlend aibback" data-tlend="1" aria-label="${esc(uiW('tl_end'))}"><i>${TL_SVG(false)}</i><span>${esc(uiW('tl_end'))}</span><em class="who" aria-hidden="true"></em></button>`);
+    const b = t.querySelector(':scope > [data-tlend]'); if (b && b.nodeType === 1) tlEndPaint(b, S.tlFree ? tlNewN(t) : 0, S.tlFree ? tlNewBy(t) : []);
+    t.classList.toggle('free', !!S.tlFree); // 往上捲離底就出現;捲回底、按下去就收(tlScrolled / tlEnd 把 tlFree 放掉)
+  }
+  // 色:r40 每一席的固定顏色(r40color);拿不到(舊頁)照席碼挑一個
+  const TL_COL = ['#3b7dd8', '#8a5cd6', '#1f9d6b', '#c2542f', '#b8861b', '#d04a8a'];
+  const tlCol = (id) => { try { const c = window.r40color && window.r40color.css(id); if (c) return c; } catch (e) { /* 拿不到照下面 */ } let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return TL_COL[h % TL_COL.length]; };
+  function tlEndPaint(b, n, by) {
+    const num = n > 99 ? '99+' : String(n), w = n > 0 ? uiW('tl_new') : uiW('tl_end'), k = (n > 0 ? num + '|' + by.join(',') + '|' : '') + w, prev = Number(b.getAttribute('data-n') || 0);
+    if (b.getAttribute('data-k') === k) return; // 數、頭像、語言都沒變就不動(重畫很多次)
+    b.setAttribute('data-k', k); b.setAttribute('data-n', String(n));
+    b.classList.toggle('new', n > 0);
+    const [x, y] = w.split('{n}'), sp = b.querySelector('span');
+    if (sp) sp.innerHTML = n > 0 ? `${esc(x)}<b>${num}</b>${esc(y || '')}` : esc(w);
+    b.setAttribute('aria-label', n > 0 ? uiW('tl_new_a').replace('{n}', num) : uiW('tl_end'));
+    const who = b.querySelector('.who');
+    if (who) { who.textContent = ''; for (const id of n > 0 ? by : []) { const u = document.createElement('u'), s = seatById(id); u.textContent = Array.from(String((s && seatShort(s)) || id))[0] || '?'; u.style.setProperty('--c', tlCol(id)); who.appendChild(u); } }
+    if (n > prev) { b.classList.remove('hop'); void b.offsetWidth; b.classList.add('hop'); } // 多了才點兩下(CSS 跑兩次就停)
   }
   function tlEnd() { tlGlideStop(); S.tlFree = false; const t = document.getElementById('tl'); if (!t) return; tlEndMark(t); const rm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; if (t.scrollTo) t.scrollTo({ top: 1e9, behavior: rm ? 'auto' : 'smooth' }); else t.scrollTop = 1e9; } // 平順捲到底(減少動態:直接到)
   // 「seat:<id>」那一窗的分段輸出(沒有分段 / 不是席窗 ⇒ null)
@@ -7273,7 +7303,7 @@
     const msgCard = (o, open) => {
       const pv = msgPv(o.pv), tm = o.tm || '';
       const whoExtra = `<span class="msg-pv">${esc(pv)}</span>${tm ? `<span class="msg-tm">${o.tmH || esc(tm)}</span>` : ''}<span class="msg-chv" aria-hidden="true">${CHV_SVG}</span>`;
-      return `<div class="msg ${open ? '' : 'fold '}${o.cls || ''}"${o.pid ? ` data-pid="${esc(o.pid)}"` : ''} data-mkey="${esc(o.key)}">${o.pre || ''}<div class="who">${o.who}${whoExtra}</div><div class="msg-det"><div class="msg-det-in">${o.det}</div></div></div>`;
+      return `<div class="msg ${open ? '' : 'fold '}${o.cls || ''}"${o.pid ? ` data-pid="${esc(o.pid)}"` : ''}${o.by ? ` data-by="${esc(o.by)}"` : ''} data-mkey="${esc(o.key)}">${o.pre || ''}<div class="who">${o.who}${whoExtra}</div><div class="msg-det"><div class="msg-det-in">${o.det}</div></div></div>`;
     };
     const foldMsgList = (rows, scope) => {
       const hasRun = rows.some((r) => r.run);
@@ -7302,7 +7332,7 @@
         const pv = typeof txt === 'string' ? txt : `(${m.len != null ? m.len : '?'} 字)`;
         const tm = fullT(m.created), tmH = tfs(m.created, null, false);
         const det = `<div class="body">${body}</div>${mine ? '' : workLine(m._seat, m.created)}<div class="tm">${esc(tm)}</div>${seen}`;
-        return msgCard({ cls: `${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}`.trim(), key, who: `${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}`, pv, tm, tmH, det }, open);
+        return msgCard({ cls: `${mine ? 'me' : ''} ${!mine && m.unread ? 'unread' : ''}`.trim(), key, by: mine ? '' : m._seat, who: `${who}${copyBtn('m:' + (m.message_id || m.created), txt)}${favBtn('m:' + (m.message_id || m.created), txt, m.from_seat, m.created, { seat_id: m._seat, message_id: m.message_id })}`, pv, tm, tmH, det }, open);
       } };
     });
     const noteRows = (S.autoNotes || []).map((n) => {
@@ -7360,7 +7390,7 @@
       const pre = p._shared ? '' : `<div class="ith" data-node="${esc(p._node)}" title="打開這一項的對話">📌 ${esc(String(p._title).slice(0, 40))}</div>`;
       const whoHtml = `${who}${autoTag(p)}${copyBtn('p:' + pid, p.body)}${favBtn('p:' + pid, p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pid })}`;
       const det = `<div class="body">${body}</div>${mine || !p._shared ? '' : workLine(p.from_seat, p.created)}${docLink(p)}<div class="tm">${esc(tm)}</div>${calls ? `<div class="seen"><span class="at">@</span>${calls}</div>` : ''}`;
-      return { t: String(p.created || ''), key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}">${pre}<div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${tmH}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
+      return { t: String(p.created || ''), key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}it ${mine ? 'me' : ''}${AUTO_CLS[autoOf(p)] || ''}" data-pid="${esc(pid)}"${mine ? '' : ` data-by="${esc(String(p.from_seat || '').replace(/^seat:/, ''))}"`} data-mkey="${esc(key)}">${pre}<div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${tmH}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
     });
   }
   // 0eed7 VERIFY-humanthread L1:內文提到的 @ 也會送 ⇒ 輸入框下面即時列「會送給誰」,送出前看得到
@@ -8897,7 +8927,7 @@
       const tm = fullT(p.created), tmH = tfs(p.created, null, false);
       const whoHtml = `${im && /seat:import$/.test(String(p.from_seat || p.from_key || '')) ? '<span class="lg sm imp" title="寄件人不明(匯入)">匯</span>' : who}${im}${autoTag(p)}${copyBtn('p:' + pid, p.body)}${favBtn('p:' + pid, p.body, p.from_seat || (p.sender_kind === 'human' ? 'human:' : ''), p.created, { thread_id: p._tid || (S.nt && S.nt.thread_id) || '', message_id: pid })}`;
       const det = `<div class="body">${body}</div>${docLink(p)}${im ? dmFoot(p) : ''}<div class="tm">${esc(tm)}</div>${calls ? `<div class="seen">${calls}</div>` : ''}${rb ? `<div class="seen rb"><span class="st">讀過</span>${rb}</div>` : ''}`;
-      return { key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}${mine ? 'me' : ''}${im ? ' imp' : ''}${AUTO_CLS[autoOf(p)] || ''}${S.hlPid && S.hlPid === pid ? ' hl' : ''}" data-pid="${esc(pid)}" data-mkey="${esc(key)}"><div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${tmH}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
+      return { key, pid, mk: (open) => `<div class="msg ${open ? '' : 'fold '}${mine ? 'me' : ''}${im ? ' imp' : ''}${AUTO_CLS[autoOf(p)] || ''}${S.hlPid && S.hlPid === pid ? ' hl' : ''}" data-pid="${esc(pid)}"${mine ? '' : ` data-by="${esc(String(p.from_seat || '').replace(/^seat:/, ''))}"`} data-mkey="${esc(key)}"><div class="who">${whoHtml}<span class="msg-pv">${esc(String(pv || '').replace(/\s+/g, ' ').trim())}</span><span class="msg-tm">${tmH}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in">${det}</div></div></div>` };
     });
     let lastKey = '';
     for (let i = items.length - 1; i >= 0; i--) if (items[i].key) { lastKey = items[i].key; break; }

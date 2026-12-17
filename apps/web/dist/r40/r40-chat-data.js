@@ -259,7 +259,7 @@
       if (s !== sig) {
         const had = new Set(PO.map((m) => m.id)), fresh = L.filter((m) => !had.has(m.id));
         sig = s; PO.length = 0; PO.push(...L);
-        if (window.__grp) window.__grp.changed(isNew && fresh.length > 0, isNew && fresh.some((m) => m.from_seat === 'andy'));
+        if (window.__grp) window.__grp.changed(isNew && fresh.length > 0, isNew && fresh.some((m) => m.from_seat === 'andy'), fresh.map((m) => m.from_seat)); // 第三個:誰說的(「回到最新」的小頭像、數幾則)
       }
   }
   // 看更早的對話:往前讀一段,捲軸停在原本看的那一則(新加在上面的高度補回去)
