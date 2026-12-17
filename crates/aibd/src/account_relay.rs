@@ -2945,6 +2945,43 @@ pub struct Moves {
     pub pending: BTreeMap<String, u64>,
 }
 
+/// What each countdown under way said (`{from, to, why, ends_at}`), for a page that opens again.
+fn said() -> &'static std::sync::Mutex<BTreeMap<String, Value>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, Value>>> =
+        std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+fn countdowns_said() -> BTreeMap<String, Value> {
+    said()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Seats whose automatic move failed, and when: not shown a countdown again for
+/// [`RELAY_EVERY_S`].
+fn failed_moves() -> &'static std::sync::Mutex<BTreeMap<String, u64>> {
+    static F: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// A book move of `seat` failed: whether it was one (then it is dropped and held back a while).
+fn move_failed(seat: &str) -> bool {
+    let was = book_moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat);
+    if was {
+        failed_moves()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(seat.to_owned(), now());
+    }
+    was
+}
+
 impl Moves {
     /// One look. `sig`: the book's sign now; `can`: the seats that may move now (re-read each
     /// look). The seats newly shown a countdown, and the seats to move now (their countdown
@@ -2984,7 +3021,7 @@ impl Moves {
     /// The person's answer to a countdown: `now` goes at the next look; a stop takes the
     /// countdown away (the caller writes the hold in the book). `false`: no countdown for it.
     pub fn choose(&mut self, seat: &str, now_go: bool) -> bool {
-        if !self.pending.contains_key(seat) {
+        if !self.pending.contains_key(seat) && !now_go {
             return false;
         }
         if now_go {
@@ -3058,16 +3095,44 @@ pub fn choose_act(body: &Value) -> Response {
     let (Some(seat), Some(c @ ("now" | "skip"))) = (seat, chose) else {
         return refuse(StatusCode::BAD_REQUEST, "invalid_request");
     };
-    let done = moves()
+    let home = crate::plugins_page::home_now();
+    // b58db 12-17 ④: 「改成現在換」 after a stop goes too (the stop is taken off)
+    let held = home
+        .as_deref()
+        .is_some_and(|h| read_book(h).relay_held.contains_key(seat));
+    let counting = moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .pending
+        .contains_key(seat);
+    if !counting && !(held && c == "now") {
+        return refuse(StatusCode::CONFLICT, "no_countdown");
+    }
+    moves()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .choose(seat, c == "now");
-    if !done {
-        return refuse(StatusCode::CONFLICT, "no_countdown");
+    if held && c == "now" {
+        if let Some(h) = home.as_deref() {
+            let _ = with_book(h, |b| {
+                b.relay_held.remove(seat);
+            });
+        }
+    }
+    said()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat);
+    if let Some(st) = state_slot().get().map(|(st, _)| st.clone()) {
+        append_event(
+            &st,
+            "account.relay_chosen",
+            json!({"seat": seat, "chose": c}),
+        );
     }
     // a stop is kept in the book: it holds across looks, book changes and a restart
     if c == "skip" {
-        let Some(home) = crate::plugins_page::home_now() else {
+        let Some(home) = home else {
             return refuse(StatusCode::INTERNAL_SERVER_ERROR, "no_home");
         };
         if with_book(&home, |b| {
@@ -3131,9 +3196,39 @@ pub fn start_recompute(st: AppState) {
                     })
                     .collect();
                 let b = read_book(&home);
-                let can = seats_to_move(&b, &live, t, &|s, f| in_use(&b, s, f), &|id| {
-                    usable(&home, id)
-                });
+                let held_back: Vec<String> = {
+                    let mut f = failed_moves()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    f.retain(|_, at| t.saturating_sub(*at) < RELAY_EVERY_S);
+                    f.keys().cloned().collect()
+                };
+                let can: Vec<String> =
+                    seats_to_move(&b, &live, t, &|s, f| in_use(&b, s, f), &|id| {
+                        usable(&home, id)
+                    })
+                    .into_iter()
+                    .filter(|s| !held_back.contains(s))
+                    .collect();
+                // a countdown that ended with no move (the seat no longer needs one) is said
+                let gone: Vec<String> = {
+                    let mut said = said()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let gone: Vec<String> =
+                        said.keys().filter(|s| !can.contains(s)).cloned().collect();
+                    for s in &gone {
+                        said.remove(s);
+                    }
+                    gone
+                };
+                for s in gone {
+                    append_event(
+                        &st,
+                        "account.relay_countdown_end",
+                        json!({"seat": s, "outcome": "not_needed"}),
+                    );
+                }
                 let (shown, go) = moves()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3148,12 +3243,13 @@ pub fn start_recompute(st: AppState) {
                     let to = b
                         .relay_to(fam, s, &cur, t, |id| usable(&home, id))
                         .map(|id| b.label(&id));
-                    append_event(
-                        &st,
-                        "account.relay_countdown",
-                        json!({"seat": s, "from": b.label(&cur), "to": to,
-                            "why": "account_full", "ends_at": t + MOVE_COUNTDOWN_S}),
-                    );
+                    let card = json!({"seat": s, "from": b.label(&cur), "to": to,
+                        "why": "account_full", "ends_at": t + MOVE_COUNTDOWN_S});
+                    said()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(s.clone(), card.clone());
+                    append_event(&st, "account.relay_countdown", card);
                 }
                 // read again: a countdown ran 30 s, what is free may have changed
                 let b = read_book(&home);
@@ -3185,6 +3281,17 @@ pub fn start_recompute(st: AppState) {
                 }
                 let given = share_out(&going, &running_on);
                 let moved = given.len();
+                for s in given.keys() {
+                    said()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(s);
+                    append_event(
+                        &st,
+                        "account.relay_countdown_end",
+                        json!({"seat": s, "outcome": "moving"}),
+                    );
+                }
                 targets()
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3991,6 +4098,18 @@ pub fn ensure_started(st: Option<AppState>) {
                     let r = rt.block_on(relay_one(&st, &home, &seat));
                     if let Err(why) = r {
                         tracing::info!(seat = %seat, why, "account relay: the seat waits");
+                        // an automatic move that could not go: said once, and not tried again
+                        // for RELAY_EVERY_S (no card every look for a seat that cannot move)
+                        if move_failed(&seat) {
+                            let _ = with_book(&home, |b| {
+                                b.waiting.remove(&seat);
+                            });
+                            append_event(
+                                &st,
+                                "account.relay_failed",
+                                json!({"seat": seat, "why": why, "auto": true}),
+                            );
+                        }
                     }
                 }
             }
@@ -4147,6 +4266,9 @@ pub fn list_body(home: &Path, on: bool, live: &[String], usage: &Value, t: u64) 
         "seat_accounts": book.seats,
         // 9ad07 12-15 ①: what each live seat's program runs now (the card shows this one)
         "seat_running": seats_running(live, &run),
+        // b58db 12-17: a page that opens again reads the moves under way and the stops
+        "relay_countdown": countdowns_said(),
+        "relay_held": book.relay_held.keys().collect::<Vec<_>>(),
         "terms_note": "請確認各家服務條款是否允許多帳號"})
 }
 
@@ -9987,7 +10109,9 @@ mod tests {
         assert!(m.choose("s3", true));
         let (_, go) = m.step(&held, &can, 601);
         assert_eq!(go, ["s3"], "reason: now_waited");
-        assert!(!m.choose("nobody", true));
+        // 「改成現在換」 after a stop: the caller took the hold off; choose("now") is taken
+        assert!(m.choose("nobody", true), "reason: now_after_stop_refused");
+        assert!(!m.choose("nobody2", false));
         // the hold is in the book, so it is read back after a restart
         let b = Book {
             relay_held: [("s3".to_owned(), 1)].into_iter().collect(),
