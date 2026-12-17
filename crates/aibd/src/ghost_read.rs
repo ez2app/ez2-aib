@@ -373,13 +373,40 @@ pub async fn list(st: &AppState, counts_only: bool, lim: Limits) -> Value {
                 .collect()
         })
         .unwrap_or_default();
+    // programs a seat left (r46 ghost-end §1): read on their own, never guessed
+    let left = match procs.clone() {
+        Some(p) => {
+            let m = metas.clone();
+            tokio::task::spawn_blocking(move || crate::ghost_left::left_with(&p, &m))
+                .await
+                .ok()
+        }
+        None => None,
+    };
+    let left_pids: Vec<u32> = left.iter().flatten().map(|l| l.pid).collect();
     let (outside_v, outside_muted) = procs.as_deref().map_or((Vec::new(), 0), |p| {
         outside(p, std::process::id(), &muted_exe)
+    });
+    // a program listed as left is not listed again as outside
+    let outside_v: Vec<Value> = outside_v
+        .into_iter()
+        .filter(|r| {
+            r["pid"]
+                .as_u64()
+                .is_none_or(|pid| !left_pids.iter().any(|l| u64::from(*l) == pid))
+        })
+        .collect();
+    let left_v: Option<Vec<Value>> = left.as_ref().map(|ls| {
+        ls.iter()
+            .map(|l| {
+                crate::ghost_left::left_view(l, st.sessions.live_session(&l.seat_id).is_some())
+            })
+            .collect()
     });
     let counts = json!({
         "seats": shown.len(),
         "outside": procs.as_ref().map(|_| outside_v.len()),
-        "left": Value::Null,
+        "left": left_v.as_ref().map(Vec::len),
         "muted": muted_n + outside_muted,
     });
     let at = crate::sessions::now_rfc3339();
@@ -399,7 +426,7 @@ pub async fn list(st: &AppState, counts_only: bool, lim: Limits) -> Value {
         "limits": {"stuck_min": lim.stuck_min, "wake_min": lim.wake_min, "idle_min": lim.idle_min},
         "seats": seats_v,
         "outside": outside_v,
-        "left": [],
+        "left": left_v.unwrap_or_default(),
         "rest_all": ghost::rest_all(&rows),
         "counts": counts,
     });

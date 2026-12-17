@@ -220,7 +220,67 @@ impl Macos {
         let c: ProcPidCoalitionInfo = pidinfo(pid, PROC_PIDCOALITIONINFO)?;
         Ok(c.coalition_id[0])
     }
+
+    /// E1 ([`crate::endone`]): the whole `proc_bsdinfo` (M2), for the uid, real and saved uid,
+    /// start and controlling terminal read in one call.
+    pub(crate) fn bsd_raw(&self, pid: u32) -> Result<libc::proc_bsdinfo, SysError> {
+        pidinfo(pid, libc::PROC_PIDTBSDINFO)
+    }
+
+    /// E1: the program's full path (`proc_pidpath`).
+    pub(crate) fn exe_path(&self, pid: u32) -> Result<std::path::PathBuf, SysError> {
+        use std::os::unix::ffi::OsStrExt;
+        let pid = pid_arg(pid)?;
+        let mut buf = vec![0u8; EXE_PATH_MAX];
+        let size = u32::try_from(buf.len()).map_err(|_| SysError::Unknown)?;
+        clear_errno();
+        // SAFETY: `buf` is a live, exclusively borrowed `size`-byte buffer; the kernel writes
+        // at most `size` bytes and returns how many.
+        let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast::<c_void>(), size) };
+        if n <= 0 {
+            return Err(SysError::from_errno(errno()));
+        }
+        let n = usize::try_from(n).map_err(|_| SysError::Unknown)?;
+        let path = buf.get(..n).ok_or(SysError::Unknown)?;
+        Ok(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(path)))
+    }
+
+    /// E1: the session id of `pid` (`getsid`), to tell whether its terminal's session leader
+    /// still runs.
+    pub(crate) fn session_of(&self, pid: u32) -> Result<u32, SysError> {
+        let pid = pid_arg(pid)?;
+        clear_errno();
+        // SAFETY: plain call with a pid; no memory is passed.
+        let sid = unsafe { libc::getsid(pid) };
+        if sid < 0 {
+            return Err(SysError::from_errno(errno()));
+        }
+        u32::try_from(sid).map_err(|_| SysError::Unknown)
+    }
+
+    /// E1: one signal to the one process `pid` (never a group: `pid` is above 1, checked here
+    /// as well as by the caller). macOS has no pidfd: the caller compared the start time with
+    /// M2 microseconds before; a pid ended and reused inside that gap is not ruled out
+    /// (afb95 REVIEW-r46-ghost-end §4.3).
+    pub(crate) fn signal_one(&self, pid: u32, hard: bool) -> Result<(), SysError> {
+        let pid = pid_arg(pid)?;
+        if pid <= 1 {
+            return Err(SysError::BadPid);
+        }
+        let sig = if hard { libc::SIGKILL } else { libc::SIGTERM };
+        clear_errno();
+        // SAFETY: plain call with a positive pid above 1 (one process, never a group) and a
+        // signal number; no memory is passed.
+        let rc = unsafe { libc::kill(pid, sig) };
+        if rc != 0 {
+            return Err(SysError::from_errno(errno()));
+        }
+        Ok(())
+    }
 }
+
+/// `PROC_PIDPATHINFO_MAXSIZE` (`libproc.h`: 4 * MAXPATHLEN).
+const EXE_PATH_MAX: usize = 4 * 1024;
 
 impl Macos {
     /// #614: the environment of `pid` through `sysctl(KERN_PROCARGS2)`, cut

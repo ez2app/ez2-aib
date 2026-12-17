@@ -1,0 +1,435 @@
+//! Ghost seats: the programs a seat left behind (r46; DESIGN-r46-ghost-end-18992-1218 §1,
+//! afb95 REVIEW-r46-ghost-end 4c7fad58eb703710 §4.1, M1, L2, L3).
+//!
+//! A program is listed as left when all of these hold:
+//! - it runs as this account (the snapshot's user, then again on [`aib_sys::endone::look`]'s
+//!   read: uid / SID, afb95 M1);
+//! - it is not aibd and not under aibd's tree (a live seat's work is `work_running`);
+//! - its parent is gone (pid 0 / 1, or a parent the snapshot does not hold);
+//! - its working folder is inside a seat's own folder (compared by whole path components);
+//! - it has no controlling terminal whose session leader still runs (a person's own shell
+//!   that went into a seat folder is never offered, afb95 §4.1).
+//!
+//! What is not read is not listed: a folder or program path sysinfo could not read (Windows
+//! reads it from the process's PEB; a 32-/64-bit mix may not be read, afb95 L3), a look that
+//! failed. The list says nothing rather than guess.
+//!
+//! Linux: aibd is its seats' subreaper (`aib_sys::report_fd`), so what a seat leaves stays under
+//! aibd and is not listed here; only what reached init or a user manager is.
+//!
+//! The page gets the program's file name only. Its full path takes part in the row's `id` and
+//! nothing else (afb95 decision 2, L2).
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use aib_sys::endone::{Seen, Want};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::api::AppState;
+use crate::ghost_read::Proc;
+
+/// One program a seat left behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Left {
+    /// sha256 of pid, start and the full program path; 16 hex characters
+    pub id: String,
+    pub pid: u32,
+    /// start, seconds since 1970 (the snapshot's)
+    pub started: u64,
+    /// the program's file name: what the page and the window show
+    pub name: String,
+    pub rss: u64,
+    pub seat_id: String,
+    /// what [`aib_sys::endone::end_checked`] compares on what it ends
+    pub want: Want,
+}
+
+/// The row's id: pid, start and the full path, hashed; the path goes nowhere else.
+pub fn left_id(pid: u32, started: u64, exe: &Path) -> String {
+    let mut h = Sha256::new();
+    h.update(format!("{pid}\n{started}\n").as_bytes());
+    h.update(exe.to_string_lossy().as_bytes());
+    h.finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The snapshot's candidates: this account, not aibd or under it, parent gone.
+pub fn orphans(procs: &[Proc], aibd: u32) -> Vec<u32> {
+    let Some(me) = procs
+        .iter()
+        .find(|p| p.pid == aibd)
+        .and_then(|p| p.user.clone())
+    else {
+        return Vec::new();
+    };
+    procs
+        .iter()
+        .filter(|p| p.pid > 1 && p.pid != aibd && p.user.as_ref() == Some(&me))
+        // under aibd ⇒ every parent up to aibd is in the snapshot: never "parent gone"
+        .filter(|p| p.parent <= 1 || !procs.iter().any(|q| q.pid == p.parent))
+        .map(|p| p.pid)
+        .collect()
+}
+
+/// The seat whose own folder holds `cwd`, compared by whole path components (`/a/seat1` does
+/// not hold `/a/seat10`); the deepest folder wins. A folder that is the home folder or above
+/// it is never a seat's for this (it would hold everything).
+pub fn seat_of_cwd<'a>(
+    cwd: &Path,
+    seats: &'a [(String, PathBuf)],
+    home: Option<&Path>,
+) -> Option<&'a str> {
+    seats
+        .iter()
+        .filter(|(_, d)| d.has_root() && d.components().count() > 2)
+        .filter(|(_, d)| home.is_none_or(|h| !h.starts_with(d)))
+        .filter(|(_, d)| cwd.starts_with(d))
+        .max_by_key(|(_, d)| d.components().count())
+        .map(|(s, _)| s.as_str())
+}
+
+/// The left programs from a snapshot, the candidates' (folder, program path), and a fresh
+/// [`aib_sys::endone::look`] of each (`look`; `None` = not read ⇒ not listed). `me` is this
+/// account as `look` gives it.
+pub fn left_from(
+    procs: &[Proc],
+    aibd: u32,
+    seats: &[(String, PathBuf)],
+    home: Option<&Path>,
+    paths: &BTreeMap<u32, (PathBuf, PathBuf)>,
+    look: impl Fn(u32) -> Option<Seen>,
+    me: &[u8],
+) -> Vec<Left> {
+    let mut out = Vec::new();
+    for pid in orphans(procs, aibd) {
+        let Some(p) = procs.iter().find(|p| p.pid == pid) else {
+            continue;
+        };
+        let Some((cwd, exe)) = paths.get(&pid) else {
+            continue;
+        };
+        let Some(seat) = seat_of_cwd(cwd, seats, home) else {
+            continue;
+        };
+        let Some(seen) = look(pid) else {
+            continue;
+        };
+        if me.is_empty() || seen.owner != me || seen.tty_open == Some(true) || seen.pid != pid {
+            continue;
+        }
+        // the snapshot and the look name the same program (no pid reused between them)
+        if seen.exe.file_name() != exe.file_name() {
+            continue;
+        }
+        let name = exe
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        out.push(Left {
+            id: left_id(pid, p.start, exe),
+            pid,
+            started: p.start,
+            name,
+            rss: p.rss,
+            seat_id: seat.to_owned(),
+            want: Want {
+                pid,
+                start: seen.start,
+                exe: seen.exe,
+            },
+        });
+    }
+    out
+}
+
+/// Each candidate's working folder and program path, read for them alone; one that is not
+/// read is left out. Blocking.
+pub fn paths_of(pids: &[u32]) -> BTreeMap<u32, (PathBuf, PathBuf)> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let mut out = BTreeMap::new();
+    if pids.is_empty() {
+        return out;
+    }
+    let Ok(mut sys) = System::new() else {
+        return out;
+    };
+    let want: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect();
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&want),
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cwd(UpdateKind::OnlyIfNotSet)
+            .with_exe(UpdateKind::OnlyIfNotSet),
+    );
+    for (pid, p) in sys.processes() {
+        if let (Some(cwd), Some(exe)) = (p.cwd(), p.exe()) {
+            if !cwd.as_os_str().is_empty() && !exe.as_os_str().is_empty() {
+                out.insert(pid.as_u32(), (cwd.to_path_buf(), exe.to_path_buf()));
+            }
+        }
+    }
+    out
+}
+
+/// The seats' own folders, resolved (host and site seats are the person's own doors: never).
+pub fn seat_dirs(metas: &[aib_store::SeatMeta]) -> Vec<(String, PathBuf)> {
+    metas
+        .iter()
+        .filter(|m| !matches!(m.mode.as_deref(), Some("host" | "site")))
+        .filter_map(|m| {
+            let d = std::fs::canonicalize(&m.cwd).ok()?;
+            Some((m.seat_id.clone(), drive_path(d)))
+        })
+        .collect()
+}
+
+/// Windows `canonicalize` answers `\\?\C:\…` and the snapshot's folders are `C:\…`: a drive
+/// path loses the verbatim prefix so the two compare. UNC paths stay as they are.
+fn drive_path(p: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        if let Some(rest) = p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+            if rest.as_bytes().get(1) == Some(&b':') {
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    p
+}
+
+/// The left programs now from a snapshot already taken. Blocking.
+pub fn left_with(procs: &[Proc], metas: &[aib_store::SeatMeta]) -> Vec<Left> {
+    let aibd = std::process::id();
+    let cands = orphans(procs, aibd);
+    if cands.is_empty() {
+        return Vec::new();
+    }
+    let Ok(me) = aib_sys::endone::me() else {
+        return Vec::new();
+    };
+    let seats = seat_dirs(metas);
+    let home = crate::seats::home_dir(|k| std::env::var(k).ok());
+    let paths = paths_of(&cands);
+    left_from(
+        procs,
+        aibd,
+        &seats,
+        home.as_deref(),
+        &paths,
+        |pid| aib_sys::endone::look(pid).ok(),
+        &me,
+    )
+}
+
+/// The left programs now, read afresh (the end act reads them before the window and again
+/// after it).
+pub async fn left_now(st: &AppState) -> Vec<Left> {
+    let store = st.store.clone();
+    tokio::task::spawn_blocking(move || {
+        let metas = store.seat_metas().unwrap_or_default();
+        crate::ghost_read::procs_now().map_or_else(Vec::new, |p| left_with(&p, &metas))
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// One row as the person's page gets it: the file name only, never a folder or a path.
+pub fn left_view(l: &Left, seat_running: bool) -> Value {
+    json!({
+        "id": l.id,
+        "kind": "tool",
+        "exe": l.name,
+        "pid": l.pid,
+        "started_at": (l.started > 0).then(|| crate::install::rfc3339(l.started)),
+        "rss": l.rss,
+        "seat_code": crate::seats::seat_code(&l.seat_id),
+        "seat_gone": !seat_running,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// This test's own account as the snapshot reads it (no Uid is built from text: its form
+    /// differs per OS); another account is one not read.
+    fn mine() -> Option<sysinfo::Uid> {
+        crate::ghost_read::procs_now()
+            .and_then(|ps| ps.into_iter().find(|x| x.pid == std::process::id()))
+            .and_then(|x| x.user)
+    }
+
+    fn p(pid: u32, parent: u32, user: &Option<sysinfo::Uid>) -> Proc {
+        Proc {
+            pid,
+            parent,
+            name: "node".into(),
+            rss: 10,
+            start: 1_700_000_000,
+            user: user.clone(),
+        }
+    }
+
+    const AIBD: u32 = 100;
+    const ME: &[u8] = b"501";
+
+    fn snap(me: &Option<sysinfo::Uid>) -> Vec<Proc> {
+        let other = None;
+        vec![
+            p(1, 0, &other),
+            p(AIBD, 1, me),
+            // a seat's CLI and its work: under aibd
+            p(200, AIBD, me),
+            p(201, 200, me),
+            // left: parent gone (1)
+            p(300, 1, me),
+            // left: parent not in the snapshot
+            p(301, 999, me),
+            // another account's orphan
+            p(302, 1, &other),
+            // a parent that still runs, outside aibd
+            p(400, 1, me),
+            p(401, 400, me),
+        ]
+    }
+
+    fn seen(pid: u32, owner: &[u8], exe: &str, tty: Option<bool>) -> Seen {
+        Seen {
+            pid,
+            start: 7,
+            owner: owner.to_vec(),
+            exe: PathBuf::from(exe),
+            tty_open: tty,
+        }
+    }
+
+    fn seats() -> Vec<(String, PathBuf)> {
+        vec![
+            ("seat_aaaaaaaaaaaaaaaa".into(), PathBuf::from("/w/seat1")),
+            (
+                "seat_bbbbbbbbbbbbbbbb".into(),
+                PathBuf::from("/w/seat1/sub"),
+            ),
+        ]
+    }
+
+    /// The snapshot's candidates: this account, parent gone, not under aibd.
+    #[test]
+    fn only_this_accounts_orphans_outside_aibd_are_candidates() {
+        let me = mine();
+        assert!(me.is_some(), "this test's own account is read");
+        let s = snap(&me);
+        let mut got = orphans(&s, AIBD);
+        got.sort_unstable();
+        assert_eq!(got, vec![300, 301, 400]);
+        // aibd's own user not read ⇒ nobody
+        let mut t = snap(&me);
+        t[1].user = None;
+        assert!(orphans(&t, AIBD).is_empty());
+    }
+
+    /// A folder is a seat's by whole components; the deepest seat wins; the home folder or
+    /// above never holds anything.
+    #[test]
+    fn a_seat_holds_a_folder_by_whole_components() {
+        let s = seats();
+        let at = |c: &str, h: Option<&str>| {
+            seat_of_cwd(Path::new(c), &s, h.map(Path::new)).map(str::to_owned)
+        };
+        assert_eq!(
+            at("/w/seat1/src", None).as_deref(),
+            Some("seat_aaaaaaaaaaaaaaaa")
+        );
+        assert_eq!(
+            at("/w/seat1/sub/x", None).as_deref(),
+            Some("seat_bbbbbbbbbbbbbbbb")
+        );
+        assert_eq!(at("/w/seat10", None), None);
+        assert_eq!(at("/w", None), None);
+        let home = vec![(
+            "seat_cccccccccccccccc".to_owned(),
+            PathBuf::from("/Users/u"),
+        )];
+        assert_eq!(
+            seat_of_cwd(Path::new("/Users/u/x"), &home, Some(Path::new("/Users/u"))),
+            None
+        );
+        let root = vec![("seat_cccccccccccccccc".to_owned(), PathBuf::from("/w"))];
+        assert_eq!(seat_of_cwd(Path::new("/w/x"), &root, None), None);
+    }
+
+    fn paths() -> BTreeMap<u32, (PathBuf, PathBuf)> {
+        let mut m = BTreeMap::new();
+        m.insert(300, ("/w/seat1/src".into(), "/opt/n/bin/node".into()));
+        m.insert(301, ("/elsewhere".into(), "/opt/n/bin/node".into()));
+        m.insert(302, ("/w/seat1".into(), "/opt/n/bin/node".into()));
+        m.insert(400, ("/w/seat1".into(), "/opt/n/bin/node".into()));
+        m
+    }
+
+    /// Listed: an orphan in a seat's folder, looked at as this account with no open terminal;
+    /// the want is the look's. Not listed: another folder, another account on the look, an
+    /// open terminal, another program on the look, a look not read.
+    #[test]
+    fn a_left_program_is_this_accounts_orphan_in_a_seat_folder_with_no_open_terminal() {
+        let me = mine();
+        assert!(me.is_some(), "this test's own account is read");
+        let s = snap(&me);
+        let look = |pid: u32| match pid {
+            300 => Some(seen(300, ME, "/opt/n/bin/node", Some(false))),
+            400 => Some(seen(400, ME, "/opt/n/bin/node", Some(true))),
+            _ => Some(seen(pid, ME, "/opt/n/bin/node", None)),
+        };
+        let got = left_from(&s, AIBD, &seats(), None, &paths(), look, ME);
+        assert_eq!(got.len(), 1, "{got:?}");
+        let l = &got[0];
+        assert_eq!((l.pid, l.name.as_str()), (300, "node"));
+        assert_eq!(l.seat_id, "seat_aaaaaaaaaaaaaaaa");
+        assert_eq!(l.want.start, 7);
+        assert_eq!(
+            l.id,
+            left_id(300, 1_700_000_000, Path::new("/opt/n/bin/node"))
+        );
+        // the look says another account / another program / nothing ⇒ not listed
+        for other in [
+            Some(seen(300, b"0", "/opt/n/bin/node", None)),
+            Some(seen(300, ME, "/opt/n/bin/python3", None)),
+            Some(seen(300, ME, "/opt/n/bin/node", Some(true))),
+            None,
+        ] {
+            let got = left_from(&s, AIBD, &seats(), None, &paths(), |_| other.clone(), ME);
+            assert!(got.is_empty(), "{other:?}");
+        }
+    }
+
+    /// The id changes with the path, so the same pid and start with another program is another
+    /// row; the page row has the file name only.
+    #[test]
+    fn the_id_holds_the_path_and_the_page_gets_the_name_only() {
+        let a = left_id(300, 9, Path::new("/opt/a/node"));
+        assert_ne!(a, left_id(300, 9, Path::new("/opt/b/node")));
+        assert_ne!(a, left_id(301, 9, Path::new("/opt/a/node")));
+        assert_ne!(a, left_id(300, 10, Path::new("/opt/a/node")));
+        assert_eq!(a.len(), 16);
+        let l = Left {
+            id: a,
+            pid: 300,
+            started: 0,
+            name: "node".into(),
+            rss: 1,
+            seat_id: "seat_aaaaaaaaaaaaaaaa".into(),
+            want: Want {
+                pid: 300,
+                start: 7,
+                exe: "/opt/a/node".into(),
+            },
+        };
+        let v = left_view(&l, false);
+        assert_eq!(v["exe"], "node");
+        assert_eq!(v["seat_gone"], true);
+        assert!(!v.to_string().contains("/opt"), "{v}");
+    }
+}

@@ -62,6 +62,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::ghost_act::REST,
     crate::ghost_act::REST_ALL,
     crate::ghost_act::MUTE,
+    crate::ghost_end::END,
     crate::registry::ROLE_ADD,
     crate::registry::PERSONA_ADD,
     crate::registry::BRAIN_ADD,
@@ -1384,7 +1385,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             crate::ghost_act::ASK
             | crate::ghost_act::REST
             | crate::ghost_act::REST_ALL
-            | crate::ghost_act::MUTE,
+            | crate::ghost_act::MUTE
+            | crate::ghost_end::END,
         ) => {
             if page.carried || held_as_user_page(&page).await {
                 return refuse(
@@ -1399,6 +1401,7 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 Some(crate::ghost_act::REST) => crate::ghost_act::rest(st, body, by).await,
                 Some(crate::ghost_act::REST_ALL) => crate::ghost_act::rest_all(st, body, by).await,
                 Some(crate::ghost_act::MUTE) => crate::ghost_act::mute(st, body).await,
+                Some(crate::ghost_end::END) => crate::ghost_end::end(st, body, by).await,
                 _ => refuse(StatusCode::BAD_REQUEST, "unknown_act_type", "not a ghost act"),
             };
         }

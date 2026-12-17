@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 72] = [
+pub const ACTIONS: [(&str, &str); 74] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::rules::OP, "改 AI 資源規矩"),
@@ -180,6 +180,8 @@ pub const ACTIONS: [(&str, &str); 72] = [
     (crate::seat_tick::OP_RESUME, "讓暫停的定時送話恢復"),
     (crate::ghost_act::OP_REST, "讓一席先休息(還有事沒做完)"),
     (crate::ghost_act::OP_REST_ALL, "讓幾席一起先休息"),
+    (crate::ghost_end::OP_END, "請一席留下的程式自己結束"),
+    (crate::ghost_end::OP_END_HARD, "強制結束一席留下的程式"),
     (crate::perm_tpl::OP, "讓權限模板多開項目"),
     (
         crate::perm_apply::OP_OPEN,
@@ -408,6 +410,31 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
                 seat_code(&v)?,
                 blocks.join("、")
             )
+        }
+        // r46 ghost-end (afb95 REVIEW-r46-ghost-end §4.2, M3): the program's file name, pid,
+        // start and seat, all from aibd's own lookup; force says it does not ask first
+        crate::ghost_end::OP_END | crate::ghost_end::OP_END_HARD => {
+            let exe = v["exe"].as_str().filter(|e| {
+                !e.is_empty() && !e.contains(['/', '\\']) && !e.chars().any(char::is_control)
+            })?;
+            let at = v["started_at"].as_str().filter(|t| {
+                t.len() <= 32
+                    && t.bytes().all(|b| {
+                        b.is_ascii_digit() || matches!(b, b'-' | b':' | b'T' | b'Z' | b'+' | b'.')
+                    })
+            });
+            let at = at.map_or(String::new(), |t| format!(",{t} 開始"));
+            let what = format!(
+                "席 {} 留下的程式 {}(pid {}{at})",
+                seat_code(&v)?,
+                crate::owner_ok::cut_to(exe, 40),
+                n("pid")?
+            );
+            if operation == crate::ghost_end::OP_END_HARD {
+                format!("強制結束{what}。不會先請它自己結束，會直接結束，沒存的東西會不見。只結束這一個，它開的程式不動")
+            } else {
+                format!("請{what}自己結束。只結束這一個，它開的程式不動")
+            }
         }
         crate::ghost_act::OP_REST_ALL => {
             let safe: Vec<String> = v["safe"]
@@ -1062,6 +1089,9 @@ pub const IDLE: &[(&str, Idle)] = &[
     // r46 ghost seats: a seat not running, an empty batch ⇒ nothing, before any window
     (crate::ghost_act::OP_REST, Idle::Checked),
     (crate::ghost_act::OP_REST_ALL, Idle::Checked),
+    // a program not in the left list now ⇒ 409 changed, before any window
+    (crate::ghost_end::OP_END, Idle::Checked),
+    (crate::ghost_end::OP_END_HARD, Idle::Checked),
     (crate::provider_login::OP, Idle::Unaudited),
     (crate::session_policy_setup::OP, Idle::Unaudited),
     // every program found named already ⇒ policy_nothing_new before the ask
@@ -1211,6 +1241,8 @@ pub const WIRED: &[&str] = &[
     crate::seat_tick::OP_RESUME,
     crate::ghost_act::OP_REST,
     crate::ghost_act::OP_REST_ALL,
+    crate::ghost_end::OP_END,
+    crate::ghost_end::OP_END_HARD,
     crate::provider_login::OP, // provider.login (重新登入)
     // session_policy.init (W-10: no hold, a fresh check each time)
     crate::session_policy_setup::OP,

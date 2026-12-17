@@ -114,6 +114,8 @@ pub mod gh_token;
 pub mod gh_view;
 pub mod ghost;
 pub mod ghost_act;
+pub mod ghost_end;
+pub mod ghost_left;
 pub mod ghost_read;
 pub mod git_cred;
 pub mod grants;
