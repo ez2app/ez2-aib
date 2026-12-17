@@ -231,6 +231,8 @@
   // 排隊中:aibd 同時只跑 N 個場次,滿了新開 / 重開的席排隊、說話送不到它,直到有席停
   const queuedOf = (s) => { if (s && s.queue && typeof s.queue === 'object') { const lim = Number(s.queue.limit) || 0; if (lim) S.maxRun = lim; return { pos: Number(s.queue.position) || 0, slots: lim || S.maxRun || 0 }; } const x = s && lastSession(s.seat_id); if (!x || x.state !== 'pending') return null; const q = x.queue || (S.qv && S.qv[x.id]) || {}; return { pos: Number(q.position) || 0, slots: Number(q.slots) || S.maxRun || 0 }; }; // a9136 fe15f9d18:席 JSON queue {position, limit};舊 aibd 讀場次
   // r40 外框左欄問這一席是不是在排隊(r40-split S35e;五碼 = seat_ 後 5 碼):只讀,不改畫面
+  // r44 問答鈕(r40-qa-btn.js,b58db 12-17):現在是哪一席的窗('shared' / 'node' / seat_id)、aibd 有沒有那個動作;S 在這支裡面，外面讀不到
+  if (typeof window !== 'undefined') { window.__seatMode = () => S.mode; window.__hasAct = (t) => hasAct(t); }
   if (typeof window !== 'undefined') window.__seatQueued = (c) => { const s = (S.seats || []).find((x) => x && String(x.seat_id || '').replace(/^seat_/, '').slice(0, 5) === String(c || '')); return !!(s && !isLegacy(s) && queuedOf(s)); };
   const qText = (q) => '同時最多 ' + (q.slots || '幾') + ' 席在跑,都在用' + (q.pos ? ';它排第 ' + q.pos + ' 位' : '') + '。停掉一席它就開始;排到之前說的話它收不到';
   const isStopped = (s) => !!s && !isLegacy(s) && (() => { const x = lastSession(s.seat_id); return !x || !(x.state === 'running' || x.state === 'pending'); })();
@@ -6527,10 +6529,12 @@
     return `<span class="tku" title="${esc(tip)}" aria-label="${esc(said)}"> · ✨ ${tuNum(fresh)}${hit ? ' + ⚡ ' + tuNum(hit) : ''}${bill ? ' · ' + bill : ''}</span>`;
   }
   // 收起的卡那一行也帶「· 🔑 12.3k token」(9ad07 12-15:不必展開才看得到);展開的照舊畫在底列時間後
+  // r44 成品小卡(b58db,Andy 12-17 20:0x「AI 產生的截圖、網頁旁邊都要有個預覽可以點擊」):r40 對話框才有 r40-arts.js;角落「📎 n 個成品」、內文下方畫卡
   function outCard(lg, key, text, at, open, act, tu) {
-    const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}<span class="msg-tm">${tfs(at, null, false)}</span>${open ? '' : tuHtml(tu)}<span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
+    const AR = typeof window !== 'undefined' && window.__r40Arts ? window.__r40Arts : null;
+    const head = `<div class="who">${lg}${open ? '' : `<span class="msg-pv">${esc(String(text).replace(/\s+/g, ' ').trim().slice(0, 120))}</span>`}${AR ? AR.badge(text, key) : ''}<span class="msg-tm">${tfs(at, null, false)}</span>${open ? '' : tuHtml(tu)}<span class="msg-chv" aria-hidden="true">${typeof CHV_SVG === 'string' ? CHV_SVG : ''}</span></div>`;
     if (!open) return `<div class="msg out fold" data-mkey="${esc(key)}" data-lazy="1">${head}</div>`;
-    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${mdHtml(text)}</div><div class="tm">${tfs(at, fullT(at), false)}${tuHtml(tu)}<span class="oact">${act || ''}</span></div></div></div></div>`;
+    return `<div class="msg out" data-mkey="${esc(key)}">${head}<div class="msg-det"><div class="msg-det-in"><div class="body">${mdHtml(text)}</div>${AR ? AR.block(text, key, S.mode) : ''}<div class="tm">${tfs(at, fullT(at), false)}${tuHtml(tu)}<span class="oact">${act || ''}</span></div></div></div></div>`;
   }
 
   // 「最新一段」在全部列上判(只畫最近 200 列之前),所以只畫 200 列不會讓別段變成「最新」
@@ -17304,6 +17308,7 @@
             if (/"session\.output_(segment|paused|resumed)"/.test(blk) && S.segInfo) for (const k in S.segInfo) S.segInfo[k].dirty = true; // 段列表重讀(下一輪 loadOutSeg)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
             if (blk.includes('"type":"dev_flow.file_state"')) flowFileRead(); // 流程檔打不開了 / 又讀得到了
+            if (R40_FRAME && blk.includes('"qa.changed"')) window.dispatchEvent(new CustomEvent('r40qa:changed')); // r44 問答:aibd 只說哪一對變了(不帶字),問答鈕重數、浮板重讀
             if (R40_FRAME && blk.includes('"thread.posted"') && typeof window.__r40Poke === 'function') window.__r40Poke(); // r40 對話層:有新貼文才讀整串(b58db 12-15 page-perf)
             if (R40_FRAME && blk.includes('"nav_folders.changed"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); } catch (e) { /* 外框不在就等它回前景再讀 */ } } // r40 分類夾:別的視窗改了,外框讀一次(同一條串流,不另開)
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀

@@ -196,6 +196,8 @@ for (const [name, f] of JS) {
   if (name === 'chat-group40.js') s = once(s, 'h=`<h5>${v} ${L.length} 位按的</h5>', 'h=`<h5>${v===\'agree\'&&window.__r40Agree?E(window.__r40Agree.head(L.length)):`${v} ${L.length} 位按的`}</h5>', 'C45c');
   // C46(b58db 12-17 r42,aeb5c r42pre N、9ad07 派):「AI 在做什麼」把排隊中的席算進閒置中 ⇒ 仍放閒置那格(格的鍵 aibd page_prefs STATES 只收 8 個，不另開格),
   //   但那格的標題寫「閒置中 · 排隊 n」,排隊那位的提示寫排隊中;排隊有變就重畫(簽章帶排隊旗標)。排隊只有 ws.js 的 __seatQueued 知道
+  // C47(b58db 12-17 r44,Andy 20:0x「AI 產生的截圖、網頁旁邊都要有個預覽可以點擊」):共同對話裡 AI 的回覆，內文下方畫成品小卡(r40-arts.js);真人 / AIB 自己的不畫
+  if (name === 'chat-group40.js') s = once(s, "<button class=\"gz-m\" data-gzm=\"${m.id}\" hidden>${full.has(m.id)?'收短':'展開全文'}</button>`:''}", "<button class=\"gz-m\" data-gzm=\"${m.id}\" hidden>${full.has(m.id)?'收短':'展開全文'}</button>`:''}${m.body&&window.__r40Arts&&sid(m)!=='andy'&&sid(m)!=='system'&&!/^human:/.test(String(m.from_seat||''))?window.__r40Arts.block(m.body,'g:'+m.id,String(m.from_seat||'')):''}", 'C47');
   if (name === 'chat-room40.js') {
     s = once(s, "function want(s,i){const a=window.__act[s.id];", "function want(s,i){if(window.__seatQueued?.(s.id))return ['idle','排隊中'];const a=window.__act[s.id];", 'C46a');
     s = once(s, "live=SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r]);", "live=(SV?SV.order.map((r)=>[r,SL.name(r)]):R.filter(([r])=>by[r])).map(([r,n])=>{const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;return [r,n,q]});", 'C46b');
@@ -263,6 +265,8 @@ fs.writeFileSync(path.join(out, 'chat.html'), `<!doctype html>
 <script src="chat-brands.js"></script>
 <script src="r40-slotpal.js"></script>
 <script src="r40-aislots.js"></script>
+<script src="r40-qa-btn.js"></script>
+<script src="r40-arts.js"></script>
 ${tags}
 <script src="widgets/nixie-tick.js"></script>
 <script src="widgets/wx.js"></script>

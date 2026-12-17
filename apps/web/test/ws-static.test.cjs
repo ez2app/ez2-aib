@@ -13488,7 +13488,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 21 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 22 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -17393,5 +17393,109 @@ lateChecks.push((async () => {
   const L = [{ k: 'a:1' }, { k: 'a:2' }, { k: 'a:3' }];
   const o1 = srt(['a:3'], [])('p:#ai', L, (x) => x.k).map((x) => x.k).join(), o2 = srt(['a:3'], ['a:1'])('p:#ai', L, (x) => x.k).map((x) => x.k).join(), o3 = srt(['a:3'], [])('top', L, (x) => x.k).map((x) => x.k).join();
   ok(o1 === 'a:3,a:1,a:2' && o2 === 'a:1,a:3,a:2' && o3 === 'a:1,a:2,a:3' && !/setInterval/.test(src) && rd.includes("ht.src = 'r40-heat.js';"), 'reason: r44_heat_sort ' + JSON.stringify([o1, o2, o3]));
+})());
+// r44 問答鈕 + 小卡(r40-qa-btn.js,b58db 12-17;資料照 18992 QA-FIXTURE e9ed1d97,複本在 test/fixtures/qa-list-18992.json)
+lateChecks.push((async () => {
+  const qs = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-qa-btn.js'), 'utf8'), FX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/qa-list-18992.json'), 'utf8'));
+  const mk = (acts, mode, reply) => {
+    const sent = [], ev = [], L = {}, rows = [];
+    const ctx = { window: {}, sessionStorage: { getItem: () => 't' }, JSON, Promise, String, Number, Array, Map, Math, RegExp, Object, CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; },
+      MutationObserver: function () { this.observe = () => {}; },
+      fetch: async (u, o) => { const b = JSON.parse(o.body); sent.push(b); const r = reply ? reply(b) : FX.answer; return { ok: true, status: 200, json: async () => r }; },
+      document: { readyState: 'complete', body: {}, querySelectorAll: () => rows, addEventListener: (t, f) => { (L['d:' + t] = L['d:' + t] || []).push(f); } } };
+    ctx.window.addEventListener = (t, f) => { L['w:' + t] = f; }; ctx.window.dispatchEvent = (e) => ev.push([e.type, e.detail]);
+    ctx.window.__hasAct = (t) => acts.includes(t); ctx.window.__seatMode = () => mode;
+    vm.createContext(ctx); vm.runInContext(qs, ctx); return { Q: ctx.window.r40qaBtn, W: ctx.window, sent, ev, L };
+  };
+  // 鈕:有 qa_list ⇒ 數字 = 這一席 asked 的數(假資料裡 2 對 asked);沒有 ⇒ 灰、寫還不能記
+  const a = mk(['qa_list'], 'seat_aaaa000000000001'); await a.Q.recount();
+  const asked = FX.answer.items.filter((x) => x.state === 'asked').length;
+  ok(a.sent[0] && JSON.stringify(a.sent[0]) === JSON.stringify({ type: 'qa_list', scope: 'seat', seat: 'seat_aaaa000000000001', limit: 50 }) && a.Q._st().n === asked && asked === 2, 'reason: r44_qa_btn_count_asked ' + JSON.stringify([a.sent, a.Q._st()]));
+  const sh = mk(['qa_list'], 'shared'); await sh.Q.recount();
+  ok(JSON.stringify(sh.sent[0]) === JSON.stringify({ type: 'qa_list', scope: 'all', limit: 50 }), 'reason: r44_qa_btn_shared_all ' + JSON.stringify(sh.sent));
+  const h1 = a.Q.btnHTML(2, true, false), h0 = a.Q.btnHTML(0, false, false);
+  ok(h1.includes('data-r40qa ') && h1.includes('>問答<i class="tbn">2</i>') && h1.includes('class="bt tab tqa has"') && h1.includes('aria-haspopup="dialog"') && !h1.includes('disabled')
+    && h0.includes('disabled') && h0.includes('這版 AIB 還不能記問答') && h0.includes('<i class="tbn">—</i>'), 'reason: r44_qa_btn_html ' + JSON.stringify([h1, h0]));
+  // 按下 ⇒ 發 r40qa:toggle {seat, scope} 給浮板
+  for (const f of a.L['d:click']) f({ target: { closest: (q) => (q === '[data-r40qa]' ? { disabled: false } : null) }, preventDefault() {} });
+  ok(JSON.stringify(a.ev[0]) === JSON.stringify(['r40qa:toggle', { seat: 'seat_aaaa000000000001', scope: 'seat' }]), 'reason: r44_qa_btn_toggle ' + JSON.stringify(a.ev));
+  // 39ac5 的浮板在(window.r40qa.toggle):按下叫它的 toggle、不發事件;數字聽浮板的 'r40qa' {seat, unanswered}(五碼也認),浮板在就不自己讀
+  { const b = mk(['qa_list'], 'seat_aaaa000000000001'); let tg = 0; b.W.r40qa = { toggle: () => { tg++; }, isOpen: () => tg % 2 === 1 }; await b.Q.recount(); const before = b.sent.length;
+    for (const f of b.L['d:click']) f({ target: { closest: (q) => (q === '[data-r40qa]' ? { disabled: false } : null) }, preventDefault() {} });
+    b.L['w:r40qa']({ detail: { seat: 'aaaa0', unanswered: 7 } }); const n1 = b.Q._st().n; b.L['w:r40qa']({ detail: { seat: 'bbbbb', unanswered: 9 } }); const n2 = b.Q._st().n;
+    b.L['w:r40qa:changed'](); 
+    ok(tg === 1 && b.ev.length === 0 && n1 === 7 && n2 === 7 && b.sent.length === before, 'reason: r44_qa_btn_uses_board ' + JSON.stringify([tg, b.ev, n1, n2, b.sent.length, before])); }
+  // 小卡:三種都畫;檔名 / 網址 / 別站字 data-no-t;in_scope:false 只列路徑;shown_whole:false 不給預覽鈕;can_preview 才有預覽鈕;failed 照實說;全部跳脫
+  const all = FX.answer.items.map((p) => a.W.r40qaCards(p.cards, p)).join('\n');
+  { const p0 = FX.answer.items[0], onlyA = p0.cards.filter((c) => c.from === 'a'), h = a.W.r40qaCards(onlyA, p0); ok(h.includes('data-qaidx="1"') && !h.includes('data-qacard="image"') && a.W.r40qaCards([], p0) === '', 'reason: r44_qa_cards_split_keeps_idx ' + h.slice(0, 300)); }
+  const byId = (id) => a.Q.cards(FX.answer.items.find((p) => p.id === id) || {});
+  const P = FX.answer.items, img = P.find((p) => p.cards.some((c) => c.kind === 'image' && c.from === 'q' && p.attach_only)), out = img && a.Q.cards(img);
+  const long = P.find((p) => p.cards.some((c) => c.kind === 'link' && c.shown_whole === false)), lh = long && a.Q.cards(long);
+  const pv = P.find((p) => p.cards.some((c) => c.preview && c.preview.title)), ph = pv && a.Q.cards(pv);
+  ok(out && out.includes('<code data-no-t>~/Library/Example/outside.txt</code>') && out.includes('不在可看的資料夾，只列路徑') && !out.includes('<b data-no-t>outside.txt</b>')
+    && lh && !lh.includes('data-qaprev') && lh.includes('網址太長，不抓預覽')
+    && ph && ph.includes('<b data-no-t>連結預覽的做法</b>') && ph.includes('抓不到預覽:不是公開網站') && ph.includes('data-qathumb="b1c2d3e4f5061728394a5b6c7d8e9f00112233445566778899aabbccddeeff00"')
+    && all.includes('data-qabig=') && byId(P[0].id).includes('連結預覽沒開(設定裡可以開)') && !all.includes('?tab=') && byId(P[2].id) === '', 'reason: r44_qa_cards_fixture ' + all.slice(0, 600));
+  const evil = a.Q.card({ kind: 'link', url: 'javascript:alert(1)"><img src=x onerror=1>', host: '<b>h</b>', shown_whole: true, can_preview: true, preview: { title: '<script>x</script>', desc: '"q"' } }, 0, 'qa_x"y');
+  const evil2 = a.Q.card({ kind: 'file', path: '<i>p</i>', name: 'n', in_scope: false }, 1, 'i');
+  ok(!evil.includes('href=') && !evil.includes('<script>') && !evil.includes('<img src=x') && evil.includes('&lt;b&gt;h&lt;/b&gt;') && evil.includes('data-qaid="qa_x&quot;y"') && evil2.includes('&lt;i&gt;p&lt;/i&gt;'), 'reason: r44_qa_cards_escape ' + evil);
+  // 問的那段沒字 ⇒「(圖片)」;機密沒存照實說;有字 ⇒ null(浮板照原文畫)
+  const sec = P.find((p) => p.secret_withheld.q);
+  ok(a.Q.qText(img) === '(圖片)' && a.Q.qText(sec) === '這一問看起來含密碼或權杖，沒有存' && a.Q.qText(P[0]) === null, 'reason: r44_qa_q_text');
+  // 縮圖:qa_thumb 回 base64 ⇒ data:image/png 網址;同一張只問一次;沒有 qa_thumb 不問
+  const ims = [{ dataset: { qathumb: 'a'.repeat(64) }, set src(v) { this._s = v; }, get src() { return this._s; }, remove() { this.gone = 1; } }, { dataset: { qathumb: 'a'.repeat(64) }, set src(v) { this._s = v; }, get src() { return this._s; }, remove() {} }];
+  const t = mk(['qa_list', 'qa_thumb'], 'shared', (b) => (b.type === 'qa_thumb' ? { mime: 'image/png', b64: 'QUJD' } : FX.answer));
+  await t.Q.thumbs({ querySelectorAll: () => ims });
+  const t0 = mk(['qa_list'], 'shared'); await t0.Q.thumbs({ querySelectorAll: () => ims });
+  ok(ims[0].src === 'data:image/png;base64,QUJD' && ims[1].src === 'data:image/png;base64,QUJD' && t.sent.filter((b) => b.type === 'qa_thumb').length === 1 && !t0.sent.some((b) => b.type === 'qa_thumb'), 'reason: r44_qa_thumb_data_url ' + JSON.stringify(t.sent));
+  // 接線:chat.html 載這支;ws.js 露出 __seatMode / __hasAct、收到 qa.changed 發 r40qa:changed;不寫瀏覽器儲存、不用計時器
+  const ch = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8'), wsj = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
+  ok(ch.indexOf('<script src="r40-qa-btn.js">') > ch.indexOf('<script src="../ws.js">') && wsj.includes('window.__seatMode = () => S.mode; window.__hasAct = (t) => hasAct(t);') && wsj.includes(`if (R40_FRAME && blk.includes('"qa.changed"')) window.dispatchEvent(new CustomEvent('r40qa:changed'));`)
+    && !/localStorage|sessionStorage\.setItem|setInterval|setTimeout/.test(qs), 'reason: r44_qa_btn_hooked');
+})());
+// r44 問答四語(r40-i18n)
+{ const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
+  const g = [tr('en', '問答'), tr('en', '2 個問題還沒答'), tr('ja', '抓不到預覽:不是公開網站'), tr('ko', '(圖片)'), tr('en', '連結預覽沒開(設定裡可以開)'), tr('ja', '點開看大圖')];
+  ok(g.join('|') === 'Q&A|2 unanswered|プレビューを取得できません:公開サイトではありません|(이미지)|Link previews are off (turn on in Settings)|大きく表示', 'reason: r44_qa_lang ' + JSON.stringify(g)); }
+// r44 AI 的成品小卡(r40-arts.js,b58db 12-17,Andy 20:0x「AI 產生的截圖、網頁旁邊都要有個預覽可以點擊」;9ad07 派)
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8'), A = require(path.join(__dirname, '../dist/r40/r40-arts.js'));
+  // 找路徑(兩個方向):截圖 / 網頁 / md / pdf 的本機路徑會找到;網址、別的副檔名、句尾標點、重複的不算
+  const f1 = A.find('截圖在 ~/.ez2-aib/pending/SHOTS-x/a1.png。另有 `/Users/x/w/report.html`,說明 ~/.ez2-aib/pending/VERIFY-x.md;同一張 ~/.ez2-aib/pending/SHOTS-x/a1.png');
+  const f2 = A.find('看 https://example.com/a.png 或 ~/x/a.rs、/Users/x/a.json、C:\\Users\\a\\b.pdf');
+  const f3 = A.find(Array.from({ length: 12 }, (_, i) => '/tmp/s' + i + '.png').join(' '));
+  ok(JSON.stringify(f1) === JSON.stringify(['~/.ez2-aib/pending/SHOTS-x/a1.png', '/Users/x/w/report.html', '~/.ez2-aib/pending/VERIFY-x.md']) && JSON.stringify(f2) === JSON.stringify(['C:\\Users\\a\\b.pdf']) && f3.length === 8 && A.find('沒有檔案') .length === 0,
+    'reason: r44_arts_find ' + JSON.stringify([f1, f2, f3.length]));
+  // 頁面:有 file_cards ⇒ 問 aibd 一次、用 r40qaCards 畫;沒有 ⇒ 只畫路徑 + 複製 + 實話
+  const mk = (acts, reply) => {
+    const sent = [], els = [];
+    const ctx = { window: {}, sessionStorage: { getItem: () => 't' }, JSON, Promise, String, Number, Array, Map, Math, RegExp, Object, requestAnimationFrame: (f) => f(),
+      fetch: async (u, o) => { const b = JSON.parse(o.body); sent.push(b); return { ok: true, status: 200, json: async () => reply(b) }; },
+      document: { querySelectorAll: () => els, addEventListener() {}, createElement: () => ({ setAttribute() {}, append() {} }), body: { append() {} } } };
+    ctx.window.__hasAct = (t) => acts.includes(t); ctx.window.r40qaCards = (cards) => cards.map((c) => '[card ' + c.kind + ' ' + (c.name || c.path) + ']').join('');
+    vm.createContext(ctx); vm.runInContext(src, ctx); return { R: ctx.window.__r40Arts, sent };
+  };
+  const txt = '做好了，截圖 ~/.ez2-aib/pending/SHOTS-x/a1.png,頁面 ~/.ez2-aib/pending/VIEW-x.html';
+  const a = mk(['file_cards', 'file_view'], () => ({ cards: [{ kind: 'image', name: 'a1.png', sha: null, in_scope: true, path: '~/.ez2-aib/pending/SHOTS-x/a1.png' }, { kind: 'file', name: 'VIEW-x.html', path: '~/.ez2-aib/pending/VIEW-x.html', in_scope: true }] }));
+  const h0 = a.R.block(txt, 'o:s1:9', 'seat_x'); await new Promise((r) => setImmediate(r)); const h1 = a.R.block(txt, 'o:s1:9', 'seat_x'); a.R.block(txt, 'o:s1:9', 'seat_x');
+  ok(h0.includes('📎 2 個成品') && h0.includes('讀取中…') && a.sent.length === 1 && JSON.stringify(a.sent[0]) === JSON.stringify({ type: 'file_cards', seat: 'seat_x', paths: ['~/.ez2-aib/pending/SHOTS-x/a1.png', '~/.ez2-aib/pending/VIEW-x.html'] })
+    && h1.includes('[card image a1.png][card file VIEW-x.html]') && h1.includes('data-artview="o:s1:9" data-artidx="1"') && a.R.badge(txt, 'o:s1:9').includes('📎 2 個成品') && a.R.block('沒有路徑', 'k2', 's') === '' && a.R.badge('沒有', 'k') === '',
+    'reason: r44_arts_cards ' + JSON.stringify([h0.slice(0, 200), h1.slice(0, 300), a.sent]));
+  const b = mk(['qa_list'], () => ({}));
+  const hb = b.R.block(txt, 'o:s1:9', 'seat_x');
+  ok(b.sent.length === 0 && hb.includes('這版 AIB 還不能預覽檔案') && hb.includes('data-artcopy="~/.ez2-aib/pending/VIEW-x.html"') && !hb.includes('data-artview') && hb.includes('<code data-no-t>'), 'reason: r44_arts_old_aibd ' + hb.slice(0, 300));
+  const ev = b.R.block('看 /tmp/a&b.png 和 /tmp/a"><img src=x onerror=1>.png', 'k3', 's');
+  ok(ev.includes('<code data-no-t>/tmp/a&amp;b.png</code>') && !ev.includes('/tmp/a&b.png') && !ev.includes('<img src=x'), 'reason: r44_arts_escape ' + ev);
+  // html 沙盒：不給腳本、不同源、不設 src;接線:ws.js outCard、共同對話(C47)、chat.html 載入;不寫瀏覽器儲存、不用計時器
+  const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), G = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+  ok(!/srcdoc\s*=|iframe|allow-scripts/.test(src.replace(/^\s*\/\/.*$/gm, '')) && src.includes('這裡先顯示網頁的原始碼') && src.includes("if (r.secret_withheld === true) body.textContent = '這個檔看起來含密碼或權杖，沒有顯示';") && src.includes("'網頁還不能在這裡預覽'") && !/用系統開/.test(src) && !/localStorage|sessionStorage\.setItem|setInterval|setTimeout/.test(src)
+    && W.includes("<div class=\"body\">${mdHtml(text)}</div>${AR ? AR.block(text, key, S.mode) : ''}") && W.includes("${AR ? AR.badge(text, key) : ''}<span class=\"msg-tm\">") && G.includes("window.__r40Arts.block(m.body,'g:'+m.id,String(m.from_seat||''))") && CH.indexOf('<script src="r40-arts.js">') > CH.indexOf('<script src="r40-qa-btn.js">'),
+    'reason: r44_arts_hooked');
+  // 四語
+  const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+  const g = [tr('en', '📎 1 個成品'), tr('en', '📎 2 個成品'), tr('ja', '這版 AIB 還不能預覽檔案'), tr('ko', '複製路徑'), tr('en', '預覽 a1.png')];
+  ok(g.join('|') === '📎 1 file|📎 2 files|この AIB ではまだファイルをプレビューできません|경로 복사|Preview a1.png', 'reason: r44_arts_lang ' + JSON.stringify(g));
 })());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
