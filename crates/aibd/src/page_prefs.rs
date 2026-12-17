@@ -52,6 +52,11 @@ pub const QA_BOARD: &str = "qa_board";
 /// and stopped groups `open` or `fold`, and the seats folded quiet (short codes, at most
 /// [`HOMES_MAX`], each once).
 pub const LEFTCOL: &str = "leftcol";
+/// Where the screenshot window's floating note bar sits (b58db / 9ad07 12-17): `{x, y}`, whole
+/// pixels from the picture's box, each 0 to [`ANNBAR_MAX`].
+pub const ANNBAR: &str = "annbar";
+/// `annbar`'s x / y at most.
+pub const ANNBAR_MAX: u64 = 10_000;
 /// The languages the page itself speaks, and `auto` (the browser's).
 pub const LANGS: [&str; 5] = ["auto", "zh-TW", "en", "ja", "ko"];
 /// `lang.v` at most, in bytes.
@@ -63,7 +68,7 @@ pub const LANG_NAME_MAX: usize = 40;
 /// `lang.add[].by` at most, in bytes.
 pub const LANG_BY_MAX: usize = 16;
 /// The names this version keeps.
-pub const NAMES: [&str; 10] = [
+pub const NAMES: [&str; 11] = [
     PINS_AI,
     PINS_PROJECT,
     CHATBAR,
@@ -74,6 +79,7 @@ pub const NAMES: [&str; 10] = [
     LANG,
     QA_BOARD,
     LEFTCOL,
+    ANNBAR,
 ];
 /// The colours a seat may take: `0..=COLORS_LAST`.
 pub const COLORS_LAST: u64 = 11;
@@ -232,6 +238,7 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         LANG => lang_ok(value),
         QA_BOARD => qa_board_ok(value),
         LEFTCOL => leftcol_ok(value),
+        ANNBAR => annbar_ok(value),
         PINS_AI | PINS_PROJECT => pins_ok(value),
         _ => Err(bad("no such preference")),
     };
@@ -308,6 +315,17 @@ fn wx_ok(v: &Value) -> Result<(), Refused> {
         };
         if !ok {
             return Err(bad(format!("{k} is a city code or null")));
+        }
+    }
+    Ok(())
+}
+
+/// `annbar`: `{x, y}`, each a whole number 0 to [`ANNBAR_MAX`].
+fn annbar_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["x", "y"])?;
+    for k in ["x", "y"] {
+        if !o[k].as_u64().is_some_and(|n| n <= ANNBAR_MAX) {
+            return Err(bad(format!("{k} is a whole number 0 to {ANNBAR_MAX}")));
         }
     }
     Ok(())
@@ -649,6 +667,29 @@ mod tests {
 
     fn ask(name: &str, rev: u64, value: Value) -> Value {
         json!({"type": "prefs_set", "name": name, "expected_revision": rev, "value": value})
+    }
+
+    /// b58db / 9ad07 12-17: the note bar's place, whole pixels 0 to 10000, nothing else.
+    #[test]
+    fn the_note_bar_place_takes_its_own_shape_only() {
+        for good in [json!({"x": 0, "y": 0}), json!({"x": 10000, "y": 37})] {
+            assert!(
+                parse_set(&ask(ANNBAR, 0, good.clone())).is_ok(),
+                "reason: place_refused {good}"
+            );
+        }
+        for bad in [
+            json!({"x": 10001, "y": 0}),
+            json!({"x": -1, "y": 0}),
+            json!({"x": 1.5, "y": 0}),
+            json!({"x": 1}),
+            json!({"x": 1, "y": 2, "z": 3}),
+        ] {
+            assert!(
+                parse_set(&ask(ANNBAR, 0, bad.clone())).is_err(),
+                "reason: place_taken {bad}"
+            );
+        }
     }
 
     /// b58db 12-17 (Andy 18:1x): the left column's folds, their own shape only.
