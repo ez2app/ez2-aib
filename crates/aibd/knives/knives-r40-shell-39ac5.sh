@@ -911,6 +911,14 @@ k r40-data.js "return L && ver ? L + ' · ' + ver : ver; }," "return ver; },"
 k r40-data.js "return L && ver ? L + ' · ' + ver : ver; }," "return (L || 'r?') + ' · ' + ver; },"
 # RS425 有新版的提示框又只寫版本(r44_ver_label_both_paths)
 k r40-upd.js "VN.cur = window.r40data && typeof window.r40data.verWith === 'function' ? window.r40data.verWith(n.current) : n.current;" "VN.cur = n.current;"
+# RS457 淺色主題膠囊底又沿用深色那份(r44_light_accent_contrast)
+k r40-extra.css ":root[data-theme=light]{--gold-cap:#fbf3dc;" ":root[data-theme=light]{--x-cap:#fbf3dc;"
+# RS458 淺色藍膠囊上的字太淡(對比不到 4.5;r44_light_accent_contrast)
+k r40-extra.css ";--gold-soft:#17497f;" ";--gold-soft:#9ac1e8;"
+# RS459 選中分頁的數字圓章淺色下深底深字(r44_light_accent_contrast)
+k r40-extra.css ":root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}" ""
+# RS460 佈景又畫一排按了沒用的「字的大小」(r40_look_body)
+k r40-look.js $'${seg(ACC, L.accent, \'data-r40acc\')}`;' $'${seg(ACC, L.accent, \'data-r40acc\')}<h4>字的大小</h4>`;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

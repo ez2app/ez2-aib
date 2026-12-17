@@ -19,6 +19,14 @@ html.r40-nofold [data-ca],html.r40-nofold [data-mg]{display:none!important}
 :root[data-accent=green]{--gold:#58c78b;--gold2:#8edeb5;--gold3:#4bab72;--gold-soft:#99caaf;--gold-pale:#9dddbb;--gold-line:#294233;--goldbg:#131c17;--ink:#09160f;--gold-ink:#09160f;--gold-hi:#70d5a0;--gold-lo:#4bbd7e;--gold-deep:#0a1d12;--gold-hov:#18261f;--gold-cap:#0c120e;--gold-arrow:#68d39a}
 :root[data-theme=light][data-accent=blue]{--gold:#2f7fd8;--goldbg:#e3eefc;--ink:#fff;--gold-ink:#fff;--gold-tx:#1a56a8}
 :root[data-theme=light][data-accent=green]{--gold:#23935a;--goldbg:#e0f3e8;--ink:#fff;--gold-ink:#fff;--gold-tx:#146c3f}
+/* r44(Andy 12-17 20:0x「很多底色沒做好」,淺色 + 藍;001c4 讀 CSS:淺色主題從沒重定 --gold-cap / -hov / -deep / -line,膠囊底一律是深色那份):
+   淺色下三種重點色各一組淺底:膠囊底 cap、滑過 hov、線 line 換淺色,膠囊上的字(--gold-soft / -pale,滑過 --gold2)換深色,選中漸層上的字 deep 換更深。
+   對比(WCAG,≥ 4.5:1)ws-static r44_light_accent_contrast 逐對算:cap↔soft / pale、hov↔gold2 / pale、hi / lo↔deep、gold↔deep;深色主題的值不動 */
+:root[data-theme=light]{--gold-cap:#fbf3dc;--gold-hov:#f3e2b0;--gold-line:#d8c27f;--gold-deep:#2e2100;--gold-soft:#5e4600;--gold-pale:#5e4600;--gold2:#3f2f00}
+:root[data-theme=light][data-accent=blue]{--gold-cap:#eaf3fe;--gold-hov:#d2e6fc;--gold-line:#a7c8ee;--gold-deep:#00101f;--gold-soft:#17497f;--gold-pale:#17497f;--gold2:#0d355f}
+:root[data-theme=light][data-accent=green]{--gold-cap:#e8f6ee;--gold-hov:#cdeedb;--gold-line:#9dd1b2;--gold-deep:#031a0d;--gold-soft:#165c35;--gold-pale:#165c35;--gold2:#0e4527}
+/* 選中分頁上的數字圓章:底 deep(深)、字原本 --gold2,淺色下兩個都深 ⇒ 字改用 cap(淺) */
+:root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}
 
 /* b58db 12-15 左下「主機」網站「收回網站鑰匙」先問一次:問句一行、按鈕下一行(.sub>span 原本左右撐開) */
 .lb9 .sub>.r40take{flex-direction:column;align-items:flex-start;gap:6px;padding:6px 0;color:var(--text)}
