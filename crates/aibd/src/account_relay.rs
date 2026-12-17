@@ -2870,6 +2870,137 @@ fn chain_end(home: &Path, seat: &str) {
         .remove(&chain_key(home, seat));
 }
 
+// ---- F1: idle seats move when the accounts change (DESIGN-auto-relay r5) ----
+
+/// Seats put on the waiting list by a change of the book, not by a turn of their own: they go
+/// on in the same conversation on the next account (as a seat stuck at its limit does), only
+/// while not in a turn.
+fn book_moves() -> &'static std::sync::Mutex<std::collections::BTreeSet<String>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeSet<String>>> =
+        std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+fn book_moved(seat: &str) -> bool {
+    book_moves()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains(seat)
+}
+
+/// What of the book decides which account a seat should run: the accounts, the orders, what is
+/// disabled, the spending caps, and which limits still hold at `t`. A change of it is looked
+/// at for every running seat.
+pub fn book_sig(b: &Book, t: u64) -> String {
+    let held: Vec<&String> = b
+        .limits
+        .iter()
+        .filter(|(_, l)| l.until > t)
+        .map(|(id, _)| id)
+        .collect();
+    let ids: Vec<(&String, &String)> = b.accounts.iter().map(|a| (&a.id, &a.method)).collect();
+    let caps: Vec<&String> = b
+        .accounts
+        .iter()
+        .filter(|a| b.cap_reached_at(&a.id, t))
+        .map(|a| &a.id)
+        .collect();
+    serde_json::to_string(&json!({
+        "ids": ids, "order": b.order, "seat_order": b.seat_order,
+        "disabled": b.disabled.keys().collect::<Vec<_>>(), "held": held, "caps": caps,
+    }))
+    .unwrap_or_default()
+}
+
+/// The running seats that should move now: not in a turn, of a relay family, the account they
+/// run is full, and another of their order is free and not disabled.
+pub fn seats_to_move(
+    b: &Book,
+    live: &[(String, String, bool)],
+    t: u64,
+    in_use_of_seat: &dyn Fn(&str, &str) -> String,
+    usable: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for (seat, fam, in_turn) in live {
+        if *in_turn || b.waiting.contains_key(seat) {
+            continue;
+        }
+        let cur = in_use_of_seat(seat, fam);
+        if !b.full(&cur, t) {
+            continue;
+        }
+        let free = b
+            .ordered_with(fam, Some(seat))
+            .into_iter()
+            .any(|id| id != cur && !b.full(&id, t) && !b.disabled.contains_key(&id) && usable(&id));
+        if free {
+            out.push(seat.clone());
+        }
+    }
+    out
+}
+
+/// F1's resident look ([`crate::timers::ACCOUNT_RELAY_RECOMPUTE`]): when [`book_sig`] changed,
+/// every idle running seat whose account is full goes on the waiting list and the relay pass is
+/// started; it goes on without a turn of its own having failed.
+pub fn start_recompute(st: AppState) {
+    let _ = std::thread::Builder::new()
+        .name("aibd-account-recompute".into())
+        .spawn(move || {
+            let op = crate::timers::ACCOUNT_RELAY_RECOMPUTE.begin(None);
+            let mut last = String::new();
+            while op.tick() {
+                let Some(home) = crate::plugins_page::home_now() else {
+                    continue;
+                };
+                if !crate::plugins_page::builtin_on(&home, PLUGIN) {
+                    continue;
+                }
+                let t = now();
+                let b = read_book(&home);
+                let sig = book_sig(&b, t);
+                if sig == last {
+                    continue;
+                }
+                last = sig;
+                let live: Vec<(String, String, bool)> = st
+                    .sessions
+                    .list()
+                    .into_iter()
+                    .filter(|r| r.state == "running")
+                    .filter_map(|r| r.seat_id)
+                    .filter_map(|seat| {
+                        let meta = st.store.seat_meta(&seat).ok().flatten()?;
+                        let fam = family(&meta.provider)?;
+                        let busy = st.sessions.in_turn(&seat);
+                        Some((seat, fam.name.to_owned(), busy))
+                    })
+                    .collect();
+                let moves = seats_to_move(&b, &live, t, &|s, f| in_use(&b, s, f), &|id| {
+                    usable(&home, id)
+                });
+                if moves.is_empty() {
+                    continue;
+                }
+                book_moves()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(moves.iter().cloned());
+                let _ = with_book(&home, |b| {
+                    for s in &moves {
+                        b.waiting.entry(s.clone()).or_insert(t);
+                    }
+                });
+                tracing::info!(
+                    n = moves.len(),
+                    "account relay: idle seats on a full account wait"
+                );
+                ensure_started(None);
+            }
+        });
+}
+
 /// Whether a relay goes `back` to an account earlier in the seat's order (one that freed) or
 /// `forward` to a later one (3e53b 21:55: said in the relay's event).
 pub fn relay_direction(order: &[String], from: &str, to: &str) -> &'static str {
@@ -3210,7 +3341,7 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         limit_failed_at(seat_id).as_deref(),
         st.sessions.last_input_at(seat_id).as_deref(),
         st.sessions.in_turn(seat_id),
-    );
+    ) || (book_moved(seat_id) && !st.sessions.in_turn(seat_id));
     let judged = waits.ready(
         &book,
         t,
@@ -3343,6 +3474,10 @@ async fn relay_rejoin(
     }
     // once: a second relay needs a turn of its own that fails on the next account's limit
     limit_failed()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(seat_id);
+    book_moves()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(seat_id);
@@ -9580,5 +9715,44 @@ mod tests {
             "reason: account_tried_twice_in_a_chain"
         );
         assert!(chain_may_relay(Some(&c), false));
+    }
+
+    // ---- DESIGN-auto-relay r5 F1 ----
+
+    /// An idle seat on a full account moves when another of its order is free; a seat in a
+    /// turn, on a free account, or with nothing free to go to stays; a change of the accounts
+    /// or a limit that ended changes the book's sign.
+    #[test]
+    fn an_idle_seat_on_a_full_account_moves_on_a_change() {
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "A"), acct("claude:b", "B")],
+            ..Default::default()
+        };
+        b.limits.insert("claude:first".into(), Limit { until: 500 });
+        let at_first = |_: &str, _: &str| "claude:first".to_owned();
+        let live = vec![
+            ("s_idle".to_owned(), "claude".to_owned(), false),
+            ("s_busy".to_owned(), "claude".to_owned(), true),
+        ];
+        assert_eq!(
+            seats_to_move(&b, &live, 100, &at_first, &|_| true),
+            ["s_idle"],
+            "reason: idle_seat_on_full_account_stays"
+        );
+        // its account free again (the limit ended): nothing moves
+        assert!(seats_to_move(&b, &live, 600, &at_first, &|_| true).is_empty());
+        // nothing free to go to: nothing moves
+        b.limits.insert("claude:a".into(), Limit { until: 500 });
+        b.limits.insert("claude:b".into(), Limit { until: 500 });
+        assert!(
+            seats_to_move(&b, &live, 100, &at_first, &|_| true).is_empty(),
+            "reason: moved_to_nothing"
+        );
+        // the sign changes when an account is added and when a limit ends, not otherwise
+        let s1 = book_sig(&b, 100);
+        assert_eq!(book_sig(&b, 200), s1, "reason: sign_moves_with_nothing");
+        assert_ne!(book_sig(&b, 600), s1, "reason: limit_end_not_seen");
+        b.accounts.push(acct("claude:c", "C"));
+        assert_ne!(book_sig(&b, 100), s1, "reason: new_account_not_seen");
     }
 }

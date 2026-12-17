@@ -559,6 +559,14 @@ pub static ACCOUNT_RELAY: Timer = Timer::resident(
     "only while the account-relay plugin is on and a seat waits at its limit: relay each waiting seat whose handoff reads back, not in a turn, at most once in ten minutes (6770f IFACE-account-relay r1)",
 );
 
+/// DESIGN-auto-relay r5 F1: a change of the accounts (or a limit that ended) is looked at for
+/// every running seat, not only one that hit its limit in a turn.
+pub static ACCOUNT_RELAY_RECOMPUTE: Timer = Timer::resident(
+    "account.relay_recompute",
+    secs(20),
+    "only while the account-relay plugin is on: read the book and the running seats; when the accounts, their order, what is disabled or which limits still hold changed since the last look, put every idle seat whose account is full on the waiting list, so it goes on without waiting for a turn of its own (DESIGN-auto-relay r5 F1, 18992)",
+);
+
 /// account-relay N2 (3e53b REVIEW-acctrelay-6770f-28fb5682): `codex login --with-api-key`
 /// that hangs is killed.
 pub static ACCOUNT_KEY_LOGIN: Timer = Timer::operation(
@@ -800,6 +808,7 @@ pub static ALL: &[&Timer] = &[
     &DM_MIRROR,
     &SEAT_TICK,
     &ACCOUNT_RELAY,
+    &ACCOUNT_RELAY_RECOMPUTE,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,
