@@ -1022,6 +1022,10 @@ k r40/r40-i18n.js "['輸出 {x} · 新輸入 {y} · 另外重讀 {z}', [" "['輸
 k r40/r40-i18n.js "      return sing(out, i);" "      return out;"
 # CK530 「<b>1</b> 位 AI」數字在前一格時沒改單數(r42_en_plural_split_node)
 k r40/r40-i18n.js $'if (pv && String(pv.textContent || \'\').trim() === \'1\') out = out.replace(SG1, \'$1$2\');' $'if (false) out = out.replace(SG1, \'$1$2\');'
+# CK531 上方 AI 頁又把排隊中的席算成在跑(shell.js 產生檔，先紅在 r40_regen_equals_dist;r42_ai_page_queued 也守)
+k r40/shell.js "const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;" "const q=0,n=onCount(a),m=a.s.length;"
+# CK532 排隊中那幾句不在翻譯表(r42_ai_page_queued_lang)
+k r40/r40-i18n.js "['{n} 排隊中 / 共 {m} 席', [" "['{n} 排隊 / 共 {m} 席', ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

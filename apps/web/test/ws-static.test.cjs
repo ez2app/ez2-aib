@@ -14030,7 +14030,7 @@ lateChecks.push((async () => {
     // AI 頁(9ad07 12-16 Andy「AI 席位有些不見了」):一位人格兩席,一席在跑、一席停著 ⇒ 兩席都列;停著的有再啟動(完整席 id),封存的沒有;
     //   卡上「共 N 席」(S38),側欄接 r40-stop 的 seats(S39);r40-stop 讀到 sessions 交給 r40-data 更新使用中(R40_SESS)
     // 9ad07 12-16:卡上長句被截掉 ⇒ 不只一席的卡寫「N 在跑 / 共 M 席」(側欄照原句);側欄的再啟動不折行
-    ok(sh.includes("const status=(a,full)=>{const n=onCount(a),m=a.s.length;if(m>1&&!full)return n?`<span class=\"st live\">${n} 在跑 / 共 ${m} 席</span>`:`<span class=\"st\">都停著 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:'';")
+    ok(sh.includes("const status=(a,full)=>{const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;if(m>1&&!full)return n||q?`<span class=\"st live\">${[n?n+' 在跑':'',q?q+' 排隊中':''].filter(Boolean).join(' · ')} / 共 ${m} 席</span>`:`<span class=\"st\">都停著 / 共 ${m} 席</span>`;const k=m>1?` · 共 ${m} 席`:''") // r42 b58db:排隊中另外算(r42_ai_page_queued)
       && r('r40-extra.css').includes('.r40stopl li>button{flex:none;white-space:nowrap}') &&sh.includes("${hint(a)}${window.r40stop?window.r40stop.seats(a,window.R40_FULL):''}`")
       && rd.includes('window.R40_SESS = (L) => {') && rd.includes('const live = liveOf(ssb && ssb.sessions);') && sp.includes("if (typeof window.R40_SESS === 'function') window.R40_SESS(ss && ss.sessions);") && /\n\.r40seats\{/.test(r('r40-extra.css')), 'reason: r40_ai_seats_hooks');
     lateChecks.push((async () => {
@@ -16980,5 +16980,16 @@ lateChecks.push((async () => {
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
   const got = [tr('en', '1 位 AI'), tr('en', '3 位 AI'), tr('en', '找 1 位 AI'), tr('en', '有 1 個 AI 使用中'), tr('en', '有 2 個 AI 使用中'), tr('en', '1 在跑 / 共 1 席'), tr('en', '1 在跑 / 共 3 席'), tr('ja', '1 位 AI'), tr('ko', '1 位 AI'), tr('en', '11 位 AI')];
   ok(got.join('|') === '1 AI|3 AIs|Find among 1 AI|1 AI in use|2 AIs in use|1 running / 1 seat|1 running / 3 seats|AI 1 人|AI 1개|11 AIs', 'reason: r42_en_plural ' + JSON.stringify(got));
-  ok(src.includes("if (pv && String(pv.textContent || '').trim() === '1') out = out.replace(SG1, '$1$2');"), 'reason: r42_en_plural_split_node'); }
+  ok(src.includes("if (pv && String(pv.textContent || '').trim() === '1') out = out.replace(SG1, '$1$2');"), 'reason: r42_en_plural_split_node');
+  const q4 = [tr('en', '1 在跑 · 1 排隊中 / 共 3 席'), tr('ja', '1 排隊中 / 共 2 席'), tr('ko', '這個人格有 1 個 AI 排隊中 · 共 2 席'), tr('en', '有 1 個 AI 使用中 · 1 個排隊中 · 共 3 席'), tr('en', '都停著 / 共 1 席')];
+  ok(q4.join('|') === '1 running · 1 queued / 3 seats|1 順番待ち / 全 2 席|이 페르소나의 AI 1개 대기 중 · 총 2자리|1 AI in use · 1 queued · 3 seats|All stopped / 1 seat', 'reason: r42_ai_page_queued_lang ' + JSON.stringify(q4)); }
+// 上方 AI 頁:排隊中的席不寫「在跑 / 使用中」(aeb5c r42pre N、9ad07 派;r40-split S35g2,ws.js __seatQueued)
+{ const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+  const i0 = sh.indexOf('const onCount=a=>'), i1 = sh.indexOf('const catName=');
+  const mk = (Q) => new Function('CW', sh.slice(i0, i1) + '\nreturn status;')({ f: { contentWindow: { __seatQueued: (c) => Q.includes(c) } } });
+  const A = { d: 1, s: [{ id: 'aaaaa', on: true }, { id: 'bbbbb', on: true }, { id: 'ccccc', on: false }] }, one = { d: 1, s: [{ id: 'bbbbb', on: true }] };
+  const st = mk(['bbbbb']), st0 = mk([]);
+  const got = [st(A, false), st(A, true), st(one, false), st(one, true), st0(A, false), mk(['aaaaa', 'bbbbb'])(A, false)];
+  ok(i0 > 0 && got[0] === '<span class="st live">1 在跑 · 1 排隊中 / 共 3 席</span>' && got[1] === '<span class="st live">這個人格有 1 個 AI 使用中 · 1 個排隊中 · 共 3 席</span>' && got[2] === '<span class="st live">有 1 個 AI 排隊中</span>'
+    && got[3] === '<span class="st live">這個人格有 1 個 AI 排隊中</span>' && got[4] === '<span class="st live">2 在跑 / 共 3 席</span>' && got[5] === '<span class="st live">2 排隊中 / 共 3 席</span>', 'reason: r42_ai_page_queued ' + JSON.stringify(got)); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
