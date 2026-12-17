@@ -783,6 +783,16 @@ k r40-data.js "a.h = [[a.pj, at, c]].concat(a.h.filter((h) => !(h[0] === a.pj &&
 k r40-data.js "            S.pjKey = null; // shell 的 pjAuto" "            void 0; // shell 的 pjAuto"
 # RS391 aibd 沒有的「主機設定」不畫灰(按得下去，不送也不說;r42_perm_hostadm_grey)
 k r40-perm.js "|| !known || !N || (live && (NOSW" "|| !N || (live && (NOSW"
+# RS392 正在一輪裡也不畫灰開關(按了 aibd 才回 409 seat_busy;r42_perm_busy_grey)
+k r40-perm.js "|| !!ST.sw || !!ST.turn[sid]))" "|| !!ST.sw))"
+# RS393 正在一輪裡還是送出換權限(r42_perm_busy_grey)
+k r40-perm.js "|| !canSw() || ST.turn[sid]) return;" "|| !canSw()) return;"
+# RS394 打開權限頁不讀這一位是不是正在一輪裡(r42_perm_busy_grey)
+k r40-perm.js "const jobs = [readTurn(sid)];" "const jobs = [];"
+# RS395 會降到討論研究的那幾項不先講(r42_perm_safe_said_work)
+k r40-perm.js '${safeSay}</section>' '</section>'
+# RS396 重開期間又送一次(409 seat_restarting)只寫代號(r42_perm_restarting_said)
+k r40-perm.js "seat_restarting: 'AIB 正在重新啟動這一位" "x_restarting: 'AIB 正在重新啟動這一位"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

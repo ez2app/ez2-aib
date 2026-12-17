@@ -15040,6 +15040,45 @@ lateChecks.push((async () => {
   const u = await go('work', 'code', { unchanged: true, mode: 'work' });
   ok(u.msg === '已關掉「寫程式」:沒有變(權限跟現在一樣)', 'reason: r41_perm_lower_unchanged_says_so ' + JSON.stringify(u));
 })());
+// r42 權限頁:正在一輪裡先畫灰、會降到討論研究先講清楚(9ad07 派第 2 件;18992 12-17:aibd 只在一輪裡回 409 seat_busy,讀 usage 的 turn_started_at;降到討論研究後 aibd 不擋也不算件數 ⇒ 通用提醒不寫 N)
+lateChecks.push((async () => {
+  const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
+  const PI = [['chat', '對話', ''], ['code', '寫程式', ''], ['own', '讀寫自己的資料夾', ''], ['cmd', '跑常用指令', ''], ['brain', '更新第二大腦', ''], ['net', '自己上網', ''], ['any', '讀寫其他資料夾', ''], ['anycmd', '跑任何指令', ''], ['push', '推送到 GitHub', '']];
+  const G = { safe: { chat: true }, work: { chat: true, code: true, own: true, cmd: true, brain: true }, dgrs: { chat: true, code: true, own: true, cmd: true, brain: true, any: true, anycmd: true, net: true, push: true } };
+  const mk = (base, U, fail, lang) => {
+    const own = [], box = { window: { R40_FULL: { ab12c: 'seat_ab12c0000000000' }, __r40PI: PI, __r40RISK: ['any', 'anycmd', 'push'], crypto: { randomUUID: () => 'u1' } }, crypto: { randomUUID: () => 'u1' }, Promise, Object,
+      document: { documentElement: { lang: lang || 'zh-TW' }, getElementById: () => null, querySelector: () => null, addEventListener: () => {}, activeElement: null } };
+    vm.createContext(box); vm.runInContext(pm, box);
+    const P = box.window.r40perm, st = { U };
+    box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); if (fail) throw Object.assign(new Error(fail), { code: fail }); return { restarting: true }; }, said: () => '' };
+    P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_log', 'perm_template_list', 'perm_template_apply', 'seat_perm_set'] } }), get: async (p) => (p === '/api/v1/usage' ? st.U : { seats: [] }),
+      act: async (b) => (b.type === 'seat_perm_log' ? { now: { base, items: G[base] } } : b.type === 'perm_template_list' ? { templates: [{ tpl_uid: 't1', name: '只討論', base: 'safe', items: G.safe, rev: 1 }] } : {}) });
+    const o = { code: 'ab12c', n: '甲' }; box.S = { open: [o], sp: 'ab12c' };
+    return { P, o, own, st };
+  };
+  const row = (sid, t) => ({ usage: [{ seat_id: sid, session_id: 's1', turn_started_at: t }] });
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  { const a = mk('work', row('seat_ab12c0000000000', '2026-12-17T08:00:00.000Z')); a.P.open(); await tick();
+    const h = a.P._html(a.o); await a.P._toggle('code'); await a.P._apply('t1');
+    ok(/data-r40pturn>它正在做事,等這一輪做完再改<\/p>/.test(h) && /data-r40pk="code" disabled/.test(h) && /data-r40ps="t1" aria-pressed="false" disabled/.test(h) && a.own.length === 0, 'reason: r42_perm_busy_grey ' + h);
+    a.st.U = row('seat_ab12c0000000000', null); a.P.open(); await tick();
+    const h2 = a.P._html(a.o);
+    ok(!/data-r40pturn/.test(h2) && !/data-r40pk="code" disabled/.test(h2), 'reason: r42_perm_busy_clears_after_turn ' + h2); }
+  { const a = mk('work', row('seat_zz99z0000000000', '2026-12-17T08:00:00.000Z')); a.P.open(); await tick(); const h = a.P._html(a.o);
+    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code" disabled/.test(h), 'reason: r42_perm_busy_only_this_seat ' + h); }
+  { const a = mk('work', null); a.P.open(); await tick(); const h = a.P._html(a.o);
+    ok(!/data-r40pturn/.test(h) && !/data-r40pk="code" disabled/.test(h), 'reason: r42_perm_busy_unknown_stays_usable ' + h); }
+  { const a = mk('work', null); a.P.open(); await tick(); const h = a.P._html(a.o);
+    ok(/data-r40psafe>關掉「寫程式、讀寫自己的資料夾、跑常用指令」會降到討論研究:它只能讀和討論,不能改檔或跑指令;手上要寫程式的事會做不了。<\/p>/.test(h), 'reason: r42_perm_safe_said_work ' + h); }
+  { const a = mk('dgrs', null); a.P.open(); await tick(); const h = a.P._html(a.o);
+    ok(/data-r40psafe>關掉「寫程式、讀寫自己的資料夾、跑常用指令」會降到/.test(h) && !/data-r40psafe>[^<]*自己上網/.test(h), 'reason: r42_perm_safe_said_dgrs ' + h); }
+  { const a = mk('safe', null); a.P.open(); await tick(); const h = a.P._html(a.o);
+    ok(!/data-r40psafe/.test(h), 'reason: r42_perm_safe_not_said_on_safe ' + h); }
+  { const a = mk('work', null, null, 'en'); a.P.open(); await tick(); const h = a.P._html(a.o);
+    ok(/data-r40psafe>Turning off &quot;Write code, Read and write its own folder, Run common commands&quot; moves it down to Discuss &amp; research: it can only read and discuss/.test(h), 'reason: r42_perm_safe_said_en ' + h); }
+  { const a = mk('work', null, 'seat_restarting'); a.P.open(); await tick(); await a.P._toggle('code');
+    ok(a.P._st.msg === '沒有關掉「寫程式」:AIB 正在重新啟動這一位,等它回來再改(沒有改)', 'reason: r42_perm_restarting_said ' + a.P._st.msg); }
+})());
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
