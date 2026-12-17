@@ -2806,6 +2806,8 @@ impl Sessions {
         let rec = e.rec.clone();
         if let Some(ended_seat) = rec.seat_id.as_deref() {
             crate::grants::seat_ended(ended_seat);
+            // DESIGN-keychain-once L2: a key no running seat uses is wiped
+            crate::account_relay::key_seat_ended(ended_seat);
         }
         if stop.confirmed() {
             crate::dev_flow_usage::session_gone(id, rec.ended_at.as_deref().unwrap_or_default());

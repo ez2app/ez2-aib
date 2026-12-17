@@ -1199,15 +1199,22 @@ pub fn fold_key_helper(
     }
 }
 
-/// `aibd acct-key <id>`: the key of a Claude API key account, on stdout, for its seat's CLI
-/// (its apiKeyHelper). Said as it is (3e53b PRE-READ r2 1.): a program of the same user that
-/// runs this gets the key too; what it buys is that the key is in no variable, argument or file.
+/// `aibd acct-key <id> [home]`: the key of a Claude API key account, on stdout, for its seat's
+/// CLI (its apiKeyHelper). DESIGN-keychain-once r1 (afb95 REVIEW-keychain-once 92fc82d9 + app. 1
+/// 2b129ddb): this program no longer reads the keychain. It asks the running aibd ([`KEY_ACT`])
+/// with the seat's own token, and aibd answers only that seat's own key account; the keychain is
+/// read once by aibd for each key in use, so a new build asks the person once per key, not on
+/// every start and every refresh. Said as it is (M1): anything holding the seat's token gets the
+/// key with no OS window; a dgrs seat's own program can read its token file. On any failure a
+/// fixed word goes to stderr, never what aibd answered (L3).
 pub fn key_main(id: &str, home: Option<&Path>) -> std::process::ExitCode {
+    use std::process::ExitCode;
     if !(id_ok(id) && id.starts_with("claude:")) {
-        return std::process::ExitCode::from(2);
+        return ExitCode::from(2);
     }
     // a disabled account's key is not handed out: the book of the AIB home aibd named in the
-    // command (a helper of an older start names none: this user's), read or no key (M1 ②)
+    // command (a helper of an older start names none: this user's), read or no key (M1 ②);
+    // kept here as a first layer, before aibd's own check on its own book (key_act)
     let book_home = match home {
         Some(h) => Some(h.to_path_buf()),
         None => crate::plugins_page::home_now(),
@@ -1217,19 +1224,351 @@ pub fn key_main(id: &str, home: Option<&Path>) -> std::process::ExitCode {
         eprintln!("aibd acct-key: {why}");
         return std::process::ExitCode::from(1);
     }
-    match aib_sys::credstore::get(KEY_SERVICE, id) {
-        Ok(Some(mut k)) if key_ok("claude", std::str::from_utf8(&k).unwrap_or("")) => {
+    let fail = |word: &str| {
+        eprintln!("aibd acct-key: {word}");
+        ExitCode::from(1)
+    };
+    let Some(token) =
+        std::env::var_os(crate::seat_token::ENV).and_then(|f| seat_token_plain(Path::new(&f)))
+    else {
+        return fail("no_seat_token");
+    };
+    // aibd's own run folder (L3: never a file a work or safe seat writes; a dgrs seat can write
+    // it, and then only its own helper asks elsewhere with its own token: app. 1 N1)
+    let run = std::env::var_os("AIBD_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(crate::platform::default_data_dir)
+        .map(|d| d.join("run"));
+    let Some(addr) = run.and_then(|r| crate::runinfo::addr(&r).ok()) else {
+        return fail("aibd_not_running");
+    };
+    match ask_own_key(addr, &token, id) {
+        Ok(mut k) => {
             k.push(b'\n');
             let ok = std::io::Write::write_all(&mut std::io::stdout(), &k).is_ok();
             wipe(&mut k);
             if ok {
-                std::process::ExitCode::SUCCESS
+                ExitCode::SUCCESS
             } else {
-                std::process::ExitCode::from(1)
+                fail("not_written")
             }
         }
-        _ => std::process::ExitCode::from(1),
+        Err(word) => fail(word),
     }
+}
+
+/// The seat's token out of `file` (L3): opened without following a link, a regular file of this
+/// user's alone (unix: mode 0600, owned by this uid), at most 4 KiB of visible ASCII.
+pub fn seat_token_plain(file: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let f = o.open(file).ok()?;
+    let m = f.metadata().ok()?;
+    if !m.is_file() || m.file_type().is_symlink() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if m.mode() & 0o777 != 0o600 || m.uid() != nix::unistd::getuid().as_raw() {
+            return None;
+        }
+    }
+    let mut t = String::new();
+    f.take(4096).read_to_string(&mut t).ok()?;
+    let t = t.trim();
+    (!t.is_empty() && t.bytes().all(|b| b.is_ascii_graphic())).then(|| t.to_owned())
+}
+
+/// One `POST /api/v1/act {type: acct_key, id}` to the aibd at `addr` (loopback only) with the
+/// seat's token; the key, or a fixed word (never what aibd said).
+fn ask_own_key(addr: std::net::SocketAddr, token: &str, id: &str) -> Result<Vec<u8>, &'static str> {
+    use std::io::{Read, Write};
+    if !addr.ip().is_loopback() {
+        return Err("aibd_not_local");
+    }
+    let body = json!({"type": KEY_ACT, "id": id}).to_string();
+    let req = format!(
+        "POST /api/v1/act HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\
+         Authorization: Bearer {token}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let mut s = std::net::TcpStream::connect_timeout(&addr, KEY_CONNECT_WAIT)
+        .map_err(|_| "aibd_not_answering")?;
+    // the first read of a key after a new build may wait for the person at the keychain window
+    let _ = s.set_read_timeout(Some(KEY_ANSWER_WAIT));
+    let _ = s.set_write_timeout(Some(KEY_CONNECT_WAIT));
+    s.write_all(req.as_bytes())
+        .map_err(|_| "aibd_not_answering")?;
+    let mut raw = Vec::new();
+    s.take(64 * 1024)
+        .read_to_end(&mut raw)
+        .map_err(|_| "aibd_not_answering")?;
+    let answer = aib_plan::via_aibd::parse_answer(&raw);
+    wipe(&mut raw);
+    let Some((status, v)) = answer else {
+        return Err("aibd_not_answering");
+    };
+    match (status, v.get("key").and_then(Value::as_str)) {
+        (200, Some(k)) if key_ok("claude", k) => Ok(k.as_bytes().to_vec()),
+        (429, _) => Err("key_rate"),
+        (503, _) => Err("keychain_locked"),
+        _ => Err("refused"),
+    }
+}
+
+/// The act a seat's own token sends for its key ([`key_act`]).
+pub const KEY_ACT: &str = "acct_key";
+/// One key handed to a seat for an account at most once in this (afb95 M1 ②).
+pub const KEY_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+const KEY_CONNECT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const KEY_ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Is `body` the seat's ask for its own key?
+pub fn is_key_act(body: &Value) -> bool {
+    body.get("type").and_then(Value::as_str) == Some(KEY_ACT)
+}
+
+/// A key aibd read from the system store, and the seats running on its account now; wiped
+/// when the last of them ends (L2: only a key in use stays in memory).
+struct HeldKey {
+    key: Vec<u8>,
+    seats: std::collections::BTreeSet<String>,
+}
+
+impl Drop for HeldKey {
+    fn drop(&mut self) {
+        wipe(&mut self.key);
+    }
+}
+
+fn held_keys() -> &'static std::sync::Mutex<BTreeMap<String, HeldKey>> {
+    static H: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, HeldKey>>> =
+        std::sync::OnceLock::new();
+    H.get_or_init(Default::default)
+}
+
+fn key_served_at() -> &'static std::sync::Mutex<BTreeMap<(String, String), std::time::Instant>> {
+    static S: std::sync::OnceLock<
+        std::sync::Mutex<BTreeMap<(String, String), std::time::Instant>>,
+    > = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// The key of account `id` for `seat`: from memory, or read once from the store by `read`
+/// (L1: the first time a seat needs it, never all keys after a start). `Err` = the store gave
+/// none (denied, gone, or not a key).
+pub fn key_for(
+    seat: &str,
+    id: &str,
+    read: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Result<Vec<u8>, &'static str> {
+    {
+        let mut h = held_keys()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(k) = h.get_mut(id) {
+            k.seats.insert(seat.to_owned());
+            return Ok(k.key.clone());
+        }
+    }
+    // read with no lock held: the person may be at the keychain window
+    let mut got = read(id).ok_or("keychain_locked")?;
+    if !key_ok("claude", std::str::from_utf8(&got).unwrap_or("")) {
+        wipe(&mut got);
+        return Err("keychain_locked");
+    }
+    let mut h = held_keys()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let k = h.entry(id.to_owned()).or_insert_with(|| HeldKey {
+        key: got.clone(),
+        seats: Default::default(),
+    });
+    k.seats.insert(seat.to_owned());
+    let out = k.key.clone();
+    wipe(&mut got);
+    Ok(out)
+}
+
+/// Before a key seat starts (it replaces the probe that ran `aibd acct-key`): aibd reads the
+/// key once, so the person meets the keychain window at the open, not at a random refresh. At
+/// most [`KEY_WARM_WAIT`] is waited; the read goes on after that and is kept when it lands.
+/// `Err("timeout")`: the window is still up; `Err("empty")`: the store gave no key.
+pub fn key_warm(seat: &str, id: &str) -> Result<(), &'static str> {
+    use std::sync::{Arc, Condvar, Mutex};
+    let done = Arc::new((Mutex::new(0u64), Condvar::new()));
+    let result: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
+    let (d2, r2, s2, i2) = (done.clone(), result.clone(), seat.to_owned(), id.to_owned());
+    let spawned = std::thread::Builder::new()
+        .name("aibd-key-warm".into())
+        .spawn(move || {
+            let ok = key_for(&s2, &i2, &|id| {
+                aib_sys::credstore::get(KEY_SERVICE, id).ok().flatten()
+            })
+            .map(|mut k| wipe(&mut k))
+            .is_ok();
+            *r2.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ok);
+            let (m, cv) = &*d2;
+            *m.lock().unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
+            cv.notify_all();
+        });
+    if spawned.is_err() {
+        return Err("empty");
+    }
+    let op = crate::timers::CODESIGN_WAIT.begin(Some(std::time::Instant::now() + KEY_WARM_WAIT));
+    let mut seen = 0u64;
+    loop {
+        if let Some(ok) = *result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            return if ok { Ok(()) } else { Err("empty") };
+        }
+        if !op.tick_or_wake(&done.0, &done.1, &mut seen) {
+            return Err("timeout");
+        }
+    }
+}
+
+/// How long a seat's open waits for its key's first read ([`key_warm`]).
+pub const KEY_WARM_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// `seat`'s session ended: the keys no running seat uses any more are wiped (L2).
+pub fn key_seat_ended(seat: &str) {
+    let mut h = held_keys()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for k in h.values_mut() {
+        k.seats.remove(seat);
+    }
+    h.retain(|_, k| !k.seats.is_empty());
+}
+
+/// May `seat` have account `id`'s key now (M1 ②)? Marks it served when it may.
+pub fn key_rate_ok(seat: &str, id: &str, now: std::time::Instant) -> bool {
+    let mut m = key_served_at()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let k = (seat.to_owned(), id.to_owned());
+    if m.get(&k)
+        .is_some_and(|at| now.duration_since(*at) < KEY_EVERY)
+    {
+        return false;
+    }
+    m.insert(k, now);
+    true
+}
+
+/// Whether `seat` gets account `asked`'s key (M1 ③): its session running now, its provider
+/// claude, the book's account for it exactly this key account, which is not refused
+/// ([`key_refusal`]). The refusal: status and a fixed word.
+pub fn key_gate(
+    live: bool,
+    provider: Option<&str>,
+    book_id: Option<&str>,
+    asked: &str,
+    refused: Option<&'static str>,
+) -> Result<(), (u16, &'static str)> {
+    if !live {
+        return Err((403, "seat_not_running"));
+    }
+    if provider != Some("claude") || book_id != Some(asked) {
+        return Err((404, "no_key_account"));
+    }
+    if let Some(why) = refused {
+        return Err((403, why));
+    }
+    Ok(())
+}
+
+/// The event a key hand-out writes (M1 ①): who and which account, never the key.
+pub fn key_served_event(seat: &str, id: &str, at: u64) -> Value {
+    json!({"seat": seat, "account": id, "at": at})
+}
+
+/// `{type: acct_key, id}` from a seat's own token: that seat's key, once a minute at most.
+pub async fn key_act(st: &AppState, seat: &str, body: Value) -> Response {
+    let refuse_word = |status: u16, word: &'static str| {
+        (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN),
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(json!({"code": word, "reason": word})),
+        )
+            .into_response()
+    };
+    let only = body
+        .as_object()
+        .is_some_and(|o| o.keys().all(|k| k == "type" || k == "id"));
+    let Some(asked) = body.get("id").and_then(Value::as_str).filter(|_| only) else {
+        return refuse_word(400, "invalid_request");
+    };
+    let asked = asked.to_owned();
+    let (store, sid) = (st.store.clone(), seat.to_owned());
+    let provider = tokio::task::spawn_blocking(move || store.seat_meta(&sid))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+        .map(|m| m.provider);
+    let home = crate::plugins_page::home_now();
+    let refused = key_refusal(home.as_deref(), &asked).or_else(|| {
+        home.as_deref()
+            .map(read_book)
+            .filter(|b| b.cap_reached_at(&asked, now()))
+            .map(|_| "cap_reached")
+    });
+    if let Err((status, word)) = key_gate(
+        st.sessions.has_live(seat),
+        provider.as_deref(),
+        key_helper_for(seat).as_deref(),
+        &asked,
+        refused,
+    ) {
+        return refuse_word(status, word);
+    }
+    if !key_rate_ok(seat, &asked, std::time::Instant::now()) {
+        return refuse_word(429, "key_rate");
+    }
+    let (s2, a2) = (seat.to_owned(), asked.clone());
+    let got = tokio::task::spawn_blocking(move || {
+        key_for(&s2, &a2, &|id| {
+            aib_sys::credstore::get(KEY_SERVICE, id).ok().flatten()
+        })
+    })
+    .await
+    .unwrap_or(Err("keychain_locked"));
+    let Ok(mut key) = got else {
+        return refuse_word(503, "keychain_locked");
+    };
+    crate::seats::side_event(
+        st,
+        "account_relay",
+        "acct.key_served",
+        key_served_event(seat, &asked, now()),
+    )
+    .await;
+    let text = String::from_utf8_lossy(&key).into_owned();
+    wipe(&mut key);
+    (
+        StatusCode::OK,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(json!({ "key": text })),
+    )
+        .into_response()
 }
 
 /// Record USD spend from a finished turn for `seat_id` if the account its program runs is an
@@ -8898,5 +9237,127 @@ mod tests {
             logout_resource("codex", "x", false).contains("API key"),
             "reason: key_not_said"
         );
+    }
+
+    // ---- DESIGN-keychain-once r1 (afb95 REVIEW-keychain-once 92fc82d9, app. 1 2b129ddb) ----
+
+    const KH_KEY: &str = concat!("sk-ant-", "api03-kh-test-key-0001");
+
+    /// L1 / L2: a key is read from the store the first time a seat needs it, kept while a seat
+    /// runs on it, and wiped (read again next time) once none does.
+    #[test]
+    fn a_key_is_read_once_and_wiped_when_no_seat_runs_on_it() {
+        let reads = std::cell::Cell::new(0u32);
+        let read = |_: &str| {
+            reads.set(reads.get() + 1);
+            Some(KH_KEY.as_bytes().to_vec())
+        };
+        let id = "claude:kh01aa11";
+        assert_eq!(key_for("seat_kh1", id, &read).unwrap(), KH_KEY.as_bytes());
+        assert_eq!(key_for("seat_kh2", id, &read).unwrap(), KH_KEY.as_bytes());
+        assert_eq!(reads.get(), 1, "reason: store_read_each_time");
+        key_seat_ended("seat_kh1");
+        key_for("seat_kh2", id, &read).unwrap();
+        assert_eq!(reads.get(), 1, "reason: key_wiped_while_in_use");
+        key_seat_ended("seat_kh2");
+        key_for("seat_kh2", id, &read).unwrap();
+        assert_eq!(reads.get(), 2, "reason: unused_key_kept");
+        key_seat_ended("seat_kh2");
+        // a store that gives nothing, or not a key, gives no key
+        assert_eq!(
+            key_for("seat_kh3", "claude:kh01bb22", &|_| None),
+            Err("keychain_locked")
+        );
+        assert!(key_for("seat_kh3", "claude:kh01cc33", &|_| Some(b"x".to_vec())).is_err());
+    }
+
+    /// M1 ②: one hand-out per seat and account in a minute.
+    #[test]
+    fn a_seat_gets_its_key_once_a_minute() {
+        let t = std::time::Instant::now();
+        assert!(key_rate_ok("seat_kr1", "claude:kr01", t));
+        assert!(
+            !key_rate_ok(
+                "seat_kr1",
+                "claude:kr01",
+                t + std::time::Duration::from_secs(59)
+            ),
+            "reason: key_given_twice_in_a_minute"
+        );
+        assert!(
+            key_rate_ok("seat_kr2", "claude:kr01", t),
+            "reason: other_seat_held_back"
+        );
+        assert!(
+            key_rate_ok("seat_kr1", "claude:kr01", t + KEY_EVERY),
+            "reason: key_held_back_after_a_minute"
+        );
+    }
+
+    /// M1 ③: only a running claude seat whose book account is exactly this key account.
+    #[test]
+    fn only_a_running_claude_seat_on_that_key_account_gets_it() {
+        let id = "claude:ab12cd34";
+        assert_eq!(key_gate(true, Some("claude"), Some(id), id, None), Ok(()));
+        assert_eq!(
+            key_gate(false, Some("claude"), Some(id), id, None),
+            Err((403, "seat_not_running")),
+            "reason: stopped_seat_got_key"
+        );
+        assert_eq!(
+            key_gate(true, Some("codex"), Some(id), id, None),
+            Err((404, "no_key_account"))
+        );
+        assert_eq!(
+            key_gate(true, Some("claude"), Some("claude:other111"), id, None),
+            Err((404, "no_key_account")),
+            "reason: another_accounts_key_given"
+        );
+        assert_eq!(
+            key_gate(true, Some("claude"), None, id, None),
+            Err((404, "no_key_account"))
+        );
+        assert_eq!(
+            key_gate(true, Some("claude"), Some(id), id, Some(DISABLED)),
+            Err((403, DISABLED)),
+            "reason: disabled_key_given"
+        );
+    }
+
+    /// M1 ①, L3: the event names the seat and the account only; the helper reads no store and
+    /// asks only a loopback aibd; a seat's token file is this user's alone, never through a link.
+    #[test]
+    fn the_served_event_and_the_helper_carry_no_key() {
+        let ev = key_served_event("seat_a", "claude:ab12cd34", 7);
+        let keys: Vec<&str> = ev.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["account", "at", "seat"], "reason: key_in_event");
+        let src = include_str!("account_relay.rs");
+        let code = src.split(concat!("#[cfg", "(test)]")).next().unwrap();
+        let helper = &code[code.find(concat!("pub fn key_", "main(")).unwrap()..];
+        let helper = &helper[..helper.find("\n}\n").unwrap()];
+        assert!(
+            !helper.contains(concat!("credstore::", "get")),
+            "reason: helper_reads_the_store"
+        );
+        let far: std::net::SocketAddr = "192.0.2.1:9".parse().unwrap();
+        assert_eq!(
+            ask_own_key(far, "t", "claude:ab12cd34"),
+            Err("aibd_not_local")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let d = tempfile::tempdir().unwrap();
+            let f = d.path().join("tok");
+            std::fs::write(&f, "abc123\n").unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(seat_token_plain(&f).as_deref(), Some("abc123"));
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert_eq!(seat_token_plain(&f), None, "reason: shared_token_file_read");
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let l = d.path().join("link");
+            std::os::unix::fs::symlink(&f, &l).unwrap();
+            assert_eq!(seat_token_plain(&l), None, "reason: token_link_followed");
+        }
     }
 }

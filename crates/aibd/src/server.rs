@@ -101,6 +101,13 @@ pub async fn run(
     on_started: impl FnOnce(Started) + Send,
 ) -> Result<(), StartError> {
     let dirs = platform::OsDirs(cfg.data_dir.clone());
+    // DESIGN-keychain-once L2: aibd holds the API keys in use; no core file is ever written of
+    // it, whatever the shell's limit says (unix; Windows writes no minidump of its own)
+    #[cfg(unix)]
+    {
+        use nix::sys::resource::{setrlimit, Resource};
+        let _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
+    }
     // N-web-dmbridge: <data>/bridge.json is where legacy_send reads its switch
     crate::bridge_cfg::set_dir(&cfg.data_dir);
     // Andy 12-08 16:5x: the whole machine's next_auto_limit (0 = off), as last set on the page
