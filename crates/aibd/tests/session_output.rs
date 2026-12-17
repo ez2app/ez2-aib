@@ -157,6 +157,31 @@ impl Daemon {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
+
+    /// Poll the global events until session `id`'s segment is told closed; at most 30 s, then
+    /// red (never skipped). Both streams' ends are told before the segment closes: the second
+    /// end's event is written first, then the segment file is synced and its closing told
+    /// (`SessionOutput::closed` → `output_seg::Writer::close`), so a reader can see both ends a
+    /// moment before the segment's close (r42w 4b73f51e9a linmini, under a full workspace).
+    async fn segment_closed(&self, id: &str) -> Value {
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let (code, ev) = self
+                .call("GET", "/api/v1/events?cursor=0&limit=500", None)
+                .await;
+            assert_eq!(code, 200, "{ev}");
+            let told = ev["events"].as_array().unwrap().iter().any(|e| {
+                e["type"] == "session.output_segment"
+                    && e["aggregate_id"] == format!("{id}/output_segments").as_str()
+                    && e["payload"]["state"] == "closed"
+            });
+            if told {
+                return ev;
+            }
+            assert!(Instant::now() < end, "reason: segment_not_told {ev}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
 }
 
 fn lines(items: &[Value], stream: &str) -> Vec<String> {
@@ -247,9 +272,7 @@ async fn output_lines_are_events_and_read_back_after_a_restart() {
     assert_eq!(code, 400, "reason: before_and_after_taken");
     // the lines are in segment files, not on the global cursor: there, only where the segment is
     // and what the seat said (the result line, a copy for an older aibd)
-    let (_, ev) = d
-        .call("GET", "/api/v1/events?cursor=0&limit=500", None)
-        .await;
+    let ev = d.segment_closed(&id).await;
     let evs = ev["events"].as_array().unwrap();
     let said: Vec<&Value> = evs
         .iter()
@@ -257,12 +280,6 @@ async fn output_lines_are_events_and_read_back_after_a_restart() {
         .collect();
     assert_eq!(said.len(), 1, "reason: every_line_an_event {ev}");
     assert_eq!(said[0]["payload"]["line"], r#"{"type":"result","n":2}"#);
-    assert!(
-        evs.iter().any(|e| e["type"] == "session.output_segment"
-            && e["aggregate_id"] == format!("{id}/output_segments").as_str()
-            && e["payload"]["state"] == "closed"),
-        "reason: segment_not_told {ev}"
-    );
     let (code, segs) = d
         .call(
             "GET",
