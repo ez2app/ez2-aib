@@ -8,6 +8,8 @@ const assert = require('assert');
 // 這台的時區先記下來(001c4 NOTE-win-r40-tz 12-18):有幾條檢查會暫時設 process.env.TZ;還原時 Windows 上 delete TZ 回不到系統時區、停在 UTC,
 //   後面用主程式 Date 算的預期值就跟 vm 裡的頁面差 8 小時。⇒ 還原一律設回這裡記的系統時區,不用 delete;算本地時間的預期值也在頁面那個 vm 裡算(vmLocal)
 const SYS_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { return undefined; } })();
+// 這台的時差也記下來(同一個時間點);檔尾自我檢查 tz_back_to_system 用它看跑完時有沒有真的回到系統時區(afb95 附錄 25 T2)
+const SYS_AT = Date.now(), SYS_OFF = new Date(SYS_AT).getTimezoneOffset();
 const tzBack = (old) => { if (old !== undefined) process.env.TZ = old; else if (SYS_TZ) process.env.TZ = SYS_TZ; else delete process.env.TZ; };
 /** 在頁面那個 vm 環境裡把 ms 換成本地年月日時分(頁面用的 Date 是哪一個,這裡就用哪一個) */
 const vmLocal = (ctx, ms) => vm.runInContext('(ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), hm: p(d.getHours()) + ":" + p(d.getMinutes()), ymd: d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) }; }', ctx)(ms);
@@ -19144,4 +19146,9 @@ lateChecks.push((async () => {
     ok(r.every((x) => x.keep === false && x.calm === true && x.t && !/undefined/.test(x.t)) && new Set(r.map((x) => x.t)).size === 4 && r[0].t === '這次沒換:你後來又選了別的模型,照後來那次換'
       && said.length === 2 && said[0][1] === undefined && said[0][0].includes('這次沒換') && said[1][1] === 'err', 'reason: r45_model_superseded_ws ' + JSON.stringify([r, said]));
   })()); }
-Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
+Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => {
+  // 最後一條(afb95 附錄 25 T2):所有暫設 TZ 的檢查都跑完了,時區要回到檔頭記的系統時區、時差也一樣;不然 tzBack 沒有真的還原(Windows 上 delete TZ 會停在 UTC)
+  let z; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { z = undefined; }
+  ok(z === SYS_TZ && new Date(SYS_AT).getTimezoneOffset() === SYS_OFF, 'reason: ws_static_tz_back_to_system ' + JSON.stringify({ z, SYS_TZ, off: new Date(SYS_AT).getTimezoneOffset(), SYS_OFF, TZ: process.env.TZ }));
+  console.log('ws-static: ' + n + ' 項全部通過(時區 ' + SYS_TZ + ',UTC' + (SYS_OFF <= 0 ? '+' : '-') + Math.abs(SYS_OFF / 60) + ')');
+}).catch(die);

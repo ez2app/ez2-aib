@@ -1110,6 +1110,8 @@ k r40/r40-seat.js "b.matches('[data-sendback],[data-rcpask],[data-trust]')" "b.m
 k r40/r40-i18n.js "    '使用中,不倒數': [" "    '使用中，不倒數': ["
 # CK560 沒 shown 時「改前」又寫頁面自己記的品牌 / 模型(afb95 REVIEW-r43-integ N1;r43_brand_no_shown_no_before)
 k r40/r40-brand.js "[[tr('改前'), tr('讀不到，以驗證窗為準')]," "[[tr('改前'), bName(was) + ' · ' + mName(was, o.c.model)],"
+# CK609 暫設 TZ 的檢查還原時停在 UTC(Windows 上 delete TZ 的樣子),之後用本地時間的預期全偏(reason: ws_static_tz_back_to_system —— ws-static 檔尾自我檢查;afb95 附錄 25 T2)。這台時區本來就是 UTC 時這把會活下來
+k ../test/ws-static.test.cjs "else if (SYS_TZ) process.env.TZ = SYS_TZ;" "else if (SYS_TZ) process.env.TZ = 'UTC';"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
