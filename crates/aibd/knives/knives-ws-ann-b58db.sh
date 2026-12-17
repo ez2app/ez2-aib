@@ -33,6 +33,10 @@ k ws.js "(e.target.matches && e.target.matches('input,textarea,select'))) return
 k ws.js "const m = Math.max(Math.abs(dx), Math.abs(dy)); return" "const m = Math.abs(dx); return"
 # AN12 工具列沒浮在圖上(r45_ann_float)
 k ws.js "T.classList.add('annfloat'); C.append(T);" "T.classList.add('annfloat');"
+# AN13 裁切後馬賽克的取樣沒跟著換座標(會露出別處的原圖;afb95 REVIEW-r45-shot-ann N1;先紅 r45_ann_crop_tool,r45_ann_mosaic_after_crop 也守)
+k ws.js "for (const q of [o.a, o.b]) if (q) { q.x -= r.x; q.y -= r.y; } o.r = { x: o.r.x - r.x, y: o.r.y - r.y, w: o.r.w, h: o.r.h };" "for (const q of [o.a, o.b]) if (q) { q.x -= r.x; q.y -= r.y; }"
+# AN14 馬賽克放大時平滑(格子糊掉、接近原圖;r45_ann_mosaic_after_crop)
+k ws.js "x.imageSmoothingEnabled = false; x.drawImage(sc, 0, 0, sw, sh, r.x, r.y, r.w, r.h);" "x.drawImage(sc, 0, 0, sw, sh, r.x, r.y, r.w, r.h);"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

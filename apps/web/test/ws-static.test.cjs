@@ -17738,6 +17738,16 @@ lateChecks.push((async () => {
   new Function('ANN', 'annCrop', 'annDraw', 'annBtns', up + '\nreturn annUp;')(ANN, (r) => { cropped = r; }, () => {}, () => {})();
   ok(JSON.stringify(cropped) === JSON.stringify({ x: 150, y: 140, w: 200, h: 150 }) && JSON.stringify(ANN.ops[0].r) === JSON.stringify({ x: 10, y: 10, w: 10, h: 10 }) && ANN.ops[0].a.x === 10 && ANN.tool === 'rect'
     && W.includes("annCrop({ x: 0, y: 0, w: img.naturalWidth || img.width, h: img.naturalHeight || img.height }); // 一進來整張就選好") && W.includes("['text', 'T 文字'], ['crop', '✂ 裁切']];"), 'reason: r45_ann_crop_tool ' + JSON.stringify([cropped, ANN.ops[0]]));
+  // afb95 REVIEW-r45-shot-ann N1:先打馬賽克再裁切，匯出時馬賽克取樣的還是原圖同一塊(換成新座標後 + 新範圍的起點 = 原本的位置),而且放大時不平滑(格子看得出來，不會露原圖)
+  { let crop2 = null; const A2 = { drag: { a: { x: 50, y: 40 }, b: { x: 250, y: 190 } }, crop: { x: 100, y: 100, w: 400, h: 300 }, tool: 'crop', ops: [{ t: 'mosaic', col: '#f00', a: { x: 60, y: 50 }, b: { x: 100, y: 80 }, r: { x: 60, y: 50, w: 40, h: 30 } }], redo: [] };
+    const orig = { x: A2.crop.x + A2.ops[0].r.x, y: A2.crop.y + A2.ops[0].r.y };
+    new Function('ANN', 'annCrop', 'annDraw', 'annBtns', up + '\nreturn annUp;')(A2, (r) => { crop2 = r; }, () => {}, () => {})();
+    const op = cut('  function annOp(x, o, k, s) {', '  function annPaint(x, k) {'), got = { src: null, dst: null, smooth: null };
+    const sc = { getContext: () => ({ drawImage: (img, sx, sy, sw, sh) => { got.src = [sx, sy, sw, sh]; } }) };
+    const X = { save() {}, restore() {}, set imageSmoothingEnabled(v) { got.smooth = v; }, drawImage: (img, a, b, c, d, dx, dy, dw, dh) => { got.dst = [dx, dy, dw, dh]; } };
+    new Function('document', op + '\nreturn annOp;')({ createElement: () => sc })(X, A2.ops[0], 1, { work: 1 });
+    ok(crop2 && crop2.x + got.src[0] === orig.x && crop2.y + got.src[1] === orig.y && got.src[2] === 40 && got.src[3] === 30 && JSON.stringify(got.dst) === JSON.stringify([10, 10, 40, 30]) && got.smooth === false,
+      'reason: r45_ann_mosaic_after_crop ' + JSON.stringify([crop2, orig, got])); }
   const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
   ok([tr('en', '◯ 圈'), tr('ja', '✂ 裁切'), tr('ko', '➚ 箭頭')].join('|') === '◯ Circle|✂ 切り抜き|➚ 화살표', 'reason: r45_ann_lang'); }
