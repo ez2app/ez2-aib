@@ -5,6 +5,12 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+// 這台的時區先記下來(001c4 NOTE-win-r40-tz 12-18):有幾條檢查會暫時設 process.env.TZ;還原時 Windows 上 delete TZ 回不到系統時區、停在 UTC,
+//   後面用主程式 Date 算的預期值就跟 vm 裡的頁面差 8 小時。⇒ 還原一律設回這裡記的系統時區,不用 delete;算本地時間的預期值也在頁面那個 vm 裡算(vmLocal)
+const SYS_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch (e) { return undefined; } })();
+const tzBack = (old) => { if (old !== undefined) process.env.TZ = old; else if (SYS_TZ) process.env.TZ = SYS_TZ; else delete process.env.TZ; };
+/** 在頁面那個 vm 環境裡把 ms 換成本地年月日時分(頁面用的 Date 是哪一個,這裡就用哪一個) */
+const vmLocal = (ctx, ms) => vm.runInContext('(ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, "0"); return { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), hm: p(d.getHours()) + ":" + p(d.getMinutes()), ymd: d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) }; }', ctx)(ms);
 
 const root = path.join(__dirname, '..', '..', '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
@@ -6423,7 +6429,7 @@ lateChecks.push((async () => {
   c.reply.skill_versions = { max: 10, versions: vers(4).concat([{ v: 'x' }, null]) };
   await c.skvLoad('pdf-tool'); ok(calls.at(-1)[0] === 'skill_versions' && calls.at(-1)[1].name === 'pdf-tool' && c.S.skv.list.length === 4, 'reason: skv_load');
   h = c.skvHtml('pdf-tool'); const lt0 = lt(T0); // 預期值在動 TZ 之前算好:Windows 上 delete TZ 之後時區回不到系統時區(andywin n=61h)
-  { const tz0 = process.env.TZ; process.env.TZ = 'Asia/Taipei'; const hT = c.skvHtml('pdf-tool'); process.env.TZ = 'UTC'; const hU = c.skvHtml('pdf-tool'); if (tz0 === undefined) delete process.env.TZ; else process.env.TZ = tz0;
+  { const tz0 = process.env.TZ; process.env.TZ = 'Asia/Taipei'; const hT = c.skvHtml('pdf-tool'); process.env.TZ = 'UTC'; const hU = c.skvHtml('pdf-tool'); tzBack(tz0);
     ok(hT.includes('>2026/11/28 09:05 · 自己貼上') && hU.includes('>2026/11/28 01:05 · 自己貼上'), 'reason: skv_time_not_local_zone'); }
   ok(h.includes('4 / 10 版') && !/會刪掉/.test(h) && h.includes('<span class="skvv">v4 · 1.2 · 現用</span><span class="hv">' + lt0 + ' · 自己貼上 · +3 −1 · h4</span>'), 'reason: skv_row_words ' + h);
   ok(h.includes('git aaaa1111') && h.includes('回退自 v3') && !/data-skvback="4"/.test(h) && !/data-skvdel="4"/.test(h) && /data-skvback="3"/.test(h) && /data-skvdel="3"/.test(h) && /data-skvsee="4"/.test(h) && /data-skvdiff="3"/.test(h) && !/data-skvdiff="4"/.test(h), 'reason: skv_current_buttons ' + h);
@@ -8269,7 +8275,7 @@ const ftChecks = (async () => {
   ok(!/timeZone: '|DISP_TZ = '|DISP_TZL|'台北'/.test(ws.replace(/\/\/[^\n]*/g, '')), 'reason: ft_no_hard_coded_taipei'); // merge_batch_tz 是 aibd 設定值的顯示,不算
   const E = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   // 同步切 TZ、建一份頁面時間碼、量完立刻還原(這段沒有 await,其他檢查不會在中間跑)
-  const inTz = (tz, now, f) => { const old = process.env.TZ; process.env.TZ = tz; try { const RD = Date, c = vm.createContext({ esc: E, Intl, Date: class extends RD { static now() { return RD.parse(now); } } }); vm.runInContext(ws.slice(a, b) + '\nthis.F = { fullT, fullTz, rowT, tfs, tzOff, DISP_TZ };', c); return f(c.F); } finally { if (old === undefined) delete process.env.TZ; else process.env.TZ = old; } };
+  const inTz = (tz, now, f) => { const old = process.env.TZ; process.env.TZ = tz; try { const RD = Date, c = vm.createContext({ esc: E, Intl, Date: class extends RD { static now() { return RD.parse(now); } } }); vm.runInContext(ws.slice(a, b) + '\nthis.F = { fullT, fullTz, rowT, tfs, tzOff, DISP_TZ };', c); return f(c.F); } finally { tzBack(old); } };
   const at = '2026-12-31T23:30:05Z', now = '2027-01-01T01:00:00Z';
   const R = { UTC: inTz('UTC', now, (F) => [F.DISP_TZ, F.fullT(at), F.fullTz(at), F.rowT(at)]),
     LA: inTz('America/Los_Angeles', now, (F) => [F.DISP_TZ, F.fullT(at), F.fullTz(at), F.rowT(at), F.fullTz('2026-07-01T12:00:00Z')]),
@@ -16123,8 +16129,8 @@ lateChecks.push((async () => {
       if (b.type === 'owner_method_status') return { key_kind: 'touch_id' };
       if (b.type === 'update_status') return { phase: ++st > 1 ? 'done' : 'restart' }; return {}; } });
   await waitUntil(() => VN.at && VN.next === 'v2' && sel.value === 'new');
-  const d = new Date(Date.parse('2026-12-15T03:04:00Z')), p2 = (n) => String(n).padStart(2, '0');
-  ok(VN.at === d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) && VN.next === 'v2' && VN.kind === 'yellow' && sel.value === 'new', 'reason: r40_upd_vn_not_real ' + JSON.stringify(VN) + sel.value);
+  const d = vmLocal(box, Date.parse('2026-12-15T03:04:00Z')); // 預期值在頁面那個 vm 裡算(Windows 上主程式與 vm 的時區可能不同,001c4 NOTE-win-r40-tz)
+  ok(VN.at === d.ymd + ' ' + d.hm && VN.next === 'v2' && VN.kind === 'yellow' && sel.value === 'new', 'reason: r40_upd_vn_not_real ' + JSON.stringify(VN) + sel.value);
   ok(U._newer({ newer: true, latest: 'v2', light: 'none' }) === null && U._newer({ newer: true, latest: 'v 2' }) === null && U._newer({ newer: true, latest: 'v2' }).kind === 'green' && U._newer({ newer: false, latest: 'v2' }) === null, 'reason: r40_upd_light_rules');
   U.dlg(); await waitUntil(() => U._html().includes('<b>v2</b>') && U._html().includes('<li'));
   const h = U._html();
@@ -17571,7 +17577,7 @@ lateChecks.push((async () => {
     return oldAibd ? { done: true, disabled_at: 1, seats_on: ['seat_ab12c0000000000'] } : { done: true, seats: [{ seat: 'seat_ab12c0000000000', stopped: true, lease_left: true, rejoin_failed: 'lease_held' }, { seat: 'seat_cd34e0000000000', stopped: true, rejoined: true }, { seat: 'seat_ef56a0000000000', stopped: true }] }; }, said: () => '' };
   vm.createContext(ctx); vm.runInContext(ac, ctx);
   const A = ctx.window.r40acct, dAt = Math.max(Math.floor(Date.now() / 1000) - 60, Math.floor(new Date().setHours(0, 0, 0, 0) / 1000)); // 午夜後第一分鐘也同一天
-  const hm2 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  const hm2 = (t) => vmLocal(ctx, t * 1000).hm; // 預期值在頁面那個 vm 裡算(001c4 NOTE-win-r40-tz)
   A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', all_disabled: false, accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', state: 'limit', disabled_at: dAt, usage: [] }] }] } : {}),
     get: async (p) => (p === '/api/v1/hosts' ? { hosts: [{ name: 'mac-a', seat: 'ab12c', state: 'held' }, { name: 'lin-b', seat: 'zz9qq', state: 'held' }, { name: 'old-c', owner: 'seat_ab12c0000000000' }] } : {}) });
   await waitUntil(() => (A.body() || '').includes('已停用 · '));
@@ -17615,7 +17621,7 @@ lateChecks.push((async () => {
   ok(!/acct_keys_first|data-r40kf|r40kfw|Key 優先|kfGo|kfOrder/.test(ac), 'reason: r40_acct_no_keys_first');
   const ctx = { window: {}, setInterval: () => 0, setTimeout, Date, Promise, String, Math, JSON, Error, Object, document: { getElementById: () => null, querySelector: () => null, addEventListener: () => {} } };
   vm.createContext(ctx); vm.runInContext(ac, ctx);
-  const A = ctx.window.r40acct, far = Math.floor(Date.now() / 1000) + 86400 * 20, d = new Date(far * 1000), w = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const A = ctx.window.r40acct, far = Math.floor(Date.now() / 1000) + 86400 * 20, d = vmLocal(ctx, far * 1000), w = d.mo + '/' + d.d + ' ' + d.hm; // 預期值在頁面那個 vm 裡算(001c4 NOTE-win-r40-tz)
   A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', api_key: true, keys_first: true, accounts: [{ id: 'claude', first: true, method: 'oauth', state: 'ok', usage: [] }, { id: 'claude:k', label: 'Ez2SHOP', method: 'api_key', state: 'ok', limited_until: far, usage: [] }] }] } : {}) });
   await waitUntil(() => (A.body() || '').includes('用完了 · '));
   const h = A.body() || '';
