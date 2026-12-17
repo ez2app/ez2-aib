@@ -351,6 +351,124 @@ pub fn attach(dir: &Path, items: &mut [Value]) {
     }
 }
 
+/// How many hours [`hourly`] gives, the newest last (b58db r42: 7 days).
+pub const HOURS: i64 = 168;
+
+/// One turn record `r` added to its hour (its sign-in way one of [`METHODS`], else `other`) in `hours` when its `at` reads and falls in the hours
+/// from `lo_h` on (epoch hours). Tokens as the record has them (codex's cached input and
+/// reasoning are already inside input and output, never added again); a cost only from a key
+/// account's turn (`cost_usd` stays `null` for an hour that has none).
+pub fn add_turn(hours: &mut std::collections::BTreeMap<i64, Value>, r: &Value, lo_h: i64) {
+    let Some(h) = r["at"]
+        .as_str()
+        .and_then(crate::revive::unix_of)
+        .map(|s| s.div_euclid(3600))
+        .filter(|h| *h >= lo_h && *h > 0)
+    else {
+        return;
+    };
+    let e = hours.entry(h).or_insert_with(|| {
+        json!({"h": h, "input": 0, "output": 0, "cache_read": 0, "cache_write": 0,
+            "turns": 0, "cost_usd": null, "methods": {}})
+    });
+    for k in ["input", "output", "cache_read", "cache_write"] {
+        let add = r[k].as_u64().unwrap_or(0);
+        e[k] = json!(e[k].as_u64().unwrap_or(0).saturating_add(add));
+    }
+    e["turns"] = json!(e["turns"].as_u64().unwrap_or(0) + 1);
+    if let Some(c) = r["cost_usd"].as_f64().filter(|c| c.is_finite()) {
+        let sum = e["cost_usd"].as_f64().unwrap_or(0.0) + c;
+        e["cost_usd"] = json!((sum * 10_000.0).round() / 10_000.0);
+    }
+    let way = r["account"]["method"]
+        .as_str()
+        .filter(|m| METHODS.contains(m))
+        .unwrap_or("other");
+    e["methods"][way] = json!(e["methods"][way].as_u64().unwrap_or(0) + 1);
+}
+
+/// The body of [`hourly`]: the hours that had a turn, oldest first; `from` the first of them.
+pub fn hours_body(seat_id: &str, hours: std::collections::BTreeMap<i64, Value>) -> Value {
+    let from = hours.keys().next().copied();
+    json!({"seat_id": seat_id, "from": from, "hours": hours.into_values().collect::<Vec<_>>()})
+}
+
+#[derive(serde::Deserialize)]
+pub struct HourlyQuery {
+    by: Option<String>,
+}
+
+/// `GET /api/v1/seats/{id}/usage?by=hour` (b58db r42, Token 曲線): this aibd's seat's turns
+/// summed by hour over the last [`HOURS`], read from each of its sessions' `turn-usage.jsonl`.
+/// Read only, on request (no polling here). The built-in page in this pairing only, as a
+/// session's turn usage (afb95 REVIEW-turnusage M1): never a seat's token, a user folder page,
+/// a carried pairing or a preview.
+pub async fn hourly(
+    axum::extract::State(st): axum::extract::State<crate::api::AppState>,
+    axum::extract::Path(seat_id): axum::extract::Path<String>,
+    axum::extract::Query(q): axum::extract::Query<HourlyQuery>,
+    caller: Option<axum::Extension<crate::guard::Caller>>,
+) -> axum::response::Response {
+    use crate::sessions::ApiError;
+    use aib_core::ErrorCode;
+    use axum::response::IntoResponse;
+    let page_ok = match caller {
+        Some(axum::Extension(crate::guard::Caller::Page(p))) => {
+            crate::seat_input::page_reads_accounts(&p).await
+        }
+        _ => false,
+    };
+    if !page_ok {
+        return ApiError::new(
+            ErrorCode::PageWriteNotAllowed,
+            "a seat's usage is read by the built-in page only",
+        )
+        .into_response();
+    }
+    if q.by.as_deref() != Some("hour") {
+        return ApiError::new(ErrorCode::InvalidRequest, "by=hour is the one form").into_response();
+    }
+    let store = st.store.clone();
+    let now_h = crate::revive::unix_of(&crate::sessions::now_rfc3339())
+        .unwrap_or(0)
+        .div_euclid(3600);
+    let lo_h = now_h - HOURS + 1;
+    let read = tokio::task::spawn_blocking(move || -> aib_store::Result<Option<Value>> {
+        if store.seat(&seat_id)?.is_none() {
+            return Ok(None);
+        }
+        let mut hours = std::collections::BTreeMap::new();
+        for s in store.sessions_of_seat(&seat_id)? {
+            // a session that ended before the window has no turn in it
+            if s.ended_at
+                .as_deref()
+                .and_then(crate::revive::unix_of)
+                .is_some_and(|e| e.div_euclid(3600) < lo_h)
+            {
+                continue;
+            }
+            let Some(dir) = crate::output_seg::session_dir(&store, &s.session_id) else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(dir.join(FILE)) else {
+                continue;
+            };
+            for line in text.lines() {
+                if let Ok(r) = serde_json::from_str::<Value>(line) {
+                    add_turn(&mut hours, &r, lo_h);
+                }
+            }
+        }
+        Ok(Some(hours_body(&seat_id, hours)))
+    })
+    .await;
+    match read {
+        Ok(Ok(Some(v))) => axum::Json(v).into_response(),
+        Ok(Ok(None)) => ApiError::new(ErrorCode::SeatNotFound, "no such seat").into_response(),
+        _ => ApiError::new(ErrorCode::Internal, "usage not read").into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,6 +710,98 @@ mod tests {
         assert!(
             out.contains("let t = shown_turn.as_ref().filter(|_| result);"),
             "reason: codex_turn_not_under_its_result"
+        );
+    }
+
+    /// b58db r42 (Token 曲線): a seat's turns summed by hour; only the last 168 hours; a cost
+    /// only where a key account's turn had one (else `null`, not 0); sign-in ways counted apart.
+    #[test]
+    fn a_seats_turns_are_summed_by_hour_over_the_last_168_hours() {
+        let h0 = 493_000_i64; // an epoch hour
+        let at = |h: i64, s: i64| crate::install::rfc3339(u64::try_from(h * 3600 + s).unwrap());
+        let turn = |h: i64, s: i64, i: u64, way: &str| {
+            json!({"at": at(h, s), "input": i, "output": 10, "cache_read": 100,
+                "cache_write": 5, "account": {"method": way}})
+        };
+        let lo = h0 - HOURS + 1;
+        let mut hours = std::collections::BTreeMap::new();
+        let mut key = turn(h0, 60, 7, "api_key");
+        key["cost_usd"] = json!(0.25);
+        for r in [
+            turn(h0, 10, 3, "oauth"),
+            key,
+            turn(h0 - 2, 0, 1, "aib_compute"),
+            turn(h0 - 2, 5, 1, "weird"),
+            turn(lo, 0, 9, "oauth"),
+            turn(lo - 1, 3599, 50, "oauth"),
+            json!({"at": "not a time", "input": 1}),
+            json!({"input": 1}),
+        ] {
+            add_turn(&mut hours, &r, lo);
+        }
+        let v = hours_body("seat_a", hours);
+        assert_eq!(v["seat_id"], "seat_a");
+        assert_eq!(v["from"], lo, "reason: from_wrong {v}");
+        let rows = v["hours"].as_array().unwrap();
+        assert_eq!(rows.len(), 3, "reason: window_or_bad_at_kept {v}");
+        let now = &rows[2];
+        assert_eq!(now["h"], h0);
+        assert_eq!(now["turns"], 2, "reason: turns_not_counted {now}");
+        assert_eq!(now["input"], 10, "reason: tokens_not_summed {now}");
+        assert_eq!(now["cache_read"], 200, "reason: tokens_not_summed {now}");
+        assert_eq!(now["cost_usd"], 0.25, "reason: cost_lost {now}");
+        assert_eq!(now["methods"], json!({"oauth": 1, "api_key": 1}));
+        let two = &rows[1];
+        assert_eq!(
+            two["cost_usd"],
+            Value::Null,
+            "reason: no_cost_said_as_zero {two}"
+        );
+        assert_eq!(
+            two["methods"],
+            json!({"aib_compute": 1, "other": 1}),
+            "reason: unknown_way_counted_as_known {two}"
+        );
+        assert_eq!(rows[0]["input"], 9, "reason: window_edge_lost {v}");
+        let none = hours_body("seat_b", std::collections::BTreeMap::new());
+        assert_eq!(
+            none,
+            json!({"seat_id": "seat_b", "from": null, "hours": []})
+        );
+    }
+
+    /// afb95 REVIEW-turnusage M1 again: the hourly read is the built-in page's only (never a
+    /// seat's token, a user folder page, a carried pairing or a preview); the page sees the
+    /// capability.
+    #[test]
+    fn the_hourly_usage_is_the_built_in_pages_only() {
+        let src = include_str!("turn_usage.rs");
+        let at = src.find("pub async fn hourly(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let gate = body
+            .find(concat!(
+                "Some(axum::Extension(crate::guard::Caller::Page(p))) => {\n",
+                "            crate::seat_input::page_reads_accounts(&p).await\n        }\n        _ => false,"
+            ))
+            .expect("reason: other_caller_gets_hourly");
+        let refused = body
+            .find(concat!(
+                "    if !page_ok",
+                " {\n        return ApiError::new("
+            ))
+            .expect("reason: other_caller_gets_hourly");
+        let read = body.find("spawn_blocking").unwrap();
+        assert!(gate < refused && refused < read, "reason: read_before_gate");
+        let guard = include_str!("guard.rs");
+        let seat_ok = &guard[guard.find("let ok = (path == SEATS").unwrap()..];
+        let seat_ok = &seat_ok[..seat_ok.find("if !ok {").unwrap()];
+        assert!(
+            !seat_ok.contains("SEAT_USAGE"),
+            "reason: seat_token_gets_hourly"
+        );
+        assert!(
+            include_str!("workspace.rs").contains("\"seat_usage_hourly\": true,"),
+            "reason: capability_not_said"
         );
     }
 

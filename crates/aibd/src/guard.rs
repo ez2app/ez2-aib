@@ -185,6 +185,9 @@ pub const SLOTS: &str = "/api/v1/slots";
 pub const USAGE: &str = "/api/v1/usage";
 pub const SEAT: &str = "/api/v1/seats/{id}";
 pub const SEAT_SESSIONS: &str = "/api/v1/seats/{id}/sessions";
+/// b58db r42 (Token 曲線): a seat's turn usage summed by hour, the last 168 hours (the built-in
+/// page in this pairing only, as a session's turn usage; [`crate::turn_usage::hourly`]).
+pub const SEAT_USAGE: &str = "/api/v1/seats/{id}/usage";
 /// N-web-worktree r3: the reviewer reads the author seat's tree (tree_read).
 pub const SEAT_TREE: &str = "/api/v1/seats/{id}/tree";
 pub const SEAT_TREE_LOG: &str = "/api/v1/seats/{id}/tree/log";
@@ -316,6 +319,7 @@ pub const ROUTES: &[&str] = &[
     USAGE,
     SEAT,
     SEAT_SESSIONS,
+    SEAT_USAGE,
     SEAT_TREE,
     SEAT_TREE_LOG,
     SEAT_TREE_DIFF,
