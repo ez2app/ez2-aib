@@ -16105,6 +16105,8 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
       && ![pal, gh, cp, on].some((r) => /background:#/.test(r)) && /:root\[data-theme=light\]\{--cb-chip:var\(--gold-hov\);--cb-chip-line:var\(--gold-line\);--cb-chip-on:var\(--gold-cap\);--cb-hint:var\(--gold-soft\)\}/.test(xc), 'reason: r44_widget_panel_follows_theme ' + JSON.stringify([pal, cp])); }
   ok(rd.includes("lk.src = 'r40-look.js';") && rd.includes('if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;') && rd.includes("'theme.size': { why: 'not_wired'") && !/\bdraw\(|render\(|style=|sessionStorage/.test(lk), 'reason: r40_look_not_hooked');
 }
+// 等到條件成立(每 10 ms 看一次,最多 3 秒)再斷言;不等固定時間(9ad07 r46:等 5 / 10 ms 就檢查,Windows 機器忙時還沒畫完就紅)
+const waitUntil = async (f, cap = 3000) => { for (const t0 = Date.now(); !f() && Date.now() - t0 < cap;) await new Promise((r) => setTimeout(r, 10)); };
 // r40 左上 AIB 新版 / 升級 / 安裝時間(r40-upd.js,b58db 12-15;9ad07 R40_TODO ver.next / ver.at):照 ws.js updNew / updDlgHtml / updGo,shell.js 的 upDlg 換成真的
 lateChecks.push((async () => {
   const up = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-upd.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -16120,11 +16122,11 @@ lateChecks.push((async () => {
       if (b.type === 'update_compare') return { versions: [{ version: 'v2', notes: 'a‮b <i>', signed: false }], plan: ['download', 'approve', 'bogus', 'restart'], seats_running: 3, host_seats: 1 };
       if (b.type === 'owner_method_status') return { key_kind: 'touch_id' };
       if (b.type === 'update_status') return { phase: ++st > 1 ? 'done' : 'restart' }; return {}; } });
-  await new Promise((r) => setTimeout(r, 10));
+  await waitUntil(() => VN.at && VN.next === 'v2' && sel.value === 'new');
   const d = new Date(Date.parse('2026-12-15T03:04:00Z')), p2 = (n) => String(n).padStart(2, '0');
   ok(VN.at === d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) && VN.next === 'v2' && VN.kind === 'yellow' && sel.value === 'new', 'reason: r40_upd_vn_not_real ' + JSON.stringify(VN) + sel.value);
   ok(U._newer({ newer: true, latest: 'v2', light: 'none' }) === null && U._newer({ newer: true, latest: 'v 2' }) === null && U._newer({ newer: true, latest: 'v2' }).kind === 'green' && U._newer({ newer: false, latest: 'v2' }) === null, 'reason: r40_upd_light_rules');
-  U.dlg(); await new Promise((r) => setTimeout(r, 10));
+  U.dlg(); await waitUntil(() => U._html().includes('<b>v2</b>') && U._html().includes('<li'));
   const h = U._html();
   ok(h.includes('<b>v1</b>') && h.includes('<b>v2</b>') && !h.includes('evil.example') && h.includes('<pre>ab &lt;i&gt;</pre>') && h.includes('這些說明沒有簽章') && (h.match(/<li/g) || []).length === 3 && h.includes('會停下 3 個開著的 AI 席') && h.includes('其中管主機的 1 個') && h.includes('data-r40updgo>按指紋升級</button>') && h.includes('data-upd="close"') && !h.includes('data-todo="ver.next"'), 'reason: r40_upd_dialog_not_ws ' + h);
   // 39ac5 12-16(9ad07:時段紅,四次紅一次):poll 走真的計時器(1ms)+ 兩次 await,機器忙時 30ms 等不完 ⇒ 等到「升級完成」畫出來(最多 3 秒)再斷言
@@ -17572,12 +17574,12 @@ lateChecks.push((async () => {
   const hm2 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', all_disabled: false, accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', state: 'limit', disabled_at: dAt, usage: [] }] }] } : {}),
     get: async (p) => (p === '/api/v1/hosts' ? { hosts: [{ name: 'mac-a', seat: 'ab12c', state: 'held' }, { name: 'lin-b', seat: 'zz9qq', state: 'held' }, { name: 'old-c', owner: 'seat_ab12c0000000000' }] } : {}) });
-  await new Promise((r) => setTimeout(r, 5));
+  await waitUntil(() => (A.body() || '').includes('已停用 · '));
   const h = A.body() || '';
   ok(/data-r40dis="0"/.test(h) && /data-r40en="1"/.test(h) && !/data-r40dis="1"/.test(h) && h.includes('已停用 · ' + hm2(dAt)), 'reason: r40_acct_disable_rows ' + h.slice(0, 400));
   const R = A._rows({ providers: [{ provider: 'claude', accounts: [{ id: 'claude', first: true, method: 'oauth', seats_using: 2, usage: [] }, { id: 'claude:k', label: '公司 Key', method: 'api_key', disabled_at: dAt, usage: [] }] }] }, Math.floor(Date.now() / 1000));
   // 停用確認窗(afb95 定案,18992 1493ca73d9 / ec66855e07):先 dry;said 逐行照印、逐席忙什麼、停席預設勾、接續預設不勾(rejoin_can 且停席勾著才能勾);不自己加「拿不到 Key / 立刻斷」
-  A._dzAsk(R[0]); await new Promise((r) => setTimeout(r, 5));
+  A._dzAsk(R[0]); await waitUntil(() => box.innerHTML.includes('data-r40dzstop'));
   const dlg = box.innerHTML;
   ok(calls[0] === 'acct_disable {"provider":"claude","id":"claude","dry":true,"stop_seats":true}' && dlg.includes('<p>停用會撤銷這組外洩的登入&lt;x&gt;</p><p>這一席實量:這一輪還要 3 分 12 秒</p>') && dlg.includes('<li>@ab12c · 這一輪還在做 · 手上有測試機或在排隊</li>')
     && dlg.includes('<input type="checkbox" data-r40dzstop checked> 一併停下正在用它的席') && dlg.includes('<input type="checkbox" data-r40dzre> 停完直接換下一個帳號接續') && !/拿不到 Key|立刻斷/.test(ac), 'reason: r40_acct_disable_dry ' + dlg.slice(0, 600));
@@ -17587,7 +17589,7 @@ lateChecks.push((async () => {
   ok(calls[1] === 'acct_disable {"provider":"claude","id":"claude","stop_seats":true,"rejoin":true}' && after.includes('@ab12c:有勾接續,但它手上有測試機,要先由人放掉才接') && after.includes('@cd34e:已換下一個帳號接續') && after.includes('@ef56a:帳號停用,等換帳號')
     && after.includes('<b>還有測試機被拿著</b><div>@ab12c 手上有測試機「mac-a」,請人看</div>'), 'reason: r40_acct_disable_flow ' + JSON.stringify(calls) + after.slice(0, 900));
   // 舊 aibd 不認 dry:只寫「不再用它」,照舊送 {provider, id}
-  oldAibd = true; calls.length = 0; A._dzAsk(R[0]); await new Promise((r) => setTimeout(r, 5));
+  oldAibd = true; calls.length = 0; A._dzAsk(R[0]); await waitUntil(() => box.innerHTML.includes('新開的席、接力都不再用'));
   const old = box.innerHTML; await A._dzGo();
   ok(old.includes('新開的席、接力都不再用「原本的登入」。') && !old.includes('data-r40dzstop') && calls[1] === 'acct_disable {"provider":"claude","id":"claude"}' && (A.body() || '').includes('還有 1 位 AI 在用它(@ab12c)'), 'reason: r40_acct_disable_old_aibd ' + JSON.stringify(calls));
   ok(/account_book_unread: \['讀不到帳號紀錄,這次沒開席', '[^']+', '[^']+', '[^']+'\]/.test(fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8')) && fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8').includes("account_book_unread: '讀不到帳號紀錄,這次沒開席'"), 'reason: open_why_account_book_unread');
@@ -17602,7 +17604,7 @@ lateChecks.push((async () => {
       return { B, gets: () => gets }; };
     const HL = [{ name: 'mac-a', state: 'busy', seat: 'ab12c' }, { name: 'lin-b', state: 'free', seat: null }];
     const x1 = mk(['seat_ab12c0000000000', 'seat_qq77z0000000000'], HL), x2 = mk(null, HL), x3 = mk(['seat_ab12c0000000000'], [{ name: 'mac-a', state: 'free', seat: null }]);
-    await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => (x1.B.body() || '').includes('還有測試機被拿著') && x3.gets() > 0 && (x2.B.body() || '') && (x3.B.body() || '')); await new Promise((r) => setTimeout(r, 0));
     const b1 = x1.B.body() || '', b2 = x2.B.body() || '', b3 = x3.B.body() || '';
     ok(b1.includes('<b>還有測試機被拿著</b><div>@ab12c 手上有測試機「mac-a」,請人看</div>') && !b1.includes('@qq77z') && !b2.includes('還有測試機被拿著') && x2.gets() === 0 && !b3.includes('還有測試機被拿著') && ac.includes("else if (g.hasAttribute('data-r40leaseok')) { for (const l of ST.lease) ST.leaseOk.add(l); ST.lease = []; repaint(); }") && ac.includes('.filter((l) => l && !ST.leaseOk.has(l));'), 'reason: r40_acct_lease_after_reload ' + b1.slice(-300)); }
 })());
@@ -17615,7 +17617,7 @@ lateChecks.push((async () => {
   vm.createContext(ctx); vm.runInContext(ac, ctx);
   const A = ctx.window.r40acct, far = Math.floor(Date.now() / 1000) + 86400 * 20, d = new Date(far * 1000), w = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   A.init({ act: async (b) => (b.type === 'acct_list' ? { plugin_on: true, providers: [{ provider: 'claude', api_key: true, keys_first: true, accounts: [{ id: 'claude', first: true, method: 'oauth', state: 'ok', usage: [] }, { id: 'claude:k', label: 'Ez2SHOP', method: 'api_key', state: 'ok', limited_until: far, usage: [] }] }] } : {}) });
-  await new Promise((r) => setTimeout(r, 5));
+  await waitUntil(() => (A.body() || '').includes('用完了 · '));
   const h = A.body() || '';
   ok(!/Key 優先|data-r40kf/.test(h) && h.includes('<b>Claude Ez2SHOP</b><span class="st bad">用完了 · ' + w + ' 恢復</span>'), 'reason: r40_acct_held_is_limit ' + h.slice(0, 500));
   const wsrc = ws.slice(ws.indexOf('  function arHeld('), ws.indexOf('\n', ws.indexOf('  function arHeld(')));
