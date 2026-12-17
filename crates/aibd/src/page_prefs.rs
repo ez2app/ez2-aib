@@ -57,6 +57,21 @@ pub const LEFTCOL: &str = "leftcol";
 pub const ANNBAR: &str = "annbar";
 /// `annbar`'s x / y at most.
 pub const ANNBAR_MAX: u64 = 10_000;
+/// The host row's look (9ad07 SPEC-hostbar-look-9ad07-1217, Andy approved 12-17): `{size,
+/// zoom, gap, pos, lean, deg, sofa, thick, color, speed}`, every key there ([`hostbar_look_ok`]).
+/// Its own name, not a key of [`HOSTBAR`]: an older page sends `hostbar` back whole and an older
+/// aibd takes only its four keys, so going back a version keeps the row's order (18992 12-17).
+pub const HOSTBAR_LOOK: &str = "hostbar_look";
+/// `hostbar_look`'s whole-number keys and their bounds (the page's defaults: size 100, zoom 160,
+/// gap 12, deg 4, thick 2, speed 180 ms).
+pub const LOOK_INTS: [(&str, u64, u64); 6] = [
+    ("size", 80, 150),
+    ("zoom", 100, 320),
+    ("gap", 6, 28),
+    ("deg", 1, 10),
+    ("thick", 1, 3),
+    ("speed", 60, 800),
+];
 /// The languages the page itself speaks, and `auto` (the browser's).
 pub const LANGS: [&str; 5] = ["auto", "zh-TW", "en", "ja", "ko"];
 /// `lang.v` at most, in bytes.
@@ -68,7 +83,7 @@ pub const LANG_NAME_MAX: usize = 40;
 /// `lang.add[].by` at most, in bytes.
 pub const LANG_BY_MAX: usize = 16;
 /// The names this version keeps.
-pub const NAMES: [&str; 11] = [
+pub const NAMES: [&str; 12] = [
     PINS_AI,
     PINS_PROJECT,
     CHATBAR,
@@ -80,6 +95,7 @@ pub const NAMES: [&str; 11] = [
     QA_BOARD,
     LEFTCOL,
     ANNBAR,
+    HOSTBAR_LOOK,
 ];
 /// The colours a seat may take: `0..=COLORS_LAST`.
 pub const COLORS_LAST: u64 = 11;
@@ -233,6 +249,7 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         CHATBAR => chatbar_ok(value),
         WX => wx_ok(value),
         HOSTBAR => hostbar_ok(value),
+        HOSTBAR_LOOK => hostbar_look_ok(value),
         AI_SLOTS => ai_slots_ok(value),
         SEAT_COLORS => seat_colors_ok(value),
         LANG => lang_ok(value),
@@ -396,6 +413,45 @@ fn hostbar_ok(v: &Value) -> Result<(), Refused> {
         return Err(bad("style is v or h"));
     }
     Ok(())
+}
+
+/// `hostbar_look`: each of [`LOOK_INTS`] a whole number in its bounds; `pos` `l` / `c` / `r`,
+/// `lean` `l` / `n` / `r`; `sofa` true or false; `color` `""` (the theme's) or `#rrggbb`.
+fn hostbar_look_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(
+        v,
+        &[
+            "size", "zoom", "gap", "pos", "lean", "deg", "sofa", "thick", "color", "speed",
+        ],
+    )?;
+    for (k, lo, hi) in LOOK_INTS {
+        if !o[k].as_u64().is_some_and(|n| (lo..=hi).contains(&n)) {
+            return Err(bad(format!("{k} is a whole number {lo} to {hi}")));
+        }
+    }
+    if !matches!(o["pos"].as_str(), Some("l" | "c" | "r")) {
+        return Err(bad("pos is l, c or r"));
+    }
+    if !matches!(o["lean"].as_str(), Some("l" | "n" | "r")) {
+        return Err(bad("lean is l, n or r"));
+    }
+    if !o["sofa"].is_boolean() {
+        return Err(bad("sofa is true or false"));
+    }
+    if !o["color"].as_str().is_some_and(look_color_ok) {
+        return Err(bad("color is \"\" or #rrggbb"));
+    }
+    Ok(())
+}
+
+/// `""`, or `#` and six of `0-9 a-f` (lower case, as the page's colour picker gives).
+fn look_color_ok(c: &str) -> bool {
+    c.is_empty()
+        || (c.len() == 7
+            && c.starts_with('#')
+            && c.bytes()
+                .skip(1)
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
 /// A seat's code as the page shows it (`@9ad07`, without the `@`): 5 of `0-9 a-f`.
@@ -667,6 +723,96 @@ mod tests {
 
     fn ask(name: &str, rev: u64, value: Value) -> Value {
         json!({"type": "prefs_set", "name": name, "expected_revision": rev, "value": value})
+    }
+
+    fn look() -> Value {
+        json!({"size": 100, "zoom": 160, "gap": 12, "pos": "r", "lean": "l", "deg": 4,
+            "sofa": true, "thick": 2, "color": "", "speed": 180})
+    }
+
+    /// SPEC-hostbar-look-9ad07-1217: the host row's look, every key, each in its bounds.
+    #[test]
+    fn the_host_row_look_takes_its_own_shape_only() {
+        let mut goods = vec![look()];
+        for (k, lo, hi) in LOOK_INTS {
+            for n in [lo, hi] {
+                let mut g = look();
+                g[k] = json!(n);
+                goods.push(g);
+            }
+        }
+        for (k, v) in [
+            ("pos", json!("l")),
+            ("pos", json!("c")),
+            ("lean", json!("n")),
+            ("lean", json!("r")),
+            ("sofa", json!(false)),
+            ("color", json!("#0a1b2c")),
+        ] {
+            let mut g = look();
+            g[k] = v;
+            goods.push(g);
+        }
+        for good in goods {
+            assert!(
+                parse_set(&ask(HOSTBAR_LOOK, 0, good.clone())).is_ok(),
+                "reason: look_refused {good}"
+            );
+        }
+        let mut bads = Vec::new();
+        for (k, lo, hi) in LOOK_INTS {
+            for v in [json!(lo - 1), json!(hi + 1), json!(2.5), json!("100")] {
+                let mut b = look();
+                b[k] = v;
+                bads.push(b);
+            }
+            let mut b = look();
+            b.as_object_mut().unwrap().remove(k);
+            bads.push(b);
+        }
+        for (k, v) in [
+            ("pos", json!("x")),
+            ("lean", json!("c")),
+            ("sofa", json!("yes")),
+            ("color", json!("#0A1B2C")),
+            ("color", json!("#0a1b2")),
+            ("color", json!("0a1b2c0")),
+            ("color", json!("red")),
+            ("color", Value::Null),
+        ] {
+            let mut b = look();
+            b[k] = v;
+            bads.push(b);
+        }
+        let mut extra = look();
+        extra["x"] = json!(1);
+        bads.push(extra);
+        for bad in bads {
+            assert!(
+                parse_set(&ask(HOSTBAR_LOOK, 0, bad.clone())).is_err(),
+                "reason: look_taken {bad}"
+            );
+        }
+    }
+
+    /// 18992 12-17 (going back a version): the look is its own name; `hostbar` keeps its four
+    /// keys, and a look written beside it is kept on the older names' writes.
+    #[test]
+    fn the_look_is_its_own_name_so_an_older_hostbar_still_saves() {
+        let row = json!({"open": true, "fix": null, "order": ["h1"], "style": "h"});
+        let mut with_look = row.clone();
+        with_look["look"] = look();
+        assert!(
+            parse_set(&ask(HOSTBAR, 0, with_look)).is_err(),
+            "reason: look_inside_hostbar"
+        );
+        let d = tempfile::tempdir().unwrap();
+        let data = d.path();
+        assert_eq!(get(data, HOSTBAR_LOOK).unwrap(), (json!({}), 0));
+        assert_eq!(set(data, HOSTBAR_LOOK, 0, look()).unwrap(), Ok(1));
+        assert_eq!(set(data, HOSTBAR, 0, row.clone()).unwrap(), Ok(1));
+        assert_eq!(get(data, HOSTBAR_LOOK).unwrap(), (look(), 1));
+        assert_eq!(get(data, HOSTBAR).unwrap(), (row, 1));
     }
 
     /// b58db / 9ad07 12-17: the note bar's place, whole pixels 0 to 10000, nothing else.

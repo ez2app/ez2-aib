@@ -141,8 +141,51 @@ const STUCK_ALERT_FIELDS: &[Field] = &[Field {
     owner_when: OwnerWhen::Never,
 }];
 
+/// The host cards (39ac5 widgets/aib-host; 9ad07 SPEC-hostbar-look-9ad07-1217, Andy approved
+/// 12-17): how a card looks and which readings it shows. Display only: the low-disk limits
+/// (`low_free_gb`, `on_low`) stay in [`crate::host_limits`]' own file and are never fields here.
+pub const AIB_HOST: &str = crate::host_plugin::PLUGIN;
+const fn display_bool(key: &'static str) -> Field {
+    Field {
+        key,
+        kind: Kind::Bool,
+        default: "true",
+        owner_when: OwnerWhen::Never,
+    }
+}
+const AIB_HOST_FIELDS: &[Field] = &[
+    Field {
+        key: "badge",
+        kind: Kind::Enum(&["off", "small", "normal"]),
+        default: "\"normal\"",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: "badge_light",
+        kind: Kind::Enum(&["off", "breathe", "orbit"]),
+        default: "\"orbit\"",
+        owner_when: OwnerWhen::Never,
+    },
+    Field {
+        key: "label",
+        kind: Kind::Enum(&["none", "name", "cpu"]),
+        default: "\"name\"",
+        owner_when: OwnerWhen::Never,
+    },
+    display_bool("busy_lamp"),
+    display_bool("offline_look"),
+    display_bool("show_mem"),
+    display_bool("show_disk"),
+    display_bool("show_temp"),
+    display_bool("show_user"),
+    display_bool("show_age"),
+];
+
 /// The first-party plugins' tables.
-const TABLES: &[(&str, &[Field])] = &[(STUCK_ALERT, STUCK_ALERT_FIELDS)];
+const TABLES: &[(&str, &[Field])] = &[
+    (STUCK_ALERT, STUCK_ALERT_FIELDS),
+    (AIB_HOST, AIB_HOST_FIELDS),
+];
 
 /// `id`'s fields, when it has a table.
 pub fn table_of(id: &str) -> Option<&'static [Field]> {
@@ -510,6 +553,67 @@ mod tests {
         assert_eq!(f("wipe").shown()["owner_when"], true);
         for g in T {
             assert!(g.takes(&g.default_value()), "{}: default not taken", g.key);
+        }
+    }
+
+    /// SPEC-hostbar-look-9ad07-1217: the host cards' display fields, nothing of the low-disk
+    /// limits (host_limits keeps those in its own file).
+    #[test]
+    fn the_host_cards_have_their_display_fields_only() {
+        let t = table_of(AIB_HOST).unwrap();
+        let keys: Vec<&str> = t.iter().map(|f| f.key).collect();
+        assert_eq!(
+            keys,
+            [
+                "badge",
+                "badge_light",
+                "label",
+                "busy_lamp",
+                "offline_look",
+                "show_mem",
+                "show_disk",
+                "show_temp",
+                "show_user",
+                "show_age"
+            ],
+            "reason: host_fields"
+        );
+        let got = values_of(
+            t,
+            &Doc {
+                version: 1,
+                revision: 0,
+                values: BTreeMap::new(),
+            },
+        );
+        assert_eq!(
+            got,
+            json!({"badge": "normal", "badge_light": "orbit", "label": "name", "busy_lamp": true,
+                "offline_look": true, "show_mem": true, "show_disk": true, "show_temp": true,
+                "show_user": true, "show_age": true}),
+            "reason: host_defaults"
+        );
+        assert!(t.iter().all(|f| f.owner_when == OwnerWhen::Never));
+        assert!(check_patch(
+            t,
+            &patch(
+                json!({"badge": "small", "badge_light": "breathe", "label": "cpu",
+                "show_temp": false})
+            )
+        )
+        .is_ok());
+        for bad in [
+            json!({"low_free_gb": 5}),
+            json!({"on_low": "warn"}),
+            json!({"badge": "big"}),
+            json!({"badge_light": "spin"}),
+            json!({"label": "ip"}),
+            json!({"show_mem": "no"}),
+        ] {
+            assert!(
+                check_patch(t, &patch(bad.clone())).is_err(),
+                "reason: host_field_taken {bad}"
+            );
         }
     }
 
