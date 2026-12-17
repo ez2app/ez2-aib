@@ -532,12 +532,13 @@ impl Board {
             let row = Self::row(&mut g, session);
             let before = row.model.clone();
             apply(row, raw, at);
-            (row.model != before).then(|| (row.seat_id.clone(), row.model.clone()))
+            (row.model != before)
+                .then(|| (row.seat_id.clone(), row.model.clone(), before.is_none()))
         };
         // a seat's session said its model, or another one: kept for the page's model picker
         // (crate::model_seen), after the board is let go
-        if let Some((Some(seat), Some(model))) = said {
-            crate::model_seen::said(&seat, &model);
+        if let Some((Some(seat), Some(model), first)) = said {
+            crate::model_seen::said(&seat, &model, first);
         }
     }
 

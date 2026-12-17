@@ -1652,6 +1652,25 @@ impl Sessions {
         let _ = self.catch_up.set(c);
     }
 
+    /// DESIGN-model-live r1: one control line (a claude `control_request`) to `seat_id`'s running
+    /// session, starting no turn and not counted as anyone's words. `false`: no running
+    /// stream-json claude session, or the write failed. Call it off the async runtime.
+    pub fn write_control(&self, seat_id: &str, line: &[u8]) -> bool {
+        use std::io::Write as _;
+        let pipe = {
+            let g = lock(&self.inner);
+            g.live
+                .values()
+                .find(|e| e.rec.seat_id.as_deref() == Some(seat_id) && !e.stopping)
+                .and_then(|e| e.input.clone())
+        };
+        let Some(p) = pipe.filter(|p| p.codex.is_none()) else {
+            return false;
+        };
+        let mut w = p.w.lock().unwrap_or_else(|e| e.into_inner());
+        w.write_all(line).and_then(|()| w.flush()).is_ok()
+    }
+
     /// Set the question and answer pairs (once; the server does it).
     pub fn set_qa(&self, q: Arc<crate::qa_pairs::QaPairs>) {
         let _ = self.qa.set(q);
@@ -2808,6 +2827,8 @@ impl Sessions {
             crate::grants::seat_ended(ended_seat);
             // DESIGN-keychain-once L2: a key no running seat uses is wiped
             crate::account_relay::key_seat_ended(ended_seat);
+            // DESIGN-model-live N1: a set_model still out for a stopped seat is dropped
+            crate::model_live::seat_ended(ended_seat);
         }
         if stop.confirmed() {
             crate::dev_flow_usage::session_gone(id, rec.ended_at.as_deref().unwrap_or_default());

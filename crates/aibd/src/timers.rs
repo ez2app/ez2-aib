@@ -454,6 +454,14 @@ pub static PROVIDER_LOGIN_WAIT: Timer = Timer::operation(
     "only while a login round runs: look whether the login program ended, kill its group at 10 min (DESIGN-relogin-card r2, a9136 11-21)",
 );
 
+/// DESIGN-model-live r1: claude's answer to aibd's own set_model, when the seat is idle.
+pub static MODEL_SET_WAIT: Timer = Timer::operation(
+    "seat.model_set_wait",
+    ms(100),
+    secs(5),
+    "only while a claude seat's model is changed live with it idle: wait for claude's answer to aibd's own set_model control_request (it comes at once when idle), give up at 5 s and put the old model back (DESIGN-model-live r1, 18992)",
+);
+
 /// One codesign check: how long it may take before its group is killed.
 pub static CODESIGN_WAIT: Timer = Timer::operation(
     "provider.codesign_wait",
@@ -809,6 +817,7 @@ pub static ALL: &[&Timer] = &[
     &SEAT_TICK,
     &ACCOUNT_RELAY,
     &ACCOUNT_RELAY_RECOMPUTE,
+    &MODEL_SET_WAIT,
     &RECEIPT_POLL,
     &RECEIPT_OWNER_WAIT,
     &RECEIPT_LINK_WAIT,
