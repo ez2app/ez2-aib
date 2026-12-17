@@ -16926,8 +16926,14 @@ lateChecks.push((async () => {
   srv.on = false; T.pluginChanged && T.pluginChanged('aib-host', false);
   ok(T.pluginOn('aib-host') === false, 'reason: r42_plugin_off_hides_now');
   // r40-plug:plugin_set 回 ok 才叫，叫在 act 之後;沒有 __r40Slots(舊頁)不出錯
-  const i1 = pg.indexOf("const r = await ST.act({ type: 'plugin_set', name, on });"), i2 = pg.indexOf("if (r && r.state === 'ok') { const SL = window.__r40Slots; if (SL && typeof SL.pluginChanged === 'function') SL.pluginChanged(name, on); }");
-  ok(i1 > 0 && i2 > i1 && sl.includes('window.__r40Slots = { reg, pluginChanged, '), 'reason: r42_plugin_set_tells_slots');
+  const i1 = pg.indexOf("const r = await ST.act({ type: 'plugin_set', name, on });"), i2 = pg.indexOf("if (r && r.state === 'ok') slotsAll().forEach((SL) => { try { SL.pluginChanged(name, on); }");
+  // 主機列在 chat.html 那一框(andymini r42pre 實走：外框沒有 __r40Slots)⇒ 自己這框 + 同源 iframe 都找;跨源讀了會丟錯的框略過
+  const sa = (pg.match(/  const slotsAll = \(\) => \{[^\n]*\n/) || [''])[0], hits = [];
+  const fr = (S) => ({ contentWindow: S === 'x' ? { get __r40Slots() { throw new Error('cross'); } } : { __r40Slots: S } });
+  const one = { pluginChanged: (id, on) => hits.push('frame ' + id + ' ' + on) };
+  const g = { window: { __r40Slots: null }, document: { querySelectorAll: (q) => (q === 'iframe' ? [fr('x'), fr(one), fr(one)] : []) } }; vm.createContext(g);
+  const L = sa ? vm.runInContext(sa + ';slotsAll()', g) : [];
+  ok(i1 > 0 && i2 > i1 && sl.includes('window.__r40Slots = { reg, pluginChanged, ') && L.length === 1 && L[0] === one, 'reason: r42_plugin_set_tells_slots ' + JSON.stringify([i1, i2, L.length]));
 })());
 // Token 消耗那一塊四語(b58db 12-17 r42,andymini en / ja 實走還是「55 萬」「開席以來」):big4 照頁面語言縮寫，中文照舊;字在 r40-i18n 表裡
 { const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
@@ -16935,7 +16941,7 @@ lateChecks.push((async () => {
   const b4 = (lang) => { const g = { document: { documentElement: { lang } }, Intl }; vm.createContext(g); return vm.runInContext(line + ';big4', g); };
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
   const got = line ? [b4('zh-TW')(550000), b4('en')(550000), b4('ja')(550000), b4('ko')(550000), b4('')(12345)] : [];
-  const words = [tr('en', '開席以來 · 12/16 08:00 起'), tr('en', '輸出 430K · 新輸入 120K · 另外重讀 1.2M'), tr('en', '50K / 小時'), tr('ja', '每小時一筆,共 31 筆'), tr('ko', 'Token 紀錄'), tr('en', '花掉'), tr('ja', '3 次')];
+  const words = [tr('en', '開席以來 · 12/16 08:00 起'), tr('en', '輸出 430K · 新輸入 120K · 另外重讀 1.2M'), tr('en', '50K / 小時'), tr('ja', '每小時一筆,共 31 筆'), tr('ko', 'Token 紀錄'), tr('en', '花掉'), tr('ja', '3 次'), tr('ja', '輸出 43.5万 · 新輸入 11.8万 · 另外重讀 124万')];
   ok(got[0] === '55 萬' && got[1] === '550K' && /^55\s?万$/.test(got[2]) && /^55\s?만$/.test(got[3]) && got[4] === '1 萬', 'reason: r42_tk_num_lang ' + JSON.stringify(got));
-  ok(words.join('|') === 'Since the seat opened · from 12/16 08:00|Output 430K · new input 120K · re-read separately 1.2M|50K / hour|1 時間ごとに 1 行、全 31 行|Token 기록|Used|3 回', 'reason: r42_tk_words_lang ' + JSON.stringify(words)); }
+  ok(words.join('|') === 'Since the seat opened · from 12/16 08:00|Output 430K · new input 120K · re-read separately 1.2M|50K / hour|1 時間ごとに 1 行、全 31 行|Token 기록|Used|3 回|出力 43.5万 · 新規入力 11.8万 · 別に再読込 124万', 'reason: r42_tk_words_lang ' + JSON.stringify(words)); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

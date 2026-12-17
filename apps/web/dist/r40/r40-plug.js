@@ -130,13 +130,15 @@
     P.busy = false; repaint();
   }
 
+  // 主機列(r40-slots.js)在對話框那一框(chat.html iframe),不在外框:自己這框 + 同源的 iframe 都找(andymini r42pre 實走：外框沒有 __r40Slots)
+  const slotsAll = () => { const L = []; const add = (w) => { try { const S = w && w.__r40Slots; if (S && typeof S.pluginChanged === 'function' && !L.includes(S)) L.push(S); } catch (e) { /* 跨源的框讀不到就算了 */ } }; add(window); for (const f of document.querySelectorAll('iframe')) add(f.contentWindow); return L; };
   async function set(name, on) {
     if (ST.busy || !ST.act) return;
     ST.busy = name; ST.msg = ''; repaint();
     try {
       const r = await ST.act({ type: 'plugin_set', name, on }); if (r && r.state === 'ok' && Array.isArray(r.plugins)) ST.d = r;
       // 主機列等插槽馬上跟著開 / 關(r40-slots.js),不等它下一輪自己讀到
-      if (r && r.state === 'ok') { const SL = window.__r40Slots; if (SL && typeof SL.pluginChanged === 'function') SL.pluginChanged(name, on); }
+      if (r && r.state === 'ok') slotsAll().forEach((SL) => { try { SL.pluginChanged(name, on); } catch (e) { /* 一框壞了不連累別的 */ } });
     }
     catch (e) { ST.msg = why(e); }
     ST.busy = ''; sync(); repaint();
