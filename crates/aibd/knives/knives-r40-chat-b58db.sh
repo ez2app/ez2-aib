@@ -1026,6 +1026,12 @@ k r40/r40-i18n.js $'if (pv && String(pv.textContent || \'\').trim() === \'1\') o
 k r40/shell.js "const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;" "const q=0,n=onCount(a),m=a.s.length;"
 # CK532 排隊中那幾句不在翻譯表(r42_ai_page_queued_lang)
 k r40/r40-i18n.js "['{n} 排隊中 / 共 {m} 席', [" "['{n} 排隊 / 共 {m} 席', ["
+# CK533 下方「AI 在做什麼」排隊的席又寫成閒置(chat-room40 產生檔;r42_rooms_queued、r40_regen_equals_dist)
+k r40/chat-room40.js "function want(s,i){if(window.__seatQueued?.(s.id))return" "function want(s,i){if(0)return"
+# CK534 閒置格名不再寫「排隊 n」
+k r40/chat-room40.js "const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;" "const q=0;"
+# CK535 排隊變了不重畫(重畫鍵少了排隊)
+k r40/chat-room40.js "JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),SV?" "JSON.stringify([open,size,SV?"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

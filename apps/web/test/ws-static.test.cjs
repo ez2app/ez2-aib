@@ -16687,7 +16687,7 @@ lateChecks.push((async () => {
     ok(n.slots.length === 12 && n.slots[0].name === '一二三四五六七八' && n.slots[0].color === '#aabbcc' && Object.keys(n.home).join() === 'aaaaa' && n.order[1] === 'idle' && !n.order.includes('zzz') && T.norm(null) === null, 'reason: r40_slots_norm ' + JSON.stringify([n.slots.length, n.slots[0], n.home, n.order.slice(0, 3)])); }
   // 接進 chat-room40(C32 a–g)、chat.html 先載色票與這支
   const iP = SCH.indexOf('<script src="r40-slotpal.js">'), iS = SCH.indexOf('<script src="r40-aislots.js">'), iR = SCH.indexOf('<script src="chat-room40.js">');
-  ok(iP > 0 && iP < iS && iS < iR && SCR.includes('const SL=window.__r40AiSlots&&window.__r40AiSlots.view?window.__r40AiSlots:null;') && SCR.includes('SL.feed(s.id,SL.homed(s.id)?want(s,i)[0]:k)') && SCR.includes('const k=JSON.stringify([open,size,SV?SL.sig(SV):0,') && SCR.includes('live=SV?SV.order.map((r)=>[r,SL.name(r)])') && SCR.includes('SV?SL.cell(r,n,SV):') && SCR.includes('if(SV&&open)SL.decorate(box,SV);'), 'reason: r40_slots_room_hooks');
+  ok(iP > 0 && iP < iS && iS < iR && SCR.includes('const SL=window.__r40AiSlots&&window.__r40AiSlots.view?window.__r40AiSlots:null;') && SCR.includes('SL.feed(s.id,SL.homed(s.id)?want(s,i)[0]:k)') && SCR.includes("const k=JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),SV?SL.sig(SV):0,") && SCR.includes('live=(SV?SV.order.map((r)=>[r,SL.name(r)])') && SCR.includes('SV?SL.cell(r,n,SV):') && SCR.includes('if(SV&&open)SL.decorate(box,SV);'), 'reason: r40_slots_room_hooks');
   // 圖示一律 <img src=data:>,src 用 DOM 設;SVG 字串不進 innerHTML
   // 「移到…」選單:開的時候記住,Esc / 點外面 / 選完都關得掉(12-16 實走抓到沒記住 ⇒ Esc 關不掉、會疊好幾個)
   ok(SLS.includes('    document.body.append(m); MENU = m;') && SLS.includes("if (e.key === 'Escape') { e.preventDefault(); closeMenu();") && SLS.includes('function closeMenu() { if (MENU) { MENU.remove(); MENU = null; } }') && SLS.includes('    closeMenu();\n    const seat = btn.dataset.rs'), 'reason: r40_slots_menu_closes');
@@ -16992,4 +16992,15 @@ lateChecks.push((async () => {
   const got = [st(A, false), st(A, true), st(one, false), st(one, true), st0(A, false), mk(['aaaaa', 'bbbbb'])(A, false)];
   ok(i0 > 0 && got[0] === '<span class="st live">1 在跑 · 1 排隊中 / 共 3 席</span>' && got[1] === '<span class="st live">這個人格有 1 個 AI 使用中 · 1 個排隊中 · 共 3 席</span>' && got[2] === '<span class="st live">有 1 個 AI 排隊中</span>'
     && got[3] === '<span class="st live">這個人格有 1 個 AI 排隊中</span>' && got[4] === '<span class="st live">2 在跑 / 共 3 席</span>' && got[5] === '<span class="st live">2 排隊中 / 共 3 席</span>', 'reason: r42_ai_page_queued ' + JSON.stringify(got)); }
+// 下方「AI 在做什麼」:排隊的席放閒置格但寫「排隊中」,格名「閒置中 · 排隊 n」(9ad07 r42 N2;r40-chat C46)
+{ const rm = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-room40.js'), 'utf8');
+  const w0 = rm.indexOf('function want(s,i){'), w1 = rm.indexOf('}', rm.indexOf("['idle','閒置']", w0)) + 1;
+  const l0 = rm.indexOf('live=(SV?'), l1 = rm.indexOf(';', rm.indexOf("排隊 '+q", l0)) ;
+  const Q = ['bbbbb'], window = { __seatQueued: (c) => Q.includes(c), __act: { aaaaa: { r: 'code', l: '寫程式' }, bbbbb: { r: 'code', l: '寫程式' } } };
+  const want = new Function('window', 'F', 'mode', 'at', 'now', rm.slice(w0, w1) + '\nreturn want;')(window, {}, 'live', () => null, () => 0);
+  const by = { code: [{ id: 'aaaaa' }], idle: [{ id: 'bbbbb' }, { id: 'ccccc' }] }, R = [['code', '寫程式'], ['idle', '閒置中'], ['run', '跑測試']];
+  const live = new Function('window', 'by', 'R', 'SV', 'SL', 'let ' + rm.slice(l0, l1) + ';\nreturn live;')(window, by, R, null, null);
+  const g = [want({ id: 'aaaaa' }, 0), want({ id: 'bbbbb' }, 1), want({ id: 'ccccc' }, 2), live];
+  ok(w0 > 0 && l0 > 0 && rm.includes("JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join('')")
+    && JSON.stringify(g) === JSON.stringify([['code', '寫程式'], ['idle', '排隊中'], ['idle', '閒置'], [['code', '寫程式'], ['idle', '閒置中 · 排隊 1']]]), 'reason: r42_rooms_queued ' + JSON.stringify(g)); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
