@@ -3,7 +3,8 @@
 # DESIGN-model-live r1 (18992; afb95 REVIEW-model-live 9d8780ce + app. 1 55e1af68): a claude
 # seat's model changes live only when aibd says so (a running claude seat, a model of its own
 # session's list); aibd reads only the answers to its own set_model; only a plain value may go in
-# a line. (model_seen: knives-model-seen-18992.sh; seat_model: knives-seat-model-live-18992.sh)
+# a line; asked again within the wait, the later choice stands (M1), a late success is kept (L1).
+# (model_seen: knives-model-seen-18992.sh; seat_model: knives-seat-model-live-18992.sh)
 # Each rule, broken, turns its own test red. Run from the repo root.
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -23,3 +24,16 @@ ml '    if !id.starts_with(REQ_PREFIX) {' '    if !id.starts_with(REQ_PREFIX) &&
 ml '            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._[]-".contains(&b))' \
    '            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._[]- \n".contains(&b))' \
    a_value_with_a_space_or_a_newline_is_not_a_value
+# ML5 (afb95 REVIEW-r45-relay-chain-stack M1) an earlier request's wait puts its old model back
+# over a later choice
+ml '            if gone.is_none() {' '            if gone.is_none() && false {' \
+   a_choice_made_again_within_the_wait_keeps_the_second
+# ML6 (M1) a request a later choice took the place of sends the page to the restart path
+ml '        "superseded" => ("model_superseded", false),' '        "superseded" => ("model_superseded", true),' \
+   a_choice_made_again_within_the_wait_keeps_the_second
+# ML7 (L1) a success after the wait leaves the old model on the record
+ml '    let Some(store) = store.filter(|_| ok) else {' '    let Some(store) = store.filter(|_| ok && false) else {' \
+   a_success_after_the_wait_sets_the_record_to_what_runs
+# ML8 (L1) a late success sets its model over a later choice of the seat
+ml '        late_list.retain(|(_, q)| q.seat != p.seat);' '        late_list.retain(|(_, q)| q.seat != p.seat || true);' \
+   a_success_after_the_wait_sets_the_record_to_what_runs

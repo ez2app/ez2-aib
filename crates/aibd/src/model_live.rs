@@ -15,10 +15,15 @@
 //!   by, restart: false}`), so a restart opens on it. An error answer (or none, when idle, within
 //!   [`crate::timers::MODEL_SET_WAIT`]) puts the old one back and says `seat.model_set_failed`.
 //! - The answer to aibd's request is read by its id ([`heard`]) and never kept as output.
+//! - **Asked again** within the wait (afb95 REVIEW-r45-relay-chain-stack M1): the later choice
+//!   takes the earlier one's place; the earlier one, when its wait ends, puts nothing back and
+//!   says `superseded` (the page does not restart for it). **A success after the wait** (L1):
+//!   the model the wait put back is set again to what claude now runs, unless the seat was asked
+//!   for another model since ([`LATE_MAX`] such requests kept).
 
 use crate::api::AppState;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 /// The id prefix of aibd's own set_model requests.
@@ -45,7 +50,11 @@ pub fn plan(provider: &str, running: bool, models: &[Value], asked: &str) -> Opt
         .map(str::to_owned)
 }
 
+/// How many requests whose wait ended with no answer are kept for a late success (L1).
+pub const LATE_MAX: usize = 32;
+
 /// One request's wait (idle) and what to put back on an error.
+#[derive(Clone)]
 struct Pending {
     seat: String,
     from: String,
@@ -67,6 +76,24 @@ struct Waiter {
 fn pending() -> &'static Mutex<BTreeMap<String, Pending>> {
     static P: OnceLock<Mutex<BTreeMap<String, Pending>>> = OnceLock::new();
     P.get_or_init(Default::default)
+}
+
+/// Requests whose wait ended with no answer (their old model put back), newest last (L1).
+fn late() -> &'static Mutex<VecDeque<(String, Pending)>> {
+    static L: OnceLock<Mutex<VecDeque<(String, Pending)>>> = OnceLock::new();
+    L.get_or_init(Default::default)
+}
+
+/// A request out (N1: the last choice wins): this seat's earlier requests still out, and its
+/// late ones, no longer count.
+fn begin(id: &str, p: Pending) {
+    {
+        let mut late_list = late().lock().unwrap_or_else(|e| e.into_inner());
+        late_list.retain(|(_, q)| q.seat != p.seat);
+    }
+    let mut m = pending().lock().unwrap_or_else(|e| e.into_inner());
+    m.retain(|_, q| q.seat != p.seat);
+    m.insert(id.to_owned(), p);
 }
 
 fn store_slot() -> &'static OnceLock<Arc<aib_store::Store>> {
@@ -109,6 +136,10 @@ pub fn answer_of(v: &Value) -> Option<(String, bool)> {
 /// A stdout line: `true` when it answers one of aibd's set_model requests (read here, never kept
 /// as output). An error with no one waiting (the next-turn case) puts the old model back.
 pub fn heard(v: &Value) -> bool {
+    heard_in(store_slot().get().map(Arc::as_ref), v)
+}
+
+fn heard_in(store: Option<&aib_store::Store>, v: &Value) -> bool {
     let Some((id, ok)) = answer_of(v) else {
         return false;
     };
@@ -117,25 +148,84 @@ pub fn heard(v: &Value) -> bool {
         .unwrap_or_else(|e| e.into_inner())
         .remove(&id)
     else {
+        late_answer(store, &id, ok);
         return true;
     };
-    match &p.waiter {
-        Some(w) => {
-            *w.took.lock().unwrap_or_else(|e| e.into_inner()) = Some(ok);
-            *w.bumped.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-            w.bumped.1.notify_all();
-        }
-        None if !ok => put_back(&p, "refused"),
-        None => {}
+    if let Some(w) = &p.waiter {
+        *w.took.lock().unwrap_or_else(|e| e.into_inner()) = Some(ok);
+        *w.bumped.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        w.bumped.1.notify_all();
+    }
+    if let (false, Some(store)) = (ok, store) {
+        put_back(store, &p, "refused");
     }
     true
 }
 
-/// The old model back, and `seat.model_set_failed` said.
-fn put_back(p: &Pending, why: &str) {
-    let Some(store) = store_slot().get() else {
+/// L1: the answer to a request whose wait already ended. A success sets the model again to what
+/// claude now runs (the wait had put the old one back); an error changes nothing (already back).
+fn late_answer(store: Option<&aib_store::Store>, id: &str, ok: bool) {
+    let p = {
+        let mut late_list = late().lock().unwrap_or_else(|e| e.into_inner());
+        let at = late_list.iter().position(|(i, _)| i == id);
+        at.and_then(|n| late_list.remove(n))
+    };
+    let Some((_, p)) = p else {
         return;
     };
+    let Some(store) = store.filter(|_| ok) else {
+        return;
+    };
+    let Ok(ev) = crate::sessions::new_id("ev_") else {
+        return;
+    };
+    let said = json!({"seat": p.seat, "from": p.from, "to": p.to, "by": p.by,
+        "restart": false, "late": true});
+    let _ = store.set_model_said(&p.seat, &p.to, said, &ev, &crate::sessions::now_rfc3339());
+}
+
+/// The wait of a request is over: `took` is its answer (`None`: none in time). A refusal was put
+/// back by [`heard_in`]; no answer puts `mine` back, unless a later choice of the seat took this
+/// one's place (M1: then nothing is put back, `superseded`).
+fn after_wait(
+    store: &aib_store::Store,
+    id: &str,
+    took: Option<bool>,
+    mine: Pending,
+) -> Result<(), &'static str> {
+    match took {
+        Some(true) => Ok(()),
+        Some(false) => Err("refused"),
+        None => {
+            let gone = pending()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(id);
+            if gone.is_none() {
+                return Err("superseded");
+            }
+            put_back(store, &mine, "no_answer");
+            let mut late_list = late().lock().unwrap_or_else(|e| e.into_inner());
+            late_list.push_back((id.to_owned(), mine));
+            while late_list.len() > LATE_MAX {
+                late_list.pop_front();
+            }
+            Err("no_answer")
+        }
+    }
+}
+
+/// What the page is told when the live switch did not take: the code, and whether it should ask
+/// again on the restart path (not when a later choice took this one's place).
+pub fn not_live(why: &str) -> (&'static str, bool) {
+    match why {
+        "superseded" => ("model_superseded", false),
+        _ => ("model_not_live", true),
+    }
+}
+
+/// The old model back, and `seat.model_set_failed` said.
+fn put_back(store: &aib_store::Store, p: &Pending, why: &str) {
     let Ok(ev) = crate::sessions::new_id("ev_") else {
         return;
     };
@@ -196,12 +286,11 @@ pub async fn switch(
         by: by.to_owned(),
         waiter: waiter.clone(),
     };
-    // N1: the last choice wins: an earlier request of this seat still out no longer counts
-    {
-        let mut m = pending().lock().unwrap_or_else(|e| e.into_inner());
-        m.retain(|_, q| q.seat != seat);
-        m.insert(id.clone(), p);
-    }
+    let mine = Pending {
+        waiter: None,
+        ..p.clone()
+    };
+    begin(&id, p);
     let (sessions, s, line) = (st.sessions.clone(), seat.to_owned(), request_line(&id, to));
     let sent = tokio::task::spawn_blocking(move || sessions.write_control(&s, &line))
         .await
@@ -212,7 +301,7 @@ pub async fn switch(
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id)
         {
-            put_back(&p, "not_sent");
+            put_back(&st.store, &p, "not_sent");
         }
         return Err("not_sent");
     }
@@ -237,37 +326,9 @@ pub async fn switch(
     .await
     .ok()
     .flatten();
-    match took {
-        Some(true) => Ok(json!({"live": true, "restart": false, "at": "now",
-            "from": from, "to": to, "seat_id": seat, "model": to})),
-        other => {
-            // an error, or no answer in time: the old model back
-            let p = pending()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&id)
-                .unwrap_or(Pending {
-                    seat: seat.to_owned(),
-                    from: from.to_owned(),
-                    to: to.to_owned(),
-                    by: by.to_owned(),
-                    waiter: None,
-                });
-            put_back(
-                &p,
-                if other.is_none() {
-                    "no_answer"
-                } else {
-                    "refused"
-                },
-            );
-            Err(if other.is_none() {
-                "no_answer"
-            } else {
-                "refused"
-            })
-        }
-    }
+    after_wait(&st.store, &id, took, mine)?;
+    Ok(json!({"live": true, "restart": false, "at": "now",
+        "from": from, "to": to, "seat_id": seat, "model": to}))
 }
 
 /// N1: a seat that stopped or changed brand: its requests still out are dropped.
@@ -276,6 +337,10 @@ pub fn seat_ended(seat: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .retain(|_, p| p.seat != seat);
+    late()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|(_, p)| p.seat != seat);
 }
 
 #[cfg(test)]
@@ -336,6 +401,172 @@ mod tests {
         let other = json!({"type": "control_response", "response": {"subtype": "success",
             "request_id": "aibd_skills_1"}});
         assert_eq!(answer_of(&other), None, "reason: another_answer_taken");
+    }
+
+    const AT: &str = "2026-12-17T23:00:00Z";
+
+    /// A store with one claude seat on `model`.
+    fn store_with(dir: &std::path::Path, seat: &str, model: &str) -> aib_store::Store {
+        let store = aib_store::Store::open(&dir.join("aibd.sqlite")).expect("store");
+        let row = aib_store::Seat {
+            seat_id: seat.to_owned(),
+            name: seat.to_owned(),
+            state: "CREATED".to_owned(),
+            revision: 1,
+            created_at: AT.to_owned(),
+            updated_at: AT.to_owned(),
+        };
+        let meta = aib_store::SeatMeta {
+            seat_id: seat.to_owned(),
+            provider: "claude".to_owned(),
+            role: None,
+            cwd: dir.display().to_string(),
+            model: Some(model.to_owned()),
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: None,
+            brain_route: None,
+            updated_at: AT.to_owned(),
+            mode: Some("work".to_owned()),
+            axis_id: None,
+            cabin: None,
+        };
+        let event = aib_store::NewEvent {
+            event_id: format!("ev_{seat}"),
+            aggregate_type: "seat".to_owned(),
+            aggregate_id: seat.to_owned(),
+            sequence: 1,
+            event_type: "seat.created".to_owned(),
+            correlation_id: None,
+            occurred_at: AT.to_owned(),
+            payload: json!({}),
+        };
+        let made = store.create_seat_with_meta(row, meta, event, None, 201, json!({}));
+        assert!(made.is_ok(), "precondition: the seat");
+        store
+    }
+
+    fn model_of(store: &aib_store::Store, seat: &str) -> Option<String> {
+        store.seat_meta(seat).expect("meta").and_then(|m| m.model)
+    }
+
+    /// What `switch` does before it sends: the model written, the request out.
+    fn ask(store: &aib_store::Store, seat: &str, id: &str, from: &str, to: &str) -> Pending {
+        let said = json!({"seat": seat, "from": from, "to": to, "by": "page:t", "restart": false});
+        let ev = format!("ev_{id}");
+        assert_eq!(
+            store.set_model_said(seat, to, said, &ev, AT).ok(),
+            Some(true)
+        );
+        let p = Pending {
+            seat: seat.to_owned(),
+            from: from.to_owned(),
+            to: to.to_owned(),
+            by: "page:t".to_owned(),
+            waiter: Some(Arc::new(Waiter::default())),
+        };
+        let mine = Pending {
+            waiter: None,
+            ..p.clone()
+        };
+        begin(id, p);
+        mine
+    }
+
+    fn success(id: &str) -> Value {
+        json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": id, "response": {}}})
+    }
+
+    /// afb95 REVIEW-r45-relay-chain-stack M1: A asked, then B within the wait; A's wait ends with
+    /// no answer (B took its place): nothing is put back, the record keeps B, the page is not
+    /// sent to the restart path.
+    #[test]
+    fn a_choice_made_again_within_the_wait_keeps_the_second() {
+        let d = tempfile::tempdir().expect("dir");
+        let seat = "seat_ml_again";
+        let store = store_with(d.path(), seat, "claude-opus-5-5");
+        let a = ask(
+            &store,
+            seat,
+            "aibd_model_again_a",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+        );
+        let _b = ask(
+            &store,
+            seat,
+            "aibd_model_again_b",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+        );
+        assert_eq!(
+            after_wait(&store, "aibd_model_again_a", None, a),
+            Err("superseded")
+        );
+        assert_eq!(
+            model_of(&store, seat).as_deref(),
+            Some("claude-haiku-5-5"),
+            "reason: earlier_wait_put_back_over_later_choice"
+        );
+        assert!(heard_in(Some(&store), &success("aibd_model_again_b")));
+        assert_eq!(model_of(&store, seat).as_deref(), Some("claude-haiku-5-5"));
+        assert_eq!(not_live("superseded"), ("model_superseded", false));
+        assert_eq!(not_live("no_answer"), ("model_not_live", true));
+        assert_eq!(not_live("refused"), ("model_not_live", true));
+    }
+
+    /// afb95 M1 L1: no answer in the wait puts the old model back; a success after it sets the
+    /// record to what claude runs, unless the seat was asked for another model since.
+    #[test]
+    fn a_success_after_the_wait_sets_the_record_to_what_runs() {
+        let d = tempfile::tempdir().expect("dir");
+        let seat = "seat_ml_late";
+        let store = store_with(d.path(), seat, "claude-opus-5-5");
+        let a = ask(
+            &store,
+            seat,
+            "aibd_model_late_a",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+        );
+        assert_eq!(
+            after_wait(&store, "aibd_model_late_a", None, a),
+            Err("no_answer")
+        );
+        assert_eq!(model_of(&store, seat).as_deref(), Some("claude-opus-5-5"));
+        assert!(heard_in(Some(&store), &success("aibd_model_late_a")));
+        assert_eq!(
+            model_of(&store, seat).as_deref(),
+            Some("claude-sonnet-5-5"),
+            "reason: late_success_left_the_old_model"
+        );
+        // again with no answer, then another choice: the late success no longer counts
+        let c = ask(
+            &store,
+            seat,
+            "aibd_model_late_c",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+        );
+        assert_eq!(
+            after_wait(&store, "aibd_model_late_c", None, c),
+            Err("no_answer")
+        );
+        let _e = ask(
+            &store,
+            seat,
+            "aibd_model_late_e",
+            "claude-sonnet-5-5",
+            "claude-opus-5-5",
+        );
+        assert!(heard_in(Some(&store), &success("aibd_model_late_c")));
+        assert_eq!(
+            model_of(&store, seat).as_deref(),
+            Some("claude-opus-5-5"),
+            "reason: late_success_over_a_later_choice"
+        );
     }
 
     /// afb95 r0 L1: only a plain value may ever go into a line.

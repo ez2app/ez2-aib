@@ -103,15 +103,17 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             .await
         {
             Ok(v) => Json(v).into_response(),
-            // not taken live: the page asks again on the restart path (its fingerprint there)
-            Err(why) => (
-                StatusCode::CONFLICT,
-                Json(
-                    json!({"code": "model_not_live", "live": false, "restart": true,
-                    "why": why, "from": from, "to": to, "request_id": request_id()}),
-                ),
-            )
-                .into_response(),
+            // not taken live: the page asks again on the restart path (its fingerprint there),
+            // unless a later choice took this one's place (afb95 M1: `restart: false`)
+            Err(why) => {
+                let (code, restart) = crate::model_live::not_live(why);
+                (
+                    StatusCode::CONFLICT,
+                    Json(json!({"code": code, "live": false, "restart": restart,
+                        "why": why, "from": from, "to": to, "request_id": request_id()})),
+                )
+                    .into_response()
+            }
         };
     }
     if st.sessions.in_turn(&seat_id) {
