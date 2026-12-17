@@ -37,6 +37,10 @@ k ws.js "T.classList.add('annfloat'); C.append(T);" "T.classList.add('annfloat')
 k ws.js "for (const q of [o.a, o.b]) if (q) { q.x -= r.x; q.y -= r.y; } o.r = { x: o.r.x - r.x, y: o.r.y - r.y, w: o.r.w, h: o.r.h };" "for (const q of [o.a, o.b]) if (q) { q.x -= r.x; q.y -= r.y; }"
 # AN14 馬賽克放大時平滑(格子糊掉、接近原圖;r45_ann_mosaic_after_crop)
 k ws.js "x.imageSmoothingEnabled = false; x.drawImage(sc, 0, 0, sw, sh, r.x, r.y, r.w, r.h);" "x.drawImage(sc, 0, 0, sw, sh, r.x, r.y, r.w, r.h);"
+# AN15 焦點在取消 / 複製上按 Enter 也送出(9ad07;r45_ann_keys)
+k ws.js "if (e.key === 'Enter' && ANN.crop && !imeBusy(e) && (!onBtn || toolBtn)) {" "if (e.key === 'Enter' && ANN.crop && !imeBusy(e)) {"
+# AN16 焦點在工具鈕上按 Enter 不送(反方向;r45_ann_keys)
+k ws.js "toolBtn = onBtn && onBtn.matches('[data-anntool],[data-anncol]');" "toolBtn = false;"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

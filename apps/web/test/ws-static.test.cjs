@@ -17768,10 +17768,13 @@ lateChecks.push((async () => {
   { const key = cut('  function annKey(e) {', '\n  }\n') + '\n  }\n', keys = cut('  const ANN_KEYS = ', ';') + ';';
     const run = (ev, crop) => { const st = { done: 0, undo: 0, close: 0, btns: 0 }, cols = [{ dataset: { anncol: '#a' }, classList: { toggle() {} } }];
       const ANN = { crop: crop === false ? null : { x: 0 }, tool: 'rect', col: '#a', el: { querySelectorAll: () => cols } };
-      new Function('ANN', 'ANN_COLORS', 'imeBusy', 'annClose', 'annUndo', 'annDone', 'annBtns', keys + '\n' + key + '\nreturn annKey;')(ANN, ['#1', '#2', '#3', '#4', '#5'], () => false, () => { st.close++; }, () => { st.undo++; }, () => { st.done++; }, () => { st.btns++; })(Object.assign({ target: { matches: () => false }, preventDefault() {}, stopPropagation() {} }, ev));
+      new Function('ANN', 'ANN_COLORS', 'imeBusy', 'annClose', 'annUndo', 'annDone', 'annBtns', keys + '\n' + key + '\nreturn annKey;')(ANN, ['#1', '#2', '#3', '#4', '#5'], () => false, () => { st.close++; }, () => { st.undo++; }, () => { st.done++; }, () => { st.btns++; })(Object.assign({ target: { matches: () => false, closest: () => null }, preventDefault() {}, stopPropagation() {} }, ev));
       return [ANN.tool, ANN.col, st.done, st.undo]; };
-    const g = [run({ key: 'o' }), run({ key: 'N' }), run({ key: '3' }), run({ key: 'Enter' }), run({ key: 'z', metaKey: true }), run({ key: 'o', target: { matches: (q) => /input/.test(q) } }), run({ key: 'Enter' }, false)];
-    ok(JSON.stringify(g) === JSON.stringify([['ellipse', '#a', 0, 0], ['num', '#a', 0, 0], ['rect', '#3', 0, 0], ['rect', '#a', 1, 0], ['rect', '#a', 0, 1], ['rect', '#a', 0, 0], ['rect', '#a', 0, 0]]), 'reason: r45_ann_keys ' + JSON.stringify(g)); }
+    const btn = (sel) => ({ matches: () => false, closest: (q) => (q === 'button' ? { matches: (m) => m.split(',').some((x) => x === sel) } : null) });
+    const g = [run({ key: 'o' }), run({ key: 'N' }), run({ key: '3' }), run({ key: 'Enter' }), run({ key: 'z', metaKey: true }), run({ key: 'o', target: { matches: (q) => /input/.test(q), closest: () => null } }), run({ key: 'Enter' }, false),
+      run({ key: 'Enter', target: btn('[data-annx]') }), run({ key: 'Enter', target: btn('[data-annclip]') }), run({ key: 'Enter', target: btn('[data-anntool]') }), run({ key: 'Enter', target: btn('[data-anncol]') })];
+    // 後四個(9ad07):焦點在取消 / 複製 ⇒ 不送(讓按鈕自己處理);焦點在工具 / 顏色鈕 ⇒ 送出
+    ok(JSON.stringify(g) === JSON.stringify([['ellipse', '#a', 0, 0], ['num', '#a', 0, 0], ['rect', '#3', 0, 0], ['rect', '#a', 1, 0], ['rect', '#a', 0, 1], ['rect', '#a', 0, 0], ['rect', '#a', 0, 0], ['rect', '#a', 0, 0], ['rect', '#a', 0, 0], ['rect', '#a', 1, 0], ['rect', '#a', 1, 0]]), 'reason: r45_ann_keys ' + JSON.stringify(g)); }
   // Shift:正方 / 正圓、箭頭 45°
   { const sh = new Function(cut('  function annShift(a, b, t) {', '\n  }\n') + '\n  }\nreturn annShift;')();
     const sq = sh({ x: 0, y: 0 }, { x: 10, y: -30 }, 'rect'), ar = sh({ x: 0, y: 0 }, { x: 10, y: 9 }, 'arrow');

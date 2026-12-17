@@ -8498,7 +8498,10 @@
     if (e.key === 'Escape') { e.preventDefault(); return annClose(); }
     if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); annUndo(e.shiftKey); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || imeBusy(e) || (e.target.matches && e.target.matches('input,textarea,select'))) return; // 附一句話那格打字不攔
-    if (e.key === 'Enter' && ANN.crop && !imeBusy(e)) { e.preventDefault(); return annDone(); }
+    // Enter = 送出：只在焦點是工具 / 顏色鈕、或沒有焦點(畫布、窗本身)時;焦點在別的按鈕(取消、複製、存檔…)讓那顆自己處理(9ad07 讀碼:Tab 到取消按 Enter 會送出)
+    const onBtn = e.target.closest && e.target.closest('button'), toolBtn = onBtn && onBtn.matches('[data-anntool],[data-anncol]');
+    if (e.key === 'Enter' && ANN.crop && !imeBusy(e) && (!onBtn || toolBtn)) { e.preventDefault(); return annDone(); }
+    if (e.key === 'Enter' && !imeBusy(e)) return; // 別的按鈕自己處理
     const kk = String(e.key || '').toLowerCase();
     if (ANN.crop && ANN_KEYS[kk]) { e.preventDefault(); ANN.tool = ANN_KEYS[kk]; ANN.picking = false; return annBtns(); }
     if (/^[1-5]$/.test(kk)) { e.preventDefault(); ANN.col = ANN_COLORS[Number(kk) - 1]; for (const n of ANN.el.querySelectorAll('[data-anncol]')) n.classList.toggle('on', n.dataset.anncol === ANN.col); }
