@@ -1690,22 +1690,35 @@ mod tests {
         let p = &list(&old, "seat_a")[0];
         assert_eq!(p["a"], "old", "reason: old_file_unread");
         assert!(p.get("by").is_none(), "reason: by_backfilled");
-        // display only (afb95 B4): this file reads by in view() alone
+        // display only (afb95 B4, M3 appendix 3): in this file's code (comments aside) the word
+        // `by` and a `By {` appear only on these lines, on any receiver and in any pattern; the
+        // field is private, so no other file can read it
         let src = include_str!("qa_pairs.rs");
         let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        let word = |l: &str, w: &str| {
+            l.match_indices(w).any(|(i, _)| {
+                let id = |c: char| c.is_ascii_alphanumeric() || c == '_';
+                !l[..i].ends_with(id) && !l[i + w.len()..].starts_with(id)
+            })
+        };
         let reads: Vec<&str> = body
             .lines()
             .map(str::trim)
-            .filter(|l| {
-                // `p.by` as a whole name (not p.bytes())
-                l.match_indices("p.by").any(|(i, _)| {
-                    !l[i + 4..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-                })
-            })
+            .filter(|l| !l.starts_with("//"))
+            .filter(|l| word(l, "by") || word(l, "By"))
             .collect();
         assert_eq!(
             reads,
-            ["p.by = who.map(|w| By {", "if let Some(b) = &p.by {"],
+            [
+                "by: Option<By>,",
+                "struct By {",
+                "by: None,",
+                "p.by = who.map(|w| By {",
+                "pub fn session_ended(&self, seat: &str, by: &str) {",
+                "if by != \"api\" {",
+                "if let Some(b) = &p.by {",
+                "o.insert(\"by\".into(), json!(b));",
+            ],
             "reason: by_feeds_a_decision"
         );
     }

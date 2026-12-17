@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
 # 問答 qa_pairs.rs (18992 DESIGN-qa-pair-aibd r4; afb95 REVIEW-qa-pair-aibd-r0 + appendix 1;
-# 9ad07 r6; QP20–QP27 9ad07 / b58db / afb95 12-18 letters in a turn, mixed; QY1–QY8 afb95 REVIEW-r45-qa-AB B, who answered): a question takes its turns' answers until the next one, a write not the person's
+# 9ad07 r6; QP20–QP27 9ad07 / b58db / afb95 12-18 letters in a turn, mixed; QY1–QY10 afb95 REVIEW-r45-qa-AB B + M3, who answered): a question takes its turns' answers until the next one, a write not the person's
 # freezes it, a failed write leaves nothing, nothing secret is kept, cards look only in pending
 # and show a link as it would go out. Each rule, broken, turns its own test red. Run from the
 # repo root. Not cut alone (two layers): a deleted pair revived (the pair is gone from the
@@ -127,3 +127,9 @@ qk '            p.by = who.map(|w| By {' '            p.by = who.filter(|_| p.by
 qk '        if let Some(b) = &p.by {' '        if let Some(b) = p.by.as_ref().filter(|b| b.seat.is_empty()) {' \
    a_seats_answer_carries_who_answered_then
 
+# QY9 (M3, appendix 3) `by` read outside view() on another receiver (reason: by_feeds_a_decision)
+qk '            p.by = who.map(|w| By {' '            let _x = { let pair = &*p; pair.by.is_some() }; p.by = who.map(|w| By {' \
+   a_seats_answer_carries_who_answered_then
+# QY10 (M3) the scan takes `by` inside a longer name as the word (reason: by_feeds_a_decision)
+qk '!l[i + w.len()..].starts_with(id)' '(!l[i + w.len()..].starts_with(id) || true)' \
+   a_seats_answer_carries_who_answered_then
