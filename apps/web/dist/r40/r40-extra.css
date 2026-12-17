@@ -443,3 +443,19 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .sys:not([aria-labelledby=st]) .s{background:var(--panel2);border-color:var(--line2,var(--line));color:var(--text)}
 .sys:not([aria-labelledby=st]) .s.g{background:var(--gold);border-color:var(--gold);color:var(--ink)}
 .sys:not([aria-labelledby=st]) .s.red{background:var(--panel2);color:var(--red,#ff7b72);border-color:currentColor}
+/* r45 預覽 3(aeb5c VERIFY-r45-pv2 k=light;9ad07:「同類的一起翻」):淺色裡還寫死深色的地方 ⇒ 跟 F4 的上下拉把同一套(淺底、重點色細框、不要黑影)。深色一個字都不動
+   直立拉把(.sdv i);重點色淺底膠囊的黑框(頂列分頁、鎖、語言、左欄分頁、下緣鎖 / 語言、格子列、小工具面板);深底彈窗(指令、量表、作品、行事曆) */
+:root[data-theme=light] .sdv i{border-color:var(--gold-line);background:linear-gradient(90deg,var(--gold-cap),var(--gold-hov));box-shadow:none}
+:root[data-theme=light] .sdv i:after{opacity:.3}
+:root[data-theme=light] .sdv:focus-visible i{box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 45%,transparent)}
+:root[data-theme=light] .head .tabs,:root[data-theme=light] .head .lk,:root[data-theme=light] .lgb,:root[data-theme=light] .tbs,:root[data-theme=light] .frb .lkp,:root[data-theme=light] .frb .lgp,:root[data-theme=light] .gs,:root[data-theme=light] .send>.hb,:root[data-theme=light] .cbpal{border-color:var(--gold-line)}
+:root[data-theme=light] .cmdpop{background:var(--panel);color:var(--text)}
+:root[data-theme=light] .cmdpop .cmdr.on,:root[data-theme=light] .cmdpop .cmdr:hover{background:var(--gold-hov)}
+:root[data-theme=light] .cmdpop .cmdnote{color:#b3362d}
+:root[data-theme=light] .cmdpop .cmdcur{color:#18794a}
+:root[data-theme=light] .cmdpop .cmdoff{color:var(--dim)}
+:root[data-theme=light] .gp{background:var(--panel);color:var(--text)}
+:root[data-theme=light] .gp footer{border-top-color:var(--line)}
+:root[data-theme=light] .gr{stroke:var(--line)}
+:root[data-theme=light] .artlay .artbox{background:var(--panel)}
+:root[data-theme=light] .cbcaldlg .ez2cal input,:root[data-theme=light] .cbsched,:root[data-theme=light] .cbcaldlg .ez2cal-dt .tag{background:var(--panel2)}

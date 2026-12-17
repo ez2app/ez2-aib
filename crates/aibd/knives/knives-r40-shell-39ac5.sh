@@ -1211,6 +1211,12 @@ k r40-model.js 'setTimeout(() => ok(null), LIVE_WAIT_MS)' 'setTimeout(() => ok({
 k r40-model.js 'return r && r.status === 200 ? r.json().catch(() => null) : null;' 'return r && r.status === 200 ? r.json().catch(() => null) : r && r.status === 403 ? window.r40owner.act(body.type, body) : null;'
 # RS613 seat_skills 回 202(要本人驗證)時改走 r40owner:會開指紋窗(afb95 M1;r45_p3_skills_ticket_quiet)
 k r40-model.js 'return r && r.status === 200 ? r.json().catch(() => null) : null;' 'return r && r.status === 200 ? r.json().catch(() => null) : r && r.status === 202 ? window.r40owner.act(body.type, body) : null;'
+# RS650 淺色裡直立拉把還是黑框(aeb5c k=light;r45_pv3_light_like_dark)
+k r40-extra.css ':root[data-theme=light] .sdv i{border-color:var(--gold-line);' ':root[data-theme=light] .sdv i{border-color:#000;'
+# RS651 淺色裡指令選單還是深底(9ad07 同類;r45_pv3_light_like_dark)
+k r40-extra.css ':root[data-theme=light] .cmdpop{background:var(--panel);' ':root[data-theme=light] .cmdpop{background:#1b170f;'
+# RS652 淺色裡頂列分頁膠囊還是黑框(9ad07 同類;r45_pv3_light_like_dark)
+k r40-extra.css ':root[data-theme=light] .head .tabs,:root[data-theme=light] .head .lk,' ':root[data-theme=light] .head .lk,'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
