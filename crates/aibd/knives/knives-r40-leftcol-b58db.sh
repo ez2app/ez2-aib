@@ -27,6 +27,8 @@ k r40/r40-stop.js "try { await window.r40owner.act('seat_archive'," "try { await
 k r40/shell.js "window.r40stop&&window.r40stop.shFold&&window.r40stop.shFold()?" "false?"
 # LC9 封存幾句不在翻譯表(r44_leftcol_lang)
 k r40/r40-i18n.js "    '確定封存?': [" "    '確定封存？': ["
+# LC10 quiet 有重複照送(aibd 會 400;r44_leftcol_rules)
+k r40/r40-stop.js "[...new Set(o.quiet.filter(" "[...(o.quiet.filter("
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-leftcol-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-leftcol-b58db: 全咬"

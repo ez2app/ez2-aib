@@ -17174,7 +17174,7 @@ lateChecks.push((async () => {
   // 規則(兩個方向):收合 ⇒ 一行;按過 ✕、停著的都在那時名單裡 ⇒ 一行;有新的一席停下來 ⇒ 整張;沒有停著 ⇒ 不畫
   const A2 = [{ code: 'aaaaa' }, { code: 'bbbbb' }], A3 = A2.concat([{ code: 'ccccc' }]), N = T.leftNorm;
   const g = [T.stopLook(A2, N({})), T.stopLook(A2, N({ stopped: 'fold' })), T.stopLook(A2, N({ quiet: ['aaaaa', 'bbbbb'] })), T.stopLook(A3, N({ quiet: ['aaaaa', 'bbbbb'] })), T.stopLook([], N({})), T.stopLook(A3, N({ stopped: 'fold', quiet: [] }))];
-  const nn = N({ shared: 'x', stopped: 'fold', quiet: ['aaaaa', 'BAD', 7, 'seat_aaaaa'] });
+  const nn = N({ shared: 'x', stopped: 'fold', quiet: ['aaaaa', 'BAD', 7, 'seat_aaaaa', 'aaaaa'] });
   { const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
     const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(src, box); return box.r40i18n.t(x); };
     const L4 = [tr('en', '停著的 AI'), tr('ja', '封存'), tr('ko', '確定封存?'), tr('en', '沒有封存:seat_busy'), tr('ja', '先不提醒:有新的一席停下來才再展開')];

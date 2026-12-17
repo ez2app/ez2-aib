@@ -61,7 +61,7 @@
   //   F = aibd page_prefs leftcol {shared, stopped: 'open'|'fold', quiet: [按 ✕ 那時停著的五碼]}
   //   停著那張卡怎麼畫:沒有停著 ⇒ 不畫;收合 ⇒ 一行;按過 ✕ 而且現在停著的都在那時的名單裡 ⇒ 一行;有新的一席停下來 ⇒ 整張展開
   const EMPTY = { shared: 'open', stopped: 'open', quiet: [] };
-  function leftNorm(v) { const o = v && typeof v === 'object' ? v : {}; return { shared: o.shared === 'fold' ? 'fold' : 'open', stopped: o.stopped === 'fold' ? 'fold' : 'open', quiet: Array.isArray(o.quiet) ? o.quiet.filter((x) => typeof x === 'string' && /^[0-9a-z]{5}$/.test(x)).slice(0, 200) : [] }; }
+  function leftNorm(v) { const o = v && typeof v === 'object' ? v : {}; return { shared: o.shared === 'fold' ? 'fold' : 'open', stopped: o.stopped === 'fold' ? 'fold' : 'open', quiet: Array.isArray(o.quiet) ? [...new Set(o.quiet.filter((x) => typeof x === 'string' && /^[0-9a-z]{5}$/.test(x)))].slice(0, 200) : [] }; } // aibd 18992 d91107c16:重複或多的會 400
   function stopLook(list, F) { const c = (Array.isArray(list) ? list : []).map((x) => x.code); if (!c.length) return 'none'; if (F.stopped === 'fold') return 'slim'; return F.quiet.length && c.every((x) => F.quiet.includes(x)) ? 'slim' : 'full'; }
   const api = { stoppedOf, verdict, failWhy, refusedWhy, alive, errLine, leftNorm, stopLook };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
