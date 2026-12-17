@@ -69,10 +69,6 @@ shape '    match keep_shape(&root) {' '    match keep_shape(&root.join("x")) {'
 # XP18 a shape not kept still given (afb95 REVIEW-rv2-9cabd3aba8 N1; reason: given_with_shape_not_kept)
 shape $'"seat_plugins shape not kept: no --plugin-dir");\n            return None;' $'"seat_plugins shape not kept: no --plugin-dir");\n            let _ = &e;'
 # XP19 a link is followed when a folder is removed (afb95 REVIEW-r44-winbuild L1; reason: link_target_emptied)
-python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs '    let m = std::fs::symlink_metadata(p)?;
-    if !m.is_dir() {
-        if m.is_file() {' '    let m = std::fs::metadata(p).or_else(|_| std::fs::symlink_metadata(p))?;
-    if !m.is_dir() {
-        if m.is_file() {' \
+python3 -I scripts/knife.py crates/aibd/src/seat_plugins.rs $'    let m = std::fs::symlink_metadata(p)?;\n    if !m.is_dir() {\n        if m.is_file() {' $'    let m = std::fs::metadata(p).or_else(|_| std::fs::symlink_metadata(p))?;\n    if !m.is_dir() {\n        if m.is_file() {' \
   --expect-fail seat_plugins::tests::a_folder_with_links_goes_and_what_they_point_at_stays \
   -- cargo test -p aibd --locked --lib seat_plugins::tests::a_folder_with_links_goes_and_what_they_point_at_stays

@@ -1387,7 +1387,7 @@ mod tests {
 
     #[test]
     fn variable_names_in_any_case_are_the_same_setting() {
-        // afb95 L7: on Windows git reads git_ssh_command (andywin 12-18: PowerShell $env:git_ssh_command
+        // afb95 L7: on Windows git reads git_ssh_command (run on Windows 12-18: PowerShell $env:git_ssh_command
         // and cmd's set git_ssh_command both made git spawn the program named)
         assert!(
             cmd("export git_ssh_command=/opt/c").is_some_and(|v| matches!(v, Verdict::Block(_))),
