@@ -21,9 +21,16 @@
 //! - A round over [`SLOW`] is counted slow; no [`END`] within [`ROUND_LIMIT`] (the first round
 //!   of a new connection [`FIRST_ROUND_LIMIT`]: it also connects) ⇒ that ssh is killed and the
 //!   machine shown offline.
-//! - Read: macOS `sysctl`, `ps`, `vm_stat`, `pmset -g therm`, `df`; Linux `/proc/stat` (busy
-//!   ticks between two rounds, so the remote never waits), `/proc/meminfo`, the thermal zones,
-//!   `df`. A Windows machine is not sampled: `not_yet_windows_verified`.
+//! - Read: macOS `sysctl`, `ps`, `vm_stat`, `pmset -g therm`, `vm.swapusage`, `df`; Linux
+//!   `/proc/stat` (busy ticks between two rounds, so the remote never waits), `/proc/meminfo`
+//!   (with swap), the thermal zones, `df`; both `aib lease status --json` (who holds the
+//!   machine, since when, how many wait: [`LEASE_WHAT_MAX`]). A Windows machine is not sampled:
+//!   `not_yet_windows_verified`.
+//! - macOS heat without admin rights is no degrees (9ad07 measured 12-17 22:38 on three Macs):
+//!   `pmset -g therm`'s three "No … has been recorded" notes and no speed limit under 100 is
+//!   `normal`; a speed limit under 100 is `throttled`; a recorded warning level `warning`
+//!   (the recorded-level line's words are not measured yet: any "warning level" line that is
+//!   not a "No …" note counts). Anything else: no `temp`.
 //! - The managed hosts and the Ez2 hosts' status are their own commit; until then they stay
 //!   `waiting` in the stream.
 
@@ -117,7 +124,31 @@ pub const CONFIG_UNREAD: &str = "ssh_config_not_read";
 /// [`END`]; anything else ⇒ exit. Each round's
 /// commands read `/dev/null`, never the line aibd writes next. POSIX sh, also run as is by a
 /// zsh or bash login shell (no glob: zsh stops at one that matches nothing).
-pub const REMOTE_LOOP: &str = r#"while read -r w; do case "$w" in p) { W="$HOME/wt.noindex"; L=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | tr -d '\n' | head -c 16384); echo "AIBP lease $L"; find "$W" -mindepth 1 -maxdepth 1 -type d -name 'tgt-*' | while IFS= read -r d; do r=$(find "$d" -mmin -1440 -print | head -n 1 | wc -l | tr -d ' '); if pgrep -f "$d" >/dev/null; then u=1; else u=0; fi; k=$(du -sk "$d" | cut -f1); echo "AIBP tgt ${d##*/} ${k:-x} $r $u"; find "$d" -maxdepth 1 -type f -name 'IN-USE-BY-*.txt' | while IFS= read -r f; do echo "AIBP inuse ${d##*/} $(head -c 300 "$f" | tr -c 'A-Za-z0-9._:=@-' ' ')"; done; done; find "$W" -mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 | while IFS= read -r b; do k=$(du -sk "$b" | cut -f1); echo "AIBP bundle ${b##*/} ${k:-x}"; done; } </dev/null 2>/dev/null; echo @@end;; s) { o=$(uname -s); echo "AIB os $o"; if [ "$o" = Darwin ]; then echo "AIB ncpu $(sysctl -n hw.ncpu)"; echo "AIB cpu_ps $(ps -A -o %cpu= | awk '{s+=$1} END {print s+0}')"; echo "AIB memsize $(sysctl -n hw.memsize)"; vm_stat | awk '/page size of/ {print "AIB pagesize", $8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); print "AIB vm_free", $NF}'; pmset -g therm | awk -F= '/CPU_Speed_Limit/ {gsub(/ /, "", $2); print "AIB speed_limit", $2}'; else head -n 1 /proc/stat | sed 's/^cpu */AIB cpu_ticks /'; awk '/^MemTotal:/ {print "AIB mem_total_kb", $2} /^MemAvailable:/ {print "AIB mem_avail_kb", $2}' /proc/meminfo; find -L /sys/class/thermal -maxdepth 2 -name temp -path '*thermal_zone*' | xargs cat | sort -n | tail -n 1 | sed 's/^/AIB temp_milli_c /'; fi; df -Pk "$HOME" | awk 'NR==2 {print "AIB disk_kb", $2, $4}'; } </dev/null 2>/dev/null; echo @@end;; *) exit 0;; esac; done"#;
+pub const REMOTE_LOOP: &str = r#"while read -r w; do case "$w" in p) { W="$HOME/wt.noindex"; L=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | tr -d '\n' | head -c 16384); echo "AIBP lease $L"; find "$W" -mindepth 1 -maxdepth 1 -type d -name 'tgt-*' | while IFS= read -r d; do r=$(find "$d" -mmin -1440 -print | head -n 1 | wc -l | tr -d ' '); if pgrep -f "$d" >/dev/null; then u=1; else u=0; fi; k=$(du -sk "$d" | cut -f1); echo "AIBP tgt ${d##*/} ${k:-x} $r $u"; find "$d" -maxdepth 1 -type f -name 'IN-USE-BY-*.txt' | while IFS= read -r f; do echo "AIBP inuse ${d##*/} $(head -c 300 "$f" | tr -c 'A-Za-z0-9._:=@-' ' ')"; done; done; find "$W" -mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 | while IFS= read -r b; do k=$(du -sk "$b" | cut -f1); echo "AIBP bundle ${b##*/} ${k:-x}"; done; } </dev/null 2>/dev/null; echo @@end;; s) { o=$(uname -s); echo "AIB os $o"; if [ "$o" = Darwin ]; then echo "AIB ncpu $(sysctl -n hw.ncpu)"; echo "AIB cpu_ps $(ps -A -o %cpu= | awk '{s+=$1} END {print s+0}')"; echo "AIB memsize $(sysctl -n hw.memsize)"; vm_stat | awk '/page size of/ {print "AIB pagesize", $8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); print "AIB vm_free", $NF}'; pmset -g therm | awk -F= '/CPU_Speed_Limit/ {gsub(/ /, "", $2); print "AIB speed_limit", $2} /^Note: No (thermal warning level|performance warning level|CPU power status) has been recorded/ {n++} /[Ww]arning [Ll]evel/ && !/^Note: No / {print "AIB therm_warn"} END {print "AIB therm_notes", n+0}'; sysctl -n vm.swapusage | awk '{print "AIB swap_mac", $3, $6}'; else head -n 1 /proc/stat | sed 's/^cpu */AIB cpu_ticks /'; awk '/^MemTotal:/ {print "AIB mem_total_kb", $2} /^MemAvailable:/ {print "AIB mem_avail_kb", $2} /^SwapTotal:/ {print "AIB swap_total_kb", $2} /^SwapFree:/ {print "AIB swap_free_kb", $2}' /proc/meminfo; find -L /sys/class/thermal -maxdepth 2 -name temp -path '*thermal_zone*' | xargs cat | sort -n | tail -n 1 | sed 's/^/AIB temp_milli_c /'; fi; df -Pk "$HOME" | awk 'NR==2 {print "AIB disk_kb", $2, $4}'; PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | awk '/^  "state": |^    "(owner|what|acquired_at)": / {sub(/^ +"/, ""); sub(/,$/, ""); k = $0; sub(/".*/, "", k); v = $0; sub(/^[^"]*": /, "", v); print "AIB lease_" k, v} /^  "queue": \[\],?$/ {print "AIB lease_queue 0"} /^  "queue": \[$/ {q = 1; c = 0; next} q && /^    \{/ {c++} q && /^  \]/ {print "AIB lease_queue", c; q = 0}'; } </dev/null 2>/dev/null; echo @@end;; *) exit 0;; esac; done"#;
+
+/// A lease's `what` shown at most, in characters (the panel reads the whole lease).
+pub const LEASE_WHAT_MAX: usize = 60;
+/// Swap used from this share on is said `high` (SPEC-hostbar-look-9ad07-1217: 80 %).
+pub const SWAP_HIGH_PCT: f64 = 80.0;
+/// `pmset -g therm`'s notes when nothing is recorded (thermal, performance, CPU power).
+pub const THERM_NOTES: u64 = 3;
+
+/// macOS `vm.swapusage`'s `1024.00M`-style size ⇒ bytes.
+fn swap_size(s: &str) -> Option<f64> {
+    let s = s.trim();
+    let unit = match s.chars().last()? {
+        'K' => 1024.0,
+        'M' => 1024.0 * 1024.0,
+        'G' => GIB,
+        'T' => GIB * 1024.0,
+        _ => return None,
+    };
+    s[..s.len() - 1]
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite() && *n >= 0.0)
+        .map(|n| n * unit)
+}
 
 /// Linux CPU ticks: busy and all, from `/proc/stat`'s first line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,9 +167,9 @@ fn pct(part: f64, whole: f64) -> Option<f64> {
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-/// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `low`: free space under
-/// the owner's `low_free_gb`, [`crate::host_limits`]) and the CPU ticks to keep for the next
-/// round. A value not read is left out, never 0.
+/// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `swap`, `lease`, `low`:
+/// free space under the owner's `low_free_gb`, [`crate::host_limits`]) and the CPU ticks to keep
+/// for the next round. A value not read is left out, never 0.
 pub fn read_round(
     lines: &[String],
     prev: Option<Ticks>,
@@ -149,6 +180,9 @@ pub fn read_round(
     let mut vm_free: Option<f64> = None;
     let (mut mem_total, mut mem_avail) = (None, None);
     let mut ticks = None;
+    let (mut speed, mut notes, mut warned) = (None, None, false);
+    let (mut swap_all, mut swap_used, mut swap_free_kb) = (None, None, None);
+    let mut lease = Map::new();
     for l in lines {
         let Some(rest) = l.strip_prefix("AIB ") else {
             continue;
@@ -194,9 +228,31 @@ pub fn read_round(
                     });
                 }
             }
-            "speed_limit" => {
-                if let Some(n) = num(v) {
-                    f.insert("temp".into(), json!({"speed_limit_pct": n}));
+            "speed_limit" => speed = num(v),
+            "therm_notes" => notes = v.trim().parse::<u64>().ok(),
+            "therm_warn" => warned = true,
+            "swap_mac" => {
+                let n: Vec<f64> = v.split_whitespace().filter_map(swap_size).collect();
+                if let [all, used] = n[..] {
+                    (swap_all, swap_used) = (Some(all), Some(used));
+                }
+            }
+            "swap_total_kb" => swap_all = num(v).map(|n| n * 1024.0),
+            "swap_free_kb" => swap_free_kb = num(v),
+            "lease_state" | "lease_queue" | "lease_owner" | "lease_what" | "lease_acquired_at" => {
+                let key = &k["lease_".len()..];
+                let val = serde_json::from_str::<Value>(v.trim()).ok();
+                let val = match (key, val) {
+                    ("queue", Some(q)) => q.as_u64().map(Value::from),
+                    ("what", Some(Value::String(w))) => Some(Value::from(
+                        w.chars().take(LEASE_WHAT_MAX).collect::<String>(),
+                    )),
+                    (_, Some(Value::String(t))) => Some(Value::from(t)),
+                    _ => None,
+                };
+                if let Some(val) = val {
+                    let key = if key == "acquired_at" { "since" } else { key };
+                    lease.entry(key).or_insert(val);
                 }
             }
             "temp_milli_c" => {
@@ -241,6 +297,37 @@ pub fn read_round(
             "mem".into(),
             json!({"total_gb": one_place(all / GIB), "used_pct": pct(used.max(0.0), all)}),
         );
+    }
+    // macOS heat: no degrees without admin rights; what pmset says, or nothing
+    let state = if speed.is_some_and(|p| p < 100.0) {
+        Some("throttled")
+    } else if warned {
+        Some("warning")
+    } else if speed.is_some() || notes == Some(THERM_NOTES) {
+        Some("normal")
+    } else {
+        None
+    };
+    if let Some(state) = state {
+        let mut t = json!({"state": state});
+        if let Some(p) = speed {
+            t["speed_limit_pct"] = json!(p);
+        }
+        f.insert("temp".into(), t);
+    }
+    if let (None, Some(all), Some(free)) = (swap_used, swap_all, swap_free_kb) {
+        swap_used = Some((all - free * 1024.0).max(0.0));
+    }
+    if let (Some(all), Some(used)) = (swap_all.filter(|a| *a > 0.0), swap_used) {
+        let p = pct(used, all);
+        f.insert(
+            "swap".into(),
+            json!({"total_gb": one_place(all / GIB), "used_gb": one_place(used / GIB),
+                   "used_pct": p, "high": p.is_some_and(|p| p >= SWAP_HIGH_PCT)}),
+        );
+    }
+    if lease.contains_key("state") {
+        f.insert("lease".into(), Value::Object(lease));
     }
     (f, ticks)
 }
@@ -978,6 +1065,75 @@ mod tests {
         let mut kept = BTreeMap::from([("a".to_owned(), json!({"sampled_epoch": 100.0}))]);
         aged(&mut kept, 130.4);
         assert_eq!(kept["a"]["age_s"], 30);
+    }
+
+    /// SPEC-hostbar-look-9ad07-1217 (Andy 22:43 「數字要真的」): macOS heat is pmset's word, no
+    /// degrees; swap used and total, high from 80 %; who holds the machine, since when, how many
+    /// wait, in every round. A value not read is left out.
+    #[test]
+    fn a_round_says_heat_swap_and_who_holds_the_machine() {
+        let mac = lines(
+            "AIB os Darwin\nAIB therm_notes 3\nAIB swap_mac 20480.00M 18897.25M\n\
+             AIB lease_state \"held\"\nAIB lease_owner \"9ad07\"\n\
+             AIB lease_what \"r44 preview walk 0123456789012345678901234567890123456789012345678901234567890123456789\"\n\
+             AIB lease_acquired_at \"2026-12-17T23:13:48+08:00\"\nAIB lease_queue 2\n\
+             AIB lease_owner \"other\"",
+        );
+        let (f, _) = read_round(&mac, None, 25);
+        assert_eq!(
+            f["temp"],
+            json!({"state": "normal"}),
+            "reason: notes_not_normal"
+        );
+        assert_eq!(
+            f["swap"],
+            json!({"total_gb": 20.0, "used_gb": 18.5, "used_pct": 92.3, "high": true}),
+            "reason: swap"
+        );
+        let what: String = "r44 preview walk 0123456789012345678901234567890123456789012345678901234567890123456789"
+            .chars()
+            .take(LEASE_WHAT_MAX)
+            .collect();
+        assert_eq!(
+            f["lease"],
+            json!({"state": "held", "owner": "9ad07", "what": what,
+                "since": "2026-12-17T23:13:48+08:00", "queue": 2}),
+            "reason: lease_short"
+        );
+        let heat = |l: &str| read_round(&lines(l), None, 25).0.get("temp").cloned();
+        assert_eq!(
+            heat("AIB therm_notes 3\nAIB speed_limit 70"),
+            Some(json!({"state": "throttled", "speed_limit_pct": 70.0})),
+            "reason: throttle_not_said"
+        );
+        assert_eq!(
+            heat("AIB therm_notes 2\nAIB therm_warn"),
+            Some(json!({"state": "warning"})),
+            "reason: warning_not_said"
+        );
+        assert_eq!(heat("AIB therm_notes 2"), None, "reason: heat_guessed");
+        assert_eq!(heat("AIB os Darwin"), None, "reason: heat_guessed");
+        let low = |l: &str| read_round(&lines(l), None, 25).0.get("swap").cloned();
+        assert_eq!(
+            low("AIB swap_mac 1024.00M 0.62M"),
+            Some(json!({"total_gb": 1.0, "used_gb": 0.0, "used_pct": 0.1, "high": false}))
+        );
+        assert_eq!(
+            low("AIB swap_total_kb 1048576\nAIB swap_free_kb 209715"),
+            Some(json!({"total_gb": 1.0, "used_gb": 0.8, "used_pct": 80.0, "high": true})),
+            "reason: linux_swap"
+        );
+        assert_eq!(low("AIB swap_total_kb 0\nAIB swap_free_kb 0"), None);
+        assert_eq!(low("AIB swap_mac 1024.00 x"), None, "reason: swap_guessed");
+        let free = read_round(
+            &lines("AIB lease_state \"free\"\nAIB lease_queue 0\nAIB lease_queue x"),
+            None,
+            25,
+        )
+        .0;
+        assert_eq!(free["lease"], json!({"state": "free", "queue": 0}));
+        let none = read_round(&lines("AIB lease_owner \"9ad07\""), None, 25).0;
+        assert!(none.get("lease").is_none(), "reason: lease_without_state");
     }
 
     /// Spec r3 §8: one connection answers round after round (this computer's own `/bin/sh` runs
