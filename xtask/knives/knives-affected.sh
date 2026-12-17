@@ -108,3 +108,6 @@ python3 -I scripts/knife.py xtask/src/knife_anchors.rs \
   '    files_in(&root.join("xtask/knives"), "sh", &mut files);' \
   '    // knife: xtask/knives/*.sh not read' \
   --expect-fail a_crates_own_knife_script_is_read -- cargo test --locked -p aib-xtask a_crates_own_knife_script_is_read
+# KF-P1 (001c4 12-17) a path a crate reads outside is not listed: the crate-level check stays green, the path check turns red
+kf '    ("aibd", "apps/web/"),' '    ("aibd", "apps/web/x/"), // knife' \
+  every_path_a_crate_reads_outside_is_listed
