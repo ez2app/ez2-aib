@@ -18142,12 +18142,13 @@ lateChecks.push((async () => {
 // r45 換模型 / 換品牌按完驗證後結果看得到(aeb5c r44 實走 L,9ad07 C):驗證窗把設定窗換掉了 ⇒ 做完把那一位的設定窗開回來，結果寫在那格下面;
 //   別的窗正開著不搶(只留對話那一行);換好、沒換成都在那一位的對話留一行(r40-cmd 淡字，沒換成是 warn)
 lateChecks.push((async () => {
+  const T0 = 1e12; // the page's clock stands still: a slow machine (all late checks run together) once took over 3 s between the write and this look (1 red in 110 runs)
   const run = async (file, name, opt, other, fail) => {
     const src = fs.readFileSync(path.join(__dirname, '../dist/r40', file), 'utf8'), H = {}, said = [];
     const box = { innerHTML: '', children: other ? [{}] : [], querySelector: (q) => (q === '[data-r40m="no"]' ? { focus() {} } : null) };
     const o = { code: '41eda', n: '研究員', c: { u: '+k1', brand: 'claude', model: 'opus' } };
     const ctx = { window: { R40_FULL: { '41eda': 'seat_41eda0123456789a' }, r40data: { _ver: { capabilities: { seat_brand_set: true } } } },
-      S: { sp: other ? 'zzzzz' : '', open: [o] }, panel() { box.innerHTML = '<panel ' + ctx.S.sp + '>'; }, modelName: (b, m) => m || b, setTimeout: (f) => setTimeout(f, 1), Date, Promise, String, Math, MutationObserver: function () { this.observe = () => {}; },
+      S: { sp: other ? 'zzzzz' : '', open: [o] }, panel() { box.innerHTML = '<panel ' + ctx.S.sp + '>'; }, modelName: (b, m) => m || b, setTimeout: (f) => setTimeout(f, 1), Date: { now: () => T0 }, Promise, String, Math, MutationObserver: function () { this.observe = () => {}; },
       CW: { f: { contentWindow: { __r40Cmd: { _say: (s, t, k) => said.push([s, t, k]) } } } },
       document: { readyState: 'complete', getElementById: () => box, querySelector: () => null, addEventListener: (ty, f) => { H[ty] = f; } } };
     ctx.window.r40owner = { act: async () => { box.innerHTML = ''; if (fail) throw Object.assign(new Error(fail), { code: fail }); return { done: true, live: true, restart: false }; }, said: () => '' };
@@ -18159,7 +18160,7 @@ lateChecks.push((async () => {
   };
   const m1 = await run('r40-model.js', 'r40model', 'claude:fable'), m2 = await run('r40-model.js', 'r40model', 'claude:fable', true), m3 = await run('r40-model.js', 'r40model', 'claude:fable', false, 'finger_cancel');
   const b1 = await run('r40-brand.js', 'r40brand', 'codex'), b2 = await run('r40-brand.js', 'r40brand', 'codex', true, 'owner_declined');
-  ok(m1.html === '<panel 41eda>' && m1.said.length === 1 && m1.said[0][0] === 'seat_41eda0123456789a' && m1.said[0][1] === '已換好:fable · 當場換,沒有重新啟動' && m1.said[0][2] === '' && m1.note.until - Date.now() > 3000 && m1.note.until - Date.now() <= 6000
+  ok(m1.html === '<panel 41eda>' && m1.said.length === 1 && m1.said[0][0] === 'seat_41eda0123456789a' && m1.said[0][1] === '已換好:fable · 當場換,沒有重新啟動' && m1.said[0][2] === '' && m1.note.until === T0 + 6000
     && m2.html === '' && m2.said.length === 1 && m3.html === '<panel 41eda>' && m3.said[0][2] === 'warn' && m3.said[0][1].startsWith('沒換成')
     && b1.html === '<panel 41eda>' && b1.said.length === 1 && b1.said[0][1].includes('已換成') && b2.html === '' && b2.said[0][2] === 'warn', 'reason: r45_model_result_visible ' + JSON.stringify([m1, m2, m3, b1, b2].map((x) => [x.html, x.said])));
   // 18992(9ad07 12-17):同一席 5 秒內連換兩次,第一次回 409 model_superseded(restart:false)⇒ 不是失敗:不寫「沒換成」、不是 warn、不改這格的模型,等後來那次
