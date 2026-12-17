@@ -498,7 +498,6 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
         baseline_once_on: true,
         fail_first_on: true,
         ledger_path: Some(ledger.clone()),
-        baseline_cache_path: None,
         progress_path: ledger.parent().map(|d| d.join("latest-progress.json")),
         run_id: Some(run_id.clone()),
         shard_total: None,
