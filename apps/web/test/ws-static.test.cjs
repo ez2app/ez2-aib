@@ -13491,7 +13491,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 27 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 28 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -18163,4 +18163,20 @@ lateChecks.push((async () => {
   const D = rootV(sc, ':root'), Lt = Object.assign({}, D, rootV(sc, ':root[data-theme=light]')), k = ((sc.match(/\[data-st\]\{--k:(#[0-9a-f]{6})\}/i) || [])[1]) || '';
   const noLoad = !/\[data-r=(load|idle)\]\{--k:/.test(sc);
   ok(k && noLoad && [D.panel, D.bg].every((b) => cr(k, six(b)) >= 3) && [Lt.panel, Lt.bg].every((b) => cr(k, six(b)) >= 3), 'reason: r45_stop_left_dot_themes ' + J([k, D.panel, Lt.panel, k && cr(k, six(Lt.panel))])); }
+// r45 N4 之二:別處停的席(席窗的停止、AI 自己結束、API)— 對話框事件串流收到 session 開始 / 結束就叫外框讀一次;一陣子好幾筆只多讀一次
+{ const R = (f) => fs.readFileSync(path.join(__dirname, '../dist/' + f), 'utf8'), ws = R('ws.js'), rd = R('r40/r40-data.js');
+  const ln = (ws.split('\n').find((l) => l.includes('parent.postMessage({ r40sess: 1 }, location.origin)')) || '');
+  const re = new RegExp((ln.match(/\/("type":"session\\\.\([a-z_|]+\)")\//) || [])[1] || 'x^');
+  const hits = ['session.exited', 'session.stop_unconfirmed', 'session.started', 'session.killed', 'session.output', 'session.queued', 'session.slot_held'].map((t) => re.test('data: {"type":"' + t + '","id":1}'));
+  ok(ln.trim().startsWith('if (R40_FRAME && ') && JSON.stringify(hits) === JSON.stringify([true, true, true, true, false, false, false]), 'reason: r45_stop_left_events ' + JSON.stringify([ln.slice(0, 160), hits]));
+  const i = rd.indexOf('    let sessQ = 0;'), j = rd.indexOf('\n', rd.indexOf('    const sessRead = ', i)), src = rd.slice(i, j);
+  const box = vm.createContext({ window: {}, Promise }); let calls = 0, done = null;
+  box.window.r40stop = { load: () => { calls++; return new Promise((ok2) => { done = ok2; }); } };
+  vm.runInContext(src + '; this.sessRead = sessRead;', box);
+  const hear = rd.includes("if (e.data && e.data.r40sess && CW && CW.f && e.source === CW.f.contentWindow) sessRead();");
+  lateChecks.push((async () => {
+    box.sessRead(); box.sessRead(); box.sessRead(); const a = calls; done(); await new Promise((r) => setTimeout(r, 0)); const b = calls; done(); await new Promise((r) => setTimeout(r, 0)); const c = calls;
+    box.sessRead(); const d = calls;
+    ok(hear && i > 0 && a === 1 && b === 2 && c === 2 && d === 3, 'reason: r45_stop_left_coalesce ' + JSON.stringify([hear, a, b, c, d]));
+  })()); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

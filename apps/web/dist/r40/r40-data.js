@@ -646,9 +646,14 @@
         if (CW && CW.f && CW.f.contentWindow) CW.f.contentWindow.postMessage({ at: want }, location.origin);
       }, 600);
     }
+    // aeb5c N4(9ad07 12-17:別處停的席,左欄「停著的 AI」與那一位的字 18 秒沒變、要重整):對話框收到 session.* 開始 / 結束的事件就叫外框讀一次
+    //   r40stop.load(sessions → 停著的卡、R40_SESS 寫「已停止」);一陣子來好幾筆只多讀一次(讀著的時候又來 ⇒ 讀完再讀一次)
+    let sessQ = 0;
+    const sessRead = () => { if (!window.r40stop || sessQ++) return; Promise.resolve(window.r40stop.load()).finally(() => { const again = sessQ > 1; sessQ = 0; if (again) sessRead(); }); };
     // 曲線那幾格第一次有點(例:CPU 第一次問是 null、下一次才有):對話框請外框送一次 {res},chat-gauge13 整張重畫才會幫那格開曲線(9ad07 12-15 CPU)
     addEventListener('message', (e) => {
       if (e.origin !== location.origin) return;
+      if (e.data && e.data.r40sess && CW && CW.f && e.source === CW.f.contentWindow) sessRead(); // aeb5c N4:對話框的事件串流說有一席開始 / 結束了
       if (e.data && e.data.r40resfill && CW && CW.f && e.source === CW.f.contentWindow) { const r = document.getElementById('res'); CW.f.contentWindow.postMessage({ res: (r && r.value) || 'real' }, location.origin); }
     });
     // 「全部打開」= 真的 seat_open;舊席直接接上。照 r40b openAll 的寫法,只把「500ms 後假裝開好」換成等 aibd 回來

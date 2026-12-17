@@ -17689,6 +17689,7 @@
             if (R40_FRAME && blk.includes('"account.relay') && window.__r40Relay) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 這一筆讀不懂：下一輪事件歷史會再讀到 */ } if (o) window.__r40Relay.ev(o); } // r45 換帳號倒數卡:當下就畫，不等下一輪
             if (R40_FRAME && blk.includes('"qa.changed"')) window.dispatchEvent(new CustomEvent('r40qa:changed')); // r44 問答:aibd 只說哪一對變了(不帶字),問答鈕重數、浮板重讀
             if (R40_FRAME && blk.includes('"thread.posted"') && typeof window.__r40Poke === 'function') window.__r40Poke(); // r40 對話層:有新貼文才讀整串(b58db 12-15 page-perf)
+            if (R40_FRAME && /"type":"session\.(started|exited|stop_unconfirmed|cancelled|interrupted|killed|timeout|spawn_failed)"/.test(blk)) { try { parent.postMessage({ r40sess: 1 }, location.origin); } catch (e) { /* 外框不在:下次開頁讀 */ } } // r40 左欄(aeb5c N4):有一席開始 / 結束了,外框讀一次 sessions(停著的 AI、已停止);不輪詢
             if (R40_FRAME && blk.includes('"nav_folders.changed"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); } catch (e) { /* 外框不在就等它回前景再讀 */ } } // r40 分類夾:別的視窗改了,外框讀一次(同一條串流,不另開)
             if (blk.includes('"persona_propose.') && typeof ppRead === 'function') ppRead(); // 提案來了 / 撤回 / 寫回 / 拒絕:馬上重讀
             if (blk.includes('"session_policy.checking"')) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 進度漏一筆不影響結果 */ } if (spProgEv(o)) { renderSoft(); continue; } }

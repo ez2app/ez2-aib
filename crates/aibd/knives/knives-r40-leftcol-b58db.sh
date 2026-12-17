@@ -45,6 +45,12 @@ k r40/r40-data.js "(k === 'ed' || o.stop === 'ed')" "(o.stop === 'ed')"
 k r40/r40-data.js "if (was.stop) { was.stop = undefined; draw(); }" "if (was.stop) { draw(); }"
 # LC18 「停止中…」沒有四語(r45_stop_left_lang)
 k r40/r40-i18n.js "'停止中…': ['Stopping…'," "'停止中…': ['Stopping',"
+# LC19 對話框收到一席結束的事件不叫外框(別處停的席左欄還是要重整;r45_stop_left_events)
+k ws.js "{ try { parent.postMessage({ r40sess: 1 }, location.origin); }" "{ try { void 0; }"
+# LC20 外框聽到了也不讀(r45_stop_left_coalesce)
+k r40/r40-data.js "e.source === CW.f.contentWindow) sessRead();" "e.source === CW.f.contentWindow) void 0;"
+# LC21 讀著的時候又來一筆就漏掉(r45_stop_left_coalesce)
+k r40/r40-data.js "if (again) sessRead(); });" "if (again) void 0; });"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-leftcol-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-leftcol-b58db: 全咬"
