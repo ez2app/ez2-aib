@@ -129,6 +129,8 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .rm .rmic{width:16px;height:16px;flex:none}
 .rm .rmic[data-bad]{display:inline-grid;place-items:center;border:1px dashed var(--ct);border-radius:4px;font-size:11px;line-height:1;color:var(--ct)}
 .rm .rmst{font-size:10.5px;font-weight:500;border:1px solid var(--cl);border-radius:6px;padding:0 4px;color:var(--ct)}
+/* r44(Andy 12-17 20:2x「!」只露一半):格子那一排 .rms 是 overflow-x:auto,上、右只留 2px,角標往外 7px 被切掉 ⇒ 那一排上、右多留 9px,用負 margin 抵掉,版面不動 */
+.rm .rms{padding-top:9px;padding-right:9px;margin-top:-7px;margin-right:-7px}
 .rm .rmbang{position:absolute;top:-7px;right:-7px;width:16px;height:16px;border-radius:50%;background:#f0b429;color:#1b1608;font:700 11px/16px system-ui,sans-serif;text-align:center}
 .rm .rmsh{opacity:.38}
 .rm .rmsh .rmo{border-style:dashed!important}
