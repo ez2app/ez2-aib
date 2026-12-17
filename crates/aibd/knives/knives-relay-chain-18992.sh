@@ -42,3 +42,7 @@ rc '            .filter(|(_, at)| now.saturating_sub(**at) >= MOVE_COUNTDOWN_S |
 # RF7 (③) a seat on a working account moves back when its old account frees
 rc '        if !b.full(&cur, t) {' '        if !b.full(&cur, t) && cur.len() > 99 {' \
    a_seat_that_moved_does_not_move_back_when_the_old_account_frees
+# RF9 (9ad07) a given account that filled meanwhile is still taken (and said)
+rc '            .filter(|id| *id != from && !b.full(id, t) && usable(home, id));' \
+   '            .filter(|id| *id != from && (!b.full(id, t) || !id.is_empty()) && usable(home, id));' \
+   the_relay_says_the_account_really_used

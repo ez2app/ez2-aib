@@ -10046,4 +10046,42 @@ mod tests {
         assert_eq!(given.len(), 10, "reason: one_account_not_taken_by_all");
         assert!(given.values().all(|v| v == "claude:a"));
     }
+
+    /// 9ad07 (after 2d52bc2a): the account a seat was given goes while it is still free; when it
+    /// filled meanwhile, the next free one is taken, and what relay_pick says (the relay event's
+    /// to_label) is the account really used.
+    #[test]
+    fn the_relay_says_the_account_really_used() {
+        let t = tempfile::tempdir().unwrap();
+        with_book(t.path(), |b| {
+            b.accounts = vec![acct("codex:a", "第二組"), acct("codex:b", "第三組")];
+            b.limits.insert("codex:first".into(), Limit { until: 9000 });
+        })
+        .unwrap();
+        targets()
+            .lock()
+            .unwrap()
+            .insert("s_given".into(), "codex:b".into());
+        let got = relay_pick(t.path(), "s_given", "codex", RelayHow::Rejoined, 5000);
+        assert_eq!(
+            got.map(|(_, to, _)| to),
+            Some("第三組".to_owned()),
+            "reason: given_account_not_taken"
+        );
+        // given b, but b filled meanwhile: the next free one, and that is what is said
+        with_book(t.path(), |b| {
+            b.limits.insert("codex:b".into(), Limit { until: 9000 });
+        })
+        .unwrap();
+        targets()
+            .lock()
+            .unwrap()
+            .insert("s_full".into(), "codex:b".into());
+        let got = relay_pick(t.path(), "s_full", "codex", RelayHow::Rejoined, 5000);
+        assert_eq!(
+            got.map(|(_, to, _)| to),
+            Some("第二組".to_owned()),
+            "reason: full_given_account_said"
+        );
+    }
 }
