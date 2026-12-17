@@ -288,6 +288,10 @@
     '已再送一次;這一輪還沒結束的話,會排在它後面': ['Sent again; if this round hasn\'t finished, it waits behind it', 'もう一度送りました。この回がまだ終わっていなければ、その後ろに並びます', '다시 보냈습니다. 이번 차례가 아직 안 끝났으면 그 뒤에 줄을 섭니다'],
     '這一回合在跑 ·': ['This round is running ·', 'この回は実行中 ·', '이번 차례 실행 중 ·'],
     '從這一回合第一筆輸出算起': ['Counted from this round\'s first output', 'この回の最初の出力から数えています', '이번 차례 첫 출력부터 계산'],
+    // 事件列的時間是另一個 <span class="tf">,文字節點只到「 · 」為止(12-17 andymini 實走看到的形狀)
+    '✓ 這一回合做完 ·': ['✓ Round done ·', '✓ この回は完了 ·', '✓ 이번 차례 완료 ·'],
+    '✗ 這一回合出錯 ·': ['✗ This round hit an error ·', '✗ この回でエラー ·', '✗ 이번 차례 오류 ·'],
+    '▶ 開始 ·': ['▶ Started ·', '▶ 開始 ·', '▶ 시작 ·'],
     // 主機面板與主機小窗(b58db 12-17,Andy r41 截圖 en / ja 還是中文):r40-host.js 有登記主機時的列、收回網站鑰匙;widgets/aib-host 滑過的卡與點開的面板。登記表單在 #over .sys,照規矩不換
     '連得上': ['Reachable', '接続できます', '연결됨'],
     '● 連得上': ['● Reachable', '● 接続できます', '● 연결됨'],
@@ -463,6 +467,9 @@
     ['✗ {x} 帳號額度用完了(供應商回報);等重算或到官方頁處理 · {y}', ['✗ {x}: the account quota is used up (reported by the provider); wait for the reset or handle it on the official page · {y}', '✗ {x} アカウントの枠を使い切りました(提供元の報告)。リセットを待つか公式ページで対応してください · {y}', '✗ {x} 계정 한도를 다 썼습니다(제공사 보고). 초기화를 기다리거나 공식 페이지에서 처리하세요 · {y}']],
     ['✗ {x} 用了這一席不給用的工具,AIB 已停掉這一回合;換個說法再送一次 · {y}', ['✗ {x} used a tool this seat may not use, so AIB stopped this round; rephrase and send again · {y}', '✗ {x} がこの席で使えないツールを使ったため、AIB がこの回を止めました。言い方を変えてもう一度送ってください · {y}', '✗ {x}이(가) 이 자리에서 쓸 수 없는 도구를 써서 AIB가 이번 차례를 멈췄습니다. 다르게 말해 다시 보내세요 · {y}']],
     ['✗ {x} 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次 · {y}', ['✗ {x}: this round went past the 10-minute limit, so AIB stopped it; split the work smaller and send again · {y}', '✗ {x} この回が 10 分の上限を超えたため、AIB が止めました。小さく分けてもう一度送ってください · {y}', '✗ {x} 이번 차례가 10분 제한을 넘어 AIB가 멈췄습니다. 일을 잘게 나눠 다시 보내세요 · {y}']],
+    ['✗ {x} 帳號額度用完了(供應商回報);等重算或到官方頁處理 ·', ['✗ {x}: the account quota is used up (reported by the provider); wait for the reset or handle it on the official page ·', '✗ {x} アカウントの枠を使い切りました(提供元の報告)。リセットを待つか公式ページで対応してください ·', '✗ {x} 계정 한도를 다 썼습니다(제공사 보고). 초기화를 기다리거나 공식 페이지에서 처리하세요 ·']],
+    ['✗ {x} 用了這一席不給用的工具,AIB 已停掉這一回合;換個說法再送一次 ·', ['✗ {x} used a tool this seat may not use, so AIB stopped this round; rephrase and send again ·', '✗ {x} がこの席で使えないツールを使ったため、AIB がこの回を止めました。言い方を変えてもう一度送ってください ·', '✗ {x}이(가) 이 자리에서 쓸 수 없는 도구를 써서 AIB가 이번 차례를 멈췄습니다. 다르게 말해 다시 보내세요 ·']],
+    ['✗ {x} 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次 ·', ['✗ {x}: this round went past the 10-minute limit, so AIB stopped it; split the work smaller and send again ·', '✗ {x} この回が 10 分の上限を超えたため、AIB が止めました。小さく分けてもう一度送ってください ·', '✗ {x} 이번 차례가 10분 제한을 넘어 AIB가 멈췄습니다. 일을 잘게 나눠 다시 보내세요 ·']],
     ['上一回合 {x} · {n} 步', ['Last round {x} · {n} steps', '前回 {x} · {n} ステップ', '지난 차례 {x} · {n}단계']],
     ['上一回合 {x}', ['Last round {x}', '前回 {x}', '지난 차례 {x}']],
     ['{n} 小時 {m} 分', ['{n} h {m} min', '{n} 時間 {m} 分', '{n}시간 {m}분']],

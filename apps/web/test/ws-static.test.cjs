@@ -15468,11 +15468,12 @@ lateChecks.push((async () => {
   ok(['r40-data.js', 'r40-chat-data.js', 'r40-flow-data.js'].every((f) => rf(f).includes("try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); }"))
     && !['shell.js', 'shell.html', 'chat.html', 'flow.js', 'flow.html'].some((f) => rf(f).includes('r40-i18n')), 'reason: r41_i18n_loaded_by_data_files');
   // r42 單席對話四語(b58db 12-17,Andy「這個翻譯再看一下那些要修」:5f2ea2701e 實走 en / ja,席窗頂牌、事件列、分頁、輸入框提示還是中文)
+  //   事件列的時間是另一個 <span class="tf">(tfs),文字節點只到「 · 」為止:照這個形狀比(andymini 實走才看出來)
   {
     const J = mk('ja').X.t, wsj = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cf = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-frame40.js'), 'utf8');
     const ph = '只對 AIB2整合統籌 說…(⌘+Enter 送出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)';
-    const got = [t('數據與設定'), t('訊息'), t('✓ 這一回合做完 · 13:43'), t('▶ 開始 · claude-fake · 13:43'), t('✗ 這一回合出錯 · 13:43'), t('上一回合 3 分 12 秒 · 4 步'), t(ph), J(ph), J('✓ 這一回合做完 · 13:43'), t('5 分'), t('在想…')];
-    ok(got.join('|') === 'Stats & settings|Messages|✓ Round done · 13:43|▶ Started · claude-fake · 13:43|✗ This round hit an error · 13:43|Last round 3 min 12 s · 4 steps|Only to AIB2整合統籌… (⌘+Enter to send · ↑ recalls sent · paste / drop images too)|AIB2整合統籌 だけに…(⌘+Enter で送信 · ↑ で送信履歴 · 画像の貼り付け / ドロップも可)|✓ この回は完了 · 13:43|5 min|Thinking…'
+    const got = [t('數據與設定'), t('訊息'), t('✓ 這一回合做完 · 13:43'), t('▶ 開始 · claude-fake · 13:43'), t('✗ 這一回合出錯 · 13:43'), t('上一回合 3 分 12 秒 · 4 步'), t(ph), J(ph), J('✓ 這一回合做完 · 13:43'), t('5 分'), t('在想…'), t('✓ 這一回合做完 · '), J(' ✗ 這一回合出錯 ·'), t('▶ 開始 · claude-fake · '), t('✗ 甲 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次 · ')];
+    ok(got.join('|') === 'Stats & settings|Messages|✓ Round done · 13:43|▶ Started · claude-fake · 13:43|✗ This round hit an error · 13:43|Last round 3 min 12 s · 4 steps|Only to AIB2整合統籌… (⌘+Enter to send · ↑ recalls sent · paste / drop images too)|AIB2整合統籌 だけに…(⌘+Enter で送信 · ↑ で送信履歴 · 画像の貼り付け / ドロップも可)|✓ この回は完了 · 13:43|5 min|Thinking…|✓ Round done · | ✗ この回でエラー ·|▶ Started · claude-fake · |✗ 甲: this round went past the 10-minute limit, so AIB stopped it; split the work smaller and send again · '
       && wsj.includes("'✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}") && wsj.includes('<div class="ev gn">▶ 開始${j.model ? \' · \' + esc(j.model) : \'\'} · ${tfs(it.occurred_at)}</div>') && wsj.includes("tabBtn('inb', '訊息', n)")
       && wsj.includes('placeholder="只對 ${esc(phWho(s))} 說…${sendHint(\'送出\')}"') && wsj.includes("sendKey(w).replace(/\\)$/, ' · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)')") && cf.includes('title="這一位的數據與設定">數據與設定</button>'), 'reason: r42_i18n_seat_view ' + JSON.stringify(got));
   }

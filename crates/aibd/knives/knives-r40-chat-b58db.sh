@@ -919,8 +919,8 @@ k r40/r40-acct.js 'esc(SAID[c.said] ? w(SAID[c.said]) : c.said)' 'esc(c.said)'
 k r40/r40-acct.js 'w(SAID[c.said]) : c.said)' "w(SAID[c.said]) : '')"
 # CK490 席窗頂牌「數據與設定」表裡沒有,en / ja 照中文(Andy 12-17「這個翻譯再看一下那些要修」;r42_i18n_seat_view)。CK482–489 留給同一天別的分支
 k r40/r40-i18n.js "    '數據與設定': ['Stats & settings'," "    '數據與設定 ': ['Stats & settings',"
-# CK491 席窗事件列「✓ 這一回合做完 · 時間」不換(r42_i18n_seat_view)
-k r40/r40-i18n.js "    ['✓ 這一回合做完 · {x}', [" "    ['✓ 這一回合做完 ·· {x}', ["
+# CK491 席窗事件列「✓ 這一回合做完 · 」不換(時間在另一個 span,文字節點只到「 · 」;r42_i18n_seat_view)
+k r40/r40-i18n.js "    '✓ 這一回合做完 ·': ['✓ Round done ·'," "    '✓ 這一回合做完 ··': ['✓ Round done ·',"
 # CK492 主機面板「還沒檢查」表裡沒有,en / ja 照中文(Andy 12-17 r41 截圖;r42_i18n_hosts)
 k r40/r40-i18n.js "    '還沒檢查': ['Not checked yet'," "    '還沒檢查 ': ['Not checked yet',"
 # CK493 主機小窗「測試機 · 連不上」第一段照留,種類不換(r42_i18n_hosts)
