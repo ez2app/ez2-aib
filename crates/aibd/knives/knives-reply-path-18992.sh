@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# NR1–NR3, NR7, NR8, NR10 (seat_send.rs; 18992 12-18; DESIGN-r46-msg-need-wake r2 §1 A3 / §3; 9ad07
+# NR1–NR3, NR7, NR8, NR10, HH1, HH2 (seat_send.rs; 18992 12-18; DESIGN-r46-msg-need-wake r2 §1 A3 / §3; 9ad07
 # q_56fa06f3 2): a seat's letter to a seat that cannot write back says so in the answer; a letter
 # names its kind from a fixed list, kept on the letter. (Thread words: knives-thread-words-18992.sh;
 # closing with evidence: knives-letter-kind-done-18992.sh; the tool: knives-seat-send-tool-18992.sh.)
@@ -24,3 +24,9 @@ lk '    row.item.insert("kind".into(), json!(kind));' '    row.item.insert("kind
 lk 'pub const CLOSE_NEEDS_EVIDENCE: [&str; 2] = ["order", "pipeline"];' \
    'pub const CLOSE_NEEDS_EVIDENCE: [&str; 2] = ["order", "other"];' \
    a_work_order_is_closed_with_evidence_and_a_plain_letter_with_a_reason
+# HH1 a letter that could not be given is not held for the person
+ss '            if HOLD_CODES.contains(code) {' '            if HOLD_CODES.contains(code) && code.is_empty() {' \
+   a_letter_that_could_not_be_given_waits_for_the_person
+# HH2 a letter the seat never takes is held too
+ss '    "seat_input_closed",' '    "seat_takes_no_input", "seat_input_closed",' \
+   a_letter_that_could_not_be_given_waits_for_the_person

@@ -1427,10 +1427,28 @@ pub fn settled_item(
             item.insert("failed".into(), json!(true));
             item.insert("delivery".into(), json!("refused"));
             item.insert("failed_code".into(), json!(code));
+            // r46 A1: a letter the seat could not be given waits for the person (等你看), who
+            // sends it again or to another seat; one the seat never takes stays failed
+            if HOLD_CODES.contains(code) {
+                item.insert("status".into(), json!("hold_human"));
+                item.insert("hold_why".into(), json!(code));
+            }
         }
     }
     Some(item)
 }
+
+/// r46 DESIGN-msg-need-wake §1 A1: the failures that put a letter on hold for the person
+/// (queued → hold_human, the system's move in aib-dmq): the receiver was gone, swapping, out of
+/// the thread, or aibd could not write it. `seat_takes_no_input` and `text_refused` are not: that
+/// seat never takes it, or its text was refused, so sending it again changes nothing.
+pub const HOLD_CODES: [&str; 5] = [
+    "seat_input_closed",
+    "seat_swapping",
+    "not_a_member",
+    "text_expired",
+    "internal",
+];
 
 /// How many times [`settle_row`] writes before it gives up on a row other writers keep moving.
 const SETTLE_TRIES: usize = 3;
@@ -2056,6 +2074,28 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
 
 #[cfg(test)]
 mod tests {
+
+    /// HH1–HH2 (r46 A1): a letter the seat could not be given is held for the person, with
+    /// why; one the seat never takes stays failed and queued as before
+    #[test]
+    fn a_letter_that_could_not_be_given_waits_for_the_person() {
+        let row = super::queued_row("seat_a", "seat_b", Some("safe"), "請看", "ab").unwrap();
+        let held = super::settled_item(
+            row.item.clone(),
+            &super::Settled::Failed("seat_input_closed"),
+            9,
+        )
+        .unwrap();
+        assert_eq!(held["status"], "hold_human");
+        assert_eq!(held["hold_why"], "seat_input_closed");
+        assert_eq!(held["failed"], true);
+        let never =
+            super::settled_item(row.item, &super::Settled::Failed("seat_takes_no_input"), 9)
+                .unwrap();
+        assert_eq!(never["status"], "queued");
+        assert!(never.get("hold_why").is_none());
+        assert_eq!(never["failed"], true);
+    }
 
     /// NR1: the receiver cannot write back ⇒ reply_path none; it can ⇒ nothing added
     #[test]
