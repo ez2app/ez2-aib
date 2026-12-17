@@ -5810,7 +5810,11 @@ mod tests {
             "reason: safe_seat_gets_verify_tool"
         );
         assert!(
-            w[3].contains(",mcp__aibd__dm_done,mcp__aibd__seat_verify,mcp__aibd__seat_receipt,"),
+            // artifact_post rides with the check tool since 22fd0af07a (DESIGN-artifact-post-aibd)
+            w[3].contains(concat!(
+                ",mcp__aibd__dm_done,mcp__aibd__seat_verify,",
+                "mcp__aibd__artifact_post,mcp__aibd__seat_receipt,"
+            )),
             "reason: work_seat_lacks_verify_tool {}",
             w[3]
         );
