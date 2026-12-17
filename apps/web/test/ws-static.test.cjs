@@ -15080,13 +15080,17 @@ lateChecks.push((async () => {
   { const a = mk('work', null); a.P.open(); await tick(); const h = a.P._html(a.o);
     ok(!/data-r40pturn/.test(h) && !/data-r40pk="code" disabled/.test(h), 'reason: r42_perm_busy_unknown_stays_usable ' + h); }
   { const a = mk('work', null); a.P.open(); await tick(); const h = a.P._html(a.o);
-    ok(/data-r40psafe>關掉「寫程式、讀寫自己的資料夾、跑常用指令」會降到討論研究:它只能讀和討論,不能改檔或跑指令;手上要寫程式的事會做不了。<\/p>/.test(h), 'reason: r42_perm_safe_said_work ' + h); }
+    ok(/data-r40psafe>關掉「寫程式、讀寫自己的資料夾、跑常用指令」其中任何一項,就會降到討論研究:它只能讀和討論,不能改檔或跑指令;手上要寫程式的事會做不了。<\/p>/.test(h), 'reason: r42_perm_safe_said_work ' + h); }
   { const a = mk('dgrs', null); a.P.open(); await tick(); const h = a.P._html(a.o);
-    ok(/data-r40psafe>關掉「寫程式、讀寫自己的資料夾、跑常用指令」會降到/.test(h) && !/data-r40psafe>[^<]*自己上網/.test(h), 'reason: r42_perm_safe_said_dgrs ' + h); }
+    ok(/data-r40psafe>關掉「寫程式、讀寫自己的資料夾、跑常用指令」其中任何一項,就會降到/.test(h) && !/data-r40psafe>[^<]*自己上網/.test(h), 'reason: r42_perm_safe_said_dgrs ' + h); }
   { const a = mk('safe', null); a.P.open(); await tick(); const h = a.P._html(a.o);
     ok(!/data-r40psafe/.test(h), 'reason: r42_perm_safe_not_said_on_safe ' + h); }
+  { const a = mk('work', null, null, 'ja'); a.P.open(); await tick(); const h = a.P._html(a.o);
+    ok(/data-r40psafe>「コードを書く、[^<]*」のどれか一つでもオフにすると議論・調査に下がります/.test(h), 'reason: r42_perm_safe_any_one_ja ' + h); }
+  { const a = mk('work', null, null, 'ko'); a.P.open(); await tick(); const h = a.P._html(a.o);
+    ok(/data-r40psafe>&quot;코드 작성, [^<]*&quot; 중 하나라도 끄면 토론·조사로 내려갑니다/.test(h), 'reason: r42_perm_safe_any_one_ko ' + h); }
   { const a = mk('work', null, null, 'en'); a.P.open(); await tick(); const h = a.P._html(a.o);
-    ok(/data-r40psafe>Turning off &quot;Write code, Read and write its own folder, Run common commands&quot; moves it down to Discuss &amp; research: it can only read and discuss/.test(h), 'reason: r42_perm_safe_said_en ' + h); }
+    ok(/data-r40psafe>Turning off any one of &quot;Write code, Read and write its own folder, Run common commands&quot; moves it down to Discuss &amp; research: it can only read and discuss/.test(h), 'reason: r42_perm_safe_said_en ' + h); }
   { const a = mk('work', null, 'seat_restarting'); a.P.open(); await tick(); await a.P._toggle('code');
     ok(a.P._st.msg === '沒有關掉「寫程式」:AIB 正在重新啟動這一位,等它回來再改(沒有改)', 'reason: r42_perm_restarting_said ' + a.P._st.msg); }
 })());

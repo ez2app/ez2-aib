@@ -801,6 +801,8 @@ w "if (r === 'pair_touch_busy') return ezW('forbidBusy');" "if (r === 'pair_touc
 w "if (a === 'owner_check_unavailable') return ezW('forbidOwnerOff');" "if (r === 'owner_check_unavailable') return ezW('forbidOwnerOff');"
 # RS400 另一個方向:沒 reason 的 forbidden 也改寫(應照舊「這張卡片沒有權限」;ez_add_forbidden_no_reason_unchanged)
 w "return c === 'forbidden' && typeof r === 'string' && r ? r : ''; };" "return c === 'forbidden' ? String(r || 'x') : ''; };"
+# RS401 不止一項會降時還寫成「關掉 A、B、C 會降」(讀成三項都要關;afb95 附錄 5 N1;r42_perm_safe_said_work)
+k r40-perm.js "toSafe.length > 1 ? tr('關掉「{x}」其中任何一項" "toSafe.length > 99 ? tr('關掉「{x}」其中任何一項"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
