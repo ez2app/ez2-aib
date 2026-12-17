@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# r44 左欄收合 / 先不提醒 / 封存停著的席(b58db 12-17,Andy 18:1x;9ad07 派):刀照目標檔分，錨 r40-stop.js、shell.js 的 S36b、r40-i18n 那幾句
+# 每一把改壞一處，要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;後面寫守這一處的那一條
+# 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼
+set -u
+umask 022
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# LC1 有新的一席停下來也不再展開(r44_leftcol_rules)
+k r40/r40-stop.js "c.every((x) => F.quiet.includes(x)) ? 'slim' : 'full'" "F.quiet.length ? 'slim' : 'full'"
+# LC2 收合了還整張畫(反方向;r44_leftcol_rules)
+k r40/r40-stop.js "if (F.stopped === 'fold') return 'slim';" ""
+# LC3 ✕ 沒記下那時停著的五碼(r44_leftcol_page)
+k r40/r40-stop.js "fSave({ ...F, quiet: L.map((x) => x.code) });" "fSave({ ...F, quiet: [] });"
+# LC4 收合存到瀏覽器 / 沒存 aibd(r44_leftcol_page)
+k r40/r40-stop.js "name: 'leftcol', expected_revision: rev," "name: 'chatbar', expected_revision: rev,"
+# LC5 舊 aibd(leftcol 404)沒說還不能記住(r44_leftcol_old_aibd)
+k r40/r40-stop.js "if (e && (e.status === 404 || e.status === 400)) FOLD_OLD = true;" ""
+# LC6 封存按一下就送(r44_stopped_archive_two_clicks)
+k r40/r40-stop.js "if (ask !== id) { ask = id; paint(); return; }" ""
+# LC7 封存不走 r40owner(本人驗證;r44_stopped_archive_two_clicks)
+k r40/r40-stop.js "try { await window.r40owner.act('seat_archive'," "try { await Promise.resolve('seat_archive',"
+# LC8 共同對話那列沒有收合(shell.js 產生檔，先紅在 r40_regen_equals_dist;r44_leftcol_shared_hooked)
+k r40/shell.js "window.r40stop&&window.r40stop.shFold&&window.r40stop.shFold()?" "false?"
+# LC9 封存幾句不在翻譯表(r44_leftcol_lang)
+k r40/r40-i18n.js "    '確定封存?': [" "    '確定封存？': ["
+# LC10 quiet 有重複照送(aibd 會 400;r44_leftcol_rules)
+k r40/r40-stop.js "[...new Set(o.quiet.filter(" "[...(o.quiet.filter("
+# 彙總:不咬的把數
+if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-leftcol-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-r40-leftcol-b58db: 全咬"

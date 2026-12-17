@@ -491,6 +491,20 @@
     '這個檔看起來含密碼或權杖，沒有顯示': ['This file looked like it held a password or token, so it is not shown', 'このファイルはパスワードやトークンを含むように見えたため、表示しません', '이 파일은 비밀번호나 토큰을 포함한 것 같아 표시하지 않습니다'],
     '只顯示前 256 KB': ['Showing the first 256 KB only', '最初の 256 KB だけ表示しています', '처음 256 KB만 표시합니다'],
     '網頁還不能在這裡預覽': ['Web pages cannot be previewed here yet', 'ウェブページはまだここでプレビューできません', '웹 페이지는 아직 여기서 미리 볼 수 없습니다'],
+    // r44 左欄收合、先不提醒、封存停著的席(b58db 12-17,Andy 18:1x;r40-stop.js、r40-split S36b)
+    '停著': ['Stopped', '停止中', '멈춤'],
+    '停著的 AI': ['Stopped AIs', '停止中の AI', '멈춘 AI'],
+    '收合共同對話': ['Collapse group chat', 'グループ会話をたたむ', '그룹 대화 접기'],
+    '展開共同對話': ['Expand group chat', 'グループ会話を開く', '그룹 대화 펼치기'],
+    '收合停著的 AI': ['Collapse stopped AIs', '停止中の AI をたたむ', '멈춘 AI 접기'],
+    '展開停著的 AI': ['Expand stopped AIs', '停止中の AI を開く', '멈춘 AI 펼치기'],
+    '先不提醒:有新的一席停下來才再展開': ['Not now: opens again only when another seat stops', '今は通知しない:別の席が止まったときだけ再び開きます', '지금은 알리지 않음: 다른 자리가 멈출 때만 다시 펼칩니다'],
+    '這版 AIB 還不能記住收合，重整後會展開': ['This AIB version cannot remember this; it opens again after a reload', 'この AIB ではまだ覚えられません。再読み込みすると開きます', '이 AIB 버전은 아직 기억하지 못합니다. 새로고침하면 다시 펼쳐집니다'],
+    '封存': ['Archive', 'アーカイブ', '보관'],
+    '確定封存?': ['Archive it?', 'アーカイブしますか?', '보관할까요?'],
+    '封存中…': ['Archiving…', 'アーカイブ中…', '보관 중…'],
+    '已封存': ['Archived', 'アーカイブ済み', '보관됨'],
+    '收進封存:不刪資料，在 AI 頁找得回來;刪除只能在封存之後': ['Archive: nothing is deleted and it can be found on the AI page; deleting is only possible after archiving', 'アーカイブ:データは消さず、AI ページで戻せます。削除はアーカイブの後だけです', '보관: 데이터는 지우지 않고 AI 페이지에서 되찾을 수 있습니다. 삭제는 보관한 뒤에만 가능합니다'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -681,6 +695,8 @@
     ['找不到這個檔:{x}', ['File not found: {x}', 'ファイルが見つかりません:{x}', '파일을 찾을 수 없음: {x}']],
     ['讀不到成品:{x}', ['Could not read the results: {x}', '成果物を読み取れません:{x}', '결과물을 읽을 수 없음: {x}']],
     ['讀不到:{x}', ['Could not read: {x}', '読み取れません:{x}', '읽을 수 없음: {x}']],
+    // r44 左欄收合、先不提醒、封存停著的席(b58db 12-17,Andy 18:1x;r40-stop.js、r40-split S36b)
+    ['沒有封存:{x}', ['Not archived: {x}', 'アーカイブしていません:{x}', '보관하지 않음: {x}']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [

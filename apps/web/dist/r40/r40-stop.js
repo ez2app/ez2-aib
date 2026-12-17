@@ -57,7 +57,13 @@
   function refusedWhy(m) { const r = String(m || '').trim(); return Object.prototype.hasOwnProperty.call(REFUSED, r) ? REFUSED[r] : r ? 'AIB 擋下了(' + r + ')' : 'AIB 擋下了,沒說原因'; }
   // 那一段自己寫的第一行錯誤(stderr;例「Session ID … is already in use」):照原文、一行、最多 200 字
   const errLine = (out) => { const L0 = (out && Array.isArray(out.output) ? out.output : []).map((o) => o && o.payload).find((p) => p && p.stream === 'stderr' && String(p.line || '').trim()); return L0 ? String(L0.line).trim().slice(0, 200) : ''; };
-  const api = { stoppedOf, verdict, failWhy, refusedWhy, alive, errLine };
+  // 左欄收合(b58db 12-17 r44,Andy 18:1x「左上的停著的 AI 與共同對話要能收合、或不顯示…或者能對停著的 AI 關閉」;9ad07 派):
+  //   F = aibd page_prefs leftcol {shared, stopped: 'open'|'fold', quiet: [按 ✕ 那時停著的五碼]}
+  //   停著那張卡怎麼畫:沒有停著 ⇒ 不畫;收合 ⇒ 一行;按過 ✕ 而且現在停著的都在那時的名單裡 ⇒ 一行;有新的一席停下來 ⇒ 整張展開
+  const EMPTY = { shared: 'open', stopped: 'open', quiet: [] };
+  function leftNorm(v) { const o = v && typeof v === 'object' ? v : {}; return { shared: o.shared === 'fold' ? 'fold' : 'open', stopped: o.stopped === 'fold' ? 'fold' : 'open', quiet: Array.isArray(o.quiet) ? [...new Set(o.quiet.filter((x) => typeof x === 'string' && /^[0-9a-z]{5}$/.test(x)))].slice(0, 200) : [] }; } // aibd 18992 d91107c16:重複或多的會 400
+  function stopLook(list, F) { const c = (Array.isArray(list) ? list : []).map((x) => x.code); if (!c.length) return 'none'; if (F.stopped === 'fold') return 'slim'; return F.quiet.length && c.every((x) => F.quiet.includes(x)) ? 'slim' : 'full'; }
+  const api = { stoppedOf, verdict, failWhy, refusedWhy, alive, errLine, leftNorm, stopLook };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   const tok = () => { try { return sessionStorage.getItem('aib.page_credential') || ''; } catch (e) { return ''; } };
@@ -70,9 +76,9 @@
   let L = [], open = false, busy = '';
   const note = {}; // 席 → {kind, say}
   let drawn = null; // 上次畫在畫面上的停著名單:一樣就不重畫(R15)
-  const redraw = () => {
+  const redraw = (force) => {
     const k = L.map((s) => s.id).join(',');
-    if (k !== drawn) {
+    if (k !== drawn || force === true) {
       drawn = k;
       try {
         if (document.querySelector('#app .who')) { if (typeof sdDraw === 'function') sdDraw(); } // eslint-disable-line no-undef
@@ -87,9 +93,25 @@
     try { if (typeof window.R40_SESS === 'function') window.R40_SESS(ss && ss.sessions); } catch (e) { /* 卡片下次讀到 */ }
     return ss && ss.sessions;
   }
+  // 左欄收合的設定:讀 / 存 aibd page_prefs leftcol(不寫瀏覽器);舊 aibd 沒有這個名字(404)⇒ 這一頁照樣收得起來，重整就忘了，旁邊寫一句
+  let F = { ...EMPTY }, FREV = null, FOLD_OLD = false;
+  async function fLoad() { try { const j = await get('/api/v1/prefs/leftcol'); FREV = Number(j.revision) || 0; F = leftNorm(j.value); FOLD_OLD = false; } catch (e) { if (e && (e.status === 404 || e.status === 400)) FOLD_OLD = true; } }
+  async function fSave(next) {
+    F = leftNorm(next); redraw(true);
+    if (FOLD_OLD || FREV == null) return;
+    const put = (rev) => fetch('/api/v1/act', { method: 'POST', headers: tabH({ Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }), body: JSON.stringify({ type: 'prefs_set', name: 'leftcol', expected_revision: rev, value: F }), cache: 'no-store', credentials: 'omit' });
+    try { let r = await put(FREV); if (r.status === 409) { await fLoad(); F = leftNorm(next); r = await put(FREV); } const j = await r.json().catch(() => ({})); if (r.ok) FREV = Number(j.revision) || FREV + 1; else if (r.status === 404) FOLD_OLD = true; }
+    catch (e) { /* 存不進去:這一頁照樣收著 */ }
+    redraw(true);
+  }
+  const shFold = () => F.shared === 'fold';
+  const oldNote = () => (FOLD_OLD ? '<small class="dim r40foldold">這版 AIB 還不能記住收合，重整後會展開</small>' : '');
   function row() {
-    if (!L.length) return '';
-    return `<button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="停著的 AI:按這裡看全部、一位一位再啟動"><span class="r40stop-n" aria-hidden="true">${L.length}</span><span class="an"><b>停著的 AI</b><small>${L.length} 位 · 按這裡再啟動</small></span></button>`;
+    const look = stopLook(L, F);
+    if (look === 'none') return oldNote();
+    if (look === 'slim') return `<div class="r40slim r40stops"><button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="停著的 AI:按這裡看全部、一位一位再啟動"><b>停著</b><small>${L.length}</small></button><button type="button" class="r40fold" data-r40stopfold aria-expanded="false" title="展開停著的 AI">▸</button></div>${oldNote()}`;
+    return `<div class="r40stopw2"><button type="button" class="wr r40stop" data-r40stop aria-haspopup="dialog" title="停著的 AI:按這裡看全部、一位一位再啟動"><span class="r40stop-n" aria-hidden="true">${L.length}</span><span class="an"><b>停著的 AI</b><small>${L.length} 位 · 按這裡再啟動</small></span></button>`
+      + '<button type="button" class="r40fold" data-r40stopfold aria-expanded="true" title="收合停著的 AI">▾</button><button type="button" class="r40quiet" data-r40stopquiet title="先不提醒:有新的一席停下來才再展開">✕</button></div>' + oldNote();
   }
   // S37:一位 AI 都沒開時(換版後就是這樣),「還沒有開 AI」那頁直接放這張卡
   function big() {
@@ -115,7 +137,8 @@
     const n = note[s.id], m = MODE[s.mode] || '';
     return `<li><div><b>${esc(s.name)}</b> <span class="dim num">${esc(s.code)}</span><br><small class="dim">${esc([s.brand, s.model, m].filter(Boolean).join(' · '))}</small>`
       + say(n) + '</div>'
-      + `<button class="s g" type="button" data-r40go="${esc(s.id)}" ${busy ? 'disabled' : ''}>${busy === s.id ? '再啟動中…' : '再啟動'}</button></li>`;
+      + `<span class="r40stopb"><button class="s g" type="button" data-r40go="${esc(s.id)}" ${busy ? 'disabled' : ''}>${busy === s.id ? '再啟動中…' : '再啟動'}</button>`
+      + `<button class="s" type="button" data-r40arch="${esc(s.id)}" ${busy ? 'disabled' : ''} title="收進封存:不刪資料，在 AI 頁找得回來;刪除只能在封存之後">${ask === s.id ? '確定封存?' : busy === 'arch:' + s.id ? '封存中…' : '封存'}</button></span></li>`;
   }
   function paint() {
     const box = document.getElementById('over'); if (!box) return;
@@ -164,13 +187,29 @@
     }
     return note[id] || { kind: 'wait', say: '還沒看到它開起來' };
   }
+  // 封存(Andy「能對停著的 AI 關閉」;9ad07:走現有封存，在 AI 頁找得回來、不刪資料):按一次變「確定封存?」,再按才送
+  let ask = '';
+  async function arch(id) {
+    if (busy) return;
+    if (ask !== id) { ask = id; paint(); return; }
+    const s = L.find((x) => x.id === id); ask = ''; if (!s || !window.r40owner) return;
+    busy = 'arch:' + id; paint();
+    try { await window.r40owner.act('seat_archive', { seat_id: id, idem_key: 'r40arch-' + five(id) + '-' + Date.now().toString(36) }, '封存 ' + s.name + '(' + s.code + ')', [['之後', '不再算進停著;在 AI 頁找得回來，資料不刪']]);
+      note[id] = { kind: 'up', say: '已封存' }; }
+    catch (e) { const said = window.r40owner.said && window.r40owner.said(e); note[id] = { kind: 'fail', say: '沒有封存:' + (said || (e && e.code) || '讀不到原因') }; }
+    busy = ''; try { await load(); } catch (e) { /* 用上次的 */ } redraw(true);
+  }
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;
+    if (t.closest('[data-r40stopfold]')) { e.preventDefault(); e.stopImmediatePropagation(); { const op = F.stopped === 'fold' || stopLook(L, F) === 'slim'; fSave({ ...F, stopped: op ? 'open' : 'fold', quiet: op ? [] : F.quiet }); } return; }
+    if (t.closest('[data-r40stopquiet]')) { e.preventDefault(); e.stopImmediatePropagation(); fSave({ ...F, quiet: L.map((x) => x.code) }); return; }
+    if (t.closest('[data-r40shfold]')) { e.preventDefault(); e.stopImmediatePropagation(); fSave({ ...F, shared: F.shared === 'fold' ? 'open' : 'fold' }); return; }
+    { const a = t.closest('[data-r40arch]'); if (a) { e.preventDefault(); e.stopImmediatePropagation(); arch(a.dataset.r40arch); return; } }
     if (t.closest('[data-r40stop]')) { e.preventDefault(); e.stopImmediatePropagation(); show(); return; }
     const g = t.closest('[data-r40go]'); if (g) { e.preventDefault(); e.stopImmediatePropagation(); go(g.dataset.r40go); return; }
     if (t.closest('[data-r40stopx]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); }
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('#over [data-r40v]')) { e.preventDefault(); e.stopImmediatePropagation(); shut(); } }, true);
-  window.r40stop = { row, big, seats, go, show, load: () => load().then(redraw, () => {}), _t: api };
-  load().then(redraw, () => {});
+  window.r40stop = { row, big, seats, go, show, shFold, load: () => load().then(redraw, () => {}), _t: api, _f: () => ({ F, FOLD_OLD }) };
+  Promise.all([load(), fLoad()]).then(() => redraw(true), () => {});
 })();
