@@ -749,6 +749,15 @@ fn knife_env(
         env.push((OsString::from("USERPROFILE"), h.as_os_str().to_owned()));
     }
     if let Some(t) = worker_tmp {
+        // the root has a .git now (#24, index_root): a test's temp folder sits below it, and a
+        // test that runs git there must not find the root's repository (it never did before);
+        // git run in the root itself still finds it
+        if let Some(root) = t.parent() {
+            env.push((
+                OsString::from("GIT_CEILING_DIRECTORIES"),
+                root.as_os_str().to_owned(),
+            ));
+        }
         env.push((OsString::from("TMPDIR"), t.as_os_str().to_owned()));
         env.push((OsString::from("TEMP"), t.as_os_str().to_owned()));
         env.push((OsString::from("TMP"), t.as_os_str().to_owned()));

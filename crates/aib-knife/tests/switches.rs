@@ -1,7 +1,8 @@
 //! #31 (12-17): the run's own `AIB_KNIFE_*` switches never reach a knife's command. The real
 //! `aib-knife run`, once with the switches on (a ledger, the tree cache, a run id, a switch no one
 //! reads yet) and once with none: the knife's test goes red the moment it sees any `AIB_KNIFE_*`
-//! name, so the script is ALL-BIT both times, and the two verdicts are the same.
+//! name (or when git finds the root's repository from its temp folder, #24), so the script is
+//! ALL-BIT both times, and the two verdicts are the same.
 
 #[cfg(unix)]
 mod unix {
@@ -9,11 +10,14 @@ mod unix {
     use std::process::Command;
 
     /// Red when any AIB_KNIFE_* reaches it; else the plain test on a.txt.
-    const TEST: &str = r#"sh -c 'if env | grep -q "^AIB_KNIFE_"; then echo "test t::a ... FAILED"; exit 1; fi; grep -q ok a.txt && echo "test t::a ... ok" || { echo "test t::a ... FAILED"; exit 1; }'"#;
+    /// Also red when git, from the knife's temp folder, finds the root's own repository (#24:
+    /// the root has a .git; GIT_CEILING_DIRECTORIES keeps it to the root itself).
+    const TEST: &str = r#"sh -c 'if env | grep -q "^AIB_KNIFE_"; then echo "test t::a ... FAILED"; exit 1; fi; if git -C "$TMPDIR" rev-parse --git-dir >/dev/null 2>&1; then echo "test t::a ... FAILED"; exit 1; fi; grep -q ok a.txt && echo "test t::a ... ok" || { echo "test t::a ... FAILED"; exit 1; }'"#;
 
-    fn run(root: &Path, on: Option<&Path>) -> (i32, String) {
+    fn run(root: &Path, sha: &str, on: Option<&Path>) -> (i32, String) {
         let mut c = Command::new(env!("CARGO_BIN_EXE_aib-knife"));
-        c.current_dir(root).args(["run", "--from-worktree", "k.sh"]);
+        c.current_dir(root)
+            .args(["run", "--from-commit", sha, "k.sh"]);
         for (k, _) in std::env::vars_os() {
             if k.to_string_lossy().starts_with("AIB_KNIFE_") {
                 c.env_remove(k);
@@ -52,8 +56,25 @@ mod unix {
             format!("python3 -I scripts/knife.py a.txt 'ok' 'no' --expect-fail t::a -- {TEST}\n"),
         )
         .expect("k.sh");
-        let (rc_on, out_on) = run(t.path(), Some(&state.path().join("ledger.jsonl")));
-        let (rc_off, out_off) = run(t.path(), None);
+        let git = |args: &[&str]| {
+            let o = Command::new("git")
+                .current_dir(t.path())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t.invalid"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args)
+                .output()
+                .expect("git");
+            assert!(o.status.success(), "git {args:?}: {o:?}");
+            String::from_utf8_lossy(&o.stdout).trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        git(&["add", "a.txt", "k.sh"]);
+        git(&["commit", "-q", "-m", "one"]);
+        let sha = git(&["rev-parse", "HEAD"]);
+        let (rc_on, out_on) = run(t.path(), &sha, Some(&state.path().join("ledger.jsonl")));
+        let (rc_off, out_off) = run(t.path(), &sha, None);
         assert_eq!(rc_on, 0, "reason: switches_on_seen\n{out_on}");
         assert_eq!(rc_off, 0, "reason: switches_off_red\n{out_off}");
         assert!(
