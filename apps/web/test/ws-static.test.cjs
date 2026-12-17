@@ -16849,4 +16849,31 @@ lateChecks.push((async () => {
     m4.app.inert = true; m4.api.paint(); ok(m4.box.hidden && m4.box.innerHTML === '', 'reason: r40_consent_locked_hides');
   })());
 }
+// 主機外掛關掉再打開，主機列馬上回來(9ad07 r42 派 3):r40-plug.js plugin_set 成功 ⇒ r40-slots pluginChanged:記下開關、送一次心跳、重讀資料流;不等計時器
+lateChecks.push((async () => {
+  const D = path.join(__dirname, '../dist/r40'), sl = fs.readFileSync(path.join(D, 'widgets/r40-slots.js'), 'utf8'), pg = fs.readFileSync(path.join(D, 'r40-plug.js'), 'utf8');
+  const a = sl.indexOf('  const STREAMS = new Map();'), b0 = sl.indexOf('  const pluginOn = (id) =>'), b = sl.indexOf('\n', b0);
+  const srv = { on: false }, reads = [], acts = [], timers = [], painted = [];
+  const box = { document: { hidden: false, documentElement: { lang: 'zh-TW', dataset: {} }, addEventListener() {} }, window: {}, Map, Set, Math, Number, Array, String, Object, JSON, Promise, Error,
+    setTimeout: (f, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {}, P0: () => null, HB: { paint() { painted.push(1); } },
+    get: async (u) => { reads.push(u); if (u === '/api/v1/plugins') return { plugins: [{ name: 'aib-host', on: srv.on }] }; return { plugin_on: srv.on, hosts: [{ name: 'h1', cadence_s: 15 }] }; } };
+  box.window.r40owner = { act: async (t, body) => { acts.push(t + ':' + JSON.stringify(body)); return { plugin_on: srv.on }; } };
+  vm.createContext(box); vm.runInContext(sl.slice(a, b) + '\nthis.T = { streamOf, pull, WATCH, pluginOn, pluginChanged: typeof pluginChanged === "function" ? pluginChanged : null };', box);
+  const T = box.T, tick = () => new Promise((r) => setImmediate(r));
+  const s = T.streamOf('aib-host', 'host.samples@1'); s.subs.add(() => {}); T.WATCH.set('aib-host', { t: 0, focus: null, on: null });
+  await T.pull(s); await tick(); await tick();
+  const off0 = T.pluginOn('aib-host');
+  srv.on = true; const r0 = reads.length, a0 = acts.length;
+  if (T.pluginChanged) T.pluginChanged('aib-host', true);
+  const on1 = T.pluginOn('aib-host'); await tick(); await tick();
+  const fresh = reads.slice(r0), beats = acts.slice(a0);
+  ok(off0 === false && !!T.pluginChanged && on1 === true && fresh.includes('/api/v1/plugins/aib-host/data/host.samples%401') && beats.some((x) => x.startsWith('plugin_watch:')) && s.on === true && T.pluginOn('aib-host') === true && painted.length > 0,
+    'reason: r42_plugin_on_rereads_now ' + JSON.stringify([off0, on1, fresh, beats, s.on]));
+  // 關:同樣當下就收(不等下一輪)
+  srv.on = false; T.pluginChanged && T.pluginChanged('aib-host', false);
+  ok(T.pluginOn('aib-host') === false, 'reason: r42_plugin_off_hides_now');
+  // r40-plug:plugin_set 回 ok 才叫，叫在 act 之後;沒有 __r40Slots(舊頁)不出錯
+  const i1 = pg.indexOf("const r = await ST.act({ type: 'plugin_set', name, on });"), i2 = pg.indexOf("if (r && r.state === 'ok') { const SL = window.__r40Slots; if (SL && typeof SL.pluginChanged === 'function') SL.pluginChanged(name, on); }");
+  ok(i1 > 0 && i2 > i1 && sl.includes('window.__r40Slots = { reg, pluginChanged, '), 'reason: r42_plugin_set_tells_slots');
+})());
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

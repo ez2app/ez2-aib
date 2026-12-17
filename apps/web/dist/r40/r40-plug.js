@@ -133,7 +133,11 @@
   async function set(name, on) {
     if (ST.busy || !ST.act) return;
     ST.busy = name; ST.msg = ''; repaint();
-    try { const r = await ST.act({ type: 'plugin_set', name, on }); if (r && r.state === 'ok' && Array.isArray(r.plugins)) ST.d = r; }
+    try {
+      const r = await ST.act({ type: 'plugin_set', name, on }); if (r && r.state === 'ok' && Array.isArray(r.plugins)) ST.d = r;
+      // 主機列等插槽馬上跟著開 / 關(r40-slots.js),不等它下一輪自己讀到
+      if (r && r.state === 'ok') { const SL = window.__r40Slots; if (SL && typeof SL.pluginChanged === 'function') SL.pluginChanged(name, on); }
+    }
     catch (e) { ST.msg = why(e); }
     ST.busy = ''; sync(); repaint();
   }

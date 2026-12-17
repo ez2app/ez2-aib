@@ -997,6 +997,12 @@ k r40/r40-extra.css "@media (prefers-reduced-motion:reduce){.tkc .tl2" "@media (
 k r40/r40-data.js "if (opening && TKS[c] !== 'load') tkLoad(c);" "if (TKS[c] !== 'load') tkLoad(c);"
 # CK504 沒有每小時用量的舊 aibd 一律寫「剛開的席位」,不寫「—」(r42_tk_curve)
 k r40/r40-data.js "if (!tkCan()) return DASH + ' ' + tr('這版 AIB 還沒有每小時用量');" "if (!tkCan()) return '';"
+# CK505 外掛管理按開，主機列不跟著馬上重讀(等下一輪取樣 / 心跳;9ad07 r42 派 3;r42_plugin_set_tells_slots)
+k r40/r40-plug.js "if (r && r.state === 'ok') { const SL = window.__r40Slots; if (SL && typeof SL.pluginChanged === 'function') SL.pluginChanged(name, on); }" "if (r && r.state === 'ok') { }"
+# CK506 開了不重讀資料流(r42_plugin_on_rereads_now)
+k r40/widgets/r40-slots.js "for (const s of STREAMS.values()) if (s.id === id) { s.on = on; if (s.subs.size) pull(s); }" "for (const s of STREAMS.values()) if (s.id === id) { s.on = on; }"
+# CK507 一開始讀到「關」的外掛清單不更新，開了還是當關(r42_plugin_on_rereads_now)
+k r40/widgets/r40-slots.js "if (installed) installed.set(id, on);" "if (installed) installed.has(id);"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
