@@ -56,6 +56,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::messages::SEND,
     crate::messages::READ,
     crate::messages::DONE,
+    crate::msg_release::RELEASE,
     STOP,
     crate::registry::ROLE_ADD,
     crate::registry::PERSONA_ADD,
@@ -1364,6 +1365,18 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         Some(crate::messages::SEND) => return crate::messages::send(st, page, body).await,
         Some(crate::messages::READ) => return crate::messages::read(st, page, body).await,
         Some(crate::messages::DONE) => return crate::messages::done(st, page, body).await,
+        // r46 A1 (afb95 REVIEW-r46-msg-need-wake §5-1): a held letter goes back in the queue on
+        // the person's built-in page in this pairing only
+        Some(crate::msg_release::RELEASE) => {
+            if page.preview || page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a held letter is sent again on the built-in page in this pairing only",
+                );
+            }
+            return crate::msg_release::release(st, body).await;
+        }
         // N-workspace: the seat window's stop button
         Some(STOP) => return session_stop(st, page, body).await,
         // 5b560 12-09 「收藏只要升級或重開就不見」(IFACE-chat-tools-aibd-a9136-1121 rows 14–20):
