@@ -1179,6 +1179,24 @@ k r40-qa.js '(p.mixed === true && p.a ?' '(false ?'
 k r40-qa.js 'return /^[0-9a-f]{5}$/.test(c) ? c :' 'return c ||'
 # RS597 當時的名字沒去掉控制字元與格式字元(afb95 N;r45_qa_who_name_plain)
 k r40-qa.js 'const then = plain(by.name);' 'const then = String(by.name || 0) && by.name;'
+# RS598 淺色重點字只對底、面板算，沒對選中 / 滑過的淺底算(9ad07 r45 P1;r45_p1_tx_contrast)
+k r40-look.js $'B.concat([o.goldbg, o[\'gold-cap\'], o[\'gold-hov\']])' 'B'
+# RS599 淺色「問答」標題又用回淺的重點色(9ad07 r45 P1;r45_p1_css)
+k r40-qa.css ':root[data-theme=light] .qah b{color:var(--gold-tx,#8a6300)}' ':root[data-theme=light] .qah b{color:var(--gold,#8a6300)}'
+# RS600 確認窗的主按鈕又變回系統藍(9ad07 r45 P2;r45_p2_sys_theme)
+k r40-extra.css '.sys:not([aria-labelledby=st]) .s.g{background:var(--gold);border-color:var(--gold);color:var(--ink)}' '.sys:not([aria-labelledby=st]) .s.g{}'
+# RS601 新增技能窗的輸入框又寫死白底(9ad07 r45 P2;r45_p2_no_white)
+k r40-skill.js "const FST = 'background:var(--panel2);color:var(--text);" "const FST = 'background:#fff;color:#1b1c20;"
+# RS602 重新啟動過的那條沒照 aibd 的路寫(9ad07 r45 P3;r45_p3_note_follows_route)
+k r40-model.js "r && r.restart === true ? tr('已換好:{m} · 重新啟動過,對話接回來了', { m })" "r && r.restart === true ? tr('已換好:{m}', { m })"
+# RS603 換好那一句又留 60 秒(9ad07 r45 P3;r45_p3_note_closes)
+k r40-model.js 'until: Date.now() + OK_MS };' 'until: Date.now() + 60000 };'
+# RS604 不是 claude 也寫「當場換」(aibd 只對 claude 當場換;r45_p3_live_claude_only)
+k r40-model.js "return b === 'claude' && !!(R" "return !!(R"
+# RS605 換好後沒排收掉那一句(r45_p3_static)
+k r40-model.js 'reopen(a.code); arm();' 'reopen(a.code);'
+# RS606 這一輪做完才換(at next_turn)寫成當場換好(r45_p3_note_follows_route)
+k r40-model.js "r.live === true && r.at === 'next_turn'" "r.live === true && r.at === 'later'"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

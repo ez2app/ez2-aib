@@ -14,7 +14,7 @@
   const repos = () => { const v = ST.ver && ST.ver(); return v && Array.isArray(v.repos) ? v.repos.map((x) => String((x && x.name) || x || '')).filter(Boolean) : null; };
   const todo = (k) => (window.r40data && typeof window.r40data.todo === 'function' ? window.r40data.todo(k) : '—');
   const LINK = 'background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline'; // 同 r40-acct.js RLB
-  const FST = 'background:#fff;color:#1b1c20;border-color:#c3c6ce;width:100%;max-width:none;margin-top:4px'; // sys 窗淺底:輸入框白底深字
+  const FST = 'background:var(--panel2);color:var(--text);border-color:var(--line2);width:100%;max-width:none;margin-top:4px'; // sys 窗跟佈景(r45 P2):輸入框用底色變數
 
   function body() {
     if (!ST.act) return null;

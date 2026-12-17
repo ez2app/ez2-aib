@@ -69,13 +69,13 @@ html[data-part=ez2] .r40ez{max-width:none;margin:0}
 .rmb{position:relative}
 .rmb>.r40bdg{right:calc(50% - var(--d) / 2 - 6px);top:-5px}
 .r40srcl{display:flex;flex-direction:column;gap:6px;margin:10px 0}
-.r40srco{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid #c3c6ce;border-radius:10px;background:#fff;color:#1b1c20;font:inherit;cursor:pointer}
+.r40srco{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;text-align:left;padding:8px 12px;border:1.5px solid var(--line2);border-radius:10px;background:var(--panel2);color:var(--text);font:inherit;cursor:pointer}
 .r40srco b{font-weight:600}
-.r40srco small{grid-column:1;color:#575a63}
-.r40srco small.warn{color:#9a6b00}
-.r40srco small.lim{color:#b3362d}
-.r40srco em{grid-row:1/span 2;grid-column:2;font-style:normal;font-size:12px;color:#575a63}
-.r40srco.on{border-color:#1667d9;box-shadow:0 0 0 1px #1667d9;background:#eef4fe}
+.r40srco small{grid-column:1;color:var(--dim)}
+.r40srco small.warn{color:var(--gold)}:root[data-theme=light] .r40srco small.warn{color:var(--gold-tx,#8a6300)}
+.r40srco small.lim{color:var(--red)}
+.r40srco em{grid-row:1/span 2;grid-column:2;font-style:normal;font-size:12px;color:var(--dim)}
+.r40srco.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold);background:var(--goldbg)}
 .r40srco:disabled{opacity:.6;cursor:default}
 .r40srcm .bad{color:#b3362d}
 /* 39ac5 12-15(q_25a88):AI 頁最上面「這個專案的」AI:卡上小字、和下面其他 AI 之間一條線;不能直接用的寫原因(等你色) */
@@ -436,3 +436,10 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 :root[data-theme=light] .bt.tab{border-color:var(--gold-line)}
 :root[data-theme=light] .frh .pull,:root[data-theme=light] .frb .pull{border-color:var(--gold-line);background:linear-gradient(var(--gold-cap),var(--gold-hov));box-shadow:none}
 :root[data-theme=light] .pull:before{opacity:.3}
+/* r45 P2(9ad07 VERIFY r45pv1 w-20):我們自己畫的確認窗(.ov > .sys)跟著佈景走：底、字、按鈕照底色 / 重點色;
+   只有仿系統的指紋窗(shell.js sys(),aria-labelledby="st")照系統的樣子不動 */
+.sys:not([aria-labelledby=st]){background:var(--panel);color:var(--text);border:1px solid var(--gold-line,var(--line))}
+.sys:not([aria-labelledby=st]) small{color:var(--dim)}
+.sys:not([aria-labelledby=st]) .s{background:var(--panel2);border-color:var(--line2,var(--line));color:var(--text)}
+.sys:not([aria-labelledby=st]) .s.g{background:var(--gold);border-color:var(--gold);color:var(--ink)}
+.sys:not([aria-labelledby=st]) .s.red{background:var(--panel2);color:var(--red,#ff7b72);border-color:currentColor}

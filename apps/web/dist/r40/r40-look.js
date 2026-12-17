@@ -25,10 +25,12 @@
       o.goldbg = hex(H, S * 0.45, 0.085); o['gold-cap'] = hex(H, S * 0.4, 0.06); o['gold-hov'] = hex(H, S * 0.45, 0.13); o['gold-line'] = hex(H, S * 0.45, 0.24); o['gold-soft'] = fit(H, S * 0.55, 0.7, [o['gold-cap'], o['gold-hov']], 4.5, 1); o['gold-pale'] = fit(H, S * 0.8, 0.77, [o['gold-cap'], o['gold-hov']], 4.5, 1);
       o['gold-deep'] = o.ink = o['gold-ink'] = fit(H, Math.min(S, 0.8), 0.09, [o.gold, o['gold-lo'], o['gold-hi']], 4.5, -1); o['gold-arrow'] = hex(H, S, Math.min(0.9, L + 0.04)); o['gold-tx'] = gold; return o;
     }
-    const tx = fit(H, S * 0.85, Math.min(L0, 0.42), B, 4.5, -1); let L = Math.min(L0, 0.74); while (L < 0.9 && lum(hex(H, S, L - 0.04)) < 0.2) L += 0.01; o.gold = hex(H, S, L);
+    let L = Math.min(L0, 0.74); while (L < 0.9 && lum(hex(H, S, L - 0.04)) < 0.2) L += 0.01; o.gold = hex(H, S, L);
     const wOk = cr('#ffffff', o.gold) >= 4.5; o.ink = o['gold-ink'] = wOk ? '#ffffff' : fit(H, Math.min(S, 0.8), 0.12, [o.gold], 4.5, -1);
     o['gold-hi'] = hex(H, S, Math.min(0.9, L + 0.08)); o['gold-lo'] = hex(H, S, L - 0.04); o['gold-deep'] = fit(H, Math.min(S, 0.9), 0.12, [o.gold, o['gold-hi'], o['gold-lo']], 4.5, -1);
     o.goldbg = hex(H, S * 0.7, 0.955); o['gold-cap'] = hex(H, S * 0.7, 0.955); o['gold-hov'] = hex(H, S * 0.75, 0.89); o['gold-line'] = hex(H, S * 0.6, 0.76);
+    // 9ad07 r45 P1:重點色當字的地方(標題、選中的工具)淺底用這個深一階;選中 / 滑過的淺色底也要 ≥ 4.5
+    const tx = fit(H, S * 0.85, Math.min(L0, 0.42), B.concat([o.goldbg, o['gold-cap'], o['gold-hov']]), 4.5, -1);
     o['gold-soft'] = o['gold-pale'] = fit(H, S, 0.3, [o['gold-cap'], o['gold-hov']], 4.5, -1); o.gold2 = fit(H, S, 0.2, [o['gold-hov']], 4.5, -1); o.gold3 = o['gold-lo']; o['gold-arrow'] = tx; o['gold-tx'] = tx; return o;
   }
   const GROUND = { dark: { light: false, bg: '#0c0d10', panel: '#15171c', panel2: '#1d2028', line: '#2a2e40', text: '#e9e6dc', dim: '#a09d92' }, light: { light: true, bg: '#f4f5f7', panel: '#ffffff', panel2: '#eceff4', line: '#d8dde6', text: '#1b1e24', dim: '#5a6170' } };

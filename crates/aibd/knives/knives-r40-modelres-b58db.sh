@@ -17,8 +17,8 @@ k r40/r40-model.js "tell(sid, note.text, note.bad); reopen(a.code);" "reopen(a.c
 k r40/r40-brand.js "tell(sid, note.text, note.bad); reopen(o.code);" "tell(sid, note.text, note.bad);"
 # MR4 別的窗開著也硬把設定窗開回來(r45_model_result_visible)
 k r40/r40-model.js "(sp ? S.sp === code : !(b && b.children.length))" "(true)"
-# MR5 換好那一句 20 秒就不見(r45_model_result_visible)
-k r40/r40-model.js "tr('已換成 {m},重新啟動中', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 60000 };" "tr('已換成 {m},重新啟動中', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 20000 };"
+# MR5 換好那一句一下就不見,來不及看(r45_p3_note_closes;39ac5 r45 P3 改成留 6 秒,改錨點)
+k r40/r40-model.js 'bad: false, until: Date.now() + OK_MS };' 'bad: false, until: Date.now() + 1000 };'
 # MR6 設定窗:第一次被後來那次取代也寫「沒換成」(18992 model_superseded;r45_model_superseded_r40)
 k r40/r40-model.js "if (c === 'model_superseded') note = {" "if (c === 'x_superseded') note = {"
 # MR7 席窗「換模型」:被取代當成失敗(r45_model_superseded_ws)
