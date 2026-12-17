@@ -149,6 +149,7 @@ pub(crate) fn sha_hex(b: &[u8]) -> String {
 pub const USAGE: &str = "aib-xtask knife-fleet plan  --commit SHA --hosts NAME:OS[,NAME:OS…] [--secs LEDGER]... [--source PREFIX]... [--subset SCRIPT]... [--os OS,…] --out PLAN.json\n\
 aib-xtask knife-fleet run   --plan PLAN.json --host NAME [--only-script SCRIPT] [--reuse-page PREV.jsonl | --continue SHA256] [--root-gb 17] [--floor-gb 15] --repo DIR --ledger OUT.jsonl [--run-id ID]\n\
 aib-xtask knife-fleet merge --plan PLAN.json --out RECEIPT.md [--sums SHA256SUMS] LEDGER...\n\
+aib-xtask knife-fleet audit --ledger LEDGER --spot SPOT.jsonl   (ledger v2 reuse lines; the spot check's agreement)\n\
 aib-xtask knife-fleet queue init|drive|merge … (⑦: one script at a time, from a shared list; see knife_fleet_queue)";
 
 const DEFAULT_SECS: u64 = 90;
@@ -160,6 +161,7 @@ pub fn run(args: &[String]) -> u8 {
         Some("plan") => cmd_plan(&args[1..]),
         Some("run") => cmd_run(&args[1..]),
         Some("merge") => cmd_merge(&args[1..]),
+        Some("audit") => cmd_audit(&args[1..]),
         Some("queue") => crate::knife_fleet_queue::cmd(&args[1..]),
         _ => Err(format!("usage:\n{USAGE}")),
     };
@@ -786,6 +788,39 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
         text.push_str(&format!(" {h}={n}/{mins}min"));
     }
     text.push('\n');
+    // ledger v2 `plan` lines (9ad07 12-18 ③ 同時跑): each host's share, predicted (the plan's
+    // seconds) and taken (the knife seconds of its rows, reused ones at their earlier time);
+    // FLEET says the sum (one host alone) against the longest host (all at once)
+    let pw: aib_knife::ledger::Writer<aib_knife::ledger::Plan> = aib_knife::ledger::Writer::new(
+        aib_knife::ledger::v2_path(Path::new(out)),
+        "merge",
+        "fleet",
+    );
+    let mut host_secs: Vec<f64> = Vec::new();
+    for h in hosts_meta.keys() {
+        let mine: Vec<&serde_json::Value> =
+            rows.iter().filter(|(rh, _)| rh == h).map(|(_, r)| r).collect();
+        let actual: f64 = mine.iter().filter_map(|r| r["total_secs"].as_f64()).sum();
+        let pred: f64 = mine
+            .iter()
+            .filter_map(|r| r["knife"].as_str())
+            .filter_map(|k| plan["knives"][k]["secs"].as_f64())
+            .sum();
+        host_secs.push(actual);
+        pw.write(&aib_knife::ledger::Plan {
+            cell: h.clone(),
+            knives: mine.len(),
+            pred_s: (pred > 0.0).then_some(pred),
+            actual_s: Some(actual),
+            queue_wait_s: None,
+        });
+    }
+    let serial: f64 = host_secs.iter().sum();
+    let longest = host_secs.iter().copied().fold(0.0f64, f64::max);
+    text.push_str(&format!(
+        "FLEET knife_secs_sum={serial:.0} longest_host={longest:.0} saved_by_sharing={:.0} (knife seconds; the wall clock of each host is its meta)\n",
+        serial - longest
+    ));
     for h in hosts_meta.keys() {
         let ks: Vec<&str> = rows
             .iter()
@@ -810,6 +845,80 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
     std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
     print!("{text}");
     Ok(u8::from(!problems.is_empty() || others > 0))
+}
+
+/// The spot check of reused BITs (9ad07 12-18 ① 抽驗): every reused row of `ledger` gets one
+/// ledger v2 `reuse` line; those run again in `spot` say `match` (BIT again) or `mismatch`, the
+/// others `none`. Prints `AUDIT agree=… of … pool=…`.
+fn cmd_audit(args: &[String]) -> Result<u8, String> {
+    let (o, _) = opts(args)?;
+    let ledger = one(&o, "ledger")?.to_owned();
+    let spot = one(&o, "spot")?.to_owned();
+    let rows = read_jsonl(std::slice::from_ref(&ledger))?;
+    let again: BTreeMap<String, String> = read_jsonl(std::slice::from_ref(&spot))?
+        .iter()
+        .filter_map(|r| {
+            Some((
+                r["knife"].as_str()?.to_owned(),
+                r["status"].as_str()?.to_owned(),
+            ))
+        })
+        .collect();
+    let (lines, agree, checked) = audit_lines(&rows, &again);
+    let host = rows
+        .first()
+        .and_then(|r| r["knife_uid"].as_str())
+        .unwrap_or("")
+        .split("::")
+        .next()
+        .unwrap_or("")
+        .to_owned();
+    let w: aib_knife::ledger::Writer<aib_knife::ledger::Reuse> = aib_knife::ledger::Writer::new(
+        aib_knife::ledger::v2_path(Path::new(&ledger)),
+        "audit",
+        &host,
+    );
+    for l in &lines {
+        w.write(l);
+    }
+    let missing = again.len() - checked;
+    println!(
+        "AUDIT agree={agree} of {checked} pool={} not_in_pool={missing}",
+        lines.len()
+    );
+    Ok(u8::from(agree != checked || missing > 0 || checked == 0))
+}
+
+/// The `reuse` lines of a ledger's reused rows, with the spot check's word; (lines, agree, checked).
+pub fn audit_lines(
+    rows: &[serde_json::Value],
+    again: &BTreeMap<String, String>,
+) -> (Vec<aib_knife::ledger::Reuse>, usize, usize) {
+    let mut out = Vec::new();
+    let (mut agree, mut checked) = (0, 0);
+    for r in rows.iter().filter(|r| r["reused"] == true) {
+        let k = r["knife"].as_str().unwrap_or("").to_owned();
+        let audit = match again.get(&k).map(String::as_str) {
+            Some("BIT") => {
+                agree += 1;
+                checked += 1;
+                "match"
+            }
+            Some(_) => {
+                checked += 1;
+                "mismatch"
+            }
+            None => "none",
+        };
+        out.push(aib_knife::ledger::Reuse {
+            uid: r["knife_uid"].as_str().unwrap_or("").to_owned(),
+            knife: k,
+            from_run: "ledger".into(),
+            prev_secs: r["total_secs"].as_f64(),
+            audit,
+        });
+    }
+    (out, agree, checked)
 }
 
 /// The rows of `prev` a page-reuse run starts from: page knives (crate apps) of this run, BIT.
@@ -970,6 +1079,28 @@ mod tests {
             continue_check(&l, &want, true).is_err(),
             "reason: finished_taken"
         );
+    }
+
+    /// ① spot check: a knife run again BIT is `match`, anything else `mismatch`, not checked `none`.
+    #[test]
+    fn the_spot_check_marks_each_reused_row() {
+        let rows = [
+            serde_json::json!({"knife": "a", "status": "BIT", "reused": true, "total_secs": 3.0}),
+            serde_json::json!({"knife": "b", "status": "BIT", "reused": true}),
+            serde_json::json!({"knife": "c", "status": "BIT", "reused": true}),
+            serde_json::json!({"knife": "d", "status": "BIT"}),
+        ];
+        let again: BTreeMap<String, String> = [("a", "BIT"), ("b", "SURVIVED")]
+            .iter()
+            .map(|(k, s)| ((*k).to_owned(), (*s).to_owned()))
+            .collect();
+        let (lines, agree, checked) = audit_lines(&rows, &again);
+        assert_eq!(lines.len(), 3, "reason: only_reused");
+        assert_eq!((agree, checked), (1, 2), "reason: counts");
+        let words: Vec<&str> = lines.iter().map(|l| l.audit).collect();
+        assert_eq!(words, ["match", "mismatch", "none"], "reason: words");
+        assert_eq!(lines[0].prev_secs, Some(3.0));
+        assert_eq!(lines[1].prev_secs, None, "reason: unknown_secs_made_up");
     }
 
     #[test]

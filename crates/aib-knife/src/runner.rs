@@ -1166,6 +1166,15 @@ fn run_batch_in(
                 "NOT-RUN {} reason=baseline(same command, red above)",
                 k.name
             );
+            drop(g);
+            // ledger v2: its baseline is not run again and the knife not at all
+            ledger.record_stop(
+                uid,
+                &k.name,
+                crate::ledger::StopReason::BaselineRed,
+                ledger.prev_secs(uid),
+                None,
+            );
             continue;
         }
         if run_noop && baseline_ok.as_ref() != Some(&cmd) {
@@ -1209,6 +1218,14 @@ fn run_batch_in(
                         println!("--- baseline tail 8 lines ---\n{}", tail_lines(out, 8));
                     }
                     baseline_bad = Some(cmd.clone());
+                    drop(g);
+                    ledger.record_stop(
+                        uid,
+                        &k.name,
+                        crate::ledger::StopReason::BaselineRed,
+                        ledger.prev_secs(uid).map(|p| (p - baseline_secs).max(0.0)),
+                        None,
+                    );
                     continue;
                 }
                 baseline_ok = Some(cmd.clone());
@@ -1238,6 +1255,14 @@ fn run_batch_in(
                 g.not_run += 1;
                 let why = line_ends(&orig, &k.old);
                 println!("NOT-RUN {} {}{why}", k.name, v.outcome);
+                drop(g);
+                ledger.record_stop(
+                    uid,
+                    &k.name,
+                    crate::ledger::StopReason::Anchor,
+                    ledger.prev_secs(uid),
+                    None,
+                );
                 continue;
             }
         };
@@ -1353,6 +1378,17 @@ fn run_batch_in(
                 Outcome::NotFallen => {
                     g.not_fallen += 1;
                     println!("NOT-FALLEN {} secs={secs:.1} rc={:?}", k.name, run.rc);
+                    // ledger v2: the build stopped it before the tests; what that saved is
+                    // known only against an earlier timing of the same knife
+                    ledger.record_stop(
+                        uid,
+                        &k.name,
+                        crate::ledger::StopReason::MutantNoBuild,
+                        ledger
+                            .prev_secs(uid)
+                            .map(|p| (p - baseline_secs - secs).max(0.0)),
+                        None,
+                    );
                     if let Some(out) = &run.output {
                         println!("--- tail 20 lines ---\n{}", tail_lines(out, 20));
                     }

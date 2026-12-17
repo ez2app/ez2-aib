@@ -496,6 +496,42 @@ impl ResumeLedger {
         g.insert(bkey.to_owned(), now);
     }
 
+    /// This knife's last timing in the ledger read at the start; None = no timing known.
+    pub fn prev_secs(&self, uid: &str) -> Option<f64> {
+        self.entries
+            .get(uid)
+            .map(|e| e.total_secs)
+            .filter(|s| *s > 0.0)
+    }
+
+    /// Ledger v2 (`crate::ledger`): one `stop` line next to the ledger, when there is a ledger.
+    /// `saved_est_s` comes from `est`, `saved_conf_s` from `conf` (None = not known).
+    pub fn record_stop(
+        &self,
+        uid: &str,
+        knife_name: &str,
+        reason: crate::ledger::StopReason,
+        est: Option<f64>,
+        conf: Option<f64>,
+    ) {
+        let Some(p) = &self.cfg.ledger_path else {
+            return;
+        };
+        let w: crate::ledger::Writer<crate::ledger::Stop> = crate::ledger::Writer::new(
+            crate::ledger::v2_path(p),
+            self.cfg.run_id.as_deref().unwrap_or(""),
+            &self.script_label,
+        );
+        let _wg = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        w.write(&crate::ledger::Stop {
+            uid: uid.to_owned(),
+            knife: knife_name.to_owned(),
+            reason,
+            saved_est_s: est,
+            saved_conf_s: conf,
+        });
+    }
+
     pub fn record_reused(&self, uid: &str, knife_name: &str, prev_secs: f64) {
         let now = now_epoch_secs();
         {
