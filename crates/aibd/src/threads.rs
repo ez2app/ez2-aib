@@ -189,6 +189,30 @@ pub fn dgrs_reads(p: &MessageRow, switch_on: bool) -> bool {
     switch_on && p.item.get("sender_safe").and_then(Value::as_bool) == Some(false)
 }
 
+/// The field a dgrs seat's thread_view carries in place of a post's text it may not read
+/// (9ad07 12-17: the post showed a blank body and said no reason; afb95 ruling, L): one line,
+/// never any part of the text; `len` and `body_sha256` stay as they are.
+pub const WITHHELD: &str = "withheld";
+/// The sender was a safe seat (afb95's words).
+pub const WITHHELD_SAFE: &str =
+    "this post was written by a safe seat; this seat cannot read its text";
+/// The post does not say its sender was not safe, so it counts as safe.
+pub const WITHHELD_UNSAID: &str =
+    "this post does not say its sender was not safe, so it counts as safe; this seat cannot read its text";
+/// The sender was not safe, but this machine's dgrs switch is off.
+pub const WITHHELD_SWITCH_OFF: &str =
+    "the dgrs switch on this machine is off; this seat cannot read this post's text";
+
+/// Why a dgrs seat may not read `p`, asked only when [`dgrs_reads`] said no: a sender that
+/// was not safe is held back only by the switch being off.
+pub fn withheld_why(p: &MessageRow) -> &'static str {
+    match p.item.get("sender_safe").and_then(Value::as_bool) {
+        Some(true) => WITHHELD_SAFE,
+        None => WITHHELD_UNSAID,
+        Some(false) => WITHHELD_SWITCH_OFF,
+    }
+}
+
 /// Whether a host seat may read this post's text: only the owner's, posted from this run's
 /// built-in page (3e53b REVIEW-jia7 B, 11-29: a member reads the whole conversation with
 /// thread_view, other seats' words and a limited page's with it; a host seat takes the owner's
@@ -1687,8 +1711,14 @@ pub async fn view_as(
                 .map(|(p, at)| {
                     // a dgrs seat reading: a safe sender's text is {len, sha256} only
                     let body = s.with_body && (!dgrs_reader || dgrs_reads(p, switch_on));
+                    let held_from_dgrs = s.with_body && !body;
                     let body = body && (!s.host || p.from_key == s.key || host_reads(p));
                     let mut o = post_object(p, *at, &deliveries, &marks, &s.key, body);
+                    if held_from_dgrs {
+                        if let Some(m) = o.as_object_mut() {
+                            m.insert(WITHHELD.into(), json!(withheld_why(p)));
+                        }
+                    }
                     with_reactions(&mut o, &p.message_id, &rx);
                     with_read_at(&mut o, *at, &marks, &moves, person_times);
                     o
@@ -2561,6 +2591,48 @@ mod tests {
             !dgrs_reads(&post(Some(false)), false),
             "reason: switch_off_reads"
         );
+    }
+
+    /// 9ad07 12-17, afb95 ruling: a post a dgrs seat may not read says why in one line.
+    #[test]
+    fn a_post_held_from_a_dgrs_seat_says_why_in_one_line() {
+        let post = |safe: Option<bool>| {
+            let mut item = serde_json::Map::new();
+            if let Some(b) = safe {
+                item.insert("sender_safe".into(), json!(b));
+            }
+            item
+        };
+        let why = |safe: Option<bool>| {
+            let p = MessageRow {
+                message_id: "msg_1".into(),
+                thread_id: "t_1".into(),
+                from_key: "seat:a".into(),
+                to_key: String::new(),
+                created: String::new(),
+                created_unix: 0,
+                updated: String::new(),
+                rev: 1,
+                item: post(safe),
+                body: Some("x".into()),
+                body_sha256: String::new(),
+                len: 1,
+                idem_owner: None,
+                idem_key: None,
+                journaled: false,
+            };
+            withheld_why(&p)
+        };
+        assert_eq!(why(Some(true)), WITHHELD_SAFE, "reason: safe_not_said");
+        assert_eq!(why(None), WITHHELD_UNSAID, "reason: unsaid_not_said");
+        assert_eq!(
+            why(Some(false)),
+            WITHHELD_SWITCH_OFF,
+            "reason: switch_off_not_said"
+        );
+        for l in [WITHHELD_SAFE, WITHHELD_UNSAID, WITHHELD_SWITCH_OFF] {
+            assert!(!l.contains('\n'), "reason: more_than_one_line");
+        }
     }
 
     /// 5d33a 2feffc7b N1 / SPEC §5: @all calls the seats present; the idle ones are told.
