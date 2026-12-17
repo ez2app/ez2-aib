@@ -188,12 +188,14 @@ mod tests {
     /// MN3: a letter closed 12 hours ago is archived as done_12h; at 11 h 59 m it waits.
     #[test]
     fn a_closed_letter_is_archived_at_twelve_hours_and_not_before() {
-        let (w, it) = sweep_item(&item("done", "order", Some(NOW - DONE_KEEP_SECS)), NOW);
+        // twelve hours written out: a test that read the constant would move with it (XW2)
+        const TWELVE_H: i64 = 43_200;
+        let (w, it) = sweep_item(&item("done", "order", Some(NOW - TWELVE_H)), NOW);
         assert_eq!(w, Swept::Archived("done_12h"));
         let it = it.unwrap();
         assert_eq!(it["status"], "archived");
         assert_eq!(it["archived_why"], "done_12h");
-        let (w, it) = sweep_item(&item("done", "order", Some(NOW - DONE_KEEP_SECS + 60)), NOW);
+        let (w, it) = sweep_item(&item("done", "order", Some(NOW - TWELVE_H + 60)), NOW);
         assert_eq!(w, Swept::Later);
         assert!(it.is_none());
         assert_eq!(
