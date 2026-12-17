@@ -249,3 +249,69 @@ async fn a_revoked_pages_stream_ends_and_another_pages_goes_on() {
     drop((sg, sk));
     let _ = tokio::time::timeout(Duration::from_secs(15), d.shutdown()).await;
 }
+
+/// A read-only preview token from the confirmed page `page` (「看改好的」).
+async fn preview_of(d: &Daemon, page: &str) -> String {
+    let body = serde_json::json!({"type": "web_preview"}).to_string();
+    let r = d.call("POST", "/api/v1/act", Some(page), Some(&body)).await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    let code = r.json["code"].as_str().unwrap().to_owned();
+    let r = d
+        .form("/api/v1/web/preview/redeem", &format!("code={code}"), None)
+        .await;
+    assert_eq!(r.code, 200, "{}", r.body);
+    r.json["token"].as_str().unwrap().to_owned()
+}
+
+/// 9ad07 on cd5707e4b5: a preview's open stream ends when the pairing that made it is revoked;
+/// a preview another pairing made goes on receiving.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_previews_stream_ends_with_its_parent_pairing_and_anothers_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = Daemon::start(dir.path()).await;
+    let (addr, _) = d.addr_token();
+    let (gone, kept) = (d.page(true).await, d.page(true).await);
+    let (pg, pk) = (preview_of(&d, &gone).await, preview_of(&d, &kept).await);
+    let q = "?types=seat.opened&from=now";
+    let (mut sg, mut sk) = tokio::task::spawn_blocking(move || {
+        let mut sg = open_q(addr, &pg, q, None);
+        let mut sk = open_q(addr, &pk, q, None);
+        let hg = read_until(&mut sg, |t| t.contains("text/event-stream"));
+        let hk = read_until(&mut sk, |t| t.contains("text/event-stream"));
+        assert!(hg.contains("text/event-stream"), "{hg}");
+        assert!(hk.contains("text/event-stream"), "{hk}");
+        (sg, sk)
+    })
+    .await
+    .unwrap();
+
+    let t0 = Instant::now();
+    let r = d
+        .call("POST", "/api/v1/pair/revoke", Some(&gone), None)
+        .await;
+    assert_eq!(r.code, 204, "{}", r.body);
+    let (sg, (said, ended)) = tokio::task::spawn_blocking(move || {
+        let e = read_to_end(&mut sg, 8_000);
+        (sg, e)
+    })
+    .await
+    .unwrap();
+    assert!(ended, "reason: preview_stream_open {said}");
+    assert!(
+        t0.elapsed() < Duration::from_secs(5),
+        "reason: preview_stream_slow {:?}",
+        t0.elapsed()
+    );
+
+    let (b, _) = d.open("safe", &seat_dir(dir.path(), "b")).await;
+    let b2 = b.clone();
+    let (sk, got) = tokio::task::spawn_blocking(move || {
+        let t = read_until(&mut sk, |t| t.contains(&b2));
+        (sk, t)
+    })
+    .await
+    .unwrap();
+    assert!(got.contains(&b), "reason: other_preview_ended {got}");
+    drop((sg, sk));
+    let _ = tokio::time::timeout(Duration::from_secs(15), d.shutdown()).await;
+}
