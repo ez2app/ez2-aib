@@ -203,8 +203,8 @@ k shell.js "/* 39ac5 12-15(b58db 轉 9ad07):燈色照 VN.kind" "/* 手改 39ac5 
 k flow.js "sec('›','細部狀態',R.cols.length+' 站走到哪,照記錄',d)" "sec('›','細部狀態','十站走到哪,照記錄',d)"
 # RS91 幾位 AI 做過算 ai_ever 的筆數，不是不同的席數(r40_conv_project_count_from_ever)
 k r40-data.js "n = new Set(((r && r.ai_ever) || []).map((x) => seatOf(x && x.seat)).filter(Boolean)).size;" "n = ((r && r.ai_ever) || []).length;"
-# RS92 做過哪些專案照 persona_name 對，不照席的人格(r40_conv_people_hist_from_ever)
-k r40-data.js "if (mine.has(sid) && (!M.has(k) || M.get(k)[3] < t))" "if ((x.persona_name || mine.has(sid)) && (!M.has(k) || M.get(k)[3] < t))"
+# RS92 做過哪些專案照看板那列的 persona_name 認,名字是 null 的席就漏掉(r40_conv_people_hist_from_ever)
+k r40-data.js "for (const x of r.ai_ever || []) E.push([id, seatOf(x && x.seat), (x && x.at) || '']);" "for (const x of r.ai_ever || []) if (x && x.persona_name) E.push([id, seatOf(x && x.seat), (x && x.at) || '']);"
 # RS93 開外框時人沒拿到看板(做過哪些專案永遠空的)(r40_people_hist_wired)
 # 39ac5 12-16 重錨:people 多帶專案的 seats_ever(apEver(ap))
 k r40-data.js "people: people(pe, se, ss, bd, apEver(ap)), brains" "people: people(pe, se, ss, null, apEver(ap)), brains"
