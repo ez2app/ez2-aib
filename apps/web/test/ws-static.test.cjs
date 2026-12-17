@@ -8998,7 +8998,7 @@ const shortcutChecks = (async () => {
         vm.runInContext(SECRETISH_SRC + ws.slice(i, j), c); const r = reg['ws.drafts'] && reg['ws.drafts'](); return { S, took, inp, reg, bz, ANN, CT, out: r && r.v, secret: r && r.secret }; };
       const a = run('tok'), b = run(null), ez = run('tok', 'ez2');
       // Ez2 主機那一框不登記、不拿(aeb5c 複審 89985fc737 N:同一個鍵,先載入會拿走對話框的草稿);忙的照登記
-      ok(ez.took.length === 0 && !('ws.drafts' in ez.reg) && typeof ez.bz['ws.sending'] === 'function' && a.took.join() === 'ws.drafts' && 'ws.drafts' in a.reg, 'reason: relogin_ez2_frame_no_drafts ' + JSON.stringify([ez.took, Object.keys(ez.reg)]));
+      ok(ez.took.length === 0 && !('ws.drafts' in ez.reg) && !('ws.where' in ez.reg) && typeof ez.bz['ws.sending'] === 'function' && a.took.join() === 'ws.drafts,ws.where' && 'ws.drafts' in a.reg && a.reg['ws.where']() === 'seat_a', 'reason: relogin_ez2_frame_no_drafts ' + JSON.stringify([ez.took, Object.keys(ez.reg)]));
       ok(i > 0 && a.S.drafts.shared === '回來的' && a.S.drafts.node === '已有' && !('seat_b' in a.S.drafts) && a.out && a.out.seat_a === '還沒送的字' && a.out.shared === '回來的' && a.out.node === '已有' && a.secret === 0
         && b.took.length === 0 && b.S.drafts.shared === '' && ws.includes("        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿\n        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n"), 'reason: relogin_ws_drafts ' + JSON.stringify([a.S.drafts, a.out, b.took]));
       // 像密碼或鑰匙的那一行整行不留(不截一半),數段數;都像密碼的那格整格不留;一般的字(含短路徑)照留(afb95 M1,兩個方向)
@@ -9011,6 +9011,52 @@ const shortcutChecks = (async () => {
       const f = a.bz['ws.sending'], st = [f()]; a.S.sending = true; st.push(f()); a.S.sending = false; a.ANN.el = {}; st.push(f()); a.ANN.el = null;
       a.CT.att.push({ busy: true }); st.push(f()); a.CT.att[0].busy = false; st.push(f()); a.CT.att.length = 0; a.CT.txt.push({}); st.push(f()); a.CT.txt.length = 0; st.push(f());
       ok(st.join() === 'false,true,true,true,true,true,false', 'reason: swap_ws_busy_kinds ' + st.join()); }
+    // aeb5c M1(9ad07 q_910591ce):回應的 x-aibd-build 換了,r40 的對話框不自己 reload(會丟草稿、跳回共同對話)⇒ 交給最外框走同一套換版;
+    // 一次換版只換一次;外框不是 r40 / 叫不動 ⇒ 先收這一框的草稿和停在哪一席再自己 reload;換完回到原本那一席。走真的路:ws.js 的 call() 收到換掉的 build 標頭
+    lateChecks.push((async () => {
+      const c0 = ws.indexOf('  class ApiError extends Error {'), c1 = ws.indexOf('  const get = (p, opt) =>');
+      const mkDoc = () => { const body = { kids: [], appendChild(x) { this.kids.push(x); return x; } }; const mk = (tag) => ({ tag, style: {}, attrs: {}, kids: [], hidden: false, textContent: '', on: {}, setAttribute(k, v) { this.attrs[k] = v; }, append(...a) { this.kids.push(...a); }, appendChild(x) { this.kids.push(x); return x; }, addEventListener(t, f) { this.on[t] = f; }, focus() {} }); return { body, documentElement: { lang: 'zh-TW' }, createElement: mk }; };
+      let build = 'b1', ver = { version: '0.45.0', local_label: 'r45a' };
+      const mkWin = (path, top, withWs) => {
+        const store = new Map(), reloads = [];
+        const win = { crypto: require('crypto').webcrypto, document: mkDoc(), reloads, frames: [], URL, setTimeout, console,
+          location: { href: 'http://aib.test' + path, origin: 'http://aib.test', pathname: path, hash: '', replace: (u) => reloads.push('replace:' + u), reload: () => reloads.push('reload') },
+          sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+          fetch: (u) => { const j = new URL(String(u), 'http://aib.test').pathname === '/api/v1/version' ? ver : {}; const r = { status: 200, ok: true, headers: { get: (k) => (k === 'x-aibd-build' ? build : null) }, text: () => Promise.resolve(JSON.stringify(j)), json: () => Promise.resolve(j) }; r.clone = () => ({ json: () => Promise.resolve(j) }); return Promise.resolve(r); } };
+        win.window = win; win.top = top || win; win.store = store; vm.createContext(win); vm.runInContext(read('apps/web/dist/aib-page.js'), win);
+        if (withWs) vm.runInContext('const LOOK = false, TAB = "t1", S = { mode: "seat_a" }, token = () => "tok", dryNote = () => {};\n' + ws.slice(c0, c1) + '\nthis.wsCall = call;', win);
+        return win;
+      };
+      const settle = async () => { for (let k = 0; k < 8; k++) await new Promise((r) => setImmediate(r)); };
+      const two = async (k) => { build = 'b1'; await k.wsCall('GET', '/api/v1/seats'); build = 'b2'; await k.wsCall('GET', '/api/v1/seats'); await k.wsCall('GET', '/api/v1/now'); await settle(); };
+      // 1) r40:外框換一次、草稿和那一席收在外框;對話框不自己 reload
+      const top = mkWin('/r40/shell.html'), kid = mkWin('/r40/chat.html', top, true), ez = mkWin('/r40/ez2.html', top, true); top.frames = [kid, ez];
+      kid.AIB_PAGE.keep('ws.drafts', () => ({ v: { seat_a: '寫到一半' }, secret: 0 })); kid.AIB_PAGE.keep('ws.where', () => 'seat_a');
+      await two(kid); await two(ez);
+      const kd = top.AIB_PAGE.kept('ws.drafts'), kw = top.AIB_PAGE.kept('ws.where');
+      ok(c0 > 0 && c1 > c0 && kid.reloads.length === 0 && ez.reloads.length === 0 && top.reloads.join() === 'reload' && kd && kd.seat_a === '寫到一半' && kw === 'seat_a', 'reason: r45_build_change_frame_hands_to_top ' + JSON.stringify([kid.reloads, ez.reloads, top.reloads, kd, kw]));
+      // 2) 有像鑰匙的行:外框停住等真人按;之後版本那條(onVer)也到了 ⇒ 還是同一次,按了才換一次
+      const t2 = mkWin('/r40/shell.html'), k2 = mkWin('/r40/chat.html', t2, true); t2.frames = [k2];
+      k2.AIB_PAGE.keep('ws.drafts', () => ({ v: { seat_a: '留得住' }, secret: 1 }));
+      ver = { version: '0.45.0', local_label: 'r45a' }; t2.fetch('/api/v1/version', { headers: { Authorization: 'Bearer tok' } }); await settle();
+      await two(k2); ver = { version: '0.45.0', local_label: 'r45b' }; t2.fetch('/api/v1/version', { headers: { Authorization: 'Bearer tok' } }); await settle();
+      const bar = t2.document.body.kids.find((x) => x.className === 'aibdown'), go = bar && bar.kids.find((x) => x.className === 'aibdown-go'), held = k2.reloads.length === 0 && t2.reloads.length === 0 && !!go;
+      if (go) go.on.click(); const k2d = t2.AIB_PAGE.kept('ws.drafts');
+      ok(held && t2.reloads.join() === 'reload' && k2.reloads.length === 0 && k2d && k2d.seat_a === '留得住', 'reason: r45_build_change_held_once ' + JSON.stringify([held, t2.reloads, k2.reloads, k2d]));
+      // 3) 不在 r40(單獨開 ws.js 那頁):照舊 reload,但先收這一框的草稿和那一席
+      const solo = mkWin('/', null, true); solo.AIB_PAGE.keep('ws.drafts', () => ({ v: { shared: '單頁的' }, secret: 0 })); solo.AIB_PAGE.keep('ws.where', () => 'seat_b');
+      await two(solo); const sd = solo.AIB_PAGE.kept('ws.drafts'), sw = solo.AIB_PAGE.kept('ws.where');
+      ok(solo.reloads.join() === 'reload' && sd && sd.shared === '單頁的' && sw === 'seat_b', 'reason: r45_build_change_solo_stashes_first ' + JSON.stringify([solo.reloads, sd, sw]));
+      // 4) 外框叫不動(newBuild 丟錯):不卡在舊頁,收這一框的再自己 reload;沒有 aib-page.js 也照舊 reload
+      const stuck = mkWin('/r40/chat.html', null, true), took = []; stuck.AIB_PAGE.newBuild = () => { throw new Error('x'); }; stuck.AIB_PAGE._auth.stash = () => took.push('stash');
+      await two(stuck); const bare = mkWin('/r40/chat.html', null, true); bare.AIB_PAGE = undefined; await two(bare);
+      ok(stuck.reloads.join() === 'reload' && took.join() === 'stash' && bare.reloads.join() === 'reload', 'reason: r45_build_change_top_stuck_still_swaps ' + JSON.stringify([stuck.reloads, took, bare.reloads]));
+    })().catch((e) => { if (e && e.code === 'ERR_ASSERTION') throw e; ok(false, 'reason: r45_build_change_threw ' + (e && e.stack)); }));
+    // 換完回到原本那一席:席清單到了才放回;那一席不在了 ⇒ 共同對話;已經自己換到別的窗 ⇒ 不搶
+    { const i = ws.indexOf('    if (S.whereBack && S.seats.length)'), j = ws.indexOf('\n', i), line = ws.slice(i, j);
+      const run = (S, ids) => { vm.runInContext(line, vm.createContext({ S, seatById: (id) => (ids.includes(id) ? { seat_id: id } : null) })); return S; };
+      const early = run({ mode: 'shared', whereBack: 'seat_a', seats: [] }, []), back = run({ mode: 'shared', whereBack: 'seat_a', seats: [1] }, ['seat_a']), gone = run({ mode: 'shared', whereBack: 'seat_x', seats: [1] }, ['seat_a']), moved = run({ mode: 'seat_c', whereBack: 'seat_a', seats: [1] }, ['seat_a', 'seat_c']);
+      ok(i > 0 && early.mode === 'shared' && early.whereBack === 'seat_a' && back.mode === 'seat_a' && !back.whereBack && gone.mode === 'shared' && !gone.whereBack && moved.mode === 'seat_c' && ws.includes("    if (S.whereBack && S.seats.length) { if (S.mode === 'shared' && seatById(S.whereBack)) S.mode = S.whereBack; S.whereBack = ''; } // 換版 / 重新配對前停的那一席:席清單到了才放回(aeb5c M1)\n    const seat = S.mode !== 'shared'"), 'reason: r45_build_change_back_to_seat ' + JSON.stringify([early, back, gone, moved])); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
@@ -11989,13 +12035,13 @@ const shortcutChecks = (async () => {
 ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includes('關掉後 Claude 席不再讀這份指令') && !ws.includes("'所有 AI 都會照這份指令做'") && !ws.includes('>所有 AI 都會照這份指令做') && ws.includes("['', skTruth(b.on, b.name)]]],") && ws.includes("'啟用時' + skTruth(true, b.name)") && ws.includes("${esc('啟用時' + skTruth(true, ''))} · 改動不會自動推上共用倉"), 'reason: sk_words_claim_aib_seats');
 // Andy 12-15(經 9ad07,附圖 md_dbbcd4a88a3b559a)送出紀錄面板:最新在最下面、打開選最下面;↑↓ 兩端循環;✕ 關;清空先確認、只刪沒加星的;不露 seat_ 全碼
 {
-  const h0 = ws.indexOf('  function ctHistTo(to) {'), h1 = ws.indexOf('  function ctHistPut(i) {');
+  const h0 = ws.indexOf('  const CTK = {'), h1 = ws.indexOf('  function ctHistPut(i) {');
   ok(h0 > 0 && h1 > h0, 'reason: hist_block_missing');
   const calls = [], says = [];
   const cx = vm.createContext({ CT: { hist: null, histSel: 0, favs: [{ text: '有星那則' }] }, S: {}, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), tfs: (a) => 'T' + a, seatName: (x) => x.name, seatById: (id) => (id === 'seat_9ad0767f8dc2bb6e' ? { name: 'AIB2整合統籌' } : null),
-    ctHas: () => true, ctFavLoad: async () => cx.CT.favs, render: () => {}, requestAnimationFrame: () => {}, document: { querySelector: () => null }, errText: (e) => String(e && e.code), say: (m) => says.push(m),
+    ctHas: () => true, ctFavLoad: async () => cx.CT.favs, render: () => {}, requestAnimationFrame: () => {}, document: { querySelector: () => null }, errText: (e) => String(e && e.code), say: (m) => says.push(m), askLang: () => 'zh-TW',
     act: async (t, b) => { calls.push(t + ' ' + JSON.stringify(b)); if (b && b.keep_starred) { if (cx.KS) return { deleted: 2, kept: 1 }; throw Object.assign(new Error('bad'), { status: 400 }); } return t === 'send_history_list' ? { history: [{ n: 7, text: '最新那則' }, { n: 6, text: '有星那則' }, { n: 5, text: '最舊那則' }] } : { deleted: 1 }; } });
-  vm.runInContext(ws.slice(h0, h1) + 'this.F = { ctHistHtml, ctHistTo, ctHistClear };', cx);
+  vm.runInContext(ws.slice(h0, h1) + 'this.F = { ctHistHtml, ctHistTo, ctHistClear }; this.CTK = CTK;', cx);
   cx.CT.hist = [{ text: '最新那則', at: 3, to: 'seat:seat_9ad0767f8dc2bb6e' }, { text: '有星那則', at: 2, to: 'shared' }, { text: '最舊那則', at: 1, to: 'seat:seat_ab12c0000000000' }];
   const h = cx.F.ctHistHtml(), ord = [...h.matchAll(/<span class="cthx">([^<]*)<\/span>/g)].map((m) => m[1]);
   ok(JSON.stringify(ord) === '["最舊那則","有星那則","最新那則"]' && /class="cthr on" data-cthist="0"><span class="cthx">最新那則/.test(h) && h.indexOf('data-cthist="0"') > h.indexOf('data-cthist="2"'), 'reason: hist_newest_at_bottom ' + ord);
@@ -12010,7 +12056,38 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     calls.length = 0; cx.KS = true; cx.CT.hist = [{ text: '最新那則', at: 3 }, { text: '有星那則', at: 2 }];
     await cx.F.ctHistClear();
     ok(JSON.stringify(calls) === JSON.stringify(['send_history_delete {"all":true,"keep_starred":true}']) && JSON.stringify(cx.CT.hist.map((x) => x.text)) === '["有星那則"]', 'reason: hist_clear_not_one_request ' + JSON.stringify(calls));
+    // r45 後端新欄位(q_cdeb89d1):backup not_cleared ⇒ 明講備份沒刪;cleared / none / 沒帶 ⇒ 不多說
+    const clr = async (ans) => { says.length = 0; cx.KS = false; cx.ANS = ans; cx.CT.hist = [{ text: '最新那則', at: 3 }]; await cx.F.ctHistClear(); return says.join('|'); };
+    cx.act = async (t, b) => { if (b && b.keep_starred) { if (cx.ANS instanceof Error) throw cx.ANS; return cx.ANS; } return { history: [] }; };
+    const nc = await clr({ deleted: 1, kept: 0, backup: 'not_cleared' }), cl = await clr({ deleted: 1, kept: 0, backup: 'cleared' }), nn = await clr({ deleted: 1, kept: 0, backup: 'none' }), old = await clr({ deleted: 1, kept: 0 });
+    ok(nc === '紀錄清掉了,但舊的備份檔沒刪掉' && cl === '' && nn === '' && old === '', 'reason: r45_hist_backup_not_cleared_said ' + JSON.stringify([nc, cl, nn, old]));
+    // 備份資料夾不是一般資料夾(409 backup_folder_not_plain {path}):哪個資料夾、為什麼、送出照常但不記錄;路徑當純文字
+    const np = await clr(Object.assign(new Error('x'), { status: 409, code: 'backup_folder_not_plain', body: { code: 'backup_folder_not_plain', path: '/data/aibd/chat-keep-backup', message: 'm' } }));
+    const other = await clr(Object.assign(new Error('x'), { status: 500, code: 'internal', body: { code: 'internal' } }));
+    ok(np.includes('備份資料夾不是一般的資料夾') && np.includes(':/data/aibd/chat-keep-backup。') && np.includes('送出不受影響') && !np.includes('internal') && other === '沒清成:internal', 'reason: r45_hist_backup_not_plain_said ' + JSON.stringify([np, other]));
   })());
+  // 沒在記次數:清單上方一行,白話原因、不露代號、說自動加入最愛也停;有在記 / 舊後端沒帶 ⇒ 不出;讀不出備份資料夾 ⇒ 紅字那行
+  { cx.CT.histConf = false; cx.CT.counting = 'key_wrong_length'; const a = cx.F.ctHistHtml(); cx.CT.counting = 'key_unreadable'; const b = cx.F.ctHistHtml(); cx.CT.counting = 'zzz'; const c = cx.F.ctHistHtml(); cx.CT.counting = null; const d = cx.F.ctHistHtml();
+    cx.CT.histErr = 'X 讀不出'; const e2 = cx.F.ctHistHtml(); cx.CT.histErr = '';
+    ok(a.includes('<div class="cthoff" role="status">目前沒有在記次數:記次數用的鑰匙檔長度不對(可能壞了或被換過)。自動加入最愛也跟著停了;送出照常。</div>') && b.includes('讀不到記次數用的鑰匙檔') && c.includes('原因不明') && !/key_wrong_length|key_unreadable|zzz/.test(a + b + c) && !d.includes('cthoff') && e2.includes('<div class="cthoff bad" role="alert">X 讀不出</div>'), 'reason: r45_hist_counting_off_line'); }
+  // 四語:同一組鍵、都不空、不露代號;換語言真的換字;紅字那行在 ws.css
+  { const L = ['zh-TW', 'en', 'ja', 'ko'], K = Object.keys(cx.CTK['zh-TW']).sort().join();
+    const same = L.every((l) => cx.CTK[l] && Object.keys(cx.CTK[l]).sort().join() === K && Object.values(cx.CTK[l]).every((v) => v && !/key_wrong_length|key_unreadable|backup_folder_not_plain/.test(v)) && cx.CTK[l].off.includes('{why}') && cx.CTK[l].nplain.includes('{path}'));
+    const by = L.map((l) => { cx.askLang = () => l; return vm.runInContext("ctK('off').replace('{why}', ctOffWhy('key_unreadable'))", cx); }); cx.askLang = () => 'zh-TW';
+    ok(same && new Set(by).size === 4 && by[1].startsWith('Send counts are off: the key file') && fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8').includes('.cthoff.bad{color:var(--red)}'), 'reason: r45_hist_fields_four_langs ' + JSON.stringify(by)); }
+  // 讀清單 / 送出時記下:counting {on:false, why} ⇒ 出;{on:true} 或沒帶 ⇒ 不出;送出的 counting_off 一樣(null = 有在記);409 不是一般資料夾 ⇒ histErr
+  { const prevHist = lateChecks[lateChecks.length - 1]; lateChecks.push((async () => {
+    await prevHist; // 同一個 cx:等清空那組跑完才換 act,不然兩組交錯
+    const run = async (ans) => { cx.CT.hist = null; cx.CT.counting = null; cx.CT.histErr = ''; cx.act = async () => { if (ans instanceof Error) throw ans; return ans; }; await vm.runInContext('ctHistLoad()', cx); return [cx.CT.counting, cx.CT.histErr]; };
+    const r1 = await run({ history: [], counting: { on: false, why: 'key_unreadable' } }), r2 = await run({ history: [], counting: { on: true } }), r3 = await run({ history: [] });
+    const r4 = await run(Object.assign(new Error('x'), { status: 409, code: 'backup_folder_not_plain', body: { code: 'backup_folder_not_plain', path: '/p/b' } }));
+    ok(r1[0] === 'key_unreadable' && r2[0] === null && r3[0] === null && r4[1].includes('/p/b') && r1[1] === '', 'reason: r45_hist_counting_read ' + JSON.stringify([r1, r2, r3, r4]));
+    cx.SECRETISH = { test: () => false }; cx.ctAutoFav = () => {}; cx.CT.hist = []; cx.CT.counting = null;
+    await vm.runInContext('ctHistAdd("一句", "shared", { n: 1, count: 1, auto_fav_added: false, counting_off: "key_wrong_length" })', cx); const s1 = cx.CT.counting;
+    await vm.runInContext('ctHistAdd("二句", "shared", { n: 2, count: 1, auto_fav_added: false, counting_off: null })', cx); const s2 = cx.CT.counting;
+    cx.CT.counting = 'key_unreadable'; await vm.runInContext('ctHistAdd("三句", "shared", { n: 3, count: 1 })', cx); const s3 = cx.CT.counting;
+    ok(s1 === 'key_wrong_length' && s2 === null && s3 === 'key_unreadable', 'reason: r45_hist_counting_from_send ' + JSON.stringify([s1, s2, s3]));
+  })()); }
   // 鍵:↑ 舊一則、↓ 新一則,兩端循環;打開選最新(最下面)並捲過去;Esc 先關確認;點清空先確認、✕ 關
   ok(ws.includes("CT.histSel = (CT.histSel + (e.key === 'ArrowUp' ? 1 : n - 1)) % n; render(); ctHistScroll(); }") && ws.includes("CT.histOpen = true; CT.histSel = 0; CT.histConf = false; render(); ctHistScroll();") && ws.includes("if (CT.histConf) CT.histConf = false; else CT.histOpen = false;") && ws.includes("if (x.closest('[data-cthclear]')) { e.stopPropagation(); ctFavLoad().then(() => { CT.histConf = true; render(); }); return; }") && ws.includes("if (x.closest('[data-cthclose]')) { e.stopPropagation(); CT.histOpen = false;") && !ws.includes("act('send_history_delete', { all: true })"), 'reason: hist_keys_and_clicks');
 }
