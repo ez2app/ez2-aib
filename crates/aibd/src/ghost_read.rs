@@ -377,7 +377,8 @@ pub async fn list(st: &AppState, counts_only: bool, lim: Limits) -> Value {
     let left = match procs.clone() {
         Some(p) => {
             let m = metas.clone();
-            tokio::task::spawn_blocking(move || crate::ghost_left::left_with(&p, &m))
+            let r = crate::ghost_left::reapers_of(|| st.sessions.live_roots());
+            tokio::task::spawn_blocking(move || crate::ghost_left::left_with(&p, &m, r.as_ref()))
                 .await
                 .ok()
         }

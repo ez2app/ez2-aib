@@ -1690,6 +1690,12 @@ impl Sessions {
             .map(|e| e.rec.id.clone())
     }
 
+    /// The root pid of every session aibd runs now, stopping ones too (on Linux each is a
+    /// seat's reaper: r46 ghost-end, afb95 NOTE 1).
+    pub fn live_roots(&self) -> Vec<u32> {
+        lock(&self.inner).live.values().map(|e| e.rec.pid).collect()
+    }
+
     /// `seat_id` has a session running now (not stopping, not waiting for a slot).
     pub fn has_live(&self, seat_id: &str) -> bool {
         lock(&self.inner)

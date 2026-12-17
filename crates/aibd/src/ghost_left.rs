@@ -14,8 +14,13 @@
 //! reads it from the process's PEB; a 32-/64-bit mix may not be read, afb95 L3), a look that
 //! failed. The list says nothing rather than guess.
 //!
-//! Linux: aibd is its seats' subreaper (`aib_sys::report_fd`), so what a seat leaves stays under
-//! aibd and is not listed here; only what reached init or a user manager is.
+//! Linux (afb95 NOTE-r46-ghost-end 1, the first choice): each seat runs under its own reaper
+//! (`platform::reaper`, this same program), so what a seat leaves is adopted by that reaper and
+//! never has its parent gone. A reaper's children count as left once aibd runs no session on
+//! that reaper ([`Reapers`]): the root exit's stop could not end them, or an earlier aibd left
+//! the reaper behind. A reaper is never offered itself (it blocks TERM and holds nothing of its
+//! own); a reaper younger than [`REAPER_SETTLE`] is not judged (its session may not be recorded
+//! yet). Elsewhere seats are not wrapped and this rule is off.
 //!
 //! The page gets the program's file name only. Its full path takes part in the row's `id` and
 //! nothing else (afb95 decision 2, L2).
@@ -57,20 +62,60 @@ pub fn left_id(pid: u32, started: u64, exe: &Path) -> String {
         .collect()
 }
 
-/// The snapshot's candidates: this account, not aibd or under it, parent gone.
-pub fn orphans(procs: &[Proc], aibd: u32) -> Vec<u32> {
-    let Some(me) = procs
-        .iter()
-        .find(|p| p.pid == aibd)
-        .and_then(|p| p.user.clone())
-    else {
+/// A reaper started less than this many seconds ago is not judged: aibd may not have recorded
+/// its session yet.
+pub const REAPER_SETTLE: u64 = 60;
+
+/// Linux: what tells a seat's reaper whose session aibd no longer runs (module doc).
+#[derive(Debug, Clone, Default)]
+pub struct Reapers {
+    /// the root pid of every session aibd runs now ([`crate::sessions::Sessions::live_roots`])
+    pub live: Vec<u32>,
+    /// now, seconds since 1970
+    pub now: u64,
+}
+
+/// The reaper rule where seats run under one: Linux only.
+pub fn reapers_of(live: impl FnOnce() -> Vec<u32>) -> Option<Reapers> {
+    cfg!(target_os = "linux").then(|| Reapers {
+        live: live(),
+        now: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+    })
+}
+
+/// The snapshot's candidates: this account, not aibd or under it, parent gone; with
+/// `reapers` (Linux) also a child of a reaper aibd runs no session on.
+pub fn orphans(procs: &[Proc], aibd: u32, reapers: Option<&Reapers>) -> Vec<u32> {
+    let Some(own) = procs.iter().find(|p| p.pid == aibd) else {
         return Vec::new();
+    };
+    let Some(me) = own.user.clone() else {
+        return Vec::new();
+    };
+    // under aibd ⇒ every parent up to aibd is in the snapshot: never "parent gone"
+    let gone = |pid: u32| pid <= 1 || !procs.iter().any(|q| q.pid == pid);
+    let is_reaper = |q: &Proc| {
+        reapers.is_some()
+            && q.pid != aibd
+            && q.name == own.name
+            && q.user.as_ref() == Some(&me)
+            && (q.parent == aibd || gone(q.parent))
+    };
+    let idle_reaper = |pid: u32| {
+        reapers.is_some_and(|r| {
+            !r.live.contains(&pid)
+                && procs.iter().any(|q| {
+                    q.pid == pid && is_reaper(q) && q.start.saturating_add(REAPER_SETTLE) <= r.now
+                })
+        })
     };
     procs
         .iter()
         .filter(|p| p.pid > 1 && p.pid != aibd && p.user.as_ref() == Some(&me))
-        // under aibd ⇒ every parent up to aibd is in the snapshot: never "parent gone"
-        .filter(|p| p.parent <= 1 || !procs.iter().any(|q| q.pid == p.parent))
+        .filter(|p| !is_reaper(p))
+        .filter(|p| gone(p.parent) || idle_reaper(p.parent))
         .map(|p| p.pid)
         .collect()
 }
@@ -94,7 +139,8 @@ pub fn seat_of_cwd<'a>(
 
 /// The left programs from a snapshot, the candidates' (folder, program path), and a fresh
 /// [`aib_sys::endone::look`] of each (`look`; `None` = not read ⇒ not listed). `me` is this
-/// account as `look` gives it.
+/// account as `look` gives it; `reapers` as in [`orphans`].
+#[allow(clippy::too_many_arguments)] // each is one fact read apart, so tests give their own
 pub fn left_from(
     procs: &[Proc],
     aibd: u32,
@@ -103,9 +149,10 @@ pub fn left_from(
     paths: &BTreeMap<u32, (PathBuf, PathBuf)>,
     look: impl Fn(u32) -> Option<Seen>,
     me: &[u8],
+    reapers: Option<&Reapers>,
 ) -> Vec<Left> {
     let mut out = Vec::new();
-    for pid in orphans(procs, aibd) {
+    for pid in orphans(procs, aibd, reapers) {
         let Some(p) = procs.iter().find(|p| p.pid == pid) else {
             continue;
         };
@@ -201,9 +248,13 @@ fn drive_path(p: PathBuf) -> PathBuf {
 }
 
 /// The left programs now from a snapshot already taken. Blocking.
-pub fn left_with(procs: &[Proc], metas: &[aib_store::SeatMeta]) -> Vec<Left> {
+pub fn left_with(
+    procs: &[Proc],
+    metas: &[aib_store::SeatMeta],
+    reapers: Option<&Reapers>,
+) -> Vec<Left> {
     let aibd = std::process::id();
-    let cands = orphans(procs, aibd);
+    let cands = orphans(procs, aibd, reapers);
     if cands.is_empty() {
         return Vec::new();
     }
@@ -221,6 +272,7 @@ pub fn left_with(procs: &[Proc], metas: &[aib_store::SeatMeta]) -> Vec<Left> {
         &paths,
         |pid| aib_sys::endone::look(pid).ok(),
         &me,
+        reapers,
     )
 }
 
@@ -228,9 +280,11 @@ pub fn left_with(procs: &[Proc], metas: &[aib_store::SeatMeta]) -> Vec<Left> {
 /// after it).
 pub async fn left_now(st: &AppState) -> Vec<Left> {
     let store = st.store.clone();
+    let reapers = reapers_of(|| st.sessions.live_roots());
     tokio::task::spawn_blocking(move || {
         let metas = store.seat_metas().unwrap_or_default();
-        crate::ghost_read::procs_now().map_or_else(Vec::new, |p| left_with(&p, &metas))
+        crate::ghost_read::procs_now()
+            .map_or_else(Vec::new, |p| left_with(&p, &metas, reapers.as_ref()))
     })
     .await
     .unwrap_or_default()
@@ -322,13 +376,65 @@ mod tests {
         let me = mine();
         assert!(me.is_some(), "this test's own account is read");
         let s = snap(&me);
-        let mut got = orphans(&s, AIBD);
+        let mut got = orphans(&s, AIBD, None);
         got.sort_unstable();
         assert_eq!(got, vec![300, 301, 400]);
         // aibd's own user not read ⇒ nobody
         let mut t = snap(&me);
         t[1].user = None;
-        assert!(orphans(&t, AIBD).is_empty());
+        assert!(orphans(&t, AIBD, None).is_empty());
+    }
+
+    /// Linux (afb95 NOTE 1): a child of a seat's reaper counts as left once aibd runs no
+    /// session on that reaper and the reaper has settled; a reaper an earlier aibd left counts
+    /// too; a reaper is never offered itself; a child of another program aibd started (git) is
+    /// not; with the rule off (not Linux) nothing under aibd is.
+    #[test]
+    fn a_reapers_children_are_left_once_aibd_runs_no_session_on_it() {
+        let me = mine();
+        assert!(me.is_some(), "this test's own account is read");
+        let now = 1_700_001_000;
+        let named = |pid: u32, parent: u32, name: &str, start: u64| Proc {
+            name: name.into(),
+            start,
+            ..p(pid, parent, &me)
+        };
+        let old = now - REAPER_SETTLE;
+        let s = vec![
+            named(AIBD, 1, "aibd", 1),
+            // a reaper aibd started, its seat ended, one program left under it
+            named(500, AIBD, "aibd", old),
+            named(501, 500, "node", old),
+            named(502, 501, "node", old),
+            // a reaper an earlier aibd left
+            named(600, 1, "aibd", 1),
+            named(601, 600, "node", 1),
+            // a reaper just started: its session may not be recorded yet
+            named(650, AIBD, "aibd", old + 1),
+            named(651, 650, "claude", old + 1),
+            // a short helper aibd started, with its own child
+            named(700, AIBD, "git", old),
+            named(701, 700, "git", old),
+        ];
+        let at = |live: Vec<u32>| {
+            let mut got = orphans(&s, AIBD, Some(&Reapers { live, now }));
+            got.sort_unstable();
+            got
+        };
+        assert_eq!(at(vec![]), vec![501, 601], "reason: idle_reaper_rule");
+        assert_eq!(
+            at(vec![500, 600]),
+            Vec::<u32>::new(),
+            "reason: live_session_listed"
+        );
+        assert_eq!(
+            at(vec![600]),
+            vec![501],
+            "reason: live_roots_not_per_reaper"
+        );
+        // rule off: nothing under aibd; only what lost its parent (elsewhere there are no
+        // reapers, so this one is a plain orphan there)
+        assert_eq!(orphans(&s, AIBD, None), vec![600], "reason: off_rule_lists");
     }
 
     /// A folder is a seat's by whole components; the deepest seat wins; the home folder or
@@ -383,7 +489,7 @@ mod tests {
             400 => Some(seen(400, ME, "/opt/n/bin/node", Some(true))),
             _ => Some(seen(pid, ME, "/opt/n/bin/node", None)),
         };
-        let got = left_from(&s, AIBD, &seats(), None, &paths(), look, ME);
+        let got = left_from(&s, AIBD, &seats(), None, &paths(), look, ME, None);
         assert_eq!(got.len(), 1, "{got:?}");
         let l = &got[0];
         assert_eq!((l.pid, l.name.as_str()), (300, "node"));
@@ -400,7 +506,16 @@ mod tests {
             Some(seen(300, ME, "/opt/n/bin/node", Some(true))),
             None,
         ] {
-            let got = left_from(&s, AIBD, &seats(), None, &paths(), |_| other.clone(), ME);
+            let got = left_from(
+                &s,
+                AIBD,
+                &seats(),
+                None,
+                &paths(),
+                |_| other.clone(),
+                ME,
+                None,
+            );
             assert!(got.is_empty(), "{other:?}");
         }
     }

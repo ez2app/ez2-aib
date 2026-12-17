@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# XG1–XG10 (ghost_left.rs; 18992 12-18; DESIGN-r46-ghost-end-18992-1218 §1, afb95
+# XG1–XG14 (ghost_left.rs; 18992 12-18; DESIGN-r46-ghost-end-18992-1218 §1, afb95
 # REVIEW-r46-ghost-end §4.1 M1 L2): a left program is this account's orphan outside aibd, in a
 # seat's own folder by whole components (never the home folder or above), looked at again as this
 # account with no open terminal; the page gets its file name, the path only feeds the id. Each
@@ -10,8 +10,8 @@ umask 022  # S88: self-hosted runners start at 077; knives must see the mode Git
 xg() { python3 -I scripts/knife.py crates/aibd/src/ghost_left.rs "$1" "$2" --expect-fail "$3" \
         -- cargo test -p aibd --locked --lib "ghost_left::tests::$3"; }
 # XG1 a program whose parent still runs is listed
-xg '        .filter(|p| p.parent <= 1 || !procs.iter().any(|q| q.pid == p.parent))' \
-   '        .filter(|p| p.parent <= 1 || procs.iter().any(|q| q.pid == p.parent))' \
+xg '    let gone = |pid: u32| pid <= 1 || !procs.iter().any(|q| q.pid == pid);' \
+   '    let gone = |pid: u32| pid <= 1 || procs.iter().any(|q| q.pid == pid);' \
    only_this_accounts_orphans_outside_aibd_are_candidates
 # XG2 (M1) another account's orphan is listed
 xg '        .filter(|p| p.pid > 1 && p.pid != aibd && p.user.as_ref() == Some(&me))' \
@@ -46,3 +46,16 @@ xg '    h.update(exe.to_string_lossy().as_bytes());' \
 # XG10 (L2) the page gets the full path
 xg '        "exe": l.name,' '        "exe": l.want.exe,' \
    the_id_holds_the_path_and_the_page_gets_the_name_only
+# XG11 (afb95 NOTE 1) a reaper's children are left while aibd still runs its session
+xg '            !r.live.contains(&pid)' '            (!r.live.contains(&pid) || true)' \
+   a_reapers_children_are_left_once_aibd_runs_no_session_on_it
+# XG12 a reaper is judged before its session can be recorded
+xg '                    q.pid == pid && is_reaper(q) && q.start.saturating_add(REAPER_SETTLE) <= r.now' \
+   '                    q.pid == pid && is_reaper(q) && q.start <= r.now' \
+   a_reapers_children_are_left_once_aibd_runs_no_session_on_it
+# XG13 a reaper an earlier aibd left is offered itself
+xg '        .filter(|p| !is_reaper(p))' '        .filter(|p| !is_reaper(p) || p.parent <= 1)' \
+   a_reapers_children_are_left_once_aibd_runs_no_session_on_it
+# XG14 any program aibd started counts as a reaper (a git helper's child is listed)
+xg '            && q.name == own.name' '            && (q.name == own.name || q.parent == aibd)' \
+   a_reapers_children_are_left_once_aibd_runs_no_session_on_it

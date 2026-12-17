@@ -159,11 +159,41 @@ pub fn answer(e: Ended, l: &Left, hard: bool) -> (StatusCode, Value) {
     }
 }
 
-async fn find(st: &AppState, id: &str) -> Option<Left> {
-    crate::ghost_left::left_now(st)
-        .await
-        .into_iter()
-        .find(|l| l.id == id)
+/// What [`end`] reads and does outside itself: the daemon's is [`Live`]; a test gives its own
+/// (afb95 NOTE-r46-ghost-end 3: the list changed between the window and the end).
+pub trait World {
+    /// the row `id` in a fresh left list
+    fn find(&self, id: &str) -> impl std::future::Future<Output = Option<Left>> + Send;
+    /// the fingerprint said yes to this very ask with `ticket`
+    fn approved(&self, ticket: &str, ask: &crate::owner_ok::Ask) -> bool;
+    /// end the one program, checked on what is ended
+    fn end_one(
+        &self,
+        want: aib_sys::endone::Want,
+        hard: bool,
+    ) -> impl std::future::Future<Output = Ended> + Send;
+}
+
+/// The daemon's world: the live list, the owner check, the real end.
+pub struct Live<'a>(pub &'a AppState);
+
+impl World for Live<'_> {
+    async fn find(&self, id: &str) -> Option<Left> {
+        crate::ghost_left::left_now(self.0)
+            .await
+            .into_iter()
+            .find(|l| l.id == id)
+    }
+
+    fn approved(&self, ticket: &str, ask: &crate::owner_ok::Ask) -> bool {
+        crate::owner_ok::approved_for(ticket, ask)
+    }
+
+    async fn end_one(&self, want: aib_sys::endone::Want, hard: bool) -> Ended {
+        tokio::task::spawn_blocking(move || aib_sys::endone::end_checked(&want, hard))
+            .await
+            .unwrap_or(Ended::Failed)
+    }
 }
 
 fn changed() -> Response {
@@ -176,6 +206,11 @@ fn changed() -> Response {
 
 /// `ghost_end {id, idem_key, hard?, ticket?}`.
 pub async fn end(st: AppState, body: Value, by: String) -> Response {
+    end_in(&Live(&st), body, by).await
+}
+
+/// [`end`] in a given world.
+pub async fn end_in(w: &impl World, body: Value, by: String) -> Response {
     let id = body.get("id").and_then(Value::as_str).filter(|i| id_ok(i));
     let key = body
         .get("idem_key")
@@ -199,7 +234,7 @@ pub async fn end(st: AppState, body: Value, by: String) -> Response {
             "Windows ends a left program only by force",
         );
     }
-    let Some(l) = find(&st, id).await else {
+    let Some(l) = w.find(id).await else {
         return changed();
     };
     if hard && !memo().hard_ok(id, Instant::now(), cfg!(windows)) {
@@ -213,17 +248,14 @@ pub async fn end(st: AppState, body: Value, by: String) -> Response {
     let Some(ticket) = body.get("ticket").and_then(Value::as_str) else {
         return crate::repos::asked(&ask);
     };
-    if !crate::owner_ok::approved_for(ticket, &ask) {
+    if !w.approved(ticket, &ask) {
         return crate::repos::not_approved();
     }
     // after the window: the same row, the same program, still in the seat's folder
-    let Some(now) = find(&st, id).await.filter(|n| n.want == l.want) else {
+    let Some(now) = w.find(id).await.filter(|n| n.want == l.want) else {
         return changed();
     };
-    let want = now.want.clone();
-    let ended = tokio::task::spawn_blocking(move || aib_sys::endone::end_checked(&want, hard))
-        .await
-        .unwrap_or(Ended::Failed);
+    let ended = w.end_one(now.want.clone(), hard).await;
     tracing::info!(target: "aibd::ghost", pid = now.pid, hard, code = ended.code(), "ghost_end");
     let (code, v) = answer(ended, &now, hard);
     {
@@ -322,6 +354,76 @@ mod tests {
             assert_eq!(c, code, "{e:?}");
             assert!(v.get("ended").is_none(), "{e:?}");
         }
+    }
+
+    /// A fake world: the list each read gives in turn, a fingerprint that says yes to the ask it
+    /// was shown, and the ends it was asked for.
+    struct Fake {
+        reads: Mutex<VecDeque<Option<Left>>>,
+        shown: Mutex<Option<crate::owner_ok::Ask>>,
+        ended: Mutex<Vec<(Want, bool)>>,
+    }
+
+    impl Fake {
+        fn new(reads: Vec<Option<Left>>) -> Fake {
+            Fake {
+                reads: Mutex::new(reads.into()),
+                shown: Mutex::new(None),
+                ended: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl World for Fake {
+        async fn find(&self, id: &str) -> Option<Left> {
+            let next = self.reads.lock().unwrap().pop_front().flatten();
+            next.filter(|l| l.id == id)
+        }
+
+        fn approved(&self, ticket: &str, ask: &crate::owner_ok::Ask) -> bool {
+            *self.shown.lock().unwrap() = Some(ask.clone());
+            ticket == "t-yes"
+        }
+
+        async fn end_one(&self, want: Want, hard: bool) -> Ended {
+            self.ended.lock().unwrap().push((want, hard));
+            Ended::Sent
+        }
+    }
+
+    async fn status_and_body(r: Response) -> (StatusCode, Value) {
+        let code = r.status();
+        let b = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
+        (code, serde_json::from_slice(&b).unwrap_or(Value::Null))
+    }
+
+    /// afb95 NOTE-r46-ghost-end 3: the list changed between the fingerprint and the end (the
+    /// program went, or another program took its row's place) ⇒ 409 `changed`, nothing ended;
+    /// the same list ⇒ the one program ended. Windows only by force.
+    #[tokio::test]
+    async fn a_list_changed_after_the_fingerprint_is_409_and_ends_nothing() {
+        let hard = cfg!(windows);
+        let l = left();
+        let mut other = left();
+        other.want.start += 1;
+        let body =
+            |key: &str| json!({"id": l.id, "idem_key": key, "hard": hard, "ticket": "t-yes"});
+        for (n, after) in [(1, None), (2, Some(other.clone()))] {
+            let w = Fake::new(vec![Some(l.clone()), after]);
+            let (code, v) =
+                status_and_body(end_in(&w, body(&format!("nt3-{n}")), "page:1".into()).await).await;
+            assert_eq!(code, StatusCode::CONFLICT, "reason: not_409 {n}");
+            assert_eq!(v["code"], "changed", "reason: not_changed {n}");
+            assert!(
+                w.ended.lock().unwrap().is_empty(),
+                "reason: ended_on_change {n}"
+            );
+            assert!(w.shown.lock().unwrap().is_some(), "reason: no_window {n}");
+        }
+        let w = Fake::new(vec![Some(l.clone()), Some(l.clone())]);
+        let (code, _) = status_and_body(end_in(&w, body("nt3-3"), "page:1".into()).await).await;
+        assert_eq!(code, StatusCode::OK, "reason: same_list_refused");
+        assert_eq!(*w.ended.lock().unwrap(), vec![(l.want.clone(), hard)]);
     }
 
     #[test]

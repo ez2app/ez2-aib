@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# XE1–XE7 (ghost_end.rs; 18992 12-18; DESIGN-r46-ghost-end-18992-1218 §2, afb95
+# XE1–XE9 (ghost_end.rs; 18992 12-18; DESIGN-r46-ghost-end-18992-1218 §2, afb95
 # REVIEW-r46-ghost-end §4.2 M3 L1): the ask and the force are two fingerprint kinds whose words
 # are aibd's own lookup; force only after an ask to that row; the same idem_key ends nothing
 # twice; only a signal sent is an end. Each rule, broken, turns its own test red. Run from the
@@ -31,3 +31,11 @@ xe '        while self.answers.len() > KEEP_ANSWERS {' '        while self.answe
 # XE7 "cannot end it safely" answers 200
 xe '            StatusCode::NOT_IMPLEMENTED,' '            StatusCode::OK,' \
    only_a_sent_signal_is_an_end
+# XE8 (afb95 NOTE 3) the list is not read again after the fingerprint
+xe '    let Some(now) = w.find(id).await.filter(|n| n.want == l.want) else {' \
+   '    let Some(now) = Some(l.clone()).filter(|n| n.want == l.want && !id.is_empty()) else {' \
+   a_list_changed_after_the_fingerprint_is_409_and_ends_nothing
+# XE9 (afb95 NOTE 3) the row read again is taken by its id alone (another program in its place)
+xe '    let Some(now) = w.find(id).await.filter(|n| n.want == l.want) else {' \
+   '    let Some(now) = w.find(id).await.filter(|n| n.id == l.id) else {' \
+   a_list_changed_after_the_fingerprint_is_409_and_ends_nothing
