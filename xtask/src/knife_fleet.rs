@@ -547,6 +547,7 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
     );
     let mut seeded: BTreeSet<String> = BTreeSet::new();
     let mut continued_rows = 0usize;
+    let mut stop_sha = String::new();
     if let Some(want) = &cont {
         let ledger_s = ledger.display().to_string();
         let bytes = std::fs::read(&ledger).map_err(|e| format!("{ledger_s}: {e}"))?;
@@ -556,6 +557,7 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
         let names: BTreeSet<String> = mine.iter().map(|(k, _)| k.clone()).collect();
         let prev = read_jsonl(std::slice::from_ref(&ledger_s))?;
         continued_rows = prev.len();
+        stop_sha.clone_from(&got);
         seeded = continue_rows(&prev, host, &names)?
             .iter()
             .filter_map(|r| r["knife"].as_str().map(str::to_owned))
@@ -650,12 +652,22 @@ fn cmd_run(args: &[String]) -> Result<u8, String> {
     let ended = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
+    let cont_reused = if cont.is_some() { reused } else { 0 };
+    if cont.is_some() {
+        // afb95 12-18: the engine's reused_bit counts these; they are this run's own BITs from
+        // before its stop, not a cache, and are said apart
+        println!(
+            "{}",
+            continued_line(host, continued_rows, cont_reused, &stop_sha, started)
+        );
+    }
     let meta = serde_json::json!({"host": host, "os": std::env::consts::OS, "commit": commit,
         "plan_sha256": sha_hex(&std::fs::read(plan_path).map_err(|e| format!("{plan_path}: {e}"))?),
         "run_id": run_id, "started": started, "ended": ended,
         "cache": if cont.is_some() { "continue" } else if seeded.is_empty() { "off" } else { "page" },
         "reused": reused, "tree": "commit",
         "continued_from_sha256": cont, "continued_rows": continued_rows,
+        "continued_reused": cont_reused, "continued_at": cont.as_ref().map(|_| started),
         "script": only, "script_sha256": script_sha,
         "knives": names.len(), "runner_bit": sum.bit, "runner_survived": sum.survived,
         "runner_not_fallen": sum.not_fallen, "runner_not_run": sum.not_run});
@@ -743,7 +755,12 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
         .collect();
     problems.extend(merge_check(&placed, &pairs));
     let count = |t: &str| rows.iter().filter(|(_, r)| r["status"] == t).count();
-    let cached = rows.iter().filter(|(_, r)| r["reused"] == true).count();
+    let is_cont = |h: &str| hosts_meta.get(h).is_some_and(|m| m["cache"] == "continue");
+    let continued = rows
+        .iter()
+        .filter(|(h, r)| r["reused"] == true && is_cont(h))
+        .count();
+    let cached = rows.iter().filter(|(_, r)| r["reused"] == true).count() - continued;
     let others = rows.len() - count("BIT");
     // #20: every row is counted under one of the engine's five words, or named; the words add up
     let statuses: Vec<&str> = rows
@@ -762,7 +779,7 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
         m.values().filter_map(serde_json::Value::as_u64).sum()
     });
     let mut text = format!(
-        "KNIFE-FLEET on (cache={}) plan={} commit={commit}\nCOUNT total={} RAN={} CACHED={cached} BIT={} SURVIVED={} NOT-FALLEN={} TIMEOUT={} NOT-RUN={} OTHER={} left_out={left_out}\nHOSTS",
+        "KNIFE-FLEET on (cache={}) plan={} commit={commit}\nCOUNT total={} RAN={} CACHED={cached} CONTINUED={continued} BIT={} SURVIVED={} NOT-FALLEN={} TIMEOUT={} NOT-RUN={} OTHER={} left_out={left_out}\nHOSTS",
         {
             let c: BTreeSet<&str> = hosts_meta
                 .values()
@@ -772,7 +789,7 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
         },
         &plan_sha[..16],
         rows.len(),
-        rows.len() - cached,
+        rows.len() - cached - continued,
         count("BIT"),
         count("SURVIVED"),
         count("NOT-FALLEN"),
@@ -822,6 +839,25 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
     }
     text.push_str(&fleet_line(&spans));
     text.push('\n');
+    for (h, m) in &hosts_meta {
+        if m["cache"] == "continue" {
+            let n = rows
+                .iter()
+                .filter(|(rh, r)| rh == h && r["reused"] == true)
+                .count();
+            let sha = m["continued_from_sha256"].as_str().unwrap_or("");
+            let at = m["continued_at"]
+                .as_u64()
+                .or_else(|| m["started"].as_u64())
+                .unwrap_or(0);
+            let rows_at_stop = m["continued_rows"]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .unwrap_or(0);
+            text.push_str(&continued_line(h, rows_at_stop, n, sha, at));
+            text.push('\n');
+        }
+    }
     for h in hosts_meta.keys() {
         let ks: Vec<&str> = rows
             .iter()
@@ -846,6 +882,15 @@ fn cmd_merge(args: &[String]) -> Result<u8, String> {
     std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
     print!("{text}");
     Ok(u8::from(!problems.is_empty() || others > 0))
+}
+
+/// A continued run, said apart from the cache (afb95 12-18): the rows its stop left, how many BITs
+/// of them were reused, the ledger sha256 at the stop and when the run went on (unix secs).
+pub fn continued_line(host: &str, rows_at_stop: usize, reused: usize, sha: &str, at: u64) -> String {
+    let sha16 = sha.get(..16).unwrap_or("沒有紀錄");
+    format!(
+        "CONTINUED {host} rows_at_stop={rows_at_stop} reused_bit={reused} stop_sha16={sha16} continued_at={at} (its own BITs before the stop, not cache; reused_bit here is not a breach of cache off)"
+    )
 }
 
 /// One host's rows in time: the knife seconds, when its first knife started (its end less its
@@ -1199,6 +1244,19 @@ mod tests {
         assert_eq!(words, ["match", "mismatch", "none"], "reason: words");
         assert_eq!(lines[0].prev_secs, Some(3.0));
         assert_eq!(lines[1].prev_secs, None, "reason: unknown_secs_made_up");
+    }
+
+    #[test]
+    fn a_continued_run_says_its_reuse_apart() {
+        let sha = "198c9c6f0123456789abcdef";
+        let l = continued_line("linmini", 247, 240, sha, 1_766_000_000);
+        assert!(l.starts_with("CONTINUED linmini "), "{l}");
+        assert!(l.contains(" rows_at_stop=247 "), "{l}");
+        assert!(l.contains(" reused_bit=240 "), "{l}");
+        assert!(l.contains(" stop_sha16=198c9c6f01234567 "), "{l}");
+        assert!(l.contains(" continued_at=1766000000 "), "{l}");
+        // a sha shorter than 16 is not cut into a wrong one
+        assert!(continued_line("h", 0, 0, "abc", 0).contains("stop_sha16=沒有紀錄"));
     }
 
     #[test]
