@@ -580,13 +580,14 @@
     '重開這一席被擋下': ['restarting this seat was refused', 'この席の再起動が拒否されました', '이 자리의 재시작이 거부되었습니다'],
     // 空間面板：幾秒前量的、現在重量、自動清理還沒開放(r40-space.js / aib-host.js,b58db 12-17 r45;9ad07 A)
     '自動清理安全可清的(還沒開放)': ['Clean up what is safe automatically (not open yet)', '安全に消せるものを自動で片付ける(まだ使えません)', '안전한 것 자동 정리(아직 열리지 않음)'],
-    '不管選哪一個,低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：這一版不會刪任何東西。': ['Whichever you pick, you are reminded below the threshold; "Don\'t start new builds / tests" does more on top. "Clean up automatically" is not open yet: this version deletes nothing.', 'どれを選んでも、しきい値を下回ると知らせます。「新しいビルド / テストを始めない」はさらに行います。「自動で片付ける」はまだ使えません。このバージョンは何も削除しません。', '무엇을 고르든 기준 아래로 내려가면 알려 드립니다. “새 빌드 / 테스트 시작 안 함”은 거기에 더해 동작합니다. “자동 정리”는 아직 열리지 않았습니다. 이 버전은 아무것도 지우지 않습니다.'],
-    '不管選哪一個，低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：這一版不會刪任何東西。': ['Whichever you pick, you are reminded below the threshold; "Don\'t start new builds / tests" does more on top. "Clean up automatically" is not open yet: this version deletes nothing.', 'どれを選んでも、しきい値を下回ると知らせます。「新しいビルド / テストを始めない」はさらに行います。「自動で片付ける」はまだ使えません。このバージョンは何も削除しません。', '무엇을 고르든 기준 아래로 내려가면 알려 드립니다. “새 빌드 / 테스트 시작 안 함”은 거기에 더해 동작합니다. “자동 정리”는 아직 열리지 않았습니다. 이 버전은 아무것도 지우지 않습니다.'],
-    '現在設成「自動清理」,但這一版不會刪任何東西，效果跟「不開新的編譯 / 測試」一樣。': ['It is set to "Clean up automatically", but this version deletes nothing; it works the same as "Don\'t start new builds / tests".', '「自動で片付ける」に設定されていますが、このバージョンは何も削除しません。「新しいビルド / テストを始めない」と同じ動きです。', '“자동 정리”로 설정되어 있지만 이 버전은 아무것도 지우지 않습니다. “새 빌드 / 테스트 시작 안 함”과 똑같이 동작합니다.'],
     '現在重量': ['Measure now', '今すぐ測る', '지금 다시 측정'],
     '量測中…': ['Measuring…', '測定中…', '측정 중…'],
     '量好了': ['Measured', '測りました', '측정했습니다'],
     '上一次還在量，等它回來就會更新': ['The last measurement is still running; this updates when it returns', '前回の測定がまだ続いています。終わったら更新されます', '이전 측정이 아직 진행 중입니다. 끝나면 업데이트됩니다'],
+    // 空間面板「自動清理」那兩句只講自動那條路(afb95 M1:同一面板的手動清理會搬進垃圾桶、7 天後真的刪;b58db 12-17 r45)
+    '不管選哪一個,低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：空間低於門檻時不會自動刪任何東西。': ['Whichever you pick, you are reminded below the threshold; "Don\'t start new builds / tests" does more on top. "Clean up automatically" is not open yet: nothing is deleted automatically when space runs low.', 'どれを選んでも、しきい値を下回ると知らせます。「新しいビルド / テストを始めない」はさらに行います。「自動で片付ける」はまだ使えません。空き容量がしきい値を下回っても、自動では何も削除しません。', '무엇을 고르든 기준 아래로 내려가면 알려 드립니다. “새 빌드 / 테스트 시작 안 함”은 거기에 더해 동작합니다. “자동 정리”는 아직 열리지 않았습니다. 공간이 기준 아래로 내려가도 자동으로 아무것도 지우지 않습니다.'],
+    '不管選哪一個，低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：空間低於門檻時不會自動刪任何東西。': ['Whichever you pick, you are reminded below the threshold; "Don\'t start new builds / tests" does more on top. "Clean up automatically" is not open yet: nothing is deleted automatically when space runs low.', 'どれを選んでも、しきい値を下回ると知らせます。「新しいビルド / テストを始めない」はさらに行います。「自動で片付ける」はまだ使えません。空き容量がしきい値を下回っても、自動では何も削除しません。', '무엇을 고르든 기준 아래로 내려가면 알려 드립니다. “새 빌드 / 테스트 시작 안 함”은 거기에 더해 동작합니다. “자동 정리”는 아직 열리지 않았습니다. 공간이 기준 아래로 내려가도 자동으로 아무것도 지우지 않습니다.'],
+    '現在設成「自動清理」,但它還沒開放：空間低於門檻時不會自動刪任何東西，效果跟「不開新的編譯 / 測試」一樣。': ['It is set to "Clean up automatically", but that is not open yet: nothing is deleted automatically when space runs low, so it works the same as "Don\'t start new builds / tests".', '「自動で片付ける」に設定されていますが、まだ使えません。空き容量がしきい値を下回っても自動では何も削除せず、「新しいビルド / テストを始めない」と同じ動きです。', '“자동 정리”로 설정되어 있지만 아직 열리지 않았습니다. 공간이 기준 아래로 내려가도 자동으로 아무것도 지우지 않으며 “새 빌드 / 테스트 시작 안 함”과 똑같이 동작합니다.'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [

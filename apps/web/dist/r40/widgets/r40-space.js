@@ -45,8 +45,8 @@
       + `<div class="sec"><h3>空間低於門檻時 <small class="d">(這台和所有主機共用一份)</small></h3>`
       + `<div class="th">剩不到 <input type="number" min="${esc(L ? L.min : 5)}" max="${esc(L ? L.max : 500)}" step="1" data-sp="gb" value="${L ? esc(L.low_free_gb) : 25}"${dis} aria-label="門檻(G)"> G 時:</div>`
       + `<div role="radiogroup" aria-label="低於門檻時">${C.map((v) => `<label class="ck"><input type="radio" name="cbsp-on" value="${v}"${L && L.on_low === v ? ' checked' : ''}${v === 'auto_clean' ? ' disabled' : dis}> ${ON_LOW[v]}</label>`).join('')}</div>`
-      + '<p class="note">不管選哪一個,低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：這一版不會刪任何東西。</p>'
-      + (L && L.on_low === 'auto_clean' ? '<p class="note bad">現在設成「自動清理」,但這一版不會刪任何東西，效果跟「不開新的編譯 / 測試」一樣。</p>' : '')
+      + '<p class="note">不管選哪一個,低於門檻時都會提醒你;「不開新的編譯 / 測試」是再多做的事。「自動清理」還沒開放：空間低於門檻時不會自動刪任何東西。</p>'
+      + (L && L.on_low === 'auto_clean' ? '<p class="note bad">現在設成「自動清理」,但它還沒開放：空間低於門檻時不會自動刪任何東西，效果跟「不開新的編譯 / 測試」一樣。</p>' : '')
       + (L && typeof L.problem === 'string' && L.problem ? `<p class="note bad">${esc(L.problem)}</p>` : '')
       + (S.limErr ? `<p class="note bad">${esc(S.limErr)}</p>` : !L ? '<p class="note">讀取中…</p>' : '')
       + `<div class="hpb"><button type="button" class="btn pri" data-sp="plan"${S.busy ? ' disabled' : ''}>立刻清理安全可清的…</button><button type="button" class="btn" data-sp="save"${dis}>存設定</button></div>`
