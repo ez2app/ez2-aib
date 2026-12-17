@@ -1,6 +1,7 @@
 //! `aib-knife`: Rust knife runner (DESIGN-swift-knife-08de5-1129 r4).
 
 use aib_knife::count::CountFile;
+use aib_knife::head;
 use aib_knife::parity::verify_bash_parity;
 use aib_knife::runner::{
     go_on, report_files, restore, run_files, run_sh_file, run_spec_file, Source,
@@ -10,9 +11,25 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] [--precheck-only] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
+        "usage:\n  aib-knife [--repo DIR] [--workers N] [--count-file NEW] [--head-file FILE] (--from-commit SHA | --from-worktree | --in-place) (--spec SPEC.json | <knives.sh>)\n  aib-knife run [--repo DIR] [--precheck-only] [--head-file FILE] (--from-commit SHA | --from-worktree) <knives.sh>...\n  aib-knife [--repo DIR] --restore\n  aib-knife --verify-parse <knives.sh>"
     );
     ExitCode::from(3)
+}
+
+/// `--head-file`: the head shipped must be the commit asked for, or nothing runs (exit 4,
+/// HEAD-STOP). A head file not read or not in form is a no too (src/head.rs).
+fn head_gate(repo: &std::path::Path, file: &Option<PathBuf>, src: &Source) -> Option<ExitCode> {
+    let f = file.as_ref()?;
+    match head::check(repo, f, src) {
+        Ok(line) => {
+            println!("{line}");
+            None
+        }
+        Err(why) => {
+            println!("HEAD-STOP {why}");
+            Some(ExitCode::from(4))
+        }
+    }
 }
 
 /// Put back what a run that was killed left in the tree; no knife is run.
@@ -45,6 +62,7 @@ fn main() -> ExitCode {
     let mut verify_parse: Option<PathBuf> = None;
     let mut count_at: Option<PathBuf> = None;
     let mut only_restore = false;
+    let mut head_file: Option<PathBuf> = None;
     let mut workers: usize = 1;
     let mut i = 0usize;
     while i < args.len() {
@@ -83,6 +101,13 @@ fn main() -> ExitCode {
             "--from-worktree" => {
                 source = Some(Source::Worktree);
                 i += 1;
+            }
+            "--head-file" => {
+                let Some(v) = args.get(i + 1) else {
+                    return usage();
+                };
+                head_file = Some(PathBuf::from(v));
+                i += 2;
             }
             "--restore" => {
                 only_restore = true;
@@ -137,7 +162,7 @@ fn main() -> ExitCode {
     }
 
     if only_restore {
-        if source.is_some() || sh_file.is_some() || spec_file.is_some() {
+        if source.is_some() || sh_file.is_some() || spec_file.is_some() || head_file.is_some() {
             return usage();
         }
         return put_back(&repo);
@@ -147,6 +172,9 @@ fn main() -> ExitCode {
     let Some(src) = source else {
         return usage();
     };
+    if let Some(stop) = head_gate(&repo, &head_file, &src) {
+        return stop;
+    }
     let count = match count_at.map(|at| CountFile::at(&repo, &at)).transpose() {
         Ok(c) => c,
         Err(e) => {
@@ -184,12 +212,14 @@ fn main() -> ExitCode {
 
 /// `aib-knife run`: every anchor of every script counted first, each command's baseline before
 /// its knives, one pass over all scripts (PV22 甲段 step 0; runner::run_files). Exit 0 only when
-/// every script is ALL-BIT, 1 otherwise, 2 when the tree cannot be made, 3 a bad call.
+/// every script is ALL-BIT, 1 otherwise, 2 when the tree cannot be made, 3 a bad call, 4 HEAD-STOP
+/// (`--head-file` names another head, or is not read / not in form).
 fn run_cmd(args: &[String]) -> ExitCode {
     let mut repo = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut source: Option<Source> = None;
     let mut files: Vec<String> = Vec::new();
     let mut precheck_only = false;
+    let mut head_at: Option<PathBuf> = None;
     let mut i = 0usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -211,6 +241,13 @@ fn run_cmd(args: &[String]) -> ExitCode {
                 source = Some(Source::Worktree);
                 i += 1;
             }
+            "--head-file" => {
+                let Some(v) = args.get(i + 1) else {
+                    return usage();
+                };
+                head_at = Some(PathBuf::from(v));
+                i += 2;
+            }
             "--precheck-only" => {
                 precheck_only = true;
                 i += 1;
@@ -230,6 +267,9 @@ fn run_cmd(args: &[String]) -> ExitCode {
     };
     if files.is_empty() {
         return usage();
+    }
+    if let Some(stop) = head_gate(&repo, &head_at, &src) {
+        return stop;
     }
     // what the knife files' own `umask 022` does under bash
     aib_sys::run_group::umask_022();
