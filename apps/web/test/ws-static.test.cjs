@@ -15163,6 +15163,18 @@ lateChecks.push((async () => {
   st.open = false; await wait(30); const n1 = st.n; await wait(60);
   ok(st.n === n1, 'reason: r43_perm_stops_reading_when_closed ' + JSON.stringify({ n1, n: st.n }));
 })());
+// r44(9ad07 轉 Andy 12-17 18:3x):AIB 標誌提示框寫出 local_label(r42(86911aa61f) · 0.2.0-preview.21);沒有 local_label 照舊
+{
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), up = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-upd.js'), 'utf8');
+  const b = { sessionStorage: { getItem: () => '' }, localStorage: { getItem: () => null, setItem: () => {} }, document: { readyState: 'complete', documentElement: { lang: 'zh-TW', dataset: {} }, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, createElement: () => ({ append() {}, setAttribute() {}, style: {} }), head: { append() {} } },
+    MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {}, warn: () => {}, log: () => {} }, setTimeout: () => 0, setInterval: () => 0, clearInterval: () => {}, crypto: { randomUUID: () => 'u1' }, addEventListener: () => {},
+    location: { replace: () => {}, href: '', search: '', hash: '', pathname: '/' }, Promise, Object, Array, JSON, String, Number, Math, Date };
+  b.window = b; vm.createContext(b); try { vm.runInContext(src, b); } catch (e) { /* 開頁流程在 vm 裡跑不完;api 已掛上 */ }
+  const A = b.r40data, w = (v, x) => { A._ver = v; return A.verWith(x); };
+  ok(A && w({ local_label: 'r42-86911aa61f' }, '0.2.0-preview.21') === 'r42(86911aa61f) · 0.2.0-preview.21' && w({ local_label: 'pv19-r5' }, '0.2.0-preview.18') === 'pv19-r5 · 0.2.0-preview.18', 'reason: r44_ver_label_shown');
+  ok(A && w({}, '0.2.0-preview.21') === '0.2.0-preview.21' && w(null, '0.2.0-preview.21') === '0.2.0-preview.21' && w({ local_label: '<b>x</b>' }, '0.2.0') === '0.2.0' && w({ local_label: 'r42-86911aa61f' }, '') === '', 'reason: r44_ver_label_absent_unchanged');
+  ok(src.includes("api.VN = { cur: api.verWith(String((ve && ve.version) || '')),") && up.includes("VN.cur = window.r40data && typeof window.r40data.verWith === 'function' ? window.r40data.verWith(n.current) : n.current;"), 'reason: r44_ver_label_both_paths');
+}
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');

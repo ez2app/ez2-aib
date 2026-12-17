@@ -53,7 +53,7 @@
   function apply() {
     const VN = ST.VN; if (!VN) return;
     const n = newer(ST.info), sel = document.getElementById('ver');
-    if (n) { VN.next = n.latest; if (n.current) VN.cur = n.current; VN.kind = n.kind; VN.seen = !!(ST.info.seen === true && ST.info.latest === n.latest) || VN.seenVer === n.latest; VN.done = false; }
+    if (n) { VN.next = n.latest; if (n.current) VN.cur = window.r40data && typeof window.r40data.verWith === 'function' ? window.r40data.verWith(n.current) : n.current; /* r44:帶 local_label */ VN.kind = n.kind; VN.seen = !!(ST.info.seen === true && ST.info.latest === n.latest) || VN.seenVer === n.latest; VN.done = false; }
     if (sel) sel.value = n ? 'new' : 'same';
     logo();
   }

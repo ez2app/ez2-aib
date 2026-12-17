@@ -247,6 +247,8 @@
     D: { asof: '', projects: [], people: [], brains: {} },
     TK: { at: '', h: {} },
     VN: { cur: '', at: '', next: '' },
+    // r44(9ad07 轉 Andy 12-17 18:3x「為什麼看不到目前用的 r xx 版本?」):aibd /api/v1/version 有 local_label(例 r42-86911aa61f)就寫在版本前面:「r42(86911aa61f) · 0.2.0-preview.21」;沒有照舊只寫版本
+    verWith(ver) { const v = api._ver, l = v && typeof v.local_label === 'string' && /^[0-9A-Za-z._-]{1,40}$/.test(v.local_label) ? v.local_label : '', m = /^(r\d+)-([0-9a-f]{7,40})$/.exec(l), L = m ? m[1] + '(' + m[2] + ')' : l; return L && ver ? L + ' · ' + ver : ver; },
     TODO: R40_TODO,
     real: false,
     // 外框一載入就拿這個陣列(AF.kids);讀到樹以後就地換內容再 draw()(不換陣列本身)
@@ -731,8 +733,8 @@
       get('/api/v1/sessions').catch(() => null),
       get('/api/v1/projects').catch(() => null), // 全部專案(專案卡 + 開發流程;外掛關著也有)。舊 aibd 404 ⇒ 只列開發流程
     ]);
-    api.VN = { cur: String((ve && ve.version) || ''), at: '', next: '' };
     api._ver = ve;
+    api.VN = { cur: api.verWith(String((ve && ve.version) || '')), at: '', next: '' };
     api._br = br; // 第二大腦下拉空的時候寫原因(brainWhy)
     api._se = se; // 重新整理後開著的席照 aibd 記的專案補回 pj(pjOf)
     fillFull(se);
