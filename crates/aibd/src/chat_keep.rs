@@ -1295,7 +1295,10 @@ mod tests {
             assert!(!add(d, t), "reason: path_secret_in_history {i}");
         }
         for (i, t) in PATHS_KEPT.iter().enumerate() {
-            assert!(t.chars().count() >= 60, "reason: path_too_short_to_test {i}");
+            assert!(
+                t.chars().count() >= 60,
+                "reason: path_too_short_to_test {i}"
+            );
             assert!(!secretish(t), "reason: long_path_refused {i}");
             assert!(add(d, t), "reason: long_path_not_kept {i}");
         }
