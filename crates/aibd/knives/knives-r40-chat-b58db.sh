@@ -998,7 +998,7 @@ k r40/r40-data.js "if (opening && TKS[c] !== 'load') tkLoad(c);" "if (TKS[c] !==
 # CK504 沒有每小時用量的舊 aibd 一律寫「剛開的席位」,不寫「—」(r42_tk_curve)
 k r40/r40-data.js "if (!tkCan()) return DASH + ' ' + tr('這版 AIB 還沒有每小時用量');" "if (!tkCan()) return '';"
 # CK505 外掛管理按開，主機列不跟著馬上重讀(等下一輪取樣 / 心跳;9ad07 r42 派 3;r42_plugin_set_tells_slots)
-k r40/r40-plug.js "if (r && r.state === 'ok') { const SL = window.__r40Slots; if (SL && typeof SL.pluginChanged === 'function') SL.pluginChanged(name, on); }" "if (r && r.state === 'ok') { }"
+k r40/r40-plug.js "if (r && r.state === 'ok') slotsAll().forEach((SL) => {" "if (false) slotsAll().forEach((SL) => {"
 # CK506 開了不重讀資料流(r42_plugin_on_rereads_now)
 k r40/widgets/r40-slots.js "for (const s of STREAMS.values()) if (s.id === id) { s.on = on; if (s.subs.size) pull(s); }" "for (const s of STREAMS.values()) if (s.id === id) { s.on = on; }"
 # CK507 一開始讀到「關」的外掛清單不更新，開了還是當關(r42_plugin_on_rereads_now)
@@ -1014,6 +1014,10 @@ k r40/widgets/aib-brain-lib/aib-brain-lib.js "if (c === 'owner_cannot_sign') ret
 k r40/shell.js "if(l&&!/^zh/i.test(l))try{" "if(false)try{"
 # CK513 Token 消耗那一塊的字不在翻譯表(r42_tk_words_lang)
 k r40/r40-i18n.js "['開席以來 · {x} 起', [" "['開席以來 ‧ {x} 起', ["
+# CK514 只找外框的 __r40Slots,主機列在 chat.html 那一框找不到(andymini r42pre 實走;r42_plugin_set_tells_slots)
+k r40/r40-plug.js "add(window); for (const f of document.querySelectorAll('iframe')) add(f.contentWindow); return L;" "add(window); return L;"
+# CK515 日文 / 韓文數字是 43.5万 / 124만,{n} 只吃阿拉伯數字 ⇒ 那一行沒換(先紅在 r41_i18n_table_whole;r42_tk_words_lang 也守)
+k r40/r40-i18n.js "['輸出 {x} · 新輸入 {y} · 另外重讀 {z}', [" "['輸出 {x} · 新輸入 {y} · 另外重讀 {n}', ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
