@@ -1287,13 +1287,23 @@ mod tests {
         };
         std::fs::write(p("h1.jsonl.meta.json"), meta("h1", "continue").to_string()).unwrap();
         std::fs::write(p("h2.jsonl.meta.json"), meta("h2", "off").to_string()).unwrap();
-        let args: Vec<String> = ["--plan", &p("plan.json"), "--out", &p("r.md"), &p("h1.jsonl"), &p("h2.jsonl")]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
+        let args: Vec<String> = [
+            "--plan",
+            &p("plan.json"),
+            "--out",
+            &p("r.md"),
+            &p("h1.jsonl"),
+            &p("h2.jsonl"),
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
         assert_eq!(cmd_merge(&args), Ok(0));
         let t = std::fs::read_to_string(p("r.md")).unwrap();
-        assert!(t.contains("COUNT total=4 RAN=2 CACHED=1 CONTINUED=1 BIT=4"), "{t}");
+        assert!(
+            t.contains("COUNT total=4 RAN=2 CACHED=1 CONTINUED=1 BIT=4"),
+            "{t}"
+        );
         assert!(
             t.contains("CONTINUED h1 rows_at_stop=1 reused_bit=1 stop_sha16=bbbbbbbbbbbbbbbb continued_at=100"),
             "{t}"
