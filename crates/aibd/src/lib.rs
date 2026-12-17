@@ -112,6 +112,7 @@ pub mod folders;
 pub mod fs_plain;
 pub mod gh_token;
 pub mod gh_view;
+pub mod ghost;
 pub mod git_cred;
 pub mod grants;
 pub mod grok_box;
