@@ -136,15 +136,17 @@ def open_app_window(url, env=None, popen=subprocess.Popen, exists=os.path.exists
         profile.mkdir(parents=True, exist_ok=True)
         args = ["--app=" + url, "--user-data-dir=" + str(profile), "--no-first-run", "--no-default-browser-check"]
         bundle = app_bundle(binary)
-        if sys.platform == "darwin" and bundle:
+        if sys.platform == "darwin":  # macOS 一律經 LaunchServices,任何情形都不 exec
             # 12-17 r41 換版(18992):從席的殼裡直接 exec 的視窗留在 aibd 的 coalition,停席時被列成讀不到的候選,
-            # 6 席換版後回不來。macOS 交給 LaunchServices 開，視窗在自己的 coalition;macOS 上不直接 exec
-            try:
-                r = run(["open", "-na", bundle, "--args"] + args, stdin=subprocess.DEVNULL, timeout=20)
-                if r.returncode == 0:
-                    return "app", name
-            except (OSError, subprocess.SubprocessError):
-                pass
+            # 6 席換版後回不來。macOS 交給 LaunchServices 開，視窗在自己的 coalition;不在 .app 裡(afb95 N1)或
+            # open -na 失敗 ⇒ 下面退回 open <url>
+            if bundle:
+                try:
+                    r = run(["open", "-na", bundle, "--args"] + args, stdin=subprocess.DEVNULL, timeout=20)
+                    if r.returncode == 0:
+                        return "app", name
+                except (OSError, subprocess.SubprocessError):
+                    pass
         else:
             try:
                 popen([binary] + args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
