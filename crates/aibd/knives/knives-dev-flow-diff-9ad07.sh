@@ -237,8 +237,8 @@ python3 -I scripts/knife.py crates/aibd/src/dev_flow_rollback.rs \
    '    let name = |l: &str| l.get(4..).map(str::to_owned);' --expect-fail a_file_in_the_way_is_never_written_over \
    -- cargo test -p aibd --locked --lib dev_flow_carry::tests::
 # RDK58b (afb95 L1, 18992 M2 on 22b11e414) work put there after the stop goes away with the merge
-kc '    if !as_put || lines(&more).iter().any(|n| !trail(n)) {' \
-   '    if !as_put && lines(&more).len() > 99 {' its_own_merge_left_half_is_taken_back_and_no_other
+kc '    if !as_put || untracked {' \
+   '    if !as_put || (untracked && !untracked) {' its_own_merge_left_half_is_taken_back_and_no_other
 # RDK58c (afb95 L2) a merge git never began is said to have changed nothing, unlooked at
 kc 'Err(if as_it_was { why }' 'Err(if as_it_was || !why.code().is_empty() { why }' \
    it_is_asked_again_before_it_is_merged
