@@ -39,5 +39,5 @@ lk 'pub const CLOSE_NEEDS_EVIDENCE: [&str; 2] = ["order", "pipeline"];' \
 ss '            if HOLD_CODES.contains(code) {' '            if HOLD_CODES.contains(code) && code.is_empty() {' \
    a_letter_that_could_not_be_given_waits_for_the_person
 # HH2 a letter the seat never takes is held too
-ss '    "seat_input_closed",' '    "seat_takes_no_input", "seat_input_closed",' \
+ss '    "seat_input_closed",' '    "seat_takes_no_input",' \
    a_letter_that_could_not_be_given_waits_for_the_person

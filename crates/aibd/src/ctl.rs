@@ -2513,7 +2513,7 @@ fn seat_wait(c: &Client, args: &Value) -> Result<String, String> {
             "{id} 沒寫:你看到的是 rev {s},現在是 rev {rev}(信改過),請重跑 seat_inbox 再看一次"
         ));
     }
-    if m["status"] != "read" {
+    if m["status"].as_str() != Some("read") {
         let r = c.request(
             "POST",
             "/api/v1/act",

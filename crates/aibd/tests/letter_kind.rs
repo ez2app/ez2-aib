@@ -93,7 +93,7 @@ async fn a_work_order_is_closed_with_evidence_and_a_plain_letter_with_a_reason()
                 &mut d,
                 &tb,
                 json!({"type": "message_done", "message_id": id, "expected_revision": rev,
-                    "evidence": "https://github.com/o/r/pull/1"}),
+                    "evidence": "https://github.com/ez2app/ez2-aib/pull/1"}),
             )
             .await;
             assert_eq!(r.code, 200, "reason: evidence_refused {kind:?} {}", r.body);
