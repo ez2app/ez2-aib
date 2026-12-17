@@ -49,7 +49,7 @@
     // r45 Windows 沒讀的碼(18992 q_c2bed9d3 state not_read + code;9ad07 q_602ff356 定字):不寫數字;win_hash_differs 用警告色，其他三個一般灰字
     win_not_allowed: ['還沒允許讀這台 Windows', 'Reading this Windows host isn\'t allowed yet', 'この Windows の読み取りはまだ許可されていません', '이 Windows의 읽기를 아직 허용하지 않았습니다'],
     win_certutil_unread: ['核對不了這台的讀取程式，所以沒讀', 'Couldn\'t check this host\'s reader program, so it wasn\'t read', 'このホストの読み取りプログラムを確認できなかったため、読んでいません', '이 호스트의 읽기 프로그램을 확인할 수 없어 읽지 않았습니다'],
-    win_hash_differs: ['這台的讀取程式被換過，所以沒讀', 'This host\'s reader program was replaced, so it wasn\'t read', 'このホストの読み取りプログラムが差し替えられていたため、読んでいません', '이 호스트의 읽기 프로그램이 바뀌어 있어 읽지 않았습니다'],
+    win_hash_differs: ['這台的讀取程式跟你允許的那一版不同，所以沒讀', 'This host\'s reader program differs from the build you allowed, so it wasn\'t read', 'このホストの読み取りプログラムは許可した版と違うため、読んでいません', '이 호스트의 읽기 프로그램이 허용한 버전과 달라 읽지 않았습니다'],
     win_too_old: ['這台的讀取程式太舊，要更新才讀得到', 'This host\'s reader program is too old; update it to read', 'このホストの読み取りプログラムが古すぎます。更新すると読めます', '이 호스트의 읽기 프로그램이 너무 오래되었습니다. 업데이트해야 읽을 수 있습니다'],
     not_yet_windows_verified: ['Windows 主機這一版還沒驗過，先不讀', 'Windows hosts aren\'t verified in this version yet, so they aren\'t read', 'Windows ホストはこの版ではまだ検証していないため、読みません', 'Windows 호스트는 이 버전에서 아직 검증하지 않아 읽지 않습니다'],
   };

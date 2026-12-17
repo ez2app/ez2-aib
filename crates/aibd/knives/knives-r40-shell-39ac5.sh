@@ -1122,7 +1122,7 @@ k r40-extra.css ':root[data-theme=light] .frb .pull{border-color:var(--gold-line
 # RS568 答的那一段沒寫誰答的(r45_qa_who_same_name)
 k r40-qa.js '${((w) => whoHtml(w) + (w.m' '${((w) => (w.m'
 # RS569 全席的名牌沒有代號,同名的兩位分不出來(r45_qa_who_same_name)
-k r40-qa.js '<b data-no-t>@${esc(sc)}${p.seat_name' '<b data-no-t>${p.seat_name'
+k r40-qa.js $'<b data-no-t>@${esc(sc || \'?\')}' $'<b data-no-t>${esc(sc || \'?\')}'
 # RS570 改過名的寫成現在的名字(r45_qa_who_renamed)
 k r40-qa.js 'name: then || now,' 'name: now || then,'
 # RS571 沒有 by 的沒說這是現在的名字(r45_qa_who_no_by)
@@ -1175,6 +1175,10 @@ k widgets/aib-host/aib-host.js ') return w; if (DIM[st])' ') void w; if (DIM[st]
 k r40-data.js '  api.modelOf = (b, m) =>' '  api.modelOf0 = (b, m) =>'
 # RS595 同一輪有別席的信，還是寫成單純答完(r45_qa_mixed_not_plain)
 k r40-qa.js '(p.mixed === true && p.a ?' '(false ?'
+# RS596 怪的 by.code(帶 ); )進了 data-st,能多塞 CSS(afb95 L1;r45_qa_who_code_hex_only)
+k r40-qa.js 'return /^[0-9a-f]{5}$/.test(c) ? c :' 'return c ||'
+# RS597 當時的名字沒去掉控制字元與格式字元(afb95 N;r45_qa_who_name_plain)
+k r40-qa.js 'const then = plain(by.name);' 'const then = String(by.name || 0) && by.name;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

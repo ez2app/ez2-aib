@@ -15480,6 +15480,14 @@ lateChecks.push((async () => {
     ok(h0.includes('<p class="qa2">' + B) && /<small class="qaby">[\s\S]*<span> · <\/span><button type="button" class="qamix" data-qa="mix">可能已在這則回答<\/button><\/small>/.test(h1) && !a.P._card(no, true).includes('qamix') && !a.P._card(base, false).includes('qamix') && !a.P._card(na, false).includes('qamix')
       && src.includes("if (k === 'mix') { ST.user[id] = true; paint(); const a = el.querySelector(`[data-qid=\"${id}\"] .qaa`); if (a && a.scrollIntoView) a.scrollIntoView(") && /\.qamix\{[^}]*color:var\(--hhot,#ff9a3c\)/.test(css), 'reason: r45_qa_mixed_not_plain ' + h0.slice(0, 400));
     const en = mk({ lang: 'en' }); ok(en.P._card(mx, false).includes('>May already be answered here</button>'), 'reason: r45_qa_mixed_lang'); }
+  // afb95 L1 / N(REVIEW-r45-qa-hostbar-39ac5-dc2ea12d47):怪的 by.code / seat 不進 data-st,畫「@?」;名字去掉控制字元與格式字元
+  { const a = mk(), base = FX.items.find((p) => p.state === 'answered' && p.a); a.P._st.tab = 'all';
+    const bad = Object.assign(JSON.parse(JSON.stringify(base)), { seat: 'seat_a);co', by: { seat: 'x', code: 'a);co', name: 'x', provider: 'claude', at: '2026-12-18T00:14:00+08:00' } });
+    const hb = a.P._card(bad, true), hc = a.P._card(bad, false), sts = [...(hb + hc).matchAll(/data-st="([^"]*)"/g)].map((m) => m[1]);
+    ok(!/\);|;co/.test(sts.join()) && sts.length === 0 && /<span data-no-t>@\? x<\/span>/.test(hb) && /<b data-no-t>@\? /.test(hc) && !/data-seat="[^"]*[;)]/.test(hb + hc), 'reason: r45_qa_who_code_hex_only ' + JSON.stringify(sts));
+    const cc = Object.assign(JSON.parse(JSON.stringify(base)), { seat_name: '今\u202Eabc\u0007名', by: { seat: base.seat, code: base.seat.slice(5, 10), name: '舊\u200F\u0000名\u2066x', provider: 'claude', at: '2026-12-18T00:14:00+08:00' } });
+    const h2 = a.P._card(cc, true), h3 = a.P._card(cc, false);
+    ok(/>@aaaa0 舊名x<\/span>/.test(h2) && /現在叫 今abc名/.test(h2) && /<b data-no-t>@aaaa0 今abc名<\/b>/.test(h3) && !/[\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(h2.replace(/\n/g, '') + h3), 'reason: r45_qa_who_name_plain'); }
   // r45 問答板自動收回(9ad07 q_74f40e4b;Andy 12-18「要有個設定，n秒不動、或未 hover 他就要收回去」):假時間;一個計時器;到 n 才收;游標在板上 / 釘住 / 0 不收;有動作從頭數;背景不數;設定存 qa_autohide
   { const a = mk({ room: 'aaaa0' }), S = ST(a), Tm = { now: 0, q: [], id: 0 };
     a.box.setTimeout = (f, ms) => { const id = ++Tm.id; Tm.q.push({ id, at: Tm.now + (ms || 0), f }); return id; };
@@ -15729,7 +15737,7 @@ lateChecks.push((async () => {
       const H4 = ['win_not_allowed', 'win_certutil_unread', 'win_hash_differs', 'win_too_old'].map((c) => nr(c)), U = nr('win_made_up', { name: 'w-u' }), O = { name: 'w-old', kind: 'lease', state: 'unsupported', why: 'not_yet_windows_verified', os: 'windows' }, Ux = { name: 'w-x', kind: 'lease', state: 'unsupported', why: 'odd_code' };
       const scr = H4.map((h) => pn(h, true, 3)), su = pn(U, true, 3), so = pn(O, true, 3), s1 = pn(H4[2], false, 1);
       T.feed({ hosts: H4.concat([U, O, Ux]) }); const tp = (h) => plug.tip(h.name);
-      const words = ['還沒允許讀這台 Windows', '核對不了這台的讀取程式，所以沒讀', '這台的讀取程式被換過，所以沒讀', '這台的讀取程式太舊，要更新才讀得到'];
+      const words = ['還沒允許讀這台 Windows', '核對不了這台的讀取程式，所以沒讀', '這台的讀取程式跟你允許的那一版不同，所以沒讀', '這台的讀取程式太舊，要更新才讀得到'];
       ok(H4.every((h) => T.stOf(h) === 'nr') && T.stOf(O) === 'uns' && JSON.stringify(scr.map((x) => x[0])) === JSON.stringify([['還不讀', 'hq hq1'], ['還不讀', 'hq hq1'], ['還不讀', 'hq hq4'], ['還不讀', 'hq hq1']]) && JSON.stringify(s1) === JSON.stringify([['還不讀', 'hq hq4']])
         && JSON.stringify(su) === JSON.stringify([['讀不到', 'hq hq1']]) && JSON.stringify(so) === JSON.stringify([['還不讀', 'hq hq1']]) && scr.concat([su]).every((x) => x.length === 1 && !/\d/.test(x[0][0])), 'reason: r45_host_win_not_read_screen ' + JSON.stringify([scr, su, so]));
       ok(H4.every((h, j) => tp(h).includes(`<div class="${j === 2 ? 'w' : 'd'}">${words[j]}</div><div class="d">AIB 只執行你允許過的那一版讀取程式</div>`) && tp(h).includes('沒有讀這台') && !/\d+%|開機/.test(tp(h)) && T.job(h) === words[j])
