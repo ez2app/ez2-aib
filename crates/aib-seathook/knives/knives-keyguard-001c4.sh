@@ -12,10 +12,10 @@ ks() { python3 -I scripts/knife.py crates/aib-seathook/src/sheetguard.rs "$1" "$
          --expect-fail "$3" -- cargo test -p aib-seathook --locked --lib "keyguard::tests::$3"; }
 ki() { python3 -I scripts/knife.py crates/aib-seathook/src/keyguard.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aib-seathook --locked --test keyguard "$3"; }
-# KG0 control: a comment changes, the 16 unit tests and the 5 real-program tests stay green
+# KG0 control: a comment changes, the 17 unit tests and the 5 real-program tests stay green
 cargo run -q --locked -p aib-xtask -- knife-control --name KG0 \
   --mark crates/aib-seathook/src/keyguard.rs '/// What to do with one call.' \
-  --run 'test keyguard::tests::=16' \
+  --run 'test keyguard::tests::=17' \
   -- cargo test -p aib-seathook --locked --lib keyguard::tests:: \
   --then --run 'test =5' \
   -- cargo test -p aib-seathook --locked --test keyguard
@@ -147,3 +147,11 @@ ku '.find(|(k, v)| VARS.iter().any(|n| n.eq_ignore_ascii_case(k)) && by_path(v))
 ku '        .any(|w| low.contains(w))' \
         '        .any(|w| cmd.contains(w) || low.is_empty())' \
   variable_names_in_any_case_are_the_same_setting
+# L7 (afb95 L1 12-18) layer B reads rsync_rsh only in upper case
+ku '.find(|(n, _)| n.eq_ignore_ascii_case(k))' \
+        '.find(|(n, _)| n == k)' \
+  layer_b_and_git_read_a_variable_name_in_any_case
+# L7 (afb95 L1 12-18) git_override reads git_ssh_command only in upper case
+ku 'k.eq_ignore_ascii_case("GIT_SSH") || k.eq_ignore_ascii_case("GIT_SSH_COMMAND")' \
+        'k == "GIT_SSH" || k == "GIT_SSH_COMMAND"' \
+  layer_b_and_git_read_a_variable_name_in_any_case

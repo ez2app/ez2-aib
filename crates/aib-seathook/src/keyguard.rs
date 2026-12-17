@@ -1410,6 +1410,25 @@ mod tests {
     }
 
     #[test]
+    fn layer_b_and_git_read_a_variable_name_in_any_case() {
+        // afb95 L1 (12-18): the two places that read the call's own variables, each on both sides
+        let rsh = |k: &str, v: &str| verdict("rsync", &["-a", "x/", "host-b-seat:y/"], &[(k, v)]);
+        assert!(blocked(&rsh("rsync_rsh", "rsh")), "l7_envv_lower");
+        assert!(blocked(&rsh("RSYNC_RSH", "rsh")), "l7_envv_upper");
+        assert_eq!(rsh("rsync_rsh", "ssh"), Verdict::Pass, "l7_envv_plain");
+        assert_eq!(rsh("rsync_rshx", "rsh"), Verdict::Pass, "l7_envv_other");
+        let git = |k: &str| {
+            let set = format!("{k}=/usr/bin/ssh -i k");
+            let p = piece_call(&sv(&[set.as_str(), "git", "push"])).unwrap();
+            git_override(&p.args, &p.env).is_some()
+        };
+        assert!(git("git_ssh_command"), "l7_git_override_lower");
+        assert!(git("Git_Ssh"), "l7_git_override_mixed");
+        assert!(git("GIT_SSH_COMMAND"), "l7_git_override_upper");
+        assert!(!git("git_ssh_commandx"), "l7_git_override_other");
+    }
+
+    #[test]
     fn settings_that_stay_are_refused_by_a_path_only() {
         let blocked =
             |c: &str| matches!(cmd(c), Some(Verdict::Block(m)) if m.contains("later commands"));
