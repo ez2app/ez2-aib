@@ -148,9 +148,17 @@ pub fn brand_refusal(
 /// brand, and claude also loses the tool. No other item a mode gives can be taken away today
 /// ([`crate::perm_tpl::DROPPABLE_NOW`]).
 pub fn held_back_on(provider: &str, item: &str) -> bool {
-    crate::perm_tpl::DROPPABLE_NOW.contains(&item)
-        && item == "brain"
-        && aib_seatopen::AIB2_BRANDS.contains(&provider)
+    // DROPPABLE_NOW is ["brain"] today (afb95 r1 N2: one condition, not two)
+    crate::perm_tpl::DROPPABLE_NOW.contains(&item) && aib_seatopen::AIB2_BRANDS.contains(&provider)
+}
+
+/// afb95 r1 M1: a session of the seat that still holds its slot and is not running — a stop
+/// aibd could not confirm, or a start that failed and left a process (`failed`, its slot
+/// held) — means a program may still run in the seat's folder: nothing more is started there.
+pub fn slot_left(sessions: &[(&str, bool)]) -> bool {
+    sessions
+        .iter()
+        .any(|(state, holds)| *holds && !matches!(*state, "running" | "pending"))
 }
 
 /// afb95 M1: the items the seat's mode gives that its row has off and the new brand would not
@@ -441,10 +449,8 @@ async fn preflight(st: &AppState, a: &Asked) -> Result<Pre, Why> {
         .into_iter()
         .filter(|x| x.seat_id.as_deref() == Some(a.seat_id.as_str()))
         .collect();
-    if mine
-        .iter()
-        .any(|x| x.holds_slot && x.state == "stop_unconfirmed")
-    {
+    let slots: Vec<(&str, bool)> = mine.iter().map(|x| (x.state, x.holds_slot)).collect();
+    if slot_left(&slots) {
         return Err(why(
             StatusCode::CONFLICT,
             "stop_unconfirmed",
@@ -493,10 +499,11 @@ async fn stop_all(st: &AppState, seat_id: &str) -> bool {
         .into_iter()
         .filter(|x| x.seat_id.as_deref() == Some(seat_id))
         .collect();
+    let slots: Vec<(&str, bool)> = mine.iter().map(|x| (x.state, x.holds_slot)).collect();
+    if slot_left(&slots) {
+        return false;
+    }
     for x in &mine {
-        if x.holds_slot && x.state == "stop_unconfirmed" {
-            return false;
-        }
         if !matches!(x.state, "running" | "pending") {
             continue;
         }
@@ -547,13 +554,20 @@ async fn roll_back(st: &AppState, seat_id: &str, from: &BrandRow, to: &BrandRow)
 
 /// Write aibd's summary into the seat's folder: a new file only (never over one, never through
 /// a link), closed before the seat starts. Its path, or `None`.
-fn write_summary(dir: &std::path::Path, text: &str, stamp: &str) -> Option<String> {
+/// afb95 r1 L1: aibd's summary goes where a seat's own handoff goes,
+/// `<pending>/HANDOFF-<code>-brand-<stamp>.md` ([`crate::seat_clear::path_ours`]): never into the
+/// seat's folder, which may be a repo's work tree (a `git add -A` would push the seat's words).
+pub fn summary_path(pending: &std::path::Path, code: &str, stamp: &str) -> std::path::PathBuf {
+    pending.join(format!("HANDOFF-{code}-brand-{stamp}.md"))
+}
+
+fn write_summary(dir: &std::path::Path, code: &str, text: &str, stamp: &str) -> Option<String> {
     use std::io::Write;
     let m = std::fs::symlink_metadata(dir).ok()?;
     if m.file_type().is_symlink() || !m.is_dir() {
         return None;
     }
-    let p = dir.join(format!("AIB-brand-handoff-{stamp}.md"));
+    let p = summary_path(dir, code, stamp);
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
     #[cfg(windows)]
@@ -668,12 +682,15 @@ async fn switch(
                 &at,
             );
             let stamp: String = at.chars().filter(char::is_ascii_digit).collect();
-            let dir = std::path::PathBuf::from(&pre.meta.cwd);
+            let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id).to_owned();
+            let dir = crate::docs::doc_root("pending");
             let t = text.clone();
-            let path = tokio::task::spawn_blocking(move || write_summary(&dir, &t, &stamp))
-                .await
-                .ok()
-                .flatten();
+            let path = tokio::task::spawn_blocking(move || {
+                write_summary(dir.as_deref()?, &code, &t, &stamp)
+            })
+            .await
+            .ok()
+            .flatten();
             let Some(path) = path else {
                 return refuse(
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -755,7 +772,8 @@ async fn switch(
     let typed = crate::seat_input::type_to_seat(st, page, seat_id, &line)
         .await
         .is_ok();
-    if !typed && kind == "seat" {
+    // afb95 r1 N1: aibd's summary too, so the page's 請它讀交接單 can send it again
+    if !typed {
         crate::seat_now::board().set_handoff(seat_id, handoff.clone());
     }
     let payload = json!({
@@ -888,6 +906,65 @@ mod tests {
             vec!["chat"]
         );
         assert!(held_back_on("claude", "brain") && !held_back_on("claude", "cmd"));
+    }
+
+    /// afb95 r1 M1: a start that failed and left its process (`failed`, slot held) or a stop not
+    /// confirmed stops the switch and its going back; an ordinary end does not.
+    #[test]
+    fn a_session_left_holding_its_slot_stops_the_switch_and_its_going_back() {
+        assert!(
+            slot_left(&[("failed", true)]),
+            "reason: left_process_not_seen"
+        );
+        assert!(slot_left(&[("exited", false), ("stop_unconfirmed", true)]));
+        assert!(
+            !slot_left(&[("exited", false), ("failed", false)]),
+            "reason: ended_seen_as_left"
+        );
+        assert!(
+            !slot_left(&[("running", true), ("pending", true)]),
+            "reason: running_seen_as_left"
+        );
+        assert!(!slot_left(&[]));
+        let src = include_str!("seat_brand.rs");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        let body = &code
+            [code.find("async fn stop_all(").unwrap()..code.find("async fn roll_back(").unwrap()];
+        assert!(
+            body.find(concat!("if slot_left", "(&slots) {\n        return false;"))
+                .unwrap()
+                < body
+                    .find("s.stop(&id, crate::sessions::DEFAULT_GRACE)")
+                    .unwrap(),
+            "reason: left_process_not_checked_before_going_back"
+        );
+    }
+
+    /// afb95 r1 L1: aibd's summary is a handoff in the pending folder, the seat's own by
+    /// path_ours, and never in the seat's folder.
+    #[test]
+    fn aibds_summary_is_written_where_handoffs_go_not_in_the_work_tree() {
+        let pend = std::path::Path::new("/Users/x/.ez2-aib/pending");
+        let p = summary_path(pend, "ab12cd34", "20261217");
+        let s = p.to_str().unwrap();
+        assert!(
+            s.starts_with("/Users/x/.ez2-aib/pending/HANDOFF-ab12cd34-"),
+            "{s}"
+        );
+        assert!(
+            crate::seat_clear::path_ours(s, "ab12cd34", Some(pend), "/Users/x/repo"),
+            "reason: summary_not_the_seats_own"
+        );
+        let src = include_str!("seat_brand.rs");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert!(
+            code.contains(concat!("let dir = crate::docs::", "doc_root(\"pending\");")),
+            "reason: summary_not_in_pending"
+        );
+        assert!(
+            !code.contains(concat!("PathBuf::from(&pre", ".meta.cwd)")),
+            "reason: summary_in_work_tree"
+        );
     }
 
     #[test]
@@ -1039,7 +1116,7 @@ mod tests {
         };
         assert!(f("if !stop_all(st, seat_id).await {") < f(".set_brand(&sid, &f, &t, false,"));
         assert!(f(".set_brand(&sid, &f, &t, false,") < f("revive::start_fresh(st, seat_id, conv)"));
-        let rb = &code[at("async fn roll_back(")..at("fn write_summary(")];
+        let rb = &code[at("async fn roll_back(")..at("pub fn summary_path(")];
         let g = |s: &str| rb.find(s).unwrap_or_else(|| panic!("reason: missing {s}"));
         assert!(
             g(concat!(

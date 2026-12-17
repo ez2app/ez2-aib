@@ -39,7 +39,8 @@ python3 -I scripts/knife.py crates/aibd/src/owner_ok.rs \
   --expect-fail every_operation_constant_is_wired \
   -- cargo test -p aibd --locked --lib owner_ok::tests::every_operation_constant_is_wired
 # BS9 (afb95 M1) an item the seat has off that the new brand cannot hold back is given back
-bs '        && item == "brain"' '        && (item == "brain" || !item.is_empty())' \
+bs '    crate::perm_tpl::DROPPABLE_NOW.contains(&item) && aib_seatopen::AIB2_BRANDS.contains(&provider)' \
+   '    crate::perm_tpl::DROPPABLE_NOW.contains(&item) || !item.is_empty() && aib_seatopen::AIB2_BRANDS.contains(&provider)' \
    a_switch_never_gives_back_an_item_the_seat_has_off
 # BS10 (afb95 M2) a failed start goes back to the old brand with the new one not stopped
 bs '    if !new_stopped {' '    if !new_stopped && false {' \
@@ -55,3 +56,15 @@ bs '            "mode": mode,' '            "mode": mode.get(..0),' \
 bs '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX && crate::owner_ok::object_shown(&s) == s)' \
    '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX * 2 && crate::owner_ok::object_shown(&s) == s)' \
    the_window_says_the_switch_whole_or_not_at_all
+# BS14 (afb95 r1 M1) a failed start that left its process (failed, slot held) is not seen
+bs '        .any(|(state, holds)| *holds && !matches!(*state, "running" | "pending"))' \
+   '        .any(|(state, holds)| *holds && !matches!(*state, "running" | "pending" | "failed"))' \
+   a_session_left_holding_its_slot_stops_the_switch_and_its_going_back
+# BS15 (afb95 r1 M1) an ordinary ended session stops the going back too
+bs '        .any(|(state, holds)| *holds && !matches!(*state, "running" | "pending"))' \
+   '        .any(|(state, holds)| (*holds || state.len() > 1) && !matches!(*state, "running" | "pending"))' \
+   a_session_left_holding_its_slot_stops_the_switch_and_its_going_back
+# BS16 (afb95 r1 L1) aibd's summary is not a handoff name in pending
+bs '    pending.join(format!("HANDOFF-{code}-brand-{stamp}.md"))' \
+   '    pending.join(format!("AIB-{code}-brand-{stamp}.md"))' \
+   aibds_summary_is_written_where_handoffs_go_not_in_the_work_tree
