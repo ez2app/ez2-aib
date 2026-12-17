@@ -1133,6 +1133,24 @@ k r40-qa.js 'const mdl = (b, m) => { if (!m) return' 'const mdl = (b, m) => { if
 k r40-qa.js 'g.go(sc); if (!g' 'void sc; if (!g'
 # RS574 名字太長會把時間擠出去(r45_qa_who_long_name)
 k r40-qa.css '.qawho{flex:0 1 auto;min-width:0;' '.qawho{flex:none;min-width:0;'
+# RS575 到 n 秒也不收(r45_qa_autohide_at_n)
+k r40-qa.js 'if (blocked()) return arm(); close(); }' 'if (blocked()) return arm(); }'
+# RS576 游標在板上也收(r45_qa_autohide_hover_keeps)
+k r40-qa.js 'if (ST.pin || ST.hover || ST.ahHold' 'if (ST.pin || ST.ahHold'
+# RS577 釘住也在數(r45_qa_autohide_pinned_keeps)
+k r40-qa.js 'if (!ST.open || ST.pin || !(ST.ah > 0)' 'if (!ST.open || !(ST.ah > 0)'
+# RS578 設成不收(0)反而馬上收(r45_qa_autohide_zero_never)
+k r40-qa.js '!(ST.ah > 0) || document.hidden) return;' '!(ST.ah >= 0) || document.hidden) return;'
+# RS579 分頁在背景還在數(r45_qa_autohide_hidden_tab)
+k r40-qa.js '|| document.hidden) return;' ') return;'
+# RS580 搜尋框有字、焦點在那裡也收(r45_qa_autohide_search_undo_preview_keep)
+k r40-qa.js 'return !!(q && q.value && document.activeElement === q);' 'return false;'
+# RS581 自動收回存進別的名字的值(r45_qa_autohide_saved_own_name)
+k r40-qa.js 'expected_revision: ST.ahRev, value: { sec: ST.ah }' 'expected_revision: ST.ahRev, value: { sec: ST.ah, pin: ST.pin }'
+# RS582 自訂收 2 秒(r45_qa_autohide_custom_3_300)
+k r40-qa.js 'v < 3 || v > 300' 'v < 1 || v > 300'
+# RS583 收起時沒清計時器(r45_qa_autohide_one_timer_cleared)
+k r40-qa.js 'ST.tick = null; clearTimeout(ST.aht); ST.aht = null;' 'ST.tick = null;'
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

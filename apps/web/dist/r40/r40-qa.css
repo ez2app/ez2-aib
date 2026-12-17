@@ -49,3 +49,8 @@
 .qaa small.qaby{display:flex;align-items:baseline;min-width:0;white-space:nowrap}.qaby>span{flex:none}
 .qawho{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--kc,var(--gold));cursor:pointer}.qawho:hover,.qawho:focus-visible{text-decoration:underline}
 .qasp{max-width:100%;box-sizing:border-box;min-width:0}.qasp b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 自動收回那一列(r45,9ad07 q_74f40e4b) */
+.qagear{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0 4px;opacity:.8}.qagear[aria-expanded=true]{opacity:1}
+.qaah{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--gold-line,rgba(232,184,58,.35));font-size:12px}.qaah[hidden]{display:none}
+.qaseg{display:inline-flex;border:1px solid var(--gold-line,rgba(232,184,58,.35));border-radius:999px;overflow:hidden}.qaseg button{border:0;background:none;color:inherit;font:inherit;padding:2px 9px;cursor:pointer}.qaseg button[aria-pressed=true]{background:var(--gold-cap,rgba(232,184,58,.18));color:var(--gold-soft,var(--gold,#e8b83a));font-weight:600}.qaseg button:disabled{opacity:.5;cursor:default}
+.qaahn{width:64px;font:inherit;padding:1px 6px}.qaahn[aria-invalid]{outline:1px solid var(--bad,#d9534f)}.qaahm{flex-basis:100%;opacity:.8}.qaahm:empty{display:none}

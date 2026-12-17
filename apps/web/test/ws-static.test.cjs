@@ -15473,6 +15473,40 @@ lateChecks.push((async () => {
     await a.P._click(btn('9ad07')); const r1 = [a.box.__dlg.cur, tt.hidden]; await a.P._click(btn('gone0'));
     ok(r1[0] === '9ad07' && r1[1] === true && tt.hidden === false && tt.textContent === '找不到這一位', 'reason: r45_qa_who_opens_seat ' + JSON.stringify([r1, tt.textContent]));
     ok(/\.qawho\{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/.test(css) && /\.qaa small\.qaby\{display:flex;[^}]*min-width:0/.test(css) && /\.qaby>span\{flex:none\}/.test(css) && /\.qasp b\{min-width:0;overflow:hidden;text-overflow:ellipsis/.test(css), 'reason: r45_qa_who_long_name'); }
+  // r45 問答板自動收回(9ad07 q_74f40e4b;Andy 12-18「要有個設定，n秒不動、或未 hover 他就要收回去」):假時間;一個計時器;到 n 才收;游標在板上 / 釘住 / 0 不收;有動作從頭數;背景不數;設定存 qa_autohide
+  { const a = mk({ room: 'aaaa0' }), S = ST(a), Tm = { now: 0, q: [], id: 0 };
+    a.box.setTimeout = (f, ms) => { const id = ++Tm.id; Tm.q.push({ id, at: Tm.now + (ms || 0), f }); return id; };
+    a.box.clearTimeout = (id) => { Tm.q = Tm.q.filter((x) => x.id !== id); };
+    const adv = (ms) => { const end = Tm.now + ms; for (;;) { const d = Tm.q.filter((x) => x.at <= end).sort((x, y) => x.at - y.at)[0]; if (!d) break; Tm.q = Tm.q.filter((x) => x !== d); Tm.now = d.at; d.f(); } Tm.now = end; };
+    const srch = { value: '' }, el = { removeAttribute(k) { if (k === 'data-open') this.shut = (this.shut || 0) + 1; }, contains: () => true, querySelector: (q) => (q === '.qas' ? srch : null) }; a.P._bind(el);
+    const go = (o) => { el.shut = 0; Object.assign(S, { open: true, pin: false, hover: false, ah: 10, gone: {}, ahHold: 0 }, o || {}); a.box.document.hidden = false; a.P._arm(); };
+    go(); adv(9999); const r1 = [S.open, Tm.q.length]; adv(1);
+    ok(r1[0] === true && r1[1] === 1 && S.open === false && el.shut === 1 && Tm.q.length === 0, 'reason: r45_qa_autohide_at_n ' + JSON.stringify([r1, S.open, Tm.q.length]));
+    go({ hover: true }); adv(60000); const r2 = S.open && Tm.q.length === 1; S.hover = false; a.P._arm(); adv(9999); const r2b = S.open; adv(1);
+    ok(r2 && r2b && !S.open, 'reason: r45_qa_autohide_hover_keeps ' + JSON.stringify([r2, r2b, S.open]));
+    go({ pin: true }); adv(600000); ok(S.open && Tm.q.length === 0, 'reason: r45_qa_autohide_pinned_keeps ' + JSON.stringify([S.open, Tm.q.length]));
+    go({ ah: 0 }); adv(600000); ok(S.open && Tm.q.length === 0, 'reason: r45_qa_autohide_zero_never ' + JSON.stringify([S.open, Tm.q.length]));
+    go(); adv(8000); a.P._arm(); adv(8000); const r5 = S.open; adv(2000); ok(r5 && !S.open, 'reason: r45_qa_autohide_activity_restarts');
+    go(); srch.value = 'x'; a.box.document.activeElement = srch; adv(30000); const r6 = S.open; srch.value = ''; a.box.document.activeElement = null; adv(10000);
+    go({ gone: { qa_x: 1 } }); adv(30000); const r7 = S.open; S.gone = {}; adv(10000); const r7b = S.open;
+    go(); a.P.hold(true); adv(30000); const r8 = S.open; a.P.hold(false); adv(9999); const r8b = S.open; adv(1);
+    ok(r6 && r7 && !r7b && r8 && r8b && !S.open, 'reason: r45_qa_autohide_search_undo_preview_keep ' + JSON.stringify([r6, r7, r7b, r8, r8b, S.open]));
+    go(); a.box.document.hidden = true; a.H.visibilitychange(); a.P._arm(); adv(600000); const r9 = [S.open, Tm.q.length]; a.box.document.hidden = false; a.H.visibilitychange(); adv(9999); const r9b = S.open; adv(1);
+    ok(r9[0] && r9[1] === 0 && r9b && !S.open, 'reason: r45_qa_autohide_hidden_tab ' + JSON.stringify([r9, r9b, S.open]));
+    go(); a.P.close(); ok(Tm.q.length === 0 && !S.open, 'reason: r45_qa_autohide_one_timer_cleared');
+    const ld = src.slice(src.indexOf('  async function load() {'), src.indexOf('  // 共同對話(全席)發'));
+    ok(ld.length > 200 && !/arm\(|poke\(|open\(/.test(ld) && (src.match(/ST\.aht = setTimeout\(/g) || []).length === 1 && !/setInterval|requestAnimationFrame\(\(\) => ahPaint/.test(src), 'reason: r45_qa_autohide_new_answer_no_restart'); }
+  // 設定:qa_autohide {sec} 自己一個名字;這版 aibd 沒有 ⇒ 只放這個分頁並說;自訂 3–300 整數
+  { const a = mk(), S = ST(a), ss = {}; a.box.sessionStorage = { getItem: (k) => (k in ss ? ss[k] : null), setItem: (k, v) => { ss[k] = String(v); } };
+    await a.P._ahLoad(); const r0 = [S.ahOk, S.ah]; await a.P._ahSet(30);
+    ok(r0[0] === false && r0[1] === 10 && ss['aib.r40.qa_autohide'] === '30' && !a.sent.some((x) => x.type === 'prefs_set'), 'reason: r45_qa_autohide_no_pref_tab_only ' + JSON.stringify([r0, ss, a.sent]));
+    const b = mk(); b.P._use({ get: async (p) => (p === '/api/v1/prefs/qa_autohide' ? { name: 'qa_autohide', revision: 3, value: { sec: 5 } } : { events: [], next_cursor: 0 }) });
+    await b.P._ahLoad(); const r1 = [ST(b).ahOk, ST(b).ah]; await b.P._ahSet(0); const ps = b.sent.filter((x) => x.type === 'prefs_set');
+    ok(r1[0] === true && r1[1] === 5 && ps.length === 1 && JSON.stringify(ps[0]) === '{"type":"prefs_set","name":"qa_autohide","expected_revision":3,"value":{"sec":0}}', 'reason: r45_qa_autohide_saved_own_name ' + JSON.stringify([r1, ps]));
+    const c = mk(); c.P._use({ get: async (p) => (p === '/api/v1/prefs/qa_autohide' ? { name: 'qa_autohide', revision: 0, value: {} } : { events: [], next_cursor: 0 }) }); await c.P._ahLoad();
+    const bad = []; for (const t of ['2', '301', '7.5', 'abc', '']) { await c.P._ahCustom(t); if (ST(c).ah !== 10 || !ST(c).ahBad) bad.push(t); } await c.P._ahCustom('45');
+    ok(!bad.length && ST(c).ah === 45 && !ST(c).ahBad && ST(c).ahOk, 'reason: r45_qa_autohide_custom_3_300 ' + JSON.stringify([bad, ST(c).ah]));
+    ok(/<button type="button" class="qagear" data-qa="gear" aria-expanded="false">⚙<\/button>/.test(src) && /\['0', '5', '10', '30', 'c'\]/.test(src) && src.includes("ah: 10, ahRev: null") && /釘住時不會收/.test(src), 'reason: r45_qa_autohide_row'); }
 })());
 // r44(9ad07 轉 Andy 12-17 18:3x):AIB 標誌提示框寫出 local_label(r42(86911aa61f) · 0.2.0-preview.21);沒有 local_label 照舊
 {
