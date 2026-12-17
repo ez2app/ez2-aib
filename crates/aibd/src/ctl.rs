@@ -1822,6 +1822,27 @@ fn threads_text(r: &Value) -> String {
         .join("\n")
 }
 
+/// A post's text as a seat reads it: the body; a post this seat may not read gives aibd's one
+/// line why, with its length and the first 16 of its sha256, never any of the text (afb95
+/// REVIEW 408d48392e M1: the seat saw a blank post with no reason).
+fn post_body(p: &Value) -> String {
+    match (p["body"].as_str(), p["withheld"].as_str()) {
+        (Some(b), _) => b.to_owned(),
+        (None, Some(why)) => format!(
+            "〔{why}〕(len {}, sha16 {})",
+            p["len"].as_u64().unwrap_or(0),
+            p["body_sha256"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .take(16)
+                .collect::<String>()
+        ),
+        // no text and no line: nothing to show (an older aibd's held post)
+        (None, _) => String::new(),
+    }
+}
+
 /// `thread_view`: the members, then one block a post; `next` when there are older ones.
 fn thread_text(r: &Value) -> String {
     let members: Vec<&str> = r["members"]
@@ -1849,7 +1870,7 @@ fn thread_text(r: &Value) -> String {
             } else {
                 format!(" @{}", to.join(" @"))
             },
-            p["body"].as_str().unwrap_or("")
+            post_body(p)
         ));
     }
     if let Some(n) = r["next"].as_str() {
@@ -5138,6 +5159,28 @@ mod tests {
         assert!(t.contains("成員:seat:a seat:b"), "{t}");
         assert!(t.contains("msg_1 human:00 c @seat:a\n看一下"), "{t}");
         assert!(t.ends_with("next=msg_1"), "{t}");
+    }
+
+    /// afb95 REVIEW 408d48392e M1: a post a dgrs seat may not read prints aibd's line, its
+    /// length and sha16, never a blank and never the text.
+    #[test]
+    fn a_withheld_post_prints_its_line_not_a_blank() {
+        let r = json!({"thread_id": "t_1", "title": "審查", "members": [],
+            "posts": [{"message_id": "msg_1", "from_seat": "seat:a", "created": "c",
+                "len": 18, "body_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "withheld": aibd::threads::WITHHELD_SAFE}]});
+        let t = thread_text(&r);
+        assert!(
+            t.contains(&format!(
+                "msg_1 seat:a c\n〔{}〕(len 18, sha16 0123456789abcdef)",
+                aibd::threads::WITHHELD_SAFE
+            )),
+            "reason: withheld_printed_blank {t}"
+        );
+        assert!(
+            !t.contains("0123456789abcdef0"),
+            "reason: whole_sha_printed {t}"
+        );
     }
 
     /// B1dm-S3c: seat_done finds the message in the inbox, reads it first (the dm queue core

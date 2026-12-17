@@ -193,19 +193,19 @@ pub fn dgrs_reads(p: &MessageRow, switch_on: bool) -> bool {
 /// (9ad07 12-17: the post showed a blank body and said no reason; afb95 ruling, L): one line,
 /// never any part of the text; `len` and `body_sha256` stay as they are.
 pub const WITHHELD: &str = "withheld";
-/// The sender was a safe seat (afb95's words).
+/// The sender was a safe seat (afb95's ruling, verbatim; the English after it).
 pub const WITHHELD_SAFE: &str =
-    "this post was written by a safe seat; this seat cannot read its text";
-/// The post does not say its sender was not safe, so it counts as safe.
-pub const WITHHELD_UNSAID: &str =
-    "this post does not say its sender was not safe, so it counts as safe; this seat cannot read its text";
-/// The sender was not safe, but this machine's dgrs switch is off.
-pub const WITHHELD_SWITCH_OFF: &str =
-    "the dgrs switch on this machine is off; this seat cannot read this post's text";
+    "這則是安全席寫的,這一席讀不到本文 / written by a safe seat; this seat cannot read its text";
+/// The post does not say its sender was not safe, so it counts as safe (afb95, verbatim).
+pub const WITHHELD_UNSAID: &str = "這則沒有標明寄件的席,當成安全席;這一席讀不到本文 / the post does not say its sender, so it counts as a safe seat's; this seat cannot read its text";
+/// The sender was not safe, but this machine's dgrs switch is off (afb95, verbatim).
+pub const WITHHELD_SWITCH_OFF: &str = "這台的完全權限讀取開關是關的;這一席讀不到這則本文 / this machine's dgrs read switch is off; this seat cannot read this post's text";
 
 /// Why a dgrs seat may not read `p`, asked only when [`dgrs_reads`] said no: a sender that
 /// was not safe is held back only by the switch being off.
 pub fn withheld_why(p: &MessageRow) -> &'static str {
+    // afb95 REVIEW 408d48392e: the Some(false) arm is right only while the switch being off is
+    // the one other reason a post is held; a new reason to hold gets its own line, not this one
     match p.item.get("sender_safe").and_then(Value::as_bool) {
         Some(true) => WITHHELD_SAFE,
         None => WITHHELD_UNSAID,
