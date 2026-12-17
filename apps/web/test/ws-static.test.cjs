@@ -15552,6 +15552,24 @@ lateChecks.push((async () => {
     ok(JSON.stringify(q) === '[true,false,false,false,false]' && sst.includes("if(o.st!=='ok')return['load','開啟中…'];if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];") && sp.includes("'S35e');")
       && t('排隊中') === 'Queued' && mk('ja').X.t('排隊中') === '順番待ち', 'reason: r42_left_queued ' + JSON.stringify([q, line.slice(0, 80)]));
   }
+  // r42 席位「數據與設定」的 Token 消耗曲線(Andy 12-17「最底下沒有帶出他的算力動畫曲線，我要很豐富的超炫動畫、但要能節能」;b58db):
+  //   shell.js tokBox(r40-split S35f)多面積漸層、沿線流光、尖峰點、最新點;沒資料照 TK.why 寫(舊 aibd「—」),不再一律「剛開的席位」。
+  //   r40-data 開窗才讀一次 seats/<id>/usage?by=hour(capabilities.seat_usage_hourly),不輪詢;動畫只在 .tkc.go,有限次數,滑過才無限,減少動態全關
+  {
+    const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), cx = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    const i0 = sh.indexOf('const big4='), i1 = sh.indexOf("document.addEventListener('toggle'");
+    const TK = { h: {}, why: (c) => (c === 'old' ? '— 這版 AIB 還沒有每小時用量' : '') }, esc = (x) => String(x).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
+    const tokBox = i0 > 0 && i1 > i0 ? new Function('TK', 'esc', 'S', sh.slice(i0, i1) + '\nreturn tokBox;')(TK, esc, {}) : null;
+    TK.h.abcde = [[490000, 100, 50, 900, 2], [490001, 400, 200, 100, 3], [490003, 10, 5, 0, 1]];
+    const on = tokBox ? tokBox('abcde') : '', old = tokBox ? tokBox('old') : '', fresh = tokBox ? tokBox('nnnnn') : '';
+    const blk = rd.slice(rd.indexOf('const TKS = {};'), rd.indexOf('spHook();') + 9);
+    ok(on.includes('<linearGradient id="tkg"') && on.includes('<path class="tl3" pathLength="1" d="M0,') && /<i class="tpk" data-st="left:33\.3%;top:[\d.]+px"><\/i><i class="tnow" data-st="left:100%;top:[\d.]+px"><\/i><u><\/u>/.test(on)
+      && old.includes('<p class="dim" data-tkwhy>— 這版 AIB 還沒有每小時用量</p>') && fresh.includes('<p class="dim" data-tkwhy>剛開的席位,還沒有紀錄。</p>')
+      && blk.includes("get('/api/v1/seats/' + encodeURIComponent(id) + '/usage?by=hour')") && blk.includes('api._ver.capabilities.seat_usage_hourly') && !/setInterval|setTimeout|requestAnimationFrame/.test(blk) && blk.includes("if (opening && TKS[c] !== 'load') tkLoad(c);") && blk.includes("api.TK.why = (c) => { const st = TKS[c]; if (!tkCan()) return DASH + ' ' + tr('這版 AIB 還沒有每小時用量');")
+      && cx.includes('.tkc.go .tl3{animation:tkFlow 2.4s 1.1s linear 3}') && cx.includes('.tkc.go .tpk::after{animation:tkRing 1.6s 1.3s ease-out 3}') && (cx.match(/infinite/g) || []).length === 2 && (cx.match(/\.tkc:hover [^{]*\{animation:[^}]*infinite\}/g) || []).length === 2
+      && cx.includes('@media (prefers-reduced-motion:reduce){.tkc .tl2,.tkc .ta,.tkc .tl3,.tkc .tpk,.tkc .tnow,.tkc .tpk::after{animation:none!important}}'),
+    'reason: r42_tk_curve ' + JSON.stringify([on.slice(on.indexOf('<svg'), on.indexOf('<svg') + 60), old.slice(0, 120), blk.length]));
+  }
 }
 // r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;
 //   有給就照它(ISO 或 unix 秒,最多 15 分);讀得到單的狀態時,倒數到 0 還在等就等 aibd 說到期(finger_expired);讀不到就到倒數為止(finger_timeout)

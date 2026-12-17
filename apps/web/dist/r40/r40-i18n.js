@@ -391,6 +391,10 @@
     '✨ 這一輪新算的(合計扣掉其中快取)· ⚡ 從快取讀回來的': ['✨ newly computed this round (total minus the cached part) · ⚡ read back from cache', '✨ この回で新しく計算した分(合計からキャッシュ分を引いたもの)· ⚡ キャッシュから読んだ分', '✨ 이번 차례에 새로 계산한 양(합계에서 캐시분 제외) · ⚡ 캐시에서 읽은 양'],
     // 左欄席在排隊(b58db 12-17,aeb5c 提:排隊時寫成閒置中;r40-split S35e)
     '排隊中': ['Queued', '順番待ち', '대기 중'],
+    // Token 消耗曲線(b58db 12-17,Andy 要算力動畫曲線):沒資料時的說明
+    '這版 AIB 還沒有每小時用量': ['This AIB version has no hourly usage yet', 'この版の AIB には 1 時間ごとの使用量がまだありません', '이 버전의 AIB에는 아직 시간별 사용량이 없습니다'],
+    '— 這版 AIB 還沒有每小時用量': ['— This AIB version has no hourly usage yet', '— この版の AIB には 1 時間ごとの使用量がまだありません', '— 이 버전의 AIB에는 아직 시간별 사용량이 없습니다'],
+    '讀不到用量': ['Couldn\'t read usage', '使用量を読めません', '사용량을 읽을 수 없음'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -530,6 +534,8 @@
     ['約 ${n}({x})', ['About ${n} ({x})', '約 ${n}({x})', '약 ${n}({x})']],
     ['這一輪新算 {n} token、從快取讀 {m} token', ['{n} tokens newly computed this round, {m} tokens read from cache', 'この回で新しく計算 {n} トークン、キャッシュから読み込み {m} トークン', '이번 차례 새로 계산 {n}토큰, 캐시에서 읽음 {m}토큰']],
     ['這一輪新算 {n} token', ['{n} tokens newly computed this round', 'この回で新しく計算 {n} トークン', '이번 차례 새로 계산 {n}토큰']],
+    // Token 消耗曲線(b58db 12-17,Andy 要算力動畫曲線):沒資料時的說明
+    ['讀不到用量({x})', ['Couldn\'t read usage ({x})', '使用量を読めません({x})', '사용량을 읽을 수 없음({x})']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [
