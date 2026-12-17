@@ -417,6 +417,38 @@ pub fn id_ok(s: &str) -> bool {
     })
 }
 
+/// Pictures kept from the built-in page itself (`media_put`, `screen_capture`) at most, newest
+/// kept: what [`from_page`] remembers.
+pub const PAGE_IDS_MAX: usize = 500;
+
+fn page_ids() -> &'static std::sync::Mutex<std::collections::VecDeque<String>> {
+    static P: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<String>>> =
+        std::sync::OnceLock::new();
+    P.get_or_init(Default::default)
+}
+
+/// `id` was kept from the built-in page itself (afb95 DESIGN-artifact-post r2 N1: what a seat
+/// posted is kept in the same folder under the same kind of name).
+pub fn mark_page(id: &str) {
+    let mut g = page_ids()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    g.push_back(id.to_owned());
+    while g.len() > PAGE_IDS_MAX {
+        g.pop_front();
+    }
+}
+
+/// Whether `id` was kept from the built-in page by this aibd since it started (after a restart
+/// the page sends the picture again).
+pub fn from_page(id: &str) -> bool {
+    page_ids()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .any(|x| x == id)
+}
+
 /// aibd's own media folder.
 pub fn media_dir(data: &Path) -> PathBuf {
     crate::folders::folder(data, "media")
@@ -1442,6 +1474,7 @@ pub async fn put_act(st: AppState, body: Value) -> Response {
     .unwrap_or(Err("internal"));
     match got {
         Ok((id, kind, len, meta_kept)) => {
+            mark_page(&id);
             let file = format!("{id}.{}", ext_of(kind).unwrap_or_default());
             prune_after(&st, dir, file).await;
             (

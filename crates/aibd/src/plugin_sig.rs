@@ -34,8 +34,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What a plugin's signature is over, before the manifest (afb95 L1).
 pub const DOMAIN: &[u8] = b"aib-plugin-sig/v1\0";
@@ -361,35 +360,13 @@ fn is_link(m: &std::fs::Metadata) -> bool {
     m.file_type().is_symlink()
 }
 
-/// A plain file's bytes, opened without following a link (Windows: the reparse point itself,
-/// refused), at most `max` bytes (more: [`Refusal::TooBig`]).
-fn read_plain(p: &PathBuf, max: u64) -> Result<Vec<u8>, Refusal> {
-    let mut o = std::fs::OpenOptions::new();
-    o.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits());
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-        o.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    let f = o.open(p).map_err(|_| Refusal::Unsafe)?;
-    let m = f.metadata().map_err(|_| Refusal::Unsafe)?;
-    if is_link(&m) || !m.is_file() {
-        return Err(Refusal::Unsafe);
-    }
-    let mut bytes = Vec::new();
-    f.take(max + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Refusal::Unsafe)?;
-    if bytes.len() as u64 > max {
-        return Err(Refusal::TooBig);
-    }
-    Ok(bytes)
+/// A plain file's bytes, opened without following a link, at most `max` bytes (more:
+/// [`Refusal::TooBig`]): [`crate::fs_plain::read`], shared since DESIGN-artifact-post r2.
+fn read_plain(p: &Path, max: u64) -> Result<Vec<u8>, Refusal> {
+    crate::fs_plain::read(p, max).map_err(|e| match e {
+        crate::fs_plain::Plain::TooBig => Refusal::TooBig,
+        crate::fs_plain::Plain::Unsafe => Refusal::Unsafe,
+    })
 }
 
 fn hex(b: &[u8]) -> String {

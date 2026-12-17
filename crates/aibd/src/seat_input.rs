@@ -99,6 +99,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::seat_move::UNMOVE,
     crate::media::PUT,
     crate::media::TEXT_PUT,
+    crate::design_put::PUT,
     crate::slot_icons::PUT,
     crate::screen_capture::KIND,
     crate::screen_capture::PERMISSION_OPEN,
@@ -2479,6 +2480,20 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             } else {
                 crate::media::text_put_act(st, body).await
             };
+        }
+        // DESIGN-artifact-post-aibd r2 (b58db 「🎨 進入設計」): the page's own picture copied into
+        // the shared design folder, from the built-in page in this pairing only (a seat token
+        // never reaches this match)
+        Some(crate::design_put::PUT) => {
+            let user_page_saves_none = held_as_user_page(&page).await;
+            if user_page_saves_none || page.carried {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a picture is saved for design from the built-in page in this pairing only",
+                );
+            }
+            return crate::design_put::act(st, body).await;
         }
         // DESIGN-r40-ai-slots §6 / §9: a slot's own icon is the person's, kept from the built-in
         // page in this pairing only (a seat token never reaches this match)
