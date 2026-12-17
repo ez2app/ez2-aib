@@ -12,10 +12,10 @@ ks() { python3 -I scripts/knife.py crates/aib-seathook/src/sheetguard.rs "$1" "$
          --expect-fail "$3" -- cargo test -p aib-seathook --locked --lib "keyguard::tests::$3"; }
 ki() { python3 -I scripts/knife.py crates/aib-seathook/src/keyguard.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aib-seathook --locked --test keyguard "$3"; }
-# KG0 control: a comment changes, the 13 unit tests and the 5 real-program tests stay green
+# KG0 control: a comment changes, the 15 unit tests and the 5 real-program tests stay green
 cargo run -q --locked -p aib-xtask -- knife-control --name KG0 \
   --mark crates/aib-seathook/src/keyguard.rs '/// What to do with one call.' \
-  --run 'test keyguard::tests::=13' \
+  --run 'test keyguard::tests::=15' \
   -- cargo test -p aib-seathook --locked --lib keyguard::tests:: \
   --then --run 'test =5' \
   -- cargo test -p aib-seathook --locked --test keyguard
@@ -119,3 +119,23 @@ ku '        .find(|(k, v)| VARS.contains(k) && by_path(v))' \
 ku '        .find(|(k, v)| VARS.contains(k) && by_path(v))' \
         '        .find(|(k, v)| VARS.contains(k) && (by_path(v) || !k.is_empty())) // knife' \
   settings_that_stay_are_refused_by_a_path_only
+# M4 (afb95 12-18) a lasting setting in a command not split let through
+ku '        Err(e) if names_lasting_setting(cmd) => {' \
+        '        Err(e) if names_lasting_setting(cmd) && e.is_empty() => { // knife' \
+  a_lasting_setting_in_what_cannot_be_split_is_refused
+# M4 core.sshCommand not named
+ku '    ["git_ssh", "rsync_rsh", "sshcommand"]' \
+        '    ["git_ssh", "rsync_rsh"] // knife' \
+  a_lasting_setting_in_what_cannot_be_split_is_refused
+# M4 let-through direction: a plain ssh in what cannot be split (layer B sees it) refused
+ku '        Err(_) => return None,' \
+        '        Err(_) => return Some((Verdict::Block(String::new()), Vec::new())), // knife' \
+  a_lasting_setting_in_what_cannot_be_split_is_refused
+# L5 let-through direction: echo GIT_SSH=/x (a word, not a setting) refused
+ku '        w.iter().take_while(|x| x.contains('"'"'='"'"')).collect()' \
+        '        w.iter().filter(|x| x.contains('"'"'='"'"')).collect() // knife' \
+  a_lasting_setting_in_what_cannot_be_split_is_refused
+# L6 scp -o ControlPath not given to ssh -G
+ku 'short_opts(args, vals, "FiJlo", Some('"'"'P'"'"'))?' \
+        'short_opts(args, vals, "FiJl", Some('"'"'P'"'"'))? /* knife */' \
+  a_control_socket_by_scp_or_rsync_is_refused

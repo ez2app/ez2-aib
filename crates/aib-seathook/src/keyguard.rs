@@ -633,14 +633,18 @@ pub fn lasting_override(w: &[String]) -> Option<String> {
         let v = rest.get(k + 1)?;
         return by_path(v).then(|| v.clone());
     }
-    let from = match first {
-        "export" | "typeset" => 1,
-        "declare" | "local" | "readonly" => 1,
-        _ => 0,
+    let declared = matches!(
+        first,
+        "export" | "typeset" | "declare" | "local" | "readonly"
+    );
+    // a bare assignment counts only in front (afb95 L5: `echo GIT_SSH=/x` sets nothing)
+    let words: Vec<&String> = if declared {
+        w[1..].iter().filter(|x| !x.starts_with('-')).collect()
+    } else {
+        w.iter().take_while(|x| x.contains('=')).collect()
     };
-    w[from..]
-        .iter()
-        .filter(|x| !x.starts_with('-'))
+    words
+        .into_iter()
         .filter_map(|x| x.split_once('='))
         .find(|(k, v)| VARS.contains(k) && by_path(v))
         .map(|(_, v)| v.to_owned())
@@ -727,6 +731,14 @@ pub fn names_absolute_call(cmd: &str) -> bool {
     false
 }
 
+/// The text names a setting that stays for later commands (any case).
+pub fn names_lasting_setting(cmd: &str) -> bool {
+    let l = cmd.to_ascii_lowercase();
+    ["git_ssh", "rsync_rsh", "sshcommand"]
+        .iter()
+        .any(|w| l.contains(w))
+}
+
 /// Layer A on one command (its pieces as the sheetguard splitter gives them). None = nothing for
 /// this check (no call, or every call left to layer B). `cfg` is the settings as read.
 pub fn check_command(
@@ -745,6 +757,16 @@ pub fn check_command(
             return Some((
                 Verdict::Block(format!(
                     "the command names ssh / scp / sftp / rsync by a path and cannot be read ({e}); layer B never sees a path"
+                )),
+                Vec::new(),
+            ))
+        }
+        // afb95 M4: a lasting setting inside what cannot be split (`case`, a function body) is
+        // never seen by layer B either
+        Err(e) if names_lasting_setting(cmd) => {
+            return Some((
+                Verdict::Block(format!(
+                    "the command names GIT_SSH / RSYNC_RSH / sshCommand and cannot be read ({e}); a setting that stays is never seen by layer B (even a mention like echo GIT_SSH=… is refused when the command cannot be read)"
                 )),
                 Vec::new(),
             ))
@@ -1058,6 +1080,10 @@ mod tests {
             seat("controlmaster false\ncontrolpath /tmp/s\n"),
         );
         g_.insert(
+            "-o ControlPath=/tmp/s pro13-seat".into(),
+            seat("controlmaster false\ncontrolpath /tmp/s\n"),
+        );
+        g_.insert(
             "-o ControlMaster=auto pro13-seat".into(),
             seat("controlmaster auto\n"),
         );
@@ -1299,6 +1325,43 @@ mod tests {
             matches!(cmd("ssh -o ControlMaster=auto pro13-seat x"), Some(Verdict::Block(m)) if m.contains("control socket")),
             "l1_master_auto"
         );
+    }
+
+    #[test]
+    fn a_control_socket_by_scp_or_rsync_is_refused() {
+        // afb95 L6
+        assert!(
+            matches!(cmd("scp -o ControlPath=/tmp/s f pro13-seat:x"), Some(Verdict::Block(m)) if m.contains("control socket")),
+            "l6_scp"
+        );
+        assert!(
+            matches!(cmd("rsync -e 'ssh -S /tmp/s' f pro13-seat:x"), Some(Verdict::Block(m)) if m.contains("control socket")),
+            "l6_rsync_e"
+        );
+        assert_eq!(cmd("scp f pro13-seat:x"), Some(Verdict::Pass), "l6_scp_plain");
+    }
+
+    #[test]
+    fn a_lasting_setting_in_what_cannot_be_split_is_refused() {
+        // afb95 M4: the splitter gives Err on case / function bodies
+        let not_read = |c: &str| {
+            check_command(&Ok(cfg()), &fake(), c, Err("not split".into())).map(|x| x.0)
+        };
+        assert!(
+            matches!(not_read("case a in a) export GIT_SSH_COMMAND=/opt/c;; esac"), Some(Verdict::Block(_))),
+            "m4_case"
+        );
+        assert!(
+            matches!(not_read("f() { export RSYNC_RSH=/opt/c; }; f"), Some(Verdict::Block(_))),
+            "m4_function"
+        );
+        assert!(
+            matches!(not_read("f() { git config core.SSHCommand /opt/c; }; f"), Some(Verdict::Block(_))),
+            "m4_sshcommand"
+        );
+        assert!(not_read("f() { ssh pro13-seat x; }; f").is_none(), "m4_plain_ssh_to_b");
+        // L5: a mention in a command that is read is not a setting
+        assert!(cmd("echo GIT_SSH=/x").is_none(), "l5_echo");
     }
 
     #[test]
