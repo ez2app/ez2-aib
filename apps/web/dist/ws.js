@@ -6510,13 +6510,18 @@
     if (!fresh && !hit) return '';
     const A = u.account && typeof u.account === 'object' ? u.account : null, key = !!A && A.method === 'api_key';
     const bill = A && Object.prototype.hasOwnProperty.call(TU_BILL, A.method) ? TU_BILL[A.method] : '';
-    const who = !A ? '' : A.method === 'aib_compute' ? 'AIB 算力' : key ? 'API Key「' + String(A.label || '') + '」' + (A.key_last4 ? ' …' + String(A.key_last4).slice(-4) : '') : '帳號「' + String(A.label || '原本的登入') + '」';
+    // Andy 12-17「🎫 這一個沒有說明到是什麼」:滑過那一行先說圖示是什麼(誰付這一輪),再寫哪個帳號 / 哪把 Key
+    const BILLW = { oauth: '🎫 = 用帳號方案(訂閱)的額度', api_key: '🔑 = 用 API Key 付(照用量計費)', aib_compute: '🔮 = 用 AIB 算力' };
+    const whoN = !A ? '' : A.method === 'aib_compute' ? 'AIB 算力' : key ? 'API Key「' + String(A.label || '') + '」' + (A.key_last4 ? ' …' + String(A.key_last4).slice(-4) : '') : '帳號「' + String(A.label || '原本的登入') + '」';
+    const who = !whoN ? '' : bill ? BILLW[A.method] + (A.method === 'aib_compute' ? '' : ':' + whoN) : whoN;
     const cost = typeof u.cost_usd === 'number' && isFinite(u.cost_usd) ? '約 $' + u.cost_usd.toFixed(2) + '(' + String(u.cost_said || '本機估算') + ')' : '';
     const f = (n) => n.toLocaleString('en-US');
     const parts = cx ? ['輸入 ' + f(k[0]), '輸出 ' + f(k[1]), '其中快取 ' + f(nn(D.cached_input)), '其中推理 ' + f(nn(D.reasoning_output))] : ['輸入 ' + f(k[0]), '輸出 ' + f(k[1]), '快取讀 ' + f(k[2]), '快取寫 ' + f(k[3])];
     const what = cx ? '✨ 這一輪新算的(合計扣掉其中快取)· ⚡ 從快取讀回來的' : '✨ 這一輪新算的(輸入 + 輸出 + 快取寫)· ⚡ 從快取讀回來的(快取讀)';
-    const tip = parts.join(' · ') + (who ? '\n' + who : '') + (cost && !cx ? '\n' + cost : '') + '\n' + what;
-    const said = '這一輪新算 ' + f(fresh) + ' token' + (hit ? '、從快取讀 ' + f(hit) + ' token' : '') + ';' + tip.replace(/\n/g, ';');
+    // r40 頁有四語(r40-i18n.js):多行的 title 整句比不到,這裡一行一行先換好;舊頁沒有 r40i18n 就照中文
+    const tT = (s) => (typeof window !== 'undefined' && window.r40i18n && typeof window.r40i18n.t === 'function' ? window.r40i18n.t(s) : s);
+    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).map(tT).join('\n');
+    const said = tT('這一輪新算 ' + f(fresh) + ' token' + (hit ? '、從快取讀 ' + f(hit) + ' token' : '')) + ';' + tip.replace(/\n/g, ';');
     return `<span class="tku" title="${esc(tip)}" aria-label="${esc(said)}"> · ✨ ${tuNum(fresh)}${hit ? ' + ⚡ ' + tuNum(hit) : ''}${bill ? ' · ' + bill : ''}</span>`;
   }
   // 收起的卡那一行也帶「· 🔑 12.3k token」(9ad07 12-15:不必展開才看得到);展開的照舊畫在底列時間後

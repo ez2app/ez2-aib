@@ -965,6 +965,24 @@ k r40/r40-extra.css ".wr.r40stop:hover,.wr.r40stop:focus-visible{background:#e53
 k r40/widgets/r40-slots.js "!HB.root.hidden && !HB.root.isConnected) HB.place(); })" "!HB.root.hidden && !HB.root.isConnected) void 0; })"
 # CK474 只看最上層，不看裡面(輸入框那一段在深處被換掉時不觸發;r42_hostbar_back_same_tick)
 k r40/widgets/r40-slots.js ".observe(document.documentElement, { childList: true, subtree: true });" ".observe(document.documentElement, { childList: true });"
+# CK490 席窗頂牌「數據與設定」表裡沒有,en / ja 照中文(Andy 12-17「這個翻譯再看一下那些要修」;r42_i18n_seat_view)。CK482–489 留給同一天別的分支
+k r40/r40-i18n.js "    '數據與設定': ['Stats & settings'," "    '數據與設定 ': ['Stats & settings',"
+# CK491 席窗事件列「✓ 這一回合做完 · 」不換(時間在另一個 span,文字節點只到「 · 」;r42_i18n_seat_view)
+k r40/r40-i18n.js "    '✓ 這一回合做完 ·': ['✓ Round done ·'," "    '✓ 這一回合做完 ··': ['✓ Round done ·',"
+# CK492 主機面板「還沒檢查」表裡沒有,en / ja 照中文(Andy 12-17 r41 截圖;r42_i18n_hosts)
+k r40/r40-i18n.js "    '還沒檢查': ['Not checked yet'," "    '還沒檢查 ': ['Not checked yet',"
+# CK493 主機小窗「測試機 · 連不上」第一段照留,種類不換(r42_i18n_hosts)
+k r40/r40-i18n.js "    ['測試機 · {x}', [" "    ['測試機 ·· {x}', ["
+# CK494 行事曆膠囊的星期寫死繁中(Andy 12-17 en / ja 截圖「12/17 週四」;r42_i18n_copy_and_date)
+k r40/widgets/r40-widgets.js "new Intl.DateTimeFormat(L, { weekday: 'short' })" "new Intl.DateTimeFormat('zh-TW', { weekday: 'short' })"
+# CK495 換語言後膠囊不重畫,要等下一分鐘(r42_i18n_copy_and_date)
+k r40/widgets/r40-widgets.js "if (lo) lo.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });" "void 0;"
+# CK496 「複製」鈕 en / ja 照中文(r42_i18n_copy_and_date)
+k r40/r40-i18n.js "    '複製': ['Copy'," "    '複製 ': ['Copy',"
+# CK481 滑過用量那一行不說 🎫 / 🔑 / 🔮 是什麼(Andy 12-17;r42_tu_bill_said)
+k ws.js "bill ? BILLW[A.method] + (A.method === 'aib_compute' ? '' : ':' + whoN) : whoN;" "whoN;"
+# CK497 每輪用量滑過的多行說明不逐行換,en / ja 還是中文(Andy 12-17 🎫;r42_tu_tip_lang)
+k ws.js "    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).map(tT).join('\\n');" "    const tip = [parts.join(' · '), who, cost && !cx ? cost : '', what].filter(Boolean).join('\\n');"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

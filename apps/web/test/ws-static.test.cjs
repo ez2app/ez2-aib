@@ -14494,7 +14494,7 @@ lateChecks.push((async () => {
   ok(html.indexOf('<script src="widgets/wx.js"></script>') > 0 && html.indexOf('<script src="widgets/wx.js"></script>') < html.indexOf('<script src="widgets/calendar.js"></script>') && W('wx.js').includes('window.WX = api') && W('wx.js').startsWith('/* 由 apps/web/tools/r40-widgets.mjs 從艦長室'), 'reason: r40_widget_wx_not_copied');
   ok(cal.includes("wxkey: ['天氣:授權碼要重搬',") && cal.includes("wxnone: ['天氣:地點不支援',") && cal.includes("wxhttp: ['天氣:氣象單位沒回應',") && cal.includes("wxerr: ['天氣:讀不到',") && cal.includes("W.err === 'none' ? U('wxnone') : W.err === 'http' ? U('wxhttp') : U('wxerr')"), 'reason: r40_widget_wx_error_words');
   ok(wj.includes("weather: window.WX && WXOK ? wxGet : undefined,") && wj.includes("WXOK = !(e && e.status === 404);") && wj.includes("if (WXOK === null && window.WX) { wxProbe().then(() => calOpen(from)); return; }") && wj.includes("if (!d || d.code || !d.days) throw d || {}; return d;"), 'reason: r40_widget_wx_drawn_without_backend');
-  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週')") && wj.includes("el('button', 'cbrec cbsoon', '⏱ 排程外掛還在開發中')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: 'zh-TW', onClose: calClose,"), 'reason: r40_widget_calendar_sched');
+  ok(wj.includes("b.dataset.todo = 'sched'") && wj.includes("el('h5', '', '今天 / 本週')") && wj.includes("el('button', 'cbrec cbsoon', '⏱ 排程外掛還在開發中')") && wj.includes("window.CALENDAR.mount(calBox, { now: Date.now(), lang: pgLang(), onClose: calClose,"), 'reason: r40_widget_calendar_sched');
   // 行事曆定稿(Andy 12-15,9ad07 轉;樣稿 cal-mock-9ad07):照搬那支只開三個口(r40-widgets.mjs C4–C6),外觀在 r40-widgets.css 蓋,不手改照搬的檔
   { const tool = fs.readFileSync(path.join(__dirname, '../tools/r40-widgets.mjs'), 'utf8'), wc = W('r40-widgets.css');
     ok(["'C4');", "'C5');", "'C6');"].every((x) => tool.includes(x)) && cal.includes("if (opt.mark) { const mk = opt.mark(yy, mm, dd) || [];") && cal.includes("if (opt.detail) { const ex = opt.detail(py, pm, pd); if (ex) dt.append(ex); }") && cal.includes("if (opt.after) opt.after(root); }")
@@ -15488,6 +15488,34 @@ lateChecks.push((async () => {
   const rf = (f) => fs.readFileSync(path.join(__dirname, '../dist/r40/' + f), 'utf8');
   ok(['r40-data.js', 'r40-chat-data.js', 'r40-flow-data.js'].every((f) => rf(f).includes("try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); }"))
     && !['shell.js', 'shell.html', 'chat.html', 'flow.js', 'flow.html'].some((f) => rf(f).includes('r40-i18n')), 'reason: r41_i18n_loaded_by_data_files');
+  // r42 單席對話四語(b58db 12-17,Andy「這個翻譯再看一下那些要修」:5f2ea2701e 實走 en / ja,席窗頂牌、事件列、分頁、輸入框提示還是中文)
+  //   事件列的時間是另一個 <span class="tf">(tfs),文字節點只到「 · 」為止:照這個形狀比(andymini 實走才看出來)
+  {
+    const J = mk('ja').X.t, wsj = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), cf = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-frame40.js'), 'utf8');
+    const ph = '只對 AIB2整合統籌 說…(⌘+Enter 送出 · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)';
+    const got = [t('數據與設定'), t('訊息'), t('✓ 這一回合做完 · 13:43'), t('▶ 開始 · claude-fake · 13:43'), t('✗ 這一回合出錯 · 13:43'), t('上一回合 3 分 12 秒 · 4 步'), t(ph), J(ph), J('✓ 這一回合做完 · 13:43'), t('5 分'), t('在想…'), t('✓ 這一回合做完 · '), J(' ✗ 這一回合出錯 ·'), t('▶ 開始 · claude-fake · '), t('✗ 甲 這一回合超過 10 分鐘的時間上限,AIB 已停掉;把事情拆小再送一次 · ')];
+    ok(got.join('|') === 'Stats & settings|Messages|✓ Round done · 13:43|▶ Started · claude-fake · 13:43|✗ This round hit an error · 13:43|Last round 3 min 12 s · 4 steps|Only to AIB2整合統籌… (⌘+Enter to send · ↑ recalls sent · paste / drop images too)|AIB2整合統籌 だけに…(⌘+Enter で送信 · ↑ で送信履歴 · 画像の貼り付け / ドロップも可)|✓ この回は完了 · 13:43|5 min|Thinking…|✓ Round done · | ✗ この回でエラー ·|▶ Started · claude-fake · |✗ 甲: this round went past the 10-minute limit, so AIB stopped it; split the work smaller and send again · '
+      && wsj.includes("'✗ 這一回合出錯') : '✓ 這一回合做完'} · ${tfs(it.occurred_at)}") && wsj.includes('<div class="ev gn">▶ 開始${j.model ? \' · \' + esc(j.model) : \'\'} · ${tfs(it.occurred_at)}</div>') && wsj.includes("tabBtn('inb', '訊息', n)")
+      && wsj.includes('placeholder="只對 ${esc(phWho(s))} 說…${sendHint(\'送出\')}"') && wsj.includes("sendKey(w).replace(/\\)$/, ' · ↑ 叫回送出紀錄 · 貼上 / 拖入圖片也可)')") && cf.includes('title="這一位的數據與設定">數據與設定</button>'), 'reason: r42_i18n_seat_view ' + JSON.stringify(got));
+  }
+  // r42 主機面板與主機小窗四語(b58db 12-17,Andy r41 截圖 en / ja:上次連得上、還沒檢查、收回網站鑰匙、離線、測試機 · 連不上、狀態、溫度)。登記表單在 #over .sys,照規矩不換
+  {
+    const J = mk('ja').X.t, hj = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-host.js'), 'utf8'), aj = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/aib-host/aib-host.js'), 'utf8');
+    const got = [t('● 上次連得上 · 12/17 13:00'), t('還沒檢查'), t('1 個網站 · 伺服器(只檢查連線) · root@192.0.2.1'), t('收回網站鑰匙'), t('✕ 離線'), t('測試機 · macOS · ● 連不上'), t('空間 剩 12G / 50G · 溫度 45°'), t('狀態'), J('測試機 · 連不上'), J('空間偏少'), t('沒有拿掉:找不到這台(可能別的分頁拿掉了)')];
+    ok(got.join('|') === "● Last reachable · 12/17 13:00|Not checked yet|1 site(s) · Server (connection check only) · root@192.0.2.1|Take back the site key|✕ Offline|Test machine · macOS · ● Can't connect|Disk 12G left / 50G · Temp 45°|Status|テスト機 · 接続できません|ディスクの空きが少ない|Not removed: Can't find this host (another tab may have removed it)"
+      && hj.includes("return ['● ' + (at ? '上次連得上 · ' + when(at) : '連得上'), 'ok'];") && hj.includes("if (!c) return ['還沒檢查', 'dim'];") && hj.includes("(mine.length ? mine.length + ' 個網站 · ' : '') + '伺服器(只檢查連線)'")
+      && aj.includes("const KIND = { lease: '測試機', managed: '登記的主機', ez2: 'Ez2 主機' };") && aj.includes("lowd: '空間偏少', off: '連不上'") && aj.includes("set(q('jobk'), dim || ez ? '狀態' : '現在在做');") && aj.includes("${t != null ? ' · 溫度 ' + esc(t) : ''}"), 'reason: r42_i18n_hosts ' + JSON.stringify(got));
+  }
+  // r42 複製鈕四語、行事曆膠囊的星期跟頁面語言(b58db 12-17,Andy r41 截圖 en / ja:「複製」「12/17 週四」照中文)
+  {
+    const wj = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-widgets.js'), 'utf8');
+    const m = /const pgLang = \(\) => \{([^\n]*)\};/.exec(wj), pg = (lang) => (m ? new Function('document', m[1])({ documentElement: { lang } }) : null);
+    const d = new Date(Date.UTC(2026, 11, 17, 4)), wd = (L) => new Intl.DateTimeFormat(L, { weekday: 'short' }).format(d);
+    const got = [t('複製'), mk('ja').X.t('複製'), t('已選取,按 ⌘C'), pg('en'), pg('ja-JP'), pg('ko'), pg('zh-TW'), pg(''), wd(pg('en')), wd(pg('ja')), wd(pg('zh-TW'))];
+    ok(got.join('|') === 'Copy|コピー|Selected, press ⌘C|en|ja|ko|zh-TW|zh-TW|Thu|木|週四'
+      && wj.includes("new Intl.DateTimeFormat(L, { weekday: 'short' }).format(d)") && !wj.includes("Intl.DateTimeFormat('zh-TW'") && wj.includes("lang: pgLang(), onClose: calClose,")
+      && wj.includes("lo.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });") && wj.includes('if (lo) lo.disconnect(); };'), 'reason: r42_i18n_copy_and_date ' + JSON.stringify(got));
+  }
 }
 // r41 本人驗證倒數照單期限(39ac5 12-17,9ad07 q_f4172e8b;aeb5c VERIFY-r40u L2):aibd 的單只活 120 秒(owner_ok TICKET_SECS),202 沒給 expires_at 時倒數寫 120 秒、不是 600;
 //   有給就照它(ISO 或 unix 秒,最多 15 分);讀得到單的狀態時,倒數到 0 還在等就等 aibd 說到期(finger_expired);讀不到就到倒數為止(finger_timeout)
@@ -16422,19 +16450,25 @@ lateChecks.push((async () => {
   ] };
   const rows = sb.outItems('seat_a'), hs = rows.map((r) => r.h);
   const card2 = hs.find((h) => h.includes('最後一段')) || '', card1 = hs.find((h) => h.includes('第一段')) || '', old = hs.find((h) => h.includes('舊的')) || '', ev2 = hs.filter((h) => h.includes('這一回合做完'))[1] || '';
-  ok(card2.includes('<div class="tm">T<span class="tku" title="輸入 10,000 · 輸出 2,000 · 快取讀 300 · 快取寫 0\nAPI Key「公司」 …WXYZ\n約 $0.12(本機估算)\n✨ 這一輪新算的(輸入 + 輸出 + 快取寫)· ⚡ 從快取讀回來的(快取讀)"') && card2.includes('> · ✨ 12k + ⚡ 300 · 🔑</span><span class="oact"><cp><fv></span>') && !card1.includes('tku'), 'reason: turn_usage_not_on_last_card ' + card2.slice(-420));
-  ok(ev2.includes(' · ✨ 999 · 🎫</span>') && ev2.includes('title="輸入 500 · 輸出 400 · 快取讀 0 · 快取寫 99\n帳號「Max 2」\n✨ ') && !ev2.includes('約 $'), 'reason: turn_usage_tool_only_turn ' + ev2);
+  ok(card2.includes('<div class="tm">T<span class="tku" title="輸入 10,000 · 輸出 2,000 · 快取讀 300 · 快取寫 0\n🔑 = 用 API Key 付(照用量計費):API Key「公司」 …WXYZ\n約 $0.12(本機估算)\n✨ 這一輪新算的(輸入 + 輸出 + 快取寫)· ⚡ 從快取讀回來的(快取讀)"') && card2.includes('> · ✨ 12k + ⚡ 300 · 🔑</span><span class="oact"><cp><fv></span>') && !card1.includes('tku'), 'reason: turn_usage_not_on_last_card ' + card2.slice(-420));
+  ok(ev2.includes(' · ✨ 999 · 🎫</span>') && ev2.includes('title="輸入 500 · 輸出 400 · 快取讀 0 · 快取寫 99\n🎫 = 用帳號方案(訂閱)的額度:帳號「Max 2」\n✨ ') && !ev2.includes('約 $'), 'reason: turn_usage_tool_only_turn ' + ev2);
   const fold2 = rows.find((r) => r.rawTx === '最後一段').mk(false), open2 = card2;
   ok(/<span class="msg-tm">T<\/span><span class="tku"[^>]*> · ✨ 12k \+ ⚡ 300 · 🔑<\/span><span class="msg-chv"/.test(fold2) && (open2.match(/class="tku"/g) || []).length === 1 && !rows.find((r) => r.rawTx === '第一段').mk(false).includes('tku'), 'reason: turn_usage_on_folded_card ' + fold2);
   // codex 席(18992 483d4a94cd):合計用 total、hover 寫「其中」快取 / 推理、不寫錢;from 缺省照 claude
   const cxh = sb.tuHtml({ input: 9000, output: 1200, total: 10500, detail: { cached_input: 4000, cache_write_input: 0, reasoning_output: 300 }, models: {}, from: 'codex', account: { label: '工作', method: 'oauth' }, cost_usd: 1 });
-  ok(cxh.includes('> · ✨ 6.5k + ⚡ 4k · 🎫</span>') && cxh.includes('title="輸入 9,000 · 輸出 1,200 · 其中快取 4,000 · 其中推理 300\n帳號「工作」\n✨ 這一輪新算的(合計扣掉其中快取)· ⚡ 從快取讀回來的"') && !cxh.includes('約 $') && /> · ✨ 1.2k<\/span>$/.test(sb.tuHtml({ input: 1000, output: 200, from: 'codex' })), 'reason: turn_usage_codex_total ' + cxh);
+  ok(cxh.includes('> · ✨ 6.5k + ⚡ 4k · 🎫</span>') && cxh.includes('title="輸入 9,000 · 輸出 1,200 · 其中快取 4,000 · 其中推理 300\n🎫 = 用帳號方案(訂閱)的額度:帳號「工作」\n✨ 這一輪新算的(合計扣掉其中快取)· ⚡ 從快取讀回來的"') && !cxh.includes('約 $') && /> · ✨ 1.2k<\/span>$/.test(sb.tuHtml({ input: 1000, output: 200, from: 'codex' })), 'reason: turn_usage_codex_total ' + cxh);
   ok(!old.includes('tku') && !hs.filter((h) => h.includes('這一回合做完'))[2].includes('tku') && sb.tuHtml({ input: 0, output: 0 }) === '' && sb.tuHtml(null) === '' && /> · ✨ 1.2M<\/span>$/.test(sb.tuHtml({ input: 1234567 })), 'reason: turn_usage_drawn_without_it');
   // ✨ 只算新算的(claude 輸入 + 輸出 + 快取寫;快取讀不算進 ✨)、⚡ 是 0 就整段不寫;帳單圖示只認 oauth 🎫 / api_key 🔑 / aib_compute 🔮(滑過寫「AIB 算力」),其他不畫;舊的 👤 / 「token」字樣不再出現
   const t1 = sb.tuHtml({ input: 10, output: 5, cache_read: 590000, cache_write: 17000 }), t2 = sb.tuHtml({ input: 0, output: 0, cache_read: 0, cache_write: 0, account: { method: 'oauth' } });
   ok(/> · ✨ 17k \+ ⚡ 590k<\/span>$/.test(t1) && t1.includes('aria-label="這一輪新算 17,015 token、從快取讀 590,000 token;') && t2 === '' && /> · ⚡ /.test(sb.tuHtml({ cache_read: 5 })) === false && /> · ✨ 0 \+ ⚡ 5<\/span>$/.test(sb.tuHtml({ cache_read: 5 })), 'reason: turn_usage_fresh_and_cache ' + t1);
   const bl = (m) => sb.tuHtml({ input: 1000, account: m === undefined ? undefined : { label: 'x', method: m } });
-  ok(/ · 🎫<\/span>$/.test(bl('oauth')) && / · 🔑<\/span>$/.test(bl('api_key')) && / · 🔮<\/span>$/.test(bl('aib_compute')) && bl('aib_compute').includes('\nAIB 算力\n') && !bl('aib_compute').includes('帳號「') && /> · ✨ 1k<\/span>$/.test(bl('aib')) && /> · ✨ 1k<\/span>$/.test(bl('toString')) && /> · ✨ 1k<\/span>$/.test(bl(undefined)) && !ws.includes("'👤 '") && !/\$\{tuNum\(\w+\)\} token/.test(ws), 'reason: turn_usage_bill_icon');
+  ok(/ · 🎫<\/span>$/.test(bl('oauth')) && / · 🔑<\/span>$/.test(bl('api_key')) && / · 🔮<\/span>$/.test(bl('aib_compute')) && bl('aib_compute').includes('\n🔮 = 用 AIB 算力\n') && !bl('aib_compute').includes('帳號「') && /> · ✨ 1k<\/span>$/.test(bl('aib')) && /> · ✨ 1k<\/span>$/.test(bl('toString')) && /> · ✨ 1k<\/span>$/.test(bl(undefined)) && !ws.includes("'👤 '") && !/\$\{tuNum\(\w+\)\} token/.test(ws), 'reason: turn_usage_bill_icon');
+  // Andy 12-17「🎫 這一個沒有說明到是什麼」:滑過先說圖示是什麼,再寫哪個帳號
+  ok(bl('oauth').includes('title="輸入') && bl('oauth').includes('\n🎫 = 用帳號方案(訂閱)的額度:帳號「') && bl('api_key').includes('\n🔑 = 用 API Key 付(照用量計費):API Key「') && bl('aib_compute').includes('\n🔮 = 用 AIB 算力\n') && bl('oauth').includes(';🎫 = 用帳號方案(訂閱)的額度:帳號「x」;'), 'reason: r42_tu_bill_said ' + bl('oauth'));
+  // r40 頁四語:多行的 title 一行一行過 r40i18n.t(整句比不到);aria-label 開頭那句也換;沒有 r40i18n(舊頁)照中文
+  { const hadW = 'window' in sb; if (!hadW) sb.window = sb; const W = sb.window, had = W.r40i18n; W.r40i18n = { t: (s) => '«' + s + '»' };
+    const h = bl('oauth'); if (had === undefined) delete W.r40i18n; else W.r40i18n = had; if (!hadW) delete sb.window;
+    ok(h.includes('title="«輸入 1,000 · 輸出 0 · 快取讀 0 · 快取寫 0»\n«🎫 = 用帳號方案(訂閱)的額度:帳號「x」»\n«✨ 這一輪新算的(輸入 + 輸出 + 快取寫)· ⚡ 從快取讀回來的(快取讀)»"') && h.includes('aria-label="«這一輪新算 1,000 token»;«輸入 1,000') && bl('oauth').includes('title="輸入 1,000'), 'reason: r42_tu_tip_lang ' + h); }
 }
 // 39ac5 12-16(9ad07,盤點 ❌ 6):共同對話的 📸 放進一張打得開的圖(aib-capture 截的 media_id 直接用);圖送不出去 ⇒ 字照送、明說;只有圖 ⇒ 整句沒送、照實說
 lateChecks.push((async () => {
