@@ -11,8 +11,10 @@ k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
 # QA1 數字算成全部的對數，不是還沒答的(r44_qa_btn_count_asked)
 k r40/r40-qa-btn.js "filter((x) => x && x.state === 'asked' && x.session_live !== false).length" "length"
-# QA2 本席的窗也問全部(r44_qa_btn_shared_all / count_asked)
+# QA2 本席的窗也問全部(reason: r44_qa_btn_count_asked —— 它斷言本席送的是 scope:'seat'、seat 是這一席;r44_qa_btn_shared_all 守的是反方向,見 QA2b)
 k r40/r40-qa-btn.js "act(s ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } :" "act(false ? { type: 'qa_list', scope: 'seat', seat: s, limit: 50 } :"
+# QA2b 共同對話的窗只問某一席,看不到全部的問答(reason: r44_qa_btn_shared_all —— 斷言共同對話送 scope:'all';9ad07 TOOL-page-knife-own 12-18 原本 QA2 點這條但它不紅)
+k r40/r40-qa-btn.js ": { type: 'qa_list', scope: 'all', limit: 50 });" ": { type: 'qa_list', scope: 'seat', seat: s, limit: 50 });"
 # QA3 舊 aibd 沒有 qa_list 也給能按的鈕(r44_qa_btn_html)
 k r40/r40-qa-btn.js "if (!ok) return '<span class=\"tabw tqaw\" data-r40qaw><button type=\"button\" class=\"bt tab tqa zero\" data-r40qa disabled" "if (false) return '<span class=\"tabw tqaw\" data-r40qaw><button type=\"button\" class=\"bt tab tqa zero\" data-r40qa disabled"
 # QA4 按下沒告訴浮板(r44_qa_btn_toggle)

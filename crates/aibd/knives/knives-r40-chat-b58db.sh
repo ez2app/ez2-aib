@@ -257,8 +257,10 @@ k r40/r40-perm.js "|| Object.values(MODE).includes(nm) ||" "||"
 k r40/r40-data.js "perm = window.r40perm.open;" ""
 # CK124 重點色不照存的那一個亮(r40_look_body;9ad07 R40_TODO theme.more)
 k r40/r40-look.js $'\'dark\')) : L.accent;' $'\'dark\')) : \'gold\';'
-# CK125 重點色沒寫到 <html>(r40_look_apply)
+# CK125 重點色沒寫到 <html>(reason: r40_look_body —— 第一個條件就讀 root.dataset.accent === 'blue';r45_look_builtin_unchanged 也讀 data-accent。r40_look_apply 守的是下一把的「換回金色要拿掉」)
 k r40/r40-look.js "if (P.accent) h.dataset.accent = P.accent; else delete h.dataset.accent;" ""
+# CK125b 換回金色(預設)時 <html> 留著舊的 data-accent,畫面還是藍(reason: r40_look_apply —— _apply({accent:'gold'}) 之後 'accent' 不能還在 dataset;9ad07 TOOL-page-knife-own 12-18 原本 CK125 點這條但它不紅)
+k r40/r40-look.js "if (P.accent) h.dataset.accent = P.accent; else delete h.dataset.accent;" "if (P.accent) h.dataset.accent = P.accent;"
 # CK126 對話框不跟外框換(r40_look_frame_follows)
 k r40/r40-look.js "addEventListener('storage', (e) => { if (e.key === KEY) { apply(read()); paint(); } });" ""
 # CK127 藍沒換 --gold(r40_look_css)
@@ -1034,13 +1036,13 @@ k r40/shell.js "const q=a.s.filter(qd).length,n=onCount(a)-q,m=a.s.length;" "con
 k r40/r40-i18n.js "['{n} 排隊中 / 共 {m} 席', [" "['{n} 排隊 / 共 {m} 席', ["
 # CK533 下方「AI 在做什麼」排隊的席又寫成閒置(chat-room40 產生檔;r42_rooms_queued、r40_regen_equals_dist)
 k r40/chat-room40.js "function want(s,i){if(window.__seatQueued?.(s.id))return" "function want(s,i){if(0)return"
-# CK534 閒置格名不再寫「排隊 n」(reason: r40_regen_equals_dist)
+# CK534 閒置格不再數排隊幾位(reason: r42_rooms_queued —— 它切出 live 那段直接跑,要 ['idle','閒置中',1];r40_regen_equals_dist 只是產生檔對不上的通用那條)
 k r40/chat-room40.js "const q=r==='idle'&&by[r]?by[r].filter((x)=>window.__seatQueued?.(x.id)).length:0;" "const q=0;"
-# CK535 排隊變了不重畫(重畫鍵少了排隊)(reason: r40_regen_equals_dist)
+# CK535 排隊變了不重畫(重畫鍵少了排隊)(reason: r42_rooms_queued —— 它斷言重畫鍵含 L.map((x)=>window.__seatQueued?.(x.id)?1:0))
 k r40/chat-room40.js "JSON.stringify([open,size,L.map((x)=>window.__seatQueued?.(x.id)?1:0).join(''),SV?" "JSON.stringify([open,size,SV?"
-# CK545 「· 排隊 n」又併進格名，左欄非排隊的席讀成「閒置中 · 排隊 2」(aeb5c REVIEW-r42n3 M;r42_left_col_no_queue_word)
-k r40/chat-room40.js "return [r,n,q]});" "return [r,q?n+' · 排隊 '+q:n,q]});"
-# CK546 左欄排隊的席沒寫排隊中(同一條測試的另一個方向)(reason: r40_regen_equals_dist)
+# CK545 「· 排隊 n」又併進格名，左欄非排隊的席讀成「閒置中 · 排隊 2」(aeb5c REVIEW-r42n3 M;reason: r42_left_col_no_queue_word —— 9ad07 TOOL-page-knife-own 12-18:原本整段 return 換掉,測試切 live 的錨點不見、語法不通,點名那條沒跑到;改成錨點留著、只在 return 前把排隊併進格名)
+k r40/chat-room40.js ":0;return [r,n,q]});" ":0;if(q)n+=' · 排隊 '+q;return [r,n,q]});"
+# CK546 左欄排隊的席沒寫排隊中(同一條測試的另一個方向)(reason: r42_left_col_no_queue_word —— 它切出 shell sst 直接跑,排隊的席要 ['load','排隊中'];r42_left_queued 也讀)
 k r40/shell.js "if(CW?.f.contentWindow?.__seatQueued?.(o.code))return['load','排隊中'];" ""
 # CK547 閒置格標題不再寫「· 排隊 n」(r42_left_col_no_queue_word)
 k r40/chat-room40.js ".replace('<b>',q?'<i class=" ".replace('<b>',0?'<i class="
