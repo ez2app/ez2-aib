@@ -550,6 +550,25 @@
     '🗑 刪掉': ['🗑 Delete', '🗑 削除', '🗑 삭제'],
     // 截圖標註：馬賽克被搬走 / 刪掉的提醒(b58db 12-17 r45)
     '這塊不再遮住了(⌘Z 可以放回去)': ['This area is no longer covered (⌘Z puts it back)', 'この部分はもう隠れていません(⌘Z で戻せます)', '이 부분은 더 이상 가려지지 않습니다(⌘Z로 되돌릴 수 있음)'],
+    // 撞上限自動換帳號的倒數卡與對話行(r40-relay.js,b58db 12-17 r45;9ad07 q_c7e4a4cd)
+    '現在就換': ['Switch now', '今すぐ切り替え', '지금 전환'],
+    '這次不換': ['Not this time', '今回は切り替えない', '이번엔 전환 안 함'],
+    '逐位看': ['Show each', '一つずつ見る', '하나씩 보기'],
+    '全部這次不換': ['None this time', '今回はすべて切り替えない', '이번엔 모두 전환 안 함'],
+    '換帳號中…': ['Switching account…', 'アカウント切り替え中…', '계정 전환 중…'],
+    '還沒換好': ['Not switched yet', 'まだ切り替わっていません', '아직 전환되지 않음'],
+    '知道了': ['Got it', 'わかりました', '확인'],
+    '改成現在換': ['Switch now instead', '今すぐ切り替えに変更', '지금 전환으로 변경'],
+    '這位 AI': ['This AI', 'この AI', '이 AI'],
+    '自動換帳號': ['Automatic account switch', 'アカウント自動切り替え', '계정 자동 전환'],
+    '帳號額度用完了': ['account limit reached', 'アカウントの上限に達しました', '계정 한도 도달'],
+    '這一輪撞到上限': ['this turn hit the limit', 'このターンで上限に達しました', '이번 턴에서 한도 도달'],
+    '這版 AIB 還不能在這裡改，時間到會自動換': ['This AIB version can’t change it here; it switches automatically when time is up', 'この AIB ではここで変更できません。時間になると自動で切り替わります', '이 AIB 버전에서는 여기서 바꿀 수 없습니다. 시간이 되면 자동으로 전환됩니다'],
+    '已改成現在換，換好了會在這裡寫一行': ['Changed to switch now; a line appears here once it’s done', '今すぐ切り替えに変更しました。切り替わったらここに 1 行出ます', '지금 전환으로 바꿨습니다. 전환되면 여기에 한 줄이 표시됩니다'],
+    '這一席的倒數已經結束了': ['This seat’s countdown has already ended', 'この席のカウントダウンはもう終わっています', '이 자리의 카운트다운은 이미 끝났습니다'],
+    '這版 AIB 還不能在這裡改': ['This AIB version can’t change it here', 'この AIB ではここで変更できません', '이 AIB 버전에서는 여기서 바꿀 수 없습니다'],
+    '沒送到 AIB,時間到還是會自動換': ['Didn’t reach AIB; it still switches automatically when time is up', 'AIB に届きませんでした。時間になれば自動で切り替わります', 'AIB에 전달되지 않았습니다. 시간이 되면 그래도 자동 전환됩니다'],
+    '已停，這位 AI 會等你。要換的話，在它的對話裡按「改成現在換」': ['Stopped; this AI will wait for you. To switch, press “Switch now instead” in its conversation', '止めました。この AI はあなたを待ちます。切り替えるときは、その会話で「今すぐ切り替えに変更」を押してください', '멈췄습니다. 이 AI는 당신을 기다립니다. 전환하려면 그 대화에서 “지금 전환으로 변경”을 누르세요'],
   };
   // 帶數字 / 名字的句子:{x} 照原樣(是表裡的字也換)。為什麼在表裡:同上,只是句子裡有會變的數字或名字
   const P = [
@@ -766,6 +785,22 @@
     ['沒存成設計稿:{x}', ['Not saved as a design: {x}', 'デザインとして保存していません:{x}', '디자인으로 저장하지 않았습니다: {x}']],
     // 截圖標註：選到時的編輯列(b58db 12-17 r45,§6)
     ['{n} 倍', ['{n}×', '{n} 倍', '{n}배']],
+    // 撞上限自動換帳號的倒數卡與對話行(r40-relay.js,b58db 12-17 r45;9ad07 q_c7e4a4cd)
+    ['{x} 額滿，{n} 秒後換到 {y} 接著做', ['{x} is full; switching to {y} in {n} s to carry on', '{x} が上限です。{n} 秒後に {y} に切り替えて続けます', '{x} 한도 도달, {n}초 후 {y}(으)로 전환해 계속합니다']],
+    ['{x} 額滿，{n} 秒後換到下一個帳號接著做', ['{x} is full; switching to the next account in {n} s to carry on', '{x} が上限です。{n} 秒後に次のアカウントに切り替えて続けます', '{x} 한도 도달, {n}초 후 다음 계정으로 전환해 계속합니다']],
+    ['{n} 位 AI 額滿，{m} 秒後自動換帳號', ['{n} AIs are full; switching accounts automatically in {m} s', '{n} 件の AI が上限です。{m} 秒後に自動でアカウントを切り替えます', 'AI {n}개 한도 도달, {m}초 후 계정 자동 전환']],
+    ['{n} 位 AI 換帳號中…', ['{n} AIs switching account…', '{n} 件の AI がアカウント切り替え中…', 'AI {n}개 계정 전환 중…']],
+    ['原因:{x}', ['Reason: {x}', '理由:{x}', '이유: {x}']],
+    ['{x}:已停，這位 AI 會等你。要換的話，在它的對話裡按「改成現在換」', ['{x}: stopped; this AI will wait for you. To switch, press “Switch now instead” in its conversation', '{x}:止めました。この AI はあなたを待ちます。切り替えるときは、その会話で「今すぐ切り替えに変更」を押してください', '{x}: 멈췄습니다. 이 AI는 당신을 기다립니다. 전환하려면 그 대화에서 “지금 전환으로 변경”을 누르세요']],
+    ['已停 {n} 位，它們會等你。要換的話，在各自的對話裡按「改成現在換」', ['Stopped {n}; they will wait for you. To switch, press “Switch now instead” in each conversation', '{n} 件を止めました。あなたを待ちます。切り替えるときは、それぞれの会話で「今すぐ切り替えに変更」を押してください', '{n}개를 멈췄습니다. 당신을 기다립니다. 전환하려면 각 대화에서 “지금 전환으로 변경”을 누르세요']],
+    ['{n} {x} 額滿，{m} 秒後自動換到 {y} 接著做', ['{n} {x} is full; switches to {y} automatically in {m} s to carry on', '{n} {x} が上限です。{m} 秒後に自動で {y} に切り替えて続けます', '{n} {x} 한도 도달, {m}초 후 {y}(으)로 자동 전환해 계속합니다']],
+    ['{n} {x} 額滿，{m} 秒後自動換到下一個帳號接著做', ['{n} {x} is full; switches to the next account automatically in {m} s', '{n} {x} が上限です。{m} 秒後に自動で次のアカウントに切り替えます', '{n} {x} 한도 도달, {m}초 후 다음 계정으로 자동 전환']],
+    ['{n} 已停，這位 AI 會等你({x} 額滿，這次不換)', ['{n} Stopped; this AI will wait for you ({x} is full, not switching this time)', '{n} 止めました。この AI はあなたを待ちます({x} が上限、今回は切り替えない)', '{n} 멈췄습니다. 이 AI는 당신을 기다립니다({x} 한도 도달, 이번엔 전환 안 함)']],
+    ['{n} 從 {x} 換到 {y} · {z}', ['{n} Switched from {x} to {y} · {z}', '{n} {x} から {y} に切り替え · {z}', '{n} {x}에서 {y}(으)로 전환 · {z}']],
+    ['{n} 從 {x} 換到 {y}', ['{n} Switched from {x} to {y}', '{n} {x} から {y} に切り替え', '{n} {x}에서 {y}(으)로 전환']],
+    ['{n} 已改成現在換，換好了會在這裡寫一行', ['{n} Changed to switch now; a line appears here once it’s done', '{n} 今すぐ切り替えに変更しました。切り替わったらここに 1 行出ます', '{n} 지금 전환으로 바꿨습니다. 전환되면 여기에 한 줄이 표시됩니다']],
+    ['{n} 還沒換好:{x} 額滿，{m} 分鐘沒有換好的消息。請按左下「AI 登入」看這一席現在用哪個帳號', ['{n} Not switched yet: {x} is full and there has been no word for {m} min. Check "AI sign-in" at the bottom left for the account this seat uses now', '{n} まだ切り替わっていません:{x} が上限で、{m} 分間切り替え完了の知らせがありません。左下の「AI ログイン」でこの席が今使っているアカウントを見てください', '{n} 아직 전환되지 않음: {x} 한도 도달, {m}분 동안 전환 소식이 없습니다. 왼쪽 아래 “AI 로그인”에서 이 자리가 지금 쓰는 계정을 확인하세요']],
+    ['{n} 分鐘沒有換好的消息。請按左下「AI 登入」看這一席現在用哪個帳號', ['No word of the switch for {n} min. Check "AI sign-in" at the bottom left for the account this seat uses now', '{n} 分間切り替え完了の知らせがありません。左下の「AI ログイン」でこの席が今使っているアカウントを見てください', '{n}분 동안 전환 소식이 없습니다. 왼쪽 아래 “AI 로그인”에서 이 자리가 지금 쓰는 계정을 확인하세요']],
   ];
   // 同一個字在不同地方意思不同的,只在那個地方換(其他地方照中文):「關閉」在設定窗的關窗鈕是 Close,在互傳上限是「關掉」;小中大只換對話框的圖示大小
   const CTX = [

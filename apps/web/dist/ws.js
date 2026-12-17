@@ -5241,7 +5241,7 @@
     : `<button type="button" class="ib tkstop" data-tickpause="1" title="急停:馬上停掉所有席的自動送(設定留著,之後可恢復)">⏸ 全部暫停自動送(${S.ticks.size} 席)</button>`);
   const treeBtn = (s) => (hasTree(s) && !TREE_HOLD ? `<button type="button" class="ppo" data-tree-seat="${esc(s.seat_id)}" data-tree-name="${esc(seatName(s))}" title="只讀看 @${esc(seatName(s))} 自己那一份:改了什麼、提交、檔案">改動</button>` : '');
   // 這一圈讀的事件種類(R1 types=):下面迴圈裡每一種都要在這裡(ws-static perf_worktree_types_cover_loop 核)
-  const WTR_T = () => Object.keys(ACT_EV).concat(['seat.opened', 'seat.worktree_kept', 'seat.worktree_removed', 'seat.tick_stuck', 'seat.tick_sent', 'seat.tick_skipped', 'seat.merge_unsafe']).join(',');
+  const WTR_T = () => Object.keys(ACT_EV).concat(['seat.opened', 'seat.worktree_kept', 'seat.worktree_removed', 'seat.tick_stuck', 'seat.tick_sent', 'seat.tick_skipped', 'seat.merge_unsafe', 'account.relay_countdown', 'account.relay']).join(',');
   async function loadWorktree() {
     if (WTR.off || WTR.busy) return;
     // 9ad07 12-15 ⌘R 慢(A):跟 loadRejoin 一樣,第一次往回讀 1,500 筆事件延後 REJOIN_LATER,不跟首屏搶
@@ -5265,6 +5265,7 @@
         // 0eed7 VERIFY-tick L1:自動送的那句不在共同對話串 ⇒ 頁面從事件 seat.tick_sent / _skipped 畫一行(那句用 digest 對回目前的設定)
         for (const e of ev) if (e.type === 'seat.tick_stuck' && e.payload && (e.payload.seat || e.payload.seat_id)) { const L = (S.tickLog = S.tickLog || []), k = String(e.event_id || e.id || e.global_seq || e.occurred_at + 'stuck'); if (!L.some((x) => x.id === k)) { L.push({ id: k, at: String(e.occurred_at || ''), seat: String(e.payload.seat || e.payload.seat_id), stuck: Number(e.payload.rounds) || 3, why: String(e.payload.why || '') }); if (L.length > 200) L.splice(0, L.length - 200); } }
         for (const e of ev) if ((e.type === 'seat.tick_sent' || e.type === 'seat.tick_skipped') && e.payload && e.payload.seat_id) { const L = (S.tickLog = S.tickLog || []), k = String(e.event_id || e.id || e.global_seq || e.occurred_at + e.payload.seat_id); if (!L.some((x) => x.id === k)) { L.push({ id: k, at: String(e.occurred_at || ''), seat: String(e.payload.seat_id), sent: e.type === 'seat.tick_sent', dig: String(e.payload.digest || ''), why: String(e.payload.reason || '') }); if (L.length > 200) L.splice(0, L.length - 200); } }
+        for (const e of ev) if ((e.type === 'account.relay_countdown' || e.type === 'account.relay') && typeof window !== 'undefined' && window.__r40Relay) window.__r40Relay.ev(e); // r45 換帳號倒數卡(r40-relay.js):重開頁面照歷史接著倒數，對話裡留一行
         for (const e of ev) if (e.type === 'seat.merge_unsafe' && e.payload && e.payload.seat_id) (S.mergeStop || (S.mergeStop = {}))[e.payload.seat_id] = { at: e.occurred_at, why: String(e.payload.why || '') };
         if (r && r.next_cursor != null) WTR.cur = Number(r.next_cursor);
         if (ev.length < 500) break;
@@ -6855,7 +6856,7 @@
     const u = S.usage && (S.usage.usage || []).find((x) => x.seat_id === s.seat_id && (!se || x.session_id === (se.id || se.session_id)));
     const uc = u && u.pct != null ? (u.pct >= (S.usage.red_pct || 95) ? 'red' : u.pct >= (S.usage.handoff_pct || 85) ? 'warn' : '') : '';
     const use = u && u.pct != null ? `<span class="use ${uc}" title="${esc((u.model || '') + (u.used != null ? ' · ' + u.used + ' / ' + u.window : ''))}">用量<progress class="usep" max="100" value="${Math.max(0, Math.min(100, Number(u.pct) || 0))}"></progress>${Number(u.pct) | 0}%</span>` : '';
-    const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : []).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
+    const rows = outItems(s.seat_id).concat(sharedTo(s.seat_id), saidRows(s.seat_id), actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], typeof window !== 'undefined' && window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
     { const wr = waitRow(s.seat_id, false); if (wr) rows.push(wr); else if (n && n.state === 'busy') rows.push({ h: '<div class="ev">在想…</div>' }); }
     const stop = se && (se.state === 'running' || se.state === 'pending') ? `<button type="button" class="stop" data-stop="${esc(se.id || se.session_id)}" ${S.sending ? 'disabled' : ''}>${S.stopArm === (se.id || se.session_id) ? '再按一次停止' : '■ 停止'}</button>` : isArch(s) ? '' : srCol(s, 'go');
     return `<div class="sh">${logo(s, 'big', 'pick')}<span class="nm2">@${esc(seatShort(s))}</span>${mswBtn(s)}<small>${esc([modelText(s), stTxt].filter(Boolean).join(' · '))}</small>${seatModeTag(s.mode)}${rw}${repoTag(s)}${nv}${typeof bndTag === 'function' ? bndTag(s) : ''}${turnHtml(s.seat_id)}${steps}${use}${trustHtml(s)}${ptSeatBtn(s)}${moveHtml(s)}${sendBackHtml(s)}${rcpBtn(s)}${running(s.seat_id) ? `<button type="button" class="k" data-handoff="${esc(s.seat_id)}" ${S.sending ? 'disabled' : ''} title="請這一席寫交接單;清空那一步要後端">交接並清空</button>` : ''}${stop}</div>${mswRow(s)}${sendBackBox(s)}${rcpBox(s)}${hoBox(s)}${ptSeatBox(s)}${S.trustMsg && S.trustMsg.seat === s.seat_id ? `<div class="trm${S.trustMsg.bad ? ' bad' : ''}" data-trustmsg>${esc(S.trustMsg.text)}</div>` : ''}${S.moveMsg && S.moveMsg.seat === s.seat_id ? `<div class="trm${S.moveMsg.bad ? ' bad' : ''}" data-movemsg>${esc(S.moveMsg.text)}${moveMineHtml(S.moveMsg)}</div>` : ''}
@@ -17066,6 +17067,7 @@
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };
   // 39ac5 12-17(r41 真 build 實走):外框換語系,對話框的 <html lang> 換了但卡上的鈕字(needW / ASK_WORD)要等下一次重畫(實測約 40 秒)⇒ r40-chat-data 換完 lang 叫這個馬上重畫
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsRender = () => render();
+  if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__seatNameOf = (id) => { const s = seatById(id); return s ? seatName(s) : ''; }; // r45 換帳號倒數卡寫是哪一位
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__seatModels = (id) => { const s = seatById(id); return { list: s ? mswList(s) : [], cur: String((s && s.model) || '') }; }; // r45 /model 選單(r40-cmd.js):這一席能換的模型、現在用的
   // b58db 12-15(Andy:@ 選單用方向鍵 / Shift 多選 / Enter 補名字 / Esc 關):r40-chat-data.js 管選取,這裡給它補名字的字和關選單
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { window.__atWord = (k) => atWord(k); window.__atClose = () => { S.atOpen = false; const p = document.getElementById('atpop'); if (p) p.hidden = true; }; }
@@ -17602,6 +17604,7 @@
             if (/"session\.output_(segment|paused|resumed)"/.test(blk) && S.segInfo) for (const k in S.segInfo) S.segInfo[k].dirty = true; // 段列表重讀(下一輪 loadOutSeg)
             if (blk.includes('"site_window.changed"') && typeof swRead === 'function') swRead(); // 准許推送的卡:來了 / 准許 / 不准 / 失效 / 推完
             if (blk.includes('"type":"dev_flow.file_state"')) flowFileRead(); // 流程檔打不開了 / 又讀得到了
+            if (R40_FRAME && blk.includes('"account.relay') && window.__r40Relay) { let o = null; try { o = JSON.parse(blk.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('\n')); } catch (e) { /* 這一筆讀不懂：下一輪事件歷史會再讀到 */ } if (o) window.__r40Relay.ev(o); } // r45 換帳號倒數卡:當下就畫，不等下一輪
             if (R40_FRAME && blk.includes('"qa.changed"')) window.dispatchEvent(new CustomEvent('r40qa:changed')); // r44 問答:aibd 只說哪一對變了(不帶字),問答鈕重數、浮板重讀
             if (R40_FRAME && blk.includes('"thread.posted"') && typeof window.__r40Poke === 'function') window.__r40Poke(); // r40 對話層:有新貼文才讀整串(b58db 12-15 page-perf)
             if (R40_FRAME && blk.includes('"nav_folders.changed"')) { try { parent.postMessage({ r40fold: 1 }, location.origin); } catch (e) { /* 外框不在就等它回前景再讀 */ } } // r40 分類夾:別的視窗改了,外框讀一次(同一條串流,不另開)

@@ -358,6 +358,10 @@
     const ht = document.createElement('script');
     ht.src = 'r40-heat.js';
     document.body.append(ht);
+    // 撞上限自動換帳號的倒數卡(r40-relay.js,b58db 12-17 r45;9ad07 派):右下一張(多位合併),對話頁交清單過來
+    const rl = document.createElement('script');
+    rl.src = 'r40-relay.js';
+    document.body.append(rl);
     // 頭像左下的算力來源小標與選來源的窗(r40-src.js;9ad07 SPEC-host-plugin-seat-source A)。shell.js 的 sav() 叫它,要先載
     const sc = document.createElement('script');
     sc.src = 'r40-src.js';

@@ -13491,7 +13491,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 24 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 27 && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -17751,7 +17751,7 @@ lateChecks.push((async () => {
   // 接線：不用觀察器 / 計時器 / 瀏覽器儲存;ws.js 給模型清單、接結果那一行;chat.html 載入
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
   ok(!/MutationObserver|setInterval|setTimeout|localStorage|sessionStorage/.test(src.replace(/^\s*\/\/.*$/gm, '')) && W.includes("window.__seatModels = (id) => { const s = seatById(id); return { list: s ? mswList(s) : [], cur: String((s && s.model) || '') }; };")
-    && W.includes("actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : []).sort(") && CH.indexOf('<script src="r40-cmd.js">') > CH.indexOf('<script src="r40-qa-btn.js">'), 'reason: r45_cmd_hooked');
+    && W.includes("actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], ") && CH.indexOf('<script src="r40-cmd.js">') > CH.indexOf('<script src="r40-qa-btn.js">'), 'reason: r45_cmd_hooked');
   const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
   const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── /compact 已送出 ──'), tr('en', '對不到「gpt5」。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
@@ -17947,4 +17947,45 @@ lateChecks.push((async () => {
     const H2 = {}, T4 = { style: {}, addEventListener: (t, f) => { H2[t] = f; }, setPointerCapture() {}, getBoundingClientRect: T.getBoundingClientRect, isConnected: true }; G2.annBarDrag(T4, C); await new Promise((r) => setImmediate(r));
     const loaded = T4.style.left; H2.pointerdown({ target: { closest: () => null }, clientX: 110, clientY: 410, pointerId: 1, preventDefault() {} }); H2.pointermove({ clientX: 210, clientY: 110 }); H2.pointerup(); await new Promise((r) => setImmediate(r));
     ok(loaded === '33px' && JSON.stringify(sent2) === JSON.stringify([['prefs_set', { name: 'annbar', expected_revision: 4, value: { x: 200, y: 100 } }]]), 'reason: r45_ann_bar_saved ' + JSON.stringify([loaded, sent2])); })()); }
+// r45 撞上限自動換帳號的倒數卡(r40-relay.js;b58db 12-17,9ad07 q_c7e4a4cd;形狀 18992 a2ef0895f / 2d52bc2ac)
+{ const RL = require(path.join(__dirname, '../dist/r40/r40-relay.js')), rsrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-relay.js'), 'utf8');
+  const T0 = 1800000000, iso = (s) => new Date(s * 1000).toISOString();
+  const CD = (seat, at, extra) => ({ type: 'account.relay_countdown', global_seq: seat + ':' + at, occurred_at: iso(at), payload: Object.assign({ seat, from: 'Key-A', to: 'Key-B', why: 'account_full', ends_at: at + 30 }, extra || {}) });
+  const RLY = (seat, at, to) => ({ type: 'account.relay', global_seq: 'r' + seat + ':' + at, occurred_at: iso(at), payload: { seat, from_label: 'Key-A', to_label: to, auto: true, why: 'account_full' } });
+  // 倒數照 ends_at 算(不本機累加):開頁晚了 12 秒 ⇒ 剩 18;到時間 ⇒ 換帳號中;再過 STUCK_S ⇒ 還沒換好(寫下一步)
+  { const st = RL.fresh(); RL.keep(st, CD('seat_a', T0));
+    const v1 = RL.view(st, T0 + 12), v2 = RL.view(st, T0 + 30), v3 = RL.view(st, T0 + 30 + RL.STUCK_S + 1);
+    const h3 = RL.cardHtml(v3, { can: true });
+    ok(v1.n === 1 && v1.list[0].state === 'cd' && v1.left === 18 && v2.list[0].state === 'going' && v3.list[0].state === 'stuck' && h3.includes('左下「AI 登入」') && !h3.includes('data-rlnow'), 'reason: r45_relay_ends_at ' + JSON.stringify([v1.left, v2.list[0].state, v3.list[0].state])); }
+  // 換好了:對話那一行用 account.relay 的 to_label(不是倒數卡上的 to);卡收掉;同一筆事件只收一次;舊的倒數不蓋新的
+  { const st = RL.fresh(); RL.keep(st, CD('seat_a', T0)); const dup = RL.keep(st, CD('seat_a', T0)); RL.keep(st, RLY('seat_a', T0 + 31, 'Key-C'));
+    const last = st.log[st.log.length - 1], txt = RL.rowText(last);
+    const s2 = RL.fresh(); RL.keep(s2, CD('seat_b', T0 + 100)); RL.keep(s2, CD('seat_b', T0, { from: 'OLD' }));
+    ok(!dup && RL.view(st, T0 + 31).n === 0 && txt.includes('Key-C') && !txt.includes('Key-B') && txt.includes('帳號額度用完了') && s2.cd.seat_b.from === 'Key-A', 'reason: r45_relay_done_uses_relay_to ' + JSON.stringify([dup, txt, s2.cd.seat_b.from])); }
+  // 一位:一張卡、兩顆鈕;aibd 沒有 relay_choose ⇒ 沒有鈕，寫時間到會自動換(不留按了沒反應的鈕)
+  { const st = RL.fresh(); RL.keep(st, CD('seat_a', T0)); const v = RL.view(st, T0 + 5);
+    const h = RL.cardHtml(v, { can: true, names: { seat_a: '寫手' } }), h0 = RL.cardHtml(v, { can: false });
+    ok(h.includes('Key-A 額滿，25 秒後換到 Key-B 接著做') && h.includes('data-rlnow="seat_a"') && h.includes('data-rlskip="seat_a"') && h.includes('寫手') && !h0.includes('<button') && h0.includes('時間到會自動換'), 'reason: r45_relay_one_card'); }
+  // 十位同時額滿:只有一張合併卡(不疊十張);可展開逐位看;能全部這次不換;一位時沒有「全部」
+  { const st = RL.fresh(); for (let i = 0; i < 10; i++) RL.keep(st, CD('seat_' + i, T0 + i)); const v = RL.view(st, T0 + 10);
+    const shut = RL.cardHtml(v, { can: true }), open = RL.cardHtml(v, { can: true, open: true }), one = RL.cardHtml(RL.view((() => { const x = RL.fresh(); RL.keep(x, CD('seat_a', T0)); return x; })(), T0), { can: true });
+    ok((shut.match(/class="rlc/g) || []).length === 1 && shut.includes('10 位 AI 額滿，20 秒後自動換帳號') && shut.includes('data-rlskipall') && !shut.includes('<li') && (open.match(/<li /g) || []).length === 10 && !one.includes('data-rlskipall'), 'reason: r45_relay_many_one_card ' + (shut.match(/class="rlc/g) || []).length); }
+  // 這次不換:卡上那一位收掉、對話寫「已停，這位 AI 會等你」;別位照倒數;換好的原因認不得 ⇒ 照原文
+  { const st = RL.fresh(); RL.keep(st, CD('seat_a', T0)); RL.keep(st, CD('seat_b', T0)); RL.chose(st, 'seat_a', 'skip', T0 + 3);
+    const v = RL.view(st, T0 + 3), sk = st.log.find((x) => x.kind === 'skip');
+    ok(v.n === 1 && v.list[0].seat === 'seat_b' && sk && RL.rowText(sk).startsWith('已停，這位 AI 會等你') && RL.whyText('weird_x') === 'weird_x' && RL.whyText('turn_hit_limit') === '這一輪撞到上限', 'reason: r45_relay_skip'); }
+  // 帳號名稱不帶控制字元、最多 40 字;卡上的字都跳脫
+  { const st = RL.fresh(); RL.keep(st, CD('seat_a', T0, { from: '<img src=x>\u0007' + 'x'.repeat(60) })); const h = RL.cardHtml(RL.view(st, T0), { can: true });
+    ok(!h.includes('<img') && h.includes('&lt;img') && st.cd.seat_a.from.length === 40 && !/\u0007/.test(st.cd.seat_a.from), 'reason: r45_relay_escaped'); }
+  // 接線:ws.js 串流當下給、事件歷史重開頁也給(類型在 WTR_T)、對話行接進 seatWin、席名;chat.html 在 ws.js 後面載;外框由 r40-data.js 載
+  //   不用觀察器、不寫瀏覽器儲存;只有「鍵盤本來就停在卡上的鈕」才放回焦點(不搶焦點)
+  const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8'), RD = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const code = rsrc.replace(/^\s*\/\/.*$/gm, '');
+  ok(W.includes("if (R40_FRAME && blk.includes('\"account.relay') && window.__r40Relay)") && W.includes("'seat.merge_unsafe', 'account.relay_countdown', 'account.relay']).join(',');") && W.includes("window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []") && W.includes('window.__seatNameOf = (id) =>')
+    && CH.indexOf('<script src="r40-relay.js">') > CH.indexOf('<script src="../ws.js">') && RD.includes("rl.src = 'r40-relay.js';") && !/MutationObserver|localStorage|setInterval/.test(code) && (code.match(/\.focus\(/g) || []).length === 1 && code.includes('box.contains(a)'), 'reason: r45_relay_hooked'); }
+// r45 換帳號倒數卡四語:卡上的字、對話那一行、按鈕(帶名字 / 秒數 / 時間的句子也換)
+{ const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+  const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+  const g = [tr('en', 'Key-A 額滿，29 秒後換到 Key-B 接著做'), tr('ja', '10 位 AI 額滿，28 秒後自動換帳號'), tr('ko', '這次不換'), tr('en', '21:56 從 Key-A 換到 Key-C · 帳號額度用完了'), tr('en', '21:56 已停，這位 AI 會等你(Key-A 額滿，這次不換)'), tr('ja', '現在就換')];
+  ok(g.join('|') === 'Key-A is full; switching to Key-B in 29 s to carry on|10 件の AI が上限です。28 秒後に自動でアカウントを切り替えます|이번엔 전환 안 함|21:56 Switched from Key-A to Key-C · account limit reached|21:56 Stopped; this AI will wait for you (Key-A is full, not switching this time)|今すぐ切り替え', 'reason: r45_relay_lang ' + JSON.stringify(g)); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);
