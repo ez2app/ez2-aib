@@ -463,7 +463,7 @@ pub(crate) fn ghost_mute_ok(v: &Value) -> Result<(), Refused> {
             "outside has at most {GHOST_MUTE_OUTSIDE_MAX} names"
         )));
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut names = std::collections::HashSet::new();
     for n in outside {
         let n = n
             .as_str()
@@ -473,7 +473,7 @@ pub(crate) fn ghost_mute_ok(v: &Value) -> Result<(), Refused> {
                     && !n.chars().any(|c| c == '/' || c == '\\' || c.is_control())
             })
             .ok_or_else(|| bad("an outside name is a bare program name"))?;
-        if !seen.insert(n) {
+        if !names.insert(n) {
             return Err(bad("an outside name is there once"));
         }
     }
