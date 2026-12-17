@@ -907,6 +907,10 @@ k r40-extra.css ";--gold-soft:#17497f;" ";--gold-soft:#9ac1e8;"
 k r40-extra.css ":root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}" ""
 # RS460 佈景又畫一排按了沒用的「字的大小」(r40_look_body)
 k r40-look.js $'${seg(ACC, L.accent, \'data-r40acc\')}`;' $'${seg(ACC, L.accent, \'data-r40acc\')}<h4>字的大小</h4>`;'
+# RS461 加小工具的面板又寫死深色底(淺色主題還是一塊黑;r44_widget_panel_follows_theme)
+k widgets/r40-widgets.css "padding:10px 12px;background:var(--gold-cap,#14110a);" "padding:10px 12px;background:#14110a;"
+# RS462 淺色下小膠囊沒換色(r44_widget_panel_follows_theme)
+k r40-extra.css ":root[data-theme=light]{--cb-chip:var(--gold-hov);" ":root[data-theme=light]{--x-chip:var(--gold-hov);"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
