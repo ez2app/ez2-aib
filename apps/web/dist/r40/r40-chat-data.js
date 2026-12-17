@@ -11,6 +11,8 @@
   try { const i18 = document.createElement('script'); i18.src = 'r40-i18n.js'; (document.head || document.documentElement).append(i18); } catch (e) { /* 測試的假 document 沒有 createElement */ }
   // 外框「佈景」的重點色、字的大小:對話框也套同一份(r40-look.js 讀 localStorage aib.r40.look,外框換了靠 storage 事件跟上)
   { const lk = document.createElement('script'); lk.src = 'r40-look.js'; (document.head || document.documentElement).append(lk); }
+  // 問答板(r44,39ac5;DESIGN-qa-pair r6):對話這一框右側浮出;按鈕列的「問答」鈕叫 window.r40qa.toggle()
+  { const qa = document.createElement('script'); qa.src = 'r40-qa.js'; (document.head || document.documentElement).append(qa); }
   const SE = window.__SEATS || (window.__SEATS = []);
   const TITLE = window.__TITLE || '共同對話';
   const FULL = () => { try { return parent.R40_FULL || {}; } catch (e) { return {}; } };

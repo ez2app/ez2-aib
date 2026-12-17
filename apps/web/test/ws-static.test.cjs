@@ -15221,6 +15221,92 @@ lateChecks.push((async () => {
   const sent = calls.filter(Boolean);
   ok(sent.length === 2 && JSON.stringify(sent[0].value.home) === '{"aa111":"-"}' && JSON.stringify(sent[1].value.home) === '{}' && !('desc' in sent[1].value.slots[0]) && !('auto' in sent[1].value.slots[0]) && sent[1].value.slots[0].name === '前台', 'reason: r44_slot_old_aibd_saves_rest ' + JSON.stringify(sent));
 })());
+// r44 問答板(39ac5;DESIGN-qa-pair-9ad07-1217 r6;18992 QA-FIXTURE e9ed1d979e7fc5bf = test/fixtures/qa-list-18992.json):在 vm 裡用假 aibd 跑 r40-qa.js
+lateChecks.push((async () => {
+  const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-qa.js'), 'utf8'), css = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-qa.css'), 'utf8');
+  const FX = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/qa-list-18992.json'), 'utf8')).answer;
+  const mk = (o) => {
+    o = o || {}; const H = {}, Q = o.q || {}, sent = [];
+    const box = { window: {}, Promise, Object, Array, JSON, Date, Math, String, Number, setTimeout, clearTimeout, CustomEvent: function (t, d) { this.type = t; this.detail = d && d.detail; }, matchMedia: () => ({ matches: false }),
+      sessionStorage: { getItem: () => '' }, parent: { R40_FULL: { aaaa0: 'seat_aaaa000000000001' } },
+      document: { documentElement: { lang: o.lang || 'zh-TW' }, querySelector: (s) => Q[s] || null, addEventListener: (t, f) => { H[t] = f; }, activeElement: null } };
+    box.window = box; box.dispatchEvent = (e) => { box.lastEv = e; };
+    vm.createContext(box); vm.runInContext(src, box);
+    const P = box.r40qa; let data = o.data || JSON.parse(JSON.stringify(FX));
+    P._use({ act: async (b) => { sent.push(b); if (b.type === 'qa_list') return JSON.parse(JSON.stringify(data)); if (b.type === 'prefs_set') return { revision: 2 }; return { ok: true }; }, get: async (p) => (p === '/api/v1/prefs/qa_board' ? { name: 'qa_board', revision: 1, value: o.pref || { pin: true, tab: 'all', per: 5 } } : { events: [], next_cursor: 0 }) });
+    if (o.room !== undefined) box.__dlg = { cur: o.room };
+    return { P, box, H, sent, set: (d) => { data = d; } };
+  };
+  const ST = (a) => a.P._st;
+  // 最新一則展開、其他收合帶大綱;釘住的另列最上
+  { const a = mk(); a.P._st.tab = 'all'; await a.P._load(); const S = ST(a), it = FX.items, act = (p) => Math.max(Date.parse(p.asked_at) || 0, Date.parse(p.answered_at) || 0);
+    const newest = it.filter((p) => !p.pinned).sort((x, y) => act(y) - act(x))[0].id;
+    const open = it.filter((p) => a.P._isOpen(p)).map((p) => p.id);
+    ok(S.auto === newest && JSON.stringify(open) === JSON.stringify([newest]), 'reason: r43_qa_newest_open ' + JSON.stringify([S.auto, newest, open]));
+    const p0 = it.find((p) => p.id === 'qa_0a1b2c3d4e5f6071'), h0 = a.P._card(p0, false);
+    ok(/大綱:<span data-no-t>① 左欄把排隊數併進名字了 ② 改了什麼/.test(h0) && /📸1 🔗1/.test(h0) && !/class="qa on"/.test(h0), 'reason: r43_qa_collapsed_outline ' + h0);
+    ok(/data-qid="qa_1b2c3d4e5f607182" data-pin>/.test(a.P._card(it.find((p) => p.id === 'qa_1b2c3d4e5f607182'), false)) && /\.qa\[data-pin\] \.qatl/.test(css), 'reason: r43_qa_pinned_shows_pin');
+    ok(a.P._pageIds().ids[0] === 'qa_1b2c3d4e5f607182' && it.find((p) => p.id === 'qa_1b2c3d4e5f607182').pinned, 'reason: r43_qa_pinned_on_top ' + JSON.stringify(a.P._pageIds()));
+    const by = (id, on) => a.P._card(it.find((p) => p.id === id), on);
+    const sup = it.find((p) => p.state === 'superseded'), late = it.find((p) => p.state === 'asked' && !p.session_live), att = it.find((p) => p.attach_only), sec = it.find((p) => p.secret_withheld.q), trn = it.find((p) => p.truncated.a), frz = it.find((p) => p.frozen), arc = it.find((p) => p.archived);
+    ok(/data-grey/.test(by(sup.id, false)) && /被下一問蓋掉,沒答完/.test(by(sup.id, false)) && /沒等到答/.test(by(late.id, true)) && !/等它回答/.test(by(late.id, true)) && /data-grey/.test(by(late.id, false))
+      && /\(圖片\)/.test(by(att.id, false)) && /含密碼或權杖,沒有存/.test(by(sec.id, true)) && /只存了前面一段/.test(by(trn.id, true)) && /不再更新/.test(by(frz.id, true))
+      && /還沒答,就有別的訊息先進來/.test(a.P._card(Object.assign({}, sup, { state: 'no_answer', no_answer_why: 'other_write', frozen: true }), false))      && /<b>已更新<\/b>/.test(by('qa_1b2c3d4e5f607182', true)) && /同一輪又補了 1 句/.test(by('qa_1b2c3d4e5f607182', true)) && /<i>已封存<\/i>/.test(by(arc.id, false)) && /這一位已封存/.test(by(arc.id, false)), 'reason: r43_qa_states_said');
+    const ho = by(p0.id, true);
+    ok(/<div class="qatx" data-no-t>這個畫面哪裡怪/.test(ho) && /<div class="qatx qacl" data-no-t>左欄把排隊數/.test(ho) && /class="qasp"[^>]*data-st="--kc:var\(--sk-aaaa0,var\(--gold\)\)"/.test(ho), 'reason: r43_qa_text_not_translated ' + ho.slice(0, 300)); }
+  // 本席 / 全席:送出的 scope;共同對話(沒有本席)用全席
+  { const a = mk({ room: 'aaaa0' }); a.P._st.tab = 'seat'; await a.P._load(); const b1 = a.sent.find((x) => x.type === 'qa_list');
+    const g = mk({ room: '' }); g.P._st.tab = 'seat'; await g.P._load(); const b2 = g.sent.find((x) => x.type === 'qa_list');
+    ok(b1.scope === 'seat' && b1.seat === 'seat_aaaa000000000001' && b2.scope === 'all' && !('seat' in b2) && Object.keys(b1).sort().join() === 'limit,scope,seat,type', 'reason: r43_qa_tabs_scope ' + JSON.stringify([b1, b2]));
+    ok(a.box.lastEv && a.box.lastEv.type === 'r40qa' && a.box.lastEv.detail.seat === 'aaaa0' && a.P.unanswered('aaaa0') === FX.items.filter((p) => p.seat.slice(5, 10) === 'aaaa0' && p.state === 'asked' && p.session_live).length && a.box.lastEv.detail.unanswered === a.P.unanswered('aaaa0'), 'reason: r43_qa_unanswered_count ' + JSON.stringify(a.box.lastEv && a.box.lastEv.detail)); }
+  { const g = mk({ room: '' }); g.P._st.tab = 'all'; await g.P._load(); const d = g.box.lastEv && g.box.lastEv.detail, want = FX.items.filter((p) => p.state === 'asked' && p.session_live).length;
+    ok(d && d.seat === null && d.unanswered === want && want > 0, 'reason: r43_qa_group_event_seat_null ' + JSON.stringify(d)); }
+  // 更新時換位:那一則到第 1 位、原位以上各降一格、以下不動;5 秒合併;第 2 頁不拉回
+  const many = (n) => { const d = JSON.parse(JSON.stringify(FX)); const t0 = Date.parse('2026-12-17T10:00:00Z'); d.items = Array.from({ length: n }, (_, i) => ({ ...JSON.parse(JSON.stringify(FX.items[0])), id: 'qa_' + String(i).padStart(16, '0'), pinned: false, asked_at: new Date(t0 + (n - i) * 60000).toISOString(), answered_at: new Date(t0 + (n - i) * 60000 + 1000).toISOString() })); return d; };
+  { const d = many(8), a = mk({ data: d }); a.P._st.tab = 'all'; await a.P._load(); const o0 = ST(a).order.slice();
+    const d2 = JSON.parse(JSON.stringify(d)); d2.items[4].answered_at = '2026-12-17T12:00:00Z'; d2.items[4].turn_n = 2; a.set(d2);
+    ST(a).at = Date.now(); await a.P._load(); const held = ST(a).order.join() === o0.join() && ST(a).held;
+    ok(held, 'reason: r43_qa_gap_5s ' + JSON.stringify(ST(a).order));
+    ST(a).at = 0; await a.P._load(); const o1 = ST(a).order;
+    ok(o1[0] === o0[4] && JSON.stringify(o1.slice(1, 5)) === JSON.stringify(o0.slice(0, 4)) && JSON.stringify(o1.slice(5)) === JSON.stringify(o0.slice(5)) && ST(a).auto === o0[4], 'reason: r43_qa_update_moves_to_top ' + JSON.stringify([o0, o1])); }
+  { const a = mk({ data: many(23) }); a.P._st.tab = 'all'; a.P._st.per = 10; await a.P._load(); const p0 = a.P._pageIds();
+    a.P._st.page = 1; const p1 = a.P._pageIds();
+    ok(p0.pages === 3 && p0.ids.length === 11 && p1.ids.length === 10 && p1.ids[0] === ST(a).order[11], 'reason: r43_qa_page_at_10 ' + JSON.stringify([p0.pages, p0.ids.length, p1.ids.length]));
+    const d2 = many(23); d2.items[20].answered_at = '2026-12-17T12:00:00Z'; a.set(d2); ST(a).at = 0; await a.P._load();
+    ok(ST(a).page === 1 && ST(a).up >= 1, 'reason: r43_qa_no_yank_on_page2 ' + JSON.stringify([ST(a).page, ST(a).up])); }
+  // 從共同對話換到一位:分頁跟到本席
+  { const a = mk({ room: '' }); a.P._st.open = true; a.P._st.room = ''; a.P._st.tab = 'all'; a.box.__dlg.cur = 'aaaa0'; await a.P._tick(); clearTimeout(a.P._st.tick); a.P._st.open = false; const b = a.sent.filter((x) => x.type === 'qa_list').pop();
+    ok(a.P._st.tab === 'seat' && b && b.scope === 'seat' && b.seat === 'seat_aaaa000000000001', 'reason: r43_qa_room_follows ' + JSON.stringify(b)); }
+  // 使用者自己點開的,新答案進來也不收
+  { const d = many(5), a = mk({ data: d }); a.P._st.tab = 'all'; await a.P._load(); const old = ST(a).order[3]; ST(a).user[old] = true;
+    const d2 = JSON.parse(JSON.stringify(d)); d2.items[2].answered_at = '2026-12-17T12:00:00Z'; a.set(d2); ST(a).at = 0; await a.P._load();
+    ok(a.P._isOpen(ST(a).byId[old]) && ST(a).auto === d.items[2].id && a.P._isOpen(ST(a).byId[d.items[2].id]), 'reason: r43_qa_user_open_kept'); }
+  // 位置:上緣 = 回覆區頂、下緣 = 打字框 / 按鈕列上方 8 px;240 / 260 之間不來回換;釘住時回覆區讓位
+  { const R = (top, bottom, left, right) => ({ getBoundingClientRect: () => ({ top, bottom, left, right, width: right - left, height: bottom - top }), offsetParent: {} });
+    const Q = { '.box.ctr': Object.assign(R(0, 900, 0, 1200), { attrs: {}, toggleAttribute(k, v) { this.attrs[k] = !!v; }, style: { setProperty() {} } }), '.box.ctr>.tl': R(60, 640, 18, 1182), '.box.ctr>.rowb': R(700, 730, 18, 1182), '.box.ctr>.send': R(740, 780, 18, 1182) };
+    const a = mk({ q: Q }), el = { style: {}, attrs: {}, toggleAttribute(k, v) { this.attrs[k] = !!v; } }; a.P._bind(el); a.P._place();
+    const top = parseInt(el.style.top, 10), hh = parseInt(el.style.height, 10), w = parseInt(el.style.width, 10);
+    ok(top === 60 && top + hh === 692 && w === 466 && parseInt(el.style.left, 10) + w === 1182 && !el.attrs['data-small'], 'reason: r43_qa_never_covers_input ' + JSON.stringify(el.style));
+    const at = (y) => { Q['.box.ctr>.rowb'] = R(y, y + 30, 18, 1182); a.P._place(); return !!el.attrs['data-small']; };
+    const seq = [at(60 + 8 + 230), el.style.width, at(60 + 8 + 250), at(60 + 8 + 265), el.style.width, at(60 + 8 + 250)];
+    ok(JSON.stringify(seq) === '[true,"1164px",true,false,"466px",false]', 'reason: r43_qa_small_no_flapping ' + JSON.stringify(seq));
+    a.P._st.open = true; a.P._st.pin = true; at(700); ok(Q['.box.ctr'].attrs['data-qapin'] === true && /\.box\.ctr\[data-qapin\]>:is\(\.tl,\.gzs\)\{margin-right:calc\(18px \+ var\(--qaw,340px\)\)!important\}/.test(css) && !/data-qapin\][^{]*(rowb|ctw|send)/.test(css), 'reason: r43_qa_pin_keeps_input'); }
+  // 滑入方向、reduced-motion、同寬
+  ok(/\.qab\{[^}]*transform:translateX\(calc\(100% \+ 24px\)\);opacity:0/.test(css) && /\.qab\[data-open\]\{transform:none;opacity:1/.test(css) && /transition:transform \.4s ease-out,opacity \.4s ease-out/.test(css), 'reason: r43_qa_slide_rtl');
+  ok(/@media \(prefers-reduced-motion:reduce\)\{\.qab,\.qab\[data-open\]\{transform:none\}\}/.test(css) && src.includes("if (calm() || !ST.open) return;"), 'reason: r43_qa_reduced_motion');
+  ok(/\.qa\{flex:none;width:100%;box-sizing:border-box/.test(css) && /\.qaht\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis/.test(css), 'reason: r43_qa_equal_width');
+  // 設定存 aibd(qa_board),不寫瀏覽器;釘住時 Esc 不收
+  { const a = mk(); await a.P._prefs(); const S = ST(a); const p1 = S.pin === true && S.tab === 'all' && S.per === 5; S.pin = false; await a.P._save(); const ps = a.sent.find((x) => x.type === 'prefs_set');
+    ok(p1 && ps && ps.name === 'qa_board' && ps.expected_revision === 1 && JSON.stringify(ps.value) === '{"pin":false,"tab":"all","per":5}' && !/localStorage/.test(src), 'reason: r43_qa_pin_survives ' + JSON.stringify(ps));
+    const el = { contains: () => true, removeAttribute() { this.closed = true; } }; a.P._bind(el); S.open = true; S.pin = true; let pd = 0;
+    a.H.keydown({ key: 'Escape', preventDefault() { pd++; } }); const stay = S.open && !el.closed; S.pin = false; a.H.keydown({ key: 'Escape', preventDefault() { pd++; } });
+    ok(stay && !S.open && pd === 1, 'reason: r43_qa_pinned_esc ' + JSON.stringify([stay, S.open, pd])); }
+  // 四語:r40-qa.js 用到的 tr 字三語都有
+  { const keys = [...src.matchAll(/(?<![.\w])tr\('((?:\\.|[^'\\])*)'/g)].map((m) => m[1]).concat(['本席', '全席', '收起全文', '展開全文', '取消釘住', '釘住']), a = mk(), TR = a.P._TR;
+    const miss = []; for (const l of ['en', 'ja', 'ko']) for (const k of new Set(keys)) if (!TR[l][k]) miss.push(l + ':' + k);
+    const en = mk({ lang: 'en' }); en.P._st.tab = 'all'; await en.P._load(); const he = en.P._card(FX.items.find((p) => p.state === 'superseded'), false);
+    ok(!miss.length && /Replaced by the next question/.test(he), 'reason: r43_qa_lang ' + miss.join()); }
+})());
 // r41 設定窗補一顆「權限」(r40 的對話層沒有舊 ws.js 標頭那排，spBtns() 抄不到;39ac5 12-16 回 b58db)
 {
   const pm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-perm.js'), 'utf8');
@@ -15880,7 +15966,8 @@ lateChecks.push((async () => {
     ['r40-flow-talk.js', 'r40talk', lit(fj, /r40talk\.tr\('((?:\\.|[^'\\])*)'/g)],
     ['r40-data.js', 'r40data', [...lit(sh, /r40data\.tr\('((?:\\.|[^'\\])*)'/g), ...lit(rd('r40-model.js'), /r40data\.tr\('((?:\\.|[^'\\])*)'/g), '大項', '小項', '任務']],
     ['r40-owner.js', 'r40owner', []],
-    ['r40-src.js', 'r40src', []], // 算力來源小標、設定窗那一格、選來源的窗(b58db 12-17,9ad07)
+    ['r40-src.js', 'r40src', []],
+    ['r40-qa.js', 'r40qa', ['本席', '全席', '收起全文', '展開全文', '取消釘住', '釘住']], // 問答板(39ac5 r44) // 算力來源小標、設定窗那一格、選來源的窗(b58db 12-17,9ad07)
   ];
   const B = {};
   for (const [f, g, extra] of F) {
