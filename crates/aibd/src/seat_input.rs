@@ -1683,7 +1683,8 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                     "an API key budget cap is set from the built-in page in this pairing only",
                 );
             }
-            return crate::account_relay::key_cap_act(st, body).await;
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return crate::account_relay::key_cap_act(st, body, by).await;
         }
         // a plugin's heartbeat (AIB plugin spec v1 r2 §3.2): which page looks; only lowers or
         // raises how often aibd samples, so no fingerprint; the built-in page only

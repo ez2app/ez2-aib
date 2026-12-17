@@ -1394,8 +1394,73 @@ pub const EXPIRES_KEY_NO_END: &str = "key_no_end";
 pub const EXPIRES_UNKNOWN: &str = "unknown";
 pub const SPENT_LOCAL: &str = "local_count";
 
+/// The owner's fingerprint for a key account's budget made looser (Andy 12-17 「照建議」, 9ad07
+/// r43; afb95 q_33282abd): a cap removed, a cap raised, or the month's count set back to 0.
+pub const OP_KEY_CAP: &str = "acct.key_cap_loosen";
+/// The fields `acct_key_cap` takes; any other is refused, so no field the loosening rule does
+/// not read (a period, a currency, a start) can carry a change past it (afb95 2).
+const KEY_CAP_FIELDS: [&str; 5] = ["type", "id", "cap_usd", "reset_spent", "ticket"];
+
+/// Whether a change of a key account's budget lets it spend more in this month than before, as
+/// aibd reads it (never a flag the page sends): `cap_usd: null` sent (the cap removed) always is
+/// (9ad07 r43 3); a cap raised over the one kept is; the month's count set back while it is
+/// above 0 is. A change with a looser part and a tighter part is looser as a whole. `cap` is
+/// what was sent (`None`: not sent, `Some(None)`: null), `before` the cap kept, `spent` this
+/// month's count.
+pub fn key_cap_loosens(
+    cap: Option<Option<f64>>,
+    before: Option<f64>,
+    spent: f64,
+    reset: bool,
+) -> bool {
+    let cap_looser = match (cap, before) {
+        (Some(None), _) => true,
+        (Some(Some(a)), Some(b)) => a > b,
+        (Some(Some(_)), None) | (None, _) => false,
+    };
+    cap_looser || (reset && spent > 0.0)
+}
+
+/// Only [`KEY_CAP_FIELDS`] in an `acct_key_cap` body (an object).
+pub fn key_cap_fields_ok(body: &Value) -> bool {
+    body.as_object()
+        .is_some_and(|o| o.keys().all(|k| KEY_CAP_FIELDS.contains(&k.as_str())))
+}
+
+/// A cap as the window says it.
+fn cap_said(c: Option<f64>) -> String {
+    c.map_or_else(|| "不設上限".to_owned(), |v| format!("${v:.2}"))
+}
+
+/// The window's object for a loosening: the account, the cap before → after, the month's count
+/// before → after. `None` when it is longer than the window shows whole: refused, never cut
+/// (afb95 3).
+pub fn key_cap_words(
+    label: &str,
+    before: Option<f64>,
+    after: Option<f64>,
+    spent: f64,
+    reset: bool,
+) -> Option<String> {
+    let spent_after = if reset { 0.0 } else { spent };
+    let s = format!(
+        "{label}:上限 {} → {};本月累計 ${spent:.2} → ${spent_after:.2}",
+        cap_said(before),
+        cap_said(after)
+    );
+    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX && crate::owner_ok::object_shown(&s) == s)
+        .then_some(s)
+}
+
 /// `acct_key_cap`: set or clear an API-key account's USD budget cap, or reset its spent counter.
-pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
+/// Tighter or unchanged: done now. Looser ([`key_cap_loosens`]): the owner's fingerprint first
+/// (202 with a ticket, before and after), then the same body with `ticket` again; a window that
+/// cannot be raised, a no, or a ticket that ran out refuses, with nothing changed and no other
+/// way round.
+pub async fn key_cap_act(_st: AppState, body: Value, by: String) -> Response {
+    if !key_cap_fields_ok(&body) {
+        return refuse(StatusCode::BAD_REQUEST, "bad_acct_cap");
+    }
     let Some(id) = body.get("id").and_then(Value::as_str).map(str::to_owned) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_acct_cap");
     };
@@ -1409,10 +1474,20 @@ pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
             _ => return refuse(StatusCode::BAD_REQUEST, "bad_acct_cap"),
         },
     };
-    let reset_spent = body
-        .get("reset_spent")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let reset_spent = match body.get("reset_spent") {
+        None => false,
+        Some(v) => match v.as_bool() {
+            Some(b) => b,
+            None => return refuse(StatusCode::BAD_REQUEST, "bad_acct_cap"),
+        },
+    };
+    let ticket = match body.get("ticket") {
+        None => None,
+        Some(t) => match t.as_str() {
+            Some(t) => Some(t.to_owned()),
+            None => return refuse(StatusCode::BAD_REQUEST, "bad_acct_cap"),
+        },
+    };
     let home = match home_or_refuse() {
         Ok(h) => h,
         Err(r) => return *r,
@@ -1424,6 +1499,37 @@ pub async fn key_cap_act(_st: AppState, body: Value) -> Response {
     let mut book = read_book(&home);
     if !book.account(&id).is_some_and(|a| a.method == "api_key") {
         return refuse(StatusCode::CONFLICT, "not_api_key");
+    }
+    let before = book.key_caps_usd.get(&id).copied();
+    let spent = book.spent_at(&id, now());
+    let after = cap_val.unwrap_or(before);
+    if key_cap_loosens(cap_val, before, spent, reset_spent) {
+        let Some(words) = key_cap_words(&book.label(&id), before, after, spent, reset_spent) else {
+            return refuse(StatusCode::FORBIDDEN, "window_text_too_long");
+        };
+        // bound to the cap before and after and the reset: a cap changed in between is
+        // another request, and its ticket is not this one's
+        let ask = crate::owner_ok::Ask {
+            category: aib_approve::category::Category::Payment,
+            operation: OP_KEY_CAP,
+            resource: words,
+            params: serde_json::to_vec(&json!({"id": id, "cap_before": before,
+                "cap_after": after, "reset_spent": reset_spent}))
+            .unwrap_or_default(),
+            by,
+        };
+        let Some(ticket) = ticket else {
+            let spent_after = if reset_spent { 0.0 } else { spent };
+            let shown = json!([
+                {"k": "帳號", "v": book.label(&id)},
+                {"k": "上限", "v": format!("{} → {}", cap_said(before), cap_said(after))},
+                {"k": "本月累計", "v": format!("${spent:.2} → ${spent_after:.2}")},
+            ]);
+            return asked_with_ticket(&ask, shown).0;
+        };
+        if !crate::owner_ok::approved_for(&ticket, &ask) {
+            return crate::repos::not_approved();
+        }
     }
     if let Some(c) = cap_val {
         match c {
@@ -5113,6 +5219,105 @@ pub fn relogin_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// r43 (Andy 12-17 「照建議」; afb95 q_33282abd 1, 4): aibd reads looser or tighter itself.
+    /// Looser: the cap removed (null, always), raised, or the month's count set back while above 0;
+    /// a change with a looser part is looser. Tighter or unchanged asks nothing.
+    #[test]
+    fn a_key_budget_made_looser_needs_the_owner_and_a_tighter_one_does_not() {
+        let l = key_cap_loosens;
+        assert!(
+            l(Some(None), Some(50.0), 0.0, false),
+            "reason: removed_not_looser"
+        );
+        assert!(
+            l(Some(None), None, 0.0, false),
+            "reason: null_not_always_looser"
+        );
+        assert!(
+            l(Some(Some(80.0)), Some(50.0), 0.0, false),
+            "reason: raised_not_looser"
+        );
+        assert!(l(None, Some(50.0), 12.3, true), "reason: reset_not_looser");
+        assert!(
+            l(Some(Some(10.0)), Some(50.0), 12.3, true),
+            "reason: lowered_and_reset_not_looser"
+        );
+        assert!(
+            !l(Some(Some(10.0)), Some(50.0), 12.3, false),
+            "reason: lowered_asks"
+        );
+        assert!(
+            !l(Some(Some(50.0)), Some(50.0), 12.3, false),
+            "reason: same_asks"
+        );
+        assert!(
+            !l(Some(Some(50.0)), None, 12.3, false),
+            "reason: new_cap_asks"
+        );
+        assert!(
+            !l(None, Some(50.0), 0.0, true),
+            "reason: reset_of_nothing_asks"
+        );
+        assert!(!l(None, None, 0.0, false), "reason: nothing_asks");
+        // only the fields the rule reads: a period, a currency or a start is refused (afb95 2)
+        assert!(key_cap_fields_ok(
+            &json!({"type": KEY_CAP, "id": "a", "cap_usd": null,
+            "reset_spent": true, "ticket": "t"})
+        ));
+        for extra in ["period", "currency", "starts_at", "loosen"] {
+            let mut b = json!({"type": KEY_CAP, "id": "a", "cap_usd": 5});
+            b[extra] = json!("x");
+            assert!(!key_cap_fields_ok(&b), "reason: field_let_by {extra}");
+        }
+        assert!(
+            !key_cap_fields_ok(&json!(["id"])),
+            "reason: not_an_object_let_by"
+        );
+    }
+
+    /// afb95 3: the window says before and after; what does not fit whole is refused, not cut.
+    #[test]
+    fn a_key_budget_window_says_before_and_after_whole_or_not_at_all() {
+        let w =
+            key_cap_words("Key-A", Some(50.0), None, 12.3, true).expect("reason: short_refused");
+        assert_eq!(w, "Key-A:上限 $50.00 → 不設上限;本月累計 $12.30 → $0.00");
+        let raised = key_cap_words("Key-A", Some(50.0), Some(80.0), 12.3, false).unwrap();
+        assert!(raised.contains("$50.00 → $80.00") && raised.contains("$12.30 → $12.30"));
+        // the longest name with the widest numbers is 84 characters: refused whole
+        let long = "長".repeat(LABEL_MAX);
+        assert!(key_cap_words(&long, Some(50.0), None, 12.3, true).is_some());
+        assert_eq!(
+            key_cap_words(&long, Some(100_000.0), None, 99_999.99, true),
+            None,
+            "reason: long_cut_not_refused"
+        );
+        // a name the window would change (its own words) is not shown changed
+        assert_eq!(
+            key_cap_words("請在", Some(50.0), None, 0.0, false),
+            None,
+            "reason: changed_words_shown"
+        );
+    }
+
+    /// The act asks before it writes: fields checked first, a looser change asked and its ticket
+    /// checked before the book is written; a page without a ticket gets the window.
+    #[test]
+    fn a_looser_key_budget_is_written_only_after_its_fingerprint() {
+        let src = include_str!("account_relay.rs");
+        let at = src.find("pub async fn key_cap_act(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let pos = |s: &str| {
+            body.find(s)
+                .unwrap_or_else(|| panic!("reason: missing {s}"))
+        };
+        let fields = pos("if !key_cap_fields_ok(&body) {");
+        let judged = pos("if key_cap_loosens(cap_val, before, spent, reset_spent) {");
+        let window = pos("return asked_with_ticket(&ask, shown).0;");
+        let checked = pos("if !crate::owner_ok::approved_for(&ticket, &ask) {");
+        let written = pos("if write_book(&home, &book).is_err() {");
+        assert!(fields < judged && judged < window && window < checked && checked < written);
+    }
 
     fn acct(id: &str, label: &str) -> Account {
         Account {

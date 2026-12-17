@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 68] = [
+pub const ACTIONS: [(&str, &str); 69] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::rules::OP, "改 AI 資源規矩"),
@@ -214,6 +214,7 @@ pub const ACTIONS: [(&str, &str); 68] = [
         "刪除一組 AI 帳號(連登入一起刪)",
     ),
     (crate::account_relay::OP_ORDER, "改 AI 帳號的接力順序"),
+    (crate::account_relay::OP_KEY_CAP, "放寬 API Key 的花錢上限"),
     (crate::account_relay::OP_LOGOUT, "登出一組 AI 帳號"),
     (crate::account_relay::OP_USE, "改之後的席用的 AI 帳號"),
     (
@@ -1086,6 +1087,8 @@ pub const IDLE: &[(&str, Idle)] = &[
     (crate::account_relay::OP_REMOVE, Idle::Changes),
     // AUDIT #5
     (crate::account_relay::OP_ORDER, Idle::Unaudited),
+    // tighter or unchanged is done before any ask (account_relay::key_cap_loosens)
+    (crate::account_relay::OP_KEY_CAP, Idle::Checked),
     // a folder already logged out is logged_out_already before the ask
     (crate::account_relay::OP_LOGOUT, Idle::Checked),
     // the account first already is in_use_already before the ask
@@ -1241,6 +1244,8 @@ pub const WIRED: &[&str] = &[
     crate::account_relay::OP_ADD,
     crate::account_relay::OP_REMOVE,
     crate::account_relay::OP_ORDER,
+    // r43 (Andy 12-17 「照建議」): a key account's budget made looser, counted
+    crate::account_relay::OP_KEY_CAP,
     // r9-3: one account logged out by its provider's own logout (afb95 B), counted
     crate::account_relay::OP_LOGOUT,
     // r9-3: the account next seats open with, the same level as the order (afb95 A), counted
