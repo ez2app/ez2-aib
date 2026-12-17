@@ -1058,7 +1058,7 @@ k widgets/r40-slots.js "p.replaceChildren(head, add, tabs, body, ft);" "p.replac
 # RS536 分頁左右鍵不換(r45_panel_show_keys_no_ls)
 k widgets/r40-slots.js "(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3" "(i + (e.key === 'ArrowRight' ? 0 : 2)) % 3"
 # RS537 外觀存進瀏覽器(規格只走 prefs_set;r45_panel_show_keys_no_ls)
-k widgets/r40-slots.js "lookSave() { if (HB_LOOK_KEY && PF.srv) HB.save(); }," "lookSave() { try { localStorage.setItem('aib.r40.hostlook', JSON.stringify(HB.look)); } catch (e) { HB.save(); } },"
+k widgets/r40-slots.js 'if (!LF.srv) return; const v = lookOut(HB.look);' "try { localStorage.setItem('aib.r40.hostlook', JSON.stringify(HB.look)); } catch (e) { /* 存不了 */ } if (!LF.srv) return; const v = lookOut(HB.look);"
 # RS538 主機名用 innerHTML 放進面板(r45_panel_hosts_reuse_fix_order)
 k widgets/r40-slots.js "mk('b', '', k)" "(() => { const b = mk('b', '', null); b.innerHTML = k; return b; })()"
 # RS539 位置設定沒用(r45_panel_pos_label)
@@ -1078,19 +1078,27 @@ k widgets/r40-slots.js "if (!HB.sp.hidden) { HB.setOpen(false); HB.add.focus(); 
 # RS546 面板的字少了日文 / 韓文(r45_panel_tabs_first_add)
 k widgets/r40-slots.js "add: ['＋ 加一台主機', '＋ Add a host', '＋ ホストを追加', '＋ 호스트 추가']," "add: ['＋ 加一台主機', '＋ Add a host'],"
 # RS547 設定面板底色寫死(r45_panel_add_reset_css)
-k widgets/r40-widgets.css "max-height:min(560px,calc(100vh - 160px));overflow:auto;background:var(--panel);" "max-height:min(560px,calc(100vh - 160px));overflow:auto;background:#1a1712;"
+k widgets/r40-widgets.css "max-height:min(560px,calc(100vh - 160px));overflow:hidden auto;background:var(--panel);" "max-height:min(560px,calc(100vh - 160px));overflow:hidden auto;background:#1a1712;"
 # RS548 底下的字沒畫出來(r45_panel_pos_label)
 k widgets/r40-widgets.css ".hb.tx .hbh[data-tx]::after{content:attr(data-tx);" ".hb.tx .hbh[data-tx]::after{content:\"\";"
 # RS549 按了以後焦點沒放回(r45_panel_walk_fixes)
 k widgets/r40-slots.js 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); back(); return; }' 'HB.lookSet({ [d.k]: v }, true); HB.setDraw(); return; }'
 # RS550 面板高度沒照上面剩多少(r45_panel_walk_fixes)
-k widgets/r40-slots.js 'Math.max(180, Math.round(top - 46))' 'Math.max(180, Math.round(top + 46))'
+k widgets/r40-slots.js 'getBoundingClientRect().top - HB.clipTop(hs)' 'getBoundingClientRect().top - 0'
 # RS551 溫度狀態不認得也寫正常(r45_host_real_fields)
 k widgets/aib-host/aib-host.js "return T.state === 'normal' ? w4('ok')" "return T.state !== 'throttled' ? w4('ok')"
 # RS552 swap 不看 high(r45_host_real_fields)
 k widgets/aib-host/aib-host.js "h.swap && h.swap.high === true ? 'swap'" "h.swap ? 'swap'"
 # RS553 租約在做什麼寫成誰(r45_sofafx_model)
 k widgets/aib-host/aib-host.js 'M.run = ls.what.slice(0, 60);' 'M.run = ls.owner.slice(0, 60);'
+# RS554 外觀存到 hostbar 裡(r45_look_prefs_hostbar_look)
+k widgets/r40-slots.js "{ type: 'prefs_set', name: 'hostbar_look', expected_revision: LF.rev, value }" "{ type: 'prefs_set', name: 'hostbar', expected_revision: LF.rev, value }"
+# RS555 存失敗靜靜吞掉(r45_look_prefs_hostbar_look)
+k widgets/r40-slots.js '(e) => { LF.err = true;' '(e) => { LF.err = false;'
+# RS556 409 不重讀就再送(r45_look_prefs_hostbar_look)
+k widgets/r40-slots.js 'LF.rev = (await lfGet()).revision; return lfPut(v);' 'return lfPut(v);'
+# RS557 滑出速度存成 ms(r45_look_prefs_hostbar_look)
+k widgets/r40-slots.js "o[k === 'ms' ? 'speed' : k] = L[k];" "o[k] = L[k];"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

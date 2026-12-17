@@ -102,7 +102,7 @@
 .hb.empty .hbarw,.hb.empty .hbbar,.hb.empty .hbz{display:none}
 /* r45「＋」主機列設定面板(39ac5;定稿 FINAL-hostsofa ce1c07d5):位置跟主機面板 .hbpop 同一處;顏色都用佈景變數。
    重點色的字用 --gold-soft(佈景 A 照底色算到對比 ≥ 4.5;andymini 實走奶油底 + 玫瑰色時 --gold 的字太淡) */
-.send>.hbset{position:absolute;bottom:calc(100% + 38px);width:360px;max-width:calc(100% - 24px);max-height:min(560px,calc(100vh - 160px));overflow:auto;background:var(--panel);border:1px solid var(--gold3);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:12px 14px;z-index:9;color:var(--text);font-size:13px}
+.send>.hbset{position:absolute;bottom:calc(100% + 38px);width:360px;max-width:calc(100% - 24px);max-height:min(560px,calc(100vh - 160px));overflow:hidden auto;background:var(--panel);border:1px solid var(--gold3);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:12px 14px;z-index:9;color:var(--text);font-size:13px}
 .send>.hbset[hidden]{display:none}
 .send>.hb.pc,.send>.hbpop.pc,.send>.hbset.pc{translate:-50% 0}
 .hbset h2{margin:0 0 8px;font-size:15px;color:var(--gold-soft,var(--gold));display:flex;align-items:center;gap:8px}

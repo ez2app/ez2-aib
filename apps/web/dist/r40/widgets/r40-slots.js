@@ -164,7 +164,7 @@
   async function hbLoad() {
     let j; try { j = await pfGet(); } catch (e) { return false; } // 舊 aibd:照舊用瀏覽器
     PF.srv = true; PF.rev = j.revision;
-    const take = (v) => { const n = hbNorm(v); if (n) { Object.assign(HB.P, n); if (HB_LOOK_KEY && v[HB_LOOK_KEY]) { HB.look = hbLookFix(v[HB_LOOK_KEY]); HB.lookRO = null; } HB.restyle(); } }; // r45:外觀也從這一份讀(欄位名定了才讀;不像樣的值 hbLookFix 換回預設)
+    const take = (v) => { const n = hbNorm(v); if (n) { Object.assign(HB.P, n); HB.restyle(); } }; // r45:外觀也從這一份讀(欄位名定了才讀;不像樣的值 hbLookFix 換回預設)
     if (j.revision || Object.keys(j.value).length) { take(j.value); lsDrop(); return true; }
     const o = hbOld(); if (!o) { lsDrop(); return true; }
     const was = { open: o.open, fix: o.fix, order: o.order, style: o.style };
@@ -218,17 +218,33 @@
     bad: ['連不上的變灰、坐直、掛紅色驚嘆號', 'Gray out offline hosts, sit them upright and show a red "!"', '接続できないホストはグレーにして、まっすぐ座らせ、赤い「!」を付ける', '연결 안 되는 호스트는 회색으로, 똑바로 앉히고, 빨간 「!」 표시'],
     live: ['改了馬上生效', 'Changes apply right away', '変更はすぐ反映されます', '바꾸면 바로 적용됩니다'],
     unsaved: ['外觀還存不進 AIB,重新整理會回到預設', 'The look can\'t be saved to AIB yet; reloading resets it', '外観はまだ AIB に保存できません。再読み込みで元に戻ります', '모양은 아직 AIB에 저장되지 않습니다. 새로고침하면 기본값으로 돌아갑니다'],
+    failed: ['外觀剛才沒存進 AIB,再改一次會重送', 'The look wasn\'t saved to AIB; change it again to retry', '外観を AIB に保存できませんでした。もう一度変えると送り直します', '모양을 AIB에 저장하지 못했습니다. 다시 바꾸면 다시 보냅니다'],
+    unsavedShow: ['這一頁的設定還存不進 AIB,重新整理會回到預設', 'These settings can\'t be saved to AIB yet; reloading resets them', 'このページの設定はまだ AIB に保存できません。再読み込みで元に戻ります', '이 페이지의 설정은 아직 AIB에 저장되지 않습니다. 새로고침하면 기본값으로 돌아갑니다'],
     reset: ['恢復預設', 'Reset', '初期設定に戻す', '기본값으로'],
   };
   const hbW = (k) => { const L = (document.documentElement.lang || '').toLowerCase(), i = /^en/.test(L) ? 1 : /^ja/.test(L) ? 2 : /^ko/.test(L) ? 3 : 0; return HB_SW[k][i]; };
-  // 存檔欄位(page_prefs hostbar 裡放 look 的鍵):18992 定了名字就填這裡(例如 'look');空字串 = aibd 還不收，外觀只留在這一頁，面板照實寫「還存不進」
-  const HB_LOOK_KEY = '';
+  // 外觀存檔:page_prefs 獨立的 hostbar_look(18992 8af2094122、9ad07 q_2af7abac;不塞進 hostbar,退回舊版時 hostbar 才存得了)。
+  //   整個物件一起送、每個鍵都要有、都是整數;沒設過讀到 {} ⇒ 用預設。滑出速度頁面叫 ms,存檔叫 speed。
+  //   系統標誌 / 光效 / 底下的字 / 螢幕顯示 / 燈 / 連不上的樣子屬於 aib-host 外掛的設定(plugin_settings),不在這一份
+  const HB_PAGE_KEYS = ['size', 'zoom', 'gap', 'pos', 'lean', 'deg', 'sofa', 'thick', 'color', 'ms'];
+  const lookOut = (L) => { const o = {}; for (const k of HB_PAGE_KEYS) o[k === 'ms' ? 'speed' : k] = L[k]; return o; };
+  const lookIn = (v) => { const o = {}; for (const k of HB_PAGE_KEYS) { const s = k === 'ms' ? 'speed' : k; if (Object.prototype.hasOwnProperty.call(v, s)) o[k] = v[s]; } return o; };
+  const LF = { rev: 0, srv: false, err: false, q: Promise.resolve() };
+  const lfGet = () => get('/api/v1/prefs/hostbar_look').then((j) => { if (!j || j.name !== 'hostbar_look' || !j.value || typeof j.value !== 'object' || Array.isArray(j.value) || !Number.isFinite(j.revision)) throw new Error('prefs hostbar_look'); return j; });
+  const lfPut = (value) => post('/api/v1/act', { type: 'prefs_set', name: 'hostbar_look', expected_revision: LF.rev, value }).then((r) => { LF.rev = Number(r && r.revision) || LF.rev + 1; });
+  // 讀一次(打開頁面時);讀不到 = aibd 太舊,面板照實寫「還存不進」。使用者在讀回來之前就改了 ⇒ 不蓋掉他改的
+  async function lookLoad() {
+    let j; try { j = await lfGet(); } catch (e) { return false; }
+    LF.srv = true; LF.rev = j.revision;
+    if (!HB.lookDirty && Object.keys(j.value).length) { HB.look = hbLookFix(Object.assign({}, HB.look, lookIn(j.value))); HB.lookRO = null; HB.restyle(); }
+    HB.ftSay(); return true;
+  }
   const HB_PLUG_KEYS = ['size', 'zoom', 'fx', 'm', 'dk', 'tp', 'who', 'ago', 'busy', 'txt', 'bad']; // 改了要重掛外掛的(放大三層、螢幕顯示、標誌光效、燈、底下的字、連不上的樣子)
   const OSN_TXT = { macos: 'Mac', windows: 'Windows', linux: 'Linux' };
   const HB = {
     P: hbOld() || { v: 1, open: false, fix: null, order: [], style: 'v' },
     look: hbLookFix(null), lookOn: '', lookRO: null,
-    save() { const P = HB.P; if (PF.srv) return pfSave(Object.assign({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style }, HB_LOOK_KEY ? { [HB_LOOK_KEY]: Object.assign({}, HB.look) } : {})); try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了就只這一頁 */ } },
+    save() { const P = HB.P; if (PF.srv) return pfSave(Object.assign({ open: P.open, fix: P.fix ? P.fix.slice() : null, order: P.order.slice(), style: P.style })); try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* 存不了就只這一頁 */ } },
     plug: null, keys: [], cells: new Map(), root: null, pop: null, tip: null, sel: null, panelOff: null, hov: null,
     pv: false, pvQ: null,
     want(d) { pvLoad(); HB.plug = d; watchOn(d.id); const s = streamOf(d.id, d.stream); s.subs.add(HB.onData); if (s.ok !== null) HB.onData(s.data); else pull(s); },
@@ -313,11 +329,13 @@
     //   直立 / 橫式、固定 / 收合、順序沿用 HB.P(style / fix / order),不另存一份;其他都在 HB.look(讀寫只走 hbLookFix、lookSave)。
     //   拉桿拖的時候只改畫面(CSS 變數),放手才存一次、才重掛外掛(放大三層、螢幕顯示要重算);外來字(主機名)只用 textContent
     tab: 'look',
+    // 往上找第一層會裁掉內容的(overflow 不是 visible);沒有 = 視窗頂(0)。只在打開面板時算一次
+    clipTop(el) { for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); if (s.overflowY !== 'visible' || s.overflowX !== 'visible') return Math.max(0, a.getBoundingClientRect().top); } return 0; },
     setOpen(v) {
       const p = HB.sp; if (!p) return; v = !!v; HB.add.setAttribute('aria-expanded', String(v));
       if (!v) { if (!p.hidden) { p.hidden = true; p.textContent = ''; } return; }
-      // 高度照輸入框上面還剩多少(窄視窗 1000 × 760 實走：固定 560 會頂出畫面上緣)
-      HB.panel(null); p.hidden = false; const hs = HB.host(), top = hs && hs.getBoundingClientRect ? hs.getBoundingClientRect().top : 0; p.style.maxHeight = top > 0 ? Math.max(180, Math.round(top - 46)) + 'px' : ''; HB.setDraw(); const f = p.querySelector('[role=tab][aria-selected=true]'); if (f && f.focus) f.focus();
+      // 高度照輸入框上面還剩多少，算到會裁掉它的那一層為止，再讓出對話框上緣那一排鈕(窄視窗 1000 × 760 實走：照整個視窗算，標題被對話框上緣蓋住)
+      HB.panel(null); p.hidden = false; const hs = HB.host(), top = hs && hs.getBoundingClientRect ? hs.getBoundingClientRect().top - HB.clipTop(hs) : 0; p.style.maxHeight = top > 0 ? Math.max(180, Math.round(top - 46 - 44)) + 'px' : ''; HB.setDraw(); const f = p.querySelector('[role=tab][aria-selected=true]'); if (f && f.focus) f.focus();
     },
     setDraw() {
       const p = HB.sp; if (!p || p.hidden) return;
@@ -356,17 +374,28 @@
         for (const k of ['m', 'dk', 'tp', 'who', 'ago']) { const l = mk('label', 'hsck'), i = mk('input', '', null, { type: 'checkbox', 'data-b': k }); i.checked = L[k] !== false; l.append(i, mk('span', '', hbW(k))); r.append(l); }
         body.append(r, chk('busy', 'busy'), chk('bad', 'bad'));
       }
-      const ft = mk('div', 'hsft'); ft.append(mk('span', HB_LOOK_KEY && PF.srv ? '' : 'hswarn', hbW(HB_LOOK_KEY && PF.srv ? 'live' : 'unsaved')), mk('button', '', hbW('reset'), { type: 'button', 'data-hs': 'reset' }));
-      p.replaceChildren(head, add, tabs, body, ft);
+      const ft = mk('div', 'hsft'); ft.append(HB.st = mk('span', 'hsst', null, { role: 'status' }), mk('button', '', hbW('reset'), { type: 'button', 'data-hs': 'reset' }));
+      p.replaceChildren(head, add, tabs, body, ft); HB.ftSay();
+    },
+    // 面板底下那一行：存得進就寫「馬上生效」;aibd 太舊 / 剛才沒存成功 / 顯示分頁(外掛設定還沒接上)照實寫(只改這一行，不重畫面板，焦點不會掉)
+    ftSay() {
+      const s = HB.st; if (!s || !HB.sp || HB.sp.hidden) return;
+      const k = HB.tab === 'show' ? 'unsavedShow' : HB.tab === 'hosts' ? 'live' : !LF.srv ? 'unsaved' : LF.err ? 'failed' : 'live';
+      s.textContent = hbW(k); s.classList.toggle('hswarn', k !== 'live');
     },
     // 改設定:先過 hbLookFix(範圍 / 型別),只在值真的變了才動;影響外掛(放大三層、螢幕、標誌、燈)的要重掛,其他只改 CSS 變數
     lookSet(o, save) {
       const n = hbLookFix(Object.assign({}, HB.look, o)), ch = Object.keys(n).filter((k) => n[k] !== HB.look[k]); if (!ch.length) return false;
-      HB.look = n; HB.lookRO = null;
+      HB.look = n; HB.lookRO = null; HB.lookDirty = true;
       if (save !== 'live' && ch.some((k) => HB_PLUG_KEYS.includes(k))) HB.restyle(); else HB.paint();
       if (save === true) HB.lookSave(); return true;
     },
-    lookSave() { if (HB_LOOK_KEY && PF.srv) HB.save(); }, // 欄位還沒定(HB_LOOK_KEY 空)= 不存;不寫瀏覽器儲存(規格:只走 prefs_set)
+    // 存外觀:只走 prefs_set hostbar_look(不寫瀏覽器儲存);一筆接一筆送,409 ⇒ 重讀 revision 再送這一頁的(本人剛改的為準);失敗不吞：面板底下照實寫
+    lookSave() {
+      if (!LF.srv) return; const v = lookOut(HB.look);
+      LF.q = LF.q.then(() => lfPut(v)).catch(async (e) => { if (e.status !== 409) throw e; LF.rev = (await lfGet()).revision; return lfPut(v); })
+        .then(() => { if (LF.err) { LF.err = false; HB.ftSay(); } }, (e) => { LF.err = true; console.warn('r40: 主機列外觀沒存進 AIB', e); HB.ftSay(); });
+    },
     setClick(e) {
       const b = e.target.closest && e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
       if (d.hs === 'x') { HB.setOpen(false); HB.add.focus(); return; }
@@ -374,7 +403,7 @@
       if (d.hs === 'reset') { HB.look = hbLookFix(null); HB.lookRO = null; HB.restyle(); HB.lookSave(); HB.setDraw(); return; }
       if (d.t) { HB.tab = d.t; HB.setDraw(); const f = HB.sp.querySelector('#hst-' + d.t); if (f) f.focus(); return; }
       // 按了重畫面板之後，焦點放回同一顆(實走：不放回會掉到 body,鍵盤要從頭來)
-      const back = () => { const f = [...HB.sp.querySelectorAll('[data-k]')].find((x) => x.dataset.k === d.k && x.dataset.v === d.v); if (f && f.focus) f.focus(); };
+      const back = () => { const f = [...HB.sp.querySelectorAll('[data-k]')].find((x) => x.dataset.k === d.k && x.dataset.v === d.v); if (f && f.focus) f.focus({ preventScroll: true }); }; // 不捲動(置中實走：放回焦點時面板被橫向捲走，左邊的字被切)
       if (d.k === 'st') { if (HB.P.style !== d.v) { HB.P.style = d.v; HB.save(); HB.restyle(); } HB.setDraw(); back(); return; }
       if (d.k) { const v = d.v === 'true' ? true : d.v === 'false' ? false : /^\d+$/.test(d.v) ? Number(d.v) : d.v; HB.lookSet({ [d.k]: v }, true); HB.setDraw(); back(); return; }
       if (d.fx && d.hk) { const k = d.hk, on = d.fx === '1'; let f = HB.P.fix ? HB.P.fix.slice() : HB.keys.filter((x) => HB.fixed(x)); f = f.filter((x) => x !== k); if (on) f.push(k); HB.P.fix = f; if (!on) HB.P.open = true; HB.save(); HB.paint(); HB.setDraw(); return; }
@@ -456,8 +485,8 @@
   // Andy 12-17「右下框線上的主機一會兒出現、一會兒消失」:對話框重畫(ws.js render 換掉輸入框那一段)把主機列一起拿掉，原本要等上面 2 秒那一下
   //   或下一筆資料才放回(測試機實走：送一句話 ⇒ .hb 被拿掉 250 ms)⇒ 看 DOM,被拿掉的同一輪(畫面更新前)就放回新的輸入框旁;不是計時器
   if (typeof MutationObserver === 'function') new MutationObserver(() => { if (HB.root && !HB.root.hidden && !HB.root.isConnected) HB.place(); }).observe(document.documentElement, { childList: true, subtree: true });
-  hbLoad(); // aibd 存著的主機列版面(舊 aibd ⇒ 照舊用這台瀏覽器的)
-  window.__r40Slots = { reg, pluginChanged, _hb: HB, _hbLookVars: hbLookVars, _HB_LOOK: HB_LOOK, _hbLookFix: hbLookFix, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _hbLoad: hbLoad };
+  lookLoad(); hbLoad(); // aibd 存著的主機列版面(舊 aibd ⇒ 照舊用這台瀏覽器的)
+  window.__r40Slots = { reg, pluginChanged, _hb: HB, _hbLookVars: hbLookVars, _HB_LOOK: HB_LOOK, _hbLookFix: hbLookFix, _ctx: makeCtx, _streams: STREAMS, _raf: RAF, _watch: WATCH, _pf: PF, _lf: LF, _lookLoad: lookLoad, _hbLoad: hbLoad };
   // 第一方的主機外掛跟頁面一起出貨
   const s = document.createElement('script'); s.src = 'widgets/aib-host/aib-host.js'; document.head.append(s);
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'widgets/aib-host/aib-host.css'; document.head.append(l);
