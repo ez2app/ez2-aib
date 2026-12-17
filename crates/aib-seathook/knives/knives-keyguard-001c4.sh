@@ -12,10 +12,10 @@ ks() { python3 -I scripts/knife.py crates/aib-seathook/src/sheetguard.rs "$1" "$
          --expect-fail "$3" -- cargo test -p aib-seathook --locked --lib "keyguard::tests::$3"; }
 ki() { python3 -I scripts/knife.py crates/aib-seathook/src/keyguard.rs "$1" "$2" \
          --expect-fail "$3" -- cargo test -p aib-seathook --locked --test keyguard "$3"; }
-# KG0 control: a comment changes, the 11 unit tests and the 5 real-program tests stay green
+# KG0 control: a comment changes, the 13 unit tests and the 5 real-program tests stay green
 cargo run -q --locked -p aib-xtask -- knife-control --name KG0 \
   --mark crates/aib-seathook/src/keyguard.rs '/// What to do with one call.' \
-  --run 'test keyguard::tests::=11' \
+  --run 'test keyguard::tests::=13' \
   -- cargo test -p aib-seathook --locked --lib keyguard::tests:: \
   --then --run 'test =5' \
   -- cargo test -p aib-seathook --locked --test keyguard
@@ -95,3 +95,27 @@ ku '    if !matches!(b.as_str(), "ssh" | "scp" | "sftp" | "rsync" | "git") {' \
 ki '    Ok(format!("SHA256:{}", b64_encode_nopad(&d)))' \
         '    Ok(format!("SHA256:{}", b64_encode_nopad(&d[1..]))) // knife' \
   fingerprints_match_ssh_keygen
+# L1 (afb95 12-18) a control socket: controlmaster auto let through
+ku '    if !matches!(r.controlmaster.as_str(), "" | "no" | "false")' \
+        '    if !matches!(r.controlmaster.as_str(), "" | "no" | "false" | "auto") // knife' \
+  a_control_socket_to_a_test_machine_is_refused
+# L1 a controlpath let through
+ku '        || !matches!(r.controlpath.as_str(), "" | "none")' \
+        '        || !matches!(r.controlpath.as_str(), "" | "none") && r.hostname.is_empty() // knife' \
+  a_control_socket_to_a_test_machine_is_refused
+# L1 ssh -S not given to ssh -G (the socket not seen)
+ku 'const SSH_KEEP: &str = "FiJlopS";' \
+        'const SSH_KEEP: &str = "FiJlop"; // knife' \
+  a_control_socket_to_a_test_machine_is_refused
+# L2 git config core.sshCommand by a path let through
+ku '        return by_path(v).then(|| v.clone());' \
+        '        return (by_path(v) && v.is_empty()).then(|| v.clone()); // knife' \
+  settings_that_stay_are_refused_by_a_path_only
+# L2 export GIT_SSH_COMMAND / RSYNC_RSH by a path let through
+ku '        .find(|(k, v)| VARS.contains(k) && by_path(v))' \
+        '        .find(|(k, v)| VARS.contains(k) && by_path(v) && k.is_empty()) // knife' \
+  settings_that_stay_are_refused_by_a_path_only
+# L2 let-through direction: a plain name (layer B sees it) refused
+ku '        .find(|(k, v)| VARS.contains(k) && by_path(v))' \
+        '        .find(|(k, v)| VARS.contains(k) && (by_path(v) || !k.is_empty())) // knife' \
+  settings_that_stay_are_refused_by_a_path_only

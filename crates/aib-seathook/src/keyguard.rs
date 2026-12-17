@@ -753,9 +753,8 @@ pub fn check_command(
     };
     let mut worst: Option<(Verdict, Vec<Resolved>)> = None;
     for w in &pieces {
-        // a bare `VAR=/path` piece with no program after it stays in the shell too
-        let bare = w.iter().all(|x| x.contains('='));
-        if bare || piece_call(w).is_none_or(|c| c.prog == "git") {
+        // not a call of this check (`export …`, a bare `VAR=/path`) or git: a setting that stays
+        if piece_call(w).is_none_or(|c| c.prog == "git") {
             if let Some(v) = lasting_override(w) {
                 return Some((
                     Verdict::Block(format!(
