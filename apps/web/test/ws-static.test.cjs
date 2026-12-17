@@ -8935,12 +8935,14 @@ const shortcutChecks = (async () => {
     })());
     ok(ws.includes("    if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending);"), 'reason: swap_ws_busy_registered');
     // 對話框(ws.js)把每一格的草稿交給 aib-page.js,配好回來放回原格(已有字的格不蓋)
-    { const i = ws.indexOf("  if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {"), j = ws.indexOf('\n  }\n', i) + 4;
-      const reg = {}; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };
-      const c = vm.createContext({ S, AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, kept: (k) => (k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null) }, document: { getElementById: (x) => (x === 'inp' ? inp : null) } });
-      vm.runInContext(ws.slice(i, j), c);
-      const out = reg['ws.drafts'] && reg['ws.drafts']();
-      ok(i > 0 && S.drafts.shared === '回來的' && S.drafts.node === '已有' && !('seat_b' in S.drafts) && out && out.seat_a === '還沒送的字' && out.shared === '回來的' && out.node === '已有', 'reason: relogin_ws_drafts ' + JSON.stringify([S.drafts, out])); }
+    // 配對畫面(還沒有憑證)不拿,配好那一下才拿(實走:配對畫面先用掉,回到外框就沒了)
+    { const i = ws.indexOf('  const keptBack = () => {'), j = ws.indexOf('\n  }\n', i) + 4;
+      const run = (cred) => { const reg = {}, took = []; const S = { mode: 'seat_a', drafts: { shared: '', node: '已有' } }; const inp = { value: '還沒送的字', disabled: false };
+        const c = vm.createContext({ S, token: () => cred || '', AIB_PAGE: { keep: (k, f) => { reg[k] = f; }, kept: (k) => { took.push(k); return k === 'ws.drafts' ? { shared: '回來的', node: '舊的', seat_b: 3 } : null; } }, document: { getElementById: (x) => (x === 'inp' ? inp : null) } });
+        vm.runInContext(ws.slice(i, j), c); return { S, took, out: reg['ws.drafts'] && reg['ws.drafts']() }; };
+      const a = run('tok'), b = run(null);
+      ok(i > 0 && a.S.drafts.shared === '回來的' && a.S.drafts.node === '已有' && !('seat_b' in a.S.drafts) && a.out && a.out.seat_a === '還沒送的字' && a.out.shared === '回來的' && a.out.node === '已有'
+        && b.took.length === 0 && b.S.drafts.shared === '' && ws.includes("        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿\n        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n"), 'reason: relogin_ws_drafts ' + JSON.stringify([a.S.drafts, a.out, b.took])); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;
@@ -18671,13 +18673,51 @@ lateChecks.push((async () => {
   const bad = list('PATH_SECRETS'), keep = list('PATHS_KEPT'), tok = list('TOKENS');
   const OLD = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9+/_-]{40,})/;
   const r = [bad.length, keep.length, tok.length, bad.map((x) => SE.test(x)), keep.map((x) => SE.test(x)), tok.map((x) => SE.test(x)), keep.map((x) => OLD.test(x) && [...x].length >= 60)];
-  ok(bad.length === 7 && keep.length === 4 && tok.length === 6 && r[3].every(Boolean) && r[4].every((x) => !x) && r[5].every(Boolean) && r[6].every(Boolean)
+  ok(bad.length === 11 && keep.length === 4 && tok.length === 6 && r[3].every(Boolean) && r[4].every((x) => !x) && r[5].every(Boolean) && r[6].every(Boolean)
     && ['sk-short', '0123456789abcdef0123456789abcdef0123456', '請把 ~/a/b 改成 c', 'ghp_short', '', null].every((x) => !SE.test(x)), 'reason: r45_secretish_paths ' + JSON.stringify(r));
   // 兩邊的規則逐字一樣(Rust 的 raw 字串 vs JS 的 regex 原文)
   const rsPre = (rs.match(/\n {20}r"(\(sk-[^"]*)",\n/) || [])[1], rsLong = (rs.match(/regex::Regex::new\(r"(\[A-Za-z0-9\+\/_-\]\{40,\})"\)/) || [])[1], rsPath = (rs.match(/regex::Regex::new\(r#"([^"]*"[^#]*)"#\)/) || [])[1];
   const jsPre = (src.match(/const PRE = \/(.*?)\/, LONG = /) || [])[1], jsLong = (src.match(/LONG = \/(.*?)\/;/) || [])[1], jsPath = (src.match(/const PATH = \/(.*?)\/, WS = /) || [])[1];
-  ok(rsPre && rsPre === jsPre && rsLong === jsLong && rsPath && rsPath.replace(/\//g, '\\/') === jsPath && rs.includes('t.split_whitespace().any(|w| {') && rs.includes("w.split(['/', '\\\\']).any(|g| long.is_match(g))")
-    && rs.includes('        // a rule failed to build: keep nothing rather than keep a token\n        return true;'), 'reason: r45_secretish_same_rule ' + JSON.stringify([rsPre === jsPre, rsLong, jsLong, rsPath, jsPath])); }
+  ok(rsPre && rsPre === jsPre && rsLong === jsLong && rsPath && rsPath.replace(/\//g, '\\/') === jsPath && rs.includes('t.split_whitespace().any(|w| {') && rs.includes("w.split(['/', '\\\\']).any(|g| long.is_match(g) || mixed(g))")
+    // 定稿兩條也逐字對:頭尾去掉的字、[A-Za-z0-9+/=] 以外才當路徑、≥16 / 沒有 . / 大小寫數字
+    && rs.includes(`w.trim_start_matches(['"', '\\'', '\`', '(', '<', '['])\n            .trim_end_matches(['"', '\\'', '\`', ')', '>', ']'])`) && src.includes("const OPEN = /^[\"'`(<\\[]+/, CLOSE = /[\"'`)>\\]]+$/, B64 = /^[A-Za-z0-9+/=]*$/;")
+    && rs.includes("            .any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')))") && src.includes("const isPath = (w) => PATH.test(w) && !B64.test(w.replace(OPEN, '').replace(CLOSE, ''));")
+    && rs.includes("    g.chars().count() >= 16\n        && !g.contains('.')\n        && g.chars().any(|c| c.is_ascii_uppercase())\n        && g.chars().any(|c| c.is_ascii_lowercase())\n        && g.chars().any(|c| c.is_ascii_digit())")
+    && src.includes("const MIXED = (g) => [...g].length >= 16 && !g.includes('.') && /[A-Z]/.test(g) && /[a-z]/.test(g) && /[0-9]/.test(g);")
+    && src.includes("(isPath(w) ? w.split(/[/\\\\]/).some((g) => LONG.test(g) || MIXED(g)) : LONG.test(w))")
+    && rs.includes('        // a rule failed to build: keep nothing rather than keep a token\n        return true;'), 'reason: r45_secretish_same_rule ' + JSON.stringify([rsPre === jsPre, rsLong, jsLong, rsPath, jsPath])); 
+  // 定稿收據(afb95 q_221ae9221f977c82):同一組固定資料(xorshift32、種子 0x9E3779B9、12000 筆:/ 開頭的標準 base64 三種擺法、base64url 三種、
+  //   自編路徑(/ ~/ ./ C:\)、包引號括號放句中)給頁面跑;擋下的筆數與逐筆結果的 FNV-1a 要等於 chat_keep.rs 的 CORPUS_* ⇒ Rust 那邊同一個產生器跑出一樣的數 = 逐筆一致
+  { function corpus(n) {
+  let x = 0x9E3779B9 >>> 0;
+  const next = () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x; };
+  const pick = (n) => next() % n;
+  const AZ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', STD = AZ + '+/', URL = AZ + '-_', SEG = 'abcdefghijklmnopqrstuvwxyz' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.', LOW = 'abcdefghijklmnopqrstuvwxyz0123456789-_.';
+  const rand = (a, n) => { let s = ''; for (let i = 0; i < n; i++) s += a[pick(a.length)]; return s; };
+  const cut = (k, i) => k.slice(0, i) + '/' + k.slice(i);
+  const one = (k) => {
+    if (k === 0) return '/tmp/' + rand(STD, 43) + '=';
+    if (k === 1) return '/' + cut(rand(STD, 43) + '=', 5 + pick(35));
+    if (k === 2) return '/a/b/' + cut(rand(STD, 43) + '=', 22);
+    if (k === 3) return '/tmp/' + rand(URL, 43);
+    if (k === 4) return '/' + cut(rand(URL, 43), 5 + pick(34));
+    if (k === 5) return '/a/b/' + cut(rand(URL, 43), 21);
+    const st = pick(4), al = pick(2) === 0 ? SEG : LOW, lead = ['/', '~/', './', 'C:\\'][st], sep = st === 3 ? '\\' : '/', m = 2 + pick(7), g = [];
+    for (let i = 0; i < m; i++) g.push(rand(al, 1 + pick(24)));
+    return lead + g.join(sep);
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const k = pick(8);
+    if (k < 7) { out.push(one(k)); continue; }
+    const q = pick(4), inner = one(pick(7));
+    out.push('看 ' + ['"', "'", '(', ''][q] + inner + ['"', "'", ')', ''][q] + ' 好');
+  }
+  return out;
+}
+    const c = corpus(12000), r = c.map((t) => SE.test(t)); let h = 2166136261 >>> 0; for (const b of r) { h ^= b ? 1 : 0; h = Math.imul(h, 16777619) >>> 0; }
+    const num = (k) => Number((rs.match(new RegExp('const ' + k + ': u(?:size|32) = (\\d+);')) || [])[1]);
+    ok(c.length === num('CORPUS_N') && r.filter(Boolean).length === num('CORPUS_BLOCKED') && h === num('CORPUS_FNV') && r.some((x) => !x) && c.every((t) => /^[\x20-\x7e看好]*$/.test(t)), 'reason: r45_secretish_corpus_same ' + JSON.stringify([c.length, r.filter(Boolean).length, h, num('CORPUS_N'), num('CORPUS_BLOCKED'), num('CORPUS_FNV')])); } }
 // r45 model_superseded(18992;9ad07 12-17):席窗「換模型」第一次被後來那次取代 ⇒ 不當失敗(說一句、不是紅字),四語;其他失敗照舊
 { const ws = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
   const a = ws.indexOf('  const MSW_W = {'), b = ws.indexOf('\n', ws.indexOf('  const mswW = (k, x) =>', a)), c = ws.indexOf('  const MSW_NOT = ['), d = ws.indexOf('\n  }\n', ws.indexOf('  function mswFail(e, v) {', c)) + 4;

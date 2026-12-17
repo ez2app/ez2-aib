@@ -124,8 +124,9 @@
     const d = w.document; let b = AUTH.bar;
     if (!(AUTH.down || AUTH.swap) || AUTH.lost) { if (b) b.hidden = true; return; }
     if (!b) {
+      // 72px:在 r40 上方那一排按鈕下面,不蓋住(b58db 12-18 實走截圖)
       b = AUTH.bar = d.createElement('div'); b.className = 'aibdown'; b.setAttribute('role', 'status');
-      Object.assign(b.style, { position: 'fixed', top: '10px', left: '50%', transform: 'translateX(-50%)', zIndex: '9500', maxWidth: 'min(640px, calc(100vw - 24px))', padding: '8px 16px', borderRadius: '999px', background: '#1a1d24', color: '#eee', border: '1px solid #e6b93a', font: '13px/1.5 system-ui, sans-serif' });
+      Object.assign(b.style, { position: 'fixed', top: '72px', left: '50%', transform: 'translateX(-50%)', zIndex: '9500', maxWidth: 'min(640px, calc(100vw - 24px))', padding: '8px 16px', borderRadius: '999px', background: '#1a1d24', color: '#eee', border: '1px solid #e6b93a', font: '13px/1.5 system-ui, sans-serif' });
       d.body.appendChild(b);
     }
     b.hidden = false; b.textContent = AUTH.swap ? rl(d).swap : rl(d).down;

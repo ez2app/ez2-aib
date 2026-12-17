@@ -124,9 +124,10 @@
   };
   const el = document.getElementById('app');
   // 配對失效(aib-page.js 整頁「重新配對」)前,打到一半的字交給 aib-page.js 留在這個分頁;配好回來放回原格(9ad07 12-17 插件 3)
+  //   配對畫面(還沒有憑證)不拿:拿了就被配對畫面用掉,配好換到的那一頁拿不到(b58db 12-18 實走 r45 換版重現);配好那一下(tick)再拿一次
+  const keptBack = () => { if (typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; };
   if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {
-    const kd = AIB_PAGE.kept('ws.drafts');
-    if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t;
+    keptBack();
     AIB_PAGE.keep('ws.drafts', () => { const i = document.getElementById('inp'); if (i && !i.disabled) S.drafts[S.mode] = i.value; const o = {}; for (const [m, t] of Object.entries(S.drafts)) if (typeof t === 'string' && t.trim()) o[m] = t; return Object.keys(o).length ? o : null; });
     if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending); // 換到新畫面前等送完(aeb5c VERIFY-r44swap)
   }
@@ -7681,7 +7682,12 @@
   const SECRETISH = (() => {
     const PRE = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})/, LONG = /[A-Za-z0-9+/_-]{40,}/;
     const PATH = /^["'`(<\[]*(\/|~\/|\.\/|[A-Za-z]:\\)/, WS = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
-    return { test: (s) => { const t = String(s == null ? '' : s); return PRE.test(t) || t.split(WS).some((w) => (PATH.test(w) ? w.split(/[/\\]/).some((g) => LONG.test(g)) : LONG.test(w))); } };
+    // 9ad07 / afb95 定稿(q_5618bcf8e5b7c916):路徑開頭還不夠,去掉頭尾引號、括號後要有 [A-Za-z0-9+/=] 以外的字才當路徑(/ 開頭的標準 base64 照整串判);
+    //   當成路徑後每一段:含 40 字以上長串,或 ≥16 字、沒有 .、大寫小寫數字都有(MIXED)⇒ 擋。有空白的長路徑仍然不存(空白後那截不是路徑開頭)
+    const OPEN = /^["'`(<\[]+/, CLOSE = /["'`)>\]]+$/, B64 = /^[A-Za-z0-9+/=]*$/;
+    const MIXED = (g) => [...g].length >= 16 && !g.includes('.') && /[A-Z]/.test(g) && /[a-z]/.test(g) && /[0-9]/.test(g);
+    const isPath = (w) => PATH.test(w) && !B64.test(w.replace(OPEN, '').replace(CLOSE, ''));
+    return { test: (s) => { const t = String(s == null ? '' : s); return PRE.test(t) || t.split(WS).some((w) => (isPath(w) ? w.split(/[/\\]/).some((g) => LONG.test(g) || MIXED(g)) : LONG.test(w))); } };
   })();
   const ctHas = (t) => hasAct(t) === true;
   // ebab8 11:56(客戶 Windows 截圖):黃字印了內部介面名 ⇒ 白話、灰字、四語;截圖那件不寫在這裡(按了會說怎麼用系統截圖貼上)
@@ -17546,7 +17552,9 @@
         S.userPage = !!st.user_page;
         if (st.user_page) { S.banner = '這是用戶資料夾頁的配對:只能叫安全模式的席,讀不到本文'; S.bannerKind = 'err'; }
         S.paired = true; S.pair = null; PAIR_HOLD.on = false;
-        if (await r40Go(st)) return; // R40-0:配好就進 r40 外框(正式版也是;?home=1、子框、用戶資料夾頁留下)
+        if (await r40Go(st)) return; // 草稿留給換到的那一頁拿
+        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)
+        // R40-0:配好就進 r40 外框(正式版也是;?home=1、子框、用戶資料夾頁留下)
         // §19e(Andy 20:5x「直接進畫面?或著有進度條說明?」):先畫框架,資料到一塊補一塊;串流當下就連,不等 2 秒定時器
         if (!PUSH.started && !PUSH.off) { PUSH.started = true; pushLoop(); }
         S.boot = S.boot || { at: Date.now() };

@@ -897,6 +897,36 @@ mod tests {
         .is_ok());
     }
 
+    /// N3 final rule (9ad07 / afb95): a key that starts with `/` and has `/` inside, on a line of
+    /// its own, is withheld in the card's head and in the view (the first rule cut it into parts
+    /// and showed it).
+    #[test]
+    fn a_key_that_starts_with_a_slash_is_withheld_in_card_and_view() {
+        let t = places();
+        std::fs::write(
+            pending(&t).join("s.md"),
+            "# 金鑰\n/DiGwFEz8hqForyH/rOxzyd/x+E+CY3p7xf2ztMaKJy4=\n",
+        )
+        .unwrap();
+        let v = file_view(
+            &t.places,
+            &json!({"type": FILE_VIEW, "seat": "seat_a", "path": "~/.ez2-aib/pending/s.md"}),
+        )
+        .unwrap();
+        assert_eq!(v["secret_withheld"], true, "reason: slash_key_in_view");
+        let c = file_cards(
+            &t.places,
+            &json!({"type": CARDS, "seat": "seat_a", "paths": ["~/.ez2-aib/pending/s.md"]}),
+        )
+        .unwrap();
+        assert_eq!(
+            c["cards"][0]["head"],
+            json!([]),
+            "reason: slash_key_in_card"
+        );
+        assert_eq!(c["cards"][0]["secret_withheld"], true);
+    }
+
     /// A text looking like a secret is withheld in the card and the view; a picture's view is
     /// the picture checked; a pdf is too_big; html is its source text.
     #[test]
