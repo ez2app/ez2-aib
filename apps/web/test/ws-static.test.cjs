@@ -15682,7 +15682,7 @@ lateChecks.push((async () => {
     ctx.window.crypto = ctx.crypto;
     vm.createContext(ctx); vm.runInContext(mo, ctx);
     const tap = (d) => H.click({ target: { closest: () => ({ dataset: d }) }, preventDefault() {}, stopImmediatePropagation() {} });
-    return { X: ctx.window.r40model, o, box, acts, tap };
+    return { X: ctx.window.r40model, win: ctx.window, o, box, acts, tap };
   };
   const a = mk('claude');
   ok(a.X.differs('+k1', 'claude:fable') && !a.X.differs('+k1', 'claude:opus') && !a.X.differs('+zz', 'claude:fable') && !a.X.differs('+k1', 'codex:fable'), 'reason: r40_model_ask_only_when_changed');
@@ -15694,6 +15694,18 @@ lateChecks.push((async () => {
   ok(JSON.stringify(a.acts) === '[["seat_model_set",{"seat_id":"seat_41eda0123456789a","model":"fable","idem_key":"u1"}]]' && a.o.c.model === 'fable' && /重新啟動中/.test(a.X._st().note.text), 'reason: r40_model_set_act ' + JSON.stringify([a.acts, a.X._st()]));
   const b = mk('claude', 'finger_cancel'); b.X.ask('+k1', 'claude:fable'); b.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
   ok(b.acts.length === 1 && b.o.c.model === 'opus' && b.X._st().note.bad && b.X._st().note.text.startsWith('沒換成:你按了取消'), 'reason: r40_model_fail_keeps ' + JSON.stringify(b.X._st()));
+  // r45 當場換(b58db,假資料;18992 形狀定了只換 r40data.liveModel / modelRank 的來源):不比較貴 ⇒ 不問直接換;比較貴 ⇒ 問且寫新舊名字;不知道貴不貴 ⇒ 問;回 live ⇒ 寫當場換好了
+  {
+    const L1 = mk('claude'); const R1 = { liveModel: () => true, modelRank: (b, id) => ({ opus: 2, fable: 3, haiku: 1 }[id] ?? null), dfltId: () => '' };
+    const ctxSet = (X, R, reply) => { X.win.r40data = R; if (reply) X.win.r40owner.act = async (ty, b) => { X.acts.push([ty, b]); return reply; }; };
+    ctxSet(L1, R1, { live: true, from: 'opus', to: 'haiku', restart: false }); L1.X.ask('+k1', 'claude:haiku'); await new Promise((r) => setTimeout(r, 20));
+    const L2 = mk('claude'); ctxSet(L2, R1); L2.X.ask('+k1', 'claude:fable');
+    const L3 = mk('claude'); ctxSet(L3, { liveModel: () => true, modelRank: () => null, dfltId: () => '' }); L3.X.ask('+k1', 'claude:fable');
+    const L4 = mk('claude'); ctxSet(L4, { liveModel: () => false, modelRank: () => 1, dfltId: () => '' }); L4.X.ask('+k1', 'claude:haiku');
+    ok(L1.acts.length === 1 && L1.acts[0][0] === 'seat_model_set' && L1.X._st().note.text === '已換成 haiku · 當場換好了' && !L1.box.innerHTML.includes('data-r40m')
+      && L2.acts.length === 0 && L2.box.innerHTML.includes('從 opus 換成 fable · 比較貴當場換，不用重新啟動')
+      && L3.acts.length === 0 && L3.box.innerHTML.includes('從 opus 換成 fable當場換') && !L3.box.innerHTML.includes('比較貴')
+      && L4.box.innerHTML.includes('換了會重新啟動這一位,對話會接回來'), 'reason: r45_model_live ' + JSON.stringify([L1.acts, L1.X._st().note, L2.box.innerHTML.slice(0, 300), L3.box.innerHTML.slice(0, 300)])); }
   const g = mk('grok'); g.X.ask('+k1', 'grok:fable');
   ok(g.box.innerHTML.includes('Grok 換模型會開一段新對話(Grok 不接受沿用原本的對話),原本的對話留在紀錄裡') && !g.box.innerHTML.includes('對話會接回來'), 'reason: r40_model_grok_new_talk');
   ok(rd.includes("mo.src = 'r40-model.js';") && sh.includes("if(PK&&PK.f==='model'&&PK.u[0]==='+'&&window.r40model&&r40model.differs(PK.u,v)){const u=PK.u;closePick();r40model.ask(u,v);return}") && !sh.includes('沿用原本的') && sh.includes('?.[1]||(window.r40data&&r40data.verName?r40data.verName(b,m):m))'), 'reason: r40_model_hooked (static)');

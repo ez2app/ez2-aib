@@ -31,6 +31,14 @@ k r40/r40-cmd.js "return /^seat_/.test(m) ? m : '';" "return m || 'seat_x';"
 k ws.js "actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : []).sort(" "actItems(s.seat_id)).sort("
 # CM11 指令那幾句不在翻譯表(r45_cmd_lang)
 k r40/r40-i18n.js "    ['── 已換成 {x} · 只有這次對話 ──', [" "    ['── 已換成 {x} · 只有這一次 ──', ["
+# CM12 當場換也一律問「會重新啟動」(r45_model_live)
+k r40/r40-model.js "if (p === false) return go();" ""
+# CM13 比較貴沒寫(afb95 條件;r45_model_live)
+k r40/r40-model.js "? tr('從 {a} 換成 {b} · 比較貴'," "? tr('從 {a} 換成 {b}',"
+# CM14 不知道貴不貴當成不貴(不問就換;r45_model_live)
+k r40/r40-model.js "return a == null || c == null ? null : c > a;" "return a == null || c == null ? false : c > a;"
+# CM15 當場換好了寫成重新啟動中(r45_model_live)
+k r40/r40-model.js "text: r && r.live === true && r.restart !== true ?" "text: false ?"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-cmd-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-cmd-b58db: 全咬"

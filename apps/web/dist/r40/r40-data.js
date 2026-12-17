@@ -466,6 +466,9 @@
   /** 席記的模型不在選單上(例如記的是 claude-opus-5-5,選單是別名):照目錄找同一版的名字;找不到照原樣 */
   api.verName = (b, m) => { const L = (provOf(b) || {}).models || [], x = L.find((y) => y && (y.id === m || y.model_id === m)); return x ? verLabel(x) : m; };
   /** 兩個寫法是不是同一版(別名 opus 跟它說過的 claude-opus-5-5):換模型時同一版不問、不送 */
+  // r45 當場換模型(b58db,9ad07 派;18992 形狀定了只換這兩支的來源):aibd 說能當場換(capabilities.seat_model_live)、這家每個版本的貴不貴(models[].cost_rank,數字大 = 貴)
+  api.liveModel = () => { const C = api._ver && api._ver.capabilities; return !!(C && C.seat_model_live === true); };
+  api.modelRank = (b, id) => { const L = (provOf(b) || {}).models || [], r = L.find((z) => z && (z.id === id || z.model_id === id)); return r && Number.isFinite(r.cost_rank) ? r.cost_rank : null; };
   api.sameVer = (b, x, y) => { if (x === y) return true; const L = (provOf(b) || {}).models || [], id = (m) => { const r = L.find((z) => z && z.id === m); return r && str(r.model_id) ? r.model_id : m; }; return !!x && !!y && id(x) === id(y); };
   // 外框畫出來的「—」(r40b 的版面照畫，值是 DASH)標成 R40_TODO 的鍵:按下去跳「這個功能還沒接上」、驗收時當遮罩(aeb5c M2)。
   // 認得的才標 data-todo;認不得的標 data-dash(不擋點、不遮),todocheck 會列出來，要回來補規則或登記鍵。
