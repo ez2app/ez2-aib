@@ -877,10 +877,14 @@ k widgets/r40-widgets.css ".hb .hbh:hover ~ .hbh,.hb .hbh:focus-visible ~ .hbh{t
 k widgets/r40-widgets.css "{transform:none;transition:none}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow" "{}.hb .hbh:hover,.hb .hbh:focus-visible{box-shadow"
 # RS445 系統讀不懂也亂畫圖示(r44_hostcard_os_and_caption)
 k widgets/aib-host/aib-host.js "typeof h.os === 'string' && OS[h.os] ? h.os : ''" "typeof h.os === 'string' ? 'macos' : ''"
-# RS446 放大時不寫數字(r44_hostcard_os_and_caption)
-k widgets/aib-host/aib-host.js "'CPU ' + pct(h.cpu && h.cpu.used_pct) + ' · 記憶體 '" "'' + ' · 記憶體 '"
+# RS446 提示框又停在原位,被放大的那顆蓋住(r44_hostcard_reduced_motion_border_only)
+k widgets/r40-slots.js "const top = reduced() ? r.top : r.bottom - 10 - 1.6 * (c.el.offsetHeight || r.height);" "const top = r.top;"
 # RS447 收合段不用捲也切邊,放大的卡浮不出來(r44_hostcard_fold_not_clipped)
 k widgets/r40-widgets.css ".hb:not(.closed) .hbfold[data-fit=true]{overflow:visible}" ".hb:not(.closed) .hbfold[data-fit=true]{}"
+# RS448 提示框又寫取樣器的原字 macos(r44_hostcard_os_and_caption)
+k widgets/aib-host/aib-host.js "os = osOf(h) ? ' · ' + OS[osOf(h)][0] :" "os = false ? '' :"
+# RS449 系統小圖示又不在卡底正中(r44_hostcard_os_icon_inline)
+k widgets/aib-host/aib-host.css ".hbx .hos{position:absolute;left:50%;bottom:-5px;" ".hbx .hos{position:absolute;right:-3px;bottom:-3px;"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

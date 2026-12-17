@@ -256,11 +256,13 @@
     showTip() {
       const t = HB.tip; if (!t) return;
       const k = HB.hov, c = k && HB.cells.get(k), d = HB.plug;
-      if (!c || k === HB.sel || HB.drag || !d.tip || !reduced()) { if (!t.hidden) t.hidden = true; return; } // r44:滑過的卡自己放大、寫主機名 / 系統 / 數字(.hcap);只有減少動態時才出這個提示框
+      if (!c || k === HB.sel || HB.drag || !d.tip) { if (!t.hidden) t.hidden = true; return; }
       const h = d.tip(k); if (!h) { t.hidden = true; return; }
       if (t.innerHTML !== h) t.innerHTML = h;
       const hr = HB.host().getBoundingClientRect(), r = c.el.getBoundingClientRect();
-      t.style.left = (r.left + r.width / 2 - hr.left) + 'px'; t.style.top = (r.top - hr.top - 8) + 'px'; t.hidden = false;
+      // r44(9ad07 補充、草圖):滑過的那顆會放大 1.6 倍、往上浮 10px(r40-widgets.css;以卡底為軸)⇒ 提示框貼在放大後那顆的正上方;減少動態時不放大,照原位
+      const top = reduced() ? r.top : r.bottom - 10 - 1.6 * (c.el.offsetHeight || r.height);
+      t.style.left = (r.left + r.width / 2 - hr.left) + 'px'; t.style.top = (top - hr.top - 8) + 'px'; t.hidden = false;
     },
     panel(k) {
       if (HB.panelOff) { try { HB.panelOff.off(); } catch (x) { /* 照收 */ } HB.panelOff.ctx.watch({ focus: null }); HB.panelOff.ctx._kill(); HB.panelOff = null; }
