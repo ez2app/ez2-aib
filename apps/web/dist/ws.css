@@ -2943,3 +2943,7 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .perfnote table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 .perfnote th,.perfnote td{padding:2px 6px;text-align:right;border-bottom:1px solid var(--line,#333)}
 .perfnote th:first-child,.perfnote td:first-child{text-align:left}
+/* r45 截圖標註窗(b58db,DESIGN-shot-editor §3):工具列浮在圖的中下方(圓角膠囊、置中、離底 24 px);滑鼠在圖上時半透明不擋 */
+.annc .annt.annfloat{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:2;max-width:calc(100% - 24px);justify-content:center;padding:6px 10px;border:1px solid var(--gold);border-radius:999px;background:rgba(20,18,14,.92);box-shadow:0 8px 24px #000a;transition:opacity .15s ease}
+.annc:hover .annt.annfloat:not(:hover){opacity:.45}
+@media (prefers-reduced-motion:reduce){.annc .annt.annfloat{transition:none}}

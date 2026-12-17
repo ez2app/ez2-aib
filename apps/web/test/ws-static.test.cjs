@@ -1902,7 +1902,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   // 收藏 ☆ 跟複製並排(三種訊息)
   ok((ws.match(/\$\{favBtn\(/g) || []).length === 5, 'reason: star_not_on_messages'); // fc7f9 12-07:加上跟席對話窗的輸出與「你說的」
   // 標註六樣 + ⌘Z / ⇧⌘Z + 從圖取色;CSP:不用 blob: 圖、不用 style 屬性上色
-  ok(/\['rect', '▭ 框'\], \['ellipse', '◯ 圈'\], \['arrow', '➚ 箭頭'\], \['zoom', '🔍 放大鏡'\], \['mosaic', '▦ 馬賽克'\], \['text', 'T 文字'\]/.test(ws), 'reason: annotate_six_tools');
+  ok(/\['rect', '▭ 框'\], \['ellipse', '◯ 圈'\], \['arrow', '➚ 箭頭'\], \['num', '① 號碼'\], \['zoom', '🔍 放大鏡'\], \['mosaic', '▦ 馬賽克'\], \['text', 'T 文字'\]/.test(ws), 'reason: annotate_six_tools');
   ok(/annUndo\(e\.shiftKey\)/.test(ws) && /data-annpick/.test(ws), 'reason: annotate_undo_or_pick');
   { const src = (ws.match(/  const annKeyName = [^\n]*\n/) || [''])[0]; const nk = (plat) => { const c = vm.createContext({ navigator: { platform: plat } }); vm.runInContext(src + 'this.f = annKeyName;', c); return c.f; };
     ok(nk('MacIntel')('⇧⌘Z') === '⇧⌘Z' && nk('Win32')('⌘Z') === 'Ctrl+Z' && nk('Win32')('⇧⌘Z') === 'Ctrl+Shift+Z' && ws.includes('data-annundo="1" disabled>${annKeyName(\x27⌘Z\x27)}</button>') && ws.includes('data-annredo="1" disabled>${annKeyName(\x27⇧⌘Z\x27)}</button>') && ws.includes('· 選工具在圖上拖 · ${annKeyName(\x27⌘Z\x27)} 復原`') && !/>⇧?⌘Z<\/button>/.test(ws), 'reason: annotate_undo_key_names_per_platform'); }
@@ -17741,4 +17741,31 @@ lateChecks.push((async () => {
   const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
   ok([tr('en', '◯ 圈'), tr('ja', '✂ 裁切'), tr('ko', '➚ 箭頭')].join('|') === '◯ Circle|✂ 切り抜き|➚ 화살표', 'reason: r45_ann_lang'); }
+// r45 截圖標註窗第二顆(b58db 12-17;DESIGN-shot-editor §3 浮動工具列 + 快捷鍵 + Shift、§4-1 號碼標記)
+{ const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CSS = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8');
+  const cut = (a, b) => W.slice(W.indexOf(a), W.indexOf(b, W.indexOf(a)));
+  // 號碼：點一下放一個、自動加一;畫成實心圓 + 數字
+  { const down = cut('  function annDown(e) {', '\n  }\n') + '\n  }\n';
+    const ANN = { crop: { x: 0, y: 0, w: 10, h: 10 }, tool: 'num', ops: [{ t: 'rect' }], redo: [1], col: '#f00' };
+    const f = new Function('ANN', 'annPt', 'annPixel', 'annBtns', 'ctPicked', 'annText', 'annDraw', down + '\nreturn annDown;')(ANN, (e) => e.p, () => '', () => 'b', () => {}, () => {}, () => {});
+    f({ p: { x: 5, y: 6 } }); f({ p: { x: 7, y: 8 } });
+    const nums = ANN.ops.filter((o) => o.t === 'num');
+    const op = cut('  function annOp(x, o, k, s) {', '  function annPaint(x, k) {'), calls = [];
+    const x = new Proxy({}, { get: (t, k) => (k in t ? t[k] : (...a) => { calls.push(k + (k === 'fillText' ? ':' + a[0] : '')); }), set: (t, k, v) => { t[k] = v; return true; } });
+    new Function(op + '\nreturn annOp;')()(x, nums[1], 1, {});
+    ok(nums.length === 2 && nums[0].n === 1 && nums[1].n === 2 && nums[1].a.x === 7 && ANN.redo.length === 0 && calls.includes('arc') && calls.includes('fillText:2') && !calls.includes('strokeRect'), 'reason: r45_ann_num ' + JSON.stringify([nums, calls])); }
+  // 快捷鍵:字母換工具、1–5 換色、Enter 送出;在附一句話那格打字不攔
+  { const key = cut('  function annKey(e) {', '\n  }\n') + '\n  }\n', keys = cut('  const ANN_KEYS = ', ';') + ';';
+    const run = (ev, crop) => { const st = { done: 0, undo: 0, close: 0, btns: 0 }, cols = [{ dataset: { anncol: '#a' }, classList: { toggle() {} } }];
+      const ANN = { crop: crop === false ? null : { x: 0 }, tool: 'rect', col: '#a', el: { querySelectorAll: () => cols } };
+      new Function('ANN', 'ANN_COLORS', 'imeBusy', 'annClose', 'annUndo', 'annDone', 'annBtns', keys + '\n' + key + '\nreturn annKey;')(ANN, ['#1', '#2', '#3', '#4', '#5'], () => false, () => { st.close++; }, () => { st.undo++; }, () => { st.done++; }, () => { st.btns++; })(Object.assign({ target: { matches: () => false }, preventDefault() {}, stopPropagation() {} }, ev));
+      return [ANN.tool, ANN.col, st.done, st.undo]; };
+    const g = [run({ key: 'o' }), run({ key: 'N' }), run({ key: '3' }), run({ key: 'Enter' }), run({ key: 'z', metaKey: true }), run({ key: 'o', target: { matches: (q) => /input/.test(q) } }), run({ key: 'Enter' }, false)];
+    ok(JSON.stringify(g) === JSON.stringify([['ellipse', '#a', 0, 0], ['num', '#a', 0, 0], ['rect', '#3', 0, 0], ['rect', '#a', 1, 0], ['rect', '#a', 0, 1], ['rect', '#a', 0, 0], ['rect', '#a', 0, 0]]), 'reason: r45_ann_keys ' + JSON.stringify(g)); }
+  // Shift:正方 / 正圓、箭頭 45°
+  { const sh = new Function(cut('  function annShift(a, b, t) {', '\n  }\n') + '\n  }\nreturn annShift;')();
+    const sq = sh({ x: 0, y: 0 }, { x: 10, y: -30 }, 'rect'), ar = sh({ x: 0, y: 0 }, { x: 10, y: 9 }, 'arrow');
+    ok(JSON.stringify(sq) === JSON.stringify({ x: 30, y: -30 }) && Math.abs(ar.x - ar.y) < 1e-9 && W.includes("ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p;"), 'reason: r45_ann_shift ' + JSON.stringify([sq, ar])); }
+  // 浮動工具列：移進圖那一格、置中離底 24 px;複製 / 存檔 / 整張搬到下面那列;送出留在工具列
+  ok(W.includes("T.classList.add('annfloat'); C.append(T); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b);") && /\.annc \.annt\.annfloat\{position:absolute;left:50%;bottom:24px;transform:translateX\(-50%\)/.test(CSS) && /\.annc:hover \.annt\.annfloat:not\(:hover\)\{opacity:\.45\}/.test(CSS), 'reason: r45_ann_float'); }
 Promise.all([fpcChecks, ptChecks, rgChecks, hsChecks, ...lateChecks, relogChecks, lcChecks, aqChecks, hkChecks, ftChecks, shortcutChecks, lgChecks]).then(() => console.log('ws-static: ' + n + ' 項全部通過'), die);

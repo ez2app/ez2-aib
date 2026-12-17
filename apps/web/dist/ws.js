@@ -8361,7 +8361,9 @@
   const annKeyName = (k) => (/Mac|iPhone|iPad/.test((typeof navigator !== 'undefined' && navigator.platform) || '') ? k : k.replace('⇧⌘', 'Ctrl+Shift+').replace('⌘', 'Ctrl+'));
   // 標註窗:常駐在 body(整頁重畫不動它)。第一步拖框裁切(或整張),之後六樣工具;所有筆畫記成清單,⌘Z / ⇧⌘Z 照清單重畫
   const ANN = { el: null };
-  const ANN_TOOLS = [['rect', '▭ 框'], ['ellipse', '◯ 圈'], ['arrow', '➚ 箭頭'], ['zoom', '🔍 放大鏡'], ['mosaic', '▦ 馬賽克'], ['text', 'T 文字'], ['crop', '✂ 裁切']];
+  const ANN_TOOLS = [['rect', '▭ 框'], ['ellipse', '◯ 圈'], ['arrow', '➚ 箭頭'], ['num', '① 號碼'], ['zoom', '🔍 放大鏡'], ['mosaic', '▦ 馬賽克'], ['text', 'T 文字'], ['crop', '✂ 裁切']];
+  // 快捷鍵(DESIGN-shot-editor §3):工具一個字母、顏色 1–5;工具列滑過看得到
+  const ANN_KEYS = { r: 'rect', o: 'ellipse', a: 'arrow', n: 'num', z: 'zoom', m: 'mosaic', t: 'text', c: 'crop' };
   const ANN_COLORS = ['#ff3b30', '#e2b34a', '#5fbf7a', '#5aa9ff', '#ffffff'];
   function annOpen(blob, fromShot, slot) {
     if (!blob || !/^image\//.test(blob.type || 'image/png')) return;
@@ -8377,8 +8379,9 @@
   function annBuild(img, fromShot, slot) {
     annClose();
     const d = document.createElement('div'); d.className = 'anndlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', '截圖標註');
-    d.innerHTML = `<div class="annh"><b>📸 ${fromShot ? '截圖' : '圖片'}</b><span class="annst" data-annst>拖框選範圍 · 或按「整張」· Esc 取消</span><span class="annw">${fromShot && ctHas('screen_capture') ? 'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)' : ''}</span><button type="button" class="ghx" data-annx="1" aria-label="關">×</button></div><div class="annc"><canvas class="annv" data-annv></canvas><input class="anntx" data-anntx hidden maxlength="200" placeholder="打字,Enter 放上"></div><div class="annfoot"><input class="apq annnote" data-annnote placeholder="附一句話（按「送進對話」時一起帶進輸入框）" maxlength="500"><div class="annfmts"><select class="fvsel" data-annfmt aria-label="存檔格式"><option value="webp">WebP 小檔</option><option value="png">PNG 無損</option><option value="jpg">JPG 相容</option></select><select class="fvsel" data-annq aria-label="畫質"><option value="high">高畫質 92%</option><option value="normal">標準 82%</option><option value="min">高壓縮 70%</option></select></div></div><div class="annt"><button type="button" class="k" data-annall="1">整張</button>${ANN_TOOLS.map(([k, w]) => `<button type="button" class="k" data-anntool="${k}" disabled>${w}</button>`).join('')}${ANN_COLORS.map((c, i) => `<button type="button" class="annsw ${i ? '' : 'on'}" data-anncol="${c}" data-bg="${c}" aria-label="顏色 ${c}"></button>`).join('')}<button type="button" class="k" data-annpick="1" disabled>🎨 從圖上取色</button><button type="button" class="k" data-annundo="1" disabled>${annKeyName('⌘Z')}</button><button type="button" class="k" data-annredo="1" disabled>${annKeyName('⇧⌘Z')}</button><span class="annouts"><button type="button" class="k annout" data-annclip="1" disabled>複製到剪貼簿</button><button type="button" class="k annout" data-annwebp="1" disabled>存檔</button><button type="button" class="go annok" data-annok="1" disabled>送進對話</button></span></div><div class="cthf">送出前請自己看一下:密碼、權杖、Email 的地方用「▦ 馬賽克」蓋掉</div>`;
+    d.innerHTML = `<div class="annh"><b>📸 ${fromShot ? '截圖' : '圖片'}</b><span class="annst" data-annst>拖框選範圍 · 或按「整張」· Esc 取消</span><span class="annw">${fromShot && ctHas('screen_capture') ? 'Mac 第一次要在系統設定的「螢幕錄製」允許 ' + scrApp().name + '(你自己按)' : ''}</span><button type="button" class="ghx" data-annx="1" aria-label="關">×</button></div><div class="annc"><canvas class="annv" data-annv></canvas><input class="anntx" data-anntx hidden maxlength="200" placeholder="打字,Enter 放上"></div><div class="annfoot"><input class="apq annnote" data-annnote placeholder="附一句話（按「送進對話」時一起帶進輸入框）" maxlength="500"><div class="annfmts"><select class="fvsel" data-annfmt aria-label="存檔格式"><option value="webp">WebP 小檔</option><option value="png">PNG 無損</option><option value="jpg">JPG 相容</option></select><select class="fvsel" data-annq aria-label="畫質"><option value="high">高畫質 92%</option><option value="normal">標準 82%</option><option value="min">高壓縮 70%</option></select></div></div><div class="annt"><button type="button" class="k" data-annall="1">整張</button>${ANN_TOOLS.map(([k, w]) => `<button type="button" class="k" data-anntool="${k}" title="${esc(Object.keys(ANN_KEYS).find((x) => ANN_KEYS[x] === k) || '').toUpperCase()}" disabled>${w}</button>`).join('')}${ANN_COLORS.map((c, i) => `<button type="button" class="annsw ${i ? '' : 'on'}" data-anncol="${c}" data-bg="${c}" aria-label="顏色 ${c}"></button>`).join('')}<button type="button" class="k" data-annpick="1" disabled>🎨 從圖上取色</button><button type="button" class="k" data-annundo="1" disabled>${annKeyName('⌘Z')}</button><button type="button" class="k" data-annredo="1" disabled>${annKeyName('⇧⌘Z')}</button><span class="annouts"><button type="button" class="k annout" data-annclip="1" disabled>複製到剪貼簿</button><button type="button" class="k annout" data-annwebp="1" disabled>存檔</button><button type="button" class="go annok" data-annok="1" disabled>送進對話</button></span></div><div class="cthf">送出前請自己看一下:密碼、權杖、Email 的地方用「▦ 馬賽克」蓋掉</div>`;
     document.body.appendChild(d); ANN.el = d; ctPaint(d);
+    { const T = d.querySelector('.annt'), C = d.querySelector('.annc'), F = d.querySelector('.annfoot'); if (T && C) { T.classList.add('annfloat'); C.append(T); for (const b of T.querySelectorAll('[data-annclip],[data-annwebp],[data-annall]')) if (F) F.append(b); } } // §3 工具列浮在圖的中下方;複製 / 存檔收到下面那列
     Object.assign(ANN, { img, crop: null, drag: null, ops: [], redo: [], tool: 'rect', col: ANN_COLORS[0], picking: false, work: null, slot: slot != null ? slot : null });
     const cv = d.querySelector('[data-annv]');
     ANN.cv = cv; annFit(); annDraw();
@@ -8402,9 +8405,16 @@
     const p = annPt(e);
     if (ANN.picking) { const c = annPixel(p); ANN.picking = false; annBtns(); return ctPicked(c); }
     if (ANN.crop && ANN.tool === 'text') return annText(p);
+    if (ANN.crop && ANN.tool === 'num') { const n = ANN.ops.filter((o) => o.t === 'num').length + 1; ANN.ops.push({ t: 'num', col: ANN.col, a: p, b: p, r: { x: p.x, y: p.y, w: 0, h: 0 }, n }); ANN.redo = []; annDraw(); return annBtns(); } // §4-1 號碼標記:點一下放一個,自動加一
     ANN.drag = { a: p, b: p }; ANN.cv.setPointerCapture(e.pointerId);
   }
-  function annMove(e) { if (ANN.drag) { ANN.drag.b = annPt(e); annDraw(); } }
+  // 按住 Shift:框 / 圈拉成正方 / 正圓;箭頭鎖在 45° 的倍數(§3)
+  function annShift(a, b, t) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    if (t === 'arrow') { const L = Math.hypot(dx, dy), an = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4); return { x: a.x + L * Math.cos(an), y: a.y + L * Math.sin(an) }; }
+    const m = Math.max(Math.abs(dx), Math.abs(dy)); return { x: a.x + Math.sign(dx || 1) * m, y: a.y + Math.sign(dy || 1) * m };
+  }
+  function annMove(e) { if (ANN.drag) { const p = annPt(e); ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p; annDraw(); } }
   function annUp() {
     const D = ANN.drag; ANN.drag = null; if (!D) return;
     const r = { x: Math.min(D.a.x, D.b.x), y: Math.min(D.a.y, D.b.y), w: Math.abs(D.b.x - D.a.x), h: Math.abs(D.b.y - D.a.y) };
@@ -8438,6 +8448,7 @@
     else if (o.t === 'arrow') { const ax = o.a.x * k, ay = o.a.y * k, bx = o.b.x * k, by = o.b.y * k, an = Math.atan2(by - ay, bx - ax), hl = Math.max(10, 16 * k); x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.stroke(); x.beginPath(); x.moveTo(bx, by); x.lineTo(bx - hl * Math.cos(an - 0.45), by - hl * Math.sin(an - 0.45)); x.lineTo(bx - hl * Math.cos(an + 0.45), by - hl * Math.sin(an + 0.45)); x.closePath(); x.fill(); }
     else if (o.t === 'mosaic') { const cell = Math.max(6, Math.round(12 * k)), sc = document.createElement('canvas'), sw = Math.max(1, Math.ceil(r.w / cell)), sh = Math.max(1, Math.ceil(r.h / cell)); sc.width = sw; sc.height = sh; sc.getContext('2d').drawImage(s, o.r.x, o.r.y, Math.max(1, o.r.w), Math.max(1, o.r.h), 0, 0, sw, sh); x.imageSmoothingEnabled = false; x.drawImage(sc, 0, 0, sw, sh, r.x, r.y, r.w, r.h); }
     else if (o.t === 'zoom') { const R = Math.max(40, Math.max(r.w, r.h) / 2 || 60 * k), cx = o.a.x * k, cy = o.a.y * k, z = 2; x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.save(); x.clip(); x.drawImage(s, o.a.x - R / k / z, o.a.y - R / k / z, (2 * R) / k / z, (2 * R) / k / z, cx - R, cy - R, 2 * R, 2 * R); x.restore(); x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.stroke(); }
+    else if (o.t === 'num') { const cx = o.a.x * k, cy = o.a.y * k, R0 = Math.max(12, 16 * k); x.beginPath(); x.arc(cx, cy, R0, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = `800 ${Math.round(R0 * 1.15)}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(o.n || 1), cx, cy + 1); }
     else if (o.t === 'text' && o.s) { const fz = Math.max(14, 22 * k); x.font = `700 ${fz}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; x.lineWidth = Math.max(3, 4 * k); x.strokeStyle = '#000a'; x.strokeText(o.s, o.a.x * k, o.a.y * k); x.fillText(o.s, o.a.x * k, o.a.y * k); }
     x.restore();
   }
@@ -8485,7 +8496,12 @@
       return;
     }
     if (e.key === 'Escape') { e.preventDefault(); return annClose(); }
-    if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); annUndo(e.shiftKey); }
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); annUndo(e.shiftKey); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey || imeBusy(e) || (e.target.matches && e.target.matches('input,textarea,select'))) return; // 附一句話那格打字不攔
+    if (e.key === 'Enter' && ANN.crop && !imeBusy(e)) { e.preventDefault(); return annDone(); }
+    const kk = String(e.key || '').toLowerCase();
+    if (ANN.crop && ANN_KEYS[kk]) { e.preventDefault(); ANN.tool = ANN_KEYS[kk]; ANN.picking = false; return annBtns(); }
+    if (/^[1-5]$/.test(kk)) { e.preventDefault(); ANN.col = ANN_COLORS[Number(kk) - 1]; for (const n of ANN.el.querySelectorAll('[data-anncol]')) n.classList.toggle('on', n.dataset.anncol === ANN.col); }
   }
   // 三個出口都用標註後的圖(馬賽克已蓋上),不給原圖(7b81e ADDENDUM-web-capture-webp-clip)
   function annCanvas() { const s = annSrc(), c = document.createElement('canvas'); c.width = s.width || s.naturalWidth; c.height = s.height || s.naturalHeight; annPaint(c.getContext('2d'), 1); return c; }

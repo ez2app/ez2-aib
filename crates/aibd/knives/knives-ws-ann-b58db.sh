@@ -21,6 +21,18 @@ k ws.js "o.r = { x: o.r.x - r.x, y: o.r.y - r.y, w: o.r.w, h: o.r.h };" "o.r = o
 k ws.js "['text', 'T 文字'], ['crop', '✂ 裁切']];" "['text', 'T 文字']];"
 # AN6 工具名不在翻譯表(r45_ann_lang)
 k r40/r40-i18n.js "    '✂ 裁切': [" "    '✂ 剪裁': ["
+# AN7 號碼不會自動加一(r45_ann_num)
+k ws.js "const n = ANN.ops.filter((o) => o.t === 'num').length + 1;" "const n = 1;"
+# AN8 號碼畫成方框(r45_ann_num)
+k ws.js "    else if (o.t === 'num') {" "    else if (o.t === 'num_x') {"
+# AN9 字母快捷鍵不換工具(r45_ann_keys)
+k ws.js "if (ANN.crop && ANN_KEYS[kk]) {" "if (false) {"
+# AN10 附一句話那格打字也被攔(反方向;r45_ann_keys)
+k ws.js "(e.target.matches && e.target.matches('input,textarea,select'))) return;" "false) return;"
+# AN11 Shift 不鎖正方 / 45°(r45_ann_shift)
+k ws.js "const m = Math.max(Math.abs(dx), Math.abs(dy)); return" "const m = Math.abs(dx); return"
+# AN12 工具列沒浮在圖上(r45_ann_float)
+k ws.js "T.classList.add('annfloat'); C.append(T);" "T.classList.add('annfloat');"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"
