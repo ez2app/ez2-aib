@@ -58,6 +58,12 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::messages::DONE,
     crate::msg_release::RELEASE,
     STOP,
+    crate::ghost_read::LIST,
+    crate::ghost_act::ASK,
+    crate::ghost_act::REST,
+    crate::ghost_act::REST_ALL,
+    crate::ghost_act::MUTE,
+    crate::ghost_end::END,
     crate::registry::ROLE_ADD,
     crate::registry::PERSONA_ADD,
     crate::registry::BRAIN_ADD,
@@ -1393,6 +1399,39 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
         }
         // N-workspace: the seat window's stop button
         Some(STOP) => return session_stop(st, page, body).await,
+        // r46 ghost seats (DESIGN-ghost-seats-9ad07-1218 r1 §4, afb95 M3): read only; a page
+        // carried over an update or a user folder page gets the counts and no list
+        Some(crate::ghost_read::LIST) => {
+            let lower = page.carried || held_as_user_page(&page).await;
+            let v = crate::ghost_read::list(&st, lower, crate::ghost::Limits::default()).await;
+            return Json(v).into_response();
+        }
+        // r46 ghost seats' buttons (afb95 REVIEW-ghost-seats decision 1, M1): the built-in page
+        // in this pairing only; a carried or user folder page presses none of them
+        Some(
+            crate::ghost_act::ASK
+            | crate::ghost_act::REST
+            | crate::ghost_act::REST_ALL
+            | crate::ghost_act::MUTE
+            | crate::ghost_end::END,
+        ) => {
+            if page.carried || held_as_user_page(&page).await {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "the ghost seats' buttons are pressed on the built-in page in this pairing only",
+                );
+            }
+            let by = format!("page:{}", hex(&page.digest[..8]));
+            return match kind.as_deref() {
+                Some(crate::ghost_act::ASK) => crate::ghost_act::ask(st, page, body).await,
+                Some(crate::ghost_act::REST) => crate::ghost_act::rest(st, body, by).await,
+                Some(crate::ghost_act::REST_ALL) => crate::ghost_act::rest_all(st, body, by).await,
+                Some(crate::ghost_act::MUTE) => crate::ghost_act::mute(st, body).await,
+                Some(crate::ghost_end::END) => crate::ghost_end::end(st, body, by).await,
+                _ => refuse(StatusCode::BAD_REQUEST, "not_a_ghost_act", "not a ghost act"),
+            };
+        }
         // 5b560 12-09 「收藏只要升級或重開就不見」(IFACE-chat-tools-aibd-a9136-1121 rows 14–20):
         // sent history and favourites kept in a file; the built-in page in this pairing only
         Some(

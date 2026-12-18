@@ -37,6 +37,7 @@
 //! | SC3 | `responsibility_spawnattrs_setdisclaim` on a `posix_spawn` (one place, [`disclaim`], macOS only), looked up with `dlsym`; `responsibility_get_pid_responsible_for_pid` in its test: aibd starts `aib-capture` answering for itself, so the Screen Recording tick is `aib-capture`'s and no seat under aibd borrows it (afb95 DESIGN-screen-perm-seat-inherit-fix r0; 5b560 VERIFY 12-09). Missing or refused ⇒ nothing started, never a plain spawn | **private SPI** (`spawn_private.h`), may disappear: then 📸 is `capture_unavailable` |
 //! | DBT1 | `clock_gettime(CLOCK_MONOTONIC)` (macOS), `clock_gettime(CLOCK_BOOTTIME)` (Linux), `QueryInterruptTime` (Windows) ([`bootclock`]): milliseconds since boot with sleep counted, for AI Dev Flow's time spans (FLOW 1.1 做法 r2 M3); Windows and Linux as documented, not yet measured across a sleep | **public** (`time.h`, `realtimeapiset.h`) |
 //! | PW1 | on battery, low power ([`power`]): IOKit, `NSProcessInfo`, WinRT | public |
+//! | E1 | `proc_pidinfo(PROC_PIDTBSDINFO)` (M2: uid, real and saved uid, start, terminal), `proc_pidpath`, `getsid`, then `kill(pid, SIGTERM \| SIGKILL)` to that one pid (macOS); `pidfd_open(pid)`, `/proc/<pid>/stat` + `status` + `exe` read with the fd held, then `pidfd_send_signal(fd, SIGTERM \| SIGKILL)` (Linux; no pidfd ⇒ `unsupported`, never a plain `kill`); `OpenProcess(PROCESS_TERMINATE \| PROCESS_QUERY_LIMITED_INFORMATION \| SYNCHRONIZE)`, the U2 reads on that handle, `TerminateProcess` on it (Windows; force end only) ([`endone`]): the person ends one program a seat left behind, after its fingerprint; who it is and whose it is are read on what is ended (DESIGN-r46-ghost-end-18992-1218, afb95 REVIEW-r46-ghost-end M1 M2). macOS has no pidfd: the microseconds between the check and `kill` stay open | public (`libproc.h` declared, no stability promise; `unistd.h`, `signal.h`; Linux 5.3+ syscalls; `processthreadsapi.h`) |
 //! | K1 | `RegisterHotKey(NULL, 1..=3, MOD_CONTROL \| … \| MOD_NOREPEAT)`, `GetMessageW`, `OpenInputDesktop` / `GetUserObjectInformationW(UOI_NAME)` / `CloseDesktop` ([`hotkey`], Windows only; elsewhere not there yet): at most three system-wide keys the person set, held by a process of their own (`aibd hotkey-run`) that ends with aibd. The system tells only of those keys: no hook, no raw input, no key state (`test_only_calls` refuses their names); nothing is told while the lock screen is up | public (`winuser.h`) |
 //!
 //! T1 / T2 feed thermal protection (R1); their rules are in [`thermal`]. Unlike M1, a wrong
@@ -89,6 +90,8 @@ pub mod credstore;
 pub mod disclaim;
 // DESIGN-durable-replace-c2f0b-1128: flush, then rename (Windows MoveFileExW WRITE_THROUGH)
 pub mod durable;
+// E1 (r46 ghost seats): end one program a seat left, checked on what is ended
+pub mod endone;
 pub mod fake;
 pub mod fileid;
 #[cfg(target_os = "macos")]

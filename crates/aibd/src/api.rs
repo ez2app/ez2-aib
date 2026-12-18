@@ -57,6 +57,12 @@ struct Process {
 static PROCESS: std::sync::LazyLock<Result<Process, String>> =
     std::sync::LazyLock::new(|| new_process(getrandom::fill));
 
+/// When this aibd started (Unix seconds), as health says it; `None` when its id could not be
+/// made (the ghost-seats box then judges nothing for its grace from now).
+pub fn process_started_at() -> Option<u64> {
+    PROCESS.as_ref().ok().map(|p| p.started_at)
+}
+
 /// A failed random read is an error, not an id of zeros: zeros repeat on every restart,
 /// which is what `instance_id` exists to tell apart (a63ab / 043dd A5 L2).
 fn new_process(

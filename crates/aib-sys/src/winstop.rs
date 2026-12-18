@@ -156,7 +156,7 @@ pub fn allow_installed_foreground(pid: u32) -> Result<bool, String> {
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use super::Seen;
     use crate::job::Process;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
