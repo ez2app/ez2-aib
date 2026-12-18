@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LV1–LV19, LJ1–LJ8, XA1–XA23, XB1–XB22 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
+# LV1–LV19, LJ1–LJ8, XA1–XA29, XB1–XB22 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
 # 數字版號，這非常重要」; afb95 H1–H4): each name the brand's CLI's own list gives (claude's
 # `initialize` models) shows what it runs, from the latest logged-in seat start of the account a new
 # seat takes; a name the list no longer gives is unknown again; an unchanged row keeps its time;
@@ -31,6 +31,12 @@ lr() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 lw() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::the_model_a_seat_is_set_to_shows_its_version_from_the_clis_own_row \
         -- cargo test -p aibd --locked --lib model_seen::tests::the_model_a_seat_is_set_to_shows_its_version_from_the_clis_own_row; }
+ld() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail model_seen::tests::an_account_with_no_list_shows_no_other_accounts_default \
+        -- cargo test -p aibd --locked --lib model_seen::tests::an_account_with_no_list_shows_no_other_accounts_default; }
+lb() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail seat_skills::tests::an_answer_is_the_list_of_the_account_the_seat_was_opened_on \
+        -- cargo test -p aibd --locked --lib seat_skills::tests::an_answer_is_the_list_of_the_account_the_seat_was_opened_on; }
 lo() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::only_the_version_body_reads_the_clis_list \
         -- cargo test -p aibd --locked --lib model_seen::tests::only_the_version_body_reads_the_clis_list; }
@@ -158,14 +164,31 @@ lm crates/aibd/src/model_seen.rs '"unavailable": gone.is_some()});' '"unavailabl
 # XA20 (afb95 M3) models_of takes a seat and a brand at once (red on odd_ask_taken)
 lm crates/aibd/src/model_seen.rs '        (Some(seat), None) => Ok(ModelsOf::Seat(seat)),' '        (Some(seat), _) => Ok(ModelsOf::Seat(seat)),'
 # XA21 (afb95 M3) a user folder's page reads a seat's models (red on user_page_not_refused)
-lg crates/aibd/src/seat_input.rs '            let models_to_a_user_page = held_as_user_page(&page).await;' \
-   '            let models_to_a_user_page = held_as_user_page(&page).await && false;'
+lg crates/aibd/src/seat_input.rs '            let models_to_another_page = !page_reads_accounts(&page).await;' \
+   '            let models_to_another_page = !page_reads_accounts(&page).await && false;'
+# XA24 (afb95 R1) a preview page reads an account's label (red on preview_or_carried_reads_labels)
+lg crates/aibd/src/seat_input.rs '    !page.preview && !page.carried && !held_as_user_page(page).await' \
+   '    (!page.preview || true) && !page.carried && !held_as_user_page(page).await'
+# XA25 (afb95 R1) a carried page reads an account's label (red on preview_or_carried_reads_labels)
+lg crates/aibd/src/seat_input.rs '    !page.preview && !page.carried && !held_as_user_page(page).await' \
+   '    !page.preview && (!page.carried || true) && !held_as_user_page(page).await'
 # XA22 (afb95 r2 (1)) a seat's view keeps the brand's default when its account listed none (red on brand_default_borrowed)
 lm crates/aibd/src/model_seen.rs '            b.default_said = a.default.clone();' \
    '            b.default_said = a.default.clone().or(b.default_said.clone());'
 # XA23 (afb95 r2 (1)) models_of does not say why an account has no default (red on no_default_not_said)
 lm crates/aibd/src/model_seen.rs '        None => out["default_why"] = json!(WHY_NO_DEFAULT),' \
    '        None => out["default_why"] = json!(WHY_NO_DEFAULT.get(..0)),'
+# XA26 (afb95 R2) a new seat's account with no list shows the brand's default another account wrote (red on other_accounts_default_shown)
+ld crates/aibd/src/model_seen.rs '                    b.default_said = None;' '                    b.default_said = b.default_said.take();'
+# XA27 (afb95 R2) an account with only a default row is not counted as listed (red on other_accounts_default_shown)
+ld crates/aibd/src/model_seen.rs '                    .any(|a| !a.list.is_empty() || a.default.is_some())' \
+   '                    .any(|a| !a.list.is_empty() || a.default.is_some() && false)'
+# XA28 (afb95 R3) the list goes to the account the book says now (red on list_to_the_books_account)
+lb crates/aibd/src/seat_skills.rs '        .and_then(|a| a.by.clone())' \
+   '        .and_then(|a| a.by.clone().and(crate::account_relay::seat_account_id(session)))'
+# XA29 (afb95 R3) the answer's list is written to the book's account (red on list_to_the_books_account)
+lb crates/aibd/src/seat_skills.rs '    let by = opened_on(session);' \
+   '    let by = opened_on(session).and(crate::usage::board().seat_of(session).and_then(|seat| crate::account_relay::seat_account_id(&seat)));'
 # XB1–XB9 (pv8 18992 FACTS-pv8-real-model-list 12-18: a real login gives no tokenSource; afb95 H4 kept)
 # XB1 an answer with no account object counts as logged in (red on logged_out_taken no_account)
 lk crates/aibd/src/seat_skills.rs '        None => Err("no_account"),' '        None => Ok(()),'

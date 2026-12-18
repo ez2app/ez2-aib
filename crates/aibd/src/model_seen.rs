@@ -313,7 +313,14 @@ impl Seen {
             b.cli_list_by = None;
             let now = now_for(brand.as_str());
             let Some(a) = now.as_ref().and_then(|k| b.accounts.get(k)) else {
-                if b.accounts.values().any(|a| !a.list.is_empty()) {
+                if b.accounts
+                    .values()
+                    .any(|a| !a.list.is_empty() || a.default.is_some())
+                {
+                    // afb95 REVIEW-r46-modelrows-acct R2: nor the brand's default, which the
+                    // last account opened wrote (default_from_list); brands with no account
+                    // lists keep theirs
+                    b.default_said = None;
                     let why = if now.is_none() {
                         WHY_NO_ACCOUNT
                     } else {
@@ -2139,19 +2146,105 @@ mod tests {
             .expect("reason: no_arm");
         let arm = &src[at..at + 600.min(src.len() - at)];
         let gate = concat!(
-            "let models_to_a_user_page = ",
-            "held_as_user_page(&page).await;\n"
+            "let models_to_another_page = ",
+            "!page_reads_accounts(&page).await;\n"
         );
         let gate_at = arm.find(gate).expect("reason: user_page_not_refused");
         let read_at = arm.find("models_of_body(").expect("reason: no_read");
         assert!(gate_at < read_at, "reason: read_before_gate");
         assert!(
-            arm.contains("if models_to_a_user_page {"),
+            arm.contains("if models_to_another_page {"),
             "reason: user_page_not_refused"
+        );
+        // afb95 R1: the page that reads an account's label is neither a preview, nor carried,
+        // nor held as a user page
+        let reads = &src[src
+            .find("pub async fn page_reads_accounts(")
+            .expect("reason: preview_or_carried_reads_labels")..];
+        assert!(
+            reads[..reads.find("\n}\n").unwrap_or(reads.len())].contains(concat!(
+                "    !page.preview && !page.carried && !held_as_user_page(",
+                "page).await"
+            )),
+            "reason: preview_or_carried_reads_labels"
         );
         assert!(
             arm.contains("\"page_only\""),
             "reason: user_page_not_refused"
+        );
+    }
+
+    /// afb95 REVIEW-r46-modelrows-acct R2: a new seat's account with no list of its own shows
+    /// no default at all (not the brand's, which another account's start wrote), and says why;
+    /// a brand with no account lists keeps its default.
+    #[test]
+    fn an_account_with_no_list_shows_no_other_accounts_default() {
+        let t = |h: u8| format!("2026-12-18T{h:02}:00:00Z");
+        let mut s = Seen::default();
+        let rows: Vec<(String, String)> =
+            [("default", "claude-opus-5-5"), ("opus", "claude-opus-5-5")]
+                .iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect();
+        assert!(s.learn_list("claude", Some("claude:ab12"), &rows, &t(1)));
+        s.brands.get_mut("claude").unwrap().default_said = Some(Said {
+            id: "claude-opus-5-5".into(),
+            at: t(2),
+        });
+        let mut own = s.clone();
+        assert!(own
+            .only_account(|_| Some("claude:ab12".to_owned()))
+            .is_empty());
+        assert!(
+            own.brands["claude"].default_said.is_some(),
+            "reason: own_default_hidden"
+        );
+        let mut other = s.clone();
+        let hidden = other.only_account(|_| Some("claude:cd34".to_owned()));
+        assert!(
+            other.brands["claude"].default_said.is_none(),
+            "reason: other_accounts_default_shown"
+        );
+        assert_eq!(
+            hidden,
+            [("claude".to_owned(), WHY_NOT_LISTED)],
+            "reason: hidden_not_said"
+        );
+        let mut none = s.clone();
+        none.only_account(|_| None);
+        assert!(
+            none.brands["claude"].default_said.is_none(),
+            "reason: other_accounts_default_shown"
+        );
+        // an account whose list was its default row only is still one with a list
+        let mut only_default = Seen::default();
+        let default_row = [("default".to_owned(), "claude-opus-5-5".to_owned())];
+        assert!(only_default.learn_list("claude", Some("claude:ab12"), &default_row, &t(1)));
+        only_default.brands.get_mut("claude").unwrap().default_said = Some(Said {
+            id: "claude-opus-5-5".into(),
+            at: t(2),
+        });
+        only_default.only_account(|_| Some("claude:cd34".to_owned()));
+        assert!(
+            only_default.brands["claude"].default_said.is_none(),
+            "reason: other_accounts_default_shown"
+        );
+        // a brand with no account lists keeps the default its seats said
+        let mut plain_brand = Seen::default();
+        plain_brand
+            .brands
+            .entry("claude".to_owned())
+            .or_default()
+            .default_said = Some(Said {
+            id: "claude-opus-5-5".into(),
+            at: t(2),
+        });
+        assert!(plain_brand
+            .only_account(|_| Some("claude:cd34".to_owned()))
+            .is_empty());
+        assert!(
+            plain_brand.brands["claude"].default_said.is_some(),
+            "reason: brand_without_lists_lost_default"
         );
     }
 

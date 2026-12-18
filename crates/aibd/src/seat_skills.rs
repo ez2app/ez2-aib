@@ -611,6 +611,34 @@ mod tests {
         assert_eq!(v["request_id"], REQUEST_ID);
     }
 
+    /// afb95 REVIEW-r46-modelrows-acct R3 (M1): the list an answer gives is the account's the
+    /// seat was opened on, as kept when aibd asked, never what the book says when it comes (a
+    /// session not asked has none); and the answer is written to that one.
+    #[test]
+    fn an_answer_is_the_list_of_the_account_the_seat_was_opened_on() {
+        crate::usage::board().bind("s_skills_by1", Some("seat_skills_by1"));
+        let _asked = begin("s_skills_by1", Some("claude:ab12".to_owned()));
+        assert_eq!(
+            opened_on("s_skills_by1").as_deref(),
+            Some("claude:ab12"),
+            "reason: list_to_the_books_account"
+        );
+        assert_eq!(
+            opened_on("s_skills_by_none"),
+            None,
+            "reason: list_to_the_books_account"
+        );
+        let src = include_str!("seat_skills.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains(concat!(
+                "    let by = opened_on",
+                "(session);\n",
+                "    crate::model_seen::list_from(\n        \"claude\",\n        by.as_deref(),\n"
+            )),
+            "reason: list_to_the_books_account"
+        );
+    }
+
     /// The answer is never kept as output nor heard as the seat's words; the first text waits
     /// for it at most the timer's end, and no longer once it came.
     #[test]

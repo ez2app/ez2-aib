@@ -1867,10 +1867,11 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
             return Json(crate::seat_skills::list_body(&body)).into_response();
         }
         // one seat's account's models, or a new seat's (r46 DESIGN-model-rows-per-account r2
-        // §4): the built-in page only, read only; the account's label, never its code
+        // §4): the built-in page only, read only; the account's label, never its code (afb95
+        // REVIEW-r46-modelrows-acct R1: a label is read as every account label is)
         Some(crate::model_seen::MODELS_OF) => {
-            let models_to_a_user_page = held_as_user_page(&page).await;
-            if models_to_a_user_page {
+            let models_to_another_page = !page_reads_accounts(&page).await;
+            if models_to_another_page {
                 return refuse(
                     StatusCode::FORBIDDEN,
                     "page_only",
