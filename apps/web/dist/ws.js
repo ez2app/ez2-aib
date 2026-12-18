@@ -545,6 +545,8 @@
   }
   function slotsTake(slotsR) {
     S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
+    // r46 整艙停發:新外框上方那一條(r40-halt.js)的資料;有變才交
+    if (S.aslots && typeof R40_FRAME !== 'undefined' && R40_FRAME) { const H = S.aslots.filter((c) => c && c.kind === 'talk.stopped'), hk = JSON.stringify(H); if (hk !== S.haltK) { S.haltK = hk; try { parent.postMessage({ r40halt: H }, location.origin); } catch (e) { /* 外框不在 */ } } }
     S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
     { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
     const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';

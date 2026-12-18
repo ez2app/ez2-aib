@@ -639,6 +639,16 @@
     '再啟動中…': ['Restarting…', '再起動中…', '다시 시작하는 중…'],
     '帳號換好了': ['Account switched', 'アカウントを切り替えました', '계정을 전환했습니다'],
     '帳號換好了，但這一席還沒重新開': ['Account switched, but this seat has not restarted yet', 'アカウントは切り替わりましたが、この席はまだ再起動していません', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다'],
+    // 整艙停發那一條(r40-halt.js,b58db 12-19 r46;標題與原因是 aibd seat_send.rs 給的字)
+    '席與席的信已全艙停發': ['Messages between this cabin’s AIs are stopped', 'この区画の AI 同士のメッセージを止めました', '이 구역 AI 사이의 메시지를 멈췄습니다'],
+    '繼續傳信': ['Resume messages', 'メッセージを再開', '메시지 다시 켜기'],
+    '恢復中…': ['Resuming…', '再開中…', '재개하는 중…'],
+    '席與席的信恢復了;這一艙的一小時重新算': ['Messages between AIs are back on; this cabin’s hour starts over', 'AI 同士のメッセージを再開しました。この区画の 1 時間を数え直します', 'AI 사이의 메시지를 다시 켰습니다. 이 구역의 1시간을 새로 셉니다'],
+    '已經恢復了(別的分頁先按，或 AIB 重開過)': ['Already back on (pressed in another tab, or AIB restarted)', 'もう再開しています(別のタブで押したか、AIB が再起動しました)', '이미 다시 켜졌습니다(다른 탭에서 눌렀거나 AIB가 다시 시작됨)'],
+    '只有 AIB 自己的畫面能按「繼續傳信」': ['Only AIB’s own page can press “Resume messages”', '「メッセージを再開」は AIB 本体の画面でだけ押せます', '“메시지 다시 켜기”은 AIB 자체 화면에서만 누를 수 있습니다'],
+    '這個配對是更新前延用的，只能看;重新配對後再按': ['This pairing was carried over from before the update and is view-only; pair again, then press', 'このペアリングは更新前から引き継いだもので、見るだけです。もう一度ペアリングしてから押してください', '이 페어링은 업데이트 전에서 이어진 것이라 보기만 됩니다. 다시 페어링한 뒤 누르세요'],
+    '這版 AIB 還不能從這裡恢復，等新版': ['This version of AIB can’t resume from here yet; wait for the next version', 'この版の AIB ではまだここから再開できません。次の版をお待ちください', '이 버전의 AIB는 아직 여기서 다시 켤 수 없습니다. 새 버전을 기다려 주세요'],
+    '沒送到 AIB，再按一次「繼續傳信」': ['Didn’t reach AIB; press “Resume messages” again', 'AIB に届きませんでした。もう一度「メッセージを再開」を押してください', 'AIB에 전달되지 않았습니다. “메시지 다시 켜기”를 다시 누르세요'],
     // 空間面板：幾秒前量的、現在重量、自動清理還沒開放(r40-space.js / aib-host.js,b58db 12-17 r45;9ad07 A)
     '自動清理安全可清的(還沒開放)': ['Clean up what is safe automatically (not open yet)', '安全に消せるものを自動で片付ける(まだ使えません)', '안전한 것 자동 정리(아직 열리지 않음)'],
     '現在重量': ['Measure now', '今すぐ測る', '지금 다시 측정'],
@@ -945,6 +955,9 @@
     ['帳號換好了，但這一席還沒重新開:請在左欄「停著的 AI」按「再啟動」，再開不起來會寫原因', ['Account switched, but this seat has not restarted yet: In the left column, open “Stopped AIs” and press “Restart”; if it still can’t start, it says why', 'アカウントは切り替わりましたが、この席はまだ再起動していません:左の「停止中の AI」で「再起動」を押してください。それでも起動できないときは理由が出ます', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다: 왼쪽 “멈춘 AI”에서 “다시 시작”을 누르세요. 그래도 시작되지 않으면 이유가 나옵니다']],
     ['帳號換到 {x} 了', ['Account switched to {x}', 'アカウントを {x} に切り替えました', '계정을 {x}(으)로 전환했습니다']],
     ['帳號換到 {x} 了，但這一席還沒重新開', ['Account switched to {x}, but this seat has not restarted yet', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다']],
+    // 整艙停發那一條(r40-halt.js,b58db 12-19 r46;標題與原因是 aibd seat_send.rs 給的字)
+    ['這一艙的 AI 一小時內互傳超過 {n} 封,可能在繞圈;看過沒問題就按繼續,重算這一小時', ['This cabin’s AIs sent each other more than {n} messages in an hour and may be going in circles. If it looks fine, press “Resume messages”; the hour starts over', 'この区画の AI が 1 時間に {n} 通を超えるメッセージを送り合いました。堂々巡りかもしれません。問題なければ「メッセージを再開」を押すと、この 1 時間を数え直します', '이 구역의 AI들이 한 시간에 {n}통 넘게 주고받아 제자리를 돌고 있을 수 있습니다. 문제없으면 “메시지 다시 켜기”를 누르세요. 1시간을 새로 셉니다']],
+    ['沒恢復成，再按一次「繼續傳信」({x})', ['Not resumed; press “Resume messages” again ({x})', '再開できませんでした。もう一度「メッセージを再開」を押してください({x})', '다시 켜지 못했습니다. “메시지 다시 켜기”를 다시 누르세요({x})']],
     // 空間面板：幾秒前量的、現在重量、自動清理還沒開放(r40-space.js / aib-host.js,b58db 12-17 r45;9ad07 A)
     ['剩 {n} · 剛剛量的', ['{n} left · measured just now', '残り {n} · たった今測定', '{n} 남음 · 방금 측정']],
     ['剩 {n} · {m} 秒前量的', ['{n} left · measured {m} s ago', '残り {n} · {m} 秒前に測定', '{n} 남음 · {m}초 전 측정']],

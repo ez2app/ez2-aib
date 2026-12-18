@@ -368,6 +368,10 @@
     const rl = document.createElement('script');
     rl.src = 'r40-relay.js';
     document.body.append(rl);
+    // 整艙停發時上方那一條與「繼續」(r40-halt.js,b58db 12-19 r46;9ad07 派)
+    const hl = document.createElement('script');
+    hl.src = 'r40-halt.js';
+    document.body.append(hl);
     // 頭像左下的算力來源小標與選來源的窗(r40-src.js;9ad07 SPEC-host-plugin-seat-source A)。shell.js 的 sav() 叫它,要先載
     const sc = document.createElement('script');
     sc.src = 'r40-src.js';
