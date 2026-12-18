@@ -271,8 +271,8 @@
     if (!x) { if (box.querySelector('[data-r40pvdlg]')) box.innerHTML = ''; return; }
     const v = String(x.head || x.version || ''), sha = /^[0-9a-f]{12,}$/i.test(String(x.sha256 || '')) ? String(x.sha256).slice(0, 12) : '';
     box.innerHTML = `<div class="ov"><div class="sys" data-r40pvdlg role="dialog" aria-modal="true" aria-labelledby="r40pvt"><h2 id="r40pvt">開預覽「${esc(x.name || '預覽')}」</h2>`
-      + `<p class="dim">${esc(v.slice(0, 12))}${sha ? ' · 指紋 ' + esc(sha) + '(你同意的就是它)' : ''}</p>${x.what ? `<p>在開發:${esc(x.what)}${x.card ? ' · ' + esc(x.card) : ''}</p>` : ''}`
-      + `<ul>${PV_TEXT.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>${PV.err ? `<p class="r40setm bad" role="alert">${esc(PV.err)}</p>` : ''}`
+      + `<p class="dim">${esc(v.slice(0, 12))}${sha ? ' · 指紋 ' + esc(sha) + '(你同意的就是它)' : ''}</p>${x.what ? `<div class="r40pvwh" role="region" tabindex="0" aria-label="在開發什麼">在開發:${esc(x.what)}${x.card ? ' · ' + esc(x.card) : ''}</div>` : ''}`
+      + `<ul class="r40pvl">${PV_TEXT.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>${PV.err ? `<p class="r40setm bad" role="alert">${esc(PV.err)}</p>` : ''}`
       + `<div class="acts"><button type="button" class="s" data-r40pvno>取消</button><button type="button" class="s g" data-r40pvyes>同意,開這一個預覽</button></div></div></div>`;
     const c = box.querySelector('[data-r40pvno]'); if (c) c.focus();
   }

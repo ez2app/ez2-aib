@@ -1258,6 +1258,22 @@ k r40/shell.js $'${v===PK.v||(PK.f===\'model\'&&window.r40data&&r40data.sameVer&
 k ws.css ':root[data-theme=light] .slpop{--sl3:color-mix(in srgb,var(--gold) 24%,color-mix(in srgb,var(--text) 28%,var(--panel)))}' ''
 # CK769 金條退回 3px --gold(淺底幾乎看不到)(reason: slash_three_tone_css)
 k ws.css 'box-shadow:inset 4px 0 0 var(--gold2)}' 'box-shadow:inset 3px 0 0 var(--gold)}'
+# CK770 「在開發」退回一般段落,不是自己捲的橫框(reason: r45_pv_dialog_fits —— Andy 12-18「中間的說明,改成橫框置中,可捲軸下拉」)
+k r40/r40-set.js '<div class="r40pvwh" role="region" tabindex="0" aria-label="在開發什麼">在開發:' '<p>在開發:'
+# CK771 確認窗不限高,內容一長就超出畫面、按鈕點不到(reason: r45_pv_dialog_fits)
+k r40/r40-extra.css '.ov>.sys{max-height:calc(100vh - 36px' '.ov>.sys{min-height:calc(100vh - 36px'
+# CK772 橫框不自己捲(reason: r45_pv_dialog_fits)
+k r40/r40-extra.css 'max-height:min(28vh,220px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;width:100%' 'max-height:min(28vh,220px);overflow-y:visible;overscroll-behavior:contain;scrollbar-width:thin;width:100%'
+# CK773 按鈕跟著一起被壓縮、擠出畫面(reason: r45_pv_dialog_fits)
+k r40/r40-extra.css '.sys[data-r40pvdlg]>.acts{flex:none}' '.sys[data-r40pvdlg]>.acts{flex:1}'
+# CK774 五條提醒不能捲(reason: r45_pv_dialog_fits)
+k r40/r40-extra.css '.sys[data-r40pvdlg] .r40pvl{flex:1 1 auto;min-height:4em;overflow-y:auto' '.sys[data-r40pvdlg] .r40pvl{flex:1 1 auto;min-height:4em;overflow-y:visible'
+# CK775 舊頁(ws.js #pvdlg)的「在開發」不限高(reason: r45_pv_dialog_fits)
+k ws.css '.pvd .pvwh{max-height:min(28vh,220px);overflow-y:auto' '.pvd .pvwh{max-height:none;overflow-y:auto'
+# CK776 新的捲動區沒登記(reason: sc_css_not_listed)
+k ws.js "'.perflog', '.pvwh']" "'.perflog']"
+# CK777 橫框的 aria-label 沒四語(reason: r45_pv_dialog_fits)
+k r40/r40-i18n.js "'在開發什麼': ['What is being built', " "'在開發什麼x': ['What is being built', "
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

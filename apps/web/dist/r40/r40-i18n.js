@@ -223,6 +223,7 @@
     '舊畫面還留著,需要時從這裡打開。': ['The old screen is still here; open it from here when needed.', '旧画面も残っています。必要なときはここから開いてください。', '이전 화면도 남아 있습니다. 필요하면 여기서 여세요.'],
     '打開舊畫面': ['Open the old screen', '旧画面を開く', '이전 화면 열기'],
     '同時可以有很多個預覽': ['You can have many previews at once', '同時にいくつもプレビューを持てます', '여러 미리보기를 동시에 둘 수 있습니다'],
+    '在開發什麼': ['What is being built', '開発中の内容', '개발 중인 내용'],
     '排程外掛還在開發中': ['The schedule plugin is still in development', 'スケジュールプラグインは開発中です', '일정 플러그인은 아직 개발 중입니다'],
     '新增一個預覽': ['Add a preview', 'プレビューを追加', '미리보기 추가'],
     '預覽清單(樣本)': ['Preview list (sample)', 'プレビュー一覧(サンプル)', '미리보기 목록(샘플)'],

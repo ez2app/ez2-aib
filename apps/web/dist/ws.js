@@ -11708,7 +11708,7 @@
   // ws-static 會拿 ws.css 逐條對:新加一個會捲動的區,要嘛加進這張表,要嘛寫進 SC_SELF。
   const SC_KEEP = ['.treebox', '.srw', '.inbl', '.rvl', '.pgu', '.clist', '.pinl', '.ppdiff', '.ezout', '.wkr', '.skvpre', '.clskl', '.uptr', '.unotes', '.apl', '.chlog', '.ghdd', '.ddm', '.cthist', '.fpcbox', '.tpb', '.cmdh', '.bigpeek', '.updlg', '.slpop', '.sskpre', '.bndl', '.np-scroll', '.np-side', '.np-who', '.np-evp', '.md-pre', '.md-tw', '.db', '.atxp'];
   // .nnext:右下浮動卡(#nst 在 body 上、不經 render 重畫,ntFill 只改字)超過 60vh 時「會送給」那格自己捲,捲動位置本來就留著
-  const SC_SELF = ['.tl', '.adlg', '.nnext', '.perflog']; // .perflog:效能紀錄在 body 底下,render 不碰它
+  const SC_SELF = ['.tl', '.adlg', '.nnext', '.perflog', '.pvwh']; // .perflog:效能紀錄在 body 底下,render 不碰它;.pvwh:開預覽窗(#pvdlg)也在 body 底下,只在打開時畫一次
   function scKeep(root) {
     const out = [];
     if (!root || !root.querySelectorAll) return out;

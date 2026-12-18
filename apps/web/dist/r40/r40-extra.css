@@ -458,3 +458,11 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 :root[data-theme=light] .gp footer{border-top-color:var(--line)}
 :root[data-theme=light] .gr{stroke:var(--line)}
 :root[data-theme=light] .artlay .artbox{background:var(--panel)}
+/* 確認窗不超出畫面(Andy 12-18:開預覽窗內容一長就超出、按鈕點不到):所有 .ov 裡的 .sys 限高、內容自己捲 */
+.ov>.sys{max-height:calc(100vh - 36px - var(--bar,0px));max-height:calc(100dvh - 36px - var(--bar,0px));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+/* 開預覽:標題、指紋在上;「在開發」橫框置中、限高自己捲;五條提醒可捲;按鈕永遠在最下面看得到 */
+.sys[data-r40pvdlg]{max-width:min(640px,100%);display:flex;flex-direction:column}
+.sys[data-r40pvdlg]>h2,.sys[data-r40pvdlg]>p,.sys[data-r40pvdlg]>.acts{flex:none}
+.sys[data-r40pvdlg] .r40pvwh{flex:0 1 auto;min-height:3.2em;max-height:min(28vh,220px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;width:100%;margin:10px auto;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
+.sys[data-r40pvdlg] .r40pvl{flex:1 1 auto;min-height:4em;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.sys[data-r40pvdlg]>.acts{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}

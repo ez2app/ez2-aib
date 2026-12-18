@@ -700,6 +700,7 @@ progress.usep::-moz-progress-bar{background:var(--green)}
 .pvc .pvs{margin-left:4px;color:#b45309;font-weight:600}
 .pvd .pvl{margin:0;padding-left:18px;line-height:1.7}
 .pvd .pverr{margin-top:8px}
+.pvd .pvwh{max-height:min(28vh,220px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:6px auto 10px;padding:8px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .boot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 12px;font-size:13px;color:var(--dim)}
 .boot .bt{flex:0 0 160px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
 .boot .bt i{display:block;height:100%;background:var(--accent,#3b82f6);transition:width .3s}
