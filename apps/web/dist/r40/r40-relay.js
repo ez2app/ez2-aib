@@ -39,7 +39,7 @@
     held_by_the_person: '你按過這次不換，先等你',
     other: '它手上還有工作，先不換;AIB 不會自己停掉它',
   };
-  const namesOf = (w) => { const L = (w && Array.isArray(w.names) ? w.names : []).filter((x) => typeof x === 'string').map(lbl).filter(Boolean).slice(0, 8); return L.join('、') + (L.length && num(w.kinds) > L.length ? '…' : ''); };
+  const namesOf = (w) => { const L = (w && Array.isArray(w.names) ? w.names : []).filter((x) => typeof x === 'string').map(lbl).filter(Boolean).slice(0, 8); return L.join(', ') + (L.length && num(w.kinds) > L.length ? '…' : ''); };
   const listOf = (a) => (Array.isArray(a) ? namesOf({ names: a }) : null); // null = aibd 沒讀到
   const waitWhy = (x) => x.why === 'background_work' && x.cap ? (x.names ? '它的背景工作還在跑(' + x.names + ')，做完就換;最晚 ' + hm(x.cap) + ' 開始倒數，再換' : '它的背景工作還在跑，做完就換;最晚 ' + hm(x.cap) + ' 開始倒數，再換')
     : Object.prototype.hasOwnProperty.call(WAIT_WHY, x.why) ? WAIT_WHY[x.why] : WAIT_WHY.other;
@@ -63,7 +63,7 @@
     if (e.type === 'account.relay_countdown') {
       const ends = num(p.ends_at); if (!ends) return false;
       const old = st.cd[seat]; if ((old && old.at > at) || (st.wait[seat] && st.wait[seat].at > at)) return false; // 舊的不蓋新的(讀歷史和串流順序不一定)
-      st.cd[seat] = { seat, from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), why: String(p.why || ''), ends, at, chose: '', kill: p.cap === true, names: namesOf(p.work) }; st.held.delete(seat); delete st.fail[seat];
+      st.cd[seat] = { seat, from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), why: String(p.why || ''), ends, at, chose: '', kill: p.cap === true, names: namesOf(p.work), waited: !!st.wait[seat] }; st.held.delete(seat); delete st.fail[seat];
       push('cd', { from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), secs: Math.max(1, Math.round(ends - at)), kill: p.cap === true, names: namesOf(p.work) });
       return true;
     }
@@ -81,7 +81,7 @@
       delete st.wait[seat]; if (p.outcome === 'freed' || p.outcome === 'changed') push('waitend', { how: p.outcome }); // 換好、停掉、你按了不換:別的事件已經寫一行
       return true;
     }
-    if (e.type === 'account.relay_forced') { push('forced', { gone: listOf(p.stopped), still: listOf(p.still_running) }); return true; }
+    if (e.type === 'account.relay_forced') { push('forced', { gone: listOf(p.stopped), still: listOf(p.still_running), unseen: p.stop === 'observed_clean' }); return true; }
     if (mineW && (e.type === 'account.relay' || e.type === 'account.relay_failed' || e.type === 'account.relay_not_started' || (e.type === 'account.relay_chosen' && p.chose === 'skip'))) delete st.wait[seat];
     if (e.type === 'account.relay') {
       if (mine) delete st.cd[seat]; st.held.delete(seat); delete st.fail[seat];
@@ -150,7 +150,8 @@
   const left = (c, nowS) => Math.max(0, Math.ceil(c.ends - nowS));
   // 一席最多一張:倒數 > 沒換成 / 沒重新開 > 在等工作做完;後兩種只留 FAIL_SHOW_S,之後看對話裡那一行
   function cards(st, nowS) {
-    const L = Object.values(st.cd).concat(Object.values(st.fail || {}).filter((f) => nowS - f.at < FAIL_SHOW_S)), has = new Set(L.map((x) => x.seat));
+    // 等過才到上限的那張:時間到了又被同一個原因擋下(aibd 不再寫事件)⇒ 還在等,不跳「還沒換好」紅卡(aeb5c L1)
+    const L = Object.values(st.cd).filter((c) => !(c.waited && nowS > c.ends + STUCK_S)).concat(Object.values(st.fail || {}).filter((f) => nowS - f.at < FAIL_SHOW_S)), has = new Set(L.map((x) => x.seat));
     return L.concat(Object.values(st.wait || {}).filter((x) => !has.has(x.seat) && nowS - x.at < FAIL_SHOW_S));
   }
   // 卡片要畫的:照 ends_at 先到的排前面
@@ -169,7 +170,7 @@
     if (x.kind === 'forced') {
       if (x.gone === null || x.still === null) return ['換帳號時停了這一席;它的程式有沒有全停，沒有讀到'];
       const a = x.gone ? '換帳號時停掉了它的程式:' + x.gone : x.still ? '換帳號時停了這一席' : '換帳號時停了這一席;它的程式已經自己結束了';
-      return x.still ? [a, '還沒停的:' + x.still + '。它們可能還在寫同一個資料夾'] : [a];
+      return [a].concat(x.still ? ['還沒停的:' + x.still + '。它們可能還在寫同一個資料夾'] : [], x.unseen ? ['可能還有 AIB 看不到的程式沒停'] : []);
     }
     return null;
   }
@@ -177,14 +178,13 @@
   function rowText(x) {
     const P = rowParts(x); if (P) return P.join('。');
     if (x.kind === 'cd') return x.to ? x.from + ' 額滿，' + x.secs + ' 秒後自動換到 ' + x.to + ' 接著做' : x.from + ' 額滿，' + x.secs + ' 秒後自動換到下一個帳號接著做';
-    if (x.kind === 'skip') return '已停，這位 AI 會等你(' + x.from + ' 額滿，這次不換)';
+    if (x.kind === 'skip') return x.from ? '已停，這位 AI 會等你(' + x.from + ' 額滿，這次不換)' : '已停，這位 AI 會等你';
     if (x.kind === 'ok') return x.why ? '從 ' + (x.from || '原本的帳號') + ' 換到 ' + (x.to || '另一個帳號') + ' · ' + whyText(x.why) : '從 ' + (x.from || '原本的帳號') + ' 換到 ' + (x.to || '另一個帳號');
     if (x.kind === 'nowrow') return '已改成現在換，換好了會在這裡寫一行';
     if (x.kind === 'note') return String(x.text || '');
     if (x.kind === 'notneeded') return '不用換了(帳號空出來了，或這一席已經接著做 / 停了)';
     if (x.kind === 'nostart') return nsHead(x) + ':' + nsWhy(x.why);
     if (x.kind === 'fail') return '沒換成帳號:' + whyText(x.why) + '。10 分鐘內不會再自動換，要換請按左下「AI 登入」';
-    if (x.kind === 'skip' && !x.from) return '已停，這位 AI 會等你';
     if (x.kind === 'stuck') return '還沒換好:' + x.from + ' 額滿，' + STUCK_S / 60 + ' 分鐘沒有換好的消息。請按左下「AI 登入」看這一席現在用哪個帳號';
     return '';
   }
@@ -249,7 +249,7 @@
         out.push({ t: new Date(x.at * 1000).toISOString(), h: `<div class="ev rlline${x.kind === 'ok' ? ' ok' : ''}" role="status" data-rlk="${x.kind}">${P ? (x.kind === 'cd' ? esc(hm(x.at) + ' ' + P.shift()) : esc(hm(x.at))) + P.map((y) => ` <span>${esc(y)}</span>`).join('') : esc(hm(x.at) + ' ' + rowText(x))}${live ? ` <button type="button" class="ppo" data-rlnowrow="${esc(seat)}">改成現在換</button>` : ''}</div>` });
       }
       if (ST.held.has(seat) && !L.some((x) => x.kind === 'skip')) out.push({ t: '', h: `<div class="ev rlline" role="status" data-rlk="held">${esc(rowText({ kind: 'skip', from: '' }))}${can() ? ` <button type="button" class="ppo" data-rlnowrow="${esc(seat)}">改成現在換</button>` : ''}</div>` }); // 重開頁面，歷史裡沒有那一筆
-      if (c && stateOf(c, t) === 'stuck') out.push({ t: new Date((c.ends + STUCK_S) * 1000).toISOString(), h: `<div class="ev rlline bad" role="status" data-rlk="stuck">${esc(hm(c.ends + STUCK_S) + ' ' + rowText({ kind: 'stuck', from: c.from }))}</div>` });
+      if (c && !c.waited && stateOf(c, t) === 'stuck') out.push({ t: new Date((c.ends + STUCK_S) * 1000).toISOString(), h: `<div class="ev rlline bad" role="status" data-rlk="stuck">${esc(hm(c.ends + STUCK_S) + ' ' + rowText({ kind: 'stuck', from: c.from }))}</div>` });
       return out;
     };
     // 外框按了 ⇒ 告訴這邊(對話行要寫已停 / 換帳號中)

@@ -85,9 +85,9 @@ k r40/r40-relay.js "start_failed: 'AI 程式沒能啟動。請在左欄「停著
 k r40/r40-relay.js "(Object.prototype.hasOwnProperty.call(NS_WHY, w) ? NS_WHY[w] : NS_WHY.other)" "NS_WHY[w]"
 # RL38 已經在跑的也跳紅卡(r46_relay_runs_already_quiet)
 k r40/r40-relay.js "if (why === 'runs_already' || p.path" "if (p.path"
-# RL39 開起來之前的那一段也算，卡一出來就收掉(r46_relay_not_started_settles)
+# RL39 開起來之前的那一段也算，卡一出來就收掉(先紅在 r46_relay_not_started_reopen;後面還有 r46_relay_not_started_settles)
 k r40/r40-relay.js "x.state === 'running' && tsOf(x.started_at) > f.at)" "x.state === 'running')"
-# RL40 真的開起來了，卡還留著說沒開(r46_relay_not_started_settles)
+# RL40 真的開起來了，卡還留著說沒開(先紅在 r46_relay_not_started_reopen;後面還有 r46_relay_not_started_settles)
 k r40/r40-relay.js "{ delete st.fail[f.seat]; ch = true; }" "{ ch = false; }"
 # RL41 連「沒換成帳號」的卡也被收掉(r46_relay_not_started_settles)
 k r40/r40-relay.js "if (f.ns && (Array.isArray(sessions)" "if ((Array.isArray(sessions)"
@@ -123,6 +123,12 @@ k r40/r40-relay.js "if (x.gone === null || x.still === null)" "if (false)"
 k r40/r40-i18n.js "'まだ切り替えません。作業が終わるのを待っています'" "'先不換帳號，等它做完手上的工作'"
 # RL57 重開頁面不讀這三種事件(先紅在 perf_worktree_types_cover_loop;後面還有 r45_relay_hooked)
 k ws.js "'account.relay_waits', 'account.relay_wait_end', 'account.relay_forced', 'seat.merge_unsafe'" "'seat.merge_unsafe'"
+# RL58 沒有帳號名的「已停」留一個空格(r46_relay_skip_no_name)
+k r40/r40-relay.js "if (x.kind === 'skip') return x.from ?" "if (x.kind === 'skip') return true ?"
+# RL59 等到上限又被擋下，跳「還沒換好」紅卡一直不走(r46_relay_cap_held_again)
+k r40/r40-relay.js "!(c.waited && nowS > c.ends + STUCK_S)" "true"
+# RL60 看不到還有沒有程式在跑，不說(r46_relay_forced_unseen)
+k r40/r40-relay.js "unseen: p.stop === 'observed_clean'" "unseen: false"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-relay-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-relay-b58db: 全咬"

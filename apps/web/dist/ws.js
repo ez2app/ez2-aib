@@ -16854,7 +16854,7 @@
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);
     const dc = x.closest('[data-doc]'); if (dc) return openDoc(dc.dataset.dtid, dc.dataset.doc, dc.dataset.dn, dc.dataset.lbl || dc.textContent.replace(/^📄\s*/, ''));
-    const go = x.closest('[data-go]'); if (go) return setMode(go.dataset.go);
+    const go = x.closest('[data-go]'); if (go) return seatById(go.dataset.go) ? openSeat(go.dataset.go) : setMode(go.dataset.go); // 事件卡「看這一席」等也要換框(aeb5c M1)
     const cd = x.closest('[data-card]');
     if (cd) { e.stopPropagation(); return openCard(cd.dataset.card); }
     const tw = x.closest('[data-tw]');

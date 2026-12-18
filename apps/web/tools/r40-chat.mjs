@@ -196,6 +196,9 @@ for (const [name, f] of JS) {
   // C31(39ac5 12-16,9ad07 排的第三件「讀串只拿新的 + 舊的分段讀」):共同對話最上面一列「看更早的對話」,還有更早的(r40-chat-data 的 NX)才畫;
   //   按了交給 r40-chat-data 的 __older(GET ?cursor= 往前讀一段,捲軸停在原本那一則)
   if (name === 'chat-group40.js') s = once(s, "function draw(){const near=atEnd(),rows=[];let p=null,d='';", "function draw(){const near=atEnd(),rows=[];let p=null,d='';if(window.__olderHas&&window.__olderHas()){const w=window.__olderBusy&&window.__olderBusy();rows.push({id:'older',c:'gz-older',h:`<button type=\"button\" data-gzolder${w?' disabled':''}>${w?'讀取中…':'看更早的對話'}</button>`})}", 'C31');
+  // C50(b58db 12-19 r46,afb95 REVIEW-r46-sendrow2 L1):對話框那一層已經在某一席 / 某一項(輸入框寫「只對某位說」),框卻還在共同對話 ⇒ 群組不接手送出,
+  //   讓 ws.js 送去輸入框寫的那一位;以後再漏一顆只換內層的鈕,也不會送給全部人
+  if (name === 'chat-group40.js') s = once(s, "function own(){", "function own(){if(typeof window.__seatMode==='function'&&window.__seatMode()!=='shared')return false;", 'C50');
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   // C30(39ac5 12-16,9ad07:盤點 ❌ 6):共同對話的 📸 原本只塞一個 'shot' 字串(打不開的圖,送出時整句沒了)⇒ 交給 r40-chat-data 的 __r40Shot(跟單席同一條 aib-capture 路)
   if (name === 'chat-group40.js') s = once(s, "if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__compose.add('shot');return}", "if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__r40Shot();return}", 'C30');

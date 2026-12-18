@@ -616,6 +616,7 @@
     '它的背景工作還沒做完，換的時候會停掉它正在跑的程式': ['Its background work is not done; switching will stop the programs it is running', 'バックグラウンドの作業がまだ終わっていません。切り替えるとき実行中のプログラムを止めます', '백그라운드 작업이 아직 끝나지 않았습니다. 전환할 때 실행 중인 프로그램을 멈춥니다'],
     '不用換了，原本的帳號空出來了': ['No switch needed; its account freed up', '切り替え不要になりました。元のアカウントが空きました', '전환할 필요가 없습니다. 원래 계정에 여유가 생겼습니다'],
     '不用等了，這一席的帳號已經變了': ['No longer waiting; this seat’s account has changed', '待つ必要がなくなりました。この席のアカウントは変わっています', '더 기다리지 않습니다. 이 자리의 계정이 바뀌었습니다'],
+    '可能還有 AIB 看不到的程式沒停': ['There may be programs AIB can’t see that are still running', 'AIB から見えないプログラムがまだ動いている可能性があります', 'AIB가 볼 수 없는 프로그램이 아직 실행 중일 수 있습니다'],
     '換帳號時停了這一席': ['Stopped this seat to switch account', 'アカウントの切り替えでこの席を止めました', '계정을 전환하면서 이 자리를 멈췄습니다'],
     '換帳號時停了這一席;它的程式已經自己結束了': ['Stopped this seat to switch account; its programs had already ended', 'アカウントの切り替えでこの席を止めました。プログラムはすでに終わっていました', '계정을 전환하면서 이 자리를 멈췄습니다. 프로그램은 이미 끝나 있었습니다'],
     '換帳號時停了這一席;它的程式有沒有全停，沒有讀到': ['Stopped this seat to switch account; couldn’t read whether all its programs stopped', 'アカウントの切り替えでこの席を止めました。プログラムがすべて止まったかは読み取れませんでした', '계정을 전환하면서 이 자리를 멈췄습니다. 프로그램이 모두 멈췄는지는 읽지 못했습니다'],
