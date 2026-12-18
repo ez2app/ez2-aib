@@ -1186,6 +1186,10 @@ k r40/r40-model.js "N.add(n.toLowerCase())" "N.add(n)"
 k r40/r40-model.js "n.length > 0 && n.length <= 64 &&" "n.length > 0 &&"
 # CK723 「已交給」那行少了外語(reason: r45_slash_lines_four_languages —— 9ad07 四語)
 k r40/r40-i18n.js "['── 已把 /{x} 交給這一席;有沒有照做,看它的回覆 ──', [" "['── 已把 /{x} 交給這一席X;有沒有照做,看它的回覆 ──', ["
+# CK707 ⌘R 後對不到別名列就寫原始 id,不看預設實際用的那一版(reason: r45_ver_name_after_reload —— aeb5c VERIFY-r45-pv7-model L(a))
+k r40/r40-data.js "return d && str(d.model_id) && d.model_id === m && str(d.version_label) ?" "return false ?"
+# CK708 重讀到新版號,開著的席那格不跟著重算(reason: r45_ver_name_after_reload —— L(a))
+k r40/r40-data.js "o.model = modelName(o.brand, o.mid); } catch" "void 0; } catch"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

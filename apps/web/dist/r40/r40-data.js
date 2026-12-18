@@ -474,7 +474,12 @@
     return best;
   };
   /** 席記的模型不在選單上(例如記的是 claude-opus-5-5,選單是別名):照目錄找同一版的名字;找不到照原樣 */
-  api.verName = (b, m) => { const L = (provOf(b) || {}).models || [], x = L.find((y) => y && (y.id === m || y.model_id === m)); return x ? verLabel(x) : m; };
+  // aeb5c VERIFY-r45-pv7-model L(a):⌘R 後席位設定那格寫原始 id(claude-opus-5-5):席是換過去的,別名列沒記到這個 id(M1 後端),清單對不到 ⇒
+  //   再看這一家預設實際用的那一版(default_resolves);對得到就跟沒重整時一樣寫「Opus 5.5(claude-opus-5-5)」,都對不到才照原 id(不編)
+  api.verName = (b, m) => {
+    const P = provOf(b) || {}, L = P.models || [], x = L.find((y) => y && (y.id === m || y.model_id === m)); if (x) return verLabel(x);
+    const d = P.default_resolves; return d && str(d.model_id) && d.model_id === m && str(d.version_label) ? d.version_label + '(' + d.model_id + ')' : m;
+  };
   // 給對話那一框用：問答板「誰答的」寫模型的名字(39ac5 r45,9ad07 q_981409a8);外框的 modelName 是這一框的全域 const,別框拿不到
   api.modelOf = (b, m) => { try { return String(modelName(b, m)); } catch (e) { return String(m); } };
   /** 兩個寫法是不是同一版(別名 opus 跟它說過的 claude-opus-5-5):換模型時同一版不問、不送 */
@@ -482,11 +487,13 @@
   // aeb5c VERIFY-r45-pv7-model M2:aibd 知道版號後 /version 的別名列當下就變了,頁面卻要 ⌘R。用到版號的時候(打開 /model 選單、換模型送出成功)重讀一次:
   //   換掉 _ver、重算 MODELS(左欄 / 席位設定下拉照它畫),有變才重畫外框;同時只跑一次,不輪詢。回 true = 有變
   let verP = null;
+  // 開著的席那格的名字是開的當下算好存著的(o.model):版號剛知道 ⇒ 照新的清單重算一次(L(a):不用 ⌘R 也不會停在原始 id)
+  const relabel = () => { try { for (const o of (typeof S === 'object' && S && S.open) || []) if (o && o.brand && o.mid && typeof modelName === 'function') o.model = modelName(o.brand, o.mid); } catch (e) { /* 外框還沒好 */ } };
   api.verRefresh = () => verP || (verP = get('/api/v1/version').then((ve) => {
     if (!ve || typeof ve !== 'object') return false;
     const pv = (v) => JSON.stringify((v && v.capabilities && v.capabilities.providers) || null), ch = pv(api._ver) !== pv(ve);
     api._ver = ve;
-    if (ch && typeof MODELS === 'object' && MODELS) { models(MODELS, ve); if (typeof draw === 'function') draw(); }
+    if (ch && typeof MODELS === 'object' && MODELS) { models(MODELS, ve); relabel(); if (typeof draw === 'function') draw(); }
     return ch;
   }).catch(() => false).finally(() => { verP = null; }));
   api.liveModel = () => { const C = api._ver && api._ver.capabilities; return !!(C && C.seat_model_live === true); };
