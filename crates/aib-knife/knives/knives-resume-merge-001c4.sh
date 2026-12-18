@@ -17,7 +17,7 @@ rn() { python3 -I scripts/knife.py crates/aib-knife/src/runner.rs "$1" "$2" \
 # RM0 control: a comment changes, every resume test stays green
 cargo run -q --locked -p aib-xtask -- knife-control --name RM0 \
   --mark crates/aib-knife/src/resume.rs '/// What is under test ([`hash_whole_tree`], or a commit'"'"'s git tree); empty: not known, and' \
-  --run 'test resume::tests::=10' \
+  --run 'test resume::tests::=11' \
   -- cargo test -p aib-knife --locked --lib resume::tests
 # RM1 (M1) the hash leaves out every src folder: a page knife keeps its BIT after crates/aibd/src changed
 rs '            if matches!(name, ".git" | "target" | "node_modules") {' \
@@ -102,3 +102,13 @@ python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '    if out.reused > 
   '    if out.reused > 99 { // knife' \
   --expect-fail a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit \
   -- cargo test -p aib-knife --locked --test reused a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit
+# RM21 (9ad07 12-18) the ledger row drops what the run said failed: a receipt cannot hold a bite
+# against the reason its knife expects without the run's .out
+rs '                "failed": failed,' \
+   '                "failed": &failed[..0], // knife' \
+  a_row_keeps_what_its_run_said_failed
+# RM22 (9ad07 12-18) the run hands the ledger nothing of what failed
+python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '                &v.failed,' \
+  '                &v.failed[..0], // knife' \
+  --expect-fail a_ledger_row_says_what_failed_in_its_run \
+  -- cargo test -p aib-knife --locked --test failed_row a_ledger_row_says_what_failed_in_its_run

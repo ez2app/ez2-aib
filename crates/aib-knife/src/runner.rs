@@ -1340,7 +1340,7 @@ fn run_batch_in(
         };
         if ledger.cfg.is_active() {
             let ckey = crate_key_for(&k.file);
-            ledger.record_result(
+            ledger.record_result_failed(
                 uid,
                 &k.name,
                 &ckey,
@@ -1348,6 +1348,7 @@ fn run_batch_in(
                 secs,
                 status_label,
                 &tree_hash,
+                &v.failed,
             );
         }
         {

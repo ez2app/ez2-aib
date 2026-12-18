@@ -556,6 +556,33 @@ impl ResumeLedger {
         status: &str,
         tree_hash: &str,
     ) {
+        self.record_result_failed(
+            uid,
+            knife_name,
+            crate_key,
+            baseline_secs,
+            mutate_secs,
+            status,
+            tree_hash,
+            &[],
+        );
+    }
+
+    /// [`Self::record_result`] with what the run said failed: the test names of a cargo knife,
+    /// the `reason:` names of a page knife. Kept in the row as `failed` so a receipt can hold
+    /// each bite against the reason its knife expects, without the run's `.out` (9ad07 12-18).
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_result_failed(
+        &self,
+        uid: &str,
+        knife_name: &str,
+        crate_key: &str,
+        baseline_secs: f64,
+        mutate_secs: f64,
+        status: &str,
+        tree_hash: &str,
+        failed: &[String],
+    ) {
         let total_secs = baseline_secs + mutate_secs;
         let finished_at = now_epoch_secs();
         {
@@ -585,6 +612,7 @@ impl ResumeLedger {
                 "status": status,
                 "tree_hash": tree_hash,
                 "finished_at": finished_at,
+                "failed": failed,
             });
             let _wg = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(parent) = p.parent() {
@@ -839,6 +867,45 @@ mod tests {
         let h3 = l3.knife_tree_hash(&k);
         assert_ne!(h1, h3);
         assert_eq!(l3.classify(&uid, &h3), ResumeState::DepMustRerun);
+    }
+
+    #[test]
+    fn a_row_keeps_what_its_run_said_failed() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("crates/demo/src")).unwrap();
+        fs::write(dir.path().join("crates/demo/src/lib.rs"), "pub fn x() {}\n").unwrap();
+        let state = tempdir().unwrap();
+        let ledger_file = state.path().join("ledger.jsonl");
+        let cfg = ResumeConfig {
+            tree_cache_on: false,
+            baseline_once_on: true,
+            fail_first_on: true,
+            ledger_path: Some(ledger_file.clone()),
+            progress_path: None,
+            run_id: None,
+            shard_total: None,
+            ttl_secs: 14 * 86_400,
+        };
+        let l = ResumeLedger::open(cfg, "demo.sh".into()).on_tree(hash_whole_tree(dir.path()));
+        let reasons = vec!["r45_cmd_enter".to_owned(), "nt_css".to_owned()];
+        l.record_result_failed("u1", "k1", "apps", 0.1, 0.2, "BIT", "h", &reasons);
+        l.record_result("u2", "k2", "crates/demo", 0.1, 0.2, "SURVIVED", "h");
+        let rows: Vec<serde_json::Value> = fs::read_to_string(&ledger_file)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0]["failed"],
+            serde_json::json!(["r45_cmd_enter", "nt_css"]),
+            "reason: failed_kept_in_the_row"
+        );
+        assert_eq!(
+            rows[1]["failed"],
+            serde_json::json!([]),
+            "reason: failed_is_empty_not_missing"
+        );
     }
 
     #[test]
