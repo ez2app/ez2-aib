@@ -128,3 +128,89 @@ These are 👀 today and are being turned into 🔒, in this order:
 3. Added lines are scanned for host codes, IP literals and key patterns, with a registered exception list (R28).
 4. `aib-xtask aibd-spawn` runs in CI (R3).
 5. A Linux workspace build and test joins the required checks (R16).
+
+## 8. Swapping the build on the maintainer's own Mac
+
+- **R35** 👀 **Putting a new build on the maintainer's own Mac is held back only by the 12 items below** (the
+  maintainer's decision, 2026-12-19). They cover nothing else: a public GitHub release follows R4–R8 and R18, **and in
+  addition** the final commit gets a full knife run over the whole repository and the full test suite on two machines.
+  **The full knife run over the repository and the full suite on a second machine are required only for a public GitHub
+  release; a local swap follows item 9.**
+  "Fast release" and the "skip knives locally" setting are separate and **neither is in force yet**: do not treat
+  them as permission to review less. Like R24–R34, changing this rule also needs a security review.
+  Here "the person" is the user of that Mac; a "seat" is one AI agent's place in AIB, and "the coordinator" is the
+  seat that arranges the swap. The "swap sheet" is the script that does the swap, run only after the person's
+  fingerprint. The fixed words it prints: `SWAP-OK` = swapped and read back, `SEATS n/n` = how many seats came back,
+  `MUST-DO` = what a person still has to do. Its "walk shell" runs the whole sheet against a made-up environment and
+  touches nothing real; the "host card book" is AIB's list of hosts.
+
+  Required (one missing = the sheet is not sent):
+
+  1. **Preview first.** The new build goes into AIB's built-in preview first; the coordinator clicks through it and
+     takes screenshots; the person has looked and said it can be swapped in.
+  2. **The same file.** The one previewed, the one on the build receipt, the one opened on the test machine and the one
+     swapped in have the same sha256 (and CDHash); the receipt lists the four values side by side, and one that
+     differs means the sheet is not sent. Builds are made on a test machine, not on this Mac.
+  3. **That file opens, and an old seat comes back.** On a test machine, open a seat with the **old** build and say one
+     thing → swap in the new build → the same seat comes back and what was said is still in its conversation; then
+     open a new seat and send one message. A fake AI may be used; the receipt says which provider is fake (that cell
+     shows only that the record is picked up, and is not written as "the AI remembers"). **A build that touches
+     sign-in, accounts, seat start parameters or the sandbox: the message with a real account is sent during the
+     preview.**
+  4. **It can be undone.** The old executable is kept as a prev file and the databases are backed up first. **For every
+     swap (one with no table change too), walk it once on a test machine**: swap in the new build → use it (open a
+     seat, send a message) → roll back → the old build opens and the same seat comes back, **and the message sent
+     under the new build is still in its conversation** (this shows whether the old build can read what the new one
+     wrote). The first time, measure how long it takes. The new build also rewrites files outside the tables, and
+     nothing checks today whether the old build can read them. The swap sheet itself checks the rollback script's path
+     and hash (constants in the sheet; the file is there, its hash matches, the file names inside it are the sheet's;
+     the line people are told to paste is printed from the same constant). **If this build changes a table, the
+     rollback restores the databases too, and that part is written and walked to the end once on a test machine;
+     otherwise the sheet is not sent.** (As of 2026-12-19 the rollback script has no such part, and the old build
+     refuses to open an upgraded database, so a build that changes a table has no way back.)
+  5. **A table upgrade loses nothing** (builds that change a table; if none changed, say so and attach
+     `diff --stat`). Measure it there and then; the existing tests do not cover it (none compares table by table). On
+     a test machine, use the old build in a test folder: open a seat, create a project, do a few things → copy the
+     database files → open them with the new build → **measure every `*.sqlite` file**: compare the row count of every
+     old table listed in `sqlite_master`, and for tables not rewritten on purpose also the hash of the whole content.
+     One row fewer stops the swap. The receipt lists the table names; tables with 0 rows are listed apart (they prove
+     nothing); **a table this build changes may not have 0 rows** (if it has, make data first, then measure).
+  6. **The swap sheet itself** comes from the generator, has `aib-signlint` at 0 left and was read by a security
+     reviewer; once the final file exists, not one character changes; the SWAP-OK line stays as it is. If any line of
+     the sheet or the rollback script differs **other than filled-in values**, walk the changed cells in the sheet's
+     walk shell, plus the cell "rolled back to the end". Before it is sent, the coordinator checks by hand: hashes,
+     free space, no other swap running, 0 test browsers, the host card book.
+  7. **Seats are not closed.** They come back by themselves after the swap; the sheet prints `SEATS n/n`.
+  8. **Only the person gives the fingerprint**; they are told the 16 characters of the fingerprint window beforehand.
+  9. **Tests and knives (local):**
+     - the main program changed ⇒ the full test suite on the final commit, **one machine, one run** (in the environment
+       set for knife runs), plus all of the main program's knives;
+     - another crate changed ⇒ that crate and those that use it; a shared base crate or `Cargo.lock` changed ⇒
+       everything;
+     - only pages changed ⇒ the page tests, cargo `page_static` and all page knives;
+     - if the class cannot be told, it counts as security (everything runs);
+     - once the "skip knives locally" setting is built and in force: the classes the person has switched on there skip
+       **only the knives and the wait for review** (they run every night in the background); **the full test suite and
+       every other item of this list still hold**. The setting as read when the sheet is sent counts; unreadable,
+       broken or of an unknown version ⇒ all off. "Cannot be told" means the same in both places: security,
+       everything runs. Classes not switched on follow the lines above.
+
+  Required after the swap:
+
+  10. The version and the hash match; each seat answers "up to what time it remembers".
+  11. **With real accounts, open one new Claude seat and one new Codex seat and send each a message** (the person
+      clicks on the page; the sheet ends with one MUST-DO line per provider and "N not done"). If it does not work ⇒
+      tell the person, who **decides whether to roll back**; if one works and the other does not ⇒ say which, do not
+      use that one for now, and the person still decides. Until it is done the receipt says "not verified"; an old
+      seat that came back does not stand in for it.
+  12. The swap receipt: the SWAP-OK line as printed, SEATS, the hashes of the rollback files, what was not done.
+
+  No longer required for a local swap (public releases only): a knife run over the **whole repository** on the final
+  commit, spot re-checks and make-up runs; the second machine for the full suite and the same-git-version cell; two
+  rounds of summaries from every seat before the swap (instead: every seat keeps its promise list, the things it said
+  it would do later, as usual, and the coordinator sends one notice before the swap).
+
+  The note sent with the sheet says plainly which knives did not run on this commit and which items came in through
+  the setting or a fast release (the list is generated, not typed), and what is known to be unverified (Windows,
+  Linux, Safari, the other three languages). For a build that changes a table it also says: rolling back restores the
+  databases too, and what was added after the swap (messages, settings) is lost.
