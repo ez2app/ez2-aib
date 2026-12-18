@@ -40,3 +40,22 @@ ml '        late_list.retain(|(_, q)| q.seat != p.seat);' '        late_list.ret
 # ML9 (afb95 appendix 1 L3) the model is written with no request out first
 ml '    begin(id, p);' '    if id.is_empty() { begin(id, p) }' \
    the_request_is_out_before_its_model_is_written
+# MP1–MP4 (aeb5c 12-18 pv8): a switch that did not take puts back exactly what the seat had (a
+# seat on the default stays on it, unpinned; a pinned one stays pinned)
+ms() { python3 -I scripts/knife.py crates/aib-store/src/seat_meta.rs "$1" "$2" --expect-fail "$3" \
+        -- cargo test -p aibd --locked --lib "model_live::tests::$3"; }
+# MP1 the put-back always pins (red on default_pinned_on_refusal)
+ml '    let (model, pinned) = (p.was.0.as_deref(), p.was.1);' \
+   '    let (model, pinned) = (p.was.0.as_deref(), p.was.1 || true);' \
+   a_switch_not_taken_puts_back_the_default_or_the_pin_as_it_was
+# MP2 a seat on the default is put back on the id it ran (red on default_pinned_on_refusal)
+ml '    let (model, pinned) = (p.was.0.as_deref(), p.was.1);' \
+   '    let (model, pinned) = (p.was.0.as_deref().or(Some(p.from.as_str())), p.was.1);' \
+   a_switch_not_taken_puts_back_the_default_or_the_pin_as_it_was
+# MP3 the store pins whatever it is told (red on unpinned_pinned_on_refusal)
+ms '                params![seat_id, model, pinned, occurred_at],' \
+   '                params![seat_id, model, pinned || true, occurred_at],' \
+   a_switch_not_taken_puts_back_the_default_or_the_pin_as_it_was
+# MP4 an empty model is written (red on empty_model_written)
+ms '        if model == Some("") {' '        if model == Some("") && false {' \
+   a_switch_not_taken_puts_back_the_default_or_the_pin_as_it_was

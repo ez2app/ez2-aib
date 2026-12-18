@@ -99,8 +99,21 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        return match crate::model_live::switch(&st, &seat_id, &from, &to, &format!("page:{by}"))
-            .await
+        // what a switch that does not take puts back: the record as it is (aeb5c 12-18: a seat
+        // on the default stays on it, unpinned)
+        let was = meta
+            .as_ref()
+            .map(|m| (m.model.clone(), m.model_pinned))
+            .unwrap_or((None, false));
+        return match crate::model_live::switch(
+            &st,
+            &seat_id,
+            &from,
+            &to,
+            &format!("page:{by}"),
+            was,
+        )
+        .await
         {
             Ok(v) => Json(v).into_response(),
             // not taken live: the page asks again on the restart path (its fingerprint there),

@@ -268,6 +268,56 @@ impl Store {
         })
     }
 
+    /// A live switch that did not take puts back exactly what the seat had (r45 pv8, aeb5c
+    /// 12-18: a seat on its brand's default stays on it, unpinned): `model` (`None`: the
+    /// default) and `pinned` as they were. One `seat.model_set` event with `said` in the same
+    /// transaction. Whether the seat is there.
+    pub fn restore_model_said(
+        &self,
+        seat_id: &str,
+        model: Option<&str>,
+        pinned: bool,
+        said: serde_json::Value,
+        event_id: &str,
+        occurred_at: &str,
+    ) -> Result<bool> {
+        if model == Some("") {
+            return Err(StoreError::Invalid("an empty model is not a value"));
+        }
+        let (seat_id, model) = (seat_id.to_string(), model.map(str::to_string));
+        let (event_id, occurred_at) = (event_id.to_string(), occurred_at.to_string());
+        self.write(move |c| {
+            let tx = c.transaction()?;
+            let n = tx.execute(
+                "UPDATE seat_meta SET model = ?2, model_pinned = ?3, updated_at = ?4 WHERE seat_id = ?1",
+                params![seat_id, model, pinned, occurred_at],
+            )?;
+            if n == 0 {
+                return Ok(false);
+            }
+            let last: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(sequence), 0) FROM events WHERE aggregate_id = ?1",
+                params![seat_id],
+                |r| r.get(0),
+            )?;
+            insert_event(
+                &tx,
+                &NewEvent {
+                    event_id,
+                    aggregate_type: "seat".into(),
+                    aggregate_id: seat_id.clone(),
+                    sequence: last + 1,
+                    event_type: "seat.model_set".into(),
+                    correlation_id: None,
+                    occurred_at,
+                    payload: said,
+                },
+            )?;
+            tx.commit()?;
+            Ok(true)
+        })
+    }
+
     /// r41 perm.switch (9ad07 12-16): the seat runs in `mode` from its next start, only when it
     /// is in `expected` now (another change meanwhile: `Ok(false)`, nothing written). One
     /// `seat.mode_set {from, to}` event in the same transaction.

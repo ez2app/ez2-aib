@@ -60,6 +60,9 @@ struct Pending {
     from: String,
     to: String,
     by: String,
+    /// What the seat's record had before (its model, `None` the brand's default, and whether it
+    /// was pinned): what a switch that did not take puts back (aeb5c 12-18).
+    was: (Option<String>, bool),
     /// `Some` while a caller waits for the answer (idle): bumped when it comes, with whether it
     /// took.
     waiter: Option<Arc<Waiter>>,
@@ -253,7 +256,8 @@ fn put_back(store: &aib_store::Store, p: &Pending, why: &str) {
     let at = crate::sessions::now_rfc3339();
     let said = json!({"seat": p.seat, "from": p.to, "to": p.from, "by": p.by,
         "restart": false, "put_back": true});
-    let _ = store.set_model_said(&p.seat, &p.from, said, &ev, &at);
+    let (model, pinned) = (p.was.0.as_deref(), p.was.1);
+    let _ = store.restore_model_said(&p.seat, model, pinned, said, &ev, &at);
     let Ok(ev2) = crate::sessions::new_id("ev_") else {
         return;
     };
@@ -278,6 +282,7 @@ pub async fn switch(
     from: &str,
     to: &str,
     by: &str,
+    was: (Option<String>, bool),
 ) -> Result<Value, &'static str> {
     let Ok(id) = crate::sessions::new_id(REQ_PREFIX) else {
         return Err("internal");
@@ -289,6 +294,7 @@ pub async fn switch(
         from: from.to_owned(),
         to: to.to_owned(),
         by: by.to_owned(),
+        was,
         waiter: waiter.clone(),
     };
     let mine = Pending {
@@ -469,11 +475,17 @@ mod tests {
     /// What `switch` does before it sends: the model written, the request out.
     fn ask(store: &aib_store::Store, seat: &str, id: &str, from: &str, to: &str) -> Pending {
         let said = json!({"seat": seat, "from": from, "to": to, "by": "page:t", "restart": false});
+        let was = store
+            .seat_meta(seat)
+            .expect("meta")
+            .map(|m| (m.model, m.model_pinned))
+            .unwrap_or((None, false));
         let p = Pending {
             seat: seat.to_owned(),
             from: from.to_owned(),
             to: to.to_owned(),
             by: "page:t".to_owned(),
+            was,
             waiter: Some(Arc::new(Waiter::default())),
         };
         let mine = Pending {
@@ -505,6 +517,7 @@ mod tests {
             from: "a".to_owned(),
             to: "b".to_owned(),
             by: "page:t".to_owned(),
+            was: (None, false),
             waiter: None,
         };
         assert!(!start(&store, "aibd_model_gone_1", p, json!({})));
@@ -610,6 +623,120 @@ mod tests {
             Some("claude-opus-5-5"),
             "reason: late_success_over_a_later_choice"
         );
+    }
+
+    /// aeb5c 12-18 (pv8): a switch that did not take puts back exactly what the seat had: a
+    /// seat on its brand's default stays on it, unpinned; a pinned seat stays pinned on its model.
+    #[test]
+    fn a_switch_not_taken_puts_back_the_default_or_the_pin_as_it_was() {
+        let d = tempfile::tempdir().expect("dir");
+        let store = store_with(d.path(), "seat_ml_default", "claude-opus-5-5");
+        let dflt = "seat_ml_default";
+        let pin = "seat_ml_pinned";
+        std::fs::create_dir_all(d.path().join("p")).expect("dir");
+        let pinned = store_with(&d.path().join("p"), pin, "claude-opus-5-5");
+        // on the default: no model, not pinned
+        let ev = |n: &str| format!("ev_restore_{n}");
+        assert!(store
+            .restore_model_said(dflt, None, false, json!({}), &ev("a"), AT)
+            .expect("reason: default_not_written"));
+        let meta = |s: &aib_store::Store, seat: &str| {
+            let m = s.seat_meta(seat).expect("meta").expect("there");
+            (m.model, m.model_pinned)
+        };
+        assert_eq!(
+            meta(&store, dflt),
+            (None, false),
+            "precondition: on the default"
+        );
+        // refused
+        let _a = ask(
+            &store,
+            dflt,
+            "aibd_model_dflt_a",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+        );
+        assert_eq!(
+            meta(&store, dflt),
+            (Some("claude-sonnet-5-5".to_owned()), true),
+            "precondition: the choice written"
+        );
+        assert!(heard_in(Some(&store), &refusal("aibd_model_dflt_a")));
+        assert_eq!(
+            meta(&store, dflt),
+            (None, false),
+            "reason: default_pinned_on_refusal"
+        );
+        // no answer in the wait
+        let b = ask(
+            &store,
+            dflt,
+            "aibd_model_dflt_b",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+        );
+        assert_eq!(
+            after_wait(&store, "aibd_model_dflt_b", None, b),
+            Err("no_answer")
+        );
+        assert_eq!(
+            meta(&store, dflt),
+            (None, false),
+            "reason: default_pinned_on_no_answer"
+        );
+        // a pinned seat stays pinned on its own model
+        assert!(pinned
+            .restore_model_said(pin, Some("claude-haiku-5-5"), true, json!({}), &ev("p"), AT)
+            .expect("precondition: pinned"));
+        let _c = ask(
+            &pinned,
+            pin,
+            "aibd_model_pin_c",
+            "claude-haiku-5-5",
+            "claude-sonnet-5-5",
+        );
+        assert!(heard_in(Some(&pinned), &refusal("aibd_model_pin_c")));
+        assert_eq!(
+            meta(&pinned, pin),
+            (Some("claude-haiku-5-5".to_owned()), true),
+            "reason: pin_lost_on_refusal"
+        );
+        // an unpinned seat on a model stays unpinned
+        assert!(pinned
+            .restore_model_said(
+                pin,
+                Some("claude-haiku-5-5"),
+                false,
+                json!({}),
+                &ev("q"),
+                AT
+            )
+            .expect("precondition: unpinned"));
+        let _e = ask(
+            &pinned,
+            pin,
+            "aibd_model_pin_e",
+            "claude-haiku-5-5",
+            "claude-sonnet-5-5",
+        );
+        assert!(heard_in(Some(&pinned), &refusal("aibd_model_pin_e")));
+        assert_eq!(
+            meta(&pinned, pin),
+            (Some("claude-haiku-5-5".to_owned()), false),
+            "reason: unpinned_pinned_on_refusal"
+        );
+        assert!(
+            store
+                .restore_model_said(dflt, Some(""), false, json!({}), &ev("z"), AT)
+                .is_err(),
+            "reason: empty_model_written"
+        );
+    }
+
+    fn refusal(id: &str) -> Value {
+        json!({"type": "control_response", "response": {"subtype": "error",
+            "request_id": id, "error": "no such model"}})
     }
 
     /// afb95 r0 L1: only a plain value may ever go into a line.
