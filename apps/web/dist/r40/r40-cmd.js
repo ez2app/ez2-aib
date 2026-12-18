@@ -179,9 +179,13 @@
   function known(s, name) { try { const X = window.parent && window.parent !== window ? window.parent.r40model : null; return X && typeof X.cmdKnown === 'function' ? X.cmdKnown(s, name) : null; } catch (e) { return null; } }
   function blocked(s, c) {
     if (Object.prototype.hasOwnProperty.call(OFF, c.name)) { say(s, '/' + c.name + ' ' + OFF[c.name], 'warn'); return true; }
-    if (known(s, c.name) === false) { say(s, '這一席沒有 /' + c.name + ' 這個指令;沒有送出', 'warn'); return true; }
+    if (known(s, c.name) === false && !clrHere(s, c)) { say(s, '這一席沒有 /' + c.name + ' 這個指令;沒有送出', 'warn'); return true; }
     return false;
   }
+  // r46 打字 /clear(18992 r5):aibd 列了 capabilities.typed_clear、而且確定是 claude 席 ⇒ aibd 照交接單清空,結果由 ws.js 寫;
+  //   沒列、或讀不到是哪一家 ⇒ 和 r45 一樣(看清單、寫「已交給」;afb95 M1 L1)
+  const clrOn = () => typeof window.__typedClear === 'function' && window.__typedClear() === true;
+  const clrHere = (s, c) => /^(clear|reset|new)$/.test(c.name) && clrOn() && brandOf(s, '') === 'claude';
   const handed = (s, c) => say(s, '已把 /' + c.name + ' 交給這一席;有沒有照做,看它的回覆');
   // 這裡不能用的:單席和共同對話都攔(共同對話不送給任何 AI;9ad07 (d)),Enter 與送出鈕同一條;那一行寫在送出的那一窗
   function nope(s, c) {
@@ -216,6 +220,7 @@
     if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }
     if (blocked(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (!sends) return later(); // /compact 等其他指令同一條:這一下不送就不說已送出
+    if (clrHere(s, c)) return; // r46:claude 席的 /clear 由 aibd 照交接單清空,結果由 ws.js 照回應寫(不寫「已交給」)
     handed(s, c);
   }, true);
   document.addEventListener('input', (e) => {
@@ -238,7 +243,7 @@
       // 其他指令按送出鈕:跟 Enter 同一條(這裡不能用 / 不開放 / 這一席沒有 ⇒ 不送;其他照送、寫已交給)
       if (s && c) {
         if (blocked(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-        handed(s, c);
+        if (!clrHere(s, c)) handed(s, c);
       }
     }
     if (!P) return;

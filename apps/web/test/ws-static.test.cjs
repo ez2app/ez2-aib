@@ -19239,6 +19239,43 @@ lateChecks.push((async () => {
       && got[0] === say9 && got[1] === say9 && got[2] === '' && !/slash_refused/.test(got[0]) && new RegExp("\\['" + say9 + "', \\['[^']+', '[^']+', '[^']+'\\]\\]").test(I9),
       'reason: r46_slash_measured ' + JSON.stringify([r, got]));
   }
+  { // r46 打字 /clear(18992 DESIGN-conversation-reset r5、q_da9c1f):aibd 不在輸出寫字;頁面照 seat_input 的回應寫 —— 成功(by:"typed")寫用了哪份交接單、幾點;409 每個碼一句白話;
+    //   aibd 列了 capabilities.typed_clear 且確定是 claude 席:/clear、/reset、/new 不寫「已交給」、不被「這一席沒有這個指令」擋;codex 的 /new 照舊
+    //   沒列能力、或讀不到是哪一家 ⇒ 和 r45 一樣(afb95 M1 L1、aeb5c M1)
+    const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), blk = W.slice(W.indexOf('  const CLR_RE = '), W.indexOf('  async function hoClear(id) {'));
+    const said = [], cx = { S: { wait: { s1: {} }, ho: { s1: {} }, version: null }, String, Number, Date, window: { __r40Cmd: { _say: (id, t, k) => said.push([id, t, k]) } } }; vm.createContext(cx);
+    vm.runInContext(blk + '\nthis.F = { CLR_RE, CLR_ERR, clrDone, typedClear };', cx);
+    const tc = [null, {}, { capabilities: {} }, { capabilities: { typed_clear: 'true' } }, { capabilities: { typed_clear: true } }].map((v) => { cx.S.version = v; return cx.F.typedClear(); }).join();
+    const at = '2026-12-18T04:05:00Z', d = new Date(at), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const t1 = cx.F.clrDone('s1', { by: 'typed', first_line: true, kept: true, handoff: { name: 'x/HANDOFF-ab12c-1218.md', at } }), used = cx.S.hoUsed && cx.S.hoUsed.s1, gone = !('s1' in cx.S.wait) && !('s1' in cx.S.ho);
+    said.length = 0; const t2 = cx.F.clrDone('s2', { by: 'typed', first_line: false, kept: false, handoff: { name: 'HANDOFF-ab12c-1218.md', at } }), s2 = said.map((x) => x[2]).join(), u2 = cx.S.hoUsed.s2, said3 = said.length, said0 = said[0][1];
+    const rpl = cx.F.clrDone('s3', { by: 'typed', replayed: true, first_line: true, kept: true, handoff: { name: 'HANDOFF-ab12c-1218.md', at } });
+    const re = ['/clear', ' /RESET ', '/new', '/clear do x', 'please /clear', '/clearx'].map((t) => cx.F.CLR_RE.test(t)).join();
+    const I = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), has4 = (z) => I.includes("['" + z + "', ['") || I.includes('["' + z + '", [');
+    const msgs = Object.values(cx.F.CLR_ERR).concat(['已用交接單 {x}({y})清空,開了新的一段', '這份交接單剛才已經清空過;這次沒有再清', '第一句沒送進去:交接單還沒用掉,可以直接對它打字', '這次沒記住新對話,之後「再啟動」會回到舊對話']);
+    ok(t1 === '已用交接單 HANDOFF-ab12c-1218.md(' + hm + ')清空,開了新的一段' && used === at && gone && said3 === 3 && s2 === ',warn,warn' && u2 === undefined && t2 === said0
+      && re === 'true,true,true,true,false,false' && Object.keys(cx.F.CLR_ERR).sort().join() === 'clear_has_files,clear_takes_no_words,clear_use_button,handoff_changed,handoff_path_outside,handoff_stale,idempotency_conflict,no_handoff,restart_refused,seat_busy,seat_running,stop_unconfirmed' && tc === 'false,false,false,false,true'
+      && msgs.every((z) => has4(z) && has4('── ' + z + ' ──')) && !/已清空|已刪除|永久/.test(msgs.join() + blk) && rpl === '這份交接單剛才已經清空過;這次沒有再清'
+      && W.includes('window.__typedClear = () => typedClear();') && W.includes("if (typedClear() && CLR_RE.test(text)) { const m = CLR_ERR[e && (e.code || (e.body && e.body.code))]; if (m) { e.pageMsg = m; clrSay(seatId, m, true); } } ")
+      && W.includes("    if (r && r.by === 'typed' && CLR_RE.test(text)) return clrDone(seatId, r);") && W.includes("=== 'clear_not_a_card_answer') return '卡片的答案不能是 /clear;卡片還在,請選一個答案';") && has4('卡片的答案不能是 /clear;卡片還在,請選一個答案'),
+      'reason: r46_clear_typed_page ' + JSON.stringify([t1, used, gone, said, re, tc]));
+    const run = (prov, t, cap, know) => { const g = mk('seat_x'); if (cap !== undefined) g.win.__typedClear = () => cap; g.win.parent.r40data = { _se: { seats: [{ seat_id: 'seat_x', provider: prov }] } }; g.win.parent.r40model = Object.assign(g.win.parent.r40model || {}, { cmdKnown: () => know === true }); const e = g.key(t), r = g.rows().pop() || ''; return [e.prevented, r]; };
+    const q = [run('claude', '/clear', true), run('claude', '/reset', true), run('codex', '/new', true), run('codex', '/compact', true)];
+    ok(!q[0][0] && q[0][1] === '' && !q[1][0] && q[1][1] === '' && q[2][0] && q[2][1] === '── 這一席沒有 /new 這個指令;沒有送出 ──' && q[3][0],
+      'reason: r46_clear_typed_cmd ' + JSON.stringify(q));
+    // 按「送出」鈕那條路(aeb5c L1):claude 席的 /clear 不先寫「已交給」;codex 照舊寫
+    { const btn = (prov) => { const g = mk('seat_x'); g.win.__typedClear = () => true; g.win.parent.r40data = { _se: { seats: [{ seat_id: 'seat_x', provider: prov }] } }; g.win.parent.r40model = Object.assign(g.win.parent.r40model || {}, { cmdKnown: () => true }); g.inp.value = '/clear'; const e = { target: { id: '', closest: (z) => (z === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; g.H.click(e); return [e.prevented, g.rows().pop() || '']; };
+      const c1 = btn('claude'), c2 = btn('codex'); ok(!c1[0] && c1[1] === '' && !c2[0] && c2[1] === '── 已把 /clear 交給這一席;有沒有照做,看它的回覆 ──', 'reason: r46_clear_typed_button ' + JSON.stringify([c1, c2])); }
+    // 帶附件打 /clear(afb95 L2):真的 sendSeat 走一格 —— 什麼都沒送、附件留著、沒有標等回覆;拿掉附件就送;別家 / 舊 aibd 照舊帶附件送
+    { const b0 = W.indexOf('  function clrFiles(seatId, text) {'), fn = W.slice(b0, W.indexOf('\n  }\n', W.indexOf('  async function sendSeat(', b0)) + 4);
+      const go = async (prov, cap, att, t) => { const acts = [], b = { S: { wait: {}, said: {}, version: { capabilities: { typed_clear: cap } } }, CT: { att: att ? [{ id: 'm1' }] : [], txt: [], fil: [] }, attMax: () => 4, attOver() {}, rgCode: (e) => (e && e.code) || '', waitMark: (id) => { b.S.wait[id] = {}; b.S.said[id] = [1]; }, render() {}, txtPut: async () => [], seatById: () => ({ provider: prov }), pvKey: (p) => p, FILE_SEND_ERR: {}, window: cx.window, act: async (k, x) => { acts.push(x); return { by: 'typed', first_line: true, handoff: {} }; }, Object, Error, String, Number, Date };
+        vm.createContext(b); vm.runInContext(blk + fn + '\nthis.send = sendSeat;', b); let er = ''; try { await b.send('s1', t); } catch (e) { er = e.pageMsg || String(e); } return [acts.length, b.CT.att.length, er, 's1' in b.S.wait]; };
+      const f = [await go('claude', true, true, '/clear'), await go('claude', true, false, '/clear'), await go('claude', true, true, '看這張'), await go('codex', true, true, '/clear'), await go('claude', undefined, true, '/clear')];
+      ok(JSON.stringify(f[0]) === JSON.stringify([0, 1, cx.F.CLR_ERR.clear_has_files, false]) && f.slice(1).every((x) => x[0] === 1 && x[1] === 0 && x[2] === ''), 'reason: r46_clear_keeps_attachments ' + JSON.stringify(f)); }
+    const said1 = (n) => '── 已把 /' + n + ' 交給這一席;有沒有照做,看它的回覆 ──', no1 = (n) => '── 這一席沒有 /' + n + ' 這個指令;沒有送出 ──';
+    const old = []; for (const [prov, cap] of [['claude', false], ['claude', undefined], ['', true]]) for (const n of ['clear', 'reset', 'new']) { const a = run(prov, '/' + n, cap, true), b = run(prov, '/' + n, cap, false); old.push(!a[0] && a[1] === said1(n) && b[0] && b[1] === no1(n) ? 1 : [prov, cap, n, a, b]); }
+    ok(old.length === 9 && old.every((x) => x === 1), 'reason: r46_clear_no_capability_as_before ' + JSON.stringify(old));
+  }
   { // 預覽 8 斜線指令放行(9ad07;afb95 PREREVIEW-pv8 S2–S6):頁面自己攔的先判;清單到了、沒有 ⇒ 不送;在清單 / 清單還沒到 ⇒ 照送,寫「已交給」;/heapdump 一律不開放
     const z = mk('seat_x'); z.st.known = new Set(['compact', 'clear', 'heapdump', 'model', 'login']); // 清單裡有同名 custom 的 model / login(S2)
     const k1 = z.key('/no-such-cmd'), r1 = z.rows().pop(), k2 = z.key('/compact'), r2 = z.rows().pop(), k3 = z.key('/heapdump'), r3 = z.rows().pop(), k4 = z.key('/model sonnet'), k5 = z.key('/login'), r5 = z.rows().pop(), k6 = z.key('/comp'), r6 = z.rows().pop();

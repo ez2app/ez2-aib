@@ -1171,7 +1171,7 @@ k r40/r40-model.js "window.r40data.verRefresh().catch(() => {}); // M2:對話框
 # CK715 清單裡有同名 custom 的 model,就改照字送給 CLI(reason: r45_slash_only_listed —— afb95 PREREVIEW-pv8 S2:頁面自己攔的先判)
 k r40/r40-cmd.js "if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }" "if (c.name === 'model' && known(s, c.name) !== true) { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }"
 # CK716 清單到了、沒有這個名字也照送(會被當一般文字丟給模型)(reason: r45_slash_only_listed —— 18992 FACTS:清單外的被當文字)
-k r40/r40-cmd.js "if (known(s, c.name) === false) {" "if (false) {"
+k r40/r40-cmd.js "if (known(s, c.name) === false && !clrHere(s, c)) {" "if (false) {"
 # CK717 /heapdump 照送(會在席的家目錄桌面寫大檔)(reason: r45_slash_only_listed —— 9ad07)
 k r40/r40-cmd.js "const OFF = { heapdump: '這個指令在這裡不開放' };" "const OFF = {};"
 # CK718 送出後那行寫成「已執行」(reason: r45_slash_only_listed —— afb95 S5)
@@ -1416,6 +1416,34 @@ k r40/r40-owner.js "String((x && x.v) || '')])" "kt(String((x && x.v) || ''))])"
 k r40/r40-cmd.js "fin = (t, k) => { w.text = t; w.kind = k;" "fin = (t, k) => { say(s, t, k);"
 # CK837 「最近使用」少了日文(先紅在 r41_i18n_table_whole;後面還有 r46_slash_recent_lang)
 k r40/r40-i18n.js "['Recently used', '最近使ったもの'," "['Recently used', '',"
+# CK808 打字 /clear 成功後還留著「等它回」(清空不會有回覆)(reason: r46_clear_typed_page —— 18992 DESIGN-conversation-reset r5)
+k ws.js '    delete S.wait[id]; // 清空不會有回覆' '    // 清空不會有回覆'
+# CK809 /clear 被拒(409)時頁面露代號、不寫白話(reason: r46_clear_typed_page)
+k ws.js 'if (m) { e.pageMsg = m; clrSay(seatId, m, true); }' 'if (false) { e.pageMsg = m; clrSay(seatId, m, true); }'
+# CK810 claude 席打 /clear 還寫「已交給這一席」(其實是 aibd 照交接單清空)(reason: r46_clear_typed_cmd)
+k r40/r40-cmd.js '    if (clrHere(s, c)) return; // r46' '    // r46'
+# CK811 codex 席的 /new 也當成清空(不寫已交給、不擋清單外)(reason: r46_clear_typed_cmd —— 18992 N3)
+k r40/r40-cmd.js "clrOn() && brandOf(s, '') === 'claude'" 'clrOn()'
+# CK812 /clearx 也當成 /clear(reason: r46_clear_typed_page)
+k ws.js 'const CLR_RE = /^\s*\/(clear|reset|new)(\s|$)/i;' 'const CLR_RE = /^\s*\/(clear|reset|new)/i;'
+# CK813 第一句沒送進去也把交接單標成用掉(那份其實還在板上)(reason: r46_clear_typed_page)
+k ws.js "if (r.first_line !== false && typeof h.at === 'string')" "if (typeof h.at === 'string')"
+# CK814 卡片答案打 /clear 被拒時頁面露代號(reason: r46_clear_typed_page)
+k ws.js "=== 'clear_not_a_card_answer') return" "=== 'clear_not_a_card_answer_x') return"
+# CK832 aibd 沒列 typed_clear 也當成會照交接單清空(對話被清掉、畫面一句話都沒有;reason: r46_clear_no_capability_as_before)
+k r40/r40-cmd.js "&& clrOn() && brandOf(s, '')" "&& brandOf(s, '')"
+# CK833 讀不到是哪一家也當成 claude(reason: r46_clear_no_capability_as_before —— afb95 L1)
+k r40/r40-cmd.js "brandOf(s, '') === 'claude';" "['', 'claude'].includes(brandOf(s, ''));"
+# CK834 能力不是 true 也算有(reason: r46_clear_typed_page)
+k ws.js 'S.version.capabilities.typed_clear === true' 'S.version.capabilities.typed_clear'
+# CK842 按送出鈕送 /clear 又先寫「已交給」(aeb5c L1;reason: r46_clear_typed_button)
+k r40/r40-cmd.js "if (!clrHere(s, c)) handed(s, c);" "handed(s, c);"
+# CK843 同一份交接單重送也寫「開了新的一段」(aeb5c L2;reason: r46_clear_typed_page)
+k ws.js "if (r.replayed === true) {" "if (false) {"
+# CK844 帶附件打 /clear 沒擋:清了對話又丟附件(afb95 L2;reason: r46_clear_keeps_attachments)
+k ws.js "if (typeof clrFiles === 'function') clrFiles(seatId, text); if (CT.att" "if (CT.att"
+# CK845 別家的席帶附件打 /clear 也擋(reason: r46_clear_keeps_attachments)
+k ws.js "if (!s || pvKey(s.provider) !== 'claude') return;" "if (!s) return;"
 # CK636 草稿暫存預設秒數不是 3(reason: r46_draft_saved_after_pause —— 先紅;r46_draft_secs_setting 排在後面 —— 9ad07「預設 3 秒、設定 1–30」)
 k ws.js "DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 3;" "DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 5;"
 # CK637 一打字就存、不等停手(reason: r46_draft_saved_after_pause —— Andy「打完字停下來的 n 秒內」)
