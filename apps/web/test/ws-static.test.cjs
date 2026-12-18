@@ -9076,7 +9076,13 @@ const shortcutChecks = (async () => {
       SE.push('bbbbb'); box.again(); flush(box);
       const done = { mode: box.S.mode, wb: box.S.whereBack, cur: dlg.cur };
       ok(wait.mode === 'shared' && wait.wb === 'seat_bbbbbxxxxxxxxx' && wait.cur === '' && wait.calls.join() === 'bbbbb' && done.cur === 'bbbbb' && done.mode === 'seat_bbbbbxxxxxxxxx' && done.wb === ''
-        && !/S\.mode = S\.whereBack/.test(ws) && read('apps/web/dist/r40/r40-chat-data.js').includes("    if (typeof window.__wsWhereBack === 'function') window.__wsWhereBack();"), 'reason: r45_m3_back_waits_for_room ' + JSON.stringify([wait, done])); }
+        && !/S\.mode = S\.whereBack/.test(ws) && read('apps/web/dist/r40/r40-chat-data.js').includes("    if (typeof window.__wsWhereBack === 'function') window.__wsWhereBack();"), 'reason: r45_m3_back_waits_for_room ' + JSON.stringify([wait, done]))
+      // 只等兩分鐘(aeb5c VERIFY-r45-pv4-f0ff12562c M;9ad07):換版前就關掉的那一席,人留在共同對話、幾分鐘後它才被開起來 ⇒ 不再自己跳過去(單頁、r40 框都一樣);兩分鐘內照舊等
+      const T0 = Date.now(), late = run({ mode: 'shared', whereBack: 'seat_a', whereBackAt: T0 - 120001, seats: [1] }, ['seat_a']).S, soon = run({ mode: 'shared', whereBack: 'seat_a', whereBackAt: T0 - 1000, seats: [1] }, ['seat_a']).S;
+      const SE2 = ['bbbbb'], dlg2 = { cur: '', calls: [], go(c) { this.calls.push(c); if (SE2.includes(c)) this.cur = c; } };
+      const lateF = flush(run({ mode: 'shared', whereBack: 'seat_bbbbbxxxxxxxxx', whereBackAt: T0 - 300000, seats: [1] }, ['seat_bbbbbxxxxxxxxx'], true, dlg2));
+      ok(late.mode === 'shared' && late.whereBack === '' && soon.mode === 'seat_a' && lateF.S.mode === 'shared' && lateF.S.whereBack === '' && dlg2.calls.length === 0 && dlg2.cur === ''
+        && ws.includes("{ S.whereBack = kw; S.whereBackAt = Date.now(); } };"), 'reason: r45_m3_back_not_after_long ' + JSON.stringify([late, soon, lateF.S, dlg2.calls])); }
   // 2. 框本身的屬性抄新的、多的拿掉;value 屬性不碰
   {
     const root = page('<form><input id="q" data-k="1" value="舊" disabled="disabled" class="a"></form>'), box = root.querySelectorAll('input')[0]; box.value = 'abc'; doc.activeElement = box;

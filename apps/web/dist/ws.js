@@ -136,7 +136,7 @@
   //   配對畫面(還沒有憑證)不拿:拿了就被配對畫面用掉,配好換到的那一頁拿不到(b58db 12-18 實走 r45 換版重現);配好那一下(tick)再拿一次
   //   Ez2 主機那一框(data-part="ez2",也載 ws.js)不登記也不拿:它用同一個鍵,先載入就會把對話框的草稿拿走、收的時候也會蓋掉(aeb5c 複審 89985fc737 N)
   const DRAFTS_HERE = !(typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-part') === 'ez2');
-  const keptBack = () => { if (!DRAFTS_HERE || typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; const kw = AIB_PAGE.kept('ws.where'); if (typeof kw === 'string' && /^seat_[A-Za-z0-9_-]{1,80}$/.test(kw)) S.whereBack = kw; };
+  const keptBack = () => { if (!DRAFTS_HERE || typeof AIB_PAGE !== 'object' || !AIB_PAGE || typeof AIB_PAGE.kept !== 'function') return; if (!token()) return; const kd = AIB_PAGE.kept('ws.drafts'); if (kd && typeof kd === 'object') for (const [m, t] of Object.entries(kd)) if (typeof t === 'string' && t && !S.drafts[m]) S.drafts[m] = t; const kw = AIB_PAGE.kept('ws.where'); if (typeof kw === 'string' && /^seat_[A-Za-z0-9_-]{1,80}$/.test(kw)) { S.whereBack = kw; S.whereBackAt = Date.now(); } };
   if (typeof AIB_PAGE === 'object' && AIB_PAGE && typeof AIB_PAGE.keep === 'function') {
     keptBack();
     // 每份草稿一行一行看(行 = 段):像密碼或鑰匙的那一行整行不留(不截一半),數有幾段沒留,交回 { v, secret } 讓 aib-page.js 在按鈕前先說(afb95 M1)
@@ -16527,6 +16527,8 @@
   let wbT = 0;
   function whereBackTry() {
     const wb = S.whereBack; if (!wb || !S.seats.length) return;
+    // 只等兩分鐘(aeb5c VERIFY-r45-pv4:B 換版前就關了,5 分鐘後才被開起來,畫面沒人碰就自己跳到 B):過了就不再帶人回去,B 的草稿留在 B 那一房
+    if (S.whereBackAt && Date.now() - S.whereBackAt > 120000) { S.whereBack = ''; return; }
     if (S.mode !== 'shared' || !seatById(wb)) { S.whereBack = ''; return; }
     if (!R40_FRAME) { S.mode = wb; S.whereBack = ''; return; }
     if (wbT) return;

@@ -1239,6 +1239,10 @@ k ../ws.js "    if (!R40_FRAME) { S.mode = wb; S.whereBack = ''; return; }" "   
 k r40-chat-data.js "    if (typeof window.__wsWhereBack === 'function') window.__wsWhereBack(); // r45 M3:換版前停的那一席剛進來 ⇒ 現在才換過去" "    // (拿掉)"
 # RS663 重整後要回去的那一席還沒進左欄就放棄(r45 M3 D;r45_m3_back_waits_for_seat)
 k r40-data.js "        if (!S.open.some((x) => x.code === want && x.st === 'ok')) return;" "        if (!S.open.some((x) => x.code === want && x.st === 'ok')) return clearInterval(t);"
+# RS664 換版前停的那一席過了兩分鐘還帶人回去(B 幾分鐘後才被開起來,畫面沒人碰就自己跳;aeb5c VERIFY-r45-pv4 M;r45_m3_back_not_after_long)
+k ../ws.js "    if (S.whereBackAt && Date.now() - S.whereBackAt > 120000) { S.whereBack = ''; return; }" "    if (false) { S.whereBack = ''; return; }"
+# RS665 放回時沒記下是什麼時候放的(兩分鐘的期限永遠不到;r45_m3_back_not_after_long)
+k ../ws.js "{ S.whereBack = kw; S.whereBackAt = Date.now(); } };" "{ S.whereBack = kw; } };"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
