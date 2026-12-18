@@ -31,9 +31,11 @@ pub const BACKGROUND: &str = "background_work";
 /// 12-19: thirty minutes until Andy says another number; this one line is the number).
 pub const RELAY_WAIT_MAX_S: u64 = 30 * 60;
 
-/// How long a [`Force`] holds. The look that gives it and the pass that takes it run every
-/// 30 s each, so a pass always comes by; a relay that does not get to the stop leaves it.
-pub const FORCE_FOR_S: u64 = 120;
+/// How long a [`Force`] holds. The pass takes the seats one after another, each with a stop and
+/// a start of its own, and a letter on its way holds a seat back: two minutes ran out before a
+/// late seat's turn came (aeb5c r46 L1, L2). It may be long because it is worth nothing once
+/// the seat did more work, and everything is read again before the stop ([`may_stop`]).
+pub const FORCE_FOR_S: u64 = 600;
 
 /// The person said 「這次不換」 to a seat that is on the waiting list: it stays there (its own
 /// account's freeing finds it) and is not relayed until the person did something on it.
@@ -124,8 +126,11 @@ pub struct Wait {
     pub account: String,
     pub why: &'static str,
     pub since: u64,
-    /// Since when the reason has been [`BACKGROUND`] without a break.
+    /// Since when the reason has been [`BACKGROUND`] without a break, and the seat did no work
+    /// of its own ([`turned`]).
     pub cap_since: Option<u64>,
+    /// The last text typed to the seat, as the last look found it.
+    pub input: Option<String>,
     pub work: Work,
     /// Its relay has stopped it and is starting it: the pass says how that ended.
     pub moving: bool,
@@ -149,6 +154,7 @@ pub fn note(
     let cap_since = (why == BACKGROUND).then(|| old.and_then(|w| w.cap_since).unwrap_or(now));
     let said = old.is_none_or(|w| w.why != why);
     let since = old.map_or(now, |w| w.since);
+    let input = old.and_then(|w| w.input.clone());
     m.insert(
         seat.to_owned(),
         Wait {
@@ -156,12 +162,30 @@ pub fn note(
             why,
             since,
             cap_since,
+            input,
             work,
             moving: false,
             forced: false,
         },
     );
     said
+}
+
+/// One look at a seat that is not in a turn: the last text typed to it, and whether it `worked`
+/// on it. A turn of work starts the cap's clock over: what it left running is new, and was
+/// counted down after seconds because older work had used the thirty minutes up (afb95 r46 L1).
+/// Whether a wait that was looked at before is to be said again: its cap is at another time.
+pub fn turned(m: &mut Waits, seat: &str, input: Option<String>, worked: bool, now: u64) -> bool {
+    let Some(w) = m.get_mut(seat).filter(|w| !w.moving) else {
+        return false;
+    };
+    let seen = w.input.is_some();
+    w.input = input;
+    if !worked || w.cap_since.is_none() {
+        return false;
+    }
+    w.cap_since = Some(now);
+    seen
 }
 
 /// `account.relay_waits`: no account id, no command line. `cap_at`: when its countdown starts;
@@ -243,6 +267,8 @@ pub struct Force {
     /// Since when the seat waited.
     pub since: u64,
     pub at: u64,
+    /// The last text typed to the seat then: after more work it is not for that work.
+    pub input: Option<String>,
 }
 
 fn forces() -> MutexGuard<'static, BTreeMap<String, Force>> {
@@ -266,6 +292,34 @@ pub fn forced(seat: &str, now: u64) -> bool {
 pub fn force_taken(seat: &str, now: u64) -> Option<Force> {
     let holds = |f: &Force| now.saturating_sub(f.at) < FORCE_FOR_S;
     forces().remove(seat).filter(holds)
+}
+
+/// The [`Force`]s that ran out before a relay came to the stop, taken out.
+pub fn forces_over(now: u64) -> Vec<(String, Force)> {
+    let mut all = forces();
+    let over = |f: &Force| now.saturating_sub(f.at) >= FORCE_FOR_S;
+    let out: Vec<(String, Force)> = all
+        .iter()
+        .filter(|(_, f)| over(f))
+        .map(|(s, f)| (s.clone(), f.clone()))
+        .collect();
+    for (s, _) in &out {
+        all.remove(s);
+    }
+    out
+}
+
+/// `f` of `seat` ran out unused: the cap it was given for is over still, so it is counted down
+/// at the next look and not after another whole wait (aeb5c r46 L1), unless the clock was
+/// started over since. Whether a wait is there to be said.
+pub fn unused(m: &mut Waits, seat: &str, f: &Force) -> bool {
+    let Some(w) = m.get_mut(seat).filter(|w| !w.moving) else {
+        return false;
+    };
+    if f.by == "cap" && w.cap_since == Some(f.at) {
+        w.cap_since = Some(f.at.saturating_sub(RELAY_WAIT_MAX_S));
+    }
+    true
 }
 
 /// Right before the stop, everything read again: may a forced relay stop the seat now? `why`
@@ -475,6 +529,12 @@ impl Carried {
         self.seats.clone()
     }
 
+    /// The person stopped the cap's countdown of `seat`: it stays on the list, and once the stop
+    /// is over it is counted down as any idle seat is, not moved at once (afb95 r46 L2).
+    pub fn left(&mut self, seat: &str) {
+        self.seats.insert(seat.to_owned());
+    }
+
     /// `seat` goes: from here it is a move like any other.
     pub fn goes(&mut self, seat: &str) {
         self.seats.remove(seat);
@@ -670,6 +730,12 @@ mod tests {
         );
         c.goes("a");
         assert_eq!(c.due(2000, &|_| true), set(&["c"]), "reason: carried_twice");
+        c.left("d");
+        assert_eq!(
+            c.due(2000, &|_| true),
+            set(&["c", "d"]),
+            "reason: stopped_seat_not_counted_down"
+        );
     }
 
     fn waiting(why: &'static str, at: u64) -> Waits {
@@ -783,6 +849,7 @@ mod tests {
             why: BACKGROUND,
             since: 1,
             at: 9,
+            input: None,
         };
         assert_eq!(may_stop(&f, Some(BACKGROUND), false, false), Ok(()));
         assert_eq!(may_stop(&f, None, false, false), Ok(()));
@@ -816,6 +883,94 @@ mod tests {
         }
     }
 
+    /// afb95 r46 L1: work a turn left running has the whole wait of its own; a turn with no work
+    /// in it changes nothing (else a seat at its limit that is written to would never go).
+    #[test]
+    fn a_turn_of_work_starts_the_cap_over() {
+        let cap = 100 + RELAY_WAIT_MAX_S;
+        let (mut m, mut c) = (waiting(BACKGROUND, 100), Counts::new());
+        let text = |t: &str| Some(t.to_owned());
+        assert!(
+            !turned(&mut m, "s", text("t1"), true, 110),
+            "reason: said_at_the_first_look"
+        );
+        assert_eq!(
+            m["s"].cap_since,
+            Some(110),
+            "reason: new_work_stopped_early"
+        );
+        note(&mut m, "s", "a", BACKGROUND, Work::default(), 200);
+        assert!(!turned(&mut m, "s", text("t2"), false, cap));
+        assert_eq!(
+            m["s"].cap_since,
+            Some(110),
+            "reason: letters_hold_it_forever"
+        );
+        // counted down, and then it worked: no countdown, and a wait of its own
+        let yes = |_: &str| true;
+        assert_eq!(cap_step(&mut m, &mut c, &yes, 30, cap + 10).shown, ["s"]);
+        assert!(
+            turned(&mut m, "s", text("t3"), true, cap + 20),
+            "reason: new_cap_not_said"
+        );
+        let look = cap_step(&mut m, &mut c, &yes, 30, cap + 40);
+        assert!(
+            look.go.is_empty() && look.dropped == ["s"],
+            "reason: new_work_stopped_early"
+        );
+        assert_eq!(m["s"].since, 100, "reason: wait_started_over");
+        // a wait with no cap gets none; one being moved is left alone
+        let mut m = waiting("receipt_in_flight", 100);
+        assert!(!turned(&mut m, "s", text("t1"), true, 200));
+        assert_eq!(m["s"].cap_since, None, "reason: cap_runs_for_a_receipt");
+        let mut m = waiting(BACKGROUND, 100);
+        m.get_mut("s").unwrap().moving = true;
+        assert!(!turned(&mut m, "s", text("t1"), true, 200));
+        assert_eq!(m["s"].cap_since, Some(100));
+    }
+
+    /// aeb5c r46 L1, L2: a force no relay came to use is not another thirty minutes.
+    #[test]
+    fn an_unused_force_is_counted_down_again() {
+        let s = "seat_force_unused";
+        let f = |by, at| Force {
+            by,
+            why: BACKGROUND,
+            since: 1,
+            at,
+            input: None,
+        };
+        force(s, f("cap", 5000));
+        let mine = |v: Vec<(String, Force)>| v.into_iter().filter(|(x, _)| x == s).count();
+        assert_eq!(
+            mine(forces_over(5000 + FORCE_FOR_S - 1)),
+            0,
+            "reason: force_taken_early"
+        );
+        assert_eq!(mine(forces_over(5000 + FORCE_FOR_S)), 1);
+        assert!(!forced(s, 5001), "reason: force_never_runs_out");
+        let (mut m, mut c) = (waiting(BACKGROUND, 100), Counts::new());
+        let yes = |_: &str| true;
+        m.get_mut("s").unwrap().cap_since = Some(5000);
+        assert!(unused(&mut m, "s", &f("cap", 5000)));
+        assert_eq!(
+            cap_step(&mut m, &mut c, &yes, 30, 5000 + FORCE_FOR_S).shown,
+            ["s"],
+            "reason: another_whole_wait"
+        );
+        // the clock started over since, or the person's own "now" before the cap: as it was
+        for (by, since) in [("cap", 5100), ("person", 5000)] {
+            m.get_mut("s").unwrap().cap_since = Some(since);
+            assert!(unused(&mut m, "s", &f(by, 5000)));
+            assert_eq!(
+                m["s"].cap_since,
+                Some(since),
+                "reason: new_work_stopped_early"
+            );
+        }
+        assert!(!unused(&mut m, "none", &f("cap", 5000)));
+    }
+
     /// K17: a force is for one stop, and not for a stop long after.
     #[test]
     fn a_force_is_used_once_and_runs_out() {
@@ -824,6 +979,7 @@ mod tests {
             why: BACKGROUND,
             since: 1,
             at: 1000,
+            input: None,
         };
         let s = "seat_force_once";
         assert!(!forced(s, 1000) && force_taken(s, 1000).is_none());
@@ -882,6 +1038,7 @@ mod tests {
             why: BACKGROUND,
             since: 100,
             at: 1,
+            input: None,
         };
         assert_eq!(
             forced_event("s", &f, "observed_clean", Some(&after), 2000),

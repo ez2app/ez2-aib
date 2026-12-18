@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RCP1–RCP24 (DESIGN-relay-wait-and-carry-18992-1219 r3 §2.2, §2.4–§2.6; afb95 0M 2L, aeb5c
-# 0M 4L): a seat's own background work is waited for up to the cap, counted down on the same card,
+# RCP1–RCP37 (DESIGN-relay-wait-and-carry-18992-1219 r3 §2.2, §2.4–§2.6; afb95 0M 2L, aeb5c
+# 0M 4L; RCP25 on: the two code reviews of r46, afb95 L1 L2 N1, aeb5c L1 L2 L3 L5): a seat's own background work is waited for up to the cap, counted down on the same card,
 # and stopped only when everything read again still says so; what still runs is said. Each rule,
 # broken, turns its test red. Run from the repo root.
 set -eu
@@ -31,6 +31,18 @@ an_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 la_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail account_relay::tests::a_forced_stop_reads_the_turn_last \
   -- cargo test -p aibd --locked --lib account_relay::tests::a_forced_stop_reads_the_turn_last; }
+tu_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail relay_wait::tests::a_turn_of_work_starts_the_cap_over \
+  -- cargo test -p aibd --locked --lib relay_wait::tests::a_turn_of_work_starts_the_cap_over; }
+un_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail relay_wait::tests::an_unused_force_is_counted_down_again \
+  -- cargo test -p aibd --locked --lib relay_wait::tests::an_unused_force_is_counted_down_again; }
+wo_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail account_relay::tests::a_turn_that_only_hit_the_limit_is_no_work \
+  -- cargo test -p aibd --locked --lib account_relay::tests::a_turn_that_only_hit_the_limit_is_no_work; }
+cr_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail relay_wait::tests::a_carried_seat_is_due_three_minutes_after_the_start \
+  -- cargo test -p aibd --locked --lib relay_wait::tests::a_carried_seat_is_due_three_minutes_after_the_start; }
 # RCP1 the cap the wrong way round (reason: cap_too_early)
 cap_ crates/aibd/src/relay_wait.rs 'now.saturating_sub(c) >= RELAY_WAIT_MAX_S;' 'now.saturating_sub(c) <= RELAY_WAIT_MAX_S;'
 # RCP2 the cap ends a wait for a machine or a receipt too (reason: cap_ends_another_wait)
@@ -66,7 +78,7 @@ sa_ crates/aibd/src/relay_wait.rs '    if !clean.is_empty() && clean.iter().all(
 # RCP17 any name is told to the seat as it is (reason: name_told_as_is)
 sa_ crates/aibd/src/relay_wait.rs '            && (1..=NAME_CHARS).contains(&n.len())' '            || (1..=NAME_CHARS).contains(&n.len())'
 # RCP18 a seat the person stopped is counted down again (reason: cap_after_a_stop)
-ma_ crates/aibd/src/account_relay.rs '        .filter(|s| !b.relay_held.contains_key(s))' '        .filter(|s| !b.relay_held.contains_key(s) || !s.is_empty())'
+ma_ crates/aibd/src/account_relay.rs '        .filter(|s| !held_on_the_list(b, s))' '        .filter(|s| !held_on_the_list(b, s) || !s.is_empty())'
 # RCP19 a seat that is not on the list is counted down (reason: cap_for_the_wrong_seat)
 ma_ crates/aibd/src/account_relay.rs '        .filter(|s| b.waiting.contains_key(s) && !can.contains(s))' '        .filter(|s| !can.contains(s))'
 # RCP20 an older stop holds a seat that came on the list after it (reason: old_stop_holds)
@@ -79,3 +91,29 @@ la_ crates/aibd/src/account_relay.rs '    if let Err(why) = crate::relay_wait::m
 la_ crates/aibd/src/account_relay.rs '    if held_on_the_list(&book, seat_id) {' '    if t == 0 && held_on_the_list(&book, seat_id) {'
 # RCP24 a seat whose handoff ran out while it waited never goes (reason: cap_needs_a_handoff)
 la_ crates/aibd/src/account_relay.rs 'let stuck = stuck || (crate::relay_wait::forced(seat_id, t) && !st.sessions.in_turn(seat_id));' 'let stuck = stuck || (handoff.is_some() && crate::relay_wait::forced(seat_id, t));'
+# RCP25 work a turn left running is counted from the old work (reason: new_work_stopped_early)
+tu_ crates/aibd/src/relay_wait.rs '    if !worked || w.cap_since.is_none() {' '    if worked || w.cap_since.is_none() {'
+# RCP26 a turn that failed on the limit starts the wait over (reason: letters_hold_it_forever)
+wo_ crates/aibd/src/account_relay.rs '    last != input && !stuck_at_limit(failed, last, false)' '    last != input && (failed.is_none() || !stuck_at_limit(failed, last, failed.is_some()))'
+# RCP27 an old failure hides work done after it (reason: new_work_stopped_early)
+wo_ crates/aibd/src/account_relay.rs '    last != input && !stuck_at_limit(failed, last, false)' '    last != input && !stuck_at_limit(failed.and(last), last, false)'
+# RCP28 a wait whose cap moved is not said (reason: new_cap_not_said)
+tu_ crates/aibd/src/relay_wait.rs '    seen' '    seen && now == 0'
+# RCP29 a force no relay used is another whole wait (reason: another_whole_wait)
+un_ crates/aibd/src/relay_wait.rs '    if f.by == "cap" && w.cap_since == Some(f.at) {' '    if f.by == "cap" && w.cap_since == Some(f.since) {'
+# RCP30 an unused force cuts the wait of newer work (reason: new_work_stopped_early)
+un_ crates/aibd/src/relay_wait.rs '    if f.by == "cap" && w.cap_since == Some(f.at) {' '    if f.by == "cap" && w.cap_since >= Some(f.at) {'
+# RCP31 the person’s "now" cuts the wait it did not start (reason: new_work_stopped_early)
+un_ crates/aibd/src/relay_wait.rs '    if f.by == "cap" && w.cap_since == Some(f.at) {' '    if !f.by.is_empty() && w.cap_since == Some(f.at) {'
+# RCP32 a force is thrown away while it holds (reason: force_taken_early)
+un_ crates/aibd/src/relay_wait.rs '    let over = |f: &Force| now.saturating_sub(f.at) >= FORCE_FOR_S;' '    let over = |f: &Force| now.saturating_sub(f.at) >= FORCE_FOR_S / 2;'
+# RCP33 a stopped seat keeps its mark and is moved with no countdown (reason: moved_with_no_countdown)
+an_ crates/aibd/src/account_relay.rs '    book_move_done(seat);' '    let _ = book_moved(seat);'
+# RCP34 a stopped seat is not counted down again (reason: stopped_seat_not_counted_down)
+an_ crates/aibd/src/account_relay.rs '    crate::relay_wait::carried().left(seat);' '    crate::relay_wait::carried().goes(seat);'
+# RCP35 the same, in the list itself (reason: stopped_seat_not_counted_down)
+cr_ crates/aibd/src/relay_wait.rs '        self.seats.insert(seat.to_owned());' '        let _ = self.seats.contains(seat);'
+# RCP36 a refused forced stop is said only for a new reason (reason: refused_stop_not_said)
+la_ crates/aibd/src/account_relay.rs '            wait_noted(st, seat_id, look.wait, look.work, true).await;' '            wait_noted(st, seat_id, look.wait, look.work, in_turn).await;'
+# RCP37 a turn that came and went before the stop is not seen (reason: new_work_stopped_early)
+la_ crates/aibd/src/account_relay.rs '        || worked_since(' '        || f.input.is_none() && worked_since('

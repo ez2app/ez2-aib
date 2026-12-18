@@ -3233,6 +3233,9 @@ fn cap_chosen(seat: &str, now_go: bool) {
         let w = crate::relay_wait::waits();
         w.get(seat).map_or(t, |w| w.since)
     };
+    let input = state_slot()
+        .get()
+        .and_then(|(st, _)| st.sessions.last_input_at(seat));
     crate::relay_wait::counts().remove(seat);
     if now_go {
         let (by, why) = ("person", crate::relay_wait::BACKGROUND);
@@ -3243,10 +3246,15 @@ fn cap_chosen(seat: &str, now_go: bool) {
                 why,
                 since,
                 at: t,
+                input,
             },
         );
         return;
     }
+    // its mark goes: with it, the seat would be moved with no countdown once the stop is over
+    // (afb95 r46 L2). It is counted down again then, as any idle seat on a full account
+    book_move_done(seat);
+    crate::relay_wait::carried().left(seat);
     let had = crate::relay_wait::waits().remove(seat);
     if let Some((st, _)) = state_slot().get().filter(|_| had.is_some()) {
         append_event(
@@ -3460,8 +3468,15 @@ pub fn cap_may(
     seats_movable(b, &listed, live, t, in_use_of_seat, usable)
         .into_iter()
         .filter(|s| b.waiting.contains_key(s) && !can.contains(s))
-        .filter(|s| !b.relay_held.contains_key(s))
+        .filter(|s| !held_on_the_list(b, s))
         .collect()
+}
+
+/// Did a seat work since `input`, the last text typed to it then? A turn that only failed on its
+/// account's limit is no work: counted as some, a full seat that others write to would start
+/// its wait over at every letter and never go.
+fn worked_since(input: Option<&str>, last: Option<&str>, failed: Option<&str>) -> bool {
+    last != input && !stuck_at_limit(failed, last, false)
 }
 
 /// One look at the seats whose own background work has been waited for up to the cap (r3 §2.4):
@@ -3477,7 +3492,23 @@ fn cap_look(
 ) {
     let on = |s: &str, f: &str| in_use(b, s, f);
     let may = cap_may(b, live, can, t, &on, &|id| usable(home, id));
+    // read before the waits are locked; a seat in a turn is looked at once that is over
+    let typed: Vec<(&String, Option<String>, Option<String>)> = live
+        .iter()
+        .filter(|(_, _, busy)| !busy)
+        .map(|(s, _, _)| (s, st.sessions.last_input_at(s), limit_failed_at(s)))
+        .collect();
+    let over = crate::relay_wait::forces_over(t);
     let mut w = crate::relay_wait::waits();
+    let mut say: std::collections::BTreeSet<&String> = Default::default();
+    for (s, f) in &over {
+        say.extend(crate::relay_wait::unused(&mut w, s, f).then_some(s));
+    }
+    for (s, last, failed) in typed {
+        let seen = w.get(s).and_then(|w| w.input.clone());
+        let worked = worked_since(seen.as_deref(), last.as_deref(), failed.as_deref());
+        say.extend(crate::relay_wait::turned(&mut w, s, last, worked, t).then_some(s));
+    }
     let look = {
         let mut c = crate::relay_wait::counts();
         let may = |s: &str| may.iter().any(|x| x == s);
@@ -3485,6 +3516,10 @@ fn cap_look(
     };
     let waits = w.clone();
     drop(w);
+    for s in say {
+        let e = crate::relay_wait::waits_event(s, &waits[s]);
+        append_event(st, "account.relay_waits", e);
+    }
     for s in &look.shown {
         let fam = live.iter().find(|(x, _, _)| x == s);
         let fam = fam.map_or("", |(_, f, _)| f.as_str());
@@ -3502,6 +3537,7 @@ fn cap_look(
     for s in &look.go {
         let (by, why) = ("cap", crate::relay_wait::BACKGROUND);
         let since = waits.get(s).map_or(t, |w| w.since);
+        let input = waits.get(s).and_then(|w| w.input.clone());
         crate::relay_wait::force(
             s,
             crate::relay_wait::Force {
@@ -3509,6 +3545,7 @@ fn cap_look(
                 why,
                 since,
                 at: t,
+                input,
             },
         );
     }
@@ -3557,8 +3594,24 @@ fn end_waits(st: &AppState, b: &Book, t: u64) {
 }
 
 /// A relay of `seat` held by its own work (`why`): the wait kept ([`crate::relay_wait::note`])
-/// and said once for each reason.
-async fn wait_noted(st: &AppState, seat: &str, why: &'static str, work: crate::relay_wait::Work) {
+/// and said once for each reason. `always`: said though the reason is the same, because the
+/// page was told that the seat goes; with no `why`, the wait is said as it stands.
+async fn wait_noted(
+    st: &AppState,
+    seat: &str,
+    why: Option<&'static str>,
+    work: crate::relay_wait::Work,
+    always: bool,
+) {
+    let Some(why) = why else {
+        let e = crate::relay_wait::waits()
+            .get(seat)
+            .map(|w| crate::relay_wait::waits_event(seat, w));
+        if let Some(e) = e {
+            crate::seats::side_event(st, "account_relay", "account.relay_waits", e).await;
+        }
+        return;
+    };
     let (store, id) = (st.store.clone(), seat.to_owned());
     let meta = tokio::task::spawn_blocking(move || store.seat_meta(&id))
         .await
@@ -3574,8 +3627,8 @@ async fn wait_noted(st: &AppState, seat: &str, why: &'static str, work: crate::r
     let account = in_use(&read_book(&home), seat, f.name);
     let event = {
         let mut w = crate::relay_wait::waits();
-        crate::relay_wait::note(&mut w, seat, &account, why, work, now())
-            .then(|| crate::relay_wait::waits_event(seat, &w[seat]))
+        let new = crate::relay_wait::note(&mut w, seat, &account, why, work, now());
+        (new || always).then(|| crate::relay_wait::waits_event(seat, &w[seat]))
     };
     if let Some(e) = event {
         crate::seats::side_event(st, "account_relay", "account.relay_waits", e).await;
@@ -4519,12 +4572,18 @@ async fn stop_forced(
 ) -> Result<(), &'static str> {
     let look = seat_work(st, seat_id).await?;
     // a book that cannot be found says nothing of a stop the person made: taken for one
-    let held = crate::plugins_page::home_now()
-        .is_none_or(|h| read_book(&h).relay_held.contains_key(seat_id));
-    let in_turn = st.sessions.in_turn(seat_id);
+    let held =
+        crate::plugins_page::home_now().is_none_or(|h| held_on_the_list(&read_book(&h), seat_id));
+    // a turn that came and went since the force was given counts as one (afb95 r46 N1)
+    let in_turn = st.sessions.in_turn(seat_id)
+        || worked_since(
+            f.input.as_deref(),
+            st.sessions.last_input_at(seat_id).as_deref(),
+            limit_failed_at(seat_id).as_deref(),
+        );
     if let Err(why) = crate::relay_wait::may_stop(&f, look.wait, held, in_turn) {
-        if let Some(w) = look.wait.filter(|_| !held) {
-            wait_noted(st, seat_id, w, look.work).await;
+        if !held {
+            wait_noted(st, seat_id, look.wait, look.work, true).await;
         }
         return Err(why);
     }
@@ -4558,7 +4617,7 @@ async fn stop_seat(
     // a relay waits on the reason in three states, and the wait is kept and said
     let busy = if emergency { look.busy } else { look.wait };
     if let Some(why) = busy.filter(|_| !emergency) {
-        wait_noted(st, seat_id, why, look.work).await;
+        wait_noted(st, seat_id, Some(why), look.work, false).await;
         return Err(why);
     }
     stop_running(st, &look.running).await?;
@@ -11539,6 +11598,9 @@ mod tests {
         assert!(held_on_the_list(&held, "s1"), "reason: stop_forgotten");
         held.relay_held.insert("s1".into(), 49);
         assert!(!held_on_the_list(&held, "s1"), "reason: old_stop_holds");
+        // a stop from before it came on the list: the pass relays it, so the cap counts it
+        // (aeb5c r46 L5: it would wait for its background work with no end)
+        assert_eq!(may(&held, false, &[]), ["s1"], "reason: old_stop_holds");
         assert!(!held_on_the_list(&b, "s1") && !held_on_the_list(&held, "s_idle"));
         b.limits.insert("claude:a".into(), Limit { until: 9000 });
         assert!(may(&b, false, &[]).is_empty(), "reason: cap_to_nothing");
@@ -11563,15 +11625,34 @@ mod tests {
             "reason: now_waited"
         );
         put();
+        book_moves().lock().unwrap().insert(s.to_owned());
         cap_chosen(s, false);
         assert!(
             !rw::counts().contains_key(s) && !rw::waits().contains_key(s),
             "reason: stop_not_taken"
         );
+        // afb95 r46 L2: once the stop is over it is counted down, not moved at once
+        assert!(!book_moved(s), "reason: moved_with_no_countdown");
+        let long_after = now() + rw::CARRIED_AFTER_S;
+        let due = rw::carried().due(long_after, &|_| true);
+        assert!(due.contains(s), "reason: stopped_seat_not_counted_down");
+        rw::carried().goes(s);
         assert!(
             rw::force_taken(s, now()).is_none(),
             "reason: stop_is_a_force"
         );
+    }
+
+    /// afb95 r46 L1, N1: work of the seat's own since a text; a turn that only failed on its
+    /// account's limit is none.
+    #[test]
+    fn a_turn_that_only_hit_the_limit_is_no_work() {
+        let (t1, t2, t3) = (Some("t1"), Some("t2"), Some("t3"));
+        assert!(!worked_since(t1, t1, None), "reason: same_text_is_new_work");
+        assert!(worked_since(t1, t2, None), "reason: new_work_stopped_early");
+        assert!(worked_since(t1, t3, t2), "reason: new_work_stopped_early");
+        assert!(!worked_since(t1, t2, t3), "reason: letters_hold_it_forever");
+        assert!(!worked_since(None, None, None));
     }
 
     /// r3 §2.5 the order: in a forced stop whether the seat is in a turn is the last thing read,
@@ -11606,6 +11687,14 @@ mod tests {
             stop[turn..go].matches(".await").count(),
             1,
             "reason: turn_not_last"
+        );
+        assert!(
+            stop[turn..ask].contains(concat!("|| worked_", "since(\n")),
+            "reason: new_work_stopped_early"
+        );
+        assert!(
+            stop[ask..go].contains(concat!("look.wait, look.work, ", "true).await;")),
+            "reason: refused_stop_not_said"
         );
         let one = body("async fn relay_one(");
         let held = one
