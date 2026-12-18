@@ -154,7 +154,58 @@
     if (DRAFTS_HERE) AIB_PAGE.keep('ws.where', () => (typeof S.mode === 'string' && /^seat_/.test(S.mode) ? S.mode : null));
     // 換到新畫面前等:送出中、標註視窗開著、附件上傳中、貼了還沒送的附件 / 長文 / 檔案(aeb5c VERIFY-r44swap;afb95 忙的判定)。這一版沒有語音輸入
     if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending || !!ANN.el || CT.att.some((a) => a && a.busy) || attCount() > 0);
+  }  // r46 草稿停手暫存(Andy 12-18「真人打字在對話框裡的內容重整後消失…打完字停下來的 n 秒內,左下角『已送出』的地方要顯示 年月日時分秒 xx席位 已儲存」;
+  //   9ad07 第一段):停手 n 秒(預設 3,設定 1–30)存進這個分頁的 sessionStorage ⇒ 一般重新整理留得住;關分頁 / 當機留不住 ⇒ 字照實寫「已暫存(這個分頁)」,不寫「已儲存」。
+  //   像密碼或鑰匙的那一行整行不存(同 SECRETISH);全都像 ⇒「這段沒存」。送出成功就刪。重新整理後輸入框是空的才放回,寫「已還原 〈時間〉 存的草稿」;
+  //   輸入框已經有字(例如重新配對拿回的)不蓋。存取只走 draftStore(put / get / drop / all):第二段換成 aibd draft_put / draft_get 只換這一層。
+  //   Ez2 主機那一框(DRAFTS_HERE false)不存不拿;分頁的 sessionStorage 讀寫不了(私密模式、滿了)⇒ 照實寫沒存
+  const DS_KEY = 'aib.ws.drafts.v1', DS_SECS_KEY = 'aib.r40.draftSecs', DS = { t: 0, m: '', n: 0, rest: {} };
+  const draftStore = {
+    all() { try { const j = JSON.parse(sessionStorage.getItem(DS_KEY) || 'null'); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch (e) { return {}; } },
+    get(m) { const x = draftStore.all()[m]; return x && typeof x.t === 'string' && x.t && Number.isFinite(x.at) ? x : null; },
+    put(m, t, at) { const o = draftStore.all(); o[m] = { t, at }; try { sessionStorage.setItem(DS_KEY, JSON.stringify(o)); return true; } catch (e) { return false; } },
+    drop(m) { const o = draftStore.all(); if (!(m in o)) return; delete o[m]; try { if (Object.keys(o).length) sessionStorage.setItem(DS_KEY, JSON.stringify(o)); else sessionStorage.removeItem(DS_KEY); } catch (e) { /* 刪不掉:下次存會蓋 */ } },
+  };
+  const DS_L = {
+    'zh-TW': { saved: '{t} · {w} 已暫存(這個分頁)', some: ',有 {n} 段沒存(看起來像密碼)', none: '這段沒存(看起來像密碼)', fail: '{w} 的草稿沒存成(這個分頁存不了)', back: '已還原 {t} 存的草稿', held: '有一份 {t} 的草稿沒放回(輸入框已有字)', shared: '共同對話', node: '項目對話' },
+    en: { saved: '{t} · {w} saved for now (this tab)', some: '; {n} line(s) not saved (they look like a password)', none: 'Not saved (it looks like a password)', fail: "{w}'s draft was not saved (this tab can't store it)", back: 'Restored the draft saved at {t}', held: 'A draft from {t} was not put back (the box already has text)', shared: 'Group chat', node: 'Item chat' },
+    ja: { saved: '{t} · {w} 一時保存しました(このタブ)', some: '、{n} 行は保存していません(パスワードのようです)', none: '保存していません(パスワードのようです)', fail: '{w} の下書きを保存できませんでした(このタブに保存できません)', back: '{t} に保存した下書きを戻しました', held: '{t} の下書きは戻していません(入力欄にもう文字があります)', shared: '共同チャット', node: '項目チャット' },
+    ko: { saved: '{t} · {w} 임시 저장함(이 탭)', some: ', {n}줄은 저장하지 않음(비밀번호처럼 보임)', none: '저장하지 않음(비밀번호처럼 보임)', fail: '{w}의 초안을 저장하지 못함(이 탭에 저장할 수 없음)', back: '{t}에 저장한 초안을 되돌림', held: '{t}의 초안은 되돌리지 않음(입력란에 이미 글이 있음)', shared: '공동 대화', node: '항목 대화' },
+  };
+  const dsW = (k, o) => { const T = DS_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || DS_L['zh-TW']; let v = Object.prototype.hasOwnProperty.call(T, k) ? T[k] : DS_L['zh-TW'][k]; for (const [a, b] of Object.entries(o || {})) v = v.split('{' + a + '}').join(String(b)); return v; };
+  const dsStamp = (ms) => { const d = new Date(ms), p = (x) => String(x).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); };
+  const dsSecs = () => { let v = NaN; try { v = Number(localStorage.getItem(DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 3; };
+  const dsWho = (m) => (m === 'shared' ? dsW('shared') : m === 'node' ? dsW('node') : typeof seatById === 'function' && seatById(m) ? seatShort(seatById(m)) : m);
+  // 排著的時候出現了新的錯誤 / 提醒(沒送出、這裡不能用),或人已經換到別的對話 ⇒ 只存、不說話,不蓋掉那一句(aeb5c M1)
+  const dsQuiet = (m) => S.mode !== m || ((S.hintN || 0) !== DS.n && /^(err|warn)$/.test(S.hintKind || ''));
+  function dsSave(m) {
+    const say1 = dsQuiet(m) ? () => {} : say;
+    DS.t = 0; if (!DRAFTS_HERE || !m) return;
+    const t = String(S.drafts[m] || '');
+    if (!t.trim()) { draftStore.drop(m); return; }
+    let secret = 0; const keep = t.split('\n').filter((l) => { if (SECRETISH.test(l)) { secret += 1; return false; } return true; }).join('\n');
+    if (!keep.trim()) { draftStore.drop(m); say1(dsW('none'), 'warn'); return render(); }
+    const at = Date.now();
+    if (!draftStore.put(m, keep, at)) { say1(dsW('fail', { w: dsWho(m) }), 'err'); return render(); }
+    say1(dsW('saved', { t: dsStamp(at), w: dsWho(m) }) + (secret ? dsW('some', { n: secret }) : ''), secret ? 'warn' : ''); render();
   }
+  // 打字時:停手 n 秒才存一次(每打一個字重排,不是固定間隔輪詢)
+  //   換到別的對話打字 ⇒ 前一個還沒存的先存掉(aeb5c L1);框空了 ⇒ 當場刪,不等(共同對話送出後馬上重新整理,送過的那句不會又回到框裡,aeb5c L2)
+  function dsArm(m) { if (!DRAFTS_HERE) return; clearTimeout(DS.t); if (DS.t && DS.m !== m) dsSave(DS.m); DS.t = 0; DS.m = m; DS.n = S.hintN || 0; if (!String(S.drafts[m] || '').trim()) { draftStore.drop(m); return; } DS.t = setTimeout(() => dsSave(m), dsSecs() * 1000); }
+  // 送出成功:那一份刪掉,排著的存檔取消(不然「已送出」會被蓋掉)
+  function dsSent(m) { if (DS.m === m) { clearTimeout(DS.t); DS.t = 0; } draftStore.drop(m); }
+  // 重新整理後:輸入框(S.drafts)是空的才放回;記下時間,換到那個對話時提示列說「已還原」
+  function dsBack() {
+    if (!DRAFTS_HERE) return;
+    for (const [m, x] of Object.entries(draftStore.all())) {
+      if (!x || typeof x.t !== 'string' || !x.t || !Number.isFinite(x.at)) continue;
+      if (!String(S.drafts[m] || '').trim()) { S.drafts[m] = x.t; DS.rest[m] = { back: true, at: x.at }; } else if (S.drafts[m] !== x.t) DS.rest[m] = { back: false, at: x.at };
+    }
+    dsTell(S.mode);
+  }
+  function dsTell(m) { const r = DS.rest[m]; if (!r) return; delete DS.rest[m]; say(dsW(r.back ? 'back' : 'held', { t: dsStamp(r.at) }), r.back ? 'ok' : 'warn'); }
+  dsBack(); // r46:有沒有 aib-page.js 都看這個分頁暫存的草稿
+
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // 訊息內文的 markdown 顯示(9ad07 12-15 Andy「對話中顯示的是 markdown 語法」):先整段 esc,再在跳脫過的字上轉;只產生下面這幾個固定標籤與 class,
   // 原文的任何字都不會變成標籤或屬性(ol 的 start 只放數字)。範圍:**粗體**、*斜體*、~~刪除線~~、`行內碼`、``` 區塊、- / * / + / 1. 清單(含層次、[ ] 待辦)、# 到 ###### 標題、| 表格 |、> 引用、--- 分隔線;[字](網址) 與 ![說明](圖) 只留字,不做外部連結。
@@ -545,6 +596,8 @@
   }
   function slotsTake(slotsR) {
     S.aslots = slotsR && Array.isArray(slotsR.slots) ? slotsR.slots : null;
+    // r46 整艙停發:新外框上方那一條(r40-halt.js)的資料;有變才交
+    if (S.aslots && typeof R40_FRAME !== 'undefined' && R40_FRAME) { const H = S.aslots.filter((c) => c && c.kind === 'talk.stopped'), hk = JSON.stringify(H); if (hk !== S.haltK) { S.haltK = hk; try { parent.postMessage({ r40halt: H }, location.origin); } catch (e) { /* 外框不在 */ } } }
     S.slotCounts = slotsR && slotsR.counts && typeof slotsR.counts === 'object' ? slotsR.counts : null;
     { const cn = slotsR && ((slotsR.counts_now && typeof slotsR.counts_now === 'object' && slotsR.counts_now) || (slotsR.meta && typeof slotsR.meta.counts_now === 'object' && slotsR.meta.counts_now)); S.slotCountsNow = cn || null; }
     const cKey = S.slotCounts ? JSON.stringify(S.slotCounts) : '';
@@ -565,6 +618,7 @@
     if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { try { const M = window.parent !== window && window.parent.r40model; if (M && typeof M.sync === 'function') M.sync(S.seats.map((x) => ({ seat_id: x.seat_id, model: x.model || '' }))); } catch (e) { /* 外框不在 */ } }
     netSeen(seats && seats.net_cards); // 3e53b net_cards 張數
     S.sessions = (sessions && sessions.sessions) || [];
+    if (typeof window !== 'undefined' && window.__r40Relay && window.__r40Relay.sess) window.__r40Relay.sess(S.sessions); // r46「還沒重新開」的席開起來了 ⇒ 收卡(r40-relay.js)
     // 519d0 自測 r3 M3:排隊中的場次(state pending)清單不帶位置;逐個讀 GET sessions/<id> 的 queue {position, slots},記下上限
     S.qv = S.qv || {};
     for (const x of S.sessions) if (x.state === 'pending' && x.id) soft(get('/api/v1/sessions/' + encodeURIComponent(x.id), opt)).then((r) => { if ((sig && sig.aborted) || gen !== (S.gen || 0)) return; const q = r && (r.queue || (r.session && r.session.queue)); if (q) { S.qv[x.id] = q; if (Number(q.slots) > 0) S.maxRun = Number(q.slots); } }).catch(() => {});
@@ -1694,7 +1748,7 @@
     if (k === 'hostOpen') { S.ftab = 'host'; ntDrop(m); return render(); }
     if (!s) return;
     if (k === 'give' && S.mode === 'shared') { const i = document.getElementById('inp'); if (i) { const add = '@' + (seatShort(s) || s.seat_id).replace(/\s+/g, '') + ' '; if (!i.value.includes(add)) i.value = (i.value && !/\s$/.test(i.value) ? i.value + ' ' : i.value) + add; i.focus(); } return ntDrop(m); }
-    ntDrop(m); setMode(m.seat); const i = document.getElementById('inp'); if (k === 'give' && i) i.focus();
+    ntDrop(m); openSeat(m.seat); const i = document.getElementById('inp'); if (k === 'give' && i) i.focus();
   }
   function ntFill(m) {
     const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m), sig = [m.next, m.res, k, who, m.res === 'held' ? String(m.hn == null ? '' : m.hn) + (hasAct('next_auto_set') === true ? '+' : '') : ''].join('|');
@@ -5359,7 +5413,7 @@
     : `<button type="button" class="ib tkstop" data-tickpause="1" title="急停:馬上停掉所有席的自動送(設定留著,之後可恢復)">⏸ 全部暫停自動送(${S.ticks.size} 席)</button>`);
   const treeBtn = (s) => (hasTree(s) && !TREE_HOLD ? `<button type="button" class="ppo" data-tree-seat="${esc(s.seat_id)}" data-tree-name="${esc(seatName(s))}" title="只讀看 @${esc(seatName(s))} 自己那一份:改了什麼、提交、檔案">改動</button>` : '');
   // 這一圈讀的事件種類(R1 types=):下面迴圈裡每一種都要在這裡(ws-static perf_worktree_types_cover_loop 核)
-  const WTR_T = () => Object.keys(ACT_EV).concat(['seat.opened', 'seat.worktree_kept', 'seat.worktree_removed', 'seat.tick_stuck', 'seat.tick_sent', 'seat.tick_skipped', 'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed']).join(',');
+  const WTR_T = () => Object.keys(ACT_EV).concat(['seat.opened', 'seat.worktree_kept', 'seat.worktree_removed', 'seat.tick_stuck', 'seat.tick_sent', 'seat.tick_skipped', 'account.relay_waits', 'account.relay_wait_end', 'account.relay_forced', 'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed', 'account.relay_not_started']).join(',');
   async function loadWorktree() {
     if (WTR.off || WTR.busy) return;
     // 9ad07 12-15 ⌘R 慢(A):跟 loadRejoin 一樣,第一次往回讀 1,500 筆事件延後 REJOIN_LATER,不跟首屏搶
@@ -5383,7 +5437,7 @@
         // 0eed7 VERIFY-tick L1:自動送的那句不在共同對話串 ⇒ 頁面從事件 seat.tick_sent / _skipped 畫一行(那句用 digest 對回目前的設定)
         for (const e of ev) if (e.type === 'seat.tick_stuck' && e.payload && (e.payload.seat || e.payload.seat_id)) { const L = (S.tickLog = S.tickLog || []), k = String(e.event_id || e.id || e.global_seq || e.occurred_at + 'stuck'); if (!L.some((x) => x.id === k)) { L.push({ id: k, at: String(e.occurred_at || ''), seat: String(e.payload.seat || e.payload.seat_id), stuck: Number(e.payload.rounds) || 3, why: String(e.payload.why || '') }); if (L.length > 200) L.splice(0, L.length - 200); } }
         for (const e of ev) if ((e.type === 'seat.tick_sent' || e.type === 'seat.tick_skipped') && e.payload && e.payload.seat_id) { const L = (S.tickLog = S.tickLog || []), k = String(e.event_id || e.id || e.global_seq || e.occurred_at + e.payload.seat_id); if (!L.some((x) => x.id === k)) { L.push({ id: k, at: String(e.occurred_at || ''), seat: String(e.payload.seat_id), sent: e.type === 'seat.tick_sent', dig: String(e.payload.digest || ''), why: String(e.payload.reason || '') }); if (L.length > 200) L.splice(0, L.length - 200); } }
-        for (const e of ev) if ((e.type === 'account.relay_countdown' || e.type === 'account.relay' || e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed') && typeof window !== 'undefined' && window.__r40Relay) window.__r40Relay.ev(e); // r45 換帳號倒數卡(r40-relay.js):重開頁面照歷史接著倒數，對話裡留一行
+        for (const e of ev) if ((e.type === 'account.relay_waits' || e.type === 'account.relay_wait_end' || e.type === 'account.relay_forced' || e.type === 'account.relay_countdown' || e.type === 'account.relay' || e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed' || e.type === 'account.relay_not_started') && typeof window !== 'undefined' && window.__r40Relay) window.__r40Relay.ev(e); // r45 換帳號倒數卡(r40-relay.js):重開頁面照歷史接著倒數，對話裡留一行
         for (const e of ev) if (e.type === 'seat.merge_unsafe' && e.payload && e.payload.seat_id) (S.mergeStop || (S.mergeStop = {}))[e.payload.seat_id] = { at: e.occurred_at, why: String(e.payload.why || '') };
         if (r && r.next_cursor != null) WTR.cur = Number(r.next_cursor);
         if (ev.length < 500) break;
@@ -6507,6 +6561,37 @@
   const outFullHtml = (w) => (w === 'details' ? '<div class="ev">工具的細節後面沒有存，回覆照常</div>' : w === 'all' ? '<div class="ev bad">存滿了，後面的回覆也沒有存；再啟動這一席就會繼續存</div>' : '<div class="ev bad">輸出太多,後面沒有存</div>');
   const outFull = (items) => items.some((it) => it.type === 'session.output_truncated' && /^(details|all)$/.test((it.payload || {}).what));
   const OUT_LOST = { text: '', err: false, lost: true };
+  // r46「讀檔」那一列讀的是共用資料夾裡的圖 ⇒ 旁邊一顆「看這張圖」,點了在預覽層看(Andy 12-19「這種有圖的，要能點擊鏈結 打開查看圖片」;DESIGN-artifact-open-in-browser r2 乙第一步)
+  //   看這一列的工具輸入(讀檔、完整路徑、副檔名),不看結果的「[圖片]」:大圖的結果是「結果太大」,那種最想點(aeb5c L1)。還在跑、失敗、沒有存 ⇒ 不給
+  //   這裡只決定畫不畫鈕;能不能看由 aibd 的 file_view 當場重查(共用資料夾、沒有連結、真的是圖、4 MB 內)。送的是原始完整路徑與這個視窗的席
+  function wkPic(c, res, seatId) {
+    if (typeof window === 'undefined' || !window.__r40Arts || typeof window.__r40Arts.look !== 'function' || typeof window.__hasAct !== 'function' || window.__hasAct('file_view') !== true) return '';
+    if (!res || res.err || res.lost || !seatId || toolKey(c && c.name) !== 'Read') return '';
+    const p = c.input && typeof c.input.file_path === 'string' ? c.input.file_path : '';
+    if (!/[\\/]\.ez2-aib[\\/]pending[\\/]/.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p) || !/\.(png|jpe?g|webp|gif)$/i.test(p)) return '';
+    return `<button type="button" class="s" data-wkpic="${esc(p)}" data-wkpseat="${esc(seatId)}" title="看到的是這個檔現在的樣子,不一定和當時讀的一樣">看這張圖</button>`;
+  }
+  // 一列 = 工具列 +(有圖才有)右邊那顆鈕;沒有圖的列一個字不變
+  const wkRow = (c, res, seatId) => { const b = wkPic(c, res, seatId); return b ? `<div class="artvs wkpv">${wkHtml(c, res)}${b}</div>` : wkHtml(c, res); };
+  // 「傳訊息給 @席」那一列(Andy 12-19:「把他預設收合起來，只顯示到 席位 hover 才打開全部，點擊 logo+AI模型 才打開」「要能省資源的方式來設計」;規格 9ad07 MOCK-send-row-seat r3):
+  //   平常只畫「傳訊息給 @001c4」;滑到 / 鍵盤停到 / 點到 @席 才組出「| 人格 | 標誌 + 模型」,離開就從頁面拿掉,整頁最多一份;模型是那一席現在的
+  //   只認頁面手上清單裡有的席(查不到照舊只寫代號、不展開);一個字都不問後端、沒有計時器、沒有動畫;外層不是按鈕(鈕裡不能再放鈕),右邊的箭頭才是鈕;標誌用 brandBox(不用 logo():那個自己會停鍵盤、會浮頭像卡)
+  const sndOf = (c) => { if (typeof AVC_ON !== 'function' || !AVC_ON() || !c || toolKey(c.name) !== 'seat_send') return null; return seatById(String((c.input && c.input.to) || '')) || null; };
+  const sndMore = (s) => `<span class="sndm" data-no-t><i>|</i><b title="${esc(avcName(s))}">${esc(avcName(s))}</b>${isArch(s) ? `<em>${esc(SND_W[toolLg()][1])}</em>` : ''}<i>|</i><button type="button" class="sndgo" data-openseat="${esc(s.seat_id)}" title="${esc(SND_W[toolLg()][0])}">${brandBox(s.provider)}<span>${esc(avcModel(s))}</span></button></span>`;
+  const SND_W = { 'zh-TW': ['開這位 AI 的個人對話', '已封存', '展開或收起這一列', '停在這裡會顯示人格和 AI 模型'], en: ['Open this AI’s own conversation', 'Archived', 'Expand or collapse this row', 'stay here to see its persona and AI model'], ja: ['この AI との個別の会話を開く', 'アーカイブ済み', 'この行を開く・たたむ', 'ここで止まると役割と AI モデルが出ます'], ko: ['이 AI와의 개별 대화 열기', '보관됨', '이 줄 펼치기・접기', '여기에 머물면 역할과 AI 모델이 나옵니다'] };
+  let SND = null; // 現在展開的那一個 @席(整頁最多一個)
+  function sndAt(t) {
+    const el = t && t.closest ? t.closest('[data-sndto]') : null; if (el === SND && (!el || el.querySelector('.sndm'))) return; // 同一列被重畫會拿掉那一段 ⇒ 滑鼠還在上面就補回來(afb95 L1)
+    if (SND) { const m = SND.querySelector('.sndm'); if (m) m.remove(); SND = null; }
+    const s = el && seatById(el.dataset.sndto); if (!s) return;
+    el.insertAdjacentHTML('beforeend', sndMore(s)); SND = el;
+  }
+  const sndKeep = () => !!SND && (SND.matches(':focus-visible') || !!SND.querySelector(':focus-visible')); // 鍵盤停在上面:滑鼠經過別處不收
+  if (typeof document !== 'undefined' && typeof AVC_ON === 'function' && AVC_ON()) { // 整頁一組
+    document.addEventListener('pointerover', (e) => { if (!sndKeep()) sndAt(e.target); }, { passive: true });
+    document.addEventListener('focusin', (e) => sndAt(e.target));
+    document.documentElement.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch' && !sndKeep()) sndAt(null); });
+  }
   function wkHtml(c, res) {
     const id = String(c.id || ''), open = id && S.wkOpen && S.wkOpen.has(id), all = id && S.wkAll && S.wkAll.has(id);
     const st = !res ? '<span class="wkst run">執行中</span>' : res.lost ? '<span class="wkst soft">沒有存</span>' : res.big ? `<span class="wkst soft">${res.big.tr ? '結果很長,下面點開讀全文' : '結果太大'}</span>` : res.err ? (String(res.text || '').trim() ? '<span class="wkst soft" title="指令跑完了,但回了不是 0 的結束碼(例:搜尋沒對到)。不一定是壞事,點開看輸出">回了失敗碼</span>' : '<span class="wkst bad">出錯</span>') : '<span class="wkst">▸</span>';
@@ -6521,6 +6606,11 @@
       }
     }
     const raw = typeof toolRaw === 'function' ? toolRaw(c) : ''; // 原始名稱：滑過看得到，點開的第一行也寫(查問題用;SPEC-tool-words 第 4 條)
+    const to = typeof sndOf === 'function' ? sndOf(c) : null;
+    if (to) { // 外層帶 data-wk:點空白處或右邊箭頭照舊展開;點 @席 只展開那一小段(最後面的按一下分派)
+      const [a, z] = TOOL_W[toolLg()].seat_send[1].split('{x}');
+      return `<div class="wkb ${open ? 'open' : ''}"><div class="wk wkx snd${res && res.err ? ' err' : ''}" data-wk="${esc(id)}"${raw ? ` title="${esc(raw)}"` : ''}><span class="sndl"><span>${esc(a)}</span><span class="sndto" data-sndto="${esc(to.seat_id)}" tabindex="0" role="group" aria-label="${esc(toolSeat(to.seat_id) + ' · ' + SND_W[toolLg()][3])}"><u>${esc(toolSeat(to.seat_id))}</u></span><span>${esc(z)}</span></span><button type="button" class="sndx" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc([a + toolSeat(to.seat_id) + z, st.replace(/<[^>]*>/g, '').replace('\u25b8', ''), SND_W[toolLg()][2]].filter(Boolean).join(' · '))}">${st}</button></div>${open && raw ? `<div class="wkname">${esc(raw)}</div>` : ''}${body}</div>`;
+    }
     return `<div class="wkb ${open ? 'open' : ''}"><button type="button" class="wk wkx ${/^(Bash)$/.test(c.name) ? 'v' : ''}${res && res.err ? ' err' : ''}" data-wk="${esc(id)}" aria-expanded="${open ? 'true' : 'false'}"${raw ? ` title="${esc(raw)}"` : ''}><span>${esc(toolLine(c))}</span>${st}</button>${open && raw ? `<div class="wkname">${esc(raw)}</div>` : ''}${body}</div>`;
   }
   // c44(7ebca 18:44 / 519d0 18:45):GET usage 的 now + 每列 turn_started_at / turn_output_at。
@@ -6659,7 +6749,7 @@
         let tn = 0;
         for (const [ci, c] of j.message.content.entries()) {
           if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text, ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); const row = { t: at, key, rawTx: tx, tu: null, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(ok, tx)}${favBtn(ok, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu), get h() { return this.mk(true); } }; rows.push(row); lastTx = row; } // 複製與 ☆(fc7f9 12-07)在展開的卡上;key 照 main 的 o:<session>:<序號>,收過的 ☆ 對得上
-          else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id) || (full ? OUT_LOST : undefined)) });
+          else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: (typeof wkRow === 'function' ? wkRow : wkHtml)(c, RES.get(c.id) || (full ? OUT_LOST : undefined), seatId) });
         }
         continue;
       }
@@ -7444,7 +7534,7 @@
       const s = seatById(n.seat) || { seat_id: n.seat, provider: 'claude' };
       return { t: n.t, key: 'an:' + n.t + ':' + n.seat, mk: (open) => `<div class="msg ${open ? '' : 'fold '}auto fail" data-mkey="an:${esc(n.t)}:${esc(n.seat)}"><div class="who">${logo(s, 'sm')}<b class="wn">${esc(seatShort(s))}</b><span class="autot bad">已自動停止</span><span class="msg-pv">${esc(n.msg)}</span><span class="msg-tm">${tfs(n.t, null, false)}</span><span class="msg-chv" aria-hidden="true">${CHV_SVG}</span></div><div class="msg-det"><div class="msg-det-in"><div class="body">${esc(n.msg)}</div><div class="tm">${tfs(n.t, fullT(n.t), false)}</div></div></div></div>` };
     });
-    const allRows = direct.concat(itemRows(), pairRows(), noteRows, tickRows(), runRows(), actRows()).sort((a, b) => a.t.localeCompare(b.t));
+    const allRows = direct.concat(itemRows(), pairRows(), noteRows, tickRows(), runRows(), actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort((a, b) => a.t.localeCompare(b.t)); // r46:共同對話裡打了這裡不能用的指令,那一行(r40-cmd)也畫在這裡
     return tlCap('shared', foldMsgList(allRows, 'shared')); // 9ad07 12-15:共同對話也只畫最近 TL_CAP 列,更早的留在資料裡,按「看更早」再畫
   }
   // 席與席之間的一對一信:寄件席 → 收件席,跟真人的話分開一個樣子
@@ -7911,7 +8001,8 @@
     const P = slProvs(SL.ctx), q = SL.q.toLowerCase();
     const pre = (x) => (q && x.name.toLowerCase().startsWith(q) ? 0 : 1), ord = (a, b) => pre(a) - pre(b) || a.name.localeCompare(b.name);
     const seen = new Set(), A = [], X = [], B = [];
-    const take = (arr, x) => { const k = x.name.toLowerCase(); if (seen.has(k)) return; seen.add(k); arr.push(x); };
+    const X0 = typeof window !== 'undefined' ? window.__r40Cmd : null, nhas = (k) => !!(X0 && typeof X0.isNh === 'function' && X0.isNh(k)); // 這裡不能用的不放進可選的那幾組(CLI 清單有 /color),只在下面灰的那組列一次
+    const take = (arr, x) => { const k = x.name.toLowerCase(); if (seen.has(k) || nhas(k)) return; seen.add(k); arr.push(x); };
     for (const x of (SL.list || []).filter((y) => slOn(y, P))) take(A, Object.assign({ g: 'a' }, x));
     const own = [];
     for (const id of slSeatIds(SL.ctx)) for (const x of (SSK[id] && SSK[id].list) || []) own.push({ name: x.name, description: String(x.desc || ''), hint: String(x.hint || ''), aliases: Array.isArray(x.aliases) ? x.aliases : [], o: sskOrigin(x) });
@@ -7952,8 +8043,13 @@
     // 三階底色(Andy 12-18 15:57,經 9ad07):每組(標題 + 列)包一層 slgrp;光棒在的那組帶 cur = 第二階,光棒那一列 = 第三階,其他組 = 第一階(底色見 ws.css slgrp)
     const grp = (t, Xs, off, why, fine) => (Xs.length ? `<div class="slgrp${sel >= off && sel < off + Xs.length ? ' cur' : ''}" role="group" aria-label="${esc(t)}"><div class="slg" role="presentation">${esc(t)}</div>${Xs.map((x, k) => row(x, k + off)).join('')}</div>` : why && (!SL.q || !fine) ? `<div class="slgrp" role="group" aria-label="${esc(t)}"><div class="slg" role="presentation">${esc(t)}</div><div class="slwhy">${esc(why())}</div></div>` : '');
     const body = grp('最近使用', Rc, 0) + grp('自訂', A, Rc.length, slWhy, !!SL.list && !SL.err) + grp('AIB', X, Rc.length + A.length) + grp(brand, B, Rc.length + A.length + X.length, sskWhy, !/^讀不到/.test(sskWhy()));
-    if (!body) return SL_NONE; // 打了字兩組都沒有符合 = 不擋眼(例:打路徑);打了字時,沒符合的那組只在讀不到時寫原因
-    return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${body}${L.length ? '<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div>' : ''}</div>`;
+    // r46(Andy「/login 應該一樣要帶出 /login 但灰階 後面補 要用 左下的 AI登入取代」;9ad07 (d)):這裡不能用的指令打到對得上就列在最後一組,
+    //   灰的、aria-disabled、沒有 data-slpick ⇒ 不在 L 裡:↑↓ 跳過、Enter / Tab 不放進框;後面寫去哪裡做,有去處的放同一顆去處鈕(r40-cmd 接點)。表只在 r40-cmd.js
+    const NH = typeof window !== 'undefined' && window.__r40Cmd && typeof window.__r40Cmd.notHere === 'function' ? window.__r40Cmd.notHere(SL.q) : [];
+    const nhRow = (x) => `<div class="slr off" role="option" aria-disabled="true" aria-selected="false"><b>/${esc(x.name)}</b><small>${esc('這裡不能用 · ' + x.hint)}</small>${typeof window.__r40Cmd.goBtn === 'function' ? window.__r40Cmd.goBtn(x.go) : ''}</div>`;
+    const nh = NH.length ? `<div class="slg" role="presentation">${esc('這裡不能用')}</div>${NH.map(nhRow).join('')}` : '';
+    if (!body && !nh) return SL_NONE; // 打了字兩組都沒有符合 = 不擋眼(例:打路徑);打了字時,沒符合的那組只在讀不到時寫原因
+    return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${body}${nh}${L.length ? '<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div>' : ''}</div>`;
   }
   // 只亮一列(9ad07 預覽 8,FACTS-pv8-andy-shots 第 1 點):滑鼠「移動」到哪一列,光棒(SL.sel)就到哪一列,Enter 送的就是亮的那一列;hover 不自己上色(ws.css)。
   //   不在重畫時跟滑鼠位置(鍵盤移過去、滑鼠沒動 ⇒ 不搶回);座標沒變的 mousemove(捲動 / 重畫時瀏覽器補發的)不算。就地換 class,不整塊重畫(捲動位置不跳)
@@ -8112,13 +8208,75 @@
     const miss = ['send_history_list', 'fav_add', 'fav_edit', 'fav_move', 'fav_cats_set', 'screen_capture'].filter((t) => !ctHas(t)); // 收藏的每一種寫法都存得進 aibd 才拿掉「還不會保存」
     const pop = CT.histOpen ? ctHistHtml() : CT.favOpen ? ctFavHtml() : '';
     const row = inRow ? '' : `<div class="rowb ctrow">${shotGroup()}<span class="rsep" aria-hidden="true"></span>${needTab()}<span class="tabw tabr"><button type="button" class="bt tab tfav${CT.favOpen ? ' on' : ''}" data-ct="fav" aria-expanded="${!!CT.favOpen}" title="向上打開收藏清單">指令 ${typeof chvSpan === 'function' ? chvSpan(!CT.favOpen) : ''}</button></span></div>`;
-    return `<div class="ctw">${pop}${row}${typeof shotPickHtml === 'function' ? shotPickHtml() : ''}${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length || CT.txt.length || (CT.fil || []).length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc">${a.thumb ? `<img class="atimg" src="${esc(a.thumb)}" alt="圖 ${k + 1}" data-attbig="${k}" title="點開放大">` : '<span class="atimg atwait" aria-label="讀圖中">…</span>'}<button type="button" class="atann" data-attedit="${k}" title="標註這張" aria-label="標註圖 ${k + 1}" ${a.thumb ? '' : 'disabled'}>✎</button><button type="button" class="atx" data-attx="${k}" aria-label="拿掉圖 ${k + 1}">×</button></span>`).join('')}${txtChips()}${(CT.fil || []).length ? filChips() : ''}<span class="cth">${CT.att.length ? '點縮圖放大 · ✎ 標註 · ' : ''}送出時一起交給這一席(${CT.txt.length || (CT.fil || []).length ? '圖、長文、檔案合計' : ''}最多 4 個)</span></div>${txtPeek()}` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${typeof ctAutoFavHtml === 'function' ? ctAutoFavHtml() : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
+    return `<div class="ctw">${pop}${row}${typeof shotPickHtml === 'function' ? shotPickHtml() : ''}${miss.some((t) => t !== 'screen_capture') ? `<div class="ctn ctmiss">${esc(ctMissWord())}</div>` : ''}${CT.att.length || CT.txt.length || (CT.fil || []).length ? `<div class="atts">${CT.att.map((a, k) => `<span class="atc">${a.thumb ? `<img class="atimg" src="${esc(a.thumb)}" alt="圖 ${k + 1}" data-attbig="${k}" title="點開放大">` : '<span class="atimg atwait" aria-label="讀圖中">…</span>'}<button type="button" class="atann" data-attedit="${k}" title="標註這張" aria-label="標註圖 ${k + 1}" ${a.thumb ? '' : 'disabled'}>✎</button><button type="button" class="atx" data-attx="${k}" aria-label="拿掉圖 ${k + 1}">×</button></span>`).join('')}${txtChips()}${(CT.fil || []).length ? filChips() : ''}<span class="cth">${CT.att.length ? '點縮圖放大 · ✎ 標註 · ' : ''}送出時一起交給這一席(${CT.txt.length || (CT.fil || []).length ? '圖、長文、檔案合計' : ''}最多 ${attMax()} 個)</span></div>${txtPeek()}` : ''}${CT.note ? `<div class="ctn">${esc(CT.note)}</div>` : ''}${typeof ctAutoFavHtml === 'function' ? ctAutoFavHtml() : ''}${CT.pick ? ctPickHtml() : ''}</div>`;
   }
   // B42(9ad07 NOTE-long-paste 12-07,Andy「多字變成文件檔?」):貼上超過 8 KB 或 200 行、或拖進 .txt / .md / .html ⇒ 不放進輸入框,
   // 改成附件塊(可展開、可拿掉);送出時經 aibd text_put 存起來(001c4 DESIGN-b42-long-paste r0:拷進那一席的 附件/,檔名由 aibd 起),
   // 跟附圖同一條 media 交給這一席。NUL 由頁面先去掉(aibd 只擋不改,改了 sha 就對不上)。
   // 輸入框不再無聲截斷;整句超過 aibd 收的 32 KB ⇒ 先說「太長,已改成附件」,不偷切
-  const PASTE_BIG = 8192, PASTE_LINES = 200, PASTE_MAX = 2 * 1048576, SEND_MAX = 32768, ATT_MAX = 4;
+  const PASTE_BIG = 8192, PASTE_LINES = 200, PASTE_MAX = 2 * 1048576, SEND_MAX = 32768;
+  // r46 附件上限(Andy「截圖上限開放至8張，也要有一個設定頁，如果超過，要跳出限置頁可設定」;9ad07 (e);18992 DESIGN-attach8-drafts bee2dc02):
+  //   數字只照 aibd 回報的 capabilities.attach {max, min, ceiling}(圖、長文、檔案合計);頁面不寫 8。外框(r40data._ver)先看:設定頁改了那邊先知道;再看這一框讀到的。
+  //   舊 aibd 沒報 = 4(它只收 4)。超過 ⇒ 跳一個小窗:一次最多 N 個、這次幾個沒放進來;能改就當場改(attach_limit_set {max},min–ceiling)、前往設定、知道了
+  const ATT_OLD = 4, ATL_SET = 'attach_limit_set';
+  const attCapOf = (v) => { const a = v && v.capabilities && v.capabilities.attach; return a && typeof a === 'object' && Number.isInteger(a.max) && a.max >= 1 ? a : null; };
+  const attCap = () => { let a = null; try { const R = typeof window !== 'undefined' && window.parent !== window ? window.parent.r40data : null; a = attCapOf(R && R._ver); } catch (e) { a = null; } return a || attCapOf(typeof S !== 'undefined' ? S.version : null); };
+  const attMax = () => { const a = attCap(); return a ? a.max : ATT_OLD; };
+  const attFull = () => '附件一次最多 ' + attMax() + ' 個(圖、長文、檔案合計),先送出或拿掉一個';
+  const ATL = { open: false, miss: 0, sent: 0, left: 0, val: null, busy: false, msg: null };
+  // 外框的「設定」那一頁、捲到「附件上限」(r40acct.openSet);拿不到外框(舊頁)就不放這顆
+  const atlSetFn = () => { try { const A = window.parent !== window && window.parent.r40acct; return A && typeof A.openSet === 'function' ? A.openSet : null; } catch (e) { return null; } };
+  // sent:共同對話先送了幾個(多的留在輸入框,不是沒放進來;afb95 L2)
+  function attOver(miss, sent) { ATL.open = true; ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0; ATL.left = ATL.sent ? miss : 0; ATL.miss = !ATL.sent && Number.isInteger(miss) && miss > 0 ? miss : 0; ATL.msg = null; ATL.val = null; ATL.note = CT.note = attFull(); atlPaint(); }
+  if (typeof window !== 'undefined') { window.__attMax = attMax; window.__attOver = attOver; window.__attSet = (n) => attSetLocal(n); window.__sharedBack = sharedBack; } // 共同對話送出(r40-chat-data.js __say)用同一個數字、同一個小窗
+  function atlHtml() {
+    if (!ATL.open) return '';
+    const a = attCap(), n = attMax(), can = !!(a && Number.isInteger(a.ceiling) && hasAct(ATL_SET) === true), lo = a && Number.isInteger(a.min) && a.min >= 1 ? a.min : 1, dis = ATL.busy ? ' disabled' : '';
+    const set = can ? `<div class="atlset"><span>改成</span><input type="number" class="atlnum" data-atlnum min="${lo}" max="${a.ceiling}" step="1" value="${Number.isFinite(ATL.val) ? ATL.val : n}" aria-label="${esc('一次最多幾個(' + lo + '–' + a.ceiling + ')')}"${dis}><span>個</span><button type="button" class="k" data-atlset${dis}>改成這個數</button></div>` : !a ? `<p class="dim">${esc('這版 AIB 固定一次最多 ' + ATT_OLD + ' 個,要新版才能改')}</p>` : '';
+    const m = ATL.msg ? `<p class="atlmsg${ATL.msg.bad ? ' bad' : ''}" role="${ATL.msg.bad ? 'alert' : 'status'}">${esc(ATL.msg.text)}</p>` : '';
+    return `<div class="atlbox" role="dialog" aria-modal="true" aria-labelledby="atlh"><b id="atlh">${esc('一次最多 ' + n + ' 個')}</b><p>${esc('圖、長文、檔案合計。')}</p>${ATL.sent ? `<p>${esc('這次先送 ' + ATL.sent + ' 個,還有 ' + ATL.left + ' 個留在輸入框,可以再送一次。')}</p>` : ''}${ATL.miss ? `<p>${esc('這次有 ' + ATL.miss + ' 個沒放進來。')}</p>` : ''}${set}${m}<div class="atlbtns">${atlSetFn() ? '<button type="button" class="k" data-atlgo>前往設定</button>' : ''}<button type="button" class="k on" data-atlok>知道了</button></div></div>`;
+  }
+  // 小窗是 body 底下一層(不跟著整頁重畫掉焦點);關了就拿掉
+  function atlPaint() {
+    if (typeof document === 'undefined' || !document.body) return;
+    let el = document.getElementById('atldlg'); const h = atlHtml();
+    if (!h) { if (el) el.remove(); return; }
+    const first = !el; if (!el) { el = document.createElement('div'); el.id = 'atldlg'; el.className = 'atldlg'; document.body.append(el); }
+    if (el.innerHTML !== h) el.innerHTML = h;
+    if (first) { const b = el.querySelector('[data-atlok]'); if (b && b.focus) b.focus(); }
+  }
+  function atlClose() { ATL.open = false; ATL.busy = false; ATL.msg = null; atlPaint(); if (CT.note && CT.note === ATL.note) { CT.note = ''; render(); } // 小窗已經說過,關了框上那一行就收(不然附件拿完還掛著;aeb5c L3)
+    const i = document.getElementById('inp'); if (i && i.focus) i.focus(); }
+  async function atlSave(v) {
+    const a = attCap(); if (ATL.busy || !a || !Number.isInteger(a.ceiling) || hasAct(ATL_SET) !== true) return;
+    const lo = Number.isInteger(a.min) && a.min >= 1 ? a.min : 1;
+    if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { ATL.val = v; ATL.msg = { bad: true, text: '要是 ' + lo + ' 到 ' + a.ceiling + ' 之間的整數' }; atlPaint(); return; }
+    ATL.busy = true; ATL.msg = null; ATL.val = v; atlPaint();
+    try {
+      const r = await act(ATL_SET, { max: v }), got = r && Number.isInteger(r.max) ? r.max : v;
+      attSetLocal(got); ATL.val = null; ATL.msg = { bad: false, text: '已改成一次最多 ' + got + ' 個' }; CT.note = '';
+    } catch (e) { ATL.msg = { bad: true, text: rgCode(e) === 'page_only' ? '只能在這台 AIB 自己的頁面改。' : '沒改成:' + errText(e) }; }
+    ATL.busy = false; atlPaint(); render();
+  }
+  // 共同對話整句沒送(afb95 L1)⇒ 字放回共同對話的輸入框;人已經換到別的對話就只放進共同對話的草稿,不會跑進那一席的框
+  function sharedBack(t) {
+    const here = S.mode === 'shared', i = here ? document.getElementById('inp') : null, cur = i ? i.value : String(S.drafts.shared || '');
+    S.drafts.shared = cur.trim() ? t + '\n' + cur : t;
+    if (i) { i.value = S.drafts.shared; i.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+  // 改好(或 aibd 回 too_many_attachments 帶的 max)⇒ 這一框與外框讀到的都換(不重抓 /version)
+  function attSetLocal(n) {
+    for (const v of [S.version, (() => { try { return window.parent !== window && window.parent.r40data ? window.parent.r40data._ver : null; } catch (e) { return null; } })()]) { const a = attCapOf(v); if (a) a.max = n; }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', (e) => {
+      const t = e.target && e.target.closest ? e.target.closest('#atldlg [data-atlset],#atldlg [data-atlgo],#atldlg [data-atlok]') : null; if (!t) return;
+      if (t.hasAttribute('data-atlok')) { atlClose(); return; }
+      if (t.hasAttribute('data-atlgo')) { const f = atlSetFn(); atlClose(); if (f) f('r40at'); return; }
+      const i = document.querySelector('#atldlg [data-atlnum]'); atlSave(i ? Number(i.value) : NaN);
+    });
+    document.addEventListener('keydown', (e) => { if (ATL.open && e.key === 'Escape') { e.preventDefault(); atlClose(); } });
+  }
   const u8len = (t) => new TextEncoder().encode(t).length;
   const pasteBig = (t) => u8len(t) > PASTE_BIG || t.split('\n').length > PASTE_LINES;
   const TXT_FILE = /\.(txt|md|markdown|html?)$/i;
@@ -8127,7 +8285,7 @@
   const txtOk = (kind) => ctHas('text_put') && kind === 'seat' && !(S.cinbAns && S.cinbAns.seat === S.mode);
   function txtAdd(text, name) {
     text = String(text).replace(/\u0000/g, '');
-    if (CT.att.length + CT.txt.length + (CT.fil || []).length >= ATT_MAX) { CT.note = '附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個'; return false; }
+    if (CT.att.length + CT.txt.length + (CT.fil || []).length >= attMax()) { attOver(1); return false; }
     const bytes = u8len(text);
     if (bytes > PASTE_MAX) { CT.note = '這份超過 2 MB,AIB 收不了;請拆成幾份再附'; return false; }
     const head = text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' / ').slice(0, 60);
@@ -8544,7 +8702,7 @@
       CT.note = 'AIB 還沒有截圖:先用 ⌘⇧4(Mac)或 Win+Shift+S(Windows)截好,在輸入框貼上就會開標註窗'; return render();
     }
     if (CT.shooting) return; // 選取中再按一次:不再叫一次(aibd 那邊也只收一張,回 capture_busy)
-    if (CT.att.length + (CT.txt || []).length >= 4) { CT.note = '附件一次最多 4 個:先送出或拿掉一個再截'; return render(); }
+    if (CT.att.length + (CT.txt || []).length + (CT.fil || []).length >= attMax()) { attOver(0); return render(); }
     // 5b560 r8 ④(Andy 12-09):選取期間不在輸入框上方另出一行「拖框選一塊…」——那行會被截進每一張 📸 的圖裡(附圖 md_45dd / md_119a / md_7c72 都是);
     // 只把 📸 鈕寫成「選取中…」(說明放在鈕的 title),截好 / 取消 / 失敗都放回「📸 截圖」
     CT.perm = false;
@@ -8555,7 +8713,7 @@
       if (!r || !r.media_id || typeof r.data_base64 !== 'string' || !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(r.data_base64)) throw new Error('AIB 沒回圖');
       const full = 'data:image/png;base64,' + r.data_base64, thumb = await ctAttThumb(full);
       CT.permNeed = false; // 截得到 = 權限已經開了,滑過選單不再出 ⚠
-      if (CT.att.length + (CT.txt || []).length >= 4) { CT.note = '附件一次最多 4 個:這張沒放進去,先送出或拿掉一個'; return render(); }
+      if (CT.att.length + (CT.txt || []).length + (CT.fil || []).length >= attMax()) { attOver(1); return render(); }
       CT.att.push({ id: String(r.media_id), thumb, full }); CT.note = ''; CT.shotPick = CT.att[CT.att.length - 1]; CT.shotDesign = false; render(); // §2 截完跳選單(預設 = 已放入對話)
     } catch (e) {
       const code = e && (e.code || e.reason);
@@ -8595,8 +8753,8 @@
   }
   // aeb5c 12-08(SPEC-paste-image-thumbs-5b560-1208;Andy「截圖貼回對話框，要能有縮圖在對話框上方」):
   // 每個訊息輸入框(#inp:單席 / 舊席寄信 / 共同對話 / 樹項目)貼上、拖入、📎 選的圖都走 attAdd ⇒ 直接成輸入框上方的縮圖,不先跳標註大窗;
-  // 標註改成縮圖上的 ✎(annBuild 帶 slot),點縮圖放大(attBig)。只收 png / jpg / webp / gif、每張 ≤ 12 MB、最多 4 張;錯一行寫在框上方(CT.note)
-  const ATT_OK = /^image\/(png|jpeg|webp|gif)$/, ATT_BYTES = 12 * 1024 * 1024; // 張數上限跟長文合用 ATT_MAX(B42)
+  // 標註改成縮圖上的 ✎(annBuild 帶 slot),點縮圖放大(attBig)。只收 png / jpg / webp / gif、每張 ≤ 12 MB、張數照 attMax()(aibd 回報);錯一行寫在框上方(CT.note)
+  const ATT_OK = /^image\/(png|jpeg|webp|gif)$/, ATT_BYTES = 12 * 1024 * 1024; // 張數上限跟長文、檔案合用 attMax()(B42;r46 照 aibd 回報)
   const attBox = (t) => !!(t && t.id === 'inp' && t.tagName === 'TEXTAREA' && !t.disabled);
   const attImgs = (list) => [...(list || [])].filter((f) => f && /^image\//.test(f.type || ''));
   function attLoad(f) {
@@ -8612,7 +8770,7 @@
     const all = attImgs(files); if (!all.length) return false;
     const why = [], say1 = (t) => { if (!why.includes(t)) why.push(t); CT.note = why.join(' · '); };
     const good = all.filter((f) => { if (!ATT_OK.test(f.type)) { say1('只收 png / jpg / webp / gif'); return false; } if (f.size > ATT_BYTES) { say1('圖太大(超過 12 MB)'); return false; } return true; });
-    const room = Math.max(0, ATT_MAX - CT.att.length - CT.txt.length - (CT.fil || []).length); if (good.length > room) say1('附件一次最多 4 個(圖和長文合計),先送出或拿掉一個');
+    const room = Math.max(0, attMax() - CT.att.length - CT.txt.length - (CT.fil || []).length); if (good.length > room) { say1(attFull()); attOver(good.length - room); } // 前 room 個照放,其餘不放、小窗說幾個
     const items = good.slice(0, room).map((f) => ({ id: '', thumb: '', full: '', busy: true, f }));
     if (!why.length) CT.note = '';
     CT.att.push(...items); render();
@@ -8652,7 +8810,7 @@
     if (!fileOk(kind)) { CT.note = '檔案只能放在單一席的對話裡(這一版 AIB 要支援才行)'; render(); return true; }
     const why = [];
     for (const f of all) {
-      if (attCount() >= ATT_MAX) { why.push('附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個'); break; }
+      if (attCount() >= attMax()) { why.push(attFull()); attOver(all.length - all.indexOf(f)); break; }
       if (!f.size && !f.type) { why.push('資料夾(或 .app)不能直接放;請先壓成 zip 再拖'); continue; }
       if (!f.size) { why.push('「' + f.name + '」是空的檔案,沒附上'); continue; }
       if (f.size > FILE_MAX) { why.push('「' + f.name + '」超過 1 GB,AIB 收不了'); continue; }
@@ -8806,7 +8964,7 @@
   // 復原:每次改之前存一份(搬、改大小、換色、刪、新增、改字都一樣);裁切會換座標 ⇒ 裁切後清掉
   // 馬賽克被搬走 / 刪掉:原本那一塊畫紅虛線、狀態列寫一行(9ad07 讀碼 2;不多問,⌘Z 復原時一起收掉)
   const annUnveil = (r) => { (ANN.unveil = ANN.unveil || []).push(Object.assign({}, r)); const st = ANN.el && ANN.el.querySelector('[data-annst]'); if (st) { st.textContent = '這塊不再遮住了(⌘Z 可以放回去)'; st.classList.add('bad'); } };
-  const annSnap = () => { ANN.past.push(JSON.stringify(ANN.ops)); if (ANN.past.length > 100) ANN.past.shift(); ANN.future = []; };
+  const annSnap = () => { ANN.past.push(JSON.stringify(ANN.ops)); if (ANN.past.length > 100) ANN.past.shift(); ANN.fut0 = ANN.future; ANN.future = []; };
   const annTol = (e) => ((e && e.pointerType === 'touch' ? 22 : 10) / (ANN.k || 1)); // 觸控點選範圍 44 px 見方
   const annMeasure = (o) => { try { const x = ANN.cv.getContext('2d'); x.save(); x.font = `700 ${o.f || 22}px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif`; const w = x.measureText(String(o.s || '')).width; x.restore(); return w; } catch (e) { return String(o.s || '').length * (o.f || 22) * 0.9; } };
   // 選到時浮出的編輯列(§6):只放那一種能改的;放在東西上方，上面不夠就放下面，不超出圖;搬 / 改大小中先收起
@@ -8875,7 +9033,7 @@
     if (ANN.grab) { const p = annPt(e), o = ANN.ops[ANN.sel]; if (o) { if (ANN.grab.k === 'mv') annMoveOp(o, p.x - ANN.grab.p.x, p.y - ANN.grab.p.y); else annSizeOp(o, ANN.grab.k, p); } if (Math.hypot(p.x - ANN.grab.p.x, p.y - ANN.grab.p.y) > 0) ANN.grab.moved = true; if (ANN.grab.k === 'mv') ANN.grab.p = p; annDraw(); return annPop(); }
     if (ANN.drag) { const p = annPt(e); ANN.drag.b = e.shiftKey && ANN.crop && ['rect', 'ellipse', 'arrow', 'crop'].includes(ANN.tool) ? annShift(ANN.drag.a, p, ANN.tool) : p; annDraw(); } }
   function annUp() {
-    if (ANN.grab) { const o = ANN.ops[ANN.sel], was = ANN.grab.r0; if (!ANN.grab.moved) ANN.past.pop(); else if (o && o.t === 'mosaic' && was) annUnveil(was); ANN.grab = null; annDraw(); annBtns(); return annPop(); } // 只點一下沒動:那份復原點拿掉
+    if (ANN.grab) { const o = ANN.ops[ANN.sel], was = ANN.grab.r0; if (!ANN.grab.moved) { ANN.past.pop(); ANN.future = ANN.fut0 || []; } else if (o && o.t === 'mosaic' && was) annUnveil(was); ANN.grab = null; annDraw(); annBtns(); return annPop(); } // 只點一下沒動:那份復原點拿掉,「重做」清單放回去(aeb5c VERIFY-r45-pv4 L2)
     const D = ANN.drag; ANN.drag = null; if (!D) return;
     const r = { x: Math.min(D.a.x, D.b.x), y: Math.min(D.a.y, D.b.y), w: Math.abs(D.b.x - D.a.x), h: Math.abs(D.b.y - D.a.y) };
     if (!ANN.crop) { if (r.w > 8 && r.h > 8) annCrop(r); else annDraw(); return; }
@@ -9031,7 +9189,7 @@
     if (ctHas('media_put')) {
       try {
         const r = await act('media_put', { png_base64: annB64(c) }); if (!r || !r.media_id) throw new Error('AIB 沒回圖');
-        if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= ATT_MAX) { btn.disabled = false; btn.textContent = '送進對話'; annSay(CT.txt.length ? '附件一次最多 4 個(圖和長文合計),先送出或拿掉一個' : '一次最多 4 張,先送出或拿掉一張', true); return; }
+        if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= attMax()) { btn.disabled = false; btn.textContent = '送進對話'; annSay(attFull(), true); attOver(1); return; }
         const t = document.createElement('canvas'), k = Math.min(1, 96 / Math.max(c.width, c.height)); t.width = Math.max(1, Math.round(c.width * k)); t.height = Math.max(1, Math.round(c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
         const item = { id: String(r.media_id), thumb: t.toDataURL('image/png'), full: c.toDataURL('image/png') };
         if (ANN.slot != null && CT.att[ANN.slot]) CT.att[ANN.slot] = item; else CT.att.push(item);
@@ -9929,7 +10087,7 @@
       const fo = !!(p && !p.open && p.reason === 'not_logged_in' && p.login_check === 'file_only');
       const why = (held && held.block) || npm || (!p ? '這版還不能開' : p.open ? (held && held.note) || '' : fo ? '可能其實登入著:這台的 AIB 只看得到它的登入檔,認不出來' : R[p.reason] || '這台還不能開');
       const modes = ((p && p.modes) || ['safe']).filter((m) => !held || !held.modes || held.modes.includes(m));
-      const ms = p && Array.isArray(p.models) ? p.models.filter((m) => m && typeof m.id === 'string' && m.id && MODEL_RE.test(m.id)).slice(0, 40).map((m) => ({ id: m.id, label: (m.source === 'seen' ? m.id : String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '').slice(0, 80)) + (typeof m.seen_id === 'string' && m.seen_id !== m.id && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? ' · ' + m.seen_id : ''), dflt: m.default === true, cli: m.source === 'cli_list', used: m.used === true || m.source === 'seen', unavailable: m.unavailable === true })) : null; // 08de5 0d2bf29e8a:seen_id = 用這個名字開過的席實際報的 id(沒開過就沒有,不猜);source seen 的列寫 id 本身
+      const ms = p && Array.isArray(p.models) ? p.models.filter((m) => m && typeof m.id === 'string' && m.id && MODEL_RE.test(m.id)).slice(0, 40).map((m) => ({ id: m.id, label: ((v, i) => (v ? v + (i && i !== v ? '(' + i + ')' : '') : ''))(typeof m.version_label === 'string' ? m.version_label.trim().slice(0, 64) : '', typeof m.model_id === 'string' && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.model_id) ? m.model_id : '') || (m.source === 'seen' ? m.id : String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '').slice(0, 80)) + (typeof m.seen_id === 'string' && m.seen_id !== m.id && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? ' · ' + m.seen_id : ''), dflt: m.default === true, cli: m.source === 'cli_list', used: m.used === true || m.source === 'seen', unavailable: m.unavailable === true })) : null; // 08de5 0d2bf29e8a:seen_id = 用這個名字開過的席實際報的 id(沒開過就沒有,不猜);source seen 的列寫 id 本身;r46(Andy「沒有帶出數字版號，這非常重要」;9ad07 (b)):aibd 給了 version_label 就寫「Fable 5.2(claude-fable-5-2)」,沒給(別名還沒有席說過是哪一版)照舊
       return { id: p ? p.id : k, key: k, name, b, nl: !!(p && !p.open && p.reason === 'not_logged_in') && !fo, fo, open: !(held && held.block) && !!(p && p.open), modes: modes.length ? modes : ['safe'], why, models: ms, msrc: p && typeof p.models_source === 'string' ? p.models_source : '', mat: p && typeof p.models_fetched_at === 'string' ? p.models_fetched_at : '' };
     });
   }
@@ -15708,7 +15866,7 @@
   // 待機讀取放慢(設定「1 分 / 5 分」,預設照常):只管頁面自己的定時讀取;事件推來的照讀。串流斷了就不放慢:要馬上知道連不上
   function railSlow(k) { if (!RL.on || (PUSH.up === true && !S.live)) return false; const r = railApi(), ms = r ? r.slowMs() : 0; if (!ms) return false; if (Date.now() - (RL.at[k] || 0) < ms) return true; RL.at[k] = Date.now(); return false; }
   function railOpen(kind, id) {
-    if (kind === 'seat') { if (seatById(id)) setMode(id); return; }
+    if (kind === 'seat') { if (seatById(id)) openSeat(id); return; }
     if (kind === 'shared') return setMode('shared');
     if (kind === 'inbox') { location.href = 'contacts.html'; return; }
     if (kind === 'hosts') { S.ftab = 'host'; return render(); }
@@ -16310,7 +16468,7 @@
   }
 
   // ---------- 動作 ----------
-  function say(msg, kind) { S.hint = (typeof fpSay === 'function' ? fpSay : (t) => t)(msg); S.hintKind = kind || ''; } // 3e53b 2a6a99a871 L1:提示列也跟平台走
+  function say(msg, kind) { S.hintN = (S.hintN || 0) + 1; S.hint = (typeof fpSay === 'function' ? fpSay : (t) => t)(msg); S.hintKind = kind || ''; } // 3e53b 2a6a99a871 L1:提示列也跟平台走
   // 6770f(fc7f9 FINDING-seatopen-403 1–6,Andy 17:4x 連按 7 次):aibd 的 next_hms = 下兩個能跳確認的時刻(HH:MM:SS);同一刻兩格就寫「可按 2 次」
   // c2f0b 9778bccc3f M1:時刻由 next_at(秒)照這台瀏覽器的本機時區寫(aibd 不再給 next_hms;Windows 沒有 date 程式、給不出來)
   const fpLimHms = (b) => (b && Array.isArray(b.next_at) ? b.next_at.map(epHms) : b && Array.isArray(b.next_hms) ? b.next_hms.map(String) : []).filter((x) => /^\d\d:\d\d:\d\d$/.test(x)).map((x) => x.slice(0, 5)).slice(0, 2);
@@ -16364,6 +16522,8 @@
     if (e.code === 'seat_mode_takes_no_input' || e.code === 'seat_takes_no_input') return '這一席的模式不收輸入';
     if (e.code === 'seat_input_busy') return '這一席正在收上一句,等一下再送';
     if (e.code === 'seat_input_closed') return '這一席的輸入已關(可能正在停)';
+    // r46(18992 slash 小分支):aibd 不讓頁面打給席的指令(/heapdump)回 400 slash_refused;什麼都沒送進席 ⇒ 寫白話,不露代號
+    if ((e.code || e.reason || (e.body && (e.body.code || e.body.reason))) === 'slash_refused') return '這個指令不能從 AIB 打給 AI;什麼都沒送出';
     if (e.code === 'stop_built_in_page_only') return '用戶資料夾有自己的頁時不能停席;把自己的頁移走才能做';
     if (e.code === 'session_not_found') return '找不到這一場(可能已經停了)';
     if (/^finger_(denied|expired|timeout)$/.test(String(e.code || e.reason || ''))) return (typeof fpSay === 'function' ? fpSay : (t) => t)('指紋沒通過或取消了,什麼都沒改'); // ebab8 11:52(Andy 截圖頂端露出 finger_denied)
@@ -16372,10 +16532,10 @@
   async function sendSeat(seatId, text) {
     waitMark(seatId, text, false); render();
     let r;
-    let tids; try { if (CT.att.length + CT.txt.length + (CT.fil || []).length > ATT_MAX) throw new Error('附件超過 4 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
+    let tids; try { if (CT.att.length + CT.txt.length + (CT.fil || []).length > attMax()) { attOver(0); throw new Error('附件超過 ' + attMax() + ' 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); } tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
     const sent = CT.att.slice(), sentT = CT.txt.slice(), sentF = (CT.fil || []).slice(), media = sent.map((a) => a.id).concat(tids, sentF.map((f) => ({ file: f.id, name: f.name }))); // 超過 4 個上面已整封擋下,這裡不截(aeb5c M1)
-    try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length || sentF.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; throw e; }
+    try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length || sentF.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; if (rgCode(e) === 'too_many_attachments') { const b = (e && e.body) || {}, mx = Number.isInteger(b.max) ? b.max : b.error && Number.isInteger(b.error.max) ? b.error.max : null; if (mx) attSetLocal(mx); e.message = '附件超過 ' + attMax() + ' 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'; attOver(0); } throw e; } // r46:aibd 第二道(18992 DESIGN-attach8)
     if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att = CT.att.filter((a) => !sent.includes(a)); CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1; if (CT.fil) CT.fil = CT.fil.filter((x) => !sentF.includes(x)); CT.note = ''; } // 送成功才清:只清這次送出的(送出途中再貼的留著,afb95 #964 L1)
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
     CT.sentHist = r && r.history && typeof r.history === 'object' ? r.history : null; // r45:aibd 的次數(新欄位;舊 aibd 沒有)
@@ -16545,6 +16705,7 @@
       else if (kind === 'node') { await sendNode(text); S.drafts.node = ''; }
       else if (await sendShared(text)) S.drafts.shared = '';
       ctHistAdd(text, kind === 'seat' ? 'seat:' + at : kind === 'legacy' ? 'seat:' + code : kind, kind === 'seat' ? CT.sentHist : null); CT.sentHist = null; CT.draft = null; // 送出紀錄 100 則(送失敗不會到這行)
+      { const dk = kind === 'node' || kind === 'shared' ? kind : at; if (!S.drafts[dk]) dsSent(dk); } // r46:送成功而且那一格清空了,暫存的草稿才刪(legacy / 答卡片 / 共同對話回 false 時字還在,不刪)
     } catch (e) { say(errText(e), 'err'); }
     // 0eed7 量用量 N1:送完先把「送出」放開再去重讀(重讀在負載高時要好幾秒,之前這段時間鈕一直是灰的)
     S.sending = false; S.atOpen = false; render();
@@ -16568,7 +16729,15 @@
     }, 0);
   }
   if (typeof window !== 'undefined') window.__wsWhereBack = () => whereBackTry();
-  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
+  // 從對話裡的一顆鈕開某一席(afb95 REVIEW-r46-sendrow M1):r40 框裡直接 setMode 只換這一層,框還在共同對話 ⇒ 輸入框寫「只對某位說」,⌘Enter 卻走群組送給全部人。
+  //   所以請框換房(__dlg.go:它點 .pp 那一顆,那一下回到這裡時框已經在那一房 ⇒ setMode),標題、左欄、輸入框一起換;框的清單沒有它(例:封存的席)就不換、說一句
+  function openSeat(id) {
+    const D = R40_FRAME && typeof window !== 'undefined' ? window.__dlg : null; if (!D || typeof D.go !== 'function') return setMode(id);
+    const c = String(id).replace(/^seat_/, '').slice(0, 5); if (D.cur === c) return setMode(id);
+    if ((window.__SEATS || []).some((x) => x && x.id === c)) D.go(c); // 沒有的不叫 go:它會改回共同對話
+    if (D.cur !== c) { say('這一席不在這個畫面的清單裡，沒有換過去', 'err'); render(); }
+  }
+  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; dsTell(m); S.atOpen = false; render(); tick(true); }
 
   function dropToken() { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 sessionStorage */ } }
   el.addEventListener('submit', async (e) => {
@@ -16619,7 +16788,7 @@
   }
   el.addEventListener('dblclick', (e) => {
     const lg = e.target.closest('[data-seat]');
-    if (lg && seatById(lg.dataset.seat)) { e.preventDefault(); setMode(lg.dataset.seat); }
+    if (lg && seatById(lg.dataset.seat)) { e.preventDefault(); openSeat(lg.dataset.seat); }
   });
   async function onMainClick(e) {
     const x = e.target;
@@ -16631,7 +16800,7 @@
     if (S.ez && S.ez.menu && !x.closest('.ezmenu')) { S.ez.menu = ''; render(); } // 「＋」「⋯」選單:點外面關
     if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); } // 點外面關(這一下照常做它原本的事)
     const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; } // 窄欄時間點一下換完整(觸控沒有滑過)
-    const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }
+    const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) openSeat(hkg.dataset.hkgo); return; }
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k), was = gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s)))); gxToggle('guide', k, was, (on) => { O[k] = on; }); return; }
     if (x.closest('[data-gagain]')) return guideSkip(false);
@@ -16805,7 +16974,7 @@
     const ct = x.closest('[data-cat]'); if (ct) { S.cat = ct.dataset.cat; S.catThreads = null; return setMode('cat'); }
     const th = x.closest('[data-th]'); if (th) return openThread(th.dataset.th, th.dataset.tt);
     const dc = x.closest('[data-doc]'); if (dc) return openDoc(dc.dataset.dtid, dc.dataset.doc, dc.dataset.dn, dc.dataset.lbl || dc.textContent.replace(/^📄\s*/, ''));
-    const go = x.closest('[data-go]'); if (go) return setMode(go.dataset.go);
+    const go = x.closest('[data-go]'); if (go) return seatById(go.dataset.go) ? openSeat(go.dataset.go) : setMode(go.dataset.go); // 事件卡「看這一席」等也要換框(aeb5c M1)
     const cd = x.closest('[data-card]');
     if (cd) { e.stopPropagation(); return openCard(cd.dataset.card); }
     const tw = x.closest('[data-tw]');
@@ -16816,7 +16985,7 @@
     { const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick); if (SL.open && x.id !== 'inp') { SL.open = false; slPaint(); } } // r10 skill 清單:點一項 = 放進輸入框;點別處 = 關
     const at = x.closest('[data-at]');
     if (at) { const i = document.getElementById('inp'); const v = (i ? i.value : '').replace(/@[^\s@]*$/, ''); S.drafts[S.mode === 'node' ? 'node' : 'shared'] = (v && !/\s$/.test(v) ? v + ' ' : v) + '@' + atWord(at.dataset.at) + ' '; S.atOpen = false; render(); const j = document.getElementById('inp'); if (j) { j.focus(); j.setSelectionRange(j.value.length, j.value.length); } return; }
-    const os = x.closest('[data-openseat]'); if (os && seatById(os.dataset.openseat)) return setMode(os.dataset.openseat);
+    const os = x.closest('[data-openseat]'); if (os && seatById(os.dataset.openseat)) return openSeat(os.dataset.openseat);
     // 共同對話裡單擊在場的席 = 加 @ 它
     const lg = x.closest('.pp [data-seat]');
     if (lg && S.mode === 'shared') { const s = seatById(lg.dataset.seat); const i = document.getElementById('inp'); if (s && i) { const v = i.value, nm = (atName(s) || s.seat_id).replace(/\s+/g, ''), add = '@' + nm + ' '; if (!v.includes(add)) i.value = (v && !/\s$/.test(v) ? v + ' ' : v) + add; S.drafts.shared = i.value; refreshTo('shared'); i.focus(); } return; }
@@ -16840,9 +17009,11 @@
         return;
       }
     }
+    const wp = x.closest('[data-wkpic]'); if (wp) return void window.__r40Arts.look(wp.dataset.wkpseat, wp.dataset.wkpic); // 「讀檔」那一列的「看這張圖」
     const wa = x.closest('[data-wkall]'); if (wa) { S.wkAll = S.wkAll || new Set(); const k = wa.dataset.wkall; if (S.wkAll.has(k)) S.wkAll.delete(k); else S.wkAll.add(k); return render(); }
     const bf = x.closest('[data-bigfull]'); if (bf) { outLineFull(bf.dataset.bigfull, Number(bf.dataset.n)); return; }
     const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) { S.bigOpen = S.bigOpen || new Set(); const k = bo.dataset.bigout; if (S.bigOpen.has(k)) S.bigOpen.delete(k); else S.bigOpen.add(k); return render(); }
+    if (x.closest('[data-sndto]')) return void sndAt(x); // 「傳訊息給 @席」:點名字(觸控)只展開人格與模型,不動那一列
     const wk = x.closest('[data-wk]'); if (wk && wk.dataset.wk) { S.wkOpen = S.wkOpen || new Set(); const k = wk.dataset.wk; if (S.wkOpen.has(k)) S.wkOpen.delete(k); else S.wkOpen.add(k); return render(); }
     const sp = x.closest('[data-stop]');
     if (sp) {
@@ -17464,6 +17635,7 @@
     }
     if (e.target.id !== 'inp') return;
     S.drafts[S.mode === 'shared' ? 'shared' : S.mode] = e.target.value;
+    dsArm(S.mode === 'shared' ? 'shared' : S.mode); // r46 停手 n 秒存草稿
     slTyped(e.target); // r10 打「/」叫出 skill 清單
     if (S.mode === 'shared' || S.mode === 'node') refreshSoon(S.mode);
     if (S.mode === 'shared' || S.mode === 'node') {
@@ -17527,7 +17699,7 @@
         } else E2.at = now;
       }
     }
-    if (e.key === 'Enter' && e.target.matches('.lg[data-seat]')) setMode(e.target.dataset.seat); // 鍵盤:Enter = 雙擊
+    if (e.key === 'Enter' && e.target.matches('.lg[data-seat]')) openSeat(e.target.dataset.seat); // 鍵盤:Enter = 雙擊
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-evopen]')) { e.preventDefault(); e.target.click(); }
   });
 
@@ -17762,6 +17934,7 @@
         S.paired = true; S.pair = null; PAIR_HOLD.on = false;
         if (await r40Go(st)) return; // 草稿留給換到的那一頁拿
         keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)
+        dsBack(); // r46:這個分頁暫存的草稿也看一次(輸入框已有字的不蓋)
         // R40-0:配好就進 r40 外框(正式版也是;?home=1、子框、用戶資料夾頁留下)
         // §19e(Andy 20:5x「直接進畫面?或著有進度條說明?」):先畫框架,資料到一塊補一塊;串流當下就連,不等 2 秒定時器
         if (!PUSH.started && !PUSH.off) { PUSH.started = true; pushLoop(); }

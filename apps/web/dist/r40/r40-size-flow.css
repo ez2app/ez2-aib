@@ -1,0 +1,256 @@
+/* r40-size-flow.css:tools/r40-size.mjs 產生,不要手改。字的大小不是預設時 r40-look.js 才插進來。來源(照載入順序):flow.css r40-extra.css */
+/* flow.css */
+body:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+button:not(#r40fz){font-size:inherit;line-height:inherit}
+.brand:not(#r40fz){line-height:calc(32px*var(--fz,1))}
+.mark:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.side h2:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.it:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.it .no:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.nav i:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.nav small:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(16px*var(--fz,1))}
+.sh i:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.sh b:not(#r40fz){font-size:calc(15px*var(--fz,1))}
+.sh span:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.kp small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.kp b:not(#r40fz){font-size:calc(22px*var(--fz,1));line-height:calc(32px*var(--fz,1))}
+.tr:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.tr.h:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.st span:not(#r40fz){font-size:calc(11px*var(--fz,1))}
+.lg:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.say span:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.more:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+@media(max-width:1000px){
+ .nav b:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+}
+.ph b:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.gh:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.gh small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rg span:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(22px*var(--fz,1))}
+.rt:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.rt small:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.ch b:not(#r40fz){font-size:calc(15px*var(--fz,1))}
+.ch span:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.ch .ic:not(#r40fz){font-size:calc(16px*var(--fz,1));line-height:1}
+.cf:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.way i:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.way b:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.way small:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(16px*var(--fz,1))}
+.pr:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.lv:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.pr .t em:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.pr small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.live .lh b:not(#r40fz){font-size:calc(14px*var(--fz,1))}
+.live .lh span:last-child:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.cr:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.chips button:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(22px*var(--fz,1))}
+.sdn:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:1.5}
+.note2:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.lgd:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rule:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.tiles small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.tiles b:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.cv text:not(#r40fz){font-size:calc(11px*var(--fz,1))}
+.cv .lgs:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.cv .tipc:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rbe:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.rbc>i:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.rbx b:not(#r40fz){line-height:calc(20px*var(--fz,1))}
+.rbx em:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rbx small:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.rbs:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:calc(22px*var(--fz,1))}
+.sk:not(#r40fz){font-size:calc(14px*var(--fz,1))}
+.ssay input:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(15px*var(--fz,1))}
+.shead b:not(#r40fz){font-size:calc(18px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.sback:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.sdemo:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(22px*var(--fz,1))}
+.sdl:not(#r40fz){font-size:calc(15px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.sdl dt:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.shint:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.stag:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.sone b:not(#r40fz){font-size:calc(16px*var(--fz,1))}
+.srow:not(#r40fz){font-size:calc(14px*var(--fz,1))}
+.srow span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.stry:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.stry .sk:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.sed label>span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.sed input:not(#r40fz),.sed select:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(14px*var(--fz,1))}
+.slock:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.sstn:not(#r40fz){font-size:calc(15px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.sm small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.sm p:not(#r40fz){font-size:calc(15px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.ssum:not(#r40fz){font-size:calc(15px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.sold summary:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.strow>span:first-child:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.ddb:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(14px*var(--fz,1))}
+.ddo:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(14px*var(--fz,1))}
+.speek pre:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:1.6}
+.strow .sname:not(#r40fz){font-size:calc(15px*var(--fz,1))}
+.sacc span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.sone1:not(#r40fz){font-size:calc(14px*var(--fz,1))}
+.sah:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.sax:not(#r40fz){font-size:calc(16px*var(--fz,1))}
+.rcard b:not(#r40fz){font-size:calc(16px*var(--fz,1))}
+.rcard span:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.rcard small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rflow i:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(24px*var(--fz,1));font-size:calc(12px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.rflow b:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.rflow small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rch b:not(#r40fz){font-size:calc(16px*var(--fz,1))}
+.rch span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.rrow b:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.rrow em:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.rrow small:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.rrow .rtry:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.ckn b:not(#r40fz){font-size:calc(20px*var(--fz,1))}
+.ckn span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.sjam i:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:calc(28px*var(--fz,1))}
+.sjam.auto i:not(#r40fz){line-height:calc(24px*var(--fz,1));font-size:calc(12px*var(--fz,1))}
+.sjam b:not(#r40fz){font-size:calc(18px*var(--fz,1))}
+.sjam span:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:calc(24px*var(--fz,1))}
+.sthb small:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(16px*var(--fz,1))}
+.szh .ic:not(#r40fz){font-size:calc(22px*var(--fz,1))}
+.smeet .mh i:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.smeet small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.xrule:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+@media(max-width:700px){
+ .nav b:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+}
+:is(.mt-card,.mt-ov,.mt-lb,.mt-th,.mt-host) button:not(#r40fz){font-size:inherit;line-height:inherit}
+.mt-h b:not(#r40fz){font-size:calc(14.5px*var(--fz,1));line-height:1.4}
+.mt-h small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.mt-s:not(#r40fz){font-size:calc(13.5px*var(--fz,1));line-height:1.5}
+.mt-av:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:1}
+.mt-r>.mt-av:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.mt-card .mt-open:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.mt-th i:not(#r40fz){font-size:calc(20px*var(--fz,1))}
+.mt-d h3:not(#r40fz){font-size:calc(16.5px*var(--fz,1));line-height:1.4}
+.mt-d header small:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.mt-n b:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.mt-n time:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.mt-r p:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:1.55}
+.mt-r ul:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:1.6}
+.mt-md:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:1.35}
+.mt-lb figcaption:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.mt-lb figcaption small:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.mt-lb>button:not(#r40fz){font-size:calc(26px*var(--fz,1));line-height:1}
+.mt-th.cap small:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(16px*var(--fz,1))}
+/* r40-extra.css */
+.r40-todo-say:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40bdg i:not(#r40fz){font-size:calc(9px*var(--fz,1));line-height:1}
+.r40srco:not(#r40fz){font-size:inherit;line-height:inherit}
+.r40srco em:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.cd .pjt:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:1.4}
+.r40setm:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40nan input:not(#r40fz){font-size:inherit;line-height:inherit}
+.r40aqend:not(#r40fz){font-size:calc(15px*var(--fz,1));line-height:1.6}
+.r40aqend h1:not(#r40fz){font-size:calc(22px*var(--fz,1))}
+.r40pvsts:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.r40pvwarn:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40pvf input:not(#r40fz){font-size:inherit;line-height:inherit}
+.r40psf:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40psf input[type=number]:not(#r40fz),.r40psf input[type=text]:not(#r40fz),.r40psf select:not(#r40fz){font-size:inherit;line-height:inherit}
+.cd .lo:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:1.5}
+.pj .lo:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:normal}
+.zpg span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.rm .rmcu .rmh:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.rm .rmic[data-bad]:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:1}
+.rm .rmst:not(#r40fz){font-size:calc(10.5px*var(--fz,1))}
+.rm .rmbang:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:calc(16px*var(--fz,1))}
+.rm .rmadd2:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.rmmenu .rmmh:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rmmenu button:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1))}
+.rmdlg:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.rmdlg h3:not(#r40fz){font-size:calc(15px*var(--fz,1))}
+.rmdlg .rdf>span:first-child:not(#r40fz),.rmdlg legend:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rmdlg .rdin input:not(#r40fz){font-size:inherit;line-height:inherit}
+.rmdlg output:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rmdlg .rdup:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rmdlg .rdpal button:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1))}
+.rmdlg .rdcus:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rmdlg .rdwarn:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rmdlg .rdt:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rmdlg .rdbt button:not(#r40fz),.rmdlg .rdt button:not(#r40fz){font-size:inherit;line-height:inherit}
+.gz-older button:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.avcard:not(#r40fz){line-height:1.45}
+.avcard .avc1 b:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.avcard .avc1 span:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.avcard .avc2:not(#r40fz){font-size:calc(11.5px*var(--fz,1))}
+.avcard .avc2 code:not(#r40fz){font-size:calc(11.5px*var(--fz,1));line-height:normal}
+.r40-lamp:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(16px*var(--fz,1))}
+#lbp .it .r40skc .s:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.r40cnf h3:not(#r40fz){font-size:calc(17px*var(--fz,1))}
+.r40cnh:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:1.5}
+.r40cnl:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40cnf textarea:not(#r40fz),.r40cnf select:not(#r40fz){font-size:inherit;line-height:inherit}
+.r40cnm:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40cnmsg:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40cnb button:not(#r40fz){font-size:inherit;line-height:inherit}
+.gz-lbw:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40cnadv summary:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40rv:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40rv button:not(#r40fz){font-size:inherit;line-height:inherit}
+.gz-d.gz-rvl span:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.r40stop b:not(#r40fz){font-size:calc(15px*var(--fz,1))}
+.r40stop-n:not(#r40fz){font-size:calc(17px*var(--fz,1));line-height:calc(32px*var(--fz,1))}
+.r40stopbig:not(#r40fz){font-size:inherit;line-height:inherit}
+.r40stopbig b:not(#r40fz){font-size:1.05em}
+.r40stopbig span:not(#r40fz){font-size:.9em}
+.r40seats h4:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40stoperr:not(#r40fz){font-size:calc(11.5px*var(--fz,1))}
+.r40cs-note:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.r40cs-hd h3:not(#r40fz){font-size:calc(17px*var(--fz,1))}
+.r40cs-hint:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.r40cs-one h4:not(#r40fz){font-size:calc(14px*var(--fz,1))}
+.r40cs-sha b:not(#r40fz){font-size:calc(20px*var(--fz,1));line-height:1.3}
+.r40cs-shaf:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.r40cs-shaf code:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:normal}
+.r40cs dt:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40cs-pre:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:1.5}
+.r40cs-tag:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(20px*var(--fz,1))}
+.r40cs-acked:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40cs dd>p.r40cs-lint:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.r40cs-hid:not(#r40fz){font-size:.85em}
+.lb9 .it .capl:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.lb9 .it .capin .edwhy:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.lb9 .it .capin .edhint:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.rmauto:not(#r40fz){font-size:calc(9px*var(--fz,1));line-height:calc(14px*var(--fz,1))}
+.qac .qai:not(#r40fz){font-size:calc(18px*var(--fz,1));line-height:calc(28px*var(--fz,1))}
+.artvs .s:not(#r40fz),.artlay header .s:not(#r40fz),.qac .qacb .s:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1));line-height:1.5}
+.arts .artsh:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.artn:not(#r40fz){font-size:calc(11.5px*var(--fz,1))}
+.r40fold:not(#r40fz),.r40quiet:not(#r40fz){line-height:calc(22px*var(--fz,1))}
+.r40slim>.wr b:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.cmdpop .cmdh small:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.cmdpop .cmdnote:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.cmdpop .cmdr i:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.cmdpop .cmdcur:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.cmdpop .cmdoff:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.ev.cmdline:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.cmdgo:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1));line-height:1.6}
+.atlbox>b:not(#r40fz){font-size:calc(16px*var(--fz,1))}
+.atlbox>p:not(#r40fz){font-size:calc(13px*var(--fz,1));line-height:1.5}
+.atlbox .atlset input:not(#r40fz){font-size:inherit;line-height:inherit}
+.rlc:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:1.5}
+.rlc .rlw:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.rlc .rls:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.rlc button:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.rlc .rlnote:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.rlc .rll li b:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
+.rlc .rll li>span:not(.rlb):not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.rlc .rll button:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.snd .sndm>em:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:1.4}
+.snd .sndgo:not(#r40fz){font-size:inherit;line-height:inherit;line-height:1}
+.snd .sndx:not(#r40fz){font-size:inherit;line-height:inherit}
+.hltc:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:1.5}
+.hltt b:not(#r40fz){font-size:calc(15px*var(--fz,1))}
+.hltt span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.hltr button:not(#r40fz){font-size:calc(14px*var(--fz,1))}
+.hltf:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.hltp:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.ev.rlline:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.ev.rlline button:not(#r40fz){font-size:calc(12px*var(--fz,1))}
+.lked .lkr>span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
+.lked input[type=text]:not(#r40fz){font-size:inherit;line-height:inherit}
+.lked .dim:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.lked .lkb :is(.go,.k).sm2:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(13px*var(--fz,1));line-height:calc(20px*var(--fz,1))}

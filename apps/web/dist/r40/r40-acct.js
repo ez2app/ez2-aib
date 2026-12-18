@@ -10,6 +10,8 @@
 // 帳號接力的順序與 Key 上限(9ad07 12-17,r42;照 ws.js aiLoginHtml):同一家內拖拉或「往前 / 往後」排,改了才出「存順序(要本人驗證)」「還原」,存 = acct_order {provider, ids}(r40owner)
 //   API Key 那幾組多一行「額度上限 $已用 / $上限 (%)」或「未設上限」,「設額度」⇒ 上限 / 不限 / 歸零已用 = acct_key_cap(只在本機內建頁;r43 起走 r40owner:收緊 aibd 直接存，放寬要本人確認);只照順序(不分 Key 或訂閱先後)
 //   aibd 沒有 acct_order / acct_key_cap(capabilities.acts)就不出這些鈕;新加的字四語(照 <html lang>)
+// 每列「編輯」(r46;Andy 12-18「為什麼 沒有編輯?」,9ad07):名稱 = acct_label、重綁時用哪個瀏覽器 = acct_browser(瀏覽器清單 relogin_browsers);兩個都不叫指紋、只收內建頁(account_relay.rs label_act / browser_act)
+//   名稱:去頭尾空白 1–40 字(照碼點數),沒動就不送(aibd 的預設名「主帳號」照語言顯示,原樣存回去會變成本人取的名);瀏覽器只有能重綁的列(rl)才有;重綁 / 緊急停用 / 刪除 / 設額度留在外面
 // 兩條都要本人驗證(r40-owner.js),登入那一步照 ws.js relogin():開登入頁 → Claude / Antigravity 貼回碼、其他家在登入頁輸入這裡的碼 → 每 3 秒問結果。
 (function () {
   'use strict';
@@ -51,6 +53,7 @@
     noFeat: ['這台 AIB 還沒有這個功能', 'This AIB does not have this feature yet', 'この AIB にはまだこの機能がありません', '이 AIB에는 아직 이 기능이 없습니다'],
     rejoined: ['已換下一個帳號接續', 'Continued on the next account', '次のアカウントで続けています', '다음 계정으로 이어서 진행'],
     rjLease: ['有勾接續,但它手上有測試機,要先由人放掉才接', 'Continue was ticked, but it holds a test machine; a person must release it first', '続行にチェックしましたが、テスト機を持っているので人が先に手放す必要があります', '이어서 진행을 체크했지만 테스트 기기를 잡고 있어 사람이 먼저 놓아야 합니다'],
+    rjNoStart: ['帳號換好了;請看左欄「停著的 AI」,有它就按「再啟動」,沒有就不用按', 'Account switched. Check “Stopped AIs” in the left column: if it is there, press “Restart”; if not, nothing to do', 'アカウントを切り替えました。左の「停止中の AI」を見て、あれば「再起動」を押してください。なければ何もしなくて大丈夫です', '계정을 전환했습니다. 왼쪽 “멈춘 AI”를 보고, 있으면 “다시 시작”을 누르세요. 없으면 누르지 않아도 됩니다'],
     rjWait: ['帳號停用,等換帳號', 'Account stopped; waiting for another account', 'アカウント停止中、別のアカウント待ち', '계정 중지됨, 다른 계정 대기 중'],
     leaseL: ['{s} 手上有測試機{h},請人看', '{s} holds a test machine{h}; please have a person check', '{s} がテスト機を持っています{h}。人が確認してください', '{s}이(가) 테스트 기기를 잡고 있습니다{h}. 사람이 확인하세요'],
     dzSame: ['{p}「{l}」本來就停用了', '{p} “{l}” was already stopped', '{p}「{l}」はもともと停止中です', '{p} 「{l}」은(는) 이미 중지되어 있습니다'],
@@ -78,21 +81,34 @@
     capOff: ['已取消 {n} 的額度上限', 'Removed the budget cap of {n}', '{n} の上限額を外しました', '{n}의 한도를 없앴습니다'],
     capZero: ['已歸零 {n} 的已用金額', 'Reset the spent amount of {n}', '{n} の使用額をリセットしました', '{n}의 사용액을 초기화했습니다'],
     capNo: ['沒有改動，額度沒存:{w}', 'Nothing was changed; the cap was not saved: {w}', '何も変更していません。上限額は保存していません:{w}', '아무것도 바뀌지 않았습니다. 한도를 저장하지 않았습니다: {w}'],
-    // r43 花錢上限放寬要本人確認(Andy 12-17「照建議」;18992 形狀、afb95 四條):確認窗寫改前 / 改後(aibd 回的 before / after);被拒一律「沒有改動」+ 原因
+    // r43 花錢上限放寬要本人確認(Andy 12-17「照建議」;18992 形狀、afb95 四條):確認窗的帳號、改前 → 改後照 aibd 的 shown 逐列畫(aibd 沒有送 before / after,頁面不另外畫;aeb5c 12-19 L2);被拒一律「沒有改動」+ 原因
     capWhat: ['放寬 {n} 的花錢上限', 'Loosen the spending cap of {n}', '{n} の上限額をゆるめる', '{n}의 지출 한도 완화'],
-    capBefore: ['改前', 'Before', '変更前', '변경 전'], capAfter: ['改後', 'After', '変更後', '변경 후'],
-    capLine: ['上限 {m} · 已用 {s}', 'Cap {m} · spent {s}', '上限 {m} · 使用済み {s}', '한도 {m} · 사용 {s}'], capNone: ['不限', 'no limit', '上限なし', '제한 없음'],
     owner_declined: ['驗證窗按了拒絕', 'Deny was pressed in the check window', '確認ウィンドウで拒否されました', '확인 창에서 거부를 눌렀습니다'],
     owner_check_unavailable: ['這台現在叫不出驗證窗', 'This computer cannot show the check window right now', 'このパソコンでは今、確認ウィンドウを出せません', '이 컴퓨터에서는 지금 확인 창을 띄울 수 없습니다'],
     owner_check_expired: ['確認單過期了', 'The confirmation expired', '確認の期限が切れました', '확인 기한이 지났습니다'],
     ticket_mismatch: ['確認單和這次的改動對不上', 'The confirmation does not match this change', '確認内容がこの変更と一致しません', '확인 내용이 이번 변경과 맞지 않습니다'],
-    // 18992 定案(12-17):名稱很長、金額又大(40 字 + $100000)驗證窗寫不下 ⇒ 403 window_text_too_long,整句拒不截字;提示先改短名稱
-    window_text_too_long: ['名稱太長，驗證窗寫不下;先把名稱改短再放寬', 'The name is too long for the check window; shorten the name first, then raise the cap', '名前が長すぎて確認ウィンドウに収まりません。先に名前を短くしてから上限を上げてください', '이름이 너무 길어 확인 창에 들어가지 않습니다. 이름을 먼저 줄인 뒤 한도를 올리세요'],
+    // 18992 定案(12-17):名稱很長、金額又大(40 字 + $100000)驗證窗寫不下 ⇒ 403 window_text_too_long,整句拒不截字;名稱帶「」、| 這類窗自己用的符號也回同一個碼(aeb5c 12-19 L3)⇒ 兩個原因都寫
+    window_text_too_long: ['名稱太長或有特殊符號，驗證窗寫不下;先改名稱再放寬', 'The name is too long or has special symbols, so the check window cannot show it; change the name first, then raise the cap', '名前が長すぎるか特殊な記号があり、確認ウィンドウに表示できません。先に名前を変えてから上限を上げてください', '이름이 너무 길거나 특수 기호가 있어 확인 창에 표시할 수 없습니다. 이름을 먼저 바꾼 뒤 한도를 올리세요'],
     owner_check_not_approved: ['驗證窗沒有確認', 'The check window was not confirmed', '確認ウィンドウで確認されませんでした', '확인 창에서 확인되지 않았습니다'],
     owner_check_pending: ['還沒有本人確認', 'Not yet confirmed by you', 'まだ本人確認されていません', '아직 본인 확인이 되지 않았습니다'],
     bad_acct_cap: ['送出的內容不對', 'What was sent is not valid', '送信内容が正しくありません', '보낸 내용이 올바르지 않습니다'],
     bad_acct_cap: ['金額不對(0.01–100000)', 'The amount is not valid (0.01–100000)', '金額が正しくありません(0.01–100000)', '금액이 올바르지 않습니다(0.01–100000)'],
     not_api_key: ['這組不是 API Key,不能設額度', 'This one is not an API key; it has no budget cap', 'これは API キーではないので上限額はありません', '이것은 API 키가 아니라 한도를 둘 수 없습니다'],
+    // r46 每列「編輯」:名稱 + 重綁時用哪個瀏覽器
+    edit: ['編輯', 'Edit', '編集', '편집'], edName: ['名稱', 'Name', '名前', '이름'], edSave: ['存', 'Save', '保存', '저장'],
+    edBr: ['重綁用的瀏覽器', 'Browser for re-linking', '再連携に使うブラウザ', '다시 연결할 때 쓸 브라우저'],
+    edBrPage: ['這個頁面的瀏覽器', 'The browser this page is in', 'このページのブラウザ', '이 페이지의 브라우저'],
+    edDone: ['已改名為「{l}」', 'Renamed to “{l}”', '名前を「{l}」に変更しました', '이름을 「{l}」(으)로 바꿨습니다'],
+    edBrDone: ['「{l}」重綁改用 {b}', '“{l}” now re-links in {b}', '「{l}」の再連携は {b} を使います', '「{l}」 다시 연결은 {b}을(를) 씁니다'],
+    edSame: ['沒有變，沒有存', 'Nothing changed, nothing saved', '変更がないので保存していません', '바뀐 것이 없어 저장하지 않았습니다'],
+    edNo: ['沒改名:{w}', 'Not renamed: {w}', '名前を変更していません:{w}', '이름을 바꾸지 않았습니다: {w}'],
+    edBrNo: ['瀏覽器沒存:{w}', 'Browser not saved: {w}', 'ブラウザを保存していません:{w}', '브라우저를 저장하지 않았습니다: {w}'],
+    edDfl: ['主帳號改名後，名稱不再跟著語系換', 'Once renamed, the main account’s name no longer follows the language', 'メインアカウントは名前を変えると、言語に合わせて変わらなくなります', '기본 계정은 이름을 바꾸면 언어에 따라 바뀌지 않습니다'],
+    edLen: ['名稱要 1–40 字', 'The name must be 1–40 characters', '名前は 1〜40 文字にしてください', '이름은 1–40자여야 합니다'],
+    bad_acct_label: ['名稱要 1–40 字，不能有看不見的字或控制字元', 'The name must be 1–40 characters, with no invisible or control characters', '名前は 1〜40 文字で、見えない文字や制御文字は使えません', '이름은 1–40자여야 하며 보이지 않는 문자나 제어 문자는 쓸 수 없습니다'],
+    label_taken: ['這一家已經有同名的帳號', 'Another account of this provider already has this name', 'この会社の別のアカウントが同じ名前です', '이 회사의 다른 계정이 같은 이름을 쓰고 있습니다'],
+    acct: ['找不到這組帳號，清單重新讀過了', 'This account was not found; the list was reloaded', 'このアカウントが見つかりません。一覧を読み直しました', '이 계정을 찾을 수 없습니다. 목록을 다시 읽었습니다'],
+    bad_acct_browser: ['這個瀏覽器這台用不了', 'This browser cannot be used on this computer', 'このブラウザはこのパソコンで使えません', '이 브라우저는 이 컴퓨터에서 쓸 수 없습니다'],
     book_not_written: ['AIB 寫不進帳號簿', 'AIB could not write the account book', 'AIB がアカウント帳に書き込めませんでした', 'AIB가 계정 장부에 쓰지 못했습니다'],
   };
   // aibd 回的固定中文(account_relay.rs KEY_SPENT_LOCAL)→ 這一頁的語言;認不出的原樣顯示(9ad07 12-17)
@@ -140,12 +156,13 @@
       // 排序 / 額度(r42):pv、id、這一家第幾組 / 共幾組;Key 才有 cap(cap_usd 沒有 = 未設上限;spent_usd 本機累計)
       list.forEach((a, j) => { const r = row(P.provider, a, all.indexOf(a), nowS, SR); r.mv = { pv: P.provider, id: a.id, i: j, n: list.length };
         r.cap = a.method === 'api_key' ? { cap: typeof a.cap_usd === 'number' && a.cap_usd > 0 ? a.cap_usd : null, spent: typeof a.spent_usd === 'number' && a.spent_usd > 0 ? a.spent_usd : 0, said: typeof a.spent_said === 'string' ? a.spent_said : '', code: 'spent_code' in a ? a.spent_code : undefined } : null;
+        r.ed = { name: shownLabel(a) || '', br: typeof a.browser === 'string' ? a.browser : '', dfl: a.label_kind === 'default' }; // r46 編輯框的起點:列上看到的名字、aibd 記的瀏覽器
         L.push(r); });
     }
     return L;
   }
 
-  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, ver: null, msg: '', rows: [], lease: [], leaseOk: new Set(), ord: {}, capAt: '', capV: '', drag: null, saving: false }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
+  const ST = { d: null, err: '', at: 0, busy: false, act: null, get: null, ver: null, msg: '', rows: [], lease: [], leaseOk: new Set(), ord: {}, capAt: '', capV: '', drag: null, saving: false, edAt: '', edV: '', edV0: '', edB: '', edB0: '', edErr: '', busyEd: false, brs: null }; // lease = 停用後手上還有測試機的席(顯眼列著,按「知道了」才收)
   // 「+ 登入另一個帳號」:API Key 與 OAuth 都接 acct_add(本人驗證走 r40-owner.js)
   const lbAddTodo = '<button type="button" class="add" data-r40acadd>+ 登入另一個帳號</button>';
   const RLB = 'background:none;border:0;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline';
@@ -163,14 +180,21 @@
     // 每組的動作在小字那一行,展開就看得到(Andy 12-15:緊急停用 / 刪除);停用不要指紋、重新啟用要(18992 42e4ee1177);主帳號沒有刪除
     const mvOk = (r) => has('acct_order') && r.mv && r.mv.n > 1 && !ST.saving;
     const capOk = (r) => has('acct_key_cap') && r.cap && !!window.r40owner; // r43:一律走本人確認那條路(收緊 aibd 直接 200,放寬 202 叫確認窗);沒有 r40owner 就不給鈕
-    const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">${esc(w('rm'))}</button>` : ''].filter(Boolean).join(' · ');
+    // r46 編輯:改名(acct_label)與重綁用的瀏覽器(acct_browser;能重綁的列、瀏覽器清單讀到了才出那一格);舊 aibd 兩個都沒有 ⇒ 不出鈕
+    const edOk = (r) => !!r.ed && (has('acct_label') || brOk(r));
+    const edBox = (r, k) => { if (ST.edAt !== r.mv.pv + ':' + r.mv.id || !edOk(r)) return ''; const dis = ST.busyEd ? ' disabled' : '';
+      const nm = has('acct_label') ? `<label>${esc(w('edName'))}<input class="field nm" type="text" maxlength="80" autocomplete="off" spellcheck="false" data-r40edv="${k}" value="${esc(ST.edV)}"${dis}></label>${ST.edErr ? `<small class="edwhy" role="alert" data-r40edwhy>${esc(ST.edErr)}</small>` : ''}${r.ed.dfl ? `<small class="edhint" data-r40edhint>${esc(w('edDfl'))}</small>` : ''}` : (ST.edErr ? `<small class="edwhy" role="alert" data-r40edwhy>${esc(ST.edErr)}</small>` : '');
+      const L = brOk(r) ? ST.brs.slice() : null; if (L && ST.edB && !L.some((x) => x.id === ST.edB)) L.push({ id: ST.edB, name: ST.edB }); // aibd 記的那個這台找不到了:照代號列著,不偷偷換掉
+      const br = L ? `<label>${esc(w('edBr'))}<select class="pick" data-r40edb="${k}"${dis}><option value=""${ST.edB ? '' : ' selected'}>${esc(w('edBrPage'))}</option>${L.map((x) => `<option value="${esc(x.id)}"${x.id === ST.edB ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : '';
+      return `<div class="capin" data-r40edbox>${nm}${br} <button type="button" class="s g" data-r40edok="${k}"${dis}>${esc(w('edSave'))}</button> <button type="button" class="s" data-r40edx${dis}>${esc(w('cancel'))}</button></div>`; };
+    const acts = (r, k) => [mvOk(r) ? `<button type="button" data-r40mv="${k}:-1" data-st="${RLB}"${r.mv.i === 0 ? ' disabled' : ''}>${esc(w('up'))}</button>` : '', mvOk(r) ? `<button type="button" data-r40mv="${k}:1" data-st="${RLB}"${r.mv.i === r.mv.n - 1 ? ' disabled' : ''}>${esc(w('down'))}</button>` : '', capOk(r) ? `<button type="button" data-r40cap="${k}" data-st="${RLB}">${esc(w('cap'))}</button>` : '', edOk(r) ? `<button type="button" data-r40ed="${k}" data-st="${RLB}">${esc(w('edit'))}</button>` : '', r.rl ? `<button type="button" data-r40rl="${k}" data-st="${RLB}"${busy ? ' disabled' : ''}>重綁</button>` : '', (r.dz.off ? `<button type="button" data-r40en="${k}" data-st="${RLB}">重新啟用</button>` : `<button type="button" data-r40dis="${k}" data-st="${RLB};color:var(--red)">緊急停用</button>`), r.del ? `<button type="button" data-r40rm="${k}" data-st="${RLB};color:var(--red)">${esc(w('rm'))}</button>` : ''].filter(Boolean).join(' · ');
     // Key 的額度(照 ws.js arHtml miniHtml):有上限 =「額度上限 $已用 / $上限 (%)」;沒有 =「未設上限」(用過寫金額);後面接 aibd 的 spent_said(本機累計，不是帳單)
     // r42(18992 195e17085b spent_code):"local_count" ⇒ 這一頁的語言自己寫;null ⇒ 不寫;沒這欄(舊 aibd)或不認得的代碼 ⇒ 退回 SAID 認句子，再認不出照 spent_said 原字
     const capLine = (r) => { if (!r.cap) return ''; const c = r.cap, sw = c.code === 'local_count' ? w('spentLocal') : c.code === null ? '' : SAID[c.said] ? w(SAID[c.said]) : c.said, sd = sw ? ' · ' + esc(sw) : '';
       if (c.cap !== null) { const pct = Math.min(100, Math.round((c.spent / c.cap) * 100)); return `<small class="capl${pct >= 85 ? ' bad' : ''}" data-r40capl>${esc(w('capT'))} <b>$${c.spent.toFixed(2)} / $${c.cap.toFixed(2)} (${pct}%)</b>${sd}</small>`; }
       return `<small class="capl" data-r40capl>${esc(w('capT'))} <b>${c.spent > 0 ? '$' + c.spent.toFixed(2) + ' · ' : ''}${esc(w('noCap'))}</b>${sd}</small>`; };
     const capEd = (r, k) => (ST.capAt !== r.mv.pv + ':' + r.mv.id || !capOk(r) ? '' : `<div class="capin" data-r40capbox><label>${esc(w('capUsd'))}<input class="field" type="number" step="0.5" min="0.01" max="100000" inputmode="decimal" data-r40capv="${k}" placeholder="${esc(w('capEg'))}" value="${esc(ST.capV)}"></label> <button type="button" class="s g" data-r40capok="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capSave'))}</button>${r.cap.cap !== null ? ` <button type="button" class="s" data-r40capclr="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capClr'))}</button>` : ''}${r.cap.spent > 0 ? ` <button type="button" class="s" data-r40caprst="${k}"${ST.busyCap ? ' disabled' : ''}>${esc(w('capRst'))}</button>` : ''} <button type="button" class="s" data-r40capx>${esc(w('cancel'))}</button></div>`);
-    const list = R.length ? R.map((r, k) => `<div class="it ord"${mvOk(r) ? ` draggable="true" data-r40drag="${k}"` : ''}><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div>${capLine(r)}<small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small>${capEd(r, k)}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
+    const list = R.length ? R.map((r, k) => `<div class="it ord"${mvOk(r) ? ` draggable="true" data-r40drag="${k}"` : ''}><span class="order">${k + 1}</span><b>${esc(r.n)}</b><span class="st ${r.c}">${esc(r.s)}</span><div class="meter"><i data-st="width:${r.p}%"></i></div>${capLine(r)}<small>${r.note ? esc(r.note) + ' · ' : ''}${acts(r, k)}</small>${capEd(r, k)}${edBox(r, k)}</div>`).join('') : '<p class="demo">還沒有登入任何帳號</p>';
     // 改過順序的那幾家:存(要本人驗證)/ 還原;沒改就不出(照 ws.js arHtml 的 save)
     const saveBar = Object.keys(ST.ord).filter((pv) => has('acct_order')).map((pv) => `<div class="acts" data-r40ordbar="${esc(pv)}"><button type="button" class="s g" data-r40ordsave="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${esc(w('save', { p: NAME[pv] || pv }))}</button><button type="button" class="s" data-r40ordundo="${esc(pv)}"${ST.saving ? ' disabled' : ''}>${esc(w('undo'))}</button></div>`).join('');
     const dragHint = has('acct_order') && R.some((r) => r.mv && r.mv.n > 1) ? `<p class="demo" data-r40draghint>${esc(w('drag'))}</p>` : '';
@@ -182,7 +206,7 @@
     try { const r = await ST.act({ type: 'acct_list' }); ST.d = { plugin_on: !!(r && r.plugin_on), providers: r && Array.isArray(r.providers) ? r.providers : [], seat_running: r && r.seat_running && typeof r.seat_running === 'object' && !Array.isArray(r.seat_running) ? r.seat_running : null }; ST.err = ''; ordKeep(); }
     catch (e) { const c = (e && e.code) || ''; ST.err = /unknown|not_found|HTTP 404/.test(c) ? 'old' : c || '連不上'; }
     ST.busy = false; ST.at = Date.now();
-    const ae = document.activeElement; if (!(ae && ae.matches && ae.matches('[data-r40capv]'))) repaint(); // 正在打額度就先不重畫(游標不跳)
+    const ae = document.activeElement; if (!(ae && ae.matches && ae.matches('[data-r40capv],[data-r40edv],[data-r40edb]'))) repaint(); // 正在打額度 / 名稱、選瀏覽器就先不重畫(游標不跳)
     leaseFromBook();
   }
   // 重新整理後:acct_list 每個帳號的 lease_left ["seat_…"](18992 d6151f7da9;只記停用那一刻還拿著測試機的席，重新啟用就消失)
@@ -226,13 +250,47 @@
     const r = ST.rows[k]; if (!r || !r.cap || ST.busyCap || !has('acct_key_cap')) return;
     const body = { id: r.mv.id }; if (v !== undefined) body.cap_usd = v; if (rst) body.reset_spent = true;
     const nm = r.n; ST.busyCap = true; ST.msg = ''; repaint();
-    // r43:放寬不放 ST.act(不會叫確認窗)。aibd 自己判收緊 / 放寬:收緊或沒變 200;放寬 202 + ticket ⇒ r40owner 畫確認窗(改前 / 改後照 aibd 的 before / after),本人按完帶 ticket 重送
-    const money = (x) => (x && typeof x === 'object' ? w('capLine', { m: typeof x.cap_usd === 'number' && x.cap_usd > 0 ? '$' + x.cap_usd.toFixed(2) : w('capNone'), s: '$' + (typeof x.spent_usd === 'number' ? x.spent_usd : 0).toFixed(2) }) : '—');
-    const more = (f) => [[w('capBefore'), money(f && f.before)], [w('capAfter'), money(f && f.after)]];
-    try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm }), more); if (x && x.done === false) throw Object.assign(new Error('owner_check_pending'), { code: 'owner_check_pending' }); ST.capAt = ''; ST.capV = ''; ST.bad = false;
+    // r43:放寬不放 ST.act(不會叫確認窗)。aibd 自己判收緊 / 放寬:收緊或沒變 200;放寬 202 + ticket ⇒ r40owner 畫確認窗(照 aibd 的 shown 逐列),本人按完帶 ticket 重送
+    try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm })); if (x && x.done === false) throw Object.assign(new Error('owner_check_pending'), { code: 'owner_check_pending' }); ST.capAt = ''; ST.capV = ''; ST.bad = false;
       ST.msg = rst ? w('capZero', { n: nm }) : x && typeof x.cap_usd === 'number' ? w('capSet', { n: nm, m: x.cap_usd.toFixed(2) }) : w('capOff', { n: nm }); }
     catch (e) { const c = String((e && ((e.body && e.body.reason) || e.code)) || ''), O = window.r40owner, say = O && O._SAY && O._SAY[c] && typeof O.tr === 'function' ? O.tr(O._SAY[c]) : ''; ST.msg = w('capNo', { w: W[c] ? w(c) : say || lwhy(c) }); ST.bad = true; } // 不退回別的確認方式
     ST.busyCap = false; ST.at = 0; load(); repaint();
+  }
+  /* ---------- 編輯(r46):名稱 acct_label、重綁用的瀏覽器 acct_browser;都不叫指紋,只收內建頁 ---------- */
+  const brOk = (r) => has('acct_browser') && !!(r && r.rl) && Array.isArray(ST.brs);
+  async function brLoad() { // 這台找得到的瀏覽器(relogin_browsers,唯讀);讀一次,讀不到 = 不出瀏覽器那一格
+    if (ST.brs || ST.brBusy || !has('acct_browser') || !has('relogin_browsers')) return;
+    ST.brBusy = true;
+    try { const b = await ST.act({ type: 'relogin_browsers' }); if (b && Array.isArray(b.browsers)) ST.brs = b.browsers.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string'); } catch (_) { /* 讀不到:只給改名 */ }
+    ST.brBusy = false;
+  }
+  function edOpen(k) {
+    const r = ST.rows[k]; if (!r || !r.ed || ST.busyEd || !(has('acct_label') || has('acct_browser'))) return;
+    ST.edAt = r.mv.pv + ':' + r.mv.id; ST.edV = ST.edV0 = r.ed.name; ST.edB = ST.edB0 = r.ed.br; ST.capAt = ''; ST.capV = ''; ST.msg = ''; ST.edErr = '';
+    const at = ST.edAt, foc = () => { const i = document.querySelector('[data-r40edv]'); if (i && i.focus) i.focus(); };
+    repaint(); foc();
+    if (r.rl && !ST.brs) brLoad().then(() => { if (ST.edAt !== at || !ST.brs) return; const ae = document.activeElement, on = !!(ae && ae.matches && ae.matches('[data-r40edv]')); repaint(); if (on) foc(); });
+  }
+  function edShut() { ST.edAt = ''; ST.edV = ST.edV0 = ''; ST.edB = ST.edB0 = ''; ST.edErr = ''; }
+  async function edGo(k) {
+    const r = ST.rows[k]; if (!r || !r.ed || ST.busyEd || ST.edAt !== r.mv.pv + ':' + r.mv.id) return;
+    const id = r.mv.id, name = String(ST.edV || '').trim(), nameCh = has('acct_label') && name !== String(ST.edV0 || '').trim(), brCh = brOk(r) && ST.edB !== ST.edB0;
+    if (nameCh && !(Array.from(name).length >= 1 && Array.from(name).length <= 40)) { ST.edErr = w('edNo', { w: w('edLen') }); ST.msg = ''; repaint(); return; } // 沒存成的原因寫在框裡、名稱欄正下方(9ad07 12-18:寫在清單最底下看不到)
+    if (!nameCh && !brCh) { edShut(); ST.msg = w('edSame'); ST.bad = false; repaint(); return; }
+    const why = (e) => { const c = String((e && ((e.body && e.body.reason) || e.code)) || ''); return W[c] ? w(c) : lwhy(c); };
+    const said = []; let bad = false, shown = name || r.ed.name || r.n; // 沒有名字的列(舊 aibd)照列上那一串
+    ST.busyEd = true; ST.msg = ''; ST.edErr = ''; repaint();
+    if (nameCh) {
+      try { const x = await ST.act({ type: 'acct_label', id, label: name }); ST.edV0 = name; said.push(x && x.nothing === true ? w('edSame') : w('edDone', { l: name })); }
+      catch (e) { bad = true; said.push(w('edNo', { w: why(e) })); }
+    }
+    if (brCh && !bad) { // 名稱沒存成就不接著送瀏覽器:框留著,改好再一起存
+      const bn = ST.edB ? ((ST.brs || []).find((x) => x.id === ST.edB) || {}).name || ST.edB : w('edBrPage');
+      try { await ST.act({ type: 'acct_browser', id, browser: ST.edB || null }); ST.edB0 = ST.edB; said.push(w('edBrDone', { l: shown, b: bn })); }
+      catch (e) { bad = true; said.push(w('edBrNo', { w: why(e) })); }
+    }
+    if (!bad) edShut(); // 有一樣沒存成:框留著(打的字還在),原因寫在下面
+    ST.busyEd = false; if (bad) { ST.edErr = said.join(w('semi')); ST.msg = ''; } else { ST.msg = said.join(w('semi')); ST.bad = false; } ST.at = 0; load(); repaint();
   }
   // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
   //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格，就收中文原字或四語表(r40i18n._T)裡它的譯字
@@ -457,7 +515,7 @@
   // 停完的每一席:接續了 / 沒接續(aibd 的 said)/ 有勾接續但手上有測試機 / 手上有測試機(哪一台,讀 /api/v1/hosts 的 seat:去掉 seat_ 後兩邊互比開頭,18992 12-16)
   async function dzAfter(seats) {
     const left = seats.filter((x) => x && x.lease_left), hosts = left.length && ST.get ? await ST.get('/api/v1/hosts').then((r) => (Array.isArray(r && r.hosts) ? r.hosts : []), () => []) : [];
-    const lines = seats.map((x) => { const t = x.rejoined ? w('rejoined') : x.rejoin_failed === 'lease_held' ? w('rjLease') : x.rejoin_failed === 'stopped_for_disabled_account' ? w('rjWait') : String(x.said || '') || (x.stopped ? w('rjWait') : '');
+    const lines = seats.map((x) => { const t = x.rejoined ? w('rejoined') : x.rejoin_failed === 'lease_held' ? w('rjLease') : x.rejoin_failed === 'restart_refused' ? w('rjNoStart') : x.rejoin_failed === 'stopped_for_disabled_account' ? w('rjWait') : String(x.said || '') || (x.stopped ? w('rjWait') : '');
       return sc(x.seat) + (t ? ':' + t : ''); });
     ST.lease = left.map((x) => leaseLine(x.seat, hostsOn(hosts, x.seat)));
     return lines;
@@ -521,14 +579,17 @@
   }, true);
 
   document.addEventListener('click', (e) => {
-    const g = e.target.closest && e.target.closest('[data-r40mv],[data-r40ordsave],[data-r40ordundo],[data-r40cap],[data-r40capok],[data-r40capclr],[data-r40caprst],[data-r40capx]');
+    const g = e.target.closest && e.target.closest('[data-r40mv],[data-r40ordsave],[data-r40ordundo],[data-r40cap],[data-r40capok],[data-r40capclr],[data-r40caprst],[data-r40capx],[data-r40ed],[data-r40edok],[data-r40edx]');
     if (!g) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (g.disabled) return;
     if (g.hasAttribute('data-r40mv')) { const m = /^(\d+):(-?1)$/.exec(g.dataset.r40mv), r = m && ST.rows[+m[1]]; if (r && r.mv) mvTo(+m[1], r.mv.i + Number(m[2])); }
     else if (g.hasAttribute('data-r40ordsave')) ordSave(g.dataset.r40ordsave);
     else if (g.hasAttribute('data-r40ordundo')) { if (!ST.saving) { delete ST.ord[g.dataset.r40ordundo]; repaint(); } }
-    else if (g.hasAttribute('data-r40cap')) { const r = ST.rows[+g.dataset.r40cap]; if (r && r.cap && !ST.busyCap) { ST.capAt = r.mv.pv + ':' + r.mv.id; ST.capV = r.cap.cap !== null ? String(r.cap.cap) : ''; repaint(); const i = document.querySelector('[data-r40capv]'); if (i) i.focus(); } }
+    else if (g.hasAttribute('data-r40ed')) edOpen(+g.dataset.r40ed);
+    else if (g.hasAttribute('data-r40edok')) edGo(+g.dataset.r40edok);
+    else if (g.hasAttribute('data-r40edx')) { if (!ST.busyEd) { edShut(); repaint(); } }
+    else if (g.hasAttribute('data-r40cap')) { const r = ST.rows[+g.dataset.r40cap]; if (r && r.cap && !ST.busyCap) { edShut(); ST.capAt = r.mv.pv + ':' + r.mv.id; ST.capV = r.cap.cap !== null ? String(r.cap.cap) : ''; repaint(); const i = document.querySelector('[data-r40capv]'); if (i) i.focus(); } }
     else if (g.hasAttribute('data-r40capx')) { if (!ST.busyCap) { ST.capAt = ''; ST.capV = ''; repaint(); } }
     else if (g.hasAttribute('data-r40capclr')) capGo(+g.dataset.r40capclr, null, false);
     else if (g.hasAttribute('data-r40caprst')) capGo(+g.dataset.r40caprst, undefined, true);
@@ -536,6 +597,10 @@
   }, true);
   // 額度框打的字先記著(面板重畫時照放回去)
   document.addEventListener('input', (e) => { if (e.target && e.target.matches && e.target.matches('[data-r40capv]')) ST.capV = String(e.target.value || ''); }, true);
+  // 編輯框打的名字、選的瀏覽器先記著(面板重畫時照放回去);Enter = 存
+  const edIn = (e) => { const t = e.target; if (!t || !t.matches) return; if (t.matches('[data-r40edv]')) ST.edV = String(t.value || ''); else if (t.matches('[data-r40edb]')) ST.edB = String(t.value || ''); };
+  document.addEventListener('input', edIn, true); document.addEventListener('change', edIn, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.target && e.target.matches && e.target.matches('[data-r40edv]')) { e.preventDefault(); const b = document.querySelector('[data-r40edok]'); if (b) b.click(); } }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.matches && e.target.matches('[data-r40capv]')) { e.preventDefault(); const b = document.querySelector('[data-r40capok]'); if (b) b.click(); } }, true);
   // 拖曳:只在同一家裡排(放到別家的列上不動)
   document.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-r40drag]'); if (!r) return; ST.drag = { k: +r.dataset.r40drag }; try { e.dataTransfer.setData('text/plain', ''); e.dataTransfer.effectAllowed = 'move'; } catch (_) { /* 舊瀏覽器 */ } }, true);
@@ -545,9 +610,23 @@
   // 換語系(<html lang> 改了)就重畫面板，新加的字跟著換
   try { new MutationObserver(() => repaint()).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] }); } catch (_) { /* 沒有 MutationObserver 就等下一次重畫 */ }
 
-  window.r40acct = { _lbIs: lbIs, _repaint: repaint,
+  // r46 對話框「這裡不能用」那一行的去處鈕(r40-cmd.js goTo 經 parent 叫):開外框左下那一格(shell.js lbOpen);已開著就不動(lbOpen 再按一次會收起)
+  const LB_GO = ['ai', 'theme'];
+  function openLb(k) {
+    if (!LB_GO.includes(k) || typeof lbOpen !== 'function') return false;
+    if (typeof LBC !== 'undefined' && LBC === k && document.querySelector('#lbp.up')) return true;
+    lbOpen(k); return true;
+  }
+  // r46 附件上限小窗的「前往設定」(ws.js atlSetFn 經 parent 叫):外框換到「設定」頁、捲到那一節(r40-set.js 的 section id)
+  function openSet(id) {
+    if (typeof to !== 'function') return false;
+    to('set');
+    const el = /^r40[a-z]{1,8}$/.test(String(id || '')) ? document.getElementById(id) : null; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' });
+    return true;
+  }
+  window.r40acct = { _lbIs: lbIs, _repaint: repaint, openLb, openSet,
     init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = o.ver || null; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
-    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, _mvTo: mvTo, _ordSave: ordSave, _capGo: capGo, _w: w, // ws-static 在 vm 裡實跑
+    body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, _mvTo: mvTo, _ordSave: ordSave, _capGo: capGo, _edOpen: edOpen, _edGo: edGo, _brLoad: brLoad, _w: w, // ws-static 在 vm 裡實跑
   };
   if (window.__r40acctHook) window.__r40acctHook(); // shell.js 比這支先載完時,r40-data.js 留了這支等著
 })();

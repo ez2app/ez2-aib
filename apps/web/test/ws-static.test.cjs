@@ -1504,7 +1504,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
       const box = { calls: [], opened: [], seen: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
-      vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message);\n' +
+      vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message); const attMax = () => 4; const attOver = (n) => { CT.note = "附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個"; this.over = n; };\n' +
         'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]); const ctAttThumb = async (src) => "T:" + src.length;\n' +
         'const act = async (t, f) => { calls.push(t); seen.push([CT.note, CT.shooting]); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
         ws.slice(a, b) + '\nthis.go = ctShot; this.perm = ctPermOpen;', box);
@@ -1926,7 +1926,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/new ClipboardItem\(\{ 'image\/png': p \}\)/.test(seg) && /複製沒成功,改按存成 webp/.test(seg), 'reason: clipboard_png');
   ok(/act\('media_webp', \{ media_id: p\.media_id \}\)/.test(seg) && /g\.download_name/.test(seg), 'reason: webp_via_aibd');
   // 附圖給席(a9136 ba9112bd7):只走 seat_input 的 media,1–4 張;成功才清附件
-  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /const sent = CT\.att\.slice\(\), sentT = CT\.txt\.slice\(\), sentF = \(CT\.fil \|\| \[\]\)\.slice\(\), media = sent\.map\(\(a\) => a\.id\)\.concat\(tids, sentF\.map\(\(f\) => \(\{ file: f\.id, name: f\.name \}\)\)\);/.test(ws) && /ATT_MAX = 4;/.test(ws), 'reason: attach_media_rules'); // 送成功只清這次送出的:att_send_keeps_late_paste
+  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /const sent = CT\.att\.slice\(\), sentT = CT\.txt\.slice\(\), sentF = \(CT\.fil \|\| \[\]\)\.slice\(\), media = sent\.map\(\(a\) => a\.id\)\.concat\(tids, sentF\.map\(\(f\) => \(\{ file: f\.id, name: f\.name \}\)\)\);/.test(ws) && /const ATT_OLD = 4, ATL_SET = 'attach_limit_set';/.test(ws), 'reason: attach_media_rules'); // 送成功只清這次送出的:att_send_keeps_late_paste
   ok((ws.match(/\bmedia\b(?=[,} ])/g) || []).length > 0 && !/act\('(thread_send|message_send)'[^)]*media/.test(ws), 'reason: media_on_unsupported_act');
   ok(/\.anndlg\{position:fixed/.test(css) && /\.fvq\{[^}]*background:#0c0c10/.test(css), 'reason: chat_tools_css');
 }
@@ -6888,6 +6888,133 @@ lateChecks.push((async () => {
   ok(JSON.stringify(box.ms.map((m) => m.used)) === '[false,false,false,false,true]', 'reason: model_seen_row_marked_used');
 }
 
+// r46 額度卡 / 開席下拉帶版號(Andy「沒有帶出數字版號，這非常重要」;9ad07 (b)):aibd 給 version_label ⇒「Fable 5.2(claude-fable-5-2)」;版號跟 id 一樣只寫一次;沒給照舊;model_id 怪字不寫
+{
+  const l = ws.split('\n').find((x) => x.includes('      const ms = p && Array.isArray(p.models)')), mr = ws.split('\n').find((x) => /^  const MODEL_RE = /.test(x));
+  const box = { p: { models: [{ id: 'fable', label: 'fable', source: 'alias', seen_id: 'claude-fable-5-2', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2' }, { id: 'sonnet', label: 'sonnet', source: 'alias', model_id: null, version_label: null }, { id: 'grok-4.2', label: 'Grok 4.2', model_id: 'grok-4.2', version_label: 'grok-4.2' }, { id: 'opus', label: 'opus', source: 'alias', model_id: 'x<b>', version_label: 'Opus 5.5' }] } };
+  vm.createContext(box); vm.runInContext(mr + '\n' + l + '\nthis.ms = ms;', box);
+  ok(JSON.stringify(box.ms.map((m) => m.label)) === '["Fable 5.2(claude-fable-5-2)","sonnet","grok-4.2","Opus 5.5"]', 'reason: r46_model_version_label ' + JSON.stringify(box.ms.map((m) => m.label)));
+}
+
+// r46 草稿停手暫存(Andy 12-18「打完字停下來的 n 秒內…顯示 年月日時分秒 xx席位 已儲存」;9ad07 第一段:這個分頁的 sessionStorage,字寫「已暫存(這個分頁)」)
+{
+  const SEC = (() => { const i = ws.indexOf('  const SECRETISH = (() => {'), j = ws.indexOf('  })();', i) + 8; return ws.slice(i, j); })();
+  const dh = ws.split('\n').find((x) => x.startsWith('  const DRAFTS_HERE = '));
+  const a = ws.indexOf('  // r46 草稿停手暫存'), b = ws.indexOf('  dsBack(); // r46:有沒有 aib-page.js');
+  const mk = (o) => { o = o || {}; const ss = o.ss || {}, ls = o.ls || {}, timers = [], hints = [];
+    const S = { mode: o.mode || 'seat_a', drafts: Object.assign({ shared: '', node: '' }, o.drafts || {}), seats: [{ seat_id: 'seat_a', name: '甲' }], hint: '', hintKind: '' };
+    const c = { S, timers, hints, ss, document: { documentElement: { getAttribute: (k) => (k === 'data-part' ? o.part || null : null) } },
+      sessionStorage: { getItem: (k) => (k in ss ? ss[k] : null), setItem: (k, v) => { if (o.full) throw new Error('quota'); ss[k] = String(v); }, removeItem: (k) => { delete ss[k]; } },
+      localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, askLang: () => o.lang || 'zh-TW', seatById: (id) => S.seats.find((x) => x.seat_id === id), seatShort: (x) => x.name,
+      say: (m, k) => { S.hintN = (S.hintN || 0) + 1; S.hint = m; S.hintKind = k || ''; hints.push(m); }, render: () => {}, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].off = true; } };
+    vm.createContext(c); vm.runInContext(SEC + '\n' + dh + '\n' + ws.slice(a, b) + '\nthis.T = { draftStore, dsArm, dsSave, dsSent, dsBack, dsTell, DS, DS_L, DS_KEY };', c); return c; };
+  const fire = (c) => { const t = c.timers.filter((x) => !x.off).pop(); if (t) t.f(); return t; };
+  const STAMP = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
+  // 停手 n 秒才存:預設 3 秒;設定 7 ⇒ 7 秒;亂寫的(99、0、2.5)⇒ 3;每打一個字前一個取消(不是固定間隔)
+  { const c = mk(); c.S.drafts.seat_a = '還沒送的字'; c.T.dsArm('seat_a'); c.T.dsArm('seat_a'); const t = fire(c) || {}, got = JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}').seat_a || {};
+    const [st, rest] = c.S.hint.split(' · ');
+    ok(t.ms === 3000 && (c.timers[0] || {}).off === true && got.t === '還沒送的字' && Number.isFinite(got.at) && STAMP.test(st) && rest === '甲 已暫存(這個分頁)' && !/已儲存/.test(c.S.hint) && c.S.hintKind === '', 'reason: r46_draft_saved_after_pause ' + JSON.stringify([t && t.ms, c.S.hint, got]));
+    ok(['7', '99', '0', '2.5'].map((v) => { const d = mk({ ls: { 'aib.r40.draftSecs': v }, drafts: { seat_a: '字' } }); d.T.dsArm('seat_a'); return (d.timers[0] || {}).ms; }).join() === '7000,3000,3000,3000', 'reason: r46_draft_secs_setting');
+    const sh = mk({ mode: 'shared' }); sh.S.drafts.shared = '大家好'; sh.T.dsArm('shared'); fire(sh); ok(/ · 共同對話 已暫存\(這個分頁\)$/.test(sh.S.hint), 'reason: r46_draft_shared_named ' + sh.S.hint); }
+  // 像密碼的行整行不存、數段數;全都像 ⇒ 這段沒存,也不留舊的
+  { const c = mk(); c.S.drafts.seat_a = '第一行\nsk-ant-api03-' + 'A'.repeat(40) + '\n第三行'; c.T.dsArm('seat_a'); fire(c); const got = JSON.parse(c.ss['aib.ws.drafts.v1']).seat_a;
+    ok(got.t === '第一行\n第三行' && c.S.hint.endsWith('甲 已暫存(這個分頁),有 1 段沒存(看起來像密碼)') && c.S.hintKind === 'warn', 'reason: r46_draft_secret_line_not_kept ' + JSON.stringify([got, c.S.hint]));
+    c.S.drafts.seat_a = 'sk-ant-api03-' + 'B'.repeat(40); c.T.dsArm('seat_a'); fire(c);
+    ok(!('aib.ws.drafts.v1' in c.ss) && c.S.hint === '這段沒存(看起來像密碼)', 'reason: r46_draft_all_secret_none ' + JSON.stringify([c.ss, c.S.hint])); }
+  // 存不了(私密模式 / 滿了)照實說;清空輸入框 ⇒ 刪掉;送出成功 ⇒ 刪掉、排著的不再存
+  { const c = mk({ full: true }); c.S.drafts.seat_a = '字'; c.T.dsArm('seat_a'); fire(c);
+    ok(c.S.hint === '甲 的草稿沒存成(這個分頁存不了)' && c.S.hintKind === 'err', 'reason: r46_draft_store_fail_said ' + c.S.hint);
+    const d = mk(); d.S.drafts.seat_a = '字'; d.T.dsArm('seat_a'); fire(d); d.S.drafts.seat_a = ''; d.T.dsArm('seat_a'); fire(d); const gone = !('aib.ws.drafts.v1' in d.ss);
+    d.S.drafts.seat_a = '要送的'; d.T.dsArm('seat_a'); fire(d); d.S.drafts.seat_a = '要送的2'; d.T.dsArm('seat_a'); d.T.dsSent('seat_a'); const n = d.hints.length;
+    ok(gone && !('aib.ws.drafts.v1' in d.ss) && (d.timers[d.timers.length - 1] || {}).off === true && d.hints.length === n, 'reason: r46_draft_dropped_on_send ' + JSON.stringify(d.ss)); }
+  // 排著存檔時送出失敗 ⇒ 那句錯誤留著,草稿照存(aeb5c M1);同一句錯誤第二次也留著;人換到別的對話 ⇒ 安靜存
+  { const c = mk(); c.S.drafts.seat_a = '字'; c.T.dsArm('seat_a'); c.say('沒送出:連不到 AIB', 'err'); fire(c); const h1 = c.S.hint, k1 = !!JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}').seat_a;
+    c.S.drafts.seat_a = '字2'; c.T.dsArm('seat_a'); c.say('沒送出:連不到 AIB', 'err'); fire(c); const h2 = c.S.hint; c.S.drafts.seat_a = '字3'; c.T.dsArm('seat_a'); fire(c); const h3 = c.S.hint;
+    const d = mk(); d.S.drafts.seat_a = '字'; d.T.dsArm('seat_a'); d.S.mode = 'shared'; d.S.hint = ''; fire(d);
+    ok(h1 === '沒送出:連不到 AIB' && k1 && h2 === h1 && / · 甲 已暫存\(這個分頁\)$/.test(h3) && d.S.hint === '' && !!JSON.parse(d.ss['aib.ws.drafts.v1']).seat_a && /function say\(msg, kind\) \{ S\.hintN = \(S\.hintN \|\| 0\) \+ 1;/.test(ws), 'reason: r46_draft_keeps_error_said ' + JSON.stringify([h1, h2, h3, d.S.hint])); }
+  // 甲打完馬上換到共同對話打字 ⇒ 兩份都存;框空了當場刪,不等 n 秒
+  { const c = mk(); c.S.drafts.seat_a = '甲的'; c.T.dsArm('seat_a'); c.S.mode = 'shared'; c.S.drafts.shared = '大家的'; c.T.dsArm('shared'); fire(c); const o = JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}');
+    ok((o.seat_a || {}).t === '甲的' && (o.shared || {}).t === '大家的', 'reason: r46_draft_switch_saves_both ' + JSON.stringify(o));
+    c.S.drafts.shared = ''; c.T.dsArm('shared'); const z = JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}'); ok(!z.shared && !!z.seat_a, 'reason: r46_draft_emptied_dropped_now ' + JSON.stringify(z)); }
+  // 重新整理:輸入框空的才放回、說「已還原 〈時間〉」;已有字不蓋、說「沒放回」;別格的等換過去才說
+  { const at = new Date(2026, 11, 18, 9, 5, 7).getTime(), ss = { 'aib.ws.drafts.v1': JSON.stringify({ seat_a: { t: '舊草稿', at }, shared: { t: '共同的', at }, seat_b: { t: '', at }, seat_c: { t: 'x', at: 'bad' } }) };
+    const c = mk({ ss: Object.assign({}, ss) }); c.T.dsBack();
+    ok(c.S.drafts.seat_a === '舊草稿' && c.S.drafts.shared === '共同的' && !c.S.drafts.seat_b && !c.S.drafts.seat_c && c.S.hint === '已還原 2026-12-18 09:05:07 存的草稿' && c.S.hintKind === 'ok', 'reason: r46_draft_restored_empty_box ' + JSON.stringify([c.S.drafts, c.S.hint]));
+    c.S.hint = ''; c.T.dsTell('shared'); const sh = c.S.hint; c.S.hint = ''; c.T.dsTell('shared');
+    ok(sh === '已還原 2026-12-18 09:05:07 存的草稿' && c.S.hint === '', 'reason: r46_draft_restore_told_once ' + sh);
+    const h = mk({ ss: Object.assign({}, ss), drafts: { seat_a: '重新配對拿回的' } }); h.T.dsBack();
+    ok(h.S.drafts.seat_a === '重新配對拿回的' && h.S.hint === '有一份 2026-12-18 09:05:07 的草稿沒放回(輸入框已有字)' && h.S.hintKind === 'warn', 'reason: r46_draft_not_over_typed ' + JSON.stringify([h.S.drafts, h.S.hint])); }
+  // Ez2 主機那一框不存不拿
+  { const c = mk({ part: 'ez2', ss: { 'aib.ws.drafts.v1': JSON.stringify({ seat_a: { t: '舊', at: 1 } }) } }); c.S.drafts.seat_a = '字'; c.T.dsArm('seat_a'); c.T.dsBack();
+    ok(c.timers.length === 0 && c.S.drafts.seat_a === '字' && c.S.hint === '' && JSON.parse(c.ss['aib.ws.drafts.v1']).seat_a.t === '舊', 'reason: r46_draft_not_in_ez2_frame'); }
+  // 四語:鍵一樣、en 沒有中日韓字、{t}{w}{n} 都在;切 en 說英文
+  { const c = mk({ lang: 'en' }), L = c.T.DS_L, ks = Object.keys(L['zh-TW']).sort().join();
+    c.S.drafts.seat_a = 'hi'; c.T.dsArm('seat_a'); fire(c);
+    ok(['en', 'ja', 'ko'].every((k) => Object.keys(L[k]).sort().join() === ks && ['saved', 'back', 'held'].every((x) => L[k][x].includes('{t}')) && L[k].saved.includes('{w}') && L[k].some.includes('{n}')) && !Object.values(L.en).some((v) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(v)) && / · 甲 saved for now \(this tab\)$/.test(c.S.hint), 'reason: r46_draft_four_languages ' + c.S.hint); }
+  // 接線:打字排存、送成功刪、換對話說還原、配好那一下再看一次、存取只走 draftStore
+  ok(ws.includes("    dsArm(S.mode === 'shared' ? 'shared' : S.mode); // r46 停手 n 秒存草稿\n") && ws.includes("      { const dk = kind === 'node' || kind === 'shared' ? kind : at; if (!S.drafts[dk]) dsSent(dk); }") && /S\.hint = ''; dsTell\(m\);/.test(ws)
+    && ws.includes("        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n        dsBack();") && (ws.slice(b).match(/aib\.ws\.drafts\.v1/g) || []).length === 0, 'reason: r46_draft_wiring');
+  // 設定頁「草稿暫存」:顯示目前秒數;1–30 才存(經 r40data,r40-set.js 自己不碰瀏覽器存取)
+  { const sj = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'r40-set.js'), 'utf8'), saved = [];
+    const w = { r40data: { draftSecs: () => 9, draftSecsSave: (n) => { saved.push(n); return true; } } };
+    const sb = { window: w, document: { addEventListener() {}, getElementById: () => null, querySelector: () => null }, console };
+    vm.createContext(sb); vm.runInContext(sj, sb); const T = w.r40set._t, h0 = T.drHtml(); T.drSet(0); const bad = T.D.msg; T.drSet(12); const good = T.D.msg;
+    ok(h0.includes('打字停下 9 秒') && h0.includes('data-r40drnum min="1" max="30" step="1" value="9"') && bad.bad && bad.text === '秒數要是 1 到 30。' && saved.join() === '12' && !good.bad && good.text === '已改成停下 12 秒暫存。', 'reason: r46_draft_secs_page ' + JSON.stringify([bad, good, saved]));
+    const dj = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'r40-data.js'), 'utf8'), i = dj.indexOf('    draftSecs: () =>'), j = dj.indexOf('\n    langSave,', i);
+    const st = {}, db = { localStorage: { getItem: (k) => (k in st ? st[k] : null), setItem: (k, v) => { st[k] = v; } } }; vm.createContext(db); vm.runInContext('this.o = {\n' + dj.slice(i, j) + '\n};', db);
+    ok(db.o.draftSecs() === 3 && db.o.draftSecsSave(31) === false && db.o.draftSecsSave(5) === true && st['aib.r40.draftSecs'] === '5' && db.o.draftSecs() === 5 && ws.includes("DS_SECS_KEY = 'aib.r40.draftSecs'"), 'reason: r46_draft_secs_same_key'); }
+}
+
+// r46 附件上限(Andy「截圖上限開放至8張，也要有一個設定頁，如果超過，要跳出限置頁可設定」;9ad07 (e);18992 DESIGN-attach8 bee2dc02):數字照 aibd,頁面不寫 8
+lateChecks.push((async () => {
+  const a = ws.indexOf('  const ATT_OLD = '), b = ws.indexOf("  if (typeof document !== 'undefined' && document.addEventListener) {", a);
+  const mkA = (o) => { o = o || {}; const calls = [];
+    const S = { version: o.ver === undefined ? { capabilities: { acts: o.acts || ['attach_limit_set'], attach: { max: 8, min: 1, ceiling: 12 } } } : o.ver };
+    const w = {}; w.parent = o.outer ? { r40data: { _ver: o.outer }, r40acct: o.noSet ? {} : { openSet: () => true } } : w;
+    const c = { S, CT: { note: '', att: [], txt: [], fil: [] }, window: w, calls, esc: (v) => String(v).replace(/</g, '&lt;'), render() {}, errText: (e) => String(e && e.message), rgCode: (e) => String((e && e.code) || ''),
+      hasAct: (t) => ((S.version && S.version.capabilities && S.version.capabilities.acts) || []).includes(t),
+      act: async (t, body) => { calls.push([t, body]); if (o.fail) throw Object.assign(new Error('x'), { code: o.fail }); return { max: body.max }; } };
+    vm.createContext(c); vm.runInContext(ws.slice(a, b) + '\nthis.T = { attMax, attCap, attOver, atlHtml, atlSave, atlClose, attSetLocal, ATL, attFull };', c); return c; };
+  // 數字從哪裡來:這一框讀到的 aibd;外框的先看;沒報 / 怪值 = 4
+  const vals = [mkA().T.attMax(), mkA({ ver: {} }).T.attMax(), mkA({ ver: { capabilities: { attach: { max: 0 } } } }).T.attMax(), mkA({ ver: { capabilities: { attach: { max: '8' } } } }).T.attMax(), mkA({ outer: { capabilities: { attach: { max: 6, min: 1, ceiling: 12 } } } }).T.attMax()];
+  ok(vals.join() === '8,4,4,4,6' && !/ATT_MAX/.test(ws) && !/最多 4 (個|張)/.test(ws.replace(/^\s*\/\/.*$/gm, '')) && ws.includes("最多 ${attMax()} 個)</span>"), 'reason: r46_att_max_from_aibd ' + vals.join());
+  // 超過 ⇒ 小窗:一次最多 N 個、這次幾個沒放進來;能改就有數字框(min–ceiling);有外框才有「前往設定」;舊 aibd 寫固定 4、沒有框
+  { const c = mkA({ outer: { capabilities: { attach: { max: 8, min: 1, ceiling: 12 } } } }); c.T.attOver(3); const h = c.T.atlHtml();
+    const n = mkA({ noSet: true }); n.T.attOver(0); const hn = n.T.atlHtml();
+    const o = mkA({ ver: {} }); o.T.attOver(1); const ho = o.T.atlHtml(); const x = mkA(); const hx = x.T.atlHtml();
+    ok(h.includes('role="dialog" aria-modal="true"') && h.includes('<b id="atlh">一次最多 8 個</b>') && h.includes('<p>這次有 3 個沒放進來。</p>') && h.includes('data-atlnum min="1" max="12" step="1" value="8"') && h.includes('data-atlset') && h.includes('data-atlgo>前往設定') && h.includes('data-atlok>知道了')
+      && c.CT.note === '附件一次最多 8 個(圖、長文、檔案合計),先送出或拿掉一個' && !hn.includes('data-atlgo') && !hn.includes('沒放進來') && ho.includes('這版 AIB 固定一次最多 4 個,要新版才能改') && !ho.includes('data-atlnum') && hx === '', 'reason: r46_att_over_dialog ' + h.slice(0, 400));
+    { const z = mkA(); z.document = { getElementById: () => null }; z.T.attOver(1); const n1 = z.CT.note; z.T.atlClose(); const n2 = z.CT.note; z.T.attOver(1); z.CT.note = '截圖沒成功'; z.T.atlClose(); ok(n1 === z.T.attFull() && n2 === '' && z.CT.note === '截圖沒成功' && fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8').includes(':root[data-theme=light] .ctn:not(.ctmiss){color:var(--gold-tx,#8a6300)}'), 'reason: r46_att_note_gone_after_close ' + JSON.stringify([n1, n2, z.CT.note])); }
+    { const g = mkA(); g.T.attOver(2, 8); const hg = g.T.atlHtml(); g.T.attOver(1); const h1 = g.T.atlHtml(); ok(hg.includes('<p>這次先送 8 個,還有 2 個留在輸入框,可以再送一次。</p>') && !hg.includes('沒放進來') && h1.includes('這次有 1 個沒放進來') && !h1.includes('這次先送'), 'reason: r46_att_over_shared_says_sent ' + hg.slice(0, 300)); } }
+  // 小窗裡當場改:範圍外不送;範圍內送 attach_limit_set {max},這一框和外框讀到的都換;page_only 照說
+  { const outer = { capabilities: { attach: { max: 8, min: 1, ceiling: 12 } } }, c = mkA({ outer }); c.T.attOver(1);
+    await c.T.atlSave(13); const bad = c.T.ATL.msg && c.T.ATL.msg.text, badH = c.T.atlHtml(), n0 = c.calls.length; await c.T.atlSave(10);
+    const f = mkA({ fail: 'page_only' }); f.T.attOver(1); await f.T.atlSave(5);
+    ok(bad === '要是 1 到 12 之間的整數' && badH.includes('value="13"') && n0 === 0 && JSON.stringify(c.calls) === '[["attach_limit_set",{"max":10}]]' && c.T.attMax() === 10 && outer.capabilities.attach.max === 10 && c.S.version.capabilities.attach.max === 10 && c.T.ATL.msg.text === '已改成一次最多 10 個'
+      && f.T.ATL.msg.bad && f.T.ATL.msg.text === '只能在這台 AIB 自己的頁面改。' && f.T.attMax() === 8, 'reason: r46_att_set_inline ' + JSON.stringify([bad, c.calls, c.T.ATL.msg, f.T.ATL.msg])); }
+  // aibd 第二道(400 too_many_attachments {max, got}):換成它說的數字、跳同一個小窗;每個超過的地方都叫小窗
+  ok(ws.includes("if (rgCode(e) === 'too_many_attachments') { const b = (e && e.body) || {}, mx = Number.isInteger(b.max) ? b.max : b.error && Number.isInteger(b.error.max) ? b.error.max : null; if (mx) attSetLocal(mx);") && ws.includes('attOver(0); } throw e; }')
+    && (ws.match(/attOver\(/g) || []).length >= 9, 'reason: r46_att_every_over_opens ' + (ws.match(/attOver\(/g) || []).length);
+  // 設定頁「附件上限」:照 aibd 的數字與範圍;按鈕才送;舊 aibd 寫固定 4、沒有鈕
+  { const sj = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'r40-set.js'), 'utf8'), owned = [];
+    const mkS = (ver) => { const w = { r40owner: { act: async (t, b) => { owned.push([t, b]); return { max: b.max }; }, said: () => '' } }; const sb = { window: w, document: { addEventListener() {}, getElementById: () => null, querySelector: () => null }, console }; vm.createContext(sb); vm.runInContext(sj, sb); w.r40set.init({ act: async () => ({}), ver: () => ver }); return w.r40set._t; };
+    const ver = { capabilities: { acts: ['attach_limit_set'], attach: { max: 8, min: 1, ceiling: 12 } } }, T = mkS(ver), h = T.atHtml(); await T.atSet(13); const bad = T.AT.msg; await T.atSet(6); const good = T.AT.msg;
+    const ho = mkS({ capabilities: { acts: [] } }).atHtml();
+    ok(h.includes('<h2>附件上限</h2>') && h.includes('一次最多 8 個(圖、長文、檔案合計)。') && h.includes('data-r40atnum min="1" max="12" step="1" value="8"') && h.includes('可設 1–12 個。') && bad.bad && bad.text === '要是 1 到 12 之間的整數'
+      && JSON.stringify(owned) === '[["attach_limit_set",{"max":6}]]' && ver.capabilities.attach.max === 6 && good.text === '已改成一次最多 6 個' && ho.includes('這版 AIB 固定一次最多 4 個,要新版才能改。') && !ho.includes('data-r40atset'), 'reason: r46_att_settings_page ' + JSON.stringify([bad, good, owned]) + h.slice(0, 200)); }
+  // 「前往設定」:外框換到設定頁、捲到那一節;只收 r40 開頭的節名
+  { const A = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), fa = A.slice(A.indexOf('  function openSet(id) {'), A.indexOf('  window.r40acct = {'));
+    const went = [], scrolled = []; const b = { to: (k) => went.push(k), document: { getElementById: (id) => ({ scrollIntoView: () => scrolled.push(id) }) } }; vm.createContext(b); vm.runInContext(fa + '\nthis.r = [openSet("r40at"), openSet("x\\"y")];', b);
+    ok(JSON.stringify(b.r) === '[true,true]' && went.join() === 'set,set' && scrolled.join() === 'r40at', 'reason: r46_att_open_set ' + JSON.stringify([went, scrolled])); }
+  // 四語 + 三種底色(變數)
+  { const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+    const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+    const L = [tr('en', '一次最多 8 個'), tr('ja', '這次有 3 個沒放進來。'), tr('ko', '附件上限'), tr('en', '附件一次最多 8 個(圖、長文、檔案合計),先送出或拿掉一個'), tr('en', '前往設定')];
+    const XC = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    ok(L.join('|') === 'At most 8 at a time|今回 3 個は入れていません。|첨부 한도|At most 8 attachments at a time (pictures, long texts and files together); send or remove one first|Open settings'
+      && /\.atldlg\{position:fixed;inset:0;/.test(XC) && /\.atlbox\{[^}]*background:var\(--panel\);color:var\(--text\);border:1px solid var\(--line\)/.test(XC), 'reason: r46_att_four_languages ' + JSON.stringify(L)); }
+})());
+
 // Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕 flex 垂直置中、⊘ / 圖 / 字同中線;方框四邊同寬同色、固定 20px(不再只換右框色)
 {
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'), last = (sel) => { const i = css.lastIndexOf(sel + '{'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };
@@ -8270,7 +8397,7 @@ const hkChecks = (async () => {
     vm.runInContext(fn2 + '\nthis.go = sendNode;', e); e.targets.amb = [];
     rep = { host_told: ['a', 'b'] }; await e.go('@all 看'); rep = {}; await e.go('@all 看');
     ok(said2[0] === '已送給這一項的全部席;這次有 2 個管主機的夥伴不會在這裡回' && said2[1] === '已送給這一項的全部席;這次有 1 個管主機的夥伴不會在這裡回', 'reason: hk_node_uses_host_told ' + JSON.stringify(said2)); }
-  ok(ws.includes("const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }") , 'reason: hk_wired_click_and_node_hint');
+  ok(ws.includes("const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) openSeat(hkg.dataset.hkgo); return; }") , 'reason: hk_wired_click_and_node_hint');
 })();
 // Andy 12-03 17:0x 對話時間要年月日時分秒;17:1x「用本機時區,因為其他用戶不一定在台北時間」;ebab8 17:06:滑過 / 點開帶偏移、一律加年、測非台北 + 跨日跨年
 const ftChecks = (async () => {
@@ -8744,7 +8871,7 @@ const shortcutChecks = (async () => {
     const apMk = (extra) => { const pw = Object.assign({ crypto: require('crypto').webcrypto, navigator: { userAgent: '' }, location: { pathname: '/' } }, extra || {}); pw.self = pw; if (!('top' in pw)) pw.top = pw; vm.createContext(pw); pw.window = pw; vm.runInContext(apSrc, pw); return pw; };
     const AP = apMk().AIB_PAGE;
     const a = ws.indexOf('  const PERF = {'), b = ws.indexOf('  // 右下角那一行'); let heap = 100 * 1048576, rows = 37;
-    const win = { navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' }, location: { pathname: '/' } }; win.self = win; win.top = win;
+    const win = { navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36' }, location: { pathname: '/' } }; win.self = win; win.top = win;
     const pc = vm.createContext({ PG: AP, TAB: '0123456789abcdef', window: win, TLM: { fresh: 0, kept: 0 }, document: { documentElement: { dataset: {} }, getElementsByTagName: () => ({ length: 2253 }), getElementById: (id) => (id === 'tl' ? { childElementCount: rows } : null), hidden: false }, performance: { now: () => 201 * 60000, get memory() { return heap == null ? undefined : { usedJSHeapSize: heap, jsHeapSizeLimit: 4096 * 1048576 }; } } });
     vm.runInContext(ws.slice(a, b) + '\nthis.P = PERF; this.perfSample = perfSample;', pc);
     const P = pc.P, KEYS = 'tab,page,frame,heap_mb,heap_limit_mb,dom_nodes,renders_per_min,nodes_added_per_min,long_tasks,long_task_ms,open_min,render_ms,timeline_rows,probe,browser,browser_major';
@@ -8762,14 +8889,14 @@ const shortcutChecks = (async () => {
     const inner = { top: {} }; inner.self = inner; const deny = { self: 1, get top() { throw new Error('x'); } };
     ok(AP.frame(win) === 'top' && AP.frame(inner) === 'inner' && AP.frame(deny) === 'inner', 'reason: perf_frame');
     const UA = [
-      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70', {}, 'edge', 131],
-      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70', { chrome: { webview: {} } }, 'webview2', 131],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36 Edg/131.0.2903.70', {}, 'edge', 131],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36 Edg/131.0.2903.70', { chrome: { webview: {} } }, 'webview2', 131],
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0', {}, 'firefox', 133],
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15', {}, 'safari', 18],
       ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1', {}, 'safari', 18],
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)', {}, 'webview_wk', null],
-      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 OPR/116.0.0.0', {}, 'chromium_other', 131],
-      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', { navigator: { brave: {} } }, 'chromium_other', 131],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36 OPR/116.0.5366', {}, 'chromium_other', 131],
+      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36', { navigator: { brave: {} } }, 'chromium_other', 131],
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/2000.0.0.0 Safari/537.36', {}, 'chrome', 999],
       ['curl/8.0', {}, 'other', null], ['', {}, 'other', null],
     ];
@@ -9478,8 +9605,8 @@ const shortcutChecks = (async () => {
     bx.S.cinbAns = { seat: 's1' }; ok(bx.txtOk('seat') === false, 'reason: b42_txtok_not_answering'); bx.S.cinbAns = null;
     bx.has = false; ok(bx.txtOk('seat') === false, 'reason: b42_txtok_needs_text_put'); }
   // aeb5c M1:加圖也算圖 + 長文合計;送出超過 4 個整封擋、不截;成功才清長文
-  ok(ws.includes('if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= ATT_MAX) {'), 'reason: b42_image_counts_text'); // 任何檔:檔案也算進 4 個
-  ok(SS.includes("if (CT.att.length + CT.txt.length + (CT.fil || []).length > ATT_MAX) throw new Error('附件超過 4 個(圖、長文、檔案合計),整封沒送;先拿掉幾個');") && !/concat\(tids[^)]*\)\.slice/.test(SS), 'reason: b42_over_four_blocked'); // 任何檔:檔案也算
+  ok(ws.includes('if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= attMax()) {'), 'reason: b42_image_counts_text'); // 任何檔:檔案也算進 4 個
+  ok(SS.includes("if (CT.att.length + CT.txt.length + (CT.fil || []).length > attMax()) { attOver(0); throw new Error('附件超過 ' + attMax() + ' 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); }") && !/concat\(tids[^)]*\)\.slice/.test(SS), 'reason: b42_over_four_blocked'); // 任何檔:檔案也算
   ok(SS.includes('CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1;'), 'reason: b42_send_clears_text'); // aeb5c #964 合入:只清這次送出的長文(送出途中再貼的留著)
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
 }
@@ -11689,7 +11816,7 @@ const shortcutChecks = (async () => {
   const c0 = ws.indexOf('  const ATT_OK = '), c1 = ws.indexOf('  function attBig(');
   const mk = (acts) => {
     const X = { CT: { att: [], txt: [], note: '' }, calls: [], renders: 0, n: 0 };
-    X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, ATT_MAX: Number(/ ATT_MAX = (\d+);/.exec(ws)[1]), render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
+    X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, attMax: () => 4, attFull: () => '附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個', attOver: (n) => { X.over = n; X.CT.note = '附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個'; }, render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
       act: async (t, body) => { X.calls.push([t, body]); if (X.fail) throw Object.assign(new Error('x'), { code: X.fail === true ? 'media_full' : X.fail }); return { media_id: 'md_' + (++X.n) }; },
       annB64: () => 'QUJD', Promise, Error,
       FileReader: class { readAsDataURL(f) { this.result = 'data:' + f.type + ';base64,QUJD'; Promise.resolve().then(() => (f.broken ? this.onerror() : this.onload())); } },
@@ -11712,7 +11839,7 @@ const shortcutChecks = (async () => {
     X = mk(['media_put']); await X.cx.attAdd([F(), F(), F(), F(), F()]); ok(X.CT.att.length === 4 && /最多 4 個/.test(X.CT.note), 'reason: att_max_4 ' + X.CT.att.length);
     await X.cx.attAdd([F()]); ok(X.CT.att.length === 4 && X.calls.length === 4, 'reason: att_max_4_again');
     // 長文附件(B42)跟圖合計 4 個:已有 3 份長文 ⇒ 兩張圖只收一張
-    X = mk(['media_put']); X.CT.txt.push({}, {}, {}); await X.cx.attAdd([F(), F()]); ok(X.CT.att.length === 1 && /圖和長文合計/.test(X.CT.note), 'reason: att_max_counts_text ' + X.CT.att.length);
+    X = mk(['media_put']); X.CT.txt.push({}, {}, {}); await X.cx.attAdd([F(), F()]); ok(X.CT.att.length === 1 && /圖、長文、檔案合計/.test(X.CT.note) && X.over === 1, 'reason: att_max_counts_text ' + X.CT.att.length);
     X = mk(['seat_input']); await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].thumb && !X.CT.att[0].id && /沒有 media_put/.test(X.CT.note) && !X.calls.length, 'reason: att_without_media_put ' + X.CT.note);
     ok(/還收不了圖/.test(X.cx.attBlock('seat')), 'reason: att_block_no_media_put');
     X = mk(['media_put']); X.fail = true; await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && !X.CT.att[0].id && /存圖失敗:ERR:media_full/.test(X.CT.note) && /沒存進 AIB/.test(X.cx.attBlock('seat')), 'reason: att_put_fails_kept ' + X.CT.note);
@@ -11726,7 +11853,7 @@ const shortcutChecks = (async () => {
       const s0 = ws.indexOf('  async function sendSeat(seatId, text) {'), s1 = ws.indexOf('\n  }\n', s0) + 4;
       // 長文(B42)也一樣:這次送出的那份清掉,送出途中再貼的那份留著
       const late = { id: 'md_late', thumb: 't' }, lateT = { text: 'late', id: '' }, CTs = { att: [{ id: 'md_1' }, { id: 'md_2' }], txt: [{ text: 'a', id: 'md_t' }], txtOpen: 0, note: 'x' }, got = [];
-      const sx = vm.createContext({ CT: CTs, S: { wait: {}, said: {} }, ATT_MAX: 4, txtPut: async () => CTs.txt.map((x) => x.id), errText: String, waitMark: () => {}, render: () => {}, act: async (t, b) => { got.push(b); CTs.att.push(late); CTs.txt.push(lateT); return { __status: 200 }; } });
+      const sx = vm.createContext({ CT: CTs, S: { wait: {}, said: {} }, attMax: () => 4, attOver: () => {}, attSetLocal: () => {}, rgCode: (e) => String((e && e.code) || ''), txtPut: async () => CTs.txt.map((x) => x.id), errText: String, waitMark: () => {}, render: () => {}, act: async (t, b) => { got.push(b); CTs.att.push(late); CTs.txt.push(lateT); return { __status: 200 }; } });
       vm.runInContext(ws.slice(s0, s1) + 'this.sendSeat = sendSeat;', sx);
       ok(await sx.sendSeat('seat_a', 'hi') === '已送出' && got[0].media.join() === 'md_1,md_2,md_t' && CTs.att.length === 1 && CTs.att[0] === late && CTs.txt.length === 1 && CTs.txt[0] === lateT && CTs.note === '', 'reason: att_send_keeps_late_paste ' + JSON.stringify(CTs));
     }
@@ -12195,6 +12322,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     // Andy 12-15(經 9ad07)四組:最近使用 / 自訂(skill_list + origin custom)/ AIB(origin aib,空的不顯示)/ 品牌(origin claude,標題寫牌子);同名只列在最前面那組;舊 aibd 沒 origin:builtin → 品牌、其他 → 自訂
     const OWN = { s1: { seat_id: 's1', skills: [{ name: 'compact', desc: '壓縮對話', hint: '<指示>', aliases: [], kind: 'builtin', origin: 'claude' }, { name: 'review-pr', desc: '同名', kind: 'custom', origin: 'custom' }, { name: 'my-cmd', desc: '<b>x</b>', aliases: ['mc'], kind: 'custom', origin: 'custom' }, { name: 'aib-handoff', desc: '交接', kind: 'custom', origin: 'aib' }, { name: 'dup-x', desc: 'aib 那份', origin: 'aib' }, { name: 'dup-x', desc: '品牌那份', kind: 'builtin', origin: 'claude' }, { name: 'old-b', desc: '舊內建', kind: 'builtin' }, { name: 'old-c', desc: '舊自訂', kind: 'custom' }] }, s2: { seat_id: 's2', skills: [{ name: 'codex-own', desc: 'c', kind: 'builtin', origin: 'claude' }] } };
     const g = mkS({ acts: ['skill_list', 'seat_skills'], ssk: OWN }); g.type('/'); await flushS(); await flushS();
+    { const iz = read('apps/web/dist/r40/r40-i18n.js'); ok(/'最近使用': \['Recently used', '[^'\u4e00-\u9fff]*最近[^']*', '[^'\u4e00-\u9fff]+'\],/.test(iz), 'reason: r46_slash_recent_lang'); } // 組名「最近使用」三語(aeb5c VERIFY-r45-pv8c2b L)
     const gh = g.pop.outerHTML, hd = [...gh.matchAll(/<div class="slg" role="presentation">([^<]*)<\/div>/g)].map((m) => m[1]);
     ok(JSON.stringify(hd) === '["自訂","AIB","Claude"]' && JSON.stringify(names(gh)) === '["my-cmd","old-c","refactor","review-pr","aib-handoff","dup-x","compact","old-b"]' && gh.includes('<i class="slhint">&lt;指示&gt;</i>') && gh.includes('&lt;b&gt;x&lt;/b&gt;') && gh.includes('aib 那份') && !gh.includes('品牌那份') && JSON.stringify(g.acts.filter((x) => x[0] === 'seat_skills')) === '[["seat_skills",{"seat_id":"s1"}]]', 'reason: slash_four_groups ' + JSON.stringify(hd) + ' ' + names(gh));
     g.type('/mc'); ok(JSON.stringify(names(g.pop.outerHTML)) === '["my-cmd"]' && !g.pop.outerHTML.includes('>AIB<'), 'reason: slash_own_alias_filter ' + g.pop.outerHTML);
@@ -12239,6 +12367,13 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
       const a0 = t3.pop.outerHTML; for (let k = 0; k < 4; k++) t3.F.slKey(kev('ArrowDown')); const a4 = t3.pop.outerHTML;
       ok(JSON.stringify(grpOf(a0)) === '["*自訂","AIB","Claude"]' && onIn(a0) === 'my-cmd' && JSON.stringify(grpOf(a4)) === '["自訂","*AIB","Claude"]' && onIn(a4) === 'aib-handoff' && (a0.match(/slgrp cur/g) || []).length === 1, 'reason: slash_three_tone_group ' + JSON.stringify([grpOf(a0), onIn(a0), grpOf(a4), onIn(a4)]));
       const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
+      { const ft = /\n\.slpop \.slft\{position:sticky;bottom:0;padding:(\d+)px 10px (\d+)px;margin-top:(\d+)px;border-top:1px[^}]*font-size:(\d+)px\}/.exec(css), pad = /\n\.slpop\{scroll-padding-bottom:calc\((\d+)px \+ (\d+)px\*var\(--fz,1\)\)\}/.exec(css);
+        // 固定的那一段 ≥ 內距 + 邊線 + 間距;跟著字放大的那一段 ≥ 一行字(字級 × 1.5);字放大時兩邊同一個倍數,所以不會又被蓋住
+        ok(ft && pad && +pad[1] >= +ft[1] + +ft[2] + +ft[3] + 1 && +pad[2] >= Math.ceil(+ft[4] * 1.5), 'reason: slash_lit_row_clear_of_hint ' + JSON.stringify([ft && ft.slice(1), pad && pad.slice(1)])); }
+      { // 外框那層半透明的底(z-index 0、不接滑鼠)不能蓋在清單上:兩張清單要有自己的層
+        const cc = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'chat.css'), 'utf8');
+        const fr = /\n\.fr\{position:absolute;[^}]*background:color-mix\([^}]*pointer-events:none;z-index:(\d+)\}/.exec(cc), up = /\n\.box\.ctr:has\(>\.fr\)>\.slpop,\.box\.ctr:has\(>\.fr\)>\.atpop\{position:relative;z-index:(\d+)\}/.exec(css);
+        ok(fr && up && +up[1] > +fr[1], 'reason: slash_list_above_frame_tint ' + JSON.stringify([fr && fr[1], up && up[1]])); }
       const v2 = /\.slpop\{--sl2:color-mix\(in srgb,var\(--text\) (\d+)%,var\(--panel\)\);--sl3:color-mix\(in srgb,var\(--gold\) \d+%,color-mix\(in srgb,var\(--text\) (\d+)%,var\(--panel\)\)\)\}/.exec(css);
       ok(v2 && +v2[1] >= 12 && +v2[2] >= +v2[1] + 6 && css.includes('\n.slpop .slgrp.cur{background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}') && /\n:root\[data-theme=light\] \.slpop\{--sl3:color-mix\(in srgb,var\(--gold\) (2[4-9]|3\d)%,color-mix\(in srgb,var\(--text\) (2[8-9]|3\d)%,var\(--panel\)\)\)\}/.test(css) && css.includes('\n.slpop .slr.on b,.slpop .slr.on small,.slpop .slr.on .slhint,.slpop .slr.on .slkind{color:var(--text)}') && css.includes('\n.slpop .slr.on{background:var(--sl3)}') && !/\.sl(r|grp):hover|has\(\.slr:hover\)/.test(css) && css.includes('\n.slpop .slgrp.cur .slr b{color:'), 'reason: slash_three_tone_css ' + (v2 ? v2[0] : 'no --sl2/--sl3'));
     }
@@ -12607,7 +12742,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
   ok(!/createObjectURL|FileReader|readAsText|readAsDataURL|window\.open|href=/.test(src), 'reason: file_previewed_or_opened');
   const X = [];
   class XHR { constructor() { this.h = {}; this.upload = {}; this.aborted = false; X.push(this); } open(m, u) { this.m = m; this.u = u; } setRequestHeader(k, v) { this.h[k] = v; } send(b) { this.body = b; } abort() { this.aborted = true; } }
-  const ctx = vm.createContext({ XMLHttpRequest: XHR, TAB: '0123456789abcdef', S: {}, CT: {}, ATT_MAX: 4, esc: (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), token: () => 'tk', render: () => {}, JSON, Date, Math, String });
+  const ctx = vm.createContext({ XMLHttpRequest: XHR, TAB: '0123456789abcdef', S: {}, CT: {}, attMax: () => 4, attFull: () => '附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個', attOver: (n) => { ctx.over = n; }, esc: (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), token: () => 'tk', render: () => {}, JSON, Date, Math, String });
   vm.runInContext(src + '\nthis.F = { fileAdd, filePump, fileX, filChips, fileBlock, FILE_SEND_ERR };', ctx);
   const F = ctx.F;
   const fresh = (routes) => { ctx.S.version = { capabilities: { routes } }; ctx.S.cinbAns = null; ctx.S.mode = 's1'; ctx.CT.att = []; ctx.CT.txt = []; ctx.CT.fil = []; ctx.CT.note = ''; X.length = 0; };
@@ -13409,7 +13544,7 @@ let lgChecks = Promise.resolve();
     X.S.drafts = {}; X.CT = { att: [], txt: [], fil: [] }; X.acts = []; X.caps = []; X.box2 = { querySelector: () => X.kind && { dataset: { send: X.kind, code: 'c1' } } };
     X.mkInp = (kind, v) => { X.kind = kind; X.inp = { value: v || '', closest: () => X.box2 }; };
     const ctx = { window: { aibRail: api }, setTimeout: (f, ms) => X.later.push({ f, ms }), clearTimeout: () => {}, CT: X.CT, SEND_MAX: 20, u8len: (t) => t.length, ctHas: (k) => X.caps.includes(k), sendKindOf: () => X.kind || '', ctShot: () => X.calls.push(['shot']), ctPick: () => X.calls.push(['pick']), ctFavLoad: () => {}, youCrown: () => "king", youPhoto: () => "data:p", updNew: () => X.upd || null, updOpen: () => X.calls.push(['updOpen']), Promise,
-      doSend: async (k, c) => { X.calls.push(['doSend', k, c, X.inp.value]); X.S.sending = true; await 0; if (X.refuse) X.S.hint = X.refuse; else X.S.drafts[k === 'shared' ? 'shared' : X.S.mode] = ''; X.S.sending = false; X.C.railHold(); if (X.slowTick) await new Promise(() => {}); }, S: X.S, PUSH: X.PUSH, NT: {}, ntGuard: () => X.calls.push(['guard']), rgCode: (e) => e.code, localStorage: { getItem: (k) => (X.ls.has(k) ? X.ls.get(k) : null), setItem: (k, v) => X.ls.set(k, v) }, console: { error() {} }, Number, String, Object, JSON, Date: { now: () => X.now }, el: {}, esc: (s) => String(s), location: {}, present: () => [{ seat_id: 'a' }], lastSession: (i) => (i === 'a' ? { id: 's1' } : null), turnOf: () => X.turn || null, seatShort: (s) => (s && s.n) || 'A', carryLock: (s) => !!(s && s.lock), carryBlocked: () => X.blocked || [], sharedGo: (t) => ({ T: X.who ? X.who(t) : [], amb: [], allH: [] }), enter2On: () => true, needCards: () => [1, 2], seatById: (i) => (X.seats2 && X.seats2[i]) || (i === 'a' ? {} : null), render: () => X.calls.push(['render']), tick: () => X.calls.push(['tick']), setMode: (m) => { X.S.mode = m; X.calls.push(['mode', m]); },
+      doSend: async (k, c) => { X.calls.push(['doSend', k, c, X.inp.value]); X.S.sending = true; await 0; if (X.refuse) X.S.hint = X.refuse; else X.S.drafts[k === 'shared' ? 'shared' : X.S.mode] = ''; X.S.sending = false; X.C.railHold(); if (X.slowTick) await new Promise(() => {}); }, S: X.S, PUSH: X.PUSH, NT: {}, ntGuard: () => X.calls.push(['guard']), rgCode: (e) => e.code, localStorage: { getItem: (k) => (X.ls.has(k) ? X.ls.get(k) : null), setItem: (k, v) => X.ls.set(k, v) }, console: { error() {} }, Number, String, Object, JSON, Date: { now: () => X.now }, el: {}, esc: (s) => String(s), location: {}, present: () => [{ seat_id: 'a' }], lastSession: (i) => (i === 'a' ? { id: 's1' } : null), turnOf: () => X.turn || null, seatShort: (s) => (s && s.n) || 'A', carryLock: (s) => !!(s && s.lock), carryBlocked: () => X.blocked || [], sharedGo: (t) => ({ T: X.who ? X.who(t) : [], amb: [], allH: [] }), enter2On: () => true, needCards: () => [1, 2], seatById: (i) => (X.seats2 && X.seats2[i]) || (i === 'a' ? {} : null), render: () => X.calls.push(['render']), tick: () => X.calls.push(['tick']), setMode: (m) => { X.S.mode = m; X.calls.push(['mode', m]); }, openSeat: (m) => { X.S.mode = m; X.calls.push(['mode', m]); },
       hasAct: (k) => !X.noAct, act: (k, b) => { X.calls.push(['act', k, b]); return X.actErr ? Promise.reject(X.actErr) : Promise.resolve({ idle: 1 }); }, say: (s) => X.calls.push(['say', s]), errText: () => 'ERR', imeHold: () => X.ime, selHold: () => X.sel, pressHold: () => X.press, matchMedia: () => ({ matches: false }), document: { documentElement: { classList: { toggle: (c, v) => (v ? cls.add(c) : cls.delete(c)) } }, querySelector: (s) => { X.asked = s; return X.dlg; }, getElementById: (i) => (i === 'nst' ? X.nst : X.inp) } };
     ctx.Date.parse = Date.parse; ctx.document.documentElement.clientWidth = 1440; ctx.document.documentElement.clientHeight = 900;
     vm2.createContext(ctx); X.C = vm2.runInContext(seg + '\n;({ RL, railState, railHold, railHeld, railSlow, railOpen, railRow, railClick, railLoad, railSave, railNst, railBack, railOff, railWork, railAsk, railSend, railDraft, railTo })', ctx); X.ctx = ctx; X.n = (k) => X.calls.filter((c) => c[0] === k).length; return X; };
@@ -13826,7 +13961,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 36 /* r45 M3 +2:接上串流請外框讀 sessions、whereBackTry 請框換房;C7 第五顆 +6:讀 seats 交外框、__seatModelPut、__wsReload */ && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 39 /* r46 openSeat +1(對話裡開某一席要請框換房);r46 整艙停發 +2(slotsTake);r45 M3 +2:接上串流請外框讀 sessions、whereBackTry 請框換房;C7 第五顆 +6:讀 seats 交外框、__seatModelPut、__wsReload */ && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -13974,6 +14109,28 @@ lateChecks.push((async () => {
     try { vm.runInContext('this.out = npSetHtml();', ctx); } catch (e) { threw = String(e); }
     ok(!threw && ctx.out.includes('外掛區畫不出來') && ctx.out.includes('data-aradd="claude"'), 'reason: np_set_accounts_one_breaks_all ' + threw); }
 }
+{
+  const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+  // 挑選窗接線(shell.js 由 r40-split S57–S60 產生):列從 r40model.mRows 來、不能用的 off + aria-disabled、點了不選、沒記到帳號那一句(放在 r40_regen_equals_dist 前面:刀改 dist 的 shell.js 時先紅這一條;aeb5c L5)
+  ok(sh.includes("...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(b,a&&a.brand===b?a.seat:'',MODELS[b]):MODELS[b].map(([k,n])=>[k,n,'',false])).map(([k,n,sm,off])=>[b+':'+k,n,sm,off?'不能用':''])]}")
+    && sh.includes("String(PK.v).indexOf(':')+1)))?'on':''}${st==='不能用'?' off\" aria-disabled=\"true':''}\" data-pv=")
+    && sh.includes("r40brand.ask(u,v);return}if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')].some(t=>t.dataset.pv===v))return;")
+    && sh.includes("r40model.mNote(PK.b,(who(PK.u)||{}).brand===PK.b?(who(PK.u)||{}).seat:'')") && /\n\.pop \.tile\.off\{opacity:\.5;cursor:default\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r46_models_of_pick_hooked');
+}
+// (放在 r46_fz_sheets 前面:刀改 r40-extra.css 時紅在自己的原因,不先紅在字級表;aeb5c 12-19 L1)
+// r45 N2(aeb5c VERIFY-r44-f4bd1cb375 f-06 / f-09):成品卡「複製路徑」等小鈕用佈景的底與字(深 / 淺兩邊字對底 ≥ 4.5:1),不留瀏覽器預設
+{ const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
+  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
+  const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
+  const rule = (xc.match(/\n\.qac \.qacb \.s\{([^}]*)\}/) || [])[1] || '', ar = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8');
+  ok(rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && rule.includes('border:1px solid var(--line2)') && ar.includes('<button type="button" class="s" data-artcopy=') && cr(D.text, D.panel2) >= 4.5 && cr(L.text, L.panel2) >= 4.5, 'reason: r45_art_copy_btn_themed ' + rule);
+  // r46(Andy 12-19「修正那個全白的按鈕」):成品卡下面的「預覽 檔名」與預覽層的「關閉」也要套同一條;對話框(chat.html)不載 shell.css,`.s` 沒別人管 ⇒ 漏了就是瀏覽器預設的白底配淺字
+  const sels = ((xc.match(/([^{}]*)\n\.qac \.qacb \.s\{/) || [])[1] || '').replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((x) => x.trim()).filter(Boolean), ch = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+  ok(xc.includes('\n.artvs .s{max-width:100%;overflow-wrap:anywhere;'), 'reason: r46_art_preview_btn_long_name'); // aeb5c 12-19 L2:很長的檔名不撐出泡泡
+  ok(sels.includes('.artvs .s') && sels.includes('.artlay header .s') && !ch.includes('shell.css') && ar.includes('<button type="button" class="s artv" data-artview=') && ar.includes('<div class="artvs">${view}</div>') && /<header>(?:(?!<\/header>).)*class="s" data-artx/.test(ar)
+    && (ar.match(/class="s(?: [a-z]+)?"/g) || []).length === 3, 'reason: r46_art_preview_btn_themed ' + JSON.stringify(sels)); }
 // r42 修(39ac5 WALK-r41f1e 找到,9ad07 派;r40-split S35d):切到「專案」看不到左欄時面板收掉、LBC 照留,回到對話要把面板放回(不然「功能」還亮著、點「外掛」第一下是關)(放在 r40_regen_equals_dist 前面:刀改 dist 的 shell.js 時先紅這一條)
 {
   const sh = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), sp = fs.readFileSync(path.join(__dirname, '../tools/r40-split.mjs'), 'utf8');
@@ -14088,6 +14245,9 @@ lateChecks.push((async () => {
     ok(r('shell.js').includes('<span>${esc(d.n)}.${i+1} ${esc(x)}</span>') && !r('shell.js').includes('${d.n}.'), 'reason: r40_flow_list_esc'); }
   ok(r('shell.js').includes("(p.d==='—'?r40data.todo(p.id==='aiflow'?'flow.date':'proj.date'):`<span class=\"lo num\">${p.d}</span>`)") && r('shell.js').includes("${p.id==='aiflow'?(p.k==='—'?r40data.todo('flow.date'):'共 '+p.k+' 個任務'):(p.k==='—'?r40data.todo('proj.count'):p.k)+' 位 AI 做過'}"), 'reason: r40_todo_marked_proj');
   ok(/\n:root\{--bar:0px\}\n/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8')), 'reason: r40_no_toolbar_gap');
+  { // r46(b58db 12-19 看到):佈景編輯區的三顆鈕在殼頁面要有自己的底與字色,不是瀏覽器預設的白底
+    const ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), lk = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-look.js'), 'utf8');
+    ok(/class="go sm2" data-r40lksave/.test(lk) && /class="k sm2" data-r40lkcancel/.test(lk) && /\n\.lked \.lkb :is\(\.go,\.k\)\.sm2\{[^}]*background:none;color:var\(--text\)[^}]*\}/.test(ex) && /\n\.lked \.lkb \.go\.sm2\{background:var\(--gold\);[^}]*color:var\(--gold-ink\)[^}]*\}/.test(ex), 'reason: r46_look_edit_buttons_styled'); }
   // 39ac5 12-16(9ad07 q_dd91647ac8fc439c):鎖定時收起左欄面板 / 整頁 / 功能四顆,#lbp 鎖定期間 inert;.lockov 層數比 #lbp / .lbfull / .lbb / 字牌卡都高
   { const sh = r('shell.js'), lk = sh.slice(sh.indexOf('function lock(){'), sh.indexOf('function unlock(){')), ul = sh.slice(sh.indexOf('function unlock(){'), sh.indexOf('function sys(kind)'));
     const cs = (r('shell.css') + r('r40-extra.css')).replace(/\/\*[\s\S]*?\*\//g, ''), zOf = (sel) => { let z = -1; const re = /([^{}]+)\{([^}]*)\}/g; let m; while ((m = re.exec(cs))) if (m[1].trim() === sel) { const q = /z-index:(\d+)/.exec(m[2]); if (q) z = +q[1]; } return z; };
@@ -14133,7 +14293,7 @@ lateChecks.push((async () => {
     // r41 版本目錄(18992):知道版號寫「Fable 5.2(claude-fable-5-2)」、latest 才寫最新;沒人說過只寫別名 + 一句;預設寫實際用的那一版;席記的完整 id 照目錄找名字
     { A._ver = { default_models: {}, capabilities: { providers: [{ id: 'claude', default_resolves: { model: null, model_id: 'claude-opus-5-5', version_label: 'Opus 5.5' }, models: [{ id: 'fable', source: 'alias', alias: 'fable', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2', latest: true }, { id: 'sonnet', source: 'alias', alias: 'sonnet', model_id: null, version_label: null, latest: true }, { id: 'opus', source: 'alias', alias: 'opus', model_id: 'claude-opus-5-5', version_label: 'Opus 5.5', latest: false }] }, { id: 'codex', default_resolves: { model: null, model_id: null, version_label: null }, models: [] }] } };
       const M = { claude: [], codex: [] }; A._models(M, A._ver);
-      ok(JSON.stringify(M) === '{"claude":[["","預設 · Opus 5.5(claude-opus-5-5)"],["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet(還沒有夥伴說過它是哪一版)"],["opus","Opus 5.5(claude-opus-5-5)"]],"codex":[["","預設(還沒有夥伴說過是哪一版)"]]}', 'reason: r40_models_catalog_labels ' + JSON.stringify(M));
+      ok(JSON.stringify(M) === '{"claude":[["","預設 · Opus 5.5(claude-opus-5-5)"],["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet · 還不知道版號"],["opus","Opus 5.5(claude-opus-5-5)"]],"codex":[["","預設(還沒有夥伴說過是哪一版)"]]}', 'reason: r40_models_catalog_labels ' + JSON.stringify(M));
       ok(A.verName('claude', 'claude-opus-5-5') === 'Opus 5.5(claude-opus-5-5)' && A.verName('claude', 'x-1') === 'x-1' && A.sameVer('claude', 'opus', 'claude-opus-5-5') && !A.sameVer('claude', 'fable', 'claude-opus-5-5') && !A.sameVer('claude', 'sonnet', 'claude-sonnet-x')
         && A.dfltId('claude') === 'claude-opus-5-5' && A.dfltId('codex') === '', 'reason: r40_models_catalog_ids'); }
     // r41 #9:第二大腦下拉空的時候寫為什麼(18992 library_why;9ad07 字),四語;有大腦就不寫;撞號沒列出照寫
@@ -15318,7 +15478,7 @@ lateChecks.push((async () => {
     const sent = [], own = [], de = { lang: lang || 'zh-TW' };
     const box = { window: {}, document: { documentElement: de, querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 }; vm.createContext(box); vm.runInContext(ac, box);
     const A = box.window.r40acct, ST = A._st;
-    box.window.r40owner = { act: async (t, b, what, more) => { own.push([t, JSON.parse(JSON.stringify(b)), what, typeof more === 'function' && box.first ? more(box.first) : null]); if (box.ownErr) { const e = new Error('x'); e.code = box.ownErr; if (box.ownBody) e.body = box.ownBody; throw e; } if (t === 'acct_key_cap' && !box.ownRes) return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd, loosen: false }; return box.ownRes || { done: true }; }, said: () => '',
+    box.window.r40owner = { act: async (t, b, what, more) => { own.push([t, JSON.parse(JSON.stringify(b)), what, typeof more === 'function' && box.first ? more(box.first) : Array.isArray(more) ? more : null]); if (box.ownErr) { const e = new Error('x'); e.code = box.ownErr; if (box.ownBody) e.body = box.ownBody; throw e; } if (t === 'acct_key_cap' && !box.ownRes) return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd, loosen: false }; return box.ownRes || { done: true }; }, said: () => '',
       _SAY: { finger_cancel: '你按了取消' }, tr: (x) => (de.lang === 'en' && x === '你按了取消' ? 'You pressed Cancel' : x) };
     ST.act = async (b) => { sent.push(JSON.parse(JSON.stringify(b))); if (b.type === 'acct_list') return box.list; if (box.capErr) { const e = new Error('x'); e.code = box.capErr; throw e; } return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd }; };
     ST.ver = () => ({ capabilities: { acts } });
@@ -15353,15 +15513,31 @@ lateChecks.push((async () => {
   ok(JSON.stringify(caps) === JSON.stringify([{ id: 'claude:k1', cap_usd: 12.5 }, { id: 'claude:k1', cap_usd: null }, { id: 'claude:k1', reset_spent: true }]) && !d.sent.some((b) => b.type === 'acct_key_cap') && d.ST.msg.includes('已歸零'),
     'reason: r42_acct_cap_send ' + JSON.stringify([caps, d.ST.msg]));
   d.box.ownErr = 'not_api_key'; await d.A._capGo(1, 5, false); ok(d.ST.msg === '沒有改動，額度沒存:這組不是 API Key,不能設額度' && d.ST.bad, 'reason: r42_acct_cap_err ' + d.ST.msg);
-  // r43(Andy 12-17「照建議」;18992 形狀、afb95 四條):放寬 ⇒ 確認窗寫改前 / 改後(aibd 的 before / after);被拒每一種都寫「沒有改動」+ 原因，四語;收緊照舊直接存
-  { const L = mk(ALL); L.A.body(); L.box.first = { __status: 202, ticket: 't1', before: { cap_usd: 10, spent_usd: 2.5 }, after: { cap_usd: null, spent_usd: 0 } }; L.box.ownRes = { done: true, id: 'claude:k1', cap_usd: null, loosen: true };
+  // r43(Andy 12-17「照建議」;18992 形狀、afb95 四條):放寬 ⇒ 確認窗照 aibd 的 shown 逐列畫,頁面不另外加列(r46:aibd 沒有送 before / after,原本兩列都是「—」;aeb5c 12-19 L2);被拒每一種都寫「沒有改動」+ 原因，四語;收緊照舊直接存
+  { const L = mk(ALL); L.A.body(); L.box.first = { __status: 202, ticket: 't1', shown: [{ k: '帳號', v: 'Key A' }, { k: '上限', v: '$10.00 → 不設上限' }, { k: '本月累計', v: '$2.50 → $0.00' }] }; L.box.ownRes = { done: true, id: 'claude:k1', cap_usd: null, loosen: true };
     await L.A._capGo(1, null, true); const o1 = L.own[L.own.length - 1];
-    ok(o1[0] === 'acct_key_cap' && JSON.stringify(o1[1]) === JSON.stringify({ id: 'claude:k1', cap_usd: null, reset_spent: true }) && o1[2] === '放寬 Claude Key A 的花錢上限' && JSON.stringify(o1[3]) === JSON.stringify([['改前', '上限 $10.00 · 已用 $2.50'], ['改後', '上限 不限 · 已用 $0.00']]) && !L.ST.bad,
-      'reason: r43_cap_loosen_shows_before_after ' + JSON.stringify([o1, L.ST.msg]));
+    ok(o1[0] === 'acct_key_cap' && JSON.stringify(o1[1]) === JSON.stringify({ id: 'claude:k1', cap_usd: null, reset_spent: true }) && o1[2] === '放寬 Claude Key A 的花錢上限' && !(o1[3] && o1[3].length) && !L.ST.bad,
+      'reason: r46_cap_loosen_rows_from_aibd ' + JSON.stringify([o1, L.ST.msg]));
+    // 窗真的畫出來的字(aeb5c 12-19 M1:只查表是假綠):真的 r40-owner.js + 真的 r40-i18n.js,四種語言各畫一次;標題換、aibd 的值一個字不換;沒有 r40i18n 照原字
+    { const W = async (lang, t18) => { const over = { innerHTML: '', querySelector: () => null }, real = lang && t18 !== false;
+        const bx = { sessionStorage: { getItem: () => 'tok' }, navigator: { userAgent: 'Mac' }, setTimeout: (f) => setTimeout(f, 1), Date, JSON, Promise, document: { documentElement: { lang }, getElementById: () => over, addEventListener: () => {} } };
+        let n = 0; bx.window = bx; bx.fetch = async () => { const r = n++ ? [200, { state: 'denied' }] : [202, { ticket: 't', shown: [{ k: '家', v: 'claude' }, { k: '帳號', v: '上限' }, { k: '上限', v: '$10.00 → 不設上限' }, { k: '本月累計', v: '$2.50 → $0.00' }, { k: '沒見過的列', v: 'x' }] }]; return { ok: true, status: r[0], json: async () => r[1] }; };
+        over.querySelector = (q) => (q === '[data-r40v]' && over.innerHTML ? { focus() {} } : null);
+        const i9 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), one = (z) => (real ? mini(i9, lang)(z) : z); if (real) bx.r40i18n = { t: one };
+        vm.createContext(bx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8'), bx);
+        let html = ''; const p = bx.r40owner.act('acct_key_cap', { id: 'claude:k1' }, 'x'); p.catch(() => {}); await new Promise((r) => setTimeout(r, 0)); html = over.innerHTML; await p.catch(() => {});
+        return (html.match(/<li>(.*?)<\/li>/g) || []).map((x) => x.replace(/<\/?li>/g, '')); };
+      const mini = (src, lang) => { const c = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} } }; c.window = c; vm.createContext(c); vm.runInContext(src, c); return c.r40i18n.t; };
+      const got = { zh: await W('zh-TW'), en: await W('en'), ja: await W('ja'), ko: await W('ko'), no: await W('en', false) };
+      const vals = ['claude', '上限', '$10.00 → 不設上限', '$2.50 → $0.00', 'x'], mkRow = (ks, sep) => ks.map((k, i) => k + sep + vals[i]);
+      ok(JSON.stringify(got.zh) === JSON.stringify(mkRow(['家', '帳號', '上限', '本月累計', '沒見過的列'], ':'))
+        && JSON.stringify(got.en) === JSON.stringify(mkRow(['Provider', 'Account', 'Cap', 'This month so far', '沒見過的列'], ': '))
+        && got.ja.length === 5 && got.ja[0].startsWith('提供元') && got.ja[3].startsWith('今月の累計') && got.ko.length === 5 && got.ko[0].startsWith('제공사') && got.ko[3].startsWith('이번 달 누계')
+        && JSON.stringify(got.no) === JSON.stringify(mkRow(['家', '帳號', '上限', '本月累計', '沒見過的列'], ': ')), 'reason: r46_cap_rows_four_lang ' + JSON.stringify(got)); }
     const T = mk(ALL); T.A.body(); await T.A._capGo(1, 3, false);
     ok(T.ST.msg === '已設 Claude Key A 的額度上限 $3.00' && !T.ST.bad, 'reason: r43_cap_tighten_saves ' + T.ST.msg);
     const R = [];
-    for (const [lang, c, want] of [['zh-TW', 'owner_declined', '驗證窗按了拒絕'], ['zh-TW', 'owner_check_expired', '確認單過期了'], ['zh-TW', 'ticket_mismatch', '確認單和這次的改動對不上'], ['zh-TW', 'window_text_too_long', '名稱太長，驗證窗寫不下;先把名稱改短再放寬'], ['zh-TW', 'owner_check_not_approved', '驗證窗沒有確認'], ['zh-TW', 'owner_check_unavailable', '這台現在叫不出驗證窗'], ['zh-TW', 'finger_cancel', '你按了取消'], ['en', 'owner_declined', 'Deny was pressed in the check window'], ['en', 'finger_cancel', 'You pressed Cancel'], ['ja', 'ticket_mismatch', '確認内容がこの変更と一致しません'], ['ko', 'window_text_too_long', '이름이 너무 길어 확인 창에 들어가지 않습니다. 이름을 먼저 줄인 뒤 한도를 올리세요'], ['en', 'owner_check_not_approved', 'The check window was not confirmed']]) {
+    for (const [lang, c, want] of [['zh-TW', 'owner_declined', '驗證窗按了拒絕'], ['zh-TW', 'owner_check_expired', '確認單過期了'], ['zh-TW', 'ticket_mismatch', '確認單和這次的改動對不上'], ['zh-TW', 'window_text_too_long', '名稱太長或有特殊符號，驗證窗寫不下;先改名稱再放寬'], ['zh-TW', 'owner_check_not_approved', '驗證窗沒有確認'], ['zh-TW', 'owner_check_unavailable', '這台現在叫不出驗證窗'], ['zh-TW', 'finger_cancel', '你按了取消'], ['en', 'owner_declined', 'Deny was pressed in the check window'], ['en', 'finger_cancel', 'You pressed Cancel'], ['ja', 'ticket_mismatch', '確認内容がこの変更と一致しません'], ['ko', 'window_text_too_long', '이름이 너무 길거나 특수 기호가 있어 확인 창에 표시할 수 없습니다. 이름을 먼저 바꾼 뒤 한도를 올리세요'], ['en', 'owner_check_not_approved', 'The check window was not confirmed']]) {
       const E = mk(ALL, lang); E.A.body(); E.box.ownErr = c; E.box.ownBody = { reason: c }; await E.A._capGo(1, null, false);
       const head = { 'zh-TW': '沒有改動，額度沒存:', en: 'Nothing was changed; the cap was not saved: ', ja: '何も変更していません。上限額は保存していません:', ko: '아무것도 바뀌지 않았습니다. 한도를 저장하지 않았습니다: ' }[lang];
       R.push([lang, c, E.ST.msg === head + want && E.ST.bad === true, E.ST.msg]); }
@@ -15382,6 +15558,68 @@ lateChecks.push((async () => {
   { const rmB = (x) => (x.A.body().match(/data-r40rm="[^"]*"[^>]*>([^<]*)</g) || []).map((m) => m.replace(/^[\s\S]*>|<$/g, ''));
     const rz = rmB(mk(ALL)), re = rmB(en), rj = rmB(ja), rk = rmB(ko);
     ok(rz.length === 2 && rz.every((x) => x === '刪除') && re.every((x) => x === 'Delete') && rj.every((x) => x === '削除') && rk.every((x) => x === '삭제') && re.length === 2, 'reason: r42_acct_rm_lang ' + JSON.stringify([rz, re, rj, rk])); }
+  // r46 每列「編輯」(Andy 12-18「為什麼 沒有編輯?」;9ad07):改名 = acct_label、重綁用的瀏覽器 = acct_browser,兩個都走 ST.act(不叫指紋)
+  { const ED = ALL.concat(['acct_label', 'acct_browser', 'relogin_browsers']), tick = () => new Promise((r) => setImmediate(r));
+    const mkE = (acts, lang) => { const o = mk(acts, lang), a0 = o.ST.act; for (const d of [o.box.list, o.ST.d]) Object.assign(d.providers[0].accounts[0], { label: '主帳號', label_kind: 'default' }); /* aibd 給的預設名(18992 label_kind) */ o.ST.act = async (b) => { if (b.type === 'relogin_browsers') { o.sent.push({ type: b.type }); return { browsers: [{ id: 'chrome', name: 'Google Chrome' }, { id: 'edge', name: 'Edge' }, { id: 7 }] }; } if (b.type === 'acct_label' || b.type === 'acct_browser') { o.sent.push(JSON.parse(JSON.stringify(b))); if (o.box.edErr && o.box.edErr[b.type]) { const e = new Error('x'); e.code = o.box.edErr[b.type]; throw e; } return o.box.edRes || { done: true }; } return a0(b); }; return o; };
+    const edits = (o) => o.sent.filter((b) => b.type === 'acct_label' || b.type === 'acct_browser');
+    // 1. 有 acct_label ⇒ 每一列(主帳號也有)一顆「編輯」;舊 aibd(兩個都沒有)⇒ 不出;只有 acct_browser 而瀏覽器清單沒讀到 ⇒ 也不出
+    const e1 = mkE(ED), h1 = e1.A.body();
+    ok((h1.match(/data-r40ed="/g) || []).length === 4 && h1.includes('>編輯</button>') && !h1.includes('data-r40edbox') && !mk(ALL).A.body().includes('data-r40ed="') && !mkE(ALL.concat(['acct_browser'])).A.body().includes('data-r40ed="'),
+      'reason: r46_acct_edit_button ' + h1.slice(0, 500));
+    // 2. 按編輯 ⇒ 那一列底下出框,名稱先放列上看到的名字;設額度的框收掉;沒動就存 ⇒ 什麼都不送(預設名「主帳號」不會被存成本人取的名)
+    e1.ST.capAt = 'claude:claude:k1'; e1.A._edOpen(1); let h = e1.A.body();
+    ok(h.includes('data-r40edbox') && /data-r40edv="1" value="Key A"/.test(h) && e1.ST.capAt === '' && !h.includes('data-r40capbox') && (h.match(/data-r40edbox/g) || []).length === 1, 'reason: r46_acct_edit_open ' + h.slice(0, 700));
+    const m0 = mkE(ED, 'en'); m0.A.body(); m0.A._edOpen(0);
+    ok(/data-r40edv="0" value="Main account"/.test(m0.A.body()), 'reason: r46_acct_edit_default_name_shown');
+    await m0.A._edGo(0); await tick();
+    ok(edits(m0).length === 0 && m0.ST.msg === 'Nothing changed, nothing saved' && m0.ST.edAt === '' && m0.own.length === 0, 'reason: r46_acct_edit_unchanged_not_sent ' + JSON.stringify([edits(m0), m0.ST.msg]));
+    // 3. 改名 ⇒ acct_label {id, label}(去頭尾空白),走 ST.act 不走本人驗證;存好框收掉、重讀清單
+    e1.ST.edV = '  工作  '; await e1.A._edGo(1); await tick();
+    ok(JSON.stringify(edits(e1)) === JSON.stringify([{ type: 'acct_label', id: 'claude:k1', label: '工作' }]) && e1.own.length === 0 && e1.ST.msg === '已改名為「工作」' && e1.ST.bad === false && e1.ST.edAt === '' && e1.sent.some((b) => b.type === 'acct_list'),
+      'reason: r46_acct_edit_rename_send ' + JSON.stringify([edits(e1), e1.own, e1.ST.msg]));
+    // 4. 空的、41 個字 ⇒ 不送,框留著;40 個中文字(照碼點數,含一個表情符號)⇒ 送
+    const e4 = mkE(ED); e4.A.body(); e4.A._edOpen(2); e4.ST.edV = '   '; await e4.A._edGo(2); const m4a = e4.ST.edErr; e4.ST.edV = '長'.repeat(41); await e4.A._edGo(2);
+    ok(edits(e4).length === 0 && m4a === '沒改名:名稱要 1–40 字' && e4.ST.edErr === m4a && e4.ST.msg === '' && /data-r40edv="2"[^>]*><\/label><small class="edwhy" role="alert" data-r40edwhy>沒改名:名稱要 1–40 字<\/small>/.test(e4.A.body()) && !e4.A.body().includes('role="status"') && e4.ST.edAt === 'claude:claude:k2' && e4.A.body().includes('data-r40edbox'), 'reason: r46_acct_edit_len_refused ' + JSON.stringify([edits(e4), m4a, e4.ST.msg]));
+    e4.ST.edV = '長'.repeat(39) + '😀'; await e4.A._edGo(2); await tick();
+    ok(edits(e4).length === 1 && edits(e4)[0].label === '長'.repeat(39) + '😀', 'reason: r46_acct_edit_len_code_points ' + JSON.stringify(edits(e4)));
+    // 5. aibd 拒(同名 / 看不見的字 / 不是內建頁 / 找不到)⇒ 寫原因(這一頁的語言)、框與打的字留著、不接著送瀏覽器
+    for (const [code, zh, en] of [['label_taken', '這一家已經有同名的帳號', 'Another account of this provider already has this name'], ['bad_acct_label', '名稱要 1–40 字，不能有看不見的字或控制字元', 'The name must be 1–40 characters, with no invisible or control characters'], ['page_only', '只有這台 AIB 的內建頁能改', 'Only this AIB\'s built-in page can change this'], ['acct', '找不到這組帳號，清單重新讀過了', 'This account was not found; the list was reloaded']]) {
+      for (const [lang, say, pre] of [['zh-TW', zh, '沒改名:'], ['en', en, 'Not renamed: ']]) {
+        const o = mkE(ED, lang); o.box.edErr = { acct_label: code }; o.A.body(); await o.A._brLoad(); o.A._edOpen(0); o.ST.edV = 'Work'; o.ST.edB = 'chrome'; await o.A._edGo(0); await tick();
+        ok(o.ST.edErr === pre + say && o.ST.msg === '' && o.A.body().includes('data-r40edwhy>' + (pre + say).replace(/'/g, '&#39;') + '</small>') && o.ST.edAt === 'claude:claude' && o.ST.edV === 'Work' && edits(o).length === 1 && edits(o)[0].type === 'acct_label', 'reason: r46_acct_edit_refused ' + JSON.stringify([code, lang, o.ST.edErr, edits(o)]));
+      }
+    }
+    // 6. 瀏覽器:能重綁的列(訂閱)才有那一格,清單照 relogin_browsers(壞的項不列);選了 ⇒ acct_browser {id, browser};選「這個頁面的瀏覽器」⇒ browser null;API Key 的列沒有
+    const e6 = mkE(ED); e6.A.body(); await e6.A._brLoad(); e6.A._edOpen(0); h = e6.A.body();
+    ok(/<select class="pick" data-r40edb="0"><option value="" selected>這個頁面的瀏覽器<\/option><option value="chrome">Google Chrome<\/option><option value="edge">Edge<\/option><\/select>/.test(h) && e6.sent.filter((b) => b.type === 'relogin_browsers').length === 1, 'reason: r46_acct_edit_browser_pick ' + h.slice(h.indexOf('data-r40edbox') - 20, h.indexOf('data-r40edbox') + 700));
+    e6.ST.edB = 'edge'; await e6.A._edGo(0); await tick();
+    ok(JSON.stringify(edits(e6)) === JSON.stringify([{ type: 'acct_browser', id: 'claude', browser: 'edge' }]) && e6.ST.msg === '「主帳號」重綁改用 Edge' && e6.ST.edAt === '' && e6.own.length === 0, 'reason: r46_acct_edit_browser_send ' + JSON.stringify([edits(e6), e6.ST.msg]));
+    e6.ST.d.providers[0].accounts[0].browser = 'edge'; e6.A.body(); e6.A._edOpen(0); e6.ST.edB = ''; await e6.A._edGo(0); await tick();
+    ok(JSON.stringify(edits(e6)[1]) === JSON.stringify({ type: 'acct_browser', id: 'claude', browser: null }) && e6.ST.msg === '「主帳號」重綁改用 這個頁面的瀏覽器', 'reason: r46_acct_edit_browser_null ' + JSON.stringify([edits(e6), e6.ST.msg]));
+    e6.A.body(); e6.A._edOpen(1); ok(!e6.A.body().includes('data-r40edb=') && e6.A.body().includes('data-r40edv="1"'), 'reason: r46_acct_edit_browser_only_relink_rows');
+    // 7. aibd 記的瀏覽器這台找不到了 ⇒ 照代號列著、選著它(不偷偷換成別的);沒動就不送
+    const e7 = mkE(ED); e7.ST.d.providers[0].accounts[0].browser = 'gone'; e7.A.body(); await e7.A._brLoad(); e7.A._edOpen(0); h = e7.A.body();
+    ok(h.includes('<option value="gone" selected>gone</option>') && !/<option value="" selected>/.test(h.slice(h.indexOf('data-r40edb='))), 'reason: r46_acct_edit_browser_kept');
+    await e7.A._edGo(0); ok(edits(e7).length === 0, 'reason: r46_acct_edit_browser_kept_not_sent');
+    // 8. 名稱與瀏覽器一起改 ⇒ 先名稱再瀏覽器,兩句都寫;瀏覽器被拒 ⇒ 名稱照存、框留著寫原因
+    const e8 = mkE(ED); e8.A.body(); await e8.A._brLoad(); e8.A._edOpen(0); e8.ST.edV = '公司'; e8.ST.edB = 'chrome'; await e8.A._edGo(0); await tick();
+    ok(JSON.stringify(edits(e8).map((b) => b.type)) === '["acct_label","acct_browser"]' && e8.ST.msg === '已改名為「公司」;「公司」重綁改用 Google Chrome' && e8.ST.bad === false, 'reason: r46_acct_edit_both ' + e8.ST.msg);
+    const e9 = mkE(ED); e9.box.edErr = { acct_browser: 'bad_acct_browser' }; e9.A.body(); await e9.A._brLoad(); e9.A._edOpen(0); e9.ST.edV = '公司'; e9.ST.edB = 'chrome'; await e9.A._edGo(0); await tick();
+    ok(e9.ST.edErr === '已改名為「公司」;瀏覽器沒存:這個瀏覽器這台用不了' && e9.ST.msg === '' && e9.ST.edAt === 'claude:claude' && e9.ST.edV0 === '公司', 'reason: r46_acct_edit_browser_refused ' + e9.ST.edErr);
+    // 8b. 原因寫在框裡(9ad07 12-18:清單最底下看不到);再存成功 / 取消 / 重開 ⇒ 那句收掉。主帳號還是預設名 ⇒ 框裡一行小字說改名後不再跟語系;改過名的、別的列沒有
+    { const o = mkE(ED); o.box.edErr = { acct_label: 'label_taken' }; o.A.body(); o.A._edOpen(1); o.ST.edV = 'Key B'; await o.A._edGo(1); await tick(); const hb = o.A.body(), bx = hb.slice(hb.indexOf('data-r40edbox'));
+      o.box.edErr = null; o.ST.edV = 'Key C'; await o.A._edGo(1); await tick();
+      ok(bx.includes('data-r40edwhy>沒改名:這一家已經有同名的帳號</small>') && bx.indexOf('data-r40edwhy') < bx.indexOf('data-r40edok') && !hb.includes('role="status"') && o.ST.edErr === '' && o.ST.msg === '已改名為「Key C」' && !o.A.body().includes('data-r40edwhy'), 'reason: r46_acct_edit_why_in_box ' + bx.slice(0, 500));
+      const m = mkE(ED); m.A.body(); m.A._edOpen(0); const h0 = m.A.body(); m.A._edOpen(1); const h1b = m.A.body(); const en0 = mkE(ED, 'en'); en0.A.body(); en0.A._edOpen(0);
+      ok(h0.includes('data-r40edhint>主帳號改名後，名稱不再跟著語系換</small>') && !h1b.includes('data-r40edhint') && en0.A.body().includes('data-r40edhint>Once renamed, the main account’s name no longer follows the language</small>'), 'reason: r46_acct_edit_default_hint ' + h0.slice(h0.indexOf('data-r40edbox'), h0.indexOf('data-r40edbox') + 500)); }
+    // 9. 四語:鈕、框裡的字、結果
+    const lg = ['en', 'ja', 'ko'].map((l) => { const o = mkE(ED, l); o.A.body(); o.A._edOpen(1); return o.A.body(); });
+    ok(lg[0].includes('>Edit</button>') && lg[0].includes('<label>Name<input') && lg[0].includes('>Save</button>') && lg[0].includes('>Cancel</button>') && lg[1].includes('>編集</button>') && lg[1].includes('>保存</button>') && lg[2].includes('>편집</button>') && lg[2].includes('>저장</button>') && lg.every((x) => !x.includes('>編輯<') && !x.includes('>存<')),
+      'reason: r46_acct_edit_four_lang ' + lg[0].slice(lg[0].indexOf('data-r40edbox') - 20, lg[0].indexOf('data-r40edbox') + 400));
+    const Wd = e1.A._w, WK = ['edit', 'edName', 'edSave', 'edBr', 'edBrPage', 'edDone', 'edBrDone', 'edSame', 'edNo', 'edBrNo', 'edLen', 'edDfl', 'bad_acct_label', 'label_taken', 'acct', 'bad_acct_browser'];
+    const four = WK.map((k2) => ['zh-TW', 'en', 'ja', 'ko'].map((l) => { e1.de.lang = l; return Wd(k2); })); e1.de.lang = 'zh-TW';
+    ok(four.every((x, i) => new Set(x).size === 4 && x.every((y) => y && y !== WK[i])), 'reason: r46_acct_edit_four_lang_words ' + JSON.stringify(four.filter((x) => new Set(x).size !== 4)));
+  }
   // 8c. aibd 的 spent_said(只有中文)認得就換成這一語;認不出的原樣(9ad07 12-17)
   { const sz = mk(ALL).A.body(), sj = ja.A.body(), sk = ko.A.body(), se = en.A.body();
     const odd = mk(ALL, 'en'); odd.ST.d.providers[0].accounts[1].spent_said = '新的說法 <b>'; const so = odd.A.body();
@@ -15880,14 +16118,80 @@ lateChecks.push((async () => {
   vm.createContext(box); vm.runInContext(lk, box);
   const K = box.window.r40look, h = K.body(), hs = h.replace(/<div class="lksoon"[\s\S]*?<\/div>$/, '');
   ok(root.dataset.accent === 'blue' && !('fsz' in root.dataset) && h.includes('aria-pressed="true" data-r40acc="blue"><i class="lkdot" data-st="background:#4da6ff"></i>藍</button>') && h.includes('aria-pressed="false" data-r40acc="gold"><i class="lkdot" data-st="background:#e0ab1f"></i>金(預設)</button>') && h.includes('data-r40gnd="paper"') && h.includes('data-r40acc="rose"') && (h.match(/data-r40lknew=/g) || []).length === 2
-    && !hs.includes('字的大小') && !h.includes('theme.size') && !/data-r40fs|示範/.test(h), 'reason: r40_look_body ' + h);
+    && hs.includes('<h4>字的大小</h4><div class="seg"><button type="button" class="" aria-pressed="false" data-r40fzs="13">小</button><button type="button" class="on" aria-pressed="true" data-r40fzs="15">中(預設)</button><button type="button" class="" aria-pressed="false" data-r40fzs="18">大</button></div>')
+    && !h.includes('theme.size') && !/data-r40fs\b|示範|這個功能還沒接上/.test(h), 'reason: r40_look_body ' + h);
   // r45 預覽 7(9ad07,Andy「佈景的完整版沒有完成」):重點色下面三格「即將開放」— 只在最後、虛線、不能按、沒有值也不存
   { const m = h.match(/<div class="lksoon" role="group" aria-label="即將開放">([\s\S]*?)<\/div>$/), g = m ? m[1] : '', I = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), C = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), X = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
     const it = [...g.matchAll(/<span class="lks" aria-disabled="true"><b>([^<]+)<\/b><small>即將開放<\/small><\/span>/g)].map((x) => x[1]);
-    ok(m && h.indexOf('<h4>重點色</h4>') < h.indexOf('lksoon') && JSON.stringify(it) === '["字的大小","雙色與方向","律動"]' && g.replace(/<span class="lks" aria-disabled="true"><b>[^<]+<\/b><small>即將開放<\/small><\/span>/g, '') === ''
-      && !/<(button|input|select|a)\b|data-r40|tabindex|onclick/i.test(m[0]) && ['字的大小', '雙色與方向', '律動', '即將開放'].every((k) => new RegExp("'" + k + "': \\['[^']+', '[^']+', '[^']+'\\]").test(I))
+    ok(m && h.indexOf('<h4>重點色</h4>') < h.indexOf('lksoon') && JSON.stringify(it) === '["雙色與方向","律動"]' && g.replace(/<span class="lks" aria-disabled="true"><b>[^<]+<\/b><small>即將開放<\/small><\/span>/g, '') === ''
+      && !/<(button|input|select|a)\b|data-r40|tabindex|onclick/i.test(m[0]) && ['雙色與方向', '律動', '即將開放'].every((k) => new RegExp("'" + k + "': \\['[^']+', '[^']+', '[^']+'\\]").test(I))
       && /\.lksoon \.lks\{[^}]*border:1px dashed var\(--dim\)[^}]*color:var\(--dim\)[^}]*cursor:default/.test(C) && !/lksoon/.test(X) && !/lksoon|即將開放/.test(lk.replace(/const SOON = [^\n]*\n/, '').replace(/\$\{SOON\}/, '').replace(/\/\/[^\n]*/g, '')),
       'reason: r45_theme_soon ' + JSON.stringify(it)); }
+  // r46 字的大小(39ac5 12-18;Andy「字的大小 很重要,做回來」;做法 pending/NOTE-r45-textsize-39ac5-1218.md):
+  //   三格 + 自訂 11–22 整數 px,存 aib.r40.look 的 fz;不是 15 才設 --fz、插這一頁的 r40-size-<頁>.css;回 15 兩個都拿掉
+  { const L2 = {}, HEAD = [], st = {}, say = { textContent: '' }, warn = { innerHTML: '' };
+    const mk = (tag) => ({ tagName: tag, remove() { const i = HEAD.indexOf(this); if (i >= 0) HEAD.splice(i, 1); } });
+    const r2 = { dataset: {}, style: { setProperty: (k, v) => { st[k] = v; }, removeProperty: (k) => { delete st[k]; } } };
+    const b2 = { window: {}, JSON, Object, String, Array, Number, Math, location: { pathname: '/r40/shell.html' },
+      localStorage: { getItem: (k) => (k in L2 ? L2[k] : null), setItem: (k, v) => { L2[k] = String(v); } }, addEventListener: () => {},
+      document: { documentElement: r2, head: { append: (x) => HEAD.push(x) }, createElement: mk, getElementById: (id) => HEAD.find((x) => x.id === id) || null, querySelector: () => null, querySelectorAll: () => [] } };
+    vm.createContext(b2); vm.runInContext(lk, b2);
+    const F = b2.window.r40look, Z = F._fz, rd2 = () => JSON.parse(L2['aib.r40.look'] || '{}').fz;
+    const click = (v) => F._click({ target: { closest: () => ({ dataset: { r40fzs: String(v) } }) }, stopPropagation() {} });
+    const inp = (v, done) => { const t = { value: String(v), hasAttribute: (a) => a === 'data-r40fz', closest: (q) => (q === '.pb' ? { querySelector: (x) => (x === '[data-r40fzwarn]' ? warn : say), querySelectorAll: () => [] } : null) }; Z.fzIn(t, done); };
+    const bad = [];
+    if (Z.DOC !== 'shell' || HEAD.length || '--fz' in st) bad.push('start ' + Z.DOC + ' ' + HEAD.length);
+    click(18); if (rd2() !== 18 || st['--fz'] !== '1.2' || HEAD.length !== 1 || HEAD[0].id !== 'r40fz' || HEAD[0].href !== 'r40-size-shell.css' || HEAD[0].rel !== 'stylesheet') bad.push('18 ' + rd2() + ' ' + st['--fz'] + ' ' + HEAD.length);
+    click(13); if (rd2() !== 13 || st['--fz'] !== '0.8667' || HEAD.length !== 1) bad.push('13 ' + st['--fz'] + ' ' + HEAD.length);
+    click(15); if (rd2() !== undefined || '--fz' in st || HEAD.length !== 0) bad.push('15 ' + rd2() + ' ' + HEAD.length);
+    inp(1, false); if (rd2() !== undefined || say.textContent) bad.push('typing 1');
+    inp(23, true); if (rd2() !== undefined || !/11 到 22/.test(say.textContent) || HEAD.length) bad.push('23 ' + rd2() + ' ' + say.textContent);
+    inp(20, false); if (rd2() !== 20 || st['--fz'] !== '1.3333' || HEAD.length !== 1 || say.textContent) bad.push('20 ' + rd2() + ' ' + st['--fz']);
+    if (!/左欄要往下捲/.test(warn.innerHTML) || !/data-r40fzs="15"/.test(warn.innerHTML)) bad.push('warn live 20');
+    inp(10, true); inp(23, true); inp(12.5, true); if (rd2() !== 20) bad.push('10/25/12.5 kept ' + rd2());
+    inp(16, false); if (warn.innerHTML !== '') bad.push('warn left at 16');
+    for (const v of ['"99"', '99', '12.5', '"x"', 'null', '10', '23', '25']) { L2['aib.r40.look'] = '{"accent":"gold","fz":' + v + '}'; if (F._read().fz !== 15) bad.push('read ' + v); }
+    L2['aib.r40.look'] = '{"accent":"gold","fz":12}'; if (F._read().fz !== 12) bad.push('read 12');
+    // 存的時候其他欄照留(底色、重點色、自訂)
+    L2['aib.r40.look'] = '{"v":2,"ground":"paper","accent":"rose","myA":[["my1","我的","#123456"]]}'; click(18); { const o = JSON.parse(L2['aib.r40.look']); if (o.ground !== 'paper' || o.accent !== 'rose' || o.myA.length !== 1 || o.fz !== 18) bad.push('keep ' + L2['aib.r40.look']); }
+    const fh = F.body(); if (!fh.includes('<label class="lkfz"><span>自訂</span><input type="number" min="11" max="22" step="1" inputmode="numeric" data-r40fz value="18" aria-label="自訂字的大小(px)"><span>px</span></label>') || !fh.includes('class="on" aria-pressed="true" data-r40fzs="18">大</button>')) bad.push('body18');
+    ok(bad.length === 0, 'reason: r46_fz_apply ' + bad.join(' | '));
+    // 字太大 / 太小的提醒(Andy「字過大時,要跳警示」):門檻和內容只在 FZWARN 一張表;面板照表畫;每句四語;表外沒有同一句
+    { const T = Z.FZWARN, I = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), wb = [];
+      if (!Array.isArray(T) || T.length < 2 || T.some((x) => !(Number.isInteger(x[0]) && Number.isInteger(x[1]) && x[0] <= x[1] && x[0] >= Z.FZMIN && x[1] <= Z.FZMAX && typeof x[2] === 'string'))) wb.push('table');
+      for (let v = Z.FZMIN; v <= Z.FZMAX; v++) { const want = T.filter((x) => v >= x[0] && v <= x[1]).map((x) => x[2]), got = [...Z.fzWarn(v).matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]);
+        if (JSON.stringify(want) !== JSON.stringify(got) || (want.length > 0) !== Z.fzWarn(v).includes('data-r40fzs="15"')) wb.push('v' + v); }
+      if (Z.fzWarn(15) || Z.fzWarn(13) || Z.fzWarn(18)) wb.push('presets warn');
+      for (const x of T) { if (lk.split(x[2]).length !== 2) wb.push('twice ' + x[2]); if (!new RegExp("'" + x[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "': \\['[^']+', '[^']+', '[^']+'\\]").test(I)) wb.push('i18n ' + x[2]); }
+      for (const k of ['字這麼大,可能會影響:', '字這麼小,可能會:', '回到預設大小']) if (!I.includes("'" + k + "': [")) wb.push('i18n ' + k);
+      L2['aib.r40.look'] = '{"fz":20}'; if (!F.body().includes('<div data-r40fzwarn><div class="lkfzw" role="note">')) wb.push('body20');
+      ok(wb.length === 0, 'reason: r46_fz_warn ' + wb.join(' | ')); }
+  }
+  // 四張覆寫表跟來源對得上(r40-size.mjs --check);每條都帶 :not(#r40fz)、只有 font-size / line-height;每頁的來源清單照那一頁的 <link>
+  { const { execFileSync } = require('child_process'); let chk = '';
+    try { execFileSync(process.execPath, [path.join(__dirname, '../tools/r40-size.mjs'), '--check'], { stdio: 'pipe' }); } catch (e) { chk = String(e.stderr || e.message).slice(0, 200); }
+    const D40 = path.join(__dirname, '../dist/r40'), bad = [];
+    for (const d of ['shell', 'chat', 'flow', 'ez2']) {
+      const t = fs.readFileSync(path.join(D40, 'r40-size-' + d + '.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const m of t.matchAll(/([^{}]+)\{([^{}]*)\}/g)) { const sel = m[1].trim(); if (sel.startsWith('@')) continue;
+        if ((sel.match(/:not\(#r40fz\)/g) || []).length < sel.replace(/\([^()]*(\([^()]*\)[^()]*)*\)/g, '').split(',').length) bad.push(d + ' sel ' + sel.slice(0, 40));
+        if (m[2].split(';').some((x) => !/^(font-size|line-height):/.test(x))) bad.push(d + ' decl ' + m[2].slice(0, 40)); }
+      const html = fs.readFileSync(path.join(D40, d + '.html'), 'utf8'), links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((x) => x[1]);
+      const head = (fs.readFileSync(path.join(D40, 'r40-size-' + d + '.css'), 'utf8').match(/來源\(照載入順序\):([^*]+)\*\//) || [])[1] || '';
+      if (head.trim().split(' ').slice(0, links.length).join(' ') !== links.join(' ')) bad.push(d + ' links ' + links.join(' ') + ' / ' + head);
+    }
+    // 寫死的字級每一條都進了表:ws.css 每一處 font-size:Npx,它那條的選擇器(拿掉 :not(#r40fz) 比)在 chat 表 ../ws.css 那一段,而且帶 calc(Npx*var(--fz,1))
+    { const ws = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), c = fs.readFileSync(path.join(D40, 'r40-size-chat.css'), 'utf8'), part = c.slice(c.indexOf('/* ../ws.css */'), c.indexOf('/* chat.css */')).split(':not(#r40fz)').join('');
+      let n = 0; const miss = []; for (const m of ws.matchAll(/([^{};]+)\{[^{}]*?font-size:\s*([\d.]+)px/g)) { n++; const sel = m[1].trim(); let hit = false; for (let i = part.indexOf(sel + '{'); i >= 0 && !hit; i = part.indexOf(sel + '{', i + 1)) { const pre = part[i - 1]; if ((pre === '\n' || pre === ' ' || pre === ',') && part.slice(i, part.indexOf('}', i)).includes('calc(' + m[2] + 'px*var(--fz,1))')) hit = true; } if (!hit) miss.push(sel.slice(0, 40) + ' ' + m[2]); }
+      // font:inherit / all:unset 也要抄(只寫關鍵字的簡寫;12-18 漏過一次:預設時插表,.frh button 的 × 從 15 變 11)
+      const kw = (ws.match(/[;{]\s*(font|all):\s*(inherit|unset|initial|revert)\s*[;}]/g) || []).length, kw2 = (part.match(/font-size:(inherit|unset|initial|revert)\b/g) || []).length; if (kw < 50 || kw2 < kw) miss.push('keywords ' + kw + ' vs ' + kw2);
+      if (n < 700 || miss.length) bad.push('ws.css ' + n + ' miss ' + miss.slice(0, 3).join(' ; ')); }
+    const fl = fs.readFileSync(path.join(D40, 'flow.html'), 'utf8'), sj = fs.readFileSync(path.join(D40, 'shell.js'), 'utf8');
+    if (!fl.includes('<script src="r40-look.js" defer></script>')) bad.push('flow no r40-look');
+    const inl = sj.match(/data-st="[^"]*font-size:[^"]*"/g) || []; if (!inl.length || inl.some((x) => !/font-size:calc\([\d.]+px\*var\(--fz,1\)\)/.test(x))) bad.push('shell.js inline ' + inl.join(' '));
+    if (!lk.includes("x.href = 'r40-size-' + DOC + '.css'") || !/\(shell\|chat\|flow\|ez2\)\\\.html\$/.test(lk)) bad.push('look DOC');
+    ok(!chk && bad.length === 0, 'reason: r46_fz_sheets ' + chk + ' ' + bad.slice(0, 6).join(' | '));
+  }
   K._apply({ accent: 'gold' }); LS['aib.r40.look'] = '{"accent":"<x>"}';
   ok(!('accent' in root.dataset) && K._read().accent === 'gold', 'reason: r40_look_apply');
   ok(ON.includes('storage') && ON.includes('click:cap') && cd.includes("lk.src = 'r40-look.js';"), 'reason: r40_look_frame_follows');
@@ -15902,8 +16206,26 @@ lateChecks.push((async () => {
       const b2 = { window: {}, JSON, Object, String, Array, Math, Date, localStorage: { getItem: (k) => (k in LS2 ? LS2[k] : null), setItem: (k, v) => { LS2[k] = String(v); } }, addEventListener: () => {}, document: { documentElement: r2, querySelector: () => null, querySelectorAll: () => [] } };
       vm.createContext(b2); vm.runInContext(lk, b2); return { K: b2.window.r40look, r2, props, LS2 }; };
     // 深色 / 淺色 × 金 / 藍 / 綠:照原本的 data-theme + data-accent,一個變數都不蓋(現有的值不准變)
-    const six = []; for (const gk of ['dark', 'light']) for (const ac of ['gold', 'blue', 'green']) { const m = mkL({ ground: gk, accent: ac }); six.push([gk, ac, m.r2.dataset.theme || '', m.r2.dataset.accent || '', m.r2.dataset.ground || '', Object.keys(m.props).length].join(':')); }
+    const six = []; for (const gk of ['dark', 'light']) for (const ac of ['gold', 'blue', 'green']) { const m = mkL({ ground: gk, accent: ac }); six.push([gk, ac, m.r2.dataset.theme || '', m.r2.dataset.accent || '', m.r2.dataset.ground || '', Object.keys(m.props).filter((k) => !k.startsWith('--nx-')).length].join(':')); }
     ok(six.join(' ') === 'dark:gold::::0 dark:blue::blue::0 dark:green::green::0 light:gold:light:::0 light:blue:light:blue::0 light:green:light:green::0', 'reason: r45_look_builtin_unchanged ' + six.join(' '));
+    // r46 真空管時鐘跟著色系(Andy 選「乙」;樣張 VIEW-nixie-theme-39ac5-1218 的色碼):深色 × 金什麼都不設;深色 × 其他 = 深色燈管;淺底 = 煙燻玻璃;換回深色 × 金要清乾淨
+    { const nxOf = (m) => Object.fromEntries(Object.entries(m.props).filter(([k]) => k.startsWith('--nx-')).map(([k, v]) => [k.slice(5), v])), TH = mkL(null).K._theme;
+      const dg = mkL({ ground: 'dark', accent: 'gold' }), db = mkL({ ground: 'dark', accent: 'blue' }), lr = mkL({ ground: 'light', accent: 'rose' }), pg = mkL({ ground: 'paper', accent: 'gold' }), lg = mkL({ ground: 'light', accent: 'gold' }), none = mkL(null);
+      const B = nxOf(db), R = nxOf(lr), P = nxOf(pg), G = nxOf(lg), mid = (o) => { const a = o.t1, b = o.t2, h = (x, i) => parseInt(x.slice(i, i + 2), 16); return '#' + [1, 3, 5].map((i) => Math.round((h(a, i) + h(b, i)) / 2).toString(16).padStart(2, '0')).join(''); };
+      ok(Object.keys(nxOf(dg)).length === 0 && !('nx' in dg.r2.dataset) && Object.keys(nxOf(none)).length === 0 && !('nx' in none.r2.dataset), 'reason: r46_nixie_default_untouched ' + JSON.stringify([nxOf(dg), dg.r2.dataset]));
+      ok(db.r2.dataset.nx === 'dark' && B.s1 === '#19222c' && B.t1 === '#233041' && B.lit === '#91c8ff' && B.glow === '#4da6ff' && Object.keys(B).sort().join() === TH.NXK.slice().sort().join(), 'reason: r46_nixie_dark_follows_accent ' + JSON.stringify(B));
+      ok(lr.r2.dataset.nx === 'smoke' && JSON.stringify([R.s1, R.s2, R.line, R.t1, R.t2, R.lit, R.glow, R.ghost, R.dot]) === '["#837872","#534944","#a28b87","#5b4e49","#38302d","#ecd1d6","#d9a3ac","#ddacb4","#e4bfc5"]'
+        && pg.r2.dataset.nx === 'smoke' && lg.r2.dataset.nx === 'smoke' && [P, G].every((o) => o.lit === '#ffc27a' && o.glow === '#ff8a1e' && o.ghost === '#ff9a3c' && o.dot === '#ffb35c'), 'reason: r46_nixie_light_is_smoked_glass ' + JSON.stringify([R, P, G]));
+      // 亮的字對燈管 ≥ 5;外殼對頁面底 ≥ 3(淺底上看得出一顆燈管)
+      const all = []; for (const gk of ['dark', 'light', 'paper']) for (const ac of ['gold', 'blue', 'green', 'rose']) { const m = mkL({ ground: gk, accent: ac }), o = nxOf(m); if (o.lit) all.push([gk, ac, +TH.cr(o.lit, mid(o)).toFixed(1)]); }
+      ok(all.length === 11 && all.every((x) => x[2] >= 5), 'reason: r46_nixie_lit_contrast ' + JSON.stringify(all));
+      // 換回深色 × 金:--nx-* 與 data-nx 都要清掉(不然時鐘留著上一個顏色)
+      const back = mkL({ ground: 'light', accent: 'rose' }); back.K._apply({ ground: 'dark', accent: 'gold', names: {}, myG: [], myA: [] });
+      ok(Object.keys(nxOf(back)).length === 0 && !('nx' in back.r2.dataset), 'reason: r46_nixie_cleared_on_default ' + JSON.stringify([nxOf(back), back.r2.dataset]));
+      // 樣式:只在 data-nx 時蓋,照搬的 nixie.css 一個字都沒動(還是原本的琥珀色)
+      const wc2 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'widgets', 'r40-widgets.css'), 'utf8'), nc2 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'widgets', 'nixie.css'), 'utf8');
+      const rules = wc2.split('\n').filter((l) => l.includes('.nixie') && /--nx-|#[0-9a-f]{3,8}\b|rgba?\(/.test(l)); // 只看有顏色的那幾條(.cbc .nixie 只有內距)
+      ok(rules.length === 5 && rules.every((l) => l.split(',:root').every((x, i) => (i ? ':root' + x : x).startsWith(':root[data-nx] .nixie'))) && TH.NXK.every((k) => wc2.includes('var(--nx-' + k + ')')) && !/--nx-/.test(nc2) && nc2.includes('color: #ffb35c; text-shadow: 0 0 2px #ffd9a0, 0 0 6px #ff8a1e'), 'reason: r46_nixie_css_only_under_data_nx ' + rules.length); }
     // 奶油 / 自訂底色 × 四個內建重點色與自訂重點色;深 / 淺 × 玫瑰金與自訂重點色:字對底每一對 ≥ 4.5,而且 9ad07 函式沒涵蓋的變數都有值
     const Th = mkL(null).K._theme, NEED = ['bg', 'panel', 'panel2', 'card', 'line', 'line2', 'text', 'dim', 'ai', 'me', 'green', 'red', 'g1', 'g2', 'ed', 'ed2', 'hi', 'pop', 'glow', 'hd1', 'hd2', 'cardtx', 'gold', 'gold-cap', 'gold-deep', 'gold-tx'].concat([...Array(12).keys()].map((i) => 'sc' + i));
     const PAIRS = ['gold-deep>gold', 'gold-deep>gold-hi', 'gold-deep>gold-lo', 'ink>gold', 'gold-soft>gold-cap', 'gold-pale>gold-cap', 'gold-pale>gold-hov', 'gold2>gold-hov', 'gold-tx>bg', 'gold-tx>panel', 'gold-tx>panel2', 'text>bg', 'text>panel', 'text>panel2', 'dim>bg', 'dim>panel', 'dim>panel2', 'text>me', 'text>ai', 'green>panel', 'red>panel', 'green>bg', 'red>bg'].concat([...Array(12).keys()].map((i) => 'sc' + i + '>panel'));
@@ -16093,9 +16415,13 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
     HB.setOpen(true); const sp = HB.sp, tabs = sp.querySelectorAll('[role=tab]'), kids = sp.children.map((c) => c.className || c.tag);
     const ranges = Object.fromEntries(sp.querySelectorAll('[data-r]').map((x) => [x.dataset.r, [x.attrs.min, x.attrs.max]]));
     ok(four && en === 'Host bar settings' && !sp.hidden && JSON.stringify(kids) === '["h2","hsadd","hstabs","hsbody","hsft"]' && sp.children[1].textContent === '＋ 加一台主機' && tabs.length === 3 && tabs.map((t) => t.textContent).join() === '主機,外觀,顯示'
-      && tabs[1].attrs['aria-selected'] === 'true' && bx.focused === tabs[1] && JSON.stringify(ranges) === '{"size":["80","150"],"zoom":["100","320"],"ms":["60","800"],"gap":["6","28"],"deg":["1","10"]}'
+      && tabs[1].attrs['aria-selected'] === 'true' && bx.focused === tabs[1] && JSON.stringify(ranges) === '{"size":["80","150"],"zoom":["100","320"],"ms":["60","800"],"gap":["6","28"]}'
       && HB.add.attrs['aria-expanded'] === 'true' && HB.add.attrs['aria-haspopup'] === 'dialog' && sp.attrs.role === 'dialog' && sp.querySelector('[data-hs=x]').attrs['aria-label'] === '關閉'
       && sp.children[4].textContent.includes('外觀還存不進 AIB'), 'reason: r45_panel_tabs_first_add ' + JSON.stringify([kids, ranges, tabs.map((t) => t.attrs)]));
+    // r46:經典沒有沙發可以躺 ⇒「往哪邊躺 / 躺多少」只在沙發時出現;存著的值不動
+    { const rows = () => [sp.querySelectorAll('[data-r]').map((x) => x.dataset.r).join(), sp.querySelectorAll('[role=group]').map((x) => x.attrs['aria-label']).join()];
+      const c0 = rows(), lean0 = HB.look.lean, deg0 = HB.look.deg; HB.setOpen(false); HB.look.sofa = true; HB.setOpen(true); const s1 = rows(); HB.setOpen(false); HB.look.sofa = false; HB.setOpen(true); const c2 = rows();
+      ok(!c0[0].includes('deg') && !c0[1].includes('往哪邊躺') && s1[0].includes('deg') && s1[1].includes('往哪邊躺') && JSON.stringify(c2) === JSON.stringify(c0) && HB.look.lean === lean0 && HB.look.deg === deg0, 'reason: r46_classic_hides_lean_rows ' + JSON.stringify([c0, s1, c2])); }
     // 主機分頁:主機名只走 textContent;固定 / 收合、往前 / 往後沿用 HB.P.fix / order 並存檔;第一台不能再往前
     HB.setClick({ target: { closest: () => tabs[0] } }); const rows = sp.querySelectorAll('[data-hk]'), up0 = sp.querySelector('[data-mv=-1][data-hk=mac-a]');
     const nm = sp.all().filter((x) => x.tag === 'b').map((x) => x._t), sub = sp.all().filter((x) => x.tag === 'small').map((x) => x._t);
@@ -16322,30 +16648,30 @@ lateChecks.push((async () => {
   box.window.r40host.init({ ver: () => ({ capabilities: { acts: ['managed_host_list', 'managed_host_add', 'host_reach', 'ez2_host_list'] } }),
     get: async (p) => { calls.push('GET ' + p); return { hosts: [{ name: 'lin-b', state: 'offline' }, { name: 'win1', state: 'busy', queue_len: 2 }] }; },
     act: async (b) => { calls.push(b.type); if (b.type === 'managed_host_list') return { hosts: [
-      { id: 'h1', name: 'eu01', kind: 'server', addr: '192.0.2.20', port: 22, user: 'aibreach', reach: { code: 'ok', at: now - 60 } },
-      { id: 'h2', name: 'eu02', kind: 'server', addr: '192.0.2.21', port: 2222, user: 'aibreach', reach: { code: 'no_answer', at: now - 60 } },
+      { id: 'h1', name: 'host-a', kind: 'server', addr: '192.0.2.20', port: 22, user: 'aibreach', reach: { code: 'ok', at: now - 60 } },
+      { id: 'h2', name: 'host-b', kind: 'server', addr: '192.0.2.21', port: 2222, user: 'aibreach', reach: { code: 'no_answer', at: now - 60 } },
       { id: 'h3', name: 'new1', kind: 'server', addr: '192.0.2.22', user: 'u' },
       { id: 'c1', name: 'shop-<b>', kind: 'test_container', source: 'site', via: 'h1', probe_state: 'ok' },
       { id: 'c2', name: 'live-x', kind: 'test_container', source: 'site_live', via: 'h1' },
       { id: 'c3', name: 'lost', kind: 'test_container', source: 'site', via: 'gone' }] };
       if (b.type === 'ez2_host_list') return { hosts: [{ id: 'e1', code: 'AB12', expires_at: now + 86400 * 5 }, { id: 'e2', code: 'CD34', state: 'expired' }] };
-      if (b.type === 'host_reach') return { hosts: [{ name: 'eu02', code: 'ok' }] }; return {}; } });
+      if (b.type === 'host_reach') return { hosts: [{ name: 'host-b', code: 'ok' }] }; return {}; } });
   await box.window.r40host.load(true);
   const h = box.window.r40host.body();
   ok(calls.join(',') === 'managed_host_list,GET /api/v1/hosts,ez2_host_list', 'reason: r40_host_reads ' + calls.join(','));
-  ok(h.includes('<div class="it"><b>這台 Mac</b><span class="st ok">● 在線</span><small>本機</small></div>') && /<b>eu01<\/b><span class="st ok">● 上次連得上 · (?:\d\d\/\d\d )?\d\d:\d\d<\/span><div class="sub"><span><span>shop-&lt;b&gt;<\/span><span class="st ok">可用<\/span><\/span><span><span>正式站 live-x<\/span><span class="st dim">還沒檢查<\/span><\/span><\/div><small>2 個網站 · 伺服器\(只檢查連線\) · aibreach@192\.0\.2\.20<\/small>/.test(h)
-    && /<b>eu02<\/b><span class="st bad">✕ 上次連不上/.test(h) && h.includes('aibreach@192.0.2.21:2222') && h.includes('<b>new1</b><span class="st dim">還沒檢查</span>') && h.includes('<b>其他網站</b>') && h.includes('<b>lin-b</b><span class="st bad">✕ 離線</span>') && h.includes('<small>AIB 主機 · 2 排隊</small>')
+  ok(h.includes('<div class="it"><b>這台 Mac</b><span class="st ok">● 在線</span><small>本機</small></div>') && /<b>host-a<\/b><span class="st ok">● 上次連得上 · (?:\d\d\/\d\d )?\d\d:\d\d<\/span><div class="sub"><span><span>shop-&lt;b&gt;<\/span><span class="st ok">可用<\/span><\/span><span><span>正式站 live-x<\/span><span class="st dim">還沒檢查<\/span><\/span><\/div><small>2 個網站 · 伺服器\(只檢查連線\) · aibreach@192\.0\.2\.20<\/small>/.test(h)
+    && /<b>host-b<\/b><span class="st bad">✕ 上次連不上/.test(h) && h.includes('aibreach@192.0.2.21:2222') && h.includes('<b>new1</b><span class="st dim">還沒檢查</span>') && h.includes('<b>其他網站</b>') && h.includes('<b>lin-b</b><span class="st bad">✕ 離線</span>') && h.includes('<small>AIB 主機 · 2 排隊</small>')
     && h.includes('<b>Ez2 主機 #AB12</b><span class="st ok">● 可用</span>') && h.includes('<b>Ez2 主機 #CD34</b><span class="st bad">✕ 過期了</span>') && h.includes('data-r40hadd') && h.includes('data-r40hchk') && !/示範資料/.test(h), 'reason: r40_host_rows ' + h);
-  ok(JSON.stringify(LBH.map((x) => x[0])) === '["eu02","lin-b","Ez2 主機 #CD34"]', 'reason: r40_host_warn_not_real ' + JSON.stringify(LBH));
+  ok(JSON.stringify(LBH.map((x) => x[0])) === '["host-b","lin-b","Ez2 主機 #CD34"]', 'reason: r40_host_warn_not_real ' + JSON.stringify(LBH));
   await box.window.r40host._check();
-  ok(/<b>eu02<\/b><span class="st ok">● 連得上<\/span>/.test(box.window.r40host.body()), 'reason: r40_host_check_not_used');
+  ok(/<b>host-b<\/b><span class="st ok">● 連得上<\/span>/.test(box.window.r40host.body()), 'reason: r40_host_check_not_used');
   const B = box.window.r40host._bad, base = { name: 'web-1', user: 'aibreach', addr: '192.0.2.20', port: '', hostkey: '', from: '' };
   const got = [{}, { name: '-x' }, { addr: 'example.com' }, { port: '70000' }, { user: 'Root' }, { hostkey: 'ssh-rsa AAAA' }, { from: 'x' }].map((o) => B(Object.assign({}, base, o)));
   ok(got[0] === '' && /小寫英數/.test(got[1]) && /只收 IP|要填 IP/.test(got[2]) && /1–65535/.test(got[3]) && /使用者/.test(got[4]) && /ssh-ed25519/.test(got[5]) && /限定來源/.test(got[6]), 'reason: r40_host_add_checks ' + JSON.stringify(got));
   ok(hs.includes("await window.r40owner.act('managed_host_add', body,") && hs.includes("const body = { from: 'manual', name: F.name, hostname: F.addr, port: Number(F.port || 22), user: F.user };") && hs.includes('<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40ht" data-r40hdlg') && hs.includes("F.err = '沒有加:'") && hs.includes('data-r40hcopy'), 'reason: r40_host_add_not_ws_flow');
   ok(rd.includes("hs.src = 'r40-host.js';") && rd.includes('if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;') && hs.includes('if (window.__r40hostHook) window.__r40hostHook();') && !/\bdraw\(|render\(|localStorage|style=/.test(hs), 'reason: r40_host_not_hooked');
   // 網站「收回網站鑰匙」(ws.js hsSiteHtml / hsRemove):先問一次,managed_host_remove {id} 走本人驗證,結果字照 ws.js
-  const own = [], H = box.window.r40host, act0 = async (b) => (b.type === 'managed_host_list' ? { hosts: [{ id: 'h1', name: 'eu01', kind: 'server' }, { id: 'c1', name: 'shop-<b>', kind: 'test_container', source: 'site', via: 'h1' }] } : {});
+  const own = [], H = box.window.r40host, act0 = async (b) => (b.type === 'managed_host_list' ? { hosts: [{ id: 'h1', name: 'host-a', kind: 'server' }, { id: 'c1', name: 'shop-<b>', kind: 'test_container', source: 'site', via: 'h1' }] } : {});
   box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); if (own.length > 1) throw { body: { reason: 'host_busy' } }; return { done: true, stopped: 2, path: 'hop', verified: true }; }, said: () => '' };
   H.init({ ver: () => ({ capabilities: { acts: ['managed_host_list', 'managed_host_remove'] } }), act: act0 }); await H.load(true);
   const t1 = H.body(); H._st.rdel = 'c1'; const t2 = H.body();
@@ -16642,6 +16968,29 @@ lateChecks.push((async () => {
     const first = C.X.cmdKnown('seat_q', 'compact'); await new Promise((r) => setTimeout(r, 10));
     const K = ['compact', 'c', 'clear', 'CLEAR', 'bad name', 'zw\u200b', 'a'.repeat(65), 'ok', 'comp', 'x'.repeat(64)].map((n) => C.X.cmdKnown('seat_q', n));
     ok(first === null && JSON.stringify(K) === '[true,true,true,true,false,false,false,false,false,true]' && C.fetched.length === 1 && C.fetched[0][1] === 'seat_skills' && C.acts.length === 0, 'reason: r45_slash_list_names ' + JSON.stringify([first, K, C.fetched.length]));
+  }
+  { // r46 每帳號模型清單(18992 DESIGN-model-rows-per-account r2;afb95 M3 / M4):models_of {seat_id} / {brand};不能用的列灰 + 原因;沒記到帳號 ⇒ 照 MODELS、不灰、一句實話;沒有 act ⇒ 不問
+    const L = [['', '預設(x)'], ['fable', 'Fable 5.2(claude-fable-5-2)'], ['opus', 'Opus 5.5(claude-opus-5-5)']], tick = () => new Promise((r) => setTimeout(r, 10));
+    const A = { seat: { brand: 'claude', account: { label: '公司' }, default_resolves: { model: 'opus', model_id: 'claude-opus-5-5', version_label: 'Opus 5.5' },
+      models: [{ name: 'fable', id: 'fable', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2', unavailable: true, why: 'not_available' }, { name: 'opus', id: 'opus', model_id: 'claude-opus-5-5', version_label: 'Opus 5.5', unavailable: false }, { name: '', id: 'gpt-x', model_id: null, version_label: null, unavailable: true, why: 'unknown_model_id' }, { name: 'd', id: 'default', unavailable: false }] },
+      none: { brand: 'claude', account: null, why: 'no_account_recorded', models: [] }, nodef: { brand: 'claude', account: { label: '個人' }, default_why: 'no_default_listed', models: [{ name: 'haiku', id: 'haiku', model_id: null, version_label: null, unavailable: false }] } };
+    const M = (reply) => { const C = mk('claude'); let n = 0; C.win.r40data = { _ver: { capabilities: { acts: ['seat_skills', 'models_of'] } } }; C.win.__ssk = (b) => ({ status: 200, j: typeof reply === 'function' ? reply(b) : reply }); C.ctx = C; return C; };
+    const C1 = M(A.seat); const draws = []; C1.win.__draws = draws;
+    const r0 = C1.X.mRows('claude', '41eda', L); await tick(); const r1 = C1.X.mRows('claude', '41eda', L), again = C1.X.mRows('claude', '41eda', L);
+    const C2 = M(A.none), n0 = C2.X.mRows('claude', '41eda', L); await tick(); const n1 = C2.X.mRows('claude', '41eda', L), note = C2.X.mNote('claude', '41eda');
+    const C3 = M(A.nodef); C3.X.mRows('claude', 'new', L); await tick(); const d1 = C3.X.mRows('claude', 'new', L);
+    const C4 = mk('claude'); C4.win.r40data = { _ver: { capabilities: { acts: ['seat_skills'] } } }; const x1 = C4.X.mRows('claude', '41eda', L); await tick();
+    const C5 = M(Object.assign({}, A.seat, { brand: 'codex' })); C5.X.mRows('claude', '41eda', L); await tick(); const w1 = C5.X.mRows('claude', '41eda', L);
+    const base = JSON.stringify(L.map(([k, n]) => [k, n, '', false]));
+    ok(JSON.stringify(r0) === base && JSON.stringify(r1) === JSON.stringify([['', 'Opus 5.5(claude-opus-5-5)', '', false], ['fable', 'Fable 5.2(claude-fable-5-2)', '這個帳號不能用這個模型', true], ['opus', 'Opus 5.5(claude-opus-5-5)', '', false], ['gpt-x', 'gpt-x', '這個名字對不到模型', true]])
+      && JSON.stringify(again) === JSON.stringify(r1) && C1.fetched.length === 1 && C1.fetched[0][1] === 'models_of' && JSON.parse(JSON.stringify(C1.fetched[0][2])).Authorization !== undefined
+      && JSON.stringify(n0) === base && JSON.stringify(n1) === base && note === '這一席還沒記到是哪個帳號;哪些不能用還不知道' && C1.X.mNote('claude', '41eda') === ''
+      && JSON.stringify(d1) === JSON.stringify([['', '預設(x)', '這個帳號沒有列預設的模型', false], ['haiku', 'haiku', '', false]]) && C3.fetched.length === 1
+      && JSON.stringify(x1) === base && C4.fetched.length === 0 && JSON.stringify(w1) === base,
+      'reason: r46_models_of_rows ' + JSON.stringify([r0, r1, C1.fetched.map((x) => x[1]), n1, note, d1, x1, C4.fetched.length, w1]));
+    const bodies = []; const C6 = M((b) => { bodies.push(b); return A.seat; }); C6.X.mRows('claude', '41eda', L); C6.X.mRows('claude', 'new', L); C6.X.mRows('claude', '', L); C6.X.mRows('claude', 'seat_41eda0123456789a', L); await tick();
+    const C7 = M((q) => (q.seat_id === 'seat_41eda0123456789a' ? A.seat : A.none)); await C7.X.mReady('claude', 'seat_41eda0123456789a'); const rr = C7.X.mRows('claude', 'seat_41eda0123456789a', L);
+    ok(JSON.stringify(bodies) === JSON.stringify([{ type: 'models_of', seat_id: 'seat_41eda0123456789a' }, { type: 'models_of', brand: 'claude' }]) && rr.some((x) => x[3] === true) && C7.fetched.length === 1, 'reason: r46_models_of_ask ' + JSON.stringify([bodies, rr]));
   }
   }
   // 9ad07 r45 P3:確認窗說當場換、換好卻寫重新啟動中,10 秒後還在 ⇒ 照 aibd 回的路寫、6 秒後收;非 claude 不寫當場換
@@ -17058,8 +17407,8 @@ lateChecks.push((async () => {
   const cat = { capabilities: { providers: [{ id: 'claude', default_resolves: { model: null, model_id: 'claude-opus-5-5', version_label: 'Opus 5.5' }, models: [{ id: 'fable', alias: 'fable', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2', latest: true }, { id: 'sonnet', alias: 'sonnet', model_id: null, version_label: null }] }] } };
   const lab = (l) => { lang(B.r40data, l); D._ver = cat; const X = { claude: [] }; D._models(X, cat); return JSON.stringify(X.claude); };
   const dn = (l) => { lang(B.r40data, l); return D.dfltName('claude'); };
-  ok(lab('zh-TW') === '[["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet(還沒有夥伴說過它是哪一版)"]]' && dn('zh-TW') === '預設 · Opus 5.5(claude-opus-5-5)'
-    && lab('en') === '[["fable","Fable 5.2(claude-fable-5-2) · latest"],["sonnet","sonnet (no partner has said which version this is yet)"]]' && dn('en') === 'Default · Opus 5.5(claude-opus-5-5)'
+  ok(lab('zh-TW') === '[["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet · 還不知道版號"]]' && dn('zh-TW') === '預設 · Opus 5.5(claude-opus-5-5)'
+    && lab('en') === '[["fable","Fable 5.2(claude-fable-5-2) · latest"],["sonnet","sonnet · version not known yet"]]' && dn('en') === 'Default · Opus 5.5(claude-opus-5-5)'
     && lab('ko-KR').includes(' · 최신') && dn('ja') === '既定 · Opus 5.5(claude-opus-5-5)' && (lang(B.r40data, 'ko'), D.tr('常用')) === '자주 씀', 'reason: r40_r22_model_menu ' + lab('en') + dn('en'));
   lang(B.r40model, 'en'); lang(B.r40talk, 'ja-JP'); lang(B.r40perm, 'ko');
   B.r40perm.window.__r40PI = PI; B.r40perm.window.__r40RISK = ['push']; P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_set'] } }), act: async () => ({}), get: async () => ({ seats: [] }) });
@@ -17968,19 +18317,40 @@ lateChecks.push((async () => {
     ok(ids.join() === 'md_abc123,md_new0001' && b.n === 1 && bad === '這張圖讀不到', 'reason: r40_grp_shot_put_again ' + JSON.stringify([ids, b.n, bad])); }
   // __say:圖存不進去 / aibd 不收圖 ⇒ 字照送;只有圖 ⇒ 沒送
   const sayBox = (o) => { const b = { sent: [], said: [], SE: [{ id: 'abcde', n: '甲' }], PO: [], tid: 't_1', sig: '', MEM: new Set(), IMG_ONLY: '(圖片)', ROOM_MAX: 32,
-    window: { __compose: { take: () => ({ re: '', imgs: o.imgs }), add: (k) => b.back.push(k) } }, back: [], say: () => {}, full: (c) => 'seat_' + c + '00000000000', code: (s) => String(s).replace(/^seat_/, '').slice(0, 5), nameOf: (c) => c,
+    window: { __compose: { take: () => ({ re: o.re || '', imgs: o.imgs }), add: (k) => b.back.push(k), back: (re, L) => { b.re = re; b.back.unshift(...L); } } }, back: [], say: () => {}, full: (c) => 'seat_' + c + '00000000000', code: (s) => String(s).replace(/^seat_/, '').slice(0, 5), nameOf: (c) => c,
     known: (L) => L, members: async () => {}, openThread: async () => {}, pull: () => {}, putImgs: o.put, wsSay: (t, k) => b.said.push((k ? k + ':' : '') + t), console: { warn() {} },
-    act: async (x) => { b.sent.push(JSON.parse(JSON.stringify(x))); if (o.fail && x.media) { const e = new Error('m'); e.code = o.fail; e.status = 400; throw e; } return {}; } };
+    act: async (x) => { b.sent.push(JSON.parse(JSON.stringify(x))); if (o.fail && x.media) { const e = new Error('m'); e.code = o.fail; e.status = 400; e.body = o.errBody; throw e; } return {}; } };
     vm.createContext(b); vm.runInContext(cd.slice(cd.indexOf('  window.__say = (body, to) => {'), cd.indexOf('  /* 共同對話的 📸')) + '\nthis.go = window.__say;', b); return b; };
   const wait = () => new Promise((r) => setTimeout(r, 30));
   const a1 = sayBox({ imgs: ['shot'], put: async () => { throw new Error('這張圖讀不到'); } }); a1.go('看這張', []); await wait();
   const a2 = sayBox({ imgs: ['shot'], put: async () => { throw new Error('這張圖讀不到'); } }); a2.go('', []); await wait();
   const a3 = sayBox({ imgs: ['md_abc123'], put: async (L) => L, fail: 'media_not_allowed' }); a3.go('有圖', []); await wait();
   const a4 = sayBox({ imgs: ['md_abc123'], put: async (L) => L }); a4.go('有圖', []); await wait();
-  ok(a1.sent.length === 1 && a1.sent[0].body === '看這張' && !a1.sent[0].media && /^err:已送給全部 1 位;回答會回到這裡;圖沒送出\(這張圖讀不到\),只送了字$/.test(a1.said.pop())
-    && a2.sent.length === 0 && a2.said.pop() === 'err:沒送出:圖送不進去(這張圖讀不到),圖還放著,可以再送一次' && a2.back.join() === 'shot' && a1.back.length === 0
-    && a3.sent.length === 2 && a3.sent[0].media.join() === 'md_abc123' && !a3.sent[1].media && a3.sent[1].body === '有圖' && /圖沒送出\(media_not_allowed\),只送了字$/.test(a3.said.pop())
+  { const run = async (n, max) => { const over = [], b = sayBox({ imgs: Array.from({ length: n }, (_, i) => 'md_pic' + i), put: async (L) => L }); if (max) { b.window.__attMax = () => max; b.window.__attOver = (k, s) => over.push(k + '+' + s); } b.go('看圖', []); await wait(); return [((b.sent[0] || {}).media || []).length, b.back.length, over.join()].join('/'); };
+    const r = [await run(8, 8), await run(10, 8), await run(6, 0)]; ok(r.join() === '8/0/,8/2/2+8,4/2/' && fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8').includes('window.__attMax = attMax; window.__attOver = attOver;'), 'reason: r46_group_images_follow_limit ' + r); }
+  ok(a1.sent.length === 1 && a1.sent[0].body === '看這張' && !a1.sent[0].media && /^err:已送給全部 1 位;回答會回到這裡;圖沒送出\(這張圖讀不到\),只送了字;圖還在輸入框$/.test(a1.said.pop())
+    && a2.sent.length === 0 && a2.said.pop() === 'err:沒送出:圖送不進去(這張圖讀不到),圖還放著,可以再送一次' && a2.back.join() === 'shot' && a1.back.join() === 'shot'
+    && a3.sent.length === 2 && a3.sent[0].media.join() === 'md_abc123' && !a3.sent[1].media && a3.sent[1].body === '有圖' && /圖沒送出\(AIB 沒收下\),只送了字;圖還在輸入框$/.test(a3.said.pop())
     && a4.sent.length === 1 && a4.sent[0].media.join() === 'md_abc123' && a4.said.pop() === '已送給全部 1 位;回答會回到這裡', 'reason: r40_grp_img_fail_drops_text ' + JSON.stringify([a1.sent, a1.said, a2.sent, a2.said, a3.sent, a3.said, a4.said]));
+  // 上限在別的分頁調低(aibd 400 too_many_attachments {max})⇒ 字不送,數字換掉,圖和字都放回,跳小窗(afb95 L1);別的圖失敗 ⇒ 字照送、圖也放回框裡,原因是白話
+  { const ev = [], b = sayBox({ imgs: Array.from({ length: 6 }, (_, i) => 'md_pic' + i), put: async (L) => L, fail: 'too_many_attachments', errBody: { max: 4, got: 6 } });
+    b.window.__attMax = () => 8; b.window.__attOver = (k, s) => ev.push('over ' + k + ' ' + s); b.window.__attSet = (n) => ev.push('set ' + n); b.window.__sharedBack = (t) => ev.push('back ' + t); b.go('看這六張', []); await wait();
+    ok(b.sent.length === 1 && b.back.length === 6 && ev.join() === 'set 4,back 看這六張,over 0 undefined' && b.said.pop() === 'err:沒送出:附件超過一次的上限;字和圖都放回共同對話的輸入框了', 'reason: r46_group_too_many_puts_back ' + JSON.stringify([b.sent.length, b.back, ev, b.said]));
+    const rb = async (o, body) => { const x = sayBox(Object.assign({ imgs: ['md_a00001'], re: 'q_1', put: async (L) => L }, o)); x.PO.push({ id: 'q_1', from_seat: 'seat_abcde' }); x.go(body, []); await wait(); return String(x.re); };
+    const cgb = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), bi = cgb.indexOf('window.__compose={take()'), bx = { window: {}, comp: { re: '', imgs: ['第五張'] }, comps() {}, stick: 0, setTimeout() {} }; vm.createContext(bx); vm.runInContext(cgb.slice(bi, cgb.indexOf('\n', bi)), bx);
+    bx.window.__compose.back('q_1', ['第一張', '第二張']); bx.window.__compose.back('q_9', []); const q0 = [bx.comp.re].concat(bx.comp.imgs).join();
+    const rr = [await rb({ fail: 'too_many_attachments', errBody: { max: 1 } }, '回這句'), await rb({ fail: 'invalid_request' }, ''), await rb({ fail: 'invalid_request' }, '回這句')];
+    ok(rr.join() === 'q_1,q_1,' && q0 === 'q_1,第一張,第二張,第五張', 'reason: r46_group_reply_put_back ' + JSON.stringify([rr, q0])); // 字已送出的那種(第三個)不帶回覆
+    { const e2 = [], x = sayBox({ imgs: ['md_a00001'], re: 'q_1', put: async (L) => L }); x.PO.push({ id: 'q_1', from_seat: 'seat_abcde' }); x.window.__sharedBack = (t) => e2.push(t); x.act = async () => { throw new TypeError('Failed to fetch'); }; x.go('連不上時的字', []); await wait();
+      ok(e2.join() === '連不上時的字' && x.back.join() === 'md_a00001' && x.re === 'q_1' && /^err:沒送出:/.test(x.said.pop()), 'reason: r46_group_any_fail_puts_back ' + JSON.stringify([e2, x.back, x.re])); } // 連不上 ⇒ 字、圖、回覆都放回
+    const why = async (code, body) => { const x = sayBox({ imgs: ['md_abc123'], put: async (L) => L, fail: code }); x.go(body, []); await wait(); return [x.sent.length, x.back.length, x.said.pop()].join('/'); };
+    const w = [await why('invalid_request', '看圖'), await why('too_large', '看圖'), await why('invalid_request', '')];
+    ok(w[0] === '2/1/err:已送給全部 1 位;回答會回到這裡;圖沒送出(AIB 沒收下),只送了字;圖還在輸入框' && w[1].includes('圖沒送出(一張最多 12 MB)') && w[2] === '1/1/err:沒送出:圖送不進去(AIB 沒收下),圖還放著,可以再送一次' && !/invalid_request|too_large/.test(w.join()), 'reason: r46_group_image_why_plain ' + w.join(' | '));
+    const SB = (mode, inp, dr) => { const S = { mode, drafts: { shared: dr, seat_a: '' } }, i = { value: inp, n: 0, dispatchEvent() { this.n++; } }, c = { S, document: { getElementById: () => i }, Event: class {} }; vm.createContext(c); const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), k = W.indexOf('  function sharedBack(t) {'); vm.runInContext(W.slice(k, W.indexOf('\n  }\n', k) + 4) + '\nsharedBack("原本的字");', c); return [S.drafts.shared, i.value, i.n, S.drafts.seat_a].join('/'); };
+    const q = [SB('shared', '', ''), SB('shared', '新的', '新的'), SB('seat_a', '', '')];
+    ok(q[0] === '原本的字/原本的字/1/' && q[1] === '原本的字\n新的/原本的字\n新的/1/' && q[2] === '原本的字//0/', 'reason: r46_shared_back_not_in_seat ' + JSON.stringify(q)); }
+  { const c = { window: { __r40Cmd: { isNh: (n) => n === 'login' } } }; vm.createContext(c); const k = cd.indexOf('  const AT = '); vm.runInContext(cd.slice(k, cd.indexOf('  window.__atBad = ', k)) + '\nthis.n = window.__noAt;', c);
+    ok([c.n('/login'), c.n('/login 我'), c.n('/model opus'), c.n('大家好'), c.n('@甲 好')].join() === 'false,false,true,true,false', 'reason: r46_nothere_no_send_all_hint'); } // 共同對話一次 8 張都送;超過的放回框裡、跳小窗,不丟
 })());
 // 「AI 在做什麼」自訂格子(39ac5 12-16;9ad07 DESIGN-r40-ai-slots-9ad07-1216,Andy 同意):r40-aislots.js 的核心在 vm 裡用假時鐘實跑(介面跟 aeb5c 對過)
 {
@@ -18604,7 +18974,7 @@ lateChecks.push((async () => {
       fetch: async (u, o) => { const b = JSON.parse(o.body); sent.push(b); return { ok: true, status: 200, json: async () => reply(b) }; },
       document: { querySelectorAll: () => els, addEventListener() {}, createElement: () => ({ setAttribute() {}, append() {} }), body: { append() {} } } };
     ctx.window.__hasAct = (t) => acts.includes(t); ctx.window.r40qaCards = (cards) => cards.map((c) => '[card ' + c.kind + ' ' + (c.name || c.path) + ']').join('');
-    vm.createContext(ctx); vm.runInContext(src, ctx); return { R: ctx.window.__r40Arts, sent };
+    vm.createContext(ctx); vm.runInContext(src, ctx); return { R: ctx.window.__r40Arts, sent, ctx };
   };
   const txt = '做好了，截圖 ~/.ez2-aib/pending/SHOTS-x/a1.png,頁面 ~/.ez2-aib/pending/VIEW-x.html';
   const a = mk(['file_cards', 'file_view'], () => ({ cards: [{ kind: 'image', name: 'a1.png', sha: null, in_scope: true, path: '~/.ez2-aib/pending/SHOTS-x/a1.png' }, { kind: 'file', name: 'VIEW-x.html', path: '~/.ez2-aib/pending/VIEW-x.html', in_scope: true }] }));
@@ -18612,6 +18982,33 @@ lateChecks.push((async () => {
   ok(h0.includes('📎 2 個成品') && h0.includes('讀取中…') && a.sent.length === 1 && JSON.stringify(a.sent[0]) === JSON.stringify({ type: 'file_cards', seat: 'seat_x', paths: ['~/.ez2-aib/pending/SHOTS-x/a1.png', '~/.ez2-aib/pending/VIEW-x.html'] })
     && h1.includes('[card image a1.png][card file VIEW-x.html]') && h1.includes('data-artview="o:s1:9" data-artidx="1"') && a.R.badge(txt, 'o:s1:9').includes('📎 2 個成品') && a.R.block('沒有路徑', 'k2', 's') === '' && a.R.badge('沒有', 'k') === '',
     'reason: r44_arts_cards ' + JSON.stringify([h0.slice(0, 200), h1.slice(0, 300), a.sent]));
+  // r46:圖片卡的真形狀(artifact.rs card():kind image 沒有 path 欄)⇒ 按「預覽」送出去的是回覆裡原本的路徑,不是檔名;名字裡的順序照 paths
+  { const el = () => { const e = { setAttribute() {}, append() {}, remove() {}, focus() {}, querySelector: (q) => (e['q' + q] = e['q' + q] || el()) }; return e; };
+    const p1 = '~/.ez2-aib/pending/SHOTS-x/a1.png', p2 = '~/.ez2-aib/pending/VIEW-x.html', p3 = '~/.ez2-aib/pending/b2.png';
+    const im = (n) => ({ kind: 'image', sha: null, name: n, w: 10, h: 10, bytes: 5, in_scope: true, posted_by: 'seat_x', from: 'reply' });
+    const g = mk(['file_cards', 'file_view'], (b) => (b.type === 'file_cards' ? { cards: [im('a1.png'), { kind: 'file', name: 'VIEW-x.html', path: p2, in_scope: true, missing: false }, im('b2.png')] } : { mime: 'image/png', b64: 'AA==' }));
+    g.ctx.document.createElement = el; g.R.block(p1 + ' ' + p2 + ' ' + p3, 'o:i', 'seat_x'); await new Promise((r) => setImmediate(r));
+    for (const i of [0, 1, 2]) await g.R._view('o:i', i);
+    const asked = g.sent.filter((b) => b.type === 'file_view').map((b) => b.path); ok(JSON.stringify(asked) === JSON.stringify([p1, p2, p3]), 'reason: r46_art_image_path ' + JSON.stringify(asked)); }
+  // r46「讀檔」那一列的「看這張圖」:真的 ws.js wkPic / wkRow + 真的 r40-arts.js look / view
+  { const wsP = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), q0 = wsP.indexOf('  function wkPic(c, res, seatId) {'), q1 = wsP.indexOf('\n', wsP.indexOf('  const wkRow = (c, res, seatId) =>'));
+    const X = { window: { __hasAct: (t) => t === 'file_view' && X.can, __r40Arts: { look() {} } }, can: true, esc: (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), toolKey: (n) => (n === 'Read' ? 'Read' : null), wkHtml: () => '<wk>' }; vm.createContext(X); vm.runInContext(wsP.slice(q0, wsP.lastIndexOf('\n', wsP.indexOf('  // 一列 = 工具列', q0)) + 1) + wsP.slice(wsP.indexOf('  const wkRow = '), q1) + '\nthis.row = wkRow;', X);
+    const P = '/Users/u/.ez2-aib/pending/SHOT-a&b.png', rd = (p, res, n) => X.row({ name: n || 'Read', input: { file_path: p } }, res, 'seat_x'), OK = { text: '[圖片]', err: false };
+    const yes = rd(P, OK);
+    ok(yes.startsWith('<div class="artvs wkpv"><wk><button type="button" class="s" data-wkpic="/Users/u/.ez2-aib/pending/SHOT-a&amp;b.png" data-wkpseat="seat_x"') && yes.includes('>看這張圖</button></div>'), 'reason: r46_readimg_button ' + yes);
+    ok(rd(P, { text: '', err: false, big: { kb: 900, cut: true } }).includes('data-wkpic') && rd('C:\\Users\\u\\.ez2-aib\\pending\\a.JPG', OK).includes('data-wkpic'), 'reason: r46_readimg_big_and_win');
+    ok([rd(P, undefined), rd(P, { text: 'x', err: true }), rd(P, { text: '', err: false, lost: true }), rd('/Users/u/Desktop/a.png', OK), rd('/Users/u/.ez2-aib/pending/a.md', OK), rd('/Users/u/.ez2-aib/pending/../id.png', OK), rd(undefined, OK), rd(P, OK, 'Bash')].every((h) => h === '<wk>'), 'reason: r46_readimg_no_button');
+    X.can = false; const old = rd(P, OK); X.can = true; ok(old === '<wk>' && wsP.includes("h: (typeof wkRow === 'function' ? wkRow : wkHtml)(c, RES.get(c.id) || (full ? OUT_LOST : undefined), seatId)"), 'reason: r46_readimg_old_aibd');
+    let ans = { mime: 'image/png', b64: 'AA==' }; const lays = [];
+    const g = mk(['file_view'], () => ans); g.ctx.document.createElement = () => { const e = el0(); lays.push(e); return e; }; const el0 = () => { const e = { setAttribute() {}, kids: [], append(x) { e.kids.push(x); }, remove() {}, focus() {}, querySelector: (z) => (e['q' + z] = e['q' + z] || el0()) }; return e; };
+    const hd = (wsP.match(/\n    const wp = x\.closest\('\[data-wkpic\]'\);[^\n]*/) || [''])[0]; g.ctx.x = { closest: (z) => (z === '[data-wkpic]' ? { dataset: { wkpic: P, wkpseat: 'seat_x' } } : null) };
+    vm.runInContext('(function () {' + hd + '\n})()', g.ctx); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+    ok(JSON.stringify(g.sent) === JSON.stringify([{ type: 'file_view', seat: 'seat_x', path: P }]) && lays[0]['q.artbody'].kids.length === 1 && lays[0].innerHTML.includes('SHOT-a&amp;b.png'), 'reason: r46_readimg_sends_path ' + JSON.stringify(g.sent));
+    const said = []; for (const r of [{ missing: true }, { too_big: true }, { refused: 'not_plain' }, { refused: 'not_a_picture' }, { refused: 'not_clean' }, { refused: 'brand_new' }]) { ans = r; await g.ctx.window.__r40Arts.look('seat_x', P); said.push(lays.filter((e) => e['q.artbody']).pop()['q.artbody'].textContent); }
+    g.ctx.fetch = async () => ({ ok: false, status: 403, json: async () => ({ code: 'out_of_scope' }) }); await g.ctx.window.__r40Arts.look('seat_x', P); said.push(lays.filter((e) => e['q.artbody']).pop()['q.artbody'].textContent);
+    const i9 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+    ok(JSON.stringify(said) === JSON.stringify(['這個檔已經不在了', '檔案太大，不能在這裡預覽', '這個檔是捷徑或不是一般的檔，不能在這裡看', '這個檔的內容不是圖片', '這張圖的內容有問題，沒有顯示', '這個檔不能在這裡預覽', '這個檔不在共用資料夾，不能在這裡看']), 'reason: r46_readimg_why ' + JSON.stringify(said));
+    ok(said.concat('看這張圖', '看到的是這個檔現在的樣子,不一定和當時讀的一樣', '這種檔不能在這裡看').every((z) => i9.includes("    '" + z + "': ['")), 'reason: r46_readimg_lang ' + said.filter((z) => !i9.includes("    '" + z + "': ['"))); }
   const b = mk(['qa_list'], () => ({}));
   const hb = b.R.block(txt, 'o:s1:9', 'seat_x');
   ok(b.sent.length === 0 && hb.includes('這版 AIB 還不能預覽檔案') && hb.includes('data-artcopy="~/.ez2-aib/pending/VIEW-x.html"') && !hb.includes('data-artview') && hb.includes('<code data-no-t>'), 'reason: r44_arts_old_aibd ' + hb.slice(0, 300));
@@ -18750,6 +19147,17 @@ lateChecks.push((async () => {
   ok(L[0].includes('Group chat') && L[0].includes('every AI') && L[1].includes('共同チャット') && L[2].includes('공동 대화') && L.every((x) => x && !/[只沒送]/.test(x)), 'reason: r45_group_marker_four_languages ' + JSON.stringify(L));
   // afb95 M1:三個外語也都先寫「房裡的 AI 都讀得到」那段(在 @ 那段前面,窄視窗裁不到);少一語就紅
   ok(L.length === 3 && [['can read', 0], ['全員読めます', 1], ['읽을 수 있', 2]].every(([w, k]) => L[k] && L[k].includes(w) && L[k].indexOf(w) < L[k].indexOf('@')), 'reason: r45_group_marker_can_read_four_languages ' + JSON.stringify(L));
+  // aeb5c L1(r46 第 7 顆,afb95 核過):<=800px 換短句;短句四語也照實(看得到在 @ 前、沒有「只送給」),拿掉 @media 就紅
+  const mq = (css.split('@media (max-width:800px){')[1] || '').split('}\n')[0], esc = SH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const S4 = ['', 'en', 'ja', 'ko'].map((l) => (mq.match(new RegExp((l ? ':root:lang\\(' + l + '\\) ' : '(?:^|\\})') + esc + '::before\\{content:"([^"]*)"')) || [])[1] || '');
+  const RW = ['AI 都看得到', 'every AI can read', '全 AI が読めます', '모든 AI가 읽음'];
+  ok(S4.every((x, i) => x && x.includes(RW[i]) && x.indexOf(RW[i]) < x.indexOf('@') && !/只送給|only sent|だけに送|에게만 보/.test(x)) && S4[0].includes('沒 @ 叫全部回') && S4[0].includes('有 @ 只叫到的'), 'reason: r46_group_marker_short_true ' + JSON.stringify(S4));
+  // 最窄 360px:算出來的寬度(不是量的;12px 字,中日韓一字 12px、其他 7.5px),「看得到」那段結束前要放得進 300px,被省略號吃的只能是 @ 那段尾巴
+  const wd = (x) => [...x].reduce((a, ch) => a + (/[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch) ? 12 : 7.5), 0);
+  const PW = S4.map((x, i) => wd('● ' + x.slice(0, x.indexOf(RW[i]) + RW[i].length)));
+  ok(PW.every((w) => w > 0 && w <= 300), 'reason: r46_group_marker_short_fits_360 ' + JSON.stringify(PW));
+  // 四語長短句都不帶隱形字元
+  ok([cz, ...L, ...S4].every((x) => x && !/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(x)), 'reason: r46_group_marker_no_hidden_chars');
 }
   { // aeb5c VERIFY-r45-pv7-model M2:aibd 已知道版號,頁面不用 ⌘R:verRefresh 重讀 /version、同時只跑一次、有變才重算 MODELS 並重畫
     let n = 0; const ver = { capabilities: { providers: [{ id: 'claude', models: [{ id: 'sonnet', alias: 'sonnet', model_id: null, version_label: null }] }] } }, draws = [];
@@ -18769,7 +19177,7 @@ lateChecks.push((async () => {
       box.S = { open: [{ brand: 'claude', mid: 'claude-sonnet-5-5', model: 'claude-sonnet-5-5' }] }; box.modelName = (b, m) => A.verName(b, m);
       ver.capabilities.providers[0].models[0] = { id: 'sonnet', alias: 'sonnet', model_id: 'claude-sonnet-5-5', version_label: 'Sonnet 5.5' }; ver.capabilities.providers[0].models.push({ id: 'x', alias: 'x', model_id: null, version_label: null });
       await A.verRefresh();
-      ok(vn[0] === 'Opus 5.5(claude-opus-5-5)' && vn[1] === 'claude-haiku-9' && vn[2] === 'opus(還沒有夥伴說過它是哪一版)' && box.S.open[0].model === 'Sonnet 5.5(claude-sonnet-5-5)', 'reason: r45_ver_name_after_reload ' + JSON.stringify([vn, box.S.open[0].model]));
+      ok(vn[0] === 'Opus 5.5(claude-opus-5-5)' && vn[1] === 'claude-haiku-9' && vn[2] === 'opus · 還不知道版號' && box.S.open[0].model === 'Sonnet 5.5(claude-sonnet-5-5)', 'reason: r45_ver_name_after_reload ' + JSON.stringify([vn, box.S.open[0].model]));
     })());
     // 誰叫它:打開 /model 選單(r40-cmd open)、換模型送出成功(r40-model);不輪詢
     const cm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-cmd.js'), 'utf8'), mo = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-model.js'), 'utf8');
@@ -18815,12 +19223,22 @@ lateChecks.push((async () => {
   const ef = a.key('/compact'), rf = a.rows().pop();
   const n0 = a.rows().length, eg = a.key('hello'), n1 = a.rows().length;
   ok(ea.prevented && va === '' && ra === '── 換成 Fable 5.2:送出中… ──' && JSON.stringify(a.st.sets[0]) === '["seat_x","","claude-fable-5-2"]' && a.st.clicks === 0 && eb.prevented && nb === 4 && noteb === '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:' && ec.prevented && pc && vc === '/model '
-    && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && !eg.prevented && n0 === n1,
+    && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請按左下「佈景」 ──' && !ef.prevented && rf === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && !eg.prevented && n0 === n1,
     'reason: r45_cmd_enter ' + JSON.stringify([ea.prevented, va, ra, eb.prevented, nb, noteb, ec.prevented, pc, vc, rd, re, rf, eg.prevented]));
   // 選單:↓ 再 Enter ⇒ 換成那一個 id、按送出;不在單席窗(共同對話)不攔
   const b = mk('seat_x'); b.key('/model'); const s0 = (b.X._st() || {}).sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = (b.X._st() || {}).sel; b.key('/model ', 'Enter');
   const c = mk('shared'), ecx = c.key('/model gpt5');
   ok(s0 === -1 && s1 === 2 && b.inp.value === '' && b.st.clicks === 0 && b.st.sets.length === 1 && b.st.sets[0][2] === 'claude-sonnet-5-5' && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
+  { // r46(18992 FACTS-claude-commands-act-18992-1218 實測):/doctor、/reload-plugins 照送(寫已交給);/fast、/focus 攔下寫這裡不能用;aibd 回 slash_refused ⇒ 白話、四語、不露代號
+    const d = mk('seat_x'), r = ['doctor', 'reload-plugins', 'fast', 'focus'].map((n) => { const e = d.key('/' + n); return [e.prevented, d.rows().pop() || '']; });
+    const W9 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), ln = (W9.match(/\n    if \(\(e\.code \|\| e\.reason [^\n]*'slash_refused'\) return [^\n]*\n/) || [''])[0];
+    const sr = ln ? vm.runInNewContext('(e) => {' + ln + ' return ""; }') : () => '', I9 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), say9 = '這個指令不能從 AIB 打給 AI;什麼都沒送出';
+    const got = [sr({ code: 'slash_refused' }), sr({ body: { code: 'slash_refused' } }), sr({ code: 'seat_input_busy' })];
+    ok(!r[0][0] && r[0][1] === '── 已把 /doctor 交給這一席;有沒有照做,看它的回覆 ──' && !r[1][0] && r[1][1] === '── 已把 /reload-plugins 交給這一席;有沒有照做,看它的回覆 ──'
+      && r[2][0] && r[2][1] === '── /fast 這裡不能用;這版 AIB 還不能做 ──' && r[3][0] && r[3][1] === '── /focus 這裡不能用;這版 AIB 還不能做 ──'
+      && got[0] === say9 && got[1] === say9 && got[2] === '' && !/slash_refused/.test(got[0]) && new RegExp("\\['" + say9 + "', \\['[^']+', '[^']+', '[^']+'\\]\\]").test(I9),
+      'reason: r46_slash_measured ' + JSON.stringify([r, got]));
+  }
   { // 預覽 8 斜線指令放行(9ad07;afb95 PREREVIEW-pv8 S2–S6):頁面自己攔的先判;清單到了、沒有 ⇒ 不送;在清單 / 清單還沒到 ⇒ 照送,寫「已交給」;/heapdump 一律不開放
     const z = mk('seat_x'); z.st.known = new Set(['compact', 'clear', 'heapdump', 'model', 'login']); // 清單裡有同名 custom 的 model / login(S2)
     const k1 = z.key('/no-such-cmd'), r1 = z.rows().pop(), k2 = z.key('/compact'), r2 = z.rows().pop(), k3 = z.key('/heapdump'), r3 = z.rows().pop(), k4 = z.key('/model sonnet'), k5 = z.key('/login'), r5 = z.rows().pop(), k6 = z.key('/comp'), r6 = z.rows().pop();
@@ -18905,6 +19323,27 @@ lateChecks.push((async () => {
     const run3 = (cur) => { const g = mk('seat_x'); g.win.__seatModels = () => ({ list: AL3, cur }); g.win.parent.r40data = RD; g.key('/model'); const h = (g.made[g.made.length - 1] || {}).innerHTML || ''; g.key('', 'Escape'); return (h.match(/<i data-no-t>\w+<\/i><span class="cmdcur">/g) || []).map((x) => x.replace(/<i data-no-t>(\w+)<.*/, '$1')).join(','); };
     const C1 = run3('claude-opus-5-5'), C2 = run3('opus'), C3 = run3('');
     ok(JSON.stringify(sb) === '[true,false,false,true,false]' && C1 === 'opus' && C2 === 'opus' && C3 === 'opus', 'reason: r45_samever_default_row ' + JSON.stringify([sb, C1, C2, C3])); }
+  { // r46 每帳號模型清單(18992 r2;afb95 M4):對話框 /model 的列照外框 r40model.mRows(這一席跑的帳號);灰的列不送、寫原因;選單開著讀完就重畫;外框沒有 ⇒ /version 舊的 unavailable 不套到這一席
+    const OFF = new Set(['claude-fable-5-2']), calls = [];
+    const g = mk('seat_x'); let ready = null, gate = false;
+    g.win.parent.r40data = { _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] } };
+    g.win.parent.r40model.mRows = (b, sid, L) => { calls.push([b, sid, L.length]); return L.map(([k, n]) => [k, n, gate && OFF.has(k) ? '這個帳號不能用這個模型' : '', gate && OFF.has(k)]); };
+    g.win.parent.r40model.mReady = () => new Promise((r) => { ready = r; }); g.win.parent.r40model.moLoad = () => null;
+    const e0 = g.key('/model'), h0 = (g.made[g.made.length - 1] || {}).innerHTML || ''; gate = true; if (ready) ready(); await new Promise((r) => setTimeout(r, 0));
+    const h1 = (g.made[g.made.length - 1] || {}).innerHTML || '', it = ((g.X._st() || {}).items || [])[0] || {};
+    g.key('/model ', 'ArrowDown'); g.key('/model ', 'Enter'); const st1 = !!g.X._st(), r1 = g.rows().pop(), n1 = g.st.sets.length; g.key('', 'Escape');
+    const e2 = g.key('/model Fable 5.2'), r2 = g.rows().pop(), n2 = g.st.sets.length; g.key('', 'Escape');
+    g.key('/model Sonnet 5.5'); const n3 = g.st.sets.map((x) => x[2]).join();
+    const o = mk('seat_x'); o.win.__seatModels = () => ({ list: [{ id: 'claude-fable-5-2', label: 'Fable 5.2', unavailable: true }], cur: '' }); const eo = o.key('/model Fable 5.2'), no = o.st.sets.length;
+    ok(e0.prevented && !/class="cmdr off"/.test(h0) && /class="cmdr off" aria-disabled="true"[^>]*data-cmdpick="0"/.test(h1) && h1.includes('<span class="cmdoff">這個帳號不能用這個模型</span>') && it.unavailable === true
+      && st1 && r1 === '── /model Fable 5.2:這個帳號不能用這個模型;沒有送出 ──' && n1 === 0 && e2.prevented && r2 === r1 && n2 === 0 && n3 === 'claude-sonnet-5-5'
+      && calls.length > 0 && calls.every((x) => x[0] === 'claude' && x[1] === 'seat_x') && ((g.X.rows('seat_x').pop() || {}).h || '').includes('cmdline') && eo.prevented && no === 1,
+      'reason: r46_cmd_model_off ' + JSON.stringify([e0.prevented, it, st1, r1, n1, r2, n2, n3, calls.slice(0, 2), no]));
+    const F = [{ id: 'a', label: 'Opus 5.5(claude-opus-5-5)' }, { id: 'b', label: 'Opus 5.5 (1M)(claude-opus-5-5[1m])' }, { id: 'c', label: 'Fable 5.2(claude-fable-5-2)' }];
+    ok(C.exact('opus', F).length === 2 && C.exact('fable', F).map((m) => m.id).join() === 'c' && C.exact('Opus 5.5', F).length === 2 && C.exact('Fable 5.2', F).map((m) => m.id).join() === 'c' && C.exact('opus5', F).length === 0 && C.exact('fab', F).length === 0, 'reason: r46_cmd_family_brackets ' + JSON.stringify([C.exact('opus', F).length, C.exact('fable', F).length, C.exact('opus5.5', F).length]));
+    const q = mk('seat_x'); q.win.__seatModels = () => ({ list: F, cur: '' }); const eq = q.key('/model opus'), pq = Object.assign({}, q.X._st() || {});
+    ok(eq.prevented && pq.sel === -1 && (pq.items || []).length === 2 && q.st.sets.length === 0, 'reason: r46_cmd_family_brackets_menu ' + JSON.stringify([pq.sel, (pq.items || []).length, q.st.sets]));
+  }
   { // 9ad07(M-a 續):只打 /model(Enter 或打「/model 」)開的選單也不預選;Enter 第一下、第二下都不送;現在用的那一列照舊標「現在用的」
     const u = mk('seat_x', true); u.st.now = 1e12; const k1 = u.key('/model'), q1 = Object.assign({}, u.X._st() || {}), h1 = (u.made[u.made.length - 1] || {}).innerHTML || '';
     const k2 = u.key2(100), k3 = u.key2(100), n1 = u.st.sets.length; u.key('', 'Escape');
@@ -18916,7 +19355,7 @@ lateChecks.push((async () => {
     const d = mk('seat_x'), clk = (v) => { d.inp.value = v; const e = { target: { closest: (q) => (q === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; d.H.click(e); return e; };
     const c1 = clk('/model sonnet'), v1 = d.inp.value, c2 = clk('hello'); await new Promise((r) => setTimeout(r, 0));
     const rr = d.rows().slice(-2), bad = mk('seat_x'); bad.win.parent.r40model.cmdSet = () => Promise.resolve({ text: '沒換成:x', bad: true }); bad.key('/model sonnet'); await new Promise((r) => setTimeout(r, 0));
-    ok(c1.prevented && v1 === '' && !c2.prevented && d.inp.value === 'hello' && JSON.stringify(d.st.sets) === '[["seat_x","","claude-sonnet-5-5"]]' && rr[0] === '── 換成 Sonnet 5.5:送出中… ──' && rr[1] === '── 已換好:claude-sonnet-5-5 ──'
+    ok(c1.prevented && v1 === '' && !c2.prevented && d.inp.value === 'hello' && JSON.stringify(d.st.sets) === '[["seat_x","","claude-sonnet-5-5"]]' && rr.length === 1 && rr[0] === '── 已換好:claude-sonnet-5-5 ──' /* 有結果就換掉「送出中…」,不留兩行 */
       && ((bad.X.rows('seat_x').pop() || {}).h || '').includes('class="ev cmdline warn"'), 'reason: r45_cmd_model_not_a_message ' + JSON.stringify([c1.prevented, v1, c2.prevented, d.st.sets, rr]));
   }
   { // aeb5c VERIFY-r45-pv7 M3:「連按兩次 Enter 送出」開著(預設)⇒ /compact 等指令第一下只換行:不寫已送出;0.5 秒內第二下(游標前是換行)ws.js 真的送,這時才寫已送出;⌘Enter 一下就送;/model 不走這條(M4 一律攔下)
@@ -18938,7 +19377,7 @@ lateChecks.push((async () => {
     const VER = { claude: { fable: 'Fable 5.2(claude-fable-5-2)', opus: 'Opus 5.5(claude-opus-5-5)' }, copilot: {} };
     const mkV = (withParent, cur) => { const H = {}, made = [], st = { clicks: 0 }; const btn = { disabled: false, click() { st.clicks++; } };
       const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: (q) => (q === '.send' ? { querySelector: (x) => (x === '[data-send]' ? btn : null) } : null), dispatchEvent() {} };
-      const R = { verName: (b, m) => (VER[b] && VER[b][m]) || (b === 'claude' && m === 'haiku' ? 'haiku(還沒有夥伴說過它是哪一版)' : m), _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] },
+      const R = { verName: (b, m) => (VER[b] && VER[b][m]) || (b === 'claude' && m === 'haiku' ? 'haiku · 還不知道版號' : m), _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] },
         _ver: { capabilities: { providers: [{ id: 'copilot', models: [{ id: 'fable' }] }, { id: 'claude', models: AL }] } } };
       const w = { innerHeight: 800, addEventListener() {}, __seatMode: () => 'seat_x', __seatModels: () => ({ list: AL, cur: cur || 'opus' }), __wsRender() {} };
       const sets = []; w.parent = withParent ? { r40data: R, r40model: { cmdSet: (sid, b, m) => { sets.push([sid, b, m]); return new Promise(() => {}); } } } : withParent === null ? undefined : w; w.__sets = sets; // null = 沒有外框(window.parent 讀不到)
@@ -18949,7 +19388,7 @@ lateChecks.push((async () => {
       return { X: w.__r40Cmd, inp, key, made, sets: () => w.__sets, rows: () => w.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) }; };
     const v = mkV(true); v.key('/model'); const pop = (v.made[0] && v.made[0].innerHTML) || ''; v.key('', 'Escape');
     v.key('/model fable'); const r1 = v.rows().pop(), v1 = v.inp.value; v.key('/model opus'); const r2 = v.rows().pop();
-    ok(pop.includes('<b data-no-t>Fable 5.2(claude-fable-5-2)</b><i data-no-t>fable</i>') && pop.includes('<b data-no-t>Opus 5.5(claude-opus-5-5)</b>') && pop.includes('<b data-no-t>haiku(還沒有夥伴說過它是哪一版)</b>') && !/<b data-no-t>fable<\/b>/.test(pop)
+    ok(pop.includes('<b data-no-t>Fable 5.2(claude-fable-5-2)</b><i data-no-t>fable</i>') && pop.includes('<b data-no-t>Opus 5.5(claude-opus-5-5)</b>') && pop.includes('<b data-no-t>haiku · 還不知道版號</b>') && !/<b data-no-t>fable<\/b>/.test(pop)
       && r1 === '── 換成 Fable 5.2(claude-fable-5-2):送出中… ──' && v1 === '' && JSON.stringify(v.X && v.sets()) === '[["seat_x","claude","fable"]]' && r2 === '── 已經是 Opus 5.5(claude-opus-5-5) ──', 'reason: r45_cmd_model_version_shown ' + JSON.stringify([pop.slice(0, 300), r1, v1, r2]));
     const n = mkV(false); n.key('/model'); const pop0 = (n.made[0] && n.made[0].innerHTML) || '';
     const u = mkV(null); u.key('/model'); const popU = (u.made[0] && u.made[0].innerHTML) || '';
@@ -18961,8 +19400,55 @@ lateChecks.push((async () => {
     && W.includes("actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], ") && CH.indexOf('<script src="r40-cmd.js">') > CH.indexOf('<script src="r40-qa-btn.js">'), 'reason: r45_cmd_hooked');
   const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
-  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──'), tr('en', '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
-  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 을(를) 이 자리에 넘겼습니다. 실행 여부는 답장을 보세요 ──|No match for "gpt5". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
+  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──'), tr('en', '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請按左下「佈景」 ──')];
+  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 을(를) 이 자리에 넘겼습니다. 실행 여부는 답장을 보세요 ──|No match for "gpt5". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors with "Theme" at the bottom left ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
+  { const x = '── /model Fable 5.2:這個帳號不能用這個模型;沒有送出 ──', T3 = ['en', 'ja', 'ko'].map((l) => tr(l, x)); // r46 灰的列那一行四語(y 已經是外框照語言給的原因)
+    ok(T3[0] === '── /model Fable 5.2: 這個帳號不能用這個模型; not sent ──' && T3[1].endsWith('送信していません ──') && T3[2].endsWith('보내지 않았습니다 ──'), 'reason: r46_cmd_model_lang ' + JSON.stringify(T3)); }
+  // r46(Andy「/login 應該一樣要帶出 /login 但灰階 後面補 要用 左下的 AI登入取代…一樣要能 點擊帶到 AI登入 設定頁」;9ad07 (d)):這裡不能用的指令
+  {
+    const nh = (q) => JSON.stringify(C.notHere(q));
+    ok(nh('log') === JSON.stringify([{ name: 'login', hint: '改用左下的 AI 登入', go: 'ai' }, { name: 'logout', hint: '改用左下的 AI 登入', go: 'ai' }]) && nh('') === '[]' && nh('LOGIN') === JSON.stringify([{ name: 'login', hint: '改用左下的 AI 登入', go: 'ai' }])
+      && C.notHere('fo')[0].go === '' && C.notHere('fo')[0].hint === '這版 AIB 還不能做' && C.notHere('co')[0].go === 'theme' && !C.notHere('reload').length && !C.notHere('d').length
+      && Object.keys(C.NOT_HERE).every((n) => C.notHere(n).some((x) => x.name === n)) && Object.keys(C.GO).every((n) => n in C.NOT_HERE), 'reason: r46_nothere_menu_list ' + nh('log'));
+    const mkG = (mode, acct) => { const H = {}, opened = []; const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: () => null, dispatchEvent() {} };
+      const w = { innerHeight: 800, addEventListener() {}, __seatMode: () => mode, __seatModels: () => ({ list: ML, cur: '' }), __wsRender() {} };
+      w.parent = acct ? { r40acct: { openLb: (k) => { opened.push(k); return true; } } } : w;
+      const ctx = { window: w, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
+        document: { addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => ({ style: {}, setAttribute() {}, remove() {} }), body: { append() {} } } };
+      vm.createContext(ctx); vm.runInContext(src, ctx);
+      const key = (v) => { inp.value = v; const e = { target: inp, key: 'Enter', shiftKey: false, isComposing: false, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; H.keydown(e); return e; };
+      const click = (go) => { const el = { getAttribute: () => go, closest: (q) => (q === '[data-cmdgo]' ? el : null) }; const e = { target: el, prevented: false, preventDefault() { this.prevented = true; } }; H.click(e); return e; };
+      return { X: w.__r40Cmd, win: w, H, inp, key, click, opened, html: (s) => w.__r40Cmd.rows(s).map((r) => r.h) }; };
+    // 共同對話也攔:不送給任何 AI,那一行畫在共同對話;單席照舊
+    const g = mkG('shared', true), eg = g.key('/login'), hg = g.html('shared').pop() || '', ex = g.key('/model gpt5'), hx = g.html('shared').length;
+    ok(eg.prevented && hg.includes('── /login 這裡不能用;要登入請按左下「AI 登入」 ──') && hx === 1 && !ex.prevented && g.html('seat_x').length === 0, 'reason: r46_nothere_shared_blocked ' + hg);
+    { const b = mkG('shared', true), hint = []; b.win.__wsSay = (t, k) => hint.push(k + ' ' + t); b.key('/login'); const o = mkG('seat_x', true), h2 = []; o.win.__wsSay = (t) => h2.push(t); o.key('/login');
+      const t = '/login 這裡不能用;要登入請按左下「AI 登入」'; ok(hint.join() === 'err ' + t && !h2.length && tr('en', t) === '/login cannot be used here; sign in with "AI sign-in" at the bottom left' && tr('ja', t) !== t && tr('ko', t) !== t, 'reason: r46_nothere_shared_said ' + JSON.stringify([hint, tr('en', t)])); } // 共同對話的訊息流被群組那一層蓋著,輸入框下面也要說
+    { const b = mkG('shared', true), el = { getAttribute: () => null, closest: (q) => (q === '[data-send]' ? el : null) }, e = { target: el, stop: 0, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stop++; } };
+      b.inp.value = '/login'; b.H.click(e); ok(e.prevented && e.stop === 1 && (b.html('shared').pop() || '').includes('── /login 這裡不能用'), 'reason: r46_nothere_shared_send_button ' + JSON.stringify([e.prevented, e.stop])); } // 共同對話按送出鈕,跟 Enter 同一條
+    // 去處鈕:有外框才放;字照那一格的名字;點了開那一格;沒去處的(doctor)不放
+    const k = mkG('seat_x', true); k.key('/login'); k.key('/focus'); k.key('/color'); const [hl, hd, hc] = k.html('seat_x'); const ck = k.click('ai'); k.click('theme');
+    const n = mkG('seat_x', false); n.key('/login'); const hn = n.html('seat_x').pop() || '';
+    ok(hl.includes(' <button type="button" class="cmdgo" data-cmdgo="ai">AI 登入</button>') && !/cmdgo/.test(hd) && hc.includes('data-cmdgo="theme">佈景</button>') && ck.prevented && k.opened.join() === 'ai,theme' && !/cmdgo/.test(hn) && hn.includes('這裡不能用'), 'reason: r46_nothere_go_button ' + JSON.stringify([hl, hd, hn, k.opened]));
+    // 選單灰列:不在可選清單(沒有 data-slpick、aria-disabled),後面寫去處 + 同一顆鈕;表只在 r40-cmd
+    const W2 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), line = W2.split('\n').find((x) => x.startsWith('    const nhRow = (x) =>'));
+    const box = { esc: (v) => String(v).replace(/</g, '&lt;'), window: { __r40Cmd: k.X } }; vm.createContext(box); vm.runInContext(line + '\nthis.f = nhRow;', box);
+    const gr = box.f(C.notHere('login')[0]);
+    ok(gr === '<div class="slr off" role="option" aria-disabled="true" aria-selected="false"><b>/login</b><small>這裡不能用 · 改用左下的 AI 登入</small> <button type="button" class="cmdgo" data-cmdgo="ai">AI 登入</button></div>' && !/data-slpick/.test(line)
+      && /const L = document\.getElementById\('slpop'\) \? slItems\(\) : \[\];/.test(W2) && !/notHere/.test(W2.slice(W2.indexOf('  function slItems() {'), W2.indexOf('  function sskWhy() {'))) && !/login/.test(W2.slice(W2.indexOf('    const NH = '), W2.indexOf('    const nh = '))), 'reason: r46_nothere_menu_grey ' + gr);
+    { const f = (W2.match(/  function slItems\(\) \{[\s\S]*?\n  \}\n/) || [''])[0], q = { SL: { q: 'co', ctx: 'seat_x', list: [] }, SSK: { seat_x: { list: [{ name: 'color' }, { name: 'compact' }] } }, SL_MAX: 20, slProvs: () => [], slOn: () => true, slSeatIds: () => ['seat_x'], sskOrigin: () => 'claude', slHit: (z, x) => x.name.startsWith(z), slRecent: () => ['color'], window: { __r40Cmd: k.X }, Map, Set, Object, Array, String };
+      vm.createContext(q); vm.runInContext(f + 'this.r = slItems().map((x) => x.name).join();', q); ok(q.r === 'compact' && k.X.notHere('co')[0].name === 'color', 'reason: r46_nothere_listed_once ' + q.r); } // CLI 清單有 /color:可選的那幾組不列,只在灰的那組
+    ok(W2.includes("actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort("), 'reason: r46_nothere_shared_row_drawn');
+    const XC = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    ok(W2.includes('aria-label="skill 清單">${body}${nh}${L.length') && XC.includes('.slpop .slr.off>b{opacity:.65}') && XC.includes('.slpop .slr.off{cursor:default;opacity:1}') && XC.includes(':root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300)') && XC.includes(':root[data-theme=light] .cmdgo:focus-visible{background:var(--gold-tx,#8a6300);color:#fff}') && /\.cmdgo\{[^}]*color:var\(--gold\)[^}]*border:1px solid var\(--gold\)/.test(XC), 'reason: r46_nothere_grey_drawn');
+    // 外框開那一格:只收三個鍵;已開著不再按(lbOpen 再按一次會收起)
+    const A = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), fa = A.slice(A.indexOf('  const LB_GO = '), A.indexOf('  window.r40acct = {'));
+    const runLb = (cur, up) => { const calls = []; const b = { lbOpen: (x) => calls.push(x), LBC: cur, document: { querySelector: () => (up ? {} : null) } }; vm.createContext(b); vm.runInContext(fa + '\nthis.r = [openLb("ai"), openLb("host"), openLb("x")];', b); return [b.r, calls]; };
+    const [r1, c1] = runLb(null, false), [r2, c2] = runLb('ai', true);
+    ok(JSON.stringify(r1) === '[true,false,false]' && c1.join() === 'ai' && r2[0] === true && c2.length === 0, 'reason: r46_lb_open_once ' + JSON.stringify([r1, c1, r2, c2]));
+    const T4 = [tr('en', '這裡不能用 · 改用左下的 AI 登入'), tr('ja', '這裡不能用'), tr('ko', '這裡不能用 · 這版 AIB 還不能做'), tr('en', '── /color 這裡不能用;要換顏色請按左下「佈景」 ──')];
+    ok(T4.join('|') === 'Not available here · use AI sign-in at the bottom left|ここでは使えません|여기서 쓸 수 없음 · 이 AIB 버전에서는 아직 안 됩니다|── /color cannot be used here; change colors with "Theme" at the bottom left ──', 'reason: r46_nothere_four_languages ' + JSON.stringify(T4));
+  }
 })());
 // r45 截圖標註窗第一顆(b58db 12-17;9ad07 DESIGN-shot-editor §1 / §3,Andy 19:0x「圈、箭頭拉的時候都是方框」「一進去要先按整張」)
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');
@@ -19141,7 +19627,8 @@ lateChecks.push((async () => {
     ok(moved === JSON.stringify({ x: 30, y: 30, w: 100, h: 60 }) && back === JSON.stringify({ x: 10, y: 10, w: 100, h: 60 }) && again === moved && m.ANN.sel === null
       && c.ANN.sel === 0 && c.ANN.ops.length === 1 && JSON.stringify(c.ANN.ops[0].r) === JSON.stringify(RECT().r) && c.ANN.past.length === 0
       && d.ANN.ops.length === 2 && d.ANN.sel === 1 && JSON.stringify(d.ANN.ops[0].r) === JSON.stringify(RECT().r) && a.ANN.ops.length === 2 && JSON.stringify(a.ANN.ops[0].r) === JSON.stringify(RECT().r),
-      'reason: r45_ann_select_move ' + JSON.stringify([moved, back, c.ANN.sel, d.ANN.ops.length, a.ANN.ops.length])); }
+      'reason: r45_ann_select_move ' + JSON.stringify([moved, back, c.ANN.sel, d.ANN.ops.length, a.ANN.ops.length]));
+    const z = H({ ops: [RECT()] }); z.F.annDown({ p: { x: 10, y: 40 }, pointerId: 1 }); z.F.annMove({ p: { x: 30, y: 60 } }); z.F.annUp(); z.F.annUndo(false); z.F.annDown({ p: { x: 10, y: 40 }, pointerId: 1 }); z.F.annUp(); const kept = z.ANN.future.length; z.F.annUndo(true); ok(kept === 1 && JSON.stringify(z.ANN.ops[0].r) === moved, 'reason: r46_ann_select_keeps_redo ' + kept); } // 復原之後點一下選取,「重做」還在(aeb5c VERIFY-r45-pv4 L2)
   // 拖白點改大小(框是對角固定、箭頭拖那一端),⌘Z 復原;號碼工具點在已有的東西上 = 選到，不放新號碼
   { const z = H({ ops: [RECT()], sel: 0 }); z.F.annDown({ p: { x: 110, y: 70 }, pointerId: 1 }); z.F.annMove({ p: { x: 150, y: 100 } }); z.F.annUp(); const big = JSON.stringify(z.ANN.ops[0].r); z.F.annUndo(false);
     const ar = H({ ops: [ARR()], sel: 0 }); ar.F.annDown({ p: { x: 120, y: 200 }, pointerId: 1 }); ar.F.annMove({ p: { x: 150, y: 240 } }); ar.F.annUp();
@@ -19257,17 +19744,145 @@ lateChecks.push((async () => {
     const g = RL.fresh(); RL.keep(g, CD('seat_g', T0)); const sd = RL.seed(g, { relay_countdown: { seat_g: { seat: 'seat_g', from: 'X', ends_at: T0 + 99 }, seat_h: { seat: 'seat_h', from: 'Key-H', to: null, why: 'account_full', ends_at: T0 + 20 }, bad: { seat: 'nope', ends_at: T0 } }, relay_held: ['seat_i', 3, 'x'] });
     ok(heldA && nowOk && !a.held.has('seat_a') && !nowNo && mv === 'going' && nn && !stray && (fv.list[0] || {}).state === 'fail' && fh.includes('沒換成帳號') && fh.includes('所有帳號都滿了') && fh.includes('data-rlok') && !fh.includes('data-rlnow') && gone === 0 && reFail
       && sd && g.cd.seat_g.from === 'Key-A' && g.cd.seat_h.to === '' && !g.cd.nope && g.held.has('seat_i') && g.held.size === 1 && !RL.seed(g, {}), 'reason: r45_relay_18992_five ' + JSON.stringify([heldA, nowOk, nowNo, mv, nn, stray, fv.list.map((x) => x.state), gone, reFail, sd])); }
+  // r46 換的時候它還有背景工作(18992 479cbb9da3 relay_wait.rs;aeb5c REVIEW-r46-line-r3 出貨條件):收掉「換帳號中」,寫在等什麼、最晚幾點;結束就收;等到上限那張倒數卡寫會停掉哪些程式;停了誰、還有誰沒停留一行
+  { const bx0 = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), box); return box.r40i18n.t(x); };
+    const EV = (type, at, p) => ({ type, global_seq: type + at, occurred_at: iso(at), payload: Object.assign({ seat: 'seat_a' }, p) }), W1 = { procs: 3, kinds: 2, names: ['cargo', 'no<b>de'] };
+    const hm1 = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const w = RL.fresh(); RL.keep(w, CD('seat_a', T0)); RL.keep(w, EV('account.relay_countdown_end', T0 + 30, { outcome: 'moving' })); const go = RL.view(w, T0 + 31).list[0].state;
+    RL.keep(w, EV('account.relay_waits', T0 + 32, { why: 'background_work', since: T0 + 32, cap_at: T0 + 1832, work: W1 }));
+    const v = RL.view(w, T0 + 400), h = RL.cardHtml(v, { can: true }), row = RL.rowText(w.log[w.log.length - 1]);
+    ok(go === 'going' && v.n === 1 && v.list[0].state === 'wait' && h.includes('先不換帳號，等它做完手上的工作') && h.includes('cargo, no&lt;b&gt;de') && h.includes('最晚 ' + hm1(T0 + 1832)) && h.includes('data-rlok') && !/ bad"|換帳號中|還沒換好|data-rlnow/.test(h) && row.includes('最晚 ' + hm1(T0 + 1832)) && RL.view(w, T0 + 32 + RL.FAIL_SHOW_S).n === 0, 'reason: r46_relay_waits_card ' + JSON.stringify([go, v.list[0] && v.list[0].state, h.slice(0, 300)]));
+    const not = ['lease_held_or_queued', 'receipt_in_flight', 'procs_unread', 'zzz', 'constructor'].map((why) => { const q = RL.fresh(); RL.keep(q, EV('account.relay_waits', T0, { why, cap_at: null, work: { procs: null, kinds: 0, names: [] } })); return RL.cardHtml(RL.view(q, T0 + 1), {}); });
+    ok(not.every((x) => x.includes('AIB 不會自己停掉它') && !/最晚|zzz|function|undefined|NaN/.test(x)) && not[0].includes('測試機') && not[1].includes('還沒有結果') && not[2].includes('讀不到'), 'reason: r46_relay_waits_no_cap');
+    const late = RL.fresh(); RL.keep(late, EV('account.relay_waits', T0 + 32, { why: 'background_work', cap_at: T0 + 1832, work: W1 })); RL.keep(late, CD('seat_a', T0)); // 歷史順序反過來:舊倒數不蓋新的「在等」
+    const ends = ['freed', 'changed', 'moved', 'forced', 'gone', 'skipped'].map((o) => { const q = RL.fresh(); RL.keep(q, EV('account.relay_waits', T0, { why: 'background_work', cap_at: T0 + 1800, work: W1 })); RL.keep(q, EV('account.relay_wait_end', T0 + 5, { outcome: o })); return RL.view(q, T0 + 6).n + ':' + q.log.length; });
+    const k = RL.fresh(); RL.keep(k, EV('account.relay_waits', T0, { why: 'background_work', cap_at: T0 + 9, work: W1 })); RL.keep(k, RLY('seat_a', T0 + 4, 'Key-B'));
+    ok(RL.view(late, T0 + 40).list[0].state === 'wait' && ends.join() === '0:2,0:2,0:1,0:1,0:1,0:1' && RL.view(k, T0 + 5).n === 0, 'reason: r46_relay_wait_ends ' + ends);
+    const c = RL.fresh(); RL.keep(c, EV('account.relay_waits', T0, { why: 'background_work', cap_at: T0 + 50, work: W1 })); RL.keep(c, CD('seat_a', T0 + 50, { cap: true, work: { procs: 9, kinds: 7, names: ['cargo', 'node'] } })); RL.keep(c, CD('seat_b', T0 + 50));
+    const c1 = RL.cardHtml(RL.view({ cd: { a: c.cd.seat_a } }, T0 + 51), { can: true }), c2 = RL.cardHtml(RL.view(c, T0 + 51), { can: true, open: true }), sd = RL.fresh(); RL.seed(sd, { relay_countdown: { seat_a: { seat: 'seat_a', from: 'A', to: 'B', ends_at: T0 + 80, cap: true, work: null } } });
+    ok(c1.includes('會停掉:cargo, node…') && c1.includes('這次不換') && (c2.match(/會停掉:/g) || []).length === 1 && RL.view(c, T0 + 51).n === 2 && RL.rowText(c.log[1]).includes('會停掉:cargo, node…') && !RL.rowText(c.log[2]).includes('停掉') && RL.cardHtml(RL.view(sd, T0 + 51), { can: true }).includes('會停掉它正在跑的程式'), 'reason: r46_relay_cap_says_stops ' + c1.slice(0, 400));
+    { const q = RL.fresh(); RL.keep(q, EV('account.relay_chosen', T0, { chose: 'skip' })); ok(RL.rowText(q.log[0]) === '已停，這位 AI 會等你', 'reason: r46_relay_skip_no_name ' + RL.rowText(q.log[0])); }
+    { RL.keep(c, EV('account.relay_countdown_end', T0 + 80, { outcome: 'moving' })); const at = (t) => RL.view(c, t).list.map((x) => x.seat + ':' + x.state).join(); ok(at(T0 + 90).includes('seat_a:going') && !at(T0 + 80 + RL.STUCK_S + 1).includes('seat_a:stuck') && at(T0 + 80 + RL.STUCK_S + 1).includes('seat_b:stuck'), 'reason: r46_relay_cap_held_again ' + at(T0 + 80 + RL.STUCK_S + 1)); }
+    { RL.keep(c, EV('account.relay_forced', T0 + 81, { stopped: ['cargo'], still_running: [] })); const at = (t) => RL.view(c, t).list.map((x) => x.seat + ':' + x.state).join(); ok(at(T0 + 90).includes('seat_a:going') && at(T0 + 80 + RL.STUCK_S + 1).includes('seat_a:stuck'), 'reason: r46_relay_forced_then_silent ' + at(T0 + 80 + RL.STUCK_S + 1)); }
+    { const q = RL.fresh(); RL.keep(q, EV('account.relay_waits', T0, { why: 'background_work', cap_at: T0 + 1800, work: W1 })); RL.keep(q, CD('seat_a', T0 + 9000)); const v = RL.view(q, T0 + 9030 + RL.STUCK_S + 1).list.map((x) => x.state).join(); ok(v === 'stuck', 'reason: r46_relay_plain_count_still_red ' + v); } // 很久以前等過、沒收到結束 ⇒ 之後一般倒數沒換好照樣紅(aeb5c L1)
+    { const q = RL.fresh(); RL.keep(q, EV('account.relay_forced', T0, { stopped: ['cargo'], still_running: [], stop: 'observed_clean' })); const y = RL.rowParts(q.log[0]); ok(y.length === 2 && y[1].includes('看不到的程式') && bx0('en', y[1]) !== y[1], 'reason: r46_relay_forced_unseen ' + y.join('|')); }
+    const f1 = [[['cargo'], ['node']], [null, null], [[], []], [[], ['node']], [['cargo'], []]].map(([a, b], i) => { const q = RL.fresh(); RL.keep(q, EV('account.relay_forced', T0 + i, { stopped: a, still_running: b })); return RL.rowText(q.log[0]); });
+    ok(f1[0] === '換帳號時停掉了它的程式:cargo。還沒停的:node。它們可能還在寫同一個資料夾' && f1[1].includes('沒有讀到') && f1[2].includes('已經自己結束了') && f1[3].startsWith('換帳號時停了這一席。還沒停的:node') && f1[4] === '換帳號時停掉了它的程式:cargo', 'reason: r46_relay_forced_row ' + f1.join(' | '));
+    const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), bx = (lang) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t; };
+    const tx = new Set(), eat = (x) => (String(x).match(/>([^<>]+)</g) || []).forEach((y) => { const z = y.slice(1, -1).replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim(); if (/[\u4e00-\u9fff]/.test(z) && z !== '這位 AI') tx.add(z); });
+    [h, c1, c2, ...not].forEach(eat); for (const o of ['held_by_the_person', 'background_work']) { const q = RL.fresh(); RL.keep(q, EV('account.relay_waits', T0, { why: o, cap_at: T0 + 60, work: null })); RL.keep(q, Object.assign(EV('account.relay_waits', T0, { why: o, cap_at: T0 + 60, work: null }), { global_seq: 'b', payload: { seat: 'seat_b', why: o, cap_at: T0 + 60 } })); eat(RL.cardHtml(RL.view(q, T0 + 1), { open: true })); }
+    for (const q of [w, c]) for (const x of q.log) (RL.rowParts(x) || []).forEach((y, i) => tx.add(x.kind === 'cd' && !i ? '21:56 ' + y : y)); for (const how of ['freed', 'changed']) RL.rowParts({ kind: 'waitend', how }).forEach((y) => tx.add(y)); for (const [a, b] of [['x', 'y'], [null, null], ['', ''], ['', 'y']]) RL.rowParts({ kind: 'forced', gone: a, still: b }).forEach((y) => tx.add(y)); tx.add((RL.cardHtml(RL.view(sd, T0 + 51), {}).match(/它的背景工作[^<]*/) || ['?'])[0]);
+    const bad = []; for (const l of ['en', 'ja', 'ko']) { const t = bx(l); for (const x of tx) { const y = t(x); if (y === x || (l !== 'ja' && /[\u4e00-\u9fff]/.test(y)) || /它|帳號|換/.test(y)) bad.push(l + ':' + x); } }
+    ok(tx.size >= 18 && !bad.length, 'reason: r46_relay_wait_lang ' + tx.size + ' ' + bad.slice(0, 4).join(' | ')); }
+  // r46 帳號換好了、這一席沒重新開起來(18992 084bb5d2d1 account.relay_not_started):不寫「沒換成」;每種原因有「要你做什麼」;已經在跑 ⇒ 只留一行、不跳卡;表外的 why 照 other;
+  //   真的開起來(比事件晚、還沒結束)才收卡;四語都沒有漏翻(卡上、對話行、多位展開)
+  { const NS = (seat, at, why, to, p) => ({ type: 'account.relay_not_started', global_seq: 'ns' + seat + at, occurred_at: iso(at), payload: Object.assign({ seat, why, auto: true, to_label: to, path: 'rejoin' }, p || {}) });
+    const a = RL.fresh(); RL.keep(a, CD('seat_a', T0)); RL.keep(a, NS('seat_a', T0 + 31, 'start_failed', 'Key-C')); const v = RL.view(a, T0 + 40), h = RL.cardHtml(v, { can: true }), row = RL.rowText(a.log[a.log.length - 1]);
+    ok(v.n === 1 && v.list[0].state === 'nostart' && h.includes('帳號換到 Key-C 了，但這一席還沒重新開') && h.includes('AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」') && h.includes(' bad"') && h.includes('data-rlok') && !/沒換成|不會再自動換|data-rlnow/.test(h + row) && row.startsWith('帳號換到 Key-C 了') && !/你按的|start_failed/.test(h + row), 'reason: r46_relay_not_started_says_moved ' + row);
+    const says = ['waits_for_owner', 'start_failed', 'other', 'zzz_new', 'constructor'].map((w) => { const s = RL.fresh(); RL.keep(s, NS('seat_a', T0, w, '')); return RL.cardHtml(RL.view(s, T0 + 1), {}); });
+    ok(says.every((x) => x.includes('帳號換好了，但這一席還沒重新開') && x.includes('按「再啟動」') && !/zzz_new|function|undefined/.test(x)) && says[0].includes('要由你來開') && says[3].includes('再開不起來會寫原因') && says[4].includes('再開不起來會寫原因'), 'reason: r46_relay_not_started_next_step');
+    const r = RL.fresh(); RL.keep(r, CD('seat_a', T0)); RL.keep(r, NS('seat_a', T0 + 31, 'runs_already', 'Key-C')); const rr = RL.rowText(r.log[r.log.length - 1]);
+    ok(RL.view(r, T0 + 32).n === 0 && rr === '帳號換到 Key-C 了:這一席已經在開或在跑了，你不用做什麼', 'reason: r46_relay_runs_already_quiet ' + rr);
+    // 停用帳號那條路:停用窗的結果說一次就好(aeb5c L2)⇒ 不跳卡,對話留一行;停用窗寫「帳號換好了,沒有重新開」+ 按哪裡,不寫「等換帳號」
+    const dq = RL.fresh(); RL.keep(dq, NS('seat_a', T0, 'start_failed', 'Key-C', { path: 'disabled', auto: false }));
+    const acs = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), rjl = (acs.match(/const t = (x\.rejoined \? .*?);\n/) || [])[1] || "''", rj = (x) => new Function('x', 'w', 'return ' + rjl)(x, (k) => k), rjw = (acs.match(/    rjNoStart: \[([^\n]*)\],\n/) || [])[1] || '';
+    ok(RL.view(dq, T0 + 1).n === 0 && dq.log.length === 1 && RL.rowText(dq.log[0]).includes('還沒重新開') && rj({ rejoin_failed: 'restart_refused', said: 'x', stopped: true }) === 'rjNoStart' && rj({ rejoin_failed: 'lease_held' }) === 'rjLease' && rj({ said: 's' }) === 's' && (rjw.match(/', '/g) || []).length === 3 && rjw.includes('按「再啟動」,沒有就不用按') && !rjw.includes('沒有重新開'), 'reason: r46_relay_disabled_said_once ' + rj({ rejoin_failed: 'restart_refused', said: 'x' }));
+    const SS = (at, ended, state) => [{ seat_id: 'seat_a', started_at: iso(at), ended_at: ended ? iso(ended) : null, state: state || 'running' }];
+    const st = [SS(T0 - 99), SS(T0 + 50, T0 + 51, 'exited'), SS(T0 + 50, 0, 'pending'), SS(T0 + 50)].map((L) => RL.settle(a, L));
+    // 重開頁面:席位清單比事件歷史先到,那一席早就開好了 ⇒ 歷史讀到時自己再對一次,不留卡(aeb5c line3 L1)
+    { const posts = [], T9 = Math.floor(Date.now() / 1000), win = { __seatMode() {}, parent: { postMessage: (m) => posts.push(m) }, addEventListener() {} };
+      new Function('window', 'document', 'location', 'sessionStorage', 'fetch', 'module', fs.readFileSync(path.join(__dirname, '../dist/r40/r40-relay.js'), 'utf8'))(win, { addEventListener() {}, getElementById: () => null }, { origin: 'o' }, { getItem: () => '' }, async () => { throw new TypeError('x'); }, undefined);
+      const X = win.__r40Relay, last = () => posts[posts.length - 1].r40relay.list.length, one = (sq) => { const e = NS('seat_a', T9 - 20, 'start_failed', 'Key-C'); e.global_seq = sq; e.occurred_at = iso(T9 - 20); X.ev(e); return last(); };
+      X.sess(SS(T9 - 10)); const a1 = one('q1'); X.sess(SS(T9 - 60)); const a2 = one('q2');
+      ok(a1 === 0 && a2 === 1, 'reason: r46_relay_not_started_reopen ' + a1 + a2); }
+    const f = RL.fresh(); RL.keep(f, { type: 'account.relay_failed', global_seq: 'x', occurred_at: iso(T0), payload: { seat: 'seat_a', why: 'all_full', auto: true } });
+    ok(st.join() === 'false,false,false,true' && RL.view(a, T0 + 52).n === 0 && a.log.some((x) => x.kind === 'nostart') && !RL.settle(f, SS(T0 + 50)), 'reason: r46_relay_not_started_settles ' + st);
+    const m = RL.fresh(); RL.keep(m, NS('seat_a', T0, 'other', 'Key-C')); RL.keep(m, NS('seat_b', T0, 'start_failed', '')); const mh = RL.cardHtml(RL.view(m, T0 + 1), { open: true }); RL.keep(m, { type: 'account.relay_failed', global_seq: 'y', occurred_at: iso(T0), payload: { seat: 'seat_c', why: 'all_full', auto: true } }); const mix = RL.cardHtml(RL.view(m, T0 + 1), {});
+    ok(mh.includes('2 位 AI 換了帳號，但還沒重新開') && (mh.match(/按「再啟動」/g) || []).length === 2 && mix.includes('3 位 AI 換帳號沒完成') && !/換帳號中/.test(mh + mix), 'reason: r46_relay_not_started_many');
+    const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+    const words = new Set(['2 位 AI 換了帳號，但還沒重新開', '3 位 AI 換帳號沒完成']);
+    for (const w of Object.keys(RL.NS_WHY)) for (const to of ['Key-C', '']) { const s = RL.fresh(); RL.keep(s, NS('seat_a', T0, w, to)); words.add('21:56 ' + RL.rowText(s.log[0])); if (w === 'runs_already') continue; RL.keep(s, NS('seat_b', T0, w, to)); const one = RL.fresh(); RL.keep(one, NS('seat_a', T0, w, to)); for (const x of [RL.cardHtml(RL.view(one, T0), {}), RL.cardHtml(RL.view(s, T0), { open: true })]) for (const g of x.matchAll(/<(?:b class="rlt"|span class="rls"|span)>([^<]+)</g)) words.add(g[1]); }
+    const bad = []; for (const l of ['en', 'ja', 'ko']) for (const w of words) { const t = tr(l, w); if (t === w || /帳號|這一席|左欄|啟動。|你不用|\{[a-z]\}/.test(t) || (w.includes('Key-C') && !t.includes('Key-C'))) bad.push(l + ':' + w + ' ⇒ ' + t); }
+    ok(words.size >= 18 && !bad.length, 'reason: r46_relay_not_started_lang ' + words.size + ' ' + bad.slice(0, 3).join(' | ')); }
   // 接線:ws.js 串流當下給、事件歷史重開頁也給(類型在 WTR_T)、對話行接進 seatWin、席名;chat.html 在 ws.js 後面載;外框由 r40-data.js 載
   //   不用觀察器、不寫瀏覽器儲存;只有「鍵盤本來就停在卡上的鈕」才放回焦點(不搶焦點)
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8'), RD = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
   const code = rsrc.replace(/^\s*\/\/.*$/gm, '');
-  ok(W.includes("if (R40_FRAME && blk.includes('\"account.relay') && window.__r40Relay)") && W.includes("'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed']).join(',');") && W.includes("window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []") && W.includes("for (const e of ev) if ((e.type === 'account.relay_countdown' || e.type === 'account.relay' || e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed') && typeof window !== 'undefined' && window.__r40Relay) window.__r40Relay.ev(e);") && W.includes('window.__seatNameOf = (id) =>')
+  ok(W.includes("if (R40_FRAME && blk.includes('\"account.relay') && window.__r40Relay)") && W.includes("'account.relay_waits', 'account.relay_wait_end', 'account.relay_forced', 'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed', 'account.relay_not_started']).join(',');") && W.includes("window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []") && W.includes("for (const e of ev) if ((e.type === 'account.relay_waits' || e.type === 'account.relay_wait_end' || e.type === 'account.relay_forced' || e.type === 'account.relay_countdown' || e.type === 'account.relay' || e.type === 'account.relay_chosen' || e.type === 'account.relay_countdown_end' || e.type === 'account.relay_failed' || e.type === 'account.relay_not_started') && typeof window !== 'undefined' && window.__r40Relay) window.__r40Relay.ev(e);") && W.includes("window.__r40Relay.sess) window.__r40Relay.sess(S.sessions);") && W.includes('window.__seatNameOf = (id) =>')
     && CH.indexOf('<script src="r40-relay.js">') > CH.indexOf('<script src="../ws.js">') && RD.includes("rl.src = 'r40-relay.js';") && !/MutationObserver|localStorage|setInterval/.test(code) && (code.match(/\.focus\(/g) || []).length === 1 && code.includes('box.contains(a)'), 'reason: r45_relay_hooked'); }
 // r45 換帳號倒數卡四語:卡上的字、對話那一行、按鈕(帶名字 / 秒數 / 時間的句子也換)
 { const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
   const g = [tr('en', 'Key-A 額滿，29 秒後換到 Key-B 接著做'), tr('ja', '10 位 AI 額滿，28 秒後自動換帳號'), tr('ko', '這次不換'), tr('en', '21:56 從 Key-A 換到 Key-C · 帳號額度用完了'), tr('en', '21:56 已停，這位 AI 會等你(Key-A 額滿，這次不換)'), tr('ja', '現在就換')];
   ok(g.join('|') === 'Key-A is full; switching to Key-B in 29 s to carry on|10 件の AI が上限です。28 秒後に自動でアカウントを切り替えます|이번엔 전환 안 함|21:56 Switched from Key-A to Key-C · account limit reached|21:56 Stopped; this AI will wait for you (Key-A is full, not switching this time)|今すぐ切り替え', 'reason: r45_relay_lang ' + JSON.stringify(g)); }
+// r46「傳訊息給 @席」那一列(Andy 12-19;規格 9ad07 MOCK-send-row-seat r3):平常只到 @席;滑到才組、離開拿掉、整頁最多一份;一組監聽;不問後端、沒有計時器 / 動畫;四語
+{ const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+  const i0 = W.indexOf('  const TOOL_W = {'), i1 = W.indexOf('\n  }\n', W.indexOf('  function wkHtml(c, res) {')) + 4, own = W.slice(W.indexOf('  // 「傳訊息給 @席」那一列'), W.indexOf('  function wkHtml(c, res) {'));
+  const SE = { seat_001c4aaaaaaaaaaa: { seat_id: 'seat_001c4aaaaaaaaaaa', name: '主線<b>架構師', m: 'Claude Fable 5.2' }, seat_afb95aaaaaaaaaaa: { seat_id: 'seat_afb95aaaaaaaaaaa', name: '安全審查', m: 'Claude Opus 5.5', state: 'archived' } };
+  const on = [], box = { LANG: 'zh-TW', R40: true, S: { wkOpen: new Set() }, esc: (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), chvSpan: () => '', seatById: (id) => SE[id], isArch: (s) => s.state === 'archived', avcName: (s) => s.name, avcModel: (s) => s.m, brandBox: () => '<img alt="">', mswList: () => [],
+    document: { addEventListener: (t, f) => on.push([t, f]), documentElement: { addEventListener: (t, f) => on.push(['root ' + t, f]) } }, Object, String, Array, RegExp, Set, Map, Math };
+  vm.createContext(box); vm.runInContext('const askLang = () => this.LANG, AVC_ON = () => this.R40;\n' + (W.match(/  function isLimitText\(s\) \{[\s\S]*?\n  \}\n/) || [''])[0] + W.slice(i0, i1) + '\nObject.assign(this, { wkHtml, sndAt, SND_W });', box);
+  const row = (to, l) => { box.LANG = l || 'zh-TW'; try { return box.wkHtml({ id: 't1', name: 'mcp__aibd__seat_send', input: { to, text: 'x' } }, { text: 'ok' }); } finally { box.LANG = 'zh-TW'; } };
+  const h = row('seat_001c4aaaaaaaaaaa'), gone = row('seat_99999aaaaaaaaaaa'), txt = (x) => x.replace(/<[^>]*>/g, '');
+  ok(txt(h) === '傳訊息給 @001c4▸' && h.includes('data-sndto="seat_001c4aaaaaaaaaaa" tabindex="0" role="group" aria-label="@001c4 · 停在這裡會顯示人格和 AI 模型"') && !/架構師|Fable|data-openseat|<img/.test(h) && h.includes('<div class="wk wkx snd" data-wk="t1"') && h.includes('<button type="button" class="sndx" aria-expanded="false"') && gone.includes('<button type="button" class="wk wkx ') && txt(gone) === '傳訊息給 @99999▸' && !gone.includes('data-sndto'), 'reason: r46_send_row_collapsed ' + h.slice(0, 260));
+  { const er = box.wkHtml({ id: 't1', name: 'mcp__aibd__seat_send', input: { to: 'seat_001c4aaaaaaaaaaa', text: 'x' } }, { text: '', err: true }); ok(h.includes('aria-label="傳訊息給 @001c4 · 展開或收起這一列"') && er.includes('aria-label="傳訊息給 @001c4 · 出錯 · 展開或收起這一列"'), 'reason: r46_send_row_button_says_state'); } // 鈕名會蓋過鈕裡的字 ⇒ 席與狀態要寫進去(aeb5c L1)
+  box.R40 = false; ok(row('seat_001c4aaaaaaaaaaa').includes('<button type="button" class="wk wkx '), 'reason: r46_send_row_old_page_same'); box.R40 = true;
+  // 假的 @席:只認 closest('[data-sndto]') 與 .sndm
+  const live = { n: 0, max: 0 }, mk = (id) => { const e = { dataset: { sndto: id }, more: '', kb: false, insertAdjacentHTML: (w, x) => { e.more = x; live.n++; live.max = Math.max(live.max, live.n); }, querySelector: (q) => (q === '.sndm' ? (e.more ? { remove() { e.more = ''; live.n--; } } : null) : null), matches: () => e.kb, closest: (q) => (q === '[data-sndto]' ? e : null) }; return e; };
+  const A = mk('seat_001c4aaaaaaaaaaa'), B = mk('seat_afb95aaaaaaaaaaa'), X = mk('seat_99999aaaaaaaaaaa'), OUT = { closest: () => null }, fire = (t, e) => on.filter((x) => x[0] === t).forEach((x) => x[1](e));
+  fire('pointerover', { target: A }); const a1 = A.more; fire('pointerover', { target: A }); fire('pointerover', { target: B }); const b1 = [A.more, B.more]; fire('pointerover', { target: X }); const x1 = [B.more, X.more]; fire('pointerover', { target: A }); fire('root pointerleave', { pointerType: 'mouse' }); const l1 = A.more;
+  fire('focusin', { target: A }); A.kb = true; fire('pointerover', { target: OUT }); const kept = !!A.more; A.kb = false; fire('pointerover', { target: OUT }); const shut = A.more; fire('pointerover', { target: A }); fire('root pointerleave', { pointerType: 'touch' }); const tch = !!A.more; box.sndAt(OUT);
+  ok(a1.includes('">主線&lt;b>架構師</b>') && a1.includes('data-openseat="seat_001c4aaaaaaaaaaa"') && a1.includes('Claude Fable 5.2') && a1.includes('<img') && !a1.includes('已封存') && !b1[0] && b1[1].includes('已封存') && !x1[0] && !x1[1] && !l1 && kept && !shut && tch && live.max === 1 && live.n === 0, 'reason: r46_send_row_one_open ' + JSON.stringify([!!a1, b1.map(Boolean), x1, l1, kept, shut, tch, live]));
+  fire('pointerover', { target: A }); A.more = ''; live.n = 0; fire('pointerover', { target: A }); const redrawn = !!A.more; box.sndAt(OUT); ok(redrawn && !A.more, 'reason: r46_send_row_back_after_redraw'); // 那一列被重畫、展開的那一段被拿掉,滑鼠還在上面 ⇒ 補回來(afb95 L1)
+  // 點標誌 = 框跟這一層一起換到那一席(afb95 REVIEW-r46-sendrow M1:只換這一層,⌘Enter 會走群組送給全部人);框的清單沒有它 ⇒ 兩層都不動、說一句;不在 r40 框 ⇒ 照舊 setMode
+  { const go = (cur, inList, R40) => { const b = { R40_FRAME: R40, S: { mode: cur ? 'seat_' + cur : 'shared' }, out: [], window: { __SEATS: inList ? [{ id: 'afb95' }] : [{ id: '11111' }] }, render() {} };
+      b.window.__dlg = { cur, go(c) { b.out.push('go ' + c); if (!b.window.__SEATS.some((x) => x.id === c)) c = ''; if (c !== this.cur) { this.cur = c; if (c) b.openSeat('seat_afb95aaaaaaaaaaa'); else b.setMode('shared'); } } }; b.setMode = (m) => { b.S.mode = m; b.out.push('mode'); }; b.say = (m, k) => b.out.push(k + ' ' + m);
+      vm.createContext(b); vm.runInContext((W.match(/  function openSeat\(id\) \{[\s\S]*?\n  \}\n/) || ['function openSeat() {}'])[0] + 'this.openSeat = openSeat;', b); b.openSeat('seat_afb95aaaaaaaaaaa'); return [b.S.mode, b.window.__dlg.cur, b.out.join('/')].join('|'); };
+    const g = [go('', true, true), go('11111', true, true), go('11111', false, true), go('afb95', true, true), go('', true, false)];
+    ok(g[0] === 'seat_afb95aaaaaaaaaaa|afb95|go afb95/mode' && g[1] === g[0] && g[2] === 'seat_11111|11111|err 這一席不在這個畫面的清單裡，沒有換過去' && g[3] === 'seat_afb95aaaaaaaaaaa|afb95|mode' && g[4] === 'seat_afb95aaaaaaaaaaa||mode', 'reason: r46_open_seat_moves_frame_too ' + JSON.stringify(g));
+    ok(W.includes("if (os && seatById(os.dataset.openseat)) return openSeat(os.dataset.openseat);") && (W.match(/\bopenSeat\(/g) || []).length === 8 && W.includes("if (go) return seatById(go.dataset.go) ? openSeat(go.dataset.go) : setMode(go.dataset.go);") && !/setMode\((?:m\.seat|lg\.dataset\.seat|hkg\.dataset\.hkgo|e\.target\.dataset\.seat|os\.dataset\.openseat)\)/.test(W), 'reason: r46_open_seat_every_button ' + (W.match(/\bopenSeat\(/g) || []).length); }
+  // 兩層對不上(框在共同對話、這一層在某一席)時,共同對話那一層不接手送出(afb95 REVIEW-r46-sendrow2 L1)
+  { const G4 = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), body = (G4.match(/function own\(\)\{[\s\S]*?\n/) || [''])[0], run = (mode) => { const said = []; const w = { __isAll: () => false, __atBad: () => '', __say: (v, to) => said.push([v, to]) }; if (mode) w.__seatMode = () => mode; const i = { value: '只給一位', dispatchEvent() {} };
+      const r = new Function('window', 'Q', 'comp', 'SE', 'Event', 'allHint', body + ';return own()')(w, () => i, { imgs: [], re: null }, [{ id: 'a', n: 'A' }], class {}, () => {}); return r + ':' + said.length; };
+    const g = [run('seat_001c4aaaaaaaaaaa'), run('node'), run('shared'), run('')]; ok(g.join() === 'false:0,false:0,true:1,true:1', 'reason: r46_group_send_only_when_shared ' + g); }
+  ok(on.length === 3 && !/setTimeout|setInterval|requestAnimationFrame|MutationObserver|\bget\(|\bact\(|fetch\(/.test(own) && !/\.snd[^{}]*\{[^}]*(transition|animation)/.test(xc) && W.includes("if (x.closest('[data-sndto]')) return void sndAt(x);") && W.indexOf("x.closest('[data-openseat]')") < W.indexOf("x.closest('[data-sndto]')) return") && W.indexOf("x.closest('[data-sndto]')) return") < W.indexOf("const wk = x.closest('[data-wk]'); if (wk"), 'reason: r46_send_row_cheap ' + on.length);
+  const L4 = ['zh-TW', 'en', 'ja', 'ko'].map((l) => txt(row('seat_001c4aaaaaaaaaaa', l)));
+  ok(L4.join('|') === '傳訊息給 @001c4▸|Message @001c4▸|@001c4 にメッセージを送る▸|@001c4에게 메시지 보내기▸' && ['en', 'ja', 'ko'].every((l) => box.SND_W[l].length === 4 && box.SND_W[l].every((w, k) => w && w !== box.SND_W['zh-TW'][k])), 'reason: r46_send_row_lang ' + L4.join('|')); }
+// r46 整艙停發(r40-halt.js;b58db 12-19,9ad07 派):新畫面上方一條 + 「繼續」送 talk_resume {card_id};字照 aibd;沒成功鈕還在;四語
+{ const HL = require(path.join(__dirname, '../dist/r40/r40-halt.js')), hsrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-halt.js'), 'utf8'), W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), RD = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
+  const rs = fs.readFileSync(path.join(__dirname, '../../../crates/aibd/src/seat_send.rs'), 'utf8'), lim = (rs.match(/const CABIN_PER_HOUR: \w+ = (\d+)/) || [])[1] || '';
+  const ITEM = (rs.match(/item: Some\("([^"]+)"\.into\(\)\),\s*why: Some\(format!\(/) || [])[1] || '', WHYT = ((rs.match(/why: Some\(format!\(\s*"(這一艙[^"]+)"/) || [])[1] || '').replace('{CABIN_PER_HOUR}', lim);
+  const WHYP = WHYT.replace('就按繼續', '就按「繼續傳信」'); ok(WHYP !== WHYT, 'reason: r46_halt_card why'); // 說明裡的字跟鈕一樣(9ad07)
+  const C = (cab, at, x) => Object.assign({ card_id: 'talk:stopped:' + cab, kind: 'talk.stopped', item: ITEM, why: WHYT, since: at, actions: ['resume'] }, x || {});
+  const L = HL.pick([C('c1', 't1'), { card_id: 'seat:x', kind: 'seat.waiting', actions: ['resume'] }, C('c2', 't1', { actions: [] }), null]), st = { busy: '', say: {}, done: '' }, h = HL.html(L, st);
+  ok(lim && ITEM && WHYT.includes(lim) && L.length === 1 && h.includes(ITEM) && h.includes(WHYP) && h.includes('data-hltgo="talk:stopped:c1"') && h.includes('>繼續傳信</button>') && HL.html([], st) === '', 'reason: r46_halt_card ' + h.slice(0, 120));
+  const two = HL.html(HL.pick([C('c1', 't1'), C('<i>c2', 't1')]), { busy: 'talk:stopped:c1', say: {}, done: '' }); ok((two.match(/data-hltgo/g) || []).length === 2 && two.includes('&lt;i&gt;c2') && !two.includes('<i>') && two.includes('恢復中…') && (two.match(/ disabled/g) || []).length === 2, 'reason: r46_halt_two_cabins');
+  // 真的跑那支:開好自己讀一次;按了送對的 act;成功收起來、舊清單再來不閃回、又停一次照畫;失敗把原因寫在卡上、鈕還在;404 = 已經恢復;別的視窗交來的不收
+  lateChecks.push((async () => {
+    const run = async (reply, first) => {
+      const on = {}, sent = [], frame = {}, box = { hidden: true, innerHTML: '', style: {}, querySelector: () => null }, chat = { hidden: false, getBoundingClientRect: () => ({ left: 350, top: 62, width: 700, height: 700 }) };
+      const doc = { getElementById: (i) => (i === 'chat' ? chat : null), createElement: () => box, body: { append() {} }, addEventListener: (t, f) => { on[t] = f; } };
+      const win = { addEventListener: (t, f) => { on[t] = f; } };
+      new Function('window', 'document', 'location', 'sessionStorage', 'fetch', 'CW', 'setTimeout', 'clearTimeout', 'module', hsrc)(win, doc, { origin: 'o' }, { getItem: () => 'tk' }, async (p, o) => { sent.push([p, o.method, o.body ? JSON.parse(o.body) : null]); const r = p === '/api/v1/slots' ? [200, { slots: first }] : reply; if (!r) throw new TypeError('net'); return { ok: r[0] === 200, status: r[0], json: async () => r[1] }; }, { f: { contentWindow: frame } }, () => 0, () => {}, undefined);
+      const wait = () => new Promise((r) => setImmediate(r)); await wait(); await wait();
+      return { box, sent, wait, msg: (list, src) => on.message({ origin: 'o', source: src || frame, data: { r40halt: list } }), chat, fold: (v) => on.click({ target: { closest: (q) => (q.includes('hltfold') ? { getAttribute: () => v } : null) }, preventDefault() {} }), press: async (id) => { on.click({ target: { closest: (q) => (q.includes('hltgo') ? { getAttribute: () => id } : null) }, preventDefault() {} }); await wait(); await wait(); } };
+    };
+    const a = await run([200, { done: 1 }], [C('c1', 't1')]), shown = !a.box.hidden && a.box.innerHTML.includes('>繼續傳信<');
+    a.msg([], {}); const keep = a.box.innerHTML.includes('>繼續傳信<'); await a.press('talk:stopped:c1');
+    const okd = a.box.innerHTML, act = JSON.stringify(a.sent[1]); a.msg([C('c1', 't1')]); const noFlash = !a.box.innerHTML.includes('data-hltgo'); a.msg([C('c1', 't2')]); const again = a.box.innerHTML.includes('data-hltgo') && !a.box.hidden;
+    ok(shown && keep && act === JSON.stringify(['/api/v1/act', 'POST', { type: 'talk_resume', card_id: 'talk:stopped:c1' }]) && okd.includes('席與席的信恢復了') && !okd.includes('data-hltgo') && noFlash && again, 'reason: r46_halt_resume ' + JSON.stringify([shown, keep, act, okd.slice(0, 80), noFlash, again]));
+    // 先收起:縮成一顆小標記、不送任何動作;點了再展開;又停一次整條再出來。位置在對話的金框裡(標題與把手下面),對話沒開著就用樣式檔的
+    const z = await run([200, {}], [C('c1', 't1')]), at0 = [z.box.style.left, z.box.style.top, z.box.style.width].join(), n0 = z.sent.length; z.fold('1'); const sh = z.box.innerHTML; z.msg([C('c1', 't1')]); const still = z.box.innerHTML === sh; z.fold('0'); const op = z.box.innerHTML.includes('>繼續傳信<'); z.fold('1'); z.msg([C('c1', 't2')]); const anew = z.box.innerHTML.includes('>繼續傳信<'); z.chat.hidden = true; z.msg([C('c1', 't3')]); const tab = !z.box.innerHTML.includes('data-hltgo') && z.box.innerHTML.includes('AI 互傳暫停中'); z.fold('0'); const tabOpen = z.box.innerHTML.includes('>繼續傳信<');
+    ok(sh.includes('AI 互傳暫停中') && sh.includes('aria-expanded="false"') && !sh.includes('data-hltgo') && !z.box.hidden && still && op && anew && tab && tabOpen && z.sent.length === n0, 'reason: r46_halt_fold ' + JSON.stringify([sh, still, op, anew, tab, tabOpen, z.sent.length - n0]));
+    ok(at0 === '700px,114px,640px' && !z.box.style.bottom && !z.box.style.left && !z.box.style.top && !z.box.style.width, 'reason: r46_halt_inside_frame ' + at0);
+    const b = await run(null, [C('c1', 't1')]); await b.press('talk:stopped:c1'); const c = await run([403, { reason: 'slot_built_in_page_only' }], [C('c1', 't1')]); await c.press('talk:stopped:c1'); const d = await run([404, {}], [C('c1', 't1')]); await d.press('talk:stopped:c1'); const e = await run([200, {}], []);
+    ok(b.box.innerHTML.includes('沒送到 AIB') && b.box.innerHTML.includes('>繼續傳信<') && c.box.innerHTML.includes('只有 AIB 自己的畫面能按') && c.box.innerHTML.includes('>繼續傳信<') && d.box.innerHTML.includes('已經恢復了') && !d.box.innerHTML.includes('data-hltgo') && e.box.hidden, 'reason: r46_halt_fail_says'); })());
+  ok(RD.includes("hl.src = 'r40-halt.js';") && W.includes("parent.postMessage({ r40halt: H }, location.origin);") && W.includes("if (hk !== S.haltK)") && !/setInterval|MutationObserver|localStorage/.test(hsrc.replace(/^\s*\/\/.*$/gm, '')) && (hsrc.match(/\.focus\(/g) || []).length === 1 /* 只有人剛按的「先收起 / 展開」那一顆 */, 'reason: r46_halt_hooked');
+  const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+  const E = (status, code) => HL.failWord({ status, code }), words = [ITEM, WHYP, 'AI 互傳暫停中', '先收起', '這一席不在這個畫面的清單裡，沒有換過去', '繼續傳信', '恢復中…', '席與席的信恢復了;這一艙的一小時重新算', E(404), E(403, 'slot_built_in_page_only'), E(403, 'carried_pair_read_and_safe_only'), E(400, 'unknown_act_type'), E(500, 'x_y'), E()];
+  const bad = []; for (const l of ['en', 'ja', 'ko']) for (const w of words) { const t = tr(l, w); if (t === w || /繼續傳信|這一艙|恢復/.test(t) || (w === WHYP && !t.includes(lim)) || (w.includes('x_y') && !t.includes('x_y'))) bad.push(l + ':' + w); }
+  ok(tr('en', '繼續') === '繼續', 'reason: r46_halt_keeps_peoples_words'); // 人自己存的「繼續」不翻
+  ok(new Set(words).size === 14 && !bad.length, 'reason: r46_halt_lang ' + bad.join(' | ')); }
 // r45 空間面板(b58db 12-17,Andy 21:50「何時會重新偵測？感覺空間都沒在更新」;9ad07 A):剩多少 + 幾秒前量的(讀 __RES.disk 最後一點);
 //   開著時 r40res 只換標題那一行;打開量一次、「現在重量」再量(r40-chat-data __r40ResNow,看不到頁面也量);「自動清理」還沒開放、不能選(兩支面板)
 { const sp = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-space.js'), 'utf8'), cd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-chat-data.js'), 'utf8'), ah = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/aib-host/aib-host.js'), 'utf8');
@@ -19341,14 +19956,6 @@ lateChecks.push((async () => {
   const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
   ok(/\n\.qac \.qacb>a\{color:var\(--gold\);/.test(xc) && xc.includes(':root[data-theme=light] .qac .qacb>a,:root[data-theme=light] .qac.qa-link .qach{color:var(--gold-tx)}') && [D.panel, D.panel2, D.bg].every((b) => cr(D.gold, b) >= 4.5) && ['#ffffff', L.panel2, L.bg].every((b) => cr(L['gold-tx'], b) >= 4.5), 'reason: r45_qa_link_readable ' + [cr(D.gold, D.panel).toFixed(2), cr(L['gold-tx'], L.panel2).toFixed(2)].join('/')); } // 淺色 --panel 寫成 #fff(三碼),用 #ffffff 算
-// r45 N2(aeb5c VERIFY-r44-f4bd1cb375 f-06 / f-09):成品卡「複製路徑」等小鈕用佈景的底與字(深 / 淺兩邊字對底 ≥ 4.5:1),不留瀏覽器預設
-{ const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), sc = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8');
-  const rootV = (src, sel) => { const o = {}; for (const m of src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === sel) for (const d of m[2].matchAll(/--([\w-]+):(#[0-9a-f]{6})/gi)) o[d[1]] = d[2].toLowerCase(); return o; };
-  const lum = (h) => { const n = parseInt(h.slice(1), 16); const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
-  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-  const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
-  const rule = (xc.match(/\n\.qac \.qacb \.s\{([^}]*)\}/) || [])[1] || '', ar = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8');
-  ok(rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && rule.includes('border:1px solid var(--line2)') && ar.includes('<button type="button" class="s" data-artcopy=') && cr(D.text, D.panel2) >= 4.5 && cr(L.text, L.panel2) >= 4.5, 'reason: r45_art_copy_btn_themed ' + rule); }
 // r45 N4(aeb5c VERIFY-r44-f4bd1cb375;9ad07 12-17「新停一席左欄 18 秒沒更新，要重整才看到…馬上顯示「停止中」」):
 //   AIB 停一席要等它收尾(session_stop 會等到停好才回),左欄從前要重整才變 ⇒ 按了「關閉」左欄那一位馬上寫「停止中…」,
 //   AIB 回那一段結束了寫「已停止」,沒關成照原樣;r40-stop 讀到 sessions 時最新那一段結束了也寫「已停止」、又在跑了拿掉

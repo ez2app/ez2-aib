@@ -210,6 +210,10 @@ css = once(css, ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 2
 }
 // S45(39ac5 12-18,9ad07 預覽 7):佈景面板重點色下面「即將開放」三格:虛線、淡字、游標不變手指(不能按)
 css = once(css, '.lb9 h4{margin:14px 0 8px;font-size:13px;color:var(--gold)}', '.lb9 h4{margin:14px 0 8px;font-size:13px;color:var(--gold)}.lksoon{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}.lksoon .lks{display:inline-flex;align-items:baseline;gap:6px;padding:6px 12px;border:1px dashed var(--dim);border-radius:999px;color:var(--dim);font-size:13px;cursor:default;user-select:none}.lksoon .lks b{font-weight:500}.lksoon .lks small{font-size:11.5px}', 'S45');
+// S70(39ac5 12-18,r46 字的大小):佈景面板「自訂」字級框的樣子;鎖定選單兩顆寫在 data-st 的字級也乘 --fz(行內樣式蓋得過 r40-size 表,只能在這裡改)
+css = once(css, '.lksoon{display:flex;', '.lkfz{display:flex;align-items:center;gap:8px;margin:10px 0 0;color:var(--dim);font-size:13px}.lkfz input{width:64px;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 8px}.lkfz.on input{border-color:var(--gold);border-width:2px}.lkfzs{margin:6px 0 0;min-height:1em;font-size:12.5px}.lkfzw{margin:8px 0 0;padding:10px 12px;border:1px solid var(--gold-line);border-radius:10px;background:var(--panel2);color:var(--text);font-size:13px}.lkfzw ul{margin:6px 0 8px;padding-left:18px}.lkfzw li{margin:2px 0}.lkfzw button{font:inherit;padding:5px 14px;border:1px solid var(--gold);border-radius:999px;background:transparent;color:var(--text);font-weight:600;cursor:pointer}.lkfzw button:hover{background:var(--panel)}.lksoon{display:flex;', 'S70');
+js = once(js, 'data-st="font-size:15.5px;padding:10px;margin-top:14px"', 'data-st="font-size:calc(15.5px*var(--fz,1));padding:10px;margin-top:14px"', 'S70');
+js = once(js, 'data-st="font-size:16px;padding:10px;margin-top:12px"', 'data-st="font-size:calc(16px*var(--fz,1));padding:10px;margin-top:12px"', 'S70');
 // S31(b58db 12-15,9ad07 SPEC-host-plugin-seat-source A):左欄頭像左下 = 算力來源小標(r40-src.js 畫;右下品牌照舊)。r40-src 沒載好就不畫
 js = once(js, '<span class="sbm k-${o.brand}"><i></i></span></span>`;', '<span class="sbm k-${o.brand}"><i></i></span>${window.r40src?window.r40src.tag(o.code):\'\'}</span>`;', 'S31');
 // S31(39ac5 12-15,9ad07 q_25a88,Andy 定):專案頁勾了專案，到 AI 頁時那個專案的 AI 自動勾、排最上。
@@ -325,6 +329,12 @@ js = once(js, "w.sort((a,b)=>SD.pin.has(b.k)-SD.pin.has(a.k)||(at.get(a.k)??1e4+
 js = once(js, "const b=slot.getBoundingClientRect();Object.assign(h.style,", "const tk=$('.talk');if(tk)tk.style.setProperty('--sw',(SD.min?64:SD.w)+'px');const b=slot.getBoundingClientRect();Object.assign(h.style,", 'S56');
 // S57 預覽 8 C6(b58db 12-18;aeb5c C5,9ad07):模型挑選窗「現在選的」那一格,席存完整 id(claude-haiku-5-5)、清單是別名(haiku)時也亮(照 r40data.sameVer)
 js = once(js, "<button class=\"tile ${v===PK.v?'on':''}\"", "<button class=\"tile ${v===PK.v||(PK.f==='model'&&window.r40data&&r40data.sameVer&&v.split(':')[0]===String(PK.v).split(':')[0]&&r40data.sameVer(v.split(':')[0],v.slice(v.indexOf(':')+1),String(PK.v).slice(String(PK.v).indexOf(':')+1)))?'on':''}\"", 'S57');
+// S58–S61 r46 每帳號模型清單(b58db 12-18;18992 DESIGN-model-rows-per-account r2,afb95 M3 / M4,9ad07):模型挑選窗的列改由 r40model.mRows 給
+//   (這一席跑的帳號的清單;沒有 act / 沒記到帳號 ⇒ 照 MODELS);不能用的列灰、點不到、寫原因;沒記到帳號時上面寫一句實話
+js = once(js, "...MODELS[b].map(([k,n])=>[b+':'+k,n,''])]}", "...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(b,a&&a.brand===b?a.seat:'',MODELS[b]):MODELS[b].map(([k,n])=>[k,n,'',false])).map(([k,n,sm,off])=>[b+':'+k,n,sm,off?'不能用':''])]}", 'S58');
+js = once(js, "String(PK.v).indexOf(':')+1)))?'on':''}\" data-pv=\"${esc(v)}\"", "String(PK.v).indexOf(':')+1)))?'on':''}${st==='不能用'?' off\" aria-disabled=\"true':''}\" data-pv=\"${esc(v)}\"", 'S59');
+js = once(js, "if(window.r40brand)r40brand.ask(u,v);return}", "if(window.r40brand)r40brand.ask(u,v);return}if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')].some(t=>t.dataset.pv===v))return;", 'S60');
+js = once(js, "`:''}<div class=\"tiles\">${L.map(([v", "`:''}${PK.f==='model'&&window.r40model&&r40model.mNote?(n=>n?`<p class=\"hint\">${esc(n)}</p>`:'')(r40model.mNote(PK.b,(who(PK.u)||{}).brand===PK.b?(who(PK.u)||{}).seat:'')):''}<div class=\"tiles\">${L.map(([v", 'S61');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

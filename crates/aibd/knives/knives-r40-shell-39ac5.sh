@@ -12,7 +12,7 @@ k() { python3 -I scripts/knife.py "apps/web/dist/r40/$1" "$2" "$3" \
 # RS1 data-st 沒用 CSSOM 套上,CSP 下版面全跑掉(r40_data_st_not_applied)
 k r40-data.js "el.style.cssText = v || ''" 'void v'
 # RS2 模板又寫回行內 style(r40_shell_inline_style)
-k shell.js 'data-st="font-size:15.5px' 'style="font-size:15.5px'
+k shell.js 'data-st="font-size:calc(15.5px' 'style="font-size:calc(15.5px'
 # RS3 開發流程外掛那一列的假日期又回來(r40_fake_data_left)
 k shell.js "{id:'aiflow',t:AF.t,...r40data.flowRow()}" "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}"
 # RS4 沒在跑的席也算「使用中」(r40_conv_people)
@@ -550,7 +550,7 @@ k r40-perm.js "const NOSW = ['chat', 'persona', 'host'];" "const NOSW = ['chat']
 # RS271 不是最新也寫「最新」(r41 1;r40_models_catalog_labels)
 k r40-data.js "(m.latest === true ? tr(' · 最新') : '')" "tr(' · 最新')"
 # RS272 沒有夥伴說過的別名沒寫原因(r41 1 9ad07 空的樣子;r40_models_catalog_labels)
-k r40-data.js "return tr('{a}(還沒有夥伴說過它是哪一版)', { a: str(m.alias) ? m.alias : String(m.id) });" 'return old;'
+k r40-data.js "return tr('{a} · 還不知道版號', { a: str(m.alias) ? m.alias : String(m.id) });" 'return old;'
 # RS273 「預設」不寫實際用的那一版(r41 1;r40_models_catalog_labels)
 k r40-data.js "if (r && typeof r === 'object') return" 'if (false) return'
 # RS274 別名跟它說過的完整 id 不算同一版(選 opus 也要問、會送;r40_models_catalog_ids)
@@ -917,8 +917,8 @@ k r40-extra.css ":root[data-theme=light]{--gold-cap:#fbf3dc;" ":root[data-theme=
 k r40-extra.css ";--gold-soft:#17497f;" ";--gold-soft:#9ac1e8;"
 # RS459 選中分頁的數字圓章淺色下深底深字(r44_light_accent_contrast)
 k r40-extra.css ":root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}" ""
-# RS460 佈景又畫一排按了沒用的「字的大小」(r40_look_body)
-k r40-look.js $'${ED && ED.k === \'a\' ? editor(L) : \'\'}${SOON}`;' $'${ED && ED.k === \'a\' ? editor(L) : \'\'}<h4>字的大小</h4>${SOON}`;'
+# RS460 佈景又沒有「字的大小」(r46 起是真的;r40_look_body)
+k r40-look.js '<h4>字的大小</h4>${fzRow(L)}${SOON}`;' '${SOON}`;'
 # RS461 加小工具的面板又寫死深色底(淺色主題還是一塊黑;r44_widget_panel_follows_theme)
 k widgets/r40-widgets.css "padding:10px 12px;background:var(--gold-cap,#14110a);" "padding:10px 12px;background:#14110a;"
 # RS462 淺色下小膠囊沒換色(r44_widget_panel_follows_theme)
@@ -1247,8 +1247,8 @@ k ../ws.js "{ S.whereBack = kw; S.whereBackAt = Date.now(); } };" "{ S.whereBack
 k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (true) return clearInterval(emptyT); sessRead(); }, 3000);"
 # RS667 左欄已經有席了還一直讀(沒停;r45_empty_page_rereads_sessions)
 k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);"
-# RS668 佈景面板又沒有「即將開放」那三格(Andy「佈景的完整版沒有完成」「字型也不見了」;9ad07 預覽 7;r45_theme_soon)
-k r40-look.js "\${ED && ED.k === 'a' ? editor(L) : ''}\${SOON}\`;" "\${ED && ED.k === 'a' ? editor(L) : ''}\`;"
+# RS668 佈景面板又沒有「即將開放」那幾格(r46 起是兩格:雙色與方向、律動)(Andy「佈景的完整版沒有完成」「字型也不見了」;9ad07 預覽 7;r45_theme_soon)
+k r40-look.js "\${fzRow(L)}\${SOON}\`;" "\${fzRow(L)}\`;"
 # RS669 「即將開放」的格子變成按得到(鍵盤停得進去,像是能用;r45_theme_soon)
 k r40-look.js '<span class="lks" aria-disabled="true">' '<span class="lks" aria-disabled="true" tabindex="0">'
 # RS670 「律動」少了英日韓(換語系時那一格還是中文;r45_theme_soon)
@@ -1259,6 +1259,42 @@ k widgets/r40-slots.js "deg: 4, sofa: false, thick: 2," "deg: 4, sofa: true, thi
 k widgets/r40-slots.js "[[false, 'classic'], [true, 'sofa']]" "[[true, 'sofa'], [false, 'classic']]"
 # RS683 經典少了韓文(換語系時那一格變空;r45_panel_tabs_first_add 先紅,r46_classic_row_first_four_langs 也守)
 k widgets/r40-slots.js "'クラシック(既定)', '클래식(기본)'" "'クラシック(既定)'"
+# RS684 經典時又畫出「往哪邊躺 / 躺多少」(經典沒有沙發可躺;r45_panel_tabs_first_add 先紅,r46_classic_hides_lean_rows 也守)
+k widgets/r40-slots.js "if (L.sofa) { body.append(seg('lean'," "if (true) { body.append(seg('lean',"
+# RS690 沙發時也不畫「往哪邊躺 / 躺多少」(反向;r46_classic_hides_lean_rows)
+k widgets/r40-slots.js "if (L.sofa) { body.append(seg('lean'," "if (false) { body.append(seg('lean',"
+# RS691 佈景編輯區的鈕沒有樣式,剩瀏覽器預設的白底(r46_look_edit_buttons_styled)
+k r40-extra.css '.lked .lkb :is(.go,.k).sm2{font:inherit;' '.lkedx .lkb :is(.go,.k).sm2{font:inherit;'
+# RS672 字的大小不是預設時沒插這一頁的覆寫表(只設了 --fz,寫死 px 的字一個都不會變;r46_fz_apply)
+k r40-look.js "x.href = 'r40-size-' + DOC + '.css'; (document.head || h).append(x); }" "x.href = 'r40-size-' + DOC + '.css'; void x; }"
+# RS673 自訂字的大小沒有上限(打 25 也收,整頁撐破;r46_fz_apply)
+k r40-look.js 'const FZOK = (v) => Number.isInteger(v) && v >= FZMIN && v <= FZMAX;' 'const FZOK = (v) => Number.isInteger(v) && v >= FZMIN;'
+# RS674 字的大小沒存(⌘R 就回預設;r46_fz_apply)
+k r40-look.js 'fz: L.fz !== FZ0 && FZOK(L.fz) ? L.fz : undefined }))' 'fz: undefined }))'
+# RS675 回「中(預設)」覆寫表還留著(r46_fz_apply)
+k r40-look.js '    else if (!on && l) l.remove();' '    else if (!on && l) void l;'
+# RS676 對話框的覆寫表被手改(跟 ws.css 對不上;r46_fz_sheets)
+k r40-size-chat.css 'body:not(#r40fz){font-size:calc(15px*var(--fz,1))' 'body{font-size:calc(15px*var(--fz,1))'
+# RS678 字太大時面板上沒有提醒(Andy 12-18 要的警示不見;r46_fz_warn)
+k r40-look.js '<div data-r40fzwarn>${fzWarn(L.fz)}</div>' '<div data-r40fzwarn></div>'
+# RS679 提醒裡的「回到預設大小」按了不會回 15(r46_fz_apply)
+k r40-look.js '<button type="button" data-r40fzs="15">回到預設大小' '<button type="button" data-r40fzs="18">回到預設大小'
+# RS680 對話框角色名 18 px 下緣切 2px 的補正被拿掉(r46_fz_sheets)
+k r40-size-chat.css '.pp .ppn:not(#r40fz){line-height:1.4}' '.pp .ppn:not(#r40fz){}'
+# RS677 產生工具漏抄只寫關鍵字的 font 簡寫(預設時插表,button 的字從 15 變 11;r46_fz_sheets)
+python3 -I scripts/knife.py apps/web/tools/r40-size.mjs '  const w = v.trim();' '  const w = v;' \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RS677 r40-size keyword" >&2; }
+# RS685 深色 × 金(預設)也被改色(預設畫面要一位元不變;r46_nixie_default_untouched)
+k r40-look.js 'if (!g.light) { if (gold) return null;' 'if (!g.light) { if (false) return null;'
+# RS686 淺底的時鐘字不夠亮(煙燻玻璃上看不清;r46_nixie_light_is_smoked_glass)
+k r40-look.js "lit: gold ? '#ffc27a' : mix(acc, '#ffffff', 0.5)" "lit: gold ? '#ffc27a' : mix(acc, '#ffffff', 0.1)"
+# RS687 換回深色 × 金時鐘還留著上一個顏色(r46_nixie_cleared_on_default)
+k r40-look.js 'if (P.nx) h.dataset.nx = P.nx.kind; else delete h.dataset.nx;' 'if (P.nx) h.dataset.nx = P.nx.kind;'
+# RS688 時鐘的改色沒包在 data-nx 底下(預設也被蓋;r46_nixie_css_only_under_data_nx)
+k widgets/r40-widgets.css ':root[data-nx] .nixie .nt .ghost{color:var(--nx-ghost)' '.nixie .nt .ghost{color:var(--nx-ghost)'
+# RS689 深色底換重點色,時鐘的光還是琥珀色(r46_nixie_dark_follows_accent)
+k r40-look.js "lit: mix(acc, '#ffffff', 0.38), glow: acc," "lit: mix(acc, '#ffffff', 0.38), glow: '#ff8a1e',"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

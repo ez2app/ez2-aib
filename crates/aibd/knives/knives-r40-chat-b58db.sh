@@ -56,7 +56,7 @@ k r40/chat-room40.js "if(tap.t&&tap.id===id){clearTimeout(tap.t);tap={};parent.p
 # CK23 aibd 有 events_tail 也照舊二分法找尾巴(perf_events_tail_not_used;18992 R1)
 k ws.js "return evCap('events_tail') && evCap('events_types') ? get(" "return false ? get("
 # CK24 工作樹那圈的種類清單漏一種(perf_worktree_types_cover_loop)
-k ws.js "'seat.tick_skipped', 'seat.merge_unsafe', 'account.relay_countdown'," "'seat.tick_skipped', 'account.relay_countdown',"
+k ws.js "'account.relay_forced', 'seat.merge_unsafe', 'account.relay_countdown'," "'account.relay_forced', 'account.relay_countdown',"
 # CK25 開會卡每次讀串都打一次 councils(r40_meeting_read_every_time)
 k r40/r40-chat-data.js "    if (cid in MT) return MT[cid] || null;" "    if (false) return MT[cid] || null;"
 # CK26 遇事不決的問題又畫成「系統」(r40_council_not_mapped;afb95 §4)
@@ -158,7 +158,7 @@ k ws.js "'?after=' + (n - 1) + '&limit=1');" "'?after=' + (n - 1) + '&limit=1' +
 # CK74 截掉的那一行當成「太大不顯示」(out_truncated_row)
 k ws.js "    if (p.truncated === true) {" "    if (false) {"
 # CK75 同名在後面的組又列一次(slash_four_groups;Andy 12-15 經 9ad07,18992 3e013bea95 seat_skills)
-k ws.js "const k = x.name.toLowerCase(); if (seen.has(k)) return; seen.add(k); arr.push(x);" "const k = x.name.toLowerCase(); seen.add(k); arr.push(x);"
+k ws.js "const k = x.name.toLowerCase(); if (seen.has(k) || nhas(k)) return; seen.add(k); arr.push(x);" "const k = x.name.toLowerCase(); if (nhas(k)) return; seen.add(k); arr.push(x);"
 # CK76 打別名篩不到(slash_own_alias_filter)
 k ws.js " || (Array.isArray(al) && al.some((a) => String(a).toLowerCase().includes(q)));" ";"
 # CK77 這一席沒說過也寫成「沒有另外的 skill」(slash_own_not_said)
@@ -1065,13 +1065,13 @@ k r40/r40-brand.js "tr('沒有改動:{w}', { w: (NOT[c] && tr(NOT[c]))" "tr('{w}
 # CK528 設定窗沒有 AI 品牌那格(shell.js 是產生的檔，先紅在 r40_regen_equals_dist;r42_brand_row_hooked 也守)
 k r40/shell.js $'${[\'brand\',\'model\',\'brain\',\'role\'].map(f=>fd(c,f))' $'${[\'model\',\'brain\',\'role\'].map(f=>fd(c,f))'
 # CK516 花錢上限改走 ST.act(放寬不會叫本人確認窗;r43 Andy「照建議」/ afb95;r42_acct_cap_send)
-k r40/r40-acct.js "try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm }), more);" "try { const x = await ST.act(Object.assign({ type: 'acct_key_cap' }, body));"
+k r40/r40-acct.js "try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm }));" "try { const x = await ST.act(Object.assign({ type: 'acct_key_cap' }, body));"
 # CK517 反方向：收緊(aibd 200 loosen:false)也當成沒確認、不存(r43_cap_tighten_saves)
 k r40/r40-acct.js "if (x && x.done === false) throw Object.assign(new Error('owner_check_pending')" "if (x && x.loosen !== true) throw Object.assign(new Error('owner_check_pending')"
 # CK518 被拒沒寫「沒有改動」(r43_cap_refused_says_unchanged)
 k r40/r40-acct.js "capNo: ['沒有改動，額度沒存:{w}'," "capNo: ['額度沒存:{w}',"
-# CK519 確認窗的改前 / 改後寫反(r43_cap_loosen_shows_before_after)
-k r40/r40-acct.js "[[w('capBefore'), money(f && f.before)], [w('capAfter'), money(f && f.after)]]" "[[w('capBefore'), money(f && f.after)], [w('capAfter'), money(f && f.before)]]"
+# CK519 確認窗又另外畫 aibd 沒給的「改前 —」(r46_cap_loosen_rows_from_aibd)
+k r40/r40-acct.js "w('capWhat', { n: nm }));" "w('capWhat', { n: nm }), [['改前', '—']]);"
 # CK520 沒有 r40owner 也給「設額度」(會繞過本人確認;r43_cap_no_owner_no_button)
 k r40/r40-acct.js "const capOk = (r) => has('acct_key_cap') && r.cap && !!window.r40owner;" "const capOk = (r) => has('acct_key_cap') && r.cap;"
 # CK538 body 多送 aibd 不收的欄位(18992 定案:多一個就 400 bad_seat_brand;r42_brand_switch_owner_check)
@@ -1088,8 +1088,8 @@ k r40/r40-brand.js "(bd.back === true ? FULL.bsf_back : FULL.bsf_stopped)" "(bd.
 k r40/r40-brand.js "text: f ? tr(f) : tr('沒有改動:{w}'" "text: false ? tr(f) : tr('沒有改動:{w}'"
 # CK553 停不確定(stop_unconfirmed)沒叫人看停止卡(r43_brand_stopped_says_stopped)
 k r40/r40-brand.js "    stop_unconfirmed: '沒有換品牌;這一位可能停著，看它的停止卡'," "    stop_unconfirmed_x: '沒有換品牌;這一位可能停著，看它的停止卡',"
-# CK543 名稱太長驗證窗寫不下，沒說先改短名稱(18992 定案;r43_cap_refused_says_unchanged)
-k r40/r40-acct.js "window_text_too_long: ['名稱太長，驗證窗寫不下;先把名稱改短再放寬'" "window_text_too_long: ['驗證窗放不下'"
+# CK543 名稱太長或有特殊符號、驗證窗寫不下，沒說先改名稱(18992 定案;r43_cap_refused_says_unchanged)
+k r40/r40-acct.js "window_text_too_long: ['名稱太長或有特殊符號，驗證窗寫不下;先改名稱再放寬'" "window_text_too_long: ['驗證窗放不下'"
 # CK544 驗證窗沒確認(owner_check_not_approved)只吐代號(r43_cap_refused_says_unchanged)
 k r40/r40-acct.js "    owner_check_not_approved: ['驗證窗沒有確認'," "    owner_check_not_approved_x: ['驗證窗沒有確認',"
 # CK536 小尺寸自訂格右邊留白又被蓋回 8px,格名壓到 ⠿(r43_slot_grip_small_clickable)
@@ -1110,13 +1110,13 @@ k r40/r40-seat.js "b.matches('[data-sendback],[data-rcpask],[data-trust]')" "b.m
 k r40/r40-i18n.js "    '使用中,不倒數': [" "    '使用中，不倒數': ["
 # CK560 沒 shown 時「改前」又寫頁面自己記的品牌 / 模型(afb95 REVIEW-r43-integ N1;r43_brand_no_shown_no_before)
 k r40/r40-brand.js "[[tr('改前'), tr('讀不到，以驗證窗為準')]," "[[tr('改前'), bName(was) + ' · ' + mName(was, o.c.model)],"
-# CK607 更新的「檢查時間」又寫成 UTC,不是這台的本地時間(reason: r40_upd_vn_not_real —— 預期值改由頁面 vm 的 vmLocal 算之後,它還是要抓得到「不是本地時間」;afb95 附錄 25 T1)。這台時區是 UTC 時這把會活下來(本地 = UTC);12-18 量:Mac 與 andymini / linmini / pro13 都是 Asia/Taipei
+# CK607 更新的「檢查時間」又寫成 UTC,不是這台的本地時間(reason: r40_upd_vn_not_real —— 預期值改由頁面 vm 的 vmLocal 算之後,它還是要抓得到「不是本地時間」;afb95 附錄 25 T1)。這台時區是 UTC 時這把會活下來(本地 = UTC);12-18 量:Mac 與 三台測試機都是 Asia/Taipei
 k r40/r40-upd.js "pad(d.getHours()) + ':' + pad(d.getMinutes());" "pad(d.getUTCHours()) + ':' + pad(d.getMinutes());"
 # CK608 AI 登入「用完了 · 何時恢復」的時刻又寫成 UTC(reason: r40_acct_held_is_limit —— 同 CK607,afb95 附錄 25 T1;停用時刻 r40_acct_disable_rows 用同一個 hm 也會紅)。這台時區是 UTC 時這把會活下來
 k r40/r40-acct.js "const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours())" "const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getUTCHours())"
 # CK609 暫設 TZ 的檢查還原時停在 UTC(Windows 上 delete TZ 的樣子),之後用本地時間的預期全偏(reason: ws_static_tz_back_to_system —— ws-static 檔尾自我檢查;afb95 附錄 25 T2)。這台時區本來就是 UTC 時這把會活下來
 k ../test/ws-static.test.cjs "else if (SYS_TZ) process.env.TZ = SYS_TZ;" "else if (SYS_TZ) process.env.TZ = 'UTC';"
-# CK610 淺色下行事曆裡的年份框、「今天 / 本週」欄又只翻成淺底、字還是淺色(淺底淺字,對比約 1.1;aeb5c andymini 實走、9ad07 定「整塊留深底」)(reason: r45_pv3_light_keep_dark_whole)
+# CK610 淺色下行事曆裡的年份框、「今天 / 本週」欄又只翻成淺底、字還是淺色(淺底淺字,對比約 1.1;aeb5c 測試機實走、9ad07 定「整塊留深底」)(reason: r45_pv3_light_keep_dark_whole)
 k r40/r40-extra.css ':root[data-theme=light] .artlay .artbox{background:var(--panel)}' ':root[data-theme=light] .artlay .artbox{background:var(--panel)}:root[data-theme=light] .cbcaldlg .ez2cal input,:root[data-theme=light] .cbsched,:root[data-theme=light] .cbcaldlg .ez2cal-dt .tag{background:var(--panel2)}'
 # CK626 /model 選單又只寫別名(fable fable),看不到數字版號(reason: r45_cmd_model_version_shown —— Andy 12-18「沒有帶出數字版號,這非常重要」)
 k r40/r40-cmd.js "const v = m && m.id ? verOf(s, m.id) : '';" "const v = '';"
@@ -1151,7 +1151,7 @@ k r40/r40-model.js "if (!live(b)) return { text: tr('{b} 換模型要重新啟�
 # CK704 不看這一席自己的清單,不在清單的也送(aibd 會改走重新啟動)(reason: r45_cmd_model_set_paths —— M4)
 k r40/r40-model.js "if (!L || !L.some((x) => x && (x.value === m || x.resolvedModel === m))) return" "if (false) return"
 # CK705 沒換成那一行不標 warn,看起來像換好了(reason: r45_cmd_model_not_a_message —— M4)
-k r40/r40-cmd.js "if (r && r.text) say(s, r.text, r.bad ? 'warn' : '');" "if (r && r.text) say(s, r.text, '');"
+k r40/r40-cmd.js "if (r && r.text) fin(r.text, r.bad ? 'warn' : '');" "if (r && r.text) say(s, r.text, '');"
 # CK692 連按兩次開著,/compact 等指令第一下就寫「已送出」(其實沒送)(reason: r45_cmd_enter_twice —— aeb5c VERIFY-r45-pv7 M3,Andy 撞到)
 k r40/r40-cmd.js "const sends = e.metaKey || e.ctrlKey || !enter2On() ||" "const sends = true || e.metaKey || e.ctrlKey || !enter2On() ||"
 # CK694 /compact 等其他指令第一下照寫「已送出」(reason: r45_cmd_enter_twice —— M3 其他斜線指令同一條)
@@ -1231,7 +1231,7 @@ k r40/r40-cmd.js "P.sel = E.length === 1 ? P.items.indexOf(E[0]) : c.arg ? -1 : 
 # CK735 對不到那句沒寫怎麼做(reason: r45_cmd_enter)
 k r40/r40-cmd.js "用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'" "這一席可選:'"
 # CK736 完整名字改成開頭一樣也算(reason: r45_cmd_model_miss_no_preselect)
-k r40/r40-cmd.js "fam(m)].some((x) => x && x === k)" "fam(m)].some((x) => x && x.startsWith(k))"
+k r40/r40-cmd.js ".concat(fam(m)).some((x) => x && x === k)" ".concat(fam(m)).some((x) => x && x.startsWith(k))"
 # CK737 只打 /model 按 Enter 開的選單又預選第一列(連按兩次 Enter 就換成人沒選的模型)(reason: r45_cmd_model_bare_no_preselect —— 9ad07 M-a 續)
 k r40/r40-cmd.js "      open(s, L, '', true); return;" "      open(s, L); return;"
 # CK738 打「/model 」(input)開的選單又預選第一列(reason: r45_cmd_model_bare_no_preselect)
@@ -1328,6 +1328,250 @@ k ws.js 'filter((m) => m && m.id && !m.cli);' 'filter((m) => m && m.id);'
 k r40/r40-cmd.js 'const first = mx === null, same' 'if (!P || !pop) return; const first = false, same'
 # CK804 斜線清單同上:補發的 mousemove 把光棒從第 0 列搶走(reason: r45_menu_one_lit)
 k ws.js 'const first = SL.mx == null, same' 'if (!SL.open) return; const first = false, same'
+# CK742 這個帳號不能用的列沒灰(reason: r46_models_of_rows —— 18992 DESIGN-model-rows-per-account r2,afb95 M4:頁面灰、點不到)
+k r40/r40-model.js "m.unavailable === true ? tr(MO_WHY[m.why] || MO_WHY.not_available) : '', m.unavailable === true]" "'', false]"
+# CK743 沒記到帳號也照 models_of 列(空清單,人沒得選)(reason: r46_models_of_rows —— 18992 r2 補:沒帳號紀錄照 /version 列、不灰)
+k r40/r40-model.js "if (!r || !r.account) return base;" "if (!r) return base;"
+# CK744 舊 aibd 沒有 models_of 也去問(reason: r46_models_of_rows)
+k r40/r40-model.js "if (!b || !moHas()) return null;" "if (!b) return null;"
+# CK745 每畫一次挑選窗就問一次(不是 8 秒內不重讀)(reason: r46_models_of_rows —— 18992 r2 第 3 點)
+k r40/r40-model.js "Date.now() - o.at >= 8000" "Date.now() - o.at >= 0"
+# CK746 回來的品牌跟問的不同也照用(reason: r46_models_of_rows)
+k r40/r40-model.js "|| r.brand !== b) return;" ") return;"
+# CK747 開著的席也只問品牌(新席的帳號),不是這一席跑的帳號(reason: r46_models_of_ask —— afb95 M3 不借新席的帳號)
+k r40/r40-model.js "return sid ? 'seat:' + sid : 'brand:' + b;" "return 'brand:' + b;"
+# CK748 挑選窗的模型列不從 mRows 來(照舊 MODELS,不分帳號)(reason: r46_models_of_pick_hooked —— r40-split S57)
+k r40/shell.js "...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(" "...MODELS[b]&&(false&&r40model.mRows?r40model.mRows("
+# CK749 不能用的列沒標 off / aria-disabled(reason: r46_models_of_pick_hooked —— S58)
+k r40/shell.js $'${st===\'不能用\'?\' off" aria-disabled="true\':\'\'}' ''
+# CK750 點不能用的列照樣選(reason: r46_models_of_pick_hooked —— S59)
+k r40/shell.js "if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')]" "if(false&&[...document.querySelectorAll('#pop .tile.off')]"
+# CK751 不能用的列看起來跟一般列一樣(reason: r46_models_of_pick_hooked)
+k r40/r40-extra.css ".pop .tile.off{opacity:.5;cursor:default}" ".pop .tile.off{}"
+# CK752 /model 選單點灰的列照樣送 seat_model_set(reason: r46_cmd_model_off —— afb95 M4:頁面不送)
+k r40/r40-cmd.js "    if (m.unavailable) { offSay(s, m); return; }" ""
+# CK753 打字完整對上灰的列照樣送(reason: r46_cmd_model_off)
+k r40/r40-cmd.js "if (E.length === 1 && E[0].unavailable) { offSay(s, E[0]); return; }" ""
+# CK754 灰的列沒標 off / aria-disabled(reason: r46_cmd_model_off)
+k r40/r40-cmd.js $'${m.unavailable ? \' off" aria-disabled="true\' : \'\'}' ''
+# CK755 這一席帳號的清單讀完,開著的選單不重畫(第一次開永遠不灰)(reason: r46_cmd_model_off)
+k r40/r40-cmd.js "if (b) X.mReady(b, s).then(" "if (false) X.mReady(b, s).then("
+# CK756 /model 的列不照這一席的帳號(reason: r46_cmd_model_off)
+k r40/r40-cmd.js "const R = X.mRows(b, s, " "const R = null && X.mRows(b, s, "
+# CK757 外框沒有每帳號清單時,把 /version 新席帳號的「不能用」套到這一席(reason: r46_cmd_model_off —— 18992 r2:舊的 unavailable 只給舊路)
+k r40/r40-cmd.js "m && m.unavailable ? Object.assign({}, m, { unavailable: false }) : m" "m"
+# CK758 名字尾巴的括號段不去掉,「Opus 5.5 (1M)」不算 opus 家族(reason: r46_cmd_family_brackets —— 9ad07 N1)
+k r40/r40-cmd.js "for (let i = 0; i < 4 &&" "for (let i = 0; i < 0 &&"
+# CK759 灰的列那一行少了外語(reason: r46_cmd_model_lang)
+k r40/r40-i18n.js "['── /model {x}:{y};沒有送出 ──', [" "['── /model {x}:{y};沒有送出了 ──', ["
+# CK760 對話框給完整席號時當成品牌問(拿到新席帳號的清單)(reason: r46_models_of_ask)
+k r40/r40-model.js '(/^seat_[0-9a-f]{16}$/.test(seat) ? seat : full(seat))' "full(seat)"
+# CK761 mReady 不等這一次讀完就說好了(對話框選單拿不到灰)(reason: r46_models_of_ask)
+k r40/r40-model.js "return o ? o.p.then(() => {}, () => {}) : Promise.resolve(); }" "return Promise.resolve(); }"
+# CK805 /doctor 還在 NOT_HERE 裡攔下(18992 實測 doctor 會交給模型)(reason: r46_slash_measured)
+k r40/r40-cmd.js "  const NOT_HERE = { color:" "  const NOT_HERE = { doctor: '', color:"
+# CK806 /fast 沒攔,照送(從 AIB 送會回這裡不能用)(reason: r46_slash_measured)
+k r40/r40-cmd.js "focus: '', fast: '', 'terminal-setup'" "focus: '', 'terminal-setup'"
+# CK807 aibd 回 slash_refused 時頁面寫「沒送出:slash_refused」(露代號)(reason: r46_slash_measured)
+k ws.js "=== 'slash_refused') return '這個指令不能從 AIB 打給 AI;什麼都沒送出';" "=== 'slash_refused_x') return '';"
+# r46 「AI 登入」每列「編輯」(Andy 12-18「為什麼 沒有編輯?」;9ad07):改名 acct_label、重綁用的瀏覽器 acct_browser
+# CK815 「編輯」鈕不見了(reason: r46_acct_edit_button)
+k r40/r40-acct.js 'edOk(r) ? `<button type="button" data-r40ed=' 'false ? `<button type="button" data-r40ed='
+# CK816 開編輯不收設額度的框(兩個框疊在同一列)(reason: r46_acct_edit_open)
+k r40/r40-acct.js "ST.edB = ST.edB0 = r.ed.br; ST.capAt = ''; ST.capV = '';" "ST.edB = ST.edB0 = r.ed.br;"
+# CK817 名稱沒動也送(aibd 的預設名「主帳號」被存成本人取的名,之後不再跟語系)(reason: r46_acct_edit_unchanged_not_sent)
+k r40/r40-acct.js "nameCh = has('acct_label') && name !== String(ST.edV0 || '').trim()," "nameCh = has('acct_label'),"
+# CK818 改名送錯帳號代號(reason: r46_acct_edit_rename_send)
+k r40/r40-acct.js "{ type: 'acct_label', id, label: name }" "{ type: 'acct_label', id: r.mv.pv, label: name }"
+# CK819 41 個字也送(reason: r46_acct_edit_len_refused)
+k r40/r40-acct.js "Array.from(name).length <= 40)) {" "Array.from(name).length <= 400)) {"
+# CK820 名稱長度照 UTF-16 數(40 字裡有表情符號被擋;aibd 照碼點數)(reason: r46_acct_edit_len_code_points)
+k r40/r40-acct.js "!(Array.from(name).length >= 1 && Array.from(name).length <= 40)" "!(name.length >= 1 && name.length <= 40)"
+# CK821 名稱被拒還接著送瀏覽器(reason: r46_acct_edit_refused)
+k r40/r40-acct.js "if (brCh && !bad) {" "if (brCh) {"
+# CK822 被拒的原因露代號(不走四語表)(reason: r46_acct_edit_refused)
+k r40/r40-acct.js "return W[c] ? w(c) : lwhy(c); };" "return lwhy(c); };"
+# CK823 選「這個頁面的瀏覽器」送成空字(aibd 只收 null)(reason: r46_acct_edit_browser_null)
+k r40/r40-acct.js "browser: ST.edB || null });" "browser: ST.edB });"
+# CK824 API Key 的列也出瀏覽器那一格(它不重綁)(reason: r46_acct_edit_browser_only_relink_rows)
+k r40/r40-acct.js "has('acct_browser') && !!(r && r.rl) && Array.isArray(ST.brs);" "has('acct_browser') && Array.isArray(ST.brs);"
+# CK825 aibd 記的瀏覽器這台找不到就不列(選單掉回第一項,一存就被換掉)(reason: r46_acct_edit_browser_kept)
+k r40/r40-acct.js "if (L && ST.edB && !L.some((x) => x.id === ST.edB)) L.push(" "if (false) L.push("
+# CK826 瀏覽器被拒還把框收掉(reason: r46_acct_edit_refused)
+k r40/r40-acct.js "if (!bad) edShut();" "edShut();"
+# CK827 「編輯」不跟 <html lang>(reason: r46_acct_edit_four_lang)
+k r40/r40-acct.js "edit: ['編輯', 'Edit', '編集', '편집']" "edit: ['編輯', '編輯', '編輯', '編輯']"
+# CK828 瀏覽器清單收進壞的項(沒有 name 的)(reason: r46_acct_edit_browser_pick)
+k r40/r40-acct.js "ST.brs = b.browsers.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string');" "ST.brs = b.browsers.filter((x) => x);"
+# CK829 沒存成的原因寫回清單最底下(離編輯框很遠,看不到;9ad07 12-18)(reason: r46_acct_edit_refused;r46_acct_edit_why_in_box 也紅)
+k r40/r40-acct.js "if (bad) { ST.edErr = said.join(w('semi')); ST.msg = ''; } else {" "if (false) { ST.edErr = said.join(w('semi')); ST.msg = ''; } else {"
+# CK830 主帳號的框少了「改名後不再跟語系」那一行,或每一列都寫(reason: r46_acct_edit_default_hint)
+k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: false };"
+k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: true };"
+# CK831 花錢上限確認窗的列名不換語言(標題照 aibd 的中文;reason: r46_cap_rows_four_lang)
+k r40/r40-owner.js "first.shown.map((x) => [kt(String((x && x.k) || ''))," "first.shown.map((x) => [(String((x && x.k) || '')),"
+# CK835 列的值也拿去換(帳號取名叫「上限」就被改掉;reason: r46_cap_rows_four_lang)
+k r40/r40-owner.js "String((x && x.v) || '')])" "kt(String((x && x.v) || ''))])"
+# CK836 有結果了，「送出中…」那一行還留著(r45_cmd_model_not_a_message)
+k r40/r40-cmd.js "fin = (t, k) => { w.text = t; w.kind = k;" "fin = (t, k) => { say(s, t, k);"
+# CK837 「最近使用」少了日文(先紅在 r41_i18n_table_whole;後面還有 r46_slash_recent_lang)
+k r40/r40-i18n.js "['Recently used', '最近使ったもの'," "['Recently used', '',"
+# CK636 草稿暫存預設秒數不是 3(reason: r46_draft_saved_after_pause —— 先紅;r46_draft_secs_setting 排在後面 —— 9ad07「預設 3 秒、設定 1–30」)
+k ws.js "DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 3;" "DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 5;"
+# CK637 一打字就存、不等停手(reason: r46_draft_saved_after_pause —— Andy「打完字停下來的 n 秒內」)
+k ws.js "DS.t = setTimeout(() => dsSave(m), dsSecs() * 1000);" "dsSave(m);"
+# CK638 再打字沒取消前一個排著的存檔(一直打會一直存)(reason: r46_draft_saved_after_pause)
+k ws.js "if (!DRAFTS_HERE) return; clearTimeout(DS.t); if (DS.t" "if (!DRAFTS_HERE) return; if (DS.t"
+# CK639 只存在分頁卻寫「已儲存」(reason: r46_draft_saved_after_pause —— 9ad07「字照實…不寫『已儲存』」)
+k ws.js "saved: '{t} · {w} 已暫存(這個分頁)'" "saved: '{t} · {w} 已儲存'"
+# CK640 像密碼的那一行也存進分頁(reason: r46_draft_secret_line_not_kept)
+k ws.js "const keep = t.split('\n').filter((l) => { if (SECRETISH.test(l)) { secret += 1; return false; } return true; })" "const keep = t.split('\n').filter((l) => true)"
+# CK641 全都像密碼時,上一份舊草稿還留著(reason: r46_draft_all_secret_none)
+k ws.js "if (!keep.trim()) { draftStore.drop(m); say1(dsW('none')" "if (!keep.trim()) { say1(dsW('none')"
+# CK642 分頁存不了也不說(reason: r46_draft_store_fail_said)
+k ws.js "if (!draftStore.put(m, keep, at)) {" "if (!draftStore.put(m, keep, at) && false) {"
+# CK643 送出成功後暫存的草稿沒刪,重新整理又冒出來(reason: r46_draft_dropped_on_send)
+k ws.js "DS.t = 0; } draftStore.drop(m); }" "DS.t = 0; } }"
+# CK644 送出成功那一行沒叫 dsSent(reason: r46_draft_wiring)
+k ws.js "if (!S.drafts[dk]) dsSent(dk); }" "if (!S.drafts[dk]) void dk; }"
+# CK645 重新整理後蓋掉輸入框已有的字(reason: r46_draft_not_over_typed)
+k ws.js "if (!String(S.drafts[m] || '').trim()) { S.drafts[m] = x.t;" "if (true) { S.drafts[m] = x.t;"
+# CK646 「已還原」每換一次對話就說一次(reason: r46_draft_restore_told_once)
+k ws.js "if (!r) return; delete DS.rest[m]; say(" "if (!r) return; say("
+# CK647 Ez2 主機那一框也排存檔(reason: r46_draft_not_in_ez2_frame)
+k ws.js "function dsArm(m) { if (!DRAFTS_HERE) return;" "function dsArm(m) {"
+# CK648 換到那個對話時不說還原了(reason: r46_draft_wiring)
+k ws.js "S.hint = ''; dsTell(m);" "S.hint = '';"
+# CK649 打字沒排存檔(reason: r46_draft_wiring)
+k ws.js "    dsArm(S.mode === 'shared' ? 'shared' : S.mode); // r46" "    void (S.mode); // r46"
+# CK650 英文那份混了中文(reason: r46_draft_four_languages)
+k ws.js "saved: '{t} · {w} saved for now (this tab)'" "saved: '{t} · {w} 已暫存 (this tab)'"
+# CK651 aibd 給了版號也不寫(reason: r46_model_version_label —— Andy「沒有帶出數字版號，這非常重要」)
+k ws.js "label: ((v, i) => (v ? v + (i && i !== v ? '(' + i + ')' : '') : ''))" "label: ((v, i) => '')"
+# CK652 版號跟 id 一樣時寫兩次(reason: r46_model_version_label)
+k ws.js "(v ? v + (i && i !== v ? '(' + i + ')' : '') : '')" "(v ? v + (i ? '(' + i + ')' : '') : '')"
+# CK653 設定頁收 0 秒(reason: r46_draft_secs_page)
+k r40/r40-set.js "const drOk = (n) => Number.isInteger(n) && n >= 1 && n <= 30;" "const drOk = (n) => Number.isInteger(n) && n >= 0 && n <= 30;"
+# CK654 存設定那支收超過 30 秒(reason: r46_draft_secs_same_key)
+k r40/r40-data.js "draftSecsSave: (n) => { if (!(Number.isInteger(n) && n >= 1 && n <= 30)) return false;" "draftSecsSave: (n) => { if (!(Number.isInteger(n) && n >= 1 && n <= 99)) return false;"
+# CK655 時間的月份少一(reason: r46_draft_restored_empty_box)
+k ws.js "d.getFullYear() + '-' + p(d.getMonth() + 1)" "d.getFullYear() + '-' + p(d.getMonth())"
+# CK657 共同對話裡打 /login 照樣送給全部 AI(reason: r46_nothere_shared_blocked —— 9ad07 (d)「共同對話也攔…不送給任何 AI」)
+k r40/r40-cmd.js "const sh = !s && typeof window.__seatMode === 'function' && window.__seatMode() === 'shared';" "const sh = false;"
+# CK658 對話那一行沒有去處鈕,「AI 登入」點不到(reason: r46_nothere_go_button —— Andy「一樣要能 點擊帶到 AI登入 設定頁」)
+k r40/r40-cmd.js "(g && canGo() ?" "(false && canGo() ?"
+# CK659 去處鈕按了沒反應(reason: r46_nothere_go_button)
+k r40/r40-cmd.js "if (g) { e.preventDefault(); goTo(g.getAttribute('data-cmdgo')); return; }" "if (g) { e.preventDefault(); return; }"
+# CK660 只打 / 就把這裡不能用的六個全列出來擋眼(reason: r46_nothere_menu_list)
+k r40/r40-cmd.js "const k = String(q || '').toLowerCase(); return k ?" "const k = String(q || '').toLowerCase(); return true ?"
+# CK661 選單的灰列變成能選、Enter 放進框(reason: r46_nothere_menu_grey)
+k ws.js '<div class="slr off" role="option" aria-disabled="true" aria-selected="false"><b>' '<div class="slr" role="option" data-slpick="${esc(x.name)}"><b>'
+# CK662 選單沒有「這裡不能用」那組,打 /log 看不到 /login(reason: r46_nothere_grey_drawn —— Andy「/login 應該一樣要帶出 /login 但灰階」)
+k ws.js 'aria-label="skill 清單">${body}${nh}${L.length' 'aria-label="skill 清單">${body}${L.length'
+# CK663 共同對話裡攔下了卻沒畫那一行說明(reason: r46_nothere_shared_row_drawn)
+k ws.js "actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort(" "actRows()).sort("
+# CK664 AI 登入已開著再按去處鈕,反而收起來(reason: r46_lb_open_once)
+k r40/r40-acct.js "    if (typeof LBC !== 'undefined' && LBC === k && document.querySelector('#lbp.up')) return true;" "    if (false) return true;"
+# CK665 去處鈕可以開左下任何一格(不只兩個去處)(reason: r46_lb_open_once)
+k r40/r40-acct.js "if (!LB_GO.includes(k) || typeof lbOpen !== 'function') return false;" "if (typeof lbOpen !== 'function') return false;"
+# CK666 灰列的說明英文畫面還是中文(reason: r46_nothere_four_languages)
+k r40/r40-i18n.js "'這裡不能用 · 改用左下的 AI 登入': [" "'這裡不能用 · 改用左下的AI登入': ["
+# CK667 灰列後面沒寫改去哪裡(reason: r46_nothere_menu_list)
+k r40/r40-cmd.js "const GO_HINT = { ai: '改用左下的 AI 登入'," "const GO_HINT = { ai: '',"
+# CK668 灰列跟可選的一樣亮,看不出不能選(reason: r46_nothere_grey_drawn)
+k r40/r40-extra.css ".slpop .slr.off>b{opacity:.65}" ""
+# CK669 顏色的去處還寫不存在的「設定 → 外觀」(reason: r45_cmd_enter —— r40 沒有那一頁,顏色在左下「佈景」)
+k r40/r40-cmd.js "color: '要換顏色請按左下「佈景」'" "color: '要換顏色請到「設定 → 外觀」'"
+# CK846 /color 在可選的和灰的兩組各列一次(reason: r46_nothere_listed_once)
+k ws.js "if (seen.has(k) || nhas(k)) return;" "if (seen.has(k)) return;"
+# CK847 共同對話打 /login 按送出鈕,照樣送給全部 AI(reason: r46_nothere_shared_send_button)
+k r40/r40-cmd.js "      if (nope(s, c)) { e.preventDefault();" "      if (s && nope(s, c)) { e.preventDefault();"
+# CK670 附件上限不看 aibd 回報,永遠 4(reason: r46_att_max_from_aibd —— Andy「截圖上限開放至8張」;9ad07「頁面以 aibd 回報的上限為準」)
+k ws.js "const attMax = () => { const a = attCap(); return a ? a.max : ATT_OLD; };" "const attMax = () => ATT_OLD;"
+# CK671 設定頁改了上限,對話框還照舊的數字(不看外框)(reason: r46_att_max_from_aibd)
+k ws.js "a = attCapOf(R && R._ver); } catch (e) { a = null; }" "a = null; } catch (e) { a = null; }"
+# CK672 舊 aibd 沒報也當 8(它只收 4,送出整封被擋)(reason: attach_media_rules —— 舊的接線檢查先紅;r46_att_max_from_aibd 同一件事排在後面)
+k ws.js "const ATT_OLD = 4, ATL_SET" "const ATT_OLD = 8, ATL_SET"
+# CK673 一次貼太多張只出一行字、不跳小窗(reason: r46_att_every_over_opens —— 先紅;att_max_counts_text 排在後面 —— Andy「如果超過，要跳出限置頁可設定」)
+k ws.js "if (good.length > room) { say1(attFull()); attOver(good.length - room); }" "if (good.length > room) { say1(attFull()); }"
+# CK674 小窗沒說這次幾個沒放進來(reason: r46_att_over_dialog)
+k ws.js '${ATL.miss ? `<p>${esc(' '${false ? `<p>${esc('
+# CK675 小窗收超出範圍的數字照送(reason: r46_att_set_inline)
+k ws.js "if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { ATL.val" "if (false) { ATL.val"
+# CK676 小窗改好了,外框與這一框還是舊數字(reason: r46_att_set_inline)
+k ws.js "{ const a = attCapOf(v); if (a) a.max = n; }" "{ }"
+# CK677 aibd 回 too_many_attachments 時不跳小窗、不換數字(reason: r46_att_every_over_opens)
+k ws.js "if (rgCode(e) === 'too_many_attachments') {" "if (false) {"
+# CK678 設定頁收超出範圍的數字照送(reason: r46_att_settings_page)
+k r40/r40-set.js "if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { AT.msg" "if (false) { AT.msg"
+# CK679 舊 aibd 的設定頁寫錯數字(reason: r46_att_settings_page)
+k r40/r40-set.js "fill(ATW.old, AT_OLD)" "fill(ATW.old, 8)"
+# CK680 「前往設定」換了頁卻沒捲到附件上限(reason: r46_att_open_set)
+k r40/r40-acct.js $'const el = /^r40[a-z]{1,8}$/.test(String(id || \'\')) ? document.getElementById(id) : null;' "const el = null;"
+# CK681 小窗標題英文畫面還是中文(reason: r46_att_four_languages)
+k r40/r40-i18n.js "['一次最多 {n} 個', [" "['一次最多 {n} 個 ', ["
+# CK682 小窗不是對話框(讀屏軟體不知道要先處理它)(reason: r46_att_over_dialog)
+k ws.js 'role="dialog" aria-modal="true" aria-labelledby="atlh"' 'role="region" aria-labelledby="atlh"'
+# CK683 附件列那行說明又寫死 4 個(reason: r46_att_max_from_aibd)
+k ws.js '最多 ${attMax()} 個)</span>' '最多 4 個)</span>'
+# CK840 共同對話第 5 張以後的圖不見了也不說(reason: r46_group_images_follow_limit)
+k r40/r40-chat-data.js "const all = c.imgs || [], most = typeof window.__attMax === 'function' ? window.__attMax() : 4," "const all = c.imgs || [], most = 4,"
+# CK841 超過上限的圖直接丟掉(reason: r46_group_images_follow_limit)
+k r40/r40-chat-data.js "for (const k of rest) if (window.__compose) window.__compose.add(k);" ""
+# CK686 拿掉窄畫面短句那段 @media,窄畫面又回到長句、「看得到」後面被省略號吃(reason: r46_group_marker_short_true —— aeb5c L1;改的是產生檔,r40_regen_equals_dist 也會紅)
+k r40/chat.css "@media (max-width:800px){" "@media (max-width:1px){x"
+# CK687 中文短句換回不實的「有 @ 只送給」(reason: r40_regen_equals_dist —— 先紅;r46_group_marker_short_true 排在後面 —— afb95 M1:有 @ 那句別的 AI 一樣讀得到)
+k r40/chat.css "沒 @ 叫全部回、有 @ 只叫到的" "沒 @ 送全部、有 @ 只送給他"
+# CK688 英文短句前段太長,360px 時「can read」也被省略號吃(reason: r40_regen_equals_dist —— 先紅;r46_group_marker_short_fits_360 排在後面 —— afb95 L1 條件 2,算的寬度、不是量的)
+k r40/chat.css "Group chat · every AI can read · no @ asks all" "Group chat in this shared room with all the seats · every AI can read · no @ asks all"
+# CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動;下一行第二個字串裡真的有一個 U+200B)(reason: r40_regen_equals_dist —— 先紅;r46_group_marker_no_hidden_chars 排在後面 —— afb95 L1 條件 3)
+k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" "@ 없으면​ 모두, @ 하면 그 AI만"
+# CK690 不知道版號的別名列又寫回長句(reason: r40_models_catalog_labels —— 先紅;r40_r22_model_menu 排在後面 —— 18992 r46 模型列:只寫別名 + 一小句)
+k r40/r40-data.js "return tr('{a} · 還不知道版號'" "return tr('{a}(還沒有夥伴說過它是哪一版)'"
+# CK691 英文那一小句沒翻(reason: r40_r22_every_key —— 先紅;r40_r22_model_menu 排在後面 —— 四語)
+k r40/r40-data.js "'{a} · 還不知道版號': '{a} · version not known yet'" "'{a} · 還不知道版號x': '{a} · version not known yet'"
+# CK848 共同對話打 /login 攔下了卻看不到說明(那一行被群組那一層蓋著)(reason: r46_nothere_shared_said)
+k r40/r40-cmd.js "if (sh && typeof window.__wsSay === 'function') window.__wsSay(m, 'err');" ""
+# CK849 灰的那一列淡兩次,字看不見(reason: r46_nothere_grey_drawn)
+k r40/r40-extra.css ".slpop .slr.off{cursor:default;opacity:1}" ".slpop .slr.off{cursor:default}"
+# CK850 共同對話超過 aibd 的上限時,圖丟掉、字照送(reason: r46_group_too_many_puts_back —— afb95 L1)
+k r40/r40-chat-data.js "if (tooMany(e)) throw e; if (e" "if (e"
+# CK851 超過上限後頁面還照舊的數字(reason: r46_group_too_many_puts_back)
+k r40/r40-chat-data.js "if (mx && window.__attSet) window.__attSet(mx);" ""
+# CK852 整句沒送,字也沒放回輸入框(reason: r46_group_too_many_puts_back)
+k r40/r40-chat-data.js "textBack(); putBack(c.re);" "putBack(c.re);"
+# CK853 字放回時跑進現在開著的那一席(reason: r46_shared_back_not_in_seat)
+k ws.js "const here = S.mode === 'shared', i = here ?" "const here = true, i = here ?"
+# CK854 圖沒送出的原因露代號(reason: r40_grp_img_fail_drops_text —— 舊的那條先紅;r46_group_image_why_plain 同一件事排在後面)
+k r40/r40-chat-data.js "'沒連上 AIB' : 'AIB 沒收下'; };" "'沒連上 AIB' : c; };"
+# CK855 圖沒送出就不見了(reason: r40_grp_img_fail_drops_text —— 舊的那條先紅;r46_group_image_why_plain 排在後面)
+k r40/r40-chat-data.js "只送了字;圖還在輸入框'; putBack();" "只送了字;圖還在輸入框';"
+# CK856 先送了 8 個卻寫「沒放進來」(reason: r46_group_images_follow_limit —— afb95 L2;人會重貼重送)
+k r40/r40-chat-data.js "window.__attOver(rest.length, imgs.length);" "window.__attOver(rest.length);"
+# CK857 小窗不說先送了幾個(reason: r46_att_over_shared_says_sent)
+k ws.js "ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0;" "ATL.sent = 0;"
+# CK858 打 /login 框下還寫「會送給全部」(reason: r46_nothere_no_send_all_hint —— afb95 N1)
+k r40/r40-chat-data.js "!String(v).match(AT) && !cmdOff(v);" "!String(v).match(AT);"
+# CK859 送出失敗的紅字,停手 3 秒後被「已暫存」蓋掉(reason: r46_draft_keeps_error_said —— aeb5c M1)
+k ws.js "const say1 = dsQuiet(m) ? () => {} : say;" "const say1 = say;"
+# CK860 人換到別的對話,「某某 已暫存」寫在這一個的框下(reason: r46_draft_keeps_error_said —— afb95 N2)
+k ws.js "const dsQuiet = (m) => S.mode !== m || " "const dsQuiet = (m) => "
+# CK861 甲打完 3 秒內換到乙打字,甲的沒存(reason: r46_draft_switch_saves_both —— aeb5c L1)
+k ws.js "if (DS.t && DS.m !== m) dsSave(DS.m);" ""
+# CK862 共同對話送出後馬上重新整理,送過的那句又回到框裡(reason: r46_draft_emptied_dropped_now —— aeb5c L2)
+k ws.js "{ draftStore.drop(m); return; } DS.t = setTimeout" "{ } DS.t = setTimeout"
+# CK863 淺色的去處鈕字太淡(reason: r46_nothere_grey_drawn —— aeb5c L3)
+k r40/r40-extra.css ":root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300)" ":root[data-theme=light] .cmdgo{color:var(--gold)"
+# CK864 整句沒送、放回時少了「回覆某一句」,再按就送給全部(reason: r46_group_reply_put_back —— afb95 L3)
+k r40/r40-chat-data.js "textBack(); putBack(c.re);" "textBack(); putBack();"
+# CK865 只有圖的沒送,也少了回覆(reason: r46_group_reply_put_back)
+k r40/r40-chat-data.js "if (c.re && window.__compose && window.__compose.back) window.__compose.back(c.re, []);" ""
+# CK866 連不上 AIB 時,共同對話的字不見(reason: r46_group_any_fail_puts_back —— afb95 N6)
+k r40/r40-chat-data.js "putBack(c.re, !!imgNote); textBack(); say();" "say();"
+# CK867 附件拿完了,「附件一次最多 N 個」還掛著(reason: r46_att_note_gone_after_close —— aeb5c L3)
+k ws.js "if (CT.note && CT.note === ATL.note) { CT.note = ''; render(); }" ""
+# CK868 附件說明那一行在淺色太淡(reason: r46_att_note_gone_after_close)
+k r40/r40-extra.css ":root[data-theme=light] .ctn:not(.ctmiss){color:var(--gold-tx,#8a6300)}" ""
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

@@ -18,7 +18,7 @@ k apps/web/dist/ws.js "return P ? P.some(on) : en.length > 0 || x.kind === 'link
 k apps/web/dist/ws.js "x.name.toLowerCase().includes(q) || String(desc || '').toLowerCase().includes(q) ||" "x.name.toLowerCase().includes(q) || (void desc, false) ||"
 # SL4 typing with nothing matching still shows an empty box (red on slash_no_match_shown)
 # 001c4 12-15 重錨:沒符合時收起改成 if (!body) return SL_NONE(51d9d195c0)
-k apps/web/dist/ws.js "    if (!body) return SL_NONE;" "    if (false) return SL_NONE;"
+k apps/web/dist/ws.js "    if (!body && !nh) return SL_NONE;" "    if (false) return SL_NONE;"
 # SL5 a description is put in as markup (red on slash_plain_text)
 k apps/web/dist/ws.js "<small>\${esc(String(x.description || '').replace(/\\s+/g, ' ').slice(0, 160))}</small>" "<small>\${String(x.description || '').replace(/\\s+/g, ' ').slice(0, 160)}</small>"
 # SL6 keys pressed while picking a character (注音 / IME) move the list (red on slash_enter_taken_while_composing)

@@ -90,6 +90,48 @@
     N.busy = false; repaint();
   }
 
+  /* ---------- 草稿停手幾秒暫存(r46;預設 3,1–30;存在這台瀏覽器,不經 aibd:讀寫走 r40data.draftSecs / draftSecsSave,ws.js dsSecs 讀同一個鍵) ---------- */
+  const DR_DEF = 3;
+  const DRW = { title: '草稿暫存', now: '打字停下 {n} 秒,就把輸入框的草稿暫存在這個分頁;重新整理後放回。關掉分頁就不在了。', n1: '停下', n2: '秒就暫存', nLabel: '停下幾秒暫存(1–30)', save: '改成這個秒數', done: '已改成停下 {n} 秒暫存。', bad: '秒數要是 1 到 30。', fail: '沒改成:這台瀏覽器不讓這頁存設定。' };
+  const drOk = (n) => Number.isInteger(n) && n >= 1 && n <= 30;
+  const D = { msg: null };
+  const drGet = () => { const d = window.r40data, v = d && typeof d.draftSecs === 'function' ? d.draftSecs() : DR_DEF; return drOk(v) ? v : DR_DEF; };
+  function drHtml() {
+    const n = drGet();
+    const num = `<div class="seg r40drn"><span>${esc(DRW.n1)}</span><input type="number" data-r40drnum min="1" max="30" step="1" value="${n}" aria-label="${esc(DRW.nLabel)}"><span>${esc(DRW.n2)}</span><button type="button" class="s" data-r40drset>${esc(DRW.save)}</button></div>`;
+    return sec('r40dr', DRW.title, `<p>${esc(DRW.now.replace('{n}', String(n)))}</p>${num}${msgHtml(D.msg)}`);
+  }
+  function drSet(n) {
+    if (!drOk(n)) { D.msg = { bad: true, text: DRW.bad }; repaint(); return; }
+    const d = window.r40data, done = !!(d && typeof d.draftSecsSave === 'function' && d.draftSecsSave(n));
+    D.msg = done ? { bad: false, text: DRW.done.replace('{n}', String(n)) } : { bad: true, text: DRW.fail };
+    repaint();
+  }
+
+  /* ---------- 附件上限(r46;Andy「截圖上限開放至8張，也要有一個設定頁」;9ad07 (e);18992 DESIGN-attach8 bee2dc02):
+     數字只照 aibd 的 capabilities.attach {max, min, ceiling};改用 attach_limit_set {max}(只在本機頁面)。舊 aibd 沒報 ⇒ 寫固定 4、沒有鈕 ---------- */
+  const AT_SET = 'attach_limit_set', AT_OLD = 4;
+  const ATW = { title: '附件上限', now: '一次最多 {n} 個(圖、長文、檔案合計)。', range: '可設 {n}–{m} 個。', old: '這版 AIB 固定一次最多 {n} 個,要新版才能改。', n1: '一次最多', n2: '個', save: '改成這個數', bad: '要是 {n} 到 {m} 之間的整數', done: '已改成一次最多 {n} 個', pageOnly: '只能在這台 AIB 自己的頁面改。', fail: '沒改成:' };
+  const atCap = () => { const V = (ST.ver && ST.ver()) || {}, a = V.capabilities && V.capabilities.attach; return a && typeof a === 'object' && Number.isInteger(a.max) && a.max >= 1 ? a : null; };
+  const AT = { busy: false, msg: null };
+  const fill = (t, n, m) => t.replace('{n}', String(n)).replace('{m}', String(m));
+  function atHtml() {
+    const a = atCap();
+    if (!a) return sec('r40at', ATW.title, `<p>${esc(fill(ATW.old, AT_OLD))}</p>`);
+    const lo = Number.isInteger(a.min) && a.min >= 1 ? a.min : 1, can = Number.isInteger(a.ceiling) && has(AT_SET) && !AT.busy, dis = can ? '' : ' disabled';
+    const num = Number.isInteger(a.ceiling) && has(AT_SET) ? `<div class="seg r40atn"><span>${esc(ATW.n1)}</span><input type="number" data-r40atnum min="${lo}" max="${a.ceiling}" step="1" value="${a.max}"${dis} aria-label="${esc(ATW.n1)}"><span>${esc(ATW.n2)}</span><button type="button" class="s" data-r40atset${dis}>${esc(ATW.save)}</button></div><p class="dim">${esc(fill(ATW.range, lo, a.ceiling))}</p>` : '';
+    return sec('r40at', ATW.title, `<p>${esc(fill(ATW.now, a.max))}</p>${num}${msgHtml(AT.msg)}`);
+  }
+  async function atSet(v) {
+    const a = atCap(); if (AT.busy || !a || !Number.isInteger(a.ceiling) || !has(AT_SET)) return;
+    const lo = Number.isInteger(a.min) && a.min >= 1 ? a.min : 1;
+    if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { AT.msg = { bad: true, text: fill(ATW.bad, lo, a.ceiling) }; repaint(); return; }
+    AT.busy = true; AT.msg = null; repaint();
+    try { const r = await own(AT_SET, { max: v }, '附件上限改成一次 ' + v + ' 個'), got = r && Number.isInteger(r.max) ? r.max : v; a.max = got; AT.msg = { bad: false, text: fill(ATW.done, got) }; }
+    catch (e) { AT.msg = { bad: true, text: codeOf(e) === 'page_only' ? ATW.pageOnly : said(e) || ATW.fail + (codeOf(e) || '連不上') }; }
+    AT.busy = false; repaint();
+  }
+
   /* ---------- AI 互傳上限(ws.js tlHtml / tlSet;5b560 DESIGN-talk-limit-switch r0):talk_limit_status → {level, seat_per_hour, cabin_per_hour, round_limit};talk_limit_set {level} ---------- */
   // 只動「一席一小時」;整艙一小時與兩席 40 輪不管哪一檔都在(數字照 aibd 給的寫)。按一檔就送
   const TL_ST = 'talk_limit_status', TL_SET = 'talk_limit_set', TL_LV = ['standard', 'wide', 'off'];
@@ -346,7 +388,7 @@
   });
 
   /* ---------- 畫 / 讀 ---------- */
-  const body = () => omHtml() + naHtml() + tlHtml() + aqHtml() + pvHtml();
+  const body = () => omHtml() + naHtml() + tlHtml() + drHtml() + atHtml() + aqHtml() + pvHtml();
   function html() {
     if (Date.now() - ST.at > 30000) load(); // 打開設定頁才讀;30 秒內不重讀
     return `<div id="r40set">${body()}</div>`;
@@ -362,10 +404,12 @@
   document.addEventListener('click', (e) => {
     const pv = e.target.closest && e.target.closest('#r40set [data-r40pvopen],#r40set [data-r40pvadd],#r40set [data-r40pvaddgo],#r40set [data-r40pvoff],#r40set [data-r40pvfix],#r40set [data-r40pvfixgo],#r40set [data-r40pvstopno],#r40set [data-r40pvstopgo],[data-r40pvdlg] [data-r40pvno],[data-r40pvdlg] [data-r40pvyes]');
     if (pv) { pvClick(pv); return; }
-    const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset],#r40set [data-r40naon],#r40set [data-r40naset],#r40set [data-r40tlset],#r40set [data-r40aqask],[data-r40aqdlg] [data-r40aqno],[data-r40aqdlg] [data-r40aqgo]'); if (!t) return;
+    const t = e.target.closest && e.target.closest('#r40set [data-r40omask],#r40set [data-r40omno],#r40set [data-r40omset],#r40set [data-r40naon],#r40set [data-r40naset],#r40set [data-r40tlset],#r40set [data-r40drset],#r40set [data-r40atset],#r40set [data-r40aqask],[data-r40aqdlg] [data-r40aqno],[data-r40aqdlg] [data-r40aqgo]'); if (!t) return;
     if (t.hasAttribute('data-r40aqask')) { if (!Q.busy) { Q.ask = true; Q.err = ''; aqDlg(); } return; } // 結束 AIB 第一下:只開警告窗
     if (t.hasAttribute('data-r40aqno')) { Q.ask = false; aqDlg(); return; }
     if (t.hasAttribute('data-r40aqgo')) { aqGo(); return; }
+    if (t.hasAttribute('data-r40atset')) { const i = document.querySelector('#r40set [data-r40atnum]'), v = i ? Number(i.value) : NaN; atSet(v); return; } // 附件上限:按鈕才送
+    if (t.hasAttribute('data-r40drset')) { const i = document.querySelector('#r40set [data-r40drnum]'), v = i ? Number(i.value) : NaN; drSet(v); return; } // 草稿暫存秒數:按鈕才存(打字中不存)
     if (t.hasAttribute('data-r40tlset')) { tlSet(t.getAttribute('data-r40tlset')); return; } // AI 互傳上限:按一檔就送
     // 自動接續上限:開 = 用記得的次數(沒有就 5);關 = 0;次數改完按「改成這個次數」才送(打字中不送)
     if (t.hasAttribute('data-r40naon')) { naSet(t.checked ? (naOk(N.n) && N.n > 0 ? N.n : NA_DEF) : 0); return; }
@@ -374,6 +418,6 @@
     if (t.hasAttribute('data-r40omno')) { O.ask = false; repaint(); return; }
     omSet(t.getAttribute('data-r40omset'));
   });
-  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.get = o.get || null; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, Q, aqHtml, aqGo, aqEnd, aqHeard, PV, pvHtml, pvLoad, pvClick, pvStart, pvStop, pvAsk, ST } };
+  window.r40set = { html, repaint, load, init(o) { ST.act = o.act; ST.ver = o.ver; ST.get = o.get || null; ST.at = 0; }, _t: { O, omHtml, omSet, omLoad, N, naHtml, naSet, naLoad, TL, tlHtml, tlSet, tlLoad, D, drHtml, drSet, drGet, AT, atHtml, atSet, Q, aqHtml, aqGo, aqEnd, aqHeard, PV, pvHtml, pvLoad, pvClick, pvStart, pvStop, pvAsk, ST } };
   if (typeof window.__r40setHook === 'function') window.__r40setHook();
 })();

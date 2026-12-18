@@ -47,6 +47,10 @@ css = css.replace(/\[style="/g, '[data-st="');
   css += `\n${SH}{margin-top:24px;outline:2px solid var(--gold);outline-offset:4px;border-radius:12px}`
     + `\n${SH}::before{position:absolute;left:0;bottom:100%;margin-bottom:7px;font-size:12px;line-height:1.3;font-weight:600;color:var(--text);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}`
     + W.map(([l, t]) => `\n${l ? `:root:lang(${l}) ` : ''}${SH}::before{content:"● ${t}"}`).join('') + '\n';
+  // aeb5c VERIFY-r45-pv7 L1(9ad07 r46 第 7 顆;afb95 核過短句):<=800px 長句尾巴被省略號吃 ⇒ 換短句,仍單行(那行絕對定位貼在框上方,兩行會蓋到上一則);
+  //   「都看得到 / can read」那段仍在 @ 段前:最窄也只會吃到 @ 那段的尾巴
+  const WS = [['', '共同對話 · AI 都看得到 · 沒 @ 叫全部回、有 @ 只叫到的'], ['en', 'Group chat · every AI can read · no @ asks all; @ asks only them'], ['ja', '共同チャット · 全 AI が読めます · @ なしは全員、@ ありはその AI だけ'], ['ko', '공동 대화 · 모든 AI가 읽음 · @ 없으면 모두, @ 하면 그 AI만']];
+  css += '@media (max-width:800px){' + WS.map(([l, t]) => `${l ? `:root:lang(${l}) ` : ''}${SH}::before{content:"● ${t}"}`).join('') + '}\n';
 }
 // C26(Andy 12-15 親口,9ad07 轉;這一條刻意偏離 r40b):「AI 在做什麼」小要更小、大要更大,中不動(小 24 → 18 px、大 38 → 52 px)。
 //   頭像格 .rmo 是之後放人偶的容器:三個尺寸變數 --rm-d-s / -m / -l、比例 --rm-ar(寬 / 高,預設 1;人偶可設 3/4)、圓角 --rm-r(預設圓);
@@ -196,6 +200,11 @@ for (const [name, f] of JS) {
   // C31(39ac5 12-16,9ad07 排的第三件「讀串只拿新的 + 舊的分段讀」):共同對話最上面一列「看更早的對話」,還有更早的(r40-chat-data 的 NX)才畫;
   //   按了交給 r40-chat-data 的 __older(GET ?cursor= 往前讀一段,捲軸停在原本那一則)
   if (name === 'chat-group40.js') s = once(s, "function draw(){const near=atEnd(),rows=[];let p=null,d='';", "function draw(){const near=atEnd(),rows=[];let p=null,d='';if(window.__olderHas&&window.__olderHas()){const w=window.__olderBusy&&window.__olderBusy();rows.push({id:'older',c:'gz-older',h:`<button type=\"button\" data-gzolder${w?' disabled':''}>${w?'讀取中…':'看更早的對話'}</button>`})}", 'C31');
+  // C50(b58db 12-19 r46,afb95 REVIEW-r46-sendrow2 L1):對話框那一層已經在某一席 / 某一項(輸入框寫「只對某位說」),框卻還在共同對話 ⇒ 群組不接手送出,
+  //   讓 ws.js 送去輸入框寫的那一位;以後再漏一顆只換內層的鈕,也不會送給全部人
+  if (name === 'chat-group40.js') s = once(s, "function own(){", "function own(){if(typeof window.__seatMode==='function'&&window.__seatMode()!=='shared')return false;", 'C50');
+  // C51(b58db 12-19 r46,afb95 REVIEW-r46-seven L3、N5):整句沒送 ⇒ 「回覆某一句」也放回(不放回,再按就變成送給全部);人已另點回覆就不蓋。圖放回原本的順序(排在留下的前面)
+  if (name === 'chat-group40.js') s = once(s, "add(k){comp.imgs.push(k);comps()}};", "add(k){comp.imgs.push(k);comps()},back(re,L){if(!comp.re)comp.re=re||'';comp.imgs.unshift(...L);comps()}};", 'C51');
   // C9 群組的品牌小標用 JS 塞 <style>(CSP 擋):建置時算好寫進 chat-brands.css
   // C30(39ac5 12-16,9ad07:盤點 ❌ 6):共同對話的 📸 原本只塞一個 'shot' 字串(打不開的圖,送出時整句沒了)⇒ 交給 r40-chat-data 的 __r40Shot(跟單席同一條 aib-capture 路)
   if (name === 'chat-group40.js') s = once(s, "if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__compose.add('shot');return}", "if(!box.hidden&&g('[data-ct=\"shot\"]')){stop();window.__r40Shot();return}", 'C30');

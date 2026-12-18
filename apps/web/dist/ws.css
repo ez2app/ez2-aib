@@ -2798,6 +2798,12 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .slpop .slr .slhint{font-style:normal;color:var(--dim);white-space:nowrap;font-size:12px}
 .slpop .slr .slkind{font-style:normal;font-size:10px;padding:0 5px;border:1px solid var(--line,#555);border-radius:6px;color:var(--dim);white-space:nowrap}
 .slpop .slft{position:sticky;bottom:0;padding:4px 10px 2px;margin-top:4px;border-top:1px solid var(--line2);background:var(--panel);color:var(--dim);font-size:11px}
+/* 選到的那一列捲進來時,要停在底下那行提示的上面,不是被它蓋住(提示行是黏在底的)。
+   提示行的字會跟著「字的大小」放大(--fz),留的高度也要跟著:固定的 11px(內距、邊線、間距)+ 一行字 19px × 倍數;預設 = 30px */
+.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}
+/* 新版對話框的外框(.fr)有一層半透明的底,蓋在整個框上;斜線清單與 @ 清單沒有自己的層,會被它蓋暗(字只剩大約一半亮)。
+   讓兩張清單站到外框的底色上面;舊版頁面沒有 .fr,這一條不會生效 */
+.box.ctr:has(>.fr)>.slpop,.box.ctr:has(>.fr)>.atpop{position:relative;z-index:1}
 /* 管這個站的 AI:網站細節裡的一區;名字與按鈕一列,確認與選角色在同一位底下展開 */
 .bnd{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:9px;overflow:hidden}.bnd>*{padding:8px 10px}.bnd>*+*{border-top:1px solid var(--line2)}
 .bndh,.bndn{font-size:12px;line-height:1.45;color:var(--dim)}.bndw{display:flex;flex-direction:column;gap:8px}.bnds{display:flex;align-items:center;gap:8px;min-width:0}

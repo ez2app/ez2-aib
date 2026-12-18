@@ -48,7 +48,7 @@ k ws.js "AIB_PAGE.busy('ws.sending', () =>" "AIB_PAGE.busy('ws.sending_off', () 
 # SW7 首頁也自動換(它有自己的「重新載入」;swap_home_page_not_auto)
 k aib-page.js "if (id === AUTH.ver || AUTH.swap || !/^\/r40\//.test(w.location.pathname)) return;" "if (id === AUTH.ver || AUTH.swap) return;"
 # RL13 對話框的草稿不看像不像密碼,整行照留(relogin_ws_secret_lines_dropped / relogin_full_chain_drafts)
-k ws.js "if (SECRETISH.test(l)) { secret += 1; return false; }" "if (false) { secret += 1; return false; }"
+k ws.js "const keepL = t.split('\n').filter((l) => { if (SECRETISH.test(l)) {" "const keepL = t.split('\n').filter((l) => { if (false) {"
 # RL14 沒留的段數沒交給 aib-page.js,畫面不說(relogin_ws_secret_lines_dropped)
 k ws.js "return { v: Object.keys(o).length ? o : null, secret };" "return { v: Object.keys(o).length ? o : null, secret: 0 };"
 # RL15 aib-page.js 不數像密碼沒留的段數(relogin_secret_said_before_button)

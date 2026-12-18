@@ -302,7 +302,7 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .gz .gz-e button.gz-rx.gz-agc{font-weight:600}
 /* AI 登入帳號接力(r42;b58db 12-17):額度行與設額度框佔整列(不要擠進名字那一欄);可拖的列顯示抓手游標 */
 .lb9 .it .capl{grid-column:1/-1;color:var(--dim);font-size:12px;line-height:18px}.lb9 .it .capl.bad b{color:var(--red)}
-.lb9 .it .capin{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.lb9 .it .capin label{display:flex;align-items:center;gap:6px;flex:1 1 100%}.lb9 .it .capin .field{width:110px;flex:0 0 auto}
+.lb9 .it .capin{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}.lb9 .it .capin label{display:flex;align-items:center;gap:6px;flex:1 1 100%}.lb9 .it .capin .field{width:110px;flex:0 0 auto}.lb9 .it .capin .field.nm{width:auto;flex:1 1 160px;min-width:0}.lb9 .it .capin .pick{flex:1 1 160px;min-width:0}.lb9 .it .capin .edwhy{flex:1 1 100%;color:var(--red);font-size:12.5px;line-height:18px}.lb9 .it .capin .edhint{flex:1 1 100%;color:var(--dim);font-size:12px;line-height:18px}
 .lb9 .it.ord[draggable=true]{cursor:grab}
 /* 席位「數據與設定」的 Token 消耗曲線動畫(b58db 12-17,Andy「我要很豐富的超炫動畫、但要能節能」;r40-split S35f 加的元素)
    豐富:畫線、面積升起、沿線流光、尖峰光環、最新一小時的點呼吸。節能:只在 .tkc.go(這次開窗曲線第一次出現)跑一次,
@@ -347,9 +347,11 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .qac .qacb{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .qac .qacb>b,.qac .qacb>a,.qac .qacb>code,.qac .qacb>span{overflow-wrap:anywhere;word-break:break-word}
 .qac .qacb small{opacity:.75}
-/* r45 N2(aeb5c VERIFY-r44 f-06 / f-09):成品卡「複製路徑」等小鈕在對話泡泡裡沒有樣式 ⇒ 瀏覽器預設的淺灰底配淺字(深色讀不到);改用佈景的底、字、線 */
+/* r45 N2(aeb5c VERIFY-r44 f-06 / f-09):成品卡「複製路徑」等小鈕在對話泡泡裡沒有樣式 ⇒ 瀏覽器預設的淺灰底配淺字(深色讀不到);改用佈景的底、字、線
+   r46(Andy 12-19「修正那個全白的按鈕」):成品卡下面的「預覽 檔名」、預覽層的「關閉」漏了同一條,一起套 */
+.artvs .s,.artlay header .s,
 .qac .qacb .s{align-self:flex-start;margin-top:3px;font:inherit;font-size:12px;line-height:1.5;padding:2px 10px;border:1px solid var(--line2);border-radius:6px;background:var(--panel2);color:var(--text);cursor:pointer}
-.qac .qacb .s:hover,.qac .qacb .s:focus-visible{border-color:var(--gold)}
+.qac .qacb .s:hover,.qac .qacb .s:focus-visible,.artvs .s:hover,.artvs .s:focus-visible,.artlay header .s:hover,.artlay header .s:focus-visible{border-color:var(--gold)}
 .qac.qa-link .qach{color:var(--gold)}
 /* r45 N1(aeb5c VERIFY-r44 f-04):連結卡的網址原本是瀏覽器預設藍 rgb(0,0,238),深色浮板上讀不到 ⇒ 深色用重點色、淺色用重點色的深字(--gold-tx);網域那行淺色也用深字 */
 .qac .qacb>a{color:var(--gold);text-decoration:underline;text-underline-offset:2px}
@@ -359,6 +361,11 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .arts .artsh{font-size:12px;opacity:.8;margin-bottom:2px}
 .artn{margin-left:6px;padding:0 6px;border:1px solid var(--gold);border-radius:999px;font-size:11.5px;color:var(--gold);cursor:pointer;white-space:nowrap}
 .artvs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.artvs .s{max-width:100%;overflow-wrap:anywhere;text-align:left}
+/* 「讀檔」那一列的「看這張圖」:放在同一列右邊;點開的內容照舊在下面整行 */
+.wkpv{flex-wrap:nowrap;align-items:flex-start;margin-top:0}
+.wkpv>.wkb{flex:1;min-width:0}
+.wkpv>.s{flex:none;margin-top:5px}
 .artnote{display:block;margin-top:4px}
 .artlay{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62)}
 .artlay .artbox{display:flex;flex-direction:column;width:min(92vw,1100px);height:min(88vh,860px);border:1px solid var(--gold);border-radius:12px;background:#15130f;overflow:hidden}
@@ -396,6 +403,23 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .cmdpop .cmdoff{margin-left:auto;font-size:12px;color:#d9a05b}
 .ev.cmdline{margin:8px 0;text-align:center;font-size:12.5px;opacity:.72}
 .ev.cmdline.warn{color:#d9a05b;opacity:.9}
+/* r46 這裡不能用的指令(9ad07 (d)):對話那一行與斜線選單灰列後面的去處鈕;選單那一列字變淡、不能選(鈕照常亮,能點) */
+.cmdgo{margin-left:8px;padding:1px 10px;font:inherit;font-size:12px;line-height:1.6;color:var(--gold);background:none;border:1px solid var(--gold);border-radius:999px;cursor:pointer}
+.cmdgo:hover,.cmdgo:focus-visible{background:var(--gold);color:var(--bg)}
+:root[data-theme=light] .ctn:not(.ctmiss){color:var(--gold-tx,#8a6300)}
+:root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300);border-color:var(--gold-tx,#8a6300)}:root[data-theme=light] .cmdgo:hover,:root[data-theme=light] .cmdgo:focus-visible{background:var(--gold-tx,#8a6300);color:#fff}
+.slpop .slr.off{cursor:default;opacity:1}
+.slpop .slr.off:hover{background:none}
+.slpop .slr.off>b{opacity:.65}
+/* r46 附件上限小窗(9ad07 (e)):body 底下一層、置中;底色 / 字 / 線照變數,深 / 淺 / 奶油都讀得到 */
+.atldlg{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
+.atlbox{max-width:min(420px,calc(100vw - 32px));padding:18px 20px;border-radius:14px;background:var(--panel);color:var(--text);border:1px solid var(--line);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.atlbox>b{display:block;font-size:16px;margin-bottom:6px}
+.atlbox>p{margin:6px 0;font-size:13px;line-height:1.5}
+.atlbox .atlset{display:flex;align-items:center;gap:8px;margin:12px 0 4px}
+.atlbox .atlset input{width:64px;height:32px;padding:0 8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--text);font:inherit;color-scheme:dark}:root[data-theme=light] .atlbox .atlset input{color-scheme:light}
+.atlbox .atlmsg.bad{color:var(--red)}
+.atlbox .atlbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 /* r45 撞上限自動換帳號的倒數卡(r40-relay.js;外框右下，擺在輸入框 / 停止鈕上面，不蓋它們) */
 #rlc{position:fixed;right:18px;bottom:66px;z-index:13;width:min(360px,calc(100vw - 24px))}
 #rlc[hidden]{display:none}
@@ -416,6 +440,36 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .rlc .rll .rlb{grid-column:2;grid-row:1/3;margin-top:0;gap:6px;flex-wrap:nowrap}
 .rlc .rll button{min-height:30px;padding:3px 10px;font-size:12.5px}
 .rlc .rll button.rlnow{background:var(--panel2);color:var(--gold);font-weight:600}
+/* r46「傳訊息給 @席」那一列(ws.js sndAt):平常只到 @席;滑到才多出人格與「標誌 + 模型」那顆鈕。列高展開前後一樣:多出來的都不高過一行字 */
+.wk.snd{cursor:pointer}
+.snd .sndl{display:flex;align-items:center;min-width:0;white-space:pre;overflow:hidden}
+.snd .sndl>span{color:inherit;white-space:pre}.snd .sndto>span{color:inherit}
+.snd .sndto{display:inline-flex;align-items:center;min-width:0;border-radius:6px}
+.snd .sndto>u{flex:none;text-decoration:underline dotted var(--dim);text-underline-offset:3px}
+.snd .sndto:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.snd .sndm{display:inline-flex;align-items:center;gap:8px;min-width:0;padding-left:8px;color:var(--text)}
+.snd .sndm>i{font-style:normal;color:var(--dim)}.snd .sndm>b{font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.snd .sndm>em{flex:none;font-style:normal;font-size:11px;line-height:1.4;color:var(--dim);border:1px solid var(--line2);border-radius:99px;padding:0 7px}
+.snd .sndgo{flex:none;display:inline-flex;align-items:center;gap:6px;height:20px;margin:-2px 0;padding:0 8px 0 3px;border:1px solid transparent;border-radius:99px;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer}
+.snd .sndgo .lg{width:16px;height:16px;cursor:inherit}.snd .sndgo span{color:inherit}
+.snd .sndgo:hover,.snd .sndgo:focus-visible{border-color:var(--gold);color:var(--gold);outline:0}
+.snd .sndx{flex:none;border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}.snd .sndx .wkst{color:var(--gold2)}
+.snd .sndx:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
+/* r46 整艙停發(r40-halt.js):外框上方正中一條，頂列下面;鎖屏(.lockov)與窗(.ov)在它上面 */
+#hlt{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:13;width:min(640px,calc(100vw - 24px));pointer-events:none}#hlt>*{pointer-events:auto}
+#hlt[hidden]{display:none}
+.hltc{border:1px solid var(--red);border-radius:14px;background:var(--panel);box-shadow:0 10px 30px rgba(0,0,0,.4);padding:12px 16px;font-size:14px;line-height:1.5}
+.hltc.ok{border-color:var(--gold);text-align:center}
+.hltr{display:flex;align-items:center;gap:16px}
+.hltr+.hltr{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.hltt{flex:1;min-width:0;overflow-wrap:anywhere}
+.hltt b{font-size:15px}.hltt small{margin-left:8px;color:var(--dim)}
+.hltt span{display:block;margin-top:2px;color:var(--dim);font-size:13px}.hltt span.bad{color:var(--red)}
+.hltr button{flex:none;min-height:40px;padding:8px 20px;border-radius:10px;border:1px solid var(--gold);background:var(--gold);color:var(--ink);font-size:14px;font-weight:700;cursor:pointer}
+.hltr button:disabled{opacity:.6;cursor:default}
+.hltc:not(.ok){display:flex;align-items:center;gap:10px}.hltl{flex:1;min-width:0}.hltf{flex:none;min-height:40px;padding:4px 8px;border:0;background:none;color:var(--dim);font-size:13px;text-decoration:underline;cursor:pointer}.hltf:hover{color:var(--text)}
+.hltp{display:block;margin:0 auto;min-height:36px;padding:6px 16px;border-radius:18px;border:1px solid var(--red);background:var(--panel);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+@media(max-width:640px){.hltc:not(.ok){display:block}.hltf{display:block;margin-left:auto;min-height:32px}}
 .ev.rlline{margin:8px 0;text-align:center;font-size:12.5px}
 .ev.rlline button{margin-left:6px;font-size:12px}
 /* r45 佈景(39ac5;r40-look.js):奶油 / 自訂底色時(data-ground),原本寫死顏色的幾處跟著底色換;深色 / 淺色(沒有 data-ground)照舊 */
@@ -429,6 +483,10 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .lked input[type=text]{flex:1;min-width:0;font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
 .lked input[type=color]{width:46px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
 .lked .lkb{display:flex;gap:8px;flex-wrap:wrap}.lked .dim{margin:4px 0 8px;font-size:12.5px}
+/* 編輯區的「存起來 / 取消 / 刪掉」:這一頁沒有這兩種鈕的樣式,會剩瀏覽器預設的白底(深色上看不到字) */
+.lked .lkb :is(.go,.k).sm2{font:inherit;font-size:13px;line-height:20px;padding:5px 13px;border-radius:30px;border:1px solid var(--line2);background:none;color:var(--text);cursor:pointer}
+.lked .lkb .k.sm2:hover{border-color:var(--gold);color:var(--gold)}
+.lked .lkb .go.sm2{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);font-weight:600}
 /* r45 F4(9ad07 r44 VERIFY、照 Andy 選的 VIEW-light-accent):淺色裡還留著的深底 / 黑框 ⇒ 淺底、深字、重點色的細框。
    只動 9ad07 點名的四樣:「共同對話」「數據與設定」、「小 中 大」、工具列按鈕外框、上下兩顆拉把;字走 --gold-soft(淺色 × 三種重點色對 --gold-cap 都 ≥ 4.5,r44_light_accent_contrast) */
 :root[data-theme=light] .frh .pbt{border-color:var(--gold-line);background:var(--gold-cap);color:var(--gold-soft);box-shadow:none}
@@ -468,3 +526,5 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .sys[data-r40pvdlg] .r40pvwh{flex:0 1 auto;min-height:3.2em;max-height:min(28vh,220px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;width:100%;margin:10px auto;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);white-space:pre-wrap;overflow-wrap:anywhere}
 .sys[data-r40pvdlg] .r40pvl{flex:1 1 auto;min-height:4em;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .sys[data-r40pvdlg]>.acts{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+/* r46 每帳號模型清單(b58db 12-18):模型挑選窗裡這個帳號不能用的列(shell.js S58 標 off、S59 點了不選) */
+.pop .tile.off{opacity:.5;cursor:default}
