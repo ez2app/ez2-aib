@@ -1261,6 +1261,8 @@ k widgets/r40-slots.js "[[false, 'classic'], [true, 'sofa']]" "[[true, 'sofa'], 
 k widgets/r40-slots.js "'クラシック(既定)', '클래식(기본)'" "'クラシック(既定)'"
 # RS684 經典時又畫出「往哪邊躺 / 躺多少」(經典沒有沙發可躺;r45_panel_tabs_first_add 先紅,r46_classic_hides_lean_rows 也守)
 k widgets/r40-slots.js "if (L.sofa) { body.append(seg('lean'," "if (true) { body.append(seg('lean',"
+# RS690 沙發時也不畫「往哪邊躺 / 躺多少」(反向;r46_classic_hides_lean_rows)
+k widgets/r40-slots.js "if (L.sofa) { body.append(seg('lean'," "if (false) { body.append(seg('lean',"
 # RS672 字的大小不是預設時沒插這一頁的覆寫表(只設了 --fz,寫死 px 的字一個都不會變;r46_fz_apply)
 k r40-look.js "x.href = 'r40-size-' + DOC + '.css'; (document.head || h).append(x); }" "x.href = 'r40-size-' + DOC + '.css'; void x; }"
 # RS673 自訂字的大小沒有上限(打 25 也收,整頁撐破;r46_fz_apply)

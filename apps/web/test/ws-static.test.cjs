@@ -12239,8 +12239,9 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
       const a0 = t3.pop.outerHTML; for (let k = 0; k < 4; k++) t3.F.slKey(kev('ArrowDown')); const a4 = t3.pop.outerHTML;
       ok(JSON.stringify(grpOf(a0)) === '["*自訂","AIB","Claude"]' && onIn(a0) === 'my-cmd' && JSON.stringify(grpOf(a4)) === '["自訂","*AIB","Claude"]' && onIn(a4) === 'aib-handoff' && (a0.match(/slgrp cur/g) || []).length === 1, 'reason: slash_three_tone_group ' + JSON.stringify([grpOf(a0), onIn(a0), grpOf(a4), onIn(a4)]));
       const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8');
-      { const ft = /\n\.slpop \.slft\{position:sticky;bottom:0;padding:(\d+)px 10px (\d+)px;margin-top:(\d+)px;border-top:1px[^}]*font-size:(\d+)px\}/.exec(css), pad = /\n\.slpop\{scroll-padding-bottom:(\d+)px\}/.exec(css);
-        ok(ft && pad && +pad[1] >= +ft[1] + +ft[2] + +ft[3] + 1 + Math.ceil(+ft[4] * 1.5), 'reason: slash_lit_row_clear_of_hint ' + JSON.stringify([ft && ft.slice(1), pad && pad[1]])); }
+      { const ft = /\n\.slpop \.slft\{position:sticky;bottom:0;padding:(\d+)px 10px (\d+)px;margin-top:(\d+)px;border-top:1px[^}]*font-size:(\d+)px\}/.exec(css), pad = /\n\.slpop\{scroll-padding-bottom:calc\((\d+)px \+ (\d+)px\*var\(--fz,1\)\)\}/.exec(css);
+        // 固定的那一段 ≥ 內距 + 邊線 + 間距;跟著字放大的那一段 ≥ 一行字(字級 × 1.5);字放大時兩邊同一個倍數,所以不會又被蓋住
+        ok(ft && pad && +pad[1] >= +ft[1] + +ft[2] + +ft[3] + 1 && +pad[2] >= Math.ceil(+ft[4] * 1.5), 'reason: slash_lit_row_clear_of_hint ' + JSON.stringify([ft && ft.slice(1), pad && pad.slice(1)])); }
       const v2 = /\.slpop\{--sl2:color-mix\(in srgb,var\(--text\) (\d+)%,var\(--panel\)\);--sl3:color-mix\(in srgb,var\(--gold\) \d+%,color-mix\(in srgb,var\(--text\) (\d+)%,var\(--panel\)\)\)\}/.exec(css);
       ok(v2 && +v2[1] >= 12 && +v2[2] >= +v2[1] + 6 && css.includes('\n.slpop .slgrp.cur{background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}') && /\n:root\[data-theme=light\] \.slpop\{--sl3:color-mix\(in srgb,var\(--gold\) (2[4-9]|3\d)%,color-mix\(in srgb,var\(--text\) (2[8-9]|3\d)%,var\(--panel\)\)\)\}/.test(css) && css.includes('\n.slpop .slr.on b,.slpop .slr.on small,.slpop .slr.on .slhint,.slpop .slr.on .slkind{color:var(--text)}') && css.includes('\n.slpop .slr.on{background:var(--sl3)}') && !/\.sl(r|grp):hover|has\(\.slr:hover\)/.test(css) && css.includes('\n.slpop .slgrp.cur .slr b{color:'), 'reason: slash_three_tone_css ' + (v2 ? v2[0] : 'no --sl2/--sl3'));
     }
@@ -15892,7 +15893,7 @@ lateChecks.push((async () => {
       && /\.lksoon \.lks\{[^}]*border:1px dashed var\(--dim\)[^}]*color:var\(--dim\)[^}]*cursor:default/.test(C) && !/lksoon/.test(X) && !/lksoon|即將開放/.test(lk.replace(/const SOON = [^\n]*\n/, '').replace(/\$\{SOON\}/, '').replace(/\/\/[^\n]*/g, '')),
       'reason: r45_theme_soon ' + JSON.stringify(it)); }
   // r46 字的大小(39ac5 12-18;Andy「字的大小 很重要,做回來」;做法 pending/NOTE-r45-textsize-39ac5-1218.md):
-  //   三格 + 自訂 12–20 整數 px,存 aib.r40.look 的 fz;不是 15 才設 --fz、插這一頁的 r40-size-<頁>.css;回 15 兩個都拿掉
+  //   三格 + 自訂 11–22 整數 px,存 aib.r40.look 的 fz;不是 15 才設 --fz、插這一頁的 r40-size-<頁>.css;回 15 兩個都拿掉
   { const L2 = {}, HEAD = [], st = {}, say = { textContent: '' }, warn = { innerHTML: '' };
     const mk = (tag) => ({ tagName: tag, remove() { const i = HEAD.indexOf(this); if (i >= 0) HEAD.splice(i, 1); } });
     const r2 = { dataset: {}, style: { setProperty: (k, v) => { st[k] = v; }, removeProperty: (k) => { delete st[k]; } } };

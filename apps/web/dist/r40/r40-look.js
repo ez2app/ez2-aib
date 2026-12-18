@@ -7,7 +7,7 @@
 // - data-theme 仍只有深 / 淺(現有的 light 規則照用):深色 / 淺色 × 金 / 藍 / 綠 = 原本的 data-theme + data-accent,不蓋任何變數(值一個都不變)。
 //   其他組合(奶油、自訂底色,或粉玫瑰金、自訂重點色)⇒ 照算色結果用 CSSOM 蓋在 <html> 上;奶油與自訂底色另標 data-ground,寫死顏色的幾處跟著換。
 // - 外框、對話框(r40-chat-data 也載這支)、主機整頁(r40-ez)都讀同一份,一邊換了另一邊靠 storage 事件跟上。
-// - 字的大小(r46,39ac5 12-18;Andy「字的大小 很重要,做回來」):小 13 / 中 15(預設)/ 大 18 / 自訂 12–20 的整數 px,存在同一份 aib.r40.look 的 fz。
+// - 字的大小(r46,39ac5 12-18;Andy「字的大小 很重要,做回來」):小 13 / 中 15(預設)/ 大 18 / 自訂 11–22 的整數 px,存在同一份 aib.r40.look 的 fz。
 //   不是 15 時:<html> 設 --fz = px ÷ 15,並插入這一頁的 r40-size-<頁>.css(tools/r40-size.mjs 產生:每條寫死的字級 / 行高乘上 --fz)。
 //   是 15 就把變數和那張表都拿掉 ⇒ 預設時畫面跟沒有這個功能一樣。流程頁(flow.html)只套字的大小,不套顏色(顏色還沒進流程頁)。
 (function (root) {
@@ -152,7 +152,7 @@
       + (bi ? `<p class="dim">內建的只能改名稱;要別的顏色,請按「＋ 自訂」另存一個。</p>` : `<label class="lkr"><span>顏色</span><input type="color" data-r40lkcolor value="${esc(ED.hex)}"><input type="text" maxlength="7" data-r40lkhex value="${esc(ED.hex)}" aria-label="色碼"></label><p class="dim" data-r40lksay>${ED.say ? esc(ED.say) : ED.k === 'g' ? '選一個底色就好,卡片、線和字會自動配。' : '選一個顏色就好,其餘深淺自動配。'}</p>`)
       + `<div class="lkb"><button type="button" class="go sm2" data-r40lksave>存起來</button><button type="button" class="k sm2" data-r40lkcancel>取消</button>${!bi && ED.id ? '<button type="button" class="k sm2" data-r40lkdel>刪掉</button>' : ''}</div></div>`;
   }
-  // 字的大小:三格 + 自訂(整數 px,12–20;打完就套,超出範圍不套、寫原因)
+  // 字的大小:三格 + 自訂(整數 px,11–22;打完就套,超出範圍不套、寫原因)
   function fzRow(L) {
     const own = !FZS.some((x) => x[2] === L.fz);
     return `<div class="seg">${FZS.map((x) => `<button type="button" class="${L.fz === x[2] ? 'on' : ''}" aria-pressed="${L.fz === x[2]}" data-r40fzs="${x[0]}">${x[1]}</button>`).join('')}</div>`

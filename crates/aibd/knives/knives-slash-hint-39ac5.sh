@@ -10,7 +10,9 @@ k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
 # SH1 清單沒有留底下那行提示的高度(slash_lit_row_clear_of_hint)
-k ws.css '.slpop{scroll-padding-bottom:30px}' '.slpop{}'
+k ws.css '.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}' '.slpop{}'
 # SH2 留的高度比提示行矮(slash_lit_row_clear_of_hint)
-k ws.css '.slpop{scroll-padding-bottom:30px}' '.slpop{scroll-padding-bottom:12px}'
+k ws.css '.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}' '.slpop{scroll-padding-bottom:calc(11px + 12px*var(--fz,1))}'
+# SH3 留的高度又寫死、不跟著字的大小(選「大」或自訂 22 時最後一列又被蓋住;slash_lit_row_clear_of_hint)
+k ws.css '.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}' '.slpop{scroll-padding-bottom:30px}'
 [ -z "$KNIFE_MISS" ] || exit 1
