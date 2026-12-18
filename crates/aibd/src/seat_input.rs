@@ -3741,6 +3741,15 @@ pub async fn type_to_seat_as(
     macro_rules! refuse {
         ($($a:expr),* $(,)?) => { return Err(Box::new(refuse($($a),*))) };
     }
+    // r46 (9ad07 on FACTS-claude-commands-act §5): a command aibd never types (`/heapdump`
+    // writes hundreds of MB onto the seat's HOME desktop); refused before anything is written
+    if let Some(n) = crate::seat_skills::refused_slash(text) {
+        refuse!(
+            StatusCode::BAD_REQUEST,
+            "slash_refused",
+            &format!("/{n} is not typed to a seat from AIB"),
+        );
+    }
     let line = match typed_line(text, false) {
         Ok(l) => l,
         Err(e) => refuse!(StatusCode::BAD_REQUEST, e.code(), "text not sent"),

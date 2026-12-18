@@ -8,7 +8,8 @@
 //! - What is kept: each command's name, description, argument hint, aliases, and whether claude
 //!   says it is its own (`builtin`) or not (`custom`: a user's or a project's, not told apart:
 //!   claude does not say which). Names aibd's page leaves out: claude's internal ones (`__…`)
-//!   and the terminal's own ([`TERMINAL_ONLY`]).
+//!   and the ones a pipe does not run ([`TERMINAL_ONLY`]); and the ones aibd refuses to type
+//!   ([`REFUSED`]).
 //! - Who reads it: the page only ([`LIST`], a page act); never a seat's token (a description
 //!   may name a project's path).
 //! - The person's choice is typed to the seat as it is (`/name args`), through the usual input.
@@ -22,8 +23,17 @@ use std::time::Instant;
 pub const LIST: &str = "seat_skills";
 /// The id of aibd's own request (a response with another id is not aibd's).
 pub const REQUEST_ID: &str = "aibd_skills_1";
-/// The terminal's own commands, which do nothing typed through a pipe (9ad07 12-15).
-pub const TERMINAL_ONLY: [&str; 4] = ["doctor", "color", "focus", "reload-plugins"];
+/// The commands a pipe answers 「not available」 to (r46, FACTS-claude-commands-act-18992-1218,
+/// measured through stream-json one by one on claude 2.1.351: `/focus` "isn't available here
+/// yet", `/fast` "unavailable … not available in the Agent SDK"). claude's own
+/// `terminal_slash_commands` (doctor, color, focus, reload-plugins) is not what the pipe does:
+/// doctor expands to the model, color and reload-plugins run, so those are listed (9ad07 12-15
+/// table redone by measurement).
+pub const TERMINAL_ONLY: [&str; 2] = ["focus", "fast"];
+/// The commands aibd never types to a seat (r46, 9ad07 on FACTS-claude-commands-act §5):
+/// `/heapdump` writes a heap snapshot and a diagnostics file of hundreds of MB onto the seat's
+/// HOME desktop. Not listed, and refused when typed ([`refused_slash`]).
+pub const REFUSED: [&str; 1] = ["heapdump"];
 /// The plugin name aibd's own skills come under (`--plugin-dir`, [`crate::seat_plugins`];
 /// FACTS-claude-initialize-commands: a plugin's skills are named `<plugin>:<name>`). Only the
 /// names in its table ([`crate::seat_plugins::aib_names`]) are said `aib`; a name that only
@@ -377,6 +387,15 @@ fn text(v: Option<&Value>) -> Option<String> {
     (!s.is_empty()).then(|| s.chars().take(MAX_TEXT).collect())
 }
 
+/// The name of a [`REFUSED`] command when `text` is one typed as a command (`/name`, alone or
+/// with words after a space), `None` for any other text: a word inside a sentence, a longer
+/// name, no slash.
+pub fn refused_slash(text: &str) -> Option<&'static str> {
+    let cmd = text.trim_start().strip_prefix('/')?;
+    let name = cmd.split(char::is_whitespace).next().unwrap_or("");
+    REFUSED.iter().find(|r| **r == name).copied()
+}
+
 /// What the page is given of one command; `None` for one it does not list.
 fn shown(c: &Value) -> Option<Value> {
     let name = c.get("name")?.as_str()?;
@@ -384,6 +403,7 @@ fn shown(c: &Value) -> Option<Value> {
         && name.len() <= 64
         && !name.starts_with("__")
         && !TERMINAL_ONLY.contains(&name)
+        && !REFUSED.contains(&name)
         && name
             .chars()
             .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.'));
@@ -519,6 +539,8 @@ mod tests {
             {"name": "probe-skill", "description": "a user's skill"},
             {"name": "__remote-workflow", "description": "internal", "builtin": true},
             {"name": "doctor", "description": "terminal", "builtin": true},
+            {"name": "focus", "description": "terminal", "builtin": true},
+            {"name": "heapdump", "description": "dump", "builtin": true},
             {"name": "bad name;rm", "description": "x"}
         ]}}})
     }
@@ -532,7 +554,7 @@ mod tests {
         let names: Vec<&str> = got.iter().filter_map(|c| c["name"].as_str()).collect();
         assert_eq!(
             names,
-            ["compact", "clear", "probe-skill"],
+            ["compact", "clear", "probe-skill", "doctor"],
             "reason: listed_wrong"
         );
         assert_eq!(got[0]["kind"], "builtin");
@@ -597,6 +619,45 @@ mod tests {
         let v: Value = serde_json::from_slice(&l).unwrap();
         assert_eq!(v["request"]["subtype"], "initialize");
         assert_eq!(v["request_id"], REQUEST_ID);
+    }
+
+    /// r46 (9ad07 on FACTS-claude-commands-act §5): `/heapdump` is never listed and never typed;
+    /// only the command itself, not the word in a sentence or a longer name; the input refuses
+    /// it before anything is written.
+    #[test]
+    fn heapdump_is_not_listed_and_not_typed() {
+        for t in ["/heapdump", "  /heapdump", "/heapdump now", "/heapdump\tx"] {
+            assert_eq!(
+                refused_slash(t),
+                Some("heapdump"),
+                "reason: heapdump_typed {t:?}"
+            );
+        }
+        for t in [
+            "/heapdumpx",
+            "/heap",
+            "heapdump",
+            "please /heapdump",
+            "/clear",
+            "/",
+            "",
+            "/ heapdump",
+        ] {
+            assert_eq!(refused_slash(t), None, "reason: other_text_refused {t:?}");
+        }
+        let got = commands_of(&answer(REQUEST_ID)).unwrap();
+        assert!(
+            !got.iter().any(|c| c["name"] == "heapdump"),
+            "reason: heapdump_listed"
+        );
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains(concat!(
+                "    if let Some(n) = crate::seat_skills::refused_",
+                "slash(text) {\n"
+            )),
+            "reason: heapdump_typed"
+        );
     }
 
     /// The answer is never kept as output nor heard as the seat's words; the first text waits
