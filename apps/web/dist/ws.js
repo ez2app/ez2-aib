@@ -8223,6 +8223,7 @@
   // 外框的「設定」那一頁、捲到「附件上限」(r40acct.openSet);拿不到外框(舊頁)就不放這顆
   const atlSetFn = () => { try { const A = window.parent !== window && window.parent.r40acct; return A && typeof A.openSet === 'function' ? A.openSet : null; } catch (e) { return null; } };
   function attOver(miss) { ATL.open = true; ATL.miss = Number.isInteger(miss) && miss > 0 ? miss : 0; ATL.msg = null; CT.note = attFull(); atlPaint(); }
+  if (typeof window !== 'undefined') { window.__attMax = attMax; window.__attOver = attOver; } // 共同對話送出(r40-chat-data.js __say)用同一個數字、同一個小窗
   function atlHtml() {
     if (!ATL.open) return '';
     const a = attCap(), n = attMax(), can = !!(a && Number.isInteger(a.ceiling) && hasAct(ATL_SET) === true), lo = a && Number.isInteger(a.min) && a.min >= 1 ? a.min : 1, dis = ATL.busy ? ' disabled' : '';

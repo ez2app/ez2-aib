@@ -482,8 +482,10 @@
   /* chat-group40 的 own() 叫這支:to = ['seat_<五碼>', …] */
   window.__say = (body, to) => {
     const c = (window.__compose && window.__compose.take()) || { re: '', imgs: [] };
-    // 人貼的圖(GAP 第 8 列):先 media_put 存進 aibd,thread_send 帶 media:[id](1–4 張,只有內建頁能貼);重新整理後照 imgOf 從 aibd 讀回
-    const imgs = (c.imgs || []).slice(0, 4);
+    // 人貼的圖(GAP 第 8 列):先 media_put 存進 aibd,thread_send 帶 media:[id](只有內建頁能貼);重新整理後照 imgOf 從 aibd 讀回
+    // r46:張數照 ws.js attMax()(aibd 的 capabilities.attach;舊 aibd = 4);超過的不丟,放回框裡、跳同一個小窗
+    const all = c.imgs || [], most = typeof window.__attMax === 'function' ? window.__attMax() : 4, imgs = all.slice(0, most), rest = all.slice(most);
+    if (rest.length) { for (const k of rest) if (window.__compose) window.__compose.add(k); if (typeof window.__attOver === 'function') window.__attOver(rest.length); }
     if (/遇事不決/.test(body || '')) { cnOpen(String(body || '').trim(), imgs.length); return; }
     if (!String(body || '').trim() && imgs.length) body = IMG_ONLY;
     const r = c.re && PO.find((x) => x.id === c.re);

@@ -1514,6 +1514,10 @@ k r40/r40-i18n.js "['一次最多 {n} 個', [" "['一次最多 {n} 個 ', ["
 k ws.js 'role="dialog" aria-modal="true" aria-labelledby="atlh"' 'role="region" aria-labelledby="atlh"'
 # CK683 附件列那行說明又寫死 4 個(reason: r46_att_max_from_aibd)
 k ws.js '最多 ${attMax()} 個)</span>' '最多 4 個)</span>'
+# CK840 共同對話第 5 張以後的圖不見了也不說(reason: r46_group_images_follow_limit)
+k r40/r40-chat-data.js "const all = c.imgs || [], most = typeof window.__attMax === 'function' ? window.__attMax() : 4," "const all = c.imgs || [], most = 4,"
+# CK841 超過上限的圖直接丟掉(reason: r46_group_images_follow_limit)
+k r40/r40-chat-data.js "for (const k of rest) if (window.__compose) window.__compose.add(k);" ""
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

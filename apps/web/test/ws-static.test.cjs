@@ -18315,6 +18315,8 @@ lateChecks.push((async () => {
   const a2 = sayBox({ imgs: ['shot'], put: async () => { throw new Error('這張圖讀不到'); } }); a2.go('', []); await wait();
   const a3 = sayBox({ imgs: ['md_abc123'], put: async (L) => L, fail: 'media_not_allowed' }); a3.go('有圖', []); await wait();
   const a4 = sayBox({ imgs: ['md_abc123'], put: async (L) => L }); a4.go('有圖', []); await wait();
+  { const run = async (n, max) => { const over = [], b = sayBox({ imgs: Array.from({ length: n }, (_, i) => 'md_pic' + i), put: async (L) => L }); if (max) { b.window.__attMax = () => max; b.window.__attOver = (k) => over.push(k); } b.go('看圖', []); await wait(); return [((b.sent[0] || {}).media || []).length, b.back.length, over.join()].join('/'); };
+    const r = [await run(8, 8), await run(10, 8), await run(6, 0)]; ok(r.join() === '8/0/,8/2/2,4/2/' && fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8').includes('window.__attMax = attMax; window.__attOver = attOver;'), 'reason: r46_group_images_follow_limit ' + r); } // 共同對話一次 8 張都送;超過的放回框裡、跳小窗,不丟
   ok(a1.sent.length === 1 && a1.sent[0].body === '看這張' && !a1.sent[0].media && /^err:已送給全部 1 位;回答會回到這裡;圖沒送出\(這張圖讀不到\),只送了字$/.test(a1.said.pop())
     && a2.sent.length === 0 && a2.said.pop() === 'err:沒送出:圖送不進去(這張圖讀不到),圖還放著,可以再送一次' && a2.back.join() === 'shot' && a1.back.length === 0
     && a3.sent.length === 2 && a3.sent[0].media.join() === 'md_abc123' && !a3.sent[1].media && a3.sent[1].body === '有圖' && /圖沒送出\(media_not_allowed\),只送了字$/.test(a3.said.pop())
