@@ -1526,6 +1526,10 @@ k r40/chat.css "沒 @ 叫全部回、有 @ 只叫到的" "沒 @ 送全部、有 
 k r40/chat.css "Group chat · every AI can read · no @ asks all" "Group chat in this shared room with all the seats · every AI can read · no @ asks all"
 # CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動)(reason: r46_group_marker_no_hidden_chars —— afb95 L1 條件 3)
 k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" $'@ 없으면\xe2\x80\x8b 모두, @ 하면 그 AI만'
+# CK690 不知道版號的別名列又寫回長句(reason: r40_r22_model_menu —— 18992 r46 模型列:只寫別名 + 一小句)
+k r40/r40-data.js "return tr('{a} · 還不知道版號'" "return tr('{a}(還沒有夥伴說過它是哪一版)'"
+# CK691 英文那一小句沒翻(reason: r40_r22_model_menu —— 四語)
+k r40/r40-data.js "'{a} · 還不知道版號': '{a} · version not known yet'" "'{a} · 還不知道版號x': '{a} · version not known yet'"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

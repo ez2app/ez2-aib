@@ -14282,7 +14282,7 @@ lateChecks.push((async () => {
     // r41 版本目錄(18992):知道版號寫「Fable 5.2(claude-fable-5-2)」、latest 才寫最新;沒人說過只寫別名 + 一句;預設寫實際用的那一版;席記的完整 id 照目錄找名字
     { A._ver = { default_models: {}, capabilities: { providers: [{ id: 'claude', default_resolves: { model: null, model_id: 'claude-opus-5-5', version_label: 'Opus 5.5' }, models: [{ id: 'fable', source: 'alias', alias: 'fable', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2', latest: true }, { id: 'sonnet', source: 'alias', alias: 'sonnet', model_id: null, version_label: null, latest: true }, { id: 'opus', source: 'alias', alias: 'opus', model_id: 'claude-opus-5-5', version_label: 'Opus 5.5', latest: false }] }, { id: 'codex', default_resolves: { model: null, model_id: null, version_label: null }, models: [] }] } };
       const M = { claude: [], codex: [] }; A._models(M, A._ver);
-      ok(JSON.stringify(M) === '{"claude":[["","預設 · Opus 5.5(claude-opus-5-5)"],["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet(還沒有夥伴說過它是哪一版)"],["opus","Opus 5.5(claude-opus-5-5)"]],"codex":[["","預設(還沒有夥伴說過是哪一版)"]]}', 'reason: r40_models_catalog_labels ' + JSON.stringify(M));
+      ok(JSON.stringify(M) === '{"claude":[["","預設 · Opus 5.5(claude-opus-5-5)"],["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet · 還不知道版號"],["opus","Opus 5.5(claude-opus-5-5)"]],"codex":[["","預設(還沒有夥伴說過是哪一版)"]]}', 'reason: r40_models_catalog_labels ' + JSON.stringify(M));
       ok(A.verName('claude', 'claude-opus-5-5') === 'Opus 5.5(claude-opus-5-5)' && A.verName('claude', 'x-1') === 'x-1' && A.sameVer('claude', 'opus', 'claude-opus-5-5') && !A.sameVer('claude', 'fable', 'claude-opus-5-5') && !A.sameVer('claude', 'sonnet', 'claude-sonnet-x')
         && A.dfltId('claude') === 'claude-opus-5-5' && A.dfltId('codex') === '', 'reason: r40_models_catalog_ids'); }
     // r41 #9:第二大腦下拉空的時候寫為什麼(18992 library_why;9ad07 字),四語;有大腦就不寫;撞號沒列出照寫
@@ -17396,8 +17396,8 @@ lateChecks.push((async () => {
   const cat = { capabilities: { providers: [{ id: 'claude', default_resolves: { model: null, model_id: 'claude-opus-5-5', version_label: 'Opus 5.5' }, models: [{ id: 'fable', alias: 'fable', model_id: 'claude-fable-5-2', version_label: 'Fable 5.2', latest: true }, { id: 'sonnet', alias: 'sonnet', model_id: null, version_label: null }] }] } };
   const lab = (l) => { lang(B.r40data, l); D._ver = cat; const X = { claude: [] }; D._models(X, cat); return JSON.stringify(X.claude); };
   const dn = (l) => { lang(B.r40data, l); return D.dfltName('claude'); };
-  ok(lab('zh-TW') === '[["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet(還沒有夥伴說過它是哪一版)"]]' && dn('zh-TW') === '預設 · Opus 5.5(claude-opus-5-5)'
-    && lab('en') === '[["fable","Fable 5.2(claude-fable-5-2) · latest"],["sonnet","sonnet (no partner has said which version this is yet)"]]' && dn('en') === 'Default · Opus 5.5(claude-opus-5-5)'
+  ok(lab('zh-TW') === '[["fable","Fable 5.2(claude-fable-5-2) · 最新"],["sonnet","sonnet · 還不知道版號"]]' && dn('zh-TW') === '預設 · Opus 5.5(claude-opus-5-5)'
+    && lab('en') === '[["fable","Fable 5.2(claude-fable-5-2) · latest"],["sonnet","sonnet · version not known yet"]]' && dn('en') === 'Default · Opus 5.5(claude-opus-5-5)'
     && lab('ko-KR').includes(' · 최신') && dn('ja') === '既定 · Opus 5.5(claude-opus-5-5)' && (lang(B.r40data, 'ko'), D.tr('常用')) === '자주 씀', 'reason: r40_r22_model_menu ' + lab('en') + dn('en'));
   lang(B.r40model, 'en'); lang(B.r40talk, 'ja-JP'); lang(B.r40perm, 'ko');
   B.r40perm.window.__r40PI = PI; B.r40perm.window.__r40RISK = ['push']; P.init({ ver: () => ({ capabilities: { acts: ['seat_perm_set'] } }), act: async () => ({}), get: async () => ({ seats: [] }) });
@@ -19347,7 +19347,7 @@ lateChecks.push((async () => {
     const VER = { claude: { fable: 'Fable 5.2(claude-fable-5-2)', opus: 'Opus 5.5(claude-opus-5-5)' }, copilot: {} };
     const mkV = (withParent, cur) => { const H = {}, made = [], st = { clicks: 0 }; const btn = { disabled: false, click() { st.clicks++; } };
       const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: (q) => (q === '.send' ? { querySelector: (x) => (x === '[data-send]' ? btn : null) } : null), dispatchEvent() {} };
-      const R = { verName: (b, m) => (VER[b] && VER[b][m]) || (b === 'claude' && m === 'haiku' ? 'haiku(還沒有夥伴說過它是哪一版)' : m), _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] },
+      const R = { verName: (b, m) => (VER[b] && VER[b][m]) || (b === 'claude' && m === 'haiku' ? 'haiku · 還不知道版號' : m), _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] },
         _ver: { capabilities: { providers: [{ id: 'copilot', models: [{ id: 'fable' }] }, { id: 'claude', models: AL }] } } };
       const w = { innerHeight: 800, addEventListener() {}, __seatMode: () => 'seat_x', __seatModels: () => ({ list: AL, cur: cur || 'opus' }), __wsRender() {} };
       const sets = []; w.parent = withParent ? { r40data: R, r40model: { cmdSet: (sid, b, m) => { sets.push([sid, b, m]); return new Promise(() => {}); } } } : withParent === null ? undefined : w; w.__sets = sets; // null = 沒有外框(window.parent 讀不到)
@@ -19358,7 +19358,7 @@ lateChecks.push((async () => {
       return { X: w.__r40Cmd, inp, key, made, sets: () => w.__sets, rows: () => w.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) }; };
     const v = mkV(true); v.key('/model'); const pop = (v.made[0] && v.made[0].innerHTML) || ''; v.key('', 'Escape');
     v.key('/model fable'); const r1 = v.rows().pop(), v1 = v.inp.value; v.key('/model opus'); const r2 = v.rows().pop();
-    ok(pop.includes('<b data-no-t>Fable 5.2(claude-fable-5-2)</b><i data-no-t>fable</i>') && pop.includes('<b data-no-t>Opus 5.5(claude-opus-5-5)</b>') && pop.includes('<b data-no-t>haiku(還沒有夥伴說過它是哪一版)</b>') && !/<b data-no-t>fable<\/b>/.test(pop)
+    ok(pop.includes('<b data-no-t>Fable 5.2(claude-fable-5-2)</b><i data-no-t>fable</i>') && pop.includes('<b data-no-t>Opus 5.5(claude-opus-5-5)</b>') && pop.includes('<b data-no-t>haiku · 還不知道版號</b>') && !/<b data-no-t>fable<\/b>/.test(pop)
       && r1 === '── 換成 Fable 5.2(claude-fable-5-2):送出中… ──' && v1 === '' && JSON.stringify(v.X && v.sets()) === '[["seat_x","claude","fable"]]' && r2 === '── 已經是 Opus 5.5(claude-opus-5-5) ──', 'reason: r45_cmd_model_version_shown ' + JSON.stringify([pop.slice(0, 300), r1, v1, r2]));
     const n = mkV(false); n.key('/model'); const pop0 = (n.made[0] && n.made[0].innerHTML) || '';
     const u = mkV(null); u.key('/model'); const popU = (u.made[0] && u.made[0].innerHTML) || '';
