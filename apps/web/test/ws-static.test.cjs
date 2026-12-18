@@ -16584,7 +16584,10 @@ lateChecks.push((async () => {
     // aeb5c C8 對照組:釘 haiku 的席被拒後回 haiku ⇒ 左欄名字照開頁那條(shell modelName,含「· 最新」),不是去掉「最新」的句子用名字
     z.ctx.modelName = (b, m) => (m === 'haiku' ? 'Haiku 5.5(claude-haiku-5-5) · 最新' : m || '預設(x)'); z.ctx.r40data.tr = (t) => t; z.win.r40data.tr = (t) => t;
     z.X.sync([{ seat_id: SZ, model: 'haiku' }]); const zh = z.o.model; z.X.seatModel(SZ, ''); z.X.seatModel(SZ, 'haiku', false); const zh2 = z.o.model;
-    ok(zh === 'Haiku 5.5(claude-haiku-5-5) · 最新' && zh2 === zh, 'reason: r45_model_sync_name_latest ' + JSON.stringify([zh, zh2])); }
+    ok(zh === 'Haiku 5.5(claude-haiku-5-5) · 最新' && zh2 === zh, 'reason: r45_model_sync_name_latest ' + JSON.stringify([zh, zh2]));
+    // afb95 N2:知道完整席號就比完整的 —— 前 5 碼一樣、完整 id 不同的席交過來,左欄、設定那格、人格卡的席都不動
+    const zc = z.X.sync([{ seat_id: 'seat_41eda999999999999', model: 'fable' }]), z3 = [z.o.mid, z.o.c.model, PZ.s[0].m].join('|'), zd = z.X.sync([{ seat_id: SZ, model: 'fable' }]), z4 = [z.o.mid, z.o.c.model, PZ.s[0].m].join('|');
+    ok(zc === false && z3 === 'haiku|haiku|haiku' && zd === true && z4 === 'fable|fable|fable', 'reason: r45_model_sync_full_id ' + JSON.stringify([zc, z3, zd, z4])); }
   a.X.ask('+k1', 'claude:fable');
   ok(a.acts.length === 0 && a.box.innerHTML.includes('把 研究員 從 Opus 5.5(claude-opus-5-5) 換成 Fable 5.2(claude-fable-5-2)?換了會重新啟動這一位,對話會接回來') && a.box.innerHTML.includes('席位 41eda'), 'reason: r40_model_confirm_words ' + a.box.innerHTML);
   a.tap({ r40m: 'no' });

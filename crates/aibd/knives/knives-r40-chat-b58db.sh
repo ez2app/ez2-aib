@@ -1285,7 +1285,7 @@ k r40/r40-model.js 'o.model = colName(a.b, m); seatModel(sid, m); };' 'o.model =
 # CK782 設定窗那格(o.c,第一次開設定窗做出來後一直沿用)不改 ⇒ 還寫舊的(reason: r45_model_switch_syncs_frame)
 k r40/r40-model.js 'if (o.c && o.c.model !== m) { o.c.model = m; ch = true; }' ''
 # CK783 人格卡的席不改(reason: r45_model_switch_syncs_frame)
-k r40/r40-model.js 'if (x && x.id === c5 && x.m !== m) { x.m = m; ch = true; }' 'if (x && x.id === c5 && x.m !== m) { ch = true; }'
+k r40/r40-model.js '=== c5) && x.m !== m) { x.m = m; ch = true; }' '=== c5) && x.m !== m) { ch = true; }'
 # CK784 設定點一樣的(資料舊了)又變回「沒反應也沒字」(reason: r45_model_switch_syncs_frame —— aeb5c 第 3 點)
 k r40/r40-model.js 'if (!d && b === o.c.brand) { note' 'if (false) { note'
 # CK785 聊天框交回來的 seats 又回頭改聊天框(來回)(reason: r45_model_switch_syncs_frame)
@@ -1314,6 +1314,10 @@ k r40/r40-model.js "if (!sid || typeof m !== 'string') return false;" 'if (!sid 
 k r40/r40-model.js "typeof x.model === 'string' && seatModel(" 'x.model && seatModel('
 # CK797 同步改名字時用去掉「最新」的句子用名字:釘 haiku 的席被拒後回 Haiku,少了「· 最新」(reason: r45_model_sync_name_latest —— aeb5c C8 對照組)
 k r40/r40-model.js 'o.mid = m; o.model = colName(o.brand, m); ch = true;' 'o.mid = m; o.model = nameOf(o.brand, m); ch = true;'
+# CK798 左欄 / 設定那格只比前 5 碼:前 5 碼一樣的別席換了也跟著變(reason: r45_model_sync_full_id —— afb95 N2)
+k r40/r40-model.js 'const f = full(o.code); if (f ? f !== sid : o.code !== c5) continue;' 'if (o.code !== c5) continue;'
+# CK799 人格卡的席只比前 5 碼(reason: r45_model_sync_full_id)
+k r40/r40-model.js '(full(x.id) ? full(x.id) === sid : x.id === c5)' 'x.id === c5'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

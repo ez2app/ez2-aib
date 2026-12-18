@@ -75,13 +75,13 @@
     const c5 = String(sid).replace(/^seat_/, '').slice(0, 5); let ch = false;
     try {
       for (const o of S.open) {
-        if (o.code !== c5 && full(o.code) !== sid) continue;
+        const f = full(o.code); if (f ? f !== sid : o.code !== c5) continue; // afb95 N2:知道完整席號就比完整的,不只比前 5 碼
         if (o.mid !== m) { o.mid = m; o.model = colName(o.brand, m); ch = true; }
         if (o.c && o.c.model !== m) { o.c.model = m; ch = true; }
         if (o.c && Array.isArray(o.c.s)) for (const x of o.c.s) if (x && x.id === o.code && x.m !== m) { x.m = m; ch = true; }
       }
     } catch (e) { /* 外框還沒好 */ }
-    try { for (const p of (window.r40data && r40data.D && r40data.D.people) || []) for (const x of (p && p.s) || []) if (x && x.id === c5 && x.m !== m) { x.m = m; ch = true; } } catch (e) { /* 沒有人格資料 */ }
+    try { for (const p of (window.r40data && r40data.D && r40data.D.people) || []) for (const x of (p && p.s) || []) if (x && (full(x.id) ? full(x.id) === sid : x.id === c5) && x.m !== m) { x.m = m; ch = true; } } catch (e) { /* 沒有人格資料 */ }
     if (chat !== false) { try { const w = typeof CW === 'object' && CW && CW.f ? CW.f.contentWindow : null; if (w && typeof w.__seatModelPut === 'function') w.__seatModelPut(sid, m); } catch (e) { /* 對話框不在 */ } }
     if (ch) {
       try { if (typeof draw === 'function') draw(); } catch (e) { /* 外框不在 */ }
