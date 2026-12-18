@@ -5968,6 +5968,7 @@ async fn disable_rejoin(
     let (from_label, to_label, direction) =
         relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;
     limit_record_gone(seat_id);
+    let _by_book = book_move_done(seat_id);
     let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
         return Err("restart_refused");
     };
@@ -6868,6 +6869,25 @@ mod tests {
                 "reason: not_once_in_rejoin {words}"
             );
         }
+        // the short calls, each once and after the pick: a second line written another way
+        // (no `let`, another name) is seen too (afb95 L1, aeb5c M1 on the disable note)
+        let book_call = concat!("book_move_", "done(");
+        let gone_call = concat!("limit_record_", "gone(");
+        assert_eq!(
+            re.matches(book_call).count(),
+            1,
+            "reason: book_move_done_twice_in_rejoin"
+        );
+        assert_eq!(
+            re.matches(gone_call).count(),
+            1,
+            "reason: limit_record_gone_twice_in_rejoin"
+        );
+        assert!(
+            re.find(book_call).is_some_and(|at| pick < at)
+                && re.find(gone_call).is_some_and(|at| pick < at),
+            "reason: record_gone_before_pick"
+        );
         assert!(
             !re.contains(".remove(seat_id)"),
             "reason: record_taken_beside_the_one_place"
@@ -6893,7 +6913,8 @@ mod tests {
     /// on the next account takes the seat's limit record and its book move away, its own only;
     /// after that it is not stuck until a turn of its own fails again. The records are written
     /// with [`record_turn_end`] and fixed times: no `turn_ended`, nothing of the machine's home
-    /// is read. The account-disabled relay takes the limit record the same way, after its pick.
+    /// is read. The account-disabled relay takes the limit record and the book move the same
+    /// way, after its pick.
     #[test]
     fn a_seat_that_went_on_is_stuck_again_only_after_a_turn_of_its_own() {
         const ME: &str = "seat_rj8_went_on_only_here";
@@ -6986,6 +7007,29 @@ mod tests {
                 "reason: not_once_in_disable_rejoin {words}"
             );
         }
+        // its book move ends at the same place (afb95 L2 on e539fa32d9): after the pick, before
+        // the start, the short call exactly once
+        let book_is = concat!("book_move_", "done(seat_id);");
+        let book = dis
+            .find(book_is)
+            .expect("reason: disabled_book_move_kept_after_relay");
+        assert!(pick < book, "reason: disabled_book_move_done_before_pick");
+        assert!(book < start, "reason: disabled_book_move_kept_after_relay");
+        assert_eq!(
+            dis.matches(book_is).count(),
+            1,
+            "reason: disabled_book_move_not_once"
+        );
+        let gone_call = concat!("limit_record_", "gone(");
+        assert_eq!(
+            dis.matches(gone_call).count(),
+            1,
+            "reason: disabled_limit_record_not_once"
+        );
+        assert!(
+            dis.find(gone_call).is_some_and(|at| pick < at),
+            "reason: disabled_record_gone_before_pick"
+        );
         assert!(
             !dis.contains(".remove(seat_id)"),
             "reason: record_taken_beside_the_one_place"

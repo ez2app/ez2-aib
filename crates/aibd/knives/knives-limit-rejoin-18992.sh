@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RJ1–RJ25 (18992 12-15, RJ8 re-anchored and RJ18–RJ25 added 12-18; DESIGN-usage-limit-relay §2A, afb95 2A M1 M2 N1 N2): a seat goes on
+# RJ1–RJ28 (18992 12-15, RJ8 re-anchored and RJ18–RJ25 added 12-18, RJ26–RJ28 12-19; DESIGN-usage-limit-relay §2A, afb95 2A M1 M2 N1 N2): a seat goes on
 # without a handoff only when its last turn after its last text failed on its account's limit
 # (aibd's own reading of the program's result line; a turn that went well or another failure
 # takes it away); it rejoins once, the same conversation, the page told no handoff was read;
@@ -57,6 +57,12 @@ went crates/aibd/src/account_relay.rs '    moved.remove(seat_id)' '    { let had
 went crates/aibd/src/account_relay.rs '    limit_record_gone(seat_id);' '    limit_record_gone(&seat_id[..0]);'
 # RJ25 the account-disabled relay takes the record before its pick (reason: disabled_record_gone_before_pick)
 went crates/aibd/src/account_relay.rs '    let how = RelayHow::Disabled;' '    let how = RelayHow::Disabled; limit_record_gone(seat_id);'
+# RJ26 the account-disabled relay keeps the book move: the seat still counts as stuck (reason: disabled_book_move_kept_after_relay)
+went crates/aibd/src/account_relay.rs '    let _by_book = book_move_done(seat_id);' '    let _by_book = book_move_done(&seat_id[..0]);'
+# RJ27 the account-disabled relay ends the book move before its pick: none to go to and the move is gone (reason: disabled_book_move_done_before_pick)
+went crates/aibd/src/account_relay.rs '    let how = RelayHow::Disabled;' '    let how = RelayHow::Disabled; let _early = book_move_done(seat_id);'
+# RJ28 the rejoin ends the book move before its pick, in a second line (reason: book_move_done_twice_in_rejoin)
+once crates/aibd/src/account_relay.rs '    let how = RelayHow::Rejoined;' '    let how = RelayHow::Rejoined; let _early = book_move_done(seat_id);'
 # RJ9 the page told a handoff was read (reason: page_not_told)
 once crates/aibd/src/account_relay.rs '"handoff": false, "how": how.word()' '"handoff": true, "how": how.word()'
 # RJ10 the context file kept (reason: context_file_kept)
