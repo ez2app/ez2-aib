@@ -53,7 +53,7 @@
     noFeat: ['這台 AIB 還沒有這個功能', 'This AIB does not have this feature yet', 'この AIB にはまだこの機能がありません', '이 AIB에는 아직 이 기능이 없습니다'],
     rejoined: ['已換下一個帳號接續', 'Continued on the next account', '次のアカウントで続けています', '다음 계정으로 이어서 진행'],
     rjLease: ['有勾接續,但它手上有測試機,要先由人放掉才接', 'Continue was ticked, but it holds a test machine; a person must release it first', '続行にチェックしましたが、テスト機を持っているので人が先に手放す必要があります', '이어서 진행을 체크했지만 테스트 기기를 잡고 있어 사람이 먼저 놓아야 합니다'],
-    rjNoStart: ['帳號換好了,但沒有重新開起來;請看左欄「停著的 AI」,有它就按「再啟動」', 'Account switched, but it did not restart; if it is listed under “Stopped AIs” in the left column, press “Restart”', 'アカウントは切り替わりましたが、再起動できませんでした。左の「停止中の AI」にあれば「再起動」を押してください', '계정은 전환되었지만 다시 시작되지 않았습니다. 왼쪽 “멈춘 AI”에 있으면 “다시 시작”을 누르세요'],
+    rjNoStart: ['帳號換好了;請看左欄「停著的 AI」,有它就按「再啟動」,沒有就不用按', 'Account switched. Check “Stopped AIs” in the left column: if it is there, press “Restart”; if not, nothing to do', 'アカウントを切り替えました。左の「停止中の AI」を見て、あれば「再起動」を押してください。なければ何もしなくて大丈夫です', '계정을 전환했습니다. 왼쪽 “멈춘 AI”를 보고, 있으면 “다시 시작”을 누르세요. 없으면 누르지 않아도 됩니다'],
     rjWait: ['帳號停用,等換帳號', 'Account stopped; waiting for another account', 'アカウント停止中、別のアカウント待ち', '계정 중지됨, 다른 계정 대기 중'],
     leaseL: ['{s} 手上有測試機{h},請人看', '{s} holds a test machine{h}; please have a person check', '{s} がテスト機を持っています{h}。人が確認してください', '{s}이(가) 테스트 기기를 잡고 있습니다{h}. 사람이 확인하세요'],
     dzSame: ['{p}「{l}」本來就停用了', '{p} “{l}” was already stopped', '{p}「{l}」はもともと停止中です', '{p} 「{l}」은(는) 이미 중지되어 있습니다'],

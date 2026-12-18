@@ -33,8 +33,16 @@ k ws.js "parent.postMessage({ r40halt: H }, location.origin);" ""
 k r40/r40-data.js "hl.src = 'r40-halt.js';" "hl.src = '';"
 # HL12 日文的原因露出中文(r46_halt_lang)
 k r40/r40-i18n.js "'この区画の AI が 1 時間に {n} 通を超えるメッセージを送り合いました。" "'這一艙 {n} 通"
-# HL13 翻譯表收「繼續」兩字，人自己存的句子被翻掉(r46_halt_keeps_peoples_words)
+# HL13 翻譯表收「繼續」兩字，人自己存的句子被翻掉(先紅在 r45_sent_count_four_languages，那條也守同一件事;後面還有 r46_halt_keeps_peoples_words)
 k r40/r40-i18n.js "    '繼續傳信': [" "    '繼續': ['Continue', '続ける', '계속'], '繼續傳信': ["
+# HL14 「先收起」收不起來(r46_halt_fold)
+k r40/r40-halt.js "if (shut) fold.add(key(c));" "if (shut) ;"
+# HL15 收起之後又停一次，還是縮著(r46_halt_fold)
+k r40/r40-halt.js "now.every((c) => fold.has(key(c)));" "fold.size > 0;"
+# HL16 又蓋回標題和把手(r46_halt_inside_frame)
+k r40/r40-halt.js "Math.round(r.top + 52)" "Math.round(r.top + 14)"
+# HL17 說明又寫「按繼續」，跟鈕不一樣(r46_halt_card)
+k r40/r40-halt.js ".replace('就按繼續', '就按「繼續傳信」')" ""
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r46-halt-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r46-halt-b58db: 全咬"

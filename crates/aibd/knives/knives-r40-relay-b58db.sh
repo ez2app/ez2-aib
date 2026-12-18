@@ -39,7 +39,7 @@ k r40/r40-relay.js '<b class="rlt">${esc(head1(x))}</b>' '<b class="rlt">${head1
 k r40/r40-relay.js "replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 40);" "replace(/x^/g, ' ');"
 # RL15 串流來的倒數不當下畫(r45_relay_hooked)
 k ws.js $'if (R40_FRAME && blk.includes(\'"account.relay\') && window.__r40Relay) {' 'if (false) {'
-# RL16 重開頁面不讀倒數的歷史(r45_relay_hooked)
+# RL16 重開頁面不讀倒數的歷史(先紅在 perf_worktree_types_cover_loop;後面還有 r45_relay_hooked)
 k ws.js "'seat.merge_unsafe', 'account.relay_countdown', 'account.relay', 'account.relay_chosen', 'account.relay_countdown_end', 'account.relay_failed', 'account.relay_not_started']).join(',');" "'seat.merge_unsafe']).join(',');"
 # RL17 對話裡沒有那一行(r45_relay_hooked)
 k ws.js "typeof window !== 'undefined' && window.__r40Relay ? window.__r40Relay.rows(s.seat_id) : []" "[]"
@@ -79,7 +79,7 @@ k r40/r40-relay.js "|| plain(w || '').replace(/[" "|| String(w || '').replace(/[
 k r40/r40-relay.js "if (how === 'skip') { if (c) gone.add(c.seat + ':' + c.ends); LIST" "if (how === 'skip') { LIST"
 # RL35 帳號已經換了，卡上還寫「沒換成帳號」(r46_relay_not_started_says_moved)
 k r40/r40-relay.js "    if (c.ns) return 'nostart';" ""
-# RL36 沒開起來的不寫要你做什麼(r46_relay_not_started_next_step)
+# RL36 沒開起來的不寫要你做什麼(先紅在 r46_relay_not_started_says_moved;後面還有 r46_relay_not_started_next_step)
 k r40/r40-relay.js "start_failed: 'AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」'," "start_failed: 'AI 程式沒能啟動',"
 # RL37 表外的 why 不照 other，會畫出 undefined 或函式原文(r46_relay_not_started_next_step)
 k r40/r40-relay.js "(Object.prototype.hasOwnProperty.call(NS_WHY, w) ? NS_WHY[w] : NS_WHY.other)" "NS_WHY[w]"
@@ -95,7 +95,7 @@ k r40/r40-relay.js "if (f.ns && (Array.isArray(sessions)" "if ((Array.isArray(se
 k r40/r40-relay.js ": ns === v.n ? " ": ns < 0 ? "
 # RL43 日文少一句，卡上露出中文(r46_relay_not_started_lang)
 k r40/r40-i18n.js "'AI プログラムを起動できませんでした。左の「停止中の AI」で「再起動」を押してください', 'AI 프로그램" "'AI 程式沒能啟動。請在左欄「停著的 AI」按「再啟動」', 'AI 프로그램"
-# RL44 重開頁面時不讀這個事件(r45_relay_hooked)
+# RL44 重開頁面時不讀這個事件(先紅在 perf_worktree_types_cover_loop;後面還有 r45_relay_hooked)
 k ws.js "'account.relay_failed', 'account.relay_not_started']" "'account.relay_failed']"
 # RL45 席開起來了沒有人告訴卡(r45_relay_hooked)
 k ws.js "window.__r40Relay.sess) window.__r40Relay.sess(S.sessions);" "window.__r40Relay.sess) void 0;"
@@ -103,6 +103,8 @@ k ws.js "window.__r40Relay.sess) window.__r40Relay.sess(S.sessions);" "window.__
 k r40/r40-relay.js " || p.path === 'disabled') delete" ") delete"
 # RL47 停用窗把「換好了沒開起來」寫成等換帳號(r46_relay_disabled_said_once)
 k r40/r40-acct.js "x.rejoin_failed === 'restart_refused' ? w('rjNoStart') : " ""
+# RL48 席早就開好了，重開頁面還是留著卡(r46_relay_not_started_reopen)
+k r40/r40-relay.js "if (e.type === 'account.relay_not_started') settle(ST, SS); post();" "post();"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-relay-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-relay-b58db: 全咬"

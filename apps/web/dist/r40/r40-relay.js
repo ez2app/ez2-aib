@@ -187,7 +187,8 @@
     };
     const redraw = () => { if (typeof window.__wsRender === 'function') window.__wsRender(); };
     // ws.js 串流與事件歷史都叫這個(同一筆只收一次)
-    const ev = (e) => { if (keep(ST, e)) { post(); redraw(); } };
+    let SS = []; // 最近一次的 sessions:重開頁面時它比事件歷史先到，收到「沒重新開」就自己再對一次(aeb5c line3 L1)
+    const ev = (e) => { if (keep(ST, e)) { if (e.type === 'account.relay_not_started') settle(ST, SS); post(); redraw(); } };
     // 一席的對話行:事件的那幾行 + 太久沒消息的那一行(算出來的，不是事件)
     const rows = (seat) => {
       const t = nowS(), L = ST.log.filter((x) => x.seat === seat).slice(-20), c = ST.cd[seat], out = [];
@@ -216,7 +217,7 @@
       catch (x) { ST.log.push({ seat, at: nowS(), kind: 'note', text: failWord(x), i: ++ST.n }); }
       redraw();
     });
-    window.__r40Relay = { ev, rows, post, sess: (L) => { if (settle(ST, L)) post(); }, chose: onChose, _st: () => ST };
+    window.__r40Relay = { ev, rows, post, sess: (L) => { SS = Array.isArray(L) ? L : []; if (settle(ST, SS)) post(); }, chose: onChose, _st: () => ST };
     // 開頁讀一次 acct_list(進行中的倒數、停著的席);沒有這兩欄(舊 aibd)就只靠事件
     if (!window.__r40RelayMock) act({ type: 'acct_list' }).then((r) => { if (seed(ST, r)) { post(); redraw(); } }, () => {});
     post();

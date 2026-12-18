@@ -31,6 +31,16 @@ k ws.js "    if (x.closest('[data-sndto]')) return void sndAt(x);" "    if (x.cl
 k ws.js "'この AI との個別の会話を開く'" "'開這位 AI 的個人對話'"
 # SR11 那顆鈕加了動畫(r46_send_row_cheap)
 k r40/r40-extra.css ".snd .sndgo{flex:none;" ".snd .sndgo{transition:all 1s;flex:none;"
+# SR12 點標誌只換這一層，框還在共同對話 ⇒ ⌘Enter 送給全部人(r46_open_seat_moves_frame_too)
+k ws.js "    if ((window.__SEATS || []).some((x) => x && x.id === c)) D.go(c);" "    return setMode(id);"
+# SR13 框的清單沒有那一席，也叫框換 ⇒ 掉回共同對話(r46_open_seat_moves_frame_too)
+k ws.js "    if ((window.__SEATS || []).some((x) => x && x.id === c)) D.go(c);" "    D.go(c);"
+# SR14 沒換過去不說(r46_open_seat_moves_frame_too)
+k ws.js "    if (D.cur !== c) { say(" "    if (false) { say("
+# SR15 共用那一行改回只換這一層(r46_open_seat_every_button)
+k ws.js "return openSeat(os.dataset.openseat);" "return setMode(os.dataset.openseat);"
+# SR16 那一列重畫後，滑鼠還在上面也不補(r46_send_row_back_after_redraw)
+k ws.js "if (el === SND && (!el || el.querySelector('.sndm'))) return;" "if (el === SND) return;"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r46-sendrow-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r46-sendrow-b58db: 全咬"

@@ -640,6 +640,9 @@
     '帳號換好了': ['Account switched', 'アカウントを切り替えました', '계정을 전환했습니다'],
     '帳號換好了，但這一席還沒重新開': ['Account switched, but this seat has not restarted yet', 'アカウントは切り替わりましたが、この席はまだ再起動していません', '계정은 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다'],
     // 整艙停發那一條(r40-halt.js,b58db 12-19 r46;標題與原因是 aibd seat_send.rs 給的字)
+    'AI 互傳暫停中': ['AI messages paused', 'AI 同士のメッセージ停止中', 'AI 간 메시지 멈춤'],
+    '先收起': ['Hide for now', 'いったんたたむ', '일단 접기'],
+    '這一席不在這個畫面的清單裡，沒有換過去': ['This AI isn’t in this screen’s list, so nothing was switched', 'この AI はこの画面の一覧にないため、切り替えませんでした', '이 AI는 이 화면 목록에 없어 바꾸지 않았습니다'],
     '席與席的信已全艙停發': ['Messages between this cabin’s AIs are stopped', 'この区画の AI 同士のメッセージを止めました', '이 구역 AI 사이의 메시지를 멈췄습니다'],
     '繼續傳信': ['Resume messages', 'メッセージを再開', '메시지 다시 켜기'],
     '恢復中…': ['Resuming…', '再開中…', '재개하는 중…'],
@@ -956,7 +959,7 @@
     ['帳號換到 {x} 了', ['Account switched to {x}', 'アカウントを {x} に切り替えました', '계정을 {x}(으)로 전환했습니다']],
     ['帳號換到 {x} 了，但這一席還沒重新開', ['Account switched to {x}, but this seat has not restarted yet', 'アカウントは {x} に切り替わりましたが、この席はまだ再起動していません', '계정은 {x}(으)로 전환되었지만 이 자리는 아직 다시 시작되지 않았습니다']],
     // 整艙停發那一條(r40-halt.js,b58db 12-19 r46;標題與原因是 aibd seat_send.rs 給的字)
-    ['這一艙的 AI 一小時內互傳超過 {n} 封,可能在繞圈;看過沒問題就按繼續,重算這一小時', ['This cabin’s AIs sent each other more than {n} messages in an hour and may be going in circles. If it looks fine, press “Resume messages”; the hour starts over', 'この区画の AI が 1 時間に {n} 通を超えるメッセージを送り合いました。堂々巡りかもしれません。問題なければ「メッセージを再開」を押すと、この 1 時間を数え直します', '이 구역의 AI들이 한 시간에 {n}통 넘게 주고받아 제자리를 돌고 있을 수 있습니다. 문제없으면 “메시지 다시 켜기”를 누르세요. 1시간을 새로 셉니다']],
+    ['這一艙的 AI 一小時內互傳超過 {n} 封,可能在繞圈;看過沒問題就按「繼續傳信」,重算這一小時', ['This cabin’s AIs sent each other more than {n} messages in an hour and may be going in circles. If it looks fine, press “Resume messages”; the hour starts over', 'この区画の AI が 1 時間に {n} 通を超えるメッセージを送り合いました。堂々巡りかもしれません。問題なければ「メッセージを再開」を押すと、この 1 時間を数え直します', '이 구역의 AI들이 한 시간에 {n}통 넘게 주고받아 제자리를 돌고 있을 수 있습니다. 문제없으면 “메시지 다시 켜기”를 누르세요. 1시간을 새로 셉니다']],
     ['沒恢復成，再按一次「繼續傳信」({x})', ['Not resumed; press “Resume messages” again ({x})', '再開できませんでした。もう一度「メッセージを再開」を押してください({x})', '다시 켜지 못했습니다. “메시지 다시 켜기”를 다시 누르세요({x})']],
     // 空間面板：幾秒前量的、現在重量、自動清理還沒開放(r40-space.js / aib-host.js,b58db 12-17 r45;9ad07 A)
     ['剩 {n} · 剛剛量的', ['{n} left · measured just now', '残り {n} · たった今測定', '{n} 남음 · 방금 측정']],

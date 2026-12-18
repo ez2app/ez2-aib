@@ -450,6 +450,8 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .hltt span{display:block;margin-top:2px;color:var(--dim);font-size:13px}.hltt span.bad{color:var(--red)}
 .hltr button{flex:none;min-height:40px;padding:8px 20px;border-radius:10px;border:1px solid var(--gold);background:var(--gold);color:var(--ink);font-size:14px;font-weight:700;cursor:pointer}
 .hltr button:disabled{opacity:.6;cursor:default}
+.hltf{display:block;margin:8px 0 0 auto;min-height:32px;padding:4px 10px;border:0;background:none;color:var(--dim);font-size:13px;text-decoration:underline;cursor:pointer}.hltf:hover{color:var(--text)}
+.hltp{display:block;margin:0 auto;min-height:36px;padding:6px 16px;border-radius:18px;border:1px solid var(--red);background:var(--panel);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 @media(max-width:640px){#hlt{top:104px}}
 .ev.rlline{margin:8px 0;text-align:center;font-size:12.5px}
 .ev.rlline button{margin-left:6px;font-size:12px}

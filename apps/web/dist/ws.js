@@ -1697,7 +1697,7 @@
     if (k === 'hostOpen') { S.ftab = 'host'; ntDrop(m); return render(); }
     if (!s) return;
     if (k === 'give' && S.mode === 'shared') { const i = document.getElementById('inp'); if (i) { const add = '@' + (seatShort(s) || s.seat_id).replace(/\s+/g, '') + ' '; if (!i.value.includes(add)) i.value = (i.value && !/\s$/.test(i.value) ? i.value + ' ' : i.value) + add; i.focus(); } return ntDrop(m); }
-    ntDrop(m); setMode(m.seat); const i = document.getElementById('inp'); if (k === 'give' && i) i.focus();
+    ntDrop(m); openSeat(m.seat); const i = document.getElementById('inp'); if (k === 'give' && i) i.focus();
   }
   function ntFill(m) {
     const who = '@' + (m.seat ? seatShort(seatById(m.seat) || { seat_id: m.seat }) : ''), k = ntActKind(m), sig = [m.next, m.res, k, who, m.res === 'held' ? String(m.hn == null ? '' : m.hn) + (hasAct('next_auto_set') === true ? '+' : '') : ''].join('|');
@@ -6527,10 +6527,10 @@
   //   只認頁面手上清單裡有的席(查不到照舊只寫代號、不展開);一個字都不問後端、沒有計時器、沒有動畫;外層不是按鈕(鈕裡不能再放鈕),右邊的箭頭才是鈕;標誌用 brandBox(不用 logo():那個自己會停鍵盤、會浮頭像卡)
   const sndOf = (c) => { if (typeof AVC_ON !== 'function' || !AVC_ON() || !c || toolKey(c.name) !== 'seat_send') return null; return seatById(String((c.input && c.input.to) || '')) || null; };
   const sndMore = (s) => `<span class="sndm" data-no-t><i>|</i><b title="${esc(avcName(s))}">${esc(avcName(s))}</b>${isArch(s) ? `<em>${esc(SND_W[toolLg()][1])}</em>` : ''}<i>|</i><button type="button" class="sndgo" data-openseat="${esc(s.seat_id)}" title="${esc(SND_W[toolLg()][0])}">${brandBox(s.provider)}<span>${esc(avcModel(s))}</span></button></span>`;
-  const SND_W = { 'zh-TW': ['開這位 AI 的個人對話', '已封存', '展開或收起這一列'], en: ['Open this AI’s own conversation', 'Archived', 'Expand or collapse this row'], ja: ['この AI との個別の会話を開く', 'アーカイブ済み', 'この行を開く・たたむ'], ko: ['이 AI와의 개별 대화 열기', '보관됨', '이 줄 펼치기・접기'] };
+  const SND_W = { 'zh-TW': ['開這位 AI 的個人對話', '已封存', '展開或收起這一列', '停在這裡會顯示人格和 AI 模型'], en: ['Open this AI’s own conversation', 'Archived', 'Expand or collapse this row', 'stay here to see its persona and AI model'], ja: ['この AI との個別の会話を開く', 'アーカイブ済み', 'この行を開く・たたむ', 'ここで止まると役割と AI モデルが出ます'], ko: ['이 AI와의 개별 대화 열기', '보관됨', '이 줄 펼치기・접기', '여기에 머물면 역할과 AI 모델이 나옵니다'] };
   let SND = null; // 現在展開的那一個 @席(整頁最多一個)
   function sndAt(t) {
-    const el = t && t.closest ? t.closest('[data-sndto]') : null; if (el === SND) return;
+    const el = t && t.closest ? t.closest('[data-sndto]') : null; if (el === SND && (!el || el.querySelector('.sndm'))) return; // 同一列被重畫會拿掉那一段 ⇒ 滑鼠還在上面就補回來(afb95 L1)
     if (SND) { const m = SND.querySelector('.sndm'); if (m) m.remove(); SND = null; }
     const s = el && seatById(el.dataset.sndto); if (!s) return;
     el.insertAdjacentHTML('beforeend', sndMore(s)); SND = el;
@@ -6558,7 +6558,7 @@
     const to = typeof sndOf === 'function' ? sndOf(c) : null;
     if (to) { // 外層帶 data-wk:點空白處或右邊箭頭照舊展開;點 @席 只展開那一小段(最後面的按一下分派)
       const [a, z] = TOOL_W[toolLg()].seat_send[1].split('{x}');
-      return `<div class="wkb ${open ? 'open' : ''}"><div class="wk wkx snd${res && res.err ? ' err' : ''}" data-wk="${esc(id)}"${raw ? ` title="${esc(raw)}"` : ''}><span class="sndl"><span>${esc(a)}</span><span class="sndto" data-sndto="${esc(to.seat_id)}" tabindex="0"><u>${esc(toolSeat(to.seat_id))}</u></span><span>${esc(z)}</span></span><button type="button" class="sndx" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc(SND_W[toolLg()][2])}">${st}</button></div>${open && raw ? `<div class="wkname">${esc(raw)}</div>` : ''}${body}</div>`;
+      return `<div class="wkb ${open ? 'open' : ''}"><div class="wk wkx snd${res && res.err ? ' err' : ''}" data-wk="${esc(id)}"${raw ? ` title="${esc(raw)}"` : ''}><span class="sndl"><span>${esc(a)}</span><span class="sndto" data-sndto="${esc(to.seat_id)}" tabindex="0" role="group" aria-label="${esc(toolSeat(to.seat_id) + ' · ' + SND_W[toolLg()][3])}"><u>${esc(toolSeat(to.seat_id))}</u></span><span>${esc(z)}</span></span><button type="button" class="sndx" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc(SND_W[toolLg()][2])}">${st}</button></div>${open && raw ? `<div class="wkname">${esc(raw)}</div>` : ''}${body}</div>`;
     }
     return `<div class="wkb ${open ? 'open' : ''}"><button type="button" class="wk wkx ${/^(Bash)$/.test(c.name) ? 'v' : ''}${res && res.err ? ' err' : ''}" data-wk="${esc(id)}" aria-expanded="${open ? 'true' : 'false'}"${raw ? ` title="${esc(raw)}"` : ''}><span>${esc(toolLine(c))}</span>${st}</button>${open && raw ? `<div class="wkname">${esc(raw)}</div>` : ''}${body}</div>`;
   }
@@ -15747,7 +15747,7 @@
   // 待機讀取放慢(設定「1 分 / 5 分」,預設照常):只管頁面自己的定時讀取;事件推來的照讀。串流斷了就不放慢:要馬上知道連不上
   function railSlow(k) { if (!RL.on || (PUSH.up === true && !S.live)) return false; const r = railApi(), ms = r ? r.slowMs() : 0; if (!ms) return false; if (Date.now() - (RL.at[k] || 0) < ms) return true; RL.at[k] = Date.now(); return false; }
   function railOpen(kind, id) {
-    if (kind === 'seat') { if (seatById(id)) setMode(id); return; }
+    if (kind === 'seat') { if (seatById(id)) openSeat(id); return; }
     if (kind === 'shared') return setMode('shared');
     if (kind === 'inbox') { location.href = 'contacts.html'; return; }
     if (kind === 'hosts') { S.ftab = 'host'; return render(); }
@@ -16609,6 +16609,14 @@
     }, 0);
   }
   if (typeof window !== 'undefined') window.__wsWhereBack = () => whereBackTry();
+  // 從對話裡的一顆鈕開某一席(afb95 REVIEW-r46-sendrow M1):r40 框裡直接 setMode 只換這一層,框還在共同對話 ⇒ 輸入框寫「只對某位說」,⌘Enter 卻走群組送給全部人。
+  //   所以請框換房(__dlg.go:它點 .pp 那一顆,那一下回到這裡時框已經在那一房 ⇒ setMode),標題、左欄、輸入框一起換;框的清單沒有它(例:封存的席)就不換、說一句
+  function openSeat(id) {
+    const D = R40_FRAME && typeof window !== 'undefined' ? window.__dlg : null; if (!D || typeof D.go !== 'function') return setMode(id);
+    const c = String(id).replace(/^seat_/, '').slice(0, 5); if (D.cur === c) return setMode(id);
+    if ((window.__SEATS || []).some((x) => x && x.id === c)) D.go(c); // 沒有的不叫 go:它會改回共同對話
+    if (D.cur !== c) { say('這一席不在這個畫面的清單裡，沒有換過去', 'err'); render(); }
+  }
   function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
 
   function dropToken() { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 sessionStorage */ } }
@@ -16660,7 +16668,7 @@
   }
   el.addEventListener('dblclick', (e) => {
     const lg = e.target.closest('[data-seat]');
-    if (lg && seatById(lg.dataset.seat)) { e.preventDefault(); setMode(lg.dataset.seat); }
+    if (lg && seatById(lg.dataset.seat)) { e.preventDefault(); openSeat(lg.dataset.seat); }
   });
   async function onMainClick(e) {
     const x = e.target;
@@ -16672,7 +16680,7 @@
     if (S.ez && S.ez.menu && !x.closest('.ezmenu')) { S.ez.menu = ''; render(); } // 「＋」「⋯」選單:點外面關
     if (S.tabPop && !x.closest('.tabpop')) { S.tabPop = null; render(); } // 點外面關(這一下照常做它原本的事)
     const tfx = x.closest('[data-tfull]'); if (tfx && !tfx.parentElement.closest(TF_ROW)) { tfx.textContent = tfx.dataset.tfull; tfx.removeAttribute('data-tfull'); return; } // 窄欄時間點一下換完整(觸控沒有滑過)
-    const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) setMode(hkg.dataset.hkgo); return; }
+    const hkg = x.closest('[data-hkgo]'); if (hkg) { if (seatById(hkg.dataset.hkgo)) openSeat(hkg.dataset.hkgo); return; }
     const gdo = x.closest('[data-ggo]'); if (gdo) return guideGo(gdo.dataset.ggo);
     const gtw = x.closest('[data-gtw]'); if (gtw) { const O = S.gOpen || (S.gOpen = {}), k = gtw.dataset.gtw, P = gProj(S.guide, k), was = gOwn(O, k) ? O[k] : !(P && gSteps(P, k).every((s) => ['ok', 'later'].includes(gState(s)))); gxToggle('guide', k, was, (on) => { O[k] = on; }); return; }
     if (x.closest('[data-gagain]')) return guideSkip(false);
@@ -16857,7 +16865,7 @@
     { const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick); if (SL.open && x.id !== 'inp') { SL.open = false; slPaint(); } } // r10 skill 清單:點一項 = 放進輸入框;點別處 = 關
     const at = x.closest('[data-at]');
     if (at) { const i = document.getElementById('inp'); const v = (i ? i.value : '').replace(/@[^\s@]*$/, ''); S.drafts[S.mode === 'node' ? 'node' : 'shared'] = (v && !/\s$/.test(v) ? v + ' ' : v) + '@' + atWord(at.dataset.at) + ' '; S.atOpen = false; render(); const j = document.getElementById('inp'); if (j) { j.focus(); j.setSelectionRange(j.value.length, j.value.length); } return; }
-    const os = x.closest('[data-openseat]'); if (os && seatById(os.dataset.openseat)) return setMode(os.dataset.openseat);
+    const os = x.closest('[data-openseat]'); if (os && seatById(os.dataset.openseat)) return openSeat(os.dataset.openseat);
     // 共同對話裡單擊在場的席 = 加 @ 它
     const lg = x.closest('.pp [data-seat]');
     if (lg && S.mode === 'shared') { const s = seatById(lg.dataset.seat); const i = document.getElementById('inp'); if (s && i) { const v = i.value, nm = (atName(s) || s.seat_id).replace(/\s+/g, ''), add = '@' + nm + ' '; if (!v.includes(add)) i.value = (v && !/\s$/.test(v) ? v + ' ' : v) + add; S.drafts.shared = i.value; refreshTo('shared'); i.focus(); } return; }
@@ -17570,7 +17578,7 @@
         } else E2.at = now;
       }
     }
-    if (e.key === 'Enter' && e.target.matches('.lg[data-seat]')) setMode(e.target.dataset.seat); // 鍵盤:Enter = 雙擊
+    if (e.key === 'Enter' && e.target.matches('.lg[data-seat]')) openSeat(e.target.dataset.seat); // 鍵盤:Enter = 雙擊
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-evopen]')) { e.preventDefault(); e.target.click(); }
   });
 
