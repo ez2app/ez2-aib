@@ -1065,13 +1065,13 @@ k r40/r40-brand.js "tr('沒有改動:{w}', { w: (NOT[c] && tr(NOT[c]))" "tr('{w}
 # CK528 設定窗沒有 AI 品牌那格(shell.js 是產生的檔，先紅在 r40_regen_equals_dist;r42_brand_row_hooked 也守)
 k r40/shell.js $'${[\'brand\',\'model\',\'brain\',\'role\'].map(f=>fd(c,f))' $'${[\'model\',\'brain\',\'role\'].map(f=>fd(c,f))'
 # CK516 花錢上限改走 ST.act(放寬不會叫本人確認窗;r43 Andy「照建議」/ afb95;r42_acct_cap_send)
-k r40/r40-acct.js "try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm }), more);" "try { const x = await ST.act(Object.assign({ type: 'acct_key_cap' }, body));"
+k r40/r40-acct.js "try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm }));" "try { const x = await ST.act(Object.assign({ type: 'acct_key_cap' }, body));"
 # CK517 反方向：收緊(aibd 200 loosen:false)也當成沒確認、不存(r43_cap_tighten_saves)
 k r40/r40-acct.js "if (x && x.done === false) throw Object.assign(new Error('owner_check_pending')" "if (x && x.loosen !== true) throw Object.assign(new Error('owner_check_pending')"
 # CK518 被拒沒寫「沒有改動」(r43_cap_refused_says_unchanged)
 k r40/r40-acct.js "capNo: ['沒有改動，額度沒存:{w}'," "capNo: ['額度沒存:{w}',"
-# CK519 確認窗的改前 / 改後寫反(r43_cap_loosen_shows_before_after)
-k r40/r40-acct.js "[[w('capBefore'), money(f && f.before)], [w('capAfter'), money(f && f.after)]]" "[[w('capBefore'), money(f && f.after)], [w('capAfter'), money(f && f.before)]]"
+# CK519 確認窗又另外畫 aibd 沒給的「改前 —」(r46_cap_loosen_rows_from_aibd)
+k r40/r40-acct.js "w('capWhat', { n: nm }));" "w('capWhat', { n: nm }), [['改前', '—']]);"
 # CK520 沒有 r40owner 也給「設額度」(會繞過本人確認;r43_cap_no_owner_no_button)
 k r40/r40-acct.js "const capOk = (r) => has('acct_key_cap') && r.cap && !!window.r40owner;" "const capOk = (r) => has('acct_key_cap') && r.cap;"
 # CK538 body 多送 aibd 不收的欄位(18992 定案:多一個就 400 bad_seat_brand;r42_brand_switch_owner_check)
@@ -1088,8 +1088,8 @@ k r40/r40-brand.js "(bd.back === true ? FULL.bsf_back : FULL.bsf_stopped)" "(bd.
 k r40/r40-brand.js "text: f ? tr(f) : tr('沒有改動:{w}'" "text: false ? tr(f) : tr('沒有改動:{w}'"
 # CK553 停不確定(stop_unconfirmed)沒叫人看停止卡(r43_brand_stopped_says_stopped)
 k r40/r40-brand.js "    stop_unconfirmed: '沒有換品牌;這一位可能停著，看它的停止卡'," "    stop_unconfirmed_x: '沒有換品牌;這一位可能停著，看它的停止卡',"
-# CK543 名稱太長驗證窗寫不下，沒說先改短名稱(18992 定案;r43_cap_refused_says_unchanged)
-k r40/r40-acct.js "window_text_too_long: ['名稱太長，驗證窗寫不下;先把名稱改短再放寬'" "window_text_too_long: ['驗證窗放不下'"
+# CK543 名稱太長或有特殊符號、驗證窗寫不下，沒說先改名稱(18992 定案;r43_cap_refused_says_unchanged)
+k r40/r40-acct.js "window_text_too_long: ['名稱太長或有特殊符號，驗證窗寫不下;先改名稱再放寬'" "window_text_too_long: ['驗證窗放不下'"
 # CK544 驗證窗沒確認(owner_check_not_approved)只吐代號(r43_cap_refused_says_unchanged)
 k r40/r40-acct.js "    owner_check_not_approved: ['驗證窗沒有確認'," "    owner_check_not_approved_x: ['驗證窗沒有確認',"
 # CK536 小尺寸自訂格右邊留白又被蓋回 8px,格名壓到 ⠿(r43_slot_grip_small_clickable)
@@ -1408,6 +1408,8 @@ k r40/r40-acct.js "if (bad) { ST.edErr = said.join(w('semi')); ST.msg = ''; } el
 # CK830 主帳號的框少了「改名後不再跟語系」那一行,或每一列都寫(reason: r46_acct_edit_default_hint)
 k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: false };"
 k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: true };"
+# CK831 花錢上限確認窗的列名(本月累計)不在四語表(reason: r46_cap_rows_four_lang)
+k r40/r40-i18n.js "    '本月累計': ['" "    '本月累計x': ['"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

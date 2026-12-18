@@ -329,6 +329,10 @@
     '這台登記的倉;推分支、開 PR 用各倉自己的 GitHub 權杖(只存在這台的鑰匙圈)': ['Repositories registered on this computer; pushing branches and opening PRs uses the GitHub token of each repository (stored only in the keychain on this computer)', 'このパソコンに登録したリポジトリ。ブランチのプッシュと PR の作成には各リポジトリ専用の GitHub トークンを使います(このパソコンのキーチェーンにだけ保存)', '이 컴퓨터에 등록한 저장소; 브랜치 푸시와 PR 열기에는 저장소마다 따로 둔 GitHub 토큰을 씁니다(이 컴퓨터의 키체인에만 저장)'],
     '還沒有登記倉': ['No repositories registered yet', '登録したリポジトリはまだありません', '등록한 저장소가 아직 없습니다'],
     '帳號': ['Account', 'アカウント', '계정'],
+    // r46 花錢上限確認窗的列名(aibd 的 shown;18992 加「家」)
+    '家': ['Provider', '提供元', '제공사'],
+    '上限': ['Cap', '上限', '한도'],
+    '本月累計': ['This month so far', '今月の累計', '이번 달 누계'],
     '這台 gh 登入的帳號': ['The account gh is signed in with on this computer', 'このパソコンの gh でログインしているアカウント', '이 컴퓨터의 gh에 로그인한 계정'],
     '+ 連一個倉庫': ['+ Connect a repository', '+ リポジトリを接続', '+ 저장소 연결'],
     '新增語系': ['Add a language', '言語を追加', '언어 추가'],

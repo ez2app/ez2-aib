@@ -80,16 +80,14 @@
     capOff: ['已取消 {n} 的額度上限', 'Removed the budget cap of {n}', '{n} の上限額を外しました', '{n}의 한도를 없앴습니다'],
     capZero: ['已歸零 {n} 的已用金額', 'Reset the spent amount of {n}', '{n} の使用額をリセットしました', '{n}의 사용액을 초기화했습니다'],
     capNo: ['沒有改動，額度沒存:{w}', 'Nothing was changed; the cap was not saved: {w}', '何も変更していません。上限額は保存していません:{w}', '아무것도 바뀌지 않았습니다. 한도를 저장하지 않았습니다: {w}'],
-    // r43 花錢上限放寬要本人確認(Andy 12-17「照建議」;18992 形狀、afb95 四條):確認窗寫改前 / 改後(aibd 回的 before / after);被拒一律「沒有改動」+ 原因
+    // r43 花錢上限放寬要本人確認(Andy 12-17「照建議」;18992 形狀、afb95 四條):確認窗的帳號、改前 → 改後照 aibd 的 shown 逐列畫(aibd 沒有送 before / after,頁面不另外畫;aeb5c 12-19 L2);被拒一律「沒有改動」+ 原因
     capWhat: ['放寬 {n} 的花錢上限', 'Loosen the spending cap of {n}', '{n} の上限額をゆるめる', '{n}의 지출 한도 완화'],
-    capBefore: ['改前', 'Before', '変更前', '변경 전'], capAfter: ['改後', 'After', '変更後', '변경 후'],
-    capLine: ['上限 {m} · 已用 {s}', 'Cap {m} · spent {s}', '上限 {m} · 使用済み {s}', '한도 {m} · 사용 {s}'], capNone: ['不限', 'no limit', '上限なし', '제한 없음'],
     owner_declined: ['驗證窗按了拒絕', 'Deny was pressed in the check window', '確認ウィンドウで拒否されました', '확인 창에서 거부를 눌렀습니다'],
     owner_check_unavailable: ['這台現在叫不出驗證窗', 'This computer cannot show the check window right now', 'このパソコンでは今、確認ウィンドウを出せません', '이 컴퓨터에서는 지금 확인 창을 띄울 수 없습니다'],
     owner_check_expired: ['確認單過期了', 'The confirmation expired', '確認の期限が切れました', '확인 기한이 지났습니다'],
     ticket_mismatch: ['確認單和這次的改動對不上', 'The confirmation does not match this change', '確認内容がこの変更と一致しません', '확인 내용이 이번 변경과 맞지 않습니다'],
-    // 18992 定案(12-17):名稱很長、金額又大(40 字 + $100000)驗證窗寫不下 ⇒ 403 window_text_too_long,整句拒不截字;提示先改短名稱
-    window_text_too_long: ['名稱太長，驗證窗寫不下;先把名稱改短再放寬', 'The name is too long for the check window; shorten the name first, then raise the cap', '名前が長すぎて確認ウィンドウに収まりません。先に名前を短くしてから上限を上げてください', '이름이 너무 길어 확인 창에 들어가지 않습니다. 이름을 먼저 줄인 뒤 한도를 올리세요'],
+    // 18992 定案(12-17):名稱很長、金額又大(40 字 + $100000)驗證窗寫不下 ⇒ 403 window_text_too_long,整句拒不截字;名稱帶「」、| 這類窗自己用的符號也回同一個碼(aeb5c 12-19 L3)⇒ 兩個原因都寫
+    window_text_too_long: ['名稱太長或有特殊符號，驗證窗寫不下;先改名稱再放寬', 'The name is too long or has special symbols, so the check window cannot show it; change the name first, then raise the cap', '名前が長すぎるか特殊な記号があり、確認ウィンドウに表示できません。先に名前を変えてから上限を上げてください', '이름이 너무 길거나 특수 기호가 있어 확인 창에 표시할 수 없습니다. 이름을 먼저 바꾼 뒤 한도를 올리세요'],
     owner_check_not_approved: ['驗證窗沒有確認', 'The check window was not confirmed', '確認ウィンドウで確認されませんでした', '확인 창에서 확인되지 않았습니다'],
     owner_check_pending: ['還沒有本人確認', 'Not yet confirmed by you', 'まだ本人確認されていません', '아직 본인 확인이 되지 않았습니다'],
     bad_acct_cap: ['送出的內容不對', 'What was sent is not valid', '送信内容が正しくありません', '보낸 내용이 올바르지 않습니다'],
@@ -251,10 +249,8 @@
     const r = ST.rows[k]; if (!r || !r.cap || ST.busyCap || !has('acct_key_cap')) return;
     const body = { id: r.mv.id }; if (v !== undefined) body.cap_usd = v; if (rst) body.reset_spent = true;
     const nm = r.n; ST.busyCap = true; ST.msg = ''; repaint();
-    // r43:放寬不放 ST.act(不會叫確認窗)。aibd 自己判收緊 / 放寬:收緊或沒變 200;放寬 202 + ticket ⇒ r40owner 畫確認窗(改前 / 改後照 aibd 的 before / after),本人按完帶 ticket 重送
-    const money = (x) => (x && typeof x === 'object' ? w('capLine', { m: typeof x.cap_usd === 'number' && x.cap_usd > 0 ? '$' + x.cap_usd.toFixed(2) : w('capNone'), s: '$' + (typeof x.spent_usd === 'number' ? x.spent_usd : 0).toFixed(2) }) : '—');
-    const more = (f) => [[w('capBefore'), money(f && f.before)], [w('capAfter'), money(f && f.after)]];
-    try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm }), more); if (x && x.done === false) throw Object.assign(new Error('owner_check_pending'), { code: 'owner_check_pending' }); ST.capAt = ''; ST.capV = ''; ST.bad = false;
+    // r43:放寬不放 ST.act(不會叫確認窗)。aibd 自己判收緊 / 放寬:收緊或沒變 200;放寬 202 + ticket ⇒ r40owner 畫確認窗(照 aibd 的 shown 逐列),本人按完帶 ticket 重送
+    try { const x = await window.r40owner.act('acct_key_cap', body, w('capWhat', { n: nm })); if (x && x.done === false) throw Object.assign(new Error('owner_check_pending'), { code: 'owner_check_pending' }); ST.capAt = ''; ST.capV = ''; ST.bad = false;
       ST.msg = rst ? w('capZero', { n: nm }) : x && typeof x.cap_usd === 'number' ? w('capSet', { n: nm, m: x.cap_usd.toFixed(2) }) : w('capOff', { n: nm }); }
     catch (e) { const c = String((e && ((e.body && e.body.reason) || e.code)) || ''), O = window.r40owner, say = O && O._SAY && O._SAY[c] && typeof O.tr === 'function' ? O.tr(O._SAY[c]) : ''; ST.msg = w('capNo', { w: W[c] ? w(c) : say || lwhy(c) }); ST.bad = true; } // 不退回別的確認方式
     ST.busyCap = false; ST.at = 0; load(); repaint();

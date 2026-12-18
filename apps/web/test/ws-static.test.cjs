@@ -15336,7 +15336,7 @@ lateChecks.push((async () => {
     const sent = [], own = [], de = { lang: lang || 'zh-TW' };
     const box = { window: {}, document: { documentElement: de, querySelector: () => null, addEventListener: () => {} }, setInterval: () => 0 }; vm.createContext(box); vm.runInContext(ac, box);
     const A = box.window.r40acct, ST = A._st;
-    box.window.r40owner = { act: async (t, b, what, more) => { own.push([t, JSON.parse(JSON.stringify(b)), what, typeof more === 'function' && box.first ? more(box.first) : null]); if (box.ownErr) { const e = new Error('x'); e.code = box.ownErr; if (box.ownBody) e.body = box.ownBody; throw e; } if (t === 'acct_key_cap' && !box.ownRes) return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd, loosen: false }; return box.ownRes || { done: true }; }, said: () => '',
+    box.window.r40owner = { act: async (t, b, what, more) => { own.push([t, JSON.parse(JSON.stringify(b)), what, typeof more === 'function' && box.first ? more(box.first) : Array.isArray(more) ? more : null]); if (box.ownErr) { const e = new Error('x'); e.code = box.ownErr; if (box.ownBody) e.body = box.ownBody; throw e; } if (t === 'acct_key_cap' && !box.ownRes) return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd, loosen: false }; return box.ownRes || { done: true }; }, said: () => '',
       _SAY: { finger_cancel: '你按了取消' }, tr: (x) => (de.lang === 'en' && x === '你按了取消' ? 'You pressed Cancel' : x) };
     ST.act = async (b) => { sent.push(JSON.parse(JSON.stringify(b))); if (b.type === 'acct_list') return box.list; if (box.capErr) { const e = new Error('x'); e.code = box.capErr; throw e; } return { done: true, id: b.id, cap_usd: b.cap_usd === undefined ? 10 : b.cap_usd }; };
     ST.ver = () => ({ capabilities: { acts } });
@@ -15371,15 +15371,16 @@ lateChecks.push((async () => {
   ok(JSON.stringify(caps) === JSON.stringify([{ id: 'claude:k1', cap_usd: 12.5 }, { id: 'claude:k1', cap_usd: null }, { id: 'claude:k1', reset_spent: true }]) && !d.sent.some((b) => b.type === 'acct_key_cap') && d.ST.msg.includes('已歸零'),
     'reason: r42_acct_cap_send ' + JSON.stringify([caps, d.ST.msg]));
   d.box.ownErr = 'not_api_key'; await d.A._capGo(1, 5, false); ok(d.ST.msg === '沒有改動，額度沒存:這組不是 API Key,不能設額度' && d.ST.bad, 'reason: r42_acct_cap_err ' + d.ST.msg);
-  // r43(Andy 12-17「照建議」;18992 形狀、afb95 四條):放寬 ⇒ 確認窗寫改前 / 改後(aibd 的 before / after);被拒每一種都寫「沒有改動」+ 原因，四語;收緊照舊直接存
-  { const L = mk(ALL); L.A.body(); L.box.first = { __status: 202, ticket: 't1', before: { cap_usd: 10, spent_usd: 2.5 }, after: { cap_usd: null, spent_usd: 0 } }; L.box.ownRes = { done: true, id: 'claude:k1', cap_usd: null, loosen: true };
+  // r43(Andy 12-17「照建議」;18992 形狀、afb95 四條):放寬 ⇒ 確認窗照 aibd 的 shown 逐列畫,頁面不另外加列(r46:aibd 沒有送 before / after,原本兩列都是「—」;aeb5c 12-19 L2);被拒每一種都寫「沒有改動」+ 原因，四語;收緊照舊直接存
+  { const L = mk(ALL); L.A.body(); L.box.first = { __status: 202, ticket: 't1', shown: [{ k: '帳號', v: 'Key A' }, { k: '上限', v: '$10.00 → 不設上限' }, { k: '本月累計', v: '$2.50 → $0.00' }] }; L.box.ownRes = { done: true, id: 'claude:k1', cap_usd: null, loosen: true };
     await L.A._capGo(1, null, true); const o1 = L.own[L.own.length - 1];
-    ok(o1[0] === 'acct_key_cap' && JSON.stringify(o1[1]) === JSON.stringify({ id: 'claude:k1', cap_usd: null, reset_spent: true }) && o1[2] === '放寬 Claude Key A 的花錢上限' && JSON.stringify(o1[3]) === JSON.stringify([['改前', '上限 $10.00 · 已用 $2.50'], ['改後', '上限 不限 · 已用 $0.00']]) && !L.ST.bad,
-      'reason: r43_cap_loosen_shows_before_after ' + JSON.stringify([o1, L.ST.msg]));
+    ok(o1[0] === 'acct_key_cap' && JSON.stringify(o1[1]) === JSON.stringify({ id: 'claude:k1', cap_usd: null, reset_spent: true }) && o1[2] === '放寬 Claude Key A 的花錢上限' && !(o1[3] && o1[3].length) && !L.ST.bad,
+      'reason: r46_cap_loosen_rows_from_aibd ' + JSON.stringify([o1, L.ST.msg]));
+    const i9 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'); ok(['帳號', '家', '上限', '本月累計'].every((z) => i9.includes("    '" + z + "': ['")), 'reason: r46_cap_rows_four_lang');
     const T = mk(ALL); T.A.body(); await T.A._capGo(1, 3, false);
     ok(T.ST.msg === '已設 Claude Key A 的額度上限 $3.00' && !T.ST.bad, 'reason: r43_cap_tighten_saves ' + T.ST.msg);
     const R = [];
-    for (const [lang, c, want] of [['zh-TW', 'owner_declined', '驗證窗按了拒絕'], ['zh-TW', 'owner_check_expired', '確認單過期了'], ['zh-TW', 'ticket_mismatch', '確認單和這次的改動對不上'], ['zh-TW', 'window_text_too_long', '名稱太長，驗證窗寫不下;先把名稱改短再放寬'], ['zh-TW', 'owner_check_not_approved', '驗證窗沒有確認'], ['zh-TW', 'owner_check_unavailable', '這台現在叫不出驗證窗'], ['zh-TW', 'finger_cancel', '你按了取消'], ['en', 'owner_declined', 'Deny was pressed in the check window'], ['en', 'finger_cancel', 'You pressed Cancel'], ['ja', 'ticket_mismatch', '確認内容がこの変更と一致しません'], ['ko', 'window_text_too_long', '이름이 너무 길어 확인 창에 들어가지 않습니다. 이름을 먼저 줄인 뒤 한도를 올리세요'], ['en', 'owner_check_not_approved', 'The check window was not confirmed']]) {
+    for (const [lang, c, want] of [['zh-TW', 'owner_declined', '驗證窗按了拒絕'], ['zh-TW', 'owner_check_expired', '確認單過期了'], ['zh-TW', 'ticket_mismatch', '確認單和這次的改動對不上'], ['zh-TW', 'window_text_too_long', '名稱太長或有特殊符號，驗證窗寫不下;先改名稱再放寬'], ['zh-TW', 'owner_check_not_approved', '驗證窗沒有確認'], ['zh-TW', 'owner_check_unavailable', '這台現在叫不出驗證窗'], ['zh-TW', 'finger_cancel', '你按了取消'], ['en', 'owner_declined', 'Deny was pressed in the check window'], ['en', 'finger_cancel', 'You pressed Cancel'], ['ja', 'ticket_mismatch', '確認内容がこの変更と一致しません'], ['ko', 'window_text_too_long', '이름이 너무 길거나 특수 기호가 있어 확인 창에 표시할 수 없습니다. 이름을 먼저 바꾼 뒤 한도를 올리세요'], ['en', 'owner_check_not_approved', 'The check window was not confirmed']]) {
       const E = mk(ALL, lang); E.A.body(); E.box.ownErr = c; E.box.ownBody = { reason: c }; await E.A._capGo(1, null, false);
       const head = { 'zh-TW': '沒有改動，額度沒存:', en: 'Nothing was changed; the cap was not saved: ', ja: '何も変更していません。上限額は保存していません:', ko: '아무것도 바뀌지 않았습니다. 한도를 저장하지 않았습니다: ' }[lang];
       R.push([lang, c, E.ST.msg === head + want && E.ST.bad === true, E.ST.msg]); }
