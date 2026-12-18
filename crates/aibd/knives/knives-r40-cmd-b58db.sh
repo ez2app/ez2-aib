@@ -16,7 +16,7 @@ k r40/r40-cmd.js "const pre = L.filter((m) => keys(m).some((x) => x && x.startsW
 # CM3 對不到也照送(r45_cmd_enter;M-a 後錨點跟 modelCmd 的 open)
 k r40/r40-cmd.js "    open(s, H.length ? H : L, miss(c.arg, H.length), true);" "    if (!H.length) return void setModel(s, { id: c.arg.trim() }); open(s, H, miss(c.arg, H.length), true);"
 # CM4 單打 /model 不跳選單(r45_cmd_model_version_shown;M4 後錨點跟 modelCmd,原本守它的 r45_cmd_enter 改成走 seat_model_set)
-k r40/r40-cmd.js "      open(s, L); return;" "      return;"
+k r40/r40-cmd.js "      open(s, L, '', true); return;" "      return;"
 # CM5 對到了不換成 CLI 認得的 id,照打的字送 seat_model_set(r45_cmd_enter;M4 後錨點跟 modelCmd)
 k r40/r40-cmd.js "else setModel(s, m); return; }" "else setModel(s, { id: c.arg.trim() }); return; }"
 # CM6 這裡不能用的照送(r45_cmd_enter;斜線放行後送出鈕那條也有同一句,錨點帶到下一行的 Enter 那條)

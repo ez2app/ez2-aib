@@ -107,7 +107,7 @@
     if (!c.arg) {
       if (!L.length) { say(s, '這一席沒有模型清單;要換請在席位設定換', 'warn'); return; }
       if (t) { t.value = '/model '; t.dispatchEvent(new Event('input', { bubbles: true })); }
-      open(s, L); return;
+      open(s, L, '', true); return; // 9ad07(M-a 續):只打 /model 也不預選,人自己按 ↑↓ / 點一列才送
     }
     if (!L.length) { setModel(s, { id: c.arg.trim() }); return; } // 這一家沒有清單:照打的名字送 seat_model_set,aibd 自己擋清單外的
     const E = exact(c.arg, L);
@@ -158,7 +158,7 @@
     const t = e.target; if (!t || t.id !== 'inp') return;
     const s = seat(), c = parse(t.value);
     if (P) { if (!c || c.name !== 'model') { shut(); return; } const L = models(P.seat).list || []; const E = c.arg ? exact(c.arg, L) : [], H = c.arg ? (E.length ? E : match(c.arg, L)) : L; P.items = H.length ? H : L; P.note = !c.arg || E.length === 1 ? '' : miss(c.arg, H.length); P.sel = E.length === 1 ? P.items.indexOf(E[0]) : c.arg ? -1 : Math.min(P.sel, P.items.length - 1); draw(); return; } // M-a:打了字 ⇒ 只有完整對上一個才預選它
-    if (s && /^\s*\/model\s+$/i.test(t.value) && (models(s).list || []).length) open(s, models(s).list);
+    if (s && /^\s*\/model\s+$/i.test(t.value) && (models(s).list || []).length) open(s, models(s).list, '', true);
     if (s && c) known(s, ''); // 打了 / 就先請外框讀這一席的清單(按 Enter 時多半已經到了)
   }, true);
   document.addEventListener('click', (e) => {

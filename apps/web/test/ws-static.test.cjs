@@ -18753,9 +18753,9 @@ lateChecks.push((async () => {
     && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && !eg.prevented && n0 === n1,
     'reason: r45_cmd_enter ' + JSON.stringify([ea.prevented, va, ra, eb.prevented, nb, noteb, ec.prevented, pc, vc, rd, re, rf, eg.prevented]));
   // 選單:↓ 再 Enter ⇒ 換成那一個 id、按送出;不在單席窗(共同對話)不攔
-  const b = mk('seat_x'); b.key('/model'); const s0 = (b.X._st() || {}).sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = (b.X._st() || {}).sel; b.key('/model ', 'Enter');
+  const b = mk('seat_x'); b.key('/model'); const s0 = (b.X._st() || {}).sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = (b.X._st() || {}).sel; b.key('/model ', 'Enter');
   const c = mk('shared'), ecx = c.key('/model gpt5');
-  ok(s0 === 0 && s1 === 2 && b.inp.value === '' && b.st.clicks === 0 && b.st.sets.length === 1 && b.st.sets[0][2] === 'claude-sonnet-5-5' && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
+  ok(s0 === -1 && s1 === 2 && b.inp.value === '' && b.st.clicks === 0 && b.st.sets.length === 1 && b.st.sets[0][2] === 'claude-sonnet-5-5' && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
   { // 預覽 8 斜線指令放行(9ad07;afb95 PREREVIEW-pv8 S2–S6):頁面自己攔的先判;清單到了、沒有 ⇒ 不送;在清單 / 清單還沒到 ⇒ 照送,寫「已交給」;/heapdump 一律不開放
     const z = mk('seat_x'); z.st.known = new Set(['compact', 'clear', 'heapdump', 'model', 'login']); // 清單裡有同名 custom 的 model / login(S2)
     const k1 = z.key('/no-such-cmd'), r1 = z.rows().pop(), k2 = z.key('/compact'), r2 = z.rows().pop(), k3 = z.key('/heapdump'), r3 = z.rows().pop(), k4 = z.key('/model sonnet'), k5 = z.key('/login'), r5 = z.rows().pop(), k6 = z.key('/comp'), r6 = z.rows().pop();
@@ -18787,6 +18787,13 @@ lateChecks.push((async () => {
       && sd === 0 && n4 === 1 && m.st.sets[0][2] === 'claude-fable-5-2' && eq.prevented && pq.sel === -1 && pq.items.length === 1 && /沒有完全對上/.test(pq.note) && nq === 0 && pi.sel === -1 && ni === 0 && ps === 0 && pn === 'claude-sonnet-5-5'
       && cb.prevented && pb.sel === -1 && nb === 0 && f1 === 'claude-fable-5-2' && JSON.stringify(C.exact('fab', ML)) === '[]' && C.exact('fable', ML).length === 1 && C.exact('gpt', [{ id: 'gpt-5' }]).length === 0,
       'reason: r45_cmd_model_miss_no_preselect ' + JSON.stringify([e1.prevented, (p1.items || []).length, h1.slice(0, 200), p1.note, e2.prevented, e3.prevented, (pq.items || []).length, pq.note, cb.prevented, p1.sel, n3, v3, sd, n4, pq.sel, nq, pi.sel, ni, ps, pb.sel, nb, f1]));
+  }
+  { // 9ad07(M-a 續):只打 /model(Enter 或打「/model 」)開的選單也不預選;Enter 第一下、第二下都不送;現在用的那一列照舊標「現在用的」
+    const u = mk('seat_x', true); u.st.now = 1e12; const k1 = u.key('/model'), q1 = Object.assign({}, u.X._st() || {}), h1 = (u.made[u.made.length - 1] || {}).innerHTML || '';
+    const k2 = u.key2(100), k3 = u.key2(100), n1 = u.st.sets.length; u.key('', 'Escape');
+    const w = mk('seat_x'); w.inp.value = '/model '; w.H.input({ target: w.inp }); const q2 = Object.assign({}, w.X._st() || {}); w.key('/model ', 'Enter'); const n2 = w.st.sets.length;
+    ok(k1.prevented && q1.sel === -1 && (q1.items || []).length === 4 && !/class="cmdr on"/.test(h1) && h1.includes('● 現在用的') && k2.prevented && k3.prevented && n1 === 0 && q2.sel === -1 && n2 === 0,
+      'reason: r45_cmd_model_bare_no_preselect ' + JSON.stringify([k1.prevented, q1.sel, (q1.items || []).length, k2.prevented, k3.prevented, n1, q2.sel, n2]));
   }
   { // M4:整行打完按送出鈕也攔下走 seat_model_set(不當訊息送);一般的話照送;回來那一行照 cmdSet 寫,沒換成標 warn
     const d = mk('seat_x'), clk = (v) => { d.inp.value = v; const e = { target: { closest: (q) => (q === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; d.H.click(e); return e; };

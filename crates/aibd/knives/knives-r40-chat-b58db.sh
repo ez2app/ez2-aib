@@ -1232,6 +1232,10 @@ k r40/r40-cmd.js "P.sel = E.length === 1 ? P.items.indexOf(E[0]) : c.arg ? -1 : 
 k r40/r40-cmd.js "用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'" "這一席可選:'"
 # CK736 完整名字改成開頭一樣也算(reason: r45_cmd_model_miss_no_preselect)
 k r40/r40-cmd.js "fam(m)].some((x) => x && x === k)" "fam(m)].some((x) => x && x.startsWith(k))"
+# CK737 只打 /model 按 Enter 開的選單又預選第一列(連按兩次 Enter 就換成人沒選的模型)(reason: r45_cmd_model_bare_no_preselect —— 9ad07 M-a 續)
+k r40/r40-cmd.js "      open(s, L, '', true); return;" "      open(s, L); return;"
+# CK738 打「/model 」(input)開的選單又預選第一列(reason: r45_cmd_model_bare_no_preselect)
+k r40/r40-cmd.js "open(s, models(s).list, '', true);" "open(s, models(s).list);"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
