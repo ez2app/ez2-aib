@@ -1202,6 +1202,10 @@ k ws.js "if (j.model && mw === String(j.model) && typeof verMiss === 'function')
 k ws.js "if (!m || VER_MISS.has(m)) return; VER_MISS.add(m);" "if (!m) return;"
 # CK714 只重讀這一頁,外框(左欄、席位設定)不跟著(reason: r45_ver_miss_rereads_once)
 k ws.js "if (R && typeof R.verRefresh === 'function') R.verRefresh().catch(() => {}); } catch (e) { /* 外框讀不到" "} catch (e) { /* 外框讀不到"
+# CK724 /heapdump 在清單裡沒灰掉(reason: slash_heapdump_grey —— 9ad07 預覽 8)
+k ws.js "const SL_OFF = new Set(['heapdump']);" "const SL_OFF = new Set([]);"
+# CK725 點了灰掉的 /heapdump 照樣放進輸入框(reason: slash_heapdump_grey)
+k ws.js "    if (SL_OFF.has(String(name).toLowerCase())) return; // 灰掉的不放進輸入框" "    // 灰掉的不放進輸入框"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

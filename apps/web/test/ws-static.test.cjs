@@ -12224,6 +12224,12 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
     ok(/先 @ 一位 AI,才列得出它自己的 skill/.test(s0.pop.outerHTML) && !s0.acts.some((x) => x[0] === 'seat_skills'), 'reason: slash_own_shared_no_target ' + s0.pop.outerHTML);
     const s2 = mkS({ acts: ['skill_list', 'seat_skills'], S: { mode: 'shared' }, ssk: OWN, targets: ['s1', 's2'] }); s2.type('@甲 @乙 /'); await flushS(); await flushS();
     ok(s2.pop.outerHTML.includes('>Claude / Codex<') && names(s2.pop.outerHTML).includes('codex-own') && names(s2.pop.outerHTML).includes('compact') && s2.acts.filter((x) => x[0] === 'seat_skills').length === 2, 'reason: slash_own_shared_targets ' + names(s2.pop.outerHTML));
+    { // 9ad07 預覽 8:/heapdump 清單裡灰掉(aria-disabled)、點了不放進輸入框;別的照常
+      const hd = mkS({ acts: ['skill_list', 'seat_skills'], ssk: { s1: { skills: [{ name: 'heapdump', desc: '寫 heap 快照', kind: 'builtin', origin: 'claude' }, { name: 'clear', desc: '清掉', kind: 'builtin', origin: 'claude' }] } } });
+      hd.type('/'); await flushS(); await flushS(); const h = hd.pop.outerHTML;
+      hd.type('/'); hd.F.slPut('heapdump'); const v1 = hd.inp.value; hd.type('/'); hd.F.slPut('clear'); const v2 = hd.inp.value;
+      ok(/<div class="slr[^"]* off" aria-disabled="true" role="option"[^>]*data-slpick="heapdump"/.test(h) && !/data-slpick="clear"[^>]*aria-disabled/.test(h) && !/off" aria-disabled="true" role="option"[^>]*data-slpick="clear"/.test(h) && v1 === '/' && v2.startsWith('/clear'), 'reason: slash_heapdump_grey ' + JSON.stringify([h.slice(0, 400), v1, v2]));
+    }
   })());
   // 接線:輸入框打字叫 slTyped;keydown 第一件就問 slKey;點清單一項 = slPut;席位視窗與共同對話都有清單的位置
   ok(ws.includes("    slTyped(e.target); // r10 打「/」叫出 skill 清單") && ws.includes("    if (slKey(e)) { e.preventDefault(); e.stopPropagation(); return; }") && ws.includes("const sp = x.closest('[data-slpick]'); if (sp) return slPut(sp.dataset.slpick);"), 'reason: slash_not_wired');

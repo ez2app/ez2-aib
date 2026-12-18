@@ -7937,12 +7937,13 @@
     if (P && !P.includes('claude')) return '這一席的 AI 沒有 AIB 管的 skill(現在只有 Claude 的席用得到)';
     return '還沒有啟用的 skill(到「Skill 管理」打開)';
   }
+  const SL_OFF = new Set(['heapdump']); // 9ad07 預覽 8:/heapdump 會在席的家目錄桌面寫大檔 ⇒ 清單裡灰掉、點了不放(跟 r40-cmd.js OFF 同一條;只這一條)
   const SL_NONE = '<div class="slpop" id="slpop" hidden></div>'; // 關著也留一個空位:清單長在工具列上面,縮圖列照舊緊貼輸入框
   function slPopHtml() {
     if (!SL.open || SL.mode !== S.mode || !slWhere()) return SL_NONE;
     const L = slItems(), G = (g) => L.filter((x) => x.g === g), Rc = G('r'), A = G('a'), X = G('x'), B = G('s');
     const sel = Math.min(SL.sel, L.length - 1), brand = slBrand(), GN = { a: '自訂', x: 'AIB', s: brand };
-    const row = (x, k) => `<div class="slr${k === sel ? ' on' : ''}" role="option" aria-selected="${k === sel}" data-slpick="${esc(x.name)}"><b>/${esc(x.name)}</b>${x.hint ? `<i class="slhint">${esc(x.hint.replace(/\s+/g, ' ').slice(0, 60))}</i>` : ''}${x.g === 'r' ? `<em class="slkind">${esc(GN[x.from] || '')}</em>` : ''}<small>${esc(String(x.description || '').replace(/\s+/g, ' ').slice(0, 160))}</small></div>`;
+    const row = (x, k) => `<div class="slr${k === sel ? ' on' : ''}${SL_OFF.has(x.name.toLowerCase()) ? ' off" aria-disabled="true' : ''}" role="option" aria-selected="${k === sel}" data-slpick="${esc(x.name)}"><b>/${esc(x.name)}</b>${x.hint ? `<i class="slhint">${esc(x.hint.replace(/\s+/g, ' ').slice(0, 60))}</i>` : ''}${x.g === 'r' ? `<em class="slkind">${esc(GN[x.from] || '')}</em>` : ''}<small>${esc(String(x.description || '').replace(/\s+/g, ' ').slice(0, 160))}</small></div>`;
     // 沒有項目的組:最近使用 / AIB 整組不顯示;自訂 / 品牌沒打字時寫一行原因(打了字只在讀不到時寫)
     const grp = (t, Xs, off, why, fine) => (Xs.length ? `<div class="slg" role="presentation">${esc(t)}</div>${Xs.map((x, k) => row(x, k + off)).join('')}` : why && (!SL.q || !fine) ? `<div class="slg" role="presentation">${esc(t)}</div><div class="slwhy">${esc(why())}</div>` : '');
     const body = grp('最近使用', Rc, 0) + grp('自訂', A, Rc.length, slWhy, !!SL.list && !SL.err) + grp('AIB', X, Rc.length + A.length) + grp(brand, B, Rc.length + A.length + X.length, sskWhy, !/^讀不到/.test(sskWhy()));
@@ -7966,6 +7967,7 @@
   }
   // 把游標前的「(@甲 )/字」換成「/<名字> (@甲 )」:/ 一定在最前面(在 @ 後面的不會執行);游標放在後面;草稿照輸入框的 input 事件記
   function slPut(name) {
+    if (SL_OFF.has(String(name).toLowerCase())) return; // 灰掉的不放進輸入框(r40-cmd 也不送)
     const i = document.getElementById('inp'); if (!i) return;
     const pos = i.selectionStart, before = i.value.slice(0, pos), m = SL_RE.exec(before); if (!m) return;
     const head = '/' + name + ' ' + m[1];
