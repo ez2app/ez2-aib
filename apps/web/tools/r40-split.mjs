@@ -323,6 +323,8 @@ js = once(js, "location.origin);sdTick();lkMenu();", "location.origin);lkMenu();
 js = once(js, "w.sort((a,b)=>SD.pin.has(b.k)-SD.pin.has(a.k)||(at.get(a.k)??1e4+a.i)-(at.get(b.k)??1e4+b.i));", "w.sort((a,b)=>SD.pin.has(b.k)-SD.pin.has(a.k)||(p.endsWith('#ai')&&window.__r40Heat?window.__r40Heat.has(b.k)-window.__r40Heat.has(a.k):0)||(at.get(a.k)??1e4+a.i)-(at.get(b.k)??1e4+b.i));", 'S53h');
 // S56(39ac5 12-18,9ad07 r44 F1):左欄收合後重新整理，對話框量到預設的 354(data-st 的 --sw 要等下一輪才套)⇒ 量之前先把左欄寬度寫上去(跟 sdSize 同一個算法)
 js = once(js, "const b=slot.getBoundingClientRect();Object.assign(h.style,", "const tk=$('.talk');if(tk)tk.style.setProperty('--sw',(SD.min?64:SD.w)+'px');const b=slot.getBoundingClientRect();Object.assign(h.style,", 'S56');
+// S57 預覽 8 C6(b58db 12-18;aeb5c C5,9ad07):模型挑選窗「現在選的」那一格,席存完整 id(claude-haiku-5-5)、清單是別名(haiku)時也亮(照 r40data.sameVer)
+js = once(js, "<button class=\"tile ${v===PK.v?'on':''}\"", "<button class=\"tile ${v===PK.v||(PK.f==='model'&&window.r40data&&r40data.sameVer&&v.split(':')[0]===String(PK.v).split(':')[0]&&r40data.sameVer(v.split(':')[0],v.slice(v.indexOf(':')+1),String(PK.v).slice(String(PK.v).indexOf(':')+1)))?'on':''}\"", 'S57');
 fs.mkdirSync(out, { recursive: true });
 const shell = `${head.trim()}
 <link rel="stylesheet" href="shell.css">

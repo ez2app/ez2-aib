@@ -18788,6 +18788,21 @@ lateChecks.push((async () => {
       && cb.prevented && pb.sel === -1 && nb === 0 && f1 === 'claude-fable-5-2' && JSON.stringify(C.exact('fab', ML)) === '[]' && C.exact('fable', ML).length === 1 && C.exact('gpt', [{ id: 'gpt-5' }]).length === 0,
       'reason: r45_cmd_model_miss_no_preselect ' + JSON.stringify([e1.prevented, (p1.items || []).length, h1.slice(0, 200), p1.note, e2.prevented, e3.prevented, (pq.items || []).length, pq.note, cb.prevented, p1.sel, n3, v3, sd, n4, pq.sel, nq, pi.sel, ni, ps, pb.sel, nb, f1]));
   }
+  { // 預覽 8 C6(aeb5c C5 實走,9ad07):「現在用的」與「已經是 X」同一個判斷 —— 別名席 / 完整 id 席(換過之後 aibd 存的)/ 沒指定模型的席(外框知道預設用哪一版才標,寫「預設」)
+    const AL = [{ id: 'haiku', label: 'haiku' }, { id: 'opus', label: 'opus' }, { id: 'fable', label: 'fable' }], MID = { haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2' };
+    const one = (cur, dflt) => { const g = mk('seat_x'); g.win.__seatModels = () => ({ list: AL, cur }); g.win.parent.r40data = { _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] }, sameVer: (b, x, y) => !!x && !!y && (MID[x] || x) === (MID[y] || y), dfltId: () => dflt };
+      g.key('/model'); const h = (g.made[g.made.length - 1] || {}).innerHTML || ''; g.key('', 'Escape'); const tag = (h.match(/data-cmdpick="(\d)"><b data-no-t>(\w+)<\/b><i data-no-t>\w+<\/i><span class="cmdcur">([^<]*)<\/span>/) || []).slice(2).join('|');
+      const pick = cur ? (Object.keys(MID).find((k) => k === cur || MID[k] === cur) || '') : dflt ? 'opus' : 'opus'; g.key('/model ' + pick); const r = g.rows().pop(); return [tag, r, g.st.sets.length, (h.match(/class="cmdcur"/g) || []).length]; };
+    const A1 = one('haiku', ''), A2 = one('claude-haiku-5-5', ''), A3 = one('', 'claude-opus-5-5'), A4 = one('', '');
+    ok(A1[0] === 'haiku|● 現在用的' && A1[1] === '── 已經是 haiku ──' && A1[2] === 0 && A2[0] === 'haiku|● 現在用的' && A2[1] === '── 已經是 haiku ──' && A2[2] === 0
+      && A3[0] === 'opus|● 現在用的(預設)' && A3[1] === '── 已經是 opus ──' && A3[2] === 0 && A3[3] === 1 && A4[0] === '' && A4[3] === 0 && A4[2] === 1,
+      'reason: r45_cmd_model_cur_same ' + JSON.stringify([A1, A2, A3, A4]));
+    const W5 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), SH5 = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8');
+    const ms = W5.slice(W5.indexOf('  const mswSame = '), W5.indexOf('  const mswList = ')), cx = { pvKey: (p) => p, window: {} }; cx.window.parent = { r40data: { sameVer: (b, x, y) => b === 'claude' && x === 'haiku' && y === 'claude-haiku-5-5' } }; vm.createContext(cx); vm.runInContext(ms + '\nthis.f = mswSame;', cx);
+    const sv = [cx.f({ provider: 'claude' }, 'haiku', 'claude-haiku-5-5'), cx.f({ provider: 'claude' }, 'opus', 'claude-haiku-5-5'), cx.f({ provider: 'claude' }, 'haiku', ''), cx.f({ provider: 'claude' }, 'x', 'x')];
+    ok(JSON.stringify(sv) === '[true,false,false,true]' && W5.includes("t: (mswSame(s, m.id, cur) ? mswW('cur', { a: m.label || m.id })") && W5.includes("off: mswSame(s, m.id, cur) || !!m.unavailable") && W5.includes("R.sameVer(b, id, cur)")
+      && SH5.includes("<button class=\"tile ${v===PK.v||(PK.f==='model'&&window.r40data&&r40data.sameVer&&") && fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8').includes("'● 現在用的(預設)': ['● In use now (default)',"), 'reason: r45_model_cur_same_elsewhere ' + JSON.stringify(sv));
+  }
   { // 9ad07(M-a 續):只打 /model(Enter 或打「/model 」)開的選單也不預選;Enter 第一下、第二下都不送;現在用的那一列照舊標「現在用的」
     const u = mk('seat_x', true); u.st.now = 1e12; const k1 = u.key('/model'), q1 = Object.assign({}, u.X._st() || {}), h1 = (u.made[u.made.length - 1] || {}).innerHTML || '';
     const k2 = u.key2(100), k3 = u.key2(100), n1 = u.st.sets.length; u.key('', 'Escape');

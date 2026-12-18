@@ -1242,6 +1242,18 @@ k ws.css '.slpop{--sl2:color-mix(in srgb,var(--text) 14%,var(--panel));' '.slpop
 k ws.css '.slpop .slr:hover .slkind{color:var(--text)}' '.slpop .slr:hover .slkind{}'
 # CK741 光棒移到別組時,鍵盤那組的左邊色條還在(兩組都像第二階)(reason: slash_three_tone_css)
 k ws.css '{background:none;box-shadow:none}' '{background:none}'
+# CK762 「現在用的 / 已經是」退回 id 直接比(換過之後存完整 id 的席對不到,選回現在那個會再送一次)(reason: r45_cmd_model_cur_same —— 預覽 8 C6,aeb5c C5)
+k r40/r40-cmd.js "same = (x, y) => x === y || !!(R && typeof R.sameVer" "same = (x, y) => x === y || false && !!(R && typeof R.sameVer"
+# CK763 沒指定模型的席不標預設實際用的那一版(reason: r45_cmd_model_cur_same)
+k r40/r40-cmd.js "    return !!d && same(m.id, d);" "    return false;"
+# CK764 預設那一列沒寫「預設」(reason: r45_cmd_model_cur_same)
+k r40/r40-cmd.js $'${cur ? \'● 現在用的\' : \'● 現在用的(預設)\'}' '● 現在用的'
+# CK765 打字對上現在那一版又送一次 seat_model_set(reason: r45_cmd_model_cur_same)
+k r40/r40-cmd.js "if (E.length === 1) { const m = E[0]; if (isCur(s, m, M.cur)) say(" "if (E.length === 1) { const m = E[0]; if (m.id === M.cur) say("
+# CK766 舊的換模型按鈕(ws.js msw)「現在用的」退回 id 直接比(reason: r45_model_cur_same_elsewhere)
+k ws.js "if (!cur) return false; if (id === cur) return true; try {" "if (!cur) return false; return id === cur; try {"
+# CK767 模型挑選窗換過的席沒有一格亮(reason: r45_model_cur_same_elsewhere —— r40-split S57)
+k r40/shell.js $'${v===PK.v||(PK.f===\'model\'&&window.r40data&&r40data.sameVer&&' '${v===PK.v||(false&&window.r40data&&r40data.sameVer&&'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

@@ -54,6 +54,17 @@
     } catch (e) { return ''; }
   }
   const models = (s) => { const M = models0(s); return { cur: M.cur, list: (M.list || []).map((m) => { const v = m && m.id ? verOf(s, m.id) : ''; return v ? Object.assign({}, m, { label: v }) : m; }) }; };
+  // 預覽 8 C6(aeb5c C5 實走,9ad07):「現在用的」與「已經是 X」同一個判斷。aibd 換過之後存完整 id(claude-haiku-5-5),清單列的是別名(haiku)⇒
+  //   照外框 r40data.sameVer(同一版的另一個寫法算同一個)比;沒指定模型的席(cur 空)⇒ 外框知道這一家預設實際用哪一版(dfltId)才標那一列並寫「預設」,不知道就不標
+  const fr = () => { try { return window.parent && window.parent !== window ? window.parent.r40data || null : null; } catch (e) { return null; } };
+  function isCur(s, m, cur) {
+    if (!m || !m.id) return false;
+    const R = fr(), b = R ? brandOf(s, m.id) : '', same = (x, y) => x === y || !!(R && typeof R.sameVer === 'function' && b && R.sameVer(b, x, y));
+    if (cur) return same(m.id, cur);
+    const d = R && typeof R.dfltId === 'function' && b ? R.dfltId(b) : '';
+    return !!d && same(m.id, d);
+  }
+  const curTag = (s, m, cur) => (isCur(s, m, cur) ? `<span class="cmdcur">${cur ? '● 現在用的' : '● 現在用的(預設)'}</span>` : '');
   // 對話裡的那一行淡字(這一頁記著，ws.js seatWin 叫 rows 接進去)
   const ROWS = new Map(); let rn = 0;
   function say(s, text, kind) {
@@ -72,13 +83,13 @@
   function draw() {
     if (!P) return;
     const cur = models(P.seat).cur;
-    const row = (m, k) => `<div class="cmdr${k === P.sel ? ' on' : ''}" role="option" aria-selected="${k === P.sel}" data-cmdpick="${k}"><b data-no-t>${esc(m.label || m.id)}</b><i data-no-t>${esc(m.id)}</i>${m.id === cur ? '<span class="cmdcur">● 現在用的</span>' : ''}${m.unavailable ? '<span class="cmdoff">這個帳號不能用</span>' : ''}</div>`;
+    const row = (m, k) => `<div class="cmdr${k === P.sel ? ' on' : ''}" role="option" aria-selected="${k === P.sel}" data-cmdpick="${k}"><b data-no-t>${esc(m.label || m.id)}</b><i data-no-t>${esc(m.id)}</i>${curTag(P.seat, m, cur)}${m.unavailable ? '<span class="cmdoff">這個帳號不能用</span>' : ''}</div>`;
     const html = `<div class="cmdh"><b>換模型</b><small>↑↓ 選 · Enter 確定 · Esc 關</small></div>${P.note ? `<div class="cmdnote">${esc(P.note)}</div>` : ''}${P.items.map(row).join('')}`;
     if (!pop) { pop = document.createElement('div'); pop.className = 'cmdpop'; pop.setAttribute('role', 'listbox'); pop.setAttribute('aria-label', '換模型'); document.body.append(pop); }
     pop.innerHTML = html; place();
   }
   // nosel:名字沒有完整對上時打開的選單 ⇒ 不預選(sel = -1),人自己按 ↑↓ 或點一列才算選了(M-a)
-  function open(s, items, note, nosel) { P = { seat: s, items, sel: nosel ? -1 : Math.max(0, items.findIndex((m) => m.id !== models(s).cur)), note: note || '' }; if (!nosel && P.sel < 0) P.sel = 0; draw();
+  function open(s, items, note, nosel) { P = { seat: s, items, sel: nosel ? -1 : Math.max(0, items.findIndex((m) => !isCur(s, m, models(s).cur))), note: note || '' }; if (!nosel && P.sel < 0) P.sel = 0; draw();
     // M2(aeb5c VERIFY-r45-pv7-model):打開選單時請外框重讀 /version;有變(某一列剛知道版號)就照新的名字重畫,不用 ⌘R
     const R = window.parent && window.parent !== window && window.parent.r40data;
     if (R && typeof R.verRefresh === 'function') R.verRefresh().then((ch) => { if (ch && P && P.seat === s) draw(); }, () => {});
@@ -89,7 +100,7 @@
   function choose(k) {
     if (!P || !(k >= 0)) return; const m = P.items[k], s = P.seat, i = inp(); if (!m || !i) return; // 沒選(-1)⇒ 不送
     shut();
-    if (m.id === models(s).cur) { say(s, '已經是 ' + (m.label || m.id)); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return; }
+    if (isCur(s, m, models(s).cur)) { say(s, '已經是 ' + (m.label || m.id)); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return; }
     setModel(s, m);
   }
   // M4(aeb5c VERIFY-r45-pv7-model,Andy 15:18「/model fable」之後還是 opus):/model 不當一句話送給 CLI(真 CLI 不吃打字的 /model),
@@ -111,7 +122,7 @@
     }
     if (!L.length) { setModel(s, { id: c.arg.trim() }); return; } // 這一家沒有清單:照打的名字送 seat_model_set,aibd 自己擋清單外的
     const E = exact(c.arg, L);
-    if (E.length === 1) { const m = E[0]; if (m.id === M.cur) say(s, '已經是 ' + (m.label || m.id)); else setModel(s, m); return; }
+    if (E.length === 1) { const m = E[0]; if (isCur(s, m, M.cur)) say(s, '已經是 ' + (m.label || m.id)); else setModel(s, m); return; }
     const H = E.length ? E : match(c.arg, L);
     open(s, H.length ? H : L, miss(c.arg, H.length), true);
   }

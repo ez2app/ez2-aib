@@ -5207,6 +5207,8 @@
   const mswRuns = (s) => { const x = s && lastSession(s.seat_id); return !!x && (x.state === 'running' || x.state === 'pending'); };
   const mswSay = (s) => mswW((mswKeeps(s) ? 'keep' : 'new') + (mswRuns(s) ? 'Run' : 'Idle'));
   const mswNow = (s) => [(s && s.model) || mswW('none'), modelSeen(s)].filter(Boolean).join(' · ');
+  // 預覽 8 C6(aeb5c C5,9ad07):換過模型的席存完整 id(claude-haiku-5-5),清單列的是別名(haiku)⇒「現在用的」照外框 r40data.sameVer 比(同一版的另一個寫法算同一個)
+  const mswSame = (s, id, cur) => { if (!cur) return false; if (id === cur) return true; try { const R = window.parent && window.parent !== window ? window.parent.r40data : null, b = s ? pvKey(s.provider) : ''; return !!(R && typeof R.sameVer === 'function' && b && R.sameVer(b, id, cur)); } catch (e) { return false; } };
   const mswList = (s) => { const k = s ? pvKey(s.provider) : '', p = k ? providers().find((x) => x.key === k) : null; return (p && p.models) || []; };
   // 標頭那列:有清單就用下拉選(S.mswap.sel;'*' = 其他…),額度卡與沒清單的品牌用打的(S.mswap.v)
   const mswVal = (M) => String((M.at === 'top' && mswList(seatById(M.seat)).length && M.sel !== '*' ? M.sel : M.v) || '').trim();
@@ -5221,7 +5223,7 @@
   function mswRow(s) {
     const M = mswCan(s) ? mswAt(s.seat_id, 'top') : null; if (!M) return '';
     const L = mswList(s), cur = String(s.model || '');
-    const items = [{ v: '', t: mswW('pick'), sel: !M.sel }].concat(L.map((m) => ({ v: m.id, t: (m.id === cur ? mswW('cur', { a: m.label || m.id }) : m.label || m.id) + (m.unavailable ? ' (此帳號不可用)' : ''), sel: M.sel === m.id, off: m.id === cur || !!m.unavailable })), [{ v: '*', t: mswW('other'), sel: M.sel === '*' }]);
+    const items = [{ v: '', t: mswW('pick'), sel: !M.sel }].concat(L.map((m) => ({ v: m.id, t: (mswSame(s, m.id, cur) ? mswW('cur', { a: m.label || m.id }) : m.label || m.id) + (m.unavailable ? ' (此帳號不可用)' : ''), sel: M.sel === m.id, off: mswSame(s, m.id, cur) || !!m.unavailable })), [{ v: '*', t: mswW('other'), sel: M.sel === '*' }]);
     return `<div class="mswrow" role="group" aria-label="${esc(mswW('btn'))}"><b>${esc(mswW('now', { a: mswNow(s) }))}</b><span class="mswn">${esc(mswSay(s))}</span><span class="msw">${L.length ? ddHtml('msw', mswW('aria'), items, M.busy) : `<span class="mswn">${esc(mswW('noList'))}</span>`}${!L.length || M.sel === '*' ? mswInput(M) : ''}${mswGoBtn(s, M)}</span></div>`;
   }
   // 額度卡上那顆:還是打的;說明、鈕、成功句跟標頭同一套
