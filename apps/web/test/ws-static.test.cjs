@@ -18694,6 +18694,14 @@ lateChecks.push((async () => {
       && mo.includes("put(); note = { code: a.code, text: doneText(r, nameOf(a.b, a.m)), bad: false, until: Date.now() + OK_MS };\n      if (window.r40data && typeof window.r40data.verRefresh === 'function') window.r40data.verRefresh().catch(() => {});"), 'reason: r45_ver_refresh_callers');
     ok(mo.includes("window.r40data.verRefresh().catch(() => {}); // M2:對話框 /model 換好也重讀\n      return { text: doneText(r, nm), bad: false };"), 'reason: r45_ver_refresh_after_cmd_model');
   }
+{ // aeb5c VERIFY-r45-pv7-model M2 補完:開始那一行的模型清單寫不出名字 ⇒ 這一頁與外框各重讀 /version 一次(每個 id 只一次);寫得出名字就不問
+  const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), a = W.indexOf('  const VER_MISS = new Set();'), b = W.indexOf('\n  }\n', a) + 4;
+  const n = { mdl: 0, ver: 0 }, ctx = { mdlReread: () => { n.mdl++; }, queueMicrotask: (f) => f(), String, Set, window: {} };
+  ctx.window.parent = { r40data: { verRefresh: () => { n.ver++; return Promise.resolve(false); } } };
+  vm.createContext(ctx); vm.runInContext(W.slice(a, b) + '\nthis.verMiss = verMiss;', ctx);
+  ctx.verMiss('claude-opus-5-5'); ctx.verMiss('claude-opus-5-5'); ctx.verMiss(''); ctx.verMiss('claude-haiku-5-5');
+  ok(a > 0 && n.mdl === 2 && n.ver === 2 && W.includes("if (j.model && mw === String(j.model) && typeof verMiss === 'function') verMiss(j.model); rows.push("), 'reason: r45_ver_miss_rereads_once ' + JSON.stringify(n));
+}
 // r45 指令跟 CLI 一樣(r40-cmd.js,b58db 12-17;Andy 20:57,草圖 VIEW-cli-parity-b58db-1217 第二版 Andy 說可以)
 lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-cmd.js'), 'utf8'), C = require(path.join(__dirname, '../dist/r40/r40-cmd.js'));

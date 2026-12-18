@@ -1196,6 +1196,12 @@ k r40/r40-model.js "if (!o || !o.c) return true;" "if (!o || !o.c) return false;
 k r40/r40-model.js "if (!o || !o.c) { note = { code: here()," "if (!o || !o.c) { return; note = { code: here(),"
 # CK711 上一次還在送時再選,默默收掉(reason: r45_model_pick_never_silent —— L(b))
 k r40/r40-model.js "if (busy) { note = { code: o.code," "if (busy) { return; note = { code: o.code,"
+# CK712 開始那一行寫不出名字也不重讀,要 ⌘R(reason: r45_ver_miss_rereads_once —— aeb5c VERIFY-r45-pv7-model M2 補完)
+k ws.js "if (j.model && mw === String(j.model) && typeof verMiss === 'function') verMiss(j.model); rows.push(" "rows.push("
+# CK713 每次畫都重讀(沒擋同一個 id)(reason: r45_ver_miss_rereads_once —— 不輪詢)
+k ws.js "if (!m || VER_MISS.has(m)) return; VER_MISS.add(m);" "if (!m) return;"
+# CK714 只重讀這一頁,外框(左欄、席位設定)不跟著(reason: r45_ver_miss_rereads_once)
+k ws.js "if (R && typeof R.verRefresh === 'function') R.verRefresh().catch(() => {}); } catch (e) { /* 外框讀不到" "} catch (e) { /* 外框讀不到"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

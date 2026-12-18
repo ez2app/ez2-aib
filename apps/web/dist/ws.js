@@ -6448,6 +6448,13 @@
     const s = typeof seatById === 'function' ? seatById(seatId) : null, L = s && typeof mswList === 'function' ? mswList(s) : [], x = (Array.isArray(L) ? L : []).find((o) => o && o.id === m);
     return x && typeof x.label === 'string' && x.label.trim() ? x.label.trim().slice(0, 64) : m;
   }
+  // aeb5c VERIFY-r45-pv7-model M2 補完:席自己說了模型(開始那一行)而清單還寫不出名字 ⇒ aibd 可能剛記下這一版 ⇒ 這一頁(mdlReread)與外框(r40data.verRefresh)各重讀一次 /version;
+  //   每個 id 只問一次,不輪詢;重讀後還是不知道就照代號寫(不猜)
+  const VER_MISS = new Set();
+  function verMiss(id) {
+    const m = String(id || ''); if (!m || VER_MISS.has(m)) return; VER_MISS.add(m);
+    queueMicrotask(() => { if (typeof mdlReread === 'function') mdlReread(); try { const R = window.parent && window.parent !== window ? window.parent.r40data : null; if (R && typeof R.verRefresh === 'function') R.verRefresh().catch(() => {}); } catch (e) { /* 外框讀不到:這一頁照樣重讀 */ } });
+  }
   // CLI 自己印的英文狀態(額度到了、整理對話、重試)與席窗上的固定字:主要那行寫白話，原文放提示(SPEC-tool-words 第一批)
   const CLI_W = {
     'zh-TW': { limit: '額度到了', compact: '正在整理(壓縮)對話', retry: '連線不穩，稍後重試', think: '思考:', err: '程式訊息', start: '開始' },
@@ -6643,7 +6650,7 @@
       let j = null;
       j = lineJ(it, p);
       if (!j || typeof j !== 'object') { const b = !j && bigOut(it, p); if (b) rows.push({ t: it.occurred_at, h: bigRowHtml(it, p, b, 'big:' + sid + ':' + (it.sequence ?? it.occurred_at), sid) }); else if (p.line.trim()) rows.push({ t: it.occurred_at, h: `<div class="out"><div class="body">${esc(p.line)}</div></div>` }); continue; }
-      if (j.type === 'system' && j.subtype === 'init') { errAt = []; lastTx = null; const mw = j.model ? (typeof modelWord === 'function' ? modelWord(seatId, j.model) : String(j.model)) : ''; rows.push({ t: it.occurred_at, h: `<div class="ev gn"${mw && mw !== String(j.model) ? ` title="${esc(String(j.model))}"` : ''}>▶ ${esc(typeof cliW === 'function' ? cliW('start') : '開始')}${mw ? ' · ' + esc(mw) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
+      if (j.type === 'system' && j.subtype === 'init') { errAt = []; lastTx = null; const mw = j.model ? (typeof modelWord === 'function' ? modelWord(seatId, j.model) : String(j.model)) : ''; if (j.model && mw === String(j.model) && typeof verMiss === 'function') verMiss(j.model); rows.push({ t: it.occurred_at, h: `<div class="ev gn"${mw && mw !== String(j.model) ? ` title="${esc(String(j.model))}"` : ''}>▶ ${esc(typeof cliW === 'function' ? cliW('start') : '開始')}${mw ? ' · ' + esc(mw) : ''} · ${tfs(it.occurred_at)}</div>` }); continue; }
       if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
         let tn = 0;
         for (const [ci, c] of j.message.content.entries()) {
