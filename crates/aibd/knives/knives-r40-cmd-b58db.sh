@@ -19,8 +19,8 @@ k r40/r40-cmd.js "    open(s, H.length ? H : L, miss(c.arg, H.length), true);" "
 k r40/r40-cmd.js "      open(s, L, '', true); return;" "      return;"
 # CM5 對到了不換成 CLI 認得的 id,照打的字送 seat_model_set(r45_cmd_enter;M4 後錨點跟 modelCmd)
 k r40/r40-cmd.js "else setModel(s, m); return; }" "else setModel(s, { id: c.arg.trim() }); return; }"
-# CM6 這裡不能用的照送(r45_cmd_enter;斜線放行後送出鈕那條也有同一句,錨點帶到下一行的 Enter 那條)
-k r40/r40-cmd.js $'    if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) {\n      e.preventDefault();' $'    if (false) {\n      e.preventDefault();'
+# CM6 這裡不能用的照送(r45_cmd_enter;送出鈕那條也有同一句,錨點帶到下一行的 Enter 那條)
+k r40/r40-cmd.js $'    if (nope(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }\n    if (!s) return;' '    if (!s) return;'
 # CM7 指令送出後沒有那一行(r45_cmd_enter;斜線放行後那一行改寫「已交給」,錨點跟 handed)
 k r40/r40-cmd.js "const handed = (s, c) => say(s, '已把 /'" "const handed = (s, c) => void (s, '已把 /'"
 # CM8 選單選到的沒送出(r45_cmd_picker;M4 後錨點跟 choose)

@@ -19147,7 +19147,7 @@ lateChecks.push((async () => {
       box.S = { open: [{ brand: 'claude', mid: 'claude-sonnet-5-5', model: 'claude-sonnet-5-5' }] }; box.modelName = (b, m) => A.verName(b, m);
       ver.capabilities.providers[0].models[0] = { id: 'sonnet', alias: 'sonnet', model_id: 'claude-sonnet-5-5', version_label: 'Sonnet 5.5' }; ver.capabilities.providers[0].models.push({ id: 'x', alias: 'x', model_id: null, version_label: null });
       await A.verRefresh();
-      ok(vn[0] === 'Opus 5.5(claude-opus-5-5)' && vn[1] === 'claude-haiku-9' && vn[2] === 'opus(還沒有夥伴說過它是哪一版)' && box.S.open[0].model === 'Sonnet 5.5(claude-sonnet-5-5)', 'reason: r45_ver_name_after_reload ' + JSON.stringify([vn, box.S.open[0].model]));
+      ok(vn[0] === 'Opus 5.5(claude-opus-5-5)' && vn[1] === 'claude-haiku-9' && vn[2] === 'opus · 還不知道版號' && box.S.open[0].model === 'Sonnet 5.5(claude-sonnet-5-5)', 'reason: r45_ver_name_after_reload ' + JSON.stringify([vn, box.S.open[0].model]));
     })());
     // 誰叫它:打開 /model 選單(r40-cmd open)、換模型送出成功(r40-model);不輪詢
     const cm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-cmd.js'), 'utf8'), mo = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-model.js'), 'utf8');

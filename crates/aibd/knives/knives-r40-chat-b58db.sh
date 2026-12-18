@@ -158,7 +158,7 @@ k ws.js "'?after=' + (n - 1) + '&limit=1');" "'?after=' + (n - 1) + '&limit=1' +
 # CK74 截掉的那一行當成「太大不顯示」(out_truncated_row)
 k ws.js "    if (p.truncated === true) {" "    if (false) {"
 # CK75 同名在後面的組又列一次(slash_four_groups;Andy 12-15 經 9ad07,18992 3e013bea95 seat_skills)
-k ws.js "const k = x.name.toLowerCase(); if (seen.has(k)) return; seen.add(k); arr.push(x);" "const k = x.name.toLowerCase(); seen.add(k); arr.push(x);"
+k ws.js "const k = x.name.toLowerCase(); if (seen.has(k) || nhas(k)) return; seen.add(k); arr.push(x);" "const k = x.name.toLowerCase(); if (nhas(k)) return; seen.add(k); arr.push(x);"
 # CK76 打別名篩不到(slash_own_alias_filter)
 k ws.js " || (Array.isArray(al) && al.some((a) => String(a).toLowerCase().includes(q)));" ";"
 # CK77 這一席沒說過也寫成「沒有另外的 skill」(slash_own_not_said)
@@ -1507,7 +1507,7 @@ k r40/r40-set.js "if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { AT.
 # CK679 舊 aibd 的設定頁寫錯數字(reason: r46_att_settings_page)
 k r40/r40-set.js "fill(ATW.old, AT_OLD)" "fill(ATW.old, 8)"
 # CK680 「前往設定」換了頁卻沒捲到附件上限(reason: r46_att_open_set)
-k r40/r40-acct.js "const el = /^r40[a-z]{1,8}$/.test(String(id || '')) ? document.getElementById(id) : null;" "const el = null;"
+k r40/r40-acct.js $'const el = /^r40[a-z]{1,8}$/.test(String(id || \'\')) ? document.getElementById(id) : null;' "const el = null;"
 # CK681 小窗標題英文畫面還是中文(reason: r46_att_four_languages)
 k r40/r40-i18n.js "['一次最多 {n} 個', [" "['一次最多 {n} 個 ', ["
 # CK682 小窗不是對話框(讀屏軟體不知道要先處理它)(reason: r46_att_over_dialog)
@@ -1524,8 +1524,8 @@ k r40/chat.css "@media (max-width:800px){" "@media (max-width:1px){x"
 k r40/chat.css "沒 @ 叫全部回、有 @ 只叫到的" "沒 @ 送全部、有 @ 只送給他"
 # CK688 英文短句前段太長,360px 時「can read」也被省略號吃(reason: r46_group_marker_short_fits_360 —— afb95 L1 條件 2,算的寬度、不是量的)
 k r40/chat.css "Group chat · every AI can read · no @ asks all" "Group chat in this shared room with all the seats · every AI can read · no @ asks all"
-# CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動)(reason: r46_group_marker_no_hidden_chars —— afb95 L1 條件 3)
-k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" $'@ 없으면\xe2\x80\x8b 모두, @ 하면 그 AI만'
+# CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動;下一行第二個字串裡真的有一個 U+200B)(reason: r46_group_marker_no_hidden_chars —— afb95 L1 條件 3)
+k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" "@ 없으면​ 모두, @ 하면 그 AI만"
 # CK690 不知道版號的別名列又寫回長句(reason: r40_r22_model_menu —— 18992 r46 模型列:只寫別名 + 一小句)
 k r40/r40-data.js "return tr('{a} · 還不知道版號'" "return tr('{a}(還沒有夥伴說過它是哪一版)'"
 # CK691 英文那一小句沒翻(reason: r40_r22_model_menu —— 四語)
