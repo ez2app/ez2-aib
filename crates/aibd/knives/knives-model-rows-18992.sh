@@ -1,39 +1,71 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LV1–LV9 (model_seen.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出數字版號，這非常重要」): each name
-# the brand's CLI's own list gives (claude's `initialize` models) shows what it runs, from the
-# latest seat start; a name the list no longer gives is unknown again; an unchanged row keeps its
-# time; the newer of a seat's own line and the list wins, a tie the seat's; `default` and names
-# that are not plain are not kept; the file reads the list back. Each rule, broken, turns its own
-# test red. Run from the repo root.
+# LV1–LV18 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
+# 數字版號，這非常重要」; afb95 H1–H4): each name the brand's CLI's own list gives (claude's
+# `initialize` models) shows what it runs, from the latest logged-in seat start of the account a new
+# seat takes; a name the list no longer gives is unknown again; an unchanged row keeps its time;
+# the newer of a seat's own line and the list wins, a tie the seat's; `default` and rows of another
+# shape are left out; no login makes every row unknown; nothing but the version body reads the
+# list; the file reads the list back. Each rule, broken, turns its own test red. Run from the repo
+# root.
 set -euo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-lv() { python3 -I scripts/knife.py crates/aibd/src/model_seen.rs "$1" "$2" \
+lv() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::the_clis_own_list_fills_each_row_and_follows_the_latest_list \
         -- cargo test -p aibd --locked --lib model_seen::tests::the_clis_own_list_fills_each_row_and_follows_the_latest_list; }
+la() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail model_seen::tests::a_list_is_its_accounts_of_its_shape_and_only_from_a_login \
+        -- cargo test -p aibd --locked --lib model_seen::tests::a_list_is_its_accounts_of_its_shape_and_only_from_a_login; }
+lo() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail model_seen::tests::only_the_version_body_reads_the_clis_list \
+        -- cargo test -p aibd --locked --lib model_seen::tests::only_the_version_body_reads_the_clis_list; }
 # LV1 a name the list no longer gives keeps its old id (red on dropped_row_kept)
-lv '        b.listed = now;' '        b.listed.extend(now);'
-# LV2 an unchanged row's time moves with each list (red on same_list_written_again / unchanged_row_time_moved)
-lv '            let kept = b.listed.get(name).filter(|s| s.id == *id).cloned();' \
-   '            let kept = b.listed.get(name).filter(|s| s.id == *id).cloned().filter(|_| false);'
+lv crates/aibd/src/model_seen.rs '        b.cli_list = now;' '        b.cli_list.extend(now);'
+# LV2 an unchanged row's time moves with each list (red on same_list_written_again)
+lv crates/aibd/src/model_seen.rs '                .filter(|s| same_account && s.id == *id)' \
+   '                .filter(|s| same_account && s.id == *id && false)'
 # LV3 the list's `default` is kept as a row (red on listed_names)
-lv '            if name == LIST_DEFAULT || !plain(name) || !plain(id) || now.len() >= MAX_OPENED {' \
-   '            if (name == LIST_DEFAULT && false) || !plain(name) || !plain(id) || now.len() >= MAX_OPENED {'
-# LV4 a name that is not plain is kept (red on listed_names)
-lv '            if name == LIST_DEFAULT || !plain(name) || !plain(id) || now.len() >= MAX_OPENED {' \
-   '            if name == LIST_DEFAULT || (!plain(name) && false) || !plain(id) || now.len() >= MAX_OPENED {'
+lv crates/aibd/src/model_seen.rs '            if name == LIST_DEFAULT || !list_row_ok(brand, name, id) || now.len() >= MAX_OPENED {' \
+   '            if (name == LIST_DEFAULT && false) || !list_row_ok(brand, name, id) || now.len() >= MAX_OPENED {'
+# LV4 a row of another shape is kept (red on listed_names)
+lv crates/aibd/src/model_seen.rs '            if name == LIST_DEFAULT || !list_row_ok(brand, name, id) || now.len() >= MAX_OPENED {' \
+   '            if name == LIST_DEFAULT || (!list_row_ok(brand, name, id) && false) || now.len() >= MAX_OPENED {'
 # LV5 the list is not shown (red on list_not_shown)
-lv '    let listed = b.listed.get(name).map(|s| (s, SEEN_CLI_LIST));' \
-   '    let listed = b.listed.get(name).map(|s| (s, SEEN_CLI_LIST)).filter(|_| false);'
+lv crates/aibd/src/model_seen.rs '    let listed = b.cli_list.get(name).map(|s| (s, SEEN_CLI_LIST));' \
+   '    let listed = b.cli_list.get(name).map(|s| (s, SEEN_CLI_LIST)).filter(|_| false);'
 # LV6 a tie goes to the list (red on tie_went_to_list)
-lv '        (Some(x), Some(y)) => Some(if y.0.at > x.0.at { y } else { x }),' \
+lv crates/aibd/src/model_seen.rs '        (Some(x), Some(y)) => Some(if y.0.at > x.0.at { y } else { x }),' \
    '        (Some(x), Some(y)) => Some(if y.0.at >= x.0.at { y } else { x }),'
 # LV7 a seat's line wins however old (red on older_seat_line_won)
-lv '        (Some(x), Some(y)) => Some(if y.0.at > x.0.at { y } else { x }),' \
+lv crates/aibd/src/model_seen.rs '        (Some(x), Some(y)) => Some(if y.0.at > x.0.at { y } else { x }),' \
    '        (Some(x), Some(y)) => Some(if y.0.at > x.0.at && false { y } else { x }),'
 # LV8 the file is read back without the list (red on listed_not_read_back)
-lv $'                listed: b\n                    .listed\n                    .into_iter()' \
-   $'                listed: b\n                    .listed\n                    .into_iter()\n                    .filter(|_| false)'
+lv crates/aibd/src/model_seen.rs $'                cli_list: b\n                    .cli_list\n                    .into_iter()' \
+   $'                cli_list: b\n                    .cli_list\n                    .into_iter()\n                    .filter(|_| false)'
 # LV9 another brand's list is kept (red on other_brand_kept)
-lv $'        if !aib_seatopen::AIB2_BRANDS.contains(&brand) {\n            return false;\n        }\n        let b = self.brands.entry(brand.to_owned()).or_default();\n        let mut now' \
-   $'        if !aib_seatopen::AIB2_BRANDS.contains(&brand) && false {\n            return false;\n        }\n        let b = self.brands.entry(brand.to_owned()).or_default();\n        let mut now'
+lv crates/aibd/src/model_seen.rs $'        if !aib_seatopen::AIB2_BRANDS.contains(&brand) {\n            return false;\n        }\n        let by =' \
+   $'        if !aib_seatopen::AIB2_BRANDS.contains(&brand) && false {\n            return false;\n        }\n        let by ='
+# LV10 (H2) another account's list keeps the old times (red on other_accounts_time_kept)
+la crates/aibd/src/model_seen.rs '        let same_account = b.cli_list_by == by;' '        let same_account = b.cli_list_by == by || true;'
+# LV11 (H2) another account's list is shown (red on other_accounts_list_shown)
+la crates/aibd/src/model_seen.rs '            if !b.cli_list.is_empty() && b.cli_list_by != now_for(brand.as_str()) {' \
+   '            if !b.cli_list.is_empty() && b.cli_list_by != now_for(brand.as_str()) && false {'
+# LV12 (H4) no login keeps the rows (red: the list is not empty after forget_list)
+la crates/aibd/src/model_seen.rs $'        b.cli_list.clear();\n        b.cli_list_by = None;' \
+   $'        let _ = &b.cli_list;\n        b.cli_list_by = None;'
+# LV13 (H3) a name past 32 is kept (red on odd_row_kept)
+la crates/aibd/src/model_seen.rs '    (1..=32).contains(&s.len())' '    (1..=33).contains(&s.len())'
+# LV14 (H3) a claude id past 60 is kept (red on odd_row_kept)
+la crates/aibd/src/model_seen.rs '        (1..=60).contains(&r.len())' '        (1..=61).contains(&r.len())'
+# LV15 (H3) a claude row of another brand's id is kept (red on odd_row_kept)
+la crates/aibd/src/model_seen.rs '    alias_shape(name) && plain(id) && (brand != "claude" || claude_id_shape(id))' \
+   '    alias_shape(name) && plain(id) && (brand != "claude" || claude_id_shape(id) || true)'
+# LV16 (H4) tokenSource none counts as logged in (red on logged_out_taken none)
+la crates/aibd/src/seat_skills.rs '            .is_some_and(|t| !t.is_empty() && t != "none")' \
+   '            .is_some_and(|t| !t.is_empty() && (t != "none" || true))'
+# LV17 (H4) an error answer counts (red on logged_out_taken error)
+la crates/aibd/src/seat_skills.rs '    r.and_then(|r| r.get("subtype")).and_then(Value::as_str) == Some("success")' \
+   '    r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("x")'
+# LV18 (H1) another file names the list (red on list_read_elsewhere)
+lo crates/aibd/src/workspace.rs '        seen.only_account(crate::account_relay::new_seat_account);' \
+   '        seen.only_account(crate::account_relay::new_seat_account); let _ = "SEEN_CLI_LIST";'

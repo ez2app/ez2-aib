@@ -953,6 +953,13 @@ pub fn with_book<T>(home: &Path, f: impl FnOnce(&mut Book) -> T) -> std::io::Res
     Ok(out)
 }
 
+/// The account a new seat of `family_name` opens with now (the book's order, none at its limit):
+/// what the model catalogue shows a CLI's list for (r46 afb95 H2); none when all are at it.
+pub fn new_seat_account(family_name: &str) -> Option<String> {
+    let home = crate::plugins_page::home_now()?;
+    read_book(&home).pick(family_name, now()).ok()
+}
+
 fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -153,8 +153,13 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
         crate::model_seen::default_from_list("claude", d);
     }
     // r46 (9ad07 12-18): every name the list gives, with what it runs, so each row of the page's
-    // catalogue shows its number as soon as one claude seat has started
-    crate::model_seen::list_from("claude", &listed_of(&models));
+    // catalogue shows its number as soon as one claude seat has started; the seat's account
+    // with it (afb95 H2), and only from a logged-in answer (H4)
+    let by = crate::usage::board()
+        .seat_of(session)
+        .and_then(|seat| crate::account_relay::turn_account(&seat))
+        .and_then(|a| a["id"].as_str().map(str::to_owned));
+    crate::model_seen::list_from("claude", by.as_deref(), logged_in(&v), &listed_of(&models));
     let waiting = asked()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -189,6 +194,18 @@ pub fn models_of_seat(seat: &str) -> Vec<Value> {
         .get(seat)
         .cloned()
         .unwrap_or_default()
+}
+
+/// aibd's own `initialize` was answered with success by a logged-in program (afb95 H4): the
+/// answer's `account.tokenSource` names a source of credentials (any word but `none`). Measured
+/// logged out only (claude 2.1.351); what a logged-in one says is not_yet, so a missing or empty
+/// one counts as not logged in and the list is not believed.
+pub fn logged_in(v: &Value) -> bool {
+    let r = v.get("response");
+    r.and_then(|r| r.get("subtype")).and_then(Value::as_str) == Some("success")
+        && r.and_then(|r| r.pointer("/response/account/tokenSource"))
+            .and_then(Value::as_str)
+            .is_some_and(|t| !t.is_empty() && t != "none")
 }
 
 /// The `(value, resolvedModel)` pairs of [`models_of`]'s rows (both already checked there).

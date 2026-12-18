@@ -555,7 +555,10 @@ pub async fn version(State(st): State<AppState>) -> Response {
             .filter_map(|b| Some((b.to_owned(), crate::model_list::own_now(b)?)))
             .collect();
         // what seats here said they run (read only: a seat's own saying writes it)
-        (used, own, crate::model_seen::kept(&data))
+        let mut seen = crate::model_seen::kept(&data);
+        // a CLI's list is shown for the account a new seat takes now only (r46 afb95 H2)
+        seen.only_account(crate::account_relay::new_seat_account);
+        (used, own, seen)
     })
     .await;
     let (used, own, seen) = got.unwrap_or_default();
