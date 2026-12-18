@@ -1253,6 +1253,12 @@ k r40-look.js "\${ED && ED.k === 'a' ? editor(L) : ''}\${SOON}\`;" "\${ED && ED.
 k r40-look.js '<span class="lks" aria-disabled="true">' '<span class="lks" aria-disabled="true" tabindex="0">'
 # RS670 「律動」少了英日韓(換語系時那一格還是中文;r45_theme_soon)
 k r40-i18n.js "    '律動': ['Motion', '動き', '움직임']," ""
+# RS681 主機列預設又是沙發(r46 經典款:Andy「甲」經典是預設;r45_sofa_look_vars 先紅,r46_classic_default_kept_sofa 也守)
+k widgets/r40-slots.js "deg: 4, sofa: false, thick: 2," "deg: 4, sofa: true, thick: 2,"
+# RS682 樣式那一列沙發又排第一(經典(預設)要第一個;r46_classic_row_first_four_langs)
+k widgets/r40-slots.js "[[false, 'classic'], [true, 'sofa']]" "[[true, 'sofa'], [false, 'classic']]"
+# RS683 經典少了韓文(換語系時那一格變空;r45_panel_tabs_first_add 先紅,r46_classic_row_first_four_langs 也守)
+k widgets/r40-slots.js "'クラシック(既定)', '클래식(기본)'" "'クラシック(既定)'"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

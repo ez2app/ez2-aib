@@ -15966,7 +15966,7 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
     // 設定物件 → CSS 變數:預設值照規格;顏色過 #rrggbb 才放;橫式後仰 0.7 倍
     const lk = sl.slice(sl.indexOf('  const HB_LOOK = '), sl.indexOf('  const HB = {')), X = vm.runInNewContext(lk + '\n({ HB_LOOK, hbLookVars })', {});
     const V = (o, st) => JSON.stringify(X.hbLookVars(Object.assign({}, X.HB_LOOK, o), st));
-    ok(JSON.stringify(X.HB_LOOK) === '{"size":100,"zoom":160,"ms":180,"gap":12,"pos":"r","lean":"l","deg":4,"sofa":true,"thick":2,"color":"","os":2,"fx":2,"txt":"none","m":true,"dk":true,"tp":true,"who":true,"ago":true,"busy":true,"bad":true}'
+    ok(JSON.stringify(X.HB_LOOK) === '{"size":100,"zoom":160,"ms":180,"gap":12,"pos":"r","lean":"l","deg":4,"sofa":false,"thick":2,"color":"","os":2,"fx":2,"txt":"none","m":true,"dk":true,"tp":true,"who":true,"ago":true,"busy":true,"bad":true}'
       && V({}, 'v') === '{"--hb-k":"1","--hb-zoom":"1.6","--hb-gap":"12px","--hb-tilt":"-4deg","--hb-thick":"2","--sofa-tint":"","--hb-ms":"180ms","--hb-os":"17px"}' /* r45 定稿:滑出速度、標誌直徑 17 */
       && JSON.parse(V({ os: 1 }, 'v'))['--hb-os'] === '14px' && JSON.parse(V({ os: 0 }, 'v'))['--hb-os'] === '' && JSON.parse(V({ ms: 600 }, 'v'))['--hb-ms'] === '600ms'
       && JSON.parse(V({}, 'h'))['--hb-tilt'] === '-2.8deg' && JSON.parse(V({ lean: 'n' }, 'v'))['--hb-tilt'] === '0deg' && JSON.parse(V({ lean: 'r', deg: 6 }, 'v'))['--hb-tilt'] === '6deg'
@@ -15994,7 +15994,7 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
     // 設定讀進來只走 hbLookFix 一處:範圍外、型別不對、不認得的鍵都用預設;顏色過 #rrggbb
     const lk = sl.slice(sl.indexOf('  const HB_LOOK = '), sl.indexOf('  const HB = {')), X = vm.runInNewContext(lk + '\n({ HB_LOOK, hbLookFix })', {});
     const F1 = X.hbLookFix({ zoom: 320, ms: 60, size: 79, gap: 6.5, pos: 'c', lean: 'x', fx: 1, os: 3, m: false, color: '#ABCDEF', evil: 1, sofa: 'yes' }), F2 = X.hbLookFix({ zoom: 321, ms: 801, color: 'red' }), F0 = X.hbLookFix(null);
-    ok(F1.zoom === 320 && F1.ms === 60 && F1.size === 100 && F1.gap === 12 && F1.pos === 'c' && F1.lean === 'l' && F1.fx === 1 && F1.os === 2 && F1.m === false && F1.color === '#abcdef' && !('evil' in F1) && F1.sofa === true
+    ok(F1.zoom === 320 && F1.ms === 60 && F1.size === 100 && F1.gap === 12 && F1.pos === 'c' && F1.lean === 'l' && F1.fx === 1 && F1.os === 2 && F1.m === false && F1.color === '#abcdef' && !('evil' in F1) && F1.sofa === false
       && F2.zoom === 160 && F2.ms === 180 && F2.color === '' && JSON.stringify(F0) === JSON.stringify(X.HB_LOOK) && sl.includes('look: hbLookFix(null), lookOn: \'\', lookRO: null,')
       && sl.includes("get look() { return HB.lookRO || (HB.lookRO = Object.freeze(Object.assign({}, HB.look))); },"), 'reason: r45_sofafx_look_fix ' + JSON.stringify(F1));
     // 外掛在 vm 裡實跑:三層照實際寬度;沒讀到寫「讀不到」、不畫 0;超過 3 輪沒更新變淡;提醒蓋過「幾秒前」;誰在用 / 排隊有給才畫
@@ -16227,6 +16227,16 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
     ok(pal.includes('background:var(--gold-cap,#14110a)') && gh.includes('background:var(--gold-cap,#14110a)') && cp.includes('background:var(--cb-chip,#1e1910)') && cp.includes('border:1px solid var(--cb-chip-line,#6b5420)') && on.includes('background:var(--cb-chip-on,#2a2212)') && hint.includes('color:var(--cb-hint,#bfa767)')
       && ![pal, gh, cp, on].some((r) => /background:#/.test(r)) && /:root\[data-theme=light\]\{--cb-chip:var\(--gold-hov\);--cb-chip-line:var\(--gold-line\);--cb-chip-on:var\(--gold-cap\);--cb-hint:var\(--gold-soft\)\}/.test(xc), 'reason: r44_widget_panel_follows_theme ' + JSON.stringify([pal, cp])); }
   ok(rd.includes("lk.src = 'r40-look.js';") && rd.includes('if (window.r40look) lookHook(); else window.__r40lookHook = lookHook;') && rd.includes("'theme.size': { why: 'not_wired'") && !/\bdraw\(|render\(|style=|sessionStorage/.test(lk), 'reason: r40_look_not_hooked');
+}
+// r46 經典款主機列(39ac5 12-18;9ad07 q_e06004a7d446e253,Andy「甲」= 經典只是不放沙發,卡片照舊):預設 sofa:false;「＋」面板樣式那一列 經典(預設)第一、沙發第二,
+//   「簡單」拿掉,四語;存的欄位照舊(page_prefs hostbar_look.sofa),存著 sofa:true 的照舊是沙發(做法 A)。不看日期、不看時區
+{ const sl = fs.readFileSync(path.join(__dirname, '../dist/r40/widgets/r40-slots.js'), 'utf8');
+  const lk = sl.slice(sl.indexOf('  const HB_LOOK = '), sl.indexOf('  const HB = {')), X = vm.runInNewContext(lk + '\n({ HB_LOOK, hbLookFix })', {});
+  const none = X.hbLookFix(null), empty = X.hbLookFix({}), kept = X.hbLookFix({ sofa: true, size: 120 }), off = X.hbLookFix({ sofa: false }), bad = X.hbLookFix({ sofa: 'yes' });
+  ok(X.HB_LOOK.sofa === false && none.sofa === false && empty.sofa === false && kept.sofa === true && kept.size === 120 && off.sofa === false && bad.sofa === false,
+    'reason: r46_classic_default_kept_sofa ' + JSON.stringify([none.sofa, empty.sofa, kept.sofa, off.sofa, bad.sofa]));
+  ok(sl.includes("body.append(seg('sofa', 'style', [[false, 'classic'], [true, 'sofa']]));") && sl.includes("classic: ['經典(預設)', 'Classic (default)', 'クラシック(既定)', '클래식(기본)'],")
+    && !/'簡單'|'Simple'|'シンプル'|'단순'|'flat'\]/.test(sl), 'reason: r46_classic_row_first_four_langs');
 }
 // aeb5c VERIFY-r45-pv2-ann M1(9ad07 12-18):標註的編輯列用 P.hidden = true 收,可是 .annc .annpop 寫了 display:flex,蓋掉 [hidden],收不起來還擋圖。
 //   通用檢查:ws.js、r40/*.js 裡用 hidden 收起來的元素(字串裡 class="…" … hidden,或 X.hidden = / toggleAttribute('hidden') 而 X 是 querySelector('.類') / className = '類'),

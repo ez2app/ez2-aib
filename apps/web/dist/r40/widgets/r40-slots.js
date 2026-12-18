@@ -188,7 +188,7 @@
   //   r45 定稿(FINAL-hostsofa ce1c07d5、SPEC b3b9f978):滑過放大 100–320%、滑出速度 ms 60–800(滑過放大、回去、「＜」展開共用);
   //   系統標誌 os 0 不顯示 / 1 小 14 / 2 標準 17、標誌光效 fx 0 關 / 1 呼吸 / 2 呼吸＋繞光;螢幕顯示 m 記憶體 / dk 空間 / tp 溫度 / who 誰在用 / ago 幾秒前讀的;busy 使用中的燈會閃。
   //   標誌、螢幕、燈三組照規格屬於 aib-host 外掛的設定(ctx.settings 還沒接上),存檔欄位由 18992 定;先放這一個物件，讀寫都走 hbLookFix 一處
-  const HB_LOOK = { size: 100, zoom: 160, ms: 180, gap: 12, pos: 'r', lean: 'l', deg: 4, sofa: true, thick: 2, color: '', os: 2, fx: 2, txt: 'none', m: true, dk: true, tp: true, who: true, ago: true, busy: true, bad: true };
+  const HB_LOOK = { size: 100, zoom: 160, ms: 180, gap: 12, pos: 'r', lean: 'l', deg: 4, sofa: false, thick: 2, color: '', os: 2, fx: 2, txt: 'none', m: true, dk: true, tp: true, who: true, ago: true, busy: true, bad: true };
   // 每一項能放的值(數字 [最小, 最大];字串 = 能選的;布林照預設的型別)。不認得的鍵、型別不對、超出範圍 ⇒ 用預設，不帶進來
   const HB_RANGE = { size: [80, 150], zoom: [100, 320], ms: [60, 800], gap: [6, 28], deg: [1, 10], thick: [1, 3], os: [0, 2], fx: [0, 2], pos: ['l', 'c', 'r'], lean: ['l', 'n', 'r'], txt: ['none', 'name', 'cpu'] };
   const hbLookFix = (o) => { const L = Object.assign({}, HB_LOOK); if (!o || typeof o !== 'object') return L; for (const k of Object.keys(HB_LOOK)) { const v = o[k], R = HB_RANGE[k];
@@ -208,7 +208,7 @@
     gap: ['間距', 'Spacing', '間隔', '간격'], dir: ['主機方向', 'Orientation', '向き', '방향'], v: ['直立', 'Upright', '縦', '세로'], h: ['橫式(平板)', 'Landscape (tablet)', '横(タブレット)', '가로(태블릿)'],
     pos: ['位置', 'Position', '位置', '위치'], pl: ['靠左', 'Left', '左寄せ', '왼쪽'], pc: ['置中', 'Center', '中央', '가운데'], pr: ['靠右', 'Right', '右寄せ', '오른쪽'],
     lean: ['往哪邊躺', 'Lean', '傾ける向き', '기울이는 방향'], ll: ['左', 'Left', '左', '왼쪽'], ln: ['坐直', 'Upright', 'まっすぐ', '똑바로'], lr: ['右', 'Right', '右', '오른쪽'], deg: ['躺多少', 'Lean angle', '傾きの角度', '기울기 각도'],
-    style: ['樣式', 'Style', 'スタイル', '스타일'], sofa: ['沙發', 'Sofa', 'ソファ', '소파'], flat: ['簡單', 'Simple', 'シンプル', '단순'],
+    style: ['樣式', 'Style', 'スタイル', '스타일'], sofa: ['沙發', 'Sofa', 'ソファ', '소파'], classic: ['經典(預設)', 'Classic (default)', 'クラシック(既定)', '클래식(기본)'],
     thick: ['坐墊厚度', 'Cushion', 'クッションの厚さ', '쿠션 두께'], th1: ['薄', 'Thin', '薄い', '얇게'], th2: ['中', 'Medium', '普通', '보통'], th3: ['厚', 'Thick', '厚い', '두껍게'],
     color: ['沙發顏色', 'Sofa color', 'ソファの色', '소파 색'], cTheme: ['跟著佈景', 'Follow theme', 'テーマに合わせる', '테마 따라'], cRose: ['粉玫瑰金', 'Rose gold', 'ローズゴールド', '로즈 골드'], cPick: ['自訂沙發顏色', 'Custom sofa color', 'ソファの色を選ぶ', '소파 색 직접 고르기'],
     os: ['系統標誌', 'OS badge', 'OS マーク', 'OS 표시'], os0: ['不顯示', 'Hide', '表示しない', '숨김'], os1: ['小', 'Small', '小', '작게'], os2: ['標準', 'Standard', '標準', '보통'],
@@ -383,7 +383,8 @@
         body.append(rng('size', 'size', 5, '%'), rng('zoom', 'zoom', 10, '%'), rng('ms', 'ms', 20, hbW('msU')), rng('gap', 'gap', 2, ''),
           seg('st', 'dir', [['v', 'v'], ['h', 'h']], (v) => HB.P.style === v), seg('pos', 'pos', [['l', 'pl'], ['c', 'pc'], ['r', 'pr']]), seg('lean', 'lean', [['l', 'll'], ['n', 'ln'], ['r', 'lr']]));
         if (L.lean !== 'n') body.append(rng('deg', 'deg', 1, '°'));
-        body.append(seg('sofa', 'style', [[true, 'sofa'], [false, 'flat']]));
+        // r46 經典款(39ac5 12-18;9ad07 q_e06004a7d446e253,Andy「甲」= 經典只是不放沙發):經典(預設)第一、沙發第二,「簡單」拿掉;存著 sofa:true 的照舊是沙發
+        body.append(seg('sofa', 'style', [[false, 'classic'], [true, 'sofa']]));
         if (L.sofa) { body.append(seg('thick', 'thick', [[1, 'th1'], [2, 'th2'], [3, 'th3']]));
           const r = seg('color', 'color', [['', 'cTheme'], ['#d9a3ac', 'cRose']]), c = mk('input', 'hscol', null, { type: 'color', 'data-col': '1', 'aria-label': hbW('cPick') }); c.value = L.color || '#d7a436'; r.append(c); body.append(r); }
       } else {
