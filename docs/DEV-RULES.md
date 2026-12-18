@@ -132,13 +132,17 @@ These are 👀 today and are being turned into 🔒, in this order:
 ## 8. Swapping the build on the maintainer's own Mac
 
 - **R35** 👀 **Putting a new build on the maintainer's own Mac is held back only by the 12 items below** (the
-  maintainer's decision, 2026-12-19). They cover nothing else: a public GitHub release follows R4–R8 and R18, with a
-  full knife run over the whole repository, the full test suite and two machines, all on the final commit.
-  **A full knife run / the full suite is required only for a public GitHub release**; a local swap follows item 9.
+  maintainer's decision, 2026-12-19). They cover nothing else: a public GitHub release follows R4–R8 and R18, **and in
+  addition** the final commit gets a full knife run over the whole repository and the full test suite on two machines.
+  **The full knife run over the repository and the full suite on a second machine are required only for a public GitHub
+  release; a local swap follows item 9.**
   "Fast release" and the "skip knives locally" setting are separate and **neither is in force yet**: do not treat
-  them as permission to review less. Here "the person" is the user of that Mac and "the coordinator" is the agent
-  that arranges the swap. A "seat" is one AI agent's place in AIB, and the "swap sheet" is the script the person
-  approves and that does the swap.
+  them as permission to review less. Like R24–R34, changing this rule also needs a security review.
+  Here "the person" is the user of that Mac; a "seat" is one AI agent's place in AIB, and "the coordinator" is the
+  seat that arranges the swap. The "swap sheet" is the script that does the swap, run only after the person's
+  fingerprint. The fixed words it prints: `SWAP-OK` = swapped and read back, `SEATS n/n` = how many seats came back,
+  `MUST-DO` = what a person still has to do. Its "walk shell" runs the whole sheet against a made-up environment and
+  touches nothing real; the "host card book" is AIB's list of hosts.
 
   Required (one missing = the sheet is not sent):
 
@@ -203,8 +207,10 @@ These are 👀 today and are being turned into 🔒, in this order:
 
   No longer required for a local swap (public releases only): a knife run over the **whole repository** on the final
   commit, spot re-checks and make-up runs; the second machine for the full suite and the same-git-version cell; two
-  rounds of summaries from every seat before the swap.
+  rounds of summaries from every seat before the swap (instead: every seat keeps its promise list, the things it said
+  it would do later, as usual, and the coordinator sends one notice before the swap).
 
   The note sent with the sheet says plainly which knives did not run on this commit and which items came in through
   the setting or a fast release (the list is generated, not typed), and what is known to be unverified (Windows,
-  Linux, Safari, the other three languages).
+  Linux, Safari, the other three languages). For a build that changes a table it also says: rolling back restores the
+  databases too, and what was added after the swap (messages, settings) is lost.
