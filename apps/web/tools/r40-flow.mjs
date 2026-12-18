@@ -148,6 +148,7 @@ const nSt = (js.match(/\sstyle=\\?"/g) || []).length;
 js = js.replace(/(\s)style=(\\?)"/g, '$1data-st=$2"');
 if (/\sstyle=\\?"/.test(js) || /createElement\('style'\)/.test(js) || /\bsrcdoc\b/.test(js)) die('F4:還有行內 style / srcdoc');
 
+// F8(39ac5 12-18,r46 字的大小):流程頁也載 r40-look.js(這一頁只套字的大小,顏色還沒進流程頁)
 // F7(afb95 M1 / M2):送收都只認同源;流程頁只收外框(parent)的
 js = pmLock(js, 'flow.js', (m) => die('F7 ' + m), { parentOnly: true }).s;
 fs.mkdirSync(out, { recursive: true });
@@ -161,6 +162,7 @@ fs.writeFileSync(path.join(out, 'flow.html'), `${head.trim().replace('<html lang
 <script src="r40-st.js"></script>
 <script src="r40-flow-core.js"></script>
 <script src="r40-flow-data.js"></script>
+<script src="r40-look.js" defer></script>
 ${markup}
 </html>
 `);

@@ -15882,14 +15882,68 @@ lateChecks.push((async () => {
   vm.createContext(box); vm.runInContext(lk, box);
   const K = box.window.r40look, h = K.body(), hs = h.replace(/<div class="lksoon"[\s\S]*?<\/div>$/, '');
   ok(root.dataset.accent === 'blue' && !('fsz' in root.dataset) && h.includes('aria-pressed="true" data-r40acc="blue"><i class="lkdot" data-st="background:#4da6ff"></i>藍</button>') && h.includes('aria-pressed="false" data-r40acc="gold"><i class="lkdot" data-st="background:#e0ab1f"></i>金(預設)</button>') && h.includes('data-r40gnd="paper"') && h.includes('data-r40acc="rose"') && (h.match(/data-r40lknew=/g) || []).length === 2
-    && !hs.includes('字的大小') && !h.includes('theme.size') && !/data-r40fs|示範/.test(h), 'reason: r40_look_body ' + h);
+    && hs.includes('<h4>字的大小</h4><div class="seg"><button type="button" class="" aria-pressed="false" data-r40fzs="13">小</button><button type="button" class="on" aria-pressed="true" data-r40fzs="15">中(預設)</button><button type="button" class="" aria-pressed="false" data-r40fzs="18">大</button></div>')
+    && !h.includes('theme.size') && !/data-r40fs\b|示範|這個功能還沒接上/.test(h), 'reason: r40_look_body ' + h);
   // r45 預覽 7(9ad07,Andy「佈景的完整版沒有完成」):重點色下面三格「即將開放」— 只在最後、虛線、不能按、沒有值也不存
   { const m = h.match(/<div class="lksoon" role="group" aria-label="即將開放">([\s\S]*?)<\/div>$/), g = m ? m[1] : '', I = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), C = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), X = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
     const it = [...g.matchAll(/<span class="lks" aria-disabled="true"><b>([^<]+)<\/b><small>即將開放<\/small><\/span>/g)].map((x) => x[1]);
-    ok(m && h.indexOf('<h4>重點色</h4>') < h.indexOf('lksoon') && JSON.stringify(it) === '["字的大小","雙色與方向","律動"]' && g.replace(/<span class="lks" aria-disabled="true"><b>[^<]+<\/b><small>即將開放<\/small><\/span>/g, '') === ''
-      && !/<(button|input|select|a)\b|data-r40|tabindex|onclick/i.test(m[0]) && ['字的大小', '雙色與方向', '律動', '即將開放'].every((k) => new RegExp("'" + k + "': \\['[^']+', '[^']+', '[^']+'\\]").test(I))
+    ok(m && h.indexOf('<h4>重點色</h4>') < h.indexOf('lksoon') && JSON.stringify(it) === '["雙色與方向","律動"]' && g.replace(/<span class="lks" aria-disabled="true"><b>[^<]+<\/b><small>即將開放<\/small><\/span>/g, '') === ''
+      && !/<(button|input|select|a)\b|data-r40|tabindex|onclick/i.test(m[0]) && ['雙色與方向', '律動', '即將開放'].every((k) => new RegExp("'" + k + "': \\['[^']+', '[^']+', '[^']+'\\]").test(I))
       && /\.lksoon \.lks\{[^}]*border:1px dashed var\(--dim\)[^}]*color:var\(--dim\)[^}]*cursor:default/.test(C) && !/lksoon/.test(X) && !/lksoon|即將開放/.test(lk.replace(/const SOON = [^\n]*\n/, '').replace(/\$\{SOON\}/, '').replace(/\/\/[^\n]*/g, '')),
       'reason: r45_theme_soon ' + JSON.stringify(it)); }
+  // r46 字的大小(39ac5 12-18;Andy「字的大小 很重要,做回來」;做法 pending/NOTE-r45-textsize-39ac5-1218.md):
+  //   三格 + 自訂 12–20 整數 px,存 aib.r40.look 的 fz;不是 15 才設 --fz、插這一頁的 r40-size-<頁>.css;回 15 兩個都拿掉
+  { const L2 = {}, HEAD = [], st = {}, say = { textContent: '' };
+    const mk = (tag) => ({ tagName: tag, remove() { const i = HEAD.indexOf(this); if (i >= 0) HEAD.splice(i, 1); } });
+    const r2 = { dataset: {}, style: { setProperty: (k, v) => { st[k] = v; }, removeProperty: (k) => { delete st[k]; } } };
+    const b2 = { window: {}, JSON, Object, String, Array, Number, Math, location: { pathname: '/r40/shell.html' },
+      localStorage: { getItem: (k) => (k in L2 ? L2[k] : null), setItem: (k, v) => { L2[k] = String(v); } }, addEventListener: () => {},
+      document: { documentElement: r2, head: { append: (x) => HEAD.push(x) }, createElement: mk, getElementById: (id) => HEAD.find((x) => x.id === id) || null, querySelector: () => null, querySelectorAll: () => [] } };
+    vm.createContext(b2); vm.runInContext(lk, b2);
+    const F = b2.window.r40look, Z = F._fz, rd2 = () => JSON.parse(L2['aib.r40.look'] || '{}').fz;
+    const click = (v) => F._click({ target: { closest: () => ({ dataset: { r40fzs: String(v) } }) }, stopPropagation() {} });
+    const inp = (v, done) => { const t = { value: String(v), hasAttribute: (a) => a === 'data-r40fz', closest: (q) => (q === '.pb' ? { querySelector: () => say, querySelectorAll: () => [] } : null) }; Z.fzIn(t, done); };
+    const bad = [];
+    if (Z.DOC !== 'shell' || HEAD.length || '--fz' in st) bad.push('start ' + Z.DOC + ' ' + HEAD.length);
+    click(18); if (rd2() !== 18 || st['--fz'] !== '1.2' || HEAD.length !== 1 || HEAD[0].id !== 'r40fz' || HEAD[0].href !== 'r40-size-shell.css' || HEAD[0].rel !== 'stylesheet') bad.push('18 ' + rd2() + ' ' + st['--fz'] + ' ' + HEAD.length);
+    click(13); if (rd2() !== 13 || st['--fz'] !== '0.8667' || HEAD.length !== 1) bad.push('13 ' + st['--fz'] + ' ' + HEAD.length);
+    click(15); if (rd2() !== undefined || '--fz' in st || HEAD.length !== 0) bad.push('15 ' + rd2() + ' ' + HEAD.length);
+    inp(1, false); if (rd2() !== undefined || say.textContent) bad.push('typing 1');
+    inp(25, true); if (rd2() !== undefined || !/12 到 20/.test(say.textContent) || HEAD.length) bad.push('25 ' + rd2() + ' ' + say.textContent);
+    inp(20, false); if (rd2() !== 20 || st['--fz'] !== '1.3333' || HEAD.length !== 1 || say.textContent) bad.push('20 ' + rd2() + ' ' + st['--fz']);
+    inp(11, true); inp(12.5, true); if (rd2() !== 20) bad.push('11/12.5 kept ' + rd2());
+    for (const v of ['"99"', '99', '12.5', '"x"', 'null', '11']) { L2['aib.r40.look'] = '{"accent":"gold","fz":' + v + '}'; if (F._read().fz !== 15) bad.push('read ' + v); }
+    L2['aib.r40.look'] = '{"accent":"gold","fz":12}'; if (F._read().fz !== 12) bad.push('read 12');
+    // 存的時候其他欄照留(底色、重點色、自訂)
+    L2['aib.r40.look'] = '{"v":2,"ground":"paper","accent":"rose","myA":[["my1","我的","#123456"]]}'; click(18); { const o = JSON.parse(L2['aib.r40.look']); if (o.ground !== 'paper' || o.accent !== 'rose' || o.myA.length !== 1 || o.fz !== 18) bad.push('keep ' + L2['aib.r40.look']); }
+    const fh = F.body(); if (!fh.includes('<label class="lkfz"><span>自訂</span><input type="number" min="12" max="20" step="1" inputmode="numeric" data-r40fz value="18" aria-label="自訂字的大小(px)"><span>px</span></label>') || !fh.includes('class="on" aria-pressed="true" data-r40fzs="18">大</button>')) bad.push('body18');
+    ok(bad.length === 0, 'reason: r46_fz_apply ' + bad.join(' | '));
+  }
+  // 四張覆寫表跟來源對得上(r40-size.mjs --check);每條都帶 :not(#r40fz)、只有 font-size / line-height;每頁的來源清單照那一頁的 <link>
+  { const { execFileSync } = require('child_process'); let chk = '';
+    try { execFileSync(process.execPath, [path.join(__dirname, '../tools/r40-size.mjs'), '--check'], { stdio: 'pipe' }); } catch (e) { chk = String(e.stderr || e.message).slice(0, 200); }
+    const D40 = path.join(__dirname, '../dist/r40'), bad = [];
+    for (const d of ['shell', 'chat', 'flow', 'ez2']) {
+      const t = fs.readFileSync(path.join(D40, 'r40-size-' + d + '.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const m of t.matchAll(/([^{}]+)\{([^{}]*)\}/g)) { const sel = m[1].trim(); if (sel.startsWith('@')) continue;
+        if ((sel.match(/:not\(#r40fz\)/g) || []).length < sel.replace(/\([^()]*(\([^()]*\)[^()]*)*\)/g, '').split(',').length) bad.push(d + ' sel ' + sel.slice(0, 40));
+        if (m[2].split(';').some((x) => !/^(font-size|line-height):/.test(x))) bad.push(d + ' decl ' + m[2].slice(0, 40)); }
+      const html = fs.readFileSync(path.join(D40, d + '.html'), 'utf8'), links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((x) => x[1]);
+      const head = (fs.readFileSync(path.join(D40, 'r40-size-' + d + '.css'), 'utf8').match(/來源\(照載入順序\):([^*]+)\*\//) || [])[1] || '';
+      if (head.trim().split(' ').slice(0, links.length).join(' ') !== links.join(' ')) bad.push(d + ' links ' + links.join(' ') + ' / ' + head);
+    }
+    // 寫死的字級每一條都進了表:ws.css 每一處 font-size:Npx,它那條的選擇器(拿掉 :not(#r40fz) 比)在 chat 表 ../ws.css 那一段,而且帶 calc(Npx*var(--fz,1))
+    { const ws = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), c = fs.readFileSync(path.join(D40, 'r40-size-chat.css'), 'utf8'), part = c.slice(c.indexOf('/* ../ws.css */'), c.indexOf('/* chat.css */')).split(':not(#r40fz)').join('');
+      let n = 0; const miss = []; for (const m of ws.matchAll(/([^{};]+)\{[^{}]*?font-size:\s*([\d.]+)px/g)) { n++; const sel = m[1].trim(); let hit = false; for (let i = part.indexOf(sel + '{'); i >= 0 && !hit; i = part.indexOf(sel + '{', i + 1)) { const pre = part[i - 1]; if ((pre === '\n' || pre === ' ' || pre === ',') && part.slice(i, part.indexOf('}', i)).includes('calc(' + m[2] + 'px*var(--fz,1))')) hit = true; } if (!hit) miss.push(sel.slice(0, 40) + ' ' + m[2]); }
+      // font:inherit / all:unset 也要抄(只寫關鍵字的簡寫;12-18 漏過一次:預設時插表,.frh button 的 × 從 15 變 11)
+      const kw = (ws.match(/[;{]\s*(font|all):\s*(inherit|unset|initial|revert)\s*[;}]/g) || []).length, kw2 = (part.match(/font-size:(inherit|unset|initial|revert)\b/g) || []).length; if (kw < 50 || kw2 < kw) miss.push('keywords ' + kw + ' vs ' + kw2);
+      if (n < 700 || miss.length) bad.push('ws.css ' + n + ' miss ' + miss.slice(0, 3).join(' ; ')); }
+    const fl = fs.readFileSync(path.join(D40, 'flow.html'), 'utf8'), sj = fs.readFileSync(path.join(D40, 'shell.js'), 'utf8');
+    if (!fl.includes('<script src="r40-look.js" defer></script>')) bad.push('flow no r40-look');
+    const inl = sj.match(/data-st="[^"]*font-size:[^"]*"/g) || []; if (!inl.length || inl.some((x) => !/font-size:calc\([\d.]+px\*var\(--fz,1\)\)/.test(x))) bad.push('shell.js inline ' + inl.join(' '));
+    if (!lk.includes("x.href = 'r40-size-' + DOC + '.css'") || !/\(shell\|chat\|flow\|ez2\)\\\.html\$/.test(lk)) bad.push('look DOC');
+    ok(!chk && bad.length === 0, 'reason: r46_fz_sheets ' + chk + ' ' + bad.slice(0, 6).join(' | '));
+  }
   K._apply({ accent: 'gold' }); LS['aib.r40.look'] = '{"accent":"<x>"}';
   ok(!('accent' in root.dataset) && K._read().accent === 'gold', 'reason: r40_look_apply');
   ok(ON.includes('storage') && ON.includes('click:cap') && cd.includes("lk.src = 'r40-look.js';"), 'reason: r40_look_frame_follows');

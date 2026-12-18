@@ -12,7 +12,7 @@ k() { python3 -I scripts/knife.py "apps/web/dist/r40/$1" "$2" "$3" \
 # RS1 data-st 沒用 CSSOM 套上,CSP 下版面全跑掉(r40_data_st_not_applied)
 k r40-data.js "el.style.cssText = v || ''" 'void v'
 # RS2 模板又寫回行內 style(r40_shell_inline_style)
-k shell.js 'data-st="font-size:15.5px' 'style="font-size:15.5px'
+k shell.js 'data-st="font-size:calc(15.5px' 'style="font-size:calc(15.5px'
 # RS3 開發流程外掛那一列的假日期又回來(r40_fake_data_left)
 k shell.js "{id:'aiflow',t:AF.t,...r40data.flowRow()}" "{id:'aiflow',t:AF.t,d:'2026-12-14',k:3}"
 # RS4 沒在跑的席也算「使用中」(r40_conv_people)
@@ -917,8 +917,8 @@ k r40-extra.css ":root[data-theme=light]{--gold-cap:#fbf3dc;" ":root[data-theme=
 k r40-extra.css ";--gold-soft:#17497f;" ";--gold-soft:#9ac1e8;"
 # RS459 選中分頁的數字圓章淺色下深底深字(r44_light_accent_contrast)
 k r40-extra.css ":root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}" ""
-# RS460 佈景又畫一排按了沒用的「字的大小」(r40_look_body)
-k r40-look.js $'${ED && ED.k === \'a\' ? editor(L) : \'\'}${SOON}`;' $'${ED && ED.k === \'a\' ? editor(L) : \'\'}<h4>字的大小</h4>${SOON}`;'
+# RS460 佈景又沒有「字的大小」(r46 起是真的;r40_look_body)
+k r40-look.js '<h4>字的大小</h4>${fzRow(L)}${SOON}`;' '${SOON}`;'
 # RS461 加小工具的面板又寫死深色底(淺色主題還是一塊黑;r44_widget_panel_follows_theme)
 k widgets/r40-widgets.css "padding:10px 12px;background:var(--gold-cap,#14110a);" "padding:10px 12px;background:#14110a;"
 # RS462 淺色下小膠囊沒換色(r44_widget_panel_follows_theme)
@@ -1247,8 +1247,8 @@ k ../ws.js "{ S.whereBack = kw; S.whereBackAt = Date.now(); } };" "{ S.whereBack
 k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (true) return clearInterval(emptyT); sessRead(); }, 3000);"
 # RS667 左欄已經有席了還一直讀(沒停;r45_empty_page_rereads_sessions)
 k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);"
-# RS668 佈景面板又沒有「即將開放」那三格(Andy「佈景的完整版沒有完成」「字型也不見了」;9ad07 預覽 7;r45_theme_soon)
-k r40-look.js "\${ED && ED.k === 'a' ? editor(L) : ''}\${SOON}\`;" "\${ED && ED.k === 'a' ? editor(L) : ''}\`;"
+# RS668 佈景面板又沒有「即將開放」那幾格(r46 起是兩格:雙色與方向、律動)(Andy「佈景的完整版沒有完成」「字型也不見了」;9ad07 預覽 7;r45_theme_soon)
+k r40-look.js "\${fzRow(L)}\${SOON}\`;" "\${fzRow(L)}\`;"
 # RS669 「即將開放」的格子變成按得到(鍵盤停得進去,像是能用;r45_theme_soon)
 k r40-look.js '<span class="lks" aria-disabled="true">' '<span class="lks" aria-disabled="true" tabindex="0">'
 # RS670 「律動」少了英日韓(換語系時那一格還是中文;r45_theme_soon)
@@ -1261,6 +1261,20 @@ k widgets/r40-slots.js "[[false, 'classic'], [true, 'sofa']]" "[[true, 'sofa'], 
 k widgets/r40-slots.js "'クラシック(既定)', '클래식(기본)'" "'クラシック(既定)'"
 # RS684 經典時又畫出「往哪邊躺 / 躺多少」(經典沒有沙發可躺;r45_panel_tabs_first_add 先紅,r46_classic_hides_lean_rows 也守)
 k widgets/r40-slots.js "if (L.sofa) { body.append(seg('lean'," "if (true) { body.append(seg('lean',"
+# RS672 字的大小不是預設時沒插這一頁的覆寫表(只設了 --fz,寫死 px 的字一個都不會變;r46_fz_apply)
+k r40-look.js "x.href = 'r40-size-' + DOC + '.css'; (document.head || h).append(x); }" "x.href = 'r40-size-' + DOC + '.css'; void x; }"
+# RS673 自訂字的大小沒有上限(打 25 也收,整頁撐破;r46_fz_apply)
+k r40-look.js 'const FZOK = (v) => Number.isInteger(v) && v >= FZMIN && v <= FZMAX;' 'const FZOK = (v) => Number.isInteger(v) && v >= FZMIN;'
+# RS674 字的大小沒存(⌘R 就回預設;r46_fz_apply)
+k r40-look.js 'fz: L.fz !== FZ0 && FZOK(L.fz) ? L.fz : undefined }))' 'fz: undefined }))'
+# RS675 回「中(預設)」覆寫表還留著(r46_fz_apply)
+k r40-look.js '    else if (!on && l) l.remove();' '    else if (!on && l) void l;'
+# RS676 對話框的覆寫表被手改(跟 ws.css 對不上;r46_fz_sheets)
+k r40-size-chat.css 'body:not(#r40fz){font-size:calc(15px*var(--fz,1))' 'body{font-size:calc(15px*var(--fz,1))'
+# RS677 產生工具漏抄只寫關鍵字的 font 簡寫(預設時插表,button 的字從 15 變 11;r46_fz_sheets)
+python3 -I scripts/knife.py apps/web/tools/r40-size.mjs '  const w = v.trim();' '  const w = v;' \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RS677 r40-size keyword" >&2; }
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
