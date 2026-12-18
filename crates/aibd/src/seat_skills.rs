@@ -152,6 +152,9 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
     {
         crate::model_seen::default_from_list("claude", d);
     }
+    // r46 (9ad07 12-18): every name the list gives, with what it runs, so each row of the page's
+    // catalogue shows its number as soon as one claude seat has started
+    crate::model_seen::list_from("claude", &listed_of(&models));
     let waiting = asked()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -186,6 +189,19 @@ pub fn models_of_seat(seat: &str) -> Vec<Value> {
         .get(seat)
         .cloned()
         .unwrap_or_default()
+}
+
+/// The `(value, resolvedModel)` pairs of [`models_of`]'s rows (both already checked there).
+pub fn listed_of(models: &[Value]) -> Vec<(String, String)> {
+    models
+        .iter()
+        .filter_map(|m| {
+            Some((
+                m["value"].as_str()?.to_owned(),
+                m["resolvedModel"].as_str()?.to_owned(),
+            ))
+        })
+        .collect()
 }
 
 /// The models of aibd's own `initialize` answer: `{value, resolvedModel, displayName,

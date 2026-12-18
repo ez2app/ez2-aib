@@ -51,6 +51,12 @@ pub struct Brand {
     /// runs last, so the page can say what 「預設」 is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_said: Option<Said>,
+    /// r46 (9ad07 12-18, Andy 「沒有帶出數字版號，這非常重要」): what the brand's CLI's own list
+    /// said each name runs (claude's `initialize` `models`: `value` → `resolvedModel`), from the
+    /// latest seat start; `at` is when that name's id was first listed as it is. A name the
+    /// latest list does not have is not here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub listed: BTreeMap<String, Said>,
 }
 
 /// The file's content.
@@ -127,6 +133,36 @@ impl Seen {
         changed
     }
 
+    /// `brand`'s CLI listed `rows` (name → id) at `at`: the names it lists now, each with its id;
+    /// one it no longer lists is dropped (unknown again), one whose id is unchanged keeps its
+    /// time. Not plain names, `default` (that is [`Brand::default_said`]) and past
+    /// [`MAX_OPENED`] are left out. Whether anything changed.
+    pub fn learn_list(&mut self, brand: &str, rows: &[(String, String)], at: &str) -> bool {
+        if !aib_seatopen::AIB2_BRANDS.contains(&brand) {
+            return false;
+        }
+        let b = self.brands.entry(brand.to_owned()).or_default();
+        let mut now: BTreeMap<String, Said> = BTreeMap::new();
+        for (name, id) in rows {
+            if name == LIST_DEFAULT || !plain(name) || !plain(id) || now.len() >= MAX_OPENED {
+                continue;
+            }
+            let kept = b.listed.get(name).filter(|s| s.id == *id).cloned();
+            now.insert(
+                name.clone(),
+                kept.unwrap_or_else(|| Said {
+                    id: id.clone(),
+                    at: at.to_owned(),
+                }),
+            );
+        }
+        if now == b.listed {
+            return false;
+        }
+        b.listed = now;
+        true
+    }
+
     /// What was read from a file, with everything that may not be kept left out (a file
     /// edited by hand, or by anything else that can write it, shows nothing that is not a
     /// plain model name of a brand aibd opens).
@@ -156,6 +192,12 @@ impl Seen {
                     .take(MAX_IDS)
                     .collect(),
                 default_said: b.default_said.filter(|s| plain(&s.id) && time_shape(&s.at)),
+                listed: b
+                    .listed
+                    .into_iter()
+                    .filter(|(n, s)| plain(n) && plain(&s.id) && time_shape(&s.at))
+                    .take(MAX_OPENED)
+                    .collect(),
             };
             out.brands.insert(brand, kept);
         }
@@ -270,6 +312,19 @@ pub fn default_from_list(brand: &str, id: &str) {
     }
 }
 
+/// What `brand`'s CLI itself listed (claude's `initialize` `models`, each `value` →
+/// `resolvedModel`), kept by [`Seen::learn_list`] (r46, 9ad07 12-18).
+pub fn list_from(brand: &str, rows: &[(String, String)]) {
+    let Some((_, path)) = HOME.get() else {
+        return;
+    };
+    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = load(path);
+    if seen.learn_list(brand, rows, &crate::sessions::now_rfc3339()) && save(path, &seen).is_err() {
+        tracing::warn!("model_seen: the models the CLI listed are not written");
+    }
+}
+
 /// Extract a model id from a CLI/server "model not available / unknown model id" error line.
 pub fn parse_unavailable_model(line: &str) -> Option<String> {
     // Copilot: `Execution failed: Model "claude-opus-5.5" is not available.`
@@ -331,9 +386,27 @@ pub fn kept(data: &Path) -> Seen {
 
 /// The word `models_source` has for a brand whose list is the models its seats said.
 pub const SOURCE_SEEN: &str = "seen";
+/// The list's own name for what a seat opened with no model runs (kept as `default_said`).
+pub const LIST_DEFAULT: &str = "default";
+/// `seen_source` of a row whose `seen_id` a seat opened as that name said.
+pub const SEEN_SAID: &str = "said";
+/// `seen_source` of a row whose `seen_id` the brand's CLI's own list gave.
+pub const SEEN_CLI_LIST: &str = "cli_list";
+
+/// What a row named `name` runs as, and from where: the newer of what a seat opened as it said
+/// and what the CLI's list gave; a seat's own line wins a tie (it is what ran).
+pub fn seen_for<'a>(b: &'a Brand, name: &str) -> Option<(&'a Said, &'static str)> {
+    let said = b.opened_as.get(name).map(|s| (s, SEEN_SAID));
+    let listed = b.listed.get(name).map(|s| (s, SEEN_CLI_LIST));
+    match (said, listed) {
+        (Some(x), Some(y)) => Some(if y.0.at > x.0.at { y } else { x }),
+        (x, y) => x.or(y),
+    }
+}
 
 /// Adds to every provider row of a version body what `seen` has for it: `seen_id` (and
-/// `seen_at`) on a model row whose id is a name a seat was opened as; and, for a brand whose
+/// `seen_at`, `seen_source`) on a model row whose id is a name a seat was opened as or the
+/// brand's CLI listed ([`seen_for`]); and, for a brand whose
 /// list is only its default (`models_source: "default_only"`), a row for each model its seats
 /// said that is not listed yet (`source: "seen"`, the newest saying first), `models_source`
 /// then [`SOURCE_SEEN`].
@@ -351,9 +424,10 @@ pub fn add_to(v: &mut Value, seen: &Seen) {
         };
         for m in models.iter_mut() {
             if let Some(id) = m["id"].as_str().map(str::to_owned) {
-                if let Some(s) = b.opened_as.get(&id).cloned() {
+                if let Some((s, from)) = seen_for(b, &id) {
                     m["seen_id"] = json!(s.id);
                     m["seen_at"] = json!(s.at);
+                    m["seen_source"] = json!(from);
                 }
                 if b.unavailable.contains(&id) {
                     m["unavailable"] = json!(true);
@@ -631,6 +705,112 @@ mod tests {
         let mut s2 = got;
         assert!(s2.learn("copilot", None, "claude-opus-5.5", "2026-12-14T12:00:00Z"));
         assert!(!s2.brands["copilot"].unavailable.contains("claude-opus-5.5"));
+    }
+
+    /// r46 (9ad07 12-18, Andy 「沒有帶出數字版號，這非常重要」): the CLI's own list fills every
+    /// name it lists, from the latest seat start; a name it does not list stays unknown; a list
+    /// that changes moves the row; the newer of a seat's own line and the list wins (a tie: the
+    /// seat's line); nothing is read from a table.
+    #[test]
+    fn the_clis_own_list_fills_each_row_and_follows_the_latest_list() {
+        let t = |h: u8| format!("2026-12-18T{h:02}:00:00Z");
+        let pairs = |r: &[(&str, &str)]| -> Vec<(String, String)> {
+            r.iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect()
+        };
+        let first = pairs(&[
+            ("default", "claude-opus-5-5"),
+            ("opus", "claude-opus-5-5"),
+            ("fable", "claude-fable-5-2"),
+            ("sonnet", "claude-sonnet-5-5"),
+            ("haiku", "claude-haiku-5-5"),
+            ("op;us", "claude-opus-6"),
+        ]);
+        let mut s = Seen::default();
+        assert!(
+            !s.learn_list("gemini", &first, &t(1)),
+            "reason: other_brand_kept"
+        );
+        // a seat opened as opus said an older id before the list was ever given
+        assert!(s.learn("claude", Some("opus"), "claude-opus-5", &t(0)));
+        assert!(s.learn_list("claude", &first, &t(1)));
+        let names: Vec<&str> = s.brands["claude"]
+            .listed
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            names,
+            ["fable", "haiku", "opus", "sonnet"],
+            "reason: listed_names"
+        );
+        assert!(
+            !s.learn_list("claude", &first, &t(2)),
+            "reason: same_list_written_again"
+        );
+        let body = |s: &Seen| {
+            let mut v = json!({"capabilities": {"providers": [
+                {"id": "claude", "models_source": "alias", "models": [
+                    {"id": "opus", "source": "alias"}, {"id": "fable", "source": "alias"},
+                    {"id": "sonnet", "source": "alias"}, {"id": "haiku", "source": "alias"},
+                    {"id": "best", "source": "alias"}]}]}});
+            add_to(&mut v, s);
+            v["capabilities"]["providers"][0]["models"].clone()
+        };
+        let m = body(&s);
+        assert_eq!(
+            m[1]["seen_id"], "claude-fable-5-2",
+            "reason: list_not_shown"
+        );
+        assert_eq!(m[1]["seen_source"], SEEN_CLI_LIST);
+        assert_eq!(m[1]["seen_at"], t(1));
+        // the list (01:00) is newer than the seat's line (00:00)
+        assert_eq!(
+            m[0]["seen_id"], "claude-opus-5-5",
+            "reason: older_seat_line_won"
+        );
+        assert!(m[4].get("seen_id").is_none(), "reason: missing_row_made_up");
+
+        // the list changes: fable moves, haiku is no longer listed
+        let second = pairs(&[
+            ("opus", "claude-opus-5-5"),
+            ("fable", "claude-fable-5-3"),
+            ("sonnet", "claude-sonnet-5-5"),
+        ]);
+        assert!(s.learn_list("claude", &second, &t(3)));
+        let m = body(&s);
+        assert_eq!(
+            m[1]["seen_id"], "claude-fable-5-3",
+            "reason: list_change_not_shown"
+        );
+        assert_eq!(m[1]["seen_at"], t(3));
+        assert_eq!(m[2]["seen_at"], t(1), "reason: unchanged_row_time_moved");
+        assert!(m[3].get("seen_id").is_none(), "reason: dropped_row_kept");
+
+        // a seat opened as sonnet says a newer id: it wins; a tie (fable, 03:00) is the seat's
+        assert!(s.learn("claude", Some("sonnet"), "claude-sonnet-5-6", &t(4)));
+        assert!(s.learn("claude", Some("fable"), "claude-fable-5-2", &t(3)));
+        let m = body(&s);
+        assert_eq!(
+            m[2]["seen_id"], "claude-sonnet-5-6",
+            "reason: newer_seat_line_lost"
+        );
+        assert_eq!(m[2]["seen_source"], SEEN_SAID);
+        assert_eq!(
+            m[1]["seen_id"], "claude-fable-5-2",
+            "reason: tie_went_to_list"
+        );
+        assert_eq!(m[1]["seen_source"], SEEN_SAID);
+
+        // kept across starts: the file is read back with the list
+        let back = serde_json::from_slice::<Seen>(&serde_json::to_vec(&s).unwrap())
+            .unwrap()
+            .checked();
+        assert_eq!(
+            back.brands["claude"].listed, s.brands["claude"].listed,
+            "reason: listed_not_read_back"
+        );
     }
 
     /// DESIGN-model-live §2 (Andy 12-17: 「預設」 shown as Fable after a /model fable): only a
