@@ -240,8 +240,9 @@ mod tests {
 
     #[test]
     fn the_typed_notice_carries_no_word_of_the_answer() {
-        // afb95 appendix 1: a long, distinctive answer in several scripts and full width
-        let answer = "回覆ＡＢＣ：検証の結果は良好です。결과는 좋습니다. The answer is NOT typed — 全形テキスト１２３";
+        // afb95 appendix 1: a long, distinctive answer in several scripts and full width; none of
+        // its words is one of the notice's own (the notice says "answered")
+        let answer = "回覆ＡＢＣ：検証の結果は良好です。결과는 좋습니다. The finding: NOT typed — 全形テキスト１２３";
         let n = notice_text("bbbbb", "q_0000000000000001");
         for w in answer.split_whitespace() {
             assert!(!n.contains(w), "reason: answer_typed {w}");
