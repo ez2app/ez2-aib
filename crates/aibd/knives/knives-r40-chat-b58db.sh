@@ -1318,6 +1318,12 @@ k r40/r40-model.js 'o.mid = m; o.model = colName(o.brand, m); ch = true;' 'o.mid
 k r40/r40-model.js 'const f = full(o.code); if (f ? f !== sid : o.code !== c5) continue;' 'if (o.code !== c5) continue;'
 # CK799 人格卡的席只比前 5 碼(reason: r45_model_sync_full_id)
 k r40/r40-model.js '(full(x.id) ? full(x.id) === sid : x.id === c5)' 'x.id === c5'
+# CK800 cli_list 補的列算成真型號:claude 的挑選窗只剩那一列,預設與 fable / opus / sonnet / haiku 都不見(reason: r45_models_cli_list_appended —— 9ad07 C9 (d))
+k r40/r40-data.js "L = A0.filter((m) => m.source !== 'cli_list'), real" 'L = A0, real'
+# CK801 cli_list 的列沒加進挑選窗(席正在用的型號沒有自己的列)(reason: r45_models_cli_list_appended)
+k r40/r40-data.js '.concat(cli.map((m) => [String(m.id), verLabel(m)]))' ''
+# CK802 預設模型下拉也列 cli_list 的列(選了 aibd 回 400 default_model_not_listed)(reason: r45_models_cli_list_appended —— 18992 / afb95 N2)
+k ws.js 'filter((m) => m && m.id && !m.cli);' 'filter((m) => m && m.id);'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

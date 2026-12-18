@@ -415,9 +415,12 @@
     const got = {};
     for (const p of (v && v.capabilities && v.capabilities.providers) || []) {
       // 別名(source alias)照舊不列;但這一家只有別名(claude:fable / opus / sonnet / haiku)就列別名，不然選單一個都沒有(9ad07 12-16;aibd default_model_set 也收別名)
-      const L = (p.models || []).filter((m) => m && m.id), real = L.filter((m) => m.source !== 'alias');
+      //   「有真型號就濾掉別名」是 2a37a1bea(12-16)為有自己型號清單的那幾家寫的(grok 的 grok_known、codex 的型號、seen 補的列):那幾家的別名(fast…)跟真型號重複
+      //   C9 (d)(9ad07;18992 d24403dbca):source cli_list = aibd 替「有席被設成、目錄沒有」的型號補的一列(例 claude-fable-5-2)⇒ 不算真型號、不擠掉別名,
+      //   原本的列(預設、fable / opus / sonnet / haiku)照舊全在,cli_list 的列加在最後(跟聊天框 /model 選單同一個順序)
+      const A0 = (p.models || []).filter((m) => m && m.id), cli = A0.filter((m) => m.source === 'cli_list'), L = A0.filter((m) => m.source !== 'cli_list'), real = L.filter((m) => m.source !== 'alias');
       //   只有別名時第一項放「預設(…)」(不帶 model,照 aibd 的 default_models):新席預設選第一項，不能因為列了別名就改成每次都送 fable
-      got[p.id] = (real.length ? [] : L.length ? [['', '']] : []).concat((real.length ? real : L).map((m) => [String(m.id), verLabel(m)]));
+      got[p.id] = (real.length ? [] : L.length ? [['', '']] : []).concat((real.length ? real : L).map((m) => [String(m.id), verLabel(m)])).concat(cli.map((m) => [String(m.id), verLabel(m)]));
     }
     for (const k of Object.keys(M)) M[k] = got[k] && got[k].length ? got[k].map((x) => (x[0] === '' ? ['', api.dfltName(k)] : x)) : [['', api.dfltName(k)]];
   }

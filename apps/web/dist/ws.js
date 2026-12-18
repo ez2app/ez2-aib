@@ -5308,7 +5308,7 @@
   const apTip = (h) => { if (!h) return ''; if (Array.isArray(apHelpSink)) { apHelpSink.push(h); return ''; } return h; };
   function modelLine(A, pv) {
     if (hasAct("default_model_set") !== true) return "";
-    const cur = dfltModel(pv.id), E = A.dm, L = (pv.models || []).filter((m) => m && m.id);
+    const cur = dfltModel(pv.id), E = A.dm, L = (pv.models || []).filter((m) => m && m.id && !m.cli); // C9 (d)(18992,afb95 N2):cli_list 補的列(席正在用、目錄沒有)不給設成預設 —— aibd 會回 400 default_model_not_listed
     if (!L.length) return `<div class="adm">預設模型:<b>${cur ? esc(cur) : "只有它自己的預設模型"}</b>${(typeof apTip === 'function' ? apTip : String)(`<div class="apn">${pv.msrc ? "" : "這一版 AIB 沒給 " + esc(pv.name) + " 的模型清單,"}沒另外指定模型的席都用 ${esc(pv.name)} 自己的預設</div>`)}</div>`;
     const ed = !!(E && E.p === pv.id), v = ed ? String(E.v || '') : cur || '', inL = !v || L.some((m) => m.id === v);
     const items = [{ v: '', t: '不指定(用 ' + pv.name + ' 自己的預設)', sel: !v }].concat(inL ? [] : [{ v: '', t: '目前:' + v + '(不在清單裡,請改選)', sel: true, off: true }], L.map((m) => ({ v: m.id, t: (m.label || m.id) + (m.unavailable ? ' (此帳號不可用)' : ''), sel: v === m.id, off: !!m.unavailable })));
@@ -9926,7 +9926,7 @@
       const fo = !!(p && !p.open && p.reason === 'not_logged_in' && p.login_check === 'file_only');
       const why = (held && held.block) || npm || (!p ? '這版還不能開' : p.open ? (held && held.note) || '' : fo ? '可能其實登入著:這台的 AIB 只看得到它的登入檔,認不出來' : R[p.reason] || '這台還不能開');
       const modes = ((p && p.modes) || ['safe']).filter((m) => !held || !held.modes || held.modes.includes(m));
-      const ms = p && Array.isArray(p.models) ? p.models.filter((m) => m && typeof m.id === 'string' && m.id && MODEL_RE.test(m.id)).slice(0, 40).map((m) => ({ id: m.id, label: (m.source === 'seen' ? m.id : String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '').slice(0, 80)) + (typeof m.seen_id === 'string' && m.seen_id !== m.id && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? ' · ' + m.seen_id : ''), dflt: m.default === true, used: m.used === true || m.source === 'seen', unavailable: m.unavailable === true })) : null; // 08de5 0d2bf29e8a:seen_id = 用這個名字開過的席實際報的 id(沒開過就沒有,不猜);source seen 的列寫 id 本身
+      const ms = p && Array.isArray(p.models) ? p.models.filter((m) => m && typeof m.id === 'string' && m.id && MODEL_RE.test(m.id)).slice(0, 40).map((m) => ({ id: m.id, label: (m.source === 'seen' ? m.id : String(m.label || m.id).replace(/\([^()]*內建別名[^()]*\)$/, '').slice(0, 80)) + (typeof m.seen_id === 'string' && m.seen_id !== m.id && /^[A-Za-z0-9 ._()/-]{1,64}$/.test(m.seen_id) ? ' · ' + m.seen_id : ''), dflt: m.default === true, cli: m.source === 'cli_list', used: m.used === true || m.source === 'seen', unavailable: m.unavailable === true })) : null; // 08de5 0d2bf29e8a:seen_id = 用這個名字開過的席實際報的 id(沒開過就沒有,不猜);source seen 的列寫 id 本身
       return { id: p ? p.id : k, key: k, name, b, nl: !!(p && !p.open && p.reason === 'not_logged_in') && !fo, fo, open: !(held && held.block) && !!(p && p.open), modes: modes.length ? modes : ['safe'], why, models: ms, msrc: p && typeof p.models_source === 'string' ? p.models_source : '', mat: p && typeof p.models_fetched_at === 'string' ? p.models_fetched_at : '' };
     });
   }
