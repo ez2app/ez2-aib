@@ -19117,6 +19117,17 @@ lateChecks.push((async () => {
   ok(L[0].includes('Group chat') && L[0].includes('every AI') && L[1].includes('共同チャット') && L[2].includes('공동 대화') && L.every((x) => x && !/[只沒送]/.test(x)), 'reason: r45_group_marker_four_languages ' + JSON.stringify(L));
   // afb95 M1:三個外語也都先寫「房裡的 AI 都讀得到」那段(在 @ 那段前面,窄視窗裁不到);少一語就紅
   ok(L.length === 3 && [['can read', 0], ['全員読めます', 1], ['읽을 수 있', 2]].every(([w, k]) => L[k] && L[k].includes(w) && L[k].indexOf(w) < L[k].indexOf('@')), 'reason: r45_group_marker_can_read_four_languages ' + JSON.stringify(L));
+  // aeb5c L1(r46 第 7 顆,afb95 核過):<=800px 換短句;短句四語也照實(看得到在 @ 前、沒有「只送給」),拿掉 @media 就紅
+  const mq = (css.split('@media (max-width:800px){')[1] || '').split('}\n')[0], esc = SH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const S4 = ['', 'en', 'ja', 'ko'].map((l) => (mq.match(new RegExp((l ? ':root:lang\\(' + l + '\\) ' : '(?:^|\\})') + esc + '::before\\{content:"([^"]*)"')) || [])[1] || '');
+  const RW = ['AI 都看得到', 'every AI can read', '全 AI が読めます', '모든 AI가 읽음'];
+  ok(S4.every((x, i) => x && x.includes(RW[i]) && x.indexOf(RW[i]) < x.indexOf('@') && !/只送給|only sent|だけに送|에게만 보/.test(x)) && S4[0].includes('沒 @ 叫全部回') && S4[0].includes('有 @ 只叫到的'), 'reason: r46_group_marker_short_true ' + JSON.stringify(S4));
+  // 最窄 360px:算出來的寬度(不是量的;12px 字,中日韓一字 12px、其他 7.5px),「看得到」那段結束前要放得進 300px,被省略號吃的只能是 @ 那段尾巴
+  const wd = (x) => [...x].reduce((a, ch) => a + (/[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch) ? 12 : 7.5), 0);
+  const PW = S4.map((x, i) => wd('● ' + x.slice(0, x.indexOf(RW[i]) + RW[i].length)));
+  ok(PW.every((w) => w > 0 && w <= 300), 'reason: r46_group_marker_short_fits_360 ' + JSON.stringify(PW));
+  // 四語長短句都不帶隱形字元
+  ok([cz, ...L, ...S4].every((x) => x && !/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/.test(x)), 'reason: r46_group_marker_no_hidden_chars');
 }
   { // aeb5c VERIFY-r45-pv7-model M2:aibd 已知道版號,頁面不用 ⌘R:verRefresh 重讀 /version、同時只跑一次、有變才重算 MODELS 並重畫
     let n = 0; const ver = { capabilities: { providers: [{ id: 'claude', models: [{ id: 'sonnet', alias: 'sonnet', model_id: null, version_label: null }] }] } }, draws = [];

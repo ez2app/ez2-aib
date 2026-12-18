@@ -270,5 +270,6 @@ html.fl body>.gz,html.fl body>.gz *{visibility:hidden!important}
 :root:lang(en) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● Group chat · every AI here can read it · no @ asks all to reply; with @ only those you @"}
 :root:lang(ja) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● 共同チャット · ここの AI は全員読めます · @ なしは全員に返信を頼み、@ ありは @ した AI だけに"}
 :root:lang(ko) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● 공동 대화 · 여기 AI 모두 읽을 수 있음 · @ 없으면 모두에게 답을 요청, @ 하면 @ 한 AI에게만"}
+@media (max-width:800px){.box.ctr:has(>.frh:not(.one))>.send::before{content:"● 共同對話 · AI 都看得到 · 沒 @ 叫全部回、有 @ 只叫到的"}:root:lang(en) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● Group chat · every AI can read · no @ asks all; @ asks only them"}:root:lang(ja) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● 共同チャット · 全 AI が読めます · @ なしは全員、@ ありはその AI だけ"}:root:lang(ko) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● 공동 대화 · 모든 AI가 읽음 · @ 없으면 모두, @ 하면 그 AI만"}}
 
 #atpop .atsel{border-color:var(--gold)!important;background:color-mix(in srgb,var(--gold) 16%,transparent)!important}#atpop .atcur{outline:2px solid var(--gold);outline-offset:2px}

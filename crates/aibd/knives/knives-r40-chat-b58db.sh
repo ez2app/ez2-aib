@@ -1518,6 +1518,14 @@ k ws.js '最多 ${attMax()} 個)</span>' '最多 4 個)</span>'
 k r40/r40-chat-data.js "const all = c.imgs || [], most = typeof window.__attMax === 'function' ? window.__attMax() : 4," "const all = c.imgs || [], most = 4,"
 # CK841 超過上限的圖直接丟掉(reason: r46_group_images_follow_limit)
 k r40/r40-chat-data.js "for (const k of rest) if (window.__compose) window.__compose.add(k);" ""
+# CK686 拿掉窄畫面短句那段 @media,窄畫面又回到長句、「看得到」後面被省略號吃(reason: r46_group_marker_short_true —— aeb5c L1;改的是產生檔,r40_regen_equals_dist 也會紅)
+k r40/chat.css "@media (max-width:800px){" "@media (max-width:1px){x"
+# CK687 中文短句換回不實的「有 @ 只送給」(reason: r46_group_marker_short_true —— afb95 M1:有 @ 那句別的 AI 一樣讀得到)
+k r40/chat.css "沒 @ 叫全部回、有 @ 只叫到的" "沒 @ 送全部、有 @ 只送給他"
+# CK688 英文短句前段太長,360px 時「can read」也被省略號吃(reason: r46_group_marker_short_fits_360 —— afb95 L1 條件 2,算的寬度、不是量的)
+k r40/chat.css "Group chat · every AI can read · no @ asks all" "Group chat in this shared room with all the seats · every AI can read · no @ asks all"
+# CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動)(reason: r46_group_marker_no_hidden_chars —— afb95 L1 條件 3)
+k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" $'@ 없으면\xe2\x80\x8b 모두, @ 하면 그 AI만'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
