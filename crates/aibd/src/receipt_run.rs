@@ -281,6 +281,15 @@ pub fn seat_in_flight(seat_id: &str) -> bool {
     load().iter().any(|r| r.seat_id == seat_id && in_flight(r))
 }
 
+/// [`seat_in_flight`], `None` when the list is there and does not read (it counts as none above).
+pub fn seat_in_flight_read(seat_id: &str) -> Option<bool> {
+    Some(
+        on_disk()?
+            .iter()
+            .any(|r| r.seat_id == seat_id && in_flight(r)),
+    )
+}
+
 /// The entry that keeps an [`Ask`]'s run id while the runner is asked.
 pub fn reserved(ask: &Ask, at: &str) -> Run {
     Run {
