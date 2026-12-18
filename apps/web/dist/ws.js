@@ -7957,9 +7957,12 @@
   }
   // 只亮一列(9ad07 預覽 8,FACTS-pv8-andy-shots 第 1 點):滑鼠「移動」到哪一列,光棒(SL.sel)就到哪一列,Enter 送的就是亮的那一列;hover 不自己上色(ws.css)。
   //   不在重畫時跟滑鼠位置(鍵盤移過去、滑鼠沒動 ⇒ 不搶回);座標沒變的 mousemove(捲動 / 重畫時瀏覽器補發的)不算。就地換 class,不整塊重畫(捲動位置不跳)
+  //   afb95 M1(C9 審):座標一直記(選單關著也記;第一次只記不算移動)⇒ 清單正好出現在停著的滑鼠底下時,瀏覽器補發的那一下座標沒變,不會把光棒從第 0 列搶走
   function slHover(e) {
-    if (!SL.open || !e || (SL.mx === e.clientX && SL.my === e.clientY)) return;
+    if (!e) return;
+    const first = SL.mx == null, same = SL.mx === e.clientX && SL.my === e.clientY;
     SL.mx = e.clientX; SL.my = e.clientY;
+    if (first || same || !SL.open) return;
     const r = e.target && e.target.closest ? e.target.closest('#slpop .slr') : null; if (!r) return;
     const R = Array.from(document.querySelectorAll('#slpop .slr')), k = R.indexOf(r); if (k < 0 || k === SL.sel) return;
     SL.sel = k;

@@ -1297,11 +1297,11 @@ k ws.js 'M.sync(S.seats.map(' 'M.sync([].map('
 # CK788 聊天框那一席改了不重畫(reason: r45_model_switch_syncs_frame)
 k ws.js 's.model = m; render(); };' 's.model = m; };'
 # CK789 /model 選單滑鼠移動不搶光棒(畫面亮的跟 Enter 送的不是同一列)(reason: r45_menu_one_lit —— 9ad07 預覽 8,FACTS 第 1 點)
-k r40/r40-cmd.js "pop.addEventListener('mousemove', hover);" "pop.addEventListener('mouseover', hover);"
+k r40/r40-cmd.js "document.addEventListener('mousemove', hover, true);" "document.addEventListener('mouseover', hover, true);"
 # CK790 /model 選單座標沒變的 mousemove(捲動 / 重畫補發的)也搶光棒:鍵盤移過去又被滑鼠位置搶回(reason: r45_menu_one_lit)
-k r40/r40-cmd.js '(e.clientX === mx && e.clientY === my)' 'false'
+k r40/r40-cmd.js 'same = e.clientX === mx && e.clientY === my;' 'same = false;'
 # CK791 斜線清單座標沒變的 mousemove 也搶光棒(reason: r45_menu_one_lit)
-k ws.js '(SL.mx === e.clientX && SL.my === e.clientY)' 'false'
+k ws.js 'same = SL.mx === e.clientX && SL.my === e.clientY;' 'same = false;'
 # CK792 /model 選單 hover 又自己上色(兩列同時亮)(reason: r45_menu_one_lit)
 k r40/r40-extra.css '.cmdpop .cmdr.on{background:var(--cm3)}' '.cmdpop .cmdr.on,.cmdpop .cmdr:hover{background:var(--cm3)}'
 # CK793 深色光棒退回寫死的色碼(reason: r45_menu_one_lit —— 顏色只用佈景變數)
@@ -1324,6 +1324,10 @@ k r40/r40-data.js "L = A0.filter((m) => m.source !== 'cli_list'), real" 'L = A0,
 k r40/r40-data.js '.concat(cli.map((m) => [String(m.id), verLabel(m)]))' ''
 # CK802 預設模型下拉也列 cli_list 的列(選了 aibd 回 400 default_model_not_listed)(reason: r45_models_cli_list_appended —— 18992 / afb95 N2)
 k ws.js 'filter((m) => m && m.id && !m.cli);' 'filter((m) => m && m.id);'
+# CK803 /model 座標只在選單開著時記:選單出現在停著的滑鼠底下,補發的 mousemove 把 sel 從 -1 搶成滑鼠下那一列,不預選破了(reason: r45_menu_one_lit —— afb95 C9 審 M1)
+k r40/r40-cmd.js 'const first = mx === null, same' 'if (!P || !pop) return; const first = false, same'
+# CK804 斜線清單同上:補發的 mousemove 把光棒從第 0 列搶走(reason: r45_menu_one_lit)
+k ws.js 'const first = SL.mx == null, same' 'if (!SL.open) return; const first = false, same'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

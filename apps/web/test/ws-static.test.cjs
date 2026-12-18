@@ -18840,18 +18840,20 @@ lateChecks.push((async () => {
   }
   { // 只亮一列(9ad07 預覽 8,FACTS-pv8-andy-shots 第 1 點):滑鼠移動才把光棒移過去(就地換 class),座標沒變的 mousemove 不算;鍵盤移過去、滑鼠沒動 ⇒ 不被搶回。/model 選單與斜線清單同一條
     const rowsOf = (n, attr) => Array.from({ length: n }, (_, i) => { const c = new Set(); return { i, c, aria: '', getAttribute: (k) => (k === attr ? String(i) : null), setAttribute(k, v) { if (k === 'aria-selected') this.aria = v; }, classList: { toggle: (k, on) => (on ? c.add(k) : c.delete(k)), contains: (k) => c.has(k) } }; });
-    const g = mk('seat_x'); g.key('/model'); const pop = g.made[g.made.length - 1], R = rowsOf(4, 'data-cmdpick'); pop.rows = R;
-    const mm = pop.L && pop.L.mousemove, mv = (x, y, k) => mm && mm({ clientX: x, clientY: y, target: { closest: () => R[k] } });
+    // afb95 M1(C9 審):滑鼠停在輸入框上(2,2)→ 打開選單 → 瀏覽器在同座標補發一次 mousemove(底下剛好是一列)⇒ sel 還是 -1(不預選不破)
+    const g = mk('seat_x'), R = rowsOf(4, 'data-cmdpick'), mm = g.H.mousemove, mv = (x, y, k) => mm && mm({ clientX: x, clientY: y, target: { closest: () => (k == null ? null : R[k]) } });
+    mv(2, 2, null); g.key('/model'); const pop = g.made[g.made.length - 1]; pop.rows = R; mv(2, 2, 2); const sE = g.X._st().sel;
     const s0 = g.X._st().sel; mv(5, 5, 1); const s1 = g.X._st().sel, on1 = R.map((r) => (r.c.has('on') ? 1 : 0)).join('');
     g.key('', 'ArrowDown'); const s2 = g.X._st().sel; mv(5, 5, 1); const s3 = g.X._st().sel; mv(6, 9, 3); const s4 = g.X._st().sel, on4 = R.map((r) => (r.c.has('on') ? 1 : 0)).join('') + R[3].aria;
     const W8 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), f8 = W8.slice(W8.indexOf('  function slHover(e) {'), W8.indexOf("  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('mousemove', slHover, true);"));
     const SR = rowsOf(5, 'x'), grp = [{ has: [0, 1], c: new Set(['cur']) }, { has: [2, 3, 4], c: new Set() }].map((G) => ({ G, contains: (r) => G.has.includes(r.i), classList: { toggle: (k, on) => (on ? G.c.add(k) : G.c.delete(k)) } }));
     const cx8 = { SL: { open: true, sel: 0 }, Array, String, document: { querySelectorAll: (q) => (q === '#slpop .slr' ? SR : q === '#slpop .slgrp' ? grp : []) } }; vm.createContext(cx8); vm.runInContext(f8 + '\nthis.f = slHover;', cx8);
     const hv = (x, y, k) => cx8.f({ clientX: x, clientY: y, target: { closest: () => SR[k] } });
+    cx8.SL.open = false; hv(7, 7); cx8.SL.open = true; hv(7, 7, 4); const tE = cx8.SL.sel; // 關著時記下座標;打開後同座標補發的那一下不搶走第 0 列(afb95 M1)
     hv(1, 1, 3); const t1 = [cx8.SL.sel, SR.map((r) => (r.c.has('on') ? 1 : 0)).join(''), grp.map((x) => (x.G.c.has('cur') ? 1 : 0)).join('')]; cx8.SL.sel = 0; hv(1, 1, 4); const t2 = cx8.SL.sel; cx8.SL.open = false; hv(2, 2, 4); const t3 = cx8.SL.sel;
-    ok(s0 === -1 && s1 === 1 && on1 === '0100' && s2 === 2 && s3 === 2 && s4 === 3 && on4 === '0001true' && t1.join('|') === '3|00010|01' && t2 === 0 && t3 === 0 && W8.includes("document.addEventListener('mousemove', slHover, true);")
+    ok(sE === -1 && s0 === -1 && s1 === 1 && on1 === '0100' && s2 === 2 && s3 === 2 && s4 === 3 && on4 === '0001true' && tE === 0 && t1.join('|') === '3|00010|01' && t2 === 0 && t3 === 0 && W8.includes("document.addEventListener('mousemove', slHover, true);")
       && (() => { const ex = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'); return ex.includes('\n.cmdpop .cmdr.on{background:var(--cm3)}') && ex.includes('\n.cmdpop{--cm3:color-mix(in srgb,var(--gold) 16%,color-mix(in srgb,var(--text) 22%,var(--panel)))}') && ex.includes('\n:root[data-theme=light] .cmdpop{--cm3:color-mix(in srgb,var(--gold) 24%,') && !/cmdr:hover|#3a2f12/.test(ex); })(),
-      'reason: r45_menu_one_lit ' + JSON.stringify([s0, s1, on1, s2, s3, s4, on4, t1, t2, t3])); }
+      'reason: r45_menu_one_lit ' + JSON.stringify([sE, tE, s0, s1, on1, s2, s3, s4, on4, t1, t2, t3])); }
   { // 預覽 8 C6(aeb5c C5 實走,9ad07):「現在用的」與「已經是 X」同一個判斷 —— 別名席 / 完整 id 席(換過之後 aibd 存的)/ 沒指定模型的席(外框知道預設用哪一版才標,寫「預設」)
     const AL = [{ id: 'haiku', label: 'haiku' }, { id: 'opus', label: 'opus' }, { id: 'fable', label: 'fable' }], MID = { haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-2' };
     const one = (cur, dflt) => { const g = mk('seat_x'); g.win.__seatModels = () => ({ list: AL, cur }); g.win.parent.r40data = { _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] }, sameVer: (b, x, y) => !!x && !!y && (MID[x] || x) === (MID[y] || y), dfltId: () => dflt };

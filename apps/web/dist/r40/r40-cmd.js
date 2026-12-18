@@ -85,20 +85,25 @@
     const cur = models(P.seat).cur;
     const row = (m, k) => `<div class="cmdr${k === P.sel ? ' on' : ''}" role="option" aria-selected="${k === P.sel}" data-cmdpick="${k}"><b data-no-t>${esc(m.label || m.id)}</b><i data-no-t>${esc(m.id)}</i>${curTag(P.seat, m, cur)}${m.unavailable ? '<span class="cmdoff">這個帳號不能用</span>' : ''}</div>`;
     const html = `<div class="cmdh"><b>換模型</b><small>↑↓ 選 · Enter 確定 · Esc 關</small></div>${P.note ? `<div class="cmdnote">${esc(P.note)}</div>` : ''}${P.items.map(row).join('')}`;
-    if (!pop) { pop = document.createElement('div'); pop.className = 'cmdpop'; pop.setAttribute('role', 'listbox'); pop.setAttribute('aria-label', '換模型'); if (typeof pop.addEventListener === 'function') pop.addEventListener('mousemove', hover); document.body.append(pop); }
+    if (!pop) { pop = document.createElement('div'); pop.className = 'cmdpop'; pop.setAttribute('role', 'listbox'); pop.setAttribute('aria-label', '換模型'); document.body.append(pop); }
     pop.innerHTML = html; place();
   }
   // 只亮一列(9ad07 預覽 8,FACTS-pv8-andy-shots 第 1 點):滑鼠「移動」到哪一列,光棒(P.sel)就到哪一列,Enter 送的就是亮的那一列;hover 不自己上色(r40-extra.css)。
   //   只在 mousemove 時移、不在重畫時移(鍵盤移過去、滑鼠沒動 ⇒ 不搶回);座標沒變的 mousemove(捲動 / 重畫時瀏覽器補發的)不算;不預選照舊(滑鼠沒動 sel 還是 -1)
+  //   afb95 M1(C9 審):座標在 document 上一直記(選單關著也記;第一次只記不算移動)⇒ 選單正好出現在停著的滑鼠底下時,瀏覽器補發的那一下座標沒變,
+  //   不會把 sel 從 -1 變成滑鼠下那一列(不預選不破)
   let mx = null, my = null;
   function hover(e) {
-    if (!P || !pop || !e || (e.clientX === mx && e.clientY === my)) return;
+    if (!e) return;
+    const first = mx === null, same = e.clientX === mx && e.clientY === my;
     mx = e.clientX; my = e.clientY;
-    const r = e.target && e.target.closest ? e.target.closest('.cmdr') : null, k = r ? Number(r.getAttribute('data-cmdpick')) : NaN;
+    if (first || same || !P || !pop) return;
+    const r = e.target && e.target.closest ? e.target.closest('.cmdpop .cmdr') : null, k = r ? Number(r.getAttribute('data-cmdpick')) : NaN;
     if (!Number.isInteger(k) || k === P.sel) return;
     P.sel = k;
     pop.querySelectorAll('.cmdr').forEach((x) => { const on = Number(x.getAttribute('data-cmdpick')) === k; x.classList.toggle('on', on); x.setAttribute('aria-selected', String(on)); });
   }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('mousemove', hover, true);
   // nosel:名字沒有完整對上時打開的選單 ⇒ 不預選(sel = -1),人自己按 ↑↓ 或點一列才算選了(M-a)
   function open(s, items, note, nosel) { P = { seat: s, items, sel: nosel ? -1 : Math.max(0, items.findIndex((m) => !isCur(s, m, models(s).cur))), note: note || '' }; if (!nosel && P.sel < 0) P.sel = 0; draw();
     // M2(aeb5c VERIFY-r45-pv7-model):打開選單時請外框重讀 /version;有變(某一列剛知道版號)就照新的名字重畫,不用 ⌘R
