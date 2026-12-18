@@ -51,6 +51,9 @@ pub trait Brand: Send + 'static {
     fn lines(&mut self, raw: &str) -> Vec<String>;
     /// What is left to say once the turn's output closed without a `result` line.
     fn finish(&mut self) -> Vec<String>;
+    /// The account the turn's program was started on (r46 afb95 M1), for a brand that reads a
+    /// model refusal in its own output.
+    fn opened_on(&mut self, _by: Option<String>) {}
     /// What goes on the turn's stdin for [`PromptBy::Stdin`]: the prompt itself, unless the
     /// program reads a line of its own shape (agy: one `{"event":"user",…}` JSON line).
     fn stdin_text(&self, prompt: &str) -> String {
@@ -720,12 +723,17 @@ fn run_turn(
         .find(|(k, _)| k == "AIB_SEAT_ID")
         .map(|(_, v)| v.clone());
     let err_seat_bg = err_seat.clone();
+    // r46 afb95 M1: what the program refuses is its account's, the account it was started on
+    let err_by = err_seat
+        .as_deref()
+        .and_then(crate::account_relay::seat_account_id);
+    brand.opened_on(err_by.clone());
     std::thread::spawn(move || {
         let mut br = BufReader::new(stderr);
         let mut line = String::new();
         while br.read_line(&mut line).unwrap_or(0) > 0 {
-            if let Some(id) = crate::model_seen::parse_unavailable_model(&line) {
-                crate::model_seen::mark_unavailable(err_brand, &id);
+            if let Some((id, why)) = crate::model_seen::parse_unavailable(&line) {
+                crate::model_seen::mark_unavailable(err_brand, err_by.as_deref(), &id, why);
             }
             crate::account_relay::saw_rate_limit(err_seat_bg.as_deref(), err_brand, &line);
             if let Some(w) = ew.as_mut() {

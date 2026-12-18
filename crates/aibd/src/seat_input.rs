@@ -149,6 +149,7 @@ pub const PAGE_ACTS: &[&str] = &[
     crate::account_relay::USE,
     crate::account_relay::DISABLE,
     crate::seat_skills::LIST,
+    crate::model_seen::MODELS_OF,
     crate::account_relay::ENABLE,
     crate::account_relay::BROWSER,
     crate::account_relay::LABEL,
@@ -1930,6 +1931,30 @@ async fn act_typed(st: AppState, c: Caller, body: Option<Json<Value>>) -> Respon
                 );
             }
             return Json(crate::seat_skills::list_body(&body)).into_response();
+        }
+        // one seat's account's models, or a new seat's (r46 DESIGN-model-rows-per-account r2
+        // §4): the built-in page only, read only; the account's label, never its code (afb95
+        // REVIEW-r46-modelrows-acct R1: a label is read as every account label is)
+        Some(crate::model_seen::MODELS_OF) => {
+            let models_to_another_page = !page_reads_accounts(&page).await;
+            if models_to_another_page {
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    "page_only",
+                    "a seat's models are read from the built-in page only",
+                );
+            }
+            let got = tokio::task::spawn_blocking(move || crate::model_seen::models_of_body(&body))
+                .await
+                .unwrap_or(Err((503, "models_unavailable")));
+            return match got {
+                Ok(v) => Json(v).into_response(),
+                Err((status, code)) => refuse(
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+                    code,
+                    "models_of takes exactly one of seat_id or brand",
+                ),
+            };
         }
         // an account stopped at once (Andy 12-15 緊急停用): it only lowers, so no fingerprint, but
         // the built-in page in this pairing only; used again: then the owner's fingerprint too
