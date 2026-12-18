@@ -8860,7 +8860,7 @@ const shortcutChecks = (async () => {
     const apMk = (extra) => { const pw = Object.assign({ crypto: require('crypto').webcrypto, navigator: { userAgent: '' }, location: { pathname: '/' } }, extra || {}); pw.self = pw; if (!('top' in pw)) pw.top = pw; vm.createContext(pw); pw.window = pw; vm.runInContext(apSrc, pw); return pw; };
     const AP = apMk().AIB_PAGE;
     const a = ws.indexOf('  const PERF = {'), b = ws.indexOf('  // 右下角那一行'); let heap = 100 * 1048576, rows = 37;
-    const win = { navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' }, location: { pathname: '/' } }; win.self = win; win.top = win;
+    const win = { navigator: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36' }, location: { pathname: '/' } }; win.self = win; win.top = win;
     const pc = vm.createContext({ PG: AP, TAB: '0123456789abcdef', window: win, TLM: { fresh: 0, kept: 0 }, document: { documentElement: { dataset: {} }, getElementsByTagName: () => ({ length: 2253 }), getElementById: (id) => (id === 'tl' ? { childElementCount: rows } : null), hidden: false }, performance: { now: () => 201 * 60000, get memory() { return heap == null ? undefined : { usedJSHeapSize: heap, jsHeapSizeLimit: 4096 * 1048576 }; } } });
     vm.runInContext(ws.slice(a, b) + '\nthis.P = PERF; this.perfSample = perfSample;', pc);
     const P = pc.P, KEYS = 'tab,page,frame,heap_mb,heap_limit_mb,dom_nodes,renders_per_min,nodes_added_per_min,long_tasks,long_task_ms,open_min,render_ms,timeline_rows,probe,browser,browser_major';
@@ -8878,14 +8878,14 @@ const shortcutChecks = (async () => {
     const inner = { top: {} }; inner.self = inner; const deny = { self: 1, get top() { throw new Error('x'); } };
     ok(AP.frame(win) === 'top' && AP.frame(inner) === 'inner' && AP.frame(deny) === 'inner', 'reason: perf_frame');
     const UA = [
-      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70', {}, 'edge', 131],
-      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70', { chrome: { webview: {} } }, 'webview2', 131],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36 Edg/131.0.2903.70', {}, 'edge', 131],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36 Edg/131.0.2903.70', { chrome: { webview: {} } }, 'webview2', 131],
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0', {}, 'firefox', 133],
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15', {}, 'safari', 18],
       ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1', {}, 'safari', 18],
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)', {}, 'webview_wk', null],
-      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 OPR/116.0.0.0', {}, 'chromium_other', 131],
-      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', { navigator: { brave: {} } }, 'chromium_other', 131],
+      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36 OPR/116.0.5366', {}, 'chromium_other', 131],
+      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778 Safari/537.36', { navigator: { brave: {} } }, 'chromium_other', 131],
       ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/2000.0.0.0 Safari/537.36', {}, 'chrome', 999],
       ['curl/8.0', {}, 'other', null], ['', {}, 'other', null],
     ];
@@ -16637,30 +16637,30 @@ lateChecks.push((async () => {
   box.window.r40host.init({ ver: () => ({ capabilities: { acts: ['managed_host_list', 'managed_host_add', 'host_reach', 'ez2_host_list'] } }),
     get: async (p) => { calls.push('GET ' + p); return { hosts: [{ name: 'lin-b', state: 'offline' }, { name: 'win1', state: 'busy', queue_len: 2 }] }; },
     act: async (b) => { calls.push(b.type); if (b.type === 'managed_host_list') return { hosts: [
-      { id: 'h1', name: 'eu01', kind: 'server', addr: '192.0.2.20', port: 22, user: 'aibreach', reach: { code: 'ok', at: now - 60 } },
-      { id: 'h2', name: 'eu02', kind: 'server', addr: '192.0.2.21', port: 2222, user: 'aibreach', reach: { code: 'no_answer', at: now - 60 } },
+      { id: 'h1', name: 'host-a', kind: 'server', addr: '192.0.2.20', port: 22, user: 'aibreach', reach: { code: 'ok', at: now - 60 } },
+      { id: 'h2', name: 'host-b', kind: 'server', addr: '192.0.2.21', port: 2222, user: 'aibreach', reach: { code: 'no_answer', at: now - 60 } },
       { id: 'h3', name: 'new1', kind: 'server', addr: '192.0.2.22', user: 'u' },
       { id: 'c1', name: 'shop-<b>', kind: 'test_container', source: 'site', via: 'h1', probe_state: 'ok' },
       { id: 'c2', name: 'live-x', kind: 'test_container', source: 'site_live', via: 'h1' },
       { id: 'c3', name: 'lost', kind: 'test_container', source: 'site', via: 'gone' }] };
       if (b.type === 'ez2_host_list') return { hosts: [{ id: 'e1', code: 'AB12', expires_at: now + 86400 * 5 }, { id: 'e2', code: 'CD34', state: 'expired' }] };
-      if (b.type === 'host_reach') return { hosts: [{ name: 'eu02', code: 'ok' }] }; return {}; } });
+      if (b.type === 'host_reach') return { hosts: [{ name: 'host-b', code: 'ok' }] }; return {}; } });
   await box.window.r40host.load(true);
   const h = box.window.r40host.body();
   ok(calls.join(',') === 'managed_host_list,GET /api/v1/hosts,ez2_host_list', 'reason: r40_host_reads ' + calls.join(','));
-  ok(h.includes('<div class="it"><b>這台 Mac</b><span class="st ok">● 在線</span><small>本機</small></div>') && /<b>eu01<\/b><span class="st ok">● 上次連得上 · (?:\d\d\/\d\d )?\d\d:\d\d<\/span><div class="sub"><span><span>shop-&lt;b&gt;<\/span><span class="st ok">可用<\/span><\/span><span><span>正式站 live-x<\/span><span class="st dim">還沒檢查<\/span><\/span><\/div><small>2 個網站 · 伺服器\(只檢查連線\) · aibreach@192\.0\.2\.20<\/small>/.test(h)
-    && /<b>eu02<\/b><span class="st bad">✕ 上次連不上/.test(h) && h.includes('aibreach@192.0.2.21:2222') && h.includes('<b>new1</b><span class="st dim">還沒檢查</span>') && h.includes('<b>其他網站</b>') && h.includes('<b>lin-b</b><span class="st bad">✕ 離線</span>') && h.includes('<small>AIB 主機 · 2 排隊</small>')
+  ok(h.includes('<div class="it"><b>這台 Mac</b><span class="st ok">● 在線</span><small>本機</small></div>') && /<b>host-a<\/b><span class="st ok">● 上次連得上 · (?:\d\d\/\d\d )?\d\d:\d\d<\/span><div class="sub"><span><span>shop-&lt;b&gt;<\/span><span class="st ok">可用<\/span><\/span><span><span>正式站 live-x<\/span><span class="st dim">還沒檢查<\/span><\/span><\/div><small>2 個網站 · 伺服器\(只檢查連線\) · aibreach@192\.0\.2\.20<\/small>/.test(h)
+    && /<b>host-b<\/b><span class="st bad">✕ 上次連不上/.test(h) && h.includes('aibreach@192.0.2.21:2222') && h.includes('<b>new1</b><span class="st dim">還沒檢查</span>') && h.includes('<b>其他網站</b>') && h.includes('<b>lin-b</b><span class="st bad">✕ 離線</span>') && h.includes('<small>AIB 主機 · 2 排隊</small>')
     && h.includes('<b>Ez2 主機 #AB12</b><span class="st ok">● 可用</span>') && h.includes('<b>Ez2 主機 #CD34</b><span class="st bad">✕ 過期了</span>') && h.includes('data-r40hadd') && h.includes('data-r40hchk') && !/示範資料/.test(h), 'reason: r40_host_rows ' + h);
-  ok(JSON.stringify(LBH.map((x) => x[0])) === '["eu02","lin-b","Ez2 主機 #CD34"]', 'reason: r40_host_warn_not_real ' + JSON.stringify(LBH));
+  ok(JSON.stringify(LBH.map((x) => x[0])) === '["host-b","lin-b","Ez2 主機 #CD34"]', 'reason: r40_host_warn_not_real ' + JSON.stringify(LBH));
   await box.window.r40host._check();
-  ok(/<b>eu02<\/b><span class="st ok">● 連得上<\/span>/.test(box.window.r40host.body()), 'reason: r40_host_check_not_used');
+  ok(/<b>host-b<\/b><span class="st ok">● 連得上<\/span>/.test(box.window.r40host.body()), 'reason: r40_host_check_not_used');
   const B = box.window.r40host._bad, base = { name: 'web-1', user: 'aibreach', addr: '192.0.2.20', port: '', hostkey: '', from: '' };
   const got = [{}, { name: '-x' }, { addr: 'example.com' }, { port: '70000' }, { user: 'Root' }, { hostkey: 'ssh-rsa AAAA' }, { from: 'x' }].map((o) => B(Object.assign({}, base, o)));
   ok(got[0] === '' && /小寫英數/.test(got[1]) && /只收 IP|要填 IP/.test(got[2]) && /1–65535/.test(got[3]) && /使用者/.test(got[4]) && /ssh-ed25519/.test(got[5]) && /限定來源/.test(got[6]), 'reason: r40_host_add_checks ' + JSON.stringify(got));
   ok(hs.includes("await window.r40owner.act('managed_host_add', body,") && hs.includes("const body = { from: 'manual', name: F.name, hostname: F.addr, port: Number(F.port || 22), user: F.user };") && hs.includes('<div class="ov"><div class="sys" role="dialog" aria-modal="true" aria-labelledby="r40ht" data-r40hdlg') && hs.includes("F.err = '沒有加:'") && hs.includes('data-r40hcopy'), 'reason: r40_host_add_not_ws_flow');
   ok(rd.includes("hs.src = 'r40-host.js';") && rd.includes('if (window.r40host) hostHook(); else window.__r40hostHook = hostHook;') && hs.includes('if (window.__r40hostHook) window.__r40hostHook();') && !/\bdraw\(|render\(|localStorage|style=/.test(hs), 'reason: r40_host_not_hooked');
   // 網站「收回網站鑰匙」(ws.js hsSiteHtml / hsRemove):先問一次,managed_host_remove {id} 走本人驗證,結果字照 ws.js
-  const own = [], H = box.window.r40host, act0 = async (b) => (b.type === 'managed_host_list' ? { hosts: [{ id: 'h1', name: 'eu01', kind: 'server' }, { id: 'c1', name: 'shop-<b>', kind: 'test_container', source: 'site', via: 'h1' }] } : {});
+  const own = [], H = box.window.r40host, act0 = async (b) => (b.type === 'managed_host_list' ? { hosts: [{ id: 'h1', name: 'host-a', kind: 'server' }, { id: 'c1', name: 'shop-<b>', kind: 'test_container', source: 'site', via: 'h1' }] } : {});
   box.window.r40owner = { act: async (type, body, what, more) => { own.push({ type, body, what, more }); if (own.length > 1) throw { body: { reason: 'host_busy' } }; return { done: true, stopped: 2, path: 'hop', verified: true }; }, said: () => '' };
   H.init({ ver: () => ({ capabilities: { acts: ['managed_host_list', 'managed_host_remove'] } }), act: act0 }); await H.load(true);
   const t1 = H.body(); H._st.rdel = 'c1'; const t2 = H.body();
