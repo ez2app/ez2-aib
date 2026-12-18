@@ -13,6 +13,86 @@ mod harness;
 use harness::{seat_dir, Daemon, Reply};
 use serde_json::{json, Value};
 
+/// The month (1-12) and day of the civil date `days` after 1970-01-01 (H. Hinnant's
+/// civil_from_days), so the test needs no calendar crate.
+fn month_day(days: i64) -> (i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (m, d)
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// A limit sentence as the program says it, resetting at 8pm Taipei two days after `now` (the
+/// Taipei day of `now` plus two: never a fixed date, which reads as no time once past and as next
+/// year's past the 40-day cap), and the time the page shows for that same instant in aibd's own
+/// display zone ([`aibd::display::display_tz`], Taipei unless set): the host's zone plays no part.
+fn reset_in_two_days(now: i64) -> (String, String) {
+    const TAIPEI: i64 = 8 * 3600;
+    let day = (now + TAIPEI).div_euclid(86_400) + 2;
+    let (m, d) = month_day(day);
+    let name = usize::try_from(m - 1)
+        .ok()
+        .and_then(|i| MONTHS.get(i))
+        .unwrap();
+    let at = day * 86_400 + 20 * 3600 - TAIPEI;
+    let off = aibd::display::display_tz()["offset_hours"]
+        .as_i64()
+        .unwrap();
+    let local = at + off * 3600;
+    let (sm, sd) = month_day(local.div_euclid(86_400));
+    let secs = local.rem_euclid(86_400);
+    (
+        format!("resets {name} {d} at 8pm (Asia/Taipei)"),
+        format!("{sm}/{sd} {:02}:{:02}", secs / 3600, secs % 3600 / 60),
+    )
+}
+
+/// The control on a fixed clock (afb95 appendix 2): the screenshot's sentence three days early,
+/// and a reset said in late December for January 1, read as next year's and shown as 1/1.
+#[test]
+fn a_reset_sentence_on_a_fixed_clock_is_read_and_shown() {
+    use aibd::account_relay::{reset_from_text, LimitSaid};
+    let line = "You've hit your weekly limit \u{b7} resets Dec 18 at 8pm (Asia/Taipei) \u{b7} out of usage credits";
+    // 2026-12-15 00:00 UTC ⇒ 2026-12-18 12:00 UTC
+    assert_eq!(
+        reset_from_text(line, 1_797_292_800),
+        Some(1_797_595_200),
+        "reason: fixed_reset_misread"
+    );
+    // 2026-12-30 00:00 UTC, "Jan 1" ⇒ 2027-01-01 12:00 UTC
+    let at = reset_from_text("resets Jan 1 at 8pm (Asia/Taipei)", 1_798_588_800);
+    assert_eq!(at, Some(1_798_804_800), "reason: new_year_misread");
+    let tz = serde_json::json!({"name": "Asia/Taipei", "offset_hours": 8, "label": "台北"});
+    let said = LimitSaid {
+        family: None,
+        label: None,
+        resets_at: at,
+    };
+    assert!(
+        aibd::reply_back::limit_words(&said, &tz).contains("1/1 20:00"),
+        "reason: new_year_not_shown"
+    );
+    // the helper the live test builds from, on the same days
+    assert_eq!(
+        reset_in_two_days(1_797_292_800 - 2 * 86_400).0,
+        "resets Dec 15 at 8pm (Asia/Taipei)"
+    );
+    assert_eq!(
+        reset_in_two_days(1_798_588_800).0,
+        "resets Jan 1 at 8pm (Asia/Taipei)",
+        "reason: helper_year_end"
+    );
+}
+
 async fn act(d: &Daemon, cred: &str, body: Value) -> Reply {
     d.call("POST", "/api/v1/act", Some(cred), Some(&body.to_string()))
         .await
@@ -68,9 +148,13 @@ async fn a_turn_at_its_accounts_limit_comes_back_in_aibds_words() {
     assert_eq!(r.code, 201, "{}", r.body);
     let pid = r.json["post"]["message_id"].as_str().unwrap().to_owned();
     aibd::reply_back::note(&a, &t, &pid, now() - 1);
+    let (said, shown) = reset_in_two_days(now());
+    let result = format!("You've hit your weekly limit \u{b7} {said} \u{b7} out of usage credits");
     aibd::reply_back::heard(
         &a,
-        "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"You've hit your weekly limit \u{b7} resets Dec 18 at 8pm (Asia/Taipei) \u{b7} out of usage credits\"}".as_bytes(),
+        json!({"type": "result", "subtype": "success", "is_error": true, "result": result})
+            .to_string()
+            .as_bytes(),
     );
     let p = answer(&d, &page, &t, &pid).await;
     let body = p["body"].as_str().unwrap_or_default();
@@ -80,7 +164,7 @@ async fn a_turn_at_its_accounts_limit_comes_back_in_aibds_words() {
         "reason: limit_as_any_failure {p}"
     );
     assert!(body.contains("用量到上限"), "reason: limit_not_said {p}");
-    assert!(body.contains("12/18 20:00"), "reason: reset_not_said {p}");
+    assert!(body.contains(&shown), "reason: reset_not_said {shown} {p}");
     assert!(
         p["usage_limit"]["resets_at"].as_u64().is_some(),
         "reason: usage_limit_not_on_post {p}"
