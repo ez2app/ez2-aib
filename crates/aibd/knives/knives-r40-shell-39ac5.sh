@@ -550,7 +550,7 @@ k r40-perm.js "const NOSW = ['chat', 'persona', 'host'];" "const NOSW = ['chat']
 # RS271 不是最新也寫「最新」(r41 1;r40_models_catalog_labels)
 k r40-data.js "(m.latest === true ? tr(' · 最新') : '')" "tr(' · 最新')"
 # RS272 沒有夥伴說過的別名沒寫原因(r41 1 9ad07 空的樣子;r40_models_catalog_labels)
-k r40-data.js "return tr('{a}(還沒有夥伴說過它是哪一版)', { a: str(m.alias) ? m.alias : String(m.id) });" 'return old;'
+k r40-data.js "return tr('{a} · 還不知道版號', { a: str(m.alias) ? m.alias : String(m.id) });" 'return old;'
 # RS273 「預設」不寫實際用的那一版(r41 1;r40_models_catalog_labels)
 k r40-data.js "if (r && typeof r === 'object') return" 'if (false) return'
 # RS274 別名跟它說過的完整 id 不算同一版(選 opus 也要問、會送;r40_models_catalog_ids)
