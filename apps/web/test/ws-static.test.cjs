@@ -16095,9 +16095,13 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
     HB.setOpen(true); const sp = HB.sp, tabs = sp.querySelectorAll('[role=tab]'), kids = sp.children.map((c) => c.className || c.tag);
     const ranges = Object.fromEntries(sp.querySelectorAll('[data-r]').map((x) => [x.dataset.r, [x.attrs.min, x.attrs.max]]));
     ok(four && en === 'Host bar settings' && !sp.hidden && JSON.stringify(kids) === '["h2","hsadd","hstabs","hsbody","hsft"]' && sp.children[1].textContent === '＋ 加一台主機' && tabs.length === 3 && tabs.map((t) => t.textContent).join() === '主機,外觀,顯示'
-      && tabs[1].attrs['aria-selected'] === 'true' && bx.focused === tabs[1] && JSON.stringify(ranges) === '{"size":["80","150"],"zoom":["100","320"],"ms":["60","800"],"gap":["6","28"],"deg":["1","10"]}'
+      && tabs[1].attrs['aria-selected'] === 'true' && bx.focused === tabs[1] && JSON.stringify(ranges) === '{"size":["80","150"],"zoom":["100","320"],"ms":["60","800"],"gap":["6","28"]}'
       && HB.add.attrs['aria-expanded'] === 'true' && HB.add.attrs['aria-haspopup'] === 'dialog' && sp.attrs.role === 'dialog' && sp.querySelector('[data-hs=x]').attrs['aria-label'] === '關閉'
       && sp.children[4].textContent.includes('外觀還存不進 AIB'), 'reason: r45_panel_tabs_first_add ' + JSON.stringify([kids, ranges, tabs.map((t) => t.attrs)]));
+    // r46:經典沒有沙發可以躺 ⇒「往哪邊躺 / 躺多少」只在沙發時出現;存著的值不動
+    { const rows = () => [sp.querySelectorAll('[data-r]').map((x) => x.dataset.r).join(), sp.querySelectorAll('[role=group]').map((x) => x.attrs['aria-label']).join()];
+      const c0 = rows(), lean0 = HB.look.lean, deg0 = HB.look.deg; HB.setOpen(false); HB.look.sofa = true; HB.setOpen(true); const s1 = rows(); HB.setOpen(false); HB.look.sofa = false; HB.setOpen(true); const c2 = rows();
+      ok(!c0[0].includes('deg') && !c0[1].includes('往哪邊躺') && s1[0].includes('deg') && s1[1].includes('往哪邊躺') && JSON.stringify(c2) === JSON.stringify(c0) && HB.look.lean === lean0 && HB.look.deg === deg0, 'reason: r46_classic_hides_lean_rows ' + JSON.stringify([c0, s1, c2])); }
     // 主機分頁:主機名只走 textContent;固定 / 收合、往前 / 往後沿用 HB.P.fix / order 並存檔;第一台不能再往前
     HB.setClick({ target: { closest: () => tabs[0] } }); const rows = sp.querySelectorAll('[data-hk]'), up0 = sp.querySelector('[data-mv=-1][data-hk=mac-a]');
     const nm = sp.all().filter((x) => x.tag === 'b').map((x) => x._t), sub = sp.all().filter((x) => x.tag === 'small').map((x) => x._t);

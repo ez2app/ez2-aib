@@ -381,8 +381,9 @@
         body.append(mk('p', 'hsnote', hbW('hostsNote')));
       } else if (HB.tab === 'look') {
         body.append(rng('size', 'size', 5, '%'), rng('zoom', 'zoom', 10, '%'), rng('ms', 'ms', 20, hbW('msU')), rng('gap', 'gap', 2, ''),
-          seg('st', 'dir', [['v', 'v'], ['h', 'h']], (v) => HB.P.style === v), seg('pos', 'pos', [['l', 'pl'], ['c', 'pc'], ['r', 'pr']]), seg('lean', 'lean', [['l', 'll'], ['n', 'ln'], ['r', 'lr']]));
-        if (L.lean !== 'n') body.append(rng('deg', 'deg', 1, '°'));
+          seg('st', 'dir', [['v', 'v'], ['h', 'h']], (v) => HB.P.style === v), seg('pos', 'pos', [['l', 'pl'], ['c', 'pc'], ['r', 'pr']]));
+        // 經典沒有沙發可以躺:「往哪邊躺 / 躺多少」只在沙發時出現(存著的值不動,換回沙發照舊)
+        if (L.sofa) { body.append(seg('lean', 'lean', [['l', 'll'], ['n', 'ln'], ['r', 'lr']])); if (L.lean !== 'n') body.append(rng('deg', 'deg', 1, '°')); }
         // r46 經典款(39ac5 12-18;9ad07 q_e06004a7d446e253,Andy「甲」= 經典只是不放沙發):經典(預設)第一、沙發第二,「簡單」拿掉;存著 sofa:true 的照舊是沙發
         body.append(seg('sofa', 'style', [[false, 'classic'], [true, 'sofa']]));
         if (L.sofa) { body.append(seg('thick', 'thick', [[1, 'th1'], [2, 'th2'], [3, 'th3']]));

@@ -1259,6 +1259,8 @@ k widgets/r40-slots.js "deg: 4, sofa: false, thick: 2," "deg: 4, sofa: true, thi
 k widgets/r40-slots.js "[[false, 'classic'], [true, 'sofa']]" "[[true, 'sofa'], [false, 'classic']]"
 # RS683 經典少了韓文(換語系時那一格變空;r45_panel_tabs_first_add 先紅,r46_classic_row_first_four_langs 也守)
 k widgets/r40-slots.js "'クラシック(既定)', '클래식(기본)'" "'クラシック(既定)'"
+# RS684 經典時又畫出「往哪邊躺 / 躺多少」(經典沒有沙發可躺;r45_panel_tabs_first_add 先紅,r46_classic_hides_lean_rows 也守)
+k widgets/r40-slots.js "if (L.sofa) { body.append(seg('lean'," "if (true) { body.append(seg('lean',"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
