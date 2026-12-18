@@ -63,7 +63,7 @@
     if (e.type === 'account.relay_countdown') {
       const ends = num(p.ends_at); if (!ends) return false;
       const old = st.cd[seat]; if ((old && old.at > at) || (st.wait[seat] && st.wait[seat].at > at)) return false; // 舊的不蓋新的(讀歷史和串流順序不一定)
-      st.cd[seat] = { seat, from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), why: String(p.why || ''), ends, at, chose: '', kill: p.cap === true, names: namesOf(p.work), waited: !!st.wait[seat] }; st.held.delete(seat); delete st.fail[seat];
+      st.cd[seat] = { seat, from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), why: String(p.why || ''), ends, at, chose: '', kill: p.cap === true, names: namesOf(p.work), waited: p.cap === true }; st.held.delete(seat); delete st.fail[seat];
       push('cd', { from: lbl(p.from), to: p.to == null ? '' : lbl(p.to), secs: Math.max(1, Math.round(ends - at)), kill: p.cap === true, names: namesOf(p.work) });
       return true;
     }

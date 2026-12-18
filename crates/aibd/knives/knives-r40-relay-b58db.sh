@@ -131,6 +131,8 @@ k r40/r40-relay.js "!(c.waited && nowS > c.ends + STUCK_S)" "true"
 k r40/r40-relay.js "unseen: p.stop === 'observed_clean'" "unseen: false"
 # RL61 已經停了又沒開起來，兩分鐘後卡片整張不見(r46_relay_forced_then_silent)
 k r40/r40-relay.js "if (st.cd[seat]) st.cd[seat].waited = false;" ""
+# RL62 很久以前等過的，一般倒數沒換好也不出紅卡(r46_relay_plain_count_still_red)
+k r40/r40-relay.js "waited: p.cap === true }" "waited: !!st.wait[seat] }"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-relay-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-relay-b58db: 全咬"
