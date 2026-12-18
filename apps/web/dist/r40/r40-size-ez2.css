@@ -1020,9 +1020,11 @@ button:not(#r40fz){font-size:inherit;line-height:inherit}
 .r40cs dd>p.r40cs-lint:not(#r40fz){font-size:calc(13px*var(--fz,1))}
 .r40cs-hid:not(#r40fz){font-size:.85em}
 .lb9 .it .capl:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.lb9 .it .capin .edwhy:not(#r40fz){font-size:calc(12.5px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
+.lb9 .it .capin .edhint:not(#r40fz){font-size:calc(12px*var(--fz,1));line-height:calc(18px*var(--fz,1))}
 .rmauto:not(#r40fz){font-size:calc(9px*var(--fz,1));line-height:calc(14px*var(--fz,1))}
 .qac .qai:not(#r40fz){font-size:calc(18px*var(--fz,1));line-height:calc(28px*var(--fz,1))}
-.qac .qacb .s:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1));line-height:1.5}
+.artvs .s:not(#r40fz),.artlay header .s:not(#r40fz),.qac .qacb .s:not(#r40fz){font-size:inherit;line-height:inherit;font-size:calc(12px*var(--fz,1));line-height:1.5}
 .arts .artsh:not(#r40fz){font-size:calc(12px*var(--fz,1))}
 .artn:not(#r40fz){font-size:calc(11.5px*var(--fz,1))}
 .r40fold:not(#r40fz),.r40quiet:not(#r40fz){line-height:calc(22px*var(--fz,1))}
