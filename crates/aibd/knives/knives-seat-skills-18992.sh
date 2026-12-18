@@ -6,8 +6,6 @@
 # answer is never kept as output; the first text waits for it, never past its end.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-K=crates/aibd/src/seat_skills.rs
-O=crates/aibd/src/session_output.rs
 # the test names written out: the knife contract reads only $1..$9
 read_() { python3 -I scripts/knife.py crates/aibd/src/seat_skills.rs "$1" "$2" \
   --expect-fail seat_skills::tests::a_seats_skills_are_read_from_aibds_own_request_only \
@@ -54,12 +52,12 @@ hd_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 # SK15 doctor left out again though the pipe runs it (reason: listed_wrong)
 read_ 'pub const TERMINAL_ONLY: [&str; 2] = ["focus", "fast"];' 'pub const TERMINAL_ONLY: [&str; 3] = ["focus", "fast", "doctor"];'
 # SK16 heapdump listed (reason: heapdump_listed)
-hd_ "$K" '        && !REFUSED.contains(&name)' '        && !REFUSED.contains(&"x")'
+hd_ crates/aibd/src/seat_skills.rs '        && !REFUSED.contains(&name)' '        && !REFUSED.contains(&"x")'
 # SK17 a typed /heapdump goes to the seat (reason: heapdump_typed)
-hd_ "$K" '        .find(|r| r.eq_ignore_ascii_case(name))' '        .find(|r| r.eq_ignore_ascii_case(name) && !name.is_empty() && false)'
+hd_ crates/aibd/src/seat_skills.rs '        .find(|r| r.eq_ignore_ascii_case(name))' '        .find(|r| r.eq_ignore_ascii_case(name) && !name.is_empty() && false)'
 # SK20 (afb95 N1) /HEAPDUMP in capitals goes to the seat (reason: heapdump_typed)
-hd_ "$K" '        .find(|r| r.eq_ignore_ascii_case(name))' '        .find(|r| **r == name)'
+hd_ crates/aibd/src/seat_skills.rs '        .find(|r| r.eq_ignore_ascii_case(name))' '        .find(|r| **r == name)'
 # SK18 a longer name or a word in a sentence refused (reason: other_text_refused)
-hd_ "$K" '    let cmd = text.trim_start().strip_prefix('"'"'/'"'"')?;' '    let cmd = text.trim_start().trim_start_matches(|c: char| c != '"'"'/'"'"').strip_prefix('"'"'/'"'"')?;'
+hd_ crates/aibd/src/seat_skills.rs '    let cmd = text.trim_start().strip_prefix('"'"'/'"'"')?;' '    let cmd = text.trim_start().trim_start_matches(|c: char| c != '"'"'/'"'"').strip_prefix('"'"'/'"'"')?;'
 # SK19 the input does not ask (reason: heapdump_typed; a source-string check, afb95 N2)
 hd_ crates/aibd/src/seat_input.rs '    if let Some(n) = crate::seat_skills::refused_slash(text) {' '    if let Some(n) = crate::seat_skills::refused_slash(text).filter(|_| false) {'
