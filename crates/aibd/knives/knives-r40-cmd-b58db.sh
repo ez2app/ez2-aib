@@ -15,16 +15,16 @@ k r40/r40-cmd.js "replace(/[\s._\-]+/g, '')" "replace(/[_]+/g, '')"
 k r40/r40-cmd.js "const pre = L.filter((m) => keys(m).some((x) => x && x.startsWith(k))); if (pre.length) return pre;" ""
 # CM3 對不到也照送給 CLI(r45_cmd_enter)
 k r40/r40-cmd.js "if (H.length > 1) open(s, H); else open(s, L, '對不到「'" "if (H.length > 1) open(s, H); else return void (L, '對不到「'"
-# CM4 單打 /model 不跳選單(r45_cmd_enter)
-k r40/r40-cmd.js "if (!c.arg) { e.preventDefault(); e.stopImmediatePropagation();" "if (false) { e.preventDefault(); e.stopImmediatePropagation();"
-# CM5 對到了不換成 CLI 認得的 id(r45_cmd_enter)
-k r40/r40-cmd.js "t.value = '/model ' + m.id; say(s, '/model '" "say(s, '/model '"
+# CM4 單打 /model 不跳選單(r45_cmd_model_version_shown;M4 後錨點跟 modelCmd,原本守它的 r45_cmd_enter 改成走 seat_model_set)
+k r40/r40-cmd.js "      open(s, L); return;" "      return;"
+# CM5 對到了不換成 CLI 認得的 id,照打的字送 seat_model_set(r45_cmd_enter;M4 後錨點跟 modelCmd)
+k r40/r40-cmd.js "else setModel(s, m); return; }" "else setModel(s, { id: c.arg.trim() }); return; }"
 # CM6 這裡不能用的照送(r45_cmd_enter)
 k r40/r40-cmd.js "if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) {" "if (false) {"
 # CM7 指令送出後沒有那一行(r45_cmd_enter)
 k r40/r40-cmd.js "    say(s, '/' + c.name + ' 已送出');" ""
-# CM8 選單選到的沒送出(r45_cmd_picker)
-k r40/r40-cmd.js "const b = sendBtn(); if (b && !b.disabled) b.click();" ""
+# CM8 選單選到的沒送出(r45_cmd_picker;M4 後錨點跟 choose)
+k r40/r40-cmd.js "    setModel(s, m);" ""
 # CM9 共同對話也攔(反方向;r45_cmd_picker)
 k r40/r40-cmd.js "return /^seat_/.test(m) ? m : '';" "return m || 'seat_x';"
 # CM10 ws.js 沒接結果那一行(r45_cmd_hooked)
@@ -39,8 +39,8 @@ k r40/r40-model.js "? tr('從 {a} 換成 {b} · 比較貴'," "? tr('從 {a} 換�
 k r40/r40-model.js "return a == null || c == null ? null : c > a;" "return a == null || c == null ? false : c > a;"
 # CM15 當場換好了沒照 aibd 回的路寫(r45_model_live;39ac5 r45 P3 改錨點)
 k r40/r40-model.js "text: doneText(r, nameOf(a.b, a.m))" "text: doneText({}, nameOf(a.b, a.m))"
-# CM16 送出前就說「已換成」(afb95 N1;r45_cmd_enter)
-k r40/r40-cmd.js "say(s, '/model ' + (m.label || m.id) + ' 已送出'); return;" "say(s, '已換成 ' + (m.label || m.id) + ' · 只有這次對話'); return;"
+# CM16 送出前就說「已換成」(afb95 N1;r45_cmd_enter;M4 後錨點跟 setModel)
+k r40/r40-cmd.js "say(s, '換成 ' + (m.label || m.id) + ':送出中…');" "say(s, '已換成 ' + (m.label || m.id) + ' · 只有這次對話');"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-cmd-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-cmd-b58db: 全咬"

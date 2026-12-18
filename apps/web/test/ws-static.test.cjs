@@ -16549,6 +16549,15 @@ lateChecks.push((async () => {
       && L2.acts.length === 0 && L2.box.innerHTML.includes('從 opus 換成 fable · 比較貴當場換，不用重新啟動')
       && L3.acts.length === 0 && L3.box.innerHTML.includes('從 opus 換成 fable當場換') && !L3.box.innerHTML.includes('比較貴')
       && L4.box.innerHTML.includes('換了會重新啟動這一位,對話會接回來'), 'reason: r45_model_live ' + JSON.stringify([L1.acts, L1.X._st().note, L2.box.innerHTML.slice(0, 300), L3.box.innerHTML.slice(0, 300)])); }
+  { // M4(aeb5c VERIFY-r45-pv7-model,Andy 15:18):對話框 /model 走 cmdSet = 同一條 act seat_model_set;只做當場換,要重新啟動的(別家、不在這一席清單、aibd 回 model_not_live)不做、叫人去席位設定
+    const RL = { liveModel: () => true, dfltId: () => '' }, SID = 'seat_41eda0123456789a';
+    const one = async (b, m, reply, code) => { const C = mk('claude'); C.win.r40data = RL; C.win.r40owner.act = async (ty, x) => { C.acts.push([ty, x]); if (code) throw Object.assign(new Error(code), { code }); return reply; }; const r = await C.X.cmdSet(SID, b, m); return [C.acts.map((x) => x[0] + ':' + x[1].model).join(), r.text, r.bad]; };
+    const R = [await one('claude', 'fable', { live: true, restart: false, at: 'now' }), await one('claude', 'fable', { live: true, restart: false, at: 'next_turn' }), await one('codex', 'gpt-6', {}), await one('claude', 'sonnet', {}),
+      await one('claude', 'fable', null, 'model_not_live'), await one('claude', 'fable', null, 'model_superseded'), await one('claude', 'fable', null, 'seat_busy')];
+    ok(R[0][0] === 'seat_model_set:fable' && R[0][1].startsWith('已換好:') && R[0][1].includes('當場換') && !R[0][2] && R[1][1].includes('這一輪做完就用新的') && R[2][0] === '' && R[2][1] === 'codex 換模型要重新啟動這一位;請在席位設定換' && R[2][2]
+      && R[3][0] === '' && R[3][1].includes('沒辦法當場換成') && R[4][0] === 'seat_model_set:fable' && R[4][1].includes('沒辦法當場換成') && R[4][2] && R[5][1] === '' && R[6][1] === '沒換成:它正在做事,等這一輪做完再換' && R[6][2],
+      'reason: r45_cmd_model_set_paths ' + JSON.stringify(R));
+  }
   // 9ad07 r45 P3:確認窗說當場換、換好卻寫重新啟動中,10 秒後還在 ⇒ 照 aibd 回的路寫、6 秒後收;非 claude 不寫當場換
   { const D = a.X._done, m = 'X';
     ok(D({ live: true, restart: false, at: 'now' }, m) === '已換好:X · 當場換,沒有重新啟動' && D({ live: true, restart: false, at: 'next_turn' }, m) === '已換成 X · 這一輪做完就用新的'
@@ -18657,14 +18666,15 @@ lateChecks.push((async () => {
     'reason: r45_cmd_match ' + JSON.stringify([g, many, none]));
   // 頁面:Enter 時先看指令(capture),寬鬆對名字、選單、結果那一行、不能用的不送
   const mk = (mode) => {
-    const H = {}, made = [], st = { renders: 0, clicks: 0 };
+    const H = {}, made = [], st = { renders: 0, clicks: 0, sets: [] };
     const btn = { disabled: false, click() { st.clicks++; } };
     const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: (q) => (q === '.send' ? { querySelector: (x) => (x === '[data-send]' ? btn : null) } : null), dispatchEvent(ev) { if (H.input) H.input({ target: inp }); } };
-    const ctx = { window: { innerHeight: 800, addEventListener() {}, __seatMode: () => mode, __seatModels: () => ({ list: ML, cur: 'claude-opus-5-5' }), __wsRender: () => { st.renders++; } }, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
+    const ctx = { window: { innerHeight: 800, addEventListener() {}, __seatMode: () => mode, __seatModels: () => ({ list: ML, cur: 'claude-opus-5-5' }), __wsRender: () => { st.renders++; },
+      parent: { r40model: { cmdSet: (sid, b, m) => { st.sets.push([sid, b, m]); return Promise.resolve({ text: '已換好:' + m, bad: false }); } } } }, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
       document: { addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() { el.gone = 1; } }; made.push(el); return el; }, body: { append() {} } } };
     vm.createContext(ctx); vm.runInContext(src, ctx);
     const key = (v, k, extra) => { inp.value = v; const e = Object.assign({ target: inp, key: k || 'Enter', shiftKey: false, isComposing: false, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }, extra || {}); H.keydown(e); return e; };
-    return { X: ctx.window.__r40Cmd, inp, key, st, made, rows: () => ctx.window.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) };
+    return { X: ctx.window.__r40Cmd, H, win: ctx.window, inp, key, st, made, rows: () => ctx.window.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) };
   };
   const a = mk('seat_x');
   const ea = a.key('/model Fable 5.2'), va = a.inp.value, ra = a.rows().pop();
@@ -18674,13 +18684,20 @@ lateChecks.push((async () => {
   const ee = a.key('/color'), re = a.rows().pop();
   const ef = a.key('/compact'), rf = a.rows().pop();
   const n0 = a.rows().length, eg = a.key('hello'), n1 = a.rows().length;
-  ok(!ea.prevented && va === '/model claude-fable-5-2' && ra === '── /model Fable 5.2 已送出 ──' && eb.prevented && nb === 4 && noteb === '對不到「gpt5」。這一席可選:' && ec.prevented && pc && vc === '/model '
+  ok(ea.prevented && va === '' && ra === '── 換成 Fable 5.2:送出中… ──' && JSON.stringify(a.st.sets[0]) === '["seat_x","","claude-fable-5-2"]' && a.st.clicks === 0 && eb.prevented && nb === 4 && noteb === '對不到「gpt5」。這一席可選:' && ec.prevented && pc && vc === '/model '
     && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── /compact 已送出 ──' && !eg.prevented && n0 === n1,
     'reason: r45_cmd_enter ' + JSON.stringify([ea.prevented, va, ra, eb.prevented, nb, noteb, ec.prevented, pc, vc, rd, re, rf, eg.prevented]));
   // 選單:↓ 再 Enter ⇒ 換成那一個 id、按送出;不在單席窗(共同對話)不攔
-  const b = mk('seat_x'); b.key('/model'); const s0 = b.X._st().sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = b.X._st().sel; b.key('/model ', 'Enter');
+  const b = mk('seat_x'); b.key('/model'); const s0 = (b.X._st() || {}).sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = (b.X._st() || {}).sel; b.key('/model ', 'Enter');
   const c = mk('shared'), ecx = c.key('/model gpt5');
-  ok(s0 === 0 && s1 === 2 && b.inp.value === '/model claude-sonnet-5-5' && b.st.clicks === 1 && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
+  ok(s0 === 0 && s1 === 2 && b.inp.value === '' && b.st.clicks === 0 && b.st.sets.length === 1 && b.st.sets[0][2] === 'claude-sonnet-5-5' && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
+  { // M4:整行打完按送出鈕也攔下走 seat_model_set(不當訊息送);一般的話照送;回來那一行照 cmdSet 寫,沒換成標 warn
+    const d = mk('seat_x'), clk = (v) => { d.inp.value = v; const e = { target: { closest: (q) => (q === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; d.H.click(e); return e; };
+    const c1 = clk('/model sonnet'), v1 = d.inp.value, c2 = clk('hello'); await new Promise((r) => setTimeout(r, 0));
+    const rr = d.rows().slice(-2), bad = mk('seat_x'); bad.win.parent.r40model.cmdSet = () => Promise.resolve({ text: '沒換成:x', bad: true }); bad.key('/model sonnet'); await new Promise((r) => setTimeout(r, 0));
+    ok(c1.prevented && v1 === '' && !c2.prevented && d.inp.value === 'hello' && JSON.stringify(d.st.sets) === '[["seat_x","","claude-sonnet-5-5"]]' && rr[0] === '── 換成 Sonnet 5.5:送出中… ──' && rr[1] === '── 已換好:claude-sonnet-5-5 ──'
+      && ((bad.X.rows('seat_x').pop() || {}).h || '').includes('class="ev cmdline warn"'), 'reason: r45_cmd_model_not_a_message ' + JSON.stringify([c1.prevented, v1, c2.prevented, d.st.sets, rr]));
+  }
   // 預覽 6 退件 A(Andy 12-18「沒有帶出數字版號,這非常重要」):aibd 給的是別名(fable / opus),名字照外框 verName 寫數字版號;
   //   還不知道是哪一版照外框寫的實話;外框拿不到照原 label;打別名照樣對得到;哪一家照這一席(copilot 也有 claude-* 的 id)
   {
@@ -18691,18 +18708,19 @@ lateChecks.push((async () => {
       const R = { verName: (b, m) => (VER[b] && VER[b][m]) || (b === 'claude' && m === 'haiku' ? 'haiku(還沒有夥伴說過它是哪一版)' : m), _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] },
         _ver: { capabilities: { providers: [{ id: 'copilot', models: [{ id: 'fable' }] }, { id: 'claude', models: AL }] } } };
       const w = { innerHeight: 800, addEventListener() {}, __seatMode: () => 'seat_x', __seatModels: () => ({ list: AL, cur: cur || 'opus' }), __wsRender() {} };
-      w.parent = withParent ? { r40data: R } : w;
+      const sets = []; w.parent = withParent ? { r40data: R, r40model: { cmdSet: (sid, b, m) => { sets.push([sid, b, m]); return new Promise(() => {}); } } } : withParent === null ? undefined : w; w.__sets = sets; // null = 沒有外框(window.parent 讀不到)
       const ctx = { window: w, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
         document: { addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() {} }; made.push(el); return el; }, body: { append() {} } } };
       vm.createContext(ctx); vm.runInContext(src, ctx);
       const key = (v, k) => { inp.value = v; const e = { target: inp, key: k || 'Enter', shiftKey: false, isComposing: false, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; H.keydown(e); return e; };
-      return { X: w.__r40Cmd, inp, key, made, rows: () => w.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) }; };
+      return { X: w.__r40Cmd, inp, key, made, sets: () => w.__sets, rows: () => w.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) }; };
     const v = mkV(true); v.key('/model'); const pop = (v.made[0] && v.made[0].innerHTML) || ''; v.key('', 'Escape');
     v.key('/model fable'); const r1 = v.rows().pop(), v1 = v.inp.value; v.key('/model opus'); const r2 = v.rows().pop();
     ok(pop.includes('<b data-no-t>Fable 5.2(claude-fable-5-2)</b><i data-no-t>fable</i>') && pop.includes('<b data-no-t>Opus 5.5(claude-opus-5-5)</b>') && pop.includes('<b data-no-t>haiku(還沒有夥伴說過它是哪一版)</b>') && !/<b data-no-t>fable<\/b>/.test(pop)
-      && r1 === '── /model Fable 5.2(claude-fable-5-2) 已送出 ──' && v1 === '/model fable' && r2 === '── 已經是 Opus 5.5(claude-opus-5-5) ──', 'reason: r45_cmd_model_version_shown ' + JSON.stringify([pop.slice(0, 300), r1, v1, r2]));
+      && r1 === '── 換成 Fable 5.2(claude-fable-5-2):送出中… ──' && v1 === '' && JSON.stringify(v.X && v.sets()) === '[["seat_x","claude","fable"]]' && r2 === '── 已經是 Opus 5.5(claude-opus-5-5) ──', 'reason: r45_cmd_model_version_shown ' + JSON.stringify([pop.slice(0, 300), r1, v1, r2]));
     const n = mkV(false); n.key('/model'); const pop0 = (n.made[0] && n.made[0].innerHTML) || '';
-    ok(pop0.includes('<b data-no-t>fable</b>'), 'reason: r45_cmd_model_no_frame_keeps_label');
+    const u = mkV(null); u.key('/model'); const popU = (u.made[0] && u.made[0].innerHTML) || '';
+    ok(pop0.includes('<b data-no-t>fable</b>') && popU.includes('<b data-no-t>fable</b>'), 'reason: r45_cmd_model_no_frame_keeps_label');
   }
   // 接線：不用觀察器 / 計時器 / 瀏覽器儲存;ws.js 給模型清單、接結果那一行;chat.html 載入
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');

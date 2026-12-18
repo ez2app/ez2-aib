@@ -1,7 +1,7 @@
 // r45 指令跟 CLI 一樣好用(b58db 12-17;Andy 20:57「使用跟 CLI 裡的體驗一樣」,草圖 VIEW-cli-parity-b58db-1217 第二版 Andy 說可以;9ad07 派)
 // - 單打 /model(或 /model 加空白)⇒ 輸入框上方跳選單:↑↓ 選、Enter 確定、Esc 關，滑鼠也能點;現在用的那個標綠點;繼續打字就過濾
 // - 名字寬鬆：去空白、大小寫、. - _ 都不算(「Fable 5.2」「fable5.2」「fable」「claude-fable-5-2」同一個)
-//   只對到一個 ⇒ 換成 CLI 認得的 id 再送(/model claude-fable-5-2);兩個以上 ⇒ 選單只列對到的;對不到 ⇒ 不送，列出可選的
+//   只對到一個 ⇒ 走 act seat_model_set 當場換(跟席位設定同一條;M4:不當一句話送給 CLI);兩個以上 ⇒ 選單只列對到的;對不到 ⇒ 不送，列出可選的
 // - 指令送出後對話裡一定有一行淡字(/model Fable 5.2 已送出 / 已經是 X / /compact 已送出 / 這裡不能用 + 去哪裡做);送出前不說「已換成」(afb95 N1),CLI 的回覆照畫
 // - 模型清單先用 aibd capabilities.providers 的 models(ws.js mswList);18992 的 seat_skills models / current / cost_rank / 當場換 定了再接
 // - 選單是 body 底下一個 fixed 的層，照輸入框的位置擺(不蓋輸入框);不用 MutationObserver、不用計時器、不寫瀏覽器儲存
@@ -29,11 +29,18 @@
   // Andy 12-18「沒有帶出數字版號,這非常重要」(預覽 6 退件 A):ws.js mswList 的 label 只有別名(fable)。名字改用外框 r40-data.js verName
   //   (跟席位設定、問答板「誰答的」同一條:aibd 有 version_label / model_id 就是「Fable 5.2(claude-fable-5-2)」,還不知道是哪一版就照實寫,不編號碼);
   //   哪一家照這一席(外框席位清單的 provider),找不到才看哪一家有這個 id。外框拿不到(舊頁、單獨開)= 照原 label。打別名照樣對得到(id 就是別名)
+  // 這一席是哪一家:外框席位清單的 provider;找不到才看哪一家有這個 id。外框拿不到 = ''
+  function brandOf(s, id) {
+    try {
+      const R = window.parent && window.parent !== window && window.parent.r40data; if (!R) return '';
+      const row = ((R._se && R._se.seats) || []).find((x) => x && x.seat_id === s), P = (R._ver && R._ver.capabilities && R._ver.capabilities.providers) || [];
+      return (row && typeof row.provider === 'string' && row.provider) || ((P.find((p) => p && Array.isArray(p.models) && p.models.some((m) => m && (m.id === id || m.model_id === id))) || {}).id) || '';
+    } catch (x) { return ''; }
+  }
   function verOf(s, id) {
     try {
       const R = window.parent !== window && window.parent.r40data; if (!R || typeof R.verName !== 'function') return '';
-      const row = ((R._se && R._se.seats) || []).find((x) => x && x.seat_id === s), P = (R._ver && R._ver.capabilities && R._ver.capabilities.providers) || [];
-      const b = (row && typeof row.provider === 'string' && row.provider) || ((P.find((p) => p && Array.isArray(p.models) && p.models.some((m) => m && (m.id === id || m.model_id === id))) || {}).id) || '';
+      const b = brandOf(s, id);
       if (!b) return '';
       const v = String(R.verName(b, id) || ''); return v && v !== id ? v : '';
     } catch (e) { return ''; }
@@ -64,14 +71,33 @@
   }
   function open(s, items, note) { P = { seat: s, items, sel: Math.max(0, items.findIndex((m) => m.id !== models(s).cur)), note: note || '' }; if (P.sel < 0) P.sel = 0; draw(); }
   function shut() { if (pop) { pop.remove(); pop = null; } P = null; }
-  function sendBtn() { const i = inp(), w = i && i.closest && i.closest('.send'); return w ? w.querySelector('[data-send]') : null; }
   function choose(k) {
     if (!P) return; const m = P.items[k], s = P.seat, i = inp(); if (!m || !i) return;
     shut();
     if (m.id === models(s).cur) { say(s, '已經是 ' + (m.label || m.id)); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return; }
-    i.value = '/model ' + m.id; i.dispatchEvent(new Event('input', { bubbles: true }));
-    say(s, '/model ' + (m.label || m.id) + ' 已送出'); // afb95 N1:送出前不說「已換成」,CLI 的回覆接著畫(R40 實話)
-    const b = sendBtn(); if (b && !b.disabled) b.click();
+    setModel(s, m);
+  }
+  // M4(aeb5c VERIFY-r45-pv7-model,Andy 15:18「/model fable」之後還是 opus):/model 不當一句話送給 CLI(真 CLI 不吃打字的 /model),
+  //   走外框 r40model.cmdSet = 跟席位設定同一條 act seat_model_set;先寫「送出中」,回來照 aibd 走的路寫(當場換好 / 這一輪做完才換 / 沒換成 + 去席位設定)
+  function setModel(s, m) {
+    const i = inp(); if (i) { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); }
+    const W = window.parent && window.parent !== window ? window.parent : null, X = W && W.r40model;
+    if (!X || typeof X.cmdSet !== 'function') { say(s, '/model 這裡還不能換;請在席位設定換', 'warn'); return; }
+    say(s, '換成 ' + (m.label || m.id) + ':送出中…'); // afb95 N1:送出前不說「已換成」
+    X.cmdSet(s, brandOf(s, m.id), m.id).then((r) => { if (r && r.text) say(s, r.text, r.bad ? 'warn' : ''); }, () => say(s, '沒換成:沒有回應', 'warn'));
+  }
+  // /model 這一行(Enter 與按送出鈕共用):一律攔下,不當訊息送
+  function modelCmd(s, c) {
+    const M = models(s), L = M.list || [], t = inp();
+    if (!c.arg) {
+      if (!L.length) { say(s, '這一席沒有模型清單;要換請在席位設定換', 'warn'); return; }
+      if (t) { t.value = '/model '; t.dispatchEvent(new Event('input', { bubbles: true })); }
+      open(s, L); return;
+    }
+    if (!L.length) { setModel(s, { id: c.arg.trim() }); return; } // 這一家沒有清單:照打的名字送 seat_model_set,aibd 自己擋清單外的
+    const H = match(c.arg, L);
+    if (H.length === 1) { const m = H[0]; if (m.id === M.cur) say(s, '已經是 ' + (m.label || m.id)); else setModel(s, m); return; }
+    if (H.length > 1) open(s, H); else open(s, L, '對不到「' + c.arg + '」。這一席可選:');
   }
   // Enter:先看是不是指令(capture,在 ws.js 送出之前)
   document.addEventListener('keydown', (e) => {
@@ -88,20 +114,7 @@
       say(s, '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做'), 'warn');
       return;
     }
-    if (c.name === 'model') {
-      const M = models(s), L = M.list || [];
-      if (!L.length) { say(s, '/model 已送出'); return; } // 這一家沒有清單:照原字送(CLI 自己回)
-      if (!c.arg) { e.preventDefault(); e.stopImmediatePropagation(); t.value = '/model '; t.dispatchEvent(new Event('input', { bubbles: true })); open(s, L); return; }
-      const H = match(c.arg, L);
-      if (H.length === 1) {
-        const m = H[0];
-        if (m.id === M.cur) { e.preventDefault(); e.stopImmediatePropagation(); say(s, '已經是 ' + (m.label || m.id)); return; }
-        t.value = '/model ' + m.id; say(s, '/model ' + (m.label || m.id) + ' 已送出'); return; // 讓 ws.js 接著送 CLI 認得的 id
-      }
-      e.preventDefault(); e.stopImmediatePropagation();
-      if (H.length > 1) open(s, H); else open(s, L, '對不到「' + c.arg + '」。這一席可選:');
-      return;
-    }
+    if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }
     say(s, '/' + c.name + ' 已送出');
   }, true);
   document.addEventListener('input', (e) => {
@@ -111,7 +124,10 @@
     if (s && /^\s*\/model\s+$/i.test(t.value) && (models(s).list || []).length) open(s, models(s).list);
   }, true);
   document.addEventListener('click', (e) => {
-    const t = e.target && e.target.closest ? e.target : null; if (!t || !P) return;
+    const t = e.target && e.target.closest ? e.target : null; if (!t) return;
+    // 整行打完按送出鈕:/model 一樣攔下走 seat_model_set(M4)
+    if (t.closest('[data-send]')) { const i = inp(), s = seat(), c = i && parse(i.value); if (s && c && c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); shut(); modelCmd(s, c); return; } }
+    if (!P) return;
     const r = t.closest('[data-cmdpick]'); if (r) { e.preventDefault(); choose(Number(r.dataset.cmdpick)); return; }
     if (!t.closest('.cmdpop') && t.id !== 'inp') shut();
   }, true);

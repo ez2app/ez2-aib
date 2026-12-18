@@ -1121,7 +1121,7 @@ k r40/r40-extra.css ':root[data-theme=light] .artlay .artbox{background:var(--pa
 # CK626 /model 選單又只寫別名(fable fable),看不到數字版號(reason: r45_cmd_model_version_shown —— Andy 12-18「沒有帶出數字版號,這非常重要」)
 k r40/r40-cmd.js "const v = m && m.id ? verOf(s, m.id) : '';" "const v = '';"
 # CK627 哪一家不照這一席:copilot 也有同名 id,先對到別家就查不到版號(reason: r45_cmd_model_version_shown)
-k r40/r40-cmd.js "const b = (row && typeof row.provider === 'string' && row.provider) || " "const b = "
+k r40/r40-cmd.js "return (row && typeof row.provider === 'string' && row.provider) || " "return "
 # CK628 外框拿不到時不退回原名字,選單和「已送出」那行寫成怪字(reason: r45_cmd_enter —— 沒外框的頁(舊測試的 mk)先錯;r45_cmd_model_no_frame_keeps_label 同一件事排在後面)
 k r40/r40-cmd.js "    } catch (e) { return ''; }" "    } catch (e) { return '?'; }"
 # CK629 單席對話也畫上共同對話的框(reason: r45_group_marker_not_on_seat;改的是產生檔,r40_regen_equals_dist 也會紅)
@@ -1140,6 +1140,18 @@ k r40/widgets/r40-widgets.css ".aibback>i{width:32px;height:32px}" ".aibback>i{w
 k r40/widgets/r40-widgets.css ".aibback svg{width:15px;height:15px}" ".aibback svg{width:18px;height:18px}"
 # CK656 日文那行少了「全員読めます」那段(三個外語有一語少就紅)(reason: r45_group_marker_can_read_four_languages —— afb95 M1;改的是產生檔,r40_regen_equals_dist 也會紅)
 k r40/chat.css "共同チャット · ここの AI は全員読めます · @ なし" "共同チャット · @ なし"
+# CK700 Enter 的 /model 又當一句話送給 CLI(真 CLI 不換)(reason: r45_cmd_enter —— aeb5c VERIFY-r45-pv7-model M4,Andy 15:18)
+k r40/r40-cmd.js "if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }" "if (c.name === 'model') { return; }"
+# CK701 整行打完按送出鈕,/model 沒攔下,當訊息送出(reason: r45_cmd_model_not_a_message —— M4)
+k r40/r40-cmd.js "if (s && c && c.name === 'model') { e.preventDefault();" "if (false) { e.preventDefault();"
+# CK702 選定之後沒有走 seat_model_set(reason: r45_cmd_model_version_shown —— M4:跟席位設定同一條)
+k r40/r40-cmd.js "X.cmdSet(s, brandOf(s, m.id), m.id).then(" "Promise.resolve(null).then("
+# CK703 別家(要重新啟動)也從對話框直接換(reason: r45_cmd_model_set_paths —— M4:重新啟動 + 指紋走席位設定的確認窗)
+k r40/r40-model.js "if (!live(b)) return { text: tr('{b} 換模型要重新啟動這一位;請在席位設定換', { b }), bad: true };" "if (false) return { text: '', bad: true };"
+# CK704 不看這一席自己的清單,不在清單的也送(aibd 會改走重新啟動)(reason: r45_cmd_model_set_paths —— M4)
+k r40/r40-model.js "if (!L || !L.some((x) => x && (x.value === m || x.resolvedModel === m))) return" "if (false) return"
+# CK705 沒換成那一行不標 warn,看起來像換好了(reason: r45_cmd_model_not_a_message —— M4)
+k r40/r40-cmd.js "if (r && r.text) say(s, r.text, r.bad ? 'warn' : '');" "if (r && r.text) say(s, r.text, '');"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
