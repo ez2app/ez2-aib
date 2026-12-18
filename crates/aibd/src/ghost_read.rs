@@ -378,9 +378,12 @@ pub async fn list(st: &AppState, counts_only: bool, lim: Limits) -> Value {
         Some(p) => {
             let m = metas.clone();
             let r = crate::ghost_left::reapers_of(|| st.sessions.live_roots());
-            tokio::task::spawn_blocking(move || crate::ghost_left::left_with(&p, &m, r.as_ref()))
-                .await
-                .ok()
+            let work = crate::seats::seat_work_root(st.sessions.private_dir());
+            tokio::task::spawn_blocking(move || {
+                crate::ghost_left::left_with(&p, &m, &work, r.as_ref())
+            })
+            .await
+            .ok()
         }
         None => None,
     };

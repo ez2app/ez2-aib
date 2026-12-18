@@ -414,8 +414,12 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
         // r46 ghost-end (afb95 REVIEW-r46-ghost-end §4.2, M3): the program's file name, pid,
         // start and seat, all from aibd's own lookup; force says it does not ask first
         crate::ghost_end::OP_END | crate::ghost_end::OP_END_HARD => {
+            // whole or not at all: a name is never cut in the window (afb95 M1)
             let exe = v["exe"].as_str().filter(|e| {
-                !e.is_empty() && !e.contains(['/', '\\']) && !e.chars().any(char::is_control)
+                !e.is_empty()
+                    && e.chars().count() <= crate::ghost_end::EXE_SHOWN
+                    && !e.contains(['/', '\\'])
+                    && !e.chars().any(char::is_control)
             })?;
             let at = v["started_at"].as_str().filter(|t| {
                 t.len() <= 32
@@ -427,7 +431,7 @@ pub fn plain_words(operation: &str, params: &[u8]) -> Option<String> {
             let what = format!(
                 "席 {} 留下的程式 {}(pid {}{at})",
                 seat_code(&v)?,
-                crate::owner_ok::cut_to(exe, 40),
+                exe,
                 n("pid")?
             );
             if operation == crate::ghost_end::OP_END_HARD {

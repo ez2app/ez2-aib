@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# XG1–XG14 (ghost_left.rs; 18992 12-18; DESIGN-r46-ghost-end-18992-1218 §1, afb95
+# XG1–XG16 (ghost_left.rs; 18992 12-18; DESIGN-r46-ghost-end-18992-1218 §1, afb95
 # REVIEW-r46-ghost-end §4.1 M1 L2): a left program is this account's orphan outside aibd, in a
 # seat's own folder by whole components (never the home folder or above), looked at again as this
 # account with no open terminal; the page gets its file name, the path only feeds the id. Each
@@ -59,3 +59,11 @@ xg '        .filter(|p| !is_reaper(p))' '        .filter(|p| !is_reaper(p) || p.
 # XG14 any program aibd started counts as a reaper (a git helper's child is listed)
 xg '            && q.name == own.name' '            && (q.name == own.name || q.parent == aibd)' \
    a_reapers_children_are_left_once_aibd_runs_no_session_on_it
+# XG15 (afb95 M2) a seat on the person's own folder has a seat's folder
+xg '            (d != base && d.starts_with(&base)).then(|| (m.seat_id.clone(), d))' \
+   '            (d != base || d.starts_with(&base)).then(|| (m.seat_id.clone(), d))' \
+   only_folders_aibd_made_are_a_seats
+# XG16 (afb95 M2) a seat on the seat-work root itself has it all
+xg '            (d != base && d.starts_with(&base)).then(|| (m.seat_id.clone(), d))' \
+   '            d.starts_with(&base).then(|| (m.seat_id.clone(), d))' \
+   only_folders_aibd_made_are_a_seats

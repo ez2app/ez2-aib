@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# XE1–XE9 (ghost_end.rs; 18992 12-18; DESIGN-r46-ghost-end-18992-1218 §2, afb95
+# XE1–XE10 (ghost_end.rs; 18992 12-18; DESIGN-r46-ghost-end-18992-1218 §2, afb95
 # REVIEW-r46-ghost-end §4.2 M3 L1): the ask and the force are two fingerprint kinds whose words
 # are aibd's own lookup; force only after an ask to that row; the same idem_key ends nothing
 # twice; only a signal sent is an end. Each rule, broken, turns its own test red. Run from the
@@ -39,3 +39,6 @@ xe '    let Some(now) = w.find(id).await.filter(|n| n.want == l.want) else {' \
 xe '    let Some(now) = w.find(id).await.filter(|n| n.want == l.want) else {' \
    '    let Some(now) = w.find(id).await.filter(|n| n.id == l.id) else {' \
    a_list_changed_after_the_fingerprint_is_409_and_ends_nothing
+# XE10 (afb95 M1) a name longer than the window shows goes on to the window
+xe '    if l.name.chars().count() > EXE_SHOWN {' '    if l.name.chars().count() > EXE_SHOWN * 2 {' \
+   a_name_too_long_for_the_window_is_refused_not_cut

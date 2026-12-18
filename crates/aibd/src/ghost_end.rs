@@ -45,6 +45,10 @@ pub const OP_END_HARD: &str = "ghost.end.hard";
 pub const HARD_AFTER: Duration = Duration::from_secs(5);
 /// Answers kept for an `idem_key` sent again.
 pub const KEEP_ANSWERS: usize = 64;
+/// The longest program file name the fingerprint window shows. A longer one is refused
+/// `too_long`, never cut: two programs alike in their first characters would read the same
+/// in the window (afb95 REVIEW-r46-ghost-43b843c81 M1).
+pub const EXE_SHOWN: usize = 40;
 
 /// What aibd remembers between presses (in memory: a restart forgets it, and a force then
 /// needs a new ask first).
@@ -237,6 +241,13 @@ pub async fn end_in(w: &impl World, body: Value, by: String) -> Response {
     let Some(l) = w.find(id).await else {
         return changed();
     };
+    if l.name.chars().count() > EXE_SHOWN {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "too_long",
+            "the program's name is too long to show whole in the fingerprint window",
+        );
+    }
     if hard && !memo().hard_ok(id, Instant::now(), cfg!(windows)) {
         return refuse(
             StatusCode::CONFLICT,
@@ -424,6 +435,47 @@ mod tests {
         let (code, _) = status_and_body(end_in(&w, body("nt3-3"), "page:1".into()).await).await;
         assert_eq!(code, StatusCode::OK, "reason: same_list_refused");
         assert_eq!(*w.ended.lock().unwrap(), vec![(l.want.clone(), hard)]);
+    }
+
+    /// afb95 M1: a name longer than the window shows is refused `too_long`, with no window and
+    /// nothing ended; the window's words have it whole or not at all, never cut.
+    #[tokio::test]
+    async fn a_name_too_long_for_the_window_is_refused_not_cut() {
+        let hard = cfg!(windows);
+        let mut l = left();
+        l.name = "n".repeat(51);
+        // with the ticket first: broken, it ends there and never reaches a real window ask
+        for ticket in [Some("t-yes"), None] {
+            let mut body = json!({"id": l.id, "idem_key": "m1", "hard": hard});
+            if let Some(t) = ticket {
+                body["ticket"] = json!(t);
+            }
+            let w = Fake::new(vec![Some(l.clone()), Some(l.clone())]);
+            let (code, v) = status_and_body(end_in(&w, body, "page:1".into()).await).await;
+            assert_eq!(
+                code,
+                StatusCode::BAD_REQUEST,
+                "reason: long_name_taken {ticket:?}"
+            );
+            assert_eq!(v["code"], "too_long", "reason: not_too_long {ticket:?}");
+            assert!(w.shown.lock().unwrap().is_none(), "reason: window_opened");
+            assert!(
+                w.ended.lock().unwrap().is_empty(),
+                "reason: long_name_ended"
+            );
+        }
+        let words = |name: &str| {
+            let mut n = left();
+            n.name = name.into();
+            let a = end_ask(&n, true, "page:1".into());
+            crate::owner_ok::plain_words(a.operation, &a.params)
+        };
+        assert_eq!(words(&"n".repeat(51)), None, "reason: words_cut_long_name");
+        let whole = "n".repeat(EXE_SHOWN);
+        assert!(
+            words(&whole).is_some_and(|t| t.contains(&whole) && !t.contains('…')),
+            "reason: fitting_name_cut"
+        );
     }
 
     #[test]

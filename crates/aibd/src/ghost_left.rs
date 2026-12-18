@@ -222,14 +222,21 @@ pub fn paths_of(pids: &[u32]) -> BTreeMap<u32, (PathBuf, PathBuf)> {
     out
 }
 
-/// The seats' own folders, resolved (host and site seats are the person's own doors: never).
-pub fn seat_dirs(metas: &[aib_store::SeatMeta]) -> Vec<(String, PathBuf)> {
+/// The seats' own folders, resolved, and only the ones aibd made: inside `work_root`
+/// (`<data>/seat-work`), not the root itself (afb95 REVIEW-r46-ghost-43b843c81 M2). A seat
+/// whose folder is the person's own (a 1.x seat, a seat on the person's repo) has none here:
+/// what the person runs there is theirs, not a seat's leftover. Host and site seats are the
+/// person's own doors: never.
+pub fn seat_dirs(metas: &[aib_store::SeatMeta], work_root: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(base) = std::fs::canonicalize(work_root).map(drive_path) else {
+        return Vec::new();
+    };
     metas
         .iter()
         .filter(|m| !matches!(m.mode.as_deref(), Some("host" | "site")))
         .filter_map(|m| {
-            let d = std::fs::canonicalize(&m.cwd).ok()?;
-            Some((m.seat_id.clone(), drive_path(d)))
+            let d = drive_path(std::fs::canonicalize(&m.cwd).ok()?);
+            (d != base && d.starts_with(&base)).then(|| (m.seat_id.clone(), d))
         })
         .collect()
 }
@@ -251,6 +258,7 @@ fn drive_path(p: PathBuf) -> PathBuf {
 pub fn left_with(
     procs: &[Proc],
     metas: &[aib_store::SeatMeta],
+    work_root: &Path,
     reapers: Option<&Reapers>,
 ) -> Vec<Left> {
     let aibd = std::process::id();
@@ -261,7 +269,7 @@ pub fn left_with(
     let Ok(me) = aib_sys::endone::me() else {
         return Vec::new();
     };
-    let seats = seat_dirs(metas);
+    let seats = seat_dirs(metas, work_root);
     let home = crate::seats::home_dir(|k| std::env::var(k).ok());
     let paths = paths_of(&cands);
     left_from(
@@ -281,10 +289,11 @@ pub fn left_with(
 pub async fn left_now(st: &AppState) -> Vec<Left> {
     let store = st.store.clone();
     let reapers = reapers_of(|| st.sessions.live_roots());
+    let work = crate::seats::seat_work_root(st.sessions.private_dir());
     tokio::task::spawn_blocking(move || {
         let metas = store.seat_metas().unwrap_or_default();
         crate::ghost_read::procs_now()
-            .map_or_else(Vec::new, |p| left_with(&p, &metas, reapers.as_ref()))
+            .map_or_else(Vec::new, |p| left_with(&p, &metas, &work, reapers.as_ref()))
     })
     .await
     .unwrap_or_default()
@@ -307,6 +316,54 @@ pub fn left_view(l: &Left, seat_running: bool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn meta(seat: &str, cwd: &Path, mode: Option<&str>) -> aib_store::SeatMeta {
+        aib_store::SeatMeta {
+            seat_id: seat.into(),
+            provider: "claude".into(),
+            role: None,
+            cwd: cwd.to_string_lossy().into_owned(),
+            model: None,
+            model_pinned: false,
+            resume_id: None,
+            project_uid: None,
+            persona_uid: None,
+            brain_route: None,
+            updated_at: String::new(),
+            mode: mode.map(str::to_owned),
+            axis_id: None,
+            cabin: None,
+        }
+    }
+
+    /// afb95 M2: a seat's folder is only one aibd made under seat-work; a seat bound to the
+    /// person's own folder (their repo), the seat-work root itself and a host seat have none,
+    /// so what the person left running there is never called a seat's.
+    #[test]
+    fn only_folders_aibd_made_are_a_seats() {
+        let d = tempfile::tempdir().unwrap();
+        let work = d.path().join("seat-work");
+        let made = work.join("wt1");
+        let own = d.path().join("repo");
+        for f in [&made, &own] {
+            std::fs::create_dir_all(f).unwrap();
+        }
+        let metas = [
+            meta("seat_a", &made, Some("safe")),
+            meta("seat_b", &own, Some("safe")),
+            meta("seat_c", &work, None),
+            meta("seat_d", &made, Some("host")),
+        ];
+        let got: Vec<String> = seat_dirs(&metas, &work)
+            .into_iter()
+            .map(|(s, _)| s)
+            .collect();
+        assert_eq!(got, ["seat_a"], "reason: not_only_aibds_folders");
+        assert!(
+            seat_dirs(&metas, &d.path().join("none")).is_empty(),
+            "reason: no_root_took_all"
+        );
+    }
 
     /// This test's own account as the snapshot reads it (no Uid is built from text: its form
     /// differs per OS); another account is one not read.
