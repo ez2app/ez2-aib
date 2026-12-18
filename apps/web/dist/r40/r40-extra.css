@@ -423,6 +423,21 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .rlc .rll .rlb{grid-column:2;grid-row:1/3;margin-top:0;gap:6px;flex-wrap:nowrap}
 .rlc .rll button{min-height:30px;padding:3px 10px;font-size:12.5px}
 .rlc .rll button.rlnow{background:var(--panel2);color:var(--gold);font-weight:600}
+/* r46「傳訊息給 @席」那一列(ws.js sndAt):平常只到 @席;滑到才多出人格與「標誌 + 模型」那顆鈕。列高展開前後一樣:多出來的都不高過一行字 */
+.wk.snd{cursor:pointer}
+.snd .sndl{display:flex;align-items:center;min-width:0;white-space:pre;overflow:hidden}
+.snd .sndl>span{color:inherit;white-space:pre}.snd .sndto>span{color:inherit}
+.snd .sndto{display:inline-flex;align-items:center;min-width:0;border-radius:6px}
+.snd .sndto>u{flex:none;text-decoration:underline dotted var(--dim);text-underline-offset:3px}
+.snd .sndto:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+.snd .sndm{display:inline-flex;align-items:center;gap:8px;min-width:0;padding-left:8px;color:var(--text)}
+.snd .sndm>i{font-style:normal;color:var(--dim)}.snd .sndm>b{font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.snd .sndm>em{flex:none;font-style:normal;font-size:11px;line-height:1.4;color:var(--dim);border:1px solid var(--line2);border-radius:99px;padding:0 7px}
+.snd .sndgo{flex:none;display:inline-flex;align-items:center;gap:6px;height:20px;margin:-2px 0;padding:0 8px 0 3px;border:1px solid transparent;border-radius:99px;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer}
+.snd .sndgo .lg{width:16px;height:16px;cursor:inherit}.snd .sndgo span{color:inherit}
+.snd .sndgo:hover,.snd .sndgo:focus-visible{border-color:var(--gold);color:var(--gold);outline:0}
+.snd .sndx{flex:none;border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}.snd .sndx .wkst{color:var(--gold2)}
+.snd .sndx:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
 /* r46 整艙停發(r40-halt.js):外框上方正中一條，頂列下面;鎖屏(.lockov)與窗(.ov)在它上面 */
 #hlt{position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:13;width:min(640px,calc(100vw - 24px))}
 #hlt[hidden]{display:none}

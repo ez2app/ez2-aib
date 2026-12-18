@@ -6522,6 +6522,25 @@
   }
   // 一列 = 工具列 +(有圖才有)右邊那顆鈕;沒有圖的列一個字不變
   const wkRow = (c, res, seatId) => { const b = wkPic(c, res, seatId); return b ? `<div class="artvs wkpv">${wkHtml(c, res)}${b}</div>` : wkHtml(c, res); };
+  // 「傳訊息給 @席」那一列(Andy 12-19:「把他預設收合起來，只顯示到 席位 hover 才打開全部，點擊 logo+AI模型 才打開」「要能省資源的方式來設計」;規格 9ad07 MOCK-send-row-seat r3):
+  //   平常只畫「傳訊息給 @001c4」;滑到 / 鍵盤停到 / 點到 @席 才組出「| 人格 | 標誌 + 模型」,離開就從頁面拿掉,整頁最多一份;模型是那一席現在的
+  //   只認頁面手上清單裡有的席(查不到照舊只寫代號、不展開);一個字都不問後端、沒有計時器、沒有動畫;外層不是按鈕(鈕裡不能再放鈕),右邊的箭頭才是鈕;標誌用 brandBox(不用 logo():那個自己會停鍵盤、會浮頭像卡)
+  const sndOf = (c) => { if (typeof AVC_ON !== 'function' || !AVC_ON() || !c || toolKey(c.name) !== 'seat_send') return null; return seatById(String((c.input && c.input.to) || '')) || null; };
+  const sndMore = (s) => `<span class="sndm" data-no-t><i>|</i><b title="${esc(avcName(s))}">${esc(avcName(s))}</b>${isArch(s) ? `<em>${esc(SND_W[toolLg()][1])}</em>` : ''}<i>|</i><button type="button" class="sndgo" data-openseat="${esc(s.seat_id)}" title="${esc(SND_W[toolLg()][0])}">${brandBox(s.provider)}<span>${esc(avcModel(s))}</span></button></span>`;
+  const SND_W = { 'zh-TW': ['開這位 AI 的個人對話', '已封存', '展開或收起這一列'], en: ['Open this AI’s own conversation', 'Archived', 'Expand or collapse this row'], ja: ['この AI との個別の会話を開く', 'アーカイブ済み', 'この行を開く・たたむ'], ko: ['이 AI와의 개별 대화 열기', '보관됨', '이 줄 펼치기・접기'] };
+  let SND = null; // 現在展開的那一個 @席(整頁最多一個)
+  function sndAt(t) {
+    const el = t && t.closest ? t.closest('[data-sndto]') : null; if (el === SND) return;
+    if (SND) { const m = SND.querySelector('.sndm'); if (m) m.remove(); SND = null; }
+    const s = el && seatById(el.dataset.sndto); if (!s) return;
+    el.insertAdjacentHTML('beforeend', sndMore(s)); SND = el;
+  }
+  const sndKeep = () => !!SND && (SND.matches(':focus-visible') || !!SND.querySelector(':focus-visible')); // 鍵盤停在上面:滑鼠經過別處不收
+  if (typeof document !== 'undefined' && typeof AVC_ON === 'function' && AVC_ON()) { // 整頁一組
+    document.addEventListener('pointerover', (e) => { if (!sndKeep()) sndAt(e.target); }, { passive: true });
+    document.addEventListener('focusin', (e) => sndAt(e.target));
+    document.documentElement.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch' && !sndKeep()) sndAt(null); });
+  }
   function wkHtml(c, res) {
     const id = String(c.id || ''), open = id && S.wkOpen && S.wkOpen.has(id), all = id && S.wkAll && S.wkAll.has(id);
     const st = !res ? '<span class="wkst run">執行中</span>' : res.lost ? '<span class="wkst soft">沒有存</span>' : res.big ? `<span class="wkst soft">${res.big.tr ? '結果很長,下面點開讀全文' : '結果太大'}</span>` : res.err ? (String(res.text || '').trim() ? '<span class="wkst soft" title="指令跑完了,但回了不是 0 的結束碼(例:搜尋沒對到)。不一定是壞事,點開看輸出">回了失敗碼</span>' : '<span class="wkst bad">出錯</span>') : '<span class="wkst">▸</span>';
@@ -6536,6 +6555,11 @@
       }
     }
     const raw = typeof toolRaw === 'function' ? toolRaw(c) : ''; // 原始名稱：滑過看得到，點開的第一行也寫(查問題用;SPEC-tool-words 第 4 條)
+    const to = typeof sndOf === 'function' ? sndOf(c) : null;
+    if (to) { // 外層帶 data-wk:點空白處或右邊箭頭照舊展開;點 @席 只展開那一小段(最後面的按一下分派)
+      const [a, z] = TOOL_W[toolLg()].seat_send[1].split('{x}');
+      return `<div class="wkb ${open ? 'open' : ''}"><div class="wk wkx snd${res && res.err ? ' err' : ''}" data-wk="${esc(id)}"${raw ? ` title="${esc(raw)}"` : ''}><span class="sndl"><span>${esc(a)}</span><span class="sndto" data-sndto="${esc(to.seat_id)}" tabindex="0"><u>${esc(toolSeat(to.seat_id))}</u></span><span>${esc(z)}</span></span><button type="button" class="sndx" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc(SND_W[toolLg()][2])}">${st}</button></div>${open && raw ? `<div class="wkname">${esc(raw)}</div>` : ''}${body}</div>`;
+    }
     return `<div class="wkb ${open ? 'open' : ''}"><button type="button" class="wk wkx ${/^(Bash)$/.test(c.name) ? 'v' : ''}${res && res.err ? ' err' : ''}" data-wk="${esc(id)}" aria-expanded="${open ? 'true' : 'false'}"${raw ? ` title="${esc(raw)}"` : ''}><span>${esc(toolLine(c))}</span>${st}</button>${open && raw ? `<div class="wkname">${esc(raw)}</div>` : ''}${body}</div>`;
   }
   // c44(7ebca 18:44 / 519d0 18:45):GET usage 的 now + 每列 turn_started_at / turn_output_at。
@@ -16861,6 +16885,7 @@
     const wa = x.closest('[data-wkall]'); if (wa) { S.wkAll = S.wkAll || new Set(); const k = wa.dataset.wkall; if (S.wkAll.has(k)) S.wkAll.delete(k); else S.wkAll.add(k); return render(); }
     const bf = x.closest('[data-bigfull]'); if (bf) { outLineFull(bf.dataset.bigfull, Number(bf.dataset.n)); return; }
     const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) { S.bigOpen = S.bigOpen || new Set(); const k = bo.dataset.bigout; if (S.bigOpen.has(k)) S.bigOpen.delete(k); else S.bigOpen.add(k); return render(); }
+    if (x.closest('[data-sndto]')) return void sndAt(x); // 「傳訊息給 @席」:點名字(觸控)只展開人格與模型,不動那一列
     const wk = x.closest('[data-wk]'); if (wk && wk.dataset.wk) { S.wkOpen = S.wkOpen || new Set(); const k = wk.dataset.wk; if (S.wkOpen.has(k)) S.wkOpen.delete(k); else S.wkOpen.add(k); return render(); }
     const sp = x.closest('[data-stop]');
     if (sp) {

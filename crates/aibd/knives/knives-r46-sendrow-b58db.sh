@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# r46「傳訊息給 @席」那一列(b58db 12-19;Andy、9ad07 MOCK-send-row-seat r3):錨 ws.js 的 sndOf / sndMore / sndAt、r40-extra.css
+# 每一把改壞一處，要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;後面寫守這一處的那一條
+# 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼
+set -u
+umask 022
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# SR1 平常就把人格與模型畫出來(r46_send_row_collapsed)
+k ws.js '${esc(toolSeat(to.seat_id))}</u></span><span>${esc(z)}' '${esc(toolSeat(to.seat_id))}</u>${sndMore(to)}</span><span>${esc(z)}'
+# SR2 舊畫面也跟著變(r46_send_row_old_page_same)
+k ws.js "if (typeof AVC_ON !== 'function' || !AVC_ON() || !c ||" "if (typeof AVC_ON !== 'function' || !c ||"
+# SR3 人格名沒跳脫(r46_send_row_one_open)
+k ws.js '">${esc(avcName(s))}</b>' '">${avcName(s)}</b>'
+# SR4 滑到下一列，上一列沒收(r46_send_row_one_open)
+k ws.js "if (m) m.remove(); SND = null; }" "SND = null; }"
+# SR5 封存的席不標(r46_send_row_one_open)
+k ws.js '${isArch(s) ? `<em>' '${false ? `<em>'
+# SR6 滑出這一框不收(r46_send_row_one_open)
+k ws.js "if (e.pointerType !== 'touch' && !sndKeep()) sndAt(null);" "if (false) sndAt(null);"
+# SR7 觸控手指一放開就收掉(r46_send_row_one_open)
+k ws.js "if (e.pointerType !== 'touch' && !sndKeep())" "if (!sndKeep())"
+# SR8 鍵盤停在上面，滑鼠經過別處就收(r46_send_row_one_open)
+k ws.js "(SND.matches(':focus-visible') ||" "(false ||"
+# SR9 點 @席 時整列也跟著展開(r46_send_row_cheap)
+k ws.js "    if (x.closest('[data-sndto]')) return void sndAt(x);" "    if (x.closest('[data-sndto]')) sndAt(x);"
+# SR10 日文提示少翻(r46_send_row_lang)
+k ws.js "'この AI との個別の会話を開く'" "'開這位 AI 的個人對話'"
+# SR11 那顆鈕加了動畫(r46_send_row_cheap)
+k r40/r40-extra.css ".snd .sndgo{flex:none;" ".snd .sndgo{transition:all 1s;flex:none;"
+# 彙總:不咬的把數
+if [ -n "$KNIFE_MISS" ]; then echo "knives-r46-sendrow-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
+echo "knives-r46-sendrow-b58db: 全咬"

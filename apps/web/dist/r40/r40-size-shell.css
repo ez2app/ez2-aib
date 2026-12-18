@@ -282,6 +282,9 @@ kbd:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:normal}
 .rlc .rll li b:not(#r40fz){font-size:calc(13.5px*var(--fz,1))}
 .rlc .rll li>span:not(.rlb):not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
 .rlc .rll button:not(#r40fz){font-size:calc(12.5px*var(--fz,1))}
+.snd .sndm>em:not(#r40fz){font-size:calc(11px*var(--fz,1));line-height:1.4}
+.snd .sndgo:not(#r40fz){font-size:inherit;line-height:inherit;line-height:1}
+.snd .sndx:not(#r40fz){font-size:inherit;line-height:inherit}
 .hltc:not(#r40fz){font-size:calc(14px*var(--fz,1));line-height:1.5}
 .hltt b:not(#r40fz){font-size:calc(15px*var(--fz,1))}
 .hltt span:not(#r40fz){font-size:calc(13px*var(--fz,1))}
