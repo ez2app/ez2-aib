@@ -325,9 +325,8 @@ impl Seen {
             };
             b.cli_list = a.list.clone();
             b.cli_list_by = now.clone();
-            if let Some(d) = &a.default {
-                b.default_said = Some(d.clone());
-            }
+            // afb95 r2 (1): that account's default only, never the brand's or another's
+            b.default_said = a.default.clone();
             b.unavailable.extend(a.unavailable.keys().cloned());
         }
         hidden
@@ -750,6 +749,8 @@ pub fn clear_unavailable(provider: &str, by: Option<&str>, model: &str) {
 
 /// The account a new seat takes now has no list yet (the why of a [`LIST_UNKNOWN`] line).
 pub const WHY_NOT_LISTED: &str = "account_not_listed";
+/// An account's CLI listed no `default` row (of its shape): `models_of`'s `default_why`.
+pub const WHY_NO_DEFAULT: &str = "no_default_listed";
 /// An account's list was left out past [`MAX_ACCOUNTS`].
 pub const WHY_EVICTED: &str = "account_evicted";
 /// A list's seat, or a new seat now, names no account.
@@ -940,9 +941,13 @@ pub fn models_answer(seen: &Seen, brand: &str, acct: Option<(&str, Option<String
         out["why"] = json!(WHY_NOT_LISTED);
     }
     out["models"] = Value::Array(rows);
-    if let Some(d) = &a.default {
-        out["default_resolves"] =
-            json!({"model": null, "model_id": d.id, "version_label": words(&d.id)});
+    match &a.default {
+        Some(d) => {
+            out["default_resolves"] =
+                json!({"model": null, "model_id": d.id, "version_label": words(&d.id)});
+        }
+        // afb95 r2 (1): said, never another account's or the brand's default instead
+        None => out["default_why"] = json!(WHY_NO_DEFAULT),
     }
     out
 }
@@ -1974,6 +1979,35 @@ mod tests {
         assert_eq!(m[2]["id"], "claude-haiku-4");
         assert_eq!(m[2]["why"], GONE_UNKNOWN_ID);
         assert_eq!(a["default_resolves"]["version_label"], "Opus 5.5");
+        assert!(a.get("default_why").is_none());
+        // an account whose list has no default row (or one of another shape): said, not borrowed
+        let odd_default: Vec<(String, String)> = [
+            ("default", "Default (recommended)"),
+            ("fable", "claude-fable-5-2"),
+        ]
+        .iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect();
+        assert!(s.learn_list("claude", Some("claude:ab12"), &odd_default, &t(3)));
+        let b = models_answer(&s, "claude", Some(("claude:ab12", None)));
+        assert!(
+            b.get("default_resolves").is_none(),
+            "reason: other_default_borrowed"
+        );
+        assert_eq!(
+            b["default_why"], WHY_NO_DEFAULT,
+            "reason: no_default_not_said"
+        );
+        s.brands.get_mut("claude").unwrap().default_said = Some(Said {
+            id: "claude-opus-5-5".into(),
+            at: t(1),
+        });
+        let mut view = s.clone();
+        view.only_account(|_| Some("claude:ab12".to_owned()));
+        assert!(
+            view.brands["claude"].default_said.is_none(),
+            "reason: brand_default_borrowed"
+        );
         assert!(
             !a.to_string().contains("claude:first"),
             "reason: account_code_shown"
