@@ -41,8 +41,8 @@ k 'bad_acct_remove: '\''這組帳號' 'bad_acct_removex: '\''這組帳號'
 k 'key_helper: '\''這一組 API Key 帳號的席開不了'\'',' 'key_helperx: '\''這一組 API Key 帳號的席開不了'\'','
 # AR45 開席 key_helper 沒白話
 k 'if (e.code === '\''key_helper'\'') return' 'if (e.code === '\''key_helperx'\'') return'
-# AR76 框內又畫用量條
-k '<span class="arst">${esc(st.w)}</span>${relog ?' '<span class="arst">${esc(st.w)}</span>${arSlot(a, '\''5h'\'', nowS)}${relog ?'
+# AR76 框內又畫用量條(reason: ar_usage_bars_in_box)—— b58db 12-18 接手:12-15 起 arSlot 要用 achPick,achPick 不在 ar 那段測試切片裡,呼叫 arSlot 整支 vm 當掉、沒點名(引擎 NOT-FALLEN mutant_no_build);改成直接塞一條用量條的字,要咬的斷言不變
+k '<span class="arst">${esc(st.w)}</span>${relog ?' '<span class="arst">${esc(st.w)}</span><span class="acq"><i>5小時</i><span class="acmb"><u class="on"></u></span><b>40%</b></span>${relog ?'
 # AR77 動作沒收進 ⋯(常駐)
 k 'const menu = A.menu === key && m.length ?' 'const menu = m.length ?'
 # AR78 ⋯ 鈕不出
