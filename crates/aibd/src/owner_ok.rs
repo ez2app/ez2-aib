@@ -117,7 +117,7 @@ pub fn clean_resource(s: &str) -> String {
 
 /// What each operation is called in the window, in the owner's words (Andy 11-21 01:23: the
 /// window said `repo.register` and no more). Fixed here; never a word of the request's.
-pub const ACTIONS: [(&str, &str); 75] = [
+pub const ACTIONS: [(&str, &str); 74] = [
     (crate::item_icons::OP, "顯示項目自帶的圖示"),
     (crate::perf_page::OP_APPLY, "降低 AIB 自己開的程式的優先級"),
     (crate::rules::OP, "改 AI 資源規矩"),
@@ -182,7 +182,6 @@ pub const ACTIONS: [(&str, &str); 75] = [
     (crate::ghost_act::OP_REST_ALL, "讓幾席一起先休息"),
     (crate::ghost_end::OP_END, "請一席留下的程式自己結束"),
     (crate::ghost_end::OP_END_HARD, "強制結束一席留下的程式"),
-    (crate::seat_sched::OP_SET, "設定一席的每週排程"),
     (crate::perm_tpl::OP, "讓權限模板多開項目"),
     (
         crate::perm_apply::OP_OPEN,
@@ -1097,7 +1096,6 @@ pub const IDLE: &[(&str, Idle)] = &[
     // a program not in the left list now ⇒ 409 changed, before any window
     (crate::ghost_end::OP_END, Idle::Checked),
     (crate::ghost_end::OP_END_HARD, Idle::Checked),
-    (crate::seat_sched::OP_SET, Idle::Unaudited),
     (crate::provider_login::OP, Idle::Unaudited),
     (crate::session_policy_setup::OP, Idle::Unaudited),
     // every program found named already ⇒ policy_nothing_new before the ask
@@ -1249,7 +1247,6 @@ pub const WIRED: &[&str] = &[
     crate::ghost_act::OP_REST_ALL,
     crate::ghost_end::OP_END,
     crate::ghost_end::OP_END_HARD,
-    crate::seat_sched::OP_SET, // seat.schedule_set (r46 seat schedules)
     crate::provider_login::OP, // provider.login (重新登入)
     // session_policy.init (W-10: no hold, a fresh check each time)
     crate::session_policy_setup::OP,

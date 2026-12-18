@@ -51,10 +51,9 @@ impl Group {
 }
 
 /// The operations whose approval is kept as the key's signature of their own ticket.
-pub const SIGNED: [&str; 4] = [
+pub const SIGNED: [&str; 3] = [
     crate::seat_tick::OP_SET,
     crate::seat_tick::OP_RESUME,
-    crate::seat_sched::OP_SET,
     crate::drive_switch::OP,
 ];
 

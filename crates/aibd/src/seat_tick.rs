@@ -891,11 +891,7 @@ pub fn recorded(t: &Tick, in_turn: bool) -> Option<Outcome> {
 /// sentence is the owner's, signed once for 30 days, but it would run commands on a host on a
 /// timer with nobody there). Not set on one, and one already set is not sent: its round is
 /// written down as skipped with this code.
-pub(crate) fn takes(
-    mode: Option<&str>,
-    user_page: bool,
-    dgrs_on: bool,
-) -> Result<(), &'static str> {
+fn takes(mode: Option<&str>, user_page: bool, dgrs_on: bool) -> Result<(), &'static str> {
     if !mode_takes_tick(mode) {
         return Err(HOST_NO_TICK);
     }

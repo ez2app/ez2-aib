@@ -625,8 +625,6 @@ pub async fn run(
     crate::dev_flow_council::start(&state);
     // ORDER-webonly-today 7: the timed sentences the page set, if any
     crate::seat_tick::ensure_started(state.clone());
-    // r46 seat schedules: the weekly runs the page set, if any (none: no thread)
-    crate::seat_sched::ensure_started(state.clone());
     // account-relay: seats that wait at their limit are relayed (none waiting: no thread)
     crate::account_relay::ensure_started(Some(state.clone()));
     // DESIGN-auto-relay r5 F1: idle seats move when the accounts change
