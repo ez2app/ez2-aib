@@ -17,4 +17,4 @@ k ws.css '.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}' '.slpop{s
 k ws.css '.slpop{scroll-padding-bottom:calc(11px + 19px*var(--fz,1))}' '.slpop{scroll-padding-bottom:30px}'
 # SH4 清單沒有自己的層,又被外框那層半透明的底蓋暗(slash_list_above_frame_tint)
 k ws.css '.box.ctr:has(>.fr)>.slpop,.box.ctr:has(>.fr)>.atpop{position:relative;z-index:1}' '.box.ctr:has(>.fr)>.slpop,.box.ctr:has(>.fr)>.atpop{position:static}'
-[ -z "$KNIFE_MISS" ] || exit 1
+if [ -n "$KNIFE_MISS" ]; then echo "knives-slash-hint-39ac5: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
