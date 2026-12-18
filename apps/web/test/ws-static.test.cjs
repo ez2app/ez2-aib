@@ -18811,6 +18811,25 @@ lateChecks.push((async () => {
     g.ctx.document.createElement = el; g.R.block(p1 + ' ' + p2 + ' ' + p3, 'o:i', 'seat_x'); await new Promise((r) => setImmediate(r));
     for (const i of [0, 1, 2]) await g.R._view('o:i', i);
     const asked = g.sent.filter((b) => b.type === 'file_view').map((b) => b.path); ok(JSON.stringify(asked) === JSON.stringify([p1, p2, p3]), 'reason: r46_art_image_path ' + JSON.stringify(asked)); }
+  // r46「讀檔」那一列的「看這張圖」:真的 ws.js wkPic / wkRow + 真的 r40-arts.js look / view
+  { const wsP = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), q0 = wsP.indexOf('  function wkPic(c, res, seatId) {'), q1 = wsP.indexOf('\n', wsP.indexOf('  const wkRow = (c, res, seatId) =>'));
+    const X = { window: { __hasAct: (t) => t === 'file_view' && X.can, __r40Arts: { look() {} } }, can: true, esc: (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), toolKey: (n) => (n === 'Read' ? 'Read' : null), wkHtml: () => '<wk>' }; vm.createContext(X); vm.runInContext(wsP.slice(q0, wsP.lastIndexOf('\n', wsP.indexOf('  // 一列 = 工具列', q0)) + 1) + wsP.slice(wsP.indexOf('  const wkRow = '), q1) + '\nthis.row = wkRow;', X);
+    const P = '/Users/u/.ez2-aib/pending/SHOT-a&b.png', rd = (p, res, n) => X.row({ name: n || 'Read', input: { file_path: p } }, res, 'seat_x'), OK = { text: '[圖片]', err: false };
+    const yes = rd(P, OK);
+    ok(yes.startsWith('<div class="artvs wkpv"><wk><button type="button" class="s" data-wkpic="/Users/u/.ez2-aib/pending/SHOT-a&amp;b.png" data-wkpseat="seat_x"') && yes.includes('>看這張圖</button></div>'), 'reason: r46_readimg_button ' + yes);
+    ok(rd(P, { text: '', err: false, big: { kb: 900, cut: true } }).includes('data-wkpic') && rd('C:\\Users\\u\\.ez2-aib\\pending\\a.JPG', OK).includes('data-wkpic'), 'reason: r46_readimg_big_and_win');
+    ok([rd(P, undefined), rd(P, { text: 'x', err: true }), rd(P, { text: '', err: false, lost: true }), rd('/Users/u/Desktop/a.png', OK), rd('/Users/u/.ez2-aib/pending/a.md', OK), rd('/Users/u/.ez2-aib/pending/../id.png', OK), rd(undefined, OK), rd(P, OK, 'Bash')].every((h) => h === '<wk>'), 'reason: r46_readimg_no_button');
+    X.can = false; const old = rd(P, OK); X.can = true; ok(old === '<wk>' && wsP.includes("h: (typeof wkRow === 'function' ? wkRow : wkHtml)(c, RES.get(c.id) || (full ? OUT_LOST : undefined), seatId)"), 'reason: r46_readimg_old_aibd');
+    let ans = { mime: 'image/png', b64: 'AA==' }; const lays = [];
+    const g = mk(['file_view'], () => ans); g.ctx.document.createElement = () => { const e = el0(); lays.push(e); return e; }; const el0 = () => { const e = { setAttribute() {}, kids: [], append(x) { e.kids.push(x); }, remove() {}, focus() {}, querySelector: (z) => (e['q' + z] = e['q' + z] || el0()) }; return e; };
+    const hd = (wsP.match(/\n    const wp = x\.closest\('\[data-wkpic\]'\);[^\n]*/) || [''])[0]; g.ctx.x = { closest: (z) => (z === '[data-wkpic]' ? { dataset: { wkpic: P, wkpseat: 'seat_x' } } : null) };
+    vm.runInContext('(function () {' + hd + '\n})()', g.ctx); await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+    ok(JSON.stringify(g.sent) === JSON.stringify([{ type: 'file_view', seat: 'seat_x', path: P }]) && lays[0]['q.artbody'].kids.length === 1 && lays[0].innerHTML.includes('SHOT-a&amp;b.png'), 'reason: r46_readimg_sends_path ' + JSON.stringify(g.sent));
+    const said = []; for (const r of [{ missing: true }, { too_big: true }, { refused: 'not_plain' }, { refused: 'not_a_picture' }, { refused: 'not_clean' }, { refused: 'brand_new' }]) { ans = r; await g.ctx.window.__r40Arts.look('seat_x', P); said.push(lays.filter((e) => e['q.artbody']).pop()['q.artbody'].textContent); }
+    g.ctx.fetch = async () => ({ ok: false, status: 403, json: async () => ({ code: 'out_of_scope' }) }); await g.ctx.window.__r40Arts.look('seat_x', P); said.push(lays.filter((e) => e['q.artbody']).pop()['q.artbody'].textContent);
+    const i9 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+    ok(JSON.stringify(said) === JSON.stringify(['這個檔已經不在了', '檔案太大，不能在這裡預覽', '這個檔是捷徑或不是一般的檔，不能在這裡看', '這個檔的內容不是圖片', '這張圖的內容有問題，沒有顯示', '這個檔不能在這裡預覽', '這個檔不在共用資料夾，不能在這裡看']), 'reason: r46_readimg_why ' + JSON.stringify(said));
+    ok(said.concat('看這張圖', '看到的是這個檔現在的樣子,不一定和當時讀的一樣', '這種檔不能在這裡看').every((z) => i9.includes("    '" + z + "': ['")), 'reason: r46_readimg_lang ' + said.filter((z) => !i9.includes("    '" + z + "': ['"))); }
   const b = mk(['qa_list'], () => ({}));
   const hb = b.R.block(txt, 'o:s1:9', 'seat_x');
   ok(b.sent.length === 0 && hb.includes('這版 AIB 還不能預覽檔案') && hb.includes('data-artcopy="~/.ez2-aib/pending/VIEW-x.html"') && !hb.includes('data-artview') && hb.includes('<code data-no-t>'), 'reason: r44_arts_old_aibd ' + hb.slice(0, 300));

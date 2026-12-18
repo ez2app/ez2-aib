@@ -524,6 +524,15 @@
     // r44 AI 的成品小卡(b58db 12-17,Andy 20:0x;r40-arts.js;檔名、路徑、檔案內容不翻)
     '複製路徑': ['Copy path', 'パスをコピー', '경로 복사'],
     '這版 AIB 還不能預覽檔案': ['This AIB version cannot preview files yet', 'この AIB ではまだファイルをプレビューできません', '이 AIB 버전은 아직 파일을 미리 볼 수 없습니다'],
+    // r46「讀檔」那一列的「看這張圖」與 aibd 不給看的原因(r40-arts.js WHY)
+    '看這張圖': ['View this picture', 'この画像を見る', '이 그림 보기'],
+    '看到的是這個檔現在的樣子,不一定和當時讀的一樣': ['Shows the file as it is now; it may differ from what was read then', '表示されるのは現在のファイルです。読んだ時と同じとは限りません', '지금 파일의 모습입니다. 읽었을 때와 다를 수 있습니다'],
+    '這個檔不在共用資料夾，不能在這裡看': ['This file is not in the shared folder, so it cannot be viewed here', 'このファイルは共有フォルダーにないため、ここでは見られません', '이 파일은 공유 폴더에 없어 여기서 볼 수 없습니다'],
+    '這種檔不能在這裡看': ['This kind of file cannot be viewed here', 'この種類のファイルはここでは見られません', '이 종류의 파일은 여기서 볼 수 없습니다'],
+    '這個檔是捷徑或不是一般的檔，不能在這裡看': ['This is a link or not a regular file, so it cannot be viewed here', 'リンクまたは通常のファイルではないため、ここでは見られません', '링크이거나 일반 파일이 아니어서 여기서 볼 수 없습니다'],
+    '這個檔的內容不是圖片': ['The content of this file is not a picture', 'このファイルの中身は画像ではありません', '이 파일의 내용은 그림이 아닙니다'],
+    '這張圖的內容有問題，沒有顯示': ['Something is wrong with this picture, so it is not shown', 'この画像の内容に問題があるため、表示していません', '이 그림의 내용에 문제가 있어 표시하지 않았습니다'],
+    '這個檔已經不在了': ['This file is gone', 'このファイルはもうありません', '이 파일은 이제 없습니다'],
     '檔案太大，不能在這裡預覽': ['The file is too large to preview here', 'ファイルが大きすぎてここではプレビューできません', '파일이 너무 커서 여기서 미리 볼 수 없습니다'],
     '這個檔不能在這裡預覽': ['This file cannot be previewed here', 'このファイルはここではプレビューできません', '이 파일은 여기서 미리 볼 수 없습니다'],
     '點了打開這一段、捲到成品': ['Opens this part and scrolls to the results', 'この区切りを開いて成果物まで移動します', '이 구간을 열고 결과물로 이동합니다'],

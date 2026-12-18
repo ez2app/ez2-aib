@@ -72,6 +72,11 @@
   function shut() { if (lay) { lay.remove(); lay = null; } }
   // 圖片卡 aibd 不回 path(只有 name);file_cards 照順序一個路徑回一張 ⇒ 用回覆裡原本那個路徑去問(範圍由 aibd 當場重查)。拿檔名去問會回 out_of_scope,大圖看不到
   const pathAt = (c, i) => { const x = c.cards[i] || {}; return x.path || (c.cards.length === c.paths.length ? c.paths[i] : '') || x.name || ''; };
+  // aibd 不給看的原因(artifact.rs view_of / file_view):寫白話,不把代碼丟給人看;不認得的照舊
+  const WHY = { out_of_scope: '這個檔不在共用資料夾，不能在這裡看', kind_not_allowed: '這種檔不能在這裡看', not_plain: '這個檔是捷徑或不是一般的檔，不能在這裡看', not_a_picture: '這個檔的內容不是圖片', not_clean: '這張圖的內容有問題，沒有顯示' };
+  const why = (r) => (r.missing === true ? '這個檔已經不在了' : r.too_big === true ? '檔案太大，不能在這裡預覽' : Object.prototype.hasOwnProperty.call(WHY, r.refused) ? WHY[r.refused] : '');
+  // 「讀檔」那一列的「看這張圖」(ws.js wkPic):同一個預覽層,路徑照那一列的原始路徑
+  function look(seat, p) { C.set('look', { paths: [p], seat, cards: [{ name: name(p), path: p }], busy: false, err: '' }); return view('look', 0); }
   async function view(k, i) {
     const c = C.get(k), x = c && c.cards && c.cards[i]; if (!x) return;
     const p = pathAt(c, i);
@@ -86,8 +91,8 @@
       else if (r.b64 && /^image\/(png|jpeg|gif|webp)$/.test(String(r.mime || ''))) { body.innerHTML = ''; const im = document.createElement('img'); im.alt = x.name || ''; im.src = 'data:' + r.mime + ';base64,' + r.b64; body.append(im); }
       else if (typeof r.text === 'string' && /\.html?$/i.test(p)) { body.innerHTML = `<p class="dim sm">這裡先顯示網頁的原始碼</p><pre class="artmd" data-no-t>${esc(r.text.slice(0, 200000))}</pre>`; }
       else if (typeof r.text === 'string') { body.innerHTML = `${r.truncated === true ? '<p class="dim sm">只顯示前 256 KB</p>' : ''}<pre class="artmd" data-no-t>${esc(r.text.split('\n').slice(0, 200).join('\n'))}</pre>`; }
-      else body.textContent = '這個檔不能在這裡預覽';
-    } catch (e) { if (lay === mine) body.textContent = e.code === 'too_big' ? (/\.html?$/i.test(p) ? '網頁還不能在這裡預覽' : /\.pdf$/i.test(p) ? '這個檔不能在這裡預覽' : '檔案太大，不能在這裡預覽') : '讀不到:' + (e.code || '沒有回應'); } // 18992:html 等 afb95、pdf 先回 too_big
+      else body.textContent = why(r) || '這個檔不能在這裡預覽';
+    } catch (e) { if (lay === mine) body.textContent = e.code === 'too_big' ? (/\.html?$/i.test(p) ? '網頁還不能在這裡預覽' : /\.pdf$/i.test(p) ? '這個檔不能在這裡預覽' : '檔案太大，不能在這裡預覽') : why({ refused: e.code }) || '讀不到:' + (e.code || '沒有回應'); } // 18992:html 等 afb95、pdf 先回 too_big
   }
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;
@@ -97,5 +102,5 @@
     const go = t.closest('[data-artsgo]'); if (go) { const k = go.dataset.artsgo; requestAnimationFrame(() => { const b = [...document.querySelectorAll('[data-arts]')].find((x) => x.dataset.arts === k); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lay) { e.preventDefault(); shut(); } });
-  window.__r40Arts = { block, badge, find, _c: C, _view: view };
+  window.__r40Arts = { block, badge, find, look, _c: C, _view: view };
 })();

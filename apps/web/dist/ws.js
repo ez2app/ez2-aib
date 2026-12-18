@@ -6507,6 +6507,18 @@
   const outFullHtml = (w) => (w === 'details' ? '<div class="ev">工具的細節後面沒有存，回覆照常</div>' : w === 'all' ? '<div class="ev bad">存滿了，後面的回覆也沒有存；再啟動這一席就會繼續存</div>' : '<div class="ev bad">輸出太多,後面沒有存</div>');
   const outFull = (items) => items.some((it) => it.type === 'session.output_truncated' && /^(details|all)$/.test((it.payload || {}).what));
   const OUT_LOST = { text: '', err: false, lost: true };
+  // r46「讀檔」那一列讀的是共用資料夾裡的圖 ⇒ 旁邊一顆「看這張圖」,點了在預覽層看(Andy 12-19「這種有圖的，要能點擊鏈結 打開查看圖片」;DESIGN-artifact-open-in-browser r2 乙第一步)
+  //   看這一列的工具輸入(讀檔、完整路徑、副檔名),不看結果的「[圖片]」:大圖的結果是「結果太大」,那種最想點(aeb5c L1)。還在跑、失敗、沒有存 ⇒ 不給
+  //   這裡只決定畫不畫鈕;能不能看由 aibd 的 file_view 當場重查(共用資料夾、沒有連結、真的是圖、4 MB 內)。送的是原始完整路徑與這個視窗的席
+  function wkPic(c, res, seatId) {
+    if (typeof window === 'undefined' || !window.__r40Arts || typeof window.__r40Arts.look !== 'function' || typeof window.__hasAct !== 'function' || window.__hasAct('file_view') !== true) return '';
+    if (!res || res.err || res.lost || !seatId || toolKey(c && c.name) !== 'Read') return '';
+    const p = c.input && typeof c.input.file_path === 'string' ? c.input.file_path : '';
+    if (!/[\\/]\.ez2-aib[\\/]pending[\\/]/.test(p) || /(^|[\\/])\.\.([\\/]|$)/.test(p) || !/\.(png|jpe?g|webp|gif)$/i.test(p)) return '';
+    return `<button type="button" class="s" data-wkpic="${esc(p)}" data-wkpseat="${esc(seatId)}" title="看到的是這個檔現在的樣子,不一定和當時讀的一樣">看這張圖</button>`;
+  }
+  // 一列 = 工具列 +(有圖才有)右邊那顆鈕;沒有圖的列一個字不變
+  const wkRow = (c, res, seatId) => { const b = wkPic(c, res, seatId); return b ? `<div class="artvs wkpv">${wkHtml(c, res)}${b}</div>` : wkHtml(c, res); };
   function wkHtml(c, res) {
     const id = String(c.id || ''), open = id && S.wkOpen && S.wkOpen.has(id), all = id && S.wkAll && S.wkAll.has(id);
     const st = !res ? '<span class="wkst run">執行中</span>' : res.lost ? '<span class="wkst soft">沒有存</span>' : res.big ? `<span class="wkst soft">${res.big.tr ? '結果很長,下面點開讀全文' : '結果太大'}</span>` : res.err ? (String(res.text || '').trim() ? '<span class="wkst soft" title="指令跑完了,但回了不是 0 的結束碼(例:搜尋沒對到)。不一定是壞事,點開看輸出">回了失敗碼</span>' : '<span class="wkst bad">出錯</span>') : '<span class="wkst">▸</span>';
@@ -6659,7 +6671,7 @@
         let tn = 0;
         for (const [ci, c] of j.message.content.entries()) {
           if (c.type === 'text' && c.text && c.text.trim()) { const key = 'o:' + (it.event_id || it.sequence || it.occurred_at) + ':' + ci, at = it.occurred_at, tx = c.text, ok = 'o:' + sid + ':' + (it.sequence != null ? it.sequence : it.occurred_at) + (tn++ ? ':' + tn : ''); const row = { t: at, key, rawTx: tx, tu: null, mk: (open) => outCard(lgOf(), key, tx, at, open, open ? `${copyBtn(ok, tx)}${favBtn(ok, tx, 'seat:' + seatId, at, { seat_id: seatId })}` : '', row.tu), get h() { return this.mk(true); } }; rows.push(row); lastTx = row; } // 複製與 ☆(fc7f9 12-07)在展開的卡上;key 照 main 的 o:<session>:<序號>,收過的 ☆ 對得上
-          else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: wkHtml(c, RES.get(c.id) || (full ? OUT_LOST : undefined)) });
+          else if (c.type === 'tool_use') rows.push({ t: it.occurred_at, h: (typeof wkRow === 'function' ? wkRow : wkHtml)(c, RES.get(c.id) || (full ? OUT_LOST : undefined), seatId) });
         }
         continue;
       }
@@ -16842,6 +16854,7 @@
         return;
       }
     }
+    const wp = x.closest('[data-wkpic]'); if (wp) return void window.__r40Arts.look(wp.dataset.wkpseat, wp.dataset.wkpic); // 「讀檔」那一列的「看這張圖」
     const wa = x.closest('[data-wkall]'); if (wa) { S.wkAll = S.wkAll || new Set(); const k = wa.dataset.wkall; if (S.wkAll.has(k)) S.wkAll.delete(k); else S.wkAll.add(k); return render(); }
     const bf = x.closest('[data-bigfull]'); if (bf) { outLineFull(bf.dataset.bigfull, Number(bf.dataset.n)); return; }
     const bo = x.closest('[data-bigout]'); if (bo && bo.dataset.bigout) { S.bigOpen = S.bigOpen || new Set(); const k = bo.dataset.bigout; if (S.bigOpen.has(k)) S.bigOpen.delete(k); else S.bigOpen.add(k); return render(); }
