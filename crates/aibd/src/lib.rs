@@ -259,6 +259,7 @@ pub mod receipt_run;
 pub mod receipt_runner;
 pub mod record_kind;
 pub mod registry;
+pub mod relay_wait;
 pub mod relogin_browser;
 pub mod reply_back;
 pub mod reply_once;
