@@ -25,7 +25,20 @@
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const seat = () => { const m = typeof window.__seatMode === 'function' ? String(window.__seatMode() || '') : ''; return /^seat_/.test(m) ? m : ''; };
-  const models = (s) => { try { return typeof window.__seatModels === 'function' ? window.__seatModels(s) || { list: [], cur: '' } : { list: [], cur: '' }; } catch (e) { return { list: [], cur: '' }; } };
+  const models0 = (s) => { try { return typeof window.__seatModels === 'function' ? window.__seatModels(s) || { list: [], cur: '' } : { list: [], cur: '' }; } catch (e) { return { list: [], cur: '' }; } };
+  // Andy 12-18「沒有帶出數字版號,這非常重要」(預覽 6 退件 A):ws.js mswList 的 label 只有別名(fable)。名字改用外框 r40-data.js verName
+  //   (跟席位設定、問答板「誰答的」同一條:aibd 有 version_label / model_id 就是「Fable 5.2(claude-fable-5-2)」,還不知道是哪一版就照實寫,不編號碼);
+  //   哪一家照這一席(外框席位清單的 provider),找不到才看哪一家有這個 id。外框拿不到(舊頁、單獨開)= 照原 label。打別名照樣對得到(id 就是別名)
+  function verOf(s, id) {
+    try {
+      const R = window.parent !== window && window.parent.r40data; if (!R || typeof R.verName !== 'function') return '';
+      const row = ((R._se && R._se.seats) || []).find((x) => x && x.seat_id === s), P = (R._ver && R._ver.capabilities && R._ver.capabilities.providers) || [];
+      const b = (row && typeof row.provider === 'string' && row.provider) || ((P.find((p) => p && Array.isArray(p.models) && p.models.some((m) => m && (m.id === id || m.model_id === id))) || {}).id) || '';
+      if (!b) return '';
+      const v = String(R.verName(b, id) || ''); return v && v !== id ? v : '';
+    } catch (e) { return ''; }
+  }
+  const models = (s) => { const M = models0(s); return { cur: M.cur, list: (M.list || []).map((m) => { const v = m && m.id ? verOf(s, m.id) : ''; return v ? Object.assign({}, m, { label: v }) : m; }) }; };
   // 對話裡的那一行淡字(這一頁記著，ws.js seatWin 叫 rows 接進去)
   const ROWS = new Map(); let rn = 0;
   function say(s, text, kind) {

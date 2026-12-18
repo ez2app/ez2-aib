@@ -1118,6 +1118,20 @@ k r40/r40-acct.js "const hm = (sec) => { const d = new Date(sec * 1000); return 
 k ../test/ws-static.test.cjs "else if (SYS_TZ) process.env.TZ = SYS_TZ;" "else if (SYS_TZ) process.env.TZ = 'UTC';"
 # CK610 淺色下行事曆裡的年份框、「今天 / 本週」欄又只翻成淺底、字還是淺色(淺底淺字,對比約 1.1;aeb5c andymini 實走、9ad07 定「整塊留深底」)(reason: r45_pv3_light_keep_dark_whole)
 k r40/r40-extra.css ':root[data-theme=light] .artlay .artbox{background:var(--panel)}' ':root[data-theme=light] .artlay .artbox{background:var(--panel)}:root[data-theme=light] .cbcaldlg .ez2cal input,:root[data-theme=light] .cbsched,:root[data-theme=light] .cbcaldlg .ez2cal-dt .tag{background:var(--panel2)}'
+# CK626 /model 選單又只寫別名(fable fable),看不到數字版號(reason: r45_cmd_model_version_shown —— Andy 12-18「沒有帶出數字版號,這非常重要」)
+k r40/r40-cmd.js "const v = m && m.id ? verOf(s, m.id) : '';" "const v = '';"
+# CK627 哪一家不照這一席:copilot 也有同名 id,先對到別家就查不到版號(reason: r45_cmd_model_version_shown)
+k r40/r40-cmd.js "const b = (row && typeof row.provider === 'string' && row.provider) || " "const b = "
+# CK628 外框拿不到時不退回原名字,選單和「已送出」那行寫成怪字(reason: r45_cmd_enter —— 沒外框的頁(舊測試的 mk)先錯;r45_cmd_model_no_frame_keeps_label 同一件事排在後面)
+k r40/r40-cmd.js "    } catch (e) { return ''; }" "    } catch (e) { return '?'; }"
+# CK629 單席對話也畫上共同對話的框(reason: r45_group_marker_not_on_seat;改的是產生檔,r40_regen_equals_dist 也會紅)
+k r40/chat.css ".box.ctr:has(>.frh:not(.one))>.send{margin-top:24px;" ".box.ctr:has(>.frh)>.send{margin-top:24px;"
+# CK630 共同對話那行字寫錯行為:說只送給 @ 到的,沒寫沒 @ 會送給全部(reason: r45_group_marker_words_true)
+k r40/chat.css '>.send::before{content:"● 共同對話 · 沒有 @ 送給全部 AI,有 @ 只送給 @ 到的"}' '>.send::before{content:"● 共同對話 · 只送給 @ 到的 AI"}'
+# CK631 英文畫面那行還是中文(英文那條不見)(reason: r45_group_marker_four_languages)
+k r40/chat.css ':root:lang(en) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● Group chat · no @ goes to every AI; with @ only to those you @"}' ''
+# CK632 那行字用重點色:淺色、奶油底上淡金字讀不清(reason: r45_group_marker_box)
+k r40/chat.css "font-weight:600;color:var(--text);pointer-events:none;" "font-weight:600;color:var(--gold);pointer-events:none;"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

@@ -18617,6 +18617,19 @@ lateChecks.push((async () => {
   for (const m of qcss.matchAll(/([^{}@]+)\{[^{}]*\}/g)) for (const sel of m[1].split(',')) { const last = sel.trim().split(/[\s>+~]+/).pop() || ''; const cls = [...last.matchAll(/\.([A-Za-z][\w-]*)/g)].map((x) => x[1]); if (cls.length) subj.push([sel.trim(), cls]); }
   const hit = subj.filter(([, cls]) => cls.every((c) => used.has(c))).map(([s]) => s);
   ok(used.has('qacb') && used.has('qach') && used.has('qacv') && used.has('qac') && subj.length > 20 && !hit.length && !/\.qac \.qab\b|\.qa-link \.qah\b|^\.qacs\{/m.test(xcss), 'reason: r44_qacard_class_no_clash ' + JSON.stringify([hit.slice(0, 6), [...used], subj.length])); }
+// 預覽 6 退件 B(Andy 12-18「在共用對話應該特別看得出在共用對話」;r40-chat.mjs C48):共同對話時輸入框加重點色框、上方一行字照實際行為(沒 @ 全部、有 @ 只給 @ 到的);
+//   單席(名牌 .one)不畫;框用 --gold、字用 --text(深 / 淺 / 奶油都跟著主題);四語照 <html lang>
+{
+  const css = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8'), SH = '.box.ctr:has(>.frh:not(.one))>.send';
+  const has = (x) => css.includes(x), rule = (sel) => { const i = css.indexOf(sel + '{'); return i < 0 ? '' : css.slice(i + sel.length + 1, css.indexOf('}', i)); };
+  ok(!/\.box\.ctr:has\(>\.frh\)>\.send|\.box\.ctr>\.send\{[^}]*outline:2px solid var\(--gold\)/.test(css) && SH.includes(':not(.one)'), 'reason: r45_group_marker_not_on_seat');
+  const box = rule(SH), lab = rule(SH + '::before');
+  ok(/outline:2px solid var\(--gold\)/.test(box) && /margin-top:\d+px/.test(box) && /color:var\(--text\)/.test(lab) && /position:absolute/.test(lab) && /bottom:100%/.test(lab) && /pointer-events:none/.test(lab), 'reason: r45_group_marker_box ' + box + ' | ' + lab);
+  const cz = (css.match(new RegExp('\\n' + SH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '::before\\{content:"([^"]*)"\\}')) || [])[1] || '';
+  ok(cz.includes('共同對話') && cz.includes('沒有 @ 送給全部 AI') && cz.includes('有 @ 只送給 @ 到的'), 'reason: r45_group_marker_words_true ' + cz);
+  const L = ['en', 'ja', 'ko'].map((l) => (css.match(new RegExp(':root:lang\\(' + l + '\\) ' + SH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '::before\\{content:"([^"]*)"\\}')) || [])[1] || '');
+  ok(L[0].includes('Group chat') && L[0].includes('every AI') && L[1].includes('共同チャット') && L[2].includes('공동 대화') && L.every((x) => x && !/[只沒送]/.test(x)), 'reason: r45_group_marker_four_languages ' + JSON.stringify(L));
+}
 // r45 指令跟 CLI 一樣(r40-cmd.js,b58db 12-17;Andy 20:57,草圖 VIEW-cli-parity-b58db-1217 第二版 Andy 說可以)
 lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-cmd.js'), 'utf8'), C = require(path.join(__dirname, '../dist/r40/r40-cmd.js'));
@@ -18651,6 +18664,29 @@ lateChecks.push((async () => {
   const b = mk('seat_x'); b.key('/model'); const s0 = b.X._st().sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = b.X._st().sel; b.key('/model ', 'Enter');
   const c = mk('shared'), ecx = c.key('/model gpt5');
   ok(s0 === 0 && s1 === 2 && b.inp.value === '/model claude-sonnet-5-5' && b.st.clicks === 1 && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
+  // 預覽 6 退件 A(Andy 12-18「沒有帶出數字版號,這非常重要」):aibd 給的是別名(fable / opus),名字照外框 verName 寫數字版號;
+  //   還不知道是哪一版照外框寫的實話;外框拿不到照原 label;打別名照樣對得到;哪一家照這一席(copilot 也有 claude-* 的 id)
+  {
+    const AL = [{ id: 'fable', label: 'fable' }, { id: 'opus', label: 'opus' }, { id: 'haiku', label: 'haiku' }];
+    const VER = { claude: { fable: 'Fable 5.2(claude-fable-5-2)', opus: 'Opus 5.5(claude-opus-5-5)' }, copilot: {} };
+    const mkV = (withParent, cur) => { const H = {}, made = [], st = { clicks: 0 }; const btn = { disabled: false, click() { st.clicks++; } };
+      const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: (q) => (q === '.send' ? { querySelector: (x) => (x === '[data-send]' ? btn : null) } : null), dispatchEvent() {} };
+      const R = { verName: (b, m) => (VER[b] && VER[b][m]) || (b === 'claude' && m === 'haiku' ? 'haiku(還沒有夥伴說過它是哪一版)' : m), _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] },
+        _ver: { capabilities: { providers: [{ id: 'copilot', models: [{ id: 'fable' }] }, { id: 'claude', models: AL }] } } };
+      const w = { innerHeight: 800, addEventListener() {}, __seatMode: () => 'seat_x', __seatModels: () => ({ list: AL, cur: cur || 'opus' }), __wsRender() {} };
+      w.parent = withParent ? { r40data: R } : w;
+      const ctx = { window: w, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date, JSON, RegExp,
+        document: { addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() {} }; made.push(el); return el; }, body: { append() {} } } };
+      vm.createContext(ctx); vm.runInContext(src, ctx);
+      const key = (v, k) => { inp.value = v; const e = { target: inp, key: k || 'Enter', shiftKey: false, isComposing: false, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; H.keydown(e); return e; };
+      return { X: w.__r40Cmd, inp, key, made, rows: () => w.__r40Cmd.rows('seat_x').map((r) => r.h.replace(/<[^>]+>/g, '')) }; };
+    const v = mkV(true); v.key('/model'); const pop = (v.made[0] && v.made[0].innerHTML) || ''; v.key('', 'Escape');
+    v.key('/model fable'); const r1 = v.rows().pop(), v1 = v.inp.value; v.key('/model opus'); const r2 = v.rows().pop();
+    ok(pop.includes('<b data-no-t>Fable 5.2(claude-fable-5-2)</b><i data-no-t>fable</i>') && pop.includes('<b data-no-t>Opus 5.5(claude-opus-5-5)</b>') && pop.includes('<b data-no-t>haiku(還沒有夥伴說過它是哪一版)</b>') && !/<b data-no-t>fable<\/b>/.test(pop)
+      && r1 === '── /model Fable 5.2(claude-fable-5-2) 已送出 ──' && v1 === '/model fable' && r2 === '── 已經是 Opus 5.5(claude-opus-5-5) ──', 'reason: r45_cmd_model_version_shown ' + JSON.stringify([pop.slice(0, 300), r1, v1, r2]));
+    const n = mkV(false); n.key('/model'); const pop0 = (n.made[0] && n.made[0].innerHTML) || '';
+    ok(pop0.includes('<b data-no-t>fable</b>'), 'reason: r45_cmd_model_no_frame_keeps_label');
+  }
   // 接線：不用觀察器 / 計時器 / 瀏覽器儲存;ws.js 給模型清單、接結果那一行;chat.html 載入
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), CH = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
   ok(!/MutationObserver|setInterval|setTimeout|localStorage|sessionStorage/.test(src.replace(/^\s*\/\/.*$/gm, '')) && W.includes("window.__seatModels = (id) => { const s = seatById(id); return { list: s ? mswList(s) : [], cur: String((s && s.model) || '') }; };")

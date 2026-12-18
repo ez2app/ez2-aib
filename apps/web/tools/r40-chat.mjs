@@ -37,6 +37,16 @@ const HEAD = (f) => `// 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(${f})
 // C3
 let css = [rd(path.join(R, 'chat-css40.css')), rd(path.join(R, 'meet40.css')), rd(path.join(IN, 'mg29/chat.css'))].join('\n');
 css = css.replace(/\[style="/g, '[data-st="');
+// C48(Andy 12-18 預覽 6 退件 B「在共用對話應該特別看得出在共用對話」,9ad07 定只動 chat.css;b58db):
+//   共同對話時(框的名牌沒有 .one = 不是單席)輸入框加重點色框,框上方一行字照實際行為寫:沒 @ 送給全部 AI、有 @ 只送給 @ 到的(C11 / C12)。
+//   框用 --gold(奶油、自訂底色時 r40-look.js 算過對比),字用 --text(深 / 淺 / 奶油都讀得到);四語照 <html lang>
+{
+  const SH = '.box.ctr:has(>.frh:not(.one))>.send';
+  const W = [['', '共同對話 · 沒有 @ 送給全部 AI,有 @ 只送給 @ 到的'], ['en', 'Group chat · no @ goes to every AI; with @ only to those you @'], ['ja', '共同チャット · @ なしは全 AI に、@ ありは @ した AI だけに届きます'], ['ko', '공동 대화 · @ 없으면 모든 AI에게, @ 하면 @ 한 AI에게만 갑니다']];
+  css += `\n${SH}{margin-top:24px;outline:2px solid var(--gold);outline-offset:4px;border-radius:12px}`
+    + `\n${SH}::before{position:absolute;left:0;bottom:100%;margin-bottom:7px;font-size:12px;line-height:1.3;font-weight:600;color:var(--text);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}`
+    + W.map(([l, t]) => `\n${l ? `:root:lang(${l}) ` : ''}${SH}::before{content:"● ${t}"}`).join('') + '\n';
+}
 // C26(Andy 12-15 親口,9ad07 轉;這一條刻意偏離 r40b):「AI 在做什麼」小要更小、大要更大,中不動(小 24 → 18 px、大 38 → 52 px)。
 //   頭像格 .rmo 是之後放人偶的容器:三個尺寸變數 --rm-d-s / -m / -l、比例 --rm-ar(寬 / 高,預設 1;人偶可設 3/4)、圓角 --rm-r(預設圓);
 //   狀態 class 掛在容器上(st-you / st-work / st-wait / st-idle / st-err,JS 那半在 chat-room40 的 C26b);st-wait 樣式先跟 st-idle 同

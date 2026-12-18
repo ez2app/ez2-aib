@@ -55,7 +55,7 @@
   },
   "chat.css": {
    "tool": "r40-chat",
-   "sha256": "5b2e322fb73c8b7d057e47483950d2f4e0390d4f2a53c64fce9ddb45a8f03f9a"
+   "sha256": "dc6d8fccf27acd832decf11cec3e13850cf4c59b97b8193a2b8d4a0d10bfed90"
   },
   "chat.html": {
    "tool": "r40-chat",
