@@ -843,4 +843,31 @@ mod tests {
         );
         assert!(!l.contains('\n'), "reason: two_lines");
     }
+
+    /// afb95 Appendix 7: a card's answer is never a clear: /clear, /reset and /new, any case,
+    /// alone or with words, are refused with their code; other words and longer names are not.
+    #[tokio::test]
+    async fn a_card_answer_is_never_a_clear() {
+        for t in ["/clear", "/RESET", " /new ", "/clear do X", "/new"] {
+            let r = not_a_card_answer(t).expect("reason: card_clear_taken");
+            assert_eq!(r.status(), StatusCode::CONFLICT, "{t}");
+            let b = axum::body::to_bytes(r.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let v: Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(v["code"], "clear_not_a_card_answer", "{t}");
+        }
+        for t in [
+            "先合 #860 的答案",
+            "/clearly",
+            "clear the cache",
+            "/compact",
+            "",
+        ] {
+            assert!(
+                not_a_card_answer(t).is_none(),
+                "reason: card_words_refused {t}"
+            );
+        }
+    }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# RZ1–RZ14, RZ16 (r46 18992, DESIGN-conversation-reset-18992-1218 r5; the person 12-18 via 9ad07
+# RZ1–RZ14, RZ16, RZ19 (r46 18992, DESIGN-conversation-reset-18992-1218 r5; the person 12-18 via 9ad07
 # 「要確認之前有交接單，才清」; afb95 REVIEW-r46-gems-slash-reset Appendix 5): a /clear (/reset,
 # /new) typed to a claude seat never reaches the CLI: alone and with the seat's own fresh handoff
 # it is aibd's own clear, otherwise refused before anything is written; words after it refused;
@@ -31,6 +31,9 @@ ou_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 rf_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_typed_clear_with_no_handoff_or_with_words_is_refused_and_not_typed \
   -- cargo test -p aibd --locked --test seat_clear_typed_refused a_typed_clear_with_no_handoff_or_with_words_is_refused_and_not_typed; }
+ca_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail seat_clear::tests::a_card_answer_is_never_a_clear \
+  -- cargo test -p aibd --locked --lib seat_clear::tests::a_card_answer_is_never_a_clear; }
 cx_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_codex_seats_new_is_typed_as_it_is \
   -- cargo test -p aibd --locked --test seat_clear_typed_refused a_codex_seats_new_is_typed_as_it_is; }
@@ -64,3 +67,5 @@ rf_ "$I" $'            crate::clear_seen::Typed::Alone => {\n                ret
 rf_ "$S" '        v["hint"] = json!("handoff_first");' '        v["hint"] = json!("handoff");'
 # RZ16 (afb95 N3) a codex seat's /new is taken for a clear (reason: codex_new_taken)
 cx_ "$I" '    if meta.provider == "claude" {' '    if meta.provider != "agy" {'
+# RZ19 (afb95 Appendix 7, N4) a card answered with /new is typed as words (reason: card_clear_taken)
+ca_ "$S" '    match crate::clear_seen::typed_clear(text) {' '    match crate::clear_seen::typed_clear(&text.replace("/new", "")) {'
