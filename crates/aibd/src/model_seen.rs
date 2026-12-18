@@ -528,6 +528,33 @@ fn shape_dropped(brand: &str, rows: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
+/// Why a row of the CLI's answer is journalled when aibd's reading of the answer left it out
+/// (`seat_skills::models_of`: its value or resolved model of another shape, or past the most
+/// rows kept; 9ad07 pv8, FACTS-pv8-real-model-list r3 (d)1).
+pub const WHY_ROW_SHAPE: &str = "row_shape";
+
+/// One journal line for each row of `names` (as `seat_skills::models_left_out` gives them) the
+/// answer's reading left out, at most [`MAX_DROPPED_JOURNAL`]: an alias name, else "".
+fn left_out_lines(brand: &str, names: &[String]) -> Vec<Value> {
+    names[..names.len().min(MAX_DROPPED_JOURNAL)]
+        .iter()
+        .map(|n| {
+            let alias = if alias_shape(n) { n.as_str() } else { "" };
+            json!({"provider": brand, "why": WHY_ROW_SHAPE, "alias": alias})
+        })
+        .collect()
+}
+
+/// Journals the rows of `brand`'s answer its reading left out ([`left_out_lines`]).
+pub fn rows_left_out(brand: &str, names: &[String]) {
+    let Some((store, _)) = HOME.get() else {
+        return;
+    };
+    for line in left_out_lines(brand, names) {
+        journal_unknown(store, line);
+    }
+}
+
 /// What one start's answer journals (9ad07 12-18: never silent): a list not believed (`why`,
 /// and whether one was there), or each row left out for its shape. A list refused for
 /// `no_token_source` also says which account fields were there (`keys`: names of a fixed list
@@ -1220,6 +1247,66 @@ mod tests {
                 "reason: logged_out_taken {why}"
             );
         }
+    }
+
+    /// 9ad07 pv8 (FACTS-pv8-real-model-list r3 (d)1): a row of the answer that aibd's reading
+    /// leaves out (a resolved model of another shape, an odd value, or past the most kept) is
+    /// journalled by its alias name, or "" for anything else; at most four; a kept row never.
+    #[test]
+    fn a_row_the_answer_reading_leaves_out_is_said_by_its_name_only() {
+        let mut rows = vec![
+            json!({"value": "opus", "resolvedModel": "claude-opus-5-5"}),
+            json!({"value": "fable", "resolvedModel": "claude-fable-5-2[1m]"}),
+            json!({"value": "Odd Value!", "resolvedModel": "claude-x"}),
+            json!({"value": 7, "resolvedModel": "claude-y"}),
+        ];
+        for i in 0..20 {
+            rows.push(json!({"value": format!("m{i}"), "resolvedModel": format!("claude-m{i}")}));
+        }
+        let v = json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": "x", "response": {"models": rows}}});
+        let kept = crate::seat_skills::models_of(&v);
+        assert_eq!(kept.len(), 20);
+        let out = crate::seat_skills::models_left_out(&v);
+        assert_eq!(
+            out,
+            ["fable", "Odd Value!", "", "m19"],
+            "reason: left_out_not_named"
+        );
+        assert_eq!(kept.len() + out.len(), 24, "reason: left_out_not_named");
+        let lines = left_out_lines("claude", &out);
+        assert_eq!(
+            lines,
+            [
+                json!({"provider": "claude", "why": WHY_ROW_SHAPE, "alias": "fable"}),
+                json!({"provider": "claude", "why": WHY_ROW_SHAPE, "alias": ""}),
+                json!({"provider": "claude", "why": WHY_ROW_SHAPE, "alias": ""}),
+                json!({"provider": "claude", "why": WHY_ROW_SHAPE, "alias": "m19"}),
+            ],
+            "reason: left_out_not_said"
+        );
+        let many: Vec<String> = (0..9).map(|i| format!("x{i}")).collect();
+        assert_eq!(
+            left_out_lines("claude", &many).len(),
+            MAX_DROPPED_JOURNAL,
+            "reason: left_out_not_capped"
+        );
+        let ok = json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": "x", "response": {"models": [
+                {"value": "opus", "resolvedModel": "claude-opus-5-5"}]}}});
+        assert!(
+            crate::seat_skills::models_left_out(&ok).is_empty(),
+            "reason: kept_row_said"
+        );
+        // each answer read is said so (heard)
+        let src = include_str!("seat_skills.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains(concat!(
+                "    crate::model_seen::rows_left_out",
+                "(\"claude\", &models_left_out(&v));\n"
+            )),
+            "reason: left_out_not_said"
+        );
     }
 
     /// afb95 REVIEW-H4-login-shape-pv8 C3 (9ad07 12-18): a list refused for no_token_source

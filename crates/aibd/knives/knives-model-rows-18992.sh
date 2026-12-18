@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LV1–LV19, LJ1–LJ8, XB1–XB13 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
+# LV1–LV19, LJ1–LJ8, XB1–XB18 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
 # 數字版號，這非常重要」; afb95 H1–H4): each name the brand's CLI's own list gives (claude's
 # `initialize` models) shows what it runs, from the latest logged-in seat start of the account a new
 # seat takes; a name the list no longer gives is unknown again; an unchanged row keeps its time;
@@ -25,6 +25,9 @@ lk() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 lc() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::a_refused_login_says_which_listed_account_fields_were_there \
         -- cargo test -p aibd --locked --lib model_seen::tests::a_refused_login_says_which_listed_account_fields_were_there; }
+lr() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail model_seen::tests::a_row_the_answer_reading_leaves_out_is_said_by_its_name_only \
+        -- cargo test -p aibd --locked --lib model_seen::tests::a_row_the_answer_reading_leaves_out_is_said_by_its_name_only; }
 lo() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::only_the_version_body_reads_the_clis_list \
         -- cargo test -p aibd --locked --lib model_seen::tests::only_the_version_body_reads_the_clis_list; }
@@ -134,3 +137,16 @@ lc crates/aibd/src/model_seen.rs '            if why == "no_token_source" {' '  
 lc crates/aibd/src/seat_skills.rs 'const ACCOUNT_KEYS: [&str; 6] = [' 'const ACCOUNT_KEYS: [&str; 7] = ["zzOddKey",'
 # XB13 a listed field there is not said (red on keys_not_said)
 lc crates/aibd/src/seat_skills.rs '        .filter(|k| account.contains_key(**k))' '        .filter(|k| account.contains_key(**k) && **k != "email")'
+# XB14–XB18 (9ad07 pv8, FACTS-pv8-real-model-list r3 (d)1: a row the answer's reading leaves out is said)
+# XB14 a row of another shape is not said (red on left_out_not_named)
+lr crates/aibd/src/seat_skills.rs '        if model_row_ok(m) && kept < MAX_MODELS {' '        if (model_row_ok(m) || true) && kept < MAX_MODELS {'
+# XB15 a row past the most kept is not said (red on left_out_not_named)
+lr crates/aibd/src/seat_skills.rs '        if model_row_ok(m) && kept < MAX_MODELS {' '        if model_row_ok(m) && (kept < MAX_MODELS || true) {'
+# XB16 a name that is not an alias is journalled (red on left_out_not_said)
+lr crates/aibd/src/model_seen.rs '            let alias = if alias_shape(n) { n.as_str() } else { "" };' \
+   '            let alias = if alias_shape(n) || true { n.as_str() } else { "" };'
+# XB17 rows said are not capped (red on left_out_not_capped)
+lr crates/aibd/src/model_seen.rs '    names[..names.len().min(MAX_DROPPED_JOURNAL)]' '    names[..names.len().min(MAX_DROPPED_JOURNAL + 9)]'
+# XB18 an answer's rows left out are not journalled (red on left_out_not_said)
+lr crates/aibd/src/seat_skills.rs '    crate::model_seen::rows_left_out("claude", &models_left_out(&v));' \
+   '    crate::model_seen::rows_left_out("claude", &models_left_out(&v)[..0]);'

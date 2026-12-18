@@ -145,6 +145,9 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
     };
     // the models the session said it takes, and what its default runs (DESIGN-model-live §2/§3)
     let models = models_of(&v);
+    // 9ad07 pv8 (FACTS-pv8-real-model-list r3 (d)1): a row the filter leaves out is said, not
+    // silent (its name only)
+    crate::model_seen::rows_left_out("claude", &models_left_out(&v));
     if let Some(d) = models
         .iter()
         .find(|m| m["value"] == "default")
@@ -304,13 +307,8 @@ pub fn models_of(v: &Value) -> Vec<Value> {
         return Vec::new();
     };
     list.iter()
-        .filter(|m| {
-            m["value"].as_str().is_some_and(crate::model_live::value_ok)
-                && m["resolvedModel"]
-                    .as_str()
-                    .is_some_and(aib_seatopen::model_shape)
-        })
-        .take(20)
+        .filter(|m| model_row_ok(m))
+        .take(MAX_MODELS)
         .map(|m| {
             json!({
                 "value": m["value"],
@@ -320,6 +318,40 @@ pub fn models_of(v: &Value) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+/// Most rows of one answer's `models` kept ([`models_of`]).
+const MAX_MODELS: usize = 20;
+
+/// A row of the answer's `models` that [`models_of`] keeps: a plain `value` and a model-shaped
+/// `resolvedModel`.
+fn model_row_ok(m: &Value) -> bool {
+    m["value"].as_str().is_some_and(crate::model_live::value_ok)
+        && m["resolvedModel"]
+            .as_str()
+            .is_some_and(aib_seatopen::model_shape)
+}
+
+/// The `value`s (as said; "" when not a string) of the answer's `models` rows [`models_of`]
+/// leaves out: of another shape, or past [`MAX_MODELS`] (9ad07 pv8: never silent). Only
+/// [`crate::model_seen::rows_left_out`] reads them, and journals an alias name or "".
+pub fn models_left_out(v: &Value) -> Vec<String> {
+    let Some(list) = v
+        .pointer("/response/response/models")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut kept = 0;
+    let mut out = Vec::new();
+    for m in list {
+        if model_row_ok(m) && kept < MAX_MODELS {
+            kept += 1;
+        } else {
+            out.push(m["value"].as_str().unwrap_or_default().to_owned());
+        }
+    }
+    out
 }
 
 /// The commands of a `control_response` to aibd's own request; `None` for any other line.
