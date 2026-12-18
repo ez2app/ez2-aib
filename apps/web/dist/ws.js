@@ -159,7 +159,7 @@
   //   像密碼或鑰匙的那一行整行不存(同 SECRETISH);全都像 ⇒「這段沒存」。送出成功就刪。重新整理後輸入框是空的才放回,寫「已還原 〈時間〉 存的草稿」;
   //   輸入框已經有字(例如重新配對拿回的)不蓋。存取只走 draftStore(put / get / drop / all):第二段換成 aibd draft_put / draft_get 只換這一層。
   //   Ez2 主機那一框(DRAFTS_HERE false)不存不拿;分頁的 sessionStorage 讀寫不了(私密模式、滿了)⇒ 照實寫沒存
-  const DS_KEY = 'aib.ws.drafts.v1', DS_SECS_KEY = 'aib.r40.draftSecs', DS = { t: 0, m: '', rest: {} };
+  const DS_KEY = 'aib.ws.drafts.v1', DS_SECS_KEY = 'aib.r40.draftSecs', DS = { t: 0, m: '', n: 0, rest: {} };
   const draftStore = {
     all() { try { const j = JSON.parse(sessionStorage.getItem(DS_KEY) || 'null'); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch (e) { return {}; } },
     get(m) { const x = draftStore.all()[m]; return x && typeof x.t === 'string' && x.t && Number.isFinite(x.at) ? x : null; },
@@ -176,18 +176,22 @@
   const dsStamp = (ms) => { const d = new Date(ms), p = (x) => String(x).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); };
   const dsSecs = () => { let v = NaN; try { v = Number(localStorage.getItem(DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 3; };
   const dsWho = (m) => (m === 'shared' ? dsW('shared') : m === 'node' ? dsW('node') : typeof seatById === 'function' && seatById(m) ? seatShort(seatById(m)) : m);
+  // 排著的時候出現了新的錯誤 / 提醒(沒送出、這裡不能用),或人已經換到別的對話 ⇒ 只存、不說話,不蓋掉那一句(aeb5c M1)
+  const dsQuiet = (m) => S.mode !== m || ((S.hintN || 0) !== DS.n && /^(err|warn)$/.test(S.hintKind || ''));
   function dsSave(m) {
+    const say1 = dsQuiet(m) ? () => {} : say;
     DS.t = 0; if (!DRAFTS_HERE || !m) return;
     const t = String(S.drafts[m] || '');
     if (!t.trim()) { draftStore.drop(m); return; }
     let secret = 0; const keep = t.split('\n').filter((l) => { if (SECRETISH.test(l)) { secret += 1; return false; } return true; }).join('\n');
-    if (!keep.trim()) { draftStore.drop(m); say(dsW('none'), 'warn'); return render(); }
+    if (!keep.trim()) { draftStore.drop(m); say1(dsW('none'), 'warn'); return render(); }
     const at = Date.now();
-    if (!draftStore.put(m, keep, at)) { say(dsW('fail', { w: dsWho(m) }), 'err'); return render(); }
-    say(dsW('saved', { t: dsStamp(at), w: dsWho(m) }) + (secret ? dsW('some', { n: secret }) : ''), secret ? 'warn' : ''); render();
+    if (!draftStore.put(m, keep, at)) { say1(dsW('fail', { w: dsWho(m) }), 'err'); return render(); }
+    say1(dsW('saved', { t: dsStamp(at), w: dsWho(m) }) + (secret ? dsW('some', { n: secret }) : ''), secret ? 'warn' : ''); render();
   }
   // 打字時:停手 n 秒才存一次(每打一個字重排,不是固定間隔輪詢)
-  function dsArm(m) { if (!DRAFTS_HERE) return; clearTimeout(DS.t); DS.m = m; DS.t = setTimeout(() => dsSave(m), dsSecs() * 1000); }
+  //   換到別的對話打字 ⇒ 前一個還沒存的先存掉(aeb5c L1);框空了 ⇒ 當場刪,不等(共同對話送出後馬上重新整理,送過的那句不會又回到框裡,aeb5c L2)
+  function dsArm(m) { if (!DRAFTS_HERE) return; clearTimeout(DS.t); if (DS.t && DS.m !== m) dsSave(DS.m); DS.t = 0; DS.m = m; DS.n = S.hintN || 0; if (!String(S.drafts[m] || '').trim()) { draftStore.drop(m); return; } DS.t = setTimeout(() => dsSave(m), dsSecs() * 1000); }
   // 送出成功:那一份刪掉,排著的存檔取消(不然「已送出」會被蓋掉)
   function dsSent(m) { if (DS.m === m) { clearTimeout(DS.t); DS.t = 0; } draftStore.drop(m); }
   // 重新整理後:輸入框(S.drafts)是空的才放回;記下時間,換到那個對話時提示列說「已還原」
@@ -8219,16 +8223,16 @@
   const attCap = () => { let a = null; try { const R = typeof window !== 'undefined' && window.parent !== window ? window.parent.r40data : null; a = attCapOf(R && R._ver); } catch (e) { a = null; } return a || attCapOf(typeof S !== 'undefined' ? S.version : null); };
   const attMax = () => { const a = attCap(); return a ? a.max : ATT_OLD; };
   const attFull = () => '附件一次最多 ' + attMax() + ' 個(圖、長文、檔案合計),先送出或拿掉一個';
-  const ATL = { open: false, miss: 0, sent: 0, left: 0, busy: false, msg: null };
+  const ATL = { open: false, miss: 0, sent: 0, left: 0, val: null, busy: false, msg: null };
   // 外框的「設定」那一頁、捲到「附件上限」(r40acct.openSet);拿不到外框(舊頁)就不放這顆
   const atlSetFn = () => { try { const A = window.parent !== window && window.parent.r40acct; return A && typeof A.openSet === 'function' ? A.openSet : null; } catch (e) { return null; } };
   // sent:共同對話先送了幾個(多的留在輸入框,不是沒放進來;afb95 L2)
-  function attOver(miss, sent) { ATL.open = true; ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0; ATL.left = ATL.sent ? miss : 0; ATL.miss = !ATL.sent && Number.isInteger(miss) && miss > 0 ? miss : 0; ATL.msg = null; CT.note = attFull(); atlPaint(); }
+  function attOver(miss, sent) { ATL.open = true; ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0; ATL.left = ATL.sent ? miss : 0; ATL.miss = !ATL.sent && Number.isInteger(miss) && miss > 0 ? miss : 0; ATL.msg = null; ATL.val = null; CT.note = attFull(); atlPaint(); }
   if (typeof window !== 'undefined') { window.__attMax = attMax; window.__attOver = attOver; window.__attSet = (n) => attSetLocal(n); window.__sharedBack = sharedBack; } // 共同對話送出(r40-chat-data.js __say)用同一個數字、同一個小窗
   function atlHtml() {
     if (!ATL.open) return '';
     const a = attCap(), n = attMax(), can = !!(a && Number.isInteger(a.ceiling) && hasAct(ATL_SET) === true), lo = a && Number.isInteger(a.min) && a.min >= 1 ? a.min : 1, dis = ATL.busy ? ' disabled' : '';
-    const set = can ? `<div class="atlset"><span>改成</span><input type="number" class="atlnum" data-atlnum min="${lo}" max="${a.ceiling}" step="1" value="${n}" aria-label="${esc('一次最多幾個(' + lo + '–' + a.ceiling + ')')}"${dis}><span>個</span><button type="button" class="k" data-atlset${dis}>改成這個數</button></div>` : !a ? `<p class="dim">${esc('這版 AIB 固定一次最多 ' + ATT_OLD + ' 個,要新版才能改')}</p>` : '';
+    const set = can ? `<div class="atlset"><span>改成</span><input type="number" class="atlnum" data-atlnum min="${lo}" max="${a.ceiling}" step="1" value="${Number.isFinite(ATL.val) ? ATL.val : n}" aria-label="${esc('一次最多幾個(' + lo + '–' + a.ceiling + ')')}"${dis}><span>個</span><button type="button" class="k" data-atlset${dis}>改成這個數</button></div>` : !a ? `<p class="dim">${esc('這版 AIB 固定一次最多 ' + ATT_OLD + ' 個,要新版才能改')}</p>` : '';
     const m = ATL.msg ? `<p class="atlmsg${ATL.msg.bad ? ' bad' : ''}" role="${ATL.msg.bad ? 'alert' : 'status'}">${esc(ATL.msg.text)}</p>` : '';
     return `<div class="atlbox" role="dialog" aria-modal="true" aria-labelledby="atlh"><b id="atlh">${esc('一次最多 ' + n + ' 個')}</b><p>${esc('圖、長文、檔案合計。')}</p>${ATL.sent ? `<p>${esc('這次先送 ' + ATL.sent + ' 個,還有 ' + ATL.left + ' 個留在輸入框,可以再送一次。')}</p>` : ''}${ATL.miss ? `<p>${esc('這次有 ' + ATL.miss + ' 個沒放進來。')}</p>` : ''}${set}${m}<div class="atlbtns">${atlSetFn() ? '<button type="button" class="k" data-atlgo>前往設定</button>' : ''}<button type="button" class="k on" data-atlok>知道了</button></div></div>`;
   }
@@ -8245,11 +8249,11 @@
   async function atlSave(v) {
     const a = attCap(); if (ATL.busy || !a || !Number.isInteger(a.ceiling) || hasAct(ATL_SET) !== true) return;
     const lo = Number.isInteger(a.min) && a.min >= 1 ? a.min : 1;
-    if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { ATL.msg = { bad: true, text: '要是 ' + lo + ' 到 ' + a.ceiling + ' 之間的整數' }; atlPaint(); return; }
-    ATL.busy = true; ATL.msg = null; atlPaint();
+    if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { ATL.val = v; ATL.msg = { bad: true, text: '要是 ' + lo + ' 到 ' + a.ceiling + ' 之間的整數' }; atlPaint(); return; }
+    ATL.busy = true; ATL.msg = null; ATL.val = v; atlPaint();
     try {
       const r = await act(ATL_SET, { max: v }), got = r && Number.isInteger(r.max) ? r.max : v;
-      attSetLocal(got); ATL.msg = { bad: false, text: '已改成一次最多 ' + got + ' 個' }; CT.note = '';
+      attSetLocal(got); ATL.val = null; ATL.msg = { bad: false, text: '已改成一次最多 ' + got + ' 個' }; CT.note = '';
     } catch (e) { ATL.msg = { bad: true, text: rgCode(e) === 'page_only' ? '只能在這台 AIB 自己的頁面改。' : '沒改成:' + errText(e) }; }
     ATL.busy = false; atlPaint(); render();
   }
@@ -16463,7 +16467,7 @@
   }
 
   // ---------- 動作 ----------
-  function say(msg, kind) { S.hint = (typeof fpSay === 'function' ? fpSay : (t) => t)(msg); S.hintKind = kind || ''; } // 3e53b 2a6a99a871 L1:提示列也跟平台走
+  function say(msg, kind) { S.hintN = (S.hintN || 0) + 1; S.hint = (typeof fpSay === 'function' ? fpSay : (t) => t)(msg); S.hintKind = kind || ''; } // 3e53b 2a6a99a871 L1:提示列也跟平台走
   // 6770f(fc7f9 FINDING-seatopen-403 1–6,Andy 17:4x 連按 7 次):aibd 的 next_hms = 下兩個能跳確認的時刻(HH:MM:SS);同一刻兩格就寫「可按 2 次」
   // c2f0b 9778bccc3f M1:時刻由 next_at(秒)照這台瀏覽器的本機時區寫(aibd 不再給 next_hms;Windows 沒有 date 程式、給不出來)
   const fpLimHms = (b) => (b && Array.isArray(b.next_at) ? b.next_at.map(epHms) : b && Array.isArray(b.next_hms) ? b.next_hms.map(String) : []).filter((x) => /^\d\d:\d\d:\d\d$/.test(x)).map((x) => x.slice(0, 5)).slice(0, 2);

@@ -406,6 +406,7 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 /* r46 這裡不能用的指令(9ad07 (d)):對話那一行與斜線選單灰列後面的去處鈕;選單那一列字變淡、不能選(鈕照常亮,能點) */
 .cmdgo{margin-left:8px;padding:1px 10px;font:inherit;font-size:12px;line-height:1.6;color:var(--gold);background:none;border:1px solid var(--gold);border-radius:999px;cursor:pointer}
 .cmdgo:hover,.cmdgo:focus-visible{background:var(--gold);color:var(--bg)}
+:root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300);border-color:var(--gold-tx,#8a6300)}:root[data-theme=light] .cmdgo:hover,:root[data-theme=light] .cmdgo:focus-visible{background:var(--gold-tx,#8a6300);color:#fff}
 .slpop .slr.off{cursor:default;opacity:1}
 .slpop .slr.off:hover{background:none}
 .slpop .slr.off>b{opacity:.65}

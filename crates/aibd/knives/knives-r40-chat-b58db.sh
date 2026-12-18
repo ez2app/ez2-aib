@@ -1416,18 +1416,18 @@ k r40/r40-owner.js "String((x && x.v) || '')])" "kt(String((x && x.v) || ''))])"
 k r40/r40-cmd.js "fin = (t, k) => { w.text = t; w.kind = k;" "fin = (t, k) => { say(s, t, k);"
 # CK837 「最近使用」少了日文(先紅在 r41_i18n_table_whole;後面還有 r46_slash_recent_lang)
 k r40/r40-i18n.js "['Recently used', '最近使ったもの'," "['Recently used', '',"
-# CK636 草稿暫存預設秒數不是 3(reason: r46_draft_secs_setting —— 9ad07「預設 3 秒、設定 1–30」)
+# CK636 草稿暫存預設秒數不是 3(reason: r46_draft_saved_after_pause —— 先紅;r46_draft_secs_setting 排在後面 —— 9ad07「預設 3 秒、設定 1–30」)
 k ws.js "DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 3;" "DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 5;"
 # CK637 一打字就存、不等停手(reason: r46_draft_saved_after_pause —— Andy「打完字停下來的 n 秒內」)
 k ws.js "DS.t = setTimeout(() => dsSave(m), dsSecs() * 1000);" "dsSave(m);"
 # CK638 再打字沒取消前一個排著的存檔(一直打會一直存)(reason: r46_draft_saved_after_pause)
-k ws.js "if (!DRAFTS_HERE) return; clearTimeout(DS.t); DS.m = m;" "if (!DRAFTS_HERE) return; DS.m = m;"
+k ws.js "if (!DRAFTS_HERE) return; clearTimeout(DS.t); if (DS.t" "if (!DRAFTS_HERE) return; if (DS.t"
 # CK639 只存在分頁卻寫「已儲存」(reason: r46_draft_saved_after_pause —— 9ad07「字照實…不寫『已儲存』」)
 k ws.js "saved: '{t} · {w} 已暫存(這個分頁)'" "saved: '{t} · {w} 已儲存'"
 # CK640 像密碼的那一行也存進分頁(reason: r46_draft_secret_line_not_kept)
 k ws.js "const keep = t.split('\n').filter((l) => { if (SECRETISH.test(l)) { secret += 1; return false; } return true; })" "const keep = t.split('\n').filter((l) => true)"
 # CK641 全都像密碼時,上一份舊草稿還留著(reason: r46_draft_all_secret_none)
-k ws.js "if (!keep.trim()) { draftStore.drop(m); say(dsW('none')" "if (!keep.trim()) { say(dsW('none')"
+k ws.js "if (!keep.trim()) { draftStore.drop(m); say1(dsW('none')" "if (!keep.trim()) { say1(dsW('none')"
 # CK642 分頁存不了也不說(reason: r46_draft_store_fail_said)
 k ws.js "if (!draftStore.put(m, keep, at)) {" "if (!draftStore.put(m, keep, at) && false) {"
 # CK643 送出成功後暫存的草稿沒刪,重新整理又冒出來(reason: r46_draft_dropped_on_send)
@@ -1492,12 +1492,12 @@ k ws.js "const attMax = () => { const a = attCap(); return a ? a.max : ATT_OLD; 
 k ws.js "a = attCapOf(R && R._ver); } catch (e) { a = null; }" "a = null; } catch (e) { a = null; }"
 # CK672 舊 aibd 沒報也當 8(它只收 4,送出整封被擋)(reason: attach_media_rules —— 舊的接線檢查先紅;r46_att_max_from_aibd 同一件事排在後面)
 k ws.js "const ATT_OLD = 4, ATL_SET" "const ATT_OLD = 8, ATL_SET"
-# CK673 一次貼太多張只出一行字、不跳小窗(reason: att_max_counts_text —— Andy「如果超過，要跳出限置頁可設定」)
+# CK673 一次貼太多張只出一行字、不跳小窗(reason: r46_att_every_over_opens —— 先紅;att_max_counts_text 排在後面 —— Andy「如果超過，要跳出限置頁可設定」)
 k ws.js "if (good.length > room) { say1(attFull()); attOver(good.length - room); }" "if (good.length > room) { say1(attFull()); }"
 # CK674 小窗沒說這次幾個沒放進來(reason: r46_att_over_dialog)
 k ws.js '${ATL.miss ? `<p>${esc(' '${false ? `<p>${esc('
 # CK675 小窗收超出範圍的數字照送(reason: r46_att_set_inline)
-k ws.js "if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { ATL.msg" "if (false) { ATL.msg"
+k ws.js "if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { ATL.val" "if (false) { ATL.val"
 # CK676 小窗改好了,外框與這一框還是舊數字(reason: r46_att_set_inline)
 k ws.js "{ const a = attCapOf(v); if (a) a.max = n; }" "{ }"
 # CK677 aibd 回 too_many_attachments 時不跳小窗、不換數字(reason: r46_att_every_over_opens)
@@ -1520,15 +1520,15 @@ k r40/r40-chat-data.js "const all = c.imgs || [], most = typeof window.__attMax 
 k r40/r40-chat-data.js "for (const k of rest) if (window.__compose) window.__compose.add(k);" ""
 # CK686 拿掉窄畫面短句那段 @media,窄畫面又回到長句、「看得到」後面被省略號吃(reason: r46_group_marker_short_true —— aeb5c L1;改的是產生檔,r40_regen_equals_dist 也會紅)
 k r40/chat.css "@media (max-width:800px){" "@media (max-width:1px){x"
-# CK687 中文短句換回不實的「有 @ 只送給」(reason: r46_group_marker_short_true —— afb95 M1:有 @ 那句別的 AI 一樣讀得到)
+# CK687 中文短句換回不實的「有 @ 只送給」(reason: r40_regen_equals_dist —— 先紅;r46_group_marker_short_true 排在後面 —— afb95 M1:有 @ 那句別的 AI 一樣讀得到)
 k r40/chat.css "沒 @ 叫全部回、有 @ 只叫到的" "沒 @ 送全部、有 @ 只送給他"
-# CK688 英文短句前段太長,360px 時「can read」也被省略號吃(reason: r46_group_marker_short_fits_360 —— afb95 L1 條件 2,算的寬度、不是量的)
+# CK688 英文短句前段太長,360px 時「can read」也被省略號吃(reason: r40_regen_equals_dist —— 先紅;r46_group_marker_short_fits_360 排在後面 —— afb95 L1 條件 2,算的寬度、不是量的)
 k r40/chat.css "Group chat · every AI can read · no @ asks all" "Group chat in this shared room with all the seats · every AI can read · no @ asks all"
-# CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動;下一行第二個字串裡真的有一個 U+200B)(reason: r46_group_marker_no_hidden_chars —— afb95 L1 條件 3)
+# CK689 韓文短句「없으면」後面夾一個零寬空白(看得到那段不動;下一行第二個字串裡真的有一個 U+200B)(reason: r40_regen_equals_dist —— 先紅;r46_group_marker_no_hidden_chars 排在後面 —— afb95 L1 條件 3)
 k r40/chat.css "@ 없으면 모두, @ 하면 그 AI만" "@ 없으면​ 모두, @ 하면 그 AI만"
-# CK690 不知道版號的別名列又寫回長句(reason: r40_r22_model_menu —— 18992 r46 模型列:只寫別名 + 一小句)
+# CK690 不知道版號的別名列又寫回長句(reason: r40_models_catalog_labels —— 先紅;r40_r22_model_menu 排在後面 —— 18992 r46 模型列:只寫別名 + 一小句)
 k r40/r40-data.js "return tr('{a} · 還不知道版號'" "return tr('{a}(還沒有夥伴說過它是哪一版)'"
-# CK691 英文那一小句沒翻(reason: r40_r22_model_menu —— 四語)
+# CK691 英文那一小句沒翻(reason: r40_r22_every_key —— 先紅;r40_r22_model_menu 排在後面 —— 四語)
 k r40/r40-data.js "'{a} · 還不知道版號': '{a} · version not known yet'" "'{a} · 還不知道版號x': '{a} · version not known yet'"
 # CK848 共同對話打 /login 攔下了卻看不到說明(那一行被群組那一層蓋著)(reason: r46_nothere_shared_said)
 k r40/r40-cmd.js "if (sh && typeof window.__wsSay === 'function') window.__wsSay(m, 'err');" ""
@@ -1552,6 +1552,16 @@ k r40/r40-chat-data.js "window.__attOver(rest.length, imgs.length);" "window.__a
 k ws.js "ATL.sent = Number.isInteger(sent) && sent > 0 ? sent : 0;" "ATL.sent = 0;"
 # CK858 打 /login 框下還寫「會送給全部」(reason: r46_nothere_no_send_all_hint —— afb95 N1)
 k r40/r40-chat-data.js "!String(v).match(AT) && !cmdOff(v);" "!String(v).match(AT);"
+# CK859 送出失敗的紅字,停手 3 秒後被「已暫存」蓋掉(reason: r46_draft_keeps_error_said —— aeb5c M1)
+k ws.js "const say1 = dsQuiet(m) ? () => {} : say;" "const say1 = say;"
+# CK860 人換到別的對話,「某某 已暫存」寫在這一個的框下(reason: r46_draft_keeps_error_said —— afb95 N2)
+k ws.js "const dsQuiet = (m) => S.mode !== m || " "const dsQuiet = (m) => "
+# CK861 甲打完 3 秒內換到乙打字,甲的沒存(reason: r46_draft_switch_saves_both —— aeb5c L1)
+k ws.js "if (DS.t && DS.m !== m) dsSave(DS.m);" ""
+# CK862 共同對話送出後馬上重新整理,送過的那句又回到框裡(reason: r46_draft_emptied_dropped_now —— aeb5c L2)
+k ws.js "{ draftStore.drop(m); return; } DS.t = setTimeout" "{ } DS.t = setTimeout"
+# CK863 淺色的去處鈕字太淡(reason: r46_nothere_grey_drawn —— aeb5c L3)
+k r40/r40-extra.css ":root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300)" ":root[data-theme=light] .cmdgo{color:var(--gold)"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

@@ -6906,7 +6906,7 @@ lateChecks.push((async () => {
     const c = { S, timers, hints, ss, document: { documentElement: { getAttribute: (k) => (k === 'data-part' ? o.part || null : null) } },
       sessionStorage: { getItem: (k) => (k in ss ? ss[k] : null), setItem: (k, v) => { if (o.full) throw new Error('quota'); ss[k] = String(v); }, removeItem: (k) => { delete ss[k]; } },
       localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, askLang: () => o.lang || 'zh-TW', seatById: (id) => S.seats.find((x) => x.seat_id === id), seatShort: (x) => x.name,
-      say: (m, k) => { S.hint = m; S.hintKind = k || ''; hints.push(m); }, render: () => {}, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].off = true; } };
+      say: (m, k) => { S.hintN = (S.hintN || 0) + 1; S.hint = m; S.hintKind = k || ''; hints.push(m); }, render: () => {}, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].off = true; } };
     vm.createContext(c); vm.runInContext(SEC + '\n' + dh + '\n' + ws.slice(a, b) + '\nthis.T = { draftStore, dsArm, dsSave, dsSent, dsBack, dsTell, DS, DS_L, DS_KEY };', c); return c; };
   const fire = (c) => { const t = c.timers.filter((x) => !x.off).pop(); if (t) t.f(); return t; };
   const STAMP = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
@@ -6914,7 +6914,7 @@ lateChecks.push((async () => {
   { const c = mk(); c.S.drafts.seat_a = '還沒送的字'; c.T.dsArm('seat_a'); c.T.dsArm('seat_a'); const t = fire(c) || {}, got = JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}').seat_a || {};
     const [st, rest] = c.S.hint.split(' · ');
     ok(t.ms === 3000 && (c.timers[0] || {}).off === true && got.t === '還沒送的字' && Number.isFinite(got.at) && STAMP.test(st) && rest === '甲 已暫存(這個分頁)' && !/已儲存/.test(c.S.hint) && c.S.hintKind === '', 'reason: r46_draft_saved_after_pause ' + JSON.stringify([t && t.ms, c.S.hint, got]));
-    ok(['7', '99', '0', '2.5'].map((v) => { const d = mk({ ls: { 'aib.r40.draftSecs': v } }); d.T.dsArm('seat_a'); return (d.timers[0] || {}).ms; }).join() === '7000,3000,3000,3000', 'reason: r46_draft_secs_setting');
+    ok(['7', '99', '0', '2.5'].map((v) => { const d = mk({ ls: { 'aib.r40.draftSecs': v }, drafts: { seat_a: '字' } }); d.T.dsArm('seat_a'); return (d.timers[0] || {}).ms; }).join() === '7000,3000,3000,3000', 'reason: r46_draft_secs_setting');
     const sh = mk({ mode: 'shared' }); sh.S.drafts.shared = '大家好'; sh.T.dsArm('shared'); fire(sh); ok(/ · 共同對話 已暫存\(這個分頁\)$/.test(sh.S.hint), 'reason: r46_draft_shared_named ' + sh.S.hint); }
   // 像密碼的行整行不存、數段數;全都像 ⇒ 這段沒存,也不留舊的
   { const c = mk(); c.S.drafts.seat_a = '第一行\nsk-ant-api03-' + 'A'.repeat(40) + '\n第三行'; c.T.dsArm('seat_a'); fire(c); const got = JSON.parse(c.ss['aib.ws.drafts.v1']).seat_a;
@@ -6927,6 +6927,15 @@ lateChecks.push((async () => {
     const d = mk(); d.S.drafts.seat_a = '字'; d.T.dsArm('seat_a'); fire(d); d.S.drafts.seat_a = ''; d.T.dsArm('seat_a'); fire(d); const gone = !('aib.ws.drafts.v1' in d.ss);
     d.S.drafts.seat_a = '要送的'; d.T.dsArm('seat_a'); fire(d); d.S.drafts.seat_a = '要送的2'; d.T.dsArm('seat_a'); d.T.dsSent('seat_a'); const n = d.hints.length;
     ok(gone && !('aib.ws.drafts.v1' in d.ss) && (d.timers[d.timers.length - 1] || {}).off === true && d.hints.length === n, 'reason: r46_draft_dropped_on_send ' + JSON.stringify(d.ss)); }
+  // 排著存檔時送出失敗 ⇒ 那句錯誤留著,草稿照存(aeb5c M1);同一句錯誤第二次也留著;人換到別的對話 ⇒ 安靜存
+  { const c = mk(); c.S.drafts.seat_a = '字'; c.T.dsArm('seat_a'); c.say('沒送出:連不到 AIB', 'err'); fire(c); const h1 = c.S.hint, k1 = !!JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}').seat_a;
+    c.S.drafts.seat_a = '字2'; c.T.dsArm('seat_a'); c.say('沒送出:連不到 AIB', 'err'); fire(c); const h2 = c.S.hint; c.S.drafts.seat_a = '字3'; c.T.dsArm('seat_a'); fire(c); const h3 = c.S.hint;
+    const d = mk(); d.S.drafts.seat_a = '字'; d.T.dsArm('seat_a'); d.S.mode = 'shared'; d.S.hint = ''; fire(d);
+    ok(h1 === '沒送出:連不到 AIB' && k1 && h2 === h1 && / · 甲 已暫存\(這個分頁\)$/.test(h3) && d.S.hint === '' && !!JSON.parse(d.ss['aib.ws.drafts.v1']).seat_a && /function say\(msg, kind\) \{ S\.hintN = \(S\.hintN \|\| 0\) \+ 1;/.test(ws), 'reason: r46_draft_keeps_error_said ' + JSON.stringify([h1, h2, h3, d.S.hint])); }
+  // 甲打完馬上換到共同對話打字 ⇒ 兩份都存;框空了當場刪,不等 n 秒
+  { const c = mk(); c.S.drafts.seat_a = '甲的'; c.T.dsArm('seat_a'); c.S.mode = 'shared'; c.S.drafts.shared = '大家的'; c.T.dsArm('shared'); fire(c); const o = JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}');
+    ok((o.seat_a || {}).t === '甲的' && (o.shared || {}).t === '大家的', 'reason: r46_draft_switch_saves_both ' + JSON.stringify(o));
+    c.S.drafts.shared = ''; c.T.dsArm('shared'); const z = JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}'); ok(!z.shared && !!z.seat_a, 'reason: r46_draft_emptied_dropped_now ' + JSON.stringify(z)); }
   // 重新整理:輸入框空的才放回、說「已還原 〈時間〉」;已有字不蓋、說「沒放回」;別格的等換過去才說
   { const at = new Date(2026, 11, 18, 9, 5, 7).getTime(), ss = { 'aib.ws.drafts.v1': JSON.stringify({ seat_a: { t: '舊草稿', at }, shared: { t: '共同的', at }, seat_b: { t: '', at }, seat_c: { t: 'x', at: 'bad' } }) };
     const c = mk({ ss: Object.assign({}, ss) }); c.T.dsBack();
@@ -6978,9 +6987,9 @@ lateChecks.push((async () => {
     { const g = mkA(); g.T.attOver(2, 8); const hg = g.T.atlHtml(); g.T.attOver(1); const h1 = g.T.atlHtml(); ok(hg.includes('<p>這次先送 8 個,還有 2 個留在輸入框,可以再送一次。</p>') && !hg.includes('沒放進來') && h1.includes('這次有 1 個沒放進來') && !h1.includes('這次先送'), 'reason: r46_att_over_shared_says_sent ' + hg.slice(0, 300)); } }
   // 小窗裡當場改:範圍外不送;範圍內送 attach_limit_set {max},這一框和外框讀到的都換;page_only 照說
   { const outer = { capabilities: { attach: { max: 8, min: 1, ceiling: 12 } } }, c = mkA({ outer }); c.T.attOver(1);
-    await c.T.atlSave(13); const bad = c.T.ATL.msg && c.T.ATL.msg.text, n0 = c.calls.length; await c.T.atlSave(10);
+    await c.T.atlSave(13); const bad = c.T.ATL.msg && c.T.ATL.msg.text, badH = c.T.atlHtml(), n0 = c.calls.length; await c.T.atlSave(10);
     const f = mkA({ fail: 'page_only' }); f.T.attOver(1); await f.T.atlSave(5);
-    ok(bad === '要是 1 到 12 之間的整數' && n0 === 0 && JSON.stringify(c.calls) === '[["attach_limit_set",{"max":10}]]' && c.T.attMax() === 10 && outer.capabilities.attach.max === 10 && c.S.version.capabilities.attach.max === 10 && c.T.ATL.msg.text === '已改成一次最多 10 個'
+    ok(bad === '要是 1 到 12 之間的整數' && badH.includes('value="13"') && n0 === 0 && JSON.stringify(c.calls) === '[["attach_limit_set",{"max":10}]]' && c.T.attMax() === 10 && outer.capabilities.attach.max === 10 && c.S.version.capabilities.attach.max === 10 && c.T.ATL.msg.text === '已改成一次最多 10 個'
       && f.T.ATL.msg.bad && f.T.ATL.msg.text === '只能在這台 AIB 自己的頁面改。' && f.T.attMax() === 8, 'reason: r46_att_set_inline ' + JSON.stringify([bad, c.calls, c.T.ATL.msg, f.T.ATL.msg])); }
   // aibd 第二道(400 too_many_attachments {max, got}):換成它說的數字、跳同一個小窗;每個超過的地方都叫小窗
   ok(ws.includes("if (rgCode(e) === 'too_many_attachments') { const b = (e && e.body) || {}, mx = Number.isInteger(b.max) ? b.max : b.error && Number.isInteger(b.error.max) ? b.error.max : null; if (mx) attSetLocal(mx);") && ws.includes('attOver(0); } throw e; }')
@@ -19423,7 +19432,7 @@ lateChecks.push((async () => {
       vm.createContext(q); vm.runInContext(f + 'this.r = slItems().map((x) => x.name).join();', q); ok(q.r === 'compact' && k.X.notHere('co')[0].name === 'color', 'reason: r46_nothere_listed_once ' + q.r); } // CLI 清單有 /color:可選的那幾組不列,只在灰的那組
     ok(W2.includes("actRows(), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows('shared') : []).sort("), 'reason: r46_nothere_shared_row_drawn');
     const XC = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
-    ok(W2.includes('aria-label="skill 清單">${body}${nh}${L.length') && XC.includes('.slpop .slr.off>b{opacity:.65}') && XC.includes('.slpop .slr.off{cursor:default;opacity:1}') && /\.cmdgo\{[^}]*color:var\(--gold\)[^}]*border:1px solid var\(--gold\)/.test(XC), 'reason: r46_nothere_grey_drawn');
+    ok(W2.includes('aria-label="skill 清單">${body}${nh}${L.length') && XC.includes('.slpop .slr.off>b{opacity:.65}') && XC.includes('.slpop .slr.off{cursor:default;opacity:1}') && XC.includes(':root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300)') && XC.includes(':root[data-theme=light] .cmdgo:focus-visible{background:var(--gold-tx,#8a6300);color:#fff}') && /\.cmdgo\{[^}]*color:var\(--gold\)[^}]*border:1px solid var\(--gold\)/.test(XC), 'reason: r46_nothere_grey_drawn');
     // 外框開那一格:只收三個鍵;已開著不再按(lbOpen 再按一次會收起)
     const A = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), fa = A.slice(A.indexOf('  const LB_GO = '), A.indexOf('  window.r40acct = {'));
     const runLb = (cur, up) => { const calls = []; const b = { lbOpen: (x) => calls.push(x), LBC: cur, document: { querySelector: () => (up ? {} : null) } }; vm.createContext(b); vm.runInContext(fa + '\nthis.r = [openLb("ai"), openLb("host"), openLb("x")];', b); return [b.r, calls]; };
