@@ -408,6 +408,12 @@ impl Pace {
         cabin: &str,
         now: Instant,
     ) -> Result<(), &'static str> {
+        // Andy 12-18 (9ad07 r46): `unlimited` lifts the three stops (one seat's hour, the
+        // cabin's hour and its stop, the rounds between two seats); the minute's six stay, and
+        // every count goes on, so a move back finds them as they are
+        if self.level() == crate::talk_limit::Level::Unlimited {
+            return self.paced(from, to, cabin, now);
+        }
         if self.stopped.contains_key(cabin) {
             return Err("talk_cabin_stopped");
         }
@@ -430,6 +436,19 @@ impl Pace {
             self.pair_stopped.entry(pair).or_insert_with(unix_now);
             return Err("talk_round_limit");
         }
+        self.paced(from, to, cabin, now)
+    }
+
+    /// The minute's pace ([`PER_MINUTE`] from one seat to another), then the message counted in
+    /// the cabin's hour, the seat's hour and the pair's rounds.
+    fn paced(
+        &mut self,
+        from: &str,
+        to: &str,
+        cabin: &str,
+        now: Instant,
+    ) -> Result<(), &'static str> {
+        let pair = pair_of(from, to);
         let q = self
             .sent
             .entry((from.to_owned(), to.to_owned()))
@@ -620,6 +639,12 @@ pub fn set_level(level: crate::talk_limit::Level) -> crate::talk_limit::Level {
 /// One seat's hour now.
 pub fn level() -> crate::talk_limit::Level {
     pace().level()
+}
+
+/// The rounds `a` and `b` have sent each other since a person last spoke to either (the page's
+/// "N left" is [`ROUND_LIMIT`] less this).
+pub fn rounds_between(a: &str, b: &str) -> u32 {
+    pace().rounds.get(&pair_of(a, b)).copied().unwrap_or(0)
 }
 
 fn pace() -> std::sync::MutexGuard<'static, Pace> {
@@ -945,6 +970,14 @@ fn by_person(r: &aib_store::MessageRow) -> bool {
 /// A row a user folder page (or a carried pairing) wrote: a person, but not this machine's owner.
 fn from_user_page(r: &aib_store::MessageRow) -> bool {
     r.item.get("user_page").and_then(Value::as_bool) == Some(true)
+}
+
+/// Andy 12-18 (9ad07 r46): a row the person wrote themselves (their post calling this seat in
+/// a shared conversation or a project thread), once written into the seat, is the person
+/// speaking to it: its pairs count their rounds again, as when the person types in its own box.
+/// A user folder page's row is not the person.
+fn person_wrote(r: &aib_store::MessageRow) -> bool {
+    by_person(r) && !from_user_page(r)
 }
 
 /// D3 / D4 (DECISION-council-driveweb r1, a9136 PREREAD-drive-rust r1): the sender key of a work
@@ -1452,6 +1485,9 @@ pub async fn redeliver(st: AppState, seat: String) {
         };
         match tokio::task::spawn_blocking(write).await {
             Ok(Ok(w)) => {
+                if person_wrote(&r) {
+                    person_spoke(&seat);
+                }
                 // G13: this seat's turn came from that post; its answer goes back there
                 // (a late one is written at the end of another turn: that turn's answer is not
                 // its answer)
@@ -3081,6 +3117,62 @@ mod tests {
         );
     }
 
+    /// Andy 12-18 (9ad07 r46): `unlimited` lifts one seat's hour, the cabin's hour, a cabin
+    /// already stopped and the 40 rounds; the minute's six stay; the counts go on, so the
+    /// level moved back stops the pair as before.
+    #[test]
+    fn unlimited_lifts_the_three_stops_and_keeps_the_minute() {
+        use crate::talk_limit::Level;
+        let mut p = Pace {
+            level: Some(Level::Unlimited),
+            ..Pace::default()
+        };
+        let mut t = Instant::now();
+        // one pair, eleven seconds apart: past the 40 rounds and the seat's 60 in the hour
+        for i in 0..SEAT_PER_HOUR + 10 {
+            t += Duration::from_secs(11);
+            assert_eq!(
+                p.admit("a", "b", "c1", t),
+                Ok(()),
+                "reason: unlimited_held_a_pair_or_seat {i}"
+            );
+        }
+        // twelve seats two seconds apart: past the cabin's hour
+        let seats: Vec<String> = (0..12).map(|i| format!("s{i}")).collect();
+        for i in 0..CABIN_PER_HOUR + 5 {
+            t += Duration::from_secs(2);
+            let (x, y) = (&seats[i % 12], &seats[(i + 1) % 12]);
+            assert_eq!(
+                p.admit(x, y, "c2", t),
+                Ok(()),
+                "reason: unlimited_held_the_cabin {i}"
+            );
+        }
+        // a cabin stopped before the move goes on
+        p.stopped.insert("c3".into(), 0);
+        assert_eq!(
+            p.admit("m", "n", "c3", t),
+            Ok(()),
+            "reason: unlimited_kept_a_stopped_cabin"
+        );
+        // the minute's six stay
+        for _ in 0..PER_MINUTE {
+            p.admit("x", "y", "c4", t).unwrap();
+        }
+        assert_eq!(
+            p.admit("x", "y", "c4", t),
+            Err("talk_rate_limited"),
+            "reason: unlimited_lifted_the_minute"
+        );
+        // moved back: the rounds counted meanwhile hold the pair
+        p.level = Some(Level::Standard);
+        assert_eq!(
+            p.admit("b", "a", "c1", t + Duration::from_secs(60)),
+            Err("talk_round_limit"),
+            "reason: unlimited_did_not_count"
+        );
+    }
+
     /// 5d33a answer 2/3/6: a cabin's seats past [`CABIN_PER_HOUR`] in the hour stop the whole
     /// cabin, with a card; a person typing does not start it again, 繼續 does (the hour counted
     /// afresh); another cabin goes on.
@@ -3334,6 +3426,52 @@ mod tests {
             "reason: ambiguous_code_picked"
         );
         assert_eq!(resolve("zzzzz", mates.iter()).err(), Some("seat_not_found"));
+    }
+
+    /// Andy 12-18: the person's own post, written into a seat, is the person speaking to it; a
+    /// seat's row and a user folder page's row are not.
+    #[test]
+    fn only_the_persons_own_post_counts_as_the_person_speaking() {
+        let row = |from: &str, user_page: bool| {
+            let mut item = serde_json::Map::new();
+            item.insert("post_id".into(), json!("msg_p"));
+            item.insert("thread".into(), json!("t_0123456789abcdef"));
+            if from.starts_with("human:") {
+                item.insert("sender_kind".into(), json!("human"));
+            }
+            if user_page {
+                item.insert("user_page".into(), json!(true));
+            }
+            aib_store::MessageRow {
+                message_id: "msg_d".into(),
+                thread_id: "t_0123456789abcdef".into(),
+                from_key: from.into(),
+                to_key: "seat:b".into(),
+                created: String::new(),
+                created_unix: 0,
+                updated: String::new(),
+                rev: 1,
+                item,
+                body: Some("繼續".into()),
+                body_sha256: String::new(),
+                len: 6,
+                idem_owner: None,
+                idem_key: None,
+                journaled: false,
+            }
+        };
+        assert!(
+            person_wrote(&row("human:00000000000000aa", false)),
+            "reason: person_post_not_the_person"
+        );
+        assert!(
+            !person_wrote(&row("seat:a", false)),
+            "reason: seat_row_taken_as_the_person"
+        );
+        assert!(
+            !person_wrote(&row("human:00000000000000aa", true)),
+            "reason: user_page_taken_as_the_person"
+        );
     }
 
     /// 0eed7 2943d806 M1: a call in a thread says the thread, that the seat is called, and how
