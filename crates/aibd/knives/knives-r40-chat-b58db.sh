@@ -1416,10 +1416,46 @@ k r40/r40-owner.js "String((x && x.v) || '')])" "kt(String((x && x.v) || ''))])"
 k r40/r40-cmd.js "fin = (t, k) => { w.text = t; w.kind = k;" "fin = (t, k) => { say(s, t, k);"
 # CK837 「最近使用」少了日文(先紅在 r41_i18n_table_whole;後面還有 r46_slash_recent_lang)
 k r40/r40-i18n.js "['Recently used', '最近使ったもの'," "['Recently used', '',"
+# CK636 草稿暫存預設秒數不是 3(reason: r46_draft_secs_setting —— 9ad07「預設 3 秒、設定 1–30」)
+k ws.js "DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 3;" "DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 5;"
+# CK637 一打字就存、不等停手(reason: r46_draft_saved_after_pause —— Andy「打完字停下來的 n 秒內」)
+k ws.js "DS.t = setTimeout(() => dsSave(m), dsSecs() * 1000);" "dsSave(m);"
+# CK638 再打字沒取消前一個排著的存檔(一直打會一直存)(reason: r46_draft_saved_after_pause)
+k ws.js "if (!DRAFTS_HERE) return; clearTimeout(DS.t); DS.m = m;" "if (!DRAFTS_HERE) return; DS.m = m;"
+# CK639 只存在分頁卻寫「已儲存」(reason: r46_draft_saved_after_pause —— 9ad07「字照實…不寫『已儲存』」)
+k ws.js "saved: '{t} · {w} 已暫存(這個分頁)'" "saved: '{t} · {w} 已儲存'"
+# CK640 像密碼的那一行也存進分頁(reason: r46_draft_secret_line_not_kept)
+k ws.js "const keep = t.split('\n').filter((l) => { if (SECRETISH.test(l)) { secret += 1; return false; } return true; })" "const keep = t.split('\n').filter((l) => true)"
+# CK641 全都像密碼時,上一份舊草稿還留著(reason: r46_draft_all_secret_none)
+k ws.js "if (!keep.trim()) { draftStore.drop(m); say(dsW('none')" "if (!keep.trim()) { say(dsW('none')"
+# CK642 分頁存不了也不說(reason: r46_draft_store_fail_said)
+k ws.js "if (!draftStore.put(m, keep, at)) {" "if (!draftStore.put(m, keep, at) && false) {"
+# CK643 送出成功後暫存的草稿沒刪,重新整理又冒出來(reason: r46_draft_dropped_on_send)
+k ws.js "DS.t = 0; } draftStore.drop(m); }" "DS.t = 0; } }"
+# CK644 送出成功那一行沒叫 dsSent(reason: r46_draft_wiring)
+k ws.js "if (!S.drafts[dk]) dsSent(dk); }" "if (!S.drafts[dk]) void dk; }"
+# CK645 重新整理後蓋掉輸入框已有的字(reason: r46_draft_not_over_typed)
+k ws.js "if (!String(S.drafts[m] || '').trim()) { S.drafts[m] = x.t;" "if (true) { S.drafts[m] = x.t;"
+# CK646 「已還原」每換一次對話就說一次(reason: r46_draft_restore_told_once)
+k ws.js "if (!r) return; delete DS.rest[m]; say(" "if (!r) return; say("
+# CK647 Ez2 主機那一框也排存檔(reason: r46_draft_not_in_ez2_frame)
+k ws.js "function dsArm(m) { if (!DRAFTS_HERE) return;" "function dsArm(m) {"
+# CK648 換到那個對話時不說還原了(reason: r46_draft_wiring)
+k ws.js "S.hint = ''; dsTell(m);" "S.hint = '';"
+# CK649 打字沒排存檔(reason: r46_draft_wiring)
+k ws.js "    dsArm(S.mode === 'shared' ? 'shared' : S.mode); // r46" "    void (S.mode); // r46"
+# CK650 英文那份混了中文(reason: r46_draft_four_languages)
+k ws.js "saved: '{t} · {w} saved for now (this tab)'" "saved: '{t} · {w} 已暫存 (this tab)'"
 # CK651 aibd 給了版號也不寫(reason: r46_model_version_label —— Andy「沒有帶出數字版號，這非常重要」)
 k ws.js "label: ((v, i) => (v ? v + (i && i !== v ? '(' + i + ')' : '') : ''))" "label: ((v, i) => '')"
 # CK652 版號跟 id 一樣時寫兩次(reason: r46_model_version_label)
 k ws.js "(v ? v + (i && i !== v ? '(' + i + ')' : '') : '')" "(v ? v + (i ? '(' + i + ')' : '') : '')"
+# CK653 設定頁收 0 秒(reason: r46_draft_secs_page)
+k r40/r40-set.js "const drOk = (n) => Number.isInteger(n) && n >= 1 && n <= 30;" "const drOk = (n) => Number.isInteger(n) && n >= 0 && n <= 30;"
+# CK654 存設定那支收超過 30 秒(reason: r46_draft_secs_same_key)
+k r40/r40-data.js "draftSecsSave: (n) => { if (!(Number.isInteger(n) && n >= 1 && n <= 30)) return false;" "draftSecsSave: (n) => { if (!(Number.isInteger(n) && n >= 1 && n <= 99)) return false;"
+# CK655 時間的月份少一(reason: r46_draft_restored_empty_box)
+k ws.js "d.getFullYear() + '-' + p(d.getMonth() + 1)" "d.getFullYear() + '-' + p(d.getMonth())"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

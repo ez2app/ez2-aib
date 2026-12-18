@@ -6896,6 +6896,66 @@ lateChecks.push((async () => {
   ok(JSON.stringify(box.ms.map((m) => m.label)) === '["Fable 5.2(claude-fable-5-2)","sonnet","grok-4.2","Opus 5.5"]', 'reason: r46_model_version_label ' + JSON.stringify(box.ms.map((m) => m.label)));
 }
 
+// r46 草稿停手暫存(Andy 12-18「打完字停下來的 n 秒內…顯示 年月日時分秒 xx席位 已儲存」;9ad07 第一段:這個分頁的 sessionStorage,字寫「已暫存(這個分頁)」)
+{
+  const SEC = (() => { const i = ws.indexOf('  const SECRETISH = (() => {'), j = ws.indexOf('  })();', i) + 8; return ws.slice(i, j); })();
+  const dh = ws.split('\n').find((x) => x.startsWith('  const DRAFTS_HERE = '));
+  const a = ws.indexOf('  // r46 草稿停手暫存'), b = ws.indexOf('  dsBack(); // r46:有沒有 aib-page.js');
+  const mk = (o) => { o = o || {}; const ss = o.ss || {}, ls = o.ls || {}, timers = [], hints = [];
+    const S = { mode: o.mode || 'seat_a', drafts: Object.assign({ shared: '', node: '' }, o.drafts || {}), seats: [{ seat_id: 'seat_a', name: '甲' }], hint: '', hintKind: '' };
+    const c = { S, timers, hints, ss, document: { documentElement: { getAttribute: (k) => (k === 'data-part' ? o.part || null : null) } },
+      sessionStorage: { getItem: (k) => (k in ss ? ss[k] : null), setItem: (k, v) => { if (o.full) throw new Error('quota'); ss[k] = String(v); }, removeItem: (k) => { delete ss[k]; } },
+      localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, askLang: () => o.lang || 'zh-TW', seatById: (id) => S.seats.find((x) => x.seat_id === id), seatShort: (x) => x.name,
+      say: (m, k) => { S.hint = m; S.hintKind = k || ''; hints.push(m); }, render: () => {}, setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].off = true; } };
+    vm.createContext(c); vm.runInContext(SEC + '\n' + dh + '\n' + ws.slice(a, b) + '\nthis.T = { draftStore, dsArm, dsSave, dsSent, dsBack, dsTell, DS, DS_L, DS_KEY };', c); return c; };
+  const fire = (c) => { const t = c.timers.filter((x) => !x.off).pop(); if (t) t.f(); return t; };
+  const STAMP = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
+  // 停手 n 秒才存:預設 3 秒;設定 7 ⇒ 7 秒;亂寫的(99、0、2.5)⇒ 3;每打一個字前一個取消(不是固定間隔)
+  { const c = mk(); c.S.drafts.seat_a = '還沒送的字'; c.T.dsArm('seat_a'); c.T.dsArm('seat_a'); const t = fire(c) || {}, got = JSON.parse(c.ss['aib.ws.drafts.v1'] || '{}').seat_a || {};
+    const [st, rest] = c.S.hint.split(' · ');
+    ok(t.ms === 3000 && (c.timers[0] || {}).off === true && got.t === '還沒送的字' && Number.isFinite(got.at) && STAMP.test(st) && rest === '甲 已暫存(這個分頁)' && !/已儲存/.test(c.S.hint) && c.S.hintKind === '', 'reason: r46_draft_saved_after_pause ' + JSON.stringify([t && t.ms, c.S.hint, got]));
+    ok(['7', '99', '0', '2.5'].map((v) => { const d = mk({ ls: { 'aib.r40.draftSecs': v } }); d.T.dsArm('seat_a'); return (d.timers[0] || {}).ms; }).join() === '7000,3000,3000,3000', 'reason: r46_draft_secs_setting');
+    const sh = mk({ mode: 'shared' }); sh.S.drafts.shared = '大家好'; sh.T.dsArm('shared'); fire(sh); ok(/ · 共同對話 已暫存\(這個分頁\)$/.test(sh.S.hint), 'reason: r46_draft_shared_named ' + sh.S.hint); }
+  // 像密碼的行整行不存、數段數;全都像 ⇒ 這段沒存,也不留舊的
+  { const c = mk(); c.S.drafts.seat_a = '第一行\nsk-ant-api03-' + 'A'.repeat(40) + '\n第三行'; c.T.dsArm('seat_a'); fire(c); const got = JSON.parse(c.ss['aib.ws.drafts.v1']).seat_a;
+    ok(got.t === '第一行\n第三行' && c.S.hint.endsWith('甲 已暫存(這個分頁),有 1 段沒存(看起來像密碼)') && c.S.hintKind === 'warn', 'reason: r46_draft_secret_line_not_kept ' + JSON.stringify([got, c.S.hint]));
+    c.S.drafts.seat_a = 'sk-ant-api03-' + 'B'.repeat(40); c.T.dsArm('seat_a'); fire(c);
+    ok(!('aib.ws.drafts.v1' in c.ss) && c.S.hint === '這段沒存(看起來像密碼)', 'reason: r46_draft_all_secret_none ' + JSON.stringify([c.ss, c.S.hint])); }
+  // 存不了(私密模式 / 滿了)照實說;清空輸入框 ⇒ 刪掉;送出成功 ⇒ 刪掉、排著的不再存
+  { const c = mk({ full: true }); c.S.drafts.seat_a = '字'; c.T.dsArm('seat_a'); fire(c);
+    ok(c.S.hint === '甲 的草稿沒存成(這個分頁存不了)' && c.S.hintKind === 'err', 'reason: r46_draft_store_fail_said ' + c.S.hint);
+    const d = mk(); d.S.drafts.seat_a = '字'; d.T.dsArm('seat_a'); fire(d); d.S.drafts.seat_a = ''; d.T.dsArm('seat_a'); fire(d); const gone = !('aib.ws.drafts.v1' in d.ss);
+    d.S.drafts.seat_a = '要送的'; d.T.dsArm('seat_a'); fire(d); d.S.drafts.seat_a = '要送的2'; d.T.dsArm('seat_a'); d.T.dsSent('seat_a'); const n = d.hints.length;
+    ok(gone && !('aib.ws.drafts.v1' in d.ss) && (d.timers[d.timers.length - 1] || {}).off === true && d.hints.length === n, 'reason: r46_draft_dropped_on_send ' + JSON.stringify(d.ss)); }
+  // 重新整理:輸入框空的才放回、說「已還原 〈時間〉」;已有字不蓋、說「沒放回」;別格的等換過去才說
+  { const at = new Date(2026, 11, 18, 9, 5, 7).getTime(), ss = { 'aib.ws.drafts.v1': JSON.stringify({ seat_a: { t: '舊草稿', at }, shared: { t: '共同的', at }, seat_b: { t: '', at }, seat_c: { t: 'x', at: 'bad' } }) };
+    const c = mk({ ss: Object.assign({}, ss) }); c.T.dsBack();
+    ok(c.S.drafts.seat_a === '舊草稿' && c.S.drafts.shared === '共同的' && !c.S.drafts.seat_b && !c.S.drafts.seat_c && c.S.hint === '已還原 2026-12-18 09:05:07 存的草稿' && c.S.hintKind === 'ok', 'reason: r46_draft_restored_empty_box ' + JSON.stringify([c.S.drafts, c.S.hint]));
+    c.S.hint = ''; c.T.dsTell('shared'); const sh = c.S.hint; c.S.hint = ''; c.T.dsTell('shared');
+    ok(sh === '已還原 2026-12-18 09:05:07 存的草稿' && c.S.hint === '', 'reason: r46_draft_restore_told_once ' + sh);
+    const h = mk({ ss: Object.assign({}, ss), drafts: { seat_a: '重新配對拿回的' } }); h.T.dsBack();
+    ok(h.S.drafts.seat_a === '重新配對拿回的' && h.S.hint === '有一份 2026-12-18 09:05:07 的草稿沒放回(輸入框已有字)' && h.S.hintKind === 'warn', 'reason: r46_draft_not_over_typed ' + JSON.stringify([h.S.drafts, h.S.hint])); }
+  // Ez2 主機那一框不存不拿
+  { const c = mk({ part: 'ez2', ss: { 'aib.ws.drafts.v1': JSON.stringify({ seat_a: { t: '舊', at: 1 } }) } }); c.S.drafts.seat_a = '字'; c.T.dsArm('seat_a'); c.T.dsBack();
+    ok(c.timers.length === 0 && c.S.drafts.seat_a === '字' && c.S.hint === '' && JSON.parse(c.ss['aib.ws.drafts.v1']).seat_a.t === '舊', 'reason: r46_draft_not_in_ez2_frame'); }
+  // 四語:鍵一樣、en 沒有中日韓字、{t}{w}{n} 都在;切 en 說英文
+  { const c = mk({ lang: 'en' }), L = c.T.DS_L, ks = Object.keys(L['zh-TW']).sort().join();
+    c.S.drafts.seat_a = 'hi'; c.T.dsArm('seat_a'); fire(c);
+    ok(['en', 'ja', 'ko'].every((k) => Object.keys(L[k]).sort().join() === ks && ['saved', 'back', 'held'].every((x) => L[k][x].includes('{t}')) && L[k].saved.includes('{w}') && L[k].some.includes('{n}')) && !Object.values(L.en).some((v) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(v)) && / · 甲 saved for now \(this tab\)$/.test(c.S.hint), 'reason: r46_draft_four_languages ' + c.S.hint); }
+  // 接線:打字排存、送成功刪、換對話說還原、配好那一下再看一次、存取只走 draftStore
+  ok(ws.includes("    dsArm(S.mode === 'shared' ? 'shared' : S.mode); // r46 停手 n 秒存草稿\n") && ws.includes("      { const dk = kind === 'node' || kind === 'shared' ? kind : at; if (!S.drafts[dk]) dsSent(dk); }") && /S\.hint = ''; dsTell\(m\);/.test(ws)
+    && ws.includes("        keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)\n        dsBack();") && (ws.slice(b).match(/aib\.ws\.drafts\.v1/g) || []).length === 0, 'reason: r46_draft_wiring');
+  // 設定頁「草稿暫存」:顯示目前秒數;1–30 才存(經 r40data,r40-set.js 自己不碰瀏覽器存取)
+  { const sj = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'r40-set.js'), 'utf8'), saved = [];
+    const w = { r40data: { draftSecs: () => 9, draftSecsSave: (n) => { saved.push(n); return true; } } };
+    const sb = { window: w, document: { addEventListener() {}, getElementById: () => null, querySelector: () => null }, console };
+    vm.createContext(sb); vm.runInContext(sj, sb); const T = w.r40set._t, h0 = T.drHtml(); T.drSet(0); const bad = T.D.msg; T.drSet(12); const good = T.D.msg;
+    ok(h0.includes('打字停下 9 秒') && h0.includes('data-r40drnum min="1" max="30" step="1" value="9"') && bad.bad && bad.text === '秒數要是 1 到 30。' && saved.join() === '12' && !good.bad && good.text === '已改成停下 12 秒暫存。', 'reason: r46_draft_secs_page ' + JSON.stringify([bad, good, saved]));
+    const dj = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'r40-data.js'), 'utf8'), i = dj.indexOf('    draftSecs: () =>'), j = dj.indexOf('\n    langSave,', i);
+    const st = {}, db = { localStorage: { getItem: (k) => (k in st ? st[k] : null), setItem: (k, v) => { st[k] = v; } } }; vm.createContext(db); vm.runInContext('this.o = {\n' + dj.slice(i, j) + '\n};', db);
+    ok(db.o.draftSecs() === 3 && db.o.draftSecsSave(31) === false && db.o.draftSecsSave(5) === true && st['aib.r40.draftSecs'] === '5' && db.o.draftSecs() === 5 && ws.includes("DS_SECS_KEY = 'aib.r40.draftSecs'"), 'reason: r46_draft_secs_same_key'); }
+}
+
 // Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕 flex 垂直置中、⊘ / 圖 / 字同中線;方框四邊同寬同色、固定 20px(不再只換右框色)
 {
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'), last = (sel) => { const i = css.lastIndexOf(sel + '{'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };

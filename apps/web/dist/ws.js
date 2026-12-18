@@ -154,7 +154,54 @@
     if (DRAFTS_HERE) AIB_PAGE.keep('ws.where', () => (typeof S.mode === 'string' && /^seat_/.test(S.mode) ? S.mode : null));
     // 換到新畫面前等:送出中、標註視窗開著、附件上傳中、貼了還沒送的附件 / 長文 / 檔案(aeb5c VERIFY-r44swap;afb95 忙的判定)。這一版沒有語音輸入
     if (typeof AIB_PAGE.busy === 'function') AIB_PAGE.busy('ws.sending', () => !!S.sending || !!ANN.el || CT.att.some((a) => a && a.busy) || attCount() > 0);
+  }  // r46 草稿停手暫存(Andy 12-18「真人打字在對話框裡的內容重整後消失…打完字停下來的 n 秒內,左下角『已送出』的地方要顯示 年月日時分秒 xx席位 已儲存」;
+  //   9ad07 第一段):停手 n 秒(預設 3,設定 1–30)存進這個分頁的 sessionStorage ⇒ 一般重新整理留得住;關分頁 / 當機留不住 ⇒ 字照實寫「已暫存(這個分頁)」,不寫「已儲存」。
+  //   像密碼或鑰匙的那一行整行不存(同 SECRETISH);全都像 ⇒「這段沒存」。送出成功就刪。重新整理後輸入框是空的才放回,寫「已還原 〈時間〉 存的草稿」;
+  //   輸入框已經有字(例如重新配對拿回的)不蓋。存取只走 draftStore(put / get / drop / all):第二段換成 aibd draft_put / draft_get 只換這一層。
+  //   Ez2 主機那一框(DRAFTS_HERE false)不存不拿;分頁的 sessionStorage 讀寫不了(私密模式、滿了)⇒ 照實寫沒存
+  const DS_KEY = 'aib.ws.drafts.v1', DS_SECS_KEY = 'aib.r40.draftSecs', DS = { t: 0, m: '', rest: {} };
+  const draftStore = {
+    all() { try { const j = JSON.parse(sessionStorage.getItem(DS_KEY) || 'null'); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch (e) { return {}; } },
+    get(m) { const x = draftStore.all()[m]; return x && typeof x.t === 'string' && x.t && Number.isFinite(x.at) ? x : null; },
+    put(m, t, at) { const o = draftStore.all(); o[m] = { t, at }; try { sessionStorage.setItem(DS_KEY, JSON.stringify(o)); return true; } catch (e) { return false; } },
+    drop(m) { const o = draftStore.all(); if (!(m in o)) return; delete o[m]; try { if (Object.keys(o).length) sessionStorage.setItem(DS_KEY, JSON.stringify(o)); else sessionStorage.removeItem(DS_KEY); } catch (e) { /* 刪不掉:下次存會蓋 */ } },
+  };
+  const DS_L = {
+    'zh-TW': { saved: '{t} · {w} 已暫存(這個分頁)', some: ',有 {n} 段沒存(看起來像密碼)', none: '這段沒存(看起來像密碼)', fail: '{w} 的草稿沒存成(這個分頁存不了)', back: '已還原 {t} 存的草稿', held: '有一份 {t} 的草稿沒放回(輸入框已有字)', shared: '共同對話', node: '項目對話' },
+    en: { saved: '{t} · {w} saved for now (this tab)', some: '; {n} line(s) not saved (they look like a password)', none: 'Not saved (it looks like a password)', fail: "{w}'s draft was not saved (this tab can't store it)", back: 'Restored the draft saved at {t}', held: 'A draft from {t} was not put back (the box already has text)', shared: 'Group chat', node: 'Item chat' },
+    ja: { saved: '{t} · {w} 一時保存しました(このタブ)', some: '、{n} 行は保存していません(パスワードのようです)', none: '保存していません(パスワードのようです)', fail: '{w} の下書きを保存できませんでした(このタブに保存できません)', back: '{t} に保存した下書きを戻しました', held: '{t} の下書きは戻していません(入力欄にもう文字があります)', shared: '共同チャット', node: '項目チャット' },
+    ko: { saved: '{t} · {w} 임시 저장함(이 탭)', some: ', {n}줄은 저장하지 않음(비밀번호처럼 보임)', none: '저장하지 않음(비밀번호처럼 보임)', fail: '{w}의 초안을 저장하지 못함(이 탭에 저장할 수 없음)', back: '{t}에 저장한 초안을 되돌림', held: '{t}의 초안은 되돌리지 않음(입력란에 이미 글이 있음)', shared: '공동 대화', node: '항목 대화' },
+  };
+  const dsW = (k, o) => { const T = DS_L[typeof askLang === 'function' ? askLang() : 'zh-TW'] || DS_L['zh-TW']; let v = Object.prototype.hasOwnProperty.call(T, k) ? T[k] : DS_L['zh-TW'][k]; for (const [a, b] of Object.entries(o || {})) v = v.split('{' + a + '}').join(String(b)); return v; };
+  const dsStamp = (ms) => { const d = new Date(ms), p = (x) => String(x).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); };
+  const dsSecs = () => { let v = NaN; try { v = Number(localStorage.getItem(DS_SECS_KEY)); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 3; };
+  const dsWho = (m) => (m === 'shared' ? dsW('shared') : m === 'node' ? dsW('node') : typeof seatById === 'function' && seatById(m) ? seatShort(seatById(m)) : m);
+  function dsSave(m) {
+    DS.t = 0; if (!DRAFTS_HERE || !m) return;
+    const t = String(S.drafts[m] || '');
+    if (!t.trim()) { draftStore.drop(m); return; }
+    let secret = 0; const keep = t.split('\n').filter((l) => { if (SECRETISH.test(l)) { secret += 1; return false; } return true; }).join('\n');
+    if (!keep.trim()) { draftStore.drop(m); say(dsW('none'), 'warn'); return render(); }
+    const at = Date.now();
+    if (!draftStore.put(m, keep, at)) { say(dsW('fail', { w: dsWho(m) }), 'err'); return render(); }
+    say(dsW('saved', { t: dsStamp(at), w: dsWho(m) }) + (secret ? dsW('some', { n: secret }) : ''), secret ? 'warn' : ''); render();
   }
+  // 打字時:停手 n 秒才存一次(每打一個字重排,不是固定間隔輪詢)
+  function dsArm(m) { if (!DRAFTS_HERE) return; clearTimeout(DS.t); DS.m = m; DS.t = setTimeout(() => dsSave(m), dsSecs() * 1000); }
+  // 送出成功:那一份刪掉,排著的存檔取消(不然「已送出」會被蓋掉)
+  function dsSent(m) { if (DS.m === m) { clearTimeout(DS.t); DS.t = 0; } draftStore.drop(m); }
+  // 重新整理後:輸入框(S.drafts)是空的才放回;記下時間,換到那個對話時提示列說「已還原」
+  function dsBack() {
+    if (!DRAFTS_HERE) return;
+    for (const [m, x] of Object.entries(draftStore.all())) {
+      if (!x || typeof x.t !== 'string' || !x.t || !Number.isFinite(x.at)) continue;
+      if (!String(S.drafts[m] || '').trim()) { S.drafts[m] = x.t; DS.rest[m] = { back: true, at: x.at }; } else if (S.drafts[m] !== x.t) DS.rest[m] = { back: false, at: x.at };
+    }
+    dsTell(S.mode);
+  }
+  function dsTell(m) { const r = DS.rest[m]; if (!r) return; delete DS.rest[m]; say(dsW(r.back ? 'back' : 'held', { t: dsStamp(r.at) }), r.back ? 'ok' : 'warn'); }
+  dsBack(); // r46:有沒有 aib-page.js 都看這個分頁暫存的草稿
+
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // 訊息內文的 markdown 顯示(9ad07 12-15 Andy「對話中顯示的是 markdown 語法」):先整段 esc,再在跳脫過的字上轉;只產生下面這幾個固定標籤與 class,
   // 原文的任何字都不會變成標籤或屬性(ol 的 start 只放數字)。範圍:**粗體**、*斜體*、~~刪除線~~、`行內碼`、``` 區塊、- / * / + / 1. 清單(含層次、[ ] 待辦)、# 到 ###### 標題、| 表格 |、> 引用、--- 分隔線;[字](網址) 與 ![說明](圖) 只留字,不做外部連結。
@@ -16586,6 +16633,7 @@
       else if (kind === 'node') { await sendNode(text); S.drafts.node = ''; }
       else if (await sendShared(text)) S.drafts.shared = '';
       ctHistAdd(text, kind === 'seat' ? 'seat:' + at : kind === 'legacy' ? 'seat:' + code : kind, kind === 'seat' ? CT.sentHist : null); CT.sentHist = null; CT.draft = null; // 送出紀錄 100 則(送失敗不會到這行)
+      { const dk = kind === 'node' || kind === 'shared' ? kind : at; if (!S.drafts[dk]) dsSent(dk); } // r46:送成功而且那一格清空了,暫存的草稿才刪(legacy / 答卡片 / 共同對話回 false 時字還在,不刪)
     } catch (e) { say(errText(e), 'err'); }
     // 0eed7 量用量 N1:送完先把「送出」放開再去重讀(重讀在負載高時要好幾秒,之前這段時間鈕一直是灰的)
     S.sending = false; S.atOpen = false; render();
@@ -16617,7 +16665,7 @@
     if ((window.__SEATS || []).some((x) => x && x.id === c)) D.go(c); // 沒有的不叫 go:它會改回共同對話
     if (D.cur !== c) { say('這一席不在這個畫面的清單裡，沒有換過去', 'err'); render(); }
   }
-  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; S.atOpen = false; render(); tick(true); }
+  function setMode(m) { S.tlWin = {}; S.tlFree = false; S.tlFreeN = 0; tlGlideStop(); S.mode = m; S.hint = ''; dsTell(m); S.atOpen = false; render(); tick(true); }
 
   function dropToken() { try { sessionStorage.removeItem(KEY); } catch (e) { /* 沒有 sessionStorage */ } }
   el.addEventListener('submit', async (e) => {
@@ -17515,6 +17563,7 @@
     }
     if (e.target.id !== 'inp') return;
     S.drafts[S.mode === 'shared' ? 'shared' : S.mode] = e.target.value;
+    dsArm(S.mode === 'shared' ? 'shared' : S.mode); // r46 停手 n 秒存草稿
     slTyped(e.target); // r10 打「/」叫出 skill 清單
     if (S.mode === 'shared' || S.mode === 'node') refreshSoon(S.mode);
     if (S.mode === 'shared' || S.mode === 'node') {
@@ -17813,6 +17862,7 @@
         S.paired = true; S.pair = null; PAIR_HOLD.on = false;
         if (await r40Go(st)) return; // 草稿留給換到的那一頁拿
         keptBack(); // 留在這一頁:配好才拿回草稿(重新配對前留的)
+        dsBack(); // r46:這個分頁暫存的草稿也看一次(輸入框已有字的不蓋)
         // R40-0:配好就進 r40 外框(正式版也是;?home=1、子框、用戶資料夾頁留下)
         // §19e(Andy 20:5x「直接進畫面?或著有進度條說明?」):先畫框架,資料到一塊補一塊;串流當下就連,不等 2 秒定時器
         if (!PUSH.started && !PUSH.off) { PUSH.started = true; pushLoop(); }

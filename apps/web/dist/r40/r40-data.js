@@ -266,6 +266,9 @@
     // 釘選(外框的 PIN / PINP 從這裡拿一份、改了交回來)
     pins: (k) => (PINS[k] ? PINS[k].v.slice() : []),
     pinSave,
+    // r46 草稿停手幾秒暫存(1–30,預設 3):存這個瀏覽器 localStorage 'aib.r40.draftSecs';對話框(ws.js dsSecs)讀同一個鍵,設定頁(r40-set.js 不碰瀏覽器存取)經這兩支讀寫
+    draftSecs: () => { let v = NaN; try { v = Number(localStorage.getItem('aib.r40.draftSecs')); } catch (e) { /* 讀不到用預設 */ } return Number.isInteger(v) && v >= 1 && v <= 30 ? v : 3; },
+    draftSecsSave: (n) => { if (!(Number.isInteger(n) && n >= 1 && n <= 30)) return false; try { localStorage.setItem('aib.r40.draftSecs', String(n)); return true; } catch (e) { return false; } },
     langSave, _lang: LANG, _langLoad: () => langLoad(), _langPick: langPick,
     // 還沒接上的格子:畫「—」,按下去跳一行
     todo: (key) => (R40_TODO[key] ? `<span class="r40-todo" data-todo="${key}" title="${todoText()}">${DASH}</span>` : ''),
