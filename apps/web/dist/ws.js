@@ -5449,6 +5449,8 @@
     clear_use_button: '/clear 沒有執行:這一席要按「交接並清空」',
     seat_busy: '/clear 沒有執行:這一席還在做事,等這一回合結束再打',
     stop_unconfirmed: '/clear 沒有執行:這一席停不確定,先看停止卡',
+    seat_running: '/clear 沒有執行:這一席正在再啟動或清空,等它好了再打',
+    clear_has_files: '/clear 沒有執行:輸入框還有附件;先拿掉附件,再單打 /clear(附件還在)', // 頁面自己擋的(aibd 沒有這個碼)
     // 18992 q_cf0ecb42(12-18):打字清空成功一律 200(重送同一份 = 200 + replayed);另兩個 409
     idempotency_conflict: '/clear 沒有執行:上一次清空還在進行,等它結束再打',
     restart_refused: '/clear 停了這一席,但沒重新開起來;交接單放回去了,可以再單打一次 /clear',
@@ -5463,6 +5465,7 @@
     if (S.ho) delete S.ho[id];
     delete S.wait[id]; // 清空不會有回覆:不留「等它回」
     const L = [nm && hm ? '已用交接單 ' + nm + '(' + hm + ')清空,開了新的一段' : '已用交接單清空,開了新的一段'];
+    if (r.replayed === true) { L.length = 0; L.push('這份交接單剛才已經清空過;這次沒有再清'); } // 同一份交接單重送:aibd 回上一次的結果,這次沒有清(aeb5c L2)
     if (r.first_line === false) L.push('第一句沒送進去:交接單還沒用掉,可以直接對它打字');
     if (r.kept === false) L.push('這次沒記住新對話,之後「再啟動」會回到舊對話');
     const rowed = L.map((t, i) => clrSay(id, t, i > 0)).every(Boolean);
@@ -16403,10 +16406,16 @@
     if (/^finger_(denied|expired|timeout)$/.test(String(e.code || e.reason || ''))) return (typeof fpSay === 'function' ? fpSay : (t) => t)('指紋沒通過或取消了,什麼都沒改'); // ebab8 11:52(Andy 截圖頂端露出 finger_denied)
     return '沒送出:' + (e.code || e.message || e.status);
   }
+  // 帶附件打 /clear:附件路徑會接在字後面,清空不會帶著它 ⇒ 送出前就擋,字與附件都留著(afb95 L2、aeb5c L4)。只在 aibd 會接手 /clear 的那種席擋;別的席照舊送
+  function clrFiles(seatId, text) {
+    if (!(typeof typedClear === 'function' && typedClear() && CLR_RE.test(text)) || !(CT.att.length + CT.txt.length + (CT.fil || []).length)) return;
+    const s = seatById(seatId); if (!s || pvKey(s.provider) !== 'claude') return;
+    const m = CLR_ERR.clear_has_files; clrSay(seatId, m, true); throw Object.assign(new Error(m), { code: 'clear_has_files', pageMsg: m });
+  }
   async function sendSeat(seatId, text) {
     waitMark(seatId, text, false); render();
     let r;
-    let tids; try { if (CT.att.length + CT.txt.length + (CT.fil || []).length > ATT_MAX) throw new Error('附件超過 4 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
+    let tids; try { if (typeof clrFiles === 'function') clrFiles(seatId, text); if (CT.att.length + CT.txt.length + (CT.fil || []).length > ATT_MAX) throw new Error('附件超過 4 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
     const sent = CT.att.slice(), sentT = CT.txt.slice(), sentF = (CT.fil || []).slice(), media = sent.map((a) => a.id).concat(tids, sentF.map((f) => ({ file: f.id, name: f.name }))); // 超過 4 個上面已整封擋下,這裡不截(aeb5c M1)
     try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length || sentF.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; if (typedClear() && CLR_RE.test(text)) { const m = CLR_ERR[e && (e.code || (e.body && e.body.code))]; if (m) { e.pageMsg = m; clrSay(seatId, m, true); } } throw e; }

@@ -1428,6 +1428,14 @@ k r40/r40-cmd.js "&& clrOn() && brandOf(s, '')" "&& brandOf(s, '')"
 k r40/r40-cmd.js "brandOf(s, '') === 'claude';" "['', 'claude'].includes(brandOf(s, ''));"
 # CK834 能力不是 true 也算有(reason: r46_clear_typed_page)
 k ws.js 'S.version.capabilities.typed_clear === true' 'S.version.capabilities.typed_clear'
+# CK836 按送出鈕送 /clear 又先寫「已交給」(aeb5c L1;reason: r46_clear_typed_button)
+k r40/r40-cmd.js "if (!clrHere(s, c)) handed(s, c);" "handed(s, c);"
+# CK837 同一份交接單重送也寫「開了新的一段」(aeb5c L2;reason: r46_clear_typed_page)
+k ws.js "if (r.replayed === true) {" "if (false) {"
+# CK838 帶附件打 /clear 沒擋:清了對話又丟附件(afb95 L2;reason: r46_clear_keeps_attachments)
+k ws.js "if (typeof clrFiles === 'function') clrFiles(seatId, text); if (CT.att" "if (CT.att"
+# CK839 別家的席帶附件打 /clear 也擋(reason: r46_clear_keeps_attachments)
+k ws.js "if (!s || pvKey(s.provider) !== 'claude') return;" "if (!s) return;"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
