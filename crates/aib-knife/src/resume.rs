@@ -912,7 +912,11 @@ mod tests {
     fn a_reason_said_twice_is_kept_once() {
         let f = vec!["nt_css".to_owned(), "nt_css".to_owned(), "crown".to_owned()];
         let (kept, dropped) = ledger_failed(&f);
-        assert_eq!(kept, vec!["nt_css".to_owned(), "crown".to_owned()], "reason: not_deduped");
+        assert_eq!(
+            kept,
+            vec!["nt_css".to_owned(), "crown".to_owned()],
+            "reason: not_deduped"
+        );
         assert_eq!(dropped, 0, "reason: a_repeat_is_not_dropped");
     }
 

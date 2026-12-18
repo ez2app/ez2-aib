@@ -104,8 +104,8 @@ python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '    if out.reused > 
   -- cargo test -p aib-knife --locked --test reused a_bite_from_the_ledger_is_said_apart_and_never_hides_in_all_bit
 # RM21 (9ad07 12-18) the ledger row drops what the run said failed: a receipt cannot hold a bite
 # against the reason its knife expects without the run's .out
-rs '                "failed": failed,' \
-   '                "failed": &failed[..0], // knife' \
+rs '                "failed": kept,' \
+   '                "failed": &kept[..0], // knife' \
   a_row_keeps_what_its_run_said_failed
 # RM22 (9ad07 12-18) the run hands the ledger nothing of what failed
 python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '                &v.failed,' \
