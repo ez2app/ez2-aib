@@ -13824,7 +13824,7 @@ lateChecks.push((async () => {
   { const i = ws.indexOf('    const upperHtml = useNewUi'), j = ws.indexOf('\n    const topBar = ', i), up = ws.slice(i, j), tb = ws.slice(j, ws.indexOf('\n', j + 1));
     ok(/\? newUiHtml\(ctrPanel, P\)\n {6}: R40_FRAME\n {6}\? `<div class="upper">\$\{ctrPanel\}<\/div>`\n {6}: customLay/.test(up) && tb.includes("const topBar = useNewUi || R40_FRAME ? '' :"), 'reason: r40_frame_no_side_cols');
     ok(/\.frame>\*\{visibility:hidden\}/.test(fs.readFileSync(path.join(__dirname, '../dist/r40/chat.css'), 'utf8')), 'reason: r40_frame_side_cols_were_hidden'); }
-  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 30 /* r45 M3 +2:接上串流請外框讀 sessions、whereBackTry 請框換房 */ && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
+  ok(ws.includes("const R40_FRAME = typeof document !== 'undefined' && !!document.documentElement && document.documentElement.dataset.frame === 'r40';") && (ws.match(/R40_FRAME/g) || []).length === 36 /* r45 M3 +2:接上串流請外框讀 sessions、whereBackTry 請框換房;C7 第五顆 +6:讀 seats 交外框、__seatModelPut、__wsReload */ && ws.includes('const P = present().filter(inRoom);') && ws.includes("if (R40_FRAME && blk.includes('\"nav_folders.changed\"'))") && ws.includes("return !R || !R.length || R.some((x) => String(s.seat_id).replace(/^seat_/, '').startsWith(x.id));") && ws.includes("if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsSay = (m, k) => { say(m, k || ''); render(); };") && ws.includes('if (R40_FRAME || typeof location') && !/data-frame/.test(fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8')), 'reason: r40_frame_flag');
   // R40-0 入口(9ad07 12-15):shell 沒權杖 ⇒ 去 /?to=r40 配對(帶 #pv=);配好 r40Go() 回 /r40/shell.html;預覽版首頁配好也直接進 r40
   {
     const rd = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8');
@@ -16543,7 +16543,7 @@ lateChecks.push((async () => {
     ctx.window.fetch = async (u, op) => { const b = JSON.parse(op.body); fetched.push([u, b.type, op.headers]); const r = await ctx.window.__ssk(b); return { status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.j }; };
     vm.createContext(ctx); vm.runInContext(mo, ctx);
     const tap = (d) => H.click({ target: { closest: () => ({ dataset: d }) }, preventDefault() {}, stopImmediatePropagation() {} });
-    return { X: ctx.window.r40model, win: ctx.window, o, box, acts, tap, fetched };
+    return { X: ctx.window.r40model, win: ctx.window, o, box, acts, tap, fetched, ctx };
   };
   const a = mk('claude');
   ok(a.X.differs('+k1', 'claude:fable') && !a.X.differs('+k1', 'claude:opus') && a.X.differs('+zz', 'claude:fable') && !a.X.differs('+k1', 'codex:fable'), 'reason: r40_model_ask_only_when_changed'); // L(b):找不到這一席也交給 ask(明講沒送出),不再讓 shell 默默改字
@@ -16553,6 +16553,26 @@ lateChecks.push((async () => {
     await q.X.ask('+k1', 'claude:haiku'); const t3 = q.X._st().note && q.X._st().note.text;
     ok(t1 === '這一席的資料還沒讀到,沒有送出;請再選一次' && t3 === '上一次換模型還在送,這次沒有送出;等它寫好再選' && q.acts.length === 1, 'reason: r45_model_pick_never_silent ' + JSON.stringify([t1, t3, q.acts.length]));
   }
+  { // C7 第五顆(aeb5c 走 C6;9ad07):聊天框 /model 換好 ⇒ 左欄(o.mid)、設定那格(o.c)、人格卡的席、聊天框那一席當場跟著變,再請聊天框重讀 seats;
+    //   設定換好 ⇒ 聊天框那一席也改(/model「已經是」對);聊天框讀到的 seats 交回來對齊(別的分頁換的);一樣的選了寫「已經是」,不再沒反應也沒字
+    const q = mk('claude'), puts = [], P = { s: [{ id: '41eda', m: 'opus' }] }; let draws = 0, reloads = 0;
+    const RD = { D: { people: [P] }, liveModel: () => true, dfltId: () => '', sameVer: (b, x, y) => x === y };
+    q.ctx.r40data = RD; q.win.r40data = RD; q.ctx.draw = () => { draws++; };
+    q.ctx.CW = { f: { contentWindow: { __seatModelPut: (id, m) => puts.push([id, m]), __wsReload: () => { reloads++; }, __r40Cmd: { _say() {} } } } };
+    q.win.__ssk = () => ({ status: 200, j: { models: [{ value: 'sonnet' }, { value: 'haiku' }, { value: 'fable' }] } });
+    const SID = 'seat_41eda0123456789a', r1 = await q.X.cmdSet(SID, 'claude', 'sonnet');
+    const c1 = [q.o.mid, q.o.c.model, P.s[0].m, JSON.stringify(puts), reloads, draws > 0];
+    const d1 = q.X.differs('+k1', 'claude:sonnet'), n1 = q.X._st().note && q.X._st().note.text, d2 = q.X.differs('+k1', 'claude:haiku');
+    const y1 = q.X.sync([{ seat_id: SID, model: 'haiku' }]), y2 = q.X.sync([{ seat_id: SID, model: 'haiku' }, { seat_id: 'seat_zzzzz', model: 'x' }]), c2 = [q.o.mid, q.o.c.model, P.s[0].m, puts.length];
+    const d3 = q.X.differs('+k1', 'claude:sonnet');
+    q.X.ask('+k1', 'claude:fable'); await new Promise((r) => setTimeout(r, 20)); q.tap({ r40m: 'yes' }); await new Promise((r) => setTimeout(r, 20));
+    const c3 = [q.o.c.model, P.s[0].m, JSON.stringify(puts.slice(1)), reloads];
+    const W7 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), L7 = W7.split('\n').find((l) => l.includes('window.__seatModelPut = ')) || '', seats7 = [{ seat_id: SID, model: 'sonnet' }]; let rn7 = 0;
+    const cx7 = { R40_FRAME: true, window: {}, seatById: (id) => seats7.find((x) => x.seat_id === id), render: () => { rn7++; } }; vm.createContext(cx7); vm.runInContext(L7, cx7); cx7.window.__seatModelPut(SID, 'fable'); cx7.window.__seatModelPut(SID, 'fable');
+    ok(r1 && !r1.bad && c1.join('|') === 'sonnet|sonnet|sonnet|[["' + SID + '","sonnet"]]|1|true' && !d1 && n1 === '已經是 sonnet,沒有送出' && d2
+      && y1 === true && y2 === false && c2.join('|') === 'haiku|haiku|haiku|1' && d3 && c3[0] === 'fable' && c3[1] === 'fable' && c3[2] === '[["' + SID + '","fable"]]' && c3[3] === 2
+      && seats7[0].model === 'fable' && rn7 === 1 && W7.includes("if (M && typeof M.sync === 'function') M.sync(S.seats.map((x) => ({ seat_id: x.seat_id, model: x.model || '' })));") && W7.includes("window.__wsReload = () => { tick(true); };"),
+      'reason: r45_model_switch_syncs_frame ' + JSON.stringify([r1, c1, d1, n1, d2, y1, y2, c2, d3, c3, seats7, rn7])); }
   a.X.ask('+k1', 'claude:fable');
   ok(a.acts.length === 0 && a.box.innerHTML.includes('把 研究員 從 Opus 5.5(claude-opus-5-5) 換成 Fable 5.2(claude-fable-5-2)?換了會重新啟動這一位,對話會接回來') && a.box.innerHTML.includes('席位 41eda'), 'reason: r40_model_confirm_words ' + a.box.innerHTML);
   a.tap({ r40m: 'no' });
@@ -18719,7 +18739,7 @@ lateChecks.push((async () => {
     const cm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-cmd.js'), 'utf8'), mo = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-model.js'), 'utf8');
     ok(cm.includes("if (R && typeof R.verRefresh === 'function') R.verRefresh().then((ch) => { if (ch && P && P.seat === s) draw(); }, () => {});") && cm.indexOf('R.verRefresh()') > cm.indexOf('function open(s, items, note)') && cm.indexOf('R.verRefresh()') < cm.indexOf('function shut()')
       && mo.includes("put(); note = { code: a.code, text: doneText(r, nameOf(a.b, a.m)), bad: false, until: Date.now() + OK_MS };\n      if (window.r40data && typeof window.r40data.verRefresh === 'function') window.r40data.verRefresh().catch(() => {});"), 'reason: r45_ver_refresh_callers');
-    ok(mo.includes("window.r40data.verRefresh().catch(() => {}); // M2:對話框 /model 換好也重讀\n      return { text: doneText(r, nm), bad: false };"), 'reason: r45_ver_refresh_after_cmd_model');
+    ok(mo.includes("window.r40data.verRefresh().catch(() => {}); // M2:對話框 /model 換好也重讀\n      seatModel(sid, m); chatReload(); // C7 第五顆") && mo.includes("不用 ⌘R\n      return { text: doneText(r, nm), bad: false };"), 'reason: r45_ver_refresh_after_cmd_model');
   }
 { // aeb5c VERIFY-r45-pv7-model M2 補完:開始那一行的模型清單寫不出名字 ⇒ 這一頁與外框各重讀 /version 一次(每個 id 只一次);寫得出名字就不問
   const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), a = W.indexOf('  const VER_MISS = new Set();'), b = W.indexOf('\n  }\n', a) + 4;

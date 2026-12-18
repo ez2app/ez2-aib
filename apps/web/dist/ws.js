@@ -561,6 +561,8 @@
     ]);
     if ((sig && sig.aborted) || gen !== (S.gen || 0)) return;
     S.seats = (seats && seats.seats) || [];
+    // C7 第五顆(aeb5c 走 C6):每次讀到 seats 把各席模型交給外框(r40model.sync),左欄 / 席位設定那格跟 aibd 對齊;別的分頁、別席換的在這裡跟上
+    if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { try { const M = window.parent !== window && window.parent.r40model; if (M && typeof M.sync === 'function') M.sync(S.seats.map((x) => ({ seat_id: x.seat_id, model: x.model || '' }))); } catch (e) { /* 外框不在 */ } }
     netSeen(seats && seats.net_cards); // 3e53b net_cards 張數
     S.sessions = (sessions && sessions.sessions) || [];
     // 519d0 自測 r3 M3:排隊中的場次(state pending)清單不帶位置;逐個讀 GET sessions/<id> 的 queue {position, slots},記下上限
@@ -17365,6 +17367,9 @@
   // 39ac5 12-17(r41 真 build 實走):外框換語系,對話框的 <html lang> 換了但卡上的鈕字(needW / ASK_WORD)要等下一次重畫(實測約 40 秒)⇒ r40-chat-data 換完 lang 叫這個馬上重畫
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsRender = () => render();
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__seatNameOf = (id) => { const s = seatById(id); return s ? seatName(s) : ''; }; // r45 換帳號倒數卡寫是哪一位
+  // C7 第五顆:外框換好模型(席位設定 / 聊天框 /model)當場改這一席,/model 選單的「現在用的」「已經是」不用等下一次讀;__wsReload = 請這一頁馬上重讀 seats(兩邊照 aibd 記的對齊)
+  if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__seatModelPut = (id, m) => { const s = seatById(id); if (!s || !m || s.model === m) return; s.model = m; render(); };
+  if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__wsReload = () => { tick(true); };
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) window.__seatModels = (id) => { const s = seatById(id); return { list: s ? mswList(s) : [], cur: String((s && s.model) || '') }; }; // r45 /model 選單(r40-cmd.js):這一席能換的模型、現在用的
   // b58db 12-15(Andy:@ 選單用方向鍵 / Shift 多選 / Enter 補名字 / Esc 關):r40-chat-data.js 管選取,這裡給它補名字的字和關選單
   if (typeof R40_FRAME !== 'undefined' && R40_FRAME) { window.__atWord = (k) => atWord(k); window.__atClose = () => { S.atOpen = false; const p = document.getElementById('atpop'); if (p) p.hidden = true; }; }

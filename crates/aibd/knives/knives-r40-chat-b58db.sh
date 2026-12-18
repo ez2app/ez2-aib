@@ -1278,6 +1278,24 @@ k r40/r40-i18n.js "'在開發什麼': ['What is being built', " "'在開發什�
 k r40/r40-data.js 'return a === id(y) && L.filter((z) => z && z.model_id === a).length < 2; };' 'return a === id(y); };'
 # CK779 對到兩列還算同一個(reason: r45_samever_alias_clash)
 k r40/r40-data.js '.filter((z) => z && z.model_id === a).length < 2; };' '.filter((z) => z && z.model_id === a).length < 3; };'
+# CK780 聊天框 /model 換好,外框左欄與設定那格不跟著變(要 ⌘R)(reason: r45_model_switch_syncs_frame —— aeb5c 走 C6 第 1、2 點)
+k r40/r40-model.js 'seatModel(sid, m); chatReload(); // C7 第五顆' '// C7 第五顆'
+# CK781 席位設定換好,聊天框那一席不跟著變(/model「已經是」不對)(reason: r45_model_switch_syncs_frame)
+k r40/r40-model.js 'o.model = nameOf(a.b, m); seatModel(sid, m); };' 'o.model = nameOf(a.b, m); };'
+# CK782 設定窗那格(o.c,第一次開設定窗做出來後一直沿用)不改 ⇒ 還寫舊的(reason: r45_model_switch_syncs_frame)
+k r40/r40-model.js 'if (o.c && o.c.model !== m) { o.c.model = m; ch = true; }' ''
+# CK783 人格卡的席不改(reason: r45_model_switch_syncs_frame)
+k r40/r40-model.js 'if (x && x.id === c5 && x.m !== m) { x.m = m; ch = true; }' 'if (x && x.id === c5 && x.m !== m) { ch = true; }'
+# CK784 設定點一樣的(資料舊了)又變回「沒反應也沒字」(reason: r45_model_switch_syncs_frame —— aeb5c 第 3 點)
+k r40/r40-model.js 'if (!d && b === o.c.brand) { note' 'if (false) { note'
+# CK785 聊天框交回來的 seats 又回頭改聊天框(來回)(reason: r45_model_switch_syncs_frame)
+k r40/r40-model.js 'seatModel(String(x.seat_id), String(x.model), false)' 'seatModel(String(x.seat_id), String(x.model), true)'
+# CK786 席位設定換完不請聊天框重讀 seats(reason: r45_model_switch_syncs_frame)
+k r40/r40-model.js 'arm(); chatReload();' 'arm();'
+# CK787 聊天框讀到 seats 不交給外框(別的分頁換的跟不上)(reason: r45_model_switch_syncs_frame)
+k ws.js 'M.sync(S.seats.map(' 'M.sync([].map('
+# CK788 聊天框那一席改了不重畫(reason: r45_model_switch_syncs_frame)
+k ws.js 's.model = m; render(); };' 's.model = m; };'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
