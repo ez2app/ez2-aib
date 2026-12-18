@@ -15970,8 +15970,26 @@ lateChecks.push((async () => {
       const b2 = { window: {}, JSON, Object, String, Array, Math, Date, localStorage: { getItem: (k) => (k in LS2 ? LS2[k] : null), setItem: (k, v) => { LS2[k] = String(v); } }, addEventListener: () => {}, document: { documentElement: r2, querySelector: () => null, querySelectorAll: () => [] } };
       vm.createContext(b2); vm.runInContext(lk, b2); return { K: b2.window.r40look, r2, props, LS2 }; };
     // 深色 / 淺色 × 金 / 藍 / 綠:照原本的 data-theme + data-accent,一個變數都不蓋(現有的值不准變)
-    const six = []; for (const gk of ['dark', 'light']) for (const ac of ['gold', 'blue', 'green']) { const m = mkL({ ground: gk, accent: ac }); six.push([gk, ac, m.r2.dataset.theme || '', m.r2.dataset.accent || '', m.r2.dataset.ground || '', Object.keys(m.props).length].join(':')); }
+    const six = []; for (const gk of ['dark', 'light']) for (const ac of ['gold', 'blue', 'green']) { const m = mkL({ ground: gk, accent: ac }); six.push([gk, ac, m.r2.dataset.theme || '', m.r2.dataset.accent || '', m.r2.dataset.ground || '', Object.keys(m.props).filter((k) => !k.startsWith('--nx-')).length].join(':')); }
     ok(six.join(' ') === 'dark:gold::::0 dark:blue::blue::0 dark:green::green::0 light:gold:light:::0 light:blue:light:blue::0 light:green:light:green::0', 'reason: r45_look_builtin_unchanged ' + six.join(' '));
+    // r46 真空管時鐘跟著色系(Andy 選「乙」;樣張 VIEW-nixie-theme-39ac5-1218 的色碼):深色 × 金什麼都不設;深色 × 其他 = 深色燈管;淺底 = 煙燻玻璃;換回深色 × 金要清乾淨
+    { const nxOf = (m) => Object.fromEntries(Object.entries(m.props).filter(([k]) => k.startsWith('--nx-')).map(([k, v]) => [k.slice(5), v])), TH = mkL(null).K._theme;
+      const dg = mkL({ ground: 'dark', accent: 'gold' }), db = mkL({ ground: 'dark', accent: 'blue' }), lr = mkL({ ground: 'light', accent: 'rose' }), pg = mkL({ ground: 'paper', accent: 'gold' }), lg = mkL({ ground: 'light', accent: 'gold' }), none = mkL(null);
+      const B = nxOf(db), R = nxOf(lr), P = nxOf(pg), G = nxOf(lg), mid = (o) => { const a = o.t1, b = o.t2, h = (x, i) => parseInt(x.slice(i, i + 2), 16); return '#' + [1, 3, 5].map((i) => Math.round((h(a, i) + h(b, i)) / 2).toString(16).padStart(2, '0')).join(''); };
+      ok(Object.keys(nxOf(dg)).length === 0 && !('nx' in dg.r2.dataset) && Object.keys(nxOf(none)).length === 0 && !('nx' in none.r2.dataset), 'reason: r46_nixie_default_untouched ' + JSON.stringify([nxOf(dg), dg.r2.dataset]));
+      ok(db.r2.dataset.nx === 'dark' && B.s1 === '#19222c' && B.t1 === '#233041' && B.lit === '#91c8ff' && B.glow === '#4da6ff' && Object.keys(B).sort().join() === TH.NXK.slice().sort().join(), 'reason: r46_nixie_dark_follows_accent ' + JSON.stringify(B));
+      ok(lr.r2.dataset.nx === 'smoke' && JSON.stringify([R.s1, R.s2, R.line, R.t1, R.t2, R.lit, R.glow, R.ghost, R.dot]) === '["#837872","#534944","#a28b87","#5b4e49","#38302d","#ecd1d6","#d9a3ac","#ddacb4","#e4bfc5"]'
+        && pg.r2.dataset.nx === 'smoke' && lg.r2.dataset.nx === 'smoke' && [P, G].every((o) => o.lit === '#ffc27a' && o.glow === '#ff8a1e' && o.ghost === '#ff9a3c' && o.dot === '#ffb35c'), 'reason: r46_nixie_light_is_smoked_glass ' + JSON.stringify([R, P, G]));
+      // 亮的字對燈管 ≥ 5;外殼對頁面底 ≥ 3(淺底上看得出一顆燈管)
+      const all = []; for (const gk of ['dark', 'light', 'paper']) for (const ac of ['gold', 'blue', 'green', 'rose']) { const m = mkL({ ground: gk, accent: ac }), o = nxOf(m); if (o.lit) all.push([gk, ac, +TH.cr(o.lit, mid(o)).toFixed(1)]); }
+      ok(all.length === 11 && all.every((x) => x[2] >= 5), 'reason: r46_nixie_lit_contrast ' + JSON.stringify(all));
+      // 換回深色 × 金:--nx-* 與 data-nx 都要清掉(不然時鐘留著上一個顏色)
+      const back = mkL({ ground: 'light', accent: 'rose' }); back.K._apply({ ground: 'dark', accent: 'gold', names: {}, myG: [], myA: [] });
+      ok(Object.keys(nxOf(back)).length === 0 && !('nx' in back.r2.dataset), 'reason: r46_nixie_cleared_on_default ' + JSON.stringify([nxOf(back), back.r2.dataset]));
+      // 樣式:只在 data-nx 時蓋,照搬的 nixie.css 一個字都沒動(還是原本的琥珀色)
+      const wc2 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'widgets', 'r40-widgets.css'), 'utf8'), nc2 = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'widgets', 'nixie.css'), 'utf8');
+      const rules = wc2.split('\n').filter((l) => l.includes('.nixie') && /--nx-|#[0-9a-f]{3,8}\b|rgba?\(/.test(l)); // 只看有顏色的那幾條(.cbc .nixie 只有內距)
+      ok(rules.length === 5 && rules.every((l) => l.split(',:root').every((x, i) => (i ? ':root' + x : x).startsWith(':root[data-nx] .nixie'))) && TH.NXK.every((k) => wc2.includes('var(--nx-' + k + ')')) && !/--nx-/.test(nc2) && nc2.includes('color: #ffb35c; text-shadow: 0 0 2px #ffd9a0, 0 0 6px #ff8a1e'), 'reason: r46_nixie_css_only_under_data_nx ' + rules.length); }
     // 奶油 / 自訂底色 × 四個內建重點色與自訂重點色;深 / 淺 × 玫瑰金與自訂重點色:字對底每一對 ≥ 4.5,而且 9ad07 函式沒涵蓋的變數都有值
     const Th = mkL(null).K._theme, NEED = ['bg', 'panel', 'panel2', 'card', 'line', 'line2', 'text', 'dim', 'ai', 'me', 'green', 'red', 'g1', 'g2', 'ed', 'ed2', 'hi', 'pop', 'glow', 'hd1', 'hd2', 'cardtx', 'gold', 'gold-cap', 'gold-deep', 'gold-tx'].concat([...Array(12).keys()].map((i) => 'sc' + i));
     const PAIRS = ['gold-deep>gold', 'gold-deep>gold-hi', 'gold-deep>gold-lo', 'ink>gold', 'gold-soft>gold-cap', 'gold-pale>gold-cap', 'gold-pale>gold-hov', 'gold2>gold-hov', 'gold-tx>bg', 'gold-tx>panel', 'gold-tx>panel2', 'text>bg', 'text>panel', 'text>panel2', 'dim>bg', 'dim>panel', 'dim>panel2', 'text>me', 'text>ai', 'green>panel', 'red>panel', 'green>bg', 'red>bg'].concat([...Array(12).keys()].map((i) => 'sc' + i + '>panel'));

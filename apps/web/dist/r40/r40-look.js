@@ -98,7 +98,17 @@
     const g = builtinG ? GROUND[gk] : ground(gb[2]), vars = {};
     if (!builtinG) { for (const k of ['bg', 'panel', 'panel2', 'line', 'text', 'dim']) vars[k] = g[k]; Object.assign(vars, extras(g)); }
     if (!builtinG || !builtinA) Object.assign(vars, derive(ab[2], g));
-    return { theme: g.light ? 'light' : '', accent: builtinA && builtinG ? (ab[0] === 'gold' ? '' : ab[0]) : '', ground: builtinG ? '' : 'custom', vars, g };
+    return { theme: g.light ? 'light' : '', accent: builtinA && builtinG ? (ab[0] === 'gold' ? '' : ab[0]) : '', ground: builtinG ? '' : 'custom', vars, g, nx: nixie(ab[2], ab[0] === 'gold', g) };
+  }
+  // r46 真空管時鐘跟著色系(39ac5 12-18;Andy 選「乙」,樣張 pending/VIEW-nixie-theme-39ac5-1218.html,色碼照那份的算式):
+  //   深色底 × 金(預設)= null ⇒ 什麼都不設,widgets/nixie.css 原樣(畫面一位元不變);深色底 × 其他重點色 = 深色燈管、字跟重點色;
+  //   淺色 / 奶油 / 自訂淺底 = 煙燻玻璃。值寫進 --nx-*,樣式在 widgets/r40-widgets.css 的 :root[data-nx] 那幾條(照搬的 nixie.css 不手改)。
+  const NXK = ['s1', 's2', 'line', 't1', 't2', 'lit', 'hi', 'glow', 'ghost', 'dot'];
+  function nixie(acc, gold, g) {
+    let o;
+    if (!g.light) { if (gold) return null; o = { kind: 'dark', s1: mix('#15161a', acc, 0.08), s2: mix('#08090b', acc, 0.05), line: mix('#2a2c33', acc, 0.3), t1: mix('#1c1d22', acc, 0.14), t2: mix('#0b0c0f', acc, 0.06), lit: mix(acc, '#ffffff', 0.38), glow: acc, ghost: mix(acc, '#000000', 0.12), dot: mix(acc, '#ffffff', 0.2) }; }
+    else o = { kind: 'smoke', s1: mix(mix('#6a625a', g.bg, 0.12), acc, 0.08), s2: mix('#4a433d', acc, 0.06), line: mix('#8a8177', acc, 0.3), t1: mix('#4d453e', acc, 0.1), t2: mix('#2f2a26', acc, 0.05), lit: gold ? '#ffc27a' : mix(acc, '#ffffff', 0.5), glow: gold ? '#ff8a1e' : acc, ghost: gold ? '#ff9a3c' : mix(acc, '#ffffff', 0.1), dot: gold ? '#ffb35c' : mix(acc, '#ffffff', 0.3) };
+    o.hi = mix(o.lit, '#ffffff', 0.4); return o;
   }
   // 這一頁是哪一張字級表(只有這四頁有;其他頁只設變數)
   const DOC = (() => { const m = typeof location !== 'undefined' && /\/r40\/(shell|chat|flow|ez2)\.html$/.exec(location.pathname || ''); return m ? m[1] : ''; })();
@@ -120,6 +130,8 @@
     if (P.ground) h.dataset.ground = P.ground; else delete h.dataset.ground;
     const st = h.style;
     if (st && st.setProperty) { for (const k of SET) if (!(k in P.vars)) st.removeProperty('--' + k); for (const [k, v] of Object.entries(P.vars)) st.setProperty('--' + k, v); if (P.ground || Object.keys(P.vars).length) st.colorScheme = P.theme ? 'light' : 'dark'; else st.colorScheme = ''; }
+    if (st && st.setProperty) for (const k of NXK) { if (P.nx) st.setProperty('--nx-' + k, P.nx[k]); else if (st.removeProperty) st.removeProperty('--nx-' + k); }
+    if (P.nx) h.dataset.nx = P.nx.kind; else delete h.dataset.nx;
     SET = Object.keys(P.vars);
     return P;
   }
@@ -226,6 +238,6 @@
   addEventListener('click', onClick, true); // window 的 capture 比 shell.js 掛在 document 的 capture 先到
   addEventListener('input', onInput, true);
   addEventListener('change', (e) => { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-r40fz')) fzInput(e.target, true); }, true); // 打到一半(例如 18 的 1)不報錯,離開框才說
-  root.r40look = { _lbIs: lbIs, _repaint: paint, body, _read: read, _apply: apply, _plan: plan, _open: (k, id) => { open(k, id); }, _ed: () => ED, _click: onClick, _edGone: edGone, KEY, _theme: { derive, ground, GROUND, extras, cr, BG, BA, SC }, _fz: { FZ0, FZMIN, FZMAX, FZS, FZWARN, fzWarn, DOC, size, fzIn: fzInput } };
+  root.r40look = { _lbIs: lbIs, _repaint: paint, body, _read: read, _apply: apply, _plan: plan, _open: (k, id) => { open(k, id); }, _ed: () => ED, _click: onClick, _edGone: edGone, KEY, _theme: { derive, ground, GROUND, extras, cr, BG, BA, SC, nixie, NXK }, _fz: { FZ0, FZMIN, FZMAX, FZS, FZWARN, fzWarn, DOC, size, fzIn: fzInput } };
   if (root.__r40lookHook) root.__r40lookHook();
 })(typeof window !== 'undefined' ? window : globalThis);

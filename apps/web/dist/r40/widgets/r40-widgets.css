@@ -205,3 +205,10 @@
 .aibback b{font-size:12.5px}
 .aibback .who{padding:0 10px 0 0}
 .aibback .who u{width:19px;height:19px;margin-left:-6px;font-size:9.5px}
+/* r46 真空管時鐘跟著色系(39ac5 12-18;Andy 選「乙」):照搬的 nixie.css 不動,這裡只在 r40-look 設了 data-nx 時蓋顏色。
+   深色底 × 金(預設)不設 data-nx ⇒ 這幾條都不作用,畫面跟原本一位元不差。--nx-* 由 r40-look.js 的 nixie() 算好寫在 <html> 上。 */
+:root[data-nx] .nixie{background:linear-gradient(var(--nx-s1),var(--nx-s2));border-color:var(--nx-line);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--nx-lit) 12%,transparent),0 0 10px color-mix(in srgb,var(--nx-glow) 12%,transparent)}
+:root[data-nx] .nixie .nt{background:radial-gradient(ellipse at 50% 30%,var(--nx-t1) 0%,var(--nx-t2) 70%);color:var(--nx-lit);text-shadow:0 0 2px var(--nx-hi),0 0 6px var(--nx-glow),0 0 12px color-mix(in srgb,var(--nx-glow) 75%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--nx-lit) 18%,transparent),inset 0 -3px 6px rgba(0,0,0,.6)}
+:root[data-nx] .nixie .nt::before{background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--nx-glow) 6%,transparent) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,color-mix(in srgb,var(--nx-glow) 6%,transparent) 0 1px,transparent 1px 3px)}
+:root[data-nx] .nixie .nt .ghost{color:var(--nx-ghost);text-shadow:0 0 8px color-mix(in srgb,var(--nx-glow) 80%,transparent)}
+:root[data-nx] .nixie .nc::before,:root[data-nx] .nixie .nc::after{background:var(--nx-dot);box-shadow:0 0 5px var(--nx-glow)}

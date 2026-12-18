@@ -1281,6 +1281,16 @@ k r40-size-chat.css '.pp .ppn:not(#r40fz){line-height:1.4}' '.pp .ppn:not(#r40fz
 python3 -I scripts/knife.py apps/web/tools/r40-size.mjs '  const w = v.trim();' '  const w = v;' \
   --expect-fail the_page_is_checked_without_a_browser \
   -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS RS677 r40-size keyword" >&2; }
+# RS685 深色 × 金(預設)也被改色(預設畫面要一位元不變;r46_nixie_default_untouched)
+k r40-look.js 'if (!g.light) { if (gold) return null;' 'if (!g.light) { if (false) return null;'
+# RS686 淺底的時鐘字不夠亮(煙燻玻璃上看不清;r46_nixie_light_is_smoked_glass)
+k r40-look.js "lit: gold ? '#ffc27a' : mix(acc, '#ffffff', 0.5)" "lit: gold ? '#ffc27a' : mix(acc, '#ffffff', 0.1)"
+# RS687 換回深色 × 金時鐘還留著上一個顏色(r46_nixie_cleared_on_default)
+k r40-look.js 'if (P.nx) h.dataset.nx = P.nx.kind; else delete h.dataset.nx;' 'if (P.nx) h.dataset.nx = P.nx.kind;'
+# RS688 時鐘的改色沒包在 data-nx 底下(預設也被蓋;r46_nixie_css_only_under_data_nx)
+k widgets/r40-widgets.css ':root[data-nx] .nixie .nt .ghost{color:var(--nx-ghost)' '.nixie .nt .ghost{color:var(--nx-ghost)'
+# RS689 深色底換重點色,時鐘的光還是琥珀色(r46_nixie_dark_follows_accent)
+k r40-look.js "lit: mix(acc, '#ffffff', 0.38), glow: acc," "lit: mix(acc, '#ffffff', 0.38), glow: '#ff8a1e',"
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \
