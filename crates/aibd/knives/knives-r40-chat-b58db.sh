@@ -1374,6 +1374,35 @@ k r40/r40-cmd.js "  const NOT_HERE = { color:" "  const NOT_HERE = { doctor: '',
 k r40/r40-cmd.js "focus: '', fast: '', 'terminal-setup'" "focus: '', 'terminal-setup'"
 # CK807 aibd 回 slash_refused 時頁面寫「沒送出:slash_refused」(露代號)(reason: r46_slash_measured)
 k ws.js "=== 'slash_refused') return '這個指令不能從 AIB 打給 AI;什麼都沒送出';" "=== 'slash_refused_x') return '';"
+# r46 「AI 登入」每列「編輯」(Andy 12-18「為什麼 沒有編輯?」;9ad07):改名 acct_label、重綁用的瀏覽器 acct_browser
+# CK815 「編輯」鈕不見了(reason: r46_acct_edit_button)
+k r40/r40-acct.js 'edOk(r) ? `<button type="button" data-r40ed=' 'false ? `<button type="button" data-r40ed='
+# CK816 開編輯不收設額度的框(兩個框疊在同一列)(reason: r46_acct_edit_open)
+k r40/r40-acct.js "ST.edB = ST.edB0 = r.ed.br; ST.capAt = ''; ST.capV = '';" "ST.edB = ST.edB0 = r.ed.br;"
+# CK817 名稱沒動也送(aibd 的預設名「主帳號」被存成本人取的名,之後不再跟語系)(reason: r46_acct_edit_unchanged_not_sent)
+k r40/r40-acct.js "nameCh = has('acct_label') && name !== String(ST.edV0 || '').trim()," "nameCh = has('acct_label'),"
+# CK818 改名送錯帳號代號(reason: r46_acct_edit_rename_send)
+k r40/r40-acct.js "{ type: 'acct_label', id, label: name }" "{ type: 'acct_label', id: r.mv.pv, label: name }"
+# CK819 41 個字也送(reason: r46_acct_edit_len_refused)
+k r40/r40-acct.js "Array.from(name).length <= 40)) {" "Array.from(name).length <= 400)) {"
+# CK820 名稱長度照 UTF-16 數(40 字裡有表情符號被擋;aibd 照碼點數)(reason: r46_acct_edit_len_code_points)
+k r40/r40-acct.js "!(Array.from(name).length >= 1 && Array.from(name).length <= 40)" "!(name.length >= 1 && name.length <= 40)"
+# CK821 名稱被拒還接著送瀏覽器(reason: r46_acct_edit_refused)
+k r40/r40-acct.js "if (brCh && !bad) {" "if (brCh) {"
+# CK822 被拒的原因露代號(不走四語表)(reason: r46_acct_edit_refused)
+k r40/r40-acct.js "return W[c] ? w(c) : lwhy(c); };" "return lwhy(c); };"
+# CK823 選「這個頁面的瀏覽器」送成空字(aibd 只收 null)(reason: r46_acct_edit_browser_null)
+k r40/r40-acct.js "browser: ST.edB || null });" "browser: ST.edB });"
+# CK824 API Key 的列也出瀏覽器那一格(它不重綁)(reason: r46_acct_edit_browser_only_relink_rows)
+k r40/r40-acct.js "has('acct_browser') && !!(r && r.rl) && Array.isArray(ST.brs);" "has('acct_browser') && Array.isArray(ST.brs);"
+# CK825 aibd 記的瀏覽器這台找不到就不列(選單掉回第一項,一存就被換掉)(reason: r46_acct_edit_browser_kept)
+k r40/r40-acct.js "if (L && ST.edB && !L.some((x) => x.id === ST.edB)) L.push(" "if (false) L.push("
+# CK826 瀏覽器被拒還把框收掉(reason: r46_acct_edit_browser_refused)
+k r40/r40-acct.js "if (!bad) edShut();" "edShut();"
+# CK827 「編輯」不跟 <html lang>(reason: r46_acct_edit_four_lang)
+k r40/r40-acct.js "edit: ['編輯', 'Edit', '編集', '편집']" "edit: ['編輯', '編輯', '編輯', '編輯']"
+# CK828 瀏覽器清單收進壞的項(沒有 name 的)(reason: r46_acct_edit_browser_pick)
+k r40/r40-acct.js "ST.brs = b.browsers.filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string');" "ST.brs = b.browsers.filter((x) => x);"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

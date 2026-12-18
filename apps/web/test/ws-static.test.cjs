@@ -15392,6 +15392,62 @@ lateChecks.push((async () => {
   { const rmB = (x) => (x.A.body().match(/data-r40rm="[^"]*"[^>]*>([^<]*)</g) || []).map((m) => m.replace(/^[\s\S]*>|<$/g, ''));
     const rz = rmB(mk(ALL)), re = rmB(en), rj = rmB(ja), rk = rmB(ko);
     ok(rz.length === 2 && rz.every((x) => x === '刪除') && re.every((x) => x === 'Delete') && rj.every((x) => x === '削除') && rk.every((x) => x === '삭제') && re.length === 2, 'reason: r42_acct_rm_lang ' + JSON.stringify([rz, re, rj, rk])); }
+  // r46 每列「編輯」(Andy 12-18「為什麼 沒有編輯?」;9ad07):改名 = acct_label、重綁用的瀏覽器 = acct_browser,兩個都走 ST.act(不叫指紋)
+  { const ED = ALL.concat(['acct_label', 'acct_browser', 'relogin_browsers']), tick = () => new Promise((r) => setImmediate(r));
+    const mkE = (acts, lang) => { const o = mk(acts, lang), a0 = o.ST.act; for (const d of [o.box.list, o.ST.d]) Object.assign(d.providers[0].accounts[0], { label: '主帳號', label_kind: 'default' }); /* aibd 給的預設名(18992 label_kind) */ o.ST.act = async (b) => { if (b.type === 'relogin_browsers') { o.sent.push({ type: b.type }); return { browsers: [{ id: 'chrome', name: 'Google Chrome' }, { id: 'edge', name: 'Edge' }, { id: 7 }] }; } if (b.type === 'acct_label' || b.type === 'acct_browser') { o.sent.push(JSON.parse(JSON.stringify(b))); if (o.box.edErr && o.box.edErr[b.type]) { const e = new Error('x'); e.code = o.box.edErr[b.type]; throw e; } return o.box.edRes || { done: true }; } return a0(b); }; return o; };
+    const edits = (o) => o.sent.filter((b) => b.type === 'acct_label' || b.type === 'acct_browser');
+    // 1. 有 acct_label ⇒ 每一列(主帳號也有)一顆「編輯」;舊 aibd(兩個都沒有)⇒ 不出;只有 acct_browser 而瀏覽器清單沒讀到 ⇒ 也不出
+    const e1 = mkE(ED), h1 = e1.A.body();
+    ok((h1.match(/data-r40ed="/g) || []).length === 4 && h1.includes('>編輯</button>') && !h1.includes('data-r40edbox') && !mk(ALL).A.body().includes('data-r40ed="') && !mkE(ALL.concat(['acct_browser'])).A.body().includes('data-r40ed="'),
+      'reason: r46_acct_edit_button ' + h1.slice(0, 500));
+    // 2. 按編輯 ⇒ 那一列底下出框,名稱先放列上看到的名字;設額度的框收掉;沒動就存 ⇒ 什麼都不送(預設名「主帳號」不會被存成本人取的名)
+    e1.ST.capAt = 'claude:claude:k1'; e1.A._edOpen(1); let h = e1.A.body();
+    ok(h.includes('data-r40edbox') && /data-r40edv="1" value="Key A"/.test(h) && e1.ST.capAt === '' && !h.includes('data-r40capbox') && (h.match(/data-r40edbox/g) || []).length === 1, 'reason: r46_acct_edit_open ' + h.slice(0, 700));
+    const m0 = mkE(ED, 'en'); m0.A.body(); m0.A._edOpen(0);
+    ok(/data-r40edv="0" value="Main account"/.test(m0.A.body()), 'reason: r46_acct_edit_default_name_shown');
+    await m0.A._edGo(0); await tick();
+    ok(edits(m0).length === 0 && m0.ST.msg === 'Nothing changed, nothing saved' && m0.ST.edAt === '' && m0.own.length === 0, 'reason: r46_acct_edit_unchanged_not_sent ' + JSON.stringify([edits(m0), m0.ST.msg]));
+    // 3. 改名 ⇒ acct_label {id, label}(去頭尾空白),走 ST.act 不走本人驗證;存好框收掉、重讀清單
+    e1.ST.edV = '  工作  '; await e1.A._edGo(1); await tick();
+    ok(JSON.stringify(edits(e1)) === JSON.stringify([{ type: 'acct_label', id: 'claude:k1', label: '工作' }]) && e1.own.length === 0 && e1.ST.msg === '已改名為「工作」' && e1.ST.bad === false && e1.ST.edAt === '' && e1.sent.some((b) => b.type === 'acct_list'),
+      'reason: r46_acct_edit_rename_send ' + JSON.stringify([edits(e1), e1.own, e1.ST.msg]));
+    // 4. 空的、41 個字 ⇒ 不送,框留著;40 個中文字(照碼點數,含一個表情符號)⇒ 送
+    const e4 = mkE(ED); e4.A.body(); e4.A._edOpen(2); e4.ST.edV = '   '; await e4.A._edGo(2); const m4a = e4.ST.msg; e4.ST.edV = '長'.repeat(41); await e4.A._edGo(2);
+    ok(edits(e4).length === 0 && m4a === '沒改名:名稱要 1–40 字' && e4.ST.msg === m4a && e4.ST.bad === true && e4.ST.edAt === 'claude:claude:k2' && e4.A.body().includes('data-r40edbox'), 'reason: r46_acct_edit_len_refused ' + JSON.stringify([edits(e4), m4a, e4.ST.msg]));
+    e4.ST.edV = '長'.repeat(39) + '😀'; await e4.A._edGo(2); await tick();
+    ok(edits(e4).length === 1 && edits(e4)[0].label === '長'.repeat(39) + '😀', 'reason: r46_acct_edit_len_code_points ' + JSON.stringify(edits(e4)));
+    // 5. aibd 拒(同名 / 看不見的字 / 不是內建頁 / 找不到)⇒ 寫原因(這一頁的語言)、框與打的字留著、不接著送瀏覽器
+    for (const [code, zh, en] of [['label_taken', '這一家已經有同名的帳號', 'Another account of this provider already has this name'], ['bad_acct_label', '名稱要 1–40 字，不能有看不見的字或控制字元', 'The name must be 1–40 characters, with no invisible or control characters'], ['page_only', '只有這台 AIB 的內建頁能改', 'Only this AIB\'s built-in page can change this'], ['acct', '找不到這組帳號，清單重新讀過了', 'This account was not found; the list was reloaded']]) {
+      for (const [lang, say, pre] of [['zh-TW', zh, '沒改名:'], ['en', en, 'Not renamed: ']]) {
+        const o = mkE(ED, lang); o.box.edErr = { acct_label: code }; o.A.body(); await o.A._brLoad(); o.A._edOpen(0); o.ST.edV = 'Work'; o.ST.edB = 'chrome'; await o.A._edGo(0); await tick();
+        ok(o.ST.msg === pre + say && o.ST.bad === true && o.ST.edAt === 'claude:claude' && o.ST.edV === 'Work' && edits(o).length === 1 && edits(o)[0].type === 'acct_label', 'reason: r46_acct_edit_refused ' + JSON.stringify([code, lang, o.ST.msg, edits(o)]));
+      }
+    }
+    // 6. 瀏覽器:能重綁的列(訂閱)才有那一格,清單照 relogin_browsers(壞的項不列);選了 ⇒ acct_browser {id, browser};選「這個頁面的瀏覽器」⇒ browser null;API Key 的列沒有
+    const e6 = mkE(ED); e6.A.body(); await e6.A._brLoad(); e6.A._edOpen(0); h = e6.A.body();
+    ok(/<select class="pick" data-r40edb="0"><option value="" selected>這個頁面的瀏覽器<\/option><option value="chrome">Google Chrome<\/option><option value="edge">Edge<\/option><\/select>/.test(h) && e6.sent.filter((b) => b.type === 'relogin_browsers').length === 1, 'reason: r46_acct_edit_browser_pick ' + h.slice(h.indexOf('data-r40edbox') - 20, h.indexOf('data-r40edbox') + 700));
+    e6.ST.edB = 'edge'; await e6.A._edGo(0); await tick();
+    ok(JSON.stringify(edits(e6)) === JSON.stringify([{ type: 'acct_browser', id: 'claude', browser: 'edge' }]) && e6.ST.msg === '「主帳號」重綁改用 Edge' && e6.ST.edAt === '' && e6.own.length === 0, 'reason: r46_acct_edit_browser_send ' + JSON.stringify([edits(e6), e6.ST.msg]));
+    e6.ST.d.providers[0].accounts[0].browser = 'edge'; e6.A.body(); e6.A._edOpen(0); e6.ST.edB = ''; await e6.A._edGo(0); await tick();
+    ok(JSON.stringify(edits(e6)[1]) === JSON.stringify({ type: 'acct_browser', id: 'claude', browser: null }) && e6.ST.msg === '「主帳號」重綁改用 這個頁面的瀏覽器', 'reason: r46_acct_edit_browser_null ' + JSON.stringify([edits(e6), e6.ST.msg]));
+    e6.A.body(); e6.A._edOpen(1); ok(!e6.A.body().includes('data-r40edb=') && e6.A.body().includes('data-r40edv="1"'), 'reason: r46_acct_edit_browser_only_relink_rows');
+    // 7. aibd 記的瀏覽器這台找不到了 ⇒ 照代號列著、選著它(不偷偷換成別的);沒動就不送
+    const e7 = mkE(ED); e7.ST.d.providers[0].accounts[0].browser = 'gone'; e7.A.body(); await e7.A._brLoad(); e7.A._edOpen(0); h = e7.A.body();
+    ok(h.includes('<option value="gone" selected>gone</option>') && !/<option value="" selected>/.test(h.slice(h.indexOf('data-r40edb='))), 'reason: r46_acct_edit_browser_kept');
+    await e7.A._edGo(0); ok(edits(e7).length === 0, 'reason: r46_acct_edit_browser_kept_not_sent');
+    // 8. 名稱與瀏覽器一起改 ⇒ 先名稱再瀏覽器,兩句都寫;瀏覽器被拒 ⇒ 名稱照存、框留著寫原因
+    const e8 = mkE(ED); e8.A.body(); await e8.A._brLoad(); e8.A._edOpen(0); e8.ST.edV = '公司'; e8.ST.edB = 'chrome'; await e8.A._edGo(0); await tick();
+    ok(JSON.stringify(edits(e8).map((b) => b.type)) === '["acct_label","acct_browser"]' && e8.ST.msg === '已改名為「公司」;「公司」重綁改用 Google Chrome' && e8.ST.bad === false, 'reason: r46_acct_edit_both ' + e8.ST.msg);
+    const e9 = mkE(ED); e9.box.edErr = { acct_browser: 'bad_acct_browser' }; e9.A.body(); await e9.A._brLoad(); e9.A._edOpen(0); e9.ST.edV = '公司'; e9.ST.edB = 'chrome'; await e9.A._edGo(0); await tick();
+    ok(e9.ST.msg === '已改名為「公司」;瀏覽器沒存:這個瀏覽器這台用不了' && e9.ST.bad === true && e9.ST.edAt === 'claude:claude' && e9.ST.edV0 === '公司', 'reason: r46_acct_edit_browser_refused ' + e9.ST.msg);
+    // 9. 四語:鈕、框裡的字、結果
+    const lg = ['en', 'ja', 'ko'].map((l) => { const o = mkE(ED, l); o.A.body(); o.A._edOpen(1); return o.A.body(); });
+    ok(lg[0].includes('>Edit</button>') && lg[0].includes('<label>Name<input') && lg[0].includes('>Save</button>') && lg[0].includes('>Cancel</button>') && lg[1].includes('>編集</button>') && lg[1].includes('>保存</button>') && lg[2].includes('>편집</button>') && lg[2].includes('>저장</button>') && lg.every((x) => !x.includes('>編輯<') && !x.includes('>存<')),
+      'reason: r46_acct_edit_four_lang ' + lg[0].slice(lg[0].indexOf('data-r40edbox') - 20, lg[0].indexOf('data-r40edbox') + 400));
+    const Wd = e1.A._w, WK = ['edit', 'edName', 'edSave', 'edBr', 'edBrPage', 'edDone', 'edBrDone', 'edSame', 'edNo', 'edBrNo', 'edLen', 'bad_acct_label', 'label_taken', 'acct', 'bad_acct_browser'];
+    const four = WK.map((k2) => ['zh-TW', 'en', 'ja', 'ko'].map((l) => { e1.de.lang = l; return Wd(k2); })); e1.de.lang = 'zh-TW';
+    ok(four.every((x, i) => new Set(x).size === 4 && x.every((y) => y && y !== WK[i])), 'reason: r46_acct_edit_four_lang_words ' + JSON.stringify(four.filter((x) => new Set(x).size !== 4)));
+  }
   // 8c. aibd 的 spent_said(只有中文)認得就換成這一語;認不出的原樣(9ad07 12-17)
   { const sz = mk(ALL).A.body(), sj = ja.A.body(), sk = ko.A.body(), se = en.A.body();
     const odd = mk(ALL, 'en'); odd.ST.d.providers[0].accounts[1].spent_said = '新的說法 <b>'; const so = odd.A.body();
