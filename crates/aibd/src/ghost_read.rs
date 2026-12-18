@@ -206,11 +206,12 @@ pub fn seat_facts(
     let now_line = crate::seat_now::board().get(seat_id);
     let (pid, procs) = (s.pid, procs.filter(|_| s.pid != 0));
     let child_running = procs.map(|p| {
-        let t: Vec<(u32, u32, String)> = p
+        // no command line is read here: what cannot be told is work (as before)
+        let t: Vec<crate::account_relay::ProcRow> = p
             .iter()
-            .map(|x| (x.pid, x.parent, x.name.clone()))
+            .map(|x| (x.pid, x.parent, x.name.clone(), Vec::new()))
             .collect();
-        crate::account_relay::work_under(pid, &t) > 0
+        !crate::account_relay::work_under(pid, &t).is_empty()
     });
     let facts = Facts {
         started_at: unix(&s.started_at),
