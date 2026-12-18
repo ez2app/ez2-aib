@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LV1–LV19, LJ1–LJ8, XB1–XB18 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
+# LV1–LV19, LJ1–LJ8, XB1–XB22 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
 # 數字版號，這非常重要」; afb95 H1–H4): each name the brand's CLI's own list gives (claude's
 # `initialize` models) shows what it runs, from the latest logged-in seat start of the account a new
 # seat takes; a name the list no longer gives is unknown again; an unchanged row keeps its time;
@@ -28,6 +28,9 @@ lc() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 lr() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::a_row_the_answer_reading_leaves_out_is_said_by_its_name_only \
         -- cargo test -p aibd --locked --lib model_seen::tests::a_row_the_answer_reading_leaves_out_is_said_by_its_name_only; }
+lw() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail model_seen::tests::the_model_a_seat_is_set_to_shows_its_version_from_the_clis_own_row \
+        -- cargo test -p aibd --locked --lib model_seen::tests::the_model_a_seat_is_set_to_shows_its_version_from_the_clis_own_row; }
 lo() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::only_the_version_body_reads_the_clis_list \
         -- cargo test -p aibd --locked --lib model_seen::tests::only_the_version_body_reads_the_clis_list; }
@@ -150,3 +153,16 @@ lr crates/aibd/src/model_seen.rs '    names[..names.len().min(MAX_DROPPED_JOURNA
 # XB18 an answer's rows left out are not journalled (red on left_out_not_said)
 lr crates/aibd/src/seat_skills.rs '    crate::model_seen::rows_left_out("claude", &models_left_out(&v));' \
    '    crate::model_seen::rows_left_out("claude", &models_left_out(&v)[..0]);'
+# XB19–XB22 (9ad07 pv8 12-18: the model a seat is set to shows its version from the CLI's own row)
+# XB19 a row already listed is added again (red on set_row_missing_or_extra)
+lw crates/aibd/src/model_seen.rs '            let listed = models.iter().any(|m| m["id"] == id.as_str());' \
+   '            let listed = models.iter().any(|m| m["id"] == id.as_str()) && false;'
+# XB20 an id the CLI resolved to another is added (red on set_row_missing_or_extra)
+lw crates/aibd/src/model_seen.rs '            let Some(s) = b.cli_list.get(id).filter(|s| s.id == *id && !listed) else {' \
+   '            let Some(s) = b.cli_list.get(id).filter(|s| (s.id == *id || true) && !listed) else {'
+# XB21 the row is not marked as one a seat uses (red on set_row_not_marked_used)
+lw crates/aibd/src/model_seen.rs '                "seen_id": s.id, "seen_at": s.at, "seen_source": SEEN_CLI_LIST, "used": true}));' \
+   '                "seen_id": s.id, "seen_at": s.at, "seen_source": SEEN_CLI_LIST, "used": false}));'
+# XB22 the version body does not add the rows (red on set_row_missing_or_extra)
+lw crates/aibd/src/workspace.rs '    crate::model_seen::add_set_rows(&mut body, &seen, &used);' \
+   '    crate::model_seen::add_set_rows(&mut body, &seen, &Default::default());'

@@ -449,6 +449,37 @@ fn journal_unknown(store: &aib_store::Store, payload: Value) {
     }
 }
 
+/// Adds to every provider row of a version body a row for each model a seat of the brand is set
+/// to (`set_to`: its recorded model, [`crate::model_list::used_lately`]) that the body does not
+/// list yet, when the brand's CLI itself listed that id as its own row (name = resolved id; r45
+/// pv8, 9ad07 12-18: the model a seat runs always shows its version and can be marked as in
+/// use). Source [`SEEN_CLI_LIST`]; never a family guess; the CLI's other ids stay out (r46); a
+/// list of another account is not in `seen` here ([`Seen::only_account`]).
+pub fn add_set_rows(v: &mut Value, seen: &Seen, set_to: &BTreeMap<String, Vec<String>>) {
+    let Some(rows) = v["capabilities"]["providers"].as_array_mut() else {
+        return;
+    };
+    for r in rows.iter_mut() {
+        let Some(brand) = r["id"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let (Some(b), Some(ids)) = (seen.brands.get(&brand), set_to.get(&brand)) else {
+            continue;
+        };
+        let Some(models) = r["models"].as_array_mut() else {
+            continue;
+        };
+        for id in ids {
+            let listed = models.iter().any(|m| m["id"] == id.as_str());
+            let Some(s) = b.cli_list.get(id).filter(|s| s.id == *id && !listed) else {
+                continue;
+            };
+            models.push(json!({"id": id, "label": id, "source": SEEN_CLI_LIST,
+                "seen_id": s.id, "seen_at": s.at, "seen_source": SEEN_CLI_LIST, "used": true}));
+        }
+    }
+}
+
 /// Extract a model id from a CLI/server "model not available / unknown model id" error line.
 pub fn parse_unavailable_model(line: &str) -> Option<String> {
     // Copilot: `Execution failed: Model "claude-opus-5.5" is not available.`
@@ -1370,6 +1401,85 @@ mod tests {
                 "reason: account_value_journalled {said}"
             );
         }
+    }
+
+    /// r45 pv8 (9ad07 12-18): the model a seat is set to gets a row with its version when the
+    /// CLI listed that id as its own row; nothing for an id no seat is set to, an id the CLI did
+    /// not list as itself, a row already there, or another account's list.
+    #[test]
+    fn the_model_a_seat_is_set_to_shows_its_version_from_the_clis_own_row() {
+        let t = |h: u8| format!("2026-12-18T{h:02}:00:00Z");
+        let rows: Vec<(String, String)> = [
+            ("opus", "claude-opus-5-5"),
+            ("claude-fable-5-2", "claude-fable-5-2"),
+            ("claude-opus-4-8", "claude-opus-4-8"),
+            ("claude-sonnet-5", "claude-sonnet-5-5"),
+        ]
+        .iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect();
+        let mut s = Seen::default();
+        assert!(s.learn_list("claude", Some("claude:ab12"), &rows, &t(1)));
+        let body = || {
+            json!({"capabilities": {"providers": [{"id": "claude", "models_source": "alias",
+                "models": [{"id": "opus", "label": "opus", "source": "alias"},
+                           {"id": "fable", "label": "fable", "source": "alias"}]}]}})
+        };
+        let set_to: BTreeMap<String, Vec<String>> = [(
+            "claude".to_owned(),
+            vec![
+                "claude-fable-5-2".to_owned(),
+                "opus".to_owned(),
+                "claude-sonnet-5".to_owned(),
+                "claude-haiku-9".to_owned(),
+            ],
+        )]
+        .into_iter()
+        .collect();
+        let mut view = s.clone();
+        view.only_account(|_| Some("claude:ab12".to_owned()));
+        let mut v = body();
+        add_to(&mut v, &view);
+        add_set_rows(&mut v, &view, &set_to);
+        crate::model_catalog::add_to(&mut v, &view);
+        let m = v["capabilities"]["providers"][0]["models"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let ids: Vec<&str> = m.iter().filter_map(|r| r["id"].as_str()).collect();
+        assert_eq!(
+            ids,
+            ["opus", "fable", "claude-fable-5-2"],
+            "reason: set_row_missing_or_extra"
+        );
+        assert_eq!(
+            m[2]["version_label"], "Fable 5.2",
+            "reason: set_row_without_version"
+        );
+        assert_eq!(m[2]["source"], SEEN_CLI_LIST);
+        assert_eq!(m[2]["used"], true, "reason: set_row_not_marked_used");
+        // another account's list adds nothing
+        let mut other = s.clone();
+        other.only_account(|_| Some("claude:cd34".to_owned()));
+        let mut v = body();
+        add_set_rows(&mut v, &other, &set_to);
+        assert_eq!(
+            v["capabilities"]["providers"][0]["models"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "reason: other_accounts_row_added"
+        );
+        // and the version body adds them, after the CLI's rows and before the catalogue's words
+        let src = include_str!("workspace.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains(concat!(
+                "    crate::model_seen::add_set_rows",
+                "(&mut body, &seen, &used);\n"
+            )),
+            "reason: set_row_missing_or_extra"
+        );
     }
 
     /// afb95 H1: the CLI's list is shown only: no source file but this one names it (the version
