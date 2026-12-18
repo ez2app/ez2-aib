@@ -172,6 +172,9 @@ fn main() {
     if argv.first().map(String::as_str) == Some("probe") {
         std::process::exit(i32::from(aib_lease::hosts::probe_cli(&argv[1..])));
     }
+    if argv.first().map(String::as_str) == Some("sample-loop") {
+        std::process::exit(i32::from(aib_lease::sampler::cli(&argv[1..])));
+    }
     if argv.first().map(String::as_str) == Some("classify") {
         std::process::exit(i32::from(aib_lease::classify::cli(&argv[1..])));
     }

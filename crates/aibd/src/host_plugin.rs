@@ -119,14 +119,27 @@ pub fn settle_in(home: &Path, other_hosts: bool) -> Option<bool> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub name: String,
-    /// `"lease"` (the aib-lease hosts file) or `"managed"` (the host page's list).
+    /// `"local"` (this machine, always first), `"lease"` (the aib-lease hosts file) or
+    /// `"managed"` (the host page's list).
     pub kind: &'static str,
 }
 
-/// The hosts shown: the hosts file's (its `"local"` one left out), then the managed hosts; a
-/// name listed twice is shown once (the hosts file's).
-pub fn rows(lease: &[(String, bool)], managed: &[String]) -> Vec<Row> {
-    let mut out: Vec<Row> = Vec::new();
+/// The hosts shown: this machine first (the hosts file's `"local"` one by its name, else
+/// [`crate::host_sampler::LOCAL`]; 9ad07 12-18, Andy 「主機至少要有本機」), then the hosts file's
+/// others, then the managed hosts; a name listed twice is shown once (the first). A preview
+/// shows this machine only: it samples no other host (r41 #8).
+pub fn rows(lease: &[(String, bool)], managed: &[String], preview: bool) -> Vec<Row> {
+    let here = lease
+        .iter()
+        .find(|(_, local)| *local)
+        .map_or(crate::host_sampler::LOCAL, |(name, _)| name.as_str());
+    let mut out: Vec<Row> = vec![Row {
+        name: here.to_owned(),
+        kind: crate::host_sampler::LOCAL_KIND,
+    }];
+    if preview {
+        return out;
+    }
     for (name, local) in lease {
         if !local && !out.iter().any(|r| r.name == *name) {
             out.push(Row {
@@ -298,7 +311,8 @@ pub async fn data(
         .unwrap_or(0.0);
     crate::host_sampler::aged(&mut kept, epoch);
     let now = crate::sessions::now_rfc3339();
-    Json(body(on, &rows(&lease, &managed), &kept, &now)).into_response()
+    let preview = crate::preview::is_preview();
+    Json(body(on, &rows(&lease, &managed, preview), &kept, &now)).into_response()
 }
 
 #[cfg(test)]
@@ -392,11 +406,12 @@ mod tests {
             ("linmini".to_owned(), false),
         ];
         let managed = vec!["linmini".to_owned(), "t-box".to_owned()];
-        let r = rows(&lease, &managed);
+        let r = rows(&lease, &managed, false);
         let got: Vec<(&str, &str)> = r.iter().map(|x| (x.name.as_str(), x.kind)).collect();
         assert_eq!(
             got,
             vec![
+                ("me", "local"),
                 ("andymini", "lease"),
                 ("linmini", "lease"),
                 ("t-box", "managed")
@@ -411,21 +426,38 @@ mod tests {
         );
         let b = body(true, &r, &kept, "2026-12-15T00:00:00Z");
         assert_eq!(b["stream"], STREAM);
-        assert_eq!(b["hosts"][0]["state"], "ok");
-        assert_eq!(b["hosts"][0]["cpu"]["used_pct"], 12.5);
+        assert_eq!(b["hosts"][1]["state"], "ok");
+        assert_eq!(b["hosts"][1]["cpu"]["used_pct"], 12.5);
         assert_eq!(
-            b["hosts"][0]["name"], "andymini",
+            b["hosts"][1]["name"], "andymini",
             "reason: sample_named_host"
         );
-        assert_eq!(b["hosts"][0]["kind"], "lease", "reason: sample_named_host");
+        assert_eq!(b["hosts"][1]["kind"], "lease", "reason: sample_named_host");
         assert_eq!(
-            b["hosts"][1]["state"], WAITING,
+            b["hosts"][2]["state"], WAITING,
             "reason: unsampled_not_waiting"
         );
         assert_eq!(
             body(false, &r, &kept, "x"),
             json!({"plugin_on": false, "stream": STREAM}),
             "reason: off_plugin_said_hosts"
+        );
+        // 9ad07 12-18: this machine is always first, by its own name or `local`; a preview
+        // lists it alone
+        let only: Vec<(String, &str)> = rows(&lease, &managed, true)
+            .into_iter()
+            .map(|x| (x.name, x.kind))
+            .collect();
+        assert_eq!(
+            only,
+            vec![("me".to_owned(), "local")],
+            "reason: preview_rows_others"
+        );
+        let none = rows(&lease[..1], &[], false);
+        assert_eq!(
+            (none[0].name.as_str(), none[0].kind, none.len()),
+            (crate::host_sampler::LOCAL, "local", 2),
+            "reason: local_row_missing"
         );
     }
 }

@@ -15,6 +15,10 @@
 //!   [`REMOTE_LOOP`], a fixed read-a-line loop: each round aibd writes `s` and reads lines up to
 //!   [`END`]. The remote command is this constant only: no word of the hosts file (name,
 //!   address, user) is put in it (afb95 spec r2 review N6).
+//! - This machine (9ad07 12-18, Andy 「主機至少要有本機」): always the bar's first row, in a
+//!   preview too, read with no ssh: macOS / Linux run [`REMOTE_LOOP`] by [`LOCAL_SHELL`] here
+//!   ([`local_cmd`]); Windows reads aib-lease's sysinfo round in this process (no program
+//!   started). A preview samples it alone ([`hosts_for`] is empty there).
 //! - Cadence: [`CADENCE`]; the host whose panel is open [`FOCUS`]; one that did not answer
 //!   [`AWAY`]. Nobody looking (`host_plugin::looking_now` is `None`, [`crate::host_plugin::WATCH_TTL`])
 //!   or the plugin off ⇒ every ssh is closed and the thread ends.
@@ -124,7 +128,7 @@ pub const CONFIG_UNREAD: &str = "ssh_config_not_read";
 /// [`END`]; anything else ⇒ exit. Each round's
 /// commands read `/dev/null`, never the line aibd writes next. POSIX sh, also run as is by a
 /// zsh or bash login shell (no glob: zsh stops at one that matches nothing).
-pub const REMOTE_LOOP: &str = r#"while read -r w; do case "$w" in p) { W="$HOME/wt.noindex"; L=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | tr -d '\n' | head -c 16384); echo "AIBP lease $L"; find "$W" -mindepth 1 -maxdepth 1 -type d -name 'tgt-*' | while IFS= read -r d; do r=$(find "$d" -mmin -1440 -print | head -n 1 | wc -l | tr -d ' '); if pgrep -f "$d" >/dev/null; then u=1; else u=0; fi; k=$(du -sk "$d" | cut -f1); echo "AIBP tgt ${d##*/} ${k:-x} $r $u"; find "$d" -maxdepth 1 -type f -name 'IN-USE-BY-*.txt' | while IFS= read -r f; do echo "AIBP inuse ${d##*/} $(head -c 300 "$f" | tr -c 'A-Za-z0-9._:=@-' ' ')"; done; done; find "$W" -mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 | while IFS= read -r b; do k=$(du -sk "$b" | cut -f1); echo "AIBP bundle ${b##*/} ${k:-x}"; done; } </dev/null 2>/dev/null; echo @@end;; s) { o=$(uname -s); echo "AIB os $o"; if [ "$o" = Darwin ]; then echo "AIB ncpu $(sysctl -n hw.ncpu)"; echo "AIB cpu_ps $(ps -A -o %cpu= | awk '{s+=$1} END {print s+0}')"; echo "AIB memsize $(sysctl -n hw.memsize)"; vm_stat | awk '/page size of/ {print "AIB pagesize", $8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); print "AIB vm_free", $NF}'; pmset -g therm | awk -F= '/CPU_Speed_Limit/ {gsub(/ /, "", $2); print "AIB speed_limit", $2} /^Note: No (thermal warning level|performance warning level|CPU power status) has been recorded/ {n++; next} /[Ww]arning [Ll]evel/ {print "AIB therm_warn"; next} /^CPU_[A-Za-z_]+ *=/ || /^[ \t]*$/ {next} {o++} END {print "AIB therm_notes", n+0; print "AIB therm_other", o+0}'; sysctl -n vm.swapusage | awk '{print "AIB swap_mac", $3, $6}'; else head -n 1 /proc/stat | sed 's/^cpu */AIB cpu_ticks /'; awk '/^MemTotal:/ {print "AIB mem_total_kb", $2} /^MemAvailable:/ {print "AIB mem_avail_kb", $2} /^SwapTotal:/ {print "AIB swap_total_kb", $2} /^SwapFree:/ {print "AIB swap_free_kb", $2}' /proc/meminfo; find -L /sys/class/thermal -maxdepth 2 -name temp -path '*thermal_zone*' | xargs cat | sort -n | tail -n 1 | sed 's/^/AIB temp_milli_c /'; fi; df -Pk "$HOME" | awk 'NR==2 {print "AIB disk_kb", $2, $4}'; PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | awk '/^  "state": |^    "(owner|what|acquired_at)": / {sub(/^ +"/, ""); sub(/,$/, ""); k = $0; sub(/".*/, "", k); v = $0; sub(/^[^"]*": /, "", v); print "AIB lease_" k, v} /^  "queue": \[\],?$/ {print "AIB lease_queue 0"} /^  "queue": \[$/ {q = 1; c = 0; next} q && /^    \{/ {c++} q && /^  \]/ {print "AIB lease_queue", c; q = 0}'; } </dev/null 2>/dev/null; echo @@end;; *) exit 0;; esac; done"#;
+pub const REMOTE_LOOP: &str = r#"while read -r w; do case "$w" in p) { W="$HOME/wt.noindex"; L=$(PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | tr -d '\n' | head -c 16384); echo "AIBP lease $L"; find "$W" -mindepth 1 -maxdepth 1 -type d -name 'tgt-*' | while IFS= read -r d; do r=$(find "$d" -mmin -1440 -print | head -n 1 | wc -l | tr -d ' '); if pgrep -f "$d" >/dev/null; then u=1; else u=0; fi; k=$(du -sk "$d" | cut -f1); echo "AIBP tgt ${d##*/} ${k:-x} $r $u"; find "$d" -maxdepth 1 -type f -name 'IN-USE-BY-*.txt' | while IFS= read -r f; do echo "AIBP inuse ${d##*/} $(head -c 300 "$f" | tr -c 'A-Za-z0-9._:=@-' ' ')"; done; done; find "$W" -mindepth 1 -maxdepth 1 -type f -name '*.bundle' -mmin +10080 | while IFS= read -r b; do k=$(du -sk "$b" | cut -f1); echo "AIBP bundle ${b##*/} ${k:-x}"; done; } </dev/null 2>/dev/null; echo @@end;; s) { o=$(uname -s); echo "AIB os $o"; if [ "$o" = Darwin ]; then echo "AIB ncpu $(sysctl -n hw.ncpu)"; echo "AIB cpu_ps $(ps -A -o %cpu= | awk '{s+=$1} END {print s+0}')"; echo "AIB memsize $(sysctl -n hw.memsize)"; vm_stat | awk '/page size of/ {print "AIB pagesize", $8} /^Pages (free|inactive|speculative):/ {gsub(/\./, "", $NF); print "AIB vm_free", $NF}'; pmset -g therm | awk -F= '/CPU_Speed_Limit/ {gsub(/ /, "", $2); print "AIB speed_limit", $2} /^Note: No (thermal warning level|performance warning level|CPU power status) has been recorded/ {n++; next} /[Ww]arning [Ll]evel/ {print "AIB therm_warn"; next} /^CPU_[A-Za-z_]+ *=/ || /^[ \t]*$/ {next} {o++} END {print "AIB therm_notes", n+0; print "AIB therm_other", o+0}'; sysctl -n vm.swapusage | awk '{print "AIB swap_mac", $3, $6}'; b=$(sysctl -n kern.boottime | sed -n 's/^{ sec = \([0-9]*\),.*/\1/p'); [ -n "$b" ] && echo "AIB up_s $(( $(date +%s) - b ))"; else head -n 1 /proc/stat | sed 's/^cpu */AIB cpu_ticks /'; awk '/^MemTotal:/ {print "AIB mem_total_kb", $2} /^MemAvailable:/ {print "AIB mem_avail_kb", $2} /^SwapTotal:/ {print "AIB swap_total_kb", $2} /^SwapFree:/ {print "AIB swap_free_kb", $2}' /proc/meminfo; awk '{print "AIB up_s", int($1)}' /proc/uptime; find -L /sys/class/thermal -maxdepth 2 -name temp -path '*thermal_zone*' | xargs cat | sort -n | tail -n 1 | sed 's/^/AIB temp_milli_c /'; fi; df -Pk "$HOME" | awk 'NR==2 {print "AIB disk_kb", $2, $4}'; PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" aib lease status --json | awk '/^  "state": |^    "(owner|what|acquired_at)": / {sub(/^ +"/, ""); sub(/,$/, ""); k = $0; sub(/".*/, "", k); v = $0; sub(/^[^"]*": /, "", v); print "AIB lease_" k, v} /^  "queue": \[\],?$/ {print "AIB lease_queue 0"} /^  "queue": \[$/ {q = 1; c = 0; next} q && /^    \{/ {c++} q && /^  \]/ {print "AIB lease_queue", c; q = 0}'; } </dev/null 2>/dev/null; echo @@end;; *) exit 0;; esac; done"#;
 
 /// A lease's `what` shown at most, in characters (the panel reads the whole lease).
 pub const LEASE_WHAT_MAX: usize = 60;
@@ -172,7 +176,55 @@ fn pct(part: f64, whole: f64) -> Option<f64> {
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-/// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `swap`, `lease`, `low`:
+/// `<total> <part>` as two finite non-negative numbers with the total over 0 and the part not
+/// over it (afb95 appendix 2 condition 4: else the field is dropped, never clamped).
+fn total_used(v: &str) -> Option<(f64, f64)> {
+    let n: Vec<f64> = v
+        .split_whitespace()
+        .map(|x| x.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0))
+        .collect::<Option<_>>()?;
+    match n[..] {
+        [total, part] if total > 0.0 && part <= total => Some((total, part)),
+        _ => None,
+    }
+}
+
+/// Where the Windows sampler is installed, relative to the ssh login folder (as
+/// `aib_lease::hosts::WINDOWS_PROBE`).
+pub const WIN_EXE: &str = r".ez2-aib\bin\aib-lease.exe";
+/// certutil's last line when it hashed the file.
+pub const CERTUTIL_TAIL: &str = "CertUtil: -hashfile command completed successfully.";
+/// The line the Windows loop prints after certutil: its exit code.
+pub const CERTUTIL_RC: &str = "AIB certutil_rc ";
+/// certutil missing, failed, or printed anything but its fixed lines.
+pub const CERTUTIL_UNREAD: &str = "certutil output not read";
+
+/// certutil's answer for [`WIN_EXE`] ⇒ its SHA-256 in lowercase, or [`CERTUTIL_UNREAD`]
+/// (afb95 appendix 2 condition 1): exactly the fixed head (`SHA256 hash of <file>:`; older
+/// Windows `SHA256 hash of file <file>:`), one line of 64 hex (spaces taken out: older Windows
+/// prints a space every two; either case), the fixed tail, and an exit code of 0. A line more
+/// or less, another language, a missing certutil, a non-zero code ⇒ not read, never a guess.
+pub fn certutil_hash(lines: &[String]) -> Result<String, &'static str> {
+    let [head, hex, tail, rc] = lines else {
+        return Err(CERTUTIL_UNREAD);
+    };
+    let heads = [
+        format!("SHA256 hash of {WIN_EXE}:"),
+        format!("SHA256 hash of file {WIN_EXE}:"),
+    ];
+    let hex: String = hex.chars().filter(|c| *c != ' ').collect();
+    let ok = heads.contains(head)
+        && tail == CERTUTIL_TAIL
+        && rc.strip_prefix(CERTUTIL_RC) == Some("0")
+        && hex.len() == 64
+        && hex.chars().all(|c| c.is_ascii_hexdigit());
+    if !ok {
+        return Err(CERTUTIL_UNREAD);
+    }
+    Ok(hex.to_ascii_lowercase())
+}
+
+/// One round's lines ⇒ its fields (`os`, `cpu`, `mem`, `disk`, `temp`, `swap`, `lease`, `up_s`, `low`:
 /// free space under the owner's `low_free_gb`, [`crate::host_limits`]) and the CPU ticks to keep
 /// for the next round. A value not read is left out, never 0.
 pub fn read_round(
@@ -187,6 +239,7 @@ pub fn read_round(
     let mut ticks = None;
     let (mut speed, mut notes, mut warned, mut other) = (None, None, false, None);
     let (mut swap_all, mut swap_used, mut swap_free_kb) = (None, None, None);
+    let (mut cpu_pct, mut mem_b) = (None, None);
     let mut lease = Map::new();
     for l in lines {
         let Some(rest) = l.strip_prefix("AIB ") else {
@@ -204,11 +257,21 @@ pub fn read_round(
                 let os = match v.trim() {
                     "Darwin" => "macos",
                     "Linux" => "linux",
+                    "Windows" => "windows",
                     _ => "other",
                 };
                 f.insert("os".into(), json!(os));
             }
             "ncpu" => ncpu = num(v).filter(|n| *n > 0.0),
+            // Windows' `aib-lease sample-loop` (afb95 appendix 2 condition 4): a number out of
+            // its range drops its field, never clamped into it
+            "cpu_pct" => cpu_pct = num(v).filter(|p| *p <= 100.0),
+            "mem_b" => mem_b = total_used(v),
+            "swap_b" => {
+                if let Some((all, used)) = total_used(v) {
+                    (swap_all, swap_used) = (Some(all), Some(used));
+                }
+            }
             "cpu_ps" => cpu_ps = num(v),
             "memsize" => memsize = num(v),
             "pagesize" => pagesize = num(v),
@@ -236,6 +299,12 @@ pub fn read_round(
             "speed_limit" => speed = num(v),
             "therm_notes" => notes = v.trim().parse::<u64>().ok(),
             "therm_other" => other = v.trim().parse::<u64>().ok(),
+            // 9ad07 12-17: how long the machine has been up, every OS (the large layer shows it)
+            "up_s" => {
+                if let Ok(n) = v.trim().parse::<u64>() {
+                    f.insert("up_s".into(), json!(n));
+                }
+            }
             "therm_warn" => warned = true,
             "swap_mac" => {
                 let n: Vec<f64> = v.split_whitespace().filter_map(swap_size).collect();
@@ -272,8 +341,8 @@ pub fn read_round(
                 }
             }
             "disk_kb" => {
-                let n: Vec<f64> = v.split_whitespace().filter_map(num).collect();
-                if let [total, free] = n[..] {
+                // afb95 appendix 2 condition 4 on every OS: free over the total, or no total ⇒ no disk
+                if let Some((total, free)) = total_used(v) {
                     let free_gb = free / (1024.0 * 1024.0);
                     f.insert(
                         "disk".into(),
@@ -289,6 +358,7 @@ pub fn read_round(
     }
     // macOS: the processes' own %CPU over the cores; Linux: busy ticks since the last round
     let cpu = match (cpu_ps, ncpu, ticks, prev) {
+        _ if cpu_pct.is_some() => cpu_pct.map(one_place),
         (Some(p), Some(n), _, _) => pct(p, n * 100.0),
         (_, _, Some(now), Some(was)) if now.total > was.total && now.busy >= was.busy => {
             pct((now.busy - was.busy) as f64, (now.total - was.total) as f64)
@@ -299,6 +369,7 @@ pub fn read_round(
         f.insert("cpu".into(), json!({"used_pct": c}));
     }
     let mem = match (memsize, pagesize, vm_free, mem_total, mem_avail) {
+        _ if mem_b.is_some() => mem_b,
         (Some(all), Some(page), Some(free), _, _) => Some((all, all - free * page)),
         (_, _, _, Some(t), Some(a)) => Some((t * 1024.0, (t - a) * 1024.0)),
         _ => None,
@@ -712,6 +783,8 @@ pub struct HostState {
     by_fallback: bool,
     /// Where the open connection goes (`ssh -G`, read before it was opened).
     reach: Option<Reach>,
+    /// This machine on Windows: the sysinfo round kept across rounds ([`local_sys_round`]).
+    sys: Option<aib_lease::sampler::SysSource>,
 }
 
 /// One round for `h`: its sample (stored by the caller) and when to come back.
@@ -802,6 +875,115 @@ fn sample_host(
     }
 }
 
+/// The local machine's row name when the hosts file has no `"ssh": "local"` machine (the page
+/// shows its own words for this machine, never this name).
+pub const LOCAL: &str = "local";
+/// The page's kind of this machine's row ([`crate::host_plugin::rows`]).
+pub const LOCAL_KIND: &str = "local";
+/// This machine's sysinfo could not be read (Windows' in-process round).
+pub const LOCAL_UNREAD: &str = "this machine could not be read";
+/// The shell the local round runs [`REMOTE_LOOP`] with, by absolute path (no PATH lookup).
+pub const LOCAL_SHELL: &str = "/bin/sh";
+
+/// This machine (9ad07 12-18, Andy: 「主機至少要有本機」): the hosts file's `"ssh": "local"`
+/// machine, or one named [`LOCAL`]. It is read with no ssh, in a preview too.
+pub fn local_host(cfg: &[HostCfg]) -> HostCfg {
+    cfg.iter()
+        .find(|h| h.ssh == LOCAL)
+        .cloned()
+        .unwrap_or_else(|| HostCfg {
+            name: LOCAL.into(),
+            ssh: LOCAL.into(),
+            jump: None,
+            jump_fallback: None,
+            os: std::env::consts::OS.into(),
+            order: 0,
+            kinds: None,
+            identity: None,
+            last_resort: false,
+        })
+}
+
+/// The local round's command on macOS / Linux: [`REMOTE_LOOP`] by [`LOCAL_SHELL`], the same
+/// words a test machine answers over ssh, so both rows read alike. No ssh, no `ssh -G`.
+pub fn local_cmd() -> Command {
+    let mut c = Command::new(LOCAL_SHELL);
+    c.arg("-c").arg(REMOTE_LOOP);
+    c
+}
+
+/// One round of this machine: macOS / Linux by [`local_cmd`]; Windows in aibd's own process
+/// (aib-lease's sysinfo round, the words `aib-lease sample-loop` prints: no program started, no
+/// PowerShell). Never ssh; there is no `reach`.
+fn sample_local(
+    name: &str,
+    st: &mut HostState,
+    focus: &BTreeSet<String>,
+    windows: bool,
+    low_free_gb: u64,
+) -> Value {
+    let now = crate::sessions::now_rfc3339();
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let first = st.conn.is_none() && st.sys.is_none();
+    let got = if windows {
+        local_sys_round(st)
+    } else {
+        if st.conn.is_none() {
+            st.conn = Conn::open(local_cmd());
+        }
+        match st.conn.as_mut() {
+            Some(c) => c.round(if first {
+                FIRST_ROUND_LIMIT
+            } else {
+                ROUND_LIMIT
+            }),
+            None => Err(NOT_STARTED),
+        }
+    };
+    match got {
+        Ok((lines, took)) => {
+            if !first && took > SLOW {
+                st.slow += 1;
+            }
+            let (mut f, ticks) = read_round(&lines, st.ticks, low_free_gb);
+            st.ticks = ticks;
+            let every = cadence(true, focus, name);
+            st.next_at = Some(Instant::now() + every);
+            f.insert("state".into(), json!("ok"));
+            f.insert("sampled_at".into(), json!(now));
+            f.insert("sampled_epoch".into(), json!(epoch));
+            f.insert("cadence_s".into(), json!(every.as_secs()));
+            f.insert("round_ms".into(), json!(took.as_millis() as u64));
+            f.insert("slow_rounds".into(), json!(st.slow));
+            Value::Object(f)
+        }
+        Err(why) => {
+            st.conn = None;
+            st.sys = None;
+            st.ticks = None;
+            st.next_at = Some(Instant::now() + AWAY);
+            json!({"state": "offline", "why": why, "sampled_at": now, "sampled_epoch": epoch,
+                   "cadence_s": AWAY.as_secs()})
+        }
+    }
+}
+
+/// Windows' local round: one sysinfo `System` kept across rounds (CPU is the change since the
+/// last one: none in the first), its lines as `aib-lease sample-loop` prints them.
+fn local_sys_round(st: &mut HostState) -> Result<(Vec<String>, Duration), &'static str> {
+    use aib_lease::sampler::Source;
+    let t = Instant::now();
+    if st.sys.is_none() {
+        st.sys = aib_lease::sampler::SysSource::new();
+    }
+    let src = st.sys.as_mut().ok_or(LOCAL_UNREAD)?;
+    let lines = aib_lease::sampler::round_lines(&src.read());
+    Ok((lines, t.elapsed()))
+}
+
 /// `age_s` of each kept sample, from its `sampled_epoch`, for the stream's answer.
 pub fn aged(kept: &mut BTreeMap<String, Value>, now_epoch: f64) {
     for v in kept.values_mut() {
@@ -834,12 +1016,9 @@ fn plugin_on() -> bool {
         .is_some_and(|h| crate::plugins_page::builtin_on(&h, crate::host_plugin::PLUGIN))
 }
 
-/// Start the sampler thread unless it runs (called by a visible heartbeat). A preview starts
-/// none (r41 #8).
+/// Start the sampler thread unless it runs (called by a visible heartbeat). A preview starts it
+/// too, for this machine only: its hosts list is empty, so it opens no ssh (r41 #8; 9ad07 12-18).
 pub fn ensure() {
-    if crate::preview::is_preview() {
-        return;
-    }
     if RUNNING
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -854,11 +1033,15 @@ pub fn ensure() {
     }
 }
 
-/// The hosts file's machines other than this one (`"ssh": "local"`).
-fn lease_hosts() -> Vec<HostCfg> {
-    aib_lease::hosts::load_config()
-        .map(|(_, cfg)| hosts_for(crate::preview::is_preview(), cfg))
-        .unwrap_or_default()
+/// This machine ([`local_host`]) and the hosts file's other machines (none in a preview).
+fn lease_hosts() -> (HostCfg, Vec<HostCfg>) {
+    let cfg = aib_lease::hosts::load_config()
+        .map(|(_, cfg)| cfg)
+        .unwrap_or_default();
+    (
+        local_host(&cfg),
+        hosts_for(crate::preview::is_preview(), cfg),
+    )
 }
 
 /// r41 #8 (9ad07 12-16; afb95 REVIEW-r41-plans #8, REVIEW-r41-code): the machines sampled out
@@ -874,6 +1057,7 @@ pub fn hosts_for(preview: bool, cfg: Vec<HostCfg>) -> Vec<HostCfg> {
 
 fn run() {
     let mut hosts: BTreeMap<String, HostState> = BTreeMap::new();
+    let mut here = HostState::default();
     let ssh = crate::host_ssh::system_ssh().ok();
     let mut seen = *WAKE
         .lock()
@@ -884,6 +1068,7 @@ fn run() {
             // nobody looks or the plugin is off: every ssh closed, the thread ends; a
             // heartbeat that came while this decided starts it again here
             hosts.clear();
+            here = HostState::default();
             RUNNING.store(false, Ordering::SeqCst);
             let again = crate::host_plugin::looking_now(crate::host_plugin::PLUGIN).is_some()
                 && plugin_on()
@@ -898,9 +1083,15 @@ fn run() {
         let low = crate::plugins_page::home_now()
             .map(|h| crate::host_limits::read_limits(&h).0.low_free_gb)
             .unwrap_or(crate::host_limits::LOW_DEFAULT);
-        let cfg = lease_hosts();
+        let (local, cfg) = lease_hosts();
         hosts.retain(|name, _| cfg.iter().any(|h| &h.name == name));
         let now = Instant::now();
+        // this machine first, with no ssh (9ad07 12-18): a panel just opened at once, then its cadence
+        let opened = focus.contains(&local.name) && here.next_at.is_some_and(|t| t > now + FOCUS);
+        if opened || here.next_at.is_none_or(|t| t <= now) {
+            let v = sample_local(&local.name, &mut here, &focus, cfg!(windows), low);
+            crate::host_plugin::samples().insert(local.name.clone(), v);
+        }
         let due: Vec<&HostCfg> = cfg
             .iter()
             .filter(|h| {
@@ -939,6 +1130,7 @@ fn run() {
         }
         let next = hosts
             .values()
+            .chain(std::iter::once(&here))
             .filter_map(|s| s.next_at)
             .min()
             .unwrap_or_else(|| Instant::now() + CADENCE);
@@ -950,6 +1142,102 @@ fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 9ad07 12-18 (Andy 「主機至少要有本機」): this machine is the hosts file's local one or one
+    /// named `local`, never a host sampled over ssh, and its round is the same words a test
+    /// machine answers, run by /bin/sh by absolute path.
+    #[test]
+    fn this_machine_is_read_without_ssh() {
+        let host = |name: &str, ssh: &str| HostCfg {
+            name: name.into(),
+            ssh: ssh.into(),
+            jump: None,
+            jump_fallback: None,
+            os: "macos".into(),
+            order: 0,
+            kinds: None,
+            identity: None,
+            last_resort: false,
+        };
+        let cfg = vec![host("box", "user@10.0.0.9"), host("me", LOCAL)];
+        assert_eq!(local_host(&cfg).name, "me", "reason: local_not_the_files");
+        assert_eq!(
+            local_host(&cfg[..1]).name,
+            LOCAL,
+            "reason: local_missing_without_entry"
+        );
+        assert_eq!(local_host(&cfg[..1]).ssh, LOCAL, "reason: local_by_ssh");
+        assert!(
+            hosts_for(false, cfg.clone()).iter().all(|h| h.ssh != LOCAL),
+            "reason: local_sampled_by_ssh"
+        );
+        let c = local_cmd();
+        assert_eq!(c.get_program(), LOCAL_SHELL, "reason: local_shell_wrong");
+        assert!(LOCAL_SHELL.starts_with('/'), "reason: local_shell_by_path");
+        let args: Vec<_> = c
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            vec!["-c".to_owned(), REMOTE_LOOP.to_owned()],
+            "reason: local_words_differ"
+        );
+    }
+
+    /// Windows' local round in aibd's own process (sysinfo, no program started): its lines read
+    /// as a test machine's, a field not read absent. Runs on every OS (sysinfo is everywhere).
+    #[test]
+    fn this_machines_own_round_reads_as_a_hosts() {
+        let mut st = HostState::default();
+        let focus = BTreeSet::new();
+        let first = sample_local("me", &mut st, &focus, true, 1);
+        assert_eq!(first["state"], "ok", "reason: local_sys_not_read {first}");
+        assert!(first.get("reach").is_none(), "reason: local_has_reach");
+        assert!(
+            first["mem"]["total_gb"].as_f64().is_some_and(|g| g > 0.0),
+            "reason: local_no_mem {first}"
+        );
+        assert!(first.get("cpu").is_none(), "reason: first_round_has_cpu");
+        assert_eq!(
+            first["os"],
+            match std::env::consts::OS {
+                "windows" => "windows",
+                "macos" => "macos",
+                "linux" => "linux",
+                _ => "other",
+            },
+            "reason: local_os_wrong"
+        );
+        assert!(
+            st.sys.is_some() && st.conn.is_none(),
+            "reason: local_sys_not_kept"
+        );
+        let again = sample_local("me", &mut st, &focus, true, 1);
+        assert!(
+            again["cpu"]["used_pct"].as_f64().is_some(),
+            "reason: second_round_no_cpu {again}"
+        );
+    }
+
+    /// macOS / Linux: the local round runs the shell words for real and reads them.
+    #[cfg(unix)]
+    #[test]
+    fn this_machines_shell_round_reads_as_a_hosts() {
+        let mut st = HostState::default();
+        let v = sample_local("me", &mut st, &BTreeSet::new(), false, 1);
+        assert_eq!(v["state"], "ok", "reason: local_shell_not_read {v}");
+        assert!(
+            v["disk"]["total_gb"].as_f64().is_some(),
+            "reason: local_no_disk {v}"
+        );
+        assert!(v.get("reach").is_none(), "reason: local_has_reach");
+        assert!(
+            st.conn.is_some() && st.sys.is_none(),
+            "reason: local_conn_not_kept"
+        );
+        drop(st);
+    }
 
     /// r41 #8: a preview samples no host (its sampler does not start, its list is empty, and a
     /// host plan is refused), never falling back to this user's keys; a parent samples every
@@ -983,17 +1271,21 @@ mod tests {
         let src = include_str!("host_sampler.rs").replace("\r\n", "\n");
         assert!(
             src.contains(concat!(
-                "pub fn ensure() {\n    if crate::preview::",
-                "is_preview() {\n        return;\n    }"
-            )),
-            "reason: preview_sampler_started"
-        );
-        assert!(
-            src.contains(concat!(
-                ".map(|(_, cfg)| hosts_for(crate::preview::",
-                "is_preview(), cfg))"
+                "        local_host(&cfg),\n        hosts_for(crate::preview::",
+                "is_preview(), cfg),"
             )),
             "reason: preview_samples_hosts"
+        );
+        // 9ad07 12-18: a preview's sampler starts for this machine, which is read with no ssh
+        let local = src
+            .split("fn sample_local(")
+            .nth(1)
+            .and_then(|t| t.split("\n}\n").next())
+            .unwrap_or_default();
+        assert!(!local.is_empty(), "reason: local_round_missing");
+        assert!(
+            !local.contains("ssh") && !local.contains("reach"),
+            "reason: local_round_uses_ssh"
         );
         let clean = include_str!("host_clean.rs").replace("\r\n", "\n");
         assert!(
@@ -1161,8 +1453,133 @@ mod tests {
         )
         .0;
         assert_eq!(free["lease"], json!({"state": "free", "queue": 0}));
+        let up = |l: &str| read_round(&lines(l), None, 25).0.get("up_s").cloned();
+        assert_eq!(
+            up("AIB up_s 4103108"),
+            Some(json!(4103108)),
+            "reason: up_not_said"
+        );
+        for bad in ["AIB up_s -5", "AIB up_s 1.5", "AIB up_s x", "AIB up_s "] {
+            assert_eq!(up(bad), None, "reason: up_guessed {bad}");
+        }
         let none = read_round(&lines("AIB lease_owner \"9ad07\""), None, 25).0;
         assert!(none.get("lease").is_none(), "reason: lease_without_state");
+    }
+
+    /// afb95 appendix 2 condition 4: the Windows loop's numbers are read when sane and their
+    /// field is dropped when not (used over the total, a total of 0, CPU over 100), never
+    /// clamped; the edges stay; the exe's own lines (`aib_lease::sampler`) read back.
+    #[test]
+    fn a_windows_round_keeps_only_sane_numbers() {
+        let (f, _) = read_round(
+            &lines(
+                "AIB os Windows\nAIB cpu_pct 12.34\nAIB mem_b 17179869184 8589934592\n\
+                 AIB swap_b 4294967296 4294967296\nAIB disk_kb 1000 250\nAIB up_s 90",
+            ),
+            None,
+            25,
+        );
+        assert_eq!(f["os"], "windows");
+        assert_eq!(f["cpu"]["used_pct"], json!(12.3));
+        assert_eq!(f["mem"], json!({"total_gb": 16.0, "used_pct": 50.0}));
+        assert_eq!(f["swap"]["used_pct"], json!(100.0));
+        assert_eq!(f["swap"]["high"], true);
+        assert_eq!(f["disk"]["used_pct"], json!(75.0));
+        assert_eq!(f["up_s"], 90);
+        assert!(f.get("temp").is_none() && f.get("lease").is_none());
+        for (line, field) in [
+            ("AIB cpu_pct 100.5", "cpu"),
+            ("AIB cpu_pct -1", "cpu"),
+            ("AIB cpu_pct NaN", "cpu"),
+            ("AIB mem_b 8 9", "mem"),
+            ("AIB mem_b 0 0", "mem"),
+            ("AIB mem_b 8", "mem"),
+            ("AIB mem_b 8 4 2", "mem"),
+            ("AIB swap_b 4 5", "swap"),
+            ("AIB swap_b 0 0", "swap"),
+            ("AIB disk_kb 100 101", "disk"),
+            ("AIB disk_kb 0 0", "disk"),
+        ] {
+            let (f, _) = read_round(&lines(&format!("AIB os Windows\n{line}")), None, 25);
+            assert!(f.get(field).is_none(), "reason: {line} kept");
+        }
+        for (line, field) in [
+            ("AIB cpu_pct 100", "cpu"),
+            ("AIB cpu_pct 0", "cpu"),
+            ("AIB mem_b 8 8", "mem"),
+            ("AIB swap_b 4 0", "swap"),
+            ("AIB disk_kb 100 100", "disk"),
+        ] {
+            let (f, _) = read_round(&lines(&format!("AIB os Windows\n{line}")), None, 25);
+            assert!(f.get(field).is_some(), "reason: {line} dropped");
+        }
+        let r = aib_lease::sampler::Round {
+            cpu_pct: Some(40.0),
+            mem_b: Some((8 * GIB as u64, 2 * GIB as u64)),
+            swap_b: Some((GIB as u64, 0)),
+            disk_kb: Some((2048, 1024)),
+            up_s: Some(5),
+        };
+        let (f, _) = read_round(&aib_lease::sampler::round_lines(&r), None, 25);
+        for k in ["cpu", "mem", "swap", "disk", "up_s"] {
+            assert!(f.get(k).is_some(), "reason: {k} not read back");
+        }
+    }
+
+    /// afb95 appendix 2 condition 1: certutil's answer is read only in its fixed shape (green
+    /// both ways: the shape is read in either case and with the old spacing; a line more or
+    /// less, another language, a non-zero code or not 64 hex is not read).
+    #[test]
+    fn certutil_is_read_only_in_its_fixed_shape() {
+        let hex = "ab".repeat(31) + "0f";
+        let spaced = hex
+            .as_bytes()
+            .chunks(2)
+            .map(|c| String::from_utf8_lossy(c).into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let head = format!("SHA256 hash of {WIN_EXE}:");
+        let out = |head: &str, mid: &str, rc: &str| {
+            vec![
+                head.to_owned(),
+                mid.to_owned(),
+                CERTUTIL_TAIL.to_owned(),
+                format!("{CERTUTIL_RC}{rc}"),
+            ]
+        };
+        assert_eq!(certutil_hash(&out(&head, &hex, "0")), Ok(hex.clone()));
+        let upper = hex.to_ascii_uppercase();
+        assert_eq!(certutil_hash(&out(&head, &upper, "0")), Ok(hex.clone()));
+        assert_eq!(certutil_hash(&out(&head, &spaced, "0")), Ok(hex.clone()));
+        let older = format!("SHA256 hash of file {WIN_EXE}:");
+        assert_eq!(certutil_hash(&out(&older, &hex, "0")), Ok(hex.clone()));
+        let mut more = out(&head, &hex, "0");
+        more.push(String::new());
+        let mut less = out(&head, &hex, "0");
+        less.remove(0);
+        let mut other_tail = out(&head, &hex, "0");
+        other_tail[2] = "CertUtil: -hashfile 命令成功完成。".into();
+        let mut no_rc = out(&head, &hex, "0");
+        no_rc.pop();
+        for bad in [
+            more,
+            less,
+            other_tail,
+            no_rc,
+            out(&head, &hex, "1"),
+            out(&head, &hex, "9009"),
+            out("SHA256 雜湊 .ez2-aib:", &hex, "0"),
+            out(&format!("SHA1 hash of {WIN_EXE}:"), &hex, "0"),
+            out(&head, &hex[..63], "0"),
+            out(&head, &format!("{}zz", &hex[..62]), "0"),
+            out(&head, &format!("{hex}00"), "0"),
+        ] {
+            assert_eq!(
+                certutil_hash(&bad),
+                Err(CERTUTIL_UNREAD),
+                "reason: {bad:?} read"
+            );
+        }
     }
 
     /// Spec r3 §8: one connection answers round after round (this computer's own `/bin/sh` runs
