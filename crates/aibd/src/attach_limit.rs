@@ -158,6 +158,7 @@ pub fn status_of(max: usize) -> Value {
         "image_bytes": crate::media::PUT_MAX,
         "seat_image_bytes": crate::media::SEAT_IMAGE_MAX,
         "seat_images_total_bytes": crate::media::SEAT_IMAGES_TOTAL_MAX,
+        "seat_images_max": crate::media::SEAT_IMAGES_MAX,
         "seat_images_per_window": crate::media::SEAT_IMAGES_PER_WINDOW,
         "seat_bytes_per_window": crate::media::SEAT_BYTES_PER_WINDOW,
         "seat_window_s": crate::media::SEAT_IMAGE_WINDOW_S,

@@ -1448,9 +1448,9 @@ fn mcp_base_tools() -> Value {
                     "images": {
                         "type": "array",
                         "minItems": 1,
-                        "maxItems": 12,
+                        "maxItems": 4,
                         "items": {"type": "string"},
-                        "description": "1–8 (or the number the person set, at most 12) absolute paths of your own picture files (PNG, JPEG or WebP; at most 8 MB each, 9 MB in all; a plain file, not a link) to put on the post, e.g. a screenshot you took; the person clicks them to see them full size",
+                        "description": "1–4 absolute paths of your own picture files (PNG, JPEG or WebP; at most 8 MB each, 9 MB in all; a plain file, not a link) to put on the post, e.g. a screenshot you took; the person clicks them to see them full size",
                     },
                     "to": {
                         "description": "seat_ids of members to call (@), or \"all\"; leave out to call no one",
@@ -1936,17 +1936,16 @@ fn called_words(c: &Value) -> String {
     )
 }
 
-/// `thread_send`'s `images`: 1 to [`aibd::media::ATTACH_MAX`] absolute paths, each a plain file
-/// of at most [`aibd::media::SEAT_IMAGE_MAX`], in base64 (aibd checks their kind and size again,
-/// and holds the post to the page's number, 8 by default: 400 too_many_attachments with max and
-/// got; this process may not read aibd's data folder, so it holds only the ceiling).
+/// `thread_send`'s `images`: 1 to [`aibd::media::SEAT_IMAGES_MAX`] absolute paths, each a plain
+/// file of at most [`aibd::media::SEAT_IMAGE_MAX`], in base64 (aibd checks their kind and size
+/// again). A seat's own pictures stay 4 whatever the page's number (9ad07 12-18).
 fn seat_images_of(v: &Value) -> Result<Vec<String>, String> {
     use base64::Engine;
     let paths: Vec<&str> = v
         .as_array()
-        .filter(|a| (1..=aibd::media::ATTACH_MAX).contains(&a.len()))
+        .filter(|a| (1..=aibd::media::SEAT_IMAGES_MAX).contains(&a.len()))
         .and_then(|a| a.iter().map(Value::as_str).collect())
-        .ok_or("images is 1–12 absolute paths of picture files (aibd takes 8 unless the person set another number)")?;
+        .ok_or("images is 1–4 absolute paths of picture files")?;
     let mut out = Vec::new();
     let mut total = 0usize;
     for p in paths {
@@ -6551,7 +6550,7 @@ mod tests {
     }
 
     /// DESIGN-seat-images r0: thread_send's pictures are read in the seat's own process, by an
-    /// absolute path, a plain file (never a link), 1 to 12; aibd gets their bytes in base64.
+    /// absolute path, a plain file (never a link), 1 to 4; aibd gets their bytes in base64.
     #[cfg(unix)]
     #[test]
     fn a_seats_pictures_are_read_here_from_plain_files_by_absolute_path() {
@@ -6584,13 +6583,13 @@ mod tests {
             "reason: link_followed"
         );
         assert_eq!(
-            seat_images_of(&Value::Array(vec![json!(p); 12])).map(|v| v.len()),
-            Ok(12),
-            "reason: ceiling_refused"
+            seat_images_of(&Value::Array(vec![json!(p); 4])).map(|v| v.len()),
+            Ok(4),
+            "reason: four_refused"
         );
         assert!(
-            seat_images_of(&Value::Array(vec![json!(p); 13])).is_err(),
-            "reason: past_ceiling_read"
+            seat_images_of(&Value::Array(vec![json!(p); 5])).is_err(),
+            "reason: five_read"
         );
         assert!(seat_images_of(&json!([])).is_err(), "reason: none_taken");
         assert!(

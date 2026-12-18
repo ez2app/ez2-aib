@@ -4,8 +4,8 @@
 # ctl.rs; 18992 12-18; DESIGN-attach8-drafts-18992, 9ad07 go 12-18, Andy 「截圖上限開放至8張，也要有
 # 一個設定頁」): one text carries at most the page's number of attachments, 8 by default, 1 to 12;
 # only the built-in page in this pairing moves it, it is kept in the data folder and listed in the
-# version; a seat_input's media and a thread_send's media and images together past it are 400
-# too_many_attachments with max and got; 12 stays the ceiling in every parse. Each rule, broken,
+# version; a seat_input's media and a thread_send's media past it are 400 too_many_attachments
+# with max and got; 12 stays the ceiling in every parse; a seat's own pictures stay 4. Each rule, broken,
 # turns its own test red. Run from the repo root; -eo pipefail like GitHub's `shell: bash`.
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
@@ -24,6 +24,9 @@ si() { python3 -I scripts/knife.py crates/aibd/src/threads.rs "$1" "$2" \
 af() { python3 -I scripts/knife.py crates/aibd/src/attach_file.rs "$1" "$2" \
   --expect-fail attach_file::tests::media_takes_ids_and_files_twelve_at_most \
   -- cargo test -p aibd --locked --lib attach_file::tests::media_takes_ids_and_files_twelve_at_most; }
+sm() { python3 -I scripts/knife.py crates/aibd/src/media.rs "$1" "$2" \
+  --expect-fail a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_them \
+  -- cargo test -p aibd --locked --test seat_images a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_them; }
 mc() { python3 -I scripts/knife.py crates/aibd/src/ctl.rs "$1" "$2" \
   --expect-fail ctl::tests::a_seats_pictures_are_read_here_from_plain_files_by_absolute_path \
   -- cargo test -p aibd --locked --bin aibd ctl::tests::a_seats_pictures_are_read_here_from_plain_files_by_absolute_path; }
@@ -87,14 +90,14 @@ pg crates/aibd/src/seat_input.rs '                Some(crate::attach_limit::SET 
 # AX21 the version lists the default, not the number (red on version 12)
 pg crates/aibd/src/workspace.rs '            "attach": crate::attach_limit::status_of(crate::attach_limit::max()),' \
    '            "attach": crate::attach_limit::status_of(crate::attach_limit::DEFAULT.min(crate::attach_limit::max())),'
-# AX22 a post's pictures past the number are not refused (red on too_many_attachments, 9 images)
-si '    if let Some(r) = crate::attach_limit::check(&[body.get("media"), body.get("images")]) {' \
-   '    if let Some(r) = crate::attach_limit::check(&[body.get("media"), body.get("images")]).filter(|_| false) {'
-# AX23 a seat's own pictures are not counted (red on too_many_attachments, 9 images)
-si '    if let Some(r) = crate::attach_limit::check(&[body.get("media"), body.get("images")]) {' \
-   '    if let Some(r) = crate::attach_limit::check(&[body.get("media"), body.get("images").filter(|_| false)]) {'
+# AX22 the page's media on a post past the number are not refused (red on page_nine_taken)
+si '    if let Some(r) = crate::attach_limit::check(&[body.get("media")]) {' \
+   '    if let Some(r) = crate::attach_limit::check(&[body.get("media")]).filter(|_| false) {'
+# AX23 a seat's own pictures follow the ceiling, not 4 (red on 5 images taken; 9ad07 12-18: they stay 4)
+sm '    if a.is_empty() || a.len() > SEAT_IMAGES_MAX {' \
+   '    if a.is_empty() || a.len() > SEAT_IMAGES_MAX.max(ATTACH_MAX) {'
 # AX24 the parse takes past the ceiling (red on thirteen taken)
 af '    if a.is_empty() || a.len() > ATTACH_MAX {' '    if a.is_empty() || a.len() > ATTACH_MAX + 1 {'
-# AX25 the MCP side reads past the ceiling (red on past_ceiling_read)
-mc '        .filter(|a| (1..=aibd::media::ATTACH_MAX).contains(&a.len()))' \
-   '        .filter(|a| (1..=aibd::media::ATTACH_MAX + 1).contains(&a.len()))'
+# AX25 the MCP side reads a fifth of a seat's own pictures (red on five_read)
+mc '        .filter(|a| (1..=aibd::media::SEAT_IMAGES_MAX).contains(&a.len()))' \
+   '        .filter(|a| (1..=aibd::media::SEAT_IMAGES_MAX + 1).contains(&a.len()))'

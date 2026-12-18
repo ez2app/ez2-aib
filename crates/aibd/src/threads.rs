@@ -924,10 +924,10 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "a post is 1 byte to 32 KiB",
         );
     }
-    // DESIGN-attach8-drafts-18992: a post's pictures, the page's or a seat's own, at most the
-    // page's number (8 by default), counted before any is read: past it is 400
-    // too_many_attachments, as seat_input
-    if let Some(r) = crate::attach_limit::check(&[body.get("media"), body.get("images")]) {
+    // DESIGN-attach8-drafts-18992: the person's pictures on a post, at most the page's number (8
+    // by default), counted before any is read: past it is 400 too_many_attachments, as
+    // seat_input. A seat's own `images` stay 4 (media::SEAT_IMAGES_MAX; 9ad07 12-18)
+    if let Some(r) = crate::attach_limit::check(&[body.get("media")]) {
         return r;
     }
     // 5b560 12-08 (Andy 截圖貼上): `media: [id …]`, the person's from the built-in page in this

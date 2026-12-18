@@ -4,9 +4,10 @@
 
 //! DESIGN-seat-images r0 (9ad07 12-16, Andy 「AI 自己的截圖也要能點擊可看」): a seat puts its own
 //! pictures on its thread post as bytes (`images`), never as a path aibd opens. PNG / JPEG / WebP
-//! only, 1 to the page's number (8 by default), each at most 8 MB, kept as a page's are (place
-//! and camera out), read back by the built-in page only; a member of the thread only, at most 12
-//! in 10 minutes; a page posts with `media`, and a seat cannot name a kept id.
+//! only, 1 to 4 (whatever the page's number), each at most 8 MB, kept as a page's are (place and
+//! camera out), read back by the built-in page only; a member of the thread only, at most 12 in
+//! 10 minutes; a page posts with `media` (at most the page's number, 8 by default), and a seat
+//! cannot name a kept id.
 
 #[path = "support/seat_input_harness.rs"]
 mod harness;
@@ -164,8 +165,8 @@ async fn a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_th
         (json!([b64(&gif)]), 415, "not_a_picture"),
         (json!([b64(&svg)]), 415, "not_a_picture"),
         (json!([b64(&big)]), 413, "image_too_large"),
-        // past the page's number (8 unless the person set another): too_many_attachments
-        (json!(vec![b64(&png); 9]), 400, "too_many_attachments"),
+        // a seat's own stay 4 whatever the page's number
+        (json!(vec![b64(&png); 5]), 400, "images_invalid"),
         (json!([]), 400, "images_invalid"),
         (json!(["not base64!"]), 400, "images_invalid"),
         (json!(["/etc/hosts"]), 400, "images_invalid"),
@@ -192,6 +193,22 @@ async fn a_seat_puts_its_own_pictures_on_its_post_as_bytes_and_the_page_reads_th
     let r = act(&d, &cred, send(json!([b64(&png)]), "p1")).await;
     assert_eq!(r.code, 400, "reason: page_sent_images {}", r.body);
     assert_eq!(r.json["code"], "images_invalid", "{}", r.body);
+    // the page's media: 8 by default, counted before any is read (DESIGN-attach8-drafts-18992):
+    // names that are no picture, so eight are refused later and nothing is posted
+    let page_media = |n: usize, k: &str| {
+        json!({"type": "thread_send", "thread_id": t, "body": "x", "media": vec!["x"; n],
+               "idem_key": k})
+    };
+    let r = act(&d, &cred, page_media(9, "pm9")).await;
+    assert_eq!(r.code, 400, "reason: page_nine_taken {}", r.body);
+    assert_eq!(r.json["code"], "too_many_attachments", "{}", r.body);
+    assert_eq!(r.json["got"], 9, "{}", r.body);
+    let r = act(&d, &cred, page_media(8, "pm8")).await;
+    assert_ne!(
+        r.json["code"], "too_many_attachments",
+        "reason: page_eight_refused {}",
+        r.body
+    );
     let posts = d
         .call("GET", &format!("/api/v1/threads/{t}"), Some(&cred), None)
         .await;
