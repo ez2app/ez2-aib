@@ -3817,8 +3817,12 @@ async fn relay_rejoin(
     // once: a second relay needs a turn of its own that fails on the next account's limit
     limit_record_gone(judged.seat_id());
     let by_book = book_move_done(seat_id);
-    let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
-        return Err("restart_refused");
+    let session = match crate::revive::rejoin_held(st, seat_id).await {
+        Ok(s) => s,
+        Err(e) => {
+            say_not_started(st, seat_id, &e, by_book, &to_label, how).await;
+            return Err("restart_refused");
+        }
     };
     if stopped_for_disable(seat_id) {
         let _ = stop_seat(st, seat_id, true).await;
@@ -3846,6 +3850,152 @@ async fn relay_rejoin(
     )
     .await;
     Ok(())
+}
+
+/// Why a seat that the book already moved to its next account did not start there, as the
+/// page is told (`account.relay_not_started`): four fixed words, nothing of the refusal's own
+/// text. Each class says what the person does next, so every source is listed by name: a new
+/// one does not compile until it is given a class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotStartedWhy {
+    /// the owner starts it (a host seat, a seat whose mode is not known): never by itself
+    WaitsForOwner,
+    /// the start itself failed: 重開
+    StartFailed,
+    /// it starts or runs already: nothing to press
+    RunsAlready,
+    /// anything else: 重開 once, that answer says why
+    Other,
+}
+
+impl NotStartedWhy {
+    fn word(self) -> &'static str {
+        match self {
+            NotStartedWhy::WaitsForOwner => "waits_for_owner",
+            NotStartedWhy::StartFailed => "start_failed",
+            NotStartedWhy::RunsAlready => "runs_already",
+            NotStartedWhy::Other => "other",
+        }
+    }
+
+    /// The log's words for it (none of them the pass's "the seat waits": it is not waiting).
+    fn log_word(self) -> &'static str {
+        match self {
+            NotStartedWhy::WaitsForOwner => {
+                "moved to the next account, not started: its owner starts it"
+            }
+            NotStartedWhy::StartFailed => {
+                "moved to the next account, not started: the start failed"
+            }
+            NotStartedWhy::RunsAlready => "moved to the next account: it starts or runs already",
+            NotStartedWhy::Other => "moved to the next account, not started",
+        }
+    }
+}
+
+fn not_started_why(e: &crate::revive::NotRestarted) -> NotStartedWhy {
+    use crate::revive::{NotRestarted as N, Skip as S};
+    match e {
+        N::Skip(S::HostWaits) => NotStartedWhy::WaitsForOwner,
+        N::Skip(S::ModeUnknownWaits) => NotStartedWhy::WaitsForOwner,
+        N::Skip(S::Start) => NotStartedWhy::StartFailed,
+        N::Running => NotStartedWhy::RunsAlready,
+        // a refusal with a reason of its own (a permission that ran out is one): 重開 alone
+        // may be refused again, so not "the start failed"
+        N::Skip(S::Refused(_)) => NotStartedWhy::Other,
+        // another start holds it: which one, and whether it goes through, is not known here
+        N::Skip(S::Held) => NotStartedWhy::Other,
+        N::Unknown
+        | N::Archived
+        | N::Unread
+        | N::Skip(S::NoConversationId)
+        | N::Skip(S::Provider)
+        | N::Skip(S::NoMode)
+        | N::Skip(S::PersonaGone)
+        | N::Skip(S::PersonaText)
+        | N::Skip(S::DgrsOff)
+        | N::Skip(S::StopUnconfirmed)
+        | N::Skip(S::Folder) => NotStartedWhy::Other,
+    }
+}
+
+/// The fixed code of a refusal, for the log only: never a path, an account or an error's text.
+fn not_restarted_code(e: &crate::revive::NotRestarted) -> &'static str {
+    use crate::revive::NotRestarted as N;
+    match e {
+        N::Unknown => "seat_unknown",
+        N::Archived => "seat_archived",
+        N::Running => "seat_running",
+        N::Unread => "library_unread",
+        N::Skip(s) => s.as_str(),
+    }
+}
+
+/// Which of the three relays it was, in the event's `path`.
+fn not_started_path(how: RelayHow) -> &'static str {
+    match how {
+        RelayHow::Handoff => "handoff",
+        RelayHow::Rejoined => "rejoin",
+        RelayHow::Disabled => "disabled",
+    }
+}
+
+/// `account.relay_not_started`: these five and nothing else. `to_label` is the name the
+/// person gave the account (what the page shows), empty when there is none; never an id.
+fn not_started_event(
+    seat: &str,
+    why: NotStartedWhy,
+    auto: bool,
+    to_label: &str,
+    how: RelayHow,
+) -> Value {
+    json!({"seat": seat, "why": why.word(), "auto": auto, "to_label": to_label,
+        "path": not_started_path(how)})
+}
+
+/// The book has the seat on its next account and the start there was refused: nothing tries
+/// again (it left the waiting list at the pick), so the page is told, once, by the relay
+/// that was refused.
+async fn say_not_started(
+    st: &AppState,
+    seat: &str,
+    e: &crate::revive::NotRestarted,
+    auto: bool,
+    to_label: &str,
+    how: RelayHow,
+) {
+    let why = not_started_why(e);
+    tracing::info!(
+        seat = %seat,
+        class = why.word(),
+        code = not_restarted_code(e),
+        path = not_started_path(how),
+        "account relay: {}",
+        why.log_word()
+    );
+    crate::seats::side_event(
+        st,
+        "account_relay",
+        "account.relay_not_started",
+        not_started_event(seat, why, auto, to_label, how),
+    )
+    .await;
+}
+
+/// The pass's log line for a relay that did not go.
+fn waits_word(why: &str) -> &'static str {
+    if why == "restart_refused" {
+        "account relay: moved to the next account and not started (the line above says why)"
+    } else {
+        "account relay: the seat waits"
+    }
+}
+
+/// Whether the pass writes `account.relay_failed` for a book move that did not go: not for a
+/// refused start, which the relay itself said as `account.relay_not_started` (one event for
+/// one failure; the old one's words, "not switched", would be wrong there).
+fn pass_says_failed(why: &str) -> bool {
+    why != "restart_refused"
 }
 
 /// What a seat whose own account freed is told (9ad07 pv22b A).
@@ -3899,11 +4049,16 @@ async fn relay_go(
         crate::seat_now::board().set_handoff(seat_id, h);
         return Err(DISABLE_STOPPED);
     }
-    let Ok(session) = crate::revive::start_fresh(st, seat_id, conv.clone()).await else {
-        // stopped, not started: the kept resume id is the old one (重開 goes back to it), and
-        // the handoff goes back on the board for the next pass
-        crate::seat_now::board().set_handoff(seat_id, h);
-        return Err("restart_refused");
+    let session = match crate::revive::start_fresh(st, seat_id, conv.clone()).await {
+        Ok(s) => s,
+        Err(e) => {
+            // stopped, not started: the kept resume id is the old one (重開 goes back to it).
+            // The handoff goes back on the board and stays there: no pass takes it up again,
+            // the seat left the waiting list at the pick
+            crate::seat_now::board().set_handoff(seat_id, h);
+            say_not_started(st, seat_id, &e, book_moved(seat_id), &to_label, how).await;
+            return Err("restart_refused");
+        }
     };
     if stopped_for_disable(seat_id) {
         let _ = stop_seat(st, seat_id, true).await;
@@ -4118,18 +4273,20 @@ pub fn ensure_started(st: Option<AppState>) {
                 for seat in seats {
                     let r = rt.block_on(relay_one(&st, &home, &seat));
                     if let Err(why) = r {
-                        tracing::info!(seat = %seat, why, "account relay: the seat waits");
+                        tracing::info!(seat = %seat, why, "{}", waits_word(why));
                         // an automatic move that could not go: said once, and not tried again
                         // for RELAY_EVERY_S (no card every look for a seat that cannot move)
                         if move_failed(&seat) {
                             let _ = with_book(&home, |b| {
                                 b.waiting.remove(&seat);
                             });
-                            append_event(
-                                &st,
-                                "account.relay_failed",
-                                json!({"seat": seat, "why": why, "auto": true}),
-                            );
+                            if pass_says_failed(why) {
+                                append_event(
+                                    &st,
+                                    "account.relay_failed",
+                                    json!({"seat": seat, "why": why, "auto": true}),
+                                );
+                            }
                         }
                     }
                 }
@@ -5969,8 +6126,12 @@ async fn disable_rejoin(
         relay_pick(home, seat_id, family_name, how, t).ok_or("no_next_account")?;
     limit_record_gone(seat_id);
     let _by_book = book_move_done(seat_id);
-    let Ok(session) = crate::revive::rejoin_held(st, seat_id).await else {
-        return Err("restart_refused");
+    let session = match crate::revive::rejoin_held(st, seat_id).await {
+        Ok(s) => s,
+        Err(e) => {
+            say_not_started(st, seat_id, &e, false, &to_label, how).await;
+            return Err("restart_refused");
+        }
     };
     let typed = match crate::seat_input::user_line(DISABLE_LINE) {
         Ok(l) => {
@@ -7033,6 +7194,199 @@ mod tests {
         assert!(
             !dis.contains(".remove(seat_id)"),
             "reason: record_taken_beside_the_one_place"
+        );
+    }
+
+    /// NOTE-relay-not-started-event r4 (afb95 M1 L1–L3 N1 and its appendices, aeb5c L1–L6): a
+    /// seat the book moved to its next account and that did not start there is said to the
+    /// page as `account.relay_not_started`, five fields, by the relay that was refused, once;
+    /// the pass does not say `account.relay_failed` for it too. What the event carries and
+    /// where it is written are held here; nothing runs the three relays end to end.
+    #[test]
+    fn a_seat_moved_and_not_started_is_said_once_by_the_relay_that_was_refused() {
+        use crate::revive::{NotRestarted as N, Skip as S};
+        use NotStartedWhy as W;
+        const SEAT: &str = "seat_rns_only_here";
+        const LABEL: &str = "label rns only here";
+        let ev = not_started_event(SEAT, W::StartFailed, true, LABEL, RelayHow::Rejoined);
+        let mut keys: Vec<&str> = ev.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["auto", "path", "seat", "to_label", "why"],
+            "reason: not_started_fields"
+        );
+        assert_eq!(ev["seat"], SEAT, "reason: not_started_seat");
+        assert_eq!(ev["to_label"], LABEL, "reason: not_started_label");
+        assert_eq!(ev["auto"], true, "reason: not_started_auto");
+        let by_person = not_started_event(SEAT, W::Other, false, LABEL, RelayHow::Disabled);
+        assert_eq!(by_person["auto"], false, "reason: not_started_auto");
+        // no name for the account: the label stays empty, never an id or anything else
+        let unnamed = not_started_event(SEAT, W::Other, false, "", RelayHow::Handoff);
+        assert_eq!(unnamed["to_label"], "", "reason: not_started_empty_label");
+        assert_eq!(
+            unnamed.as_object().unwrap().len(),
+            5,
+            "reason: not_started_fields"
+        );
+        for (how, word) in [
+            (RelayHow::Rejoined, "rejoin"),
+            (RelayHow::Disabled, "disabled"),
+            (RelayHow::Handoff, "handoff"),
+        ] {
+            assert_eq!(
+                not_started_event(SEAT, W::Other, false, LABEL, how)["path"],
+                word,
+                "reason: not_started_path {word}"
+            );
+        }
+        // every source by name; `perm_expired` stands for the refusals with a code of their own
+        for (e, want, tag) in [
+            (N::Skip(S::HostWaits), W::WaitsForOwner, "host_waits"),
+            (
+                N::Skip(S::ModeUnknownWaits),
+                W::WaitsForOwner,
+                "mode_unknown",
+            ),
+            (N::Skip(S::Start), W::StartFailed, "start"),
+            (N::Running, W::RunsAlready, "running"),
+            (N::Skip(S::Refused("perm_expired")), W::Other, "refused"),
+            (N::Skip(S::Held), W::Other, "held"),
+            (N::Unknown, W::Other, "unknown"),
+            (N::Archived, W::Other, "archived"),
+            (N::Unread, W::Other, "unread"),
+            (N::Skip(S::NoConversationId), W::Other, "no_conversation_id"),
+            (N::Skip(S::Provider), W::Other, "provider"),
+            (N::Skip(S::NoMode), W::Other, "no_mode"),
+            (N::Skip(S::PersonaGone), W::Other, "persona_gone"),
+            (N::Skip(S::PersonaText), W::Other, "persona_text"),
+            (N::Skip(S::DgrsOff), W::Other, "dgrs_off"),
+            (N::Skip(S::StopUnconfirmed), W::Other, "stop_unconfirmed"),
+            (N::Skip(S::Folder), W::Other, "folder"),
+        ] {
+            assert_eq!(not_started_why(&e), want, "reason: not_started_why_{tag}");
+        }
+        let classes = [
+            (W::WaitsForOwner, "waits_for_owner"),
+            (W::StartFailed, "start_failed"),
+            (W::RunsAlready, "runs_already"),
+            (W::Other, "other"),
+        ];
+        let mut logs = std::collections::BTreeSet::new();
+        for (class, word) in classes {
+            assert_eq!(
+                not_started_event(SEAT, class, false, LABEL, RelayHow::Rejoined)["why"],
+                word,
+                "reason: not_started_why_word {word}"
+            );
+            let log = class.log_word();
+            assert!(
+                log.starts_with("moved to the next account") && !log.contains("the seat waits"),
+                "reason: not_started_log_word {word}"
+            );
+            logs.insert(log);
+        }
+        assert_eq!(logs.len(), 4, "reason: not_started_log_word same");
+        // the log's code is the fixed one, the refusal's own reason code and nothing more
+        assert_eq!(
+            not_restarted_code(&N::Skip(S::Refused("perm_expired"))),
+            "perm_expired"
+        );
+        assert_eq!(not_restarted_code(&N::Running), "seat_running");
+        // the pass: one event for one failure, and its log line does not say "waits"
+        assert!(
+            !pass_says_failed("restart_refused"),
+            "reason: pass_said_failed_too"
+        );
+        assert!(
+            pass_says_failed("all_full") && pass_says_failed("no_handoff"),
+            "reason: pass_silent_on_a_failed_move"
+        );
+        assert!(
+            !waits_word("restart_refused").contains("the seat waits")
+                && waits_word("all_full") == "account relay: the seat waits"
+                && waits_word("restart_refused") != waits_word("all_full"),
+            "reason: waits_word_refused"
+        );
+        let src = include_str!("account_relay.rs");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let body = |f: &str| {
+            let b = &code[code.find(f).unwrap()..];
+            &b[..b.find("\n}\n").unwrap()]
+        };
+        let call = concat!("say_not_", "started(st, seat_id, ");
+        let any_call = concat!("say_not_", "started(");
+        let refused = concat!("return Err(\"restart_", "refused\")");
+        for (f, start, tag) in [
+            (
+                "async fn relay_rejoin(",
+                "crate::revive::rejoin_held(st, seat_id)",
+                "rejoin",
+            ),
+            (
+                "async fn disable_rejoin(",
+                "crate::revive::rejoin_held(st, seat_id)",
+                "disabled",
+            ),
+            (
+                "async fn relay_go(",
+                "crate::revive::start_fresh(st, seat_id, conv.clone())",
+                "handoff",
+            ),
+        ] {
+            let b = body(f);
+            let said = b.matches(call).count();
+            assert!(said >= 1, "reason: not_started_not_said_{tag}");
+            assert!(
+                said <= 1 && b.matches(any_call).count() == 1,
+                "reason: not_started_said_twice_{tag}"
+            );
+            let at = b.find(call).unwrap();
+            let args = &b[at..at + b[at..].find(';').unwrap()];
+            assert!(
+                args.contains("&to_label") && !args.contains("from_label"),
+                "reason: not_started_old_label_{tag}"
+            );
+            assert_eq!(
+                b.matches(refused).count(),
+                1,
+                "reason: refused_not_once_{tag}"
+            );
+            let started = b.find(start).unwrap();
+            let ret = b.find(refused).unwrap();
+            let went = b.find("\"account.relay\"").unwrap();
+            assert!(
+                started < at && at < ret && ret < went,
+                "reason: not_started_out_of_place_{tag}"
+            );
+        }
+        // nowhere else is a start refused without a word (aeb5c L1)
+        assert_eq!(
+            code.matches(refused).count(),
+            3,
+            "reason: refused_elsewhere"
+        );
+        assert_eq!(
+            code.matches(any_call).count(),
+            4,
+            "reason: not_started_said_elsewhere"
+        );
+        let pass = body("pub fn ensure_started(");
+        let failed = pass.find("if move_failed(&seat) {").unwrap();
+        let asks = concat!("if pass_says_", "failed(why) {");
+        assert_eq!(
+            pass.matches(asks).count(),
+            1,
+            "reason: pass_said_failed_too"
+        );
+        let old = pass.find("\"account.relay_failed\"").unwrap();
+        assert!(
+            failed < pass.find(asks).unwrap() && pass.find(asks).unwrap() < old,
+            "reason: pass_said_failed_too"
+        );
+        assert!(
+            pass.contains("\"{}\", waits_word(why)"),
+            "reason: waits_word_refused"
         );
     }
 
