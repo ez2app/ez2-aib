@@ -9,9 +9,8 @@
 # repo root.
 set -eo pipefail
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-T=an_empty_half_merge_of_old_git_is_taken_back_only_when_it_is_ours_and_clean
-xh() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_carry.rs "$1" "$2" --expect-fail "$T" \
-        -- cargo test -p aibd --locked --lib "dev_flow_carry::tests::$T"; }
+xh() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_carry.rs "$1" "$2" --expect-fail an_empty_half_merge_of_old_git_is_taken_back_only_when_it_is_ours_and_clean \
+        -- cargo test -p aibd --locked --lib dev_flow_carry::tests::an_empty_half_merge_of_old_git_is_taken_back_only_when_it_is_ours_and_clean; }
 # XH1 another head's merge is taken back
 xh '    let ours = read("MERGE_HEAD").trim() == main && read("MERGE_MSG").starts_with(&words(main));' \
    '    let ours = !read("MERGE_HEAD").trim().is_empty() && read("MERGE_MSG").starts_with(&words(main));'
@@ -26,9 +25,8 @@ xh '    if !untracked && files_clean && !as_put && empty_half(new, hooks)? {' \
 # XH5 an index that holds more than HEAD is taken back
 xh '        &["diff-index", "--cached", "--quiet", "--no-ext-diff", "HEAD"],' \
    '        &["rev-parse", "--quiet", "--verify", "HEAD"],'
-T2=the_empty_half_is_looked_at_again_and_merge_head_goes_first
-xh2() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_carry.rs "$1" "$2" --expect-fail "$T2" \
-        -- cargo test -p aibd --locked --lib "dev_flow_carry::tests::$T2"; }
+xh2() { python3 -I scripts/knife.py crates/aibd/src/dev_flow_carry.rs "$1" "$2" --expect-fail the_empty_half_is_looked_at_again_and_merge_head_goes_first \
+        -- cargo test -p aibd --locked --lib dev_flow_carry::tests::the_empty_half_is_looked_at_again_and_merge_head_goes_first; }
 # XH6 (9ad07) the marks are taken under another git's index lock
 xh '    if std::fs::symlink_metadata(new.join(".git").join("index.lock")).is_ok() {' \
    '    if std::fs::symlink_metadata(new.join(".git").join("index.lock")).is_ok() && new.as_os_str().is_empty() {'
