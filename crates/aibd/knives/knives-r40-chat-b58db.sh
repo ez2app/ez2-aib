@@ -1158,6 +1158,16 @@ k r40/r40-cmd.js "const sends = e.metaKey || e.ctrlKey || !enter2On() ||" "const
 k r40/r40-cmd.js "if (!sends) return later(); // /compact" "if (false) return later(); // /compact"
 # CK695 不看輸入框旁那個勾,一律當沒開(reason: r45_cmd_enter_twice —— 勾著時第一下就說已送出)
 k r40/r40-cmd.js "return c ? c.checked === true : true;" "return false;"
+# CK696 重讀 /version 沒擋重複,同一刻按兩次就問兩次(reason: r45_ver_refresh —— aeb5c VERIFY-r45-pv7-model M2)
+k r40/r40-data.js "api.verRefresh = () => verP || (verP = " "api.verRefresh = () => (verP = "
+# CK697 重讀到新版號卻沒重算 MODELS,左欄 / 席位設定下拉還是舊字、要 ⌘R(reason: r45_ver_refresh —— M2)
+k r40/r40-data.js "if (ch && typeof MODELS === 'object' && MODELS) { models(MODELS, ve);" "if (ch && typeof MODELS === 'object' && MODELS) {"
+# CK698 打開 /model 選單不請外框重讀(reason: r45_ver_refresh_callers —— M2:Andy 15:18 那張四列沒數字)
+k r40/r40-cmd.js "if (R && typeof R.verRefresh === 'function') R.verRefresh().then(" "if (R && typeof R.verRefreshX === 'function') R.verRefresh().then("
+# CK699 席位設定換模型成功後不重讀(reason: r45_ver_refresh_callers —— M2)
+k r40/r40-model.js "window.r40data.verRefresh().catch(() => {}); // M2:換過去" "void 0; // M2:換過去"
+# CK706 對話框 /model 換好之後不重讀 /version(reason: r45_ver_refresh_after_cmd_model —— M2 + M4)
+k r40/r40-model.js "window.r40data.verRefresh().catch(() => {}); // M2:對話框" "void 0; // M2:對話框"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

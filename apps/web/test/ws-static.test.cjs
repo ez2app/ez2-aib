@@ -18656,6 +18656,25 @@ lateChecks.push((async () => {
   // afb95 M1:三個外語也都先寫「房裡的 AI 都讀得到」那段(在 @ 那段前面,窄視窗裁不到);少一語就紅
   ok(L.length === 3 && [['can read', 0], ['全員読めます', 1], ['읽을 수 있', 2]].every(([w, k]) => L[k] && L[k].includes(w) && L[k].indexOf(w) < L[k].indexOf('@')), 'reason: r45_group_marker_can_read_four_languages ' + JSON.stringify(L));
 }
+  { // aeb5c VERIFY-r45-pv7-model M2:aibd 已知道版號,頁面不用 ⌘R:verRefresh 重讀 /version、同時只跑一次、有變才重算 MODELS 並重畫
+    let n = 0; const ver = { capabilities: { providers: [{ id: 'claude', models: [{ id: 'sonnet', alias: 'sonnet', model_id: null, version_label: null }] }] } }, draws = [];
+    const box = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, console: { error: () => {} }, setTimeout,
+      fetch: (u) => { n++; return Promise.resolve({ ok: u === '/api/v1/version', status: 200, json: async () => JSON.parse(JSON.stringify(ver)) }); }, MODELS: { claude: [] }, draw: () => draws.push(1) };
+    box.window = box; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), box); const A = box.r40data;
+    lateChecks.push((async () => {
+      A._ver = JSON.parse(JSON.stringify(ver)); const n0 = n;
+      const p1 = A.verRefresh(), p2 = A.verRefresh(), one = p1 === p2, c1 = await p1, d1 = draws.length;
+      ver.capabilities.providers[0].models[0] = { id: 'sonnet', alias: 'sonnet', model_id: 'claude-sonnet-5-5', version_label: 'Sonnet 5.5' };
+      const c2 = await A.verRefresh();
+      ok(one && n - n0 === 2 && c1 === false && d1 === 0 && c2 === true && draws.length === 1 && JSON.stringify(box.MODELS.claude) === '[["sonnet","Sonnet 5.5(claude-sonnet-5-5)"]]' && A._ver.capabilities.providers[0].models[0].model_id === 'claude-sonnet-5-5',
+        'reason: r45_ver_refresh ' + JSON.stringify([one, n - n0, c1, d1, c2, draws.length, box.MODELS.claude]));
+    })());
+    // 誰叫它:打開 /model 選單(r40-cmd open)、換模型送出成功(r40-model);不輪詢
+    const cm = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-cmd.js'), 'utf8'), mo = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-model.js'), 'utf8');
+    ok(cm.includes("if (R && typeof R.verRefresh === 'function') R.verRefresh().then((ch) => { if (ch && P && P.seat === s) draw(); }, () => {});") && cm.indexOf('R.verRefresh()') > cm.indexOf('function open(s, items, note)') && cm.indexOf('R.verRefresh()') < cm.indexOf('function shut()')
+      && mo.includes("put(); note = { code: a.code, text: doneText(r, nameOf(a.b, a.m)), bad: false, until: Date.now() + OK_MS };\n      if (window.r40data && typeof window.r40data.verRefresh === 'function') window.r40data.verRefresh().catch(() => {});"), 'reason: r45_ver_refresh_callers');
+    ok(mo.includes("window.r40data.verRefresh().catch(() => {}); // M2:對話框 /model 換好也重讀\n      return { text: doneText(r, nm), bad: false };"), 'reason: r45_ver_refresh_after_cmd_model');
+  }
 // r45 指令跟 CLI 一樣(r40-cmd.js,b58db 12-17;Andy 20:57,草圖 VIEW-cli-parity-b58db-1217 第二版 Andy 說可以)
 lateChecks.push((async () => {
   const src = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-cmd.js'), 'utf8'), C = require(path.join(__dirname, '../dist/r40/r40-cmd.js'));

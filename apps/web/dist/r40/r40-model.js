@@ -125,6 +125,7 @@
     try {
       const r = await window.r40owner.act('seat_model_set', { seat_id: sid, model: m, idem_key: id }, tr('把 {n}({c})從 {a} 換成 {b}', { n: a.n, c: a.code, a: nameOf(a.b, a.was), b: nameOf(a.b, a.m) }), [[tr('之後'), a.live ? tr('當場換，不用重新啟動') : a.b === 'grok' ? tr('重新啟動這一位,Grok 開一段新對話,原本的對話留在紀錄裡') : tr('重新啟動這一位,對話會接回來')]]);
       put(); note = { code: a.code, text: doneText(r, nameOf(a.b, a.m)), bad: false, until: Date.now() + OK_MS };
+      if (window.r40data && typeof window.r40data.verRefresh === 'function') window.r40data.verRefresh().catch(() => {}); // M2:換過去之後 aibd 可能剛知道這個別名是哪一版;重讀 /version,左欄與下拉不用 ⌘R
     } catch (e) {
       const c = codeOf(e);
       // 18992:同一席 5 秒內連換兩次,第一次回 409 model_superseded(restart:false):不是失敗,不寫「沒換成」,等後來那次的結果(那次自己會寫)
@@ -171,6 +172,7 @@
     const id = window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
     try {
       const r = await window.r40owner.act('seat_model_set', { seat_id: sid, model: m, idem_key: id }, tr('把 {n}({c})從 {a} 換成 {b}', { n: c5, c: c5, a: '—', b: nm }), [[tr('之後'), tr('當場換，不用重新啟動')]]);
+      if (window.r40data && typeof window.r40data.verRefresh === 'function') window.r40data.verRefresh().catch(() => {}); // M2:對話框 /model 換好也重讀
       return { text: doneText(r, nm), bad: false };
     } catch (e) {
       const c = codeOf(e);

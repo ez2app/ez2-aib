@@ -69,7 +69,11 @@
     if (!pop) { pop = document.createElement('div'); pop.className = 'cmdpop'; pop.setAttribute('role', 'listbox'); pop.setAttribute('aria-label', '換模型'); document.body.append(pop); }
     pop.innerHTML = html; place();
   }
-  function open(s, items, note) { P = { seat: s, items, sel: Math.max(0, items.findIndex((m) => m.id !== models(s).cur)), note: note || '' }; if (P.sel < 0) P.sel = 0; draw(); }
+  function open(s, items, note) { P = { seat: s, items, sel: Math.max(0, items.findIndex((m) => m.id !== models(s).cur)), note: note || '' }; if (P.sel < 0) P.sel = 0; draw();
+    // M2(aeb5c VERIFY-r45-pv7-model):打開選單時請外框重讀 /version;有變(某一列剛知道版號)就照新的名字重畫,不用 ⌘R
+    const R = window.parent && window.parent !== window && window.parent.r40data;
+    if (R && typeof R.verRefresh === 'function') R.verRefresh().then((ch) => { if (ch && P && P.seat === s) draw(); }, () => {});
+  }
   function shut() { if (pop) { pop.remove(); pop = null; } P = null; }
   function choose(k) {
     if (!P) return; const m = P.items[k], s = P.seat, i = inp(); if (!m || !i) return;

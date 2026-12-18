@@ -479,6 +479,16 @@
   api.modelOf = (b, m) => { try { return String(modelName(b, m)); } catch (e) { return String(m); } };
   /** 兩個寫法是不是同一版(別名 opus 跟它說過的 claude-opus-5-5):換模型時同一版不問、不送 */
   // r45 當場換模型(b58db,9ad07 派;18992 形狀定了只換這兩支的來源):aibd 說能當場換(capabilities.seat_model_live)、這家每個版本的貴不貴(models[].cost_rank,數字大 = 貴)
+  // aeb5c VERIFY-r45-pv7-model M2:aibd 知道版號後 /version 的別名列當下就變了,頁面卻要 ⌘R。用到版號的時候(打開 /model 選單、換模型送出成功)重讀一次:
+  //   換掉 _ver、重算 MODELS(左欄 / 席位設定下拉照它畫),有變才重畫外框;同時只跑一次,不輪詢。回 true = 有變
+  let verP = null;
+  api.verRefresh = () => verP || (verP = get('/api/v1/version').then((ve) => {
+    if (!ve || typeof ve !== 'object') return false;
+    const pv = (v) => JSON.stringify((v && v.capabilities && v.capabilities.providers) || null), ch = pv(api._ver) !== pv(ve);
+    api._ver = ve;
+    if (ch && typeof MODELS === 'object' && MODELS) { models(MODELS, ve); if (typeof draw === 'function') draw(); }
+    return ch;
+  }).catch(() => false).finally(() => { verP = null; }));
   api.liveModel = () => { const C = api._ver && api._ver.capabilities; return !!(C && C.seat_model_live === true); };
   api.modelRank = (b, id) => { const L = (provOf(b) || {}).models || [], r = L.find((z) => z && (z.id === id || z.model_id === id)); return r && Number.isFinite(r.cost_rank) ? r.cost_rank : null; };
   api.sameVer = (b, x, y) => { if (x === y) return true; const L = (provOf(b) || {}).models || [], id = (m) => { const r = L.find((z) => z && z.id === m); return r && str(r.model_id) ? r.model_id : m; }; return !!x && !!y && id(x) === id(y); };
