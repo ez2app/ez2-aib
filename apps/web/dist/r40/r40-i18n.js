@@ -822,7 +822,7 @@
     ['一次最多 {n} 個', ['At most {n} at a time', '一度に最大 {n} 個', '한 번에 최대 {n}개']],
     ['這次有 {n} 個沒放進來。', ['{n} of them were not added this time.', '今回 {n} 個は入れていません。', '이번에 {n}개는 넣지 않았습니다.']],
     ['這次先送 {n} 個,還有 {m} 個留在輸入框,可以再送一次。', ['{n} went out this time; {m} are still in the box and can be sent next.', '今回は {n} 個を送りました。残り {m} 個は入力欄にあり、もう一度送れます。', '이번에 {n}개를 보냈고 {m}개는 입력란에 남아 있어 다시 보낼 수 있습니다.']],
-    ['沒送出:附件超過一次的上限;字和圖都放回輸入框了', ['Not sent: more attachments than allowed at a time; your text and pictures are back in the box', '未送信:添付が一度の上限を超えました。文章と画像は入力欄に戻しました', '보내지 않음: 첨부가 한 번의 한도를 넘었습니다. 글과 그림을 입력란에 되돌려 놓았습니다']],
+    ['沒送出:附件超過一次的上限;字和圖都放回共同對話的輸入框了', ['Not sent: more attachments than allowed at a time; your text and pictures are back in the group chat box', '未送信:添付が一度の上限を超えました。文章と画像は共同チャットの入力欄に戻しました', '보내지 않음: 첨부가 한 번의 한도를 넘었습니다. 글과 그림을 공동 대화 입력란에 되돌려 놓았습니다']],
     ['沒送出:圖送不進去({x}),圖還放著,可以再送一次', ['Not sent: the picture did not go in ({x}); it is still here and can be sent again', '未送信:画像を渡せませんでした({x})。画像は残っているので、もう一度送れます', '보내지 않음: 그림을 넣지 못했습니다({x}). 그림은 남아 있어 다시 보낼 수 있습니다']],
     ['已送給{x};回答會回到這裡;圖沒送出({y}),只送了字;圖還在輸入框', ['Sent to {x}; answers come back here. The pictures did not go out ({y}), only the text did; the pictures are still in the box', '{x}に送りました。返事はここに届きます。画像は送れず({y})、文章だけ送りました。画像は入力欄に残っています', '{x}에게 보냈습니다. 답은 여기로 옵니다. 그림은 보내지 못해({y}) 글만 보냈고, 그림은 입력란에 있습니다']],
     ['一張最多 12 MB', ['at most 12 MB each', '1 枚 12 MB まで', '한 장에 최대 12 MB']],

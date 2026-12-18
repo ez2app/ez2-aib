@@ -18316,7 +18316,7 @@ lateChecks.push((async () => {
     ok(ids.join() === 'md_abc123,md_new0001' && b.n === 1 && bad === '這張圖讀不到', 'reason: r40_grp_shot_put_again ' + JSON.stringify([ids, b.n, bad])); }
   // __say:圖存不進去 / aibd 不收圖 ⇒ 字照送;只有圖 ⇒ 沒送
   const sayBox = (o) => { const b = { sent: [], said: [], SE: [{ id: 'abcde', n: '甲' }], PO: [], tid: 't_1', sig: '', MEM: new Set(), IMG_ONLY: '(圖片)', ROOM_MAX: 32,
-    window: { __compose: { take: () => ({ re: '', imgs: o.imgs }), add: (k) => b.back.push(k) } }, back: [], say: () => {}, full: (c) => 'seat_' + c + '00000000000', code: (s) => String(s).replace(/^seat_/, '').slice(0, 5), nameOf: (c) => c,
+    window: { __compose: { take: () => ({ re: o.re || '', imgs: o.imgs }), add: (k) => b.back.push(k), back: (re, L) => { b.re = re; b.back.unshift(...L); } } }, back: [], say: () => {}, full: (c) => 'seat_' + c + '00000000000', code: (s) => String(s).replace(/^seat_/, '').slice(0, 5), nameOf: (c) => c,
     known: (L) => L, members: async () => {}, openThread: async () => {}, pull: () => {}, putImgs: o.put, wsSay: (t, k) => b.said.push((k ? k + ':' : '') + t), console: { warn() {} },
     act: async (x) => { b.sent.push(JSON.parse(JSON.stringify(x))); if (o.fail && x.media) { const e = new Error('m'); e.code = o.fail; e.status = 400; e.body = o.errBody; throw e; } return {}; } };
     vm.createContext(b); vm.runInContext(cd.slice(cd.indexOf('  window.__say = (body, to) => {'), cd.indexOf('  /* 共同對話的 📸')) + '\nthis.go = window.__say;', b); return b; };
@@ -18334,7 +18334,12 @@ lateChecks.push((async () => {
   // 上限在別的分頁調低(aibd 400 too_many_attachments {max})⇒ 字不送,數字換掉,圖和字都放回,跳小窗(afb95 L1);別的圖失敗 ⇒ 字照送、圖也放回框裡,原因是白話
   { const ev = [], b = sayBox({ imgs: Array.from({ length: 6 }, (_, i) => 'md_pic' + i), put: async (L) => L, fail: 'too_many_attachments', errBody: { max: 4, got: 6 } });
     b.window.__attMax = () => 8; b.window.__attOver = (k, s) => ev.push('over ' + k + ' ' + s); b.window.__attSet = (n) => ev.push('set ' + n); b.window.__sharedBack = (t) => ev.push('back ' + t); b.go('看這六張', []); await wait();
-    ok(b.sent.length === 1 && b.back.length === 6 && ev.join() === 'set 4,back 看這六張,over 0 undefined' && b.said.pop() === 'err:沒送出:附件超過一次的上限;字和圖都放回輸入框了', 'reason: r46_group_too_many_puts_back ' + JSON.stringify([b.sent.length, b.back, ev, b.said]));
+    ok(b.sent.length === 1 && b.back.length === 6 && ev.join() === 'set 4,back 看這六張,over 0 undefined' && b.said.pop() === 'err:沒送出:附件超過一次的上限;字和圖都放回共同對話的輸入框了', 'reason: r46_group_too_many_puts_back ' + JSON.stringify([b.sent.length, b.back, ev, b.said]));
+    const rb = async (o, body) => { const x = sayBox(Object.assign({ imgs: ['md_a00001'], re: 'q_1', put: async (L) => L }, o)); x.PO.push({ id: 'q_1', from_seat: 'seat_abcde' }); x.go(body, []); await wait(); return String(x.re); };
+    const cgb = fs.readFileSync(path.join(__dirname, '../dist/r40/chat-group40.js'), 'utf8'), bi = cgb.indexOf('window.__compose={take()'), bx = { window: {}, comp: { re: '', imgs: ['第五張'] }, comps() {}, stick: 0, setTimeout() {} }; vm.createContext(bx); vm.runInContext(cgb.slice(bi, cgb.indexOf('\n', bi)), bx);
+    bx.window.__compose.back('q_1', ['第一張', '第二張']); bx.window.__compose.back('q_9', []); const q0 = [bx.comp.re].concat(bx.comp.imgs).join();
+    const rr = [await rb({ fail: 'too_many_attachments', errBody: { max: 1 } }, '回這句'), await rb({ fail: 'invalid_request' }, ''), await rb({ fail: 'invalid_request' }, '回這句')];
+    ok(rr.join() === 'q_1,q_1,' && q0 === 'q_1,第一張,第二張,第五張', 'reason: r46_group_reply_put_back ' + JSON.stringify([rr, q0])); // 字已送出的那種(第三個)不帶回覆
     const why = async (code, body) => { const x = sayBox({ imgs: ['md_abc123'], put: async (L) => L, fail: code }); x.go(body, []); await wait(); return [x.sent.length, x.back.length, x.said.pop()].join('/'); };
     const w = [await why('invalid_request', '看圖'), await why('too_large', '看圖'), await why('invalid_request', '')];
     ok(w[0] === '2/1/err:已送給全部 1 位;回答會回到這裡;圖沒送出(AIB 沒收下),只送了字;圖還在輸入框' && w[1].includes('圖沒送出(一張最多 12 MB)') && w[2] === '1/1/err:沒送出:圖送不進去(AIB 沒收下),圖還放著,可以再送一次' && !/invalid_request|too_large/.test(w.join()), 'reason: r46_group_image_why_plain ' + w.join(' | '));

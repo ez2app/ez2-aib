@@ -96,7 +96,7 @@ let md=null;function meetDlg(m,from){const T=m?.meeting;if(!T)return;unmeet();md
 function unmeet(){if(md){const f=md.from;md.remove();md=null;f?.isConnected&&f.focus({preventScroll:true})}}
 /* 回覆某一句、附圖 */
 function comps(){const r=comp.re&&PO.find((x)=>x.id===comp.re);rep.hidden=!r&&!comp.imgs.length||box.hidden;rep.innerHTML=(r?`<div class="gz-q" data-st="--c:${col(sid(r))}"><b>回覆 ${E(name(sid(r)))}</b><span>${E(one(r.body)||'圖片')}</span></div>`:'')+comp.imgs.map((k,i)=>`<span class="gz-th"><img src="${img(k)}" alt="要送的圖 ${i+1}"><button data-gzrm="${i}" aria-label="拿掉這張圖">${IC.x}</button></span>`).join('')+(r?`<button class="gz-no" data-gzno aria-label="不回覆這一句">${IC.x}</button>`:'');window.__dlg?.place?.()}
-window.__compose={take(){const c=comp;comp={re:'',imgs:[]};setTimeout(comps);stick=true;return c},add(k){comp.imgs.push(k);comps()}};
+window.__compose={take(){const c=comp;comp={re:'',imgs:[]};setTimeout(comps);stick=true;return c},add(k){comp.imgs.push(k);comps()},back(re,L){if(!comp.re)comp.re=re||'';comp.imgs.unshift(...L);comps()}};
 const files=(L)=>{for(const f of L)if(/^image\//.test(f.type)){const r=new FileReader();r.onload=()=>window.__compose.add(r.result);r.readAsDataURL(f)}};
 document.addEventListener('paste',(e)=>{const L=[...(e.clipboardData?.files||[])].filter((f)=>/^image\//.test(f.type));if(L.length&&!box.hidden){e.preventDefault();e.stopPropagation();files(L)}},true);
 document.addEventListener('dragover',(e)=>{if(!box.hidden)e.preventDefault()},true);

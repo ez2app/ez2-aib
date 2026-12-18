@@ -1562,6 +1562,10 @@ k ws.js "if (DS.t && DS.m !== m) dsSave(DS.m);" ""
 k ws.js "{ draftStore.drop(m); return; } DS.t = setTimeout" "{ } DS.t = setTimeout"
 # CK863 淺色的去處鈕字太淡(reason: r46_nothere_grey_drawn —— aeb5c L3)
 k r40/r40-extra.css ":root[data-theme=light] .cmdgo{color:var(--gold-tx,#8a6300)" ":root[data-theme=light] .cmdgo{color:var(--gold)"
+# CK864 整句沒送、放回時少了「回覆某一句」,再按就送給全部(reason: r46_group_reply_put_back —— afb95 L3)
+k r40/r40-chat-data.js "putBack(c.re); if (typed.trim()" "putBack(); if (typed.trim()"
+# CK865 只有圖的沒送,也少了回覆(reason: r46_group_reply_put_back)
+k r40/r40-chat-data.js "if (c.re && window.__compose && window.__compose.back) window.__compose.back(c.re, []);" ""
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
