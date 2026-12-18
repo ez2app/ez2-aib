@@ -557,7 +557,9 @@ pub async fn version(State(st): State<AppState>) -> Response {
         // what seats here said they run (read only: a seat's own saying writes it)
         let mut seen = crate::model_seen::kept(&data);
         // a CLI's list is shown for the account a new seat takes now only (r46 afb95 H2)
-        seen.only_account(crate::account_relay::new_seat_account);
+        let hidden = seen.only_account(crate::account_relay::new_seat_account);
+        // 9ad07 12-18: a list left out is never silent (journalled once a reason)
+        crate::model_seen::journal_hidden(&hidden);
         (used, own, seen)
     })
     .await;

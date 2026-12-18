@@ -225,12 +225,26 @@ impl Seen {
 
     /// The lists of an account other than the one a new seat of the brand takes now
     /// (`now_for(brand)`) are not shown (afb95 H2): left out of this copy, the file untouched.
-    pub fn only_account(&mut self, now_for: impl Fn(&str) -> Option<String>) {
+    /// Each brand whose list is left out, and why ([`WHY_NO_ACCOUNT`] when either side names
+    /// no account, else [`WHY_ACCOUNT_DIFFERS`]; 9ad07 12-18: never silent).
+    pub fn only_account(
+        &mut self,
+        now_for: impl Fn(&str) -> Option<String>,
+    ) -> Vec<(String, &'static str)> {
+        let mut hidden = Vec::new();
         for (brand, b) in &mut self.brands {
-            if !b.cli_list.is_empty() && b.cli_list_by != now_for(brand.as_str()) {
+            let now = now_for(brand.as_str());
+            if !b.cli_list.is_empty() && b.cli_list_by != now {
                 b.cli_list.clear();
+                let why = if now.is_none() || b.cli_list_by.is_none() {
+                    WHY_NO_ACCOUNT
+                } else {
+                    WHY_ACCOUNT_DIFFERS
+                };
+                hidden.push((brand.clone(), why));
             }
         }
+        hidden
     }
 
     /// What was read from a file, with everything that may not be kept left out (a file
@@ -383,8 +397,8 @@ pub fn default_from_list(brand: &str, id: &str) {
     }
 }
 
-/// The journal's event when a brand's listed rows went back to unknown, with why (9ad07 12-18:
-/// never guessed, said).
+/// The journal's event when a brand's list is not believed, a row of it is left out, or the
+/// version body hides it, with why (9ad07 12-18: never guessed, never silent).
 pub const LIST_UNKNOWN: &str = "model.list.unknown";
 
 /// What `brand`'s CLI itself listed (claude's `initialize` `models`, each `value` →
@@ -404,22 +418,17 @@ pub fn list_from(
     let mut seen = load(path);
     let changed = match login {
         Ok(()) => seen.learn_list(brand, by, rows, &crate::sessions::now_rfc3339()),
-        Err(why) => {
-            let dropped = seen.forget_list(brand);
-            if dropped {
-                journal_unknown(store, brand, why);
-            } else {
-                tracing::info!(brand, why, "model_seen: the CLI's list is not believed");
-            }
-            dropped
-        }
+        Err(_) => seen.forget_list(brand),
     };
+    for line in list_lines(brand, login, rows, changed) {
+        journal_unknown(store, line);
+    }
     if changed && save(path, &seen).is_err() {
         tracing::warn!("model_seen: the models the CLI listed are not written");
     }
 }
 
-fn journal_unknown(store: &aib_store::Store, brand: &str, why: &str) {
+fn journal_unknown(store: &aib_store::Store, payload: Value) {
     let Ok(id) = crate::sessions::new_id("ev_") else {
         return;
     };
@@ -431,7 +440,7 @@ fn journal_unknown(store: &aib_store::Store, brand: &str, why: &str) {
         event_type: LIST_UNKNOWN.into(),
         correlation_id: None,
         occurred_at: crate::sessions::now_rfc3339(),
-        payload: json!({"provider": brand, "why": why}),
+        payload,
     };
     if store.append(vec![ev]).is_err() {
         tracing::warn!("model_seen: the list gone unknown is not journalled");
@@ -489,6 +498,79 @@ pub fn clear_unavailable(provider: &str, model: &str) {
         if b.unavailable.remove(model) && save(path, &seen).is_err() {
             tracing::warn!("model_seen: unavailable model clear not written");
         }
+    }
+}
+
+/// A list's account is not the one a new seat takes now (the why of a [`LIST_UNKNOWN`] line).
+pub const WHY_ACCOUNT_DIFFERS: &str = "account_differs";
+/// A list's seat, or a new seat now, names no account.
+pub const WHY_NO_ACCOUNT: &str = "no_account_recorded";
+/// A row's id is not of its brand's shape ([`list_row_ok`]); only its alias is said.
+pub const WHY_ID_SHAPE: &str = "id_shape";
+/// Most rows left out for their shape journalled from one list.
+pub const MAX_DROPPED_JOURNAL: usize = 4;
+
+/// The names of `rows` left out for their shape (afb95 H3), at most [`MAX_DROPPED_JOURNAL`]: a
+/// name that is not an alias is said as "" (an id, or anything odd, is never journalled).
+fn shape_dropped(brand: &str, rows: &[(String, String)]) -> Vec<String> {
+    rows.iter()
+        .filter(|(n, id)| n != LIST_DEFAULT && !list_row_ok(brand, n, id))
+        .map(|(n, _)| {
+            if alias_shape(n) {
+                n.clone()
+            } else {
+                String::new()
+            }
+        })
+        .take(MAX_DROPPED_JOURNAL)
+        .collect()
+}
+
+/// What one start's answer journals (9ad07 12-18: never silent): a list not believed (`why`,
+/// and whether one was there), or each row left out for its shape.
+fn list_lines(
+    brand: &str,
+    login: Result<(), &'static str>,
+    rows: &[(String, String)],
+    had: bool,
+) -> Vec<Value> {
+    match login {
+        Err(why) => vec![json!({"provider": brand, "why": why, "had_list": had})],
+        Ok(()) => shape_dropped(brand, rows)
+            .into_iter()
+            .map(|alias| json!({"provider": brand, "why": WHY_ID_SHAPE, "alias": alias}))
+            .collect(),
+    }
+}
+
+/// The lists the version body hid, and why, as last journalled.
+static HIDDEN_SAID: Mutex<BTreeMap<String, &'static str>> = Mutex::new(BTreeMap::new());
+
+/// Of `hidden`, those not journalled already for the same why (a list shown again is said
+/// again when it is hidden again).
+fn hidden_fresh(
+    said: &mut BTreeMap<String, &'static str>,
+    hidden: &[(String, &'static str)],
+) -> Vec<(String, &'static str)> {
+    said.retain(|b, _| hidden.iter().any(|(h, _)| h == b));
+    hidden
+        .iter()
+        .filter(|(b, why)| said.insert(b.clone(), *why) != Some(*why))
+        .cloned()
+        .collect()
+}
+
+/// The version body hid these lists ([`Seen::only_account`]): each journalled once a reason.
+pub fn journal_hidden(hidden: &[(String, &'static str)]) {
+    let Some((store, _)) = HOME.get() else {
+        return;
+    };
+    let fresh = hidden_fresh(
+        &mut HIDDEN_SAID.lock().unwrap_or_else(|e| e.into_inner()),
+        hidden,
+    );
+    for (brand, why) in fresh {
+        journal_unknown(store, json!({"provider": brand, "why": why}));
     }
 }
 
@@ -931,6 +1013,114 @@ mod tests {
     /// afb95 H2–H4: a list is its account's (another account's starts afresh, and is shown only
     /// while it is the account a new seat takes); a row of another shape is left out, never
     /// cut; an answer with no login makes every row unknown again.
+    #[test]
+    fn every_list_left_unshown_says_why() {
+        let rows = |r: &[(&str, &str)]| -> Vec<(String, String)> {
+            r.iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect()
+        };
+        let mut s = Seen::default();
+        assert!(s.learn_list(
+            "claude",
+            Some("claude:first"),
+            &rows(&[("fable", "claude-fable-5-2")]),
+            "2026-12-18T01:00:00Z"
+        ));
+        // hidden: why it is, per side
+        let hid = |s: &Seen, now: Option<&str>| {
+            let now = now.map(str::to_owned);
+            s.clone().only_account(move |_| now.clone())
+        };
+        assert_eq!(
+            hid(&s, Some("claude:ab12")),
+            [("claude".to_owned(), WHY_ACCOUNT_DIFFERS)],
+            "reason: differs_not_said"
+        );
+        assert_eq!(
+            hid(&s, None),
+            [("claude".to_owned(), WHY_NO_ACCOUNT)],
+            "reason: none_now_not_said"
+        );
+        assert!(
+            hid(&s, Some("claude:first")).is_empty(),
+            "reason: shown_said_hidden"
+        );
+        let mut none_then = Seen::default();
+        none_then.learn_list(
+            "claude",
+            None,
+            &rows(&[("fable", "claude-fable-5-2")]),
+            "2026-12-18T01:00:00Z",
+        );
+        assert_eq!(
+            hid(&none_then, Some("claude:first")),
+            [("claude".to_owned(), WHY_NO_ACCOUNT)],
+            "reason: none_then_not_said"
+        );
+        // journalled once a reason; again when the reason changes or after it showed
+        let mut said = BTreeMap::new();
+        let differs = [("claude".to_owned(), WHY_ACCOUNT_DIFFERS)];
+        let no_acct = [("claude".to_owned(), WHY_NO_ACCOUNT)];
+        assert_eq!(
+            hidden_fresh(&mut said, &differs),
+            differs,
+            "reason: first_not_said"
+        );
+        assert!(
+            hidden_fresh(&mut said, &differs).is_empty(),
+            "reason: said_each_read"
+        );
+        assert_eq!(
+            hidden_fresh(&mut said, &no_acct),
+            no_acct,
+            "reason: new_why_not_said"
+        );
+        assert!(hidden_fresh(&mut said, &[]).is_empty());
+        assert_eq!(
+            hidden_fresh(&mut said, &no_acct),
+            no_acct,
+            "reason: hidden_again_not_said"
+        );
+        // a list not believed: always a line, with whether one was there
+        let lines = list_lines("claude", Err("not_logged_in"), &[], false);
+        assert_eq!(
+            lines,
+            [json!({"provider": "claude", "why": "not_logged_in", "had_list": false})],
+            "reason: not_believed_silent"
+        );
+        // rows left out for their shape: the alias only, never the id; `default` and good rows not
+        let odd = rows(&[
+            ("fable", "claude-fable-5-2"),
+            ("opus[1m]", "claude-opus-5-5[1m]"),
+            ("o p", "claude-x y"),
+            ("default", "Default (recommended)"),
+        ]);
+        let lines = list_lines("claude", Ok(()), &odd, true);
+        assert_eq!(
+            lines,
+            [
+                json!({"provider": "claude", "why": WHY_ID_SHAPE, "alias": "opus[1m]"}),
+                json!({"provider": "claude", "why": WHY_ID_SHAPE, "alias": ""}),
+            ],
+            "reason: dropped_row_not_said"
+        );
+        assert!(
+            !serde_json::to_string(&lines)
+                .unwrap()
+                .contains("claude-opus-5-5[1m]"),
+            "reason: id_journalled"
+        );
+        let many: Vec<(String, String)> = (0..10)
+            .map(|i| (format!("a{i}"), format!("gpt-{i}")))
+            .collect();
+        assert_eq!(
+            list_lines("claude", Ok(()), &many, true).len(),
+            MAX_DROPPED_JOURNAL,
+            "reason: dropped_not_capped"
+        );
+    }
+
     #[test]
     fn a_list_is_its_accounts_of_its_shape_and_only_from_a_login() {
         let t = |h: u8| format!("2026-12-18T{h:02}:00:00Z");

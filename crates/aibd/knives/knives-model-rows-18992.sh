@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LV1–LV19 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
+# LV1–LV19, LJ1–LJ8 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
 # 數字版號，這非常重要」; afb95 H1–H4): each name the brand's CLI's own list gives (claude's
 # `initialize` models) shows what it runs, from the latest logged-in seat start of the account a new
 # seat takes; a name the list no longer gives is unknown again; an unchanged row keeps its time;
@@ -16,6 +16,9 @@ lv() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 la() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::a_list_is_its_accounts_of_its_shape_and_only_from_a_login \
         -- cargo test -p aibd --locked --lib model_seen::tests::a_list_is_its_accounts_of_its_shape_and_only_from_a_login; }
+lj() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail model_seen::tests::every_list_left_unshown_says_why \
+        -- cargo test -p aibd --locked --lib model_seen::tests::every_list_left_unshown_says_why; }
 lo() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::only_the_version_body_reads_the_clis_list \
         -- cargo test -p aibd --locked --lib model_seen::tests::only_the_version_body_reads_the_clis_list; }
@@ -48,8 +51,8 @@ lv crates/aibd/src/model_seen.rs $'        if !aib_seatopen::AIB2_BRANDS.contain
 # LV10 (H2) another account's list keeps the old times (red on other_accounts_time_kept)
 la crates/aibd/src/model_seen.rs '        let same_account = b.cli_list_by == by;' '        let same_account = b.cli_list_by == by || true;'
 # LV11 (H2) another account's list is shown (red on other_accounts_list_shown)
-la crates/aibd/src/model_seen.rs '            if !b.cli_list.is_empty() && b.cli_list_by != now_for(brand.as_str()) {' \
-   '            if !b.cli_list.is_empty() && b.cli_list_by != now_for(brand.as_str()) && false {'
+la crates/aibd/src/model_seen.rs '            if !b.cli_list.is_empty() && b.cli_list_by != now {' \
+   '            if !b.cli_list.is_empty() && b.cli_list_by != now && false {'
 # LV12 (H4) no login keeps the rows (red: the list is not empty after forget_list)
 la crates/aibd/src/model_seen.rs $'        b.cli_list.clear();\n        b.cli_list_by = None;' \
    $'        let _ = &b.cli_list;\n        b.cli_list_by = None;'
@@ -66,7 +69,30 @@ la crates/aibd/src/seat_skills.rs '        Some("none") => Err("not_logged_in"),
 la crates/aibd/src/seat_skills.rs '    if r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("success") {' \
    '    if r.and_then(|r| r.get("subtype")).and_then(Value::as_str) != Some("success") && false {'
 # LV18 (H1) another file names the list (red on list_read_elsewhere)
-lo crates/aibd/src/workspace.rs '        seen.only_account(crate::account_relay::new_seat_account);' \
-   '        seen.only_account(crate::account_relay::new_seat_account); let _ = "SEEN_CLI_LIST";'
+lo crates/aibd/src/workspace.rs '        let hidden = seen.only_account(crate::account_relay::new_seat_account);' \
+   '        let hidden = seen.only_account(crate::account_relay::new_seat_account); let _ = "SEEN_CLI_LIST";'
 # LV19 (H4, 9ad07 12-18: never guessed) a missing or empty tokenSource counts as logged in (red on logged_out_taken no_token_source)
 la crates/aibd/src/seat_skills.rs '        None | Some("") => Err("no_token_source"),' '        None | Some("") => Ok(()),'
+# LJ1–LJ8 (9ad07 12-18 pv8: a list left out is never silent; journal only, nothing shown changes)
+# LJ1 a list hidden for no account says account_differs (red on none_now_not_said)
+lj crates/aibd/src/model_seen.rs '                let why = if now.is_none() || b.cli_list_by.is_none() {' \
+   '                let why = if (now.is_none() || b.cli_list_by.is_none()) && false {'
+# LJ2 a hidden list is not said (red on differs_not_said)
+lj crates/aibd/src/model_seen.rs '                hidden.push((brand.clone(), why));' \
+   '                if false { hidden.push((brand.clone(), why)); }'
+# LJ3 a hidden list is journalled at each page read (red on said_each_read)
+lj crates/aibd/src/model_seen.rs '        .filter(|(b, why)| said.insert(b.clone(), *why) != Some(*why))' \
+   '        .filter(|(b, why)| said.insert(b.clone(), *why) != Some(*why) || true)'
+# LJ4 a list shown again then hidden again is not said again (red on hidden_again_not_said)
+lj crates/aibd/src/model_seen.rs '    said.retain(|b, _| hidden.iter().any(|(h, _)| h == b));' \
+   '    said.retain(|b, _| hidden.iter().any(|(h, _)| h == b) || true);'
+# LJ5 a row left out for its shape is not said (red on dropped_row_not_said)
+lj crates/aibd/src/model_seen.rs '        .filter(|(n, id)| n != LIST_DEFAULT && !list_row_ok(brand, n, id))' \
+   '        .filter(|(n, id)| n != LIST_DEFAULT && !list_row_ok(brand, n, id) && false)'
+# LJ6 a name that is not an alias is journalled as it is (red on dropped_row_not_said)
+lj crates/aibd/src/model_seen.rs '            if alias_shape(n) {' '            if alias_shape(n) || true {'
+# LJ7 rows left out are not capped (red on dropped_not_capped)
+lj crates/aibd/src/model_seen.rs '        .take(MAX_DROPPED_JOURNAL)' '        .take(MAX_DROPPED_JOURNAL + 1)'
+# LJ8 a list not believed is silent (red on not_believed_silent)
+lj crates/aibd/src/model_seen.rs '        Err(why) => vec![json!({"provider": brand, "why": why, "had_list": had})],' \
+   '        Err(why) => vec![json!({"provider": brand, "why": why, "had_list": had})].into_iter().filter(|_| false).collect(),'
