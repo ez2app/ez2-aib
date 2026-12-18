@@ -18812,6 +18812,20 @@ lateChecks.push((async () => {
     ok(JSON.stringify(sv) === '[true,false,false,true]' && W5.includes("t: (mswSame(s, m.id, cur) ? mswW('cur', { a: m.label || m.id })") && W5.includes("off: mswSame(s, m.id, cur) || !!m.unavailable") && W5.includes("R.sameVer(b, id, cur)")
       && SH5.includes("<button class=\"tile ${v===PK.v||(PK.f==='model'&&window.r40data&&r40data.sameVer&&") && fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8').includes("'● 現在用的(預設)': ['● In use now (default)',"), 'reason: r45_model_cur_same_elsewhere ' + JSON.stringify(sv));
   }
+  { // afb95 M1(C6 審):兩個別名對到同一個 model_id(opus / opus[1m] 都是 claude-opus-5-5)不算同一個 —— 席在 opus 選 opus[1m] 照送、那列不灰;只有一列對到時照 C6(完整 id 席 = 那個別名)。用真的 r40data.sameVer
+    const bx = { sessionStorage: { getItem: () => '' }, document: { readyState: 'complete', documentElement: {}, getElementById: () => null, addEventListener: () => {} }, MutationObserver: function () { this.observe = () => {}; }, fetch: () => Promise.reject(new Error('no')), console: { error: () => {} }, setTimeout };
+    bx.window = bx; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-data.js'), 'utf8'), bx); const RD = bx.r40data;
+    RD._ver = { default_models: {}, capabilities: { providers: [{ id: 'claude', default_resolves: { model: null, model_id: 'claude-opus-5-5' }, models: [{ id: 'opus', model_id: 'claude-opus-5-5' }, { id: 'opus[1m]', model_id: 'claude-opus-5-5' }, { id: 'haiku', model_id: 'claude-haiku-5-5' }] }] } };
+    RD._se = { seats: [{ seat_id: 'seat_x', provider: 'claude' }] };
+    const sv = [RD.sameVer('claude', 'opus', 'opus[1m]'), RD.sameVer('claude', 'opus[1m]', 'claude-opus-5-5'), RD.sameVer('claude', 'haiku', 'claude-haiku-5-5'), RD.sameVer('claude', 'opus', 'opus'), RD.sameVer('claude', 'haiku', 'opus')];
+    const AL2 = [{ id: 'opus', label: 'opus' }, { id: 'opus[1m]', label: 'opus[1m]' }, { id: 'haiku', label: 'haiku' }];
+    const run = (cur, pick) => { const g = mk('seat_x'); g.win.__seatModels = () => ({ list: AL2, cur }); g.win.parent.r40data = RD;
+      g.key('/model'); const h = (g.made[g.made.length - 1] || {}).innerHTML || ''; g.key('', 'Escape'); g.key('/model ' + pick); return [(h.match(/class="cmdcur"/g) || []).length, g.rows().pop(), g.st.sets.length]; };
+    const B1 = run('opus', 'opus[1m]'), B2 = run('opus', 'opus'), B3 = run('claude-haiku-5-5', 'haiku');
+    const W6 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), ms = W6.slice(W6.indexOf('  const mswSame = '), W6.indexOf('  const mswList = ')), cx = { pvKey: (p) => p, window: { parent: { r40data: RD } } }; cx.window.parent.window = cx.window.parent;
+    vm.createContext(cx); vm.runInContext(ms + '\nthis.f = mswSame;', cx); const sw = [cx.f({ provider: 'claude' }, 'opus[1m]', 'opus'), cx.f({ provider: 'claude' }, 'haiku', 'claude-haiku-5-5')];
+    ok(JSON.stringify(sv) === '[false,false,true,true,false]' && B1[2] === 1 && !/已經是/.test(B1[1]) && B1[0] === 1 && B2[2] === 0 && /^── 已經是 /.test(B2[1]) && /^── 換成 .*送出中/.test(B1[1]) && B3[2] === 0 && B3[0] === 1 && JSON.stringify(sw) === '[false,true]',
+      'reason: r45_samever_alias_clash ' + JSON.stringify([sv, B1, B2, B3, sw])); }
   { // 9ad07(M-a 續):只打 /model(Enter 或打「/model 」)開的選單也不預選;Enter 第一下、第二下都不送;現在用的那一列照舊標「現在用的」
     const u = mk('seat_x', true); u.st.now = 1e12; const k1 = u.key('/model'), q1 = Object.assign({}, u.X._st() || {}), h1 = (u.made[u.made.length - 1] || {}).innerHTML || '';
     const k2 = u.key2(100), k3 = u.key2(100), n1 = u.st.sets.length; u.key('', 'Escape');

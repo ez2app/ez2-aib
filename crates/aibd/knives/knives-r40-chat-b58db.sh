@@ -1274,6 +1274,10 @@ k ws.css '.pvd .pvwh{max-height:min(28vh,220px);overflow-y:auto' '.pvd .pvwh{max
 k ws.js "'.perflog', '.pvwh']" "'.perflog']"
 # CK777 橫框的 aria-label 沒四語(reason: r45_pv_dialog_fits)
 k r40/r40-i18n.js "'在開發什麼': ['What is being built', " "'在開發什麼x': ['What is being built', "
+# CK778 兩個別名對到同一個 model_id 也算同一個:席在 opus 選 opus[1m] 寫「已經是」不送、席位設定灰掉(reason: r45_samever_alias_clash —— afb95 M1)
+k r40/r40-data.js 'return a === id(y) && L.filter((z) => z && z.model_id === a).length < 2; };' 'return a === id(y); };'
+# CK779 對到兩列還算同一個(reason: r45_samever_alias_clash)
+k r40/r40-data.js '.filter((z) => z && z.model_id === a).length < 2; };' '.filter((z) => z && z.model_id === a).length < 3; };'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
