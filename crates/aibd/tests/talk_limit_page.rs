@@ -4,7 +4,7 @@
 
 //! The message-limit switch (DESIGN-talk-limit-switch r0): only the built-in page in this
 //! pairing moves one seat's hour; a seat's own token and a user folder page are refused (403
-//! page_only), a level that is not one of the four is 400, and the level written is in the
+//! page_only), a level that is not one of the three is 400, and the level written is in the
 //! data folder for the next start. The cabin's hour and the rounds are in every answer as they
 //! stay.
 //!
@@ -34,16 +34,14 @@ async fn only_the_built_in_page_moves_one_seats_hour() {
     };
 
     // a seat's token neither moves nor reads the switch
-    for b in [set("off"), set("unlimited"), STATUS.to_owned()] {
+    for b in [set("off"), STATUS.to_owned()] {
         let r = act(tok.clone(), b).await;
         assert_eq!(r.code, 403, "reason: seat_token_moved_the_limit {}", r.body);
         assert!(r.body.contains("page_only"), "{}", r.body);
     }
     // a user folder page: HTML an AI can write
-    for l in ["off", "unlimited"] {
-        let r = act(user.clone(), set(l)).await;
-        assert_eq!(r.code, 403, "reason: user_page_moved_the_limit {}", r.body);
-    }
+    let r = act(user.clone(), set("off")).await;
+    assert_eq!(r.code, 403, "reason: user_page_moved_the_limit {}", r.body);
     assert_eq!(
         aibd::talk_limit::read(&data_path(dir.path())),
         aibd::talk_limit::Level::Standard,
@@ -92,21 +90,4 @@ async fn only_the_built_in_page_moves_one_seats_hour() {
         aibd::talk_limit::read(&data_path(dir.path())),
         aibd::talk_limit::Level::Off
     );
-
-    // Andy 12-18: unlimited, from the built-in page only; it says the two stops lifted and the
-    // minute's pace kept, and is kept for the next start
-    let r = act(cred.clone(), set("unlimited")).await;
-    assert_eq!(r.code, 200, "reason: unlimited_refused {}", r.body);
-    assert_eq!(r.json["from"], "off", "{}", r.body);
-    assert!(r.json["round_limit"].is_null(), "{}", r.body);
-    assert!(r.json["cabin_per_hour"].is_null(), "{}", r.body);
-    assert_eq!(r.json["per_minute"], 6, "{}", r.body);
-    assert_eq!(
-        aibd::talk_limit::read(&data_path(dir.path())),
-        aibd::talk_limit::Level::Unlimited,
-        "reason: unlimited_not_kept"
-    );
-    let r = act(cred.clone(), set("standard")).await;
-    assert_eq!(r.json["from"], "unlimited", "{}", r.body);
-    assert_eq!(r.json["round_limit"], 40, "{}", r.body);
 }
