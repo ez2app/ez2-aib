@@ -347,9 +347,11 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .qac .qacb{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
 .qac .qacb>b,.qac .qacb>a,.qac .qacb>code,.qac .qacb>span{overflow-wrap:anywhere;word-break:break-word}
 .qac .qacb small{opacity:.75}
-/* r45 N2(aeb5c VERIFY-r44 f-06 / f-09):成品卡「複製路徑」等小鈕在對話泡泡裡沒有樣式 ⇒ 瀏覽器預設的淺灰底配淺字(深色讀不到);改用佈景的底、字、線 */
+/* r45 N2(aeb5c VERIFY-r44 f-06 / f-09):成品卡「複製路徑」等小鈕在對話泡泡裡沒有樣式 ⇒ 瀏覽器預設的淺灰底配淺字(深色讀不到);改用佈景的底、字、線
+   r46(Andy 12-19「修正那個全白的按鈕」):成品卡下面的「預覽 檔名」、預覽層的「關閉」漏了同一條,一起套 */
+.artvs .s,.artlay header .s,
 .qac .qacb .s{align-self:flex-start;margin-top:3px;font:inherit;font-size:12px;line-height:1.5;padding:2px 10px;border:1px solid var(--line2);border-radius:6px;background:var(--panel2);color:var(--text);cursor:pointer}
-.qac .qacb .s:hover,.qac .qacb .s:focus-visible{border-color:var(--gold)}
+.qac .qacb .s:hover,.qac .qacb .s:focus-visible,.artvs .s:hover,.artvs .s:focus-visible,.artlay header .s:hover,.artlay header .s:focus-visible{border-color:var(--gold)}
 .qac.qa-link .qach{color:var(--gold)}
 /* r45 N1(aeb5c VERIFY-r44 f-04):連結卡的網址原本是瀏覽器預設藍 rgb(0,0,238),深色浮板上讀不到 ⇒ 深色用重點色、淺色用重點色的深字(--gold-tx);網域那行淺色也用深字 */
 .qac .qacb>a{color:var(--gold);text-decoration:underline;text-underline-offset:2px}

@@ -19572,7 +19572,11 @@ lateChecks.push((async () => {
   const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const D = rootV(sc, ':root'), L = Object.assign({}, D, rootV(sc, ':root[data-theme=light]'));
   const rule = (xc.match(/\n\.qac \.qacb \.s\{([^}]*)\}/) || [])[1] || '', ar = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-arts.js'), 'utf8');
-  ok(rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && rule.includes('border:1px solid var(--line2)') && ar.includes('<button type="button" class="s" data-artcopy=') && cr(D.text, D.panel2) >= 4.5 && cr(L.text, L.panel2) >= 4.5, 'reason: r45_art_copy_btn_themed ' + rule); }
+  ok(rule.includes('background:var(--panel2)') && rule.includes('color:var(--text)') && rule.includes('border:1px solid var(--line2)') && ar.includes('<button type="button" class="s" data-artcopy=') && cr(D.text, D.panel2) >= 4.5 && cr(L.text, L.panel2) >= 4.5, 'reason: r45_art_copy_btn_themed ' + rule);
+  // r46(Andy 12-19「修正那個全白的按鈕」):成品卡下面的「預覽 檔名」與預覽層的「關閉」也要套同一條;對話框(chat.html)不載 shell.css,`.s` 沒別人管 ⇒ 漏了就是瀏覽器預設的白底配淺字
+  const sels = ((xc.match(/([^{}]*)\n\.qac \.qacb \.s\{/) || [])[1] || '').replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((x) => x.trim()).filter(Boolean), ch = fs.readFileSync(path.join(__dirname, '../dist/r40/chat.html'), 'utf8');
+  ok(sels.includes('.artvs .s') && sels.includes('.artlay header .s') && !ch.includes('shell.css') && ar.includes('<button type="button" class="s artv" data-artview=') && ar.includes('<div class="artvs">${view}</div>') && /<header>(?:(?!<\/header>).)*class="s" data-artx/.test(ar)
+    && (ar.match(/class="s(?: [a-z]+)?"/g) || []).length === 3, 'reason: r46_art_preview_btn_themed ' + JSON.stringify(sels)); }
 // r45 N4(aeb5c VERIFY-r44-f4bd1cb375;9ad07 12-17「新停一席左欄 18 秒沒更新，要重整才看到…馬上顯示「停止中」」):
 //   AIB 停一席要等它收尾(session_stop 會等到停好才回),左欄從前要重整才變 ⇒ 按了「關閉」左欄那一位馬上寫「停止中…」,
 //   AIB 回那一段結束了寫「已停止」,沒關成照原樣;r40-stop 讀到 sessions 時最新那一段結束了也寫「已停止」、又在跑了拿掉

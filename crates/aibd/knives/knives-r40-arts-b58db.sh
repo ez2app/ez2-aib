@@ -29,6 +29,10 @@ k r40/chat-group40.js "window.__r40Arts.block(m.body,'g:'+m.id,String(m.from_sea
 k r40/r40-i18n.js "    ['📎 {n} 個成品', [" "    ['📎 {n} 件成品', ["
 # AR10 機密的檔照樣顯示(18992 secret_withheld;r44_arts_hooked)
 k r40/r40-arts.js "if (r.secret_withheld === true) body.textContent = '這個檔看起來含密碼或權杖，沒有顯示';" "if (false) body.textContent = '';"
+# AR11 成品卡下面的「預覽 檔名」沒套佈景的底與字(白底淺字;Andy 12-19;reason: r46_art_preview_btn_themed)
+k r40/r40-extra.css '.artvs .s,.artlay header .s,' '.artlay header .s,'
+# AR12 預覽層的「關閉」同一種漏法(reason: r46_art_preview_btn_themed)
+k r40/r40-extra.css '.artvs .s,.artlay header .s,' '.artvs .s,'
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-arts-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-arts-b58db: 全咬"
