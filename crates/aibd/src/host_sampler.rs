@@ -15,6 +15,10 @@
 //!   [`REMOTE_LOOP`], a fixed read-a-line loop: each round aibd writes `s` and reads lines up to
 //!   [`END`]. The remote command is this constant only: no word of the hosts file (name,
 //!   address, user) is put in it (afb95 spec r2 review N6).
+//! - This machine (9ad07 12-18, Andy 「主機至少要有本機」): always the bar's first row, in a
+//!   preview too, read with no ssh: macOS / Linux run [`REMOTE_LOOP`] by [`LOCAL_SHELL`] here
+//!   ([`local_cmd`]); Windows reads aib-lease's sysinfo round in this process (no program
+//!   started). A preview samples it alone ([`hosts_for`] is empty there).
 //! - Cadence: [`CADENCE`]; the host whose panel is open [`FOCUS`]; one that did not answer
 //!   [`AWAY`]. Nobody looking (`host_plugin::looking_now` is `None`, [`crate::host_plugin::WATCH_TTL`])
 //!   or the plugin off ⇒ every ssh is closed and the thread ends.
@@ -779,6 +783,8 @@ pub struct HostState {
     by_fallback: bool,
     /// Where the open connection goes (`ssh -G`, read before it was opened).
     reach: Option<Reach>,
+    /// This machine on Windows: the sysinfo round kept across rounds ([`local_sys_round`]).
+    sys: Option<aib_lease::sampler::SysSource>,
 }
 
 /// One round for `h`: its sample (stored by the caller) and when to come back.
@@ -869,6 +875,115 @@ fn sample_host(
     }
 }
 
+/// The local machine's row name when the hosts file has no `"ssh": "local"` machine (the page
+/// shows its own words for this machine, never this name).
+pub const LOCAL: &str = "local";
+/// The page's kind of this machine's row ([`crate::host_plugin::rows`]).
+pub const LOCAL_KIND: &str = "local";
+/// This machine's sysinfo could not be read (Windows' in-process round).
+pub const LOCAL_UNREAD: &str = "this machine could not be read";
+/// The shell the local round runs [`REMOTE_LOOP`] with, by absolute path (no PATH lookup).
+pub const LOCAL_SHELL: &str = "/bin/sh";
+
+/// This machine (9ad07 12-18, Andy: 「主機至少要有本機」): the hosts file's `"ssh": "local"`
+/// machine, or one named [`LOCAL`]. It is read with no ssh, in a preview too.
+pub fn local_host(cfg: &[HostCfg]) -> HostCfg {
+    cfg.iter()
+        .find(|h| h.ssh == LOCAL)
+        .cloned()
+        .unwrap_or_else(|| HostCfg {
+            name: LOCAL.into(),
+            ssh: LOCAL.into(),
+            jump: None,
+            jump_fallback: None,
+            os: std::env::consts::OS.into(),
+            order: 0,
+            kinds: None,
+            identity: None,
+            last_resort: false,
+        })
+}
+
+/// The local round's command on macOS / Linux: [`REMOTE_LOOP`] by [`LOCAL_SHELL`], the same
+/// words a test machine answers over ssh, so both rows read alike. No ssh, no `ssh -G`.
+pub fn local_cmd() -> Command {
+    let mut c = Command::new(LOCAL_SHELL);
+    c.arg("-c").arg(REMOTE_LOOP);
+    c
+}
+
+/// One round of this machine: macOS / Linux by [`local_cmd`]; Windows in aibd's own process
+/// (aib-lease's sysinfo round, the words `aib-lease sample-loop` prints: no program started, no
+/// PowerShell). Never ssh; there is no `reach`.
+fn sample_local(
+    name: &str,
+    st: &mut HostState,
+    focus: &BTreeSet<String>,
+    windows: bool,
+    low_free_gb: u64,
+) -> Value {
+    let now = crate::sessions::now_rfc3339();
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let first = st.conn.is_none() && st.sys.is_none();
+    let got = if windows {
+        local_sys_round(st)
+    } else {
+        if st.conn.is_none() {
+            st.conn = Conn::open(local_cmd());
+        }
+        match st.conn.as_mut() {
+            Some(c) => c.round(if first {
+                FIRST_ROUND_LIMIT
+            } else {
+                ROUND_LIMIT
+            }),
+            None => Err(NOT_STARTED),
+        }
+    };
+    match got {
+        Ok((lines, took)) => {
+            if !first && took > SLOW {
+                st.slow += 1;
+            }
+            let (mut f, ticks) = read_round(&lines, st.ticks, low_free_gb);
+            st.ticks = ticks;
+            let every = cadence(true, focus, name);
+            st.next_at = Some(Instant::now() + every);
+            f.insert("state".into(), json!("ok"));
+            f.insert("sampled_at".into(), json!(now));
+            f.insert("sampled_epoch".into(), json!(epoch));
+            f.insert("cadence_s".into(), json!(every.as_secs()));
+            f.insert("round_ms".into(), json!(took.as_millis() as u64));
+            f.insert("slow_rounds".into(), json!(st.slow));
+            Value::Object(f)
+        }
+        Err(why) => {
+            st.conn = None;
+            st.sys = None;
+            st.ticks = None;
+            st.next_at = Some(Instant::now() + AWAY);
+            json!({"state": "offline", "why": why, "sampled_at": now, "sampled_epoch": epoch,
+                   "cadence_s": AWAY.as_secs()})
+        }
+    }
+}
+
+/// Windows' local round: one sysinfo `System` kept across rounds (CPU is the change since the
+/// last one: none in the first), its lines as `aib-lease sample-loop` prints them.
+fn local_sys_round(st: &mut HostState) -> Result<(Vec<String>, Duration), &'static str> {
+    use aib_lease::sampler::Source;
+    let t = Instant::now();
+    if st.sys.is_none() {
+        st.sys = aib_lease::sampler::SysSource::new();
+    }
+    let src = st.sys.as_mut().ok_or(LOCAL_UNREAD)?;
+    let lines = aib_lease::sampler::round_lines(&src.read());
+    Ok((lines, t.elapsed()))
+}
+
 /// `age_s` of each kept sample, from its `sampled_epoch`, for the stream's answer.
 pub fn aged(kept: &mut BTreeMap<String, Value>, now_epoch: f64) {
     for v in kept.values_mut() {
@@ -901,12 +1016,9 @@ fn plugin_on() -> bool {
         .is_some_and(|h| crate::plugins_page::builtin_on(&h, crate::host_plugin::PLUGIN))
 }
 
-/// Start the sampler thread unless it runs (called by a visible heartbeat). A preview starts
-/// none (r41 #8).
+/// Start the sampler thread unless it runs (called by a visible heartbeat). A preview starts it
+/// too, for this machine only: its hosts list is empty, so it opens no ssh (r41 #8; 9ad07 12-18).
 pub fn ensure() {
-    if crate::preview::is_preview() {
-        return;
-    }
     if RUNNING
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -921,11 +1033,15 @@ pub fn ensure() {
     }
 }
 
-/// The hosts file's machines other than this one (`"ssh": "local"`).
-fn lease_hosts() -> Vec<HostCfg> {
-    aib_lease::hosts::load_config()
-        .map(|(_, cfg)| hosts_for(crate::preview::is_preview(), cfg))
-        .unwrap_or_default()
+/// This machine ([`local_host`]) and the hosts file's other machines (none in a preview).
+fn lease_hosts() -> (HostCfg, Vec<HostCfg>) {
+    let cfg = aib_lease::hosts::load_config()
+        .map(|(_, cfg)| cfg)
+        .unwrap_or_default();
+    (
+        local_host(&cfg),
+        hosts_for(crate::preview::is_preview(), cfg),
+    )
 }
 
 /// r41 #8 (9ad07 12-16; afb95 REVIEW-r41-plans #8, REVIEW-r41-code): the machines sampled out
@@ -941,6 +1057,7 @@ pub fn hosts_for(preview: bool, cfg: Vec<HostCfg>) -> Vec<HostCfg> {
 
 fn run() {
     let mut hosts: BTreeMap<String, HostState> = BTreeMap::new();
+    let mut here = HostState::default();
     let ssh = crate::host_ssh::system_ssh().ok();
     let mut seen = *WAKE
         .lock()
@@ -951,6 +1068,7 @@ fn run() {
             // nobody looks or the plugin is off: every ssh closed, the thread ends; a
             // heartbeat that came while this decided starts it again here
             hosts.clear();
+            here = HostState::default();
             RUNNING.store(false, Ordering::SeqCst);
             let again = crate::host_plugin::looking_now(crate::host_plugin::PLUGIN).is_some()
                 && plugin_on()
@@ -965,9 +1083,15 @@ fn run() {
         let low = crate::plugins_page::home_now()
             .map(|h| crate::host_limits::read_limits(&h).0.low_free_gb)
             .unwrap_or(crate::host_limits::LOW_DEFAULT);
-        let cfg = lease_hosts();
+        let (local, cfg) = lease_hosts();
         hosts.retain(|name, _| cfg.iter().any(|h| &h.name == name));
         let now = Instant::now();
+        // this machine first, with no ssh (9ad07 12-18): a panel just opened at once, then its cadence
+        let opened = focus.contains(&local.name) && here.next_at.is_some_and(|t| t > now + FOCUS);
+        if opened || here.next_at.is_none_or(|t| t <= now) {
+            let v = sample_local(&local.name, &mut here, &focus, cfg!(windows), low);
+            crate::host_plugin::samples().insert(local.name.clone(), v);
+        }
         let due: Vec<&HostCfg> = cfg
             .iter()
             .filter(|h| {
@@ -1006,6 +1130,7 @@ fn run() {
         }
         let next = hosts
             .values()
+            .chain(std::iter::once(&here))
             .filter_map(|s| s.next_at)
             .min()
             .unwrap_or_else(|| Instant::now() + CADENCE);
@@ -1017,6 +1142,102 @@ fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 9ad07 12-18 (Andy 「主機至少要有本機」): this machine is the hosts file's local one or one
+    /// named `local`, never a host sampled over ssh, and its round is the same words a test
+    /// machine answers, run by /bin/sh by absolute path.
+    #[test]
+    fn this_machine_is_read_without_ssh() {
+        let host = |name: &str, ssh: &str| HostCfg {
+            name: name.into(),
+            ssh: ssh.into(),
+            jump: None,
+            jump_fallback: None,
+            os: "macos".into(),
+            order: 0,
+            kinds: None,
+            identity: None,
+            last_resort: false,
+        };
+        let cfg = vec![host("box", "user@10.0.0.9"), host("me", LOCAL)];
+        assert_eq!(local_host(&cfg).name, "me", "reason: local_not_the_files");
+        assert_eq!(
+            local_host(&cfg[..1]).name,
+            LOCAL,
+            "reason: local_missing_without_entry"
+        );
+        assert_eq!(local_host(&cfg[..1]).ssh, LOCAL, "reason: local_by_ssh");
+        assert!(
+            hosts_for(false, cfg.clone()).iter().all(|h| h.ssh != LOCAL),
+            "reason: local_sampled_by_ssh"
+        );
+        let c = local_cmd();
+        assert_eq!(c.get_program(), LOCAL_SHELL, "reason: local_shell_wrong");
+        assert!(LOCAL_SHELL.starts_with('/'), "reason: local_shell_by_path");
+        let args: Vec<_> = c
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            vec!["-c".to_owned(), REMOTE_LOOP.to_owned()],
+            "reason: local_words_differ"
+        );
+    }
+
+    /// Windows' local round in aibd's own process (sysinfo, no program started): its lines read
+    /// as a test machine's, a field not read absent. Runs on every OS (sysinfo is everywhere).
+    #[test]
+    fn this_machines_own_round_reads_as_a_hosts() {
+        let mut st = HostState::default();
+        let focus = BTreeSet::new();
+        let first = sample_local("me", &mut st, &focus, true, 1);
+        assert_eq!(first["state"], "ok", "reason: local_sys_not_read {first}");
+        assert!(first.get("reach").is_none(), "reason: local_has_reach");
+        assert!(
+            first["mem"]["total_gb"].as_f64().is_some_and(|g| g > 0.0),
+            "reason: local_no_mem {first}"
+        );
+        assert!(first.get("cpu").is_none(), "reason: first_round_has_cpu");
+        assert_eq!(
+            first["os"],
+            match std::env::consts::OS {
+                "windows" => "windows",
+                "macos" => "macos",
+                "linux" => "linux",
+                _ => "other",
+            },
+            "reason: local_os_wrong"
+        );
+        assert!(
+            st.sys.is_some() && st.conn.is_none(),
+            "reason: local_sys_not_kept"
+        );
+        let again = sample_local("me", &mut st, &focus, true, 1);
+        assert!(
+            again["cpu"]["used_pct"].as_f64().is_some(),
+            "reason: second_round_no_cpu {again}"
+        );
+    }
+
+    /// macOS / Linux: the local round runs the shell words for real and reads them.
+    #[cfg(unix)]
+    #[test]
+    fn this_machines_shell_round_reads_as_a_hosts() {
+        let mut st = HostState::default();
+        let v = sample_local("me", &mut st, &BTreeSet::new(), false, 1);
+        assert_eq!(v["state"], "ok", "reason: local_shell_not_read {v}");
+        assert!(
+            v["disk"]["total_gb"].as_f64().is_some(),
+            "reason: local_no_disk {v}"
+        );
+        assert!(v.get("reach").is_none(), "reason: local_has_reach");
+        assert!(
+            st.conn.is_some() && st.sys.is_none(),
+            "reason: local_conn_not_kept"
+        );
+        drop(st);
+    }
 
     /// r41 #8: a preview samples no host (its sampler does not start, its list is empty, and a
     /// host plan is refused), never falling back to this user's keys; a parent samples every
@@ -1050,17 +1271,21 @@ mod tests {
         let src = include_str!("host_sampler.rs").replace("\r\n", "\n");
         assert!(
             src.contains(concat!(
-                "pub fn ensure() {\n    if crate::preview::",
-                "is_preview() {\n        return;\n    }"
-            )),
-            "reason: preview_sampler_started"
-        );
-        assert!(
-            src.contains(concat!(
-                ".map(|(_, cfg)| hosts_for(crate::preview::",
-                "is_preview(), cfg))"
+                "        local_host(&cfg),\n        hosts_for(crate::preview::",
+                "is_preview(), cfg),"
             )),
             "reason: preview_samples_hosts"
+        );
+        // 9ad07 12-18: a preview's sampler starts for this machine, which is read with no ssh
+        let local = src
+            .split("fn sample_local(")
+            .nth(1)
+            .and_then(|t| t.split("\n}\n").next())
+            .unwrap_or_default();
+        assert!(!local.is_empty(), "reason: local_round_missing");
+        assert!(
+            !local.contains("ssh") && !local.contains("reach"),
+            "reason: local_round_uses_ssh"
         );
         let clean = include_str!("host_clean.rs").replace("\r\n", "\n");
         assert!(
