@@ -918,7 +918,7 @@ k r40-extra.css ";--gold-soft:#17497f;" ";--gold-soft:#9ac1e8;"
 # RS459 選中分頁的數字圓章淺色下深底深字(r44_light_accent_contrast)
 k r40-extra.css ":root[data-theme=light] .head .tab[aria-selected=true] i{color:var(--gold-cap)}" ""
 # RS460 佈景又畫一排按了沒用的「字的大小」(r40_look_body)
-k r40-look.js $'${ED && ED.k === \'a\' ? editor(L) : \'\'}`;' $'${ED && ED.k === \'a\' ? editor(L) : \'\'}<h4>字的大小</h4>`;'
+k r40-look.js $'${ED && ED.k === \'a\' ? editor(L) : \'\'}${SOON}`;' $'${ED && ED.k === \'a\' ? editor(L) : \'\'}<h4>字的大小</h4>${SOON}`;'
 # RS461 加小工具的面板又寫死深色底(淺色主題還是一塊黑;r44_widget_panel_follows_theme)
 k widgets/r40-widgets.css "padding:10px 12px;background:var(--gold-cap,#14110a);" "padding:10px 12px;background:#14110a;"
 # RS462 淺色下小膠囊沒換色(r44_widget_panel_follows_theme)
