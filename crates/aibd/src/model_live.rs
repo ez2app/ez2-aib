@@ -89,6 +89,30 @@ fn late() -> &'static Mutex<VecDeque<(String, Pending)>> {
 
 /// A request out (N1: the last choice wins): this seat's earlier requests still out, and its
 /// late ones, no longer count.
+/// A seat asked again before its earlier choice was answered (afb95 REVIEW-r45pv8c2b M1): what
+/// is put back is what the seat had before the FIRST of them, not the record the earlier one
+/// wrote; taken from the earlier request still waiting, or the seat's in the late list.
+fn inherit_was(p: &mut Pending) {
+    let earlier = pending()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .find(|q| q.seat == p.seat)
+        .map(|q| q.was.clone());
+    let earlier = earlier.or_else(|| {
+        late()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .rev()
+            .find(|(_, q)| q.seat == p.seat)
+            .map(|(_, q)| q.was.clone())
+    });
+    if let Some(was) = earlier {
+        p.was = was;
+    }
+}
+
 fn begin(id: &str, p: Pending) {
     {
         let mut late_list = late().lock().unwrap_or_else(|e| e.into_inner());
@@ -254,9 +278,10 @@ fn put_back(store: &aib_store::Store, p: &Pending, why: &str) {
         return;
     };
     let at = crate::sessions::now_rfc3339();
-    let said = json!({"seat": p.seat, "from": p.to, "to": p.from, "by": p.by,
-        "restart": false, "put_back": true});
     let (model, pinned) = (p.was.0.as_deref(), p.was.1);
+    // afb95 N1: the record as it truly is after (`to` is what ran, `model` null: the default)
+    let said = json!({"seat": p.seat, "from": p.to, "to": p.from, "by": p.by,
+        "restart": false, "put_back": true, "model": model, "pinned": pinned});
     let _ = store.restore_model_said(&p.seat, model, pinned, said, &ev, &at);
     let Ok(ev2) = crate::sessions::new_id("ev_") else {
         return;
@@ -289,7 +314,7 @@ pub async fn switch(
     };
     let in_turn = st.sessions.in_turn(seat);
     let waiter = (!in_turn).then(|| Arc::new(Waiter::default()));
-    let p = Pending {
+    let mut p = Pending {
         seat: seat.to_owned(),
         from: from.to_owned(),
         to: to.to_owned(),
@@ -297,6 +322,7 @@ pub async fn switch(
         was,
         waiter: waiter.clone(),
     };
+    inherit_was(&mut p);
     let mine = Pending {
         waiter: None,
         ..p.clone()
@@ -480,7 +506,7 @@ mod tests {
             .expect("meta")
             .map(|m| (m.model, m.model_pinned))
             .unwrap_or((None, false));
-        let p = Pending {
+        let mut p = Pending {
             seat: seat.to_owned(),
             from: from.to_owned(),
             to: to.to_owned(),
@@ -488,6 +514,7 @@ mod tests {
             was,
             waiter: Some(Arc::new(Waiter::default())),
         };
+        inherit_was(&mut p);
         let mine = Pending {
             waiter: None,
             ..p.clone()
@@ -731,6 +758,95 @@ mod tests {
                 .restore_model_said(dflt, Some(""), false, json!({}), &ev("z"), AT)
                 .is_err(),
             "reason: empty_model_written"
+        );
+    }
+
+    /// afb95 REVIEW-r45pv8c2b M1: two picks in a row, both refused (or the first's wait ended
+    /// with no answer): what is put back is what the seat had before the first.
+    #[test]
+    fn two_picks_in_a_row_both_refused_put_back_what_was_before_the_first() {
+        let d = tempfile::tempdir().expect("dir");
+        let dflt = "seat_ml_two_default";
+        let store = store_with(d.path(), dflt, "claude-opus-5-5");
+        let ev = |n: &str| format!("ev_two_{n}");
+        let meta = |s: &aib_store::Store, seat: &str| {
+            let m = s.seat_meta(seat).expect("meta").expect("there");
+            (m.model, m.model_pinned)
+        };
+        assert!(store
+            .restore_model_said(dflt, None, false, json!({}), &ev("a"), AT)
+            .expect("precondition: default"));
+        let _x = ask(
+            &store,
+            dflt,
+            "aibd_model_two_x",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+        );
+        let _y = ask(
+            &store,
+            dflt,
+            "aibd_model_two_y",
+            "claude-opus-5-5",
+            "claude-haiku-5-5",
+        );
+        assert!(heard_in(Some(&store), &refusal("aibd_model_two_y")));
+        assert_eq!(
+            meta(&store, dflt),
+            (None, false),
+            "reason: second_put_back_the_first"
+        );
+        // the first's wait ended with no answer, then a second pick refused
+        let x = ask(
+            &store,
+            dflt,
+            "aibd_model_two_x2",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+        );
+        assert_eq!(
+            after_wait(&store, "aibd_model_two_x2", None, x),
+            Err("no_answer")
+        );
+        let _y = ask(
+            &store,
+            dflt,
+            "aibd_model_two_y2",
+            "claude-opus-5-5",
+            "claude-haiku-5-5",
+        );
+        assert!(heard_in(Some(&store), &refusal("aibd_model_two_y2")));
+        assert_eq!(
+            meta(&store, dflt),
+            (None, false),
+            "reason: late_first_put_back"
+        );
+        // a pinned seat: two picks, both refused
+        let pin = "seat_ml_two_pinned";
+        std::fs::create_dir_all(d.path().join("p")).expect("dir");
+        let pinned = store_with(&d.path().join("p"), pin, "claude-opus-5-5");
+        assert!(pinned
+            .restore_model_said(pin, Some("claude-haiku-5-5"), true, json!({}), &ev("p"), AT)
+            .expect("precondition: pinned"));
+        let _x = ask(
+            &pinned,
+            pin,
+            "aibd_model_two_px",
+            "claude-haiku-5-5",
+            "claude-sonnet-5-5",
+        );
+        let _y = ask(
+            &pinned,
+            pin,
+            "aibd_model_two_py",
+            "claude-haiku-5-5",
+            "claude-opus-5-5",
+        );
+        assert!(heard_in(Some(&pinned), &refusal("aibd_model_two_py")));
+        assert_eq!(
+            meta(&pinned, pin),
+            (Some("claude-haiku-5-5".to_owned()), true),
+            "reason: second_put_back_the_first"
         );
     }
 

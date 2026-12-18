@@ -59,3 +59,6 @@ ms '                params![seat_id, model, pinned, occurred_at],' \
 # MP4 an empty model is written (red on empty_model_written)
 ms '        if model == Some("") {' '        if model == Some("") && false {' \
    a_switch_not_taken_puts_back_the_default_or_the_pin_as_it_was
+# MP5 (afb95 REVIEW-r45pv8c2b M1) a second pick puts back what the first one wrote (red on second_put_back_the_first)
+ml '    if let Some(was) = earlier {' '    if let Some(was) = earlier.filter(|_| false) {' \
+   two_picks_in_a_row_both_refused_put_back_what_was_before_the_first
