@@ -68,6 +68,7 @@ pub const RUNS_DRY: &[&str] = &[
     crate::persona_edit::PERSONA_READ,
     crate::drive_switch::STATUS,
     crate::talk_limit::STATUS,
+    crate::attach_limit::STATUS,
     crate::rail_cfg::STATUS,
     crate::hotkeys::GET,
     crate::handoff_latest::KIND,

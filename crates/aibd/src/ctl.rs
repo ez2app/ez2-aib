@@ -1952,13 +1952,14 @@ fn called_words(c: &Value) -> String {
     )
 }
 
-/// `thread_send`'s `images`: 1–4 absolute paths, each a plain file of at most
-/// [`aibd::media::SEAT_IMAGE_MAX`], in base64 (aibd checks their kind and size again).
+/// `thread_send`'s `images`: 1 to [`aibd::media::SEAT_IMAGES_MAX`] absolute paths, each a plain
+/// file of at most [`aibd::media::SEAT_IMAGE_MAX`], in base64 (aibd checks their kind and size
+/// again). A seat's own pictures stay 4 whatever the page's number (9ad07 12-18).
 fn seat_images_of(v: &Value) -> Result<Vec<String>, String> {
     use base64::Engine;
     let paths: Vec<&str> = v
         .as_array()
-        .filter(|a| (1..=aibd::media::ATTACH_MAX).contains(&a.len()))
+        .filter(|a| (1..=aibd::media::SEAT_IMAGES_MAX).contains(&a.len()))
         .and_then(|a| a.iter().map(Value::as_str).collect())
         .ok_or("images is 1–4 absolute paths of picture files")?;
     let mut out = Vec::new();
@@ -6694,8 +6695,13 @@ mod tests {
             seat_images_of(&json!([link.to_str().unwrap()])).is_err(),
             "reason: link_followed"
         );
+        assert_eq!(
+            seat_images_of(&Value::Array(vec![json!(p); 4])).map(|v| v.len()),
+            Ok(4),
+            "reason: four_refused"
+        );
         assert!(
-            seat_images_of(&json!([p, p, p, p, p])).is_err(),
+            seat_images_of(&Value::Array(vec![json!(p); 5])).is_err(),
             "reason: five_read"
         );
         assert!(seat_images_of(&json!([])).is_err(), "reason: none_taken");

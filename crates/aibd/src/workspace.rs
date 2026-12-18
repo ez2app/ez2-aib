@@ -478,6 +478,10 @@ pub fn version_body_with(
             // b58db r42 (Token 曲線): GET /api/v1/seats/{id}/usage?by=hour; a page that does
             // not see this writes 「—」
             "seat_usage_hourly": true,
+            // DESIGN-attach8-drafts-18992 (9ad07 12-18): how many attachments one text carries
+            // now, its bounds and the byte limits that stay; the page holds a text to this before
+            // it sends and opens the setting on 400 too_many_attachments
+            "attach": crate::attach_limit::status_of(crate::attach_limit::max()),
             // r43: POST act seat_brand_set (18992 DESIGN-seat-brand-set r1)
             "seat_brand_set": true,
             // DESIGN-model-live r1: a claude seat's model is changed live where its session said its

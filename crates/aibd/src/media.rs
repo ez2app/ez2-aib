@@ -17,9 +17,10 @@
 //!   post, to the built-in page and a carried pairing's page only (they read every post's
 //!   words); a user folder page, a preview and any token but a page's: 403. Its kind by its
 //!   bytes, `nosniff`, `default-src 'none'`, `private, no-store`.
-//! - `seat_input {…, media: [id …]}` and `thread_send {…, media: [id …]}` (1 to
-//!   [`ATTACH_MAX`]): each picture is copied into the called seat's own folder, under
-//!   [`ATTACH_DIR`], and its path is put under the words that seat is typed ([`with_pictures`]).
+//! - `seat_input {…, media: [id …]}` and `thread_send {…, media: [id …]}` (1 to the page's
+//!   number, [`crate::attach_limit`]: 8 by default, never past [`ATTACH_MAX`]): each picture is
+//!   copied into the called seat's own folder, under [`ATTACH_DIR`], and its path is put under
+//!   the words that seat is typed ([`with_pictures`]).
 //!   A picture that is not there, or a copy that fails, sends nothing (`attach_failed`).
 //! - `text_put {text}` (B42, the B42 design r0; afb95 on the B42 design):
 //!   the built-in page in this pairing keeps one long text the person pasted (1 byte to
@@ -67,8 +68,9 @@ pub const PIXELS_MAX: u64 = 100_000_000;
 pub const READ_CSP: &str = "default-src 'none'";
 /// The read route's cache rule.
 pub const READ_CACHE: &str = "private, no-store";
-/// Pictures one text carries at most.
-pub const ATTACH_MAX: usize = 4;
+/// Attachments one text carries at most whatever the page sets: the ceiling of
+/// [`crate::attach_limit`]'s number (8 by default), which aibd holds a text to before this.
+pub const ATTACH_MAX: usize = 12;
 /// The folder in a seat's own folder the pictures handed to it go to.
 pub const ATTACH_DIR: &str = "附圖";
 /// What [`ATTACH_DIR`]'s `.gitignore` says: nothing in it is a repository's.
@@ -1053,7 +1055,8 @@ fn ext_of_ext(ext: &str) -> Option<&'static str> {
     KINDS.iter().find(|(_, e)| *e == ext).map(|(m, _)| *m)
 }
 
-/// `media` of a body: `None` when absent, the ids when 1..=[`ATTACH_MAX`] of aibd's.
+/// `media` of a body: `None` when absent, the ids when 1..=[`ATTACH_MAX`] of aibd's (the page's
+/// number is held before: [`crate::attach_limit::check`]).
 pub fn attach_ids(v: Option<&Value>) -> Result<Option<Vec<String>>, &'static str> {
     let Some(v) = v else { return Ok(None) };
     let a = v.as_array().ok_or("media")?;
@@ -1591,6 +1594,9 @@ pub const SEAT_IMAGE_MAX: usize = 8 * 1024 * 1024;
 /// A post's pictures from a seat at most, in all (in base64 they and a post's longest words,
 /// escaped, stay under [`ACT_BODY_MAX`]).
 pub const SEAT_IMAGES_TOTAL_MAX: usize = 9 * 1024 * 1024;
+/// A seat's own pictures one post carries at most: 4, whatever the page's number (9ad07 12-18:
+/// the seat's own pictures stay 4 and 9 MB; the page's number is the person's attachments).
+pub const SEAT_IMAGES_MAX: usize = 4;
 /// Pictures one seat may put in any [`SEAT_IMAGE_WINDOW_S`].
 pub const SEAT_IMAGES_PER_WINDOW: usize = 12;
 pub const SEAT_IMAGE_WINDOW_S: u64 = 600;
@@ -1675,13 +1681,14 @@ fn jpeg_reads_to_end(b: &[u8]) -> bool {
     eoi.is_some_and(|at| scan + at + 2 == b.len())
 }
 
-/// A seat's `images` of a body: `None` when absent; the pictures' bytes when 1..=[`ATTACH_MAX`]
-/// base64 strings, each of a kind in [`SEAT_KINDS`], at most [`SEAT_IMAGE_MAX`] and its pixels,
-/// [`SEAT_IMAGES_TOTAL_MAX`] in all; else the code it is refused with.
+/// A seat's `images` of a body: `None` when absent; the pictures' bytes when
+/// 1..=[`SEAT_IMAGES_MAX`] base64 strings (never the page's number), each of a kind in
+/// [`SEAT_KINDS`], at most [`SEAT_IMAGE_MAX`] and its pixels, [`SEAT_IMAGES_TOTAL_MAX`] in all;
+/// else the code it is refused with.
 pub fn seat_images(v: Option<&Value>) -> Result<Option<Vec<Vec<u8>>>, &'static str> {
     let Some(v) = v else { return Ok(None) };
     let a = v.as_array().ok_or("images_invalid")?;
-    if a.is_empty() || a.len() > ATTACH_MAX {
+    if a.is_empty() || a.len() > SEAT_IMAGES_MAX {
         return Err("images_invalid");
     }
     let mut out = Vec::new();
@@ -2287,13 +2294,15 @@ mod tests {
             attach_ids(Some(&json!([ok]))),
             Ok(Some(vec![ok.to_owned()]))
         );
+        // the ceiling, 12, whatever the page's number (held before this: attach_limit)
+        let twelve = Value::Array(vec![json!(ok); 12]);
         assert_eq!(
-            attach_ids(Some(&json!([ok, ok, ok, ok]))).map(|v| v.map(|v| v.len())),
-            Ok(Some(4))
+            attach_ids(Some(&twelve)).map(|v| v.map(|v| v.len())),
+            Ok(Some(12))
         );
         for bad in [
             json!([]),
-            json!([ok, ok, ok, ok, ok]),
+            Value::Array(vec![json!(ok); 13]),
             json!(ok),
             json!([1]),
             json!(["md_x"]),
@@ -2873,6 +2882,12 @@ mod tests {
         let enc = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
         let one = json!([enc(&png)]);
         assert_eq!(seat_images(Some(&one)).unwrap().unwrap(), vec![png.clone()]);
+        // a seat's own: 4, whatever the page's number
+        assert_eq!(
+            seat_images(Some(&json!(vec![enc(&png); 4]))).map(|v| v.map(|v| v.len())),
+            Ok(Some(4)),
+            "reason: four_refused"
+        );
         assert_eq!(seat_images(None), Ok(None));
         let gif = b"GIF89a\x04\x00\x05\x00\x00\x00\x00;".to_vec();
         let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec();
