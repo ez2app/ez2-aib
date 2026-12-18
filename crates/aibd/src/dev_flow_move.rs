@@ -118,7 +118,12 @@ fn changed(brought: bool) -> Refusal {
 
 /// A git answer as the page is told it: the files the repository has, no path and no git text.
 fn said_of(n: No) -> Refusal {
-    let files = json!({ "files": n.files() });
+    let mut files = json!({ "files": n.files() });
+    if let Some(h) = n.half() {
+        // which check said it, beside the code (r46: one red on old git said only the code)
+        files["half"] = json!(h);
+        tracing::info!(half = h, "dev-flow: a folder is in the middle of a merge");
+    }
     let code = n.code();
     let message = match n {
         No::Refused(r) => return r,
@@ -126,7 +131,7 @@ fn said_of(n: No) -> Refusal {
         No::OldUnread(_) => "the folder it is worked in is not read; what is done cannot go along",
         No::NewUnsafe(_) => "the folder names a program git would run; it is not used",
         No::OtherWork => "the folder has other work in it",
-        No::HalfMerged => "the folder is in the middle of a merge its seat has to end",
+        No::HalfMerged(_) => "the folder is in the middle of a merge its seat has to end",
         No::Dirty(_) => "the folder has files changed and not committed",
         No::InWay(_) => "files git does not track are where the work would be written",
         No::Settings(_) => "the work changes files an AI loads as its settings; it is not brought",
