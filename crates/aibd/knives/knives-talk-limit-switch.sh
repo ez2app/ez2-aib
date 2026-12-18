@@ -27,7 +27,7 @@ kl crates/aibd/src/talk_limit.rs "    if o.keys().any(|k| k != \"type\" && k != 
 # TL6 a seat's token is not answered page_only for the switch (red on seat_token_moved_the_limit)
 kt crates/aibd/src/seat_input.rs "                Some(crate::talk_limit::SET | crate::talk_limit::STATUS)" "                Some(\"talk_limit_never\")"
 # TL7 a user folder page moves it (red on user_page_moved_the_limit)
-kt crates/aibd/src/seat_input.rs "crate::talk_limit::page_may_move(held_as_user_page(&page).await, page.carried)" "crate::talk_limit::page_may_move(false, page.carried)"
+kt crates/aibd/src/seat_input.rs "        Some(k @ (crate::talk_limit::SET | crate::talk_limit::STATUS)) => {" "        Some(k @ (crate::talk_limit::SET | crate::talk_limit::STATUS)) => { if k == crate::talk_limit::SET && !page.carried { return crate::talk_limit::set(st, body, String::new()).await; }"
 # TL8 the page row no longer says the two stops stay (red on tl_keep_words_lost)
 kp apps/web/dist/ws.js "<div class=\"apn\">\${esc(tlW('keep').replace('{c}', String(d.c)).replace('{r}', String(d.r)))}</div>" ""
 # TL9 a level that does not match its numbers is taken (red on tl_take_odd)
