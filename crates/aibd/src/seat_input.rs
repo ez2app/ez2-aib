@@ -3808,6 +3808,15 @@ pub async fn type_to_seat_as(
             "only a safe seat takes input unless this machine set AIBD_SEAT_INPUT_DGRS=1",
         );
     }
+    // r46 DESIGN-conversation-reset r3: the person's own /clear is noted before it is written
+    // (claude may answer before the write returns), so its reset is said on the page
+    let clear = !user_page && {
+        let kept = crate::seat_skills::commands_kept(seat_id);
+        crate::clear_seen::is_clear(text, &crate::clear_seen::clear_names(kept.as_deref()))
+    };
+    if clear {
+        crate::clear_seen::typed(seat_id, std::time::Instant::now());
+    }
     let sessions = st.sessions.clone();
     let sid = seat_id.to_owned();
     let len = text.len();
@@ -3815,6 +3824,9 @@ pub async fn type_to_seat_as(
     let written =
         tokio::task::spawn_blocking(move || sessions.write_input_as(&sid, &line, ask.as_ref()))
             .await;
+    if clear && !matches!(written, Ok(Ok(_))) {
+        crate::clear_seen::forget(seat_id);
+    }
     let (session_id, late) = match written {
         Ok(Ok(w)) => (w.session_id, w.late),
         // S89-live-4 (0eed7 C): a queued seat is told it waits for a slot, and how many run at once

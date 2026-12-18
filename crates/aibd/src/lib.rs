@@ -233,6 +233,7 @@ pub mod quit;
 pub use provider_fetch::maker as provider_maker;
 pub mod account_usage;
 pub mod account_who;
+pub mod clear_seen;
 pub mod ctl_read;
 pub mod item_icons;
 pub mod item_versions;
