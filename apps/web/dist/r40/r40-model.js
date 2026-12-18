@@ -39,6 +39,8 @@
   const $o = () => document.getElementById('over');
   /* global S, panel, modelName */
   const openOf = (u) => { try { return S.open.find((o) => o.c && o.c.u === u) || null; } catch (e) { return null; } };
+  // 左欄 / 開著的席那格的名字(o.model)照開頁那條(shell modelName,含「· 最新」);nameOf 去掉「最新」只給句子用(aeb5c C8 對照組:釘 haiku 的席被拒後回 Haiku,少了「· 最新」)
+  const colName = (b, m) => { try { return String(modelName(b, m)); } catch (e) { return m || '—'; } };
   const nameOf = (b, m) => { try { return ((x, L) => (x.endsWith(L) ? x.slice(0, -L.length) : x))(String(modelName(b, m)), window.r40data && r40data.tr ? r40data.tr(' · 最新') : ' · 最新'); } catch (e) { return m || '—'; } }; // 「最新」只在選單上寫(R22:鍵在 r40data 的表)
   const full = (c) => (window.R40_FULL && window.R40_FULL[c]) || '';
   // 換不成(沒有換):照 ws.js MSW_NOT;換了但沒接回來:照 ws.js mswFail 的 keep:false 那幾種
@@ -74,7 +76,7 @@
     try {
       for (const o of S.open) {
         if (o.code !== c5 && full(o.code) !== sid) continue;
-        if (o.mid !== m) { o.mid = m; o.model = nameOf(o.brand, m); ch = true; }
+        if (o.mid !== m) { o.mid = m; o.model = colName(o.brand, m); ch = true; }
         if (o.c && o.c.model !== m) { o.c.model = m; ch = true; }
         if (o.c && Array.isArray(o.c.s)) for (const x of o.c.s) if (x && x.id === o.code && x.m !== m) { x.m = m; ch = true; }
       }
@@ -158,7 +160,7 @@
     const id = window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
     // 預設(不指定)不能拿來換:seat_model_set 一定要給一個版本;預設那一項帶它實際用的版本(r40data.dfltId),讀不到就不送
     const m = a.m || (window.r40data && r40data.dfltId ? r40data.dfltId(a.b) : '');
-    const put = () => { o.c.model = m; o.mid = m; o.model = nameOf(a.b, m); seatModel(sid, m); };
+    const put = () => { o.c.model = m; o.mid = m; o.model = colName(a.b, m); seatModel(sid, m); };
     if (!m) { busy = ''; note = { code: a.code, text: tr('沒換成:讀不到預設是哪個版本,請直接選一個版本'), bad: true, until: Date.now() + 60000 }; return back(); }
     note = { code: a.code, text: tr('換成 {m}:送出中…', { m: nameOf(a.b, a.m) }), bad: false, until: Date.now() + 60000 }; back();
     try {

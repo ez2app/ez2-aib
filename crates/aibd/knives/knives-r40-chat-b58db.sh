@@ -1281,7 +1281,7 @@ k r40/r40-data.js '.filter((z) => z.model_id === a).length < 2; };' '.filter((z)
 # CK780 聊天框 /model 換好,外框左欄與設定那格不跟著變(要 ⌘R)(reason: r45_model_switch_syncs_frame —— aeb5c 走 C6 第 1、2 點)
 k r40/r40-model.js 'seatModel(sid, m); chatReload(); // C7 第五顆' '// C7 第五顆'
 # CK781 席位設定換好,聊天框那一席不跟著變(/model「已經是」不對)(reason: r45_model_switch_syncs_frame)
-k r40/r40-model.js 'o.model = nameOf(a.b, m); seatModel(sid, m); };' 'o.model = nameOf(a.b, m); };'
+k r40/r40-model.js 'o.model = colName(a.b, m); seatModel(sid, m); };' 'o.model = colName(a.b, m); };'
 # CK782 設定窗那格(o.c,第一次開設定窗做出來後一直沿用)不改 ⇒ 還寫舊的(reason: r45_model_switch_syncs_frame)
 k r40/r40-model.js 'if (o.c && o.c.model !== m) { o.c.model = m; ch = true; }' ''
 # CK783 人格卡的席不改(reason: r45_model_switch_syncs_frame)
@@ -1312,6 +1312,8 @@ k r40/r40-data.js ".filter((z) => z && z.id !== 'default')" '.filter((z) => z)'
 k r40/r40-model.js "if (!sid || typeof m !== 'string') return false;" 'if (!sid || !m) return false;'
 # CK796 聊天框交過來的空 model 不往下送(reason: r45_model_sync_back_to_default)
 k r40/r40-model.js "typeof x.model === 'string' && seatModel(" 'x.model && seatModel('
+# CK797 同步改名字時用去掉「最新」的句子用名字:釘 haiku 的席被拒後回 Haiku,少了「· 最新」(reason: r45_model_sync_name_latest —— aeb5c C8 對照組)
+k r40/r40-model.js 'o.mid = m; o.model = colName(o.brand, m); ch = true;' 'o.mid = m; o.model = nameOf(o.brand, m); ch = true;'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

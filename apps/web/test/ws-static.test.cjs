@@ -16580,7 +16580,11 @@ lateChecks.push((async () => {
     z.win.__ssk = () => ({ status: 200, j: { models: [{ value: 'sonnet' }] } }); z.win.r40owner.act = async () => { throw Object.assign(new Error('seat_busy'), { code: 'seat_busy', status: 409 }); };
     const SZ = 'seat_41eda0123456789a'; z.X.seatModel(SZ, 'sonnet'); const zr = await z.X.cmdSet(SZ, 'claude', 'sonnet'); const z1 = [z.o.mid, z.o.c.model, PZ.s[0].m].join('|');
     const zy = z.X.sync([{ seat_id: SZ, model: '' }]), z2 = [z.o.mid, z.o.c.model, PZ.s[0].m, z.o.model].join('|'), zn = z.X.sync([{ seat_id: SZ, model: null }]);
-    ok(zr && zr.bad && z1 === 'sonnet|sonnet|sonnet' && zy === true && z2 === '|||預設(x)' && zn === false, 'reason: r45_model_sync_back_to_default ' + JSON.stringify([zr, z1, zy, z2, zn])); }
+    ok(zr && zr.bad && z1 === 'sonnet|sonnet|sonnet' && zy === true && z2 === '|||預設(x)' && zn === false, 'reason: r45_model_sync_back_to_default ' + JSON.stringify([zr, z1, zy, z2, zn]));
+    // aeb5c C8 對照組:釘 haiku 的席被拒後回 haiku ⇒ 左欄名字照開頁那條(shell modelName,含「· 最新」),不是去掉「最新」的句子用名字
+    z.ctx.modelName = (b, m) => (m === 'haiku' ? 'Haiku 5.5(claude-haiku-5-5) · 最新' : m || '預設(x)'); z.ctx.r40data.tr = (t) => t; z.win.r40data.tr = (t) => t;
+    z.X.sync([{ seat_id: SZ, model: 'haiku' }]); const zh = z.o.model; z.X.seatModel(SZ, ''); z.X.seatModel(SZ, 'haiku', false); const zh2 = z.o.model;
+    ok(zh === 'Haiku 5.5(claude-haiku-5-5) · 最新' && zh2 === zh, 'reason: r45_model_sync_name_latest ' + JSON.stringify([zh, zh2])); }
   a.X.ask('+k1', 'claude:fable');
   ok(a.acts.length === 0 && a.box.innerHTML.includes('把 研究員 從 Opus 5.5(claude-opus-5-5) 換成 Fable 5.2(claude-fable-5-2)?換了會重新啟動這一位,對話會接回來') && a.box.innerHTML.includes('席位 41eda'), 'reason: r40_model_confirm_words ' + a.box.innerHTML);
   a.tap({ r40m: 'no' });
