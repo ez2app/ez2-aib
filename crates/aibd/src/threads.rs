@@ -20,7 +20,8 @@
 //!   (`safe_cannot_send_to_dgrs`) so the page shows who could not be reached.
 //! - Limits are the thread's (§1.3): one text at most [`BODY_MAX`] bytes; at most
 //!   [`PER_MINUTE`] posts a minute; after [`QUIET_LIMIT`] posts in a row with no person, seats
-//!   stop (`thread_needs_a_person`) until a person posts.
+//!   stop (`thread_needs_a_person`) until a person posts, unless the person set the talk limit
+//!   to `unlimited` ([`crate::talk_limit`]).
 //! - Reads: `GET /api/v1/threads?node=` (a page) and `GET /api/v1/threads/t_…` (a page;
 //!   texts on the built-in page only), `thread_view {thread_id, cursor?}` (a member seat, with
 //!   texts: they are its thread's). Events (`thread.opened`, `thread.posted`) carry lengths and
@@ -1011,7 +1012,10 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
     let Some(recent) = blocking(move || db.recent_posts(&tid, QUIET_LIMIT as u32)).await else {
         return internal("thread not read");
     };
-    if let Err(code) = pace(&recent, at, s.is_person()) {
+    // Andy 12-18 (9ad07 r46): `unlimited` lifts the QUIET_LIMIT posts in a row with no person
+    // too, as if one had posted; the minute's posts stay
+    let quiet_lifted = !crate::seat_send::level().stops_hold();
+    if let Err(code) = pace(&recent, at, s.is_person() || quiet_lifted) {
         return refuse(
             StatusCode::TOO_MANY_REQUESTS,
             code,
