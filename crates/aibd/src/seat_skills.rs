@@ -8,7 +8,8 @@
 //! - What is kept: each command's name, description, argument hint, aliases, and whether claude
 //!   says it is its own (`builtin`) or not (`custom`: a user's or a project's, not told apart:
 //!   claude does not say which). Names aibd's page leaves out: claude's internal ones (`__…`)
-//!   and the terminal's own ([`TERMINAL_ONLY`]).
+//!   and the ones a pipe does not run ([`TERMINAL_ONLY`]); and the ones aibd refuses to type
+//!   ([`REFUSED`]).
 //! - Who reads it: the page only ([`LIST`], a page act); never a seat's token (a description
 //!   may name a project's path).
 //! - The person's choice is typed to the seat as it is (`/name args`), through the usual input.
@@ -22,8 +23,19 @@ use std::time::Instant;
 pub const LIST: &str = "seat_skills";
 /// The id of aibd's own request (a response with another id is not aibd's).
 pub const REQUEST_ID: &str = "aibd_skills_1";
-/// The terminal's own commands, which do nothing typed through a pipe (9ad07 12-15).
-pub const TERMINAL_ONLY: [&str; 4] = ["doctor", "color", "focus", "reload-plugins"];
+/// The commands a pipe answers 「not available」 to (r46, FACTS-claude-commands-act-18992-1218,
+/// measured through stream-json one by one on claude 2.1.351: `/focus` "isn't available here
+/// yet", `/fast` "unavailable … not available in the Agent SDK"). claude's own
+/// `terminal_slash_commands` (doctor, color, focus, reload-plugins) is not what the pipe does:
+/// doctor expands to the model, color and reload-plugins run, so those are listed (9ad07 12-15
+/// table redone by measurement).
+pub const TERMINAL_ONLY: [&str; 2] = ["focus", "fast"];
+/// The commands aibd never types to a seat (r46, 9ad07 on FACTS-claude-commands-act §5):
+/// `/heapdump` writes a heap snapshot and a diagnostics file of hundreds of MB onto the seat's
+/// HOME desktop. Not listed, and refused when typed ([`refused_slash`]). This keeps a press in
+/// AIB from running it by mistake; it is not a defense line (afb95 REVIEW-r46-gems-slash-reset
+/// N3): the person typing in a terminal of their own still runs it.
+pub const REFUSED: [&str; 1] = ["heapdump"];
 /// The plugin name aibd's own skills come under (`--plugin-dir`, [`crate::seat_plugins`];
 /// FACTS-claude-initialize-commands: a plugin's skills are named `<plugin>:<name>`). Only the
 /// names in its table ([`crate::seat_plugins::aib_names`]) are said `aib`; a name that only
@@ -75,6 +87,9 @@ pub fn request_line() -> Vec<u8> {
 pub struct Asked {
     /// Bumped once the answer came (the first text's wait wakes on it).
     answered: (Mutex<u64>, Condvar),
+    /// The account the seat was opened on (r46 afb95 M1): its answer's list is that account's,
+    /// whatever the book says when the answer comes.
+    by: Option<String>,
 }
 
 impl Asked {
@@ -108,13 +123,25 @@ fn asked() -> &'static Mutex<HashMap<String, Arc<Asked>>> {
 }
 
 /// Session `session` was asked: its first text waits on what is returned.
-pub fn begin(session: &str) -> Arc<Asked> {
-    let a = Arc::new(Asked::default());
+pub fn begin(session: &str, by: Option<String>) -> Arc<Asked> {
+    let a = Arc::new(Asked {
+        by,
+        ..Asked::default()
+    });
     asked()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(session.to_owned(), a.clone());
     a
+}
+
+/// The account `session`'s seat was opened on, as kept when aibd asked it (afb95 M1).
+fn opened_on(session: &str) -> Option<String> {
+    asked()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(session)
+        .and_then(|a| a.by.clone())
 }
 
 /// Each seat's list by seat: `(when, the session that said it, commands)` (afb95 N3: the page
@@ -158,10 +185,7 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
     // r46 (9ad07 12-18): every name the list gives, with what it runs, so each row of the page's
     // catalogue shows its number as soon as one claude seat has started; the seat's account
     // with it (afb95 H2), and only from a logged-in answer (H4)
-    let by = crate::usage::board()
-        .seat_of(session)
-        .and_then(|seat| crate::account_relay::turn_account(&seat))
-        .and_then(|a| a["id"].as_str().map(str::to_owned));
+    let by = opened_on(session);
     crate::model_seen::list_from(
         "claude",
         by.as_deref(),
@@ -377,6 +401,19 @@ fn text(v: Option<&Value>) -> Option<String> {
     (!s.is_empty()).then(|| s.chars().take(MAX_TEXT).collect())
 }
 
+/// The name of a [`REFUSED`] command when `text` is one typed as a command (`/name`, alone or
+/// with words after a space), `None` for any other text: a word inside a sentence, a longer
+/// name, no slash. Letters in any case (afb95 N1: the page compares in lower case, and
+/// whether claude does is not measured, so aibd refuses `/HeapDump` as well).
+pub fn refused_slash(text: &str) -> Option<&'static str> {
+    let cmd = text.trim_start().strip_prefix('/')?;
+    let name = cmd.split(char::is_whitespace).next().unwrap_or("");
+    REFUSED
+        .iter()
+        .find(|r| r.eq_ignore_ascii_case(name))
+        .copied()
+}
+
 /// What the page is given of one command; `None` for one it does not list.
 fn shown(c: &Value) -> Option<Value> {
     let name = c.get("name")?.as_str()?;
@@ -384,6 +421,7 @@ fn shown(c: &Value) -> Option<Value> {
         && name.len() <= 64
         && !name.starts_with("__")
         && !TERMINAL_ONLY.contains(&name)
+        && !REFUSED.contains(&name)
         && name
             .chars()
             .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.'));
@@ -519,6 +557,8 @@ mod tests {
             {"name": "probe-skill", "description": "a user's skill"},
             {"name": "__remote-workflow", "description": "internal", "builtin": true},
             {"name": "doctor", "description": "terminal", "builtin": true},
+            {"name": "focus", "description": "terminal", "builtin": true},
+            {"name": "heapdump", "description": "dump", "builtin": true},
             {"name": "bad name;rm", "description": "x"}
         ]}}})
     }
@@ -532,7 +572,7 @@ mod tests {
         let names: Vec<&str> = got.iter().filter_map(|c| c["name"].as_str()).collect();
         assert_eq!(
             names,
-            ["compact", "clear", "probe-skill"],
+            ["compact", "clear", "probe-skill", "doctor"],
             "reason: listed_wrong"
         );
         assert_eq!(got[0]["kind"], "builtin");
@@ -599,12 +639,86 @@ mod tests {
         assert_eq!(v["request_id"], REQUEST_ID);
     }
 
+    /// afb95 REVIEW-r46-modelrows-acct R3 (M1): the list an answer gives is the account's the
+    /// seat was opened on, as kept when aibd asked, never what the book says when it comes (a
+    /// session not asked has none); and the answer is written to that one.
+    #[test]
+    fn an_answer_is_the_list_of_the_account_the_seat_was_opened_on() {
+        crate::usage::board().bind("s_skills_by1", Some("seat_skills_by1"));
+        let _asked = begin("s_skills_by1", Some("claude:ab12".to_owned()));
+        assert_eq!(
+            opened_on("s_skills_by1").as_deref(),
+            Some("claude:ab12"),
+            "reason: list_to_the_books_account"
+        );
+        assert_eq!(
+            opened_on("s_skills_by_none"),
+            None,
+            "reason: list_to_the_books_account"
+        );
+        let src = include_str!("seat_skills.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains(concat!(
+                "    let by = opened_on",
+                "(session);\n",
+                "    crate::model_seen::list_from(\n        \"claude\",\n        by.as_deref(),\n"
+            )),
+            "reason: list_to_the_books_account"
+        );
+    }
+
+    /// r46 (9ad07 on FACTS-claude-commands-act §5): `/heapdump` is never listed and never typed;
+    /// only the command itself, not the word in a sentence or a longer name; the input refuses
+    /// it before anything is written.
+    #[test]
+    fn heapdump_is_not_listed_and_not_typed() {
+        for t in [
+            "/heapdump",
+            "  /heapdump",
+            "/heapdump now",
+            "/heapdump\tx",
+            "/HEAPDUMP",
+            "/HeapDump x",
+        ] {
+            assert_eq!(
+                refused_slash(t),
+                Some("heapdump"),
+                "reason: heapdump_typed {t:?}"
+            );
+        }
+        for t in [
+            "/heapdumpx",
+            "/heap",
+            "heapdump",
+            "please /heapdump",
+            "/clear",
+            "/",
+            "",
+            "/ heapdump",
+        ] {
+            assert_eq!(refused_slash(t), None, "reason: other_text_refused {t:?}");
+        }
+        let got = commands_of(&answer(REQUEST_ID)).unwrap();
+        assert!(
+            !got.iter().any(|c| c["name"] == "heapdump"),
+            "reason: heapdump_listed"
+        );
+        let src = include_str!("seat_input.rs").replace("\r\n", "\n");
+        assert!(
+            src.contains(concat!(
+                "    if let Some(n) = crate::seat_skills::refused_",
+                "slash(text) {\n"
+            )),
+            "reason: heapdump_typed"
+        );
+    }
+
     /// The answer is never kept as output nor heard as the seat's words; the first text waits
     /// for it at most the timer's end, and no longer once it came.
     #[test]
     fn the_answer_is_not_output_and_the_first_text_waits_for_it_only_so_long() {
         let line = answer(REQUEST_ID).to_string();
-        let w = begin("s_skills_t1");
+        let w = begin("s_skills_t1", None);
         crate::usage::board().bind("s_skills_t1", Some("seat_skills_t1"));
         assert!(
             heard("s_skills_t1", line.as_bytes()),
@@ -629,7 +743,7 @@ mod tests {
         );
         assert!(!heard("s_skills_t1", br#"{"type":"assistant"}"#));
         // no answer: the wait ends at the timer's end, measured from the start
-        let lone = begin("s_skills_t2");
+        let lone = begin("s_skills_t2", None);
         let past = Instant::now() - crate::timers::SEAT_SKILLS_WAIT.max_lifetime;
         let t = Instant::now();
         lone.wait(past);

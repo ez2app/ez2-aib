@@ -4,6 +4,7 @@
 //!
 //! The API is synchronous on purpose; async callers use `spawn_blocking`.
 
+pub mod alarms;
 mod alive;
 pub mod brain_library;
 pub mod brain_notes;
@@ -30,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
+pub use alarms::{Alarm, ALARMS_MAX, ALARM_KINDS, ALARM_TIMES};
 pub use alive::{AliveDown, AliveRow, ALIVE_MIN_AFTER_S};
 pub use brain_notes::{BrainNote, NotesOf, NOTES_LIST_MAX};
 pub use idem::{IdemClaim, IN_PROGRESS};

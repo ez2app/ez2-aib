@@ -1617,6 +1617,7 @@ mod tests {
         for (name, src) in [
             ("hosts.rs", include_str!("hosts.rs")),
             ("main.rs", include_str!("main.rs")),
+            ("sampler.rs", include_str!("sampler.rs")),
         ] {
             let hits = code_hits(src);
             assert!(hits.is_empty(), "{name}: {hits:?}");

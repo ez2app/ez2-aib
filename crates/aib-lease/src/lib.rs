@@ -21,6 +21,7 @@ pub mod classify;
 pub mod hosts;
 pub mod insert;
 pub mod run;
+pub mod sampler;
 
 use serde_json::{json, Map, Value};
 use std::fs::{self, File, OpenOptions};

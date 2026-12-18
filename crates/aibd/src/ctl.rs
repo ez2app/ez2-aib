@@ -1349,6 +1349,8 @@ fn mcp_base_tools() -> Value {
                 "properties": {
                     "to": {"type": "string", "description": "the seat_id from seat_list"},
                     "text": {"type": "string", "description": "what to say (at most 32 KiB)"},
+                    "kind": {"type": "string", "enum": ["order", "rule", "pipeline", "notice", "other"], "description": "what the letter is (left out: other); an order or pipeline is closed by the receiver with evidence, not a reason alone"},
+                    "reply_to": {"type": "string", "description": "the id of a full-permission seat's letter to you: your one answer to it (to its sender only, at most 4096 bytes, within 24 hours)"},
                 },
                 "required": ["to", "text"],
                 "additionalProperties": false,
@@ -1384,6 +1386,20 @@ fn mcp_base_tools() -> Value {
                     "why": {"type": "string", "description": "what you did about it"},
                     "evidence": {"type": "string", "description": "a reply's message id or a PR url"},
                 },
+                "additionalProperties": false,
+            },
+        },
+        {
+            "name": "seat_wait",
+            "description": "Say what a work order from seat_inbox is waiting for (another seat, a receipt, a review), when you cannot close it yet: the message stays open and read, and the person's page shows your words as what you say you wait for. Give the rev seat_inbox showed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "message_id": {"type": "string", "description": "the id from seat_inbox"},
+                    "revision": {"type": "integer", "description": "the rev seat_inbox showed for it"},
+                    "who": {"type": "string", "description": "what or whom you wait for, one line, at most 120 characters"},
+                },
+                "required": ["message_id", "who"],
                 "additionalProperties": false,
             },
         },
@@ -1936,13 +1952,14 @@ fn called_words(c: &Value) -> String {
     )
 }
 
-/// `thread_send`'s `images`: 1–4 absolute paths, each a plain file of at most
-/// [`aibd::media::SEAT_IMAGE_MAX`], in base64 (aibd checks their kind and size again).
+/// `thread_send`'s `images`: 1 to [`aibd::media::SEAT_IMAGES_MAX`] absolute paths, each a plain
+/// file of at most [`aibd::media::SEAT_IMAGE_MAX`], in base64 (aibd checks their kind and size
+/// again). A seat's own pictures stay 4 whatever the page's number (9ad07 12-18).
 fn seat_images_of(v: &Value) -> Result<Vec<String>, String> {
     use base64::Engine;
     let paths: Vec<&str> = v
         .as_array()
-        .filter(|a| (1..=aibd::media::ATTACH_MAX).contains(&a.len()))
+        .filter(|a| (1..=aibd::media::SEAT_IMAGES_MAX).contains(&a.len()))
         .and_then(|a| a.iter().map(Value::as_str).collect())
         .ok_or("images is 1–4 absolute paths of picture files")?;
     let mut out = Vec::new();
@@ -2476,6 +2493,48 @@ fn seat_done(c: &Client, args: &Value) -> Result<String, String> {
     }
 }
 
+/// r46 A5 `seat_wait`: the letter as seat_inbox shows it (a `revision` it no longer has is not
+/// written: it changed since), read first when it is not yet (only a read letter is waited on),
+/// then `message_wait` at the revision the read left. The letter stays open.
+fn seat_wait(c: &Client, args: &Value) -> Result<String, String> {
+    let (Some(id), Some(who)) = (args["message_id"].as_str(), args["who"].as_str()) else {
+        return Err("seat_wait needs message_id and who".into());
+    };
+    let inbox = c.request(
+        "POST",
+        "/api/v1/act",
+        Some(json!({"type": "message_inbox"})),
+    )?;
+    let m = inbox["messages"]
+        .as_array()
+        .and_then(|a| a.iter().find(|m| m["message_id"] == id))
+        .ok_or_else(|| format!("{id} 不在你的未結案訊息裡"))?;
+    let mut rev = m["revision"].as_i64().unwrap_or(0);
+    if let Some(s) = args["revision"].as_i64().filter(|s| *s != rev) {
+        return Err(format!(
+            "{id} 沒寫:你看到的是 rev {s},現在是 rev {rev}(信改過),請重跑 seat_inbox 再看一次"
+        ));
+    }
+    if m["status"].as_str() != Some("read") {
+        let r = c.request(
+            "POST",
+            "/api/v1/act",
+            Some(json!({"type": "message_read", "thread_id": m["thread_id"], "message_id": id})),
+        )?;
+        rev = r["message"]["revision"].as_i64().unwrap_or(rev);
+    }
+    c.request(
+        "POST",
+        "/api/v1/act",
+        Some(
+            json!({"type": "message_wait", "message_id": id, "expected_revision": rev, "who": who}),
+        ),
+    )?;
+    Ok(format!(
+        "{id} 記下了:在等 {who}(信還開著，做完再用 seat_done 結)"
+    ))
+}
+
 /// One message of [`seat_done`]: find it in the inbox; a `seen` rev it no longer has is not
 /// closed (it changed since seat_inbox: read it again); mark it read when it is not yet (the
 /// dm queue core closes only what was read), then close it at the revision the read left.
@@ -2587,14 +2646,21 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                             // one key per tools/call (this process + its JSON-RPC id): a request
                             // the client sends twice is sent once (519d0 06:15 / 5d33a)
                             Some(json!({"type": "seat_send", "to": to, "text": text,
+                                "kind": args.get("kind").cloned().unwrap_or(Value::Null),
+                                "reply_to": args.get("reply_to").cloned().unwrap_or(Value::Null),
                                 "idempotency_key": aibd::dev_flow_tool::idem_of(&id)})),
                         )
                         .map(|r| {
-                            format!(
+                            let sent = format!(
                                 "已送出 {}({})",
                                 r["message_id"].as_str().unwrap_or("?"),
                                 r["state"].as_str().unwrap_or("?")
-                            )
+                            );
+                            // NR1: the receiver cannot write back; the seat reads it here
+                            match r["reply_words"].as_str() {
+                                Some(w) => format!("{sent}\n{w}"),
+                                None => sent,
+                            }
                         }),
                     _ => Err("seat_send needs to and text".into()),
                 },
@@ -2606,6 +2672,7 @@ fn mcp_answer(c: &Client, line: &str) -> Option<Value> {
                     )
                     .map(|r| inbox_text(&r)),
                 Some("seat_done") => seat_done(c, args),
+                Some("seat_wait") => seat_wait(c, args),
                 Some("thread_list") => {
                     let mut b = json!({"type": "thread_list"});
                     if let Some(n) = args["node"].as_str() {
@@ -4821,6 +4888,7 @@ mod tests {
                 "seat_send",
                 "seat_inbox",
                 "seat_done",
+                "seat_wait",
                 "thread_list",
                 "thread_view",
                 "thread_open",
@@ -4879,6 +4947,52 @@ mod tests {
             aibd::dev_flow_tool::idem_of(&json!(3)),
             "reason: no_idempotency_key"
         );
+    }
+
+    /// NR6 (r46): a letter's kind goes to aibd as asked; the words saying the receiver cannot
+    /// write back reach the seat in the tool's answer, and a plain answer has no second line.
+    #[test]
+    fn seat_send_passes_the_kind_and_shows_when_no_reply_can_come() {
+        for (answer, kind, words) in [
+            (
+                r#"{"message_id":"q_1","state":"delivered","reply_path":"none","reply_words":"no way back"}"#,
+                Some("order"),
+                Some("no way back"),
+            ),
+            (r#"{"message_id":"q_2","state":"delivered"}"#, None, None),
+        ] {
+            let (mut c, server) = fake(vec![answer]);
+            c.token = "seat-token-xyz".into();
+            let mut args = json!({"to": "seat_b", "text": "請做"});
+            if let Some(k) = kind {
+                args["kind"] = json!(k);
+            }
+            let call = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": "seat_send", "arguments": args}});
+            let input = format!("{call}\n");
+            let mut out = Vec::new();
+            mcp(&c, &mut input.as_bytes(), &mut out).unwrap();
+            let line: Value =
+                serde_json::from_str(String::from_utf8(out).unwrap().lines().next().unwrap())
+                    .unwrap();
+            let text = line["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            match words {
+                Some(w) => assert!(
+                    text.ends_with(&format!("\n{w}")),
+                    "reason: words_lost {text}"
+                ),
+                None => assert!(!text.contains('\n'), "reason: extra_line {text}"),
+            }
+            let req = server.join().unwrap();
+            assert_eq!(
+                body_of(&req[0])["kind"],
+                kind.map_or(Value::Null, |k| json!(k)),
+                "reason: kind_not_passed"
+            );
+        }
     }
 
     /// 0eed7 RETRACT-T4 M1: the reviewer reads the author's tree through aibd with its own
@@ -6581,8 +6695,13 @@ mod tests {
             seat_images_of(&json!([link.to_str().unwrap()])).is_err(),
             "reason: link_followed"
         );
+        assert_eq!(
+            seat_images_of(&Value::Array(vec![json!(p); 4])).map(|v| v.len()),
+            Ok(4),
+            "reason: four_refused"
+        );
         assert!(
-            seat_images_of(&json!([p, p, p, p, p])).is_err(),
+            seat_images_of(&Value::Array(vec![json!(p); 5])).is_err(),
             "reason: five_read"
         );
         assert!(seat_images_of(&json!([])).is_err(), "reason: none_taken");

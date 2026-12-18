@@ -633,6 +633,8 @@ pub async fn run(
     crate::model_live::install(state.store.clone());
     // disk-clean: the six-hour patrol lists what a clean would take (plugin off: no thread)
     crate::disk_clean::patrol_start(&state);
+    // r46 A2: closed letters and read notices put away (nothing waiting: no thread)
+    crate::msg_sweep::ensure_started(&state);
     // 6770f 12-04: the owner-approval agent is there after a restart (macOS)
     crate::platform::consent_agent_start(&dirs.data_dir());
     // N-webonly 第 4 件: receipts that were under way when aibd stopped are fetched again

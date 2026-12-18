@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# HR1–HR9 (18992 12-17; 9ad07 SPEC-hostbar-look-9ad07-1217, Andy 22:43 「數字要真的」): a host
+# HR1–HR10 (18992 12-17; 9ad07 SPEC-hostbar-look-9ad07-1217, Andy 22:43 「數字要真的」): a host
 # round says macOS heat as pmset's word (no degrees), swap used / total with high from 80 %, and
 # who holds the machine, since when, how many wait; a value not read is left out.
 # Each rule, broken, turns its own test red. Run from the repo root.
@@ -37,4 +37,8 @@ hr '    let state = if other != Some(0) {' '    let state = if other.is_none() {
 # HR9 (9ad07 12-17) a direction mark in a lease's what is kept
 hr '                            .filter(|c| !c.is_control() && !BIDI.contains(c))' \
    '                            .filter(|c| !c.is_control() || BIDI.contains(c))' \
+   a_round_says_heat_swap_and_who_holds_the_machine
+# HR10 (9ad07 12-17) an up time not read is said as 0
+hr '                if let Ok(n) = v.trim().parse::<u64>() {' \
+   '                if let Ok(n) = v.trim().parse::<u64>().or(Ok::<u64, std::num::ParseIntError>(0)) {' \
    a_round_says_heat_swap_and_who_holds_the_machine

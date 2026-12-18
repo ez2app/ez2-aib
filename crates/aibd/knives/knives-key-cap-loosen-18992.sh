@@ -32,3 +32,35 @@ kc '    (s.chars().count() <= crate::owner_ok::RESOURCE_MAX && crate::owner_ok::
 kc '        if !crate::owner_ok::approved_for(&ticket, &ask) {' \
    '        if !crate::owner_ok::approved_for(&ticket, &ask) && ticket.is_empty() {' \
    a_looser_key_budget_is_written_only_after_its_fingerprint
+# KC8–KC15 (NOTE-key-cap-vendor-18992-1219 r2; afb95 Appendix 1; aeb5c r2 L1 / L2): the window and
+# the page name the vendor; a reset is said for what was asked; the count is on the page only;
+# the cap before and after and the reset are what is signed.
+# KC8 the window does not say the vendor (reason: vendors_look_alike)
+kc '    let words = key_cap_words(&a.family, label, before, after, reset)?;' \
+   '    let words = key_cap_words(label, label, before, after, reset)?;' \
+   a_key_budget_is_asked_by_vendor_and_bound_to_the_cap_and_the_reset
+# KC9 the page does not say the vendor (reason: vendor_not_on_page)
+kc '        {"k": "家", "v": a.family},' '        {"k": "帳號", "v": a.family},' \
+   a_key_budget_is_asked_by_vendor_and_bound_to_the_cap_and_the_reset
+# KC10 every key is said to be claude's (reason: vendors_look_alike)
+kc '    let words = key_cap_words(&a.family, label, before, after, reset)?;' \
+   '    let words = key_cap_words("claude", label, before, after, reset)?;' \
+   a_key_budget_is_asked_by_vendor_and_bound_to_the_cap_and_the_reset
+# KC11 the count set back is not said (reason: reset_not_said)
+kc '        if reset { ";本月累計歸零" } else { "" }' \
+   '        if reset && label.is_empty() { ";本月累計歸零" } else { "" }' \
+   a_key_budget_window_says_before_and_after_whole_or_not_at_all
+# KC12 the count is in the line that is signed (reason: count_in_the_approval)
+kc '        resource: words,' '        resource: format!("{words};累計 ${spent:.2}"),' \
+   a_key_budget_is_asked_by_vendor_and_bound_to_the_cap_and_the_reset
+# KC13 the reset is not bound (reason: params_not_bound)
+kc '            "cap_after": after, "reset_spent": reset}))' '            "cap_after": after}))' \
+   a_key_budget_is_asked_by_vendor_and_bound_to_the_cap_and_the_reset
+# KC14 the cap before is not bound (reason: params_not_bound)
+kc '        params: serde_json::to_vec(&json!({"id": a.id, "cap_before": before,' \
+   '        params: serde_json::to_vec(&json!({"id": a.id,' \
+   a_key_budget_is_asked_by_vendor_and_bound_to_the_cap_and_the_reset
+# KC15 a reset asked at a count of 0 is not said (reason: count_in_the_approval)
+kc '    let words = key_cap_words(&a.family, label, before, after, reset)?;' \
+   '    let words = key_cap_words(&a.family, label, before, after, reset && spent > 0.0)?;' \
+   a_key_budget_is_asked_by_vendor_and_bound_to_the_cap_and_the_reset

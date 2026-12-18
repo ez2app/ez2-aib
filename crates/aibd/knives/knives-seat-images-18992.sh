@@ -33,8 +33,8 @@ md '        if total > SEAT_IMAGES_TOTAL_MAX {' \
    '        if total > SEAT_IMAGES_TOTAL_MAX * 2 {' \
    a_seats_images_are_checked_before_anything_is_kept
 # SG5 five pictures taken (red on five)
-md $'    let a = v.as_array().ok_or("images_invalid")?;\n    if a.is_empty() || a.len() > ATTACH_MAX {' \
-   $'    let a = v.as_array().ok_or("images_invalid")?;\n    if a.is_empty() || a.len() > ATTACH_MAX + 1 {' \
+md '    if a.is_empty() || a.len() > SEAT_IMAGES_MAX {' \
+   '    if a.is_empty() || a.len() > SEAT_IMAGES_MAX + 1 {' \
    a_seats_images_are_checked_before_anything_is_kept
 # SG6 the pixels not capped (red on too_many_pixels)
 md '        if too_big(&b) {' \

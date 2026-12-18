@@ -281,6 +281,15 @@ pub fn seat_in_flight(seat_id: &str) -> bool {
     load().iter().any(|r| r.seat_id == seat_id && in_flight(r))
 }
 
+/// [`seat_in_flight`], `None` when the list is there and does not read (it counts as none above).
+pub fn seat_in_flight_read(seat_id: &str) -> Option<bool> {
+    Some(
+        on_disk()?
+            .iter()
+            .any(|r| r.seat_id == seat_id && in_flight(r)),
+    )
+}
+
 /// The entry that keeps an [`Ask`]'s run id while the runner is asked.
 pub fn reserved(ask: &Ask, at: &str) -> Run {
     Run {
@@ -787,6 +796,10 @@ fn reported(run_id: &str, by: impl FnOnce(&mut Run, &str) -> bool) -> Option<Run
 fn tell(st: &AppState, kind: &str, run: &Run) {
     // FLOW 2.4.6: a cell of the flow may wait for this receipt
     crate::dev_flow_receipt::seen(run);
+    // r46 ④: a red or lost receipt wakes its seat; a green one clears its alarms
+    if kind == "seat.receipt_done" {
+        crate::alarm::receipt_ended(&st.messages, run, crate::alarm::now_secs());
+    }
     record(
         st,
         kind,

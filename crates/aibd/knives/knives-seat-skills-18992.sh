@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# SK1–SK14 (18992 12-15; SK13 SK14 afb95 12-16 a preview reads none, the session said; SK10–SK12 origin, 9ad07 12-15 the page's AIB group; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
+# SK1–SK20 (SK15–SK20 r46 TERMINAL_ONLY by measurement, /heapdump refused; 18992 12-15; SK13 SK14 afb95 12-16 a preview reads none, the session said; SK10–SK12 origin, 9ad07 12-15 the page's AIB group; Andy 18:1x via 9ad07, DESIGN-seat-skills-18992-1215): a claude seat's
 # skills are read from the answer to aibd's own initialize only, claude's internal and terminal
 # commands left out, a non-builtin one said custom; only a claude stream-json seat is asked; the
 # answer is never kept as output; the first text waits for it, never past its end.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
-K=crates/aibd/src/seat_skills.rs
-O=crates/aibd/src/session_output.rs
 # the test names written out: the knife contract reads only $1..$9
 read_() { python3 -I scripts/knife.py crates/aibd/src/seat_skills.rs "$1" "$2" \
   --expect-fail seat_skills::tests::a_seats_skills_are_read_from_aibds_own_request_only \
@@ -47,3 +45,19 @@ python3 -I scripts/knife.py crates/aibd/src/seat_input.rs \
   -- cargo test -p aibd --locked --lib seat_skills::tests::a_preview_reads_no_seats_skills
 # SK14 (afb95 N3) the page not told which opening of the seat said them (reason: session_not_said)
 wait_ crates/aibd/src/seat_skills.rs '            (crate::sessions::now_rfc3339(), session.to_owned(), list),' '            (crate::sessions::now_rfc3339(), session.to_owned() + "-x", list),'
+# SK15–SK19 (r46, 9ad07 on FACTS-claude-commands-act-18992-1218: TERMINAL_ONLY by measurement, /heapdump refused)
+hd_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail seat_skills::tests::heapdump_is_not_listed_and_not_typed \
+  -- cargo test -p aibd --locked --lib seat_skills::tests::heapdump_is_not_listed_and_not_typed; }
+# SK15 doctor left out again though the pipe runs it (reason: listed_wrong)
+read_ 'pub const TERMINAL_ONLY: [&str; 2] = ["focus", "fast"];' 'pub const TERMINAL_ONLY: [&str; 3] = ["focus", "fast", "doctor"];'
+# SK16 heapdump listed (reason: heapdump_listed)
+hd_ crates/aibd/src/seat_skills.rs '        && !REFUSED.contains(&name)' '        && !REFUSED.contains(&"x")'
+# SK17 a typed /heapdump goes to the seat (reason: heapdump_typed)
+hd_ crates/aibd/src/seat_skills.rs '        .find(|r| r.eq_ignore_ascii_case(name))' '        .find(|r| r.eq_ignore_ascii_case(name) && !name.is_empty() && false)'
+# SK20 (afb95 N1) /HEAPDUMP in capitals goes to the seat (reason: heapdump_typed)
+hd_ crates/aibd/src/seat_skills.rs '        .find(|r| r.eq_ignore_ascii_case(name))' '        .find(|r| **r == name)'
+# SK18 a longer name or a word in a sentence refused (reason: other_text_refused)
+hd_ crates/aibd/src/seat_skills.rs '    let cmd = text.trim_start().strip_prefix('"'"'/'"'"')?;' '    let cmd = text.trim_start().trim_start_matches(|c: char| c != '"'"'/'"'"').strip_prefix('"'"'/'"'"')?;'
+# SK19 the input does not ask (reason: heapdump_typed; a source-string check, afb95 N2)
+hd_ crates/aibd/src/seat_input.rs '    if let Some(n) = crate::seat_skills::refused_slash(text) {' '    if let Some(n) = crate::seat_skills::refused_slash(text).filter(|_| false) {'

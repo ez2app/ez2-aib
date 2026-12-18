@@ -90,6 +90,12 @@ fn queue_here() -> Option<(aib_consent::queue::Queue, std::path::PathBuf)> {
     Some((aib_consent::queue::Queue::new(&root), home))
 }
 
+/// The requests waiting now, as the page lists them (the ghost-seats box counts a seat's).
+#[cfg(target_os = "macos")]
+pub(crate) fn waiting_now() -> (Vec<Value>, usize) {
+    here()
+}
+
 #[cfg(target_os = "macos")]
 fn here() -> (Vec<Value>, usize) {
     match queue_here() {

@@ -72,6 +72,18 @@ async fn a_page_answers_the_seat_waiting_for_it_and_the_card_leaves() {
     assert_eq!(r.code, 400, "reason: unknown_field_taken {}", r.body);
     assert!(read_log(&cwd).is_empty(), "reason: refused_answer_typed");
 
+    // r46 N4: a /clear is no card answer: refused before the card is taken, nothing typed, and
+    // the card is still there to answer
+    let clear = json!({"type":"decision_answer","seat_id":seat,"answer":"/clear",
+        "card_id":card})
+    .to_string();
+    let r = d
+        .call("POST", "/api/v1/act", Some(&cred), Some(&clear))
+        .await;
+    assert_eq!(r.code, 409, "reason: clear_as_card_answer {}", r.body);
+    assert_eq!(r.json["code"], "clear_not_a_card_answer", "{}", r.body);
+    assert!(read_log(&cwd).is_empty(), "reason: card_clear_typed");
+
     // the answer reaches the seat as one line
     let answer = json!({"type":"decision_answer","seat_id":seat,"answer":"先合 #860 的答案",
         "card_id":card})

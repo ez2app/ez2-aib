@@ -1365,6 +1365,8 @@ pub async fn list(
             dm.extend(crate::consent_cards::cards());
             dm.extend(crate::launch_agents::cards());
             dm.extend(crate::seat_send::cards());
+            // r46 ④: what went wrong for a seat that waking does not cover
+            dm.extend(crate::alarm::cards(&st2));
             let tails = segment_tails(&st2.store, &e);
             (
                 e,
@@ -1397,6 +1399,8 @@ pub async fn list(
     live.extend(andy_cards(&andy.0, &andy.1));
     live.extend(next.as_ref().map(next_cards).unwrap_or_default());
     live.extend(mail_cards(&mail, now.saturating_sub(STUCK_MIN * 60)));
+    // r46 A5: a work order read and left four hours (the seat's own wait shown as its words)
+    live.extend(crate::msg_wait::wait_cards(&mail, now));
     // N-webonly-c32: open messages a seat was reminded of and still has not closed
     live.extend(crate::mail_nudge::cards(
         &mail,
@@ -1703,6 +1707,9 @@ pub async fn answer(st: AppState, page: PageAccess, body: Value) -> Response {
             )
         }
     }
+    if let Some(r) = crate::seat_clear::not_a_card_answer(text) {
+        return r;
+    }
     if !taken().take(&card) {
         return refuse(
             StatusCode::CONFLICT,
@@ -1771,6 +1778,9 @@ async fn answer_andy(
             "no_decision",
             "this item is not open on the 待人決策 list",
         );
+    }
+    if let Some(r) = crate::seat_clear::not_a_card_answer(text) {
+        return r;
     }
     if !taken().take(card.as_str()) {
         return refuse(

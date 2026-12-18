@@ -72,6 +72,12 @@ pub const RESUME: &str = "talk_resume";
 /// The card id prefix of a stopped cabin.
 const STOPPED_CARD: &str = "talk:stopped:";
 
+/// act type: 繼續 on a stopped pair's card (r46 DESIGN-msg-need-wake §1 A6).
+pub const PAIR_RESUME: &str = "talk_pair_resume";
+
+/// The card id prefix of a pair stopped at [`ROUND_LIMIT`]: `talk:pair:<a>:<b>:<since>`.
+const PAIR_CARD: &str = "talk:pair:";
+
 /// How long an idempotency key is remembered.
 const KEY_TTL: Duration = Duration::from_secs(600);
 
@@ -155,6 +161,53 @@ pub fn may_send(
         return Err("seat_mode_takes_no_input");
     }
     Ok(())
+}
+
+/// r46 DESIGN-msg-need-wake §1 A3 / A4 (1.x dm_queue.py KINDS, BROADCAST_KINDS,
+/// CLOSE_BY_REPLY_REFUSED_KINDS): the kinds a seat may name on a letter; none named is `other`.
+pub const LETTER_KINDS: [&str; 5] = ["order", "rule", "pipeline", "notice", "other"];
+/// The kinds a reply alone does not close: the receiver closes them with evidence.
+pub const CLOSE_NEEDS_EVIDENCE: [&str; 2] = ["order", "pipeline"];
+
+/// The `kind` a seat_send asked for, or `None` (refused) for anything not in [`LETTER_KINDS`].
+pub fn letter_kind(v: Option<&Value>) -> Option<&'static str> {
+    match v {
+        None | Some(Value::Null) => Some("other"),
+        Some(v) => v
+            .as_str()
+            .and_then(|k| LETTER_KINDS.iter().copied().find(|x| *x == k)),
+    }
+}
+
+/// NR1 (r46 DESIGN-msg-need-wake r2 §3, 9ad07 q_56fa06f3 2): the receiver cannot write back to
+/// the sender (a safe or work seat's letter to a dgrs seat is refused, [`may_send`] the other
+/// way) ⇒ the sender's answer says so, so a seat that waits for a letter knows none can come.
+pub const REPLY_NONE_WORDS: &str =
+    "this seat cannot write back to you; its answer goes to pending/ or to the person's page";
+
+/// `{"reply_path": "none", "reply_words": …}` when the receiver cannot send to the sender, else
+/// an empty object.
+pub fn reply_path(from_mode: Option<&str>, to_mode: Option<&str>, dgrs_on: bool) -> Value {
+    // r46 reply-once: a dgrs seat's letter to a safe or work seat can be answered once
+    if crate::reply_once::allowance(from_mode, to_mode, 0).is_some() {
+        return json!({"reply_path": "once", "reply_words": crate::reply_once::ONCE_WORDS});
+    }
+    match may_send(to_mode, from_mode, dgrs_on) {
+        Ok(()) => json!({}),
+        Err(_) => json!({"reply_path": "none", "reply_words": REPLY_NONE_WORDS}),
+    }
+}
+
+/// The marker of a line aibd types on its own account (msg-need r2: not a person, not a seat).
+pub const SYSTEM_NOTICE_MARK: &str = "[aibd 系統提醒，不是真人]";
+
+/// r46 reply-once M1: the line typed into the dgrs seat for an answer: no word of the answer.
+pub fn answer_line(from_seat: &str, letter_id: &str) -> Result<Vec<u8>, TextRefused> {
+    let code = crate::seats::seat_code(from_seat);
+    one_block(
+        &crate::reply_once::notice_text(&code, letter_id),
+        SYSTEM_NOTICE_MARK,
+    )
 }
 
 /// The one stream-json line the receiver reads: aibd's own words naming the sender, then the
@@ -274,6 +327,10 @@ pub enum Caller<'a> {
 /// The line for one waiting row: a call in a thread (`post_id` + `thread` in its item) gets
 /// [`thread_line`]; otherwise the person's row [`person_line`], a seat's [`from_line`].
 fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8>, TextRefused> {
+    // r46 reply-once M1: an answer is never typed; the notice only
+    if let Some(letter) = r.item.get("reply_to").and_then(serde_json::Value::as_str) {
+        return answer_line(r.from_key.trim_start_matches("seat:"), letter);
+    }
     let thread = r
         .item
         .get("post_id")
@@ -296,6 +353,25 @@ fn line_for(r: &aib_store::MessageRow, text: &str, label: &str) -> Result<Vec<u8
     }
 }
 
+/// r46 reply-once: whether the queued row `r` to `seat` is an answer its letter's allowance was
+/// spent on, the letter being from `seat` to the answer's sender (read again now).
+async fn answer_spent(st: &AppState, r: &aib_store::MessageRow, seat: &str) -> bool {
+    let Some(letter) = r.item.get("reply_to").and_then(Value::as_str) else {
+        return false;
+    };
+    let (db, id) = (st.messages.clone(), letter.to_owned());
+    let orig = tokio::task::spawn_blocking(move || db.get(&id))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    orig.is_some_and(|o| {
+        o.from_key == format!("seat:{seat}")
+            && o.to_key == r.from_key
+            && crate::reply_once::spent_on(&o, &r.message_id)
+    })
+}
+
 /// Pace of seat-to-seat messages (one aibd, in memory).
 #[derive(Default)]
 pub struct Pace {
@@ -311,6 +387,9 @@ pub struct Pace {
     /// again), so a restart is not a way around the stop for a seat (it cannot restart aibd)
     /// but is for the user (5d33a PREREAD-roundlimit N1).
     stopped: HashMap<String, i64>,
+    /// r46 A6: pairs that reached [`ROUND_LIMIT`], with when (unix seconds); a slot-1 card each
+    /// until a person types to one of them or presses 繼續 ([`Pace::resume_pair`]).
+    pair_stopped: HashMap<(String, String), i64>,
     /// `None` = the first request with this key is still being sent (5d33a L2).
     keys: HashMap<(String, String), (Instant, String, Option<Value>)>,
     /// One seat's hour ([`crate::talk_limit`]); read from the data folder on first use.
@@ -348,6 +427,7 @@ impl Pace {
         }
         let pair = pair_of(from, to);
         if self.rounds.get(&pair).copied().unwrap_or(0) >= ROUND_LIMIT {
+            self.pair_stopped.entry(pair).or_insert_with(unix_now);
             return Err("talk_round_limit");
         }
         let q = self
@@ -437,6 +517,29 @@ impl Pace {
     /// stopped cabin do not (5d33a answer 6).
     pub fn person_spoke(&mut self, seat: &str) {
         self.rounds.retain(|(a, b), _| a != seat && b != seat);
+        self.pair_stopped.retain(|(a, b), _| a != seat && b != seat);
+    }
+
+    /// The pairs stopped at [`ROUND_LIMIT`] and when each stopped (unix seconds).
+    pub fn stopped_pairs(&self) -> Vec<((String, String), i64)> {
+        let mut v: Vec<_> = self
+            .pair_stopped
+            .iter()
+            .map(|(p, t)| (p.clone(), *t))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// r46 A6 繼續 on a pair's card: the two seats count their rounds afresh. False when that
+    /// pair was not stopped.
+    pub fn resume_pair(&mut self, a: &str, b: &str) -> bool {
+        let pair = pair_of(a, b);
+        if self.pair_stopped.remove(&pair).is_none() {
+            return false;
+        }
+        self.rounds.remove(&pair);
+        true
     }
 
     /// Claims `(from, key)` for `sha`: the kept answer when that text was sent, `Ok(None)`
@@ -666,7 +769,83 @@ fn held_in(h: &mut HashMap<String, bool>, message_id: &str) -> bool {
 /// The slot-1 card of each stopped cabin (5d33a answer 3): fixed words only, 繼續 its one
 /// action ([`RESUME`]).
 pub fn cards() -> Vec<crate::slots::Card> {
-    cards_of(&pace().stopped())
+    let p = pace();
+    let mut c = cards_of(&p.stopped());
+    c.extend(pair_cards_of(&p.stopped_pairs()));
+    c
+}
+
+/// r46 A6: the slot-1 card of each pair stopped at [`ROUND_LIMIT`]: 繼續 ([`PAIR_RESUME`]) or
+/// 叫它們停 (`later`: slot_dismiss; the pair stays stopped until a person types to one).
+fn pair_cards_of(stopped: &[((String, String), i64)]) -> Vec<crate::slots::Card> {
+    stopped
+        .iter()
+        .map(|((a, b), at)| crate::slots::Card {
+            card_id: format!("{PAIR_CARD}{a}:{b}:{at}"),
+            slot: 1,
+            name: crate::slots::NAMES[0],
+            kind: "talk.pair_stopped".into(),
+            seat_id: Some(a.clone()),
+            session_id: None,
+            at: crate::sessions::rfc3339_of_unix(*at),
+            global_seq: None,
+            item: Some(format!("兩席互傳 {ROUND_LIMIT} 封，停下了")),
+            why: Some(format!(
+                "這兩席沒有真人插話、互傳了 {ROUND_LIMIT} 封，可能在繞圈;看過沒問題就按繼續(重算這一對),要它們停就按先放著"
+            )),
+            pct: None,
+            card: None,
+            rec: None,
+            state: None,
+            src: Some(b.clone()),
+            tag: None,
+            open: None,
+            actions: &["resume", "later"],
+        })
+        .collect()
+}
+
+/// The two seats of a pair card's id `talk:pair:<a>:<b>:<since>`, or `None`.
+pub fn pair_of_card(card_id: &str) -> Option<(String, String)> {
+    let mut it = card_id.strip_prefix(PAIR_CARD)?.split(':');
+    let (a, b, since) = (it.next()?, it.next()?, it.next()?);
+    let seat = |s: &str| {
+        s.starts_with("seat_")
+            && s.len() <= 64
+            && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+    };
+    (it.next().is_none() && seat(a) && seat(b) && a != b && since.parse::<i64>().is_ok())
+        .then(|| (a.to_owned(), b.to_owned()))
+}
+
+/// `{"type":"talk_pair_resume","card_id":"talk:pair:<a>:<b>:<since>"}` from the built-in page
+/// (the slots' gate in seat_input.rs): the pair counts afresh; journaled `seat.message.resumed`.
+/// 404 when that pair is not stopped.
+pub async fn pair_resume_act(st: AppState, body: Value) -> Response {
+    let pair = body
+        .get("card_id")
+        .and_then(Value::as_str)
+        .filter(|_| {
+            body.as_object()
+                .is_some_and(|o| o.keys().all(|k| k == "type" || k == "card_id"))
+        })
+        .and_then(pair_of_card);
+    let Some((a, b)) = pair else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "body must be {type, card_id: \"talk:pair:<seat>:<seat>:<since>\"}",
+        );
+    };
+    if !pace().resume_pair(&a, &b) {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "card_not_found",
+            "this pair is not stopped",
+        );
+    }
+    journal(&st, "seat.message.resumed", json!({ "pair": [a, b] })).await;
+    (StatusCode::OK, Json(json!({ "ok": true, "pair": [a, b] }))).into_response()
 }
 
 fn cards_of(stopped: &[(String, i64)]) -> Vec<crate::slots::Card> {
@@ -1184,6 +1363,13 @@ pub async fn redeliver(st: AppState, seat: String) {
             let user_page = r.item.get("user_page").and_then(Value::as_bool) == Some(true);
             let dgrs_on = crate::seat_input::dgrs_input_on();
             person_row_may_reach(user_page, to_mode.as_deref(), dgrs_on)
+        } else if answer_spent(&st, &r, &seat).await {
+            // r46 reply-once: an answer whose letter's allowance was spent on it, to that
+            // letter's sender; the receiver still has to take input
+            let dgrs_on = crate::seat_input::dgrs_input_on();
+            mode_takes_input(to_mode.as_deref(), dgrs_on)
+                .then_some(())
+                .ok_or("seat_mode_takes_no_input")
         } else {
             // a 1.x seat's letter through the bridge to a moved code: judged as its sender's
             // 1.x tier when crate::bridge_tier's four conditions hold now (DESIGN-bridge-
@@ -1396,10 +1582,28 @@ pub fn settled_item(
             item.insert("failed".into(), json!(true));
             item.insert("delivery".into(), json!("refused"));
             item.insert("failed_code".into(), json!(code));
+            // r46 A1: a letter the seat could not be given waits for the person (等你看), who
+            // sends it again or to another seat; one the seat never takes stays failed
+            if HOLD_CODES.contains(code) {
+                item.insert("status".into(), json!("hold_human"));
+                item.insert("hold_why".into(), json!(code));
+            }
         }
     }
     Some(item)
 }
+
+/// r46 DESIGN-msg-need-wake §1 A1: the failures that put a letter on hold for the person
+/// (queued → hold_human, the system's move in aib-dmq): the receiver was gone, swapping, out of
+/// the thread, or aibd could not write it. `seat_takes_no_input` and `text_refused` are not: that
+/// seat never takes it, or its text was refused, so sending it again changes nothing.
+pub const HOLD_CODES: [&str; 5] = [
+    "seat_input_closed",
+    "seat_swapping",
+    "not_a_member",
+    "text_expired",
+    "internal",
+];
 
 /// How many times [`settle_row`] writes before it gives up on a row other writers keep moving.
 const SETTLE_TRIES: usize = 3;
@@ -1656,7 +1860,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "unknown_act_type",
             // L5 (0eed7 / 5d33a; 519d0 r16 裁定 5): what a seat's token may act, all of it
             "a seat may seat_send, seat_now, thread_open, thread_send, thread_view, thread_read, thread_react, \
-             message_inbox, message_read, message_done or message_outbox",
+             message_inbox, message_read, message_done, message_wait or message_outbox",
         );
     }
     // afb95 REVIEW-pr965 L2: pictures reach a seat from the built-in page only; a seat's text
@@ -1685,6 +1889,14 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             StatusCode::BAD_REQUEST,
             "invalid_request",
             "level is normal or urgent",
+        );
+    };
+    let reply_to = body.get("reply_to").and_then(Value::as_str);
+    let Some(kind) = letter_kind(body.get("kind")) else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "kind is order, rule, pipeline, notice or other",
         );
     };
     let store = st.store.clone();
@@ -1751,13 +1963,48 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
         );
     }
     let dgrs_on = crate::seat_input::dgrs_input_on();
+    // r46 reply-once (DESIGN-r46-reply-once r2): a safe or work seat's letter to a dgrs seat is
+    // sent only as the one answer to that seat's own letter, judged on aibd's row
+    let mut answering: Option<aib_store::MessageRow> = None;
     if let Err(code) = may_send(fm.mode.as_deref(), tm.mode.as_deref(), dgrs_on) {
-        return refuse(StatusCode::FORBIDDEN, code, refusal_words(code));
+        let Some(rid) = reply_to.filter(|_| code == "safe_cannot_send_to_dgrs") else {
+            return refuse(StatusCode::FORBIDDEN, code, refusal_words(code));
+        };
+        if !mode_takes_input(tm.mode.as_deref(), dgrs_on) {
+            let c = "seat_mode_takes_no_input";
+            return refuse(StatusCode::FORBIDDEN, c, refusal_words(c));
+        }
+        let (db, id) = (st.messages.clone(), rid.to_owned());
+        let orig = tokio::task::spawn_blocking(move || db.get(&id))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten();
+        let checked = orig.as_ref().map_or(Err("reply_not_found"), |o| {
+            crate::reply_once::may_answer(o, &from, to, unix_now(), text.len())
+        });
+        if let Err(c) = checked {
+            let status = match c {
+                "reply_not_found" => StatusCode::NOT_FOUND,
+                "reply_too_long" => StatusCode::BAD_REQUEST,
+                _ => StatusCode::FORBIDDEN,
+            };
+            return refuse(status, c, crate::reply_once::refusal_words(c));
+        }
+        answering = orig;
     }
     let label = label_of(&st, Some(fm), &from);
     let line = match from_line(text, &label) {
         Ok(l) => l,
         Err(e) => return refuse(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+    };
+    // an answer to a dgrs seat: its text is checked as any letter's, and never typed (M1)
+    let line = match &answering {
+        Some(o) => match answer_line(&from, &o.message_id) {
+            Ok(l) => l,
+            Err(e) => return refuse(StatusCode::BAD_REQUEST, e.code(), "text not sent"),
+        },
+        None => line,
     };
     let sha = hex(&Sha256::digest(text.as_bytes()));
     let now = Instant::now();
@@ -1785,6 +2032,8 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
     let cabin = fm.cabin.clone().unwrap_or_default();
     let admitted = pace().admit(&from, to, &cabin, now);
     if let Err(code) = admitted {
+        // NR4: which limit, in aibd's own log (codes only)
+        tracing::info!(why = code, "seat_send_refused");
         if code == "talk_round_limit" {
             journal(
                 &st,
@@ -1862,11 +2111,15 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             .await
             .unwrap_or(false)
     };
-    let level_answer = match &level {
+    let mut level_answer = match &level {
         Ok(_) => json!({"level": crate::urgent::URGENT}),
         Err(Some(why)) => json!({"level": "normal", "level_downgraded": why}),
         Err(None) => json!({"level": "normal"}),
     };
+    merge(
+        &mut level_answer,
+        &reply_path(fm.mode.as_deref(), tm.mode.as_deref(), dgrs_on),
+    );
     // B1dm-S5: the row first (queued), then the line; nothing is typed that is not kept
     let Some(mut row) = queued_row(&from, to, fm.mode.as_deref(), text, &sha) else {
         return refuse(
@@ -1875,6 +2128,15 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "no message id",
         );
     };
+    row.item.insert("kind".into(), json!(kind));
+    if let Some(a) =
+        crate::reply_once::allowance(fm.mode.as_deref(), tm.mode.as_deref(), row.created_unix)
+    {
+        row.item.insert("reply_allow".into(), a);
+    }
+    if let Some(o) = &answering {
+        row.item.insert("reply_to".into(), json!(o.message_id));
+    }
     if let Ok(by) = &level {
         row.item
             .insert("level".into(), json!(crate::urgent::URGENT));
@@ -1883,7 +2145,45 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
     if dispatch {
         row.item.insert(crate::urgent::DISPATCH.into(), json!(true));
     }
+    // r46 A3: this sender's earlier live letter of the same working kind to this seat
+    let superseded = crate::msg_supersede::before_insert(&st, &row, kind).await;
+    if !superseded.is_empty() {
+        let ids: Vec<&str> = superseded.iter().map(|r| r.message_id.as_str()).collect();
+        row.item.insert("supersedes".into(), json!(ids));
+    }
     let message_id = row.message_id.clone();
+    // r46 reply-once: the allowance is spent on the letter's row by its revision before the
+    // answer is kept; a race is refused, and a failed delivery does not give it back (L2)
+    if let Some(o) = &answering {
+        let Some(item) = crate::reply_once::spent(&o.item, &message_id) else {
+            return refuse(
+                StatusCode::CONFLICT,
+                "reply_used",
+                crate::reply_once::refusal_words("reply_used"),
+            );
+        };
+        let (db, id, rev) = (st.messages.clone(), o.message_id.clone(), o.rev);
+        let at = crate::sessions::now_rfc3339();
+        let done = tokio::task::spawn_blocking(move || db.update(&id, rev, item, &at)).await;
+        let Ok(Ok(aib_store::Updated::Done(after))) = done else {
+            return refuse(
+                StatusCode::CONFLICT,
+                "reply_used",
+                crate::reply_once::refusal_words("reply_used"),
+            );
+        };
+        let journaled = journal(
+            &st,
+            "seat.message.reply_spent",
+            json!({"message_id": o.message_id, "answer_id": message_id, "from_seat": from,
+                   "to_seat": to}),
+        )
+        .await;
+        if journaled {
+            let (db, id, rev) = (st.messages.clone(), after.message_id.clone(), after.rev);
+            let _ = tokio::task::spawn_blocking(move || db.mark_journaled(&id, rev)).await;
+        }
+    }
     let hand = InHand::take(&message_id);
     let db = st.messages.clone();
     if !matches!(
@@ -1896,6 +2196,7 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
             "nothing was written",
         );
     }
+    crate::msg_supersede::mark(&st, superseded, &message_id).await;
     let sessions = st.sessions.clone();
     let t = to.to_owned();
     let written =
@@ -2011,6 +2312,88 @@ pub async fn act(st: AppState, key: crate::seat_token::Key, body: Value) -> Resp
 
 #[cfg(test)]
 mod tests {
+
+    /// HH1–HH2 (r46 A1): a letter the seat could not be given is held for the person, with
+    /// why; one the seat never takes stays failed and queued as before
+    #[test]
+    fn a_letter_that_could_not_be_given_waits_for_the_person() {
+        let row = super::queued_row("seat_a", "seat_b", Some("safe"), "請看", "ab").unwrap();
+        let held = super::settled_item(
+            row.item.clone(),
+            &super::Settled::Failed("seat_input_closed"),
+            9,
+        )
+        .unwrap();
+        assert_eq!(held["status"], "hold_human");
+        assert_eq!(held["hold_why"], "seat_input_closed");
+        assert_eq!(held["failed"], true);
+        let never =
+            super::settled_item(row.item, &super::Settled::Failed("seat_takes_no_input"), 9)
+                .unwrap();
+        assert_eq!(never["status"], "queued");
+        // the item's defaults carry hold_why: null; a code is never written
+        assert!(never
+            .get("hold_why")
+            .and_then(serde_json::Value::as_str)
+            .is_none());
+        assert_eq!(never["failed"], true);
+    }
+
+    /// NR1: the receiver cannot write back ⇒ reply_path none; it can ⇒ nothing added
+    // r46 reply-once M1: a queued answer, written when the dgrs seat's turn ends, is the notice
+    #[test]
+    fn a_queued_answer_is_typed_as_the_notice_without_its_words() {
+        let mut r = super::queued_row(
+            "seat_bbbbbbbbbbbbbbbb",
+            "seat_aaaaaaaaaaaaaaaa",
+            Some("safe"),
+            "DISTINCT-ANSWER-7f3e",
+            "0",
+        )
+        .unwrap();
+        r.item
+            .insert("reply_to".into(), serde_json::json!("q_0000000000000001"));
+        let line = super::line_for(&r, "DISTINCT-ANSWER-7f3e", "b").unwrap();
+        let typed = String::from_utf8_lossy(&line).into_owned();
+        assert!(
+            !typed.contains("DISTINCT-ANSWER"),
+            "reason: answer_typed {typed}"
+        );
+        assert!(
+            typed.contains("q_0000000000000001"),
+            "reason: letter_missing {typed}"
+        );
+        assert!(
+            typed.contains(super::SYSTEM_NOTICE_MARK),
+            "reason: mark_missing {typed}"
+        );
+    }
+
+    #[test]
+    fn reply_path_is_none_only_when_the_receiver_cannot_send_back() {
+        let none =
+            serde_json::json!({"reply_path": "none", "reply_words": super::REPLY_NONE_WORDS});
+        // r46 reply-once: a dgrs seat's letter to a safe or work seat is answered once
+        let once = serde_json::json!({"reply_path": "once",
+            "reply_words": crate::reply_once::ONCE_WORDS});
+        assert_eq!(super::reply_path(Some("dgrs"), Some("safe"), true), once);
+        assert_eq!(super::reply_path(Some("dgrs"), Some("work"), true), once);
+        // judged the way back: a host seat's letter to a safe seat cannot be answered, a safe
+        // seat's to a host seat can (the host seat writes to others)
+        assert_eq!(super::reply_path(Some("host"), Some("safe"), true), none);
+        assert_eq!(
+            super::reply_path(Some("safe"), Some("host"), true),
+            serde_json::json!({})
+        );
+        assert_eq!(
+            super::reply_path(Some("dgrs"), Some("dgrs"), true),
+            serde_json::json!({})
+        );
+        assert_eq!(
+            super::reply_path(Some("safe"), Some("safe"), true),
+            serde_json::json!({})
+        );
+    }
     // aeb5c REVIEW-nextsend L1: a seat's own next step sent back is from system:next, carries its
     // own marker, is no work order and not the 自動推進's; it waits to be written like any row
     #[test]
@@ -2777,6 +3160,74 @@ mod tests {
             Ok(()),
             "reason: person_did_not_reset"
         );
+    }
+
+    /// MN9 (r46 A6): a pair stopped at the round limit is a slot-1 card; 繼續 on it lets the
+    /// pair send again and takes the card off; a pair not stopped has no card and no 繼續; a
+    /// person typing to one of them takes the card off too.
+    #[test]
+    fn a_stopped_pair_is_a_card_and_resume_lets_it_send_again() {
+        // one seat's hour not counted: only the pair's rounds stop it here
+        let mut p = Pace {
+            level: Some(crate::talk_limit::Level::Off),
+            ..Pace::default()
+        };
+        let mut t = Instant::now();
+        let (a, b) = ("seat_aaaaaaaaaaaaaaaa", "seat_bbbbbbbbbbbbbbbb");
+        for _ in 0..ROUND_LIMIT {
+            t += Duration::from_secs(11);
+            p.admit(a, b, "c1", t).unwrap();
+        }
+        assert!(
+            p.stopped_pairs().is_empty(),
+            "reason: card_before_the_limit"
+        );
+        t += Duration::from_secs(11);
+        assert_eq!(p.admit(b, a, "c1", t), Err("talk_round_limit"));
+        let stopped = p.stopped_pairs();
+        assert_eq!(stopped.len(), 1, "reason: stopped_pair_no_card");
+        let cards = pair_cards_of(&stopped);
+        assert_eq!(cards[0].slot, 1);
+        assert_eq!(cards[0].actions, &["resume", "later"]);
+        assert_eq!(
+            pair_of_card(&cards[0].card_id),
+            Some((a.to_owned(), b.to_owned())),
+            "reason: card_id_not_read_back"
+        );
+        assert!(
+            !p.resume_pair(a, "seat_cccccccccccccccc"),
+            "reason: resumed_a_pair_not_stopped"
+        );
+        assert!(p.resume_pair(b, a), "reason: resume_refused");
+        assert!(
+            p.stopped_pairs().is_empty(),
+            "reason: card_stays_after_resume"
+        );
+        t += Duration::from_secs(11);
+        assert_eq!(
+            p.admit(a, b, "c1", t),
+            Ok(()),
+            "reason: resume_did_not_clear_the_rounds"
+        );
+        // stopped again, then a person types to one of them: the card goes
+        for _ in 0..ROUND_LIMIT {
+            t += Duration::from_secs(11);
+            let _ = p.admit(a, b, "c1", t);
+        }
+        assert_eq!(p.stopped_pairs().len(), 1);
+        p.person_spoke(b);
+        assert!(p.stopped_pairs().is_empty(), "reason: person_left_the_card");
+        // a card id of anything else is not a pair
+        for bad in [
+            "talk:pair:seat_a:seat_a:1",
+            "talk:pair:seat_a:seat_b",
+            "talk:pair:seat_a:seat_b:x",
+            "talk:pair:seat_a:bob:1",
+            "talk:pair:seat_a:seat_b:1:2",
+            "talk:stopped:c1",
+        ] {
+            assert_eq!(pair_of_card(bad), None, "reason: read_{bad}");
+        }
     }
 
     /// A 429 for the pace says how long to wait: from the oldest of the minute's six.

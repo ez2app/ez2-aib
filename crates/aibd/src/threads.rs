@@ -290,6 +290,21 @@ pub fn pace(recent: &[(i64, String)], now: i64, person: bool) -> Result<(), &'st
     Ok(())
 }
 
+/// NR4 (18992 DESIGN-r46-msg-need-wake r2 §3, afb95 L1): what a seat refused by [`pace`] is told,
+/// in plain words, and what it can do. The quiet limit is there so the thread waits for a person:
+/// its words do not send the seat to another way of talking.
+pub fn pace_words(code: &str) -> &'static str {
+    match code {
+        "thread_needs_a_person" => {
+            "not posted: the last 20 posts in this thread are all from seats; seats post here again once a person writes in it"
+        }
+        "thread_rate_limited" => {
+            "not posted: this thread took 20 posts in the last minute; post again in 60 seconds"
+        }
+        _ => "not posted",
+    }
+}
+
 /// A host seat is called by the owner alone (Andy 11-29 12:1x; [`crate::seat_send::may_send`]
 /// says why): a post a seat wrote, aibd's bringing a seat's answer back included, does not call
 /// one. The owner's own post from this run's built-in page does.
@@ -924,11 +939,17 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
             "a post is 1 byte to 32 KiB",
         );
     }
-    // 5b560 12-08 (Andy 截圖貼上): `media: [id …]` (1 to 4), the person's from the built-in
-    // page in this pairing only: each called seat gets the pictures in its own folder and their
-    // paths under the words it is typed; the post keeps the ids for the page
+    // DESIGN-attach8-drafts-18992: the person's pictures on a post, at most the page's number (8
+    // by default), counted before any is read: past it is 400 too_many_attachments, as
+    // seat_input. A seat's own `images` stay 4 (media::SEAT_IMAGES_MAX; 9ad07 12-18)
+    if let Some(r) = crate::attach_limit::check(&[body.get("media")]) {
+        return r;
+    }
+    // 5b560 12-08 (Andy 截圖貼上): `media: [id …]`, the person's from the built-in page in this
+    // pairing only: each called seat gets the pictures in its own folder and their paths under
+    // the words it is typed; the post keeps the ids for the page
     let Ok(media) = crate::media::attach_ids(body.get("media")) else {
-        return bad("media must be 1 to 4 picture ids");
+        return bad("media must be 1 to 12 picture ids");
     };
     if media.is_some() && !(s.is_person() && !s.safe && s.with_body) {
         return refuse(
@@ -1012,15 +1033,9 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
         return internal("thread not read");
     };
     if let Err(code) = pace(&recent, at, s.is_person()) {
-        return refuse(
-            StatusCode::TOO_MANY_REQUESTS,
-            code,
-            if code == "thread_needs_a_person" {
-                "seats wait for a person in this thread"
-            } else {
-                "this thread takes 20 posts a minute"
-            },
-        );
+        // NR4: which limit, in aibd's own log (codes only, no text)
+        tracing::info!(why = code, "thread_refused");
+        return refuse(StatusCode::TOO_MANY_REQUESTS, code, pace_words(code));
     }
     let Some(metas) = seat_metas(&st).await else {
         return internal("seats not read");
@@ -1215,6 +1230,19 @@ pub async fn send_as(st: AppState, s: Sender, body: Value) -> Response {
                     "to": to, "cc": cc }),
             rows,
         )
+        .await;
+        // r46 ④: a call is an alarm until the called seat posts here; this post answers the
+        // sender's own calls in this thread (codes only)
+        let (db, tid, pid, from, called) = (
+            st.messages.clone(),
+            t.thread_id.clone(),
+            post.message_id.clone(),
+            s.key.clone(),
+            to.clone(),
+        );
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::alarm::thread_posted(&db, &tid, &pid, &from, &called, crate::alarm::now_secs());
+        })
         .await;
         // the called seats that run get it now; the rest at their start (seat side)
         for seat in &to {
@@ -2137,6 +2165,11 @@ mod tests {
         assert_eq!(pace(&one_person, 5000, false), Ok(()));
         let burst: Vec<(i64, String)> = (0..20).map(|_| (5000, "human".into())).collect();
         assert_eq!(pace(&burst, 5030, true), Err("thread_rate_limited"));
+        // NR4: each limit says its own reason; the quiet one never names seat_send
+        assert!(pace_words("thread_needs_a_person").contains("once a person writes"));
+        assert!(!pace_words("thread_needs_a_person").contains("seat_send"));
+        assert!(pace_words("thread_rate_limited").contains("in 60 seconds"));
+        assert!(!pace_words("thread_rate_limited").contains("person"));
         assert_eq!(pace(&burst, 5060, true), Ok(()));
     }
 

@@ -66,6 +66,15 @@ pub const QA_AUTOHIDE: &str = "qa_autohide";
 pub const QA_AUTOHIDE_MIN: u64 = 3;
 /// `qa_autohide`'s most seconds.
 pub const QA_AUTOHIDE_MAX: u64 = 300;
+/// The ghost-seats box's "stop reminding" (r46 DESIGN-ghost-seats-9ad07-1218 §3; 18992 to
+/// 39ac5 q_1456fb1c): `{seats: {"<seat id>": ["<kind>", …]}, outside: ["<program name>", …]}`,
+/// both keys there ([`ghost_mute_ok`]). Set by the `ghost_mute` act, undone in the settings.
+pub const GHOST_MUTE: &str = "ghost_mute";
+/// `ghost_mute.seats` entries at most.
+pub const GHOST_MUTE_SEATS_MAX: usize = 256;
+/// `ghost_mute.outside` names at most, and one name's bytes at most.
+pub const GHOST_MUTE_OUTSIDE_MAX: usize = 64;
+pub const GHOST_MUTE_NAME_MAX: usize = 64;
 /// The host row's look (9ad07 SPEC-hostbar-look-9ad07-1217, Andy approved 12-17): `{size,
 /// zoom, gap, pos, lean, deg, sofa, thick, color, speed}`, every key there ([`hostbar_look_ok`]).
 /// Its own name, not a key of [`HOSTBAR`]: an older page sends `hostbar` back whole and an older
@@ -92,7 +101,7 @@ pub const LANG_NAME_MAX: usize = 40;
 /// `lang.add[].by` at most, in bytes.
 pub const LANG_BY_MAX: usize = 16;
 /// The names this version keeps.
-pub const NAMES: [&str; 13] = [
+pub const NAMES: [&str; 14] = [
     PINS_AI,
     PINS_PROJECT,
     CHATBAR,
@@ -106,6 +115,7 @@ pub const NAMES: [&str; 13] = [
     ANNBAR,
     HOSTBAR_LOOK,
     QA_AUTOHIDE,
+    GHOST_MUTE,
 ];
 /// The colours a seat may take: `0..=COLORS_LAST`.
 pub const COLORS_LAST: u64 = 11;
@@ -265,6 +275,7 @@ pub fn parse_set(body: &Value) -> Result<(&'static str, u64, Value), Refused> {
         LANG => lang_ok(value),
         QA_BOARD => qa_board_ok(value),
         QA_AUTOHIDE => qa_autohide_ok(value),
+        GHOST_MUTE => ghost_mute_ok(value),
         LEFTCOL => leftcol_ok(value),
         ANNBAR => annbar_ok(value),
         PINS_AI | PINS_PROJECT => pins_ok(value),
@@ -402,6 +413,69 @@ fn qa_autohide_ok(v: &Value) -> Result<(), Refused> {
         return Err(bad(format!(
             "sec is 0 (never) or a whole number {QA_AUTOHIDE_MIN} to {QA_AUTOHIDE_MAX}"
         )));
+    }
+    Ok(())
+}
+
+/// `ghost_mute`: `{seats, outside}`. `seats` maps a 2.0 seat id (`seat_` and 16 lowercase hex)
+/// to the kinds muted for it, each one of [`crate::ghost::KIND_WORDS`], none twice; `outside`
+/// lists bare program names (no `/`, `\`, control character), none twice.
+pub(crate) fn ghost_mute_ok(v: &Value) -> Result<(), Refused> {
+    let o = exactly(v, &["seats", "outside"])?;
+    let seats = o["seats"]
+        .as_object()
+        .ok_or_else(|| bad("seats is {seat id: [kind]}"))?;
+    if seats.len() > GHOST_MUTE_SEATS_MAX {
+        return Err(bad(format!(
+            "seats has at most {GHOST_MUTE_SEATS_MAX} entries"
+        )));
+    }
+    for (id, kinds) in seats {
+        let hex = id.strip_prefix("seat_").unwrap_or_default();
+        let id_ok = hex.len() == 16
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !id_ok {
+            return Err(bad("a seats key is a seat id"));
+        }
+        let list = kinds
+            .as_array()
+            .ok_or_else(|| bad("a seat's kinds are a list"))?;
+        let mut seen = std::collections::HashSet::new();
+        for k in list {
+            let k = k
+                .as_str()
+                .filter(|k| crate::ghost::KIND_WORDS.contains(k))
+                .ok_or_else(|| {
+                    bad("a kind is stuck, stuck_says_wait, no_reach, no_wake or idle")
+                })?;
+            if !seen.insert(k) {
+                return Err(bad("a kind is there once"));
+            }
+        }
+    }
+    let outside = o["outside"]
+        .as_array()
+        .ok_or_else(|| bad("outside is a list of program names"))?;
+    if outside.len() > GHOST_MUTE_OUTSIDE_MAX {
+        return Err(bad(format!(
+            "outside has at most {GHOST_MUTE_OUTSIDE_MAX} names"
+        )));
+    }
+    let mut names = std::collections::HashSet::new();
+    for n in outside {
+        let n = n
+            .as_str()
+            .filter(|n| {
+                !n.is_empty()
+                    && n.len() <= GHOST_MUTE_NAME_MAX
+                    && !n.chars().any(|c| c == '/' || c == '\\' || c.is_control())
+            })
+            .ok_or_else(|| bad("an outside name is a bare program name"))?;
+        if !names.insert(n) {
+            return Err(bad("an outside name is there once"));
+        }
     }
     Ok(())
 }
@@ -876,6 +950,47 @@ mod tests {
 
     /// 9ad07 / 39ac5 12-18: 問答's hiding, 0 or 3 to 300 whole seconds, both ends, nothing
     /// else; its own name, so qa_board stays as it was.
+    #[test]
+    fn ghost_mute_takes_seat_ids_with_known_kinds_and_bare_program_names() {
+        let id = "seat_0123456789abcdef";
+        let ok = |v: Value| ghost_mute_ok(&v).is_ok();
+        assert!(ok(
+            json!({"seats": {id: ["idle", "no_wake"]}, "outside": ["claude"]})
+        ));
+        assert!(ok(json!({"seats": {}, "outside": []})));
+        assert!(!ok(json!({"seats": {}})), "reason: outside_missing_taken");
+        assert!(
+            !ok(json!({"seats": {"seat_x": ["idle"]}, "outside": []})),
+            "reason: bad_id_taken"
+        );
+        assert!(
+            !ok(json!({"seats": {id: ["sleepy"]}, "outside": []})),
+            "reason: unknown_kind_taken"
+        );
+        assert!(
+            !ok(json!({"seats": {id: ["idle", "idle"]}, "outside": []})),
+            "reason: kind_twice_taken"
+        );
+        for bad_name in ["/usr/bin/claude", "C:\\x\\codex.exe", "", "a\nb"] {
+            assert!(
+                !ok(json!({"seats": {}, "outside": [bad_name]})),
+                "reason: path_taken {bad_name:?}"
+            );
+        }
+        assert!(
+            !ok(json!({"seats": {}, "outside": ["claude", "claude"]})),
+            "reason: name_twice_taken"
+        );
+        let many: Vec<String> = (0..=GHOST_MUTE_OUTSIDE_MAX)
+            .map(|n| format!("p{n}"))
+            .collect();
+        assert!(
+            !ok(json!({"seats": {}, "outside": many})),
+            "reason: too_many_taken"
+        );
+        assert!(NAMES.contains(&GHOST_MUTE));
+    }
+
     #[test]
     fn the_qa_autohide_takes_0_or_3_to_300_seconds_only() {
         for good in [0, 3, 10, 300] {
