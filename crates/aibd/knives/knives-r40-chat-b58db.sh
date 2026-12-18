@@ -1486,6 +1486,34 @@ k r40/r40-cmd.js "color: '要換顏色請按左下「佈景」'" "color: '要換
 k ws.js "if (seen.has(k) || nhas(k)) return;" "if (seen.has(k)) return;"
 # CK839 共同對話打 /login 按送出鈕,照樣送給全部 AI(reason: r46_nothere_shared_send_button)
 k r40/r40-cmd.js "      if (nope(s, c)) { e.preventDefault();" "      if (s && nope(s, c)) { e.preventDefault();"
+# CK670 附件上限不看 aibd 回報,永遠 4(reason: r46_att_max_from_aibd —— Andy「截圖上限開放至8張」;9ad07「頁面以 aibd 回報的上限為準」)
+k ws.js "const attMax = () => { const a = attCap(); return a ? a.max : ATT_OLD; };" "const attMax = () => ATT_OLD;"
+# CK671 設定頁改了上限,對話框還照舊的數字(不看外框)(reason: r46_att_max_from_aibd)
+k ws.js "a = attCapOf(R && R._ver); } catch (e) { a = null; }" "a = null; } catch (e) { a = null; }"
+# CK672 舊 aibd 沒報也當 8(它只收 4,送出整封被擋)(reason: attach_media_rules —— 舊的接線檢查先紅;r46_att_max_from_aibd 同一件事排在後面)
+k ws.js "const ATT_OLD = 4, ATL_SET" "const ATT_OLD = 8, ATL_SET"
+# CK673 一次貼太多張只出一行字、不跳小窗(reason: att_max_counts_text —— Andy「如果超過，要跳出限置頁可設定」)
+k ws.js "if (good.length > room) { say1(attFull()); attOver(good.length - room); }" "if (good.length > room) { say1(attFull()); }"
+# CK674 小窗沒說這次幾個沒放進來(reason: r46_att_over_dialog)
+k ws.js '${ATL.miss ? `<p>${esc(' '${false ? `<p>${esc('
+# CK675 小窗收超出範圍的數字照送(reason: r46_att_set_inline)
+k ws.js "if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { ATL.msg" "if (false) { ATL.msg"
+# CK676 小窗改好了,外框與這一框還是舊數字(reason: r46_att_set_inline)
+k ws.js "{ const a = attCapOf(v); if (a) a.max = n; }" "{ }"
+# CK677 aibd 回 too_many_attachments 時不跳小窗、不換數字(reason: r46_att_every_over_opens)
+k ws.js "if (rgCode(e) === 'too_many_attachments') {" "if (false) {"
+# CK678 設定頁收超出範圍的數字照送(reason: r46_att_settings_page)
+k r40/r40-set.js "if (!(Number.isInteger(v) && v >= lo && v <= a.ceiling)) { AT.msg" "if (false) { AT.msg"
+# CK679 舊 aibd 的設定頁寫錯數字(reason: r46_att_settings_page)
+k r40/r40-set.js "fill(ATW.old, AT_OLD)" "fill(ATW.old, 8)"
+# CK680 「前往設定」換了頁卻沒捲到附件上限(reason: r46_att_open_set)
+k r40/r40-acct.js "const el = /^r40[a-z]{1,8}$/.test(String(id || '')) ? document.getElementById(id) : null;" "const el = null;"
+# CK681 小窗標題英文畫面還是中文(reason: r46_att_four_languages)
+k r40/r40-i18n.js "['一次最多 {n} 個', [" "['一次最多 {n} 個 ', ["
+# CK682 小窗不是對話框(讀屏軟體不知道要先處理它)(reason: r46_att_over_dialog)
+k ws.js 'role="dialog" aria-modal="true" aria-labelledby="atlh"' 'role="region" aria-labelledby="atlh"'
+# CK683 附件列那行說明又寫死 4 個(reason: r46_att_max_from_aibd)
+k ws.js '最多 ${attMax()} 個)</span>' '最多 4 個)</span>'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

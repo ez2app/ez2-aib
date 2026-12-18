@@ -409,6 +409,15 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .slpop .slr.off{cursor:default}
 .slpop .slr.off:hover{background:none}
 .slpop .slr.off>b,.slpop .slr.off>small{opacity:.5}
+/* r46 附件上限小窗(9ad07 (e)):body 底下一層、置中;底色 / 字 / 線照變數,深 / 淺 / 奶油都讀得到 */
+.atldlg{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
+.atlbox{max-width:min(420px,calc(100vw - 32px));padding:18px 20px;border-radius:14px;background:var(--panel);color:var(--text);border:1px solid var(--line);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.atlbox>b{display:block;font-size:16px;margin-bottom:6px}
+.atlbox>p{margin:6px 0;font-size:13px;line-height:1.5}
+.atlbox .atlset{display:flex;align-items:center;gap:8px;margin:12px 0 4px}
+.atlbox .atlset input{width:64px}
+.atlbox .atlmsg.bad{color:var(--red)}
+.atlbox .atlbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 /* r45 撞上限自動換帳號的倒數卡(r40-relay.js;外框右下，擺在輸入框 / 停止鈕上面，不蓋它們) */
 #rlc{position:fixed;right:18px;bottom:66px;z-index:13;width:min(360px,calc(100vw - 24px))}
 #rlc[hidden]{display:none}

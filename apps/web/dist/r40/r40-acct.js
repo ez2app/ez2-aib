@@ -617,7 +617,14 @@
     if (typeof LBC !== 'undefined' && LBC === k && document.querySelector('#lbp.up')) return true;
     lbOpen(k); return true;
   }
-  window.r40acct = { _lbIs: lbIs, _repaint: repaint, openLb,
+  // r46 附件上限小窗的「前往設定」(ws.js atlSetFn 經 parent 叫):外框換到「設定」頁、捲到那一節(r40-set.js 的 section id)
+  function openSet(id) {
+    if (typeof to !== 'function') return false;
+    to('set');
+    const el = /^r40[a-z]{1,8}$/.test(String(id || '')) ? document.getElementById(id) : null; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' });
+    return true;
+  }
+  window.r40acct = { _lbIs: lbIs, _repaint: repaint, openLb, openSet,
     init(o) { ST.act = o.act; ST.get = o.get || null; ST.ver = o.ver || null; load(); setInterval(() => { if (!document.hidden && lbIs(document.querySelector('#lbp.up'))) load(); }, 30000); },
     body, _row: row, _rows: rows, _login: login, _lg: LG, _rmAsk: rmAsk, _rmGo: rmGo, _dzAsk: dzAsk, _dzGo: dzGo, _dz: () => dzAt, _dzDraw: dzDraw, _enGo: enGo, _st: ST, _mvTo: mvTo, _ordSave: ordSave, _capGo: capGo, _edOpen: edOpen, _edGo: edGo, _brLoad: brLoad, _w: w, // ws-static 在 vm 裡實跑
   };

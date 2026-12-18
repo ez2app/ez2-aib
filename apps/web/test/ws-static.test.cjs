@@ -1504,7 +1504,7 @@ if (/let asked_now = req\.mode != "work";/.test(read('crates/aibd/src/seats.rs')
     ok(a > 0 && b > a, 'reason: ctshot_moved');
     const run = async (reply, att, txt) => {
       const box = { calls: [], opened: [], seen: [], CT: { note: '', att: att || [], ...(txt ? { txt } : {}) }, reply }; vm.createContext(box);
-      vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message);\n' +
+      vm.runInContext('const ctHas = () => true; const render = () => {}; const errText = (e) => String(e && e.message); const attMax = () => 4; const attOver = (n) => { CT.note = "附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個"; this.over = n; };\n' +
         'const b64Blob = (d, m) => ({ d, m }); const annOpen = (blob, shot) => opened.push([blob, shot]); const ctAttThumb = async (src) => "T:" + src.length;\n' +
         'const act = async (t, f) => { calls.push(t); seen.push([CT.note, CT.shooting]); const r = reply(t); if (r && r.throwCode) { const e = new Error("x"); e.code = r.throwCode; throw e; } return r; };\n' +
         ws.slice(a, b) + '\nthis.go = ctShot; this.perm = ctPermOpen;', box);
@@ -1926,7 +1926,7 @@ for (const r of ['handoff', 'mempack', 'carry']) ok(ws.includes("c === 'invalid_
   ok(/new ClipboardItem\(\{ 'image\/png': p \}\)/.test(seg) && /複製沒成功,改按存成 webp/.test(seg), 'reason: clipboard_png');
   ok(/act\('media_webp', \{ media_id: p\.media_id \}\)/.test(seg) && /g\.download_name/.test(seg), 'reason: webp_via_aibd');
   // 附圖給席(a9136 ba9112bd7):只走 seat_input 的 media,1–4 張;成功才清附件
-  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /const sent = CT\.att\.slice\(\), sentT = CT\.txt\.slice\(\), sentF = \(CT\.fil \|\| \[\]\)\.slice\(\), media = sent\.map\(\(a\) => a\.id\)\.concat\(tids, sentF\.map\(\(f\) => \(\{ file: f\.id, name: f\.name \}\)\)\);/.test(ws) && /ATT_MAX = 4;/.test(ws), 'reason: attach_media_rules'); // 送成功只清這次送出的:att_send_keeps_late_paste
+  ok(/act\('seat_input', media\.length \? \{ seat_id: seatId, text, media \}/.test(ws) && /const sent = CT\.att\.slice\(\), sentT = CT\.txt\.slice\(\), sentF = \(CT\.fil \|\| \[\]\)\.slice\(\), media = sent\.map\(\(a\) => a\.id\)\.concat\(tids, sentF\.map\(\(f\) => \(\{ file: f\.id, name: f\.name \}\)\)\);/.test(ws) && /const ATT_OLD = 4, ATL_SET = 'attach_limit_set';/.test(ws), 'reason: attach_media_rules'); // 送成功只清這次送出的:att_send_keeps_late_paste
   ok((ws.match(/\bmedia\b(?=[,} ])/g) || []).length > 0 && !/act\('(thread_send|message_send)'[^)]*media/.test(ws), 'reason: media_on_unsupported_act');
   ok(/\.anndlg\{position:fixed/.test(css) && /\.fvq\{[^}]*background:#0c0c10/.test(css), 'reason: chat_tools_css');
 }
@@ -6956,6 +6956,54 @@ lateChecks.push((async () => {
     ok(db.o.draftSecs() === 3 && db.o.draftSecsSave(31) === false && db.o.draftSecsSave(5) === true && st['aib.r40.draftSecs'] === '5' && db.o.draftSecs() === 5 && ws.includes("DS_SECS_KEY = 'aib.r40.draftSecs'"), 'reason: r46_draft_secs_same_key'); }
 }
 
+// r46 附件上限(Andy「截圖上限開放至8張，也要有一個設定頁，如果超過，要跳出限置頁可設定」;9ad07 (e);18992 DESIGN-attach8 bee2dc02):數字照 aibd,頁面不寫 8
+lateChecks.push((async () => {
+  const a = ws.indexOf('  const ATT_OLD = '), b = ws.indexOf("  if (typeof document !== 'undefined' && document.addEventListener) {", a);
+  const mkA = (o) => { o = o || {}; const calls = [];
+    const S = { version: o.ver === undefined ? { capabilities: { acts: o.acts || ['attach_limit_set'], attach: { max: 8, min: 1, ceiling: 12 } } } : o.ver };
+    const w = {}; w.parent = o.outer ? { r40data: { _ver: o.outer }, r40acct: o.noSet ? {} : { openSet: () => true } } : w;
+    const c = { S, CT: { note: '', att: [], txt: [], fil: [] }, window: w, calls, esc: (v) => String(v).replace(/</g, '&lt;'), render() {}, errText: (e) => String(e && e.message), rgCode: (e) => String((e && e.code) || ''),
+      hasAct: (t) => ((S.version && S.version.capabilities && S.version.capabilities.acts) || []).includes(t),
+      act: async (t, body) => { calls.push([t, body]); if (o.fail) throw Object.assign(new Error('x'), { code: o.fail }); return { max: body.max }; } };
+    vm.createContext(c); vm.runInContext(ws.slice(a, b) + '\nthis.T = { attMax, attCap, attOver, atlHtml, atlSave, attSetLocal, ATL, attFull };', c); return c; };
+  // 數字從哪裡來:這一框讀到的 aibd;外框的先看;沒報 / 怪值 = 4
+  const vals = [mkA().T.attMax(), mkA({ ver: {} }).T.attMax(), mkA({ ver: { capabilities: { attach: { max: 0 } } } }).T.attMax(), mkA({ ver: { capabilities: { attach: { max: '8' } } } }).T.attMax(), mkA({ outer: { capabilities: { attach: { max: 6, min: 1, ceiling: 12 } } } }).T.attMax()];
+  ok(vals.join() === '8,4,4,4,6' && !/ATT_MAX/.test(ws) && !/最多 4 (個|張)/.test(ws.replace(/^\s*\/\/.*$/gm, '')) && ws.includes("最多 ${attMax()} 個)</span>"), 'reason: r46_att_max_from_aibd ' + vals.join());
+  // 超過 ⇒ 小窗:一次最多 N 個、這次幾個沒放進來;能改就有數字框(min–ceiling);有外框才有「前往設定」;舊 aibd 寫固定 4、沒有框
+  { const c = mkA({ outer: { capabilities: { attach: { max: 8, min: 1, ceiling: 12 } } } }); c.T.attOver(3); const h = c.T.atlHtml();
+    const n = mkA({ noSet: true }); n.T.attOver(0); const hn = n.T.atlHtml();
+    const o = mkA({ ver: {} }); o.T.attOver(1); const ho = o.T.atlHtml(); const x = mkA(); const hx = x.T.atlHtml();
+    ok(h.includes('role="dialog" aria-modal="true"') && h.includes('<b id="atlh">一次最多 8 個</b>') && h.includes('<p>這次有 3 個沒放進來。</p>') && h.includes('data-atlnum min="1" max="12" step="1" value="8"') && h.includes('data-atlset') && h.includes('data-atlgo>前往設定') && h.includes('data-atlok>知道了')
+      && c.CT.note === '附件一次最多 8 個(圖、長文、檔案合計),先送出或拿掉一個' && !hn.includes('data-atlgo') && !hn.includes('沒放進來') && ho.includes('這版 AIB 固定一次最多 4 個,要新版才能改') && !ho.includes('data-atlnum') && hx === '', 'reason: r46_att_over_dialog ' + h.slice(0, 400)); }
+  // 小窗裡當場改:範圍外不送;範圍內送 attach_limit_set {max},這一框和外框讀到的都換;page_only 照說
+  { const outer = { capabilities: { attach: { max: 8, min: 1, ceiling: 12 } } }, c = mkA({ outer }); c.T.attOver(1);
+    await c.T.atlSave(13); const bad = c.T.ATL.msg && c.T.ATL.msg.text, n0 = c.calls.length; await c.T.atlSave(10);
+    const f = mkA({ fail: 'page_only' }); f.T.attOver(1); await f.T.atlSave(5);
+    ok(bad === '要是 1 到 12 之間的整數' && n0 === 0 && JSON.stringify(c.calls) === '[["attach_limit_set",{"max":10}]]' && c.T.attMax() === 10 && outer.capabilities.attach.max === 10 && c.S.version.capabilities.attach.max === 10 && c.T.ATL.msg.text === '已改成一次最多 10 個'
+      && f.T.ATL.msg.bad && f.T.ATL.msg.text === '只能在這台 AIB 自己的頁面改。' && f.T.attMax() === 8, 'reason: r46_att_set_inline ' + JSON.stringify([bad, c.calls, c.T.ATL.msg, f.T.ATL.msg])); }
+  // aibd 第二道(400 too_many_attachments {max, got}):換成它說的數字、跳同一個小窗;每個超過的地方都叫小窗
+  ok(ws.includes("if (rgCode(e) === 'too_many_attachments') { const b = (e && e.body) || {}, mx = Number.isInteger(b.max) ? b.max : b.error && Number.isInteger(b.error.max) ? b.error.max : null; if (mx) attSetLocal(mx);") && ws.includes('attOver(0); } throw e; }')
+    && (ws.match(/attOver\(/g) || []).length >= 9, 'reason: r46_att_every_over_opens ' + (ws.match(/attOver\(/g) || []).length);
+  // 設定頁「附件上限」:照 aibd 的數字與範圍;按鈕才送;舊 aibd 寫固定 4、沒有鈕
+  { const sj = fs.readFileSync(path.join(__dirname, '..', 'dist', 'r40', 'r40-set.js'), 'utf8'), owned = [];
+    const mkS = (ver) => { const w = { r40owner: { act: async (t, b) => { owned.push([t, b]); return { max: b.max }; }, said: () => '' } }; const sb = { window: w, document: { addEventListener() {}, getElementById: () => null, querySelector: () => null }, console }; vm.createContext(sb); vm.runInContext(sj, sb); w.r40set.init({ act: async () => ({}), ver: () => ver }); return w.r40set._t; };
+    const ver = { capabilities: { acts: ['attach_limit_set'], attach: { max: 8, min: 1, ceiling: 12 } } }, T = mkS(ver), h = T.atHtml(); await T.atSet(13); const bad = T.AT.msg; await T.atSet(6); const good = T.AT.msg;
+    const ho = mkS({ capabilities: { acts: [] } }).atHtml();
+    ok(h.includes('<h2>附件上限</h2>') && h.includes('一次最多 8 個(圖、長文、檔案合計)。') && h.includes('data-r40atnum min="1" max="12" step="1" value="8"') && h.includes('可設 1–12 個。') && bad.bad && bad.text === '要是 1 到 12 之間的整數'
+      && JSON.stringify(owned) === '[["attach_limit_set",{"max":6}]]' && ver.capabilities.attach.max === 6 && good.text === '已改成一次最多 6 個' && ho.includes('這版 AIB 固定一次最多 4 個,要新版才能改。') && !ho.includes('data-r40atset'), 'reason: r46_att_settings_page ' + JSON.stringify([bad, good, owned]) + h.slice(0, 200)); }
+  // 「前往設定」:外框換到設定頁、捲到那一節;只收 r40 開頭的節名
+  { const A = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-acct.js'), 'utf8'), fa = A.slice(A.indexOf('  function openSet(id) {'), A.indexOf('  window.r40acct = {'));
+    const went = [], scrolled = []; const b = { to: (k) => went.push(k), document: { getElementById: (id) => ({ scrollIntoView: () => scrolled.push(id) }) } }; vm.createContext(b); vm.runInContext(fa + '\nthis.r = [openSet("r40at"), openSet("x\\"y")];', b);
+    ok(JSON.stringify(b.r) === '[true,true]' && went.join() === 'set,set' && scrolled.join() === 'r40at', 'reason: r46_att_open_set ' + JSON.stringify([went, scrolled])); }
+  // 四語 + 三種底色(變數)
+  { const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+    const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
+    const L = [tr('en', '一次最多 8 個'), tr('ja', '這次有 3 個沒放進來。'), tr('ko', '附件上限'), tr('en', '附件一次最多 8 個(圖、長文、檔案合計),先送出或拿掉一個'), tr('en', '前往設定')];
+    const XC = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    ok(L.join('|') === 'At most 8 at a time|今回 3 個は入れていません。|첨부 한도|At most 8 attachments at a time (pictures, long texts and files together); send or remove one first|Open settings'
+      && /\.atldlg\{position:fixed;inset:0;/.test(XC) && /\.atlbox\{[^}]*background:var\(--panel\);color:var\(--text\);border:1px solid var\(--line\)/.test(XC), 'reason: r46_att_four_languages ' + JSON.stringify(L)); }
+})());
+
 // Andy 11-29 05:52「所有的ai logo 都跑位了」:品牌分頁鈕 flex 垂直置中、⊘ / 圖 / 字同中線;方框四邊同寬同色、固定 20px(不再只換右框色)
 {
   const css = fs.readFileSync(path.join(__dirname, '..', 'dist', 'ws.css'), 'utf8'), last = (sel) => { const i = css.lastIndexOf(sel + '{'); return i < 0 ? '' : css.slice(i, css.indexOf('}', i)); };
@@ -9546,8 +9594,8 @@ const shortcutChecks = (async () => {
     bx.S.cinbAns = { seat: 's1' }; ok(bx.txtOk('seat') === false, 'reason: b42_txtok_not_answering'); bx.S.cinbAns = null;
     bx.has = false; ok(bx.txtOk('seat') === false, 'reason: b42_txtok_needs_text_put'); }
   // aeb5c M1:加圖也算圖 + 長文合計;送出超過 4 個整封擋、不截;成功才清長文
-  ok(ws.includes('if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= ATT_MAX) {'), 'reason: b42_image_counts_text'); // 任何檔:檔案也算進 4 個
-  ok(SS.includes("if (CT.att.length + CT.txt.length + (CT.fil || []).length > ATT_MAX) throw new Error('附件超過 4 個(圖、長文、檔案合計),整封沒送;先拿掉幾個');") && !/concat\(tids[^)]*\)\.slice/.test(SS), 'reason: b42_over_four_blocked'); // 任何檔:檔案也算
+  ok(ws.includes('if (ANN.slot == null && CT.att.length + CT.txt.length + (CT.fil || []).length >= attMax()) {'), 'reason: b42_image_counts_text'); // 任何檔:檔案也算進 4 個
+  ok(SS.includes("if (CT.att.length + CT.txt.length + (CT.fil || []).length > attMax()) { attOver(0); throw new Error('附件超過 ' + attMax() + ' 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); }") && !/concat\(tids[^)]*\)\.slice/.test(SS), 'reason: b42_over_four_blocked'); // 任何檔:檔案也算
   ok(SS.includes('CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1;'), 'reason: b42_send_clears_text'); // aeb5c #964 合入:只清這次送出的長文(送出途中再貼的留著)
   ok(/\.atxp\{[^}]*overflow:auto/.test(read('apps/web/dist/ws.css')) && ws.includes("'.db', '.atxp']"), 'reason: b42_css');
 }
@@ -11757,7 +11805,7 @@ const shortcutChecks = (async () => {
   const c0 = ws.indexOf('  const ATT_OK = '), c1 = ws.indexOf('  function attBig(');
   const mk = (acts) => {
     const X = { CT: { att: [], txt: [], note: '' }, calls: [], renders: 0, n: 0 };
-    X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, ATT_MAX: Number(/ ATT_MAX = (\d+);/.exec(ws)[1]), render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
+    X.cx = vm.createContext({ S: X.S = { mode: 'seat_a' }, CT: X.CT, attMax: () => 4, attFull: () => '附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個', attOver: (n) => { X.over = n; X.CT.note = '附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個'; }, render: () => { X.renders++; }, ctHas: (t) => acts.includes(t), errText: (e) => 'ERR:' + ((e && (e.code || e.message)) || ''),
       act: async (t, body) => { X.calls.push([t, body]); if (X.fail) throw Object.assign(new Error('x'), { code: X.fail === true ? 'media_full' : X.fail }); return { media_id: 'md_' + (++X.n) }; },
       annB64: () => 'QUJD', Promise, Error,
       FileReader: class { readAsDataURL(f) { this.result = 'data:' + f.type + ';base64,QUJD'; Promise.resolve().then(() => (f.broken ? this.onerror() : this.onload())); } },
@@ -11780,7 +11828,7 @@ const shortcutChecks = (async () => {
     X = mk(['media_put']); await X.cx.attAdd([F(), F(), F(), F(), F()]); ok(X.CT.att.length === 4 && /最多 4 個/.test(X.CT.note), 'reason: att_max_4 ' + X.CT.att.length);
     await X.cx.attAdd([F()]); ok(X.CT.att.length === 4 && X.calls.length === 4, 'reason: att_max_4_again');
     // 長文附件(B42)跟圖合計 4 個:已有 3 份長文 ⇒ 兩張圖只收一張
-    X = mk(['media_put']); X.CT.txt.push({}, {}, {}); await X.cx.attAdd([F(), F()]); ok(X.CT.att.length === 1 && /圖和長文合計/.test(X.CT.note), 'reason: att_max_counts_text ' + X.CT.att.length);
+    X = mk(['media_put']); X.CT.txt.push({}, {}, {}); await X.cx.attAdd([F(), F()]); ok(X.CT.att.length === 1 && /圖、長文、檔案合計/.test(X.CT.note) && X.over === 1, 'reason: att_max_counts_text ' + X.CT.att.length);
     X = mk(['seat_input']); await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && X.CT.att[0].thumb && !X.CT.att[0].id && /沒有 media_put/.test(X.CT.note) && !X.calls.length, 'reason: att_without_media_put ' + X.CT.note);
     ok(/還收不了圖/.test(X.cx.attBlock('seat')), 'reason: att_block_no_media_put');
     X = mk(['media_put']); X.fail = true; await X.cx.attAdd([F()]); ok(X.CT.att.length === 1 && !X.CT.att[0].id && /存圖失敗:ERR:media_full/.test(X.CT.note) && /沒存進 AIB/.test(X.cx.attBlock('seat')), 'reason: att_put_fails_kept ' + X.CT.note);
@@ -11794,7 +11842,7 @@ const shortcutChecks = (async () => {
       const s0 = ws.indexOf('  async function sendSeat(seatId, text) {'), s1 = ws.indexOf('\n  }\n', s0) + 4;
       // 長文(B42)也一樣:這次送出的那份清掉,送出途中再貼的那份留著
       const late = { id: 'md_late', thumb: 't' }, lateT = { text: 'late', id: '' }, CTs = { att: [{ id: 'md_1' }, { id: 'md_2' }], txt: [{ text: 'a', id: 'md_t' }], txtOpen: 0, note: 'x' }, got = [];
-      const sx = vm.createContext({ CT: CTs, S: { wait: {}, said: {} }, ATT_MAX: 4, txtPut: async () => CTs.txt.map((x) => x.id), errText: String, waitMark: () => {}, render: () => {}, act: async (t, b) => { got.push(b); CTs.att.push(late); CTs.txt.push(lateT); return { __status: 200 }; } });
+      const sx = vm.createContext({ CT: CTs, S: { wait: {}, said: {} }, attMax: () => 4, attOver: () => {}, attSetLocal: () => {}, rgCode: (e) => String((e && e.code) || ''), txtPut: async () => CTs.txt.map((x) => x.id), errText: String, waitMark: () => {}, render: () => {}, act: async (t, b) => { got.push(b); CTs.att.push(late); CTs.txt.push(lateT); return { __status: 200 }; } });
       vm.runInContext(ws.slice(s0, s1) + 'this.sendSeat = sendSeat;', sx);
       ok(await sx.sendSeat('seat_a', 'hi') === '已送出' && got[0].media.join() === 'md_1,md_2,md_t' && CTs.att.length === 1 && CTs.att[0] === late && CTs.txt.length === 1 && CTs.txt[0] === lateT && CTs.note === '', 'reason: att_send_keeps_late_paste ' + JSON.stringify(CTs));
     }
@@ -12683,7 +12731,7 @@ ok(!ws.includes('所有 Claude 席之後都會照這份指令做') && !ws.includ
   ok(!/createObjectURL|FileReader|readAsText|readAsDataURL|window\.open|href=/.test(src), 'reason: file_previewed_or_opened');
   const X = [];
   class XHR { constructor() { this.h = {}; this.upload = {}; this.aborted = false; X.push(this); } open(m, u) { this.m = m; this.u = u; } setRequestHeader(k, v) { this.h[k] = v; } send(b) { this.body = b; } abort() { this.aborted = true; } }
-  const ctx = vm.createContext({ XMLHttpRequest: XHR, TAB: '0123456789abcdef', S: {}, CT: {}, ATT_MAX: 4, esc: (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), token: () => 'tk', render: () => {}, JSON, Date, Math, String });
+  const ctx = vm.createContext({ XMLHttpRequest: XHR, TAB: '0123456789abcdef', S: {}, CT: {}, attMax: () => 4, attFull: () => '附件一次最多 4 個(圖、長文、檔案合計),先送出或拿掉一個', attOver: (n) => { ctx.over = n; }, esc: (t) => String(t).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';'), token: () => 'tk', render: () => {}, JSON, Date, Math, String });
   vm.runInContext(src + '\nthis.F = { fileAdd, filePump, fileX, filChips, fileBlock, FILE_SEND_ERR };', ctx);
   const F = ctx.F;
   const fresh = (routes) => { ctx.S.version = { capabilities: { routes } }; ctx.S.cinbAns = null; ctx.S.mode = 's1'; ctx.CT.att = []; ctx.CT.txt = []; ctx.CT.fil = []; ctx.CT.note = ''; X.length = 0; };
