@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# aib-knives: os=any
+# 斜線清單:選到的那一列捲進來時不被底下那行提示蓋住(39ac5;r45 終版 Windows 走查看到)。只錨 ws.css。
+# 改壞要讓 page_static 的 the_page_is_checked_without_a_browser(跑 ws-static)變紅;守的那一條是 slash_lit_row_clear_of_hint。
+# 收據要逐行找 KNIFE-MISS(set -u、沒有 -e),不能只看結束碼。
+set -u
+umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
+KNIFE_MISS=
+k() { python3 -I scripts/knife.py "apps/web/dist/$1" "$2" "$3" \
+  --expect-fail the_page_is_checked_without_a_browser \
+  -- cargo test -p aibd --locked --test page_static the_page_is_checked_without_a_browser || { KNIFE_MISS="${KNIFE_MISS}x"; echo "KNIFE-MISS $1: $2" >&2; }; }
+# SH1 清單沒有留底下那行提示的高度(slash_lit_row_clear_of_hint)
+k ws.css '.slpop{scroll-padding-bottom:30px}' '.slpop{}'
+# SH2 留的高度比提示行矮(slash_lit_row_clear_of_hint)
+k ws.css '.slpop{scroll-padding-bottom:30px}' '.slpop{scroll-padding-bottom:12px}'
+[ -z "$KNIFE_MISS" ] || exit 1
