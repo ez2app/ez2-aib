@@ -583,6 +583,7 @@ impl ResumeLedger {
         tree_hash: &str,
         failed: &[String],
     ) {
+        let (kept, dropped) = ledger_failed(failed);
         let total_secs = baseline_secs + mutate_secs;
         let finished_at = now_epoch_secs();
         {
@@ -612,7 +613,8 @@ impl ResumeLedger {
                 "status": status,
                 "tree_hash": tree_hash,
                 "finished_at": finished_at,
-                "failed": failed,
+                "failed": kept,
+                "failed_dropped": dropped,
             });
             let _wg = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(parent) = p.parent() {
@@ -797,6 +799,35 @@ impl ResumeLedger {
     }
 }
 
+/// Most names a row keeps in `failed` (afb95 R1, 12-18).
+pub const FAILED_MAX: usize = 32;
+
+/// What of a run's failed list goes into a ledger row (afb95 R1, 12-18): a page knife's reason is
+/// the first word after `reason:` on any line, and an assertion can print a path or a value there,
+/// while the ledger lives longer and travels further than the run's `.out`. Only a name of shape
+/// `^[A-Za-z0-9_:.-]{1,120}$` is kept, each once, at most [`FAILED_MAX`]; the rest is counted.
+pub fn ledger_failed(failed: &[String]) -> (Vec<String>, usize) {
+    let named = |n: &str| {
+        (1..=120).contains(&n.len())
+            && n.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'.' | b'-'))
+    };
+    let mut kept: Vec<String> = Vec::new();
+    let mut dropped = 0usize;
+    for n in failed {
+        if !named(n) {
+            dropped += 1;
+        } else if kept.iter().any(|k| k == n) {
+            continue;
+        } else if kept.len() < FAILED_MAX {
+            kept.push(n.clone());
+        } else {
+            dropped += 1;
+        }
+    }
+    (kept, dropped)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -870,6 +901,31 @@ mod tests {
     }
 
     #[test]
+    fn a_reason_that_is_not_a_name_never_goes_into_the_ledger() {
+        let f = vec!["/Users/x/secret.txt".to_owned(), "r45_cmd_enter".to_owned()];
+        let (kept, dropped) = ledger_failed(&f);
+        assert_eq!(kept, vec!["r45_cmd_enter".to_owned()], "reason: path_kept");
+        assert_eq!(dropped, 1, "reason: path_not_counted");
+    }
+
+    #[test]
+    fn a_reason_said_twice_is_kept_once() {
+        let f = vec!["nt_css".to_owned(), "nt_css".to_owned(), "crown".to_owned()];
+        let (kept, dropped) = ledger_failed(&f);
+        assert_eq!(kept, vec!["nt_css".to_owned(), "crown".to_owned()], "reason: not_deduped");
+        assert_eq!(dropped, 0, "reason: a_repeat_is_not_dropped");
+    }
+
+    #[test]
+    fn at_most_thirty_two_reasons_are_kept_and_the_rest_counted() {
+        let f: Vec<String> = (0..40).map(|i| format!("r{i}")).collect();
+        let (kept, dropped) = ledger_failed(&f);
+        assert_eq!(kept.len(), 32, "reason: no_cap");
+        assert_eq!(kept[31], "r31");
+        assert_eq!(dropped, 8, "reason: overflow_not_counted");
+    }
+
+    #[test]
     fn a_row_keeps_what_its_run_said_failed() {
         let dir = tempdir().unwrap();
         fs::create_dir_all(dir.path().join("crates/demo/src")).unwrap();
@@ -906,6 +962,7 @@ mod tests {
             serde_json::json!([]),
             "reason: failed_is_empty_not_missing"
         );
+        assert_eq!(rows[0]["failed_dropped"], 0, "reason: dropped_said");
     }
 
     #[test]

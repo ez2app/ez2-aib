@@ -17,7 +17,7 @@ rn() { python3 -I scripts/knife.py crates/aib-knife/src/runner.rs "$1" "$2" \
 # RM0 control: a comment changes, every resume test stays green
 cargo run -q --locked -p aib-xtask -- knife-control --name RM0 \
   --mark crates/aib-knife/src/resume.rs '/// What is under test ([`hash_whole_tree`], or a commit'"'"'s git tree); empty: not known, and' \
-  --run 'test resume::tests::=11' \
+  --run 'test resume::tests::=14' \
   -- cargo test -p aib-knife --locked --lib resume::tests
 # RM1 (M1) the hash leaves out every src folder: a page knife keeps its BIT after crates/aibd/src changed
 rs '            if matches!(name, ".git" | "target" | "node_modules") {' \
@@ -112,3 +112,15 @@ python3 -I scripts/knife.py crates/aib-knife/src/runner.rs '                &v.f
   '                &v.failed[..0], // knife' \
   --expect-fail a_ledger_row_says_what_failed_in_its_run \
   -- cargo test -p aib-knife --locked --test failed_row a_ledger_row_says_what_failed_in_its_run
+# RM23 (afb95 R1) any word after reason: goes into the ledger, a path or a value too
+rs '        if !named(n) {' \
+   '        if !named(n) && false { // knife' \
+  a_reason_that_is_not_a_name_never_goes_into_the_ledger
+# RM24 (afb95 R1) the same reason is kept as often as it was said
+rs '        } else if kept.iter().any(|k| k == n) {' \
+   '        } else if kept.iter().any(|k| k == n) && false { // knife' \
+  a_reason_said_twice_is_kept_once
+# RM25 (afb95 R1) no cap on how many reasons a row keeps
+rs '        } else if kept.len() < FAILED_MAX {' \
+   '        } else if kept.len() < FAILED_MAX || true { // knife' \
+  at_most_thirty_two_reasons_are_kept_and_the_rest_counted
