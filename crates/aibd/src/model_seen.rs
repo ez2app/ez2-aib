@@ -1458,6 +1458,19 @@ mod tests {
         );
         assert_eq!(m[2]["source"], SEEN_CLI_LIST);
         assert_eq!(m[2]["used"], true, "reason: set_row_not_marked_used");
+        // a row already there, the CLI's own, is not added again (afb95 REVIEW-r45pv8c9 R1)
+        add_set_rows(&mut v, &view, &set_to);
+        let again: Vec<&str> = v["capabilities"]["providers"][0]["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .collect();
+        assert_eq!(
+            again,
+            ["opus", "fable", "claude-fable-5-2"],
+            "reason: set_row_added_twice"
+        );
         // another account's list adds nothing
         let mut other = s.clone();
         other.only_account(|_| Some("claude:cd34".to_owned()));

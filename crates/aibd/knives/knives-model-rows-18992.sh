@@ -154,7 +154,7 @@ lr crates/aibd/src/model_seen.rs '    names[..names.len().min(MAX_DROPPED_JOURNA
 lr crates/aibd/src/seat_skills.rs '    crate::model_seen::rows_left_out("claude", &models_left_out(&v));' \
    '    crate::model_seen::rows_left_out("claude", &models_left_out(&v)[..0]);'
 # XB19–XB22 (9ad07 pv8 12-18: the model a seat is set to shows its version from the CLI's own row)
-# XB19 a row already listed is added again (red on set_row_missing_or_extra)
+# XB19 a row already listed is added again (red on set_row_added_twice; afb95 REVIEW-r45pv8c9 R1)
 lw crates/aibd/src/model_seen.rs '            let listed = models.iter().any(|m| m["id"] == id.as_str());' \
    '            let listed = models.iter().any(|m| m["id"] == id.as_str()) && false;'
 # XB20 an id the CLI resolved to another is added (red on set_row_missing_or_extra)
