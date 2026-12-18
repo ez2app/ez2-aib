@@ -38,11 +38,12 @@ const HEAD = (f) => `// 由 apps/web/tools/r40-chat.mjs 從 r40b 搬過來(${f})
 let css = [rd(path.join(R, 'chat-css40.css')), rd(path.join(R, 'meet40.css')), rd(path.join(IN, 'mg29/chat.css'))].join('\n');
 css = css.replace(/\[style="/g, '[data-st="');
 // C48(Andy 12-18 預覽 6 退件 B「在共用對話應該特別看得出在共用對話」,9ad07 定只動 chat.css;b58db):
-//   共同對話時(框的名牌沒有 .one = 不是單席)輸入框加重點色框,框上方一行字照實際行為寫:沒 @ 送給全部 AI、有 @ 只送給 @ 到的(C11 / C12)。
+//   共同對話時(框的名牌沒有 .one = 不是單席)輸入框加重點色框,框上方一行字照實際行為寫:房裡的 AI 都看得到;沒 @ 叫全部回、有 @ 只叫 @ 到的回(C11 / C12)。
+//   afb95 REVIEW-r45pv7 M1:舊字「有 @ 只送給 @ 到的」不是實話(有 @ 那句別的 AI 一樣讀得到,只是不叫醒)⇒「都看得到」排在 @ 那段前面,窄視窗被 ellipsis 裁也先裁 @ 那段
 //   框用 --gold(奶油、自訂底色時 r40-look.js 算過對比),字用 --text(深 / 淺 / 奶油都讀得到);四語照 <html lang>
 {
   const SH = '.box.ctr:has(>.frh:not(.one))>.send';
-  const W = [['', '共同對話 · 沒有 @ 送給全部 AI,有 @ 只送給 @ 到的'], ['en', 'Group chat · no @ goes to every AI; with @ only to those you @'], ['ja', '共同チャット · @ なしは全 AI に、@ ありは @ した AI だけに届きます'], ['ko', '공동 대화 · @ 없으면 모든 AI에게, @ 하면 @ 한 AI에게만 갑니다']];
+  const W = [['', '共同對話 · 房裡的 AI 都看得到 · 沒有 @ 叫全部回、有 @ 只叫 @ 到的回'], ['en', 'Group chat · every AI here can read it · no @ asks all to reply; with @ only those you @'], ['ja', '共同チャット · ここの AI は全員読めます · @ なしは全員に返信を頼み、@ ありは @ した AI だけに'], ['ko', '공동 대화 · 여기 AI 모두 읽을 수 있음 · @ 없으면 모두에게 답을 요청, @ 하면 @ 한 AI에게만']];
   css += `\n${SH}{margin-top:24px;outline:2px solid var(--gold);outline-offset:4px;border-radius:12px}`
     + `\n${SH}::before{position:absolute;left:0;bottom:100%;margin-bottom:7px;font-size:12px;line-height:1.3;font-weight:600;color:var(--text);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}`
     + W.map(([l, t]) => `\n${l ? `:root:lang(${l}) ` : ''}${SH}::before{content:"● ${t}"}`).join('') + '\n';

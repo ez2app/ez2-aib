@@ -266,9 +266,9 @@ html.fl body>.gz,html.fl body>.gz *{visibility:hidden!important}
 
 .box.ctr:has(>.frh:not(.one))>.send{margin-top:24px;outline:2px solid var(--gold);outline-offset:4px;border-radius:12px}
 .box.ctr:has(>.frh:not(.one))>.send::before{position:absolute;left:0;bottom:100%;margin-bottom:7px;font-size:12px;line-height:1.3;font-weight:600;color:var(--text);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.box.ctr:has(>.frh:not(.one))>.send::before{content:"● 共同對話 · 沒有 @ 送給全部 AI,有 @ 只送給 @ 到的"}
-:root:lang(en) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● Group chat · no @ goes to every AI; with @ only to those you @"}
-:root:lang(ja) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● 共同チャット · @ なしは全 AI に、@ ありは @ した AI だけに届きます"}
-:root:lang(ko) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● 공동 대화 · @ 없으면 모든 AI에게, @ 하면 @ 한 AI에게만 갑니다"}
+.box.ctr:has(>.frh:not(.one))>.send::before{content:"● 共同對話 · 房裡的 AI 都看得到 · 沒有 @ 叫全部回、有 @ 只叫 @ 到的回"}
+:root:lang(en) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● Group chat · every AI here can read it · no @ asks all to reply; with @ only those you @"}
+:root:lang(ja) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● 共同チャット · ここの AI は全員読めます · @ なしは全員に返信を頼み、@ ありは @ した AI だけに"}
+:root:lang(ko) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● 공동 대화 · 여기 AI 모두 읽을 수 있음 · @ 없으면 모두에게 답을 요청, @ 하면 @ 한 AI에게만"}
 
 #atpop .atsel{border-color:var(--gold)!important;background:color-mix(in srgb,var(--gold) 16%,transparent)!important}#atpop .atcur{outline:2px solid var(--gold);outline-offset:2px}

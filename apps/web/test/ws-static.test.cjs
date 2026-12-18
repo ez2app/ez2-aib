@@ -18641,9 +18641,11 @@ lateChecks.push((async () => {
   const box = rule(SH), lab = rule(SH + '::before');
   ok(/outline:2px solid var\(--gold\)/.test(box) && /margin-top:\d+px/.test(box) && /color:var\(--text\)/.test(lab) && /position:absolute/.test(lab) && /bottom:100%/.test(lab) && /pointer-events:none/.test(lab), 'reason: r45_group_marker_box ' + box + ' | ' + lab);
   const cz = (css.match(new RegExp('\\n' + SH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '::before\\{content:"([^"]*)"\\}')) || [])[1] || '';
-  ok(cz.includes('共同對話') && cz.includes('沒有 @ 送給全部 AI') && cz.includes('有 @ 只送給 @ 到的'), 'reason: r45_group_marker_words_true ' + cz);
+  ok(cz.includes('共同對話') && cz.includes('房裡的 AI 都看得到') && cz.indexOf('都看得到') < cz.indexOf('@') && cz.includes('沒有 @ 叫全部回') && cz.includes('有 @ 只叫 @ 到的回') && !/只送給/.test(cz), 'reason: r45_group_marker_words_true ' + cz); // afb95 M1:有 @ 那句別的 AI 一樣讀得到,只是不叫醒
   const L = ['en', 'ja', 'ko'].map((l) => (css.match(new RegExp(':root:lang\\(' + l + '\\) ' + SH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '::before\\{content:"([^"]*)"\\}')) || [])[1] || '');
   ok(L[0].includes('Group chat') && L[0].includes('every AI') && L[1].includes('共同チャット') && L[2].includes('공동 대화') && L.every((x) => x && !/[只沒送]/.test(x)), 'reason: r45_group_marker_four_languages ' + JSON.stringify(L));
+  // afb95 M1:三個外語也都先寫「房裡的 AI 都讀得到」那段(在 @ 那段前面,窄視窗裁不到);少一語就紅
+  ok(L.length === 3 && [['can read', 0], ['全員読めます', 1], ['읽을 수 있', 2]].every(([w, k]) => L[k] && L[k].includes(w) && L[k].indexOf(w) < L[k].indexOf('@')), 'reason: r45_group_marker_can_read_four_languages ' + JSON.stringify(L));
 }
 // r45 指令跟 CLI 一樣(r40-cmd.js,b58db 12-17;Andy 20:57,草圖 VIEW-cli-parity-b58db-1217 第二版 Andy 說可以)
 lateChecks.push((async () => {

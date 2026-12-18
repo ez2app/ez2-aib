@@ -1126,10 +1126,10 @@ k r40/r40-cmd.js "const b = (row && typeof row.provider === 'string' && row.prov
 k r40/r40-cmd.js "    } catch (e) { return ''; }" "    } catch (e) { return '?'; }"
 # CK629 單席對話也畫上共同對話的框(reason: r45_group_marker_not_on_seat;改的是產生檔,r40_regen_equals_dist 也會紅)
 k r40/chat.css ".box.ctr:has(>.frh:not(.one))>.send{margin-top:24px;" ".box.ctr:has(>.frh)>.send{margin-top:24px;"
-# CK630 共同對話那行字寫錯行為:說只送給 @ 到的,沒寫沒 @ 會送給全部(reason: r45_group_marker_words_true)
-k r40/chat.css '>.send::before{content:"● 共同對話 · 沒有 @ 送給全部 AI,有 @ 只送給 @ 到的"}' '>.send::before{content:"● 共同對話 · 只送給 @ 到的 AI"}'
+# CK630 共同對話那行字沒寫「房裡的 AI 都看得到」,本人以為有 @ 別席就看不到(reason: r45_group_marker_words_true —— afb95 REVIEW-r45pv7 M1)
+k r40/chat.css '>.send::before{content:"● 共同對話 · 房裡的 AI 都看得到 · 沒有 @ 叫全部回、有 @ 只叫 @ 到的回"}' '>.send::before{content:"● 共同對話 · 沒有 @ 叫全部回、有 @ 只叫 @ 到的回"}'
 # CK631 英文畫面那行還是中文(英文那條不見)(reason: r45_group_marker_four_languages)
-k r40/chat.css ':root:lang(en) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● Group chat · no @ goes to every AI; with @ only to those you @"}' ''
+k r40/chat.css ':root:lang(en) .box.ctr:has(>.frh:not(.one))>.send::before{content:"● Group chat · every AI here can read it · no @ asks all to reply; with @ only those you @"}' ''
 # CK632 那行字用重點色:淺色、奶油底上淡金字讀不清(reason: r45_group_marker_box)
 k r40/chat.css "font-weight:600;color:var(--text);pointer-events:none;" "font-weight:600;color:var(--gold);pointer-events:none;"
 # CK633 「回到最新」又比右上 CPU / 溫度膠囊胖(回到 38 px)(reason: r45_back_cap_same_height —— Andy 12-18「這一顆太胖了」)
@@ -1138,6 +1138,8 @@ k r40/widgets/r40-widgets.css ".aibback{height:32px;min-height:32px;font-size:12
 k r40/widgets/r40-widgets.css ".aibback>i{width:32px;height:32px}" ".aibback>i{width:38px;height:38px}"
 # CK635 箭頭圖示沒跟著縮,在小一號的圓裡塞滿(reason: r45_back_cap_scaled_not_squashed)
 k r40/widgets/r40-widgets.css ".aibback svg{width:15px;height:15px}" ".aibback svg{width:18px;height:18px}"
+# CK656 日文那行少了「全員読めます」那段(三個外語有一語少就紅)(reason: r45_group_marker_can_read_four_languages —— afb95 M1;改的是產生檔,r40_regen_equals_dist 也會紅)
+k r40/chat.css "共同チャット · ここの AI は全員読めます · @ なし" "共同チャット · @ なし"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
