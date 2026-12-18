@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=any
-# LV1–LV19, LJ1–LJ8, XB1–XB9 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
+# LV1–LV19, LJ1–LJ8, XB1–XB13 (model_seen.rs, seat_skills.rs, workspace.rs; 18992 12-18; 9ad07 r46 go, Andy 「沒有帶出
 # 數字版號，這非常重要」; afb95 H1–H4): each name the brand's CLI's own list gives (claude's
 # `initialize` models) shows what it runs, from the latest logged-in seat start of the account a new
 # seat takes; a name the list no longer gives is unknown again; an unchanged row keeps its time;
@@ -22,6 +22,9 @@ lj() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 lk() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail seat_skills::tests::a_login_is_read_from_the_answers_account_and_a_logged_out_one_never_passes \
         -- cargo test -p aibd --locked --lib seat_skills::tests::a_login_is_read_from_the_answers_account_and_a_logged_out_one_never_passes; }
+lc() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+        --expect-fail model_seen::tests::a_refused_login_says_which_listed_account_fields_were_there \
+        -- cargo test -p aibd --locked --lib model_seen::tests::a_refused_login_says_which_listed_account_fields_were_there; }
 lo() { python3 -I scripts/knife.py "$1" "$2" "$3" \
         --expect-fail model_seen::tests::only_the_version_body_reads_the_clis_list \
         -- cargo test -p aibd --locked --lib model_seen::tests::only_the_version_body_reads_the_clis_list; }
@@ -98,8 +101,7 @@ lj crates/aibd/src/model_seen.rs '            if alias_shape(n) {' '            
 # LJ7 rows left out are not capped (red on dropped_not_capped)
 lj crates/aibd/src/model_seen.rs '        .take(MAX_DROPPED_JOURNAL)' '        .take(MAX_DROPPED_JOURNAL + 1)'
 # LJ8 a list not believed is silent (red on not_believed_silent)
-lj crates/aibd/src/model_seen.rs '        Err(why) => vec![json!({"provider": brand, "why": why, "had_list": had})],' \
-   '        Err(why) => vec![json!({"provider": brand, "why": why, "had_list": had})].into_iter().filter(|_| false).collect(),'
+lj crates/aibd/src/model_seen.rs '            vec![line]' '            vec![line].into_iter().filter(|_| false).collect()'
 # XB1–XB9 (pv8 18992 FACTS-pv8-real-model-list 12-18: a real login gives no tokenSource; afb95 H4 kept)
 # XB1 an answer with no account object counts as logged in (red on logged_out_taken no_account)
 lk crates/aibd/src/seat_skills.rs '        None => Err("no_account"),' '        None => Ok(()),'
@@ -123,3 +125,12 @@ lk crates/aibd/src/seat_skills.rs '        Some(Value::String(_)) => Err("no_tok
 lk crates/aibd/src/seat_skills.rs '        Some(_) => Err("no_token_source"),' '        Some(_) => Ok(()),'
 # XB9 a field saying none names the account (red on logged_out_taken no_token_source)
 lk crates/aibd/src/seat_skills.rs '        .is_some_and(|w| !w.is_empty() && w != "none")' '        .is_some_and(|w| !w.is_empty())'
+# XB10–XB13 (afb95 REVIEW-H4-login-shape-pv8 C3, 9ad07 12-18: a refused list names its account fields, both ways)
+# XB10 a refused list does not say its account fields (red on keys_not_said)
+lc crates/aibd/src/model_seen.rs '            if why == "no_token_source" {' '            if why == "no_token_source" && false {'
+# XB11 another why says the account fields (red on keys_on_another_why)
+lc crates/aibd/src/model_seen.rs '            if why == "no_token_source" {' '            if why == "no_token_source" || why == "not_logged_in" {'
+# XB12 a name off the fixed list is said (red on odd_key_or_value_journalled)
+lc crates/aibd/src/seat_skills.rs 'const ACCOUNT_KEYS: [&str; 6] = [' 'const ACCOUNT_KEYS: [&str; 7] = ["zzOddKey",'
+# XB13 a listed field there is not said (red on keys_not_said)
+lc crates/aibd/src/seat_skills.rs '        .filter(|k| account.contains_key(**k))' '        .filter(|k| account.contains_key(**k) && **k != "email")'

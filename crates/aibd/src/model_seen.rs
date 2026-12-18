@@ -404,12 +404,14 @@ pub const LIST_UNKNOWN: &str = "model.list.unknown";
 /// What `brand`'s CLI itself listed (claude's `initialize` `models`, each `value` →
 /// `resolvedModel`) in a seat of account `by`: kept by [`Seen::learn_list`] when the seat is
 /// logged in (`login` Ok), else every row unknown again ([`Seen::forget_list`]) and the journal
-/// says why ([`LIST_UNKNOWN`]) (r46, 9ad07 12-18; afb95 H4).
+/// says why ([`LIST_UNKNOWN`]) (r46, 9ad07 12-18; afb95 H4), with `keys`, the names of the
+/// answer's account fields present ([`crate::seat_skills::account_keys`]).
 pub fn list_from(
     brand: &str,
     by: Option<&str>,
     login: Result<(), &'static str>,
     rows: &[(String, String)],
+    keys: &[&'static str],
 ) {
     let Some((store, path)) = HOME.get() else {
         return;
@@ -420,7 +422,7 @@ pub fn list_from(
         Ok(()) => seen.learn_list(brand, by, rows, &crate::sessions::now_rfc3339()),
         Err(_) => seen.forget_list(brand),
     };
-    for line in list_lines(brand, login, rows, changed) {
+    for line in list_lines(brand, login, rows, changed, keys) {
         journal_unknown(store, line);
     }
     if changed && save(path, &seen).is_err() {
@@ -527,15 +529,25 @@ fn shape_dropped(brand: &str, rows: &[(String, String)]) -> Vec<String> {
 }
 
 /// What one start's answer journals (9ad07 12-18: never silent): a list not believed (`why`,
-/// and whether one was there), or each row left out for its shape.
+/// and whether one was there), or each row left out for its shape. A list refused for
+/// `no_token_source` also says which account fields were there (`keys`: names of a fixed list
+/// only, never a value; afb95 REVIEW-H4-login-shape-pv8 C3, 9ad07 12-18: one preview try
+/// tells the real shape).
 fn list_lines(
     brand: &str,
     login: Result<(), &'static str>,
     rows: &[(String, String)],
     had: bool,
+    keys: &[&'static str],
 ) -> Vec<Value> {
     match login {
-        Err(why) => vec![json!({"provider": brand, "why": why, "had_list": had})],
+        Err(why) => {
+            let mut line = json!({"provider": brand, "why": why, "had_list": had});
+            if why == "no_token_source" {
+                line["account_keys"] = json!(keys);
+            }
+            vec![line]
+        }
         Ok(()) => shape_dropped(brand, rows)
             .into_iter()
             .map(|alias| json!({"provider": brand, "why": WHY_ID_SHAPE, "alias": alias}))
@@ -1083,7 +1095,7 @@ mod tests {
             "reason: hidden_again_not_said"
         );
         // a list not believed: always a line, with whether one was there
-        let lines = list_lines("claude", Err("not_logged_in"), &[], false);
+        let lines = list_lines("claude", Err("not_logged_in"), &[], false, &[]);
         assert_eq!(
             lines,
             [json!({"provider": "claude", "why": "not_logged_in", "had_list": false})],
@@ -1096,7 +1108,7 @@ mod tests {
             ("o p", "claude-x y"),
             ("default", "Default (recommended)"),
         ]);
-        let lines = list_lines("claude", Ok(()), &odd, true);
+        let lines = list_lines("claude", Ok(()), &odd, true, &[]);
         assert_eq!(
             lines,
             [
@@ -1115,7 +1127,7 @@ mod tests {
             .map(|i| (format!("a{i}"), format!("gpt-{i}")))
             .collect();
         assert_eq!(
-            list_lines("claude", Ok(()), &many, true).len(),
+            list_lines("claude", Ok(()), &many, true, &[]).len(),
             MAX_DROPPED_JOURNAL,
             "reason: dropped_not_capped"
         );
@@ -1210,6 +1222,45 @@ mod tests {
         }
     }
 
+    /// afb95 REVIEW-H4-login-shape-pv8 C3 (9ad07 12-18): a list refused for no_token_source
+    /// says which account fields of a fixed list were there, names only: never a value, never a
+    /// name off the list; another why says none.
+    #[test]
+    fn a_refused_login_says_which_listed_account_fields_were_there() {
+        let v = json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": "x", "response": {"account": {"tokenSource": "",
+            "email": "zz@example.invalid", "subscriptionType": "zz-sub", "zzOddKey": "zz-v"}}}});
+        let login = crate::seat_skills::login_of(&v);
+        assert_eq!(login, Err("no_token_source"));
+        let keys = crate::seat_skills::account_keys(&v);
+        let lines = list_lines("claude", login, &[], false, &keys);
+        assert_eq!(
+            lines[0]["account_keys"],
+            json!(["tokenSource", "subscriptionType", "email"]),
+            "reason: keys_not_said"
+        );
+        let said = json!(lines).to_string();
+        assert!(
+            !said.contains("zz"),
+            "reason: odd_key_or_value_journalled {said}"
+        );
+        let out = json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": "x", "response": {"account": {"tokenSource": "none",
+            "apiProvider": "firstParty"}}}});
+        let keys = crate::seat_skills::account_keys(&out);
+        let lines = list_lines(
+            "claude",
+            crate::seat_skills::login_of(&out),
+            &[],
+            false,
+            &keys,
+        );
+        assert!(
+            lines[0].get("account_keys").is_none(),
+            "reason: keys_on_another_why"
+        );
+    }
+
     /// afb95 REVIEW-H4-login-shape-pv8 C2: what a login answer journals is a fixed why only,
     /// never a value of its account.
     #[test]
@@ -1222,9 +1273,10 @@ mod tests {
             let v = json!({"type": "control_response", "response": {"subtype": "success",
                 "request_id": "x", "response": {"account": account}}});
             let login = crate::seat_skills::login_of(&v);
+            let keys = crate::seat_skills::account_keys(&v);
             let said = format!(
                 "{login:?} {}",
-                json!(list_lines("claude", login, &[], true))
+                json!(list_lines("claude", login, &[], true, &keys))
             );
             assert!(
                 !said.contains("zz"),

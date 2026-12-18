@@ -159,7 +159,13 @@ pub fn heard(session: &str, raw: &[u8]) -> bool {
         .seat_of(session)
         .and_then(|seat| crate::account_relay::turn_account(&seat))
         .and_then(|a| a["id"].as_str().map(str::to_owned));
-    crate::model_seen::list_from("claude", by.as_deref(), login_of(&v), &listed_of(&models));
+    crate::model_seen::list_from(
+        "claude",
+        by.as_deref(),
+        login_of(&v),
+        &listed_of(&models),
+        &account_keys(&v),
+    );
     let waiting = asked()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -245,6 +251,33 @@ fn logged_in(account: &serde_json::Map<String, Value>) -> Result<(), &'static st
             }
         }
     }
+}
+
+/// The account field names a refused list may say were there (afb95 REVIEW-H4-login-shape-pv8
+/// C3, 9ad07 12-18): this fixed list only, in this order.
+const ACCOUNT_KEYS: [&str; 6] = [
+    "tokenSource",
+    "apiKeySource",
+    "apiProvider",
+    "subscriptionType",
+    "email",
+    "organization",
+];
+
+/// Which [`ACCOUNT_KEYS`] the answer's `account` has: names only, never a value, never a
+/// name off the list (empty: no account object).
+pub fn account_keys(v: &Value) -> Vec<&'static str> {
+    let Some(account) = v
+        .pointer("/response/response/account")
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    ACCOUNT_KEYS
+        .iter()
+        .filter(|k| account.contains_key(**k))
+        .copied()
+        .collect()
 }
 
 /// The `(value, resolvedModel)` pairs of [`models_of`]'s rows (both already checked there).
