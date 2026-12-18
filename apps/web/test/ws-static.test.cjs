@@ -15849,9 +15849,16 @@ lateChecks.push((async () => {
     addEventListener: (t, f, c) => ON.push(t + (c ? ':cap' : '')),
     document: { documentElement: root, querySelector: () => null, querySelectorAll: () => [] } };
   vm.createContext(box); vm.runInContext(lk, box);
-  const K = box.window.r40look, h = K.body();
+  const K = box.window.r40look, h = K.body(), hs = h.replace(/<div class="lksoon"[\s\S]*?<\/div>$/, '');
   ok(root.dataset.accent === 'blue' && !('fsz' in root.dataset) && h.includes('aria-pressed="true" data-r40acc="blue"><i class="lkdot" data-st="background:#4da6ff"></i>藍</button>') && h.includes('aria-pressed="false" data-r40acc="gold"><i class="lkdot" data-st="background:#e0ab1f"></i>金(預設)</button>') && h.includes('data-r40gnd="paper"') && h.includes('data-r40acc="rose"') && (h.match(/data-r40lknew=/g) || []).length === 2
-    && !h.includes('字的大小') && !h.includes('theme.size') && !/data-r40fs|示範/.test(h), 'reason: r40_look_body ' + h);
+    && !hs.includes('字的大小') && !h.includes('theme.size') && !/data-r40fs|示範/.test(h), 'reason: r40_look_body ' + h);
+  // r45 預覽 7(9ad07,Andy「佈景的完整版沒有完成」):重點色下面三格「即將開放」— 只在最後、虛線、不能按、沒有值也不存
+  { const m = h.match(/<div class="lksoon" role="group" aria-label="即將開放">([\s\S]*?)<\/div>$/), g = m ? m[1] : '', I = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), C = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.css'), 'utf8'), X = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8');
+    const it = [...g.matchAll(/<span class="lks" aria-disabled="true"><b>([^<]+)<\/b><small>即將開放<\/small><\/span>/g)].map((x) => x[1]);
+    ok(m && h.indexOf('<h4>重點色</h4>') < h.indexOf('lksoon') && JSON.stringify(it) === '["字的大小","雙色與方向","律動"]' && g.replace(/<span class="lks" aria-disabled="true"><b>[^<]+<\/b><small>即將開放<\/small><\/span>/g, '') === ''
+      && !/<(button|input|select|a)\b|data-r40|tabindex|onclick/i.test(m[0]) && ['字的大小', '雙色與方向', '律動', '即將開放'].every((k) => new RegExp("'" + k + "': \\['[^']+', '[^']+', '[^']+'\\]").test(I))
+      && /\.lksoon \.lks\{[^}]*border:1px dashed var\(--dim\)[^}]*color:var\(--dim\)[^}]*cursor:default/.test(C) && !/lksoon/.test(X) && !/lksoon|即將開放/.test(lk.replace(/const SOON = [^\n]*\n/, '').replace(/\$\{SOON\}/, '').replace(/\/\/[^\n]*/g, '')),
+      'reason: r45_theme_soon ' + JSON.stringify(it)); }
   K._apply({ accent: 'gold' }); LS['aib.r40.look'] = '{"accent":"<x>"}';
   ok(!('accent' in root.dataset) && K._read().accent === 'gold', 'reason: r40_look_apply');
   ok(ON.includes('storage') && ON.includes('click:cap') && cd.includes("lk.src = 'r40-look.js';"), 'reason: r40_look_frame_follows');

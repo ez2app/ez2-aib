@@ -208,6 +208,8 @@ css = once(css, ".head.head{height:62px;box-sizing:border-box;padding:0 18px 0 2
   const left = css.match(/(?<!--(gold[\w-]*|ink|upd-[\w-]+|mc):)#(f3cb55|dfac2c|231a05|2b2514|14110a|8a6300)(?![0-9a-f])/i); if (left) { console.error('S30:還有寫死的金色 ' + left[0]); process.exit(1); }
   css = once(css, ":root{--gold2:#f6d778;", ":root{--gold-hi:#f3cb55;--gold-lo:#dfac2c;--gold-deep:#231a05;--gold-hov:#2b2514;--gold-cap:#14110a;--gold-tx:#8a6300;--gold2:#f6d778;", 'S30');
 }
+// S45(39ac5 12-18,9ad07 預覽 7):佈景面板重點色下面「即將開放」三格:虛線、淡字、游標不變手指(不能按)
+css = once(css, '.lb9 h4{margin:14px 0 8px;font-size:13px;color:var(--gold)}', '.lb9 h4{margin:14px 0 8px;font-size:13px;color:var(--gold)}.lksoon{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}.lksoon .lks{display:inline-flex;align-items:baseline;gap:6px;padding:6px 12px;border:1px dashed var(--dim);border-radius:999px;color:var(--dim);font-size:13px;cursor:default;user-select:none}.lksoon .lks b{font-weight:500}.lksoon .lks small{font-size:11.5px}', 'S45');
 // S31(b58db 12-15,9ad07 SPEC-host-plugin-seat-source A):左欄頭像左下 = 算力來源小標(r40-src.js 畫;右下品牌照舊)。r40-src 沒載好就不畫
 js = once(js, '<span class="sbm k-${o.brand}"><i></i></span></span>`;', '<span class="sbm k-${o.brand}"><i></i></span>${window.r40src?window.r40src.tag(o.code):\'\'}</span>`;', 'S31');
 // S31(39ac5 12-15,9ad07 q_25a88,Andy 定):專案頁勾了專案，到 AI 頁時那個專案的 AI 自動勾、排最上。

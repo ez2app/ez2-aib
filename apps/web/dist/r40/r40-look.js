@@ -116,8 +116,10 @@
   }
   function body() {
     const L = read();
-    return `<h4>底色</h4>${row(L, 'g')}${ED && ED.k === 'g' ? editor(L) : ''}<h4>重點色</h4>${row(L, 'a')}${ED && ED.k === 'a' ? editor(L) : ''}`;
+    return `<h4>底色</h4>${row(L, 'g')}${ED && ED.k === 'g' ? editor(L) : ''}<h4>重點色</h4>${row(L, 'a')}${ED && ED.k === 'a' ? editor(L) : ''}${SOON}`;
   }
+  // 還沒做的(9ad07 預覽 7,Andy「佈景的完整版沒有完成」「字型也不見了」):虛線、不能按、不存值,做好的那一版再換成真的
+  const SOON = '<div class="lksoon" role="group" aria-label="即將開放">' + ['字的大小', '雙色與方向', '律動'].map((t) => `<span class="lks" aria-disabled="true"><b>${t}</b><small>即將開放</small></span>`).join('') + '</div>';
   // 只重畫佈景這一塊
   // 哪一格開著(9ad07 12-17 r41 修):不能只比 aria-label,r40-i18n 換語系會把它換成 en / ja / ko,比不到就不重畫
   //   左下那格 #lbp 看 shell.js 的 LBC;整頁 .lbfull 沒有記哪一格,就收中文原字或四語表(r40i18n._T)裡它的譯字

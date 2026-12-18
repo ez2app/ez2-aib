@@ -1247,6 +1247,12 @@ k ../ws.js "{ S.whereBack = kw; S.whereBackAt = Date.now(); } };" "{ S.whereBack
 k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (true) return clearInterval(emptyT); sessRead(); }, 3000);"
 # RS667 左欄已經有席了還一直讀(沒停;r45_empty_page_rereads_sessions)
 k r40-data.js "if (S.open.length || ++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);" "if (++emptyN > 40) return clearInterval(emptyT); sessRead(); }, 3000);"
+# RS668 佈景面板又沒有「即將開放」那三格(Andy「佈景的完整版沒有完成」「字型也不見了」;9ad07 預覽 7;r45_theme_soon)
+k r40-look.js "\${ED && ED.k === 'a' ? editor(L) : ''}\${SOON}\`;" "\${ED && ED.k === 'a' ? editor(L) : ''}\`;"
+# RS669 「即將開放」的格子變成按得到(鍵盤停得進去,像是能用;r45_theme_soon)
+k r40-look.js '<span class="lks" aria-disabled="true">' '<span class="lks" aria-disabled="true" tabindex="0">'
+# RS670 「律動」少了英日韓(換語系時那一格還是中文;r45_theme_soon)
+k r40-i18n.js "    '律動': ['Motion', '動き', '움직임']," ""
 # RS0 對照刀(R18):只在一行註解後面加字,page_static 要照樣綠
 cargo run -q --locked -p aib-xtask -- knife-control --name RS0 \
   --mark apps/web/dist/r40/r40-data.js '// data-st → CSSOM(CSP 下唯一能用的方式)' \

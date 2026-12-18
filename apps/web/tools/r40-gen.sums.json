@@ -7,7 +7,7 @@
   },
   "shell.css": {
    "tool": "r40-split",
-   "sha256": "8d12c70ffa38c61d35d5f6aed44c9fb02e24164847dd85f289c88e03fb8fe468"
+   "sha256": "fb9e94927a9ddfcef659206aa1d828197def429af0653fa380110c98801846b7"
   },
   "shell.html": {
    "tool": "r40-split",
