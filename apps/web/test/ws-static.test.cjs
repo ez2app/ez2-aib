@@ -16557,6 +16557,12 @@ lateChecks.push((async () => {
     ok(R[0][0] === 'seat_model_set:fable' && R[0][1].startsWith('已換好:') && R[0][1].includes('當場換') && !R[0][2] && R[1][1].includes('這一輪做完就用新的') && R[2][0] === '' && R[2][1] === 'codex 換模型要重新啟動這一位;請在席位設定換' && R[2][2]
       && R[3][0] === '' && R[3][1].includes('沒辦法當場換成') && R[4][0] === 'seat_model_set:fable' && R[4][1].includes('沒辦法當場換成') && R[4][2] && R[5][1] === '' && R[6][1] === '沒換成:它正在做事,等這一輪做完再換' && R[6][2],
       'reason: r45_cmd_model_set_paths ' + JSON.stringify(R));
+  { // afb95 S3 / S4:清單名字完整相等、小寫比、不准前綴;名字或別名帶空白 / 隱形字元 / 超過 64 字 ⇒ 整列丟;第一次問 = 還沒到(null)
+    const C = mk('claude'); C.win.__ssk = () => ({ status: 200, j: { skills: [{ name: 'compact', aliases: ['c'] }, { name: 'bad name' }, { name: 'zw\u200b' }, { name: 'a'.repeat(65) }, { name: 'Clear' }, { name: 'ok', aliases: ['bad alias'] }, { name: 'x'.repeat(64) }] } });
+    const first = C.X.cmdKnown('seat_q', 'compact'); await new Promise((r) => setTimeout(r, 10));
+    const K = ['compact', 'c', 'clear', 'CLEAR', 'bad name', 'zw\u200b', 'a'.repeat(65), 'ok', 'comp', 'x'.repeat(64)].map((n) => C.X.cmdKnown('seat_q', n));
+    ok(first === null && JSON.stringify(K) === '[true,true,true,true,false,false,false,false,false,true]' && C.fetched.length === 1 && C.fetched[0][1] === 'seat_skills' && C.acts.length === 0, 'reason: r45_slash_list_names ' + JSON.stringify([first, K, C.fetched.length]));
+  }
   }
   // 9ad07 r45 P3:確認窗說當場換、換好卻寫重新啟動中,10 秒後還在 ⇒ 照 aibd 回的路寫、6 秒後收;非 claude 不寫當場換
   { const D = a.X._done, m = 'X';
@@ -18689,7 +18695,7 @@ lateChecks.push((async () => {
     const btn = { disabled: false, click() { st.clicks++; } };
     const inp = { id: 'inp', value: '', getBoundingClientRect: () => ({ left: 10, top: 600, width: 800 }), closest: (q) => (q === '.send' ? { querySelector: (x) => (x === '[data-send]' ? btn : null) } : null), dispatchEvent(ev) { if (H.input) H.input({ target: inp }); } };
     const ctx = { window: { innerHeight: 800, addEventListener() {}, __seatMode: () => mode, __seatModels: () => ({ list: ML, cur: 'claude-opus-5-5' }), __wsRender: () => { st.renders++; },
-      parent: { r40model: { cmdSet: (sid, b, m) => { st.sets.push([sid, b, m]); return Promise.resolve({ text: '已換好:' + m, bad: false }); } } } }, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => st.now || Date.now() }), JSON, RegExp,
+      parent: { r40model: { cmdSet: (sid, b, m) => { st.sets.push([sid, b, m]); return Promise.resolve({ text: '已換好:' + m, bad: false }); }, cmdKnown: (sid, n) => (st.known ? st.known.has(String(n).toLowerCase()) : null) } } }, Event: function (t) { this.type = t; }, Math, String, Object, Array, Map, Number, Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => st.now || Date.now() }), JSON, RegExp,
       document: { querySelector: (q) => (q === '[data-enter2]' && e2 !== null ? { checked: e2 === true } : null), addEventListener: (t, f) => { H[t] = f; }, getElementById: (id) => (id === 'inp' ? inp : null), createElement: () => { const el = { style: {}, setAttribute() {}, remove() { el.gone = 1; } }; made.push(el); return el; }, body: { append() {} } } };
     vm.createContext(ctx); vm.runInContext(src, ctx);
     const key = (v, k, extra) => { inp.value = v; const e = Object.assign({ target: inp, key: k || 'Enter', shiftKey: false, isComposing: false, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }, extra || {}); H.keydown(e); return e; };
@@ -18705,12 +18711,28 @@ lateChecks.push((async () => {
   const ef = a.key('/compact'), rf = a.rows().pop();
   const n0 = a.rows().length, eg = a.key('hello'), n1 = a.rows().length;
   ok(ea.prevented && va === '' && ra === '── 換成 Fable 5.2:送出中… ──' && JSON.stringify(a.st.sets[0]) === '["seat_x","","claude-fable-5-2"]' && a.st.clicks === 0 && eb.prevented && nb === 4 && noteb === '對不到「gpt5」。這一席可選:' && ec.prevented && pc && vc === '/model '
-    && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── /compact 已送出 ──' && !eg.prevented && n0 === n1,
+    && ed.prevented && rd === '── 已經是 Opus 5.5 ──' && ee.prevented && re === '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──' && !ef.prevented && rf === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && !eg.prevented && n0 === n1,
     'reason: r45_cmd_enter ' + JSON.stringify([ea.prevented, va, ra, eb.prevented, nb, noteb, ec.prevented, pc, vc, rd, re, rf, eg.prevented]));
   // 選單:↓ 再 Enter ⇒ 換成那一個 id、按送出;不在單席窗(共同對話)不攔
   const b = mk('seat_x'); b.key('/model'); const s0 = (b.X._st() || {}).sel; b.key('/model ', 'ArrowDown'); b.key('/model ', 'ArrowDown'); const s1 = (b.X._st() || {}).sel; b.key('/model ', 'Enter');
   const c = mk('shared'), ecx = c.key('/model gpt5');
   ok(s0 === 0 && s1 === 2 && b.inp.value === '' && b.st.clicks === 0 && b.st.sets.length === 1 && b.st.sets[0][2] === 'claude-sonnet-5-5' && !b.X._st() && !ecx.prevented && c.inp.value === '/model gpt5', 'reason: r45_cmd_picker ' + JSON.stringify([s0, s1, b.inp.value, b.st.clicks, ecx.prevented]));
+  { // 預覽 8 斜線指令放行(9ad07;afb95 PREREVIEW-pv8 S2–S6):頁面自己攔的先判;清單到了、沒有 ⇒ 不送;在清單 / 清單還沒到 ⇒ 照送,寫「已交給」;/heapdump 一律不開放
+    const z = mk('seat_x'); z.st.known = new Set(['compact', 'clear', 'heapdump', 'model', 'login']); // 清單裡有同名 custom 的 model / login(S2)
+    const k1 = z.key('/no-such-cmd'), r1 = z.rows().pop(), k2 = z.key('/compact'), r2 = z.rows().pop(), k3 = z.key('/heapdump'), r3 = z.rows().pop(), k4 = z.key('/model sonnet'), k5 = z.key('/login'), r5 = z.rows().pop(), k6 = z.key('/comp'), r6 = z.rows().pop();
+    const y = mk('seat_x'), k7 = y.key('/whatever'), r7 = y.rows().pop(); // 清單還沒到
+    const clk = (d, v) => { d.inp.value = v; const e = { target: { closest: (q) => (q === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; d.H.click(e); return e; };
+    const c1 = clk(z, '/no-such-cmd'), c2 = clk(z, '/clear'), rc = z.rows().pop(), c3 = clk(z, '/heapdump');
+    const sh = mk('shared'); sh.st.known = new Set(); const k8 = sh.key('/no-such-cmd');
+    ok(k1.prevented && r1 === '── 這一席沒有 /no-such-cmd 這個指令;沒有送出 ──' && !k2.prevented && r2 === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && k3.prevented && r3 === '── /heapdump 這個指令在這裡不開放 ──'
+      && k4.prevented && z.st.sets.length === 1 && k5.prevented && r5.startsWith('── /login 這裡不能用') && k6.prevented && r6 === '── 這一席沒有 /comp 這個指令;沒有送出 ──' && !k7.prevented && r7 === '── 已把 /whatever 交給這一席;有沒有照做,看它的回覆 ──'
+      && c1.prevented && !c2.prevented && rc === '── 已把 /clear 交給這一席;有沒有照做,看它的回覆 ──' && c3.prevented && !k8.prevented && !/已執行|等它回覆/.test(r2 + r7 + rc),
+      'reason: r45_slash_only_listed ' + JSON.stringify([k1.prevented, r1, k2.prevented, r2, k3.prevented, r3, k4.prevented, z.st.sets, r5, r6, k7.prevented, r7, c1.prevented, c2.prevented, rc, c3.prevented, k8.prevented]));
+    const isrc2 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
+    const tr2 = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc2, box); return box.r40i18n.t(x); };
+    const LL = [r1, r2, r3].flatMap((x) => ['en', 'ja', 'ko'].map((l) => tr2(l, x)));
+    ok(LL.every((x, i) => x && x !== [r1, r2, r3][Math.floor(i / 3)] && x.startsWith('── ') && x.includes(['/no-such-cmd', '/compact', '/heapdump'][Math.floor(i / 3)])), 'reason: r45_slash_lines_four_languages ' + JSON.stringify(LL));
+  }
   { // M4:整行打完按送出鈕也攔下走 seat_model_set(不當訊息送);一般的話照送;回來那一行照 cmdSet 寫,沒換成標 warn
     const d = mk('seat_x'), clk = (v) => { d.inp.value = v; const e = { target: { closest: (q) => (q === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; d.H.click(e); return e; };
     const c1 = clk('/model sonnet'), v1 = d.inp.value, c2 = clk('hello'); await new Promise((r) => setTimeout(r, 0));
@@ -18726,7 +18748,7 @@ lateChecks.push((async () => {
     const g = mk('seat_x', true), fg = g.key('/model sonnet');
     const h = mk('seat_x', true), fh = h.key('/compact', 'Enter', { metaKey: true }), rh = h.rows().pop();
     const o = mk('seat_x', null); o.st.now = 1e12; o.key('/compact'); o.inp.value = '/compact\n'; o.inp.selectionStart = o.inp.selectionEnd = o.inp.value.length; const late = o.key2(600); // 隔太久 = 又是第一下
-    ok(!f1.prevented && v1 === '/compact' && n1 === n0 && !f2.prevented && v2 === '/compact\n' && r2 === '── /compact 已送出 ──' && fg.prevented && g.st.sets.length === 1 && !fh.prevented && rh === '── /compact 已送出 ──' && o.rows().length === 0 && !late.prevented,
+    ok(!f1.prevented && v1 === '/compact' && n1 === n0 && !f2.prevented && v2 === '/compact\n' && r2 === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && fg.prevented && g.st.sets.length === 1 && !fh.prevented && rh === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && o.rows().length === 0 && !late.prevented,
       'reason: r45_cmd_enter_twice ' + JSON.stringify([f1.prevented, v1, n1, f2.prevented, v2, r2, fg.prevented, g.st.sets, rh, o.rows().length]));
     ok(fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8').includes('<input type="checkbox" class="e2c" data-enter2="1"${enter2On() ? \' checked\' : \'\'}>'), 'reason: r45_cmd_enter2_box_is_there'); // r40-cmd 看的就是 ws.js 畫的這個勾
   }
@@ -18760,8 +18782,8 @@ lateChecks.push((async () => {
     && W.includes("actItems(s.seat_id), typeof window !== 'undefined' && window.__r40Cmd ? window.__r40Cmd.rows(s.seat_id) : [], ") && CH.indexOf('<script src="r40-cmd.js">') > CH.indexOf('<script src="r40-qa-btn.js">'), 'reason: r45_cmd_hooked');
   const isrc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
-  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── /compact 已送出 ──'), tr('en', '對不到「gpt5」。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
-  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 보냄 ──|No match for "gpt5". This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
+  const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──'), tr('en', '對不到「gpt5」。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
+  ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 을(를) 이 자리에 넘겼습니다. 실행 여부는 답장을 보세요 ──|No match for "gpt5". This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
 })());
 // r45 截圖標註窗第一顆(b58db 12-17;9ad07 DESIGN-shot-editor §1 / §3,Andy 19:0x「圈、箭頭拉的時候都是方框」「一進去要先按整張」)
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');

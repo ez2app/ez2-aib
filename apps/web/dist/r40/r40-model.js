@@ -182,5 +182,23 @@
       return { text: tr('沒換成:{w}', { w: (window.r40owner && window.r40owner.said(e)) || (NOT[c] && tr(NOT[c])) || (/^(finger|owner_check)_/.test(c) ? tr('沒有通過本人驗證') : '') || c || tr('沒有回應') }), bad: true };
     }
   }
-  window.r40model = { differs, ask, go, inject, cmdSet, _st: () => ({ ask: ask0, busy, note, shut: !!shut }), _done: doneText, _TR: TR, tr };
+  // 預覽 8 斜線指令放行(9ad07;18992 FACTS-claude-commands-act-18992-1218:清單裡的送進管道都被當指令接,清單外的被當一般文字交給模型):
+  //   這一席自己報的指令清單(seat_skills 的 skills[].name / aliases)。afb95 S1:清單只決定送不送、怎麼說,不給任何權限;
+  //   S3 名字完整相等、小寫比,不准前綴;名字或別名帶空白 / 隱形字元 / 超過 64 字 ⇒ 那一整列丟掉(不截)。60 秒內不重讀;還沒說過的 8 秒後可再問;不輪詢
+  const CMDS = new Map();
+  const okName = (n) => typeof n === 'string' && n.length > 0 && n.length <= 64 && /^[\p{L}\p{N}][\p{L}\p{N}:._-]*$/u.test(n);
+  function cmdLoad(sid) {
+    if (!sid) return; const o = CMDS.get(sid) || { names: null, at: 0, busy: false }; CMDS.set(sid, o);
+    if (o.busy || (o.at && Date.now() - o.at < (o.names ? 60000 : 8000))) return;
+    o.busy = true;
+    Promise.resolve().then(() => plainAct({ type: 'seat_skills', seat_id: sid })).then((r) => {
+      const L = r && Array.isArray(r.skills) ? r.skills : null; if (!L) return;
+      const N = new Set();
+      for (const x of L) { const ns = [x && x.name].concat(x && Array.isArray(x.aliases) ? x.aliases : []); if (ns.every(okName)) ns.forEach((n) => N.add(n.toLowerCase())); }
+      o.names = N;
+    }, () => { /* 讀不到:照「清單還沒到」 */ }).then(() => { o.busy = false; o.at = Date.now(); });
+  }
+  // true = 清單裡有;false = 清單到了、沒有;null = 清單還沒到(照送,那一行照實寫「已交給」)
+  function cmdKnown(sid, name) { const o = CMDS.get(sid); if (!o || !o.names) { cmdLoad(sid); return null; } return o.names.has(String(name).toLowerCase()); }
+  window.r40model = { differs, ask, go, inject, cmdSet, cmdLoad, cmdKnown, _st: () => ({ ask: ask0, busy, note, shut: !!shut }), _done: doneText, _TR: TR, tr };
 })();

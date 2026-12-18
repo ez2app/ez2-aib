@@ -1168,6 +1168,24 @@ k r40/r40-cmd.js "if (R && typeof R.verRefresh === 'function') R.verRefresh().th
 k r40/r40-model.js "window.r40data.verRefresh().catch(() => {}); // M2:換過去" "void 0; // M2:換過去"
 # CK706 對話框 /model 換好之後不重讀 /version(reason: r45_ver_refresh_after_cmd_model —— M2 + M4)
 k r40/r40-model.js "window.r40data.verRefresh().catch(() => {}); // M2:對話框" "void 0; // M2:對話框"
+# CK715 清單裡有同名 custom 的 model,就改照字送給 CLI(reason: r45_slash_only_listed —— afb95 PREREVIEW-pv8 S2:頁面自己攔的先判)
+k r40/r40-cmd.js "if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }" "if (c.name === 'model' && known(s, c.name) !== true) { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }"
+# CK716 清單到了、沒有這個名字也照送(會被當一般文字丟給模型)(reason: r45_slash_only_listed —— 18992 FACTS:清單外的被當文字)
+k r40/r40-cmd.js "if (known(s, c.name) === false) {" "if (false) {"
+# CK717 /heapdump 照送(會在席的家目錄桌面寫大檔)(reason: r45_slash_only_listed —— 9ad07)
+k r40/r40-cmd.js "const OFF = { heapdump: '這個指令在這裡不開放' };" "const OFF = {};"
+# CK718 送出後那行寫成「已執行」(reason: r45_slash_only_listed —— afb95 S5)
+k r40/r40-cmd.js "say(s, '已把 /' + c.name + ' 交給這一席;有沒有照做,看它的回覆')" "say(s, '/' + c.name + ' 已執行')"
+# CK719 按送出鈕的路不看清單(reason: r45_slash_only_listed —— 跟 Enter 同一條)
+k r40/r40-cmd.js "        if (blocked(s, c)) {" "        if (false) {"
+# CK720 名字或別名帶空白 / 隱形字元的列也收(reason: r45_slash_list_names —— afb95 S3)
+k r40/r40-model.js "if (ns.every(okName)) ns.forEach(" "ns.forEach("
+# CK721 名字不轉小寫,/Clear 對不到 clear(reason: r45_slash_list_names —— S3 小寫正規化)
+k r40/r40-model.js "N.add(n.toLowerCase())" "N.add(n)"
+# CK722 超過 64 字的名字也收(reason: r45_slash_list_names —— afb95 S4)
+k r40/r40-model.js "n.length > 0 && n.length <= 64 &&" "n.length > 0 &&"
+# CK723 「已交給」那行少了外語(reason: r45_slash_lines_four_languages —— 9ad07 四語)
+k r40/r40-i18n.js "['── 已把 /{x} 交給這一席;有沒有照做,看它的回覆 ──', [" "['── 已把 /{x} 交給這一席X;有沒有照做,看它的回覆 ──', ["
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

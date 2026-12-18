@@ -103,6 +103,16 @@
     if (H.length === 1) { const m = H[0]; if (m.id === M.cur) say(s, '已經是 ' + (m.label || m.id)); else setModel(s, m); return; }
     if (H.length > 1) open(s, H); else open(s, L, '對不到「' + c.arg + '」。這一席可選:');
   }
+  // 預覽 8 斜線指令放行(9ad07;afb95 PREREVIEW-pv8 S2–S5):頁面自己攔的先判(NOT_HERE、OFF、/model),再看這一席的清單(外框 r40model.cmdKnown);
+  //   清單到了、沒有這個名字 ⇒ 不送;在清單裡或清單還沒到 ⇒ 照送,那一行寫實話「已交給」(S5:不寫已執行、不寫等它回覆 —— /clear 不回文字)
+  const OFF = { heapdump: '這個指令在這裡不開放' }; // 9ad07:會在席的家目錄桌面寫大檔;只這一條
+  function known(s, name) { try { const X = window.parent && window.parent !== window ? window.parent.r40model : null; return X && typeof X.cmdKnown === 'function' ? X.cmdKnown(s, name) : null; } catch (e) { return null; } }
+  function blocked(s, c) {
+    if (Object.prototype.hasOwnProperty.call(OFF, c.name)) { say(s, '/' + c.name + ' ' + OFF[c.name], 'warn'); return true; }
+    if (known(s, c.name) === false) { say(s, '這一席沒有 /' + c.name + ' 這個指令;沒有送出', 'warn'); return true; }
+    return false;
+  }
+  const handed = (s, c) => say(s, '已把 /' + c.name + ' 交給這一席;有沒有照做,看它的回覆');
   // ws.js 的「連按兩次 Enter 送出」:看輸入框旁那個勾(ws.js enter2Box,每個送出框都畫;不另讀瀏覽器儲存);找不到 = 開(ws.js 沒存過也是開)
   let E2at = 0;
   const enter2On = () => { const c = document.querySelector('[data-enter2]'); return c ? c.checked === true : true; };
@@ -128,19 +138,30 @@
       return;
     }
     if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }
+    if (blocked(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (!sends) return later(); // /compact 等其他指令同一條:這一下不送就不說已送出
-    say(s, '/' + c.name + ' 已送出');
+    handed(s, c);
   }, true);
   document.addEventListener('input', (e) => {
     const t = e.target; if (!t || t.id !== 'inp') return;
     const s = seat(), c = parse(t.value);
     if (P) { if (!c || c.name !== 'model') { shut(); return; } const L = models(P.seat).list || []; P.items = c.arg ? match(c.arg, L) : L; P.note = P.items.length ? '' : '對不到「' + c.arg + '」。這一席可選:'; if (!P.items.length) P.items = L; P.sel = Math.min(P.sel, P.items.length - 1); draw(); return; }
     if (s && /^\s*\/model\s+$/i.test(t.value) && (models(s).list || []).length) open(s, models(s).list);
+    if (s && c) known(s, ''); // 打了 / 就先請外框讀這一席的清單(按 Enter 時多半已經到了)
   }, true);
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;
     // 整行打完按送出鈕:/model 一樣攔下走 seat_model_set(M4)
-    if (t.closest('[data-send]')) { const i = inp(), s = seat(), c = i && parse(i.value); if (s && c && c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); shut(); modelCmd(s, c); return; } }
+    if (t.closest('[data-send]')) {
+      const i = inp(), s = seat(), c = i && parse(i.value);
+      if (s && c && c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); shut(); modelCmd(s, c); return; }
+      // 其他指令按送出鈕:跟 Enter 同一條(這裡不能用 / 不開放 / 這一席沒有 ⇒ 不送;其他照送、寫已交給)
+      if (s && c) {
+        if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) { e.preventDefault(); e.stopImmediatePropagation(); say(s, '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做'), 'warn'); return; }
+        if (blocked(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+        handed(s, c);
+      }
+    }
     if (!P) return;
     const r = t.closest('[data-cmdpick]'); if (r) { e.preventDefault(); choose(Number(r.dataset.cmdpick)); return; }
     if (!t.closest('.cmdpop') && t.id !== 'inp') shut();
