@@ -19031,10 +19031,12 @@ lateChecks.push((async () => {
       'reason: r46_slash_measured ' + JSON.stringify([r, got]));
   }
   { // r46 打字 /clear(18992 DESIGN-conversation-reset r5、q_da9c1f):aibd 不在輸出寫字;頁面照 seat_input 的回應寫 —— 成功(by:"typed")寫用了哪份交接單、幾點;409 每個碼一句白話;
-    //   claude 席(或不知道哪一家)的 /clear、/reset、/new 不寫「已交給」、不被「這一席沒有這個指令」擋;codex 的 /new 照舊寫已交給
+    //   aibd 列了 capabilities.typed_clear 且確定是 claude 席:/clear、/reset、/new 不寫「已交給」、不被「這一席沒有這個指令」擋;codex 的 /new 照舊
+    //   沒列能力、或讀不到是哪一家 ⇒ 和 r45 一樣(afb95 M1 L1、aeb5c M1)
     const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), blk = W.slice(W.indexOf('  const CLR_RE = '), W.indexOf('  async function hoClear(id) {'));
-    const said = [], cx = { S: { wait: { s1: {} }, ho: { s1: {} } }, String, Number, Date, window: { __r40Cmd: { _say: (id, t, k) => said.push([id, t, k]) } } }; vm.createContext(cx);
-    vm.runInContext(blk + '\nthis.F = { CLR_RE, CLR_ERR, clrDone };', cx);
+    const said = [], cx = { S: { wait: { s1: {} }, ho: { s1: {} }, version: null }, String, Number, Date, window: { __r40Cmd: { _say: (id, t, k) => said.push([id, t, k]) } } }; vm.createContext(cx);
+    vm.runInContext(blk + '\nthis.F = { CLR_RE, CLR_ERR, clrDone, typedClear };', cx);
+    const tc = [null, {}, { capabilities: {} }, { capabilities: { typed_clear: 'true' } }, { capabilities: { typed_clear: true } }].map((v) => { cx.S.version = v; return cx.F.typedClear(); }).join();
     const at = '2026-12-18T04:05:00Z', d = new Date(at), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
     const t1 = cx.F.clrDone('s1', { by: 'typed', first_line: true, kept: true, handoff: { name: 'x/HANDOFF-ab12c-1218.md', at } }), used = cx.S.hoUsed && cx.S.hoUsed.s1, gone = !('s1' in cx.S.wait) && !('s1' in cx.S.ho);
     said.length = 0; const t2 = cx.F.clrDone('s2', { by: 'typed', first_line: false, kept: false, handoff: { name: 'HANDOFF-ab12c-1218.md', at } }), s2 = said.map((x) => x[2]).join(), u2 = cx.S.hoUsed.s2;
@@ -19042,26 +19044,29 @@ lateChecks.push((async () => {
     const I = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), has4 = (z) => I.includes("['" + z + "', ['") || I.includes('["' + z + '", [');
     const msgs = Object.values(cx.F.CLR_ERR).concat(['已用交接單 {x}({y})清空,開了新的一段', '第一句沒送進去:交接單還沒用掉,可以直接對它打字', '這次沒記住新對話,之後「再啟動」會回到舊對話']);
     ok(t1 === '已用交接單 HANDOFF-ab12c-1218.md(' + hm + ')清空,開了新的一段' && used === at && gone && said.length === 3 && s2 === ',warn,warn' && u2 === undefined && t2 === said[0][1]
-      && re === 'true,true,true,true,false,false' && Object.keys(cx.F.CLR_ERR).sort().join() === 'clear_takes_no_words,clear_use_button,handoff_changed,handoff_path_outside,handoff_stale,no_handoff,seat_busy,stop_unconfirmed'
+      && re === 'true,true,true,true,false,false' && Object.keys(cx.F.CLR_ERR).sort().join() === 'clear_takes_no_words,clear_use_button,handoff_changed,handoff_path_outside,handoff_stale,idempotency_conflict,no_handoff,restart_refused,seat_busy,stop_unconfirmed' && tc === 'false,false,false,false,true'
       && msgs.every((z) => has4(z) && has4('── ' + z + ' ──')) && !/已清空|已刪除|永久/.test(msgs.join() + blk)
-      && W.includes("if (CLR_RE.test(text)) { const m = CLR_ERR[e && (e.code || (e.body && e.body.code))]; if (m) { e.pageMsg = m; clrSay(seatId, m, true); } } throw e; }")
+      && W.includes('window.__typedClear = () => typedClear();') && W.includes("if (typedClear() && CLR_RE.test(text)) { const m = CLR_ERR[e && (e.code || (e.body && e.body.code))]; if (m) { e.pageMsg = m; clrSay(seatId, m, true); } } throw e; }")
       && W.includes("    if (r && r.by === 'typed' && CLR_RE.test(text)) return clrDone(seatId, r);") && W.includes("=== 'clear_not_a_card_answer') return '卡片的答案不能是 /clear;卡片還在,請選一個答案';") && has4('卡片的答案不能是 /clear;卡片還在,請選一個答案'),
-      'reason: r46_clear_typed_page ' + JSON.stringify([t1, used, gone, said, re]));
-    const run = (prov, t) => { const g = mk('seat_x'); g.win.parent.r40data = { _se: { seats: [{ seat_id: 'seat_x', provider: prov }] } }; g.win.parent.r40model = Object.assign(g.win.parent.r40model || {}, { cmdKnown: () => false }); const e = g.key(t), r = g.rows().pop() || ''; return [e.prevented, r]; };
-    const q = [run('claude', '/clear'), run('claude', '/reset'), run('codex', '/new'), run('codex', '/compact')];
+      'reason: r46_clear_typed_page ' + JSON.stringify([t1, used, gone, said, re, tc]));
+    const run = (prov, t, cap, know) => { const g = mk('seat_x'); if (cap !== undefined) g.win.__typedClear = () => cap; g.win.parent.r40data = { _se: { seats: [{ seat_id: 'seat_x', provider: prov }] } }; g.win.parent.r40model = Object.assign(g.win.parent.r40model || {}, { cmdKnown: () => know === true }); const e = g.key(t), r = g.rows().pop() || ''; return [e.prevented, r]; };
+    const q = [run('claude', '/clear', true), run('claude', '/reset', true), run('codex', '/new', true), run('codex', '/compact', true)];
     ok(!q[0][0] && q[0][1] === '' && !q[1][0] && q[1][1] === '' && q[2][0] && q[2][1] === '── 這一席沒有 /new 這個指令;沒有送出 ──' && q[3][0],
       'reason: r46_clear_typed_cmd ' + JSON.stringify(q));
+    const said1 = (n) => '── 已把 /' + n + ' 交給這一席;有沒有照做,看它的回覆 ──', no1 = (n) => '── 這一席沒有 /' + n + ' 這個指令;沒有送出 ──';
+    const old = []; for (const [prov, cap] of [['claude', false], ['claude', undefined], ['', true]]) for (const n of ['clear', 'reset', 'new']) { const a = run(prov, '/' + n, cap, true), b = run(prov, '/' + n, cap, false); old.push(!a[0] && a[1] === said1(n) && b[0] && b[1] === no1(n) ? 1 : [prov, cap, n, a, b]); }
+    ok(old.length === 9 && old.every((x) => x === 1), 'reason: r46_clear_no_capability_as_before ' + JSON.stringify(old));
   }
   { // 預覽 8 斜線指令放行(9ad07;afb95 PREREVIEW-pv8 S2–S6):頁面自己攔的先判;清單到了、沒有 ⇒ 不送;在清單 / 清單還沒到 ⇒ 照送,寫「已交給」;/heapdump 一律不開放
     const z = mk('seat_x'); z.st.known = new Set(['compact', 'clear', 'heapdump', 'model', 'login']); // 清單裡有同名 custom 的 model / login(S2)
     const k1 = z.key('/no-such-cmd'), r1 = z.rows().pop(), k2 = z.key('/compact'), r2 = z.rows().pop(), k3 = z.key('/heapdump'), r3 = z.rows().pop(), k4 = z.key('/model sonnet'), k5 = z.key('/login'), r5 = z.rows().pop(), k6 = z.key('/comp'), r6 = z.rows().pop();
     const y = mk('seat_x'), k7 = y.key('/whatever'), r7 = y.rows().pop(); // 清單還沒到
     const clk = (d, v) => { d.inp.value = v; const e = { target: { closest: (q) => (q === '[data-send]' ? {} : null) }, prevented: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {} }; d.H.click(e); return e; };
-    const c1 = clk(z, '/no-such-cmd'), c2 = clk(z, '/compact'), rc = z.rows().pop(), c3 = clk(z, '/heapdump');
+    const c1 = clk(z, '/no-such-cmd'), c2 = clk(z, '/clear'), rc = z.rows().pop(), c3 = clk(z, '/heapdump');
     const sh = mk('shared'); sh.st.known = new Set(); const k8 = sh.key('/no-such-cmd');
     ok(k1.prevented && r1 === '── 這一席沒有 /no-such-cmd 這個指令;沒有送出 ──' && !k2.prevented && r2 === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' && k3.prevented && r3 === '── /heapdump 這個指令在這裡不開放 ──'
       && k4.prevented && z.st.sets.length === 1 && k5.prevented && r5.startsWith('── /login 這裡不能用') && k6.prevented && r6 === '── 這一席沒有 /comp 這個指令;沒有送出 ──' && !k7.prevented && r7 === '── 已把 /whatever 交給這一席;有沒有照做,看它的回覆 ──'
-      && c1.prevented && !c2.prevented && rc === '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──' /* r46:/clear 改由 aibd 照交接單清空、不寫已交給(r46_clear_typed_cmd),送出鈕這條改用 /compact */ && c3.prevented && !k8.prevented && !/已執行|等它回覆/.test(r2 + r7 + rc),
+      && c1.prevented && !c2.prevented && rc === '── 已把 /clear 交給這一席;有沒有照做,看它的回覆 ──' && c3.prevented && !k8.prevented && !/已執行|等它回覆/.test(r2 + r7 + rc),
       'reason: r45_slash_only_listed ' + JSON.stringify([k1.prevented, r1, k2.prevented, r2, k3.prevented, r3, k4.prevented, z.st.sets, r5, r6, k7.prevented, r7, c1.prevented, c2.prevented, rc, c3.prevented, k8.prevented]));
     const isrc2 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8');
     const tr2 = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc2, box); return box.r40i18n.t(x); };

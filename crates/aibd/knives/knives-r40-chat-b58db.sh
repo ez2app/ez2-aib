@@ -1415,13 +1415,19 @@ k ws.js 'if (m) { e.pageMsg = m; clrSay(seatId, m, true); }' 'if (false) { e.pag
 # CK810 claude 席打 /clear 還寫「已交給這一席」(其實是 aibd 照交接單清空)(reason: r46_clear_typed_cmd)
 k r40/r40-cmd.js '    if (clrHere(s, c)) return; // r46' '    // r46'
 # CK811 codex 席的 /new 也當成清空(不寫已交給、不擋清單外)(reason: r46_clear_typed_cmd —— 18992 N3)
-k r40/r40-cmd.js "['', 'claude'].includes(brandOf(s, ''))" 'true'
+k r40/r40-cmd.js "clrOn() && brandOf(s, '') === 'claude'" 'clrOn()'
 # CK812 /clearx 也當成 /clear(reason: r46_clear_typed_page)
 k ws.js 'const CLR_RE = /^\s*\/(clear|reset|new)(\s|$)/i;' 'const CLR_RE = /^\s*\/(clear|reset|new)/i;'
 # CK813 第一句沒送進去也把交接單標成用掉(那份其實還在板上)(reason: r46_clear_typed_page)
 k ws.js "if (r.first_line !== false && typeof h.at === 'string')" "if (typeof h.at === 'string')"
 # CK814 卡片答案打 /clear 被拒時頁面露代號(reason: r46_clear_typed_page)
 k ws.js "=== 'clear_not_a_card_answer') return" "=== 'clear_not_a_card_answer_x') return"
+# CK832 aibd 沒列 typed_clear 也當成會照交接單清空(對話被清掉、畫面一句話都沒有;reason: r46_clear_no_capability_as_before)
+k r40/r40-cmd.js "&& clrOn() && brandOf(s, '')" "&& brandOf(s, '')"
+# CK833 讀不到是哪一家也當成 claude(reason: r46_clear_no_capability_as_before —— afb95 L1)
+k r40/r40-cmd.js "brandOf(s, '') === 'claude';" "['', 'claude'].includes(brandOf(s, ''));"
+# CK834 能力不是 true 也算有(reason: r46_clear_typed_page)
+k ws.js 'S.version.capabilities.typed_clear === true' 'S.version.capabilities.typed_clear'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

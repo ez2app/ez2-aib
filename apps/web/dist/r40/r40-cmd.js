@@ -168,8 +168,10 @@
     if (known(s, c.name) === false && !clrHere(s, c)) { say(s, '這一席沒有 /' + c.name + ' 這個指令;沒有送出', 'warn'); return true; }
     return false;
   }
-  // r46 打字 /clear(18992 r5):只有 claude 席會被 aibd 接走;不知道是哪一家 ⇒ 也不寫「已交給」(寧可少說)
-  const clrHere = (s, c) => /^(clear|reset|new)$/.test(c.name) && ['', 'claude'].includes(brandOf(s, ''));
+  // r46 打字 /clear(18992 r5):aibd 列了 capabilities.typed_clear、而且確定是 claude 席 ⇒ aibd 照交接單清空,結果由 ws.js 寫;
+  //   沒列、或讀不到是哪一家 ⇒ 和 r45 一樣(看清單、寫「已交給」;afb95 M1 L1)
+  const clrOn = () => typeof window.__typedClear === 'function' && window.__typedClear() === true;
+  const clrHere = (s, c) => /^(clear|reset|new)$/.test(c.name) && clrOn() && brandOf(s, '') === 'claude';
   const handed = (s, c) => say(s, '已把 /' + c.name + ' 交給這一席;有沒有照做,看它的回覆');
   // ws.js 的「連按兩次 Enter 送出」:看輸入框旁那個勾(ws.js enter2Box,每個送出框都畫;不另讀瀏覽器儲存);找不到 = 開(ws.js 沒存過也是開)
   let E2at = 0;
