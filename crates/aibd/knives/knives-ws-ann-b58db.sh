@@ -115,6 +115,16 @@ k ws.js "const g = (typeof ANN === 'object' && ANN && ANN.img) || s," "const g =
 k ws.css ".annc .annpop[hidden]{display:none}" ".annc .annpop[data-x]{display:none}"
 # AN53 號碼工具放好一個之後,下一下點空白先被當「取消選取」,連點三下只放兩個(aeb5c VERIFY-r45-pv2-ann L1;reason: r45_ann_num_one_click_each)
 k ws.js "    if (!moved && ANN.sel != null && ANN.tool !== 'num') { ANN.sel = null;" "    if (!moved && ANN.sel != null) { ANN.sel = null;"
+# AN54 按 🗑 刪掉 / 改色之後編輯列藏起來或重畫,焦點掉到 body,⌘Z / Esc 沒反應(aeb5c 預覽 3 andymini 實走、9ad07 讀碼;reason: r45_ann_focus_after_hide)
+k ws.js "  function annPop() { const a0 = annFocusFrom(); annPop0(); annFocusBack(a0); }" "  function annPop() { const a0 = annFocusFrom(); annPop0(); }"
+# AN55 列整排重畫、按的那顆被換掉(不在畫面上了)時不認,焦點留在 body(9ad07 讀碼的第 2 處;reason: r45_ann_focus_after_redraw)
+k ws.js "if (document.activeElement !== a || !a.isConnected || a.disabled ||" "if (a.disabled ||"
+# AN56 ↶ 復原到底那顆被停用,焦點跟著掉(reason: r45_ann_focus_after_disable)
+k ws.js "  function annBtns() { const a0 = annFocusFrom(); annBtns0(); annFocusBack(a0); }" "  function annBtns() { const a0 = annFocusFrom(); annBtns0(); }"
+# AN57 改字框按 Esc 收起來,焦點掉到 body(reason: r45_ann_focus_after_text)
+k ws.js "e.stopPropagation(); ANN.el.focus({ preventScroll: true }); } // 改字框收起來" "e.stopPropagation(); } // 改字框收起來"
+# AN58 改字框按 Enter 放好字收起來,焦點掉到 body(reason: r45_ann_focus_after_text)
+k ws.js "t._i = null; ANN.el.focus({ preventScroll: true }); annDraw();" "t._i = null; annDraw();"
 # 彙總:不咬的把數
 if [ -n "$KNIFE_MISS" ]; then echo "knives-ws-ann-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-ws-ann-b58db: 全咬"

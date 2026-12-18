@@ -8792,7 +8792,12 @@
     const zm = o.t === 'zoom' ? [2, 3].map((z) => `<button type="button" class="k${(o.z || 2) === z ? ' on' : ''}" data-annpz="${z}">${z} 倍</button>`).join('') : '';
     return g(cols) + g(ws) + g(tx) + g(nm) + g(zm) + '<button type="button" class="k" data-annpdup="1">⧉ 再一個</button><button type="button" class="k" data-annpdel="1">🗑 刪掉</button>';
   }
-  function annPop() {
+  // 焦點在標註窗裡的鈕 / 改字框:那一塊藏起來(.annpop[hidden] 真的 display:none 之後)、整排重畫、或鈕被停用 ⇒ 焦點掉到 body,
+  //   鍵盤只掛在標註窗(annKey)⇒ ⌘Z / Esc 收不到(aeb5c 預覽 3 andymini 實走:按 🗑 後 activeElement=BODY)。動之前記下焦點在哪,動完不在了就放回標註窗本身
+  function annFocusFrom() { const d = ANN.el, a = typeof document === 'object' ? document.activeElement : null; return d && a && a !== d && d.contains(a) ? a : null; }
+  function annFocusBack(a) { const d = ANN.el; if (!a || !d) return; if (document.activeElement !== a || !a.isConnected || a.disabled || (a.closest && a.closest('[hidden]'))) d.focus({ preventScroll: true }); }
+  function annPop() { const a0 = annFocusFrom(); annPop0(); annFocusBack(a0); } // 🗑 刪掉 / Esc / ⌘Z 到沒有選取 / 開始拖 ⇒ 列藏起來;改色、改粗細、⧉ ⇒ 列重畫、按的那顆被換掉
+  function annPop0() {
     const d = ANN.el; if (!d) return; const C = d.querySelector('.annc'); if (!C) return;
     let P = d.querySelector('.annpop'); const o = ANN.sel != null ? ANN.ops[ANN.sel] : null;
     if (!o || ANN.grab || ANN.drag) { if (P) P.hidden = true; return; }
@@ -8862,7 +8867,8 @@
     ANN.crop = r; ANN.work = c; annFit(); annDraw(); annBtns();
     const st = ANN.el.querySelector('[data-annst]'); if (st) st.textContent = `${c.width} × ${c.height} · 選工具在圖上拖 · ${annKeyName('⌘Z')} 復原`;
   }
-  function annBtns() {
+  function annBtns() { const a0 = annFocusFrom(); annBtns0(); annFocusBack(a0); } // ↶ 復原到底、↷ 重做到底 ⇒ 那顆停用;按「整張」⇒ 它藏起來
+  function annBtns0() {
     const d = ANN.el; if (!d) return;
     for (const b of d.querySelectorAll('[data-anntool]')) { b.disabled = !ANN.crop; b.classList.toggle('on', ANN.crop && b.dataset.anntool === ANN.tool); }
     d.querySelector('[data-annpick]').disabled = false; d.querySelector('[data-annpick]').classList.toggle('on', ANN.picking);
@@ -8938,8 +8944,8 @@
       if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); const t = e.target, v = t.value.trim();
         if (v && t._i != null && ANN.ops[t._i]) { annSnap(); ANN.ops[t._i].s = v; ANN.sel = t._i; } // 改字(編輯列「改字」)
         else if (v) { annSnap(); ANN.ops.push({ t: 'text', col: ANN.col, a: t._p, b: t._p, r: { x: t._p.x, y: t._p.y, w: 0, h: 0 }, s: v, f: 22 }); ANN.sel = ANN.ops.length - 1; }
-        t.hidden = true; t._i = null; annDraw(); annBtns(); annPop(); }
-      if (e.key === 'Escape') { e.target.hidden = true; e.stopPropagation(); }
+        t.hidden = true; t._i = null; ANN.el.focus({ preventScroll: true }); annDraw(); annBtns(); annPop(); } // 改字框收起來:焦點放回標註窗
+      if (e.key === 'Escape') { e.target.hidden = true; e.stopPropagation(); ANN.el.focus({ preventScroll: true }); } // 改字框收起來:焦點放回標註窗(不然掉到 body)
       return;
     }
     if (e.key === 'Escape') { e.preventDefault(); if (ANN.sel != null) { ANN.sel = null; annDraw(); return annPop(); } return annClose(); } // 有選到:先取消選取;再按一次才關窗

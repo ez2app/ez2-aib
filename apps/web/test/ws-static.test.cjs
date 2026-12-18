@@ -18675,6 +18675,53 @@ lateChecks.push((async () => {
     const R = mk('rect'), FR = run(R);
     R.ops.push({ t: 'rect', col: '#f00', a: { x: 10, y: 10 }, b: { x: 60, y: 60 }, r: { x: 10, y: 10, w: 50, h: 50 } }); R.sel = 0; FR.annDown({ p: { x: 300, y: 250 }, pointerId: 1 }); FR.annUp();
     ok(N.ops.filter((o) => o.t === 'num').map((o) => o.n).join() === '1,2,3' && N.sel === 2 && R.sel === null && R.ops.length === 1, 'reason: r45_ann_num_one_click_each ' + JSON.stringify([N.ops.map((o) => o.n), N.sel, R.sel, R.ops.length])); }
+  // 預覽 3(aeb5c andymini 實走、9ad07 讀碼):焦點在標註窗裡的鈕 / 改字框 → 編輯列藏起來、整排重畫、鈕停用、改字框收起 ⇒ 焦點要回到標註窗本身,⌘Z 照樣復原
+  //   假的 DOM 照 Chrome:藏起來 / 被換掉的元素有焦點 ⇒ activeElement 變 body;停用的鈕焦點先留著(annFocusBack 也要認得停用)
+  { const doc = { activeElement: null, body: null };
+    class E {
+      constructor(p, at) { this.kids = []; this.p = null; this._h = false; this.disabled = false; this.dataset = {}; this.style = {}; this.at = at || ''; this.value = ''; this.classList = { toggle() {}, add() {} }; if (p) p.add(this); }
+      add(c) { c.p = this; this.kids.push(c); } append(c) { this.add(c); } setAttribute() {}
+      get isConnected() { let x = this; while (x.p) x = x.p; return x === doc.body; }
+      contains(x) { for (; x; x = x.p) if (x === this) return true; return false; }
+      get hidden() { return this._h; } set hidden(v) { this._h = !!v; if (v && this.contains(doc.activeElement)) doc.activeElement = doc.body; }
+      closest(q) { for (let x = this; x; x = x.p) { if (q === '[hidden]' && x._h) return x; if (q !== '[hidden]' && x.matches(q)) return x; } return null; }
+      matches(q) { return q.split(',').some((t) => t.trim() === this.at); }
+      focus() { doc.activeElement = this; }
+      set innerHTML(h) { const had = this.contains(doc.activeElement) && doc.activeElement !== this; for (const k of this.kids) k.p = null; this.kids = []; for (const m of h.match(/<button/g) || []) new E(this, 'button'); if (had) doc.activeElement = doc.body; }
+      getBoundingClientRect() { return { top: 0, left: 0, width: 800, height: 600 }; } get offsetHeight() { return 40; } get offsetWidth() { return 260; }
+    }
+    const mk = () => {
+      doc.body = new E(null, 'body'); doc.activeElement = doc.body;
+      const d = new E(doc.body, 'dlg'), C = new E(d, 'annc'), P = new E(C, 'annpop'), T = new E(d, 'annt'), tx = new E(C, '[data-anntx]');
+      const undo = new E(T, '[data-annundo]'), redo = new E(T, '[data-annredo]'), pick = new E(T, '[data-annpick]'), all = new E(T, '[data-annall]');
+      const Q = { '.annc': C, '.annpop': P, '[data-annpick]': pick, '[data-annundo]': undo, '[data-annredo]': redo, '[data-annall]': all, '[data-anntx]': tx };
+      d.querySelector = (q) => Q[q] || null; d.querySelectorAll = () => []; C.querySelector = d.querySelector;
+      P.innerHTML = '<button>a</button><button>🗑</button>'; P.__h = 'x';
+      const ANN = { el: d, cv: { getBoundingClientRect: () => ({ top: 0, left: 0 }) }, k: 1, sel: 0, grab: null, drag: null, crop: { x: 0, y: 0, w: 10, h: 10 }, tool: 'rect', picking: false, col: '#f00',
+        ops: [{ t: 'rect', col: '#f00', a: { x: 1, y: 1 }, b: { x: 5, y: 5 }, r: { x: 1, y: 1, w: 4, h: 4 } }], past: [], future: [], unveil: [] };
+      const src = cut('  // 焦點在標註窗裡的鈕 / 改字框', '  // 編輯列的鈕(都先存一份才改') + cut('  function annBtns() {', '  // 把清單畫到一張 2d 上') + cut('  function annUndo(redo) {', '  function annKey(e) {') + cut('  function annKey(e) {', '\n  }\n') + '\n  }\n';
+      const F = new Function('ANN', 'document', 'annPopHtml', 'annBoxOf', 'annMeasure', 'ctPaint', 'annDraw', 'annSnap', 'annDone', 'annUnveil', 'imeBusy', 'ANN_KEYS', 'ANN_COLORS',
+        src + '\nreturn { annPop, annBtns, annKey, snap: () => ANN.past.push(JSON.stringify(ANN.ops)) };')(ANN, doc, (o) => (o ? '<button>' + o.col + '</button><button>🗑</button>' : ''), () => ({ x: 1, y: 1, w: 4, h: 4 }), null, () => {}, () => {}, () => ANN.past.push(JSON.stringify(ANN.ops)), () => {}, () => {}, () => false, {}, ['#f00', '#0f0']);
+      return { d, P, tx, undo, ANN, F };
+    };
+    const zk = (F, t) => F.annKey({ key: 'z', metaKey: true, shiftKey: false, target: t, preventDefault() {}, stopPropagation() {} });
+    // 1 🗑 刪掉:焦點在列裡的 🗑 → 刪 → 列藏起來 ⇒ 焦點回標註窗,⌘Z 復原那一筆
+    const h = mk(); h.P.kids[1].focus(); h.F.snap(); h.ANN.ops.splice(0, 1); h.ANN.sel = null; h.F.annPop();
+    const hideOk = doc.activeElement === h.d && h.P.hidden; if (hideOk) zk(h.F, doc.activeElement);
+    // 2 改色:焦點在列裡的色鈕 → 列整排重畫(按的那顆被換掉)⇒ 焦點回標註窗
+    const r = mk(); r.P.kids[0].focus(); r.F.snap(); r.ANN.ops[0].col = '#0f0'; r.F.annPop();
+    const drawOk = doc.activeElement === r.d && !r.P.hidden && r.P.kids.length === 2;
+    // 3 ↶ 復原到底:焦點在 ↶ → 它被停用 ⇒ 焦點回標註窗
+    const u = mk(); u.undo.focus(); u.F.annBtns(); const undoOk = u.undo.disabled === true && doc.activeElement === u.d;
+    // 4 改字框 Esc / 5 改字框 Enter:框收起來 ⇒ 焦點回標註窗
+    const e1 = mk(); e1.tx.focus(); e1.F.annKey({ key: 'Escape', target: e1.tx, preventDefault() {}, stopPropagation() {} }); const escOk = e1.tx.hidden && doc.activeElement === e1.d;
+    const e2 = mk(); e2.tx.focus(); e2.tx.value = '字'; e2.tx._i = null; e2.tx._p = { x: 2, y: 2 }; e2.F.annKey({ key: 'Enter', target: e2.tx, preventDefault() {}, stopPropagation() {} }); const entOk = e2.tx.hidden && doc.activeElement === e2.d && e2.ANN.ops.length === 2;
+    // 焦點本來不在標註窗裡(或就在標註窗本身):不搶
+    const n = mk(); n.d.focus(); n.ANN.sel = null; n.F.annPop(); const keepOk = doc.activeElement === n.d;
+    ok(hideOk && h.ANN.ops.length === 1, 'reason: r45_ann_focus_after_hide ' + JSON.stringify([hideOk, h.ANN.ops.length]));
+    ok(drawOk && keepOk, 'reason: r45_ann_focus_after_redraw ' + JSON.stringify([drawOk, keepOk]));
+    ok(undoOk, 'reason: r45_ann_focus_after_disable');
+    ok(escOk && entOk, 'reason: r45_ann_focus_after_text ' + JSON.stringify([escOk, entOk])); }
   // 快捷鍵:字母換工具、1–5 換色、Enter 送出;在附一句話那格打字不攔
   { const key = cut('  function annKey(e) {', '\n  }\n') + '\n  }\n', keys = cut('  const ANN_KEYS = ', ';') + ';';
     const run = (ev, crop) => { const st = { done: 0, undo: 0, close: 0, btns: 0 }, cols = [{ dataset: { anncol: '#a' }, classList: { toggle() {} } }];
