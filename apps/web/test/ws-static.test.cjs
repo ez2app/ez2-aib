@@ -16572,7 +16572,15 @@ lateChecks.push((async () => {
     ok(r1 && !r1.bad && c1.join('|') === 'sonnet|sonnet|sonnet|[["' + SID + '","sonnet"]]|1|true' && !d1 && n1 === '已經是 sonnet,沒有送出' && d2
       && y1 === true && y2 === false && c2.join('|') === 'haiku|haiku|haiku|1' && d3 && c3[0] === 'fable' && c3[1] === 'fable' && c3[2] === '[["' + SID + '","fable"]]' && c3[3] === 2
       && seats7[0].model === 'fable' && rn7 === 1 && W7.includes("if (M && typeof M.sync === 'function') M.sync(S.seats.map((x) => ({ seat_id: x.seat_id, model: x.model || '' })));") && W7.includes("window.__wsReload = () => { tick(true); };"),
-      'reason: r45_model_switch_syncs_frame ' + JSON.stringify([r1, c1, d1, n1, d2, y1, y2, c2, d3, c3, seats7, rn7])); }
+      'reason: r45_model_switch_syncs_frame ' + JSON.stringify([r1, c1, d1, n1, d2, y1, y2, c2, d3, c3, seats7, rn7]));
+    // afb95 M1(C8 審):預設席 → /model sonnet → 被拒(409)→ aibd 回到 model null,聊天框交 '' ⇒ 左欄、設定那格、人格卡的席回到預設(名字照預設名),不停在 sonnet
+    const z = mk('claude'), PZ = { s: [{ id: '41eda', m: '' }] }; z.o.c.model = ''; z.o.mid = ''; z.o.brand = 'claude';
+    const RZ = { D: { people: [PZ] }, liveModel: () => true, dfltId: () => '', sameVer: (b, x, y) => x === y }; z.ctx.r40data = RZ; z.win.r40data = RZ; z.ctx.draw = () => {};
+    z.ctx.CW = { f: { contentWindow: { __seatModelPut() {}, __wsReload() {}, __r40Cmd: { _say() {} } } } };
+    z.win.__ssk = () => ({ status: 200, j: { models: [{ value: 'sonnet' }] } }); z.win.r40owner.act = async () => { throw Object.assign(new Error('seat_busy'), { code: 'seat_busy', status: 409 }); };
+    const SZ = 'seat_41eda0123456789a'; z.X.seatModel(SZ, 'sonnet'); const zr = await z.X.cmdSet(SZ, 'claude', 'sonnet'); const z1 = [z.o.mid, z.o.c.model, PZ.s[0].m].join('|');
+    const zy = z.X.sync([{ seat_id: SZ, model: '' }]), z2 = [z.o.mid, z.o.c.model, PZ.s[0].m, z.o.model].join('|'), zn = z.X.sync([{ seat_id: SZ, model: null }]);
+    ok(zr && zr.bad && z1 === 'sonnet|sonnet|sonnet' && zy === true && z2 === '|||預設(x)' && zn === false, 'reason: r45_model_sync_back_to_default ' + JSON.stringify([zr, z1, zy, z2, zn])); }
   a.X.ask('+k1', 'claude:fable');
   ok(a.acts.length === 0 && a.box.innerHTML.includes('把 研究員 從 Opus 5.5(claude-opus-5-5) 換成 Fable 5.2(claude-fable-5-2)?換了會重新啟動這一位,對話會接回來') && a.box.innerHTML.includes('席位 41eda'), 'reason: r40_model_confirm_words ' + a.box.innerHTML);
   a.tap({ r40m: 'no' });

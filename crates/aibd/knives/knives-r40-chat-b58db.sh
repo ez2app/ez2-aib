@@ -1289,7 +1289,7 @@ k r40/r40-model.js 'if (x && x.id === c5 && x.m !== m) { x.m = m; ch = true; }' 
 # CK784 設定點一樣的(資料舊了)又變回「沒反應也沒字」(reason: r45_model_switch_syncs_frame —— aeb5c 第 3 點)
 k r40/r40-model.js 'if (!d && b === o.c.brand) { note' 'if (false) { note'
 # CK785 聊天框交回來的 seats 又回頭改聊天框(來回)(reason: r45_model_switch_syncs_frame)
-k r40/r40-model.js 'seatModel(String(x.seat_id), String(x.model), false)' 'seatModel(String(x.seat_id), String(x.model), true)'
+k r40/r40-model.js 'seatModel(String(x.seat_id), x.model, false)' 'seatModel(String(x.seat_id), x.model, true)'
 # CK786 席位設定換完不請聊天框重讀 seats(reason: r45_model_switch_syncs_frame)
 k r40/r40-model.js 'arm(); chatReload();' 'arm();'
 # CK787 聊天框讀到 seats 不交給外框(別的分頁換的跟不上)(reason: r45_model_switch_syncs_frame)
@@ -1308,6 +1308,10 @@ k r40/r40-extra.css '.cmdpop .cmdr.on{background:var(--cm3)}' '.cmdpop .cmdr.on,
 k r40/r40-extra.css '.cmdpop{--cm3:color-mix(in srgb,var(--gold) 16%' '.cmdpop{--x:#3a2f12;--cm3:color-mix(in srgb,var(--gold) 16%'
 # CK794 default 那一列也算進「幾列對到」:opus 永遠兩列對到、永遠標不出現在用的(reason: r45_samever_default_row —— 18992 實測 claude 2.1.351)
 k r40/r40-data.js ".filter((z) => z && z.id !== 'default')" '.filter((z) => z)'
+# CK795 預設席(aibd 回 model null ⇒ '')被當成沒資料跳過:被拒後左欄停在 sonnet 到重新整理(reason: r45_model_sync_back_to_default —— afb95 C8 M1,aeb5c 實走重現)
+k r40/r40-model.js "if (!sid || typeof m !== 'string') return false;" 'if (!sid || !m) return false;'
+# CK796 聊天框交過來的空 model 不往下送(reason: r45_model_sync_back_to_default)
+k r40/r40-model.js "typeof x.model === 'string' && seatModel(" 'x.model && seatModel('
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

@@ -66,8 +66,10 @@
   //   人格卡的席(r40data.D.people[].s[].m),有改才重畫;設定窗正開著這一席就重畫設定窗(沒開不替人打開)。chat !== false ⇒ 聊天框那一席也改(__seatModelPut)
   //   叫它的三條路:聊天框 /model(cmdSet)、席位設定(go)、聊天框每次讀 seats(ws.js loadCore → r40model.sync;別的分頁 / 別席換的在這裡跟上)
   //   限制:外框自己沒有「模型換了」的事件,只靠這三條;聊天框沒在讀 seats 的時候(背景分頁)別處換的要等它下一次讀。回 true = 有改
+  // afb95 M1(C8 審;aeb5c 實走重現):aibd 對「預設」的席回 model null(聊天框交過來是 '')⇒ 空的當「預設」:mid = ''、名字照預設名,不跳過
+  //   (原本 '' 直接 return:預設席 /model sonnet 被拒(409)後 aibd 回到 null,左欄和設定那格停在 Sonnet 到重新整理)
   function seatModel(sid, m, chat) {
-    if (!sid || !m) return false;
+    if (!sid || typeof m !== 'string') return false;
     const c5 = String(sid).replace(/^seat_/, '').slice(0, 5); let ch = false;
     try {
       for (const o of S.open) {
@@ -87,7 +89,7 @@
     return ch;
   }
   // 聊天框每次讀 seats 交過來 [{seat_id, model}]:跟外框不一樣的照 aibd 改(不再回頭改聊天框)
-  const sync = (L) => { let ch = false; for (const x of Array.isArray(L) ? L : []) if (x && x.seat_id && x.model && seatModel(String(x.seat_id), String(x.model), false)) ch = true; return ch; };
+  const sync = (L) => { let ch = false; for (const x of Array.isArray(L) ? L : []) if (x && x.seat_id && typeof x.model === 'string' && seatModel(String(x.seat_id), x.model, false)) ch = true; return ch; };
   const chatReload = () => { try { const w = typeof CW === 'object' && CW && CW.f ? CW.f.contentWindow : null; if (w && typeof w.__wsReload === 'function') w.__wsReload(); } catch (e) { /* 對話框不在 */ } };
   /** 開著的席選了一個模型:跟現在的不同才要問(同一個 = 照 shell 原本的路，什麼都不送) */
   function differs(u, v) {
