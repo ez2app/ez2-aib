@@ -1408,8 +1408,10 @@ k r40/r40-acct.js "if (bad) { ST.edErr = said.join(w('semi')); ST.msg = ''; } el
 # CK830 主帳號的框少了「改名後不再跟語系」那一行,或每一列都寫(reason: r46_acct_edit_default_hint)
 k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: false };"
 k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: true };"
-# CK831 花錢上限確認窗的列名(本月累計)不在四語表(reason: r46_cap_rows_four_lang)
-k r40/r40-i18n.js "    '本月累計': ['" "    '本月累計x': ['"
+# CK831 花錢上限確認窗的列名不換語言(標題照 aibd 的中文;reason: r46_cap_rows_four_lang)
+k r40/r40-owner.js "first.shown.map((x) => [kt(String((x && x.k) || ''))," "first.shown.map((x) => [(String((x && x.k) || '')),"
+# CK835 列的值也拿去換(帳號取名叫「上限」就被改掉;reason: r46_cap_rows_four_lang)
+k r40/r40-owner.js "String((x && x.v) || '')])" "kt(String((x && x.v) || ''))])"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

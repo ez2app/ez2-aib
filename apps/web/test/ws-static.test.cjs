@@ -15376,7 +15376,22 @@ lateChecks.push((async () => {
     await L.A._capGo(1, null, true); const o1 = L.own[L.own.length - 1];
     ok(o1[0] === 'acct_key_cap' && JSON.stringify(o1[1]) === JSON.stringify({ id: 'claude:k1', cap_usd: null, reset_spent: true }) && o1[2] === '放寬 Claude Key A 的花錢上限' && !(o1[3] && o1[3].length) && !L.ST.bad,
       'reason: r46_cap_loosen_rows_from_aibd ' + JSON.stringify([o1, L.ST.msg]));
-    const i9 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'); ok(['帳號', '家', '上限', '本月累計'].every((z) => i9.includes("    '" + z + "': ['")), 'reason: r46_cap_rows_four_lang');
+    // 窗真的畫出來的字(aeb5c 12-19 M1:只查表是假綠):真的 r40-owner.js + 真的 r40-i18n.js,四種語言各畫一次;標題換、aibd 的值一個字不換;沒有 r40i18n 照原字
+    { const W = async (lang, t18) => { const over = { innerHTML: '', querySelector: () => null }, real = lang && t18 !== false;
+        const bx = { sessionStorage: { getItem: () => 'tok' }, navigator: { userAgent: 'Mac' }, setTimeout: (f) => setTimeout(f, 1), Date, JSON, Promise, document: { documentElement: { lang }, getElementById: () => over, addEventListener: () => {} } };
+        let n = 0; bx.window = bx; bx.fetch = async () => { const r = n++ ? [200, { state: 'denied' }] : [202, { ticket: 't', shown: [{ k: '家', v: 'claude' }, { k: '帳號', v: '上限' }, { k: '上限', v: '$10.00 → 不設上限' }, { k: '本月累計', v: '$2.50 → $0.00' }, { k: '沒見過的列', v: 'x' }] }]; return { ok: true, status: r[0], json: async () => r[1] }; };
+        over.querySelector = (q) => (q === '[data-r40v]' && over.innerHTML ? { focus() {} } : null);
+        const i9 = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-i18n.js'), 'utf8'), one = (z) => (real ? mini(i9, lang)(z) : z); if (real) bx.r40i18n = { t: one };
+        vm.createContext(bx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../dist/r40/r40-owner.js'), 'utf8'), bx);
+        let html = ''; const p = bx.r40owner.act('acct_key_cap', { id: 'claude:k1' }, 'x'); p.catch(() => {}); await new Promise((r) => setTimeout(r, 0)); html = over.innerHTML; await p.catch(() => {});
+        return (html.match(/<li>(.*?)<\/li>/g) || []).map((x) => x.replace(/<\/?li>/g, '')); };
+      const mini = (src, lang) => { const c = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} } }; c.window = c; vm.createContext(c); vm.runInContext(src, c); return c.r40i18n.t; };
+      const got = { zh: await W('zh-TW'), en: await W('en'), ja: await W('ja'), ko: await W('ko'), no: await W('en', false) };
+      const vals = ['claude', '上限', '$10.00 → 不設上限', '$2.50 → $0.00', 'x'], mkRow = (ks, sep) => ks.map((k, i) => k + sep + vals[i]);
+      ok(JSON.stringify(got.zh) === JSON.stringify(mkRow(['家', '帳號', '上限', '本月累計', '沒見過的列'], ':'))
+        && JSON.stringify(got.en) === JSON.stringify(mkRow(['Provider', 'Account', 'Cap', 'This month so far', '沒見過的列'], ': '))
+        && got.ja.length === 5 && got.ja[0].startsWith('提供元') && got.ja[3].startsWith('今月の累計') && got.ko.length === 5 && got.ko[0].startsWith('제공사') && got.ko[3].startsWith('이번 달 누계')
+        && JSON.stringify(got.no) === JSON.stringify(mkRow(['家', '帳號', '上限', '本月累計', '沒見過的列'], ': ')), 'reason: r46_cap_rows_four_lang ' + JSON.stringify(got)); }
     const T = mk(ALL); T.A.body(); await T.A._capGo(1, 3, false);
     ok(T.ST.msg === '已設 Claude Key A 的額度上限 $3.00' && !T.ST.bad, 'reason: r43_cap_tighten_saves ' + T.ST.msg);
     const R = [];
