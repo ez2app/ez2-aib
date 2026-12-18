@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # aib-knives: os=unix
-# ZS1–ZS20 (seat_sched.rs; 18992 12-18; DESIGN-seat-schedule-9ad07-1218 r0–r2, afb95
+# ZS1–ZS22 (seat_sched.rs; 18992 12-18; DESIGN-seat-schedule-9ad07-1218 r0–r2, afb95
 # REVIEW-seat-schedule-jiff S1 S2): a run is had once whatever the clock or zone does; n times
 # stops; missed times are one row and at most one run; a row not written sends nothing and holds
 # nothing back; a change not signed again is not sent; an old aibd reads nothing from the new list.
@@ -69,3 +69,10 @@ zs '        if o.seat_id != s.seat_id {' '        if o.seat_id != s.seat_id && o
 # ZS20 a weekday named twice is kept
 zs '            Some(x) if !*x => *x = true,' '            Some(x) => *x = true,' \
    an_old_aibd_reads_no_sentence_from_the_new_list
+# ZS21 (afb95 r46 M1) the window's room is one short: words of exactly 80 are refused (red on eighty_refused)
+zs '    crate::owner_ok::object_shown(resource).chars().count() <= crate::owner_ok::RESOURCE_MAX' \
+   '    crate::owner_ok::object_shown(resource).chars().count() < crate::owner_ok::RESOURCE_MAX' \
+   words_the_window_would_cut_are_refused_not_cut
+# ZS22 (afb95 r46 M1) words past the window are asked, cut (red on cut_window_taken)
+zs '    if !window_fits(&resource) {' '    if !window_fits(&resource) && false {' \
+   words_the_window_would_cut_are_refused_not_cut

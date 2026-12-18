@@ -925,9 +925,20 @@ fn days_shown(days: &[u8]) -> String {
         .collect()
 }
 
+/// The refusal for words the owner's window could not show whole.
+pub const TOO_LONG: &str = "too_long";
+
+/// The owner's window shows these words whole: [`crate::owner_ok::object_shown`] cuts past
+/// [`crate::owner_ok::RESOURCE_MAX`] to a head … tail, so the words fit when what it shows is no
+/// longer than that (afb95 r46 M1: words that do not fit are refused, never cut).
+pub fn window_fits(resource: &str) -> bool {
+    crate::owner_ok::object_shown(resource).chars().count() <= crate::owner_ok::RESOURCE_MAX
+}
+
 /// What the owner is asked for one schedule: [`set_params`] are the parameters; the window is
-/// aibd's words (no word of the sentence itself).
-pub fn set_ask(s: &Sched, by: String) -> crate::owner_ok::Ask {
+/// aibd's words (no word of the sentence itself). Words the window could not show whole (a long
+/// file name with many days) are [`TOO_LONG`] before any window opens (afb95 r46 M1).
+pub fn set_ask(s: &Sched, by: String) -> Result<crate::owner_ok::Ask, &'static str> {
     let times = match times_of(s) {
         Some(n) => format!("{n} 次"),
         None => "一直".to_owned(),
@@ -950,7 +961,10 @@ pub fn set_ask(s: &Sched, by: String) -> crate::owner_ok::Ask {
         s.minute,
         sha12(s),
     );
-    ask_of(s, resource, by)
+    if !window_fits(&resource) {
+        return Err(TOO_LONG);
+    }
+    Ok(ask_of(s, resource, by))
 }
 
 fn days_from(v: Option<&Value>) -> Vec<u8> {
@@ -1200,7 +1214,16 @@ async fn set(st: AppState, page: crate::pairing::PageAccess, body: Value, id: St
     if let Err(code) = with(list.clone(), s.clone()) {
         return refuse(StatusCode::BAD_REQUEST, code, "schedule not set");
     }
-    let ask = set_ask(&s, by);
+    let ask = match set_ask(&s, by) {
+        Ok(a) => a,
+        Err(code) => {
+            return refuse(
+                StatusCode::BAD_REQUEST,
+                code,
+                "the owner's window cannot show it whole: a shorter file name or fewer days",
+            )
+        }
+    };
     let Some(ticket) = ticket else {
         return match crate::owner_ok::ask(&ask) {
             crate::owner_ok::Asked::Ticket(k) => {
@@ -1456,6 +1479,33 @@ mod tests {
     }
 
     const ALL: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+
+    /// afb95 r46 M1: the owner's window is never cut. Every day, always, missed once and a file:
+    /// a name of 19 makes the words 80 (shown whole), 20 makes them 81 and 60 (the longest name)
+    /// 121: both refused before any window, not cut.
+    #[test]
+    fn words_the_window_would_cut_are_refused_not_cut() {
+        let with_file = |n: usize| Sched {
+            file: format!("{}.txt", "a".repeat(n)),
+            ..sched(&ALL, 9, 0, 0, ONCE)
+        };
+        let fits = set_ask(&with_file(19), "page:0123abcd".into()).map(|a| a.resource);
+        assert_eq!(
+            fits.as_ref().map(|r| r.chars().count()),
+            Ok(80),
+            "reason: eighty_refused {fits:?}"
+        );
+        for n in [20, 60] {
+            assert_eq!(
+                set_ask(&with_file(n), "page:0123abcd".into()).map(|a| a.resource),
+                Err(TOO_LONG),
+                "reason: cut_window_taken {n}"
+            );
+        }
+        // a short one: words, one day
+        let short = set_ask(&sched(&[0], 9, 0, 1, SKIP), "page:0123abcd".into());
+        assert!(short.is_ok(), "reason: short_refused {short:?}");
+    }
 
     /// On time: one run, its row first; looked at again (another pass, a clock that went back)
     /// it is not run again (S1).
