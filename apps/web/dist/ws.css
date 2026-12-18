@@ -2778,10 +2778,14 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
 .slpop .slr small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
 /* 三階底色(Andy 12-18):第一階 = 底;第二階 = 光棒在的那組(cur,或滑鼠在的那組)整塊;第三階 = 光棒 / 滑鼠那一列。
    拿 --text 混進 --panel:深底變亮、淺底(淺色 / 奶油)變深;第三階再加一點重點色。只用佈景變數 */
-.slpop{--sl2:color-mix(in srgb,var(--text) 6%,var(--panel));--sl3:color-mix(in srgb,var(--gold) 16%,color-mix(in srgb,var(--text) 12%,var(--panel)))}
+.slpop{--sl2:color-mix(in srgb,var(--text) 14%,var(--panel));--sl3:color-mix(in srgb,var(--gold) 16%,color-mix(in srgb,var(--text) 22%,var(--panel)))}
 .slpop .slgrp{border-radius:8px}
-.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2)}
-.slpop:has(.slr:hover) .slgrp.cur:not(:has(.slr:hover)){background:none}
+.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2);box-shadow:inset 3px 0 0 var(--gold)}
+/* 9ad07 拉開階差後:底變了,字跟著提一點,對比不掉(第二階的字混 35% --text;第三階那一列的字全用 --text) */
+.slpop .slgrp.cur .slr b,.slpop .slgrp:has(.slr:hover) .slr b{color:color-mix(in srgb,var(--text) 35%,var(--gold2))}
+.slpop .slgrp.cur .slg,.slpop .slgrp.cur small,.slpop .slgrp.cur .slhint,.slpop .slgrp.cur .slkind,.slpop .slgrp:has(.slr:hover) .slg,.slpop .slgrp:has(.slr:hover) small,.slpop .slgrp:has(.slr:hover) .slhint,.slpop .slgrp:has(.slr:hover) .slkind{color:color-mix(in srgb,var(--text) 35%,var(--dim))}
+.slpop .slr.on b,.slpop .slr.on small,.slpop .slr.on .slhint,.slpop .slr.on .slkind,.slpop .slr:hover b,.slpop .slr:hover small,.slpop .slr:hover .slhint,.slpop .slr:hover .slkind{color:var(--text)}
+.slpop:has(.slr:hover) .slgrp.cur:not(:has(.slr:hover)){background:none;box-shadow:none}
 .slpop .slr.on,.slpop .slr:hover{background:var(--sl3)}
 .slpop:has(.slr:hover) .slr.on:not(:hover){background:none}
 .slpop .slr.off{opacity:.5;cursor:default}

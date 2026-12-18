@@ -1215,9 +1215,9 @@ k ws.js '<div class="slgrp${sel >= off && sel < off + Xs.length ? '"' cur'"' : '
 # CK727 每組都標 cur(三階分不出來)(reason: slash_three_tone_group)
 k ws.js '${sel >= off && sel < off + Xs.length ? '"' cur'"' : '"''"'}' ' cur'
 # CK728 第二階沒寫底色(reason: slash_three_tone_css)
-k ws.css '.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2)}' '.slpop .slgrp.cur{}'
+k ws.css '.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2);box-shadow:inset 3px 0 0 var(--gold)}' '.slpop .slgrp.cur{}'
 # CK729 第三階跟第二階一樣深(reason: slash_three_tone_css)
-k ws.css 'color-mix(in srgb,var(--text) 12%,var(--panel))' 'color-mix(in srgb,var(--text) 6%,var(--panel))'
+k ws.css 'color-mix(in srgb,var(--text) 22%,var(--panel))' 'color-mix(in srgb,var(--text) 14%,var(--panel))'
 # CK730 滑鼠在別列時鍵盤那列仍亮(兩列第三階)(reason: slash_three_tone_css)
 k ws.css '.slpop:has(.slr:hover) .slr.on:not(:hover){background:none}' ''
 # CK731 對不到 / 只對到一部分時選單又預選第一列(連按兩次 Enter 就換成人沒打的模型)(reason: r45_cmd_model_miss_no_preselect —— 預覽 8 M-a,aeb5c p5-outoflist)
@@ -1236,6 +1236,12 @@ k r40/r40-cmd.js "fam(m)].some((x) => x && x === k)" "fam(m)].some((x) => x && x
 k r40/r40-cmd.js "      open(s, L, '', true); return;" "      open(s, L); return;"
 # CK738 打「/model 」(input)開的選單又預選第一列(reason: r45_cmd_model_bare_no_preselect)
 k r40/r40-cmd.js "open(s, models(s).list, '', true);" "open(s, models(s).list);"
+# CK739 第二階退回幾乎看不出來的 6%(reason: slash_three_tone_css —— 9ad07 看 aeb5c q4 兩張:第二階分不出)
+k ws.css '.slpop{--sl2:color-mix(in srgb,var(--text) 14%,var(--panel));' '.slpop{--sl2:color-mix(in srgb,var(--text) 6%,var(--panel));'
+# CK740 第三階那一列的字沒提亮(底變亮後灰字對比掉到 2 多)(reason: slash_three_tone_css)
+k ws.css '.slpop .slr:hover .slkind{color:var(--text)}' '.slpop .slr:hover .slkind{}'
+# CK741 光棒移到別組時,鍵盤那組的左邊色條還在(兩組都像第二階)(reason: slash_three_tone_css)
+k ws.css '{background:none;box-shadow:none}' '{background:none}'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
