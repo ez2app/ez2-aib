@@ -16760,8 +16760,9 @@ lateChecks.push((async () => {
       && JSON.stringify(d1) === JSON.stringify([['', '預設(x)', '這個帳號沒有列預設的模型', false], ['haiku', 'haiku', '', false]]) && C3.fetched.length === 1
       && JSON.stringify(x1) === base && C4.fetched.length === 0 && JSON.stringify(w1) === base,
       'reason: r46_models_of_rows ' + JSON.stringify([r0, r1, C1.fetched.map((x) => x[1]), n1, note, d1, x1, C4.fetched.length, w1]));
-    const bodies = []; const C6 = M((b) => { bodies.push(b); return A.seat; }); C6.X.mRows('claude', '41eda', L); C6.X.mRows('claude', 'new', L); C6.X.mRows('claude', '', L); await tick();
-    ok(JSON.stringify(bodies) === JSON.stringify([{ type: 'models_of', seat_id: 'seat_41eda0123456789a' }, { type: 'models_of', brand: 'claude' }]), 'reason: r46_models_of_ask ' + JSON.stringify(bodies));
+    const bodies = []; const C6 = M((b) => { bodies.push(b); return A.seat; }); C6.X.mRows('claude', '41eda', L); C6.X.mRows('claude', 'new', L); C6.X.mRows('claude', '', L); C6.X.mRows('claude', 'seat_41eda0123456789a', L); await tick();
+    const C7 = M((q) => (q.seat_id === 'seat_41eda0123456789a' ? A.seat : A.none)); await C7.X.mReady('claude', 'seat_41eda0123456789a'); const rr = C7.X.mRows('claude', 'seat_41eda0123456789a', L);
+    ok(JSON.stringify(bodies) === JSON.stringify([{ type: 'models_of', seat_id: 'seat_41eda0123456789a' }, { type: 'models_of', brand: 'claude' }]) && rr.some((x) => x[3] === true) && C7.fetched.length === 1, 'reason: r46_models_of_ask ' + JSON.stringify([bodies, rr]));
     // 挑選窗接線(shell.js 由 r40-split S57–S60 產生):列從 r40model.mRows 來、不能用的 off + aria-disabled、點了不選、沒記到帳號那一句
     ok(sh.includes("...MODELS[b]&&(window.r40model&&r40model.mRows?r40model.mRows(b,a&&a.brand===b?a.seat:'',MODELS[b]):MODELS[b].map(([k,n])=>[k,n,'',false])).map(([k,n,sm,off])=>[b+':'+k,n,sm,off?'不能用':''])]}")
       && sh.includes("String(PK.v).indexOf(':')+1)))?'on':''}${st==='不能用'?' off\" aria-disabled=\"true':''}\" data-pv=")
@@ -19030,6 +19031,27 @@ lateChecks.push((async () => {
     const run3 = (cur) => { const g = mk('seat_x'); g.win.__seatModels = () => ({ list: AL3, cur }); g.win.parent.r40data = RD; g.key('/model'); const h = (g.made[g.made.length - 1] || {}).innerHTML || ''; g.key('', 'Escape'); return (h.match(/<i data-no-t>\w+<\/i><span class="cmdcur">/g) || []).map((x) => x.replace(/<i data-no-t>(\w+)<.*/, '$1')).join(','); };
     const C1 = run3('claude-opus-5-5'), C2 = run3('opus'), C3 = run3('');
     ok(JSON.stringify(sb) === '[true,false,false,true,false]' && C1 === 'opus' && C2 === 'opus' && C3 === 'opus', 'reason: r45_samever_default_row ' + JSON.stringify([sb, C1, C2, C3])); }
+  { // r46 每帳號模型清單(18992 r2;afb95 M4):對話框 /model 的列照外框 r40model.mRows(這一席跑的帳號);灰的列不送、寫原因;選單開著讀完就重畫;外框沒有 ⇒ /version 舊的 unavailable 不套到這一席
+    const OFF = new Set(['claude-fable-5-2']), calls = [];
+    const g = mk('seat_x'); let ready = null, gate = false;
+    g.win.parent.r40data = { _se: { seats: [{ seat_id: 'seat_x', provider: 'claude' }] } };
+    g.win.parent.r40model.mRows = (b, sid, L) => { calls.push([b, sid, L.length]); return L.map(([k, n]) => [k, n, gate && OFF.has(k) ? '這個帳號不能用這個模型' : '', gate && OFF.has(k)]); };
+    g.win.parent.r40model.mReady = () => new Promise((r) => { ready = r; }); g.win.parent.r40model.moLoad = () => null;
+    const e0 = g.key('/model'), h0 = (g.made[g.made.length - 1] || {}).innerHTML || ''; gate = true; if (ready) ready(); await new Promise((r) => setTimeout(r, 0));
+    const h1 = (g.made[g.made.length - 1] || {}).innerHTML || '', it = ((g.X._st() || {}).items || [])[0] || {};
+    g.key('/model ', 'ArrowDown'); g.key('/model ', 'Enter'); const st1 = !!g.X._st(), r1 = g.rows().pop(), n1 = g.st.sets.length; g.key('', 'Escape');
+    const e2 = g.key('/model Fable 5.2'), r2 = g.rows().pop(), n2 = g.st.sets.length; g.key('', 'Escape');
+    g.key('/model Sonnet 5.5'); const n3 = g.st.sets.map((x) => x[2]).join();
+    const o = mk('seat_x'); o.win.__seatModels = () => ({ list: [{ id: 'claude-fable-5-2', label: 'Fable 5.2', unavailable: true }], cur: '' }); const eo = o.key('/model Fable 5.2'), no = o.st.sets.length;
+    ok(e0.prevented && !/class="cmdr off"/.test(h0) && /class="cmdr off" aria-disabled="true"[^>]*data-cmdpick="0"/.test(h1) && h1.includes('<span class="cmdoff">這個帳號不能用這個模型</span>') && it.unavailable === true
+      && st1 && r1 === '── /model Fable 5.2:這個帳號不能用這個模型;沒有送出 ──' && n1 === 0 && e2.prevented && r2 === r1 && n2 === 0 && n3 === 'claude-sonnet-5-5'
+      && calls.length > 0 && calls.every((x) => x[0] === 'claude' && x[1] === 'seat_x') && ((g.X.rows('seat_x').pop() || {}).h || '').includes('cmdline') && eo.prevented && no === 1,
+      'reason: r46_cmd_model_off ' + JSON.stringify([e0.prevented, it, st1, r1, n1, r2, n2, n3, calls.slice(0, 2), no]));
+    const F = [{ id: 'a', label: 'Opus 5.5(claude-opus-5-5)' }, { id: 'b', label: 'Opus 5.5 (1M)(claude-opus-5-5[1m])' }, { id: 'c', label: 'Fable 5.2(claude-fable-5-2)' }];
+    ok(C.exact('opus', F).length === 2 && C.exact('fable', F).map((m) => m.id).join() === 'c' && C.exact('Opus 5.5', F).length === 2 && C.exact('Fable 5.2', F).map((m) => m.id).join() === 'c' && C.exact('opus5', F).length === 0 && C.exact('fab', F).length === 0, 'reason: r46_cmd_family_brackets ' + JSON.stringify([C.exact('opus', F).length, C.exact('fable', F).length, C.exact('opus5.5', F).length]));
+    const q = mk('seat_x'); q.win.__seatModels = () => ({ list: F, cur: '' }); const eq = q.key('/model opus'), pq = Object.assign({}, q.X._st() || {});
+    ok(eq.prevented && pq.sel === -1 && (pq.items || []).length === 2 && q.st.sets.length === 0, 'reason: r46_cmd_family_brackets_menu ' + JSON.stringify([pq.sel, (pq.items || []).length, q.st.sets]));
+  }
   { // 9ad07(M-a 續):只打 /model(Enter 或打「/model 」)開的選單也不預選;Enter 第一下、第二下都不送;現在用的那一列照舊標「現在用的」
     const u = mk('seat_x', true); u.st.now = 1e12; const k1 = u.key('/model'), q1 = Object.assign({}, u.X._st() || {}), h1 = (u.made[u.made.length - 1] || {}).innerHTML || '';
     const k2 = u.key2(100), k3 = u.key2(100), n1 = u.st.sets.length; u.key('', 'Escape');
@@ -19088,6 +19110,8 @@ lateChecks.push((async () => {
   const tr = (lang, x) => { const box = { document: { documentElement: { lang }, body: null, addEventListener() {} }, Node: { prototype: {} }, MutationObserver: class { observe() {} disconnect() {} }, Object, String, RegExp, Date, WeakMap, Array, JSON }; box.window = box; vm.createContext(box); vm.runInContext(isrc, box); return box.r40i18n.t(x); };
   const L4 = [tr('en', '── 已換成 Fable 5.2 · 只有這次對話 ──'), tr('ja', '換模型'), tr('ko', '── 已把 /compact 交給這一席;有沒有照做,看它的回覆 ──'), tr('en', '對不到「gpt5」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'), tr('ja', '── /doctor 這裡不能用;這版 AIB 還不能做 ──'), tr('en', '── /color 這裡不能用;要換顏色請到「設定 → 外觀」 ──')];
   ok(L4.join('|') === '── Switched to Fable 5.2 · this conversation only ──|モデルを切り替え|── /compact 을(를) 이 자리에 넘겼습니다. 실행 여부는 답장을 보세요 ──|No match for "gpt5". Pick one with ↑↓ and press Enter, or change it in seat settings. This seat can use:|── /doctor はここでは使えません。この AIB ではまだできません ──|── /color cannot be used here; change colors in Settings → Appearance ──', 'reason: r45_cmd_lang ' + JSON.stringify(L4));
+  { const x = '── /model Fable 5.2:這個帳號不能用這個模型;沒有送出 ──', T3 = ['en', 'ja', 'ko'].map((l) => tr(l, x)); // r46 灰的列那一行四語(y 已經是外框照語言給的原因)
+    ok(T3[0] === '── /model Fable 5.2: 這個帳號不能用這個模型; not sent ──' && T3[1].endsWith('送信していません ──') && T3[2].endsWith('보내지 않았습니다 ──'), 'reason: r46_cmd_model_lang ' + JSON.stringify(T3)); }
 })());
 // r45 截圖標註窗第一顆(b58db 12-17;9ad07 DESIGN-shot-editor §1 / §3,Andy 19:0x「圈、箭頭拉的時候都是方框」「一進去要先按整張」)
 { const W = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8');

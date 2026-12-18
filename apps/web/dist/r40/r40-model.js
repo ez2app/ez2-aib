@@ -251,16 +251,17 @@
   const MO = new Map();
   const MO_WHY = { not_available: '這個帳號不能用這個模型', unknown_model_id: '這個名字對不到模型' }; // R22:值是 tr 的鍵
   const moHas = () => { try { const A = window.r40data && window.r40data._ver && window.r40data._ver.capabilities && window.r40data._ver.capabilities.acts; return Array.isArray(A) && A.includes('models_of'); } catch (e) { return false; } };
-  const moKey = (b, seat) => { const sid = seat && seat !== 'new' ? full(seat) : ''; return sid ? 'seat:' + sid : 'brand:' + b; };
+  // 挑選窗給短碼;對話框 /model(r40-cmd)給完整席號
+  const moKey = (b, seat) => { const sid = seat && seat !== 'new' ? (/^seat_[0-9a-f]{16}$/.test(seat) ? seat : full(seat)) : ''; return sid ? 'seat:' + sid : 'brand:' + b; };
   const okId = (x) => typeof x === 'string' && x.length > 0 && x.length <= 128 && !/[\s\u0000-\u001f]/.test(x);
   function moRedraw() { try { if (typeof PK !== 'undefined' && PK && PK.f === 'model' && typeof drawPick === 'function') drawPick(); } catch (e) { /* 挑選窗不在 */ } }
   function moLoad(b, seat) {
     if (!b || !moHas()) return null;
-    const k = moKey(b, seat), o = MO.get(k) || { r: null, at: 0, busy: false }; MO.set(k, o);
+    const k = moKey(b, seat), o = MO.get(k) || { r: null, at: 0, busy: false, p: Promise.resolve() }; MO.set(k, o);
     if (!o.busy && (!o.at || Date.now() - o.at >= 8000)) {
       o.busy = true;
       const body = k.startsWith('seat:') ? { type: 'models_of', seat_id: k.slice(5) } : { type: 'models_of', brand: b };
-      Promise.resolve().then(() => plainAct(body)).then((r) => {
+      o.p = Promise.resolve().then(() => plainAct(body)).then((r) => {
         if (!r || typeof r !== 'object' || !Array.isArray(r.models) || r.brand !== b) return;
         const ch = JSON.stringify(r) !== JSON.stringify(o.r); o.r = r; if (ch) moRedraw();
       }, () => { /* 讀不到:照 MODELS */ }).then(() => { o.busy = false; o.at = Date.now(); });
@@ -280,7 +281,9 @@
     for (const m of r.models) { if (!m || !okId(m.id) || m.id === 'default' || seen.has(m.id)) continue; seen.add(m.id); rows.push([m.id, moName(m), m.unavailable === true ? tr(MO_WHY[m.why] || MO_WHY.not_available) : '', m.unavailable === true]); }
     return d.concat(rows);
   }
+  // 對話框 /model 選單(r40-cmd):這一次讀完(或本來就沒在讀)時 resolve,選單開著就照新的重畫;不輪詢
+  function mReady(b, seat) { if (!moHas()) return Promise.resolve(); moLoad(b, seat); const o = MO.get(moKey(b, seat)); return o ? o.p.then(() => {}, () => {}) : Promise.resolve(); }
   // 挑選窗上面那一句:這一席沒記到帳號 ⇒ 實話;其他 ⇒ ''
   function mNote(b, seat) { const r = moLoad(b, seat); return r && !r.account && r.why === 'no_account_recorded' ? tr('這一席還沒記到是哪個帳號;哪些不能用還不知道') : ''; }
-  window.r40model = { differs, ask, go, inject, cmdSet, cmdLoad, cmdKnown, seatModel, sync, mRows, mNote, moLoad, _st: () => ({ ask: ask0, busy, note, shut: !!shut }), _done: doneText, _TR: TR, tr };
+  window.r40model = { differs, ask, go, inject, cmdSet, cmdLoad, cmdKnown, seatModel, sync, mRows, mNote, moLoad, mReady, _st: () => ({ ask: ask0, busy, note, shut: !!shut }), _done: doneText, _TR: TR, tr };
 })();

@@ -22,8 +22,9 @@
   function exact(q, list) {
     const L = Array.isArray(list) ? list.filter((m) => m && m.id) : [], k = norm(q);
     if (!k) return [];
-    const fam = (m) => { const l = String(m.label || ''), f = l.replace(/\s+\d[\d.]*$/, ''); return f !== l ? norm(f) : ''; };
-    return L.filter((m) => [norm(m.id), norm(m.label), norm(String(m.id).replace(/^claude/i, '')), fam(m)].some((x) => x && x === k));
+    // N1(9ad07 r46):名字尾巴的括號段先去掉(「Opus 5.5 (1M)」「Fable 5.2(claude-fable-5-2)」,全形半形都算、幾段都去),再去版號 ⇒ 家族名;同家族兩個以上 = 對到多個,選單不預選
+    const fam = (m) => { const l0 = String(m.label || ''); let l = l0; for (let i = 0; i < 4 && /\s*[((][^()()]*[))]\s*$/.test(l); i++) l = l.replace(/\s*[((][^()()]*[))]\s*$/, ''); const f = l.replace(/\s+\d[\d.]*$/, '').trim(); return [l !== l0 ? norm(l) : '', f && f !== l0 ? norm(f) : '']; }; // [去掉括號的顯示名(Opus 5.5), 家族名(opus)]
+    return L.filter((m) => [norm(m.id), norm(m.label), norm(String(m.id).replace(/^claude/i, ''))].concat(fam(m)).some((x) => x && x === k));
   }
   const parse = (t) => { const m = /^\s*\/([A-Za-z][\w:-]*)(?:\s+([\s\S]*?))?\s*$/.exec(String(t || '')); return m ? { name: m[1].toLowerCase(), arg: m[2] || '' } : null; };
   // 這裡用不了的(只在 CLI 自己的視窗裡有)⇒ 不送，寫去處;沒有去處寫「這版 AIB 還不能做」
@@ -53,7 +54,7 @@
       const v = String(R.verName(b, id) || ''); return v && v !== id ? v : '';
     } catch (e) { return ''; }
   }
-  const models = (s) => { const M = models0(s); return { cur: M.cur, list: (M.list || []).map((m) => { const v = m && m.id ? verOf(s, m.id) : ''; return v ? Object.assign({}, m, { label: v }) : m; }) }; };
+  const models1 = (s) => { const M = models0(s); return { cur: M.cur, list: (M.list || []).map((m) => { const v = m && m.id ? verOf(s, m.id) : ''; return v ? Object.assign({}, m, { label: v }) : m; }) }; };
   // 預覽 8 C6(aeb5c C5 實走,9ad07):「現在用的」與「已經是 X」同一個判斷。aibd 換過之後存完整 id(claude-haiku-5-5),清單列的是別名(haiku)⇒
   //   照外框 r40data.sameVer(同一版的另一個寫法算同一個)比;沒指定模型的席(cur 空)⇒ 外框知道這一家預設實際用哪一版(dfltId)才標那一列並寫「預設」,不知道就不標
   const fr = () => { try { return window.parent && window.parent !== window ? window.parent.r40data || null : null; } catch (e) { return null; } };
@@ -65,6 +66,14 @@
     return !!d && same(m.id, d);
   }
   const curTag = (s, m, cur) => (isCur(s, m, cur) ? `<span class="cmdcur">${cur ? '● 現在用的' : '● 現在用的(預設)'}</span>` : '');
+  // r46 每帳號模型清單(18992 DESIGN-model-rows-per-account r2;afb95 M4):外框 r40model.mRows 照這一席跑的帳號給列(不能用的帶原因);
+  //   外框沒有 / 沒有 act / 沒記到帳號 ⇒ 照上面那份、一列都不灰(/version 舊的 unavailable 是新席帳號的,不套到這一席)
+  const mX = () => { try { const W = window.parent && window.parent !== window ? window.parent : null; return W && W.r40model && typeof W.r40model.mRows === 'function' ? W.r40model : null; } catch (e) { return null; } };
+  const models = (s) => {
+    const M = models1(s), X = mX(), b = X ? brandOf(s, '') : ''; if (!X || !b) return { cur: M.cur, list: M.list.map((m) => (m && m.unavailable ? Object.assign({}, m, { unavailable: false }) : m)) };
+    const R = X.mRows(b, s, M.list.map((m) => [m.id, m.label || m.id])); if (!Array.isArray(R)) return M;
+    return { cur: M.cur, list: R.filter((r) => r && r[0]).map(([id, label, why, off]) => ({ id, label, unavailable: off === true, why: off === true ? String(why || '') : '' })) };
+  };
   // 對話裡的那一行淡字(這一頁記著，ws.js seatWin 叫 rows 接進去)
   const ROWS = new Map(); let rn = 0;
   function say(s, text, kind) {
@@ -83,7 +92,7 @@
   function draw() {
     if (!P) return;
     const cur = models(P.seat).cur;
-    const row = (m, k) => `<div class="cmdr${k === P.sel ? ' on' : ''}" role="option" aria-selected="${k === P.sel}" data-cmdpick="${k}"><b data-no-t>${esc(m.label || m.id)}</b><i data-no-t>${esc(m.id)}</i>${curTag(P.seat, m, cur)}${m.unavailable ? '<span class="cmdoff">這個帳號不能用</span>' : ''}</div>`;
+    const row = (m, k) => `<div class="cmdr${k === P.sel ? ' on' : ''}${m.unavailable ? ' off" aria-disabled="true' : ''}" role="option" aria-selected="${k === P.sel}" data-cmdpick="${k}"><b data-no-t>${esc(m.label || m.id)}</b><i data-no-t>${esc(m.id)}</i>${curTag(P.seat, m, cur)}${m.unavailable ? `<span class="cmdoff">${esc(m.why || '這個帳號不能用')}</span>` : ''}</div>`;
     const html = `<div class="cmdh"><b>換模型</b><small>↑↓ 選 · Enter 確定 · Esc 關</small></div>${P.note ? `<div class="cmdnote">${esc(P.note)}</div>` : ''}${P.items.map(row).join('')}`;
     if (!pop) { pop = document.createElement('div'); pop.className = 'cmdpop'; pop.setAttribute('role', 'listbox'); pop.setAttribute('aria-label', '換模型'); document.body.append(pop); }
     pop.innerHTML = html; place();
@@ -109,12 +118,18 @@
     // M2(aeb5c VERIFY-r45-pv7-model):打開選單時請外框重讀 /version;有變(某一列剛知道版號)就照新的名字重畫,不用 ⌘R
     const R = window.parent && window.parent !== window && window.parent.r40data;
     if (R && typeof R.verRefresh === 'function') R.verRefresh().then((ch) => { if (ch && P && P.seat === s) draw(); }, () => {});
+    // r46:這一席帳號的清單讀完就把開著的選單照新的灰 / 原因重畫(列照原本的順序,只換同一個 id 的那一列)
+    const X = mX(), b = X && typeof X.mReady === 'function' ? brandOf(s, '') : '';
+    if (b) X.mReady(b, s).then(() => { if (!P || P.seat !== s) return; const F = models(s).list; P.items = P.items.map((m) => F.find((x) => x.id === m.id) || m); draw(); }, () => {});
   }
+  // 灰的列:寫原因、不送(選單開著就留著,人可以改選別列)
+  const offSay = (s, m) => say(s, '/model ' + (m.label || m.id) + ':' + (m.why || '這個帳號不能用') + ';沒有送出', 'warn');
   // 沒有完整對上時選單上的那句(對不到 / 只對到一部分):補怎麼做
   const miss = (q, n) => (n ? '「' + q + '」沒有完全對上;用 ↑↓ 選一個再按 Enter,或到席位設定換:' : '對不到「' + q + '」;用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:');
   function shut() { if (pop) { pop.remove(); pop = null; } P = null; }
   function choose(k) {
     if (!P || !(k >= 0)) return; const m = P.items[k], s = P.seat, i = inp(); if (!m || !i) return; // 沒選(-1)⇒ 不送
+    if (m.unavailable) { offSay(s, m); return; } // 灰的列(afb95 M4:頁面不送,aibd 不擋)
     shut();
     if (isCur(s, m, models(s).cur)) { say(s, '已經是 ' + (m.label || m.id)); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); return; }
     setModel(s, m);
@@ -138,6 +153,7 @@
     }
     if (!L.length) { setModel(s, { id: c.arg.trim() }); return; } // 這一家沒有清單:照打的名字送 seat_model_set,aibd 自己擋清單外的
     const E = exact(c.arg, L);
+    if (E.length === 1 && E[0].unavailable) { offSay(s, E[0]); return; } // 打字完整對上灰的列:不送,寫原因
     if (E.length === 1) { const m = E[0]; if (isCur(s, m, M.cur)) say(s, '已經是 ' + (m.label || m.id)); else setModel(s, m); return; }
     const H = E.length ? E : match(c.arg, L);
     open(s, H.length ? H : L, miss(c.arg, H.length), true);
@@ -187,6 +203,7 @@
     if (P) { if (!c || c.name !== 'model') { shut(); return; } const L = models(P.seat).list || []; const E = c.arg ? exact(c.arg, L) : [], H = c.arg ? (E.length ? E : match(c.arg, L)) : L; P.items = H.length ? H : L; P.note = !c.arg || E.length === 1 ? '' : miss(c.arg, H.length); P.sel = E.length === 1 ? P.items.indexOf(E[0]) : c.arg ? -1 : Math.min(P.sel, P.items.length - 1); draw(); return; } // M-a:打了字 ⇒ 只有完整對上一個才預選它
     if (s && /^\s*\/model\s+$/i.test(t.value) && (models(s).list || []).length) open(s, models(s).list, '', true);
     if (s && c) known(s, ''); // 打了 / 就先請外框讀這一席的清單(按 Enter 時多半已經到了)
+    if (s && c && c.name === 'model') { const X = mX(), b = X && typeof X.moLoad === 'function' ? brandOf(s, '') : ''; if (b) X.moLoad(b, s); } // r46:打 /model 就先讀這一席帳號的模型清單
   }, true);
   document.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target : null; if (!t) return;

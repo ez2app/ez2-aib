@@ -1231,7 +1231,7 @@ k r40/r40-cmd.js "P.sel = E.length === 1 ? P.items.indexOf(E[0]) : c.arg ? -1 : 
 # CK735 對不到那句沒寫怎麼做(reason: r45_cmd_enter)
 k r40/r40-cmd.js "用 ↑↓ 選一個再按 Enter,或到席位設定換。這一席可選:'" "這一席可選:'"
 # CK736 完整名字改成開頭一樣也算(reason: r45_cmd_model_miss_no_preselect)
-k r40/r40-cmd.js "fam(m)].some((x) => x && x === k)" "fam(m)].some((x) => x && x.startsWith(k))"
+k r40/r40-cmd.js ".concat(fam(m)).some((x) => x && x === k)" ".concat(fam(m)).some((x) => x && x.startsWith(k))"
 # CK737 只打 /model 按 Enter 開的選單又預選第一列(連按兩次 Enter 就換成人沒選的模型)(reason: r45_cmd_model_bare_no_preselect —— 9ad07 M-a 續)
 k r40/r40-cmd.js "      open(s, L, '', true); return;" "      open(s, L); return;"
 # CK738 打「/model 」(input)開的選單又預選第一列(reason: r45_cmd_model_bare_no_preselect)
@@ -1348,6 +1348,26 @@ k r40/shell.js $'${st===\'不能用\'?\' off" aria-disabled="true\':\'\'}' ''
 k r40/shell.js "if(PK&&PK.f==='model'&&[...document.querySelectorAll('#pop .tile.off')]" "if(false&&[...document.querySelectorAll('#pop .tile.off')]"
 # CK751 不能用的列看起來跟一般列一樣(reason: r46_models_of_pick_hooked)
 k r40/r40-extra.css ".pop .tile.off{opacity:.5;cursor:default}" ".pop .tile.off{}"
+# CK752 /model 選單點灰的列照樣送 seat_model_set(reason: r46_cmd_model_off —— afb95 M4:頁面不送)
+k r40/r40-cmd.js "    if (m.unavailable) { offSay(s, m); return; }" ""
+# CK753 打字完整對上灰的列照樣送(reason: r46_cmd_model_off)
+k r40/r40-cmd.js "if (E.length === 1 && E[0].unavailable) { offSay(s, E[0]); return; }" ""
+# CK754 灰的列沒標 off / aria-disabled(reason: r46_cmd_model_off)
+k r40/r40-cmd.js $'${m.unavailable ? \' off" aria-disabled="true\' : \'\'}' ''
+# CK755 這一席帳號的清單讀完,開著的選單不重畫(第一次開永遠不灰)(reason: r46_cmd_model_off)
+k r40/r40-cmd.js "if (b) X.mReady(b, s).then(" "if (false) X.mReady(b, s).then("
+# CK756 /model 的列不照這一席的帳號(reason: r46_cmd_model_off)
+k r40/r40-cmd.js "const R = X.mRows(b, s, " "const R = null && X.mRows(b, s, "
+# CK757 外框沒有每帳號清單時,把 /version 新席帳號的「不能用」套到這一席(reason: r46_cmd_model_off —— 18992 r2:舊的 unavailable 只給舊路)
+k r40/r40-cmd.js "m && m.unavailable ? Object.assign({}, m, { unavailable: false }) : m" "m"
+# CK758 名字尾巴的括號段不去掉,「Opus 5.5 (1M)」不算 opus 家族(reason: r46_cmd_family_brackets —— 9ad07 N1)
+k r40/r40-cmd.js "for (let i = 0; i < 4 &&" "for (let i = 0; i < 0 &&"
+# CK759 灰的列那一行少了外語(reason: r46_cmd_model_lang)
+k r40/r40-i18n.js "['── /model {x}:{y};沒有送出 ──', [" "['── /model {x}:{y};沒有送出了 ──', ["
+# CK760 對話框給完整席號時當成品牌問(拿到新席帳號的清單)(reason: r46_models_of_ask)
+k r40/r40-model.js "(/^seat_[0-9a-f]{16}$/.test(seat) ? seat : full(seat))" "full(seat)"
+# CK761 mReady 不等這一次讀完就說好了(對話框選單拿不到灰)(reason: r46_models_of_ask)
+k r40/r40-model.js "return o ? o.p.then(() => {}, () => {}) : Promise.resolve(); }" "return Promise.resolve(); }"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
