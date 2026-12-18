@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# aib-knives: os=unix
-# RZ1–RZ16 (r46 18992, DESIGN-conversation-reset-18992-1218 r5; the person 12-18 via 9ad07
+# aib-knives: os=any
+# RZ1–RZ14, RZ16 (r46 18992, DESIGN-conversation-reset-18992-1218 r5; the person 12-18 via 9ad07
 # 「要確認之前有交接單，才清」; afb95 REVIEW-r46-gems-slash-reset Appendix 5): a /clear (/reset,
 # /new) typed to a claude seat never reaches the CLI: alone and with the seat's own fresh handoff
 # it is aibd's own clear, otherwise refused before anything is written; words after it refused;
 # a codex seat's /new typed as it is; claude's reset line journaled only, nothing of aibd's after
 # it; a seat's line naming itself aibd's never stored. Each rule, broken, turns its test red.
-# os=unix: the end-to-end test is unix only, as seat_clear's. Run from the repo root.
+# os=any (9ad07 12-18): the lib tests and the refusals (tests/seat_clear_typed_refused.rs) run on
+# every platform; the clear itself, its retry and the card refusal are unix only
+# (knives-clear-seen-e2e-18992.sh, RZ15, RZ17, RZ18). Run from the repo root.
 set -eu
 umask 022  # S88: self-hosted runners start at 077; knives must see the mode GitHub runners give (022)
 C=crates/aibd/src/clear_seen.rs
@@ -26,12 +28,12 @@ fg_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
 ou_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail session_output::tests::a_seats_aibd_line_is_never_kept_and_a_reset_gets_nothing_of_aibds \
   -- cargo test -p aibd --locked --lib session_output::tests::a_seats_aibd_line_is_never_kept_and_a_reset_gets_nothing_of_aibds; }
-e2e_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
-  --expect-fail a_typed_clear_is_aibds_own_clear_and_only_after_a_handoff \
-  -- cargo test -p aibd --locked --test seat_clear_typed a_typed_clear_is_aibds_own_clear_and_only_after_a_handoff; }
+rf_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
+  --expect-fail a_typed_clear_with_no_handoff_or_with_words_is_refused_and_not_typed \
+  -- cargo test -p aibd --locked --test seat_clear_typed_refused a_typed_clear_with_no_handoff_or_with_words_is_refused_and_not_typed; }
 cx_() { python3 -I scripts/knife.py "$1" "$2" "$3" \
   --expect-fail a_codex_seats_new_is_typed_as_it_is \
-  -- cargo test -p aibd --locked --test seat_clear_typed a_codex_seats_new_is_typed_as_it_is; }
+  -- cargo test -p aibd --locked --test seat_clear_typed_refused a_codex_seats_new_is_typed_as_it_is; }
 # RZ1 /reset is not a clear (reason: clear_not_seen)
 ty_ "$C" 'pub const CLEAR_NAMES: [&str; 3] = ["clear", "reset", "new"];' 'pub const CLEAR_NAMES: [&str; 2] = ["clear", "new"];'
 # RZ2 /CLEAR in capitals is not a clear (reason: clear_not_seen)
@@ -55,12 +57,10 @@ ou_ "$O" '        if crate::clear_seen::forged(without_eol(raw)) {' '        if 
 # RZ11 (afb95 R8) a reset gets a line of aibd's on the page (reason: note_after_reset)
 ou_ "$O" $'            if let Some(seat) = crate::usage::board().seat_of(&self.session) {\n                crate::clear_seen::journal(&self.store, &seat);' $'            if let Some(seat) = crate::usage::board().seat_of(&self.session) {\n                let _ = self.keep(&mut self.st.lock().unwrap_or_else(|e| e.into_inner()), "stdout", br#"{"type":"aibd_note","note":"clear_elsewhere"}"#, false, None);\n                crate::clear_seen::journal(&self.store, &seat);'
 # RZ12 (afb95 R7) words after /clear are dropped and the clear runs (reason: cleared_with_words)
-e2e_ "$I" '        match crate::clear_seen::typed_clear(text) {' '        match crate::clear_seen::typed_clear(text.split_whitespace().next().unwrap_or(text)) {'
+rf_ "$I" '        match crate::clear_seen::typed_clear(text) {' '        match crate::clear_seen::typed_clear(text.split_whitespace().next().unwrap_or(text)) {'
 # RZ13 (fail closed) a refused clear is typed into the seat (reason: clear_typed_into_seat)
-e2e_ "$I" $'            crate::clear_seen::Typed::Alone => {\n                return Err(Box::new(\n                    crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()).await,\n                ))\n            }' $'            crate::clear_seen::Typed::Alone => {\n                let r = crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()).await;\n                if r.status().is_success() {\n                    return Err(Box::new(r));\n                }\n            }'
+rf_ "$I" $'            crate::clear_seen::Typed::Alone => {\n                return Err(Box::new(\n                    crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()).await,\n                ))\n            }' $'            crate::clear_seen::Typed::Alone => {\n                let r = crate::seat_clear::typed(st, page, seat_id, meta.mode.as_deref()).await;\n                if r.status().is_success() {\n                    return Err(Box::new(r));\n                }\n            }'
 # RZ14 a refusal for want of a handoff gives no hint (reason: no_hint)
-e2e_ "$S" '        v["hint"] = json!("handoff_first");' '        v["hint"] = json!("handoff");'
-# RZ15 (afb95 N1) the answer gives the note's whole path, not its name (reason: handoff_not_named)
-e2e_ "$S" '    v["handoff"] = json!({"name": file_name(&h.path), "at": h.at});' '    v["handoff"] = json!({"name": h.path, "at": h.at, "file": file_name(&h.path)});'
+rf_ "$S" '        v["hint"] = json!("handoff_first");' '        v["hint"] = json!("handoff");'
 # RZ16 (afb95 N3) a codex seat's /new is taken for a clear (reason: codex_new_taken)
 cx_ "$I" '    if meta.provider == "claude" {' '    if meta.provider != "agy" {'

@@ -310,6 +310,22 @@ pub async fn act(st: AppState, page: crate::pairing::PageAccess, body: Value) ->
     }
 }
 
+/// r46 N4 (afb95 REVIEW-r46-gems-slash-reset Appendix 6): a card's answer is words for the seat,
+/// never a clear: [`typed`]'s answer comes back as `type_to_seat`'s `Err`, and a card would be
+/// handed back as unanswered after the seat was cleared (a 待人決策 item left open). A `/clear`
+/// (`/reset`, `/new`, alone or with words) answered on a card is refused before the card is
+/// taken; the seat's own box clears it.
+pub fn not_a_card_answer(text: &str) -> Option<Response> {
+    match crate::clear_seen::typed_clear(text) {
+        crate::clear_seen::Typed::No => None,
+        crate::clear_seen::Typed::Alone | crate::clear_seen::Typed::WithWords => Some(refuse(
+            StatusCode::CONFLICT,
+            "clear_not_a_card_answer",
+            "a card's answer is typed to the seat as words; type /clear in the seat's own box",
+        )),
+    }
+}
+
 /// r46 DESIGN-conversation-reset r5 (the person 12-18 via 9ad07: 「要確認之前有交接單，才清」):
 /// a `/clear` (`/reset`, `/new`) typed on the page to a claude seat is this clear, never the
 /// CLI's: the handoff current now stands for the one the page saw, every check of [`act`] holds
