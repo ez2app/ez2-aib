@@ -165,9 +165,11 @@
   function known(s, name) { try { const X = window.parent && window.parent !== window ? window.parent.r40model : null; return X && typeof X.cmdKnown === 'function' ? X.cmdKnown(s, name) : null; } catch (e) { return null; } }
   function blocked(s, c) {
     if (Object.prototype.hasOwnProperty.call(OFF, c.name)) { say(s, '/' + c.name + ' ' + OFF[c.name], 'warn'); return true; }
-    if (known(s, c.name) === false) { say(s, '這一席沒有 /' + c.name + ' 這個指令;沒有送出', 'warn'); return true; }
+    if (known(s, c.name) === false && !clrHere(s, c)) { say(s, '這一席沒有 /' + c.name + ' 這個指令;沒有送出', 'warn'); return true; }
     return false;
   }
+  // r46 打字 /clear(18992 r5):只有 claude 席會被 aibd 接走;不知道是哪一家 ⇒ 也不寫「已交給」(寧可少說)
+  const clrHere = (s, c) => /^(clear|reset|new)$/.test(c.name) && ['', 'claude'].includes(brandOf(s, ''));
   const handed = (s, c) => say(s, '已把 /' + c.name + ' 交給這一席;有沒有照做,看它的回覆');
   // ws.js 的「連按兩次 Enter 送出」:看輸入框旁那個勾(ws.js enter2Box,每個送出框都畫;不另讀瀏覽器儲存);找不到 = 開(ws.js 沒存過也是開)
   let E2at = 0;
@@ -196,6 +198,7 @@
     if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }
     if (blocked(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (!sends) return later(); // /compact 等其他指令同一條:這一下不送就不說已送出
+    if (clrHere(s, c)) return; // r46:claude 席的 /clear 由 aibd 照交接單清空,結果由 ws.js 照回應寫(不寫「已交給」)
     handed(s, c);
   }, true);
   document.addEventListener('input', (e) => {
@@ -216,7 +219,7 @@
       if (s && c) {
         if (Object.prototype.hasOwnProperty.call(NOT_HERE, c.name)) { e.preventDefault(); e.stopImmediatePropagation(); say(s, '/' + c.name + ' 這裡不能用' + (NOT_HERE[c.name] ? ';' + NOT_HERE[c.name] : ';這版 AIB 還不能做'), 'warn'); return; }
         if (blocked(s, c)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-        handed(s, c);
+        if (!clrHere(s, c)) handed(s, c);
       }
     }
     if (!P) return;

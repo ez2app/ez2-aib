@@ -5437,6 +5437,32 @@
     carried_pair_read_and_safe_only: '換版前延續來的配對不能清空,請重新配對',
     idempotency_conflict: '上一次清空還在進行',
   };
+  // r46 打字 /clear(18992 DESIGN-conversation-reset r5、q_da9c1f;後端 r8 審過、未全驗):claude 席單打 /clear、/reset、/new ⇒ aibd 用這一席的交接單清空,
+  //   回 seat_clear 的 body + by:"typed" + handoff{name(只有檔名), at};不合就 409、什麼都沒送進席。aibd 不在輸出裡寫字 ⇒ 頁面照 act 的回應寫,不從輸出畫
+  const CLR_RE = /^\s*\/(clear|reset|new)(\s|$)/i;
+  const CLR_ERR = {
+    no_handoff: '/clear 沒有執行:這一席沒有交接單;先請它寫交接單,再單打 /clear',
+    handoff_stale: '/clear 沒有執行:交接單之後它又做了事,或寫好超過 30 分鐘;請它再寫一次,再單打 /clear',
+    handoff_path_outside: '/clear 沒有執行:交接單不在這一席自己的地方;請它再寫一次,再單打 /clear',
+    handoff_changed: '/clear 沒有執行:交接單剛改過;再單打一次 /clear',
+    clear_takes_no_words: '/clear 後面的字不會送出;要交代的話先打給這一席,寫進交接單,再單打 /clear',
+    clear_use_button: '/clear 沒有執行:這一席要按「交接並清空」',
+    seat_busy: '/clear 沒有執行:這一席還在做事,等這一回合結束再打',
+    stop_unconfirmed: '/clear 沒有執行:這一席停不確定,先看停止卡',
+  };
+  function clrSay(id, text, bad) { try { if (typeof window !== 'undefined' && window.__r40Cmd && typeof window.__r40Cmd._say === 'function') { window.__r40Cmd._say(id, text, bad ? 'warn' : ''); return true; } } catch (e) { /* 沒有 r40 對話層 */ } return false; }
+  function clrDone(id, r) {
+    const h = r.handoff && typeof r.handoff === 'object' ? r.handoff : {}, nm = typeof h.name === 'string' ? h.name.replace(/^.*[\\/]/, '') : '', d = new Date(typeof h.at === 'string' ? h.at : NaN);
+    const hm = Number.isFinite(d.getTime()) ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
+    if (r.first_line !== false && typeof h.at === 'string') (S.hoUsed = S.hoUsed || {})[id] = h.at; // 這份交接單用掉了(跟「交接並清空」鈕同一條)
+    if (S.ho) delete S.ho[id];
+    delete S.wait[id]; // 清空不會有回覆:不留「等它回」
+    const L = [nm && hm ? '已用交接單 ' + nm + '(' + hm + ')清空,開了新的一段' : '已用交接單清空,開了新的一段'];
+    if (r.first_line === false) L.push('第一句沒送進去:交接單還沒用掉,可以直接對它打字');
+    if (r.kept === false) L.push('這次沒記住新對話,之後「再啟動」會回到舊對話');
+    const rowed = L.map((t, i) => clrSay(id, t, i > 0)).every(Boolean);
+    return rowed ? L[0] : L.join(';');
+  }
   async function hoClear(id) {
     const st = hoState(id);
     if (!st || st.by !== 'aibd') return;
@@ -16365,6 +16391,7 @@
     if (e.code === 'seat_input_busy') return '這一席正在收上一句,等一下再送';
     if (e.code === 'seat_input_closed') return '這一席的輸入已關(可能正在停)';
     // r46(18992 slash 小分支):aibd 不讓頁面打給席的指令(/heapdump)回 400 slash_refused;什麼都沒送進席 ⇒ 寫白話,不露代號
+    if ((e.code || e.reason || (e.body && (e.body.code || e.body.reason))) === 'clear_not_a_card_answer') return '卡片的答案不能是 /clear;卡片還在,請選一個答案'; // r46(18992):卡片沒被拿走
     if ((e.code || e.reason || (e.body && (e.body.code || e.body.reason))) === 'slash_refused') return '這個指令不能從 AIB 打給 AI;什麼都沒送出';
     if (e.code === 'stop_built_in_page_only') return '用戶資料夾有自己的頁時不能停席;把自己的頁移走才能做';
     if (e.code === 'session_not_found') return '找不到這一場(可能已經停了)';
@@ -16377,8 +16404,9 @@
     let tids; try { if (CT.att.length + CT.txt.length + (CT.fil || []).length > ATT_MAX) throw new Error('附件超過 4 個(圖、長文、檔案合計),整封沒送;先拿掉幾個'); tids = await txtPut(); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); throw e; } // 長文存不進去 ⇒ 整封不送、撤掉剛標的等回覆
     // a9136 ba9112bd7:seat_input 加 media:[id](1–4 張),aibd 拷進席的 附圖/ 並把路徑接在字後;409 attach_failed = 整封沒打,附件留著
     const sent = CT.att.slice(), sentT = CT.txt.slice(), sentF = (CT.fil || []).slice(), media = sent.map((a) => a.id).concat(tids, sentF.map((f) => ({ file: f.id, name: f.name }))); // 超過 4 個上面已整封擋下,這裡不截(aeb5c M1)
-    try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length || sentF.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; throw e; }
+    try { r = await act('seat_input', media.length ? { seat_id: seatId, text, media } : { seat_id: seatId, text }); } catch (e) { delete S.wait[seatId]; (S.said[seatId] || []).pop(); if (e && (e.code || e.reason) === 'attach_failed') e.message = (tids.length || sentF.length ? '附件' : '附圖') + '沒交上去,整封沒送(附件還在,可以再按送出)'; if (e && FILE_SEND_ERR[e.code || e.reason]) e.message = FILE_SEND_ERR[e.code || e.reason]; if (CLR_RE.test(text)) { const m = CLR_ERR[e && (e.code || (e.body && e.body.code))]; if (m) { e.pageMsg = m; clrSay(seatId, m, true); } } throw e; }
     if (media.length) { CT.shotPick = null; CT.shotDesign = false; CT.att = CT.att.filter((a) => !sent.includes(a)); CT.txt = CT.txt.filter((x) => !sentT.includes(x)); if (!CT.txt.length) CT.txtOpen = -1; if (CT.fil) CT.fil = CT.fil.filter((x) => !sentF.includes(x)); CT.note = ''; } // 送成功才清:只清這次送出的(送出途中再貼的留著,afb95 #964 L1)
+    if (r && r.by === 'typed' && CLR_RE.test(text)) return clrDone(seatId, r); // r46 打字 /clear 真的清了
     if (r.__status === 202 && S.wait[seatId]) S.wait[seatId].queued = true;
     CT.sentHist = r && r.history && typeof r.history === 'object' ? r.history : null; // r45:aibd 的次數(新欄位;舊 aibd 沒有)
     return r.__status === 202 ? '它正在忙,這句排在後面;這一回合結束就收到' : '已送出';

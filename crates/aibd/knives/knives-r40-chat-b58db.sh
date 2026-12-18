@@ -1171,7 +1171,7 @@ k r40/r40-model.js "window.r40data.verRefresh().catch(() => {}); // M2:對話框
 # CK715 清單裡有同名 custom 的 model,就改照字送給 CLI(reason: r45_slash_only_listed —— afb95 PREREVIEW-pv8 S2:頁面自己攔的先判)
 k r40/r40-cmd.js "if (c.name === 'model') { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }" "if (c.name === 'model' && known(s, c.name) !== true) { e.preventDefault(); e.stopImmediatePropagation(); modelCmd(s, c); return; }"
 # CK716 清單到了、沒有這個名字也照送(會被當一般文字丟給模型)(reason: r45_slash_only_listed —— 18992 FACTS:清單外的被當文字)
-k r40/r40-cmd.js "if (known(s, c.name) === false) {" "if (false) {"
+k r40/r40-cmd.js "if (known(s, c.name) === false && !clrHere(s, c)) {" "if (false) {"
 # CK717 /heapdump 照送(會在席的家目錄桌面寫大檔)(reason: r45_slash_only_listed —— 9ad07)
 k r40/r40-cmd.js "const OFF = { heapdump: '這個指令在這裡不開放' };" "const OFF = {};"
 # CK718 送出後那行寫成「已執行」(reason: r45_slash_only_listed —— afb95 S5)
@@ -1408,6 +1408,20 @@ k r40/r40-acct.js "if (bad) { ST.edErr = said.join(w('semi')); ST.msg = ''; } el
 # CK830 主帳號的框少了「改名後不再跟語系」那一行,或每一列都寫(reason: r46_acct_edit_default_hint)
 k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: false };"
 k r40/r40-acct.js "dfl: a.label_kind === 'default' };" "dfl: true };"
+# CK808 打字 /clear 成功後還留著「等它回」(清空不會有回覆)(reason: r46_clear_typed_page —— 18992 DESIGN-conversation-reset r5)
+k ws.js '    delete S.wait[id]; // 清空不會有回覆' '    // 清空不會有回覆'
+# CK809 /clear 被拒(409)時頁面露代號、不寫白話(reason: r46_clear_typed_page)
+k ws.js 'if (m) { e.pageMsg = m; clrSay(seatId, m, true); }' 'if (false) { e.pageMsg = m; clrSay(seatId, m, true); }'
+# CK810 claude 席打 /clear 還寫「已交給這一席」(其實是 aibd 照交接單清空)(reason: r46_clear_typed_cmd)
+k r40/r40-cmd.js '    if (clrHere(s, c)) return; // r46' '    // r46'
+# CK811 codex 席的 /new 也當成清空(不寫已交給、不擋清單外)(reason: r46_clear_typed_cmd —— 18992 N3)
+k r40/r40-cmd.js "['', 'claude'].includes(brandOf(s, ''))" 'true'
+# CK812 /clearx 也當成 /clear(reason: r46_clear_typed_page)
+k ws.js 'const CLR_RE = /^\s*\/(clear|reset|new)(\s|$)/i;' 'const CLR_RE = /^\s*\/(clear|reset|new)/i;'
+# CK813 第一句沒送進去也把交接單標成用掉(那份其實還在板上)(reason: r46_clear_typed_page)
+k ws.js "if (r.first_line !== false && typeof h.at === 'string')" "if (typeof h.at === 'string')"
+# CK814 卡片答案打 /clear 被拒時頁面露代號(reason: r46_clear_typed_page)
+k ws.js "=== 'clear_not_a_card_answer') return" "=== 'clear_not_a_card_answer_x') return"
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
