@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# aib-knives: os=unix   # nothing in its tests is macOS only (Windows not_yet_windows_verified)
 # knifeguard (r45, 001c4 12-18; DESIGN-r45-knife-fleet-receipt-001c4-1217 §11.4, afb95 appendix 1 L1 / N1): with
 # timesave-fleet on, a knife run outside aib-xtask knife-fleet is refused. KN* break a refusal (the run
 # gets through, its test turns red); KP* break a let-through (reading, bash -n, the fleet's lease, the
