@@ -16089,11 +16089,19 @@ ok(!/\bfetch\s*\(|\/api\/|localStorage|sessionStorage|XMLHttpRequest|r40owner|pa
       const darkHex = /#(0|1|2|3)[0-9a-f]{2,5}\b|#000\b/i;
       const want = [['.sdv i', /border-color:var\(--gold-line\)/], ['.sdv i', /background:linear-gradient\(90deg,var\(--gold-cap\),var\(--gold-hov\)\)/], ['.sdv i', /box-shadow:none/], ['.sdv i:after', /opacity:\.3/],
         ...['.head .tabs', '.head .lk', '.lgb', '.tbs', '.frb .lkp', '.frb .lgp', '.gs', '.send>.hb', '.cbpal'].map((x) => [x, /border-color:var\(--gold-line\)/]),
-        ['.cmdpop', /background:var\(--panel\)/], ['.gp', /background:var\(--panel\)/], ['.artlay .artbox', /background:var\(--panel\)/], ['.cbsched', /background:var\(--panel2\)/], ['.cbcaldlg .ez2cal input', /background:var\(--panel2\)/]];
+        ['.cmdpop', /background:var\(--panel\)/], ['.gp', /background:var\(--panel\)/], ['.artlay .artbox', /background:var\(--panel\)/]];
       const miss = want.filter(([x, re]) => !has(x, re)).map(([x]) => x);
       const darkInLight = Object.entries(L).filter(([k, v]) => /^(\.sdv|\.cmdpop|\.gp|\.artlay)/.test(k) && /background:[^;]*/.test(v) && darkHex.test(v.match(/background:[^;]*/)[0])).map(([k]) => k);
       ok(!miss.length && !darkInLight.length && sc.includes('.sdv i{position:absolute;left:1px;top:50%;width:12px;height:56px;transform:translateY(-50%);box-sizing:border-box;border:2px solid #000;border-radius:5px;background:linear-gradient(90deg,#59606e,#343a45 45%,#23272f)'),
         'reason: r45_pv3_light_like_dark ' + JSON.stringify({ miss, darkInLight })); }
+    // 預覽 3(aeb5c andymini 實走、9ad07 定):行事曆本體在淺色下照樣是深底淺字;只把裡面幾塊翻成淺底、字沒跟著翻 ⇒ 淺底淺字(對比約 1.1)。
+    //   規則:r40-extra.css 裡淺色規則的選擇器落在「本體維持深底」的容器裡,設了 background 就要同時設 color(只翻底不翻字會紅)
+    { const xc = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-extra.css'), 'utf8'), KEEP_DARK = ['cbcaldlg', 'cbsched'], bad = [];
+      for (const m of xc.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) for (const sel of m[1].split(',')) {
+        const k = sel.trim(); if (!/^:root\[data-theme=light\][\s.:\[]/.test(k)) continue;
+        if (!KEEP_DARK.some((c) => new RegExp('\\.' + c + '(?![\\w-])').test(k))) continue;
+        if (/(^|;)\s*background(-color)?\s*:/.test(m[2]) && !/(^|;)\s*color\s*:/.test(m[2])) bad.push(k); }
+      ok(!bad.length, 'reason: r45_pv3_light_keep_dark_whole ' + JSON.stringify(bad)); }
     // 預覽 3(9ad07,Windows 實走):右上角的電腦名照瀏覽器的平台,不看示意稿的 #os(r44 起 Windows 上也寫「這台 Mac」);認不出來寫「這台電腦」,不寫 Mac
     { const apSrc = fs.readFileSync(path.join(__dirname, '../dist/aib-page.js'), 'utf8'), sj = fs.readFileSync(path.join(__dirname, '../dist/r40/shell.js'), 'utf8'), hj = fs.readFileSync(path.join(__dirname, '../dist/r40/r40-host.js'), 'utf8');
       const osOf = (platform) => { const pw = { crypto: require('crypto').webcrypto, navigator: { userAgent: '', platform }, location: { pathname: '/' } }; pw.self = pw; pw.top = pw; vm.createContext(pw); pw.window = pw; vm.runInContext(apSrc, pw); return pw.AIB_PAGE.os(); };

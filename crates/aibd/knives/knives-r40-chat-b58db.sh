@@ -1116,6 +1116,8 @@ k r40/r40-upd.js "pad(d.getHours()) + ':' + pad(d.getMinutes());" "pad(d.getUTCH
 k r40/r40-acct.js "const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getHours())" "const hm = (sec) => { const d = new Date(sec * 1000); return String(d.getUTCHours())"
 # CK609 暫設 TZ 的檢查還原時停在 UTC(Windows 上 delete TZ 的樣子),之後用本地時間的預期全偏(reason: ws_static_tz_back_to_system —— ws-static 檔尾自我檢查;afb95 附錄 25 T2)。這台時區本來就是 UTC 時這把會活下來
 k ../test/ws-static.test.cjs "else if (SYS_TZ) process.env.TZ = SYS_TZ;" "else if (SYS_TZ) process.env.TZ = 'UTC';"
+# CK610 淺色下行事曆裡的年份框、「今天 / 本週」欄又只翻成淺底、字還是淺色(淺底淺字,對比約 1.1;aeb5c andymini 實走、9ad07 定「整塊留深底」)(reason: r45_pv3_light_keep_dark_whole)
+k r40/r40-extra.css ':root[data-theme=light] .artlay .artbox{background:var(--panel)}' ':root[data-theme=light] .artlay .artbox{background:var(--panel)}:root[data-theme=light] .cbcaldlg .ez2cal input,:root[data-theme=light] .cbsched,:root[data-theme=light] .cbcaldlg .ez2cal-dt .tag{background:var(--panel2)}'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
