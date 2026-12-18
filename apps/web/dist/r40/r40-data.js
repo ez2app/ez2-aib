@@ -500,7 +500,9 @@
   api.modelRank = (b, id) => { const L = (provOf(b) || {}).models || [], r = L.find((z) => z && (z.id === id || z.model_id === id)); return r && Number.isFinite(r.cost_rank) ? r.cost_rank : null; };
   // afb95 M1(C6 審):兩個別名對到同一個 model_id(例 opus / opus[1m] 都回 claude-opus-5-5)時不算同一個 —— 只有字面相同、或清單裡只有一列對到那個 model_id 才算;
   // 否則「已經是」會擋住、席位設定會灰掉,兩條路都換不過去。用它的三處(r40-cmd isCur、ws.js mswSame、shell S57)和 r40-model differs 同一條規則,讓 aibd 判
-  api.sameVer = (b, x, y) => { if (x === y) return true; if (!x || !y) return false; const L = (provOf(b) || {}).models || [], id = (m) => { const r = L.find((z) => z && z.id === m); return r && str(r.model_id) ? r.model_id : m; }, a = id(x); return a === id(y) && L.filter((z) => z && z.model_id === a).length < 2; };
+  // M1b(18992 實測 claude 2.1.351:清單有 default → claude-opus-5-5,跟 opus 同一個):「default」這一列不拿來比、也不算進「幾列對到」——
+  //   不然 opus 永遠有兩列對到、永遠標不出「現在用的」;default 只在字面相同時算同一個
+  api.sameVer = (b, x, y) => { if (x === y) return true; if (!x || !y) return false; const L = ((provOf(b) || {}).models || []).filter((z) => z && z.id !== 'default'), id = (m) => { const r = L.find((z) => z.id === m); return r && str(r.model_id) ? r.model_id : m; }, a = id(x); return a === id(y) && L.filter((z) => z.model_id === a).length < 2; };
   // 外框畫出來的「—」(r40b 的版面照畫，值是 DASH)標成 R40_TODO 的鍵:按下去跳「這個功能還沒接上」、驗收時當遮罩(aeb5c M2)。
   // 認得的才標 data-todo;認不得的標 data-dash(不擋點、不遮),todocheck 會列出來，要回來補規則或登記鍵。
   const DASH_RULES = [[/最近 —/, 'proj.date'], [/— 位 AI 做過/, 'proj.count']]; // R22:鍵在 shell.js(認外框畫出來的字)

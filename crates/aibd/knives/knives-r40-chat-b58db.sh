@@ -1275,9 +1275,9 @@ k ws.js "'.perflog', '.pvwh']" "'.perflog']"
 # CK777 橫框的 aria-label 沒四語(reason: r45_pv_dialog_fits)
 k r40/r40-i18n.js "'在開發什麼': ['What is being built', " "'在開發什麼x': ['What is being built', "
 # CK778 兩個別名對到同一個 model_id 也算同一個:席在 opus 選 opus[1m] 寫「已經是」不送、席位設定灰掉(reason: r45_samever_alias_clash —— afb95 M1)
-k r40/r40-data.js 'return a === id(y) && L.filter((z) => z && z.model_id === a).length < 2; };' 'return a === id(y); };'
+k r40/r40-data.js 'return a === id(y) && L.filter((z) => z.model_id === a).length < 2; };' 'return a === id(y); };'
 # CK779 對到兩列還算同一個(reason: r45_samever_alias_clash)
-k r40/r40-data.js '.filter((z) => z && z.model_id === a).length < 2; };' '.filter((z) => z && z.model_id === a).length < 3; };'
+k r40/r40-data.js '.filter((z) => z.model_id === a).length < 2; };' '.filter((z) => z.model_id === a).length < 3; };'
 # CK780 聊天框 /model 換好,外框左欄與設定那格不跟著變(要 ⌘R)(reason: r45_model_switch_syncs_frame —— aeb5c 走 C6 第 1、2 點)
 k r40/r40-model.js 'seatModel(sid, m); chatReload(); // C7 第五顆' '// C7 第五顆'
 # CK781 席位設定換好,聊天框那一席不跟著變(/model「已經是」不對)(reason: r45_model_switch_syncs_frame)
@@ -1306,6 +1306,8 @@ k ws.js '(SL.mx === e.clientX && SL.my === e.clientY)' 'false'
 k r40/r40-extra.css '.cmdpop .cmdr.on{background:var(--cm3)}' '.cmdpop .cmdr.on,.cmdpop .cmdr:hover{background:var(--cm3)}'
 # CK793 深色光棒退回寫死的色碼(reason: r45_menu_one_lit —— 顏色只用佈景變數)
 k r40/r40-extra.css '.cmdpop{--cm3:color-mix(in srgb,var(--gold) 16%' '.cmdpop{--x:#3a2f12;--cm3:color-mix(in srgb,var(--gold) 16%'
+# CK794 default 那一列也算進「幾列對到」:opus 永遠兩列對到、永遠標不出現在用的(reason: r45_samever_default_row —— 18992 實測 claude 2.1.351)
+k r40/r40-data.js ".filter((z) => z && z.id !== 'default')" '.filter((z) => z)'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

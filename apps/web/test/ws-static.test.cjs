@@ -18859,7 +18859,14 @@ lateChecks.push((async () => {
     const W6 = fs.readFileSync(path.join(__dirname, '../dist/ws.js'), 'utf8'), ms = W6.slice(W6.indexOf('  const mswSame = '), W6.indexOf('  const mswList = ')), cx = { pvKey: (p) => p, window: { parent: { r40data: RD } } }; cx.window.parent.window = cx.window.parent;
     vm.createContext(cx); vm.runInContext(ms + '\nthis.f = mswSame;', cx); const sw = [cx.f({ provider: 'claude' }, 'opus[1m]', 'opus'), cx.f({ provider: 'claude' }, 'haiku', 'claude-haiku-5-5')];
     ok(JSON.stringify(sv) === '[false,false,true,true,false]' && B1[2] === 1 && !/已經是/.test(B1[1]) && B1[0] === 1 && B2[2] === 0 && /^── 已經是 /.test(B2[1]) && /^── 換成 .*送出中/.test(B1[1]) && B3[2] === 0 && B3[0] === 1 && JSON.stringify(sw) === '[false,true]',
-      'reason: r45_samever_alias_clash ' + JSON.stringify([sv, B1, B2, B3, sw])); }
+      'reason: r45_samever_alias_clash ' + JSON.stringify([sv, B1, B2, B3, sw]));
+    // M1b(18992 實測):default 與 opus 同一個 resolvedModel ⇒ default 不算數,opus 照樣標得出「現在用的」、席在預設時 opus 那列算現在用的
+    RD._ver = { default_models: {}, capabilities: { providers: [{ id: 'claude', default_resolves: { model: null, model_id: 'claude-opus-5-5' }, models: [{ id: 'default', model_id: 'claude-opus-5-5' }, { id: 'opus', model_id: 'claude-opus-5-5' }, { id: 'fable', model_id: 'claude-fable-5-2' }] }] } };
+    const sb = [RD.sameVer('claude', 'opus', 'claude-opus-5-5'), RD.sameVer('claude', 'default', 'opus'), RD.sameVer('claude', 'default', 'claude-opus-5-5'), RD.sameVer('claude', 'default', 'default'), RD.sameVer('claude', 'fable', 'claude-opus-5-5')];
+    const AL3 = [{ id: 'default', label: 'default' }, { id: 'opus', label: 'opus' }, { id: 'fable', label: 'fable' }];
+    const run3 = (cur) => { const g = mk('seat_x'); g.win.__seatModels = () => ({ list: AL3, cur }); g.win.parent.r40data = RD; g.key('/model'); const h = (g.made[g.made.length - 1] || {}).innerHTML || ''; g.key('', 'Escape'); return (h.match(/<i data-no-t>\w+<\/i><span class="cmdcur">/g) || []).map((x) => x.replace(/<i data-no-t>(\w+)<.*/, '$1')).join(','); };
+    const C1 = run3('claude-opus-5-5'), C2 = run3('opus'), C3 = run3('');
+    ok(JSON.stringify(sb) === '[true,false,false,true,false]' && C1 === 'opus' && C2 === 'opus' && C3 === 'opus', 'reason: r45_samever_default_row ' + JSON.stringify([sb, C1, C2, C3])); }
   { // 9ad07(M-a 續):只打 /model(Enter 或打「/model 」)開的選單也不預選;Enter 第一下、第二下都不送;現在用的那一列照舊標「現在用的」
     const u = mk('seat_x', true); u.st.now = 1e12; const k1 = u.key('/model'), q1 = Object.assign({}, u.X._st() || {}), h1 = (u.made[u.made.length - 1] || {}).innerHTML || '';
     const k2 = u.key2(100), k3 = u.key2(100), n1 = u.st.sets.length; u.key('', 'Escape');
