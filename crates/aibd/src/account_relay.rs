@@ -1810,24 +1810,59 @@ fn cap_said(c: Option<f64>) -> String {
     c.map_or_else(|| "不設上限".to_owned(), |v| format!("${v:.2}"))
 }
 
-/// The window's object for a loosening: the account, the cap before → after, the month's count
-/// before → after. `None` when it is longer than the window shows whole: refused, never cut
-/// (afb95 3).
+/// The window's object for a loosening: the vendor and the account (two vendors may each have
+/// an account of one name, NOTE-key-cap-vendor r2), the cap before → after, and that the month's
+/// count goes back to 0 when that is asked. Never the count itself: it grows while the
+/// fingerprint is waited for, and the approval is of this very line (afb95 Appendix 1). `None`
+/// when it is longer than the window shows whole, or has a word the window changes (a `「` is
+/// shown as a space): refused, never cut (afb95 3).
 pub fn key_cap_words(
+    vendor: &str,
     label: &str,
     before: Option<f64>,
     after: Option<f64>,
-    spent: f64,
     reset: bool,
 ) -> Option<String> {
-    let spent_after = if reset { 0.0 } else { spent };
     let s = format!(
-        "{label}:上限 {} → {};本月累計 ${spent:.2} → ${spent_after:.2}",
+        "{vendor} {label}:上限 {} → {}{}",
         cap_said(before),
-        cap_said(after)
+        cap_said(after),
+        if reset { ";本月累計歸零" } else { "" }
     );
     (s.chars().count() <= crate::owner_ok::RESOURCE_MAX && crate::owner_ok::object_shown(&s) == s)
         .then_some(s)
+}
+
+/// What the owner is asked for a loosening of `a`'s budget, and the page's rows of it (the
+/// month's count before → after is there only, as aibd reads it now). Bound to the cap before
+/// and after and the reset: a cap changed in between is another request, and its ticket is not
+/// this one's.
+fn key_cap_ask(
+    a: &Account,
+    label: &str,
+    (before, after): (Option<f64>, Option<f64>),
+    spent: f64,
+    reset: bool,
+    by: String,
+) -> Option<(crate::owner_ok::Ask, Value)> {
+    let words = key_cap_words(&a.family, label, before, after, reset)?;
+    let ask = crate::owner_ok::Ask {
+        category: aib_approve::category::Category::Payment,
+        operation: OP_KEY_CAP,
+        resource: words,
+        params: serde_json::to_vec(&json!({"id": a.id, "cap_before": before,
+            "cap_after": after, "reset_spent": reset}))
+        .unwrap_or_default(),
+        by,
+    };
+    let spent_after = if reset { 0.0 } else { spent };
+    let shown = json!([
+        {"k": "家", "v": a.family},
+        {"k": "帳號", "v": label},
+        {"k": "上限", "v": format!("{} → {}", cap_said(before), cap_said(after))},
+        {"k": "本月累計", "v": format!("${spent:.2} → ${spent_after:.2}")},
+    ]);
+    Some((ask, shown))
 }
 
 /// `acct_key_cap`: set or clear an API-key account's USD budget cap, or reset its spent counter.
@@ -1875,34 +1910,20 @@ pub async fn key_cap_act(_st: AppState, body: Value, by: String) -> Response {
     }
     let _g = lock();
     let mut book = read_book(&home);
-    if !book.account(&id).is_some_and(|a| a.method == "api_key") {
+    let Some(acct) = book.account(&id).filter(|a| a.method == "api_key").cloned() else {
         return refuse(StatusCode::CONFLICT, "not_api_key");
-    }
+    };
     let before = book.key_caps_usd.get(&id).copied();
     let spent = book.spent_at(&id, now());
     let after = cap_val.unwrap_or(before);
     if key_cap_loosens(cap_val, before, spent, reset_spent) {
-        let Some(words) = key_cap_words(&book.label(&id), before, after, spent, reset_spent) else {
+        let label = book.label(&id);
+        let Some((ask, shown)) =
+            key_cap_ask(&acct, &label, (before, after), spent, reset_spent, by)
+        else {
             return refuse(StatusCode::FORBIDDEN, "window_text_too_long");
         };
-        // bound to the cap before and after and the reset: a cap changed in between is
-        // another request, and its ticket is not this one's
-        let ask = crate::owner_ok::Ask {
-            category: aib_approve::category::Category::Payment,
-            operation: OP_KEY_CAP,
-            resource: words,
-            params: serde_json::to_vec(&json!({"id": id, "cap_before": before,
-                "cap_after": after, "reset_spent": reset_spent}))
-            .unwrap_or_default(),
-            by,
-        };
         let Some(ticket) = ticket else {
-            let spent_after = if reset_spent { 0.0 } else { spent };
-            let shown = json!([
-                {"k": "帳號", "v": book.label(&id)},
-                {"k": "上限", "v": format!("{} → {}", cap_said(before), cap_said(after))},
-                {"k": "本月累計", "v": format!("${spent:.2} → ${spent_after:.2}")},
-            ]);
             return asked_with_ticket(&ask, shown).0;
         };
         if !crate::owner_ok::approved_for(&ticket, &ask) {
@@ -6489,28 +6510,123 @@ mod tests {
         );
     }
 
-    /// afb95 3: the window says before and after; what does not fit whole is refused, not cut.
+    /// afb95 3 and NOTE-key-cap-vendor r2: the window names the vendor and says the cap before and
+    /// after, whole; what does not fit, or has a word the window would change, is refused.
     #[test]
     fn a_key_budget_window_says_before_and_after_whole_or_not_at_all() {
-        let w =
-            key_cap_words("Key-A", Some(50.0), None, 12.3, true).expect("reason: short_refused");
-        assert_eq!(w, "Key-A:上限 $50.00 → 不設上限;本月累計 $12.30 → $0.00");
-        let raised = key_cap_words("Key-A", Some(50.0), Some(80.0), 12.3, false).unwrap();
-        assert!(raised.contains("$50.00 → $80.00") && raised.contains("$12.30 → $12.30"));
-        // the longest name with the widest numbers is 84 characters: refused whole
-        let long = "長".repeat(LABEL_MAX);
-        assert!(key_cap_words(&long, Some(50.0), None, 12.3, true).is_some());
+        let w = |v: &str, l: &str, b, a, r| key_cap_words(v, l, b, a, r).unwrap_or_default();
         assert_eq!(
-            key_cap_words(&long, Some(100_000.0), None, 99_999.99, true),
+            w("claude", "Key-A", Some(50.0), Some(80.0), false),
+            "claude Key-A:上限 $50.00 → $80.00",
+            "reason: window_words"
+        );
+        assert_eq!(
+            w("codex", "Key-A", Some(50.0), Some(80.0), false),
+            "codex Key-A:上限 $50.00 → $80.00",
+            "reason: window_words"
+        );
+        assert_eq!(
+            w("claude", "Key-A", Some(50.0), None, true),
+            "claude Key-A:上限 $50.00 → 不設上限;本月累計歸零",
+            "reason: reset_not_said"
+        );
+        assert_eq!(
+            w("codex", "Key-A", Some(50.0), None, true),
+            "codex Key-A:上限 $50.00 → 不設上限;本月累計歸零",
+            "reason: reset_not_said"
+        );
+        // the longest name of the family with the longest name that takes a key
+        let vendor = FAMILIES
+            .iter()
+            .filter(|f| f.api_key)
+            .map(|f| f.name)
+            .max_by_key(|n| n.len())
+            .unwrap();
+        let long = "長".repeat(LABEL_MAX);
+        for (b, a, r) in [
+            (Some(50.0), Some(80.0), false),
+            (Some(50.0), None, true),
+            (Some(50_000.0), Some(100_000.0), false),
+            (Some(100_000.0), None, true),
+            (Some(50_000.0), Some(100_000.0), true),
+        ] {
+            assert!(
+                key_cap_words(vendor, &long, b, a, r).is_some(),
+                "reason: long_name_refused {b:?} {a:?} {r}"
+            );
+        }
+        // the widest of all is 81 characters: refused whole
+        assert_eq!(
+            key_cap_words(vendor, &long, Some(100_000.0), Some(100_000.0), true),
             None,
             "reason: long_cut_not_refused"
         );
-        // a name the window would change (its own words) is not shown changed
+        // a name the window would change (its own words, its marks) is not shown changed
+        for name in ["請在", "「Key-A」", "Key|A"] {
+            assert_eq!(
+                key_cap_words("claude", name, Some(50.0), None, false),
+                None,
+                "reason: changed_words_shown {name}"
+            );
+        }
+    }
+
+    /// NOTE-key-cap-vendor r2: two vendors with an account of one name are told apart in the
+    /// window and on the page; the approval is of the cap before and after and the reset
+    /// (`record_matches`: the words and the params, to the byte), never of the count, which
+    /// grows while the fingerprint is waited for.
+    #[test]
+    fn a_key_budget_is_asked_by_vendor_and_bound_to_the_cap_and_the_reset() {
+        let ask = |id: &str, caps: (f64, f64), spent: f64, reset: bool| {
+            let (ask, shown) = key_cap_ask(
+                &acct(id, "Key-A"),
+                "Key-A",
+                (Some(caps.0), Some(caps.1)),
+                spent,
+                reset,
+                "page".into(),
+            )
+            .expect("reason: short_refused");
+            let params: Value = serde_json::from_slice(&ask.params).unwrap();
+            (ask.resource, params, shown)
+        };
+        let (claude, p, shown) = ask("claude:a", (50.0, 80.0), 12.3, true);
+        let (codex, _, shown2) = ask("codex:a", (50.0, 80.0), 12.3, true);
+        assert_ne!(claude, codex, "reason: vendors_look_alike");
+        assert!(codex.starts_with("codex Key-A:"), "reason: vendor_not_said");
         assert_eq!(
-            key_cap_words("請在", Some(50.0), None, 0.0, false),
-            None,
-            "reason: changed_words_shown"
+            shown[0],
+            json!({"k": "家", "v": "claude"}),
+            "reason: vendor_not_on_page"
         );
+        assert_eq!(
+            shown2[0],
+            json!({"k": "家", "v": "codex"}),
+            "reason: vendor_not_on_page"
+        );
+        assert_eq!(
+            shown[3],
+            json!({"k": "本月累計", "v": "$12.30 → $0.00"}),
+            "reason: count_not_on_page"
+        );
+        // aeb5c r2 L1: what is bound, said itself (the words differ too, so a ticket alone
+        // would not show a param left out)
+        assert_eq!(
+            p,
+            json!({"id": "claude:a", "cap_before": 50.0, "cap_after": 80.0, "reset_spent": true}),
+            "reason: params_not_bound"
+        );
+        // the count moved on: the same words and params, the ticket still holds; aeb5c r2 L2:
+        // the reset is said for what was asked, at a count of 0 too
+        for spent in [0.0, 5.0, 99.5] {
+            let (w, q, _) = ask("claude:a", (50.0, 80.0), spent, true);
+            assert_eq!((&w, &q), (&claude, &p), "reason: count_in_the_approval");
+            assert!(w.ends_with(";本月累計歸零"), "reason: reset_not_said");
+        }
+        let (w, _, _) = ask("claude:a", (50.0, 80.0), 12.3, false);
+        assert!(!w.contains("累計"), "reason: count_in_the_window");
+        let (w, q, _) = ask("claude:a", (60.0, 80.0), 12.3, true);
+        assert!(w != claude && q != p, "reason: other_cap_same_ticket");
     }
 
     /// The act asks before it writes: fields checked first, a looser change asked and its ticket
