@@ -3174,13 +3174,23 @@ pub fn choose_act(body: &Value) -> Response {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .pending
         .contains_key(seat);
-    if !counting && !(held && c == "now") {
+    // a seat on the waiting list, held by its own work (the cap's countdown) or by an earlier
+    // stop made on that countdown: "now" is the person's word to stop it with that work running
+    let capped = crate::relay_wait::counts().contains_key(seat);
+    let on_list = home
+        .as_deref()
+        .is_some_and(|h| held_on_the_list(&read_book(h), seat));
+    if !counting && !capped && !(held && c == "now") {
         return refuse(StatusCode::CONFLICT, "no_countdown");
     }
-    moves()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .choose(seat, c == "now");
+    if capped || on_list {
+        cap_chosen(seat, c == "now");
+    } else {
+        moves()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .choose(seat, c == "now");
+    }
     if held && c == "now" {
         if let Some(h) = home.as_deref() {
             let _ = with_book(h, |b| {
@@ -3213,6 +3223,48 @@ pub fn choose_act(body: &Value) -> Response {
         }
     }
     Json(json!({"done": true, "seat_id": seat, "chose": c})).into_response()
+}
+
+/// The person's answer to the cap's countdown of `seat`. `now`: its relay may stop it at the
+/// next pass. A stop ends this wait; the caller writes the hold in the book.
+fn cap_chosen(seat: &str, now_go: bool) {
+    let t = now();
+    let since = {
+        let w = crate::relay_wait::waits();
+        w.get(seat).map_or(t, |w| w.since)
+    };
+    crate::relay_wait::counts().remove(seat);
+    if now_go {
+        let (by, why) = ("person", crate::relay_wait::BACKGROUND);
+        crate::relay_wait::force(
+            seat,
+            crate::relay_wait::Force {
+                by,
+                why,
+                since,
+                at: t,
+            },
+        );
+        return;
+    }
+    let had = crate::relay_wait::waits().remove(seat);
+    if let Some((st, _)) = state_slot().get().filter(|_| had.is_some()) {
+        append_event(
+            st,
+            "account.relay_wait_end",
+            crate::relay_wait::end_event(seat, "skipped"),
+        );
+    }
+}
+
+/// Did the person stop the relay of a seat that was on the waiting list then? The hold is as
+/// new as its place on the list, or newer; both are in the book, so a restart keeps it. A seat
+/// that came on the list after an older stop waits as it did.
+pub fn held_on_the_list(b: &Book, seat: &str) -> bool {
+    match (b.relay_held.get(seat), b.waiting.get(seat)) {
+        (Some(held), Some(listed)) => held >= listed,
+        _ => false,
+    }
 }
 
 fn append_event(st: &AppState, kind: &str, payload: Value) {
@@ -3282,13 +3334,18 @@ pub fn start_recompute(st: AppState) {
                     .into_iter()
                     .filter(|s| !held_back.contains(s))
                     .collect();
-                // a countdown that ended with no move (the seat no longer needs one) is said
+                // a countdown that ended with no move (the seat no longer needs one) is said;
+                // the cap's are said by cap_look
+                let capped = crate::relay_wait::counts().clone();
                 let gone: Vec<String> = {
                     let mut said = said()
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let gone: Vec<String> =
-                        said.keys().filter(|s| !can.contains(s)).cloned().collect();
+                    let gone: Vec<String> = said
+                        .keys()
+                        .filter(|s| !can.contains(s) && !capped.contains_key(*s))
+                        .cloned()
+                        .collect();
                     for s in &gone {
                         said.remove(s);
                     }
@@ -3323,6 +3380,7 @@ pub fn start_recompute(st: AppState) {
                         .insert(s.clone(), card.clone());
                     append_event(&st, "account.relay_countdown", card);
                 }
+                cap_look(&st, &home, &b, &live, &can, t);
                 // read again: a countdown ran 30 s, what is free may have changed
                 let b = read_book(&home);
                 let still = look(&b, now());
@@ -3387,17 +3445,104 @@ pub fn start_recompute(st: AppState) {
         });
 }
 
+/// May a seat on the waiting list be relayed as it is now, its own work apart? Its account is
+/// full and one is free to go to, it is not in a turn and runs ([`seats_movable`]), the person
+/// did not stop its relay, and it is not counted down as an idle seat (`can`) already.
+pub fn cap_may(
+    b: &Book,
+    live: &[(String, String, bool)],
+    can: &[String],
+    t: u64,
+    in_use_of_seat: &dyn Fn(&str, &str) -> String,
+    usable: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let listed = b.waiting.keys().cloned().collect();
+    seats_movable(b, &listed, live, t, in_use_of_seat, usable)
+        .into_iter()
+        .filter(|s| b.waiting.contains_key(s) && !can.contains(s))
+        .filter(|s| !b.relay_held.contains_key(s))
+        .collect()
+}
+
+/// One look at the seats whose own background work has been waited for up to the cap (r3 §2.4):
+/// the same card as any countdown, with `cap` and what runs; over and not stopped, the seat's
+/// next relay may stop it ([`crate::relay_wait::Force`]).
+fn cap_look(
+    st: &AppState,
+    home: &Path,
+    b: &Book,
+    live: &[(String, String, bool)],
+    can: &[String],
+    t: u64,
+) {
+    let on = |s: &str, f: &str| in_use(b, s, f);
+    let may = cap_may(b, live, can, t, &on, &|id| usable(home, id));
+    let mut w = crate::relay_wait::waits();
+    let look = {
+        let mut c = crate::relay_wait::counts();
+        let may = |s: &str| may.iter().any(|x| x == s);
+        crate::relay_wait::cap_step(&mut w, &mut c, &may, MOVE_COUNTDOWN_S, t)
+    };
+    let waits = w.clone();
+    drop(w);
+    for s in &look.shown {
+        let fam = live.iter().find(|(x, _, _)| x == s);
+        let fam = fam.map_or("", |(_, f, _)| f.as_str());
+        let cur = in_use(b, s, fam);
+        let to = b.relay_to(fam, s, &cur, t, |id| usable(home, id));
+        let card = json!({"seat": s, "from": b.label(&cur), "to": to.map(|id| b.label(&id)),
+            "why": "account_full", "ends_at": t + MOVE_COUNTDOWN_S, "cap": true,
+            "work": waits.get(s).map(|w| w.work.said())});
+        said()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(s.clone(), card.clone());
+        append_event(st, "account.relay_countdown", card);
+    }
+    for s in &look.go {
+        let (by, why) = ("cap", crate::relay_wait::BACKGROUND);
+        let since = waits.get(s).map_or(t, |w| w.since);
+        crate::relay_wait::force(
+            s,
+            crate::relay_wait::Force {
+                by,
+                why,
+                since,
+                at: t,
+            },
+        );
+    }
+    let over = look.go.iter().map(|s| (s, "moving"));
+    for (s, outcome) in over.chain(look.dropped.iter().map(|s| (s, "not_needed"))) {
+        let was = said()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(s);
+        if was.is_some() {
+            append_event(
+                st,
+                "account.relay_countdown_end",
+                json!({"seat": s, "outcome": outcome}),
+            );
+        }
+    }
+    if !look.go.is_empty() {
+        ensure_started(None);
+    }
+}
+
 /// The waits ([`crate::relay_wait`]) that are over with no relay of theirs, said: the seat is no
-/// more (its record gone), its account freed, or it is on another account now. A store that
-/// does not answer ends none.
+/// more (its record gone), its account freed, or it is on another account or off the waiting
+/// list now. A store that does not answer ends none.
 fn end_waits(st: &AppState, b: &Book, t: u64) {
     let over = |seat: &str, account: &str| match st.store.seat_meta(seat) {
         Err(_) => None,
         Ok(None) => Some("gone"),
         Ok(Some(m)) => match family(&m.provider) {
-            Some(f) if in_use(b, seat, f.name) == account => {
-                (!b.full(account, t)).then_some("freed")
-            }
+            Some(f) if in_use(b, seat, f.name) == account => match b.full(account, t) {
+                false => Some("freed"),
+                true => (!b.waiting.contains_key(seat)).then_some("changed"),
+            },
             _ => Some("changed"),
         },
     };
@@ -3440,11 +3585,12 @@ async fn wait_noted(st: &AppState, seat: &str, why: &'static str, work: crate::r
 /// The relay of `seat` went: its wait, if it had one, is over.
 fn wait_moved(st: &AppState, seat: &str) {
     let had = crate::relay_wait::waits().remove(seat);
-    if had.is_some() {
+    if let Some(w) = had {
+        let outcome = if w.forced { "forced" } else { "moved" };
         append_event(
             st,
             "account.relay_wait_end",
-            crate::relay_wait::end_event(seat, "moved"),
+            crate::relay_wait::end_event(seat, outcome),
         );
     }
 }
@@ -3578,7 +3724,12 @@ pub type ProcRow = (u32, u32, String, Vec<String>);
 /// started with no shell between (its tool servers) and the CLI's own watcher ([`cli_own`])
 /// are not counted; what runs under that watcher is.
 pub fn work_under(root: u32, procs: &[ProcRow]) -> Vec<String> {
-    let mut work = Vec::new();
+    work_found(root, procs).0
+}
+
+/// [`work_under`], and which process each name is of.
+fn work_found(root: u32, procs: &[ProcRow]) -> (Vec<String>, Vec<u32>) {
+    let (mut work, mut pids) = (Vec::new(), Vec::new());
     let mut todo: Vec<(u32, bool)> = vec![(root, false)];
     let mut seen = std::collections::BTreeSet::new();
     while let Some((pid, under_shell)) = todo.pop() {
@@ -3589,11 +3740,12 @@ pub fn work_under(root: u32, procs: &[ProcRow]) -> Vec<String> {
             let sh = is_shell(name);
             if under_shell && !sh {
                 work.extend((!cli_own(name, argv)).then(|| name.clone()));
+                pids.extend((!cli_own(name, argv)).then_some(*c));
             }
             todo.push((*c, under_shell || sh));
         }
     }
-    work
+    (work, pids)
 }
 
 /// What the log says a seat waits for: at most five names, each once, each at most 40
@@ -3609,8 +3761,15 @@ fn work_names(work: &[String]) -> Vec<String> {
     out
 }
 
-/// Every process now; `None` = not read. Command lines are read of those named git only.
+/// [`procs_read`]'s rows alone.
+#[cfg(test)]
 fn procs_now() -> Option<Vec<ProcRow>> {
+    procs_read().map(|(rows, _)| rows)
+}
+
+/// Every process now, and when each started; `None` = not read. Command lines are read of
+/// those named git only.
+fn procs_read() -> Option<(Vec<ProcRow>, BTreeMap<u32, u64>)> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let mut sys = System::new().ok()?;
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
@@ -3642,7 +3801,12 @@ fn procs_now() -> Option<Vec<ProcRow>> {
             )
         })
         .collect();
-    (!out.is_empty()).then_some(out)
+    let starts = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| (pid.as_u32(), p.start_time()))
+        .collect();
+    (!out.is_empty()).then_some((out, starts))
 }
 
 /// Does a seat on the waiting list still wait? Only while it is there, of a relay family, and
@@ -3839,6 +4003,11 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
             return Err(why);
         }
     };
+    // the person stopped this wait: on the list still (above, its own account's freeing is
+    // looked at first), not relayed
+    if held_on_the_list(&book, seat_id) {
+        return Err(crate::relay_wait::HELD);
+    }
     let handoff = handoff_read_back(st, seat_id, waits.cwd());
     let (db, key) = (st.messages.clone(), format!("seat:{seat_id}"));
     let rows = tokio::task::spawn_blocking(move || db.open_to(&key, aib_store::PAGE_MAX))
@@ -3854,6 +4023,9 @@ async fn relay_one(st: &AppState, home: &Path, seat_id: &str) -> Result<(), &'st
         st.sessions.last_input_at(seat_id).as_deref(),
         st.sessions.in_turn(seat_id),
     ) || (book_moved(seat_id) && !st.sessions.in_turn(seat_id));
+    // the cap's countdown ran out (or the person said now): a handoff is good for thirty
+    // minutes only, and the wait was as long
+    let stuck = stuck || (crate::relay_wait::forced(seat_id, t) && !st.sessions.in_turn(seat_id));
     let judged = waits.ready(
         &book,
         t,
@@ -4008,7 +4180,8 @@ async fn relay_rejoin(
         let _ = stop_seat(st, seat_id, true).await;
         return Err(DISABLE_STOPPED);
     }
-    let typed = match crate::seat_input::user_line(REJOIN_LINE) {
+    let told = crate::relay_wait::told(seat_id, REJOIN_LINE);
+    let typed = match crate::seat_input::user_line(&told) {
         Ok(l) => {
             let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
             matches!(
@@ -4265,6 +4438,7 @@ async fn relay_go(
     })
     .await;
     let line = crate::seat_clear::first_line(&h.path, h.sha256.as_deref(), unclosed);
+    let line = crate::relay_wait::told(seat_id, &line);
     let typed = match crate::seat_input::user_line(&line) {
         Ok(l) => {
             let (s, sid) = (st.sessions.clone(), seat_id.to_owned());
@@ -4322,10 +4496,53 @@ pub fn stopped_for_disable(seat_id: &str) -> bool {
 
 /// The seat's old conversation stopped for sure before a relay starts another (as seat_clear
 /// does: a stop aibd could not look at keeps its slot, and a process may still run); not while
-/// its own work is under way.
+/// its own work is under way, unless its wait for that is over ([`stop_forced`]).
 async fn stop_for_relay(st: &AppState, seat_id: &str) -> Result<(), &'static str> {
-    stop_seat(st, seat_id, false).await?;
+    match crate::relay_wait::force_taken(seat_id, now()) {
+        Some(f) => stop_forced(st, seat_id, f).await?,
+        None => {
+            stop_seat(st, seat_id, false).await?;
+        }
+    }
     crate::relay_wait::moving(seat_id, true);
+    Ok(())
+}
+
+/// The stop of a seat whose background work was waited for up to the cap, or that the person
+/// sends on now (r3 §2.5, §2.6). Everything is read again first, whether it is in a turn last,
+/// with nothing awaited between that and the stop; what held it changed: not stopped, and the
+/// wait goes on. What still runs after it is said, to the person and to the seat.
+async fn stop_forced(
+    st: &AppState,
+    seat_id: &str,
+    f: crate::relay_wait::Force,
+) -> Result<(), &'static str> {
+    let look = seat_work(st, seat_id).await?;
+    // a book that cannot be found says nothing of a stop the person made: taken for one
+    let held = crate::plugins_page::home_now()
+        .is_none_or(|h| read_book(&h).relay_held.contains_key(seat_id));
+    let in_turn = st.sessions.in_turn(seat_id);
+    if let Err(why) = crate::relay_wait::may_stop(&f, look.wait, held, in_turn) {
+        if let Some(w) = look.wait.filter(|_| !held) {
+            wait_noted(st, seat_id, w, look.work).await;
+        }
+        return Err(why);
+    }
+    let clean = stop_running(st, &look.running).await?;
+    if look.wait.is_none() {
+        return Ok(());
+    }
+    let after = tokio::task::spawn_blocking(move || {
+        let now = procs_read().map(|(_, starts)| starts);
+        crate::relay_wait::after_stop(&look.progs, now.as_ref())
+    })
+    .await
+    .ok()
+    .flatten();
+    let stop = crate::relay_wait::stop_word(&clean);
+    let e = crate::relay_wait::forced_event(seat_id, &f, stop, after.as_ref(), now());
+    crate::relay_wait::went_forced(seat_id, after.map(|a| a.1).unwrap_or_default());
+    crate::seats::side_event(st, "account_relay", "account.relay_forced", e).await;
     Ok(())
 }
 
@@ -4344,7 +4561,15 @@ async fn stop_seat(
         wait_noted(st, seat_id, why, look.work).await;
         return Err(why);
     }
-    for id in &look.running {
+    stop_running(st, &look.running).await?;
+    Ok((busy, look.lease))
+}
+
+/// Stops them, each for sure (`stop_unconfirmed` when one keeps its slot), and whether each
+/// stop saw everything gone (`false`: only everything it could see).
+async fn stop_running(st: &AppState, running: &[String]) -> Result<Vec<bool>, &'static str> {
+    let mut clean = Vec::new();
+    for id in running {
         let s = st.sessions.clone();
         let id = id.clone();
         let stopped =
@@ -4352,8 +4577,10 @@ async fn stop_seat(
         if !matches!(stopped, Ok(Ok(ref r)) if !r.holds_slot) {
             return Err("stop_unconfirmed");
         }
+        let view = stopped.ok().and_then(Result::ok).and_then(|r| r.stop);
+        clean.push(view.is_some_and(|v| v.status == "clean"));
     }
-    Ok((busy, look.lease))
+    Ok(clean)
 }
 
 /// One look at a seat before it is stopped.
@@ -4365,6 +4592,8 @@ struct SeatWork {
     wait: Option<&'static str>,
     lease: Option<bool>,
     work: crate::relay_wait::Work,
+    /// The processes of `work`: which of them a forced stop left is told by these.
+    progs: Vec<crate::relay_wait::Prog>,
 }
 
 /// A seat's live conversations, and its work under way that stopping it would kill
@@ -4395,14 +4624,23 @@ async fn seat_work(st: &AppState, seat_id: &str) -> Result<SeatWork, &'static st
         .map(|x| x.pid)
         .collect();
     let code = seat_id.strip_prefix("seat_").unwrap_or(seat_id).to_owned();
-    let (lease, known, kids) = tokio::task::spawn_blocking(move || {
+    let (lease, known, kids, progs) = tokio::task::spawn_blocking(move || {
         let views = crate::hosts::probe();
         let lease = views.as_deref().is_some_and(|v| lease_busy(v, &code));
         let file_there = std::fs::symlink_metadata(aib_lease::hosts::config_path()).is_ok();
         let known = lease_state(views.as_deref(), file_there, &code);
-        let kids: Option<Vec<String>> =
-            procs_now().map(|p| roots.iter().flat_map(|r| work_under(*r, &p)).collect());
-        (lease, known, kids)
+        let mut progs = Vec::new();
+        let kids: Option<Vec<String>> = procs_read().map(|(p, starts)| {
+            for r in &roots {
+                let (names, pids) = work_found(*r, &p);
+                progs.extend(names.into_iter().zip(pids).map(|(name, pid)| {
+                    let start = starts.get(&pid).copied().unwrap_or(0);
+                    crate::relay_wait::Prog { pid, start, name }
+                }));
+            }
+            progs.iter().map(|p| p.name.clone()).collect()
+        });
+        (lease, known, kids, progs)
     })
     .await
     .map_err(|_| "procs_unread")?;
@@ -4419,6 +4657,7 @@ async fn seat_work(st: &AppState, seat_id: &str) -> Result<SeatWork, &'static st
         wait,
         lease: known,
         work: crate::relay_wait::Work::of(kids.as_deref()),
+        progs,
     })
 }
 
@@ -11257,6 +11496,132 @@ mod tests {
         assert!(
             ends.contains("Err(_) => None,") && ends.contains("Ok(None) => Some(\"gone\"),"),
             "reason: wait_lost_unread"
+        );
+    }
+
+    /// r3 §2.4 (T3g, T3k; aeb5c r1 M2): who the cap may count down. On the list, idle, its own
+    /// account full, one free to go to, not stopped by the person, not counted down already.
+    #[test]
+    fn the_cap_counts_down_only_a_seat_that_could_go() {
+        let mut b = Book {
+            accounts: vec![acct("claude:a", "A")],
+            ..Default::default()
+        };
+        b.limits
+            .insert("claude:first".into(), Limit { until: 9000 });
+        b.waiting.insert("s1".into(), 50);
+        let at_first = |_: &str, _: &str| "claude:first".to_owned();
+        let live = |busy| {
+            vec![
+                ("s1".to_owned(), "claude".to_owned(), busy),
+                ("s_idle".to_owned(), "claude".to_owned(), false),
+            ]
+        };
+        let may = |b: &Book, busy: bool, can: &[String]| {
+            cap_may(b, &live(busy), can, 100, &at_first, &|_| true)
+        };
+        assert_eq!(
+            may(&b, false, &[]),
+            ["s1"],
+            "reason: cap_for_the_wrong_seat"
+        );
+        assert!(may(&b, true, &[]).is_empty(), "reason: cap_in_a_turn");
+        assert!(
+            may(&b, false, &["s1".to_owned()]).is_empty(),
+            "reason: two_countdowns"
+        );
+        let mut held = b.clone();
+        held.relay_held.insert("s1".into(), 60);
+        assert!(
+            may(&held, false, &[]).is_empty(),
+            "reason: cap_after_a_stop"
+        );
+        assert!(held_on_the_list(&held, "s1"), "reason: stop_forgotten");
+        held.relay_held.insert("s1".into(), 49);
+        assert!(!held_on_the_list(&held, "s1"), "reason: old_stop_holds");
+        assert!(!held_on_the_list(&b, "s1") && !held_on_the_list(&held, "s_idle"));
+        b.limits.insert("claude:a".into(), Limit { until: 9000 });
+        assert!(may(&b, false, &[]).is_empty(), "reason: cap_to_nothing");
+    }
+
+    /// r3 §2.4: the person's answer to the cap's countdown: now is one force by the person, with
+    /// the wait's own start; a stop ends the wait.
+    #[test]
+    fn the_person_answers_the_caps_countdown() {
+        use crate::relay_wait as rw;
+        let s = "seat_cap_answer";
+        let put = || {
+            let w = rw::Work::default();
+            rw::note(&mut rw::waits(), s, "a", rw::BACKGROUND, w, 7);
+            rw::counts().insert(s.to_owned(), 8);
+        };
+        put();
+        cap_chosen(s, true);
+        let f = rw::force_taken(s, now());
+        assert!(
+            f.is_some_and(|f| f.by == "person" && f.since == 7) && !rw::counts().contains_key(s),
+            "reason: now_waited"
+        );
+        put();
+        cap_chosen(s, false);
+        assert!(
+            !rw::counts().contains_key(s) && !rw::waits().contains_key(s),
+            "reason: stop_not_taken"
+        );
+        assert!(
+            rw::force_taken(s, now()).is_none(),
+            "reason: stop_is_a_force"
+        );
+    }
+
+    /// r3 §2.5 the order: in a forced stop whether the seat is in a turn is the last thing read,
+    /// with nothing awaited between it and the stop but the refusal's own way out; a relay
+    /// stopped by the person is not tried; the force stands for a handoff that ran out.
+    #[test]
+    fn a_forced_stop_reads_the_turn_last() {
+        let src = include_str!("account_relay.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("\nmod tests {").unwrap()];
+        let body = |head: &str| {
+            let b = &code[code.find(head).unwrap()..];
+            b[..b.find("\n}\n").unwrap()].to_owned()
+        };
+        let stop = body("async fn stop_forced(");
+        let at = |n: &str| {
+            stop.find(n)
+                .unwrap_or_else(|| panic!("reason: turn_not_last {n}"))
+        };
+        let (work, turn) = (
+            at(concat!("seat_work(st, ", "seat_id).await?")),
+            at("in_turn("),
+        );
+        let (ask, go) = (
+            at("may_stop(&f, look.wait, held, in_turn)"),
+            at("stop_running("),
+        );
+        assert!(
+            work < turn && turn < ask && ask < go,
+            "reason: turn_not_last"
+        );
+        assert_eq!(
+            stop[turn..go].matches(".await").count(),
+            1,
+            "reason: turn_not_last"
+        );
+        let one = body("async fn relay_one(");
+        let held = one
+            .find(concat!("if held_on_the_", "list(&book, seat_id) {"))
+            .expect("reason: relayed_against_the_person");
+        let freed = one.find("resume_freed(st, seat_id).await").unwrap();
+        assert!(
+            freed < held && held < one.find("relay_rejoin(st,").unwrap(),
+            "reason: relayed_against_the_person"
+        );
+        assert!(
+            one.contains(concat!(
+                "relay_wait::for",
+                "ced(seat_id, t) && !st.sessions"
+            )),
+            "reason: cap_needs_a_handoff"
         );
     }
 
