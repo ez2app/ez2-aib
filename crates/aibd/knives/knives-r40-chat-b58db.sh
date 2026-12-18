@@ -1215,7 +1215,7 @@ k ws.js '<div class="slgrp${sel >= off && sel < off + Xs.length ? '"' cur'"' : '
 # CK727 每組都標 cur(三階分不出來)(reason: slash_three_tone_group)
 k ws.js '${sel >= off && sel < off + Xs.length ? '"' cur'"' : '"''"'}' ' cur'
 # CK728 第二階沒寫底色(reason: slash_three_tone_css)
-k ws.css '.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2);box-shadow:inset 3px 0 0 var(--gold)}' '.slpop .slgrp.cur{}'
+k ws.css '.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}' '.slpop .slgrp.cur{}'
 # CK729 第三階跟第二階一樣深(reason: slash_three_tone_css)
 k ws.css 'color-mix(in srgb,var(--text) 22%,var(--panel))' 'color-mix(in srgb,var(--text) 14%,var(--panel))'
 # CK730 滑鼠在別列時鍵盤那列仍亮(兩列第三階)(reason: slash_three_tone_css)
@@ -1254,6 +1254,10 @@ k r40/r40-cmd.js "if (E.length === 1) { const m = E[0]; if (isCur(s, m, M.cur)) 
 k ws.js "if (!cur) return false; if (id === cur) return true; try {" "if (!cur) return false; return id === cur; try {"
 # CK767 模型挑選窗換過的席沒有一格亮(reason: r45_model_cur_same_elsewhere —— r40-split S57)
 k r40/shell.js $'${v===PK.v||(PK.f===\'model\'&&window.r40data&&r40data.sameVer&&' '${v===PK.v||(false&&window.r40data&&r40data.sameVer&&'
+# CK768 淺底(淺色 / 奶油)第三階沒加深,第二→三階擠在一起(reason: slash_three_tone_css —— 9ad07 C5 三張真截圖)
+k ws.css ':root[data-theme=light] .slpop{--sl3:color-mix(in srgb,var(--gold) 24%,color-mix(in srgb,var(--text) 28%,var(--panel)))}' ''
+# CK769 金條退回 3px --gold(淺底幾乎看不到)(reason: slash_three_tone_css)
+k ws.css 'box-shadow:inset 4px 0 0 var(--gold2)}' 'box-shadow:inset 3px 0 0 var(--gold)}'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"
