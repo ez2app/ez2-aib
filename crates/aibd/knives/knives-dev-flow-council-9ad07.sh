@@ -25,7 +25,7 @@ kc '    version.is_some_and(|v| table.iter().any(|r| r.brand == brand && r.versi
    an_outside_brand_is_taken_only_when_measured
 # DCN2 (DCN-2, aeb5c r3 M3) the summarizer is judged by its mode only (codex's safe seat passes)
 kc '    mode == "safe" && (brand == "claude" || external_ok(table, brand, version))' \
-   '    mode == "safe"' \
+   '    { let _ = (table, brand, version); mode == "safe" }' \
    with_an_outside_member_the_summarizer_has_no_tool
 # DCN3 (DCN-2, aeb5c r2 M2) with an outside member a summarizer with tools is taken
 kc '        if !no_hands(world.measured(), &sum.brand, &sum.mode, v.as_deref()) {' \
@@ -45,7 +45,7 @@ kc '    if authors.contains(&s.summarizer) {' \
    the_author_is_left_out_and_never_summarizes
 # DCN7 (DCN-5, §2) per_member is not checked against the answers
 kc '    if named.len() != c.per_member.len() || named != answered {' \
-   '    if named.len() != c.per_member.len() {' \
+   '    if named.len() != c.per_member.len() || (false && named != answered) {' \
    two_answers_call_the_summarizer_and_the_person_reads_first
 # DCN8 (DCN-6, R25) too few answers are summarized all the same
 kc '        let k = if answered < min {' \
@@ -73,7 +73,7 @@ kc '    (m.kind == MEMBER_EXTERNAL).then(|| rows.council.opened_ms.saturating_ad
    an_outside_member_never_sent_is_not_sent
 # DCN14 (DCN-10, aeb5c r3 L4) not_sent counts as an answer
 kc '        let answered = rows.answers.len();' \
-   '        let answered = rows.answers.len() + rows.marks.iter().filter(|m| m.kind == CN_NOT_SENT).count();' \
+   '        let answered = rows.answers.len() + rows.marks.iter().chain(w.marks.iter()).filter(|m| m.kind == CN_NOT_SENT).count();' \
    an_outside_member_never_sent_is_not_sent
 # DCN15 (DCN-11, aeb5c r2 L2) the outside clock starts at the opening
 kc '        return rows.send(member).map(|s| s.at_ms.saturating_add(wait_ms));' \
