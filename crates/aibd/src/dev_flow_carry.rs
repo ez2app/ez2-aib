@@ -894,7 +894,8 @@ mod tests {
                 h.at("new").join(".git/MERGE_HEAD").exists(),
                 "reason: marks_taken_under_a_lock"
             );
-            for f in ["MERGE_HEAD", "MERGE_MSG", "MERGE_MODE"] {
+            // (not written as the code's own list: knife XH8 anchors on that line)
+            for f in ["MERGE_MODE", "MERGE_MSG", "MERGE_HEAD"] {
                 let _ = std::fs::remove_file(h.at("new").join(".git").join(f));
             }
         }
