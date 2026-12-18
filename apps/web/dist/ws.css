@@ -2958,6 +2958,7 @@ html.railstby .nst{z-index:901} /* 側欄那一層是 900:倒數與「取消」�
 .md-h1{font-size:1.25em}.md-h2{font-size:1.15em}.md-h3{font-size:1.05em}.md-h4{font-size:1em}
 .md-ul,.md-ol{margin:4px 0;padding-left:1.5em;white-space:normal}
 .md-ul li,.md-ol li{margin:1px 0;white-space:pre-wrap}
+.md-ul li.md-chk{list-style:none}
 .md-i{font-style:italic}.md-s{text-decoration:line-through;opacity:.75}
 .md-hr{height:1px;margin:10px 0;background:var(--line2)}
 .md-q{margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid var(--line2);color:var(--dim)}

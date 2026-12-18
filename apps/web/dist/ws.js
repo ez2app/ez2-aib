@@ -209,7 +209,7 @@
         h += isO ? `<ol class="md-ol"${num !== 1 ? ` start="${num}"` : ''}>` : '<ul class="md-ul">';
       }
       const t = ln.replace(isO ? MD_OL : MD_UL, ''), box = /^\[([ xX])\]\s/.exec(t);
-      h += `<li>${box ? (box[1] === ' ' ? '☐ ' : '☑ ') : ''}${mdInline(box ? t.slice(4) : t)}`;
+      h += `<li${box ? ' class="md-chk"' : ''}>${box ? (box[1] === ' ' ? '☐ ' : '☑ ') : ''}${mdInline(box ? t.slice(4) : t)}`; // aeb5c VERIFY-r45-pv7 M1:勾選項不再同時有圓點和 ☑(ws.css .md-chk 拿掉圓點)
     }
     while (st.length) close();
     return [h, i];

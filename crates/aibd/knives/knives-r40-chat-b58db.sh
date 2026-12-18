@@ -1206,6 +1206,10 @@ k ws.js "if (R && typeof R.verRefresh === 'function') R.verRefresh().catch(() =>
 k ws.js "const SL_OFF = new Set(['heapdump']);" "const SL_OFF = new Set([]);"
 # CK725 點了灰掉的 /heapdump 照樣放進輸入框(reason: slash_heapdump_grey)
 k ws.js "    if (SL_OFF.has(String(name).toLowerCase())) return; // 灰掉的不放進輸入框" "    // 灰掉的不放進輸入框"
+# CK684 勾選項又同時畫圓點和 ☑(reason: r46_md_task_one_mark —— aeb5c VERIFY-r45-pv7 M1)
+k ws.css ".md-ul li.md-chk{list-style:none}" ""
+# CK685 勾選項沒帶 md-chk,圓點拿不掉(reason: md_list_task —— 舊的清單形狀那條先紅;r46_md_task_one_mark 同一件事排在後面)
+k ws.js $'h += `<li${box ? \' class="md-chk"\' : \'\'}>' 'h += `<li>'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

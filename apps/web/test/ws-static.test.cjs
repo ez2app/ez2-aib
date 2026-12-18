@@ -14837,7 +14837,9 @@ lateChecks.push((async () => {
   ok(md('- a\n  - b\n  - c\n- d') === '<ul class="md-ul"><li>a<ul class="md-ul"><li>b</li><li>c</li></ul></li><li>d</li></ul>' && md('1. a\n   - x\n2. b') === '<ol class="md-ol"><li>a<ul class="md-ul"><li>x</li></ul></li><li>b</li></ol>', 'reason: md_list_nested ' + md('1. a\n   - x\n2. b'));
   ok(md('- a\n    - b\n  - c\n- d') === '<ul class="md-ul"><li>a<ul class="md-ul"><li>b</li><li>c</li></ul></li><li>d</li></ul>', 'reason: md_list_outdent');
   ok(md('- a\n  續\n\n  再\n- b\n\n外') === '<ul class="md-ul"><li>a\n續\n再</li><li>b</li></ul>\n外' && md('- a\n1. b') === '<ul class="md-ul"><li>a</li></ul><ol class="md-ol"><li>b</li></ol>', 'reason: md_list_goes_on ' + JSON.stringify([md('- a\n  續\n\n  再\n- b\n\n外'), md('- a\n1. b')]));
-  ok(md('- [ ] 做\n- [x] 好\n+ c') === '<ul class="md-ul"><li>☐ 做</li><li>☑ 好</li><li>c</li></ul>', 'reason: md_list_task');
+  ok(md('- [ ] 做\n- [x] 好\n+ c') === '<ul class="md-ul"><li class="md-chk">☐ 做</li><li class="md-chk">☑ 好</li><li>c</li></ul>', 'reason: md_list_task');
+  // aeb5c VERIFY-r45-pv7 M1(r45 b6ababde4 帶進來):勾選項每項只有一個記號(☑ / ☐),圓點拿掉;一般項照舊有圓點
+  { const wc = fs.readFileSync(path.join(__dirname, '../dist/ws.css'), 'utf8'); ok(/\.md-ul li\.md-chk\{list-style:none\}/.test(wc) && md('- [x] 好').includes('<li class="md-chk">☑ 好</li>') && md('- 一般').includes('<li>一般</li>'), 'reason: r46_md_task_one_mark'); }
   ok(md('上\n---\n下') === '上<div class="md-hr"></div>下' && md('--') === '--', 'reason: md_hr');
   ok(md('> a\n> - b\n後') === '<div class="md-q">a<ul class="md-ul"><li>b</li></ul></div>後' && md('>5 個') === '&gt;5 個', 'reason: md_quote');
   ok(md('#### 小') === '<div class="md-h md-h4">小</div>' && md('###### 小') === '<div class="md-h md-h4">小</div>', 'reason: md_heading_small');
