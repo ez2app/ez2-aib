@@ -1215,11 +1215,11 @@ k ws.js '<div class="slgrp${sel >= off && sel < off + Xs.length ? '"' cur'"' : '
 # CK727 每組都標 cur(三階分不出來)(reason: slash_three_tone_group)
 k ws.js '${sel >= off && sel < off + Xs.length ? '"' cur'"' : '"''"'}' ' cur'
 # CK728 第二階沒寫底色(reason: slash_three_tone_css)
-k ws.css '.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}' '.slpop .slgrp.cur{}'
+k ws.css '.slpop .slgrp.cur{background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}' '.slpop .slgrp.cur{}'
 # CK729 第三階跟第二階一樣深(reason: slash_three_tone_css)
 k ws.css 'color-mix(in srgb,var(--text) 22%,var(--panel))' 'color-mix(in srgb,var(--text) 14%,var(--panel))'
-# CK730 滑鼠在別列時鍵盤那列仍亮(兩列第三階)(reason: slash_three_tone_css)
-k ws.css '.slpop:has(.slr:hover) .slr.on:not(:hover){background:none}' ''
+# CK730 hover 又自己上色:滑鼠那列和鍵盤那列兩列第三階(reason: slash_three_tone_css —— 只亮一列,9ad07 預覽 8)
+k ws.css '.slpop .slr.on{background:var(--sl3)}' '.slpop .slr.on,.slpop .slr:hover{background:var(--sl3)}'
 # CK731 對不到 / 只對到一部分時選單又預選第一列(連按兩次 Enter 就換成人沒打的模型)(reason: r45_cmd_model_miss_no_preselect —— 預覽 8 M-a,aeb5c p5-outoflist)
 k r40/r40-cmd.js "open(s, H.length ? H : L, miss(c.arg, H.length), true);" "open(s, H.length ? H : L, miss(c.arg, H.length));"
 # CK732 沒選(-1)按 Enter 也送第一列(reason: r45_cmd_model_miss_no_preselect)
@@ -1239,9 +1239,9 @@ k r40/r40-cmd.js "open(s, models(s).list, '', true);" "open(s, models(s).list);"
 # CK739 第二階退回幾乎看不出來的 6%(reason: slash_three_tone_css —— 9ad07 看 aeb5c q4 兩張:第二階分不出)
 k ws.css '.slpop{--sl2:color-mix(in srgb,var(--text) 14%,var(--panel));' '.slpop{--sl2:color-mix(in srgb,var(--text) 6%,var(--panel));'
 # CK740 第三階那一列的字沒提亮(底變亮後灰字對比掉到 2 多)(reason: slash_three_tone_css)
-k ws.css '.slpop .slr:hover .slkind{color:var(--text)}' '.slpop .slr:hover .slkind{}'
-# CK741 光棒移到別組時,鍵盤那組的左邊色條還在(兩組都像第二階)(reason: slash_three_tone_css)
-k ws.css '{background:none;box-shadow:none}' '{background:none}'
+k ws.css '.slpop .slr.on .slkind{color:var(--text)}' '.slpop .slr.on .slkind{}'
+# CK741 滑鼠把光棒移到別組時,第二階(組底色 + 左邊色條)沒跟過去(reason: r45_menu_one_lit)
+k ws.js "g.classList.toggle('cur', g.contains(r))" "g.classList.toggle('cur', false)"
 # CK762 「現在用的 / 已經是」退回 id 直接比(換過之後存完整 id 的席對不到,選回現在那個會再送一次)(reason: r45_cmd_model_cur_same —— 預覽 8 C6,aeb5c C5)
 k r40/r40-cmd.js "same = (x, y) => x === y || !!(R && typeof R.sameVer" "same = (x, y) => x === y || false && !!(R && typeof R.sameVer"
 # CK763 沒指定模型的席不標預設實際用的那一版(reason: r45_cmd_model_cur_same)
@@ -1296,6 +1296,16 @@ k r40/r40-model.js 'arm(); chatReload();' 'arm();'
 k ws.js 'M.sync(S.seats.map(' 'M.sync([].map('
 # CK788 聊天框那一席改了不重畫(reason: r45_model_switch_syncs_frame)
 k ws.js 's.model = m; render(); };' 's.model = m; };'
+# CK789 /model 選單滑鼠移動不搶光棒(畫面亮的跟 Enter 送的不是同一列)(reason: r45_menu_one_lit —— 9ad07 預覽 8,FACTS 第 1 點)
+k r40/r40-cmd.js "pop.addEventListener('mousemove', hover);" "pop.addEventListener('mouseover', hover);"
+# CK790 /model 選單座標沒變的 mousemove(捲動 / 重畫補發的)也搶光棒:鍵盤移過去又被滑鼠位置搶回(reason: r45_menu_one_lit)
+k r40/r40-cmd.js '(e.clientX === mx && e.clientY === my)' 'false'
+# CK791 斜線清單座標沒變的 mousemove 也搶光棒(reason: r45_menu_one_lit)
+k ws.js '(SL.mx === e.clientX && SL.my === e.clientY)' 'false'
+# CK792 /model 選單 hover 又自己上色(兩列同時亮)(reason: r45_menu_one_lit)
+k r40/r40-extra.css '.cmdpop .cmdr.on{background:var(--cm3)}' '.cmdpop .cmdr.on,.cmdpop .cmdr:hover{background:var(--cm3)}'
+# CK793 深色光棒退回寫死的色碼(reason: r45_menu_one_lit —— 顏色只用佈景變數)
+k r40/r40-extra.css '.cmdpop{--cm3:color-mix(in srgb,var(--gold) 16%' '.cmdpop{--x:#3a2f12;--cm3:color-mix(in srgb,var(--gold) 16%'
 # 彙總:不咬的把數(上面每把已印 KNIFE-MISS 與錨點);放在最後,前面每一把都算到(舊的在 :150,之後加的刀沒咬也不會讓檔案失敗)
 if [ -n "$KNIFE_MISS" ]; then echo "knives-r40-chat-b58db: ${#KNIFE_MISS} 把不咬" >&2; exit 1; fi
 echo "knives-r40-chat-b58db: 全咬"

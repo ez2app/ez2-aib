@@ -388,7 +388,9 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 .cmdpop .cmdh small{opacity:.7;font-size:12px}
 .cmdpop .cmdnote{padding:4px 8px;color:#e8a0a0;font-size:13px}
 .cmdpop .cmdr{display:flex;align-items:baseline;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer}
-.cmdpop .cmdr.on,.cmdpop .cmdr:hover{background:#3a2f12}
+.cmdpop{--cm3:color-mix(in srgb,var(--gold) 16%,color-mix(in srgb,var(--text) 22%,var(--panel)))}
+/* 只亮一列(9ad07 預覽 8,FACTS 第 1 點):hover 不自己上色;滑鼠移動由 r40-cmd hover() 把光棒(.on)移過去,Enter 送的就是亮的那一列 */
+.cmdpop .cmdr.on{background:var(--cm3)}
 .cmdpop .cmdr i{font-style:normal;font-size:12px;opacity:.65}
 .cmdpop .cmdcur{margin-left:auto;font-size:12px;color:#5fbf7a}
 .cmdpop .cmdoff{margin-left:auto;font-size:12px;color:#d9a05b}
@@ -450,7 +452,7 @@ body:has(.pmsys) #r40cs,body:has(.ov) #r40cs{display:none!important}
 :root[data-theme=light] .sdv:focus-visible i{box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 45%,transparent)}
 :root[data-theme=light] .head .tabs,:root[data-theme=light] .head .lk,:root[data-theme=light] .lgb,:root[data-theme=light] .tbs,:root[data-theme=light] .frb .lkp,:root[data-theme=light] .frb .lgp,:root[data-theme=light] .gs,:root[data-theme=light] .send>.hb,:root[data-theme=light] .cbpal{border-color:var(--gold-line)}
 :root[data-theme=light] .cmdpop{background:var(--panel);color:var(--text)}
-:root[data-theme=light] .cmdpop .cmdr.on,:root[data-theme=light] .cmdpop .cmdr:hover{background:var(--gold-hov)}
+:root[data-theme=light] .cmdpop{--cm3:color-mix(in srgb,var(--gold) 24%,color-mix(in srgb,var(--text) 28%,var(--panel)))}
 :root[data-theme=light] .cmdpop .cmdnote{color:#b3362d}
 :root[data-theme=light] .cmdpop .cmdcur{color:#18794a}
 :root[data-theme=light] .cmdpop .cmdoff{color:var(--dim)}

@@ -7955,6 +7955,18 @@
     if (!body) return SL_NONE; // 打了字兩組都沒有符合 = 不擋眼(例:打路徑);打了字時,沒符合的那組只在讀不到時寫原因
     return `<div class="slpop" id="slpop" role="listbox" aria-label="skill 清單">${body}${L.length ? '<div class="slft">↑↓ 選 · Enter / Tab 放進輸入框 · Esc 關</div>' : ''}</div>`;
   }
+  // 只亮一列(9ad07 預覽 8,FACTS-pv8-andy-shots 第 1 點):滑鼠「移動」到哪一列,光棒(SL.sel)就到哪一列,Enter 送的就是亮的那一列;hover 不自己上色(ws.css)。
+  //   不在重畫時跟滑鼠位置(鍵盤移過去、滑鼠沒動 ⇒ 不搶回);座標沒變的 mousemove(捲動 / 重畫時瀏覽器補發的)不算。就地換 class,不整塊重畫(捲動位置不跳)
+  function slHover(e) {
+    if (!SL.open || !e || (SL.mx === e.clientX && SL.my === e.clientY)) return;
+    SL.mx = e.clientX; SL.my = e.clientY;
+    const r = e.target && e.target.closest ? e.target.closest('#slpop .slr') : null; if (!r) return;
+    const R = Array.from(document.querySelectorAll('#slpop .slr')), k = R.indexOf(r); if (k < 0 || k === SL.sel) return;
+    SL.sel = k;
+    R.forEach((x, i) => { x.classList.toggle('on', i === k); x.setAttribute('aria-selected', String(i === k)); });
+    document.querySelectorAll('#slpop .slgrp').forEach((g) => g.classList.toggle('cur', g.contains(r)));
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('mousemove', slHover, true);
   // 只換清單那一塊(打字中不整頁重畫,不掉焦點、不吃注音)
   function slPaint() {
     const p = document.getElementById('slpop'), h = slPopHtml();

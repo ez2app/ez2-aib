@@ -2781,16 +2781,15 @@ html.calm .brandt .bnew{animation-play-state:paused!important}
    拿 --text 混進 --panel:深底變亮、淺底(淺色 / 奶油)變深;第三階再加一點重點色。只用佈景變數 */
 .slpop{--sl2:color-mix(in srgb,var(--text) 14%,var(--panel));--sl3:color-mix(in srgb,var(--gold) 16%,color-mix(in srgb,var(--text) 22%,var(--panel)))}
 .slpop .slgrp{border-radius:8px}
-.slpop .slgrp.cur,.slpop .slgrp:has(.slr:hover){background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}
+.slpop .slgrp.cur{background:var(--sl2);box-shadow:inset 4px 0 0 var(--gold2)}
 /* 9ad07 C5 三張真截圖:淺色 / 奶油第二→三階太近 ⇒ 淺底的第三階多混 --text 與 --gold(淺 L* 階差 10.9 / 15.8、奶油 10.2 / 12.2;深色照舊,不刺眼);金條用較深的 --gold2、4px,淺底也看得到 */
 :root[data-theme=light] .slpop{--sl3:color-mix(in srgb,var(--gold) 24%,color-mix(in srgb,var(--text) 28%,var(--panel)))}
 /* 9ad07 拉開階差後:底變了,字跟著提一點,對比不掉(第二階的字混 35% --text;第三階那一列的字全用 --text) */
-.slpop .slgrp.cur .slr b,.slpop .slgrp:has(.slr:hover) .slr b{color:color-mix(in srgb,var(--text) 35%,var(--gold2))}
-.slpop .slgrp.cur .slg,.slpop .slgrp.cur small,.slpop .slgrp.cur .slhint,.slpop .slgrp.cur .slkind,.slpop .slgrp:has(.slr:hover) .slg,.slpop .slgrp:has(.slr:hover) small,.slpop .slgrp:has(.slr:hover) .slhint,.slpop .slgrp:has(.slr:hover) .slkind{color:color-mix(in srgb,var(--text) 35%,var(--dim))}
-.slpop .slr.on b,.slpop .slr.on small,.slpop .slr.on .slhint,.slpop .slr.on .slkind,.slpop .slr:hover b,.slpop .slr:hover small,.slpop .slr:hover .slhint,.slpop .slr:hover .slkind{color:var(--text)}
-.slpop:has(.slr:hover) .slgrp.cur:not(:has(.slr:hover)){background:none;box-shadow:none}
-.slpop .slr.on,.slpop .slr:hover{background:var(--sl3)}
-.slpop:has(.slr:hover) .slr.on:not(:hover){background:none}
+.slpop .slgrp.cur .slr b{color:color-mix(in srgb,var(--text) 35%,var(--gold2))}
+.slpop .slgrp.cur .slg,.slpop .slgrp.cur small,.slpop .slgrp.cur .slhint,.slpop .slgrp.cur .slkind{color:color-mix(in srgb,var(--text) 35%,var(--dim))}
+.slpop .slr.on b,.slpop .slr.on small,.slpop .slr.on .slhint,.slpop .slr.on .slkind{color:var(--text)}
+/* 只亮一列(9ad07 預覽 8,FACTS 第 1 點):hover 不自己上色;滑鼠移動由 ws.js slHover 把光棒(.on)移過去,Enter 送的就是亮的那一列 */
+.slpop .slr.on{background:var(--sl3)}
 .slpop .slr.off{opacity:.5;cursor:default}
 .slpop[hidden]{display:none}
 .slpop .slwhy{padding:6px 10px;color:var(--dim);font-size:12px}
